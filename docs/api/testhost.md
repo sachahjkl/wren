@@ -33,7 +33,7 @@ A test of the section begins.
 
 Odin: `testhost.testBegin`.
 
-Host: `TestHost_testBegin :: proc(c: ^Call, name: string)`
+Host: `api_host_test_host_test_begin :: proc(c: ^Call, name: string)`
 
 ### `TestHost_testEnd`
 
@@ -45,7 +45,7 @@ The test ends.
 
 Odin: `testhost.testEnd`.
 
-Host: `TestHost_testEnd :: proc(c: ^Call, name: string)`
+Host: `api_host_test_host_test_end :: proc(c: ^Call, name: string)`
 
 ### `TestHost_check`
 
@@ -57,7 +57,7 @@ One check and its result.
 
 Odin: `testhost.check`.
 
-Host: `TestHost_check :: proc(c: ^Call, passed: bool, what: string)`
+Host: `api_host_test_host_check :: proc(c: ^Call, passed: bool, what: string)`
 
 ### `TestHost_measure`
 
@@ -69,7 +69,7 @@ A value the section measured.
 
 Odin: `testhost.measure`.
 
-Host: `TestHost_measure :: proc(c: ^Call, name: string, value: f64)`
+Host: `api_host_test_host_measure :: proc(c: ^Call, name: string, value: f64)`
 
 ### `TestHost_note`
 
@@ -81,7 +81,7 @@ Something the program may wait for or read ("LISTENING").
 
 Odin: `testhost.note`.
 
-Host: `TestHost_note :: proc(c: ^Call, text: string)`
+Host: `api_host_test_host_note :: proc(c: ^Call, text: string)`
 
 ### `TestHost_signal`
 
@@ -93,7 +93,7 @@ The script asks the program to act on the page, and waits (the program resumes i
 
 Odin: `testhost.signal`.
 
-Host: `TestHost_signal :: proc(c: ^Call, name: string)`
+Host: `api_host_test_host_signal :: proc(c: ^Call, name: string)`
 
 ### `TestHost_skip`
 
@@ -105,7 +105,7 @@ The current test, or with no test open the whole section, does not run on this m
 
 Odin: `testhost.skip`.
 
-Host: `TestHost_skip :: proc(c: ^Call, reason: Api_TestSkipReason, why: string)`
+Host: `api_host_test_host_skip :: proc(c: ^Call, reason: Api_TestSkipReason, why: string)`
 
 ### `TestHost_done`
 
@@ -117,5 +117,5 @@ The section is over.
 
 Odin: `testhost.done`.
 
-Host: `TestHost_done :: proc(c: ^Call)`
+Host: `api_host_test_host_done :: proc(c: ^Call)`
 

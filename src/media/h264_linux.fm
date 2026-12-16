@@ -18,7 +18,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // media.h264.backend: which H.264 decoder to prefer. Read when a decoder is made.
 @(private)
@@ -78,15 +77,13 @@ h264_supported :: proc() -> Decoder_Support {
 
 h264_create :: proc(track: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	b := H264_Backend((^Atomic(u8))(rawptr(&h264_backend)).load(.Acquire))
-	if b == .Off { return nil }
+	if b == .Off do return nil
 	try_vaapi := prefer_gpu && (b == .Auto || b == .Vaapi)
 	if try_vaapi {
 		if d := vaapi_h264_create(track); d != nil { return d }
-		if b == .Vaapi { return nil } // asked for hardware only
+		if b == .Vaapi do return nil // asked for hardware only
 	}
-	if b == .Auto || b == .Openh264 {
-		return openh264_create(track)
-	}
+	if b == .Auto || b == .Openh264 do return openh264_create(track)
 	return nil
 }
 
@@ -177,10 +174,10 @@ openh264_ok: bool
 // The names tried in order: a Wren-managed copy (wrentool fetch openh264), then the system's by soname (newest first).
 // media.h264.openh264_path overrides the list with one path.
 @(private)
-OPENH264_SONAMES :: [6]string {
+OPENH264_SONAMES :: [
 	"build/openh264-linux/libopenh264.so.7",
 	"libopenh264.so.7", "libopenh264.so.6", "libopenh264.so.5", "libopenh264.so.2", "libopenh264.so",
-}
+]
 
 @(private)
 openh264_load :: proc() {
@@ -200,10 +197,10 @@ openh264_load :: proc() {
 		// or a preference can name it directly: media.h264.openh264_path).
 		for name in OPENH264_SONAMES {
 			h = try_open(name, flags)
-			if h != nil { break }
+			if h != nil do break
 		}
 	}
-	if h == nil { return }
+	if h == nil do return
 	create  := posix.dlsym(h, "WelsCreateDecoder")
 	destroy := posix.dlsym(h, "WelsDestroyDecoder")
 	if create == nil || destroy == nil {
@@ -237,9 +234,9 @@ Openh264_Decoder :: struct {
 
 @(private)
 openh264_create :: proc(track: Track) -> ^Video_Decoder {
-	if !openh264_available() { return nil }
+	if !openh264_available() do return nil
 	dec: rawptr
-	if openh264_lib.create(&dec) != 0 || dec == nil { return nil }
+	if openh264_lib.create(&dec) != 0 || dec == nil do return nil
 	// ISVCDecoder* points at its vtable pointer (C++ ABI).
 	vt      := (^^Openh264_Vtable)(dec)^
 	o       := (memory.new(Openh264_Decoder, base.process_allocator()) or_else nil)
@@ -277,8 +274,8 @@ openh264_feed :: proc(o: ^Openh264_Decoder, annexb: []u8, pts: i64) -> bool {
 	dst: [3][^]u8
 	info: SBufferInfo
 	st := o.vt.DecodeFrameNoDelay(o.dec, raw_data(annexb), i32(len(annexb)), &dst, &info)
-	if st != DECODING_STATE_ERROR_FREE { return false }
-	if info.iBufferStatus != 1 { return false } // no picture out of this access unit yet
+	if st != DECODING_STATE_ERROR_FREE do return false
+	if info.iBufferStatus != 1 do return false // no picture out of this access unit yet
 	openh264_take(o, dst, info, pts)
 	return true
 }
@@ -287,7 +284,7 @@ openh264_feed :: proc(o: ^Openh264_Decoder, annexb: []u8, pts: i64) -> bool {
 openh264_take :: proc(o: ^Openh264_Decoder, dst: [3][^]u8, info: SBufferInfo, pts: i64) {
 	b    := info.UsrData
 	w, h := int(b.iWidth), int(b.iHeight)
-	if w <= 0 || h <= 0 { return }
+	if w <= 0 || h <= 0 do return
 	cstride := int(b.iStride[1])
 	o.pic = Video_Frame {
 		pts = Time(pts), format = .I420,
@@ -304,8 +301,8 @@ openh264_take :: proc(o: ^Openh264_Decoder, dst: [3][^]u8, info: SBufferInfo, pt
 @(private)
 openh264_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	o := (^Openh264_Decoder)(d.impl)
-	if o.has_pic { return false } // take the picture first
-	if len(s.data) == 0 { return true }
+	if o.has_pic do return false // take the picture first
+	if len(s.data) == 0 do return true
 	collections.clear(&o.scratch)
 	key := .Keyframe in s.flags || h264_has_idr(s.data, max(o.track.nal_length_size, 1))
 	if !length_to_annexb(s.data, max(o.track.nal_length_size, 1), key ?collections.to_slice(&o.prefix): nil, &o.scratch) {
@@ -339,7 +336,7 @@ openh264_clone_frame :: proc(src: Video_Frame) -> Video_Frame {
 	u_size := src.strides[1] * ch
 	v_size := src.strides[2] * ch
 	total  := y_size + u_size + v_size
-	buf    := (memory.make_slice(u8, int(total), base.process_allocator()) or_else nil)
+	buf    := (memory.make_slice(u8, total, base.process_allocator()) or_else nil)
 	copy(buf[:y_size], src.planes[0][:y_size])
 	copy(buf[y_size:y_size + u_size], src.planes[1][:u_size])
 	copy(buf[y_size + u_size:], src.planes[2][:v_size])
@@ -354,7 +351,7 @@ openh264_clone_frame :: proc(src: Video_Frame) -> Video_Frame {
 @(private)
 openh264_frame_release :: proc(f: ^Video_Frame) {
 	owner := (^Openh264_Frame_Owner)(f.backend)
-	if owner == nil { return }
+	if owner == nil do return
 	memory.free(owner.data, base.process_allocator())
 	memory.free(owner, base.process_allocator())
 }
@@ -369,8 +366,8 @@ openh264_flush :: proc(d: ^Video_Decoder) {
 	for {
 		dst: [3][^]u8
 		info: SBufferInfo
-		if o.vt.FlushFrame(o.dec, &dst, &info) != DECODING_STATE_ERROR_FREE { break }
-		if info.iBufferStatus != 1 { break }
+		if o.vt.FlushFrame(o.dec, &dst, &info) != DECODING_STATE_ERROR_FREE do break
+		if info.iBufferStatus != 1 do break
 	}
 }
 

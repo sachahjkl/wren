@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Ext_Task_Op :: enum u8 { Tab_Create, Tab_Update, Tab_Remove, Window_Create, Window_Update, Window_Remove, Offscreen_Open, Offscreen_Close, Reload }
 
@@ -144,7 +143,7 @@ ext_task_run :: proc(data: rawptr) {
 @(private = "file")
 ext_answer_tab :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions.Extension, id: i64) {
 	for t in ext_tabs_list() {
-		if t.id != id { continue }
+		if t.id != id do continue
 		b := strings.builder_make(0, context.temp_allocator)
 		ext_tab_json_of(&b, reg, e, t)
 		ext_answer(to, strings.to_string(&b))
@@ -157,7 +156,7 @@ ext_answer_tab :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions
 @(private = "file")
 ext_answer_window :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions.Extension, id: i64) {
 	for w in ext_windows_list() {
-		if w.id != id { continue }
+		if w.id != id do continue
 		b := strings.builder_make(0, context.temp_allocator)
 		ext_window_json_of(&b, reg, e, w, true)
 		ext_answer(to, strings.to_string(&b))
@@ -171,11 +170,11 @@ ext_answer_window :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensi
 // extension's pages, Wren's own pages, files of the disk or script URLs (rule 7 and 9 of section 3.11). Returns the
 // absolute URL (temp).
 ext_open_url_ok :: proc(e: ^extensions.Extension, u: string) -> (string, bool) {
-	if u == "" || u == "about:blank" { return "about:blank", true }
+	if u == "" || u == "about:blank" do return "about:blank", true
 	base_u, bok := url.parse(e.image.base_url, nil, context.temp_allocator)
-	if !bok { return "", false }
+	if !bok do return "", false
 	abs, ok := url.parse(u, &base_u, context.temp_allocator)
-	if !ok { return "", false }
+	if !ok do return "", false
 	switch abs.scheme {
 	case "http", "https": return abs.href, true
 	case extensions.SCHEME_CHROME: return ext_own_file_url(e, abs.href)
@@ -305,7 +304,7 @@ ext_window_id_of :: proc(x: ^Ext_Call, n: i64) -> (i64, bool) {
 	id := n
 	if id == -2 { id = ext_current_window(x) }
 
-	for w in ext_windows_list() { if w.id == id { return id, true } }
+	for w in ext_windows_list() { if w.id == id do return id, true }
 
 	return id, false
 }
@@ -356,18 +355,18 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 	f := a.filter
 	texts :: proc(list: Maybe([]string), text: string) -> bool {
 		l, has := list.?
-		if !has { return true }
+		if !has do return true
 
-		for v in l { if v == text { return true } }
+		for v in l { if v == text do return true }
 
 		return false
 	}
 
 	numbers :: proc(list: Maybe([]i64), n: i64) -> bool {
 		l, has := list.?
-		if !has { return true }
+		if !has do return true
 
-		for v in l { if v == n { return true } }
+		for v in l { if v == n do return true }
 
 		return false
 	}
@@ -378,7 +377,7 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 	first := true
 
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
-		if c.ext != x.e.id || c.kind == .Content { continue }
+		if c.ext != x.e.id || c.kind == .Content do continue
 		tab_id, window_id, frame := i64(-1), i64(-1), i64(0)
 		if c.kind == .Background {
 			frame = -1
@@ -417,7 +416,7 @@ ext_listening :: proc(event: string) -> []^extensions.Extension {
 	reg := ext_registry()
 
 	for e in collections.array_to_slice(&reg.list) {
-		if !e.enabled || e.image == nil || !e.image.ok { continue }
+		if !e.enabled || e.image == nil || !e.image.ok do continue
 
 		for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 			if c.ext == e.id && c.kind != .Content && ext_listens(c, event) { collections.array_append(&out, e); break }
@@ -452,11 +451,11 @@ ext_tab_event_updated :: proc(t: Ext_Tab_Info, loading: bool) {
 
 // A tab's document fired its load event: tabs.onUpdated "complete" (ext_page_loaded).
 ext_tab_loaded :: proc(p: ^Page) {
-	if len(ext_listening("tabs.onUpdated")) == 0 { return }
+	if len(ext_listening("tabs.onUpdated")) == 0 do return
 	id := page_id(p)
 
 	for t in ext_tabs_list() {
-		if t.page != id { continue }
+		if t.page != id do continue
 		info        := t
 		info.loading = false
 		ext_tab_event_updated(info, false)

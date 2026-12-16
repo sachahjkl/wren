@@ -47,7 +47,7 @@ P521_SECRET_BYTES :: 66
 
 // The public key of a private one (allocated), nil when it is not one of the curve.
 p521_public_of :: proc(value: []byte) -> []byte {
-	if len(value) != P521_PRIVATE_BYTES { return nil }
+	if len(value) != P521_PRIVATE_BYTES do return nil
 	out := (memory.make_slice(byte, int(P521_PUBLIC_BYTES), context.allocator) or_else nil)
 	if wc_p521_public_of(raw_data(value), raw_data(out)) == 0 { memory.free_slice(out, context.allocator); return nil }
 	return out
@@ -55,7 +55,7 @@ p521_public_of :: proc(value: []byte) -> []byte {
 
 // A point in any form of SEC 1, uncompressed (allocated); nil when it is not on the curve, or the identity.
 p521_point :: proc(b: []byte) -> []byte {
-	if len(b) == 0 { return nil }
+	if len(b) == 0 do return nil
 	out := (memory.make_slice(byte, int(P521_PUBLIC_BYTES), context.allocator) or_else nil)
 	if wc_p521_point(raw_data(b), uint(len(b)), raw_data(out)) == 0 { memory.free_slice(out, context.allocator); return nil }
 	return out

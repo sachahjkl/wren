@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Floats are tested against a band at least this tall (CSS px), even an empty one.
 FLOAT_PROBE_MIN_H :: 0.01
@@ -86,9 +85,9 @@ bfc_add :: proc(bfc: ^Bfc, f: Float_Box) {
 // Its layout is then the same as with no float at all.
 @(private)
 floats_clear_of :: proc(fc: ^Flow_Ctx, b: ^Box) -> bool {
-	if fc.bfc == nil || .Bfc_Floats in b.flags { return false }
-	if fc.bfc.floats.count == 0 { return true }
-	if .Neg_Margins in b.flags { return false }
+	if fc.bfc == nil || .Bfc_Floats in b.flags do return false
+	if fc.bfc.floats.count == 0 do return true
+	if .Neg_Margins in b.flags do return false
 	top := fc.y + (fc.open != nil ?min(strut_value(fc.open^), 0): 0)
 	return fc.bfc.bottom <= top
 }
@@ -97,12 +96,12 @@ floats_clear_of :: proc(fc: ^Flow_Ctx, b: ^Box) -> bool {
 @(private)
 bfc_band :: proc(bfc: ^Bfc, y0, y1, left, right: f32) -> (l, r: f32) {
 	l, r = left, right
-	if bfc == nil { return }
+	if bfc == nil do return
 	// (the floats left out of `live` end at or above last_top <= y0: the test below skips them all the same)
 	if y0 >= bfc.last_top {
 		for i in collections.to_slice(&bfc.live) {
 			f := &bfc.floats.data[i]
-			if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) { continue }
+			if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) do continue
 			if f.left { l = max(l, f.r.max.x) } else { r = min(r, f.r.min.x) }
 		}
 
@@ -110,7 +109,7 @@ bfc_band :: proc(bfc: ^Bfc, y0, y1, left, right: f32) -> (l, r: f32) {
 	}
 
 	for &f in collections.to_slice(&bfc.floats) {
-		if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) { continue }
+		if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) do continue
 		if f.left { l = max(l, f.r.max.x) } else { r = min(r, f.r.min.x) }
 	}
 
@@ -121,7 +120,7 @@ bfc_band :: proc(bfc: ^Bfc, y0, y1, left, right: f32) -> (l, r: f32) {
 @(private)
 bfc_next_bottom :: proc(bfc: ^Bfc, y: f32) -> f32 {
 	best: f32 = math.F32_MAX
-	if bfc == nil { return best }
+	if bfc == nil do return best
 	if y >= bfc.last_top {
 		// the floats left out of `live` end at or above y; and no float starts below last_top
 		for i in collections.to_slice(&bfc.live) {
@@ -145,7 +144,7 @@ bfc_next_bottom :: proc(bfc: ^Bfc, y: f32) -> f32 {
 @(private)
 bfc_clear_floor :: proc(bfc: ^Bfc, clear: style.Clear) -> f32 {
 	floor: f32 = -math.F32_MAX
-	if bfc == nil || clear == .None { return floor }
+	if bfc == nil || clear == .None do return floor
 	if clear == .Left || clear == .Both { floor = max(floor, bfc.bottom_l) }
 	if clear == .Right || clear == .Both { floor = max(floor, bfc.bottom_r) }
 	return floor
@@ -171,7 +170,7 @@ shrink_to_fit :: proc(c: ^Ctx, bi: i32, avail: f32) -> f32 {
 @(private)
 used_width_shrink :: proc(c: ^Ctx, k: i32, cw: f32, ch: f32 = -1) -> f32 {
 	kb := &c.l.boxes.data[k]
-	if kb.kind == .Replaced { return replaced_size(c, k, cw, ch).x }
+	if kb.kind == .Replaced do return replaced_size(c, k, cw, ch).x
 	if kb.kind == .Table { return table_width(c, k, cw, cw - mg_w(kb)) }
 	if spec, ok := to_border_w(c, kb, kb.cs.width, cw); ok { return clamp_w(c, kb, spec, cw) }
 	w: f32
@@ -202,11 +201,9 @@ block_width :: proc(c: ^Ctx, bi: i32, cb_w, avail: f32) {
 	w: f32
 	if b.kind == .Replaced {
 		sz := replaced_size(c, bi, cb_w, -1)
-		b   = &c.l.boxes.data[bi]
 		w   = sz.x
 	} else if b.kind == .Table {
 		w = table_width(c, bi, cb_w, avail - (auto_l ?0: b.margin[3]) - (auto_r ?0: b.margin[1]))
-		b = &c.l.boxes.data[bi]
 	} else if spec, ok := to_border_w(c, b, cs.width, cb_w); ok {
 		w = clamp_w(c, b, spec, cb_w)
 	} else {
@@ -289,8 +286,8 @@ collapses_top :: proc(b: ^Box) -> bool {
 
 @(private)
 collapses_bottom :: proc(c: ^Ctx, b: ^Box) -> bool {
-	if !collapses_bottom_edge(c, b) { return false }
-	if is_plain(c, b_index(c, b)) { return true } // height and min-height auto
+	if !collapses_bottom_edge(c, b) do return false
+	if is_plain(c, b_index(c, b)) do return true // height and min-height auto
 	return b.cs.height.kind == .Auto
 }
 
@@ -298,7 +295,7 @@ collapses_bottom :: proc(c: ^Ctx, b: ^Box) -> bool {
 @(private)
 collapses_bottom_edge :: proc(c: ^Ctx, b: ^Box) -> bool {
 	if b.kind != .Block || .Bfc in b.flags || b.border[2] != 0 || b.padding[2] != 0 { return false }
-	if is_plain(c, b_index(c, b)) { return true }
+	if is_plain(c, b_index(c, b)) do return true
 	return b.cs.min_height.kind == .Auto || px_of(c, b.cs.min_height, -1) <= 0
 }
 
@@ -312,7 +309,7 @@ top_strut_through :: proc(l: ^Layout, bi: i32) -> (s: Strut) {
 
 		for ch != NONE && l.boxes.data[ch].flags & { .Abs, .Float } != {} { ch = l.boxes.data[ch].next }
 
-		if ch == NONE || l.boxes.data[ch].kind != .Block { return }
+		if ch == NONE || l.boxes.data[ch].kind != .Block do return
 		strut_add(&s, l.boxes.data[ch].margin[0])
 		x = ch
 	}
@@ -352,19 +349,19 @@ quirks_percent_base :: proc(c: ^Ctx, bi: i32) -> f32 {
 quirks_base_from :: proc(c: ^Ctx, from: i32, mark: bool) -> f32 {
 	for a := from; a != NONE; a = c.l.boxes.data[a].parent {
 		ab := &c.l.boxes.data[a]
-		if .Root in ab.flags { return c.vp.y }
+		if .Root in ab.flags do return c.vp.y
 		if mark { ab.state += { .Cache_Quirks } }
 		if ab.node == c.root_el { return max(c.vp.y - ab.margin[0] - ab.margin[2] - pb_h(ab), 0) }
 		if is_quirks_body(c, a) {
 			root := &c.l.boxes.data[ab.parent]
 			return max(c.vp.y - root.margin[0] - root.margin[2] - pb_h(root) - ab.margin[0] - ab.margin[2] - pb_h(ab), 0)
 		}
-		if ab.kind != .Block { return -1 }
+		if ab.kind != .Block do return -1
 		if ab.cs.height.kind == .Px {
 			h := ab.cs.height.v * c.scale
 			return max(ab.cs.box_sizing == .Border_Box ?h - pb_h(ab): h, 0)
 		}
-		if ab.cs.height.kind != .Auto && ab.cs.height.kind != .Percent { return -1 }
+		if ab.cs.height.kind != .Auto && ab.cs.height.kind != .Percent do return -1
 	}
 
 	return -1
@@ -413,9 +410,9 @@ quirks_key :: #force_inline proc(c: ^Ctx, bi: i32) -> f32 {
 // max-height (the root, a box without a style: taken as reading it).
 @(private)
 reads_cb_height :: proc(c: ^Ctx, bi: i32) -> bool {
-	if is_plain(c, bi) { return false } // (all auto: the style is not read)
+	if is_plain(c, bi) do return false // (all auto: the style is not read)
 	b := &c.l.boxes.data[bi]
-	if b.cs == nil || .Root in b.flags { return true }
+	if b.cs == nil || .Root in b.flags do return true
 	return style.has_percent(b.cs.height) || style.has_percent(b.cs.min_height) || style.has_percent(b.cs.max_height)
 }
 
@@ -650,7 +647,7 @@ flow_blocks :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse_t
 flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse_top, collapse_bottom: bool, shift: f32, skip: i32) -> (h: f32, end: Strut, through: bool) {
 	b      := &c.l.boxes.data[bi]
 	cx, cy := content_x(b), content_y(b) + shift
-	y: f32  = 0
+	y: f32
 	local: Strut
 	open   := collapse_top && fc.open != nil
 	through = true
@@ -660,7 +657,7 @@ flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 		k     := &c.l.boxes.data[ch]
 		strut := open ?fc.open: &local
-		if ch == skip { continue }
+		if ch == skip do continue
 		if .Abs in k.flags {
 			kc := &c.l.cold.data[ch]
 			kc.static_ref = bi
@@ -668,7 +665,7 @@ flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse
 			kc.static_pos = {is_rtl(b.cs) ?cx + cw: cx, cy + y + (open ?0: strut_value(local))}
 			continue
 		}
-		if k.kind == .Inline { continue }
+		if k.kind == .Inline do continue
 		if c.pre != nil { pre_wait_box(c, ch) } // its context may still be in the making on a layout thread
 		ctop := content_top(fc)
 		if .Float in k.flags {
@@ -710,8 +707,8 @@ flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse
 		res: Result
 		if .Bfc in k.flags {
 			// a formatting context root does not overlap floats (§9.5): find a band wide enough, lower if needed
-			top_bfc   := cleared ?ctop + ky: (open ?fc.y + strut_value(fc.open^): ctop + y + strut_value(local))
-			x_off: f32 = 0
+			top_bfc := cleared ?ctop + ky: (open ?fc.y + strut_value(fc.open^): ctop + y + strut_value(local))
+			x_off: f32
 			if avoid {
 				t := top_bfc
 
@@ -732,7 +729,7 @@ flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse
 						break
 					}
 					nb := bfc_next_bottom(fc.bfc, t)
-					if nb == math.F32_MAX { break }
+					if nb == math.F32_MAX do break
 					t = nb
 				}
 
@@ -774,8 +771,8 @@ flow_children :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx, collapse
 		strut_add(&local, k.margin[2])
 	}
 
-	if through && open { return 0, {}, true }
-	if collapse_bottom && !through { return y, local, false }
+	if through && open do return 0, {}, true
+	if collapse_bottom && !through do return y, local, false
 	return max(y + strut_value(local), 0), {}, false
 }
 
@@ -788,7 +785,7 @@ block_baselines :: proc(c: ^Ctx, bi: i32) {
 
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 		k := &c.l.boxes.data[ch]
-		if .Abs in k.flags || .Float in k.flags || k.kind == .Inline { continue }
+		if .Abs in k.flags || .Float in k.flags || k.kind == .Inline do continue
 		if k.baseline >= 0 {
 			if b.baseline < 0 { b.baseline = k.pos.y + k.baseline }
 		}
@@ -837,8 +834,8 @@ place_float :: proc(c: ^Ctx, fi, ci: i32, cw: f32, fc: ^Flow_Ctx, min_y: f32) {
 
 @(private)
 first_baseline_in :: proc(c: ^Ctx, bi: i32) -> (f32, bool) {
-	off: f32 = 0
-	cur     := bi
+	off: f32
+	cur := bi
 
 	for steps := 0; steps < c.set.marker_baseline_steps && cur != NONE; steps += 1 {
 		b := &c.l.boxes.data[cur]
@@ -850,12 +847,12 @@ first_baseline_in :: proc(c: ^Ctx, bi: i32) -> (f32, bool) {
 
 		for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 			k := &c.l.boxes.data[ch]
-			if .Abs in k.flags || .Float in k.flags || k.kind == .Inline { continue }
+			if .Abs in k.flags || .Float in k.flags || k.kind == .Inline do continue
 			next = ch
 			break
 		}
 
-		if next == NONE { break }
+		if next == NONE do break
 		off += c.l.boxes.data[next].pos.y
 		cur  = next
 	}

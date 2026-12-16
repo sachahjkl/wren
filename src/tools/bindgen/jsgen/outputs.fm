@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:tools/bindgen/webidl"
 #import "std:collections"
-#import "std:os"
 
 @(private)
 emit_odin :: proc(g: ^Gen, pkg: string) -> string {
@@ -40,14 +39,14 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 	wl(&b, "// HTMLElement for valid custom element names.")
 	wl(&b, "// (by the first byte, then the name: a switch on strings compares them one after the other)")
 	wl(&b, "js_html_interface :: proc(name: string) -> u32 {")
-	emit_name_switch(&b, HTML_ELEMENTS[:], "HTMLUnknownElement")
+	emit_name_switch(&b, HTML_ELEMENTS, "HTMLUnknownElement")
 	wl(&b, "\tfor c in name { if c == '-' { return JS_IFACE_HTMLElement } }")
 	wl(&b, "\treturn JS_IFACE_HTMLUnknownElement")
 	wl(&b, "}")
 	wl(&b, "")
 	wl(&b, "// The interface of an SVG element by its lower-case local name (SVGElement for the others).")
 	wl(&b, "js_svg_interface :: proc(name: string) -> u32 {")
-	emit_name_switch(&b, SVG_ELEMENTS[:], "SVGElement")
+	emit_name_switch(&b, SVG_ELEMENTS, "SVGElement")
 	wl(&b, "\treturn JS_IFACE_SVGElement")
 	wl(&b, "}")
 	return strings.to_string(&b)
@@ -109,7 +108,7 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 		t, n := 0, 0
 
 		for mb, j in collections.to_slice(&it.members) {
-			if mb.kind == .Operation && mb.name == "" { continue }
+			if mb.kind == .Operation && mb.name == "" do continue
 			t += 1
 			if impls[i][j].kind != .None { n += 1 }
 		}
@@ -162,7 +161,7 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 	wl(&b, "")
 
 	for it, i in collections.to_slice(&g.included) {
-		if !(collections.get(&g.supported, it.name) or_else {}) { continue }
+		if !(collections.get(&g.supported, it.name) or_else {}) do continue
 		r := rows.data[i]
 		wl(&b, "### {}{}", it.name, it.parent != "" ?fmt.temp(" : {}", it.parent): "")
 		wl(&b, "")
@@ -170,7 +169,7 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 		wl(&b, "")
 
 		for mb, j in collections.to_slice(&it.members) {
-			if mb.kind == .Operation && mb.name == "" { continue }
+			if mb.kind == .Operation && mb.name == "" do continue
 			mi   := impls[i][j]
 			what := "not supported"
 			switch mi.kind {
@@ -191,7 +190,7 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 	line := strings.builder_make(0, context.temp_allocator)
 
 	for it in collections.to_slice(&g.included) {
-		if (collections.get(&g.supported, it.name) or_else {}) { continue }
+		if (collections.get(&g.supported, it.name) or_else {}) do continue
 		if strings.builder_len(&line) > 0 { strings.builder_write_string(&line, ", ") }
 		strings.builder_write_string(&line, it.name)
 	}

@@ -25,14 +25,14 @@ storage_images_destroy :: proc(images: []Storage_Image, allocator: Allocator = c
 EMPTY_LOCAL_IMAGE :: "WLS1\x00\x00\x00\x00"
 
 storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context.allocator) -> []Storage_Image {
-	if m == nil || !m.ready { return nil }
+	if m == nil || !m.ready do return nil
 	out  := collections.array_make(Storage_Image, 0, allocator)
 	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.kind != .Local || a.state != .Loaded { continue }
+		if a.kind != .Local || a.state != .Loaded do continue
 		collections.map_set(&seen, a.origin, true)
-		if a.items.count == 0 { continue }
+		if a.items.count == 0 do continue
 		collections.array_append(&out, Storage_Image {(strings.clone(a.origin, allocator) or_else ""), area_serialize(a, allocator)})
 	}
 
@@ -41,8 +41,7 @@ storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context
 			for f in files {
 				k, ok := key_of_file(f.name, ".wls")
 				if !ok || (collections.map_get(&seen, k) or_else {}) || f.size <= i64(len(EMPTY_LOCAL_IMAGE)) { continue }
-				data, rerr := os.read_entire_file(area_path(m, k), allocator)
-				if rerr != .None { continue }
+				data := os.read_entire_file(area_path(m, k), allocator) or_continue
 				collections.array_append(&out, Storage_Image {(strings.clone(k, allocator) or_else ""), data})
 			}
 		}
@@ -54,7 +53,7 @@ storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context
 // dropped. The new areas are made in memory from the images, and an origin that held something and has no image gets an
 // empty one; with a profile folder each is handed to the writer, and a page reads it from memory, never a file being written.
 storage_restore_local :: proc(m: ^Storage_Manager, images: []Storage_Image) {
-	if m == nil || !m.ready { return }
+	if m == nil || !m.ready do return
 	keys := collections.map_make(string, bool, 0, context.temp_allocator)
 
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; if a.kind == .Local { collections.map_set(&keys, (strings.clone(a.origin, context.temp_allocator) or_else ""), true) } }
@@ -81,7 +80,7 @@ storage_restore_local :: proc(m: ^Storage_Manager, images: []Storage_Image) {
 		if m.dir != "" { area_write(m, a) }
 	}
 
-	if m.dir == "" { return }
+	if m.dir == "" do return
 
 	for _me2 in keys.entries { if _me2.state != .Occupied do continue; k := _me2.key;
 		if _, made := collections.map_get(&m.areas, k); made { continue }

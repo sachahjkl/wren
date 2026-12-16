@@ -45,7 +45,7 @@ main :: proc() {
 
 	for kind in style.Audit_Kind {
 		m := counts[kind]
-		if m.count == 0 { continue }
+		if m.count == 0 do continue
 		Row :: struct { text: string, n: int }
 		rows  := collections.array_make(Row, 0, context.allocator)
 		total := 0

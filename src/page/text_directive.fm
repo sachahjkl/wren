@@ -11,7 +11,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") DIRECTIVE_DELIMITER :: ":~:"
 @(private = "file") TEXT_PREFIX :: "text="
@@ -34,7 +33,7 @@ directive_parse :: proc(value: string) -> (d: Text_Directive, ok: bool) {
 		d.suffix = url.percent_decode(parts[last - 1][1:])
 		last    -= 1
 	}
-	if last - first < 1 || last - first > 2 || parts[first] == "" { return }
+	if last - first < 1 || last - first > 2 || parts[first] == "" do return
 	d.start = url.percent_decode(parts[first])
 	if last - first == 2 { d.end = url.percent_decode(parts[first + 1]) }
 	return d, true
@@ -55,14 +54,14 @@ flat_text_of :: proc(p: ^Page) -> (f: Flat_Text) {
 
 	for cur := d.root; cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
-		if n == nil || n.kind != .Text { continue }
+		if n == nil || n.kind != .Text do continue
 		cs := style.style_of(p.styled, n.parent)
-		if cs == nil || cs.display == .None || cs.visibility != .Visible { continue }
+		if cs == nil || cs.display == .None || cs.visibility != .Visible do continue
 
 		for i in 0..<len(n.text) {
 			c := n.text[i]
 			if c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' {
-				if f.text.count == 0 || f.text.data[f.text.count - 1] == ' ' { continue }
+				if f.text.count == 0 || f.text.data[f.text.count - 1] == ' ' do continue
 				c = ' '
 			} else if c >= 'A' && c <= 'Z' { c += 'a' - 'A' }
 			collections.array_append(&f.text, c)
@@ -96,22 +95,22 @@ directive_find :: proc(text: string, d: Text_Directive) -> (lo, hi: int, ok: boo
 
 	for from := 0; from < len(text); {
 		i := strings.index_string(text[from:], start)
-		if i < 0 { return }
+		if i < 0 do return
 		lo   = from + i
 		from = lo + 1
 		hi   = lo + len(start)
 		if prefix != "" {
 			before := strings.trim_right(text[:lo], " ")
-			if !strings.has_suffix(before, prefix) { continue }
+			if !strings.has_suffix(before, prefix) do continue
 		}
 		if end != "" {
 			j := strings.index_string(text[hi:], end)
-			if j < 0 { return lo, hi, false }
+			if j < 0 do return lo, hi, false
 			hi += j + len(end)
 		}
 		if suffix != "" {
 			after := strings.trim_left(text[hi:], " ")
-			if !strings.has_prefix(after, suffix) { continue }
+			if !strings.has_prefix(after, suffix) do continue
 		}
 		return lo, hi, true
 	}
@@ -123,19 +122,19 @@ directive_find :: proc(text: string, d: Text_Directive) -> (lo, hi: int, ok: boo
 text_directive_apply :: proc(p: ^Page) -> (first: lay.Text_Pos, found: bool) {
 	href := p.env.location.href
 	i    := strings.index_string(href, "#")
-	if i < 0 { return }
+	if i < 0 do return
 	cut := strings.index_string(href[i:], DIRECTIVE_DELIMITER)
-	if cut < 0 { return }
+	if cut < 0 do return
 	directive := (strings.clone(href[i + cut + len(DIRECTIVE_DELIMITER):], context.temp_allocator) or_else "")
 	_ = set_document_url(p, (strings.clone(href[:i + cut], context.temp_allocator) or_else ""))
-	if page_top(p) != p || p.styled == nil { return }
+	if page_top(p) != p || p.styled == nil do return
 	js_layout_now(p)
 	flat   := flat_text_of(p)
 	text   := string(collections.array_to_slice(&flat.text))
 	ranges := collections.array_make([2]lay.Text_Pos, 0, context.temp_allocator)
 
 	for piece in (strings.split(directive, "&", context.temp_allocator) or_else nil) {
-		if !strings.has_prefix(piece, TEXT_PREFIX) { continue }
+		if !strings.has_prefix(piece, TEXT_PREFIX) do continue
 		d      := directive_parse(piece[len(TEXT_PREFIX):]) or_continue
 		lo, hi := directive_find(text, d) or_continue
 		last   := flat.at.data[hi - 1]
@@ -143,6 +142,6 @@ text_directive_apply :: proc(p: ^Page) -> (first: lay.Text_Pos, found: bool) {
 	}
 
 	marks_set(p, .Target_Text, collections.array_to_slice(&ranges))
-	if ranges.count == 0 { return }
+	if ranges.count == 0 do return
 	return ranges.data[0][0], true
 }

@@ -147,7 +147,7 @@ Request :: struct {
 
 // Fills a request from URLs. `source_url` = "" for the navigation itself (the document); then it is first party.
 make_request :: proc(url, source_url: string, type: Resource, method: Method = Method.Get) -> Request {
-	r     := Request {url = url, source_url = source_url, type = type, method = method}
+	r     := Request {.url, .source_url, .type, .method}
 	r.host = url_host(url)
 	if source_url != "" { r.source_host = url_host(source_url) } else { r.source_host = r.host }
 	if r.source_host != "" { r.source_domain = registrable_domain(r.source_host) }

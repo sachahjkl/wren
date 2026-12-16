@@ -36,7 +36,7 @@ A string member of Navigator.
 
 Odin: `navigator.get`.
 
-Host: `Navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string`
+Host: `api_host_navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string`
 
 ### `Navigator_hardwareConcurrency`
 
@@ -48,7 +48,7 @@ navigator.hardwareConcurrency: the logical processors the page may use.
 
 Odin: `navigator.hardwareConcurrency`.
 
-Host: `Navigator_hardwareConcurrency :: proc(c: ^Call) -> i32`
+Host: `api_host_navigator_hardware_concurrency :: proc(c: ^Call) -> i32`
 
 ### `Navigator_onLine`
 
@@ -60,7 +60,7 @@ navigator.onLine: whether the system has a network connection.
 
 Odin: `navigator.onLine`.
 
-Host: `Navigator_onLine :: proc(c: ^Call) -> bool`
+Host: `api_host_navigator_on_line :: proc(c: ^Call) -> bool`
 
 ### `Navigator_maxTouchPoints`
 
@@ -72,7 +72,7 @@ navigator.maxTouchPoints: the touches the touch screen takes at once (0: none), 
 
 Odin: `navigator.maxTouchPoints`.
 
-Host: `Navigator_maxTouchPoints :: proc(c: ^Call) -> i32`
+Host: `api_host_navigator_max_touch_points :: proc(c: ^Call) -> i32`
 
 ### `Navigator_cookieEnabled`
 
@@ -84,7 +84,7 @@ navigator.cookieEnabled: whether the document may use cookies.
 
 Odin: `navigator.cookieEnabled`.
 
-Host: `Navigator_cookieEnabled :: proc(c: ^Call) -> bool`
+Host: `api_host_navigator_cookie_enabled :: proc(c: ^Call) -> bool`
 
 ### `UserActivation_isActive`
 
@@ -95,7 +95,7 @@ bool UserActivation_isActive()
 navigator.userActivation.isActive: whether the document has transient activation now (a recent click or key press
 within the transient activation window, security.webauthn.user_activation_ms).
 
-Host: `UserActivation_isActive :: proc(c: ^Call) -> bool`
+Host: `api_host_user_activation_is_active :: proc(c: ^Call) -> bool`
 
 ### `UserActivation_hasBeenActive`
 
@@ -106,7 +106,7 @@ bool UserActivation_hasBeenActive()
 navigator.userActivation.hasBeenActive: whether the document has ever had an activation-triggering input (sticky:
 it does not expire).
 
-Host: `UserActivation_hasBeenActive :: proc(c: ^Call) -> bool`
+Host: `api_host_user_activation_has_been_active :: proc(c: ^Call) -> bool`
 
 ### `Beacon_send`
 
@@ -118,7 +118,7 @@ navigator.sendBeacon(url, data): a POST queued with the page's policy (CORS no-c
 whose response nobody reads; it is not cancelled when the page closes. False when the beacon is refused (too large:
 navigator.beacon_max_bytes, or an invalid URL). `content_type` "" sends none.
 
-Host: `Beacon_send :: proc(c: ^Call, url: string, data: Maybe([]u8), content_type: string) -> bool`
+Host: `api_host_beacon_send :: proc(c: ^Call, url: string, data: Maybe([]u8), content_type: string) -> bool`
 
 ### `Clipboard_writeText`
 
@@ -130,7 +130,7 @@ navigator.clipboard.writeText(data): puts the text on the system clipboard. Fulf
 with NotAllowedError when the document is not focused and has no recent click or key press, when the clipboard
 cannot be had, or when writing is turned off (navigator.clipboard_write).
 
-Host: `Clipboard_writeText :: proc(c: ^Call, data: string) -> u64`
+Host: `api_host_clipboard_write_text :: proc(c: ^Call, data: string) -> u64`
 
 ### `Clipboard_readText`
 
@@ -142,5 +142,5 @@ navigator.clipboard.readText(): the text on the system clipboard (an empty strin
 with NotAllowedError unless the document is focused and has a recent click or key press (there is no permission
 prompt), or when reading is turned off (navigator.clipboard_read).
 
-Host: `Clipboard_readText :: proc(c: ^Call) -> u64`
+Host: `api_host_clipboard_read_text :: proc(c: ^Call) -> u64`
 

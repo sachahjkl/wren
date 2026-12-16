@@ -11,7 +11,6 @@
 #import "std:sync"
 #import "std:sys/posix"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 VADisplay :: distinct rawptr
@@ -87,9 +86,9 @@ vaapi_load :: proc() {
 	// The render node: no window system, any user with video access (the group `render`).
 	fd := posix.open("/dev/dri/renderD128", {.RDWR})
 	if fd < posix.FD(0) { fd = posix.open("/dev/dri/card0", { .RDWR }) }
-	if fd < posix.FD(0) { return }
+	if fd < posix.FD(0) do return
 	l.drm_fd = fd
-	dpy     := l.GetDisplayDRM(i32(fd))
+	dpy     := l.GetDisplayDRM(fd)
 	if dpy == nil { posix.close(fd); l.drm_fd = posix.FD(-1); return }
 	major, minor: i32
 	if l.Initialize(dpy, &major, &minor) != VA_STATUS_SUCCESS {
@@ -107,13 +106,13 @@ vaapi_load :: proc() {
 vaapi_probe_h264 :: proc(dpy: VADisplay) -> bool {
 	l     := &vaapi_lib
 	max_p := int(l.MaxNumProfiles(dpy))
-	if max_p <= 0 || max_p > 256 { return false }
-	profiles := (memory.make_slice(VAProfile, int(max_p), context.temp_allocator) or_else nil)
+	if max_p <= 0 || max_p > 256 do return false
+	profiles := (memory.make_slice(VAProfile, max_p, context.temp_allocator) or_else nil)
 	np: i32
 	if l.QueryConfigProfiles(dpy, raw_data(profiles), &np) != VA_STATUS_SUCCESS { return false }
 	max_e := int(l.MaxNumEntrypoints(dpy))
-	if max_e <= 0 || max_e > 256 { return false }
-	eps := (memory.make_slice(VAEntrypoint, int(max_e), context.temp_allocator) or_else nil)
+	if max_e <= 0 || max_e > 256 do return false
+	eps := (memory.make_slice(VAEntrypoint, max_e, context.temp_allocator) or_else nil)
 
 	for i in 0..<int(np) {
 		p := profiles[i]
@@ -122,7 +121,7 @@ vaapi_probe_h264 :: proc(dpy: VADisplay) -> bool {
 		if l.QueryConfigEntrypoints(dpy, p, raw_data(eps), &ne) != VA_STATUS_SUCCESS { continue }
 
 		for j in 0..<int(ne) {
-			if eps[j] == VAEntrypointVLD { return true }
+			if eps[j] == VAEntrypointVLD do return true
 		}
 	}
 
@@ -139,4 +138,4 @@ vaapi_available :: proc() -> bool {
 // advertises availability; h264_create falls back to openh264 (Auto) or returns nil (Vaapi only). Returning nil here
 // keeps playback correct meanwhile.
 @(private)
-vaapi_h264_create :: proc(track: Track) -> ^Video_Decoder { return nil }
+vaapi_h264_create :: proc(_: Track) -> ^Video_Decoder { return nil }

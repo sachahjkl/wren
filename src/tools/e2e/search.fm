@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") SEARCH_PAGE :: "/site/about.html"
 @(private = "file") ENGINES_FILE :: "search_engines.txt"
@@ -18,7 +17,7 @@ search_former_custom_address :: proc(t: ^testing.T) {
 	page    := e2e.url(e2e.test_server(t), SEARCH_PAGE)
 	profile := e2e.temp_profile(t)
 	e2e.write_text(fmt.temp("{}/prefs.txt", profile), fmt.temp("wbprefs 1\nbrowser.search.engine\tcustom\nbrowser.search.custom_url\t{}?custom=%s\n", page))
-	s := e2e.start(t, {profile = profile})
+	s := e2e.start(t, {.profile})
 	testing.expect_value(t, e2e.address_bar(s, "hello world"), fmt.temp("{}?custom=hello+world", page))
 	text := engines_file_with(s, profile, fmt.temp("custom\tCustom\t\t{}?custom=%s", page))
 	testing.expectf(t, strings.has_prefix(text, "wren-search-engines 1") && strings.contains(text, fmt.temp("custom\tCustom\t\t{}?custom=%s", page)), "the list is written with the former address as an engine, got {:q}", text)
@@ -40,7 +39,7 @@ engines_file_with :: proc(s: ^e2e.Session, profile, line: string) -> string {
 with_two_engines :: proc(t: ^testing.T, page: string, loc := #caller_location) -> (s: ^e2e.Session, profile: string) {
 	profile = e2e.temp_profile(t)
 	e2e.write_text(fmt.temp("{}/{}", profile, ENGINES_FILE), fmt.temp("wren-search-engines 1\none\tOne\t@one\t{}?one=%s\ntwo\tTwo\tt\t{}?two=%s\n", page, page))
-	s = e2e.start(t, {profile = profile}, loc)
+	s = e2e.start(t, {.profile}, loc)
 	e2e.pref_set(s, "browser.search.engine", "two")
 	return
 }

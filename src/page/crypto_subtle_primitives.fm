@@ -58,7 +58,7 @@ subtle_hash_init :: proc "contextless" (h: ^Subtle_Hasher, alg: Digest_Algorithm
 
 @(private)
 subtle_hash_update :: proc "contextless" (h: ^Subtle_Hasher, data: []u8) {
-	if len(data) == 0 { return }
+	if len(data) == 0 do return
 	switch h.alg {
 	case .Invalid:
 	case .SHA1: sha1.update(&h.sha1, data)
@@ -118,10 +118,10 @@ subtle_hash_bytes :: proc "contextless" (alg: Digest_Algorithm, data: []u8, out:
 subtle_hmac_sum :: proc "contextless" (alg: Digest_Algorithm, out, data, key: []u8) {
 	bs := subtle_block_size(alg)
 	ds := digest_size(alg)
-	if bs == 0 || len(out) < ds { return }
+	if bs == 0 || len(out) < ds do return
 
 	k_block: [128]u8
-	defer crypto.wipe(k_block[:])
+	defer crypto.wipe(k_block)
 	if len(key) > bs {
 		subtle_hash_bytes(alg, key, k_block[:ds])
 	} else {
@@ -130,7 +130,7 @@ subtle_hmac_sum :: proc "contextless" (alg: Digest_Algorithm, out, data, key: []
 
 	ipad: [128]u8
 	opad: [128]u8
-	defer { crypto.wipe(ipad[:]); crypto.wipe(opad[:]) }
+	defer { crypto.wipe(ipad); crypto.wipe(opad) }
 
 	for i in 0..<bs {
 		ipad[i] = k_block[i] ~ 0x36
@@ -142,7 +142,7 @@ subtle_hmac_sum :: proc "contextless" (alg: Digest_Algorithm, out, data, key: []
 	subtle_hash_update(&inner, ipad[:bs])
 	subtle_hash_update(&inner, data)
 	inner_digest: [64]u8
-	defer crypto.wipe(inner_digest[:])
+	defer crypto.wipe(inner_digest)
 	subtle_hash_final(&inner, inner_digest[:ds])
 
 	outer: Subtle_Hasher
@@ -155,9 +155,9 @@ subtle_hmac_sum :: proc "contextless" (alg: Digest_Algorithm, out, data, key: []
 @(private)
 subtle_hmac_verify :: proc "contextless" (alg: Digest_Algorithm, sig, data, key: []u8) -> bool {
 	ds := digest_size(alg)
-	if ds == 0 || len(sig) != ds { return false }
+	if ds == 0 || len(sig) != ds do return false
 	expected: [64]u8
-	defer crypto.wipe(expected[:])
+	defer crypto.wipe(expected)
 	subtle_hmac_sum(alg, expected[:ds], data, key)
 	return crypto.constant_time_equal(expected[:ds], sig)
 }
@@ -165,18 +165,18 @@ subtle_hmac_verify :: proc "contextless" (alg: Digest_Algorithm, sig, data, key:
 @(private)
 subtle_hkdf :: proc "contextless" (alg: Digest_Algorithm, salt, ikm, info, out: []u8) {
 	ds := digest_size(alg)
-	if ds == 0 || len(out) == 0 { return }
+	if ds == 0 || len(out) == 0 do return
 
 	zero_salt: [64]u8
 	actual_salt := salt
 	if len(actual_salt) == 0 { actual_salt = zero_salt[:ds] }
 
 	prk: [64]u8
-	defer crypto.wipe(prk[:])
+	defer crypto.wipe(prk)
 	subtle_hmac_sum(alg, prk[:ds], ikm, actual_salt)
 
 	t: [64]u8
-	defer crypto.wipe(t[:])
+	defer crypto.wipe(t)
 	t_len   := 0
 	counter := u8(1)
 	written := 0
@@ -198,8 +198,8 @@ subtle_hkdf :: proc "contextless" (alg: Digest_Algorithm, salt, ikm, info, out: 
 		subtle_hash_update(&inner, ipad[:bs])
 		if t_len > 0 { subtle_hash_update(&inner, t[:t_len]) }
 		if len(info) > 0 { subtle_hash_update(&inner, info) }
-		cb := [1]u8 {counter}
-		subtle_hash_update(&inner, cb[:])
+		cb := [counter]
+		subtle_hash_update(&inner, cb)
 		inner_digest: [64]u8
 		subtle_hash_final(&inner, inner_digest[:ds])
 
@@ -223,11 +223,11 @@ subtle_hkdf :: proc "contextless" (alg: Digest_Algorithm, salt, ikm, info, out: 
 subtle_pbkdf2 :: proc "contextless" (alg: Digest_Algorithm, password, salt: []u8, iterations: u32, out: []u8) {
 	ds := digest_size(alg)
 	bs := subtle_block_size(alg)
-	if ds == 0 || bs == 0 || iterations == 0 || len(out) == 0 { return }
+	if ds == 0 || bs == 0 || iterations == 0 || len(out) == 0 do return
 
 	// Precompute HMAC ipad/opad states for `password` once across all iterations.
 	k_block: [128]u8
-	defer crypto.wipe(k_block[:])
+	defer crypto.wipe(k_block)
 	if len(password) > bs {
 		subtle_hash_bytes(alg, password, k_block[:ds])
 	} else {
@@ -235,7 +235,7 @@ subtle_pbkdf2 :: proc "contextless" (alg: Digest_Algorithm, password, salt: []u8
 	}
 	ipad: [128]u8
 	opad: [128]u8
-	defer { crypto.wipe(ipad[:]); crypto.wipe(opad[:]) }
+	defer { crypto.wipe(ipad); crypto.wipe(opad) }
 
 	for i in 0..<bs {
 		ipad[i] = k_block[i] ~ 0x36
@@ -252,7 +252,7 @@ subtle_pbkdf2 :: proc "contextless" (alg: Digest_Algorithm, password, salt: []u8
 	u: [64]u8
 	t: [64]u8
 	inner_d: [64]u8
-	defer { crypto.wipe(u[:]); crypto.wipe(t[:]); crypto.wipe(inner_d[:]) }
+	defer { crypto.wipe(u); crypto.wipe(t); crypto.wipe(inner_d) }
 
 	written   := 0
 	block_idx := u32(1)
@@ -261,7 +261,7 @@ subtle_pbkdf2 :: proc "contextless" (alg: Digest_Algorithm, password, salt: []u8
 		be: [4]u8 = {u8(block_idx >> 24), u8(block_idx >> 16), u8(block_idx >> 8), u8(block_idx)}
 		ih       := inner_base
 		subtle_hash_update(&ih, salt)
-		subtle_hash_update(&ih, be[:])
+		subtle_hash_update(&ih, be)
 		subtle_hash_final(&ih, inner_d[:ds])
 		oh := outer_base
 		subtle_hash_update(&oh, inner_d[:ds])
@@ -510,10 +510,10 @@ subtle_aes_ctr_xor :: proc "contextless" (ctx: ^Subtle_Aes_Ctx, iv, dst, src: []
 	for i in 0..<16 { ctr[i] = iv[i] }
 
 	ks: [16]u8
-	defer { crypto.wipe(ctr[:]); crypto.wipe(ks[:]) }
+	defer { crypto.wipe(ctr); crypto.wipe(ks) }
 
 	for off := 0; off < len(src); off += 16 {
-		subtle_aes_encrypt_block(ctx, ks[:], ctr[:])
+		subtle_aes_encrypt_block(ctx, ks, ctr)
 		n := min(16, len(src) - off)
 
 		for i in 0..<n { dst[off + i] = src[off + i] ~ ks[i] }
@@ -521,17 +521,17 @@ subtle_aes_ctr_xor :: proc "contextless" (ctx: ^Subtle_Aes_Ctx, iv, dst, src: []
 		// 128-bit big-endian increment
 		for i := 15; i >= 0; i -= 1 {
 			ctr[i] += 1
-			if ctr[i] != 0 { break }
+			if ctr[i] != 0 do break
 		}
 	}
 }
 
 @(private = "file")
 ghash_mul_block :: proc "contextless" (x, h: [16]u8) -> [16]u8 {
-	vh     := be_load_u64(h[:], 0)
-	vl     := be_load_u64(h[:], 8)
-	zh: u64 = 0
-	zl: u64 = 0
+	vh := be_load_u64(h, 0)
+	vl := be_load_u64(h, 8)
+	zh: u64
+	zl: u64
 
 	for i in 0..<16 {
 		b := x[i]
@@ -551,8 +551,8 @@ ghash_mul_block :: proc "contextless" (x, h: [16]u8) -> [16]u8 {
 	}
 
 	out: [16]u8
-	be_store_u64(out[:], 0, zh)
-	be_store_u64(out[:], 8, zl)
+	be_store_u64(out, 0, zh)
+	be_store_u64(out, 8, zl)
 	return out
 }
 
@@ -578,22 +578,22 @@ gcm_j0 :: proc "contextless" (h: [16]u8, iv: []u8) -> [16]u8 {
 	}
 	ghash_update(&j0, h, iv)
 	len_block: [16]u8
-	be_store_u64(len_block[:], 8, u64(len(iv)) * 8)
-	ghash_update(&j0, h, len_block[:])
+	be_store_u64(len_block, 8, u64(len(iv)) * 8)
+	ghash_update(&j0, h, len_block)
 	return j0
 }
 
 @(private = "file")
 gcm_ctr32_xor :: proc "contextless" (ctx: ^Subtle_Aes_Ctx, j0: [16]u8, dst, src: []u8) {
 	ctr := j0
-	cnt := be_load_u32(ctr[:], 12)
+	cnt := be_load_u32(ctr, 12)
 	ks: [16]u8
-	defer { crypto.wipe(ctr[:]); crypto.wipe(ks[:]) }
+	defer { crypto.wipe(ctr); crypto.wipe(ks) }
 
 	for off := 0; off < len(src); off += 16 {
 		cnt += 1
-		be_store_u32(ctr[:], 12, cnt)
-		subtle_aes_encrypt_block(ctx, ks[:], ctr[:])
+		be_store_u32(ctr, 12, cnt)
+		subtle_aes_encrypt_block(ctx, ks, ctr)
 		n := min(16, len(src) - off)
 
 		for i in 0..<n { dst[off + i] = src[off + i] ~ ks[i] }
@@ -606,11 +606,11 @@ gcm_tag :: proc "contextless" (ctx: ^Subtle_Aes_Ctx, h, j0: [16]u8, aad, ct: []u
 	ghash_update(&s, h, aad)
 	ghash_update(&s, h, ct)
 	len_block: [16]u8
-	be_store_u64(len_block[:], 0, u64(len(aad)) * 8)
-	be_store_u64(len_block[:], 8, u64(len(ct)) * 8)
-	ghash_update(&s, h, len_block[:])
+	be_store_u64(len_block, 0, u64(len(aad)) * 8)
+	be_store_u64(len_block, 8, u64(len(ct)) * 8)
+	ghash_update(&s, h, len_block)
 	e_j0: [16]u8
-	subtle_aes_encrypt_block(ctx, e_j0[:], j0[:])
+	subtle_aes_encrypt_block(ctx, e_j0, j0)
 
 	for i in 0..<16 { s[i] ~= e_j0[i] }
 
@@ -624,7 +624,7 @@ subtle_aes_gcm_seal :: proc "contextless" (key, iv, aad, pt, ct_out, tag_out: []
 	defer subtle_aes_clear(&ctx)
 	zero: [16]u8
 	h: [16]u8
-	subtle_aes_encrypt_block(&ctx, h[:], zero[:])
+	subtle_aes_encrypt_block(&ctx, h, zero)
 	j0 := gcm_j0(h, iv)
 	gcm_ctr32_xor(&ctx, j0, ct_out, pt)
 	full_tag := gcm_tag(&ctx, h, j0, aad, ct_out)
@@ -639,7 +639,7 @@ subtle_aes_gcm_open :: proc "contextless" (key, iv, aad, ct, given_tag, pt_out: 
 	defer subtle_aes_clear(&ctx)
 	zero: [16]u8
 	h: [16]u8
-	subtle_aes_encrypt_block(&ctx, h[:], zero[:])
+	subtle_aes_encrypt_block(&ctx, h, zero)
 	j0       := gcm_j0(h, iv)
 	full_tag := gcm_tag(&ctx, h, j0, aad, ct)
 	if !crypto.constant_time_equal(full_tag[:len(given_tag)], given_tag) {
@@ -668,17 +668,17 @@ big_trim :: proc "contextless" (a: ^Big) {
 
 @(private = "file")
 big_is_zero :: proc "contextless" (a: ^Big) -> bool {
-	for i in 0..<a.n { if a.d[i] != 0 { return false } }
+	for i in 0..<a.n { if a.d[i] != 0 do return false }
 
 	return true
 }
 
 @(private = "file")
 big_is_one :: proc "contextless" (a: ^Big) -> bool {
-	if a.n == 0 { return false }
-	if a.d[0] != 1 { return false }
+	if a.n == 0 do return false
+	if a.d[0] != 1 do return false
 
-	for i in 1..<a.n { if a.d[i] != 0 { return false } }
+	for i in 1..<a.n { if a.d[i] != 0 do return false }
 
 	return true
 }
@@ -695,9 +695,9 @@ big_from_be :: proc "contextless" (b: []u8) -> (out: Big, ok: bool) {
 
 	for len(s) > 0 && s[0] == 0 { s = s[1:] }
 
-	if len(s) == 0 { return out, true }
+	if len(s) == 0 do return out, true
 	limbs := (len(s) + 7) / 8
-	if limbs > BIG_MAX_LIMBS - 1 { return out, false }
+	if limbs > BIG_MAX_LIMBS - 1 do return out, false
 	out.n = limbs
 
 	for i in 0..<len(s) {
@@ -728,7 +728,7 @@ big_byte_len :: proc "contextless" (a: ^Big) -> int {
 
 	for n > 0 && a.d[n - 1] == 0 { n -= 1 }
 
-	if n == 0 { return 0 }
+	if n == 0 do return 0
 	top   := a.d[n - 1]
 	bytes := (n - 1) * 8
 
@@ -743,7 +743,7 @@ big_bit_len :: proc "contextless" (a: ^Big) -> int {
 
 	for n > 0 && a.d[n - 1] == 0 { n -= 1 }
 
-	if n == 0 { return 0 }
+	if n == 0 do return 0
 	top  := a.d[n - 1]
 	bits := (n - 1) * 64
 
@@ -755,7 +755,7 @@ big_bit_len :: proc "contextless" (a: ^Big) -> int {
 @(private = "file")
 big_get_bit :: proc "contextless" (a: ^Big, bit: int) -> u64 {
 	li := bit / 64
-	if li >= a.n { return 0 }
+	if li >= a.n do return 0
 	return (a.d[li] >> uint(bit % 64)) & 1
 }
 
@@ -769,11 +769,11 @@ big_cmp :: proc "contextless" (a, b: ^Big) -> int {
 
 	for bn > 0 && b.d[bn - 1] == 0 { bn -= 1 }
 
-	if an != bn { return an < bn ? - 1: 1 }
+	if an != bn do return an < bn ? - 1: 1
 
 	for i := an - 1; i >= 0; i -= 1 {
-		if a.d[i] < b.d[i] { return -1 }
-		if a.d[i] > b.d[i] { return 1 }
+		if a.d[i] < b.d[i] do return -1
+		if a.d[i] > b.d[i] do return 1
 	}
 
 	return 0
@@ -832,7 +832,7 @@ big_add_mod :: proc "contextless" (a, b, m: ^Big) -> Big {
 
 @(private = "file")
 big_sub_mod :: proc "contextless" (a, b, m: ^Big) -> Big {
-	if big_cmp(a, b) >= 0 { return big_sub(a, b) }
+	if big_cmp(a, b) >= 0 do return big_sub(a, b)
 	t := big_add(a, m)
 	return big_sub(&t, b)
 }
@@ -868,14 +868,14 @@ big_shl1 :: proc "contextless" (a: ^Big) {
 
 @(private = "file")
 big_mul :: proc "contextless" (a, b: ^Big) -> (out: Big) {
-	if a.n == 0 || b.n == 0 { return }
+	if a.n == 0 || b.n == 0 do return
 
 	for i in 0..<a.n {
 		carry: u128
 		ai := u128(a.d[i])
 
 		for j in 0..<b.n {
-			if i + j >= BIG_MAX_LIMBS { break }
+			if i + j >= BIG_MAX_LIMBS do break
 			prod        := ai * u128(b.d[j]) + u128(out.d[i + j]) + carry
 			out.d[i + j] = u64(prod)
 			carry        = prod >> 64
@@ -894,7 +894,7 @@ big_mul :: proc "contextless" (a, b: ^Big) -> (out: Big) {
 // Bitwise long division: returns (quotient, remainder). Assumes d != 0.
 @(private = "file")
 big_divmod :: proc "contextless" (num, den: ^Big) -> (q, r: Big) {
-	if big_cmp(num, den) < 0 { return q, num^ }
+	if big_cmp(num, den) < 0 do return q, num^
 	bits := big_bit_len(num)
 
 	for i := bits - 1; i >= 0; i -= 1 {
@@ -938,10 +938,10 @@ big_mod_u64 :: proc "contextless" (a: ^Big, m: u64) -> u64 {
 // Magnitude |t| stays <= m throughout, avoiding overflow even at 4096-bit RSA moduli.
 @(private = "file")
 big_modinv :: proc "contextless" (a_in, m: ^Big) -> (inv: Big, ok: bool) {
-	if big_is_zero(m) { return {}, false }
+	if big_is_zero(m) do return {}, false
 	r0 := m^
 	r1 := big_mod(a_in, m)
-	if big_is_zero(&r1) { return {}, false }
+	if big_is_zero(&r1) do return {}, false
 	t0: Big
 	t1   := big_from_u64(1)
 	neg0 := false
@@ -957,10 +957,8 @@ big_modinv :: proc "contextless" (a_in, m: ^Big) -> (inv: Big, ok: bool) {
 		t1, neg1 = t2, neg2
 	}
 
-	if !big_is_one(&r0) { return {}, false }
-	if neg0 && !big_is_zero(&t0) {
-		return big_sub(m, &t0), true
-	}
+	if !big_is_one(&r0) do return {}, false
+	if neg0 && !big_is_zero(&t0) do return big_sub(m, &t0), true
 	return t0, true
 }
 
@@ -977,7 +975,7 @@ Mont :: struct {
 mont_init :: proc "contextless" (m: ^Big) -> (ctx: Mont, ok: bool) {
 	ctx.m = m^
 	big_trim(&ctx.m)
-	if ctx.m.n == 0 || (ctx.m.d[0] & 1) == 0 { return ctx, false }
+	if ctx.m.n == 0 || (ctx.m.d[0] & 1) == 0 do return ctx, false
 	ctx.n = ctx.m.n
 	// Newton-Raphson for m[0]^-1 mod 2^64
 	inv: u64 = 1
@@ -1061,7 +1059,7 @@ mont_from :: proc "contextless" (ctx: ^Mont, a: ^Big) -> Big {
 @(private = "file")
 big_modexp :: proc "contextless" (base_val, exp, m: ^Big) -> Big {
 	ctx, ok := mont_init(m)
-	if !ok { return {} }
+	if !ok do return {}
 	b_red := big_mod(base_val, m)
 	b_m   := mont_to(&ctx, &b_red)
 	one   := big_from_u64(1)
@@ -1116,7 +1114,7 @@ ec_curve_params :: proc "contextless" (kind: Crypto_Kind) -> (c: Ec_Curve, ok: b
 		return c, false
 	}
 	c.pm, ok = mont_init(&c.p)
-	if !ok { return c, false }
+	if !ok do return c, false
 	one       := big_from_u64(1)
 	three     := big_from_u64(3)
 	c.one_m    = mont_to(&c.pm, &one)
@@ -1133,7 +1131,7 @@ Ec_Jac :: struct { x, y, z: Big } // coordinates in Montgomery form mod p
 
 @(private = "file")
 ec_double :: proc "contextless" (c: ^Ec_Curve, p: Ec_Jac) -> Ec_Jac {
-	if big_is_zero(&p.z) || big_is_zero(&p.y) { return {} }
+	if big_is_zero(&p.z) || big_is_zero(&p.y) do return {}
 	zz    := mont_mul(&c.pm, &p.z, &p.z)
 	delta := big_sub_mod(&p.x, &zz, &c.p)
 	gamma := big_add_mod(&p.x, &zz, &c.p)
@@ -1165,8 +1163,8 @@ ec_double :: proc "contextless" (c: ^Ec_Curve, p: Ec_Jac) -> Ec_Jac {
 
 @(private = "file")
 ec_add :: proc "contextless" (c: ^Ec_Curve, p, q: Ec_Jac) -> Ec_Jac {
-	if big_is_zero(&p.z) { return q }
-	if big_is_zero(&q.z) { return p }
+	if big_is_zero(&p.z) do return q
+	if big_is_zero(&q.z) do return p
 	z1z1  := mont_mul(&c.pm, &p.z, &p.z)
 	z2z2  := mont_mul(&c.pm, &q.z, &q.z)
 	u1    := mont_mul(&c.pm, &p.x, &z2z2)
@@ -1178,7 +1176,7 @@ ec_add :: proc "contextless" (c: ^Ec_Curve, p, q: Ec_Jac) -> Ec_Jac {
 	h     := big_sub_mod(&u2, &u1, &c.p)
 	r     := big_sub_mod(&s2, &s1, &c.p)
 	if big_is_zero(&h) {
-		if big_is_zero(&r) { return ec_double(c, p) }
+		if big_is_zero(&r) do return ec_double(c, p)
 		return {}
 	}
 	hh      := mont_mul(&c.pm, &h, &h)
@@ -1214,10 +1212,10 @@ ec_scalar_mul :: proc "contextless" (c: ^Ec_Curve, k: ^Big, p: Ec_Jac) -> Ec_Jac
 
 @(private = "file")
 ec_to_affine :: proc "contextless" (c: ^Ec_Curve, p: Ec_Jac) -> (x, y: Big, ok: bool) {
-	if big_is_zero(&p.z) { return {}, {}, false }
+	if big_is_zero(&p.z) do return {}, {}, false
 	z_plain := mont_from(&c.pm, &p.z)
 	zinv_plain, inv_ok := big_modinv(&z_plain, &c.p)
-	if !inv_ok { return {}, {}, false }
+	if !inv_ok do return {}, {}, false
 	zinv  := mont_to(&c.pm, &zinv_plain)
 	zinv2 := mont_mul(&c.pm, &zinv, &zinv)
 	zinv3 := mont_mul(&c.pm, &zinv2, &zinv)
@@ -1228,7 +1226,7 @@ ec_to_affine :: proc "contextless" (c: ^Ec_Curve, p: Ec_Jac) -> (x, y: Big, ok: 
 
 @(private = "file")
 ec_on_curve :: proc "contextless" (c: ^Ec_Curve, x, y: ^Big) -> bool {
-	if big_cmp(x, &c.p) >= 0 || big_cmp(y, &c.p) >= 0 { return false }
+	if big_cmp(x, &c.p) >= 0 || big_cmp(y, &c.p) >= 0 do return false
 	xm     := mont_to(&c.pm, x)
 	ym     := mont_to(&c.pm, y)
 	lhs    := mont_mul(&c.pm, &ym, &ym)
@@ -1251,12 +1249,12 @@ ec_decode_point :: proc "contextless" (c: ^Ec_Curve, b: []u8) -> (x, y: Big, ok:
 	if len(b) == 1 + 2 * c.bytes && b[0] == 0x04 {
 		x, _ = big_from_be(b[1:1 + c.bytes])
 		y, _ = big_from_be(b[1 + c.bytes:])
-		if !ec_on_curve(c, &x, &y) { return {}, {}, false }
+		if !ec_on_curve(c, &x, &y) do return {}, {}, false
 		return x, y, true
 	}
 	if len(b) == 1 + c.bytes && (b[0] == 0x02 || b[0] == 0x03) {
 		x, _ = big_from_be(b[1:])
-		if big_cmp(&x, &c.p) >= 0 { return {}, {}, false }
+		if big_cmp(&x, &c.p) >= 0 do return {}, {}, false
 		xm     := mont_to(&c.pm, &x)
 		x2     := mont_mul(&c.pm, &xm, &xm)
 		x3     := mont_mul(&c.pm, &x2, &xm)
@@ -1268,11 +1266,11 @@ ec_decode_point :: proc "contextless" (c: ^Ec_Curve, b: []u8) -> (x, y: Big, ok:
 		// Verify y^2 == rhs mod p
 		ym   := mont_to(&c.pm, &y)
 		y2_m := mont_mul(&c.pm, &ym, &ym)
-		if big_cmp(&y2_m, &rhs_m) != 0 { return {}, {}, false }
+		if big_cmp(&y2_m, &rhs_m) != 0 do return {}, {}, false
 		want_odd := u64(b[0] & 1)
 		is_odd   := y.n > 0 ? (y.d[0] & 1): 0
 		if is_odd != want_odd {
-			if big_is_zero(&y) { return {}, {}, false }
+			if big_is_zero(&y) do return {}, {}, false
 			y = big_sub(&c.p, &y)
 		}
 		return x, y, true
@@ -1290,9 +1288,9 @@ ec_encode_uncompressed :: proc "contextless" (c: ^Ec_Curve, x, y: ^Big, out: []u
 @(private)
 subtle_ec_point_uncompressed :: proc(kind: Crypto_Kind, b: []u8) -> []u8 {
 	c, ok := ec_curve_params(kind)
-	if !ok { return nil }
+	if !ok do return nil
 	x, y, dok := ec_decode_point(&c, b)
-	if !dok { return nil }
+	if !dok do return nil
 	out := (memory.make_slice(u8, 1 + 2 * c.bytes, context.allocator) or_else nil)
 	ec_encode_uncompressed(&c, &x, &y, out)
 	return out
@@ -1301,13 +1299,13 @@ subtle_ec_point_uncompressed :: proc(kind: Crypto_Kind, b: []u8) -> []u8 {
 @(private)
 subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 	if kind == .X25519 {
-		if len(priv) != 32 { return nil }
+		if len(priv) != 32 do return nil
 		sk: [32]u8
 
 		for i in 0..<32 { sk[i] = priv[i] }
 
 		pub := x25519.public_key(sk)
-		crypto.wipe(sk[:])
+		crypto.wipe(sk)
 		out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
 
 		for i in 0..<32 { out[i] = pub[i] }
@@ -1315,12 +1313,12 @@ subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 		return out
 	}
 	c, ok := ec_curve_params(kind)
-	if !ok || len(priv) != c.bytes { return nil }
+	if !ok || len(priv) != c.bytes do return nil
 	d, _ := big_from_be(priv)
-	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 { return nil }
+	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 do return nil
 	q := ec_scalar_mul(&c, &d, ec_gen_jac(&c))
 	qx, qy, qok := ec_to_affine(&c, q)
-	if !qok { return nil }
+	if !qok do return nil
 	out := (memory.make_slice(u8, 1 + 2 * c.bytes, context.allocator) or_else nil)
 	ec_encode_uncompressed(&c, &qx, &qy, out)
 	return out
@@ -1335,15 +1333,15 @@ subtle_ec_generate :: proc(kind: Crypto_Kind) -> (priv, pub: []u8) {
 		return
 	}
 	c, ok := ec_curve_params(kind)
-	if !ok { return nil, nil }
+	if !ok do return nil, nil
 	priv = (memory.make_slice(u8, c.bytes, context.allocator) or_else nil)
 
 	for _ in 0..<64 {
 		crypto.rand_bytes(priv)
 		d, _ := big_from_be(priv)
-		if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 { continue }
+		if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 do continue
 		pub = subtle_ec_public_of(kind, priv)
-		if pub != nil { return priv, pub }
+		if pub != nil do return priv, pub
 	}
 
 	crypto.wipe(priv)
@@ -1354,20 +1352,20 @@ subtle_ec_generate :: proc(kind: Crypto_Kind) -> (priv, pub: []u8) {
 @(private)
 subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 	if kind == .X25519 {
-		if len(priv) != 32 || len(peer_pub) != 32 { return nil }
+		if len(priv) != 32 || len(peer_pub) != 32 do return nil
 		sk, pk: [32]u8
 
 		for i in 0..<32 { sk[i] = priv[i]; pk[i] = peer_pub[i] }
 
 		shared, ok := x25519.scalar_mult(sk, pk)
-		crypto.wipe(sk[:])
-		if !ok { return nil }
+		crypto.wipe(sk)
+		if !ok do return nil
 		// Reject all-zero output (RFC 7748 §6.1 / Web Crypto)
-		nz: u8 = 0
+		nz: u8
 
 		for b in shared { nz |= b }
 
-		if nz == 0 { return nil }
+		if nz == 0 do return nil
 		out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
 
 		for i in 0..<32 { out[i] = shared[i] }
@@ -1375,15 +1373,15 @@ subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 		return out
 	}
 	c, ok := ec_curve_params(kind)
-	if !ok || len(priv) != c.bytes { return nil }
+	if !ok || len(priv) != c.bytes do return nil
 	d, _ := big_from_be(priv)
-	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 { return nil }
+	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 do return nil
 	px, py, dok := ec_decode_point(&c, peer_pub)
-	if !dok { return nil }
+	if !dok do return nil
 	p_jac := Ec_Jac {x = mont_to(&c.pm, &px), y = mont_to(&c.pm, &py), z = c.one_m}
 	s     := ec_scalar_mul(&c, &d, p_jac)
 	sx, _, sok := ec_to_affine(&c, s)
-	if !sok { return nil }
+	if !sok do return nil
 	out := (memory.make_slice(u8, c.bytes, context.allocator) or_else nil)
 	big_to_be(&sx, out)
 	return out
@@ -1393,7 +1391,7 @@ subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 @(private = "file")
 ecdsa_hash_to_scalar :: proc "contextless" (c: ^Ec_Curve, alg: Digest_Algorithm, data: []u8) -> Big {
 	digest: [64]u8
-	ds   := subtle_hash_bytes(alg, data, digest[:])
+	ds   := subtle_hash_bytes(alg, data, digest)
 	use  := min(ds, c.bytes)
 	z, _ := big_from_be(digest[:use])
 	return z
@@ -1404,27 +1402,24 @@ subtle_ecdsa_sign_raw :: proc(kind: Crypto_Kind, priv: []u8, alg: Digest_Algorit
 	c, ok := ec_curve_params(kind)
 	if !ok || len(priv) != c.bytes || len(sig_out) != 2 * c.bytes || alg == .Invalid { return false }
 	d, _ := big_from_be(priv)
-	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 { return false }
-	e := ecdsa_hash_to_scalar(&c, alg, data)
-	e  = big_mod(&e, &c.n)
-	nm, nm_ok := mont_init(&c.n)
-	if !nm_ok { return false }
+	if big_is_zero(&d) || big_cmp(&d, &c.n) >= 0 do return false
+	e   := ecdsa_hash_to_scalar(&c, alg, data)
+	e    = big_mod(&e, &c.n)
+	nm  := mont_init(&c.n) or_return
 	d_m := mont_to(&nm, &d)
 
 	k_buf: [48]u8
-	defer crypto.wipe(k_buf[:])
+	defer crypto.wipe(k_buf)
 
 	for _ in 0..<64 {
 		crypto.rand_bytes(k_buf[:c.bytes])
 		k, _ := big_from_be(k_buf[:c.bytes])
-		if big_is_zero(&k) || big_cmp(&k, &c.n) >= 0 { continue }
-		rp         := ec_scalar_mul(&c, &k, ec_gen_jac(&c))
-		rx, _, rok := ec_to_affine(&c, rp)
-		if !rok { continue }
-		r := big_mod(&rx, &c.n)
-		if big_is_zero(&r) { continue }
-		kinv, iok := big_modinv(&k, &c.n)
-		if !iok { continue }
+		if big_is_zero(&k) || big_cmp(&k, &c.n) >= 0 do continue
+		rp    := ec_scalar_mul(&c, &k, ec_gen_jac(&c))
+		rx, _ := ec_to_affine(&c, rp) or_continue
+		r     := big_mod(&rx, &c.n)
+		if big_is_zero(&r) do continue
+		kinv   := big_modinv(&k, &c.n) or_continue
 		r_m    := mont_to(&nm, &r)
 		rd_m   := mont_mul(&nm, &r_m, &d_m)
 		rd     := mont_from(&nm, &rd_m)
@@ -1433,7 +1428,7 @@ subtle_ecdsa_sign_raw :: proc(kind: Crypto_Kind, priv: []u8, alg: Digest_Algorit
 		kinv_m := mont_to(&nm, &kinv)
 		s_m    := mont_mul(&nm, &kinv_m, &sum_m)
 		s      := mont_from(&nm, &s_m)
-		if big_is_zero(&s) { continue }
+		if big_is_zero(&s) do continue
 		big_to_be(&r, sig_out[:c.bytes])
 		big_to_be(&s, sig_out[c.bytes:])
 		return true
@@ -1445,31 +1440,27 @@ subtle_ecdsa_sign_raw :: proc(kind: Crypto_Kind, priv: []u8, alg: Digest_Algorit
 @(private)
 subtle_ecdsa_verify_raw :: proc(kind: Crypto_Kind, pub: []u8, alg: Digest_Algorithm, data, sig: []u8) -> bool {
 	c, ok := ec_curve_params(kind)
-	if !ok || len(sig) != 2 * c.bytes || alg == .Invalid { return false }
-	qx, qy, dok := ec_decode_point(&c, pub)
-	if !dok { return false }
-	r, _ := big_from_be(sig[:c.bytes])
-	s, _ := big_from_be(sig[c.bytes:])
-	if big_is_zero(&r) || big_cmp(&r, &c.n) >= 0 { return false }
-	if big_is_zero(&s) || big_cmp(&s, &c.n) >= 0 { return false }
-	e      := ecdsa_hash_to_scalar(&c, alg, data)
-	e       = big_mod(&e, &c.n)
-	w, wok := big_modinv(&s, &c.n)
-	if !wok { return false }
-	nm, nm_ok := mont_init(&c.n)
-	if !nm_ok { return false }
-	wm         := mont_to(&nm, &w)
-	em         := mont_to(&nm, &e)
-	rm         := mont_to(&nm, &r)
-	u1_m       := mont_mul(&nm, &em, &wm)
-	u2_m       := mont_mul(&nm, &rm, &wm)
-	u1         := mont_from(&nm, &u1_m)
-	u2         := mont_from(&nm, &u2_m)
-	q_jac      := Ec_Jac {x = mont_to(&c.pm, &qx), y = mont_to(&c.pm, &qy), z = c.one_m}
-	pt         := ec_add(&c, ec_scalar_mul(&c, &u1, ec_gen_jac(&c)), ec_scalar_mul(&c, &u2, q_jac))
-	px, _, pok := ec_to_affine(&c, pt)
-	if !pok { return false }
-	v := big_mod(&px, &c.n)
+	if !ok || len(sig) != 2 * c.bytes || alg == .Invalid do return false
+	qx, qy := ec_decode_point(&c, pub) or_return
+	r, _   := big_from_be(sig[:c.bytes])
+	s, _   := big_from_be(sig[c.bytes:])
+	if big_is_zero(&r) || big_cmp(&r, &c.n) >= 0 do return false
+	if big_is_zero(&s) || big_cmp(&s, &c.n) >= 0 do return false
+	e     := ecdsa_hash_to_scalar(&c, alg, data)
+	e      = big_mod(&e, &c.n)
+	w     := big_modinv(&s, &c.n) or_return
+	nm    := mont_init(&c.n) or_return
+	wm    := mont_to(&nm, &w)
+	em    := mont_to(&nm, &e)
+	rm    := mont_to(&nm, &r)
+	u1_m  := mont_mul(&nm, &em, &wm)
+	u2_m  := mont_mul(&nm, &rm, &wm)
+	u1    := mont_from(&nm, &u1_m)
+	u2    := mont_from(&nm, &u2_m)
+	q_jac := Ec_Jac {x = mont_to(&c.pm, &qx), y = mont_to(&c.pm, &qy), z = c.one_m}
+	pt    := ec_add(&c, ec_scalar_mul(&c, &u1, ec_gen_jac(&c)), ec_scalar_mul(&c, &u2, q_jac))
+	px, _ := ec_to_affine(&c, pt) or_return
+	v     := big_mod(&px, &c.n)
 	return big_cmp(&v, &r) == 0
 }
 
@@ -1500,7 +1491,7 @@ subtle_ed25519_verify :: proc "contextless" (pub_bytes, msg, sig_bytes: []u8) ->
 
 	for i in 0..<64 { sig[i] = sig_bytes[i] }
 
-	if !ed25519.verify(pk, msg, sig) { return false }
+	if !ed25519.verify(pk, msg, sig) do return false
 
 	for i in 0..<len(ED25519_SMALL_ORDER) {
 		if crypto.constant_time_equal(sig[:32], ED25519_SMALL_ORDER[i][:]) { return false }
@@ -1546,9 +1537,9 @@ subtle_rsa_public_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Public, n_b, e
 	k^      = {}
 	n, nok := big_from_be(n_b)
 	e, eok := big_from_be(e_b)
-	if !nok || !eok || big_is_zero(&n) || (n.d[0] & 1) == 0 { return false }
+	if !nok || !eok || big_is_zero(&n) || (n.d[0] & 1) == 0 do return false
 	bits := big_bit_len(&n)
-	if bits < 256 || bits > 4096 { return false }
+	if bits < 256 || bits > 4096 do return false
 	// e must be odd and >= 3 and fit in u32 for WebCrypto interoperability
 	if big_is_zero(&e) || (e.d[0] & 1) == 0 || (e.n == 1 && e.d[0] < 3) || big_bit_len(&e) > 32 { return false }
 	k.n = n
@@ -1560,9 +1551,9 @@ subtle_rsa_public_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Public, n_b, e
 @(private)
 subtle_rsa_private_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Private, n_b, e_b, d_b, p_b, q_b, dp_b, dq_b, qi_b: []u8) -> bool {
 	k^ = {}
-	if !subtle_rsa_public_set_bytes(&k.pub, n_b, e_b) { return false }
+	if !subtle_rsa_public_set_bytes(&k.pub, n_b, e_b) do return false
 	d, dok := big_from_be(d_b)
-	if !dok || big_is_zero(&d) || big_cmp(&d, &k.pub.n) >= 0 { return false }
+	if !dok || big_is_zero(&d) || big_cmp(&d, &k.pub.n) >= 0 do return false
 	k.d = d
 
 	if len(p_b) > 0 || len(q_b) > 0 {
@@ -1571,11 +1562,11 @@ subtle_rsa_private_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Private, n_b,
 		dp, dpok := big_from_be(dp_b)
 		dq, dqok := big_from_be(dq_b)
 		qi, qiok := big_from_be(qi_b)
-		if !pok || !qok || !dpok || !dqok || !qiok { return false }
+		if !pok || !qok || !dpok || !dqok || !qiok do return false
 		if big_is_zero(&p) || big_is_zero(&q) || (p.d[0] & 1) == 0 || (q.d[0] & 1) == 0 { return false }
 		// Verify p * q == n
 		pq := big_mul(&p, &q)
-		if big_cmp(&pq, &k.pub.n) != 0 { return false }
+		if big_cmp(&pq, &k.pub.n) != 0 do return false
 		one := big_from_u64(1)
 		pm1 := big_sub(&p, &one)
 		qm1 := big_sub(&q, &one)
@@ -1584,11 +1575,11 @@ subtle_rsa_private_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Private, n_b,
 		r1  := big_mod(&edp, &pm1)
 		edq := big_mul(&k.pub.e, &dq)
 		r2  := big_mod(&edq, &qm1)
-		if !big_is_one(&r1) || !big_is_one(&r2) { return false }
+		if !big_is_one(&r1) || !big_is_one(&r2) do return false
 		// Verify q * qi == 1 (mod p)
 		qqi := big_mul(&q, &qi)
 		r3  := big_mod(&qqi, &p)
-		if !big_is_one(&r3) { return false }
+		if !big_is_one(&r3) do return false
 		k.p, k.q, k.dp, k.dq, k.qi = p, q, dp, dq, qi
 		k.has_crt = true
 	}
@@ -1597,9 +1588,9 @@ subtle_rsa_private_set_bytes :: proc "contextless" (k: ^Subtle_Rsa_Private, n_b,
 
 @(private = "file")
 rsa_pub_op :: proc "contextless" (k: ^Subtle_Rsa_Public, m_bytes, out: []u8) -> bool {
-	if len(m_bytes) != k.size_bytes || len(out) != k.size_bytes { return false }
+	if len(m_bytes) != k.size_bytes || len(out) != k.size_bytes do return false
 	m, ok := big_from_be(m_bytes)
-	if !ok || big_cmp(&m, &k.n) >= 0 { return false }
+	if !ok || big_cmp(&m, &k.n) >= 0 do return false
 	res := big_modexp(&m, &k.e, &k.n)
 	big_to_be(&res, out)
 	return true
@@ -1609,7 +1600,7 @@ rsa_pub_op :: proc "contextless" (k: ^Subtle_Rsa_Public, m_bytes, out: []u8) -> 
 rsa_priv_op :: proc "contextless" (k: ^Subtle_Rsa_Private, c_bytes, out: []u8) -> bool {
 	if len(c_bytes) != k.pub.size_bytes || len(out) != k.pub.size_bytes { return false }
 	c, ok := big_from_be(c_bytes)
-	if !ok || big_cmp(&c, &k.pub.n) >= 0 { return false }
+	if !ok || big_cmp(&c, &k.pub.n) >= 0 do return false
 	res: Big
 	if k.has_crt {
 		m1       := big_modexp(&c, &k.dp, &k.p)
@@ -1637,12 +1628,12 @@ SMALL_PRIMES :: [54]u64 {
 
 @(private = "file")
 is_probable_prime :: proc "contextless" (n: ^Big, rounds: int) -> bool {
-	if n.n == 0 || (n.d[0] & 1) == 0 { return false }
+	if n.n == 0 || (n.d[0] & 1) == 0 do return false
 	primes := SMALL_PRIMES
 
 	for p in primes {
-		if n.n == 1 && n.d[0] == p { return true }
-		if big_mod_u64(n, p) == 0 { return false }
+		if n.n == 1 && n.d[0] == p do return true
+		if big_mod_u64(n, p) == 0 do return false
 	}
 
 	one := big_from_u64(1)
@@ -1655,14 +1646,13 @@ is_probable_prime :: proc "contextless" (n: ^Big, rounds: int) -> bool {
 		s += 1
 	}
 
-	ctx, ok := mont_init(n)
-	if !ok { return false }
+	ctx   := mont_init(n) or_return
 	one_m := mont_to(&ctx, &one)
 	nm1_m := mont_to(&ctx, &nm1)
 
 	for r in 0..<rounds {
 		a := big_from_u64(primes[r % len(primes)])
-		if big_cmp(&a, &nm1) >= 0 { continue }
+		if big_cmp(&a, &nm1) >= 0 do continue
 		// x = a^d mod n (in Montgomery form)
 		am   := mont_to(&ctx, &a)
 		xm   := one_m
@@ -1673,16 +1663,16 @@ is_probable_prime :: proc "contextless" (n: ^Big, rounds: int) -> bool {
 			if big_get_bit(&d, i) != 0 { xm = mont_mul(&ctx, &xm, &am) }
 		}
 
-		if big_cmp(&xm, &one_m) == 0 || big_cmp(&xm, &nm1_m) == 0 { continue }
+		if big_cmp(&xm, &one_m) == 0 || big_cmp(&xm, &nm1_m) == 0 do continue
 		composite := true
 
 		for _ in 1..<s {
 			xm = mont_mul(&ctx, &xm, &xm)
 			if big_cmp(&xm, &nm1_m) == 0 { composite = false; break }
-			if big_cmp(&xm, &one_m) == 0 { return false }
+			if big_cmp(&xm, &one_m) == 0 do return false
 		}
 
-		if composite { return false }
+		if composite do return false
 	}
 
 	return true
@@ -1691,9 +1681,9 @@ is_probable_prime :: proc "contextless" (n: ^Big, rounds: int) -> bool {
 @(private = "file")
 generate_prime :: proc "contextless" (bits: int, e_val: u64) -> (out: Big, ok: bool) {
 	byte_len := (bits + 7) / 8
-	if byte_len > 256 { return {}, false }
+	if byte_len > 256 do return {}, false
 	buf: [256]u8
-	defer crypto.wipe(buf[:])
+	defer crypto.wipe(buf)
 
 	for _ in 0..<4096 {
 		crypto.rand_bytes(buf[:byte_len])
@@ -1710,13 +1700,10 @@ generate_prime :: proc "contextless" (bits: int, e_val: u64) -> (out: Big, ok: b
 		}
 		buf[byte_len - 1] |= 1
 
-		cand, cok := big_from_be(buf[:byte_len])
-		if !cok { continue }
+		cand := big_from_be(buf[:byte_len]) or_continue
 		// Ensure gcd(p - 1, e) == 1 (for prime e = 65537, just p mod e != 1)
-		if big_mod_u64(&cand, e_val) == 1 { continue }
-		if is_probable_prime(&cand, 12) {
-			return cand, true
-		}
+		if big_mod_u64(&cand, e_val) == 1 do continue
+		if is_probable_prime(&cand, 12) do return cand, true
 	}
 
 	return {}, false
@@ -1725,7 +1712,7 @@ generate_prime :: proc "contextless" (bits: int, e_val: u64) -> (out: Big, ok: b
 @(private)
 subtle_rsa_private_generate :: proc "contextless" (k: ^Subtle_Rsa_Private, bits: int) -> bool {
 	k^ = {}
-	if bits < 512 || bits > 4096 || bits % 8 != 0 { return false }
+	if bits < 512 || bits > 4096 || bits % 8 != 0 do return false
 	e_val  := u64(65537)
 	e      := big_from_u64(e_val)
 	p_bits := bits / 2
@@ -1733,26 +1720,22 @@ subtle_rsa_private_generate :: proc "contextless" (k: ^Subtle_Rsa_Private, bits:
 	one    := big_from_u64(1)
 
 	for _ in 0..<16 {
-		p, pok := generate_prime(p_bits, e_val)
-		if !pok { continue }
-		q, qok := generate_prime(q_bits, e_val)
-		if !qok { continue }
-		if big_cmp(&p, &q) == 0 { continue }
+		p := generate_prime(p_bits, e_val) or_continue
+		q := generate_prime(q_bits, e_val) or_continue
+		if big_cmp(&p, &q) == 0 do continue
 		if big_cmp(&p, &q) < 0 { p, q = q, p }
 		n := big_mul(&p, &q)
-		if big_bit_len(&n) != bits { continue }
+		if big_bit_len(&n) != bits do continue
 
-		pm1    := big_sub(&p, &one)
-		qm1    := big_sub(&q, &one)
-		phi    := big_mul(&pm1, &qm1)
-		d, dok := big_modinv(&e, &phi)
-		if !dok { continue }
-		dp       := big_mod(&d, &pm1)
-		dq       := big_mod(&d, &qm1)
-		qi, qiok := big_modinv(&q, &p)
-		if !qiok { continue }
+		pm1 := big_sub(&p, &one)
+		qm1 := big_sub(&q, &one)
+		phi := big_mul(&pm1, &qm1)
+		d   := big_modinv(&e, &phi) or_continue
+		dp  := big_mod(&d, &pm1)
+		dq  := big_mod(&d, &qm1)
+		qi  := big_modinv(&q, &p) or_continue
 
-		k.pub = Subtle_Rsa_Public {n = n, e = e, size_bytes = bits / 8}
+		k.pub = Subtle_Rsa_Public {.n, .e, size_bytes = bits / 8}
 		k.d, k.p, k.q, k.dp, k.dq, k.qi = d, p, q, dp, dq, qi
 		k.has_crt = true
 		return true
@@ -1765,17 +1748,17 @@ subtle_rsa_private_generate :: proc "contextless" (k: ^Subtle_Rsa_Private, bits:
 @(private = "file")
 mgf1_xor :: proc "contextless" (alg: Digest_Algorithm, seed, dst: []u8) {
 	ds := digest_size(alg)
-	if ds == 0 { return }
+	if ds == 0 do return
 	out: [64]u8
-	counter: u32 = 0
-	off         := 0
+	counter: u32
+	off := 0
 
 	for off < len(dst) {
 		be := [4]u8 {u8(counter >> 24), u8(counter >> 16), u8(counter >> 8), u8(counter)}
 		h: Subtle_Hasher
 		subtle_hash_init(&h, alg)
 		subtle_hash_update(&h, seed)
-		subtle_hash_update(&h, be[:])
+		subtle_hash_update(&h, be)
 		subtle_hash_final(&h, out[:ds])
 		n := min(ds, len(dst) - off)
 
@@ -1819,7 +1802,7 @@ subtle_rsa_decrypt_oaep :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: D
 
 	em: [512]u8
 	defer crypto.wipe(em[:k])
-	if !rsa_priv_op(priv, ct, em[:k]) { return nil, false }
+	if !rsa_priv_op(priv, ct, em[:k]) do return nil, false
 
 	lhash: [64]u8
 	subtle_hash_bytes(alg, label, lhash[:hlen])
@@ -1847,7 +1830,7 @@ subtle_rsa_decrypt_oaep :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: D
 		}
 	}
 
-	if bad != 0 || !found { return nil, false }
+	if bad != 0 || !found do return nil, false
 	m := db[sep_idx + 1:]
 
 	for i in 0..<len(m) { dst[i] = m[i] }
@@ -1867,13 +1850,13 @@ pkcs1_prefix :: proc "contextless" (alg: Digest_Algorithm, buf: ^[19]u8) -> ([]u
 
 		return buf[:15], true
 	case .SHA256:
-		buf^ = [19]u8 {0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20}
+		buf^ = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20]
 		return buf[:19], true
 	case .SHA384:
-		buf^ = [19]u8 {0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30}
+		buf^ = [0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30]
 		return buf[:19], true
 	case .SHA512:
-		buf^ = [19]u8 {0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40}
+		buf^ = [0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40]
 		return buf[:19], true
 	}
 	return nil, false
@@ -1882,11 +1865,10 @@ pkcs1_prefix :: proc "contextless" (alg: Digest_Algorithm, buf: ^[19]u8) -> ([]u
 @(private = "file")
 emsa_pkcs1_encode :: proc "contextless" (alg: Digest_Algorithm, msg, em: []u8) -> bool {
 	prefix_buf: [19]u8
-	prefix, ok := pkcs1_prefix(alg, &prefix_buf)
-	if !ok { return false }
-	hlen  := digest_size(alg)
-	t_len := len(prefix) + hlen
-	if len(em) < t_len + 11 { return false }
+	prefix := pkcs1_prefix(alg, &prefix_buf) or_return
+	hlen   := digest_size(alg)
+	t_len  := len(prefix) + hlen
+	if len(em) < t_len + 11 do return false
 	ps_len := len(em) - t_len - 3
 	em[0]   = 0x00
 	em[1]   = 0x01
@@ -1905,21 +1887,21 @@ emsa_pkcs1_encode :: proc "contextless" (alg: Digest_Algorithm, msg, em: []u8) -
 @(private)
 subtle_rsa_sign_pkcs1 :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: Digest_Algorithm, msg, out: []u8) -> bool {
 	k := priv.pub.size_bytes
-	if k > 512 || len(out) != k { return false }
+	if k > 512 || len(out) != k do return false
 	em: [512]u8
 	defer crypto.wipe(em[:k])
-	if !emsa_pkcs1_encode(alg, msg, em[:k]) { return false }
+	if !emsa_pkcs1_encode(alg, msg, em[:k]) do return false
 	return rsa_priv_op(priv, em[:k], out)
 }
 
 @(private)
 subtle_rsa_verify_pkcs1 :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Digest_Algorithm, msg, sig: []u8) -> bool {
 	k := pub.size_bytes
-	if k > 512 || len(sig) != k { return false }
+	if k > 512 || len(sig) != k do return false
 	expected: [512]u8
 	actual: [512]u8
-	if !emsa_pkcs1_encode(alg, msg, expected[:k]) { return false }
-	if !rsa_pub_op(pub, sig, actual[:k]) { return false }
+	if !emsa_pkcs1_encode(alg, msg, expected[:k]) do return false
+	if !rsa_pub_op(pub, sig, actual[:k]) do return false
 	return crypto.constant_time_equal(actual[:k], expected[:k])
 }
 
@@ -1932,7 +1914,7 @@ subtle_rsa_sign_pss :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: Diges
 	mod_bits := big_bit_len(&priv.pub.n)
 	em_bits  := mod_bits - 1
 	em_len   := (em_bits + 7) / 8
-	if em_len < hlen + salt_len + 2 { return false }
+	if em_len < hlen + salt_len + 2 do return false
 
 	m_hash: [64]u8
 	subtle_hash_bytes(alg, msg, m_hash[:hlen])
@@ -1945,7 +1927,7 @@ subtle_rsa_sign_pss :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: Diges
 	zeros: [8]u8
 	hh: Subtle_Hasher
 	subtle_hash_init(&hh, alg)
-	subtle_hash_update(&hh, zeros[:])
+	subtle_hash_update(&hh, zeros)
 	subtle_hash_update(&hh, m_hash[:hlen])
 	if salt_len > 0 { subtle_hash_update(&hh, salt[:salt_len]) }
 	h_val: [64]u8
@@ -1980,21 +1962,21 @@ subtle_rsa_sign_pss :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: Diges
 subtle_rsa_verify_pss :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Digest_Algorithm, salt_len: int, msg, sig: []u8) -> bool {
 	k    := pub.size_bytes
 	hlen := digest_size(alg)
-	if hlen == 0 || k > 512 || len(sig) != k || salt_len < 0 { return false }
+	if hlen == 0 || k > 512 || len(sig) != k || salt_len < 0 do return false
 	mod_bits := big_bit_len(&pub.n)
 	em_bits  := mod_bits - 1
 	em_len   := (em_bits + 7) / 8
-	if em_len < hlen + salt_len + 2 { return false }
+	if em_len < hlen + salt_len + 2 do return false
 
 	em_full: [512]u8
-	if !rsa_pub_op(pub, sig, em_full[:k]) { return false }
+	if !rsa_pub_op(pub, sig, em_full[:k]) do return false
 	pad := k - em_len
 
-	for i in 0..<pad { if em_full[i] != 0 { return false } }
+	for i in 0..<pad { if em_full[i] != 0 do return false }
 
 	em := em_full[pad:k]
 
-	if em[em_len - 1] != 0xBC { return false }
+	if em[em_len - 1] != 0xBC do return false
 	db_len := em_len - hlen - 1
 	db     := em[:db_len]
 	h_val  := em[db_len:db_len + hlen]
@@ -2002,7 +1984,7 @@ subtle_rsa_verify_pss :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Diges
 	clear_bits := 8 * em_len - em_bits
 	if clear_bits > 0 {
 		mask := u8(0xFF << uint(8 - clear_bits))
-		if (db[0] & mask) != 0 { return false }
+		if (db[0] & mask) != 0 do return false
 	}
 
 	mgf1_xor(alg, h_val, db)
@@ -2011,9 +1993,9 @@ subtle_rsa_verify_pss :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Diges
 	}
 	sep := db_len - salt_len - 1
 
-	for i in 0..<sep { if db[i] != 0 { return false } }
+	for i in 0..<sep { if db[i] != 0 do return false }
 
-	if db[sep] != 0x01 { return false }
+	if db[sep] != 0x01 do return false
 	salt := db[sep + 1:db_len]
 
 	m_hash: [64]u8
@@ -2022,7 +2004,7 @@ subtle_rsa_verify_pss :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Diges
 	zeros: [8]u8
 	hh: Subtle_Hasher
 	subtle_hash_init(&hh, alg)
-	subtle_hash_update(&hh, zeros[:])
+	subtle_hash_update(&hh, zeros)
 	subtle_hash_update(&hh, m_hash[:hlen])
 	if salt_len > 0 { subtle_hash_update(&hh, salt) }
 	h_prime: [64]u8
@@ -2046,6 +2028,6 @@ subtle_big_export :: proc "contextless" (a: ^Big, dst: []u8) -> int {
 
 @(private)
 subtle_rsa_public_e :: proc "contextless" (pub: ^Subtle_Rsa_Public) -> u32 {
-	if pub.e.n == 0 { return 0 }
+	if pub.e.n == 0 do return 0
 	return u32(pub.e.d[0])
 }

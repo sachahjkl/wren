@@ -52,7 +52,7 @@ gradient_retain :: proc(g: ^Gradient) -> ^Gradient {
 }
 
 gradient_release :: proc(g: ^Gradient) {
-	if g == nil { return }
+	if g == nil do return
 	g.refs -= 1
 	if g.refs <= 0 {
 		collections.destroy(&g.stops)
@@ -65,7 +65,7 @@ MAX_STOPS :: 1 << 16
 
 // addColorStop: stops with the same offset keep the order they were added in.
 gradient_add_stop :: proc(g: ^Gradient, offset: f64, color: [4]f32) {
-	if g.stops.count >= MAX_STOPS { return }
+	if g.stops.count >= MAX_STOPS do return
 	i := g.stops.count
 
 	for i > 0 && g.stops.data[i - 1].offset > offset { i -= 1 }
@@ -76,17 +76,17 @@ gradient_add_stop :: proc(g: ^Gradient, offset: f64, color: [4]f32) {
 // The straight color at position t (not clamped: before the first stop and after the last, the end colors).
 gradient_color :: proc(g: ^Gradient, t: f64) -> [4]f32 {
 	n := g.stops.count
-	if n == 0 { return {} }
-	if t != t { return g.stops.data[0].color }
-	if t <= g.stops.data[0].offset { return g.stops.data[0].color }
-	if t >= g.stops.data[n - 1].offset { return g.stops.data[n - 1].color }
+	if n == 0 do return {}
+	if t != t do return g.stops.data[0].color
+	if t <= g.stops.data[0].offset do return g.stops.data[0].color
+	if t >= g.stops.data[n - 1].offset do return g.stops.data[n - 1].color
 
 	for i in 1..<n {
 		b := g.stops.data[i]
 		if t < b.offset {
 			a := g.stops.data[i - 1]
 			d := b.offset - a.offset
-			if d <= 0 { return b.color }
+			if d <= 0 do return b.color
 			f := f32((t - a.offset) / d)
 			return a.color + (b.color - a.color) * f
 		}
@@ -102,7 +102,7 @@ gradient_t :: proc(g: ^Gradient, p: [2]f64) -> (t: f64, ok: bool) {
 	case .Linear:
 		dx, dy := g.x1 - g.x0, g.y1 - g.y0
 		l      := dx * dx + dy * dy
-		if l == 0 { return 0, false }
+		if l == 0 do return 0, false
 		return ((p.x - g.x0) * dx + (p.y - g.y0) * dy) / l, true
 	case .Conic:
 		a := math.atan2(p.y - g.y0, p.x - g.x0) - g.r0
@@ -118,17 +118,17 @@ gradient_t :: proc(g: ^Gradient, p: [2]f64) -> (t: f64, ok: bool) {
 		c := pdx * pdx + pdy * pdy - g.r0 * g.r0
 		valid :: proc(g: ^Gradient, s: f64) -> bool { return g.r0 + s * (g.r1 - g.r0) >= 0 }
 		if abs(a) < 1e-12 {
-			if abs(b) < 1e-12 { return 0, false }
+			if abs(b) < 1e-12 do return 0, false
 			s := c / (2 * b)
 			return s, valid(g, s)
 		}
 		disc := b * b - a * c
-		if disc < 0 { return 0, false }
+		if disc < 0 do return 0, false
 		sq     := math.sqrt(disc)
 		s1, s2 := (b + sq) / a, (b - sq) / a
 		if s1 < s2 { s1, s2 = s2, s1 }
-		if valid(g, s1) { return s1, true }
-		if valid(g, s2) { return s2, true }
+		if valid(g, s1) do return s1, true
+		if valid(g, s2) do return s2, true
 		return 0, false
 	}
 	return 0, false
@@ -154,7 +154,7 @@ Pattern :: struct {
 
 pattern_create :: proc(src: ^Bitmap, repeat_x, repeat_y: bool, max_bytes := max(int)) -> ^Pattern {
 	bmp, ok := bitmap_clone(src, max_bytes)
-	if !ok { return nil }
+	if !ok do return nil
 	p := (memory.new(Pattern, context.allocator) or_else nil)
 	p.refs, p.bmp, p.repeat_x, p.repeat_y, p.transform = 1, bmp, repeat_x, repeat_y, IDENTITY
 	return p
@@ -166,7 +166,7 @@ pattern_retain :: proc(p: ^Pattern) -> ^Pattern {
 }
 
 pattern_release :: proc(p: ^Pattern) {
-	if p == nil { return }
+	if p == nil do return
 	p.refs -= 1
 	if p.refs <= 0 {
 		bitmap_destroy(&p.bmp)
@@ -190,12 +190,12 @@ fetch :: #force_inline proc(s: ^Image_Source, x, y: int) -> [4]f32 {
 	x, y := x, y
 	w, h := s.x1 - s.x0, s.y1 - s.y0
 	switch s.wrap_x {
-	case .None: if x < s.x0 || x >= s.x1 { return {} }
+	case .None: if x < s.x0 || x >= s.x1 do return {}
 	case .Clamp: x = clamp(x, s.x0, s.x1 - 1)
 	case .Repeat: x = s.x0 + ((x - s.x0) % w + w) % w
 	}
 	switch s.wrap_y {
-	case .None: if y < s.y0 || y >= s.y1 { return {} }
+	case .None: if y < s.y0 || y >= s.y1 do return {}
 	case .Clamp: y = clamp(y, s.y0, s.y1 - 1)
 	case .Repeat: y = s.y0 + ((y - s.y0) % h + h) % h
 	}
@@ -207,7 +207,7 @@ fetch :: #force_inline proc(s: ^Image_Source, x, y: int) -> [4]f32 {
 // (Medium / High quality on a shrunk image), it samples the right level of detail; otherwise it is plain bilinear of
 // the source, as Low quality and enlarging always are.
 sample :: proc(s: ^Image_Source, u, v: f64) -> [4]f32 {
-	if s.x1 <= s.x0 || s.y1 <= s.y0 { return {} }
+	if s.x1 <= s.x0 || s.y1 <= s.y0 do return {}
 	if !s.smooth {
 		return fetch(s, int(math.floor(u)), int(math.floor(v)))
 	}
@@ -262,7 +262,7 @@ paint_at :: proc(p: ^Paint, x, y: int) -> [4]f32 {
 	case .Gradient:
 		q     := matrix_apply(p.inv, {f64(x) + 0.5, f64(y) + 0.5})
 		t, ok := gradient_t(p.grad, q)
-		if !ok { return {} }
+		if !ok do return {}
 		return premultiply(gradient_color(p.grad, clamp(t, 0, 1)))
 	case .Pattern:
 		q := matrix_apply(p.inv, {f64(x) + 0.5, f64(y) + 0.5})
@@ -281,7 +281,7 @@ paint_at :: proc(p: ^Paint, x, y: int) -> [4]f32 {
 // device step covers (the larger singular value of the linear part). <= 0 when the image is enlarged (no mip wanted).
 image_lod :: proc "contextless" (inv: Matrix) -> f64 {
 	big, _ := matrix_scales(inv)
-	if big <= 1 { return 0 }
+	if big <= 1 do return 0
 	return math.log2(big)
 }
 
@@ -290,7 +290,7 @@ image_lod :: proc "contextless" (inv: Matrix) -> f64 {
 bitmap_reduce :: proc(src: ^Bitmap, x0, y0, x1, y1, f: int, max_bytes := max(int)) -> (r: Bitmap, ok: bool) {
 	w, h := (x1 - x0 + f - 1) / f, (y1 - y0 + f - 1) / f
 	r, ok = bitmap_create(max(w, 1), max(h, 1), max_bytes, context.allocator)
-	if !ok { return }
+	if !ok do return
 
 	for dy in 0..<h {
 		for dx in 0..<w {
@@ -299,11 +299,11 @@ bitmap_reduce :: proc(src: ^Bitmap, x0, y0, x1, y1, f: int, max_bytes := max(int
 
 			for yy in 0..<f {
 				sy := y0 + dy * f + yy
-				if sy >= y1 { break }
+				if sy >= y1 do break
 
 				for xx in 0..<f {
 					sx := x0 + dx * f + xx
-					if sx >= x1 { break }
+					if sx >= x1 do break
 					px  := src.pix[(sy * src.w + sx) * 4:][:4]
 					sum += {u32(px[0]), u32(px[1]), u32(px[2]), u32(px[3])}
 					n   += 1

@@ -6,7 +6,6 @@
 #import "std:testing"
 #import "trame:draw"
 #import "wb:e2e"
-fmt :: #import "std:format"
 
 @(private = "file") LINK_HREF :: "https://example.org/a/long/path"
 @(private = "file") LINK_PAGE :: `<!doctype html><style>body{margin:0} a{display:block;width:200px;height:40px} #low{position:absolute;left:0;bottom:0;width:100%;height:60px}</style><a id=up href="` + LINK_HREF + `">up</a><a id=low href="` + LINK_HREF + `">low</a>`
@@ -21,7 +20,7 @@ bubble :: proc(s: ^e2e.Session) -> (r: draw.Rect, ok: bool) {
 	w      := s.app.active
 
 	for _me in w.ui.boxes.entries {
-		if _me.state != .Occupied { continue }
+		if _me.state != .Occupied do continue
 		b := _me.value
 		if b.last_build + 1 >= w.ui.build_index && b.text == LINK_HREF { return b.rect, true }
 	}

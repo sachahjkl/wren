@@ -1,7 +1,6 @@
 #module canvas2d
 
 #import "base:intrinsics"
-#import "base:runtime"
 mem :: #import "std:memory"
 #import "std:collections"
 
@@ -54,7 +53,7 @@ tile_bit_clear :: #force_inline proc "contextless" (bits: []u64, idx: int) #no_b
 
 @(private = "file")
 tile_mark_rect :: proc "contextless" (bits: []u64, tw, th, x0, y0, x1, y1: int) #no_bounds_check {
-	if len(bits) == 0 || x0 >= x1 || y0 >= y1 { return }
+	if len(bits) == 0 || x0 >= x1 || y0 >= y1 do return
 	tx0 := clamp(x0 >> TILE_SHIFT, 0, tw - 1)
 	tx1 := clamp((x1 - 1) >> TILE_SHIFT, 0, tw - 1)
 	ty0 := clamp(y0 >> TILE_SHIFT, 0, th - 1)
@@ -69,7 +68,7 @@ tile_mark_rect :: proc "contextless" (bits: []u64, tw, th, x0, y0, x1, y1: int) 
 
 @(private = "file")
 tile_set_all :: proc "contextless" (bits: []u64, count: int) {
-	if len(bits) == 0 || count <= 0 { return }
+	if len(bits) == 0 || count <= 0 do return
 	full := count >> 6
 
 	for i in 0..<full { bits[i] = ~u64(0) }
@@ -79,7 +78,7 @@ tile_set_all :: proc "contextless" (bits: []u64, count: int) {
 
 @(private = "file")
 fill_cleared_span :: #force_inline proc "contextless" (dst: []u8, opaque: bool) #no_bounds_check {
-	if len(dst) == 0 { return }
+	if len(dst) == 0 do return
 	if !opaque {
 		intrinsics.mem_zero(raw_data(dst), len(dst))
 		return
@@ -95,19 +94,19 @@ fill_cleared_span :: #force_inline proc "contextless" (dst: []u8, opaque: bool) 
 // memory could not be had (the bitmap is then empty: 0 x 0).
 bitmap_create :: proc(w, h: int, max_bytes := max(int), allocator: Allocator = context.allocator) -> (b: Bitmap, ok: bool) {
 	b.allocator = allocator
-	if w < 0 || h < 0 || w > MAX_SIDE || h > MAX_SIDE { return }
+	if w < 0 || h < 0 || w > MAX_SIDE || h > MAX_SIDE do return
 	n := w * h * 4 // (at most 2^15 * 2^15 * 4 = 2^32: fits an int)
-	if n > max_bytes { return }
+	if n > max_bytes do return
 	if n > 0 {
 		err: mem.Allocator_Error
-		b.pix, err = mem.make_slice(u8, int(n), allocator)
-		if err != .None { return }
+		b.pix, err = mem.make_slice(u8, n, allocator)
+		if err != .None do return
 		tw    := (w + TILE_SIZE - 1) >> TILE_SHIFT
 		th    := (h + TILE_SIZE - 1) >> TILE_SHIFT
 		words := (tw * th + 63) >> 6
-		b.tile_nonzero, err = mem.make_slice(u64, int(words), allocator)
+		b.tile_nonzero, err = mem.make_slice(u64, words, allocator)
 		if err != .None { mem.free(b.pix, allocator); b.pix = nil; return }
-		b.tile_dirty, err = mem.make_slice(u64, int(words), allocator)
+		b.tile_dirty, err = mem.make_slice(u64, words, allocator)
 		if err != .None { mem.free(b.tile_nonzero, allocator); mem.free(b.pix, allocator); b.tile_nonzero, b.pix = nil, nil; return }
 		b.tiles_w, b.tiles_h = tw, th
 	}
@@ -121,9 +120,9 @@ bitmap_create :: proc(w, h: int, max_bytes := max(int), allocator: Allocator = c
 // A bitmap with a size but no pixels: a canvas drawn on the GPU (its pixels are read back into `pix` when something needs
 // them). `accounted` is what the owner charged for it.
 bitmap_virtual :: proc(w, h: int, accounted: int) -> (b: Bitmap, ok: bool) {
-	if w < 0 || h < 0 || w > MAX_SIDE || h > MAX_SIDE { return }
+	if w < 0 || h < 0 || w > MAX_SIDE || h > MAX_SIDE do return
 	next_bitmap_uid += 1
-	return Bitmap {w = w, h = h, uid = next_bitmap_uid, accounted = accounted, allocator = context.allocator}, true
+	return Bitmap {.w, .h, uid = next_bitmap_uid, .accounted, allocator = context.allocator}, true
 }
 
 bitmap_destroy :: proc(b: ^Bitmap) {
@@ -150,7 +149,7 @@ bitmap_resize :: proc(b: ^Bitmap, w, h: int, max_bytes := max(int)) -> bool {
 // Marks [x0, x1) x [y0, y1) changed (clamped to the bitmap).
 bitmap_touch :: proc "contextless" (b: ^Bitmap, ax0, ay0, ax1, ay1: int) {
 	x0, y0, x1, y1 := max(ax0, 0), max(ay0, 0), min(ax1, b.w), min(ay1, b.h)
-	if x0 >= x1 || y0 >= y1 { return }
+	if x0 >= x1 || y0 >= y1 do return
 	b.version += 1
 	tile_mark_rect(b.tile_nonzero, b.tiles_w, b.tiles_h, x0, y0, x1, y1)
 	tile_mark_rect(b.tile_dirty, b.tiles_w, b.tiles_h, x0, y0, x1, y1)
@@ -191,7 +190,7 @@ bitmap_has_dirty :: proc "contextless" (b: ^Bitmap) -> bool {
 // Straight-alpha RGBA8 of a w x h block at (x, y), written to `out` (len >= w * h * 4, rows tightly packed) as
 // getImageData and the shell's texture upload want it. The part of the block outside the bitmap is transparent black.
 bitmap_read_straight :: proc(b: ^Bitmap, x, y, w, h: int, out: []u8) {
-	if w <= 0 || h <= 0 || len(out) < w * h * 4 { return }
+	if w <= 0 || h <= 0 || len(out) < w * h * 4 do return
 
 	for row in 0..<h {
 		sy  := y + row
@@ -269,7 +268,7 @@ UNPREMULTIPLY_RECIPROCALS := [256]u32 {
 // table instead of three divisions per pixel (opaque and transparent pixels need neither). The same bytes: browser's
 // images_shell_test.odin compares both on every channel value and alpha.
 bitmap_read_straight_fast :: proc(b: ^Bitmap, x, y, w, h: int, out: []u8) {
-	if w <= 0 || h <= 0 || len(out) < w * h * 4 { return }
+	if w <= 0 || h <= 0 || len(out) < w * h * 4 do return
 
 	for row in 0..<h {
 		sy  := y + row
@@ -303,19 +302,19 @@ bitmap_read_straight_fast :: proc(b: ^Bitmap, x, y, w, h: int, out: []u8) {
 // Writes straight-alpha RGBA8 `src` (w x h, tightly packed, from (sx, sy) of it, `dw` x `dh` pixels) at (x, y) of the
 // bitmap, premultiplying; no compositing, no transform, no clip (putImageData). Pixels outside the bitmap are skipped.
 bitmap_write_straight :: proc(b: ^Bitmap, src: []u8, src_w: int, sx, sy, dw, dh: int, x, y: int) {
-	if src_w <= 0 || dw <= 0 || dh <= 0 { return }
+	if src_w <= 0 || dw <= 0 || dh <= 0 do return
 	// the columns inside the bitmap, the same for every row
 	c0, c1 := max(0, -x), min(dw, b.w - x)
 
 	for row in 0..<dh {
 		dy := y + row
-		if dy < 0 || dy >= b.h { continue }
+		if dy < 0 || dy >= b.h do continue
 		// and, of those, the ones `src` has (a pixel is 4 bytes, so the bounds are whole pixels)
 		base   := ((sy + row) * src_w + sx) * 4
 		lo, hi := c0, c1
 		if base < 0 { lo = max(lo, (-base + 3) / 4) }
 		hi = min(hi, (len(src) - base) / 4 if len(src) >= base else 0)
-		if lo >= hi { continue }
+		if lo >= hi do continue
 		premultiply_row(b.pix[(dy * b.w + x + lo) * 4:][:(hi - lo) * 4], src[base + lo * 4:][:(hi - lo) * 4], hi - lo)
 	}
 
@@ -331,7 +330,7 @@ bitmap_clone :: proc(b: ^Bitmap, max_bytes := max(int), allocator: Allocator = c
 
 clear_rect_pixels :: proc "contextless" (b: ^Bitmap, ax0, ay0, ax1, ay1: int) {
 	x0, y0, x1, y1 := max(ax0, 0), max(ay0, 0), min(ax1, b.w), min(ay1, b.h)
-	if x0 >= x1 || y0 >= y1 { return }
+	if x0 >= x1 || y0 >= y1 do return
 	if len(b.tile_nonzero) == 0 {
 		if x0 == 0 && x1 == b.w {
 			fill_cleared_span(b.pix[y0 * b.w * 4:y1 * b.w * 4], b.opaque)
@@ -387,7 +386,7 @@ clear_rect_pixels :: proc "contextless" (b: ^Bitmap, ax0, ay0, ax1, ay1: int) {
 		}
 	}
 
-	if !changed { return }
+	if !changed do return
 	b.version += 1
 	if b.dirty_min.x >= b.dirty_max.x || b.dirty_min.y >= b.dirty_max.y {
 		b.dirty_min, b.dirty_max = {dmin_x, dmin_y}, {dmax_x, dmax_y}
@@ -400,7 +399,7 @@ clear_rect_pixels :: proc "contextless" (b: ^Bitmap, ax0, ay0, ax1, ay1: int) {
 // Collects half-open dirty pixel rectangles [x0, y0, x1, y1] for partial texture upload.
 // Sparse tile updates are coalesced into horizontal/vertical rectangles; dense updates collapse to the bounding rect.
 bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
-	if !bitmap_has_dirty(b) { return }
+	if !bitmap_has_dirty(b) do return
 	x0, y0, x1, y1 := b.dirty_min.x, b.dirty_min.y, b.dirty_max.x, b.dirty_max.y
 	if len(b.tile_dirty) == 0 {
 		collections.append(out, [4]int {x0, y0, x1, y1})
@@ -425,7 +424,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 		}
 	}
 
-	if dirty_tiles == 0 { return }
+	if dirty_tiles == 0 do return
 	if dirty_tiles * 100 >= bbox_tiles * 65 {
 		collections.append(out, [4]int {x0, y0, x1, y1})
 		return

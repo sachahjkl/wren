@@ -10,7 +10,6 @@
 #import "wb:testenv"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/jsload/test.html"
 @(private = "file") ANOTHER_SITE :: "http://localhost:8765"
@@ -31,9 +30,9 @@ timer_work :: proc(delay_ms: i64) -> (w: base.Work, found: bool) {
 
 	for e in collections.to_slice(&world.loop.queue) {
 		t := base.pool_get(&world.loop.timers, e.handle)
-		if t == nil { continue }
+		if t == nil do continue
 		left := (t.deadline - now) / MS_TO_NS
-		if left <= delay_ms && left > delay_ms - DELAY_SLACK_MS { return t.work, true }
+		if left <= delay_ms && left > delay_ms - DELAY_SLACK_MS do return t.work, true
 	}
 
 	return

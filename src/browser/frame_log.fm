@@ -3,7 +3,6 @@
 #import "std:slice"
 time :: #import "std:temporal"
 #import "std:memory"
-#import "std:os"
 
 // The times at which frames were presented, for `wren ctl stats` (frameIntervals, framesPresented): what a script reads to
 // tell how evenly the window was redrawn while something else moved it. A ring: the latest frames.
@@ -33,7 +32,7 @@ Frame_Intervals :: struct {
 // The gaps between consecutive presents kept in the ring. Percentiles by nearest rank.
 frame_log_intervals :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> (s: Frame_Intervals) {
 	kept := min(app.frame_log.n, FRAME_LOG_CAP)
-	if kept < 2 { return }
+	if kept < 2 do return
 	first := app.frame_log.n - kept
 	gaps  := (memory.make_slice(f64, int(kept - 1), allocator) or_else nil)
 

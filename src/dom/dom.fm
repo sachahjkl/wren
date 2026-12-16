@@ -14,7 +14,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Doctype: `name` is the doctype's name, its public and system identifiers are the attributes "publicId" and
 // "systemId" (absent = empty). Fragment: a DocumentFragment (never in the document's tree; inserting it moves its
@@ -109,7 +108,7 @@ attr_append :: proc(n: ^Node, a: Attr) {
 	l := len(n.attrs)
 	if l == int(n.attrs_cap) {
 		nc  := max(int(n.attrs_cap) * 2, 4)
-		buf := (memory.make_slice(Attr, int(nc), context.allocator) or_else nil)
+		buf := (memory.make_slice(Attr, nc, context.allocator) or_else nil)
 		if l > 0 { copy(buf, n.attrs) }
 		if n.attrs_cap > 0 { memory.free(raw_data(n.attrs)[:n.attrs_cap], context.allocator) }
 		n.attrs     = buf[:l]
@@ -484,9 +483,9 @@ can_have_children :: proc(n: ^Node) -> bool { return n.kind == .Element || n.kin
 
 is_ancestor_or_self :: proc(d: ^Document, maybe_ancestor, node: base.Handle) -> bool {
 	for cur := node; cur != base.NIL_HANDLE; {
-		if cur == maybe_ancestor { return true }
+		if cur == maybe_ancestor do return true
 		n := get(d, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		cur = n.parent
 	}
 
@@ -495,7 +494,7 @@ is_ancestor_or_self :: proc(d: ^Document, maybe_ancestor, node: base.Handle) -> 
 
 detach :: proc(d: ^Document, h: base.Handle) {
 	n := get(d, h)
-	if n == nil || n.parent == base.NIL_HANDLE { return }
+	if n == nil || n.parent == base.NIL_HANDLE do return
 	if n.pins_below > 0 { pins_adjust(d, n.parent, -i64(n.pins_below)) }
 	p := get(d, n.parent)
 	if n.prev != base.NIL_HANDLE { get(d, n.prev).next = n.next } else { p.first_child = n.next }
@@ -532,7 +531,7 @@ set_node_document :: proc(d: ^Document, h, doc: base.Handle) {
 // Inserts `child` before `ref` (NIL_HANDLE = at the end), moving it if it is already in a tree.
 insert_before :: proc(d: ^Document, parent, child, ref: base.Handle) -> Error {
 	p, c := get(d, parent), get(d, child)
-	if p == nil || c == nil { return .Invalid_Handle }
+	if p == nil || c == nil do return .Invalid_Handle
 	if !can_have_children(p) || c.kind == .Document || c.kind == .Fragment { return .Hierarchy }
 	// a childless node can only be its own ancestor: skip the O(depth) walk (building deep trees stays linear)
 	if child == parent || (c.first_child != base.NIL_HANDLE && is_ancestor_or_self(d, child, parent)) { return .Hierarchy }
@@ -540,9 +539,9 @@ insert_before :: proc(d: ^Document, parent, child, ref: base.Handle) -> Error {
 	if d.shadow_roots.count > 0 && (c.first_child != base.NIL_HANDLE || c.shadow != base.NIL_HANDLE) && host_including_ancestor(d, child, parent) { return .Hierarchy }
 	if ref != base.NIL_HANDLE {
 		r := get(d, ref)
-		if r == nil { return .Invalid_Handle }
-		if r.parent != parent { return .Not_Found }
-		if ref == child { return .None } // already in place
+		if r == nil do return .Invalid_Handle
+		if r.parent != parent do return .Not_Found
+		if ref == child do return .None // already in place
 	}
 	// a document past its node limit takes no new node into a tree (moving one is still allowed): what a script built
 	// past it stays detached, and goes when its wrappers do
@@ -579,8 +578,8 @@ append_child :: proc(d: ^Document, parent, child: base.Handle) -> Error {
 
 remove_child :: proc(d: ^Document, parent, child: base.Handle) -> Error {
 	c := get(d, child)
-	if get(d, parent) == nil || c == nil { return .Invalid_Handle }
-	if c.parent != parent { return .Not_Found }
+	if get(d, parent) == nil || c == nil do return .Invalid_Handle
+	if c.parent != parent do return .Not_Found
 	detach(d, child)
 	return .None
 }
@@ -588,7 +587,7 @@ remove_child :: proc(d: ^Document, parent, child: base.Handle) -> Error {
 // Destroys a detached subtree. Every handle into it becomes invalid.
 release :: proc(d: ^Document, h: base.Handle) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
+	if n == nil do return .Invalid_Handle
 	if n.parent != base.NIL_HANDLE || h == d.root || (.Is_Shadow in n.flags) { return .Attached }
 	destroy_unpinned(d, h)
 	return .None
@@ -606,11 +605,11 @@ destroy_subtree :: proc(d: ^Document, h: base.Handle) {
 
 		for {
 			n := get(d, cur)
-			if n == nil { break }
+			if n == nil do break
 			if n.first_child != base.NIL_HANDLE { cur = n.first_child; continue }
 			next, parent := n.next, n.parent
 			destroy_node(d, cur, n, &more)
-			if cur == top { break }
+			if cur == top do break
 			if next != base.NIL_HANDLE {
 				cur = next
 			} else {
@@ -660,8 +659,8 @@ more_push :: proc(more: ^collections.Array(base.Handle), h: base.Handle) {
 // (lowers_attribute_names), as given otherwise or when `exact` (the DOM lower-cases nothing there).
 set_attribute :: proc(d: ^Document, h: base.Handle, name, value: string, exact: bool = false) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
-	if n.kind != .Element || name == "" { return .Invalid_Argument }
+	if n == nil do return .Invalid_Handle
+	if n.kind != .Element || name == "" do return .Invalid_Argument
 	lname := name
 	if !exact && lowers_attribute_names(n) { lname = base.ascii_lower(name) }
 
@@ -682,8 +681,8 @@ set_attribute :: proc(d: ^Document, h: base.Handle, name, value: string, exact: 
 // keeping its own prefix (setAttributeNode's takes `qualified`'s: `replace_prefix`), else `qualified` is added.
 set_attribute_ns :: proc(d: ^Document, h: base.Handle, ns: Attr_Ns, qualified, value: string, replace_prefix: bool = false) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
-	if n.kind != .Element || qualified == "" { return .Invalid_Argument }
+	if n == nil do return .Invalid_Handle
+	if n.kind != .Element || qualified == "" do return .Invalid_Argument
 	local := attr_local_of(ns, qualified)
 	if i := attribute_index_ns(n, ns, local); i >= 0 {
 		a := &n.attrs[i]
@@ -724,7 +723,7 @@ attribute_write :: proc(d: ^Document, h: base.Handle, i: int, name, value: strin
 	if plain && name == "id" { ids_changed(d, h, old, true, value, true) }
 	journal_record(d, .Attribute, h, base.NIL_HANDLE, name, old, true, ns = a.ns)
 	memory.free(old, context.allocator)
-	if !plain { return }
+	if !plain do return
 	if d.shadow_roots.count > 0 { shadow_attribute(d, h, name) }
 	notify_attribute(d, h, name, .Changed)
 }
@@ -741,7 +740,7 @@ attribute_add :: proc(d: ^Document, h: base.Handle, a: Attr, name: string) {
 	if plain && name == "id" { ids_changed(d, h, "", false, a.value, true) }
 	if plain && name == TIMED_ATTRIBUTE { timed_add(d, h) }
 	journal_record(d, .Attribute, h, base.NIL_HANDLE, name, "", false, ns = a.ns)
-	if !plain { return }
+	if !plain do return
 	if d.shadow_roots.count > 0 { shadow_attribute(d, h, name) }
 	notify_attribute(d, h, name, .Added)
 }
@@ -749,11 +748,11 @@ attribute_add :: proc(d: ^Document, h: base.Handle, a: Attr, name: string) {
 // The value of the attribute of no namespace named `name`: what the browser reads (style, src, on*...).
 get_attribute :: proc(d: ^Document, h: base.Handle, name: string) -> (value: string, ok: bool) {
 	n := get(d, h)
-	if n == nil || n.kind != .Element { return "", false }
+	if n == nil || n.kind != .Element do return "", false
 	// an element of an XML document: names as given; the browser's own readers ask in lower case (an SVG viewBox),
 	// so ASCII case is ignored on both sides after an exact match (scripts: get_attribute_exact)
 	if n.xml == .Element {
-		for a in n.attrs { if a.ns == ATTR_NS_NONE && a.name == name { return a.value, true } }
+		for a in n.attrs { if a.ns == ATTR_NS_NONE && a.name == name do return a.value, true }
 
 		for a in n.attrs { if a.ns == ATTR_NS_NONE && base.ascii_equal_fold(a.name, name) { return a.value, true } }
 
@@ -763,12 +762,12 @@ get_attribute :: proc(d: ^Document, h: base.Handle, name: string) -> (value: str
 	// names are stored in lower case: compare folding the query's ASCII letters, without allocating (a hot path of
 	// scripts: reflected IDL attributes)
 	outer: for a in n.attrs {
-		if len(a.name) != len(name) || a.ns != ATTR_NS_NONE { continue }
+		if len(a.name) != len(name) || a.ns != ATTR_NS_NONE do continue
 
 		for i in 0..<len(name) {
 			c := name[i]
 			if c >= 'A' && c <= 'Z' { c += 32 }
-			if c != a.name[i] { continue outer }
+			if c != a.name[i] do continue outer
 		}
 
 		return a.value, true
@@ -780,7 +779,7 @@ get_attribute :: proc(d: ^Document, h: base.Handle, name: string) -> (value: str
 // The value of the attribute of namespace `ns` and local name `local` (an SVG <use>'s xlink:href).
 get_attribute_ns :: proc(d: ^Document, h: base.Handle, ns: Attr_Ns, local: string) -> (value: string, ok: bool) {
 	n := get(d, h)
-	if n == nil || n.kind != .Element { return "", false }
+	if n == nil || n.kind != .Element do return "", false
 	if i := attribute_index_ns(n, ns, local); i >= 0 { return n.attrs[i].value, true }
 	return "", false
 }
@@ -794,14 +793,14 @@ lowers_attribute_names :: #force_inline proc(n: ^Node) -> bool { return n.xml !=
 // (is_xml_element) or of another namespace, as given then in lower case on an SVG one (the browser's form of its names).
 // The attribute's index, -1 when none.
 attribute_index :: proc(n: ^Node, name: string) -> int {
-	if n == nil || n.kind != .Element { return -1 }
+	if n == nil || n.kind != .Element do return -1
 	if n.ns != .HTML || n.xml == .Element {
-		for a, i in n.attrs { if a.name == name { return i } }
+		for a, i in n.attrs { if a.name == name do return i }
 	}
 	if lowers_attribute_names(n) {
 		lname := base.ascii_lower(name)
 
-		for a, i in n.attrs { if a.name == lname { return i } }
+		for a, i in n.attrs { if a.name == lname do return i }
 	}
 	return -1
 }
@@ -809,9 +808,9 @@ attribute_index :: proc(n: ^Node, name: string) -> int {
 // DOM "get an attribute by namespace and local name": the index of the attribute of namespace `ns` whose local name is
 // `local`, -1 when none.
 attribute_index_ns :: proc(n: ^Node, ns: Attr_Ns, local: string) -> int {
-	if n == nil || n.kind != .Element { return -1 }
+	if n == nil || n.kind != .Element do return -1
 
-	for a, i in n.attrs { if a.ns == ns && attr_local(a) == local { return i } }
+	for a, i in n.attrs { if a.ns == ns && attr_local(a) == local do return i }
 
 	return -1
 }
@@ -827,8 +826,8 @@ get_attribute_exact :: proc(d: ^Document, h: base.Handle, name: string) -> (valu
 // `exact`: `name` is the stored name itself, not lower-cased first.
 remove_attribute :: proc(d: ^Document, h: base.Handle, name: string, exact: bool = false) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
-	if n.kind != .Element { return .None }
+	if n == nil do return .Invalid_Handle
+	if n.kind != .Element do return .None
 	lname := name
 	if !exact && lowers_attribute_names(n) { lname = base.ascii_lower(name) }
 
@@ -858,7 +857,7 @@ attribute_remove :: proc(d: ^Document, h: base.Handle, i: int, name: string) {
 	journal_record(d, .Attribute, h, base.NIL_HANDLE, name, a.value, true, ns = a.ns)
 	bytes_add(d, -attr_bytes(a))
 	attr_free(a)
-	if !plain { return }
+	if !plain do return
 	if d.shadow_roots.count > 0 { shadow_attribute(d, h, name) }
 	notify_attribute(d, h, name, .Removed)
 }
@@ -866,7 +865,7 @@ attribute_remove :: proc(d: ^Document, h: base.Handle, i: int, name: string) {
 // Replaces all children by one text node (or none for ""), like Node.textContent = ...
 set_text_content :: proc(d: ^Document, h: base.Handle, text: string) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
+	if n == nil do return .Invalid_Handle
 	switch n.kind {
 	case .Text, .Comment:
 		return set_data(d, h, text)
@@ -898,8 +897,8 @@ set_text_content :: proc(d: ^Document, h: base.Handle, text: string) -> Error {
 // the old data for MutationObserver's characterDataOldValue.
 set_data :: proc(d: ^Document, h: base.Handle, data: string) -> Error {
 	n := get(d, h)
-	if n == nil { return .Invalid_Handle }
-	if n.kind != .Text && n.kind != .Comment { return .Invalid_Argument }
+	if n == nil do return .Invalid_Handle
+	if n.kind != .Text && n.kind != .Comment do return .Invalid_Argument
 	if err := quota_check(d, 0, len(data) - len(n.text)); err != .None { return err }
 	old   := n.text
 	n.text = heap_str(data)
@@ -913,7 +912,7 @@ set_data :: proc(d: ^Document, h: base.Handle, data: string) -> Error {
 // Starts a group of mutations that are one DOM operation (their journal entries carry the same batch). Nested calls
 // join the outer group. Returns what batch_end needs.
 batch_begin :: proc(d: ^Document) -> u32 {
-	if d.batch != 0 { return 0 }
+	if d.batch != 0 do return 0
 	d.next_batch += 1
 	if d.next_batch == 0 { d.next_batch = 1 }
 	d.batch = d.next_batch
@@ -927,7 +926,7 @@ batch_end :: proc(d: ^Document, token: u32) {
 // Concatenated text of the subtree (iterative, document order).
 text_content :: proc(d: ^Document, h: base.Handle, allocator: Allocator = context.temp_allocator) -> string {
 	n := get(d, h)
-	if n == nil || n.kind == .Doctype { return "" }
+	if n == nil || n.kind == .Doctype do return ""
 	if n.kind == .Text || n.kind == .Comment { return (strings.clone(n.text, allocator) or_else "") }
 	sb := strings.builder_make(0, allocator)
 

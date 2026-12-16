@@ -6,7 +6,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Masks (CSS Masking 1 §7) and background-clip: text, on the toolkit's masked layers (draw.push_mask).
@@ -40,7 +39,7 @@ paint_mask_layers :: proc(e: ^Effects, b: ^lay.Box, off: draw.Vec2) {
 		mode := draw.Mask_Mode.Alpha
 		if ml.mode == .Luminance { mode = .Luminance }
 		draw.mask_layer(dc, mode, draw.Mask_Op(ml.composite))
-		if ml.image.kind == .None { continue } // a transparent layer
+		if ml.image.kind == .None do continue // a transparent layer
 		bg := style.Bg_Layer {image = ml.image, repeat = ml.repeat, position = ml.position, size = ml.size}
 		pos_area, _      := area_of(&boxes, mask_area(ml.origin))
 		clip, clip_radii := area_of(&boxes, mask_area(ml.clip))
@@ -64,9 +63,9 @@ mask_area :: proc(m: style.Mask_Box) -> style.Box_Area {
 
 // Whether a box clips one of its background layers to text.
 background_clips_text :: proc(cs: ^style.Computed) -> bool {
-	if cs == nil { return false }
+	if cs == nil do return false
 
-	for c in cs.background_clips { if c == .Text { return true } }
+	for c in cs.background_clips { if c == .Text do return true }
 
 	return false
 }
@@ -125,9 +124,9 @@ paint_text_mask :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: ^lay.Di
 	for j in text_clip_items(l, it) {
 		ti := &l.items.data[j]
 		fi := lay.item_font(l, ti)
-		if ti.cs == nil || fi == nil || ti.text == "" { continue }
+		if ti.cs == nil || fi == nil || ti.text == "" do continue
 		// a descendant in another transformed space would need that transform: drawn only in the box's own
-		if l.spaces.data[ti.space].xform != own_xf { continue }
+		if l.spaces.data[ti.space].xform != own_xf do continue
 		off  := v.offsets[ti.space] + origin
 		opts := text_shape_options(l, ti.cs, ti.level, ti.extra)
 		sh   := font.shape(dc.fonts, font.Font_Id(fi.font), fi.size, ti.text, opts, context.temp_allocator)
@@ -162,7 +161,7 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 	list := collections.array_make(i32, 0, context.allocator)
 
 	for &ti, j in collections.to_slice(&l.items) {
-		if ti.kind != .Text { continue }
+		if ti.kind != .Text do continue
 
 		for p := ti.box; p != lay.NONE; p = l.boxes.data[p].parent {
 			if p == it.box { collections.append(&list, i32(j)); break }
@@ -177,7 +176,7 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 @(private)
 text_clip_forget :: proc(l: ^Layout) {
 	tc, ok := collections.get(&text_clip_caches, l)
-	if !ok { return }
+	if !ok do return
 
 	for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
 

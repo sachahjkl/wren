@@ -21,7 +21,7 @@ fixture_init :: proc(f: ^Fixture, db: string = "db") {
 	data_init(&f.d, context.allocator)
 	f.settings = settings_default()
 	f.quota    = 1 << 30
-	apply(&f.d, Op {kind = .Db_Version, db = db, version = 1}, nil)
+	apply(&f.d, Op {kind = .Db_Version, .db, version = 1}, nil)
 	fixture_begin(f, db)
 }
 
@@ -251,8 +251,7 @@ ops_round_trip_through_the_encoding :: proc(t: ^testing.T) {
 		cnt := 0
 
 		for rr.pos < n {
-			op, ok := op_decode(&rr, context.allocator)
-			if !ok { break }
+			op := op_decode(&rr, context.allocator) or_break
 			memory.free(op.ikeys, context.allocator)
 			cnt += 1
 		}
@@ -275,7 +274,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 	recs := collections.array_make(Rec, 0, context.temp_allocator)
 
 	for i in 0..<200 {
-		if int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0 { continue }
+		if int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0 do continue
 		ik := int(rand.next_bounded_u64(_odin2fm_rng, u64(13)))
 		collections.append(&recs, Rec {i, ik})
 		exec_put(&f.x, sid, num_key(f64(i)), nil, []Index_Key {{iid, num_key(f64(ik))}}, false)
@@ -299,11 +298,10 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 		idx  := 0
 
 		for {
-			q := Cursor_Request {direction = .Next, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
-			hit, found := cursor_step(src_index, q)
-			if !found { break }
+			q   := Cursor_Request {direction = .Next, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
+			hit := cursor_step(src_index, q) or_break
 			testing.expect(t, idx < sorted.count, "not past the end")
-			if idx >= sorted.count { break }
+			if idx >= sorted.count do break
 			wk, _ := key_number(hit.key)
 			wp, _ := key_number(hit.pk)
 			testing.expect_value(t, int(wk), sorted.data[idx].ik)
@@ -321,9 +319,8 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 		idx  := sorted.count - 1
 
 		for {
-			q := Cursor_Request {direction = .Prev, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
-			hit, found := cursor_step(src_index, q)
-			if !found { break }
+			q   := Cursor_Request {direction = .Prev, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
+			hit := cursor_step(src_index, q) or_break
 			if idx < 0 { testing.expect(t, false, "past the start"); break }
 			wk, _ := key_number(hit.key)
 			wp, _ := key_number(hit.pk)
@@ -347,9 +344,8 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 			n    := 0
 
 			for {
-				q := Cursor_Request {direction = dir, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
-				hit, found := cursor_step(src_index, q)
-				if !found { break }
+				q     := Cursor_Request {direction = dir, has_cur = have, cur_key = cur.key, cur_pk = cur.pk}
+				hit   := cursor_step(src_index, q) or_break
 				want  := firsts.data[n] if dir == .Next_Unique else firsts.data[firsts.count - 1 - n]
 				wk, _ := key_number(hit.key)
 				wp, _ := key_number(hit.pk)
@@ -398,8 +394,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 		idx  := recs.count - 1
 
 		for {
-			hit, found := cursor_step(src_store, Cursor_Request {direction = .Prev, has_cur = have, cur_key = cur.key})
-			if !found { break }
+			hit  := cursor_step(src_store, Cursor_Request {direction = .Prev, has_cur = have, cur_key = cur.key}) or_break
 			p, _ := key_number(hit.key)
 			testing.expect_value(t, int(p), recs.data[idx].pk)
 			cur, have = hit, true

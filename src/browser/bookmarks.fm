@@ -44,7 +44,7 @@ bookmarks_shutdown :: proc(app: ^App) {
 
 // The bookmark of the page `t` shows, added at the bookmarks bar, or the one it has (its id).
 bookmark_page :: proc(app: ^App, t: ^Tab) -> (id: u64, added: bool) {
-	if t == nil { return 0, false }
+	if t == nil do return 0, false
 	bookmarks_ensure_host(app)
 	return profile.bookmarks_add_page(&app.bms, t.url, t.title)
 }

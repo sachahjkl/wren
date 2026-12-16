@@ -21,7 +21,7 @@ u64 Port_entangle()
 
 A new pair of entangled port ends: the first end's id (the second is that id + 1), owned by nobody yet.
 
-Host: `Port_entangle :: proc(c: ^Call) -> u64`
+Host: `api_host_port_entangle :: proc(c: ^Call) -> u64`
 
 ### `Port_bind`
 
@@ -34,7 +34,7 @@ task: the engine's wj_port_message). Invalid_Argument for an end that is gone or
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Port_bind :: proc(c: ^Call, end: u64) -> Api_Error`
+Host: `api_host_port_bind :: proc(c: ^Call, end: u64) -> Api_Error`
 
 ### `Port_ship`
 
@@ -44,7 +44,7 @@ void Port_ship(u64 end)
 
 The calling realm gives this end up (it is in a message being sent).
 
-Host: `Port_ship :: proc(c: ^Call, end: u64)`
+Host: `api_host_port_ship :: proc(c: ^Call, end: u64)`
 
 ### `Port_post`
 
@@ -57,7 +57,7 @@ Data_Clone for a message over frames.max_message_bytes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error`
+Host: `api_host_port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error`
 
 ### `Port_close`
 
@@ -67,7 +67,7 @@ void Port_close(u64 end)
 
 port.close(): the pair is disentangled; nothing more is delivered to either end.
 
-Host: `Port_close :: proc(c: ^Call, end: u64)`
+Host: `api_host_port_close :: proc(c: ^Call, end: u64)`
 
 ### `Worker_postSerializedPorts`
 
@@ -79,7 +79,7 @@ worker.postMessage(message, transfer) with MessagePorts in the transfer list (sh
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_postSerializedPorts :: proc(c: ^Call, worker: u64, data: []u8, ports: []u64) -> Api_Error`
+Host: `api_host_worker_post_serialized_ports :: proc(c: ^Call, worker: u64, data: []u8, ports: []u64) -> Api_Error`
 
 ### `DedicatedWorkerGlobalScope_postSerializedPorts`
 
@@ -91,7 +91,7 @@ postMessage(message, transfer) in a worker, with MessagePorts.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DedicatedWorkerGlobalScope_postSerializedPorts :: proc(c: ^Call, data: []u8, ports: []u64) -> Api_Error`
+Host: `api_host_dedicated_worker_global_scope_post_serialized_ports :: proc(c: ^Call, data: []u8, ports: []u64) -> Api_Error`
 
 ### `Broadcast_open`
 
@@ -102,7 +102,7 @@ u64 Broadcast_open(string name)
 new BroadcastChannel(name): a port end of the channel (the realm's origin and the name), owned by the calling
 realm; 0 for an opaque origin (the object sends and receives nothing). Port_close closes it.
 
-Host: `Broadcast_open :: proc(c: ^Call, name: string) -> u64`
+Host: `api_host_broadcast_open :: proc(c: ^Call, name: string) -> u64`
 
 ### `Broadcast_post`
 
@@ -115,7 +115,7 @@ Data_Clone for a message over frames.max_message_bytes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error`
+Host: `api_host_broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error`
 
 ### `MessageEvent_portEnds`
 
@@ -125,5 +125,5 @@ bytes MessageEvent_portEnds(Event event)
 
 The port ends that came with a worker's message event (8 bytes each), given once: the caller binds them.
 
-Host: `MessageEvent_portEnds :: proc(c: ^Call, event: Api_Event) -> []u8`
+Host: `api_host_message_event_port_ends :: proc(c: ^Call, event: Api_Event) -> []u8`
 

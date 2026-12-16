@@ -75,12 +75,12 @@ ctz32 :: #force_inline proc(a: u32) -> int {
 
 @(private = "file")
 min_int :: #force_inline proc(a, b: int) -> int {
-	return a < b ?a: b
+	return min(a, b)
 }
 
 @(private = "file")
 max_int :: #force_inline proc(a, b: int) -> int {
-	return a > b ?a: b
+	return max(a, b)
 }
 
 // tab[0..n) += b, returns the high carry.
@@ -89,9 +89,7 @@ mp_add_ui :: proc(tab: [^]Limb, b: Limb, n: int) -> Limb {
 	k := b
 
 	for i in 0..<n {
-		if k == 0 {
-			break
-		}
+		if k == 0 do break
 		a     := tab[i] + k
 		k      = a < k ?1: 0
 		tab[i] = a
@@ -225,12 +223,8 @@ pow5_inv_table := [13]u32 {
 // a^b with the pow5/pow10 fast path.
 @(private = "file")
 pow_ui :: proc(a: u32, b: u32) -> u64 {
-	if b == 0 {
-		return 1
-	}
-	if b == 1 {
-		return u64(a)
-	}
+	if b == 0 do return 1
+	if b == 1 do return u64(a)
 	if (a == 5 || a == 10) && b <= 17 {
 		r := u64(pow5_table[b - 1])
 		if b >= 14 {
@@ -278,9 +272,7 @@ pow_ui_inv :: proc(pr_inv: ^u32, pshift: ^int, a: u32, b: u32) -> u32 {
 mpb_get_bit :: proc(r: ^Mpb, k_in: int) -> Limb {
 	l := k_in / LIMB_BITS
 	k := k_in & (LIMB_BITS - 1)
-	if l >= r.len {
-		return 0
-	}
+	if l >= r.len do return 0
 	return (r.tab[l] >> uint(k)) & 1
 }
 
@@ -288,9 +280,7 @@ mpb_get_bit :: proc(r: ^Mpb, k_in: int) -> Limb {
 @(private = "file")
 mpb_shr_round :: proc(r: ^Mpb, shift_in: int, rnd_mode: Rnd) {
 	shift := shift_in
-	if shift == 0 {
-		return
-	}
+	if shift == 0 do return
 	if shift < 0 {
 		shift  = -shift
 		l     := shift / LIMB_BITS
@@ -385,9 +375,7 @@ mpb_cmp :: proc(a, b: ^Mpb) -> int {
 	}
 
 	for i := a.len - 1; i >= 0; i -= 1 {
-		if a.tab[i] != b.tab[i] {
-			return a.tab[i] < b.tab[i] ? - 1: 1
-		}
+		if a.tab[i] != b.tab[i] do return a.tab[i] < b.tab[i] ? - 1: 1
 	}
 
 	return 0
@@ -402,9 +390,7 @@ mpb_set_u64 :: proc(r: ^Mpb, m: u64) {
 
 @(private = "file")
 mpb_get_u64 :: proc(r: ^Mpb) -> u64 {
-	if r.len == 1 {
-		return u64(r.tab[0])
-	}
+	if r.len == 1 do return u64(r.tab[0])
 	return u64(r.tab[0]) | (u64(r.tab[1]) << LIMB_BITS)
 }
 
@@ -412,9 +398,7 @@ mpb_get_u64 :: proc(r: ^Mpb) -> u64 {
 @(private = "file")
 mpb_floor_log2 :: proc(a: ^Mpb) -> int {
 	v := a.tab[a.len - 1]
-	if v == 0 {
-		return -1
-	}
+	if v == 0 do return -1
 	return a.len * LIMB_BITS - 1 - clz32(v)
 }
 
@@ -443,7 +427,7 @@ mul_log2_radix :: proc(a_in: int, radix: int) -> int {
 			a -= radix_bits - 1
 		}
 		return a / radix_bits
-	} else {
+	}; {
 		mult := int(mul_log2_radix_table[radix - 2])
 		return int((i64(a) * i64(mult)) >> MUL_LOG2_RADIX_BASE_LOG2)
 	}
@@ -483,7 +467,7 @@ u64toa_bin_len :: proc(buf: [^]u8, n_in: u64, radix_bits: uint, length: int) {
 limb_to_a :: proc(buf: [^]u8, n_in: Limb, radix: Limb, length: int) {
 	n := n_in
 	if radix == 10 {
-		u32toa_len(buf, u32(n), length)
+		u32toa_len(buf, n, length)
 	} else {
 		for i := length - 1; i >= 0; i -= 1 {
 			digit := int(n % radix)
@@ -558,9 +542,7 @@ output_digits :: proc(buf: [^]u8, a: ^Mpb, radix: int, n_digits1: int, dot_pos: 
 			n        := min_int(n_digits, digits_per_limb)
 			n_digits -= n
 			u64toa_bin_len(buf[n_digits:], u64(a.tab[0]), uint(radix_bits), n)
-			if n_digits == 0 {
-				break
-			}
+			if n_digits == 0 do break
 			mpb_shr_round(a, digits_per_limb * radix_bits, .Zero)
 		}
 	} else {
@@ -595,8 +577,8 @@ mul_pow :: proc(a: ^Mpb, radix1: int, radix_shift: int, f_in: int, is_int: bool,
 	if radix1 != 1 {
 		d := int(digits_per_limb_table[radix1 - 2])
 		if f >= 0 {
-			b: Limb = 0
-			n0     := 0
+			b: Limb
+			n0 := 0
 
 			for f != 0 {
 				n := min_int(f, d)
@@ -624,11 +606,11 @@ mul_pow :: proc(a: ^Mpb, radix1: int, radix_shift: int, f_in: int, is_int: bool,
 			e_offset += extra_bits
 			mpb_shr_round(a, -(l * LIMB_BITS + extra_bits), .Zero)
 
-			b: Limb     = 0
-			b_inv: Limb = 0
-			shift      := 0
-			n0         := 0
-			rem: Limb   = 0
+			b: Limb
+			b_inv: Limb
+			shift := 0
+			n0    := 0
+			rem: Limb
 
 			for f != 0 {
 				n := min_int(f, d)
@@ -807,7 +789,7 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 		E0      := E
 		E_found := 0
 		P_found := 0
-		mant_found: u64 = 0
+		mant_found: u64
 		mant: u64
 		P = P_max
 
@@ -818,9 +800,7 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 			for {
 				mul_pow_round(&tmp1, m, e - 53, radix1, radix_shift, P - E, .Nearest_Even)
 				mant = mpb_get_u64(&tmp1)
-				if mant < mant_max1 {
-					break
-				}
+				if mant < mant_max1 do break
 				E += 1
 			}
 
@@ -844,9 +824,7 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 				P_found    = P
 				E_found    = E
 				mant_found = mant
-				if P == 1 {
-					break
-				}
+				if P == 1 do break
 				P -= 1
 			} else {
 				break
@@ -878,9 +856,7 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 
 		for {
 			mul_pow_round(&tmp1, m, e - 53, radix1, radix_shift, P - E, .Nearest_Away)
-			if mpb_cmp(&tmp1, &mant_max) < 0 {
-				break
-			}
+			if mpb_cmp(&tmp1, &mant_max) < 0 do break
 			E += 1
 		}
 	}
@@ -889,7 +865,7 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 
 // The shared tail (label `output:` in the original): lay out digits, dot and exponent.
 @(private = "file")
-dtoa_output :: proc(buf: [^]u8, q_in: int, tmp1, mant_max: ^Mpb, radix, radix1, radix_shift, P, E_in, n_digits: int, format: Format, exp_mode: Exp_Mode) -> int {
+dtoa_output :: proc(buf: [^]u8, q_in: int, tmp1, _: ^Mpb, radix, radix1, radix_shift, P, E_in, n_digits: int, format: Format, exp_mode: Exp_Mode) -> int {
 	q := q_in
 	E := E_in
 	E_max: int
@@ -992,9 +968,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 	// on a NUL-terminated string; 0 is never a digit nor a structural character, so the branches match.
 	s := transmute([]u8) str
 	at :: #force_inline proc(s: []u8, i: int) -> int {
-		if i < 0 || i >= len(s) {
-			return 0
-		}
+		if i < 0 || i >= len(s) do return 0
 		return int(s[i])
 	}
 
@@ -1047,9 +1021,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 			}
 		}
 		if prefix_taken {
-			if to_digit(at(s, p)) >= radix {
-				return transmute(f64) u64(NAN), p, false
-			}
+			if to_digit(at(s, p)) >= radix do return transmute(f64) u64(NAN), p, false
 		}
 	} else if !int_only {
 		// Infinity (only reachable when no prefix path was taken, i.e. first char != '0').
@@ -1075,7 +1047,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 		radix = 10
 	}
 
-	cur_limb: Limb    = 0
+	cur_limb: Limb
 	expn_offset      := 0
 	digit_count      := 0
 	limb_digit_count := 0
@@ -1088,28 +1060,22 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 
 	tmp0.len    = 1
 	tmp0.tab[0] = 0
-	extra_digits: Limb = 0
+	extra_digits: Limb
 	pos     := 0
 	dot_pos := -1
 
 	// skip leading zeros
 	for {
 		if at(s, p) == '.' && (p > p_start || to_digit(at(s, p + 1)) < radix) && !int_only {
-			if at(s, p) == sep {
-				return transmute(f64) u64(NAN), p, false
-			}
-			if dot_pos >= 0 {
-				break
-			}
+			if at(s, p) == sep do return transmute(f64) u64(NAN), p, false
+			if dot_pos >= 0 do break
 			dot_pos = pos
 			p      += 1
 		}
 		if at(s, p) == sep && p > p_start && at(s, p + 1) == '0' {
 			p += 1
 		}
-		if at(s, p) != '0' {
-			break
-		}
+		if at(s, p) != '0' do break
 		p   += 1
 		pos += 1
 	}
@@ -1118,12 +1084,8 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 
 	for {
 		if at(s, p) == '.' && (p > p_start || to_digit(at(s, p + 1)) < radix) && !int_only {
-			if at(s, p) == sep {
-				return transmute(f64) u64(NAN), p, false
-			}
-			if dot_pos >= 0 {
-				break
-			}
+			if at(s, p) == sep do return transmute(f64) u64(NAN), p, false
+			if dot_pos >= 0 do break
 			dot_pos = pos
 			p      += 1
 		}
@@ -1131,9 +1093,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 			p += 1
 		}
 		c := to_digit(at(s, p))
-		if c >= radix {
-			break
-		}
+		if c >= radix do break
 		p   += 1
 		pos += 1
 		if digit_count < max_digits {
@@ -1193,9 +1153,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 			p         += 1
 		}
 		c := to_digit(at(s, p))
-		if c >= 10 {
-			return transmute(f64) u64(NAN), p, false
-		}
+		if c >= 10 do return transmute(f64) u64(NAN), p, false
 		expn = c
 		p   += 1
 
@@ -1204,9 +1162,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 				p += 1
 			}
 			c = to_digit(at(s, p))
-			if c >= 10 {
-				break
-			}
+			if c >= 10 do break
 			if !expn_overflow {
 				if expn > int((max(i32) - 2 - 9) / 10) {
 					expn_overflow = true
@@ -1232,9 +1188,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 		}
 	}
 
-	if p == p_start {
-		return transmute(f64) u64(NAN), p, false
-	}
+	if p == p_start do return transmute(f64) u64(NAN), p, false
 
 	a: u64
 	if is_zero {

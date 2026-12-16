@@ -44,7 +44,7 @@ console_out: strings.Builder // what the scripts printed (bench reads its result
 @(private)
 guest_string :: proc(f: ^wasm.Frame, p, n: wasm.Raw) -> (string, bool) {
 	ptr, ok := wasm.span(f, u64(u32(p.i32)), u64(u32(n.i32)))
-	if !ok { return "", false }
+	if !ok do return "", false
 	return string(ptr[:u32(n.i32)]), true
 }
 
@@ -88,7 +88,7 @@ engine_store :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: u
 	return nil
 }
 
-engine_tz :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+engine_tz :: proc "c" (_: rawptr, _: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	r       := js.timezone_offset(a[0].f64)
 	a[0]     = {}
 	a[0].i32 = r
@@ -118,18 +118,18 @@ engine_locale :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: 
 	return put_string(env, caller, a, "en-US")
 }
 
-exception_message_none :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+exception_message_none :: proc "c" (_: rawptr, _: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	a[0] = {}
 	return nil
 }
 
-exception_message :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+exception_message :: proc "c" (_: rawptr, _: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	a[0] = {}
 	return nil
 }
 
 // the shell is a secure context (crypto.subtle stays)
-secure_context :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+secure_context :: proc "c" (_: rawptr, _: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	a[0]     = {}
 	a[0].i32 = 1
 	return nil
@@ -137,7 +137,7 @@ secure_context :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _:
 
 origin_tick: time.Monotonic_Instant
 
-performance_now :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+performance_now :: proc "c" (_: rawptr, _: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	context  = base.process_context()
 	d       := time.monotonic_since(origin_tick)
 	a[0]     = {}
@@ -175,7 +175,7 @@ engine_jit_poll :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _
 	return nil
 }
 
-engine_span :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap { return nil }
+engine_span :: proc "c" (_: rawptr, _: wasm.Caller, _: [^]wasm.Raw, _: uint) -> wasm.Trap { return nil }
 
 engine_stack_move :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	context  = base.process_context()
@@ -239,7 +239,7 @@ setup :: proc() {
 	wasm.configure_from_args(os.args[1:]) // --pref wasm.wasmtime.max_stack_bytes=...
 	if !wasm.runtime_init() { _ = os.write_standard_error("jsengine: the Wasm engine could not start\n"); os.exit(1) }
 	if !wasm.register_wasi() { _ = os.write_standard_error("jsengine: WASI registration failed\n"); os.exit(1) }
-	if !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("jsengine: import registration failed\n"); os.exit(1) }
+	if !wasm.register(IMPORTS) { _ = os.write_standard_error("jsengine: import registration failed\n"); os.exit(1) }
 	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if !quiet { os.write(fd == 1 ?os.stdout: os.stderr, text) } }
 }
 
@@ -271,19 +271,19 @@ realm_new :: proc(image: []byte, raw: bool, call_ms: i64 = -1, kind: js.Realm_Ki
 	}
 	seed := fixed_seed
 	if seed == 0 { wasm.random_bytes(([^]u8)(&seed)[:8]) }
-	if !js.realm_start(inst, { kind = kind, seed = seed, max_heap_bytes = 1 << 30, gc_threshold = 2 << 20, gc_growth_percent = growth, gc_min_growth = GC_TEST_LEAST_GROWTH }) {
+	if !js.realm_start(inst, { .kind, .seed, max_heap_bytes = 1 << 30, gc_threshold = 2 << 20, gc_growth_percent = growth, gc_min_growth = GC_TEST_LEAST_GROWTH }) {
 		_ = os.write_standard_error(fmt.to_string("{} {}\n", "jsengine: wj_realm_start failed:", inst.last_error))
 		wasm.destroy(inst)
 		return
 	}
 	if jit.enabled && !js.jit_configure(inst, jit) { _ = os.write_standard_error("jsengine: the engine has no JIT\n") }
-	return Realm {inst = inst}, true
+	return Realm {.inst}, true
 }
 
 jit_trace_start :: proc(inst: ^wasm.Instance) {
 	on := [1]u32 {1}
-	wasm.call_raw(inst, "wj_profile_set", on[:])
-	wasm.call_raw(inst, "wj_jit_trace", on[:])
+	wasm.call_raw(inst, "wj_profile_set", on)
+	wasm.call_raw(inst, "wj_jit_trace", on)
 }
 
 // jsengine cold file.js: the script at the default thresholds, compiled synchronously: nothing of it may be translated. A translation costs a load
@@ -406,7 +406,7 @@ cost_octane :: proc(c: Common) {
 		text := line
 		if k := strings.index_byte(text, '#'); k >= 0 { text = text[:k] }
 		text = strings.trim_space(text)
-		if text == "" { continue }
+		if text == "" do continue
 		fields := (strings.fields(text, context.temp_allocator) or_else nil)
 		runs, limit: int
 		runs_ok, limit_ok: bool
@@ -422,7 +422,7 @@ cost_octane :: proc(c: Common) {
 		cost: int
 
 		measure: for _ in 0..<1 {
-			if !ok { break measure }
+			if !ok do break measure
 			_ = spend(r, name, OCTANE_COST_HARNESS) or_break
 			_ = spend(r, name, fmt.temp("__cost_run({})", OCTANE_COST_WARM_UP)) or_break
 			js.collect(r.inst) // (what is measured is the path: where a collection falls moves with every byte of the heap)
@@ -620,9 +620,9 @@ cmd_polls :: proc(args: []string) {
 // The lines of the JIT in the profile of the page's functions: "count<TAB>count<TAB>jit: ...".
 jit_trace_lines :: proc(inst: ^wasm.Instance) -> []string {
 	r, res := wasm.call_i32(inst, "wj_alloc", i32(JIT_TRACE_BYTES))
-	if res != .Ok || r == 0 { return nil }
+	if res != .Ok || r == 0 do return nil
 	argv := [2]u32 {u32(r), JIT_TRACE_BYTES}
-	if wasm.call_raw(inst, "wj_profile_dump", argv[:], 1) != .Ok { return nil }
+	if wasm.call_raw(inst, "wj_profile_dump", argv, 1) != .Ok do return nil
 	text  := string(wasm.guest_bytes(inst, u64(u32(r)), u64(argv[0])))
 	lines := collections.array_make(string, 0, context.temp_allocator)
 
@@ -661,7 +661,7 @@ cmd_reach :: proc(args: []string) {
 
 	for line in jit_trace_lines(r.inst) {
 		k := strings.index_string(line, REACH_SAMPLE)
-		if k < 0 { continue }
+		if k < 0 do continue
 		n, _ := strconv.parse_int(line[:strings.index_byte(line, '\t')])
 		if strings.has_prefix(line[k + len(REACH_SAMPLE):], REACH_COMPILED) { compiled += n } else { other += n; _ = os.write_standard_error(fmt.to_string("{}\n", line)) }
 	}
@@ -674,15 +674,15 @@ cmd_reach :: proc(args: []string) {
 }
 
 print_jit_stats :: proc(inst: ^wasm.Instance) {
-	if !jit_stats_wanted { return }
+	if !jit_stats_wanted do return
 	st, ok := js.jit_stats(inst)
-	if !ok { return }
+	if !ok do return
 	a  := wasm.attach_stats()
 	_   = os.write_standard_error(fmt.to_string("jit: {} compiled, {} failed, {} refused; modules {} KiB for {} KiB of bytecode; Cranelift {:.1f} ms, link {:.1f} ms\n", int(st.compiled), int(st.failed), int(st.refused), int(st.module_bytes) / 1024, int(st.bytecode_bytes) / 1024, f64(a.compile_ns) / 1e6, f64(a.link_ns) / 1e6))
 	cs := wasm.cache_stats()
 	_   = os.write_standard_error(fmt.to_string("wasm cache: {} compiled, {} from memory, {} from disk\n", cs.compiles, cs.memory_hits, cs.disk_hits))
 	_   = os.write_standard_error(fmt.to_string("jit: {} entries ({} at a loop): {} returns, {} exceptions, {} deopts; {} steps\n", int(st.entries), int(st.osr_entries), int(st.exits_return), int(st.exits_exception), int(st.exits_deopt), int(st.steps)))
-	if !wasm.has_export(inst, "wj_jit_step_count") { return }
+	if !wasm.has_export(inst, "wj_jit_step_count") do return
 	Op_Count :: struct { op: int, n: u32 }
 	ops := collections.array_make(Op_Count, 0, context.temp_allocator)
 
@@ -695,7 +695,7 @@ print_jit_stats :: proc(inst: ^wasm.Instance) {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for o, i in collections.to_slice(&ops) {
-		if i >= 16 { break }
+		if i >= 16 do break
 		fmt.write(&b, " {}:{}", o.op, o.n)
 	}
 
@@ -1138,7 +1138,7 @@ cmd_bench :: proc(args: []string) {
 
 parse_float :: proc(s: string) -> f64 {
 	v: f64
-	frac: f64  = 0
+	frac: f64
 	scale: f64 = 1
 
 	for ch in strings.trim_space(s) {

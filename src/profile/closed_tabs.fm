@@ -31,7 +31,7 @@ CLOSED_PREFS := [1]config.Def {
 		description = "Earlier sessions kept among what Ctrl+Shift+T can reopen (they count in browser.tabs.closed_max)."},
 }
 
-register_closed_prefs :: proc(p: ^config.Prefs) { config.register(p, CLOSED_PREFS[:]) }
+register_closed_prefs :: proc(p: ^config.Prefs) { config.register(p, CLOSED_PREFS) }
 
 Closed_Kind :: enum u8 { Tab, Window, Session }
 
@@ -70,7 +70,7 @@ closed_serialize :: proc(items: []Closed_Item, max_url_bytes: int, allocator: Al
 	strings.builder_write_byte(&sb, '\n')
 
 	for it in items {
-		if len(it.address) > max_url_bytes { continue }
+		if len(it.address) > max_url_bytes do continue
 		fmt.write(&sb, "{}{}\t{}\t{}\t{}\t", CLOSED_ITEM_TAG, int(it.kind), it.at_ms, it.index, it.tabs)
 		base.field_escape(&sb, it.address)
 		strings.builder_write_byte(&sb, '\t')
@@ -88,22 +88,22 @@ closed_parse :: proc(text: string) -> collections.Array(Closed_Item) {
 	items: collections.Array(Closed_Item)
 	rest     := text
 	head, ok := strings.lines_iterator(&rest)
-	if !ok || strings.trim_right(head, "\r") != CLOSED_HEADER { return items }
+	if !ok || strings.trim_right(head, "\r") != CLOSED_HEADER do return items
 
 	for strings.has_prefix(rest, CLOSED_ITEM_TAG) {
 		next  := strings.index_string(rest, "\n" + CLOSED_ITEM_TAG)
 		chunk := next < 0 ?rest: rest[:next + 1]
 		rest   = next < 0 ?"": rest[next + 1:]
 		end   := strings.index_byte(chunk, '\n')
-		if end < 0 { continue }
+		if end < 0 do continue
 		f := (strings.split(strings.trim_right(chunk[:end], "\r"), "\t", context.temp_allocator) or_else nil)
-		if len(f) != CLOSED_ITEM_FIELDS { continue }
+		if len(f) != CLOSED_ITEM_FIELDS do continue
 		kind, k_ok  := strconv.parse_int(f[1])
 		at_ms, a_ok := strconv.parse_i64(f[2])
 		index, i_ok := strconv.parse_int(f[3])
 		tabs, t_ok  := strconv.parse_int(f[4])
 		if !k_ok || !a_ok || !i_ok || !t_ok || kind < 0 || kind > int(max(Closed_Kind)) { continue }
-		collections.array_append(&items, Closed_Item {kind = Closed_Kind(kind), at_ms = at_ms, index = index, tabs = tabs, address = base.field_unescape(f[5]),
+		collections.array_append(&items, Closed_Item {kind = Closed_Kind(kind), .at_ms, .index, .tabs, address = base.field_unescape(f[5]),
 				title = base.field_unescape(f[6]), text = (strings.clone(chunk[end + 1:], context.allocator) or_else "")})
 	}
 
@@ -144,9 +144,9 @@ closed_append :: proc(c: ^Closed_Tabs, item: Closed_Item, max_items, max_session
 
 // Loads closed.txt at first use. Returns true when `session_waits` was set and the caller should capture session.txt.
 closed_load_file :: proc(c: ^Closed_Tabs, h: Store_Host, max_items, max_sessions: int) -> (take_session: bool) {
-	if c.loaded { return false }
+	if c.loaded do return false
 	c.loaded = true
-	if !h.persist || max_items <= 0 { return false }
+	if !h.persist || max_items <= 0 do return false
 	if h.dir != "" {
 		if data, err := os.read_entire_file(closed_path(h.dir), context.temp_allocator); err == .None {
 			c.items = closed_parse(string(data))
@@ -160,7 +160,7 @@ closed_load_file :: proc(c: ^Closed_Tabs, h: Store_Host, max_items, max_sessions
 
 // Writes closed.txt when it changed, on the blocking pool (through `h.writer`).
 closed_save :: proc(c: ^Closed_Tabs, h: Store_Host, max_url_bytes: int) {
-	if !c.dirty || h.dir == "" { return }
+	if !c.dirty || h.dir == "" do return
 	host.profile_file_init(&c.file, h.writer, closed_path(h.dir))
 	host.profile_file_write(&c.file, closed_serialize(collections.array_to_slice(&c.items), max_url_bytes))
 	c.dirty = false
@@ -168,7 +168,7 @@ closed_save :: proc(c: ^Closed_Tabs, h: Store_Host, max_url_bytes: int) {
 
 // Removes and returns the most recent closed item. Caller owns the returned item (free with closed_item_destroy).
 closed_pop :: proc(c: ^Closed_Tabs) -> (item: Closed_Item, ok: bool) {
-	if c.items.count == 0 { return {}, false }
+	if c.items.count == 0 do return {}, false
 	item    = (collections.array_pop(&c.items) or_else {})
 	c.dirty = true
 	return item, true
@@ -177,7 +177,7 @@ closed_pop :: proc(c: ^Closed_Tabs) -> (item: Closed_Item, ok: bool) {
 // Removes and returns the most recent closed item with `address`. Caller owns the returned item.
 closed_take_address :: proc(c: ^Closed_Tabs, address: string) -> (item: Closed_Item, ok: bool) {
 	for i := c.items.count - 1; i >= 0; i -= 1 {
-		if c.items.data[i].address != address { continue }
+		if c.items.data[i].address != address do continue
 		item = c.items.data[i]
 		collections.ordered_remove(&c.items, i)
 		c.dirty = true
@@ -190,7 +190,7 @@ closed_take_address :: proc(c: ^Closed_Tabs, address: string) -> (item: Closed_I
 // Removes items closed in [from_ms, to_ms].
 closed_forget_range :: proc(c: ^Closed_Tabs, from_ms, to_ms: i64) {
 	for i := c.items.count - 1; i >= 0; i -= 1 {
-		if c.items.data[i].at_ms < from_ms || c.items.data[i].at_ms > to_ms { continue }
+		if c.items.data[i].at_ms < from_ms || c.items.data[i].at_ms > to_ms do continue
 		closed_item_destroy(c.items.data[i])
 		collections.ordered_remove(&c.items, i)
 		c.dirty = true

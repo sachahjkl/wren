@@ -27,7 +27,7 @@ Odin: `fs.opfsRoot`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_opfsRoot :: proc(c: ^Call, bucket: string) -> (u64, Api_Error)`
+Host: `api_host_fs_opfs_root :: proc(c: ^Call, bucket: string) -> (u64, Api_Error)`
 
 ### `Fs_getEntry`
 
@@ -43,7 +43,7 @@ Odin: `fs.getEntry`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_getEntry :: proc(c: ^Call, root: u64, path: string, name: string, directory: bool, create: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_get_entry :: proc(c: ^Call, root: u64, path: string, name: string, directory: bool, create: bool) -> (u64, Api_Error)`
 
 ### `Fs_removeEntry`
 
@@ -58,7 +58,7 @@ Odin: `fs.removeEntry`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_removeEntry :: proc(c: ^Call, root: u64, path: string, name: string, recursive: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_remove_entry :: proc(c: ^Call, root: u64, path: string, name: string, recursive: bool) -> (u64, Api_Error)`
 
 ### `Fs_list`
 
@@ -72,7 +72,7 @@ Odin: `fs.list`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error)`
+Host: `api_host_fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error)`
 
 ### `Fs_resolve`
 
@@ -86,7 +86,7 @@ Odin: `fs.resolve`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_resolve :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> (string, Api_Error)`
+Host: `api_host_fs_resolve :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> (string, Api_Error)`
 
 ### `Fs_same`
 
@@ -98,7 +98,7 @@ isSameEntry
 
 Odin: `fs.same`.
 
-Host: `Fs_same :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> bool`
+Host: `api_host_fs_same :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> bool`
 
 ### `Fs_getFile`
 
@@ -112,7 +112,7 @@ Odin: `fs.getFile`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_getFile :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error)`
+Host: `api_host_fs_get_file :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error)`
 
 ### `Fs_open`
 
@@ -127,7 +127,7 @@ Odin: `fs.open`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_open :: proc(c: ^Call, root: u64, path: string, keep: bool, sync: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_open :: proc(c: ^Call, root: u64, path: string, keep: bool, sync: bool) -> (u64, Api_Error)`
 
 ### `Fs_write`
 
@@ -142,7 +142,7 @@ Odin: `fs.write`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_write :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (i64, Api_Error)`
+Host: `api_host_fs_write :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (i64, Api_Error)`
 
 ### `Fs_read`
 
@@ -156,7 +156,7 @@ Odin: `fs.read`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_read :: proc(c: ^Call, id: u64, at: i64, into: []u8) -> (i64, Api_Error)`
+Host: `api_host_fs_read :: proc(c: ^Call, id: u64, at: i64, into: []u8) -> (i64, Api_Error)`
 
 ### `Fs_seek`
 
@@ -168,7 +168,7 @@ Odin: `fs.seek`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_seek :: proc(c: ^Call, id: u64, position: i64) -> Api_Error`
+Host: `api_host_fs_seek :: proc(c: ^Call, id: u64, position: i64) -> Api_Error`
 
 ### `Fs_truncate`
 
@@ -180,7 +180,7 @@ Odin: `fs.truncate`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_truncate :: proc(c: ^Call, id: u64, size: i64) -> Api_Error`
+Host: `api_host_fs_truncate :: proc(c: ^Call, id: u64, size: i64) -> Api_Error`
 
 ### `Fs_size`
 
@@ -192,7 +192,7 @@ Odin: `fs.size`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_size :: proc(c: ^Call, id: u64) -> (i64, Api_Error)`
+Host: `api_host_fs_size :: proc(c: ^Call, id: u64) -> (i64, Api_Error)`
 
 ### `Fs_flush`
 
@@ -204,7 +204,7 @@ Odin: `fs.flush`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_flush :: proc(c: ^Call, id: u64) -> Api_Error`
+Host: `api_host_fs_flush :: proc(c: ^Call, id: u64) -> Api_Error`
 
 ### `Fs_close`
 
@@ -218,7 +218,7 @@ Odin: `fs.close`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_close :: proc(c: ^Call, id: u64, commit: bool) -> Api_Error`
+Host: `api_host_fs_close :: proc(c: ^Call, id: u64, commit: bool) -> Api_Error`
 
 ### `Fs_writeAsync`
 
@@ -233,7 +233,7 @@ Odin: `fs.writeAsync`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_writeAsync :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error)`
+Host: `api_host_fs_write_async :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error)`
 
 ### `Fs_truncateAsync`
 
@@ -247,7 +247,7 @@ Odin: `fs.truncateAsync`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_truncateAsync :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error)`
+Host: `api_host_fs_truncate_async :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error)`
 
 ### `Fs_closeAsync`
 
@@ -261,7 +261,7 @@ Odin: `fs.closeAsync`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_closeAsync :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_close_async :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error)`
 
 ### `Fs_permission`
 
@@ -273,7 +273,7 @@ queryPermission: 0 granted, 1 prompt, 2 denied.
 
 Odin: `fs.permission`.
 
-Host: `Fs_permission :: proc(c: ^Call, root: u64, write: bool) -> i32`
+Host: `api_host_fs_permission :: proc(c: ^Call, root: u64, write: bool) -> i32`
 
 ### `Fs_requestPermission`
 
@@ -287,7 +287,7 @@ Odin: `fs.requestPermission`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_requestPermission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_request_permission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Error)`
 
 ### `Fs_showPicker`
 
@@ -303,7 +303,7 @@ Odin: `fs.showPicker`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_showPicker :: proc(c: ^Call, kind: i32, types: string, multiple: bool, exclude_all: bool, suggested: string, start_in: string, start_root: u64, start_path: string, id: string, readwrite: bool) -> (u64, Api_Error)`
+Host: `api_host_fs_show_picker :: proc(c: ^Call, kind: i32, types: string, multiple: bool, exclude_all: bool, suggested: string, start_in: string, start_root: u64, start_path: string, id: string, readwrite: bool) -> (u64, Api_Error)`
 
 ### `Fs_describe`
 
@@ -315,7 +315,7 @@ A root as structuredClone keeps it ("" when unknown).
 
 Odin: `fs.describe`.
 
-Host: `Fs_describe :: proc(c: ^Call, root: u64) -> string`
+Host: `api_host_fs_describe :: proc(c: ^Call, root: u64) -> string`
 
 ### `Fs_restore`
 
@@ -329,5 +329,5 @@ Odin: `fs.restore`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fs_restore :: proc(c: ^Call, description: string) -> (u64, Api_Error)`
+Host: `api_host_fs_restore :: proc(c: ^Call, description: string) -> (u64, Api_Error)`
 

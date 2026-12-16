@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "trame:platform"
 #import "trame:ui"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") CHROME_ZOOM_PREF :: "appearance.zoom"
 @(private = "file") CHROME_ZOOM_FRAMES :: 3 // a change of scale settles in a few frames (layout, then what follows its size)
@@ -27,7 +26,7 @@ chrome_zoom_step :: proc(app: ^App, dir: int) {
 	step     := ui.feel(active_window(app).ui).zoom_step
 	next: f32 = 1
 	if dir != 0 { next = clamp(dir > 0 ?now * step: now / step, ui.ZOOM_MIN, ui.ZOOM_MAX) }
-	if next == now { return }
+	if next == now do return
 	dev_set_pref(app, CHROME_ZOOM_PREF, fmt.temp("{:g}", next))
 	request_frames(app, CHROME_ZOOM_FRAMES)
 }
@@ -35,14 +34,14 @@ chrome_zoom_step :: proc(app: ^App, dir: int) {
 // Whether the pointer is over the interface: not the page's rectangle, not a developer tools panel, which has its own.
 @(private = "file")
 pointer_on_chrome :: proc(app: ^App, pos: [2]f32) -> bool {
-	if draw.rect_contains(active_window(app).page_rect, pos) { return false }
+	if draw.rect_contains(active_window(app).page_rect, pos) do return false
 	if dev().visible && dev().built_in == active_window(app).ui && draw.rect_contains(dev().rect, pos) { return false }
 	return true
 }
 
 // Takes what zooms the interface from the frame's events, and returns the others.
 chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
-	if ui.menu_any_open() { return events }
+	if ui.menu_any_open() do return events
 	taken := false
 	out   := collections.array_make(platform.Event, len(events), context.temp_allocator)
 

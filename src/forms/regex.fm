@@ -7,7 +7,6 @@ ucd :: #import "wb:jsrt/unicode"
 #import "std:text/utf8"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 REGEX_MAX_NESTING :: 256 // groups and alternatives nested in a pattern
 REGEX_CLASS_MAX_NESTING :: 64 // character classes nested in one another (the `v` flag)
@@ -90,7 +89,7 @@ Parser :: struct {
 }
 
 regex_destroy :: proc(re: ^Regex) {
-	if re == nil { return }
+	if re == nil do return
 
 	for c in collections.to_slice(&re.classes) { collections.destroy(&c.items); memory.free(c, context.allocator) }
 
@@ -102,7 +101,7 @@ regex_destroy :: proc(re: ^Regex) {
 // Compiles `pattern`; nil when it is invalid, unsupported, or bigger than `max_program` instructions.
 regex_compile :: proc(pattern: string, max_program: int) -> ^Regex {
 	re   := (memory.new(Regex, context.allocator) or_else nil)
-	p    := Parser {src = utf8.string_to_runes(pattern, context.temp_allocator), ok = true, re = re}
+	p    := Parser {src = utf8.string_to_runes(pattern, context.temp_allocator), ok = true, .re}
 	root := parse_alt(&p, 0)
 	if !p.ok || p.i != len(p.src) { regex_destroy(re); return nil }
 	if !emit(re, root, max_program) { regex_destroy(re); return nil }
@@ -130,7 +129,7 @@ new_class :: proc(p: ^Parser) -> ^Class {
 
 @(private)
 peek :: proc(p: ^Parser, off: int = 0) -> rune {
-	if p.i + off < len(p.src) { return p.src[p.i + off] }
+	if p.i + off < len(p.src) do return p.src[p.i + off]
 	return -1
 }
 
@@ -139,9 +138,9 @@ fail :: proc(p: ^Parser) -> ^Node { p.ok = false; return node(.Empty) }
 
 @(private)
 parse_alt :: proc(p: ^Parser, depth: int) -> ^Node {
-	if depth > REGEX_MAX_NESTING { return fail(p) }
+	if depth > REGEX_MAX_NESTING do return fail(p)
 	first := parse_concat(p, depth)
-	if peek(p) != '|' { return first }
+	if peek(p) != '|' do return first
 	alt := node(.Alt)
 	collections.append(&alt.children, first)
 
@@ -159,9 +158,9 @@ parse_concat :: proc(p: ^Parser, depth: int) -> ^Node {
 
 	for p.ok && p.i < len(p.src) {
 		c := peek(p)
-		if c == '|' || c == ')' { break }
+		if c == '|' || c == ')' do break
 		atom := parse_atom(p, depth)
-		if !p.ok { break }
+		if !p.ok do break
 		atom = parse_quantifier(p, atom)
 		collections.append(&cat.children, atom)
 	}
@@ -184,8 +183,8 @@ parse_int :: proc(p: ^Parser) -> (int, bool) {
 
 @(private)
 parse_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
-	c      := peek(p)
-	lo, hi := -1, -1
+	c := peek(p)
+	lo, hi: int
 	switch c {
 	case '*': lo, hi = 0, -1; p.i += 1
 	case '+': lo, hi = 1, -1; p.i += 1
@@ -200,9 +199,9 @@ parse_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 			p.i += 1
 			if b, okb := parse_int(p); okb { hi = b } else { hi = -1 }
 		}
-		if peek(p) != '}' { return fail(p) }
+		if peek(p) != '}' do return fail(p)
 		p.i += 1
-		if hi >= 0 && hi < lo { return fail(p) }
+		if hi >= 0 && hi < lo do return fail(p)
 	case: return atom
 	}
 	if peek(p) == '?' { p.i += 1 } // lazy: same language
@@ -238,18 +237,18 @@ parse_atom :: proc(p: ^Parser, depth: int) -> ^Node {
 			switch peek(p, 1) {
 			case ':': p.i += 2
 			case '<':
-				if peek(p, 2) == '=' || peek(p, 2) == '!' { return fail(p) } // lookbehind
+				if peek(p, 2) == '=' || peek(p, 2) == '!' do return fail(p) // lookbehind
 				p.i += 2
 
 				for p.i < len(p.src) && p.src[p.i] != '>' { p.i += 1 }
 
-				if peek(p) != '>' { return fail(p) }
+				if peek(p) != '>' do return fail(p)
 				p.i += 1
 			case: return fail(p) // lookahead, modifiers
 			}
 		}
 		inner := parse_alt(p, depth + 1)
-		if peek(p) != ')' { return fail(p) }
+		if peek(p) != ')' do return fail(p)
 		p.i += 1
 		return inner
 	case '[':
@@ -276,7 +275,7 @@ read_hex :: proc(p: ^Parser, n: int) -> (rune, bool) {
 
 	for _ in 0..<n {
 		h := base.hex_value(peek(p))
-		if h < 0 { return 0, false }
+		if h < 0 do return 0, false
 		v    = v * 16 + rune(h)
 		p.i += 1
 	}
@@ -294,9 +293,9 @@ read_unicode_escape :: proc(p: ^Parser) -> (rune, bool) {
 
 		for peek(p) != '}' {
 			h := base.hex_value(peek(p))
-			if h < 0 { return 0, false }
+			if h < 0 do return 0, false
 			v = v * 16 + rune(h)
-			if v > 0x10FFFF { return 0, false }
+			if v > 0x10FFFF do return 0, false
 			count += 1
 			p.i   += 1
 		}
@@ -304,8 +303,7 @@ read_unicode_escape :: proc(p: ^Parser) -> (rune, bool) {
 		p.i += 1
 		return v, count > 0
 	}
-	hi, ok := read_hex(p, 4)
-	if !ok { return 0, false }
+	hi := read_hex(p, 4) or_return
 	if hi >= 0xD800 && hi <= 0xDBFF && peek(p) == '\\' && peek(p, 1) == 'u' {
 		save := p.i
 		p.i  += 2
@@ -329,7 +327,7 @@ char_escape :: proc(p: ^Parser, in_class: bool) -> (rune, bool) {
 	case 'f': return '\f', true
 	case 'r': return '\r', true
 	case '0':
-		if peek(p) >= '0' && peek(p) <= '9' { return 0, false }
+		if peek(p) >= '0' && peek(p) <= '9' do return 0, false
 		return 0, true
 	case 'c':
 		l := peek(p)
@@ -337,9 +335,9 @@ char_escape :: proc(p: ^Parser, in_class: bool) -> (rune, bool) {
 		return 0, false
 	case 'x': return read_hex(p, 2)
 	case 'u': return read_unicode_escape(p)
-	case '-': if in_class { return '-', true }
+	case '-': if in_class do return '-', true
 	}
-	if is_syntax_char(c) { return c, true }
+	if is_syntax_char(c) do return c, true
 	if in_class {
 		switch c {
 		case '&', '!', '#', '%', ',', ':', ';', '<', '=', '>', '@', '`', '~': return c, true // v-mode class punctuators
@@ -392,17 +390,17 @@ property :: proc(name: string) -> (Pred, bool) {
 
 @(private)
 parse_property :: proc(p: ^Parser, neg: bool) -> (Class_Item, bool) {
-	if peek(p) != '{' { return {}, false }
+	if peek(p) != '{' do return {}, false
 	p.i   += 1
 	start := p.i
 
 	for p.i < len(p.src) && p.src[p.i] != '}' { p.i += 1 }
 
-	if peek(p) != '}' { return {}, false }
+	if peek(p) != '}' do return {}, false
 	name   := utf8.runes_to_string(p.src[start:p.i], context.temp_allocator)
 	p.i    += 1
 	pr, ok := property(name)
-	return Class_Item {is_pred = true, pred = pr, neg = neg}, ok
+	return Class_Item {is_pred = true, pred = pr, .neg}, ok
 }
 
 @(private)
@@ -422,7 +420,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 	case 'p', 'P':
 		p.i    += 1
 		it, ok := parse_property(p, c == 'P')
-		if !ok { return fail(p) }
+		if !ok do return fail(p)
 		cls := new_class(p)
 		collections.append(&cls.items, it)
 		n    := node(.Class)
@@ -431,7 +429,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 	case 'k', '1'..='9': return fail(p) // backreferences
 	}
 	r, ok := char_escape(p, false)
-	if !ok { return fail(p) }
+	if !ok do return fail(p)
 	n  := node(.Char)
 	n.r = r
 	return n
@@ -441,11 +439,11 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 @(private)
 class_operand :: proc(p: ^Parser, depth: int) -> (item: Class_Item, ok: bool) {
 	c := peek(p)
-	if c < 0 { return {}, false }
+	if c < 0 do return {}, false
 	if c == '[' {
 		p.i    += 1
 		nested := parse_class(p, depth + 1)
-		return Class_Item {nested = nested}, p.ok
+		return Class_Item {.nested}, p.ok
 	}
 	lo: rune
 	if c == '\\' {
@@ -456,24 +454,24 @@ class_operand :: proc(p: ^Parser, depth: int) -> (item: Class_Item, ok: bool) {
 		if e == 'q' {
 			// \q{a|b|c}: single characters only
 			p.i += 1
-			if peek(p) != '{' { return {}, false }
+			if peek(p) != '{' do return {}, false
 			p.i    += 1
 			nested := new_class(p)
 
 			for peek(p) != '}' {
-				if peek(p) < 0 { return {}, false }
+				if peek(p) < 0 do return {}, false
 				if peek(p) == '|' { p.i += 1; continue }
 				ch: rune
-				if peek(p) == '\\' { p.i += 1; r, ok2 := char_escape(p, true); if !ok2 { return {}, false }; ch = r } else { ch = peek(p); p.i += 1 }
-				if peek(p) != '|' && peek(p) != '}' { return {}, false } // a string of several characters
+				if peek(p) == '\\' { p.i += 1; r, ok2 := char_escape(p, true); if !ok2 do return {}, false; ch = r } else { ch = peek(p); p.i += 1 }
+				if peek(p) != '|' && peek(p) != '}' do return {}, false // a string of several characters
 				collections.append(&nested.items, Class_Item {lo = ch, hi = ch})
 			}
 
 			p.i += 1
-			return Class_Item {nested = nested}, true
+			return Class_Item {.nested}, true
 		}
 		r, good := char_escape(p, true)
-		if !good { return {}, false }
+		if !good do return {}, false
 		lo = r
 	} else {
 		switch c {
@@ -489,16 +487,16 @@ class_operand :: proc(p: ^Parser, depth: int) -> (item: Class_Item, ok: bool) {
 		if h == '\\' {
 			p.i     += 1
 			r, good := char_escape(p, true)
-			if !good { return {}, false }
+			if !good do return {}, false
 			hi = r
 		} else {
-			if h < 0 || h == '[' || h == ']' { return {}, false }
+			if h < 0 || h == '[' || h == ']' do return {}, false
 			hi   = h
 			p.i += 1
 		}
-		if hi < lo { return {}, false }
+		if hi < lo do return {}, false
 	}
-	return Class_Item {lo = lo, hi = hi}, true
+	return Class_Item {.lo, .hi}, true
 }
 
 @(private)
@@ -533,7 +531,7 @@ parse_class :: proc(p: ^Parser, depth: int) -> ^Class {
 
 @(private)
 emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
-	if re.insts.count > limit { return false }
+	if re.insts.count > limit do return false
 	switch n.kind {
 	case .Empty:
 	case .Char: collections.append(&re.insts, Inst {op = .Char, r = n.r})
@@ -544,7 +542,7 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 	case .Word_B: collections.append(&re.insts, Inst {op = .Word_B})
 	case .Not_Word_B: collections.append(&re.insts, Inst {op = .Not_Word_B})
 	case .Concat:
-		for c in collections.to_slice(&n.children) { if !emit(re, c, limit) { return false } }
+		for c in collections.to_slice(&n.children) { if !emit(re, c, limit) do return false }
 	case .Alt:
 		// split L1, next; L1: a; jmp end; next: split ... ; last
 		jumps := collections.array_make(int, 0, context.temp_allocator)
@@ -554,12 +552,12 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 				split := re.insts.count
 				collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[split].x = re.insts.count
-				if !emit(re, c, limit) { return false }
+				if !emit(re, c, limit) do return false
 				collections.append(&jumps, re.insts.count)
 				collections.append(&re.insts, Inst {op = .Jmp})
 				re.insts.data[split].y = re.insts.count
 			} else {
-				if !emit(re, c, limit) { return false }
+				if !emit(re, c, limit) do return false
 			}
 		}
 
@@ -569,18 +567,18 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		// a body that emits nothing (`(?:)`, `a{0}`) never grows the program, so the size limit could not stop
 		// `(?:(?:){16777216}){16777216}` from looping 2^48 times: repeated, it is still nothing
 		probe := re.insts.count
-		if !emit(re, e, limit) { return false }
-		if re.insts.count == probe { return true }
+		if !emit(re, e, limit) do return false
+		if re.insts.count == probe do return true
 		_ = collections.resize(&re.insts, probe)
 
-		for _ in 0..<n.min { if !emit(re, e, limit) { return false } }
+		for _ in 0..<n.min { if !emit(re, e, limit) do return false }
 
 		if n.max < 0 {
 			// L1: split L2, L3; L2: e; jmp L1; L3:
 			l1 := re.insts.count
 			collections.append(&re.insts, Inst {op = .Split})
 			re.insts.data[l1].x = re.insts.count
-			if !emit(re, e, limit) { return false }
+			if !emit(re, e, limit) do return false
 			collections.append(&re.insts, Inst {op = .Jmp, x = l1})
 			re.insts.data[l1].y = re.insts.count
 		} else {
@@ -592,7 +590,7 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 				collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[s].x = re.insts.count
 				collections.append(&splits, s)
-				if !emit(re, e, limit) { return false }
+				if !emit(re, e, limit) do return false
 			}
 
 			for s in collections.to_slice(&splits) { re.insts.data[s].y = re.insts.count }
@@ -648,7 +646,7 @@ pred_matches :: proc(pr: Pred, r: rune) -> bool {
 
 @(private)
 item_matches :: proc(it: Class_Item, r: rune) -> bool {
-	if it.nested != nil { return class_matches(it.nested, r) }
+	if it.nested != nil do return class_matches(it.nested, r)
 	if it.is_pred { return pred_matches(it.pred, r) != it.neg }
 	return r >= it.lo && r <= it.hi
 }
@@ -697,7 +695,7 @@ add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bo
 
 	for stack.count > 0 {
 		pc := (collections.pop(stack) or_else {})
-		if list_has(l, pc) { continue }
+		if list_has(l, pc) do continue
 		list_add(l, pc)
 		in_ := re.insts.data[pc]
 		#partial switch in_.op {
@@ -717,8 +715,8 @@ add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bo
 regex_full_match :: proc(re: ^Regex, s: string, max_steps: int) -> (matched: bool, ok: bool) {
 	runes := utf8.string_to_runes(s, context.temp_allocator)
 	n     := re.insts.count
-	cur   := Thread_List {dense = collections.array_make(int, int(n), context.temp_allocator), sparse = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)}
-	nxt   := Thread_List {dense = collections.array_make(int, int(n), context.temp_allocator), sparse = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)}
+	cur   := Thread_List {dense = collections.array_make(int, n, context.temp_allocator), sparse = (memory.make_slice(int, n, context.temp_allocator) or_else nil)}
+	nxt   := Thread_List {dense = collections.array_make(int, n, context.temp_allocator), sparse = (memory.make_slice(int, n, context.temp_allocator) or_else nil)}
 	stack := collections.array_make(int, 64, context.temp_allocator)
 	steps := 0
 	first: rune = len(runes) > 0 ?runes[0]: -1
@@ -741,12 +739,12 @@ regex_full_match :: proc(re: ^Regex, s: string, max_steps: int) -> (matched: boo
 			if hit { add_thread(re, &nxt, pc + 1, false, i + 1 == len(runes), r, next_r, &stack) }
 		}
 
-		if steps > max_steps { return false, false }
+		if steps > max_steps do return false, false
 		cur, nxt = nxt, cur
-		if cur.dense.count == 0 { return false, true }
+		if cur.dense.count == 0 do return false, true
 	}
 
-	for pc in collections.to_slice(&cur.dense) { if re.insts.data[pc].op == .Match { return true, true } }
+	for pc in collections.to_slice(&cur.dense) { if re.insts.data[pc].op == .Match do return true, true }
 
 	return false, true
 }

@@ -6,9 +6,8 @@
 fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") SIZE :: [2]int {800, 400}
+@(private = "file") SIZE :: [800, 400]
 @(private = "file") YELLOW :: [3]u8 {0xff, 0xff, 0x00}
 @(private = "file") GREEN :: [3]u8 {0x00, 0xff, 0x00}
 @(private = "file") BLUE :: [3]u8 {0x00, 0x00, 0xff}

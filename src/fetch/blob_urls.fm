@@ -33,7 +33,7 @@ blob_key :: proc(href: string) -> string {
 
 @(private = "file")
 blob_release :: proc(b: ^Blob_Url) {
-	if (^Atomic(i32))(rawptr(&b.refs)).sub(1, .Acq_Rel) != 1 { return }
+	if (^Atomic(i32))(rawptr(&b.refs)).sub(1, .Acq_Rel) != 1 do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	memory.free(b.bytes, context.allocator)
 	memory.free(b.mime, context.allocator)
@@ -61,7 +61,7 @@ blob_url_revoke :: proc(href: string) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&blob_store.mu); defer sync.mutex_unlock(&blob_store.mu)
 	k, b, ok := delete_map_key(&blob_store.urls, blob_key(href))
-	if !ok { return }
+	if !ok do return
 	memory.free(k, context.allocator)
 	blob_release(b)
 	if blob_store.urls.count == 0 {
@@ -72,7 +72,7 @@ blob_url_revoke :: proc(href: string) {
 
 @(private = "file")
 delete_map_key :: proc(m: ^collections.Map(string, ^Blob_Url), key: string) -> (string, ^Blob_Url, bool) {
-	if !collections.has(m, key) { return "", nil, false }
+	if !collections.has(m, key) do return "", nil, false
 	k, v, _ := collections.remove_kv(m, key)
 	return k, v, true
 }

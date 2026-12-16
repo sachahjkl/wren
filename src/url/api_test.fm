@@ -6,16 +6,16 @@
 @(private = "file")
 after_set :: proc(start: string, c: Component, value: string) -> string {
 	u, ok := parse(start, nil, context.temp_allocator)
-	if !ok { return "<invalid start>" }
+	if !ok do return "<invalid start>"
 	r, res := set_component(u, c, value, context.temp_allocator)
-	if res != .Ok { return "<refused>" }
+	if res != .Ok do return "<refused>"
 	return r.href
 }
 
 @(private = "file")
 get :: proc(s: string, c: Component) -> string {
 	u, ok := parse(s, nil, context.temp_allocator)
-	if !ok { return "<invalid>" }
+	if !ok do return "<invalid>"
 	return component(u, c, context.temp_allocator)
 }
 

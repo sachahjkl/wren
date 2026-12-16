@@ -32,7 +32,7 @@ known_history :: proc(t: ^testing.T, w: ^Chrome_World) {
 	for k in KNOWN {
 		for _ in 0..<k.visits {
 			id += 1
-			collections.append(&w.app.ghist.visits, browser.Visit {id = id, at_ms = now - i64(id) * VISIT_APART_MS, url = (strings.clone(k.url, context.allocator) or_else ""), title = (strings.clone(k.title, context.allocator) or_else "")})
+			collections.append(&w.app.ghist.visits, browser.Visit {.id, at_ms = now - i64(id) * VISIT_APART_MS, url = (strings.clone(k.url, context.allocator) or_else ""), title = (strings.clone(k.title, context.allocator) or_else "")})
 		}
 	}
 
@@ -53,7 +53,7 @@ visits_of :: proc(w: ^Chrome_World, part: string) -> (n: int) {
 
 @(private = "file")
 listed :: proc(w: ^Chrome_World, part: string) -> bool {
-	for r in browser.control_urlbar(w.app).rows { if strings.contains(r.url, part) { return true } }
+	for r in browser.control_urlbar(w.app).rows { if strings.contains(r.url, part) do return true }
 
 	return false
 }

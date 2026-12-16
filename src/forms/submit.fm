@@ -68,11 +68,9 @@ document_base_url :: proc(f: ^Forms) -> string {
 
 	for h in collections.to_slice(&all) {
 		n := element(f, h)
-		if n.name != "base" { continue }
-		href, ok := attr(n, "href")
-		if !ok { continue }
-		b, bok := url.parse_absolute(doc_url, context.temp_allocator)
-		if !bok { break }
+		if n.name != "base" do continue
+		href := attr(n, "href") or_continue
+		b    := url.parse_absolute(doc_url, context.temp_allocator) or_break
 		if u, uok := url.parse(trim_ascii_ws(href), &b, context.temp_allocator); uok { return u.href }
 		break
 	}
@@ -84,12 +82,12 @@ document_base_url :: proc(f: ^Forms) -> string {
 action_of :: proc(f: ^Forms, form, submitter: base.Handle) -> (string, bool) {
 	a, _     := form_attr(f, form, submitter, "formaction", "action")
 	base_url := document_base_url(f)
-	if trim_ascii_ws(a) == "" { return base_url, true }
+	if trim_ascii_ws(a) == "" do return base_url, true
 	b, ok := url.parse_absolute(base_url, context.temp_allocator)
-	if !ok { return "", false }
+	if !ok do return "", false
 	enc    := f.host.document_encoding != nil ?f.host.document_encoding(f.host.user): ""
 	u, uok := url.parse(trim_ascii_ws(a), &b, context.temp_allocator, enc)
-	if !uok { return "", false }
+	if !uok do return "", false
 	return u.href, true
 }
 
@@ -116,7 +114,7 @@ pick_charset :: proc(f: ^Forms, form: base.Handle) -> string {
 // percent-encode or send; `s` itself in UTF-8.
 @(private)
 in_charset :: proc(s: string, charset: string) -> string {
-	if charset == "UTF-8" { return s }
+	if charset == "UTF-8" do return s
 	e, ok := url.encode_text(s, charset, context.temp_allocator)
 	return ok ?e: s
 }
@@ -130,7 +128,7 @@ direction_of :: proc(f: ^Forms, h: base.Handle) -> string {
 	for cur := h; cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
 		if d, ok := attr(element(f, cur), "dir"); ok {
 			l := base.ascii_lower(trim_ascii_ws(d))
-			if l == "ltr" || l == "rtl" { return l }
+			if l == "ltr" || l == "rtl" do return l
 			if l == "auto" {
 				for r in value(f, h) {
 					if (r >= 0x0590 && r <= 0x08FF) || (r >= 0xFB1D && r <= 0xFDFF) || (r >= 0xFE70 && r <= 0xFEFF) { return "rtl" }
@@ -154,25 +152,25 @@ append_string_entry :: proc(list: ^collections.Array(Entry), name, value: string
 // formdata listener) or there are too many entries.
 construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, charset: string = "UTF-8") -> (list: collections.Array(Entry), ok: bool) {
 	fc := control_of(f, form)
-	if fc == nil || fc.constructing_entries { return nil, false }
+	if fc == nil || fc.constructing_entries do return nil, false
 	fc.constructing_entries = true
 	defer if c := control_peek(f, form); c != nil { c.constructing_entries = false }
 
 	for field in form_submittables(f, form) {
 		n := element(f, field)
-		if n == nil { continue }
+		if n == nil do continue
 		k := kind(f, field)
-		if in_datalist(f, field) || is_disabled(f, field) { continue }
+		if in_datalist(f, field) || is_disabled(f, field) do continue
 		if k == .Custom {
 			name, _ := attr(n, "name")
 			face_entries(control_peek(f, field), name, &list)
 			if list.count > f.settings.max_entries { entries_destroy(&list); return nil, false }
 			continue
 		}
-		if k == .Button && field != submitter { continue }
+		if k == .Button && field != submitter do continue
 		t := input_type_of(n)
 		if k == .Input {
-			if (t == .Checkbox || t == .Radio) && !checked(f, field) { continue }
+			if (t == .Checkbox || t == .Radio) && !checked(f, field) do continue
 			if (t == .Submit || t == .Reset || t == .Button || t == .Image) && field != submitter { continue }
 		}
 		name, has_name := attr(n, "name")
@@ -180,11 +178,11 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 			c      := control_of(f, field)
 			prefix := has_name && name != "" ? (strings.concatenate([]string {name, "."}, context.temp_allocator) or_else ""): ""
 			buf: [16]u8
-			append_string_entry(&list, (strings.concatenate([]string {prefix, "x"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf[:], i64(c.image_coords.x), 10) or_else ""))
-			append_string_entry(&list, (strings.concatenate([]string {prefix, "y"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf[:], i64(c.image_coords.y), 10) or_else ""))
+			append_string_entry(&list, (strings.concatenate([]string {prefix, "x"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf, i64(c.image_coords.x), 10) or_else ""))
+			append_string_entry(&list, (strings.concatenate([]string {prefix, "y"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf, i64(c.image_coords.y), 10) or_else ""))
 			continue
 		}
-		if !has_name || name == "" { continue }
+		if !has_name || name == "" do continue
 		switch {
 		case k == .Select:
 			for o in select_options_synced(f, field) {
@@ -223,7 +221,7 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 
 // CR, LF and CR LF become CR LF (names and string values of every encoding).
 crlf :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	if strings.index_any(s, "\r\n") < 0 { return s }
+	if strings.index_any(s, "\r\n") < 0 do return s
 	sb := strings.builder_make(0, allocator)
 
 	for i := 0; i < len(s); i += 1 {
@@ -275,7 +273,7 @@ text_plain :: proc(list: []Entry, allocator: Allocator = context.allocator, char
 make_boundary :: proc(allocator: Allocator = context.allocator) -> string {
 	ALPHABET := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	raw: [16]u8
-	crypto.rand_bytes(raw[:])
+	crypto.rand_bytes(raw)
 	out: [16]u8
 
 	for b, i in raw { out[i] = ALPHABET[int(b) % len(ALPHABET)] }
@@ -300,9 +298,9 @@ multipart_escape :: proc(sb: ^strings.Builder, s: string) {
 // CR / LF would have added header lines inside the body).
 @(private)
 mime_header_value :: proc(mime: string) -> string {
-	if mime == "" { return "application/octet-stream" }
+	if mime == "" do return "application/octet-stream"
 
-	for c in transmute([]u8) mime { if c < 0x20 || c > 0x7E { return "application/octet-stream" } }
+	for c in transmute([]u8) mime { if c < 0x20 || c > 0x7E do return "application/octet-stream" }
 
 	return mime
 }
@@ -310,7 +308,7 @@ mime_header_value :: proc(mime: string) -> string {
 Read_File_Proc :: proc(path: string, max_bytes: int, user: rawptr) -> (data: []byte, ok: bool, message: string)
 
 // Reads a file with the OS (default reader of multipart bodies).
-read_file_default :: proc(path: string, max_bytes: int, user: rawptr) -> (data: []byte, ok: bool, message: string) {
+read_file_default :: proc(path: string, max_bytes: int, _: rawptr) -> (data: []byte, ok: bool, message: string) {
 	info, serr := os.stat(path, context.temp_allocator)
 	if serr != .None { return nil, false, fmt.to_string("cannot read {}", path, allocator = context.allocator) }
 	if int(info.size) > max_bytes { return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", path, allocator = context.allocator) }
@@ -376,7 +374,7 @@ multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_
 
 // Does the list carry files whose bytes still have to be read from disk?
 needs_file_reads :: proc(list: []Entry) -> bool {
-	for e in list { if e.is_file && e.file.data == nil && e.file.path != "" { return true } }
+	for e in list { if e.is_file && e.file.data == nil && e.file.path != "" do return true }
 
 	return false
 }
@@ -393,7 +391,7 @@ encode_submission :: proc(sub: ^Submission, s: Settings, read: Read_File_Proc = 
 	case .Multipart:
 		if sub.boundary == "" { sub.boundary = make_boundary() }
 		body, bok, msg := multipart(collections.to_slice(&sub.entries), sub.boundary, s, read, user, charset = sub.charset)
-		if !bok { return false, msg }
+		if !bok do return false, msg
 		sub.body         = body
 		sub.content_type = (strings.concatenate([]string {"multipart/form-data; boundary=", sub.boundary}, context.allocator) or_else "")
 	}
@@ -406,7 +404,7 @@ encode_submission :: proc(sub: ^Submission, s: Settings, read: Read_File_Proc = 
 @(private)
 replace_query :: proc(action: string, query: string) -> string {
 	u, ok := url.parse_absolute(action, context.temp_allocator)
-	if !ok { return action }
+	if !ok do return action
 	base_end := len(u.href)
 	if u.has_fragment { base_end -= len(u.fragment) + 1 }
 	head := u.href[:base_end]
@@ -424,7 +422,7 @@ interactively_validate :: proc(f: ^Forms, form: base.Handle) -> bool {
 	for e in form_submittables(f, form) { if is_invalid_candidate(f, e) { collections.append(&invalid, e) } }
 
 	changed_widely(f)
-	if invalid.count == 0 { return true }
+	if invalid.count == 0 do return true
 	first := base.NIL_HANDLE
 
 	for e in collections.to_slice(&invalid) {
@@ -437,10 +435,10 @@ interactively_validate :: proc(f: ^Forms, form: base.Handle) -> bool {
 
 // requestSubmit(submitter): the submitter, when given, must be a submit button owned by the form.
 request_submit :: proc(f: ^Forms, form, submitter: base.Handle) -> Error {
-	if kind(f, form) != .Form { return .Invalid_Handle }
+	if kind(f, form) != .Form do return .Invalid_Handle
 	if submitter != base.NIL_HANDLE {
-		if !is_submit_button(f, submitter) { return .Not_Supported } // TypeError
-		if form_owner(f, submitter) != form { return .Not_Allowed } // NotFoundError
+		if !is_submit_button(f, submitter) do return .Not_Supported // TypeError
+		if form_owner(f, submitter) != form do return .Not_Allowed // NotFoundError
 	}
 	submit(f, form, submitter)
 	return .None
@@ -448,11 +446,11 @@ request_submit :: proc(f: ^Forms, form, submitter: base.Handle) -> Error {
 
 // Submits `form` (§4.10.21.3). `from_method` is form.submit(): no validation, no submit event.
 submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method: bool = false) {
-	if kind(f, form) != .Form || !is_connected(f, form) { return }
+	if kind(f, form) != .Form || !is_connected(f, form) do return
 	fc := control_of(f, form)
-	if fc.constructing_entries { return }
+	if fc.constructing_entries do return
 	if !from_method {
-		if fc.firing_submission { return }
+		if fc.firing_submission do return
 		fc.firing_submission = true
 		if !no_validate(f, form, submitter) && !interactively_validate(f, form) {
 			if c := control_peek(f, form); c != nil { c.firing_submission = false }
@@ -462,14 +460,14 @@ submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method
 		if f.host.submitting != nil { f.host.submitting(f.host.user, form) }
 		go_on := fire(f, form, "submit", bubbles = true, cancelable = true, object = u64(submitter))
 		if c := control_peek(f, form); c != nil { c.firing_submission = false }
-		if !go_on || !is_connected(f, form) { return }
+		if !go_on || !is_connected(f, form) do return
 	} else {
 		typed_sent(f, form)
 		if f.host.submitting != nil { f.host.submitting(f.host.user, form) }
 	}
 	charset  := pick_charset(f, form)
 	list, ok := construct_entry_list(f, form, submitter, charset)
-	if !ok { return }
+	if !ok do return
 	if !is_connected(f, form) { entries_destroy(&list); return }
 	method := method_of(f, form, submitter)
 
@@ -479,7 +477,7 @@ submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method
 
 		for p := parent_element(f, form); p != base.NIL_HANDLE; p = parent_element(f, p) { if kind(f, p) == .Dialog { dialog = p; break } }
 
-		if dialog == base.NIL_HANDLE { return }
+		if dialog == base.NIL_HANDLE do return
 		result     := ""
 		has_result := false
 		if submitter != base.NIL_HANDLE {
@@ -565,7 +563,7 @@ attr_or :: proc(n: ^dom.Node, name: string) -> string {
 // close it itself), `open` removed, `close` fired.
 close_dialog :: proc(f: ^Forms, dialog: base.Handle, result: string, has_result: bool) {
 	n := element(f, dialog)
-	if n == nil || !has_attr(n, "open") { return }
+	if n == nil || !has_attr(n, "open") do return
 	if f.host.dialog_closing != nil {
 		f.host.dialog_closing(f.host.user, dialog)
 		if n = element(f, dialog); n == nil || !has_attr(n, "open") { return }

@@ -14,7 +14,6 @@ fmt :: #import "std:format"
 #import "wb:webgl"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What a point of the active window (window pixels) is to the system: what the window procedure answers WM_NCHITTEST from, for a window that has
 // no system's frame around it too.
@@ -28,7 +27,7 @@ control_hit_test :: proc(app: ^App, p: [2]f32) -> platform.Hit {
 // What each frame of a drag held drew, oldest first, since control_drag_samples_reset (browser.frame.drag_probe).
 control_drag_samples :: proc(allocator: Allocator = context.temp_allocator) -> []api.Drag_Sample {
 	kept := min(the_app.drag_probe.n, DRAG_PROBE_CAP)
-	list := (memory.make_slice(api.Drag_Sample, int(kept), allocator) or_else nil)
+	list := (memory.make_slice(api.Drag_Sample, kept, allocator) or_else nil)
 
 	for i in 0..<kept {
 		s := the_app.drag_probe.ring[(the_app.drag_probe.n - kept + i) % DRAG_PROBE_CAP]
@@ -68,7 +67,7 @@ control_surfaces :: proc(app: ^App) -> (window, panel: api.Surface) {
 }
 
 @(private = "file")
-surface_of :: proc(fixed: bool, size, buffers, source: [2]int) -> api.Surface { return { fixed = fixed, size = size, buffers = buffers, source = source } }
+surface_of :: proc(fixed: bool, size, buffers, source: [2]int) -> api.Surface { return { .fixed, .size, .buffers, .source } }
 
 // The HTML of the element `selector` finds ("": of the document). `code`: 0, or what is wrong, said in `why`.
 control_outer_html :: proc(t: ^Tab, selector: string) -> (html: string, code: int, why: string) {
@@ -154,7 +153,7 @@ control_a11y_tree :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 @(private = "file")
 a11y_update_entries :: proc(u: ^platform.A11y_Update, depth: int, out: ^collections.Array(A11y_Entry), allocator: Allocator = context.temp_allocator) {
 	for n in collections.to_slice(&u.nodes) {
-		e := A11y_Entry {id = n.id, tree = u.tree, depth = depth, role = platform.A11y_Role(n.role), flags = n.flags, bounds = n.bounds}
+		e := A11y_Entry {id = n.id, tree = u.tree, .depth, role = platform.A11y_Role(n.role), flags = n.flags, bounds = n.bounds}
 
 		for p in collections.to_slice(&u.props)[n.props_off:][:n.props_len] {
 			text := p.len > 0 && int(p.a) + int(p.len) <= u.bytes.count ?string(collections.to_slice(&u.bytes)[p.a:][:p.len]): ""

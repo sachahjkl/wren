@@ -43,7 +43,7 @@ control_palette :: proc(cs: ^style.Computed) -> Control_Palette {
 	scheme  := cs != nil ?cs.used_scheme: style.preferred_scheme(s)
 	col     := &s.colors[scheme]
 	dark    := scheme == .Dark
-	p       := Control_Palette {scheme = scheme}
+	p       := Control_Palette {.scheme}
 	p.accent = dc_of(col[.Accent_Color])
 	p.accent_text = dc_of(col[.Accent_Color_Text])
 	if cs != nil && !cs.accent_color.auto {

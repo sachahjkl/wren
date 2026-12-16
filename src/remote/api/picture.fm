@@ -2,10 +2,8 @@
 
 // Pictures read back: a PNG of a capture as pixels, a pixel of it, two of them compared.
 
-#import "std:media/image"
 png :: #import "std:media/image/png"
 #import "std:os"
-#import "std:collections"
 #import "std:memory"
 
 Image :: struct {
@@ -32,7 +30,7 @@ Color :: [4]u8
 
 // One pixel of a picture (a point outside it: all 0).
 pixel :: proc(p: Image, x, y: int) -> Color {
-	if x < 0 || y < 0 || x >= p.width || y >= p.height { return {} }
+	if x < 0 || y < 0 || x >= p.width || y >= p.height do return {}
 	at := (y * p.width + x) * 4
 	return {p.rgba[at], p.rgba[at + 1], p.rgba[at + 2], p.rgba[at + 3]}
 }

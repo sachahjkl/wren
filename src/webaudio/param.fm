@@ -64,25 +64,25 @@ timeline_eval :: proc(tl: ^Timeline, intrinsic: f32, next: ^Param_Event, t: f64)
 	if tl.anchored && tl.cur.kind == .Set_Curve && t < tl.cur.stop {
 		c := tl.cur.curve
 		n := len(c)
-		if n == 1 { return c[0] }
+		if n == 1 do return c[0]
 		pos := (t - tl.cur.time) / tl.cur.duration * f64(n - 1)
 		k   := int(pos)
-		if k >= n - 1 { return c[n - 1] }
+		if k >= n - 1 do return c[n - 1]
 		frac := f32(pos - f64(k))
 		return c[k] + (c[k + 1] - c[k]) * frac
 	}
 	if next != nil && is_ramp(next.kind) {
 		t0, v0 := tl.anchored ?tl.time: t, tl.anchored ?tl.value: intrinsic
 		span   := next.time - t0
-		if span <= 0 || t >= next.time { return next.value }
+		if span <= 0 || t >= next.time do return next.value
 		x := (t - t0) / span
 		if next.kind == .Linear_Ramp { return v0 + f32(f64(next.value - v0) * x) }
-		if v0 == 0 || (v0 > 0) != (next.value > 0) { return v0 } // (nothing to ramp from)
+		if v0 == 0 || (v0 > 0) != (next.value > 0) do return v0 // (nothing to ramp from)
 		return f32(f64(v0) * math.pow(f64(next.value) / f64(v0), x))
 	}
-	if !tl.anchored { return intrinsic }
+	if !tl.anchored do return intrinsic
 	if tl.cur.kind == .Set_Target {
-		if tl.cur.constant <= 0 { return tl.cur.value }
+		if tl.cur.constant <= 0 do return tl.cur.value
 		return tl.cur.value + f32(f64(tl.value - tl.cur.value) * math.exp(-(t - tl.cur.time) / tl.cur.constant))
 	}
 	return tl.value
@@ -175,12 +175,12 @@ curve_covers :: proc(e: ^Param_Event, t: f64) -> bool {
 // Adds an event, after those of the same time. false: it overlaps a value curve (NotSupportedError).
 param_insert :: proc(p: ^Param, event: Param_Event) -> bool {
 	e := event
-	if p.tl.anchored && curve_covers(&p.tl.cur, e.time) { return false }
+	if p.tl.anchored && curve_covers(&p.tl.cur, e.time) do return false
 
 	for &o in collections.to_slice(&p.events) {
-		if curve_covers(&o, e.time) { return false }
+		if curve_covers(&o, e.time) do return false
 		// (an event of the same time as a new curve comes before it: that one is allowed)
-		if e.kind == .Set_Curve && o.time > e.time && o.time < e.stop { return false }
+		if e.kind == .Set_Curve && o.time > e.time && o.time < e.stop do return false
 	}
 
 	at := p.events.count
@@ -200,7 +200,7 @@ param_ramp :: proc(p: ^Param, kind: Event_Kind, value: f32, end, now: f64) -> bo
 	if !before {
 		if !param_insert(p, Param_Event { kind = .Set_Value, time = now, value = p.value }) { return false }
 	}
-	return param_insert(p, Param_Event {kind = kind, time = end, value = value})
+	return param_insert(p, Param_Event {.kind, time = end, .value})
 }
 
 // `.value = v`: the intrinsic value at once, and an event at the current time.

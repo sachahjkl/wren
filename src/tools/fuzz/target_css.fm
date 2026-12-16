@@ -2,7 +2,6 @@
 
 #import "wb:css"
 #import "std:memory"
-#import "std:os"
 
 // The browser's own bounds (css.* preferences at their defaults): the parser's limits are part of what is under test.
 CSS_OPTIONS :: css.Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}

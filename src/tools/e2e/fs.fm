@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
 
-@(private = "file") FS_SIZE :: [2]int {1000, 700}
+@(private = "file") FS_SIZE :: [1000, 700]
 @(private = "file") FS_PAGE :: "/site/fs/index.html"
 @(private = "file") SMALL_QUOTA :: "1048576"
 @(private = "file") USUAL_QUOTA :: "1073741824"

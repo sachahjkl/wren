@@ -6,7 +6,6 @@
 
 mem :: #import "std:memory"
 fe :: #import "frontend"
-#import "std:os"
 
 // The arena of one compile: block size, the size from which an allocation gets a block of its own, alignment.
 COMPILE_ARENA_BLOCK_BYTES :: 256 * 1024
@@ -50,7 +49,7 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	if kind == .direct_eval {
 		b   := req.parent
 		n   := int(b.arg_count) + int(b.var_count)
-		vds := (mem.make_slice(fe.Eval_Parent_Var, int(n), a) or_else nil)
+		vds := (mem.make_slice(fe.Eval_Parent_Var, n, a) or_else nil)
 
 		for i in 0..<min(n, len(b.vardefs)) {
 			vd := b.vardefs[i]

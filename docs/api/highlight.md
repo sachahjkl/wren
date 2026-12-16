@@ -19,7 +19,7 @@ void Highlights_clear()
 
 The registry starts over, empty.
 
-Host: `Highlights_clear :: proc(c: ^Call)`
+Host: `api_host_highlights_clear :: proc(c: ^Call)`
 
 ### `Highlights_add`
 
@@ -29,7 +29,7 @@ void Highlights_add(string name, i32 priority)
 
 A registered highlight, the one the next Highlights_addRange calls fill.
 
-Host: `Highlights_add :: proc(c: ^Call, name: string, priority: i32)`
+Host: `api_host_highlights_add :: proc(c: ^Call, name: string, priority: i32)`
 
 ### `Highlights_addRange`
 
@@ -39,5 +39,5 @@ void Highlights_addRange(Node start, u32 start_offset, Node end, u32 end_offset)
 
 A range of the last highlight added. One of another document is left out.
 
-Host: `Highlights_addRange :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32)`
+Host: `api_host_highlights_add_range :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32)`
 

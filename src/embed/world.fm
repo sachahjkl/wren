@@ -100,7 +100,7 @@ world_make :: proc(opts: Options = {}, allocator: Allocator = context.allocator)
 
 // Tears down and frees a World allocated by `world_make`.
 world_free :: proc(w: ^World) {
-	if w == nil { return }
+	if w == nil do return
 	alloc := w.allocator
 	world_destroy(w)
 	mem.free(w, alloc)
@@ -176,14 +176,14 @@ world_enable_pages :: proc(w: ^World, opts: Options = {}) -> bool {
 		w.process_share = opts.process_share
 		w.process_hooks = opts.process_hooks
 		if w.process_share != nil {
-			ctx := Runtime_Join_Ctx {w = w, opts = opts}
+			ctx := Runtime_Join_Ctx {.w, .opts}
 			if !process_share_join(w.process_share, { on_begin = runtime_join_begin, on_end = runtime_join_end, user = &ctx }) {
 				w.process_share = nil
 				w.process_hooks = {}
 				return false
 			}
 		} else {
-			if !runtime_setup(opts) { return false }
+			if !runtime_setup(opts) do return false
 		}
 		w.made += {.Runtime}
 	}
@@ -192,7 +192,7 @@ world_enable_pages :: proc(w: ^World, opts: Options = {}) -> bool {
 
 // Initializes Web Storage on demand (idempotent if already initialized).
 world_enable_storage :: proc(w: ^World, dir: string, writer: ^host.File_Writer = nil) {
-	if .Storage in w.made { return }
+	if .Storage in w.made do return
 	page.storage_manager_init(&w.storage, &w.loop, &w.blocking, dir, writer)
 	w.made += {.Storage}
 }
@@ -221,7 +221,7 @@ world_reset_settings :: proc(w: ^World, prefs: ^config.Prefs = nil) {
 
 // Destroys `w.settings` without tearing down the rest of the World (per-test cleanup).
 world_clear_settings :: proc(w: ^World) {
-	if .Settings not_in w.made { return }
+	if .Settings not_in w.made do return
 	page.settings_destroy(&w.settings)
 	w.settings = {}
 	w.made    -= {.Settings}
@@ -229,7 +229,7 @@ world_clear_settings :: proc(w: ^World) {
 
 // Tears down every initialized stage of `w` in exact reverse dependency order.
 world_destroy :: proc(w: ^World) {
-	if w == nil { return }
+	if w == nil do return
 
 	if .Pages_Bound in w.made {
 		page.bind(&w.pages)
@@ -312,7 +312,7 @@ Runtime_Join_Ctx :: struct {
 runtime_join_begin :: proc(user: rawptr) -> bool {
 	ctx   := (^Runtime_Join_Ctx)(user)
 	hooks := ctx.w.process_hooks
-	if hooks.on_begin != nil && !hooks.on_begin(hooks.user) { return false }
+	if hooks.on_begin != nil && !hooks.on_begin(hooks.user) do return false
 	if !runtime_setup(ctx.opts) {
 		if hooks.on_end != nil { hooks.on_end(hooks.user) }
 		return false

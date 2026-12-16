@@ -15,9 +15,9 @@ fmt :: #import "std:format"
 // the code). An entry is "<path> <code>  # why": a line in <path> must contain the same code tokens, regardless of spacing between them.
 
 UNICODE_CASE_LIST :: "tools/unicode_case_allowed.txt"
-UNICODE_CASE_DIRS :: [2]string {"src", "native"}
-UNICODE_CASE_SKIP :: [1]string {"src/tools"}
-UNICODE_CASE_CALLS :: [7]string {"strings.to_lower(", "strings.to_upper(", "strings.to_lower_alloc(", "strings.to_upper_alloc(", "strings.equal_fold(", "unicode.to_lower(", "unicode.to_upper("}
+UNICODE_CASE_DIRS :: ["src", "native"]
+UNICODE_CASE_SKIP :: ["src/tools"]
+UNICODE_CASE_CALLS :: ["strings.to_lower(", "strings.to_upper(", "strings.to_lower_alloc(", "strings.to_upper_alloc(", "strings.equal_fold(", "unicode.to_lower(", "unicode.to_upper("]
 UNICODE_CASE_WHY :: "  # "
 
 Unicode_Case_Use :: struct { path: string, line: int, code: string }
@@ -34,9 +34,9 @@ find_unicode_case :: proc(root: string, dirs, skip: []string, allocator: Allocat
 
 @(private = "file")
 scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections.Array(Unicode_Case_Use), allocator: Allocator = context.allocator) {
-	if slice.contains(skip, rel) { return }
+	if slice.contains(skip, rel) do return
 	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 
 	for e in entries {
@@ -45,9 +45,8 @@ scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections
 			if !strings.has_prefix(e.name, ".") { scan_unicode_case(root, path, skip, found, allocator) }
 			continue
 		}
-		if !strings.has_suffix(e.name, ".fm") { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !strings.has_suffix(e.name, ".fm") do continue
+		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		text := string(data)
 		n    := 0
 
@@ -71,7 +70,7 @@ calls_unicode_case :: proc(line: string) -> bool {
 		i += 1
 		switch c {
 		case '/':
-			if i < len(line) && line[i] == '/' { return false }
+			if i < len(line) && line[i] == '/' do return false
 		case '"', '\'', '`':
 			for i < len(line) && line[i] != c {
 				i += line[i] == '\\' && c != '`' ?2: 1
@@ -79,9 +78,9 @@ calls_unicode_case :: proc(line: string) -> bool {
 
 			i += 1
 		case:
-			if i >= 2 && in_name(line[i - 2]) { continue }
+			if i >= 2 && in_name(line[i - 2]) do continue
 
-			for call in calls { if strings.has_prefix(line[i - 1:], call) { return true } }
+			for call in calls { if strings.has_prefix(line[i - 1:], call) do return true }
 		}
 	}
 
@@ -96,7 +95,7 @@ parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.all
 
 	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_space(raw)
-		if line == "" || line[0] == '#' { continue }
+		if line == "" || line[0] == '#' do continue
 		sp  := strings.index_byte(line, ' ')
 		why := strings.last_index_string(line, UNICODE_CASE_WHY)
 		if sp < 0 || why <= sp || strings.trim_space(line[why + len(UNICODE_CASE_WHY):]) == "" || !calls_unicode_case(line[sp:why]) {
@@ -113,7 +112,7 @@ parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.all
 unicode_case_code_contains :: proc(line, excerpt: string) -> bool {
 	line_tokens, line_ok       := lexer.tokenize(line, context.temp_allocator)
 	excerpt_tokens, excerpt_ok := lexer.tokenize(excerpt, context.temp_allocator)
-	if !line_ok || !excerpt_ok || excerpt_tokens.count <= 1 { return false }
+	if !line_ok || !excerpt_ok || excerpt_tokens.count <= 1 do return false
 	line_code    := line_tokens.tokens[:line_tokens.count - 1]
 	excerpt_code := excerpt_tokens.tokens[:excerpt_tokens.count - 1]
 	last         := excerpt_code[len(excerpt_code) - 1]
@@ -151,7 +150,7 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 
 	for b in bad { fmt.write(&out, "error: {}: '{}' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", UNICODE_CASE_LIST, b) }
 
-	uses := find_unicode_case(eff_root, dirs[:], skip[:])
+	uses := find_unicode_case(eff_root, dirs, skip)
 	unlisted, stale := 0, 0
 
 	for u in uses {
@@ -161,13 +160,13 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 			if e.path == u.path && unicode_case_code_contains(u.code, e.code) { e.used, allowed = true, true }
 		}
 
-		if allowed { continue }
+		if allowed do continue
 		unlisted += 1
 		fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
 	}
 
 	for e in entries {
-		if e.used { continue }
+		if e.used do continue
 		stale += 1
 		fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
 	}

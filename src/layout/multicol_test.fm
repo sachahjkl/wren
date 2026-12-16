@@ -32,7 +32,7 @@ mf_frame :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 @(private = "file")
 mf_rect :: proc(f: ^Fixture, id: string) -> Rect {
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, id), f.vp, 0)
-	if !ok { return {} }
+	if !ok do return {}
 	return r.border
 }
 
@@ -103,7 +103,7 @@ multicol_flow_bounds_near :: proc(t: ^testing.T) {
 	}
 
 	for &b, bi in collections.to_slice(&l.boxes) {
-		if .In_Flow not_in b.fx { continue }
+		if .In_Flow not_in b.fx do continue
 		mc := flow_container(l, i32(bi))
 		check(t, l, mc, border_rect(&b), &near, &took, &all)
 
@@ -204,7 +204,7 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	rules := 0
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.kind != .Column_Rule { continue }
+		if it.kind != .Column_Rule do continue
 		rules += 1
 		testing.expectf(t, it.rect == Rect {{108, 0}, {112, 100}}, "the rule: {}", "<Rect>")
 	}
@@ -387,7 +387,7 @@ vertical_text_items :: proc(t: ^testing.T) {
 	found := 0
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.kind != .Text { continue }
+		if it.kind != .Text do continue
 		found += 1
 		testing.expect(t, .Vertical in it.flags)
 		// the first line on the right, 30 px thick, the glyphs an em wide around the central baseline
@@ -493,7 +493,7 @@ multicol_flex_item_style_set_later :: proc(t: ^testing.T) {
 	seen_first, seen_second: bool
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.kind != .Text { continue }
+		if it.kind != .Text do continue
 		x := it.rect.min.x + v.offsets[it.space].x
 		testing.expect(t, it.clip == NONE || !rect_empty(v.clips[it.clip]), "the clip of a column leaves something")
 		if x < 100 { seen_first = true } else { seen_second = true }

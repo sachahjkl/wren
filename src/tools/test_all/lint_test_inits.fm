@@ -31,7 +31,7 @@ find_test_inits :: proc(dirs: []string, allocator: Allocator = context.allocator
 @(private = "file")
 scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse_buf: ^[]u8, allocator: Allocator = context.allocator) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 
 	for e in entries {
@@ -39,9 +39,8 @@ scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse
 			if !strings.has_prefix(e.name, ".") { scan_test_inits(e.fullpath, found, parse_buf, allocator) }
 			continue
 		}
-		if !strings.has_suffix(e.name, TEST_FILE_SUFFIX) { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !strings.has_suffix(e.name, TEST_FILE_SUFFIX) do continue
+		data      := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		a, parsed := parse_formula_source(parse_buf, string(data))
 		if !parsed {
 			_ = os.write_standard_error(fmt.to_string("{} does not parse ({})\n", e.fullpath, a.error_text))
@@ -82,7 +81,7 @@ check_test_decls :: proc(path: string, a: ^parser.Ast, head: u32, found: ^collec
 @(private = "file")
 expr_list_runs_code :: proc(a: ^parser.Ast, head: u32) -> bool {
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
-		if expr_runs_code(a, cur) { return true }
+		if expr_runs_code(a, cur) do return true
 	}
 
 	return false
@@ -91,7 +90,7 @@ expr_list_runs_code :: proc(a: ^parser.Ast, head: u32) -> bool {
 // A call anywhere in the expression, except in the body of a procedure literal (which runs only when called)
 // or a compile-time directive (#load, #config, #defined, etc.).
 expr_runs_code :: proc(a: ^parser.Ast, id: u32) -> bool {
-	if id == parser.NO_NODE || int(id) >= len(a.nodes) { return false }
+	if id == parser.NO_NODE || int(id) >= len(a.nodes) do return false
 	n := a.nodes[id]
 	#partial switch n.kind {
 	case .Expr_Proc_Lit, .Expr_Directive:
@@ -119,7 +118,7 @@ expr_runs_code :: proc(a: ^parser.Ast, id: u32) -> bool {
 
 lint_test_inits :: proc(log: string = "") -> bool {
 	dirs  := [2]string {"src", fmt.temp("{}/src", tooling.toolkit_root())}
-	found := find_test_inits(dirs[:])
+	found := find_test_inits(dirs)
 	out   := strings.builder_make(0, context.allocator)
 
 	for f in found {

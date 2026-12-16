@@ -92,7 +92,7 @@ Imported as `HTMLInputElement_setValue`, `HTMLTextAreaElement_setValue`, `HTMLSe
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error`
+Host: `api_host_forms_set_value :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLInputElement_defaultValue`
 
@@ -102,7 +102,7 @@ string defaultValue(Element control)
 
 Imported as `HTMLInputElement_defaultValue`, `HTMLTextAreaElement_defaultValue`, `HTMLOutputElement_defaultValue`.
 
-Host: `forms_defaultValue :: proc(c: ^Call, control: Api_Element) -> string`
+Host: `api_host_forms_default_value :: proc(c: ^Call, control: Api_Element) -> string`
 
 ### `HTMLInputElement_setDefaultValue`
 
@@ -114,7 +114,7 @@ Imported as `HTMLInputElement_setDefaultValue`, `HTMLTextAreaElement_setDefaultV
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setDefaultValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error`
+Host: `api_host_forms_set_default_value :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLInputElement_checked`
 
@@ -132,7 +132,7 @@ void setChecked(Element control, bool checked) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setChecked :: proc(c: ^Call, control: Api_Element, checked: bool) -> Api_Error`
+Host: `api_host_forms_set_checked :: proc(c: ^Call, control: Api_Element, checked: bool) -> Api_Error`
 
 ### `HTMLInputElement_defaultChecked`
 
@@ -140,7 +140,7 @@ Host: `forms_setChecked :: proc(c: ^Call, control: Api_Element, checked: bool) -
 bool defaultChecked(Element control)
 ```
 
-Host: `forms_defaultChecked :: proc(c: ^Call, control: Api_Element) -> bool`
+Host: `api_host_forms_default_checked :: proc(c: ^Call, control: Api_Element) -> bool`
 
 ### `HTMLInputElement_setDefaultChecked`
 
@@ -148,7 +148,7 @@ Host: `forms_defaultChecked :: proc(c: ^Call, control: Api_Element) -> bool`
 void setDefaultChecked(Element control, bool checked)
 ```
 
-Host: `forms_setDefaultChecked :: proc(c: ^Call, control: Api_Element, checked: bool)`
+Host: `api_host_forms_set_default_checked :: proc(c: ^Call, control: Api_Element, checked: bool)`
 
 ### `HTMLInputElement_indeterminate`
 
@@ -164,7 +164,7 @@ Host: `forms_indeterminate :: proc(c: ^Call, control: Api_Element) -> bool`
 void setIndeterminate(Element control, bool indeterminate)
 ```
 
-Host: `forms_setIndeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool)`
+Host: `api_host_forms_set_indeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool)`
 
 ### `HTMLInputElement_type`
 
@@ -220,7 +220,7 @@ void setDisabled(Element control, bool disabled)
 
 Imported as `HTMLInputElement_setDisabled`, `HTMLTextAreaElement_setDisabled`, `HTMLSelectElement_setDisabled`, `HTMLButtonElement_setDisabled`, `HTMLFieldSetElement_setDisabled`, `HTMLOptionElement_setDisabled`, `HTMLOptGroupElement_setDisabled`.
 
-Host: `forms_setDisabled :: proc(c: ^Call, control: Api_Element, disabled: bool)`
+Host: `api_host_forms_set_disabled :: proc(c: ^Call, control: Api_Element, disabled: bool)`
 
 ### `HTMLInputElement_readOnly`
 
@@ -230,7 +230,7 @@ bool readOnly(Element control)
 
 Imported as `HTMLInputElement_readOnly`, `HTMLTextAreaElement_readOnly`.
 
-Host: `forms_readOnly :: proc(c: ^Call, control: Api_Element) -> bool`
+Host: `api_host_forms_read_only :: proc(c: ^Call, control: Api_Element) -> bool`
 
 ### `HTMLInputElement_setReadOnly`
 
@@ -240,7 +240,7 @@ void setReadOnly(Element control, bool read_only)
 
 Imported as `HTMLInputElement_setReadOnly`, `HTMLTextAreaElement_setReadOnly`.
 
-Host: `forms_setReadOnly :: proc(c: ^Call, control: Api_Element, read_only: bool)`
+Host: `api_host_forms_set_read_only :: proc(c: ^Call, control: Api_Element, read_only: bool)`
 
 ### `HTMLInputElement_required`
 
@@ -260,7 +260,7 @@ void setRequired(Element control, bool required)
 
 Imported as `HTMLInputElement_setRequired`, `HTMLTextAreaElement_setRequired`, `HTMLSelectElement_setRequired`.
 
-Host: `forms_setRequired :: proc(c: ^Call, control: Api_Element, required: bool)`
+Host: `api_host_forms_set_required :: proc(c: ^Call, control: Api_Element, required: bool)`
 
 ### `HTMLInputElement_willValidate`
 
@@ -270,7 +270,7 @@ bool willValidate(Element control)
 
 Imported as `HTMLInputElement_willValidate`, `HTMLTextAreaElement_willValidate`, `HTMLSelectElement_willValidate`, `HTMLButtonElement_willValidate`, `HTMLOutputElement_willValidate`, `HTMLFieldSetElement_willValidate`, `HTMLObjectElement_willValidate`.
 
-Host: `forms_willValidate :: proc(c: ^Call, control: Api_Element) -> bool`
+Host: `api_host_forms_will_validate :: proc(c: ^Call, control: Api_Element) -> bool`
 
 ### `HTMLInputElement_validity`
 
@@ -292,7 +292,7 @@ string validationMessage(Element control)
 
 Imported as `HTMLInputElement_validationMessage`, `HTMLTextAreaElement_validationMessage`, `HTMLSelectElement_validationMessage`, `HTMLButtonElement_validationMessage`, `HTMLOutputElement_validationMessage`, `HTMLFieldSetElement_validationMessage`, `HTMLObjectElement_validationMessage`.
 
-Host: `forms_validationMessage :: proc(c: ^Call, control: Api_Element) -> string`
+Host: `api_host_forms_validation_message :: proc(c: ^Call, control: Api_Element) -> string`
 
 ### `HTMLInputElement_setCustomValidity`
 
@@ -302,7 +302,7 @@ void setCustomValidity(Element control, string message)
 
 Imported as `HTMLInputElement_setCustomValidity`, `HTMLTextAreaElement_setCustomValidity`, `HTMLSelectElement_setCustomValidity`, `HTMLButtonElement_setCustomValidity`, `HTMLOutputElement_setCustomValidity`, `HTMLFieldSetElement_setCustomValidity`, `HTMLObjectElement_setCustomValidity`.
 
-Host: `forms_setCustomValidity :: proc(c: ^Call, control: Api_Element, message: string)`
+Host: `api_host_forms_set_custom_validity :: proc(c: ^Call, control: Api_Element, message: string)`
 
 ### `HTMLInputElement_checkValidity`
 
@@ -314,7 +314,7 @@ checkValidity(): fires "invalid" when it is not valid.
 
 Imported as `HTMLInputElement_checkValidity`, `HTMLTextAreaElement_checkValidity`, `HTMLSelectElement_checkValidity`, `HTMLButtonElement_checkValidity`, `HTMLOutputElement_checkValidity`, `HTMLFieldSetElement_checkValidity`, `HTMLObjectElement_checkValidity`, `HTMLFormElement_checkValidity`.
 
-Host: `forms_checkValidity :: proc(c: ^Call, control: Api_Element) -> bool`
+Host: `api_host_forms_check_validity :: proc(c: ^Call, control: Api_Element) -> bool`
 
 ### `HTMLInputElement_reportValidity`
 
@@ -326,7 +326,7 @@ reportValidity(): also shows the problem to the user.
 
 Imported as `HTMLInputElement_reportValidity`, `HTMLTextAreaElement_reportValidity`, `HTMLSelectElement_reportValidity`, `HTMLButtonElement_reportValidity`, `HTMLOutputElement_reportValidity`, `HTMLFieldSetElement_reportValidity`, `HTMLObjectElement_reportValidity`, `HTMLFormElement_reportValidity`.
 
-Host: `forms_reportValidity :: proc(c: ^Call, control: Api_Element) -> bool`
+Host: `api_host_forms_report_validity :: proc(c: ^Call, control: Api_Element) -> bool`
 
 ### `HTMLInputElement_select`
 
@@ -348,7 +348,7 @@ i32 selectionStart(Element control)
 
 Imported as `HTMLInputElement_selectionStart`, `HTMLTextAreaElement_selectionStart`.
 
-Host: `forms_selectionStart :: proc(c: ^Call, control: Api_Element) -> i32`
+Host: `api_host_forms_selection_start :: proc(c: ^Call, control: Api_Element) -> i32`
 
 ### `HTMLInputElement_selectionEnd`
 
@@ -358,7 +358,7 @@ i32 selectionEnd(Element control)
 
 Imported as `HTMLInputElement_selectionEnd`, `HTMLTextAreaElement_selectionEnd`.
 
-Host: `forms_selectionEnd :: proc(c: ^Call, control: Api_Element) -> i32`
+Host: `api_host_forms_selection_end :: proc(c: ^Call, control: Api_Element) -> i32`
 
 ### `HTMLInputElement_selectionDirection`
 
@@ -372,7 +372,7 @@ Imported as `HTMLInputElement_selectionDirection`, `HTMLTextAreaElement_selectio
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_selectionDirection :: proc(c: ^Call, control: Api_Element) -> (string, Api_Error)`
+Host: `api_host_forms_selection_direction :: proc(c: ^Call, control: Api_Element) -> (string, Api_Error)`
 
 ### `HTMLInputElement_setSelectionRange`
 
@@ -384,7 +384,7 @@ Imported as `HTMLInputElement_setSelectionRange`, `HTMLTextAreaElement_setSelect
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setSelectionRange :: proc(c: ^Call, control: Api_Element, start: i32, end: i32, direction: Api_SelectionDirection) -> Api_Error`
+Host: `api_host_forms_set_selection_range :: proc(c: ^Call, control: Api_Element, start: i32, end: i32, direction: Api_SelectionDirection) -> Api_Error`
 
 ### `HTMLInputElement_setRangeText`
 
@@ -398,7 +398,7 @@ Imported as `HTMLInputElement_setRangeText`, `HTMLTextAreaElement_setRangeText`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setRangeText :: proc(c: ^Call, control: Api_Element, text: string, start: i32, end: i32, mode: Api_SelectionMode) -> Api_Error`
+Host: `api_host_forms_set_range_text :: proc(c: ^Call, control: Api_Element, text: string, start: i32, end: i32, mode: Api_SelectionMode) -> Api_Error`
 
 ### `HTMLInputElement_maxLength`
 
@@ -408,7 +408,7 @@ i32 maxLength(Element control)
 
 Imported as `HTMLInputElement_maxLength`, `HTMLTextAreaElement_maxLength`.
 
-Host: `forms_maxLength :: proc(c: ^Call, control: Api_Element) -> i32`
+Host: `api_host_forms_max_length :: proc(c: ^Call, control: Api_Element) -> i32`
 
 ### `HTMLInputElement_minLength`
 
@@ -418,7 +418,7 @@ i32 minLength(Element control)
 
 Imported as `HTMLInputElement_minLength`, `HTMLTextAreaElement_minLength`.
 
-Host: `forms_minLength :: proc(c: ^Call, control: Api_Element) -> i32`
+Host: `api_host_forms_min_length :: proc(c: ^Call, control: Api_Element) -> i32`
 
 ### `HTMLInputElement_stepUp`
 
@@ -428,7 +428,7 @@ void stepUp(Element control, i32 count = 1) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_stepUp :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error`
+Host: `api_host_forms_step_up :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error`
 
 ### `HTMLInputElement_stepDown`
 
@@ -438,7 +438,7 @@ void stepDown(Element control, i32 count = 1) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_stepDown :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error`
+Host: `api_host_forms_step_down :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error`
 
 ### `HTMLInputElement_valueAsNumber`
 
@@ -446,7 +446,7 @@ Host: `forms_stepDown :: proc(c: ^Call, control: Api_Element, count: i32) -> Api
 f64 valueAsNumber(Element control)
 ```
 
-Host: `forms_valueAsNumber :: proc(c: ^Call, control: Api_Element) -> f64`
+Host: `api_host_forms_value_as_number :: proc(c: ^Call, control: Api_Element) -> f64`
 
 ### `HTMLInputElement_setValueAsNumber`
 
@@ -456,7 +456,7 @@ void setValueAsNumber(Element control, f64 value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setValueAsNumber :: proc(c: ^Call, control: Api_Element, value: f64) -> Api_Error`
+Host: `api_host_forms_set_value_as_number :: proc(c: ^Call, control: Api_Element, value: f64) -> Api_Error`
 
 ### `HTMLInputElement_valueAsDate`
 
@@ -466,7 +466,7 @@ f64 valueAsDate(Element control)
 
 NaN for null.
 
-Host: `forms_valueAsDate :: proc(c: ^Call, control: Api_Element) -> f64`
+Host: `api_host_forms_value_as_date :: proc(c: ^Call, control: Api_Element) -> f64`
 
 ### `HTMLInputElement_setValueAsDate`
 
@@ -478,7 +478,7 @@ NaN sets null.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_setValueAsDate :: proc(c: ^Call, control: Api_Element, ms: f64) -> Api_Error`
+Host: `api_host_forms_set_value_as_date :: proc(c: ^Call, control: Api_Element, ms: f64) -> Api_Error`
 
 ### `HTMLInputElement_files_length`
 
@@ -498,7 +498,7 @@ string fileName(Element control, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_fileName :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error)`
+Host: `api_host_forms_file_name :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error)`
 
 ### `HTMLInputElement_fileSize`
 
@@ -508,7 +508,7 @@ i64 fileSize(Element control, i32 index)
 
 -1 past the end.
 
-Host: `forms_fileSize :: proc(c: ^Call, control: Api_Element, index: i32) -> i64`
+Host: `api_host_forms_file_size :: proc(c: ^Call, control: Api_Element, index: i32) -> i64`
 
 ### `HTMLInputElement_fileType`
 
@@ -518,7 +518,7 @@ string fileType(Element control, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `forms_fileType :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error)`
+Host: `api_host_forms_file_type :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error)`
 
 ### `HTMLSelectElement_selectedIndex`
 
@@ -526,7 +526,7 @@ Host: `forms_fileType :: proc(c: ^Call, control: Api_Element, index: i32) -> (st
 i32 HTMLSelectElement_selectedIndex(Element select)
 ```
 
-Host: `HTMLSelectElement_selectedIndex :: proc(c: ^Call, select: Api_Element) -> i32`
+Host: `api_host_html_select_element_selected_index :: proc(c: ^Call, select: Api_Element) -> i32`
 
 ### `HTMLSelectElement_setSelectedIndex`
 
@@ -538,7 +538,7 @@ Invalid_Handle when it is not a select.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLSelectElement_setSelectedIndex :: proc(c: ^Call, select: Api_Element, index: i32) -> Api_Error`
+Host: `api_host_html_select_element_set_selected_index :: proc(c: ^Call, select: Api_Element, index: i32) -> Api_Error`
 
 ### `HTMLSelectElement_length`
 
@@ -546,7 +546,7 @@ Host: `HTMLSelectElement_setSelectedIndex :: proc(c: ^Call, select: Api_Element,
 i32 HTMLSelectElement_length(Element select)
 ```
 
-Host: `HTMLSelectElement_length :: proc(c: ^Call, select: Api_Element) -> i32`
+Host: `api_host_html_select_element_length :: proc(c: ^Call, select: Api_Element) -> i32`
 
 ### `HTMLSelectElement_item`
 
@@ -556,7 +556,7 @@ Element HTMLSelectElement_item(Element select, i32 index)
 
 select.item(index): null past the end.
 
-Host: `HTMLSelectElement_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64`
+Host: `api_host_html_select_element_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64`
 
 ### `HTMLSelectElement_selectedOptions_length`
 
@@ -564,7 +564,7 @@ Host: `HTMLSelectElement_item :: proc(c: ^Call, select: Api_Element, index: i32)
 i32 HTMLSelectElement_selectedOptions_length(Element select)
 ```
 
-Host: `HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_Element) -> i32`
+Host: `api_host_html_select_element_selected_options_length :: proc(c: ^Call, select: Api_Element) -> i32`
 
 ### `HTMLSelectElement_selectedOptions_item`
 
@@ -572,7 +572,7 @@ Host: `HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_El
 Element HTMLSelectElement_selectedOptions_item(Element select, i32 index)
 ```
 
-Host: `HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64`
+Host: `api_host_html_select_element_selected_options_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64`
 
 ### `HTMLOptionElement_selected`
 
@@ -580,7 +580,7 @@ Host: `HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Elem
 bool HTMLOptionElement_selected(Element option)
 ```
 
-Host: `HTMLOptionElement_selected :: proc(c: ^Call, option: Api_Element) -> bool`
+Host: `api_host_html_option_element_selected :: proc(c: ^Call, option: Api_Element) -> bool`
 
 ### `HTMLOptionElement_setSelected`
 
@@ -590,7 +590,7 @@ void HTMLOptionElement_setSelected(Element option, bool selected) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLOptionElement_setSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error`
+Host: `api_host_html_option_element_set_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error`
 
 ### `HTMLOptionElement_defaultSelected`
 
@@ -598,7 +598,7 @@ Host: `HTMLOptionElement_setSelected :: proc(c: ^Call, option: Api_Element, sele
 bool HTMLOptionElement_defaultSelected(Element option)
 ```
 
-Host: `HTMLOptionElement_defaultSelected :: proc(c: ^Call, option: Api_Element) -> bool`
+Host: `api_host_html_option_element_default_selected :: proc(c: ^Call, option: Api_Element) -> bool`
 
 ### `HTMLOptionElement_setDefaultSelected`
 
@@ -608,7 +608,7 @@ void HTMLOptionElement_setDefaultSelected(Element option, bool selected) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLOptionElement_setDefaultSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error`
+Host: `api_host_html_option_element_set_default_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error`
 
 ### `HTMLOptionElement_index`
 
@@ -616,7 +616,7 @@ Host: `HTMLOptionElement_setDefaultSelected :: proc(c: ^Call, option: Api_Elemen
 i32 HTMLOptionElement_index(Element option)
 ```
 
-Host: `HTMLOptionElement_index :: proc(c: ^Call, option: Api_Element) -> i32`
+Host: `api_host_html_option_element_index :: proc(c: ^Call, option: Api_Element) -> i32`
 
 ### `HTMLOptionElement_text`
 
@@ -624,7 +624,7 @@ Host: `HTMLOptionElement_index :: proc(c: ^Call, option: Api_Element) -> i32`
 string HTMLOptionElement_text(Element option)
 ```
 
-Host: `HTMLOptionElement_text :: proc(c: ^Call, option: Api_Element) -> string`
+Host: `api_host_html_option_element_text :: proc(c: ^Call, option: Api_Element) -> string`
 
 ### `HTMLOptionElement_label`
 
@@ -632,7 +632,7 @@ Host: `HTMLOptionElement_text :: proc(c: ^Call, option: Api_Element) -> string`
 string HTMLOptionElement_label(Element option)
 ```
 
-Host: `HTMLOptionElement_label :: proc(c: ^Call, option: Api_Element) -> string`
+Host: `api_host_html_option_element_label :: proc(c: ^Call, option: Api_Element) -> string`
 
 ### `HTMLFormElement_submit`
 
@@ -644,7 +644,7 @@ form.submit(): no submit event, no validation.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLFormElement_submit :: proc(c: ^Call, form: Api_Element) -> Api_Error`
+Host: `api_host_html_form_element_submit :: proc(c: ^Call, form: Api_Element) -> Api_Error`
 
 ### `HTMLFormElement_requestSubmit`
 
@@ -656,7 +656,7 @@ form.requestSubmit(submitter)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLFormElement_requestSubmit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> Api_Error`
+Host: `api_host_html_form_element_request_submit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> Api_Error`
 
 ### `HTMLFormElement_reset`
 
@@ -666,7 +666,7 @@ void HTMLFormElement_reset(Element form) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLFormElement_reset :: proc(c: ^Call, form: Api_Element) -> Api_Error`
+Host: `api_host_html_form_element_reset :: proc(c: ^Call, form: Api_Element) -> Api_Error`
 
 ### `HTMLFormElement_length`
 
@@ -674,7 +674,7 @@ Host: `HTMLFormElement_reset :: proc(c: ^Call, form: Api_Element) -> Api_Error`
 i32 HTMLFormElement_length(Element form)
 ```
 
-Host: `HTMLFormElement_length :: proc(c: ^Call, form: Api_Element) -> i32`
+Host: `api_host_html_form_element_length :: proc(c: ^Call, form: Api_Element) -> i32`
 
 ### `HTMLFormElement_elements`
 
@@ -684,7 +684,7 @@ Element HTMLFormElement_elements(Element form, i32 index)
 
 form.elements[index]: null past the end.
 
-Host: `HTMLFormElement_elements :: proc(c: ^Call, form: Api_Element, index: i32) -> u64`
+Host: `api_host_html_form_element_elements :: proc(c: ^Call, form: Api_Element, index: i32) -> u64`
 
 ### `HTMLFormElement_namedItem`
 
@@ -694,7 +694,7 @@ Element HTMLFormElement_namedItem(Element form, string name)
 
 form.elements.namedItem(name): the first owned element whose id or name is `name` (null when none).
 
-Host: `HTMLFormElement_namedItem :: proc(c: ^Call, form: Api_Element, name: string) -> u64`
+Host: `api_host_html_form_element_named_item :: proc(c: ^Call, form: Api_Element, name: string) -> u64`
 
 ### `HTMLLabelElement_control`
 
@@ -704,7 +704,7 @@ Element HTMLLabelElement_control(Element label)
 
 label.control (null when none).
 
-Host: `HTMLLabelElement_control :: proc(c: ^Call, label: Api_Element) -> u64`
+Host: `api_host_html_label_element_control :: proc(c: ^Call, label: Api_Element) -> u64`
 
 ### `HTMLElement_focus`
 
@@ -714,7 +714,7 @@ bool HTMLElement_focus(Element element)
 
 element.focus(): whether it got the focus.
 
-Host: `HTMLElement_focus :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_html_element_focus :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `HTMLElement_blur`
 
@@ -722,7 +722,7 @@ Host: `HTMLElement_focus :: proc(c: ^Call, element: Api_Element) -> bool`
 void HTMLElement_blur(Element element)
 ```
 
-Host: `HTMLElement_blur :: proc(c: ^Call, element: Api_Element)`
+Host: `api_host_html_element_blur :: proc(c: ^Call, element: Api_Element)`
 
 ### `HTMLElement_click`
 
@@ -732,7 +732,7 @@ bool HTMLElement_click(Element element)
 
 element.click(): false when the click was cancelled.
 
-Host: `HTMLElement_click :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_html_element_click :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `Document_activeElement`
 
@@ -742,7 +742,7 @@ Element Document_activeElement()
 
 document.activeElement (the body when nothing has the focus).
 
-Host: `Document_activeElement :: proc(c: ^Call) -> u64`
+Host: `api_host_document_active_element :: proc(c: ^Call) -> u64`
 
 ### `HTMLDialogElement_returnValue`
 
@@ -750,7 +750,7 @@ Host: `Document_activeElement :: proc(c: ^Call) -> u64`
 string HTMLDialogElement_returnValue(Element dialog)
 ```
 
-Host: `HTMLDialogElement_returnValue :: proc(c: ^Call, dialog: Api_Element) -> string`
+Host: `api_host_html_dialog_element_return_value :: proc(c: ^Call, dialog: Api_Element) -> string`
 
 ### `HTMLDialogElement_set_returnValue`
 
@@ -758,7 +758,7 @@ Host: `HTMLDialogElement_returnValue :: proc(c: ^Call, dialog: Api_Element) -> s
 void HTMLDialogElement_set_returnValue(Element dialog, string value)
 ```
 
-Host: `HTMLDialogElement_set_returnValue :: proc(c: ^Call, dialog: Api_Element, value: string)`
+Host: `api_host_html_dialog_element_set_return_value :: proc(c: ^Call, dialog: Api_Element, value: string)`
 
 ### `FormData_create`
 
@@ -771,7 +771,7 @@ submit buttons, Invalid_State while the form is constructing its entry list.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> (u64, Api_Error)`
+Host: `api_host_form_data_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> (u64, Api_Error)`
 
 ### `FormData_append`
 
@@ -783,7 +783,7 @@ Invalid_Argument past forms.max_entries.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_append :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -> Api_Error`
+Host: `api_host_form_data_append :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -> Api_Error`
 
 ### `FormData_appendBlob`
 
@@ -795,7 +795,7 @@ append(name, blob, filename): the bytes of a buffer as a file entry ("blob" when
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_appendBlob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -> Api_Error`
+Host: `api_host_form_data_append_blob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -> Api_Error`
 
 ### `FormData_set`
 
@@ -807,7 +807,7 @@ set(name, value): replaces the first entry of that name and removes the others.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_set :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -> Api_Error`
+Host: `api_host_form_data_set :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -> Api_Error`
 
 ### `FormData_delete`
 
@@ -815,7 +815,7 @@ Host: `FormData_set :: proc(c: ^Call, data: Api_FormData, name: string, value: s
 void FormData_delete(FormData data, string name)
 ```
 
-Host: `FormData_delete :: proc(c: ^Call, data: Api_FormData, name: string)`
+Host: `api_host_form_data_delete :: proc(c: ^Call, data: Api_FormData, name: string)`
 
 ### `FormData_has`
 
@@ -823,7 +823,7 @@ Host: `FormData_delete :: proc(c: ^Call, data: Api_FormData, name: string)`
 bool FormData_has(FormData data, string name)
 ```
 
-Host: `FormData_has :: proc(c: ^Call, data: Api_FormData, name: string) -> bool`
+Host: `api_host_form_data_has :: proc(c: ^Call, data: Api_FormData, name: string) -> bool`
 
 ### `FormData_count`
 
@@ -833,7 +833,7 @@ i32 FormData_count(FormData data, string name)
 
 getAll(name).length
 
-Host: `FormData_count :: proc(c: ^Call, data: Api_FormData, name: string) -> i32`
+Host: `api_host_form_data_count :: proc(c: ^Call, data: Api_FormData, name: string) -> i32`
 
 ### `FormData_get`
 
@@ -845,7 +845,7 @@ get(name): the value (a file entry gives its file name). Not_Found when absent.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_get :: proc(c: ^Call, data: Api_FormData, name: string) -> (string, Api_Error)`
+Host: `api_host_form_data_get :: proc(c: ^Call, data: Api_FormData, name: string) -> (string, Api_Error)`
 
 ### `FormData_getAt`
 
@@ -857,7 +857,7 @@ getAll(name)[index]
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_getAt :: proc(c: ^Call, data: Api_FormData, name: string, index: i32) -> (string, Api_Error)`
+Host: `api_host_form_data_get_at :: proc(c: ^Call, data: Api_FormData, name: string, index: i32) -> (string, Api_Error)`
 
 ### `FormData_size`
 
@@ -867,7 +867,7 @@ i32 FormData_size(FormData data)
 
 The number of entries.
 
-Host: `FormData_size :: proc(c: ^Call, data: Api_FormData) -> i32`
+Host: `api_host_form_data_size :: proc(c: ^Call, data: Api_FormData) -> i32`
 
 ### `FormData_nameAt`
 
@@ -877,7 +877,7 @@ string FormData_nameAt(FormData data, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_nameAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
+Host: `api_host_form_data_name_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
 
 ### `FormData_valueAt`
 
@@ -887,7 +887,7 @@ string FormData_valueAt(FormData data, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_valueAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
+Host: `api_host_form_data_value_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
 
 ### `FormData_isFileAt`
 
@@ -897,7 +897,7 @@ bool FormData_isFileAt(FormData data, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_isFileAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> (bool, Api_Error)`
+Host: `api_host_form_data_is_file_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> (bool, Api_Error)`
 
 ### `FormData_fileSizeAt`
 
@@ -907,7 +907,7 @@ i64 FormData_fileSizeAt(FormData data, i32 index)
 
 -1 for a non-file entry or past the end.
 
-Host: `FormData_fileSizeAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> i64`
+Host: `api_host_form_data_file_size_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> i64`
 
 ### `FormData_fileTypeAt`
 
@@ -917,7 +917,7 @@ string FormData_fileTypeAt(FormData data, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_fileTypeAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
+Host: `api_host_form_data_file_type_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error)`
 
 ### `FormData_fileAt`
 
@@ -930,7 +930,7 @@ is no such entry or it is not a file.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_fileAt :: proc(c: ^Call, data: Api_FormData, index: i32) -> (u64, Api_Error)`
+Host: `api_host_form_data_file_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> (u64, Api_Error)`
 
 ### `FormData_setBlob`
 
@@ -942,7 +942,7 @@ set(name, blob, filename): like FormData_set with a file entry.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_setBlob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -> Api_Error`
+Host: `api_host_form_data_set_blob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -> Api_Error`
 
 ### `FormData_encode`
 
@@ -954,5 +954,5 @@ The entries as a multipart/form-data body with this boundary (files chosen in an
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `FormData_encode :: proc(c: ^Call, data: Api_FormData, boundary: string) -> (u64, Api_Error)`
+Host: `api_host_form_data_encode :: proc(c: ^Call, data: Api_FormData, boundary: string) -> (u64, Api_Error)`
 

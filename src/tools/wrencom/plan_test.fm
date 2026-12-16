@@ -4,7 +4,6 @@ tkbase :: #import "trame:base"
 
 #import "std:testing"
 win :: #import "std:sys/windows"
-#import "std:os"
 fmt :: #import "std:format"
 
 @(private = "file")
@@ -100,10 +99,10 @@ command_line_round_trips :: proc(t: ^testing.T) {
 		argc: win.c_int
 		argv := CommandLineToArgvW(tkbase.utf8_to_wstring(line, context.temp_allocator), &argc)
 		testing.expect(t, argv != nil)
-		if argv == nil { continue }
+		if argv == nil do continue
 		defer win.LocalFree(rawptr(argv))
 		testing.expect_value(t, int(argc), len(args) + 1)
-		if int(argc) != len(args) + 1 { continue }
+		if int(argc) != len(args) + 1 do continue
 
 		for i in 0..<int(argc) {
 			s, _ := tkbase.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)

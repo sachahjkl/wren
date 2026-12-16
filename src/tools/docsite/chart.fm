@@ -42,8 +42,8 @@ git :: proc(repo: string, args: ..string) -> (out: string, ok: bool) {
 	for a in args { collections.append(&cmd, a) }
 
 	res, err := os.process_run(os.Process_Desc {command = collections.to_slice(&cmd)}, context.allocator)
-	if err != .None { return "", false }
-	if res.exit_code != 0 { return string(res.stdout_bytes), false }
+	if err != .None do return "", false
+	if res.exit_code != 0 do return string(res.stdout_bytes), false
 	return string(res.stdout_bytes), true
 }
 
@@ -61,15 +61,15 @@ wpt_history :: proc(repo: string) -> []Commit {
 
 			for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 				t := strings.trim_right_space(line)
-				if len(t) == 0 || t[0] == '#' { continue }
+				if len(t) == 0 || t[0] == '#' do continue
 				f := (strings.split_n(t, "\t", 7, context.temp_allocator) or_else nil)
-				if len(f) < 6 { continue }
+				if len(f) < 6 do continue
 				c := Commit {hash = (strings.clone(f[0], context.allocator) or_else ""), date = (strings.clone(f[1], context.allocator) or_else ""), pass = atoi(f[2]), total = atoi(f[3]), stable_pass = atoi(f[4]), stable_total = atoi(f[5])}
 				if len(f) == 7 { c.subject = (strings.clone(f[6], context.allocator) or_else "") }
 				collections.append(&commits, c)
 			}
 
-			if commits.count > 0 { return collections.to_slice(&commits) }
+			if commits.count > 0 do return collections.to_slice(&commits)
 		}
 	}
 	commits := wpt_history_from_git(repo)
@@ -86,20 +86,20 @@ wpt_history :: proc(repo: string) -> []Commit {
 
 wpt_history_from_git :: proc(repo: string) -> []Commit {
 	log, ok := git(repo, "log", "--reverse", "--format=%H|%aI|%s", "--", "wpt/expectations")
-	if !ok { return nil }
+	if !ok do return nil
 	commits := collections.array_make(Commit, 0, context.allocator)
 
 	for line in (strings.split_lines(log, context.temp_allocator) or_else nil) {
 		t := strings.trim_right_space(line)
-		if len(t) == 0 { continue }
+		if len(t) == 0 do continue
 		parts := (strings.split_n(t, "|", 3, context.temp_allocator) or_else nil)
-		if len(parts) < 2 { continue }
+		if len(parts) < 2 do continue
 		c := Commit {hash = (strings.clone(parts[0], context.allocator) or_else ""), date = (strings.clone(parts[1], context.allocator) or_else "")}
 		if len(parts) == 3 { c.subject = (strings.clone(parts[2], context.allocator) or_else "") }
 		collections.append(&commits, c)
 	}
 
-	if commits.count == 0 { return nil }
+	if commits.count == 0 do return nil
 
 	// First pass: the raw per-folder counts of each commit. Two `git grep -c` passes (every subtest line, then the
 	// PASS lines) over the .txt expectations: one process each, instead of one `git show` per file. The grep output
@@ -166,18 +166,18 @@ grep_counts :: proc(repo: string, commit: string, pass_only: bool) -> collection
 	m       := collections.map_make(string, int, 0, context.temp_allocator)
 	pattern := pass_only ?"^\t.*: PASS$": "^\t"
 	out, ok := git(repo, "grep", "-c", "-P", pattern, commit, "--", "wpt/expectations/*.txt")
-	if !ok { return m } // grep exits non-zero when there are no matches at all
+	if !ok do return m // grep exits non-zero when there are no matches at all
 
 	for line in (strings.split_lines(out, context.temp_allocator) or_else nil) {
 		t := strings.trim_right_space(line)
-		if len(t) == 0 { continue }
+		if len(t) == 0 do continue
 		// "<commit>:<path>:<count>"
 		last := strings.last_index_byte(t, ':')
-		if last < 0 { continue }
+		if last < 0 do continue
 		n    := atoi(t[last + 1:])
 		rest := t[:last]
 		p    := strings.last_index_byte(rest, ':')
-		if p < 0 { continue }
+		if p < 0 do continue
 		path := rest[p + 1:]
 		_mk_0 := (folder_key(path)); _ = collections.set(&m, _mk_0, (collections.get(&m, _mk_0) or_else {}) + (n))
 	}
@@ -255,7 +255,7 @@ build_wpt_chart :: proc(repo: string) -> string {
 
 	for td := start_day; td <= i64(t1); td += day {
 		xx := L + (f64(td) - t0) / (t1 - t0) * pw
-		if xx < L - 1 || xx > L + pw + 1 { continue }
+		if xx < L - 1 || xx > L + pw + 1 do continue
 		fmt.write(&b, "<line x1=\"{:.1f}\" x2=\"{:.1f}\" y1=\"{:.0f}\" y2=\"{:.1f}\" stroke=\"#171720\"/>", xx, xx, T, T + ph)
 		fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"13\" fill=\"#7d7c8c\" text-anchor=\"middle\">{}</text>\n", xx, T + ph + 26, short_date(td))
 	}
@@ -299,22 +299,21 @@ write_step_path :: proc(b: ^strings.Builder, rows: []Commit, stable: bool, t0, t
 
 // --- the table --------------------------------------------------------------
 
-build_wpt_table :: proc(repo: string, report_path: string) -> string {
+build_wpt_table :: proc(repo: string, _: string) -> string {
 	// current folder stats: count PASS over the working-tree expectation files (HEAD is the current branch)
 	files := list_txt_worktree(repo)
 	stats := collections.array_make(Folder_Stat, 0, context.temp_allocator)
 	grand_pass, grand_total := 0, 0
 
 	for f in files {
-		data, err := os.read_entire_file(f, context.allocator)
-		if err != .None { continue }
+		data        := os.read_entire_file(f, context.allocator) or_continue
 		pass, total := count_text(string(data))
-		if total == 0 { continue }
+		if total == 0 do continue
 		fwd, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
 		// keep only the part after "wpt/expectations/" whatever the absolute prefix
 		if idx := strings.index_string(fwd, "wpt/expectations/"); idx >= 0 { fwd = fwd[idx:] }
 		name := folder_key(fwd)
-		collections.append(&stats, Folder_Stat {name = name, pass = pass, total = total})
+		collections.append(&stats, Folder_Stat {.name, .pass, .total})
 		grand_pass  += pass
 		grand_total += total
 	}
@@ -350,7 +349,7 @@ list_txt_worktree :: proc(repo: string) -> []string {
 	out := collections.array_make(string, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string)) {
 		infos, err := os.read_directory(dir, context.allocator)
-		if err != .None { return }
+		if err != .None do return
 
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out); continue }
@@ -363,9 +362,9 @@ list_txt_worktree :: proc(repo: string) -> []string {
 
 count_text :: proc(text: string) -> (pass, total: int) {
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
-		if len(line) == 0 || line[0] != '\t' { continue }
+		if len(line) == 0 || line[0] != '\t' do continue
 		i := strings.last_index_string(line, ": ")
-		if i < 0 { continue }
+		if i < 0 do continue
 		total += 1
 		if strings.trim_space(line[i + 2:]) == "PASS" { pass += 1 }
 	}
@@ -379,7 +378,7 @@ count_text :: proc(text: string) -> (pass, total: int) {
 parse_iso :: proc(s: string) -> f64 { return parse_iso_f(s) }
 
 parse_iso_f :: proc(s: string) -> f64 {
-	if len(s) < 10 { return 0 }
+	if len(s) < 10 do return 0
 	y  := atoi(s[0:4])
 	mo := atoi(s[5:7])
 	d  := atoi(s[8:10])
@@ -404,11 +403,11 @@ days_from_civil :: proc(y, m, d: int) -> int {
 }
 
 short_date :: proc(secs: i64) -> string {
-	months  := [12]string {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+	months  := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 	days    := int(secs / 86400)
 	_, m, d := civil_from_days(days)
 	buf: [8]u8
-	return (strings.concatenate([]string {months[m - 1], " ", (strconv.format_i64(buf[:], i64(d), 10) or_else "")}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {months[m - 1], " ", (strconv.format_i64(buf, i64(d), 10) or_else "")}, context.temp_allocator) or_else "")
 }
 
 civil_from_days :: proc(z0: int) -> (y, m, d: int) {
@@ -429,7 +428,7 @@ atoi :: proc(s: string) -> int {
 	n := 0
 
 	for i in 0..<len(s) {
-		if s[i] < '0' || s[i] > '9' { break }
+		if s[i] < '0' || s[i] > '9' do break
 		n = n * 10 + int(s[i] - '0')
 	}
 
@@ -439,7 +438,7 @@ atoi :: proc(s: string) -> int {
 // 130123 -> "130,123"
 group_num :: proc(n: int) -> string {
 	buf: [20]u8
-	s   := (strconv.format_i64(buf[:], i64(n), 10) or_else "")
+	s   := (strconv.format_i64(buf, i64(n), 10) or_else "")
 	b   := strings.builder_make(0, context.temp_allocator)
 	neg := strings.has_prefix(s, "-")
 	if neg { s = s[1:] }

@@ -3,7 +3,6 @@
 
 #import "std:strings"
 #import "std:sys/posix"
-#import "std:os"
 
 // A file mapped read-only (the blocker's compiled index): its pages come from the file as they are read, nothing is copied.
 File_Map :: struct {
@@ -12,14 +11,14 @@ File_Map :: struct {
 
 file_map :: proc(path: string) -> (m: File_Map, ok: bool) {
 	cpath, cerr := strings.clone_to_cstring(path, context.temp_allocator)
-	if cerr != .None { return {}, false }
+	if cerr != .None do return {}, false
 	fd := posix.open(cpath, {})
-	if fd < 0 { return {}, false }
+	if fd < 0 do return {}, false
 	defer posix.close(fd)
 	st: posix.stat_t
 	if posix.fstat(fd, &st) != .OK || st.st_size <= 0 || i64(st.st_size) > FILE_MAP_MOST { return {}, false }
 	view := posix.mmap(nil, uint(st.st_size), {.READ}, {.PRIVATE}, fd, 0)
-	if view == posix.MAP_FAILED { return {}, false }
+	if view == posix.MAP_FAILED do return {}, false
 	m.data = ([^]byte)(view)[:int(st.st_size)]
 	return m, true
 }

@@ -1,6 +1,5 @@
 #module layout
 
-#import "base:runtime"
 #import "std:math"
 #import "std:strings"
 #import "wb:base"
@@ -101,9 +100,6 @@ stack_ok :: proc(c: ^Ctx) -> bool {
 	return used < c.stack_limit
 }
 
-@(private)
-box_of_idx :: #force_inline proc(c: ^Ctx, i: i32) -> ^Box { return &c.l.boxes.data[i] }
-
 ////////////////////////////////
 // Lengths: computed values are CSS px (or percentages); layout works in device px
 
@@ -113,7 +109,7 @@ LAYOUT_MAX :: f32(1e9)
 
 @(private)
 sat :: #force_inline proc "contextless" (v: f32) -> f32 {
-	if !(v == v) { return 0 } // NaN
+	if !(v == v) do return 0 // NaN
 	return clamp(v, -LAYOUT_MAX, LAYOUT_MAX)
 }
 
@@ -136,7 +132,7 @@ definite :: proc(c: ^Ctx, l: style.Length, base: f32) -> (f32, bool) {
 	#partial switch l.kind {
 	case .Px: return sat(l.v * c.scale), true
 	case .Percent, .Calc:
-		if base < 0 { return 0, false }
+		if base < 0 do return 0, false
 		return px_of(c, l, base), true
 	}
 	return 0, false
@@ -145,7 +141,7 @@ definite :: proc(c: ^Ctx, l: style.Length, base: f32) -> (f32, bool) {
 // Border widths snap to whole device pixels (never thinner than one) like every engine does.
 @(private)
 border_px :: proc(c: ^Ctx, w: f32) -> f32 {
-	if w <= 0 { return 0 }
+	if w <= 0 do return 0
 	return max(1, math.floor(w * c.scale + BORDER_FLOOR_EPSILON))
 }
 
@@ -192,16 +188,14 @@ resolve_box_model :: proc(c: ^Ctx, b: ^Box, cb_w: f32) {
 // 300 px less its bar inside).
 @(private)
 to_border_w :: proc(c: ^Ctx, b: ^Box, l: style.Length, base: f32) -> (f32, bool) {
-	v, ok := definite(c, l, base)
-	if !ok { return 0, false }
+	v := definite(c, l, base) or_return
 	if b.cs.box_sizing == .Border_Box && b.kind != .Inline { return max(v, pb_w(b) - b.gutter[1] - b.gutter[3]), true }
 	return max(v, 0) + pb_w(b) - b.gutter[1] - b.gutter[3], true
 }
 
 @(private)
 to_border_h :: proc(c: ^Ctx, b: ^Box, l: style.Length, base: f32) -> (f32, bool) {
-	v, ok := definite(c, l, base)
-	if !ok { return 0, false }
+	v := definite(c, l, base) or_return
 	if b.cs.box_sizing == .Border_Box { return max(v, pb_h(b) - b.gutter[0] - b.gutter[2]), true }
 	return max(v, 0) + pb_h(b) - b.gutter[0] - b.gutter[2], true
 }
@@ -260,7 +254,7 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	key := font_key_of(cs, c.l.frames_on)
 	if near >= 0 && int(near) < c.font_keys.count && c.font_keys.data[near] == key { return near }
 
-	#reverse for fi in collections.to_slice(&c.font_order) { if c.font_keys.data[fi] == key { return fi } }
+	#reverse for fi in collections.to_slice(&c.font_order) { if c.font_keys.data[fi] == key do return fi }
 
 	// the same font made by an earlier pass over these boxes: a partial restyle gives the elements it restyles new
 	// family lists (the key above is by identity), and partial passes must not add a font per restyled element (each
@@ -334,9 +328,9 @@ families_hash :: proc(fams: []string) -> u64 {
 
 @(private)
 same_families :: proc(a, b: []string) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for x, i in a { if x != b[i] { return false } }
+	for x, i in a { if x != b[i] do return false }
 
 	return true
 }

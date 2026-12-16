@@ -7,7 +7,6 @@
 #import "std:text/strconv"
 #import "std:strings"
 #import "wb:url"
-#import "std:os"
 
 Pattern :: struct {
 	source:     string, // as written (the grant lists show it)
@@ -22,7 +21,7 @@ Pattern :: struct {
 
 // The schemes a pattern may name. `<all_urls>` covers them all; "*" covers the web ones.
 @(private = "file")
-PATTERN_SCHEMES := [8]string {"http", "https", "ws", "wss", "ftp", "file", "urn", "chrome-extension"}
+PATTERN_SCHEMES := ["http", "https", "ws", "wss", "ftp", "file", "urn", "chrome-extension"]
 
 // Parses one pattern. The strings of the result are slices of `s` (the caller keeps `s`).
 pattern_parse :: proc(s: string) -> (p: Pattern, ok: bool) {
@@ -30,33 +29,33 @@ pattern_parse :: proc(s: string) -> (p: Pattern, ok: bool) {
 	p.port   = -1
 	if s == "<all_urls>" { p.all_urls = true; p.path = "/*"; return p, true }
 	sep := strings.index_string(s, "://")
-	if sep <= 0 { return {}, false }
+	if sep <= 0 do return {}, false
 	p.scheme = s[:sep]
 	if p.scheme != "*" {
 		known := false
 
 		for k in PATTERN_SCHEMES { if k == p.scheme { known = true } }
 
-		if !known { return {}, false }
+		if !known do return {}, false
 	}
 	rest  := s[sep + 3:]
 	slash := strings.index_byte(rest, '/')
-	if slash < 0 { return {}, false } // a path is required, even "/"
+	if slash < 0 do return {}, false // a path is required, even "/"
 	host  := rest[:slash]
 	p.path = rest[slash:]
 	if p.scheme == "file" {
-		if host != "" && host != "*" { return {}, false }
+		if host != "" && host != "*" do return {}, false
 		p.any_host = true
 		return p, true
 	}
-	if host == "" { return {}, false }
+	if host == "" do return {}, false
 	// a port: ":80" or ":*" (an IPv6 host keeps its brackets: its colons are inside them)
 	if c := strings.last_index_byte(host, ':'); c >= 0 && c > strings.last_index_byte(host, ']') {
 		port := host[c + 1:]
 		host  = host[:c]
 		if port != "*" {
 			n, nok := strconv.parse_int(port, 10)
-			if !nok || n < 0 || n > 65535 { return {}, false }
+			if !nok || n < 0 || n > 65535 do return {}, false
 			p.port = n
 		}
 	}
@@ -66,7 +65,7 @@ pattern_parse :: proc(s: string) -> (p: Pattern, ok: bool) {
 	case strings.has_prefix(host, "*."):
 		p.subdomains = true
 		p.host       = host[2:]
-		if p.host == "" || strings.contains_rune(p.host, '*') { return {}, false }
+		if p.host == "" || strings.contains_rune(p.host, '*') do return {}, false
 	case strings.contains_rune(host, '*'):
 		return {}, false // a '*' only as the whole host or its first label
 	case:
@@ -95,9 +94,9 @@ pattern_matches :: proc(p: Pattern, u: url.URL) -> bool {
 		case p.subdomains:
 			if !ascii_fold_equal(host, p.host) && !(len(host) > len(p.host) && host[len(host) - len(p.host) - 1] == '.' && ascii_fold_equal(host[len(host) - len(p.host):], p.host)) { return false }
 		case:
-			if !ascii_fold_equal(host, p.host) { return false }
+			if !ascii_fold_equal(host, p.host) do return false
 		}
-		if p.port >= 0 && url.effective_port(u) != p.port { return false }
+		if p.port >= 0 && url.effective_port(u) != p.port do return false
 	}
 	path := u.path
 	if u.has_query { path = (strings.concatenate([]string { u.path, "?", u.query }, context.temp_allocator) or_else "") }
@@ -107,10 +106,9 @@ pattern_matches :: proc(p: Pattern, u: url.URL) -> bool {
 
 // Whether `href` parses and is covered by one of `list`.
 patterns_match_href :: proc(list: []Pattern, href: string) -> bool {
-	u, ok := url.parse(href, nil, context.temp_allocator)
-	if !ok { return false }
+	u := url.parse(href, nil, context.temp_allocator) or_return
 
-	for p in list { if pattern_matches(p, u) { return true } }
+	for p in list { if pattern_matches(p, u) do return true }
 
 	return false
 }
@@ -170,13 +168,13 @@ glob_match_question :: proc(glob, s: string) -> bool {
 
 @(private)
 ascii_fold_equal :: proc(a, b: string) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
 	for i in 0..<len(a) {
 		x, y := a[i], b[i]
 		if x >= 'A' && x <= 'Z' { x += 32 }
 		if y >= 'A' && y <= 'Z' { y += 32 }
-		if x != y { return false }
+		if x != y do return false
 	}
 
 	return true

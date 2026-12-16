@@ -31,5 +31,5 @@ Odin: `idb.call`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error)`
+Host: `api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error)`
 

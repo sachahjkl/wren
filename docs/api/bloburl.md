@@ -21,7 +21,7 @@ The bytes (a copy) a blob: URL stands for, until BlobURL_revoke or the end of th
 
 Odin: `bloburl.register`.
 
-Host: `BlobURL_register :: proc(c: ^Call, url: string, type: string, data: []u8)`
+Host: `api_host_blob_url_register :: proc(c: ^Call, url: string, type: string, data: []u8)`
 
 ### `BlobURL_revoke`
 
@@ -31,5 +31,5 @@ void BlobURL_revoke(string url)
 
 Odin: `bloburl.revoke`.
 
-Host: `BlobURL_revoke :: proc(c: ^Call, url: string)`
+Host: `api_host_blob_url_revoke :: proc(c: ^Call, url: string)`
 

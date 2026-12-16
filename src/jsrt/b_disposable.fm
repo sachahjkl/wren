@@ -42,18 +42,18 @@ new_stack_object :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID) ->
 }
 
 @(private = "file")
-stack_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+stack_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, _: []Value, magic: i32) -> Value {
 	if is_undefined(nt) { return throw_type_error(ctx, "Constructor requires 'new'") }
 	class     := Class_ID(magic)
 	proto, ok := proto_from_ctor(ctx, nt, class)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return mk_obj(new_stack_object(ctx, proto, class))
 }
 
 @(private = "file")
-sync_dispose_no_await :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sync_dispose_no_await :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	r := call(ctx, native_data(ctx)[0], this, {})
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	return UNDEFINED
 }
 
@@ -61,18 +61,18 @@ sync_dispose_no_await :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, ma
 get_dispose_method :: proc(ctx: ^_Pkg_Context, v: Value, is_async: bool) -> Value {
 	if is_async {
 		m := get(ctx, v, well_known_atom(.async_dispose))
-		if is_exception(m) { return EXCEPTION }
+		if is_exception(m) do return EXCEPTION
 		if !is_nullish(m) {
 			if !is_callable(m) { return throw_type_error(ctx, "property is not a function") }
 			return m
 		}
 		m = get(ctx, v, well_known_atom(.dispose))
-		if is_exception(m) { return EXCEPTION }
+		if is_exception(m) do return EXCEPTION
 		if !is_callable(m) { return throw_type_error(ctx, "property is not a function") }
 		return mk_obj(new_native_anon(ctx, sync_dispose_no_await, 0, {m}))
 	}
 	m := get(ctx, v, well_known_atom(.dispose))
-	if is_exception(m) { return EXCEPTION }
+	if is_exception(m) do return EXCEPTION
 	if !is_callable(m) { return throw_type_error(ctx, "property is not a function") }
 	return m
 }
@@ -81,7 +81,7 @@ get_dispose_method :: proc(ctx: ^_Pkg_Context, v: Value, is_async: bool) -> Valu
 stack_use :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	class := Class_ID(magic)
 	ds    := stack_data(ctx, this, class, true)
-	if ds == nil { return EXCEPTION }
+	if ds == nil do return EXCEPTION
 	v := arg(args, 0)
 	if is_nullish(v) {
 		if class == .async_disposable_stack { stack_add(ds, UNDEFINED, UNDEFINED, HINT_SYNC) }
@@ -89,7 +89,7 @@ stack_use :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 	}
 	if v.tag != .object { return throw_type_error(ctx, "not an object") }
 	m := get_dispose_method(ctx, v, class == .async_disposable_stack)
-	if is_exception(m) { return EXCEPTION }
+	if is_exception(m) do return EXCEPTION
 	stack_add(ds, v, m, HINT_SYNC)
 	return v
 }
@@ -97,7 +97,7 @@ stack_use :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 @(private = "file")
 stack_adopt :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	ds := stack_data(ctx, this, Class_ID(magic), true)
-	if ds == nil { return EXCEPTION }
+	if ds == nil do return EXCEPTION
 	f := arg(args, 1)
 	if !is_callable(f) { return throw_type_error(ctx, "not a function") }
 	stack_add(ds, arg(args, 0), f, HINT_ADOPT)
@@ -107,7 +107,7 @@ stack_adopt :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 @(private = "file")
 stack_defer :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	ds := stack_data(ctx, this, Class_ID(magic), true)
-	if ds == nil { return EXCEPTION }
+	if ds == nil do return EXCEPTION
 	f := arg(args, 0)
 	if !is_callable(f) { return throw_type_error(ctx, "not a function") }
 	stack_add(ds, UNDEFINED, f, HINT_DEFER)
@@ -124,24 +124,24 @@ call_resource :: proc(ctx: ^_Pkg_Context, value, method: Value, hint: int) -> Va
 }
 
 @(private = "file")
-to_undefined :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value { return UNDEFINED }
+to_undefined :: proc(_: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value { return UNDEFINED }
 
 // data: prev error; magic 0: rethrow it, 1: wrap the new error (args[0]) in a SuppressedError
 @(private = "file")
-async_rethrow :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+async_rethrow :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	prev := native_data(ctx)[0]
-	if magic == 0 { return throw(ctx, prev) }
+	if magic == 0 do return throw(ctx, prev)
 	return throw(ctx, new_suppressed_error(ctx, arg(args, 0), prev))
 }
 
 // data: value, method, hint; magic 1: a previous error is args[0]
 @(private = "file")
-async_step :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+async_step :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	d := native_data(ctx)
 	value, method, hint := d[0], d[1], int(as_f64(d[2]))
 	has_prev := magic == 1
 	if is_undefined(method) {
-		if has_prev { return throw(ctx, arg(args, 0)) }
+		if has_prev do return throw(ctx, arg(args, 0))
 		return UNDEFINED
 	}
 	r := call_resource(ctx, value, method, hint)
@@ -150,9 +150,9 @@ async_step :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		if has_prev { return throw(ctx, new_suppressed_error(ctx, e, arg(args, 0))) }
 		return throw(ctx, e)
 	}
-	if !has_prev { return r }
+	if !has_prev do return r
 	p := promise_resolve_value(ctx, r)
-	if is_exception(p) { return EXCEPTION }
+	if is_exception(p) do return EXCEPTION
 	prev := arg(args, 0)
 	f0   := new_native_anon(ctx, async_rethrow, 0, {prev}, 0)
 	f1   := new_native_anon(ctx, async_rethrow, 1, {prev}, 1)
@@ -160,7 +160,7 @@ async_step :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 }
 
 @(private = "file")
-stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	rt       := ctx.rt
 	class    := Class_ID(magic)
 	is_async := class == .async_disposable_stack
@@ -187,7 +187,7 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 
 		for i := n - 1; i >= 0; i -= 1 {
 			value, method, hint := res[3 * i], res[3 * i + 1], int(as_f64(res[3 * i + 2]))
-			if is_undefined(method) { continue }
+			if is_undefined(method) do continue
 			r := call_resource(ctx, value, method, hint)
 			if is_exception(r) {
 				e := take_exception(ctx)
@@ -200,7 +200,7 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 			}
 		}
 
-		if err.tag != .uninitialized { return throw(ctx, err) }
+		if err.tag != .uninitialized do return throw(ctx, err)
 		return UNDEFINED
 	}
 	// async: the first call is synchronous, the others are chained on the promise
@@ -221,7 +221,7 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 				chain = promise_resolve_value(ctx, r)
 			}
 		}
-		if is_exception(chain) { return EXCEPTION }
+		if is_exception(chain) do return EXCEPTION
 		i -= 1
 	}
 
@@ -230,7 +230,7 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 		f0   := new_native_anon(ctx, async_step, 0, data, 0)
 		f1   := new_native_anon(ctx, async_step, 1, data, 1)
 		chain = invoke(ctx, chain, pa(.A_then), {mk_obj(f0), mk_obj(f1)})
-		if is_exception(chain) { return EXCEPTION }
+		if is_exception(chain) do return EXCEPTION
 	}
 
 	u := new_native_function(ctx, to_undefined, "", 0)
@@ -238,10 +238,10 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 }
 
 @(private = "file")
-stack_move :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+stack_move :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	class := Class_ID(magic)
 	ds    := stack_data(ctx, this, class, true)
-	if ds == nil { return EXCEPTION }
+	if ds == nil do return EXCEPTION
 	o  := new_stack_object(ctx, ctx.class_proto[class], class)
 	nd := o.data.(^Disposable_Data)
 	nd.stack, ds.stack = ds.stack, nd.stack
@@ -250,9 +250,9 @@ stack_move :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 }
 
 @(private = "file")
-stack_disposed :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+stack_disposed :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	ds := stack_data(ctx, this, Class_ID(magic), false)
-	if ds == nil { return EXCEPTION }
+	if ds == nil do return EXCEPTION
 	return mk_bool(ds.disposed)
 }
 

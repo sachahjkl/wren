@@ -15,6 +15,6 @@ Measure :: struct {}
 measure_destroy :: proc(m: ^Measure) { m^ = {} }
 
 // Width of one line of text (one directional run); equal to `font.text_width`.
-measure_width :: proc(m: ^Measure, fonts: ^font.State, id: font.Font_Id, size: f32, text: string) -> f32 {
+measure_width :: proc(_: ^Measure, fonts: ^font.State, id: font.Font_Id, size: f32, text: string) -> f32 {
 	return font.measure(fonts, id, size, text)
 }

@@ -36,7 +36,7 @@ it at once. Returns the task id (for cancel / setPriority), 0 when there is no p
 
 Odin: `scheduler.post`.
 
-Host: `Scheduler_post :: proc(c: ^Call, callback: u32, user: i32, priority: Api_TaskPriority, delay_ms: f64) -> u64`
+Host: `api_host_scheduler_post :: proc(c: ^Call, callback: u32, user: i32, priority: Api_TaskPriority, delay_ms: f64) -> u64`
 
 ### `Scheduler_cancel`
 
@@ -50,7 +50,7 @@ Odin: `scheduler.cancel`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Scheduler_cancel :: proc(c: ^Call, id: u64) -> Api_Error`
+Host: `api_host_scheduler_cancel :: proc(c: ^Call, id: u64) -> Api_Error`
 
 ### `Scheduler_setPriority`
 
@@ -64,7 +64,7 @@ Odin: `scheduler.setPriority`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Scheduler_setPriority :: proc(c: ^Call, id: u64, priority: Api_TaskPriority) -> Api_Error`
+Host: `api_host_scheduler_set_priority :: proc(c: ^Call, id: u64, priority: Api_TaskPriority) -> Api_Error`
 
 ### `Scheduler_isInputPending`
 
@@ -76,5 +76,5 @@ navigator.scheduling.isInputPending.
 
 Odin: `scheduler.isInputPending`.
 
-Host: `Scheduler_isInputPending :: proc(c: ^Call, include_continuous: bool) -> bool`
+Host: `api_host_scheduler_is_input_pending :: proc(c: ^Call, include_continuous: bool) -> bool`
 

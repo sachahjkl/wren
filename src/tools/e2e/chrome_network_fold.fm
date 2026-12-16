@@ -12,9 +12,8 @@ config :: #import "trame:config"
 session :: #import "trame:testkit/session"
 #import "wb:browser"
 #import "std:collections"
-#import "std:os"
 
-@(private = "file") FOLD_WINDOW :: [2]int {1700, 800}
+@(private = "file") FOLD_WINDOW :: [1700, 800]
 // The table keeps 30 % of the split: with the Name column at its 260 px, the detail folds under about 900 px of panel.
 @(private = "file") FOLD_SPLIT :: "browser.devtools.network.split=0.3"
 @(private = "file") WIDE :: 1100

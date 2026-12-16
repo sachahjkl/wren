@@ -20,7 +20,6 @@
 #import "wb:forms"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 CE_UPGRADE :: u8(1)
 CE_CONNECTED :: u8(2)
@@ -59,8 +58,8 @@ Ce_Reaction :: struct {
 // The document of a reaction's element: a queue may hold an element moved to another document (its definition stays in this realm).
 @(private)
 ce_doc_of :: proc(p: ^Page, h: base.Handle) -> ^dom.Document {
-	if p.closed { return nil }
-	if base.handle_tag(u64(h)) == p.tag { return p.doc }
+	if p.closed do return nil
+	if base.handle_tag(u64(h)) == p.tag do return p.doc
 	t := frames_reach_tag(p, base.handle_tag(u64(h)))
 	return t != nil ?t.doc: nil
 }
@@ -103,14 +102,14 @@ ce_queue :: proc(p: ^Page, ce: ^Custom_Elements, r: Ce_Reaction) {
 	if _, moved := collections.map_get(&ce.moved_in, r.element); moved {
 		// an element moved here reacts in the realm that defined it: its queue, its next checkpoint if it is not running
 		owner := ce_reacting_page(p, ce, r.element)
-		if owner == nil || owner.jsdom == nil || !dom.pin(p.doc, r.element) { return }
+		if owner == nil || owner.jsdom == nil || !dom.pin(p.doc, r.element) do return
 		if r.form != base.NIL_HANDLE { dom.pin(p.doc, r.form) }
 		collections.array_append(&owner.jsdom.ce.queue, r)
 		if owner.objects.depth == 0 { host_post_checkpoint(owner) }
 		return
 	}
 	d := ce_doc_of(p, r.element)
-	if d == nil || !dom.pin(d, r.element) { return }
+	if d == nil || !dom.pin(d, r.element) do return
 	if r.form != base.NIL_HANDLE { dom.pin(d, r.form) }
 	collections.array_append(&ce.queue, r)
 }
@@ -121,7 +120,7 @@ ce_walk :: proc(p: ^Page, ce: ^Custom_Elements, d: ^dom.Document, root: base.Han
 	// shadow-including: the custom elements of shadow trees enter and leave the document with their hosts
 	for h := root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d, h, root) {
 		n := dom.get(d, h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if _, moved := collections.map_get(&ce.moved_in, h); !moved && !(collections.map_has(&ce.defined, n.name)) { continue }
 		st := (collections.map_get(&ce.state, h) or_else {})
 		switch {
@@ -136,12 +135,12 @@ ce_walk :: proc(p: ^Page, ce: ^Custom_Elements, d: ^dom.Document, root: base.Han
 @(private)
 ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	ce := ce_of(p)
-	if ce == nil || (ce.defined.count == 0 && ce.moved_in.count == 0) { return }
+	if ce == nil || (ce.defined.count == 0 && ce.moved_in.count == 0) do return
 	#partial switch e.kind {
 	case .Insert:
 		root := dom.shadow_including_root(d, e.node)
 		rn   := dom.get(d, root)
-		if rn == nil { return }
+		if rn == nil do return
 		// another document (the templates' inert one, createHTMLDocument's, new Document()): a node in it is connected, so
 		// an element that is already custom gets its connectedCallback (its definition goes with it), but nothing is
 		// upgraded there: such a document has no custom element registry (HTML "look up a custom element definition")
@@ -150,13 +149,13 @@ ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 			return
 		}
 		// template contents belong to an inert document: no definition applies there
-		if rn.kind == .Fragment && (.Held in rn.flags) { return }
+		if rn.kind == .Fragment && (.Held in rn.flags) do return
 		// a script's insertion into a tree that is not the document's reacts to nothing (HTML "insert": only a connected
 		// node is upgraded or connected); the parser's fragments are upgraded where they were made (innerHTML)
-		if root != d.root && d.parser_inserting == 0 { return }
+		if root != d.root && d.parser_inserting == 0 do return
 		ce_walk(p, ce, d, e.node, true, root == d.root)
 	case .Remove:
-		if e.parent == base.NIL_HANDLE { return }
+		if e.parent == base.NIL_HANDLE do return
 		root := dom.shadow_including_root(d, e.parent)
 		if rn := dom.get(d, root); root == d.root || (rn != nil && (.As_Document in rn.flags)) { ce_walk(p, ce, d, e.node, false, true) }
 	case .Attribute:
@@ -174,10 +173,10 @@ ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 // insertion, a removal, a form, id or disabled attribute's change (not after a style attribute an animation writes).
 @(private)
 face_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
-	if d != p.doc { return }
+	if d != p.doc do return
 	#partial switch e.kind {
 	case .Insert, .Remove:
-	case .Attribute: if e.name != "form" && e.name != "id" && e.name != "disabled" { return }
+	case .Attribute: if e.name != "form" && e.name != "id" && e.name != "disabled" do return
 	case: return
 	}
 	forms.face_sync(p.formctl.model)
@@ -188,9 +187,9 @@ face_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 forms_face_callback :: proc(user: rawptr, h: base.Handle, cb: forms.Face_Callback, form: base.Handle) {
 	p  := (^Page)(user)
 	ce := ce_of(p)
-	if ce == nil { return }
+	if ce == nil do return
 	switch cb {
-	case .Associated: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_ASSOCIATED, element = h, form = form})
+	case .Associated: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_ASSOCIATED, element = h, .form})
 	case .Disabled: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_DISABLED, element = h, disabled = true})
 	case .Enabled: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_DISABLED, element = h})
 	case .Reset: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_RESET, element = h})
@@ -208,7 +207,7 @@ ce_became_custom :: proc(p: ^Page, ce: ^Custom_Elements, h: base.Handle) {
 // Runs the queued reactions in the engine ([CEReactions]: at the end of the browser call that queued them).
 custom_elements_flush :: proc(p: ^Page) {
 	ce := ce_of(p)
-	if ce == nil || ce.queue.count == 0 || ce.depth >= CE_MAX_DEPTH { return }
+	if ce == nil || ce.queue.count == 0 || ce.depth >= CE_MAX_DEPTH do return
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead || p.closed {
 		for &x in collections.array_to_slice(&ce.queue) { ce_reaction_free(p, &x) }
@@ -231,16 +230,16 @@ api_end :: #force_inline proc(c: ^Call) {
 	if c.page != nil && c.page.jsdom != nil && c.page.jsdom.ce.queue.count > c.ce_mark && !c.hold_reactions { custom_elements_flush(c.page) }
 }
 
-CustomElements_define :: proc(c: ^Call, name: string, form_associated: bool) {
+api_host_custom_elements_define :: proc(c: ^Call, name: string, form_associated: bool) {
 	ce := &js_dom_state(c.page).ce
 	if !(collections.map_has(&ce.defined, name)) { collections.map_set(&ce.defined, (strings.clone(name, context.allocator) or_else ""), form_associated) }
 	mo_hook_update(c.page)
 }
 
 // The bytes CustomElements_take would write now.
-CustomElements_pending :: proc(c: ^Call) -> u32 {
+api_host_custom_elements_pending :: proc(c: ^Call) -> u32 {
 	ce := ce_of(c.page)
-	if ce == nil { return 0 }
+	if ce == nil do return 0
 	n := 0
 
 	for r in collections.array_to_slice(&ce.queue) {
@@ -260,9 +259,9 @@ CustomElements_pending :: proc(c: ^Call) -> u32 {
 // name, the old value and the new one, and a u8 of flags (1: there was an old value, 2: there is a new one); for an
 // adoption the two Document nodes; for a form owner's change the form (0: none); for a disabledness change a u8 (1:
 // disabled).
-CustomElements_take :: proc(c: ^Call) -> []u8 {
+api_host_custom_elements_take :: proc(c: ^Call) -> []u8 {
 	ce := ce_of(c.page)
-	if ce == nil || ce.queue.count == 0 { return nil }
+	if ce == nil || ce.queue.count == 0 do return nil
 	b := collections.array_make(u8, 16 * ce.queue.count, context.temp_allocator)
 	d := c.page.doc
 
@@ -300,14 +299,14 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 }
 
 // The engine wrapped the elements of the last take: the pins the take added for that time go.
-CustomElements_release :: proc(c: ^Call, elements: []u64) {
-	if call_doc(c) == nil { return }
+api_host_custom_elements_release :: proc(c: ^Call, elements: []u64) {
+	if call_doc(c) == nil do return
 
 	for h in elements { if d := ce_doc_of(c.page, H(h)); d != nil { dom.unpin(d, H(h)) } }
 }
 
 // A new element of a defined name made by a constructor (new MyElement()): already custom, no upgrade queued.
-CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
+api_host_custom_elements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	d := call_doc(c)
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
 	h  := dom.create_element_ns(d, name, .HTML)
@@ -318,7 +317,7 @@ CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	return u64(h), .None
 }
 
-Element_setCustomState :: proc(c: ^Call, element: Api_Element, state: u32) {
+api_host_element_set_custom_state :: proc(c: ^Call, element: Api_Element, state: u32) {
 	ce := &js_dom_state(c.page).ce
 	h  := H(element.handle)
 	if state == 0 { collections.map_remove(&ce.state, h) } else { collections.map_set(&ce.state, h, u8(state)) }
@@ -330,14 +329,14 @@ Element_setCustomState :: proc(c: ^Call, element: Api_Element, state: u32) {
 // name are upgraded before the call returns, in tree order, as Polymer's template stamping (importNode) expects.
 custom_elements_cloned :: proc(p: ^Page, h: base.Handle) {
 	ce := ce_of(p)
-	if ce == nil || ce.defined.count == 0 { return }
+	if ce == nil || ce.defined.count == 0 do return
 	ce_walk(p, ce, p.doc, h, true, false)
 }
 
 // document.createElement(name) of a defined name: the element is upgraded before createElement returns.
 custom_elements_created :: proc(p: ^Page, h: base.Handle) {
 	ce := ce_of(p)
-	if ce == nil || ce.defined.count == 0 { return }
+	if ce == nil || ce.defined.count == 0 do return
 	n := dom.get(p.doc, h)
 	if n == nil || !(collections.map_has(&ce.defined, n.name)) || (collections.map_get(&ce.state, h) or_else {}) != 0 { return }
 	ce_queue(p, ce, Ce_Reaction {kind = CE_UPGRADE, element = h})

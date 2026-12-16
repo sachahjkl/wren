@@ -29,7 +29,7 @@ link_carries_messages_between_threads_in_order :: proc(t: ^testing.T) {
 	host.loop_init(&ui)
 	defer host.loop_destroy(&ui)
 	l  := link_make(&ui, 1 << 30)
-	pr := Producer {l = l, n = 20_000}
+	pr := Producer {.l, n = 20_000}
 	link_retain(l) // the producer's reference
 	th := host.thread_start(proc(data: rawptr) {
 			p := (^Producer)(data)
@@ -113,21 +113,21 @@ transfer_detaches_the_sender_and_moves_the_bytes :: proc(t: ^testing.T) {
 	testing.expect_value(t, a.held, (1 << 20) + 10)
 
 	// refusals leave everything as it was
-	dup := [2]u64 {h, h}
-	testing.expect_value(t, post_message(a, l, true, "x", dup[:]), dom.Error.Invalid_Argument)
+	dup := [h, h]
+	testing.expect_value(t, post_message(a, l, true, "x", dup), dom.Error.Invalid_Argument)
 	bogus := [1]u64 {12345}
-	testing.expect_value(t, post_message(a, l, true, "x", bogus[:]), dom.Error.Invalid_Argument)
+	testing.expect_value(t, post_message(a, l, true, "x", bogus), dom.Error.Invalid_Argument)
 	settings.workers.max_message_bytes = 1000
-	one := [1]u64 {h}
-	testing.expect_value(t, post_message(a, l, true, "x", one[:]), dom.Error.Invalid_Argument)
+	one := [h]
+	testing.expect_value(t, post_message(a, l, true, "x", one), dom.Error.Invalid_Argument)
 	settings.workers.max_message_bytes = 1 << 30
 	testing.expect(t, !buffer_get(a, h).detached && len(buffer_bytes(a, h)) == 1 << 20, "nothing detached by a refused message")
 
-	two := [2]u64 {h, other}
-	testing.expect_value(t, post_message(a, l, true, "hello", two[:]), dom.Error.None)
+	two := [h, other]
+	testing.expect_value(t, post_message(a, l, true, "hello", two), dom.Error.None)
 	testing.expect(t, buffer_get(a, h).detached && len(buffer_bytes(a, h)) == 0, "the sender's buffer is detached")
 	testing.expect_value(t, a.held, 0)
-	testing.expect_value(t, post_message(a, l, true, "again", one[:]), dom.Error.Invalid_Argument)
+	testing.expect_value(t, post_message(a, l, true, "again", one), dom.Error.Invalid_Argument)
 
 	batch: collections.Array(^Worker_Msg)
 	defer collections.array_destroy(&batch)
@@ -145,7 +145,7 @@ transfer_detaches_the_sender_and_moves_the_bytes :: proc(t: ^testing.T) {
 	// a message that does not fit in the receiver's ceiling is a messageerror, and its bytes are freed
 	h2    := buffer_create(a, bytes, 0)
 	one[0] = h2
-	post_message(a, l, true, "", one[:])
+	post_message(a, l, true, "", one)
 	collections.array_clear(&batch)
 	link_take(l, true, &batch)
 	settings.max_fetch_bytes = 1000
@@ -228,7 +228,7 @@ enc_url :: proc(module: []u8) -> string {
 }
 
 @(private = "file")
-spin_url :: proc() -> string { return enc_url(SPIN_MODULE[:]) }
+spin_url :: proc() -> string { return enc_url(SPIN_MODULE) }
 
 @(private = "file")
 wait_running :: proc(e: ^Env, p: ^Page, n: int) -> bool {
@@ -239,7 +239,7 @@ wait_running :: proc(e: ^Env, p: ^Page, n: int) -> bool {
 
 		for h in collections.array_to_slice(&p.workers.hosts) { if h.thread != nil { running += 1 } }
 
-		if running == n { return true }
+		if running == n do return true
 		host.loop_wait(&e.loop, 1)
 	}
 
@@ -258,7 +258,7 @@ terminate_stops_a_worker_busy_in_a_long_computation :: proc(t: ^testing.T) {
 	@(static) spin_logged: bool
 	spin_logged = false
 	p := page_create(&e.loop, &e.loader, &e.settings, e.scope, "http://127.0.0.1:8765/t.html", proc(_: rawptr, _: Log_Level, _: string) { spin_logged = true })
-	w := worker_create(p, enc_url(LOGGING_SPIN_MODULE[:]), "busy", 0)
+	w := worker_create(p, enc_url(LOGGING_SPIN_MODULE), "busy", 0)
 	testing.expect(t, w != 0)
 	testing.expect(t, wait_running(&e, p, 1), "the worker thread started")
 	// the log line comes from inside wb_main, one instruction from its endless loop

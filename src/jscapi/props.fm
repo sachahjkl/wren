@@ -14,13 +14,15 @@ obj_arg :: #force_inline proc "contextless" (v: JSValue) -> (^js.Object, bool) {
 
 // ---- reading ----
 
-JS_GetGlobalObject :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_GetGlobalObject :: js_get_global_object
+js_get_global_object :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	return own(ctx.rt, js.mk_obj(ctx.global_obj))
 }
 
-JS_GetProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom) -> JSValue {
+JS_GetProperty :: js_get_property
+js_get_property :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -28,7 +30,8 @@ JS_GetProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom) -> 
 	return own(ctx.rt, js.get(ctx, dec(this_obj), prop))
 }
 
-JS_GetPropertyStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring) -> JSValue {
+JS_GetPropertyStr :: js_get_property_str
+js_get_property_str :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -36,7 +39,8 @@ JS_GetPropertyStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstrin
 	return own(ctx.rt, js.get_str(ctx, dec(this_obj), string(prop)))
 }
 
-JS_GetPropertyUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32) -> JSValue {
+JS_GetPropertyUint32 :: js_get_property_uint32
+js_get_property_uint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -44,7 +48,8 @@ JS_GetPropertyUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32)
 	return own(ctx.rt, js.get_index(ctx, dec(this_obj), i64(idx)))
 }
 
-JS_GetPropertyInt64 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: i64) -> JSValue {
+JS_GetPropertyInt64 :: js_get_property_int64
+js_get_property_int64 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: i64) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -52,17 +57,19 @@ JS_GetPropertyInt64 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: i64) 
 	return own(ctx.rt, js.get_index(ctx, dec(this_obj), idx))
 }
 
-JS_HasProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom) -> i32 {
+JS_HasProperty :: js_has_property
+js_has_property :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(this_obj)
-	if !ok { return 0 }
+	if !ok do return 0
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	return i32(js.has_property(ctx, o, prop))
 }
 
-JS_GetLength :: proc "c" (c: ^_Pkg_Context, obj: JSValue, pres: ^i64) -> i32 {
+JS_GetLength :: js_get_length
+js_get_length :: proc "c" (c: ^_Pkg_Context, obj: JSValue, pres: ^i64) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -76,7 +83,8 @@ JS_GetLength :: proc "c" (c: ^_Pkg_Context, obj: JSValue, pres: ^i64) -> i32 {
 	return 0
 }
 
-JS_SetLength :: proc "c" (c: ^_Pkg_Context, obj: JSValue, len: i64) -> i32 {
+JS_SetLength :: js_set_length
+js_set_length :: proc "c" (c: ^_Pkg_Context, obj: JSValue, len: i64) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -87,7 +95,8 @@ JS_SetLength :: proc "c" (c: ^_Pkg_Context, obj: JSValue, len: i64) -> i32 {
 
 // ---- writing: the value is consumed ----
 
-JS_SetProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val: JSValue) -> i32 {
+JS_SetProperty :: js_set_property
+js_set_property :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -97,7 +106,8 @@ JS_SetProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val
 	return i32(r)
 }
 
-JS_SetPropertyStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring, val: JSValue) -> i32 {
+JS_SetPropertyStr :: js_set_property_str
+js_set_property_str :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -107,7 +117,8 @@ JS_SetPropertyStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstrin
 	return i32(r)
 }
 
-JS_SetPropertyUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32, val: JSValue) -> i32 {
+JS_SetPropertyUint32 :: js_set_property_uint32
+js_set_property_uint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -117,7 +128,8 @@ JS_SetPropertyUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32,
 	return i32(r)
 }
 
-JS_SetPropertyInt64 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: i64, val: JSValue) -> i32 {
+JS_SetPropertyInt64 :: js_set_property_int64
+js_set_property_int64 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: i64, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -162,7 +174,8 @@ define_impl :: proc(ctx: ^js._Pkg_Context, this_obj: JSValue, prop: Atom, val, g
 	return i32(r)
 }
 
-JS_DefineProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val, getter, setter: JSValue, flags: i32) -> i32 {
+JS_DefineProperty :: js_define_property
+js_define_property :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val, getter, setter: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -170,7 +183,8 @@ JS_DefineProperty :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, 
 	return define_impl(ctx, this_obj, prop, val, getter, setter, flags)
 }
 
-JS_DefinePropertyValue :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val: JSValue, flags: i32) -> i32 {
+JS_DefinePropertyValue :: js_define_property_value
+js_define_property_value :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -180,7 +194,8 @@ JS_DefinePropertyValue :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: A
 	return r
 }
 
-JS_DefinePropertyValueStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring, val: JSValue, flags: i32) -> i32 {
+JS_DefinePropertyValueStr :: js_define_property_value_str
+js_define_property_value_str :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: cstring, val: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -191,7 +206,8 @@ JS_DefinePropertyValueStr :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop
 	return r
 }
 
-JS_DefinePropertyValueUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32, val: JSValue, flags: i32) -> i32 {
+JS_DefinePropertyValueUint32 :: js_define_property_value_uint32
+js_define_property_value_uint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, idx: u32, val: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -202,7 +218,8 @@ JS_DefinePropertyValueUint32 :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, i
 }
 
 // getter and setter are consumed
-JS_DefinePropertyGetSet :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, getter: JSValue, setter: JSValue, flags: i32) -> i32 {
+JS_DefinePropertyGetSet :: js_define_property_get_set
+js_define_property_get_set :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: Atom, getter: JSValue, setter: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -216,7 +233,8 @@ JS_DefinePropertyGetSet :: proc "c" (c: ^_Pkg_Context, this_obj: JSValue, prop: 
 // A data property made by fn the first time it is used. Until then it is a configurable accessor pair that
 // replaces itself with the data property (reading runs fn, writing stores the value): the realm's globals fn reads
 // (Event, EventTarget...) do not exist yet when the property is defined, at pre-initialization.
-JS_DefineHostAutoInitProperty :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop: Atom, fn: Host_Auto_Init, flags: i32) -> i32 {
+JS_DefineHostAutoInitProperty :: js_define_host_auto_init_property
+js_define_host_auto_init_property :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop: Atom, fn: Host_Auto_Init, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -225,8 +243,8 @@ JS_DefineHostAutoInitProperty :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop:
 	// (the key as a value too: the pair keeps its atom alive, which jsrt frees when nothing holds it, should the
 	// property be deleted while a script still holds the getter)
 	data   := [5]JSValue {obj, enc(js.mk_int(i32(prop))), enc(js.mk_int(i32(uintptr(rawptr(fn))))), enc(js.mk_int(flags)), enc(js.atom_to_value(ctx.rt, prop))}
-	getter := JS_NewCFunctionData2(c, auto_init_native, "", 0, 0, 5, &data[0])
-	setter := JS_NewCFunctionData2(c, auto_init_native, "", 1, 1, 5, &data[0])
+	getter := js_new_c_function_data2(c, auto_init_native, "", 0, 0, 5, &data[0])
+	setter := js_new_c_function_data2(c, auto_init_native, "", 1, 1, 5, &data[0])
 	r      := define_impl(ctx, obj, prop, UNDEFINED, getter, setter, (flags & (PROP_CONFIGURABLE | PROP_ENUMERABLE)) | PROP_HAS_GET | PROP_HAS_SET | PROP_HAS_CONFIGURABLE | PROP_HAS_ENUMERABLE)
 	disown(getter)
 	disown(setter)
@@ -242,21 +260,21 @@ is_auto_init_getter :: proc(fn: ^js.Object) -> bool {
 
 // The accessor pair of JS_DefineHostAutoInitProperty (magic 0: the getter, 1: the setter).
 @(private)
-auto_init_native :: proc "c" (c: ^_Pkg_Context, this_val: JSValue, argc: i32, argv: [^]JSValue, magic: i32, fd: [^]JSValue) -> JSValue {
+auto_init_native :: proc "c" (c: ^_Pkg_Context, _: JSValue, argc: i32, argv: [^]JSValue, magic: i32, fd: [^]JSValue) -> JSValue {
 	context = api_ctx()
 	atom_i, fn_i, flags_i: i32
-	JS_ToInt32(c, &atom_i, fd[1])
-	JS_ToInt32(c, &fn_i, fd[2])
-	JS_ToInt32(c, &flags_i, fd[3])
+	js_to_int32(c, &atom_i, fd[1])
+	js_to_int32(c, &fn_i, fd[2])
+	js_to_int32(c, &flags_i, fd[3])
 	prop := Atom(u32(atom_i))
 	ctx  := jctx(c)
 	v: JSValue
 	if magic == 0 {
 		init := cast(Host_Auto_Init) rawptr(uintptr(u32(fn_i)))
 		v     = init(c, prop)
-		if tag_of(v) == TAG_EXCEPTION { return v }
+		if tag_of(v) == TAG_EXCEPTION do return v
 	} else {
-		v = argc > 0 ?JS_DupValue(c, argv[0]): UNDEFINED
+		v = argc > 0 ?js_dup_value(c, argv[0]): UNDEFINED
 	}
 	r := define_impl(ctx, fd[0], prop, v, UNDEFINED, UNDEFINED, flags_i | PROP_HAS_VALUE | PROP_HAS_CONFIGURABLE | PROP_HAS_WRITABLE | PROP_HAS_ENUMERABLE)
 	if r < 0 {
@@ -267,7 +285,7 @@ auto_init_native :: proc "c" (c: ^_Pkg_Context, this_val: JSValue, argc: i32, ar
 		disown(v)
 		return UNDEFINED
 	}
-	res := JS_DupValue(c, v)
+	res := js_dup_value(c, v)
 	disown(v)
 	return res
 }
@@ -277,11 +295,12 @@ Lazy_Members_Callback :: proc "c" (c: ^_Pkg_Context, obj: JSValue, user: i32)
 // Not in quickjs.h: the members of `obj` are defined by cb(c, obj, user) the first time one of its properties is looked
 // up or listed (jsrt's lazy shapes). The properties defined before this call stay first. The object must be an
 // ordinary one nobody else holds a shape of. Returns 0, or -1 for something that is not an object.
-JS_SetLazyMembers :: proc "c" (c: ^_Pkg_Context, obj: JSValue, cb: Lazy_Members_Callback, user: i32) -> i32 {
+JS_SetLazyMembers :: js_set_lazy_members
+js_set_lazy_members :: proc "c" (c: ^_Pkg_Context, obj: JSValue, cb: Lazy_Members_Callback, user: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(obj)
-	if !ok { return -1 }
+	if !ok do return -1
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	js.object_set_lazy(ctx, o, lazy_thunk, rawptr(cb), user)
@@ -289,14 +308,16 @@ JS_SetLazyMembers :: proc "c" (c: ^_Pkg_Context, obj: JSValue, cb: Lazy_Members_
 }
 
 // Whether the members of `obj` are still to be defined.
-JS_HasLazyMembers :: proc "c" (obj: JSValue) -> bool {
+JS_HasLazyMembers :: js_has_lazy_members
+js_has_lazy_members :: proc "c" (obj: JSValue) -> bool {
 	o, ok := obj_arg(obj)
 	return ok && js.object_is_lazy(o)
 }
 
 // Whether `obj` is as it was made with prototype `proto`: no own property, extensible, never held weakly (jsrt
 // object_untouched). Nothing but a reference to it tells it from a copy made the same way.
-JS_IsUntouched :: proc "c" (obj: JSValue, proto: JSValue) -> bool {
+JS_IsUntouched :: js_is_untouched
+js_is_untouched :: proc "c" (obj: JSValue, proto: JSValue) -> bool {
 	o, ok  := obj_arg(obj)
 	p, pok := obj_arg(proto)
 	return ok && pok && js.object_untouched(o, p)
@@ -308,11 +329,12 @@ lazy_thunk :: proc(ctx: ^js._Pkg_Context, o: ^js.Object, p: rawptr, user: i32) {
 	cb(wctx(ctx), enc(js.mk_obj(o)), user)
 }
 
-JS_DeleteProperty :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop: Atom, flags: i32) -> i32 {
+JS_DeleteProperty :: js_delete_property
+js_delete_property :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop: Atom, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(obj)
-	if !ok { return 0 }
+	if !ok do return 0
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	r := js.delete_property(ctx, o, prop)
@@ -323,7 +345,8 @@ JS_DeleteProperty :: proc "c" (c: ^_Pkg_Context, obj: JSValue, prop: Atom, flags
 	return i32(r)
 }
 
-JS_GetOwnProperty :: proc "c" (c: ^_Pkg_Context, desc: ^Property_Descriptor, obj: JSValue, prop: Atom) -> i32 {
+JS_GetOwnProperty :: js_get_own_property
+js_get_own_property :: proc "c" (c: ^_Pkg_Context, desc: ^Property_Descriptor, obj: JSValue, prop: Atom) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(obj)
@@ -335,7 +358,7 @@ JS_GetOwnProperty :: proc "c" (c: ^_Pkg_Context, desc: ^Property_Descriptor, obj
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	d: js.Prop_Desc
 	r := js.get_own_property(ctx, o, prop, desc == nil ? nil: &d)
-	if r <= 0 || desc == nil { return i32(r) }
+	if r <= 0 || desc == nil do return i32(r)
 	f: i32
 	if .configurable in d.flags { f |= PROP_CONFIGURABLE }
 	if .enumerable in d.flags { f |= PROP_ENUMERABLE }
@@ -351,7 +374,8 @@ JS_GetOwnProperty :: proc "c" (c: ^_Pkg_Context, desc: ^Property_Descriptor, obj
 	return 1
 }
 
-JS_GetOwnPropertyNames :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, plen: ^u32, obj: JSValue, flags: i32) -> i32 {
+JS_GetOwnPropertyNames :: js_get_own_property_names
+js_get_own_property_names :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, plen: ^u32, obj: JSValue, flags: i32) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(obj)
@@ -366,7 +390,7 @@ JS_GetOwnPropertyNames :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, p
 	if flags & GPN_SYMBOL_MASK != 0 { filter += { .symbols } }
 	if flags & GPN_PRIVATE_MASK != 0 { filter += { .private_ } }
 	keys := collections.array_make(js.Atom, 16, js.tmp(ctx.rt))
-	if !js.own_property_keys(ctx, o, &keys, filter) { return -1 }
+	if !js.own_property_keys(ctx, o, &keys, filter) do return -1
 	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(keys.count, 1) * size_of(Property_Enum), JS_ALLOC_ALIGN)
 	tab    := cast([^]Property_Enum) raw
 	n      := 0
@@ -378,7 +402,7 @@ JS_GetOwnPropertyNames :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, p
 			return -1
 		}
 		enumerable := e == 1
-		if flags & GPN_ENUM_ONLY != 0 && !enumerable { continue }
+		if flags & GPN_ENUM_ONLY != 0 && !enumerable do continue
 		tab[n] = Property_Enum {is_enumerable = enumerable, atom = a}
 		n     += 1
 	}
@@ -391,32 +415,35 @@ JS_GetOwnPropertyNames :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, p
 	return 0
 }
 
-JS_FreePropertyEnum :: proc "c" (c: ^_Pkg_Context, tab: [^]Property_Enum, len: u32) {
+JS_FreePropertyEnum :: js_free_property_enum
+js_free_property_enum :: proc "c" (c: ^_Pkg_Context, tab: [^]Property_Enum, len: u32) {
 	context = api_ctx()
-	if tab == nil { return }
+	if tab == nil do return
 
-	for i in 0..<int(len) { JS_FreeAtom(c, tab[i].atom) }
+	for i in 0..<int(len) { js_free_atom(c, tab[i].atom) }
 
 	mem.free((^u8)(rawptr(tab)), host_allocator)
 }
 
 // ---- prototypes ----
 
-JS_GetPrototype :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
+JS_GetPrototype :: js_get_prototype
+js_get_prototype :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(v)
-	if !ok { return NULL }
+	if !ok do return NULL
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	return own(ctx.rt, js.get_prototype_of(ctx, o))
 }
 
-JS_SetPrototype :: proc "c" (c: ^_Pkg_Context, obj: JSValue, proto_val: JSValue) -> i32 {
+JS_SetPrototype :: js_set_prototype
+js_set_prototype :: proc "c" (c: ^_Pkg_Context, obj: JSValue, proto_val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	o, ok  := obj_arg(obj)
-	if !ok { return -1 }
+	if !ok do return -1
 	p: ^js.Object
 	if tag_of(proto_val) == TAG_OBJECT { p = js.as_obj(dec(proto_val)) } else if tag_of(proto_val) != TAG_NULL {
 		js.throw_type_error(ctx, "not an object or null")
@@ -441,42 +468,46 @@ args_of :: proc(rt: ^js.Runtime, argc: i32, argv: [^]JSValue, buf: []js.Value) -
 	return vals
 }
 
-JS_Call :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, this_obj: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
+JS_Call :: js_call
+js_call :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, this_obj: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	buf: [8]js.Value
-	args := args_of(ctx.rt, argc, argv, buf[:])
+	args := args_of(ctx.rt, argc, argv, buf)
 	return own(ctx.rt, js.call_function(ctx, dec(func_obj), dec(this_obj), args))
 }
 
-JS_Invoke :: proc "c" (c: ^_Pkg_Context, this_val: JSValue, atom: Atom, argc: i32, argv: [^]JSValue) -> JSValue {
+JS_Invoke :: js_invoke
+js_invoke :: proc "c" (c: ^_Pkg_Context, this_val: JSValue, atom: Atom, argc: i32, argv: [^]JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	buf: [8]js.Value
-	args := args_of(ctx.rt, argc, argv, buf[:])
+	args := args_of(ctx.rt, argc, argv, buf)
 
 	for a in args { js.root(ctx.rt, a) }
 
 	return own(ctx.rt, js.invoke(ctx, dec(this_val), atom, args))
 }
 
-JS_CallConstructor2 :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, new_target: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
+JS_CallConstructor2 :: js_call_constructor2
+js_call_constructor2 :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, new_target: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	buf: [8]js.Value
-	args := args_of(ctx.rt, argc, argv, buf[:])
+	args := args_of(ctx.rt, argc, argv, buf)
 
 	for a in args { js.root(ctx.rt, a) }
 
 	return own(ctx.rt, js.construct(ctx, dec(func_obj), args, dec(new_target)))
 }
 
-JS_CallConstructor :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
-	return JS_CallConstructor2(c, func_obj, func_obj, argc, argv)
+JS_CallConstructor :: js_call_constructor
+js_call_constructor :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, argc: i32, argv: [^]JSValue) -> JSValue {
+	return js_call_constructor2(c, func_obj, func_obj, argc, argv)
 }
 
 // ---- evaluation ----
@@ -498,7 +529,7 @@ eval_impl :: proc(ctx: ^js._Pkg_Context, input: [^]u8, input_len: uint, filename
 	case: req.kind = .script
 	}
 	fb := js.compile(ctx, &req)
-	if js.is_exception(fb) { return EXCEPTION }
+	if js.is_exception(fb) do return EXCEPTION
 	if flags & EVAL_FLAG_COMPILE_ONLY != 0 {
 		if fb.tag == .module {
 			// registered before its requests are loaded: a module that imports itself, or a cycle, finds it by name. Also when the host
@@ -520,18 +551,21 @@ eval_value :: proc(ctx: ^js._Pkg_Context, fb: js.Value) -> js.Value {
 	return js.run_function_bc(ctx, fb)
 }
 
-JS_Eval :: proc "c" (c: ^_Pkg_Context, input: [^]u8, input_len: uint, filename: cstring, eval_flags: i32) -> JSValue {
+JS_Eval :: js_eval
+js_eval :: proc "c" (c: ^_Pkg_Context, input: [^]u8, input_len: uint, filename: cstring, eval_flags: i32) -> JSValue {
 	context = api_ctx()
 	return eval_impl(jctx(c), input, input_len, filename, eval_flags)
 }
 
-JS_Eval2 :: proc "c" (c: ^_Pkg_Context, input: [^]u8, input_len: uint, options: ^Eval_Options) -> JSValue {
+JS_Eval2 :: js_eval2
+js_eval2 :: proc "c" (c: ^_Pkg_Context, input: [^]u8, input_len: uint, options: ^Eval_Options) -> JSValue {
 	context = api_ctx()
 	return eval_impl(jctx(c), input, input_len, options.filename, options.eval_flags)
 }
 
 // JS_EvalFunction: fun_obj (a compiled script or module) is consumed.
-JS_EvalFunction :: proc "c" (c: ^_Pkg_Context, fun_obj: JSValue) -> JSValue {
+JS_EvalFunction :: js_eval_function
+js_eval_function :: proc "c" (c: ^_Pkg_Context, fun_obj: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -543,7 +577,8 @@ JS_EvalFunction :: proc "c" (c: ^_Pkg_Context, fun_obj: JSValue) -> JSValue {
 	return own(ctx.rt, r)
 }
 
-JS_ParseJSON :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, buf_len: uint, filename: cstring) -> JSValue {
+JS_ParseJSON :: js_parse_json
+js_parse_json :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, buf_len: uint, filename: cstring) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -555,7 +590,8 @@ JS_ParseJSON :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, buf_len: uint, filename:
 	return own(ctx.rt, v)
 }
 
-JS_JSONStringify :: proc "c" (c: ^_Pkg_Context, obj: JSValue, replacer: JSValue, space0: JSValue) -> JSValue {
+JS_JSONStringify :: js_json_stringify
+js_json_stringify :: proc "c" (c: ^_Pkg_Context, obj: JSValue, replacer: JSValue, space0: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -567,7 +603,8 @@ JS_JSONStringify :: proc "c" (c: ^_Pkg_Context, obj: JSValue, replacer: JSValue,
 // the module's for a module, and returns a copy (in the host heap; js_free releases it). Data
 // (the structured clone format, JS_WRITE_OBJ_REFERENCE) is not implemented: the clone code falls back to its
 // own walk.
-JS_WriteObject :: proc "c" (c: ^_Pkg_Context, psize: ^uint, obj: JSValue, flags: i32) -> [^]u8 {
+JS_WriteObject :: js_write_object
+js_write_object :: proc "c" (c: ^_Pkg_Context, psize: ^uint, obj: JSValue, flags: i32) -> [^]u8 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	if psize != nil { psize^ = 0 }
@@ -590,7 +627,8 @@ JS_WriteObject :: proc "c" (c: ^_Pkg_Context, psize: ^uint, obj: JSValue, flags:
 	return nil
 }
 
-JS_ReadObject :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, buf_len: uint, flags: i32) -> JSValue {
+JS_ReadObject :: js_read_object
+js_read_object :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, buf_len: uint, flags: i32) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	if flags & READ_OBJ_BYTECODE == 0 {

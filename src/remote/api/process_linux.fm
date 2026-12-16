@@ -5,7 +5,6 @@
 // /proc/<pid>/stat's start time and /proc/<pid>/exe. A child is reaped by the wait that sees it end (its pid is not given
 // to another process before that); a process that is not our child is watched through /proc and signalled.
 
-#import "base:runtime"
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
@@ -53,20 +52,20 @@ this_pid :: proc() -> int { return int(posix.getpid()) }
 
 // The start of process `pid` after boot (clock ticks, /proc/<pid>/stat field 22) and its program (/proc/<pid>/exe).
 identity_of_pid :: proc(pid: int, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) {
-	if pid <= 0 { return {}, false }
+	if pid <= 0 do return {}, false
 	stat, err := os.read_entire_file((strings.concatenate([]string {"/proc/", base.itoa(pid), "/stat"}, context.temp_allocator) or_else ""), context.temp_allocator)
-	if err != .None { return {}, false }
+	if err != .None do return {}, false
 	// the name (field 2) is in parentheses and may hold anything: the fields after its last ')' start at field 3
 	s     := string(stat)
 	close := strings.last_index_byte(s, ')')
-	if close < 0 { return {}, false }
+	if close < 0 do return {}, false
 	fields := (strings.fields(s[close + 1:], context.temp_allocator) or_else nil)
-	if len(fields) < 20 { return {}, false }
+	if len(fields) < 20 do return {}, false
 	start, good := strconv.parse_u64(fields[19])
-	if !good || start == 0 { return {}, false }
+	if !good || start == 0 do return {}, false
 	buf: [4096]u8
 	n := posix.readlink((strings.clone_to_cstring((strings.concatenate([]string {"/proc/", base.itoa(pid), "/exe"}, context.temp_allocator) or_else ""), context.temp_allocator) or_else nil), &buf[0], len(buf))
-	if n <= 0 || int(n) >= len(buf) { return {}, false }
+	if n <= 0 || n >= len(buf) do return {}, false
 	return {created = start, image = (strings.clone(string(buf[:n]), allocator) or_else "")}, true
 }
 
@@ -81,9 +80,9 @@ same_process :: proc(recorded, now: Identity) -> bool {
 @(private = "file")
 gone :: proc(pid: posix.pid_t) -> bool {
 	// (a zombie is still there for kill: its state says it ended)
-	if posix.kill(pid, .NONE) != 0 { return true }
+	if posix.kill(pid, .NONE) != 0 do return true
 	stat, err := os.read_entire_file((strings.concatenate([]string {"/proc/", base.itoa(int(pid)), "/stat"}, context.temp_allocator) or_else ""), context.temp_allocator)
-	if err != .None { return true }
+	if err != .None do return true
 	s     := string(stat)
 	close := strings.last_index_byte(s, ')')
 	return close >= 0 && close + 2 < len(s) && (s[close + 2] == 'Z' || s[close + 2] == 'X')
@@ -92,11 +91,11 @@ gone :: proc(pid: posix.pid_t) -> bool {
 // Waits for process `pid` (not a child of ours: `wren ctl quit` of a Wren started elsewhere) to end. `ended` false: still
 // running after `ms`. Its exit code is its parent's to read: 0 here.
 wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
-	if pid <= 0 { return 0, true }
+	if pid <= 0 do return 0, true
 	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(ms) * time.Millisecond)
 
 	for !gone(posix.pid_t(pid)) {
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return 0, false }
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 do return 0, false
 		threads.sleep(10 * time.Millisecond)
 	}
 
@@ -104,7 +103,7 @@ wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
 }
 
 // (Windows only for now: gdb -p does it here.)
-process_stacks :: proc(pid: int, minidump: string = "") -> (text: string, ok: bool) { return "reading another process's stacks is not written for this system", false }
+process_stacks :: proc(_: int, _: string = "") -> (text: string, ok: bool) { return "reading another process's stacks is not written for this system", false }
 
 // Starts `args` (args[0] the program, a path) with this process's environment and `o.env` over it, in `o.cwd`, its outputs
 // where `o` says (as on Windows: an output left out of a redirected start goes nowhere). err "": started.
@@ -169,7 +168,7 @@ output_for_child :: proc(o: Output) -> (write, read: posix.FD, ok: bool) {
 		return write, -1, write >= 0
 	}
 	fds: [2]posix.FD
-	if posix.pipe(&fds) != 0 { return -1, -1, false }
+	if posix.pipe(&fds) != 0 do return -1, -1, false
 
 	for fd in fds { posix.fcntl(fd, posix.F_SETFD, int(i32(posix.FD_CLOEXEC))) }
 
@@ -180,7 +179,7 @@ output_for_child :: proc(o: Output) -> (write, read: posix.FD, ok: bool) {
 
 @(private = "file")
 live_environ :: proc() -> [^]cstring {
-	if posix.environ != nil { return posix.environ }
+	if posix.environ != nil do return posix.environ
 	if ep := (^[^]cstring)(posix.dlsym(nil, "environ")); ep != nil && ep^ != nil {
 		posix.environ = ep^
 		return ep^
@@ -192,7 +191,7 @@ live_environ :: proc() -> [^]cstring {
 @(private = "file")
 environment_with :: proc(over: []string) -> [^]cstring {
 	env := live_environ()
-	if len(over) == 0 { return env }
+	if len(over) == 0 do return env
 	name_of :: proc(entry: string) -> string { k := strings.index_byte(entry, '='); return k < 0 ?entry: entry[:k] }
 	out := collections.array_make(cstring, 0, context.temp_allocator)
 	if env != nil {
@@ -214,13 +213,13 @@ environment_with :: proc(over: []string) -> [^]cstring {
 
 // Process `pid`, to wait for it and end it (false: it is gone).
 process_open :: proc(pid: int) -> (Process, bool) {
-	if pid <= 0 || gone(posix.pid_t(pid)) { return {}, false }
+	if pid <= 0 || gone(posix.pid_t(pid)) do return {}, false
 	return {pid = posix.pid_t(pid)}, true
 }
 
 @(private = "file")
 reap :: proc(p: ^Process, block: bool) -> bool {
-	if p.ended { return true }
+	if p.ended do return true
 	if !p.child { p.ended = gone(p.pid); return p.ended }
 	st: i32
 	r := posix.waitpid(p.pid, &st, block ? {}: {.NOHANG})
@@ -236,7 +235,7 @@ process_wait :: proc(p: ^Process, ms: int) -> bool {
 	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(ms) * time.Millisecond)
 
 	for !reap(p, false) {
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return false }
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 do return false
 		threads.sleep(5 * time.Millisecond)
 	}
 
@@ -250,13 +249,13 @@ process_ended :: proc(p: ^Process) -> bool { return !process_alive(p) }
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
 	drain :: proc(pipe: Maybe(posix.FD), allocator: Allocator) -> string {
 		fd, open := pipe.?
-		if !open { return "" }
+		if !open do return ""
 		b := strings.builder_make(0, allocator)
 		chunk: [OUTPUT_CHUNK_BYTES]u8
 
 		for {
 			n := posix.read(fd, &chunk[0], len(chunk))
-			if n <= 0 { break } // nothing more now (EAGAIN), or the end
+			if n <= 0 do break // nothing more now (EAGAIN), or the end
 			strings.builder_write_bytes(&b, chunk[:n])
 		}
 
@@ -266,7 +265,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 }
 
 // The time it has spent on the processors (ms): not read here.
-process_cpu_ms :: proc(p: ^Process) -> f64 { return 0 }
+process_cpu_ms :: proc(_: ^Process) -> f64 { return 0 }
 
 process_kill :: proc(p: ^Process) { if !p.ended && p.pid > 0 { posix.kill(p.pid, .SIGKILL) } }
 
@@ -285,6 +284,6 @@ process_detach :: proc(p: ^Process) {
 
 // The exit code of a process that has ended (process_wait said so): that of a child of ours; -1 when a signal ended it, or it is not our child.
 process_exit_code :: proc(p: ^Process) -> int {
-	if !p.child || !p.ended || (p.status & 0x7F) != 0 { return -1 }
+	if !p.child || !p.ended || (p.status & 0x7F) != 0 do return -1
 	return int((p.status >> 8) & 0xFF)
 }

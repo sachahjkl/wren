@@ -19,7 +19,6 @@ config :: #import "trame:config"
 lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // A meter's track and fill: how far toward white from the text's colour.
 METER_TRACK_MIX :: 0.8
@@ -88,7 +87,7 @@ layout_destroy :: proc(l: ^Layout) { composite_forget(l); text_clip_forget(l); t
 // Returns the tab's cached lay.View in O(1) when layout, scroll, viewport and scale match; otherwise updates it in
 // place without heap churn after warmup. Returns nil when the tab has no valid layout.
 tab_view :: proc(t: ^Tab, viewport: draw.Vec2, doc_scroll: f32, cull: bool = false) -> ^lay.View {
-	if t == nil || !t.layout.valid { return nil }
+	if t == nil || !t.layout.valid do return nil
 	v, _ := lay.view_cache_get(&t.view_cache, &t.layout, viewport, doc_scroll, cull = cull)
 	return v
 }
@@ -105,7 +104,7 @@ tab_view_destroy :: proc(t: ^Tab) {
 
 // Releases the cached lay.View of whichever tab owns layout `l` (called by layout_reset / layout_destroy).
 tab_view_forget :: proc(l: ^Layout) {
-	if l == nil || the_app == nil { return }
+	if l == nil || the_app == nil do return
 
 	for w in collections.to_slice(&the_app.windows) {
 		for t in collections.to_slice(&w.tabs) {
@@ -132,10 +131,10 @@ layout_document :: proc(l: ^Layout, d: ^dom.Document, styled: ^style.Styled, mea
 // What a pass of the page's layout reads.
 layout_input :: proc(d: ^dom.Document, styled: ^style.Styled, measure: ^Measure, style_settings: ^style.Settings, viewport: draw.Vec2, scale, band_h: f32, images_gen, fonts_gen: u64) -> lay.Input {
 	return lay.Input {
-		doc = d, styled = styled, settings = &the_app.page_render.settings,
+		doc = d, .styled, settings = &the_app.page_render.settings,
 		text     = page_text_api(&the_app.page_render.fonts, measure, style_settings),
 		replaced = the_app.page_render.replaced,
-		viewport = viewport, scale = scale, band_h = band_h,
+		.viewport, .scale, .band_h,
 		images_generation = images_gen, fonts_generation = fonts_gen,
 	}
 }
@@ -181,20 +180,20 @@ tab_hit_test :: proc(t: ^Tab, p, viewport: draw.Vec2, scroll: f32) -> lay.Hit {
 // Element box geometry over a tab using its shared cached lay.View.
 tab_box_of :: proc(t: ^Tab, node: base.Handle, viewport: draw.Vec2, scroll: f32) -> (lay.Box_Rects, bool) {
 	v := tab_view(t, viewport, scroll, cull = false)
-	if v == nil { return {}, false }
+	if v == nil do return {}, false
 	return lay.box_of_view(&t.layout, v, node)
 }
 
 // Wheel over the page: scroll containers under the pointer first. false: the page itself should scroll.
 page_wheel :: proc(l: ^Layout, p, delta, viewport: draw.Vec2, scroll: f32) -> bool {
-	if !l.valid { return false }
+	if !l.valid do return false
 	return lay.scroll_wheel(l, p, delta, viewport, scroll)
 }
 
 // Wheel over a tab's page using its shared cached lay.View.
 tab_wheel :: proc(t: ^Tab, p, delta, viewport: draw.Vec2, scroll: f32) -> bool {
 	v := tab_view(t, viewport, scroll, cull = false)
-	if v == nil { return false }
+	if v == nil do return false
 	return lay.scroll_wheel_view(&t.layout, v, p, delta)
 }
 
@@ -204,7 +203,7 @@ to_draw :: proc(c: css.Color) -> draw.Color { return draw.srgb(c.r, c.g, c.b, c.
 // Two CSS colors interpolated as CSS does by default (Color 4 §12, Images 4 §3.5): premultiplied, on sRGB values.
 mix_css :: proc(a, b: css.Color, t: f32) -> draw.Color {
 	alpha := a.a + (b.a - a.a) * t
-	if alpha <= 0 { return { 0, 0, 0, 0 } }
+	if alpha <= 0 do return { 0, 0, 0, 0 }
 	pa, pb := [3]f32 {a.r, a.g, a.b} * a.a, [3]f32 {b.r, b.g, b.b} * b.a
 	c      := (pa + (pb - pa) * t) / alpha
 	return to_draw(css.Color {c.r, c.g, c.b, alpha})
@@ -220,8 +219,8 @@ dr :: #force_inline proc(r: lay.Rect) -> draw.Rect { return draw.Rect { r.min, r
 // The page origin and the scroll offset are snapped to device pixels, as browsers do: text stays on the pixel grid and
 // a retained picture lands exactly where direct drawing would.
 // `doc_scrollbar` false: no bar for the document (a frame with scrolling="no").
-paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, page_origin, size: draw.Vec2, page_scroll: f32, clip: draw.Rect, doc_scrollbar: bool = true, view_cache: ^lay.View_Cache = nil) {
-	if !l.valid { return }
+paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, page_origin, size: draw.Vec2, page_scroll: f32, _: draw.Rect, doc_scrollbar: bool = true, view_cache: ^lay.View_Cache = nil) {
+	if !l.valid do return
 	comp_stuck = nil // (the compositor's list of the fixed and sticky parts is of the frame it paints: temp memory)
 	origin    := draw.Vec2 {math.round(page_origin.x), math.round(page_origin.y)}
 	scroll    := math.round(page_scroll)
@@ -244,7 +243,7 @@ paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, page_origin, size
 
 		for idx in v.visible {
 			it := &l.items.data[idx]
-			if !effects_for(&fx, it) { continue }
+			if !effects_for(&fx, it) do continue
 			off := v.offsets[it.space] + fx.origin
 			paint_item(l, dc, d, v, it, draw.rect_shift(dr(it.rect), off), off, fx.origin)
 		}
@@ -265,7 +264,7 @@ doc_scrollbar_colors :: proc(l: ^Layout) -> Bar_Colors {
 // The document's own scroll bars over the page (drawn apart from the page when its last frame is kept for chrome frames:
 // shell_frames.odin draws them again at the position the wheel gives them, not shifted with the page's pixels).
 paint_doc_scrollbar :: proc(l: ^Layout, dc: ^draw.Context, page_origin, size: draw.Vec2, page_scroll: f32) {
-	if !l.valid { return }
+	if !l.valid do return
 	paint_doc_bars(l, dc, page_origin, size, page_scroll, doc_scrollbar_colors(l))
 }
 
@@ -297,7 +296,7 @@ paint_bar :: proc(dc: ^draw.Context, track, thumb: draw.Rect, vertical: bool, co
 	start, end, _ := lay.classic_parts(lay.Rect {track.min, track.max}, vertical)
 
 	for button, i in ([2]lay.Rect { start, end }) {
-		if button.max == button.min { continue }
+		if button.max == button.min do continue
 		if look.part == (i == 0 ?Bar_Part.Start: Bar_Part.End) { draw.rect(dc, dr(button), to_draw(look.pressed ?col.button_pressed: col.button_hover)) }
 		p := lay.classic_arrow(button, vertical, i == 1)
 		draw.triangle(dc, p[0], p[1], p[2], to_draw(col.arrow))
@@ -311,19 +310,19 @@ paint_bar :: proc(dc: ^draw.Context, track, thumb: draw.Rect, vertical: bool, co
 // are painted over the whole canvas (paint_canvas_images), and the box itself paints no background. NONE: neither.
 canvas_source_box :: proc(l: ^Layout) -> i32 {
 	paints :: proc(cs: ^style.Computed) -> bool {
-		if cs == nil { return false }
-		if cs.background_color.a > 0 { return true }
+		if cs == nil do return false
+		if cs.background_color.a > 0 do return true
 
-		for im in cs.background_images { if im.kind != .None { return true } }
+		for im in cs.background_images { if im.kind != .None do return true }
 
 		return false
 	}
 
 	for k in 0..<2 {
 		i := l.canvas_items[k]
-		if i < 0 || int(i) >= l.items.count { continue }
+		if i < 0 || int(i) >= l.items.count do continue
 		it := &l.items.data[i]
-		if paints(it.cs) { return it.box }
+		if paints(it.cs) do return it.box
 	}
 
 	return lay.NONE
@@ -334,16 +333,16 @@ canvas_source_box :: proc(l: ^Layout) -> i32 {
 @(private = "file")
 paint_canvas_images :: proc(l: ^Layout, dc: ^draw.Context, origin, size: draw.Vec2, scroll: f32) {
 	src := canvas_source_box(l)
-	if src == lay.NONE { return }
+	if src == lay.NONE do return
 	cs        := l.boxes.data[src].cs
 	has_image := false
 
 	for im in cs.background_images { if im.kind != .None { has_image = true; break } }
 
-	if !has_image { return }
+	if !has_image do return
 	ri := l.canvas_items[0]
 	if ri < 0 { ri = l.canvas_items[1] }
-	if ri < 0 || int(ri) >= l.items.count { return }
+	if ri < 0 || int(ri) >= l.items.count do return
 	root     := &l.items.data[ri]
 	rb       := &l.boxes.data[root.box]
 	off      := lay.space_offset(l, root.space, size, scroll) + origin
@@ -397,9 +396,9 @@ corner_radii :: proc(cs: ^style.Computed, r: draw.Rect, scale: f32) -> [4]f32 {
 no_radius :: proc(r: [4]f32) -> bool { return r == { 0, 0, 0, 0 } }
 
 @(private = "file")
-paint_box :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, v: ^lay.View, it: ^lay.Display_Item, r: draw.Rect, origin: draw.Vec2) {
+paint_box :: proc(l: ^Layout, dc: ^draw.Context, _: ^dom.Document, v: ^lay.View, it: ^lay.Display_Item, r: draw.Rect, origin: draw.Vec2) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	b := &l.boxes.data[it.box]
 	r := r
 	// a fieldset with a rendered legend: the box starts at the border drawn through the legend's middle
@@ -413,7 +412,7 @@ paint_box :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, v: ^lay.View,
 		if background_clips_text(cs) { paint_backgrounds_text(l, dc, v, it, &boxes, origin) } else { paint_backgrounds(dc, cs, &boxes, l.scale) }
 	}
 	if len(cs.box_shadow) > 0 { paint_box_shadows(dc, cs, r, radii, boxes.padding, boxes.padding_radii, l.scale, true) }
-	if widths == {} { return }
+	if widths == {} do return
 	if !legend || widths[0] <= 0 {
 		paint_borders(dc, r, widths, cs.border_style, cs.border_color, radii)
 		return
@@ -432,7 +431,7 @@ paint_box :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, v: ^lay.View,
 	}
 
 	for p in parts {
-		if p.max.x <= p.min.x || p.max.y <= p.min.y { continue }
+		if p.max.x <= p.min.x || p.max.y <= p.min.y do continue
 		draw.push_clip(dc, p)
 		paint_borders(dc, r, widths, cs.border_style, cs.border_color, radii)
 		draw.pop_clip(dc)
@@ -442,7 +441,7 @@ paint_box :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, v: ^lay.View,
 @(private = "file")
 paint_inline_box :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: ^lay.Display_Item, r: draw.Rect, origin: draw.Vec2) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	b     := &l.boxes.data[it.box]
 	radii := corner_radii(cs, r, l.scale)
 	// a box split over lines keeps its rounded corners only where it starts and ends
@@ -504,11 +503,11 @@ paint_borders :: proc(dc: ^draw.Context, r: draw.Rect, w: [4]f32, styles: [style
 
 	for s, i in sides {
 		bw := w[i]
-		if bw <= 0 { continue }
+		if bw <= 0 do continue
 		st := styles[s]
-		if st == .None || st == .Hidden { continue }
+		if st == .None || st == .Hidden do continue
 		c := colors[s]
-		if c.a <= 0 { continue }
+		if c.a <= 0 do continue
 		// the strip of this side; top and bottom own the corners
 		strip: draw.Rect
 		switch s {
@@ -603,7 +602,7 @@ paint_rounded_sides :: proc(dc: ^draw.Context, r: draw.Rect, w: [4]f32, styles: 
 	}
 
 	for s, i in sides {
-		if w[i] <= 0 || styles[s] != .Solid || colors[s].a <= 0 { continue }
+		if w[i] <= 0 || styles[s] != .Solid || colors[s].a <= 0 do continue
 		// side i lies between corner lines i and i + 1 (top: top-left and top-right, right: top-right and bottom-right...)
 		k0, k1 := i, (i + 1) % 4
 		half_plane(dc, outer[k0], inner[k0], -1, big)
@@ -618,11 +617,11 @@ paint_rounded_sides :: proc(dc: ^draw.Context, r: draw.Rect, w: [4]f32, styles: 
 @(private = "file")
 paint_outline :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect) {
 	cs := it.cs
-	if cs == nil || cs.outline_width <= 0 { return }
+	if cs == nil || cs.outline_width <= 0 do return
 	w  := max(1, math.floor(cs.outline_width * l.scale + 0.001))
 	o  := draw.rect_pad(r, cs.outline_offset * l.scale + w)
 	st := cs.outline_style
-	if st == .None || st == .Hidden { return }
+	if st == .None || st == .Hidden do return
 	styles := [style.Side]style.Border_Style {.Top = st, .Right = st, .Bottom = st, .Left = st}
 	colors := [style.Side]css.Color {.Top = cs.outline_color, .Right = cs.outline_color, .Bottom = cs.outline_color, .Left = cs.outline_color}
 	radii  := corner_radii(cs, r, l.scale)
@@ -647,7 +646,7 @@ text_shape_options :: proc(l: ^Layout, cs: ^style.Computed, level: u8, extra: f3
 paint_text :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect, off: draw.Vec2) {
 	cs := it.cs
 	fi := lay.item_font(l, it)
-	if cs == nil || fi == nil || it.text == "" { return }
+	if cs == nil || fi == nil || it.text == "" do return
 	tp       := text_paint_make(l, dc, it, fi, r, off)
 	overlays := selection_overlays(&tp)
 	if web_text_invisible(l, cs) { // its web font is loading, in its block period (web_font_faces.odin)
@@ -708,7 +707,7 @@ paint_text_shadow :: proc(tp: ^Text_Paint, lines: []Deco_Line, s: style.Shadow, 
 @(private = "file")
 paint_column_rule :: proc(dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	st     := cs.column_rule_style
 	c      := cs.column_rule_color
 	styles := [style.Side]style.Border_Style {.Top = st, .Right = st, .Bottom = st, .Left = st}
@@ -814,7 +813,7 @@ draw_vertical_text :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item,
 paint_marker :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect, off: draw.Vec2) {
 	cs := it.cs
 	fi := lay.item_font(l, it)
-	if cs == nil || fi == nil { return }
+	if cs == nil || fi == nil do return
 	col := to_draw(cs.color)
 	if .Vertical in it.flags {
 		bx := it.baseline + off.x
@@ -861,7 +860,7 @@ paint_content :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^lay.
 	if the_app.page_render.content != nil {
 		if the_app.page_render.content(the_app.page_render.content_user, dc, d, it.node, it.kind, r, border, it.cs, fid, size) { return }
 	}
-	if it.kind != .Control || fi == nil || d == nil { return }
+	if it.kind != .Control || fi == nil || d == nil do return
 	default_control(l, dc, d, it, r, border, fi)
 }
 
@@ -869,13 +868,13 @@ paint_content :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^lay.
 @(private = "file")
 default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^lay.Display_Item, r, border: draw.Rect, fi: ^lay.Font_Info) {
 	n := dom.get(d, it.node)
-	if n == nil { return }
+	if n == nil do return
 	cs       := it.cs
 	col      := to_draw(cs.color)
 	fid      := font.Font_Id(fi.font)
 	mid_base := (r.min.y + r.max.y) * 0.5 + (fi.ascent - fi.descent) * 0.5
 	text_in :: proc(dc: ^draw.Context, fid: font.Font_Id, size: f32, r: draw.Rect, base: f32, col: draw.Color, s: string, center: bool, fonts: ^font.State) {
-		if s == "" { return }
+		if s == "" do return
 		x := r.min.x
 		if center { x = (r.min.x + r.max.x - font.text_width(fonts, fid, size, s)) * 0.5 }
 		draw.push_clip(dc, r)
@@ -929,7 +928,7 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 		for line in strings.lines_iterator(&rest) {
 			draw.text(dc, fid, fi.size, {r.min.x, y}, col, line)
 			y += fi.line_h
-			if y - fi.ascent > r.max.y { break }
+			if y - fi.ascent > r.max.y do break
 		}
 
 		draw.pop_clip(dc)
@@ -943,9 +942,9 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 		for stack.count > 0 {
 			x  := (collections.pop(&stack) or_else {})
 			xn := dom.get(d, x)
-			if xn == nil || xn.kind != .Element { continue }
+			if xn == nil || xn.kind != .Element do continue
 			if xn.name == "optgroup" { for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }; continue }
-			if xn.name != "option" { continue }
+			if xn.name != "option" do continue
 			s := strings.trim_space(dom.text_content(d, x))
 			if first == "" { first = s }
 			if _, sel := dom.get_attribute(d, x, "selected"); sel && label == "" { label = s }
@@ -965,7 +964,7 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 		radius := min(w, h) * 0.5
 		draw.rect(dc, r, draw.mix(col, {1, 1, 1, col.a}, METER_TRACK_MIX), radius)
 		part, shown := gauge_fraction(d, it.node, n.name)
-		if !shown || part <= 0 { break }
+		if !shown || part <= 0 do break
 		// from the start of its own lines: down or up in vertical text, by the direction
 		fill := r
 		if style.is_vertical_mode(cs.writing_mode) {
@@ -984,19 +983,19 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 gauge_fraction :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (part: f32, shown: bool) {
 	number :: proc(d: ^dom.Document, h: base.Handle, attr: string, otherwise: f64) -> (f64, bool) {
 		s, has := dom.get_attribute(d, h, attr)
-		if !has { return otherwise, false }
+		if !has do return otherwise, false
 		v, ok := forms.parse_float_lenient(s)
 		return ok ?v: otherwise, ok
 	}
 	value, has_value := number(d, h, "value", 0)
 	if name == "progress" {
-		if !has_value { return 0, false }
+		if !has_value do return 0, false
 		top, _ := number(d, h, "max", 1)
 		if top <= 0 { top = 1 }
 		return f32(clamp(value / top, 0, 1)), true
 	}
 	low, _ := number(d, h, "min", 0)
 	top, _ := number(d, h, "max", 1)
-	if top <= low { return 0, true }
+	if top <= low do return 0, true
 	return f32(clamp((value - low) / (top - low), 0, 1)), true
 }

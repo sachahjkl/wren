@@ -7,9 +7,9 @@
 // whatever a page that replaced JSON.stringify or console.log wrote instead) and goes into a reply of the protocol: a line
 // break or a second value in it would be a line or a value the client reads as the browser's.
 json_value_line :: proc(s: string) -> bool {
-	if s == "" || !utf8.is_valid_string(s) { return false }
+	if s == "" || !utf8.is_valid_string(s) do return false
 	i := 0
-	if !jv_value(s, &i, 0) { return false }
+	if !jv_value(s, &i, 0) do return false
 	return i == len(s)
 }
 
@@ -20,9 +20,9 @@ jv_spaces :: proc(s: string, i: ^int) { for i^ < len(s) && s[i^] == ' ' { i^ += 
 
 @(private = "file")
 jv_value :: proc(s: string, i: ^int, depth: int) -> bool {
-	if depth > JV_MAX_DEPTH { return false }
+	if depth > JV_MAX_DEPTH do return false
 	jv_spaces(s, i)
-	if i^ >= len(s) { return false }
+	if i^ >= len(s) do return false
 	switch c := s[i^]; c {
 	case '{':
 		i^ += 1
@@ -31,13 +31,13 @@ jv_value :: proc(s: string, i: ^int, depth: int) -> bool {
 
 		for {
 			jv_spaces(s, i)
-			if i^ >= len(s) || s[i^] != '"' || !jv_string(s, i) { return false }
+			if i^ >= len(s) || s[i^] != '"' || !jv_string(s, i) do return false
 			jv_spaces(s, i)
-			if i^ >= len(s) || s[i^] != ':' { return false }
+			if i^ >= len(s) || s[i^] != ':' do return false
 			i^ += 1
-			if !jv_value(s, i, depth + 1) { return false }
+			if !jv_value(s, i, depth + 1) do return false
 			jv_spaces(s, i)
-			if i^ >= len(s) { return false }
+			if i^ >= len(s) do return false
 			if s[i^] == ',' { i^ += 1; continue }
 			if s[i^] == '}' { i^ += 1; return true }
 			return false
@@ -48,9 +48,9 @@ jv_value :: proc(s: string, i: ^int, depth: int) -> bool {
 		if i^ < len(s) && s[i^] == ']' { i^ += 1; return true }
 
 		for {
-			if !jv_value(s, i, depth + 1) { return false }
+			if !jv_value(s, i, depth + 1) do return false
 			jv_spaces(s, i)
-			if i^ >= len(s) { return false }
+			if i^ >= len(s) do return false
 			if s[i^] == ',' { i^ += 1; continue }
 			if s[i^] == ']' { i^ += 1; return true }
 			return false
@@ -68,7 +68,7 @@ jv_value :: proc(s: string, i: ^int, depth: int) -> bool {
 
 @(private = "file")
 jv_word :: proc(s: string, i: ^int, word: string) -> bool {
-	if len(s) - i^ < len(word) || s[i^:i^ + len(word)] != word { return false }
+	if len(s) - i^ < len(word) || s[i^:i^ + len(word)] != word do return false
 	i^ += len(word)
 	return true
 }
@@ -84,11 +84,11 @@ jv_string :: proc(s: string, i: ^int) -> bool {
 		case c < 0x20: return false
 		case c == '\\':
 			i^ += 1
-			if i^ >= len(s) { return false }
+			if i^ >= len(s) do return false
 			switch s[i^] {
 			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't': i^ += 1
 			case 'u':
-				if len(s) - i^ < 5 { return false }
+				if len(s) - i^ < 5 do return false
 
 				for k in 1..=4 {
 					h := s[i^ + k]
@@ -115,16 +115,16 @@ jv_number :: proc(s: string, i: ^int) -> bool {
 		return n
 	}
 	if s[i^] == '-' { i^ += 1 }
-	if i^ >= len(s) { return false }
+	if i^ >= len(s) do return false
 	if s[i^] == '0' { i^ += 1 } else if digits(s, i) == 0 { return false }
 	if i^ < len(s) && s[i^] == '.' {
 		i^ += 1
-		if digits(s, i) == 0 { return false }
+		if digits(s, i) == 0 do return false
 	}
 	if i^ < len(s) && (s[i^] == 'e' || s[i^] == 'E') {
 		i^ += 1
 		if i^ < len(s) && (s[i^] == '+' || s[i^] == '-') { i^ += 1 }
-		if digits(s, i) == 0 { return false }
+		if digits(s, i) == 0 do return false
 	}
 	return true
 }

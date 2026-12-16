@@ -20,17 +20,17 @@ op_add :: proc(ctx: ^_Pkg_Context, a_in, b_in: Value) -> Value {
 	}
 	if a.tag == .object {
 		a = to_primitive(ctx, a)
-		if is_exception(a) { return EXCEPTION }
+		if is_exception(a) do return EXCEPTION
 	}
 	if b.tag == .object {
 		b = to_primitive(ctx, b)
-		if is_exception(b) { return EXCEPTION }
+		if is_exception(b) do return EXCEPTION
 	}
 	if a.tag == .string || b.tag == .string {
 		sa := to_str(ctx, a)
-		if sa == nil { return EXCEPTION }
+		if sa == nil do return EXCEPTION
 		sb := to_str(ctx, b)
-		if sb == nil { return EXCEPTION }
+		if sb == nil do return EXCEPTION
 		s := str_concat(rt, sa, sb)
 		if s == nil { return throw_range_error(ctx, "invalid string length") }
 		return mk_str(s)
@@ -40,9 +40,9 @@ op_add :: proc(ctx: ^_Pkg_Context, a_in, b_in: Value) -> Value {
 
 op_arith :: proc(ctx: ^_Pkg_Context, op: Arith_Op, a_in, b_in: Value) -> Value {
 	a := to_numeric(ctx, a_in)
-	if is_exception(a) { return EXCEPTION }
+	if is_exception(a) do return EXCEPTION
 	b := to_numeric(ctx, b_in)
-	if is_exception(b) { return EXCEPTION }
+	if is_exception(b) do return EXCEPTION
 	if a.tag == .bigint || b.tag == .bigint {
 		if a.tag != .bigint || b.tag != .bigint {
 			return throw_type_error(ctx, "cannot mix BigInt and other types, use explicit conversions")
@@ -68,18 +68,18 @@ op_arith :: proc(ctx: ^_Pkg_Context, op: Arith_Op, a_in, b_in: Value) -> Value {
 }
 
 js_fmod :: proc(x, y: f64) -> f64 {
-	if math.is_nan(x) || math.is_nan(y) || math.is_inf(x) || y == 0 { return NAN }
-	if math.is_inf(y) { return x }
-	if x == 0 { return x }
+	if math.is_nan(x) || math.is_nan(y) || math.is_inf(x) || y == 0 do return NAN
+	if math.is_inf(y) do return x
+	if x == 0 do return x
 	r := math.mod(x, y)
-	if r == 0 { return math.copy_sign(0, x) }
+	if r == 0 do return math.copy_sign(0, x)
 	return r
 }
 
 js_pow :: proc(x, y: f64) -> f64 {
-	if math.is_nan(y) { return NAN }
-	if y == 0 { return 1 }
-	if (x == 1 || x == -1) && math.is_inf(y) { return NAN }
+	if math.is_nan(y) do return NAN
+	if y == 0 do return 1
+	if (x == 1 || x == -1) && math.is_inf(y) do return NAN
 	return math.pow(x, y)
 }
 
@@ -89,11 +89,11 @@ Unary_Op :: enum u8 { neg, plus, inc, dec, not }
 op_unary :: proc(ctx: ^_Pkg_Context, op: Unary_Op, v: Value) -> Value {
 	if op == .plus {
 		d, ok := to_number(ctx, v)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		return mk_number(d)
 	}
 	n := to_numeric(ctx, v)
-	if is_exception(n) { return EXCEPTION }
+	if is_exception(n) do return EXCEPTION
 	if n.tag == .bigint {
 		rt := ctx.rt
 		_ctx_0 := context; _ctx_0.allocator = rt_allocator(rt); context = _ctx_0
@@ -129,9 +129,9 @@ Cmp_Op :: enum u8 { lt, lte, gt, gte }
 // Relational comparison; -1 on exception, else 0/1.
 op_compare :: #force_no_inline proc(ctx: ^_Pkg_Context, op: Cmp_Op, a_in, b_in: Value) -> int {
 	a := to_primitive(ctx, a_in, .number)
-	if is_exception(a) { return -1 }
+	if is_exception(a) do return -1
 	b := to_primitive(ctx, b_in, .number)
-	if is_exception(b) { return -1 }
+	if is_exception(b) do return -1
 	rt := ctx.rt
 	if a.tag == .string && b.tag == .string {
 		c := str_cmp(rt, as_str(a), as_str(b))
@@ -145,8 +145,8 @@ op_compare :: #force_no_inline proc(ctx: ^_Pkg_Context, op: Cmp_Op, a_in, b_in: 
 	if a.tag == .bigint || b.tag == .bigint {
 		// compare a BigInt with a BigInt, a Number or a numeric string
 		c, undefined_result := compare_with_bigint(ctx, a, b)
-		if c == -2 { return -1 }
-		if undefined_result { return 0 }
+		if c == -2 do return -1
+		if undefined_result do return 0
 		switch op {
 		case .lt: return c < 0 ?1: 0
 		case .lte: return c <= 0 ?1: 0
@@ -155,9 +155,9 @@ op_compare :: #force_no_inline proc(ctx: ^_Pkg_Context, op: Cmp_Op, a_in, b_in: 
 		}
 	}
 	x, ok := to_number(ctx, a)
-	if !ok { return -1 }
+	if !ok do return -1
 	y, ok2 := to_number(ctx, b)
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	switch op {
 	case .lt: return x < y ?1: 0
 	case .lte: return x <= y ?1: 0
@@ -176,22 +176,22 @@ compare_with_bigint :: proc(ctx: ^_Pkg_Context, a, b: Value) -> (int, bool) {
 	if a.tag == .bigint {
 		if b.tag == .string {
 			bv, ok := string_to_bigint(ctx, as_str(b))
-			if !ok { return 0, true }
+			if !ok do return 0, true
 			return bigint.cmp(as_big(a).val, as_big(bv).val), false
 		}
 		y, ok := to_number(ctx, b)
-		if !ok { return -2, false }
-		if math.is_nan(y) { return 0, true }
+		if !ok do return -2, false
+		if math.is_nan(y) do return 0, true
 		return bigint_cmp_f64(as_big(a), y), false
 	}
 	if a.tag == .string {
 		av, ok := string_to_bigint(ctx, as_str(a))
-		if !ok { return 0, true }
+		if !ok do return 0, true
 		return bigint.cmp(as_big(av).val, as_big(b).val), false
 	}
 	x, ok := to_number(ctx, a)
-	if !ok { return -2, false }
-	if math.is_nan(x) { return 0, true }
+	if !ok do return -2, false
+	if math.is_nan(x) do return 0, true
 	return -bigint_cmp_f64(as_big(b), x), false
 }
 
@@ -202,14 +202,14 @@ op_instanceof :: proc(ctx: ^_Pkg_Context, v: Value, target: Value) -> int {
 		return -1
 	}
 	h := get(ctx, target, well_known_atom(.has_instance))
-	if is_exception(h) { return -1 }
+	if is_exception(h) do return -1
 	if !is_nullish(h) {
 		if !is_callable(h) {
 			throw_type_error(ctx, "Symbol.hasInstance is not a function")
 			return -1
 		}
 		r := call(ctx, h, target, {v})
-		if is_exception(r) { return -1 }
+		if is_exception(r) do return -1
 		return to_boolean(r) ?1: 0
 	}
 	if !is_callable(target) {
@@ -220,14 +220,14 @@ op_instanceof :: proc(ctx: ^_Pkg_Context, v: Value, target: Value) -> int {
 }
 
 ordinary_has_instance :: proc(ctx: ^_Pkg_Context, c: Value, v: Value) -> int {
-	if !is_callable(c) { return 0 }
+	if !is_callable(c) do return 0
 	co := as_obj(c)
 	if co.class == .bound_function {
 		return op_instanceof(ctx, v, co.data.(^Bound_Data).target)
 	}
-	if v.tag != .object { return 0 }
+	if v.tag != .object do return 0
 	p := get(ctx, c, pa(.A_prototype))
-	if is_exception(p) { return -1 }
+	if is_exception(p) do return -1
 	if p.tag != .object {
 		throw_type_error(ctx, "'prototype' is not an object")
 		return -1
@@ -238,13 +238,13 @@ ordinary_has_instance :: proc(ctx: ^_Pkg_Context, c: Value, v: Value) -> int {
 
 	for {
 		pv := get_prototype_of(ctx, o)
-		if is_exception(pv) { return -1 }
-		if pv.tag != .object { return 0 }
+		if is_exception(pv) do return -1
+		if pv.tag != .object do return 0
 		po := as_obj(pv)
-		if po == proto { return 1 }
+		if po == proto do return 1
 		o      = po
 		count += 1
-		if count & 0xffff == 0 && poll_interrupt(ctx) { return -1 }
+		if count & 0xffff == 0 && poll_interrupt(ctx) do return -1
 	}
 }
 
@@ -345,25 +345,24 @@ string_to_bigint :: proc(ctx: ^_Pkg_Context, s: ^JS_String) -> (Value, bool) {
 	}
 
 	v, ok := bigint.from_string(body, radix)
-	if !ok { return UNDEFINED, false }
+	if !ok do return UNDEFINED, false
 	return mk_big(bigint_new(rt, v)), true
 }
 
 // Compare a BigInt with a (non-NaN) Number: sign of (a - d).
 bigint_cmp_f64 :: proc(a: ^JS_BigInt, d: f64) -> int {
-	if math.is_inf(d) { return d > 0 ? - 1: 1 }
+	if math.is_inf(d) do return d > 0 ? - 1: 1
 	fl := math.floor(d)
 	bf := bigint.from_f64(fl)
 	defer bigint.destroy(&bf)
-	c := bigint.cmp(a.val, bf)
-	if c != 0 { return c }
+	bigint.cmp(a.val, bf) or_return
 	return fl == d ?0: -1
 }
 
 // ToBigInt.
 to_bigint :: proc(ctx: ^_Pkg_Context, v: Value) -> Value {
 	p := to_primitive(ctx, v, .number)
-	if is_exception(p) { return EXCEPTION }
+	if is_exception(p) do return EXCEPTION
 	#partial switch p.tag {
 	case .bigint:
 		return p

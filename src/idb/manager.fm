@@ -1,6 +1,5 @@
 #module idb
 
-#import "base:runtime"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
@@ -230,7 +229,7 @@ Stats :: struct {
 manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submit_Proc, submit_user: rawptr, now_ms: proc() -> f64, allocator: Allocator = {}) {
 	alloc := allocator
 	if alloc.procedure == nil { alloc = base.process_allocator() }
-	m^ = {settings = settings, submit = submit, submit_user = submit_user, allocator = alloc, now_ms = now_ms}
+	m^ = {.settings, .submit, .submit_user, allocator = alloc, .now_ms}
 	_ctx_0 := context; _ctx_0.allocator = alloc; context = _ctx_0
 	m.dir     = (strings.clone(dir, context.allocator) or_else "") if dir != "" else ""
 	m.origins = collections.map_make(string, ^Origin, 0, context.allocator)
@@ -269,7 +268,7 @@ manager_set_post :: proc(m: ^Manager, post: Post_Proc, user: rawptr) {
 manager_usage :: proc(m: ^Manager, key: string) -> (bytes: i64, dbs: int, loaded: bool) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	o, ok := collections.get(&m.origins, key)
-	if !ok || o.state != .Ready { return 0, 0, false }
+	if !ok || o.state != .Ready do return 0, 0, false
 	return o.data.bytes, o.data.dbs.count, true
 }
 
@@ -593,12 +592,12 @@ db_state_free :: proc(ds: ^Db_State) {
 manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	if m.now_ms == nil || m.dir == "" { return m.origins.count }
+	if m.now_ms == nil || m.dir == "" do return m.origins.count
 	now    := m.now_ms()
 	doomed := collections.array_make(string, 0, context.temp_allocator)
 
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; o := _me0.value;
-		if o.state != .Ready { continue }
+		if o.state != .Ready do continue
 		origin_sync_maybe(m, o, now)
 		evict_stores(m, o, now)
 		if o.clients > 0 || o.writing || o.wq.count > 0 || o.dirty_txs > 0 || o.ck_busy || o.loads > 0 || o.compaction != nil || o.sync_busy { continue }
@@ -606,7 +605,7 @@ manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 
 		for _me1 in o.dbs.entries { if _me1.state != .Occupied do continue; ds := _me1.value; if ds.conns.count > 0 || ds.queue.count > 0 || ds.active != nil || ds.txs.count > 0 { busy = true } }
 
-		if busy { continue }
+		if busy do continue
 		if o.idle_since == 0 { o.idle_since = now; continue }
 		if now - o.idle_since >= m.settings.idle_unload_ms {
 			if origin_checkpoint_due(m, o, true) {
@@ -695,14 +694,14 @@ request_free :: proc(r: ^Request) {
 // Runs requests of the database while none is active.
 @(private)
 db_pump :: proc(o: ^Origin, ds: ^Db_State) {
-	if o.state != .Ready { return }
+	if o.state != .Ready do return
 
 	for {
 		if ds.active != nil {
 			check_active(o, ds)
-			if ds.active != nil { return }
+			if ds.active != nil do return
 		}
-		if ds.queue.count == 0 { return }
+		if ds.queue.count == 0 do return
 		req := ds.queue.data[0]
 		collections.ordered_remove(&ds.queue, 0)
 		if req.client == nil || req.client.dead { request_free(req); continue }
@@ -718,7 +717,7 @@ db_pump :: proc(o: ^Origin, ds: ^Db_State) {
 // waiting for IndexedDB is not idle (test tools use this to tell it from one with nothing left to do).
 client_busy :: proc(c: ^Client) -> bool {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
-	if c.head < c.queue.count { return true }
+	if c.head < c.queue.count do return true
 	o, ok := collections.get(&c.m.origins, c.origin)
 	return ok && (o.state == .Loading || o.writing || o.wq.count > 0 || o.loads > 0 || o.flush_posted)
 }

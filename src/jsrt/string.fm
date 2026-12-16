@@ -8,7 +8,6 @@
 // needed. Short concatenations are copied flat right away (a rope node is not worth it below ~64
 // units). Interned strings (atoms) remember their atom so `obj[str]` does not rehash.
 
-#import "base:runtime"
 #import "std:text/utf8"
 #import "std:collections"
 #import "std:memory"
@@ -52,7 +51,7 @@ str_tail :: #force_inline proc "contextless" (s: ^JS_String) -> ^String_Tail {
 // A cell for a rope or a buffered string (units elsewhere).
 str_alloc_tail :: proc(rt: ^Runtime, len: int, wide: bool) -> ^JS_String {
 	s        := cell_new(rt, JS_String, .string, size_of(String_Tail))
-	s.gc     |= ((u8(STR_TAIL) & 3) << 6)
+	s.gc     |= ((STR_TAIL & 3) << 6)
 	s.len     = u32(len)
 	s.is_wide = wide
 	return s
@@ -84,8 +83,8 @@ str_finalize :: proc(rt: ^Runtime, s: ^JS_String) {
 string_finalize :: str_finalize
 
 str_from_latin1 :: proc(rt: ^Runtime, b: []u8) -> ^JS_String {
-	if len(b) == 0 { return rt.empty_string }
-	if len(b) == 1 && rt.char_strings[b[0]] != nil { return rt.char_strings[b[0]] }
+	if len(b) == 0 do return rt.empty_string
+	if len(b) == 1 && rt.char_strings[b[0]] != nil do return rt.char_strings[b[0]]
 	s := str_alloc(rt, len(b), false)
 	copy(str_u8(s)[:len(b)], b)
 	return s
@@ -93,9 +92,9 @@ str_from_latin1 :: proc(rt: ^Runtime, b: []u8) -> ^JS_String {
 
 // Build from UTF-16 units, narrowing to Latin-1 when possible.
 str_from_u16 :: proc(rt: ^Runtime, u: []u16) -> ^JS_String {
-	if len(u) == 0 { return rt.empty_string }
+	if len(u) == 0 do return rt.empty_string
 	if units_fit_latin1(u) {
-		if len(u) == 1 && rt.char_strings[u[0]] != nil { return rt.char_strings[u[0]] }
+		if len(u) == 1 && rt.char_strings[u[0]] != nil do return rt.char_strings[u[0]]
 		s := str_alloc(rt, len(u), false)
 		narrow_u16(str_u8(s), u)
 		return s
@@ -106,7 +105,7 @@ str_from_u16 :: proc(rt: ^Runtime, u: []u16) -> ^JS_String {
 }
 
 str_from_utf8 :: proc(rt: ^Runtime, src: string) -> ^JS_String {
-	if len(src) == 0 { return rt.empty_string }
+	if len(src) == 0 do return rt.empty_string
 	// (most text is ASCII: its prefix is found 16 bytes at a time, and copied as it is)
 	head := ascii_prefix(transmute([]u8) src)
 	if head == len(src) { return str_from_latin1(rt, transmute([]u8) src) }
@@ -152,17 +151,17 @@ str_from_utf8 :: proc(rt: ^Runtime, src: string) -> ^JS_String {
 }
 
 str_from_code_unit :: proc(rt: ^Runtime, c: u16) -> ^JS_String {
-	if c < 256 { return rt.char_strings[c] }
+	if c < 256 do return rt.char_strings[c]
 	s := str_alloc(rt, 1, true)
 	str_u16(s)[0] = c
 	return s
 }
 
 str_from_code_point :: proc(rt: ^Runtime, cp: u32) -> ^JS_String {
-	if cp < 0x10000 { return str_from_code_unit(rt, u16(cp)) }
+	if cp < 0x10000 do return str_from_code_unit(rt, u16(cp))
 	v := cp - 0x10000
 	u := [2]u16 {u16(0xd800 + (v >> 10)), u16(0xdc00 + (v & 0x3ff))}
-	return str_from_u16(rt, u[:])
+	return str_from_u16(rt, u)
 }
 
 // --- flattening ---
@@ -173,7 +172,7 @@ str_flat :: #force_inline proc(rt: ^Runtime, s: ^JS_String) -> ^JS_String {
 }
 
 str_flatten :: proc(rt: ^Runtime, s: ^JS_String) {
-	if !s.is_rope { return }
+	if !s.is_rope do return
 	n    := int(s.len)
 	wide := s.is_wide
 	buf  := mem_alloc(rt, wide ?n * 2: n)
@@ -213,7 +212,7 @@ str_flatten :: proc(rt: ^Runtime, s: ^JS_String) {
 
 // The code unit at index i (s must be flat).
 str_at :: #force_inline proc "contextless" (s: ^JS_String, i: int) -> u16 {
-	if s.is_wide { return str_u16(s)[i] }
+	if s.is_wide do return str_u16(s)[i]
 	return u16(str_u8(s)[i])
 }
 
@@ -253,10 +252,10 @@ str_copy_units :: proc(rt: ^Runtime, dst: rawptr, wide: bool, at: int, src: ^JS_
 
 // a ++ b. Returns nil when the result would exceed the maximum string length (caller throws).
 str_concat :: proc(rt: ^Runtime, a, b: ^JS_String) -> ^JS_String {
-	if a.len == 0 { return b }
-	if b.len == 0 { return a }
+	if a.len == 0 do return b
+	if b.len == 0 do return a
 	total := int(a.len) + int(b.len)
-	if total > STRING_LEN_MAX { return nil }
+	if total > STRING_LEN_MAX do return nil
 	wide := a.is_wide || b.is_wide
 	if total < ROPE_MIN_LEN {
 		// a number's string and a constant (`t.toString() + ":true"` for each element of a list: 2.4 million strings a load of
@@ -265,7 +264,7 @@ str_concat :: proc(rt: ^Runtime, a, b: ^JS_String) -> ^JS_String {
 		// (a constant of the code is an interned string: pinned when predefined, else it has its atom)
 		if (u8((a.gc >> 6) & 3) | u8((b.gc >> 6) & 3)) & STR_NUMBER != 0 && ((((a.gc >> 4) & 1) != 0) || a.atom != 0 || u8((a.gc >> 6) & 3) & STR_NUMBER != 0) && ((((b.gc >> 4) & 1) != 0) || b.atom != 0 || u8((b.gc >> 6) & 3) & STR_NUMBER != 0) {
 			kept = &rt.concat_strings[((uintptr(a) >> POOL_GRAIN_SHIFT) ~ (uintptr(b) >> (POOL_GRAIN_SHIFT + 2))) & (CONCAT_STRINGS - 1)]
-			if kept.a == a && kept.b == b { return kept.s }
+			if kept.a == a && kept.b == b do return kept.s
 		}
 		fa := str_flat(rt, a)
 		fb := str_flat(rt, b)
@@ -319,8 +318,8 @@ str_concat :: proc(rt: ^Runtime, a, b: ^JS_String) -> ^JS_String {
 
 // Substring [start, end) of s.
 str_sub :: proc(rt: ^Runtime, s: ^JS_String, start, end: int) -> ^JS_String {
-	if start >= end { return rt.empty_string }
-	if start == 0 && end == int(s.len) { return s }
+	if start >= end do return rt.empty_string
+	if start == 0 && end == int(s.len) do return s
 	f := str_flat(rt, s)
 	n := end - start
 	// A long part of a string shares its units (a cell of a header and a tail, whatever its length), unless it is small
@@ -331,7 +330,7 @@ str_sub :: proc(rt: ^Runtime, s: ^JS_String, start, end: int) -> ^JS_String {
 	if f.is_wide {
 		return str_from_u16(rt, str_u16(f)[start:end])
 	}
-	if n == 1 { return rt.char_strings[str_u8(f)[start]] }
+	if n == 1 do return rt.char_strings[str_u8(f)[start]]
 	r := str_alloc(rt, n, false)
 	copy(str_u8(r)[:n], str_u8(f)[start:end])
 	return r
@@ -356,7 +355,7 @@ str_slice :: proc(rt: ^Runtime, f: ^JS_String, start, n: int) -> ^JS_String {
 // --- comparison and hashing ---
 
 str_hash :: proc(rt: ^Runtime, s: ^JS_String) -> u32 {
-	if s.hash != 0 { return s.hash }
+	if s.hash != 0 do return s.hash
 	f     := str_flat(rt, s)
 	h: u32 = 2166136261
 	n     := int(f.len)
@@ -375,13 +374,13 @@ str_hash :: proc(rt: ^Runtime, s: ^JS_String) -> u32 {
 }
 
 str_eq :: proc(rt: ^Runtime, a, b: ^JS_String) -> bool {
-	if a == b { return true }
-	if a.len != b.len { return false }
-	if a.atom != 0 && b.atom != 0 { return a.atom == b.atom }
+	if a == b do return true
+	if a.len != b.len do return false
+	if a.atom != 0 && b.atom != 0 do return a.atom == b.atom
 	fa := str_flat(rt, a)
 	fb := str_flat(rt, b)
 	n  := int(a.len)
-	if fa.data == fb.data { return true } // (two strings over the same units: appends of one buffer, slices)
+	if fa.data == fb.data do return true // (two strings over the same units: appends of one buffer, slices)
 	return str_mismatch(fa, fb, n) == n
 }
 
@@ -406,10 +405,10 @@ str_cmp :: proc(rt: ^Runtime, a, b: ^JS_String) -> int {
 
 // Does the flat string equal the ASCII literal?
 str_eq_ascii :: proc(rt: ^Runtime, s: ^JS_String, lit: string) -> bool {
-	if int(s.len) != len(lit) { return false }
+	if int(s.len) != len(lit) do return false
 	f := str_flat(rt, s)
 
-	for i in 0..<len(lit) { if str_at(f, i) != u16(lit[i]) { return false } }
+	for i in 0..<len(lit) { if str_at(f, i) != u16(lit[i]) do return false }
 
 	return true
 }
@@ -419,7 +418,7 @@ str_eq_ascii :: proc(rt: ^Runtime, s: ^JS_String, lit: string) -> bool {
 str_to_utf8 :: proc(rt: ^Runtime, s: ^JS_String, allocator: Allocator, wtf8: bool = false) -> string {
 	f   := str_flat(rt, s)
 	n   := int(f.len)
-	out := collections.array_make(u8, int(n), allocator)
+	out := collections.array_make(u8, n, allocator)
 	i   := 0
 
 	for i < n {
@@ -479,7 +478,7 @@ String_Builder :: struct {
 
 sb_init :: proc(rt: ^Runtime, cap: int = 16) -> String_Builder {
 	a  := rt_allocator(rt)
-	sb := String_Builder {rt = rt, b8 = collections.array_make(u8, 0, a), b16 = collections.array_make(u16, 0, a)}
+	sb := String_Builder {.rt, b8 = collections.array_make(u8, 0, a), b16 = collections.array_make(u16, 0, a)}
 	if cap > 0 { sb_grow(&sb, cap) } // (a large first room, `repeat`'s, is checked as any growth)
 	return sb
 }
@@ -492,10 +491,10 @@ sb_destroy :: proc(sb: ^String_Builder) {
 // Room for `need` units in the active buffer, growing it by doubling. false: refused (sb.oom), nothing changed.
 @(private = "file")
 sb_grow :: proc(sb: ^String_Builder, need: int) -> bool {
-	if sb.oom { return false }
+	if sb.oom do return false
 	w   := sb.wide ?2: 1
 	old := sb.wide ?sb.b16.capacity: sb.b8.capacity
-	if need <= old { return true }
+	if need <= old do return true
 	new_cap := max(need, min(old * 2, STRING_LEN_MAX), 16)
 	if !mem_may_grow(sb.rt, i64(new_cap) * i64(w)) {
 		// (the room to grow is what goes over: exactly what is asked may still fit)
@@ -523,7 +522,7 @@ sb_refuse :: proc(sb: ^String_Builder) {
 // Room for `n` more units: false when the builder refused them (nothing is to be appended).
 @(private = "file")
 sb_room :: #force_inline proc(sb: ^String_Builder, n: int) -> bool {
-	if sb.overflow { return false }
+	if sb.overflow do return false
 	if sb.len + n > STRING_LEN_MAX { sb.overflow = true; return false }
 	have := sb.wide ?sb.b16.capacity - sb.b16.count: sb.b8.capacity - sb.b8.count
 	return n <= have || sb_grow(sb, sb.len + n)
@@ -531,7 +530,7 @@ sb_room :: #force_inline proc(sb: ^String_Builder, n: int) -> bool {
 
 @(private = "file")
 sb_widen :: proc(sb: ^String_Builder) {
-	if sb.overflow { return }
+	if sb.overflow do return
 	n      := sb.b8.count
 	sb.wide = true
 	if !sb_grow(sb, n + SB_WIDEN_SLACK) {
@@ -549,9 +548,9 @@ sb_widen :: proc(sb: ^String_Builder) {
 sb_unit :: proc(sb: ^String_Builder, c: u16) {
 	if c > 0xff && !sb.wide {
 		sb_widen(sb)
-		if !sb.wide { return }
+		if !sb.wide do return
 	}
-	if !sb_room(sb, 1) { return }
+	if !sb_room(sb, 1) do return
 	sb.len += 1
 	if sb.wide {
 		list_push(&sb.b16, c) // (sb_room made the room)
@@ -568,7 +567,7 @@ sb_code_point :: proc(sb: ^String_Builder, cp: u32) {
 }
 
 sb_ascii :: proc(sb: ^String_Builder, s: string) {
-	if !sb_room(sb, len(s)) { return }
+	if !sb_room(sb, len(s)) do return
 	sb.len += len(s)
 	if sb.wide {
 		for i in 0..<len(s) { list_push(&sb.b16, u16(s[i])) }
@@ -589,13 +588,13 @@ sb_str :: proc(sb: ^String_Builder, s: ^JS_String) {
 sb_str_range :: proc(sb: ^String_Builder, s: ^JS_String, start, end: int) {
 	f := str_flat(sb.rt, s)
 	n := end - start
-	if n <= 0 { return }
-	if sb.overflow { return }
+	if n <= 0 do return
+	if sb.overflow do return
 	if sb.len + n > STRING_LEN_MAX { sb.overflow = true; return }
 	if f.is_wide && !sb.wide {
 		// (a 16-bit string's slice may hold only Latin-1: the builder stays narrow until a unit needs it)
 		if units_fit_latin1(str_u16(f)[start:end]) {
-			if !sb_room(sb, n) { return }
+			if !sb_room(sb, n) do return
 			at := sb.b8.count
 			_   = collections.resize(&sb.b8, at + n)
 			narrow_u16(sb.b8.data[at:], str_u16(f)[start:end])
@@ -603,9 +602,9 @@ sb_str_range :: proc(sb: ^String_Builder, s: ^JS_String, start, end: int) {
 			return
 		}
 		sb_widen(sb)
-		if !sb.wide { return }
+		if !sb.wide do return
 	}
-	if !sb_room(sb, n) { return }
+	if !sb_room(sb, n) do return
 	sb.len += n
 	if sb.wide {
 		at := sb.b16.count
@@ -622,7 +621,7 @@ sb_str_range :: proc(sb: ^String_Builder, s: ^JS_String, start, end: int) {
 
 // Back to `mark` units (a mark of sb.len taken before): what was appended since goes. The builder stays 16-bit if it became so.
 sb_truncate :: proc(sb: ^String_Builder, mark: int) {
-	if mark >= sb.len { return }
+	if mark >= sb.len do return
 	sb.len = mark
 	if sb.wide { _ = collections.resize(&sb.b16, mark) } else { _ = collections.resize(&sb.b8, mark) }
 }

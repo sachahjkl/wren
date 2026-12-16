@@ -46,7 +46,7 @@ page_login_left :: proc(p: ^Page) {
 	pf := p.formctl
 	if pf == nil || pf.model == nil || pf.model.typed_password == base.NIL_HANDLE { return }
 	username, password, ok := forms.unsent_login(pf.model)
-	if !ok || pf.embedder.login_left == nil { return }
+	if !ok || pf.embedder.login_left == nil do return
 	pf.embedder.login_left(pf.embedder.user, p, username, password)
 }
 
@@ -55,10 +55,10 @@ page_login_left :: proc(p: ^Page) {
 @(private)
 page_login_left_soon :: proc(p: ^Page) {
 	pf := p.formctl
-	if pf == nil || pf.left_timer != base.NIL_HANDLE { return }
+	if pf == nil || pf.left_timer != base.NIL_HANDLE do return
 	pf.left_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			p := (^Page)(data)
-			if p.closed || p.formctl == nil { return }
+			if p.closed || p.formctl == nil do return
 			pf := p.formctl
 			pf.left_timer = base.NIL_HANDLE
 			h := pf.model.typed_password
@@ -105,7 +105,7 @@ forms_attach :: proc(p: ^Page) {
 			user = p,
 			dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool {
 				p := (^Page)(user)
-				if p.closed { return true }
+				if p.closed do return true
 				return dispatch_event(p, target, ev)
 			},
 			document_url      = proc(user: rawptr) -> string { return (^Page)(user).env.location.href },
@@ -136,7 +136,7 @@ forms_attach :: proc(p: ^Page) {
 			follow_link = proc(user: rawptr, link: base.Handle) { navigation_follow_script_link((^Page)(user), link) },
 			submitting = proc(user: rawptr, form: base.Handle) {
 				p := (^Page)(user)
-				if p.closed || p.formctl == nil { return }
+				if p.closed || p.formctl == nil do return
 				if e := p.formctl.embedder; e.submitting != nil { e.submitting(e.user, p, form) }
 			},
 		})
@@ -146,7 +146,7 @@ forms_attach :: proc(p: ^Page) {
 @(private)
 forms_detach :: proc(p: ^Page) {
 	pf := p.formctl
-	if pf == nil { return }
+	if pf == nil do return
 	page_login_left(p) // (a tab closed: no unload ran before)
 
 	for e in collections.array_to_slice(&pf.pending) { forms.submission_destroy(e.s) }
@@ -168,7 +168,7 @@ forms_plan_navigation :: proc(user: rawptr, s: ^forms.Submission) {
 		forms.submission_destroy(pf.pending.data[i].s)
 		collections.ordered_remove(&pf.pending, i)
 	}
-	collections.array_append(&pf.pending, Planned_Navigation {s = s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
+	collections.array_append(&pf.pending, Planned_Navigation {.s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
 	forms_navigation_soon(p)
 }
 
@@ -178,7 +178,7 @@ planned_for :: proc(pf: ^Page_Forms, target: string) -> int {
 	key :: proc(target: string) -> string { t := strings.trim_space(target); return base.ascii_equal_fold(t, "_self") ?"": t }
 	k := key(target)
 
-	for e, i in collections.array_to_slice(&pf.pending) { if key(e.s.target) == k { return i } }
+	for e, i in collections.array_to_slice(&pf.pending) { if key(e.s.target) == k do return i }
 
 	return -1
 }
@@ -218,14 +218,14 @@ forms_navigation_soon :: proc(p: ^Page) {
 					collections.ordered_remove(&pf.pending, waiting)
 					auxiliary_open(p, s.url, target, feat)
 					forms.submission_destroy(s)
-					if p.closed { return }
+					if p.closed do return
 					continue
 				}
 				if n != nil && n.parent != nil && !s.mailto {
 					collections.ordered_remove(&pf.pending, waiting)
 					forms_navigate_frame(p, n, s, e.replace)
 					forms.submission_destroy(s)
-					if p.closed { return }
+					if p.closed do return
 					continue
 				}
 				if pf.embedder.navigate == nil { waiting += 1; continue }
@@ -271,14 +271,14 @@ forms_navigate_frame :: proc(p: ^Page, n: ^Navigable, s: ^forms.Submission, repl
 forms_plan_picker :: proc(p: ^Page, input: base.Handle, color: bool) {
 	pf := p.formctl
 	pf.picker, pf.picker_color = input, color
-	if pf.picker_timer != base.NIL_HANDLE { return }
+	if pf.picker_timer != base.NIL_HANDLE do return
 	pf.picker_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			p  := (^Page)(data)
 			pf := p.formctl
 			pf.picker_timer = base.NIL_HANDLE
 			input    := pf.picker
 			pf.picker = base.NIL_HANDLE
-			if dom.get(p.doc, input) == nil { return }
+			if dom.get(p.doc, input) == nil do return
 			if pf.picker_color {
 				if pf.embedder.pick_color != nil { pf.embedder.pick_color(pf.embedder.user, p, input) }
 			} else if pf.embedder.pick_files != nil {
@@ -293,7 +293,7 @@ forms_plan_picker :: proc(p: ^Page, input: base.Handle, color: bool) {
 @(private)
 forms_style_settle :: proc(user: rawptr) {
 	p := (^Page)(user)
-	if p.formctl == nil { return }
+	if p.formctl == nil do return
 	it: u32
 
 	for h, n in base.pool_next(&p.doc.nodes, &it) { // every node, shadow trees' too: the threads style them
@@ -307,15 +307,15 @@ forms_style_settle :: proc(user: rawptr) {
 @(private)
 forms_style_query :: proc(user: rawptr, el: base.Handle, q: style.Control_Query) -> (answer: bool, known: bool) {
 	p := (^Page)(user)
-	if p.formctl == nil { return false, false }
+	if p.formctl == nil do return false, false
 	f := p.formctl.model
 	n := dom.get(p.doc, el)
-	if n == nil || n.kind != .Element { return false, false }
-	if q == .Popover_Open { return popover_showing(p, el), true } // (popover.odin)
-	if q == .Modal { return dialog_is_modal(p, el), true } // (dialog_modal.odin)
+	if n == nil || n.kind != .Element do return false, false
+	if q == .Popover_Open do return popover_showing(p, el), true // (popover.odin)
+	if q == .Modal do return dialog_is_modal(p, el), true // (dialog_modal.odin)
 	if q == .Modal_Active { return dialog_top_modal(p) != base.NIL_HANDLE, true }
 	k := forms.kind(f, el)
-	if k == .None && n.name != "progress" { return false, false }
+	if k == .None && n.name != "progress" do return false, false
 	switch q {
 	case .Popover_Open, .Modal, .Modal_Active: return false, false
 	case .Checked: return forms.matches_checked(f, el), true
@@ -330,15 +330,15 @@ forms_style_query :: proc(user: rawptr, el: base.Handle, q: style.Control_Query)
 	case .Placeholder_Shown: return forms.placeholder_shown(f, el), true
 	case .Valid, .Invalid:
 		v, applies := forms.matches_valid(f, el)
-		if !applies { return false, true }
+		if !applies do return false, true
 		return q == .Valid ?v: !v, true
 	case .User_Valid, .User_Invalid:
 		v, applies := forms.matches_user_valid(f, el)
-		if !applies { return false, true }
+		if !applies do return false, true
 		return q == .User_Valid ?v: !v, true
 	case .In_Range, .Out_Of_Range:
 		v, applies := forms.matches_in_range(f, el)
-		if !applies { return false, true }
+		if !applies do return false, true
 		return q == .In_Range ?v: !v, true
 	}
 	return false, false
@@ -379,23 +379,23 @@ has_attr :: proc(c: ^Call, el: Api_Element, name: string) -> bool {
 
 forms_value :: proc(c: ^Call, control: Api_Element) -> string { return forms.value(F(c), H(control.handle)) }
 
-forms_setValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_value(F(c), H(control.handle), value)) }
+api_host_forms_set_value :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_value(F(c), H(control.handle), value)) }
 
-forms_defaultValue :: proc(c: ^Call, control: Api_Element) -> string { return forms.default_value(F(c), H(control.handle)) }
+api_host_forms_default_value :: proc(c: ^Call, control: Api_Element) -> string { return forms.default_value(F(c), H(control.handle)) }
 
-forms_setDefaultValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_default_value(F(c), H(control.handle), value)) }
+api_host_forms_set_default_value :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_default_value(F(c), H(control.handle), value)) }
 
 forms_checked :: proc(c: ^Call, control: Api_Element) -> bool { return forms.checked(F(c), H(control.handle)) }
 
-forms_setChecked :: proc(c: ^Call, control: Api_Element, checked: bool) -> Api_Error { return E(c, forms.set_checked(F(c), H(control.handle), checked)) }
+api_host_forms_set_checked :: proc(c: ^Call, control: Api_Element, checked: bool) -> Api_Error { return E(c, forms.set_checked(F(c), H(control.handle), checked)) }
 
-forms_defaultChecked :: proc(c: ^Call, control: Api_Element) -> bool { return forms.default_checked(F(c), H(control.handle)) }
+api_host_forms_default_checked :: proc(c: ^Call, control: Api_Element) -> bool { return forms.default_checked(F(c), H(control.handle)) }
 
-forms_setDefaultChecked :: proc(c: ^Call, control: Api_Element, checked: bool) { forms.set_default_checked(F(c), H(control.handle), checked) }
+api_host_forms_set_default_checked :: proc(c: ^Call, control: Api_Element, checked: bool) { forms.set_default_checked(F(c), H(control.handle), checked) }
 
 forms_indeterminate :: proc(c: ^Call, control: Api_Element) -> bool { return forms.indeterminate(F(c), H(control.handle)) }
 
-forms_setIndeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool) { forms.set_indeterminate(F(c), H(control.handle), indeterminate) }
+api_host_forms_set_indeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool) { forms.set_indeterminate(F(c), H(control.handle), indeterminate) }
 
 forms_type :: proc(c: ^Call, control: Api_Element) -> string { return forms.type_name(F(c), H(control.handle)) }
 
@@ -408,27 +408,27 @@ forms_form :: proc(c: ^Call, control: Api_Element) -> u64 { return u64(forms.for
 
 forms_disabled :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "disabled") }
 
-forms_setDisabled :: proc(c: ^Call, control: Api_Element, disabled: bool) { bool_attr(c, control, "disabled", disabled) }
+api_host_forms_set_disabled :: proc(c: ^Call, control: Api_Element, disabled: bool) { bool_attr(c, control, "disabled", disabled) }
 
-forms_readOnly :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "readonly") }
+api_host_forms_read_only :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "readonly") }
 
-forms_setReadOnly :: proc(c: ^Call, control: Api_Element, read_only: bool) { bool_attr(c, control, "readonly", read_only) }
+api_host_forms_set_read_only :: proc(c: ^Call, control: Api_Element, read_only: bool) { bool_attr(c, control, "readonly", read_only) }
 
 forms_required :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "required") }
 
-forms_setRequired :: proc(c: ^Call, control: Api_Element, required: bool) { bool_attr(c, control, "required", required) }
+api_host_forms_set_required :: proc(c: ^Call, control: Api_Element, required: bool) { bool_attr(c, control, "required", required) }
 
-forms_willValidate :: proc(c: ^Call, control: Api_Element) -> bool { return forms.will_validate(F(c), H(control.handle)) }
+api_host_forms_will_validate :: proc(c: ^Call, control: Api_Element) -> bool { return forms.will_validate(F(c), H(control.handle)) }
 
 forms_validity :: proc(c: ^Call, control: Api_Element) -> Api_ValidityState { return transmute(Api_ValidityState) u32(transmute(u32) forms.validity(F(c), H(control.handle))) }
 
-forms_validationMessage :: proc(c: ^Call, control: Api_Element) -> string { return forms.validation_message(F(c), H(control.handle)) }
+api_host_forms_validation_message :: proc(c: ^Call, control: Api_Element) -> string { return forms.validation_message(F(c), H(control.handle)) }
 
-forms_setCustomValidity :: proc(c: ^Call, control: Api_Element, message: string) { forms.set_custom_validity(F(c), H(control.handle), message) }
+api_host_forms_set_custom_validity :: proc(c: ^Call, control: Api_Element, message: string) { forms.set_custom_validity(F(c), H(control.handle), message) }
 
-forms_checkValidity :: proc(c: ^Call, control: Api_Element) -> bool { return forms.check_validity(F(c), H(control.handle)) }
+api_host_forms_check_validity :: proc(c: ^Call, control: Api_Element) -> bool { return forms.check_validity(F(c), H(control.handle)) }
 
-forms_reportValidity :: proc(c: ^Call, control: Api_Element) -> bool {
+api_host_forms_report_validity :: proc(c: ^Call, control: Api_Element) -> bool {
 	ok := forms.report_validity(F(c), H(control.handle))
 	forms_repaint(c.page)
 	return ok
@@ -436,19 +436,19 @@ forms_reportValidity :: proc(c: ^Call, control: Api_Element) -> bool {
 
 forms_select :: proc(c: ^Call, control: Api_Element) -> Api_Error { return E(c, forms.select_text(F(c), H(control.handle))) }
 
-forms_selectionStart :: proc(c: ^Call, control: Api_Element) -> i32 {
+api_host_forms_selection_start :: proc(c: ^Call, control: Api_Element) -> i32 {
 	s, _, _, ok := forms.selection_utf16(F(c), H(control.handle))
 	return ok ?i32(s): -1
 }
 
-forms_selectionEnd :: proc(c: ^Call, control: Api_Element) -> i32 {
+api_host_forms_selection_end :: proc(c: ^Call, control: Api_Element) -> i32 {
 	_, e, _, ok := forms.selection_utf16(F(c), H(control.handle))
 	return ok ?i32(e): -1
 }
 
-forms_selectionDirection :: proc(c: ^Call, control: Api_Element) -> (string, Api_Error) {
+api_host_forms_selection_direction :: proc(c: ^Call, control: Api_Element) -> (string, Api_Error) {
 	_, _, d, ok := forms.selection_utf16(F(c), H(control.handle))
-	if !ok { return "", E(c, .Invalid_State) }
+	if !ok do return "", E(c, .Invalid_State)
 	switch d {
 	case .Forward: return "forward", .None
 	case .Backward: return "backward", .None
@@ -457,7 +457,7 @@ forms_selectionDirection :: proc(c: ^Call, control: Api_Element) -> (string, Api
 	return "none", .None
 }
 
-forms_setSelectionRange :: proc(c: ^Call, control: Api_Element, start, end: i32, direction: Api_SelectionDirection) -> Api_Error {
+api_host_forms_set_selection_range :: proc(c: ^Call, control: Api_Element, start, end: i32, direction: Api_SelectionDirection) -> Api_Error {
 	d := forms.Direction.None
 	switch direction {
 	case .None:
@@ -468,7 +468,7 @@ forms_setSelectionRange :: proc(c: ^Call, control: Api_Element, start, end: i32,
 }
 
 // start / end < 0: the selection.
-forms_setRangeText :: proc(c: ^Call, control: Api_Element, text: string, start, end: i32, mode: Api_SelectionMode) -> Api_Error {
+api_host_forms_set_range_text :: proc(c: ^Call, control: Api_Element, text: string, start, end: i32, mode: Api_SelectionMode) -> Api_Error {
 	m := forms.Select_Mode.Preserve
 	switch mode {
 	case .Preserve:
@@ -479,65 +479,65 @@ forms_setRangeText :: proc(c: ^Call, control: Api_Element, text: string, start, 
 	return E(c, forms.set_range_text(F(c), H(control.handle), text, int(start), int(end), m))
 }
 
-forms_maxLength :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.max_length(F(c), H(control.handle))) }
+api_host_forms_max_length :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.max_length(F(c), H(control.handle))) }
 
-forms_minLength :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.min_length(F(c), H(control.handle))) }
+api_host_forms_min_length :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.min_length(F(c), H(control.handle))) }
 
-forms_stepUp :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), int(count))) }
+api_host_forms_step_up :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), int(count))) }
 
-forms_stepDown :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), -int(count))) }
+api_host_forms_step_down :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), -int(count))) }
 
-forms_valueAsNumber :: proc(c: ^Call, control: Api_Element) -> f64 { return forms.value_as_number(F(c), H(control.handle)) }
+api_host_forms_value_as_number :: proc(c: ^Call, control: Api_Element) -> f64 { return forms.value_as_number(F(c), H(control.handle)) }
 
-forms_setValueAsNumber :: proc(c: ^Call, control: Api_Element, value: f64) -> Api_Error { return E(c, forms.set_value_as_number(F(c), H(control.handle), value)) }
+api_host_forms_set_value_as_number :: proc(c: ^Call, control: Api_Element, value: f64) -> Api_Error { return E(c, forms.set_value_as_number(F(c), H(control.handle), value)) }
 
-forms_valueAsDate :: proc(c: ^Call, control: Api_Element) -> f64 {
+api_host_forms_value_as_date :: proc(c: ^Call, control: Api_Element) -> f64 {
 	if ms, ok := forms.value_as_date(F(c), H(control.handle)); ok { return ms }
 	return math.nan_f64()
 }
 
-forms_setValueAsDate :: proc(c: ^Call, control: Api_Element, ms: f64) -> Api_Error {
+api_host_forms_set_value_as_date :: proc(c: ^Call, control: Api_Element, ms: f64) -> Api_Error {
 	return E(c, forms.set_value_as_date(F(c), H(control.handle), ms, math.is_nan(ms)))
 }
 
 forms_files_length :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(len(forms.files(F(c), H(control.handle)))) }
 
-forms_fileName :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error) {
+api_host_forms_file_name :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error) {
 	fl := forms.files(F(c), H(control.handle))
-	if index < 0 || int(index) >= len(fl) { return "", .Not_Found }
+	if index < 0 || int(index) >= len(fl) do return "", .Not_Found
 	return fl[index].name, .None
 }
 
-forms_fileSize :: proc(c: ^Call, control: Api_Element, index: i32) -> i64 {
+api_host_forms_file_size :: proc(c: ^Call, control: Api_Element, index: i32) -> i64 {
 	fl := forms.files(F(c), H(control.handle))
-	if index < 0 || int(index) >= len(fl) { return -1 }
+	if index < 0 || int(index) >= len(fl) do return -1
 	return fl[index].size
 }
 
-forms_fileType :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error) {
+api_host_forms_file_type :: proc(c: ^Call, control: Api_Element, index: i32) -> (string, Api_Error) {
 	fl := forms.files(F(c), H(control.handle))
-	if index < 0 || int(index) >= len(fl) { return "", .Not_Found }
+	if index < 0 || int(index) >= len(fl) do return "", .Not_Found
 	return fl[index].mime, .None
 }
 
 // select
-HTMLSelectElement_selectedIndex :: proc(c: ^Call, select: Api_Element) -> i32 { return i32(forms.selected_index(F(c), H(select.handle))) }
+api_host_html_select_element_selected_index :: proc(c: ^Call, select: Api_Element) -> i32 { return i32(forms.selected_index(F(c), H(select.handle))) }
 
-HTMLSelectElement_setSelectedIndex :: proc(c: ^Call, select: Api_Element, index: i32) -> Api_Error {
+api_host_html_select_element_set_selected_index :: proc(c: ^Call, select: Api_Element, index: i32) -> Api_Error {
 	if forms.kind(F(c), H(select.handle)) != .Select { return fail(c, .Invalid_Handle, "not a select") }
 	forms.set_selected_index(F(c), H(select.handle), int(index))
 	return .None
 }
 
-HTMLSelectElement_length :: proc(c: ^Call, select: Api_Element) -> i32 { return i32(len(forms.select_options(F(c), H(select.handle)))) }
+api_host_html_select_element_length :: proc(c: ^Call, select: Api_Element) -> i32 { return i32(len(forms.select_options(F(c), H(select.handle)))) }
 
-HTMLSelectElement_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64 {
+api_host_html_select_element_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64 {
 	opts := forms.select_options(F(c), H(select.handle))
-	if index < 0 || int(index) >= len(opts) { return 0 }
+	if index < 0 || int(index) >= len(opts) do return 0
 	return u64(opts[index])
 }
 
-HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_Element) -> i32 {
+api_host_html_select_element_selected_options_length :: proc(c: ^Call, select: Api_Element) -> i32 {
 	f := F(c)
 	n: i32
 
@@ -546,13 +546,13 @@ HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_Element) 
 	return n
 }
 
-HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64 {
+api_host_html_select_element_selected_options_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64 {
 	f := F(c)
 	k: i32
 
 	for o in forms.select_options_synced(f, H(select.handle)) {
-		if !forms.option_selected(f, o) { continue }
-		if k == index { return u64(o) }
+		if !forms.option_selected(f, o) do continue
+		if k == index do return u64(o)
 		k += 1
 	}
 
@@ -560,55 +560,55 @@ HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Element, in
 }
 
 // option
-HTMLOptionElement_selected :: proc(c: ^Call, option: Api_Element) -> bool { return forms.option_selected(F(c), H(option.handle)) }
+api_host_html_option_element_selected :: proc(c: ^Call, option: Api_Element) -> bool { return forms.option_selected(F(c), H(option.handle)) }
 
-HTMLOptionElement_setSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error {
+api_host_html_option_element_set_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error {
 	if forms.kind(F(c), H(option.handle)) != .Option { return fail(c, .Invalid_Handle, "not an option") }
 	forms.set_option_selected(F(c), H(option.handle), selected)
 	return .None
 }
 
-HTMLOptionElement_defaultSelected :: proc(c: ^Call, option: Api_Element) -> bool { return forms.default_selected(F(c), H(option.handle)) }
+api_host_html_option_element_default_selected :: proc(c: ^Call, option: Api_Element) -> bool { return forms.default_selected(F(c), H(option.handle)) }
 
-HTMLOptionElement_setDefaultSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error {
+api_host_html_option_element_set_default_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -> Api_Error {
 	if forms.kind(F(c), H(option.handle)) != .Option { return fail(c, .Invalid_Handle, "not an option") }
 	forms.set_default_selected(F(c), H(option.handle), selected)
 	return .None
 }
 
-HTMLOptionElement_index :: proc(c: ^Call, option: Api_Element) -> i32 { return i32(forms.option_index(F(c), H(option.handle))) }
+api_host_html_option_element_index :: proc(c: ^Call, option: Api_Element) -> i32 { return i32(forms.option_index(F(c), H(option.handle))) }
 
-HTMLOptionElement_text :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_text(F(c), H(option.handle)) }
+api_host_html_option_element_text :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_text(F(c), H(option.handle)) }
 
-HTMLOptionElement_label :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_label(F(c), H(option.handle)) }
+api_host_html_option_element_label :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_label(F(c), H(option.handle)) }
 
 // form
-HTMLFormElement_submit :: proc(c: ^Call, form: Api_Element) -> Api_Error {
+api_host_html_form_element_submit :: proc(c: ^Call, form: Api_Element) -> Api_Error {
 	if forms.kind(F(c), H(form.handle)) != .Form { return fail(c, .Invalid_Handle, "not a form") }
 	forms.submit(F(c), H(form.handle), base.NIL_HANDLE, from_method = true)
 	return .None
 }
 
-HTMLFormElement_requestSubmit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> Api_Error {
+api_host_html_form_element_request_submit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> Api_Error {
 	return E(c, forms.request_submit(F(c), H(form.handle), H(submitter.handle)))
 }
 
-HTMLFormElement_reset :: proc(c: ^Call, form: Api_Element) -> Api_Error {
+api_host_html_form_element_reset :: proc(c: ^Call, form: Api_Element) -> Api_Error {
 	if forms.kind(F(c), H(form.handle)) != .Form { return fail(c, .Invalid_Handle, "not a form") }
 	forms.reset(F(c), H(form.handle))
 	return .None
 }
 
-HTMLFormElement_length :: proc(c: ^Call, form: Api_Element) -> i32 { return i32(len(forms.form_elements(F(c), H(form.handle)))) }
+api_host_html_form_element_length :: proc(c: ^Call, form: Api_Element) -> i32 { return i32(len(forms.form_elements(F(c), H(form.handle)))) }
 
-HTMLFormElement_elements :: proc(c: ^Call, form: Api_Element, index: i32) -> u64 {
+api_host_html_form_element_elements :: proc(c: ^Call, form: Api_Element, index: i32) -> u64 {
 	els := forms.form_elements(F(c), H(form.handle))
-	if index < 0 || int(index) >= len(els) { return 0 }
+	if index < 0 || int(index) >= len(els) do return 0
 	return u64(els[index])
 }
 
 // namedItem: the first owned element whose id or name is `name`.
-HTMLFormElement_namedItem :: proc(c: ^Call, form: Api_Element, name: string) -> u64 {
+api_host_html_form_element_named_item :: proc(c: ^Call, form: Api_Element, name: string) -> u64 {
 	p := c.page
 
 	for e in forms.form_elements(F(c), H(form.handle)) {
@@ -619,32 +619,32 @@ HTMLFormElement_namedItem :: proc(c: ^Call, form: Api_Element, name: string) -> 
 	return 0
 }
 
-HTMLLabelElement_control :: proc(c: ^Call, label: Api_Element) -> u64 { return u64(forms.labeled_control(F(c), H(label.handle))) }
+api_host_html_label_element_control :: proc(c: ^Call, label: Api_Element) -> u64 { return u64(forms.labeled_control(F(c), H(label.handle))) }
 
 // focus
-HTMLElement_focus :: proc(c: ^Call, element: Api_Element) -> bool {
+api_host_html_element_focus :: proc(c: ^Call, element: Api_Element) -> bool {
 	ok := forms.focus(F(c), H(element.handle))
 	forms_repaint(c.page)
 	return ok
 }
 
-HTMLElement_blur :: proc(c: ^Call, element: Api_Element) {
+api_host_html_element_blur :: proc(c: ^Call, element: Api_Element) {
 	forms.blur_element(F(c), H(element.handle))
 	forms_repaint(c.page)
 }
 
-HTMLElement_click :: proc(c: ^Call, element: Api_Element) -> bool { return forms.synthetic_click(F(c), H(element.handle)) }
+api_host_html_element_click :: proc(c: ^Call, element: Api_Element) -> bool { return forms.synthetic_click(F(c), H(element.handle)) }
 
-Document_activeElement :: proc(c: ^Call) -> u64 {
+api_host_document_active_element :: proc(c: ^Call) -> u64 {
 	p := c.page
 	// retargeted against the document: a focused element in a shadow tree shows as its host (HTML §6.6.2)
 	if f := page_forms(p).focus; f != base.NIL_HANDLE { return u64(dom.retarget(p.doc, f, p.doc.root)) }
 	return u64(p.body)
 }
 
-HTMLDialogElement_set_returnValue :: proc(c: ^Call, dialog: Api_Element, value: string) { forms.dialog_set_return_value(page_forms(c.page), H(dialog.handle), value) }
+api_host_html_dialog_element_set_return_value :: proc(c: ^Call, dialog: Api_Element, value: string) { forms.dialog_set_return_value(page_forms(c.page), H(dialog.handle), value) }
 
-HTMLDialogElement_returnValue :: proc(c: ^Call, dialog: Api_Element) -> string { return forms.dialog_return_value(F(c), H(dialog.handle)) }
+api_host_html_dialog_element_return_value :: proc(c: ^Call, dialog: Api_Element) -> string { return forms.dialog_return_value(F(c), H(dialog.handle)) }
 
 @(private)
 forms_repaint :: proc(p: ^Page) {
@@ -654,7 +654,7 @@ forms_repaint :: proc(p: ^Page) {
 ////////////////////////////////
 // Form-associated custom elements: what their ElementInternals set (forms custom.odin)
 
-Element_isFormAssociated :: proc(c: ^Call, element: Api_Element) -> bool { return forms.is_face(F(c), H(element.handle)) }
+api_host_element_is_form_associated :: proc(c: ^Call, element: Api_Element) -> bool { return forms.is_face(F(c), H(element.handle)) }
 
 // The kinds of a submission value (api/js_custom_elements.widl).
 @(private) FACE_VALUE_NULL :: 0
@@ -662,7 +662,7 @@ Element_isFormAssociated :: proc(c: ^Call, element: Api_Element) -> bool { retur
 @(private) FACE_VALUE_ENTRIES :: 2
 @(private) FACE_VALUE_FILE :: 3
 
-Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: string, entries: u64) {
+api_host_element_set_form_value :: proc(c: ^Call, element: Api_Element, kind: u32, value: string, entries: u64) {
 	list: collections.Array(forms.Entry)
 	switch kind {
 	case FACE_VALUE_NULL:
@@ -670,16 +670,16 @@ Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: s
 		collections.array_append(&list, forms.Entry {name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	case FACE_VALUE_ENTRIES, FACE_VALUE_FILE:
 		fd := formdata_get(c.page, entries)
-		if fd == nil { break }
+		if fd == nil do break
 
 		for e in collections.array_to_slice(&fd.entries) {
 			collections.array_append(&list, forms.entry_clone(e))
-			if kind == FACE_VALUE_FILE { break }
+			if kind == FACE_VALUE_FILE do break
 		}
 	}
 	forms.face_set_value(F(c), H(element.handle), list, kind == FACE_VALUE_ENTRIES)
 }
 
-Element_setFormValidity :: proc(c: ^Call, element: Api_Element, flags: u32, message: string) {
+api_host_element_set_form_validity :: proc(c: ^Call, element: Api_Element, flags: u32, message: string) {
 	forms.face_set_validity(F(c), H(element.handle), transmute(forms.Validity) flags, message)
 }

@@ -1,17 +1,13 @@
 #+build !windows
 #module wpt
 
-#import "base:target"
-#import "std:memory"
 #import "std:os"
-#import "std:strings"
-#import "std:sys/linux"
 
 // (os.pipe opens both ends close-on-exec: a child gets only what it is given)
-keep_from_children :: proc(f: os.File) {}
+keep_from_children :: proc(_: os.File) {}
 
 child_process_start :: proc(cmd: []string, stdin, stdout, stderr: os.File) -> (os.Process, os.Error) {
-	return os.process_start({command = cmd, stdin = stdin, stdout = stdout, stderr = stderr})
+	return os.process_start({command = cmd, .stdin, .stdout, .stderr})
 }
 
 child_process_close :: proc(p: ^os.Process) {

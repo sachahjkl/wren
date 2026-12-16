@@ -46,7 +46,7 @@ cpu_ms :: proc() -> f64 {
 }
 
 load_measure_begin :: proc(app: ^App, t: ^Tab, address: string) {
-	if !enabled() || !(len(address) > 4 && address[:4] == "http") { return }
+	if !enabled() || !(len(address) > 4 && address[:4] == "http") do return
 	if app.lm.timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.lm.timer) }
 	memory.free(app.lm.url, context.allocator)
 	app.lm       = Load_Measure {active = true, url = fmt.to_string("{}", address, allocator = context.allocator), start = time.monotonic_now(), cpu0 = cpu_ms(), tab = t.id}
@@ -54,7 +54,7 @@ load_measure_begin :: proc(app: ^App, t: ^Tab, address: string) {
 }
 
 load_measure_painted :: proc(t: ^Tab) {
-	if !the_app.lm.active || t.id != the_app.lm.tab || t.page == nil { return }
+	if !the_app.lm.active || t.id != the_app.lm.tab || t.page == nil do return
 	ms := time.duration_milliseconds(time.monotonic_since(the_app.lm.start))
 	if the_app.lm.paint_ms == 0 && t.page.render.painted { the_app.lm.paint_ms = ms }
 	if the_app.lm.done_ms == 0 && t.page.scripts != nil && t.page.scripts.phase == .Complete { the_app.lm.done_ms = ms }
@@ -65,13 +65,13 @@ load_measure_write :: proc(data: rawptr) {
 	app    := (^App)(data)
 	m      := &app.lm
 	m.timer = base.NIL_HANDLE
-	if !m.active { return }
+	if !m.active do return
 	m.active = false
 	var_t: ^Tab
 
 	for t in tabs_all(app) { if t.id == m.tab { var_t = t } }
 
-	if var_t == nil || var_t.page == nil { return }
+	if var_t == nil || var_t.page == nil do return
 	blocked := 0
 	if ts := blocker_tab(var_t); ts != nil { blocked = ts.blocked }
 	mem  := base.process_memory()

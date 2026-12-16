@@ -6,7 +6,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 UNRESERVED :: "-._~" // RFC 3986's unreserved punctuation
 FORM_KEEP :: "*-._" // what application/x-www-form-urlencoded leaves as it is (URL Standard)
@@ -28,7 +27,7 @@ percent_encode :: proc(sb: ^strings.Builder, s: string, keep: string, space_plus
 
 	for i in 0..<len(s) {
 		c := s[i]
-		if kept[c] { continue }
+		if kept[c] do continue
 		strings.builder_write_string(sb, s[start:i])
 		start = i + 1
 		if c == ' ' && space_plus {
@@ -66,7 +65,7 @@ percent_decode :: proc(s: string, plus_as_space: bool = false, allocator: Alloca
 			j := strings.index_byte(s[i:], '%')
 			i  = j < 0 ?len(s): i + j
 		}
-		if i == len(s) { break }
+		if i == len(s) do break
 		collections.append_slice(&out, transmute([]u8)(s[start:i]))
 		switch {
 		case s[i] == '+':
@@ -87,41 +86,3 @@ percent_decode :: proc(s: string, plus_as_space: bool = false, allocator: Alloca
 }
 
 // percent_encode and percent_decode byte by byte: the references percent_test.odin compares them with.
-@(private)
-percent_encode_scalar :: proc(sb: ^strings.Builder, s: string, keep: string, space_plus: bool = false) {
-	HEX := "0123456789ABCDEF"
-
-	for i in 0..<len(s) {
-		c := s[i]
-		switch {
-		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.index_byte(keep, c) >= 0:
-			strings.builder_write_byte(sb, c)
-		case c == ' ' && space_plus:
-			strings.builder_write_byte(sb, '+')
-		case:
-			strings.builder_write_byte(sb, '%')
-			strings.builder_write_byte(sb, HEX[c >> 4])
-			strings.builder_write_byte(sb, HEX[c & 15])
-		}
-	}
-}
-
-@(private)
-percent_decode_scalar :: proc(s: string, plus_as_space: bool = false, allocator: Allocator = context.temp_allocator) -> string {
-	out := collections.array_make(u8, len(s), allocator)
-
-	for i := 0; i < len(s); i += 1 {
-		c := s[i]
-		switch {
-		case c == '+' && plus_as_space:
-			collections.append(&out, ' ')
-		case c == '%' && i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
-			collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
-			i += 2
-		case:
-			collections.append(&out, c)
-		}
-	}
-
-	return string(collections.to_slice(&out))
-}

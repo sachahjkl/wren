@@ -30,7 +30,7 @@ AbortController AbortController_create()
 
 new AbortController()
 
-Host: `AbortController_create :: proc(c: ^Call) -> u64`
+Host: `api_host_abort_controller_create :: proc(c: ^Call) -> u64`
 
 ### `AbortController_signal`
 
@@ -40,7 +40,7 @@ AbortSignal AbortController_signal(AbortController controller)
 
 controller.signal
 
-Host: `AbortController_signal :: proc(c: ^Call, controller: Api_AbortController) -> u64`
+Host: `api_host_abort_controller_signal :: proc(c: ^Call, controller: Api_AbortController) -> u64`
 
 ### `AbortController_abort`
 
@@ -50,7 +50,7 @@ void AbortController_abort(AbortController controller, i64 code = 0, string reas
 
 controller.abort(reason): code 0 and an empty reason give the default AbortError.
 
-Host: `AbortController_abort :: proc(c: ^Call, controller: Api_AbortController, code: i64, reason: string)`
+Host: `api_host_abort_controller_abort :: proc(c: ^Call, controller: Api_AbortController, code: i64, reason: string)`
 
 ### `AbortSignal_aborted`
 
@@ -60,7 +60,7 @@ bool AbortSignal_aborted(AbortSignal signal)
 
 signal.aborted
 
-Host: `AbortSignal_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -> bool`
+Host: `api_host_abort_signal_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -> bool`
 
 ### `AbortSignal_reasonCode`
 
@@ -70,7 +70,7 @@ i64 AbortSignal_reasonCode(AbortSignal signal)
 
 The code of signal.reason (0 while not aborted).
 
-Host: `AbortSignal_reasonCode :: proc(c: ^Call, signal: Api_AbortSignal) -> i64`
+Host: `api_host_abort_signal_reason_code :: proc(c: ^Call, signal: Api_AbortSignal) -> i64`
 
 ### `AbortSignal_reason`
 
@@ -80,7 +80,7 @@ string AbortSignal_reason(AbortSignal signal)
 
 The text of signal.reason.
 
-Host: `AbortSignal_reason :: proc(c: ^Call, signal: Api_AbortSignal) -> string`
+Host: `api_host_abort_signal_reason :: proc(c: ^Call, signal: Api_AbortSignal) -> string`
 
 ### `AbortSignal_throwIfAborted`
 
@@ -90,7 +90,7 @@ i64 AbortSignal_throwIfAborted(AbortSignal signal)
 
 signal.throwIfAborted(): 0, or the reason's code.
 
-Host: `AbortSignal_throwIfAborted :: proc(c: ^Call, signal: Api_AbortSignal) -> i64`
+Host: `api_host_abort_signal_throw_if_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -> i64`
 
 ### `AbortSignal_abort`
 
@@ -100,7 +100,7 @@ AbortSignal AbortSignal_abort(i64 code = 0, string reason = "")
 
 AbortSignal.abort(reason): a signal aborted already.
 
-Host: `AbortSignal_abort :: proc(c: ^Call, code: i64, reason: string) -> u64`
+Host: `api_host_abort_signal_abort :: proc(c: ^Call, code: i64, reason: string) -> u64`
 
 ### `AbortSignal_timeout`
 
@@ -112,7 +112,7 @@ AbortSignal.timeout(ms): aborted with TimeoutError after `ms`. Range for a negat
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AbortSignal_timeout :: proc(c: ^Call, ms: f64) -> (u64, Api_Error)`
+Host: `api_host_abort_signal_timeout :: proc(c: ^Call, ms: f64) -> (u64, Api_Error)`
 
 ### `AbortSignal_any`
 
@@ -124,5 +124,5 @@ AbortSignal.any(signals). Invalid_Handle when one is not a signal, Range past ab
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AbortSignal_any :: proc(c: ^Call, signals: []u64) -> (u64, Api_Error)`
+Host: `api_host_abort_signal_any :: proc(c: ^Call, signals: []u64) -> (u64, Api_Error)`
 

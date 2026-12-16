@@ -34,7 +34,7 @@ helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, er
 	program := (strings.replace_all(path, "/", `\`, context.temp_allocator) or_else path)
 	line    := (strings.concatenate([]string {`"`, program, `"`}, context.temp_allocator) or_else "")
 	command := tkbase.utf8_to_wstring(line)
-	if command == nil { return {}, .IO_Error }
+	if command == nil do return {}, .IO_Error
 
 	si := win.Startup_Info_W {
 		cb         = u32(size_of(win.Startup_Info_W)),

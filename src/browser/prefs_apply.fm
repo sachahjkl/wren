@@ -15,7 +15,6 @@ prefs_page :: #import "trame:prefs_page"
 #import "wb:host"
 #import "wb:net"
 #import "wb:page"
-#import "std:collections"
 #import "std:memory"
 
 Pref_Group :: enum u8 { Net, Http_Cache, Downloads, Touch }
@@ -28,7 +27,7 @@ _ :: prefs_page // used when UPDATES_SELF is true
 // Binds every pure-data shell settings struct to its prefix once all definitions are registered (app_prefs_register).
 // Runs without a loop, renderer, or window, so unit tests and early startup read typed structs directly.
 app_prefs_bind_shell :: proc(app: ^App) {
-	if app.shell_prefs_bound { return }
+	if app.shell_prefs_bound do return
 	app.shell_prefs_bound = true
 	p := &app.prefs
 
@@ -108,24 +107,24 @@ app_prefs_bind_shell :: proc(app: ^App) {
 }
 
 @(private = "file")
-on_window_chrome_pref :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+on_window_chrome_pref :: proc(user: rawptr, name: string, _: ^config.Prefs) {
 	window_chrome_on_pref((^App)(user), name)
 }
 
 @(private = "file")
-on_pacer_pref :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+on_pacer_pref :: proc(user: rawptr, _: string, _: ^config.Prefs) {
 	pacer_on_pref((^App)(user))
 }
 
 @(private = "file")
-on_shell_frames_pref :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+on_shell_frames_pref :: proc(user: rawptr, _: string, _: ^config.Prefs) {
 	shell_frames_on_pref((^App)(user))
 }
 
 @(private = "file")
-on_shell_cfg_changed :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+on_shell_cfg_changed :: proc(user: rawptr, _: string, _: ^config.Prefs) {
 	app := (^App)(user)
-	if .Loop not_in app.made { return }
+	if .Loop not_in app.made do return
 	app.show_console        = app.cfg.show_console
 	app.loop.timer_slice_ns = i64(app.cfg.timer_slice_ms * 1e6)
 	if app.cfg.autosave_ms != app.autosave_armed_ms { arm_autosave(app) }
@@ -134,7 +133,7 @@ on_shell_cfg_changed :: proc(user: rawptr, name: string, p: ^config.Prefs) {
 
 // Defers an engine-level preference update while a page holds the thread (shell_frames.odin).
 shell_defer_pref :: proc(app: ^App, g: Pref_Deferred) -> bool {
-	if !shell_nested() { return false }
+	if !shell_nested() do return false
 	was_empty := app.prefs_deferred == {}
 	app.prefs_deferred += {g}
 	if was_empty { shell_defer({ kind = .Prefs }) }
@@ -194,7 +193,7 @@ prefs_bind_runtime :: proc(app: ^App) {
 
 	// Network transport (excluding network.cache.*, which belongs to the HTTP cache) + fetch network policy.
 	config.watch(p, "network.", proc(user: rawptr, name: string, p: ^config.Prefs) {
-			if strings.has_prefix(name, "network.cache.") { return }
+			if strings.has_prefix(name, "network.cache.") do return
 			app := (^App)(user)
 			if !shell_defer_pref(app, .Net) { net_apply(app) }
 			if !shell_defer_pref(app, .Fetch) { fetch_settings_apply(app) }
@@ -287,7 +286,7 @@ user_stylesheet_work :: proc(data: rawptr) {
 	j        := (^User_Stylesheet_Job)(data)
 	pa       := base.process_allocator()
 	raw, err := os.read_entire_file(j.path, pa)
-	if err != .None { return }
+	if err != .None do return
 	if len(raw) > j.max_bytes {
 		memory.free(raw, pa)
 		return
@@ -309,7 +308,7 @@ user_stylesheet_done :: proc(data: rawptr) {
 	j := (^User_Stylesheet_Job)(data)
 	defer user_stylesheet_discard(j)
 	app := j.app
-	if j.serial != app.user_css.serial { return }
+	if j.serial != app.user_css.serial do return
 	memory.free(app.user_css.css, context.allocator)
 	app.user_css.css = (strings.clone(j.css, context.allocator) or_else "")
 	memory.free(app.page_settings.style.user_stylesheet_css, context.allocator)
@@ -348,7 +347,7 @@ user_stylesheet_sync :: proc(app: ^App) {
 	pa  := base.process_allocator()
 	job := (memory.new(User_Stylesheet_Job, pa) or_else nil)
 	job^ = {
-		app       = app,
+		.app,
 		path      = (strings.clone(want, pa) or_else ""),
 		max_bytes = app.page_settings.style.max_sheet_bytes,
 		serial    = app.user_css.serial,

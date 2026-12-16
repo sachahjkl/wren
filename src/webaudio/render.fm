@@ -39,7 +39,7 @@ graph_resume :: proc(g: ^Graph, latency_frames: int) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_lock(g)
 	defer sync.mutex_unlock(&g.mu)
-	if g.state != .Suspended || g.thread.th != nil { return }
+	if g.state != .Suspended || g.thread.th != nil do return
 	g.thread.latency = max(latency_frames, RENDER_QUANTUM)
 	intrinsics.atomic_store(&g.thread.quit, false)
 	g.thread.th = host.thread_start(online_main, g, RENDER_STACK_BYTES, name = "wren-webaudio")
@@ -69,7 +69,7 @@ graph_suspend :: proc(g: ^Graph) {
 	graph_lock(g)
 	running := g.state == .Running
 	sync.mutex_unlock(&g.mu)
-	if !running { return }
+	if !running do return
 	thread_stop(g)
 	graph_guard(g)
 	g.state = .Suspended
@@ -80,7 +80,7 @@ graph_close :: proc(g: ^Graph) {
 	graph_lock(g)
 	closed := g.state == .Closed
 	sync.mutex_unlock(&g.mu)
-	if closed { return }
+	if closed do return
 	thread_stop(g)
 	graph_guard(g)
 	g.state = .Closed
@@ -122,7 +122,7 @@ online_main :: proc(data: rawptr) {
 	t    := &g.thread
 	open := t.open != nil ?t.open: media.backend_audio_output
 	out  := open(int(g.rate))
-	if out == nil { return }
+	if out == nil do return
 	defer out.destroy(out)
 	stereo: Bus
 	defer bus_destroy(&stereo)
@@ -136,7 +136,7 @@ online_main :: proc(data: rawptr) {
 			if started { out.stop(out) }
 			out.destroy(out)
 			out = open(int(g.rate))
-			if out == nil { return }
+			if out == nil do return
 			started = false
 			out.set_gain(out, was_muted ?0: 1)
 		}
@@ -154,7 +154,7 @@ online_main :: proc(data: rawptr) {
 		}
 		render_lock(g)
 		render_quantum(g)
-		interleave(g, &stereo, block[:])
+		interleave(g, &stereo, block)
 		intrinsics.atomic_store(&t.audible, !g.output.silent)
 		sync.mutex_unlock(&g.mu)
 		rest := block[:]
@@ -176,7 +176,7 @@ online_main :: proc(data: rawptr) {
 offline_start :: proc(g: ^Graph, frames: int) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
-	if g.thread.th != nil { return false }
+	if g.thread.th != nil do return false
 	g.thread.total  = frames
 	g.thread.result = pcm_new(g.channels, frames, g.rate)
 	g.state         = .Running
@@ -232,7 +232,7 @@ offline_render :: proc(g: ^Graph, result: ^Pcm) -> bool {
 offline_main :: proc(data: rawptr) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	g := (^Graph)(data)
-	if !offline_render(g, g.thread.result) { return }
+	if !offline_render(g, g.thread.result) do return
 	sync.mutex_lock(&g.mu); defer sync.mutex_unlock(&g.mu)
 	g.state = .Closed
 	post_event(g, .State_Changed, 0, i32(Graph_State.Closed))
@@ -241,7 +241,7 @@ offline_main :: proc(data: rawptr) {
 // The page takes the finished rendering (one reference, nil when it is not there).
 offline_take_result :: proc(g: ^Graph) -> ^Pcm {
 	graph_guard(g)
-	if g.state != .Closed { return nil }
+	if g.state != .Closed do return nil
 	r := g.thread.result
 	g.thread.result = nil
 	return r
@@ -253,11 +253,11 @@ offline_add_suspend :: proc(g: ^Graph, frame: i64) -> bool {
 	graph_guard(g)
 	t := &g.thread
 	f := (frame + RENDER_QUANTUM - 1) / RENDER_QUANTUM * RENDER_QUANTUM
-	if f <= g.frame && g.state == .Running { return false }
+	if f <= g.frame && g.state == .Running do return false
 	at := t.suspends.count
 
 	for s, i in collections.to_slice(&t.suspends) {
-		if s == f { return false }
+		if s == f do return false
 		if s > f { at = i; break }
 	}
 

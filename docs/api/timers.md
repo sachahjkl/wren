@@ -69,7 +69,7 @@ setTimeout(callback, delay_ms)
 
 Odin: `timers.setTimeout`.
 
-Host: `Timers_setTimeout :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -> u64`
+Host: `api_host_timers_set_timeout :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -> u64`
 
 ### `Timers_setInterval`
 
@@ -81,7 +81,7 @@ setInterval(callback, delay_ms)
 
 Odin: `timers.setInterval`.
 
-Host: `Timers_setInterval :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -> u64`
+Host: `api_host_timers_set_interval :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -> u64`
 
 ### `Timers_setTimeout64`
 
@@ -93,7 +93,7 @@ setTimeout with a 64-bit user value.
 
 Odin: `timers.setTimeout64`.
 
-Host: `Timers_setTimeout64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -> u64`
+Host: `api_host_timers_set_timeout64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -> u64`
 
 ### `Timers_setInterval64`
 
@@ -105,7 +105,7 @@ setInterval with a 64-bit user value.
 
 Odin: `timers.setInterval64`.
 
-Host: `Timers_setInterval64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -> u64`
+Host: `api_host_timers_set_interval64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -> u64`
 
 ### `Timers_clear`
 
@@ -119,7 +119,7 @@ Odin: `timers.clear`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Timers_clear :: proc(c: ^Call, timer: Api_Timer) -> Api_Error`
+Host: `api_host_timers_clear :: proc(c: ^Call, timer: Api_Timer) -> Api_Error`
 
 ### `Timers_now`
 
@@ -131,7 +131,7 @@ The browser's monotonic clock in ms (performance.now() is the page's own timelin
 
 Odin: `timers.now`.
 
-Host: `Timers_now :: proc(c: ^Call) -> f64`
+Host: `api_host_timers_now :: proc(c: ^Call) -> f64`
 
 ### `requestAnimationFrame`
 
@@ -141,7 +141,7 @@ u64 requestAnimationFrame(FrameRequestCallback callback, i32 user = 0)
 
 requestAnimationFrame(callback): an id, 0 when too many callbacks wait (timers.max_frame_callbacks).
 
-Host: `requestAnimationFrame :: proc(c: ^Call, callback: u32, user: i32) -> u64`
+Host: `api_host_request_animation_frame :: proc(c: ^Call, callback: u32, user: i32) -> u64`
 
 ### `cancelAnimationFrame`
 
@@ -153,7 +153,7 @@ cancelAnimationFrame(id). Not_Found when it ran or was cancelled already.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `cancelAnimationFrame :: proc(c: ^Call, id: u64) -> Api_Error`
+Host: `api_host_cancel_animation_frame :: proc(c: ^Call, id: u64) -> Api_Error`
 
 ### `requestIdleCallback`
 
@@ -163,7 +163,7 @@ u64 requestIdleCallback(IdleRequestCallback callback, i32 user = 0, f64 timeout_
 
 requestIdleCallback(callback, {timeout}): an id, 0 when too many wait. timeout_ms <= 0 means none.
 
-Host: `requestIdleCallback :: proc(c: ^Call, callback: u32, user: i32, timeout_ms: f64) -> u64`
+Host: `api_host_request_idle_callback :: proc(c: ^Call, callback: u32, user: i32, timeout_ms: f64) -> u64`
 
 ### `cancelIdleCallback`
 
@@ -175,7 +175,7 @@ cancelIdleCallback(id). Not_Found when it ran or was cancelled already.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `cancelIdleCallback :: proc(c: ^Call, id: u64) -> Api_Error`
+Host: `api_host_cancel_idle_callback :: proc(c: ^Call, id: u64) -> Api_Error`
 
 ### `Document_visibilityState`
 
@@ -185,5 +185,5 @@ VisibilityState Document_visibilityState()
 
 document.visibilityState
 
-Host: `Document_visibilityState :: proc(c: ^Call) -> Api_VisibilityState`
+Host: `api_host_document_visibility_state :: proc(c: ^Call) -> Api_VisibilityState`
 

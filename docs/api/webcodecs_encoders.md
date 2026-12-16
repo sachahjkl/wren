@@ -55,7 +55,7 @@ VideoEncoder VideoEncoder_create(VideoEncoderOutput output, i32 output_user, Vid
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoEncoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
+Host: `api_host_video_encoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
 
 ### `AudioEncoder_create`
 
@@ -65,7 +65,7 @@ AudioEncoder AudioEncoder_create(AudioEncoderOutput output, i32 output_user, Aud
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioEncoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
+Host: `api_host_audio_encoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
 
 ### `VideoEncoder_isConfigSupported`
 
@@ -75,7 +75,7 @@ bool VideoEncoder_isConfigSupported(string codec)
 
 Honest: false for every codec (no encoder is linked).
 
-Host: `VideoEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool`
+Host: `api_host_video_encoder_is_config_supported :: proc(c: ^Call, codec: string) -> bool`
 
 ### `AudioEncoder_isConfigSupported`
 
@@ -83,7 +83,7 @@ Host: `VideoEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool`
 bool AudioEncoder_isConfigSupported(string codec)
 ```
 
-Host: `AudioEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool`
+Host: `api_host_audio_encoder_is_config_supported :: proc(c: ^Call, codec: string) -> bool`
 
 ### `VideoEncoder_configure`
 
@@ -95,7 +95,7 @@ Raises NotSupportedError (no encoder).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoEncoder_configure :: proc(c: ^Call, encoder: Api_VideoEncoder, codec: string) -> Api_Error`
+Host: `api_host_video_encoder_configure :: proc(c: ^Call, encoder: Api_VideoEncoder, codec: string) -> Api_Error`
 
 ### `AudioEncoder_configure`
 
@@ -105,7 +105,7 @@ void AudioEncoder_configure(AudioEncoder encoder, string codec) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioEncoder_configure :: proc(c: ^Call, encoder: Api_AudioEncoder, codec: string) -> Api_Error`
+Host: `api_host_audio_encoder_configure :: proc(c: ^Call, encoder: Api_AudioEncoder, codec: string) -> Api_Error`
 
 ### `VideoEncoder_encode`
 
@@ -115,7 +115,7 @@ void VideoEncoder_encode(VideoEncoder encoder) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoEncoder_encode :: proc(c: ^Call, encoder: Api_VideoEncoder) -> Api_Error`
+Host: `api_host_video_encoder_encode :: proc(c: ^Call, encoder: Api_VideoEncoder) -> Api_Error`
 
 ### `AudioEncoder_encode`
 
@@ -125,7 +125,7 @@ void AudioEncoder_encode(AudioEncoder encoder) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioEncoder_encode :: proc(c: ^Call, encoder: Api_AudioEncoder) -> Api_Error`
+Host: `api_host_audio_encoder_encode :: proc(c: ^Call, encoder: Api_AudioEncoder) -> Api_Error`
 
 ### `VideoEncoder_flush`
 
@@ -135,7 +135,7 @@ void VideoEncoder_flush(VideoEncoder encoder) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoEncoder_flush :: proc(c: ^Call, encoder: Api_VideoEncoder) -> Api_Error`
+Host: `api_host_video_encoder_flush :: proc(c: ^Call, encoder: Api_VideoEncoder) -> Api_Error`
 
 ### `AudioEncoder_flush`
 
@@ -145,7 +145,7 @@ void AudioEncoder_flush(AudioEncoder encoder) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioEncoder_flush :: proc(c: ^Call, encoder: Api_AudioEncoder) -> Api_Error`
+Host: `api_host_audio_encoder_flush :: proc(c: ^Call, encoder: Api_AudioEncoder) -> Api_Error`
 
 ### `VideoEncoder_reset`
 
@@ -153,7 +153,7 @@ Host: `AudioEncoder_flush :: proc(c: ^Call, encoder: Api_AudioEncoder) -> Api_Er
 void VideoEncoder_reset(VideoEncoder encoder)
 ```
 
-Host: `VideoEncoder_reset :: proc(c: ^Call, encoder: Api_VideoEncoder)`
+Host: `api_host_video_encoder_reset :: proc(c: ^Call, encoder: Api_VideoEncoder)`
 
 ### `AudioEncoder_reset`
 
@@ -161,7 +161,7 @@ Host: `VideoEncoder_reset :: proc(c: ^Call, encoder: Api_VideoEncoder)`
 void AudioEncoder_reset(AudioEncoder encoder)
 ```
 
-Host: `AudioEncoder_reset :: proc(c: ^Call, encoder: Api_AudioEncoder)`
+Host: `api_host_audio_encoder_reset :: proc(c: ^Call, encoder: Api_AudioEncoder)`
 
 ### `VideoEncoder_close`
 
@@ -169,7 +169,7 @@ Host: `AudioEncoder_reset :: proc(c: ^Call, encoder: Api_AudioEncoder)`
 void VideoEncoder_close(VideoEncoder encoder)
 ```
 
-Host: `VideoEncoder_close :: proc(c: ^Call, encoder: Api_VideoEncoder)`
+Host: `api_host_video_encoder_close :: proc(c: ^Call, encoder: Api_VideoEncoder)`
 
 ### `AudioEncoder_close`
 
@@ -177,7 +177,7 @@ Host: `VideoEncoder_close :: proc(c: ^Call, encoder: Api_VideoEncoder)`
 void AudioEncoder_close(AudioEncoder encoder)
 ```
 
-Host: `AudioEncoder_close :: proc(c: ^Call, encoder: Api_AudioEncoder)`
+Host: `api_host_audio_encoder_close :: proc(c: ^Call, encoder: Api_AudioEncoder)`
 
 ### `VideoEncoder_encodeQueueSize`
 
@@ -185,7 +185,7 @@ Host: `AudioEncoder_close :: proc(c: ^Call, encoder: Api_AudioEncoder)`
 u32 VideoEncoder_encodeQueueSize(VideoEncoder encoder)
 ```
 
-Host: `VideoEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_VideoEncoder) -> u32`
+Host: `api_host_video_encoder_encode_queue_size :: proc(c: ^Call, encoder: Api_VideoEncoder) -> u32`
 
 ### `AudioEncoder_encodeQueueSize`
 
@@ -193,7 +193,7 @@ Host: `VideoEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_VideoEncoder)
 u32 AudioEncoder_encodeQueueSize(AudioEncoder encoder)
 ```
 
-Host: `AudioEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_AudioEncoder) -> u32`
+Host: `api_host_audio_encoder_encode_queue_size :: proc(c: ^Call, encoder: Api_AudioEncoder) -> u32`
 
 ### `VideoEncoder_state`
 
@@ -201,7 +201,7 @@ Host: `AudioEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_AudioEncoder)
 i32 VideoEncoder_state(VideoEncoder encoder)
 ```
 
-Host: `VideoEncoder_state :: proc(c: ^Call, encoder: Api_VideoEncoder) -> i32`
+Host: `api_host_video_encoder_state :: proc(c: ^Call, encoder: Api_VideoEncoder) -> i32`
 
 ### `AudioEncoder_state`
 
@@ -209,5 +209,5 @@ Host: `VideoEncoder_state :: proc(c: ^Call, encoder: Api_VideoEncoder) -> i32`
 i32 AudioEncoder_state(AudioEncoder encoder)
 ```
 
-Host: `AudioEncoder_state :: proc(c: ^Call, encoder: Api_AudioEncoder) -> i32`
+Host: `api_host_audio_encoder_state :: proc(c: ^Call, encoder: Api_AudioEncoder) -> i32`
 

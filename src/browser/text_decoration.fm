@@ -10,7 +10,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What is drawn on and around the glyphs of a text item: the lines of text decoration (CSS Text Decoration 3 and 4), of each box that decorates it and of what highlights add,
 // emphasis marks, and the stroke of the glyphs. One stroke for all lines: a style, a thickness and a place, along a row or, in vertical text, a column, with the gaps
@@ -135,7 +134,7 @@ deco_set_offset :: proc(d: ^Deco_Line, v: style.Length, em: f32, scale: f32) {
 // What the text of an error's line draws: only a wave.
 @(private = "file")
 deco_set_error :: proc(d: ^Deco_Line) {
-	if .Spelling_Error not_in d.lines && .Grammar_Error not_in d.lines { return }
+	if .Spelling_Error not_in d.lines && .Grammar_Error not_in d.lines do return
 	d.color = .Spelling_Error in d.lines ?DECO_SPELLING_COLOR: DECO_GRAMMAR_COLOR
 	d.lines = {.Underline}
 	d.kind, d.position, d.placed, d.skip = .Wavy, {}, false, .None
@@ -160,25 +159,25 @@ deco_inset :: proc(tp: ^Text_Paint, d: ^Deco_Line, box: i32, cs: ^style.Computed
 deco_skip_spaces :: proc(tp: ^Text_Paint, d: ^Deco_Line) {
 	skip := tp.cs.text_decoration_skip_spaces
 	text := tp.it.text
-	if skip == {} || len(text) == 0 { return }
+	if skip == {} || len(text) == 0 do return
 	lead, trail := 0, len(text)
 
 	for lead < len(text) {
 		r, n := utf8.decode_rune_in_string(text[lead:])
-		if !style.is_spacer(r) { break }
+		if !style.is_spacer(r) do break
 		lead += n
 	}
 
 	if lead < len(text) {
 		for trail > lead {
 			r, n := utf8.decode_last_rune_in_string(text[:trail])
-			if !style.is_spacer(r) { break }
+			if !style.is_spacer(r) do break
 			trail -= n
 		}
 	}
-	if lead == 0 && trail == len(text) { return }
+	if lead == 0 && trail == len(text) do return
 	line, frag, ok := lay.item_line(tp.l, tp.it)
-	if !ok { return }
+	if !ok do return
 	ln  := &tp.l.lines.data[line]
 	api := text_api(the_app)
 	at  := tp.vertical ?tp.r.min.y: tp.r.min.x
@@ -199,7 +198,7 @@ deco_line_of_box :: proc(tp: ^Text_Paint, box: i32) -> Deco_Line {
 	cs := l.boxes.data[box].cs
 	fi := lay.deco_font(l, tp.it, box)
 	d := Deco_Line {lines = cs.text_decoration, kind = cs.text_decoration_style, color = to_draw(cs.text_decoration_color), position = cs.text_underline_position,
-		skip = tp.cs.text_decoration_skip_ink, fi = fi}
+		skip = tp.cs.text_decoration_skip_ink, .fi}
 	// (the item's baseline, in window pixels, and how far the box's is from it)
 	d.baseline = tp.baseline + lay.deco_baseline(l, tp.it, box) - tp.it.baseline
 	d.thick    = deco_thickness(tp, cs.text_decoration_thickness, cs.font_size, fi)
@@ -214,7 +213,7 @@ deco_line_of_box :: proc(tp: ^Text_Paint, box: i32) -> Deco_Line {
 // The line of a highlight, from `lo` to `hi` over the item, in `color` where it says none.
 deco_line_of_highlight :: proc(tp: ^Text_Paint, p: ^style.Highlight_Paint, lo, hi: f32, color: draw.Color) -> Deco_Line {
 	d := Deco_Line {lines = p.lines, kind = p.line_style, color = p.has_line_color ?to_draw(p.line_color): color, position = p.position, skip = p.skip_ink, fi = tp.fi,
-		baseline = tp.baseline, lo = lo, hi = hi}
+		baseline = tp.baseline, .lo, .hi}
 	d.thick = deco_thickness(tp, p.thickness, tp.cs.font_size, tp.fi)
 	deco_set_offset(&d, p.offset, tp.cs.font_size, tp.l.scale)
 	deco_set_error(&d)
@@ -243,7 +242,7 @@ deco_dots :: proc(dc: ^draw.Context, lo, hi, p0, p1, at, t: f32, column: bool, c
 
 	for i in 0..<count {
 		a := lo + step * f32(i)
-		if a < p0 || a + t > p1 { continue }
+		if a < p0 || a + t > p1 do continue
 		draw.rect(dc, column ?draw.Rect {{at, a}, {at + t, a + t}}: draw.Rect {{a, at}, {a + t, at + t}}, col, t * 0.5)
 	}
 }
@@ -272,7 +271,7 @@ deco_stroke :: proc(dc: ^draw.Context, lo, hi, line_lo, line_hi, origin, at: f32
 			along  := min(a, hi)
 			across := at + t * 0.5 + deco_wave(along - origin, t)
 			collections.append(&points, column ?draw.Vec2 {across, along}: draw.Vec2 {along, across})
-			if a >= hi { break }
+			if a >= hi do break
 		}
 
 		draw.polyline(dc, collections.to_slice(&points), t, d.color)
@@ -303,7 +302,7 @@ deco_column_underline_right :: proc(tp: ^Text_Paint, d: ^Deco_Line) -> bool {
 	// (CSS Text Decoration 3 §2.1's sheet: over the line in Japanese and Korean, which Blink keeps to vertical text)
 	if tp.fi.vmode == .Central {
 		lang := tp.cs.content_language
-		if len(lang) >= 2 && (lang[:2] == "ja" || lang[:2] == "ko") { return !tp.ccw }
+		if len(lang) >= 2 && (lang[:2] == "ja" || lang[:2] == "ko") do return !tp.ccw
 	}
 	return tp.ccw
 }
@@ -367,12 +366,12 @@ is_cjk :: proc(r: rune) -> bool {
 // The glyphs of a run that a line leaves a gap for.
 @(private = "file")
 deco_ink_glyphs :: proc(text: string, glyphs: []font.Glyph_Pos, skip: style.Text_Decoration_Skip_Ink) -> []font.Glyph_Pos {
-	if skip == .All { return glyphs }
+	if skip == .All do return glyphs
 	ascii := true
 
 	for i in 0..<len(text) { if text[i] >= 0x80 { ascii = false; break } }
 
-	if ascii { return glyphs }
+	if ascii do return glyphs
 	out := collections.array_make(font.Glyph_Pos, len(glyphs), context.temp_allocator)
 
 	for g in glyphs {
@@ -435,7 +434,7 @@ deco_pieces :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, at: 
 	lo := d.lo
 
 	for s in spans {
-		if lo >= d.hi { break }
+		if lo >= d.hi do break
 		if end := min(s[0], d.hi); end - lo >= DECO_PIECE_MIN { collections.append(&whole, [2]f32 { lo, end }) }
 		lo = max(lo, s[1])
 	}
@@ -462,14 +461,14 @@ deco_without_spaces :: proc(tp: ^Text_Paint, pieces: [][2]f32) -> [][2]f32 {
 		i += n
 	}
 
-	if gaps.count == 0 { return pieces }
+	if gaps.count == 0 do return pieces
 	slice.sort_by(collections.to_slice(&gaps), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
 
 	for p in pieces {
 		lo := p[0]
 
 		for g in collections.to_slice(&gaps) {
-			if g[1] <= lo || g[0] >= p[1] { continue }
+			if g[1] <= lo || g[0] >= p[1] do continue
 			if g[0] > lo { collections.append(&out, [2]f32 { lo, g[0] }) }
 			lo = max(lo, g[1])
 		}
@@ -485,11 +484,11 @@ deco_without_spaces :: proc(tp: ^Text_Paint, pieces: [][2]f32) -> [][2]f32 {
 
 // One kind of line of `d`, moved by `shift`, in `color` (a shadow's, a highlight's; nil: its own).
 deco_paint :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, shift: draw.Vec2 = {}, color: ^draw.Color = nil) {
-	if line not_in d.lines || d.hi <= d.lo { return }
+	if line not_in d.lines || d.hi <= d.lo do return
 	own := d.color
 	defer d.color = own
 	if color != nil { d.color = color^ }
-	if d.color.a <= 0 { return }
+	if d.color.a <= 0 do return
 	at     := tp.vertical ?deco_column_at(tp, d, line): deco_row_at(d, line, tp)
 	pieces := deco_pieces(tp, d, line, at)
 	if .All in tp.cs.text_decoration_skip_spaces { pieces = deco_without_spaces(tp, pieces) }
@@ -502,7 +501,7 @@ deco_paint :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, shift
 
 // The lines of the boxes that decorate the item, the outermost first (each keeps its own line, style, color and thickness).
 deco_lines_of :: proc(tp: ^Text_Paint) -> []Deco_Line {
-	if tp.it.deco == {} { return nil }
+	if tp.it.deco == {} do return nil
 	boxes := lay.item_deco_boxes(tp.l, tp.it)
 	out   := (memory.make_slice(Deco_Line, len(boxes), context.temp_allocator) or_else nil)
 
@@ -516,9 +515,9 @@ deco_ink_reach :: proc(l: ^Layout, it: ^lay.Display_Item) -> (reach: f32) {
 	cs := it.cs
 	if cs.text_stroke_width > 0 { reach = cs.text_stroke_width * l.scale }
 	fi := lay.item_font(l, it)
-	if fi == nil { return }
+	if fi == nil do return
 	if cs.text_emphasis_style.shape != .None { reach += fi.size }
-	if it.deco == {} { return }
+	if it.deco == {} do return
 
 	for b := it.deco_box; b != lay.NONE; b = l.boxes.data[b].deco_up {
 		bc   := l.boxes.data[b].cs
@@ -544,18 +543,17 @@ emphasis_skips :: proc(r: rune, skip: style.Emphasis_Skips) -> bool {
 	case '#', '%', '&', '@', 0xA7, 0xB6, 0x2030, 0x2031, 0x60C, 0x66A: return false
 	}
 	if unicode.is_control(r) || r == 0xAD || (r >= 0x200B && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2060 && r <= 0x206F) { return true }
-	if unicode.is_space(r) || r == 0x2028 || r == 0x2029 { return .Spaces in skip }
-	if unicode.is_punct(r) { return .Punctuation in skip }
+	if unicode.is_space(r) || r == 0x2028 || r == 0x2029 do return .Spaces in skip
+	if unicode.is_punct(r) do return .Punctuation in skip
 	if unicode.is_punct(r) || (r >= 0x20A0 && r <= 0x2BFF) || (r >= 0x1F000 && r <= 0x1FAFF) || r == '+' || r == '<' || r == '=' || r == '>' || r == '^' || r == '`' || r == '|' || r == '~' || r == '$' { return .Symbols in skip }
-	if .Narrow in skip && r < 0x1100 { return true }
-	return false
+	return .Narrow in skip && r < 0x1100
 }
 
 // The marks of bytes [lo, hi) of the item, moved by `shift`.
 emphasis_paint :: proc(tp: ^Text_Paint, lo, hi: int, shift: draw.Vec2, col: draw.Color) {
 	cs   := tp.cs
 	mark := style.emphasis_mark(cs.text_emphasis_style, tp.vertical)
-	if mark == "" || col.a <= 0 { return }
+	if mark == "" || col.a <= 0 do return
 	fid     := font.Font_Id(tp.fi.font)
 	size    := tp.fi.size * EMPHASIS_SCALE
 	sh      := font.shape(tp.dc.fonts, fid, size, mark, {}, context.temp_allocator)
@@ -571,7 +569,7 @@ emphasis_paint :: proc(tp: ^Text_Paint, lo, hi: int, shift: draw.Vec2, col: draw
 		b := min(font.grapheme_next(text, a), hi)
 		defer a = b
 		r, _ := utf8.decode_rune_in_string(text[a:b])
-		if emphasis_skips(r, cs.text_emphasis_skip) { continue }
+		if emphasis_skips(r, cs.text_emphasis_skip) do continue
 		ca, cb := lay.item_caret_x(tp.l, tp.it, a, api), lay.item_caret_x(tp.l, tp.it, b, api)
 		middle := (ca + cb) * 0.5
 		p: draw.Vec2

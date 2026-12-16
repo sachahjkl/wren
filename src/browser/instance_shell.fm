@@ -41,7 +41,7 @@ INSTANCE_PREFS := [1]config.Def {
 		description = "Starting Wren again with the same profile (a link opened from another program, a double-clicked .html file, `wren.exe https://...` in a terminal) opens a tab in the Wren that is already running, brings its window to the front and ends, instead of opening a second window on the same profile. Only the same executable does this: another copy of Wren (a newer download, another folder) opens its own window. `--new-window` on the command line opens a separate window for once. WREN_SINGLE_INSTANCE=off in the environment turns it off, =on turns it on whatever this says (for scripts). Never with browser.profile.persist off. Applied at the next start."},
 }
 
-register_instance_prefs :: proc(p: ^config.Prefs) { config.register(p, INSTANCE_PREFS[:]) }
+register_instance_prefs :: proc(p: ^config.Prefs) { config.register(p, INSTANCE_PREFS) }
 
 // Wren's message: what a second start hands over. Carried as the opaque bytes the toolkit forwards.
 Instance_Message :: struct {
@@ -60,7 +60,7 @@ encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_
 	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { strings.builder_write_string(&sb, "token="); strings.builder_write_string(&sb, m.token); strings.builder_write_string(&sb, "\n") }
 
 	for a in m.addresses {
-		if a == "" || strings.contains_any(a, "\r\n\x00") { continue }
+		if a == "" || strings.contains_any(a, "\r\n\x00") do continue
 		strings.builder_write_string(&sb, "addr="); strings.builder_write_string(&sb, a); strings.builder_write_string(&sb, "\n")
 	}
 
@@ -73,7 +73,7 @@ encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_
 decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocator) -> (m: Instance_Message, ok: bool) {
 	text  := string(data)
 	lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
-	if len(lines) == 0 || lines[0] != "v1" { return {}, false }
+	if len(lines) == 0 || lines[0] != "v1" do return {}, false
 	addresses := collections.array_make(string, 0, allocator)
 
 	for l in lines[1:] {
@@ -113,7 +113,7 @@ instance_quit :: proc() -> bool { return instance_ask(instance.MESSAGE_QUIT) }
 
 @(private = "file")
 instance_ask :: proc(message: string) -> bool {
-	if inst.asked == "" { return false }
+	if inst.asked == "" do return false
 	o := instance.Instance_Options {name = inst.asked, identity = process.executable_path(), wait_ms = INSTANCE_ACQUIRE_WAIT_MS}
 	return instance.send(o, transmute([]u8) message) == .Forwarded
 }
@@ -150,7 +150,7 @@ instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: boo
 	for a in rest { if s := command_line_address(a); s != "" { collections.append(&addresses, s) } }
 
 	// (the launcher's activation token: the first Wren comes forward with it, which a compositor honours)
-	message        := encode_message({setup = setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
+	message        := encode_message({.setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
 	outcome, owner := instance.acquire({name = instance_name(app), identity = exe, wait_ms = INSTANCE_ACQUIRE_WAIT_MS}, message)
 	switch outcome {
 	case .Forwarded: program_log_flush(); os.exit(0) // (program_log.odin: what this start logged is in the file)
@@ -190,7 +190,7 @@ instance_release :: proc() {
 
 // The notice of an owner that did not answer, once the interface exists (build_ui).
 instance_frame :: proc(app: ^App) {
-	if !inst.warn_pending { return }
+	if !inst.warn_pending do return
 	inst.warn_pending = false
 	announce(app, .Warn, inst.warning)
 	if t := current_tab(app); t != nil { tab_log(t, .Warn, inst.warning) }
@@ -220,7 +220,7 @@ instance_handler :: proc(user: rawptr, message: []byte) {
 		return
 	}
 	m, ok := decode_message(message)
-	if !ok { return }
+	if !ok do return
 	instance_accept(app, m)
 }
 
@@ -230,7 +230,7 @@ instance_accept :: proc(app: ^App, m: Instance_Message) {
 	d.app, d.setup, d.token = app, m.setup, (strings.clone(m.token, context.allocator) or_else "")
 
 	for a, i in m.addresses {
-		if i >= 64 { break } // (a message from a program that means harm is not a way to open a thousand tabs)
+		if i >= 64 do break // (a message from a program that means harm is not a way to open a thousand tabs)
 		collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
 	}
 
@@ -239,7 +239,7 @@ instance_accept :: proc(app: ^App, m: Instance_Message) {
 }
 
 @(private = "file")
-instance_open_accepted :: proc(app: ^App, closing: bool) {
+instance_open_accepted :: proc(_: ^App, closing: bool) {
 	for d in collections.to_slice(&inst.accepted) { instance_open(d, closing) }
 
 	collections.clear(&inst.accepted)
@@ -267,7 +267,7 @@ instance_open :: proc(d: ^Instance_Open, closing: bool) {
 	if first >= 0 && first < wnd.tabs.count {
 		wnd.current = first
 	}
-	if closing { return } // (nothing comes forward: the window is going)
+	if closing do return // (nothing comes forward: the window is going)
 	if d.setup { setup_open(app) }
 	// up with the keyboard: Windows through the instance's handover (the foreground right it was given), elsewhere the
 	// system's request (Wayland: xdg-activation, with the last input's serial)

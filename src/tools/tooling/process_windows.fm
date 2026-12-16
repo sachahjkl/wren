@@ -9,7 +9,6 @@ win :: #import "std:sys/windows"
 toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A process in a job object of its own: everything it starts stays in it (no walk of parents to stop a tree, and the tree's CPU is the job's accounting,
 // nothing sampled), and when the job's last handle closes, whatever is left dies: a run that is killed leaves nothing behind.
@@ -178,7 +177,7 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 @(private = "file")
 last_error_text :: proc() -> string {
 	code := win.GetLastError()
-	if code == win.ERROR_FILE_NOT_FOUND { return "it is not on the PATH" }
+	if code == win.ERROR_FILE_NOT_FOUND do return "it is not on the PATH"
 	return (strings.concatenate([]string {"system error ", digits(int(code))}, context.temp_allocator) or_else "")
 }
 
@@ -192,7 +191,7 @@ digits :: proc(v: int) -> string {
 		i     -= 1
 		buf[i] = u8('0' + n % 10)
 		n     /= 10
-		if n == 0 { break }
+		if n == 0 do break
 	}
 
 	return (strings.clone(string(buf[i:]), context.temp_allocator) or_else "")
@@ -200,8 +199,8 @@ digits :: proc(v: int) -> string {
 
 // Whether it has ended, and with what. (What it started may still run: `kill_tree`, or `release`, ends that.)
 poll :: proc(p: ^Process) -> (done: bool, code: int) {
-	if p.process == nil { return true, -1 }
-	if win.WaitForSingleObject(p.process, 0) != win.WAIT_OBJECT_0 { return false, 0 }
+	if p.process == nil do return true, -1
+	if win.WaitForSingleObject(p.process, 0) != win.WAIT_OBJECT_0 do return false, 0
 	exit: u32
 	win.GetExitCodeProcess(p.process, &exit)
 	return true, int(i32(exit))
@@ -229,7 +228,7 @@ usage :: proc(p: ^Process) -> (u: Usage) {
 
 // The process ids of the tree that still run.
 tree_pids :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> []int {
-	if p.job == nil { return nil }
+	if p.job == nil do return nil
 	List :: struct { assigned, in_list: u32, ids: [JOB_PIDS_MAX]uint }
 	list: List
 	if !QueryInformationJobObject(p.job, JOB_PROCESS_ID_LIST, &list, size_of(list), nil) { return nil }
@@ -242,7 +241,7 @@ tree_pids :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) ->
 
 // How many of the tree still run.
 tree_active :: proc(p: ^Process) -> int {
-	if p.job == nil { return 0 }
+	if p.job == nil do return 0
 	info: JOB_BASIC_ACCOUNTING_INFORMATION
 	if !QueryInformationJobObject(p.job, JOB_BASIC_ACCOUNTING, &info, size_of(info), nil) { return 0 }
 	return int(info.ActiveProcesses)
@@ -259,7 +258,7 @@ release :: proc(p: ^Process) {
 // A job that kills what is in it when this process ends (the desktop's re-execution: a killed outer run kills the inner one), with `process` in it.
 hold_process :: proc(process: win.HANDLE) -> win.HANDLE {
 	job := CreateJobObjectW(nil, nil)
-	if job == nil { return nil }
+	if job == nil do return nil
 	limit: JOB_EXTENDED_LIMIT_INFORMATION
 	limit.Basic.LimitFlags = LIMIT_KILL_ON_CLOSE
 	SetInformationJobObject(job, JOB_EXTENDED_LIMIT, &limit, size_of(limit))
@@ -272,7 +271,7 @@ process_image_path :: proc(process: win.HANDLE, allocator: Allocator = context.t
 	IMAGE_PATH_CHARS :: 4096
 	path: [IMAGE_PATH_CHARS]u16
 	size := u32(IMAGE_PATH_CHARS)
-	if !QueryFullProcessImageNameW(process, 0, &path[0], &size) { return "" }
+	if !QueryFullProcessImageNameW(process, 0, &path[0], &size) do return ""
 	text, _ := tkbase.utf16_to_utf8(path[:size], allocator)
 	return text
 }

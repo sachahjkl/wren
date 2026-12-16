@@ -13,7 +13,7 @@ parse_bytes :: proc(sp: []u8, tz: Timezone_Offset) -> f64 {
 	fields: [9]int
 	is_local: bool
 	if date_parse_isostring(sp, &fields, &is_local) || date_parse_otherstring(sp, &fields, &is_local) {
-		field_max := [6]int {0, 11, 31, 24, 59, 59}
+		field_max := [0, 11, 31, 24, 59, 59]
 		valid     := true
 
 		for i in 1..<6 {
@@ -73,20 +73,20 @@ parse :: proc(str: string, tz: Timezone_Offset) -> f64 {
 
 @(private)
 decode_rune :: proc(b: []u8) -> (r: rune, size: int) {
-	if len(b) == 0 { return 0xFFFD, 0 }
+	if len(b) == 0 do return 0xFFFD, 0
 	c := b[0]
-	if c < 0x80 { return rune(c), 1 }
-	if c < 0xC0 { return 0xFFFD, 1 }
+	if c < 0x80 do return rune(c), 1
+	if c < 0xC0 do return 0xFFFD, 1
 	if c < 0xE0 {
-		if len(b) < 2 { return 0xFFFD, 1 }
+		if len(b) < 2 do return 0xFFFD, 1
 		return rune(u32(c & 0x1F) << 6 | u32(b[1] & 0x3F)), 2
 	}
 	if c < 0xF0 {
-		if len(b) < 3 { return 0xFFFD, 1 }
+		if len(b) < 3 do return 0xFFFD, 1
 		return rune(u32(c & 0x0F) << 12 | u32(b[1] & 0x3F) << 6 | u32(b[2] & 0x3F)), 3
 	}
 	if c < 0xF8 {
-		if len(b) < 4 { return 0xFFFD, 1 }
+		if len(b) < 4 do return 0xFFFD, 1
 		return rune(u32(c & 0x07) << 18 | u32(b[1] & 0x3F) << 12 | u32(b[2] & 0x3F) << 6 | u32(b[3] & 0x3F)), 4
 	}
 	return 0xFFFD, 1
@@ -95,17 +95,13 @@ decode_rune :: proc(b: []u8) -> (r: rune, size: int) {
 // sentinel byte read: 0 past the end of the buffer.
 @(private)
 at :: #force_inline proc(sp: []u8, p: int) -> int {
-	if p < 0 || p >= len(sp) {
-		return 0
-	}
+	if p < 0 || p >= len(sp) do return 0
 	return int(sp[p])
 }
 
 @(private)
 to_upper :: #force_inline proc(c: int) -> int {
-	if c >= 'a' && c <= 'z' {
-		return c - 'a' + 'A'
-	}
+	if c >= 'a' && c <= 'z' do return c - 'a' + 'A'
 	return c
 }
 
@@ -152,9 +148,7 @@ skip_until :: proc(sp: []u8, pp: ^int, stoplist: string) -> int {
 			}
 		}
 
-		if found {
-			return c
-		}
+		if found do return c
 		pp^ += 1
 	}
 }
@@ -168,22 +162,14 @@ get_digits :: proc(sp: []u8, pp: ^int, pval: ^int, min_digits, max_digits: int) 
 
 	for {
 		c := at(sp, p)
-		if c < '0' || c > '9' {
-			break
-		}
-		if v >= 100000000 {
-			return false
-		}
+		if c < '0' || c > '9' do break
+		if v >= 100000000 do return false
 		v  = v * 10 + c - '0'
 		p += 1
-		if p - p_start == max_digits {
-			break
-		}
+		if p - p_start == max_digits do break
 	}
 
-	if p - p_start < min_digits {
-		return false
-	}
+	if p - p_start < min_digits do return false
 	pval^ = v
 	pp^   = p
 	return true
@@ -201,15 +187,11 @@ get_milliseconds :: proc(sp: []u8, pp: ^int, pval: ^int) -> bool {
 
 		for {
 			c = at(sp, p)
-			if c < '0' || c > '9' {
-				break
-			}
+			if c < '0' || c > '9' do break
 			ms  += (c - '0') * mul
 			mul /= 10
 			p   += 1
-			if p - p_start == 9 {
-				break
-			}
+			if p - p_start == 9 do break
 		}
 
 		if p > p_start {
@@ -230,13 +212,9 @@ get_tzoffset :: proc(sp: []u8, pp: ^int, tzp: ^int, strict: bool) -> bool {
 	if sgn == '+' || sgn == '-' {
 		hh := 0
 		n  := p
-		if !get_digits(sp, &p, &hh, 1, 0) {
-			return false
-		}
+		if !get_digits(sp, &p, &hh, 1, 0) do return false
 		nd := p - n
-		if strict && nd != 2 && nd != 4 {
-			return false
-		}
+		if strict && nd != 2 && nd != 4 do return false
 
 		for nd > 4 {
 			nd -= 2
@@ -244,19 +222,15 @@ get_tzoffset :: proc(sp: []u8, pp: ^int, tzp: ^int, strict: bool) -> bool {
 		}
 
 		if nd > 2 {
-			mm = hh % 100
-			hh = hh / 100
+			mm  = hh % 100
+			hh /= 100
 		} else {
 			mm = 0
 			if skip_char(sp, &p, ':') {
-				if !get_digits(sp, &p, &mm, 2, 2) {
-					return false
-				}
+				if !get_digits(sp, &p, &mm, 2, 2) do return false
 			}
 		}
-		if hh > 23 || mm > 59 {
-			return false
-		}
+		if hh > 23 || mm > 59 do return false
 		tz = hh * 60 + mm
 		if sgn != '+' {
 			tz = -tz
@@ -274,9 +248,7 @@ string_match :: proc(sp: []u8, pp: ^int, s: string) -> bool {
 	p := pp^
 
 	for sc in transmute([]u8) s {
-		if to_upper(at(sp, p)) != to_upper(int(sc)) {
-			return false
-		}
+		if to_upper(at(sp, p)) != to_upper(int(sc)) do return false
 		p += 1
 	}
 
@@ -290,12 +262,8 @@ find_abbrev :: proc(sp: []u8, p: int, list: string, count: int) -> int {
 		i := 0
 
 		for {
-			if to_upper(at(sp, p + i)) != to_upper(int(list[n * 3 + i])) {
-				break
-			}
-			if i == 2 {
-				return n
-			}
+			if to_upper(at(sp, p + i)) != to_upper(int(list[n * 3 + i])) do break
+			if i == 2 do return n
 			i += 1
 		}
 	}
@@ -306,9 +274,7 @@ find_abbrev :: proc(sp: []u8, p: int, list: string, count: int) -> int {
 @(private)
 get_month :: proc(sp: []u8, pp: ^int, pval: ^int) -> bool {
 	n := find_abbrev(sp, pp^, month_names, 12)
-	if n < 0 {
-		return false
-	}
+	if n < 0 do return false
 	pval^ = n + 1
 	pp^  += 3
 	return true
@@ -328,9 +294,7 @@ date_parse_isostring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bool
 	sgn := at(sp, p)
 	if sgn == '-' || sgn == '+' {
 		p += 1
-		if !get_digits(sp, &p, &fields[0], 6, 6) {
-			return false
-		}
+		if !get_digits(sp, &p, &fields[0], 6, 6) do return false
 		if sgn == '-' {
 			if fields[0] == 0 {
 				return false // reject -000000
@@ -338,25 +302,15 @@ date_parse_isostring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bool
 			fields[0] = -fields[0]
 		}
 	} else {
-		if !get_digits(sp, &p, &fields[0], 4, 4) {
-			return false
-		}
+		if !get_digits(sp, &p, &fields[0], 4, 4) do return false
 	}
 	if skip_char(sp, &p, '-') {
-		if !get_digits(sp, &p, &fields[1], 2, 2) {
-			return false
-		}
-		if fields[1] < 1 {
-			return false
-		}
+		if !get_digits(sp, &p, &fields[1], 2, 2) do return false
+		if fields[1] < 1 do return false
 		fields[1] -= 1
 		if skip_char(sp, &p, '-') {
-			if !get_digits(sp, &p, &fields[2], 2, 2) {
-				return false
-			}
-			if fields[2] < 1 {
-				return false
-			}
+			if !get_digits(sp, &p, &fields[2], 2, 2) do return false
+			if fields[2] < 1 do return false
 		}
 	}
 	if skip_char(sp, &p, 'T') {
@@ -366,17 +320,13 @@ date_parse_isostring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bool
 			return true
 		}
 		if skip_char(sp, &p, ':') {
-			if !get_digits(sp, &p, &fields[5], 2, 2) {
-				return false
-			}
+			if !get_digits(sp, &p, &fields[5], 2, 2) do return false
 			get_milliseconds(sp, &p, &fields[6])
 		}
 	}
 	if at(sp, p) != 0 {
 		is_local^ = false
-		if !get_tzoffset(sp, &p, &fields[8], true) {
-			return false
-		}
+		if !get_tzoffset(sp, &p, &fields[8], true) do return false
 	}
 	return at(sp, p) == 0
 }
@@ -439,9 +389,7 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 				val := 0
 				if get_digits(sp, &p, &val, 1, 0) {
 					if c == '-' {
-						if val == 0 {
-							return false
-						}
+						if val == 0 do return false
 						val = -val
 					}
 					fields[0] = val
@@ -453,13 +401,9 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 			if get_digits(sp, &p, &val, 1, 0) {
 				if skip_char(sp, &p, ':') {
 					fields[3] = val
-					if !get_digits(sp, &p, &fields[4], 1, 2) {
-						return false
-					}
+					if !get_digits(sp, &p, &fields[4], 1, 2) do return false
 					if skip_char(sp, &p, ':') {
-						if !get_digits(sp, &p, &fields[5], 1, 2) {
-							return false
-						}
+						if !get_digits(sp, &p, &fields[5], 1, 2) do return false
 						get_milliseconds(sp, &p, &fields[6])
 					} else if at(sp, p) != 0 && at(sp, p) != ' ' {
 						return false
@@ -473,9 +417,7 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 						fields[0] = val + (val < 100 ?1900: 0) + (val < 50 ?100: 0)
 						has_year  = true
 					} else {
-						if num_index == 3 {
-							return false
-						}
+						if num_index == 3 do return false
 						num[num_index] = val
 						num_index     += 1
 					}
@@ -489,9 +431,7 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 				}
 				continue
 			} else if has_time && string_match(sp, &p, "AM") {
-				if fields[3] > 12 {
-					return false
-				}
+				if fields[3] > 12 do return false
 				if fields[3] == 12 {
 					fields[3] -= 12
 				}
@@ -504,20 +444,14 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 
 				for {
 					c = at(sp, p)
-					if c == 0 {
-						break
-					}
+					if c == 0 do break
 					p     += 1
 					level += c == '(' ?1: 0
 					level -= c == ')' ?1: 0
-					if level == 0 {
-						break
-					}
+					if level == 0 do break
 				}
 
-				if level > 0 {
-					return false
-				}
+				if level > 0 do return false
 			} else if c == ')' {
 				return false
 			} else {
@@ -530,15 +464,11 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 		skip_separators(sp, &p)
 	}
 
-	if num_index + (has_year ?1: 0) + (has_mon ?1: 0) > 3 {
-		return false
-	}
+	if num_index + (has_year ?1: 0) + (has_mon ?1: 0) > 3 do return false
 
 	switch num_index {
 	case 0:
-		if !has_year {
-			return false
-		}
+		if !has_year do return false
 	case 1:
 		if has_mon {
 			fields[2] = num[0]
@@ -563,9 +493,7 @@ date_parse_otherstring :: proc(sp: []u8, fields: ^[9]int, is_local: ^bool) -> bo
 	case:
 		return false
 	}
-	if fields[1] < 1 || fields[2] < 1 {
-		return false
-	}
+	if fields[1] < 1 || fields[2] < 1 do return false
 	fields[1] -= 1
 	return true
 }

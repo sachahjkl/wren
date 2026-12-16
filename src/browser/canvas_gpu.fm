@@ -61,7 +61,7 @@ canvas_gpu_init :: proc(app: ^App) {
 
 // The same for any renderer (tests draw on an offscreen one). pp is what the video shell needs (nil: no videos).
 canvas_gpu_setup :: proc(r: ^render.Renderer, limit: int, app: ^App) -> ^canvas2d.Gpu_Host {
-	if !render.canvas_supported(r) { return nil }
+	if !render.canvas_supported(r) do return nil
 	app.cgpu = {}
 	app.cgpu.r, app.cgpu.limit, app.cgpu.app = r, limit, app
 	app.cgpu.sources = collections.map_make(u64, ^Source_Entry, 0, context.allocator)
@@ -80,7 +80,7 @@ canvas_gpu_destroy :: proc(app: ^App) {
 }
 
 canvas_gpu_teardown :: proc(app: ^App) {
-	if !app.cgpu.on { return }
+	if !app.cgpu.on do return
 	app.pages.canvas_gpu_host = nil
 	canvas2d.gpu_glyphs_destroy()
 
@@ -94,13 +94,13 @@ canvas_gpu_teardown :: proc(app: ^App) {
 
 // Once per frame, before the pages are painted: the age of the pictures counts, and the ones nobody needs go.
 canvas_gpu_begin_frame :: proc(app: ^App) {
-	if !app.cgpu.on { return }
+	if !app.cgpu.on do return
 	app.cgpu.epoch += 1
 	limit := app.cgpu.limit
 
 	// pictures unused for a while, or the oldest when the budget is passed
 	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; uid := _me0.key; e := _me0.value;
-		if e.pins > 0 { continue }
+		if e.pins > 0 do continue
 		idle := app.cgpu.epoch - e.epoch
 		if idle > CANVAS_SOURCE_IDLE_FRAMES || (app.cgpu.bytes > limit && idle > CANVAS_SOURCE_IDLE_FRAMES_OVER_BUDGET) { source_free(&app.cgpu, e); collections.remove(&app.cgpu.sources, uid) }
 	}
@@ -115,9 +115,9 @@ source_free :: proc(cg: ^Canvas_Gpu, e: ^Source_Entry) {
 
 // The texture of a canvas drawn on the GPU, brought up to date (what was recorded is drawn now). false: it has none.
 canvas_gpu_present :: proc(g: ^canvas2d.Gpu) -> (render.Texture, bool) {
-	if g == nil || !(^Canvas_Gpu)(g.host.user).on { return 0, false }
+	if g == nil || !(^Canvas_Gpu)(g.host.user).on do return 0, false
 	canvas2d.gpu_flush(g)
-	if !ensure_target(g) { return 0, false }
+	if !ensure_target(g) do return 0, false
 	canvas2d.gpu_frame(g)
 	return render.Texture(g.target), true
 }
@@ -126,10 +126,10 @@ canvas_gpu_present :: proc(g: ^canvas2d.Gpu) -> (render.Texture, bool) {
 @(private = "file")
 ensure_target :: proc(g: ^canvas2d.Gpu) -> bool {
 	r := (^Canvas_Gpu)(g.host.user).r
-	if g.target != 0 { return true }
-	if r.lost { return false }
+	if g.target != 0 do return true
+	if r.lost do return false
 	tex := render.canvas_texture_create(r, g.w, g.h, true, min(g.w, g.h) >= 32)
-	if tex == 0 { return false }
+	if tex == 0 do return false
 	render.canvas_set_opaque(r, tex, g.opaque)
 	if g.opaque { render.canvas_clear(r, tex, { 0, 0, 0, 1 }) }
 	g.target = i64(tex)
@@ -139,12 +139,12 @@ ensure_target :: proc(g: ^canvas2d.Gpu) -> bool {
 @(private = "file")
 gpu_submit :: proc(user: rawptr, g: ^canvas2d.Gpu) -> bool {
 	cg := (^Canvas_Gpu)(user)
-	if !cg.on { return true }
+	if !cg.on do return true
 	r := cg.r
 	// (a lost device: the frame recovers it; what was recorded is dropped with the contents)
-	if r.lost { return true }
-	if !ensure_target(g) { return false }
-	if g.cmds.count == 0 { return true }
+	if r.lost do return true
+	if !ensure_target(g) do return false
+	if g.cmds.count == 0 do return true
 	l := render.Canvas_List {
 		insts   = ([^]render.Canvas_Inst)(g.insts.data)[:g.insts.count],
 		heap    = collections.to_slice(&g.heap),
@@ -160,14 +160,14 @@ gpu_submit :: proc(user: rawptr, g: ^canvas2d.Gpu) -> bool {
 @(private = "file")
 gpu_read :: proc(user: rawptr, g: ^canvas2d.Gpu, x, y, w, h: int, out: []u8) -> bool {
 	cg := (^Canvas_Gpu)(user)
-	if !cg.on || !ensure_target(g) { return false }
+	if !cg.on || !ensure_target(g) do return false
 	return render.canvas_read(cg.r, render.Texture(g.target), x, y, w, h, out)
 }
 
 @(private = "file")
 gpu_read_mask :: proc(user: rawptr, g: ^canvas2d.Gpu, id: i32, out: []u8) -> bool {
 	cg := (^Canvas_Gpu)(user)
-	if !cg.on || g.target == 0 { return false }
+	if !cg.on || g.target == 0 do return false
 	return render.canvas_read_mask(cg.r, render.Texture(g.target), id, out)
 }
 
@@ -183,7 +183,7 @@ gpu_unpin :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) {
 	cg     := (^Canvas_Gpu)(user)
 	e      := (^Source_Entry)(s.token)
 	s.token = nil
-	if e == nil || !cg.on { return }
+	if e == nil || !cg.on do return
 	e.pins -= 1
 	if e.pins <= 0 && e.orphan { source_free(cg, e) }
 }
@@ -191,18 +191,18 @@ gpu_unpin :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) {
 @(private = "file")
 gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear: bool, size: [2]int) {
 	cg := (^Canvas_Gpu)(user)
-	if !cg.on { return }
+	if !cg.on do return
 	r := cg.r
-	if r.lost { return }
+	if r.lost do return
 	switch s.kind {
 	case .Canvas:
 		g := s.canvas
-		if g == nil || g.failed || !ensure_target(g) { return }
+		if g == nil || g.failed || !ensure_target(g) do return
 		return g.target, false, {g.w, g.h}
 	case .Video:
 		p := (^page.Page)(s.owner)
 		vt, vsize, ok := video_texture_for_canvas(cg.app, p, base.Handle(s.id))
-		if !ok { return }
+		if !ok do return
 		return i64(vt), render.texture_space(r, vt) == .Linear, vsize
 	case .Bitmap:
 		b := s.bmp
@@ -222,7 +222,7 @@ gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear:
 		}
 		if e == nil {
 			t := render.canvas_texture_create(r, b.w, b.h, false, true)
-			if t == 0 { return }
+			if t == 0 do return
 			e = (mem.new(Source_Entry, context.allocator) or_else nil)
 			e.tex, e.w, e.h, e.uid = t, b.w, b.h, b.uid
 			collections.set(&cg.sources, b.uid, e)

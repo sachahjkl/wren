@@ -17,7 +17,6 @@ fmt :: #import "std:format"
 i18n :: #import "trame:i18n"
 update :: #import "trame:update"
 vault_pin :: #import "wb:vault/pin"
-#import "std:collections"
 #import "std:memory"
 fm_target :: #import "base:target"
 
@@ -77,7 +76,7 @@ locate_helper :: proc(f: Helper_Find, allocator: Allocator = context.allocator) 
 	if strings.has_prefix(dir, "/nix/store/") {
 		return os.is_file(beside) ? (strings.clone(beside, allocator) or_else ""): "", "", .Package
 	}
-	if !f.pinned { return "", "", .Not_Pinned }
+	if !f.pinned do return "", "", .Not_Pinned
 	// (what an earlier placement left: the helper moved aside, a download never put in place)
 	update.remove_leftovers(beside)
 	if helper_is_pinned(beside, f.asset) { return (strings.clone(beside, allocator) or_else ""), "", .None }
@@ -87,16 +86,16 @@ locate_helper :: proc(f: Helper_Find, allocator: Allocator = context.allocator) 
 // Whether the file at `path` is the pinned program: its size, then its SHA-256.
 helper_is_pinned :: proc(path: string, a: vault_pin.Asset) -> bool {
 	info, err := os.stat(path, context.temp_allocator)
-	if err != .None || info.size != a.size { return false }
+	if err != .None || info.size != a.size do return false
 	data, read := os.read_entire_file(path, context.temp_allocator)
-	if read != .None { return false }
+	if read != .None do return false
 	return update.sha256_hex(data, context.temp_allocator) == a.sha256
 }
 
 // Puts `data`, the pinned program as `m` says it, at `path`: update.place when a file is there (moved aside on Windows), else
 // written beside as <path>.update, read back and renamed (update.place moves the program in place aside first: there is none).
 place_helper :: proc(path: string, m: update.Manifest, data: []byte) -> update.Error {
-	if os.exists(path) { return update.place(path, data, m) }
+	if os.exists(path) do return update.place(path, data, m)
 	if e := update.check_binary(m, data); e != .None { return e }
 	if !update.is_program(data, m.platform) || m.platform != update.PLATFORM { return .Not_A_Program }
 	next := fmt.temp("{}.update", path)
@@ -121,7 +120,7 @@ Install_Job :: struct {
 // Loop thread: the shell's answer to Hooks.download. `data`: the body (valid for the call); `problem`: why it failed
 // ("" when it came). Anything else than Installing drops it.
 vault_helper_downloaded :: proc(v: ^Vault, data: []byte, problem: string) {
-	if v.state != .Installing { return }
+	if v.state != .Installing do return
 	if problem != "" {
 		set_message(v, fmt.temp(i18n.tr("The helper could not be downloaded: {}"), problem))
 		set_state(v, .Helper_Missing)
@@ -130,7 +129,7 @@ vault_helper_downloaded :: proc(v: ^Vault, data: []byte, problem: string) {
 	a, _   := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
 	j, _   := memory.new(Install_Job, base.process_allocator())
 	buf, _ := memory.make_slice(byte, len(data), base.process_allocator())
-	j^ = {v = v, gen = v.setup_gen, target = (strings.clone(v.install_target, base.process_allocator()) or_else ""),
+	j^ = {.v, gen = v.setup_gen, target = (strings.clone(v.install_target, base.process_allocator()) or_else ""),
 		m = vault_pin.manifest_of(v.helper_options.pin.version, a, base.process_allocator()), data = buf}
 	copy(j.data, data)
 	v.jobs += 1
@@ -149,7 +148,7 @@ install_done :: proc(data: rawptr) {
 	v      := j.v
 	v.jobs -= 1
 	defer install_free(j)
-	if j.gen != v.setup_gen || v.state != .Installing { return }
+	if j.gen != v.setup_gen || v.state != .Installing do return
 	if j.err != .None {
 		set_message(v, fmt.temp(i18n.tr("The helper could not be put beside Wren: {}"), update.error_text(j.err)))
 		set_state(v, .Helper_Missing)

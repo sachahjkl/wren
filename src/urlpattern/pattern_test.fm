@@ -7,9 +7,9 @@
 @(private = "file")
 group :: proc(p: ^Url_Pattern, input: Pattern_Init, which: Pattern_Component, name: string) -> string {
 	r, matched := pattern_match_init(p, input, context.temp_allocator)
-	if !matched { return "<no match>" }
+	if !matched do return "<no match>"
 
-	for c in r.groups[which] { if c.name == name { return c.present ?c.value: "<none>" } }
+	for c in r.groups[which] { if c.name == name do return c.present ?c.value: "<none>" }
 
 	return "<no group>"
 }

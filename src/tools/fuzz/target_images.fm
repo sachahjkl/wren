@@ -38,7 +38,7 @@ IMAGE_TOKENS := []string {
 // bomb there) and whether the file is complete.
 target_images :: proc(data: []u8) {
 	_      = images.sniff(data)
-	mimes := [5]string {"image/png", "image/svg+xml", "text/xml", "application/octet-stream", "image/x-icon"}
+	mimes := ["image/png", "image/svg+xml", "text/xml", "application/octet-stream", "image/x-icon"]
 	_      = images.sniff(data, mimes[len(data) % len(mimes)], len(data) % 2 == 0)
 
 	for f in images.Format {

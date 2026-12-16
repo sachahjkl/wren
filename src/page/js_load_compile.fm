@@ -24,7 +24,6 @@ time :: #import "std:temporal"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // An inline script at least this long, its compile not done at its turn, lets the loop run meanwhile (about 30 ms of compile, the length of a heavy page's turn).
 COMPILE_AHEAD_HOLD_BYTES :: 256 << 10
@@ -91,11 +90,11 @@ compile_thread_count :: proc(p: ^Page) -> int {
 compile_offthread :: proc(p: ^Page, f: ^Script_Fetch) {
 	n := compile_thread_count(p)
 	if n == 0 || p.worker != nil || f.bytes.count < p.settings.js.offthread_min_bytes || !js.cacheable(f.bytes.count) { return }
-	if !js_enabled(p) { return }
+	if !js_enabled(p) do return
 	u   := f.final_url != "" ?f.final_url: f.url
 	key := js.key_of(js_version(), 0, u, collections.array_to_slice(&f.bytes))
 	if code := js.lookup(key, context.temp_allocator); code != nil { return }
-	if !compile_service_start(p, n) { return }
+	if !compile_service_start(p, n) do return
 	job         := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id  = page_id(p)
 	job.download = f
@@ -122,12 +121,12 @@ compile_inline_ahead :: proc(p: ^Page, el: base.Handle) {
 
 	for c := dom.get(d, el).first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next { if t := dom.get(d, c); t.kind == .Text { size += len(t.text) } }
 
-	if size < p.settings.js.offthread_min_bytes || !js.cacheable(size) { return }
+	if size < p.settings.js.offthread_min_bytes || !js.cacheable(size) do return
 	source := script_text(d, el)
 	u      := p.env.location.href
 	key    := js.key_of(js_version(), 0, u, transmute([]byte) source)
 	if code := js.lookup(key, context.temp_allocator); code != nil { return }
-	if !compile_service_start(p, n) { return }
+	if !compile_service_start(p, n) do return
 	job        := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id = page_id(p)
 	job.inline  = true
@@ -160,10 +159,10 @@ compile_ahead_holds :: proc(p: ^Page, el: base.Handle) -> bool {
 // here then), else awaited: what remains of its compilation, where compiling it here would take all of it.
 @(private)
 compile_ahead_wait :: proc(p: ^Page, key: js.Key) {
-	if p.scripts == nil { return }
+	if p.scripts == nil do return
 
 	for job, i in collections.array_to_slice(&p.scripts.ahead) {
-		if job.key != key { continue }
+		if job.key != key do continue
 		sync.mutex_lock(&the_pages.compiler.mu)
 		queued := slice.linear_search(collections.array_to_slice(&the_pages.compiler.queue), job) or_else -1
 		if queued >= 0 { collections.ordered_remove(&the_pages.compiler.queue, queued) }
@@ -186,10 +185,10 @@ compile_ahead_wait :: proc(p: ^Page, key: js.Key) {
 compile_module_offthread :: proc(p: ^Page, e: ^Module_Entry) -> bool {
 	n := compile_thread_count(p)
 	if n == 0 || p.worker != nil || e.type != .JavaScript || e.source.count < p.settings.js.offthread_min_bytes || !js.cacheable(e.source.count) { return false }
-	if !js_enabled(p) { return false }
+	if !js_enabled(p) do return false
 	key := js.key_of(js_version(), transmute(i32) js.Eval_Flags {.Module}, e.key, collections.array_to_slice(&e.source))
 	if code := js.lookup(key, context.temp_allocator); code != nil { return false }
-	if !compile_service_start(p, n) { return false }
+	if !compile_service_start(p, n) do return false
 	job        := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id = page_id(p)
 	job.module  = clone_heap(e.key)
@@ -210,14 +209,14 @@ compile_module_offthread :: proc(p: ^Page, e: ^Module_Entry) -> bool {
 compile_service_start :: proc(p: ^Page, n: int) -> bool {
 	sync.mutex_lock(&the_pages.compiler.mu)
 	defer sync.mutex_unlock(&the_pages.compiler.mu)
-	if the_pages.compiler.stop { return false }
-	if the_pages.compiler.threads.count >= n { return true }
+	if the_pages.compiler.stop do return false
+	if the_pages.compiler.threads.count >= n do return true
 	the_pages.compiler.opt   = p.settings.wasm
 	the_pages.compiler.stack = p.settings.workers.thread_stack_bytes
 
 	for the_pages.compiler.threads.count < n {
 		t := host.thread_start(compile_main, the_pages, the_pages.compiler.stack, .Below_Normal, "wren-js-compile")
-		if t == nil { break }
+		if t == nil do break
 		collections.array_append(&the_pages.compiler.threads, t)
 	}
 
@@ -320,14 +319,14 @@ compile_done :: proc(data: rawptr) {
 	job := (^Compile_Job)(data)
 	defer compile_job_free(job)
 	p := page_by_id(job.page_id)
-	if p == nil || p.closed || p.scripts == nil { return }
+	if p == nil || p.closed || p.scripts == nil do return
 	if job.inline {
 		if i, found := slice.linear_search(collections.array_to_slice(&p.scripts.ahead), job); found { collections.ordered_remove(&p.scripts.ahead, i) }
 		scripts_pump(p) // (the parser may be waiting for it: compile_ahead_holds)
 		return
 	}
 	if job.module != "" {
-		if p.scripts.modules == nil { return }
+		if p.scripts.modules == nil do return
 		if e := (collections.map_get(&p.scripts.modules.entries, job.module) or_else {}); e != nil && e.compiling {
 			e.compiling = false
 			module_prepare(p, e)

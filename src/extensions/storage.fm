@@ -9,7 +9,6 @@
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Area_Kind :: enum u8 { Local, Sync, Session, Managed }
 AREA_NAMES := [Area_Kind]string {.Local = "local", .Sync = "sync", .Session = "session", .Managed = "managed"}
@@ -61,19 +60,19 @@ area_set :: proc(a: ^Area, keys: []string, values: []string) -> ([]Area_Change, 
 
 	for k, i in keys {
 		v := values[i]
-		if a.max_item > 0 && item_size(k, v) > a.max_item { return nil, .Quota_Item }
+		if a.max_item > 0 && item_size(k, v) > a.max_item do return nil, .Quota_Item
 		if old, had := collections.get(&a.items, k); had { after -= item_size(k, old) } else { count += 1 }
 		after += item_size(k, v)
 	}
 
-	if a.max_bytes > 0 && after > a.max_bytes { return nil, .Quota_Bytes }
-	if a.max_items > 0 && count > a.max_items { return nil, .Quota_Items }
+	if a.max_bytes > 0 && after > a.max_bytes do return nil, .Quota_Bytes
+	if a.max_items > 0 && count > a.max_items do return nil, .Quota_Items
 	changes := collections.array_make(Area_Change, len(keys), context.temp_allocator)
 
 	for k, i in keys {
 		v := values[i]
 		if old, had := collections.get(&a.items, k); had {
-			if old == v { continue }
+			if old == v do continue
 			collections.append(&changes, Area_Change {key = (strings.clone(k, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), new = (strings.clone(v, context.temp_allocator) or_else ""), had = true, has = true})
 			a.bytes -= item_size(k, old)
 			memory.free(old, context.allocator)
@@ -93,7 +92,7 @@ area_remove :: proc(a: ^Area, keys: []string) -> []Area_Change {
 	changes := collections.array_make(Area_Change, len(keys), context.temp_allocator)
 
 	for k in keys {
-		if !collections.has(&a.items, k) { continue }
+		if !collections.has(&a.items, k) do continue
 		key, old, _ := collections.remove_kv(&a.items, k)
 		collections.append(&changes, Area_Change {key = (strings.clone(key, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), had = true})
 		a.bytes -= item_size(key, old)
@@ -115,7 +114,7 @@ area_clear :: proc(a: ^Area) -> []Area_Change {
 
 // The bytes of `keys` (nil: all of them), as getBytesInUse counts.
 area_bytes_of :: proc(a: ^Area, keys: []string) -> int {
-	if keys == nil { return a.bytes }
+	if keys == nil do return a.bytes
 	n := 0
 
 	for k in keys { if v, ok := collections.get(&a.items, k); ok { n += item_size(k, v) } }
@@ -150,11 +149,11 @@ area_load :: proc(a: ^Area, text: string) {
 
 	for line in strings.lines_iterator(&rest) {
 		tab := strings.index_byte(line, '\t')
-		if tab <= 0 || tab == len(line) - 1 { continue }
+		if tab <= 0 || tab == len(line) - 1 do continue
 		kv, err := json.parse(transmute([]u8)(line[:tab]), {}, context.temp_allocator)
-		if err.kind != .None { continue }
+		if err.kind != .None do continue
 		k, ok := kv.(json.String)
-		if !ok { continue }
+		if !ok do continue
 		v := line[tab + 1:]
 		if old, had := collections.get(&a.items, k); had {
 			a.bytes -= item_size(k, old)

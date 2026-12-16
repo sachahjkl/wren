@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 config :: #import "trame:config"
 #import "wb:page"
-#import "std:os"
 
 PRINT_PREFS := [2]config.Def {
 	{name = "browser.print.notice", kind = .Bool, default = {b = true},
@@ -17,10 +16,10 @@ PRINT_PREFS := [2]config.Def {
 		description = "Shortest time between two such notices."},
 }
 
-register_print_prefs :: proc(p: ^config.Prefs) { config.register(p, PRINT_PREFS[:]) }
+register_print_prefs :: proc(p: ^config.Prefs) { config.register(p, PRINT_PREFS) }
 
 print_request :: proc(app: ^App) {
-	if !app.cfg.print_notice { return }
+	if !app.cfg.print_notice do return
 	interval := f64(app.cfg.print_notice_interval_ms)
 	if app.print_last != {} && time.duration_milliseconds(time.monotonic_since(app.print_last)) < interval { return }
 	app.print_last = time.monotonic_now()
@@ -29,4 +28,4 @@ print_request :: proc(app: ^App) {
 }
 
 // The page's window.print() (Embedder.print).
-page_print :: proc(user: rawptr, p: ^page.Page) { print_request(the_app) }
+page_print :: proc(_: rawptr, _: ^page.Page) { print_request(the_app) }

@@ -22,7 +22,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Scroll_Events :: struct {
 	elements:   collections.Map(base.Handle, [2]f32), // device px, the containers' offsets at the last frame (absent: 0, 0)
@@ -72,7 +71,7 @@ scroll_events_state :: proc(p: ^Page) -> ^Scroll_Events {
 @(private = "file")
 scroll_events_free :: proc(data: rawptr) {
 	p := (^Page)(data)
-	if p.scroll_events == nil { return }
+	if p.scroll_events == nil do return
 	collections.map_destroy(&p.scroll_events.elements)
 	collections.array_destroy(&p.scroll_events.moving)
 	collections.array_destroy(&p.scroll_events.moved)
@@ -86,7 +85,7 @@ run_scroll_steps :: proc(p: ^Page) {
 	if p.web != nil { p.web.scroll_pending = false }
 	if p.worker != nil || p.jsdom == nil || !p.jsdom.layout.has || p.doc == nil { return }
 	l, vp := js_layout_now(p)
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 	se        := scroll_events_state(p)
 	targets   := collections.array_make(base.Handle, 4, context.temp_allocator)
 	moved_doc := false
@@ -123,7 +122,7 @@ run_scroll_steps :: proc(p: ^Page) {
 	size := [2]f64 {vp.width, vp.height}
 	if se.size_known && se.size != size {
 		fire_window_event(p, dom.Event {type = "resize"})
-		if p.closed { return }
+		if p.closed do return
 	}
 	se.size, se.size_known = size, true
 
@@ -143,10 +142,10 @@ run_scroll_steps :: proc(p: ^Page) {
 	// document order of the targets is not required; one event per target per frame is
 	fire :: proc(p: ^Page, nodes: []base.Handle, type: string) {
 		for node in nodes {
-			if p.closed { return }
+			if p.closed do return
 			n := dom.get(p.doc, node)
-			if n == nil || n.kind != .Element || !dom.is_connected(p.doc, node) { continue }
-			dispatch_event(p, node, dom.Event {type = type})
+			if n == nil || n.kind != .Element || !dom.is_connected(p.doc, node) do continue
+			dispatch_event(p, node, dom.Event {.type})
 		}
 	}
 	fire(p, collections.array_to_slice(&targets), "scroll")

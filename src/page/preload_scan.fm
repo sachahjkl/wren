@@ -31,7 +31,6 @@
 #import "wb:style"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 Preload_Scan :: struct {
@@ -58,9 +57,9 @@ scan_reads_encoding :: proc(name: string) -> bool {
 // A document's response came. `charset`: of its Content-Type; `mime`: its type.
 preload_scan_begin :: proc(p: ^Page, charset: string, mime: string) {
 	if p.scan != nil || !p.settings.html.preload_scanner || p.loader == nil { return }
-	if mime != "" && mime != "text/html" { return }
+	if mime != "" && mime != "text/html" do return
 	name := charset != "" ?html.canonical_encoding(charset): ""
-	if !scan_reads_encoding(name) { return }
+	if !scan_reads_encoding(name) do return
 	s     := (memory.new(Preload_Scan, context.allocator) or_else nil)
 	s.page = p
 	s.utf8 = name == "UTF-8"
@@ -77,9 +76,9 @@ preload_scan_begin :: proc(p: ^Page, charset: string, mime: string) {
 // All the document's bytes so far.
 preload_scan_feed :: proc(p: ^Page, data: []byte) {
 	s := p.scan
-	if s == nil { return }
+	if s == nil do return
 	if !s.started {
-		if len(data) < html.BOM_MAX_BYTES { return }
+		if len(data) < html.BOM_MAX_BYTES do return
 		s.started = true
 		switch {
 		case data[0] == 0xFE && data[1] == 0xFF, data[0] == 0xFF && data[1] == 0xFE: html.scan_stop(&s.tokens)
@@ -92,7 +91,7 @@ preload_scan_feed :: proc(p: ^Page, data: []byte) {
 // The document is complete, or failed: the parser takes over.
 preload_scan_end :: proc(p: ^Page) {
 	s := p.scan
-	if s == nil { return }
+	if s == nil do return
 	p.scan = nil
 	html.scan_destroy(&s.tokens)
 	if s.has_base { url.destroy(&s.base) }
@@ -107,10 +106,10 @@ scan_base :: proc(s: ^Preload_Scan) -> ^url.URL { return s.has_base ? & s.base: 
 @(private = "file")
 scan_url :: proc(s: ^Preload_Scan, value: string) -> string {
 	v := strings.trim_space(value)
-	if v == "" { return "" }
-	if !s.utf8 { for i in 0..<len(v) { if v[i] >= 0x80 { return "" } } }
+	if v == "" do return ""
+	if !s.utf8 { for i in 0..<len(v) { if v[i] >= 0x80 do return "" } }
 	u, ok := url.parse(v, scan_base(s), context.temp_allocator)
-	if !ok { return "" }
+	if !ok do return ""
 	switch u.scheme {
 	case "http", "https": return u.href
 	}
@@ -125,7 +124,7 @@ scan_applies :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) -> bool {
 
 @(private = "file")
 scan_cors :: proc(t: ^html.Scan_Tag) -> (fetch.Mode, fetch.Credentials) {
-	if !html.scan_has_attr(t, "crossorigin") { return .No_Cors, .Include }
+	if !html.scan_has_attr(t, "crossorigin") do return .No_Cors, .Include
 	v, _ := html.scan_attr(t, "crossorigin")
 	return .Cors, base.ascii_equal_fold(strings.trim_space(v), "use-credentials") ? .Include: .Same_Origin
 }
@@ -140,7 +139,7 @@ scan_referrer :: proc(t: ^html.Scan_Tag) -> fetch.Referrer_Policy {
 @(private = "file")
 scan_ask :: proc(s: ^Preload_Scan, r: fetch.Request_Desc, link: bool = false) -> bool {
 	p := s.page
-	if p.speculation.made >= p.settings.html.preload_max_requests { return false }
+	if p.speculation.made >= p.settings.html.preload_max_requests do return false
 	return fetch.speculate(p.speculation, r, link)
 }
 
@@ -149,9 +148,9 @@ scan_image :: proc(s: ^Preload_Scan, u: string, t: ^html.Scan_Tag) {
 	p := s.page
 	if u == "" || !p.settings.images.enabled || s.images >= p.settings.html.preload_max_images { return }
 	mode, cred := scan_cors(t)
-	if image_cached(p, u, mode, cred) { return }
+	if image_cached(p, u, mode, cred) do return
 	nonce, _ := html.scan_attr(t, "nonce")
-	if scan_ask(s, { url = u, mode = mode, credentials = cred, destination = .Image, referrer_policy = scan_referrer(t), nonce = nonce,
+	if scan_ask(s, { url = u, .mode, credentials = cred, destination = .Image, referrer_policy = scan_referrer(t), .nonce,
 			max_body = p.settings.images.limits.max_encoded_bytes}) {
 		s.images += 1
 	}
@@ -180,9 +179,9 @@ scan_img :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
 
 @(private = "file")
 scan_source :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
-	if !s.in_picture || s.picture_seen { return }
+	if !s.in_picture || s.picture_seen do return
 	srcset, has_set := html.scan_attr(t, "srcset")
-	if !has_set || strings.trim_space(srcset) == "" || !scan_applies(s, t) { return }
+	if !has_set || strings.trim_space(srcset) == "" || !scan_applies(s, t) do return
 	if v, ok := html.scan_attr(t, "type"); ok && !type_attr_supported(v) { return }
 	sizes, _ := html.scan_attr(t, "sizes")
 	if c, ok := srcset_choose(s.page, srcset, sizes, "", false, s.env); ok {
@@ -194,25 +193,25 @@ scan_source :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
 
 @(private = "file")
 scan_script :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
-	if !s.scripts { return }
+	if !s.scripts do return
 	src, has_src := html.scan_attr(t, "src")
-	if !has_src { return }
+	if !has_src do return
 	u := scan_url(s, src)
-	if u == "" { return }
+	if u == "" do return
 	ty, _    := html.scan_attr(t, "type")
 	lang, _  := html.scan_attr(t, "language")
 	kind, ok := script_kind_of_text(ty, html.scan_has_attr(t, "type"), lang)
-	if !ok || kind == .Import_Map { return }
+	if !ok || kind == .Import_Map do return
 	nonce, _   := html.scan_attr(t, "nonce")
 	mode, cred := scan_cors(t)
 	if kind == .Module {
 		// (js_load_modules.odin module_fetch)
 		if mode == .No_Cors { mode, cred = .Cors, .Same_Origin }
-		scan_ask(s, {url = u, mode = mode, credentials = cred, destination = .Script, script = .Module, nonce = nonce, referrer_policy = scan_referrer(t)})
+		scan_ask(s, {url = u, .mode, credentials = cred, destination = .Script, script = .Module, .nonce, referrer_policy = scan_referrer(t)})
 		return
 	}
-	if html.scan_has_attr(t, "nomodule") { return }
-	scan_ask(s, {url = u, mode = mode, credentials = cred, destination = .Script, script = .Classic, nonce = nonce,
+	if html.scan_has_attr(t, "nomodule") do return
+	scan_ask(s, {url = u, .mode, credentials = cred, destination = .Script, script = .Classic, .nonce,
 			referrer_policy = scan_referrer(t), parser_inserted = true})
 }
 
@@ -221,28 +220,28 @@ scan_link :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
 	p      := s.page
 	rel, _ := html.scan_attr(t, "rel")
 	href, has_href := html.scan_attr(t, "href")
-	if !has_href { return }
+	if !has_href do return
 	u := scan_url(s, href)
-	if u == "" || !scan_applies(s, t) { return }
-	if link_preconnect(p, rel, u) { return }
+	if u == "" || !scan_applies(s, t) do return
+	if link_preconnect(p, rel, u) do return
 	nonce, _ := html.scan_attr(t, "nonce")
 	if style.has_token(rel, "stylesheet") {
 		if style.has_token(rel, "alternate") || html.scan_has_attr(t, "disabled") { return }
 		if ty, ok := html.scan_attr(t, "type"); ok && strings.trim_space(ty) != "" && !base.ascii_equal_fold(strings.trim_space(ty), "text/css") { return }
-		if p.engine == nil || !p.engine.settings.author_stylesheets { return }
+		if p.engine == nil || !p.engine.settings.author_stylesheets do return
 		mode, cred := scan_cors(t)
-		scan_ask(s, {url = u, mode = mode, credentials = cred, destination = .Style, nonce = nonce, referrer_policy = scan_referrer(t)})
+		scan_ask(s, {url = u, .mode, credentials = cred, destination = .Style, .nonce, referrer_policy = scan_referrer(t)})
 		return
 	}
 	module := style.has_token(rel, "modulepreload")
-	if !module && !style.has_token(rel, "preload") { return }
+	if !module && !style.has_token(rel, "preload") do return
 	as, _ := html.scan_attr(t, "as")
 	co, _ := html.scan_attr(t, "crossorigin")
 	r     := link_preload_request(u, as, module, html.scan_has_attr(t, "crossorigin"), co)
-	if r.destination == .Empty { return } // (fetch(), which says more of its request than this, and what `as` does not name)
+	if r.destination == .Empty do return // (fetch(), which says more of its request than this, and what `as` does not name)
 	#partial switch r.destination {
-	case .Script: if !s.scripts { return }
-	case .Image: if !p.settings.images.enabled { return }
+	case .Script: if !s.scripts do return
+	case .Image: if !p.settings.images.enabled do return
 	case .Audio, .Video: return
 	}
 	r.nonce = nonce
@@ -275,9 +274,9 @@ scan_tag :: proc(user: rawptr, t: ^html.Scan_Tag) {
 	s := (^Preload_Scan)(user)
 	switch t.name {
 	case "base":
-		if s.has_base || !t.in_head { return }
+		if s.has_base || !t.in_head do return
 		href, ok := html.scan_attr(t, "href")
-		if !ok { return }
+		if !ok do return
 		if u, parsed := url.parse(href, &s.page.env.location, context.temp_allocator); parsed {
 			s.base     = url.clone(u)
 			s.has_base = true

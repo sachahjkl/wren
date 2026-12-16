@@ -14,7 +14,7 @@ uni :: #import "../unicode"
 @(private)
 parse_atom_escape :: proc(p: ^Parser) -> ^Node {
 	p.pos += 1 // backslash
-	if p_eof(p) { return p_fail(p, "trailing backslash") }
+	if p_eof(p) do return p_fail(p, "trailing backslash")
 	c := p_peek_byte(p)
 	switch c {
 	case 'b':
@@ -43,7 +43,7 @@ parse_atom_escape :: proc(p: ^Parser) -> ^Node {
 
 			for p.pos < len(p.src) && p.src[p.pos] != '>' { p.pos += 1 }
 
-			if p.pos >= len(p.src) { return p_fail(p, "unterminated name") }
+			if p.pos >= len(p.src) do return p_fail(p, "unterminated name")
 			name  := (strings.clone(p.src[start:p.pos], p.allocator) or_else "")
 			p.pos += 1
 			n     := new_node(p, .Back_Ref_Named)
@@ -58,7 +58,7 @@ parse_atom_escape :: proc(p: ^Parser) -> ^Node {
 	}
 	// A single-character escape, control escape, hex/unicode escape or identity escape.
 	r, ok := parse_char_escape(p, false)
-	if !ok { return nil }
+	if !ok do return nil
 	return char_node(p, r)
 }
 
@@ -94,7 +94,7 @@ unicode_prop_node :: proc(p: ^Parser, negated: bool) -> ^Node {
 
 	for p.pos < len(p.src) && p.src[p.pos] != '}' { p.pos += 1 }
 
-	if p.pos >= len(p.src) { return p_fail(p, "unterminated \\p{}") }
+	if p.pos >= len(p.src) do return p_fail(p, "unterminated \\p{}")
 	body        := p.src[start:p.pos]
 	p.pos       += 1
 	name, value := split_prop(body)
@@ -159,7 +159,7 @@ parse_legacy_octal :: proc(p: ^Parser) -> rune {
 
 	for n < 3 && p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '7' {
 		nv := v * 8 + int(p.src[p.pos] - '0')
-		if nv > 0o377 { break }
+		if nv > 0o377 do break
 		v      = nv
 		p.pos += 1
 		n     += 1
@@ -282,8 +282,7 @@ parse_unicode_escape :: proc(p: ^Parser) -> (rune, bool) {
 		return rune(v), true
 	}
 	// \uHHHH, with surrogate-pair combining in unicode mode.
-	hi, ok := parse_hex_escape(p, 4)
-	if !ok { return 0, false }
+	hi := parse_hex_escape(p, 4) or_return
 	if unicode_mode(p.flags) && hi >= 0xD800 && hi <= 0xDBFF {
 		// Look for a trailing \uDC00..\uDFFF.
 		save := p.pos

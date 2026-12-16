@@ -71,7 +71,7 @@ sig_kind :: proc "contextless" (c: u8, wide: bool) -> Val_Kind {
 // Registers host functions from a compact generated table.
 register_compact :: proc(modules: []string, sigs: []string, names: string, imports: []Compact_Import) -> bool {
 	arena: base.Arena
-	if !base.arena_init_growing(&arena) { return false }
+	if !base.arena_init_growing(&arena) do return false
 	defer base.arena_destroy(&arena)
 	alloc := base.arena_allocator(&arena)
 
@@ -172,7 +172,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 		}
 		collections.set(&seen, key, true)
 		if prev, found := collections.get(&registry_index, key); found {
-			if prev.fn == im.fn { continue }
+			if prev.fn == im.fn do continue
 			_  = os.write_standard_error(fmt.temp("wasm: {}.{} is registered twice with different functions\n", im.module, im.name))
 			ok = false
 			continue
@@ -185,7 +185,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 		collections.append(&fresh, &im)
 	}
 
-	if !ok { return false }
+	if !ok do return false
 
 	for src in collections.to_slice(&fresh) {
 		im, _ := memory.new(Import, context.allocator)
@@ -206,7 +206,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 
 @(private)
 clone_kinds :: proc(k: []Val_Kind) -> []Val_Kind {
-	if k == nil { return nil }
+	if k == nil do return nil
 	out, _ := memory.make_slice(Val_Kind, len(k), context.allocator)
 	copy(out, k)
 	return out
@@ -217,7 +217,7 @@ import_realms :: proc(module, name: string) -> (realms: u32, ok: bool) {
 	sync.mutex_lock(&linker_lock)
 	defer sync.mutex_unlock(&linker_lock)
 	im := registry_find(module, name)
-	if im == nil { return 0, false }
+	if im == nil do return 0, false
 	return im.realms, true
 }
 
@@ -306,11 +306,11 @@ import_matches :: proc(ty: wt_functype, im: ^Import, wide: bool) -> bool {
 	results := wide && im.wide_results != nil ?im.wide_results: im.results
 	ps      := wasm_functype_params(ty)
 	rs      := wasm_functype_results(ty)
-	if int(ps.size) != len(params) || int(rs.size) != len(results) { return false }
+	if int(ps.size) != len(params) || int(rs.size) != len(results) do return false
 
-	for k, i in params { if wasm_valtype_kind(wt_valtype(ps.data[i])) != kind_code(k) { return false } }
+	for k, i in params { if wasm_valtype_kind(wt_valtype(ps.data[i])) != kind_code(k) do return false }
 
-	for k, i in results { if wasm_valtype_kind(wt_valtype(rs.data[i])) != kind_code(k) { return false } }
+	for k, i in results { if wasm_valtype_kind(wt_valtype(rs.data[i])) != kind_code(k) do return false }
 
 	return true
 }
@@ -341,7 +341,7 @@ is_absent :: #force_inline proc "contextless" (f: ^Frame, length: Raw) -> bool {
 // `count` elements of `elem` bytes at `off` in memory 0, as a native pointer; false when any byte is outside.
 span :: #force_inline proc "contextless" (f: ^Frame, off, count: u64, elem: u64 = 1) -> ([^]u8, bool) {
 	inst := f.inst
-	if count > max(u64) / elem { return nil, false }
+	if count > max(u64) / elem do return nil, false
 	n := count * elem
 	if off <= inst.mem_size && n <= inst.mem_size - off { return inst.mem_base[off:], true }
 	return span_slow(inst, off, n)
@@ -350,7 +350,7 @@ span :: #force_inline proc "contextless" (f: ^Frame, off, count: u64, elem: u64 
 // The memory grew since its size was cached (or the range is really outside).
 @(private)
 span_slow :: proc "contextless" (inst: ^Instance, off, n: u64) -> ([^]u8, bool) {
-	if !inst.wt.has_memory { return nil, false }
+	if !inst.wt.has_memory do return nil, false
 	inst.mem_size = u64(wasmtime_memory_data_size(inst.wt.ctx, &inst.wt.memory))
 	if off <= inst.mem_size && n <= inst.mem_size - off { return inst.mem_base[off:], true }
 	return nil, false
@@ -379,7 +379,7 @@ trap_bounds :: proc(f: ^Frame, function: string, argument: string) -> Trap {
 
 // The trap a host function asked for with `trap`, if any (the caller returns it).
 take_trap :: #force_inline proc(inst: ^Instance) -> Trap {
-	if len(inst.wt.pending_trap) == 0 { return nil }
+	if len(inst.wt.pending_trap) == 0 do return nil
 	msg := inst.wt.pending_trap
 	inst.wt.pending_trap = ""
 	t := wasmtime_trap_new(raw_data(msg), uint(len(msg)))
@@ -390,7 +390,7 @@ take_trap :: #force_inline proc(inst: ^Instance) -> Trap {
 // From inside a host function: makes the guest call trap with `message` once the host function returns (its result
 // is discarded).
 trap :: proc(inst: ^Instance, message: string) {
-	if inst == nil { return }
+	if inst == nil do return
 	memory.free(inst.wt.pending_trap, base.process_allocator())
 	inst.wt.pending_trap = strings.clone(message, base.process_allocator()) or_else ""
 }
@@ -398,7 +398,7 @@ trap :: proc(inst: ^Instance, message: string) {
 // The exception record of an instance: the last error a host function raised to it (DOMException-like).
 set_exception :: proc(inst: ^Instance, code: i32, message: string) {
 	inst.exception_code = code
-	if inst.exception_message == message { return }
+	if inst.exception_message == message do return
 	memory.free(inst.exception_message, base.process_allocator())
 	inst.exception_message = strings.clone(message, base.process_allocator()) or_else ""
 }
@@ -424,7 +424,7 @@ DIGEST_SEED :: u64(0xcbf29ce484222325) // FNV-1a's offset basis
 
 digest_value :: #force_inline proc "contextless" (d: u64, v: u64) -> u64 {
 	b := transmute([8]u8) v
-	return hash.fnv64a(b[:], d)
+	return hash.fnv64a(b, d)
 }
 
 // The length is part of the digest: "ab" + "c" and "a" + "bc" differ.
@@ -436,13 +436,13 @@ digest_bytes :: #force_inline proc "contextless" (d: u64, b: []u8) -> u64 {
 oversized_keep :: proc(inst: ^Instance, fn: u32, digest: u64, result: []u8) {
 	oversized_drop(inst)
 	data, err := memory.make_slice(u8, len(result), base.process_allocator())
-	if err != .None { return }
+	if err != .None do return
 	copy(data, result)
-	inst.oversized = Oversized {data = data, fn = fn, digest = digest}
+	inst.oversized = Oversized {.data, .fn, .digest}
 }
 
 oversized_drop :: proc(inst: ^Instance) {
-	if inst.oversized.fn == 0 { return }
+	if inst.oversized.fn == 0 do return
 	memory.free(inst.oversized.data, base.process_allocator())
 	inst.oversized = {}
 }

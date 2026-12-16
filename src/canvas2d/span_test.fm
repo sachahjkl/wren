@@ -61,7 +61,7 @@ over_spans_match_the_scalar_blend :: proc(t: ^testing.T) {
 				defer memory.free(d2, context.allocator)
 				src := (memory.make_slice(u8, int(n * 4 + off), context.allocator) or_else nil)
 				defer memory.free(src, context.allocator)
-				a := (memory.make_slice(f32, int(n), context.allocator) or_else nil)
+				a := (memory.make_slice(f32, n, context.allocator) or_else nil)
 				defer memory.free(a, context.allocator)
 
 				for i in 0..<n {
@@ -228,9 +228,9 @@ image_rows_match_the_sampled_pixels :: proc(t: ^testing.T) {
 
 	for smooth in ([2]bool { true, false }) {
 		for cs in cases {
-			if !smooth && !cs.exact { continue } // (nearest sampling of other transforms goes per pixel)
+			if !smooth && !cs.exact do continue // (nearest sampling of other transforms goes per pixel)
 			p    := Paint {kind = .Image, inv = cs.inv}
-			p.img = Image_Source {bmp = &img, x0 = 1, y0 = 0, x1 = 7, y1 = 4, wrap_x = .Clamp, wrap_y = .Clamp, smooth = smooth}
+			p.img = Image_Source {bmp = &img, x0 = 1, y0 = 0, x1 = 7, y1 = 4, wrap_x = .Clamp, wrap_y = .Clamp, .smooth}
 
 			for y in -3..<9 {
 				for n in ([3]int { 1, 5, 33 }) {

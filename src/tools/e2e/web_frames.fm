@@ -40,14 +40,14 @@ said :: proc(pr: ^Probe, text: string) -> bool { return said_at(pr, text) >= 0 }
 
 @(private = "file")
 said_part :: proc(pr: ^Probe, part: string) -> bool {
-	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) { return true } }
+	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) do return true }
 
 	return false
 }
 
 @(private = "file")
 said_at :: proc(pr: ^Probe, text: string) -> int {
-	for n, i in collections.to_slice(&pr.section.notes) { if n == text { return i } }
+	for n, i in collections.to_slice(&pr.section.notes) { if n == text do return i }
 
 	return -1
 }
@@ -55,7 +55,7 @@ said_at :: proc(pr: ^Probe, text: string) -> int {
 // The page's console: what the browser tells the author there is the feature some tests are about.
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
-	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) do return true }
 
 	return false
 }
@@ -103,7 +103,7 @@ rgb_of :: proc(cs: ^style.Computed) -> [3]int {
 @(private = "file")
 child_of :: proc(p: ^page.Page, index: int = 0) -> ^page.Page {
 	kids := page.frames_children(p)
-	if index >= len(kids) { return nil }
+	if index >= len(kids) do return nil
 	return kids[index].page
 }
 

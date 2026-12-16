@@ -4,7 +4,6 @@
 config :: #import "trame:config"
 #import "wb:css"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 // Everything about styling that a user, a developer or an administrator may want to change (about:config, `style.*`,
@@ -280,7 +279,7 @@ PREFS := [73]config.Def {
 }
 
 register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS[:])
+	config.register(p, PREFS)
 	config.register(p, color_pref_defs())
 }
 

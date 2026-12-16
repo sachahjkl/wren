@@ -1,6 +1,5 @@
 #module frontend
 
-#import "base:runtime"
 ucd :: #import "../unicode"
 #import "std:collections"
 #import "std:memory"
@@ -152,7 +151,7 @@ cr_add_interval :: proc(cr: ^Cr, c1, c2: u32) {
 @(private = "file")
 cr_union_interval :: proc(cr: ^Cr, c1, c2: u32, a: Allocator) {
 	b := [2]u32 {c1, c2 + 1}
-	cr_op1(cr, b[:], .union_, a)
+	cr_op1(cr, b, .union_, a)
 }
 
 @(private = "file")
@@ -175,9 +174,9 @@ CANON_LIMIT :: 0x20000
 cr_regexp_canonicalize :: proc(cr: ^Cr, is_unicode: bool, a: Allocator) {
 	low   := [2]u32 {0, CANON_LIMIT}
 	inter := cr_new(a)
-	cr_op_pts(&inter, collections.to_slice(&cr.points), low[:], .inter)
+	cr_op_pts(&inter, collections.to_slice(&cr.points), low, .inter)
 	rest := cr_new(a)
-	cr_op_pts(&rest, collections.to_slice(&cr.points), low[:], .sub)
+	cr_op_pts(&rest, collections.to_slice(&cr.points), low, .sub)
 	res := cr_new(a)
 
 	for i := 0; i < inter.points.count; i += 2 {
@@ -195,7 +194,7 @@ cr_regexp_canonicalize :: proc(cr: ^Cr, is_unicode: bool, a: Allocator) {
 @(private = "file")
 cr_sort_and_merge :: proc(cr: ^Cr) {
 	n := cr.points.count / 2
-	if n <= 1 { return }
+	if n <= 1 do return
 	// sort interval pairs by start (shell sort: no allocation, fine for the sizes produced here)
 	gap := n / 2
 
@@ -227,7 +226,7 @@ cr_sort_and_merge :: proc(cr: ^Cr) {
 
 		for i < n {
 			s1, e1 := cr.points.data[2 * i], cr.points.data[2 * i + 1]
-			if s1 > end { break }
+			if s1 > end do break
 			if e1 > end { end = e1 }
 			i += 1
 		}
@@ -244,9 +243,7 @@ cr_sort_and_merge :: proc(cr: ^Cr) {
 // its full (two-letter) folding, so it stays itself, and folds U+FB06 to it by hand; legacy mode takes the full
 // uppercase mapping when it is one code point >= 128.
 lre_canonicalize :: proc(c: u32, is_unicode: bool) -> u32 {
-	if c < 128 {
-		return ucd.canonicalize(c, is_unicode)
-	}
+	if c < 128 do return ucd.canonicalize(c, is_unicode)
 	if is_unicode {
 		switch c {
 		case 0xfb05, 0xfb06: return 0xfb05
@@ -254,7 +251,7 @@ lre_canonicalize :: proc(c: u32, is_unicode: bool) -> u32 {
 		return ucd.canonicalize(c, true)
 	}
 	res: [3]u32
-	if ucd.full_case(&res, c, .To_Upper) == 1 && res[0] >= 128 { return res[0] }
+	if ucd.full_case(&res, c, .To_Upper) == 1 && res[0] >= 128 do return res[0]
 	return c
 }
 
@@ -308,11 +305,11 @@ re_string_find2 :: proc(s: ^Re_Parser, sl: ^Re_String_List, buf: []u32, h0: u32,
 					if p.buf[i] != buf[i] { same = false; break }
 				}
 
-				if same { return true }
+				if same do return true
 			}
 		}
 	}
-	if !add_flag { return false }
+	if !add_flag do return false
 	if sl.n_strings + 1 > len(sl.hash_table) {
 		new_bits  := max(sl.hash_bits + 1, 4)
 		new_table := (memory.make_slice(^Re_String, int(1 << new_bits), s.allocator) or_else nil)
@@ -370,7 +367,7 @@ re_string_list_op :: proc(s: ^Re_Parser, a, b: ^Re_String_List, op: Cr_Op) {
 
 			for {
 				p := pp^
-				if p == nil { break }
+				if p == nil do break
 				ret := re_string_find2(s, b, p.buf, p.hash, false)
 				if op == .sub { ret = !ret }
 				if !ret {
@@ -526,12 +523,12 @@ lre_is_digit :: #force_inline proc(c: u8) -> bool { return c >= '0' && c <= '9' 
 
 @(private = "file")
 parse_digits :: proc(buf: []u8, pp: ^int, allow_overflow: bool) -> int {
-	p     := pp^
-	v: u64 = 0
+	p := pp^
+	v: u64
 
 	for {
 		c := buf[p]
-		if c < '0' || c > '9' { break }
+		if c < '0' || c > '9' do break
 		v = v * 10 + u64(c - '0')
 		if v >= u64(max(i32)) {
 			if allow_overflow {
@@ -572,7 +569,7 @@ is_unicode_char :: proc(c: u8) -> bool {
 // The property names and aliases libunicode accepts, in its table order; the first name is the one the `ucd`
 // tables use (the second one for script extensions, which `ucd` keys by ISO 15924 code).
 @(rodata, private = "file")
-re_gc_names := [38]string {
+re_gc_names := [
 	"Cn,Unassigned", "Lu,Uppercase_Letter", "Ll,Lowercase_Letter", "Lt,Titlecase_Letter", "Lm,Modifier_Letter",
 	"Lo,Other_Letter", "Mn,Nonspacing_Mark", "Mc,Spacing_Mark", "Me,Enclosing_Mark", "Nd,Decimal_Number,digit",
 	"Nl,Letter_Number", "No,Other_Number", "Sm,Math_Symbol", "Sc,Currency_Symbol", "Sk,Modifier_Symbol",
@@ -581,10 +578,10 @@ re_gc_names := [38]string {
 	"Zs,Space_Separator", "Zl,Line_Separator", "Zp,Paragraph_Separator", "Cc,Control,cntrl", "Cf,Format",
 	"Cs,Surrogate", "Co,Private_Use", "LC,Cased_Letter", "L,Letter", "M,Mark,Combining_Mark", "N,Number",
 	"S,Symbol", "P,Punctuation,punct", "Z,Separator", "C,Other",
-}
+]
 
 @(rodata, private = "file")
-re_script_names := [175]string {
+re_script_names := [
 	"Adlam,Adlm", "Ahom,Ahom", "Anatolian_Hieroglyphs,Hluw", "Arabic,Arab", "Armenian,Armn", "Avestan,Avst",
 	"Balinese,Bali", "Bamum,Bamu", "Bassa_Vah,Bass", "Batak,Batk", "Bengali,Beng", "Beria_Erfe,Berf",
 	"Bhaiksuki,Bhks", "Bopomofo,Bopo", "Brahmi,Brah", "Braille,Brai", "Buginese,Bugi", "Buhid,Buhd",
@@ -616,10 +613,10 @@ re_script_names := [175]string {
 	"Thai,Thai", "Tibetan,Tibt", "Tifinagh,Tfng", "Tirhuta,Tirh", "Tangsa,Tnsa", "Todhri,Todr",
 	"Tolong_Siki,Tols", "Toto,Toto", "Tulu_Tigalari,Tutg", "Ugaritic,Ugar", "Vai,Vaii", "Vithkuqi,Vith",
 	"Wancho,Wcho", "Warang_Citi,Wara", "Yezidi,Yezi", "Yi,Yiii", "Zanabazar_Square,Zanb",
-}
+]
 
 @(rodata, private = "file")
-re_prop_names := [57]string {
+re_prop_names := [
 	"ASCII_Hex_Digit,AHex", "Bidi_Control,Bidi_C", "Dash", "Deprecated,Dep", "Diacritic,Dia", "Extender,Ext",
 	"Hex_Digit,Hex", "IDS_Unary_Operator,IDSU", "IDS_Binary_Operator,IDSB", "IDS_Trinary_Operator,IDST",
 	"Ideographic,Ideo", "Join_Control,Join_C", "Logical_Order_Exception,LOE", "Modifier_Combining_Mark,MCM",
@@ -634,13 +631,13 @@ re_prop_names := [57]string {
 	"Changes_When_Uppercased,CWU", "Grapheme_Base,Gr_Base", "Grapheme_Extend,Gr_Ext", "ID_Continue,IDC",
 	"ID_Compat_Math_Start", "ID_Compat_Math_Continue", "Lowercase,Lower", "Math", "Uppercase,Upper",
 	"XID_Continue,XIDC", "XID_Start,XIDS",
-}
+]
 
 @(rodata, private = "file")
-re_sequence_prop_names := [7]string {
+re_sequence_prop_names := [
 	"Basic_Emoji", "Emoji_Keycap_Sequence", "RGI_Emoji_Modifier_Sequence", "RGI_Emoji_Flag_Sequence",
 	"RGI_Emoji_Tag_Sequence", "RGI_Emoji_ZWJ_Sequence", "RGI_Emoji",
-}
+]
 
 // re_find_name is unicode_find_name: the index of the entry having `name` among its aliases, or -1.
 @(private = "file")
@@ -653,7 +650,7 @@ re_find_name :: proc(table: []string, name: string) -> int {
 
 			for i < len(rest) && rest[i] != ',' { i += 1 }
 
-			if rest[:i] == name { return idx }
+			if rest[:i] == name do return idx
 			rest = rest[min(i + 1, len(rest)):]
 		}
 	}
@@ -670,7 +667,7 @@ re_alias :: proc(entry: string, n: int) -> string {
 
 		for i < len(rest) && rest[i] != ',' { i += 1 }
 
-		if k == n || i == len(rest) { return rest[:i] }
+		if k == n || i == len(rest) do return rest[:i]
 		rest = rest[i + 1:]
 	}
 }
@@ -678,7 +675,7 @@ re_alias :: proc(entry: string, n: int) -> string {
 @(private = "file")
 re_ucd_runs :: proc(tables: []ucd.Named_Table, name: string) -> []ucd.Range_Run {
 	for t in tables {
-		if t.name == name { return t.runs }
+		if t.name == name do return t.runs
 	}
 
 	return nil
@@ -686,7 +683,7 @@ re_ucd_runs :: proc(tables: []ucd.Named_Table, name: string) -> []ucd.Range_Run 
 
 @(private = "file")
 re_add_runs :: proc(s: ^Re_Parser, cr: ^Cr, runs: []ucd.Range_Run) {
-	if len(runs) == 0 { return }
+	if len(runs) == 0 do return
 	pts := (memory.make_slice(u32, 2 * len(runs), s.allocator) or_else nil)
 
 	for r, i in runs {
@@ -699,8 +696,8 @@ re_add_runs :: proc(s: ^Re_Parser, cr: ^Cr, runs: []ucd.Range_Run) {
 
 @(private = "file")
 re_unicode_gc :: proc(s: ^Re_Parser, cr: ^Cr, name: string) -> bool {
-	idx := re_find_name(re_gc_names[:], name)
-	if idx < 0 { return false }
+	idx := re_find_name(re_gc_names, name)
+	if idx < 0 do return false
 	mask: u32
 	switch re_alias(re_gc_names[idx], 0) {
 	case "LC": mask = re_gc_mask({"Lu", "Ll", "Lt"})
@@ -744,7 +741,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 
 	for t in ucd.general_category_tables {
 		g := re_find_name(re_gc_names[:30], t.name)
-		if g < 0 { continue }
+		if g < 0 do continue
 
 		for r in t.runs { collections.append(&runs, Gc_Run { r.lo, r.hi, u8(g) }) }
 	}
@@ -768,7 +765,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 
 	full := collections.array_make(Gc_Run, int(2 * n + 2), s.allocator)
 	push :: proc(full: ^collections.Array(Gc_Run), r: Gc_Run) {
-		if r.lo >= r.hi { return }
+		if r.lo >= r.hi do return
 		if full.count > 0 {
 			last := &full.data[full.count - 1]
 			if last.gc == r.gc && last.hi == r.lo {
@@ -778,7 +775,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 		}
 		collections.append(full, r)
 	}
-	c: u32 = 0
+	c: u32
 
 	for r in collections.to_slice(&runs) {
 		if r.lo > c { push(&full, Gc_Run { c, r.lo, 0 }) }
@@ -796,7 +793,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 
 		return i < len(full) ?full[i].gc: 0
 	}
-	i: u32 = 0
+	i: u32
 
 	for i <= CHARCODE_MAX {
 		for full.data[k].hi <= i { k += 1 }
@@ -841,8 +838,8 @@ re_unicode_script :: proc(s: ^Re_Parser, cr: ^Cr, name: string, is_ext: bool) ->
 		cr_invert(cr)
 		return true
 	}
-	idx := re_find_name(re_script_names[:], name)
-	if idx < 0 { return false }
+	idx := re_find_name(re_script_names, name)
+	if idx < 0 do return false
 	long := re_alias(re_script_names[idx], 0)
 	code := re_alias(re_script_names[idx], 1)
 	if !is_ext {
@@ -868,8 +865,8 @@ re_unicode_script :: proc(s: ^Re_Parser, cr: ^Cr, name: string, is_ext: bool) ->
 
 @(private = "file")
 re_unicode_prop :: proc(s: ^Re_Parser, cr: ^Cr, name: string) -> bool {
-	idx := re_find_name(re_prop_names[:], name)
-	if idx < 0 { return false }
+	idx := re_find_name(re_prop_names, name)
+	if idx < 0 do return false
 	long := re_alias(re_prop_names[idx], 0)
 	switch long {
 	case "ASCII":
@@ -883,7 +880,7 @@ re_unicode_prop :: proc(s: ^Re_Parser, cr: ^Cr, name: string) -> bool {
 		// libunicode derives it as the complement of a set, so it runs on past U+10FFFF
 		re_add_runs(s, cr, re_ucd_runs(ucd.binary_prop_tables, long))
 		hi := [2]u32 {0x110000, max(u32)}
-		cr_op1(cr, hi[:], .union_, s.allocator)
+		cr_op1(cr, hi, .union_, s.allocator)
 	case:
 		re_add_runs(s, cr, re_ucd_runs(ucd.binary_prop_tables, long))
 	}
@@ -892,10 +889,10 @@ re_unicode_prop :: proc(s: ^Re_Parser, cr: ^Cr, name: string) -> bool {
 
 @(private = "file")
 re_unicode_sequence_prop :: proc(s: ^Re_Parser, sl: ^Re_String_List, name: string) -> bool {
-	if re_find_name(re_sequence_prop_names[:], name) < 0 { return false }
+	if re_find_name(re_sequence_prop_names, name) < 0 do return false
 
 	for t in ucd.sequence_prop_tables {
-		if t.name != name { continue }
+		if t.name != name do continue
 		seqs := t.seqs
 
 		for len(seqs) > 0 {
@@ -941,9 +938,7 @@ parse_unicode_property :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int, is_
 
 		value = string(s.buf[v_start:p])
 	}
-	if s.buf[p] != '}' {
-		return re_error(s, "expecting '}'")
-	}
+	if s.buf[p] != '}' do return re_error(s, "expecting '}'")
 	p += 1
 
 	rsl_init(s, sl)
@@ -996,12 +991,12 @@ parse_class_string_disjunction :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^
 
 		for s.buf[p] != '}' && s.buf[p] != '|' {
 			c := get_class_atom(s, nil, &p, true)
-			if c < 0 { return true }
+			if c < 0 do return true
 			collections.append(&str, u32(c))
 		}
 
 		re_string_add(s, sl, collections.to_slice(&str))
-		if s.buf[p] == '}' { break }
+		if s.buf[p] == '}' do break
 		p += 1
 	}
 
@@ -1072,14 +1067,14 @@ get_class_atom :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int, inclass: bo
 		case '^', '$', '\\', '.', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '/':
 		case 'p', 'P':
 			if s.is_unicode && sl != nil {
-				if parse_unicode_property(s, sl, &p, c == 'P', s.unicode_sets) { return -1 }
+				if parse_unicode_property(s, sl, &p, c == 'P', s.unicode_sets) do return -1
 				c = CLASS_RANGE_BASE
 			} else {
 				default_escape = true
 			}
 		case 'q':
 			if s.unicode_sets && sl != nil && inclass {
-				if parse_class_string_disjunction(s, sl, &p) { return -1 }
+				if parse_class_string_disjunction(s, sl, &p) do return -1
 				c = CLASS_RANGE_BASE
 			} else {
 				default_escape = true
@@ -1143,9 +1138,7 @@ get_class_atom :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int, inclass: bo
 re_emit_range :: proc(s: ^Re_Parser, cr: ^Cr) -> bool {
 	n := cr.points.count
 	l := n / 2
-	if l >= 65535 {
-		return re_error(s, "too many ranges")
-	}
+	if l >= 65535 do return re_error(s, "too many ranges")
 	if l == 0 {
 		re_emit_op_u32(s, .char32, max(u32))
 	} else {
@@ -1183,9 +1176,7 @@ re_emit_char :: proc(s: ^Re_Parser, c: u32) {
 
 @(private = "file")
 re_emit_string_list :: proc(s: ^Re_Parser, sl: ^Re_String_List) -> bool {
-	if sl.n_strings == 0 {
-		return re_emit_range(s, &sl.cr)
-	}
+	if sl.n_strings == 0 do return re_emit_range(s, &sl.cr)
 	tab := collections.array_make(^Re_String, sl.n_strings, s.allocator)
 	has_empty_string := false
 
@@ -1222,7 +1213,7 @@ re_emit_string_list :: proc(s: ^Re_Parser, sl: ^Re_String_List) -> bool {
 		is_last   := !has_empty_string
 		split_pos := 0
 		if !is_last { split_pos = re_emit_op_u32(s, .split_next_first, 0) }
-		if re_emit_range(s, &sl.cr) { return true }
+		if re_emit_range(s, &sl.cr) do return true
 		if !is_last {
 			put_u32_at(collections.to_slice(&s.byte_code), split_pos, u32(s.byte_code.count - (split_pos + 4)))
 		}
@@ -1253,7 +1244,7 @@ re_rqsort :: proc(a: []^Re_String) {
 	}
 
 	heapsort :: proc(a: []^Re_String, base, nmemb: int) {
-		if nmemb <= 1 { return }
+		if nmemb <= 1 do return
 		i := nmemb / 2
 
 		for i > 0 {
@@ -1262,9 +1253,9 @@ re_rqsort :: proc(a: []^Re_String) {
 
 			for {
 				c := r * 2 + 1
-				if c >= nmemb { break }
+				if c >= nmemb do break
 				if c < nmemb - 1 && cmp(a, base + c, base + c + 1) <= 0 { c += 1 }
-				if cmp(a, base + r, base + c) > 0 { break }
+				if cmp(a, base + r, base + c) > 0 do break
 				swap(a, base + r, base + c)
 				r = c
 			}
@@ -1276,9 +1267,9 @@ re_rqsort :: proc(a: []^Re_String) {
 
 			for {
 				c := r * 2 + 1
-				if c >= i { break }
+				if c >= i do break
 				if c < i - 1 && cmp(a, base + c, base + c + 1) <= 0 { c += 1 }
-				if cmp(a, base + r, base + c) > 0 { break }
+				if cmp(a, base + r, base + c) > 0 do break
 				swap(a, base + r, base + c)
 				r = c
 			}
@@ -1292,7 +1283,7 @@ re_rqsort :: proc(a: []^Re_String) {
 		return cmp(a, y, z) > 0 ?y: (cmp(a, x, z) < 0 ?x: z)
 	}
 	Seg :: struct { base, count, depth: int }
-	if len(a) < 2 { return }
+	if len(a) < 2 do return
 	stack: [50]Seg
 	sp       := 0
 	stack[sp] = {0, len(a), 0}
@@ -1320,7 +1311,7 @@ re_rqsort :: proc(a: []^Re_String) {
 			for {
 				for pi < pj {
 					c := cmp(a, ptr, pi)
-					if c < 0 { break }
+					if c < 0 do break
 					if c == 0 {
 						swap(a, plt, pi)
 						lt  += 1
@@ -1332,9 +1323,9 @@ re_rqsort :: proc(a: []^Re_String) {
 
 				for {
 					pj -= 1
-					if pi >= pj { break }
+					if pi >= pj do break
 					c := cmp(a, ptr, pj)
-					if c > 0 { break }
+					if c > 0 do break
 					if c == 0 {
 						gt  -= 1
 						pgt -= 1
@@ -1342,7 +1333,7 @@ re_rqsort :: proc(a: []^Re_String) {
 					}
 				}
 
-				if pi >= pj { break }
+				if pi >= pj do break
 				swap(a, pi, pj)
 				i  += 1
 				pi += 1
@@ -1382,10 +1373,10 @@ re_rqsort :: proc(a: []^Re_String) {
 @(private = "file")
 re_parse_class_set_operand :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> bool {
 	if s.buf[pp^] == '[' {
-		if re_parse_nested_class(s, sl, pp) { return true }
+		if re_parse_nested_class(s, sl, pp) do return true
 	} else {
 		c1 := get_class_atom(s, sl, pp, true)
-		if c1 < 0 { return true }
+		if c1 < 0 do return true
 		if c1 < CLASS_RANGE_BASE {
 			rsl_init(s, sl)
 			cc := u32(c1)
@@ -1415,14 +1406,14 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 	is_first := true
 
 	for {
-		if s.buf[p] == ']' { break }
+		if s.buf[p] == ']' do break
 		class_union := false
 		if s.buf[p] == '[' && s.unicode_sets {
-			if re_parse_nested_class(s, &cr1, &p) { return true }
+			if re_parse_nested_class(s, &cr1, &p) do return true
 			class_union = true
 		} else {
 			c1 := get_class_atom(s, &cr1, &p, true)
-			if c1 < 0 { return true }
+			if c1 < 0 do return true
 			class_atom := false
 			if s.buf[p] == '-' && s.buf[p + 1] != ']' {
 				p0 := p + 1
@@ -1435,7 +1426,7 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 					class_atom = true
 				} else {
 					c2 := get_class_atom(s, &cr1, &p0, true)
-					if c2 < 0 { return true }
+					if c2 < 0 do return true
 					if c2 >= CLASS_RANGE_BASE {
 						if s.is_unicode {
 							return re_error(s, "invalid class range")
@@ -1483,7 +1474,7 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 					} else {
 						return re_error(s, "invalid operation in regular expression")
 					}
-					if re_parse_class_set_operand(s, &cr1, &p) { return true }
+					if re_parse_class_set_operand(s, &cr1, &p) do return true
 					re_string_list_op(s, sl, &cr1, .inter)
 				}
 			} else if s.buf[p] == '-' && s.buf[p + 1] == '-' {
@@ -1495,7 +1486,7 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 					} else {
 						return re_error(s, "invalid operation in regular expression")
 					}
-					if re_parse_class_set_operand(s, &cr1, &p) { return true }
+					if re_parse_class_set_operand(s, &cr1, &p) do return true
 					re_string_list_op(s, sl, &cr1, .sub)
 				}
 			}
@@ -1517,7 +1508,7 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 @(private = "file")
 re_parse_char_class :: proc(s: ^Re_Parser, pp: ^int) -> bool {
 	sl: Re_String_List
-	if re_parse_nested_class(s, &sl, pp) { return true }
+	if re_parse_nested_class(s, &sl, pp) do return true
 	return re_emit_string_list(s, &sl)
 }
 
@@ -1566,7 +1557,7 @@ re_parse_group_name :: proc(s: ^Re_Parser, pp: ^int) -> (string, bool) {
 		c := u32(s.buf[p])
 		if c == '\\' {
 			p += 1
-			if s.buf[p] != 'u' { return "", false }
+			if s.buf[p] != 'u' do return "", false
 			r, np := lre_parse_escape(s.buf, p, 2)
 			if r < 0 {
 				c = max(u32)
@@ -1588,17 +1579,17 @@ re_parse_group_name :: proc(s: ^Re_Parser, pp: ^int) -> (string, bool) {
 		} else {
 			p += 1
 		}
-		if c > 0x10FFFF { return "", false }
+		if c > 0x10FFFF do return "", false
 		if out.count == 0 {
-			if !lre_js_is_ident_first(c) { return "", false }
+			if !lre_js_is_ident_first(c) do return "", false
 		} else {
-			if !lre_js_is_ident_next(c) { return "", false }
+			if !lre_js_is_ident_next(c) do return "", false
 		}
-		if out.count + 4 + 1 > RE_GROUP_NAME_MAX_BYTES { return "", false }
+		if out.count + 4 + 1 > RE_GROUP_NAME_MAX_BYTES do return "", false
 		utf8_append(&out, c)
 	}
 
-	if out.count == 0 { return "", false }
+	if out.count == 0 do return "", false
 	p  += 1
 	pp^ = p
 	return string(collections.to_slice(&out)), true
@@ -1640,11 +1631,11 @@ re_parse_captures :: proc(s: ^Re_Parser, phas_named_captures: ^int, capture_name
 						}
 					}
 					capture_index += 1
-					if capture_index >= CAPTURE_COUNT_MAX { break outer }
+					if capture_index >= CAPTURE_COUNT_MAX do break outer
 				}
 			} else {
 				capture_index += 1
-				if capture_index >= CAPTURE_COUNT_MAX { break outer }
+				if capture_index >= CAPTURE_COUNT_MAX do break outer
 			}
 		case '\\':
 			p += 1
@@ -1658,7 +1649,7 @@ re_parse_captures :: proc(s: ^Re_Parser, phas_named_captures: ^int, capture_name
 		}
 	}
 
-	if has_name { return n }
+	if has_name do return n
 	return capture_index
 }
 
@@ -1711,7 +1702,7 @@ is_duplicate_group_name :: proc(s: ^Re_Parser, name: string, scope: int) -> bool
 		for g[e] != 0 { e += 1 }
 
 		if string(g[p:e]) == name {
-			if int(g[e + 1]) == scope { return true }
+			if int(g[e + 1]) == scope do return true
 		}
 		p = e + LRE_GROUP_NAME_TRAILER_LEN
 	}
@@ -1807,23 +1798,23 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				last_atom_start    = s.byte_code.count
 				last_capture_count = s.capture_count
 				s.buf_ptr = p
-				if re_parse_disjunction(s, is_backward_dir) { return true }
+				if re_parse_disjunction(s, is_backward_dir) do return true
 				p = s.buf_ptr
-				if re_parse_expect(s, &p, ')') { return true }
+				if re_parse_expect(s, &p, ')') do return true
 			} else if buf[p + 2] == 'i' || buf[p + 2] == 'm' || buf[p + 2] == 's' || buf[p + 2] == '-' {
 				p += 2
 				remove_mask := 0
 				add_mask    := re_parse_modifiers(s, &p)
-				if add_mask < 0 { return true }
+				if add_mask < 0 do return true
 				if buf[p] == '-' {
 					p += 1
 					remove_mask = re_parse_modifiers(s, &p)
-					if remove_mask < 0 { return true }
+					if remove_mask < 0 do return true
 				}
 				if (add_mask == 0 && remove_mask == 0) || (add_mask & remove_mask) != 0 {
 					return re_error(s, "invalid modifiers")
 				}
-				if re_parse_expect(s, &p, ':') { return true }
+				if re_parse_expect(s, &p, ':') do return true
 				saved_ignore_case, saved_multi_line, saved_dotall := s.ignore_case, s.multi_line, s.dotall
 				s.ignore_case   = update_modifier(s.ignore_case, add_mask, remove_mask, LRE_FLAG_IGNORECASE)
 				s.multi_line    = update_modifier(s.multi_line, add_mask, remove_mask, LRE_FLAG_MULTILINE)
@@ -1831,9 +1822,9 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				last_atom_start = s.byte_code.count
 				last_capture_count = s.capture_count
 				s.buf_ptr = p
-				if re_parse_disjunction(s, is_backward_dir) { return true }
+				if re_parse_disjunction(s, is_backward_dir) do return true
 				p = s.buf_ptr
-				if re_parse_expect(s, &p, ')') { return true }
+				if re_parse_expect(s, &p, ')') do return true
 				s.ignore_case, s.multi_line, s.dotall = saved_ignore_case, saved_multi_line, saved_dotall
 			} else if buf[p + 2] == '=' || buf[p + 2] == '!' || (buf[p + 2] == '<' && (buf[p + 3] == '=' || buf[p + 3] == '!')) {
 				is_neg: bool
@@ -1853,17 +1844,15 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				}
 				pos      := re_emit_op_u32(s, is_neg ? .negative_lookahead: .lookahead, 0)
 				s.buf_ptr = p
-				if re_parse_disjunction(s, is_backward_lookahead) { return true }
+				if re_parse_disjunction(s, is_backward_lookahead) do return true
 				p = s.buf_ptr
-				if re_parse_expect(s, &p, ')') { return true }
+				if re_parse_expect(s, &p, ')') do return true
 				re_emit_op(s, is_neg ? .negative_lookahead_match: .lookahead_match)
 				put_u32_at(collections.to_slice(&s.byte_code), pos, u32(s.byte_code.count - (pos + 4)))
 			} else if buf[p + 2] == '<' {
 				p        += 3
 				name, ok := re_parse_group_name(s, &p)
-				if !ok {
-					return re_error(s, "invalid group name")
-				}
+				if !ok do return re_error(s, "invalid group name")
 				if is_duplicate_group_name(s, name, s.group_name_scope) {
 					return re_error(s, "duplicate group name")
 				}
@@ -1982,12 +1971,10 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 		last_atom_start    = s.byte_code.count
 		last_capture_count = s.capture_count
 		if is_backward_dir { re_emit_op(s, .prev) }
-		if re_parse_char_class(s, &p) { return true }
+		if re_parse_char_class(s, &p) do return true
 		if is_backward_dir { re_emit_op(s, .prev) }
 	case ']', '}':
-		if s.is_unicode {
-			return re_error(s, "syntax error")
-		}
+		if s.is_unicode do return re_error(s, "syntax error")
 		next = .class_atom
 	case:
 		next = .class_atom
@@ -1995,7 +1982,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 
 	if next == .class_atom {
 		c = get_class_atom(s, &sl, &p, false)
-		if c < 0 { return true }
+		if c < 0 do return true
 		next = .normal_char
 	}
 	if next == .normal_char {
@@ -2008,7 +1995,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			} else if c == CLASS_RANGE_BASE + CHAR_RANGE_S {
 				re_emit_op(s, .not_space)
 			} else {
-				if re_emit_string_list(s, &sl) { return true }
+				if re_emit_string_list(s, &sl) do return true
 			}
 		} else {
 			cc := u32(c)
@@ -2061,7 +2048,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				p = p1
 				break
 			}
-			if re_parse_expect(s, &p, '}') { return true }
+			if re_parse_expect(s, &p, '}') do return true
 			has_quant = true
 		}
 		if has_quant {
@@ -2116,7 +2103,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 					last_atom_start = pos
 					if add_zero_advance_check {
 						s.byte_code.data[pos] = u8(REOP.set_char_pos); pos += 1
-						s.byte_code.data[pos] = 0; pos += 1
+						s.byte_code.data[pos] = 0
 					}
 					op := add_zero_advance_check ?REOP.loop_check_adv_split_next_first: REOP.loop_split_next_first
 					re_emit_goto_u8_u32(s, REOP(int(op) - g), 0, u32(quant_max), u32(last_atom_start))
@@ -2136,7 +2123,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				last_atom_start = pos
 				if add_zero_advance_check {
 					s.byte_code.data[pos] = u8(REOP.set_char_pos); pos += 1
-					s.byte_code.data[pos] = 0; pos += 1
+					s.byte_code.data[pos] = 0
 				}
 				if quant_min == quant_max {
 					re_emit_goto_u8(s, .loop, 0, u32(last_atom_start))
@@ -2163,7 +2150,7 @@ parse_capture :: proc(s: ^Re_Parser, pp: ^int, last_atom_start, last_capture_cou
 	bwd := is_backward_dir ?1: 0
 	re_emit_op_u8(s, REOP(int(REOP.save_start) + bwd), u32(capture_index))
 	s.buf_ptr = pp^
-	if re_parse_disjunction(s, is_backward_dir) { return true }
+	if re_parse_disjunction(s, is_backward_dir) do return true
 	pp^ = s.buf_ptr
 	re_emit_op_u8(s, REOP(int(REOP.save_start) + 1 - bwd), u32(capture_index))
 	return re_parse_expect(s, pp, ')')
@@ -2175,14 +2162,14 @@ re_parse_alternative :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 
 	for {
 		p := s.buf_ptr
-		if p >= s.buf_end { break }
-		if s.buf[p] == '|' || s.buf[p] == ')' { break }
+		if p >= s.buf_end do break
+		if s.buf[p] == '|' || s.buf[p] == ')' do break
 		term_start := s.byte_code.count
-		if re_parse_term(s, is_backward_dir) { return true }
+		if re_parse_term(s, is_backward_dir) do return true
 		if is_backward_dir {
 			end       := s.byte_code.count
 			term_size := end - term_start
-			tmp       := (memory.make_slice(u8, int(term_size), s.allocator) or_else nil)
+			tmp       := (memory.make_slice(u8, term_size, s.allocator) or_else nil)
 			copy(tmp, collections.to_slice(&s.byte_code)[term_start:end])
 
 			for i := end - 1; i >= start + term_size; i -= 1 {
@@ -2204,7 +2191,7 @@ re_parse_disjunction :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 		return re_error(s, "stack overflow")
 	}
 	start := s.byte_code.count
-	if re_parse_alternative(s, is_backward_dir) { return true }
+	if re_parse_alternative(s, is_backward_dir) do return true
 
 	for s.buf[s.buf_ptr] == '|' {
 		s.buf_ptr += 1
@@ -2217,7 +2204,7 @@ re_parse_disjunction :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			return re_error(s, "too many named groups")
 		}
 		s.group_name_scope += 1
-		if re_parse_alternative(s, is_backward_dir) { return true }
+		if re_parse_alternative(s, is_backward_dir) do return true
 		l = s.byte_code.count - (pos + 4)
 		put_u32_at(collections.to_slice(&s.byte_code), pos, u32(l))
 	}
@@ -2240,7 +2227,7 @@ compute_register_count :: proc(bc_all: []u8) -> int {
 			bc[pos + 1] = u8(stack_size)
 			stack_size += 1
 			if stack_size > stack_size_max {
-				if stack_size > REGISTER_COUNT_MAX { return -1 }
+				if stack_size > REGISTER_COUNT_MAX do return -1
 				stack_size_max = stack_size
 			}
 		case .check_advance, .loop, .loop_split_goto_first, .loop_split_next_first:
@@ -2264,7 +2251,7 @@ compute_register_count :: proc(bc_all: []u8) -> int {
 
 // lre_compile compiles a UTF-8 (unicode mode) or CESU-8 pattern; returns the bytecode or an error message.
 lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: Stack_Guard = Stack_Guard {}) -> (bc: []u8, err: string) {
-	s   := Re_Parser {allocator = allocator, stack = stack}
+	s   := Re_Parser {.allocator, .stack}
 	buf := (memory.make_slice(u8, len(pattern) + 8, allocator) or_else nil)
 	copy(buf, pattern)
 	s.buf         = buf
@@ -2293,9 +2280,7 @@ lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: S
 		re_emit_op_u32(&s, .goto, ~u32(5 + 1 + 5 - 1))
 	}
 	re_emit_op_u8(&s, .save_start, 0)
-	if re_parse_disjunction(&s, false) {
-		return nil, s.error_msg
-	}
+	if re_parse_disjunction(&s, false) do return nil, s.error_msg
 	re_emit_op_u8(&s, .save_end, 0)
 	re_emit_op(&s, .match)
 	if s.buf[s.buf_ptr] != 0 {

@@ -27,7 +27,7 @@ kind decide them), and the constants of its namespaces.
 
 Odin: `ext.info`.
 
-Host: `Ext_info :: proc(c: ^Call) -> string`
+Host: `api_host_ext_info :: proc(c: ^Call) -> string`
 
 ### `Ext_manifest`
 
@@ -39,7 +39,7 @@ runtime.getManifest(): the manifest as JSON text, comments removed and __MSG_*__
 
 Odin: `ext.manifest`.
 
-Host: `Ext_manifest :: proc(c: ^Call) -> string`
+Host: `api_host_ext_manifest :: proc(c: ^Call) -> string`
 
 ### `Ext_message`
 
@@ -51,7 +51,7 @@ i18n.getMessage(name, substitutions): `subs` is a JSON list of strings. "" when 
 
 Odin: `ext.message`.
 
-Host: `Ext_message :: proc(c: ^Call, name: string, subs: string) -> string`
+Host: `api_host_ext_message :: proc(c: ^Call, name: string, subs: string) -> string`
 
 ### `Ext_call`
 
@@ -64,7 +64,7 @@ An API call (`method` as "storage.local.get", `args` a JSON list): a promise of 
 
 Odin: `ext.call`.
 
-Host: `Ext_call :: proc(c: ^Call, method: string, args: string) -> u64`
+Host: `api_host_ext_call :: proc(c: ^Call, method: string, args: string) -> u64`
 
 ### `Ext_listen`
 
@@ -77,7 +77,7 @@ nobody listens to is not sent, and a stopped background does not start for it.
 
 Odin: `ext.listen`.
 
-Host: `Ext_listen :: proc(c: ^Call, event: string, on: bool)`
+Host: `api_host_ext_listen :: proc(c: ^Call, event: string, on: bool)`
 
 ### `Ext_take`
 
@@ -90,7 +90,7 @@ The next event for this realm as a JSON object ("" : none waits): {t: "event", e
 
 Odin: `ext.take`.
 
-Host: `Ext_take :: proc(c: ^Call) -> string`
+Host: `api_host_ext_take :: proc(c: ^Call) -> string`
 
 ### `Ext_respond`
 
@@ -102,7 +102,7 @@ The answer of this realm to message `reply` (runtime.onMessage): `has` false whe
 
 Odin: `ext.respond`.
 
-Host: `Ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool)`
+Host: `api_host_ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool)`
 
 ### `Ext_connect`
 
@@ -115,7 +115,7 @@ extension that listen to runtime.onConnect.
 
 Odin: `ext.connect`.
 
-Host: `Ext_connect :: proc(c: ^Call, port: u64, name: string)`
+Host: `api_host_ext_connect :: proc(c: ^Call, port: u64, name: string)`
 
 ### `Ext_connectTab`
 
@@ -128,7 +128,7 @@ extension in tab `tab` that listen to runtime.onConnect: in frame `frame` only, 
 
 Odin: `ext.connectTab`.
 
-Host: `Ext_connectTab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64)`
+Host: `api_host_ext_connect_tab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64)`
 
 ### `Ext_portPost`
 
@@ -140,7 +140,7 @@ Port.postMessage: `message` (JSON text) to the other end(s) of `port`.
 
 Odin: `ext.portPost`.
 
-Host: `Ext_portPost :: proc(c: ^Call, port: u64, message: string)`
+Host: `api_host_ext_port_post :: proc(c: ^Call, port: u64, message: string)`
 
 ### `Ext_portClose`
 
@@ -152,5 +152,5 @@ Port.disconnect: the other end(s) get onDisconnect.
 
 Odin: `ext.portClose`.
 
-Host: `Ext_portClose :: proc(c: ^Call, port: u64)`
+Host: `api_host_ext_port_close :: proc(c: ^Call, port: u64)`
 

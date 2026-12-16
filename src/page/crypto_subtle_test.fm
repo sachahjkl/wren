@@ -6,10 +6,10 @@
 
 @(private = "file")
 test_bytes_eq :: proc(a, b: []u8) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
 	for i in 0..<len(a) {
-		if a[i] != b[i] { return false }
+		if a[i] != b[i] do return false
 	}
 
 	return true
@@ -25,8 +25,8 @@ subtle_hashes_vectors :: proc(t: ^testing.T) {
 		0x25, 0x71, 0x78, 0x50, 0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d,
 	}
 	sha1_got: [20]u8
-	testing.expect(t, subtle_hash_bytes(.SHA1, msg, sha1_got[:]) == 20, "sha1 length")
-	testing.expect(t, test_bytes_eq(sha1_got[:], sha1_want[:]), "sha1 vector")
+	testing.expect(t, subtle_hash_bytes(.SHA1, msg, sha1_got) == 20, "sha1 length")
+	testing.expect(t, test_bytes_eq(sha1_got, sha1_want), "sha1 vector")
 
 	// SHA-256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 	sha256_want := [32]u8 {
@@ -34,8 +34,8 @@ subtle_hashes_vectors :: proc(t: ^testing.T) {
 		0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
 	}
 	sha256_got: [32]u8
-	testing.expect(t, subtle_hash_bytes(.SHA256, msg, sha256_got[:]) == 32, "sha256 length")
-	testing.expect(t, test_bytes_eq(sha256_got[:], sha256_want[:]), "sha256 vector")
+	testing.expect(t, subtle_hash_bytes(.SHA256, msg, sha256_got) == 32, "sha256 length")
+	testing.expect(t, test_bytes_eq(sha256_got, sha256_want), "sha256 vector")
 
 	// SHA-384("abc") = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
 	sha384_want := [48]u8 {
@@ -44,8 +44,8 @@ subtle_hashes_vectors :: proc(t: ^testing.T) {
 		0x80, 0x86, 0x07, 0x2b, 0xa1, 0xe7, 0xcc, 0x23, 0x58, 0xba, 0xec, 0xa1, 0x34, 0xc8, 0x25, 0xa7,
 	}
 	sha384_got: [48]u8
-	testing.expect(t, subtle_hash_bytes(.SHA384, msg, sha384_got[:]) == 48, "sha384 length")
-	testing.expect(t, test_bytes_eq(sha384_got[:], sha384_want[:]), "sha384 vector")
+	testing.expect(t, subtle_hash_bytes(.SHA384, msg, sha384_got) == 48, "sha384 length")
+	testing.expect(t, test_bytes_eq(sha384_got, sha384_want), "sha384 vector")
 
 	// SHA-512("abc")
 	sha512_want := [64]u8 {
@@ -55,8 +55,8 @@ subtle_hashes_vectors :: proc(t: ^testing.T) {
 		0x45, 0x4d, 0x44, 0x23, 0x64, 0x3c, 0xe8, 0x0e, 0x2a, 0x9a, 0xc9, 0x4f, 0xa5, 0x4c, 0xa4, 0x9f,
 	}
 	sha512_got: [64]u8
-	testing.expect(t, subtle_hash_bytes(.SHA512, msg, sha512_got[:]) == 64, "sha512 length")
-	testing.expect(t, test_bytes_eq(sha512_got[:], sha512_want[:]), "sha512 vector")
+	testing.expect(t, subtle_hash_bytes(.SHA512, msg, sha512_got) == 64, "sha512 length")
+	testing.expect(t, test_bytes_eq(sha512_got, sha512_want), "sha512 vector")
 }
 
 @(test)
@@ -69,11 +69,11 @@ subtle_hmac_hkdf_pbkdf2_vectors :: proc(t: ^testing.T) {
 		0x5a, 0x00, 0x3f, 0x08, 0x9d, 0x27, 0x39, 0x83, 0x9d, 0xec, 0x58, 0xb9, 0x64, 0xec, 0x38, 0x43,
 	}
 	hmac_got: [32]u8
-	subtle_hmac_sum(.SHA256, hmac_got[:], data, key)
-	testing.expect(t, test_bytes_eq(hmac_got[:], hmac_want[:]), "hmac-sha256 rfc4231")
-	testing.expect(t, subtle_hmac_verify(.SHA256, hmac_got[:], data, key), "hmac verify valid")
+	subtle_hmac_sum(.SHA256, hmac_got, data, key)
+	testing.expect(t, test_bytes_eq(hmac_got, hmac_want), "hmac-sha256 rfc4231")
+	testing.expect(t, subtle_hmac_verify(.SHA256, hmac_got, data, key), "hmac verify valid")
 	hmac_got[0] ~= 0x01
-	testing.expect(t, !subtle_hmac_verify(.SHA256, hmac_got[:], data, key), "hmac verify tampered")
+	testing.expect(t, !subtle_hmac_verify(.SHA256, hmac_got, data, key), "hmac verify tampered")
 
 	// RFC 5869 Test Case 1: HKDF-SHA256
 	ikm: [22]u8
@@ -88,8 +88,8 @@ subtle_hmac_hkdf_pbkdf2_vectors :: proc(t: ^testing.T) {
 		0x34, 0x00, 0x72, 0x08, 0xd5, 0xb8, 0x87, 0x18, 0x58, 0x65,
 	}
 	okm_got: [42]u8
-	subtle_hkdf(.SHA256, salt[:], ikm[:], info[:], okm_got[:])
-	testing.expect(t, test_bytes_eq(okm_got[:], okm_want[:]), "hkdf-sha256 rfc5869")
+	subtle_hkdf(.SHA256, salt, ikm, info, okm_got)
+	testing.expect(t, test_bytes_eq(okm_got, okm_want), "hkdf-sha256 rfc5869")
 
 	// RFC 6070 Test Case 1: PBKDF2-HMAC-SHA1("password", "salt", 1, 20)
 	pw    := transmute([]u8) string("password")
@@ -99,8 +99,8 @@ subtle_hmac_hkdf_pbkdf2_vectors :: proc(t: ^testing.T) {
 		0xb5, 0x24, 0xaf, 0x60, 0x12, 0x06, 0x2f, 0xe0, 0x37, 0xa6,
 	}
 	pbkdf2_got: [20]u8
-	subtle_pbkdf2(.SHA1, pw, psalt, 1, pbkdf2_got[:])
-	testing.expect(t, test_bytes_eq(pbkdf2_got[:], pbkdf2_want[:]), "pbkdf2-sha1 rfc6070")
+	subtle_pbkdf2(.SHA1, pw, psalt, 1, pbkdf2_got)
+	testing.expect(t, test_bytes_eq(pbkdf2_got, pbkdf2_want), "pbkdf2-sha1 rfc6070")
 }
 
 @(test)
@@ -110,13 +110,13 @@ subtle_aes_ecb_ctr_gcm_vectors :: proc(t: ^testing.T) {
 	pt128      := [16]u8 {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	ct128_want := [16]u8 {0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a}
 	ctx: Subtle_Aes_Ctx
-	subtle_aes_init(&ctx, k128[:])
+	subtle_aes_init(&ctx, k128)
 	ct128: [16]u8
 	dec128: [16]u8
-	subtle_aes_encrypt_block(&ctx, ct128[:], pt128[:])
-	testing.expect(t, test_bytes_eq(ct128[:], ct128_want[:]), "aes-128 fips197 encrypt")
-	subtle_aes_decrypt_block(&ctx, dec128[:], ct128[:])
-	testing.expect(t, test_bytes_eq(dec128[:], pt128[:]), "aes-128 fips197 decrypt")
+	subtle_aes_encrypt_block(&ctx, ct128, pt128)
+	testing.expect(t, test_bytes_eq(ct128, ct128_want), "aes-128 fips197 encrypt")
+	subtle_aes_decrypt_block(&ctx, dec128, ct128)
+	testing.expect(t, test_bytes_eq(dec128, pt128), "aes-128 fips197 decrypt")
 
 	// FIPS 197 Appendix C.3: AES-256
 	k256 := [32]u8 {
@@ -124,22 +124,22 @@ subtle_aes_ecb_ctr_gcm_vectors :: proc(t: ^testing.T) {
 		0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
 	}
 	ct256_want := [16]u8 {0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf, 0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89}
-	subtle_aes_init(&ctx, k256[:])
+	subtle_aes_init(&ctx, k256)
 	ct256: [16]u8
 	dec256: [16]u8
-	subtle_aes_encrypt_block(&ctx, ct256[:], pt128[:])
-	testing.expect(t, test_bytes_eq(ct256[:], ct256_want[:]), "aes-256 fips197 encrypt")
-	subtle_aes_decrypt_block(&ctx, dec256[:], ct256[:])
-	testing.expect(t, test_bytes_eq(dec256[:], pt128[:]), "aes-256 fips197 decrypt")
+	subtle_aes_encrypt_block(&ctx, ct256, pt128)
+	testing.expect(t, test_bytes_eq(ct256, ct256_want), "aes-256 fips197 encrypt")
+	subtle_aes_decrypt_block(&ctx, dec256, ct256)
+	testing.expect(t, test_bytes_eq(dec256, pt128), "aes-256 fips197 decrypt")
 
 	// AES-CTR round-trip
 	ctr_iv := [16]u8 {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0, 1}
 	msg    := transmute([]u8) string("The quick brown fox jumps over the lazy dog!")
 	ctr_ct: [44]u8
 	ctr_pt: [44]u8
-	subtle_aes_ctr_xor(&ctx, ctr_iv[:], ctr_ct[:], msg)
-	subtle_aes_ctr_xor(&ctx, ctr_iv[:], ctr_pt[:], ctr_ct[:])
-	testing.expect(t, test_bytes_eq(ctr_pt[:], msg), "aes-ctr roundtrip")
+	subtle_aes_ctr_xor(&ctx, ctr_iv, ctr_ct, msg)
+	subtle_aes_ctr_xor(&ctx, ctr_iv, ctr_pt, ctr_ct)
+	testing.expect(t, test_bytes_eq(ctr_pt, msg), "aes-ctr roundtrip")
 	subtle_aes_clear(&ctx)
 
 	// NIST SP 800-38D Test Case 2 (AES-128-GCM, 12-byte IV, zero key/iv/pt)
@@ -150,14 +150,14 @@ subtle_aes_ecb_ctr_gcm_vectors :: proc(t: ^testing.T) {
 	gcm_tag: [16]u8
 	gcm_ct_want  := [16]u8 {0x03, 0x88, 0xda, 0xce, 0x60, 0xb6, 0xa3, 0x92, 0xf3, 0x28, 0xc2, 0xb9, 0x71, 0xb2, 0xfe, 0x78}
 	gcm_tag_want := [16]u8 {0xab, 0x6e, 0x47, 0xd4, 0x2c, 0xec, 0x13, 0xbd, 0xf5, 0x3a, 0x67, 0xb2, 0x12, 0x57, 0xbd, 0xdf}
-	subtle_aes_gcm_seal(zkey[:], ziv[:], nil, zpt[:], gcm_ct[:], gcm_tag[:])
-	testing.expect(t, test_bytes_eq(gcm_ct[:], gcm_ct_want[:]), "aes-gcm tc2 ct")
-	testing.expect(t, test_bytes_eq(gcm_tag[:], gcm_tag_want[:]), "aes-gcm tc2 tag")
+	subtle_aes_gcm_seal(zkey, ziv, nil, zpt, gcm_ct, gcm_tag)
+	testing.expect(t, test_bytes_eq(gcm_ct, gcm_ct_want), "aes-gcm tc2 ct")
+	testing.expect(t, test_bytes_eq(gcm_tag, gcm_tag_want), "aes-gcm tc2 tag")
 	gcm_out: [16]u8
-	testing.expect(t, subtle_aes_gcm_open(zkey[:], ziv[:], nil, gcm_ct[:], gcm_tag[:], gcm_out[:]), "aes-gcm tc2 open")
-	testing.expect(t, test_bytes_eq(gcm_out[:], zpt[:]), "aes-gcm tc2 pt")
+	testing.expect(t, subtle_aes_gcm_open(zkey, ziv, nil, gcm_ct, gcm_tag, gcm_out), "aes-gcm tc2 open")
+	testing.expect(t, test_bytes_eq(gcm_out, zpt), "aes-gcm tc2 pt")
 	gcm_tag[15] ~= 1
-	testing.expect(t, !subtle_aes_gcm_open(zkey[:], ziv[:], nil, gcm_ct[:], gcm_tag[:], gcm_out[:]), "aes-gcm tc2 tamper")
+	testing.expect(t, !subtle_aes_gcm_open(zkey, ziv, nil, gcm_ct, gcm_tag, gcm_out), "aes-gcm tc2 tamper")
 
 	// AES-256-GCM with non-12-byte IV and 12-byte tag + AAD
 	long_iv := [20]u8 {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
@@ -165,10 +165,10 @@ subtle_aes_ecb_ctr_gcm_vectors :: proc(t: ^testing.T) {
 	ct2: [44]u8
 	pt2: [44]u8
 	tag2: [12]u8
-	subtle_aes_gcm_seal(k256[:], long_iv[:], aad, msg, ct2[:], tag2[:])
-	testing.expect(t, subtle_aes_gcm_open(k256[:], long_iv[:], aad, ct2[:], tag2[:], pt2[:]), "aes-gcm non-12 iv open")
-	testing.expect(t, test_bytes_eq(pt2[:], msg), "aes-gcm non-12 iv pt")
-	testing.expect(t, !subtle_aes_gcm_open(k256[:], long_iv[:], nil, ct2[:], tag2[:], pt2[:]), "aes-gcm wrong aad rejected")
+	subtle_aes_gcm_seal(k256, long_iv, aad, msg, ct2, tag2)
+	testing.expect(t, subtle_aes_gcm_open(k256, long_iv, aad, ct2, tag2, pt2), "aes-gcm non-12 iv open")
+	testing.expect(t, test_bytes_eq(pt2, msg), "aes-gcm non-12 iv pt")
+	testing.expect(t, !subtle_aes_gcm_open(k256, long_iv, nil, ct2, tag2, pt2), "aes-gcm wrong aad rejected")
 }
 
 @(test)
@@ -176,8 +176,8 @@ subtle_ec_p256_p384_roundtrip :: proc(t: ^testing.T) {
 	msg        := transmute([]u8) string("wren webcrypto ecdsa message")
 	kinds      := [2]Crypto_Kind {.P256, .P384}
 	algs       := [2]Digest_Algorithm {.SHA256, .SHA384}
-	sig_lens   := [2]int {64, 96}
-	coord_lens := [2]int {32, 48}
+	sig_lens   := [64, 96]
+	coord_lens := [32, 48]
 
 	for idx in 0..<2 {
 		kind := kinds[idx]
@@ -235,7 +235,7 @@ subtle_ed25519_strict :: proc(t: ^testing.T) {
 	}
 	pub := ed25519.public_key(seed)
 	sig := ed25519.sign(seed, nil)
-	testing.expect(t, subtle_ed25519_verify(pub[:], nil, sig[:]), "ed25519 rfc8032 valid")
+	testing.expect(t, subtle_ed25519_verify(pub, nil, sig), "ed25519 rfc8032 valid")
 
 	// Small-order R (identity point 0x01, 0, ...) must be rejected
 	bad_sig   := sig
@@ -243,7 +243,7 @@ subtle_ed25519_strict :: proc(t: ^testing.T) {
 
 	for i in 1..<32 { bad_sig[i] = 0 }
 
-	testing.expect(t, !subtle_ed25519_verify(pub[:], nil, bad_sig[:]), "ed25519 rejects small-order R")
+	testing.expect(t, !subtle_ed25519_verify(pub, nil, bad_sig), "ed25519 rejects small-order R")
 }
 
 @(test)
@@ -261,23 +261,23 @@ subtle_rsa_keygen_oaep_pkcs1_pss :: proc(t: ^testing.T) {
 	// RSA-OAEP SHA-1 (SHA-1 fits comfortably in 512-bit key: 64 - 2*20 - 2 = 22 bytes max msg)
 	ct: [64]u8
 	dst: [64]u8
-	testing.expect(t, subtle_rsa_encrypt_oaep(&priv.pub, .SHA1, msg, ct[:], label), "rsa oaep encrypt")
-	plain, ok := subtle_rsa_decrypt_oaep(&priv, .SHA1, ct[:], dst[:], label)
+	testing.expect(t, subtle_rsa_encrypt_oaep(&priv.pub, .SHA1, msg, ct, label), "rsa oaep encrypt")
+	plain, ok := subtle_rsa_decrypt_oaep(&priv, .SHA1, ct, dst, label)
 	testing.expect(t, ok && test_bytes_eq(plain, msg), "rsa oaep decrypt matches")
-	_, bad_ok := subtle_rsa_decrypt_oaep(&priv, .SHA1, ct[:], dst[:], nil)
+	_, bad_ok := subtle_rsa_decrypt_oaep(&priv, .SHA1, ct, dst, nil)
 	testing.expect(t, !bad_ok, "rsa oaep wrong label rejected")
 
 	// RSASSA-PKCS1-v1_5 SHA-256
 	sig: [64]u8
-	testing.expect(t, subtle_rsa_sign_pkcs1(&priv, .SHA256, msg, sig[:]), "rsa pkcs1 sign")
-	testing.expect(t, subtle_rsa_verify_pkcs1(&priv.pub, .SHA256, msg, sig[:]), "rsa pkcs1 verify")
+	testing.expect(t, subtle_rsa_sign_pkcs1(&priv, .SHA256, msg, sig), "rsa pkcs1 sign")
+	testing.expect(t, subtle_rsa_verify_pkcs1(&priv.pub, .SHA256, msg, sig), "rsa pkcs1 verify")
 	sig[63] ~= 0x01
-	testing.expect(t, !subtle_rsa_verify_pkcs1(&priv.pub, .SHA256, msg, sig[:]), "rsa pkcs1 tamper rejected")
+	testing.expect(t, !subtle_rsa_verify_pkcs1(&priv.pub, .SHA256, msg, sig), "rsa pkcs1 tamper rejected")
 
 	// RSA-PSS SHA-256 (salt_len = 20)
 	pss_sig: [64]u8
-	testing.expect(t, subtle_rsa_sign_pss(&priv, .SHA256, 20, msg, pss_sig[:]), "rsa pss sign")
-	testing.expect(t, subtle_rsa_verify_pss(&priv.pub, .SHA256, 20, msg, pss_sig[:]), "rsa pss verify")
+	testing.expect(t, subtle_rsa_sign_pss(&priv, .SHA256, 20, msg, pss_sig), "rsa pss sign")
+	testing.expect(t, subtle_rsa_verify_pss(&priv.pub, .SHA256, 20, msg, pss_sig), "rsa pss verify")
 	pss_sig[0] ~= 0x01
-	testing.expect(t, !subtle_rsa_verify_pss(&priv.pub, .SHA256, 20, msg, pss_sig[:]), "rsa pss tamper rejected")
+	testing.expect(t, !subtle_rsa_verify_pss(&priv.pub, .SHA256, 20, msg, pss_sig), "rsa pss tamper rejected")
 }

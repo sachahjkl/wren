@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:fetch"
 #import "wb:url"
-#import "std:os"
 
 Error_Kind :: enum u8 {
 	Generic,
@@ -40,7 +39,7 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 	u, ok := url.parse_absolute(address, context.temp_allocator)
 	host  := ok ?u.host: address
 	file  := ok && u.scheme == "file"
-	e     := Error_Text {kind = .Generic, detail = detail}
+	e     := Error_Text {kind = .Generic, .detail}
 	reach :: "This site can't be reached"
 	#partial switch kind {
 	case .Transport:
@@ -114,7 +113,7 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 // The tab title of an error page: the host, else the file's name, else the address.
 error_tab_title :: proc(address: string) -> string {
 	u, ok := url.parse_absolute(address, context.temp_allocator)
-	if ok && u.host != "" { return u.host }
+	if ok && u.host != "" do return u.host
 	return default_tab_title(address)
 }
 

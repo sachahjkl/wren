@@ -20,14 +20,13 @@ config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 BOOKMARKS_BAR_PREFS := [1]config.Def {
 	{name = "browser.bookmarks.bar", kind = .Bool, default = {b = false},
 		description = "The bookmarks bar under the toolbar: what the bar's folder holds, its folders as menus (Ctrl+Shift+B; a right click on the toolbar)."},
 }
 
-register_bookmarks_bar_prefs :: proc(p: ^config.Prefs) { config.register(p, BOOKMARKS_BAR_PREFS[:]) }
+register_bookmarks_bar_prefs :: proc(p: ^config.Prefs) { config.register(p, BOOKMARKS_BAR_PREFS) }
 
 @(private = "file") BAR_ITEM_MAX_EM :: 11 // a bookmark's widest, title included
 @(private = "file") BAR_ICON_EM :: 1.05
@@ -53,7 +52,7 @@ bookmarks_bar_toggle :: proc(app: ^App) {
 @(private = "file")
 bar_items :: proc(app: ^App) -> []int {
 	out := collections.array_make(int, 0, context.temp_allocator)
-	if app.bms.toolbar == 0 { return collections.to_slice(&out) }
+	if app.bms.toolbar == 0 do return collections.to_slice(&out)
 
 	for b, i in collections.to_slice(&app.bms.items) { if b.parent == app.bms.toolbar { collections.append(&out, i) } }
 
@@ -83,7 +82,7 @@ bar_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // The bar, when it is shown: one row across the page's column.
 bookmarks_bar :: proc(app: ^App, t: ^Tab) {
-	if !bookmarks_bar_shown(app) { return }
+	if !bookmarks_bar_shown(app) do return
 	em    := ui.font_size()
 	v     := &app.bview
 	h     := math.round(ui.dense(em * 2.1))
@@ -108,17 +107,17 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 	room      := max(bar.rect.max.x - bar.rect.min.x, 0) // (last frame's width: the bar keeps its size)
 	more_w    := math.round(em * 2)
 	// how many fit (with the » button when not all do)
-	total: f32 = pad
+	total := pad
 
 	for w in widths { total += w + BAR_ITEM_GAP }
 
 	fits := len(items)
 	if total > room && room > 0 {
-		x: f32 = pad
-		fits   = 0
+		x   := pad
+		fits = 0
 
 		for w in widths {
-			if x + w + BAR_ITEM_GAP > room - more_w - pad { break }
+			if x + w + BAR_ITEM_GAP > room - more_w - pad do break
 			x    += w + BAR_ITEM_GAP
 			fits += 1
 		}
@@ -127,14 +126,14 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 	open_k, open_new := -1, false
 	if ui.parent(bar) {
 		slots := (memory.make_slice(f32, len(items), context.temp_allocator) or_else nil)
-		x: f32 = pad
+		x     := pad
 
 		for n in 0..<len(items) { slots[n] = x; x += widths[n] + BAR_ITEM_GAP }
 
 		hi := max(x - pad - BAR_ITEM_GAP, 0)
 
 		for k, n in items {
-			if n >= fits { break }
+			if n >= fits do break
 			b   := app.bms.items.data[k]
 			key := ui.key_from_string(bar.key, fmt.temp("###bmbar_{}", b.id))
 			pos, dragging := ui.reorder_item_pos(key, slots[n], ui.mouse_pos().x - bar.rect.min.x, pad, hi - widths[n])
@@ -237,14 +236,14 @@ folder_menu_items :: proc(app: ^App, t: ^Tab, folder: u64, skip: int = 0) -> (do
 	n, seen := 0, 0
 
 	for b, i in collections.to_slice(&app.bms.items) {
-		if b.parent != folder { continue }
+		if b.parent != folder do continue
 		seen += 1
-		if seen <= skip { continue }
+		if seen <= skip do continue
 		n     += 1
 		title := safe_label(b.title != "" ?b.title: default_tab_title(b.url), 60)
 		if b.folder {
 			if ui.menu_submenu(fmt.temp("{}###bmf_{}", title, b.id), icon = lucide.FOLDER) {
-				if folder_menu_items(app, t, b.id) { return true }
+				if folder_menu_items(app, t, b.id) do return true
 			}
 		} else if it := ui.menu_item(fmt.temp("{}###bmf_{}", title, b.id), icon = lucide.FOLDER); it.clicked {
 			bookmark_open(app, t, (strings.clone(app.bms.items.data[i].url, context.temp_allocator) or_else ""), .Ctrl in it.mods)

@@ -3,7 +3,6 @@
 tkbase :: #import "trame:base"
 
 #import "base:intrinsics"
-#import "std:sync"
 #import "std:sys/windows"
 thread :: #import "std:threads"
 crash :: #import "trame:crash"

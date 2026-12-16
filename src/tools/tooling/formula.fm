@@ -15,7 +15,7 @@ toolbox :: #import "trame:toolbox"
 #import "base:target"
 
 toolkit_root :: proc(override: string = "") -> string {
-	if override != "" { return override }
+	if override != "" do return override
 	root := os.get_env("WREN_TOOLKIT", context.temp_allocator)
 	return root != "" ?root: "ext/trame"
 }
@@ -23,7 +23,7 @@ toolkit_root :: proc(override: string = "") -> string {
 // #load does not resolve collection names. Use the same toolkit for data and imports.
 toolkit_defines :: proc(defines: []string, toolkit: string = "") -> []string {
 	root := toolkit_root(toolkit)
-	if root == "ext/trame" { return defines }
+	if root == "ext/trame" do return defines
 	path := os.absolute_path(root, context.temp_allocator) or_else root
 	path  = strings.replace_all(path, "\\", "/", context.temp_allocator) or_else path
 	out  := collections.array_make(string, len(defines) + 1, context.temp_allocator)
@@ -40,19 +40,19 @@ build_trame_tool :: proc(log: string) -> (string, bool) {
 			pkg         = fmt.temp("{}/tools/trame", root),
 			out         = exe,
 			collections = toolbox.toolkit_collections(root),
-			log         = log,
+			.log,
 		})
 }
 
 // Windows system libraries Wren's native code and platform modules need beyond toolbox.WINDOWS_SYSTEM_LIBS.
-WREN_WINDOWS_EXTRA_LIBS :: [6]string {
+WREN_WINDOWS_EXTRA_LIBS :: [
 	"avrt.lib",
 	"d3dcompiler.lib",
 	"iphlpapi.lib",
 	"mfplat.lib",
 	"ncrypt.lib",
 	"sensapi.lib",
-}
+]
 
 // Standard collections for compiling Wren packages: wb=src, trame=<toolkit>/src, vendor=<toolkit>/vendor.
 wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.temp_allocator) -> [][2]string {
@@ -154,7 +154,7 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 
 @(private = "file")
 join_dir :: proc(dir, path: string, allocator: Allocator = context.temp_allocator) -> string {
-	if dir == "" || path == "" { return path }
+	if dir == "" || path == "" do return path
 	if path[0] == '/' || path[0] == '\\' || (len(path) >= 2 && path[1] == ':') { return path }
 	return fmt.to_string("{}/{}", dir, path, allocator = allocator)
 }
@@ -191,18 +191,18 @@ formula_build_if_stale :: proc(o: Formula_Options, stamp_key: string) -> bool {
 			if o.link_lexbor {
 				if lex, has := modified(LEXBOR_LIBRARY); has && time.instant_difference(built, lex) > 0 { fresh = false }
 			}
-			if fresh { return true }
+			if fresh do return true
 		}
 	}
-	if !formula_build_exe(o) { return false }
+	if !formula_build_exe(o) do return false
 	return os.write_entire_file(stamp, transmute([]u8)(stamp_key)) == .None
 }
 
 // Runs `formula check` on `pkg` for `target` and captures combined stdout/stderr and exit code.
 formula_check_capture :: proc(pkg, target: string, defines: []string = nil, toolkit: string = "", limit := time.Duration(0), allocator: Allocator = context.temp_allocator) -> (text: string, code: int) {
 	cmd := toolbox.formula_check_cmd({
-			pkg         = pkg,
-			target      = target,
+			.pkg,
+			.target,
 			collections = wren_collections(toolkit),
 			defines     = toolkit_defines(defines, toolkit),
 		})

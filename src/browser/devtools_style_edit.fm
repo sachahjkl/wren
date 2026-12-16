@@ -16,10 +16,9 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The functions whose value is a colour (a swatch before them).
-STY_COLOR_FUNCTIONS :: [12]string {"rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark"}
+STY_COLOR_FUNCTIONS :: ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark"]
 // The swatch before a colour: its size, of the value's text, and the room after it (logical px).
 STY_SWATCH_EM :: 0.85
 STY_SWATCH_GAP :: 5
@@ -30,7 +29,7 @@ STY_SUGGEST_MAX :: 12
 STY_SUGGEST_W :: 220
 // The keywords a value is suggested from (each kept when the engine takes it for the property), with the named colours and
 // the CSS-wide keywords.
-STY_KEYWORDS :: [148]string {
+STY_KEYWORDS :: [
 	"auto", "none", "normal", "block", "inline", "inline-block", "flex", "inline-flex", "grid", "inline-grid", "contents", "flow-root",
 	"table", "table-row", "table-cell", "list-item", "hidden", "visible", "scroll", "clip", "static", "relative", "absolute", "fixed",
 	"sticky", "left", "right", "center", "top", "bottom", "start", "end", "justify", "baseline", "stretch", "space-between",
@@ -45,7 +44,7 @@ STY_KEYWORDS :: [148]string {
 	"running", "paused", "serif", "sans-serif", "monospace", "cursive", "system-ui", "collapse", "separate", "smooth", "thin",
 	"medium", "thick", "small", "large", "larger", "smaller", "x-small", "x-large", "xx-small", "xx-large", "inherit", "initial",
 	"unset", "revert", "revert-layer",
-}
+]
 
 // A colour in a value: its bytes, the colour, how it is written (the picker writes it back so).
 Sty_Color :: struct { lo, hi: int, c: ui.Srgba, style: ui.Color_Style }
@@ -107,7 +106,7 @@ sty_close_paren :: proc(s: string, open: int) -> int {
 		case '(': depth += 1
 		case ')':
 			depth -= 1
-			if depth == 0 { return k + 1 }
+			if depth == 0 do return k + 1
 		}
 	}
 
@@ -120,7 +119,7 @@ sty_color_add :: proc(out: ^collections.Array(Sty_Color), value: string, lo, hi:
 	text   := value[lo:hi]
 	vs     := css.parse_component_values(text, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 	cv, ok := css.parse_color(vs, nil)
-	if !ok || cv.kind != .Rgba { return }
+	if !ok || cv.kind != .Rgba do return
 	_, st, known := ui.color_parse(text)
 	if !known { st = { .Hex, false } } // (a name, hwb(), lab()...: written back as hex, as Chrome does)
 	collections.append(out, Sty_Color {lo, hi, cv.rgba, st})
@@ -130,7 +129,7 @@ sty_color_add :: proc(out: ^collections.Array(Sty_Color), value: string, lo, hi:
 swatch_of :: proc(v: string) -> (draw.Color, bool) {
 	s  := strings.trim_space(v)
 	cs := sty_colors(s)
-	if len(cs) != 1 || cs[0].lo != 0 || cs[0].hi != len(s) { return {}, false }
+	if len(cs) != 1 || cs[0].lo != 0 || cs[0].hi != len(s) do return {}, false
 	c := cs[0].c
 	return draw.srgb(c.r, c.g, c.b, c.a), true
 }
@@ -153,7 +152,7 @@ sty_swatch_x :: proc(value: string, ci: int) -> f32 {
 
 	for c, i in sty_colors(value) {
 		at += dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
-		if i == ci { break }
+		if i == ci do break
 		at  += sty_swatch_w() + dt_px(STY_SWATCH_GAP)
 		from = c.lo
 	}
@@ -169,7 +168,7 @@ sty_swatch_at :: proc(value: string, x: f32) -> int {
 
 	for c, i in sty_colors(value) {
 		at += dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
-		if x >= at && x < at + sw { return i }
+		if x >= at && x < at + sw do return i
 		at  += sw + dt_px(STY_SWATCH_GAP)
 		from = c.lo
 	}
@@ -183,7 +182,7 @@ sty_swatch_at :: proc(value: string, x: f32) -> int {
 // The picker opens on colour `ci` of declaration `di` of block `bi`, under `anchor` (the swatch, window px).
 styles_pick_open :: proc(s: ^Dev_Styles, bi, di, ci: int, anchor: draw.Rect) {
 	cs := sty_colors(s.blocks.data[bi].decls.data[di].value)
-	if ci < 0 || ci >= len(cs) { return }
+	if ci < 0 || ci >= len(cs) do return
 	c := cs[ci]
 	ui.color_pick_set(&s.pick, c.c, c.style)
 	memory.free(s.pick_was, context.allocator)
@@ -194,7 +193,7 @@ styles_pick_open :: proc(s: ^Dev_Styles, bi, di, ci: int, anchor: draw.Rect) {
 // The picker's popover while it is open: each change writes the colour into the value, and the page follows; Escape takes the
 // value back, Enter or a press outside keeps it.
 styles_pick_popover :: proc(app: ^App, t: ^Tab, s: ^Dev_Styles) {
-	if !s.pick_on { return }
+	if !s.pick_on do return
 	if s.pick_b >= s.blocks.count || s.pick_d >= s.blocks.data[s.pick_b].decls.count { s.pick_on = false; return }
 	d := &s.blocks.data[s.pick_b].decls.data[s.pick_d]
 	// (before the picker's own field takes them. The panel's body holds its keys while the focus is not under it, and the
@@ -251,7 +250,7 @@ styles_suggestions :: proc(t: ^Tab, s: ^Dev_Styles, value: bool) -> (out: []stri
 
 	if !value { lo, hi = 0, len(text) }
 	q := base.ascii_lower(text[lo:hi])
-	if q == "" || (q[0] >= '0' && q[0] <= '9') || (q[0] == '-' && value) { return }
+	if q == "" || (q[0] >= '0' && q[0] <= '9') || (q[0] == '-' && value) do return
 	list := collections.array_make(string, 0, context.temp_allocator)
 	if value {
 		prop := base.ascii_lower(strings.trim_space(ui.line_edit_string(&s.field_n)))
@@ -275,11 +274,11 @@ sty_word :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && 
 // The keywords the engine takes for `prop` (made again for another property).
 @(private = "file")
 styles_keywords :: proc(t: ^Tab, s: ^Dev_Styles, prop: string) {
-	if prop == s.kw_prop { return }
+	if prop == s.kw_prop do return
 	memory.free(s.kw_prop, context.allocator)
 	s.kw_prop = (strings.clone(prop, context.allocator) or_else "")
 	collections.clear(&s.kw)
-	if t.page == nil { return }
+	if t.page == nil do return
 
 	for k in STY_KEYWORDS { if page.dev_supports(t.page, prop, k) { collections.append(&s.kw, k) } }
 
@@ -290,7 +289,7 @@ styles_keywords :: proc(t: ^Tab, s: ^Dev_Styles, prop: string) {
 // asks `styles_suggest_take`), Escape closes it; the one a click takes (-1: none).
 styles_suggest_list :: proc(s: ^Dev_Styles, items: []string, box: ^ui.Box) -> (clicked: int) {
 	clicked = -1
-	if len(items) == 0 || box == nil || !s.sug_on { return }
+	if len(items) == 0 || box == nil || !s.sug_on do return
 	s.sug_sel = clamp(s.sug_sel, 0, len(items) - 1)
 	if ui.popover("###dt_sty_sug", box.rect, dt_px(STY_SUGGEST_W), .Below, align_right = false) {
 		for it, i in items {

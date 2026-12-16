@@ -26,7 +26,6 @@ config :: #import "trame:config"
 #import "wb:net"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 // DOMException codes returned (negated) by the network APIs; they never collide with dom.Error.
 Net_Api_Error :: enum i32 {
@@ -119,14 +118,14 @@ websocket_get :: proc(p: ^Page, h: u64) -> ^Web_Socket { return (^Web_Socket)(ob
 // new WebSocket(url, protocols). 0 = SyntaxError.
 websocket_create :: proc(p: ^Page, owner: u32, input: string, protocols: []string) -> u64 {
 	u, ok := fetch.websocket_parse_url(input, &p.env.location, context.temp_allocator)
-	if !ok || !fetch.websocket_protocols_valid(protocols) { return 0 }
+	if !ok || !fetch.websocket_protocols_valid(protocols) do return 0
 	w := (memory.new(Web_Socket, context.allocator) or_else nil)
 	w.page, w.owner = p, owner
 	w.href   = (strings.clone(u.href, context.allocator) or_else "")
 	w.origin = url.origin_serialize(url.origin_of(u, context.temp_allocator))
 	w.self   = object_create(p, &websocket_vt, w, owner)
 	sock, err, detail := fetch.websocket_connect(p.loader, {
-			url = w.href, protocols = protocols, initiator = &p.env, on_event = websocket_event, user = w, scope = p.scope,
+			url = w.href, .protocols, initiator = &p.env, on_event = websocket_event, user = w, scope = p.scope,
 			limits = p.settings.websocket.limits,
 		})
 	if err != .None {
@@ -144,7 +143,7 @@ websocket_create :: proc(p: ^Page, owner: u32, input: string, protocols: []strin
 websocket_fail_later :: proc(w: ^Web_Socket) {
 	if w.sock != base.NIL_HANDLE { fetch.websocket_abort(w.page.loader, w.sock); w.sock = base.NIL_HANDLE }
 	if w.state < WS_CLOSING { w.state = WS_CLOSING }
-	if w.timer != base.NIL_HANDLE { return }
+	if w.timer != base.NIL_HANDLE do return
 	w.timer = host.set_timer(w.page.loop, 0, 0, proc(data: rawptr) {
 			ws      := (^Web_Socket)(data)
 			ws.timer = base.NIL_HANDLE
@@ -155,20 +154,20 @@ websocket_fail_later :: proc(w: ^Web_Socket) {
 @(private)
 websocket_finish :: proc(w: ^Web_Socket, code: u16, reason: string, clean, with_error: bool) {
 	p, self := w.page, w.self
-	if w.state == WS_CLOSED { return }
+	if w.state == WS_CLOSED do return
 	w.state     = WS_CLOSED
 	w.sock      = base.NIL_HANDLE
 	w.was_clean = clean
 	if w.timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.timer); w.timer = base.NIL_HANDLE }
 	if with_error {
 		object_dispatch(p, self, dom.Event {type = "error"})
-		if websocket_get(p, self) != w { return }
+		if websocket_get(p, self) != w do return
 	}
 	object_dispatch(p, self, dom.Event {type = "close", code = i64(code), text = reason})
 }
 
 @(private)
-websocket_event :: proc(user: rawptr, sock: base.Handle, ev: ^fetch.Socket_Event) {
+websocket_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Socket_Event) {
 	w       := (^Web_Socket)(user)
 	p, self := w.page, w.self
 	switch ev.kind {
@@ -178,12 +177,12 @@ websocket_event :: proc(user: rawptr, sock: base.Handle, ev: ^fetch.Socket_Event
 		memory.free_string(w.extensions, context.allocator); w.extensions = (strings.clone(ev.extensions, context.allocator) or_else "")
 		object_dispatch(p, self, dom.Event {type = "open"})
 	case .Message:
-		if w.state != WS_OPEN { return } // messages after close() are dropped, as specified
+		if w.state != WS_OPEN do return // messages after close() are dropped, as specified
 		if !ev.binary {
 			object_dispatch(p, self, dom.Event {type = "message", data = string(ev.data)})
 			return
 		}
-		if !object_has_listener(p, self, "message") { return } // nobody would own the buffer
+		if !object_has_listener(p, self, "message") do return // nobody would own the buffer
 		b := buffer_create(p, ev.data, w.owner)
 		if b == 0 {
 			log(p, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": message dropped, the page memory limit (page.max_fetch_bytes) is reached"}, context.temp_allocator) or_else ""))
@@ -208,7 +207,7 @@ websocket_event :: proc(user: rawptr, sock: base.Handle, ev: ^fetch.Socket_Event
 
 // send() for text (UTF-8, invalid sequences replaced as a USVString conversion would) and binary data.
 websocket_send :: proc(w: ^Web_Socket, data: []byte, binary: bool) -> i32 {
-	if w.state == WS_CONNECTING { return i32(Net_Api_Error.Invalid_State) }
+	if w.state == WS_CONNECTING do return i32(Net_Api_Error.Invalid_State)
 	payload := data
 	if !binary && !utf8.is_valid_string(string(data)) { payload = transmute([]byte) usv_string(string(data)) }
 	n := i64(len(payload))
@@ -223,7 +222,7 @@ websocket_send :: proc(w: ^Web_Socket, data: []byte, binary: bool) -> i32 {
 		return 0
 	}
 	w.buffered += n
-	if !fetch.websocket_send(w.page.loader, w.sock, payload, binary) { return 0 }
+	if !fetch.websocket_send(w.page.loader, w.sock, payload, binary) do return 0
 	return 0
 }
 
@@ -251,7 +250,7 @@ websocket_close :: proc(w: ^Web_Socket, code: int, reason: string) -> i32 {
 usv_string :: proc(s: string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for r in s { strings.builder_write_rune(&sb, rune(r)) } // iteration yields U+FFFD for each invalid sequence
+	for r in s { strings.builder_write_rune(&sb, r) } // iteration yields U+FFFD for each invalid sequence
 
 	return strings.to_string(&sb)
 }

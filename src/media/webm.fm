@@ -10,7 +10,6 @@
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Webm_Limits :: struct {
 	max_element_bytes: int, // the largest element read whole (a block, Tracks)
@@ -104,16 +103,16 @@ webm_reset_parser :: proc(d: ^Webm_Demuxer) {
 // EBML variable-length integers. Returns the length in bytes (0: not enough bytes / invalid).
 @(private = "file")
 vint_len :: proc(first: u8) -> int {
-	for i in 0..<8 { if first & (0x80 >> u8(i)) != 0 { return i + 1 } }
+	for i in 0..<8 { if first & (0x80 >> u8(i)) != 0 do return i + 1 }
 
 	return 0
 }
 
 @(private = "file")
 read_size :: proc(b: []u8) -> (v: u64, n: int, unknown: bool) {
-	if len(b) == 0 { return }
+	if len(b) == 0 do return
 	n = vint_len(b[0])
-	if n == 0 || n > len(b) { return 0, 0, false }
+	if n == 0 || n > len(b) do return 0, 0, false
 	v         = u64(b[0]) & (0xff >> u8(n))
 	all_ones := v == u64(0xff >> u8(n))
 
@@ -142,7 +141,7 @@ is_collected :: proc(id: u32) -> bool {
 }
 
 webm_feed :: proc(d: ^Webm_Demuxer, data: []u8) -> Parse_Error {
-	if d.error != .None { return d.error }
+	if d.error != .None do return d.error
 	rest := data
 
 	for len(rest) > 0 && d.error == .None {
@@ -160,10 +159,10 @@ webm_feed :: proc(d: ^Webm_Demuxer, data: []u8) -> Parse_Error {
 				d.error = .Malformed
 				return d.error
 			}
-			if d.hdr_len < idl + 1 { continue }
+			if d.hdr_len < idl + 1 do continue
 			szl := vint_len(d.hdr[idl])
 			if szl == 0 { d.error = .Malformed; return d.error }
-			if d.hdr_len < idl + szl { continue }
+			if d.hdr_len < idl + szl do continue
 			used  := idl + szl
 			extra := d.hdr_len - used
 			if extra > 0 {
@@ -226,7 +225,7 @@ webm_element :: proc(d: ^Webm_Demuxer) {
 		return
 	}
 	if d.size == max(u64) { d.error = .Unsupported; return } // an unknown-size element we cannot enter
-	if d.size == 0 { return }
+	if d.size == 0 do return
 	d.state     = .Skip
 	d.skip_left = d.size
 }
@@ -251,7 +250,7 @@ read_float :: proc(b: []u8) -> f64 {
 
 @(private = "file")
 read_sint :: proc(b: []u8) -> i64 {
-	if len(b) == 0 { return 0 }
+	if len(b) == 0 do return 0
 	v := i64(i8(b[0]))
 
 	for x in b[1:min(len(b), 8)] { v = v << 8 | i64(x) }
@@ -304,9 +303,8 @@ webm_info :: proc(d: ^Webm_Demuxer, b: []u8) {
 	dur: f64
 
 	for pos < len(b) {
-		id, size, n, ok := element_at(b, pos)
-		if !ok { break }
-		payload := b[pos + n:][:size]
+		id, size, n := element_at(b, pos) or_break
+		payload     := b[pos + n:][:size]
 		#partial switch EBML_ID(id) {
 		case .Timecode_Scale: d.scale = max(i64(read_uint(payload)), 1)
 		case .Duration: dur = read_float(payload)
@@ -320,16 +318,16 @@ webm_info :: proc(d: ^Webm_Demuxer, b: []u8) {
 // One element inside a buffered master: (id, payload size, header length).
 @(private = "file")
 element_at :: proc(b: []u8, pos: int) -> (id: u32, size: u64, hdr: int, ok: bool) {
-	if pos >= len(b) { return }
+	if pos >= len(b) do return
 	idl := vint_len(b[pos])
-	if idl == 0 || idl > 4 || pos + idl >= len(b) { return }
+	if idl == 0 || idl > 4 || pos + idl >= len(b) do return
 
 	for i in 0..<idl { id = id << 8 | u32(b[pos + i]) }
 
 	sz, szl, unknown := read_size(b[pos + idl:])
-	if szl == 0 || unknown { return }
+	if szl == 0 || unknown do return
 	hdr = idl + szl
-	if sz > u64(len(b) - pos - hdr) { return }
+	if sz > u64(len(b) - pos - hdr) do return
 	return id, sz, hdr, true
 }
 
@@ -342,8 +340,7 @@ webm_tracks :: proc(d: ^Webm_Demuxer, b: []u8) {
 	pos      := 0
 
 	for pos < len(b) {
-		id, size, n, ok := element_at(b, pos)
-		if !ok { break }
+		id, size, n := element_at(b, pos) or_break
 		if EBML_ID(id) == .Track_Entry {
 			t: Webm_Track
 			t.info.timescale = 1_000_000_000
@@ -361,7 +358,7 @@ webm_tracks :: proc(d: ^Webm_Demuxer, b: []u8) {
 }
 
 @(private = "file")
-webm_track_entry :: proc(d: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
+webm_track_entry :: proc(_: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
 	heap := base.process_allocator()
 	info := &t.info
 	codec_id: string
@@ -369,8 +366,7 @@ webm_track_entry :: proc(d: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
 	pos := 0
 
 	for pos < len(b) {
-		id, size, n, ok := element_at(b, pos)
-		if !ok { break }
+		id, size, n := element_at(b, pos) or_break
 		p := b[pos + n:][:size]
 		#partial switch EBML_ID(id) {
 		case .Track_Number: t.number = read_uint(p)
@@ -432,8 +428,7 @@ webm_video :: proc(b: []u8, info: ^Track) {
 	pos := 0
 
 	for pos < len(b) {
-		id, size, n, ok := element_at(b, pos)
-		if !ok { break }
+		id, size, n := element_at(b, pos) or_break
 		p := b[pos + n:][:size]
 		#partial switch EBML_ID(id) {
 		case .Pixel_Width: info.width = int(read_uint(p))
@@ -445,7 +440,7 @@ webm_video :: proc(b: []u8, info: ^Track) {
 
 			for c < len(p) {
 				cid, csize, cn, cok := element_at(p, c)
-				if !cok { break }
+				if !cok do break
 				cp := p[c + cn:][:csize]
 				info.color.known = true
 				#partial switch EBML_ID(cid) {
@@ -467,8 +462,7 @@ webm_audio :: proc(b: []u8, info: ^Track) {
 	pos := 0
 
 	for pos < len(b) {
-		id, size, n, ok := element_at(b, pos)
-		if !ok { break }
+		id, size, n := element_at(b, pos) or_break
 		p := b[pos + n:][:size]
 		#partial switch EBML_ID(id) {
 		case .Sampling_Frequency: info.sample_rate = int(read_float(p))
@@ -481,10 +475,10 @@ webm_audio :: proc(b: []u8, info: ^Track) {
 
 // The duration of an Opus packet from its table of contents (RFC 6716 section 3.1); 0 when it is too short to say.
 opus_packet_duration :: proc(p: []u8) -> Time {
-	if len(p) < 1 { return 0 }
+	if len(p) < 1 do return 0
 	config := int(p[0] >> 3)
-	silk   := [4]int {10000, 20000, 40000, 60000}
-	celt   := [4]int {2500, 5000, 10000, 20000}
+	silk   := [10000, 20000, 40000, 60000]
+	celt   := [2500, 5000, 10000, 20000]
 	frame_us: int // microseconds
 	switch {
 	case config < 12: frame_us = silk[config & 3]
@@ -495,7 +489,7 @@ opus_packet_duration :: proc(p: []u8) -> Time {
 	switch p[0] & 3 {
 	case 1, 2: count = 2
 	case 3:
-		if len(p) < 2 { return 0 }
+		if len(p) < 2 do return 0
 		count = int(p[1] & 0x3f)
 	}
 	return Time(frame_us * count) * 1000
@@ -505,12 +499,12 @@ opus_packet_duration :: proc(p: []u8) -> Time {
 @(private = "file")
 webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, duration: i64, is_group: bool, discard_ns: i64) {
 	number, nl, _ := read_size(b)
-	if nl == 0 || len(b) < nl + 3 { return }
+	if nl == 0 || len(b) < nl + 3 do return
 	ti := -1
 
 	for &t, i in collections.to_slice(&d.tracks) { if t.number == number { ti = i; break } }
 
-	if ti < 0 || d.tracks.data[ti].info.kind == .Other { return }
+	if ti < 0 || d.tracks.data[ti].info.kind == .Other do return
 	tr    := &d.tracks.data[ti]
 	rel   := i64(i16(u16(b[nl]) << 8 | u16(b[nl + 1])))
 	flags := b[nl + 2]
@@ -524,10 +518,10 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 	if lacing == 0 {
 		collections.append(&frames, body)
 	} else {
-		if len(body) < 1 { return }
+		if len(body) < 1 do return
 		count := int(body[0]) + 1
 		p     := 1
-		sizes := (memory.make_slice(int, int(count), context.temp_allocator) or_else nil)
+		sizes := (memory.make_slice(int, count, context.temp_allocator) or_else nil)
 		switch lacing {
 		case 1: // Xiph
 			total := 0
@@ -539,7 +533,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 					v := int(body[p])
 					p += 1
 					s += v
-					if v != 255 { break }
+					if v != 255 do break
 				}
 
 				sizes[i] = s
@@ -549,14 +543,14 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 			sizes[count - 1] = len(body) - p - total
 		case 3: // EBML
 			first, fl, _ := read_size(body[p:])
-			if fl == 0 { return }
+			if fl == 0 do return
 			p       += fl
 			sizes[0] = int(first)
 			total   := sizes[0]
 
 			for i in 1..<count - 1 {
 				v, vl, _ := read_size(body[p:])
-				if vl == 0 { return }
+				if vl == 0 do return
 				p       += vl
 				bias    := (i64(1) << u8(7 * vl - 1)) - 1
 				sizes[i] = sizes[i - 1] + int(i64(v) - bias)
@@ -571,7 +565,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 		}
 
 		for s in sizes {
-			if s < 0 || p + s > len(body) { return }
+			if s < 0 || p + s > len(body) do return
 			collections.append(&frames, body[p:p + s])
 			p += s
 		}
@@ -581,14 +575,14 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 	t := pts
 
 	for f, i in collections.to_slice(&frames) {
-		if len(f) == 0 { continue }
+		if len(f) == 0 do continue
 		heap := base.process_allocator()
 		data := (memory.make_slice(u8, len(f), heap) or_else nil)
 		copy(data, f)
 		// a laced block of frames with no duration given: Opus says how long each packet is, so they do not share one time
 		fd := each_dur
 		if fd == 0 && frames.count > 1 && tr.info.codec == .Opus { fd = opus_packet_duration(f) }
-		s := Sample {dts = t, pts = t, duration = fd, config = d.config, data = data}
+		s := Sample {dts = t, pts = t, duration = fd, config = d.config, .data}
 		if keyframe && i == 0 || tr.info.kind == .Audio { s.flags += { .Keyframe } }
 		if t + fd <= 0 && fd > 0 { s.flags += { .Pre_Roll } }
 		if i == frames.count - 1 && discard_ns > 0 { s.discard_end = Time(discard_ns) }

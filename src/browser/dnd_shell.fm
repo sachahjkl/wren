@@ -30,7 +30,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 DND_PREFS := [2]config.Def {
 	{name = "browser.dnd.src_page_events", kind = .Bool, default = {b = true},
@@ -40,8 +39,8 @@ DND_PREFS := [2]config.Def {
 }
 
 register_dnd_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, DND_PREFS[:])
-	config.register(p, DND_IMAGE_PREFS[:]) // dnd_image.odin
+	config.register(p, DND_PREFS)
+	config.register(p, DND_IMAGE_PREFS) // dnd_image.odin
 	register_touch_prefs(p) // touch_shell.odin
 }
 
@@ -118,7 +117,7 @@ dnd_page_events :: proc(app: ^App) -> bool { return app.dnd.cfg.src_page_events 
 
 // Start-up (local_paths.odin's drop_files_init): the window becomes a drop target, unless elevated.
 dnd_init :: proc(app: ^App) {
-	if instance.is_elevated() || active_window(app).win == nil { return }
+	if instance.is_elevated() || active_window(app).win == nil do return
 	app.dnd.ole = platform.drop_target_enable(active_window(app).win, true)
 }
 
@@ -135,7 +134,7 @@ dnd_destroy :: proc(app: ^App) {
 @(private = "file")
 op_of :: proc(e: Maybe(platform.Drop_Effect)) -> page.Drag_Op {
 	v, ok := e.?
-	if !ok { return .None }
+	if !ok do return .None
 	switch v {
 	case .Copy: return .Copy
 	case .Move: return .Move
@@ -174,20 +173,20 @@ effects_of :: proc(o: page.Drag_Ops) -> (out: platform.Drop_Effects) {
 // The toolkit's drag data as the page's payload (temporary allocator, views into `d`).
 @(private = "file")
 payload_of :: proc(d: ^platform.Drag_Data) -> page.Drag_Payload {
-	if d == nil { return {} }
+	if d == nil do return {}
 	custom := (memory.make_slice(page.Drag_Payload_Entry, d.custom.count, context.temp_allocator) or_else nil)
 
 	for e, i in collections.to_slice(&d.custom) { custom[i] = { e.mime, e.data } }
 
-	return page.Drag_Payload {files = collections.to_slice(&d.files), text = d.text, html = d.html, url = d.url, custom = custom}
+	return page.Drag_Payload {files = collections.to_slice(&d.files), text = d.text, html = d.html, url = d.url, .custom}
 }
 
 // The address a drop carries for the browser's own default: the first file (as a file: URL), else the link.
 @(private = "file")
 dropped_address :: proc(d: ^platform.Drag_Data) -> (string, bool) {
-	if d == nil { return "", false }
+	if d == nil do return "", false
 	if d.files.count > 0 { return fetch.file_url_from_path(d.files.data[0], false, context.temp_allocator), true }
-	if d.url != "" { return d.url, true }
+	if d.url != "" do return d.url, true
 	if s := strings.trim_space(d.text); s != "" && !strings.contains_any(s, " \n\t") && (strings.has_prefix(s, "http://") || strings.has_prefix(s, "https://")) { return s, true }
 	return "", false
 }
@@ -201,7 +200,7 @@ over_address :: proc(app: ^App, pos: [2]f32) -> bool {
 
 @(private = "file")
 chrome_open :: proc(app: ^App, address: string, pos: [2]f32) {
-	if address == "" { return }
+	if address == "" do return
 	if over_address(app, pos) && current_tab(app) != nil {
 		navigate(app, current_tab(app), address, origin = .User)
 	} else {
@@ -222,7 +221,7 @@ page_point :: proc(app: ^App, t: ^Tab, pos: [2]f32) -> (hit: base.Handle, cx, cy
 @(private = "file")
 web_tab :: proc(app: ^App) -> ^Tab {
 	t := current_tab(app)
-	if t == nil || t.kind != .Web || t.page == nil { return nil }
+	if t == nil || t.kind != .Web || t.page == nil do return nil
 	return t
 }
 
@@ -233,7 +232,7 @@ web_tab :: proc(app: ^App) -> ^Tab {
 // text selection (it is on something draggable, or inside the selection).
 dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) -> bool {
 	p := t.page
-	if !dnd_page_events(app) { return false }
+	if !dnd_page_events(app) do return false
 	g := gesture_of(app)
 	source, kind := page.drag_source_for(p, pressed)
 	text         := ""
@@ -259,7 +258,7 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 			}
 		}
 	}
-	if kind == .None { return false }
+	if kind == .None do return false
 	c.source, c.kind = source, kind
 	c.pos, c.local   = ev.pos, ev.pos - active_window(app).page_rect.min + doc_scroll_vec(t)
 	c.text = (strings.clone(text, context.allocator) or_else "")
@@ -270,7 +269,7 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 // The window's cursor while a drag from the page is in progress (the operation a drop would do here).
 dnd_cursor :: proc() -> (platform.Cursor, bool) {
 	g := gesture_of(the_app)
-	if g.owner != .Page_Drag { return .Arrow, false }
+	if g.owner != .Page_Drag do return .Arrow, false
 	switch g.drag.op {
 	case .Copy: return .Copy, true
 	case .Link: return .Alias, true
@@ -284,7 +283,7 @@ dnd_cursor :: proc() -> (platform.Cursor, bool) {
 @(private = "file")
 end_page_drag :: proc(app: ^App, t: ^Tab, op: page.Drag_Op) {
 	g := gesture_of(app)
-	if g.owner != .Page_Drag { return }
+	if g.owner != .Page_Drag do return
 	p := g.doc
 	gesture_end(g)
 	dnd_image_end(app)
@@ -344,7 +343,7 @@ hand_off :: proc(app: ^App, t: ^Tab) {
 // The window's drop target while the system's drag of a page's drag runs (hand_off): the drag came back over the
 // window. The same steps as a drag inside the window, at once; the answer is the operation a drop would do.
 @(private = "file")
-dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe(platform.Drop_Effect) {
+dnd_sync :: proc(user: rawptr, _: ^platform.Window, ev: platform.Event) -> Maybe(platform.Drop_Effect) {
 	app := (^App)(user)
 	g   := gesture_of(app)
 	if g.owner != .Page_Drag || g.tab.page != g.doc || page.drag_session(g.doc) == nil { return nil }
@@ -361,7 +360,7 @@ dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe
 		g.drag.sync_over = true
 		hit, cx, cy     := page_point(app, t, ev.pos)
 		op, ok := page.drag_update(p, hit, cx, cy, dom_mods(ev.mods))
-		if !ok { return nil }
+		if !ok do return nil
 		follow_caret(app, t, p, ev.pos)
 		return effect_of(op)
 	case .Drop_Leave:
@@ -385,7 +384,7 @@ dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe
 @(private = "file")
 follow_caret :: proc(app: ^App, t: ^Tab, p: ^page.Page, pos: [2]f32) {
 	s := page.drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	dnd_image_target(nil)
 	kind, el := page.drop_default_of(p, s.current)
 	if s.default_kind == .None { kind = .None }
@@ -412,11 +411,11 @@ follow_caret :: proc(app: ^App, t: ^Tab, p: ^page.Page, pos: [2]f32) {
 
 @(private = "file")
 set_caret :: proc(app: ^App, p: ^page.Page, c: Maybe(page.Drop_Caret)) {
-	if p == nil { return }
+	if p == nil do return
 	old, had := page.drag_caret(p)
 	page.drag_set_caret(p, c)
 	now, has := page.drag_caret(p)
-	if had == has && old == now { return }
+	if had == has && old == now do return
 	// a field's caret is painted with the field: it paints again
 	if p.formctl != nil {
 		f := page.page_forms(p)
@@ -431,7 +430,7 @@ dnd_field_caret :: proc(node: base.Handle) -> (int, bool) {
 	g := gesture_of(the_app)
 
 	for p in ([]^page.Page { g.owner == .Page_Drag ?g.doc: nil, the_app.dnd.ext_page }) {
-		if p == nil { continue }
+		if p == nil do continue
 		if c, ok := page.drag_caret(p); ok && c.field && c.node == node { return c.offset, true }
 	}
 
@@ -447,7 +446,7 @@ dnd_candidate_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	case .Mouse_Move:
 		d  := ev.pos - c.pos
 		th := platform.drag_threshold(active_window(app).win)
-		if abs(d.x) < th.x && abs(d.y) < th.y { return true }
+		if abs(d.x) < th.x && abs(d.y) < th.y do return true
 		p      := t.page
 		cx, cy := page_client_xy(t, c.local, page_scale(app))
 		source, kind, text := c.source, c.kind, (strings.clone(c.text, context.temp_allocator) or_else "")
@@ -509,7 +508,7 @@ dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		hand_off(app, t)
 		return true
 	case .Mouse_Release:
-		if ev.button != .Left { return true }
+		if ev.button != .Left do return true
 		op := page.Drag_Op.None
 		if g.drag.over_chrome {
 			pl, _ := page.drag_session_payload(p)
@@ -546,7 +545,7 @@ dnd_events :: proc(app: ^App, events: []platform.Event) {
 	for ev in events {
 		#partial switch ev.kind {
 		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
-			if tab_drop_queued(app, ev) { continue } // tab_drag.odin: a tab's drag of the system (Wayland)
+			if tab_drop_queued(app, ev) do continue // tab_drag.odin: a tab's drag of the system (Wayland)
 			dnd_external(app, ev)
 		}
 	}
@@ -614,15 +613,15 @@ dnd_external :: proc(app: ^App, ev: platform.Event) {
 
 @(private = "file")
 default_drop_allowed :: proc(app: ^App, d: ^platform.Drag_Data) -> bool {
-	if d == nil { return false }
-	if d.files.count > 0 { return app.dnd.cfg.open_files }
+	if d == nil do return false
+	if d.files.count > 0 do return app.dnd.cfg.open_files
 	return app.dnd.cfg.open_links
 }
 
 // What the browser does with a drop no page took: files open (the first here, the others in new tabs), a link loads.
 @(private = "file")
 default_drop :: proc(app: ^App, d: ^platform.Drag_Data, pos: [2]f32, over_page: bool) {
-	if d == nil || !default_drop_allowed(app, d) { return }
+	if d == nil || !default_drop_allowed(app, d) do return
 	if !over_page {
 		if a, ok := dropped_address(d); ok { chrome_open(app, a, pos) }
 

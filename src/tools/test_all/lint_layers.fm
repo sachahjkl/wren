@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 //     long as nobody calls what it declares, and the next caller breaks the Linux build.
 // The files of src/tools are programs of their own; they keep their #+build lines.
 
-LAYERS_DIRS := [2]string {"src", "native/js"} // (native/js: the engine's glue; the rest of native is Rust and its build)
+LAYERS_DIRS := ["src", "native/js"] // (native/js: the engine's glue; the rest of native is Rust and its build)
 LAYERS_SKIP :: "src/tools"
 
 Layer_Breach :: struct { path: string, line: int, import_path: string }
@@ -30,9 +30,9 @@ find_layer_breaches :: proc(root: string, dirs: []string, allocator: Allocator =
 
 @(private = "file")
 scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), allocator: Allocator = context.allocator) {
-	if rel == LAYERS_SKIP { return }
+	if rel == LAYERS_SKIP do return
 	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 
 	for e in entries {
@@ -41,9 +41,8 @@ scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), 
 			if !strings.has_prefix(e.name, ".") { scan_layers(root, path, found, allocator) }
 			continue
 		}
-		if !strings.has_suffix(e.name, ".fm") { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !strings.has_suffix(e.name, ".fm") do continue
+		data         := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		windows_file := strings.has_suffix(e.name, "_windows.fm") || strings.has_suffix(e.name, "_windows_test.fm")
 		text         := string(data)
 		n := 0
@@ -51,7 +50,7 @@ scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), 
 		for line in strings.lines_iterator(&text) {
 			n        += 1
 			imported := import_path_of(line)
-			if imported == "" { continue }
+			if imported == "" do continue
 			tool  := strings.has_prefix(imported, "wb:tools/")
 			win32 := !windows_file && (imported == "std:sys/windows" || strings.has_prefix(imported, "std:sys/windows/") || imported == "core:sys/windows" || strings.has_prefix(imported, "core:sys/windows/"))
 			if tool || win32 { collections.append(found, Layer_Breach { (strings.clone(path, allocator) or_else ""), n, (strings.clone(imported, allocator) or_else "") }) }
@@ -62,28 +61,28 @@ scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), 
 // The path `line` imports ("": it is no import). Takes `#import "p"`, `name :: #import "p"`, and an attribute before them.
 import_path_of :: proc(line: string) -> string {
 	s := strings.trim_space(line)
-	if strings.has_prefix(s, "//") { return "" }
+	if strings.has_prefix(s, "//") do return ""
 	if strings.has_prefix(s, "@(") {
 		close := strings.index_byte(s, ')')
-		if close < 0 { return "" }
+		if close < 0 do return ""
 		s = strings.trim_left_space(s[close + 1:])
 	}
 	at := strings.index_string(s, "#import ")
-	if at < 0 { return "" }
+	if at < 0 do return ""
 	if at > 0 && !strings.has_suffix(strings.trim_right_space(s[:at]), "::") { return "" }
 	s     = s[at + len("#import "):]
 	open := strings.index_byte(s, '"')
-	if open < 0 { return "" }
+	if open < 0 do return ""
 	rest  := s[open + 1:]
 	close := strings.index_byte(rest, '"')
-	if close < 0 { return "" }
+	if close < 0 do return ""
 	return rest[:close]
 }
 
 lint_layers :: proc(log: string = "") -> bool {
 	dirs     := LAYERS_DIRS
-	breaches := find_layer_breaches(repo_root_dir(), dirs[:], context.temp_allocator)
-	if len(breaches) == 0 { return true }
+	breaches := find_layer_breaches(repo_root_dir(), dirs, context.temp_allocator)
+	if len(breaches) == 0 do return true
 	out := strings.builder_make(0, context.temp_allocator)
 
 	for b in breaches {

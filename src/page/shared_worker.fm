@@ -22,7 +22,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Shared_Worker :: struct {
 	id:        u64,
@@ -73,7 +72,7 @@ shared_console :: proc(user: rawptr, level: Log_Level, message: string) {
 
 @(private)
 shared_by_id :: proc(id: u64) -> ^Shared_Worker {
-	for s in collections.array_to_slice(&the_pages.shared_workers) { if s.id == id { return s } }
+	for s in collections.array_to_slice(&the_pages.shared_workers) { if s.id == id do return s }
 
 	return nil
 }
@@ -132,7 +131,7 @@ shared_destroy :: proc(s: ^Shared_Worker) {
 // its host handles one of its messages).
 shared_gone :: proc(h: ^Worker_Host) {
 	s := h.shared
-	if s == nil || s.gone { return }
+	if s == nil || s.gone do return
 	s.gone = true
 	host.post(s.loop, shared_reap, rawptr(uintptr(s.id)))
 }
@@ -145,7 +144,7 @@ shared_reap :: proc(data: rawptr) {
 // Its script could not be fetched or did not run: `error` at every SharedWorker object connected to it.
 shared_failed :: proc(h: ^Worker_Host, message: string) {
 	s := h.shared
-	if s == nil { return }
+	if s == nil do return
 	shared_console(s, .Error, message)
 
 	for c in collections.array_to_slice(&s.conns) { shared_error_later(c) }
@@ -157,30 +156,30 @@ shared_failed :: proc(h: ^Worker_Host, message: string) {
 @(private)
 shared_error_later :: proc(c: ^Shared_Conn) {
 	pg := page_by_id(c.page)
-	if pg == nil || pg.closed { return }
+	if pg == nil || pg.closed do return
 	box := (memory.new(u64, context.allocator) or_else nil)
 	box^ = c.self
 	post_page_task(pg, proc(p: ^Page, data: rawptr) {
 			h := (^u64)(data)^
 			memory.free_ptr((^u8)(data), context.allocator)
-			if p == nil || p.closed || object_data(p, h, &shared_worker_vt) == nil { return }
+			if p == nil || p.closed || object_data(p, h, &shared_worker_vt) == nil do return
 			object_dispatch(p, h, {type = "error"})
 		}, box)
 }
 
 // A document closes: it no longer owns the shared workers it connected to; one without owners stops.
 shared_workers_page_closed :: proc(p: ^Page) {
-	if the_pages.shared_workers.count == 0 || p.web == nil { return }
+	if the_pages.shared_workers.count == 0 || p.web == nil do return
 	id := p.web.id
 
 	for i := the_pages.shared_workers.count - 1; i >= 0; i -= 1 {
-		if i >= the_pages.shared_workers.count { continue }
+		if i >= the_pages.shared_workers.count do continue
 		s     := the_pages.shared_workers.data[i]
 		owned := false
 
 		for o, k in collections.array_to_slice(&s.owners) { if o == id { collections.ordered_remove(&s.owners, k); owned = true; break } }
 
-		if !owned || s.owners.count > 0 || s.gone { continue }
+		if !owned || s.owners.count > 0 || s.gone do continue
 		linger := p.settings.sw.shared_linger_ms
 		if s.extended && linger > 0 {
 			if s.linger == base.NIL_HANDLE { s.linger = host.set_timer(s.loop, f64(linger), 0, shared_linger_done, rawptr(uintptr(s.id))) }
@@ -195,7 +194,7 @@ shared_workers_page_closed :: proc(p: ^Page) {
 @(private)
 shared_linger_done :: proc(data: rawptr) {
 	s := shared_by_id(u64(uintptr(data)))
-	if s == nil { return }
+	if s == nil do return
 	s.linger = base.NIL_HANDLE
 	if s.owners.count == 0 { shared_destroy(s) }
 }
@@ -212,11 +211,11 @@ shared_workers_shutdown :: proc() {
 ////////////////////////////////
 // Module "scripts", a document's side
 
-SharedWorker_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -> (u64, Api_Error) {
+api_host_shared_worker_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -> (u64, Api_Error) {
 	return shared_connect(c, u, name, type, extended_lifetime, nil)
 }
 
-SharedWorker_connectBytes :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -> (u64, Api_Error) {
+api_host_shared_worker_connect_bytes :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -> (u64, Api_Error) {
 	return shared_connect(c, u, name, type, extended_lifetime, len(script) > 0 ?script: []u8 {' '})
 }
 
@@ -273,9 +272,9 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 	return conn.self, .None
 }
 
-SharedWorker_portEnd :: proc(c: ^Call, w: u64) -> u64 {
+api_host_shared_worker_port_end :: proc(c: ^Call, w: u64) -> u64 {
 	conn := (^Shared_Conn)(object_data(c.page, w, &shared_worker_vt))
-	if conn == nil { return 0 }
+	if conn == nil do return 0
 	e       := conn.end
 	conn.end = 0
 	return e
@@ -287,7 +286,7 @@ SharedWorker_portEnd :: proc(c: ^Call, w: u64) -> u64 {
 // A connection arrived: its port end waits for the engine's connect event.
 shared_connect_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	g := p.worker
-	if len(m.ports) != 1 { return }
+	if len(m.ports) != 1 do return
 	end := m.ports[0]
 	memory.free_slice(m.ports, context.allocator)
 	m.ports = nil
@@ -299,22 +298,22 @@ shared_connect_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	}
 }
 
-SharedWorkerGlobalScope_takeConnection :: proc(c: ^Call) -> u64 {
+api_host_shared_worker_global_scope_take_connection :: proc(c: ^Call) -> u64 {
 	g := c.page.worker
-	if g == nil || g.connects.count == 0 { return 0 }
+	if g == nil || g.connects.count == 0 do return 0
 	e := g.connects.data[0]
 	collections.ordered_remove(&g.connects, 0)
 	return e
 }
 
-SharedWorkerGlobalScope_close :: proc(c: ^Call) -> Api_Error {
+api_host_shared_worker_global_scope_close :: proc(c: ^Call) -> Api_Error {
 	p := c.page
 	if p.worker == nil || !p.worker.shared { return fail(c, .Invalid_Argument, "not in a shared worker") }
 	worker_close(p)
 	return .None
 }
 
-SharedWorkerGlobalScope_name :: proc(c: ^Call) -> (string, Api_Error) {
+api_host_shared_worker_global_scope_name :: proc(c: ^Call) -> (string, Api_Error) {
 	p := c.page
 	if p.worker == nil || !p.worker.shared { return "", fail(c, .Invalid_Argument, "not in a shared worker") }
 	return p.worker.name, .None

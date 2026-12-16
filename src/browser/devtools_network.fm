@@ -21,7 +21,6 @@ lucide :: #import "trame:lucide"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // While requests are pending the Network panel is redrawn this often (their timings grow).
 DEV_NETWORK_TICK_MS :: 250
@@ -118,14 +117,14 @@ net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
 		name = strings.trim_space(name)
 
 		for n, c in NET_COL_NAMES {
-			if n != name { continue }
+			if n != name do continue
 			w := net_col_default_w(c)
 			if ws != "" {
-				n := 0
+				width := 0
 
-				for ch in transmute([]u8) ws { if ch >= '0' && ch <= '9' { n = n * 10 + int(ch - '0') } }
+				for ch in transmute([]u8) ws { if ch >= '0' && ch <= '9' { width = width * 10 + int(ch - '0') } }
 
-				w = c == .Waterfall ?0: f32(clamp(n, 30, 1200))
+				w = c == .Waterfall ?0: f32(clamp(width, 30, 1200))
 			}
 			dup := false
 
@@ -189,12 +188,12 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 	for c in collections.to_slice(&v.cols) {
 		w := dt_px(c.w)
 		if c.col == .Waterfall {
-			if !show_wf { continue }
+			if !show_wf do continue
 			w = max(extra, min_wf)
-		} else if c.col == .Name && !show_wf && has_wf == false {
+		} else if c.col == .Name && !show_wf && !has_wf {
 			w += max(extra, 0)
 		}
-		if x + w > avail + 1 && v.layout.count > 1 && c.col != .Name { continue }
+		if x + w > avail + 1 && v.layout.count > 1 && c.col != .Name do continue
 		collections.append(&v.layout, Net_Col_Pos {c.col, x, w})
 		x += w
 	}
@@ -227,9 +226,9 @@ net_refresh :: proc(t: ^Tab, v: ^Dev_Network) {
 		if e.ms < 0 { v.pending += 1 }
 		end      := f32(e.start_ms - t.net.t0_ms) + (e.ms < 0 ?0: e.ms)
 		v.span_ms = max(v.span_ms, end)
-		if v.types != 0 && v.types & type_bit(e.type) == 0 { continue }
-		if v.hide_data && strings.has_prefix(e.url, "data:") { continue }
-		if active && !dt_filter_match(&v.filter, e.url) { continue }
+		if v.types != 0 && v.types & type_bit(e.type) == 0 do continue
+		if v.hide_data && strings.has_prefix(e.url, "data:") do continue
+		if active && !dt_filter_match(&v.filter, e.url) do continue
 		collections.append(&v.rows, i)
 	}
 
@@ -335,7 +334,7 @@ row_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 @(private = "file")
 waterfall_paint :: proc(dc: ^draw.Context, d: ^Row_Draw, x, w, y0, y1: f32) {
 	e := d.e
-	if d.span <= 0 { return }
+	if d.span <= 0 do return
 	left      := x + dt_px(4)
 	room      := w - dt_px(8)
 	px_per_ms := room / d.span
@@ -501,7 +500,7 @@ net_side_split :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, sel: ^Net_Entry, spl
 // table's least: its Name column (never dropped, net_layout) and its scroll bar. `room` > 0: the detail is beside the
 // table only in a panel of 640 px or more.
 @(private = "file")
-net_side_options :: proc(app: ^App, v: ^Dev_Network, room: f32) -> ui.Side_Panel_Options {
+net_side_options :: proc(_: ^App, v: ^Dev_Network, room: f32) -> ui.Side_Panel_Options {
 	name_w := dt_px(net_col_default_w(.Name))
 
 	for c in collections.to_slice(&v.cols) { if c.col == .Name { name_w = dt_px(c.w) } }
@@ -566,7 +565,7 @@ net_fold_gap :: proc() { dt_gap(NET_FOLD_GAP) }
 
 @(private = "file")
 net_entry_of_id :: proc(t: ^Tab, v: ^Dev_Network) -> ^Net_Entry {
-	if !v.has_sel { return nil }
+	if !v.has_sel do return nil
 	e := net_entry_of(&t.net, v.sel_id)
 	if e == nil { v.has_sel = false }
 	return e
@@ -578,7 +577,7 @@ net_tick :: proc(app: ^App, v: ^Dev_Network) {
 	if v.pending > 0 && v.tick == base.NIL_HANDLE {
 		v.tick = host.set_timer(&app.loop, DEV_NETWORK_TICK_MS, 0, proc(data: rawptr) { // (the window's id: it may close before)
 				w, d := devtools_of_window_id(the_app, int(uintptr(data)))
-				if d == nil { return }
+				if d == nil do return
 				d.net.tick = base.NIL_HANDLE
 				if dev_shows(d, .Network) && d.net.pending > 0 { window_invalidate(w, .Chrome) }
 			}, rawptr(uintptr(active_window(app).id)), nil)
@@ -625,7 +624,7 @@ net_toolbar :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 }
 
 // The switches of the Network tab, in the panel's menu and in its own.
-network_settings_items :: proc(app: ^App, t: ^Tab) {
+network_settings_items :: proc(app: ^App, _: ^Tab) {
 	ui.menu_heading("Network")
 	v := &dev().net
 	if ui.menu_item("Preserve log###dt_ns_preserve", checked = app.net_prefs.preserve, keep_open = true).clicked { dev_toggle_pref(app, "browser.devtools.network.preserve") }
@@ -658,7 +657,7 @@ columns_menu :: proc(app: ^App, v: ^Dev_Network) {
 }
 
 @(private = "file")
-net_chips :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
+net_chips :: proc(app: ^App, _: ^Tab, v: ^Dev_Network) {
 	if dt_bar("###dt_net_chips", app.dtm.bar - dt_px(2)) {
 		dt_gap(5)
 		if dt_chip("###dt_ch_all", "All", v.types == 0, "Show every request").clicked { net_set_types(app, v, 0) }
@@ -700,7 +699,7 @@ net_table :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, menu_key: string, avail: 
 		return
 	}
 	now   := f64(host.now_ns(&app.loop)) / 1e6
-	pulse := f32(0.5 + 0.5 * math.sin(f64(now) / 220))
+	pulse := f32(0.5 + 0.5 * math.sin(now / 220))
 	dcl, load: f32
 	if t.page != nil && t.page.scripts != nil {
 		tm := t.page.scripts.timing
@@ -755,7 +754,7 @@ net_table :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, menu_key: string, avail: 
 
 @(private = "file")
 net_keys :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, n: int) {
-	if !v.list.focused || n == 0 { return }
+	if !v.list.focused || n == 0 do return
 	if dt_list_keys(&v.list, n, max(int(v.list.view / app.dtm.row) - 1, 1)) {
 		v.has_sel, v.sel_id = true, t.net.entries.data[v.rows.data[clamp(v.list.sel, 0, n - 1)]].id
 	}
@@ -778,8 +777,8 @@ net_type_label :: proc(e: ^Net_Entry) -> string {
 		m := net_mime_base(e.mime)
 		if i := strings.index_byte(m, '/'); i >= 0 {
 			sub := m[i + 1:]
-			if sub == "svg+xml" { return "svg" }
-			if sub == "x-icon" || sub == "vnd.microsoft.icon" { return "icon" }
+			if sub == "svg+xml" do return "svg"
+			if sub == "x-icon" || sub == "vnd.microsoft.icon" do return "icon"
 			return dt_frame_str(sub)
 		}
 	}
@@ -848,7 +847,7 @@ net_row_tip :: proc(sig: ui.Signal, e: ^Net_Entry) {
 
 // The header: titles (a click sorts), grips (a drag resizes), a right click lists the columns.
 @(private = "file")
-net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
+net_header :: proc(app: ^App, _: ^Tab, v: ^Dev_Network) {
 	ui.next({width = ui.fill(), height = ui.px(app.dtm.row + dt_px(2)), axis = .X, bg = app.dtc.bar, border = app.dtc.border})
 	cont     := ui.build_box({.Draw_Background, .Draw_Side_Bottom}, "###dt_net_head")
 	cols_key := "###dt_net_colmenu"
@@ -869,7 +868,7 @@ net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 		// the grips
 		for p, i in collections.to_slice(&v.layout) {
-			if i == v.layout.count - 1 && p.col == .Waterfall { continue }
+			if i == v.layout.count - 1 && p.col == .Waterfall do continue
 			edge := p.x + p.w
 			ui.next({fixed_x = edge - dt_px(3), fixed_y = 0, width = ui.px(dt_px(6)), height = ui.pct(1), cursor = .Resize_H})
 			gb := ui.build_box({.Clickable}, fmt.temp("###dt_grip{}", int(p.col)))
@@ -890,7 +889,7 @@ net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 @(private = "file")
 net_cfg_w :: proc(v: ^Dev_Network, col: Net_Col) -> f32 {
-	for c in collections.to_slice(&v.cols) { if c.col == col { return c.w } }
+	for c in collections.to_slice(&v.cols) { if c.col == col do return c.w }
 
 	return 0
 }
@@ -997,7 +996,7 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 @(private = "file")
 net_block :: proc(app: ^App, v: ^Dev_Network, pattern: string) {
-	for b in collections.to_slice(&v.blocked) { if b == pattern { return } }
+	for b in collections.to_slice(&v.blocked) { if b == pattern do return }
 
 	collections.append(&v.blocked, (strings.clone(pattern, context.allocator) or_else ""))
 	announce(app, .Info, fmt.temp("Blocking {}", pattern))
@@ -1005,15 +1004,15 @@ net_block :: proc(app: ^App, v: ^Dev_Network, pattern: string) {
 
 // `pattern` matches `s`: `*` stands for any run of characters.
 net_glob :: proc(pattern, s: string) -> bool {
-	if !strings.contains_rune(pattern, '*') { return pattern == s }
+	if !strings.contains_rune(pattern, '*') do return pattern == s
 	parts := (strings.split(pattern, "*", context.temp_allocator) or_else nil)
 	pos   := 0
 
 	for part, i in parts {
-		if part == "" { continue }
-		if i == 0 { if !strings.has_prefix(s, part) { return false }; pos = len(part); continue }
+		if part == "" do continue
+		if i == 0 { if !strings.has_prefix(s, part) do return false; pos = len(part); continue }
 		j := strings.index_string(s[pos:], part)
-		if j < 0 { return false }
+		if j < 0 do return false
 		pos += j + len(part)
 	}
 

@@ -3,7 +3,6 @@
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 // Everything about the transport that a user or administrator may reasonably tune. The values live in the preference
@@ -113,7 +112,7 @@ PREFS := [30]config.Def {
 		description = "Bytes a WebSocket may have waiting to be sent. A send past this closes the connection with code 1009 (message too big)."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 // The product token of the default User-Agent ("Wren/0.3.0"): the browser sets it from its version before reading the
 // preferences; tools keep this one.
@@ -179,7 +178,7 @@ hosts_lines :: proc(pref: string, allocator: Allocator = context.allocator) -> s
 	for pair in strings.fields_iterator(&rest) {
 		for item in (strings.split(pair, ",", context.temp_allocator) or_else nil) {
 			eq := strings.index_byte(item, '=')
-			if eq <= 0 { continue }
+			if eq <= 0 do continue
 			strings.builder_write_string(&b, item[:eq])
 			strings.builder_write_byte(&b, ' ')
 			strings.builder_write_string(&b, item[eq + 1:])

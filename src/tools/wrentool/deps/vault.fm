@@ -40,12 +40,11 @@ vault_manifest :: proc(o: Options) -> (manifest: string, ok: bool) {
 }
 
 build_vault :: proc(o: Options) -> bool {
-	manifest, ok := vault_manifest(o)
-	if !ok { return false }
-	profile := o.profile == "quick" ?"quick": "release"
-	target  := fmt.temp("{}/target", VAULT_OUT)
-	_        = os.make_directory_all(VAULT_OUT)
-	cmd     := []string {"cargo", "build", "--locked", "--profile", profile, "--manifest-path", manifest, "--target-dir", target, "--bin", "wren-vault"}
+	manifest := vault_manifest(o) or_return
+	profile  := o.profile == "quick" ?"quick": "release"
+	target   := fmt.temp("{}/target", VAULT_OUT)
+	_         = os.make_directory_all(VAULT_OUT)
+	cmd      := []string {"cargo", "build", "--locked", "--profile", profile, "--manifest-path", manifest, "--target-dir", target, "--bin", "wren-vault"}
 	if tooling.run({ command = cmd, env = msvc_environment(), log = o.log }) != 0 { return fail(o, "cargo build of wren-vault failed") }
 	out := vault_program()
 	if os.copy_file(fmt.temp("{}/{}/{}", target, profile, VAULT_PROGRAM), out) != .None { return fail(o, "the helper cannot be copied") }
@@ -55,10 +54,9 @@ build_vault :: proc(o: Options) -> bool {
 
 // `cargo test` of the helper: its codec, its matching, its state file, its login against a mock server on loopback.
 test_vault :: proc(o: Options) -> bool {
-	manifest, ok := vault_manifest(o)
-	if !ok { return false }
-	target := fmt.temp("{}/target", VAULT_OUT)
-	cmd    := []string {"cargo", "test", "--locked", "--manifest-path", manifest, "--target-dir", target}
+	manifest := vault_manifest(o) or_return
+	target   := fmt.temp("{}/target", VAULT_OUT)
+	cmd      := []string {"cargo", "test", "--locked", "--manifest-path", manifest, "--target-dir", target}
 	if tooling.run({ command = cmd, env = msvc_environment(), log = o.log }) != 0 { return fail(o, "the helper's tests failed") }
 	return true
 }

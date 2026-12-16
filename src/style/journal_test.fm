@@ -28,7 +28,7 @@ change_levels :: proc(t: ^testing.T) {
 		dom.set_attribute(f.doc, a, "class", class)
 		jx_restyle(f)
 		es, ok := journal_since(f.st, before)
-		if !ok { return .Box }
+		if !ok do return .Box
 		level := Change_Level.None
 
 		for e in es { if e.node == a { level = max(level, e.level) } }

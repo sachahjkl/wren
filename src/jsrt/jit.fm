@@ -44,8 +44,6 @@
 // ("e" "memory") and, when the region calls, the helpers of JIT_HELPERS (exported by the glue) and the engine's table
 // ("e" "table", src/wasm/attach.odin), and exports "f" (args, locals, stack, arrays, closure cells, frame) -> i64.
 
-#import "base:runtime"
-#import "std:reflect"
 #import "std:slice"
 #import "std:strings"
 #import "std:collections"
@@ -235,7 +233,7 @@ jit_step :: proc(f: ^Frame, pc: int, sp: int) -> bool {
 	f.recording = nil
 	f.stackless = stackless
 	f.root_base = root_base
-	if kind == .exception { return true }
+	if kind == .exception do return true
 	// (what the frame needs is on its stack: the temporaries of the instruction go, as at a back edge)
 	temp_reset(rt, root_base)
 	return false
@@ -251,7 +249,7 @@ jit_truthy :: proc(tag: u32, lo: u32, hi: u32) -> bool {
 // Did the compiled code that just left the frame leave an exception pending (the interpreter's back edges)? The
 // interpreter then unwinds where it left.
 jit_took_throw :: #force_inline proc "contextless" (f: ^Frame) -> bool {
-	if !f.pending_throw { return false }
+	if !f.pending_throw do return false
 	f.pending_throw = false
 	return true
 }
@@ -306,7 +304,7 @@ jit_call_bytecode :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Value, args: []
 
 // The callee jit_call leaves in the place of one that threw: the exception is still pending.
 @(private = "file")
-jit_rethrow :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+jit_rethrow :: proc(_: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	return EXCEPTION
 }
 
@@ -364,9 +362,9 @@ jit_add :: proc(f: ^Frame, sp: int, slot: int) -> bool {
 		}
 	}
 
-	if n > STRING_LEN_MAX { return false }
+	if n > STRING_LEN_MAX do return false
 	r := op_add(ctx, x, y)
-	if is_exception(r) { return false }
+	if is_exception(r) do return false
 	to^ = r
 	// (the result is in the frame: the temporaries of the conversions go)
 	temp_reset(rt, f.root_base)
@@ -433,7 +431,7 @@ jit_streq :: proc(f: ^Frame, a: ^JS_String, b: ^JS_String) -> bool {
 // False: it is no longer of the kind the code was made for.
 jit_array_again :: proc(f: ^Frame, slot: int, kind: Jit_Arr_Kind, out: ^Jit_Arr) -> bool {
 	a := jit_array_of(jit_slot_value(f, slot))
-	if a.kind != kind { return false }
+	if a.kind != kind do return false
 	out^ = a
 	return true
 }
@@ -692,7 +690,7 @@ jit_fn_enter :: proc(ctx: ^_Pkg_Context, f: ^Frame) -> (res: Jit_Resume, pc: int
 // from the operands on the stack. A function compiled from what its first calls met leaves little to learn: an exit
 // per site, a translation for each, is what bounded (JIT_MAX_LEARNS) what could be compiled.
 jit_record :: #force_no_inline proc(f: ^Frame, op: Opcode, pc: int, sp: int) {
-	if f.recording == &f.ctx.rt.jit_stepping { return }
+	if f.recording == &f.ctx.rt.jit_stepping do return
 	jl := f.recording
 	if jl.hit == nil { jl.hit = (memory.make_slice(u8, int(len(f.bc.code) / JIT_HIT_BITS + 1), rt_allocator(jl.rt)) or_else nil) }
 	jl.hit[pc / JIT_HIT_BITS] |= 1 << uint(pc % JIT_HIT_BITS)
@@ -713,7 +711,7 @@ jit_record :: #force_no_inline proc(f: ^Frame, op: Opcode, pc: int, sp: int) {
 jit_pushed :: #force_no_inline proc(f: ^Frame) -> ^Frame {
 	b := f.bc
 	b.jit_calls += 1
-	if b.jit_calls < f.ctx.rt.jit_cfg.call_threshold { return f }
+	if b.jit_calls < f.ctx.rt.jit_cfg.call_threshold do return f
 	res, pc, sp := jit_fn_enter(f.ctx, f)
 	switch res {
 	case .none:
@@ -735,7 +733,7 @@ jit_entered :: #force_no_inline proc(f: ^Frame, var_refs: [^]^Var_Ref) -> bool {
 	f.stackless    = .no
 	f.root_base    = temp_mark(f.ctx.rt)
 	b.jit_calls   += 1
-	if b.jit_calls < f.ctx.rt.jit_cfg.call_threshold { return false }
+	if b.jit_calls < f.ctx.rt.jit_cfg.call_threshold do return false
 	res, pc, sp := jit_fn_enter(f.ctx, f)
 	if res == .resume {
 		f.pc = pc
@@ -748,7 +746,7 @@ jit_entered :: #force_no_inline proc(f: ^Frame, var_refs: [^]^Var_Ref) -> bool {
 // why that code is not compiled. The share of the samples is the share of the interpreter's calls and iterations.
 jit_note_sample :: proc(rt: ^Runtime) {
 	f := rt.cur_frame
-	if f == nil || f.bc == nil { return }
+	if f == nil || f.bc == nil do return
 	b     := f.bc
 	state := "a function called little"
 	if b.func_kind != .normal {
@@ -789,7 +787,7 @@ jit_region_ready :: proc(ctx: ^_Pkg_Context, f: ^Frame, b: ^Function_Bytecode, j
 		return jl.state == .compiled
 	case .pending:
 		idx := rt.jit_cfg.poll(jl.ticket)
-		if idx < 0 { return false }
+		if idx < 0 do return false
 		rt.jit_stats.pending -= 1
 		if idx == 0 {
 			jl.state = .never
@@ -878,7 +876,7 @@ jit_exit :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, index: u32, r:
 		// bytecode the recorded runs did not reach is reached: the region is translated again with it, in the end with all of it
 		jl.hit[xpc / JIT_HIT_BITS] |= 1 << uint(xpc % JIT_HIT_BITS)
 		jl.colds += 1
-		if jl.colds < JIT_COLD_BATCH { return .resume, xpc, xsp }
+		if jl.colds < JIT_COLD_BATCH do return .resume, xpc, xsp
 		jl.colds   = 0
 		jl.learns += 1
 		if jl.learns > JIT_MAX_LEARNS {
@@ -930,13 +928,13 @@ jit_exit :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, index: u32, r:
 // True: it will be.
 @(private = "file")
 jit_site_missed :: proc(b: ^Function_Bytecode, jl: ^Jit_Loop, xpc: int) -> bool {
-	if xpc >= len(b.code) { return false }
+	if xpc >= len(b.code) do return false
 	op := Opcode(b.code[xpc])
-	if !jit_steppable(op) && !jit_is_call(op) { return false }
+	if !jit_steppable(op) && !jit_is_call(op) do return false
 	site := jit_site_of(jl, xpc, true)
-	if site == nil || site.slow { return false }
+	if site == nil || site.slow do return false
 	site.misses += 1
-	if site.misses < JIT_SITE_MISSES { return false }
+	if site.misses < JIT_SITE_MISSES do return false
 	site.slow     = true
 	jl.learns    += 1 // (a translation that does not count against JIT_MAX_REJITS)
 	jl.state      = .fresh
@@ -949,7 +947,7 @@ jit_site_missed :: proc(b: ^Function_Bytecode, jl: ^Jit_Loop, xpc: int) -> bool 
 // in the hot loop.
 jit_loop_taken :: #force_inline proc "contextless" (info: ^Jit_Info, header: int) -> bool {
 	for i in 0..<info.n {
-		if info.loops[i].header == header { return info.loops[i].state != .never }
+		if info.loops[i].header == header do return info.loops[i].state != .never
 	}
 
 	return false
@@ -958,21 +956,21 @@ jit_loop_taken :: #force_inline proc "contextless" (info: ^Jit_Info, header: int
 // What the compiled code needs of the array in a local: a live fixed-length Array, or a fixed-length typed array over a
 // live, writable buffer with Number elements (the interpreter's own fast-path conditions, ta_fast_ptr).
 jit_array_of :: proc(v: Value) -> Jit_Arr {
-	if v.tag != .object { return {} }
+	if v.tag != .object do return {}
 	o := as_obj(v)
 	if (((o.bits >> 2) & 1) != 0) {
-		if o.class != .array { return {} }
+		if o.class != .array do return {}
 		ad, ok := &o.data.(Array_Data)
-		if !ok { return {} }
+		if !ok do return {}
 		return Jit_Arr {base = u32(uintptr(ad.values)), count = ad.count, length = array_length_u32(o), kind = .values}
 	}
-	if !is_typed_array_class(o.class) { return {} }
+	if !is_typed_array_class(o.class) do return {}
 	ta, ok := o.data.(^Typed_Array)
-	if !ok || ta.track_rab { return {} }
+	if !ok || ta.track_rab do return {}
 	ab, ok2 := ta.buffer.data.(^Array_Buffer)
-	if !ok2 || ab.detached || ab.immutable || ab.data == nil { return {} }
+	if !ok2 || ab.detached || ab.immutable || ab.data == nil do return {}
 	e := class_elem(o.class)
-	if ta.offset + ta.length * elem_size[e] > ab.byte_length { return {} }
+	if ta.offset + ta.length * elem_size[e] > ab.byte_length do return {}
 	kind: Jit_Arr_Kind
 	#partial switch e {
 	case .i8: kind = .i8
@@ -985,7 +983,7 @@ jit_array_of :: proc(v: Value) -> Jit_Arr {
 	case .f64: kind = .f64
 	case: return {}
 	}
-	return Jit_Arr {base = u32(uintptr(&ab.data[ta.offset])), count = u32(ta.length), length = u32(ta.length), kind = kind}
+	return Jit_Arr {base = u32(uintptr(&ab.data[ta.offset])), count = u32(ta.length), length = u32(ta.length), .kind}
 }
 
 // A speculation failed: at the entry (the frame's value in `slot` has another type) or inside the loop (`slot` = the
@@ -1013,7 +1011,7 @@ jit_invalidate :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, slot: in
 @(private = "file")
 jit_slot_value :: proc(f: ^Frame, slot: int) -> Value {
 	na := int(f.bc.arg_count)
-	if slot < na { return f.args[slot] }
+	if slot < na do return f.args[slot]
 	return f.locals[slot - na]
 }
 
@@ -1046,8 +1044,8 @@ jit_site_of :: proc(jl: ^Jit_Loop, pc: int, add: bool) -> ^Jit_Site {
 		if jl.sites.data[mid].pc < pc { lo = mid + 1 } else { hi = mid }
 	}
 
-	if lo < jl.sites.count && jl.sites.data[lo].pc == pc { return jl.sites.data[lo] }
-	if !add || jl.sites.count >= JIT_MAX_SITES { return nil }
+	if lo < jl.sites.count && jl.sites.data[lo].pc == pc do return jl.sites.data[lo]
+	if !add || jl.sites.count >= JIT_MAX_SITES do return nil
 	a := rt_allocator(jl.rt)
 	if (jl.sites.data == nil) { jl.sites = collections.array_make(^Jit_Site, int(JIT_SITES_FIRST), a) }
 	site   := (memory.new(Jit_Site, a) or_else nil)
@@ -1093,7 +1091,7 @@ jit_site_see :: proc(site: ^Jit_Site, v: Value) -> (changed: bool) {
 		site.typed = true
 		return true
 	}
-	if site.ty == t { return false }
+	if site.ty == t do return false
 	w: Jit_Ty = (site.ty == .I && t == .F) || (site.ty == .F && t == .I) ? .F: .V
 	changed   = w != site.ty
 	site.ty   = w
@@ -1103,9 +1101,9 @@ jit_site_see :: proc(site: ^Jit_Site, v: Value) -> (changed: bool) {
 // A function the call site inlines (changed: one it did not know, and there was room).
 @(private = "file")
 jit_site_add_callee :: proc(site: ^Jit_Site, fo: ^Object) -> (changed: bool) {
-	for k in 0..<site.n_callees { if site.callees[k] == fo { return false } }
+	for k in 0..<site.n_callees { if site.callees[k] == fo do return false }
 
-	if site.n_callees >= JIT_SITE_SHAPES { return false }
+	if site.n_callees >= JIT_SITE_SHAPES do return false
 	site.callees[site.n_callees] = fo
 	site.n_callees += 1
 	return true
@@ -1116,11 +1114,11 @@ jit_site_add_callee :: proc(site: ^Jit_Site, fo: ^Object) -> (changed: bool) {
 // dictionary's key).
 @(private = "file")
 jit_site_add_shape :: proc(site: ^Jit_Site, o: ^Object, sh: ^Shape) -> (changed: bool) {
-	if sh.lazy != nil { return false }
+	if sh.lazy != nil do return false
 
-	for k in 0..<site.n { if site.shapes[k] == sh { return k in site.inline } }
+	for k in 0..<site.n { if site.shapes[k] == sh do return k in site.inline }
 
-	if site.n >= JIT_SITE_SHAPES { return false }
+	if site.n >= JIT_SITE_SHAPES do return false
 	site.shapes[site.n]  = sh
 	site.classes[site.n] = o.class
 	site.n += 1
@@ -1154,25 +1152,25 @@ Jit_Lookup :: struct {
 
 @(private = "file")
 jit_lookup :: proc(sh: ^Shape, a: Atom, accessors: bool = false) -> (l: Jit_Lookup, ok: bool) {
-	if sh.lazy != nil { return }
+	if sh.lazy != nil do return
 	if i := shape_lookup(sh, a); i >= 0 {
 		l.accessor = sh.props.data[i].kind == .accessor
-		if sh.props.data[i].kind != .data && !(accessors && l.accessor) { return }
+		if sh.props.data[i].kind != .data && !(accessors && l.accessor) do return
 		l.idx = i
 		return l, true
 	}
 	p := sh.proto
 
 	for p != nil {
-		if l.depth >= JIT_MAX_CHAIN { return }
+		if l.depth >= JIT_MAX_CHAIN do return
 		ps := p.shape
-		if ps.lazy != nil { return }
+		if ps.lazy != nil do return
 		l.objs[l.depth]   = p
 		l.shapes[l.depth] = ps
 		l.depth += 1
 		if i := shape_lookup(ps, a); i >= 0 {
 			l.accessor = ps.props.data[i].kind == .accessor
-			if ps.props.data[i].kind != .data && !(accessors && l.accessor) { return }
+			if ps.props.data[i].kind != .data && !(accessors && l.accessor) do return
 			l.idx = i
 			return l, true
 		}
@@ -1187,7 +1185,7 @@ jit_lookup :: proc(sh: ^Shape, a: Atom, accessors: bool = false) -> (l: Jit_Look
 @(private = "file")
 jit_peek_field :: proc(o: ^Object, a: Atom) -> (v: Value, ok: bool) {
 	l, found := jit_lookup(o.shape, a)
-	if !found { return }
+	if !found do return
 	holder := l.depth == 0 ?o: l.objs[l.depth - 1]
 	return holder.slots[l.idx].value, true
 }
@@ -1196,23 +1194,23 @@ jit_peek_field :: proc(o: ^Object, a: Atom) -> (v: Value, ok: bool) {
 @(private = "file")
 jit_peek_global :: proc(ctx: ^_Pkg_Context, a: Atom) -> (v: Value, ok: bool) {
 	gv := ctx.global_var_obj
-	if gv.shape.lazy != nil { return }
+	if gv.shape.lazy != nil do return
 	if i := shape_lookup(gv.shape, a); i >= 0 { return gv.slots[i].value, true }
 	g := ctx.global_obj
-	if g.shape.lazy != nil { return }
+	if g.shape.lazy != nil do return
 	j := shape_lookup(g.shape, a)
-	if j < 0 || g.shape.props.data[j].kind != .data { return }
+	if j < 0 || g.shape.props.data[j].kind != .data do return
 	return g.slots[j].value, true
 }
 
 // The element a read finds in a fast array, calling nothing.
 @(private = "file")
 jit_peek_elem :: proc(o: Value, k: Value) -> (v: Value, ok: bool) {
-	if o.tag != .object || k.tag != .int || k.u.i < 0 { return }
+	if o.tag != .object || k.tag != .int || k.u.i < 0 do return
 	p := as_obj(o)
-	if !(((p.bits >> 2) & 1) != 0) || p.class != .array { return }
+	if !(((p.bits >> 2) & 1) != 0) || p.class != .array do return
 	ad := &p.data.(Array_Data)
-	if u32(k.u.i) >= ad.count { return }
+	if u32(k.u.i) >= ad.count do return
 	return ad.values[k.u.i], true
 }
 
@@ -1221,7 +1219,7 @@ jit_peek_elem :: proc(o: Value, k: Value) -> (v: Value, ok: bool) {
 @(private = "file")
 jit_learn :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, xpc: int, xsp: int, aux: u32) -> (changed: bool) {
 	site := jit_site_of(jl, xpc, true)
-	if site == nil { return false }
+	if site == nil do return false
 	st        := f.stack
 	op        := Opcode(b.code[xpc])
 	no_inline := aux == JIT_AUX_NO_INLINE
@@ -1229,7 +1227,7 @@ jit_learn :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, xpc: int, xsp
 		// (a call's callee, under its arguments; a construction's under new.target too)
 		argc := op >= .call0 && op <= .call3 ?int(op) - int(Opcode.call0): jr_u16(b.code, xpc + 1)
 		cv   := st[xsp - argc - (op == .call_constructor ?2:1)]
-		if cv.tag != .object || site.callee == as_obj(cv) { return false }
+		if cv.tag != .object || site.callee == as_obj(cv) do return false
 		site.callee = as_obj(cv)
 		return true
 	}
@@ -1240,7 +1238,7 @@ jit_learn :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, xpc: int, xsp
 			site.str = true
 			return true
 		}
-		if o.tag != .object { return false }
+		if o.tag != .object do return false
 		changed = jit_site_add_shape(site, as_obj(o), as_obj(o).shape)
 		a      := op == .get_length ?pa(.A_length): Atom(jr_u32(b.code, xpc + 1))
 		if v, ok := jit_peek_field(as_obj(o), a); ok { changed = jit_site_see(site, v) || changed }
@@ -1480,7 +1478,7 @@ jit_object_bit :: proc(which: Jit_Object_Bit) -> u8 {
 j_keep :: proc(c: ^Jc, cell: ^Cell) -> bool {
 	jl := c.jl
 
-	for k in 0..<jl.n_keep { if jl.keep[k] == cell { return true } }
+	for k in 0..<jl.n_keep { if jl.keep[k] == cell do return true }
 
 	if jl.n_keep >= JIT_MAX_KEEP {
 		j_fail(c, "too many shapes to guard")
@@ -1545,7 +1543,7 @@ jit_insn_or_slow :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 	valid := false
 	if site == nil || !site.slow || jit_is_call(op) {
 		valid = jit_insn(c, f, op, pc)
-		if !c.fail || c.restart { return valid }
+		if !c.fail || c.restart do return valid
 	} else {
 		c.why = "a site that keeps missing"
 	}
@@ -1564,7 +1562,7 @@ jit_insn_or_slow :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 
 	_ = collections.resize(&c.out, mark)
 	if c.rt.jit_cfg.trace { jit_trace(c.rt, cat(c.ctx, "jit: left to the interpreter's code: ", why)) }
-	if jit_steppable(op) { return j_slow_op(c, op, pc) }
+	if jit_steppable(op) do return j_slow_op(c, op, pc)
 	j_stub(c, pc, .leave, 0)
 	return false
 }
@@ -1592,7 +1590,7 @@ j_slow_op :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
 
 	for s in 0..<c.nslots {
 		kind := c.skind[s]
-		if !c.written[s] || (kind != .i32 && kind != .f64 && kind != .obj) { continue }
+		if !c.written[s] || (kind != .i32 && kind != .f64 && kind != .obj) do continue
 		base, off := j_slot_addr(c, s)
 		j_store_tag(c, base, off, kind == .i32 ? .int: kind == .obj ? .object: .float)
 		if kind == .f64 {
@@ -1750,7 +1748,7 @@ j_sloc :: #force_inline proc(c: ^Jc, d: int, t: Jit_Ty) -> u32 {
 // the entry `to` becomes a copy of `from` (of type t: a V is two Wasm locals, an O none)
 @(private = "file")
 j_copy :: proc(c: ^Jc, from: int, to: int, t: Jit_Ty) {
-	if t == .O { return }
+	if t == .O do return
 	j_lget(c, j_sloc(c, from, t))
 	j_lset(c, j_sloc(c, to, t))
 	if t == .V {
@@ -1830,7 +1828,7 @@ j_elem_addr :: proc(c: ^Jc, ord: int, idx: int, kind: Jit_Arr_Kind) {
 // array (its value when the loop was translated) are.
 @(private = "file")
 j_elem_ty :: proc(c: ^Jc, site: ^Jit_Site, arr: Value) -> Jit_Ty {
-	if site.typed { return site.ty }
+	if site.typed do return site.ty
 	if arr.tag == .object && (((as_obj(arr).bits >> 2) & 1) != 0) {
 		// (a holey array's holes are no elements: the code reads a fast array's only)
 		if ad, ok := &as_obj(arr).data.(Array_Data); ok {
@@ -1880,7 +1878,7 @@ j_parr_addr :: proc(c: ^Jc, o: int, idx: int, pc: int) -> bool {
 // instead): it becomes a P.
 @(private = "file")
 j_as_obj :: proc(c: ^Jc, d: int, pc: int, aux: u32 = JIT_AUX_NONE) {
-	if c.st.t[d] != .V { return }
+	if c.st.t[d] != .V do return
 	j_lget(c, j_si(c, d))
 	j_i32(c, i32(Tag.object))
 	j_op(c, W_I32_NE)
@@ -1906,7 +1904,7 @@ jit_get_array_el :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
 	if v, ok := jit_peek_elem(c.st.v[n - 2], c.st.v[idx]); ok { shadow = v }
 	rt: Jit_Ty
 	if ta == .P {
-		if !j_parr_addr(c, n - 2, idx, pc) { return false }
+		if !j_parr_addr(c, n - 2, idx, pc) do return false
 		rt = j_elem_ty(c, site, c.st.v[n - 2])
 		j_check_value(c, I_T0, rt, pc)
 	} else {
@@ -1916,7 +1914,7 @@ jit_get_array_el :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
 		}
 		ord  := int(c.st.a[n - 2])
 		kind := c.jl.arr_kinds[ord]
-		if !j_bounds(c, ord, idx, pc) { return false }
+		if !j_bounds(c, ord, idx, pc) do return false
 		j_elem_addr(c, ord, idx, kind)
 		switch kind {
 		case .none:
@@ -1965,8 +1963,8 @@ jit_put_array_el :: proc(c: ^Jc, pc: int) -> bool {
 	tv     := c.st.t[v]
 	j_as_obj(c, n - 3, pc)
 	if c.st.t[n - 3] == .P {
-		if !j_parr_addr(c, n - 3, idx, pc) { return false }
-		if !j_store_value(c, v, pc) { return false }
+		if !j_parr_addr(c, n - 3, idx, pc) do return false
+		if !j_store_value(c, v, pc) do return false
 		c.st.n -= 3
 		return true
 	}
@@ -1980,7 +1978,7 @@ jit_put_array_el :: proc(c: ^Jc, pc: int) -> bool {
 		j_fail(c, "store of something that is not a number into a typed array")
 		return false
 	}
-	if !j_bounds(c, ord, idx, pc) { return false }
+	if !j_bounds(c, ord, idx, pc) do return false
 	j_elem_addr(c, ord, idx, kind)
 	switch kind {
 	case .none:
@@ -1988,7 +1986,7 @@ jit_put_array_el :: proc(c: ^Jc, pc: int) -> bool {
 		return false
 	case .values:
 		j_lset(c, I_T0)
-		if !j_store_value(c, v, pc) { return false }
+		if !j_store_value(c, v, pc) do return false
 	case .i8, .u8:
 		j_get_i32(c, v, pc)
 		j_mem(c, W_I32_STORE8, 0, 0)
@@ -2023,7 +2021,7 @@ j_store_value :: proc(c: ^Jc, d: int, pc: int) -> bool {
 // the int32 range; before anything of the instruction is done: a property it appends, a shape it changes).
 @(private = "file")
 j_fits_value :: proc(c: ^Jc, d: int, pc: int) {
-	if c.st.t[d] != .L { return }
+	if c.st.t[d] != .L do return
 	j_l_not_i32(c, d)
 	j_deopt_if(c, pc)
 }
@@ -2187,15 +2185,15 @@ j_prop_addr :: proc(c: ^Jc, obj: u32, site: ^Jit_Site, a: Atom, write: bool, pc:
 		// objects of a shape whose property is not a plain data property (an accessor, an exotic object, absent; for a
 		// write, an own writable one) take the exit
 		l, ok := jit_lookup(sh, a, getter)
-		if ok && l.accessor != getter { continue }
+		if ok && l.accessor != getter do continue
 		if !ok {
 			// (a write of a property the object does not have: appended, when objects of this shape take it as such)
 			if write && j_prop_add(c, obj, sh, site.classes[k], a, pc) { site.inline += { k } }
-			if c.fail { return false }
+			if c.fail do return false
 			continue
 		}
 		if write && (l.depth != 0 || .writable not_in sh.props.data[l.idx].flags || (site.classes[k] == .array && a == pa(.A_length))) { continue }
-		if l.depth != 0 && !jit_ordinary_class(site.classes[k]) { continue }
+		if l.depth != 0 && !jit_ordinary_class(site.classes[k]) do continue
 		site.inline += {k}
 		j_lget(c, obj)
 		j_mem(c, W_I32_LOAD, 2, OBJ_SHAPE)
@@ -2222,7 +2220,7 @@ j_prop_addr :: proc(c: ^Jc, obj: u32, site: ^Jit_Site, a: Atom, write: bool, pc:
 			if sh.is_dict { j_guard_version(c, sh, pc) }
 
 			for j in 0..<l.depth {
-				if !j_keep(c, l.shapes[j]) { return false }
+				if !j_keep(c, l.shapes[j]) do return false
 				j_guard_shape(c, l.objs[j], 0, l.shapes[j], pc)
 				if j < l.depth - 1 && l.shapes[j].is_dict { j_guard_version(c, l.shapes[j], pc) }
 			}
@@ -2267,9 +2265,9 @@ j_prop_add :: proc(c: ^Jc, obj: u32, sh: ^Shape, class: Class_ID, a: Atom, pc: i
 	}
 
 	next := shape_transition(c.rt, sh, a, CWE, .data)
-	if next.is_dict || !j_keep(c, sh) || !j_keep(c, next) { return false }
+	if next.is_dict || !j_keep(c, sh) || !j_keep(c, next) do return false
 
-	for j in 0..<np { if !j_keep(c, protos[j].shape) { return false } }
+	for j in 0..<np { if !j_keep(c, protos[j].shape) do return false }
 
 	j_lget(c, obj)
 	j_mem(c, W_I32_LOAD, 2, OBJ_SHAPE)
@@ -2557,7 +2555,7 @@ j_alloc_end :: proc(c: ^Jc) {
 @(private = "file")
 jit_object :: proc(c: ^Jc) -> bool {
 	sh := shape_root_for(c.rt, c.ctx.class_proto[.object])
-	if !j_keep(c, sh) { return false }
+	if !j_keep(c, sh) do return false
 	d := j_push(c, .P)
 	j_alloc_open(c)
 	j_alloc(c, sh, j_si(c, d))
@@ -2589,7 +2587,7 @@ jit_array_from :: proc(c: ^Jc, argc: int) -> bool {
 	sh := c.ctx.array_shape
 	at := shape_lookup(sh, pa(.A_length))
 	if argc <= JIT_ARR_MAX && at >= 0 {
-		if !j_keep(c, sh) { return false }
+		if !j_keep(c, sh) do return false
 		slot_bytes  := sh.props.count * size_of(Prop_Slot)
 		value_bytes := argc * size_of(Value)
 		// I_T0 the object, its slots and its values, one block (the entries' locals hold them until they are stored)
@@ -2664,7 +2662,7 @@ jit_define_field :: proc(c: ^Jc, a: Atom, pc: int) -> bool {
 			j_fail(c, "an object literal of a dictionary's size")
 			return false
 		}
-		if !j_keep(c, next) { return false }
+		if !j_keep(c, next) do return false
 		j_add_slot(c, obj, next, next.props.count - 1)
 	}
 	j_store_entry(c, n - 1, I_T0, 0)
@@ -2704,7 +2702,7 @@ jit_get_field :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 	}
 	recv := c.st.v[n - 1]
 	site := j_prop_site(c, pc, recv)
-	if site == nil { return false }
+	if site == nil do return false
 	if c.st.t[n - 1] == .V && (site.str || recv.tag == .string) { return jit_get_field_str(c, op, a, pc) }
 	shadow := EXCEPTION
 	if recv.tag == .object {
@@ -2720,8 +2718,7 @@ jit_get_field :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 	}
 	// (a string there: the site learns it, the read is compiled for strings too)
 	j_as_obj(c, n - 1, pc, JIT_AUX_LEARN)
-	obj, ok := j_obj_local(c, n - 1)
-	if !ok { return false }
+	obj := j_obj_local(c, n - 1) or_return
 	// (a site whose first shape it can read finds an accessor reads through getters; the getter the translation sees,
 	// in the prototype that holds it or in the object it sees, is the one a direct call is made for)
 	getter := false
@@ -2736,7 +2733,7 @@ jit_get_field :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 		}
 	}
 
-	if !j_prop_addr(c, obj, site, a, false, pc, getter) { return false }
+	if !j_prop_addr(c, obj, site, a, false, pc, getter) do return false
 	if getter { return j_call_getter(c, op, a, obj, nil, pc, seen) }
 	t := j_read_ty(c, site, shadow)
 	if t == .O || t == .L { t = .V }
@@ -2905,19 +2902,18 @@ jit_put_field :: proc(c: ^Jc, a: Atom, pc: int) -> bool {
 		return false
 	}
 	site := j_prop_site(c, pc, c.st.v[n - 2])
-	if site == nil { return false }
+	if site == nil do return false
 	j_as_obj(c, n - 2, pc)
 	j_fits_value(c, n - 1, pc)
-	obj, ok := j_obj_local(c, n - 2)
-	if !ok { return false }
+	obj := j_obj_local(c, n - 2) or_return
 	// (a site whose first shape finds an accessor, own or on a prototype, writes through setters)
 	if site.n > 0 {
 		if l, found := jit_lookup(site.shapes[0], a, true); found && l.accessor {
-			if !j_prop_addr(c, obj, site, a, false, pc, true) { return false }
+			if !j_prop_addr(c, obj, site, a, false, pc, true) do return false
 			return j_call_setter(c, a, obj, pc)
 		}
 	}
-	if !j_prop_addr(c, obj, site, a, true, pc) { return false }
+	if !j_prop_addr(c, obj, site, a, true, pc) do return false
 	j_store_entry(c, n - 1, I_T0, 0)
 	if shadow := c.st.v[n - 2]; shadow.tag == .object {
 		// (the object the translation sees takes the property: a write that follows is compiled for its next shape)
@@ -2935,7 +2931,7 @@ jit_put_field :: proc(c: ^Jc, a: Atom, pc: int) -> bool {
 // constructor's `this`), else its own.
 @(private = "file")
 j_shadow_shape :: proc(c: ^Jc, o: ^Object) -> ^Shape {
-	for i in 0..<c.n_shadows { if c.shadows[i].o == o { return c.shadows[i].sh } }
+	for i in 0..<c.n_shadows { if c.shadows[i].o == o do return c.shadows[i].sh }
 
 	return o.shape
 }
@@ -2972,7 +2968,7 @@ jit_global :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 		j_fail(c, "too many sites")
 		return false
 	}
-	if !j_keep(c, gv.shape) || !j_keep(c, g.shape) { return false }
+	if !j_keep(c, gv.shape) || !j_keep(c, g.shape) do return false
 	j_guard_shape(c, gv, 0, gv.shape, pc)
 	lexical, accessor := true, false
 	i := shape_lookup(gv.shape, a)
@@ -2992,7 +2988,7 @@ jit_global :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 	}
 	holder := lexical ?gv: g
 	j_slot_of(c, holder, 0, i)
-	if accessor { return j_call_getter(c, op, a, 0, g, pc) }
+	if accessor do return j_call_getter(c, op, a, 0, g, pc)
 	n := c.st.n
 	if write {
 		if lexical {
@@ -3003,7 +2999,7 @@ jit_global :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 			j_op(c, W_I32_EQ)
 			j_deopt_if(c, pc)
 		}
-		if !j_store_value(c, n - 1, pc) { return false }
+		if !j_store_value(c, n - 1, pc) do return false
 		c.st.n -= 1
 		return true
 	}
@@ -3056,7 +3052,7 @@ jit_var_ref :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 			j_op(c, W_I32_EQ)
 			j_deopt_if(c, pc)
 		}
-		if !j_store_value(c, n - 1, pc) { return false }
+		if !j_store_value(c, n - 1, pc) do return false
 		if !keep { c.st.n -= 1 }
 		return true
 	}
@@ -3119,7 +3115,7 @@ j_ref_sides :: proc(c: ^Jc) -> bool {
 // equality is by value) left to the interpreter.
 @(private = "file")
 jit_strict_eq_ref :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
-	if !j_ref_sides(c) { return false }
+	if !j_ref_sides(c) do return false
 
 	// a float or a BigInt on either side: by value, the interpreter's
 	for tl in ([]u32 { I_T0, I_T1 }) {
@@ -3213,7 +3209,7 @@ j_nullish :: proc(c: ^Jc, tag: u32, pl: u32) {
 // document.all); two objects by identity; anything else left to the interpreter.
 @(private = "file")
 jit_loose_eq_ref :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
-	if !j_ref_sides(c) { return false }
+	if !j_ref_sides(c) do return false
 	pa_, pb := c.r64, c.r64 + 1
 	// I_T0 / I_T1 hold the tags; the condition "a side is undefined or null" is computed twice where needed
 	either_nullish :: proc(c: ^Jc) {
@@ -3296,7 +3292,7 @@ jit_get_field_str :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 	}
 
 	for j in 0..=l.depth {
-		if !j_keep(c, shapes[j]) { return false }
+		if !j_keep(c, shapes[j]) do return false
 		j_guard_shape(c, objs[j], 0, shapes[j], pc)
 		if j < l.depth && shapes[j].is_dict { j_guard_version(c, shapes[j], pc) }
 	}
@@ -3324,8 +3320,8 @@ jit_get_field_str :: proc(c: ^Jc, op: Opcode, a: Atom, pc: int) -> bool {
 @(private = "file")
 j_char_code_at :: proc(c: ^Jc, fo: ^Object, argc: int, low: int, pc: int) -> bool {
 	n := c.st.n
-	if argc != 1 || c.st.t[n - 1] != .I || c.st.t[low] != .V { return false }
-	if !j_guard_callee(c, n - 2, fo, pc) { return false }
+	if argc != 1 || c.st.t[n - 1] != .I || c.st.t[low] != .V do return false
+	if !j_guard_callee(c, n - 2, fo, pc) do return false
 	idx := j_si(c, n - 1)
 	j_lget(c, j_si(c, low))
 	j_i32(c, i32(Tag.string))
@@ -3372,7 +3368,7 @@ j_char_code_at :: proc(c: ^Jc, fo: ^Object, argc: int, low: int, pc: int) -> boo
 @(private = "file")
 j_flush_objs :: proc(c: ^Jc) {
 	for s in 0..<c.nslots {
-		if c.skind[s] != .obj || !c.written[s] { continue }
+		if c.skind[s] != .obj || !c.written[s] do continue
 		base, off := j_slot_addr(c, s)
 		j_store_tag(c, base, off, .object)
 		j_store_low(c, base, off + 8, c.wl[s])
@@ -3382,7 +3378,7 @@ j_flush_objs :: proc(c: ^Jc) {
 // The callee entry d is the function object fo, or the call at pc is left to the interpreter.
 @(private = "file")
 j_guard_callee :: proc(c: ^Jc, d: int, fo: ^Object, pc: int, aux: u32 = JIT_AUX_NONE) -> bool {
-	if !j_keep(c, fo) { return false }
+	if !j_keep(c, fo) do return false
 	#partial switch c.st.t[d] {
 	case .P:
 		j_lget(c, j_si(c, d))
@@ -3409,11 +3405,11 @@ j_guard_callee :: proc(c: ^Jc, d: int, fo: ^Object, pc: int, aux: u32 = JIT_AUX_
 j_math :: proc(c: ^Jc, fo: ^Object, mi: Math_Intrinsic, argc: int, low: int, pc: int) -> bool {
 	n     := c.st.n
 	unary := mi == .abs || mi == .floor || mi == .ceil || mi == .trunc || mi == .sqrt
-	if argc != (unary ?1: 2) { return false }
+	if argc != (unary ?1: 2) do return false
 
-	for d in n - argc..<n { if !j_is_num(c.st.t[d]) { return false } }
+	for d in n - argc..<n { if !j_is_num(c.st.t[d]) do return false }
 
-	if !j_guard_callee(c, n - argc - 1, fo, pc) { return false }
+	if !j_guard_callee(c, n - argc - 1, fo, pc) do return false
 	a         := n - argc
 	ta        := c.st.t[a]
 	rt: Jit_Ty = .F
@@ -3520,14 +3516,14 @@ jit_call_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, argc: int, kind: Jit_Call_K
 		fo := as_obj(fv)
 		if mi := math_intrinsic_of(fo); mi != .none && j_math(c, fo, mi, argc, low, pc) { return true }
 		if kind == .method && string_is_char_code_at(fo) && j_char_code_at(c, fo, argc, low, pc) { return true }
-		if c.fail { return false }
+		if c.fail do return false
 		if fo.class == .bytecode_function {
 			site := jit_site_of(c.jl, c.site_base + pc, true)
 			if site != nil && !(site.typed && site.ty == .V) {
 				jit_site_add_callee(site, fo)
 				if site.n_callees > 1 && c.inl_depth == 0 {
 					poly, learn := j_inline_poly(c, f, site, op, argc, kind, low, pc)
-					if c.fail || c.restart { return false }
+					if c.fail || c.restart do return false
 					if learn {
 						// (every callee the site met inlined, room for more: another is a learn exit)
 						j_stub(c, pc, .deopt, JIT_AUX_LEARN)
@@ -3540,7 +3536,7 @@ jit_call_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, argc: int, kind: Jit_Call_K
 					joined = poly
 				} else if j_inline(c, f, fo, op, argc, kind, low, pc, site.typed) { return true }
 			}
-			if c.fail || c.restart { return false }
+			if c.fail || c.restart do return false
 		}
 	}
 	// the helper: a call of a native function, or of a function compiled whole (through the helper, a call of bytecode
@@ -3692,7 +3688,7 @@ j_retake_arrays :: proc(c: ^Jc, next: int) {
 // closure cells of its own (its frame then needs nothing done when it ends).
 @(private = "file")
 j_direct_ok :: proc(c: ^Jc, fo: ^Object) -> bool {
-	if fo.class != .bytecode_function { return false }
+	if fo.class != .bytecode_function do return false
 	nb := fo.data.(Func_Data).bc
 	if (nb.realm != nil && nb.realm != c.ctx) || nb.var_ref_count != 0 || !jit_fn_compilable(c.rt, nb) { return false }
 	if nb.jit == nil { nb.jit = (memory.new(Jit_Info, rt_allocator(c.rt)) or_else nil) }
@@ -3713,12 +3709,12 @@ j_construct_ok :: proc(rt: ^Runtime, fo: ^Object) -> bool {
 @(private = "file")
 j_ctor_proto :: proc(c: ^Jc, fo: ^Object) -> (^Object, ^Shape) {
 	sh := fo.shape
-	if sh.lazy != nil || sh.is_dict { return nil, nil }
+	if sh.lazy != nil || sh.is_dict do return nil, nil
 	i := shape_lookup(sh, pa(.A_prototype))
 	if i < 0 || sh.props.data[i].kind != .data || fo.slots[i].value.tag != .object { return nil, nil }
 	p   := as_obj(fo.slots[i].value)
 	psh := shape_root_for(c.rt, p)
-	if !j_keep(c, sh) || !j_keep(c, p) || !j_keep(c, psh) { return nil, nil }
+	if !j_keep(c, sh) || !j_keep(c, p) || !j_keep(c, psh) do return nil, nil
 	return p, psh
 }
 
@@ -3973,12 +3969,12 @@ j_direct_call :: proc(c: ^Jc, fo: ^Object, argc: int, kind: Jit_Call_Kind, low: 
 	j_st32(c, I_T0, FRAME_ARG_BUF_LEN, i32(abl))
 	j_st32(c, I_T0, FRAME_ARGC, i32(argc))
 
-	for slot in ([]struct { off: u32, at: u32 } { { FRAME_LOCALS, u32(abl * size_of(Value)) }, { FRAME_STACK, stack0 } }) {
+	for frame_entry in ([]struct { off: u32, at: u32 } { { FRAME_LOCALS, u32(abl * size_of(Value)) }, { FRAME_STACK, stack0 } }) {
 		j_lget(c, I_T0)
 		j_lget(c, I_T1)
-		j_i32(c, i32(slot.at))
+		j_i32(c, i32(frame_entry.at))
 		j_op(c, W_I32_ADD)
-		j_mem(c, W_I32_STORE, 2, slot.off)
+		j_mem(c, W_I32_STORE, 2, frame_entry.off)
 	}
 
 	j_st32l(c, I_T0, FRAME_VAR_REFS, I_T0)
@@ -4165,15 +4161,15 @@ jit_inlinable :: proc(c: ^Jc, b: ^Function_Bytecode, kind: Jit_Call_Kind) -> boo
 	nargs := int(b.arg_count)
 
 	for pc := 0; pc < len(code); {
-		if int(code[pc]) >= OPCODE_COUNT { return false }
+		if int(code[pc]) >= OPCODE_COUNT do return false
 		op   := Opcode(code[pc])
 		size := int(opcode_info[op].size)
-		if pc + size > len(code) { return false }
+		if pc + size > len(code) do return false
 		if s, w, ok := jit_op_slot(op, code, pc, nargs); ok {
 			#partial switch op {
 			case .inc_loc, .dec_loc, .add_loc, .get_loc_check, .put_loc_check: return false
 			}
-			if w && s < nargs { return false }
+			if w && s < nargs do return false
 			pc += size
 			continue
 		}
@@ -4182,7 +4178,7 @@ jit_inlinable :: proc(c: ^Jc, b: ^Function_Bytecode, kind: Jit_Call_Kind) -> boo
 			return true
 		case .push_this:
 			// (a sloppy function's `this` is its call's object only when there is one)
-			if kind != .method && !b.is_strict_mode { return false }
+			if kind != .method && !b.is_strict_mode do return false
 		case .push_minus1, .push_0, .push_1, .push_2, .push_3, .push_4, .push_5, .push_6, .push_7, .push_i8, .push_i16,
 			.push_i32, .push_const, .push_const8, .undefined, .null, .push_true, .push_false, .drop, .dup, .dup1, .dup2,
 			.nip, .swap, .insert2, .insert3, .insert4, .rot3l, .rot3r, .perm3, .get_field, .get_field2, .get_length,
@@ -4204,7 +4200,7 @@ jit_inlinable :: proc(c: ^Jc, b: ^Function_Bytecode, kind: Jit_Call_Kind) -> boo
 // of `this`). False: not inlined, nothing emitted (the translation as it was before). guarded: the caller checked the
 // callee (j_inline_poly), else a guard here leaves through a learn exit.
 @(private = "file")
-j_inline :: proc(c: ^Jc, f: ^Frame, fo: ^Object, op: Opcode, argc: int, kind: Jit_Call_Kind, low: int, pc: int, wide: bool, guarded: bool = false) -> bool {
+j_inline :: proc(c: ^Jc, f: ^Frame, fo: ^Object, _: Opcode, argc: int, kind: Jit_Call_Kind, low: int, pc: int, wide: bool, guarded: bool = false) -> bool {
 	b      := fo.data.(Func_Data).bc
 	n      := c.st.n
 	nargs  := int(b.arg_count)
@@ -4246,7 +4242,7 @@ j_inline :: proc(c: ^Jc, f: ^Frame, fo: ^Object, op: Opcode, argc: int, kind: Ji
 				result = j_push_undefined(c)
 				break
 			}
-			if !jit_insn(c, f, o, cp) { break }
+			if !jit_insn(c, f, o, cp) do break
 			cp += int(opcode_info[o].size)
 		}
 
@@ -4282,7 +4278,7 @@ j_inline :: proc(c: ^Jc, f: ^Frame, fo: ^Object, op: Opcode, argc: int, kind: Ji
 @(private = "file")
 j_inline_poly :: proc(c: ^Jc, f: ^Frame, site: ^Jit_Site, op: Opcode, argc: int, kind: Jit_Call_Kind, low: int, pc: int) -> (poly: bool, learn: bool) {
 	d := c.st.n - argc - 1
-	if c.st.t[d] != .P && c.st.t[d] != .V { return }
+	if c.st.t[d] != .P && c.st.t[d] != .V do return
 	st    := c.st
 	start := c.out.count
 	j_op(c, W_BLOCK)
@@ -4292,7 +4288,7 @@ j_inline_poly :: proc(c: ^Jc, f: ^Frame, site: ^Jit_Site, op: Opcode, argc: int,
 
 	for k in 0..<site.n_callees {
 		fo := site.callees[k]
-		if !j_keep(c, fo) { return }
+		if !j_keep(c, fo) do return
 		at := c.out.count
 		j_op(c, W_BLOCK)
 		j_op(c, W_VOID)
@@ -4319,7 +4315,7 @@ j_inline_poly :: proc(c: ^Jc, f: ^Frame, site: ^Jit_Site, op: Opcode, argc: int,
 			j_op(c, W_END)
 			arms += 1
 		} else {
-			if c.fail || c.restart { return }
+			if c.fail || c.restart do return
 			_ = collections.resize(&c.out, at)
 		}
 		c.nest -= 1
@@ -4423,7 +4419,7 @@ j_l_not_i32 :: proc(c: ^Jc, d: int) {
 // the address of a frame slot: the base parameter and the byte offset
 @(private = "file")
 j_slot_addr :: proc(c: ^Jc, s: int) -> (base: u32, off: u32) {
-	if s < c.nargs { return P_ARGS, u32(s * 16) }
+	if s < c.nargs do return P_ARGS, u32(s * 16)
 	return P_LOCALS, u32((s - c.nargs) * 16)
 }
 
@@ -4489,10 +4485,10 @@ j_deopt_if :: proc(c: ^Jc, pc: int, aux: u32 = 0xffff) {
 
 @(private = "file")
 j_state_eq :: proc(a, b: ^Jit_State) -> bool {
-	if a.n != b.n { return false }
+	if a.n != b.n do return false
 
 	for i in 0..<a.n {
-		if a.t[i] != b.t[i] || (a.t[i] == .O && a.a[i] != b.a[i]) { return false }
+		if a.t[i] != b.t[i] || (a.t[i] == .O && a.a[i] != b.a[i]) do return false
 	}
 
 	return true
@@ -4515,7 +4511,7 @@ j_join :: proc(c: ^Jc, j: int) -> bool {
 	for d in 0..<c.st.n {
 		t := c.st.t[d]
 		if vmask & (u32(1) << uint(d)) != 0 {
-			if t != .V && !j_to_v(c, d) { return false }
+			if t != .V && !j_to_v(c, d) do return false
 		} else if forced_f && (t == .I || t == .L) {
 			j_get_f(c, d)
 			j_lset(c, j_sf(c, d))
@@ -4531,7 +4527,7 @@ j_join :: proc(c: ^Jc, j: int) -> bool {
 		c.lvalid[j] = true
 		return true
 	}
-	if j_state_eq(&c.lstate[j], &c.st) { return true }
+	if j_state_eq(&c.lstate[j], &c.st) do return true
 	if c.lstate[j].n == c.st.n {
 		// the entries whose types differ: numbers become doubles there, anything else values (V)
 		numeric := true
@@ -4671,7 +4667,7 @@ j_obj_truthy :: proc(c: ^Jc, p: u32) {
 // ToBoolean of the stack entry d (i32 on the Wasm stack); a V that is neither undefined, null, a bool, an int nor an
 // object leaves the instruction at pc to the interpreter
 @(private = "file")
-j_get_bool :: proc(c: ^Jc, d: int, pc: int) {
+j_get_bool :: proc(c: ^Jc, d: int, _: int) {
 	if c.st.t[d] == .P {
 		j_obj_truthy(c, j_si(c, d))
 		return
@@ -4791,7 +4787,7 @@ jit_has_mapped_arguments :: proc(b: ^Function_Bytecode) -> bool {
 
 	for pc := 0; pc < len(code); {
 		op := Opcode(code[pc])
-		if int(code[pc]) >= OPCODE_COUNT { return true }
+		if int(code[pc]) >= OPCODE_COUNT do return true
 		if op == .special_object && pc + 1 < len(code) && Special_Object(code[pc + 1]) == .mapped_arguments { return true }
 		pc += int(opcode_info[op].size)
 	}
@@ -4815,7 +4811,7 @@ jit_build :: proc(ctx: ^_Pkg_Context, f: ^Frame, b: ^Function_Bytecode, jl: ^Jit
 	jl.compiles += 1
 
 	for _ in 0..<JIT_MAX_RESTARTS {
-		c   := Jc {rt = rt, ctx = f.ctx, b = b, jl = jl, code = b.code, header = jl.header, rend = jl.region_end, entry_sp = sp}
+		c   := Jc {.rt, ctx = f.ctx, .b, .jl, code = b.code, header = jl.header, rend = jl.region_end, entry_sp = sp}
 		out := jit_translate(&c, f)
 		switch out {
 		case .restart:
@@ -4969,7 +4965,7 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 		if leader[i] { n += 1 }
 	}
 
-	c.lpcs = (memory.make_slice(int, int(n), context.allocator) or_else nil)
+	c.lpcs = (memory.make_slice(int, n, context.allocator) or_else nil)
 	n      = 0
 
 	for i in 0..<c.rend - c.header {
@@ -4982,8 +4978,8 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 
 	c.nleaders = n
 	c.nblocks  = n - 1
-	c.lstate   = (memory.make_slice(Jit_State, int(n), context.allocator) or_else nil)
-	c.lvalid   = (memory.make_slice(bool, int(n), context.allocator) or_else nil)
+	c.lstate   = (memory.make_slice(Jit_State, n, context.allocator) or_else nil)
+	c.lvalid   = (memory.make_slice(bool, n, context.allocator) or_else nil)
 
 	// the speculated type of each slot the region uses; a loop that calls leaves to the frame's memory the locals a
 	// closure may reach (captured ones, the arguments of a function with a mapped arguments object)
@@ -4994,7 +4990,7 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 
 	for s in 0..<c.nslots {
 		c.arr_ord[s] = -1
-		if !c.ref[s] { continue }
+		if !c.ref[s] do continue
 		v    := jit_slot_value(f, s)
 		kind := Jit_Slot_Kind.box
 		if c.jl.boxed & (u64(1) << uint(s)) != 0 && s < 64 {
@@ -5069,8 +5065,8 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 	c.ft0 = c.sf0 + u32(c.ss)
 
 	jit_emit(c, f)
-	if c.restart { return .restart }
-	if c.fail { return .refuse }
+	if c.restart do return .restart
+	if c.fail do return .refuse
 	return .ok
 }
 
@@ -5081,7 +5077,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 	// -- the entry: guards and loads
 	for s in 0..<c.nslots {
 		kind := c.skind[s]
-		if kind != .i32 && kind != .f64 && kind != .obj { continue }
+		if kind != .i32 && kind != .f64 && kind != .obj do continue
 		base, off := j_slot_addr(c, s)
 		j_lget(c, base)
 		j_mem(c, W_I32_LOAD8_U, 0, off)
@@ -5130,7 +5126,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 
 	for d in 0..<c.entry_sp {
 		t := c.st.t[d]
-		if t == .M { continue }
+		if t == .M do continue
 		off := u32(d * 16)
 		j_lget(c, P_STACK)
 		j_mem(c, W_I32_LOAD8_U, 0, off)
@@ -5190,7 +5186,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 		size := int(opcode_info[op].size)
 		k    := int(c.lidx[pc - c.header])
 		if k > 0 {
-			if valid && !j_join(c, k) { break }
+			if valid && !j_join(c, k) do break
 			j_op(c, W_END)
 			c.cur = k
 			valid = c.lvalid[k]
@@ -5209,7 +5205,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 		pc   += size
 	}
 
-	if c.fail || c.restart { return }
+	if c.fail || c.restart do return
 	if valid {
 		// falls out of the region
 		j_stub(c, c.rend, .leave, 0)
@@ -5220,7 +5216,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 	// -- the exit: the slots the loop wrote go back to the frame, the result is the exit word
 	for s in 0..<c.nslots {
 		kind := c.skind[s]
-		if (kind != .i32 && kind != .f64 && kind != .obj) || !c.written[s] { continue }
+		if (kind != .i32 && kind != .f64 && kind != .obj) || !c.written[s] do continue
 		base, off := j_slot_addr(c, s)
 		j_store_tag(c, base, off, kind == .i32 ? .int: kind == .obj ? .object: .float)
 		if kind == .f64 {
@@ -5441,7 +5437,7 @@ j_store_entry :: proc(c: ^Jc, d: int, base: u32, off: u32, exiting: bool = false
 // A jump to `target`; the condition (i32, true = jump) is on the Wasm stack when cond != 0 (already negated for
 // if_false). Returns whether the code after it is reachable.
 @(private = "file")
-j_jump :: proc(c: ^Jc, pc: int, target: int, conditional: bool) -> bool {
+j_jump :: proc(c: ^Jc, _: int, target: int, conditional: bool) -> bool {
 	if target < c.header || target >= c.rend {
 		// leaves the region
 		if conditional {
@@ -5506,7 +5502,7 @@ j_jump :: proc(c: ^Jc, pc: int, target: int, conditional: bool) -> bool {
 		}
 		return false
 	}
-	if !j_join(c, j) { return false }
+	if !j_join(c, j) do return false
 	j_op(c, conditional ?W_BR_IF: W_BR)
 	w_uleb(&c.out, u64(c.nest + (j - c.cur - 1)))
 	return !(!conditional)
@@ -5527,10 +5523,10 @@ jit_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 	}
 
 	// values taken as numbers
-	if !j_unbox_operands(c, op, pc) { return false }
+	if !j_unbox_operands(c, op, pc) do return false
 	// a callee being inlined: its slots are stack entries
 	if c.inl_depth > 0 {
-		if op == .get_loc0_loc1 { return j_inline_slot(c, op, 0, false) }
+		if op == .get_loc0_loc1 do return j_inline_slot(c, op, 0, false)
 		if s, w, ok := jit_op_slot(op, code, pc, c.inl_nargs); ok { return j_inline_slot(c, op, s, w) }
 		if op == .push_this {
 			if c.inl_this < 0 {
@@ -5657,7 +5653,7 @@ jit_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 		}
 	case .get_loc0_loc1:
 		for k in 0..<2 {
-			if !j_slot_read(c, f, op, c.nargs + k, pc) { return false }
+			if !j_slot_read(c, f, op, c.nargs + k, pc) do return false
 		}
 	case .push_minus1, .push_0, .push_1, .push_2, .push_3, .push_4, .push_5, .push_6, .push_7:
 		d := j_push(c, .I)
@@ -5746,7 +5742,7 @@ jit_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 		for d in n - 2..<n {
 			t := c.st.t[d]
 			if t == .O || t == .P || t == .V {
-				if op == .eq || op == .neq { return jit_loose_eq_ref(c, op, pc) }
+				if op == .eq || op == .neq do return jit_loose_eq_ref(c, op, pc)
 				if op != .strict_eq && op != .strict_neq {
 					j_fail(c, "comparison of an object")
 					return false
@@ -5982,7 +5978,7 @@ j_unbox_num :: proc(c: ^Jc, d: int, pc: int) -> bool {
 j_int_of :: proc(c: ^Jc, d: int, odd: bool) {
 	j_lget(c, c.sl0 + u32(d))
 	j_op(c, W_I32_WRAP_I64)
-	if !odd { return }
+	if !odd do return
 	tag := j_si(c, d)
 	j_lget(c, c.sl0 + u32(d))
 	j_op(c, W_I32_WRAP_I64)
@@ -6033,7 +6029,7 @@ j_unbox_operands :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
 	}
 
 	for d in n - lo..<n - hi {
-		if c.st.t[d] == .V && !j_unbox_num(c, d, pc) { return false }
+		if c.st.t[d] == .V && !j_unbox_num(c, d, pc) do return false
 	}
 
 	return true
@@ -6140,9 +6136,7 @@ j_slot_read :: proc(c: ^Jc, f: ^Frame, op: Opcode, s: int, pc: int) -> bool {
 jit_slot_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int, s: int, write: bool) -> bool {
 	n    := c.st.n
 	kind := c.skind[s]
-	if op == .get_loc0_loc1 {
-		return true
-	}
+	if op == .get_loc0_loc1 do return true
 	#partial switch op {
 	case .set_loc_uninitialized:
 		// (the hole of the TDZ only exists in memory)
@@ -6225,7 +6219,7 @@ jit_slot_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int, s: int, write: boo
 		c.st.n -= 1
 		return true
 	}
-	if !write { return j_slot_read(c, f, op, s, pc) }
+	if !write do return j_slot_read(c, f, op, s, pc)
 	// put_* / set_*
 	keep := op == .set_loc || op == .set_loc8 || op == .set_loc0 || op == .set_loc1 || op == .set_loc2 || op == .set_loc3 ||
 	op == .set_arg || op == .set_arg0 || op == .set_arg1 || op == .set_arg2 || op == .set_arg3
@@ -6320,7 +6314,7 @@ j_widen :: proc(c: ^Jc, s: int) {
 // What an operation of two ints the translation sees gives (for the hints of the reads that follow: an index, a key).
 @(private = "file")
 jit_shadow_op :: proc(op: Opcode, a: Value, b: Value) -> Value {
-	if a.tag != .int || b.tag != .int { return EXCEPTION }
+	if a.tag != .int || b.tag != .int do return EXCEPTION
 	x, y := a.u.i, b.u.i
 	#partial switch op {
 	case .add: return mk_i64(i64(x) + i64(y))
@@ -6384,7 +6378,7 @@ jit_arith :: proc(c: ^Jc, op: Opcode, pc: int) -> bool {
 		if op == .mod {
 			// (an exact integer beyond the int32 range: the interpreter's double)
 			for d in ([]int { a, b }) {
-				if c.st.t[d] != .L { continue }
+				if c.st.t[d] != .L do continue
 				j_l_not_i32(c, d)
 				j_deopt_if(c, pc)
 				j_lget(c, c.sl0 + u32(d))

@@ -22,7 +22,7 @@ cmd_diff :: proc(ctx: ^Context, args: []string) -> int {
 	if len(args) != 2 { return usage("diff", "usage: diff <a.png> <b.png> [--tolerance n] [--out diff.png] [--max-percent p]") }
 	pa, ok1 := load_picture_or_say(args[0])
 	pb, ok2 := load_picture_or_say(args[1])
-	if !ok1 || !ok2 { return EXIT_FAILED }
+	if !ok1 || !ok2 do return EXIT_FAILED
 	a, aw, ah := pa.rgba, pa.width, pa.height
 	b, bw, bh := pb.rgba, pb.width, pb.height
 	if aw != bw || ah != bh {

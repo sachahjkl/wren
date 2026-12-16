@@ -7,7 +7,6 @@
 // time; this says what the host spent on the guest's behalf. Off, an import costs nothing more than before.
 
 #import "base:intrinsics"
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
@@ -53,7 +52,7 @@ host_profile_enabled :: proc() -> bool {
 // The callback and env to define for `im` (the originals when the profile is off).
 @(private)
 host_profile_wrap :: proc(im: ^Import, env: rawptr) -> (Host_Fn, rawptr) {
-	if !host_profile_enabled() && !base.spans_enabled() { return im.fn, env }
+	if !host_profile_enabled() && !base.spans_enabled() do return im.fn, env
 	t, _ := memory.new(Timed, context.allocator)
 	t.module, t.name, t.fn, t.env = im.module, im.name, im.fn, env
 	collections.append(&timed, t)
@@ -85,7 +84,7 @@ host_timed :: proc "c" (env: rawptr, caller: wt_caller, args: [^]wt_val_raw, n: 
 }
 
 host_profile_write :: proc() {
-	if host_profile_path == "" || timed.count == 0 { return }
+	if host_profile_path == "" || timed.count == 0 do return
 	context    = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()} // memcheck: a report of the measuring tools
 	sorted, _ := slice.clone(collections.to_slice(&timed), context.temp_allocator)
 	slice.sort_by(sorted, proc(a, b: ^Timed) -> bool { return a.self_ns > b.self_ns })
@@ -98,7 +97,7 @@ host_profile_write :: proc() {
 	fmt.writeln(&sb, "{:>10} {:>10} {:>9} {:>9} {:>9}  {}", "self ms", "total ms", "calls", "us/call", "max ms", "import")
 
 	for t, i in sorted {
-		if i >= 60 || t.calls == 0 { break }
+		if i >= 60 || t.calls == 0 do break
 		fmt.writeln(&sb, "{:>10.1f} {:>10.1f} {:>9} {:>9.2f} {:>9.2f}  {}.{}", f64(t.self_ns) / 1e6, f64(t.total_ns) / 1e6, t.calls, f64(t.self_ns) / 1e3 / f64(t.calls), f64(t.max_ns) / 1e6, t.module, t.name)
 	}
 

@@ -47,14 +47,14 @@ counting :: proc(n: ^Counts) -> Text_Api {
 @(private = "file")
 lines_of :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, id))
-	if bi == NONE { return nil }
+	if bi == NONE do return nil
 	b := &f.l.boxes.data[bi]
 	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }
 
 @(private = "file")
 text_frag :: proc(f: ^Fixture, ln: Line) -> ^Frag {
-	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text do return &f.l.frags.data[i] }
 
 	return nil
 }
@@ -66,8 +66,8 @@ float_queries_match_a_scan_of_every_float :: proc(t: ^testing.T) {
 	defer memory.free_all(context.temp_allocator)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
-	bfc     := bfc_make()
-	top: f32 = 0
+	bfc := bfc_make()
+	top: f32
 
 	for _ in 0..<200 {
 		top += f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(3)))) * 10 // tops never go up (§9.5.1 rule 5); several floats share one
@@ -83,7 +83,7 @@ float_queries_match_a_scan_of_every_float :: proc(t: ^testing.T) {
 			nb: f32 = math.F32_MAX
 
 			for &g in collections.to_slice(&bfc.floats) {
-				if g.r.max.y <= y || g.r.min.y >= max(y + h, y + FLOAT_PROBE_MIN_H) { continue }
+				if g.r.max.y <= y || g.r.min.y >= max(y + h, y + FLOAT_PROBE_MIN_H) do continue
 				if g.left { l = max(l, g.r.max.x) } else { rr = min(rr, g.r.min.x) }
 			}
 
@@ -179,11 +179,11 @@ char_widths_break_the_same_lines :: proc(t: ^testing.T) {
 	for id in ([]string { "a", "e", "m" }) {
 		l0, l1 := lines_of(f0, id), lines_of(f1, id)
 		testing.expectf(t, len(l0) == len(l1), "{}: {} lines, want {}", id, len(l1), len(l0))
-		if len(l0) != len(l1) { continue }
+		if len(l0) != len(l1) do continue
 
 		for ln, i in l0 {
 			testing.expectf(t, ln.frags[1] - ln.frags[0] == l1[i].frags[1] - l1[i].frags[0], "{} line {}: fragments", id, i)
-			if ln.frags[1] - ln.frags[0] != l1[i].frags[1] - l1[i].frags[0] { continue }
+			if ln.frags[1] - ln.frags[0] != l1[i].frags[1] - l1[i].frags[0] do continue
 
 			for k in 0..<ln.frags[1] - ln.frags[0] {
 				a, b := &f0.l.frags.data[ln.frags[0] + k], &f1.l.frags.data[l1[i].frags[0] + k]

@@ -14,7 +14,7 @@ mixed_content_follows_the_origin :: proc(t: ^testing.T) {
 	secure := url.Origin {scheme = "https", host = "a.example", port = 443}
 
 	for scheme in ([]string { "https", "blob", "about" }) {
-		env := Environment {origin = secure, location = url.URL {scheme = scheme}}
+		env := Environment {origin = secure, location = url.URL {.scheme}}
 		testing.expectf(t, prohibits_mixed_content(&env), "an https origin with a {}: URL", scheme)
 	}
 

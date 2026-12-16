@@ -26,7 +26,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "trame:draw"
 #import "trame:platform"
@@ -49,7 +48,7 @@ _ :: fmt // PACING_DEBUG only
 FRAME_RATE_PREF :: "rendering.frame_rate"
 FRAME_RATE_SCREEN :: "screen"
 FRAME_RATE_UNCAPPED :: "uncapped"
-FRAME_RATE_CHOICES :: [6]string {FRAME_RATE_SCREEN, "30", "60", "120", "240", FRAME_RATE_UNCAPPED}
+FRAME_RATE_CHOICES :: [FRAME_RATE_SCREEN, "30", "60", "120", "240", FRAME_RATE_UNCAPPED]
 
 FRAME_PREFS := [5]config.Def {
 	{name = "browser.frame.variable_refresh", kind = .String, default = {s = "auto"}, choices = {"auto", "on", "off"},
@@ -67,7 +66,7 @@ FRAME_PREFS := [5]config.Def {
 // Preferences of the pacing that the cadence model (toolkit platform/pacing.odin) replaced: what they chose is the model's
 // own behaviour now (their defaults). A profile that still sets them is read without error: config keeps a value of a name
 // nobody registers and applies it to nothing.
-RETIRED_FRAME_PREFS :: [7]string {
+RETIRED_FRAME_PREFS :: [
 	"browser.frame.vblank_clock", // the frame's time is always its vblank (or its slot on a timed cadence)
 	"browser.frame.input_immediate", // the frame that starts an answer to input is always shown at once (Input_Answer)
 	"browser.frame.input_idle_periods", // platform.CADENCE_INPUT_REST_PERIODS (1.5)
@@ -75,9 +74,9 @@ RETIRED_FRAME_PREFS :: [7]string {
 	"browser.frame.resize_immediate", // a resize step is always shown at once (Resize_Step)
 	"browser.frame.resize_hold_ms", // platform.CADENCE_RESIZE_HOLD_NS (120 ms, Resize_Burst)
 	"browser.frame.resize_skip_echoes", // a burst's frame with nothing new is never made (platform.cadence_echo)
-}
+]
 
-register_frame_prefs :: proc(p: ^config.Prefs) { config.register(p, FRAME_PREFS[:]) }
+register_frame_prefs :: proc(p: ^config.Prefs) { config.register(p, FRAME_PREFS) }
 
 Pacer_Settings :: struct {
 	target_hz:    f64, // 0 = the display's (rendering.frame_rate)
@@ -117,7 +116,7 @@ parse_target_hz :: proc(s: string) -> f64 {
 	v     := strings.trim_space(s)
 	v      = strings.trim_suffix(strings.trim_suffix(v, "Hz"), "hz")
 	f, ok := strconv.parse_f64(strings.trim_space(v))
-	if !ok || math.is_nan(f) || f <= 0 { return 0 }
+	if !ok || math.is_nan(f) || f <= 0 do return 0
 	return clamp(f, 10, 1000)
 }
 
@@ -188,7 +187,7 @@ pacer_init :: proc(app: ^App) {
 }
 
 pacer_on_pref :: proc(app: ^App) {
-	if .Renderer not_in app.made { return }
+	if .Renderer not_in app.made do return
 	render.set_latency_probe(&app.r, app.pacing.cfg.latency_probe)
 
 	for w in collections.to_slice(&app.windows) { w.pacer.display.serial = 0 } // plan again, every window
@@ -204,7 +203,7 @@ pacer_destroy :: proc(app: ^App) {
 
 // The model's choices from the preferences (`tearing`: asked for and supported).
 pacer_choices :: proc(cfg: Pacer_Settings, tearing: bool) -> platform.Cadence_Choices {
-	return {target_hz = cfg.target_hz, variable = cfg.variable, tearing = tearing}
+	return {target_hz = cfg.target_hz, variable = cfg.variable, .tearing}
 }
 
 // The monitor's rate and the preferences, turned into a plan: once per frame (cheap unless something changed).
@@ -215,7 +214,7 @@ pacer_update :: proc(app: ^App) {
 	defer app.page_settings.web.frame_period_ms = pacer.period_ms
 	pacer.cadence.uncapped = app.pacing.cfg.uncapped
 	d := platform.display_info(active_window(app).win)
-	if d.serial == pacer.display.serial && pacer.hz > 0 { return }
+	if d.serial == pacer.display.serial && pacer.hz > 0 do return
 	pacer.display = d
 	pacer.tearing = app.pacing.cfg.mode == .Tearing && render.tearing_supported(&app.r)
 	plan         := platform.cadence_plan(d, pacer_choices(app.pacing.cfg, pacer.tearing))
@@ -235,7 +234,7 @@ Resize_Frame_Cause :: enum u8 { Step, Events, Tasks, Page, Ui_Animation, Ui_Time
 resize_echo_frame :: proc(app: ^App, events: []platform.Event, ran: int, page_wants: bool) -> bool {
 	wnd   := active_window(app)
 	pacer := &wnd.pacer
-	if platform.is_offscreen(wnd.win) { return false } // (nothing is presented: no copy to spare, and whoever asked for a frame waits for it)
+	if platform.is_offscreen(wnd.win) do return false // (nothing is presented: no copy to spare, and whoever asked for a frame waits for it)
 	// (a repaint the system asks for after a step is not a reason: the step's frame was drawn at the new size and the swap
 	// chain keeps it on screen)
 	cause := Resize_Frame_Cause.Page
@@ -316,9 +315,9 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 	resized   := wnd.win.size != pacer.size
 	pacer.size = wnd.win.size
 	d := platform.frame_decision(&pacer.cadence, {
-			now_ns = i64(time.monotonic_now()), idled = idled,
+			now_ns = i64(time.monotonic_now()), .idled,
 			// (the user's input, not other threads' wake-ups: shell_user_input_pending)
-			input = shell_user_input_pending(), presented = wnd.presented, resized = resized,
+			input = shell_user_input_pending(), presented = wnd.presented, .resized,
 			// a splitter, the sidebar's handle, a tab: paced one frame per slot, never as a resize step (and shown at once on a
 			// variable refresh screen, whose refresh waits at the rate it rests at)
 			dragging  = ui.active_key() != 0 || tab_dragging(app),
@@ -381,7 +380,7 @@ pacer_slot_wait :: proc(app: ^App, until_ns: i64, held: bool = false) -> (tasks_
 			return
 		}
 		left := until_ns - i64(time.monotonic_now())
-		if left <= 0 { return }
+		if left <= 0 do return
 		if app.pass_first {
 			if ms := host.next_timeout_ms(&app.loop); ms >= 0 { left = min(left, i64(ms) * NS_PER_MS) }
 		}
@@ -390,7 +389,7 @@ pacer_slot_wait :: proc(app: ^App, until_ns: i64, held: bool = false) -> (tasks_
 		armed := left > 0 && pacer_timer_arm(timer, left)
 		if armed && (!app.pass_first || host.next_timeout_ms(&app.loop) != 0) { pacer_timer_wait(wnd.win, timer, left) }
 		app.pacing.waiting.store(false, .Release)
-		if !armed && left > 0 { return }
+		if !armed && left > 0 do return
 	}
 }
 

@@ -40,7 +40,7 @@ Ext_Shell :: struct {
 ext_reg :: proc(app: ^App) -> ^extensions.Registry { return &app.pages.extensions }
 
 ext_shell_start :: proc(app: ^App) {
-	if app.ext.started { return }
+	if app.ext.started do return
 	app.ext.started = true
 	dir := app.cfg.persist_profile ?app.profile_dir: ""
 	reg := ext_reg(app)
@@ -56,7 +56,7 @@ ext_shell_start :: proc(app: ^App) {
 		}, &app.loader, &app.page_settings, &app.storage)
 	app.ext.last_input_ns = host.now_ns(&app.loop)
 	config.watch(&app.prefs, "extensions.", ext_prefs_changed, app)
-	if !reg.settings.enabled || dir == "" { return }
+	if !reg.settings.enabled || dir == "" do return
 	// the list, read off the loop thread; each listed package is then loaded (ext_load)
 	Job :: struct { app: ^App, path, text: string }
 	job := (memory.new(Job, context.allocator) or_else nil)
@@ -69,7 +69,7 @@ ext_shell_start :: proc(app: ^App) {
 			j := (^Job)(data)
 			defer { memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator) }
 			app := j.app
-			if !app.ext.started { return }
+			if !app.ext.started do return
 
 			for le in extensions.registry_list_parse(j.text) {
 				e := extensions.registry_add_listed(ext_reg(app), le)
@@ -82,7 +82,7 @@ ext_shell_start :: proc(app: ^App) {
 }
 
 ext_shell_stop :: proc(app: ^App) {
-	if !app.ext.started { return }
+	if !app.ext.started do return
 	app.ext.started = false
 	ext_popup_close(app) // ext_popup.odin: its tab is in no window (nothing else frees it)
 	ext_windows_destroy(app) // ext_window_api.odin: the offscreen documents' tabs (in no window: nothing else frees them)
@@ -108,9 +108,9 @@ ext_shell_stop :: proc(app: ^App) {
 }
 
 @(private = "file")
-ext_prefs_changed :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+ext_prefs_changed :: proc(user: rawptr, _: string, p: ^config.Prefs) {
 	app := (^App)(user)
-	if !app.ext.started { return }
+	if !app.ext.started do return
 	ext_reg(app).settings = extensions.settings_from_prefs(p)
 	request_frames(app, 2)
 }
@@ -156,7 +156,7 @@ ext_packed_id :: proc(e: ^extensions.Extension) -> string { return e.source != .
 ext_load :: proc(app: ^App, path: string, kind: Ext_Load_Kind, id: string = "") {
 	reg := ext_reg(app)
 	j   := (memory.new(Ext_Load_Job, context.allocator) or_else nil)
-	j^   = {app = app, kind = kind, path = (strings.clone(path, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else ""), settings = reg.settings, dir = (strings.clone(reg.dir, context.allocator) or_else "")}
+	j^   = {.app, .kind, path = (strings.clone(path, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else ""), settings = reg.settings, dir = (strings.clone(reg.dir, context.allocator) or_else "")}
 	j.settings.restricted_hosts = "" // (a string of the preferences: not read on the pool's thread)
 	app.ext.loading += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
@@ -183,7 +183,7 @@ ext_load_done :: proc(data: rawptr) {
 	app := j.app
 	defer { extensions.load_result_destroy(&j.result); memory.free(j.path, context.allocator); memory.free(j.id, context.allocator); memory.free(j.dir, context.allocator); memory.free(j, context.allocator) }
 	app.ext.loading = max(app.ext.loading - 1, 0)
-	if !app.ext.started { return }
+	if !app.ext.started do return
 	defer { ext_page_refresh(app); request_frames(app, 2) } // (every outcome shows: about:extensions again)
 	reg := ext_reg(app)
 	r   := &j.result
@@ -229,7 +229,7 @@ ext_reload_with :: proc(app: ^App, r: ^extensions.Load_Result) {
 	id  := (strings.clone(r.image.id, context.temp_allocator) or_else "")
 	page.ext_extension_stop(id)
 	e := extensions.registry_adopt(reg, r, false)
-	if e == nil { return }
+	if e == nil do return
 	extensions.registry_save_list(reg)
 	if e.enabled { page.ext_extension_start(e, false) }
 	ext_reload_pages(app, id)
@@ -259,9 +259,9 @@ ext_close_pages :: proc(app: ^App, id: string) {
 
 	for tid in collections.to_slice(&ids) {
 		t := tab_find(app, tid)
-		if t == nil { continue }
+		if t == nil do continue
 		w, i := window_of_tab(app, t)
-		if w == nil { continue }
+		if w == nil do continue
 		if app.windows.count == 1 && w.tabs.count == 1 { navigate(app, t, "", origin = .User); continue } // (the last tab: the homepage instead)
 		tab_close_in(app, w, i)
 	}
@@ -275,12 +275,12 @@ ext_accept :: proc(app: ^App, id: string) {
 	reg := ext_reg(app)
 
 	for p, i in collections.to_slice(&app.ext.pending) {
-		if p.image == nil || p.image.id != id { continue }
+		if p.image == nil || p.image.id != id do continue
 		collections.ordered_remove(&app.ext.pending, i)
 		e := extensions.registry_adopt(reg, p, true)
 		extensions.load_result_destroy(p)
 		memory.free(p, context.allocator)
-		if e == nil { return }
+		if e == nil do return
 		extensions.registry_save_list(reg)
 		page.ext_extension_start(e, false)
 		ext_notice(app, (strings.concatenate([]string {e.image != nil ?e.image.manifest.name: e.id, " is installed."}, context.temp_allocator) or_else ""))
@@ -291,7 +291,7 @@ ext_accept :: proc(app: ^App, id: string) {
 
 ext_cancel :: proc(app: ^App, id: string) {
 	for p, i in collections.to_slice(&app.ext.pending) {
-		if p.image == nil || p.image.id != id { continue }
+		if p.image == nil || p.image.id != id do continue
 		collections.ordered_remove(&app.ext.pending, i)
 		if p.source != .Directory { ext_remove_folder(app, p.path) } // (what the archive was unpacked into)
 		extensions.load_result_destroy(p)
@@ -304,7 +304,7 @@ ext_cancel :: proc(app: ^App, id: string) {
 ext_set_enabled :: proc(app: ^App, id: string, on: bool) {
 	reg := ext_reg(app)
 	e   := extensions.registry_find(reg, id)
-	if e == nil || e.enabled == on { return }
+	if e == nil || e.enabled == on do return
 	e.enabled = on
 	if on {
 		page.ext_extension_start(e, false)
@@ -320,7 +320,7 @@ ext_set_enabled :: proc(app: ^App, id: string, on: bool) {
 
 ext_reload :: proc(app: ^App, id: string) {
 	e := extensions.registry_find(ext_reg(app), id)
-	if e == nil || e.loading { return }
+	if e == nil || e.loading do return
 	e.loading = true
 	ext_load(app, e.path, .Reload, ext_packed_id(e))
 }
@@ -330,7 +330,7 @@ ext_reload :: proc(app: ^App, id: string) {
 // answer posted to a loop that no longer ran, and the path leaked.
 @(private = "file")
 ext_remove_folder :: proc(app: ^App, path: string) {
-	if path == "" { return }
+	if path == "" do return
 	drop :: proc(data: rawptr) {
 		p := (^string)(data)
 		memory.free(p^, base.process_allocator()); memory.free(p, base.process_allocator()) // (freed on whichever thread: the process's memory)
@@ -344,7 +344,7 @@ ext_remove_folder :: proc(app: ^App, path: string) {
 ext_remove :: proc(app: ^App, id: string) {
 	reg := ext_reg(app)
 	e   := extensions.registry_find(reg, id)
-	if e == nil { return }
+	if e == nil do return
 	name    := (strings.clone(e.image != nil ?e.image.manifest.name: id, context.temp_allocator) or_else "")
 	id_copy := (strings.clone(id, context.temp_allocator) or_else "")
 	page.ext_extension_stop(id_copy)
@@ -367,7 +367,7 @@ ext_remove :: proc(app: ^App, id: string) {
 ext_grant :: proc(app: ^App, id, pattern: string, on: bool) {
 	reg := ext_reg(app)
 	e   := extensions.registry_find(reg, id)
-	if e == nil { return }
+	if e == nil do return
 	extensions.grant_set(reg, e, pattern, on)
 	extensions.registry_save_list(reg)
 }
@@ -378,7 +378,7 @@ ext_grant :: proc(app: ^App, id, pattern: string, on: bool) {
 @(private = "file")
 ext_page_kind :: proc(user: rawptr, p: ^page.Page) -> page.Ext_Kind {
 	app := (^App)(user)
-	if ext_offscreen_page(app, p) { return .Offscreen } // ext_window_api.odin
+	if ext_offscreen_page(app, p) do return .Offscreen // ext_window_api.odin
 	if pv := ext_popup_view(app); pv != nil && pv.tab.page == p { return .Popup } // ext_popup.odin
 	return .Tab
 }
@@ -412,13 +412,13 @@ ext_focused_window :: proc(user: rawptr) -> i64 {
 }
 
 @(private = "file")
-ext_changed :: proc(user: rawptr, ext: string) {
+ext_changed :: proc(user: rawptr, _: string) {
 	request_frames((^App)(user), 2)
 }
 
 // A tab closed: what the extensions kept for it goes.
 ext_tab_closed :: proc(app: ^App, t: ^Tab) {
-	if !app.ext.started { return }
+	if !app.ext.started do return
 	page.ext_action_tab_closed(t.id)
 	// tabs.onRemoved (its window is not known here any more: the strip let it go first); an offscreen document's tab and
 	// the popup's (a view's) are no tabs of the extensions' view

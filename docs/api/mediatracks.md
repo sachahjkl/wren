@@ -59,7 +59,7 @@ Checked by the browser on every call (`lookup_HTMLTrackElement`).
 u32 AudioTrackList_length(AudioTrackList list)
 ```
 
-Host: `AudioTrackList_length :: proc(c: ^Call, list: Api_AudioTrackList) -> u32`
+Host: `api_host_audio_track_list_length :: proc(c: ^Call, list: Api_AudioTrackList) -> u32`
 
 ### `AudioTrackList_item`
 
@@ -71,7 +71,7 @@ list[index]: Not_Found past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioTrackList_item :: proc(c: ^Call, list: Api_AudioTrackList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_audio_track_list_item :: proc(c: ^Call, list: Api_AudioTrackList, index: u32) -> (u64, Api_Error)`
 
 ### `AudioTrackList_getTrackById`
 
@@ -81,7 +81,7 @@ AudioTrack AudioTrackList_getTrackById(AudioTrackList list, string id)
 
 list.getTrackById(id): 0 (null) when none matches.
 
-Host: `AudioTrackList_getTrackById :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -> u64`
+Host: `api_host_audio_track_list_get_track_by_id :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -> u64`
 
 ### `VideoTrackList_length`
 
@@ -89,7 +89,7 @@ Host: `AudioTrackList_getTrackById :: proc(c: ^Call, list: Api_AudioTrackList, i
 u32 VideoTrackList_length(VideoTrackList list)
 ```
 
-Host: `VideoTrackList_length :: proc(c: ^Call, list: Api_VideoTrackList) -> u32`
+Host: `api_host_video_track_list_length :: proc(c: ^Call, list: Api_VideoTrackList) -> u32`
 
 ### `VideoTrackList_item`
 
@@ -99,7 +99,7 @@ VideoTrack VideoTrackList_item(VideoTrackList list, u32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoTrackList_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_video_track_list_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -> (u64, Api_Error)`
 
 ### `VideoTrackList_getTrackById`
 
@@ -107,7 +107,7 @@ Host: `VideoTrackList_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u3
 VideoTrack VideoTrackList_getTrackById(VideoTrackList list, string id)
 ```
 
-Host: `VideoTrackList_getTrackById :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -> u64`
+Host: `api_host_video_track_list_get_track_by_id :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -> u64`
 
 ### `VideoTrackList_selectedIndex`
 
@@ -117,7 +117,7 @@ i32 VideoTrackList_selectedIndex(VideoTrackList list)
 
 videoTrackList.selectedIndex: the index of the selected track, -1 when none.
 
-Host: `VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) -> i32`
+Host: `api_host_video_track_list_selected_index :: proc(c: ^Call, list: Api_VideoTrackList) -> i32`
 
 ### `TextTrackList_length`
 
@@ -125,7 +125,7 @@ Host: `VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) 
 u32 TextTrackList_length(TextTrackList list)
 ```
 
-Host: `TextTrackList_length :: proc(c: ^Call, list: Api_TextTrackList) -> u32`
+Host: `api_host_text_track_list_length :: proc(c: ^Call, list: Api_TextTrackList) -> u32`
 
 ### `TextTrackList_item`
 
@@ -135,7 +135,7 @@ TextTrack TextTrackList_item(TextTrackList list, u32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextTrackList_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_text_track_list_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32) -> (u64, Api_Error)`
 
 ### `TextTrackList_getTrackById`
 
@@ -143,7 +143,7 @@ Host: `TextTrackList_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32)
 TextTrack TextTrackList_getTrackById(TextTrackList list, string id)
 ```
 
-Host: `TextTrackList_getTrackById :: proc(c: ^Call, list: Api_TextTrackList, id: string) -> u64`
+Host: `api_host_text_track_list_get_track_by_id :: proc(c: ^Call, list: Api_TextTrackList, id: string) -> u64`
 
 ### `AudioTrack_id`
 
@@ -151,7 +151,7 @@ Host: `TextTrackList_getTrackById :: proc(c: ^Call, list: Api_TextTrackList, id:
 string AudioTrack_id(AudioTrack track)
 ```
 
-Host: `AudioTrack_id :: proc(c: ^Call, track: Api_AudioTrack) -> string`
+Host: `api_host_audio_track_id :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 
 ### `AudioTrack_kind`
 
@@ -159,7 +159,7 @@ Host: `AudioTrack_id :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 string AudioTrack_kind(AudioTrack track)
 ```
 
-Host: `AudioTrack_kind :: proc(c: ^Call, track: Api_AudioTrack) -> string`
+Host: `api_host_audio_track_kind :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 
 ### `AudioTrack_label`
 
@@ -167,7 +167,7 @@ Host: `AudioTrack_kind :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 string AudioTrack_label(AudioTrack track)
 ```
 
-Host: `AudioTrack_label :: proc(c: ^Call, track: Api_AudioTrack) -> string`
+Host: `api_host_audio_track_label :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 
 ### `AudioTrack_language`
 
@@ -175,7 +175,7 @@ Host: `AudioTrack_label :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 string AudioTrack_language(AudioTrack track)
 ```
 
-Host: `AudioTrack_language :: proc(c: ^Call, track: Api_AudioTrack) -> string`
+Host: `api_host_audio_track_language :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 
 ### `AudioTrack_enabled`
 
@@ -183,7 +183,7 @@ Host: `AudioTrack_language :: proc(c: ^Call, track: Api_AudioTrack) -> string`
 bool AudioTrack_enabled(AudioTrack track)
 ```
 
-Host: `AudioTrack_enabled :: proc(c: ^Call, track: Api_AudioTrack) -> bool`
+Host: `api_host_audio_track_enabled :: proc(c: ^Call, track: Api_AudioTrack) -> bool`
 
 ### `AudioTrack_set_enabled`
 
@@ -191,7 +191,7 @@ Host: `AudioTrack_enabled :: proc(c: ^Call, track: Api_AudioTrack) -> bool`
 void AudioTrack_set_enabled(AudioTrack track, bool value)
 ```
 
-Host: `AudioTrack_set_enabled :: proc(c: ^Call, track: Api_AudioTrack, value: bool)`
+Host: `api_host_audio_track_set_enabled :: proc(c: ^Call, track: Api_AudioTrack, value: bool)`
 
 ### `VideoTrack_id`
 
@@ -199,7 +199,7 @@ Host: `AudioTrack_set_enabled :: proc(c: ^Call, track: Api_AudioTrack, value: bo
 string VideoTrack_id(VideoTrack track)
 ```
 
-Host: `VideoTrack_id :: proc(c: ^Call, track: Api_VideoTrack) -> string`
+Host: `api_host_video_track_id :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 
 ### `VideoTrack_kind`
 
@@ -207,7 +207,7 @@ Host: `VideoTrack_id :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 string VideoTrack_kind(VideoTrack track)
 ```
 
-Host: `VideoTrack_kind :: proc(c: ^Call, track: Api_VideoTrack) -> string`
+Host: `api_host_video_track_kind :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 
 ### `VideoTrack_label`
 
@@ -215,7 +215,7 @@ Host: `VideoTrack_kind :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 string VideoTrack_label(VideoTrack track)
 ```
 
-Host: `VideoTrack_label :: proc(c: ^Call, track: Api_VideoTrack) -> string`
+Host: `api_host_video_track_label :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 
 ### `VideoTrack_language`
 
@@ -223,7 +223,7 @@ Host: `VideoTrack_label :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 string VideoTrack_language(VideoTrack track)
 ```
 
-Host: `VideoTrack_language :: proc(c: ^Call, track: Api_VideoTrack) -> string`
+Host: `api_host_video_track_language :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 
 ### `VideoTrack_selected`
 
@@ -231,7 +231,7 @@ Host: `VideoTrack_language :: proc(c: ^Call, track: Api_VideoTrack) -> string`
 bool VideoTrack_selected(VideoTrack track)
 ```
 
-Host: `VideoTrack_selected :: proc(c: ^Call, track: Api_VideoTrack) -> bool`
+Host: `api_host_video_track_selected :: proc(c: ^Call, track: Api_VideoTrack) -> bool`
 
 ### `VideoTrack_set_selected`
 
@@ -239,7 +239,7 @@ Host: `VideoTrack_selected :: proc(c: ^Call, track: Api_VideoTrack) -> bool`
 void VideoTrack_set_selected(VideoTrack track, bool value)
 ```
 
-Host: `VideoTrack_set_selected :: proc(c: ^Call, track: Api_VideoTrack, value: bool)`
+Host: `api_host_video_track_set_selected :: proc(c: ^Call, track: Api_VideoTrack, value: bool)`
 
 ### `TextTrack_kind`
 
@@ -249,7 +249,7 @@ string TextTrack_kind(TextTrack track)
 
 track.kind / label / language / id (TextTrack).
 
-Host: `TextTrack_kind :: proc(c: ^Call, track: Api_TextTrack) -> string`
+Host: `api_host_text_track_kind :: proc(c: ^Call, track: Api_TextTrack) -> string`
 
 ### `TextTrack_label`
 
@@ -257,7 +257,7 @@ Host: `TextTrack_kind :: proc(c: ^Call, track: Api_TextTrack) -> string`
 string TextTrack_label(TextTrack track)
 ```
 
-Host: `TextTrack_label :: proc(c: ^Call, track: Api_TextTrack) -> string`
+Host: `api_host_text_track_label :: proc(c: ^Call, track: Api_TextTrack) -> string`
 
 ### `TextTrack_language`
 
@@ -265,7 +265,7 @@ Host: `TextTrack_label :: proc(c: ^Call, track: Api_TextTrack) -> string`
 string TextTrack_language(TextTrack track)
 ```
 
-Host: `TextTrack_language :: proc(c: ^Call, track: Api_TextTrack) -> string`
+Host: `api_host_text_track_language :: proc(c: ^Call, track: Api_TextTrack) -> string`
 
 ### `TextTrack_id`
 
@@ -273,7 +273,7 @@ Host: `TextTrack_language :: proc(c: ^Call, track: Api_TextTrack) -> string`
 string TextTrack_id(TextTrack track)
 ```
 
-Host: `TextTrack_id :: proc(c: ^Call, track: Api_TextTrack) -> string`
+Host: `api_host_text_track_id :: proc(c: ^Call, track: Api_TextTrack) -> string`
 
 ### `TextTrack_mode`
 
@@ -283,7 +283,7 @@ string TextTrack_mode(TextTrack track)
 
 track.mode: "disabled", "hidden" or "showing".
 
-Host: `TextTrack_mode :: proc(c: ^Call, track: Api_TextTrack) -> string`
+Host: `api_host_text_track_mode :: proc(c: ^Call, track: Api_TextTrack) -> string`
 
 ### `TextTrack_set_mode`
 
@@ -291,7 +291,7 @@ Host: `TextTrack_mode :: proc(c: ^Call, track: Api_TextTrack) -> string`
 void TextTrack_set_mode(TextTrack track, string value)
 ```
 
-Host: `TextTrack_set_mode :: proc(c: ^Call, track: Api_TextTrack, value: string)`
+Host: `api_host_text_track_set_mode :: proc(c: ^Call, track: Api_TextTrack, value: string)`
 
 ### `TextTrack_cues`
 
@@ -301,7 +301,7 @@ TextTrackCueList TextTrack_cues(TextTrack track)
 
 track.cues / activeCues: a TextTrackCueList (0: the track is disabled).
 
-Host: `TextTrack_cues :: proc(c: ^Call, track: Api_TextTrack) -> u64`
+Host: `api_host_text_track_cues :: proc(c: ^Call, track: Api_TextTrack) -> u64`
 
 ### `TextTrack_activeCues`
 
@@ -309,7 +309,7 @@ Host: `TextTrack_cues :: proc(c: ^Call, track: Api_TextTrack) -> u64`
 TextTrackCueList TextTrack_activeCues(TextTrack track)
 ```
 
-Host: `TextTrack_activeCues :: proc(c: ^Call, track: Api_TextTrack) -> u64`
+Host: `api_host_text_track_active_cues :: proc(c: ^Call, track: Api_TextTrack) -> u64`
 
 ### `TextTrack_addCue`
 
@@ -321,7 +321,7 @@ track.addCue(cue) / removeCue(cue).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextTrack_addCue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error`
+Host: `api_host_text_track_add_cue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error`
 
 ### `TextTrack_removeCue`
 
@@ -331,7 +331,7 @@ void TextTrack_removeCue(TextTrack track, TextTrackCue cue) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextTrack_removeCue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error`
+Host: `api_host_text_track_remove_cue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error`
 
 ### `TextTrackCue_id`
 
@@ -339,7 +339,7 @@ Host: `TextTrack_removeCue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_Text
 string TextTrackCue_id(TextTrackCue cue)
 ```
 
-Host: `TextTrackCue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
+Host: `api_host_text_track_cue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
 
 ### `TextTrackCue_set_id`
 
@@ -347,7 +347,7 @@ Host: `TextTrackCue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
 void TextTrackCue_set_id(TextTrackCue cue, string value)
 ```
 
-Host: `TextTrackCue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)`
+Host: `api_host_text_track_cue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)`
 
 ### `TextTrackCue_startTime`
 
@@ -355,7 +355,7 @@ Host: `TextTrackCue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: strin
 f64 TextTrackCue_startTime(TextTrackCue cue)
 ```
 
-Host: `TextTrackCue_startTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
+Host: `api_host_text_track_cue_start_time :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
 
 ### `TextTrackCue_set_startTime`
 
@@ -363,7 +363,7 @@ Host: `TextTrackCue_startTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
 void TextTrackCue_set_startTime(TextTrackCue cue, f64 value)
 ```
 
-Host: `TextTrackCue_set_startTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)`
+Host: `api_host_text_track_cue_set_start_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)`
 
 ### `TextTrackCue_endTime`
 
@@ -371,7 +371,7 @@ Host: `TextTrackCue_set_startTime :: proc(c: ^Call, cue: Api_TextTrackCue, value
 f64 TextTrackCue_endTime(TextTrackCue cue)
 ```
 
-Host: `TextTrackCue_endTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
+Host: `api_host_text_track_cue_end_time :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
 
 ### `TextTrackCue_set_endTime`
 
@@ -379,7 +379,7 @@ Host: `TextTrackCue_endTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64`
 void TextTrackCue_set_endTime(TextTrackCue cue, f64 value)
 ```
 
-Host: `TextTrackCue_set_endTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)`
+Host: `api_host_text_track_cue_set_end_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)`
 
 ### `TextTrackCue_pauseOnExit`
 
@@ -387,7 +387,7 @@ Host: `TextTrackCue_set_endTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: 
 bool TextTrackCue_pauseOnExit(TextTrackCue cue)
 ```
 
-Host: `TextTrackCue_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue) -> bool`
+Host: `api_host_text_track_cue_pause_on_exit :: proc(c: ^Call, cue: Api_TextTrackCue) -> bool`
 
 ### `TextTrackCue_set_pauseOnExit`
 
@@ -395,7 +395,7 @@ Host: `TextTrackCue_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue) -> bool
 void TextTrackCue_set_pauseOnExit(TextTrackCue cue, bool value)
 ```
 
-Host: `TextTrackCue_set_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue, value: bool)`
+Host: `api_host_text_track_cue_set_pause_on_exit :: proc(c: ^Call, cue: Api_TextTrackCue, value: bool)`
 
 ### `TextTrackCue_track`
 
@@ -405,7 +405,7 @@ TextTrack TextTrackCue_track(TextTrackCue cue)
 
 cue.track: the TextTrack it is in (0: none).
 
-Host: `TextTrackCue_track :: proc(c: ^Call, cue: Api_TextTrackCue) -> u64`
+Host: `api_host_text_track_cue_track :: proc(c: ^Call, cue: Api_TextTrackCue) -> u64`
 
 ### `VTTCue_create`
 
@@ -417,7 +417,7 @@ new VTTCue(startTime, endTime, text): a script-made cue.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VTTCue_create :: proc(c: ^Call, start: f64, end: f64, text: string) -> (u64, Api_Error)`
+Host: `api_host_vtt_cue_create :: proc(c: ^Call, start: f64, end: f64, text: string) -> (u64, Api_Error)`
 
 ### `VTTCue_text`
 
@@ -427,7 +427,7 @@ string VTTCue_text(TextTrackCue cue)
 
 vttCue.text (the cue payload).
 
-Host: `VTTCue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
+Host: `api_host_vtt_cue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
 
 ### `VTTCue_set_text`
 
@@ -435,7 +435,7 @@ Host: `VTTCue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -> string`
 void VTTCue_set_text(TextTrackCue cue, string value)
 ```
 
-Host: `VTTCue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)`
+Host: `api_host_vtt_cue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)`
 
 ### `TextTrackCueList_length`
 
@@ -443,7 +443,7 @@ Host: `VTTCue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)`
 u32 TextTrackCueList_length(TextTrackCueList list)
 ```
 
-Host: `TextTrackCueList_length :: proc(c: ^Call, list: Api_TextTrackCueList) -> u32`
+Host: `api_host_text_track_cue_list_length :: proc(c: ^Call, list: Api_TextTrackCueList) -> u32`
 
 ### `TextTrackCueList_item`
 
@@ -453,7 +453,7 @@ TextTrackCue TextTrackCueList_item(TextTrackCueList list, u32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextTrackCueList_item :: proc(c: ^Call, list: Api_TextTrackCueList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_text_track_cue_list_item :: proc(c: ^Call, list: Api_TextTrackCueList, index: u32) -> (u64, Api_Error)`
 
 ### `TextTrackCueList_getCueById`
 
@@ -461,7 +461,7 @@ Host: `TextTrackCueList_item :: proc(c: ^Call, list: Api_TextTrackCueList, index
 TextTrackCue TextTrackCueList_getCueById(TextTrackCueList list, string id)
 ```
 
-Host: `TextTrackCueList_getCueById :: proc(c: ^Call, list: Api_TextTrackCueList, id: string) -> u64`
+Host: `api_host_text_track_cue_list_get_cue_by_id :: proc(c: ^Call, list: Api_TextTrackCueList, id: string) -> u64`
 
 ### `HTMLTrackElement_track`
 
@@ -471,7 +471,7 @@ TextTrack HTMLTrackElement_track(HTMLTrackElement track)
 
 track.track: the <track> element's TextTrack (0: not attached to a media element).
 
-Host: `HTMLTrackElement_track :: proc(c: ^Call, track: Api_HTMLTrackElement) -> u64`
+Host: `api_host_html_track_element_track :: proc(c: ^Call, track: Api_HTMLTrackElement) -> u64`
 
 ### `HTMLTrackElement_readyState`
 
@@ -481,5 +481,5 @@ i32 HTMLTrackElement_readyState(HTMLTrackElement track)
 
 track.readyState: 0 NONE, 1 LOADING, 2 LOADED, 3 ERROR.
 
-Host: `HTMLTrackElement_readyState :: proc(c: ^Call, track: Api_HTMLTrackElement) -> i32`
+Host: `api_host_html_track_element_ready_state :: proc(c: ^Call, track: Api_HTMLTrackElement) -> i32`
 

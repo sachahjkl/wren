@@ -6,9 +6,7 @@
 // answer goes back to the helper (vault.vault_passkey_done), which checks it with the server and opens the keys with the
 // PRF output. The PRF output is a secret: zeroed here once handed over.
 
-#import "base:runtime"
 fmt :: #import "std:format"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
@@ -18,7 +16,6 @@ i18n :: #import "trame:i18n"
 #import "wb:vault"
 #import "wb:webauthn"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 @(private)
@@ -35,7 +32,7 @@ Vault_Passkey_Op :: struct {
 // as hmac-secret).
 vault_passkey_unsupported :: proc(app: ^App) -> string {
 	pl := webauthn.platform_for(&app.page_settings.authn)
-	if pl == nil { return webauthn.NO_PLATFORM_REASON }
+	if pl == nil do return webauthn.NO_PLATFORM_REASON
 	if .Prf not_in pl.capabilities(pl).extensions {
 		// (Windows passes the PRF's salts to the authenticator from version 6 of its Web Authentication API: a system
 		// with an older one cannot give the secret that opens the keys, whatever the passkey. Say which one was found.)
@@ -50,10 +47,10 @@ vault_passkey_unsupported :: proc(app: ^App) -> string {
 // Each frame: a ceremony the Vault waits for starts (once).
 vault_passkey_frame :: proc(app: ^App) {
 	s := &app.vault
-	if s.passkey_op != nil { return }
+	if s.passkey_op != nil do return
 	v := &s.v
 	options, _, ok := vault.vault_passkey_take(v)
-	if !ok { return }
+	if !ok do return
 	origin_text := vault.web_vault_url(v.settings)
 	u, parsed   := url.parse(origin_text, allocator = context.temp_allocator)
 	if origin_text == "" || !parsed {
@@ -78,7 +75,7 @@ vault_passkey_frame :: proc(app: ^App) {
 		return
 	}
 	op := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
-	op^ = {app = app, c = cer, platform = pl}
+	op^ = {.app, c = cer, platform = pl}
 	s.passkey_op = op
 	op.thread = host.thread_start(proc(data: rawptr) {
 			op := (^Vault_Passkey_Op)(data)
@@ -96,7 +93,7 @@ vault_passkey_frame :: proc(app: ^App) {
 // The dialog closed or the browser stops while the ceremony runs: the authenticator is told, the thread ends.
 vault_passkey_cancel :: proc(app: ^App) {
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil { return }
+	if op == nil do return
 	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
 }
 
@@ -104,7 +101,7 @@ vault_passkey_cancel :: proc(app: ^App) {
 // loop goes. A stuck authenticator call that ignores cancellation is left to process exit (matching page.webauthn_shutdown).
 vault_passkey_destroy :: proc(app: ^App) {
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil { return }
+	if op == nil do return
 	webauthn.pin_dismiss()
 	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
 	grace_ms := app.page_settings.authn.cancel_grace_ms
@@ -115,7 +112,7 @@ vault_passkey_destroy :: proc(app: ^App) {
 	}
 
 	app.vault.passkey_op = nil
-	if !host.thread_finished(op.thread) { return }
+	if !host.thread_finished(op.thread) do return
 	host.thread_join(op.thread)
 	webauthn.ceremony_destroy(op.c)
 	memory.free(op, base.process_allocator())
@@ -124,9 +121,9 @@ vault_passkey_destroy :: proc(app: ^App) {
 @(private = "file")
 passkey_finished :: proc(data: rawptr) {
 	app := (^App)(data)
-	if app == nil || !app.vault.started { return }
+	if app == nil || !app.vault.started do return
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil || !op.done.load(.Acquire) { return }
+	if op == nil || !op.done.load(.Acquire) do return
 	host.thread_join(op.thread)
 	defer {
 		webauthn.ceremony_destroy(op.c)

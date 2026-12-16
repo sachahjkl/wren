@@ -78,14 +78,14 @@ slot_index :: #force_inline proc "contextless" (key, mask: u32) -> u32 {
 
 // The start of the list stored under `key`.
 multi_find :: #force_inline proc "contextless" (tab: []Slot, key: u32) -> (start: u32, ok: bool) {
-	if len(tab) == 0 { return 0, false }
+	if len(tab) == 0 do return 0, false
 	mask := u32(len(tab) - 1)
 	i    := slot_index(key, mask)
 
 	for {
 		s := tab[i]
-		if s.key == key { return s.val, true }
-		if s.key == 0 { return 0, false }
+		if s.key == key do return s.val, true
+		if s.key == 0 do return 0, false
 		i = (i + 1) & mask
 	}
 }

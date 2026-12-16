@@ -22,7 +22,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Joint_Step :: struct {
 	top:   u64, // the top-level entry current when it was made (History_Entry.id)
@@ -51,9 +50,9 @@ kept_frame_destroy :: proc(k: ^Kept_Frame) {
 // A navigable that names steps of the line: a live one, or one kept with its entries.
 @(private = "file")
 joint_nav_counts :: proc(sh: ^Session_History, nav: u64) -> bool {
-	if navigable_by_id(nav) != nil { return true }
+	if navigable_by_id(nav) != nil do return true
 
-	for k in collections.array_to_slice(&sh.kept) { if k.nav == nav { return true } }
+	for k in collections.array_to_slice(&sh.kept) { if k.nav == nav do return true }
 
 	return false
 }
@@ -63,7 +62,7 @@ joint_nav_counts :: proc(sh: ^Session_History, nav: u64) -> bool {
 joint_nav_session :: proc(sh: ^Session_History, nav: u64) -> ^Session_History {
 	if n := navigable_by_id(nav); n != nil { return &n.session }
 
-	for &k in collections.array_to_slice(&sh.kept) { if k.nav == nav { return &k.session } }
+	for &k in collections.array_to_slice(&sh.kept) { if k.nav == nav do return &k.session }
 
 	return nil
 }
@@ -73,14 +72,14 @@ joint_nav_session :: proc(sh: ^Session_History, nav: u64) -> ^Session_History {
 joint_keep_frame :: proc(n: ^Navigable) {
 	p   := n.parent
 	top := page_top(p)
-	if top.web == nil || top.web.session == &top.web.own_session { return }
+	if top.web == nil || top.web.session == &top.web.own_session do return
 	sh     := top.web.session
 	needed := false
 
 	for s in collections.array_to_slice(&sh.steps) { if s.nav == n.id { needed = true; break } }
 
 	if !needed { needed = joint_holds_kept(sh, &n.session) }
-	if !needed { return }
+	if !needed do return
 	collections.array_append(&sh.kept, Kept_Frame {nav = n.id, doc = p.web.id, path = (strings.clone(n.path, context.allocator) or_else ""), session = n.session})
 	n.session = {}
 }
@@ -89,7 +88,7 @@ joint_keep_frame :: proc(n: ^Navigable) {
 @(private = "file")
 joint_holds_kept :: proc(sh: ^Session_History, fs: ^Session_History) -> bool {
 	for k in collections.array_to_slice(&sh.kept) {
-		if joint_entry_of_doc(fs, k.doc) != nil { return true }
+		if joint_entry_of_doc(fs, k.doc) != nil do return true
 	}
 
 	return false
@@ -97,26 +96,26 @@ joint_holds_kept :: proc(sh: ^Session_History, fs: ^Session_History) -> bool {
 
 @(private = "file")
 joint_entry_of_doc :: proc(fs: ^Session_History, doc: u64) -> ^History_Entry {
-	if doc == 0 { return nil }
+	if doc == 0 do return nil
 
-	for e in collections.array_to_slice(&fs.entries) { if e.doc == doc { return e } }
+	for e in collections.array_to_slice(&fs.entries) { if e.doc == doc do return e }
 
 	return nil
 }
 
 // Document `doc` is loaded again as document `now` (set_embedder: the entry it showed is current again): its kept frames are now's.
 joint_reclaim :: proc(sh: ^Session_History, doc, now: u64) {
-	if sh == nil || doc == 0 || doc == now { return }
+	if sh == nil || doc == 0 || doc == now do return
 
 	for &k in collections.array_to_slice(&sh.kept) { if k.doc == doc { k.doc = now } }
 }
 
 // Another document takes the entry of document `doc` (a replace): its kept frames will not come back.
 joint_forget_document :: proc(sh: ^Session_History, doc: u64) {
-	if sh == nil || doc == 0 { return }
+	if sh == nil || doc == 0 do return
 
 	for i := sh.kept.count - 1; i >= 0; i -= 1 {
-		if sh.kept.data[i].doc != doc { continue }
+		if sh.kept.data[i].doc != doc do continue
 		kept_frame_destroy(&sh.kept.data[i])
 		collections.unordered_remove(&sh.kept, i)
 	}
@@ -130,12 +129,12 @@ joint_forget_document :: proc(sh: ^Session_History, doc: u64) {
 joint_restore_frame :: proc(n: ^Navigable) -> bool {
 	p  := n.parent
 	sh := joint_session(p)
-	if sh == nil || sh.kept.count == 0 { return false }
+	if sh == nil || sh.kept.count == 0 do return false
 	at := -1
 
 	for k, i in collections.array_to_slice(&sh.kept) { if k.doc == p.web.id && k.path == n.path { at = i; break } }
 
-	if at < 0 { return false }
+	if at < 0 do return false
 	k := sh.kept.data[at]
 	collections.unordered_remove(&sh.kept, at)
 	memory.free_string(k.path, context.allocator)
@@ -149,7 +148,7 @@ joint_restore_frame :: proc(n: ^Navigable) -> bool {
 	id        := cur >= 0 ?joint_entry_at(sh, list, cur, n.id): 0
 	if id == 0 { id = session_current_id(&n.session) }
 	e := session_find(&n.session, id)
-	if e == nil { return false }
+	if e == nil do return false
 	commit := Frame_Commit {type = .Traverse, entry = e.id}
 	if e.url == FRAME_SRCDOC_URL {
 		markup, _ := dom.get_attribute(p.doc, n.element, "srcdoc")
@@ -192,7 +191,7 @@ joint_steps_of :: proc(sh: ^Session_History, top: u64) -> int {
 @(private = "file")
 joint_positions :: proc(sh: ^Session_History) -> (list: []Joint_Pos, current: int) {
 	current = -1
-	if sh == nil { return }
+	if sh == nil do return
 	out := collections.array_make(Joint_Pos, sh.entries.count + sh.steps.count, context.temp_allocator)
 
 	for e, i in collections.array_to_slice(&sh.entries) {
@@ -201,9 +200,9 @@ joint_positions :: proc(sh: ^Session_History) -> (list: []Joint_Pos, current: in
 		k := 0 // (its steps so far, gone or not: frame_at counts them all)
 
 		for s, j in collections.array_to_slice(&sh.steps) {
-			if s.top != e.id { continue }
+			if s.top != e.id do continue
 			k += 1
-			if !joint_nav_counts(sh, s.nav) { continue }
+			if !joint_nav_counts(sh, s.nav) do continue
 			collections.array_append(&out, Joint_Pos {top = i, step = j})
 			if e == sh.current && k <= sh.frame_at { current = out.count - 1 }
 		}
@@ -218,9 +217,9 @@ joint_entry_at :: proc(sh: ^Session_History, list: []Joint_Pos, at: int, nav: u6
 	last, first_from: u64
 
 	for pos, i in list {
-		if pos.step < 0 || sh.steps.data[pos.step].nav != nav { continue }
+		if pos.step < 0 || sh.steps.data[pos.step].nav != nav do continue
 		if first_from == 0 { first_from = sh.steps.data[pos.step].from }
-		if i > at { break }
+		if i > at do break
 		last = sh.steps.data[pos.step].entry
 	}
 
@@ -246,7 +245,7 @@ joint_view :: proc(sh: ^Session_History) -> (tops: []^History_Entry, current: in
 // The steps of the current entry ahead of the current position go, with the entries they made in their frames' sessions (a
 // push makes another future).
 joint_drop_ahead :: proc(sh: ^Session_History) {
-	if sh.current == nil || sh.steps.count == 0 { return }
+	if sh.current == nil || sh.steps.count == 0 do return
 	cur := sh.current.id
 	k   := 0
 
@@ -289,9 +288,9 @@ joint_compact :: proc(sh: ^Session_History) {
 	outer: for i := sh.kept.count - 1; i >= 0; i -= 1 {
 		k := &sh.kept.data[i]
 
-		for s in collections.array_to_slice(&sh.steps) { if s.nav == k.nav { continue outer } }
+		for s in collections.array_to_slice(&sh.steps) { if s.nav == k.nav do continue outer }
 
-		if joint_holds_kept(sh, &k.session) { continue }
+		if joint_holds_kept(sh, &k.session) do continue
 		kept_frame_destroy(k)
 		collections.unordered_remove(&sh.kept, i)
 	}
@@ -301,20 +300,20 @@ joint_compact :: proc(sh: ^Session_History) {
 joint_pushed :: proc(p: ^Page, from: u64) {
 	n   := frame_navigable_of(p)
 	cur := session_current(p.web.session)
-	if n == nil || from == 0 || cur == nil || cur.id == from { return }
+	if n == nil || from == 0 || cur == nil || cur.id == from do return
 	joint_note_push(n, cur.id, from)
 }
 
 // Frame `n` made entry `entry` current, leaving `from`: the positions ahead of the current one go, then the step is the next.
 joint_note_push :: proc(n: ^Navigable, entry, from: u64) {
-	if n == nil || n.parent == nil || n.parent.closed { return }
+	if n == nil || n.parent == nil || n.parent.closed do return
 	top := page_top(n.parent)
 	sh  := joint_session(top)
-	if sh == nil || sh.current == nil { return }
+	if sh == nil || sh.current == nil do return
 	joint_drop_ahead(sh)
 	if session_cut_ahead(sh) { post_page_task(top, proc(pg: ^Page, _: rawptr) { if pg != nil { navigation_sync(pg) } }, nil) }
 	joint_compact(sh)
-	collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = n.id, entry = entry, from = from})
+	collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = n.id, .entry, .from})
 	sh.frame_at += 1
 	sh.serial   += 1
 	notify_history_changed(top)
@@ -324,16 +323,16 @@ joint_note_push :: proc(n: ^Navigable, entry, from: u64) {
 // way `e` lies in that session; false when the line has none.
 joint_delta_to :: proc(p: ^Page, e: ^History_Entry) -> (int, bool) {
 	own, ok := session_delta_of(p.web.session, e)
-	if !ok || own == 0 { return 0, ok }
+	if !ok || own == 0 do return 0, ok
 	sh        := joint_session(p)
 	list, cur := joint_positions(sh)
-	if cur < 0 { return 0, false }
+	if cur < 0 do return 0, false
 	n   := frame_navigable_of(p)
 	dir := own < 0 ? - 1: 1
 
 	for at := cur + dir; at >= 0 && at < len(list); at += dir {
 		shown := n != nil ?joint_entry_at(sh, list, at, n.id): sh.entries.data[list[at].top].id
-		if shown == e.id { return at - cur, true }
+		if shown == e.id do return at - cur, true
 	}
 
 	return 0, false
@@ -355,11 +354,11 @@ Joint_Shown :: struct { nav, entry: u64 }
 @(private = "file")
 joint_plan :: proc(p: ^Page, delta: int) -> (plan: Joint_Plan, ok: bool) {
 	top := page_top(p)
-	if top.closed || top.web == nil || delta == 0 { return }
+	if top.closed || top.web == nil || delta == 0 do return
 	sh        := top.web.session
 	list, cur := joint_positions(sh)
 	at        := cur + delta
-	if cur < 0 || at < 0 || at >= len(list) { return }
+	if cur < 0 || at < 0 || at >= len(list) do return
 	plan.top, plan.target = top, sh.entries.data[list[at].top]
 	if list[at].step >= 0 {
 		for s, j in collections.array_to_slice(&sh.steps) { if s.top == plan.target.id && j <= list[at].step { plan.applied += 1 } }
@@ -367,10 +366,10 @@ joint_plan :: proc(p: ^Page, delta: int) -> (plan: Joint_Plan, ok: bool) {
 	plan.shown = collections.array_make(Joint_Shown, len(list), context.temp_allocator)
 
 	outer: for pos in list {
-		if pos.step < 0 { continue }
+		if pos.step < 0 do continue
 		nav := sh.steps.data[pos.step].nav
 
-		for x in collections.array_to_slice(&plan.shown) { if x.nav == nav { continue outer } }
+		for x in collections.array_to_slice(&plan.shown) { if x.nav == nav do continue outer }
 
 		collections.array_append(&plan.shown, Joint_Shown {nav, joint_entry_at(sh, list, at, nav)})
 	}
@@ -382,7 +381,7 @@ joint_plan :: proc(p: ^Page, delta: int) -> (plan: Joint_Plan, ok: bool) {
 // own steps move its navigable and its descendants).
 @(private = "file")
 joint_plan_allowed :: proc(p: ^Page, plan: ^Joint_Plan) -> bool {
-	if !page_sandbox(p).active { return true }
+	if !page_sandbox(p).active do return true
 	if plan.target != plan.top.web.session.current && navigation_allowed(p, page_navigable(plan.top)) != "" { return false }
 
 	for x in collections.array_to_slice(&plan.shown) {
@@ -405,7 +404,7 @@ joint_traverse_allowed :: proc(p: ^Page, delta: int) -> bool {
 // navigate).
 joint_traverse :: proc(p: ^Page, delta: int, user: bool = false) -> (Joint_Move, ^History_Entry) {
 	plan, ok := joint_plan(p, delta)
-	if !ok || !user && !joint_plan_allowed(p, &plan) { return .None, nil }
+	if !ok || !user && !joint_plan_allowed(p, &plan) do return .None, nil
 	top := plan.top
 	sh  := top.web.session
 	if plan.target != sh.current && plan.target.doc != top.web.id {
@@ -430,16 +429,16 @@ joint_traverse :: proc(p: ^Page, delta: int, user: bool = false) -> (Joint_Move,
 // what they show there (they showed what they had when it was left).
 joint_show_position :: proc(p: ^Page) {
 	sh := joint_session(p)
-	if sh == nil { return }
+	if sh == nil do return
 	list, cur := joint_positions(sh)
-	if cur < 0 { return }
+	if cur < 0 do return
 	navs := collections.array_make(u64, len(list), context.temp_allocator)
 
 	outer: for pos in list {
-		if pos.step < 0 { continue }
+		if pos.step < 0 do continue
 		nav := sh.steps.data[pos.step].nav
 
-		for x in collections.array_to_slice(&navs) { if x == nav { continue outer } }
+		for x in collections.array_to_slice(&navs) { if x == nav do continue outer }
 
 		collections.array_append(&navs, nav)
 	}
@@ -451,11 +450,11 @@ joint_show_position :: proc(p: ^Page) {
 @(private = "file")
 joint_show :: proc(nav, entry: u64) {
 	n := navigable_by_id(nav)
-	if n == nil || n.page == nil || entry == 0 { return }
+	if n == nil || n.page == nil || entry == 0 do return
 	e := session_find(&n.session, entry)
-	if e == nil || e == session_current(&n.session) { return }
+	if e == nil || e == session_current(&n.session) do return
 	href := (strings.clone(e.url, context.temp_allocator) or_else "")
-	if history_traverse_to(n.page, e, user = false) != .Other_Document { return }
+	if history_traverse_to(n.page, e, user = false) != .Other_Document do return
 	if n = navigable_by_id(nav); n == nil { return }
-	frame_navigate(n, href, commit = Frame_Commit {type = .Traverse, entry = entry})
+	frame_navigate(n, href, commit = Frame_Commit {type = .Traverse, .entry})
 }

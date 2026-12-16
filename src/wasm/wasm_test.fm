@@ -82,7 +82,7 @@ t_reenter :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap 
 	f      := frame(env, caller)
 	argv   := [1]u32 {u32(a[1].i32)}
 	r: i32  = -1
-	if call_indirect(f.inst, u32(a[0].i32), argv[:]) == .Ok { r = i32(argv[0]) + 1000 }
+	if call_indirect(f.inst, u32(a[0].i32), argv) == .Ok { r = i32(argv[0]) + 1000 }
 	a[0]     = {}
 	a[0].i32 = r
 	return nil
@@ -160,7 +160,7 @@ setup :: proc(t: ^testing.T, cache_dir: string = "", tweak: proc(rs: ^Runtime_Se
 	rs.features.memory64 = true
 	if tweak != nil { tweak(&rs) }
 	configure(rs)
-	testing.expect(t, register(T_IMPORTS[:]), "register")
+	testing.expect(t, register(T_IMPORTS), "register")
 	testing.expect(t, runtime_init(), "runtime_init")
 }
 
@@ -197,7 +197,7 @@ libm_pow_preserves_signed_zero_and_infinity :: proc(t: ^testing.T) {
 calls_and_host_functions :: proc(t: ^testing.T) {
 	setup(t)
 	inst := make_instance(t, wat(t, MODULE))
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	r, res := call_i32(inst, "add", 40, 2)
 	testing.expectf(t, res == .Ok && r == 42, "add -> {} {}", r, (proc "contextless" (_v: Call_Result) -> string { #partial switch _v { case .Ok: return "Ok"; case .No_Such_Export: return "No_Such_Export"; case .Trapped: return "Trapped"; case .Instance_Dead: return "Instance_Dead"; }; return "" })(res))
@@ -217,7 +217,7 @@ calls_and_host_functions :: proc(t: ^testing.T) {
 	b    := f64(0.25)
 	bb   := transmute(u64) b
 	cells = {u32(u64(x)), u32(u64(x) >> 32), u32(bb), u32(bb >> 32)}
-	res   = call_raw(inst, "mix", cells[:])
+	res   = call_raw(inst, "mix", cells)
 	got  := transmute(f64)(u64(cells[0]) | u64(cells[1]) << 32)
 	testing.expectf(t, res == .Ok && got == f64(x) + 0.25 + 0.5 + 3, "mixed types -> {} ({})", got, (proc "contextless" (_v: Call_Result) -> string { #partial switch _v { case .Ok: return "Ok"; case .No_Such_Export: return "No_Such_Export"; case .Trapped: return "Trapped"; case .Instance_Dead: return "Instance_Dead"; }; return "" })(res))
 
@@ -236,11 +236,11 @@ calls_and_host_functions :: proc(t: ^testing.T) {
 address_checks :: proc(t: ^testing.T) {
 	setup(t)
 	inst := make_instance(t, wat(t, MODULE))
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	size  := i32(65536)
 	cases := [7][2]i32 {{size - 4, 4}, {size - 4, 5}, {size, 0}, {size, 1}, {16, -1}, {-1, 1}, {-1, 0}}
-	want  := [7]bool {true, false, true, false, false, false, false}
+	want  := [true, false, true, false, false, false, false]
 
 	for c, i in cases {
 		_, res := call_i32(inst, "sum_at", c[0], c[1])
@@ -262,7 +262,7 @@ address_checks :: proc(t: ^testing.T) {
 memory64 :: proc(t: ^testing.T) {
 	setup(t)
 	inst := make_instance(t, wat(t, MODULE64))
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	testing.expect(t, inst.memory64, "memory 0 is 64-bit")
 	r, res := call_i32(inst, "sum3")
@@ -283,7 +283,7 @@ memory64 :: proc(t: ^testing.T) {
 traps_reentrance_and_imports :: proc(t: ^testing.T) {
 	setup(t)
 	inst := make_instance(t, wat(t, MODULE))
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	_, res := call_i32(inst, "boom")
 	testing.expectf(t, res == .Trapped && strings.contains(inst.last_error, "boom from the host"), "trap from the host: {:q}", inst.last_error)
@@ -302,10 +302,10 @@ traps_reentrance_and_imports :: proc(t: ^testing.T) {
 	_, res = call_i32(inst, "deep", 0)
 	testing.expectf(t, res == .Trapped, "endless recursion traps ({})", inst.last_error)
 	argv := [1]u32 {5}
-	testing.expect_value(t, call_indirect(inst, 1, argv[:]), Call_Result.Ok)
+	testing.expect_value(t, call_indirect(inst, 1, argv), Call_Result.Ok)
 	testing.expect_value(t, argv[0], u32(10))
-	testing.expect_value(t, call_indirect(inst, 0, argv[:]), Call_Result.Trapped)
-	testing.expect_value(t, call_indirect(inst, 99, argv[:]), Call_Result.Trapped)
+	testing.expect_value(t, call_indirect(inst, 0, argv), Call_Result.Trapped)
+	testing.expect_value(t, call_indirect(inst, 99, argv), Call_Result.Trapped)
 	r, res2 = call_i32(inst, "add", 2, 3)
 	testing.expect(t, res2 == .Ok && r == 5, "usable after every trap")
 
@@ -330,15 +330,15 @@ traps_reentrance_and_imports :: proc(t: ^testing.T) {
 @(test)
 registration :: proc(t: ^testing.T) {
 	setup(t)
-	testing.expect(t, register(T_IMPORTS[:]), "registering the same set again is a no-op")
+	testing.expect(t, register(T_IMPORTS), "registering the same set again is a no-op")
 	other := [1]Import {{module = "t", name = "sum", fn = t_mix, params = {.I32, .I32}, results = {.I32}}}
-	testing.expect(t, !register(other[:]), "another function under a registered name is refused")
+	testing.expect(t, !register(other), "another function under a registered name is refused")
 	dup := [2]Import {{module = "u", name = "f", fn = t_mix}, {module = "u", name = "f", fn = t_mix}}
-	testing.expect(t, !register(dup[:]), "a duplicate within a set is refused")
+	testing.expect(t, !register(dup), "a duplicate within a set is refused")
 	_, found := import_realms("u", "f")
 	testing.expect(t, !found, "nothing of a refused set is registered")
 	bad := [1]Import {{module = "u", name = "g", fn = t_mix, params = {.I32}, wide_params = {.I64, .I64}, wide_results = {}}}
-	testing.expect(t, !register(bad[:]), "a memory64 shape of another arity is refused")
+	testing.expect(t, !register(bad), "a memory64 shape of another arity is refused")
 	runtime_destroy()
 }
 
@@ -348,7 +348,7 @@ memory_limit :: proc(t: ^testing.T) {
 	o := options_default()
 	o.max_pages = 10
 	inst       := make_instance(t, wat(t, MODULE), o)
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	r, res := call_i32(inst, "grow", 5)
 	testing.expectf(t, res == .Ok && r == 1, "grow within the limit -> {}", r)
@@ -365,10 +365,10 @@ preemption :: proc(t: ^testing.T) {
 	o := options_default()
 	o.max_call_ms = PREEMPT_CALL_MS
 	inst         := make_instance(t, wat(t, MODULE), o)
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	Probe :: struct { inst: ^Instance, calls: int, refused: bool, slept_ms: f64 }
-	probe := Probe {inst = inst}
+	probe := Probe {.inst}
 	set_preempt_hook(proc(user: rawptr) {
 			p       := (^Probe)(user)
 			p.calls += 1
@@ -619,7 +619,7 @@ read_ahead_from_disk :: proc(t: ^testing.T) {
 
 	setup(t, dir) // the next start
 	Ahead :: struct { image: []byte, read: bool }
-	ahead := Ahead {image = image}
+	ahead := Ahead {.image}
 	th := thread.create_and_start_with_data(rawptr(&ahead), proc(data: rawptr) {
 			a     := (^Ahead)(data)
 			a.read = read_ahead(a.image)
@@ -722,7 +722,7 @@ profiler_preference_reaches_wasmtime :: proc(t: ^testing.T) {
 	defer runtime_destroy()
 	testing.expect_value(t, wt.rs.profiler, Profiler.Vtune)
 	inst := make_instance(t, wat(t, MODULE))
-	if inst == nil { return }
+	if inst == nil do return
 	defer destroy(inst)
 	r, res := call_i32(inst, "add", 40, 2)
 	testing.expectf(t, res == .Ok && r == 42, "a call under the VTune strategy -> {} {}", r, (proc "contextless" (_v: Call_Result) -> string { #partial switch _v { case .Ok: return "Ok"; case .No_Such_Export: return "No_Such_Export"; case .Trapped: return "Trapped"; case .Instance_Dead: return "Instance_Dead"; }; return "" })(res))
@@ -787,7 +787,7 @@ polls :: proc(t: ^testing.T) {
 	for c in ([]struct { image: []byte, polled: bool } { { image, false }, { plain, true } }) {
 		o.polled = c.polled
 		other   := make_instance(t, c.image, o)
-		if other == nil { continue }
+		if other == nil do continue
 		testing.expect(t, !other.wt.polled && other.poll_word == nil, "it stays on the engine with epoch checks")
 		_, res := call_i32(other, "spin")
 		testing.expectf(t, res == .Trapped && strings.contains(other.last_error, "wasm.max_call_ms"), "the epoch ends it ({})", other.last_error)
@@ -829,7 +829,7 @@ shipped_code_is_taken_and_nothing_is_compiled :: proc(t: ^testing.T) {
 @(private = "file")
 run_add :: proc(t: ^testing.T, image: []byte) -> (i32, Call_Result) {
 	inst := make_instance(t, image)
-	if inst == nil { return 0, .Trapped }
+	if inst == nil do return 0, .Trapped
 	defer destroy(inst)
 	return call_i32(inst, "add", 40, 2)
 }
@@ -929,7 +929,7 @@ wt_start_rolls_back_on_import_failure :: proc(t: ^testing.T) {
 	defer runtime_destroy()
 	too_many: [65]Val_Kind
 	bad := [1]Import {{module = "bad", name = "too_many_params", fn = t_user, params = too_many[:]}}
-	testing.expect(t, register(bad[:]), "register accepts the declaration before wt_start links it")
+	testing.expect(t, register(bad), "register accepts the declaration before wt_start links it")
 	configure(runtime_settings_default())
 	testing.expect(t, !runtime_init(), "wt_start fails when define_import fails")
 	testing.expect(t, wt.engine == nil && wt.polled_engine == nil && wt.linker == nil && wt.polled_linker == nil && wt.ticker == nil, "partial engine state was rolled back")
@@ -1152,7 +1152,7 @@ cache_acquire_deduplicates_concurrent_compiles :: proc(t: ^testing.T) {
 		go:    b32,
 		ok:    i32,
 	}
-	sh := Shared {image = image}
+	sh := Shared {.image}
 	threads: [WORKERS]^thread.Thread
 
 	for i in 0..<WORKERS {
@@ -1181,7 +1181,7 @@ cache_acquire_deduplicates_concurrent_compiles :: proc(t: ^testing.T) {
 	intrinsics.atomic_store(&sh.go, true)
 
 	for th in threads {
-		if th == nil { continue }
+		if th == nil do continue
 		thread.join(th)
 		thread.destroy(th)
 	}

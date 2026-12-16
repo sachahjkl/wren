@@ -6,7 +6,6 @@ base64 :: #import "std:encoding/base"
 #import "wb:fetch"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The neutral stand-ins a blocked request can be answered with (`$redirect=noop.js`, `$redirect=1x1.gif`...). Scripts
 // are small stand-ins written for this browser: they define the global objects pages expect from the real thing
@@ -106,7 +105,7 @@ resource_find :: proc(name_in: string, dest: fetch.Destination) -> (res: Resourc
 	name = resource_alias(name)
 
 	for &s in STAND_INS {
-		if s.name != name { continue }
+		if s.name != name do continue
 		return resource_bytes(&s, dest), true
 	}
 
@@ -184,7 +183,7 @@ make_png :: proc(w, h: int) -> []byte {
 		collections.append_slice(&z, []byte {final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
 		collections.append_slice(&z, rest[:n])
 		rest = rest[n:]
-		if final == 1 { break }
+		if final == 1 do break
 	}
 
 	a := hash.adler32(raw)

@@ -6,7 +6,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-fmt :: #import "std:format"
 
 @(private = "file") FIXTURE :: "/site/remote/fixture.htm"
 @(private = "file") WINDOW_W :: 1000
@@ -18,14 +17,14 @@ fmt :: #import "std:format"
 @(private = "file") LINE_PX :: "browser.scroll.key_line_px"
 // A place of the box in a capture of it; how far from its middle the page is still white.
 @(private = "file") INSIDE_THE_BOX :: 10
-@(private = "file") OUTSIDE_THE_BOX := [2]int {300, 150}
+@(private = "file") OUTSIDE_THE_BOX := [300, 150]
 // How far a colour may be from what is asked of it (a capture is the render's own, with no scale in between).
 @(private = "file") TOLERANCE :: 8
 @(private = "file") RED := e2e.Color {255, 0, 0, 255}
 @(private = "file") WHITE := e2e.Color {255, 255, 255, 255}
 
 near :: proc(a, b: e2e.Color, tolerance := TOLERANCE) -> bool {
-	for i in 0..<3 { if abs(int(a[i]) - int(b[i])) > tolerance { return false } }
+	for i in 0..<3 { if abs(int(a[i]) - int(b[i])) > tolerance do return false }
 
 	return true
 }

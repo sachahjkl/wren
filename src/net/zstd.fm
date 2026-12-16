@@ -106,11 +106,11 @@ content_encoding_is_zstd :: proc(header_block: string) -> bool {
 		}
 		line   = strings.trim_right(line, "\r")
 		colon := strings.index_byte(line, ':')
-		if colon <= 0 { continue }
+		if colon <= 0 do continue
 		name := strings.trim_space(line[:colon])
-		if !base.ascii_equal_fold(name, "content-encoding") { continue }
+		if !base.ascii_equal_fold(name, "content-encoding") do continue
 		val := strings.trim_space(line[colon + 1:])
-		if found || !base.ascii_equal_fold(val, "zstd") { return false }
+		if found || !base.ascii_equal_fold(val, "zstd") do return false
 		found = true
 	}
 
@@ -150,8 +150,8 @@ strip_content_encoding_headers :: proc(header_block: string, allocator: Allocato
 // Decompresses a Zstandard HTTP response body into `allocator`, refusing any output larger than `max_bytes` (when > 0).
 // An empty input decodes to an empty body (204, 304, HEAD), matching `native/net/src/decode.rs`.
 decode_zstd_body :: proc(raw: []u8, max_bytes: int, allocator: Allocator = context.allocator) -> (out: []u8, err: Zstd_Decode_Error) {
-	if len(raw) == 0 { return nil, .None }
-	if max_bytes > 0 && len(raw) > max_bytes { return nil, .Too_Large }
+	if len(raw) == 0 do return nil, .None
+	if max_bytes > 0 && len(raw) > max_bytes do return nil, .Too_Large
 
 	alloc_limit := max(int)
 	if max_bytes > 0 {
@@ -171,8 +171,8 @@ decode_zstd_body :: proc(raw: []u8, max_bytes: int, allocator: Allocator = conte
 
 	decoded, zerr := zstd.decompress(raw, bounded_alloc)
 	if zerr != .None {
-		if bounded.exceeded { return nil, .Too_Large }
-		if zerr == .Out_Of_Memory { return nil, .Out_Of_Memory }
+		if bounded.exceeded do return nil, .Too_Large
+		if zerr == .Out_Of_Memory do return nil, .Out_Of_Memory
 		return nil, .Malformed
 	}
 	if max_bytes > 0 && len(decoded) > max_bytes {
@@ -196,7 +196,7 @@ header_block_has_name :: proc(header_block, target: string) -> bool {
 		}
 		line   = strings.trim_right(line, "\r")
 		colon := strings.index_byte(line, ':')
-		if colon <= 0 { continue }
+		if colon <= 0 do continue
 		if base.ascii_equal_fold(strings.trim_space(line[:colon]), target) { return true }
 	}
 

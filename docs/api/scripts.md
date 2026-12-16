@@ -58,7 +58,7 @@ for a document that does not accept it now (a custom element constructor, a pars
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_writeMarkup :: proc(c: ^Call, markup: string) -> Api_Error`
+Host: `api_host_document_write_markup :: proc(c: ^Call, markup: string) -> Api_Error`
 
 ### `Document_openStream`
 
@@ -72,7 +72,7 @@ its export wj_document_opening). Invalid_State when the document cannot be opene
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_openStream :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_document_open_stream :: proc(c: ^Call) -> Api_Error`
 
 ### `Document_closeStream`
 
@@ -84,7 +84,7 @@ document.close(): the parser of a document.open() finishes (DOMContentLoaded, th
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_closeStream :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_document_close_stream :: proc(c: ^Call) -> Api_Error`
 
 ### `HTMLScriptElement_forceAsync`
 
@@ -95,7 +95,7 @@ bool HTMLScriptElement_forceAsync(u64 element)
 The "force async" flag of a script element (set when a script creates it: dynamic scripts are async unless
 their async attribute is set to false).
 
-Host: `HTMLScriptElement_forceAsync :: proc(c: ^Call, element: u64) -> bool`
+Host: `api_host_html_script_element_force_async :: proc(c: ^Call, element: u64) -> bool`
 
 ### `HTMLScriptElement_setForceAsync`
 
@@ -105,7 +105,7 @@ void HTMLScriptElement_setForceAsync(u64 element, bool value)
 
 script.async = value: the attribute is set or removed by the caller, this clears the flag.
 
-Host: `HTMLScriptElement_setForceAsync :: proc(c: ^Call, element: u64, value: bool)`
+Host: `api_host_html_script_element_set_force_async :: proc(c: ^Call, element: u64, value: bool)`
 
 ### `Script_allowInline`
 
@@ -116,7 +116,7 @@ bool Script_allowInline(u64 element, InlineScriptKind kind, usvstring source)
 May this inline code run (Content-Security-Policy: 'unsafe-inline', nonces, hashes)? A refusal is reported as a
 violation. `element` is the element it comes from (0 for a javascript: URL).
 
-Host: `Script_allowInline :: proc(c: ^Call, element: u64, kind: Api_InlineScriptKind, source: string) -> bool`
+Host: `api_host_script_allow_inline :: proc(c: ^Call, element: u64, kind: Api_InlineScriptKind, source: string) -> bool`
 
 ### `Script_allowEval`
 
@@ -126,7 +126,7 @@ bool Script_allowEval(usvstring source)
 
 May eval() / new Function / setTimeout(string) compile this ('unsafe-eval')? A refusal is reported.
 
-Host: `Script_allowEval :: proc(c: ^Call, source: string) -> bool`
+Host: `api_host_script_allow_eval :: proc(c: ^Call, source: string) -> bool`
 
 ### `Script_javascriptResult`
 
@@ -136,7 +136,7 @@ void Script_javascriptResult(usvstring html)
 
 The result of a javascript: URL that was a string: it becomes the document (HTML "navigate to a javascript: URL").
 
-Host: `Script_javascriptResult :: proc(c: ^Call, html: string)`
+Host: `api_host_script_javascript_result :: proc(c: ^Call, html: string)`
 
 ### `Script_baseName`
 
@@ -147,7 +147,7 @@ string Script_baseName()
 The URL naming code that has no script of its own in stack traces and as the base of import() (handlers,
 timer strings): the document's (the worker's script in a worker).
 
-Host: `Script_baseName :: proc(c: ^Call) -> string`
+Host: `api_host_script_base_name :: proc(c: ^Call) -> string`
 
 ### `Module_resolve`
 
@@ -160,7 +160,7 @@ graph, given as a URL already): import maps, then URL parsing. Type: a bare spec
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Module_resolve :: proc(c: ^Call, specifier: string, base: string) -> (string, Api_Error)`
+Host: `api_host_module_resolve :: proc(c: ^Call, specifier: string, base: string) -> (string, Api_Error)`
 
 ### `Module_source`
 
@@ -172,7 +172,7 @@ The source of a module of the page's module map. Not_Found when the browser does
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Module_source :: proc(c: ^Call, url: string) -> (string, Api_Error)`
+Host: `api_host_module_source :: proc(c: ^Call, url: string) -> (string, Api_Error)`
 
 ### `Module_request`
 
@@ -184,7 +184,7 @@ The module at `module_url` imports `specifier`: resolved and fetched if new (par
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Api_ModuleType) -> Api_Error`
+Host: `api_host_module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Api_ModuleType) -> Api_Error`
 
 ### `Module_import`
 
@@ -197,7 +197,7 @@ wj_module_import_done(id, ...) from a task of its own. Type: the specifier canno
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Module_import :: proc(c: ^Call, id: i32, specifier: string, base: string, type: Api_ModuleType) -> Api_Error`
+Host: `api_host_module_import :: proc(c: ^Call, id: i32, specifier: string, base: string, type: Api_ModuleType) -> Api_Error`
 
 ### `Engine_queueRejectionCheck`
 
@@ -207,7 +207,7 @@ void Engine_queueRejectionCheck()
 
 Unhandled promise rejections are waiting: run the engine's wj_notify_rejections in a task of its own.
 
-Host: `Engine_queueRejectionCheck :: proc(c: ^Call)`
+Host: `api_host_engine_queue_rejection_check :: proc(c: ^Call)`
 
 ### `Worker_createScript`
 
@@ -220,7 +220,7 @@ an invalid URL, Not_Allowed when the browser refuses (the console says why).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_createScript :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType) -> (u64, Api_Error)`
+Host: `api_host_worker_create_script :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType) -> (u64, Api_Error)`
 
 ### `Worker_postSerialized`
 
@@ -232,7 +232,7 @@ worker.postMessage(message): the message as structured serialization bytes (nati
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_postSerialized :: proc(c: ^Call, worker: u64, data: []u8) -> Api_Error`
+Host: `api_host_worker_post_serialized :: proc(c: ^Call, worker: u64, data: []u8) -> Api_Error`
 
 ### `DedicatedWorkerGlobalScope_postSerialized`
 
@@ -244,7 +244,7 @@ postMessage(message) in a JavaScript worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DedicatedWorkerGlobalScope_postSerialized :: proc(c: ^Call, data: []u8) -> Api_Error`
+Host: `api_host_dedicated_worker_global_scope_post_serialized :: proc(c: ^Call, data: []u8) -> Api_Error`
 
 ### `WorkerGlobalScope_importScript`
 
@@ -259,7 +259,7 @@ module worker (importScripts is a classic worker's).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WorkerGlobalScope_importScript :: proc(c: ^Call, url: string) -> (string, Api_Error)`
+Host: `api_host_worker_global_scope_import_script :: proc(c: ^Call, url: string) -> (string, Api_Error)`
 
 ### `WorkerGlobalScope_isModule`
 
@@ -269,7 +269,7 @@ bool WorkerGlobalScope_isModule()
 
 Whether the calling worker's script is a module ({type: "module"}).
 
-Host: `WorkerGlobalScope_isModule :: proc(c: ^Call) -> bool`
+Host: `api_host_worker_global_scope_is_module :: proc(c: ^Call) -> bool`
 
 ### `SharedWorker_connect`
 
@@ -284,7 +284,7 @@ Not_Allowed when the browser refuses (shared workers disabled, too many: the con
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SharedWorker_connect :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -> (u64, Api_Error)`
+Host: `api_host_shared_worker_connect :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -> (u64, Api_Error)`
 
 ### `Worker_createScriptBytes`
 
@@ -297,7 +297,7 @@ URL stands for (blob: URLs live in the realm that made them, the browser cannot 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_createScriptBytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, script: []u8) -> (u64, Api_Error)`
+Host: `api_host_worker_create_script_bytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, script: []u8) -> (u64, Api_Error)`
 
 ### `Worker_pendingError`
 
@@ -308,7 +308,7 @@ string Worker_pendingError()
 While wj_worker_error_to_global runs: the worker's uncaught error that its Worker object's error event did not
 cancel, "message TAB filename" (HTML: it is reported in the owner's global, window.onerror).
 
-Host: `Worker_pendingError :: proc(c: ^Call) -> string`
+Host: `api_host_worker_pending_error :: proc(c: ^Call) -> string`
 
 ### `SharedWorker_connectBytes`
 
@@ -318,7 +318,7 @@ u64 SharedWorker_connectBytes(usvstring url, usvstring name, WorkerType type, bo
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SharedWorker_connectBytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -> (u64, Api_Error)`
+Host: `api_host_shared_worker_connect_bytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -> (u64, Api_Error)`
 
 ### `SharedWorker_portEnd`
 
@@ -328,7 +328,7 @@ u64 SharedWorker_portEnd(u64 worker)
 
 The port end of the SharedWorker's port, given once (the caller binds it with Port_bind); 0 afterwards.
 
-Host: `SharedWorker_portEnd :: proc(c: ^Call, worker: u64) -> u64`
+Host: `api_host_shared_worker_port_end :: proc(c: ^Call, worker: u64) -> u64`
 
 ### `SharedWorkerGlobalScope_takeConnection`
 
@@ -338,5 +338,5 @@ u64 SharedWorkerGlobalScope_takeConnection()
 
 The end of the port of the next connect event of the calling shared worker (0: none waits).
 
-Host: `SharedWorkerGlobalScope_takeConnection :: proc(c: ^Call) -> u64`
+Host: `api_host_shared_worker_global_scope_take_connection :: proc(c: ^Call) -> u64`
 

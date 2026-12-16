@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What the host package provides to the generated code (see src/page/api_host.odin for the browser's):
 //   Call :: struct { ..., message: string }                         the context of one call; `message` details an error
@@ -29,11 +28,21 @@ Host_Config :: struct {
 	call_export:  string,
 	invoke_ctx:   string,
 	collection:   string, // import prefix of the packages of host types ("wb:")
+	procedure_prefix: string, // prefix for mixed-case names in the Formula host
+}
+
+@(private)
+host_procedure_name :: proc(cfg: Host_Config, name: string) -> string {
+	if cfg.procedure_prefix == "" do return name
+
+	snake := ext_snake(name, context.temp_allocator)
+	if snake == name do return name
+	return strings.concatenate([]string {cfg.procedure_prefix, snake}, context.temp_allocator) or_else ""
 }
 
 @(private)
 slice_has :: proc(list: []string, s: string) -> bool {
-	for x in list { if x == s { return true } }
+	for x in list { if x == s do return true }
 
 	return false
 }
@@ -67,7 +76,7 @@ host_type_single :: proc(t: Type) -> string {
 	case .String, .Usv_String: return "string"
 	case .Bytes: return "[]u8"
 	case .Handle:
-		if t.seq { return "u64" }
+		if t.seq do return "u64"
 		if h := handle_checker(t.decl); h != nil { return (strings.concatenate([]string { PREFIX, h.name }, context.temp_allocator) or_else "") }
 		return "u64"
 	case .Enum, .Flags, .Struct: return (strings.concatenate([]string {PREFIX, t.decl.name}, context.temp_allocator) or_else "")
@@ -87,14 +96,14 @@ host_param_type :: proc(p: Param) -> string {
 
 // The type an implementation returns for the result (handles are plain u64).
 host_result_type :: proc(t: Type) -> string {
-	if t.kind == .Handle { return "u64" }
+	if t.kind == .Handle do return "u64"
 	return host_type_name(t)
 }
 
 // The prototype the host must implement, e.g. "URL_get :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent) -> (string, Api_Error)".
 host_prototype :: proc(cfg: Host_Config, d: ^Decl) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{} :: proc(c: ^{}", d.host_name, cfg.call_type)
+	fmt.write(&b, "{} :: proc(c: ^{}", host_procedure_name(cfg, d.host_name), cfg.call_type)
 
 	for p in d.params { fmt.write(&b, ", {}: {}", p.name, host_param_type(p)) }
 
@@ -270,7 +279,7 @@ emit_host :: proc(api: ^Api, cfg: Host_Config) -> string {
 	pkgs := collections.array_make(string, 0, context.temp_allocator)
 
 	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; d := _me0.value;
-		if d.kind != .Handle || d.host_type == "" { continue }
+		if d.kind != .Handle || d.host_type == "" do continue
 		if dot := strings.index_byte(d.host_type, '.'); dot > 0 && !slice_has(collections.to_slice(&pkgs), d.host_type[:dot]) { collections.append(&pkgs, d.host_type[:dot]) }
 	}
 
@@ -278,15 +287,6 @@ emit_host :: proc(api: ^Api, cfg: Host_Config) -> string {
 
 	for pk in collections.to_slice(&pkgs) { wl(&o, "#import \"{}{}\"", cfg.collection, pk) }
 
-	need_os := need_fmt
-	if !need_os {
-		for d in collections.to_slice(&api.functions) {
-			for p in d.params { if p.type.kind == .Usv_String { need_os = true; break } }
-
-			if need_os { break }
-		}
-	}
-	if need_os { wl(&o, "#import \"std:os\"") }
 	wl(&o, "")
 	wl(&o, "_ :: intrinsics")
 	wl(&o, "_ :: runtime")
@@ -325,9 +325,9 @@ emit_host :: proc(api: ^Api, cfg: Host_Config) -> string {
 				wl(&o, "}")
 				wl(&o, "")
 			case .Handle:
-				if d.lookup == "" { continue }
+				if d.lookup == "" do continue
 				write_doc(&o, d.doc, "")
-				wl(&o, "// A live {}: its handle and what {} found.", d.name, d.lookup)
+				wl(&o, "// A live {}: its handle and what {} found.", d.name, host_procedure_name(cfg, d.lookup))
 				wl(&o, "{}{} :: struct {{", PREFIX, d.name)
 				wl(&o, "\thandle: u64,")
 				wl(&o, "\tdata:   ^{},", d.host_type)
@@ -410,7 +410,7 @@ emit_compact_import_table :: proc(api: ^Api, o: ^Out) {
 			off := strings.builder_len(&names_buf)
 			strings.builder_write_string(&names_buf, name)
 			strings.builder_write_byte(&names_buf, 0)
-			collections.append(&entries, Entry {fn = fn, name_off = off, mod_i = mi, realms = realms, sig_i = si})
+			collections.append(&entries, Entry {.fn, name_off = off, mod_i = mi, .realms, sig_i = si})
 		}
 	}
 
@@ -516,7 +516,7 @@ emit_unroute_stmt :: proc(cfg: Host_Config, o: ^Out, indent: string, c_expr: str
 }
 
 @(private)
-emit_host_helpers :: proc(api: ^Api, cfg: Host_Config, u: ^Host_Usage, o: ^Out) {
+emit_host_helpers :: proc(_: ^Api, cfg: Host_Config, u: ^Host_Usage, o: ^Out) {
 	if u.enter {
 		if lenient_available {
 			wl(o, "@(private = \"file\")")
@@ -768,7 +768,7 @@ emit_host_helpers :: proc(api: ^Api, cfg: Host_Config, u: ^Host_Usage, o: ^Out) 
 			if cfg.route != "" { wl(o, "\t{}(&t.c, raw)", cfg.route) }
 			wl(o, "\tr := {}{}{{handle = raw}}", PREFIX, h.name)
 			wl(o, "\tif !opt || raw != 0 {{")
-			wl(o, "\t\tr.data = {}(&t.c, raw)", h.lookup)
+			wl(o, "\t\tr.data = {}(&t.c, raw)", host_procedure_name(cfg, h.lookup))
 			wl(o, "\t\tif r.data == nil {{ return {{}}, _fail_handle(t, arg, kind) }}")
 			wl(o, "\t}")
 			wl(o, "\treturn r, true")
@@ -923,10 +923,10 @@ emit_host_helpers :: proc(api: ^Api, cfg: Host_Config, u: ^Host_Usage, o: ^Out) 
 		wl(o, "")
 	}
 
-	ret_types := [7]string {"u8", "i32", "u32", "i64", "u64", "f32", "f64"}
+	ret_types := ["u8", "i32", "u32", "i64", "u64", "f32", "f64"]
 
 	for rt in ret_types {
-		if !(collections.get(&u.end_ret, rt) or_else {}) { continue }
+		if !(collections.get(&u.end_ret, rt) or_else {}) do continue
 		wl(o, "@(private = \"file\")")
 		wl(o, "_end_ret_{} :: #force_no_inline proc(t: ^_Tramp, rs: [^]u8, v: {}, err: {}Error) -> wasm.Trap {{", rt, rt, PREFIX)
 		wl(o, "\tapi_end(&t.c)")
@@ -998,7 +998,7 @@ cell_count :: proc(t: Type) -> int {
 
 @(private)
 plain_type :: proc(t: Type) -> string {
-	if t.kind == .Handle || t.kind == .Promise { return "u64" }
+	if t.kind == .Handle || t.kind == .Promise do return "u64"
 	return host_type_name(t)
 }
 
@@ -1129,12 +1129,12 @@ digest_desc :: proc(d: ^Decl) -> string {
 
 @(private)
 trampoline_needs_ok :: proc(d: ^Decl) -> bool {
-	if d.abi.out_string || d.abi.ret_ptr { return true }
+	if d.abi.out_string || d.abi.ret_ptr do return true
 
 	for p in d.params {
 		t := p.type
 		if t.seq || t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes { return true }
-		if t.kind == .Handle && handle_checker(t.decl) != nil { return true }
+		if t.kind == .Handle && handle_checker(t.decl) != nil do return true
 	}
 
 	return false
@@ -1217,7 +1217,7 @@ emit_trampoline :: proc(cfg: Host_Config, o: ^Out, d: ^Decl, id: u32) {
 		s         := slots[i]
 		name      := fmt.temp("_p{}", i)
 		in_memory := t.seq || t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes
-		if in_memory != (pass == 0) { continue }
+		if in_memory != (pass == 0) do continue
 		switch {
 		case t.seq:
 			wl(o, "\t{} := ([^]{})(_s{})[:_n{}]", name, host_type_single(Type {kind = t.kind, decl = t.decl, seq = true}), i, i)
@@ -1303,10 +1303,10 @@ emit_trampoline :: proc(cfg: Host_Config, o: ^Out, d: ^Decl, id: u32) {
 
 	r := host_result_type(d.result)
 	switch {
-	case r == "" && !d.raises: wl(o, "\t{}({})", d.host_name, strings.to_string(&args))
-	case r == "": wl(o, "\t_err := {}({})", d.host_name, strings.to_string(&args))
-	case d.raises: wl(o, "\t_r, _err := {}({})", d.host_name, strings.to_string(&args))
-	case: wl(o, "\t_r := {}({})", d.host_name, strings.to_string(&args))
+	case r == "" && !d.raises: wl(o, "\t{}({})", host_procedure_name(cfg, d.host_name), strings.to_string(&args))
+	case r == "": wl(o, "\t_err := {}({})", host_procedure_name(cfg, d.host_name), strings.to_string(&args))
+	case d.raises: wl(o, "\t_r, _err := {}({})", host_procedure_name(cfg, d.host_name), strings.to_string(&args))
+	case: wl(o, "\t_r := {}({})", host_procedure_name(cfg, d.host_name), strings.to_string(&args))
 	}
 
 	switch {

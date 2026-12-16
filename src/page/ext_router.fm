@@ -24,7 +24,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Where an answer goes: a page realm's promise, or a background's call (its version and call id).
 Ext_Target :: struct {
@@ -152,7 +151,7 @@ ext_context_by_id :: proc(id: u64) -> ^Ext_Context {
 @(private)
 ext_context_new :: proc(ext: string, kind: Ext_Kind, page: u64, u: string) -> ^Ext_Context {
 	c := (memory.new(Ext_Context, context.allocator) or_else nil)
-	c^ = {id = ext_next_id(), ext = (strings.clone(ext, context.allocator) or_else ""), kind = kind, page = page, url = (strings.clone(u, context.allocator) or_else "")}
+	c^ = {id = ext_next_id(), ext = (strings.clone(ext, context.allocator) or_else ""), .kind, .page, url = (strings.clone(u, context.allocator) or_else "")}
 	collections.map_set(&ext_router().contexts, c.id, c)
 	return c
 }
@@ -192,7 +191,7 @@ ext_top_page :: proc(p: ^Page) -> ^Page {
 
 	for {
 		n := frame_navigable_of(q)
-		if n == nil || n.parent == nil { return q }
+		if n == nil || n.parent == nil do return q
 		q = n.parent
 	}
 }
@@ -207,9 +206,9 @@ ext_frame_id :: proc(p: ^Page) -> i64 {
 ext_page_context_open :: proc(p: ^Page) -> ^Ext_Realm {
 	reg := ext_registry()
 	o   := p.env.origin
-	if o.opaque { return nil }
+	if o.opaque do return nil
 	e := extensions.registry_running(reg, o.scheme, o.host)
-	if e == nil { return nil }
+	if e == nil do return nil
 	r := ext_router()
 	if r.loop == nil { r.loop = p.loop }
 	kind := Ext_Kind.Tab
@@ -233,7 +232,7 @@ ext_limits :: proc(reg: ^extensions.Registry) -> Ext_Limits {
 ext_page_context_close :: proc(id: u64) {
 	r     := ext_router()
 	c, ok := collections.map_get(&r.contexts, id)
-	if !ok { return }
+	if !ok do return
 	ext_context_detach(c)
 	collections.map_remove(&r.contexts, id)
 	ext_context_free(c)
@@ -281,19 +280,19 @@ ext_context_detach :: proc(c: ^Ext_Context) {
 ext_answer :: proc(to: Ext_Target, text: string) {
 	if to.version != 0 {
 		b := ext_bg_by_version(to.version) // ext_background.odin
-		if b == nil { return }
+		if b == nil do return
 		ext_bg_answer(b, to.call, text)
 		return
 	}
 	p := page_by_id(to.page)
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	promise_resolve(p, to.promise, 0, text)
 }
 
 // Whether `c` takes `event`: it listens, or it is a background whose script never ran (its listeners are not known yet).
 @(private)
 ext_listens :: proc(c: ^Ext_Context, event: string) -> bool {
-	if (collections.map_get(&c.listening, event) or_else {}) { return true }
+	if (collections.map_get(&c.listening, event) or_else {}) do return true
 	if c.kind == .Background {
 		if b := (collections.map_get(&ext_router().backgrounds, c.ext) or_else {}); b != nil && !b.ever_ran { return true }
 	}
@@ -307,13 +306,13 @@ ext_deliver :: proc(c: ^Ext_Context, text: string) -> bool {
 		return b != nil && ext_bg_event(b, text)
 	}
 	p := page_by_id(c.page)
-	if p == nil || p.closed { return false }
+	if p == nil || p.closed do return false
 	if c.kind == .Content {
 		for w in collections.array_to_slice(&p.worlds) { if x := w.x; x != nil && x.ctx_id == c.id { return ext_realm_push(p, x, text) } }
 
 		return false
 	}
-	if p.ext == nil { return false }
+	if p.ext == nil do return false
 	return ext_realm_push(p, p.ext, text)
 }
 
@@ -350,7 +349,7 @@ ext_sender_json :: proc(c: ^Ext_Context) -> string {
 	reg := ext_registry()
 	if e := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext); e != nil {
 		for t in ext_tabs_list() {
-			if t.page != c.top_page { continue }
+			if t.page != c.top_page do continue
 			strings.builder_write_string(&b, `,"tab":`)
 			ext_tab_json_of(&b, reg, e, t)
 			break
@@ -372,7 +371,7 @@ ext_call_from_page :: proc(context_id: u64, method, args: string, to: Ext_Target
 
 ext_listen :: proc(context_id: u64, event: string, on: bool) {
 	c := ext_context_by_id(context_id)
-	if c == nil { return }
+	if c == nil do return
 	if on {
 		if !collections.map_has(&c.listening, event) { collections.map_set(&c.listening, (strings.clone(event, context.allocator) or_else ""), true) }
 	} else if collections.map_has(&c.listening, event) {
@@ -388,7 +387,7 @@ ext_send_message :: proc(from: ^Ext_Context, message: string, to: Ext_Target) {
 	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 
 	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
-		if c.ext != from.ext || c.id == from.id || c.kind == .Content { continue }
+		if c.ext != from.ext || c.id == from.id || c.kind == .Content do continue
 		if ext_listens(c, "runtime.onMessage") { collections.array_append(&targets, c) }
 	}
 
@@ -403,18 +402,18 @@ ext_tab_targets :: proc(from: ^Ext_Context, tab, frame: i64, document: string, e
 
 	for t in ext_tabs_list() { if t.id == tab { top = t.page; break } }
 
-	if top == 0 { return false }
+	if top == 0 do return false
 	reg := ext_registry()
 	e   := extensions.registry_running(reg, extensions.SCHEME_CHROME, from.ext)
-	if e == nil { return true }
+	if e == nil do return true
 
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
-		if c.ext != from.ext || c.kind != .Content || c.top_page != top { continue }
-		if frame >= 0 && c.frame != frame { continue }
-		if document != "" && c.document != document { continue }
+		if c.ext != from.ext || c.kind != .Content || c.top_page != top do continue
+		if frame >= 0 && c.frame != frame do continue
+		if document != "" && c.document != document do continue
 		// (a document without a URL of its own is granted through its origin, as its scripts were)
 		href := extensions.url_needs_fallback(c.url) ? (strings.concatenate([]string {c.origin, "/"}, context.temp_allocator) or_else ""): c.url
-		if !extensions.extension_host_allowed(reg, e, href) { continue }
+		if !extensions.extension_host_allowed(reg, e, href) do continue
 		if ext_listens(c, event) { collections.array_append(out, c) }
 	}
 
@@ -453,19 +452,19 @@ ext_send_to :: proc(from: ^Ext_Context, targets: []^Ext_Context, message: string
 // none, the sender gets undefined.
 ext_respond :: proc(context_id: u64, reply: u64, value: string, has: bool) {
 	r := ext_router()
-	if has && ext_exec_respond(context_id, reply, value) { return } // (a scripting.executeScript function's value)
+	if has && ext_exec_respond(context_id, reply, value) do return // (a scripting.executeScript function's value)
 	rep, ok := collections.map_get(&r.replies, reply)
-	if !ok { return }
+	if !ok do return
 	at := -1
 
 	for t, i in collections.array_to_slice(&rep.targets) { if t == context_id { at = i; break } }
 
-	if at < 0 { return } // (not one of its receivers: a forged id answers nothing)
+	if at < 0 do return // (not one of its receivers: a forged id answers nothing)
 	if has {
 		ext_answer(rep.to, value)
 	} else {
 		collections.unordered_remove(&rep.targets, at)
-		if rep.targets.count > 0 { return }
+		if rep.targets.count > 0 do return
 		ext_answer(rep.to, "")
 	}
 	collections.map_remove(&r.replies, reply)
@@ -479,11 +478,11 @@ ext_port_disconnect_json :: proc(port: u64) -> string { return fmt.temp(`{{"t":"
 // runtime.connect: a port from `context_id` to the contexts of its extension that listen to runtime.onConnect.
 ext_connect :: proc(context_id: u64, port: u64, name: string) {
 	from := ext_context_by_id(context_id)
-	if from == nil { return }
+	if from == nil do return
 	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
-		if c.ext != from.ext || c.id == from.id || c.kind == .Content { continue }
+		if c.ext != from.ext || c.id == from.id || c.kind == .Content do continue
 		if ext_listens(c, "runtime.onConnect") { collections.array_append(&targets, c) }
 	}
 
@@ -494,7 +493,7 @@ ext_connect :: proc(context_id: u64, port: u64, name: string) {
 // with none disconnects the port at once, as Chrome does.
 ext_connect_tab :: proc(context_id: u64, port: u64, name: string, tab, frame: i64) {
 	from := ext_context_by_id(context_id)
-	if from == nil { return }
+	if from == nil do return
 	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 	ext_tab_targets(from, tab, frame, "", "runtime.onConnect", &targets)
 	ext_connect_to(from, port, name, collections.array_to_slice(&targets))
@@ -525,7 +524,7 @@ ext_connect_to :: proc(from: ^Ext_Context, port: u64, name: string, targets: []^
 ext_port_post :: proc(context_id: u64, port: u64, message: string) {
 	r      := ext_router()
 	pt, ok := collections.map_get(&r.ports, port)
-	if !ok { return }
+	if !ok do return
 	text := fmt.temp(`{{"t":"port","p":{},"m":{}}}`, port, message)
 	if pt.opener == context_id {
 		for o in collections.array_to_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } }
@@ -534,7 +533,7 @@ ext_port_post :: proc(context_id: u64, port: u64, message: string) {
 
 		for o in collections.array_to_slice(&pt.others) { if o == context_id { mine = true; break } }
 
-		if !mine { return } // (not an end of the port)
+		if !mine do return // (not an end of the port)
 		if c := ext_context_by_id(pt.opener); c != nil { ext_deliver(c, text) }
 	}
 	ext_bg_port_touch(pt.ext)
@@ -543,13 +542,13 @@ ext_port_post :: proc(context_id: u64, port: u64, message: string) {
 ext_port_close :: proc(context_id: u64, port: u64) {
 	r      := ext_router()
 	pt, ok := collections.map_get(&r.ports, port)
-	if !ok { return }
+	if !ok do return
 	if pt.opener != context_id {
 		mine := false
 
 		for o in collections.array_to_slice(&pt.others) { if o == context_id { mine = true; break } }
 
-		if !mine { return }
+		if !mine do return
 	}
 	ext_port_end_gone(port, context_id)
 }
@@ -560,12 +559,12 @@ ext_port_close :: proc(context_id: u64, port: u64) {
 ext_port_end_gone :: proc(port: u64, gone: u64) {
 	r      := ext_router()
 	pt, ok := collections.map_get(&r.ports, port)
-	if !ok { return }
+	if !ok do return
 	text := ext_port_disconnect_json(port)
 	if gone != 0 && gone != pt.opener {
 		for o, i in collections.array_to_slice(&pt.others) { if o == gone { collections.unordered_remove(&pt.others, i); break } }
 
-		if pt.others.count > 0 { return }
+		if pt.others.count > 0 do return
 	}
 	if gone != pt.opener { if c := ext_context_by_id(pt.opener); c != nil { ext_deliver(c, text) } }
 	if gone == pt.opener { for o in collections.array_to_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } } }
@@ -577,7 +576,7 @@ ext_port_end_gone :: proc(port: u64, gone: u64) {
 
 // Whether a port of `ext` is open (the background stays up while one is: ext_background.odin).
 ext_has_open_port :: proc(ext: string) -> bool {
-	for _me0 in ext_router().ports.entries { if _me0.state != .Occupied do continue; pt := _me0.value; if pt.ext == ext { return true } }
+	for _me0 in ext_router().ports.entries { if _me0.state != .Occupied do continue; pt := _me0.value; if pt.ext == ext do return true }
 
 	return false
 }

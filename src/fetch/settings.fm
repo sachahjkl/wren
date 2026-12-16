@@ -5,7 +5,6 @@
 config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Policy knobs of the fetch layer (about:config: `network.*`, `privacy.*`, `security.*`). What the Fetch Standard
 // *requires* (CORS rules, the forbidden header list, cookie semantics) is not configurable; limits, defaults, and the
@@ -82,9 +81,9 @@ STORAGE_PREFS := [1]config.Def {
 }
 
 register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS[:])
-	config.register(p, FILE_PREFS[:])
-	config.register(p, STORAGE_PREFS[:])
+	config.register(p, PREFS)
+	config.register(p, FILE_PREFS)
+	config.register(p, STORAGE_PREFS)
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
@@ -136,7 +135,7 @@ parse_port_list :: proc(text: string) -> []int {
 
 	for part in (strings.split(text, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
-		if t == "" { continue }
+		if t == "" do continue
 		if n, ok := strconv.parse_int(t, 10); ok && n >= 1 && n <= 65535 { collections.append(&out, n) }
 	}
 

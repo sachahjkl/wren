@@ -7,9 +7,8 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
 #import "wb:style"
-#import "std:os"
 
-@(private = "file") DECO_SIZE :: [2]int {900, 700}
+@(private = "file") DECO_SIZE :: [900, 700]
 // Roboto's own underline at 64 px: underlineThickness of its `post` table, 100 of its 2048 units an em.
 @(private = "file") ROBOTO_UNDERLINE_ROWS :: 3
 // The rows of a wave 3 px thick: its thickness and how far it goes each way, and a row of soft edge.
@@ -108,7 +107,7 @@ row_gaps_in :: proc(img: e2e.Image, box: e2e.Rect, hue: Hue = Hue.Red) -> (gaps:
 // A page of `body`, its font ready.
 @(private = "file")
 open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: string = "", prefs: []string = nil, loc := #caller_location) -> ^e2e.Session {
-	s   := e2e.start(t, {pixels = true, size = size, dpi = e2e.DPI_ONE, prefs = prefs}, loc)
+	s   := e2e.start(t, {pixels = true, .size, dpi = e2e.DPI_ONE, .prefs}, loc)
 	dir := e2e.temp_folder(t)
 	e2e.copy_file(fmt.temp("{}/examples/site/fonts/roboto.ttf", e2e.repo_root()), fmt.temp("{}/roboto.ttf", dir))
 	url := e2e.file_page(dir, "deco.html", (strings.concatenate([]string {DECO_STYLE, body}, context.temp_allocator) or_else ""))

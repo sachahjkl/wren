@@ -27,7 +27,6 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The user's own themes, in the profile beside the preferences (prefs_page.Themes_File).
 THEMES_FILE :: "themes.txt"
@@ -157,7 +156,7 @@ app_ui_init :: proc(app: ^App) {
 	w := active_window(app)
 	ui.init(w.ui, &app.fonts, &app.theme)
 	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string {app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else ""): ""
-	prefs_page.themes_file_init(&app.themes_file, themes, ui.THEMES[:])
+	prefs_page.themes_file_init(&app.themes_file, themes, ui.THEMES)
 	w.ui.icon_font      = app.lucide
 	w.ui.menu_icon_font = app.lucide // (the menus' icons are Lucide's: command_icons.odin)
 	views_start(app) // views.odin: the program's views, before a window builds one

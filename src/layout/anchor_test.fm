@@ -400,7 +400,7 @@ visibility_hides_painting :: proc(t: ^testing.T) {
 	painted :: proc(f: ^Fixture, id: string) -> bool {
 		h := dom.find_by_id(f.doc, id)
 
-		for &it in collections.to_slice(&f.l.items) { if it.node == h { return true } }
+		for &it in collections.to_slice(&f.l.items) { if it.node == h do return true }
 
 		return false
 	}

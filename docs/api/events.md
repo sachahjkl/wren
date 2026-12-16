@@ -157,7 +157,7 @@ same (type, callback, user) again returns the existing id.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EventTarget_addEventListener :: proc(c: ^Call, target: u64, type: string, callback: u32, user: i32, options: Api_ListenerOptions) -> (i32, Api_Error)`
+Host: `api_host_event_target_add_event_listener :: proc(c: ^Call, target: u64, type: string, callback: u32, user: i32, options: Api_ListenerOptions) -> (i32, Api_Error)`
 
 ### `EventTarget_removeEventListener`
 
@@ -169,7 +169,7 @@ target.removeEventListener(id). Not_Found when there is no such listener.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EventTarget_removeEventListener :: proc(c: ^Call, target: u64, id: i32) -> Api_Error`
+Host: `api_host_event_target_remove_event_listener :: proc(c: ^Call, target: u64, id: i32) -> Api_Error`
 
 ### `EventTarget_dispatchEvent`
 
@@ -181,7 +181,7 @@ target.dispatchEvent(new Event(type, init)): false when a listener cancelled it.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EventTarget_dispatchEvent :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit) -> (bool, Api_Error)`
+Host: `api_host_event_target_dispatch_event :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit) -> (bool, Api_Error)`
 
 ### `Event_preventDefault`
 
@@ -191,7 +191,7 @@ void Event_preventDefault(Event event)
 
 event.preventDefault() (ignored when the event is not cancelable).
 
-Host: `Event_preventDefault :: proc(c: ^Call, event: Api_Event)`
+Host: `api_host_event_prevent_default :: proc(c: ^Call, event: Api_Event)`
 
 ### `Event_stopPropagation`
 
@@ -201,7 +201,7 @@ void Event_stopPropagation(Event event)
 
 event.stopPropagation()
 
-Host: `Event_stopPropagation :: proc(c: ^Call, event: Api_Event)`
+Host: `api_host_event_stop_propagation :: proc(c: ^Call, event: Api_Event)`
 
 ### `Event_stopImmediatePropagation`
 
@@ -211,7 +211,7 @@ void Event_stopImmediatePropagation(Event event)
 
 event.stopImmediatePropagation()
 
-Host: `Event_stopImmediatePropagation :: proc(c: ^Call, event: Api_Event)`
+Host: `api_host_event_stop_immediate_propagation :: proc(c: ^Call, event: Api_Event)`
 
 ### `Event_target`
 
@@ -221,7 +221,7 @@ EventTarget Event_target(Event event)
 
 event.target
 
-Host: `Event_target :: proc(c: ^Call, event: Api_Event) -> u64`
+Host: `api_host_event_target :: proc(c: ^Call, event: Api_Event) -> u64`
 
 ### `Event_currentTarget`
 
@@ -231,7 +231,7 @@ EventTarget Event_currentTarget(Event event)
 
 event.currentTarget
 
-Host: `Event_currentTarget :: proc(c: ^Call, event: Api_Event) -> u64`
+Host: `api_host_event_current_target :: proc(c: ^Call, event: Api_Event) -> u64`
 
 ### `Event_type`
 
@@ -241,7 +241,7 @@ string Event_type(Event event)
 
 event.type
 
-Host: `Event_type :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_event_type :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `Event_defaultPrevented`
 
@@ -251,7 +251,7 @@ bool Event_defaultPrevented(Event event)
 
 event.defaultPrevented
 
-Host: `Event_defaultPrevented :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_default_prevented :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `Event_data`
 
@@ -261,7 +261,7 @@ string Event_data(Event event)
 
 The main string payload of a non-UI event: MessageEvent.data, InputEvent.data, ErrorEvent.message...
 
-Host: `Event_data :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_event_data :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `Event_text`
 
@@ -271,7 +271,7 @@ string Event_text(Event event)
 
 The second string payload: CloseEvent.reason, InputEvent.inputType, MessageEvent.lastEventId, the reason of an abort...
 
-Host: `Event_text :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_event_text :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `Event_code`
 
@@ -281,7 +281,7 @@ i64 Event_code(Event event)
 
 The numeric payload: CloseEvent.code, an abort reason's code, the number of buffers of a message...
 
-Host: `Event_code :: proc(c: ^Call, event: Api_Event) -> i64`
+Host: `api_host_event_code :: proc(c: ^Call, event: Api_Event) -> i64`
 
 ### `Event_object`
 
@@ -291,7 +291,7 @@ EventTarget Event_object(Event event)
 
 The object payload: a buffer, SubmitEvent.submitter, FocusEvent.relatedTarget, FormDataEvent.formData...
 
-Host: `Event_object :: proc(c: ^Call, event: Api_Event) -> u64`
+Host: `api_host_event_object :: proc(c: ^Call, event: Api_Event) -> u64`
 
 ### `MouseEvent_clientX`
 
@@ -301,7 +301,7 @@ f64 MouseEvent_clientX(Event event)
 
 MouseEvent.clientX
 
-Host: `MouseEvent_clientX :: proc(c: ^Call, event: Api_Event) -> f64`
+Host: `api_host_mouse_event_client_x :: proc(c: ^Call, event: Api_Event) -> f64`
 
 ### `MouseEvent_clientY`
 
@@ -311,7 +311,7 @@ f64 MouseEvent_clientY(Event event)
 
 MouseEvent.clientY
 
-Host: `MouseEvent_clientY :: proc(c: ^Call, event: Api_Event) -> f64`
+Host: `api_host_mouse_event_client_y :: proc(c: ^Call, event: Api_Event) -> f64`
 
 ### `MouseEvent_button`
 
@@ -321,7 +321,7 @@ i32 MouseEvent_button(Event event)
 
 MouseEvent.button
 
-Host: `MouseEvent_button :: proc(c: ^Call, event: Api_Event) -> i32`
+Host: `api_host_mouse_event_button :: proc(c: ^Call, event: Api_Event) -> i32`
 
 ### `KeyboardEvent_keyCode`
 
@@ -331,7 +331,7 @@ i32 KeyboardEvent_keyCode(Event event)
 
 KeyboardEvent.keyCode
 
-Host: `KeyboardEvent_keyCode :: proc(c: ^Call, event: Api_Event) -> i32`
+Host: `api_host_keyboard_event_key_code :: proc(c: ^Call, event: Api_Event) -> i32`
 
 ### `TouchEvent_count`
 
@@ -341,7 +341,7 @@ i32 TouchEvent_count(Event event, TouchListKind list)
 
 The number of touches in a list of a TouchEvent the browser dispatches (0 for another event).
 
-Host: `TouchEvent_count :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> i32`
+Host: `api_host_touch_event_count :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> i32`
 
 ### `TouchEvent_touch`
 
@@ -353,7 +353,7 @@ A touch of that list (Invalid_Argument past its end).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TouchEvent_touch :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind, index: i32) -> (Api_TouchPoint, Api_Error)`
+Host: `api_host_touch_event_touch :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind, index: i32) -> (Api_TouchPoint, Api_Error)`
 
 ### `PointerCapture_set`
 
@@ -366,7 +366,7 @@ that is not connected. The capture takes effect at the pointer's next event (got
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PointerCapture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error`
+Host: `api_host_pointer_capture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error`
 
 ### `PointerCapture_release`
 
@@ -378,7 +378,7 @@ Element.releasePointerCapture(pointerId): Not_Found for a pointer that is not ac
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PointerCapture_release :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error`
+Host: `api_host_pointer_capture_release :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error`
 
 ### `PointerCapture_has`
 
@@ -388,7 +388,7 @@ bool PointerCapture_has(Element element, i32 pointer_id)
 
 Element.hasPointerCapture(pointerId)
 
-Host: `PointerCapture_has :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> bool`
+Host: `api_host_pointer_capture_has :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> bool`
 
 ### `PointerEvent_coalescedCount`
 
@@ -398,7 +398,7 @@ i32 PointerEvent_coalescedCount(Event event)
 
 The number of coalesced pointer samples carried by a dispatched pointermove / pointerrawupdate (0 when none were recorded).
 
-Host: `PointerEvent_coalescedCount :: proc(c: ^Call, event: Api_Event) -> i32`
+Host: `api_host_pointer_event_coalesced_count :: proc(c: ^Call, event: Api_Event) -> i32`
 
 ### `PointerEvent_coalescedAt`
 
@@ -410,7 +410,7 @@ One coalesced pointer sample of that event (Invalid_Argument past its end).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PointerEvent_coalescedAt :: proc(c: ^Call, event: Api_Event, index: i32) -> (Api_CoalescedPointer, Api_Error)`
+Host: `api_host_pointer_event_coalesced_at :: proc(c: ^Call, event: Api_Event, index: i32) -> (Api_CoalescedPointer, Api_Error)`
 
 ### `Event_uiData`
 
@@ -420,7 +420,7 @@ UiEventData Event_uiData(Event event)
 
 The details of a UI event being dispatched.
 
-Host: `Event_uiData :: proc(c: ^Call, event: Api_Event) -> Api_UiEventData`
+Host: `api_host_event_ui_data :: proc(c: ^Call, event: Api_Event) -> Api_UiEventData`
 
 ### `UiEvent_key`
 
@@ -430,7 +430,7 @@ string UiEvent_key(Event event)
 
 KeyboardEvent.key ("Enter", "a"...): "Unidentified" when unknown.
 
-Host: `UiEvent_key :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_ui_event_key :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `UiEvent_code`
 
@@ -440,7 +440,7 @@ string UiEvent_code(Event event)
 
 KeyboardEvent.code ("KeyA", "Enter"...): "" when unknown.
 
-Host: `UiEvent_code :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_ui_event_code :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `EventTarget_dispatchEngineEvent`
 
@@ -454,7 +454,7 @@ listener cancelled it. The event is not trusted (isTrusted is false).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit, engine_id: i64, time_stamp: f64) -> (bool, Api_Error)`
+Host: `api_host_event_target_dispatch_engine_event :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit, engine_id: i64, time_stamp: f64) -> (bool, Api_Error)`
 
 ### `Event_engineId`
 
@@ -464,7 +464,7 @@ i64 Event_engineId(Event event)
 
 The engine's identifier given to EventTarget_dispatchEngineEvent (0 for an event the browser made).
 
-Host: `Event_engineId :: proc(c: ^Call, event: Api_Event) -> i64`
+Host: `api_host_event_engine_id :: proc(c: ^Call, event: Api_Event) -> i64`
 
 ### `Event_interface`
 
@@ -475,7 +475,7 @@ u32 Event_interface(Event event)
 The interface of the wrapper of an event the browser made (MouseEvent, KeyboardEvent...): an index into the
 engine's interface table.
 
-Host: `Event_interface :: proc(c: ^Call, event: Api_Event) -> u32`
+Host: `api_host_event_interface :: proc(c: ^Call, event: Api_Event) -> u32`
 
 ### `Event_isLive`
 
@@ -485,7 +485,7 @@ bool Event_isLive(u64 event)
 
 Whether the event is still being dispatched (its handle is live).
 
-Host: `Event_isLive :: proc(c: ^Call, event: u64) -> bool`
+Host: `api_host_event_is_live :: proc(c: ^Call, event: u64) -> bool`
 
 ### `Event_bubbles`
 
@@ -495,7 +495,7 @@ bool Event_bubbles(Event event)
 
 event.bubbles
 
-Host: `Event_bubbles :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_bubbles :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `Event_cancelable`
 
@@ -505,7 +505,7 @@ bool Event_cancelable(Event event)
 
 event.cancelable
 
-Host: `Event_cancelable :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_cancelable :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `Event_composed`
 
@@ -515,7 +515,7 @@ bool Event_composed(Event event)
 
 event.composed: whether the event crosses shadow boundaries (the browser's UI events, fullscreenchange...).
 
-Host: `Event_composed :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_composed :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `Event_eventPhase`
 
@@ -525,7 +525,7 @@ i32 Event_eventPhase(Event event)
 
 event.eventPhase: 0 none, 1 capturing, 2 at target, 3 bubbling.
 
-Host: `Event_eventPhase :: proc(c: ^Call, event: Api_Event) -> i32`
+Host: `api_host_event_event_phase :: proc(c: ^Call, event: Api_Event) -> i32`
 
 ### `Event_timeStamp`
 
@@ -535,7 +535,7 @@ f64 Event_timeStamp(Event event)
 
 event.timeStamp, on the performance.now() timeline of the page.
 
-Host: `Event_timeStamp :: proc(c: ^Call, event: Api_Event) -> f64`
+Host: `api_host_event_time_stamp :: proc(c: ^Call, event: Api_Event) -> f64`
 
 ### `Event_isTrusted`
 
@@ -545,7 +545,7 @@ bool Event_isTrusted(Event event)
 
 event.isTrusted
 
-Host: `Event_isTrusted :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_is_trusted :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `Event_propagationStopped`
 
@@ -555,7 +555,7 @@ bool Event_propagationStopped(Event event)
 
 Whether stopPropagation was called.
 
-Host: `Event_propagationStopped :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_event_propagation_stopped :: proc(c: ^Call, event: Api_Event) -> bool`
 
 ### `EventTarget_create`
 
@@ -565,7 +565,7 @@ Object EventTarget_create()
 
 new EventTarget(): a host object with nothing but listeners.
 
-Host: `EventTarget_create :: proc(c: ^Call) -> u64`
+Host: `api_host_event_target_create :: proc(c: ^Call) -> u64`
 
 ### `Event_composedPathPacked`
 
@@ -576,7 +576,7 @@ bytes Event_composedPathPacked(Event event)
 event.composedPath() of the event being dispatched: what a listener at the current target may see (closed
 shadow trees it is not in are hidden); 8 bytes per handle, the Window's handle for the Window.
 
-Host: `Event_composedPathPacked :: proc(c: ^Call, event: Api_Event) -> []u8`
+Host: `api_host_event_composed_path_packed :: proc(c: ^Call, event: Api_Event) -> []u8`
 
 ### `EventTarget_lastTarget`
 
@@ -587,7 +587,7 @@ u64 EventTarget_lastTarget()
 The target of the last event dispatched by EventTarget_dispatchEngineEvent once its dispatch ended (0: null, it
 was in a shadow tree).
 
-Host: `EventTarget_lastTarget :: proc(c: ^Call) -> u64`
+Host: `api_host_event_target_last_target :: proc(c: ^Call) -> u64`
 
 ### `EventTarget_lastRelated`
 
@@ -597,7 +597,7 @@ u64 EventTarget_lastRelated()
 
 ... and its relatedTarget (0: null or cleared).
 
-Host: `EventTarget_lastRelated :: proc(c: ^Call) -> u64`
+Host: `api_host_event_target_last_related :: proc(c: ^Call) -> u64`
 
 ### `Event_setNextRelated`
 
@@ -607,7 +607,7 @@ void Event_setNextRelated(u64 related)
 
 The relatedTarget (a node) of the next EventTarget_dispatchEngineEvent: retargeted along its path.
 
-Host: `Event_setNextRelated :: proc(c: ^Call, related: u64)`
+Host: `api_host_event_set_next_related :: proc(c: ^Call, related: u64)`
 
 ### `Event_relatedNow`
 
@@ -617,7 +617,7 @@ u64 Event_relatedNow(Event event)
 
 The relatedTarget of the event being dispatched as the current listener sees it (retargeted; 0: null).
 
-Host: `Event_relatedNow :: proc(c: ^Call, event: Api_Event) -> u64`
+Host: `api_host_event_related_now :: proc(c: ^Call, event: Api_Event) -> u64`
 
 ### `Event_inShadowTreeNow`
 
@@ -628,5 +628,5 @@ bool Event_inShadowTreeNow(u64 event)
 Whether the current listener's node was in a shadow tree when the event's path was built (window.event is then
 left as it was).
 
-Host: `Event_inShadowTreeNow :: proc(c: ^Call, event: u64) -> bool`
+Host: `api_host_event_in_shadow_tree_now :: proc(c: ^Call, event: u64) -> bool`
 

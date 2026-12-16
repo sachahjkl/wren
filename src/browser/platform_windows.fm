@@ -7,7 +7,6 @@ tkbase :: #import "trame:base"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "std:sys/windows"
 #import "std:text/strconv"
 #import "trame:draw"
@@ -56,7 +55,7 @@ comctl32_cmd :: #foreign "system:Comctl32.lib"
 
 app_commands_init :: proc(app: ^App) {
 	hwnd := active_window(app).win.hwnd
-	if hwnd == nil { return }
+	if hwnd == nil do return
 	SetWindowSubclass(hwnd, cmd_subclass, CMD_SUBCLASS_ID, win.DWORD_PTR(uintptr(app))) // (the subclass's data: the App its commands go to)
 	app.native.cmd_hwnd = hwnd
 }
@@ -65,13 +64,13 @@ app_commands_init :: proc(app: ^App) {
 app_commands_attach :: proc(app: ^App, w: ^platform.Window) { if w.hwnd != nil { SetWindowSubclass(win.HWND(w.hwnd), cmd_subclass, CMD_SUBCLASS_ID, win.DWORD_PTR(uintptr(app))) } }
 
 app_commands_destroy :: proc(app: ^App) {
-	if app.native.cmd_hwnd == nil { return }
+	if app.native.cmd_hwnd == nil do return
 	RemoveWindowSubclass(app.native.cmd_hwnd, cmd_subclass, CMD_SUBCLASS_ID)
 	app.native.cmd_hwnd = nil
 }
 
 @(private = "file")
-cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
+cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, _: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
 	context = base.process_context()
 	app    := (^App)(uintptr(ref))
 	c      := Browser_Command.None
@@ -87,7 +86,7 @@ cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 		return 1 // (no WM_APPCOMMAND follows: DefWindowProc is not called)
 	case WM_APPCOMMAND:
 		raw := int(win.HIWORD(u32(lparam)))
-		if raw & FAPPCOMMAND_MOUSE != 0 { break } // (the buttons above)
+		if raw & FAPPCOMMAND_MOUSE != 0 do break // (the buttons above)
 		c = browser_command_of_appcommand(raw & 0x0FFF)
 		if c != .None {
 			host.post(&app.loop, app_command_run, (memory.new_clone(App_Command_Post {app, c}, context.allocator) or_else nil), .Input)
@@ -116,12 +115,12 @@ user32_look :: #foreign "system:User32.lib"
 	GetSysColor :: proc(nIndex: i32) -> windows.DWORD ---
 }
 
-@(private = "file") LOOK_KEYS := [4]string {
+@(private = "file") LOOK_KEYS := [
 	`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, // AppsUseLightTheme
 	`Software\Microsoft\Windows\DWM`, // AccentColor
 	`Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`, // AccentColorMenu
 	`Control Panel\Colors`, // the system colors (Hilight, HilightText)
-}
+]
 
 // The thread that watches the system's colours for the App (App.look_watch).
 Look_Watch :: struct {
@@ -135,7 +134,7 @@ reg_dword :: proc(key, value: string) -> (u32, bool) {
 	v: windows.DWORD
 	size := windows.DWORD(size_of(v))
 	err  := windows.RegGetValueW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(key, context.temp_allocator), tkbase.utf8_to_wstring(value, context.temp_allocator), windows.RRF_RT_REG_DWORD, nil, &v, &size)
-	return u32(v), err == 0
+	return v, err == 0
 }
 
 @(private = "file") RRF_RT_REG_BINARY :: windows.DWORD(0x00000008)
@@ -177,12 +176,12 @@ read_os_appearance :: proc() -> style.Os_Appearance {
 appearance_watch_start :: proc(app: ^App) {
 	app.look_watch.app  = app
 	app.look_watch.stop = windows.CreateEventW(nil, true, false, nil)
-	if app.look_watch.stop == nil { return }
+	if app.look_watch.stop == nil do return
 	app.look_watch.thread = thread.create_and_start_with_data(rawptr(&app.look_watch), look_watch_run)
 }
 
 appearance_watch_stop :: proc(app: ^App) {
-	if app.look_watch.stop == nil { return }
+	if app.look_watch.stop == nil do return
 	windows.SetEvent(app.look_watch.stop)
 	if app.look_watch.thread != nil { thread.join(app.look_watch.thread); thread.destroy(app.look_watch.thread) }
 	windows.CloseHandle(app.look_watch.stop)
@@ -217,11 +216,17 @@ look_watch_run :: proc(data: rawptr) {
 	for {
 		r   := windows.WaitForMultipleObjects(windows.DWORD(handles.count), handles.data, false, windows.INFINITE)
 		idx := int(r - windows.WAIT_OBJECT_0)
-		if idx <= 0 || idx >= handles.count { return } // stop, or a failure
+		if idx <= 0 || idx >= handles.count do return // stop, or a failure
 		k := slot.data[idx]
 		arm(keys[k], events[k + 1]) // notifications are one-shot
 		appearance_post(w.app)
 	}
+}
+
+@(private = "file")
+updates_news :: proc(user: rawptr) {
+	context = base.process_context() // (the updater's thread has the heap's context)
+	host.post(&(^App)(user).loop, proc(data: rawptr) { request_frames((^App)(data), 2) }, user)
 }
 
 // ======== console_launcher_windows section ========
@@ -247,9 +252,9 @@ process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 	if h == nil { return 0, win.GetLastError() == win.ERROR_ACCESS_DENIED }
 	defer win.CloseHandle(h)
 	code: win.DWORD
-	if !win.GetExitCodeProcess(h, &code) || code != 259 { return 0, false } // STILL_ACTIVE
+	if !win.GetExitCodeProcess(h, &code) || code != 259 do return 0, false // STILL_ACTIVE
 	c, e, k, u: win.FILETIME
-	if !win.GetProcessTimes(h, &c, &e, &k, &u) { return 0, true }
+	if !win.GetProcessTimes(h, &c, &e, &k, &u) do return 0, true
 	return u64(c.dwHighDateTime) << 32 | u64(c.dwLowDateTime), true
 }
 
@@ -276,25 +281,25 @@ kernel32 :: #foreign "system:Kernel32.lib"
 // shows it as it is). Temp allocator.
 date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 	v := strings.trim_space(value)
-	if v == "" { return "" }
+	if v == "" do return ""
 	num :: proc(s: string) -> (int, bool) {
-		if len(s) == 0 { return 0, false }
+		if len(s) == 0 do return 0, false
 
-		for c in transmute([]u8) s { if c < '0' || c > '9' { return 0, false } }
+		for c in transmute([]u8) s { if c < '0' || c > '9' do return 0, false }
 
 		return strconv.parse_int(s, 10)
 	}
 	st: win.SYSTEMTIME
 	date_part :: proc(st: ^win.SYSTEMTIME, s: string, with_day: bool) -> bool {
 		parts := (strings.split(s, "-", context.temp_allocator) or_else nil)
-		if len(parts) != (with_day ?3: 2) { return false }
+		if len(parts) != (with_day ?3: 2) do return false
 		y, ok1 := num(parts[0])
 		m, ok2 := num(parts[1])
-		if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 { return false } // (SYSTEMTIME's range)
+		if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 do return false // (SYSTEMTIME's range)
 		st.wYear, st.wMonth, st.wDay = u16(y), u16(m), 1
 		if with_day {
 			d, ok3 := num(parts[2])
-			if !ok3 || d < 1 || d > 31 { return false }
+			if !ok3 || d < 1 || d > 31 do return false
 			st.wDay = u16(d)
 		}
 		return true
@@ -302,36 +307,36 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 
 	time_part :: proc(st: ^win.SYSTEMTIME, s: string) -> bool {
 		hm := (strings.split(s, ":", context.temp_allocator) or_else nil)
-		if len(hm) < 2 || len(hm) > 3 { return false }
+		if len(hm) < 2 || len(hm) > 3 do return false
 		h, ok1 := num(hm[0])
 		m, ok2 := num(hm[1])
-		if !ok1 || !ok2 || h > 23 || m > 59 { return false }
+		if !ok1 || !ok2 || h > 23 || m > 59 do return false
 		st.wHour, st.wMinute = u16(h), u16(m)
 		if len(hm) == 3 {
 			sec := hm[2]
 			if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
 			sv, ok3 := num(sec)
-			if !ok3 || sv > 59 { return false }
+			if !ok3 || sv > 59 do return false
 			st.wSecond = u16(sv)
 		}
 		return true
 	}
 	#partial switch t {
 	case .Date:
-		if !date_part(&st, v, true) { return "" }
+		if !date_part(&st, v, true) do return ""
 		return format_date(&st, DATE_SHORTDATE)
 	case .Month:
-		if !date_part(&st, v, false) { return "" }
+		if !date_part(&st, v, false) do return ""
 		return format_date(&st, DATE_YEARMONTH)
 	case .Time:
-		if !time_part(&st, v) { return "" }
+		if !time_part(&st, v) do return ""
 		return format_time(&st, st.wSecond == 0 ?TIME_NOSECONDS: 0)
 	case .Datetime_Local:
 		i := strings.index_any(v, "T ")
 		if i < 0 || !date_part(&st, v[:i], true) || !time_part(&st, v[i + 1:]) { return "" }
 		d  := format_date(&st, DATE_SHORTDATE)
 		tm := format_time(&st, st.wSecond == 0 ?TIME_NOSECONDS: 0)
-		if d == "" || tm == "" { return "" }
+		if d == "" || tm == "" do return ""
 		return (strings.concatenate([]string {d, " ", tm}, context.temp_allocator) or_else "")
 	}
 	return "" // (week: shown as it is, Windows has no week format)
@@ -376,7 +381,7 @@ winmm :: #foreign "system:winmm.lib"
 mci :: proc(cmd: string) -> (result: string, ok: bool) {
 	buf: [128]u16
 	rc   := mciSendStringW(tkbase.utf8_to_wstring(cmd, context.temp_allocator), win.LPWSTR(raw_data(buf[:])), len(buf), nil)
-	s, _ := tkbase.utf16_to_utf8(buf[:], context.temp_allocator)
+	s, _ := tkbase.utf16_to_utf8(buf, context.temp_allocator)
 	return strings.trim_right(s, "\x00"), rc == 0
 }
 
@@ -460,13 +465,13 @@ system_pick_color :: proc(owner: ^platform.Window, initial: u32) -> (result: u32
 	custom: [16]win.COLORREF
 	hwnd := owner != nil ?owner.hwnd: nil
 	cc   := CHOOSECOLORW {lStructSize = size_of(CHOOSECOLORW), hwndOwner = hwnd, rgbResult = win.COLORREF(initial), lpCustColors = &custom[0], Flags = CC_RGBINIT | CC_FULLOPEN}
-	if ChooseColorW(&cc) { return u32(cc.rgbResult), true }
+	if ChooseColorW(&cc) do return u32(cc.rgbResult), true
 	return 0, false
 }
 
 system_caret_blink_ms :: proc() -> int {
 	sys := GetCaretBlinkTime()
-	if sys == 0xFFFFFFFF { return -1 } // INFINITE: the user turned blinking off
+	if sys == 0xFFFFFFFF do return -1 // INFINITE: the user turned blinking off
 	return int(max(sys, 100))
 }
 
@@ -491,12 +496,12 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 	case len(s) > 2 && strings.has_prefix(s, `\\`) && s[2] != '\\' && s[2] != '/': // \\server\share, \\?\C:\...
 	case s == "~" || strings.has_prefix(s, `~\`) || strings.has_prefix(s, "~/"):
 		home := user_home()
-		if home == "" { return "", false }
+		if home == "" do return "", false
 		s = (strings.concatenate([]string {home, "\\", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
 		return "", false
 	}
-	if strings.contains_any(s, "\x00<>|*\"") { return "", false } // not a path Windows could name (? is the \\?\ prefix)
+	if strings.contains_any(s, "\x00<>|*\"") do return "", false // not a path Windows could name (? is the \\?\ prefix)
 	directory := strings.has_suffix(s, "\\") || strings.has_suffix(s, "/")
 	return fetch.file_url_from_path(s, directory, allocator), true
 }
@@ -505,14 +510,14 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 // `wren.exe page.html`) is taken from the current folder, as other browsers do; anything else is an address.
 command_line_address :: proc(arg: string) -> string {
 	s := strings.trim_space(arg)
-	if s == "" || strings.contains(s, ":") { return s } // a URL, about:, a drive path (local_path_url takes those)
+	if s == "" || strings.contains(s, ":") do return s // a URL, about:, a drive path (local_path_url takes those)
 	ws := tkbase.utf8_to_wstring(s, context.temp_allocator)
-	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES { return s }
+	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES do return s
 	buf: [1024]u16
 	n := win.GetFullPathNameW(ws, u32(len(buf)), win.LPWSTR(raw_data(buf[:])), nil)
-	if n == 0 || int(n) >= len(buf) { return s }
+	if n == 0 || int(n) >= len(buf) do return s
 	full, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
-	if err != nil { return s }
+	if err != nil do return s
 	return fetch.file_url_from_path(full, false, context.temp_allocator)
 }
 
@@ -521,9 +526,9 @@ command_line_address :: proc(arg: string) -> string {
 user_home :: proc() -> string {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.GetEnvironmentVariableW(tkbase.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(buf[:])), u32(len(buf)))
-	if n == 0 || int(n) >= len(buf) { return "" }
+	if n == 0 || int(n) >= len(buf) do return ""
 	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
-	if err != nil { return "" }
+	if err != nil do return ""
 	return strings.trim_right(s, "\\/")
 }
 
@@ -553,7 +558,7 @@ Dropped :: struct { app: ^App, paths: collections.Array(string) }
 
 drop_files_platform_init :: proc(app: ^App) {
 	hwnd := active_window(app).win.hwnd
-	if hwnd == nil { return }
+	if hwnd == nil do return
 	SetWindowSubclass(hwnd, drop_subclass, DROP_SUBCLASS_ID, win.DWORD_PTR(uintptr(app))) // (the subclass's data: the App the files go to)
 	app.native.drop_hwnd = hwnd
 	// an elevated browser still takes drops from Explorer (UIPI lets these three messages through). Only an elevated one: a normal
@@ -562,7 +567,7 @@ drop_files_platform_init :: proc(app: ^App) {
 }
 
 drop_files_platform_destroy :: proc(app: ^App) {
-	if app.native.drop_hwnd == nil { return }
+	if app.native.drop_hwnd == nil do return
 	DragAcceptFiles(app.native.drop_hwnd, false)
 	RemoveWindowSubclass(app.native.drop_hwnd, drop_subclass, DROP_SUBCLASS_ID)
 	app.native.drop_hwnd = nil
@@ -575,7 +580,7 @@ drop_files_platform_apply :: proc(app: ^App) {
 }
 
 @(private = "file")
-drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
+drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, _: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
 	if msg != WM_DROPFILES { return DefSubclassProc(hwnd, msg, wparam, lparam) }
 	context = base.process_context()
 	hdrop  := win.HDROP(wparam)
@@ -585,7 +590,7 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 
 	for i in 0..<count {
 		n := win.DragQueryFileW(hdrop, i, nil, 0)
-		if n == 0 { continue }
+		if n == 0 do continue
 		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
 		buf := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 		got := win.DragQueryFileW(hdrop, i, win.LPWSTR(raw_data(buf)), n + 1)
@@ -615,7 +620,7 @@ drop_open :: proc(data: rawptr) {
 	d := (^Dropped)(data)
 	defer dropped_free(d)
 	app := d.app
-	if !app.dnd.cfg.open_files { return }
+	if !app.dnd.cfg.open_files do return
 	open_dropped_paths(app, collections.to_slice(&d.paths))
 }
 
@@ -695,7 +700,7 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		mem_HeapLock(heaps[i])
 
 		for mem_HeapWalk(heaps[i], &e) {
-			if e.flags & 0x4 == 0 { continue } // PROCESS_HEAP_ENTRY_BUSY
+			if e.flags & 0x4 == 0 do continue // PROCESS_HEAP_ENTRY_BUSY
 			v    := (collections.get(&sizes, e.size) or_else {})
 			v[0] += 1
 			v[1] += i64(e.size)
@@ -719,7 +724,7 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	fmt.write(&b, "total {:.2f} MB in {} sizes\n", f64(total) / 1048576, list.count)
 
 	for g, i in collections.to_slice(&list) {
-		if i >= top { break }
+		if i >= top do break
 		fmt.write(&b, "{} bytes\tx {}\t{:.2f} MB\n", g.size, g.count, f64(g.bytes) / 1048576)
 	}
 
@@ -753,13 +758,13 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 			collections.set(&regions, mbi.alloc_base, r)
 		}
 		next := mbi.base + uintptr(mbi.region_size)
-		if next <= addr { break }
+		if next <= addr do break
 		addr = next
 	}
 
 	mark :: proc(regions: ^collections.Map(uintptr, Region), at: uintptr, kind: Kind, heap: int = 0) {
 		m: Mem_Basic_Info
-		if mem_VirtualQuery(at, &m, size_of(m)) == 0 { return }
+		if mem_VirtualQuery(at, &m, size_of(m)) == 0 do return
 		if r := collections.get_ptr(regions, m.alloc_base); r != nil { r.kind, r.heap = kind, heap }
 	}
 	heaps: [64]win.HANDLE
@@ -779,9 +784,9 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		te := win.THREADENTRY32 {dwSize = size_of(win.THREADENTRY32)}
 
 		for ok := win.Thread32First(snap, &te); ok; ok = win.Thread32Next(snap, &te) {
-			if te.th32OwnerProcessID != win.GetCurrentProcessId() { continue }
+			if te.th32OwnerProcessID != win.GetCurrentProcessId() do continue
 			h := win.OpenThread(MEM_THREAD_QUERY, false, te.th32ThreadID)
-			if h == nil { continue }
+			if h == nil do continue
 			info: Mem_Thread_Info
 			if mem_NtQueryInformationThread(h, 0, &info, size_of(info), nil) == 0 && info.teb != nil {
 				mark(&regions, info.teb.stack_limit, .Stack)
@@ -794,7 +799,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	counts: [Kind]int
 
 	for _me0 in regions.entries { if _me0.state != .Occupied do continue; r := _me0.value;
-		if r.committed == 0 { continue }
+		if r.committed == 0 do continue
 		x := r
 		if x.kind == .Other && x.reserved >= WASM_RESERVE_FROM { x.kind = .Linear }
 		totals[x.kind] += x.committed
@@ -810,15 +815,15 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	fmt.write(&b, "Mapped\t{:.2f} MB\n", f64(mapped) / 1048576)
 
 	for _me1 in images.entries { if _me1.state != .Occupied do continue; base := _me1.key; bytes := _me1.value;
-		if bytes < MEM_IMAGE_SHOWN_FROM { continue }
+		if bytes < MEM_IMAGE_SHOWN_FROM do continue
 		name: [win.MAX_PATH]u16
-		n       := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
-		text, _ := tkbase.utf16_to_utf8(name[:n], context.temp_allocator)
+		length  := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
+		text, _ := tkbase.utf16_to_utf8(name[:length], context.temp_allocator)
 		fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}
 
 	for r, i in collections.to_slice(&list) {
-		if i >= top { break }
+		if i >= top do break
 		fmt.write(&b, "{:x}\t{:.2f} MB committed\t{:.2f} MB reserved\t{} {}\n", r.base, f64(r.committed) / 1048576, f64(r.reserved) / 1048576, int(r.kind), r.heap)
 	}
 
@@ -837,7 +842,7 @@ kernel32_trim :: #foreign "system:Kernel32.lib"
 	@(link_name = "HeapCompact") trim_HeapCompact :: proc(heap: windows.HANDLE, flags: u32) -> uint ---
 }
 
-memory_trim_native :: proc(app: ^App) {
+memory_trim_native :: proc(_: ^App) {
 	heaps: [64]windows.HANDLE
 	n := min(int(trim_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
 
@@ -1545,7 +1550,7 @@ window_native_restore :: proc(w: ^platform.Window) {
 
 // The native window handle a UI Automation client reads (0 for a headless window).
 window_native_handle :: proc(w: ^platform.Window) -> u64 {
-	if w == nil || platform.is_offscreen(w) { return 0 }
+	if w == nil || platform.is_offscreen(w) do return 0
 	return u64(uintptr(w.hwnd))
 }
 
@@ -1566,7 +1571,7 @@ window_native_minimize_no_activate :: proc(w: ^platform.Window) {
 
 // Up with the keyboard when another program hands Wren an address: through the instance's handover (the foreground
 // right it was given).
-window_native_raise_handed :: proc(w: ^platform.Window, token: string) { instance.raise_window(rawptr(w.hwnd)) }
+window_native_raise_handed :: proc(w: ^platform.Window, _: string) { instance.raise_window(rawptr(w.hwnd)) }
 
 // The state a headless window says it is in (window_apply, remote_methods.odin): the Win32 window keeps it in off_state.
 window_emulated_state :: proc(w: ^platform.Window, state: string) {
@@ -1623,7 +1628,7 @@ shell_user_input_pending :: proc() -> bool {
 	QS_RAWINPUT :: 0x0400; QS_TOUCH :: 0x0800; QS_POINTER :: 0x1000
 	status := GetQueueStatus(QS_KEY | QS_MOUSEMOVE | QS_MOUSEBUTTON | QS_POSTMESSAGE | QS_HOTKEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER)
 	if status >> 16 & (QS_KEY | QS_MOUSEMOVE | QS_MOUSEBUTTON | QS_HOTKEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER) != 0 { return true }
-	if status >> 16 & QS_POSTMESSAGE == 0 { return false }
+	if status >> 16 & QS_POSTMESSAGE == 0 do return false
 	// only posted messages wait: other threads' wake-ups, or input posted to the window (an automation driver, a remote
 	// desktop): look through them for keys, pointer and touch
 	WM_KEYFIRST :: 0x0100; WM_KEYLAST :: 0x0109; WM_MOUSEFIRST :: 0x0200; WM_MOUSELAST :: 0x020E
@@ -1632,7 +1637,7 @@ shell_user_input_pending :: proc() -> bool {
 	msg: win.MSG
 
 	for r in ([4][2]u32 { { WM_KEYFIRST, WM_KEYLAST }, { WM_MOUSEFIRST, WM_MOUSELAST }, { WM_TOUCH, WM_TOUCH }, { WM_POINTERFIRST, WM_POINTERLAST } }) {
-		if PeekMessageW(&msg, nil, r[0], r[1], PM_NOREMOVE | PM_NOYIELD) { return true }
+		if PeekMessageW(&msg, nil, r[0], r[1], PM_NOREMOVE | PM_NOYIELD) do return true
 	}
 
 	return false
@@ -1679,7 +1684,7 @@ start_error_has_stderr :: proc() -> bool {
 }
 
 start_error_box :: proc(title, why: string) {
-	if start_error_has_stderr() { return }
+	if start_error_has_stderr() do return
 	win.MessageBoxW(nil, tkbase.utf8_to_wstring(why, context.temp_allocator), tkbase.utf8_to_wstring(title, context.temp_allocator), win.MB_OK | win.MB_ICONERROR)
 }
 
@@ -1693,7 +1698,7 @@ start_error_box :: proc(title, why: string) {
 // moved since the event was made, and each move added its error to the next: the window ran away off the screen.)
 pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 {
 	pt: win.POINT
-	if win.GetCursorPos(&pt) { return { f32(pt.x), f32(pt.y) } }
+	if win.GetCursorPos(&pt) do return { f32(pt.x), f32(pt.y) }
 	return fallback
 }
 
@@ -1706,7 +1711,7 @@ pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 {
 keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) {
 	vx, vy := int(win.GetSystemMetrics(SM_XVIRTUALSCREEN)), int(win.GetSystemMetrics(SM_YVIRTUALSCREEN))
 	vw, vh := int(win.GetSystemMetrics(SM_CXVIRTUALSCREEN)), int(win.GetSystemMetrics(SM_CYVIRTUALSCREEN))
-	if vw <= 0 || vh <= 0 { return x, y }
+	if vw <= 0 || vh <= 0 do return x, y
 	r      := platform.outer_rect(w.win)
 	margin := int(80 * max(w.win.dpi_scale, 0.5))
 	return clamp(x, vx + margin - r[2], vx + vw - margin), clamp(y, vy, vy + vh - margin)
@@ -1727,7 +1732,7 @@ windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 
 @(private = "file")
 slice_has_window :: proc(s: []^Browser_Window, w: ^Browser_Window) -> bool {
-	for x in s { if x == w { return true } }
+	for x in s { if x == w do return true }
 
 	return false
 }
@@ -1739,7 +1744,7 @@ UPDATES_SELF :: true
 // After the first window's interface exists (the installed copy's manifest is written on a task of its State). Nothing is
 // asked before updates_frame finds the copy installed and update.auto on, or before Check now.
 updates_start :: proc(app: ^App) {
-	if IS_DEV_BUILD || APP_VERSION_LABEL != "" { return }
+	#if IS_DEV_BUILD || APP_VERSION_LABEL != "" { return }
 	prefs_page.updates_start(&app.updates, {
 			product = wren_update.PRODUCT, repository = UPDATE_REPOSITORY, version = APP_VERSION,
 			prefs = &app.prefs, install = app.install.prefs != nil ? & app.install: nil, state = active_window(app).ui,
@@ -1755,7 +1760,7 @@ updates_start :: proc(app: ^App) {
 preload_test_warp_dll :: proc() {
 	#if IS_DEV_BUILD {
 		path, ok := os.lookup_env("WREN_TEST_WARP_DLL", context.temp_allocator)
-		if !ok || path == "" { return }
+		if !ok || path == "" do return
 		norm, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
 		_        = win.LoadLibraryW(tkbase.utf8_to_wstring(norm, context.temp_allocator))
 	}

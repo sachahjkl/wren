@@ -25,7 +25,7 @@ sw_shell_focus :: proc(user: rawptr, p: ^page.Page) -> bool {
 	app := (^App)(user)
 
 	for t, i in collections.to_slice(&active_window(app).tabs) {
-		if t.page != page.page_top(p) { continue }
+		if t.page != page.page_top(p) do continue
 		tab_select(app, i)
 		return true
 	}

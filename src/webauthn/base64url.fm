@@ -53,13 +53,13 @@ base64url_decode :: proc(s: string, allocator: Allocator = context.allocator) ->
 
 	for len(t) > 0 && t[len(t) - 1] == '=' { t = t[:len(t) - 1] }
 
-	if len(s) - len(t) > 2 || len(t) % 4 == 1 { return nil, false }
+	if len(s) - len(t) > 2 || len(t) % 4 == 1 do return nil, false
 	n := len(t) / 4 * 3
 	switch len(t) % 4 {
 	case 2: n += 1
 	case 3: n += 2
 	}
-	res, _ := memory.make_slice(byte, int(n), allocator)
+	res, _ := memory.make_slice(byte, n, allocator)
 	acc: u32
 	bits: uint
 	k := 0

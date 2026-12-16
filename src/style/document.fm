@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 Linked_Sheet :: struct {
 	owner: base.Handle, // the <link> element
@@ -16,7 +15,7 @@ Linked_Sheet :: struct {
 @(private)
 is_css_type :: proc(n: ^dom.Node) -> bool {
 	t, ok := attr(n, "type")
-	if !ok { return true }
+	if !ok do return true
 	t = strings.trim_space(t)
 	return t == "" || base.ascii_equal_fold(t, "text/css")
 }
@@ -24,7 +23,7 @@ is_css_type :: proc(n: ^dom.Node) -> bool {
 has_token :: proc(list, token: string) -> bool {
 	rest := list
 
-	for t in token_next(&rest) { if base.ascii_equal_fold(t, token) { return true } }
+	for t in token_next(&rest) { if base.ascii_equal_fold(t, token) do return true }
 
 	return false
 }
@@ -45,7 +44,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 
 	for h := doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(doc, h, doc.root) {
 		n := dom.get(doc, h)
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 		switch n.name {
 		case "style":
 			if _, off := attr(n, "disabled"); !off && is_css_type(n) {
@@ -85,7 +84,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 			found = keep
 		} else {
 			for st in collections.array_to_slice(&styles) {
-				if st.owner != s.owner { continue }
+				if st.owner != s.owner do continue
 				found = true
 				if st.scope == s.scope && st.text == s.sheet.source && st.media == s.media_text { keep = true; break }
 			}

@@ -1,7 +1,6 @@
 #module docsite
 
 #import "std:testing"
-#import "std:os"
 
 // A highlight of a release note is shown whole: its first line and the indented lines that go on with it.
 @(test)

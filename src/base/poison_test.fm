@@ -15,7 +15,7 @@
 
 @(private = "file")
 all_poison :: proc(p: rawptr, size: int) -> bool {
-	for b in ([^]u8)(p)[:size] { if b != POISON_BYTE { return false } }
+	for b in ([^]u8)(p)[:size] { if b != POISON_BYTE do return false }
 
 	return true
 }

@@ -12,7 +12,6 @@
 #import "std:strings"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 Inline_Kind :: enum u8 {
 	Script_Element, // <script> text: script-src-elem, script-src, default-src
@@ -26,7 +25,7 @@ Digest_Proc :: proc(user: rawptr, algo: string, source: string) -> string
 @(private = "file")
 find_directive :: proc(p: ^Policy, names: []string) -> (^Directive, string) {
 	for n in names {
-		for &d in collections.to_slice(&p.directives) { if d.name == n { return &d, n } }
+		for &d in collections.to_slice(&p.directives) { if d.name == n do return &d, n }
 	}
 
 	return nil, ""
@@ -34,16 +33,16 @@ find_directive :: proc(p: ^Policy, names: []string) -> (^Directive, string) {
 
 @(private)
 has_keyword :: proc(d: ^Directive, k: Keyword) -> bool {
-	for s in collections.to_slice(&d.sources) { if s.kind == .Keyword && s.keyword == k { return true } }
+	for s in collections.to_slice(&d.sources) { if s.kind == .Keyword && s.keyword == k do return true }
 
 	return false
 }
 
 @(private = "file")
 nonce_matches :: proc(d: ^Directive, nonce: string) -> bool {
-	if nonce == "" { return false }
+	if nonce == "" do return false
 
-	for s in collections.to_slice(&d.sources) { if s.kind == .Nonce && s.value == nonce { return true } }
+	for s in collections.to_slice(&d.sources) { if s.kind == .Nonce && s.value == nonce do return true }
 
 	return false
 }
@@ -53,7 +52,7 @@ nonce_matches :: proc(d: ^Directive, nonce: string) -> bool {
 same_digest :: proc(a_in, b_in: string) -> bool {
 	// padding may be left out on either side
 	a, b := strings.trim_right(a_in, "="), strings.trim_right(b_in, "=")
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
 	for i in 0..<len(a) {
 		x, y := a[i], b[i]
@@ -61,7 +60,7 @@ same_digest :: proc(a_in, b_in: string) -> bool {
 		if x == '_' { x = '/' }
 		if y == '-' { y = '+' }
 		if y == '_' { y = '/' }
-		if x != y { return false }
+		if x != y do return false
 	}
 
 	return true
@@ -69,12 +68,12 @@ same_digest :: proc(a_in, b_in: string) -> bool {
 
 @(private = "file")
 hash_matches :: proc(d: ^Directive, source: string, digest: Digest_Proc, user: rawptr) -> bool {
-	if digest == nil { return false }
+	if digest == nil do return false
 
 	for s in collections.to_slice(&d.sources) {
-		if s.kind != .Hash { continue }
+		if s.kind != .Hash do continue
 		got := digest(user, s.algo, source)
-		if got != "" && same_digest(got, s.value) { return true }
+		if got != "" && same_digest(got, s.value) do return true
 	}
 
 	return false
@@ -89,7 +88,7 @@ allows_all_inline :: proc(d: ^Directive) -> bool {
 		switch s.kind {
 		case .Nonce, .Hash: return false
 		case .Keyword:
-			if s.keyword == .Strict_Dynamic { return false }
+			if s.keyword == .Strict_Dynamic do return false
 			if s.keyword == .Unsafe_Inline { inline = true }
 		case .Scheme, .Host:
 		}
@@ -104,7 +103,7 @@ check_script_request :: proc(l: ^Policy_List, u: url.URL, self: url.Origin, redi
 
 	for &p in collections.to_slice(&l.policies) {
 		d, name := find_directive(&p, {"script-src-elem", "script-src", "default-src"})
-		if d == nil { continue }
+		if d == nil do continue
 		ok := false
 		if nonce_matches(d, nonce) {
 			ok = true
@@ -114,7 +113,7 @@ check_script_request :: proc(l: ^Policy_List, u: url.URL, self: url.Origin, redi
 		} else {
 			ok = directive_allows(d, self, u, redirected, nonce)
 		}
-		if ok { continue }
+		if ok do continue
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = u.href, enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
@@ -127,21 +126,21 @@ check_inline :: proc(l: ^Policy_List, kind: Inline_Kind, source: string, nonce: 
 	v := Verdict {allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
 
 	for &p in collections.to_slice(&l.policies) {
-		if p.held_by != 0 { continue }
+		if p.held_by != 0 do continue
 		d: ^Directive
 		name: string
 		switch kind {
 		case .Script_Element, .Navigation: d, name = find_directive(&p, {"script-src-elem", "script-src", "default-src"})
 		case .Script_Attribute: d, name = find_directive(&p, {"script-src-attr", "script-src", "default-src"})
 		}
-		if d == nil { continue }
+		if d == nil do continue
 		ok := false
 		switch {
 		case kind == .Script_Element && nonce_matches(d, nonce): ok = true
 		case (kind == .Script_Element || has_keyword(d, .Unsafe_Hashes)) && hash_matches(d, source, digest, user): ok = true
 		case allows_all_inline(d): ok = true
 		}
-		if ok { continue }
+		if ok do continue
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = "inline", enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
@@ -154,7 +153,7 @@ check_wasm_eval :: proc(l: ^Policy_List) -> Verdict {
 	v := Verdict {allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
 
 	for &p in collections.to_slice(&l.policies) {
-		if p.held_by != 0 { continue }
+		if p.held_by != 0 do continue
 		d, name := find_directive(&p, {"script-src", "default-src"})
 		if d == nil || has_keyword(d, .Unsafe_Eval) || has_keyword(d, .Wasm_Unsafe_Eval) { continue }
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = "wasm-eval", enforced = p.disposition == .Enforce})
@@ -169,9 +168,9 @@ check_eval :: proc(l: ^Policy_List) -> Verdict {
 	v := Verdict {allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
 
 	for &p in collections.to_slice(&l.policies) {
-		if p.held_by != 0 { continue }
+		if p.held_by != 0 do continue
 		d, name := find_directive(&p, {"script-src", "default-src"})
-		if d == nil || has_keyword(d, .Unsafe_Eval) { continue }
+		if d == nil || has_keyword(d, .Unsafe_Eval) do continue
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = "eval", enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}

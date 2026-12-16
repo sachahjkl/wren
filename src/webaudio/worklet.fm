@@ -76,7 +76,7 @@ Worklet_Data :: struct {
 worklet_attach :: proc(g: ^Graph, stall_limit: time.Duration) -> ^Worklet {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
-	if g.worklet != nil { return nil }
+	if g.worklet != nil do return nil
 	w, _         := memory.new(Worklet, context.allocator)
 	w.refs        = 2
 	w.rate        = g.rate
@@ -88,7 +88,7 @@ worklet_attach :: proc(g: ^Graph, stall_limit: time.Duration) -> ^Worklet {
 worklet_retain :: proc(w: ^Worklet) { intrinsics.atomic_add(&w.refs, 1) }
 
 worklet_release :: proc(w: ^Worklet) {
-	if w == nil || intrinsics.atomic_sub(&w.refs, 1) != 1 { return }
+	if w == nil || intrinsics.atomic_sub(&w.refs, 1) != 1 do return
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	collections.destroy(&w.layout)
 	collections.destroy(&w.samples)
@@ -102,9 +102,9 @@ worklet_node_create :: proc(g: ^Graph, inputs, outputs, params: int, processor: 
 	graph_guard(g)
 	if g.worklet == nil || inputs < 0 || outputs < 0 || (inputs == 0 && outputs == 0) { return -1 }
 	if inputs > WORKLET_MAX_PORTS || outputs > WORKLET_MAX_PORTS || params < 0 || params > WORKLET_MAX_PARAMS { return -1 }
-	if len(output_channels) != 0 && len(output_channels) != outputs { return -1 }
+	if len(output_channels) != 0 && len(output_channels) != outputs do return -1
 
-	for c in output_channels { if c < 1 || c > MAX_CHANNELS { return -1 } }
+	for c in output_channels { if c < 1 || c > MAX_CHANNELS do return -1 }
 
 	n    := add_node(g, .Worklet, inputs, outputs)
 	d, _ := memory.new(Worklet_Data, context.allocator)
@@ -155,9 +155,9 @@ worklet_silence :: proc(n: ^Node, d: ^Worklet_Data) {
 // The values a param gives the realm: one when it holds for the whole quantum (the specification's size 1).
 @(private = "file")
 worklet_param_length :: proc(p: ^Param) -> int {
-	if !p.varying { return 1 }
+	if !p.varying do return 1
 
-	for v in p.values[1:] { if v != p.values[0] { return RENDER_QUANTUM } }
+	for v in p.values[1:] { if v != p.values[0] do return RENDER_QUANTUM }
 
 	return 1
 }
@@ -196,7 +196,7 @@ worklet_request :: proc(g: ^Graph, n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
 	pos := 0
 
 	for &in_put in n.inputs {
-		if in_put.mix.silent { continue }
+		if in_put.mix.silent do continue
 		count := in_put.mix.channels * RENDER_QUANTUM
 		copy(collections.to_slice(&w.samples)[pos:][:count], in_put.mix.data[:count])
 		pos += count
@@ -213,7 +213,7 @@ worklet_request :: proc(g: ^Graph, n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
 
 // (Graph.mu held) What the node's outputs got from the realm.
 @(private = "file")
-worklet_read_outputs :: proc(n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
+worklet_read_outputs :: proc(n: ^Node, _: ^Worklet_Data, w: ^Worklet) {
 	pos := 0
 
 	for &in_put in n.inputs { if !in_put.mix.silent { pos += in_put.mix.channels * RENDER_QUANTUM } }
@@ -300,9 +300,9 @@ worklet_run :: proc(g: ^Graph, n: ^Node) {
 
 	for {
 		if w.done == number && !w.running { answered = true; break }
-		if w.dead || intrinsics.atomic_load(&g.thread.quit) { break }
+		if w.dead || intrinsics.atomic_load(&g.thread.quit) do break
 		left := limit - time.monotonic_since(start)
-		if left <= 0 { break }
+		if left <= 0 do break
 		sync.cond_wait_with_timeout(&w.cond, &w.mu, left)
 	}
 
@@ -359,7 +359,7 @@ worklet_realm_gone :: proc(w: ^Worklet) {
 // The graph goes: the render thread has stopped, and the realm has no one to answer.
 worklet_graph_gone :: proc(g: ^Graph) {
 	w := g.worklet
-	if w == nil { return }
+	if w == nil do return
 	g.worklet = nil
 	sync.mutex_lock(&w.mu)
 	w.dead = true
@@ -371,7 +371,7 @@ worklet_graph_gone :: proc(g: ^Graph) {
 // Wakes a render thread that waits for the realm, when the context stops.
 worklet_interrupt :: proc(g: ^Graph) {
 	w := g.worklet
-	if w == nil { return }
+	if w == nil do return
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
 	sync.cond_broadcast(&w.cond)
 }
@@ -379,7 +379,7 @@ worklet_interrupt :: proc(g: ^Graph) {
 // (Graph.mu held) A quantum ended: if the realm worked in it, its microtasks run before the next one.
 worklet_quantum_end :: proc(w: ^Worklet) {
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
-	if w.quantum_sent == w.sent { return }
+	if w.quantum_sent == w.sent do return
 	w.quantum_sent = w.sent
 	w.checkpoint   = true
 	if w.wake != nil { w.wake(w.wake_user) }
@@ -402,7 +402,7 @@ worklet_take_checkpoint :: proc(w: ^Worklet) -> bool {
 // The realm takes the waiting request. false: none (a later quantum may have nothing for it).
 worklet_take :: proc(w: ^Worklet) -> bool {
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
-	if !w.pending || w.dead { return false }
+	if !w.pending || w.dead do return false
 	w.pending, w.running = false, true
 	w.taken = w.sent
 	return true
@@ -410,7 +410,7 @@ worklet_take :: proc(w: ^Worklet) -> bool {
 
 // The layout of the request taken, into `out`: the number of values there are (more than len(out): nothing was written).
 worklet_layout :: proc(w: ^Worklet, out: []i32) -> int {
-	if !w.running { return 0 }
+	if !w.running do return 0
 	n := w.layout.count
 	if n <= len(out) { copy(out, collections.to_slice(&w.layout)) }
 	return n
@@ -420,19 +420,19 @@ worklet_frame :: proc(w: ^Worklet) -> i64 { return w.frame }
 
 // The samples of the request taken, from `at` on (in samples): input and params to the realm, outputs from it.
 worklet_read :: proc(w: ^Worklet, at: int, out: []f32) {
-	if !w.running || at < 0 || at + len(out) > w.samples.count { return }
+	if !w.running || at < 0 || at + len(out) > w.samples.count do return
 	copy(out, collections.to_slice(&w.samples)[at:][:len(out)])
 }
 
 worklet_write :: proc(w: ^Worklet, at: int, values: []f32) {
-	if !w.running || at < 0 || at + len(values) > w.samples.count { return }
+	if !w.running || at < 0 || at + len(values) > w.samples.count do return
 	copy(collections.to_slice(&w.samples)[at:][:len(values)], values)
 }
 
 // The answer of the request taken. The render thread reads the buffers from here on.
 worklet_finish :: proc(w: ^Worklet, status: Worklet_Status) {
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
-	if !w.running { return }
+	if !w.running do return
 	w.running = false
 	w.status  = status
 	w.done    = w.taken
@@ -442,7 +442,7 @@ worklet_finish :: proc(w: ^Worklet, status: Worklet_Status) {
 // A processor that left the graph, -1 when none is left to tell.
 worklet_take_dropped :: proc(w: ^Worklet) -> i32 {
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
-	if w.dropped.count == 0 { return -1 }
+	if w.dropped.count == 0 do return -1
 	v, _ := collections.pop(&w.dropped)
 	return v
 }

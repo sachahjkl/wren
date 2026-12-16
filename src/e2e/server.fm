@@ -9,7 +9,6 @@ net :: #import "std:net/address"
 #import "std:testing"
 #import "wb:testserver"
 #import "std:memory"
-#import "std:os"
 fm_socket :: #import "std:net/socket"
 
 Server :: struct {
@@ -47,8 +46,8 @@ open_gate :: proc(s: ^Server, name: string, loc := #caller_location) {
 	buf: [GATE_ANSWER_BYTES]byte
 
 	for {
-		n, received := fm_socket.tcp_read(fm_socket.Tcp_Stream {handle = socket}, buf[:])
-		if n == 0 || received != .None { return } // (HTTP/1.0: the end of the answer is the end of the connection)
+		n, received := fm_socket.tcp_read(fm_socket.Tcp_Stream {handle = socket}, buf)
+		if n == 0 || received != .None do return // (HTTP/1.0: the end of the answer is the end of the connection)
 	}
 }
 @(private = "file") GATE_ANSWER_BYTES :: 1024

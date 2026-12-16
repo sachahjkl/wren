@@ -22,7 +22,7 @@ JSON_Parser :: struct {
 
 @(private = "file")
 jp_peek :: #force_inline proc(p: ^JSON_Parser) -> u16 {
-	if p.pos >= p.n { return 0 }
+	if p.pos >= p.n do return 0
 	return str_at(p.s, p.pos)
 }
 
@@ -63,7 +63,7 @@ digits_of :: proc(ctx: ^_Pkg_Context, v: int) -> string {
 		n     -= 1
 		buf[n] = u8('0' + x % 10)
 		x     /= 10
-		if x == 0 { break }
+		if x == 0 do break
 	}
 
 	return string(buf[n:])
@@ -82,7 +82,7 @@ Parse_Record :: struct {
 
 @(private = "file")
 jp_record :: proc(p: ^JSON_Parser) -> ^Parse_Record {
-	if !p.with_source { return nil }
+	if !p.with_source do return nil
 	return (memory.new(Parse_Record, tmp(p.ctx.rt)) or_else nil)
 }
 
@@ -117,13 +117,13 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 			jp_ws(p)
 			if jp_peek(p) != '"' { return jp_fail(p, "expected property name") }
 			k := jp_string(p)
-			if is_exception(k) { return EXCEPTION }
+			if is_exception(k) do return EXCEPTION
 			jp_ws(p)
-			if jp_peek(p) != ':' { return jp_fail(p, "expected ':'") }
+			if jp_peek(p) != ':' do return jp_fail(p, "expected ':'")
 			p.pos += 1
 			sub   := jp_record(p)
 			v     := jp_value(p, depth + 1, sub)
-			if is_exception(v) { return EXCEPTION }
+			if is_exception(v) do return EXCEPTION
 			a := atom_from_string(rt, as_str(k))
 			if rec != nil { collections.set(&rec.keys, a, sub) }
 			if a == pa(.A___proto__) {
@@ -149,7 +149,7 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 		for {
 			sub := jp_record(p)
 			v   := jp_value(p, depth + 1, sub)
-			if is_exception(v) { return EXCEPTION }
+			if is_exception(v) do return EXCEPTION
 			if rec != nil { collections.append(&rec.elements, sub) }
 			array_push_fast(rt, a, v)
 			jp_ws(p)
@@ -163,11 +163,11 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 	case '"':
 		return jp_string(p)
 	case 't':
-		if jp_lit(p, "true") { return TRUE }
+		if jp_lit(p, "true") do return TRUE
 	case 'f':
-		if jp_lit(p, "false") { return FALSE }
+		if jp_lit(p, "false") do return FALSE
 	case 'n':
-		if jp_lit(p, "null") { return NULL }
+		if jp_lit(p, "null") do return NULL
 	case '-', '0'..='9':
 		return jp_number(p)
 	}
@@ -177,9 +177,9 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 
 @(private = "file")
 jp_lit :: proc(p: ^JSON_Parser, lit: string) -> bool {
-	if p.pos + len(lit) > p.n { return false }
+	if p.pos + len(lit) > p.n do return false
 
-	for i in 0..<len(lit) { if str_at(p.s, p.pos + i) != u16(lit[i]) { return false } }
+	for i in 0..<len(lit) { if str_at(p.s, p.pos + i) != u16(lit[i]) do return false }
 
 	p.pos += len(lit)
 	return true
@@ -240,7 +240,7 @@ jp_string :: proc(p: ^JSON_Parser) -> Value {
 			p.pos += 1
 			return mk_str(v)
 		}
-		if c == '\\' || c < 0x20 { break }
+		if c == '\\' || c < 0x20 do break
 		p.pos += 1
 	}
 
@@ -251,7 +251,7 @@ jp_string :: proc(p: ^JSON_Parser) -> Value {
 		if p.pos >= p.n { sb_destroy(&sb); return jp_fail(p, "unterminated string") }
 		c     := str_at(p.s, p.pos)
 		p.pos += 1
-		if c == '"' { break }
+		if c == '"' do break
 		if c < 0x20 { sb_destroy(&sb); return jp_fail(p, "control character in string") }
 		if c != '\\' { sb_unit(&sb, c); continue }
 		if p.pos >= p.n { sb_destroy(&sb); return jp_fail(p, "bad escape") }
@@ -293,7 +293,7 @@ internalize :: proc(ctx: ^_Pkg_Context, holder: Value, a: Atom, reviver: Value, 
 	rt := ctx.rt
 	if depth > JSON_PARSE_MAX_DEPTH || stack_out(rt) { return throw_range_error(ctx, "JSON.parse: too deeply nested") }
 	val := get(ctx, holder, a)
-	if is_exception(val) { return EXCEPTION }
+	if is_exception(val) do return EXCEPTION
 	// the record of this value, if it is still the parsed one
 	rec: ^Parse_Record
 	if parent != nil {
@@ -306,40 +306,40 @@ internalize :: proc(ctx: ^_Pkg_Context, holder: Value, a: Atom, reviver: Value, 
 	}
 	if val.tag == .object {
 		ia := is_array_value(ctx, val)
-		if ia < 0 { return EXCEPTION }
+		if ia < 0 do return EXCEPTION
 		if ia == 1 {
 			n, ok := length_of_array_like(ctx, val)
-			if !ok { return EXCEPTION }
+			if !ok do return EXCEPTION
 
 			for i in 0..<n {
 				k  := i <= i64(ATOM_MAX_INT) ?atom_from_u32(u32(i)): number_to_atom(ctx, f64(i))
 				ne := internalize(ctx, val, k, reviver, depth + 1, src, rec)
-				if is_exception(ne) { return EXCEPTION }
+				if is_exception(ne) do return EXCEPTION
 				if is_undefined(ne) {
-					if delete_property(ctx, as_obj(val), k) < 0 { return EXCEPTION }
+					if delete_property(ctx, as_obj(val), k) < 0 do return EXCEPTION
 				} else {
-					if create_data_property(ctx, as_obj(val), k, ne, false) < 0 { return EXCEPTION }
+					if create_data_property(ctx, as_obj(val), k, ne, false) < 0 do return EXCEPTION
 				}
 			}
 		} else {
 			keys := collections.array_make(Atom, 8, tmp(rt))
-			if !own_property_keys(ctx, as_obj(val), &keys, { .strings }) { return EXCEPTION }
+			if !own_property_keys(ctx, as_obj(val), &keys, { .strings }) do return EXCEPTION
 			// EnumerableOwnProperties: the key list is fixed before any reviver call
 			n := 0
 
 			for k in collections.to_slice(&keys) {
 				e := own_enumerable(ctx, as_obj(val), k)
-				if e < 0 { return EXCEPTION }
+				if e < 0 do return EXCEPTION
 				if e == 1 { keys.data[n] = k; n += 1 }
 			}
 
 			for k in collections.to_slice(&keys)[:n] {
 				ne := internalize(ctx, val, k, reviver, depth + 1, src, rec)
-				if is_exception(ne) { return EXCEPTION }
+				if is_exception(ne) do return EXCEPTION
 				if is_undefined(ne) {
-					if delete_property(ctx, as_obj(val), k) < 0 { return EXCEPTION }
+					if delete_property(ctx, as_obj(val), k) < 0 do return EXCEPTION
 				} else {
-					if create_data_property(ctx, as_obj(val), k, ne, false) < 0 { return EXCEPTION }
+					if create_data_property(ctx, as_obj(val), k, ne, false) < 0 do return EXCEPTION
 				}
 			}
 		}
@@ -352,20 +352,20 @@ internalize :: proc(ctx: ^_Pkg_Context, holder: Value, a: Atom, reviver: Value, 
 }
 
 @(private = "file")
-json_parse :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+json_parse :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	f := str_flat(rt, s)
 	root(rt, mk_str(f))
 	reviver := arg(args, 1)
-	p       := JSON_Parser {ctx = ctx, s = f, n = int(f.len), with_source = is_callable(reviver)}
+	p       := JSON_Parser {.ctx, s = f, n = int(f.len), with_source = is_callable(reviver)}
 	top     := jp_record(&p)
 	v       := jp_value(&p, 0, top)
-	if is_exception(v) { return EXCEPTION }
+	if is_exception(v) do return EXCEPTION
 	jp_ws(&p)
 	if p.pos < p.n { return jp_fail(&p, "unexpected data after the value") }
-	if !is_callable(reviver) { return v }
+	if !is_callable(reviver) do return v
 	root_obj := new_plain_object(ctx)
 	create_data_property(ctx, root_obj, pa(.A_empty_string), v, false)
 	holder_rec := Parse_Record {value = mk_obj(root_obj), keys = collections.map_make(Atom, ^Parse_Record, 1, tmp(rt))}
@@ -439,26 +439,26 @@ json_property :: proc(w: ^JSON_Writer, holder: Value, key: Atom, val_in: Value) 
 	v   := val_in
 	if v.tag == .object || v.tag == .bigint {
 		tj := get(ctx, v, pa(.A_toJSON))
-		if is_exception(tj) { return -1 }
+		if is_exception(tj) do return -1
 		if is_callable(tj) {
 			v = call(ctx, tj, v, {atom_to_value(rt, key)})
-			if is_exception(v) { return -1 }
+			if is_exception(v) do return -1
 		}
 	}
 	if !is_undefined(w.replacer) {
 		v = call(ctx, w.replacer, holder, {atom_to_value(rt, key), v})
-		if is_exception(v) { return -1 }
+		if is_exception(v) do return -1
 	}
 	if v.tag == .object {
 		o := as_obj(v)
 		#partial switch o.class {
 		case .number:
 			d, ok := to_number(ctx, v)
-			if !ok { return -1 }
+			if !ok do return -1
 			v = mk_number(d)
 		case .string:
 			s := to_str(ctx, v)
-			if s == nil { return -1 }
+			if s == nil do return -1
 			v = mk_str(s)
 		case .boolean, .bigint:
 			v = o.data.(^Prim_Data).v
@@ -492,9 +492,9 @@ json_property :: proc(w: ^JSON_Writer, holder: Value, key: Atom, val_in: Value) 
 		throw_type_error(ctx, "BigInt value can't be serialized in JSON")
 		return -1
 	case .object:
-		if is_callable(v) { return 0 }
+		if is_callable(v) do return 0
 		ia := is_array_value(ctx, v)
-		if ia < 0 { return -1 }
+		if ia < 0 do return -1
 		return ia == 1 ?json_array(w, v): json_object(w, v)
 	}
 	return 0
@@ -519,7 +519,7 @@ json_enter :: proc(w: ^JSON_Writer, o: ^Object) -> bool {
 
 @(private = "file")
 json_newline :: proc(w: ^JSON_Writer) {
-	if w.gap.len == 0 { return }
+	if w.gap.len == 0 do return
 	sb_unit(&w.sb, '\n')
 
 	for c in collections.to_slice(&w.indent) { sb_unit(&w.sb, c) }
@@ -530,7 +530,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 	ctx := w.ctx
 	rt  := ctx.rt
 	o   := as_obj(v)
-	if !json_enter(w, o) { return -1 }
+	if !json_enter(w, o) do return -1
 	defer (collections.pop(&w.stack) or_else {})
 	old_indent := w.indent.count
 	gf         := str_flat(rt, w.gap)
@@ -543,13 +543,13 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 		keys = w.prop_list
 	} else {
 		all := collections.array_make(Atom, 8, tmp(rt))
-		if !own_property_keys(ctx, o, &all, { .strings }) { return -1 }
+		if !own_property_keys(ctx, o, &all, { .strings }) do return -1
 		// EnumerableOwnProperties: fixed before any getter or replacer runs
 		keys = collections.array_make(Atom, all.count, tmp(rt))
 
 		for k in collections.to_slice(&all) {
 			e := own_enumerable(ctx, o, k)
-			if e < 0 { return -1 }
+			if e < 0 do return -1
 			if e == 1 { collections.append(&keys, k) }
 		}
 	}
@@ -558,7 +558,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 
 	for k in collections.to_slice(&keys) {
 		pv := get(ctx, v, k)
-		if is_exception(pv) { return -1 }
+		if is_exception(pv) do return -1
 		mark := w.sb.len
 		if !first { sb_unit(&w.sb, ',') }
 		json_newline(w)
@@ -566,7 +566,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 		sb_unit(&w.sb, ':')
 		if w.gap.len > 0 { sb_unit(&w.sb, ' ') }
 		r := json_property(w, v, k, pv)
-		if r < 0 { return -1 }
+		if r < 0 do return -1
 		if r == 0 {
 			// roll back the key (sb_truncate: the key may have made the builder 16-bit)
 			sb_truncate(&w.sb, mark)
@@ -588,10 +588,10 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 	ctx := w.ctx
 	rt  := ctx.rt
 	o   := as_obj(v)
-	if !json_enter(w, o) { return -1 }
+	if !json_enter(w, o) do return -1
 	defer (collections.pop(&w.stack) or_else {})
 	n, ok := length_of_array_like(ctx, v)
-	if !ok { return -1 }
+	if !ok do return -1
 	old_indent := w.indent.count
 	gf         := str_flat(rt, w.gap)
 
@@ -603,10 +603,10 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 		if i > 0 { sb_unit(&w.sb, ',') }
 		json_newline(w)
 		ev := get_index(ctx, v, i)
-		if is_exception(ev) { return -1 }
+		if is_exception(ev) do return -1
 		k := i <= i64(ATOM_MAX_INT) ?atom_from_u32(u32(i)): number_to_atom(ctx, f64(i))
 		r := json_property(w, v, k, ev)
-		if r < 0 { return -1 }
+		if r < 0 do return -1
 		if r == 0 { sb_ascii(&w.sb, "null") }
 	}
 
@@ -618,7 +618,7 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 
 json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, space: Value) -> Value {
 	rt      := ctx.rt
-	w       := JSON_Writer {ctx = ctx, replacer = UNDEFINED, gap = rt.empty_string}
+	w       := JSON_Writer {.ctx, replacer = UNDEFINED, gap = rt.empty_string}
 	w.sb     = sb_init(rt)
 	w.indent = collections.array_make(u16, 0, tmp(rt))
 	w.stack  = collections.array_make(^Object, 0, tmp(rt))
@@ -626,16 +626,16 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 		w.replacer = replacer
 	} else if replacer.tag == .object {
 		ia := is_array_value(ctx, replacer)
-		if ia < 0 { return EXCEPTION }
+		if ia < 0 do return EXCEPTION
 		if ia == 1 {
 			w.has_list  = true
 			w.prop_list = collections.array_make(Atom, 0, tmp(rt))
 			n, ok      := length_of_array_like(ctx, replacer)
-			if !ok { return EXCEPTION }
+			if !ok do return EXCEPTION
 
 			for i in 0..<n {
 				e := get_index(ctx, replacer, i)
-				if is_exception(e) { return EXCEPTION }
+				if is_exception(e) do return EXCEPTION
 				item: ^JS_String
 				if e.tag == .string {
 					item = as_str(e)
@@ -643,9 +643,9 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 					item = to_str(ctx, e)
 				} else if e.tag == .object && (as_obj(e).class == .string || as_obj(e).class == .number) {
 					item = to_str(ctx, e)
-					if item == nil { return EXCEPTION }
+					if item == nil do return EXCEPTION
 				}
-				if item == nil { continue }
+				if item == nil do continue
 				a   := atom_from_string(rt, item)
 				dup := false
 
@@ -660,11 +660,11 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 		#partial switch as_obj(sp).class {
 		case .number:
 			d, ok := to_number(ctx, sp)
-			if !ok { return EXCEPTION }
+			if !ok do return EXCEPTION
 			sp = mk_number(d)
 		case .string:
 			s := to_str(ctx, sp)
-			if s == nil { return EXCEPTION }
+			if s == nil do return EXCEPTION
 			sp = mk_str(s)
 		}
 	}
@@ -685,7 +685,7 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 }
 
 @(private = "file")
-json_stringify :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+json_stringify :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	return json_stringify_value(ctx, arg(args, 0), arg(args, 1), arg(args, 2))
 }
 
@@ -695,18 +695,18 @@ is_raw_json :: proc(o: ^Object) -> bool {
 }
 
 @(private = "file")
-json_raw :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+json_raw :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	f := str_flat(rt, s)
 	if f.len == 0 { return throw_syntax_error(ctx, "JSON.rawJSON: empty string") }
 	c0, c1 := str_at(f, 0), str_at(f, int(f.len) - 1)
 	bad :: proc(c: u16) -> bool { return c == '\t' || c == '\n' || c == '\r' || c == ' ' }
 	if bad(c0) || bad(c1) { return throw_syntax_error(ctx, "JSON.rawJSON: leading or trailing whitespace") }
-	p := JSON_Parser {ctx = ctx, s = f, n = int(f.len)}
+	p := JSON_Parser {.ctx, s = f, n = int(f.len)}
 	v := jp_value(&p, 0)
-	if is_exception(v) { return EXCEPTION }
+	if is_exception(v) do return EXCEPTION
 	if p.pos < p.n { return jp_fail(&p, "unexpected data after the value") }
 	if v.tag == .object { return throw_syntax_error(ctx, "JSON.rawJSON: only primitive values are allowed") }
 	o := object_new_proto(ctx, nil)
@@ -717,7 +717,7 @@ json_raw :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 }
 
 @(private = "file")
-json_is_raw :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+json_is_raw :: proc(_: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	v := arg(args, 0)
 	return mk_bool(v.tag == .object && is_raw_json(as_obj(v)))
 }

@@ -6,12 +6,10 @@
 // The node count of one parse is capped (html.max_nodes): what is past it is dropped.
 #module html
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -94,7 +92,7 @@ b_doctype :: proc "c" (user: rawptr, name: [^]u8, name_len: uint, public_id: [^]
 	b      := (^Builder)(user)
 	context = b.ctx
 	parent := b.stack.data[b.stack.count - 1]
-	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes { return }
+	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes do return
 	dom.append_child(b.doc, parent, dom.create_doctype(b.doc, view(name, name_len), view(public_id, public_len), view(system_id, system_len)))
 	b.count += 1
 }
@@ -107,7 +105,7 @@ b_doctype :: proc "c" (user: rawptr, name: [^]u8, name_len: uint, public_id: [^]
 b_declarative_shadow :: proc "c" (user: rawptr, attrs: [^]Shim_Attr, n_attrs: uint) -> bool {
 	b      := (^Builder)(user)
 	context = b.ctx
-	if !b.shadow_ok || b.truncated || b.count >= b.max_nodes { return false }
+	if !b.shadow_ok || b.truncated || b.count >= b.max_nodes do return false
 	init: dom.Shadow_Init
 	init.declarative = true
 	has_mode        := false
@@ -125,11 +123,11 @@ b_declarative_shadow :: proc "c" (user: rawptr, attrs: [^]Shim_Attr, n_attrs: ui
 		}
 	}
 
-	if !has_mode { return false }
+	if !has_mode do return false
 	host := b.stack.data[b.stack.count - 1]
 	if host == base.NIL_HANDLE || dom.shadow_root_of(b.doc, host) != base.NIL_HANDLE { return false }
 	root, err := dom.attach_shadow(b.doc, host, init)
-	if err != .None { return false }
+	if err != .None do return false
 	collections.append(&b.stack, root) // what the template's close pops
 	b.dsd_pending = true
 	b.count      += 1
@@ -174,7 +172,7 @@ b_mode :: proc "c" (user: rawptr, compat_mode: i32) {
 
 @(private)
 view :: #force_inline proc "contextless" (p: [^]u8, n: uint) -> string {
-	if p == nil || n == 0 { return "" }
+	if p == nil || n == 0 do return ""
 	return string(p[:n])
 }
 
@@ -215,7 +213,7 @@ b_text :: proc "c" (user: rawptr, s: [^]u8, n: uint) {
 	b      := (^Builder)(user)
 	context = b.ctx
 	parent := b.stack.data[b.stack.count - 1]
-	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes { return }
+	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes do return
 	dom.append_child(b.doc, parent, dom.create_text(b.doc, view(s, n)))
 	b.count += 1
 }
@@ -225,7 +223,7 @@ b_comment :: proc "c" (user: rawptr, s: [^]u8, n: uint) {
 	b      := (^Builder)(user)
 	context = b.ctx
 	parent := b.stack.data[b.stack.count - 1]
-	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes { return }
+	if b.truncated || parent == base.NIL_HANDLE || b.count >= b.max_nodes do return
 	dom.append_child(b.doc, parent, dom.create_comment(b.doc, view(s, n)))
 	b.count += 1
 }
@@ -240,7 +238,7 @@ Parse_Result :: struct {
 // Parses `data` and appends the resulting tree under `parent` (normally the Document node).
 // `declarative_shadow`: <template shadowrootmode> attaches shadow roots (not for DOMParser).
 parse_into :: proc(d: ^dom.Document, parent: base.Handle, data: []byte, max_nodes: int, declarative_shadow: bool = true) -> Parse_Result {
-	b := Builder {doc = d, max_nodes = max_nodes, shadow_ok = declarative_shadow, ctx = context}
+	b := Builder {doc = d, .max_nodes, shadow_ok = declarative_shadow, ctx = context}
 	defer collections.destroy(&b.stack)
 	collections.append(&b.stack, parent)
 	// the document's mutation hooks see parser-made nodes (scripts of a fragment never run: page/js_load.odin)
@@ -250,7 +248,7 @@ parse_into :: proc(d: ^dom.Document, parent: base.Handle, data: []byte, max_node
 	status := wb_html_parse2(raw_data(data), uint(len(data)), &sink, &b)
 	// a whole document (not a fragment parsed into an element) decides the document's mode
 	if status == 0 && parent == d.root { d.mode = b.mode }
-	return {ok = status == 0, truncated = b.truncated, status = status, nodes = b.count}
+	return {ok = status == 0, truncated = b.truncated, .status, nodes = b.count}
 }
 
 // HTML's fragment parsing algorithm (innerHTML, insertAdjacentHTML...): `data` parsed as the contents of an element
@@ -259,7 +257,7 @@ parse_into :: proc(d: ^dom.Document, parent: base.Handle, data: []byte, max_node
 // `declarative_shadow`: <template shadowrootmode> attaches shadow roots (setHTMLUnsafe; innerHTML does not).
 parse_fragment :: proc(d: ^dom.Document, context_tag: string, context_ns: dom.Namespace, mode: dom.Document_Mode, data: []byte, max_nodes: int, declarative_shadow: bool = false) -> (fragment: base.Handle, result: Parse_Result) {
 	fragment = dom.create_fragment(d)
-	b       := Builder {doc = d, max_nodes = max_nodes, shadow_ok = declarative_shadow, ctx = context}
+	b       := Builder {doc = d, .max_nodes, shadow_ok = declarative_shadow, ctx = context}
 	defer collections.destroy(&b.stack)
 	collections.append(&b.stack, fragment)
 	sink       := SINK2
@@ -267,13 +265,13 @@ parse_fragment :: proc(d: ^dom.Document, context_tag: string, context_ns: dom.Na
 	quirks: i32 = mode == .Quirks ?1: mode == .Limited_Quirks ?2: 0
 	tag        := context_tag != "" ?context_tag: "body"
 	status     := wb_html_parse_fragment(raw_data(data), uint(len(data)), raw_data(tag), uint(len(tag)), ns, quirks, &sink, &b)
-	return fragment, {ok = status == 0, truncated = b.truncated, status = status, nodes = b.count}
+	return fragment, {ok = status == 0, truncated = b.truncated, .status, nodes = b.count}
 }
 
 // The text of the document's <title>, for the tab strip.
 title :: proc(d: ^dom.Document, allocator: Allocator = context.temp_allocator) -> string {
 	t := dom.find_first_by_tag(d, "title")
-	if t == base.NIL_HANDLE { return "" }
+	if t == base.NIL_HANDLE do return ""
 	return strings.trim_space(dom.text_content(d, t, allocator))
 }
 
@@ -289,7 +287,7 @@ wasm_scripts :: proc(d: ^dom.Document, script_type: string, allocator: Allocator
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
 		n   := dom.get(d, cur)
-		if n == nil { continue }
+		if n == nil do continue
 		if n.kind == .Element && n.name == "script" {
 			ty, _ := dom.get_attribute(d, cur, "type")
 			if base.ascii_equal_fold(strings.trim_space(ty), script_type) { collections.append(&out, cur) }

@@ -74,7 +74,7 @@ PREFS := [21]config.Def {
 		description = "Each getImageData (or other read-back) that follows drawing on a GPU canvas adds 2 to its score and each frame shown takes 1 off; at this score the canvas goes back to software, where reading is free. 0: never."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

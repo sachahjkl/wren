@@ -21,15 +21,15 @@ patterns :: proc(list: ..string) -> []Pattern {
 @(private = "file")
 matching :: proc(ix: ^Script_Index, list: []Content_Script, href: string, top: bool = true, fallback: bool = false) -> []int {
 	out := collections.array_make(int, 4, context.temp_allocator)
-	scripts_matching(ix, list, Script_Target {href = href, top = top, fallback = fallback}, &out)
+	scripts_matching(ix, list, Script_Target {.href, .top, .fallback}, &out)
 	return collections.to_slice(&out)
 }
 
 @(private = "file")
 same :: proc(a, b: []int) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for x, i in a { if x != b[i] { return false } }
+	for x, i in a { if x != b[i] do return false }
 
 	return true
 }

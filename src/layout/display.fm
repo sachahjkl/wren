@@ -3,7 +3,6 @@
 #import "std:slice"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // Display list in CSS 2.1 Appendix E order. Each stacking context paints: its own background and borders, child stacking
 // contexts with negative z-index, in-flow block-level backgrounds, floats, inline content, positioned descendants with
@@ -25,7 +24,7 @@ Paint_Ctx :: struct {
 hit_node :: proc(c: ^Ctx, bi: i32) -> base.Handle {
 	for cur := bi; cur != NONE; cur = c.l.boxes.data[cur].parent {
 		b := &c.l.boxes.data[cur]
-		if b.node != base.NIL_HANDLE && .Root not_in b.flags { return b.node }
+		if b.node != base.NIL_HANDLE && .Root not_in b.flags do return b.node
 	}
 
 	return base.NIL_HANDLE
@@ -40,7 +39,7 @@ push_item :: proc(c: ^Ctx, it: Display_Item) {
 @(private)
 item_for_box :: proc(c: ^Ctx, kind: Item_Kind, bi: i32, r: Rect) -> Display_Item {
 	b  := &c.l.boxes.data[bi]
-	it := Display_Item {kind = kind, box = bi, node = hit_node(c, bi), cs = b.cs, rect = r, space = b.space, clip = b.clip, group = b.group, fi = b.fi, item = NONE}
+	it := Display_Item {.kind, box = bi, node = hit_node(c, bi), cs = b.cs, rect = r, space = b.space, clip = b.clip, group = b.group, fi = b.fi, item = NONE}
 	if .No_Pointer not_in b.flags && .Hidden not_in b.flags { it.flags += { .Hit } }
 	return it
 }
@@ -50,8 +49,8 @@ item_for_box :: proc(c: ^Ctx, kind: Item_Kind, bi: i32, r: Rect) -> Display_Item
 emit_box :: proc(p: ^Paint_Ctx, bi: i32) {
 	c := p.c
 	b := &c.l.boxes.data[bi]
-	if .Root in b.flags { return }
-	if b.kind == .Inline { return }
+	if .Root in b.flags do return
+	if b.kind == .Inline do return
 	if .Hidden in b.flags {
 		if .Scroll in b.flags && has_bars(c.l, bi) { collections.append(p.scrollers, bi) }
 		return
@@ -90,7 +89,7 @@ emit_marker :: proc(p: ^Paint_Ctx, bi: i32) {
 	c := p.c
 	b := &c.l.boxes.data[bi]
 	k := &c.l.cold.data[bi]
-	if k.marker_w <= 0 || .Hidden in b.flags || b.fi < 0 { return }
+	if k.marker_w <= 0 || .Hidden in b.flags || b.fi < 0 do return
 	fi         := &c.l.fonts.data[b.fi]
 	base       := b.abs + k.marker_pos
 	it         := item_for_box(c, .Marker, bi, Rect {{base.x, base.y - fi.ascent}, {base.x + k.marker_w, base.y + fi.descent}})
@@ -111,7 +110,7 @@ emit_marker :: proc(p: ^Paint_Ctx, bi: i32) {
 emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 	c := p.c
 	r := &c.l.boxes.data[ri]
-	if .Ifc not_in r.flags { return }
+	if .Ifc not_in r.flags do return
 	rf := &c.l.fin.data[ri]
 
 	for li in r.lines[0]..<r.lines[1] {
@@ -122,7 +121,7 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 			switch f.kind {
 			case .Text, .Ellipsis:
 				layer := f.box != NONE ?c.l.fin.data[f.box].layer: NONE
-				if layer != owner { continue }
+				if layer != owner do continue
 				src  := f.box != NONE ?f.box: ri
 				sb   := &c.l.boxes.data[src]
 				base := sb.abs
@@ -135,7 +134,7 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 				if f.box == NONE { it.space, it.clip = rf.content_space, rf.content_clip }
 				if f.kind == .Text {
 					item := &c.l.inline_items.data[f.item]
-					if item.cs.visibility != .Visible { continue }
+					if item.cs.visibility != .Visible do continue
 					it.cs, it.node, it.deco, it.deco_box = item.cs, item.node, item.deco, item.deco_box
 					it.item = f.item
 					if item.cs.pointer_events { it.flags += { .Hit } }
@@ -146,8 +145,8 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 				push_item(c, it)
 			case .Box:
 				ib := &c.l.boxes.data[f.box]
-				if c.l.fin.data[f.box].layer != owner { continue }
-				if .Hidden in ib.flags { continue }
+				if c.l.fin.data[f.box].layer != owner do continue
+				if .Hidden in ib.flags do continue
 				base := ib.abs
 				it   := item_for_box(c, .Inline_Box, f.box, Rect {base + {f.x, f.y}, base + {f.x + f.w, f.y + f.h}})
 				if .Left_Edge in f.flags { it.flags += { .Left_Edge } }
@@ -159,8 +158,8 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 				k         := &c.l.boxes.data[f.box]
 				enclosing := NONE
 				if q := k.parent; q != NONE && c.l.boxes.data[q].kind == .Inline { enclosing = c.l.fin.data[q].layer }
-				if enclosing != owner { continue }
-				if .Positioned in k.flags || .Stacking in k.flags { continue }
+				if enclosing != owner do continue
+				if .Positioned in k.flags || .Stacking in k.flags do continue
 				paint_pseudo(p, f.box)
 			}
 		}
@@ -174,7 +173,7 @@ hoisted :: #force_inline proc(b: ^Box) -> bool { return .Positioned in b.flags |
 @(private)
 paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	c := p.c
-	if c.dl_par && c.dl_out == nil && paint_content_shared(p, root) { return }
+	if c.dl_par && c.dl_out == nil && paint_content_shared(p, root) do return
 	stack := collections.array_make(i32, 32, context.temp_allocator)
 	push_children :: proc(c: ^Ctx, stack: ^collections.Array(i32), x: i32) {
 		n := stack.count
@@ -189,7 +188,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
-		if hoisted(b) || .Float in b.flags || .Atomic in b.flags { continue }
+		if hoisted(b) || .Float in b.flags || .Atomic in b.flags do continue
 		if b.kind != .Inline { emit_box(p, x) }
 		push_children(c, &stack, x)
 	}
@@ -200,7 +199,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
-		if hoisted(b) || .Atomic in b.flags { continue }
+		if hoisted(b) || .Atomic in b.flags do continue
 		if .Float in b.flags { paint_pseudo(p, x); continue }
 		push_children(c, &stack, x)
 	}
@@ -217,7 +216,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
-		if hoisted(b) || .Float in b.flags || .Atomic in b.flags { continue }
+		if hoisted(b) || .Float in b.flags || .Atomic in b.flags do continue
 		emit_own_lines(p, x)
 		push_children(c, &stack, x)
 	}
@@ -243,7 +242,7 @@ emit_own_lines :: proc(p: ^Paint_Ctx, x: i32) {
 // A float, an inline-block or a positioned box with z-index auto: painted atomically, like a stacking context.
 @(private)
 paint_pseudo :: proc(p: ^Paint_Ctx, bi: i32) {
-	if !stack_ok(p.c) { return }
+	if !stack_ok(p.c) do return
 	emit_box(p, bi)
 	paint_content(p, bi)
 	if .Foreign in p.c.l.boxes.data[bi].flags { emit_foreign_rest(p.c, bi) }
@@ -255,10 +254,10 @@ z_less :: proc(a, b: Z_Entry) -> bool { return a.z < b.z }
 @(private)
 paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 	c := p.c
-	if !stack_ok(c) { return }
+	if !stack_ok(c) do return
 	outlines  := collections.array_make(i32, 0, context.temp_allocator)
 	scrollers := collections.array_make(i32, 0, context.temp_allocator)
-	sub       := Paint_Ctx {c = c, outlines = &outlines, scrollers = &scrollers}
+	sub       := Paint_Ctx {.c, outlines = &outlines, scrollers = &scrollers}
 	emit_box(&sub, bi)
 
 	// layers of this context (the page's: kept from the last pass when the boxes and styles are the same, dl_walks)
@@ -332,7 +331,7 @@ emit_scrollbars :: proc(c: ^Ctx, bi: i32) {
 	b := &c.l.boxes.data[bi]
 	// scrollbar-width: none still scrolls, without a bar
 	w := bar_thickness(c.set, b.cs, c.scale)
-	if w <= 0 { return }
+	if w <= 0 do return
 	bar_x, bar_y: bool
 	if ss := c.l.fin.data[bi].scroll_space; ss != NONE {
 		sc := &c.l.spaces.data[ss].data.scroll
@@ -388,7 +387,7 @@ build_display_list :: proc(c: ^Ctx) {
 	// (columns: a clip inside a flow is made again for each column an item shows in, flow_clip: then on this thread only)
 	c.dl_par = (!c.l.frames_on || flows_clip_free(c.l)) && par_threads(c.l.settings.threads) > 0 && c.l.boxes.count >= max(c.l.settings.threads_min_boxes, 1)
 	defer c.dl_par = false
-	p := Paint_Ctx {c = c}
+	p := Paint_Ctx {.c}
 	paint_stacking(&p, 0)
 	if c.l.anchored.count > 0 { anchored_drop_hidden(c.l) }
 }

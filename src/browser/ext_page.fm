@@ -22,7 +22,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 EXTENSIONS_URL :: "about:extensions"
 
@@ -128,7 +127,7 @@ ext_page_html :: proc(app: ^App) -> string {
 
 		for perm in m.permissions {
 			w := ext_permission_words(perm)
-			if (collections.get(&seen, w) or_else {}) { continue }
+			if (collections.get(&seen, w) or_else {}) do continue
 			collections.set(&seen, w, true)
 			fmt.write(&sb, "<li>{}</li>", escape_html(w))
 		}
@@ -181,7 +180,7 @@ ext_page_html :: proc(app: ^App) -> string {
 
 				for g in collections.to_slice(&e.granted) { if g == h.source { granted = true } }
 
-				if granted { continue }
+				if granted do continue
 				fmt.write(&sb, "<li class=\"off\"><code>{}</code><a href=\"{}?grant={}&amp;host={}\">grant</a></li>", escape_html(h.source), EXTENSIONS_URL, e.id, url.percent_encoded(h.source, EXT_KEEP))
 			}
 
@@ -255,10 +254,10 @@ ext_page_refresh :: proc(app: ^App) {
 Ext_Pick_Job :: struct { app: ^App, owner: ^platform.Window, chosen: string, archive: bool }
 
 @(private = "file")
-EXT_PACKAGE_PATTERNS := [2]string {"*.zip", "*.crx"}
+EXT_PACKAGE_PATTERNS := ["*.zip", "*.crx"]
 
 ext_pick_folder :: proc(app: ^App, archive: bool = false) {
-	if app.ext.picking { return }
+	if app.ext.picking do return
 	job        := (memory.new(Ext_Pick_Job, context.allocator) or_else nil)
 	job.app     = app
 	job.owner   = active_window(app).win

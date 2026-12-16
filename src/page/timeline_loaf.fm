@@ -94,9 +94,9 @@ loaf_enabled :: proc(p: ^Page) -> bool {
 // A depth-0 task of the page begins: open the frame if none is open yet. Returns whether this call opened it (the caller
 // closes only the frame it opened, so nested loop events do not each end the frame).
 loaf_frame_begin :: proc(p: ^Page) -> bool {
-	if !loaf_enabled(p) { return false }
+	if !loaf_enabled(p) do return false
 	t := tl_of(p)
-	if t == nil || t.loaf.open { return false }
+	if t == nil || t.loaf.open do return false
 	t.loaf = Loaf_Frame {open = true, start_ns = host.now_ns(p.loop)}
 	return true
 }
@@ -126,11 +126,11 @@ loaf_script_in :: proc(p: ^Page) -> i64 {
 // from (copied). Does nothing when no frame is open. Returns the start clock (0 when not timed), passed back to the end.
 loaf_script_begin :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string, name: string, source_url: string) -> i64 {
 	t := p.timeline
-	if t == nil || !t.loaf.open || t.loaf.depth > 0 { return 0 }
+	if t == nil || !t.loaf.open || t.loaf.depth > 0 do return 0
 	now := host.now_ns(p.loop)
 	t.loaf.depth += 1
 	t.loaf.cur = Loaf_Script {
-		kind       = kind,
+		.kind,
 		invoker    = (strings.clone(invoker, context.allocator) or_else ""),
 		name       = (strings.clone(name, context.allocator) or_else ""),
 		source_url = (strings.clone(source_url, context.allocator) or_else ""),
@@ -143,9 +143,9 @@ loaf_script_begin :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string, name: s
 // End timing the current depth-0 script (begun by loaf_script_begin returning `begin`). A script at least
 // performance.long_animation_frame_script_min_ms long joins the frame's scripts list; its duration feeds blockingDuration.
 loaf_script_end :: proc(p: ^Page, begin: i64) {
-	if begin == 0 { return }
+	if begin == 0 do return
 	t := p.timeline
-	if t == nil || !t.loaf.open || t.loaf.depth == 0 { return }
+	if t == nil || !t.loaf.open || t.loaf.depth == 0 do return
 	t.loaf.depth -= 1
 	end := host.now_ns(p.loop)
 	dur := f64(end - begin) / 1e6
@@ -171,7 +171,7 @@ loaf_script_end :: proc(p: ^Page, begin: i64) {
 // and layout began; the current clock is the render start. Does nothing when no frame is open.
 loaf_render :: proc(p: ^Page, style_layout_now_ns: i64, style_ms: f64, layout_ms: f64) {
 	t := p.timeline
-	if t == nil || !t.loaf.open { return }
+	if t == nil || !t.loaf.open do return
 	if t.loaf.render_start_ns == 0 { t.loaf.render_start_ns = host.now_ns(p.loop) }
 	t.loaf.style_layout_ns = style_layout_now_ns
 	t.loaf.style_ms       += style_ms
@@ -183,7 +183,7 @@ loaf_render :: proc(p: ^Page, style_layout_now_ns: i64, style_ms: f64, layout_ms
 // Called from src/browser/page_frame.odin next to timeline_present. Does nothing when no frame is open or no page realm.
 timeline_loaf_render :: proc(p: ^Page, style_ms: f64, layout_ms: f64) {
 	t := p.timeline
-	if t == nil || !t.loaf.open { return }
+	if t == nil || !t.loaf.open do return
 	now := host.now_ns(p.loop)
 	style_layout_ns := now - i64((style_ms + layout_ms) * 1e6)
 	loaf_render(p, style_layout_ns, style_ms, layout_ms)
@@ -192,7 +192,7 @@ timeline_loaf_render :: proc(p: ^Page, style_ms: f64, layout_ms: f64) {
 // A UI event (a pointer or key event) was dispatched in the current frame: the first one's time is firstUIEventTimestamp.
 loaf_note_ui_event :: proc(p: ^Page) {
 	t := p.timeline
-	if t == nil || !t.loaf.open { return }
+	if t == nil || !t.loaf.open do return
 	if t.loaf.first_ui_ns == 0 { t.loaf.first_ui_ns = host.now_ns(p.loop) }
 }
 
@@ -200,14 +200,14 @@ loaf_note_ui_event :: proc(p: ^Page) {
 // PerformanceLongAnimationFrameTiming entry; a shorter one is discarded. Called only by the caller that opened the frame.
 loaf_frame_end :: proc(p: ^Page) {
 	t := p.timeline
-	if t == nil || !t.loaf.open { return }
+	if t == nil || !t.loaf.open do return
 	f     := t.loaf
 	t.loaf = {}
 	defer loaf_frame_discard(&f) // free any script strings not moved into the entry
-	if p.closed || p.web == nil { return }
+	if p.closed || p.web == nil do return
 	end_ns := host.now_ns(p.loop)
 	dur_ms := f64(end_ns - f.start_ns) / 1e6
-	if dur_ms < LONG_TASK_MS { return } // not a long animation frame
+	if dur_ms < LONG_TASK_MS do return // not a long animation frame
 
 	w := p.web
 	to_ms :: proc(w: ^Web_State, clk: i64) -> f64 { return clk > 0 ?max(f64(clk - w.origin_ns) / 1e6, 0): 0 }
@@ -252,8 +252,8 @@ loaf_frame_end :: proc(p: ^Page) {
 // The invoker string of a script: the explicit invoker, else the name, else the invoker-type.
 @(private)
 loaf_script_invoker :: proc(s: Loaf_Script) -> string {
-	if s.invoker != "" { return s.invoker }
-	if s.name != "" { return s.name }
+	if s.invoker != "" do return s.invoker
+	if s.name != "" do return s.name
 	return loaf_invoker_type(s.kind)
 }
 

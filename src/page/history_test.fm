@@ -109,7 +109,7 @@ history_joint_steps :: proc(t: ^testing.T) {
 	session_push(&sh, "a", 1)
 	session_push(&sh, "a#top", 1)
 	add := proc(sh: ^Session_History, f: ^Navigable, entry: u64) {
-		collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = f.id, entry = entry, from = entry - 1})
+		collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = f.id, .entry, from = entry - 1})
 		sh.frame_at += 1
 	}
 	add(&sh, f, 2)

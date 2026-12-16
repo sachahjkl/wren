@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 #import "trame:render"
 #import "wb:browser"
 #import "wb:e2e"
-#import "std:os"
 
 // What settles after the last frame (the status bar's numbers falling to rest) does so soon.
 @(private = "file") STATUS_WINDOW_PREF :: "browser.status_bar.rate_window_ms=100"
@@ -43,7 +42,7 @@ reasons :: proc(s: ^e2e.Session) -> string {
 draws_nothing :: proc(t: ^testing.T, url: string, prefs: []string = nil, loc := #caller_location) {
 	eff_prefs := prefs
 	if eff_prefs == nil { eff_prefs = []string { STATUS_WINDOW_PREF } }
-	s := e2e.start(t, {url = url, prefs = eff_prefs}, loc = loc)
+	s := e2e.start(t, {.url, prefs = eff_prefs}, loc = loc)
 	e2e.wait_idle(s)
 	e2e.wait_at_rest(s)
 	before := e2e.stats(s).loop
@@ -87,7 +86,7 @@ a_caret_draws_its_own_pixels_on_the_software_rasterizer :: proc(t: ^testing.T) {
 
 // (`hidden`: on a real window's swap chain, real_window.odin.)
 caret_draws_its_own_pixels :: proc(t: ^testing.T, hidden: bool = false, software: bool = false) {
-	s := e2e.start(t, {url = e2e.file_page(e2e.temp_folder(t), "field.html", FIELD_PAGE), prefs = {STATUS_WINDOW_PREF, CARET_PREF}, hidden = hidden, software = software, pixels = true})
+	s := e2e.start(t, {url = e2e.file_page(e2e.temp_folder(t), "field.html", FIELD_PAGE), prefs = {STATUS_WINDOW_PREF, CARET_PREF}, .hidden, .software, pixels = true})
 	e2e.wait_idle(s)
 	e2e.click(s, "#f")
 	e2e.wait_at_rest(s, moving_ok = true)

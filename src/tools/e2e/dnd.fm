@@ -12,12 +12,11 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") DND_PAGE :: "examples/dnd/dnd.html"
 @(private = "file") DROP_NAME :: "dnd_e2e_drop.txt"
 @(private = "file") DROP_BYTES :: "dropped bytes"
-@(private = "file") DND_SIZE :: [2]int {1000, 700}
+@(private = "file") DND_SIZE :: [1000, 700]
 // Where things are in the page (dnd.html's fixed layout), in its CSS pixels.
 @(private = "file") DRAGGABLE :: e2e.Point {50, 30}
 @(private = "file") ZONE :: e2e.Point {100, 150}
@@ -44,7 +43,7 @@ near_image :: proc(got: string, css: [4]f64, dpr: f64) -> bool {
 	at    := strings.index_byte(head, '@')
 	x     := strings.index_byte(head, 'x')
 	comma := strings.index_byte(head, ',')
-	if at < 0 || x < 0 || comma < 0 { return false }
+	if at < 0 || x < 0 || comma < 0 do return false
 	v: [4]f64
 	ok: [4]bool
 	v[0], ok[0] = strconv.parse_f64(head[:x])
@@ -52,7 +51,7 @@ near_image :: proc(got: string, css: [4]f64, dpr: f64) -> bool {
 	v[2], ok[2] = strconv.parse_f64(head[at + 1:comma])
 	v[3], ok[3] = strconv.parse_f64(head[comma + 1:])
 
-	for i in 0..<4 { if !ok[i] || math.absolute(v[i] - css[i] * dpr) > IMAGE_ROUNDING { return false } }
+	for i in 0..<4 { if !ok[i] || math.absolute(v[i] - css[i] * dpr) > IMAGE_ROUNDING do return false }
 
 	return true
 }
@@ -181,7 +180,7 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 @(private = "file")
 selection_picture_ok :: proc(picture: string, dpr: f64) -> bool {
 	x, at := strings.index_byte(picture, 'x'), strings.index_byte(picture, '@')
-	if x < 0 || at < 0 { return false }
+	if x < 0 || at < 0 do return false
 	w, ok1 := strconv.parse_f64(picture[:x])
 	h, ok2 := strconv.parse_f64(picture[x + 1:at])
 	return ok1 && ok2 && w >= SELECTION_LEAST_W * dpr && h >= SELECTION_LEAST_H * dpr && !strings.has_suffix(picture, ",0")

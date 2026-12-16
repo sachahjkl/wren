@@ -632,7 +632,7 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 	// posts per second through the running loop from `threads` threads at once
 	through :: proc(l: ^Loop, threads: int) -> f64 {
 		Work :: struct { l: ^Loop, c: Counter, per: int }
-		w := Work {l = l, per = POST_BENCH_POSTS / threads}
+		w := Work {.l, per = POST_BENCH_POSTS / threads}
 		started: [POST_BENCH_MANY_THREADS]^thread.Thread
 		t0 := time.monotonic_now()
 
@@ -688,6 +688,6 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 
 	thread.join(th)
 	thread.destroy(th)
-	slice.sort(ping.lat[:])
+	slice.sort(ping.lat)
 	log.info(fmt.temp("posts through the running loop: {:.1f} M/s from {} thread, {:.1f} M/s from {} at once; alone: one thread posts {:.1f} M/s, the loop takes and runs {:.1f} M/s; post to run on a waiting loop: median {:.2f} us, 99th {:.2f} us", few, POST_BENCH_FEW_THREADS, many, POST_BENCH_MANY_THREADS, POST_BENCH_POSTS / alone_post / 1e6, POST_BENCH_POSTS / alone_run / 1e6, f64(ping.lat[POST_BENCH_ROUND_TRIPS / 2]) / 1e3, f64(ping.lat[POST_BENCH_ROUND_TRIPS * 99 / 100]) / 1e3))
 }

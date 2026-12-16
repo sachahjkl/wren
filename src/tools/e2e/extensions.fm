@@ -36,7 +36,7 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 
-@(private = "file") EXT_SIZE :: [2]int {1000, 700}
+@(private = "file") EXT_SIZE :: [1000, 700]
 
 @(private = "file")
 ext_id_on_page :: proc(s: ^e2e.Session) -> string {
@@ -104,7 +104,7 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 	// queues two messages at once. The background starts in between; the answers come in order, none is lost.
 	; {
 		Wait :: struct { id: string }
-		w := Wait {id = id}
+		w := Wait {.id}
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
 				context        = s.ctx
 				_, running, _ := page.ext_bg_state(w.id)
@@ -210,7 +210,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 popup_open :: proc(s: ^e2e.Session, id, path: string) {
 	context = s.ctx
 	e      := extensions.registry_find(&s.app.pages.extensions, id)
-	if e == nil { return }
+	if e == nil do return
 	browser.ext_open_popup(s.app, e, path)
 }
 
@@ -226,20 +226,20 @@ popup_title :: proc(s: ^e2e.Session) -> string {
 // Phase 2
 
 @(private = "file")
-VAULT_FILES := [7]string {"manifest.json", "background.js", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "page.html"}
+VAULT_FILES := ["manifest.json", "background.js", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "page.html"]
 
 @(private = "file")
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
-	endian.put_u16(x[:], v, .Little)
-	collections.append_slice(b, x[:])
+	endian.put_u16(x, v, .Little)
+	collections.append_slice(b, x)
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
-	endian.put_u32(x[:], v, .Little)
-	collections.append_slice(b, x[:])
+	endian.put_u32(x, v, .Little)
+	collections.append_slice(b, x)
 }
 
 // The fixture's files as a zip (stored entries), or as a CRX3 whose header names `crx_key` as its public key.
@@ -268,7 +268,7 @@ pack_vault :: proc(crx_key: string = "") -> []byte {
 	collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(VAULT_FILES))); put16(&out, u16(len(VAULT_FILES)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
-	if crx_key == "" { return collections.to_slice(&out) }
+	if crx_key == "" do return collections.to_slice(&out)
 	// CrxFileHeader { 2: AsymmetricKeyProof { 1: public_key } } (protobuf; lengths below 128: one byte each)
 	proof := collections.array_make(byte, 64, context.temp_allocator)
 	collections.append_slice(&proof, []byte {0x0A, byte(len(crx_key))})
@@ -303,7 +303,7 @@ seen_js :: proc(text: string) -> string {
 }
 
 @(private = "file")
-VAULT_PREFS := [1]string {"extensions.background.idle_ms=3600000"} // (the background's log is in its memory: it must not stop between the steps)
+VAULT_PREFS := ["extensions.background.idle_ms=3600000"] // (the background's log is in its memory: it must not stop between the steps)
 
 @(test)
 extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
@@ -413,7 +413,7 @@ autofill_seen_js :: proc(text: string) -> string {
 // The id of the window's current tab.
 @(private = "file")
 current_tab :: proc(s: ^e2e.Session) -> int {
-	for t in e2e.targets(s).tabs { if t.active { return t.id } }
+	for t in e2e.targets(s).tabs { if t.active do return t.id }
 
 	return -1
 }
@@ -513,7 +513,7 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
 				context = s.ctx
 
-				for _me in s.app.pages.ext_router.contexts.entries { if _me.state != .Occupied { continue }; c := _me.value; if c.ext == w.id && c.kind == .Content { return false } }
+				for _me in s.app.pages.ext_router.contexts.entries { if _me.state != .Occupied do continue; c := _me.value; if c.ext == w.id && c.kind == .Content do return false }
 
 				return true
 			}, "the content scripts' contexts to go with their documents")
@@ -533,7 +533,7 @@ browser_is_popout :: proc(s: ^e2e.Session, id: int) -> bool {
 @(test)
 extensions_vault_restart :: proc(t: ^testing.T) {
 	profile  := e2e.temp_profile(t)
-	s        := e2e.start(t, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
+	s        := e2e.start(t, {size = EXT_SIZE, .profile, prefs = VAULT_PREFS[:]})
 	files    := e2e.temp_folder(t, "packages")
 	zip_path := fmt.temp("{}/vault.zip", files)
 	_         = os.write_entire_file(zip_path, pack_vault())
@@ -551,7 +551,7 @@ extensions_vault_restart :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, !strings.contains(e2e.read_text(state), "runtime.onStartup"), "it does not listen to runtime.onStartup")
 
-	s = e2e.restart(s, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
+	s = e2e.restart(s, {size = EXT_SIZE, .profile, prefs = VAULT_PREFS[:]})
 	; {
 		Wait :: struct { id: string }
 		w := Wait {id}

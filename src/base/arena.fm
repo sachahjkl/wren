@@ -24,7 +24,7 @@
 		mark:  memory.Growing_Arena_Mark,
 	}
 	arena_init_growing :: proc(a: ^Arena, min_chunk_size: int = 65536) -> bool {
-		if a == nil { return false }
+		if a == nil do return false
 		a^ = memory.growing_arena_make(os.page_allocator(), min_chunk_size)
 		return true
 	}

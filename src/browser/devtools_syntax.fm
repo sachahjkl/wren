@@ -40,22 +40,22 @@ syn_class_of :: proc(c: syntax.Class, lang: Syn_Lang) -> Syn_Class {
 	case .Comment: return .Comment
 	case .Str: return .String
 	case .Keyword:
-		if lang == .HTML { return .Tag }
-		if lang == .JSON { return .Atom }
+		if lang == .HTML do return .Tag
+		if lang == .JSON do return .Atom
 		return .Keyword
 	case .Func:
-		if lang == .HTML { return .Attr }
-		if lang == .CSS { return .Prop }
+		if lang == .HTML do return .Attr
+		if lang == .CSS do return .Prop
 		return .Func
 	case .Type:
-		if lang == .JS { return .Name }
+		if lang == .JS do return .Name
 		return .Number
 	}
 	return .Plain
 }
 
 // The runs of one line (temp memory), covering every byte of `line` in order. `lang` Plain: one run.
-syn_runs :: proc(line: string, lang: Syn_Lang, in_comment: bool = false) -> []Dt_Run {
+syn_runs :: proc(line: string, lang: Syn_Lang, _: bool = false) -> []Dt_Run {
 	out := collections.array_make(Dt_Run, 16, context.temp_allocator)
 	if lang == .Plain || line == "" {
 		if line != "" { collections.append(&out, Dt_Run { line, the_app.dtc.text }) }

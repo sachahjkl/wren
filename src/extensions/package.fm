@@ -18,9 +18,9 @@ File_Entry :: struct { size: i64 }
 // a system path). The result is allocated (allocator) only when it differs.
 package_path_normalize :: proc(p: string, allocator: Allocator = context.allocator) -> (string, bool) {
 	if strings.contains_rune(p, 0) || strings.contains_rune(p, '\\') { return "", false }
-	if len(p) >= 2 && p[1] == ':' { return "", false }
+	if len(p) >= 2 && p[1] == ':' do return "", false
 	rest := strings.trim_prefix(p, "/")
-	if strings.has_prefix(rest, "/") { return "", false } // "//host": not a path of the package
+	if strings.has_prefix(rest, "/") do return "", false // "//host": not a path of the package
 	parts := collections.array_make(string, 8, context.temp_allocator)
 	it    := rest
 
@@ -28,23 +28,23 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 		switch seg {
 		case "", ".":
 		case "..":
-			if parts.count == 0 { return "", false }
+			if parts.count == 0 do return "", false
 			(collections.pop(&parts) or_else {})
 		case:
 			collections.append(&parts, seg)
 		}
 	}
 
-	if parts.count == 0 { return "", true }
+	if parts.count == 0 do return "", true
 	joined := (strings.join(collections.to_slice(&parts), "/", context.temp_allocator) or_else "")
-	if joined == p { return p, true }
+	if joined == p do return p, true
 	return (strings.clone(joined, allocator) or_else ""), true
 }
 
 // Walks `root` into `files` (relative path -> entry; keys allocated with `allocator`). Symbolic links are skipped: a link
 // could lead out of the package. Iterative: a deep tree costs no native stack.
 package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(string, File_Entry), allocator: Allocator = context.allocator) -> Package_Error {
-	if !os.is_dir(root) { return .Not_Found }
+	if !os.is_dir(root) do return .Not_Found
 	total: i64
 	stack := collections.array_make(string, 16, context.temp_allocator)
 	collections.append(&stack, "")
@@ -53,21 +53,21 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 		rel        := (collections.pop(&stack) or_else {})
 		dir        := rel == "" ?root: (strings.concatenate([]string {root, "/", rel}, context.temp_allocator) or_else "")
 		infos, err := os.read_directory(dir, context.temp_allocator)
-		if err != .None { return .Unreadable }
+		if err != .None do return .Unreadable
 
 		for fi in infos {
 			name := fi.name
-			if name == "." || name == ".." { continue }
+			if name == "." || name == ".." do continue
 			child := rel == "" ? (strings.clone(name, context.temp_allocator) or_else ""): (strings.concatenate([]string {rel, "/", name}, context.temp_allocator) or_else "")
 			#partial switch fi.type {
 			case .Directory:
 				// (a folder Chrome writes into an unpacked extension: not part of it)
-				if rel == "" && name == "_metadata" { continue }
+				if rel == "" && name == "_metadata" do continue
 				collections.append(&stack, child)
 			case .Regular:
-				if files.count >= s.package_max_files { return .Too_Many_Files }
+				if files.count >= s.package_max_files do return .Too_Many_Files
 				total += fi.size
-				if total > s.package_max_bytes { return .Too_Large }
+				if total > s.package_max_bytes do return .Too_Large
 				collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry {size = fi.size})
 			}
 		}
@@ -90,8 +90,8 @@ package_error_text :: proc(e: Package_Error) -> string {
 // Reads one file of the package (off the interface thread). Empty and false when it is not in the index or cannot be read.
 package_read :: proc(root: string, files: ^collections.Map(string, File_Entry), rel: string, max_bytes: int, allocator: Allocator = context.allocator) -> ([]byte, bool) {
 	e, ok := collections.get(files, rel)
-	if !ok || e.size > i64(max_bytes) { return nil, false }
+	if !ok || e.size > i64(max_bytes) do return nil, false
 	data, err := os.read_entire_file((strings.concatenate([]string {root, "/", rel}, context.temp_allocator) or_else ""), allocator)
-	if err != .None { return nil, false }
+	if err != .None do return nil, false
 	return data, true
 }

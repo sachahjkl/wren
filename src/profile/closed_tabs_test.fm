@@ -8,7 +8,7 @@
 
 @(private = "file")
 make_closed_item :: proc(kind: Closed_Kind, address: string, at_ms: i64 = 1000, text: string = "wren-session 2\ncurrent 0\ntab https://a/\n") -> Closed_Item {
-	return {kind = kind, at_ms = at_ms, index = 3, tabs = 1, address = (strings.clone(address, context.allocator) or_else ""), title = (strings.clone("A\ttitle", context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")}
+	return {.kind, .at_ms, index = 3, tabs = 1, address = (strings.clone(address, context.allocator) or_else ""), title = (strings.clone("A\ttitle", context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")}
 }
 
 @(private = "file")
@@ -73,7 +73,7 @@ closed_store_lifecycle :: proc(t: ^testing.T) {
 	dir := (strings.concatenate([]string {"build/tmp/profile_closed_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	_    = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
-	h := Store_Host {dir = dir, persist = true}
+	h := Store_Host {.dir, persist = true}
 
 	c: Closed_Tabs
 	defer closed_tabs_destroy(&c)

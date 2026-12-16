@@ -12,7 +12,6 @@
 #import "std:testing"
 #import "wb:e2e"
 #import "wb:remote/api"
-fmt :: #import "std:format"
 
 @(private = "file") FIXTURE :: "/site/remote/fixture.htm"
 // How many ids a forger tries: more than the questions of this test.

@@ -25,7 +25,6 @@ config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Periods of the animations of a download of unknown size: the sweep of its bar, and the turn of its ring.
 DOWNLOAD_SWEEP_PERIOD_MS :: 1500
@@ -74,7 +73,7 @@ open_downloads :: proc(app: ^App) {
 
 @(private = "file")
 dl_by_id :: proc(app: ^App, id: u64) -> ^Download {
-	for d in collections.to_slice(&app.dls.list) { if d.id == id { return d } }
+	for d in collections.to_slice(&app.dls.list) { if d.id == id do return d }
 
 	return nil
 }
@@ -101,7 +100,7 @@ dl_speed_of :: proc(d: ^Download) -> f64 {
 dl_status :: proc(d: ^Download) -> string {
 	switch d.state {
 	case .Receiving:
-		if .Dialog in d.out { return "Choose where to save it\u2026" }
+		if .Dialog in d.out do return "Choose where to save it\u2026"
 		sp := dl_speed_of(d)
 		if d.total > 0 {
 			s := fmt.temp("{} of {}", timefmt.size(d.received), timefmt.size(d.total))
@@ -112,7 +111,7 @@ dl_status :: proc(d: ^Download) -> string {
 	case .Awaiting_Path: return "Choose where to save it\u2026"
 	case .Flushing, .Moving: return "Finishing\u2026"
 	case .Done:
-		if !download_file_present(d) { return "Deleted or moved" }
+		if !download_file_present(d) do return "Deleted or moved"
 		parts := collections.array_make(string, 0, context.temp_allocator)
 		if h := dl_host(d.url); h != "" { collections.append(&parts, h) }
 		collections.append(&parts, timefmt.size(d.size))
@@ -204,7 +203,7 @@ dl_tile :: proc(app: ^App, d: ^Download, size: f32) {
 	t   := ui.frame_new(Dl_Tile)
 	ext := (strings.to_upper(strings.trim_left(filepath.extension(d.name), "."), context.temp_allocator) or_else "")
 	if len(ext) > 4 { ext = ext[:4] }
-	t^ = {app = app, ext = ext != "" ?ext: "FILE", color = dl_kind_color(dl_kind_of(d.name)),
+	t^ = {.app, ext = ext != "" ?ext: "FILE", color = dl_kind_color(dl_kind_of(d.name)),
 		dim = d.state == .Done && d.missing, bad = d.state == .Failed || d.state == .Cancelled}
 	// the system's icon of its type, as the file manager shows it (by the file once it is there, else by its name)
 	t.icon = system_file_icon(app, d.state == .Done && d.path != "" && !d.missing ?d.path: d.name, false, int(math.round(size)))
@@ -229,7 +228,7 @@ dl_bar_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	w, h := r.max.x - r.min.x, r.max.y - r.min.y
 	rad  := h * 0.5
 	draw.rect(dc, r, d.track, rad)
-	if w <= 0 { return }
+	if w <= 0 do return
 	fill: draw.Rect
 	if d.unknown {
 		seg   := w * 0.34
@@ -237,7 +236,7 @@ dl_bar_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		e     := phase * phase * (3 - 2 * phase)
 		x     := math.lerp(-seg, w, e)
 		fill   = {{r.min.x + max(0, x), r.min.y}, {r.min.x + min(w, x + seg), r.max.y}}
-		if fill.max.x <= fill.min.x { return }
+		if fill.max.x <= fill.min.x do return
 	} else {
 		done := max(h, w * clamp(d.shown, 0, 1))
 		fill  = {r.min, {r.min.x + done, r.max.y}}
@@ -462,7 +461,7 @@ dl_menu_items :: proc(app: ^App, d: ^Download) {
 ////////////////////////////////
 // about:downloads
 
-downloads_page :: proc(app: ^App, t: ^Tab) {
+downloads_page :: proc(app: ^App, _: ^Tab) {
 	em       := ui.font_size()
 	menu_key := "###dl_row_menu"
 	if ui.style({ width = ui.fill(), height = ui.fill() }) {
@@ -535,7 +534,7 @@ platform_open_dir :: proc(dir: string) {
 downloads_open_with :: proc(app: ^App, path, handler, name: string) {
 	Open_With_Job :: struct { app: ^App, path, handler, name: string, failed: bool }
 	j := (memory.new(Open_With_Job, context.allocator) or_else nil)
-	j^ = {app = app, path = (strings.clone(path, context.allocator) or_else ""), handler = (strings.clone(handler, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else "")}
+	j^ = {.app, path = (strings.clone(path, context.allocator) or_else ""), handler = (strings.clone(handler, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else "")}
 	drop :: proc(data: rawptr) { j := (^Open_With_Job)(data); memory.free(j.path, context.allocator); memory.free(j.handler, context.allocator); memory.free(j.name, context.allocator); memory.free(j, context.allocator) }
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 			j       := (^Open_With_Job)(data)
@@ -552,7 +551,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 	em    := ui.font_size()
 	query := (strings.to_lower(strings.trim_space(ui.line_edit_string(&app.dview.search)), context.temp_allocator) or_else "")
 	matches :: proc(x: ^Download, q: string) -> bool {
-		if q == "" { return true }
+		if q == "" do return true
 		return strings.contains((strings.to_lower(x.name, context.temp_allocator) or_else ""), q) || strings.contains((strings.to_lower(x.url, context.temp_allocator) or_else ""), q)
 	}
 	shown := 0
@@ -560,7 +559,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 	// the running ones first, newest first
 	for i := app.dls.list.count - 1; i >= 0; i -= 1 {
 		d := app.dls.list.data[i]
-		if !dl_running(d) || !matches(d, query) { continue }
+		if !dl_running(d) || !matches(d, query) do continue
 		shown += 1
 		ui.next({width = ui.fill(), height = ui.children_sum()})
 		if ui.row(.Center) {
@@ -568,7 +567,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 			act, at := dl_row(app, d, -1, false)
 			ui.space(ui.PAGE_MARGIN)
 			dl_do(app, d, act, at, menu_key, false)
-			if act != .None && act != .Menu { break }
+			if act != .None && act != .Menu do break
 		}
 		ui.space(ui.SPACE_1) // (two rows of the list, lit apart: no role names it)
 	}
@@ -582,7 +581,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 
 	for i := app.dls.list.count - 1; i >= 0; i -= 1 {
 		d := app.dls.list.data[i]
-		if dl_running(d) || !matches(d, query) { continue }
+		if dl_running(d) || !matches(d, query) do continue
 		lt  := local_time(d.done_ms > 0 ?d.done_ms: d.started_ms)
 		key := lt.year * 10000 + lt.month * 100 + lt.day
 		if key != last_day {
@@ -603,7 +602,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 			act, at := dl_row(app, d, -1, false)
 			ui.space(ui.PAGE_MARGIN)
 			dl_do(app, d, act, at, menu_key, false)
-			if act != .None && act != .Menu { break }
+			if act != .None && act != .Menu do break
 		}
 		ui.space(ui.SPACE_1)
 	}
@@ -716,8 +715,8 @@ dl_button_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	}
 }
 
-downloads_button :: proc(app: ^App, t: ^Tab) {
-	if !downloads_button_visible(app) { return }
+downloads_button :: proc(app: ^App, _: ^Tab) {
+	if !downloads_button_visible(app) do return
 	em := ui.font_size()
 	active, frac, known, speed := downloads_progress(app)
 	unseen := false
@@ -729,7 +728,7 @@ downloads_button :: proc(app: ^App, t: ^Tab) {
 	txt  := ui.color("text")
 	trk  := txt
 	trk.a = 0.2
-	d^    = {app = app, active = active, unknown = !known, dot = unseen, now_ms = f64(host.now_ns(&app.loop)) / 1e6, color = txt, accent = acc, track = trk}
+	d^    = {.app, .active, unknown = !known, dot = unseen, now_ms = f64(host.now_ns(&app.loop)) / 1e6, color = txt, accent = acc, track = trk}
 	ui.next({width = ui.px(em * 2.3), height = ui.px(ui.dense(em * 2)), radius = em * CHROME_BUTTON_RADIUS})
 	ui.push_tags("icon_button")
 	b := ui.custom("###downloads_icon", dl_button_draw, d, {.Clickable, .Focusable, .Draw_Background, .Draw_Hot_Effects})
@@ -793,7 +792,7 @@ downloads_panel_body :: proc(app: ^App) {
 			ui.spacer(ui.px(em * 0.4))
 			if act == .Open || act == .Reveal { ui.menu_close() }
 			dl_do(app, d, act, at, menu_key, true)
-			if act != .None { break }
+			if act != .None do break
 		}
 	}
 

@@ -8,7 +8,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Inline formatting (CSS 2.1 §9.4.2, §10.8; CSS Text 3: white space processing, line breaking, alignment, justification,
 // text-indent, text-overflow). Content is a flat list of items; a segment iterator turns it into words, spaces, tabs,
@@ -65,12 +64,12 @@ Seg_Entry :: struct {
 @(private)
 pass_segs_find :: proc(c: ^Ctx, bi: i32, bidi: bool) -> (e: Seg_Entry, ok: bool) {
 	sc := c.seg_cache
-	if sc == nil || (sc.of.entries == nil) || int(bi) >= len(sc.seen) * 64 { return }
-	if sc.seen[bi >> 6] & (u64(1) << u32(bi & 63)) == 0 { return }
+	if sc == nil || (sc.of.entries == nil) || int(bi) >= len(sc.seen) * 64 do return
+	if sc.seen[bi >> 6] & (u64(1) << u32(bi & 63)) == 0 do return
 	found: bool
 	e, found = collections.get(&sc.of, bi)
-	if !found { return {}, false }
-	if e.bidi != bidi || e.items != c.l.boxes.data[bi].items { return {}, false }
+	if !found do return {}, false
+	if e.bidi != bidi || e.items != c.l.boxes.data[bi].items do return {}, false
 	return e, true
 }
 
@@ -79,13 +78,13 @@ pass_segs_find :: proc(c: ^Ctx, bi: i32, bidi: bool) -> (e: Seg_Entry, ok: bool)
 @(private)
 pass_segs_wanted :: proc(c: ^Ctx, bi: i32, now: bool) -> bool {
 	sc := c.seg_cache
-	if sc == nil { return false }
+	if sc == nil do return false
 	if sc.seen == nil {
 		sc.seen = (memory.make_slice(u64, (c.l.boxes.count + 63) / 64, context.temp_allocator) or_else nil)
 		sc.segs = collections.array_make(Seg, 256, context.temp_allocator)
 		sc.of   = collections.map_make(i32, Seg_Entry, 64, context.temp_allocator)
 	}
-	if int(bi) >= len(sc.seen) * 64 { return false } // (a box made since the first: not tracked)
+	if int(bi) >= len(sc.seen) * 64 do return false // (a box made since the first: not tracked)
 	bit  := u64(1) << u32(bi & 63)
 	seen := sc.seen[bi >> 6] & bit != 0
 	sc.seen[bi >> 6] |= bit
@@ -97,7 +96,7 @@ pass_segs_keep :: proc(c: ^Ctx, bi: i32, segs: []Seg, bidi, kept: bool) {
 	sc := c.seg_cache
 	n  := i32(sc.segs.count)
 	collections.append_slice(&sc.segs, segs)
-	collections.set(&sc.of, bi, Seg_Entry {items = c.l.boxes.data[bi].items, segs = {n, i32(sc.segs.count)}, bidi = bidi, kept = kept})
+	collections.set(&sc.of, bi, Seg_Entry {items = c.l.boxes.data[bi].items, segs = {n, i32(sc.segs.count)}, .bidi, .kept})
 }
 
 // The width of the edge of an inline box a cached segment is (Open, Close), as next_seg finds it at percentage base `cw`.
@@ -132,19 +131,19 @@ word_end :: proc(text: string, pos: int, cs: ^style.Computed, wrap: bool) -> (in
 
 	for i < len(text) {
 		b := text[i]
-		if is_ws(b) { return i, false }
+		if is_ws(b) do return i, false
 		if b < 0x80 && b != '-' && cs.word_break != .Break_All {
 			i += 1
 			continue
 		}
 		r, n := utf8.decode_rune_in_string(text[i:])
 		if wrap {
-			if cs.word_break == .Break_All { return i + n, true }
+			if cs.word_break == .Break_All do return i + n, true
 			if is_cjk(r) && cs.word_break != .Keep_All {
-				if i > pos { return i, true }
+				if i > pos do return i, true
 				return i + n, true
 			}
-			if r == 0x200B { return i + n, true }
+			if r == 0x200B do return i + n, true
 			if (r == '-' || r == 0x2010) && i > pos && i + n < len(text) && !is_ws(text[i + n]) { return i + n, true }
 		}
 		i += n
@@ -186,8 +185,8 @@ text_width :: proc(c: ^Ctx, fi: i32, cs: ^style.Computed, s: string) -> f32 {
 // spacing text_width adds (letter-spacing shaped as drawn and vertical text are measured otherwise).
 @(private)
 char_widths_apply :: proc(c: ^Ctx, fi: i32, cs: ^style.Computed) -> bool {
-	if c.text.char_widths == nil { return false }
-	if c.l.frames_on && c.l.fonts.data[fi].vmode == .Central { return false }
+	if c.text.char_widths == nil do return false
+	if c.l.frames_on && c.l.fonts.data[fi].vmode == .Central do return false
 	return cs.letter_spacing == 0 || c.text.width_spaced == nil
 }
 
@@ -266,14 +265,14 @@ next_seg :: proc(it: ^Seg_Iter) -> (Seg, bool) {
 
 					s     := it.pos
 					it.pos = j
-					if it.prev_space { continue }
+					if it.prev_space do continue
 					it.prev_space = true
 					return Seg {kind = .Space, item = idx, start = i32(s), end = i32(j), w = f.space + wsp + lsp, brk = wrap, collapsible = true, hang = true, level = lv}, true
 				}
 				s      := it.pos
 				it.pos += 1
 				it.prev_space = false
-				if b == '\r' { continue }
+				if b == '\r' do continue
 				if b == '\t' { return Seg { kind = .Tab, item = idx, start = i32(s), end = i32(s + 1), brk = wrap, level = lv }, true }
 				return Seg {kind = .Space, item = idx, start = i32(s), end = i32(s + 1), w = f.space + wsp + lsp, brk = wrap, hang = ws != .Break_Spaces, level = lv}, true
 			}
@@ -283,7 +282,7 @@ next_seg :: proc(it: ^Seg_Iter) -> (Seg, bool) {
 			if it.bidi != nil {
 				// a segment is one directional run: it ends where the level changes
 				for k := s + 1; k < j; k += 1 {
-					if text[k] & 0xC0 == 0x80 { continue }
+					if text[k] & 0xC0 == 0x80 do continue
 					if bidi_level(it.bidi, idx, k) != lv { j, brk = k, false; break }
 				}
 			}
@@ -294,7 +293,7 @@ next_seg :: proc(it: ^Seg_Iter) -> (Seg, bool) {
 			it.pos     = j
 			w         := text_width(c, item.fi, cs, text[s:j])
 			breakable := wrap && (cs.overflow_wrap != .Normal || cs.word_break == .Break_Word || cs.word_break == .Break_All)
-			return Seg {kind = .Text, item = idx, start = i32(s), end = i32(j), w = w, brk = brk, breakable = breakable, level = lv}, true
+			return Seg {kind = .Text, item = idx, start = i32(s), end = i32(j), .w, .brk, .breakable, level = lv}, true
 		case .Open:
 			it.idx += 1
 			ib     := &c.l.boxes.data[item.box]
@@ -443,7 +442,7 @@ emit_text :: proc(lb: ^Line_Builder, item: i32, start, end: i32, w: f32, nsp: i3
 			return
 		}
 	}
-	collections.append(&lb.frags, Frag {kind = .Text, item = item, box = it.box, fi = it.fi, x = lb.pen, w = w, text = piece, spaces = lb.spaces, nsp = nsp, level = level})
+	collections.append(&lb.frags, Frag {kind = .Text, .item, box = it.box, fi = it.fi, x = lb.pen, .w, text = piece, spaces = lb.spaces, .nsp, .level})
 	lb.pen += w
 }
 
@@ -453,8 +452,8 @@ tab_interval :: proc(c: ^Ctx, it: ^Inline_Item) -> f32 {
 	f     := &c.l.fonts.data[it.fi]
 	t     := it.cs.tab_size
 	space := f.space + it.cs.letter_spacing * c.scale
-	if t <= 0 { return 0 } // tab-size: 0: tabs are not rendered
-	if it.cs.tab_spaces { return space * t }
+	if t <= 0 do return 0 // tab-size: 0: tabs are not rendered
+	if it.cs.tab_spaces do return space * t
 	return t * c.scale
 }
 
@@ -466,7 +465,7 @@ tab_width :: proc(lb: ^Line_Builder, s: Seg, at: f32) -> f32 {
 	t  := tab_interval(c, it)
 	// no interval (tab-size: 0, font-size: 0, a letter-spacing that cancels the space): a tab has no width (mod by 0
 	// was NaN, and every fragment after it on the line had a NaN position)
-	if !(t > 0.001) { return 0 }
+	if !(t > 0.001) do return 0
 	w := t - math.mod(at, t)
 	if w < f.space * 0.5 { w += t }
 	return w
@@ -481,7 +480,7 @@ place_seg :: proc(lb: ^Line_Builder, s: Seg) {
 		lb.empty, lb.content   = false, true
 		lb.trail_w, lb.trail_n = 0, 0
 	case .Space:
-		if lb.empty && s.collapsible { return }
+		if lb.empty && s.collapsible do return
 		it := &c.l.inline_items.data[s.item]
 		if s.end - s.start == 1 && it.text[s.start] == ' ' { emit_text(lb, s.item, s.start, s.end, s.w, 1, s.level) } else { lb.pen += s.w }
 		lb.spaces += 1
@@ -547,13 +546,13 @@ unit_width :: proc(lb: ^Line_Builder) -> (w, lead, tail: f32) {
 @(private)
 lower_line :: proc(lb: ^Line_Builder, need: f32) {
 	fc := lb.fc
-	if fc.bfc == nil { return }
+	if fc.bfc == nil do return
 
 	for tries := 0; tries <= fc.bfc.floats.count; tries += 1 {
-		if lb.right - lb.left >= need - 0.01 { return }
-		if lb.left <= 0.01 && lb.right + lb.trim >= lb.cw - 0.01 { return }
+		if lb.right - lb.left >= need - 0.01 do return
+		if lb.left <= 0.01 && lb.right + lb.trim >= lb.cw - 0.01 do return
 		nb := bfc_next_bottom(fc.bfc, content_top(fc) + lb.y)
-		if nb == math.F32_MAX { return }
+		if nb == math.F32_MAX do return
 		lb.y = nb - content_top(fc)
 		lb_band(lb)
 	}
@@ -632,7 +631,7 @@ half_leading :: #force_inline proc(c: ^Ctx, f: ^Font_Info) -> (top, bottom: f32)
 // font (ASCII text is taken as covered by the first face).
 @(private)
 used_fonts_extent :: proc(c: ^Ctx, f: ^Frag, fi: ^Font_Info, shift: f32, top, bot: ^f32) {
-	if c.text.fallback_metrics == nil || f.item < 0 { return }
+	if c.text.fallback_metrics == nil || f.item < 0 do return
 	it := &c.l.inline_items.data[f.item]
 	buf: [8]Font_Metrics
 	if it.fb == .Unknown || it.fb_font != fi.font {
@@ -643,7 +642,7 @@ used_fonts_extent :: proc(c: ^Ctx, f: ^Frag, fi: ^Font_Info, shift: f32, top, bo
 
 		if !ascii && c.text.fallback_metrics(c.text.user, fi.font, fi.size, it.text, buf[:]) > 0 { it.fb = .Some }
 	}
-	if it.fb != .Some { return }
+	if it.fb != .Some do return
 	n := min(c.text.fallback_metrics(c.text.user, fi.font, fi.size, f.text, buf[:]), len(buf))
 
 	for m in buf[:n] {
@@ -701,7 +700,7 @@ atomic_baseline :: proc(c: ^Ctx, k: ^Box) -> f32 {
 	mh := k.size.y + k.pre_h + mg_h(k)
 	#partial switch k.kind {
 	case .Block:
-		if .Control in k.flags && k.baseline >= 0 { return k.margin[0] + k.baseline }
+		if .Control in k.flags && k.baseline >= 0 do return k.margin[0] + k.baseline
 		if k.cs.overflow_x == .Visible && k.cs.overflow_y == .Visible && k.last_baseline >= 0 { return k.margin[0] + k.last_baseline }
 	case .Flex, .Grid, .Table:
 		if k.baseline >= 0 { return k.margin[0] + k.pre_h + k.baseline }
@@ -720,7 +719,7 @@ atomic_baseline :: proc(c: ^Ctx, k: ^Box) -> f32 {
 @(private)
 control_baseline :: proc(c: ^Ctx, k: ^Box) -> (f32, bool) {
 	n := dom.get(c.d, k.node)
-	if n == nil || k.fi < 0 { return 0, false }
+	if n == nil || k.fi < 0 do return 0, false
 	switch n.name {
 	case "input":
 		t, _ := dom.get_attribute(c.d, k.node, "type")
@@ -733,7 +732,7 @@ control_baseline :: proc(c: ^Ctx, k: ^Box) -> (f32, bool) {
 		}
 	case "select":
 		if _, multi := dom.get_attribute(c.d, k.node, "multiple"); multi { return 0, false }
-		if attr_int(c, k.node, "size", 1) > 1 { return 0, false }
+		if attr_int(c, k.node, "size", 1) > 1 do return 0, false
 	case:
 		return 0, false
 	}
@@ -757,7 +756,7 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 	if lb.trail_n > 0 {
 		for i := lb.frags.count - 1; i >= 0; i -= 1 {
 			f := &lb.frags.data[i]
-			if f.kind == .Box { continue }
+			if f.kind == .Box do continue
 			if f.kind == .Text && len(f.text) > 0 && f.text[len(f.text) - 1] == ' ' && f.nsp > 0 {
 				it := &c.l.inline_items.data[f.item]
 				if it.cs.white_space == .Normal || it.cs.white_space == .Nowrap || it.cs.white_space == .Pre_Line {
@@ -818,10 +817,10 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 	for &f in collections.to_slice(&lb.frags) {
 		switch f.kind {
 		case .Box:
-			ib     := &c.l.boxes.data[f.box]
-			ps: f32 = 0
-			pfi    := lb.root_fi
-			pg     := i32(-1)
+			ib := &c.l.boxes.data[f.box]
+			ps: f32
+			pfi := lb.root_fi
+			pg  := i32(-1)
 			if p := ib.parent; p != NONE && c.l.boxes.data[p].kind == .Inline {
 				ps, pfi, pg = c.l.boxes.data[p].tmp, c.l.boxes.data[p].fi, c.l.boxes.data[p].tmp_al
 			}
@@ -845,21 +844,21 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 			}
 			extend(lb, g, shift - fi.ascent - ht, shift + fi.descent + hb, &min_top, &max_bot)
 		case .Text, .Ellipsis:
-			shift: f32 = 0
-			g         := i32(-1)
+			shift: f32
+			g := i32(-1)
 			if f.box != NONE { shift, g = c.l.boxes.data[f.box].tmp, c.l.boxes.data[f.box].tmp_al }
 			fi        := &c.l.fonts.data[f.fi]
 			ht, hb    := half_leading(c, fi)
 			f.baseline = shift
-			if quirks && f.kind == .Text && len(f.text) == 0 { continue }
+			if quirks && f.kind == .Text && len(f.text) == 0 do continue
 			top, bot := shift - fi.ascent - ht, shift + fi.descent + hb
 			if f.kind == .Text && fi.lh_normal { used_fonts_extent(c, &f, fi, shift, &top, &bot) }
 			extend(lb, g, top, bot, &min_top, &max_bot)
 		case .Atomic:
-			k      := &c.l.boxes.data[f.box]
-			ps: f32 = 0
-			pfi    := lb.root_fi
-			g      := i32(-1)
+			k := &c.l.boxes.data[f.box]
+			ps: f32
+			pfi := lb.root_fi
+			g   := i32(-1)
 			if p := k.parent; p != NONE && c.l.boxes.data[p].kind == .Inline {
 				ps, pfi, g = c.l.boxes.data[p].tmp, c.l.boxes.data[p].fi, c.l.boxes.data[p].tmp_al
 			}
@@ -895,19 +894,19 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 
 	// group offsets: a top-aligned group's top meets the line top, a bottom-aligned group's bottom the line bottom
 	group_delta :: proc(lb: ^Line_Builder, g: i32, base_y, line_h: f32) -> f32 {
-		if g < 0 { return 0 }
+		if g < 0 do return 0
 		gr := &lb.groups.data[g]
-		if gr.top { return -base_y - gr.min }
+		if gr.top do return -base_y - gr.min
 		return line_h - base_y - gr.max
 	}
 
 	// horizontal alignment and justification
-	avail     := lb.right + lb.trim - lb.left
-	free      := avail - used
-	align     := lb.cs.text_align
-	rtl       := is_rtl(lb.cs)
-	justify   := align == .Justify && !forced && !last && opportunities > 0 && free > 0
-	shift: f32 = 0
+	avail   := lb.right + lb.trim - lb.left
+	free    := avail - used
+	align   := lb.cs.text_align
+	rtl     := is_rtl(lb.cs)
+	justify := align == .Justify && !forced && !last && opportunities > 0 && free > 0
+	shift: f32
 	#partial switch align {
 	case .Start, .Justify: if rtl { shift = free }
 	case .End: if !rtl { shift = free }
@@ -999,7 +998,7 @@ apply_ellipsis :: proc(lb: ^Line_Builder, right, baseline: f32) {
 			if f.x + f.w > limit { f.w = max(limit - f.x, 0); f.flags -= { .Right_Edge } }
 			continue
 		}
-		if f.x + f.w <= limit { continue }
+		if f.x + f.w <= limit do continue
 		if f.kind == .Text {
 			it   := &c.l.inline_items.data[f.item]
 			x    := f.x
@@ -1011,7 +1010,7 @@ apply_ellipsis :: proc(lb: ^Line_Builder, right, baseline: f32) {
 			for keep < len(f.text) {
 				_, n := utf8.decode_rune_in_string(f.text[keep:])
 				rw   := widths != nil ?widths[keep]: text_width(c, f.fi, it.cs, f.text[keep:keep + n])
-				if x + rw > limit { break }
+				if x + rw > limit do break
 				x    += rw
 				keep += n
 			}
@@ -1038,12 +1037,12 @@ apply_ellipsis :: proc(lb: ^Line_Builder, right, baseline: f32) {
 	collections.clear(&lb.frags)
 	collections.append_slice(&lb.frags, collections.to_slice(&kept))
 	fi := &c.l.fonts.data[efi]
-	collections.append(&lb.frags, Frag {kind = .Ellipsis, box = NONE, item = -1, fi = efi, x = pen, w = ew, text = "\u2026", baseline = baseline, y = baseline - fi.ascent, h = fi.ascent + fi.descent})
+	collections.append(&lb.frags, Frag {kind = .Ellipsis, box = NONE, item = -1, fi = efi, x = pen, w = ew, text = "\u2026", .baseline, y = baseline - fi.ascent, h = fi.ascent + fi.descent})
 }
 
 @(private)
 place_pending_floats :: proc(lb: ^Line_Builder) {
-	if lb.pending_floats.count == 0 { return }
+	if lb.pending_floats.count == 0 do return
 
 	for k in collections.to_slice(&lb.pending_floats) { place_float(lb.c, k, lb.bi, lb.cw, lb.fc, content_top(lb.fc) + lb.y) }
 
@@ -1108,7 +1107,7 @@ layout_ifc :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32 = -1) -> (f
 	}
 	b.lines = {}
 	b.baseline, b.last_baseline = -1, -1
-	if b.items[1] <= b.items[0] { return 0, true, 0 }
+	if b.items[1] <= b.items[0] do return 0, true, 0
 	if c.pre != nil {
 		if h, empty, ok := pre_adopt(c, bi, cw, fc); ok { return h, empty, 0 } // (simple contexts: no block inside)
 	}
@@ -1128,8 +1127,8 @@ ifc_build :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32 = -1) -> (ou
 		// text-wrap: balance (CSS Text 4 §5.3): the same lines as without it, as short as they can be: the narrowest
 		// width that keeps the number of lines. Only the line breaking narrows; the alignment keeps the full width.
 		_, lines0, _, _, _ := ifc_build_at(c, bi, cw, fc, ch, 0, true)
-		n        := len(lines0)
-		trim: f32 = 0
+		n := len(lines0)
+		trim: f32
 		if n > 1 && n <= c.set.balance_max_lines {
 			lo, hi := f32(0), cw
 
@@ -1182,7 +1181,7 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 	collections.clear(&bufs.frags); collections.clear(&bufs.lines); collections.clear(&bufs.out); collections.clear(&bufs.open); collections.clear(&bufs.unit)
 	collections.clear(&bufs.pending_floats); collections.clear(&bufs.pending_abs); collections.clear(&bufs.groups)
 	lb := Line_Builder {
-		c = c, bi = bi, cs = b.cs, cw = cw, trim = trim, fc = fc, cx = content_x(b), cy = content_y(b), root_fi = b.fi, first = true,
+		.c, .bi, cs = b.cs, .cw, .trim, .fc, cx = content_x(b), cy = content_y(b), root_fi = b.fi, first = true,
 		frags = bufs.frags, lines = bufs.lines, out = bufs.out, open = bufs.open, unit = bufs.unit,
 		pending_floats = bufs.pending_floats, pending_abs = bufs.pending_abs, groups = bufs.groups,
 	}
@@ -1196,7 +1195,7 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 	lb.bidi    = bidi_paragraph(c, bi)
 	start_line(&lb)
 	blocks := false
-	it     := Seg_Iter {c = c, idx = b.items[0], end = b.items[1], cw = cw, bidi = lb.bidi}
+	it     := Seg_Iter {.c, idx = b.items[0], end = b.items[1], .cw, bidi = lb.bidi}
 	// the segments of an unchanged context measured by an earlier pass (a resize lays every paragraph out again at a
 	// new width: its words keep their widths), or by an earlier layout in this pass; else measured now and kept
 	cached    := cached_segs(c, bi) // a range of Inc_State.segs: read by index (nested contexts may append to it)
@@ -1220,14 +1219,14 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 		s: Seg
 		ok: bool
 		if !measuring {
-			if ci >= cached[1] { break }
+			if ci >= cached[1] do break
 			s, ok = src^.data[ci], true
 			ci   += 1
 			// edges of inline boxes resolve against the width: as next_seg does
 			seg_edge(c, &s, cw)
 		} else {
 			s, ok = next_seg(&it)
-			if !ok { break }
+			if !ok do break
 			if recording || storing { collections.append(&bufs.segs, s) }
 		}
 		switch s.kind {
@@ -1312,7 +1311,7 @@ ifc_settle :: proc(c: ^Ctx, bi: i32, lines: [2]i32) {
 		if it := &c.l.inline_items.data[i]; it.kind == .Open { ib := &c.l.boxes.data[it.box]; ib.pos, ib.size = {}, {} }
 	}
 
-	if b.lines[1] <= b.lines[0] { return }
+	if b.lines[1] <= b.lines[0] do return
 	fl        := &c.l.lines.data[b.lines[0]]
 	ll        := &c.l.lines.data[b.lines[1] - 1]
 	b.baseline = fl.y + fl.baseline
@@ -1322,7 +1321,7 @@ ifc_settle :: proc(c: ^Ctx, bi: i32, lines: [2]i32) {
 	// inline boxes: the union of their fragments (positioning, queries)
 	for i in f0..<f1 {
 		f := &c.l.frags.data[i]
-		if f.kind != .Box { continue }
+		if f.kind != .Box do continue
 		ib := &c.l.boxes.data[f.box]
 		r  := Rect {{f.x, f.y}, {f.x + f.w, f.y + f.h}}
 		if ib.tmp_al != -2 {
@@ -1415,7 +1414,7 @@ ifc_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 	mn, mx: f32
 	unit, line, tail: f32
 	if b.cs.text_indent.kind == .Px { line = b.cs.text_indent.v * c.scale; unit = line }
-	it := Seg_Iter {c = c, idx = b.items[0], end = b.items[1], cw = 0}
+	it := Seg_Iter {.c, idx = b.items[0], end = b.items[1], cw = 0}
 	end_unit :: proc(mn, unit: ^f32) { mn^ = max(mn^, unit^); unit^ = 0 }
 	// the segments of its lines when they have no bidi levels (those of an earlier layout in this pass, or kept for
 	// those to come: a box sized by its content is laid out next)
@@ -1429,14 +1428,14 @@ ifc_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 	for {
 		s: Seg
 		if from_pass {
-			if ci >= cend { break }
+			if ci >= cend do break
 			s   = c.seg_cache.segs.data[ci] // (by index: the contexts of atomic inlines measured below may append)
 			ci += 1
 			seg_edge(c, &s, 0)
 		} else {
 			ok: bool
 			s, ok = next_seg(&it)
-			if !ok { break }
+			if !ok do break
 			if store { collections.append(&measured, s) }
 		}
 		switch s.kind {

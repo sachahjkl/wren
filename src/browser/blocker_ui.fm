@@ -13,7 +13,6 @@ turn :: #import "trame:turn"
 #import "wb:blocker"
 i18n :: #import "trame:i18n"
 #import "std:collections"
-#import "std:os"
 
 // The graph of a page's blocked requests: the bars it draws, and the shortest span they cover.
 BLOCKER_GRAPH_BINS :: 48
@@ -92,10 +91,10 @@ shield_points :: proc(pts: ^[SHIELD_MAX]draw.Vec2, c: draw.Vec2, w, h: f32) -> i
 			n^     += 1
 		}
 	}
-	curve(half[:], &n, {0, 0}, {0.30, 0.10}, {0.62, 0.16}, {0.93, 0.16}, 10, true) // the crest, falling to the shoulder
-	curve(half[:], &n, {0.93, 0.16}, {1, 0.16}, {1, 0.20}, {1, 0.27}, 4, false) // the rounded shoulder
+	curve(half, &n, {0, 0}, {0.30, 0.10}, {0.62, 0.16}, {0.93, 0.16}, 10, true) // the crest, falling to the shoulder
+	curve(half, &n, {0.93, 0.16}, {1, 0.16}, {1, 0.20}, {1, 0.27}, 4, false) // the rounded shoulder
 	half[n] = {1, 0.50}; n += 1 // the side
-	curve(half[:], &n, {1, 0.50}, {1, 0.73}, {0.46, 0.81}, {0, 1}, 14, false) // down to the tip
+	curve(half, &n, {1, 0.50}, {1, 0.73}, {0.46, 0.81}, {0, 1}, 14, false) // down to the tip
 	top := c.y - h * 0.5
 	at :: proc(u, v: f32, c: draw.Vec2, w, h, top: f32) -> draw.Vec2 { return { c.x + u * w * 0.5, top + v * h } }
 	m := 0
@@ -115,11 +114,11 @@ shield_points :: proc(pts: ^[SHIELD_MAX]draw.Vec2, c: draw.Vec2, w, h: f32) -> i
 segments_cross :: proc(a0, a1, b0, b1: draw.Vec2) -> (at: draw.Vec2, ok: bool) {
 	r, s := a1 - a0, b1 - b0
 	den  := r.x * s.y - r.y * s.x
-	if abs(den) < 1e-6 { return }
+	if abs(den) < 1e-6 do return
 	q := b0 - a0
 	t := (q.x * s.y - q.y * s.x) / den
 	u := (q.x * r.y - q.y * r.x) / den
-	if t < 0 || t > 1 || u < 0 || u > 1 { return }
+	if t < 0 || t > 1 || u < 0 || u > 1 do return
 	return a0 + r * t, true
 }
 
@@ -218,7 +217,7 @@ shield_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	} else {
 		ring: [2 * SHIELD_MAX + 4]draw.Vec2
 		inner: [SHIELD_MAX]draw.Vec2
-		inner_n := shield_inset(inner[:], pts[:n], thick)
+		inner_n := shield_inset(inner, pts[:n], thick)
 		// Two halves split on a pixel, so that they neither overlap nor leave a gap, each with its bridge in the half it doesn't draw.
 		// The outline starts at the crest and goes clockwise: the first half of its points is the right side, the other the left.
 		split := math.round(c.x)
@@ -226,7 +225,7 @@ shield_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		right := draw.Rect {{split, bounds.min.y}, bounds.max}
 
 		for half, i in ([2]draw.Rect { left, right }) {
-			k := shield_ring(ring[:], pts[:n], inner[:inner_n], i == 0 ?n / SHIELD_QUARTER: n - n / SHIELD_QUARTER)
+			k := shield_ring(ring, pts[:n], inner[:inner_n], i == 0 ?n / SHIELD_QUARTER: n - n / SHIELD_QUARTER)
 			draw.push_clip(dc, half)
 			draw.push_clip_polygon(dc, ring[:k], true)
 			draw.rect(dc, half, col)
@@ -284,18 +283,18 @@ shield_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // What the icon shows for the tab.
 blocker_shield :: proc(app: ^App, t: ^Tab) -> (state: Shield_State, count: int, total_rules: int) {
-	if !app.bl.started || !app.bl.b.cfg.enabled { return .Off, 0, 0 }
+	if !app.bl.started || !app.bl.b.cfg.enabled do return .Off, 0, 0
 	if app.bl.b.engine != nil { total_rules = app.bl.b.engine.rules }
 	host, ok := blocker_page_host(t)
-	if !ok { return .Idle, 0, total_rules }
+	if !ok do return .Idle, 0, total_rules
 	if ts := blocker_tab(t); ts != nil { count = ts.blocked }
-	if !blocker_site_enabled(host) { return .Site_Off, count, total_rules }
-	if total_rules < 1000 { return .Loading, count, total_rules }
+	if !blocker_site_enabled(host) do return .Site_Off, count, total_rules
+	if total_rules < 1000 do return .Loading, count, total_rules
 	return .Active, count, total_rules
 }
 
 blocker_button :: proc(app: ^App, t: ^Tab) {
-	if !app.bl.started { return }
+	if !app.bl.started do return
 	em := ui.font_size()
 	state, count, _ := blocker_shield(app, t)
 	if !app.bl.b.conf.first_run && state != .Off {
@@ -339,7 +338,7 @@ PANEL_W_EM :: f32(37)
 // The toolkit reads "##" in a label as the start of a hidden part (ui/key.odin): a zero-width space keeps the text whole
 // (filters and URLs have them: example.com##.banner).
 label_text :: proc(s: string) -> string {
-	if !strings.contains(s, "##") { return s }
+	if !strings.contains(s, "##") do return s
 	a, _ := strings.replace_all(s, "##", "#\u200b#", context.temp_allocator)
 	b, _ := strings.replace_all(a, "##", "#\u200b#", context.temp_allocator)
 	return b
@@ -369,7 +368,7 @@ graph_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	g := (^Graph_Draw)(user)
 	r := b.rect
 	draw.rect(dc, r, g.track, 3)
-	if len(g.points) == 0 || g.span_ms == 0 { return }
+	if len(g.points) == 0 || g.span_ms == 0 do return
 	bins: [BLOCKER_GRAPH_BINS]int
 	most := 1
 
@@ -382,7 +381,7 @@ graph_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	w := (r.max.x - r.min.x - 4) / BLOCKER_GRAPH_BINS
 
 	for i in 0..<BLOCKER_GRAPH_BINS {
-		if bins[i] == 0 { continue }
+		if bins[i] == 0 do continue
 		hh := (r.max.y - r.min.y - 6) * f32(bins[i]) / f32(most)
 		x  := r.min.x + 2 + w * f32(i)
 		draw.rect(dc, {{x + 0.5, r.max.y - 3 - hh}, {x + w - 0.5, r.max.y - 3}}, g.color, 1)
@@ -438,12 +437,12 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 	for r in collections.to_slice(&ts.order) { collections.append(&rows, r) }
 
 	slice.sort_by(collections.to_slice(&rows), proc(a, b: ^blocker.Host_Row) -> bool {
-			if a.third_party != b.third_party { return a.third_party }
+			if a.third_party != b.third_party do return a.third_party
 			ab, bb := 0, 0
 
 			for r in adblock.Resource { ab += int(a.cells[r].blocked); bb += int(b.cells[r].blocked) }
 
-			if ab != bb { return ab > bb }
+			if ab != bb do return ab > bb
 			return a.host < b.host
 		})
 	shown := min(rows.count, 9)
@@ -475,7 +474,7 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 					}
 					text := "·"
 					if blocked > 0 { text = fmt.temp("{}", blocked) } else if allowed > 0 { text = fmt.temp("{}", allowed) }
-					ui.next({width = ui.px(cell_w - 2), height = ui.px(ui.dense(em * 1.35)), radius = em * 0.25, bg = bg, font_size = em * 0.82, text_align = ui.Text_Align.Center})
+					ui.next({width = ui.px(cell_w - 2), height = ui.px(ui.dense(em * 1.35)), radius = em * 0.25, .bg, font_size = em * 0.82, text_align = ui.Text_Align.Center})
 					sig := ui.button(fmt.temp("mxc_{}_{}", r.host, ci), text)
 					if sig.clicked {
 						// this site's rule: none -> block -> allow -> none (shift: the same for every site)
@@ -501,7 +500,7 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 }
 
 // A rule changed: the engine's decisions for the page change, the page is loaded again to apply them.
-blocker_rules_changed :: proc(app: ^App, t: ^Tab) {
+blocker_rules_changed :: proc(app: ^App, _: ^Tab) {
 	app.bl.b.dyn.version += 1
 	blocker.conf_save(&app.bl.b)
 	blocker.touch(&app.bl.b)
@@ -669,7 +668,7 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 }
 
 // Switches that change what the document does: the page loads again so that they apply from its first byte.
-blocker_apply_site :: proc(app: ^App, t: ^Tab) {
+blocker_apply_site :: proc(app: ^App, _: ^Tab) {
 	app.bl.reload_pending = true
 }
 

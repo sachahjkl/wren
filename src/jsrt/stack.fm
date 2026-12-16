@@ -19,7 +19,6 @@
 //
 // A host without the hooks (the engine compiled natively, its tests and judges) has one stack: exhausted means RangeError.
 
-#import "base:runtime"
 #import "std:memory"
 
 STACK_SEGMENT_BYTES :: 2 << 20
@@ -67,10 +66,10 @@ Stack_Segments :: struct {
 stack_segment_enter :: proc(rt: ^Runtime) -> (top: uintptr, bound: uintptr, ok: bool) {
 	if rt.config.stack_move_hook == nil || rt.config.native_stack_low_hook() { return }
 	s := &rt.stack_segments
-	if s.used == len(s.blocks) { return }
+	if s.used == len(s.blocks) do return
 	if s.blocks[s.used] == nil {
 		block, err := memory.allocate_bytes_non_zeroed(STACK_SEGMENT_BYTES, STACK_SEGMENT_ALIGN, rt.allocator)
-		if err != .None { return }
+		if err != .None do return
 		s.blocks[s.used] = raw_data(block)
 	}
 	low    := uintptr(s.blocks[s.used])
@@ -90,12 +89,12 @@ stack_segment_leave :: proc(rt: ^Runtime, bound: uintptr) {
 call_on_more_stack :: #force_no_inline proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Value, args: []Value, is_construct: bool) -> Value {
 	rt := ctx.rt
 	if rt.stack_limit != rt.stack_bound {
-		if rt.config.native_stack_low_hook() { return stack_overflow(ctx) }
+		if rt.config.native_stack_low_hook() do return stack_overflow(ctx)
 		rt.stack_limit = rt.stack_bound
 		if !stack_exhausted(rt) { return call_internal(ctx, f, this, new_target, args, is_construct) }
 	}
 	top, bound, ok := stack_segment_enter(rt)
-	if !ok { return stack_overflow(ctx) }
+	if !ok do return stack_overflow(ctx)
 	sp := rt.config.stack_move_hook(top)
 	if sp == 0 {
 		stack_segment_leave(rt, bound)
@@ -110,10 +109,10 @@ call_on_more_stack :: #force_no_inline proc(ctx: ^_Pkg_Context, f: Value, this: 
 // The segments go when nothing runs on them.
 stack_segments_free :: proc(rt: ^Runtime) {
 	s := &rt.stack_segments
-	if s.used > 0 { return }
+	if s.used > 0 do return
 
 	for &block in s.blocks {
-		if block == nil { break }
+		if block == nil do break
 		memory.free(([^]u8)(block)[:STACK_SEGMENT_BYTES], rt.allocator)
 		block = nil
 	}

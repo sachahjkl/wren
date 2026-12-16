@@ -7,7 +7,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -37,7 +36,7 @@ Waterfall_Sums :: struct {
 
 run_waterfall :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, WATERFALL_FLAGS)
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	urls := collections.array_make(string, 0, context.allocator)
 
 	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
@@ -84,14 +83,14 @@ waterfall_load :: proc(exe, out, url: string, run: int, prefs: []string, limit, 
 	defer base.remove_tree(profile)
 	if warm {
 		first: bench.Wren
-		if !bench.start(&first, { exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold }) { return }
+		if !bench.start(&first, { .exe, .profile, window = .Headless, size = SWEEP_SIZE, .prefs, .stderr, .cold }) { return }
 		_ = api.navigate(&first.session, url, .Load, limit)
 		threads.sleep(time.Duration(i64(linger) / 1_000_000) * time.Millisecond)
 		bench.stop(&first)
 	}
 	w: bench.Wren
 	started := time.monotonic_now()
-	if !bench.start(&w, { exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold }) { return }
+	if !bench.start(&w, { .exe, .profile, window = .Headless, size = SWEEP_SIZE, .prefs, .stderr, .cold }) { return }
 	start_ms := time.duration_milliseconds(time.monotonic_since(started))
 	defer bench.stop(&w)
 	s         := &w.session
@@ -152,7 +151,7 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 	load    := n.doc.load > 0 ?n.doc.load: r.last_end
 
 	for sp in spans {
-		if sp[0] >= load { break }
+		if sp[0] >= load do break
 		if sp[0] > covered { r.gaps += sp[0] - covered }
 		covered = max(covered, sp[1])
 	}

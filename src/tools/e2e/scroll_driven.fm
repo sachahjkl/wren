@@ -13,14 +13,14 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:collections"
 
-@(private = "file") SIZE :: [2]int {1000, 700}
-@(private = "file") SHORTER :: [2]int {1000, 690} // what lets the task go
+@(private = "file") SIZE :: [1000, 700]
+@(private = "file") SHORTER :: [1000, 690] // what lets the task go
 @(private = "file") DOC_HEIGHT :: 4000 // body's height: the root scroller's range is this less the viewport's
 @(private = "file") WITHIN_PX :: 1.5 // a computed length, against what the scroll offset gives
 
 @(private = "file")
 open :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^e2e.Session {
-	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, prefs = prefs, url = e2e.file_url(fmt.temp("{}/examples/site/scroll_driven_probe.html", e2e.repo_root()))}, loc)
+	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, .prefs, url = e2e.file_url(fmt.temp("{}/examples/site/scroll_driven_probe.html", e2e.repo_root()))}, loc)
 	e2e.wait_idle(s)
 	e2e.wait_frames(s)
 	return s
@@ -150,7 +150,7 @@ named_timelines_reach_their_animations :: proc(t: ^testing.T) {
 
 @(private = "file")
 close_to :: proc(c: [3]u8, want: [3]u8) -> bool {
-	for k in 0..<3 { if abs(int(c[k]) - int(want[k])) > CHANNEL_WITHIN { return false } }
+	for k in 0..<3 { if abs(int(c[k]) - int(want[k])) > CHANNEL_WITHIN do return false }
 
 	return true
 }
@@ -158,7 +158,7 @@ close_to :: proc(c: [3]u8, want: [3]u8) -> bool {
 // The first x of row `y` that shows `color` (-1: none).
 @(private = "file")
 left_of :: proc(img: e2e.Image, y: int, color: [3]u8) -> int {
-	for x in 0..<img.width { p := e2e.pixel(img, x, y); if close_to([3]u8 { p[0], p[1], p[2] }, color) { return x } }
+	for x in 0..<img.width { p := e2e.pixel(img, x, y); if close_to([3]u8 { p[0], p[1], p[2] }, color) do return x }
 
 	return -1
 }
@@ -166,7 +166,7 @@ left_of :: proc(img: e2e.Image, y: int, color: [3]u8) -> int {
 // The first y of column `x` that shows `color` (-1: none).
 @(private = "file")
 top_of :: proc(img: e2e.Image, x: int, color: [3]u8) -> int {
-	for y in 0..<img.height { p := e2e.pixel(img, x, y); if close_to([3]u8 { p[0], p[1], p[2] }, color) { return y } }
+	for y in 0..<img.height { p := e2e.pixel(img, x, y); if close_to([3]u8 { p[0], p[1], p[2] }, color) do return y }
 
 	return -1
 }
@@ -234,7 +234,7 @@ run_right :: proc(img: e2e.Image, y, x: int, color: [3]u8) -> int {
 
 	for i in x..<img.width {
 		p := e2e.pixel(img, i, y)
-		if !close_to([3]u8 { p[0], p[1], p[2] }, color) { break }
+		if !close_to([3]u8 { p[0], p[1], p[2] }, color) do break
 		n += 1
 	}
 
@@ -248,7 +248,7 @@ run_down :: proc(img: e2e.Image, x, y: int, color: [3]u8) -> int {
 
 	for i in y..<img.height {
 		p := e2e.pixel(img, x, i)
-		if !close_to([3]u8 { p[0], p[1], p[2] }, color) { break }
+		if !close_to([3]u8 { p[0], p[1], p[2] }, color) do break
 		n += 1
 	}
 
@@ -354,7 +354,7 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 @(private = "file") PERF_STEPS :: 240
 @(private = "file") PERF_FRAMES :: 600
 @(private = "file") PERF_OUT :: "build/scroll_driven_frames_{}.tsv"
-@(private = "file") PERF_TASKS_MS :: [3]int {50, 200, 500}
+@(private = "file") PERF_TASKS_MS :: [50, 200, 500]
 @(private = "file") PERF_BAR_ROW :: 2
 @(private = "file") PERF_HEADER_X :: 6 // inside the reading bar; inside the header, left of what it holds
 @(private = "file") HEADER_WITHIN :: 2 // a pixel of the header, against the first one (the page around it is near that colour)
@@ -363,7 +363,7 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 // reading bar's width and the header's height against the scroll it shows. An opt-in measure: PERF_OUT has every frame.
 @(test)
 the_demo_frame_by_frame_under_tasks :: proc(t: ^testing.T) {
-	if base.perf_skip("scroll-driven animations frame by frame") { return }
+	if base.perf_skip("scroll-driven animations frame by frame") do return
 	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.temp("{}/examples/site/scroll_driven.html", e2e.repo_root()))})
 	e2e.wait_load(s)
 	e2e.wait_frames(s)
@@ -372,7 +372,7 @@ the_demo_frame_by_frame_under_tasks :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
+measure_tasks :: proc(_: ^testing.T, s: ^e2e.Session, task_ms: int) {
 	e2e.eval(s, fmt.temp("document.getElementById('load').value = '{}'; window.scrollTo(0, 0); 1", task_ms))
 	e2e.wait_frames(s)
 	corner   := e2e.box_model(s, "#bar").window
@@ -400,7 +400,7 @@ measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
 
 		for x in ox..<f.w {
 			c := f.pixels[(((oy + PERF_BAR_ROW) * f.w) + x) * 4:]
-			if !close_to({ c[0], c[1], c[2] }, { 0xb4, 0x53, 0x2a }) { break }
+			if !close_to({ c[0], c[1], c[2] }, { 0xb4, 0x53, 0x2a }) do break
 			bar += 1
 		}
 
@@ -409,7 +409,7 @@ measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
 
 		for y in oy + PERF_BAR_ROW + 6..<f.h {
 			c := f.pixels[((y * f.w) + ox + PERF_HEADER_X) * 4:]
-			if abs(int(c[0]) - int(card[0])) > HEADER_WITHIN { break }
+			if abs(int(c[0]) - int(card[0])) > HEADER_WITHIN do break
 			header += 1
 		}
 

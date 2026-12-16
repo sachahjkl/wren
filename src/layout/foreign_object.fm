@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // <foreignObject> in an inline <svg> (SVG 2 §23.2): the HTML inside is laid out and painted by this layout, in the
 // SVG's coordinate space. The <svg> is a replaced box whose picture (page/inline_svg.odin) leaves its foreign objects
@@ -75,9 +74,9 @@ foreign_frames :: proc(c: ^Ctx, stack: ^collections.Array(Frame), svg: i32, g: F
 	for walk.count > 0 {
 		h := (collections.pop(&walk) or_else {})
 		x := dom.get(c.d, h)
-		if x == nil || x.kind != .Element { continue }
+		if x == nil || x.kind != .Element do continue
 		if x.name == "foreignobject" { collections.append(&found, h); continue }
-		if !svg_drawn_container(x.name) { continue }
+		if !svg_drawn_container(x.name) do continue
 
 		for ch := x.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&walk, ch) }
 	}
@@ -86,7 +85,7 @@ foreign_frames :: proc(c: ^Ctx, stack: ^collections.Array(Frame), svg: i32, g: F
 	depth := c.l.cold.data[svg].depth
 
 	for i := found.count - 1; i >= 0; i -= 1 {
-		collections.append(stack, Frame {kind = .Foreign, node = found.data[i], parent = svg, mode = .Block, cb = svg, fcb = g.fcb, depth = depth,
+		collections.append(stack, Frame {kind = .Foreign, node = found.data[i], parent = svg, mode = .Block, cb = svg, fcb = g.fcb, .depth,
 				ifc = i32(i), deco_box = NONE, font_el = root, fi = sb.fi})
 	}
 }
@@ -115,7 +114,7 @@ foreign_parts :: proc(l: ^Layout, svg: i32, after: i32) -> Svg_Parts {
 		if fo.svg == svg && fo.index > after && (next < 0 || fo.index < next) { next = fo.index }
 	}
 
-	if after < 0 && next < 0 { return {} }
+	if after < 0 && next < 0 do return {}
 	return {u16(after + 1), next < 0 ?0: u16(next + 1)}
 }
 
@@ -123,9 +122,9 @@ foreign_parts :: proc(l: ^Layout, svg: i32, after: i32) -> Svg_Parts {
 @(private)
 emit_foreign_rest :: proc(c: ^Ctx, bi: i32) {
 	for &fo in collections.to_slice(&c.l.foreign_objects) {
-		if fo.box != bi { continue }
+		if fo.box != bi do continue
 		sb := &c.l.boxes.data[fo.svg]
-		if .Hidden in sb.flags { return }
+		if .Hidden in sb.flags do return
 		it       := item_for_box(c, .Replaced, fo.svg, content_rect(sb))
 		it.flags -= {.Hit}
 		it.parts  = foreign_parts(c.l, fo.svg, fo.index)
@@ -139,13 +138,13 @@ emit_foreign_rest :: proc(c: ^Ctx, bi: i32) {
 visit_foreign :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	n  := dom.get(c.d, f.node)
 	el := style.style_of(c.st, f.node)
-	if n == nil || el == nil || el.display == .None { return }
+	if n == nil || el == nil || el.display == .None do return
 	fo, ok := foreign_make(c, f.node, f.parent, el)
-	if !ok { return }
+	if !ok do return
 	fo.index = f.ifc
 	bi      := i32(c.l.boxes.count)
 	place_element(c, stack, f, f.node, n, fo.cs, false, false)
-	if bi >= i32(c.l.boxes.count) || c.l.boxes.data[bi].node != f.node { return }
+	if bi >= i32(c.l.boxes.count) || c.l.boxes.data[bi].node != f.node do return
 	c.l.boxes.data[bi].flags += {.Foreign}
 	fo.box = bi
 	collections.append(&c.l.foreign_objects, fo)
@@ -164,7 +163,7 @@ foreign_make :: proc(c: ^Ctx, h: base.Handle, svg: i32, el: ^style.Computed) -> 
 	x      := length_attr(d, h, "x", ref.x)
 	y      := length_attr(d, h, "y", ref.y)
 	fo.size = {length_attr(d, h, "width", ref.x), length_attr(d, h, "height", ref.y)}
-	if fo.size.x <= 0 || fo.size.y <= 0 { return }
+	if fo.size.x <= 0 || fo.size.y <= 0 do return
 
 	// up to the <svg>: transforms and nested viewports (and their clips), clips, filters, opacity
 	m         := mat_translate({x, y}) // its coordinates to the user space of the element being looked at
@@ -175,11 +174,11 @@ foreign_make :: proc(c: ^Ctx, h: base.Handle, svg: i32, el: ^style.Computed) -> 
 
 	for cur := h; cur != root; {
 		cn := dom.get(d, cur)
-		if cn == nil { return }
+		if cn == nil do return
 		cs := style.style_of(c.st, cur)
-		if cs == nil || cs.display == .None { return }
+		if cs == nil || cs.display == .None do return
 		if cur != h {
-			if !svg_drawn_container(cn.name) { return }
+			if !svg_drawn_container(cn.name) do return
 			fo.opacity *= cs.opacity
 		}
 		// (a clip and a filter are in the element's user space: inside its own transform)
@@ -195,7 +194,7 @@ foreign_make :: proc(c: ^Ctx, h: base.Handle, svg: i32, el: ^style.Computed) -> 
 			if inv, inv_ok := mat_inverse(m); inv_ok && cs.overflow_x != .Visible { clip = clip_intersect(c, clip, rect_polygon(c, inv, port)) }
 		}
 		cur = cn.parent
-		if cur == base.NIL_HANDLE { return }
+		if cur == base.NIL_HANDLE do return
 	}
 
 	fo.user = m
@@ -251,7 +250,7 @@ foreign_style :: proc(fo: ^Foreign_Object, el: ^style.Computed) {
 @(private)
 foreign_restyle :: proc(l: ^Layout, bi: i32, el: ^style.Computed) -> (cs: ^style.Computed, moved: bool) {
 	for &fo in collections.to_slice(&l.foreign_objects) {
-		if fo.box != bi { continue }
+		if fo.box != bi do continue
 		moved = fo.base != el
 		foreign_style(&fo, el)
 		return fo.cs, moved
@@ -265,7 +264,7 @@ foreign_restyle :: proc(l: ^Layout, bi: i32, el: ^style.Computed) -> (cs: ^style
 @(private)
 foreign_matrix :: proc(l: ^Layout, b: ^Box) -> Matrix {
 	for &fo in collections.to_slice(&l.foreign_objects) {
-		if &l.boxes.data[fo.box] != b { continue }
+		if &l.boxes.data[fo.box] != b do continue
 		s    := l.scale > 0 ?l.scale: 1
 		port := content_rect(&l.boxes.data[fo.svg])
 		m    := mat_mul(view_box_matrix(fo.view_box, fo.align, fo.slice, (port.max - port.min) / s), fo.user)
@@ -280,7 +279,7 @@ foreign_matrix :: proc(l: ^Layout, b: ^Box) -> Matrix {
 // A user space of viewBox `vb` to its viewport of `port` units (SVG 2 §8.2 "viewBox to viewport transformation").
 @(private = "file")
 view_box_matrix :: proc(vb: [4]f32, align: [2]Foreign_Align, slice: bool, port: Vec2) -> Matrix {
-	if vb[2] <= 0 || vb[3] <= 0 { return IDENTITY }
+	if vb[2] <= 0 || vb[3] <= 0 do return IDENTITY
 	sx, sy := port.x / vb[2], port.y / vb[3]
 	if align.x != .None {
 		k     := slice ?max(sx, sy): min(sx, sy)
@@ -349,7 +348,7 @@ foreign_bbox :: proc(m: Matrix, size: Vec2) -> [4]f32 {
 // (their geometry, their clip or their transforms may follow from it).
 @(private)
 foreign_attribute_changed :: proc(c: ^Ctx, h: base.Handle) -> bool {
-	if c.l.foreign_objects.count == 0 { return false }
+	if c.l.foreign_objects.count == 0 do return false
 
 	for cur := h; cur != base.NIL_HANDLE; cur = up(c, cur) {
 		if bi := live_box(c.l, cur); bi != NONE {
@@ -370,7 +369,7 @@ ref_id :: proc(d: ^dom.Document, h: base.Handle, attr, computed: string) -> stri
 	v := computed
 	if v == "" {
 		a, ok := dom.get_attribute(d, h, attr)
-		if !ok { return "" }
+		if !ok do return ""
 		t := strings.trim_space(a)
 		if !base.ascii_has_prefix_fold(t, "url(") || !strings.has_suffix(t, ")") { return "" }
 		v = strings.trim(strings.trim_space(t[4:len(t) - 1]), "\"'")
@@ -384,7 +383,7 @@ ref_id :: proc(d: ^dom.Document, h: base.Handle, attr, computed: string) -> stri
 // functions draw (filter_chain), else it is left out.
 @(private = "file")
 foreign_filters :: proc(d: ^dom.Document, cur: base.Handle, cs: ^style.Computed, k: f32, out: ^collections.Array(style.Filter_Op)) {
-	if k <= 0 { return }
+	if k <= 0 do return
 	if len(cs.filter) == 0 {
 		if id := ref_id(d, cur, "filter", ""); id != "" { filter_chain(d, dom.find_by_id(d, id), k, out) }
 		return
@@ -410,21 +409,21 @@ foreign_filters :: proc(d: ^dom.Document, cur: base.Handle, cs: ^style.Computed,
 @(private = "file")
 filter_chain :: proc(d: ^dom.Document, h: base.Handle, k: f32, out: ^collections.Array(style.Filter_Op)) {
 	n := dom.get(d, h)
-	if n == nil || n.kind != .Element || n.name != "filter" { return }
+	if n == nil || n.kind != .Element || n.name != "filter" do return
 	ops  := collections.array_make(style.Filter_Op, 4, context.temp_allocator)
 	prev := "SourceGraphic" // the result the next primitive must take
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		x := dom.get(d, ch)
-		if x.kind != .Element { continue }
+		if x.kind != .Element do continue
 		if in_, has := dom.get_attribute(d, ch, "in"); has && in_ != prev { return }
 		numbers :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (v: [2]f64, n: int) {
 			s, _ := dom.get_attribute(d, h, name)
-			r    := canvas2d.Svg_Reader {s = s}
+			r    := canvas2d.Svg_Reader {.s}
 
 			for n < len(v) {
 				x, ok := canvas2d.svg_number(&r)
-				if !ok { break }
+				if !ok do break
 				v[n] = x
 				n   += 1
 			}
@@ -434,7 +433,7 @@ filter_chain :: proc(d: ^dom.Document, h: base.Handle, k: f32, out: ^collections
 		switch x.name {
 		case "fegaussianblur":
 			v, count := numbers(d, ch, "stddeviation")
-			if count == 0 { return }
+			if count == 0 do return
 			collections.append(&ops, style.Filter_Op {kind = .Blur, v = f32(max(v[0], count > 1 ?v[1]: v[0], 0)) / k})
 		case "fecolormatrix":
 			t, _     := dom.get_attribute(d, ch, "type")
@@ -446,7 +445,7 @@ filter_chain :: proc(d: ^dom.Document, h: base.Handle, k: f32, out: ^collections
 			}
 		case "fecomponenttransfer":
 			slope, ok := linear_transfer(d, ch)
-			if !ok { return }
+			if !ok do return
 			collections.append(&ops, style.Filter_Op {kind = .Brightness, v = slope})
 		case: return
 		}
@@ -466,7 +465,7 @@ linear_transfer :: proc(d: ^dom.Document, h: base.Handle) -> (slope: f32, ok: bo
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		x := dom.get(d, ch)
-		if x.kind != .Element { continue }
+		if x.kind != .Element do continue
 		at: int
 		switch x.name {
 		case "fefuncr": at = 0
@@ -482,7 +481,7 @@ linear_transfer :: proc(d: ^dom.Document, h: base.Handle) -> (slope: f32, ok: bo
 		i, _   := dom.get_attribute(d, ch, "intercept")
 		v, sok := strconv.parse_f32(strings.trim_space(s))
 		if strings.trim_space(t) != "linear" || !sok || (strings.trim_space(i) != "" && strings.trim_space(i) != "0") { return 0, false }
-		if (seen[0] || seen[1] || seen[2]) && v != slope { return 0, false }
+		if (seen[0] || seen[1] || seen[2]) && v != slope do return 0, false
 		seen[at], slope = true, v
 	}
 
@@ -493,7 +492,7 @@ linear_transfer :: proc(d: ^dom.Document, h: base.Handle) -> (slope: f32, ok: bo
 @(private = "file")
 length_attr :: proc(d: ^dom.Document, h: base.Handle, name: string, ref: f32) -> f32 {
 	v, ok := dom.get_attribute(d, h, name)
-	if !ok { return 0 }
+	if !ok do return 0
 	t := strings.trim_space(v)
 	if strings.has_suffix(t, "%") {
 		p, pok := strconv.parse_f32(t[:len(t) - 1])
@@ -507,12 +506,12 @@ length_attr :: proc(d: ^dom.Document, h: base.Handle, name: string, ref: f32) ->
 @(private = "file")
 view_box_of :: proc(d: ^dom.Document, h: base.Handle) -> (vb: [4]f32, ok: bool) {
 	v, has := dom.get_attribute(d, h, "viewbox")
-	if !has { return }
+	if !has do return
 	r := canvas2d.Svg_Reader {s = v}
 
 	for i in 0..<4 {
 		x, xok := canvas2d.svg_number(&r)
-		if !xok { return {}, false }
+		if !xok do return {}, false
 		vb[i] = f32(x)
 	}
 
@@ -524,11 +523,11 @@ view_box_of :: proc(d: ^dom.Document, h: base.Handle) -> (vb: [4]f32, ok: bool) 
 aspect_of :: proc(d: ^dom.Document, h: base.Handle) -> (align: [2]Foreign_Align, slice: bool) {
 	align   = {.Mid, .Mid}
 	v, has := dom.get_attribute(d, h, "preserveaspectratio")
-	if !has { return }
+	if !has do return
 	words := (strings.fields(v, context.temp_allocator) or_else nil)
-	if len(words) == 0 { return }
+	if len(words) == 0 do return
 	a := words[0]
-	if a == "none" { return { .None, .None }, false }
+	if a == "none" do return { .None, .None }, false
 	pick :: proc(s: string) -> Foreign_Align {
 		switch s {
 		case "Min", "min": return .Min
@@ -546,7 +545,7 @@ aspect_of :: proc(d: ^dom.Document, h: base.Handle) -> (align: [2]Foreign_Align,
 @(private = "file")
 svg_transform :: proc(s: string) -> Matrix {
 	m := IDENTITY
-	r := canvas2d.Svg_Reader {s = s}
+	r := canvas2d.Svg_Reader {.s}
 
 	for {
 		canvas2d.svg_skip(&r, true)
@@ -555,45 +554,44 @@ svg_transform :: proc(s: string) -> Matrix {
 		for r.i < len(r.s) && ((r.s[r.i] >= 'a' && r.s[r.i] <= 'z') || (r.s[r.i] >= 'A' && r.s[r.i] <= 'Z')) { r.i += 1 }
 
 		name := r.s[start:r.i]
-		if name == "" { return m }
+		if name == "" do return m
 		canvas2d.svg_skip(&r, false)
-		if r.i >= len(r.s) || r.s[r.i] != '(' { return m }
+		if r.i >= len(r.s) || r.s[r.i] != '(' do return m
 		r.i += 1
 		args: [6]f32
 		n := 0
 
 		for n < len(args) {
-			v, ok := canvas2d.svg_number(&r)
-			if !ok { break }
+			v      := canvas2d.svg_number(&r) or_break
 			args[n] = f32(v)
 			n      += 1
 		}
 
 		canvas2d.svg_skip(&r, false)
-		if r.i >= len(r.s) || r.s[r.i] != ')' { return m }
+		if r.i >= len(r.s) || r.s[r.i] != ')' do return m
 		r.i += 1
 		t: Matrix
 		switch name {
 		case "matrix":
-			if n != 6 { return m }
+			if n != 6 do return m
 			t = Matrix {args[0], args[1], args[2], args[3], args[4], args[5]}
 		case "translate":
-			if n != 1 && n != 2 { return m }
+			if n != 1 && n != 2 do return m
 			t = mat_translate({args[0], n == 2 ?args[1]: 0})
 		case "scale":
-			if n != 1 && n != 2 { return m }
+			if n != 1 && n != 2 do return m
 			t = Matrix {args[0], 0, 0, n == 2 ?args[1]: args[0], 0, 0}
 		case "rotate":
-			if n != 1 && n != 3 { return m }
+			if n != 1 && n != 3 do return m
 			rad    := args[0] * 3.14159265358979323846 / 180
 			sn, cn := math.sin(rad), math.cos(rad)
 			t       = Matrix {cn, sn, -sn, cn, 0, 0}
 			if n == 3 { t = mat_mul(mat_translate({ args[1], args[2] }), mat_mul(t, mat_translate({ -args[1], -args[2] }))) }
 		case "skewX":
-			if n != 1 { return m }
+			if n != 1 do return m
 			t = Matrix {1, 0, math.tan(args[0] * 3.14159265358979323846 / 180), 1, 0, 0}
 		case "skewY":
-			if n != 1 { return m }
+			if n != 1 do return m
 			t = Matrix {1, math.tan(args[0] * 3.14159265358979323846 / 180), 0, 1, 0, 0}
 		case: return m
 		}
@@ -609,7 +607,7 @@ svg_transform :: proc(s: string) -> Matrix {
 clip_polygon :: proc(c: ^Ctx, h: base.Handle, to_local: Matrix, bbox: [4]f32) -> ^style.Clip_Path {
 	d := c.d
 	n := dom.get(d, h)
-	if n == nil || n.kind != .Element || n.name != "clippath" { return nil }
+	if n == nil || n.kind != .Element || n.name != "clippath" do return nil
 	base_m := to_local
 	if t, ok := dom.get_attribute(d, h, "transform"); ok { base_m = mat_mul(base_m, svg_transform(t)) }
 	if u, ok := dom.get_attribute(d, h, "clippathunits"); ok && strings.trim_space(u) == "objectBoundingBox" {
@@ -622,7 +620,7 @@ clip_polygon :: proc(c: ^Ctx, h: base.Handle, to_local: Matrix, bbox: [4]f32) ->
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		x := dom.get(d, ch)
-		if x.kind != .Element { continue }
+		if x.kind != .Element do continue
 		p: canvas2d.Path
 		p.verbs = collections.array_make(canvas2d.Verb, 16, context.temp_allocator)
 		p.pts   = collections.array_make([2]f64, 32, context.temp_allocator)
@@ -654,13 +652,13 @@ clip_polygon :: proc(c: ^Ctx, h: base.Handle, to_local: Matrix, bbox: [4]f32) ->
 	pt :: proc(q: [2]f64) -> [2]style.Length { return { style.px(f32(q.x)), style.px(f32(q.y)) } }
 
 	for s in collections.to_slice(&flat.subs) {
-		if s.end - s.start < 3 { continue }
+		if s.end - s.start < 3 do continue
 
 		for i in s.start..<s.end { collections.append(&pts, pt(flat.pts.data[i])) }
 
 		collections.append(&pts, pt(flat.pts.data[s.start]))
 		if pts.count > s.end - s.start + 1 { collections.append(&pts, pts.data[0]) } // back to the first subpath's start
-		if pts.count > FOREIGN_CLIP_MAX_POINTS { break }
+		if pts.count > FOREIGN_CLIP_MAX_POINTS do break
 	}
 
 	if pts.count == 0 {
@@ -676,8 +674,8 @@ clip_polygon :: proc(c: ^Ctx, h: base.Handle, to_local: Matrix, bbox: [4]f32) ->
 // `inner`, the nearest.
 @(private = "file")
 clip_intersect :: proc(c: ^Ctx, inner, outer: ^style.Clip_Path) -> ^style.Clip_Path {
-	if inner == nil { return outer }
-	if outer == nil { return inner }
+	if inner == nil do return outer
+	if outer == nil do return inner
 	subject, cut := inner, outer
 	edges        := clip_vertices(cut)
 	sign         := convex_winding(collections.to_slice(&edges))
@@ -685,7 +683,7 @@ clip_intersect :: proc(c: ^Ctx, inner, outer: ^style.Clip_Path) -> ^style.Clip_P
 		subject, cut = outer, inner
 		edges        = clip_vertices(cut)
 		sign         = convex_winding(collections.to_slice(&edges))
-		if sign == 0 { return inner }
+		if sign == 0 do return inner
 	}
 	cross :: proc(a, b, p: Vec2) -> f32 { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
 	pts  := clip_vertices(subject)
@@ -703,7 +701,7 @@ clip_intersect :: proc(c: ^Ctx, inner, outer: ^style.Clip_Path) -> ^style.Clip_P
 		}
 
 		pts, next = next, pts
-		if pts.count == 0 { break }
+		if pts.count == 0 do break
 	}
 
 	cp  := (memory.new(style.Clip_Path, c.sa) or_else nil)
@@ -736,15 +734,15 @@ clip_vertices :: proc(cp: ^style.Clip_Path) -> collections.Array(Vec2) {
 @(private = "file")
 convex_winding :: proc(pts: []Vec2) -> f32 {
 	n := len(pts)
-	if n < 3 { return 0 }
+	if n < 3 do return 0
 	turn, total: f32
 
 	for i in 0..<n {
 		a, b, q := pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
 		u, v    := b - a, q - b
 		z       := u.x * v.y - u.y * v.x
-		if z == 0 { continue }
-		if turn != 0 && (z > 0) != (turn > 0) { return 0 }
+		if z == 0 do continue
+		if turn != 0 && (z > 0) != (turn > 0) do return 0
 		turn   = z
 		total += math.atan2(z, u.x * v.x + u.y * v.y)
 	}

@@ -14,7 +14,7 @@ frame :: proc(s: ^Track_Store, pts_ms, dur_ms: i64, key: bool) {
 	t := Time(pts_ms) * 1_000_000
 	d := Time(dur_ms) * 1_000_000
 	store_replace_overlap(s, t, t, t + max(d, 1), key)
-	store_append(s, Sample {dts = t, pts = t, duration = d, flags = flags, data = data})
+	store_append(s, Sample {dts = t, pts = t, duration = d, .flags, .data})
 }
 
 @(private = "file")

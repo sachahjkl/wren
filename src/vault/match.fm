@@ -7,7 +7,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "wb:url"
-#import "std:os"
 
 // The document a fill is for.
 Site :: struct {
@@ -34,24 +33,24 @@ site_of :: proc(address: string, allocator: Allocator = context.temp_allocator) 
 // groups), for an .Equivalent row: the saved host's registrable domain must be one of them.
 row_matches :: proc(site: Site, saved: string, kind: Match_Kind, equivalent: []string = nil) -> bool {
 	t := strings.trim_space(saved)
-	if t == "" { return false }
+	if t == "" do return false
 	if !strings.contains(t, "://") { t = (strings.concatenate([]string { "https://", t }, context.temp_allocator) or_else "") }
 	u, ok := url.parse_absolute(t, context.temp_allocator)
 	if !ok || (u.scheme != "https" && u.scheme != "http") || u.host == "" { return false }
-	if u.scheme == "https" && site.scheme == "http" { return false } // an item saved for https never goes to http
+	if u.scheme == "https" && site.scheme == "http" do return false // an item saved for https never goes to http
 	same_host := u.host == site.host && url.effective_port(u) == site.port
 	switch kind {
 	case .Domain:
-		if site.domain == "" { return same_host }
-		if url.is_ip_host(u) { return false }
+		if site.domain == "" do return same_host
+		if url.is_ip_host(u) do return false
 		d, has := url.registrable_domain(u.host)
 		return has && d == site.domain
 	case .Host:
 		return same_host
 	case .Equivalent:
-		if site.domain == "" || url.is_ip_host(u) { return false }
+		if site.domain == "" || url.is_ip_host(u) do return false
 		d, has := url.registrable_domain(u.host)
-		if !has || d == site.domain { return false } // (the site's own domain is a .Domain row)
+		if !has || d == site.domain do return false // (the site's own domain is a .Domain row)
 
 		for e in equivalent { if base.ascii_lower(strings.trim_space(e), context.temp_allocator) == d { return true } }
 

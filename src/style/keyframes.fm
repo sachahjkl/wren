@@ -1,13 +1,11 @@
 #module style
 
-#import "base:runtime"
 #import "std:slice"
 #import "std:strings"
 #import "wb:base"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // @keyframes (CSS Animations 1 §4): the rule of each name that wins (origin, then cascade layer, then document order),
 // its keyframes merged by offset and sorted, the declarations compiled once per rebuild. Values are computed per element
@@ -59,14 +57,14 @@ compile_keyframes_into :: proc(e: ^Engine, refs: []Keyframes_Ref, out: ^collecti
 	if (out.entries == nil) { out^ = collections.map_make(string, ^Keyframes_Set, 0, context.allocator) }
 	winners := collections.map_make(string, int, 0, context.temp_allocator)
 	stronger :: proc(a, b: Keyframes_Ref) -> bool {
-		if a.origin != b.origin { return a.origin > b.origin }
-		if a.layer != b.layer { return a.layer > b.layer }
+		if a.origin != b.origin do return a.origin > b.origin
+		if a.layer != b.layer do return a.layer > b.layer
 		return a.order > b.order
 	}
 
 	for ref, i in refs {
 		name := ref.rule.name
-		if name == "" || base.ascii_equal_fold(name, "none") { continue }
+		if name == "" || base.ascii_equal_fold(name, "none") do continue
 		if prev, ok := collections.map_get(&winners, name); ok && !stronger(ref, refs[prev]) { continue }
 		collections.map_set(&winners, name, i)
 	}
@@ -86,14 +84,14 @@ compile_keyframes_into :: proc(e: ^Engine, refs: []Keyframes_Ref, out: ^collecti
 			has_easing := false
 
 			for d in compiled {
-				if d.important { continue } // !important inside a keyframe is ignored, the whole declaration
+				if d.important do continue // !important inside a keyframe is ignored, the whole declaration
 				if d.prop == .Animation_Timing_Function {
 					if !d.has_var {
 						if parsed, ok := parse_easing(&probe, d.value); ok { easing, has_easing = parsed, true }
 					}
 					continue
 				}
-				if not_in_keyframes(d.prop) { continue }
+				if not_in_keyframes(d.prop) do continue
 				collections.array_append(&decls, d)
 			}
 
@@ -104,7 +102,7 @@ compile_keyframes_into :: proc(e: ^Engine, refs: []Keyframes_Ref, out: ^collecti
 				for b, k in collections.array_to_slice(&blocks) { if b.offset == off && b.range == range { found = k; break } }
 
 				if found < 0 {
-					collections.array_append(&blocks, Keyframe_Block {offset = off, range = range})
+					collections.array_append(&blocks, Keyframe_Block {offset = off, .range})
 					found = blocks.count - 1
 				}
 				b      := &blocks.data[found]
@@ -134,7 +132,7 @@ compile_keyframes_into :: proc(e: ^Engine, refs: []Keyframes_Ref, out: ^collecti
 
 // The compiled @keyframes of that name (nil when there is none).
 keyframes_lookup :: proc(e: ^Engine, name: string) -> ^Keyframes_Set {
-	if e == nil || name == "" { return nil }
+	if e == nil || name == "" do return nil
 	if k, ok := collections.map_get(&e.keyframe_sets, name); ok { return k }
 	return shadow_keyframes_lookup(e, name)
 }
@@ -146,14 +144,14 @@ keyframes_lookup :: proc(e: ^Engine, name: string) -> ^Keyframes_Set {
 compute_keyframe :: proc(e: ^Engine, block: ^Keyframe_Block, base, parent, initial: ^Computed, root_font_size: f32, alloc: Allocator) -> (c: ^Computed, extra: Prop_Set) {
 	c       = (memory.new(Computed, alloc) or_else nil)
 	c^      = base^
-	cx     := Cx {settings = &e.settings, parent = parent, initial = initial, c = c, alloc = alloc}
+	cx     := Cx {settings = &e.settings, .parent, .initial, .c, .alloc}
 	cx.cenv = css.Color_Env {dark = base.used_scheme == .Dark, system = system_color, user = &e.settings}
 	cx.lc = css.Length_Context {
 		font_size = f64(c.font_size), root_font_size = f64(root_font_size > 0 ?root_font_size: e.settings.default_font_size),
 		x_height = f64(c.font_size) * css.X_HEIGHT_EM, ch = f64(c.font_size) * css.CH_EM, vw = e.env.width, vh = e.env.height,
 	}
 	container_units(&cx.lc, parent != nil ?parent.containers: nil)
-	env      := Var_Env {engine = e, alloc = alloc, budget = e.settings.max_var_bytes}
+	env      := Var_Env {engine = e, .alloc, budget = e.settings.max_var_bytes}
 	empty    := Custom_Props {}
 	env.final = base.custom != nil ?base.custom: &empty
 	// registered custom properties of the keyframe, computed against the element's own values
@@ -163,16 +161,14 @@ compute_keyframe :: proc(e: ^Engine, block: ^Keyframe_Block, base, parent, initi
 
 		for cd in block.customs {
 			reg := registered(e, cd.name)
-			if reg == nil || reg.universal { continue } // unregistered values cannot be interpolated
+			if reg == nil || reg.universal do continue // unregistered values cannot be interpolated
 			vals := cd.value
 			if contains_var(vals) {
 				env.budget = e.settings.max_var_bytes
-				sub, ok   := substitute(&env, vals, 0)
-				if !ok { continue }
-				vals = sub
+				sub       := substitute(&env, vals, 0) or_continue
+				vals       = sub
 			}
-			text, ok := registered_compute(&cx, reg, vals, alloc)
-			if !ok { continue }
+			text := registered_compute(&cx, reg, vals, alloc) or_continue
 			custom_set(merged, cd.name, text)
 			collections.map_set(&animated, cd.name, true)
 		}
@@ -188,15 +184,14 @@ compute_keyframe :: proc(e: ^Engine, block: ^Keyframe_Block, base, parent, initi
 
 		for d in collections.array_to_slice(&deps) {
 			env.budget = e.settings.max_var_bytes
-			vals, ok  := substitute(&env, d.value, 0)
-			if !ok { continue }
+			vals      := substitute(&env, d.value, 0) or_continue
 			if d.short != .None {
 				longs, good := expand_shorthand(d.short, vals, alloc)
 				found       := false
 				if good { for l in longs { if l.prop == d.prop { vals = l.vals; found = true; break } } }
-				if !found { continue }
+				if !found do continue
 			}
-			if wide_keyword(vals) != .None || !apply_prop(&cx, d.prop, vals) { continue }
+			if wide_keyword(vals) != .None || !apply_prop(&cx, d.prop, vals) do continue
 			ps_add(&extra, d.prop)
 		}
 	}
@@ -210,21 +205,20 @@ compute_keyframe :: proc(e: ^Engine, block: ^Keyframe_Block, base, parent, initi
 		vals := d.value
 		if d.has_var {
 			env.budget = e.settings.max_var_bytes
-			sub, ok   := substitute(&env, vals, 0)
-			if !ok { continue }
-			vals = sub
+			sub       := substitute(&env, vals, 0) or_continue
+			vals       = sub
 		}
 		if d.short != .None {
 			longs, ok := expand_shorthand(d.short, vals, alloc)
 			found     := false
 			if ok { for l in longs { if l.prop == d.prop { vals = l.vals; found = true; break } } }
-			if !found { continue }
+			if !found do continue
 		}
 		switch wide_keyword(vals) {
 		case .Inherit: cx_copy_prop(&cx, parent != nil ?parent: initial, d.prop)
 		case .Initial: cx_copy_prop(&cx, initial, d.prop)
 		case .Unset, .Revert, .Revert_Layer: apply_unset(&cx, d.prop)
-		case .None: if !apply_prop(&cx, d.prop, vals) { continue }
+		case .None: if !apply_prop(&cx, d.prop, vals) do continue
 		}
 		if d.prop == .Font_Size {
 			cx.lc.font_size = f64(c.font_size)
@@ -247,12 +241,12 @@ mentions_var :: proc(vs: []css.Value, names: collections.Map(string, bool)) -> b
 		case .Function:
 			if base.ascii_equal_fold(v.tok.text, "var") {
 				for a in v.children {
-					if a.kind == .Token && a.tok.kind == .Ident { if collections.map_has(&names, a.tok.text) { return true }; break }
+					if a.kind == .Token && a.tok.kind == .Ident { if collections.map_has(&names, a.tok.text) do return true; break }
 				}
 			}
-			if mentions_var(v.children, names) { return true }
+			if mentions_var(v.children, names) do return true
 		case .Block:
-			if mentions_var(v.children, names) { return true }
+			if mentions_var(v.children, names) do return true
 		}
 	}
 

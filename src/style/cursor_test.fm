@@ -35,7 +35,7 @@ concat :: proc(parts: ..string) -> string {
 
 	for p in parts { n += len(p) }
 
-	b := (memory.make_slice(u8, int(n), context.temp_allocator) or_else nil)
+	b := (memory.make_slice(u8, n, context.temp_allocator) or_else nil)
 	i := 0
 
 	for p in parts { copy(b[i:], p); i += len(p) }

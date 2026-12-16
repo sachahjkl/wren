@@ -1,13 +1,11 @@
 #module style
 
 fmt :: #import "std:format"
-#import "std:math"
 #import "std:text/strconv"
 #import "std:strings"
 #import "wb:base"
 #import "wb:css"
 #import "std:collections"
-#import "std:os"
 
 // @font-face (CSS Fonts 4 §4): the descriptors of every rule in force, parsed on each rebuild. Loading the files is the
 // page's business (page/fonts.odin, through fetch with destination font and CORS); decoding them is package webfont's.
@@ -83,7 +81,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 			if w, good := face_weight(vs); good { f.weight = w }
 		case "font-style":
 			items := split_items(vs)
-			if len(items) == 0 { continue }
+			if len(items) == 0 do continue
 			switch ident_lower(items[0]) {
 			case "auto", "normal": if len(items) == 1 { f.style = .Normal }
 			case "italic": if len(items) == 1 { f.style = .Italic }
@@ -91,7 +89,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 				f.style, f.oblique = .Oblique, {14, 14}
 				if len(items) >= 2 {
 					a0, g0 := parse_angle(items[1], true)
-					if !g0 { continue }
+					if !g0 do continue
 					f.oblique = {a0 * 180 / 3.14159265358979323846, a0 * 180 / 3.14159265358979323846}
 					if len(items) == 3 {
 						if a1, g1 := parse_angle(items[2], true); g1 { f.oblique[1] = a1 * 180 / 3.14159265358979323846 }
@@ -100,7 +98,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 			}
 		case "font-stretch", "font-width":
 			items := split_items(vs)
-			if len(items) == 0 || len(items) > 2 { continue }
+			if len(items) == 0 || len(items) > 2 do continue
 			r: [2]f32
 			good := true
 
@@ -116,7 +114,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 				r[i] = v
 			}
 
-			if !good { continue }
+			if !good do continue
 			if len(items) == 1 { r[1] = r[0] }
 			f.stretch = {min(r[0], r[1]), max(r[0], r[1])}
 		case "unicode-range":
@@ -127,7 +125,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 		}
 	}
 
-	if !have_family || !have_src { return {}, false }
+	if !have_family || !have_src do return {}, false
 	sb := strings.builder_make(0, a)
 	fmt.write(&sb, "{}|{}-{}|{}|{:g}-{:g}", f.family, f.weight[0], f.weight[1], (proc "contextless" (_v: Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(f.style), f.stretch[0], f.stretch[1])
 
@@ -145,8 +143,8 @@ face_family :: proc(vs: []css.Value, a: Allocator = context.allocator) -> (strin
 	sb := strings.builder_make(0, a)
 
 	for v in vs {
-		if css.is_ws_value(v) { continue }
-		if !tok_is(v, .Ident) { return "", false }
+		if css.is_ws_value(v) do continue
+		if !tok_is(v, .Ident) do return "", false
 		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ' ') }
 		strings.builder_write_string(&sb, v.tok.text)
 	}
@@ -177,7 +175,7 @@ face_sources :: proc(vs: []css.Value, a: Allocator = context.allocator) -> ([]Fo
 
 	for part in css.split_commas(vs, context.temp_allocator) {
 		items := split_items(part)
-		if len(items) == 0 { continue }
+		if len(items) == 0 do continue
 		src: Font_Source
 		head := items[0]
 		switch {
@@ -185,11 +183,11 @@ face_sources :: proc(vs: []css.Value, a: Allocator = context.allocator) -> ([]Fo
 		case head.kind == .Function && base.ascii_equal_fold(head.tok.text, "url"):
 			for x in head.children { if tok_is(x, .String) { src = Font_Source { kind = .Url, url = (strings.clone(x.tok.text, a) or_else "") } } }
 
-			if src.url == "" { continue }
+			if src.url == "" do continue
 		case head.kind == .Function && base.ascii_equal_fold(head.tok.text, "local"):
 			name, ok := face_family(css.trim_values(head.children), a)
-			if !ok { continue }
-			src = Font_Source {kind = .Local, name = name}
+			if !ok do continue
+			src = Font_Source {kind = .Local, .name}
 		case: continue // an invalid source is skipped, the others stay (CSS Fonts 4 §4.3)
 		}
 		valid := true
@@ -204,7 +202,7 @@ face_sources :: proc(vs: []css.Value, a: Allocator = context.allocator) -> ([]Fo
 				src.format = face_format(name)
 			case "tech":
 				for t in split_items(it.children) {
-					if tok_is(t, .Comma) { continue }
+					if tok_is(t, .Comma) do continue
 					// color fonts, graphite...: a technology this browser does not render
 					if !font_tech_supported(ident_lower(t)) { valid = false }
 				}
@@ -212,13 +210,13 @@ face_sources :: proc(vs: []css.Value, a: Allocator = context.allocator) -> ([]Fo
 			}
 		}
 
-		if !valid { continue }
+		if !valid do continue
 		src.supported = font_format_supported(src.format)
 		if src.kind == .Local { src.supported = true }
 		collections.array_append(&out, src)
 	}
 
-	if out.count == 0 { return nil, false }
+	if out.count == 0 do return nil, false
 	return collections.array_to_slice(&out), true
 }
 
@@ -242,7 +240,7 @@ font_tech_supported :: proc(name: string) -> bool {
 @(private)
 face_weight :: proc(vs: []css.Value) -> ([2]u16, bool) {
 	items := split_items(vs)
-	if len(items) == 0 || len(items) > 2 { return {}, false }
+	if len(items) == 0 || len(items) > 2 do return {}, false
 	if len(items) == 1 && ident_lower(items[0]) == "auto" { return { 1, 1000 }, true }
 	r: [2]u16
 
@@ -252,7 +250,7 @@ face_weight :: proc(vs: []css.Value) -> ([2]u16, bool) {
 		case "bold": r[i] = 700
 		case "":
 			n, ok := number_of(it)
-			if !ok || n < 1 || n > 1000 { return {}, false }
+			if !ok || n < 1 || n > 1000 do return {}, false
 			r[i] = u16(n)
 		case: return {}, false
 		}
@@ -278,22 +276,22 @@ parse_unicode_range :: proc(raw: string, a: Allocator = context.allocator) -> ([
 			collections.array_append(&out, [2]u32 {u32(lo), u32(hi)})
 			continue
 		}
-		if len(body) == 0 || len(body) > 6 { return nil, false }
+		if len(body) == 0 || len(body) > 6 do return nil, false
 		q := strings.index_byte(body, '?')
 		if q >= 0 {
-			for k in q..<len(body) { if body[k] != '?' { return nil, false } }
+			for k in q..<len(body) { if body[k] != '?' do return nil, false }
 
 			prefix  := body[:q]
 			lo_s    := (strings.concatenate([]string {prefix, (strings.repeat("0", len(body) - q, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 			hi_s    := (strings.concatenate([]string {prefix, (strings.repeat("F", len(body) - q, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 			lo, ok1 := strconv.parse_u64(lo_s, 16)
 			hi, ok2 := strconv.parse_u64(hi_s, 16)
-			if !ok1 || !ok2 { return nil, false }
+			if !ok1 || !ok2 do return nil, false
 			collections.array_append(&out, [2]u32 {u32(lo), u32(min(hi, 0x10FFFF))})
 			continue
 		}
 		v, ok := strconv.parse_u64(body, 16)
-		if !ok || v > 0x10FFFF { return nil, false }
+		if !ok || v > 0x10FFFF do return nil, false
 		collections.array_append(&out, [2]u32 {u32(v), u32(v)})
 	}
 
@@ -302,9 +300,9 @@ parse_unicode_range :: proc(raw: string, a: Allocator = context.allocator) -> ([
 
 // The face covers code point `r`.
 face_covers :: proc(f: ^Font_Face, r: rune) -> bool {
-	if len(f.unicode_range) == 0 { return true }
+	if len(f.unicode_range) == 0 do return true
 
-	for rg in f.unicode_range { if u32(r) >= rg[0] && u32(r) <= rg[1] { return true } }
+	for rg in f.unicode_range { if u32(r) >= rg[0] && u32(r) <= rg[1] do return true }
 
 	return false
 }

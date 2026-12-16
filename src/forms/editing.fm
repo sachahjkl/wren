@@ -6,7 +6,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Text editing of input and textarea fields: the selection, user edits with beforeinput / input events, undo / redo,
 // clipboard, and the selection API (select, setSelectionRange, setRangeText). Internally positions are bytes of the
@@ -59,7 +58,7 @@ snap :: proc(s: string, pos: int) -> int {
 // Selection in bytes of the edit text (start <= end).
 selection :: proc(f: ^Forms, h: base.Handle) -> (start, end: int, dir: Direction) {
 	c := control_of(f, h)
-	if c == nil { return }
+	if c == nil do return
 	s := edit_text(f, h)
 	return snap(s, c.sel_start), snap(s, c.sel_end), c.sel_dir
 }
@@ -72,7 +71,7 @@ caret :: proc(f: ^Forms, h: base.Handle) -> int {
 
 set_selection :: proc(f: ^Forms, h: base.Handle, start, end: int, dir: Direction = Direction.None) {
 	c := control_of(f, h)
-	if c == nil { return }
+	if c == nil do return
 	s    := edit_text(f, h)
 	a, b := snap(s, start), snap(s, end)
 	if b < a { a = b }
@@ -106,7 +105,7 @@ select_all :: proc(f: ^Forms, h: base.Handle) {
 
 @(private)
 prev_char :: proc(s: string, pos: int) -> int {
-	if pos <= 0 { return 0 }
+	if pos <= 0 do return 0
 	p := pos - 1
 
 	for p > 0 && (s[p] & 0xC0) == 0x80 { p -= 1 }
@@ -116,14 +115,14 @@ prev_char :: proc(s: string, pos: int) -> int {
 
 @(private)
 next_char :: proc(s: string, pos: int) -> int {
-	if pos >= len(s) { return len(s) }
+	if pos >= len(s) do return len(s)
 	_, w := utf8.decode_rune_in_string(s[pos:])
 	return pos + max(w, 1)
 }
 
 @(private)
 rune_at :: proc(s: string, pos: int) -> rune {
-	if pos >= len(s) { return -1 }
+	if pos >= len(s) do return -1
 	r, _ := utf8.decode_rune_in_string(s[pos:])
 	return r
 }
@@ -140,7 +139,7 @@ cluster_prev :: proc(s: string, pos: int) -> int {
 	for p > 0 {
 		r  := rune_at(s, p)
 		pr := rune_at(s, prev_char(s, p))
-		if !is_extend(r) && pr != 0x200D { break }
+		if !is_extend(r) && pr != 0x200D do break
 		p = prev_char(s, p)
 	}
 
@@ -153,7 +152,7 @@ cluster_next :: proc(s: string, pos: int) -> int {
 
 	for p < len(s) {
 		r := rune_at(s, p)
-		if !is_extend(r) && rune_at(s, prev_char(s, p)) != 0x200D { break }
+		if !is_extend(r) && rune_at(s, prev_char(s, p)) != 0x200D do break
 		p = next_char(s, p)
 	}
 
@@ -176,7 +175,7 @@ word_prev :: proc(s: string, pos: int) -> int {
 
 	for p > 0 && char_class(rune_at(s, prev_char(s, p))) == .Space { p = prev_char(s, p) }
 
-	if p == 0 { return 0 }
+	if p == 0 do return 0
 	cls := char_class(rune_at(s, prev_char(s, p)))
 
 	for p > 0 && char_class(rune_at(s, prev_char(s, p))) == cls { p = prev_char(s, p) }
@@ -187,7 +186,7 @@ word_prev :: proc(s: string, pos: int) -> int {
 // Start of the next word: the run under the caret, then the spaces after it.
 word_next :: proc(s: string, pos: int) -> int {
 	p := pos
-	if p >= len(s) { return len(s) }
+	if p >= len(s) do return len(s)
 	cls := char_class(rune_at(s, p))
 	if cls != .Space { for p < len(s) && char_class(rune_at(s, p)) == cls { p = next_char(s, p) } }
 
@@ -200,7 +199,7 @@ word_next :: proc(s: string, pos: int) -> int {
 word_at :: proc(s: string, pos: int) -> (start, end: int) {
 	p := snap(s, pos)
 	if p >= len(s) && p > 0 { p = prev_char(s, p) }
-	if len(s) == 0 { return 0, 0 }
+	if len(s) == 0 do return 0, 0
 	cls       := char_class(rune_at(s, p))
 	start, end = p, p
 
@@ -267,7 +266,7 @@ advance_runes :: proc(s: string, from, count, limit: int) -> int {
 	p := from
 
 	for _ in 0..<count {
-		if p >= limit { break }
+		if p >= limit do break
 		p = next_char(s, p)
 	}
 
@@ -284,13 +283,13 @@ UNDO_OTHER :: u8(2)
 
 @(private)
 push_undo :: proc(f: ^Forms, c: ^Control, text: string, a, b: int, kind: u8) {
-	if f.settings.undo_depth <= 0 { return }
+	if f.settings.undo_depth <= 0 do return
 	t := now(f)
 	if kind == UNDO_TYPING && c.undo.count > 0 {
 		last := &c.undo.data[c.undo.count - 1]
 		if last.kind == UNDO_TYPING && t - last.ms <= f.settings.undo_merge_ms { last.ms = t; undo_clear(&c.redo); return }
 	}
-	collections.append(&c.undo, Undo_Step {text = (strings.clone(text, context.allocator) or_else ""), sel_start = a, sel_end = b, kind = kind, ms = t})
+	collections.append(&c.undo, Undo_Step {text = (strings.clone(text, context.allocator) or_else ""), sel_start = a, sel_end = b, .kind, ms = t})
 
 	for c.undo.count > f.settings.undo_depth {
 		memory.free(c.undo.data[0].text, context.allocator)
@@ -310,16 +309,16 @@ plan_edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> (
 	case .Insert_Text, .Insert_From_Paste, .Insert_Replacement, .Insert_Line_Break, .Insert_From_Drop:
 		ins := kind == .Insert_Line_Break ?"\n": text
 		ins  = multiline ?normalize_newlines(ins): strip_newlines(normalize_newlines(ins))
-		if kind == .Insert_Line_Break && !multiline { return }
+		if kind == .Insert_Line_Break && !multiline do return
 		if mx := max_length(f, h); mx >= 0 {
 			room := mx - (utf16_len(s) - utf16_len(s[a:b]))
 			if room < 0 { room = 0 }
 			if utf16_len(ins) > room { ins = cap_utf16(ins, room) }
-			if ins == "" && a == b { return }
+			if ins == "" && a == b do return
 		}
 		room_bytes := f.settings.max_value_bytes - (len(s) - (b - a))
 		if len(ins) > room_bytes { ins = cap_bytes(ins, max(room_bytes, 0)) }
-		if ins == "" && a == b { return }
+		if ins == "" && a == b do return
 		out = (strings.concatenate([]string {s[:a], ins, s[b:]}, context.temp_allocator) or_else "")
 		return out, a + len(ins), ins, true
 	case .Delete_Backward, .Delete_Forward, .Delete_Word_Backward, .Delete_Word_Forward, .Delete_Line_Backward, .Delete_Line_Forward, .Delete_By_Cut, .Delete_By_Drag:
@@ -335,7 +334,7 @@ plan_edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> (
 			case .Delete_By_Cut, .Delete_By_Drag: return
 			}
 		}
-		if da == db { return }
+		if da == db do return
 		out = (strings.concatenate([]string {s[:da], s[db:]}, context.temp_allocator) or_else "")
 		return out, da, "", true
 	case .History_Undo, .History_Redo:
@@ -346,15 +345,13 @@ plan_edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> (
 
 // A user edit: beforeinput (cancelable), the change, input. Returns true when the text changed.
 edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string = "") -> bool {
-	if !is_text_field(f, h) || !is_mutable(f, h) { return false }
+	if !is_text_field(f, h) || !is_mutable(f, h) do return false
 	if kind == .History_Undo || kind == .History_Redo { return history(f, h, kind == .History_Undo) }
-	_, _, data, ok := plan_edit(f, h, kind, text)
-	if !ok { return false }
+	_, _, data := plan_edit(f, h, kind, text) or_return
 	if !fire(f, h, "beforeinput", bubbles = true, cancelable = true, data = data, text = EDIT_INPUT_TYPES[kind]) { return false }
 	// listeners may have changed the field: plan again on what is there now
 	if control_peek(f, h) == nil || element(f, h) == nil || !is_mutable(f, h) { return false }
-	out, pos, data2, ok2 := plan_edit(f, h, kind, text)
-	if !ok2 { return false }
+	out, pos, data2 := plan_edit(f, h, kind, text) or_return
 	c       := control_of(f, h)
 	a, b, _ := selection(f, h)
 	push_undo(f, c, edit_text(f, h), a, b, kind == .Insert_Text ?UNDO_TYPING: UNDO_OTHER)
@@ -373,11 +370,11 @@ history :: proc(f: ^Forms, h: base.Handle, undo: bool) -> bool {
 	c    := control_of(f, h)
 	from := undo ? & c.undo: &c.redo
 	to   := undo ? & c.redo: &c.undo
-	if from.count == 0 { return false }
+	if from.count == 0 do return false
 	kind := undo ?Edit_Kind.History_Undo: Edit_Kind.History_Redo
 	if !fire(f, h, "beforeinput", bubbles = true, cancelable = true, text = EDIT_INPUT_TYPES[kind]) { return false }
 	c = control_peek(f, h)
-	if c == nil || from.count == 0 { return false }
+	if c == nil || from.count == 0 do return false
 	step    := (collections.pop(from) or_else {})
 	a, b, _ := selection(f, h)
 	collections.append(to, Undo_Step {text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
@@ -396,15 +393,15 @@ can_redo :: proc(f: ^Forms, h: base.Handle) -> bool { c := control_peek(f, h); r
 
 // The text a copy puts on the clipboard ("" for password fields: never copied).
 copy_text :: proc(f: ^Forms, h: base.Handle) -> string {
-	if input_type(f, h) == .Password && kind(f, h) == .Input { return "" }
+	if input_type(f, h) == .Password && kind(f, h) == .Input do return ""
 	return selected_text(f, h)
 }
 
 // Cut: the selected text (to put on the clipboard) and the deletion as a user edit.
 cut :: proc(f: ^Forms, h: base.Handle) -> string {
 	t := (strings.clone(copy_text(f, h), context.temp_allocator) or_else "")
-	if t == "" { return "" }
-	if !edit(f, h, .Delete_By_Cut) { return "" }
+	if t == "" do return ""
+	if !edit(f, h, .Delete_By_Cut) do return ""
 	return t
 }
 
@@ -415,7 +412,7 @@ paste :: proc(f: ^Forms, h: base.Handle, text: string) -> bool { return edit(f, 
 
 // selectionStart / selectionEnd; ok = false when the API does not apply (the IDL attribute is null).
 selection_utf16 :: proc(f: ^Forms, h: base.Handle) -> (start, end: int, dir: Direction, ok: bool) {
-	if !selection_applies(f, h) { return }
+	if !selection_applies(f, h) do return
 	a, b, d := selection(f, h)
 	s       := edit_text(f, h)
 	return byte_to_utf16(s, a), byte_to_utf16(s, b), d, true
@@ -423,7 +420,7 @@ selection_utf16 :: proc(f: ^Forms, h: base.Handle) -> (start, end: int, dir: Dir
 
 // setSelectionRange. Fires `select`.
 set_selection_range :: proc(f: ^Forms, h: base.Handle, start, end: int, dir: Direction) -> Error {
-	if !selection_applies(f, h) { return .Invalid_State }
+	if !selection_applies(f, h) do return .Invalid_State
 	s  := edit_text(f, h)
 	e  := max(end, 0)
 	st := min(max(start, 0), e)
@@ -434,7 +431,7 @@ set_selection_range :: proc(f: ^Forms, h: base.Handle, start, end: int, dir: Dir
 
 // select(): everything. Fires `select`.
 select_text :: proc(f: ^Forms, h: base.Handle) -> Error {
-	if !is_text_field(f, h) { return .None }
+	if !is_text_field(f, h) do return .None
 	select_all(f, h)
 	fire(f, h, "select", bubbles = true)
 	return .None
@@ -444,7 +441,7 @@ Select_Mode :: enum u8 { Preserve, Select, Start, End }
 
 // setRangeText(replacement, start, end, mode) (§4.10.18.6). start/end < 0 mean "the selection".
 set_range_text :: proc(f: ^Forms, h: base.Handle, replacement: string, start, end: int, mode: Select_Mode) -> Error {
-	if !selection_applies(f, h) { return .Invalid_State }
+	if !selection_applies(f, h) do return .Invalid_State
 	s         := (strings.clone(edit_text(f, h), context.temp_allocator) or_else "")
 	sa, sb, _ := selection(f, h)
 	len16     := utf16_len(s)
@@ -452,7 +449,7 @@ set_range_text :: proc(f: ^Forms, h: base.Handle, replacement: string, start, en
 	if start < 0 || end < 0 {
 		st16, en16 = byte_to_utf16(s, sa), byte_to_utf16(s, sb)
 	} else {
-		if start > end { return .Index_Size }
+		if start > end do return .Index_Size
 		st16, en16 = min(start, len16), min(end, len16)
 	}
 	sel_start16, sel_end16 := byte_to_utf16(s, sa), byte_to_utf16(s, sb)

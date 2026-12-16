@@ -38,6 +38,6 @@
 } else {
 
 	@(private)
-	host_trace_wrap :: #force_inline proc(im: ^Import, fn: Host_Fn, env: rawptr) -> (Host_Fn, rawptr) { return fn, env }
+	host_trace_wrap :: #force_inline proc(_: ^Import, fn: Host_Fn, env: rawptr) -> (Host_Fn, rawptr) { return fn, env }
 
 }

@@ -38,7 +38,7 @@ AudioDecoder AudioDecoder_create(AudioDecoderOutput output, i32 output_user, Aud
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioDecoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
+Host: `api_host_audio_decoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
 
 ### `AudioDecoder_isConfigSupported`
 
@@ -48,7 +48,7 @@ bool AudioDecoder_isConfigSupported(string codec)
 
 AudioDecoder.isConfigSupported(config.codec): honest (AAC, MP3, Opus, FLAC).
 
-Host: `AudioDecoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool`
+Host: `api_host_audio_decoder_is_config_supported :: proc(c: ^Call, codec: string) -> bool`
 
 ### `AudioDecoder_configure`
 
@@ -58,7 +58,7 @@ void AudioDecoder_configure(AudioDecoder decoder, string codec, bytes descriptio
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioDecoder_configure :: proc(c: ^Call, decoder: Api_AudioDecoder, codec: string, description: []u8, sample_rate: u32, channels: u32) -> Api_Error`
+Host: `api_host_audio_decoder_configure :: proc(c: ^Call, decoder: Api_AudioDecoder, codec: string, description: []u8, sample_rate: u32, channels: u32) -> Api_Error`
 
 ### `AudioDecoder_decode`
 
@@ -68,7 +68,7 @@ void AudioDecoder_decode(AudioDecoder decoder, bool key, i64 timestamp, i64 dura
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioDecoder_decode :: proc(c: ^Call, decoder: Api_AudioDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> Api_Error`
+Host: `api_host_audio_decoder_decode :: proc(c: ^Call, decoder: Api_AudioDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> Api_Error`
 
 ### `AudioDecoder_flush`
 
@@ -78,7 +78,7 @@ void AudioDecoder_flush(AudioDecoder decoder) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioDecoder_flush :: proc(c: ^Call, decoder: Api_AudioDecoder) -> Api_Error`
+Host: `api_host_audio_decoder_flush :: proc(c: ^Call, decoder: Api_AudioDecoder) -> Api_Error`
 
 ### `AudioDecoder_reset`
 
@@ -86,7 +86,7 @@ Host: `AudioDecoder_flush :: proc(c: ^Call, decoder: Api_AudioDecoder) -> Api_Er
 void AudioDecoder_reset(AudioDecoder decoder)
 ```
 
-Host: `AudioDecoder_reset :: proc(c: ^Call, decoder: Api_AudioDecoder)`
+Host: `api_host_audio_decoder_reset :: proc(c: ^Call, decoder: Api_AudioDecoder)`
 
 ### `AudioDecoder_close`
 
@@ -94,7 +94,7 @@ Host: `AudioDecoder_reset :: proc(c: ^Call, decoder: Api_AudioDecoder)`
 void AudioDecoder_close(AudioDecoder decoder)
 ```
 
-Host: `AudioDecoder_close :: proc(c: ^Call, decoder: Api_AudioDecoder)`
+Host: `api_host_audio_decoder_close :: proc(c: ^Call, decoder: Api_AudioDecoder)`
 
 ### `AudioDecoder_decodeQueueSize`
 
@@ -102,7 +102,7 @@ Host: `AudioDecoder_close :: proc(c: ^Call, decoder: Api_AudioDecoder)`
 u32 AudioDecoder_decodeQueueSize(AudioDecoder decoder)
 ```
 
-Host: `AudioDecoder_decodeQueueSize :: proc(c: ^Call, decoder: Api_AudioDecoder) -> u32`
+Host: `api_host_audio_decoder_decode_queue_size :: proc(c: ^Call, decoder: Api_AudioDecoder) -> u32`
 
 ### `AudioDecoder_state`
 
@@ -110,5 +110,5 @@ Host: `AudioDecoder_decodeQueueSize :: proc(c: ^Call, decoder: Api_AudioDecoder)
 i32 AudioDecoder_state(AudioDecoder decoder)
 ```
 
-Host: `AudioDecoder_state :: proc(c: ^Call, decoder: Api_AudioDecoder) -> i32`
+Host: `api_host_audio_decoder_state :: proc(c: ^Call, decoder: Api_AudioDecoder) -> i32`
 

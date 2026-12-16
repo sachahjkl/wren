@@ -27,8 +27,6 @@ i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 Site_Flag :: enum u8 {
 	Off, // no filtering at all on this site (the whitelist)
@@ -203,7 +201,7 @@ start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch
 }
 
 @(private)
-prefs_changed :: proc(user: rawptr, name: string, p: ^config.Prefs) {
+prefs_changed :: proc(user: rawptr, _: string, p: ^config.Prefs) {
 	b    := (^Blocker)(user)
 	old  := b.cfg
 	b.cfg = settings_from_prefs(p)
@@ -267,7 +265,7 @@ tab_register :: proc(b: ^Blocker, id: u64, scope: ^base.Scope) {
 tab_scope_closed :: proc(data: rawptr) {
 	t := (^Tab_State)(data)
 	b := the_blocker
-	if b == nil { return }
+	if b == nil do return
 	collections.remove(&b.tab_scopes, t.scope)
 	collections.remove(&b.tabs, t.id)
 
@@ -343,7 +341,7 @@ document_begin_hook :: proc(user: rawptr, env: ^fetch.Environment, scope: ^base.
 document_end_hook :: proc(user: rawptr, env: ^fetch.Environment) {
 	b     := (^Blocker)(user)
 	d, ok := collections.get(&b.docs, env)
-	if !ok { return }
+	if !ok do return
 	collections.remove(&b.docs, env)
 	collections.remove(&b.doc_scopes, d.scope)
 	if d.tab != nil && d.tab.top == d { d.tab.top = nil }
@@ -408,7 +406,7 @@ site_flags :: proc(b: ^Blocker, host: string) -> Site_Flags {
 	for h != "" {
 		if f, ok := collections.get(&b.conf.sites, h); ok { return f }
 		d := strings.index_byte(h, '.')
-		if d < 0 { break }
+		if d < 0 do break
 		h = h[d + 1:]
 	}
 
@@ -430,7 +428,7 @@ effective_fonts :: proc(b: ^Blocker, f: Site_Flags) -> bool { return .Block_Font
 
 @(private)
 resource_of :: proc(q: ^fetch.Intercept_Query) -> adblock.Resource {
-	if q.websocket { return .Websocket }
+	if q.websocket do return .Websocket
 	switch q.destination {
 	case .Empty: return q.ping ? .Ping: .Xhr
 	case .Document: return .Document
@@ -449,7 +447,7 @@ resource_of :: proc(q: ^fetch.Intercept_Query) -> adblock.Resource {
 @(private)
 request_hook :: proc(user: rawptr, q: ^fetch.Intercept_Query, r: ^fetch.Intercept_Result) {
 	b := (^Blocker)(user)
-	if !b.cfg.enabled || b.engine == nil { return }
+	if !b.cfg.enabled || b.engine == nil do return
 	decide(b, q, r)
 }
 
@@ -457,9 +455,9 @@ request_hook :: proc(user: rawptr, q: ^fetch.Intercept_Query, r: ^fetch.Intercep
 decide :: proc(b: ^Blocker, q: ^fetch.Intercept_Query, r: ^fetch.Intercept_Result) {
 	d, tab  := resolve(b, q.initiator, q.scope)
 	type    := resource_of(q)
-	req     := adblock.Request {url = q.url, type = type, method = adblock.method_from_string(q.method)}
+	req     := adblock.Request {url = q.url, .type, method = adblock.method_from_string(q.method)}
 	req.host = adblock.url_host(q.url)
-	if req.host == "" { return }
+	if req.host == "" do return
 
 	// the page the request belongs to: switches are the top document's
 	nav        := type == .Document
@@ -576,8 +574,8 @@ record :: proc(b: ^Blocker, tab: ^Tab_State, q: ^fetch.Intercept_Query, req: ^ad
 		list := u8(0)
 		if rule != adblock.NO_FILTER && b.engine != nil { list = adblock.filter_ref(b.engine.engine, rule).list }
 		journal_add(&b.journal, Log_Entry {
-				time = unix_ms(), tab = tab != nil ?tab.id: 0, type = req.type, outcome = outcome, url = q.url, doc = doc_url,
-				rule = reason, filter = rule, list = list, engine = b.generation,
+				time = unix_ms(), tab = tab != nil ?tab.id: 0, type = req.type, .outcome, url = q.url, doc = doc_url,
+				rule = reason, filter = rule, .list, engine = b.generation,
 			})
 	}
 	if counted {
@@ -617,7 +615,7 @@ popup_blocked_record :: proc(b: ^Blocker, opener_url, target_url, rule: string) 
 	if b.journal.armed || b.cfg.log_always {
 		journal_add(&b.journal, Log_Entry {
 				time = unix_ms(), tab = 0, type = .Popup, outcome = .Popup, url = target_url, doc = opener_url,
-				rule = rule, filter = adblock.NO_FILTER, list = 0, engine = b.generation,
+				.rule, filter = adblock.NO_FILTER, list = 0, engine = b.generation,
 			})
 	}
 	b.version += 1
@@ -627,7 +625,7 @@ popup_blocked_record :: proc(b: ^Blocker, opener_url, target_url, rule: string) 
 hosts_count :: proc(b: ^Blocker, tab: ^Tab_State, req: ^adblock.Request, blocked: bool) {
 	row, ok := collections.get(&tab.hosts, req.host)
 	if !ok {
-		if tab.order.count >= b.cfg.max_hosts_per_tab { return }
+		if tab.order.count >= b.cfg.max_hosts_per_tab do return
 		row      = (memory.new(Host_Row, context.allocator) or_else nil)
 		row.host = (strings.clone(req.host, context.allocator) or_else "")
 		row.third_party = req.third_party
@@ -650,18 +648,18 @@ header_lookup :: proc(user: rawptr, name: string) -> (string, bool) {
 @(private)
 response_hook :: proc(user: rawptr, q: ^fetch.Intercept_Query, headers: http.Headers, r: ^fetch.Intercept_Result) {
 	b := (^Blocker)(user)
-	if !b.cfg.enabled || b.engine == nil || q.ping { return }
+	if !b.cfg.enabled || b.engine == nil || q.ping do return
 	d, tab := resolve(b, q.initiator, q.scope)
 	nav    := q.destination == .Document
-	if d != nil && d.unfiltered && !nav { return }
+	if d != nil && d.unfiltered && !nav do return
 	type    := resource_of(q)
-	req     := adblock.Request {url = q.url, type = type, method = adblock.method_from_string(q.method)}
+	req     := adblock.Request {url = q.url, .type, method = adblock.method_from_string(q.method)}
 	req.host = adblock.url_host(q.url)
-	if req.host == "" { return }
+	if req.host == "" do return
 	site := Site_Flags {}
 	if nav {
 		site = site_flags(b, req.host)
-		if .Off in site { return }
+		if .Off in site do return
 		req.source_host = req.host
 	} else if d != nil {
 		site = d.site
@@ -703,7 +701,7 @@ response_hook :: proc(user: rawptr, q: ^fetch.Intercept_Query, headers: http.Hea
 		}
 		if scr || len(replace) > 0 { r.filter = rewrite_filter(b, q, host, pf, headers, scr, replace) }
 	}
-	if !adblock.has_response_filters(b.engine.engine) { return }
+	if !adblock.has_response_filters(b.engine.engine) do return
 	// $header filters
 	lk  := Header_Lookup {headers}
 	fid := adblock.match_response_headers(b.engine.engine, &req, header_lookup, &lk)
@@ -722,9 +720,9 @@ response_hook :: proc(user: rawptr, q: ^fetch.Intercept_Query, headers: http.Hea
 ////////////////////////////////
 // Engines
 
-engine_ref_drop :: proc(b: ^Blocker, e: ^Engine_Ref) {
+engine_ref_drop :: proc(_: ^Blocker, e: ^Engine_Ref) {
 	e.refs -= 1
-	if e.refs > 0 { return }
+	if e.refs > 0 do return
 	adblock.engine_destroy(e.engine)
 	base.file_unmap(&e.mapping)
 

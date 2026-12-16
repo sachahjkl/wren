@@ -150,7 +150,7 @@ search_engines_migration_and_store :: proc(t: ^testing.T) {
 	config.set_from_string(&p, "browser.search.custom_url", "https://old.test/s?k=%s", .User)
 	notified := 0
 	h := Store_Host {
-		dir       = dir,
+		.dir,
 		persist   = true,
 		on_change = proc(user: rawptr) { (^int)(user)^ += 1 },
 		user      = &notified,

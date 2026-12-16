@@ -15,7 +15,6 @@
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Rounds of splitting the subtrees too big to be one task.
 STYLE_SPLIT_MAX_ROUNDS :: 64
@@ -76,7 +75,7 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 
 		for f in collections.array_to_slice(&frontier) {
 			n := dom.get(doc, f.h)
-			if n == nil || n.kind != .Element { continue }
+			if n == nil || n.kind != .Element do continue
 			if round > 0 && int(sizes[base.handle_index(f.h)]) <= limit { collections.array_append(&next, f); continue }
 			opened = true
 			style_subtree(main, f.h, f.parent, f.bloom, descend = false, root_ctx = f.ctx)
@@ -88,10 +87,10 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 		}
 
 		frontier = next
-		if !opened { break }
+		if !opened do break
 	}
 
-	if frontier.count == 0 { return }
+	if frontier.count == 0 do return
 
 	weights := (memory.make_slice(int, frontier.count, context.temp_allocator) or_else nil)
 
@@ -99,10 +98,10 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 
 	ranges    := ranges_by_weight(weights, threads)
 	tasks     := len(ranges)
-	job       := Par_Job {e = e, s = s, doc = doc, state = state, frames = collections.array_to_slice(&frontier)}
+	job       := Par_Job {.e, .s, .doc, .state, frames = collections.array_to_slice(&frontier)}
 	job.ranges = ranges
-	job.passes = (memory.make_slice(^Pass, int(tasks), context.temp_allocator) or_else nil)
-	job.arenas = (memory.make_slice(^base.Arena, int(tasks), context.temp_allocator) or_else nil)
+	job.passes = (memory.make_slice(^Pass, tasks, context.temp_allocator) or_else nil)
+	job.arenas = (memory.make_slice(^base.Arena, tasks, context.temp_allocator) or_else nil)
 
 	for &a in job.arenas { a = thread_arena_take(e) }
 
@@ -156,7 +155,7 @@ ranges_by_weight :: proc(weights: []int, threads: int) -> [][2]int {
 @(private)
 flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 	n       := int(doc.nodes.used)
-	size    := (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
+	size    := (memory.make_slice(i32, n, context.temp_allocator) or_else nil)
 	shadows := dom.has_shadow_trees(doc)
 	// one walk in tree order: an element is closed, its size added to its parent's, when the walk leaves it
 	Open :: struct { h: base.Handle, i: i32 }

@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Source_Status :: enum u8 {
 	Ok,
@@ -38,7 +37,7 @@ Canvas_Source :: struct {
 
 // The pixels of a source on the CPU: a canvas that is drawn on the GPU is read back (nil when that cannot be done).
 canvas_source_bitmap :: proc(s: ^Canvas_Source) -> ^canvas2d.Bitmap {
-	if s.bmp != nil { return s.bmp }
+	if s.bmp != nil do return s.bmp
 	if s.backing != nil { s.bmp = canvas_backing_bitmap(s.backing) }
 	return s.bmp
 }
@@ -130,7 +129,7 @@ canvas_source :: proc(p: ^Page, h: u64) -> Canvas_Source {
 	return s
 }
 
-canvas_source_done :: proc(s: ^Canvas_Source) {}
+canvas_source_done :: proc(_: ^Canvas_Source) {}
 
 @(private)
 canvas_source_of_backing :: proc(s: ^Canvas_Source, b: ^Canvas_Backing) {
@@ -156,7 +155,7 @@ canvas_cached_image :: proc(p: ^Page, px: Canvas_Pixels) -> ^Cached_Image {
 		collections.map_remove(&cp.images, px.id)
 	}
 	bmp, ok := canvas_bitmap(p, px.width, px.height)
-	if !ok { return nil }
+	if !ok do return nil
 
 	for y in 0..<px.height {
 		src := px.pixels[y * px.stride:][:px.width * 4]
@@ -188,17 +187,17 @@ canvas_cached_image :: proc(p: ^Page, px: Canvas_Pixels) -> ^Cached_Image {
 @(private)
 canvas_image_cache_trim :: proc(p: ^Page, limit: int) {
 	cp := p.canvases
-	if cp == nil { return }
+	if cp == nil do return
 
 	for cp.image_bytes > limit {
-		oldest: u64 = 0
-		best       := max(u64)
+		oldest: u64
+		best := max(u64)
 
 		for _me0 in cp.images.entries { if _me0.state != .Occupied do continue; id := _me0.key; im := _me0.value;
 			if im.used != cp.tick && im.used < best { oldest, best = id, im.used }
 		}
 
-		if best == max(u64) { return }
+		if best == max(u64) do return
 		im := (collections.map_get(&cp.images, oldest) or_else {})
 		cp.image_bytes -= len(im.bmp.pix)
 		canvas_bitmap_free(p, &im.bmp)
@@ -210,7 +209,7 @@ canvas_image_cache_trim :: proc(p: ^Page, limit: int) {
 ////////////////////////////////
 // Patterns, bitmaps, OffscreenCanvas
 
-Canvas_createPattern :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, repetition: string) -> (u64, Api_Error) {
+api_host_canvas_create_pattern :: proc(c: ^Call, _: Api_CanvasRenderingContext2D, source: u64, repetition: string) -> (u64, Api_Error) {
 	rx, ry := true, true
 	switch repetition {
 	case "", "repeat":
@@ -240,7 +239,7 @@ Canvas_createPattern :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source
 @(private)
 canvas_bitmap_object :: proc(c: ^Call, w, h: int) -> (o: ^Canvas_Obj, handle: u64, ok: bool) {
 	bmp, bok := canvas_bitmap(c.page, w, h)
-	if !bok { return nil, 0, false }
+	if !bok do return nil, 0, false
 	o, handle = canvas_new_object(c.page, c.owner, .Bitmap)
 	o.bmp     = bmp
 	return o, handle, true
@@ -256,7 +255,7 @@ Bitmap_Options :: struct {
 }
 
 @(private)
-bitmap_options :: proc(orient, premul, colorspace, resize_w, resize_h, resize_q: i32) -> Bitmap_Options {
+bitmap_options :: proc(orient, _, _, resize_w, resize_h, resize_q: i32) -> Bitmap_Options {
 	// premul and colorspace do not change our premultiplied-sRGB storage (see the widl note), so they need no work here.
 	return Bitmap_Options {
 		flip_y   = orient == 1,
@@ -270,7 +269,7 @@ bitmap_options :: proc(orient, premul, colorspace, resize_w, resize_h, resize_q:
 @(private)
 bitmap_target_size :: proc(sw, sh: int, opt: Bitmap_Options) -> (int, int) {
 	w, h := opt.resize_w, opt.resize_h
-	if w == 0 && h == 0 { return sw, sh }
+	if w == 0 && h == 0 do return sw, sh
 	if w == 0 { w = sh > 0 ?int(math_round(f64(sw) * f64(h) / f64(sh))): sw }
 	if h == 0 { h = sw > 0 ?int(math_round(f64(sh) * f64(w) / f64(sw))): sh }
 	return max(w, 1), max(h, 1)
@@ -281,7 +280,7 @@ math_round :: proc(x: f64) -> f64 {
 	return x < 0 ? - math.floor(-x + 0.5): math.floor(x + 0.5)
 }
 
-Canvas_createBitmap :: proc(c: ^Call, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error) {
+api_host_canvas_create_bitmap :: proc(c: ^Call, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error) {
 	opt := bitmap_options(orient, premul, colorspace, resize_w, resize_h, resize_q)
 	src := canvas_source(c.page, source)
 	switch src.status {
@@ -314,11 +313,11 @@ bitmap_from_source_rect :: proc(c: ^Call, sbmp: ^canvas2d.Bitmap, x, y, w, h: in
 	for dy in 0..<h {
 		sy_ := y + dy
 		row := opt.flip_y ?h - 1 - dy: dy
-		if sy_ < 0 || sy_ >= sbmp.h { continue }
+		if sy_ < 0 || sy_ >= sbmp.h do continue
 
 		for dx in 0..<w {
 			sx_ := x + dx
-			if sx_ < 0 || sx_ >= sbmp.w { continue }
+			if sx_ < 0 || sx_ >= sbmp.w do continue
 			copy(crop.pix[(row * w + dx) * 4:][:4], sbmp.pix[(sy_ * sbmp.w + sx_) * 4:][:4])
 		}
 	}
@@ -338,7 +337,7 @@ bitmap_from_source_rect :: proc(c: ^Call, sbmp: ^canvas2d.Bitmap, x, y, w, h: in
 	return handle, .None
 }
 
-Canvas_bitmapFromPixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error) {
+api_host_canvas_bitmap_from_pixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error) {
 	if width <= 0 || height <= 0 || int(width) * int(height) * 4 > len(data) { return 0, fail(c, .Index_Size, "The source width or height is 0.") }
 	opt  := bitmap_options(orient, premul, colorspace, resize_w, resize_h, resize_q)
 	w, h := int(width), int(height)
@@ -370,7 +369,7 @@ Canvas_bitmapFromPixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, o
 	return handle, .None
 }
 
-OffscreenCanvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64, Api_Error) {
+api_host_offscreen_canvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64, Api_Error) {
 	if !c.page.settings.canvas.enabled || width > 0x7fffffff || height > 0x7fffffff { return 0, fail(c, .Not_Supported, "OffscreenCanvas is not available.") }
 	o, h := canvas_new_object(c.page, c.owner, .Offscreen)
 	b    := canvas_backing_new(c.page, base.NIL_HANDLE, int(width), int(height))
@@ -378,12 +377,12 @@ OffscreenCanvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64, Api_E
 	return h, .None
 }
 
-OffscreenCanvas_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64 {
+api_host_offscreen_canvas_width :: proc(_: ^Call, canvas: Api_OffscreenCanvas) -> u64 {
 	if b := canvas.data.backing; b != nil { return u64(b.width) }
 	return 0
 }
 
-OffscreenCanvas_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64 {
+api_host_offscreen_canvas_height :: proc(_: ^Call, canvas: Api_OffscreenCanvas) -> u64 {
 	if b := canvas.data.backing; b != nil { return u64(b.height) }
 	return 0
 }
@@ -391,29 +390,29 @@ OffscreenCanvas_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64 {
 @(private)
 offscreen_resize :: proc(c: ^Call, canvas: Api_OffscreenCanvas, w, h: u64) -> Api_Error {
 	b := canvas.data.backing
-	if b == nil { return .None }
+	if b == nil do return .None
 	if w > 0x7fffffff || h > 0x7fffffff { return fail(c, .Range, "The size is out of range.") }
 	canvas_backing_resize(b, int(w), int(h))
 	return .None
 }
 
-OffscreenCanvas_set_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error {
+api_host_offscreen_canvas_set_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error {
 	b := canvas.data.backing
 	return offscreen_resize(c, canvas, value, b != nil ?u64(b.height): 0)
 }
 
-OffscreenCanvas_set_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error {
+api_host_offscreen_canvas_set_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error {
 	b := canvas.data.backing
 	return offscreen_resize(c, canvas, b != nil ?u64(b.width): 0, value)
 }
 
-OffscreenCanvas_context2d :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error) {
+api_host_offscreen_canvas_context2d :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error) {
 	b := canvas.data.backing
-	if b == nil || !c.page.settings.canvas.enabled { return 0, .None }
+	if b == nil || !c.page.settings.canvas.enabled do return 0, .None
 	return canvas_make_context(c, b, alpha, will_read_frequently), .None
 }
 
-OffscreenCanvas_transferToImageBitmap :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error) {
+api_host_offscreen_canvas_transfer_to_image_bitmap :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error) {
 	b := canvas.data.backing
 	if b == nil || b.ctx_obj == nil { return 0, fail(c, .Invalid_State, "The OffscreenCanvas has no context.") }
 	w, h := b.bmp.w, b.bmp.h

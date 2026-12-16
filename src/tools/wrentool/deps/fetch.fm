@@ -2,7 +2,6 @@
 
 @(require) fmt :: #import "std:format"
 @(require) #import "std:os"
-@(require) #import "wb:base" // (each of these is of one system: fetch linux module has the other)
 @(require) #import "wb:tools/tooling"
 #import "std:collections"
 #import "base:target"

@@ -22,7 +22,6 @@ i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // about:home with this query shows the next painting without leaving the tab (the "another painting" button links here).
 ART_NEXT_URL :: "about:home?art=next"
@@ -32,13 +31,13 @@ ART_OFF_URL :: "about:home?art=off" // the art page's link: back to the plain st
 // Chooses what a new tab shows: the art page when the option is on, else the plain start page. Called by show_home.
 // Returns true when it handled the tab (loaded the art page).
 art_newtab_maybe :: proc(app: ^App, t: ^Tab, want_next: bool) -> bool {
-	if !app.art.cfg.enabled { return false }
+	if !app.art.cfg.enabled do return false
 	art_seen_new_tab(app) // first art new tab of the session: starts the background task; marks activity
 	_ = want_next // the recent-pick ring already avoids repeating the last ones, so "another painting" differs on its own
 	// pick a painting suited to the window's orientation
 	landscape := art_window_landscape(app)
 	it        := art_pick(landscape)
-	if it == nil && !app.art.cfg.offline_fallback { return false } // nothing ready and no fallback: the plain start page
+	if it == nil && !app.art.cfg.offline_fallback do return false // nothing ready and no fallback: the plain start page
 	html := art_page_html(app, it, landscape)
 	art_show_page(app, t, html, it)
 	t.art_empty = it == nil // no painting yet: art_fill_waiting replaces this page when the first one is ready
@@ -105,7 +104,7 @@ art_window_landscape :: proc(app: ^App) -> bool {
 	r  := w.page_rect
 	ww := r.max.x - r.min.x
 	hh := r.max.y - r.min.y
-	if ww <= 0 || hh <= 0 { return true }
+	if ww <= 0 || hh <= 0 do return true
 	return ww >= hh
 }
 
@@ -232,7 +231,7 @@ art_shortcut :: proc(sb: ^strings.Builder, href, icon, label: string) {
 // whole over a blurred fill of itself, so a tall portrait on a wide screen is not cropped to a sliver).
 @(private = "file")
 art_fit_mode :: proc(it: ^Art_Item, landscape: bool) -> string {
-	if it == nil { return "cover" }
+	if it == nil do return "cover"
 	it_landscape := it.width >= it.height
 	return it_landscape == landscape ?"cover": "contain"
 }

@@ -65,9 +65,8 @@ demo_sheets :: proc(d: ^Demo, dir: string) {
 		for s in collections.to_slice(&d.eng.sheets) { if s.from_link && s.owner == l.owner { have = true; break } }
 
 		if have || strings.contains(l.href, ":") || strings.has_prefix(l.href, "/") { continue }
-		path, _   := strings.join([]string {dir, l.href}, "/", context.temp_allocator)
-		data, err := os.read_entire_file(path, context.temp_allocator)
-		if err != .None { continue }
+		path, _ := strings.join([]string {dir, l.href}, "/", context.temp_allocator)
+		data    := os.read_entire_file(path, context.temp_allocator) or_continue
 		style.engine_add_sheet(d.eng, string(data), l.owner, l.media, "about:test", from_link = true, scope = l.scope)
 	}
 }
@@ -128,7 +127,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 	defer memory.free_all(context.temp_allocator)
 	dir      := "examples/site"
 	fis, err := os.read_directory(dir, context.allocator)
-	if err != .None { return } // not run from the repository root
+	if err != .None do return // not run from the repository root
 	defer os.file_info_slice_destroy(fis, context.allocator)
 	// WREN_DEMOS_SEED / WREN_DEMOS_STEPS: other random sequences, longer ones (to look for divergences; the default is
 	// what the suite runs)
@@ -145,9 +144,8 @@ inc_demo_pages :: proc(t: ^testing.T) {
 	defer memory.free(trace, context.allocator)
 
 	for fi in fis {
-		if !strings.has_suffix(fi.name, ".html") || fi.name == "index.html" { continue }
-		src, rerr := os.read_entire_file(fi.fullpath, context.allocator)
-		if rerr != .None { continue }
+		if !strings.has_suffix(fi.name, ".html") || fi.name == "index.html" do continue
+		src := os.read_entire_file(fi.fullpath, context.allocator) or_continue
 		defer memory.free(src, context.allocator)
 		pages += 1
 		// one sequence per page, from the seed and the page's name: a demo page added to examples/site must not change what
@@ -182,7 +180,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 
 			for h := d.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d.doc, h, d.doc.root) {
 				n := dom.get(d.doc, h)
-				if n.kind != .Element { continue }
+				if n.kind != .Element do continue
 				switch n.name {
 				case "html", "head", "body", "style", "link", "script", "meta", "title", "template": continue
 				}
@@ -201,15 +199,15 @@ inc_demo_pages :: proc(t: ^testing.T) {
 		}
 
 		collections.append(&classes, (strings.clone("", context.allocator) or_else ""))
-		styles := [15]string {"", "display:none", "width:40%", "font-size:22px", "padding:7px 3px", "position:relative;top:3px",
+		styles := ["", "display:none", "width:40%", "font-size:22px", "padding:7px 3px", "position:relative;top:3px",
 			"float:left;width:90px", "display:inline-block", "display:flex", "display:grid;grid-template-columns:1fr 2fr",
-			"overflow:hidden;height:40px", "margin-top:-12px", "opacity:0.5", "transform:rotate(3deg)", "position:absolute;left:5px"}
-		words    := [7]string {"lorem", "ipsum", "dolor", "sit", "amet", "longerwordwithoutbreaks", "x"}
+			"overflow:hidden;height:40px", "margin-top:-12px", "opacity:0.5", "transform:rotate(3deg)", "position:absolute;left:5px"]
+		words    := ["lorem", "ipsum", "dolor", "sit", "amet", "longerwordwithoutbreaks", "x"]
 		failures := 0
 
 		for iter in 0..<steps {
 			els := elements(d)
-			if els.count == 0 { break }
+			if els.count == 0 do break
 			h    := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			what := ""
 			switch int(rand.next_bounded_u64(_odin2fm_rng, u64(8))) {
@@ -234,7 +232,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 				dom.insert_before(d.doc, dom.get(d.doc, h).parent, e, h)
 				what = "insert"
 			case 4:
-				if els.count < 8 { continue }
+				if els.count < 8 do continue
 				dom.remove_child(d.doc, dom.get(d.doc, h).parent, h)
 				what = "remove"
 			case 5:
@@ -266,7 +264,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 			testing.expectf(t, lok, "{} step {} ({}): layout: {}", fi.name, iter, what, d.l.inc.verify_report)
 			if diff != "" || !lok {
 				failures += 1
-				if failures >= 2 { break }
+				if failures >= 2 do break
 				d.l.inc.verify_failures = 0
 			}
 			memory.free_all(context.temp_allocator)

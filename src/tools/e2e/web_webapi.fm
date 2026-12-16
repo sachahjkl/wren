@@ -46,7 +46,7 @@ Embedding :: struct {
 }
 
 @(private = "file")
-navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
+navigate_hook :: proc(user: rawptr, _: ^page.Page, req: page.Navigate_Request) {
 	e := (^Embedding)(user)
 	collections.append(&e.navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url, allocator = base.process_context().temp_allocator))
 }
@@ -55,7 +55,7 @@ navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 @(private = "file")
 open :: proc(t: ^testing.T, address, tab_key: string, storage: ^page.Storage_Manager = nil, e: ^Embedding = nil) -> (pr: ^Probe, inst: ^wasm.Instance, ok: bool) {
 	pr = page_make(t, tab_key, address)
-	page.set_embedder(pr.p, {navigate = e != nil ?navigate_hook: nil, user = e, session = e != nil ? & e.session: nil, tab_key = tab_key, storage = storage})
+	page.set_embedder(pr.p, {navigate = e != nil ?navigate_hook: nil, user = e, session = e != nil ? & e.session: nil, .tab_key, .storage})
 	image, err := os.read_entire_file(GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the guest")
 	loaded: bool
@@ -85,7 +85,7 @@ Wait_Attrs :: struct { p: ^page.Page, names: []string }
 @(private = "file")
 wait_attrs :: proc(pr: ^Probe, names: ..string) -> bool {
 	return wait_until(pr.t, strings.join(names, ", ", context.temp_allocator) or_else "", Wait_Attrs { pr.p, names }, proc(w: Wait_Attrs) -> bool {
-			for n in w.names { if !has(w.p, n) { return false } }
+			for n in w.names { if !has(w.p, n) do return false }
 
 			return true
 		})
@@ -98,7 +98,7 @@ call :: proc(pr: ^Probe, inst: ^wasm.Instance, name: cstring, args: ..i32) -> i3
 	for a, i in args { argv[i] = u32(a) }
 
 	res := page.call_export(pr.p, inst, name, argv[:max(len(args), 1)])
-	if res != .Ok { return TRAPPED }
+	if res != .Ok do return TRAPPED
 	return i32(argv[0])
 }
 
@@ -112,7 +112,7 @@ webapi_animation_frames_microtasks_timers :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p := pr.p
 	call(pr, inst, "order_probe")
 	check(pr, page.wants_animation_frame(p), "a page with frame callbacks wants a frame")
@@ -144,7 +144,7 @@ webapi_visibility_and_background_throttling :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.web.background_align_ms = BACKGROUND_GRID_MS
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p := pr.p
 	call(pr, inst, "visibility_listen")
 	page.set_page_visible(p, false)
@@ -166,7 +166,7 @@ webapi_abort_controller_and_fetch :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p := pr.p
 	call(pr, inst, "abort_probe")
 	wait_attrs(pr, "data-abort", "data-abort-promise", "data-pre-aborted", "data-timeout", "data-any")
@@ -187,7 +187,7 @@ webapi_promise_fetch_streams_buffer_bodies :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p := pr.p
 	call(pr, inst, "fetch_probe")
 	wait_attrs(pr, "data-stream", "data-echo", "data-split", "data-neterr")
@@ -209,7 +209,7 @@ webapi_encoding_crypto_url_performance :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p  := pr.p
 	rc := call(pr, inst, "encoding_probe")
 	check(pr, rc == 1, fmt.temp("TextEncoder / TextDecoder ({})", rc))
@@ -218,7 +218,7 @@ webapi_encoding_crypto_url_performance :: proc(t: ^testing.T) {
 	check(pr, attr(p, "data-sha256") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of \"abc\"")
 	zeros := (memory.make_slice(byte, int(BIG_DIGEST_BYTES), context.temp_allocator) or_else nil)
 	d: [64]u8
-	page.digest(.SHA256, zeros, d[:])
+	page.digest(.SHA256, zeros, d)
 	hex := strings.builder_make(0, context.temp_allocator)
 
 	for v in d[:SHA256_BYTES] { fmt.write(&hex, "{:02x}", v) }
@@ -239,7 +239,7 @@ webapi_stale_handles_and_bad_arguments :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
-	if !ok { return }
+	if !ok do return
 	p  := pr.p
 	rc := call(pr, inst, "stale_probe")
 	check(pr, rc == 1, fmt.temp("stale handles and bad arguments are refused cleanly ({})", rc))
@@ -260,7 +260,7 @@ webapi_web_storage :: proc(t: ^testing.T) {
 	world.settings.web.storage_quota = STORAGE_QUOTA
 	storage      := storage_world()
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", storage)
-	if !ok { return }
+	if !ok do return
 	call(pr, inst, "storage_probe", STORAGE_CLEAR) // the profile's, shared with what ran before
 	other, other_inst, other_ok := open(t, testenv.url(OTHER_ADDRESS), "tab-2", storage)
 	if !other_ok { close_page(pr); return }
@@ -292,7 +292,7 @@ webapi_location_and_history :: proc(t: ^testing.T) {
 	e.navigations = collections.array_make(string, 0, base.process_context().temp_allocator)
 	defer page.session_destroy(&e.session)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", nil, &e)
-	if !ok { return }
+	if !ok do return
 	p  := pr.p
 	rc := call(pr, inst, "history_probe")
 	check(pr, rc == 1, fmt.temp("pushState / replaceState / state / length ({})", rc))
@@ -316,7 +316,7 @@ webapi_closing_and_restart :: proc(t: ^testing.T) {
 	serve(t)
 	storage      := storage_world()
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", storage)
-	if !ok { return }
+	if !ok do return
 	check(pr, call(pr, inst, "storage_probe", STORAGE_CLEAR) == 1, "the profile's area is cleared")
 	check(pr, call(pr, inst, "storage_probe", STORAGE_WRITE) == 1, "setItem")
 	close_page(pr, min_checks = 3)
@@ -325,7 +325,7 @@ webapi_closing_and_restart :: proc(t: ^testing.T) {
 	testing.expect(t, os.exists(fmt.temp("{}/storage/http_3A_2F_2F127.0.0.1_3A{}.wls", storage_dir(), testenv.port())), "localStorage was written to the profile")
 	page.storage_manager_init(storage, &world.loop, &world.blocking, storage_dir())
 	after, after_inst, after_ok := open(t, testenv.url(RESTART_ADDRESS), "tab-9", storage)
-	if !after_ok { return }
+	if !after_ok do return
 	check(after, call(after, after_inst, "storage_probe", STORAGE_READ) == STORED_VALUE_BYTES, "localStorage survives a restart of the storage manager")
 	call(after, after_inst, "storage_probe", STORAGE_CLEAR)
 	close_page(after, min_checks = 2)

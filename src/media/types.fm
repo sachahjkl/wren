@@ -27,7 +27,7 @@ TIME_NONE :: Time(min(i64)) // no time (unset)
 
 // ticks / timescale seconds as a Time, without overflowing for large tick counts.
 time_from_ticks :: proc "contextless" (ticks: i64, timescale: u32) -> Time {
-	if timescale == 0 { return 0 }
+	if timescale == 0 do return 0
 	ts         := i64(timescale)
 	whole, rem := ticks / ts, ticks % ts
 	return Time(whole * NS_PER_S + rem * NS_PER_S / ts)

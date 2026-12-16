@@ -30,7 +30,7 @@ Specified :: struct {
 @(private)
 specify :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> Specified {
 	one := css.trim_values(vs)
-	if len(one) != 1 || one[0].kind != .Token { return {} }
+	if len(one) != 1 || one[0].kind != .Token do return {}
 	t := one[0].tok
 	switch {
 	case is_keyword_prop(p):
@@ -38,11 +38,11 @@ specify :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> Specified {
 		if t.kind == .Ident {
 			#partial switch p {
 			case .Float: if base.ascii_equal_fold(t.text, "inline-start") || base.ascii_equal_fold(t.text, "inline-end") { return {} }
-			case .Text_Align: if base.ascii_equal_fold(t.text, "-internal-th-center") { return {} }
+			case .Text_Align: if base.ascii_equal_fold(t.text, "-internal-th-center") do return {}
 			}
 		}
 		k, ok := keyword_get(cx.c, p)
-		if !ok { return {} }
+		if !ok do return {}
 		return Specified {kind = .Keyword, keyword = k}
 	case is_length_prop(p):
 		#partial switch t.kind {
@@ -50,21 +50,21 @@ specify :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> Specified {
 			du := css.token_dim_unit(t)
 			if _, absolute := css.dim_unit_to_px(t.num, du); !absolute {
 				u, rel := css.dim_unit_relative(du)
-				if !rel { return {} }
+				if !rel do return {}
 				return Specified {kind = .Relative, unit = u, num = t.num}
 			}
 		case .Number, .Percentage, .Ident:
 		case: return {}
 		}
 		l, ok := length_get(cx.c, p)
-		if !ok || l.calc != nil { return {} }
+		if !ok || l.calc != nil do return {}
 		return Specified {kind = .Length, keyword = u8(l.kind), num = f64(l.v)}
 	case is_color_prop_typed(p):
-		if t.kind != .Hash && t.kind != .Ident { return {} }
+		if t.kind != .Hash && t.kind != .Ident do return {}
 		// without an environment, system colors are not known and currentcolor is told apart: what parses is the same
 		// for every element
 		cv, ok := css.parse_color(one, nil)
-		if !ok || cv.kind != .Rgba { return {} }
+		if !ok || cv.kind != .Rgba do return {}
 		return Specified {kind = .Color, color = cv.rgba}
 	}
 	return {}

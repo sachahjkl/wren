@@ -17,7 +17,6 @@ time :: #import "std:temporal"
 #import "wb:tools/testhost"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/js.html"
 @(private = "file") SETTLE_TURNS :: 200 // pages that keep timers forever (the hostile ones) stop there; turns, not milliseconds: what is checked does not depend on the machine's speed
@@ -44,7 +43,7 @@ settle :: proc() -> int {
 
 	for; turns < SETTLE_TURNS; turns += 1 {
 		next := host.next_timeout_ms(&world.loop)
-		if next < 0 || next > SETTLE_FARTHEST_MS { break }
+		if next < 0 || next > SETTLE_FARTHEST_MS do break
 		host.loop_wait(&world.loop, next)
 	}
 
@@ -67,14 +66,14 @@ live_nodes :: proc(pr: ^Probe) -> int { return pr.p.doc.nodes.count }
 // The console: only for what is about the console.
 @(private = "file")
 console_is :: proc(pr: ^Probe, text: string) -> bool {
-	for l in collections.to_slice(&pr.lines) { if l == text { return true } }
+	for l in collections.to_slice(&pr.lines) { if l == text do return true }
 
 	return false
 }
 
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
-	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) do return true }
 
 	return false
 }
@@ -628,7 +627,7 @@ js_hostile_deep_trees :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	if base.perf_skip("deep trees: 20 000 and 50 000 nested elements") { return }
+	if base.perf_skip("deep trees: 20 000 and 50 000 nested elements") do return
 	hostile()
 	world.settings.js.slow_script_ms = DEEP_TREES_SLOW_SCRIPT_MS
 	pr := load(t, "deep trees", HEAD + `<body><script>
@@ -845,7 +844,7 @@ js_cost_of_a_call_across_the_boundary :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	if base.perf_skip("the cost of a call across the boundary") { return }
+	if base.perf_skip("the cost of a call across the boundary") do return
 	world.settings.js.slow_script_ms = BENCH_SLOW_SCRIPT_MS
 	pr := load(t, "boundary", `<!doctype html><body><div id=a title=t><span></span></div><script>
 const a = document.getElementById("a"), N = 1000000;

@@ -98,13 +98,13 @@ Create_Encoder :: proc "system" (this: ^IWICImagingFactory, container: ^GUID, ve
 encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality: f32, premultiplied: bool, allocator: Allocator = context.allocator) -> (out: []u8, ok: bool) {
 	if w <= 0 || h <= 0 || w > 65535 * 4 || h > 65535 * 4 || len(rgba) < w * h * 4 { return }
 	c: Codec_Context
-	if !codec_init(&c) { return }
+	if !codec_init(&c) do return
 	defer codec_destroy(&c)
 	f         := c.factory
 	container := format == .Png ?GUID_ContainerFormatPng: GUID_ContainerFormatJpeg
 	encoder: ^IWICBitmapEncoder
 	create := cast(Create_Encoder) f.vt.CreateEncoder
-	if !succeeded(create(f, &container, nil, &encoder)) || encoder == nil { return }
+	if !succeeded(create(f, &container, nil, &encoder)) || encoder == nil do return
 	defer com_release(encoder)
 	stream: ^IStream
 	if !succeeded(CreateStreamOnHGlobal(nil, true, &stream)) || stream == nil { return }
@@ -122,15 +122,15 @@ encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality
 		(^f32)(&val.pad)^ = clamp(quality, 0, 1)
 		bag.Write(bag, 1, &prop, &val) // (a quality the encoder refuses leaves its default)
 	}
-	if !succeeded(frame.Initialize(frame, bag)) { return }
-	if !succeeded(frame.SetSize(frame, u32(w), u32(h))) { return }
+	if !succeeded(frame.Initialize(frame, bag)) do return
+	if !succeeded(frame.SetSize(frame, u32(w), u32(h))) do return
 	// the format the encoder prefers for what is asked: PNG takes BGRA, JPEG 24-bit BGR
 	want := format == .Png ?GUID_WICPixelFormat32bppBGRA: GUID_WICPixelFormat24bppBGR
 	got  := want
-	if !succeeded(frame.SetPixelFormat(frame, &got)) || got != want { return }
+	if !succeeded(frame.SetPixelFormat(frame, &got)) || got != want do return
 	bpp    := format == .Png ?4: 3
 	stride := w * bpp
-	if u64(stride) * u64(h) > u64(max(u32)) { return }
+	if u64(stride) * u64(h) > u64(max(u32)) do return
 	buf := (memory.make_slice(u8, int(stride * h), allocator) or_else nil)
 	defer memory.free(buf, allocator)
 
@@ -163,7 +163,7 @@ encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality
 	st: STATSTG
 	if !succeeded(stream.Stat(stream, &st, STATFLAG_NONAME)) || st.size == 0 || st.size > u64(max(int) / 2) { return }
 	pos: u64
-	if !succeeded(stream.Seek(stream, 0, STREAM_SEEK_SET, &pos)) { return }
+	if !succeeded(stream.Seek(stream, 0, STREAM_SEEK_SET, &pos)) do return
 	out   = (memory.make_slice(u8, int(st.size), allocator) or_else nil)
 	done := 0
 

@@ -12,36 +12,36 @@ WINHTTP_AVAILABLE :: false
 
 system_proxy_uses_pac :: proc() -> bool { return false }
 
-@(private) winhttp_open :: proc(c: ^Client) -> bool { return false }
+@(private) winhttp_open :: proc(_: ^Client) -> bool { return false }
 
-@(private) winhttp_apply_timeouts :: proc(c: ^Client) {}
+@(private) winhttp_apply_timeouts :: proc(_: ^Client) {}
 
-@(private) winhttp_close :: proc(h: HINTERNET) {}
+@(private) winhttp_close :: proc(_: HINTERNET) {}
 
-@(private) winhttp_prepare :: proc(job: ^Job, u: url.URL, method, headers: string) {}
+@(private) winhttp_prepare :: proc(_: ^Job, _: url.URL, _, _: string) {}
 
-@(private) winhttp_begin :: proc(c: ^Client, r: ^Request) -> u32 { return ERROR_START_FAILED }
+@(private) winhttp_begin :: proc(_: ^Client, _: ^Request) -> u32 { return ERROR_START_FAILED }
 
-@(private) winhttp_resume :: proc(r: ^Request) -> u32 { return ERROR_START_FAILED }
+@(private) winhttp_resume :: proc(_: ^Request) -> u32 { return ERROR_START_FAILED }
 
-@(private) winhttp_ws_prepare :: proc(job: ^Ws_Job, u: url.URL, headers: string) {}
+@(private) winhttp_ws_prepare :: proc(_: ^Ws_Job, _: url.URL, _: string) {}
 
-@(private) winhttp_ws_handshake :: proc(m: ^Ws_Manager, s: ^Socket) -> u32 { return ERROR_START_FAILED }
+@(private) winhttp_ws_handshake :: proc(_: ^Ws_Manager, _: ^Socket) -> u32 { return ERROR_START_FAILED }
 
-@(private) winhttp_ws_receive :: proc(job: ^Ws_Job, hws: HINTERNET) -> u32 { return ERROR_START_FAILED }
+@(private) winhttp_ws_receive :: proc(_: ^Ws_Job, _: HINTERNET) -> u32 { return ERROR_START_FAILED }
 
 @(private)
-winhttp_ws_accept :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> bool {
+winhttp_ws_accept :: proc(m: ^Ws_Manager, h: base.Handle, _: ^Socket) -> bool {
 	ws_push(m, Raw {kind = .Handshake_Failed, sock = h, error = ERROR_START_FAILED})
 	return false
 }
 
 @(private)
-winhttp_ws_send :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket, buf: []byte, rest: int) {
+winhttp_ws_send :: proc(m: ^Ws_Manager, h: base.Handle, _: ^Socket, _: []byte, _: int) {
 	ws_push(m, Raw {kind = .Error, sock = h, error = ERROR_WINHTTP_OPERATION_CANCELLED, op = .Send})
 }
 
 @(private)
-winhttp_ws_shutdown :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
+winhttp_ws_shutdown :: proc(m: ^Ws_Manager, h: base.Handle, _: ^Socket) {
 	ws_push(m, Raw {kind = .Error, sock = h, error = ERROR_WINHTTP_OPERATION_CANCELLED, op = .Shutdown})
 }

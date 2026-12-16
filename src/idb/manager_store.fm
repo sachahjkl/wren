@@ -3,11 +3,9 @@
 #import "base:runtime"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What the manager does with the files of an origin: bringing a store into memory from its checkpoint section, the journal
 // writer (commits are written by the thread that commits when they are small, grouped when they come in one task, by the pool
@@ -60,7 +58,7 @@ store_contents_free :: proc(d: ^Data, s: ^Store) {
 // Starts reading a store that is not in memory (its section of the checkpoint, then the journal after the checkpoint).
 @(private)
 store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
-	if s.resident || s.loading || o.state != .Ready { return }
+	if s.resident || s.loading || o.state != .Ready do return
 	m        := o.m
 	s.loading = true
 	o.loads  += 1
@@ -125,7 +123,7 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 
 			for {
 				payload, off, pok := frame_next(&fr)
-				if !pok { break }
+				if !pok do break
 				if !replay_ops(&pd, payload[1:], off + 1, .Store_Only, j.db, j.store) { good = false; break }
 			}
 
@@ -148,7 +146,7 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 			life_unref(j.life)
 			memory.free(j, pa)
 		}
-		if !j.life.alive { return }
+		if !j.life.alive do return
 		m, o := j.m, j.o
 		recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 		_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
@@ -217,7 +215,7 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 @(private)
 store_failed :: proc(m: ^Manager, o: ^Origin, db: ^Database, s: ^Store) {
 	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value;
-		if ds.name != db.name { continue }
+		if ds.name != db.name do continue
 		txs := (slice.clone(collections.to_slice(&ds.txs), context.temp_allocator) or_else nil)
 
 		for tx in txs {
@@ -232,12 +230,12 @@ store_failed :: proc(m: ^Manager, o: ^Origin, db: ^Database, s: ^Store) {
 @(private)
 tx_stores_ready :: proc(o: ^Origin, tx: ^Tx) -> bool {
 	db := find_db(&o.data, tx.ds.name)
-	if db == nil { return true }
+	if db == nil do return true
 	ready := true
 
 	for sid in collections.to_slice(&tx.scope) {
 		s := find_store(db, sid)
-		if s == nil || s.resident { continue }
+		if s == nil || s.resident do continue
 		ready = false
 		store_load_start(o, db, s)
 	}
@@ -254,11 +252,11 @@ tx_stores_ready :: proc(o: ^Origin, tx: ^Tx) -> bool {
 @(private)
 db_resident :: proc(o: ^Origin, name: string) -> bool {
 	db := find_db(&o.data, name)
-	if db == nil { return true }
+	if db == nil do return true
 	ready := true
 
 	for s in collections.to_slice(&db.stores) {
-		if s.resident { continue }
+		if s.resident do continue
 		ready = false
 		store_load_start(o, db, s)
 	}
@@ -280,16 +278,16 @@ store_memory :: proc(s: ^Store) -> i64 {
 // uses: the ones idle for idle_unload_ms, and the least recently used while the keys take more than resident_bytes.
 @(private)
 evict_stores :: proc(m: ^Manager, o: ^Origin, now: f64) {
-	if o.ck_len == 0 || o.compaction != nil || o.ck_busy { return }
+	if o.ck_len == 0 || o.compaction != nil || o.ck_busy do return
 	total: i64
 	Cand :: struct { db: ^Database, s: ^Store }
 	cands := collections.array_make(Cand, 0, context.temp_allocator)
 
 	for db in collections.to_slice(&o.data.dbs) {
 		for s in collections.to_slice(&db.stores) {
-			if !s.resident { continue }
+			if !s.resident do continue
 			total += store_memory(s)
-			if !s.has_section || s.rev != s.ck_rev || s.loading { continue }
+			if !s.has_section || s.rev != s.ck_rev || s.loading do continue
 			used := false
 			if ds, ok := collections.get(&o.dbs, db.name); ok {
 				for tx in collections.to_slice(&ds.txs) { for sid in collections.to_slice(&tx.scope) { if sid == s.id || tx.mode == .Version_Change { used = true } } }
@@ -304,7 +302,7 @@ evict_stores :: proc(m: ^Manager, o: ^Origin, now: f64) {
 
 	for c in collections.to_slice(&cands) {
 		idle := now - c.s.used_ms >= m.settings.idle_unload_ms
-		if !idle && total <= m.settings.resident_bytes { continue }
+		if !idle && total <= m.settings.resident_bytes do continue
 		total -= store_memory(c.s)
 		store_contents_free(&o.data, c.s)
 		c.s.resident = false
@@ -334,12 +332,12 @@ queued_bytes :: proc(o: ^Origin) -> int {
 // task of the shell's loop (every commit of the current task is then written together).
 @(private)
 request_flush :: proc(m: ^Manager, o: ^Origin) {
-	if o.writing || o.hold_writes || o.wq.count == 0 { return }
+	if o.writing || o.hold_writes || o.wq.count == 0 do return
 	if m.post == nil || queued_bytes(o) >= m.settings.write_batch_bytes {
 		flush_now(m, o)
 		return
 	}
-	if o.flush_posted { return }
+	if o.flush_posted do return
 	o.flush_posted = true
 	t := (memory.new(Flush_Task, base.process_allocator()) or_else nil)
 	t.life, t.m = m.life, m
@@ -352,7 +350,7 @@ request_flush :: proc(m: ^Manager, o: ^Origin) {
 				life_unref(t.life)
 				memory.free(t, base.process_allocator())
 			}
-			if !t.life.alive { return }
+			if !t.life.alive do return
 			m := t.m
 			recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 			if o, ok := collections.get(&m.origins, t.key); ok {
@@ -379,9 +377,8 @@ Write_Job :: struct {
 // The journal of the current generation, open for writing (made when the first record is written).
 @(private)
 ensure_journal :: proc(o: ^Origin) -> bool {
-	if file_valid(o.jfile) { return true }
-	f, ok := file_open(origin_file(o, o.jgen), true, true)
-	if !ok { return false }
+	if file_valid(o.jfile) do return true
+	f      := file_open(origin_file(o, o.jgen), true, true) or_return
 	o.jfile = f
 	file_close(&o.vsrc.files[o.jgen & 1])
 	o.vsrc.files[o.jgen & 1] = f
@@ -391,16 +388,16 @@ ensure_journal :: proc(o: ^Origin) -> bool {
 // Writes what is queued (one batch: the records of consecutive commits together).
 @(private)
 flush_now :: proc(m: ^Manager, o: ^Origin) {
-	if o.writing || o.hold_writes || o.wq.count == 0 { return }
+	if o.writing || o.hold_writes || o.wq.count == 0 do return
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	if o.clear_pending { return }
+	if o.clear_pending do return
 	pa       := base.process_allocator()
 	strict   := false
 	buf      := collections.array_make(byte, 1024, pa)
 	items    := collections.array_make(^Tx, 0, pa)
 	offs     := collections.array_make(i64, 0, pa)
 	base_off := o.file_len
-	if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h[:]) }
+	if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h) }
 	taken := 0
 
 	for taken < o.wq.count && (taken == 0 || buf.count < m.settings.write_batch_bytes) {
@@ -447,7 +444,7 @@ flush_now :: proc(m: ^Manager, o: ^Origin) {
 			life_unref(j.life)
 			memory.free(j, pa)
 		}
-		if !j.life.alive { return }
+		if !j.life.alive do return
 		m, o := j.m, j.o
 		recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 		_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
@@ -492,17 +489,16 @@ complete_batch :: proc(m: ^Manager, o: ^Origin, items: []^Tx, offs: []i64, base_
 @(private)
 values_commit :: proc(o: ^Origin, tx: ^Tx, frame_off: i64) {
 	d := &o.data
-	if tx.values.count == 0 { return }
+	if tx.values.count == 0 do return
 	db := find_db(d, tx.ds.name)
 
 	for ref in collections.to_slice(&tx.values) {
-		if db == nil { break }
+		if db == nil do break
 		s := find_store(db, ref.store)
-		if s == nil { continue }
-		cur, found := ordered_get(&s.records, ref.key)
-		if !found { continue }
+		if s == nil do continue
+		cur := ordered_get(&s.records, ref.key) or_continue
 		rec := (^Record)(cur)
-		if rec.value == nil || raw_data(rec.value) != ref.ptr { continue } // replaced meanwhile
+		if rec.value == nil || raw_data(rec.value) != ref.ptr do continue // replaced meanwhile
 		rec.voff = frame_off + FRAME_HEADER + 1 + i64(ref.rel)
 		rec.gen  = u8(o.jgen & 1)
 		cache_add(d, rec)
@@ -516,7 +512,7 @@ values_commit :: proc(o: ^Origin, tx: ^Tx, frame_off: i64) {
 quiescent :: proc(o: ^Origin) -> bool {
 	if o.writing || o.wq.count > 0 || o.hold_writes || o.ck_busy || o.sync_busy || o.state != .Ready { return false }
 
-	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value; for tx in collections.to_slice(&ds.txs) { if tx.x.changed || tx.state == .Committing { return false } } }
+	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value; for tx in collections.to_slice(&ds.txs) { if tx.x.changed || tx.state == .Committing do return false } }
 
 	return true
 }
@@ -525,7 +521,7 @@ quiescent :: proc(o: ^Origin) -> bool {
 origin_checkpoint_due :: proc(m: ^Manager, o: ^Origin, force: bool) -> bool {
 	if m.dir == "" || o.alien || o.state != .Ready || o.file_len <= HEADER_SIZE { return false }
 	tail := o.file_len - max(o.ck_len, HEADER_SIZE)
-	if tail <= 0 { return false }
+	if tail <= 0 do return false
 	return force || tail >= m.settings.checkpoint_tail_bytes
 }
 
@@ -570,11 +566,11 @@ maybe_checkpoint :: proc(m: ^Manager, o: ^Origin, force: bool) {
 			life_unref(j.life)
 			memory.free(j, pa)
 		}
-		if !j.life.alive { return }
+		if !j.life.alive do return
 		m, o := j.m, j.o
 		recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 		o.ck_busy = false
-		if j.epoch != o.epoch || j.jgen != o.jgen { return }
+		if j.epoch != o.epoch || j.jgen != o.jgen do return
 		if j.ok { checkpoint_adopt(o, &j.plan) }
 		maybe_compact(m, o)
 	}
@@ -593,9 +589,9 @@ checkpoint_adopt :: proc(o: ^Origin, plan: ^Ck_Plan) {
 
 	for c in collections.to_slice(&plan.stores) {
 		db := find_db(&o.data, c.db)
-		if db == nil { continue }
+		if db == nil do continue
 		s := find_store(db, c.store)
-		if s == nil { continue }
+		if s == nil do continue
 		s.section, s.has_section, s.ck_rev = c.section, true, c.rev
 	}
 }
@@ -605,7 +601,7 @@ checkpoint_adopt :: proc(o: ^Origin, plan: ^Ck_Plan) {
 
 // Relaxed durability: what the system holds of the journal is flushed now and then, on the pool.
 @(private)
-origin_sync_maybe :: proc(m: ^Manager, o: ^Origin, now: f64) {
+origin_sync_maybe :: proc(m: ^Manager, o: ^Origin, _: f64) {
 	if o.unsynced <= 0 || o.sync_busy || o.writing || m.settings.sync_interval_ms <= 0 || !file_valid(o.jfile) { return }
 	if m.submit == nil { file_sync(o.jfile); o.unsynced = 0; return }
 	o.sync_busy = true
@@ -623,7 +619,7 @@ origin_sync_maybe :: proc(m: ^Manager, o: ^Origin, now: f64) {
 				life_unref(j.life)
 				memory.free(j, base.process_allocator())
 			}
-			if !j.life.alive { return }
+			if !j.life.alive do return
 			recursive_mutex_lock(&j.m.mu); defer recursive_mutex_unlock(&j.m.mu)
 			j.o.sync_busy = false
 			j.o.unsynced  = max(j.o.unsynced - j.bytes, 0)
@@ -636,7 +632,7 @@ origin_sync_maybe :: proc(m: ^Manager, o: ^Origin, now: f64) {
 @(private)
 origin_shutdown :: proc(m: ^Manager, o: ^Origin) {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	if m.dir == "" || o.alien || o.state != .Ready { return }
+	if m.dir == "" || o.alien || o.state != .Ready do return
 	// what has not been written yet
 	if o.wq.count > 0 {
 		o.hold_writes = false
@@ -645,7 +641,7 @@ origin_shutdown :: proc(m: ^Manager, o: ^Origin) {
 		offs         := collections.array_make(i64, 0, context.temp_allocator)
 		buf      := collections.array_make(byte, 0, context.temp_allocator)
 		base_off := o.file_len
-		if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h[:]) }
+		if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h) }
 
 		for it in collections.to_slice(&o.wq) {
 			collections.append(&offs, base_off + i64(buf.count))

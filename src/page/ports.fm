@@ -18,7 +18,6 @@
 #import "wb:js"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 Port_Msg :: struct {
@@ -49,7 +48,7 @@ Port_Router :: struct {
 @(private)
 port_close_locked :: proc(id: u64) {
 	e, ok := collections.map_get(&the_pages.router.ends, id)
-	if !ok { return }
+	if !ok do return
 	if pe, pok := collections.map_get(&the_pages.router.ends, e.peer); pok { pe.peer = 0 }
 	collections.map_remove(&the_pages.router.ends, id)
 
@@ -74,11 +73,11 @@ port_close_end :: proc(id: u64) {
 
 // A document closes: the ends it owns go (their peers are disentangled).
 ports_page_closed :: proc(p: ^Page) {
-	if p.web == nil || p.web.id == 0 { return }
+	if p.web == nil || p.web.id == 0 do return
 	id := p.web.id
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
-	if the_pages.router.ends.count == 0 { return }
+	if the_pages.router.ends.count == 0 do return
 	dead := collections.array_make(u64, 0, context.temp_allocator)
 
 	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.page == id { collections.array_append(&dead, k) } }
@@ -90,7 +89,7 @@ ports_page_closed :: proc(p: ^Page) {
 ports_link_closed :: proc(l: ^Worker_Link) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
-	if the_pages.router.ends.count == 0 { return }
+	if the_pages.router.ends.count == 0 do return
 	dead := collections.array_make(u64, 0, context.temp_allocator)
 
 	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.link == l { collections.array_append(&dead, k) } }
@@ -173,7 +172,7 @@ ports_wake_worker :: proc(p: ^Page, end: u64) {
 
 @(private)
 port_owned_by :: proc(e: ^Port_End, p: ^Page) -> bool {
-	if p.worker != nil { return e.link == p.worker.link }
+	if p.worker != nil do return e.link == p.worker.link
 	return e.page != 0 && e.page == page_id(p)
 }
 
@@ -182,7 +181,7 @@ ports_note_loop :: proc(p: ^Page) {
 	if the_pages.router.ui_loop == nil { the_pages.router.ui_loop = p.worker != nil ?p.worker.link.ui_loop: p.loop }
 }
 
-Port_entangle :: proc(c: ^Call) -> u64 { return port_pair(c.page) }
+api_host_port_entangle :: proc(c: ^Call) -> u64 { return port_pair(c.page) }
 
 // A new pair of entangled ends owned by nobody yet: the first end's id (the second is that id + 1).
 port_pair :: proc(p: ^Page) -> u64 {
@@ -199,7 +198,7 @@ port_pair :: proc(p: ^Page) -> u64 {
 	return a.id
 }
 
-Port_bind :: proc(c: ^Call, end: u64) -> Api_Error {
+api_host_port_bind :: proc(c: ^Call, end: u64) -> Api_Error {
 	p := c.page
 	if p.worker == nil { frames_of(p) } // its cleanup closes the ends the document owns
 	sync.mutex_lock(&the_pages.router.mu)
@@ -214,13 +213,13 @@ Port_bind :: proc(c: ^Call, end: u64) -> Api_Error {
 	return .None
 }
 
-Port_ship :: proc(c: ^Call, end: u64) {
+api_host_port_ship :: proc(c: ^Call, end: u64) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	if e, ok := collections.map_get(&the_pages.router.ends, end); ok && port_owned_by(e, c.page) { e.page, e.world, e.link = 0, 0, nil }
 }
 
-Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
+api_host_port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
 	max_bytes := c.page.settings.frames.max_message_bytes
 	if max_bytes > 0 && len(data) > max_bytes {
 		for x in ports { port_close_end(x) }
@@ -246,7 +245,7 @@ Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
 	return .None
 }
 
-Port_close :: proc(c: ^Call, end: u64) {
+api_host_port_close :: proc(c: ^Call, end: u64) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	if e, ok := collections.map_get(&the_pages.router.ends, end); ok && (port_owned_by(e, c.page) || (e.page == 0 && e.link == nil)) { port_close_locked(end) }
@@ -262,19 +261,19 @@ js_port_deliver :: proc(p: ^Page, end: u64, m: Port_Msg, world: u32 = 0) {
 		return
 	}
 	d := js.guest_copy(r.inst, m.data, false)
-	if d == 0 && len(m.data) > 0 { return }
+	if d == 0 && len(m.data) > 0 do return
 	defer js.guest_free(r.inst, d)
 	pp := js.guest_copy(r.inst, ([^]byte)(raw_data(m.ports))[:len(m.ports) * 8], false)
 	defer js.guest_free(r.inst, pp)
 	argv := [6]u32 {u32(end), u32(end >> 32), d, u32(len(m.data)), pp, u32(len(m.ports))}
-	js_call(p, r.inst, "wj_port_message", argv[:])
+	js_call(p, r.inst, "wj_port_message", argv)
 	js_after_task(p, r, "message")
 }
 
 ////////////////////////////////
 // Workers' messages with ports
 
-Worker_postSerializedPorts :: proc(c: ^Call, worker: u64, data: []u8, ports: []u64) -> Api_Error {
+api_host_worker_post_serialized_ports :: proc(c: ^Call, worker: u64, data: []u8, ports: []u64) -> Api_Error {
 	p := c.page
 	h := (^Worker_Host)(object_data(p, worker, &worker_vt))
 	n := nested_of(p, worker) // a worker's own Worker object (nested_workers.odin)
@@ -284,7 +283,7 @@ Worker_postSerializedPorts :: proc(c: ^Call, worker: u64, data: []u8, ports: []u
 	return dom_error(err)
 }
 
-DedicatedWorkerGlobalScope_postSerializedPorts :: proc(c: ^Call, data: []u8, ports: []u64) -> Api_Error {
+api_host_dedicated_worker_global_scope_post_serialized_ports :: proc(c: ^Call, data: []u8, ports: []u64) -> Api_Error {
 	p := c.page
 	g := p.worker
 	if g == nil { for x in ports { port_close_end(x) }; return fail(c, .Invalid_Argument, "not in a worker") }
@@ -294,9 +293,9 @@ DedicatedWorkerGlobalScope_postSerializedPorts :: proc(c: ^Call, data: []u8, por
 }
 
 // The ends that came with the message event being dispatched (given once: the engine binds them).
-MessageEvent_portEnds :: proc(c: ^Call, event: Api_Event) -> []u8 {
+api_host_message_event_port_ends :: proc(c: ^Call, event: Api_Event) -> []u8 {
 	d := message_delivery(c.page, u64(event.handle))
-	if d == nil || d.ports == nil || d.ports_taken { return nil }
+	if d == nil || d.ports == nil || d.ports_taken do return nil
 	d.ports_taken = true
 	return ([^]u8)(raw_data(d.ports))[:len(d.ports) * 8]
 }

@@ -21,10 +21,9 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
 #import "std:collections"
-#import "std:os"
 
-@(private = "file") SIZE :: [2]int {1000, 700}
-@(private = "file") SHORTER :: [2]int {1000, 690} // what lets the task go
+@(private = "file") SIZE :: [1000, 700]
+@(private = "file") SHORTER :: [1000, 690] // what lets the task go
 @(private = "file") HIGHLIGHT :: "#00c000"
 @(private = "file") HIGHLIGHT_RGB :: [3]u8 {0x00, 0xc0, 0x00}
 @(private = "file") CHANNEL_WITHIN :: 24 // a pixel of the highlight: each channel within this
@@ -95,7 +94,7 @@ while_held :: proc(s: ^e2e.Session, short: ^bool, steps: []e2e.Busy_Step, hold: 
 @(private = "file")
 highlight_top :: proc(img: e2e.Image) -> int {
 	for y in 0..<img.height {
-		if highlighted(img, { 0, f64(y), f64(img.width), 1 }) > 0 { return y }
+		if highlighted(img, { 0, f64(y), f64(img.width), 1 }) > 0 do return y
 	}
 
 	return -1

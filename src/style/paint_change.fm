@@ -4,7 +4,6 @@ mem :: #import "std:memory"
 #import "std:sync"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // What a change of computed values costs downstream. Most properties feed layout; a few are read only when painting
 // (colors, backgrounds, shadows, radii, transforms, opacity...) or by nobody downstream of the cascade (the transition
@@ -97,14 +96,14 @@ paint_props :: proc() -> Prop_Set {
 paint_only :: proc(s: Prop_Set) -> bool {
 	tiers_init()
 
-	for w, i in s.bits { if w & ~paint_set.bits[i] != 0 { return false } }
+	for w, i in s.bits { if w & ~paint_set.bits[i] != 0 do return false }
 
 	return true
 }
 
 // Thresholds of paint-only properties that change the box tree (see the package comment above).
 structure_sig :: proc(c: ^Computed) -> u8 {
-	if c == nil { return 0xff }
+	if c == nil do return 0xff
 	sig: u8
 	if has_transform(c) { sig |= 1 }
 	if c.opacity < 1 || .Opacity in c.compositing { sig |= 2 }
@@ -120,17 +119,17 @@ structure_sig :: proc(c: ^Computed) -> u8 {
 // The two styles lay out the same: they differ at most in paint-only properties, and on the same side of every
 // structural threshold. Generated boxes (::before / ::after) are compared the same way.
 layout_equal :: proc(a, b: ^Computed) -> bool {
-	if a == b { return true }
-	if a == nil || b == nil { return false }
+	if a == b do return true
+	if a == nil || b == nil do return false
 	tiers_init()
-	if structure_sig(a) != structure_sig(b) { return false }
+	if structure_sig(a) != structure_sig(b) do return false
 
 	for f in collections.array_to_slice(&layout_fields) {
 		ba, bb := group_base(a, f.group), group_base(b, f.group)
-		if ba == bb && f.group != .Main { continue } // a group the two share
+		if ba == bb && f.group != .Main do continue // a group the two share
 		pa, pb := rawptr(ba + f.offset), rawptr(bb + f.offset)
 		if is_pseudo_field(f) {
-			if !layout_equal((^^Computed)(pa)^, (^^Computed)(pb)^) { return false }
+			if !layout_equal((^^Computed)(pa)^, (^^Computed)(pb)^) do return false
 			continue
 		}
 		if f.plain {

@@ -1,10 +1,9 @@
 #module page
 
 #import "std:os"
-#import "std:sys/linux"
 
 @(private)
 fs_file_truncate :: proc(f: ^os.File, size: i64) -> bool {
-	if f == nil || f.kind == .Closed { return false }
+	if f == nil || f.kind == .Closed do return false
 	return os.truncate(f^, size) == .None
 }

@@ -96,14 +96,14 @@ resolve :: proc(p: ^page.Page, href: string) -> string {
 
 // The page's context: link, image, editable field, selection around `target`.
 @(private = "file")
-page_request :: proc(app: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, keyboard: bool) -> Context_Request {
+page_request :: proc(_: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, keyboard: bool) -> Context_Request {
 	p := t.page
-	r := Context_Request {kind = .Page, pos = pos, keyboard = keyboard, page = p, target = target}
+	r := Context_Request {kind = .Page, .pos, .keyboard, page = p, .target}
 	d := p.doc
 
 	for cur := target; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if n.name == "a" && r.link == "" {
 				if href, ok := dom.get_attribute(d, cur, "href"); ok {
@@ -132,22 +132,22 @@ page_request :: proc(app: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, keybo
 // A right button release over the page: contextmenu to the page, then the browser's menu unless cancelled.
 page_context_menu :: proc(app: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, local: [2]f32, shift: bool, keyboard: bool = false) {
 	p := t.page
-	if p == nil { return }
+	if p == nil do return
 	scale   := page_scale(app)
 	at      := target != base.NIL_HANDLE ?target: p.body
 	cx, cy  := page_client_xy(t, local, scale)
 	allowed := page.dispatch_event(p, at, dom.Event {type = "contextmenu", bubbles = true, cancelable = true, x = cx, y = cy, button = 2})
-	if t.page != p { return }
-	if !allowed && !(shift && app.ix.ctx_shift_forces) { return }
+	if t.page != p do return
+	if !allowed && !(shift && app.ix.ctx_shift_forces) do return
 	request(app, page_request(app, t, target, pos, keyboard))
 }
 
 // A right press in the page: a press outside the selection removes it (inside, the menu is about it).
 page_context_press :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 	p := t.page
-	if p == nil || !page.selection_active(p) { return }
+	if p == nil || !page.selection_active(p) do return
 	tp, ok := position_of(app, t, pos)
-	if !ok { return }
+	if !ok do return
 	a, b, _ := page.selection_range(p)
 	if lay.pos_compare(p.doc, a, tp) <= 0 && lay.pos_compare(p.doc, tp, b) <= 0 { return }
 	page.selection_clear(p)
@@ -158,7 +158,7 @@ page_context_press :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 page_context_menu_keyboard :: proc(app: ^App, t: ^Tab) {
 	wnd := active_window(app)
 	p   := t.page
-	if p == nil { return }
+	if p == nil do return
 	em     := ui.font_size()
 	pos    := wnd.page_rect.min + {em, em}
 	target := p.body
@@ -187,15 +187,15 @@ page_context_menu_keyboard :: proc(app: ^App, t: ^Tab) {
 }
 
 tab_context_menu :: proc(app: ^App, index: int, pos: [2]f32, keyboard: bool = false) {
-	request(app, Context_Request {kind = .Tab, tab = index, pos = pos, keyboard = keyboard})
+	request(app, Context_Request {kind = .Tab, tab = index, .pos, .keyboard})
 }
 
 group_context_menu :: proc(app: ^App, id: u64, pos: [2]f32, keyboard: bool = false) {
-	request(app, Context_Request {kind = .Group, group = id, pos = pos, keyboard = keyboard})
+	request(app, Context_Request {kind = .Group, group = id, .pos, .keyboard})
 }
 
 address_context_menu :: proc(app: ^App, pos: [2]f32, keyboard: bool = false) {
-	request(app, Context_Request {kind = .Address, pos = pos, keyboard = keyboard})
+	request(app, Context_Request {kind = .Address, .pos, .keyboard})
 }
 
 ////////////////////////////////
@@ -204,7 +204,7 @@ address_context_menu :: proc(app: ^App, pos: [2]f32, keyboard: bool = false) {
 @(private = "file")
 short :: proc(s: string, n: int) -> string {
 	t := strings.trim_space(s)
-	if strings.count(t, "") <= n { return t }
+	if strings.count(t, "") <= n do return t
 	i, count := 0, 0
 
 	for _, b in t { if count == n { i = b; break }; count += 1 }
@@ -223,7 +223,7 @@ context_menus_build :: proc(app: ^App) {
 		cm.open, cm.req = cm.req, {}
 		ui.menu_open(key, cm.open.pos, from_keyboard = cm.open.keyboard)
 	}
-	if !ui.menu_is_open(key) { return }
+	if !ui.menu_is_open(key) do return
 	t := current_tab(app)
 	r := &cm.open
 	if r.kind == .Page && (t == nil || t.page != r.page) { ui.menu_close(); return }
@@ -302,7 +302,7 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 				def := search_default_index(app)
 
 				for e, i in collections.to_slice(&app.sengines.list) {
-					if i == def { continue }
+					if i == def do continue
 					if ui.menu_item(fmt.temp("{}###ctx_sw_{}", e.name, i), icon = lucide.GLOBE).clicked { open_in_new_tab(app, search_url(app, words, i), origin = .User) }
 				}
 			}
@@ -310,9 +310,9 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 	}
 	if groups == 0 {
 		// (the page's own acts are commands: their words, icons, shortcuts and conditions are the palette's)
-		if menu_command(app, t, "nav.back") { return }
-		if menu_command(app, t, "nav.forward") { return }
-		if menu_command(app, t, "nav.reload") { return }
+		if menu_command(app, t, "nav.back") do return
+		if menu_command(app, t, "nav.forward") do return
+		if menu_command(app, t, "nav.reload") do return
 		ui.menu_separator()
 		menu_command(app, t, "page.save", force_disabled = !savable(t))
 		menu_command(app, t, "page.qr_code")
@@ -343,16 +343,16 @@ tab_menu_items :: proc(app: ^App, r: ^Context_Request) {
 	if r.tab < 0 || r.tab >= wnd.tabs.count { ui.menu_close(); return }
 	t := wnd.tabs.data[r.tab]
 	// (the tab's acts are commands, given the tab right-clicked)
-	if menu_command(app, t, "tab.new") { return }
+	if menu_command(app, t, "tab.new") do return
 	ui.menu_separator()
 	menu_command(app, t, "nav.reload")
 	menu_command(app, t, "tab.duplicate")
 	ui.menu_separator()
 	tab_menu_group_items(app, t) // tab_groups.odin: pin, groups
-	if !ui.menu_is_open(CTX_MENU_ID) { return }
+	if !ui.menu_is_open(CTX_MENU_ID) do return
 	ui.menu_separator()
-	if menu_command(app, t, "tab.close") { return }
-	if menu_command(app, t, "tab.close_others") { return }
+	if menu_command(app, t, "tab.close") do return
+	if menu_command(app, t, "tab.close_others") do return
 	menu_command(app, t, "tab.reopen_closed", title = closed_reopen_title(app), force_disabled = len(closed_items(app)) == 0)
 	ui.menu_separator()
 	menu_command(app, t, "tab.move_to_new_window")
@@ -360,7 +360,7 @@ tab_menu_items :: proc(app: ^App, r: ^Context_Request) {
 		target: ^Browser_Window
 		if ui.menu_submenu(fmt.temp("{}###move_to_window_sub", i18n.tr("Move to window")), icon = lucide.APP_WINDOW) {
 			for w in collections.to_slice(&app.windows) {
-				if w == app.active { continue }
+				if w == app.active do continue
 				if ui.menu_item(fmt.temp("{}###mv_{}", window_label(app, w), w.id), icon = lucide.APP_WINDOW).clicked { target = w }
 			}
 		}
@@ -408,7 +408,7 @@ context_menu_pastes :: proc(app: ^App, cm: ^Context_Menu_State) {
 		t := current_tab(app)
 		if t == nil || p == nil || t.page != p || p.formctl == nil || dom.get(p.doc, h) == nil || !forms.is_mutable(page.page_forms(p), h) { return }
 		data := (strings.clone(a.text, context.temp_allocator) or_else "")
-		if page.dispatch_event(p, h, dom.Event { type = "paste", bubbles = true, cancelable = true, data = data }) { forms.paste(page.page_forms(p), h, data) }
+		if page.dispatch_event(p, h, dom.Event { type = "paste", bubbles = true, cancelable = true, .data }) { forms.paste(page.page_forms(p), h, data) }
 	}
 }
 
@@ -448,11 +448,11 @@ address_target_in :: proc(se: ^Search_Engines, default_id, input: string) -> (ta
 // A link of the page followed (a click, Enter on it): a fragment of the same document scrolls, anything else navigates.
 follow_link :: proc(app: ^App, t: ^Tab, href: string, link: base.Handle) {
 	p := t.page
-	if p == nil { return }
+	if p == nil do return
 	resolved, ok := page.resolve_link(p, href, link)
 	if !ok { tab_log(t, .Error, fmt.temp("invalid link {:q}", href)); return }
-	if page.follow_fragment_link(p, resolved) { return }
-	if page.navigation_link(p, resolved) { return } // the document's navigate listener took it (Navigation API)
+	if page.follow_fragment_link(p, resolved) do return
+	if page.navigation_link(p, resolved) do return // the document's navigate listener took it (Navigation API)
 	navigate(app, t, resolved.href, p, user_activation = true)
 }
 
@@ -479,7 +479,7 @@ close_other_tabs :: proc(app: ^App, keep: int) {
 @(private = "file")
 copy_image :: proc(app: ^App, v: page.Image_View) {
 	fp := page.frame_pixels(v.id, f64(host.now_ns(&app.loop)) / 1e6, v.pixel_size[0], v.pixel_size[1])
-	if !fp.ok { return }
+	if !fp.ok do return
 	if !clipboard_set_image(app, fp.pixels, fp.width, fp.height, fp.stride) { announce(app, .Warn, "The image could not be copied") }
 }
 
@@ -505,7 +505,7 @@ savable :: proc(t: ^Tab) -> bool {
 }
 
 save_page :: proc(app: ^App, t: ^Tab) {
-	if !savable(t) { return }
+	if !savable(t) do return
 	name := t.title != "" ?t.title: "page"
 	save_as(app, t.url, (strings.concatenate([]string {clean_file_name(name), ".html"}, context.temp_allocator) or_else ""))
 }
@@ -622,7 +622,7 @@ save_dialog_done :: proc(data: rawptr) {
 }
 
 @(private = "file")
-save_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+save_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	job := (^Save_Job)(user)
 	if ev.kind == .Done || ev.kind == .Failed { base.forget_cleanup(job.app.process, job.cleanup) }
 	#partial switch ev.kind {

@@ -11,7 +11,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Page fonts: CSS font-family lists to font cascades of the toolkit (DirectWrite). For each family of the list, in
 // order: the page's web fonts of that name (@font-face, CSS Fonts 4 §5.2 matching: stretch, then style, then weight;
@@ -140,18 +139,17 @@ page_fonts_scope :: proc(pf: ^Page_Fonts, owner: rawptr) { pf.scope = owner }
 // A web font face of `owner` (a downloaded, decoded @font-face). The DirectWrite face is shared with every page that
 // has the same bytes under the same descriptors (web_font_faces.odin).
 register_web_face :: proc(pf: ^Page_Fonts, owner: rawptr, f: ^page.Web_Font) -> bool {
-	if len(f.data) == 0 { return false }
+	if len(f.data) == 0 do return false
 	fs := font.Font_Style.Normal
 	#partial switch f.font_style {
 	case .Italic: fs = .Italic
 	case .Oblique: fs = .Oblique
 	}
 	nominal := int(f.weight[0] == f.weight[1] ?f.weight[0]: (f.weight[0] + f.weight[1]) / 2)
-	id, ok  := shared_face_acquire(pf, f.data, f.family, nominal, fs)
-	if !ok { return false }
+	id      := shared_face_acquire(pf, f.data, f.family, nominal, fs) or_return
 	w := Web_Face {
 		family = base.ascii_lower_clone(strings.trim_space(f.family)), weight = f.weight, style = f.font_style, stretch = f.stretch,
-		id = id, owner = owner,
+		.id, .owner,
 	}
 	if w.weight == {} { w.weight = { 400, 400 } }
 	if w.stretch == {} { w.stretch = { 100, 100 } }
@@ -165,7 +163,7 @@ register_web_face :: proc(pf: ^Page_Fonts, owner: rawptr, f: ^page.Web_Font) -> 
 		// DirectWrite also reports the implicit axes of a static face (its weight, width, slant as single values):
 		// only a range is a variable axis. (A static upright face taken for one with an ital axis would never get its
 		// synthesized slant.)
-		if a.max <= a.min { continue }
+		if a.max <= a.min do continue
 		tag := a.tag
 		switch string(tag[:]) {
 		case "wght": w.wght = true
@@ -184,7 +182,7 @@ register_web_face :: proc(pf: ^Page_Fonts, owner: rawptr, f: ^page.Web_Font) -> 
 register_face :: proc(pf: ^Page_Fonts, family: string, weight: u16, italic: bool, id: font.Font_Id) {
 	collections.append(&pf.web, Web_Face {
 			family = base.ascii_lower_clone(strings.trim_space(family)), weight = {weight, weight}, style = italic ? .Italic: .Normal,
-			stretch = {100, 100}, id = id, owner = pf.scope,
+			stretch = {100, 100}, .id, owner = pf.scope,
 		})
 	page_fonts_forget(pf)
 }
@@ -195,7 +193,7 @@ page_fonts_drop :: proc(pf: ^Page_Fonts, owner: rawptr) {
 
 	for i := pf.web.count - 1; i >= 0; i -= 1 {
 		w := pf.web.data[i]
-		if w.owner != owner { continue }
+		if w.owner != owner do continue
 		shared_face_release(pf, w.id) // (kept loaded for the pages to come: web_font_faces.odin)
 		memory.free(w.family, context.allocator)
 		memory.free(w.ranges, context.allocator)
@@ -217,7 +215,7 @@ page_fonts_drop :: proc(pf: ^Page_Fonts, owner: rawptr) {
 // The web faces of `from` and the fonts made from them become `to`'s (dropped with it). The layout of `from` no longer
 // sees them; what was laid out with them can still be painted.
 page_fonts_transfer :: proc(pf: ^Page_Fonts, from, to: rawptr) {
-	if from == to { return }
+	if from == to do return
 
 	for &w in collections.to_slice(&pf.web) { if w.owner == from { w.owner = to } }
 
@@ -233,10 +231,10 @@ page_fonts_transfer :: proc(pf: ^Page_Fonts, from, to: rawptr) {
 
 @(private)
 own :: proc(pf: ^Page_Fonts, owner: rawptr, id: font.Font_Id) {
-	if owner == nil || id == 0 { return }
+	if owner == nil || id == 0 do return
 	list := (collections.get(&pf.owned, owner) or_else {})
 
-	for x in collections.to_slice(&list) { if x == id { return } }
+	for x in collections.to_slice(&list) { if x == id do return }
 
 	collections.append(&list, id)
 	collections.set(&pf.owned, owner, list)
@@ -274,7 +272,7 @@ system_face :: proc(pf: ^Page_Fonts, name: string, req: ^lay.Font_Request) -> fo
 
 		for a in ALIASES { if a[0] == name { target = a[1]; found = true; break } }
 
-		if !found { return 0 }
+		if !found do return 0
 	}
 	id, _ := font.load_system(pf.state, target, int(req.weight), toolkit_style(req.style), stretch_class(req.stretch))
 	return id
@@ -320,7 +318,7 @@ match_score :: proc(w: Web_Face, req: ^lay.Font_Request) -> [3]f32 {
 
 @(private = "file")
 less :: proc(a, b: [3]f32) -> bool {
-	for i in 0..<3 { if a[i] != b[i] { return a[i] < b[i] } }
+	for i in 0..<3 { if a[i] != b[i] do return a[i] < b[i] }
 
 	return false
 }
@@ -332,16 +330,16 @@ web_entries :: proc(pf: ^Page_Fonts, name: string, req: ^lay.Font_Request, out: 
 	best_s: [3]f32
 
 	for w, i in collections.to_slice(&pf.web) {
-		if w.family != name || (w.owner != pf.scope && w.owner != nil) { continue }
+		if w.family != name || (w.owner != pf.scope && w.owner != nil) do continue
 		s := match_score(w, req)
 		if best < 0 || less(s, best_s) { best, best_s = i, s }
 	}
 
-	if best < 0 { return false }
+	if best < 0 do return false
 	b := pf.web.data[best]
 
 	for w in collections.to_slice(&pf.web) {
-		if w.family != name || (w.owner != pf.scope && w.owner != nil) { continue }
+		if w.family != name || (w.owner != pf.scope && w.owner != nil) do continue
 		if w.weight != b.weight || w.style != b.style || w.stretch != b.stretch { continue }
 		id := w.id
 		// variable axes (CSS Fonts 4 §6.3): font-weight and font-stretch clamped to the face's descriptors, italic and
@@ -371,7 +369,7 @@ web_entries :: proc(pf: ^Page_Fonts, name: string, req: ^lay.Font_Request, out: 
 		}
 		// a color font whose color format this system cannot draw (COLR v1 before Windows 11 22H2): its characters come
 		// from the next faces and the system fallback (the system emoji font) rather than as outlines
-		if !font.color_renderable(pf.state, id) { continue }
+		if !font.color_renderable(pf.state, id) do continue
 		collections.append(out, font.Cascade_Entry {font = id, ranges = w.ranges})
 	}
 
@@ -395,17 +393,17 @@ generic_name :: proc(pf: ^Page_Fonts, name: string, settings: ^style.Settings) -
 // cascades are shared across all tabs.
 @(private = "file")
 request_web_scope :: proc(pf: ^Page_Fonts, req: ^lay.Font_Request, settings: ^style.Settings) -> rawptr {
-	if pf.scope == nil || pf.web.count == 0 { return nil }
+	if pf.scope == nil || pf.web.count == 0 do return nil
 	has_scoped := false
 
 	for w in collections.to_slice(&pf.web) { if w.owner == pf.scope { has_scoped = true; break } }
 
-	if !has_scoped { return nil }
+	if !has_scoped do return nil
 
 	for f in req.families {
 		name := generic_name(pf, base.ascii_lower(strings.trim_space(f)), settings)
 
-		for w in collections.to_slice(&pf.web) { if w.owner == pf.scope && w.family == name { return pf.scope } }
+		for w in collections.to_slice(&pf.web) { if w.owner == pf.scope && w.family == name do return pf.scope }
 	}
 
 	return nil
@@ -450,7 +448,7 @@ font_cache_key :: proc(scope: rawptr, req: ^lay.Font_Request) -> Font_Cache_Key 
 
 	if req.language != "" { font_hash_bytes(&ha, &hb, req.language) }
 	return Font_Cache_Key {
-		scope = scope, hash_a = ha, hash_b = hb,
+		.scope, hash_a = ha, hash_b = hb,
 		weight = req.weight, stretch10 = i32(req.stretch * 10), style = req.style,
 		n_families = u16(min(len(req.families), int(max(u16)))),
 		n_features = u16(min(len(req.features), int(max(u16)))),
@@ -461,16 +459,16 @@ font_cache_key :: proc(scope: rawptr, req: ^lay.Font_Request) -> Font_Cache_Key 
 
 @(private = "file")
 is_cascade_id :: proc(id, ui: font.Font_Id, entries: []font.Cascade_Entry) -> bool {
-	if id == 0 || id == ui { return false }
+	if id == 0 || id == ui do return false
 
-	for e in entries { if e.font == id { return false } }
+	for e in entries { if e.font == id do return false }
 
 	return true
 }
 
 @(private = "file")
 resolved_evict :: proc(pf: ^Page_Fonts, limit: int) {
-	if pf.resolved.count < limit { return }
+	if pf.resolved.count < limit do return
 	Victim :: struct { key: Font_Cache_Key, lru: u64 }
 	items := collections.array_make(Victim, pf.resolved.count, context.temp_allocator)
 
@@ -524,7 +522,7 @@ resolve_request :: proc(pf: ^Page_Fonts, req: ^lay.Font_Request, settings: ^styl
 	dedup := collections.array_make(font.Cascade_Entry, entries.count, context.temp_allocator)
 
 	outer: for e in collections.to_slice(&entries) {
-		if len(e.ranges) == 0 { for d in collections.to_slice(&dedup) { if d.font == e.font && len(d.ranges) == 0 { continue outer } } }
+		if len(e.ranges) == 0 { for d in collections.to_slice(&dedup) { if d.font == e.font && len(d.ranges) == 0 do continue outer } }
 		collections.append(&dedup, e)
 	}
 
@@ -541,13 +539,13 @@ resolve_request :: proc(pf: ^Page_Fonts, req: ^lay.Font_Request, settings: ^styl
 	limit := pf.resolved_max > 0 ?pf.resolved_max: FONT_RESOLVED_MAX
 	if pf.resolved.count >= limit { resolved_evict(pf, limit) }
 	pf.resolved_lru += 1
-	collections.set(&pf.resolved, key, Resolved_Font {id = id, lru = pf.resolved_lru, web = web})
+	collections.set(&pf.resolved, key, Resolved_Font {.id, lru = pf.resolved_lru, .web})
 	return id
 }
 
 // The cascade for a font-family list, weight and slant (no stretch, no features).
 resolve_font :: proc(pf: ^Page_Fonts, families: []string, weight: u16, italic: bool, settings: ^style.Settings) -> font.Font_Id {
-	req := lay.Font_Request {families = families, weight = weight, italic = italic, style = italic ? .Italic: .Normal, stretch = 100}
+	req := lay.Font_Request {.families, .weight, .italic, style = italic ? .Italic: .Normal, stretch = 100}
 	return resolve_request(pf, &req, settings)
 }
 
@@ -580,7 +578,7 @@ fonts_preload_start :: proc(app: ^App) -> ^Font_Preload {
 
 	for g in ([]string { ss.default_generic, "sans-serif", "serif", "monospace" }) {
 		name := style.generic_family(&ss, g)
-		if name == "" { continue }
+		if name == "" do continue
 		lower := base.ascii_lower_clone(name)
 		dup   := false
 
@@ -621,7 +619,7 @@ fonts_preload_adopt :: proc(pf: ^Page_Fonts, fp: ^Font_Preload) {
 // first frame's work is under way: 20 ms the first page with a color glyph paid in its first paint, and 10 ms of the
 // first present when the preload thread made it. Joined by fonts_color_join before the font state goes.
 fonts_color_start :: proc(app: ^App) {
-	if !app.fonts.settings.color_glyphs { return }
+	if !app.fonts.settings.color_glyphs do return
 	app.fonts_color = host.thread_start(proc(data: rawptr) { font.color_prepare((^font.State)(data)) }, &app.fonts, name = "wren-color-glyphs")
 }
 
@@ -650,7 +648,7 @@ adopt_web_fonts :: proc(t: ^Tab) {
 	for t.web_fonts < len(ready) {
 		f := ready[t.web_fonts]
 		t.web_fonts += 1
-		if len(f.data) == 0 { continue }
+		if len(f.data) == 0 do continue
 		if !register_web_face(pf, t, f) { tab_log(t, .Warn, (strings.concatenate([]string { "font \"", f.family, "\" could not be read" }, context.temp_allocator) or_else "")) }
 	}
 
@@ -703,12 +701,12 @@ page_text_api :: proc(pf: ^Page_Fonts, m: ^Measure, settings: ^style.Settings) -
 		},
 		width_spaced = proc(user: rawptr, f: lay.Font, size: f32, text: string, letter_spacing: f32) -> f32 {
 			t := (^Text_Ctx)(user)
-			return font.measure(t.fonts.state, font.Font_Id(f), size, text, {letter_spacing = letter_spacing})
+			return font.measure(t.fonts.state, font.Font_Id(f), size, text, {.letter_spacing})
 		},
 		line_break = proc(user: rawptr, text: string) -> int {
 			t := (^Text_Ctx)(user)
 
-			for b in font.line_breaks(t.fonts.state, text, context.temp_allocator) { if b.at > 0 { return b.at } }
+			for b in font.line_breaks(t.fonts.state, text, context.temp_allocator) { if b.at > 0 do return b.at }
 
 			return -1
 		},
@@ -729,18 +727,18 @@ page_text_api :: proc(pf: ^Page_Fonts, m: ^Measure, settings: ^style.Settings) -
 // Metrics of the faces, other than the first of cascade `id`, that the glyphs of `text` come from (Text_Api
 // fallback_metrics: line-height: normal makes room for them). Each face once, at most len(out).
 fallback_face_metrics :: proc(s: ^font.State, id: font.Font_Id, size: f32, text: string, out: []lay.Font_Metrics) -> int {
-	if len(text) == 0 || len(out) == 0 { return 0 }
+	if len(text) == 0 || len(out) == 0 do return 0
 	first := font.primary_face(s, id)
 	sh    := font.shape(s, id, size, text, {one_run = true}, context.temp_allocator)
 	seen: [8]font.Font_Id
 	n := 0
 
 	outer: for g in sh.glyphs {
-		if g.face == first { continue }
+		if g.face == first do continue
 
-		for k in seen[:min(n, len(seen))] { if k == g.face { continue outer } }
+		for k in seen[:min(n, len(seen))] { if k == g.face do continue outer }
 
-		if n >= len(out) || n >= len(seen) { break }
+		if n >= len(out) || n >= len(seen) do break
 		seen[n] = g.face
 		m      := font.metrics(s, g.face, size)
 		out[n]  = {ascent = m.ascent, descent = m.descent, x_height = m.x_height, line_height = m.line_height, line_gap = m.line_gap}

@@ -20,9 +20,8 @@ session :: #import "trame:testkit/session"
 config :: #import "trame:config"
 #import "wb:remote/api"
 #import "std:memory"
-#import "std:os"
 
-@(private = "file") CHROME_SIZE :: [2]int {1100, 700}
+@(private = "file") CHROME_SIZE :: [1100, 700]
 @(private = "file") PAGE_BOX :: "page_area"
 // One frame's time for the interface's animations, seconds: a screen of 60 Hz, as session.FRAME_MS.
 @(private = "file") FRAME_S :: f32(session.FRAME_MS / 1000)
@@ -56,7 +55,7 @@ chrome_frame :: proc(user: rawptr) {
 	style := browser.chrome_frame_style(app)
 	browser.window_chrome_frame(app)
 	ui.build_frame(wnd.ui, {
-			window_size = size, events = events, dt = FRAME_S, animations = true, dpi_scale = browser.display_scale_of(app), base = style, disable_zoom = true,
+			window_size = size, .events, dt = FRAME_S, animations = true, dpi_scale = browser.display_scale_of(app), base = style, disable_zoom = true,
 			window = wnd.win, inactive = false,
 		}, app, browser.build_ui)
 	platform.set_cursor(wnd.win, ui.cursor(wnd.ui))
@@ -110,7 +109,7 @@ chrome_start :: proc(t: ^testing.T, o: Chrome_Options = Chrome_Options {}, loc :
 	}
 
 	testing.cleanup(t, proc(p: rawptr) { chrome_end((^Chrome_World)(p)) }, w)
-	w.s = session.attach(t, {win = win, state = w.wnd.ui, renderer = o.pixels ? & app.r: nil, frame = chrome_frame, user = w}, loc)
+	w.s = session.attach(t, {.win, state = w.wnd.ui, renderer = o.pixels ? & app.r: nil, frame = chrome_frame, user = w}, loc)
 	session.frame(w.s)
 	return w
 }
@@ -141,7 +140,7 @@ chrome_pref :: proc(w: ^Chrome_World, name, value: string, loc := #caller_locati
 
 // The tab with this title, as the last frame drew it.
 chrome_tab :: proc(w: ^Chrome_World, title: string, loc := #caller_location) -> api.Tab {
-	for x in browser.control_tabs(w.app, context.temp_allocator).tabs { if x.title == title { return x } }
+	for x in browser.control_tabs(w.app, context.temp_allocator).tabs { if x.title == title do return x }
 
 	testing.expectf(w.s.t, false, "no tab is titled {:q}", title, loc = loc)
 	return {}

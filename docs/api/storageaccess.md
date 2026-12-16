@@ -22,7 +22,7 @@ Promise Document_hasStorageAccess()
 document.hasStorageAccess(): a promise of true when the document uses its unpartitioned storage and cookies (a
 first-party document always does), false else.
 
-Host: `Document_hasStorageAccess :: proc(c: ^Call) -> u64`
+Host: `api_host_document_has_storage_access :: proc(c: ^Call) -> u64`
 
 ### `Document_requestStorageAccess`
 
@@ -34,5 +34,5 @@ document.requestStorageAccess(): resolves once the document uses its unpartition
 with NotAllowedError when it is refused (no user gesture, a sandbox without
 allow-storage-access-by-user-activation, the storage-access permission policy, the person or the preference).
 
-Host: `Document_requestStorageAccess :: proc(c: ^Call) -> u64`
+Host: `api_host_document_request_storage_access :: proc(c: ^Call) -> u64`
 

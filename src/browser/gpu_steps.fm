@@ -65,7 +65,7 @@ gpu_steps_attach :: proc(app: ^App, frames: []Frame_Rec) {
 	cs := draw.layer_cache_stats(&app.dc) // the frame just recorded
 	collections.append(&app.gpu_kept, [3]i32 {i32(cs.hits), i32(cs.misses), i32(cs.stored)})
 	p, ok := render.gpu_profile(&app.r)
-	if !ok { return }
+	if !ok do return
 
 	for k := len(frames) - 1; k >= max(0, len(frames) - 16); k -= 1 {
 		if frames[k].gpu_index == p.frame {
@@ -103,12 +103,12 @@ Slow_Step :: struct { ms: f64, n: int, rec: render.Gpu_Step_Rec }
 
 @(private)
 gpu_steps_slowest :: proc(app: ^App, p: render.Gpu_Profile) {
-	if !render.gpu_profile_enabled(&app.r) { return }
+	if !render.gpu_profile_enabled(&app.r) do return
 	app.gpu_slow_frames += 1
 
 	for i in 0..<p.n_slowest {
 		s := p.slowest[i]
-		if s.batch < 0 { continue }
+		if s.batch < 0 do continue
 		e    := (collections.get(&app.gpu_slow, s.batch) or_else {})
 		e.ms += f64(s.ms)
 		e.n  += 1
@@ -176,7 +176,7 @@ gpu_steps_slowest :: proc(app: ^App, p: render.Gpu_Profile) {
 
 } else {
 
-	gpu_steps_report :: proc(app: ^App, sb: ^strings.Builder, frames: []Frame_Rec) {}
+	gpu_steps_report :: proc(_: ^App, _: ^strings.Builder, _: []Frame_Rec) {}
 
 }
 
@@ -194,7 +194,7 @@ panel_gpu_steps :: proc(out: ^collections.Array(Stat_Line), src: ^Panel_Source) 
 		s     := p.steps[k]
 		ran   := measured && s.count > 0
 		label := ran ?fmt.temp("{} ({})", GPU_STEP_NAMES[k], s.count): GPU_STEP_NAMES[k]
-		collections.append(out, Stat_Line {id = fmt.temp("gs_{}", int(k)), label = label, value = ran ?fmt_ms(s.ms, c): STAT_NONE, mono = true})
+		collections.append(out, Stat_Line {id = fmt.temp("gs_{}", int(k)), .label, value = ran ?fmt_ms(s.ms, c): STAT_NONE, mono = true})
 	}
 
 	collections.append(out, Stat_Line {id = "gs_targets", label = "Targets bound", value = measured ?fmt.temp("{}", p.target_changes): STAT_NONE, mono = true})

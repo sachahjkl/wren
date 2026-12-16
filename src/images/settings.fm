@@ -1,7 +1,6 @@
 #module images
 
 config :: #import "trame:config"
-#import "std:os"
 
 // Preferences of images (about:config `images.*`): the limits of decoding and how pages load, keep and show images.
 // The page package reads them into its Settings; the shell's texture cache reads `images.gpu.*`.
@@ -108,7 +107,7 @@ PREFS := [36]config.Def {
 		description = "Largest inline <svg> element (serialised markup, with the symbols it references) that is drawn; larger ones stay empty."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

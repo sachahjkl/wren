@@ -8,7 +8,6 @@
 #import "wb:dom"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Text selection queries: positions in the DOM (a text node and a byte offset, or an element and a child index, as
 // DOM Range boundary points), their document order, the point of the page they are under (through the display list
@@ -33,8 +32,8 @@ Text_Pos :: struct {
 @(private = "file")
 fparent :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
 	n := dom.get(d, h)
-	if n == nil { return base.NIL_HANDLE }
-	if !dom.has_shadow_trees(d) { return n.parent }
+	if n == nil do return base.NIL_HANDLE
+	if !dom.has_shadow_trees(d) do return n.parent
 	if p := dom.flat_parent(d, h); p != base.NIL_HANDLE { return p }
 	return dom.parent_or_host(d, h) // not in the flat tree: its tree (nothing of it is shown)
 }
@@ -54,7 +53,7 @@ flast :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle { return dom.has_
 @(private = "file")
 child_index :: proc(d: ^dom.Document, h: base.Handle) -> int {
 	n := dom.get(d, h)
-	if n == nil || fparent(d, h) == base.NIL_HANDLE { return 0 }
+	if n == nil || fparent(d, h) == base.NIL_HANDLE do return 0
 	i := 0
 
 	for c := fprev(d, h); c != base.NIL_HANDLE; c = fprev(d, c) { i += 1 }
@@ -64,7 +63,7 @@ child_index :: proc(d: ^dom.Document, h: base.Handle) -> int {
 
 child_count :: proc(d: ^dom.Document, h: base.Handle) -> int {
 	n := dom.get(d, h)
-	if n == nil { return 0 }
+	if n == nil do return 0
 	i := 0
 
 	for c := ffirst(d, h); c != base.NIL_HANDLE; c = fnext(d, c) { i += 1 }
@@ -75,19 +74,19 @@ child_count :: proc(d: ^dom.Document, h: base.Handle) -> int {
 // Length of a node as a boundary container: bytes of a text node, children of an element.
 node_length :: proc(d: ^dom.Document, h: base.Handle) -> int {
 	n := dom.get(d, h)
-	if n == nil { return 0 }
-	if n.kind == .Text || n.kind == .Comment { return len(n.text) }
+	if n == nil do return 0
+	if n.kind == .Text || n.kind == .Comment do return len(n.text)
 	return child_count(d, h)
 }
 
 // Is `h` in the tree of the document (not detached, not destroyed)?
 in_document :: proc(d: ^dom.Document, h: base.Handle) -> bool {
-	if dom.has_shadow_trees(d) { return dom.in_flat_tree(d, h) }
+	if dom.has_shadow_trees(d) do return dom.in_flat_tree(d, h)
 
 	for cur := h; cur != base.NIL_HANDLE; {
-		if cur == d.root { return true }
+		if cur == d.root do return true
 		n := dom.get(d, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		cur = n.parent
 	}
 
@@ -96,13 +95,13 @@ in_document :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 
 // Tree order of two nodes of one tree: -1 a before b, 0 same, 1 after (ancestors come before their descendants).
 node_compare :: proc(d: ^dom.Document, a, b: base.Handle) -> int {
-	if a == b { return 0 }
+	if a == b do return 0
 	chain :: proc(d: ^dom.Document, h: base.Handle) -> collections.Array(base.Handle) {
 		out := collections.array_make(base.Handle, 32, context.temp_allocator)
 
 		for cur := h; cur != base.NIL_HANDLE; {
 			collections.append(&out, cur)
-			if dom.get(d, cur) == nil { break }
+			if dom.get(d, cur) == nil do break
 			cur = fparent(d, cur)
 		}
 
@@ -114,12 +113,12 @@ node_compare :: proc(d: ^dom.Document, a, b: base.Handle) -> int {
 
 	for i < ca.count && i < cb.count && ca.data[i] == cb.data[i] { i += 1 }
 
-	if i == ca.count { return -1 } // a is an ancestor of b
-	if i == cb.count { return 1 }
-	if i == 0 { return 0 } // different trees: no order
+	if i == ca.count do return -1 // a is an ancestor of b
+	if i == cb.count do return 1
+	if i == 0 do return 0 // different trees: no order
 
 	// siblings under the common ancestor
-	for c := ca.data[i]; c != base.NIL_HANDLE; c = fnext(d, c) { if c == cb.data[i] { return -1 } }
+	for c := ca.data[i]; c != base.NIL_HANDLE; c = fnext(d, c) { if c == cb.data[i] do return -1 }
 
 	return 1
 }
@@ -132,10 +131,10 @@ pos_compare :: proc(d: ^dom.Document, a, b: Text_Pos) -> int {
 		child := inner
 
 		for {
-			if dom.get(d, child) == nil { return 0, false }
+			if dom.get(d, child) == nil do return 0, false
 			par := fparent(d, child)
-			if par == outer.node { break }
-			if par == base.NIL_HANDLE { return 0, false }
+			if par == outer.node do break
+			if par == base.NIL_HANDLE do return 0, false
 			child = par
 		}
 
@@ -148,7 +147,7 @@ pos_compare :: proc(d: ^dom.Document, a, b: Text_Pos) -> int {
 
 // Before / after a node, in its parent.
 pos_before :: proc(d: ^dom.Document, h: base.Handle) -> Text_Pos {
-	if dom.get(d, h) == nil { return {} }
+	if dom.get(d, h) == nil do return {}
 	return {fparent(d, h), child_index(d, h)}
 }
 
@@ -170,7 +169,7 @@ utf16_offset :: proc(text: string, byte_offset: int) -> int {
 	n := 0
 
 	for r, i in text {
-		if i >= byte_offset { break }
+		if i >= byte_offset do break
 		n += r >= 0x10000 ?2: 1
 	}
 
@@ -181,7 +180,7 @@ utf8_offset :: proc(text: string, u16_offset: int) -> int {
 	n := 0
 
 	for r, i in text {
-		if n >= u16_offset { return i }
+		if n >= u16_offset do return i
 		n += r >= 0x10000 ?2: 1
 	}
 
@@ -203,7 +202,7 @@ select_mode :: proc(d: ^dom.Document, st: ^style.Styled, el: base.Handle, cache:
 
 	for cur := el; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if cs := style.style_of(st, cur); cs != nil {
 				#partial switch cs.user_select {
@@ -231,7 +230,7 @@ select_all_root :: proc(d: ^dom.Document, st: ^style.Styled, el: base.Handle) ->
 
 	for cur := el; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if cs := style.style_of(st, cur); cs != nil {
 				if cs.user_select == .All { found = cur } else if cs.user_select == .None || cs.user_select == .Text { break }
@@ -249,15 +248,15 @@ select_all_root :: proc(d: ^dom.Document, st: ^style.Styled, el: base.Handle) ->
 // The DOM text an item shows: the text node, and the byte range of it. ok = false for generated text, markers, items of
 // a layout that no longer matches the document (its strings may be gone: lay out first).
 item_source :: proc(l: ^Layout, d: ^dom.Document, idx: int) -> (node: base.Handle, lo, hi: int, ok: bool) {
-	if idx < 0 || idx >= l.items.count || l.mutations != d.mutations { return }
+	if idx < 0 || idx >= l.items.count || l.mutations != d.mutations do return
 	it := &l.items.data[idx]
 	if it.kind != .Text || it.item < 0 || int(it.item) >= l.inline_items.count { return }
 	ii := &l.inline_items.data[it.item]
-	if ii.source == base.NIL_HANDLE || ii.src != .Element { return }
+	if ii.source == base.NIL_HANDLE || ii.src != .Element do return
 	n := dom.get(d, ii.source)
-	if n == nil || n.kind != .Text { return }
+	if n == nil || n.kind != .Text do return
 	base_off := int(uintptr(raw_data(it.text)) - uintptr(raw_data(ii.text)))
-	if base_off < 0 || base_off + len(it.text) > len(ii.text) { return }
+	if base_off < 0 || base_off + len(it.text) > len(ii.text) do return
 	lo = item_to_source(ii.text, n.text, base_off)
 	hi = item_to_source(ii.text, n.text, base_off + len(it.text))
 	return ii.source, lo, hi, true
@@ -272,7 +271,7 @@ item_to_source :: proc(shown, source: string, off: int) -> int {
 	i     := 0
 
 	for _, b in source {
-		if i == runes { return b }
+		if i == runes do return b
 		i += 1
 	}
 
@@ -289,7 +288,7 @@ source_to_item :: proc(shown, source: string, off: int) -> int {
 // word-spacing and justification after every space).
 item_prefix_width :: proc(l: ^Layout, it: ^Display_Item, n: int, api: Text_Api) -> f32 {
 	fi := item_font(l, it)
-	if fi == nil || it.cs == nil { return 0 }
+	if fi == nil || it.cs == nil do return 0
 	s := it.text[:clamp(n, 0, len(it.text))]
 	if .Vertical in it.flags { return vertical_item_length(l, it, fi, s, api) }
 	w  := api.width(api.user, fi.font, fi.size, s)
@@ -302,7 +301,7 @@ item_prefix_width :: proc(l: ^Layout, it: ^Display_Item, n: int, api: Text_Api) 
 
 // How a text item is shaped and spaced when painted.
 item_run :: proc(l: ^Layout, it: ^Display_Item) -> Text_Run {
-	if it.cs == nil { return { rtl = it.level & 1 == 1 } }
+	if it.cs == nil do return { rtl = it.level & 1 == 1 }
 	return {rtl = it.level & 1 == 1, letter_spacing = it.cs.letter_spacing * l.scale, word_spacing = it.cs.word_spacing * l.scale, justify = it.extra}
 }
 
@@ -311,7 +310,7 @@ item_run :: proc(l: ^Layout, it: ^Display_Item) -> Text_Run {
 // byte range [a, b) is between item_caret_x(a) and item_caret_x(b), in either order.
 item_caret_x :: proc(l: ^Layout, it: ^Display_Item, n: int, api: Text_Api) -> f32 {
 	fi := item_font(l, it)
-	if fi == nil || it.cs == nil { return 0 }
+	if fi == nil || it.cs == nil do return 0
 	k := clamp(n, 0, len(it.text))
 	if .Vertical in it.flags {
 		// from the top; a line read upwards starts at the bottom
@@ -326,7 +325,7 @@ item_caret_x :: proc(l: ^Layout, it: ^Display_Item, n: int, api: Text_Api) -> f3
 
 // The character boundary of a text item nearest to `x` (relative to the item's left edge).
 item_offset_at :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_Api) -> int {
-	if it.text == "" { return 0 }
+	if it.text == "" do return 0
 	if .Vertical in it.flags {
 		return item_offset_from_start(l, it, it.cs != nil && it.cs.writing_mode == .Sideways_Lr ? (it.rect.max.y - it.rect.min.y) - x: x, api)
 	}
@@ -344,7 +343,7 @@ item_offset_at :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_Api) -> 
 
 @(private)
 item_offset_from_start :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_Api) -> int {
-	if x <= 0 || it.text == "" { return 0 }
+	if x <= 0 || it.text == "" do return 0
 	// boundaries, then a binary search on their (monotonic) widths
 	bounds := collections.array_make(int, len(it.text) + 1, context.temp_allocator)
 
@@ -352,7 +351,7 @@ item_offset_from_start :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_
 
 	collections.append(&bounds, len(it.text))
 	lo, hi := 0, bounds.count - 1
-	if x >= item_prefix_width(l, it, len(it.text), api) { return len(it.text) }
+	if x >= item_prefix_width(l, it, len(it.text), api) do return len(it.text)
 
 	for hi - lo > 1 {
 		mid := (lo + hi) / 2
@@ -368,7 +367,7 @@ item_offset_from_start :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_
 // the block the point is in (so the gutter of a column stays in that column), then the nearest character boundary in
 // it. Items are found in their own space (scroll offsets, sticky shifts, transforms through their inverse).
 position_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p: Vec2, viewport: Vec2, doc_scroll: f32, api: Text_Api) -> (pos: Text_Pos, ok: bool) {
-	if !l.valid || l.mutations != d.mutations || l.items.count == 0 { return }
+	if !l.valid || l.mutations != d.mutations || l.items.count == 0 do return
 	v     := view_make(l, viewport, doc_scroll, cull = false)
 	h     := hit_test(l, p, viewport, doc_scroll)
 	scope := NONE
@@ -380,7 +379,7 @@ position_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p: Vec2, vi
 		}
 	}
 	within :: proc(l: ^Layout, b, scope: i32) -> bool {
-		for x := b; x != NONE; x = l.boxes.data[x].parent { if x == scope { return true } }
+		for x := b; x != NONE; x = l.boxes.data[x].parent { if x == scope do return true }
 
 		return false
 	}
@@ -390,25 +389,24 @@ position_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p: Vec2, vi
 
 	for i in 0..<l.items.count {
 		it := &l.items.data[i]
-		if it.kind != .Text || it.item < 0 { continue }
+		if it.kind != .Text || it.item < 0 do continue
 		ii := &l.inline_items.data[it.item]
-		if ii.source == base.NIL_HANDLE || ii.src != .Element { continue }
-		q, qok := view_to_local(l, &v, it.space, p)
-		if !qok { continue }
+		if ii.source == base.NIL_HANDLE || ii.src != .Element do continue
+		q     := view_to_local(l, &v, it.space, p) or_continue
 		r     := it.rect
 		dx    := q.x < r.min.x ?r.min.x - q.x: (q.x > r.max.x ?q.x - r.max.x: 0)
 		dy    := q.y < r.min.y ?r.min.y - q.y: (q.y > r.max.y ?q.y - r.max.y: 0)
 		score := .Vertical in it.flags ?dx * 64 + dy: dy * 64 + dx // the line first, then along it
 		if scope != NONE && !within(l, it.box, scope) { score += 1e7 }
-		if score >= best_score { continue }
-		if select_mode(d, st, ii.node, &modes) == .None { continue }
+		if score >= best_score do continue
+		if select_mode(d, st, ii.node, &modes) == .None do continue
 		best, best_score, best_q = i, score, q
 	}
 
-	if best < 0 { return }
+	if best < 0 do return
 	it := &l.items.data[best]
 	node, _, _, sok := item_source(l, d, best)
-	if !sok { return }
+	if !sok do return
 	ii       := &l.inline_items.data[it.item]
 	n        := dom.get(d, node)
 	off      := item_offset_at(l, it, .Vertical in it.flags ?best_q.y - it.rect.min.y: best_q.x - it.rect.min.x, api)
@@ -420,12 +418,12 @@ position_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p: Vec2, vi
 // The byte range [a, b) of item `idx`'s text inside the range [start, end] (ok = false: none of it).
 item_range :: proc(l: ^Layout, d: ^dom.Document, idx: int, start, end: Text_Pos) -> (a, b: int, ok: bool) {
 	node, lo, hi, sok := item_source(l, d, idx)
-	if !sok { return }
+	if !sok do return
 	if pos_compare(d, { node, hi }, start) <= 0 || pos_compare(d, { node, lo }, end) >= 0 { return }
 	s, e := lo, hi
 	if start.node == node { s = max(s, start.offset) } else if pos_compare(d, { node, lo }, start) < 0 { s = hi }
 	if end.node == node { e = min(e, end.offset) } else if pos_compare(d, { node, hi }, end) > 0 { e = lo }
-	if s >= e { return }
+	if s >= e do return
 	it       := &l.items.data[idx]
 	ii       := &l.inline_items.data[it.item]
 	n        := dom.get(d, node)
@@ -485,7 +483,7 @@ flush_breaks :: proc(fb: ^Flat_Builder) {
 
 @(private = "file")
 emit :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, src, src_len: int) {
-	if text == "" { return }
+	if text == "" do return
 	flush_breaks(fb)
 	if fb.space {
 		if !fb.at_line_start {
@@ -498,7 +496,7 @@ emit :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, src, src_len: i
 	}
 	out := strings.builder_len(&fb.sb)
 	strings.builder_write_string(&fb.sb, text)
-	if node != base.NIL_HANDLE { collections.append(&fb.runs, Flat_Run { out = out, out_len = len(text), node = node, src = src, src_len = src_len }) }
+	if node != base.NIL_HANDLE { collections.append(&fb.runs, Flat_Run { .out, out_len = len(text), .node, .src, .src_len }) }
 	fb.started       = true
 	fb.at_line_start = text[len(text) - 1] == '\n'
 }
@@ -521,10 +519,10 @@ is_block_level :: proc(dsp: style.Display) -> bool {
 // Block-level as laid out: by its display, or as an item of a flex or grid container (CSS Display: items are blockified).
 @(private = "file")
 block_like :: proc(d: ^dom.Document, st: ^style.Styled, h: base.Handle, cs: ^style.Computed) -> bool {
-	if is_block_level(cs.display) { return true }
+	if is_block_level(cs.display) do return true
 	if n := dom.get(d, h); n.ns == .HTML && n.name == "option" { return true } // (a line each, in a list or a drop-down)
 	pcs := style.style_of(st, fparent(d, h))
-	if pcs == nil { return false }
+	if pcs == nil do return false
 	#partial switch pcs.display {
 	case .Flex, .Inline_Flex, .Grid, .Inline_Grid: return true
 	}
@@ -543,25 +541,25 @@ is_atomic_inline :: proc(dsp: style.Display) -> bool {
 // Elements whose children are not rendered as text: replaced elements and form controls (their fallback content, a
 // textarea's value) contribute nothing to the rendered text but are there, in their line, as atomic inlines.
 @(private = "file")
-REPLACED_ELEMENTS :: [11]string {"img", "canvas", "video", "audio", "iframe", "object", "embed", "textarea", "input", "meter", "progress"}
+REPLACED_ELEMENTS :: ["img", "canvas", "video", "audio", "iframe", "object", "embed", "textarea", "input", "meter", "progress"]
 
 @(private = "file")
 is_replaced_element :: proc(n: ^dom.Node) -> bool {
-	if n.ns != .HTML { return false }
+	if n.ns != .HTML do return false
 	names := REPLACED_ELEMENTS
 
-	for name in names { if n.name == name { return true } }
+	for name in names { if n.name == name do return true }
 
 	return false
 }
 
 // The SVG elements whose contents are never rendered (paint servers, resources, metadata).
 @(private = "file")
-SVG_NOT_RENDERED :: [15]string {"defs", "symbol", "clippath", "mask", "pattern", "marker", "lineargradient", "radialgradient", "stop", "filter", "title", "desc", "metadata", "style", "script"}
+SVG_NOT_RENDERED :: ["defs", "symbol", "clippath", "mask", "pattern", "marker", "lineargradient", "radialgradient", "stop", "filter", "title", "desc", "metadata", "style", "script"]
 
 // The SVG elements whose text is rendered.
 @(private = "file")
-SVG_TEXT_ELEMENTS :: [4]string {"text", "tspan", "textpath", "a"}
+SVG_TEXT_ELEMENTS :: ["text", "tspan", "textpath", "a"]
 
 // A child the rendering leaves out though its style would show it: a text of a <select> or <optgroup> (only the options'
 // labels are shown), what a closed <details> holds besides its summary, a text outside SVG's text elements and the
@@ -569,11 +567,11 @@ SVG_TEXT_ELEMENTS :: [4]string {"text", "tspan", "textpath", "a"}
 @(private = "file")
 not_rendered_child :: proc(d: ^dom.Document, st: ^style.Styled, parent: base.Handle, child: ^dom.Node) -> bool {
 	pn := dom.get(d, parent)
-	if pn == nil || pn.kind != .Element { return false }
+	if pn == nil || pn.kind != .Element do return false
 	if child.kind == .Element && child.ns == .SVG {
 		names := SVG_NOT_RENDERED
 
-		for name in names { if child.name == name { return true } }
+		for name in names { if child.name == name do return true }
 	}
 	switch pn.ns {
 	case .HTML:
@@ -585,17 +583,17 @@ not_rendered_child :: proc(d: ^dom.Document, st: ^style.Styled, parent: base.Han
 			return (child.kind == .Text || child.kind == .Element && child.name == "optgroup") && gp != nil && gp.kind == .Element && gp.ns == .HTML && gp.name == "select"
 		case "details":
 			if _, open := dom.get_attribute(d, parent, "open"); open { return false }
-			if child.kind != .Element || child.name != "summary" { return true }
+			if child.kind != .Element || child.name != "summary" do return true
 
 			for c := pn.first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next {
 				if cn := dom.get(d, c); cn.kind == .Element && cn.name == "summary" { return cn != child }
 			}
 		}
 	case .SVG:
-		if child.kind != .Text { return false }
+		if child.kind != .Text do return false
 		names := SVG_TEXT_ELEMENTS
 
-		for name in names { if pn.name == name { return false } }
+		for name in names { if pn.name == name do return false }
 
 		return true
 	case .None, .MathML, .Other:
@@ -622,15 +620,15 @@ last_table_row :: proc(d: ^dom.Document, st: ^style.Styled, row: base.Handle) ->
 	is_group :: proc(v: style.Display) -> bool { return v == .Table_Row_Group || v == .Table_Header_Group || v == .Table_Footer_Group }
 	n := dom.get(d, row)
 
-	for x := n.next; x != base.NIL_HANDLE; x = dom.get(d, x).next { if display_of(st, x) == .Table_Row { return false } }
+	for x := n.next; x != base.NIL_HANDLE; x = dom.get(d, x).next { if display_of(st, x) == .Table_Row do return false }
 
-	if !is_group(display_of(st, n.parent)) { return true }
+	if !is_group(display_of(st, n.parent)) do return true
 
 	for g := dom.get(d, n.parent).next; g != base.NIL_HANDLE; g = dom.get(d, g).next {
 		switch v := display_of(st, g); {
 		case v == .Table_Row: return false
 		case is_group(v):
-			for x := dom.get(d, g).first_child; x != base.NIL_HANDLE; x = dom.get(d, x).next { if display_of(st, x) == .Table_Row { return false } }
+			for x := dom.get(d, g).first_child; x != base.NIL_HANDLE; x = dom.get(d, x).next { if display_of(st, x) == .Table_Row do return false }
 		}
 	}
 
@@ -689,7 +687,7 @@ emit_text :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, lo, hi: in
 
 			for j < hi && collapsible(text[j], keep_newlines) { j += 1 }
 
-			if !fb.space && fb.breaks == 0 { fb.space = true; fb.space_at = Flat_Run { node = node, src = i, src_len = j - i } }
+			if !fb.space && fb.breaks == 0 { fb.space = true; fb.space_at = Flat_Run { .node, src = i, src_len = j - i } }
 			i = j
 			continue
 		}
@@ -741,7 +739,7 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 	modes: collections.Map(base.Handle, Select_Mode)
 	if selectable_only { modes = collections.map_make(base.Handle, Select_Mode, 64, context.temp_allocator) }
 	fb := Flat_Builder {sb = strings.builder_make(0, allocator), runs = collections.array_make(Flat_Run, 0, allocator), at_line_start = true}
-	if pos_compare(d, start, end) >= 0 { return {} }
+	if pos_compare(d, start, end) >= 0 do return {}
 	top := root
 	if top == base.NIL_HANDLE { top = d.root }
 	Step :: struct { h: base.Handle, exit: bool }
@@ -751,10 +749,10 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 	for stack.count > 0 {
 		s := (collections.pop(&stack) or_else {})
 		n := dom.get(d, s.h)
-		if n == nil { continue }
+		if n == nil do continue
 		if s.exit {
 			cs := style.style_of(st, s.h)
-			if cs == nil || cs.visibility != .Visible { continue } // (an invisible element gives its contents' items only)
+			if cs == nil || cs.visibility != .Visible do continue // (an invisible element gives its contents' items only)
 			// past the end: nothing more can be inside
 			#partial switch cs.display {
 			case .Table_Cell:
@@ -787,23 +785,23 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 		case .Document:
 		case .Comment, .Doctype, .Fragment: continue
 		case .Text:
-			if pos_compare(d, { s.h, len(n.text) }, start) <= 0 { continue }
+			if pos_compare(d, { s.h, len(n.text) }, start) <= 0 do continue
 			if pos_compare(d, { s.h, 0 }, end) >= 0 { collections.clear(&stack); continue } // past the end of the range
 			tp  := light ?n.parent: fparent(d, s.h)
 			pcs := style.style_of(st, tp)
 			if pcs == nil || pcs.visibility != .Visible || not_rendered_child(d, st, tp, n) { continue }
-			if selectable_only && select_mode(d, st, tp, &modes) == .None { continue }
+			if selectable_only && select_mode(d, st, tp, &modes) == .None do continue
 			lo := start.node == s.h ?start.offset: 0
 			hi := end.node == s.h ?end.offset: len(n.text)
 			emit_text(&fb, n.text, s.h, clamp(lo, 0, len(n.text)), clamp(hi, 0, len(n.text)), pcs)
 			continue
 		case .Element:
 			cs := style.style_of(st, s.h)
-			if cs == nil || cs.display == .None { continue }
-			if s.h == top && is_replaced_element(n) { return {} } // (a canvas's fallback, a textarea's value: no rendered text)
-			if s.h != top && not_rendered_child(d, st, n.parent, n) { continue }
+			if cs == nil || cs.display == .None do continue
+			if s.h == top && is_replaced_element(n) do return {} // (a canvas's fallback, a textarea's value: no rendered text)
+			if s.h != top && not_rendered_child(d, st, n.parent, n) do continue
 			// entirely before the range: skip it (its end is before start)
-			if pos_compare(d, pos_after(d, s.h), start) <= 0 && s.h != top { continue }
+			if pos_compare(d, pos_after(d, s.h), start) <= 0 && s.h != top do continue
 			if pos_compare(d, pos_before(d, s.h), end) >= 0 && s.h != top { collections.clear(&stack); continue }
 			if n.name == "br" {
 				if pos_compare(d, pos_before(d, s.h), start) >= 0 {
@@ -842,7 +840,7 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 // Where an offset of the flat text is in the DOM (`end`: an offset that ends something maps to the end of the text
 // before it rather than the start of the text after it).
 flat_to_pos :: proc(ft: Flat_Text, off: int, end: bool = false) -> (Text_Pos, bool) {
-	if len(ft.runs) == 0 { return {}, false }
+	if len(ft.runs) == 0 do return {}, false
 	// last run starting at or before off
 	lo, hi := 0, len(ft.runs)
 
@@ -855,7 +853,7 @@ flat_to_pos :: proc(ft: Flat_Text, off: int, end: bool = false) -> (Text_Pos, bo
 	r := ft.runs[i]
 	if end && off == r.out && i > 0 { r = ft.runs[i - 1]; return { r.node, r.src + r.src_len }, true }
 	if off >= r.out + r.out_len { return { r.node, r.src + r.src_len }, true }
-	if off <= r.out { return { r.node, r.src }, true }
+	if off <= r.out do return { r.node, r.src }, true
 	if r.out_len == r.src_len { return { r.node, r.src + (off - r.out) }, true }
 	return {r.node, end ?r.src + r.src_len: r.src}, true
 }
@@ -864,13 +862,13 @@ flat_to_pos :: proc(ft: Flat_Text, off: int, end: bool = false) -> (Text_Pos, bo
 pos_to_flat :: proc(d: ^dom.Document, ft: Flat_Text, p: Text_Pos) -> int {
 	for r in ft.runs {
 		if r.node == p.node && p.offset >= r.src && p.offset <= r.src + r.src_len {
-			if r.out_len == r.src_len { return r.out + (p.offset - r.src) }
+			if r.out_len == r.src_len do return r.out + (p.offset - r.src)
 			return p.offset >= r.src + r.src_len ?r.out + r.out_len: r.out
 		}
 	}
 
 	// a position between texts: the first run after it
-	for r in ft.runs { if pos_compare(d, { r.node, r.src }, p) >= 0 { return r.out } }
+	for r in ft.runs { if pos_compare(d, { r.node, r.src }, p) >= 0 do return r.out }
 
 	return len(ft.text)
 }
@@ -902,7 +900,7 @@ is_mid :: proc(r: rune) -> bool { return r == '\'' || r == 0x2019 || r == '.' ||
 
 // The word around byte `off` of `text`: [a, b). `eat_space`: also the spaces after it (the Windows convention).
 word_bounds :: proc(text: string, off: int, eat_space: bool = false) -> (a, b: int) {
-	if len(text) == 0 { return 0, 0 }
+	if len(text) == 0 do return 0, 0
 	o := clamp(off, 0, len(text))
 	if o == len(text) && o > 0 { o -= 1; for o > 0 && text[o] & 0xC0 == 0x80 { o -= 1 } }
 
@@ -910,7 +908,7 @@ word_bounds :: proc(text: string, off: int, eat_space: bool = false) -> (a, b: i
 
 	r0, n0 := utf8.decode_rune_in_string(text[o:])
 	cls    := word_class(r0)
-	if cls == .Ideograph || cls == .Newline { return o, o + n0 }
+	if cls == .Ideograph || cls == .Newline do return o, o + n0
 	a, b = o, o + n0
 
 	// backwards
@@ -939,7 +937,7 @@ word_bounds :: proc(text: string, off: int, eat_space: bool = false) -> (a, b: i
 	if eat_space && cls == .Word {
 		for b < len(text) {
 			r, n := utf8.decode_rune_in_string(text[b:])
-			if word_class(r) != .Space { break }
+			if word_class(r) != .Space do break
 			b += n
 		}
 	}
@@ -950,11 +948,11 @@ word_bounds :: proc(text: string, off: int, eat_space: bool = false) -> (a, b: i
 block_of :: proc(d: ^dom.Document, st: ^style.Styled, node: base.Handle) -> base.Handle {
 	for cur := node; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if cs := style.style_of(st, cur); cs != nil && (is_block_level(cs.display) || cs.display == .Table_Cell || cs.display == .Inline_Block || cs.display == .Table_Row) { return cur }
 		}
-		if n.kind == .Document { return cur }
+		if n.kind == .Document do return cur
 		cur = fparent(d, cur)
 	}
 
@@ -965,7 +963,7 @@ block_of :: proc(d: ^dom.Document, st: ^style.Styled, node: base.Handle) -> base
 word_range :: proc(d: ^dom.Document, st: ^style.Styled, p: Text_Pos, eat_space: bool = false) -> (start, end: Text_Pos, ok: bool) {
 	blk := block_of(d, st, p.node)
 	ft  := range_text(d, st, {blk, 0}, {blk, child_count(d, blk)}, blk)
-	if ft.text == "" { return }
+	if ft.text == "" do return
 	o      := pos_to_flat(d, ft, p)
 	a, b   := word_bounds(ft.text, o, eat_space)
 	s, sok := flat_to_pos(ft, a)
@@ -977,7 +975,7 @@ word_range :: proc(d: ^dom.Document, st: ^style.Styled, p: Text_Pos, eat_space: 
 paragraph_range :: proc(d: ^dom.Document, st: ^style.Styled, p: Text_Pos) -> (start, end: Text_Pos, ok: bool) {
 	blk := block_of(d, st, p.node)
 	ft  := range_text(d, st, {blk, 0}, {blk, child_count(d, blk)}, blk)
-	if len(ft.runs) == 0 { return }
+	if len(ft.runs) == 0 do return
 	s, _ := flat_to_pos(ft, 0)
 	e, _ := flat_to_pos(ft, len(ft.text), end = true)
 	return s, e, true
@@ -1001,19 +999,19 @@ escape_into :: proc(sb: ^strings.Builder, s: string, attr: bool) {
 }
 
 @(private = "file")
-VOID_ELEMENTS := [13]string {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+VOID_ELEMENTS := ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
 
 // The markup of [start, end]: the nodes inside, with the elements that are only partly inside (from the common
 // ancestor down) around them, as browsers put on the clipboard. Scripts and styles are left out.
 range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	if pos_compare(d, start, end) >= 0 { return "" }
+	if pos_compare(d, start, end) >= 0 do return ""
 	// common ancestor container
 	common := start.node
 
 	for common != base.NIL_HANDLE && !flat_contains(d, common, end.node) { common = fparent(d, common) }
 
-	if common == base.NIL_HANDLE { return "" }
+	if common == base.NIL_HANDLE do return ""
 	if n := dom.get(d, common); n != nil && n.kind == .Text { common = fparent(d, common) }
 	Step :: struct { h: base.Handle, exit: bool }
 	stack := collections.array_make(Step, 64, context.temp_allocator)
@@ -1025,10 +1023,10 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 	for stack.count > 0 {
 		s := (collections.pop(&stack) or_else {})
 		n := dom.get(d, s.h)
-		if n == nil { continue }
+		if n == nil do continue
 		if s.exit { strings.builder_write_string(&sb, "</"); strings.builder_write_string(&sb, n.name); strings.builder_write_byte(&sb, '>'); continue }
-		if pos_compare(d, pos_after(d, s.h), start) <= 0 { continue }
-		if pos_compare(d, pos_before(d, s.h), end) >= 0 { continue }
+		if pos_compare(d, pos_after(d, s.h), start) <= 0 do continue
+		if pos_compare(d, pos_before(d, s.h), end) >= 0 do continue
 		switch n.kind {
 		case .Document, .Comment, .Doctype, .Fragment:
 		case .Text:
@@ -1036,12 +1034,12 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 			hi := end.node == s.h ?end.offset: len(n.text)
 			escape_into(&sb, n.text[clamp(lo, 0, len(n.text)):clamp(hi, 0, len(n.text))], false)
 		case .Element:
-			if n.name == "script" || n.name == "style" || n.name == "template" { continue }
+			if n.name == "script" || n.name == "style" || n.name == "template" do continue
 			strings.builder_write_byte(&sb, '<')
 			strings.builder_write_string(&sb, n.name)
 
 			for a in n.attrs {
-				if strings.has_prefix(a.name, "on") { continue }
+				if strings.has_prefix(a.name, "on") do continue
 				strings.builder_write_byte(&sb, ' ')
 				strings.builder_write_string(&sb, a.name)
 				strings.builder_write_string(&sb, "=\"")
@@ -1054,7 +1052,7 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 
 			for v in VOID_ELEMENTS { if v == n.name { void = true } }
 
-			if void { continue }
+			if void do continue
 			collections.append(&stack, Step {h = s.h, exit = true})
 
 			for c := flast(d, s.h); c != base.NIL_HANDLE; c = fprev(d, c) { collections.append(&stack, Step { h = c }) }
@@ -1066,7 +1064,7 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 
 @(private = "file")
 flat_contains :: proc(d: ^dom.Document, a, b: base.Handle) -> bool {
-	for cur := b; cur != base.NIL_HANDLE; cur = fparent(d, cur) { if cur == a { return true } }
+	for cur := b; cur != base.NIL_HANDLE; cur = fparent(d, cur) { if cur == a do return true }
 
 	return false
 }

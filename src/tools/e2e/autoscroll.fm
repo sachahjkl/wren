@@ -9,10 +9,9 @@ fmt :: #import "std:format"
 #import "std:text/strconv"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") AUTOSCROLL_PAGE :: "/site/autoscroll.html"
-@(private = "file") AUTOSCROLL_SIZE :: [2]int {900, 700}
+@(private = "file") AUTOSCROLL_SIZE :: [900, 700]
 @(private = "file") AUTOSCROLL_PREF :: "scrolling.autoscroll.enabled=true"
 @(private = "file") LEAST_SCROLL_RANGE :: 1000.0 // how tall the page is, beyond its window
 @(private = "file") AT_THE_TOP :: 1.0
@@ -51,7 +50,7 @@ frames_moved :: proc(s: ^e2e.Session, loc := #caller_location) -> f64 {
 @(test)
 autoscroll_end_to_end :: proc(t: ^testing.T) {
 	url   := e2e.url(e2e.test_server(t), AUTOSCROLL_PAGE)
-	s     := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
+	s     := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, .url})
 	range := e2e.eval_f64(s, "document.documentElement.scrollHeight - window.innerHeight")
 	testing.expectf(t, range > LEAST_SCROLL_RANGE, "the page is tall enough to scroll: {}", range)
 	y0 := scroll_y(s)
@@ -97,7 +96,7 @@ autoscroll_end_to_end :: proc(t: ^testing.T) {
 @(test)
 autoscroll_both_axes :: proc(t: ^testing.T) {
 	url := e2e.url(e2e.test_server(t), AUTOSCROLL_2D_PAGE)
-	s   := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
+	s   := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, .url})
 
 	// on the page: right scrolls it sideways, not down
 	e2e.press(s, ON_THE_PAGE, button = .Middle)

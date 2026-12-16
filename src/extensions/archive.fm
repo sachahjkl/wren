@@ -62,13 +62,13 @@ Archive :: struct {
 
 @(private = "file")
 le16 :: proc(b: []byte, at: int) -> (u16, bool) {
-	if at < 0 || at + 2 > len(b) { return 0, false }
+	if at < 0 || at + 2 > len(b) do return 0, false
 	return endian.get_u16(b[at:], .Little)
 }
 
 @(private = "file")
 le32 :: proc(b: []byte, at: int) -> (u32, bool) {
-	if at < 0 || at + 4 > len(b) { return 0, false }
+	if at < 0 || at + 4 > len(b) do return 0, false
 	return endian.get_u32(b[at:], .Little)
 }
 
@@ -84,7 +84,7 @@ pb_varint :: proc(b: []byte, i: ^int) -> (u64, bool) {
 		c  := b[i^]
 		i^ += 1
 		v  |= u64(c & 0x7F) << shift
-		if c & 0x80 == 0 { return v, true }
+		if c & 0x80 == 0 do return v, true
 		shift += 7
 	}
 
@@ -95,22 +95,22 @@ pb_varint :: proc(b: []byte, i: ^int) -> (u64, bool) {
 // other wire types are skipped over (data nil). False at the end or on a malformed message.
 @(private = "file")
 pb_next :: proc(b: []byte, i: ^int) -> (field: u64, data: []byte, ok: bool) {
-	if i^ >= len(b) { return }
+	if i^ >= len(b) do return
 	tag, tok := pb_varint(b, i)
-	if !tok { return }
+	if !tok do return
 	field = tag >> 3
 	switch tag & 7 {
 	case 0:
 		if _, vok := pb_varint(b, i); !vok { return }
 	case 1:
-		if i^ + 8 > len(b) { return }
+		if i^ + 8 > len(b) do return
 		i^ += 8
 	case 5:
-		if i^ + 4 > len(b) { return }
+		if i^ + 4 > len(b) do return
 		i^ += 4
 	case 2:
 		n, nok := pb_varint(b, i)
-		if !nok || n > u64(len(b) - i^) { return }
+		if !nok || n > u64(len(b) - i^) do return
 		data = b[i^:i^ + int(n)]
 		i^  += int(n)
 	case: return
@@ -128,16 +128,15 @@ crx_public_key :: proc(header: []byte) -> []byte {
 	i     := 0
 
 	for {
-		field, data, ok := pb_next(header, &i)
-		if !ok { break }
+		field, data := pb_next(header, &i) or_break
 		switch field {
 		case 2, 3: // sha256_with_rsa, sha256_with_ecdsa: AsymmetricKeyProof {1: public_key, 2: signature}
 			j := 0
 
 			for {
 				f, d, fok := pb_next(data, &j)
-				if !fok { break }
-				if f != 1 || len(d) == 0 { continue }
+				if !fok do break
+				if f != 1 || len(d) == 0 do continue
 				if field == 2 { collections.append(&keys, d) } else { collections.append(&ecdsa, d) }
 			}
 		case 10000: // signed_header_data: SignedData {1: crx_id}
@@ -145,7 +144,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 
 			for {
 				f, d, fok := pb_next(data, &j)
-				if !fok { break }
+				if !fok do break
 				if f == 1 { crx_id = d }
 			}
 		}
@@ -158,8 +157,8 @@ crx_public_key :: proc(header: []byte) -> []byte {
 			c = sha2.init()
 			sha2.update(&c, k)
 			digest: [sha2.DIGEST_SIZE]byte
-			_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
-			if string(digest[:16]) == string(crx_id) { return k }
+			_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest, _digest_0)
+			if string(digest[:16]) == string(crx_id) do return k
 		}
 	}
 	return keys.count > 0 ?keys.data[0]: nil
@@ -177,7 +176,7 @@ archive_open :: proc(data: []byte, s: ^Settings) -> (a: Archive, err: Archive_Er
 		hsize, hok   := le32(data, 8)
 		if !vok || !hok || version != 3 || int(hsize) > len(data) - 12 { return a, .Bad_Crx }
 		a.public_key = crx_public_key(data[12:12 + int(hsize)])
-		if a.public_key == nil { return a, .Bad_Crx }
+		if a.public_key == nil do return a, .Bad_Crx
 		a.zip = data[12 + int(hsize):]
 	}
 	a.entries, err = zip_entries(a.zip, s)
@@ -193,13 +192,13 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 		if sig, _ := le32(z, p); sig == ZIP_EOCD { eocd = p; break }
 	}
 
-	if eocd < 0 { return nil, .Not_Archive }
+	if eocd < 0 do return nil, .Not_Archive
 	count, _   := le16(z, eocd + 10)
 	cd_size, _ := le32(z, eocd + 12)
 	cd_at, _   := le32(z, eocd + 16)
 	if count == 0xFFFF || cd_size == 0xFFFFFFFF || cd_at == 0xFFFFFFFF { return nil, .Unsupported }
-	if int(count) > s.package_max_files { return nil, .Too_Many_Files }
-	if int(cd_at) + int(cd_size) > len(z) { return nil, .Corrupt }
+	if int(count) > s.package_max_files do return nil, .Too_Many_Files
+	if int(cd_at) + int(cd_size) > len(z) do return nil, .Corrupt
 	out  := collections.array_make(Zip_Entry, int(count), context.temp_allocator)
 	seen := collections.map_make(string, bool, int(count), context.temp_allocator)
 	total: i64
@@ -207,7 +206,7 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 
 	for _ in 0..<int(count) {
 		sig, ok := le32(z, at)
-		if !ok || sig != ZIP_CENTRAL { return nil, .Corrupt }
+		if !ok || sig != ZIP_CENTRAL do return nil, .Corrupt
 		flags, _       := le16(z, at + 8)
 		method, _      := le16(z, at + 10)
 		crc, _         := le32(z, at + 16)
@@ -219,24 +218,24 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 		attrs, _       := le32(z, at + 38)
 		local, _       := le32(z, at + 42)
 		name_at        := at + 46
-		if name_at + int(name_len) > len(z) { return nil, .Corrupt }
+		if name_at + int(name_len) > len(z) do return nil, .Corrupt
 		raw := string(z[name_at:name_at + int(name_len)])
 		at   = name_at + int(name_len) + int(extra_len) + int(comment_len)
-		if flags & 1 != 0 { return nil, .Unsupported } // encrypted
+		if flags & 1 != 0 do return nil, .Unsupported // encrypted
 		if packed == 0xFFFFFFFF || size == 0xFFFFFFFF || local == 0xFFFFFFFF { return nil, .Unsupported } // Zip64
-		if strings.has_suffix(raw, "/") { continue } // a folder: made with its files
+		if strings.has_suffix(raw, "/") do continue // a folder: made with its files
 		// the high half of the attributes is the Unix mode when a Unix tool made the archive: a symbolic link is refused
-		if (attrs >> 16) & 0o170000 == 0o120000 { return nil, .Bad_Entry }
-		if strings.has_prefix(raw, "/") { return nil, .Bad_Entry } // absolute (normalise would take the slash off)
+		if (attrs >> 16) & 0o170000 == 0o120000 do return nil, .Bad_Entry
+		if strings.has_prefix(raw, "/") do return nil, .Bad_Entry // absolute (normalise would take the slash off)
 		name, nok := package_path_normalize(raw, context.temp_allocator)
-		if !nok || name == "" { return nil, .Bad_Entry }
-		if method != 0 && method != 8 { return nil, .Unsupported }
+		if !nok || name == "" do return nil, .Bad_Entry
+		if method != 0 && method != 8 do return nil, .Unsupported
 		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
-		if (collections.get(&seen, lower) or_else {}) { return nil, .Bad_Entry } // the same file twice (case-insensitive for Windows): which one wins is ambiguous
+		if (collections.get(&seen, lower) or_else {}) do return nil, .Bad_Entry // the same file twice (case-insensitive for Windows): which one wins is ambiguous
 		collections.set(&seen, lower, true)
 		total += i64(size)
-		if total > s.package_max_bytes { return nil, .Too_Large }
-		collections.append(&out, Zip_Entry {name = name, method = method, crc = crc, packed = int(packed), size = int(size), local = int(local)})
+		if total > s.package_max_bytes do return nil, .Too_Large
+		collections.append(&out, Zip_Entry {.name, .method, .crc, packed = int(packed), size = int(size), local = int(local)})
 	}
 
 	return collections.to_slice(&out), .None
@@ -246,19 +245,19 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.allocator) -> ([]byte, Archive_Error) {
 	z       := a.zip
 	sig, ok := le32(z, e.local)
-	if !ok || sig != ZIP_LOCAL { return nil, .Corrupt }
+	if !ok || sig != ZIP_LOCAL do return nil, .Corrupt
 	name_len, _  := le16(z, e.local + 26)
 	extra_len, _ := le16(z, e.local + 28)
 	from         := e.local + 30 + int(name_len) + int(extra_len)
-	if from + e.packed > len(z) { return nil, .Corrupt }
+	if from + e.packed > len(z) do return nil, .Corrupt
 	src := z[from:from + e.packed]
 	out: []byte
 	switch {
 	case e.size == 0:
-		if e.packed > 2 { return nil, .Corrupt } // (an empty file: nothing, or the 2 bytes of an empty deflate block)
+		if e.packed > 2 do return nil, .Corrupt // (an empty file: nothing, or the 2 bytes of an empty deflate block)
 		out = (memory.make_slice(byte, 0, allocator) or_else nil)
 	case e.method == 0:
-		if e.packed != e.size { return nil, .Corrupt }
+		if e.packed != e.size do return nil, .Corrupt
 		out = (memory.make_slice(byte, e.size, allocator) or_else nil)
 		copy(out, src)
 	case e.method == 8:
@@ -280,7 +279,7 @@ archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.a
 
 // The entry named `name` (false: none).
 archive_find :: proc(a: ^Archive, name: string) -> (Zip_Entry, bool) {
-	for e in a.entries { if e.name == name { return e, true } }
+	for e in a.entries { if e.name == name do return e, true }
 
 	return {}, false
 }
@@ -294,21 +293,20 @@ archive_unpack :: proc(a: ^Archive, dest: string) -> Archive_Error {
 	move_dir :: proc(from, to: string) -> bool { return os.rename(from, to) == .None }
 
 	tmp := (strings.concatenate([]string {dest, ".unpack.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	if os.make_directory_all(tmp) != .None { return .Write_Failed }
+	if os.make_directory_all(tmp) != .None do return .Write_Failed
 	staged := true
 	defer if staged { rm_tree(tmp) }
 
 	pa := base.process_allocator()
 
 	for e in a.entries {
-		data, err := archive_read(a, e, pa)
-		if err != .None { return err }
+		data := archive_read(a, e, pa) or_return
 		path := (strings.concatenate([]string {tmp, "/", e.name}, context.temp_allocator) or_else "")
 		ok   := true
 		if i := strings.last_index_byte(path, '/'); i > len(tmp) { ok = os.make_directory_all(path[:i]) == .None }
 		if ok { ok = os.write_entire_file(path, data) == .None }
 		memory.free(data, pa)
-		if !ok { return .Write_Failed }
+		if !ok do return .Write_Failed
 	}
 
 	if os.exists(dest) {
@@ -324,7 +322,7 @@ archive_unpack :: proc(a: ^Archive, dest: string) -> Archive_Error {
 		}
 		rm_tree(dest)
 	}
-	if !move_dir(tmp, dest) { return .Write_Failed }
+	if !move_dir(tmp, dest) do return .Write_Failed
 	staged = false
 	return .None
 }
@@ -359,10 +357,9 @@ archive_dest :: proc(profile_dir, id: string) -> string {
 // Installs a .zip or .crx file (a blocking call): it is read, checked, unpacked, then loaded as image_load loads a
 // folder. The result's path is the unpacked folder, its source the archive's kind.
 archive_install :: proc(path: string, s: Settings, ui_language: string, profile_dir: string) -> (r: Load_Result) {
-	pa        := base.process_allocator()
-	settings  := s
-	abs, aerr := os.absolute_path(path, context.temp_allocator)
-	if aerr != .None { abs = path }
+	pa       := base.process_allocator()
+	settings := s
+	abs      := os.absolute_path(path, context.temp_allocator) or_else path
 	abs, _    = strings.replace_all(abs, "\\", "/", context.temp_allocator)
 	fi, serr := os.stat(abs, context.temp_allocator)
 	if serr != .None { r.error = (strings.clone(archive_error_text(.Unreadable), pa) or_else ""); return }
@@ -383,7 +380,7 @@ archive_install :: proc(path: string, s: Settings, ui_language: string, profile_
 // Whether a path names a packed extension (by its extension, as the system's file dialog filters it).
 archive_path :: proc(path: string) -> bool {
 	p := strings.trim_space(path)
-	if len(p) < 4 { return false }
+	if len(p) < 4 do return false
 	ext := p[len(p) - 4:]
 	return ascii_fold_equal(ext, ".zip") || ascii_fold_equal(ext, ".crx")
 }

@@ -2,12 +2,10 @@
 // and value validity, forbidden and CORS-safelisted names, methods, MIME types.
 #module http
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Header :: struct {
 	name:  string, // as received / given (case preserved), owned
@@ -21,7 +19,7 @@ Headers :: struct {
 }
 
 headers_make :: proc(allocator: Allocator = context.allocator) -> Headers {
-	return Headers {list = collections.array_make(Header, 0, allocator), allocator = allocator}
+	return Headers {list = collections.array_make(Header, 0, allocator), .allocator}
 }
 
 headers_destroy :: proc(h: ^Headers) {
@@ -59,7 +57,7 @@ delete_header :: proc(h: ^Headers, name: string) {
 }
 
 has_header :: proc(h: Headers, name: string) -> bool {
-	for e in collections.to_slice(&h.list) { if base.ascii_equal_fold(e.name, name) { return true } }
+	for e in collections.to_slice(&h.list) { if base.ascii_equal_fold(e.name, name) do return true }
 
 	return false
 }
@@ -71,20 +69,20 @@ get_header :: proc(h: Headers, name: string, allocator: Allocator = context.temp
 	n, size, only := 0, 0, -1
 
 	for e, i in collections.to_slice(&h.list) {
-		if !base.ascii_equal_fold(e.name, name) { continue }
+		if !base.ascii_equal_fold(e.name, name) do continue
 		if n > 0 { size += 2 }
 		size += len(e.value)
 		n    += 1
 		only  = i
 	}
 
-	if n == 0 { return "", false }
+	if n == 0 do return "", false
 	if n == 1 { return (strings.clone(h.list.data[only].value, allocator) or_else ""), true }
-	buf := (memory.make_slice(byte, int(size), allocator) or_else nil)
+	buf := (memory.make_slice(byte, size, allocator) or_else nil)
 	at  := 0
 
 	for e in collections.to_slice(&h.list) {
-		if !base.ascii_equal_fold(e.name, name) { continue }
+		if !base.ascii_equal_fold(e.name, name) do continue
 		if at > 0 { at += copy(buf[at:], ", ") }
 		at += copy(buf[at:], e.value)
 	}
@@ -110,7 +108,7 @@ parse_header_block :: proc(raw: string, allocator: Allocator = context.allocator
 	for line in strings.lines_iterator(&text) {
 		if first && strings.has_prefix(line, "HTTP/") { first = false; continue }
 		first = false
-		if line == "" { continue }
+		if line == "" do continue
 		if (line[0] == ' ' || line[0] == '\t') && h.list.count > 0 {
 			last   := &h.list.data[h.list.count - 1]
 			joined := (strings.concatenate([]string {last.value, " ", strings.trim_space(line)}, h.allocator) or_else "")
@@ -119,9 +117,9 @@ parse_header_block :: proc(raw: string, allocator: Allocator = context.allocator
 			continue
 		}
 		colon := strings.index_byte(line, ':')
-		if colon <= 0 { continue }
+		if colon <= 0 do continue
 		name := line[:colon]
-		if !is_token(name) { continue }
+		if !is_token(name) do continue
 		append_header(&h, name, trim_http_whitespace(line[colon + 1:]))
 	}
 
@@ -143,19 +141,19 @@ is_token_char :: proc(c: u8) -> bool {
 }
 
 is_token :: proc(s: string) -> bool {
-	if s == "" { return false }
+	if s == "" do return false
 
-	for c in transmute([]u8) s { if !is_token_char(c) { return false } }
+	for c in transmute([]u8) s { if !is_token_char(c) do return false }
 
 	return true
 }
 
 // A header value: no NUL, CR or LF, no leading/trailing whitespace.
 is_valid_header_value :: proc(s: string) -> bool {
-	if s == "" { return true }
+	if s == "" do return true
 	if s[0] == ' ' || s[0] == '\t' || s[len(s) - 1] == ' ' || s[len(s) - 1] == '\t' { return false }
 
-	for c in transmute([]u8) s { if c == 0 || c == '\r' || c == '\n' { return false } }
+	for c in transmute([]u8) s { if c == 0 || c == '\r' || c == '\n' do return false }
 
 	return true
 }
@@ -182,18 +180,18 @@ is_safe_method :: proc(m: string) -> bool { return m == "GET" || m == "HEAD" || 
 // method (X-HTTP-Method-Override: TRACE), which some servers obey as the method (Fetch Standard).
 is_forbidden_request_header :: proc(name: string, value: string = "") -> bool {
 	if base.ascii_equal_fold(name, "x-http-method") || base.ascii_equal_fold(name, "x-http-method-override") || base.ascii_equal_fold(name, "x-method-override") {
-		for m in (strings.split(value, ",", context.temp_allocator) or_else nil) { if is_forbidden_method(strings.trim(m, " \t")) { return true } }
+		for m in (strings.split(value, ",", context.temp_allocator) or_else nil) { if is_forbidden_method(strings.trim(m, " \t")) do return true }
 	}
 	switch {
 	case len(name) >= 6 && base.ascii_equal_fold(name[:6], "proxy-"), len(name) >= 4 && base.ascii_equal_fold(name[:4], "sec-"): return true
 	}
-	names := [21]string {
+	names := [
 		"accept-charset", "accept-encoding", "access-control-request-headers", "access-control-request-method",
 		"connection", "content-length", "cookie", "cookie2", "date", "dnt", "expect", "host", "keep-alive", "origin",
 		"referer", "set-cookie", "te", "trailer", "transfer-encoding", "upgrade", "via",
-	}
+	]
 
-	for n in names { if base.ascii_equal_fold(name, n) { return true } }
+	for n in names { if base.ascii_equal_fold(name, n) do return true }
 
 	return false
 }
@@ -204,33 +202,33 @@ is_forbidden_response_header :: proc(name: string) -> bool {
 
 // CORS-safelisted request header (name, value): the ones that never trigger a preflight.
 is_cors_safelisted_request_header :: proc(name, value: string) -> bool {
-	if len(value) > 128 { return false }
+	if len(value) > 128 do return false
 	switch {
 	case base.ascii_equal_fold(name, "accept"):
 		return !has_unsafe_byte(value)
 	case base.ascii_equal_fold(name, "accept-language"), base.ascii_equal_fold(name, "content-language"):
 		for c in transmute([]u8) value {
 			ok := (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == ' ' || c == '*' || c == ',' || c == '-' || c == '.' || c == ';' || c == '='
-			if !ok { return false }
+			if !ok do return false
 		}
 
 		return true
 	case base.ascii_equal_fold(name, "content-type"):
-		if has_unsafe_byte(value) { return false }
+		if has_unsafe_byte(value) do return false
 		m, ok := parse_mime(value, context.temp_allocator)
-		if !ok { return false }
+		if !ok do return false
 		e := mime_essence(m)
 		return e == "application/x-www-form-urlencoded" || e == "multipart/form-data" || e == "text/plain"
 	case base.ascii_equal_fold(name, "range"):
 		// "bytes=" followed by a single start-end range, per the Fetch spec
-		if !strings.has_prefix(value, "bytes=") { return false }
+		if !strings.has_prefix(value, "bytes=") do return false
 		r    := value[6:]
 		dash := strings.index_byte(r, '-')
-		if dash <= 0 { return false }
+		if dash <= 0 do return false
 
-		for c in transmute([]u8) r[:dash] { if c < '0' || c > '9' { return false } }
+		for c in transmute([]u8) r[:dash] { if c < '0' || c > '9' do return false }
 
-		for c in transmute([]u8) r[dash + 1:] { if c < '0' || c > '9' { return false } }
+		for c in transmute([]u8) r[dash + 1:] { if c < '0' || c > '9' do return false }
 
 		return true
 	}
@@ -248,9 +246,9 @@ has_unsafe_byte :: proc(v: string) -> bool {
 }
 
 is_cors_safelisted_response_header :: proc(name: string) -> bool {
-	names := [7]string {"cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"}
+	names := ["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"]
 
-	for n in names { if base.ascii_equal_fold(name, n) { return true } }
+	for n in names { if base.ascii_equal_fold(name, n) do return true }
 
 	return false
 }
@@ -261,7 +259,7 @@ unsafe_request_header_names :: proc(h: Headers, allocator: Allocator = context.t
 	out := collections.array_make(string, 0, allocator)
 
 	for e in collections.to_slice(&h.list) {
-		if is_cors_safelisted_request_header(e.name, e.value) { continue }
+		if is_cors_safelisted_request_header(e.name, e.value) do continue
 		lname := base.ascii_lower_clone(e.name, allocator)
 		dup   := false
 

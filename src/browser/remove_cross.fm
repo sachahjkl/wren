@@ -28,7 +28,7 @@ remove_cross :: proc(id: string, shown: bool, em: f32, tooltip: string = "Remove
 @(private = "file")
 remove_cross_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	col := (^draw.Color)(user)^
-	if col.a <= 0 { return }
+	if col.a <= 0 do return
 	c   := draw.rect_center(b.rect)
 	arm := (b.rect.max.x - b.rect.min.x) * 0.2
 	th  := max(math.round(1.25 * ui.scale()), 1)

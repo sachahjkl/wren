@@ -109,7 +109,7 @@ keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 // keyword_index by comparing every name: the reference of the table, and the reading of an enum that is not listed.
 @(private)
 keyword_scan :: proc(id: string, variants: []Field_Info) -> (int, bool) {
-	for variant, i in variants { if names_equal(id, variant.name) { return i, true } }
+	for variant, i in variants { if names_equal(id, variant.name) do return i, true }
 
 	return 0, false
 }

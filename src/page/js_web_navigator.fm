@@ -11,7 +11,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 user_agent_of :: proc(p: ^Page) -> string {
@@ -19,7 +18,7 @@ user_agent_of :: proc(p: ^Page) -> string {
 	return ""
 }
 
-Navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string {
+api_host_navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string {
 	p := c.page
 	s := &p.settings.js_web
 	switch field {
@@ -38,19 +37,19 @@ Navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string {
 		for part in strings.split_iterator(&rest, ",") {
 			tag := strings.trim_space(part)
 			if semi := strings.index_byte(tag, ';'); semi >= 0 { tag = strings.trim_space(tag[:semi]) }
-			if tag == "" || tag == "*" { continue }
+			if tag == "" || tag == "*" do continue
 			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ',') }
 			strings.builder_write_string(&b, tag)
 		}
 
-		if strings.builder_len(&b) == 0 { return "en-US" }
+		if strings.builder_len(&b) == 0 do return "en-US"
 		return strings.to_string(&b)
 	case .Do_Not_Track: return s.do_not_track ?"1": ""
 	}
 	return ""
 }
 
-Navigator_hardwareConcurrency :: proc(c: ^Call) -> i32 {
+api_host_navigator_hardware_concurrency :: proc(c: ^Call) -> i32 {
 	n := c.page.settings.js_web.hardware_concurrency
 	if n <= 0 {
 		n = host.processor_count() // the logical processors (what browsers report)
@@ -58,20 +57,20 @@ Navigator_hardwareConcurrency :: proc(c: ^Call) -> i32 {
 	return i32(max(n, 1))
 }
 
-Navigator_maxTouchPoints :: proc(c: ^Call) -> i32 { return i32(max(c.page.settings.js.touch_points, 0)) }
+api_host_navigator_max_touch_points :: proc(c: ^Call) -> i32 { return i32(max(c.page.settings.js.touch_points, 0)) }
 
-Navigator_onLine :: proc(c: ^Call) -> bool { return network_alive() }
+api_host_navigator_on_line :: proc(_: ^Call) -> bool { return network_alive() }
 
-Navigator_cookieEnabled :: proc(c: ^Call) -> bool {
+api_host_navigator_cookie_enabled :: proc(c: ^Call) -> bool {
 	_, ok := cookie_context(c.page)
 	return ok
 }
 
 // navigator.userActivation (UserActivation): transient activation is a recent activation-triggering input (the same
 // signal passkeys and the popup blocker use, bindings_webauthn.odin); hasBeenActive is sticky for the life of the document.
-UserActivation_isActive :: proc(c: ^Call) -> bool { return webauthn_has_activation(c.page) }
+api_host_user_activation_is_active :: proc(c: ^Call) -> bool { return webauthn_has_activation(c.page) }
 
-UserActivation_hasBeenActive :: proc(c: ^Call) -> bool { return user_activation_has_been_active(c.page) }
+api_host_user_activation_has_been_active :: proc(c: ^Call) -> bool { return user_activation_has_been_active(c.page) }
 
 // A beacon outlives its page: it owns a copy of the page's environment (without the page's violation callback), freed
 // once the request is over.
@@ -81,19 +80,19 @@ Beacon :: struct {
 }
 
 @(private)
-beacon_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-	if ev.kind != .Done && ev.kind != .Failed { return }
+beacon_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
+	if ev.kind != .Done && ev.kind != .Failed do return
 	b := (^Beacon)(user)
 	fetch.environment_destroy(&b.env)
 	memory.free_ptr(b, context.allocator)
 }
 
-Beacon_send :: proc(c: ^Call, target: string, data: Maybe([]u8), content_type: string) -> bool {
+api_host_beacon_send :: proc(c: ^Call, target: string, data: Maybe([]u8), content_type: string) -> bool {
 	p    := c.page
 	body := data.? or_else nil
 	if len(body) > p.settings.js_web.beacon_max_bytes || p.worker != nil { return false }
 	u, ok := url.parse(target, &p.env.location, context.temp_allocator)
-	if !ok || (u.scheme != "http" && u.scheme != "https") { return false }
+	if !ok || (u.scheme != "http" && u.scheme != "https") do return false
 	b    := (memory.new(Beacon, context.allocator) or_else nil)
 	b.env = fetch.environment_clone(p.env)
 	b.env.on_violation   = nil
@@ -103,7 +102,7 @@ Beacon_send :: proc(c: ^Call, target: string, data: Maybe([]u8), content_type: s
 	// Beacon: a no-cors POST with credentials, whose response nobody reads (the loader collects it)
 	fetch.start(p.loader, {
 			request = fetch.Request_Desc {
-				url = u.href, method = "POST", headers = collections.array_to_slice(&pairs), body = body,
+				url = u.href, method = "POST", headers = collections.array_to_slice(&pairs), .body,
 				mode = .No_Cors, credentials = .Include, redirect = .Follow, destination = .Empty,
 				initiator = &b.env, guard = .Request, ping = true,
 			},

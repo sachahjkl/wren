@@ -2,7 +2,6 @@
 
 #import "base:intrinsics"
 fmt :: #import "std:format"
-bits :: #import "std:math"
 #import "std:os"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -108,7 +107,7 @@ read_text :: proc(path: string, allocator: Allocator = context.allocator) -> (te
 read_at :: proc(path: string, offset: i64, n: int, allocator: Allocator = context.temp_allocator) -> []byte {
 	buf     := (memory.make_slice(byte, n, allocator) or_else nil)
 	got, ok := base.file_read_at(path, offset, buf)
-	if !ok { return nil }
+	if !ok do return nil
 	return buf[:got]
 }
 
@@ -119,15 +118,15 @@ file_stat :: proc(path: string) -> (size: i64, mtime: i64, ok: bool) { return ba
 // The text of a rule
 
 // The line of the list a filter came from, for display (cached per engine).
-rule_text :: proc(b: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
-	if e == nil || fid == adblock.NO_FILTER { return "" }
+rule_text :: proc(_: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
+	if e == nil || fid == adblock.NO_FILTER do return ""
 	if t, ok := collections.get(&e.texts, fid); ok { return t }
 	ref  := adblock.filter_ref(e.engine, fid)
 	text := ""
 	if e.src_path != "" {
 		for s in e.sources {
-			if s.id != ref.list { continue }
-			if ref.offset >= s.text_len { break }
+			if s.id != ref.list do continue
+			if ref.offset >= s.text_len do break
 			buf := read_at(e.src_path, i64(s.text_base) + i64(ref.offset), min(int(s.text_len - ref.offset), 1024))
 			if len(buf) > 0 {
 				line := string(buf)
@@ -150,9 +149,9 @@ rule_text :: proc(b: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 }
 
 list_name :: proc(e: ^Engine_Ref, lid: u8) -> string {
-	if e == nil { return "" }
+	if e == nil do return ""
 
-	for s in e.sources { if s.id == lid { return s.name } }
+	for s in e.sources { if s.id == lid do return s.name }
 
 	return ""
 }
@@ -169,7 +168,7 @@ engine_boot :: proc(b: ^Blocker) {
 		make_dirs((strings.concatenate([]string {b.dir, "/cache"}, context.temp_allocator) or_else ""))
 	}
 	lists := [2]adblock.List_Text {{BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT}, {MY_FILTERS_ID, i18n.tr("My filters"), b.conf.my_filters}}
-	if blob := adblock.compile(lists[:], allocator = base.process_allocator()); blob != nil {
+	if blob := adblock.compile(lists, allocator = base.process_allocator()); blob != nil {
 		if e, err := adblock.engine_load(blob, true, false, base.process_allocator()); err == .None {
 			engine_install(b, make_ref(b, e, "", {}))
 		}
@@ -182,7 +181,7 @@ engine_boot :: proc(b: ^Blocker) {
 
 @(private)
 boot_hold_begin :: proc(b: ^Blocker) {
-	if b.loader == nil || b.loop == nil { return }
+	if b.loader == nil || b.loop == nil do return
 	fetch.hold_requests(b.loader, true)
 	base.span_mark("blocker: the requests wait")
 	b.hold_timer = host.set_timer(b.loop, BOOT_HOLD_MS, 0, boot_hold_timeout, b)
@@ -202,7 +201,7 @@ boot_hold_end :: proc(b: ^Blocker) {
 }
 
 @(private)
-make_ref :: proc(b: ^Blocker, e: ^adblock.Engine, src_path: string, mapping: base.File_Map) -> ^Engine_Ref {
+make_ref :: proc(_: ^Blocker, e: ^adblock.Engine, src_path: string, mapping: base.File_Map) -> ^Engine_Ref {
 	r         := (memory.new(Engine_Ref, context.allocator) or_else nil)
 	r.engine   = e
 	r.mapping  = mapping
@@ -221,14 +220,14 @@ assign_list_ids :: proc(b: ^Blocker) {
 
 	for &l in collections.to_slice(&b.conf.lists) {
 		if l.enabled { l.lid = n; n += 1 } else { l.lid = 0 }
-		if n >= MY_FILTERS_ID { break }
+		if n >= MY_FILTERS_ID do break
 	}
 }
 
 // What each list contributed, from the engine's table, into the configuration shown by the dashboard.
 apply_source_stats :: proc(b: ^Blocker, ref: ^Engine_Ref) {
 	for &l in collections.to_slice(&b.conf.lists) {
-		if !l.enabled || l.lid == 0 { continue }
+		if !l.enabled || l.lid == 0 do continue
 
 		for s in ref.sources {
 			if s.id == l.lid { l.rules = int(s.net + s.cosmetic); l.invalid = int(s.invalid); break }
@@ -276,7 +275,7 @@ key_from_files :: proc(j: ^Job) -> string {
 	strings.builder_write_string(&sb, key_head(j))
 
 	for l in j.lists {
-		if l.lid == 0 { continue }
+		if l.lid == 0 do continue
 		text, _ := read_text(l.path, context.temp_allocator)
 		key_digest(&sb, l.id, text)
 	}
@@ -289,7 +288,7 @@ key_stamps :: proc(j: ^Job) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for l in j.lists {
-		if l.lid == 0 { continue }
+		if l.lid == 0 do continue
 		size, mtime, ok := file_stat(l.path)
 		if !ok { size, mtime = -1, 0 }
 		fmt.write(&sb, "{}:{}:{}|", l.id, size, mtime)
@@ -310,7 +309,7 @@ key_write :: proc(j: ^Job, gen, made_of: string) {
 cache_cleanup :: proc(writer: ^host.File_Writer, dir, gen: string) {
 	cache      := (strings.concatenate([]string {dir, "/cache"}, context.temp_allocator) or_else "")
 	infos, err := os.read_directory(cache, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	keep := (strings.concatenate([]string {CACHE_PREFIX, gen, "."}, context.temp_allocator) or_else "")
 
 	for fi in infos {
@@ -400,17 +399,15 @@ job_thread :: proc(data: rawptr) {
 // The index the profile kept, when it was made from the lists in force: mapped, checked, its tables of hashes built.
 @(private)
 job_load_cache :: proc(j: ^Job) -> bool {
-	data, ok := read_text((strings.concatenate([]string {j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), context.temp_allocator)
-	if !ok { return false }
+	data  := read_text((strings.concatenate([]string {j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), context.temp_allocator) or_return
 	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
-	if len(lines) < 3 || !strings.has_prefix(lines[1], key_head(j)) { return false }
+	if len(lines) < 3 || !strings.has_prefix(lines[1], key_head(j)) do return false
 	gen, made_of, stamps := lines[0], lines[1], lines[2]
 	if stamps != key_stamps(j) {
-		if made_of != key_from_files(j) { return false }
+		if made_of != key_from_files(j) do return false
 		key_write(j, gen, made_of) // the same text under other times: the quick check passes next time
 	}
-	m, mapped := base.file_map((strings.concatenate([]string {j.dir, "/cache/", CACHE_PREFIX, gen, ".bin"}, context.temp_allocator) or_else ""))
-	if !mapped { return false }
+	m      := base.file_map((strings.concatenate([]string {j.dir, "/cache/", CACHE_PREFIX, gen, ".bin"}, context.temp_allocator) or_else "")) or_return
 	e, err := adblock.engine_load(m.data, false, true, base.process_allocator())
 	if err != .None { base.file_unmap(&m); return false }
 	j.engine, j.mapping, j.outcome = e, m, .Loaded
@@ -495,7 +492,7 @@ compile_done :: proc(data: rawptr) {
 
 	for jl in j.lists {
 		l := list_by_id(&b.conf, jl.id)
-		if l == nil { continue }
+		if l == nil do continue
 		l.state = .Idle
 		if jl.accepted {
 			memory.free(l.etag, context.allocator); l.etag = (strings.clone(jl.etag, context.allocator) or_else "")

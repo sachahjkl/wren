@@ -36,7 +36,7 @@ callback with the Lock immediately), and the rest (>> 2) is the lock id used to 
 not granted-now, the request waits and the engine is told on grant (the callback index / user name the engine
 record for that notification).
 
-Host: `LockManager_request :: proc(c: ^Call, name: string, mode: Api_LockMode, if_available: bool, steal: bool, callback: u32, user: i32, broken_callback: u32, has_signal: bool) -> i64`
+Host: `api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode, if_available: bool, steal: bool, callback: u32, user: i32, broken_callback: u32, has_signal: bool) -> i64`
 
 ### `LockManager_release`
 
@@ -47,7 +47,7 @@ void LockManager_release(u64 id)
 The callback's returned promise settled, the callback was null, or a pending request was aborted: release the
 lock (or drop the queued request) and grant whatever waits.
 
-Host: `LockManager_release :: proc(c: ^Call, id: u64)`
+Host: `api_host_lock_manager_release :: proc(c: ^Call, id: u64)`
 
 ### `LockManager_queryCount`
 
@@ -57,7 +57,7 @@ i32 LockManager_queryCount(bool held)
 
 navigator.locks.query(): the number of held / pending locks of the caller's origin, and the i-th entry's fields.
 
-Host: `LockManager_queryCount :: proc(c: ^Call, held: bool) -> i32`
+Host: `api_host_lock_manager_query_count :: proc(c: ^Call, held: bool) -> i32`
 
 ### `LockManager_queryName`
 
@@ -67,7 +67,7 @@ string LockManager_queryName(bool held, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `LockManager_queryName :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
+Host: `api_host_lock_manager_query_name :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
 
 ### `LockManager_queryMode`
 
@@ -77,7 +77,7 @@ string LockManager_queryMode(bool held, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `LockManager_queryMode :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
+Host: `api_host_lock_manager_query_mode :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
 
 ### `LockManager_queryClient`
 
@@ -87,5 +87,5 @@ string LockManager_queryClient(bool held, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `LockManager_queryClient :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
+Host: `api_host_lock_manager_query_client :: proc(c: ^Call, held: bool, index: i32) -> (string, Api_Error)`
 

@@ -1,11 +1,9 @@
 #module style
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "wb:css"
 #import "std:collections"
-#import "std:os"
 
 // CSS Text Decoration 4 beyond the line itself: where an underline goes and what it leaves out, what is at the ends of a decorated line, emphasis marks, and
 // -webkit-text-stroke. The painter is src/browser/text_decoration.odin. What no browser has of the draft's text-decoration-skip family is not here: -skip-self, -skip-box
@@ -54,8 +52,7 @@ line_width_keyword :: proc(id: string) -> (f32, bool) {
 // The color of text marks and strokes (`auto`: currentcolor).
 auto_color_parse :: proc(cx: ^Cx, vs: []css.Value, dst: ^Auto_Color) -> bool {
 	if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "currentcolor") { dst^ = Auto_Color { auto = true }; return true }
-	col, ok := parse_color(cx, vs)
-	if !ok { return false }
+	col := parse_color(cx, vs) or_return
 	dst^ = Auto_Color {color = col}
 	return true
 }
@@ -66,16 +63,16 @@ parse_skip_spaces :: proc(vs: []css.Value, dst: ^Skip_Spaces) -> bool {
 	items := split_items(vs)
 
 	for it in items {
-		if !tok_is(it, .Ident) { return false }
+		if !tok_is(it, .Ident) do return false
 		switch base.ascii_lower(it.tok.text) {
 		case "none", "all":
-			if len(items) != 1 { return false }
+			if len(items) != 1 do return false
 			if base.ascii_equal_fold(it.tok.text, "all") { set = { .All } }
 		case "start":
-			if .Start in set { return false }
+			if .Start in set do return false
 			set += {.Start}
 		case "end":
-			if .End in set { return false }
+			if .End in set do return false
 			set += {.End}
 		case: return false
 		}
@@ -89,17 +86,17 @@ parse_skip_spaces :: proc(vs: []css.Value, dst: ^Skip_Spaces) -> bool {
 parse_underline_position :: proc(vs: []css.Value, dst: ^Text_Underline_Position) -> bool {
 	pos: Text_Underline_Position
 	items := split_items(vs)
-	if len(items) == 0 || len(items) > 2 { return false }
+	if len(items) == 0 || len(items) > 2 do return false
 
 	for it in items {
-		if !tok_is(it, .Ident) { return false }
+		if !tok_is(it, .Ident) do return false
 		switch base.ascii_lower(it.tok.text) {
-		case "auto": if len(items) != 1 { return false }
+		case "auto": if len(items) != 1 do return false
 		case "from-font", "under":
-			if pos.place != .Auto { return false }
+			if pos.place != .Auto do return false
 			pos.place = base.ascii_equal_fold(it.tok.text, "under") ? .Under: .From_Font
 		case "left", "right":
-			if pos.side != .Auto { return false }
+			if pos.side != .Auto do return false
 			pos.side = base.ascii_equal_fold(it.tok.text, "left") ? .Left: .Right
 		case: return false
 		}
@@ -117,18 +114,18 @@ parse_emphasis_style :: proc(cx: ^Cx, vs: []css.Value, dst: ^Text_Emphasis_Style
 		dst^ = {shape = .String, text = (strings.clone(items[0].tok.text, cx.alloc) or_else "")}
 		return true
 	}
-	if len(items) == 0 || len(items) > 2 { return false }
+	if len(items) == 0 || len(items) > 2 do return false
 	filled := false
 
 	for it in items {
-		if !tok_is(it, .Ident) { return false }
+		if !tok_is(it, .Ident) do return false
 		switch base.ascii_lower(it.tok.text) {
 		case "none":
-			if len(items) != 1 { return false }
+			if len(items) != 1 do return false
 			dst^ = {}
 			return true
 		case "filled", "open":
-			if filled || st.open { return false }
+			if filled || st.open do return false
 			if base.ascii_equal_fold(it.tok.text, "open") { st.open = true } else { filled = true }
 		case:
 			shape: Emphasis_Shape
@@ -140,7 +137,7 @@ parse_emphasis_style :: proc(cx: ^Cx, vs: []css.Value, dst: ^Text_Emphasis_Style
 			case "sesame": shape = .Sesame
 			case: return false
 			}
-			if st.shape != .None { return false }
+			if st.shape != .None do return false
 			st.shape = shape
 		}
 	}
@@ -159,22 +156,22 @@ parse_emphasis_position :: proc(vs: []css.Value, dst: ^Text_Emphasis_Position) -
 		return true
 	}
 	items := split_items(vs)
-	if len(items) == 0 || len(items) > 2 { return false }
+	if len(items) == 0 || len(items) > 2 do return false
 
 	for it in items {
-		if !tok_is(it, .Ident) { return false }
+		if !tok_is(it, .Ident) do return false
 		switch base.ascii_lower(it.tok.text) {
 		case "over", "under":
-			if over_under { return false }
+			if over_under do return false
 			over_under, pos.under = true, base.ascii_equal_fold(it.tok.text, "under")
 		case "left", "right":
-			if side { return false }
+			if side do return false
 			side, pos.left = true, base.ascii_equal_fold(it.tok.text, "left")
 		case: return false
 		}
 	}
 
-	if !over_under { return false }
+	if !over_under do return false
 	dst^ = pos
 	return true
 }
@@ -185,7 +182,7 @@ parse_emphasis_skip :: proc(vs: []css.Value, dst: ^Emphasis_Skips) -> bool {
 	items := split_items(vs)
 
 	for it in items {
-		if !tok_is(it, .Ident) { return false }
+		if !tok_is(it, .Ident) do return false
 		one: Emphasis_Skip
 		switch base.ascii_lower(it.tok.text) {
 		case "spaces": one = .Spaces
@@ -194,7 +191,7 @@ parse_emphasis_skip :: proc(vs: []css.Value, dst: ^Emphasis_Skips) -> bool {
 		case "narrow": one = .Narrow
 		case: return false
 		}
-		if one in set { return false }
+		if one in set do return false
 		set += {one}
 	}
 
@@ -206,18 +203,18 @@ parse_emphasis_skip :: proc(vs: []css.Value, dst: ^Emphasis_Skips) -> bool {
 @(private = "file")
 parse_inset :: proc(cx: ^Cx, vs: []css.Value, dst: ^[2]Length) -> bool {
 	if id, ok := ident_raw(vs); ok {
-		if !base.ascii_equal_fold(id, "auto") { return false }
+		if !base.ascii_equal_fold(id, "auto") do return false
 		dst^ = {auto_length, auto_length}
 		return true
 	}
 	items := split_items(vs)
-	if len(items) == 0 || len(items) > 2 { return false }
+	if len(items) == 0 || len(items) > 2 do return false
 	a, ok := parse_length(cx, items[:1], {.Percent, .Negative})
-	if !ok { return false }
+	if !ok do return false
 	b := a
 	if len(items) == 2 {
 		b, ok = parse_length(cx, items[1:], {.Percent, .Negative})
-		if !ok { return false }
+		if !ok do return false
 	}
 	dst^ = {a, b}
 	return true
@@ -242,7 +239,7 @@ apply_text_decor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			return known
 		}
 		l, ok := parse_length(cx, vs, {})
-		if !ok || l.kind != .Px { return false }
+		if !ok || l.kind != .Px do return false
 		c.text_stroke_width = l.v
 		return true
 	}
@@ -251,8 +248,8 @@ apply_text_decor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 
 // The longhand of `text-emphasis` an item of it belongs to: a style's keyword or string, else a color. And `-webkit-text-stroke`'s.
 is_emphasis_style_item :: proc(it: css.Value) -> bool {
-	if tok_is(it, .String) { return true }
-	if !tok_is(it, .Ident) { return false }
+	if tok_is(it, .String) do return true
+	if !tok_is(it, .Ident) do return false
 	switch base.ascii_lower(it.tok.text) {
 	case "none", "filled", "open", "dot", "circle", "double-circle", "triangle", "sesame": return true
 	}
@@ -300,7 +297,7 @@ is_spacer :: proc(r: rune) -> bool {
 text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> string {
 	items := split_items(css.trim_values(vs))
 	has :: proc(items: []css.Value, word: string) -> bool {
-		for it in items { if tok_is(it, .Ident) && base.ascii_equal_fold(it.tok.text, word) { return true } }
+		for it in items { if tok_is(it, .Ident) && base.ascii_equal_fold(it.tok.text, word) do return true }
 
 		return false
 	}
@@ -309,7 +306,7 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 		b := strings.builder_make(0, alloc)
 
 		for w in words {
-			if !has(items, w) { continue }
+			if !has(items, w) do continue
 			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 			strings.builder_write_string(&b, w)
 		}
@@ -327,7 +324,7 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 		if len(items) >= 1 && !has(items, "auto") { return join(items, { "over", "under", "left" }, alloc) }
 	case .Text_Decoration_Inset:
 		// (a zero is a length; two the same are one)
-		if len(items) == 0 || len(items) > 2 { return "" }
+		if len(items) == 0 || len(items) > 2 do return ""
 		texts: [2]string
 
 		for _, i in items {

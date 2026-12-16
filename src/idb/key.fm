@@ -1,11 +1,9 @@
 #module idb
 
 #import "std:math"
-utf16 :: #import "std:text/unicode"
 #import "std:text/utf8"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Keys (IndexedDB "key"): number, date, string, binary, array, in that order of types. A key travels and is stored as
 // bytes that sort, compared as bytes, exactly as the specification orders keys. An encoded key can be the start of
@@ -49,13 +47,13 @@ put_double :: proc(b: ^Key_Builder, tag: byte, v: f64) {
 
 // False for NaN (not a key).
 key_put_number :: proc(b: ^Key_Builder, v: f64) -> bool {
-	if math.is_nan(v) { return false }
+	if math.is_nan(v) do return false
 	put_double(b, KEY_NUMBER, v)
 	return true
 }
 
 key_put_date :: proc(b: ^Key_Builder, v: f64) -> bool {
-	if math.is_nan(v) { return false }
+	if math.is_nan(v) do return false
 	put_double(b, KEY_DATE, v)
 	return true
 }
@@ -110,26 +108,26 @@ key_end_array :: proc(b: ^Key_Builder) { collections.append(&b.data, 0) }
 // The length of the key starting at data[0], or 0 when it is not a well-formed key (nesting `depth` deep).
 @(private)
 key_extent :: proc(data: []byte, depth: int) -> int {
-	if len(data) == 0 || depth > MAX_KEY_DEPTH { return 0 }
+	if len(data) == 0 || depth > MAX_KEY_DEPTH do return 0
 	switch data[0] {
 	case KEY_NUMBER, KEY_DATE:
-		if len(data) < 9 { return 0 }
+		if len(data) < 9 do return 0
 		u: u64
 
 		for i in 1..=8 { u = u << 8 | u64(data[i]) }
 
 		u = (u ~ (1 << 63)) if u >> 63 != 0 else ~u
-		if math.is_nan(transmute(f64) u) { return 0 }
+		if math.is_nan(transmute(f64) u) do return 0
 		return 9
 	case KEY_STRING:
 		i := 1
 
 		for {
-			if i + 1 >= len(data) { return 0 }
+			if i + 1 >= len(data) do return 0
 			a, c := data[i], data[i + 1]
-			if a == 0 && c == 0 { return i + 2 }
+			if a == 0 && c == 0 do return i + 2
 			if a == 0xFF && c == 0xFF {
-				if i + 2 >= len(data) || (data[i + 2] != 1 && data[i + 2] != 2) { return 0 }
+				if i + 2 >= len(data) || (data[i + 2] != 1 && data[i + 2] != 2) do return 0
 				i += 3
 			} else if a == 0 && c == 0 {
 				return 0
@@ -141,7 +139,7 @@ key_extent :: proc(data: []byte, depth: int) -> int {
 		i := 1
 
 		for {
-			if i >= len(data) { return 0 }
+			if i >= len(data) do return 0
 			if data[i] == 0 {
 				if i + 1 < len(data) && data[i + 1] == 0xFF { i += 2; continue }
 				return i + 1
@@ -152,10 +150,10 @@ key_extent :: proc(data: []byte, depth: int) -> int {
 		i := 1
 
 		for {
-			if i >= len(data) { return 0 }
-			if data[i] == 0 { return i + 1 }
+			if i >= len(data) do return 0
+			if data[i] == 0 do return i + 1
 			n := key_extent(data[i:], depth + 1)
-			if n == 0 { return 0 }
+			if n == 0 do return 0
 			i += n
 		}
 	}
@@ -167,7 +165,7 @@ key_valid :: proc(data: []byte) -> bool { return len(data) > 0 && key_extent(dat
 
 // The number of a key that is a number (the key generator follows these), false for any other key.
 key_number :: proc(data: []byte) -> (v: f64, ok: bool) {
-	if len(data) != 9 || data[0] != KEY_NUMBER { return 0, false }
+	if len(data) != 9 || data[0] != KEY_NUMBER do return 0, false
 	u: u64
 
 	for i in 1..=8 { u = u << 8 | u64(data[i]) }
@@ -197,7 +195,7 @@ Key :: struct {
 }
 
 key_decode :: proc(data: []byte, allocator: Allocator = context.allocator) -> (k: Key, ok: bool) {
-	if !key_valid(data) { return {}, false }
+	if !key_valid(data) do return {}, false
 	k, _ = decode_one(data, allocator)
 	return k, true
 }
@@ -207,20 +205,20 @@ bytes_compare :: proc "contextless" (a, b: []u8) -> int {
 	n := min(len(a), len(b))
 
 	for i in 0..<n {
-		if a[i] != b[i] { return a[i] < b[i] ? - 1: 1 }
+		if a[i] != b[i] do return a[i] < b[i] ? - 1: 1
 	}
 
-	if len(a) < len(b) { return -1 }
-	if len(a) > len(b) { return 1 }
+	if len(a) < len(b) do return -1
+	if len(a) > len(b) do return 1
 	return 0
 }
 
 @(private)
 bytes_equal :: proc "contextless" (a, b: []u8) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
 	for i in 0..<len(a) {
-		if a[i] != b[i] { return false }
+		if a[i] != b[i] do return false
 	}
 
 	return true
@@ -228,7 +226,7 @@ bytes_equal :: proc "contextless" (a, b: []u8) -> bool {
 
 @(private)
 bytes_has_prefix :: proc "contextless" (a, prefix: []u8) -> bool {
-	if len(a) < len(prefix) { return false }
+	if len(a) < len(prefix) do return false
 	return bytes_equal(a[:len(prefix)], prefix)
 }
 
@@ -252,7 +250,7 @@ decode_one :: proc(data: []byte, allocator: Allocator) -> (k: Key, n: int) {
 		for i + 1 < n {
 			a, c := data[i], data[i + 1]
 			if a == 0xFF && c == 0xFF { collections.append(&out, 0xFFFE if data[i + 2] == 1 else 0xFFFF); i += 3; continue }
-			if a == 0 && c == 0 { break }
+			if a == 0 && c == 0 do break
 			collections.append(&out, (u16(a) << 8 | u16(c)) - 1)
 			i += 2
 		}
@@ -321,8 +319,8 @@ key_compare :: proc(a, b: Key) -> int {
 	if a.kind != b.kind { return -1 if int(a.kind) < int(b.kind) else 1 }
 	switch a.kind {
 	case .Number, .Date:
-		if a.num < b.num { return -1 }
-		if a.num > b.num { return 1 }
+		if a.num < b.num do return -1
+		if a.num > b.num do return 1
 		return 0
 	case .String:
 		n := min(len(a.units), len(b.units))
@@ -331,7 +329,7 @@ key_compare :: proc(a, b: Key) -> int {
 			if a.units[i] != b.units[i] { return -1 if a.units[i] < b.units[i] else 1 }
 		}
 
-		if len(a.units) == len(b.units) { return 0 }
+		if len(a.units) == len(b.units) do return 0
 		return -1 if len(a.units) < len(b.units) else 1
 	case .Binary:
 		n := min(len(a.data), len(b.data))
@@ -340,7 +338,7 @@ key_compare :: proc(a, b: Key) -> int {
 			if a.data[i] != b.data[i] { return -1 if a.data[i] < b.data[i] else 1 }
 		}
 
-		if len(a.data) == len(b.data) { return 0 }
+		if len(a.data) == len(b.data) do return 0
 		return -1 if len(a.data) < len(b.data) else 1
 	case .Array:
 		n := min(len(a.items), len(b.items))
@@ -349,7 +347,7 @@ key_compare :: proc(a, b: Key) -> int {
 			if c := key_compare(a.items[i], b.items[i]); c != 0 { return c }
 		}
 
-		if len(a.items) == len(b.items) { return 0 }
+		if len(a.items) == len(b.items) do return 0
 		return -1 if len(a.items) < len(b.items) else 1
 	}
 	return 0

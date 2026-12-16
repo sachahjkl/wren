@@ -1,6 +1,5 @@
 #module frontend
 
-#import "base:runtime"
 #import "../numconv"
 #import "std:collections"
 #import "std:memory"
@@ -89,7 +88,7 @@ add_closure_variables :: proc(at: ^Atom_Table, fd: ^Func_Def, p: ^Eval_Parent) {
 	} else {
 		for k in 0..<var_count {
 			vd := &p.vardefs[p.arg_count + k]
-			if vd.scope_level != 0 { continue }
+			if vd.scope_level != 0 do continue
 			tmp := Var_Def {var_name = intern(at, vd.name), var_kind = vd.var_kind}
 			if is_var_in_arg_scope(&tmp) { local_cv(at, fd, vd, k) }
 		}
@@ -104,10 +103,10 @@ add_closure_variables :: proc(at: ^Atom_Table, fd: ^Func_Def, p: ^Eval_Parent) {
 @(private = "file")
 encode_import_types :: proc(at: ^Atom_Table, m: ^Module_Def, allocator: Allocator) {
 	for &rme in collections.to_slice(&m.req_module_entries) {
-		if rme.attributes == nil { continue }
+		if rme.attributes == nil do continue
 
 		for k, i in collections.to_slice(&rme.attributes.keys) {
-			if string_to_utf8(atom_to_string(at, k), allocator) != "type" { continue }
+			if string_to_utf8(atom_to_string(at, k), allocator) != "type" do continue
 			name := string_to_utf8(atom_to_string(at, rme.module_name), allocator)
 			ty   := string_to_utf8(rme.attributes.values.data[i], allocator)
 			buf  := (memory.make_slice(u8, len(name) + 1 + len(ty), allocator) or_else nil)
@@ -234,13 +233,13 @@ compile_program :: proc(src: string, kind: Program_Kind, allocator: Allocator, o
 		if !s.has_error {
 			err = make_error("SyntaxError", Source_Pos {line = u32(s.token.line_num), col = u32(s.token.col_num)})
 		}
-		return Compile_Result {atoms = at, err = err}
+		return Compile_Result {atoms = at, .err}
 	}
 	if m != nil {
 		m.has_tla = fd.has_await
 	}
 
-	ps := Pass_State {atoms = at, allocator = allocator, stack = s.stack}
+	ps := Pass_State {atoms = at, .allocator, stack = s.stack}
 	b  := js_create_function(&ps, fd)
 	if b == nil {
 		msg := ps.error != "" ?ps.error: "SyntaxError"
@@ -250,7 +249,7 @@ compile_program :: proc(src: string, kind: Program_Kind, allocator: Allocator, o
 		m.func_obj = b
 		if opts.only_type_attribute {
 			for &rme in collections.to_slice(&m.req_module_entries) {
-				if rme.attributes == nil { continue }
+				if rme.attributes == nil do continue
 
 				for k in collections.to_slice(&rme.attributes.keys) {
 					key := string_to_utf8(atom_to_string(at, k), allocator)
@@ -280,11 +279,11 @@ write_object_of :: proc(res: Compile_Result, allocator: Allocator) -> []u8 {
 
 // number_to_js_string is Number::toString(x) in base 10.
 number_to_js_string :: proc(d: f64) -> string {
-	if d != d { return "NaN" }
-	if d > max(f64) { return "Infinity" }
-	if d < -max(f64) { return "-Infinity" }
+	if d != d do return "NaN"
+	if d > max(f64) do return "Infinity"
+	if d < -max(f64) do return "-Infinity"
 	buf: [numconv.MAX_STR_LEN]u8
-	n   := numconv.f64_to_shortest(buf[:], d)
+	n   := numconv.f64_to_shortest(buf, d)
 	out := (memory.make_slice(u8, n, context.allocator) or_else nil)
 	copy(out, buf[:n])
 	return string(out)
@@ -298,11 +297,11 @@ bigint_to_decimal :: proc(v: Big_Int, allocator: Allocator) -> string {
 
 	for n > 0 && limbs[n - 1] == 0 { n -= 1 }
 
-	if n == 0 { return "0" }
+	if n == 0 do return "0"
 	digits := collections.array_make(u8, int(n * 10), allocator)
 
 	for n > 0 {
-		rem: u64 = 0
+		rem: u64
 
 		for i := n - 1; i >= 0; i -= 1 {
 			cur     := (rem << 32) | u64(limbs[i])
@@ -313,7 +312,7 @@ bigint_to_decimal :: proc(v: Big_Int, allocator: Allocator) -> string {
 		for n > 0 && limbs[n - 1] == 0 { n -= 1 }
 
 		for k in 0..<9 {
-			if n == 0 && rem == 0 && k > 0 { break }
+			if n == 0 && rem == 0 && k > 0 do break
 			collections.append(&digits, u8('0' + rem % 10))
 			rem /= 10
 		}

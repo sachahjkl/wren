@@ -39,7 +39,7 @@ journal_cells_destroy :: proc(c: ^Journal_Cells) {
 
 @(private = "file")
 journal_contains :: proc(text, query: string) -> bool {
-	if text == "" { return false }
+	if text == "" do return false
 	// A rare match can visit a million requests. Release each folded field before the next.
 	folded := strings.to_lower(text, context.allocator) or_else ""
 	defer memory.free(folded, context.allocator)
@@ -61,12 +61,12 @@ journal_work :: proc(data: rawptr) {
 
 	for k := n - 1; k >= 0; k -= 1 {
 		e := blocker.journal_get(j, k)
-		if job.outcome > 0 && int(e.outcome) + 1 != job.outcome { continue }
-		if job.resource > 0 && int(e.type) + 1 != job.resource { continue }
+		if job.outcome > 0 && int(e.outcome) + 1 != job.outcome do continue
+		if job.resource > 0 && int(e.type) + 1 != job.resource do continue
 		if q != "" && !journal_contains(e.url, q) && !journal_contains(e.rule, q) && !journal_contains(e.doc, q) { continue }
 		collections.append(&indices, k)
 		bytes += len(e.rule)
-		if indices.count == limit { break }
+		if indices.count == limit do break
 	}
 
 	// Trame takes chronological input. Keep the extra cells in display order.
@@ -119,7 +119,7 @@ journal_done :: proc(data: rawptr) {
 	job := (^Journal_Job)(data)
 	defer journal_discard(data)
 	d := &job.app.dash
-	if d.log_job != job { return }
+	if d.log_job != job do return
 	d.log_history, job.history = job.history, {}
 	if ui.log_publish(&d.log_view, &job.snapshot) {
 		journal_cells_destroy(&d.log_cells)
@@ -138,12 +138,12 @@ log_model :: proc(app: ^App, query: string) {
 		d.log_resource, d.log_result = d.log_type, d.log_outcome
 		v.filter.generation         += 1
 	}
-	if d.log_job != nil { return }
+	if d.log_job != nil do return
 	transfer := !d.log_pause && j.version != d.log_history.version
 	if !d.log_reset && !transfer && v.data.generation == v.filter.generation { return }
 	job := memory.new(Journal_Job, context.allocator) or_else nil
 	job^ = {
-		app = app, reset = d.log_reset, history = d.log_history,
+		.app, reset = d.log_reset, history = d.log_history,
 		query = strings.clone(query, context.allocator) or_else "",
 		outcome = d.log_outcome, resource = d.log_type,
 		generation = v.filter.generation, revision = v.data.revision + 1,

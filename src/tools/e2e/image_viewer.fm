@@ -9,10 +9,9 @@
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 fmt :: #import "std:format"
 
-@(private = "file") VIEWER_SIZE :: [2]int {600, 500}
+@(private = "file") VIEWER_SIZE :: [600, 500]
 @(private = "file") VIEWER_DPI :: 192 // twice 96: the view (CSS px) is narrower than the image
 @(private = "file") IMAGE_PATH :: "/site/images/effects-photo.png"
 @(private = "file") NATURAL :: [2]f64 {320, 200}

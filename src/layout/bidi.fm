@@ -6,7 +6,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Bidirectional text (UAX #9 through Text_Api.bidi; CSS Writing Modes 4 §2): the embedding level of every character of
 // an inline formatting context, then, line by line, the visual order of its fragments (L2).
@@ -49,7 +48,7 @@ has_rtl :: proc(text: string) -> bool {
 		}
 		b := text[i]
 		i += 1
-		if b < 0xD6 || b & 0xC0 == 0x80 { continue }
+		if b < 0xD6 || b & 0xC0 == 0x80 do continue
 		r, _ := utf8.decode_rune_in_string(text[i - 1:])
 		switch {
 		case r >= 0x0590 && r <= 0x08FF, r >= 0xFB1D && r <= 0xFDFF, r >= 0xFE70 && r <= 0xFEFF, r >= 0x10800 && r <= 0x10FFF,
@@ -66,7 +65,7 @@ has_rtl :: proc(text: string) -> bool {
 needs_dictionary :: proc(text: string) -> bool {
 	for i := 0; i < len(text); i += 1 {
 		b := text[i]
-		if b != 0xE0 && b != 0xE1 && b != 0xEA { continue }
+		if b != 0xE0 && b != 0xE1 && b != 0xEA do continue
 		r, _ := utf8.decode_rune_in_string(text[i:])
 		switch {
 		case r >= 0x0E00 && r <= 0x0EFF, r >= 0x1000 && r <= 0x109F, r >= 0x1780 && r <= 0x17FF, r >= 0x1A20 && r <= 0x1AAF,
@@ -106,9 +105,9 @@ close_controls :: proc(cs: ^style.Computed) -> string {
 // The levels of the context rooted at `bi` (temp allocator), or nil when it is all left to right.
 @(private)
 bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
-	if c.text.bidi == nil { return nil }
+	if c.text.bidi == nil do return nil
 	b := &c.l.boxes.data[bi]
-	if b.cs == nil { return nil }
+	if b.cs == nil do return nil
 	root_rtl := b.cs.direction == .Rtl
 	needed   := root_rtl
 	if !needed {
@@ -118,14 +117,14 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 			case .Text: if has_rtl(it.text) { needed = true }
 			case .Open: if ib := &c.l.boxes.data[it.box]; ib.cs != nil && (ib.cs.direction == .Rtl || ib.cs.unicode_bidi == .Bidi_Override || ib.cs.unicode_bidi == .Isolate_Override) { needed = true }
 			}
-			if needed { break }
+			if needed do break
 		}
 	}
-	if !needed { return nil }
+	if !needed do return nil
 	n         := int(b.items[1] - b.items[0])
 	p         := (memory.new(Bidi_Para, context.temp_allocator) or_else nil)
 	p.item0    = b.items[0]
-	p.item_off = (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
+	p.item_off = (memory.make_slice(i32, n, context.temp_allocator) or_else nil)
 	sb        := strings.builder_make(0, context.temp_allocator)
 
 	for i in b.items[0]..<b.items[1] {
@@ -179,9 +178,9 @@ bidi_reorder_line :: proc(lb: ^Line_Builder) {
 	}
 
 	n := idx.count
-	if n < 2 { return }
-	levels := (memory.make_slice(u8, int(n), context.temp_allocator) or_else nil)
-	slot   := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+	if n < 2 do return
+	levels := (memory.make_slice(u8, n, context.temp_allocator) or_else nil)
+	slot   := (memory.make_slice(f32, n, context.temp_allocator) or_else nil)
 
 	for k in 0..<n {
 		f := &lb.frags.data[idx.data[k]]
@@ -202,7 +201,7 @@ bidi_reorder_line :: proc(lb: ^Line_Builder) {
 	}
 
 	// L2: reverse every maximal run at or above each level, from the highest down to the lowest odd one
-	order := (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)
+	order := (memory.make_slice(int, n, context.temp_allocator) or_else nil)
 
 	for k in 0..<n { order[k] = k }
 
@@ -213,7 +212,7 @@ bidi_reorder_line :: proc(lb: ^Line_Builder) {
 		if l & 1 == 1 { lo = min(lo, l) }
 	}
 
-	if lo == 255 { return }
+	if lo == 255 do return
 
 	for lvl := int(hi); lvl >= int(lo); lvl -= 1 {
 		i := 0

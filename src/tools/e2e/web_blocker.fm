@@ -25,8 +25,6 @@ config :: #import "trame:config"
 #import "wb:testenv"
 #import "std:collections"
 #import "std:memory"
-#import "base:target"
-#import "base:intrinsics"
 win :: #import "std:sys/windows"
 
 @(private = "file") kernel32_blocker :: #foreign "system:Kernel32.lib"
@@ -143,7 +141,7 @@ open_doc :: proc(w: ^Setup, address: string) -> ^Doc {
 }
 
 @(private = "file")
-document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+document_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	d    := (^Doc)(user)
 	keep := base.process_context().temp_allocator
 	#partial switch ev.kind {
@@ -186,8 +184,8 @@ doc_of_text :: proc(w: ^Setup, text: string) -> ^Doc {
 // Failed, or parsed and every script ran.
 @(private = "file")
 is_loaded :: proc(d: ^Doc) -> bool {
-	if d.failed != "" { return true }
-	if d.page == nil || !d.parsed { return false }
+	if d.failed != "" do return true
+	if d.page == nil || !d.parsed do return false
 	s := d.page.scripts
 	return s == nil || page.document_ready_state(d.page) == .Complete
 }
@@ -204,7 +202,7 @@ by_id :: proc(d: ^dom.Document, id: string) -> base.Handle {
 
 @(private = "file")
 log_text :: proc(d: ^Doc) -> string {
-	if d.page == nil { return "" }
+	if d.page == nil do return ""
 	h := by_id(d.page.doc, "log")
 	return h == base.NIL_HANDLE ?"": dom.text_content(d.page.doc, h)
 }
@@ -537,7 +535,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	testing.expect(t, (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error {
 				w := tkbase.utf8_to_wstring(_p, context.temp_allocator)
 				h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
-				if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
+				if h == win.INVALID_HANDLE_VALUE do return .IO_Error
 				defer win.CloseHandle(h)
 				to_ft :: proc(ns: i64) -> win.FILETIME {
 					ticks := u64(ns / 100) + 116444736000000000
@@ -559,7 +557,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 
 	quick := doc_of_text(&w, SOME_DOCUMENT)
 	defer close_doc(quick)
-	if !wait_until(t, "a document of text", quick, is_loaded) { return }
+	if !wait_until(t, "a document of text", quick, is_loaded) do return
 	state, why := page.first_paint_state(quick.page)
 	testing.expectf(t, state == .Ready && world.loader.hold, "a document that needs no network can be painted while the engine loads ({} {})", int(state), why)
 	ads := open_doc(&w, ADS)

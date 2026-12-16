@@ -39,7 +39,7 @@ find_app_makes :: proc(root, dir: string, allocator: Allocator = context.allocat
 @(private = "file")
 scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use), allocator: Allocator = context.allocator) {
 	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 
 	for e in entries {
@@ -48,9 +48,8 @@ scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use
 			if !strings.has_prefix(e.name, ".") { scan_app_makes(root, path, found, allocator) }
 			continue
 		}
-		if !strings.has_suffix(e.name, ".fm") { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !strings.has_suffix(e.name, ".fm") do continue
+		data  := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		text  := string(data)
 		rules := app_make_rules
 		n     := 0
@@ -58,7 +57,7 @@ scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use
 		for line in strings.lines_iterator(&text) {
 			n    += 1
 			name := allocates_app_or_tab(line)
-			if name == "" { continue }
+			if name == "" do continue
 			owned := false
 
 			for r in rules { if r.type == name && r.owner == path { owned = true } }
@@ -80,7 +79,7 @@ allocates_app_or_tab :: proc(line: string) -> string {
 		i += 1
 		switch c {
 		case '/':
-			if i < len(line) && line[i] == '/' { return "" }
+			if i < len(line) && line[i] == '/' do return ""
 		case '"', '\'', '`':
 			for i < len(line) && line[i] != c {
 				i += line[i] == '\\' && c != '`' ?2: 1
@@ -88,14 +87,14 @@ allocates_app_or_tab :: proc(line: string) -> string {
 
 			i += 1
 		case 'n':
-			if i >= 2 && in_name(line[i - 2]) { continue } // (renew(, x.new(: not the builtin)
+			if i >= 2 && in_name(line[i - 2]) do continue // (renew(, x.new(: not the builtin)
 			rest := line[i - 1:]
-			if !strings.has_prefix(rest, "new(") { continue }
+			if !strings.has_prefix(rest, "new(") do continue
 			arg := strings.trim_left_space(rest[len("new("):])
 			arg  = strings.trim_prefix(arg, "browser.")
 
 			for r in rules {
-				if !strings.has_prefix(arg, r.type) { continue }
+				if !strings.has_prefix(arg, r.type) do continue
 				after := arg[len(r.type):]
 				if len(after) == 0 || after[0] == ')' || after[0] == ',' || after[0] == ' ' { return r.type }
 			}
@@ -107,7 +106,7 @@ allocates_app_or_tab :: proc(line: string) -> string {
 
 lint_app_make :: proc(log: string = "") -> bool {
 	uses := find_app_makes(repo_root_dir(), APP_MAKE_DIR, context.temp_allocator)
-	if len(uses) == 0 { return true }
+	if len(uses) == 0 do return true
 	rules := app_make_rules
 	out   := strings.builder_make(0, context.temp_allocator)
 

@@ -1,7 +1,6 @@
 #module fuzz
 
 #import "wb:url"
-#import "std:os"
 
 // A base with every component set: a relative input can replace each of them.
 URL_BASE :: "https://user:pass@example.org:8080/a/b/c?q=1#f"

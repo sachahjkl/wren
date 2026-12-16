@@ -16,7 +16,6 @@
 // Direct3D) and memory a foreign context allocates on the heap directly. src\tools\endurance watches the process's
 // private bytes and handles for those. Reads of freed memory: poison.odin.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 @(require) #import "std:slice"
@@ -84,7 +83,7 @@ process_context :: #force_inline proc "contextless" () -> Context {
 
 // Sets the process's log, once, before it is read: a second call while one is set is ignored.
 process_logger_set :: proc "contextless" (logger: Logger) {
-	if process_logger_on.load() { return }
+	if process_logger_on.load() do return
 	process_logger_value = logger
 	process_logger_on.store(true, .Release)
 }
@@ -96,7 +95,7 @@ process_logger_clear :: proc "contextless" () {
 
 // The process's log, and whether one is set.
 process_logger :: proc "contextless" () -> (Logger, bool) {
-	if !process_logger_on.load(.Acquire) { return {}, false }
+	if !process_logger_on.load(.Acquire) do return {}, false
 	return process_logger_value, true
 }
 
@@ -314,7 +313,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		if err == .None && r != nil { add(t, raw_data(r), size, loc, permanent, stack) }
 		return r, err
 	case .Free:
-		if old_memory == nil { return nil, .None }
+		if old_memory == nil do return nil, .None
 		if e, ok := collections.get(&t.live, old_memory); ok {
 			remove(t, old_memory, e)
 			collections.set(&t.freed, old_memory, {})
@@ -337,7 +336,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		}
 		cb     := transmute(memory.Allocator_Proc) heap.procedure
 		r, err := cb(heap.data, mode, size, alignment, old_memory, old_size, loc)
-		if err != .None { return r, err }
+		if err != .None do return r, err
 		if known {
 			remove(t, old_memory, e)
 			permanent = e.permanent
@@ -353,7 +352,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 @(private)
 add :: proc(t: ^Tracker, p: rawptr, size: int, loc: Source_Place, permanent: bool, stack: Stack) {
 	collections.remove(&t.freed, p)
-	collections.set(&t.live, p, Entry {size = size, loc = loc, permanent = permanent, stack = stack})
+	collections.set(&t.live, p, Entry {.size, .loc, .permanent, .stack})
 	t.stats.total_allocs += 1
 	if permanent {
 		t.stats.permanent_bytes += i64(size); t.stats.permanent_blocks += 1
@@ -389,7 +388,7 @@ want_stacks :: proc "contextless" () -> bool {
 @(private)
 write_stack :: proc(b: ^strings.Builder, stack: Stack) {
 	for addr in stack {
-		if addr == 0 { break }
+		if addr == 0 do break
 		fmt.write(b, "    0x{:x}\n", u64(addr))
 	}
 }

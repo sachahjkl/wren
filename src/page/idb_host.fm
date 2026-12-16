@@ -31,7 +31,6 @@ time :: #import "std:temporal"
 #import "wb:idb"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The idle-unload sweep runs at half idb's idle_unload_ms, held between these.
 IDB_SWEEP_MIN_MS :: 1000
@@ -105,7 +104,7 @@ idb_now_ms :: proc() -> f64 { return f64(i64(time.monotonic_now())) / 1e6 }
 @(private)
 idb_host_of :: proc(p: ^Page) -> ^Idb_Host {
 	sm := p.web.embedder.storage
-	if sm == nil || !sm.ready { return nil }
+	if sm == nil || !sm.ready do return nil
 	sync.mutex_lock(&sm.idb_mu)
 	defer sync.mutex_unlock(&sm.idb_mu)
 	if sm.idb == nil {
@@ -121,7 +120,7 @@ idb_host_of :: proc(p: ^Page) -> ^Idb_Host {
 // Called when the storage manager goes: the pages are closed already (their clients are gone).
 idb_host_destroy :: proc(sm: ^Storage_Manager) {
 	h := sm.idb
-	if h == nil { return }
+	if h == nil do return
 	if h.timer != base.NIL_HANDLE { host.clear_timer(sm.loop, h.timer) }
 	idb.manager_destroy(&h.m)
 	memory.free_ptr(h, base.process_allocator())
@@ -133,11 +132,11 @@ idb_host_destroy :: proc(sm: ^Storage_Manager) {
 @(private)
 idb_arm :: proc(h: ^Idb_Host) {
 	sm := h.sm
-	if sm.loop == nil || sm.dir == "" { return }
-	if intrinsics.atomic_exchange(&h.arm_posted, true) { return }
+	if sm.loop == nil || sm.dir == "" do return
+	if intrinsics.atomic_exchange(&h.arm_posted, true) do return
 	host.post(sm.loop, proc(data: rawptr) {
 			sm := (^Storage_Manager)(data)
-			if !sm.ready || sm.idb == nil { return }
+			if !sm.ready || sm.idb == nil do return
 			h := sm.idb
 			intrinsics.atomic_store(&h.arm_posted, false)
 			idb_arm_timer(h)
@@ -146,7 +145,7 @@ idb_arm :: proc(h: ^Idb_Host) {
 
 @(private)
 idb_arm_timer :: proc(h: ^Idb_Host) {
-	if h.timer != base.NIL_HANDLE { return }
+	if h.timer != base.NIL_HANDLE do return
 	interval := clamp(h.m.settings.idle_unload_ms / 2, IDB_SWEEP_MIN_MS, IDB_SWEEP_MAX_MS)
 	h.timer = host.set_timer(h.sm.loop, interval, 0, proc(data: rawptr) {
 			h      := (^Idb_Host)(data)
@@ -161,7 +160,7 @@ idb_page_of :: proc(p: ^Page) -> (^Idb_Page, Api_Error) {
 	if ip := p.web.idb; ip != nil && ip.client != nil { return ip, .None }
 	if !p.settings.idb.enabled || p.env.origin.opaque { return nil, Api_Error(WEB_ERR_SECURITY) }
 	h := idb_host_of(p)
-	if h == nil { return nil, Api_Error(WEB_ERR_SECURITY) }
+	if h == nil do return nil, Api_Error(WEB_ERR_SECURITY)
 	ip := p.web.idb
 	if ip == nil { ip = (memory.new(Idb_Page, context.allocator) or_else nil); p.web.idb = ip }
 	ip.page_id, ip.ui_loop, ip.worker = page_id(p), p.loop, p.worker
@@ -177,11 +176,11 @@ idb_page_of :: proc(p: ^Page) -> (^Idb_Page, Api_Error) {
 // The realm's client for a bucket ("": the origin's own), made when first used.
 @(private)
 idb_client_for :: proc(p: ^Page, ip: ^Idb_Page, bucket: string) -> ^idb.Client {
-	if bucket == "" { return ip.client }
-	if !bucket_exists(p.web.embedder.storage, ip.key, bucket) { return nil } // (deleted: its databases are gone)
+	if bucket == "" do return ip.client
+	if !bucket_exists(p.web.embedder.storage, ip.key, bucket) do return nil // (deleted: its databases are gone)
 	if c, ok := collections.map_get(&ip.buckets, bucket); ok { return c }
 	h := idb_host_of(p)
-	if h == nil { return nil }
+	if h == nil do return nil
 	if (ip.buckets.entries == nil) { ip.buckets = collections.map_make(string, ^idb.Client, 0, base.process_allocator()) }
 	c := idb.client_create(&h.m, bucket_key(ip.key, bucket), idb_wake, ip)
 	collections.map_set(&ip.buckets, (strings.clone(bucket, base.process_allocator()) or_else ""), c)
@@ -201,7 +200,7 @@ idb_clients :: proc(ip: ^Idb_Page) -> []^idb.Client {
 
 @(private)
 idb_has_events :: proc(ip: ^Idb_Page) -> bool {
-	for c in idb_clients(ip) { if idb.client_has_events(c) { return true } }
+	for c in idb_clients(ip) { if idb.client_has_events(c) do return true }
 
 	return false
 }
@@ -218,7 +217,7 @@ idb_wake :: proc(c: ^idb.Client) {
 	}
 	host.post(ip.ui_loop, proc(data: rawptr) {
 			p := page_by_id(u64(uintptr(data)))
-			if p == nil || p.web.idb == nil { return }
+			if p == nil || p.web.idb == nil do return
 			idb_post_delivery(p)
 		}, rawptr(uintptr(ip.page_id)))
 }
@@ -231,16 +230,16 @@ idb_worker_wake :: proc(p: ^Page) {
 @(private)
 idb_post_delivery :: proc(p: ^Page) {
 	ip := p.web.idb
-	if ip.deliver_posted { return }
+	if ip.deliver_posted do return
 	ip.deliver_posted = true
 	post_page_task(p, idb_deliver, nil)
 }
 
 @(private)
 idb_deliver :: proc(p: ^Page, _: rawptr) {
-	if p == nil || p.web == nil { return }
+	if p == nil || p.web == nil do return
 	ip := p.web.idb
-	if ip == nil { return }
+	if ip == nil do return
 	ip.deliver_posted = false
 	// The events are delivered one at a time, each followed by its microtask checkpoint (a handler may queue a promise that
 	// closes a connection...), but the events that are already waiting go in the same task of the loop, a bounded number or
@@ -255,7 +254,7 @@ idb_deliver :: proc(p: ^Page, _: rawptr) {
 
 		for c in idb_clients(p.web.idb) { if idb.client_has_events(c) { ev, ok = idb.client_pop(c); var_c = c; break } }
 
-		if !ok { return }
+		if !ok do return
 		w := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 		idb.w_u8(&w, u8(ev.kind))
 		idb.w_uv(&w, ev.req); idb.w_uv(&w, ev.conn); idb.w_uv(&w, ev.tx)
@@ -284,7 +283,7 @@ idb_cleanup :: proc(p: ^Page) {
 @(private)
 idb_page_closed :: proc(p: ^Page) {
 	ip := p.web.idb
-	if ip == nil { return }
+	if ip == nil do return
 	if ip.client != nil { idb.client_destroy(ip.client) }
 
 	for _me0 in ip.buckets.entries { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value; idb.client_destroy(c); memory.free_string(k, base.process_allocator()) }
@@ -298,7 +297,7 @@ idb_page_closed :: proc(p: ^Page) {
 
 // Site data: everything IndexedDB keeps for an origin (serialized origin, as storage_origin_key makes it) is removed.
 idb_clear_origin :: proc(sm: ^Storage_Manager, origin: string) {
-	if sm == nil || !sm.ready { return }
+	if sm == nil || !sm.ready do return
 	if sm.idb != nil {
 		idb.manager_clear_origin(&sm.idb.m, origin)
 	} else if sm.dir != "" {
@@ -316,10 +315,10 @@ idb_clear_origin :: proc(sm: ^Storage_Manager, origin: string) {
 @(private)
 idb_pick :: proc(a, b: ^idb.Client) -> ^idb.Client { return a if a != nil else b }
 
-Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
+api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 	p       := c.page
 	ip, err := idb_page_of(p)
-	if ip == nil { return nil, err }
+	if ip == nil do return nil, err
 	cl := ip.client
 	if op & IDB_OP_AGAIN != 0 { return collections.array_to_slice(&ip.last), .None }
 	r      := idb.Reader {data = args}
@@ -332,12 +331,12 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		version := idb.r_uv(&r)
 		has     := idb.r_u8(&r) != 0
 		bucket  := idb.r_str(&r) if r.pos < len(args) else ""
-		if r.bad { return nil, Api_Error(WEB_ERR_TYPE) }
+		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
 		if bc := idb_client_for(p, ip, bucket); bc != nil { idb.w_uv(&out, idb.open_database(bc, name, version, has)) } else { status = .Unknown; idb.w_uv(&out, 0) }
 	case IDB_OP_DELETE:
 		name   := idb.r_str(&r)
 		bucket := idb.r_str(&r) if r.pos < len(args) else ""
-		if r.bad { return nil, Api_Error(WEB_ERR_TYPE) }
+		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
 		if bc := idb_client_for(p, ip, bucket); bc != nil { idb.w_uv(&out, idb.delete_database(bc, name)) } else { status = .Unknown; idb.w_uv(&out, 0) }
 	case IDB_OP_LIST:
 		bucket := idb.r_str(&r) if r.pos < len(args) else ""
@@ -353,12 +352,12 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		mode   := idb.r_u8(&r)
 		strict := idb.r_u8(&r) != 0
 		n      := int(idb.r_uv(&r))
-		if r.bad || n > len(args) || mode > 1 { return nil, Api_Error(WEB_ERR_TYPE) }
-		scope := (memory.make_slice(u32, int(n), context.temp_allocator) or_else nil)
+		if r.bad || n > len(args) || mode > 1 do return nil, Api_Error(WEB_ERR_TYPE)
+		scope := (memory.make_slice(u32, n, context.temp_allocator) or_else nil)
 
 		for i in 0..<n { scope[i] = u32(idb.r_uv(&r)) }
 
-		if r.bad { return nil, Api_Error(WEB_ERR_TYPE) }
+		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
 		id, started, e := idb.begin_transaction(idb_pick(idb.conn_client(cl.m, conn), cl), conn, scope, idb.Tx_Mode(mode), strict)
 		status = e
 		idb.w_uv(&out, id)
@@ -372,7 +371,7 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		status = idb.tx_abort(idb_pick(idb.tx_client(cl.m, id), cl), id, e)
 	case IDB_OP_EXEC:
 		id := idb.r_uv(&r)
-		if r.bad { return nil, Api_Error(WEB_ERR_TYPE) }
+		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
 		payload := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 		status   = idb.tx_exec(idb_pick(idb.tx_client(cl.m, id), cl), id, args[r.pos:], &payload)
 		if status == .None { collections.append_slice(&out.data, collections.array_to_slice(&payload.data)) }
@@ -422,8 +421,8 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 			for n in names { idb.w_str(&out, n) }
 		case 2:
 			name := idb.r_str(&r)
-			if c, ok := collections.map_get(&ip.buckets, name); ok {
-				idb.client_destroy(c)
+			if client, ok := collections.map_get(&ip.buckets, name); ok {
+				idb.client_destroy(client)
 				deleted, _, _ := collections.remove_kv(&ip.buckets, name)
 				memory.free_string(deleted, base.process_allocator())
 			}
@@ -448,12 +447,12 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 
 // Whether IndexedDB has something in flight for the page (see idb.client_busy).
 idb_busy :: proc(p: ^Page) -> bool {
-	if p == nil || p.web == nil { return false }
+	if p == nil || p.web == nil do return false
 	ip := p.web.idb
-	if ip == nil || ip.client == nil { return false }
-	if ip.deliver_posted { return true }
+	if ip == nil || ip.client == nil do return false
+	if ip.deliver_posted do return true
 
-	for c in idb_clients(ip) { if idb.client_busy(c) { return true } }
+	for c in idb_clients(ip) { if idb.client_busy(c) do return true }
 
 	return false
 }

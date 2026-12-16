@@ -5,7 +5,6 @@
 // links against this engine instead of quickjs.c. The throwers take printf arguments: a C caller passes them as
 // wasm32 varargs (a pointer to the argument area, last parameter), which the exported versions below read.
 
-#import "base:runtime"
 js :: #import "wb:jsrt"
 #import "std:collections"
 
@@ -79,7 +78,7 @@ _cexport_value :: js.Value
 				prec = int(va_i32(&va))
 				i   += 2
 			}
-			if i >= len(fs) { break }
+			if i >= len(fs) do break
 			spec := fs[i]
 			i    += 1
 			switch spec {
@@ -104,7 +103,7 @@ _cexport_value :: js.Value
 					tmp[n] = digits[v & 15]
 					n     += 1
 					v    >>= 4
-					if v == 0 { break }
+					if v == 0 do break
 				}
 
 				for k := n - 1; k >= 0; k -= 1 { collections.append(&out, tmp[k]) }

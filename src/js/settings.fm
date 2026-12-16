@@ -8,7 +8,6 @@
 config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Settings :: struct {
 	enabled:        bool,
@@ -73,8 +72,8 @@ PREFS := [19]config.Def {
 }
 
 register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS[:])
-	config.register(p, JIT_PREFS[:])
+	config.register(p, PREFS)
+	config.register(p, JIT_PREFS)
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs, profile_dir: string = "") -> Settings {
@@ -169,11 +168,11 @@ host_matches :: proc(host, pattern: string) -> bool {
 enabled_for :: proc(s: ^Settings, host: string) -> bool {
 	h := base.ascii_lower(host)
 
-	for p in s.sites_disabled { if host_matches(h, p) { return false } }
+	for p in s.sites_disabled { if host_matches(h, p) do return false }
 
-	if s.enabled { return true }
+	if s.enabled do return true
 
-	for p in s.sites_enabled { if host_matches(h, p) { return true } }
+	for p in s.sites_enabled { if host_matches(h, p) do return true }
 
 	return false
 }

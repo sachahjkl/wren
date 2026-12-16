@@ -16,7 +16,6 @@
 // holds first, so that its own salts are sent. With an empty allow list and several passkeys of the site on the key,
 // the person chooses the account (pin.odin's choose question).
 
-#import "base:runtime"
 #import "std:sys/c"
 #import "std:strings"
 #import "std:sync"
@@ -120,7 +119,7 @@ fido2_once: sync.Once
 fido2_ok: bool
 
 @(private = "file")
-FIDO2_SONAMES :: [2]string {"libfido2.so.1", "libfido2.so"}
+FIDO2_SONAMES :: ["libfido2.so.1", "libfido2.so"]
 
 @(private = "file")
 fido2_load :: proc() {
@@ -130,10 +129,10 @@ fido2_load :: proc() {
 	for name in FIDO2_SONAMES {
 		c, _ := strings.clone_to_cstring(name, context.temp_allocator)
 		h     = posix.dlopen(c, flags)
-		if h != nil { break }
+		if h != nil do break
 	}
 
-	if h == nil { return }
+	if h == nil do return
 	l       := &fido2
 	l.handle = h
 	ok      := true
@@ -198,7 +197,7 @@ fido2_load :: proc() {
 	l.fido_assert_user_name   = transmute(proc "c" (a: rawptr, idx: c.size_t) -> cstring)(sym(h, "fido_assert_user_name", &ok))
 	l.fido_assert_user_display_name = transmute(proc "c" (a: rawptr, idx: c.size_t) -> cstring)(sym(h, "fido_assert_user_display_name", &ok))
 	l.fido_dev_get_assert = transmute(proc "c" (dev, a: rawptr, pin: cstring) -> c.int)(sym(h, "fido_dev_get_assert", &ok))
-	if !ok { return }
+	if !ok do return
 	l.fido_init(0)
 	fido2_ok = true
 }
@@ -224,12 +223,12 @@ FIDO2_PLATFORM := Platform {
 NO_PLATFORM_REASON :: "libfido2 was not found: install it (Debian, Ubuntu: libfido2-1; Fedora, Arch: libfido2) to use security keys"
 
 system_platform :: proc() -> ^Platform {
-	if !fido2_available() { return nil }
+	if !fido2_available() do return nil
 	return &FIDO2_PLATFORM
 }
 
 @(private = "file")
-fido2_capabilities :: proc(pl: ^Platform) -> Capabilities {
+fido2_capabilities :: proc(_: ^Platform) -> Capabilities {
 	// Roaming authenticators only: no platform authenticator (no Windows Hello / Touch ID equivalent here), no hybrid
 	// yet. The extensions libfido2 lets us pass are added as each is wired.
 	return Capabilities {
@@ -248,7 +247,7 @@ Fido2_Op :: struct {
 }
 
 @(private)
-fido2_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
+fido2_prepare_cancel :: proc(_: ^Platform, token: ^Cancel_Token) {
 	op, _ := memory.new(Fido2_Op, base.process_allocator())
 	// store the op in the token's platform id slot (a pointer, little-endian) so cancel can find it
 	ptr := uintptr(op)
@@ -264,7 +263,7 @@ fido2_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 // Frees the per-operation cancel state once the ceremony's worker thread has been joined (ceremony_destroy).
 @(private = "file")
 fido2_destroy_cancel :: proc(token: ^Cancel_Token) {
-	if token == nil { return }
+	if token == nil do return
 	sync.mutex_lock(&token.mu)
 	if !token.has_platform {
 		sync.mutex_unlock(&token.mu)
@@ -283,10 +282,10 @@ fido2_destroy_cancel :: proc(token: ^Cancel_Token) {
 
 @(private = "file")
 op_of :: proc(token: ^Cancel_Token) -> ^Fido2_Op {
-	if token == nil { return nil }
+	if token == nil do return nil
 	sync.mutex_lock(&token.mu)
 	defer sync.mutex_unlock(&token.mu)
-	if !token.has_platform { return nil }
+	if !token.has_platform do return nil
 	ptr: uintptr
 
 	for i in 0..<size_of(uintptr) { ptr |= uintptr(token.platform[i]) << uint(i * 8) }
@@ -295,9 +294,9 @@ op_of :: proc(token: ^Cancel_Token) -> ^Fido2_Op {
 }
 
 @(private)
-fido2_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
+fido2_cancel :: proc(_: ^Platform, token: ^Cancel_Token) {
 	op := op_of(token)
-	if op == nil { return }
+	if op == nil do return
 	sync.mutex_lock(&op.mu)
 	if op.dev != nil { fido2.fido_dev_cancel(op.dev) }
 	sync.mutex_unlock(&op.mu)
@@ -308,17 +307,17 @@ fido2_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 fido2_open_any :: proc(op: ^Fido2_Op) -> rawptr {
 	const_N :: 8
 	list := fido2.fido_dev_info_new(const_N)
-	if list == nil { return nil }
+	if list == nil do return nil
 	defer { l := list; fido2.fido_dev_info_free(&l, const_N) }
 	olen: c.size_t
-	if fido2.fido_dev_info_manifest(list, const_N, &olen) != FIDO_OK { return nil }
+	if fido2.fido_dev_info_manifest(list, const_N, &olen) != FIDO_OK do return nil
 
 	for i in 0..<int(olen) {
 		di := fido2.fido_dev_info_ptr(list, c.size_t(i))
-		if di == nil { continue }
+		if di == nil do continue
 		path := fido2.fido_dev_info_path(di)
 		dev  := fido2.fido_dev_new()
-		if dev == nil { continue }
+		if dev == nil do continue
 		if fido2.fido_dev_open(dev, path) != FIDO_OK {
 			d := dev; fido2.fido_dev_free(&d)
 			continue
@@ -368,7 +367,7 @@ status_of_fido :: proc(r: c.int, token: ^Cancel_Token) -> Status {
 }
 
 @(private = "file")
-fido2_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+fido2_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	op := op_of(rq.cancel)
 	if op == nil { return fail(.Not_Allowed, "NotAllowedError: the operation was not prepared") }
 	defer fido2_close(op)
@@ -402,7 +401,7 @@ fido2_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential
 			if pin != nil { fido2.fido_cred_set_uv(obj, FIDO_OPT_OMIT) }
 			return fido2.fido_dev_make_cred(dev, obj, pin)
 		}, cred)
-	if r != FIDO_OK { return status_of_fido(r, rq.cancel) }
+	if r != FIDO_OK do return status_of_fido(r, rq.cancel)
 
 	// authenticatorData (raw) and the attestation object = CBOR {fmt, attStmt, authData}.
 	ad      := cred_authdata(cred, allocator)
@@ -421,7 +420,7 @@ fido2_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential
 }
 
 @(private = "file")
-fido2_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+fido2_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	op := op_of(rq.cancel)
 	if op == nil { return fail(.Not_Allowed, "NotAllowedError: the operation was not prepared") }
 	defer fido2_close(op)
@@ -443,7 +442,7 @@ fido2_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, a
 	allow_only: []byte // the one allowed credential the silent probe found (nil: the request's list)
 	if o.ext.prf {
 		if o.ext.prf_by_credential.count > 0 {
-			held := o.allow.data[0].id if o.allow.count == 1 else probe_held(dev, rq, hash[:])
+			held := o.allow.data[0].id if o.allow.count == 1 else probe_held(dev, rq, hash)
 
 			for pc in collections.to_slice(&o.ext.prf_by_credential) {
 				if string(pc.credential) == string(held) { prf_values, has_prf = pc.values, true; allow_only = held }
@@ -469,7 +468,7 @@ fido2_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, a
 			if pin != nil { fido2.fido_assert_set_uv(obj, FIDO_OPT_OMIT) }
 			return fido2.fido_dev_get_assert(dev, obj, pin)
 		}, as)
-	if r != FIDO_OK { return status_of_fido(r, rq.cancel) }
+	if r != FIDO_OK do return status_of_fido(r, rq.cancel)
 	count := int(fido2.fido_assert_count(as))
 	if count == 0 { return fail(.Not_Allowed, "NotAllowedError: the security key returned no assertion") }
 
@@ -531,7 +530,7 @@ with_pin :: proc(dev: rawptr, token: ^Cancel_Token, rp_id: string, need_pin: boo
 		}
 		retries: c.int = -1
 		if fido2.fido_dev_get_retry_count(dev, &retries) != FIDO_OK { retries = -1 }
-		if retries == 0 { return FIDO_ERR_PIN_BLOCKED }
+		if retries == 0 do return FIDO_ERR_PIN_BLOCKED
 		buf: [PIN_MAX + 1]u8
 		_, given := pin_ask(token, rp_id, int(retries), wrong, &buf)
 		if !given {
@@ -559,7 +558,7 @@ with_pin :: proc(dev: rawptr, token: ^Cancel_Token, rp_id: string, need_pin: boo
 @(private = "file")
 probe_held :: proc(dev: rawptr, rq: ^Get_Request, hash: []u8) -> []byte {
 	as := fido2.fido_assert_new()
-	if as == nil { return nil }
+	if as == nil do return nil
 	defer { a := as; fido2.fido_assert_free(&a) }
 	fido2.fido_assert_set_rp(as, cstr(rq.rp_id, context.temp_allocator))
 	fido2.fido_assert_set_clientdata_hash(as, raw_data(hash), c.size_t(len(hash)))
@@ -570,7 +569,7 @@ probe_held :: proc(dev: rawptr, rq: ^Get_Request, hash: []u8) -> []byte {
 	if fido2.fido_dev_get_assert(dev, as, nil) != FIDO_OK || fido2.fido_assert_count(as) == 0 { return nil }
 	id := ptr_slice(fido2.fido_assert_id_ptr(as, 0), fido2.fido_assert_id_len(as, 0))
 
-	for d in collections.to_slice(&rq.options.allow) { if string(d.id) == string(id) { return d.id } }
+	for d in collections.to_slice(&rq.options.allow) { if string(d.id) == string(id) do return d.id }
 
 	return nil
 }
@@ -579,7 +578,7 @@ probe_held :: proc(dev: rawptr, rq: ^Get_Request, hash: []u8) -> []byte {
 // "hmac-secret" then true).
 @(private = "file")
 authdata_has_hmac_secret :: proc(ad: []u8) -> bool {
-	if len(ad) < 33 || ad[32] & 0x80 == 0 { return false }
+	if len(ad) < 33 || ad[32] & 0x80 == 0 do return false
 	key := "\x6bhmac-secret\xf5"
 	return len(ad) >= len(key) && contains_bytes(ad, transmute([]u8) string(key))
 }
@@ -587,7 +586,7 @@ authdata_has_hmac_secret :: proc(ad: []u8) -> bool {
 @(private = "file")
 contains_bytes :: proc(hay, needle: []u8) -> bool {
 	outer: for i in 0..=len(hay) - len(needle) {
-		for b, j in needle { if hay[i + j] != b { continue outer } }
+		for b, j in needle { if hay[i + j] != b do continue outer }
 
 		return true
 	}
@@ -626,13 +625,13 @@ cred_attestation_object :: proc(cred: rawptr, authdata: []byte, allocator: Alloc
 
 @(private = "file")
 ptr_slice :: proc(p: [^]u8, n: c.size_t) -> []u8 {
-	if p == nil || n == 0 { return nil }
+	if p == nil || n == 0 do return nil
 	return p[:int(n)]
 }
 
 @(private = "file")
 clone_bytes_wa :: proc(b: []u8, allocator: Allocator) -> []u8 {
-	if len(b) == 0 { return nil }
+	if len(b) == 0 do return nil
 	c, _ := memory.make_slice(u8, len(b), allocator)
 	copy(c, b)
 	return c

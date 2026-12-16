@@ -1,6 +1,5 @@
 #module browser
 
-#import "base:runtime"
 #import "std:collections"
 #import "std:log"
 #import "std:memory"
@@ -442,16 +441,16 @@ Fx_Cx :: struct {
 	prefs: config.Prefs,
 }
 
-@(private = "file") FX_SIZE :: [2]int {360, 300}
+@(private = "file") FX_SIZE :: [360, 300]
 
 @(private = "file")
-fx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Fx_Cx)(user).face) }
+fx_font :: proc(user: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return lay.Font((^Fx_Cx)(user).face) }
 
 @(private = "file")
 fx_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Fx_Cx)(user).fonts, font.Font_Id(f), size, text) }
 
 @(private = "file")
-fx_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
+fx_metrics :: proc(_: rawptr, _: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 fx_open :: proc(f: ^Fx_Cx, src: string) -> bool {
@@ -571,7 +570,7 @@ kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	card := dom.find_by_id(f.doc, "card")
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.node != card || it.kind != .Box { continue }
+		if it.node != card || it.kind != .Box do continue
 		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.background_color = {0.9, 0.2, 0.1, 1}
@@ -645,7 +644,7 @@ kept_masked_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	modes := []style.Mask_Mode {.Luminance}
 
 	for &b in collections.to_slice(&f.l.boxes) {
-		if b.node != m || b.cs == nil { continue }
+		if b.node != m || b.cs == nil do continue
 		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = b.cs^
 		nc.mask_modes = modes
@@ -653,7 +652,7 @@ kept_masked_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	}
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.node != m || it.cs == nil { continue }
+		if it.node != m || it.cs == nil do continue
 		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.mask_modes = modes
@@ -809,7 +808,7 @@ ext_popup_fit_is_bounded :: proc(t: ^testing.T) {
 ext_popup_routes_input :: proc(t: ^testing.T) {
 	rect   := draw.Rect {{100, 50}, {400, 300}}
 	anchor := draw.Rect {{380, 10}, {410, 40}}
-	ev :: proc(kind: platform.Event_Kind, pos: [2]f32, key: platform.Key = platform.Key.None) -> platform.Event { return { kind = kind, pos = pos, key = key } }
+	ev :: proc(kind: platform.Event_Kind, pos: [2]f32, key: platform.Key = platform.Key.None) -> platform.Event { return { .kind, .pos, .key } }
 
 	// the keyboard is the popup's; Escape closes it and goes nowhere else
 	testing.expect_value(t, popup_route(ev(.Key_Press, {0, 0}, .A), rect, anchor, false), Popup_Route.Take)
@@ -1005,7 +1004,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.favs.disk.fetches, 1)
 	e := (collections.get(&app.favs.entries, ico) or_else {})
 	testing.expect(t, e != nil)
-	if e == nil { return }
+	if e == nil do return
 
 	e.state = .Failed // (what the request's failure does)
 
@@ -1013,7 +1012,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 
 	s := (collections.get(&app.favs.sites, origin) or_else {})
 	testing.expect(t, s != nil)
-	if s == nil { return }
+	if s == nil do return
 	testing.expect_value(t, s.state, Favicon_Site_State.Failed)
 	testing.expect_value(t, app.favs.disk.fetches, 1)
 	testing.expect_value(t, app.favs.disk.reads, 1)
@@ -1033,7 +1032,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.favs.disk.fetches, 3)
 	d := (collections.get(&app.favs.entries, declared) or_else {})
 	testing.expect(t, d != nil)
-	if d == nil { return }
+	if d == nil do return
 	d.state = .Failed
 	_, _    = favicon_of_origin(app, site2, declared)
 	testing.expect_value(t, app.favs.disk.fetches, 4)
@@ -1147,7 +1146,7 @@ web_font_italic_is_synthesized :: proc(t: ^testing.T) {
 	owner := rawptr(uintptr(1))
 	page_fonts_scope(&pf, owner)
 	data := #load("../../examples/site/fonts/roboto.ttf")
-	wf   := page.Web_Font {family = "Upright Only", weight = {400, 400}, font_style = .Normal, data = data}
+	wf   := page.Web_Font {family = "Upright Only", weight = {400, 400}, font_style = .Normal, .data}
 	testing.expect(t, register_web_face(&pf, owner, &wf), "the face loads")
 
 	for w in collections.to_slice(&pf.web) { testing.expect(t, !w.ital && !w.slnt, "a static face has no ital / slnt axis") }
@@ -1196,7 +1195,7 @@ forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
 		el:  base.Handle,
 		log: collections.Array(string),
 	}
-	rec := Rec {p = p, el = el}
+	rec := Rec {.p, .el}
 	defer {
 		for s in collections.to_slice(&rec.log) { memory.free(s, context.allocator) }
 
@@ -1321,7 +1320,7 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 	font.init(&fonts)
 	defer font.destroy(&fonts)
 	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
@@ -1335,7 +1334,7 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 
 		for _ in 0..<2 {
 			Body :: struct { src: ^Panel_Source, ncols: int, box: ^ui.Box }
-			body := Body {src = src, ncols = ncols}
+			body := Body {.src, .ncols}
 			ui.build_frame(s, {
 					window_size = {1600, 1200}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 					base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 13, text_pad = 6},

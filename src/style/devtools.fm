@@ -5,7 +5,6 @@
 // (an edit, a property switched off) which makes the engine rebuild its index at the next style pass. Nothing here is used
 // while the panel is closed.
 
-#import "base:runtime"
 #import "std:slice"
 #import "std:strings"
 #import "wb:base"
@@ -13,7 +12,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Dev_Decl :: struct {
 	name:      string,
@@ -46,7 +44,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 	order         := 0
 	visit :: proc(e: ^Engine, m: ^Match_Ctx, out: ^collections.Array(Dev_Rule), s: ^Sheet, rules: []^css.Rule, el: base.Handle, media, layer: string, order: ^int, allocator: Allocator) {
 		for r in rules {
-			if r == nil { continue }
+			if r == nil do continue
 			#partial switch r.kind {
 			case .Style:
 				order^ += 1
@@ -54,7 +52,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 				hit := false
 
 				for &c in r.selectors {
-					if c.pseudo_element != .None { continue }
+					if c.pseudo_element != .None do continue
 					if matches_complex(m, el, &c) {
 						if !hit || css.specificity_less(best, c.specificity) { best = c.specificity }
 						hit = true
@@ -69,7 +67,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 					}
 
 					collections.array_append(out, Dev_Rule {rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
-							line = s.sheet != nil ?css.line_of(s.sheet, r.pos): 0, url = s.base_url, owner = s.owner, media = media, layer = layer, decls = d})
+							line = s.sheet != nil ?css.line_of(s.sheet, r.pos): 0, url = s.base_url, owner = s.owner, .media, .layer, decls = d})
 				}
 				if len(r.nested) > 0 { visit(e, m, out, s, r.nested, el, media, layer, order, allocator) }
 			case .Media:
@@ -87,8 +85,8 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 	}
 
 	walk :: proc(e: ^Engine, m: ^Match_Ctx, out: ^collections.Array(Dev_Rule), s: ^Sheet, el: base.Handle, ua: bool, order: ^int, allocator: Allocator) {
-		if s.origin == .UA && !ua { return }
-		if s.disabled { return }
+		if s.origin == .UA && !ua do return
+		if s.disabled do return
 		if s.sheet != nil && css.media_matches(s.media, e.env) {
 			visit(e, m, out, s, s.sheet.rules, el, "", s.layer, order, allocator)
 		}
@@ -101,7 +99,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 	match_ctx_destroy(&m)
 	// strongest first: later origin, then specificity, then later in the source
 	slice.stable_sort_by(collections.array_to_slice(&out), proc(a, b: Dev_Rule) -> bool {
-			if a.origin != b.origin { return a.origin > b.origin }
+			if a.origin != b.origin do return a.origin > b.origin
 			if a.spec != b.spec { return css.specificity_less(b.spec, a.spec) }
 			return a.order > b.order
 		})
@@ -111,7 +109,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 // Replaces the declarations of `rule` (the pane's own copy of them, with the edits and without the ones switched off) and has
 // the engine rebuild what depends on them. The new values are parsed in the sheet's own memory.
 dev_set_rule_decls :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule, decls: []Dev_Decl) {
-	if !dev_rule_stands(e, sheet, rule) { return }
+	if !dev_rule_stands(e, sheet, rule) do return
 	a   := sheet.sheet.alloc
 	opt := parse_options(&e.settings)
 	out := (memory.make_slice(css.Declaration, len(decls), a) or_else nil)
@@ -120,9 +118,9 @@ dev_set_rule_decls :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule, decls: []
 	for d in decls {
 		vals := css.parse_component_values(d.value, opt, a)
 		vals  = trim_ws(vals)
-		if len(vals) == 0 && !strings.has_prefix(d.name, "--") { continue }
+		if len(vals) == 0 && !strings.has_prefix(d.name, "--") do continue
 		name  := strings.has_prefix(d.name, "--") ? (strings.clone(d.name, a) or_else ""): base.ascii_lower_clone(d.name, a)
-		out[n] = css.Declaration {name = name, value = vals, important = d.important}
+		out[n] = css.Declaration {.name, value = vals, important = d.important}
 		n     += 1
 	}
 
@@ -136,7 +134,7 @@ dev_set_rule_decls :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule, decls: []
 dev_rule_stands :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 	in_rules :: proc(rules: []^css.Rule, rule: ^css.Rule) -> bool {
 		for r in rules {
-			if r == nil { continue }
+			if r == nil do continue
 			if r == rule || in_rules(r.nested, rule) || in_rules(r.rules, rule) { return true }
 		}
 
@@ -146,12 +144,12 @@ dev_rule_stands :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 	in_sheet :: proc(s, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 		if s == sheet { return s.sheet != nil && in_rules(s.sheet.rules, rule) }
 
-		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && in_sheet(slot.child, sheet, rule) { return true } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && in_sheet(slot.child, sheet, rule) do return true }
 
 		return false
 	}
 
-	for s in collections.array_to_slice(&e.sheets) { if in_sheet(s, sheet, rule) { return true } }
+	for s in collections.array_to_slice(&e.sheets) { if in_sheet(s, sheet, rule) do return true }
 
 	return false
 }

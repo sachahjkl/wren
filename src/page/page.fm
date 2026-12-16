@@ -26,7 +26,6 @@ time :: #import "std:temporal"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Log_Level :: enum i32 { Log, Warn, Error }
 
@@ -192,8 +191,8 @@ page_create :: proc(loop: ^host.Loop, loader: ^fetch.Loader, settings: ^Settings
 
 // Closes the page and everything it owns. The pointer is dead afterwards.
 page_close :: proc(p: ^Page) {
-	if p == nil || p.closed { return }
-	if frames_close_later(p) { return }
+	if p == nil || p.closed do return
+	if frames_close_later(p) do return
 	base.scope_close(p.scope)
 }
 
@@ -367,7 +366,7 @@ apply_meta :: proc(p: ^Page) {
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
 		n   := dom.get(p.doc, cur)
-		if n == nil { continue }
+		if n == nil do continue
 		// (document order. The first script the reveal stops at, as scripts_start finds it: a <meta> after it is revealed later)
 		if is_script_element(n) {
 			if _, ok := script_kind_of(p.doc, cur); ok { script_seen = true }
@@ -408,7 +407,7 @@ meta_refresh_parse :: proc(content: string) -> (delay: f64, target: string, ok: 
 
 	for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '.') { i += 1 }
 
-	if i == 0 { return }
+	if i == 0 do return
 	whole, frac, scale := 0.0, 0.0, 1.0
 	seen_dot := false
 
@@ -417,10 +416,10 @@ meta_refresh_parse :: proc(content: string) -> (delay: f64, target: string, ok: 
 	}
 
 	rest := strings.trim_left(s[i:], " \t\r\n;,")
-	if rest == "" { return whole + frac, "", true }
+	if rest == "" do return whole + frac, "", true
 	if len(rest) >= 3 && base.ascii_equal_fold(rest[:3], "url") {
 		rest = strings.trim_left(rest[3:], " \t\r\n")
-		if len(rest) == 0 || rest[0] != '=' { return }
+		if len(rest) == 0 || rest[0] != '=' do return
 		rest = strings.trim_left(rest[1:], " \t\r\n")
 	}
 	if len(rest) > 0 && (rest[0] == '\'' || rest[0] == '"') {
@@ -428,14 +427,14 @@ meta_refresh_parse :: proc(content: string) -> (delay: f64, target: string, ok: 
 		rest = rest[1:]
 		if e := strings.index_byte(rest, q); e >= 0 { rest = rest[:e] }
 	}
-	if rest == "" { return }
+	if rest == "" do return
 	return whole + frac, rest, true
 }
 
 @(private)
 meta_refresh :: proc(p: ^Page, content: string) {
 	delay, rest, parsed := meta_refresh_parse(content)
-	if !parsed { return }
+	if !parsed do return
 	href := "" // (none: a delay alone reloads the document)
 	if rest != "" {
 		target, ok := url.parse(rest, &p.env.location, context.temp_allocator)
@@ -443,7 +442,7 @@ meta_refresh :: proc(p: ^Page, content: string) {
 		href = target.href
 	}
 	m := (memory.new(Meta_Refresh, context.allocator) or_else nil)
-	m^ = Meta_Refresh {page = p, url = (strings.clone(href, context.allocator) or_else ""), delay = delay}
+	m^ = Meta_Refresh {page = p, url = (strings.clone(href, context.allocator) or_else ""), .delay}
 	host.set_timer(p.loop, delay * META_REFRESH_MS_PER_S, 0, meta_refresh_fire, m, p.scope)
 }
 
@@ -461,7 +460,7 @@ meta_refresh_fire :: proc(data: rawptr) {
 		return
 	}
 	defer { memory.free_string(m.url, context.allocator); memory.free_ptr(m, context.allocator) }
-	if p.closed { return }
+	if p.closed do return
 	if m.url == "" {
 		navigation_reload(p, {})
 	} else if target, ok := url.parse(m.url, nil, context.temp_allocator); ok {
@@ -477,7 +476,7 @@ load_module :: proc(p: ^Page, image: []byte, name: string = "module") -> (inst: 
 @(private)
 instantiate :: proc(p: ^Page, image: []byte, name: string, opt: wasm.Options, filter: wasm.Import_Filter) -> (inst: ^wasm.Instance, ok: bool, err: string) {
 	inst, err = wasm.instance_create(image, p, p.scope, opt, name, filter)
-	if inst == nil { return nil, false, err }
+	if inst == nil do return nil, false, err
 	inst.index = u32(p.instances.count)
 	collections.array_append(&p.instances, inst)
 	if wasm.has_export(inst, "wb_main") {
@@ -492,10 +491,10 @@ instantiate :: proc(p: ^Page, image: []byte, name: string, opt: wasm.Options, fi
 
 @(private)
 instance_by_index :: proc(p: ^Page, i: u32) -> ^wasm.Instance {
-	if i & FOREIGN_OWNER != 0 { return foreign_owner_instance(p, i) }
-	if int(i) >= p.instances.count { return nil }
+	if i & FOREIGN_OWNER != 0 do return foreign_owner_instance(p, i)
+	if int(i) >= p.instances.count do return nil
 	inst := p.instances.data[i]
-	if inst == nil || inst.dead { return nil }
+	if inst == nil || inst.dead do return nil
 	return inst
 }
 
@@ -519,11 +518,11 @@ dispatch_event :: proc(p: ^Page, target: base.Handle, ev: dom.Event) -> bool {
 invoke_listener :: proc(user: rawptr, l: dom.Listener, event: base.Handle) -> bool {
 	p    := (^Page)(user)
 	inst := instance_by_index(p, l.owner)
-	if inst == nil { return true } // that module is gone: its listener has nothing to call
+	if inst == nil do return true // that module is gone: its listener has nothing to call
 	argv := [3]u32 {l.user, u32(u64(event)), u32(u64(event) >> 32)} // (user: i32, event: i64)
 	loaf_set_invoker(p, .Event_Listener, dom.event_type(&p.dp, event)) // Long Animation Frames: invoker = event type
 	scope := host.work_enter(p.loop, callback_work(l.work, p.loop.work.class))
-	call_guest(p, inst, l.callback, argv[:])
+	call_guest(p, inst, l.callback, argv)
 	host.work_leave(p.loop, scope)
 	return true // one failing listener does not stop the others
 }

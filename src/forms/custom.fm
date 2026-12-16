@@ -14,7 +14,7 @@ Face_Callback :: enum u8 { Associated, Disabled, Enabled, Reset }
 // The element became custom with a form-associated definition (upgraded, or made by its constructor).
 face_add :: proc(f: ^Forms, h: base.Handle) {
 	c := control_of(f, h)
-	if c == nil || c.kind == .Custom { return }
+	if c == nil || c.kind == .Custom do return
 	c.kind = .Custom
 	collections.append(&f.faces, h)
 	face_sync_one(f, c)
@@ -32,7 +32,7 @@ face_sync :: proc(f: ^Forms) {
 
 @(private)
 face_sync_one :: proc(f: ^Forms, c: ^Control) {
-	if dom.get(f.doc, c.node) == nil { return }
+	if dom.get(f.doc, c.node) == nil do return
 	if owner := form_owner(f, c.node); owner != c.face_owner {
 		c.face_owner = owner
 		face_tell(f, c.node, .Associated, owner)
@@ -62,7 +62,7 @@ face_set_value :: proc(f: ^Forms, h: base.Handle, entries: collections.Array(Ent
 // ElementInternals.setValidity(flags, message): the flags, and the message (its newlines LF) while any is set.
 face_set_validity :: proc(f: ^Forms, h: base.Handle, flags: Validity, message: string) {
 	c := control_peek(f, h)
-	if c == nil || c.kind != .Custom { return }
+	if c == nil || c.kind != .Custom do return
 	c.face_flags = flags
 	replace_owned(&c.custom_error, flags == {}?"": normalize_newlines(message))
 	changed(f, h)
@@ -76,7 +76,7 @@ face_entries :: proc(c: ^Control, name: string, list: ^collections.Array(Entry))
 
 		return
 	}
-	if c.face_value.count == 0 || name == "" { return }
+	if c.face_value.count == 0 || name == "" do return
 	e := entry_clone(c.face_value.data[0])
 	replace_owned(&e.name, name)
 	collections.append(list, e)

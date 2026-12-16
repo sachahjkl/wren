@@ -100,7 +100,7 @@ pin_question_destroy :: proc(q: ^Pin_Question, allocator: Allocator = context.al
 pin_question :: proc(allocator: Allocator = context.allocator) -> Pin_Question {
 	sync.mutex_lock(&pin_slot.mu)
 	defer sync.mutex_unlock(&pin_slot.mu)
-	if pin_slot.answered || pin_slot.question.number == 0 { return {} }
+	if pin_slot.answered || pin_slot.question.number == 0 do return {}
 	q      := pin_slot.question
 	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q
@@ -121,13 +121,13 @@ pin_answer :: proc(number: u64, pin: string, given: bool) {
 // Asks the person for the key's PIN and waits for the answer, or for the ceremony's cancel. `out` receives the PIN
 // (the caller zeroes it); ok is false when the person refused, the ceremony was cancelled, or no interface asks.
 pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, out: ^[PIN_MAX + 1]u8) -> (n: int, ok: bool) {
-	if !pin_wake_has() { return 0, false }
+	if !pin_wake_has() do return 0, false
 	sync.mutex_lock(&pin_slot.ask)
 	defer sync.mutex_unlock(&pin_slot.ask)
 	sync.mutex_lock(&pin_slot.mu)
 	pin_slot.next += 1
 	rp := copy(pin_slot.rp[:], utf8_cut(rp_id, len(pin_slot.rp)))
-	pin_slot.question = {number = pin_slot.next, rp_id = string(pin_slot.rp[:rp]), retries = retries, wrong = wrong}
+	pin_slot.question = {number = pin_slot.next, rp_id = string(pin_slot.rp[:rp]), .retries, .wrong}
 	pin_slot.answered, pin_slot.given, pin_slot.pin_len = false, false, 0
 	sync.mutex_unlock(&pin_slot.mu)
 	pin_wake_fire()
@@ -202,7 +202,7 @@ choose_slot: Choose_Slot
 // `s` cut to at most `max` bytes, never in the middle of a UTF-8 sequence (a cut name still draws).
 @(private = "file")
 utf8_cut :: proc(s: string, max: int) -> string {
-	if len(s) <= max { return s }
+	if len(s) <= max do return s
 	n := max
 
 	for n > 0 && s[n] & 0xC0 == 0x80 { n -= 1 }
@@ -228,7 +228,7 @@ choose_question_destroy :: proc(q: ^Choose_Question, allocator: Allocator = cont
 choose_question :: proc(allocator: Allocator = context.allocator) -> Choose_Question {
 	sync.mutex_lock(&choose_slot.mu)
 	defer sync.mutex_unlock(&choose_slot.mu)
-	if choose_slot.answered || choose_slot.question.number == 0 { return {} }
+	if choose_slot.answered || choose_slot.question.number == 0 do return {}
 	src := choose_slot.question
 	q := Choose_Question {
 		number = src.number,
@@ -261,7 +261,7 @@ choose_answer :: proc(number: u64, index: int, chosen: bool) {
 // CHOOSE_MAX accounts are offered. ok is false when the person refused, the ceremony was cancelled, or no interface
 // asks.
 choose_ask :: proc(token: ^Cancel_Token, rp_id: string, accounts: []Choose_Account) -> (index: int, ok: bool) {
-	if !pin_wake_has() || len(accounts) == 0 { return 0, false }
+	if !pin_wake_has() || len(accounts) == 0 do return 0, false
 	sync.mutex_lock(&choose_slot.ask)
 	defer sync.mutex_unlock(&choose_slot.ask)
 	sync.mutex_lock(&choose_slot.mu)
@@ -351,7 +351,7 @@ touch_question_destroy :: proc(q: ^Touch_Question, allocator: Allocator = contex
 touch_question :: proc(allocator: Allocator = context.allocator) -> Touch_Question {
 	sync.mutex_lock(&touch_slot.mu)
 	defer sync.mutex_unlock(&touch_slot.mu)
-	if touch_slot.question.number == 0 { return {} }
+	if touch_slot.question.number == 0 do return {}
 	q      := touch_slot.question
 	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q

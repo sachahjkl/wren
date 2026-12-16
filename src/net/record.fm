@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
@@ -57,7 +56,7 @@ record_event :: proc(r: ^Request, ev: ^Event) {
 
 @(private = "file")
 record_write :: proc(r: ^Request, body: []byte) {
-	if r.job == nil || r.recorded_head == "" { return }
+	if r.job == nil || r.recorded_head == "" do return
 	name  := fmt.temp(RECORD_NAME, recorder.folder, recorder.next.add(1, .Acq_Rel))
 	first := fmt.temp("{} {}\n", r.job.method, r.job.url)
 	text  := (memory.make_slice(byte, len(first) + len(r.recorded_head) + len(body), context.temp_allocator) or_else nil)

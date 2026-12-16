@@ -34,7 +34,7 @@ opts: struct { collect: bool, many: int, cancel_ms: f64, slow_ms: int, max_body:
 pending: int
 failures: int
 
-on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+on_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	s := (^Stats)(user)
 	switch ev.kind {
 	case .Response:
@@ -116,7 +116,7 @@ main :: proc() {
 						url = u, method = opts.method, headers = collections.to_slice(&pairs), body = transmute([]byte) opts.body,
 						mode = .Navigate, credentials = .Include, destination = .Document, max_body = opts.max_body,
 					},
-					on_event = on_event, user = s, collect = opts.collect, scope = scope,
+					.on_event, user = s, collect = opts.collect, .scope,
 				})
 			collections.append(&handles, h)
 			pending += 1

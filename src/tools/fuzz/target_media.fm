@@ -81,7 +81,7 @@ feed_mp4 :: proc(data: []u8, chunk: int) {
 	defer media.mp4_destroy(&d)
 
 	for at := 0; at < len(data); at += chunk {
-		if media.mp4_feed(&d, data[at:min(at + chunk, len(data))]) != .None { break }
+		if media.mp4_feed(&d, data[at:min(at + chunk, len(data))]) != .None do break
 	}
 }
 
@@ -99,7 +99,7 @@ feed_webm :: proc(data: []u8, chunk: int) {
 	defer media.webm_destroy(&d)
 
 	for at := 0; at < len(data); at += chunk {
-		if media.webm_feed(&d, data[at:min(at + chunk, len(data))]) != .None { break }
+		if media.webm_feed(&d, data[at:min(at + chunk, len(data))]) != .None do break
 	}
 }
 

@@ -96,7 +96,7 @@ custom_properties_layers :: proc(t: ^testing.T) {
 		for i in 0..<DEPTH {
 			c := style_of(f.st, dom.find_by_id(f.doc, fmt.temp("d{}", i)))
 			testing.expect(t, c != nil && c.custom != nil)
-			if c == nil || c.custom == nil { return }
+			if c == nil || c.custom == nil do return
 			p     := c.custom
 			v, ok := custom_get(p, "--depth")
 			testing.expectf(t, ok && v == fmt.temp("{}", i), "d{}: --depth = {:q}", i, v)

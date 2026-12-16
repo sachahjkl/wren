@@ -5,7 +5,6 @@
 // leaves the URL unchanged, only the href setter can fail.
 
 #import "std:strings"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -74,11 +73,11 @@ Set_Result :: enum u8 {
 
 // Applies one setter and returns the resulting URL (a new value; `u` is not modified).
 set_component :: proc(u: URL, c: Component, value: string, allocator: Allocator = context.allocator) -> (r: URL, res: Set_Result) {
-	if c == .Origin { return {}, .Read_Only }
+	if c == .Origin do return {}, .Read_Only
 	out: [^]u8
 	n: uint
 	href := u.href
-	if href == "" { return {}, .Invalid }
+	if href == "" do return {}, .Invalid
 	empty := u8(0)
 	vptr  := raw_data(value)
 	if len(value) == 0 { vptr = &empty }
@@ -90,6 +89,6 @@ set_component :: proc(u: URL, c: Component, value: string, allocator: Allocator 
 	}
 	defer wb_free(out)
 	nu, ok := split(string(out[:n]), allocator)
-	if !ok { return {}, .Failed }
+	if !ok do return {}, .Failed
 	return nu, .Ok
 }

@@ -12,7 +12,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 REGEX_MAX_PROGRAM :: 6000
 // The longest pattern compiled.
@@ -82,12 +81,12 @@ new_node :: proc(p: ^Parser, n: Node) -> i32 {
 }
 
 regex_compile :: proc(pattern: string, icase: bool) -> (re: Regex, ok: bool) {
-	if len(pattern) == 0 || len(pattern) > REGEX_MAX_PATTERN { return {}, false }
-	p        := Parser {s = pattern, icase = icase}
+	if len(pattern) == 0 || len(pattern) > REGEX_MAX_PATTERN do return {}, false
+	p        := Parser {s = pattern, .icase}
 	p.nodes   = collections.array_make(Node, 32, context.temp_allocator)
 	p.classes = collections.array_make([32]u8, 4, context.temp_allocator)
 	root     := parse_alt(&p)
-	if p.err || p.pos != len(p.s) { return {}, false }
+	if p.err || p.pos != len(p.s) do return {}, false
 
 	prog := collections.array_make(Inst, 32, context.allocator)
 	if !emit(&p, &prog, root) { collections.destroy(&prog); return {}, false }
@@ -142,7 +141,7 @@ col_flush :: proc(c: ^Lit_Collector) {
 
 @(private)
 collect_literals :: proc(p: ^Parser, n: i32, c: ^Lit_Collector) {
-	if n < 0 { return }
+	if n < 0 do return
 	nd := p.nodes.data[n]
 	#partial switch nd.kind {
 	case .Char: collections.append(&c.lit, nd.c)
@@ -161,7 +160,7 @@ collect_literals :: proc(p: ^Parser, n: i32, c: ^Lit_Collector) {
 
 @(private)
 peek :: proc(p: ^Parser) -> (u8, bool) {
-	if p.pos >= len(p.s) { return 0, false }
+	if p.pos >= len(p.s) do return 0, false
 	return p.s[p.pos], true
 }
 
@@ -174,7 +173,7 @@ parse_alt :: proc(p: ^Parser) -> i32 {
 
 	for {
 		c, ok := peek(p)
-		if !ok || c != '|' || p.err { break }
+		if !ok || c != '|' || p.err do break
 		p.pos += 1
 		right := parse_cat(p)
 		left   = new_node(p, Node {kind = .Alt, a = left, b = right, next = -1})
@@ -189,26 +188,25 @@ parse_cat :: proc(p: ^Parser) -> i32 {
 
 	for !p.err {
 		c, ok := peek(p)
-		if !ok || c == '|' || c == ')' { break }
+		if !ok || c == '|' || c == ')' do break
 		atom := parse_quantified(p)
-		if p.err { break }
+		if p.err do break
 		if first < 0 { first = atom } else { p.nodes.data[last].next = atom }
 		last = atom
 	}
 
 	if first < 0 { return new_node(p, Node { kind = .Empty, next = -1 }) }
-	if first == last { return first }
+	if first == last do return first
 	return new_node(p, Node {kind = .Cat, a = first, next = -1})
 }
 
 @(private)
 parse_quantified :: proc(p: ^Parser) -> i32 {
 	atom := parse_atom(p)
-	if p.err { return -1 }
+	if p.err do return -1
 
 	for {
-		c, ok := peek(p)
-		if !ok { break }
+		c := peek(p) or_break
 		mn, mx: i32
 		switch c {
 		case '*': mn, mx = 0, -1; p.pos += 1
@@ -217,15 +215,15 @@ parse_quantified :: proc(p: ^Parser) -> i32 {
 		case '{':
 			// {n} {n,} {n,m}; anything else is a literal brace
 			j      := p.pos + 1
-			n1, n2 := -1, -1
+			n2     := -1
 			comma  := false
 			v      := 0
 			digits := 0
 
 			for j < len(p.s) && p.s[j] >= '0' && p.s[j] <= '9' { v = v * 10 + int(p.s[j] - '0'); digits += 1; j += 1; if v > 100000 { p.err = true; return -1 } }
 
-			if digits == 0 { return atom }
-			n1 = v
+			if digits == 0 do return atom
+			n1 := v
 			if j < len(p.s) && p.s[j] == ',' {
 				comma = true; j += 1
 				v, digits = 0, 0
@@ -234,7 +232,7 @@ parse_quantified :: proc(p: ^Parser) -> i32 {
 
 				if digits > 0 { n2 = v }
 			}
-			if j >= len(p.s) || p.s[j] != '}' { return atom }
+			if j >= len(p.s) || p.s[j] != '}' do return atom
 			p.pos = j + 1
 			mn    = i32(n1)
 			mx    = comma ?i32(n2): i32(n1)
@@ -332,10 +330,10 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 			}
 		}
 		inner := parse_alt(p)
-		if p.err { return -1 }
+		if p.err do return -1
 		if cc, ok := peek(p); !ok || cc != ')' { p.err = true; return -1 }
 		p.pos += 1
-		if look { return new_node(p, Node { kind = .Look, a = inner, neg = neg, next = -1 }) }
+		if look { return new_node(p, Node { kind = .Look, a = inner, .neg, next = -1 }) }
 		// wrap so that a quantifier applies to the whole group
 		return new_node(p, Node {kind = .Cat, a = inner, next = -1})
 	case '[':
@@ -358,7 +356,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 				if class_add_escape(&bm, e) { p.pos += 1; continue }
 				if e == 'b' { p.pos += 1; lo = 8 } else {
 					b, okc := parse_escape_char(p)
-					if !okc { return -1 }
+					if !okc do return -1
 					lo = int(b)
 				}
 			} else { lo = int(cc) }
@@ -377,7 +375,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 						continue
 					}
 					b, okc := parse_escape_char(p)
-					if !okc { return -1 }
+					if !okc do return -1
 					hi = int(b)
 				} else { hi = int(hc) }
 				if hi < lo { p.err = true; return -1 }
@@ -410,14 +408,14 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 	case '*', '+', '?': p.err = true; return -1 // nothing to repeat
 	case ')': p.err = true; return -1
 	}
-	return new_node(p, Node {kind = .Char, c = c, next = -1})
+	return new_node(p, Node {kind = .Char, .c, next = -1})
 }
 
 @(private)
 fold_case :: proc(bm: ^[32]u8) {
 	for c in 'a'..='z' {
-		up   := int(c) - 32
-		lo   := int(c)
+		up   := c - 32
+		lo   := c
 		hasl := bm[lo >> 3] & (1 << u8(lo & 7)) != 0
 		hasu := bm[up >> 3] & (1 << u8(up & 7)) != 0
 		if hasl || hasu {
@@ -430,7 +428,7 @@ fold_case :: proc(bm: ^[32]u8) {
 // Emits the code of node `n` (and of its following siblings when they belong to the same concatenation).
 @(private)
 emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
-	if prog.count > REGEX_MAX_PROGRAM { return false }
+	if prog.count > REGEX_MAX_PROGRAM do return false
 	nd := p.nodes.data[n]
 	switch nd.kind {
 	case .Empty:
@@ -450,7 +448,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		c := nd.a
 
 		for c >= 0 {
-			if !emit(p, prog, c) { return false }
+			if !emit(p, prog, c) do return false
 			c = p.nodes.data[c].next
 		}
 	case .Alt:
@@ -458,11 +456,11 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		split := prog.count
 		collections.append(prog, Inst {op = .Split})
 		prog.data[split].x = i32(prog.count)
-		if !emit(p, prog, nd.a) { return false }
+		if !emit(p, prog, nd.a) do return false
 		jmp := prog.count
 		collections.append(prog, Inst {op = .Jmp})
 		prog.data[split].y = i32(prog.count)
-		if !emit(p, prog, nd.b) { return false }
+		if !emit(p, prog, nd.b) do return false
 		prog.data[jmp].x = i32(prog.count)
 	case .Repeat:
 		// the child is a single node (siblings belong to the enclosing Cat, so emit only this node)
@@ -471,14 +469,14 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		p.nodes.data[child].next = -1
 		defer p.nodes.data[child].next = saved
 
-		for _ in 0..<nd.min { if !emit(p, prog, child) { return false } }
+		for _ in 0..<nd.min { if !emit(p, prog, child) do return false }
 
 		if nd.max < 0 {
 			// L: split body, end; body; jmp L
 			l := prog.count
 			collections.append(prog, Inst {op = .Split})
 			prog.data[l].x = i32(prog.count)
-			if !emit(p, prog, child) { return false }
+			if !emit(p, prog, child) do return false
 			collections.append(prog, Inst {op = .Jmp, x = i32(l)})
 			prog.data[l].y = i32(prog.count)
 		} else {
@@ -490,7 +488,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 				collections.append(prog, Inst {op = .Split})
 				prog.data[s].x = i32(prog.count)
 				collections.append(&splits, s)
-				if !emit(p, prog, child) { return false }
+				if !emit(p, prog, child) do return false
 			}
 
 			for s in collections.to_slice(&splits) { prog.data[s].y = i32(prog.count) }
@@ -505,7 +503,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		p.nodes.data[child].next = -1
 		ok := emit(p, prog, child)
 		p.nodes.data[child].next = saved
-		if !ok { return false }
+		if !ok do return false
 		collections.append(prog, Inst {op = .Match})
 		prog.data[l].y = i32(prog.count)
 	}
@@ -529,11 +527,11 @@ regex_scratch_destroy :: proc(s: ^Regex_Scratch) {
 
 @(private)
 scratch_ensure :: proc(s: ^Regex_Scratch, n: int) {
-	if s.cap >= n { return }
+	if s.cap >= n do return
 	regex_scratch_destroy(s)
 	m := max(n, 256)
-	s.dense_a = (memory.make_slice(i32, int(m), context.allocator) or_else nil); s.dense_b = (memory.make_slice(i32, int(m), context.allocator) or_else nil)
-	s.sparse_a = (memory.make_slice(i32, int(m), context.allocator) or_else nil); s.sparse_b = (memory.make_slice(i32, int(m), context.allocator) or_else nil)
+	s.dense_a = (memory.make_slice(i32, m, context.allocator) or_else nil); s.dense_b = (memory.make_slice(i32, m, context.allocator) or_else nil)
+	s.sparse_a = (memory.make_slice(i32, m, context.allocator) or_else nil); s.sparse_b = (memory.make_slice(i32, m, context.allocator) or_else nil)
 	s.stack = (memory.make_slice(i32, int(m * 2 + 8), context.allocator) or_else nil)
 	s.cap   = m
 }
@@ -582,7 +580,7 @@ add_thread :: proc(re: ^Regex, s: ^Regex_Scratch, set: ^Sparse, pc0: i32, text: 
 	for sp > 0 {
 		sp -= 1
 		pc := stack[sp]
-		if sset_has(set, pc) { continue }
+		if sset_has(set, pc) do continue
 		sset_add(set, pc)
 		in_ := re.prog[pc]
 		switch in_.op {
@@ -607,8 +605,8 @@ add_thread :: proc(re: ^Regex, s: ^Regex_Scratch, set: ^Sparse, pc0: i32, text: 
 
 // A lookahead's sub-program, anchored at `pos`. Needs scratch memory of its own: a nested run on fresh buffers.
 @(private)
-look_match :: proc(re: ^Regex, outer: ^Regex_Scratch, start: i32, text: string, pos: int, depth: int) -> bool {
-	if depth > 4 { return false }
+look_match :: proc(re: ^Regex, _: ^Regex_Scratch, start: i32, text: string, pos: int, depth: int) -> bool {
+	if depth > 4 do return false
 	n   := len(re.prog)
 	sub := Regex_Scratch {}
 	scratch_ensure(&sub, n)
@@ -622,10 +620,10 @@ run_from :: proc(re: ^Regex, s: ^Regex_Scratch, start: i32, text: string, pos0: 
 	cur := Sparse {s.dense_a, s.sparse_a, 0}
 	nxt := Sparse {s.dense_b, s.sparse_b, 0}
 	pos := pos0
-	if add_thread(re, s, &cur, start, text, pos, depth) { return true }
+	if add_thread(re, s, &cur, start, text, pos, depth) do return true
 
 	for {
-		if pos >= len(text) { break }
+		if pos >= len(text) do break
 		c    := text[pos]
 		nxt.n = 0
 
@@ -641,16 +639,16 @@ run_from :: proc(re: ^Regex, s: ^Regex_Scratch, start: i32, text: string, pos0: 
 			case .Jmp, .Split, .Bol, .Eol, .Word_B, .Not_Word_B, .Look, .Match:
 			}
 			if ok {
-				if add_thread(re, s, &nxt, pc + 1, text, pos + 1, depth) { return true }
+				if add_thread(re, s, &nxt, pc + 1, text, pos + 1, depth) do return true
 			}
 		}
 
 		pos += 1
 		if !anchored {
-			if add_thread(re, s, &nxt, start, text, pos, depth) { return true }
+			if add_thread(re, s, &nxt, start, text, pos, depth) do return true
 		}
 		cur, nxt = nxt, cur
-		if cur.n == 0 && anchored { break }
+		if cur.n == 0 && anchored do break
 	}
 
 	return false
@@ -664,7 +662,7 @@ regex_match :: proc(re: ^Regex, s: ^Regex_Scratch, text_in: string) -> bool {
 
 	for l in re.lits {
 		at := find_literal(text[pos:], l, re.icase)
-		if at < 0 { return false }
+		if at < 0 do return false
 		pos += at + len(l)
 	}
 
@@ -675,13 +673,13 @@ regex_match :: proc(re: ^Regex, s: ^Regex_Scratch, text_in: string) -> bool {
 @(private)
 find_literal :: proc(text, lit: string, icase: bool) -> int {
 	n, m := len(text), len(lit)
-	if m > n { return -1 }
+	if m > n do return -1
 	first := lit[0]
 
 	for i := 0; i + m <= n; i += 1 {
 		c := text[i]
 		if icase { c = base.ascii_lower_byte(c) }
-		if c != first { continue }
+		if c != first do continue
 		ok := true
 
 		for j in 1..<m {
@@ -690,7 +688,7 @@ find_literal :: proc(text, lit: string, icase: bool) -> int {
 			if d != lit[j] { ok = false; break }
 		}
 
-		if ok { return i }
+		if ok do return i
 	}
 
 	return -1

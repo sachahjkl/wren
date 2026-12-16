@@ -6,12 +6,10 @@
 // the framing, masking, ping/pong, the Sec-WebSocket-Key / Accept check and TLS; we keep the policy and the reassembly.
 
 #import "std:strings"
-#import "std:sync"
 win :: #import "std:sys/windows"
 #import "wb:base"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 winhttp_ws :: #foreign "system:winhttp.lib"
 
@@ -68,12 +66,12 @@ winhttp_ws_handshake :: proc(m: ^Ws_Manager, s: ^Socket) -> u32 {
 	c         := m.client
 	job       := s.job
 	s.hconnect = WinHttpConnect(c.session, win.LPCWSTR(raw_data(job.host_w)), job.port, 0)
-	if s.hconnect == nil { return u32(win.GetLastError()) }
+	if s.hconnect == nil do return u32(win.GetLastError())
 	get := to_wide("GET")
 	defer memory.free(get, heap())
 	flags: win.DWORD = job.secure ?WINHTTP_FLAG_SECURE: 0
 	s.hrequest       = WinHttpOpenRequest(s.hconnect, win.LPCWSTR(raw_data(get)), win.LPCWSTR(raw_data(job.target_w)), nil, nil, nil, flags)
-	if s.hrequest == nil { return u32(win.GetLastError()) }
+	if s.hrequest == nil do return u32(win.GetLastError())
 	// our own callback before the context: the session's would read the job as an HTTP Job
 	if WinHttpSetStatusCallback(s.hrequest, ws_status_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0) == WINHTTP_INVALID_STATUS_CALLBACK {
 		return ERROR_START_FAILED
@@ -86,14 +84,14 @@ winhttp_ws_handshake :: proc(m: ^Ws_Manager, s: ^Socket) -> u32 {
 	if !WinHttpSetOption(s.hrequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nil, 0) { return u32(win.GetLastError()) }
 	// The upgrade is HTTP/1.1 only. Waiting for the 101 is bounded by our handshake timer, and an established socket may
 	// stay silent for hours: the session's receive timeouts must not apply.
-	h1: win.DWORD = 0
+	h1: win.DWORD
 	WinHttpSetOption(s.hrequest, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &h1, size_of(h1))
 	infinite: win.DWORD = 0xFFFF_FFFF
 	WinHttpSetOption(s.hrequest, WINHTTP_OPTION_RECEIVE_TIMEOUT, &infinite, size_of(infinite))
 	WinHttpSetOption(s.hrequest, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &infinite, size_of(infinite))
 
-	hdr: win.LPCWSTR   = nil
-	hdr_len: win.DWORD = 0
+	hdr: win.LPCWSTR = nil
+	hdr_len: win.DWORD
 	if job.headers_w != nil { hdr = win.LPCWSTR(raw_data(job.headers_w)); hdr_len = win.DWORD(len(job.headers_w) - 1) }
 	if !WinHttpSendRequest(s.hrequest, hdr, hdr_len, nil, 0, 0, ctx) { return u32(win.GetLastError()) }
 	return 0
@@ -167,7 +165,7 @@ winhttp_ws_shutdown :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 @(private)
 winhttp_ws_receive :: proc(job: ^Ws_Job, hws: HINTERNET) -> u32 {
 	err := WinHttpWebSocketReceive(hws, raw_data(job.recv), win.DWORD(len(job.recv)), nil, nil)
-	if err == 0 || err == ERROR_IO_PENDING { return 0 }
+	if err == 0 || err == ERROR_IO_PENDING do return 0
 	return err
 }
 
@@ -187,10 +185,10 @@ ws_query_close :: proc(hws: HINTERNET) -> (code: u16, reason: string) {
 }
 
 @(private)
-ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info: rawptr, info_len: u32) {
-	if ctx == 0 { return }
+ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info: rawptr, _: u32) {
+	if ctx == 0 do return
 	context = base.process_context()
-	job    := (^Ws_Job)(uintptr(ctx))
+	job    := (^Ws_Job)(ctx)
 	is_ws  := uintptr(rawptr(h)) == job.hws.load(.Acquire)
 
 	switch status {
@@ -207,17 +205,17 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 		job.secure_flags = u32((^win.DWORD)(info)^)
 
 	case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
-		if !is_ws { return }
+		if !is_ws do return
 		st := (^Web_Socket_Status)(info)
 		if st.buffer_type == .Close {
 			c, reason := ws_query_close(h)
-			ws_push_job(job, Raw {kind = .Peer_Close, code = c, reason = reason})
+			ws_push_job(job, Raw {kind = .Peer_Close, code = c, .reason})
 			return
 		}
 		n := int(st.bytes_transferred)
 		data: []byte
-		if n > 0 { data = (memory.make_slice(byte, int(n), heap()) or_else nil); copy(data, job.recv[:n]) }
-		ws_push_job(job, Raw {kind = .Fragment, data = data, btype = st.buffer_type})
+		if n > 0 { data = (memory.make_slice(byte, n, heap()) or_else nil); copy(data, job.recv[:n]) }
+		ws_push_job(job, Raw {kind = .Fragment, .data, btype = st.buffer_type})
 		if job.queued.add(n, .Acq_Rel) + n >= job.high_water {
 			job.paused.store(true, .Release)
 			// same race as the HTTP client: whoever wins the b32 continues reading
@@ -230,7 +228,7 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 		if err := winhttp_ws_receive(job, h); err != 0 { ws_push_job(job, Raw { kind = .Error, error = err, op = .Receive }) }
 
 	case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
-		if !is_ws { return }
+		if !is_ws do return
 		ws_push_job(job, Raw {kind = .Write_Done, n = int((^Web_Socket_Status)(info).bytes_transferred)})
 
 	case WINHTTP_CALLBACK_STATUS_SHUTDOWN_COMPLETE:
@@ -253,4 +251,9 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 ws_handshake_fail :: proc(job: ^Ws_Job, code: u32) {
 	if _, first := job.terminal.compare_exchange(false, true, .Acq_Rel, .Acquire); !first { return }
 	ws_push_job(job, Raw {kind = .Handshake_Failed, error = code, secure_flags = job.secure_flags})
+}
+
+@(private = "file")
+ws_job_unref :: proc(job: ^Ws_Job) {
+	if job.refs.sub(1, .Acq_Rel) == 1 { ws_free_job(job) }
 }

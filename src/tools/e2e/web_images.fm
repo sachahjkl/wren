@@ -24,7 +24,6 @@ time :: #import "std:temporal"
 #import "wb:page"
 #import "wb:testenv"
 #import "wb:wasm"
-#import "std:collections"
 #import "std:memory"
 
 @(private = "file") GUEST :: "build/imagestest.wasm"
@@ -57,14 +56,14 @@ time :: #import "std:temporal"
 @(private = "file") CACHE_SLACK_BYTES :: 100 << 20
 
 @(private = "file")
-IDS := [23]string {
+IDS := [
 	"simple", "sized", "dup1", "dup2", "jpeg", "ico", "tiff", "anim", "fit", "srcset", "wdesc", "pic",
 	"broken", "missing", "empty", "bomb", "svg", "trunc", "nocors", "cors", "corsfail", "lazy", "late",
-}
+]
 
 @(private = "file")
 id_index :: proc(id: string) -> i32 {
-	for x, i in IDS { if x == id { return i32(i) } }
+	for x, i in IDS { if x == id do return i32(i) }
 
 	return -1
 }
@@ -139,7 +138,7 @@ open :: proc(t: ^testing.T, s: ^Site) {
 	wait(s.pr, "load and error events", proc(pr: ^Probe) -> bool {
 			ev := attr(pr, "data-events")
 
-			for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.temp("{}:", id)) { return false } }
+			for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.temp("{}:", id)) do return false }
 
 			return true
 		})
@@ -330,7 +329,7 @@ Painted :: struct {
 // The pixels of an entry at this size, the decoding threads having done their part.
 @(private = "file")
 frame_at :: proc(pr: ^Probe, id: u64, now: f64, w, h: int, full: bool = false, loc := #caller_location) -> page.Frame_Pixels {
-	w := Painted {pr = pr, id = id, now = now, w = w, h = h, full = full}
+	w := Painted {.pr, .id, .now, .w, .h, .full}
 	wait_until(pr.t, "the decoded pixels", &w, proc(w: ^Painted) -> bool {
 			w.fp = page.frame_pixels(w.id, w.now, w.w, w.h)
 			turn(w.pr)
@@ -477,7 +476,7 @@ Scrolling :: struct {
 // a slow or busy machine would fail it without a regression; that decoding stays off the UI thread is what the decoder statistics check)
 @(test)
 images_200_of_a_megapixel :: proc(t: ^testing.T) {
-	if base.perf_skip("200 images of 1 megapixel") { return }
+	if base.perf_skip("200 images of 1 megapixel") do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
@@ -492,7 +491,7 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 	before  := images.decoder_stats()
 	started := time.monotonic_now()
 	wait(pr, "200 sizes", proc(pr: ^Probe) -> bool {
-			for i in 0..<MANY { if state(pr, fmt.temp("g{}", i)).state != .Ready { return false } }
+			for i in 0..<MANY { if state(pr, fmt.temp("g{}", i)).state != .Ready do return false }
 
 			return true
 		})
@@ -502,7 +501,7 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 	for i in 0..<MANY { ids[i] = state(pr, fmt.temp("g{}", i)).id }
 
 	// the painter scrolling down the page: each frame shows a few images at their natural size
-	scroll := Scrolling {pr = pr, ids = ids[:], now = f64(host.now_ns(&world.loop)) / 1e6}
+	scroll := Scrolling {.pr, ids = ids[:], now = f64(host.now_ns(&world.loop)) / 1e6}
 	shown := wait_until(t, "every image", &scroll, proc(s: ^Scrolling) -> bool {
 			page.images_paint_begin()
 			next := s.ids[s.shown:min(s.shown + MANY_PER_FRAME, MANY)]

@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 IDS_INITIAL_BUCKETS :: 64 // first capacity of the map of the id index
 
@@ -34,7 +33,7 @@ ids_destroy :: proc(d: ^Document) {
 
 @(private)
 ids_add :: proc(d: ^Document, h: base.Handle, id: string) {
-	if id == "" { return }
+	if id == "" do return
 	if b := collections.get_ptr(&d.ids.by_id, id); b != nil {
 		if b.one == base.NIL_HANDLE { b.one = h } else { collections.append(&b.more, h) }
 		return
@@ -44,9 +43,9 @@ ids_add :: proc(d: ^Document, h: base.Handle, id: string) {
 
 @(private)
 ids_remove :: proc(d: ^Document, h: base.Handle, id: string) {
-	if id == "" { return }
+	if id == "" do return
 	b := collections.get_ptr(&d.ids.by_id, id); ok := b != nil
-	if !ok { return }
+	if !ok do return
 	if b.one == h {
 		b.one = base.NIL_HANDLE
 	} else {
@@ -63,7 +62,7 @@ ids_remove :: proc(d: ^Document, h: base.Handle, id: string) {
 // An element's id changed (set_attribute / remove_attribute).
 @(private)
 ids_changed :: proc(d: ^Document, h: base.Handle, old: string, had_old: bool, value: string, has_value: bool) {
-	if !d.ids.on { return }
+	if !d.ids.on do return
 	if had_old { ids_remove(d, h, old) }
 	if has_value { ids_add(d, h, value) }
 }
@@ -71,7 +70,7 @@ ids_changed :: proc(d: ^Document, h: base.Handle, old: string, had_old: bool, va
 // An element is destroyed.
 @(private)
 ids_forget_node :: proc(d: ^Document, h: base.Handle, n: ^Node) {
-	if !d.ids.on { return }
+	if !d.ids.on do return
 
 	for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { ids_remove(d, h, a.value); return } }
 }
@@ -83,7 +82,7 @@ ids_build :: proc(d: ^Document) {
 	it: u32
 
 	for h, n in base.pool_next(&d.nodes, &it) {
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 
 		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { ids_add(d, h, a.value); break } }
 	}
@@ -91,13 +90,13 @@ ids_build :: proc(d: ^Document) {
 
 // The first element in tree order of the document's own tree whose id is `id`; NIL_HANDLE when none.
 ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
-	if id == "" { return base.NIL_HANDLE }
+	if id == "" do return base.NIL_HANDLE
 	if !d.ids.on { ids_build(d) }
 	b, ok := collections.get(&d.ids.by_id, id)
-	if !ok { return base.NIL_HANDLE }
+	if !ok do return base.NIL_HANDLE
 	best := base.NIL_HANDLE
 	consider :: proc(d: ^Document, best: ^base.Handle, h: base.Handle) {
-		if h == base.NIL_HANDLE || tree_root(d, h) != d.root { return }
+		if h == base.NIL_HANDLE || tree_root(d, h) != d.root do return
 		if best^ == base.NIL_HANDLE || tree_order_compare(d, h, best^) < 0 { best^ = h }
 	}
 	consider(d, &best, b.one)
@@ -109,10 +108,10 @@ ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
 
 // Every element of the document's tree whose id is `id`, in tree order (temp memory).
 ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
-	if id == "" { return nil }
+	if id == "" do return nil
 	if !d.ids.on { ids_build(d) }
 	b, ok := collections.get(&d.ids.by_id, id)
-	if !ok { return nil }
+	if !ok do return nil
 	out := collections.array_make(base.Handle, 1 + b.more.count, context.temp_allocator)
 	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { collections.append(&out, b.one) }
 
@@ -130,14 +129,14 @@ ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
 // The first element in tree order of the subtree of `root` (itself excluded) whose id is `id` (a DocumentFragment's
 // or a detached element's getElementById): a walk, the index only covers the document's tree well.
 find_by_id_in :: proc(d: ^Document, root: base.Handle, id: string) -> base.Handle {
-	if id == "" { return base.NIL_HANDLE }
-	if root == d.root { return ids_lookup(d, id) }
+	if id == "" do return base.NIL_HANDLE
+	if root == d.root do return ids_lookup(d, id)
 
 	for cur := next_in_tree(d, root, root); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, root) {
 		n := get(d, cur)
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 
-		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { if a.value == id { return cur }; break } }
+		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { if a.value == id do return cur; break } }
 	}
 
 	return base.NIL_HANDLE

@@ -21,7 +21,6 @@ thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The range the playback rate is clamped to (the page's playbackRate too).
 PLAYER_RATE_MIN :: 0.0625
@@ -169,7 +168,7 @@ player_start_thread :: proc(p: ^Player, body: proc(d: rawptr)) {
 // The owner is done: the threads are told to stop, the callbacks are cut, and the owner's reference goes. Returns at once,
 // whatever the threads are doing; when it returns, neither notify nor capture is called again.
 player_destroy :: proc(p: ^Player) {
-	if p == nil { return }
+	if p == nil do return
 	sync.mutex_lock(&p.mu)
 	p.quit = true
 	p.capture, p.capture_user = nil, nil // (capture is called under p.mu: no call is in progress now)
@@ -184,7 +183,7 @@ player_destroy :: proc(p: ^Player) {
 // Drops a reference; the last one frees the player. Runs on the owner's thread or at the end of a player thread.
 @(private)
 player_release :: proc(p: ^Player) {
-	if p.refs.sub(1, .Acq_Rel) != 1 { return }
+	if p.refs.sub(1, .Acq_Rel) != 1 do return
 	if p.out != nil { p.out.stop(p.out); p.out.destroy(p.out) }
 
 	for &f in collections.to_slice(&p.queue) { frame_release(&f) }
@@ -210,7 +209,7 @@ players_settle :: proc(bound: time.Duration) -> bool {
 
 	for live_count > 0 {
 		left := deadline - i64(time.monotonic_now())
-		if left <= 0 { return false }
+		if left <= 0 do return false
 		sync.cond_wait_with_timeout(&live_cv, &live_mu, time.Duration(left))
 	}
 
@@ -219,7 +218,7 @@ players_settle :: proc(bound: time.Duration) -> bool {
 
 @(private)
 poke :: proc(p: ^Player) {
-	if p.notified.exchange(1, .Acq_Rel) != 0 { return }
+	if p.notified.exchange(1, .Acq_Rel) != 0 do return
 	sync.mutex_lock(&p.notify_mu)
 	if p.notify != nil { p.notify(p.user) }
 	sync.mutex_unlock(&p.notify_mu)
@@ -344,7 +343,7 @@ player_time :: proc(p: ^Player) -> Time {
 
 @(private)
 clock_locked :: proc(p: ^Player) -> Time {
-	if !p.started { return p.clock_pos }
+	if !p.started do return p.clock_pos
 	now := mono_ns()
 	t: Time
 	if p.a_clock && p.out != nil && p.a_rate > 0 {
@@ -394,7 +393,7 @@ player_tick :: proc(p: ^Player) {
 		if p.out != nil { p.out.stop(p.out) }
 		poke(p)
 	}
-	if !p.started { return }
+	if !p.started do return
 	// stalls: the audio ran dry, or the picture for the clock is not there and cannot be decoded
 	starving := (p.a_active && p.a_clock && p.a_starved && p.a_written > 0 && p.out != nil && p.out.queued(p.out) <= 0) ||
 	(!p.a_clock && p.v_active && p.v_starved && p.queue.count == 0)
@@ -463,7 +462,7 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 player_next_due :: proc(p: ^Player, ahead: i64 = 0) -> (in_ns: i64, ok: bool) {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
-	if !p.started || p.queue.count == 0 { return 0, false }
+	if !p.started || p.queue.count == 0 do return 0, false
 	t := clock_locked(p)
 	if ahead > 0 { t += Time(f64(ahead) * p.rate) }
 	d := p.queue.data[0].pts - t
@@ -648,7 +647,7 @@ video_thread :: proc(p: ^Player) {
 		for {
 			f: Video_Frame
 			res := dec.pull(dec, &f)
-			if res == .Format_Changed { continue }
+			if res == .Format_Changed do continue
 			if res == .Error { set_error(p, .Decode_Failed); return }
 			if res == .Need_Input { decoder_empty = true; break }
 			sync.mutex_lock(&p.mu)
@@ -682,7 +681,7 @@ video_thread :: proc(p: ^Player) {
 			sync.mutex_lock(&p.mu)
 			full := p.queue.count >= p.settings.video_queue
 			sync.mutex_unlock(&p.mu)
-			if full { break }
+			if full do break
 		}
 
 		if drained && !has_input && decoder_empty {
@@ -817,12 +816,12 @@ audio_thread :: proc(p: ^Player) {
 		for {
 			b: Audio_Block
 			res := dec.pull(dec, &b)
-			if res == .Format_Changed { continue }
+			if res == .Format_Changed do continue
 			if res == .Error { set_error(p, .Decode_Failed); return }
-			if res == .Need_Input { break }
+			if res == .Need_Input do break
 			ok := audio_write_block(p, &b, &stereo, &trimming, target, &expect, &have_expect, rate, gen)
 			audio_block_destroy(&b)
-			if !ok { break }
+			if !ok do break
 		}
 
 		if drained && !has_input {
@@ -876,7 +875,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 	// before the target: dropped (a seek into the middle of a frame)
 	if trimming^ {
 		end := pts + Time(i64(frames) * NS_PER_S / i64(b.rate))
-		if end <= target { return true }
+		if end <= target do return true
 		if pts < target {
 			skip := int(i64(target - pts) * i64(b.rate) / NS_PER_S)
 			skip  = min(skip, frames)
@@ -889,7 +888,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		if gen == p.seek_gen { p.a_base = pts }
 		sync.mutex_unlock(&p.mu)
 	}
-	if frames <= 0 { return true }
+	if frames <= 0 do return true
 	// contiguity: a gap in the stream is silence, an overlap drops the repeated start
 	if have_expect^ {
 		gap := pts - expect^
@@ -904,7 +903,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 			frames -= drop
 		}
 	}
-	if frames <= 0 { return true }
+	if frames <= 0 do return true
 	expect^      = pts + Time(i64(frames) * NS_PER_S / i64(b.rate))
 	have_expect^ = true
 	data        := collections.to_slice(stereo)[:frames * 2]
@@ -934,7 +933,7 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 		sync.mutex_lock(&p.mu)
 		cancelled := p.quit || gen != p.seek_gen
 		sync.mutex_unlock(&p.mu)
-		if cancelled { return false }
+		if cancelled do return false
 		n := p.out.write(p.out, rest)
 		if n > 0 {
 			sync.mutex_lock(&p.mu)

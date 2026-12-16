@@ -61,7 +61,7 @@ Bytecode_Store :: struct {
 
 // The atoms a stream's functions use are those of its table: a live function keeps them (the atoms are weak, atom.odin).
 store_mark_atoms :: proc(rt: ^Runtime, s: ^Bytecode_Store) {
-	if s == nil || s.marked == rt.gc_count + 1 { return }
+	if s == nil || s.marked == rt.gc_count + 1 do return
 	s.marked = rt.gc_count + 1
 
 	for a in s.atoms { mark_atom(rt, a) }
@@ -77,7 +77,7 @@ store_new :: proc(rt: ^Runtime, buf: []u8) -> ^Bytecode_Store {
 
 store_release :: proc(rt: ^Runtime, s: ^Bytecode_Store) {
 	s.refs -= 1
-	if s.refs > 0 { return }
+	if s.refs > 0 do return
 	a := rt_allocator(rt)
 	memory.free(s.buf, a)
 	memory.free(s.atoms, a)
@@ -108,7 +108,7 @@ read_object_own :: proc(ctx: ^_Pkg_Context, buf: []u8) -> Value {
 	rt    := ctx.rt
 	store := store_new(rt, buf)
 	defer store_release(rt, store)
-	r := Reader {ctx = ctx, store = store, buf = buf}
+	r := Reader {.ctx, .store, .buf}
 	rt.gc_disabled += 1
 	defer rt.gc_disabled -= 1
 	if !read_header(&r) {
@@ -116,7 +116,7 @@ read_object_own :: proc(ctx: ^_Pkg_Context, buf: []u8) -> Value {
 	}
 	v := read_value(&r)
 	if r.err || is_exception(v) {
-		if has_exception(ctx) { return EXCEPTION }
+		if has_exception(ctx) do return EXCEPTION
 		return throw_syntax_error(ctx, r.msg != "" ?r.msg: "invalid bytecode")
 	}
 	// (what runs at once is read now: a caller can still compile the source instead)
@@ -171,14 +171,14 @@ u64_ :: proc(r: ^Reader) -> u64 {
 
 @(private = "file")
 leb :: proc(r: ^Reader) -> u32 {
-	v: u32 = 0
+	v: u32
 
 	for i in 0..<5 {
 		if r.pos >= len(r.buf) { fail(r, "truncated bytecode"); return 0 }
 		c     := r.buf[r.pos]
 		r.pos += 1
 		v     |= u32(c & 0x7f) << uint(i * 7)
-		if c & 0x80 == 0 { return v }
+		if c & 0x80 == 0 do return v
 	}
 
 	fail(r, "invalid leb128")
@@ -195,7 +195,7 @@ sleb :: proc(r: ^Reader) -> i32 {
 @(private = "file")
 count :: proc(r: ^Reader, min_bytes: int, limit: u32 = BC_COUNT_LIMIT) -> int {
 	n := leb(r)
-	if r.err { return 0 }
+	if r.err do return 0
 	if n > limit || int(n) * min_bytes > len(r.buf) - r.pos {
 		fail(r, "invalid count in bytecode")
 		return 0
@@ -212,7 +212,7 @@ read_header :: proc(r: ^Reader) -> bool {
 	}
 	_  = u32_(r) // checksum (not verified)
 	n := count(r, 1)
-	if r.err { return false }
+	if r.err do return false
 	a         := rt_allocator(rt)
 	st        := r.store
 	st.atoms   = (memory.make_slice(Atom, n, a) or_else nil)
@@ -221,19 +221,19 @@ read_header :: proc(r: ^Reader) -> bool {
 	for i in 0..<n {
 		at := r.pos
 		t  := u8_(r)
-		if r.err { return false }
+		if r.err do return false
 		if t & 0x80 != 0 {
-			c: u32 = 0
+			c: u32
 			if t & 0x40 != 0 { c = leb(r) }
 			c = (c << 6) | u32(t & 0x3f)
 			if c >= PREDEF_ATOM_COUNT { fail(r, "invalid const atom"); return false }
-			st.atoms[i] = Atom(c)
+			st.atoms[i] = c
 			continue
 		}
 		if t < 1 || t > 4 { fail(r, "invalid atom type"); return false }
 		st.atom_at[i] = u32(at)
 		packed       := leb(r)
-		if r.err { return false }
+		if r.err do return false
 		size := packed & 1 != 0 ?int(packed >> 1) * 2: int(packed >> 1)
 		if int(packed >> 1) > STRING_LEN_MAX || size > len(r.buf) - r.pos { fail(r, "invalid string length"); return false }
 		r.pos += size
@@ -252,7 +252,7 @@ atom_load :: proc(r: ^Reader, i: int) -> Atom {
 	r.pos = int(st.atom_at[i])
 	t    := u8_(r)
 	s    := read_string(r)
-	if s == nil { return ATOM_NULL }
+	if s == nil do return ATOM_NULL
 	if t == 1 {
 		st.atoms[i] = atom_from_string(rt, s)
 	} else {
@@ -267,8 +267,8 @@ atom_load :: proc(r: ^Reader, i: int) -> Atom {
 // bc_idx_to_atom: a stream atom index (tagged int, predefined, or header table).
 @(private = "file")
 idx_atom :: proc(r: ^Reader, idx: u32) -> Atom {
-	if idx & ATOM_TAG_INT != 0 { return Atom(idx) }
-	if idx < PREDEF_ATOM_COUNT { return Atom(idx) }
+	if idx & ATOM_TAG_INT != 0 do return idx
+	if idx < PREDEF_ATOM_COUNT do return idx
 	off := int(idx - PREDEF_ATOM_COUNT)
 	st  := r.store
 	if off >= len(st.atoms) {
@@ -283,7 +283,7 @@ idx_atom :: proc(r: ^Reader, idx: u32) -> Atom {
 @(private = "file")
 atom_ :: proc(r: ^Reader) -> Atom {
 	v := leb(r)
-	if r.err { return ATOM_NULL }
+	if r.err do return ATOM_NULL
 	if v & 1 != 0 {
 		n := v >> 1
 		if n > ATOM_MAX_INT { fail(r, "invalid int atom"); return ATOM_NULL }
@@ -296,13 +296,13 @@ atom_ :: proc(r: ^Reader) -> Atom {
 read_string :: proc(r: ^Reader) -> ^JS_String {
 	rt     := r.ctx.rt
 	packed := leb(r)
-	if r.err { return nil }
+	if r.err do return nil
 	wide := packed & 1 != 0
 	n    := int(packed >> 1)
 	need := wide ?n * 2: n
 	if n > STRING_LEN_MAX || need > len(r.buf) - r.pos { fail(r, "invalid string length"); return nil }
 	if wide {
-		u := (memory.make_slice(u16, int(n), rt.allocator) or_else nil)
+		u := (memory.make_slice(u16, n, rt.allocator) or_else nil)
 		defer memory.free(u, rt.allocator)
 
 		for i in 0..<n { u[i] = u16(r.buf[r.pos + 2 * i]) | u16(r.buf[r.pos + 2 * i + 1]) << 8 }
@@ -322,7 +322,7 @@ read_value :: proc(r: ^Reader) -> Value {
 	defer r.depth -= 1
 	if r.depth > BC_MAX_NESTING { fail(r, "bytecode nesting too deep"); return EXCEPTION }
 	t := u8_(r)
-	if r.err { return EXCEPTION }
+	if r.err do return EXCEPTION
 	if t > u8(BC_Tag.symbol) { fail(r, "invalid tag"); return EXCEPTION }
 	#partial switch BC_Tag(t) {
 	case .null:
@@ -339,7 +339,7 @@ read_value :: proc(r: ^Reader) -> Value {
 		return mk_float(transmute(f64) u64_(r))
 	case .string:
 		s := read_string(r)
-		if s == nil { return EXCEPTION }
+		if s == nil do return EXCEPTION
 		return mk_str(s)
 	case .big_int:
 		return read_bigint(r)
@@ -356,14 +356,14 @@ read_value :: proc(r: ^Reader) -> Value {
 		for _ in 0..<n {
 			a := atom_(r)
 			v := read_value(r)
-			if r.err || is_exception(v) { return EXCEPTION }
+			if r.err || is_exception(v) do return EXCEPTION
 			define_value(r.ctx, o, a, v, CWE)
 		}
 
 		return mk_obj(o)
 	case .symbol:
 		a := atom_(r)
-		if r.err { return EXCEPTION }
+		if r.err do return EXCEPTION
 		sym := atom_symbol(rt, a)
 		if sym == nil { fail(r, "invalid symbol"); return EXCEPTION }
 		return mk_sym(sym)
@@ -376,12 +376,12 @@ read_value :: proc(r: ^Reader) -> Value {
 read_array :: proc(r: ^Reader, is_template: bool) -> Value {
 	ctx := r.ctx
 	n   := count(r, 1)
-	if r.err { return EXCEPTION }
+	if r.err do return EXCEPTION
 	arr := array_new(ctx, n)
 
 	for i in 0..<n {
 		v := read_value(r)
-		if r.err || is_exception(v) { return EXCEPTION }
+		if r.err || is_exception(v) do return EXCEPTION
 		if is_template {
 			define_own_property(ctx, arr, atom_from_u32(u32(i)), data_desc(v, {.enumerable}), false)
 		} else {
@@ -391,7 +391,7 @@ read_array :: proc(r: ^Reader, is_template: bool) -> Value {
 
 	if is_template {
 		raw := read_value(r)
-		if r.err || is_exception(raw) { return EXCEPTION }
+		if r.err || is_exception(raw) do return EXCEPTION
 		if !is_undefined(raw) {
 			define_own_property(ctx, arr, pa(.A_raw), data_desc(raw, {}), false)
 		}
@@ -404,9 +404,9 @@ read_array :: proc(r: ^Reader, is_template: bool) -> Value {
 @(private = "file")
 read_bigint :: proc(r: ^Reader) -> Value {
 	n := count(r, 1, BC_BIGINT_COUNT_LIMIT)
-	if r.err { return EXCEPTION }
+	if r.err do return EXCEPTION
 	ctx := r.ctx
-	if n == 0 { return bigint_from_i64(ctx, 0) }
+	if n == 0 do return bigint_from_i64(ctx, 0)
 	bytes := r.buf[r.pos:r.pos + n]
 	r.pos += n
 	return mk_big(bigint_from_twos_complement(ctx.rt, bytes))
@@ -422,7 +422,7 @@ read_function :: proc(r: ^Reader) -> Value {
 	b.store.refs += 1
 	b.code        = LAZY_CODE[:]
 	flags        := u16_(r)
-	idx: uint     = 0
+	idx: uint
 	bit :: proc(f: u16, idx: ^uint, n: uint) -> u16 {
 		v    := (f >> idx^) & u16((1 << n) - 1)
 		idx^ += n
@@ -457,7 +457,7 @@ read_function :: proc(r: ^Reader) -> Value {
 		b.line_num = int(leb(r))
 		b.col_num  = int(leb(r))
 	}
-	if r.err { return EXCEPTION }
+	if r.err do return EXCEPTION
 	if b.closure_var_count > 0 {
 		if int(b.closure_var_count) * 2 > len(r.buf) - r.pos { fail(r, "invalid closure count"); return EXCEPTION }
 		b.closure_vars = (memory.make_slice(Closure_Var, int(b.closure_var_count), a) or_else nil)
@@ -472,11 +472,11 @@ read_function :: proc(r: ^Reader) -> Value {
 			cv.is_const     = (cf >> 3) & 1 != 0
 			cv.is_lexical   = (cf >> 4) & 1 != 0
 			cv.var_kind     = u8((cf >> 5) & 0xf)
-			if r.err { return EXCEPTION }
+			if r.err do return EXCEPTION
 		}
 	}
 	body_len := int(u32_(r))
-	if r.err { return EXCEPTION }
+	if r.err do return EXCEPTION
 	if body_len == 0 || body_len > len(r.buf) - r.pos { fail(r, "invalid function body"); return EXCEPTION }
 	b.body_at  = u32(r.pos)
 	b.body_len = u32(body_len)
@@ -495,7 +495,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	cpool_count := count(r, 1)
 	code_len    := count(r, 1)
 	local_count := count(r, 4)
-	if r.err { return false }
+	if r.err do return false
 	if local_count != 0 && local_count != int(b.arg_count) + int(b.var_count) { fail(r, "invalid local count"); return false }
 	if local_count == 0 && int(b.arg_count) + int(b.var_count) != 0 { fail(r, "missing variable definitions"); return false }
 	if local_count > 0 {
@@ -516,7 +516,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 				if k >= u32(b.var_ref_count) { fail(r, "invalid var_ref index"); return false }
 				vd.var_ref_idx = u16(k)
 			}
-			if r.err { return false }
+			if r.err do return false
 		}
 	}
 	if cpool_count > 0 {
@@ -526,7 +526,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 
 		for i in 0..<cpool_count {
 			v := read_value(r)
-			if r.err || is_exception(v) { return false }
+			if r.err || is_exception(v) do return false
 			b.cpool[i] = v
 		}
 	}
@@ -536,14 +536,14 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	copy(code, r.buf[r.pos:r.pos + code_len])
 	b.code = code
 	r.pos += code_len
-	if !remap_code_atoms(r, b) { return false }
+	if !remap_code_atoms(r, b) do return false
 	if b.has_debug {
 		n := count(r, 1)
-		if r.err { return false }
+		if r.err do return false
 		b.pc2line = r.buf[r.pos:r.pos + n]
 		r.pos    += n
 		sn       := count(r, 1, BC_SOURCE_COUNT_LIMIT)
-		if r.err { return false }
+		if r.err do return false
 		b.source = r.buf[r.pos:r.pos + sn]
 		r.pos   += sn
 	}
@@ -557,7 +557,7 @@ LAZY_CODE := [1]u8 {u8(Opcode.lazy_body)}
 
 // Reads and verifies the function's body if it never ran. "": it may run. Else why not: it stays as it was, each call fails again.
 bytecode_check :: proc(ctx: ^_Pkg_Context, b: ^Function_Bytecode) -> string {
-	if b.body_len == 0 { return "" }
+	if b.body_len == 0 do return ""
 	span_stage(ctx.rt, .deserialize, true)
 	defer span_stage(ctx.rt, .deserialize, false)
 	return function_body(ctx, b)
@@ -593,7 +593,7 @@ bytecode_ready :: proc(ctx: ^_Pkg_Context, b: ^Function_Bytecode) -> bool {
 
 // Reads the body of the function and of those nested in it, as their first runs would: the fuzzer's way to every body. False: one failed.
 bytecode_read_all :: proc(ctx: ^_Pkg_Context, b: ^Function_Bytecode) -> bool {
-	if bytecode_check(ctx, b) != "" { return false }
+	if bytecode_check(ctx, b) != "" do return false
 	ok := true
 
 	for c in b.cpool {
@@ -620,7 +620,7 @@ remap_code_atoms :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 			p   := pos + 1
 			idx := u32(code[p]) | u32(code[p + 1]) << 8 | u32(code[p + 2]) << 16 | u32(code[p + 3]) << 24
 			at  := idx_atom(r, idx)
-			if r.err { return false }
+			if r.err do return false
 			code[p]     = u8(at)
 			code[p + 1] = u8(at >> 8)
 			code[p + 2] = u8(at >> 16)
@@ -745,11 +745,11 @@ verify_function :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	}
 
 	for c in b.cpool {
-		if c.tag != .function_bc { continue }
+		if c.tag != .function_bc do continue
 		child := cast(^Function_Bytecode) c.u.ptr
 
 		for cv in child.closure_vars {
-			ok := true
+			ok: bool
 			#partial switch cv.closure_type {
 			case .local: ok = int(cv.var_idx) < int(b.var_count)
 			case .arg: ok = int(cv.var_idx) < int(b.arg_count)
@@ -778,11 +778,11 @@ bad_code :: proc(r: ^Reader, msg: string) -> bool {
 verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	code := b.code
 	n    := len(code)
-	if n == 0 { return bad_code(r, "empty bytecode") }
+	if n == 0 do return bad_code(r, "empty bytecode")
 	rt    := r.ctx.rt
-	level := (memory.make_slice(i32, int(n), rt.allocator) or_else nil)
+	level := (memory.make_slice(i32, n, rt.allocator) or_else nil)
 	defer memory.free(level, rt.allocator)
-	catch_tab := (memory.make_slice(i32, int(n), rt.allocator) or_else nil)
+	catch_tab := (memory.make_slice(i32, n, rt.allocator) or_else nil)
 	defer memory.free(catch_tab, rt.allocator)
 
 	for i in 0..<n { level[i] = -1 }
@@ -802,9 +802,9 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	bad :: proc(r: ^Reader, msg: string) -> bool { fail(r, msg); return false }
 
 	check :: proc(level, catch_tab: []i32, work: ^collections.Array(int), pos, stack_len, catch_pos: int) -> int {
-		if pos < 0 || pos >= len(level) { return 1 }
+		if pos < 0 || pos >= len(level) do return 1
 		if level[pos] >= 0 {
-			if int(level[pos]) != stack_len || int(catch_tab[pos]) != catch_pos { return 2 }
+			if int(level[pos]) != stack_len || int(catch_tab[pos]) != catch_pos do return 2
 			return 0
 		}
 		level[pos]     = i32(stack_len)
@@ -844,7 +844,7 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 		}
 		stack_len += int(info.n_push) - n_pop
 		max_len    = max(max_len, stack_len)
-		if max_len > limit { return bad(r, "bytecode stack overflow") }
+		if max_len > limit do return bad(r, "bytecode stack overflow")
 		branch     := -1
 		has_branch := false
 		branch_len := stack_len
@@ -876,7 +876,7 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 		case .for_of_start, .for_await_of_start:
 		case .drop, .nip, .nip1, .iterator_close:
 		case .nip_catch:
-			if catch_pos < 0 { return bad(r, "nip_catch without catch") }
+			if catch_pos < 0 do return bad(r, "nip_catch without catch")
 			stack_len = int(level[catch_pos])
 			if Opcode(code[catch_pos]) != .op_catch { stack_len += 1 }
 			stack_len += 1
@@ -910,7 +910,7 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 			bc := op == .op_catch ?int(catch_tab[pos]): catch_pos
 			if check(level, catch_tab, &work, branch, branch_len, bc) != 0 { return bad(r, "invalid bytecode branch") }
 		}
-		if terminal { continue }
+		if terminal do continue
 		if check(level, catch_tab, &work, pos_next, stack_len, catch_pos) != 0 { return bad(r, "inconsistent bytecode stack") }
 	}
 
@@ -924,12 +924,12 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 @(private = "file")
 request_entry :: proc(ctx: ^_Pkg_Context, name: Atom) -> Req_Entry {
 	rt := ctx.rt
-	e  := Req_Entry {name = name, attributes = UNDEFINED}
-	if atom_is_int(name) || atom_is_symbol(rt, name) { return e }
+	e  := Req_Entry {.name, attributes = UNDEFINED}
+	if atom_is_int(name) || atom_is_symbol(rt, name) do return e
 	s := str_flat(rt, atom_to_string(rt, name))
 
 	for i in 0..<int(s.len) {
-		if str_at(s, i) != 0 { continue }
+		if str_at(s, i) != 0 do continue
 		e.name = atom_from_string(rt, str_sub(rt, s, 0, i))
 		ao    := new_plain_object(ctx)
 		define_value(ctx, ao, atom_from_utf8(rt, "type"), mk_str(str_sub(rt, s, i + 1, int(s.len))), CWE)
@@ -962,7 +962,7 @@ read_module :: proc(r: ^Reader) -> Value {
 			e.local_name = atom_(r)
 		}
 		e.export_name = atom_(r)
-		if r.err { return EXCEPTION }
+		if r.err do return EXCEPTION
 		if e.kind != 0 && e.req_idx >= m.req.count { fail(r, "invalid module request index"); return EXCEPTION }
 		collections.append(&m.exports, e)
 	}
@@ -982,7 +982,7 @@ read_module :: proc(r: ^Reader) -> Value {
 		e.var_idx = int(leb(r))
 		e.import_name = atom_(r)
 		e.req_idx     = int(leb(r))
-		if r.err { return EXCEPTION }
+		if r.err do return EXCEPTION
 		if e.req_idx >= m.req.count { fail(r, "invalid module request index"); return EXCEPTION }
 		collections.append(&m.imports, e)
 	}
@@ -1034,7 +1034,7 @@ bigint_from_twos_complement :: proc(rt: ^Runtime, bytes: []u8) -> ^JS_BigInt {
 
 	b := bigint_new(rt, {})
 	if k > 0 {
-		mag := (memory.make_slice(u32, int(k), context.allocator) or_else nil)
+		mag := (memory.make_slice(u32, k, context.allocator) or_else nil)
 		copy(mag, limbs[:k])
 		b.val.mag = mag
 		b.val.neg = neg

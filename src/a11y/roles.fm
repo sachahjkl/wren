@@ -219,13 +219,13 @@ header_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 		}
 	}
 	n := dom.get(d, h)
-	if n == nil { return .Column_Header }
+	if n == nil do return .Column_Header
 
 	// in a row with data cells: a header of that row
 	for c := n.next; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
-		if cn == nil { break }
-		if cn.kind == .Element && cn.name == "td" { return .Row_Header }
+		if cn == nil do break
+		if cn.kind == .Element && cn.name == "td" do return .Row_Header
 		c = cn.next
 	}
 
@@ -239,7 +239,7 @@ in_sectioning :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 
 	for n != nil && n.parent != base.NIL_HANDLE {
 		p := dom.get(d, n.parent)
-		if p == nil || p.kind != .Element { break }
+		if p == nil || p.kind != .Element do break
 		switch p.name {
 		case "article", "aside", "main", "nav", "section": return true
 		}
@@ -252,13 +252,13 @@ in_sectioning :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 @(private)
 parse_int :: proc(s: string, fallback: int) -> int {
 	t := strings.trim_space(s)
-	if t == "" { return fallback }
+	if t == "" do return fallback
 	v, neg := 0, false
 	i      := 0
 	if t[0] == '-' || t[0] == '+' { neg = t[0] == '-'; i = 1 }
-	if i >= len(t) || t[i] < '0' || t[i] > '9' { return fallback }
+	if i >= len(t) || t[i] < '0' || t[i] > '9' do return fallback
 
-	for; i < len(t) && t[i] >= '0' && t[i] <= '9'; i += 1 { v = v * 10 + int(t[i] - '0'); if v > ARIA_INT_SATURATE { break } }
+	for; i < len(t) && t[i] >= '0' && t[i] <= '9'; i += 1 { v = v * 10 + int(t[i] - '0'); if v > ARIA_INT_SATURATE do break }
 
 	return neg ? - v: v
 }

@@ -32,7 +32,7 @@ Ext_Seen :: struct {
 }
 
 // A popout window's size when the extension gives none (logical px).
-EXT_POPOUT_SIZE :: [2]int {420, 640}
+EXT_POPOUT_SIZE :: [420, 640]
 
 ext_windows_destroy :: proc(app: ^App) {
 	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; k := _me0.key; t := _me0.value;
@@ -51,19 +51,19 @@ ext_windows_destroy :: proc(app: ^App) {
 
 // Whether `w` is a popout window of an extension: no tab strip, no toolbar (build_ui).
 ext_is_popout :: proc(app: ^App, w: ^Browser_Window) -> bool {
-	if !app.ext.started || app.ext.popouts.count == 0 || w == nil { return false }
+	if !app.ext.started || app.ext.popouts.count == 0 || w == nil do return false
 	return collections.has(&app.ext.popouts, w.id)
 }
 
 // Whether `t` is the tab of an extension's offscreen document (it belongs to no window).
 ext_is_offscreen_tab :: proc(app: ^App, t: ^Tab) -> bool {
-	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x == t { return true } }
+	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x == t do return true }
 
 	return false
 }
 
 ext_offscreen_page :: proc(app: ^App, p: ^page.Page) -> bool {
-	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.page == p { return true } }
+	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.page == p do return true }
 
 	return false
 }
@@ -81,7 +81,7 @@ ext_window_info :: proc(app: ^App, w: ^Browser_Window) -> page.Ext_Window_Info {
 // A tab as the router describes it (false: it belongs to no window).
 ext_tab_info :: proc(app: ^App, t: ^Tab) -> (page.Ext_Tab_Info, bool) {
 	w, i := window_of_tab(app, t)
-	if w == nil { return {}, false }
+	if w == nil do return {}, false
 	return page.Ext_Tab_Info {
 		id = i64(t.id), window = i64(w.id), index = i64(i), url = t.url, title = t.title,
 		active = i == w.current, pinned = t.pinned, loading = ext_tab_loading(t), page = t.page != nil ?page.page_id(t.page): 0,
@@ -90,7 +90,7 @@ ext_tab_info :: proc(app: ^App, t: ^Tab) -> (page.Ext_Tab_Info, bool) {
 
 // "loading" until its document's load event (Tab.load stays set after it: it is the navigation's record).
 ext_tab_loading :: proc(t: ^Tab) -> bool {
-	if nav_pending(t) { return true }
+	if nav_pending(t) do return true
 	return t.page != nil && page.document_ready_state(t.page) != .Complete
 }
 
@@ -105,15 +105,15 @@ ext_in_window :: proc(app: ^App, w: ^Browser_Window) -> (prev: ^Browser_Window) 
 ////////////////////////////////
 // What the router asks (page.Ext_Embedder)
 
-ext_tab_create :: proc(user: rawptr, ext: string, spec: page.Ext_Tab_Spec) -> i64 {
+ext_tab_create :: proc(user: rawptr, _: string, spec: page.Ext_Tab_Spec) -> i64 {
 	app := (^App)(user)
 	w   := spec.window >= 0 ?window_by_id(app, int(spec.window)): window_front(app)
-	if w == nil { return -1 }
+	if w == nil do return -1
 	prev := ext_in_window(app, w)
 	defer window_activate(app, prev)
 	was := w.current
 	t   := tab_open(app, spec.url, origin = .User)
-	if t == nil { return -1 }
+	if t == nil do return -1
 	if !spec.active { w.current = clamp(was, 0, w.tabs.count - 1) }
 	if spec.index >= 0 { tab_move(app, t, w, at = int(spec.index), devtools_follow = false) }
 	window_invalidate(w, .Chrome)
@@ -123,9 +123,9 @@ ext_tab_create :: proc(user: rawptr, ext: string, spec: page.Ext_Tab_Spec) -> i6
 ext_tab_update :: proc(user: rawptr, tab: i64, u: string, activate: bool) -> bool {
 	app := (^App)(user)
 	t   := tab_find(app, u64(tab))
-	if t == nil { return false }
+	if t == nil do return false
 	w, _ := window_of_tab(app, t)
-	if w == nil { return false }
+	if w == nil do return false
 	if u != "" {
 		prev := ext_in_window(app, w)
 		navigate(app, t, u, origin = .User)
@@ -139,9 +139,9 @@ ext_tab_update :: proc(user: rawptr, tab: i64, u: string, activate: bool) -> boo
 ext_tab_remove :: proc(user: rawptr, tab: i64) -> bool {
 	app := (^App)(user)
 	t   := tab_find(app, u64(tab))
-	if t == nil { return false }
+	if t == nil do return false
 	w, _ := window_of_tab(app, t)
-	if w == nil { return false }
+	if w == nil do return false
 	prev := ext_in_window(app, w)
 	tab_close_tab(app, t)
 	window_activate(app, prev)
@@ -151,7 +151,7 @@ ext_tab_remove :: proc(user: rawptr, tab: i64) -> bool {
 ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec) -> i64 {
 	app := (^App)(user)
 	src := window_front(app)
-	if src == nil { return -1 }
+	if src == nil do return -1
 	first := len(spec.urls) > 0 ?spec.urls[0]: ""
 	size  := EXT_POPOUT_SIZE
 	if !spec.popup {
@@ -195,7 +195,7 @@ ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec)
 ext_window_update :: proc(user: rawptr, window: i64, focus: bool, left, top: int, move: bool) -> bool {
 	app := (^App)(user)
 	w   := window_by_id(app, int(window))
-	if w == nil { return false }
+	if w == nil do return false
 	if move && w.win != nil { platform.move_window(w.win, left, top) }
 	if focus { window_focus(app, w, true) }
 	window_invalidate(w, .Chrome)
@@ -205,7 +205,7 @@ ext_window_update :: proc(user: rawptr, window: i64, focus: bool, left, top: int
 ext_window_remove :: proc(user: rawptr, window: i64) -> bool {
 	app := (^App)(user)
 	w   := window_by_id(app, int(window))
-	if w == nil || app.windows.count <= 1 { return false } // (the last window is the browser: an extension does not end it)
+	if w == nil || app.windows.count <= 1 do return false // (the last window is the browser: an extension does not end it)
 	w.closing, w.closing_force = true, true // (closed at the end of the pass, with its tabs: windows_pass)
 	window_invalidate(w, .Chrome)
 	return true
@@ -231,7 +231,7 @@ ext_offscreen_open :: proc(user: rawptr, ext, u: string) -> bool {
 ext_offscreen_close :: proc(user: rawptr, ext: string) {
 	app   := (^App)(user)
 	t, ok := collections.get(&app.ext.offscreen, ext)
-	if !ok { return }
+	if !ok do return
 	tab_discard(app, t) // (still in the map while it goes: ext_tab_closed reports no tabs.onRemoved for it)
 	k, _, _ := collections.remove_kv(&app.ext.offscreen, ext)
 	memory.free(k, context.allocator)
@@ -251,12 +251,12 @@ ext_reload_from_runtime :: proc(user: rawptr, ext: string) {
 
 // A tab was made (tab_new): reported from a task, once it has its window and its address.
 ext_tab_created :: proc(app: ^App, t: ^Tab) {
-	if !app.ext.started || (ext_reg(app).list).count == 0 { return }
+	if !app.ext.started || (ext_reg(app).list).count == 0 do return
 	host.post(&app.loop, proc(data: rawptr) {
 			app := the_app
-			if app == nil || !app.ext.started { return }
+			if app == nil || !app.ext.started do return
 			t := tab_find(app, u64(uintptr(data)))
-			if t == nil { return }
+			if t == nil do return
 			if info, ok := ext_tab_info(app, t); ok { page.ext_tab_event_created(info) }
 		}, rawptr(uintptr(t.id)))
 }
@@ -264,7 +264,7 @@ ext_tab_created :: proc(app: ^App, t: ^Tab) {
 // A tab's navigation moved (nav_to): it started (loading), or it stopped with no document (complete). Reported from a
 // task: the tab's address is set after nav_to.
 ext_tab_nav :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
-	if !app.ext.started || t.view != nil || (ext_reg(app).list).count == 0 { return }
+	if !app.ext.started || t.view != nil || (ext_reg(app).list).count == 0 do return
 	loading: bool
 	#partial switch to {
 	case .Requested: loading = true
@@ -278,11 +278,11 @@ ext_tab_nav :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
 			j := (^Job)(data)
 			defer memory.free(j, context.allocator)
 			app := the_app
-			if app == nil || !app.ext.started { return }
+			if app == nil || !app.ext.started do return
 			t := tab_find(app, j.tab)
-			if t == nil { return }
+			if t == nil do return
 			info, ok := ext_tab_info(app, t)
-			if !ok { return }
+			if !ok do return
 			info.loading = j.loading
 			page.ext_tab_event_updated(info, j.loading)
 		}, j)
@@ -291,7 +291,7 @@ ext_tab_nav :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
 // Once per window's frame (build_ui): the input of the frame (idle.*), then the windows, the front window and the
 // selected tabs compared with what was reported last.
 ext_watch :: proc(app: ^App) {
-	if !app.ext.started || shell_nested() { return }
+	if !app.ext.started || shell_nested() do return
 
 	for ev in ui.build_events(active_window(app).ui) {
 		#partial switch ev.kind {
@@ -305,14 +305,14 @@ ext_watch :: proc(app: ^App) {
 	sn.primed = true
 
 	for w in collections.to_slice(&app.windows) {
-		if slice.contains(collections.to_slice(&sn.windows), w.id) { continue }
+		if slice.contains(collections.to_slice(&sn.windows), w.id) do continue
 		collections.append(&sn.windows, w.id)
 		if report { page.ext_window_event_created(ext_window_info(app, w)) }
 	}
 
 	for i := sn.windows.count - 1; i >= 0; i -= 1 {
 		id := sn.windows.data[i]
-		if window_by_id(app, id) != nil { continue }
+		if window_by_id(app, id) != nil do continue
 		collections.unordered_remove(&sn.windows, i)
 		if pid, ok := collections.get(&app.ext.popouts, id); ok { memory.free(pid, context.allocator); collections.remove(&app.ext.popouts, id) }
 		if report { page.ext_window_event_removed(i64(id)) }
@@ -336,7 +336,7 @@ ext_watch :: proc(app: ^App) {
 
 		for c, i in collections.to_slice(&sn.current) { if c[0] == u64(w.id) { at = i; break } }
 
-		if at >= 0 && sn.current.data[at][1] == tid { continue }
+		if at >= 0 && sn.current.data[at][1] == tid do continue
 		if at >= 0 { sn.current.data[at][1] = tid } else { collections.append(&sn.current, [2]u64 { u64(w.id), tid }) }
 		if report && tid != 0 { page.ext_tab_event_activated(i64(tid), i64(w.id)) }
 	}

@@ -6,7 +6,6 @@
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // column-count is held to this.
 COLUMN_COUNT_MAX :: 100_000
@@ -34,18 +33,18 @@ parse_time :: proc(v: css.Value, allow_negative: bool = true) -> (f32, bool) {
 	ms: f64
 	#partial switch v.kind {
 	case .Token:
-		if v.tok.kind != .Dimension { return 0, false }
+		if v.tok.kind != .Dimension do return 0, false
 		ok: bool
 		ms, ok = css.time_unit_to_ms(v.tok.num, v.tok.text)
-		if !ok { return 0, false }
+		if !ok do return 0, false
 	case .Function:
 		tree := css.parse_calc(v, context.temp_allocator)
-		if tree == nil || !calc_only_unit(tree, .Ms) { return 0, false }
+		if tree == nil || !calc_only_unit(tree, .Ms) do return 0, false
 		ms = css.eval_calc(tree, {})
 	case: return 0, false
 	}
-	if ms < 0 && !allow_negative { return 0, false }
-	if math.is_nan(ms) || math.is_inf(ms) { return 0, false }
+	if ms < 0 && !allow_negative do return 0, false
+	if math.is_nan(ms) || math.is_inf(ms) do return 0, false
 	return f32(ms), true
 }
 
@@ -58,39 +57,39 @@ parse_angle :: proc(v: css.Value, allow_zero: bool = true) -> (f32, bool) {
 		case .Dimension:
 			ok: bool
 			deg, ok = css.angle_unit_to_deg(v.tok.num, v.tok.text)
-			if !ok { return 0, false }
+			if !ok do return 0, false
 		case .Number:
-			if !allow_zero || v.tok.num != 0 { return 0, false }
+			if !allow_zero || v.tok.num != 0 do return 0, false
 		case: return 0, false
 		}
 	case .Function:
 		tree := css.parse_calc(v, context.temp_allocator)
-		if tree == nil || !calc_only_unit(tree, .Deg) { return 0, false }
+		if tree == nil || !calc_only_unit(tree, .Deg) do return 0, false
 		deg = css.eval_calc(tree, {})
 	case: return 0, false
 	}
-	if math.is_nan(deg) || math.is_inf(deg) { return 0, false }
+	if math.is_nan(deg) || math.is_inf(deg) do return 0, false
 	return f32(deg * 3.14159265358979323846 / 180), true
 }
 
 // Every dimension leaf of the tree has unit `u` (numbers are allowed as factors).
 @(private)
 calc_only_unit :: proc(n: ^css.Calc, u: css.Unit) -> bool {
-	if n == nil { return true }
-	if n.op == .Dimension && n.unit != u { return false }
+	if n == nil do return true
+	if n.op == .Dimension && n.unit != u do return false
 	return calc_only_unit(n.a, u) && calc_only_unit(n.b, u) && calc_only_unit(n.c, u)
 }
 
 @(private)
 number_of :: proc(v: css.Value) -> (f64, bool) {
 	o := single(v)
-	return css.parse_number(o[:])
+	return css.parse_number(o)
 }
 
 // A number or a percentage as a factor (50% = 0.5).
 @(private)
 factor_of :: proc(v: css.Value) -> (f32, bool) {
-	if tok_is(v, .Percentage) { return f32(v.tok.num / 100), true }
+	if tok_is(v, .Percentage) do return f32(v.tok.num / 100), true
 	n, ok := number_of(v)
 	return f32(n), ok
 }
@@ -98,12 +97,12 @@ factor_of :: proc(v: css.Value) -> (f32, bool) {
 @(private)
 length_of :: proc(cx: ^Cx, v: css.Value, flags: Len_Flags) -> (Length, bool) {
 	o := single(v)
-	return parse_length(cx, o[:], flags)
+	return parse_length(cx, o, flags)
 }
 
 // A Length as a calc() leaf or tree (allocated in `a`).
 length_to_calc :: proc(l: Length, a: Allocator = context.allocator) -> ^css.Calc {
-	if (l.kind == .Calc || l.kind == .Anchor) && l.calc != nil { return l.calc }
+	if (l.kind == .Calc || l.kind == .Anchor) && l.calc != nil do return l.calc
 	n := (memory.new(css.Calc, a) or_else nil)
 	switch l.kind {
 	case .Percent: n^ = css.Calc {op = .Dimension, num = f64(l.v), unit = .Percent}
@@ -127,11 +126,11 @@ from_far_edge :: proc(cx: ^Cx, l: Length) -> Length {
 // <position> (CSS Values 4 / Backgrounds 3: one to four values)
 
 @(private)
-pct :: #force_inline proc(v: f32) -> Length { return Length { kind = .Percent, v = v } }
+pct :: #force_inline proc(v: f32) -> Length { return Length { kind = .Percent, .v } }
 
 parse_position :: proc(cx: ^Cx, input: []css.Value) -> (pos: [2]Length, ok: bool) {
 	items := split_items(input)
-	if len(items) < 1 || len(items) > 4 { return {}, false }
+	if len(items) < 1 || len(items) > 4 do return {}, false
 	Axis :: enum { X, Y, Either }
 	kw :: proc(v: css.Value) -> (val: f32, axis: Axis, far: bool, is_kw: bool) {
 		switch ident_lower(v) {
@@ -152,19 +151,19 @@ parse_position :: proc(cx: ^Cx, input: []css.Value) -> (pos: [2]Length, ok: bool
 				vals[i], axes[i] = pct(v), ax
 			} else {
 				l, good := length_of(cx, it, {.Percent, .Negative})
-				if !good { return {}, false }
+				if !good do return {}, false
 				vals[i], axes[i] = l, .Either
 				if len(items) == 2 { axes[i] = i == 0 ? .X: .Y } // a length fixes the axis by its place
 			}
 		}
 
 		if len(items) == 1 {
-			if axes[0] == .Y { return { pct(50), vals[0] }, true }
+			if axes[0] == .Y do return { pct(50), vals[0] }, true
 			return {vals[0], pct(50)}, true
 		}
 		swap := axes[0] == .Y || axes[1] == .X
 		if swap {
-			if axes[0] == .X || axes[1] == .Y { return {}, false }
+			if axes[0] == .X || axes[1] == .Y do return {}, false
 			return {vals[1], vals[0]}, true
 		}
 		return {vals[0], vals[1]}, true
@@ -177,14 +176,14 @@ parse_position :: proc(cx: ^Cx, input: []css.Value) -> (pos: [2]Length, ok: bool
 
 	for i < len(items) {
 		v, ax, far, is_ := kw(items[i])
-		if !is_ || n >= 2 { return {}, false }
-		g := Group {axis = ax, base = v, far = far}
+		if !is_ || n >= 2 do return {}, false
+		g := Group {axis = ax, base = v, .far}
 		i += 1
 		if i < len(items) {
 			if _, _, _, next_kw := kw(items[i]); !next_kw {
-				if ax == .Either { return {}, false } // center takes no offset
+				if ax == .Either do return {}, false // center takes no offset
 				l, good := length_of(cx, items[i], {.Percent, .Negative})
-				if !good { return {}, false }
+				if !good do return {}, false
 				g.off, g.has_off = l, true
 				i += 1
 			}
@@ -193,7 +192,7 @@ parse_position :: proc(cx: ^Cx, input: []css.Value) -> (pos: [2]Length, ok: bool
 		n        += 1
 	}
 
-	if n != 2 { return {}, false }
+	if n != 2 do return {}, false
 	if groups[0].axis == groups[1].axis && groups[0].axis != .Either { return {}, false }
 	if groups[0].axis == .Y || groups[1].axis == .X { groups[0], groups[1] = groups[1], groups[0] }
 
@@ -216,13 +215,13 @@ parse_bg_repeat :: proc(input: []css.Value) -> ([2]Repeat, bool) {
 		case "repeat-y": return {.No_Repeat, .Repeat}, true
 		}
 	}
-	if len(items) < 1 || len(items) > 2 { return {}, false }
+	if len(items) < 1 || len(items) > 2 do return {}, false
 	r: [2]Repeat
 
 	for it, i in items {
 		o := single(it)
-		if !set_enum(o[:], &r[i]) { return {}, false }
-		if r[i] == .Repeat_X || r[i] == .Repeat_Y { return {}, false }
+		if !set_enum(o, &r[i]) do return {}, false
+		if r[i] == .Repeat_X || r[i] == .Repeat_Y do return {}, false
 	}
 
 	if len(items) == 1 { r[1] = r[0] }
@@ -231,7 +230,7 @@ parse_bg_repeat :: proc(input: []css.Value) -> ([2]Repeat, bool) {
 
 parse_bg_size :: proc(cx: ^Cx, input: []css.Value) -> (Bg_Size, bool) {
 	items := split_items(input)
-	if len(items) < 1 || len(items) > 2 { return {}, false }
+	if len(items) < 1 || len(items) > 2 do return {}, false
 	if len(items) == 1 {
 		switch ident_lower(items[0]) {
 		case "cover": return Bg_Size {kind = .Cover}, true
@@ -240,13 +239,13 @@ parse_bg_size :: proc(cx: ^Cx, input: []css.Value) -> (Bg_Size, bool) {
 		}
 	}
 	w, ok := length_of(cx, items[0], {.Auto, .Percent})
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	h := auto_length
 	if len(items) == 2 {
 		h, ok = length_of(cx, items[1], {.Auto, .Percent})
-		if !ok { return {}, false }
+		if !ok do return {}, false
 	}
-	return Bg_Size {kind = .Length, w = w, h = h}, true
+	return Bg_Size {kind = .Length, .w, .h}, true
 }
 
 @(private)
@@ -256,7 +255,7 @@ parse_box_list :: proc(cx: ^Cx, vs: []css.Value, allow_text: bool) -> ([]Box_Are
 
 	for part, i in parts {
 		b, ok := parse_enum(part, Box_Area)
-		if !ok || (b == .Text && !allow_text) { return nil, false }
+		if !ok || (b == .Text && !allow_text) do return nil, false
 		out[i] = b
 	}
 
@@ -267,7 +266,7 @@ parse_box_list :: proc(cx: ^Cx, vs: []css.Value, allow_text: bool) -> ([]Box_Are
 // number of images; shorter lists repeat, longer ones are cut. Layer 0 is on top.
 background_layers :: proc(c: ^Computed, allocator: Allocator = context.temp_allocator) -> []Bg_Layer {
 	n   := max(len(c.background_images), 1)
-	out := (memory.make_slice(Bg_Layer, int(n), allocator) or_else nil)
+	out := (memory.make_slice(Bg_Layer, n, allocator) or_else nil)
 	pick :: proc(list: [] $T, i: int, fallback: T) -> T { return len(list) == 0 ?fallback: list[i % len(list)] }
 
 	for i in 0..<n {
@@ -290,16 +289,16 @@ background_layers :: proc(c: ^Computed, allocator: Allocator = context.temp_allo
 
 parse_image :: proc(cx: ^Cx, input: []css.Value) -> (Image, bool) {
 	vs := css.trim_values(input)
-	if len(vs) != 1 { return {}, false }
+	if len(vs) != 1 do return {}, false
 	v := vs[0]
 	if v.kind == .Token {
 		#partial switch v.tok.kind {
-		case .Ident: if base.ascii_equal_fold(v.tok.text, "none") { return Image {}, true }
+		case .Ident: if base.ascii_equal_fold(v.tok.text, "none") do return Image {}, true
 		case .Url: return Image {kind = .Url, url = (strings.clone(v.tok.text, cx.alloc) or_else "")}, true
 		}
 		return {}, false
 	}
-	if v.kind != .Function { return {}, false }
+	if v.kind != .Function do return {}, false
 	name := base.ascii_lower(v.tok.text)
 	switch name {
 	case "url", "src":
@@ -308,10 +307,10 @@ parse_image :: proc(cx: ^Cx, input: []css.Value) -> (Image, bool) {
 		// the first usable image: url, string or gradient (resolution selection is the loader's business)
 		for part in css.split_commas(v.children, context.temp_allocator) {
 			items := split_items(part)
-			if len(items) == 0 { continue }
+			if len(items) == 0 do continue
 			if tok_is(items[0], .String) { return Image { kind = .Url, url = (strings.clone(items[0].tok.text, cx.alloc) or_else "") }, true }
 			o := single(items[0])
-			if img, ok := parse_image(cx, o[:]); ok && img.kind != .None { return img, true }
+			if img, ok := parse_image(cx, o); ok && img.kind != .None { return img, true }
 		}
 	case:
 		if g, ok := parse_gradient(cx, v); ok {
@@ -324,15 +323,15 @@ parse_image :: proc(cx: ^Cx, input: []css.Value) -> (Image, bool) {
 @(private)
 parse_color_space :: proc(items: []css.Value, i: ^int, hue: ^Hue_Method = nil) -> (Color_Space, bool) {
 	// `in <space> [<hue-method> hue]?`
-	if i^ >= len(items) || ident_lower(items[i^]) != "in" { return .Default, true }
+	if i^ >= len(items) || ident_lower(items[i^]) != "in" do return .Default, true
 	i^ += 1
-	if i^ >= len(items) { return .Default, false }
+	if i^ >= len(items) do return .Default, false
 	o      := single(items[i^])
 	sp, ok := parse_enum(o[:], Color_Space)
 	if !ok || sp == .Default {
 		switch ident_lower(items[i^]) {
-		case "xyz-d50", "xyz-d65": sp, ok = .Xyz, true
-		case "display-p3", "a98-rgb", "prophoto-rgb", "rec2020": sp, ok = .Srgb, true
+		case "xyz-d50", "xyz-d65": sp = .Xyz
+		case "display-p3", "a98-rgb", "prophoto-rgb", "rec2020": sp = .Srgb
 		case: return .Default, false
 		}
 	}
@@ -358,7 +357,7 @@ parse_color_space :: proc(items: []css.Value, i: ^int, hue: ^Hue_Method = nil) -
 @(private)
 parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	name := base.ascii_lower(f.tok.text)
-	if name == "-webkit-gradient" { return parse_webkit_gradient(cx, f) }
+	if name == "-webkit-gradient" do return parse_webkit_gradient(cx, f)
 	legacy := false
 	if strings.has_prefix(name, "-webkit-") || strings.has_prefix(name, "-moz-") || strings.has_prefix(name, "-o-") {
 		name   = name[strings.index_byte(name[1:], '-') + 2:]
@@ -375,7 +374,7 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	g.angle    = g.kind == .Linear ?3.14159265358979323846: 0 // default: to bottom
 	g.position = {pct(50), pct(50)}
 	parts     := css.split_commas(f.children, context.temp_allocator)
-	if len(parts) == 0 { return nil, false }
+	if len(parts) == 0 do return nil, false
 	first := 0
 	if is_head, ok := parse_gradient_head(cx, g, split_items(parts[0]), legacy); !ok {
 		return nil, false
@@ -387,7 +386,7 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 
 	for part in parts[first:] {
 		items := split_items(part)
-		if len(items) == 0 || len(items) > 3 { return nil, false }
+		if len(items) == 0 || len(items) > 3 do return nil, false
 		col: css.Color
 		have_col  := false
 		positions := collections.array_make(Length, 0, context.temp_allocator)
@@ -395,8 +394,8 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		for it in items {
 			if p, ok := stop_position(cx, it, angular); ok { collections.array_append(&positions, p); continue }
 			o     := single(it)
-			c, ok := parse_color(cx, o[:])
-			if !ok || have_col { return nil, false }
+			c, ok := parse_color(cx, o)
+			if !ok || have_col do return nil, false
 			col, have_col = c, true
 		}
 
@@ -406,13 +405,13 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 			collections.array_append(&stops, Color_Stop {pos = positions.data[0], hint = true})
 			continue
 		}
-		if positions.count > 2 { return nil, false }
+		if positions.count > 2 do return nil, false
 		if positions.count == 0 { collections.array_append(&stops, Color_Stop { color = col, pos = auto_length }) }
 
 		for p in collections.array_to_slice(&positions) { collections.array_append(&stops, Color_Stop { color = col, pos = p }) }
 	}
 
-	if stops.count == 0 || stops.data[stops.count - 1].hint { return nil, false }
+	if stops.count == 0 || stops.data[stops.count - 1].hint do return nil, false
 	if stops.count == 1 { collections.array_append(&stops, stops.data[0]) } // one stop paints a solid color
 	g.stops = collections.array_to_slice(&stops)
 	return g, true
@@ -425,9 +424,9 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 @(private)
 parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	parts := css.split_commas(f.children, context.temp_allocator)
-	if len(parts) < 3 { return nil, false }
+	if len(parts) < 3 do return nil, false
 	kind := split_items(parts[0])
-	if len(kind) != 1 { return nil, false }
+	if len(kind) != 1 do return nil, false
 	g         := (memory.new(Gradient, cx.alloc) or_else nil)
 	g.position = {pct(50), pct(50)}
 	first     := 0
@@ -437,18 +436,18 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	case "linear":
 		p0, ok0 := webkit_point(parts[1])
 		p1, ok1 := webkit_point(parts[2])
-		if !ok0 || !ok1 { return nil, false }
+		if !ok0 || !ok1 do return nil, false
 		g.kind  = .Linear
 		g.angle = 3.14159265358979323846
 		g.has_line_points, g.line_points = true, {p0, p1}
 		first = 3
 	case "radial":
-		if len(parts) < 5 { return nil, false }
+		if len(parts) < 5 do return nil, false
 		p0, ok0  := webkit_point(parts[1])
 		r0, okr0 := webkit_radius(parts[2])
 		p1, ok1  := webkit_point(parts[3])
 		r1, okr1 := webkit_radius(parts[4])
-		if !ok0 || !okr0 || !ok1 || !okr1 { return nil, false }
+		if !ok0 || !okr0 || !ok1 || !okr1 do return nil, false
 		g.kind, g.shape, g.extent = .Radial, .Circle, .Explicit
 		if r1 >= r0 {
 			g.position, inner, outer = p1, r0, r1
@@ -464,19 +463,19 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 
 	for part in parts[first:] {
 		items := split_items(part)
-		if len(items) != 1 || items[0].kind != .Function { return nil, false }
+		if len(items) != 1 || items[0].kind != .Function do return nil, false
 		args := css.split_commas(items[0].children, context.temp_allocator)
 		s: Webkit_Stop
 		color_arg: []css.Value
 		switch base.ascii_lower(items[0].tok.text) {
 		case "from", "to":
-			if len(args) != 1 { return nil, false }
+			if len(args) != 1 do return nil, false
 			s.at      = base.ascii_lower(items[0].tok.text) == "to" ?1: 0
 			color_arg = args[0]
 		case "color-stop":
-			if len(args) != 2 { return nil, false }
+			if len(args) != 2 do return nil, false
 			at := split_items(args[0])
-			if len(at) != 1 { return nil, false }
+			if len(at) != 1 do return nil, false
 			switch {
 			case tok_is(at[0], .Number): s.at = f32(at[0].tok.num)
 			case tok_is(at[0], .Percentage): s.at = f32(at[0].tok.num) / 100
@@ -485,8 +484,7 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 			color_arg = args[1]
 		case: return nil, false
 		}
-		c, ok := parse_color(cx, css.trim_values(color_arg))
-		if !ok { return nil, false }
+		c      := parse_color(cx, css.trim_values(color_arg)) or_return
 		s.color = c
 		// WebKit sorts the stops by position; an insertion keeps the order of equal ones
 		i := stops.count
@@ -522,16 +520,16 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 @(private)
 webkit_point :: proc(part: []css.Value) -> (p: [2]Length, ok: bool) {
 	items := split_items(part)
-	if len(items) != 2 { return }
+	if len(items) != 2 do return
 
 	for it, axis in items {
 		switch ident_lower(it) {
 		case "center": p[axis] = pct(50)
 		case "left", "top":
-			if (axis == 0) != (ident_lower(it) == "left") { return }
+			if (axis == 0) != (ident_lower(it) == "left") do return
 			p[axis] = pct(0)
 		case "right", "bottom":
-			if (axis == 0) != (ident_lower(it) == "right") { return }
+			if (axis == 0) != (ident_lower(it) == "right") do return
 			p[axis] = pct(100)
 		case "":
 			switch {
@@ -557,10 +555,10 @@ webkit_radius :: proc(part: []css.Value) -> (f32, bool) {
 stop_position :: proc(cx: ^Cx, v: css.Value, angular: bool) -> (Length, bool) {
 	if angular {
 		if a, ok := parse_angle(v, true); ok && !tok_is(v, .Percentage) { return pct(a / (2 * 3.14159265358979323846) * 100), true }
-		if tok_is(v, .Percentage) { return pct(f32(v.tok.num)), true }
+		if tok_is(v, .Percentage) do return pct(f32(v.tok.num)), true
 		return {}, false
 	}
-	if v.kind == .Token && v.tok.kind == .Ident { return {}, false }
+	if v.kind == .Token && v.tok.kind == .Ident do return {}, false
 	if v.kind == .Function {
 		// calc() is a position; any other function (rgb()...) is a color
 		switch base.ascii_lower(v.tok.text) {
@@ -574,17 +572,17 @@ stop_position :: proc(cx: ^Cx, v: css.Value, angular: bool) -> (Length, bool) {
 // The part before the first comma, when it is not a color stop (is_head = false: it is the first stop).
 @(private)
 parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bool) -> (is_head: bool, ok: bool) {
-	if len(head) == 0 { return false, false }
+	if len(head) == 0 do return false, false
 	items := head
 	// `in <space>` comes before what the gradient says of its shape, or after it (CSS Images 4)
 	leading := !legacy && ident_lower(items[0]) == "in"
 	if leading {
 		n        := 0
 		sp, good := parse_color_space(items, &n, &g.hue)
-		if !good { return false, false }
+		if !good do return false, false
 		g.space = sp
 		items   = items[n:]
-		if len(items) == 0 { return true, true }
+		if len(items) == 0 do return true, true
 	}
 	i := 0
 	switch g.kind {
@@ -601,13 +599,13 @@ parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bo
 
 			for i < len(items) {
 				s := side_of(items[i])
-				if s == {} { break }
-				if s.x != 0 { if x != 0 { return false, false }; x = s.x }
-				if s.y != 0 { if y != 0 { return false, false }; y = s.y }
+				if s == {} do break
+				if s.x != 0 { if x != 0 do return false, false; x = s.x }
+				if s.y != 0 { if y != 0 do return false, false; y = s.y }
 				i += 1
 			}
 
-			if x == 0 && y == 0 { return false, false }
+			if x == 0 && y == 0 do return false, false
 			if legacy { x, y = -x, -y } // -webkit-linear-gradient(top, ...) starts at the top
 			if x != 0 && y != 0 {
 				g.to_corner, g.corner = true, {x, y}
@@ -629,7 +627,7 @@ parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bo
 			id := ident_lower(items[i])
 			switch id {
 			case "circle", "ellipse":
-				if shape_given { return false, false }
+				if shape_given do return false, false
 				g.shape, shape_given = id == "circle" ? .Circle: .Ellipse, true
 			case "closest-side", "contain": g.extent, extent_given = .Closest_Side, true
 			case "closest-corner": g.extent, extent_given = .Closest_Corner, true
@@ -637,8 +635,8 @@ parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bo
 			case "farthest-corner", "cover": g.extent, extent_given = .Farthest_Corner, true
 			case "":
 				l, good := length_of(cx, items[i], {.Percent})
-				if !good { break scan }
-				if lens >= 2 { return false, false }
+				if !good do break scan
+				if lens >= 2 do return false, false
 				g.radius[lens] = l
 				lens += 1
 			case: break scan
@@ -647,21 +645,21 @@ parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bo
 		}
 
 		if lens > 0 {
-			if extent_given { return false, false }
+			if extent_given do return false, false
 			g.extent = .Explicit
 			if lens == 1 {
 				if (shape_given && g.shape == .Ellipse) || g.radius[0].kind == .Percent { return false, false }
 				g.shape = .Circle
 			} else {
-				if shape_given && g.shape == .Circle { return false, false }
+				if shape_given && g.shape == .Circle do return false, false
 				g.shape = .Ellipse
 			}
 		}
 	case .Conic:
 		if ident_lower(items[0]) == "from" {
-			if len(items) < 2 { return false, false }
+			if len(items) < 2 do return false, false
 			a, good := parse_angle(items[1], true)
-			if !good { return false, false }
+			if !good do return false, false
 			g.angle = a
 			i       = 2
 		}
@@ -673,17 +671,17 @@ parse_gradient_head :: proc(cx: ^Cx, g: ^Gradient, head: []css.Value, legacy: bo
 		for k < len(items) && ident_lower(items[k]) != "in" { k += 1 }
 
 		pos, good := parse_position(cx, items[j:k])
-		if !good { return false, false }
+		if !good do return false, false
 		g.position = pos
 		i = k
 	}
 	if !leading {
 		sp, good := parse_color_space(items, &i, &g.hue)
-		if !good { return false, false }
+		if !good do return false, false
 		g.space = sp
-		if i == 0 { return false, true } // nothing recognised: the first part is a color stop
+		if i == 0 do return false, true // nothing recognised: the first part is a color stop
 	}
-	if i != len(items) { return false, false }
+	if i != len(items) do return false, false
 	return true, true
 }
 
@@ -704,7 +702,7 @@ side_of :: proc(v: css.Value) -> Side_Dir {
 // The direction of a linear gradient for a box of w x h, in radians (CSS Images 3 §3.1: a corner is reached by the
 // angle that makes the 50% line pass through the two other corners).
 gradient_angle :: proc(g: ^Gradient, w, h: f32) -> f32 {
-	if g == nil || !g.to_corner { return g != nil ?g.angle: 0 }
+	if g == nil || !g.to_corner do return g != nil ?g.angle: 0
 	a    := math.atan2(w, h) // angle of the box diagonal from vertical
 	x, y := g.corner.x, g.corner.y
 	switch {
@@ -749,7 +747,7 @@ Resolved_Stop :: struct {
 // positions are 0% / 100%, a position smaller than an earlier one is raised to it, runs of missing positions are spread
 // evenly. Hints stay as positions between their neighbours.
 gradient_stops :: proc(g: ^Gradient, line: f32, allocator: Allocator = context.temp_allocator) -> []Resolved_Stop {
-	if g == nil { return nil }
+	if g == nil do return nil
 	out   := (memory.make_slice(Resolved_Stop, len(g.stops), allocator) or_else nil)
 	known := (memory.make_slice(bool, len(g.stops), context.temp_allocator) or_else nil)
 
@@ -759,13 +757,13 @@ gradient_stops :: proc(g: ^Gradient, line: f32, allocator: Allocator = context.t
 	}
 
 	n := len(out)
-	if n == 0 { return out }
+	if n == 0 do return out
 	if !known[0] { out[0].pos = 0; known[0] = true }
 	if !known[n - 1] { out[n - 1].pos = line; known[n - 1] = true }
 	highest := out[0].pos
 
 	for i in 0..<n {
-		if !known[i] { continue }
+		if !known[i] do continue
 		if out[i].pos < highest { out[i].pos = highest }
 		highest = out[i].pos
 	}
@@ -816,7 +814,7 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 				case: return {}, false
 				}
 			case .Delim:
-				if it.tok.text == "/" { return finish_content(parts) } // alternative text follows: not displayed
+				if it.tok.text == "/" do return finish_content(parts) // alternative text follows: not displayed
 				return {}, false
 			case: return {}, false
 			}
@@ -824,9 +822,9 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 			args := css.split_commas(it.children, context.temp_allocator)
 			switch base.ascii_lower(it.tok.text) {
 			case "attr":
-				if len(args) < 1 { return {}, false }
+				if len(args) < 1 do return {}, false
 				head := split_items(args[0])
-				if len(head) < 1 || !tok_is(head[0], .Ident) { return {}, false }
+				if len(head) < 1 || !tok_is(head[0], .Ident) do return {}, false
 				part := Content_Part {kind = .Attr, text = base.ascii_lower_clone(head[0].tok.text, cx.alloc)}
 				if len(args) > 1 {
 					fb := split_items(args[1])
@@ -834,25 +832,25 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 				}
 				collections.array_append(&parts, part)
 			case "counter":
-				if len(args) < 1 || len(args) > 2 { return {}, false }
+				if len(args) < 1 || len(args) > 2 do return {}, false
 				name := split_items(args[0])
-				if len(name) != 1 || !tok_is(name[0], .Ident) { return {}, false }
+				if len(name) != 1 || !tok_is(name[0], .Ident) do return {}, false
 				part := Content_Part {kind = .Counter, text = (strings.clone(name[0].tok.text, cx.alloc) or_else ""), style = {style = .Decimal}}
 				if len(args) == 2 {
 					st, ok := parse_list_marker_style(cx, args[1])
-					if !ok { return {}, false }
+					if !ok do return {}, false
 					part.style = st
 				}
 				collections.array_append(&parts, part)
 			case "counters":
-				if len(args) < 2 || len(args) > 3 { return {}, false }
+				if len(args) < 2 || len(args) > 3 do return {}, false
 				name := split_items(args[0])
 				sep  := split_items(args[1])
 				if len(name) != 1 || !tok_is(name[0], .Ident) || len(sep) != 1 || !tok_is(sep[0], .String) { return {}, false }
 				part := Content_Part {kind = .Counters, text = (strings.clone(name[0].tok.text, cx.alloc) or_else ""), sep = (strings.clone(sep[0].tok.text, cx.alloc) or_else ""), style = {style = .Decimal}}
 				if len(args) == 3 {
 					st, ok := parse_list_marker_style(cx, args[2])
-					if !ok { return {}, false }
+					if !ok do return {}, false
 					part.style = st
 				}
 				collections.array_append(&parts, part)
@@ -869,17 +867,17 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 
 @(private)
 finish_content :: proc(parts: collections.Array(Content_Part)) -> (Content, bool) {
-	if parts.count == 0 { return Content { kind = .None }, true }
+	if parts.count == 0 do return Content { kind = .None }, true
 	return Content {kind = .Items, parts = collections.array_to_slice(&parts)}, true
 }
 
 parse_list_marker_style :: proc(cx: ^Cx, input: []css.Value) -> (List_Marker_Style, bool) {
 	vs := css.trim_values(input)
-	if len(vs) != 1 { return {}, false }
+	if len(vs) != 1 do return {}, false
 	v := vs[0]
 	if tok_is(v, .String) { return List_Marker_Style { style = .String, text = (strings.clone(v.tok.text, cx.alloc) or_else "") }, true }
 	if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "symbols") { return List_Marker_Style { style = .Decimal }, true }
-	if !tok_is(v, .Ident) { return {}, false }
+	if !tok_is(v, .Ident) do return {}, false
 	id := base.ascii_lower(v.tok.text)
 	switch id {
 	case "lower-latin": return {style = .Lower_Alpha}, true
@@ -916,7 +914,7 @@ legacy_list_style :: proc(s: Counter_Style) -> List_Style_Type {
 @(private)
 parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_reversed: bool) -> ([]Counter_Op, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return nil, true
 	out := collections.array_make(Counter_Op, 0, cx.alloc)
 	i   := 0
 
@@ -925,7 +923,7 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 		op: Counter_Op
 		if it.kind == .Function && base.ascii_equal_fold(it.tok.text, "reversed") && allow_reversed {
 			inner := split_items(it.children)
-			if len(inner) != 1 || !tok_is(inner[0], .Ident) { return nil, false }
+			if len(inner) != 1 || !tok_is(inner[0], .Ident) do return nil, false
 			op.name, op.reversed = (strings.clone(inner[0].tok.text, cx.alloc) or_else ""), true
 		} else if tok_is(it, .Ident) {
 			switch ident_lower(it) { case "none", "initial", "inherit", "unset", "default": return nil, false }
@@ -934,17 +932,17 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 		i       += 1
 		op.value = default_value
 		if i < len(items) && tok_is(items[i], .Number) {
-			if !items[i].tok.is_int { return nil, false }
+			if !items[i].tok.is_int do return nil, false
 			op.value     = i32(clamp(items[i].tok.num, -CSS_INT_CLAMP, CSS_INT_CLAMP))
 			op.has_value = true
 			i += 1
 		}
 		collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
-		if out.count > cx.settings.counters_max_ops { return nil, false }
+		if out.count > cx.settings.counters_max_ops do return nil, false
 	}
 
-	if out.count == 0 { return nil, false }
+	if out.count == 0 do return nil, false
 	return collections.array_to_slice(&out), true
 }
 
@@ -954,39 +952,39 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 @(private)
 parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return nil, true
 	out := collections.array_make(Filter_Op, 0, cx.alloc)
 
 	for it in items {
 		if tok_is(it, .Url) { collections.array_append(&out, Filter_Op { kind = .Url, url = (strings.clone(it.tok.text, cx.alloc) or_else "") }); continue }
-		if it.kind != .Function { return nil, false }
+		if it.kind != .Function do return nil, false
 		name := base.ascii_lower(it.tok.text)
 		args := split_items(it.children)
 		op: Filter_Op
 		switch name {
 		case "url":
-			if len(args) != 1 || !tok_is(args[0], .String) { return nil, false }
+			if len(args) != 1 || !tok_is(args[0], .String) do return nil, false
 			op = Filter_Op {kind = .Url, url = (strings.clone(args[0].tok.text, cx.alloc) or_else "")}
 		case "blur":
 			op.kind = .Blur
-			if len(args) > 1 { return nil, false }
+			if len(args) > 1 do return nil, false
 			if len(args) == 1 {
 				l, ok := length_of(cx, args[0], {})
-				if !ok || l.kind != .Px { return nil, false }
+				if !ok || l.kind != .Px do return nil, false
 				op.v = l.v
 			}
 		case "hue-rotate":
 			op.kind = .Hue_Rotate
-			if len(args) > 1 { return nil, false }
+			if len(args) > 1 do return nil, false
 			if len(args) == 1 {
 				a, ok := parse_angle(args[0], true)
-				if !ok { return nil, false }
+				if !ok do return nil, false
 				op.v = a
 			}
 		case "drop-shadow":
 			op.kind = .Drop_Shadow
 			sh, ok := parse_shadows(cx, it.children)
-			if !ok || len(sh) != 1 || sh[0].inset { return nil, false }
+			if !ok || len(sh) != 1 || sh[0].inset do return nil, false
 			op.shadow = sh[0]
 		case "brightness", "contrast", "grayscale", "invert", "opacity", "saturate", "sepia":
 			switch name {
@@ -999,10 +997,10 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 			case "sepia": op.kind = .Sepia
 			}
 			op.v = 1
-			if len(args) > 1 { return nil, false }
+			if len(args) > 1 do return nil, false
 			if len(args) == 1 {
 				f, ok := factor_of(args[0])
-				if !ok || f < 0 { return nil, false }
+				if !ok || f < 0 do return nil, false
 				op.v = f
 			}
 			#partial switch op.kind {
@@ -1012,10 +1010,10 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 		}
 		collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
-		if out.count > cx.settings.counters_max_ops { return nil, false }
+		if out.count > cx.settings.counters_max_ops do return nil, false
 	}
 
-	if out.count == 0 { return nil, false }
+	if out.count == 0 do return nil, false
 	return collections.array_to_slice(&out), true
 }
 
@@ -1024,8 +1022,8 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 @(private)
 parse_clip_rect :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) != 1 { return {}, false }
-	if ident_lower(items[0]) == "auto" { return {}, true }
+	if len(items) != 1 do return {}, false
+	if ident_lower(items[0]) == "auto" do return {}, true
 	if items[0].kind != .Function || !base.ascii_equal_fold(items[0].tok.text, "rect") { return {}, false }
 	parts := css.split_commas(items[0].children, context.temp_allocator)
 	args  := split_items(items[0].children)
@@ -1034,17 +1032,17 @@ parse_clip_rect :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 
 		for part, k in parts {
 			one := split_items(part)
-			if len(one) != 1 { return {}, false }
+			if len(one) != 1 do return {}, false
 			args[k] = one[0]
 		}
 	}
-	if len(args) != len(Side) { return {}, false }
+	if len(args) != len(Side) do return {}, false
 	cp := Clip_Path {kind = .Rect}
 
 	for a, k in args {
 		if ident_lower(a) == "auto" { cp.inset[Side(k)] = Length { kind = .Auto }; continue }
 		l, ok := length_of(cx, a, {.Negative})
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		cp.inset[Side(k)] = l
 	}
 
@@ -1068,16 +1066,16 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 		if tok_is(it, .Ident) {
 			o     := single(it)
 			b, ok := parse_enum(o[:], Geometry_Box)
-			if !ok || have_box { return {}, false }
+			if !ok || have_box do return {}, false
 			cp.box, have_box = b, true
 			continue
 		}
-		if it.kind != .Function || have_shape { return {}, false }
+		if it.kind != .Function || have_shape do return {}, false
 		have_shape = true
 		args      := split_items(it.children)
 		switch base.ascii_lower(it.tok.text) {
 		case "url":
-			if len(args) != 1 || !tok_is(args[0], .String) { return {}, false }
+			if len(args) != 1 || !tok_is(args[0], .String) do return {}, false
 			return Clip_Path {kind = .Url, url = (strings.clone(args[0].tok.text, cx.alloc) or_else "")}, true
 		case "inset":
 			cp.kind = .Inset
@@ -1086,12 +1084,12 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 			for a, k in args { if ident_lower(a) == "round" { round = k; break } }
 
 			lens := round >= 0 ?args[:round]: args
-			if len(lens) < 1 || len(lens) > 4 { return {}, false }
+			if len(lens) < 1 || len(lens) > 4 do return {}, false
 			vals: [4]Length
 
 			for a, k in lens {
 				l, ok := length_of(cx, a, {.Percent, .Negative})
-				if !ok { return {}, false }
+				if !ok do return {}, false
 				vals[k] = l
 			}
 
@@ -1103,12 +1101,12 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 			cp.inset = {.Top = vals[0], .Right = vals[1], .Bottom = vals[2], .Left = vals[3]}
 			if round >= 0 {
 				rad := args[round + 1:]
-				if len(rad) < 1 || len(rad) > 4 { return {}, false }
+				if len(rad) < 1 || len(rad) > 4 do return {}, false
 				r: [4]Length // one to four radii, like border-radius without the slash
 
 				for a, k in rad {
 					l, ok := length_of(cx, a, {.Percent})
-					if !ok { return {}, false }
+					if !ok do return {}, false
 					r[k] = l
 				}
 
@@ -1129,7 +1127,7 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 			for a, k in args { if ident_lower(a) == "at" { at = k; break } }
 
 			radii := args[:at]
-			if len(radii) > (is_circle ?1: 2) { return {}, false }
+			if len(radii) > (is_circle ?1: 2) do return {}, false
 
 			for a, k in radii {
 				switch ident_lower(a) {
@@ -1137,16 +1135,16 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 				case "farthest-side": cp.extent[k] = .Farthest_Side
 				case:
 					l, ok := length_of(cx, a, {.Percent})
-					if !ok { return {}, false }
+					if !ok do return {}, false
 					cp.radius[k], cp.extent[k] = l, .Explicit
 				}
 			}
 
 			if len(radii) == 0 { cp.extent = { .Closest_Side, .Closest_Side } }
-			if !is_circle && len(radii) == 1 { return {}, false }
+			if !is_circle && len(radii) == 1 do return {}, false
 			if at < len(args) {
 				pos, ok := parse_position(cx, args[at + 1:])
-				if !ok { return {}, false }
+				if !ok do return {}, false
 				cp.center = pos
 			}
 		case "polygon":
@@ -1162,14 +1160,14 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 					case "nonzero": continue
 					}
 				}
-				if len(xy) != 2 { return {}, false }
+				if len(xy) != 2 do return {}, false
 				x, ok1 := length_of(cx, xy[0], {.Percent, .Negative})
 				y, ok2 := length_of(cx, xy[1], {.Percent, .Negative})
-				if !ok1 || !ok2 { return {}, false }
+				if !ok1 || !ok2 do return {}, false
 				collections.array_append(&pts, [2]Length {x, y})
 			}
 
-			if pts.count < 1 { return {}, false }
+			if pts.count < 1 do return {}, false
 			cp.points = collections.array_to_slice(&pts)
 		case: return {}, false
 		}
@@ -1205,17 +1203,17 @@ parse_align :: proc(vs: []css.Value) -> (Content_Align, bool) {
 		case "right", "self-end", "end": return .End, true
 		case "anchor-center": return .Anchor_Center, true
 		}
-		if set_enum(vs, &a) { return a, true }
+		if set_enum(vs, &a) do return a, true
 		return {}, false
 	}
 	items := split_items(vs) // `first baseline`, `safe center`, `legacy left`
-	if len(items) != 2 || items[1].kind != .Token { return {}, false }
+	if len(items) != 2 || items[1].kind != .Token do return {}, false
 	switch ident_lower(items[1]) {
 	case "left", "start", "self-start": return .Start, true
 	case "right", "end", "self-end": return .End, true
 	}
 	o := single(items[1])
-	if !set_enum(o[:], &a) { return {}, false }
+	if !set_enum(o, &a) do return {}, false
 	return a, true
 }
 
@@ -1248,7 +1246,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		// (a negative thickness is valid: its line is as thin as a line goes)
 		l, ok := parse_length(cx, vs, {.Percent, .Negative})
-		if !ok { return false }
+		if !ok do return false
 		dst^ = l // (a percentage is of 1em, and inherits as one: the painter's)
 	case .White_Space_Collapse: return set_enum(vs, &c.white_space_collapse)
 	case .Text_Wrap_Mode: return set_enum(vs, &c.text_wrap_mode)
@@ -1256,53 +1254,53 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Hyphens: return set_enum(vs, &c.hyphens)
 	case .Background_Origin:
 		l, ok := parse_box_list(cx, vs, false)
-		if !ok { return false }
+		if !ok do return false
 		c.background_origins = l
 	case .Background_Clip:
 		// `text` only where the painter clips backgrounds to glyphs: a page that tests @supports (background-clip: text)
 		// then keeps its readable fallback
 		l, ok := parse_box_list(cx, vs, cx.settings.background_clip_text)
-		if !ok { return false }
+		if !ok do return false
 		c.background_clips = l
 	case .Background_Attachment:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
 		out   := (memory.make_slice(Bg_Attachment, len(parts), cx.alloc) or_else nil)
 
-		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
+		for part, i in parts { if !set_enum(part, &out[i]) do return false }
 
 		c.background_attachments = out
 	case .Transform:
 		ops, ok := parse_transform_list(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.transform = ops
 	case .Transform_Origin:
 		o, oz, ok := parse_transform_origin(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.transform_origin   = o
 		c.transform_origin_z = oz
 	case .Perspective_Origin, .Object_Position:
 		pos, ok := parse_position(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Perspective_Origin { c.perspective_origin = pos } else { c.object_position = pos }
 	case .Transform_Box: return set_enum(vs, &c.transform_box)
 	case .Transform_Style: return set_enum(vs, &c.transform_style)
 	case .Backface_Visibility: return set_enum(vs, &c.backface_visibility)
 	case .Translate:
 		t, ok := parse_translate(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.translate = t
 	case .Rotate:
 		r, ok := parse_rotate(vs)
-		if !ok { return false }
+		if !ok do return false
 		c.rotate = r
 	case .Scale:
 		s, ok := parse_scale(vs)
-		if !ok { return false }
+		if !ok do return false
 		c.scale = s
 	case .Perspective:
 		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "none") { c.perspective = 0; return true }
 		l, ok := parse_length(cx, vs, {})
-		if !ok || l.kind != .Px { return false }
+		if !ok || l.kind != .Px do return false
 		c.perspective = l.v
 	case .Transition_Property, .Transition_Duration, .Transition_Timing_Function, .Transition_Delay, .Transition_Behavior,
 		.Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count,
@@ -1311,7 +1309,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Counter_Reset, .Counter_Increment, .Counter_Set:
 		def     := i32(p == .Counter_Increment ?1: 0)
 		ops, ok := parse_counter_ops(cx, vs, def, p == .Counter_Reset)
-		if !ok { return false }
+		if !ok do return false
 		#partial switch p {
 		case .Counter_Reset: c.counter_reset = ops
 		case .Counter_Increment: c.counter_increment = ops
@@ -1329,27 +1327,27 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			return false
 		}
 		items := split_items(css.trim_values(vs))
-		if len(items) == 0 || len(items) % 2 != 0 { return false }
+		if len(items) == 0 || len(items) % 2 != 0 do return false
 		pairs := (memory.make_slice([2]string, len(items) / 2, cx.alloc) or_else nil)
 
 		for it, i in items {
-			if !tok_is(it, .String) { return false }
+			if !tok_is(it, .String) do return false
 			pairs[i / 2][i % 2] = (strings.clone(it.tok.text, cx.alloc) or_else "")
 		}
 
-		c.quotes = Quotes {kind = .List, pairs = pairs}
+		c.quotes = Quotes {kind = .List, .pairs}
 	case .Filter, .Backdrop_Filter:
 		f, ok := parse_filters(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Filter { c.filter = f } else { c.backdrop_filter = f }
 	case .Clip_Path:
 		cp, ok := parse_clip_path(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if cp.kind == .None { c.clip_path = nil; return true }
 		c.clip_path = (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := (memory.new(Clip_Path, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
 	case .Clip:
 		cp, ok := parse_clip_rect(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.clip = cp.kind == .None ? nil: (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := (memory.new(Clip_Path, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
 	case .Isolation: return set_enum(vs, &c.isolation)
 	case .Mix_Blend_Mode: return set_enum(vs, &c.mix_blend_mode)
@@ -1360,7 +1358,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 
 		for part, i in parts {
 			id, ok := ident_raw(part)
-			if !ok { return false }
+			if !ok do return false
 			lid := base.ascii_lower(id)
 			switch lid { case "auto", "will-change", "none", "all", "initial", "inherit", "unset", "default": return false }
 			out[i] = (strings.clone(lid, cx.alloc) or_else "")
@@ -1373,9 +1371,9 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 
 		for it in items {
 			switch ident_lower(it) {
-			case "none": if len(items) != 1 { return false }
-			case "strict": if len(items) != 1 { return false }; set = { .Size, .Layout, .Style, .Paint }
-			case "content": if len(items) != 1 { return false }; set = { .Layout, .Style, .Paint }
+			case "none": if len(items) != 1 do return false
+			case "strict": if len(items) != 1 do return false; set = { .Size, .Layout, .Style, .Paint }
+			case "content": if len(items) != 1 do return false; set = { .Layout, .Style, .Paint }
 			case "size": set += {.Size}
 			case "inline-size": set += {.Inline_Size}
 			case "layout": set += {.Layout}
@@ -1385,11 +1383,11 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			}
 		}
 
-		if .Size in set && .Inline_Size in set { return false }
+		if .Size in set && .Inline_Size in set do return false
 		c.contain = set
 	case .Touch_Action:
 		items := split_items(css.trim_values(vs))
-		if len(items) == 0 { return false }
+		if len(items) == 0 do return false
 		ALL := Touch_Blocked {.Pan_Left, .Pan_Right, .Pan_Up, .Pan_Down, .Pinch_Zoom, .Double_Tap}
 		// [pan-x | pan-left | pan-right] || [pan-y | pan-up | pan-down] || pinch-zoom: one of each group at most
 		allowed: Touch_Blocked
@@ -1398,19 +1396,19 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		for it in items {
 			id := ident_lower(it)
 			switch id {
-			case "auto": if len(items) != 1 { return false }; c.touch_action = {}; return true
-			case "none": if len(items) != 1 { return false }; c.touch_action = ALL; return true
-			case "manipulation": if len(items) != 1 { return false }; c.touch_action = { .Double_Tap }; return true
+			case "auto": if len(items) != 1 do return false; c.touch_action = {}; return true
+			case "none": if len(items) != 1 do return false; c.touch_action = ALL; return true
+			case "manipulation": if len(items) != 1 do return false; c.touch_action = { .Double_Tap }; return true
 			case "pan-x", "pan-left", "pan-right":
-				if has_x { return false }
+				if has_x do return false
 				has_x    = true
 				allowed += id == "pan-x" ?Touch_Blocked {.Pan_Left, .Pan_Right}: (id == "pan-left" ?Touch_Blocked {.Pan_Left}: Touch_Blocked {.Pan_Right})
 			case "pan-y", "pan-up", "pan-down":
-				if has_y { return false }
+				if has_y do return false
 				has_y    = true
 				allowed += id == "pan-y" ?Touch_Blocked {.Pan_Up, .Pan_Down}: (id == "pan-up" ?Touch_Blocked {.Pan_Up}: Touch_Blocked {.Pan_Down})
 			case "pinch-zoom":
-				if has_pinch { return false }
+				if has_pinch do return false
 				has_pinch = true
 				allowed  += {.Pinch_Zoom}
 			case: return false
@@ -1425,11 +1423,11 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Overscroll_Behavior_Y: return set_enum(vs, &c.overscroll_y)
 	case .Caret_Color, .Accent_Color:
 		ac, ok := parse_auto_color(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Caret_Color { c.caret_color = ac } else { c.accent_color = ac }
 	case .Appearance:
 		id, ok := ident_raw(vs)
-		if !ok { return false }
+		if !ok do return false
 		switch base.ascii_lower(id) {
 		case "button", "checkbox", "radio", "textarea", "searchfield", "menulist", "listbox", "meter", "progress-bar",
 			"push-button", "slider-horizontal", "square-button", "media-slider", "caret":
@@ -1442,11 +1440,11 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Column_Count:
 		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "auto") { c.column_count = 0; return true }
 		n, ok := css.parse_integer(vs)
-		if !ok || n < 1 { return false }
+		if !ok || n < 1 do return false
 		c.column_count = i32(min(n, COLUMN_COUNT_MAX))
 	case .Column_Width:
 		l, ok := parse_length(cx, vs, {.Auto})
-		if !ok || (l.kind != .Px && l.kind != .Auto) { return false }
+		if !ok || (l.kind != .Px && l.kind != .Auto) do return false
 		c.column_width = l
 	case .Column_Span:
 		return set_enum(vs, &c.column_span)
@@ -1455,27 +1453,27 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		return set_enum(vs, &c.column_fill)
 	case .Column_Rule_Width:
 		w, ok := parse_line_width(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.column_rule_width = w
 	case .Column_Rule_Style: return set_enum(vs, &c.column_rule_style)
 	case .Column_Rule_Color:
 		col, ok := parse_color(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.column_rule_color = col
 		ps_add(&cx.explicit, p)
 	case .Break_Before, .Break_After:
 		v, ok := parse_break_value(vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Break_Before { c.break_before = v } else { c.break_after = v }
 	case .Break_Inside: return set_enum(vs, &c.break_inside)
 	case .Orphans, .Widows:
 		n, ok := css.parse_integer(vs)
-		if !ok || n < 1 { return false }
+		if !ok || n < 1 do return false
 		v := i32(min(n, ORPHANS_WIDOWS_MAX))
 		if p == .Orphans { c.orphans = v } else { c.widows = v }
 	case .Writing_Mode:
 		v, ok := parse_writing_mode(vs)
-		if !ok { return false }
+		if !ok do return false
 		c.writing_mode = v
 	case .Text_Orientation:
 		// `sideways-right` is the older name of sideways; `vertical-right` of mixed
@@ -1486,31 +1484,31 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		return set_enum(vs, &c.text_orientation)
 	case .Text_Combine_Upright:
 		v, ok := parse_text_combine(vs)
-		if !ok { return false }
+		if !ok do return false
 		c.text_combine_upright = v
 	case .Grid_Template_Columns, .Grid_Template_Rows:
 		tpl, ok := parse_grid_template(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Grid_Template_Columns { c.grid_template_columns = tpl } else { c.grid_template_rows = tpl }
 	case .Grid_Template_Areas:
 		ar, ok := parse_grid_areas(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		c.grid_template_areas = ar
 	case .Grid_Auto_Columns, .Grid_Auto_Rows:
 		tr, ok := parse_grid_auto_tracks(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Grid_Auto_Columns { c.grid_auto_columns = tr } else { c.grid_auto_rows = tr }
 	case .Grid_Auto_Flow:
 		items := split_items(css.trim_values(vs))
-		if len(items) < 1 || len(items) > 2 { return false }
+		if len(items) < 1 || len(items) > 2 do return false
 		f: Grid_Auto_Flow
 		seen_dir := false
 
 		for it in items {
 			switch ident_lower(it) {
-			case "row": if seen_dir { return false }; seen_dir = true
-			case "column": if seen_dir { return false }; seen_dir = true; f.column = true
-			case "dense": if f.dense { return false }; f.dense = true
+			case "row": if seen_dir do return false; seen_dir = true
+			case "column": if seen_dir do return false; seen_dir = true; f.column = true
+			case "dense": if f.dense do return false; f.dense = true
 			case: return false
 			}
 		}
@@ -1518,7 +1516,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.grid_auto_flow = f
 	case .Grid_Row_Start, .Grid_Row_End, .Grid_Column_Start, .Grid_Column_End:
 		gl, ok := parse_grid_line(cx, vs)
-		if !ok { return false }
+		if !ok do return false
 		#partial switch p {
 		case .Grid_Row_Start: c.grid_row_start = gl
 		case .Grid_Row_End: c.grid_row_end = gl
@@ -1527,7 +1525,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 	case .Justify_Items, .Justify_Self:
 		a, ok := parse_align(vs)
-		if !ok { return false }
+		if !ok do return false
 		if p == .Justify_Items { c.justify_items = a } else { c.justify_self = a }
 	case: return false
 	}

@@ -8,7 +8,6 @@ tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 win :: #import "std:sys/windows"
-#import "std:os"
 
 // How much of a stack is copied; what a frame reads past the end of the copy stays in the buffer.
 STACK_COPY_MOST :: 1 << 20
@@ -53,7 +52,7 @@ stack_copy_destroy :: proc "contextless" (c: ^Stack_Copy) {
 // ReadProcessMemory, which fails where a read would fault. False: the stack pointer points at nothing that can be read.
 stack_copy_take :: proc "contextless" (c: ^Stack_Copy, rsp: u64) -> bool {
 	c.low, c.high = 0, 0
-	if c.bytes == nil { return false }
+	if c.bytes == nil do return false
 	info: win.MEMORY_BASIC_INFORMATION
 	if win.VirtualQuery(rawptr(uintptr(rsp)), &info, size_of(info)) == 0 || info.State != win.MEM_COMMIT { return false }
 	end  := u64(uintptr(info.BaseAddress)) + u64(info.RegionSize)
@@ -72,7 +71,7 @@ stack_walk :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT, pcs: []u64)
 	for n < len(pcs) && ctx.Rip != 0 {
 		pcs[n] = ctx.Rip
 		n     += 1
-		if !stack_step(c, ctx) { break }
+		if !stack_step(c, ctx) do break
 	}
 
 	return n
@@ -95,7 +94,7 @@ stack_holds :: proc "contextless" (c: ^Stack_Copy, at: u64) -> bool {
 // From a frame to its caller. False: the walk went out of the stack, or would read through a register that is not on it.
 @(private = "file")
 stack_step :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT) -> bool {
-	if !stack_holds(c, ctx.Rsp) { return false }
+	if !stack_holds(c, ctx.Rsp) do return false
 	image: u64
 	fn := RtlLookupFunctionEntry(ctx.Rip, &image, nil)
 	if fn == nil {
@@ -105,7 +104,7 @@ stack_step :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT) -> bool {
 	} else {
 		// (registers in the order of the context, Rax first: the numbers of the unwind codes)
 		frame := int(([^]u8)(uintptr(image + u64(fn.unwind)))[FRAME_REGISTER_BYTE] & FRAME_REGISTER_MASK)
-		if frame != 0 && !stack_holds(c, ([^]u64)(&ctx.Rax)[frame]) { return false }
+		if frame != 0 && !stack_holds(c, ([^]u64)(&ctx.Rax)[frame]) do return false
 		handler_data: rawptr
 		establisher: u64
 		RtlVirtualUnwind(0, image, ctx.Rip, fn, ctx, &handler_data, &establisher, nil)
@@ -128,7 +127,7 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 	win.ResumeThread(thread)
 	if !got { emit("*** dump: cannot read the thread's context"); return }
 	pcs: [DUMP_FRAMES]u64
-	n       := stack_walk(&stack, &ctx, pcs[:])
+	n       := stack_walk(&stack, &ctx, pcs)
 	process := win.GetCurrentProcess()
 	win.SymSetOptions(win.SYMOPT_LOAD_LINES | win.SYMOPT_DEFERRED_LOADS)
 	win.SymInitialize(process, nil, true)
@@ -157,7 +156,7 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 emit :: proc(s: string) {
 	for h in ([2]win.DWORD { win.STD_OUTPUT_HANDLE, win.STD_ERROR_HANDLE }) {
 		out := win.GetStdHandle(h)
-		if out == nil || out == win.INVALID_HANDLE_VALUE { continue }
+		if out == nil || out == win.INVALID_HANDLE_VALUE do continue
 		written: win.DWORD
 		win.WriteFile(out, raw_data(s), win.DWORD(len(s)), &written, nil)
 		win.WriteFile(out, raw_data(string("\n")), 1, &written, nil)

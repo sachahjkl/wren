@@ -45,7 +45,7 @@ Odin: `serviceworker.register`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ServiceWorker_register :: proc(c: ^Call, script: string, scope: Maybe(string), update_via_cache: string, module: bool) -> (u64, Api_Error)`
+Host: `api_host_service_worker_register :: proc(c: ^Call, script: string, scope: Maybe(string), update_via_cache: string, module: bool) -> (u64, Api_Error)`
 
 ### `ServiceWorker_ready`
 
@@ -57,7 +57,7 @@ navigator.serviceWorker.ready: a promise of the id of the active registration wh
 
 Odin: `serviceworker.ready`.
 
-Host: `ServiceWorker_ready :: proc(c: ^Call) -> u64`
+Host: `api_host_service_worker_ready :: proc(c: ^Call) -> u64`
 
 ### `ServiceWorker_getRegistration`
 
@@ -69,7 +69,7 @@ getRegistration(clientURL): the id of the registration matching the URL (0: none
 
 Odin: `serviceworker.getRegistration`.
 
-Host: `ServiceWorker_getRegistration :: proc(c: ^Call, client_url: string) -> u64`
+Host: `api_host_service_worker_get_registration :: proc(c: ^Call, client_url: string) -> u64`
 
 ### `ServiceWorker_registrationIds`
 
@@ -81,7 +81,7 @@ getRegistrations(): the ids of the origin's registrations, "\n"-separated.
 
 Odin: `serviceworker.registrationIds`.
 
-Host: `ServiceWorker_registrationIds :: proc(c: ^Call) -> string`
+Host: `api_host_service_worker_registration_ids :: proc(c: ^Call) -> string`
 
 ### `ServiceWorker_controller`
 
@@ -93,7 +93,7 @@ navigator.serviceWorker.controller: the id of the version controlling the page (
 
 Odin: `serviceworker.controller`.
 
-Host: `ServiceWorker_controller :: proc(c: ^Call) -> u64`
+Host: `api_host_service_worker_controller :: proc(c: ^Call) -> u64`
 
 ### `ServiceWorkerRegistration_info`
 
@@ -104,7 +104,7 @@ string ServiceWorkerRegistration_info(u64 id)
 A registration ("" when it is gone), "\n"-separated: scope, updateViaCache, the installing, waiting and active
 versions' ids (0: none), navigation preload enabled (1 / 0), its header value.
 
-Host: `ServiceWorkerRegistration_info :: proc(c: ^Call, id: u64) -> string`
+Host: `api_host_service_worker_registration_info :: proc(c: ^Call, id: u64) -> string`
 
 ### `ServiceWorker_info`
 
@@ -116,7 +116,7 @@ A version ("" when unknown): its state, then its script URL ("\n"-separated).
 
 Odin: `serviceworker.info`.
 
-Host: `ServiceWorker_info :: proc(c: ^Call, version: u64) -> string`
+Host: `api_host_service_worker_info :: proc(c: ^Call, version: u64) -> string`
 
 ### `ServiceWorkerRegistration_unregisterId`
 
@@ -126,7 +126,7 @@ bool ServiceWorkerRegistration_unregisterId(u64 id)
 
 registration.unregister(): true when it was the origin's and is gone.
 
-Host: `ServiceWorkerRegistration_unregisterId :: proc(c: ^Call, id: u64) -> bool`
+Host: `api_host_service_worker_registration_unregister_id :: proc(c: ^Call, id: u64) -> bool`
 
 ### `ServiceWorkerRegistration_updateId`
 
@@ -139,7 +139,7 @@ installs). Invalid_State when the registration is gone.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ServiceWorkerRegistration_updateId :: proc(c: ^Call, id: u64) -> (u64, Api_Error)`
+Host: `api_host_service_worker_registration_update_id :: proc(c: ^Call, id: u64) -> (u64, Api_Error)`
 
 ### `ServiceWorkerRegistration_preload`
 
@@ -152,7 +152,7 @@ enabled (1 / 0), "\n", the header value. Invalid_State for enable / disable with
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ServiceWorkerRegistration_preload :: proc(c: ^Call, id: u64, op: i32, header: string) -> (string, Api_Error)`
+Host: `api_host_service_worker_registration_preload :: proc(c: ^Call, id: u64, op: i32, header: string) -> (string, Api_Error)`
 
 ### `ServiceWorker_postToWorker`
 
@@ -166,7 +166,7 @@ Odin: `serviceworker.postToWorker`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ServiceWorker_postToWorker :: proc(c: ^Call, version: u64, data: []u8) -> Api_Error`
+Host: `api_host_service_worker_post_to_worker :: proc(c: ^Call, version: u64, data: []u8) -> Api_Error`
 
 ### `ServiceWorker_takeMessage`
 
@@ -181,7 +181,7 @@ Odin: `serviceworker.takeMessage`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ServiceWorker_takeMessage :: proc(c: ^Call) -> ([]u8, Api_Error)`
+Host: `api_host_service_worker_take_message :: proc(c: ^Call) -> ([]u8, Api_Error)`
 
 ### `ServiceWorkerGlobalScope_registration`
 
@@ -191,7 +191,7 @@ u64 ServiceWorkerGlobalScope_registration()
 
 In a service worker's realm: its registration's id (0 in any other realm), its version's id, scope, script URL.
 
-Host: `ServiceWorkerGlobalScope_registration :: proc(c: ^Call) -> u64`
+Host: `api_host_service_worker_global_scope_registration :: proc(c: ^Call) -> u64`
 
 ### `ServiceWorkerGlobalScope_version`
 
@@ -199,7 +199,7 @@ Host: `ServiceWorkerGlobalScope_registration :: proc(c: ^Call) -> u64`
 u64 ServiceWorkerGlobalScope_version()
 ```
 
-Host: `ServiceWorkerGlobalScope_version :: proc(c: ^Call) -> u64`
+Host: `api_host_service_worker_global_scope_version :: proc(c: ^Call) -> u64`
 
 ### `ServiceWorkerGlobalScope_scope`
 
@@ -207,7 +207,7 @@ Host: `ServiceWorkerGlobalScope_version :: proc(c: ^Call) -> u64`
 string ServiceWorkerGlobalScope_scope()
 ```
 
-Host: `ServiceWorkerGlobalScope_scope :: proc(c: ^Call) -> string`
+Host: `api_host_service_worker_global_scope_scope :: proc(c: ^Call) -> string`
 
 ### `ServiceWorkerGlobalScope_scriptURL`
 
@@ -215,7 +215,7 @@ Host: `ServiceWorkerGlobalScope_scope :: proc(c: ^Call) -> string`
 string ServiceWorkerGlobalScope_scriptURL()
 ```
 
-Host: `ServiceWorkerGlobalScope_scriptURL :: proc(c: ^Call) -> string`
+Host: `api_host_service_worker_global_scope_script_url :: proc(c: ^Call) -> string`
 
 ### `SwEvent_next`
 
@@ -225,7 +225,7 @@ SwEventInfo SwEvent_next()
 
 The current event; its strings (0 URL / an answer's text, 1 method, 2 header lines), its body; done: the next one.
 
-Host: `SwEvent_next :: proc(c: ^Call) -> Api_SwEventInfo`
+Host: `api_host_sw_event_next :: proc(c: ^Call) -> Api_SwEventInfo`
 
 ### `SwEvent_text`
 
@@ -233,7 +233,7 @@ Host: `SwEvent_next :: proc(c: ^Call) -> Api_SwEventInfo`
 string SwEvent_text(i32 which)
 ```
 
-Host: `SwEvent_text :: proc(c: ^Call, which: i32) -> string`
+Host: `api_host_sw_event_text :: proc(c: ^Call, which: i32) -> string`
 
 ### `SwEvent_body`
 
@@ -241,7 +241,7 @@ Host: `SwEvent_text :: proc(c: ^Call, which: i32) -> string`
 bytes SwEvent_body()
 ```
 
-Host: `SwEvent_body :: proc(c: ^Call) -> []u8`
+Host: `api_host_sw_event_body :: proc(c: ^Call) -> []u8`
 
 ### `SwEvent_done`
 
@@ -249,7 +249,7 @@ Host: `SwEvent_body :: proc(c: ^Call) -> []u8`
 void SwEvent_done()
 ```
 
-Host: `SwEvent_done :: proc(c: ^Call)`
+Host: `api_host_sw_event_done :: proc(c: ^Call)`
 
 ### `ServiceWorkerGlobalScope_reply`
 
@@ -265,5 +265,5 @@ text = the response's URL, body), 4 fall back to the network, 5 fail (text: why)
 headers: the client's id), 5 focus (text: the client's id), 6 registration.update, 7 registration.unregister),
 11 navigation preload (code = op as ServiceWorkerRegistration_preload, text = the header value).
 
-Host: `ServiceWorkerGlobalScope_reply :: proc(c: ^Call, kind: i32, id: u64, code: i64, headers: string, text: string, body: []u8)`
+Host: `api_host_service_worker_global_scope_reply :: proc(c: ^Call, kind: i32, id: u64, code: i64, headers: string, text: string, body: []u8)`
 

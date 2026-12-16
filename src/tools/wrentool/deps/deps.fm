@@ -7,7 +7,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 #import "wb:base"
@@ -43,7 +42,7 @@ options_of :: proc(args: []string) -> (o: Options, ok: bool) {
 // Prints the exact content stamps used by build steps, as KEY=VALUE lines (for CI cache keys).
 run_stamp :: proc(args: []string) -> int {
 	o, ok := options_of(args)
-	if !ok { return 2 }
+	if !ok do return 2
 	lexbor, _ := lexbor_stamp()
 	_ = os.write_standard_output(fmt.to_string("native={}\n", native_stamp_for(o)))
 	_ = os.write_standard_output(fmt.to_string("lexbor={}\n", lexbor))
@@ -56,7 +55,7 @@ run_stamp :: proc(args: []string) -> int {
 // All of them for this system, quietly: what the tools say is in build/logs, and a failure says which file.
 run_all :: proc(args: []string) -> int {
 	o, ok := options_of(args)
-	if !ok { return 1 }
+	if !ok do return 1
 	return all(o) ?0: 1
 }
 
@@ -87,7 +86,7 @@ all :: proc(options: Options) -> bool {
 run_fetch :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error("wrentool fetch wasmtime|d3d12|openh264|emoji|tracy\n"); return 2 }
 	o, ok := options_of(args[1:])
-	if !ok { return 2 }
+	if !ok do return 2
 	done: bool
 	switch args[0] {
 	case "wasmtime": done = fetch_wasmtime(o)
@@ -103,7 +102,7 @@ run_fetch :: proc(args: []string) -> int {
 run_build :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error("wrentool build lexbor|native|tracy|vault\n"); return 2 }
 	o, ok := options_of(args[1:])
-	if !ok { return 2 }
+	if !ok do return 2
 	done: bool
 	switch args[0] {
 	case "lexbor": done = build_lexbor(o)
@@ -136,7 +135,7 @@ write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(pa
 // Every file under `dir`, sorted.
 files_under :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.append(into, e.fullpath) }

@@ -34,13 +34,13 @@ this_pid :: proc() -> int { return int(win.GetCurrentProcessId()) }
 // The identity of the process behind `h` (opened with PROCESS_QUERY_LIMITED_INFORMATION at least). ok false: it cannot be read.
 identity_of_handle :: proc(h: win.HANDLE, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) {
 	c, e, k, u: win.FILETIME
-	if !win.GetProcessTimes(h, &c, &e, &k, &u) { return {}, false }
+	if !win.GetProcessTimes(h, &c, &e, &k, &u) do return {}, false
 	buf: [1024]u16
 	size := win.DWORD(len(buf))
 	if !QueryFullProcessImageNameW(h, 0, win.LPWSTR(&buf[0]), &size) { return {}, false }
 	image, err := tkbase.utf16_to_utf8(buf[:size], allocator)
-	if err != nil { return {}, false }
-	return {created = u64(c.dwHighDateTime) << 32 | u64(c.dwLowDateTime), image = image}, true
+	if err != nil do return {}, false
+	return {created = u64(c.dwHighDateTime) << 32 | u64(c.dwLowDateTime), .image}, true
 }
 
 identity_of :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) { return identity_of_handle(p.handle, allocator) }
@@ -57,9 +57,9 @@ same_process :: proc(recorded, now: Identity) -> bool {
 
 // Waits for process `pid` to end. `ended` false: still running after `ms`. A process that is already gone has no code to give.
 wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
-	if pid <= 0 { return 0, true }
+	if pid <= 0 do return 0, true
 	h := win.OpenProcess(win.SYNCHRONIZE | win.PROCESS_QUERY_LIMITED_INFORMATION, false, win.DWORD(pid))
-	if h == nil { return 0, true }
+	if h == nil do return 0, true
 	defer win.CloseHandle(h)
 	if win.WaitForSingleObject(h, win.DWORD(ms)) != win.WAIT_OBJECT_0 { return 0, false }
 	c: win.DWORD
@@ -73,7 +73,7 @@ process_stacks :: proc(pid: int, minidump: string = "") -> (text: string, ok: bo
 
 @(private)
 quote_arg :: proc(s: string) -> string {
-	if s != "" && !strings.contains_any(s, " \t\"") { return s }
+	if s != "" && !strings.contains_any(s, " \t\"") do return s
 	return (strings.concatenate([]string {`"`, strings.trim_right(s, `\`), `"`}, context.temp_allocator) or_else "")
 }
 
@@ -131,9 +131,9 @@ output_of_child :: proc(o: Output, read: ^win.HANDLE) -> win.HANDLE {
 		h := win.CreateFileW(tkbase.utf8_to_wstring(o.file, context.temp_allocator), win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
 		return h != win.INVALID_HANDLE_VALUE ?h: nil
 	}
-	if !o.pipe { return nil }
+	if !o.pipe do return nil
 	r, w: win.HANDLE
-	if !win.CreatePipe(&r, &w, &sa, OUTPUT_PIPE_BYTES) { return nil }
+	if !win.CreatePipe(&r, &w, &sa, OUTPUT_PIPE_BYTES) do return nil
 	win.SetHandleInformation(r, win.HANDLE_FLAG_INHERIT, 0)
 	read^ = r
 	return w
@@ -147,7 +147,7 @@ environment_block :: proc(over: []string) -> [^]u16 {
 	vars, _ := os.environ_list(context.temp_allocator)
 
 	outer: for v in vars {
-		for n in over { if strings.equal_fold(name_of(v), name_of(n)) { continue outer } }
+		for n in over { if strings.equal_fold(name_of(v), name_of(n)) do continue outer }
 
 		strings.builder_write_string(&b, v); strings.builder_write_byte(&b, 0)
 	}
@@ -161,15 +161,15 @@ environment_block :: proc(over: []string) -> [^]u16 {
 // What the program wrote to its pipes since the last look, without waiting (the program may go on, and what it started may hold the pipes for ever).
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
 	drain :: proc(pipe: win.HANDLE, allocator: Allocator = context.allocator) -> string {
-		if pipe == nil { return "" }
+		if pipe == nil do return ""
 		b := strings.builder_make(0, allocator)
 
 		for {
 			there: win.DWORD
-			if !win.PeekNamedPipe(pipe, nil, 0, nil, &there, nil) || there == 0 { break }
+			if !win.PeekNamedPipe(pipe, nil, 0, nil, &there, nil) || there == 0 do break
 			chunk := (memory.make_slice(byte, int(there), context.temp_allocator) or_else nil)
 			n: win.DWORD
-			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 { break }
+			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 do break
 			strings.builder_write_bytes(&b, chunk[:n])
 		}
 
@@ -180,7 +180,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 
 // A handle to process `pid`, to wait for it and end it (false: it is gone, or not ours to open).
 process_open :: proc(pid: int) -> (Process, bool) {
-	if pid <= 0 { return {}, false }
+	if pid <= 0 do return {}, false
 	h := win.OpenProcess(win.PROCESS_TERMINATE | win.SYNCHRONIZE | win.PROCESS_QUERY_LIMITED_INFORMATION, false, win.DWORD(pid))
 	return {handle = h}, h != nil
 }
@@ -197,7 +197,7 @@ process_ended :: proc(p: ^Process) -> bool {
 // The time it has spent on the processors (ms).
 process_cpu_ms :: proc(p: ^Process) -> f64 {
 	c, e, k, u: win.FILETIME
-	if !win.GetProcessTimes(p.handle, &c, &e, &k, &u) { return 0 }
+	if !win.GetProcessTimes(p.handle, &c, &e, &k, &u) do return 0
 	ticks :: proc(t: win.FILETIME) -> f64 { return f64(u64(t.dwHighDateTime) << 32 | u64(t.dwLowDateTime)) }
 	return (ticks(k) + ticks(u)) / FILETIME_TICKS_PER_MS
 }
@@ -221,6 +221,6 @@ process_detach :: proc(p: ^Process) { process_release(p) }
 // The exit code of a process that has ended (process_wait said so).
 process_exit_code :: proc(p: ^Process) -> int {
 	c: win.DWORD
-	if !win.GetExitCodeProcess(p.handle, &c) { return -1 }
+	if !win.GetExitCodeProcess(p.handle, &c) do return -1
 	return int(c)
 }

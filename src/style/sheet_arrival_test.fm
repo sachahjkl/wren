@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 // flattened in document order, compared element by element and field by field (computed_equal).
 
 @(private = "file")
-SHEETS := [4]string {
+SHEETS := [
 	`.a { color: rgb(1, 0, 0) } div > .b { margin-top: 1px } #x ~ p { padding-top: 2px } [data-k=v] { font-size: 20px } p::before { content: "1" }
 	 .only-here { width: 1px } .deep { --v: 4px }`,
 	`.a { color: rgb(2, 0, 0); --v: 3px } .c { margin-left: var(--v) } em { font-style: normal } p::before { content: "2" } @font-face { font-family: f2; src: url(a.woff2) }`,
@@ -22,7 +22,7 @@ SHEETS := [4]string {
 	 @media (min-width: 1px) { .b { height: 1px } } @media (max-width: 1px) { .b { height: 9px } } @supports (display: grid) { .c { display: grid } }
 	 @keyframes unused { to { opacity: 0 } } .z { animation-name: not-defined }`,
 	`.outer { font-size: 30px; color: rgb(4, 0, 0) } .c .b { line-height: 2 } ul { list-style-type: square } .a + .b { text-indent: 1em } .c { color: inherit }`,
-}
+]
 
 @(private = "file")
 BASE_SHEET :: `<style>.a { color: rgb(9, 9, 9); margin-bottom: 1px } .b { color: rgb(8, 8, 8) } section { padding-left: 1em } p { margin: 0 }</style>`
@@ -71,7 +71,7 @@ differs_from_all_at_once :: proc(doc: ^dom.Document, s: ^Styled, arrived: []int,
 
 	for h := doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(doc, h, doc.root) {
 		n := dom.get(doc, h)
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 		a, b := base_style_of(s, h), style_of(full, h)
 		if !computed_equal(a, b) {
 			what := "a field no property owns"
@@ -333,7 +333,7 @@ an_element_forced_hidden_restyles_itself :: proc(t: ^testing.T) {
 	testing.expect_value(t, style_of(f.st, x).display, Display.None)
 	engine_set_hidden(f.eng, x, false)
 	_, ok = restyle_hidden(f.eng, f.doc, f.st)
-	testing.expect(t, ok && style_of(f.st, x).display != Display.None)
+	testing.expect(t, ok && style_of(f.st, x).display != .None)
 	testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
 }
 

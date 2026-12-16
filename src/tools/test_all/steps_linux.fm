@@ -47,15 +47,15 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		for d in defines { collections.append(&all_defs, d) }
 
 		plan := tooling.formula_build_plan({
-				pkg         = pkg,
-				out         = out,
+				.pkg,
+				.out,
 				test        = true,
 				link_native = true,
 				link_lexbor = true,
 				defines     = collections.to_slice(&all_defs),
 			}, context.allocator)
 		actions := collections.array_make(Action, 3, context.allocator)
-		collections.append(&actions, Command {argv = plan.compile_cmd, pkg = pkg})
+		collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
 		if len(plan.link_cmd) > 0 { collections.append(&actions, Command { argv = plan.link_cmd }) }
 		collections.append(&actions, Command {argv = strs(out), rule = .Says_Successful})
 		collections.append(t, Step {name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})

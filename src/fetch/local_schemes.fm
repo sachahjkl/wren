@@ -80,7 +80,7 @@ process_data_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -
 	input := u.href[len("data:"):]
 	if i := strings.index_byte(input, '#'); i >= 0 { input = input[:i] }
 	comma := strings.index_byte(input, ',')
-	if comma < 0 { return {}, false }
+	if comma < 0 do return {}, false
 	header := strings.trim(input[:comma], "\t\n\r\f ")
 	body   := transmute([]byte) url.percent_decode(input[comma + 1:])
 
@@ -123,19 +123,19 @@ FILE_SEP :: '\\' #if target.OS == .Windows else '/'
 // "/C:/dir/a b.txt" (URL path) -> "C:\dir\a b.txt"; UNC hosts become \\host\share\... Elsewhere the URL's path is the
 // file's ("/home/a b.txt"), and a host other than localhost names no local file.
 file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -> (path: string, ok: bool) {
-	if u.scheme != "file" { return "", false }
+	if u.scheme != "file" do return "", false
 	p := url.percent_decode(u.path)
-	if strings.contains(p, "\x00") { return "", false }
+	if strings.contains(p, "\x00") do return "", false
 	#if target.OS != .Windows {
-		if u.host != "" && u.host != "localhost" { return "", false }
+		if u.host != "" && u.host != "localhost" do return "", false
 		if p == "" { p = "/" }
-		if !file_path_safe(p) { return "", false }
+		if !file_path_safe(p) do return "", false
 		return (strings.clone(p, allocator) or_else ""), true
 	} else {
 		// "/C:/x" -> "C:/x"
 		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z')) { p = p[1:] }
 		if u.host != "" && u.host != "localhost" { p = (strings.concatenate([]string { "//", u.host, p }, context.temp_allocator) or_else "") }
-		if !file_path_safe(p) { return "", false }
+		if !file_path_safe(p) do return "", false
 		out := (strings.replace_all(p, "/", "\\", allocator) or_else "")
 		return out, true
 	}
@@ -151,9 +151,9 @@ file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator)
 // Elsewhere only the first and the control characters apply: the system opens every other name as it is written.
 file_path_safe :: proc(p: string) -> bool {
 	#if target.OS != .Windows {
-		for c in transmute([]u8) p { if c < 0x20 || c == 0x7f { return false } }
+		for c in transmute([]u8) p { if c < 0x20 || c == 0x7f do return false }
 
-		for seg in (strings.split(p, "/", context.temp_allocator) or_else nil) { if seg == "." || seg == ".." { return false } }
+		for seg in (strings.split(p, "/", context.temp_allocator) or_else nil) { if seg == "." || seg == ".." do return false }
 
 		return true
 	}
@@ -169,12 +169,12 @@ file_path_safe :: proc(p: string) -> bool {
 		end := strings.index_any(rest, "/\\")
 		seg := end < 0 ?rest: rest[:end]
 		rest = end < 0 ?"": rest[end + 1:]
-		if seg == "" { continue }
-		if seg == "." || seg == ".." { return false }
-		if len(p) >= 2 && p[1] == ':' && len(seg) == 2 && seg[1] == ':' { continue } // the drive
+		if seg == "" do continue
+		if seg == "." || seg == ".." do return false
+		if len(p) >= 2 && p[1] == ':' && len(seg) == 2 && seg[1] == ':' do continue // the drive
 		last := seg[len(seg) - 1]
-		if last == '.' || last == ' ' { return false }
-		if is_device_name(seg) { return false }
+		if last == '.' || last == ' ' do return false
+		if is_device_name(seg) do return false
 	}
 
 	return true
@@ -193,8 +193,8 @@ is_device_name :: proc(seg: string) -> bool {
 	}
 	if len(upper) >= 4 && (strings.has_prefix(upper, "COM") || strings.has_prefix(upper, "LPT")) {
 		digit := upper[3:]
-		if len(digit) == 1 && digit[0] >= '1' && digit[0] <= '9' { return true }
-		if digit == "¹" || digit == "²" || digit == "³" { return true }
+		if len(digit) == 1 && digit[0] >= '1' && digit[0] <= '9' do return true
+		if digit == "¹" || digit == "²" || digit == "³" do return true
 	}
 	return false
 }
@@ -202,7 +202,7 @@ is_device_name :: proc(seg: string) -> bool {
 // The directory of a file: URL's file, without trailing separator.
 file_directory :: proc(u: url.URL, allocator: Allocator = context.allocator) -> string {
 	p, ok := file_path_from_url(u, context.temp_allocator)
-	if !ok { return "" }
+	if !ok do return ""
 	if i := strings.last_index_byte(p, FILE_SEP); i >= 0 { return (strings.clone(p[:i], allocator) or_else "") }
 	return (strings.clone(p, allocator) or_else "")
 }
@@ -210,15 +210,15 @@ file_directory :: proc(u: url.URL, allocator: Allocator = context.allocator) -> 
 // Is `path` inside the directory tree `root` (on a separator boundary; case-insensitive where the file system is,
 // Windows)?
 path_within :: proc(root, path: string) -> bool {
-	if root == "" || len(path) < len(root) { return false }
+	if root == "" || len(path) < len(root) do return false
 	same := base.ascii_equal_fold(path[:len(root)], root) #if target.OS == .Windows else path[:len(root)] == root
-	if !same { return false }
+	if !same do return false
 	return len(path) == len(root) || path[len(root)] == FILE_SEP || strings.has_suffix(root, FILE_SEP_STR)
 }
 
 mime_for_extension :: proc(path: string) -> string {
 	dot := strings.last_index_byte(path, '.')
-	if dot < 0 { return "application/octet-stream" }
+	if dot < 0 do return "application/octet-stream"
 	switch base.ascii_lower(path[dot + 1:]) {
 	case "html", "htm": return "text/html;charset=utf-8"
 	case "xhtml", "xht": return "application/xhtml+xml"
@@ -246,8 +246,8 @@ mime_for_extension :: proc(path: string) -> string {
 // May `env` read this file? The browser UI may read anything; a file: document may read files in its own directory tree
 // (the rule Firefox's strict file origin policy uses); nobody else may.
 file_access_allowed :: proc(env: ^Environment, path: string, policy: File_Access) -> bool {
-	if env == nil || policy == .All { return true }
-	if policy == .None { return false }
+	if env == nil || policy == .All do return true
+	if policy == .None do return false
 	return path_within(env.file_root, path)
 }
 

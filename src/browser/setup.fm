@@ -15,7 +15,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "trame:draw"
 #import "trame:platform"
@@ -57,7 +56,7 @@ setup_config :: proc(app: ^App) -> setup.Setup_Options {
 // The boxes' first values and the file types, as the preferences say now: only while no dialog works (its thread
 // reads both). Before the modal opens and before the Installation page builds (its controller starts there).
 setup_follow_prefs :: proc(app: ^App) {
-	if app.install.dialog.open || app.install.dialog.job != nil { return }
+	if app.install.dialog.open || app.install.dialog.job != nil do return
 	app.stp.choices[Setup_Choice.Add_To_Path]      = {label = "Add Wren to PATH", on = app.desktop_cfg.add_to_path}
 	app.stp.choices[Setup_Choice.Register_Browser] = {label = "Register as a browser", on = app.desktop_cfg.register_browser}
 	#if UPDATES_SELF {
@@ -91,7 +90,7 @@ setup_prepare :: proc(o: ^desktop.Integration_Options, choices: []bool, user: ra
 // is in (setup_build), from a build or not.
 setup_open :: proc(app: ^App) {
 	if !desktop.supported() { announce(app, .Info, "Setup is not available on this platform"); return }
-	if setup_is_open(app) { return }
+	if setup_is_open(app) do return
 	if ui.building() {
 		ui.menu_close()
 		palette_hide(app)
@@ -103,7 +102,7 @@ setup_open :: proc(app: ^App) {
 // Each frame of each window, in its build: the modal opened when asked, its marks once the renderer exists, the work it
 // collects, what its events leave beyond install.choice (which the toolkit keeps).
 setup_build :: proc(app: ^App) {
-	if app.install.prefs == nil { return } // (setup_startup did not run: a test's App)
+	if app.install.prefs == nil do return // (setup_startup did not run: a test's App)
 	if .Renderer in app.made {
 		// (the 256 px picture: the window's icon, a title bar's 16 to 24 px drawn at 4 em, was blurred)
 		// (Install.logo is the program's to make and free: install_end frees the vendor's mark alone)
@@ -168,7 +167,7 @@ PORTABLE_MARKER :: "wren.portable"
 portable_profile_dir :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
 	dir := process.parent_dir(exe)
-	if dir == "" { return "" }
+	if dir == "" do return ""
 	if !os.exists((strings.concatenate([]string { dir, ("\\" #if target.OS == .Windows else "/"), PORTABLE_MARKER }, context.temp_allocator) or_else "")) { return "" }
 	return (strings.concatenate([]string { dir, ("\\" #if target.OS == .Windows else "/"), "data" }, context.temp_allocator) or_else "")
 }
@@ -176,7 +175,7 @@ portable_profile_dir :: proc() -> string {
 // Once the first window's interface exists (its State takes the reading's answer). `force`: --setup (the modal whatever
 // the build and the profile).
 setup_startup :: proc(app: ^App, profile_explicit: bool, force: bool) {
-	if !desktop.supported() { return }
+	if !desktop.supported() do return
 	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer) // (install_follow says there when the desktop refuses general.menu or general.autostart)
 	offer := app.desktop_cfg.on_first_run
 	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { offer = false } // src/e2e sets it for every test

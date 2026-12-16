@@ -4,7 +4,6 @@
 #import "wb:host"
 #import "wb:style"
 #import "std:memory"
-#import "std:os"
 
 // Chunks of the style sums: one per this many nodes, at most this many per thread; and the styles prefetched ahead.
 STYLE_SUM_NODES_PER_CHUNK :: 2048
@@ -76,7 +75,7 @@ style_sum_of :: proc(cs: ^style.Computed) -> (s: Style_Sum) {
 @(private)
 sum_of :: #force_inline proc(c: ^Ctx, h: base.Handle) -> ^Style_Sum {
 	i := int(base.handle_index(h))
-	if i >= len(c.sums) { return nil }
+	if i >= len(c.sums) do return nil
 	s := &c.sums[i]
 	return s.node == h && s.node != base.NIL_HANDLE ?s: nil
 }
@@ -95,9 +94,9 @@ style_sums :: proc(c: ^Ctx) {
 	n := c.st.by_node.count
 	if par_threads(c.l.settings.threads) <= 0 || n < max(c.l.settings.threads_min_boxes, 1) { return }
 	pool := par_acquire(c.l.settings.threads)
-	if pool == nil { return }
+	if pool == nil do return
 	defer par_release()
-	sp       := Sum_Pass {st = c.st, sums = (memory.make_slice(Style_Sum, int(n), context.temp_allocator) or_else nil), c = c}
+	sp       := Sum_Pass {st = c.st, sums = (memory.make_slice(Style_Sum, n, context.temp_allocator) or_else nil), .c}
 	sp.chunks = clamp(n / STYLE_SUM_NODES_PER_CHUNK, 1, host.thread_pool_size(pool) * STYLE_SUM_CHUNKS_PER_THREAD)
 	host.parallel_for(pool, sp.chunks, proc(data: rawptr, k: int) {
 			sp     := (^Sum_Pass)(data)

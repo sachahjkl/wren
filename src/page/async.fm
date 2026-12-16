@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Promise_State :: enum i32 { Pending = 0, Fulfilled = 1, Rejected = 2 }
 
@@ -51,7 +50,7 @@ promise_get :: proc(p: ^Page, h: u64) -> ^Promise { return (^Promise)(object_dat
 // Settles a pending promise and queues its reactions. Settling twice is ignored, as in JavaScript.
 promise_settle :: proc(p: ^Page, h: u64, state: Promise_State, value: i64, text: string) -> bool {
 	pr := promise_get(p, h)
-	if pr == nil || pr.state != .Pending || state == .Pending { return false }
+	if pr == nil || pr.state != .Pending || state == .Pending do return false
 	pr.state, pr.value = state, value
 	pr.text = (strings.clone(text, context.allocator) or_else "")
 
@@ -71,7 +70,7 @@ promise_resolve :: proc(p: ^Page, h: u64, value: i64, text: string = "") -> bool
 // Resolves with an object made for the promise (a buffer): when the promise cannot take it (released, or settled by the
 // guest already) the object is released, not left counted against the page until it closes.
 promise_resolve_object :: proc(p: ^Page, h: u64, object: u64, text: string = "") -> bool {
-	if promise_resolve(p, h, i64(object), text) { return true }
+	if promise_resolve(p, h, i64(object), text) do return true
 	object_release(p, object)
 	return false
 }
@@ -83,7 +82,7 @@ report_unhandled_rejections :: proc(p: ^Page) {
 	it: u32
 
 	for _, o in base.pool_next(&p.objects.pool, &it) {
-		if o.vt != &promise_vt { continue }
+		if o.vt != &promise_vt do continue
 		pr := (^Promise)(o.data)
 		if pr.state == .Rejected && !pr.handled && !pr.reported {
 			pr.reported = true
@@ -96,10 +95,10 @@ report_unhandled_rejections :: proc(p: ^Page) {
 // asking again before it ran costs nothing. Followed by the page's id or scope, never by a pointer that may be freed.
 @(private)
 host_post_checkpoint :: proc(p: ^Page) {
-	if p.closed || p.objects.checkpoint_posted { return }
+	if p.closed || p.objects.checkpoint_posted do return
 	p.objects.checkpoint_posted = true
 	post_page_task(p, proc(pg: ^Page, _: rawptr) {
-			if pg == nil || pg.closed { return }
+			if pg == nil || pg.closed do return
 			pg.objects.checkpoint_posted = false
 			microtask_checkpoint(pg)
 		}, nil)
@@ -125,7 +124,7 @@ buffer_vt := Object_VTable {
 
 // A buffer holding a copy of `bytes`. Counts against the page's memory ceiling; 0 when it would exceed it.
 buffer_create :: proc(p: ^Page, bytes: []byte, owner: u32) -> u64 {
-	if p.held + len(bytes) > p.settings.max_fetch_bytes { return 0 }
+	if p.held + len(bytes) > p.settings.max_fetch_bytes do return 0
 	b      := (memory.new(Buffer, context.allocator) or_else nil)
 	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_make(byte, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(context.allocator, len(bytes))
 	copy(collections.to_slice(&b.bytes), bytes)
@@ -148,7 +147,7 @@ buffer_adopt :: proc(p: ^Page, bytes: collections.Array(byte), owner: u32) -> u6
 // Takes the bytes out of a buffer, which stays valid and empty ("detached", as after a transfer in JavaScript).
 buffer_detach :: proc(p: ^Page, h: u64) -> (bytes: collections.Array(byte), ok: bool) {
 	b := buffer_get(p, h)
-	if b == nil || b.detached { return nil, false }
+	if b == nil || b.detached do return nil, false
 	bytes      = b.bytes
 	b.bytes    = nil
 	b.detached = true
@@ -165,24 +164,24 @@ buffer_bytes :: proc(p: ^Page, h: u64) -> []byte {
 ////////////////////////////////
 // Imports: module "async"
 
-queueMicrotask :: proc(c: ^Call, callback: u32, user: i32) {
-	queue_microtask(c.page, Microtask {instance = c.owner, callback = callback, user = u32(user)})
+api_host_queue_microtask :: proc(c: ^Call, callback: u32, user: i32) {
+	queue_microtask(c.page, Microtask {instance = c.owner, .callback, user = u32(user)})
 }
 
-Promise_create :: proc(c: ^Call) -> u64 { return promise_create(c.page, c.owner) }
+api_host_promise_create :: proc(c: ^Call) -> u64 { return promise_create(c.page, c.owner) }
 
-Promise_resolve :: proc(c: ^Call, promise: Api_Promise, value: i64, text: string) -> Api_Error {
+api_host_promise_resolve :: proc(c: ^Call, promise: Api_Promise, value: i64, text: string) -> Api_Error {
 	if !promise_resolve(c.page, promise.handle, value, text) { return fail(c, .Invalid_Argument, "the promise is settled already") }
 	return .None
 }
 
-Promise_reject :: proc(c: ^Call, promise: Api_Promise, code: i64, message: string) -> Api_Error {
+api_host_promise_reject :: proc(c: ^Call, promise: Api_Promise, code: i64, message: string) -> Api_Error {
 	if !promise_reject(c.page, promise.handle, code, message) { return fail(c, .Invalid_Argument, "the promise is settled already") }
 	return .None
 }
 
 // Registers a reaction; if the promise is already settled it is queued at once.
-Promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32) {
+api_host_promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32) {
 	pr        := promise.data
 	pr.handled = true
 	r         := Reaction {c.owner, callback, u32(user)}
@@ -193,11 +192,11 @@ Promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32) {
 	}
 }
 
-Promise_state :: proc(c: ^Call, promise: Api_Promise) -> Api_PromiseState { return Api_PromiseState(promise.data.state) }
+api_host_promise_state :: proc(_: ^Call, promise: Api_Promise) -> Api_PromiseState { return Api_PromiseState(promise.data.state) }
 
-Promise_value :: proc(c: ^Call, promise: Api_Promise) -> i64 { return promise.data.value }
+api_host_promise_value :: proc(_: ^Call, promise: Api_Promise) -> i64 { return promise.data.value }
 
-Promise_text :: proc(c: ^Call, promise: Api_Promise) -> string { return promise.data.text }
+api_host_promise_text :: proc(_: ^Call, promise: Api_Promise) -> string { return promise.data.text }
 
 // Promise.all over `promises`: fulfilled with value = n when every one is fulfilled, rejected with the first rejection's
 // value and text.
@@ -209,9 +208,9 @@ all_vt := Object_VTable { name = "PromiseAllState", destroy = proc(p: ^Page, dat
 @(private)
 all_reaction :: proc(p: ^Page, state_h: u64, settled: u64) {
 	st := (^All_State)(object_data(p, state_h, &all_vt))
-	if st == nil || st.done { return }
+	if st == nil || st.done do return
 	pr := promise_get(p, settled)
-	if pr == nil { return }
+	if pr == nil do return
 	if pr.state == .Rejected {
 		st.done = true
 		promise_reject(p, st.target, pr.value, pr.text)
@@ -225,7 +224,7 @@ all_reaction :: proc(p: ^Page, state_h: u64, settled: u64) {
 // Host-side reactions (no guest involved): when `promise` settles, `state` (an All_State object) is updated.
 Host_Reaction :: struct { promise, state: u64 }
 
-Promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
+api_host_promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
 	p      := c.page
 	target := promise_create(p, c.owner)
 	if len(promises) == 0 { promise_resolve(p, target, 0); return target }
@@ -271,22 +270,22 @@ host_reactions_run :: proc(p: ^Page) {
 	}
 }
 
-Object_release :: proc(c: ^Call, object: Api_Object) -> Api_Error {
+api_host_object_release :: proc(c: ^Call, object: Api_Object) -> Api_Error {
 	if o := object_get(c.page, object.handle); o != nil && o.vt != nil && o.vt.script_let_go != nil && o.vt.script_let_go(c.page, o.data) { return .None }
 	object_release(c.page, object.handle)
 	return .None
 }
 
 // The interface name of an object ("Promise", "ArrayBuffer"...), for diagnostics.
-Object_kind :: proc(c: ^Call, object: Api_Object) -> string { return object.data.vt.name }
+api_host_object_kind :: proc(_: ^Call, object: Api_Object) -> string { return object.data.vt.name }
 
-Buffer_create :: proc(c: ^Call, data: []u8) -> (u64, Api_Error) {
+api_host_buffer_create :: proc(c: ^Call, data: []u8) -> (u64, Api_Error) {
 	b := buffer_create(c.page, data, c.owner)
 	if b == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
 	return b, .None
 }
 
-Buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
+api_host_buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
 	p := c.page
 	if length < 0 { return 0, fail(c, .Range, "RangeError: negative length") }
 	if int(length) > p.settings.max_fetch_bytes - p.held { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
@@ -296,21 +295,21 @@ Buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
 	return object_create(p, &buffer_vt, b, c.owner), .None
 }
 
-Buffer_length :: proc(c: ^Call, buffer: Api_Buffer) -> i64 { return i64(buffer.data.bytes.count) }
+api_host_buffer_length :: proc(_: ^Call, buffer: Api_Buffer) -> i64 { return i64(buffer.data.bytes.count) }
 
-Buffer_read :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, destination: []u8) -> i32 {
+api_host_buffer_read :: proc(_: ^Call, buffer: Api_Buffer, offset: i64, destination: []u8) -> i32 {
 	b := buffer.data
-	if offset < 0 || offset >= i64(b.bytes.count) { return 0 }
+	if offset < 0 || offset >= i64(b.bytes.count) do return 0
 	return i32(copy(destination[:min(len(destination), int(max(i32)))], collections.to_slice(&b.bytes)[offset:])) // the count must stay a positive i32
 }
 
-Buffer_write :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, source: []u8) -> i32 {
+api_host_buffer_write :: proc(_: ^Call, buffer: Api_Buffer, offset: i64, source: []u8) -> i32 {
 	b := buffer.data
-	if offset < 0 || offset >= i64(b.bytes.count) { return 0 }
+	if offset < 0 || offset >= i64(b.bytes.count) do return 0
 	return i32(copy(collections.to_slice(&b.bytes)[offset:], source[:min(len(source), int(max(i32)))]))
 }
 
-Buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start, end: i64) -> (u64, Api_Error) {
+api_host_buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start, end: i64) -> (u64, Api_Error) {
 	b := buffer.data
 	n := i64(b.bytes.count)
 	s := clamp(start < 0 ?n + start: start, 0, n)

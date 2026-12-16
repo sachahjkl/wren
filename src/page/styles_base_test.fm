@@ -36,7 +36,7 @@ style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 	found := false
 
 	for s in collections.array_to_slice(&p.engine.sheets) {
-		if s.owner != owner { continue }
+		if s.owner != owner do continue
 		found = true
 		testing.expectf(t, s.base_url == "https://www.example.test/a/", "the sheet's base: {:q}", s.base_url)
 		abs, ok := resolve_against("//fonts.example.test/x.ttf", s.base_url)
@@ -67,7 +67,7 @@ a_font_face_and_the_end_of_parsing_make_no_full_pass :: proc(t: ^testing.T) {
 	styles(p, 800, 600, 1)
 	full := the_pages.styles_stats.full
 	c    := Call {page = p}
-	testing.expect(t, FontFace_addRule(&c, `@font-face { font-family: f; src: url(a.woff2) }`) >= 0)
+	testing.expect(t, api_host_font_face_add_rule(&c, `@font-face { font-family: f; src: url(a.woff2) }`) >= 0)
 	styles(p, 800, 600, 1)
 	testing.expect_value(t, the_pages.styles_stats.full, full)
 	styles_parsed(p)

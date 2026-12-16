@@ -17,7 +17,6 @@
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Js_Shadow :: struct {
 	signal:        collections.Array(base.Handle), // slots to fire slotchange at (pinned while listed)
@@ -51,18 +50,18 @@ js_shadow_destroy :: proc(p: ^Page, s: ^Js_Shadow) {
 
 // The page's document got its shadow-tree hook (a new document, an adopted one).
 shadow_doc_attached :: proc(p: ^Page) {
-	if p.doc == nil { return }
+	if p.doc == nil do return
 	p.doc.slot_user = p
 	p.doc.slot_changed = proc(user: rawptr, d: ^dom.Document, slot: base.Handle) {
 		p := (^Page)(user)
-		if p.closed || p.worker != nil || p.js == nil { return } // nobody could listen
+		if p.closed || p.worker != nil || p.js == nil do return // nobody could listen
 		s := shadow_state(p)
 
-		for x in collections.array_to_slice(&s.signal) { if x == slot { return } }
+		for x in collections.array_to_slice(&s.signal) { if x == slot do return }
 
-		if !dom.pin(d, slot) { return }
+		if !dom.pin(d, slot) do return
 		collections.array_append(&s.signal, slot)
-		if s.signal.count > 1 { return } // the job is queued already
+		if s.signal.count > 1 do return // the job is queued already
 		// a job of the engine (in order with the promise reactions and mutation records queued around it), else the
 		// microtask checkpoint
 		if r := p.js; r != nil && !r.failed && r.inst != nil && !r.inst.dead {
@@ -78,12 +77,12 @@ shadow_doc_attached :: proc(p: ^Page) {
 // The slotchange job. DOM fires slotchange in the mutation observers' microtask, after their callbacks: the jobs of
 // observers queued after this one (records made after the slot was signalled) run first, the job going once more
 // behind them.
-Shadow_fireSlotChanges :: proc(c: ^Call) {
+api_host_shadow_fire_slot_changes :: proc(c: ^Call) {
 	p := c.page
 	s := shadow_state(p)
 	if !s.slot_deferred && p.jsdom != nil && s.signal.count > 0 {
 		for mo in collections.array_to_slice(&p.jsdom.observers.list) {
-			if !mo.pending { continue }
+			if !mo.pending do continue
 			if r := p.js; r != nil && !r.failed && r.inst != nil && !r.inst.dead {
 				// the slots signalled so far fire after those observers; a slot signalled by their callbacks again
 				// is a new signal (another job, another slotchange)
@@ -120,9 +119,9 @@ fire_slot_changes :: proc(p: ^Page, slots: []base.Handle) {
 
 // Fires slotchange at the signalled slots (from the microtask checkpoint). Returns whether it fired any.
 shadow_signal_slots :: proc(p: ^Page) -> bool {
-	if p.jsdom == nil || p.closed { return false }
+	if p.jsdom == nil || p.closed do return false
 	s := &p.jsdom.shadow
-	if s.signal.count == 0 && s.deferred.count == 0 { return false }
+	if s.signal.count == 0 && s.deferred.count == 0 do return false
 	list := collections.array_make(base.Handle, s.deferred.count + s.signal.count, context.temp_allocator)
 	collections.append_slice(&list, collections.array_to_slice(&s.deferred))
 	collections.append_slice(&list, collections.array_to_slice(&s.signal))
@@ -136,7 +135,7 @@ shadow_signal_slots :: proc(p: ^Page) -> bool {
 ////////////////////////////////
 // attachShadow, ShadowRoot
 
-Element_attachShadowInit :: proc(c: ^Call, element: Api_Element, mode: u32, delegates_focus: bool, slot_assignment: u32, clonable: bool, serializable: bool) -> (u64, Api_Error) {
+api_host_element_attach_shadow_init :: proc(c: ^Call, element: Api_Element, mode: u32, delegates_focus: bool, slot_assignment: u32, clonable: bool, serializable: bool) -> (u64, Api_Error) {
 	p := c.page
 	d := p.doc
 	h := H(element.handle)
@@ -147,8 +146,8 @@ Element_attachShadowInit :: proc(c: ^Call, element: Api_Element, mode: u32, dele
 		}
 	}
 	init := dom.Shadow_Init {
-		mode = mode == 1 ? .Closed: .Open, delegates_focus = delegates_focus,
-		slot_assignment = slot_assignment == 1 ? .Manual: .Named, clonable = clonable, serializable = serializable,
+		mode = mode == 1 ? .Closed: .Open, .delegates_focus,
+		slot_assignment = slot_assignment == 1 ? .Manual: .Named, .clonable, .serializable,
 	}
 	root, err := dom.attach_shadow(d, h, init)
 	if err != .None {
@@ -162,7 +161,7 @@ Element_attachShadowInit :: proc(c: ^Call, element: Api_Element, mode: u32, dele
 	return u64(root), .None
 }
 
-CustomElements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: bool) {
+api_host_custom_elements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: bool) {
 	s    := shadow_state(c.page)
 	bits := u8(0)
 	if shadow { bits |= 1 }
@@ -174,64 +173,63 @@ CustomElements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: 
 @(private)
 root_info :: proc(c: ^Call, root: Api_Node) -> ^dom.Shadow_Info {
 	d := call_doc(c)
-	if d == nil { return nil }
+	if d == nil do return nil
 	return dom.shadow_info(d, H(root.handle))
 }
 
-ShadowRoot_mode :: proc(c: ^Call, root: Api_Node) -> string {
+api_host_shadow_root_mode :: proc(c: ^Call, root: Api_Node) -> string {
 	info := root_info(c, root)
 	return info != nil && info.mode == .Closed ?"closed": "open"
 }
 
-ShadowRoot_delegatesFocus :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.delegates_focus }
+api_host_shadow_root_delegates_focus :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.delegates_focus }
 
-ShadowRoot_clonable :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.clonable }
+api_host_shadow_root_clonable :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.clonable }
 
-ShadowRoot_serializable :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.serializable }
+api_host_shadow_root_serializable :: proc(c: ^Call, root: Api_Node) -> bool { info := root_info(c, root); return info != nil && info.serializable }
 
-ShadowRoot_slotAssignment :: proc(c: ^Call, root: Api_Node) -> string {
+api_host_shadow_root_slot_assignment :: proc(c: ^Call, root: Api_Node) -> string {
 	info := root_info(c, root)
 	return info != nil && info.slot_assignment == .Manual ?"manual": "named"
 }
 
-ShadowRoot_host :: proc(c: ^Call, root: Api_Node) -> u64 {
+api_host_shadow_root_host :: proc(c: ^Call, root: Api_Node) -> u64 {
 	d := call_doc(c)
-	if d == nil { return 0 }
+	if d == nil do return 0
 	return u64(dom.host_of(d, H(root.handle)))
 }
 
-ShadowRoot_innerHTML :: proc(c: ^Call, root: Api_Node) -> string { return serialize_html(c.page.doc, H(root.handle), false) }
+api_host_shadow_root_inner_html :: proc(c: ^Call, root: Api_Node) -> string { return serialize_html(c.page.doc, H(root.handle), false) }
 
-ShadowRoot_set_innerHTML :: proc(c: ^Call, root: Api_Node, value: string) -> Api_Error {
+api_host_shadow_root_set_inner_html :: proc(c: ^Call, root: Api_Node, value: string) -> Api_Error {
 	d := c.page.doc
 	r := H(root.handle)
 	if !dom.is_shadow_root(d, r) { return fail(c, .Invalid_Handle, "not a shadow root") }
-	frag, err := parse_fragment_for(c, dom.host_of(d, r), value)
-	if err != .None { return err }
+	frag := parse_fragment_for(c, dom.host_of(d, r), value) or_return
 	replace_all(d, r, frag)
 	dom.destroy_unpinned(d, frag)
 	return .None
 }
 
 // DocumentOrShadowRoot.activeElement of a shadow root (HTML §6.6.2: the focused element retargeted against it).
-ShadowRoot_activeElement :: proc(c: ^Call, root: Api_Node) -> u64 {
+api_host_shadow_root_active_element :: proc(c: ^Call, root: Api_Node) -> u64 {
 	p := c.page
 	d := p.doc
-	if p.formctl == nil { return 0 }
+	if p.formctl == nil do return 0
 	f := page_forms(p).focus
-	if f == base.NIL_HANDLE { return 0 }
+	if f == base.NIL_HANDLE do return 0
 	r := H(root.handle)
 	t := dom.retarget(d, f, r)
-	if dom.tree_root(d, t) != r { return 0 }
+	if dom.tree_root(d, t) != r do return 0
 	return u64(t)
 }
 
 ////////////////////////////////
 // Markup
 
-Node_getHTML :: proc(c: ^Call, node: Api_Node, serializable_roots: bool, roots: []u64) -> string {
+api_host_node_get_html :: proc(c: ^Call, node: Api_Node, serializable_roots: bool, roots: []u64) -> string {
 	d := call_doc(c)
-	if d == nil { return "" }
+	if d == nil do return ""
 	rs := (memory.make_slice(base.Handle, len(roots), context.temp_allocator) or_else nil)
 
 	for r, i in roots { rs[i] = H(r) }
@@ -240,7 +238,7 @@ Node_getHTML :: proc(c: ^Call, node: Api_Node, serializable_roots: bool, roots: 
 	return serialize_html(d, H(node.handle), false, shadow = &opts)
 }
 
-Node_setHTMLUnsafe :: proc(c: ^Call, node: Api_Node, markup: string) -> Api_Error {
+api_host_node_set_html_unsafe :: proc(c: ^Call, node: Api_Node, markup: string) -> Api_Error {
 	d := c.page.doc
 	h := H(node.handle)
 	n := node.data
@@ -252,8 +250,7 @@ Node_setHTMLUnsafe :: proc(c: ^Call, node: Api_Node, markup: string) -> Api_Erro
 	} else if n.kind != .Element {
 		return fail(c, .Invalid_Handle, "setHTMLUnsafe: not an element or a shadow root")
 	}
-	frag, err := parse_fragment_for(c, ctx, markup, declarative_shadow = true)
-	if err != .None { return err }
+	frag := parse_fragment_for(c, ctx, markup, declarative_shadow = true) or_return
 	replace_all(d, target, frag)
 	dom.destroy_unpinned(d, frag)
 	return .None
@@ -261,7 +258,7 @@ Node_setHTMLUnsafe :: proc(c: ^Call, node: Api_Node, markup: string) -> Api_Erro
 
 // Document.parseHTMLUnsafe(html): the document is a fragment that stands for a document (as createHTMLDocument's):
 // nothing of it loads or runs.
-Document_parseHTMLUnsafeNode :: proc(c: ^Call, markup: string) -> (u64, Api_Error) {
+api_host_document_parse_html_unsafe_node :: proc(c: ^Call, markup: string) -> (u64, Api_Error) {
 	d := call_doc(c)
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
 	f := dom.create_fragment(d)
@@ -274,9 +271,9 @@ Document_parseHTMLUnsafeNode :: proc(c: ^Call, markup: string) -> (u64, Api_Erro
 	return u64(f), .None
 }
 
-Node_rootNodeComposed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64 {
+api_host_node_root_node_composed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64 {
 	d := call_doc(c)
-	if d == nil { return node.handle }
+	if d == nil do return node.handle
 	return u64(dom.root_node(d, H(node.handle), composed))
 }
 
@@ -284,19 +281,19 @@ Node_rootNodeComposed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64 {
 // Slots
 
 // HTML "find a slot" with the open flag: a slot in a closed shadow root is not given away.
-Slottable_assignedSlot :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_slottable_assigned_slot :: proc(c: ^Call, node: Api_Node) -> u64 {
 	d := call_doc(c)
-	if d == nil { return 0 }
+	if d == nil do return 0
 	s := dom.assigned_slot(d, H(node.handle))
-	if s == base.NIL_HANDLE { return 0 }
+	if s == base.NIL_HANDLE do return 0
 	root := dom.containing_shadow_root(d, s)
 	if info := dom.shadow_info(d, root); info == nil || info.mode == .Closed { return 0 }
 	return u64(s)
 }
 
-HTMLSlotElement_assignedPacked :: proc(c: ^Call, slot: Api_Element, flatten: bool, elements: bool) -> []u8 {
+api_host_html_slot_element_assigned_packed :: proc(c: ^Call, slot: Api_Element, flatten: bool, elements: bool) -> []u8 {
 	d := call_doc(c)
-	if d == nil { return nil }
+	if d == nil do return nil
 	list := dom.assigned_nodes(d, H(slot.handle), flatten)
 	if elements {
 		k := 0
@@ -308,7 +305,7 @@ HTMLSlotElement_assignedPacked :: proc(c: ^Call, slot: Api_Element, flatten: boo
 	return pack_handles(list)
 }
 
-HTMLSlotElement_assignNodes :: proc(c: ^Call, slot: Api_Element, nodes: []u64) -> Api_Error {
+api_host_html_slot_element_assign_nodes :: proc(c: ^Call, slot: Api_Element, nodes: []u64) -> Api_Error {
 	d := call_doc(c)
 	if d == nil { return fail(c, .Invalid_State, "no document") }
 	hs := (memory.make_slice(base.Handle, len(nodes), context.temp_allocator) or_else nil)
@@ -323,9 +320,9 @@ HTMLSlotElement_assignNodes :: proc(c: ^Call, slot: Api_Element, nodes: []u64) -
 	return .None
 }
 
-Document_shadowIncludingByName :: proc(c: ^Call, name: string) -> []u8 {
+api_host_document_shadow_including_by_name :: proc(c: ^Call, name: string) -> []u8 {
 	d := call_doc(c)
-	if d == nil { return nil }
+	if d == nil do return nil
 	out := collections.array_make(base.Handle, 0, context.temp_allocator)
 
 	for h := d.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d, h, d.root) {
@@ -335,9 +332,9 @@ Document_shadowIncludingByName :: proc(c: ^Call, name: string) -> []u8 {
 	return pack_handles(collections.array_to_slice(&out))
 }
 
-Node_shadowIncludingElements :: proc(c: ^Call, root: Api_Node) -> []u8 {
+api_host_node_shadow_including_elements :: proc(c: ^Call, root: Api_Node) -> []u8 {
 	d := call_doc(c)
-	if d == nil { return nil }
+	if d == nil do return nil
 	out := collections.array_make(base.Handle, 0, context.temp_allocator)
 	r   := H(root.handle)
 
@@ -351,7 +348,7 @@ Node_shadowIncludingElements :: proc(c: ^Call, root: Api_Node) -> []u8 {
 ////////////////////////////////
 // Events
 
-Event_composedPathPacked :: proc(c: ^Call, event: Api_Event) -> []u8 {
+api_host_event_composed_path_packed :: proc(c: ^Call, event: Api_Event) -> []u8 {
 	p    := c.page
 	path := dom.composed_path(&p.dp, H(event.handle))
 	win  := p.web != nil ?p.web.window: 0
@@ -362,19 +359,19 @@ Event_composedPathPacked :: proc(c: ^Call, event: Api_Event) -> []u8 {
 	return collections.array_to_slice(&b)
 }
 
-EventTarget_lastTarget :: proc(c: ^Call) -> u64 {
-	if c.page.jsdom == nil { return 0 }
+api_host_event_target_last_target :: proc(c: ^Call) -> u64 {
+	if c.page.jsdom == nil do return 0
 	return c.page.jsdom.shadow.last_target
 }
 
-EventTarget_lastRelated :: proc(c: ^Call) -> u64 { return c.page.dp.last_related }
+api_host_event_target_last_related :: proc(c: ^Call) -> u64 { return c.page.dp.last_related }
 
-Event_setNextRelated :: proc(c: ^Call, related: u64) { shadow_state(c.page).next_related = related }
+api_host_event_set_next_related :: proc(c: ^Call, related: u64) { shadow_state(c.page).next_related = related }
 
-Event_relatedNow :: proc(c: ^Call, event: Api_Event) -> u64 { return event.data.related }
+api_host_event_related_now :: proc(_: ^Call, event: Api_Event) -> u64 { return event.data.related }
 
 // (a plain handle: the events the engine makes itself, error events among them, are not the dispatcher's)
-Event_inShadowTreeNow :: proc(c: ^Call, event: u64) -> bool {
+api_host_event_in_shadow_tree_now :: proc(c: ^Call, event: u64) -> bool {
 	e := base.pool_get(&c.page.dp.events, base.Handle(event))
 	if e == nil || e.phase == .None || e.path_index < 0 || e.path_index >= e.path.count { return false }
 	return e.path.data[e.path_index].in_shadow_tree
@@ -400,13 +397,13 @@ internals_vt := Object_VTable { name = "ElementInternals", destroy = proc(p: ^Pa
 
 @(private)
 internals_of :: proc(c: ^Call, h: u64) -> ^Internals {
-	if call_doc(c) == nil { return nil }
+	if call_doc(c) == nil do return nil
 	return (^Internals)(object_data(c.page, h, &internals_vt))
 }
 
 // HTML attachInternals(): a custom element (defined or about to be: the constructor of its definition) whose
 // definition does not disable internals, once.
-Element_attachInternals :: proc(c: ^Call, element: Api_Element) -> (u64, Api_Error) {
+api_host_element_attach_internals :: proc(c: ^Call, element: Api_Element) -> (u64, Api_Error) {
 	p := c.page
 	n := element.data
 	if n.ns != .HTML || !dom.is_valid_custom_element_name(n.name) {
@@ -432,36 +429,36 @@ Element_attachInternals :: proc(c: ^Call, element: Api_Element) -> (u64, Api_Err
 	return obj, .None
 }
 
-ElementInternals_shadowRootOf :: proc(c: ^Call, internals: u64) -> u64 {
+api_host_element_internals_shadow_root_of :: proc(c: ^Call, internals: u64) -> u64 {
 	it := internals_of(c, internals)
-	if it == nil { return 0 }
+	if it == nil do return 0
 	root := dom.shadow_root_of(c.page.doc, it.element)
 	if info := dom.shadow_info(c.page.doc, root); info == nil || !info.available_to_internals { return 0 }
 	return u64(root)
 }
 
-ElementInternals_element :: proc(c: ^Call, internals: u64) -> u64 {
+api_host_element_internals_element :: proc(c: ^Call, internals: u64) -> u64 {
 	it := internals_of(c, internals)
 	return it != nil ?u64(it.element): 0
 }
 
-CustomStates_add :: proc(c: ^Call, internals: u64, state: string) {
+api_host_custom_states_add :: proc(c: ^Call, internals: u64, state: string) {
 	if it := internals_of(c, internals); it != nil { dom.custom_state_set(c.page.doc, it.element, state, true) }
 }
 
-CustomStates_delete :: proc(c: ^Call, internals: u64, state: string) -> bool {
+api_host_custom_states_delete :: proc(c: ^Call, internals: u64, state: string) -> bool {
 	it := internals_of(c, internals)
 	return it != nil && dom.custom_state_set(c.page.doc, it.element, state, false)
 }
 
-CustomStates_has :: proc(c: ^Call, internals: u64, state: string) -> bool {
+api_host_custom_states_has :: proc(c: ^Call, internals: u64, state: string) -> bool {
 	it := internals_of(c, internals)
 	return it != nil && dom.custom_state_has(c.page.doc, it.element, state)
 }
 
-CustomStates_clear :: proc(c: ^Call, internals: u64) {
+api_host_custom_states_clear :: proc(c: ^Call, internals: u64) {
 	it := internals_of(c, internals)
-	if it == nil { return }
+	if it == nil do return
 	d    := c.page.doc
 	list := collections.array_make(string, 0, context.temp_allocator)
 
@@ -470,9 +467,9 @@ CustomStates_clear :: proc(c: ^Call, internals: u64) {
 	for s in collections.array_to_slice(&list) { dom.custom_state_set(d, it.element, s, false) }
 }
 
-CustomStates_list :: proc(c: ^Call, internals: u64) -> string {
+api_host_custom_states_list :: proc(c: ^Call, internals: u64) -> string {
 	it := internals_of(c, internals)
-	if it == nil { return "" }
+	if it == nil do return ""
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for s in dom.custom_states(c.page.doc, it.element) { strings.builder_write_string(&b, s); strings.builder_write_byte(&b, 0) }
@@ -480,7 +477,7 @@ CustomStates_list :: proc(c: ^Call, internals: u64) -> string {
 	return strings.to_string(&b)
 }
 
-DocumentOrShadowRoot_adopt :: proc(c: ^Call, root: Api_Node, sheets: []u64) -> Api_Error {
+api_host_document_or_shadow_root_adopt :: proc(c: ^Call, root: Api_Node, sheets: []u64) -> Api_Error {
 	p := c.page
 	d := call_doc(c)
 	if d == nil || p.engine == nil { return fail(c, .Invalid_State, "no document") }
@@ -499,7 +496,7 @@ DocumentOrShadowRoot_adopt :: proc(c: ^Call, root: Api_Node, sheets: []u64) -> A
 	return .None
 }
 
-Node_isLive :: proc(c: ^Call, node: u64) -> bool {
+api_host_node_is_live :: proc(c: ^Call, node: u64) -> bool {
 	d := call_doc(c)
 	return d != nil && dom.get(d, H(node)) != nil
 }

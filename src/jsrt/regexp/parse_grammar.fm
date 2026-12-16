@@ -15,7 +15,7 @@ parse_pattern :: proc(p: ^Parser) -> ^Node {
 	saved_total    := p.capture_count
 	p.capture_count = 0
 	root := parse_disjunction(p)
-	if p.err != "" { return nil }
+	if p.err != "" do return nil
 	if !p_eof(p) {
 		// A stray ) or an otherwise unconsumed tail.
 		return p_fail(p, "unexpected character")
@@ -27,16 +27,14 @@ parse_pattern :: proc(p: ^Parser) -> ^Node {
 @(private)
 parse_disjunction :: proc(p: ^Parser) -> ^Node {
 	first := parse_alternative(p)
-	if p.err != "" { return nil }
-	if p_peek_byte(p) != '|' {
-		return first
-	}
+	if p.err != "" do return nil
+	if p_peek_byte(p) != '|' do return first
 	alt := new_node(p, .Alt)
 	collections.append(&alt.children, first)
 
 	for p_eat(p, '|') {
 		n := parse_alternative(p)
-		if p.err != "" { return nil }
+		if p.err != "" do return nil
 		collections.append(&alt.children, n)
 	}
 
@@ -49,18 +47,14 @@ parse_alternative :: proc(p: ^Parser) -> ^Node {
 
 	for !p_eof(p) {
 		b := p_peek_byte(p)
-		if b == '|' || b == ')' { break }
+		if b == '|' || b == ')' do break
 		t := parse_term(p)
-		if p.err != "" { return nil }
+		if p.err != "" do return nil
 		if t != nil { collections.append(&seq.children, t) }
 	}
 
-	if seq.children.count == 0 {
-		return new_node(p, .Empty)
-	}
-	if seq.children.count == 1 {
-		return seq.children.data[0]
-	}
+	if seq.children.count == 0 do return new_node(p, .Empty)
+	if seq.children.count == 1 do return seq.children.data[0]
 	return seq
 }
 
@@ -77,8 +71,8 @@ parse_term :: proc(p: ^Parser) -> ^Node {
 		return new_node(p, .Assert_End)
 	}
 	atom := parse_atom(p)
-	if p.err != "" { return nil }
-	if atom == nil { return nil }
+	if p.err != "" do return nil
+	if atom == nil do return nil
 
 	// A lookaround is an assertion: in u/v mode it cannot be quantified, in Annex B lookahead can. Keep it
 	// simple and spec-correct for the common path: allow a quantifier only on quantifiable atoms.
@@ -102,7 +96,7 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 			min = m0; max = m1; has = true
 		}
 	}
-	if !has { return atom }
+	if !has do return atom
 	// Lookahead assertions are not quantifiable in u mode; in Annex B they are (rare). We follow the lenient
 	// rule for non-unicode and reject for unicode.
 	if atom.kind == .Lookahead && unicode_mode(p.flags) {
@@ -194,9 +188,7 @@ parse_atom :: proc(p: ^Parser) -> ^Node {
 	case ')':
 		return p_fail(p, "unmatched )")
 	case ']', '}':
-		if unicode_mode(p.flags) {
-			return p_fail(p, "lone bracket")
-		}
+		if unicode_mode(p.flags) do return p_fail(p, "lone bracket")
 		p.pos += 1
 		n     := new_node(p, .Char)
 		n.ch   = rune(b)
@@ -218,8 +210,8 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 		case ':':
 			p.pos += 1
 			child := parse_disjunction(p)
-			if p.err != "" { return nil }
-			if !p_eat(p, ')') { return p_fail(p, "unterminated group") }
+			if p.err != "" do return nil
+			if !p_eat(p, ')') do return p_fail(p, "unterminated group")
 			g := new_node(p, .Group)
 			g.capture_index = 0
 			collections.append(&g.children, child)
@@ -227,7 +219,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 		case '=', '!':
 			p.pos += 1
 			child := parse_disjunction(p)
-			if p.err != "" { return nil }
+			if p.err != "" do return nil
 			if !p_eat(p, ')') { return p_fail(p, "unterminated lookahead") }
 			la    := new_node(p, .Lookahead)
 			la.neg = c == '!'
@@ -239,7 +231,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			if c2 == '=' || c2 == '!' {
 				p.pos += 1
 				child := parse_disjunction(p)
-				if p.err != "" { return nil }
+				if p.err != "" do return nil
 				if !p_eat(p, ')') { return p_fail(p, "unterminated lookbehind") }
 				lb    := new_node(p, .Lookbehind)
 				lb.neg = c2 == '!'
@@ -248,12 +240,12 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			}
 			// Named capturing group (?<name> ... )
 			name := parse_group_name(p)
-			if p.err != "" { return nil }
+			if p.err != "" do return nil
 			p.capture_count += 1
 			idx   := p.capture_count
 			child := parse_disjunction(p)
-			if p.err != "" { return nil }
-			if !p_eat(p, ')') { return p_fail(p, "unterminated group") }
+			if p.err != "" do return nil
+			if !p_eat(p, ')') do return p_fail(p, "unterminated group")
 			g := new_node(p, .Group)
 			g.capture_index = idx
 			g.group_name    = name
@@ -267,8 +259,8 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 	p.capture_count += 1
 	idx   := p.capture_count
 	child := parse_disjunction(p)
-	if p.err != "" { return nil }
-	if !p_eat(p, ')') { return p_fail(p, "unterminated group") }
+	if p.err != "" do return nil
+	if !p_eat(p, ')') do return p_fail(p, "unterminated group")
 	g := new_node(p, .Group)
 	g.capture_index = idx
 	collections.append(&g.children, child)

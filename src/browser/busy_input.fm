@@ -15,7 +15,6 @@ time :: #import "std:temporal"
 #import "trame:render"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Busy_Step_Kind :: enum u8 { Event, Capture, Wait, Clock, Resize }
 
@@ -68,12 +67,12 @@ busy_input_step :: proc(app: ^App) {
 	b := &app.remote.busy
 	if b.asked {
 		pixels, size, st := render.capture_poll(&app.r)
-		if st == .Pending { return }
-		collections.append(&b.shots, Busy_Shot {rgba = pixels, size = size})
+		if st == .Pending do return
+		collections.append(&b.shots, Busy_Shot {rgba = pixels, .size})
 		b.asked = false
 		b.next += 1
 	}
-	if b.next >= b.steps.count { return }
+	if b.next >= b.steps.count do return
 	step := b.steps.data[b.next]
 	switch step.kind {
 	case .Event:
@@ -96,7 +95,7 @@ busy_input_step :: proc(app: ^App) {
 // The time a chrome frame shows the animations of page `p` at: the frame's, or the page's last frame's and a Clock step's.
 busy_clock_wall :: proc(app: ^App, p: ^page.Page) -> f64 {
 	b := &app.remote.busy
-	if !b.clock_on || control_busy_left(app) == 0 { return pacer_of(app).frame_ms }
+	if !b.clock_on || control_busy_left(app) == 0 do return pacer_of(app).frame_ms
 	return page.animations_wall_ms(p) + b.clock_ms
 }
 
@@ -105,14 +104,14 @@ busy_clock_wall :: proc(app: ^App, p: ^page.Page) -> f64 {
 // 200 ms blink depended on the frame times, and failed on a loaded runner).
 busy_caret_elapsed_ms :: proc(app: ^App, epoch: time.Monotonic_Instant) -> f64 {
 	b := &app.remote.busy
-	if b.clock_on && control_busy_left(app) > 0 { return b.clock_ms }
+	if b.clock_on && control_busy_left(app) > 0 do return b.clock_ms
 	return time.duration_milliseconds(time.monotonic_since(epoch))
 }
 
 // A chrome frame, before it ends: the copy of the window, when a Capture step asked for it.
 busy_input_arm :: proc(app: ^App) {
 	b := &app.remote.busy
-	if !b.arm { return }
+	if !b.arm do return
 	b.arm = false
 	if render.capture_request(&app.r) {
 		b.asked = true

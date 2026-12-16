@@ -12,7 +12,6 @@
 #import "base:intrinsics"
 mem :: #import "std:memory"
 #import "wb:media"
-#import "std:os"
 
 // The pixel formats of the WebCodecs VideoPixelFormat enum we store. The suffix "A" formats carry alpha; "X" ones a
 // padding byte. YUV formats are 4:2:0 (half chroma resolution each way) unless the name says otherwise (…422, …444).
@@ -134,12 +133,12 @@ frame_layout :: proc(format: Frame_Format, coded_w, coded_h: int) -> (total: int
 // Allocates the pixels of a frame, charged against the page's memory ceiling. Returns ok = false (and nothing allocated)
 // when it would exceed webcodecs.max_frame_bytes or the page's held total. The caller fills `pix` then.
 frame_pixels_alloc :: proc(p: ^Page, format: Frame_Format, coded_w, coded_h: int) -> (fp: Video_Pixels, ok: bool) {
-	if coded_w <= 0 || coded_h <= 0 || format == .None { return }
+	if coded_w <= 0 || coded_h <= 0 || format == .None do return
 	limit := p.settings.webcodecs.max_frame_bytes
 	if coded_w > p.settings.webcodecs.max_dimension || coded_h > p.settings.webcodecs.max_dimension { return }
 	total, strides, offsets, n := frame_layout(format, coded_w, coded_h)
-	if total <= 0 || total > limit { return }
-	if p.held + total > p.settings.max_fetch_bytes { return }
+	if total <= 0 || total > limit do return
+	if p.held + total > p.settings.max_fetch_bytes do return
 	fp.pix    = (mem.make_slice(u8, total, context.allocator) or_else nil)
 	fp.format = format
 	fp.coded_w, fp.coded_h = coded_w, coded_h
@@ -163,9 +162,9 @@ frame_pixels_free :: proc(p: ^Page, fp: ^Video_Pixels) {
 // Builds a frame's pixels from tightly-packed RGBA8 straight-alpha bytes (what a canvas / image / ImageBitmap gives):
 // the frame is stored as RGBA, visible rectangle = the whole picture.
 frame_pixels_from_rgba :: proc(p: ^Page, rgba: []u8, w, h: int) -> (fp: Video_Pixels, ok: bool) {
-	if w <= 0 || h <= 0 || len(rgba) < w * h * 4 { return }
+	if w <= 0 || h <= 0 || len(rgba) < w * h * 4 do return
 	fp, ok = frame_pixels_alloc(p, .RGBA, w, h)
-	if !ok { return }
+	if !ok do return
 	// tight RGBA: one stride, one plane
 	if fp.strides[0] == w * 4 {
 		copy(fp.pix, rgba[:w * h * 4])
@@ -178,7 +177,7 @@ frame_pixels_from_rgba :: proc(p: ^Page, rgba: []u8, w, h: int) -> (fp: Video_Pi
 // The color space of a frame decoded from the media pipeline, from its stream's Color_Info.
 frame_color_from_media :: proc(ci: media.Color_Info) -> Frame_Color_Space {
 	cs: Frame_Color_Space
-	if !ci.known && ci.primaries == 0 { return cs }
+	if !ci.known && ci.primaries == 0 do return cs
 	cs.has_coefficients = true
 	cs.coefficients     = matrix_from_media(ci.coeffs)
 	cs.has_transfer     = true
@@ -233,7 +232,7 @@ primaries_from_media :: proc(code: u8) -> Frame_Color_Primaries {
 // drawImage / createImageBitmap(VideoFrame) and by copyTo when the destination format is RGBA / RGBX / BGRA / BGRX.
 frame_to_rgba :: proc(fp: ^Video_Pixels, dst: []u8, bgr: bool, opaque: bool) {
 	w, h := fp.vis_w, fp.vis_h
-	if len(dst) < w * h * 4 { return }
+	if len(dst) < w * h * 4 do return
 	switch fp.format {
 	case .None:
 	case .RGBA, .RGBX, .BGRA, .BGRX:
@@ -287,8 +286,8 @@ frame_yuv_to_rgb :: proc(y, u, v: int, full_range: bool) -> (r, g, b: u8) {
 
 @(private)
 frame_clamp8 :: proc(v: f32) -> u8 {
-	if v <= 0 { return 0 }
-	if v >= 255 { return 255 }
+	if v <= 0 do return 0
+	if v >= 255 do return 255
 	return u8(v + 0.5)
 }
 
@@ -366,7 +365,7 @@ frame_copy_layout :: proc(format: Frame_Format, rect_w, rect_h: int) -> (total: 
 
 // allocationSize(options): the bytes copyTo needs for `rect` (default: the frame's visible rectangle) in `format`
 // (default: the frame's own format), honouring a custom layout's strides when given.
-frame_allocation_size :: proc(fp: ^Video_Pixels, format: Frame_Format, rect_w, rect_h: int, custom: []Frame_Plane_Layout) -> int {
+frame_allocation_size :: proc(_: ^Video_Pixels, format: Frame_Format, rect_w, rect_h: int, custom: []Frame_Plane_Layout) -> int {
 	planes, n := frame_planes(format)
 	if len(custom) == n {
 		total := 0
@@ -389,14 +388,14 @@ frame_allocation_size :: proc(fp: ^Video_Pixels, format: Frame_Format, rect_w, r
 // `format`). Returns false when a conversion is not supported or `dst` is too small. The common path (same format, no
 // conversion) is a plane-by-plane memcpy; RGB<->RGB reorders; YUV->RGB goes through frame_to_rgba.
 frame_copy_to :: proc(fp: ^Video_Pixels, dst: []u8, format: Frame_Format, rect_x, rect_y, rect_w, rect_h: int, layout: [4]Frame_Plane_Layout, nplanes: int) -> bool {
-	if rect_w <= 0 || rect_h <= 0 { return false }
+	if rect_w <= 0 || rect_h <= 0 do return false
 	// RGB destination (any order): convert the (cropped) rectangle to the requested packed layout
 	if frame_is_rgb(format) {
 		bgr    := format == .BGRA || format == .BGRX
 		opaque := format == .RGBX || format == .BGRX
 		stride := layout[0].stride
 		off    := layout[0].offset
-		if off + stride * rect_h > len(dst) { return false }
+		if off + stride * rect_h > len(dst) do return false
 		// convert via a temp RGBA of the crop (set the frame's visible rect to the requested crop for the converter)
 		saved := fp^
 		fp.vis_x, fp.vis_y, fp.vis_w, fp.vis_h = rect_x, rect_y, rect_w, rect_h
@@ -412,9 +411,9 @@ frame_copy_to :: proc(fp: ^Video_Pixels, dst: []u8, format: Frame_Format, rect_x
 		return true
 	}
 	// YUV / NV12 destination: only a copy of the same format is supported (no YUV->YUV resampling here)
-	if format != fp.format { return false }
+	if format != fp.format do return false
 	planes, n := frame_planes(format)
-	if n != nplanes { return false }
+	if n != nplanes do return false
 
 	for i in 0..<n {
 		src_stride := fp.strides[i]
@@ -422,7 +421,7 @@ frame_copy_to :: proc(fp: ^Video_Pixels, dst: []u8, format: Frame_Format, rect_x
 		rows       := frame_plane_h(planes[i], rect_h)
 		row_bytes  := frame_plane_w(planes[i], rect_w) * planes[i].bytes
 		if dst_stride < row_bytes { dst_stride = row_bytes }
-		if layout[i].offset + dst_stride * rows > len(dst) { return false }
+		if layout[i].offset + dst_stride * rows > len(dst) do return false
 		src_x := (rect_x / planes[i].sub_x) * planes[i].bytes
 
 		for r in 0..<rows {

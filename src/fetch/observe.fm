@@ -69,7 +69,7 @@ Observer :: struct {
 
 // Adds an observer besides the developer tools' one (a page's timeline). The same `user` is removed by observer_remove.
 observer_add :: proc(l: ^Loader, o: Observer) {
-	if o.event == nil { return }
+	if o.event == nil do return
 	// (the process's allocator: a page's timeline observes a loader for the process's life, and not for a test's)
 	if (l.observers.data == nil) { l.observers = collections.array_make(Observer, 2, base.process_allocator()) }
 	collections.append(&l.observers, o)
@@ -88,7 +88,7 @@ observing :: #force_inline proc(l: ^Loader) -> bool { return l != nil && (l.obse
 @(private)
 observe :: proc(t: ^Task, ev: Observed) {
 	l := t.loader
-	if !observing(l) { return }
+	if !observing(l) do return
 	e   := ev
 	e.id = t.obs_id
 	if l.observer.event != nil { l.observer.event(l.observer.user, &e) }
@@ -102,7 +102,7 @@ observe :: proc(t: ^Task, ev: Observed) {
 // The same for a WebSocket: id is the socket's.
 @(private)
 observe_id :: proc(l: ^Loader, id: u64, ev: Observed) {
-	if l == nil || l.observer.event == nil || id == 0 { return }
+	if l == nil || l.observer.event == nil || id == 0 do return
 	e   := ev
 	e.id = id
 	l.observer.event(l.observer.user, &e)
@@ -111,7 +111,7 @@ observe_id :: proc(l: ^Loader, id: u64, ev: Observed) {
 // The link a request or socket of scope goes through.
 @(private)
 link_of :: proc(l: ^Loader, scope: ^base.Scope) -> ^net.Throttle_Link {
-	if l.observer.throttle == nil { return nil }
+	if l.observer.throttle == nil do return nil
 	return l.observer.throttle(l.observer.user, scope)
 }
 
@@ -136,10 +136,10 @@ status_text_of :: proc(block: string) -> string {
 
 	for i in 0..<len(line) { if line[i] == ' ' { sp = i; break } }
 
-	if sp < 0 { return "" }
+	if sp < 0 do return ""
 	rest := line[sp + 1:]
 
-	for i in 0..<len(rest) { if rest[i] == ' ' { return rest[i + 1:] } }
+	for i in 0..<len(rest) { if rest[i] == ' ' do return rest[i + 1:] }
 
 	return ""
 }

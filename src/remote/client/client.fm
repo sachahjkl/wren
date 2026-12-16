@@ -42,11 +42,11 @@ CONNECT_WAIT_MS :: 300
 CONNECT_WAIT_MOST_MS :: 5000
 
 // Options that take a value; every other `--name` must be in BOOL_OPTIONS.
-@(private) VALUE_OPTIONS := [46]string {"remote", "profile", "timeout", "tab-id", "wait", "selector", "rect", "scale", "settle", "size", "dpi",
+@(private) VALUE_OPTIONS := ["remote", "profile", "timeout", "tab-id", "wait", "selector", "rect", "scale", "settle", "size", "dpi",
 	"shot", "name", "out", "tolerance", "code", "button", "steps", "since", "dock", "state", "pos", "max-percent", "eval", "repeat", "speed",
-	"panel", "limit", "settle-ms", "html", "pref", "cwd", "idle-ms", "quiet-ms", "max-cpu", "count", "interval", "keep", "url", "at", "text", "win-id", "to", "index", "cols", "dump"}
-@(private) BOOL_OPTIONS := [23]string {"json", "await", "tab", "window", "clear", "right", "double", "visible", "bytes", "help", "quiet", "override",
-	"headless", "middle", "all", "timing", "reset-latency", "reset-frames", "leave", "front", "close", "hold", "resume"}
+	"panel", "limit", "settle-ms", "html", "pref", "cwd", "idle-ms", "quiet-ms", "max-cpu", "count", "interval", "keep", "url", "at", "text", "win-id", "to", "index", "cols", "dump"]
+@(private) BOOL_OPTIONS := ["json", "await", "tab", "window", "clear", "right", "double", "visible", "bytes", "help", "quiet", "override",
+	"headless", "middle", "all", "timing", "reset-latency", "reset-frames", "leave", "front", "close", "hold", "resume"]
 
 out :: proc(s: string) { process.console_write(s) }
 
@@ -69,19 +69,19 @@ parse_options :: proc(args: []string) -> (o: Options, err: string) {
 		if eq := strings.index_byte(a, '='); eq > 2 { name, value, has_value = a[2:eq], a[eq + 1:], true }
 		if name == "pref" {
 			if !has_value {
-				if i + 1 >= len(args) { return o, "--pref needs name=value" }
+				if i + 1 >= len(args) do return o, "--pref needs name=value"
 				i    += 1
 				value = args[i]
 			}
 			collections.array_append(&o.prefs, value)
-		} else if contains(VALUE_OPTIONS[:], name) {
+		} else if contains(VALUE_OPTIONS, name) {
 			if !has_value {
 				if i + 1 >= len(args) { return o, fmt.temp("--{} needs a value", name) }
 				i    += 1
 				value = args[i]
 			}
 			collections.map_set(&o.vals, name, value)
-		} else if contains(BOOL_OPTIONS[:], name) {
+		} else if contains(BOOL_OPTIONS, name) {
 			collections.map_set(&o.flags, name, !has_value || value != "false")
 		} else {
 			return o, fmt.temp("unknown option --{}", name)
@@ -93,7 +93,7 @@ parse_options :: proc(args: []string) -> (o: Options, err: string) {
 
 @(private)
 contains :: proc(list: []string, s: string) -> bool {
-	for x in list { if x == s { return true } }
+	for x in list { if x == s do return true }
 
 	return false
 }
@@ -104,7 +104,7 @@ flag :: proc(o: ^Options, name: string) -> bool { return (collections.map_get(&o
 
 opt_int :: proc(o: ^Options, name: string, default: int) -> int {
 	s, ok := collections.map_get(&o.vals, name)
-	if !ok { return default }
+	if !ok do return default
 	v, good := strconv.parse_int(s)
 	return good ?v: default
 }
@@ -112,17 +112,17 @@ opt_int :: proc(o: ^Options, name: string, default: int) -> int {
 // The command line after `ctl`. `default_profile`: the folder of the profile this Wren uses without --profile (it decides the
 // pipe's name); `exe`: this program's path.
 run :: proc(argv: []string, default_profile, exe: string) -> int {
-	if len(argv) == 0 { return help_main(nil) }
+	if len(argv) == 0 do return help_main(nil)
 	o, err := parse_options(argv)
 	if err != "" { errln(fmt.temp("wren ctl: {} (wren ctl help)", err)); return EXIT_USAGE }
-	if o.pos.count == 0 { return help_main(nil) }
+	if o.pos.count == 0 do return help_main(nil)
 	cmd  := o.pos.data[0]
 	args := collections.array_to_slice(&o.pos)[1:]
 	if flag(&o, "help") || cmd == "help" {
-		if cmd == "help" { return help_main(args) }
+		if cmd == "help" do return help_main(args)
 		return help_main({cmd})
 	}
-	ctx := Context {o = o, default_profile = default_profile, exe = exe}
+	ctx := Context {.o, .default_profile, .exe}
 	ctx.s.timeout_ms = opt_int(&o, "timeout", 0)
 	ctx.s.idle_ms    = opt_int(&o, "idle-ms", 0)
 	ctx.s.window     = opt_int(&o, "win-id", 0)

@@ -42,7 +42,7 @@ build_id_of :: proc(exe: string) -> (id: string, ok: bool) { return toolbox.cras
 
 run_symbols :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Publish= -Store -Build=")
-	if !ok { return 2 }
+	if !ok do return 2
 	if tooling.flag_has(f, "-Build") {
 		id, good := build_id_of(tooling.flag(f, "-Build"))
 		if !good { _ = os.write_standard_error("no build id\n"); return 1 }
@@ -52,7 +52,7 @@ run_symbols :: proc(args: []string) -> int {
 	if !tooling.flag_has(f, "-Publish") { _ = os.write_standard_error("wrentool symbols -Publish exe [-Store] | -Build exe\n"); return 2 }
 	store       := tooling.flag_has(f, "-Store")
 	named, good := publish_symbols(tooling.flag(f, "-Publish"), store)
-	if !good { return 1 }
+	if !good do return 1
 	_ = os.write_standard_output(fmt.to_string("symbols: {}{}\n", named, store ?" (and in build/symbols)": ""))
 	return 0
 }

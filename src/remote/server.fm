@@ -64,7 +64,7 @@ client_count :: proc() -> int {
 
 // Stops listening and drops every client (their threads end, their pipes or sockets close). Loop thread.
 stop :: proc() {
-	if !srv.running { return }
+	if !srv.running do return
 	srv.running = false
 	host.shutdown_step("remote_stop: accept thread")
 	stop_threads()
@@ -104,7 +104,7 @@ send :: proc(id: u64, line: string) -> bool {
 	defer sync.mutex_unlock(&srv.mu)
 
 	for c in collections.array_to_slice(&srv.conns) {
-		if c.id != id || c.done { continue }
+		if c.id != id || c.done do continue
 		out := (memory.make_slice(byte, len(line) + 1, base.process_allocator()) or_else nil)
 		copy(out, line)
 		out[len(line)] = '\n'
@@ -150,7 +150,7 @@ notify :: proc() { host.post(srv.loop, on_input, nil) }
 // comes before it closes.)
 @(private)
 room_for_client :: proc() -> bool {
-	if intrinsics.atomic_load(&srv.active) < srv.max_clients { return true }
+	if intrinsics.atomic_load(&srv.active) < srv.max_clients do return true
 	sync.mutex_lock(&srv.mu)
 	defer sync.mutex_unlock(&srv.mu)
 	there := 0
@@ -203,7 +203,7 @@ take_lines :: proc(c: ^Conn, pending: ^collections.Array(byte)) -> bool {
 
 		for b, i in collections.array_to_slice(pending) { if b == '\n' { nl = i; break } }
 
-		if nl < 0 { break }
+		if nl < 0 do break
 		line := collections.array_to_slice(pending)[:nl]
 		if nl > 0 && line[nl - 1] == '\r' { line = line[:nl - 1] }
 		if len(line) > srv.max_message { too_long(c); return false }
@@ -239,7 +239,7 @@ flush_outbox :: proc(c: ^Conn) -> bool {
 		sync.mutex_unlock(&srv.mu)
 		ok := write_all(c, line)
 		memory.free_slice(line, base.process_allocator())
-		if !ok { return false }
+		if !ok do return false
 	}
 }
 
@@ -249,7 +249,7 @@ flush_outbox :: proc(c: ^Conn) -> bool {
 // The lines that came go to the handler, the clients that went are forgotten. (The loop thread.)
 @(private)
 on_input :: proc(_: rawptr) {
-	if !srv.running { return }
+	if !srv.running do return
 	// This task draws nothing by itself (it is posted for a request, and again for a client that went: a `wren ctl` call is both):
 	// the handler asks for the frames a request needs, so that a request that only reads leaves a resting browser at rest
 	host.quiet_note(srv.loop)
@@ -264,10 +264,10 @@ on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&srv.mu)
-		if line == nil { break }
+		if line == nil do break
 		srv.handler(srv.user, id, line)
 		memory.free_slice(line, base.process_allocator())
-		if !srv.running { return } // (the handler stopped the channel)
+		if !srv.running do return // (the handler stopped the channel)
 	}
 
 	for {
@@ -279,7 +279,7 @@ on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&srv.mu)
-		if gone == nil { break }
+		if gone == nil do break
 		id := gone.id
 		conn_free(gone)
 		if srv.on_close != nil { srv.on_close(srv.user, id) }

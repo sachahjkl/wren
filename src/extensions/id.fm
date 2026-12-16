@@ -8,7 +8,6 @@ sha2 :: #import "std:crypto/sha256"
 base64 :: #import "std:encoding/base"
 #import "std:strings"
 #import "std:memory"
-#import "std:os"
 
 ID_LEN :: 32
 
@@ -18,7 +17,7 @@ id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) ->
 	c = sha2.init()
 	sha2.update(&c, data)
 	digest: [sha2.DIGEST_SIZE]byte
-	_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
+	_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest, _digest_0)
 	out := (memory.make_slice(byte, int(ID_LEN), allocator) or_else nil)
 
 	for i in 0..<ID_LEN / 2 {
@@ -33,7 +32,7 @@ id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) ->
 id_from_key :: proc(key: string, allocator: Allocator = context.allocator) -> (string, bool) {
 	trimmed  := strings.trim_space(key)
 	der, err := base64.base64_decode(trimmed, true, context.temp_allocator)
-	if err != .None || len(der) == 0 { return "", false }
+	if err != .None || len(der) == 0 do return "", false
 	return id_from_bytes(der, allocator), true
 }
 
@@ -44,9 +43,9 @@ id_from_path :: proc(abs_path: string, allocator: Allocator = context.allocator)
 
 // Whether `s` has the form of an id (32 letters 'a' to 'p'): a URL host is checked against this before any lookup.
 id_valid :: proc(s: string) -> bool {
-	if len(s) != ID_LEN { return false }
+	if len(s) != ID_LEN do return false
 
-	for c in transmute([]byte) s { if c < 'a' || c > 'p' { return false } }
+	for c in transmute([]byte) s { if c < 'a' || c > 'p' do return false }
 
 	return true
 }

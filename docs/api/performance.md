@@ -58,7 +58,7 @@ performance.now()
 
 Odin: `performance.now`.
 
-Host: `Performance_now :: proc(c: ^Call) -> f64`
+Host: `api_host_performance_now :: proc(c: ^Call) -> f64`
 
 ### `Performance_timeOrigin`
 
@@ -70,7 +70,7 @@ performance.timeOrigin (ms since the Unix epoch).
 
 Odin: `performance.timeOrigin`.
 
-Host: `Performance_timeOrigin :: proc(c: ^Call) -> f64`
+Host: `api_host_performance_time_origin :: proc(c: ^Call) -> f64`
 
 ### `Performance_mark`
 
@@ -84,7 +84,7 @@ Odin: `performance.mark`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Performance_mark :: proc(c: ^Call, name: string, start_time: f64) -> Api_Error`
+Host: `api_host_performance_mark :: proc(c: ^Call, name: string, start_time: f64) -> Api_Error`
 
 ### `Performance_measure`
 
@@ -99,7 +99,7 @@ Odin: `performance.measure`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Performance_measure :: proc(c: ^Call, name: string, start_mark: string, end_mark: string) -> Api_Error`
+Host: `api_host_performance_measure :: proc(c: ^Call, name: string, start_mark: string, end_mark: string) -> Api_Error`
 
 ### `Performance_measureTimes`
 
@@ -113,7 +113,7 @@ Odin: `performance.measureTimes`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Performance_measureTimes :: proc(c: ^Call, name: string, start: f64, end: f64) -> Api_Error`
+Host: `api_host_performance_measure_times :: proc(c: ^Call, name: string, start: f64, end: f64) -> Api_Error`
 
 ### `Performance_entryCount`
 
@@ -125,7 +125,7 @@ How many entries match `name` ("" = any) and `entry_type`.
 
 Odin: `performance.entryCount`.
 
-Host: `Performance_entryCount :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType) -> i32`
+Host: `api_host_performance_entry_count :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType) -> i32`
 
 ### `Performance_entryStartTime`
 
@@ -137,7 +137,7 @@ startTime of the index-th matching entry (NaN when none).
 
 Odin: `performance.entryStartTime`.
 
-Host: `Performance_entryStartTime :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> f64`
+Host: `api_host_performance_entry_start_time :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> f64`
 
 ### `Performance_entryDuration`
 
@@ -149,7 +149,7 @@ duration of the index-th matching entry (NaN when none).
 
 Odin: `performance.entryDuration`.
 
-Host: `Performance_entryDuration :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> f64`
+Host: `api_host_performance_entry_duration :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> f64`
 
 ### `Performance_entryName`
 
@@ -163,7 +163,7 @@ Odin: `performance.entryName`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Performance_entryName :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (string, Api_Error)`
+Host: `api_host_performance_entry_name :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (string, Api_Error)`
 
 ### `Performance_entryType`
 
@@ -177,7 +177,7 @@ Odin: `performance.entryType`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Performance_entryType :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (Api_PerformanceEntryType, Api_Error)`
+Host: `api_host_performance_entry_type :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (Api_PerformanceEntryType, Api_Error)`
 
 ### `Performance_clearMarks`
 
@@ -189,7 +189,7 @@ performance.clearMarks(name): "" clears all.
 
 Odin: `performance.clearMarks`.
 
-Host: `Performance_clearMarks :: proc(c: ^Call, name: string)`
+Host: `api_host_performance_clear_marks :: proc(c: ^Call, name: string)`
 
 ### `Performance_clearMeasures`
 
@@ -201,7 +201,7 @@ performance.clearMeasures(name): "" clears all.
 
 Odin: `performance.clearMeasures`.
 
-Host: `Performance_clearMeasures :: proc(c: ^Call, name: string)`
+Host: `api_host_performance_clear_measures :: proc(c: ^Call, name: string)`
 
 ### `Performance_timeline`
 
@@ -216,7 +216,7 @@ entries (performance.resource_timing_entries...).
 
 Odin: `performance.timeline`.
 
-Host: `Performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, from_seq: u64) -> string`
+Host: `api_host_performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, from_seq: u64) -> string`
 
 ### `Performance_timelineNextSeq`
 
@@ -228,7 +228,7 @@ The sequence number the next entry of this kind will have.
 
 Odin: `performance.timelineNextSeq`.
 
-Host: `Performance_timelineNextSeq :: proc(c: ^Call, entry_type: Api_PerformanceEntryType) -> u64`
+Host: `api_host_performance_timeline_next_seq :: proc(c: ^Call, entry_type: Api_PerformanceEntryType) -> u64`
 
 ### `Performance_timelineNode`
 
@@ -244,7 +244,7 @@ Performance_timeline; only live node handles come from here (a handle cannot be 
 
 Odin: `performance.timelineNode`.
 
-Host: `Performance_timelineNode :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, seq: u64, index: u32) -> u64`
+Host: `api_host_performance_timeline_node :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, seq: u64, index: u32) -> u64`
 
 ### `Performance_timelineInterest`
 
@@ -256,7 +256,7 @@ The kinds (bits 1 << PerformanceEntryType) a PerformanceObserver wants to hear o
 
 Odin: `performance.timelineInterest`.
 
-Host: `Performance_timelineInterest :: proc(c: ^Call, kinds: u32)`
+Host: `api_host_performance_timeline_interest :: proc(c: ^Call, kinds: u32)`
 
 ### `Performance_onTimeline`
 
@@ -268,7 +268,7 @@ Where the browser announces new entries of the kinds of Performance_timelineInte
 
 Odin: `performance.onTimeline`.
 
-Host: `Performance_onTimeline :: proc(c: ^Call, callback: u32, user: i32)`
+Host: `api_host_performance_on_timeline :: proc(c: ^Call, callback: u32, user: i32)`
 
 ### `Performance_setResourceTimingBufferSize`
 
@@ -280,7 +280,7 @@ performance.setResourceTimingBufferSize(n) / performance.clearResourceTimings().
 
 Odin: `performance.setResourceTimingBufferSize`.
 
-Host: `Performance_setResourceTimingBufferSize :: proc(c: ^Call, entries: u32)`
+Host: `api_host_performance_set_resource_timing_buffer_size :: proc(c: ^Call, entries: u32)`
 
 ### `Performance_clearResourceTimings`
 
@@ -290,7 +290,7 @@ void Performance_clearResourceTimings()
 
 Odin: `performance.clearResourceTimings`.
 
-Host: `Performance_clearResourceTimings :: proc(c: ^Call)`
+Host: `api_host_performance_clear_resource_timings :: proc(c: ^Call)`
 
 ### `Performance_timingOf`
 
@@ -305,5 +305,5 @@ document's own fetch are not measured: they are all the time origin.
 
 Odin: `performance.timingOf`.
 
-Host: `Performance_timingOf :: proc(c: ^Call, which: i32) -> f64`
+Host: `api_host_performance_timing_of :: proc(c: ^Call, which: i32) -> f64`
 

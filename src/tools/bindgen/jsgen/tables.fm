@@ -70,16 +70,16 @@ SVG_ELEMENTS := [63][2]string {
 }
 
 // Node types (DOM "node type") and the interface of their wrapper.
-NODE_INTERFACES := [18]string {
+NODE_INTERFACES := [
 	"Node", "Element", "HTMLElement", "HTMLUnknownElement", "SVGElement", "MathMLElement", "Text", "Comment", "CDATASection",
 	"ProcessingInstruction", "Document", "HTMLDocument", "XMLDocument", "DocumentType", "DocumentFragment", "ShadowRoot", "Attr",
 	"CharacterData",
-}
+]
 
 // Interfaces present whatever is implemented of them: the global objects and what the engine needs to exist.
-ALWAYS := [10]string {
+ALWAYS := [
 	"Window", "WorkerGlobalScope", "DedicatedWorkerGlobalScope", "EventTarget", "Event", "DOMException", "console",
 	"NodeFilter", // a callback interface of constants only: nothing to implement, scripts use NodeFilter.SHOW_*
 	"MediaSourceHandle", // an opaque transferable object without members (MSE in a worker: src/page/mse_worker.odin)
 	"XMLHttpRequestUpload", // no member of its own: what it does is its parent's, the object xhr.upload (web_xhr.odin)
-}
+]

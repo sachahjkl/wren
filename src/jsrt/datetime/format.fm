@@ -55,9 +55,7 @@ format_date :: proc(buf: []u8, fields: Fields, fmt: Format, part: Part) -> int {
 		}
 
 		i := q^ - 1
-		if n == 0 {
-			return
-		}
+		if n == 0 do return
 
 		for n > 0 && i >= start {
 			buf[i] = u8(n % 10) + '0'

@@ -11,13 +11,12 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The key of a channel: the realm's storage key (its origin, partitioned by the top-level site in a third-party frame
 // and its workers; an opaque origin has a channel of its own) and the name.
 @(private)
 broadcast_key :: proc(p: ^Page, name: string) -> string {
-	if p.env.origin.opaque { return "" }
+	if p.env.origin.opaque do return ""
 	key := realm_storage_key(p)
 	if key == "" { key = url.origin_serialize(p.env.origin, context.temp_allocator) }
 	return (strings.concatenate([]string {key, "\x00", name}, context.allocator) or_else "")
@@ -25,10 +24,10 @@ broadcast_key :: proc(p: ^Page, name: string) -> string {
 
 // new BroadcastChannel(name): an end of the router owned by the calling realm (0: an opaque origin, which can talk to
 // nobody: the object exists and sends nowhere).
-Broadcast_open :: proc(c: ^Call, name: string) -> u64 {
+api_host_broadcast_open :: proc(c: ^Call, name: string) -> u64 {
 	p   := c.page
 	key := broadcast_key(p, name)
-	if key == "" { return 0 }
+	if key == "" do return 0
 	if p.worker == nil { frames_of(p) } // (its cleanup closes the ends the document owns)
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
@@ -45,13 +44,13 @@ Broadcast_open :: proc(c: ^Call, name: string) -> u64 {
 BROADCAST_TAG :: u64(1) << 62
 
 // channel.postMessage(message): to every other open BroadcastChannel of the same origin and name, in every realm.
-Broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error {
+api_host_broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error {
 	max_bytes := c.page.settings.frames.max_message_bytes
 	if max_bytes > 0 && len(data) > max_bytes { return fail(c, .Data_Clone, "DataCloneError: the message is larger than frames.max_message_bytes") }
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	e, ok := collections.map_get(&the_pages.router.ends, end)
-	if !ok || e.channel == "" || !port_owned_by(e, c.page) { return .None }
+	if !ok || e.channel == "" || !port_owned_by(e, c.page) do return .None
 
 	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; id := _me0.key; other := _me0.value;
 		if id == end || other.channel != e.channel || (other.page == 0 && other.link == nil) { continue }

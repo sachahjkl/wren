@@ -8,7 +8,7 @@
 #import "std:collections"
 #import "std:memory"
 
-BlobURL_register :: proc(c: ^Call, url: string, type: string, data: []u8) {
+api_host_blob_url_register :: proc(c: ^Call, url: string, type: string, data: []u8) {
 	p := c.page
 	fetch.blob_url_register(url, type, data, p.env.origin)
 	if p.blob_urls == nil {
@@ -25,7 +25,7 @@ BlobURL_register :: proc(c: ^Call, url: string, type: string, data: []u8) {
 	collections.array_append(p.blob_urls, (strings.clone(url, context.allocator) or_else ""))
 }
 
-BlobURL_revoke :: proc(c: ^Call, url: string) {
+api_host_blob_url_revoke :: proc(c: ^Call, url: string) {
 	fetch.blob_url_revoke(url)
 	if list := c.page.blob_urls; list != nil {
 		for u, i in collections.array_to_slice(list) {

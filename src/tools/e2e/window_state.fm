@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 
 @(private = "file") WINDOW_STATE_PAGE :: `<!doctype html><body style="margin:0"><div style="height:3000px"><button id=b style="position:fixed;left:20px;top:20px;width:120px;height:40px">full</button><div id=v style="position:absolute;left:0;top:200px;width:300px;height:150px;background:#08f"></div></div><script>b.onclick=()=>v.requestFullscreen().then(()=>document.title="fs on",()=>document.title="fs refused");document.onfullscreenchange=()=>{if(!document.fullscreenElement)document.title="fs off"}</script>`
-@(private = "file") WINDOW_STATE_SIZE :: [2]int {1000, 700}
+@(private = "file") WINDOW_STATE_SIZE :: [1000, 700]
 @(private = "file") WINDOW_STATE_DPI :: 96
 @(private = "file") SCROLLED_TO :: 120
 @(private = "file") FS_STATE :: `document.title + "|" + (document.fullscreenElement ? document.fullscreenElement.id : "none")`
@@ -55,7 +55,7 @@ caret_blinks_only_in_front :: proc(t: ^testing.T, s: ^e2e.Session, front, back: 
 			st := e2e.stats(s)
 			return st.caret_blinking && st.front_window
 		}, "the window in front to start its caret")
-	w := Caret_Watch {front = front, back = back}
+	w := Caret_Watch {.front, .back}
 	e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Caret_Watch) -> bool {
 			f, b: e2e.Stats
 			; {e2e.in_window(s, w.front); f = e2e.stats(s)}
@@ -75,7 +75,7 @@ window_state_end_to_end :: proc(t: ^testing.T) {
 	// (a page of a file: a typed data: address is not a document that may ask for full screen here)
 	page    := e2e.file_page(dir, "page.html", WINDOW_STATE_PAGE)
 	profile := e2e.temp_profile(t)
-	s       := e2e.start(t, {size = WINDOW_STATE_SIZE, dpi = WINDOW_STATE_DPI, profile = profile, url = page, prefs = {CARET_BLINK_PREF}})
+	s       := e2e.start(t, {size = WINDOW_STATE_SIZE, dpi = WINDOW_STATE_DPI, .profile, url = page, prefs = {CARET_BLINK_PREF}})
 	e2e.eval(s, fmt.temp("scrollTo(0, {}); 'ok'", SCROLLED_TO))
 	e2e.click(s, "#b")
 	// (the change's events wait for the page laid out at the new size)

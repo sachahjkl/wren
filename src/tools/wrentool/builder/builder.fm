@@ -73,7 +73,7 @@ Options :: struct {
 }
 
 options_from_env :: proc(variant: Variant) -> Options {
-	o        := Options {variant = variant}
+	o        := Options {.variant}
 	o.toolkit = env("WREN_TOOLKIT")
 	o.dwrite  = env("WREN_TEXT") == "dwrite"
 	o.tracy   = env("WREN_TRACY") == "1"
@@ -97,7 +97,7 @@ run :: proc(args: []string) -> int {
 	}
 
 	for spec, v in VARIANTS {
-		if spec.name != what { continue }
+		if spec.name != what do continue
 		if len(args) > 1 { _ = os.write_standard_error(fmt.to_string("wrentool build {} takes no more arguments (the environment says the rest: wrentool build help)\n", what)); return EXIT_USAGE }
 		return browser(options_from_env(v)) ?0: 1
 	}
@@ -138,13 +138,13 @@ program_of :: proc(o: Options) -> string {
 dependencies :: proc(o: Options) -> bool {
 	// (Linux: the text backend is built into Wren's Rust library; AccessKit is Windows-only)
 	features := target.OS == .Windows ?"": deps.LINUX_DEFAULT_FEATURES
-	return deps.all({profile = VARIANTS[o.variant].native_release ?"release": "quick", features = features, tracy = o.tracy, log = o.log})
+	return deps.all({profile = VARIANTS[o.variant].native_release ?"release": "quick", .features, tracy = o.tracy, log = o.log})
 }
 
 // What a build and the tests need: the dependencies, and the JavaScript engine's image (its pre-initialization runs Wasm on the
 // calling thread: on Linux the stack limit is raised for it, as /STACK does on Windows).
 all_dependencies :: proc(o: Options) -> bool {
-	if !dependencies(o) { return false }
+	if !dependencies(o) do return false
 	tooling.raise_stack()
 	return tooling.build_js_engine({odin_flags = o.js_odin_flags, log = o.log}) || say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)")
 }
@@ -159,14 +159,14 @@ browser :: proc(o: Options) -> bool {
 
 	// 2. Dependencies: Wasmtime (C API), Lexbor (+ the C shims of src/shim), Noto Color Emoji (compiled into the exe), the one Rust library of native/ (image decoders, WOFF2,
 	// the network stack, the toolkit's text backend and accessibility adapter): package deps, each pinned and stamped
-	if !dependencies(o) { return false }
+	if !dependencies(o) do return false
 
 	// 3. Generated code: the web API from its description (api/*.widl: host bindings, guest SDK, docs, conformance tests; only what changed), the JavaScript engine (build/js/wren_js.wasm, embedded in
 	// wren), the console launcher (build/wren.com, embedded in wren.exe)
-	if !bindgen(o) { return false }
+	if !bindgen(o) do return false
 	tooling.raise_stack()
 	if !tooling.build_js_engine({ odin_flags = o.js_odin_flags, log = o.log, odin_opt = spec.js_opt, out = spec.js_dir != "" ?fmt.temp("build/{}", spec.js_dir): "" }) { return say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)") }
-	#if target.OS == .Windows { if !launcher(o.log) { return false } }
+	#if target.OS == .Windows { if !launcher(o.log) do return false }
 
 	// 4. Common defines and linker flags; on Windows compile the version resource (src/browser/wren*.rc -> build/wren*.res)
 	win_res := ""
@@ -181,10 +181,10 @@ browser :: proc(o: Options) -> bool {
 	// 5. The build
 	program := program_of(o)
 	if !tooling.formula_build_exe({
-			pkg         = "src/browser",
-			out         = program,
-			toolkit     = o.toolkit,
-			defines     = defines,
+			pkg     = "src/browser",
+			out     = program,
+			toolkit = o.toolkit,
+			.defines,
 			release     = spec.release || extra_release,
 			link_native = true,
 			link_lexbor = true,
@@ -231,10 +231,10 @@ compile_browser_res :: proc(release_channel: bool, log: string) -> (res: string,
 		abs_res, _ := os.absolute_path(res, context.temp_allocator)
 		msvc_env   := deps.msvc_environment()
 		rc_exe     := deps.msvc_tool(msvc_env, "rc.exe")
-		if tooling.run({ command = { rc_exe, "/nologo", "/fo", abs_res, rc_name }, dir = "src/browser", env = msvc_env, log = log }) == 0 && os.exists(res) {
+		if tooling.run({ command = { rc_exe, "/nologo", "/fo", abs_res, rc_name }, dir = "src/browser", env = msvc_env, .log }) == 0 && os.exists(res) {
 			return res, true
 		}
-		if tooling.run({ command = { "llvm-rc", "/FO", abs_res, rc_name }, dir = "src/browser", log = log }) == 0 && os.exists(res) {
+		if tooling.run({ command = { "llvm-rc", "/FO", abs_res, rc_name }, dir = "src/browser", .log }) == 0 && os.exists(res) {
 			return res, true
 		}
 		return "", false
@@ -306,7 +306,7 @@ source_commit :: proc() -> (commit, date: string) {
 		return fmt.temp("g{}", c), os.get_env("WREN_SOURCE_DATE", context.temp_allocator)
 	}
 	hash, code := tooling.capture({"git", "rev-parse", "--short", "HEAD"}, allocator = context.temp_allocator)
-	if code != 0 || strings.trim_space(hash) == "" { return "dev", "" }
+	if code != 0 || strings.trim_space(hash) == "" do return "dev", ""
 	commit = fmt.temp("g{}", strings.trim_space(hash))
 	if when_text, c := tooling.capture({ "git", "log", "-1", "--format=%cs" }, allocator = context.temp_allocator); c == 0 { date = strings.trim_space(when_text) }
 	if _, dirty := tooling.capture({ "git", "diff", "--quiet", "HEAD", "--" }, allocator = context.temp_allocator); dirty != 0 { commit = fmt.temp("{}+", commit) }
@@ -327,19 +327,19 @@ bindgen :: proc(o: Options) -> bool {
 launcher :: proc(log: string) -> bool {
 	fm_source :: proc(path: string) -> bool { return strings.has_suffix(path, ".fm") && !strings.has_suffix(path, "_test.fm") }
 	if built, ok := tooling.modified(LAUNCHER); ok && !tooling.any_newer(LAUNCHER_SOURCES, built, fm_source) { return true }
-	return tooling.formula_build_exe({pkg = LAUNCHER_SOURCES, out = LAUNCHER, release = true, log = log})
+	return tooling.formula_build_exe({pkg = LAUNCHER_SOURCES, out = LAUNCHER, release = true, .log})
 }
 
 // The version the sources say.
 source_version :: proc() -> string {
 	data, err := os.read_entire_file(ABOUT_FILE, context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
-		if !strings.has_prefix(line, VERSION_MARK) { continue }
+		if !strings.has_prefix(line, VERSION_MARK) do continue
 		a := strings.index_byte(line, '"')
 		b := strings.last_index_byte(line, '"')
-		if a >= 0 && b > a { return line[a + 1:b] }
+		if a >= 0 && b > a do return line[a + 1:b]
 	}
 
 	return ""
@@ -347,7 +347,7 @@ source_version :: proc() -> string {
 
 // The label of a build that is not the release (WREN_VERSION_LABEL), as a file's name may carry it: "-<label>", "" without one.
 version_label :: proc(label: string) -> string {
-	if label == "" { return "" }
+	if label == "" do return ""
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '-')
 
@@ -363,7 +363,7 @@ version_label :: proc(label: string) -> string {
 version_h :: proc(label: string) -> bool {
 	v     := source_version()
 	parts := (strings.split(v, ".", context.temp_allocator) or_else nil)
-	if len(parts) != 3 { return false }
+	if len(parts) != 3 do return false
 	text := fmt.temp("// Generated by wrentool build from APP_VERSION (src/browser/about.fm): do not edit.\r\n#define WREN_VER_MAJOR {}\r\n#define WREN_VER_MINOR {}\r\n#define WREN_VER_PATCH {}\r\n#define WREN_VER_STRING \"{}\"\r\n#define WREN_VER_PRODUCT \"{}{}\"\r\n\r\n", parts[0], parts[1], parts[2], v, v, version_label(label))
 	_     = os.make_directory_all("build")
 	if have, err := os.read_entire_file(VERSION_H, context.temp_allocator); err == .None && string(have) == text { return true }

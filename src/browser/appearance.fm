@@ -27,7 +27,7 @@ appearance_destroy :: proc(app: ^App) {
 
 // Any thread (the watch): the desktop's look may have changed; the UI thread reads the values again.
 appearance_post :: proc(app: ^App) {
-	if app == nil { return }
+	if app == nil do return
 	host.post(&app.loop, appearance_changed, app)
 }
 
@@ -35,6 +35,6 @@ appearance_post :: proc(app: ^App) {
 @(private)
 appearance_changed :: proc(data: rawptr) {
 	app := (^App)(data)
-	if !style.set_os_appearance(read_os_appearance()) { return }
+	if !style.set_os_appearance(read_os_appearance()) do return
 	if !shell_defer_pref(app, .Page) { page_settings_apply(app) } // derives page settings again (`system` colors) and restyles every page (auto color scheme); nothing of the network
 }

@@ -75,7 +75,7 @@ test_patterns :: proc(t: ^testing.T) {
 	testing.expect(t, !blocked(e, "https://x.org/banner/300/imgs", src, .Image))
 	testing.expect(t, blocked(e, "https://example.com/ads/foo/bar.gif", src, .Image))
 	testing.expect(t, !blocked(e, "https://other.com/?u=example.com/ads/foo.gif", src, .Image))
-	testing.expect(t, blocked(e, "http://exact.com/", src, .Document) == false) // document is not a default type
+	testing.expect(t, !blocked(e, "http://exact.com/", src, .Document)) // document is not a default type
 	testing.expect(t, blocked(e, "http://exact.com/", src, .Image))
 	testing.expect(t, !blocked(e, "http://exact.com/a", src, .Image))
 	testing.expect(t, blocked(e, "https://a.com/adframe.html", src, .Subdocument))
@@ -160,7 +160,7 @@ test_regex_engine :: proc(t: ^testing.T) {
 	for c in cases {
 		re, ok := regex_compile(c.re, false)
 		testing.expectf(t, ok, "compile {:q}", c.re)
-		if !ok { continue }
+		if !ok do continue
 		s: Regex_Scratch
 		got := regex_match(&re, &s, c.text)
 		testing.expectf(t, got == c.want, "/{}/ on {:q}: got {} want {}", c.re, c.text, got, c.want)
@@ -255,7 +255,7 @@ example.com##.x:style(display: none !important)
 
 	for id in collections.to_slice(&c.active) { collections.append(&sels, cosmetic_filter(e, id).selector) }
 
-	has :: proc(l: collections.Array(string), s: string) -> bool { for x in collections.to_slice(&l) { if x == s { return true } }; return false }
+	has :: proc(l: collections.Array(string), s: string) -> bool { for x in collections.to_slice(&l) { if x == s do return true }; return false }
 	testing.expect(t, has(sels, "#sidebar-ad"))
 	testing.expect(t, has(sels, "div.promo:has-text(Ad)"))
 	testing.expect(t, has(sels, "a[href*=\"/click?\"]"))
@@ -341,7 +341,7 @@ test_blob_roundtrip :: proc(t: ^testing.T) {
 	blob   := compile([]List_Text {{1, "a", "||ads.com^\n##.ad\n"}, {2, "b", "||trk.net^$script\n"}})
 	e, err := engine_load(blob, true, true)
 	testing.expect_value(t, err, Load_Error.None)
-	if e == nil { return }
+	if e == nil do return
 	defer engine_destroy(e)
 	testing.expect(t, blocked(e, "https://trk.net/a.js", "https://s.org/", .Script))
 	srcs := engine_sources(e, context.temp_allocator)

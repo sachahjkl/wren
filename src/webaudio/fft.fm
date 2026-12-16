@@ -9,7 +9,7 @@
 // In place. `inverse` does not divide by the length (the caller does, or wants it so).
 fft :: proc(re, im: []f64, inverse: bool = false) {
 	n := len(re)
-	if n <= 1 { return }
+	if n <= 1 do return
 	j := 0
 
 	for i in 1..<n {
@@ -93,7 +93,7 @@ fft_plan_destroy :: proc(p: ^Fft_Plan) {
 // fft, through a plan of len(re): in place, `inverse` not divided by the length.
 fft_planned :: proc "contextless" (p: ^Fft_Plan, re, im: []f64, inverse: bool = false) #no_bounds_check {
 	n := p.n
-	if n < 2 || len(re) < n || len(im) < n || len(p.rev) < n { return }
+	if n < 2 || len(re) < n || len(im) < n || len(p.rev) < n do return
 
 	for i in 0..<n {
 		j := int(p.rev[i])

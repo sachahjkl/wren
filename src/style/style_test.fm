@@ -46,7 +46,7 @@ near :: proc(a, b: f32, eps: f32 = 0.01) -> bool { return math.absolute(a - b) <
 
 @(private = "file")
 same_color :: proc(a, b: css.Color, eps: f32 = 0.01) -> bool {
-	for i in 0..<4 { if math.absolute(a[i] - b[i]) > eps { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > eps do return false }
 
 	return true
 }
@@ -878,7 +878,7 @@ imports_are_bounded :: proc(t: ^testing.T) {
 
 	for _ in 0..<20 {
 		pend := engine_take_pending_imports(e)
-		if len(pend) == 0 { break }
+		if len(pend) == 0 do break
 
 		for pi in pend {
 			loads += 1

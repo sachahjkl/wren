@@ -51,7 +51,7 @@ XHTML_ENTITIES := [248]Xhtml_Entity {
 // The character of an entity the XHTML DTDs declare (`ok` false: not one of them).
 @(private)
 xhtml_entity :: proc(name: string) -> (r: rune, ok: bool) {
-	for &e in XHTML_ENTITIES { if e.name == name { return e.code, true } }
+	for &e in XHTML_ENTITIES { if e.name == name do return e.code, true }
 
 	return 0, false
 }

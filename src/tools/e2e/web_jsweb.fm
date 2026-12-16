@@ -30,9 +30,9 @@ time :: #import "std:temporal"
 @(private = "file") STORAGE_QUOTA_BYTES :: 4000
 @(private = "file") SLOW_SCRIPT_MS :: 120_000 // a task that waits for the software rasterizer, 2000 sounds in one task: slow on a loaded machine, and the hard stop is four times the limit on scripts
 @(private = "file") IDB_QUOTA_TEST_BYTES :: 1 << 20
-@(private = "file") CUT_SECTIONS := [37]string {"abort", "blob", "canvas", "canvas_gc", "compat", "compile_large", "core", "fetch", "fetch_objects", "gc", "geometry", "history", "htmlmedia", "idb", "idb_buckets", "idb_clear", "idb_keys", "idb_pages_a", "idb_pages_b", "idb_persist", "idb_quota", "idb_worker", "media", "message", "navigator", "perf_crypto", "perf_timeline", "sockets", "storage", "storage_listener", "streams", "url", "webassembly", "webaudio", "webaudio_autoplay", "webcrypto", "xhr"}
-@(private = "file") BROKEN_PAGES := [2]string {"<!doctype html><script>}{</script>", "<!doctype html><script>throw new Error(\"on purpose\")</script>"}
-@(private = "file") CUT_AFTER_TURNS := [4]int {0, 1, 10, 100} // turns of the loop before a page is closed: a count, so the cut is the same on any machine
+@(private = "file") CUT_SECTIONS := ["abort", "blob", "canvas", "canvas_gc", "compat", "compile_large", "core", "fetch", "fetch_objects", "gc", "geometry", "history", "htmlmedia", "idb", "idb_buckets", "idb_clear", "idb_keys", "idb_pages_a", "idb_pages_b", "idb_persist", "idb_quota", "idb_worker", "media", "message", "navigator", "perf_crypto", "perf_timeline", "sockets", "storage", "storage_listener", "streams", "url", "webassembly", "webaudio", "webaudio_autoplay", "webcrypto", "xhr"]
+@(private = "file") BROKEN_PAGES := ["<!doctype html><script>}{</script>", "<!doctype html><script>throw new Error(\"on purpose\")</script>"]
+@(private = "file") CUT_AFTER_TURNS := [0, 1, 10, 100] // turns of the loop before a page is closed: a count, so the cut is the same on any machine
 @(private = "file") OTHER_PROGRAM_TEST :: "webapi_closing_and_restart" // (a test of a few milliseconds that empties a profile first)
 @(private = "file") GC_MAX_HOST_OBJECTS :: 100
 @(private = "file") CANVAS_BYTES_BEFORE_MIN :: 100_000_000
@@ -52,7 +52,7 @@ time :: #import "std:temporal"
 Action :: proc(pr: ^Probe) -> string
 
 @(private = "file")
-navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
+navigate_hook :: proc(_: rawptr, _: ^page.Page, req: page.Navigate_Request) {
 	collections.append(&navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url))
 }
 
@@ -366,7 +366,7 @@ sections_cut_short :: proc(t: ^testing.T, turns: int) {
 	abandon :: proc(pr: ^Probe, turns: int) {
 		// (a turn ends on what the loop is given to run, or after LOOP_LOOK_MS with nothing)
 		for _ in 0..<turns {
-			if pr.section.finished { break }
+			if pr.section.finished do break
 			host.loop_wait(&world.loop, LOOP_LOOK_MS)
 		}
 
@@ -484,7 +484,7 @@ jsweb_storage_event :: proc(t: ^testing.T) {
 
 @(private = "file")
 navigation_was_asked :: proc(wanted: string) -> bool {
-	for n in collections.to_slice(&navigations) { if strings.has_prefix(n, wanted) { return true } }
+	for n in collections.to_slice(&navigations) { if strings.has_prefix(n, wanted) do return true }
 
 	return false
 }

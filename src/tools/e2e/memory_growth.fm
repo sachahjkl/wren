@@ -8,10 +8,9 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:base"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") PAGE :: "/site/memory-growth.html"
-@(private = "file") SIZE :: [2]int {800, 600}
+@(private = "file") SIZE :: [800, 600]
 @(private = "file") MB :: 1 << 20
 
 // What ?heap= keeps alive in a page, and what the back/forward cache may hold of such pages: two of them, not the five it had when a realm counted for its nodes alone.

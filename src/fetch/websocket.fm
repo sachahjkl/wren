@@ -23,7 +23,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Socket_Event_Kind :: enum u8 {
 	Open, // `protocol`, `extensions` negotiated
@@ -69,7 +68,7 @@ Socket_Desc :: struct {
 // Parses `input` against `base_url` (nil: absolute only), mapping http(s) to ws(s). ok = false is a SyntaxError.
 websocket_parse_url :: proc(input: string, base_url: ^url.URL, allocator: Allocator = context.allocator) -> (u: url.URL, ok: bool) {
 	parsed, pok := url.parse(input, base_url, context.temp_allocator)
-	if !pok { return {}, false }
+	if !pok do return {}, false
 	href := parsed.href
 	switch parsed.scheme {
 	case "ws", "wss":
@@ -77,16 +76,16 @@ websocket_parse_url :: proc(input: string, base_url: ^url.URL, allocator: Alloca
 	case "https": href = (strings.concatenate([]string {"wss", href[len("https"):]}, context.temp_allocator) or_else "")
 	case: return {}, false
 	}
-	if parsed.has_fragment { return {}, false }
+	if parsed.has_fragment do return {}, false
 	return url.parse_absolute(href, allocator)
 }
 
 // Each protocol must be a token (RFC 6455 §4.1 / RFC 7230) and appear once (case-sensitive).
 websocket_protocols_valid :: proc(list: []string) -> bool {
 	for p, i in list {
-		if !http.is_token(p) { return false }
+		if !http.is_token(p) do return false
 
-		for q in list[:i] { if q == p { return false } }
+		for q in list[:i] { if q == p do return false }
 	}
 
 	return true
@@ -94,7 +93,7 @@ websocket_protocols_valid :: proc(list: []string) -> bool {
 
 // The guest passes its protocol list as one comma-separated string (tokens cannot contain commas). "" = none.
 websocket_split_protocols :: proc(s: string, allocator: Allocator = context.temp_allocator) -> []string {
-	if s == "" { return nil }
+	if s == "" do return nil
 	return (strings.split(s, ",", allocator) or_else nil)
 }
 
@@ -104,7 +103,7 @@ Close_Check :: enum u8 { Ok, Invalid_Access, Syntax }
 // (SyntaxError).
 websocket_close_check :: proc(code: int, has_code: bool, reason: string) -> Close_Check {
 	if has_code && code != 1000 && !(code >= 3000 && code <= 4999) { return .Invalid_Access }
-	if len(reason) > net.WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON { return .Syntax }
+	if len(reason) > net.WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON do return .Syntax
 	return .Ok
 }
 
@@ -268,7 +267,7 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 
 @(private)
 ws_ctx_of :: proc(l: ^Loader, sock: base.Handle) -> ^Ws_Ctx {
-	if (l.ws_ctx.entries == nil) { return nil }
+	if (l.ws_ctx.entries == nil) do return nil
 	return (collections.get(&l.ws_ctx, sock) or_else {})
 }
 
@@ -283,11 +282,11 @@ websocket_send :: proc(l: ^Loader, sock: base.Handle, data: []byte, binary: bool
 		due := max(net.link_schedule(ctx.link, now, len(data), true) + f64(ctx.link.latency_ms), ctx.last_out)
 		if due > now + 0.5 || ctx.queue.count > 0 {
 			ctx.last_out = due
-			ws_hold(ctx, Ws_Delayed {out = true, due = due, ev = Socket_Event {kind = .Message, data = slice_clone(data), binary = binary}})
+			ws_hold(ctx, Ws_Delayed {out = true, .due, ev = Socket_Event {kind = .Message, data = slice_clone(data), .binary}})
 			return true
 		}
 	}
-	if ctx != nil { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Frame, data = data, binary = binary, outgoing = true }) }
+	if ctx != nil { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Frame, .data, .binary, outgoing = true }) }
 	return net.websocket_send(l.net, sock, data, binary)
 }
 
@@ -295,7 +294,7 @@ websocket_close :: proc(l: ^Loader, sock: base.Handle, code: u16, reason: string
 	ctx := ws_ctx_of(l, sock)
 	if ctx != nil && ctx.link != nil && ctx.last_out > ws_now(l) {
 		// after the messages still on their way up
-		ws_hold(ctx, Ws_Delayed {out = true, due = ctx.last_out, ev = Socket_Event {kind = .Closing, code = code, reason = (strings.clone(reason, context.allocator) or_else "")}})
+		ws_hold(ctx, Ws_Delayed {out = true, due = ctx.last_out, ev = Socket_Event {kind = .Closing, .code, reason = (strings.clone(reason, context.allocator) or_else "")}})
 		return true
 	}
 	if ctx != nil { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", code, reason) }) }
@@ -312,7 +311,7 @@ websocket_buffered :: proc(l: ^Loader, sock: base.Handle) -> int {
 
 @(private)
 slice_clone :: proc(b: []byte) -> []byte {
-	if len(b) == 0 { return nil }
+	if len(b) == 0 do return nil
 	out := (memory.make_slice(byte, len(b), context.allocator) or_else nil)
 	copy(out, b)
 	return out
@@ -338,7 +337,7 @@ ws_hold :: proc(ctx: ^Ws_Ctx, d: Ws_Delayed) {
 @(private)
 ws_arm :: proc(ctx: ^Ws_Ctx) {
 	if ctx.timer != base.NIL_HANDLE { host.clear_timer(ctx.loader.loop, ctx.timer); ctx.timer = base.NIL_HANDLE }
-	if ctx.queue.count == 0 { return }
+	if ctx.queue.count == 0 do return
 	ctx.timer = host.set_timer(ctx.loader.loop, max(ctx.queue.data[0].due - ws_now(ctx.loader), 0), 0, ws_fire, ctx)
 }
 
@@ -347,7 +346,7 @@ ws_arm :: proc(ctx: ^Ws_Ctx) {
 ws_fire :: proc(data: rawptr) {
 	ctx      := (^Ws_Ctx)(data)
 	ctx.timer = base.NIL_HANDLE
-	if ctx.queue.count == 0 { return }
+	if ctx.queue.count == 0 do return
 	d := ctx.queue.data[0]
 	collections.ordered_remove(&ctx.queue, 0)
 	l, sock := ctx.loader, ctx.sock
@@ -448,8 +447,8 @@ ws_net_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 			return
 		}
 		protocol := (strings.clone(v.protocol, context.temp_allocator) or_else "")
-		if !net.websocket_accept(l.net, sock) { return } // a Failed event follows
-		out := Socket_Event {kind = .Open, protocol = protocol}
+		if !net.websocket_accept(l.net, sock) do return // a Failed event follows
+		out := Socket_Event {kind = .Open, .protocol}
 		ctx_incoming(ctx, sock, &out)
 	case .Message:
 		out := Socket_Event {kind = .Message, data = ev.data, binary = ev.binary}
@@ -484,7 +483,7 @@ ctx_incoming :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 		due = max(due, ctx.last_in)
 		if due > now + 0.5 || ctx.queue.count > 0 {
 			ctx.last_in = due
-			d := Ws_Delayed {due = due, ev = ev^}
+			d := Ws_Delayed {.due, ev = ev^}
 			d.ev.data, d.ev.protocol, d.ev.reason, d.ev.detail, d.ev.extensions = slice_clone(ev.data), (strings.clone(ev.protocol, context.allocator) or_else ""), (strings.clone(ev.reason, context.allocator) or_else ""), (strings.clone(ev.detail, context.allocator) or_else ""), (strings.clone(ev.extensions, context.allocator) or_else "")
 			ws_hold(ctx, d)
 			return

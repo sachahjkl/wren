@@ -266,7 +266,7 @@ Vault_Shell_Fake :: struct {
 vault_shell_script: ^Vault_Shell_Script
 
 @(private = "file")
-vault_shell_fake_spawn :: proc(v: ^vault.Vault, path: string) -> ^vault.Transport {
+vault_shell_fake_spawn :: proc(v: ^vault.Vault, _: string) -> ^vault.Transport {
 	f := (memory.new(Vault_Shell_Fake, base.process_allocator()) or_else nil)
 	f.send, f.close, f.destroy = vault_shell_fake_send, vault_shell_fake_close, vault_shell_fake_destroy
 	f.vault, f.loop, f.script  = v, v.loop, vault_shell_script
@@ -277,10 +277,10 @@ vault_shell_fake_spawn :: proc(v: ^vault.Vault, path: string) -> ^vault.Transpor
 vault_shell_fake_send :: proc(t: ^vault.Transport, frame: []u8) {
 	f := (^Vault_Shell_Fake)(t)
 	defer vault.frame_free(frame)
-	if f.dead { return }
+	if f.dead do return
 	v, err := json.parse(frame[vault.FRAME_HEAD:], {}, base.process_allocator())
 	defer vault.json_wipe(&v)
-	if err.kind != .None { return }
+	if err.kind != .None do return
 	o      := v.(json.Object)
 	id     := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	op     := string((json.object_get(&o, "op") or_else nil).(json.String))
@@ -431,16 +431,16 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 				{name = "first@example.com", display_name = "First"},
 				{name = "second@example.com", display_name = "Second"},
 			}
-			j.index, j.ok = webauthn.choose_ask(&j.token, "vault.bitwarden.com", accounts[:])
+			j.index, j.ok = webauthn.choose_ask(&j.token, "vault.bitwarden.com", accounts)
 		}, &job, name = "test-webauthn-wake")
 	testing.expect(t, th != nil, "worker thread started")
-	if th == nil { return }
+	if th == nil do return
 
 	deadline := time.monotonic_advance(time.monotonic_now(), 5 * time.Second)
 
 	for active_window(app).frames_requested == 0 {
 		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
-		if left <= 0 { break }
+		if left <= 0 do break
 		host.loop_wait(&app.loop, left)
 	}
 
@@ -491,12 +491,12 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 
 	c1  := webauthn.ceremony_make(.Get)
 	op1 := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
-	op1^ = {app = app, c = c1}
+	op1^ = {.app, c = c1}
 	app.vault.passkey_op = op1
 	op1.thread = host.thread_start(proc(data: rawptr) {
 			op       := (^Vault_Passkey_Op)(data)
 			accounts := [2]webauthn.Choose_Account {{name = "a@example.com"}, {name = "b@example.com"}}
-			_, _      = webauthn.choose_ask(&op.c.cancel, "vault.bitwarden.com", accounts[:])
+			_, _      = webauthn.choose_ask(&op.c.cancel, "vault.bitwarden.com", accounts)
 			op.done.store(true, .Release)
 		}, op1, name = "test-vault-dismiss")
 	testing.expect(t, gate_wait(prompt_open), "prompt opened")
@@ -514,7 +514,7 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 
 	c2  := webauthn.ceremony_make(.Get)
 	op2 := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
-	op2^ = {app = app, c = c2}
+	op2^ = {.app, c = c2}
 	app.vault.passkey_op = op2
 	// Keep the ceremony's cancel unused and wait on stuck.release to simulate an unresponsive authenticator.
 	Stuck_Arg :: struct { op: ^Vault_Passkey_Op, s: ^Stuck }

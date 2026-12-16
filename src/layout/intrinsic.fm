@@ -7,7 +7,6 @@
 #import "wb:dom"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Intrinsic sizes (CSS Sizing 3 §5): min-content and max-content border-box widths. Percentages resolve against zero
 // here, as the specification allows for cyclic percentages. Results are cached per box for the pass.
@@ -40,7 +39,7 @@ intrinsic_clamp :: proc(c: ^Ctx, b: ^Box, w, pb: f32) -> f32 {
 intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 	if c.pre != nil { pre_wait_box(c, bi) } // (its inline boxes' edges are resolved while measuring)
 	b := &c.l.boxes.data[bi]
-	if .Intr_Ok in b.state { return c.l.cache.data[bi].intr }
+	if .Intr_Ok in b.state do return c.l.cache.data[bi].intr
 	res := intrinsic_compute(c, bi, false)
 	c.l.cache.data[bi].intr   = res
 	c.l.boxes.data[bi].state += {.Intr_Ok}
@@ -52,7 +51,7 @@ intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 intrinsic_content_min :: proc(c: ^Ctx, bi: i32) -> f32 {
 	if c.pre != nil { pre_wait_box(c, bi) }
 	b := &c.l.boxes.data[bi]
-	if b.cs.width.kind != .Px { return intrinsic(c, bi)[0] }
+	if b.cs.width.kind != .Px do return intrinsic(c, bi)[0]
 	return intrinsic_compute(c, bi, true)[0]
 }
 
@@ -67,7 +66,7 @@ compressible_replaced :: proc(cs: ^style.Computed) -> bool {
 @(private)
 intrinsic_compute :: proc(c: ^Ctx, bi: i32, ignore_width: bool) -> [2]f32 {
 	b := &c.l.boxes.data[bi]
-	if !stack_ok(c) { return {} }
+	if !stack_ok(c) do return {}
 	cs := b.cs
 	pb := intrinsic_pb(c, b)
 	res: [2]f32
@@ -79,7 +78,6 @@ intrinsic_compute :: proc(c: ^Ctx, bi: i32, ignore_width: bool) -> [2]f32 {
 		if b.kind == .Replaced && compressible_replaced(cs) { res[0] = min(pb, w) }
 	} else if .Frame_Root in b.fx && c.frame_intr != bi && frame_orthogonal(c.l, bi) {
 		res = frame_intrinsic(c, bi)
-		b   = &c.l.boxes.data[bi]
 	} else {
 		switch b.kind {
 		case .Replaced:
@@ -101,7 +99,7 @@ intrinsic_compute :: proc(c: ^Ctx, bi: i32, ignore_width: bool) -> [2]f32 {
 
 				for ch := c.l.boxes.data[bi].first; ch != NONE; ch = c.l.boxes.data[ch].next {
 					k := &c.l.boxes.data[ch]
-					if .Abs in k.flags || k.kind == .Inline { continue }
+					if .Abs in k.flags || k.kind == .Inline do continue
 					ci := intrinsic(c, ch)
 					m  := intrinsic_margins(c, ch)
 					if .Float in c.l.boxes.data[ch].flags {
@@ -154,16 +152,15 @@ intrinsic_compute :: proc(c: ^Ctx, bi: i32, ignore_width: bool) -> [2]f32 {
 
 @(private)
 attr_px :: proc(c: ^Ctx, h: base.Handle, name: string) -> (f32, bool) {
-	v, ok := dom.get_attribute(c.d, h, name)
-	if !ok { return 0, false }
+	v   := dom.get_attribute(c.d, h, name) or_return
 	t   := strings.trim_space(v)
 	end := 0
 
 	for end < len(t) && ((t[end] >= '0' && t[end] <= '9') || t[end] == '.') { end += 1 }
 
-	if end == 0 { return 0, false }
+	if end == 0 do return 0, false
 	n, nok := strconv.parse_f64(t[:end])
-	if !nok || n < 0 { return 0, false }
+	if !nok || n < 0 do return 0, false
 	return f32(min(n, f64(LAYOUT_MAX))), true // (CSS px, scaled later: still far below an f32 overflow)
 }
 
@@ -171,7 +168,7 @@ attr_px :: proc(c: ^Ctx, h: base.Handle, name: string) -> (f32, bool) {
 @(private)
 canvas_dim :: proc(c: ^Ctx, h: base.Handle, name: string, fallback: int) -> int {
 	v, ok := dom.get_attribute(c.d, h, name)
-	if !ok { return fallback }
+	if !ok do return fallback
 	i := 0
 
 	for i < len(v) && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\f' || v[i] == '\r') { i += 1 }
@@ -181,7 +178,7 @@ canvas_dim :: proc(c: ^Ctx, h: base.Handle, name: string, fallback: int) -> int 
 
 	for i < len(v) && v[i] >= '0' && v[i] <= '9' {
 		n = n * 10 + int(v[i] - '0')
-		if n > 2147483647 { return fallback }
+		if n > 2147483647 do return fallback
 		i += 1
 	}
 
@@ -191,7 +188,7 @@ canvas_dim :: proc(c: ^Ctx, h: base.Handle, name: string, fallback: int) -> int 
 @(private)
 attr_int :: proc(c: ^Ctx, h: base.Handle, name: string, fallback: int) -> int {
 	v, ok := dom.get_attribute(c.d, h, name)
-	if !ok { return fallback }
+	if !ok do return fallback
 	n := parse_int(v, fallback)
 	return n > 0 ?n: fallback
 }
@@ -233,7 +230,7 @@ natural_size_of :: proc(c: ^Ctx, bi: i32) -> (w, h: f32, has_w, has_h, placehold
 	b      := &c.l.boxes.data[bi]
 	h_node := b.node
 	n      := dom.get(c.d, h_node)
-	if n == nil { return }
+	if n == nil do return
 	s := c.scale
 	// (only the controls read the font: an image does not make one, nor measure the width of a digit)
 	font :: proc(c: ^Ctx, bi: i32) -> i32 {
@@ -243,7 +240,7 @@ natural_size_of :: proc(c: ^Ctx, bi: i32) -> (w, h: f32, has_w, has_h, placehold
 
 	// a natural ratio without a natural size comes back as (ratio, 1) with neither dimension known (replaced_size)
 	ratio_only :: proc(c: ^Ctx, node: base.Handle) -> (f32, f32, bool, bool, bool) {
-		if c.replaced.ratio == nil { return 0, 0, false, false, false }
+		if c.replaced.ratio == nil do return 0, 0, false, false, false
 		r := c.replaced.ratio(c.replaced.user, node)
 		return r, 1, false, false, r > 0
 	}
@@ -293,13 +290,13 @@ natural_size_of :: proc(c: ^Ctx, bi: i32) -> (w, h: f32, has_w, has_h, placehold
 		for stack.count > 0 {
 			x  := (collections.pop(&stack) or_else {})
 			xn := dom.get(c.d, x)
-			if xn == nil || xn.kind != .Element { continue }
+			if xn == nil || xn.kind != .Element do continue
 			if xn.name == "optgroup" {
 				for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&stack, ch) }
 
 				continue
 			}
-			if xn.name != "option" { continue }
+			if xn.name != "option" do continue
 			label := strings.trim_space(dom.text_content(c.d, x))
 			if v, ok := dom.get_attribute(c.d, x, "label"); ok { label = v }
 			widest = max(widest, measure(c, fi, label))

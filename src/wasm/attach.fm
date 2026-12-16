@@ -44,8 +44,8 @@ attach_stats :: proc() -> Attach_Stats {
 // function `inst` called (the store is in use: no new outermost call is made). `max_functions` bounds how many one
 // instance may attach in its life, detached ones included: their code stays (0 = no bound).
 attach_function :: proc(inst: ^Instance, code: []byte, max_functions: int = 0) -> (index: u32, err: string) {
-	if inst == nil || inst.dead { return 0, "the instance is gone" }
-	if !inst.wt.has_table { return 0, "the module has no table" }
+	if inst == nil || inst.dead do return 0, "the instance is gone"
+	if !inst.wt.has_table do return 0, "the module has no table"
 	if max_functions > 0 && inst.wt.attached >= max_functions { return 0, "too many functions attached" }
 	t0 := time.monotonic_now()
 	cached, cerr := cache_acquire(code, polled = inst.wt.polled)
@@ -119,7 +119,7 @@ attach_module :: proc(inst: ^Instance, module: wt_module, nbytes: int, compile: 
 			attach_count(false, nbytes, compile, time.monotonic_since(t1))
 			return 0, fmt.temp("table full: {}", msg)
 		}
-		if prev > u64(max(u32)) { return 0, "table too large" }
+		if prev > u64(max(u32)) do return 0, "table too large"
 		index = u32(prev)
 	}
 	s.attached += 1
@@ -156,8 +156,8 @@ attach_pool: struct {
 // Queues `code` for compilation on one of `threads` background threads (started on first use). The ticket (> 0) goes
 // to attach_poll; 0 and an error when refused.
 attach_start :: proc(inst: ^Instance, code: []byte, threads: int, max_functions: int = 0) -> (ticket: i32, err: string) {
-	if inst == nil || inst.dead { return 0, "the instance is gone" }
-	if !inst.wt.has_table { return 0, "the module has no table" }
+	if inst == nil || inst.dead do return 0, "the instance is gone"
+	if !inst.wt.has_table do return 0, "the module has no table"
 	if max_functions > 0 && inst.wt.attached + inst.wt.attach_pending >= max_functions { return 0, "too many functions attached" }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&attach_pool.lock)
@@ -166,16 +166,15 @@ attach_start :: proc(inst: ^Instance, code: []byte, threads: int, max_functions:
 	for attach_pool.threads.count < max(1, threads) {
 		// (below the interface thread, level with other programs: host.Thread_Priority)
 		t := thread.create_and_start(attach_worker)
-		if t == nil { break }
+		if t == nil do break
 		collections.append(&attach_pool.threads, t)
 	}
 
-	if attach_pool.threads.count == 0 { return 0, "no compile thread" }
+	if attach_pool.threads.count == 0 do return 0, "no compile thread"
 	attach_pool.next = attach_pool.next % max(i32) + 1
 
 	for {
-		_, taken := collections.get(&attach_pool.jobs, attach_pool.next)
-		if !taken { break }
+		_ := collections.get(&attach_pool.jobs, attach_pool.next) or_break
 		attach_pool.next = attach_pool.next % max(i32) + 1
 	}
 
@@ -224,13 +223,13 @@ attach_notify :: proc(inst: ^Instance, address: u32) {
 // Drops the jobs of an instance being freed (from wt_free).
 @(private)
 attach_forget :: proc(inst: ^Instance) {
-	if inst.wt.attach_pending == 0 { return }
+	if inst.wt.attach_pending == 0 do return
 	sync.mutex_lock(&attach_pool.lock)
 	defer sync.mutex_unlock(&attach_pool.lock)
 	gone := collections.array_make(i32, 0, context.temp_allocator)
 
 	for _me0 in attach_pool.jobs.entries { if _me0.state != .Occupied do continue; t := _me0.key; job := _me0.value;
-		if job.inst != inst { continue }
+		if job.inst != inst do continue
 		if job.done {
 			attach_job_free(job)
 		} else {
@@ -263,7 +262,7 @@ attach_stop :: proc() -> bool {
 		for t in collections.to_slice(&attach_pool.threads) {
 			for !thread.is_done(t) && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { thread.sleep(time.Millisecond) }
 
-			if !thread.is_done(t) { return false }
+			if !thread.is_done(t) do return false
 		}
 	}
 
@@ -332,7 +331,7 @@ attach_worker :: proc() {
 // The function at `index` (from attach_function) is no longer used: its slot is cleared and reused by the next one.
 // Its code stays in the store until the instance dies (Wasmtime does not free an instance before its store).
 detach_function :: proc(inst: ^Instance, index: u32) {
-	if inst == nil || inst.dead { return }
+	if inst == nil || inst.dead do return
 	s := &inst.wt
 	v := wt_val {kind = WT_FUNCREF}
 	if e := wasmtime_table_set(s.ctx, &s.table, u64(index), &v); e != nil { wasmtime_error_delete(e); return }

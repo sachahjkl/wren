@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 @(private)
 fixture :: proc(name: string) -> []u8 {
 	data, err := os.read_entire_file(fmt.temp("examples/site/media/video/{}", name), context.allocator)
-	if err != .None { return nil }
+	if err != .None do return nil
 	return data
 }
 
@@ -70,7 +70,7 @@ parse_mp4 :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 	d: Mp4_Demuxer
 	mp4_init(&d, collector(c))
 	defer mp4_destroy(&d)
-	if step <= 0 { return mp4_feed(&d, data) }
+	if step <= 0 do return mp4_feed(&d, data)
 
 	for i := 0; i < len(data); i += step {
 		if err := mp4_feed(&d, data[i:min(i + step, len(data))]); err != .None { return err }
@@ -83,11 +83,11 @@ parse_mp4 :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 mp4_progressive_tracks_and_samples :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") do return
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_mp4(data, 0, &c), Parse_Error.None)
-	if !testing.expect_value(t, c.tracks.count, 2) { return }
+	if !testing.expect_value(t, c.tracks.count, 2) do return
 	v, a := c.tracks.data[0], c.tracks.data[1]
 	testing.expect_value(t, v.kind, Track_Kind.Video)
 	testing.expect_value(t, v.codec, Codec.H264)
@@ -134,7 +134,7 @@ mp4_progressive_tracks_and_samples :: proc(t: ^testing.T) {
 mp4_any_split_gives_the_same_samples :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") do return
 	whole: Collected
 	defer collected_free(&whole)
 	parse_mp4(data, 0, &whole)
@@ -171,7 +171,7 @@ mp4_moov_at_the_end :: proc(t: ^testing.T) {
 	defer collected_free(&b)
 	testing.expect_value(t, parse_mp4(data, 0, &a), Parse_Error.None)
 	testing.expect_value(t, parse_mp4(data, 4099, &b), Parse_Error.None)
-	if !testing.expect_value(t, a.samples.count, 2) { return }
+	if !testing.expect_value(t, a.samples.count, 2) do return
 	testing.expect_value(t, a.samples.data[0].count, 96)
 	testing.expect_value(t, b.samples.data[0].count, 96)
 	testing.expect_value(t, b.samples.data[1].count, a.samples.data[1].count)
@@ -181,13 +181,13 @@ mp4_moov_at_the_end :: proc(t: ^testing.T) {
 mp4_fragmented :: proc(t: ^testing.T) {
 	data := fixture("clip_frag.mp4")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip_frag.mp4 missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip_frag.mp4 missing") do return
 
 	for step in ([4]int { 0, 1, 333, 8192 }) {
 		c: Collected
 		defer collected_free(&c)
 		testing.expect_value(t, parse_mp4(data, step, &c), Parse_Error.None)
-		if !testing.expect_value(t, c.tracks.count, 2) { continue }
+		if !testing.expect_value(t, c.tracks.count, 2) do continue
 		testing.expect_value(t, c.tracks.data[0].codec, Codec.H264)
 		testing.expect_value(t, c.samples.data[0].count, 96)
 		testing.expect(t, c.samples.data[1].count > 150, "audio frames")
@@ -203,11 +203,11 @@ mp4_fragmented :: proc(t: ^testing.T) {
 mp4_audio_only :: proc(t: ^testing.T) {
 	data := fixture("tone.m4a")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "tone.m4a missing") { return }
+	if !testing.expect(t, len(data) > 0, "tone.m4a missing") do return
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_mp4(data, 0, &c), Parse_Error.None)
-	if !testing.expect_value(t, c.tracks.count, 1) { return }
+	if !testing.expect_value(t, c.tracks.count, 1) do return
 	testing.expect_value(t, c.tracks.data[0].kind, Track_Kind.Audio)
 	testing.expect(t, c.samples.data[0].count > 80, "frames")
 }
@@ -216,7 +216,7 @@ mp4_audio_only :: proc(t: ^testing.T) {
 mp4_garbage_is_an_error_not_a_crash :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") do return
 
 	// every byte of the headers flipped in turn: never a crash (the result may be an error or odd samples)
 	for i := 0; i < min(len(data), 3000); i += 1 {
@@ -244,7 +244,7 @@ box_end :: proc(d: []u8, pos: int) -> int {
 mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	src := fixture("clip_frag.mp4")
 	defer memory.free(src, context.allocator)
-	if !testing.expect(t, len(src) > 0, "clip_frag.mp4 missing") { return }
+	if !testing.expect(t, len(src) > 0, "clip_frag.mp4 missing") do return
 	// the top-level boxes: ftyp, moov
 	moov := -1
 
@@ -252,7 +252,7 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 		if string(src[p + 4:p + 8]) == "moov" { moov = p; break }
 	}
 
-	if !testing.expect(t, moov >= 0, "a moov box") { return }
+	if !testing.expect(t, moov >= 0, "a moov box") do return
 	moov_end := box_end(src, moov)
 	// moov with its mvex moved right after the mvhd, and the audio track's trex defaults: 6-byte samples of 1024 ticks
 	var_children: collections.Array([]u8)
@@ -276,7 +276,7 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	copy(mv, mvex)
 
 	for p := 8; p < len(mv); p = box_end(mv, p) {
-		if string(mv[p + 4:p + 8]) != "trex" { continue }
+		if string(mv[p + 4:p + 8]) != "trex" do continue
 		if u32(mv[p + 12]) << 24 | u32(mv[p + 13]) << 16 | u32(mv[p + 14]) << 8 | u32(mv[p + 15]) != 2 { continue }
 		mv[p + 20], mv[p + 21], mv[p + 22], mv[p + 23] = 0, 0, 0x04, 0x00 // default_sample_duration 1024
 		mv[p + 24], mv[p + 25], mv[p + 26], mv[p + 27] = 0, 0, 0, 6 // default_sample_size 6
@@ -306,9 +306,9 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_mp4(collections.to_slice(&out), 0, &c), Parse_Error.None)
-	if !testing.expect_value(t, c.tracks.count, 2) { return }
+	if !testing.expect_value(t, c.tracks.count, 2) do return
 	ai := c.tracks.data[0].kind == .Audio ?0: 1
-	if !testing.expect_value(t, c.samples.data[ai].count, 3) { return }
+	if !testing.expect_value(t, c.samples.data[ai].count, 3) do return
 
 	for s, i in collections.to_slice(&c.samples.data[ai]) {
 		testing.expect_value(t, len(s.data), 6)

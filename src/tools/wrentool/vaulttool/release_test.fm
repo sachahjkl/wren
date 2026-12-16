@@ -48,7 +48,7 @@ release_fixture :: proc(name: string) -> (r: Release_Fixture) {
 
 	for i in 0..<32 { r.seed[i] = u8(i * 7 + 1) }
 
-	pub, _   := signing.public_key_of(r.seed[:], context.temp_allocator)
+	pub, _   := signing.public_key_of(r.seed, context.temp_allocator)
 	r.product = vault_pin.PRODUCT
 	r.product.public_key = pub
 
@@ -71,7 +71,7 @@ signed_of :: proc(dir: string) -> []Signed_Manifest {
 		name  := update.manifest_name(platform, "", context.temp_allocator)
 		m, _  := os.read_entire_file(fmt.temp("{}/{}", dir, name), context.temp_allocator)
 		s, _  := os.read_entire_file(fmt.temp("{}/{}.sig", dir, name), context.temp_allocator)
-		out[i] = {platform = platform, manifest = m, signature = string(s)}
+		out[i] = {.platform, manifest = m, signature = string(s)}
 	}
 
 	return out

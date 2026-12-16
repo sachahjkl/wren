@@ -23,15 +23,15 @@ Test_Entry :: struct {
 @(private = "file")
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
-	endian.put_u16(x[:], v, .Little)
-	collections.append_slice(b, x[:])
+	endian.put_u16(x, v, .Little)
+	collections.append_slice(b, x)
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
-	endian.put_u32(x[:], v, .Little)
-	collections.append_slice(b, x[:])
+	endian.put_u32(x, v, .Little)
+	collections.append_slice(b, x)
 }
 
 @(private = "file")
@@ -309,12 +309,12 @@ test_state_survives_a_start_not_a_reload :: proc(t: ^testing.T) {
 
 	r := image_load(root, settings_default(), "en-US", "")
 	defer load_result_destroy(&r)
-	if !testing.expect(t, r.image != nil && r.image.ok) { return }
+	if !testing.expect(t, r.image != nil && r.image.ok) do return
 	id := (strings.clone(r.image.id, context.temp_allocator) or_else "")
 	r.state_text = (strings.clone("1\tlisteners\truntime.onMessage alarms.onAlarm\n", base.process_allocator()) or_else "")
-	registry_add_listed(&reg, List_Entry {id = id, path = root, enabled = true}) // (the browser's start: the list first)
+	registry_add_listed(&reg, List_Entry {.id, path = root, enabled = true}) // (the browser's start: the list first)
 	e := registry_adopt(&reg, &r, false)
-	if !testing.expect(t, e != nil) { return }
+	if !testing.expect(t, e != nil) do return
 	testing.expect(t, e.listeners_known && e.listeners.count == 2)
 
 	r2 := image_load(root, settings_default(), "en-US", "")

@@ -167,9 +167,9 @@ j_rect :: proc(b: ^strings.Builder, key: string, r: api.Rect) { j_raw(b, key, fm
 
 // Where window `w`'s last frame drew the box `id` built under the box `parent` (window pixels); false: not drawn then.
 chrome_box_rect :: proc(w: ^Browser_Window, parent: ui.Key, id: string) -> (r: draw.Rect, ok: bool) {
-	if w.ui == nil || parent == 0 { return }
+	if w.ui == nil || parent == 0 do return
 	b, found := collections.get(&w.ui.boxes, ui.key_from_string(parent, id))
-	if !found || b.last_build + 1 < w.ui.build_index { return }
+	if !found || b.last_build + 1 < w.ui.build_index do return
 	return b.rect, true
 }
 
@@ -178,9 +178,9 @@ builder :: proc() -> strings.Builder { return strings.builder_make(0, context.te
 // The window rectangle (x, y, w, h) of a laid out element, whether or not it is in view.
 element_window_rect :: proc(app: ^App, t: ^Tab, h: base.Handle) -> (rect: [4]f32, ok: bool) {
 	wnd := active_window(app)
-	if t.page == nil || !t.layout.valid { return {}, false }
+	if t.page == nil || !t.layout.valid do return {}, false
 	r, found := lay.box_of(&t.layout, h, draw.rect_size(wnd.page_rect), t.scroll)
-	if !found { return {}, false }
+	if !found do return {}, false
 	b := r.bounds // where the border box is drawn (its transforms applied)
 	// document coordinates, a position: fixed box's too (box_of adds the scroll to the fixed space's)
 	p := wnd.page_rect.min + b.min - doc_scroll_vec(t)
@@ -200,7 +200,7 @@ document_x_centering :: proc(t: ^Tab, er: [4]f32, pr: draw.Rect) -> f32 {
 // An element with a box that shows at least in part in the page's area.
 element_visible :: proc(app: ^App, t: ^Tab, h: base.Handle) -> bool {
 	r, ok := element_window_rect(app, t, h)
-	if !ok || r[2] <= 0 || r[3] <= 0 { return false }
+	if !ok || r[2] <= 0 || r[3] <= 0 do return false
 	pr := active_window(app).page_rect
 	return r[0] < pr.max.x && r[0] + r[2] > pr.min.x && r[1] < pr.max.y && r[1] + r[3] > pr.min.y
 }
@@ -493,7 +493,7 @@ m_target_activate :: proc(app: ^App, c: ^Call) -> Reply {
 m_target_close :: proc(app: ^App, c: ^Call) -> Reply {
 	id, ok := remote.param_int(c.params, "targetId")
 	if !ok { return fail(remote.ERR_PARAMS, "parameter \"targetId\" is missing") }
-	if control_close_tab(app, id) { return done(`{"success":true}`) }
+	if control_close_tab(app, id) do return done(`{"success":true}`)
 	return fail(remote.ERR_PARAMS, fmt.temp("no tab {}", id))
 }
 
@@ -514,9 +514,9 @@ start_wait :: proc(app: ^App, c: ^Call, t: ^Tab, what: string, result: string = 
 @(private = "file")
 m_navigate :: proc(app: ^App, c: ^Call) -> Reply {
 	address, bad := need_string(c, "url")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	control_navigate(app, t, address)
 	what, _ := remote.param_string(c.params, "wait")
 	return start_wait(app, c, t, what, fmt.temp(`{{"tabId":{},"url":{}}}`, t.id, base.json_quote(t.url)))
@@ -525,7 +525,7 @@ m_navigate :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_reload :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	ignore, _ := remote.param_bool(c.params, "ignoreCache")
 	control_reload(app, t, ignore)
 	what, _ := remote.param_string(c.params, "wait")
@@ -535,7 +535,7 @@ m_reload :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_history :: proc(app: ^App, c: ^Call, delta: int) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	control_history(app, t, delta)
 	what, _ := remote.param_string(c.params, "wait")
 	return start_wait(app, c, t, what, fmt.temp(`{{"tabId":{}}}`, t.id))
@@ -544,7 +544,7 @@ m_history :: proc(app: ^App, c: ^Call, delta: int) -> Reply {
 @(private = "file")
 m_stop :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	control_stop_loading(app, t)
 	return done()
 }
@@ -553,17 +553,17 @@ m_stop :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_wait :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	what, _ := remote.param_string(c.params, "for", "load")
 	switch what {
 	case "selector":
 		sel, bad := need_string(c, "selector")
-		if bad.code != 0 { return bad }
+		if bad.code != 0 do return bad
 		visible, _ := remote.param_bool(c.params, "visible")
 		return control_wait_selector(app, c, t, sel, visible, timeout_of(c))
 	case "function":
 		expr, bad := need_string(c, "expression")
-		if bad.code != 0 { return bad }
+		if bad.code != 0 do return bad
 		return control_wait_js(app, c, t, expr, timeout_of(c))
 	case "frames":
 		n, _ := remote.param_int(c.params, "frames", 2)
@@ -578,9 +578,9 @@ m_wait :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_evaluate :: proc(app: ^App, c: ^Call) -> Reply {
 	expr, bad := need_string(c, "expression")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	await, _ := remote.param_bool(c.params, "awaitPromise")
 	return control_eval(app, c, t, expr, await, timeout_of(c))
 }
@@ -588,22 +588,22 @@ m_evaluate :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_outer_html :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	sel, _ := remote.param_string(c.params, "selector")
 	html, code, why := control_outer_html(t, sel)
-	if code != 0 { return fail(code, why) }
+	if code != 0 do return fail(code, why)
 	return done(fmt.temp(`{{"outerHTML":{}}}`, base.json_quote(html)))
 }
 
 @(private = "file")
 m_query_all :: proc(app: ^App, c: ^Call) -> Reply {
 	sel, bad := need_string(c, "selector")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	limit, _     := remote.param_int(c.params, "limit", QUERY_ALL_DEFAULT_LIMIT)
 	x, code, why := control_query_all(app, t, sel, limit)
-	if code != 0 { return fail(code, why) }
+	if code != 0 do return fail(code, why)
 	b := builder()
 	j_begin(&b)
 	j_int(&b, "count", i64(x.count))
@@ -624,20 +624,20 @@ m_query_all :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_box_model :: proc(app: ^App, c: ^Call) -> Reply {
 	sel, bad := need_string(c, "selector")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	x, code, why := control_box_model(app, t, sel)
-	if code != 0 { return fail(code, why) }
+	if code != 0 do return fail(code, why)
 	return done(fmt.temp(`{{"found":true,"visible":{},"x":{:.2f},"y":{:.2f},"width":{:.2f},"height":{:.2f},"window":{{"x":{:.1f},"y":{:.1f},"width":{:.1f},"height":{:.1f}}}}}`, x.visible, x.box.x, x.box.y, x.box.w, x.box.h, x.window.x, x.window.y, x.window.w, x.window.h))
 }
 
 @(private = "file")
 m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 	sel, bad := need_string(c, "selector")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	names: []string
 	if arr, ok := remote.param_array(c.params, "properties"); ok {
 		list := collections.array_make(string, json.array_len(&arr), context.temp_allocator)
@@ -647,7 +647,7 @@ m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 		names = collections.to_slice(&list)
 	}
 	x, why := control_computed_style(t, sel, names)
-	if why != "" { return fail(remote.ERR_FAILED, why) }
+	if why != "" do return fail(remote.ERR_FAILED, why)
 	b := builder()
 	j_begin(&b)
 	j_key(&b, "computedStyle"); j_begin(&b)
@@ -683,7 +683,7 @@ capture_request_of :: proc(c: ^Call) -> (q: Capture_Request, bad: Reply) {
 	case "selector":
 		q.target        = .Selector
 		q.selector, bad = need_string(c, "selector")
-		if bad.code != 0 { return }
+		if bad.code != 0 do return
 	case:
 		return q, fail(remote.ERR_PARAMS, "target: window, page, rect or selector")
 	}
@@ -694,9 +694,9 @@ capture_request_of :: proc(c: ^Call) -> (q: Capture_Request, bad: Reply) {
 @(private = "file")
 m_capture :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	q, bad := capture_request_of(c)
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	return control_capture(app, c, t, q)
 }
 
@@ -705,11 +705,11 @@ m_capture :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_snapshot :: proc(app: ^App, c: ^Call) -> Reply {
 	prefix, missing := need_string(c, "path")
-	if missing.code != 0 { return missing }
+	if missing.code != 0 do return missing
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	q, bad := capture_request_of(c)
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	q.path     = (strings.concatenate([]string {prefix, ".png"}, context.temp_allocator) or_else "")
 	q.snapshot = prefix
 	return control_capture(app, c, t, q)
@@ -914,7 +914,7 @@ inject :: proc(app: ^App, ev: platform.Event) {
 point_of :: proc(app: ^App, c: ^Call, xk, yk: string) -> (p: [2]f32, ok: bool) {
 	x, hx := remote.param_float(c.params, xk)
 	y, hy := remote.param_float(c.params, yk)
-	if !hx || !hy { return {}, false }
+	if !hx || !hy do return {}, false
 	return control_point(app, {x, y}, space_of(c)), true
 }
 
@@ -950,7 +950,7 @@ button_of :: proc(c: ^Call) -> platform.Mouse_Button {
 @(private = "file")
 m_mouse_event :: proc(app: ^App, c: ^Call) -> Reply {
 	kind, bad := need_string(c, "type")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	pos, ok := point_of(app, c, "x", "y")
 	if !ok { return fail(remote.ERR_PARAMS, "x and y are missing") }
 	mods := mods_of(c)
@@ -971,7 +971,7 @@ m_mouse_event :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_click :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	count, _ := remote.param_int(c.params, "count", 1)
 	if sel, ok := remote.param_string(c.params, "selector"); ok { return control_click(app, c, t, sel, button_of(c), count, timeout_of(c)) }
 	pos, ok := point_of(app, c, "x", "y")
@@ -980,11 +980,11 @@ m_click :: proc(app: ^App, c: ^Call) -> Reply {
 }
 
 click_at :: proc(app: ^App, pos: [2]f32, button: platform.Mouse_Button, count: int, mods: platform.Modifiers) {
-	inject(app, {kind = .Mouse_Move, pos = pos, mods = mods})
+	inject(app, {kind = .Mouse_Move, .pos, .mods})
 
 	for _ in 0..<count {
-		inject(app, {kind = .Mouse_Press, pos = pos, button = button, mods = mods})
-		inject(app, {kind = .Mouse_Release, pos = pos, button = button, mods = mods})
+		inject(app, {kind = .Mouse_Press, .pos, .button, .mods})
+		inject(app, {kind = .Mouse_Release, .pos, .button, .mods})
 	}
 }
 
@@ -994,7 +994,7 @@ click_step :: proc(app: ^App, op: ^Remote_Op, t: ^Tab, timed_out: bool) {
 	wnd := active_window(app)
 	r   := &app.remote
 	window_invalidate(wnd, .Remote)
-	if r.frame_no < op.until { return }
+	if r.frame_no < op.until do return
 	// (the click is done and its frames are made: what it did to the element, which may have gone with it, is the page's)
 	if op.stage == CLICK_DONE { op_finish(op, done(fmt.temp(`{{"x":{:.1f},"y":{:.1f}}}`, op.pos.x, op.pos.y))); return }
 	h, valid := page.query_first(t.page, op.arg)
@@ -1060,7 +1060,7 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 	from, ok1 := point_of(app, c, "x", "y")
 	to, ok2   := point_of(app, c, "toX", "toY")
 	if !ok1 || !ok2 { return fail(remote.ERR_PARAMS, "x, y, toX and toY are needed") }
-	r         := Drag_Request {from = from, to = to, button = button_of(c), timeout_ms = timeout_of(c)}
+	r         := Drag_Request {.from, .to, button = button_of(c), timeout_ms = timeout_of(c)}
 	r.steps, _ = remote.param_int(c.params, "steps", api.DRAG_STEPS)
 	// "via": points passed through on the way (window points may be outside the window: the drag leaves it and comes
 	// back, through the window's own drop target, never the real mouse)
@@ -1068,10 +1068,10 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 	if arr, has := remote.param_array(c.params, "via"); has {
 		for v in json.array_slice(&arr) {
 			pt, is_ := v.(json.Array)
-			if !is_ || json.array_len(&pt) != 2 { continue }
+			if !is_ || json.array_len(&pt) != 2 do continue
 			num :: proc(v: json.Value) -> (f64, bool) {
 				#partial switch x in v {
-				case json.Float: return f64(x), true
+				case json.Float: return x, true
 				case json.Integer: return f64(x), true
 				}
 				return 0, false
@@ -1079,7 +1079,7 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 			pts_slice := json.array_slice(&pt)
 			x, xok    := num(pts_slice[0])
 			y, yok    := num(pts_slice[1])
-			if !xok || !yok { continue }
+			if !xok || !yok do continue
 			collections.append(&via, control_point(app, {x, y}, space_of(c)))
 		}
 	}
@@ -1114,7 +1114,7 @@ drag_point :: proc(op: ^Remote_Op, pts: [][2]f32, k: int) -> [2]f32 {
 // steps of a scripted drag through the window's own drop target, the release included. The remote drag is then done.
 remote_drag_steps :: proc(app: ^App) -> ([]platform.Drag_Step, bool) {
 	for op in collections.to_slice(&app.remote.ops) {
-		if op.kind != .Drag || (op.stage != 1 && op.stage != 2) { continue }
+		if op.kind != .Drag || (op.stage != 1 && op.stage != 2) do continue
 		pts   := drag_path(op)
 		total := op.count * (len(pts) - 1)
 		steps := collections.array_make(platform.Drag_Step, 0, context.temp_allocator)
@@ -1142,7 +1142,7 @@ drag_step :: proc(app: ^App, op: ^Remote_Op, timed_out: bool) {
 		return
 	}
 	window_invalidate(active_window(app), .Remote)
-	if r.frame_no < op.until { return }
+	if r.frame_no < op.until do return
 	switch op.stage {
 	case 0:
 		inject(app, {kind = .Mouse_Move, pos = op.pos})
@@ -1168,7 +1168,7 @@ drag_step :: proc(app: ^App, op: ^Remote_Op, timed_out: bool) {
 @(private = "file")
 m_type :: proc(app: ^App, c: ^Call) -> Reply {
 	text, bad := need_string(c, "text")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	return control_type(app, c, text)
 }
 
@@ -1176,7 +1176,7 @@ m_type :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_key :: proc(app: ^App, c: ^Call) -> Reply {
 	combo, bad := need_string(c, "keys")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	repeat, _ := remote.param_int(c.params, "repeat", 1)
 	return control_key(app, c, combo, repeat)
 }
@@ -1185,7 +1185,7 @@ m_key :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_key_event :: proc(app: ^App, c: ^Call) -> Reply {
 	kind, bad := need_string(c, "type")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	text, _ := remote.param_string(c.params, "text")
 	name, _ := remote.param_string(c.params, "key")
 	switch kind {
@@ -1202,9 +1202,9 @@ emit_key :: proc(app: ^App, key: platform.Key, mods: platform.Modifiers, text: r
 		if m in mods { held^ += { m }; inject(app, { kind = .Key_Press, key = k, mods = held^ }) }
 	}
 	down(app, &held, .Ctrl, .Ctrl, mods); down(app, &held, .Alt, .Alt, mods); down(app, &held, .Shift, .Shift, mods)
-	inject(app, {kind = .Key_Press, key = key, mods = held})
-	if text != 0 { inject(app, { kind = .Text, text = text, mods = held }) }
-	inject(app, {kind = .Key_Release, key = key, mods = held})
+	inject(app, {kind = .Key_Press, .key, mods = held})
+	if text != 0 { inject(app, { kind = .Text, .text, mods = held }) }
+	inject(app, {kind = .Key_Release, .key, mods = held})
 	up :: proc(app: ^App, held: ^platform.Modifiers, m: platform.Modifier, k: platform.Key) {
 		if m in held^ { held^ -= { m }; inject(app, { kind = .Key_Release, key = k, mods = held^ }) }
 	}
@@ -1213,7 +1213,7 @@ emit_key :: proc(app: ^App, key: platform.Key, mods: platform.Modifiers, text: r
 
 // The text a key types without Ctrl or Alt (US layout).
 key_text :: proc(key: platform.Key, mods: platform.Modifiers) -> rune {
-	if .Ctrl in mods || .Alt in mods { return 0 }
+	if .Ctrl in mods || .Alt in mods do return 0
 	shift := .Shift in mods
 	#partial switch key {
 	case .A..=.Z:
@@ -1471,7 +1471,7 @@ stats_json :: proc(b: ^strings.Builder, s: api.Stats) {
 @(private = "file")
 m_console :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	since, _       := remote.param_int(c.params, "since", 0)
 	clear_after, _ := remote.param_bool(c.params, "clear")
 	total := control_console_total(t)
@@ -1493,7 +1493,7 @@ m_console :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_network :: proc(app: ^App, c: ^Call) -> Reply {
 	t, e := tab_of(app, c)
-	if t == nil { return e }
+	if t == nil do return e
 	clear_after, _ := remote.param_bool(c.params, "clear")
 	x := control_network(t, clear_after)
 	b := builder()
@@ -1547,7 +1547,7 @@ pref_json :: proc(p: api.Pref) -> string {
 @(private = "file")
 m_pref_get :: proc(app: ^App, c: ^Call) -> Reply {
 	name, bad := need_string(c, "name")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	p, ok := control_pref(app, name)
 	if !ok { return fail(remote.ERR_PARAMS, fmt.temp("no preference {:q}", name)) }
 	return done(pref_json(p))
@@ -1556,12 +1556,12 @@ m_pref_get :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 m_pref_set :: proc(app: ^App, c: ^Call) -> Reply {
 	name, bad := need_string(c, "name")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	text := ""
 	switch v in (json.object_get(&c.params, "value") or_else nil) {
 	case json.String: text = string(v)
-	case json.Integer: text = fmt.temp("{}", i64(v))
-	case json.Float: text = fmt.temp("{}", f64(v))
+	case json.Integer: text = fmt.temp("{}", v)
+	case json.Float: text = fmt.temp("{}", v)
 	case json.Boolean: text = v ?"true": "false"
 	case json.Null, json.Array, json.Object: return fail(remote.ERR_PARAMS, "\"value\": a string, number or boolean")
 	case: return fail(remote.ERR_PARAMS, "parameter \"value\" is missing")
@@ -1606,7 +1606,7 @@ m_commands :: proc(app: ^App) -> Reply {
 @(private = "file")
 m_command :: proc(app: ^App, c: ^Call) -> Reply {
 	name, bad := need_string(c, "name")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	t := current_tab(app)
 	if why := control_command(app, t, name); why != "" { return fail(strings.has_prefix(why, "no command") ?remote.ERR_PARAMS: remote.ERR_FAILED, why) }
 	return frames_op(app, c, t, app.remote.cfg.settle_frames)

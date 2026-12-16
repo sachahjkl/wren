@@ -29,7 +29,7 @@ Call :: struct {
 api_begin :: #force_inline proc "contextless" (inst: ^wasm.Instance) -> Call {
 	p    := (^Page)(inst.user)
 	mark := p != nil && p.jsdom != nil ?p.jsdom.ce.queue.count: 0
-	c    := Call {page = p, caller = p, inst = inst, owner = inst.index, ce_mark = mark}
+	c    := Call {page = p, caller = p, .inst, owner = inst.index, ce_mark = mark}
 	if p != nil {
 		c.tag = p.tag
 		if p.route_next != 0 { api_take_target(&c) }
@@ -42,7 +42,7 @@ api_begin :: #force_inline proc "contextless" (inst: ^wasm.Instance) -> Call {
 // 0, or one that names nothing reachable.
 api_route :: #force_inline proc "contextless" (c: ^Call, h: u64) {
 	t := base.handle_tag(h)
-	if t == 0 { return }
+	if t == 0 do return
 	if t == c.tag { c.own = true; return }
 	api_route_cold(c, t)
 }
@@ -72,59 +72,59 @@ H :: #force_inline proc "contextless" (v: u64) -> base.Handle { return base.Hand
 ////////////////////////////////
 // Lookups of checked handles
 
-lookup_Node :: proc(c: ^Call, h: u64) -> ^dom.Node {
+api_host_lookup_node :: proc(c: ^Call, h: u64) -> ^dom.Node {
 	d := call_doc(c)
-	if d == nil { return nil }
+	if d == nil do return nil
 	return dom.get(d, H(h))
 }
 
-lookup_Element :: proc(c: ^Call, h: u64) -> ^dom.Node {
-	n := lookup_Node(c, h)
-	if n == nil || n.kind != .Element { return nil }
+api_host_lookup_element :: proc(c: ^Call, h: u64) -> ^dom.Node {
+	n := api_host_lookup_node(c, h)
+	if n == nil || n.kind != .Element do return nil
 	return n
 }
 
-lookup_Event :: proc(c: ^Call, h: u64) -> ^dom.Event { return base.pool_get(&c.page.dp.events, H(h)) }
+api_host_lookup_event :: proc(c: ^Call, h: u64) -> ^dom.Event { return base.pool_get(&c.page.dp.events, H(h)) }
 
-lookup_Timer :: proc(c: ^Call, h: u64) -> ^Timer { return base.pool_get(&c.page.timers, H(h)) }
+api_host_lookup_timer :: proc(c: ^Call, h: u64) -> ^Timer { return base.pool_get(&c.page.timers, H(h)) }
 
-lookup_Fetch :: proc(c: ^Call, h: u64) -> ^Fetch { return base.pool_get(&c.page.fetches, H(h)) }
+api_host_lookup_fetch :: proc(c: ^Call, h: u64) -> ^Fetch { return base.pool_get(&c.page.fetches, H(h)) }
 
-lookup_Object :: proc(c: ^Call, h: u64) -> ^Object { return object_get(c.page, h) }
+api_host_lookup_object :: proc(c: ^Call, h: u64) -> ^Object { return object_get(c.page, h) }
 
-lookup_Promise :: proc(c: ^Call, h: u64) -> ^Promise { return promise_get(c.page, h) }
+api_host_lookup_promise :: proc(c: ^Call, h: u64) -> ^Promise { return promise_get(c.page, h) }
 
-lookup_Buffer :: proc(c: ^Call, h: u64) -> ^Buffer { return buffer_get(c.page, h) }
+api_host_lookup_buffer :: proc(c: ^Call, h: u64) -> ^Buffer { return buffer_get(c.page, h) }
 
-lookup_ReadableStream :: proc(c: ^Call, h: u64) -> ^Body_Stream { return stream_get(c.page, h) }
+api_host_lookup_readable_stream :: proc(c: ^Call, h: u64) -> ^Body_Stream { return stream_get(c.page, h) }
 
-lookup_AbortController :: proc(c: ^Call, h: u64) -> ^Abort_Controller { return (^Abort_Controller)(object_data(c.page, h, &abort_controller_vt)) }
+api_host_lookup_abort_controller :: proc(c: ^Call, h: u64) -> ^Abort_Controller { return (^Abort_Controller)(object_data(c.page, h, &abort_controller_vt)) }
 
-lookup_AbortSignal :: proc(c: ^Call, h: u64) -> ^Abort_Signal { return signal_get(c.page, h) }
+api_host_lookup_abort_signal :: proc(c: ^Call, h: u64) -> ^Abort_Signal { return signal_get(c.page, h) }
 
-lookup_TextDecoder :: proc(c: ^Call, h: u64) -> ^Text_Decoder { return decoder_get(c.page, h) }
+api_host_lookup_text_decoder :: proc(c: ^Call, h: u64) -> ^Text_Decoder { return decoder_get(c.page, h) }
 
-lookup_URL :: proc(c: ^Call, h: u64) -> ^Url_Object { return url_obj(c.page, h) }
+api_host_lookup_url :: proc(c: ^Call, h: u64) -> ^Url_Object { return url_obj(c.page, h) }
 
-lookup_URLSearchParams :: proc(c: ^Call, h: u64) -> ^Params_Object { return params_obj(c.page, h) }
+api_host_lookup_url_search_params :: proc(c: ^Call, h: u64) -> ^Params_Object { return params_obj(c.page, h) }
 
-lookup_EventSource :: proc(c: ^Call, h: u64) -> ^Event_Source { return eventsource_get(c.page, h) }
+api_host_lookup_event_source :: proc(c: ^Call, h: u64) -> ^Event_Source { return eventsource_get(c.page, h) }
 
-lookup_WebSocket :: proc(c: ^Call, h: u64) -> ^Web_Socket { return websocket_get(c.page, h) }
+api_host_lookup_web_socket :: proc(c: ^Call, h: u64) -> ^Web_Socket { return websocket_get(c.page, h) }
 
-lookup_FormData :: proc(c: ^Call, h: u64) -> ^Form_Data { return formdata_get(c.page, h) }
+api_host_lookup_form_data :: proc(c: ^Call, h: u64) -> ^Form_Data { return formdata_get(c.page, h) }
 
-lookup_HTMLImageElement :: proc(c: ^Call, h: u64) -> ^Img_Element {
-	if call_doc(c) == nil { return nil }
+api_host_lookup_html_image_element :: proc(c: ^Call, h: u64) -> ^Img_Element {
+	if call_doc(c) == nil do return nil
 	return image_element(c.page, H(h))
 }
 
 ////////////////////////////////
 // Module "web"
 
-Exception_code :: proc(c: ^Call) -> Api_Error { return Api_Error(c.inst.exception_code) }
+api_host_exception_code :: proc(c: ^Call) -> Api_Error { return Api_Error(c.inst.exception_code) }
 
-Exception_message :: proc(c: ^Call) -> string { return c.inst.exception_message }
+api_host_exception_message :: proc(c: ^Call) -> string { return c.inst.exception_message }
 
 ////////////////////////////////
 // Module "console"
@@ -139,14 +139,14 @@ console_error :: proc(c: ^Call, message: string) { log(c.page, .Error, message) 
 
 // Registers every import. Call once, after wasm.runtime_init (it starts the engine if needed).
 register_imports :: proc() -> bool {
-	if !wasm.runtime_init() { return false }
+	if !wasm.runtime_init() do return false
 	// WASI (the two calls the engine module imports: the clock and random bytes; the rest of the table is for other guests): its standard output and error go to the page's console
 	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) {
 		p := (^Page)(inst.user)
-		if p == nil || p.closed { return }
+		if p == nil || p.closed do return
 		log(p, fd == 2 ? .Warn: .Log, string(text))
 	}
-	if !wasm.register_wasi() { return false }
+	if !wasm.register_wasi() do return false
 	return api_register()
 }
 

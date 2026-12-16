@@ -8,7 +8,6 @@ filepath :: #import "std:path"
 #import "wb:blocker"
 #import "wb:host"
 i18n :: #import "trame:i18n"
-#import "std:collections"
 #import "std:memory"
 
 // A configuration or filter file chosen in the dashboard that is bigger than this is refused.
@@ -56,7 +55,7 @@ job_free :: proc(data: rawptr) {
 @(private = "file")
 dialog_work :: proc(data: rawptr) {
 	j        := (^Job)(data)
-	patterns := [1]string {"*.txt"}
+	patterns := ["*.txt"]
 	filters  := [1]platform.File_Filter {{name = i18n.tr("Text files"), patterns = patterns[:]}}
 	d := platform.File_Dialog {
 		owner     = j.owner,
@@ -74,11 +73,11 @@ dialog_work :: proc(data: rawptr) {
 		if j.save {
 			j.failed = os.write_entire_file(j.path, transmute([]u8)(j.text)) != .None
 		} else {
-			data, err := os.read_entire_file(j.path, context.allocator)
+			contents, err := os.read_entire_file(j.path, context.allocator)
 			switch {
 			case err != .None: j.failed = true
-			case len(data) > BLOCKER_IMPORT_MAX_BYTES: j.too_large = true; memory.free(data, context.allocator)
-			case: j.data = data
+			case len(contents) > BLOCKER_IMPORT_MAX_BYTES: j.too_large = true; memory.free(contents, context.allocator)
+			case: j.data = contents
 			}
 		}
 	}
@@ -90,7 +89,7 @@ dialog_done :: proc(data: rawptr) {
 	j := (^Job)(data)
 	defer job_free(j)
 	app := j.app
-	if j.path == "" { return }
+	if j.path == "" do return
 	b    := &app.bl.b
 	name := filepath.base_name(j.path)
 	switch {
@@ -103,9 +102,9 @@ dialog_done :: proc(data: rawptr) {
 	case j.too_large:
 		announce(app, .Bad, fmt.temp(i18n.tr("{} is too large"), name))
 	case:
-		data := j.data
+		contents := j.data
 		if j.kind == 0 {
-			ok, bad := blocker.conf_parse(b, string(data), true)
+			ok, bad := blocker.conf_parse(b, string(contents), true)
 			blocker.conf_save(b)
 			blocker.rebuild(b)
 			blocker.updater_round(b, false)
@@ -115,7 +114,7 @@ dialog_done :: proc(data: rawptr) {
 			words := fmt.temp(i18n.tr("settings count, file, ignored lines", "{} settings imported from {} ({} lines ignored)"), ok, name, bad)
 			if ok > 0 { announce(app, .Good, words) } else { announce(app, .Bad, words) }
 		} else {
-			dash_add_filter(app, strings.trim_space(string(data)))
+			dash_add_filter(app, strings.trim_space(string(contents)))
 		}
 	}
 	app_invalidate(app, .Chrome)

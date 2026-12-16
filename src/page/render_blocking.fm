@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "wb:webgl"
 #import "std:collections"
-#import "std:os"
 
 // What the first paint of a document waits for (HTML "render-blocking"; CSS Fonts 4 font-display), so that it is not
 // shown unstyled or with the wrong fonts and then re-shown:
@@ -50,7 +49,7 @@ render_begin :: proc(p: ^Page) {
 
 // The shell painted the document: later sheets and fonts no longer hold anything back.
 first_paint_done :: proc(p: ^Page) {
-	if p.render.painted { return }
+	if p.render.painted do return
 	p.render.painted    = true
 	p.render.collecting = false
 	timeline_painted(p) // first-paint (timeline.odin)
@@ -63,7 +62,7 @@ first_paint_done :: proc(p: ^Page) {
 
 // The shell: a frame of this page showed text, an image or a control for the first time.
 first_contentful_done :: proc(p: ^Page) {
-	if p.render.contentful { return }
+	if p.render.contentful do return
 	p.render.contentful = true
 	timeline_contentful(p)
 	if p.scripts != nil { p.scripts.timing.contentful_ms = now_ms(p) }
@@ -82,7 +81,7 @@ render_blocking_candidate :: proc(p: ^Page, owner: base.Handle) -> bool {
 	if v, ok := dom.get_attribute(p.doc, owner, "blocking"); ok {
 		rest := v
 
-		for tok in strings.fields_iterator(&rest) { if base.ascii_equal_fold(tok, "render") { return true } }
+		for tok in strings.fields_iterator(&rest) { if base.ascii_equal_fold(tok, "render") do return true }
 	}
 	// one a script inserted does not (a chunk loader's: DuckDuckGo's first paint waited for a feedback dialog's CSS)
 	if p.scripts != nil && collections.map_has(&p.scripts.inserted_links, owner) { return false }
@@ -91,7 +90,7 @@ render_blocking_candidate :: proc(p: ^Page, owner: base.Handle) -> bool {
 
 @(private)
 media_text_matches :: proc(e: ^style.Engine, media: string) -> bool {
-	if strings.trim_space(media) == "" { return true }
+	if strings.trim_space(media) == "" do return true
 	toks := css.parse_component_values(media, style.parse_options(&e.settings), context.temp_allocator)
 	list := css.parse_media_query_list(toks, context.temp_allocator)
 	return css.media_matches(list, e.env)
@@ -101,14 +100,14 @@ media_text_matches :: proc(e: ^style.Engine, media: string) -> bool {
 @(private)
 top_sheet_of :: proc(e: ^style.Engine, id: u64) -> ^style.Sheet {
 	holds :: proc(s: ^style.Sheet, id: u64) -> bool {
-		if s.id == id { return true }
+		if s.id == id do return true
 
-		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && holds(slot.child, id) { return true } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && holds(slot.child, id) do return true }
 
 		return false
 	}
 
-	for s in collections.array_to_slice(&e.sheets) { if holds(s, id) { return s } }
+	for s in collections.array_to_slice(&e.sheets) { if holds(s, id) do return s }
 
 	return nil
 }
@@ -117,21 +116,21 @@ top_sheet_of :: proc(e: ^style.Engine, id: u64) -> ^style.Sheet {
 @(private)
 pending_blocking_sheet :: proc(p: ^Page) -> string {
 	e := p.engine
-	if e == nil { return "" }
+	if e == nil do return ""
 
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; owner := _me0.key; l := _me0.value;
-		if !l.parser || l.failed { continue }
-		if !media_text_matches(e, l.media) { continue }
+		if !l.parser || l.failed do continue
+		if !media_text_matches(e, l.media) do continue
 		if l.task == base.NIL_HANDLE && style.engine_sheet_of_owner(e, owner) != nil { continue }
 		return l.url
 	}
 
 	for l in collections.array_to_slice(&p.import_loads) {
-		if !l.parser || l.failed { continue }
+		if !l.parser || l.failed do continue
 		parent := style.engine_find_sheet(e, l.sheet_id)
-		if parent == nil || l.slot < 0 || l.slot >= parent.imports.count { continue } // the importing sheet went away
+		if parent == nil || l.slot < 0 || l.slot >= parent.imports.count do continue // the importing sheet went away
 		slot := parent.imports.data[l.slot]
-		if slot.child != nil || slot.failed { continue }
+		if slot.child != nil || slot.failed do continue
 		if top := top_sheet_of(e, l.sheet_id); top != nil && len(top.media) > 0 && !css.media_matches(top.media, e.env) { continue }
 		if len(slot.rule.media) > 0 && !css.media_matches(slot.rule.media, e.env) { continue }
 		return l.url
@@ -157,8 +156,8 @@ pending_blocking_font :: proc(p: ^Page, now: f64) -> string {
 // Whether the document can be painted for the first time: it is there, and nothing that blocks rendering is pending
 // (or the waits are over). `why`: what is waited for (diagnostics).
 first_paint_state :: proc(p: ^Page) -> (state: First_Paint_State, why: string) {
-	if !p.render.adopted { return .No_Document, "document" }
-	if p.render.painted { return .Ready, "" }
+	if !p.render.adopted do return .No_Document, "document"
+	if p.render.painted do return .Ready, ""
 	now := now_ms(p)
 	if now - p.render.adopted_ms < p.settings.style.render_block_ms {
 		if u := pending_blocking_sheet(p); u != "" { return .Blocked, u }
@@ -170,7 +169,7 @@ first_paint_state :: proc(p: ^Page) -> (state: First_Paint_State, why: string) {
 // How long (ms) until the next wait of a blocked first paint runs out whatever happens (the shell wakes up then);
 // -1 when nothing is waited for.
 first_paint_next_deadline_ms :: proc(p: ^Page) -> f64 {
-	if !p.render.adopted || p.render.painted { return -1 }
+	if !p.render.adopted || p.render.painted do return -1
 	now  := now_ms(p)
 	s    := &p.settings.style
 	best := -1.0

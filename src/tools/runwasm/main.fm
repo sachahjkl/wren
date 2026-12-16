@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:wasm"
-#import "std:collections"
 
 // console.console_log(message: usvstring), written against the raw interface the generated bindings use.
 log_native :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
@@ -30,7 +29,7 @@ main :: proc() {
 	if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "cannot read", os.args[1])); os.exit(2) }
 
 	if !wasm.runtime_init() { _ = os.write_standard_error("runtime init failed\n"); os.exit(1) }
-	if !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("register failed\n"); os.exit(1) }
+	if !wasm.register(IMPORTS) { _ = os.write_standard_error("register failed\n"); os.exit(1) }
 
 	opts := wasm.options_default()
 	opts.max_call_ms = 100

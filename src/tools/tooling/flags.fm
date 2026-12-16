@@ -54,13 +54,13 @@ flag :: proc(f: Flags, name: string, otherwise: string = "") -> string {
 // A flag's list: `-Only a,b -Only c`.
 flag_list :: proc(f: Flags, name: string, otherwise: []string = nil) -> []string {
 	v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else ""))
-	if !ok { return otherwise }
+	if !ok do return otherwise
 	return (strings.split(v, ",", context.allocator) or_else nil)
 }
 
 flag_int :: proc(f: Flags, name: string, otherwise: int) -> int {
 	v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else ""))
-	if !ok { return otherwise }
+	if !ok do return otherwise
 	n, good := strconv.parse_int(v)
 	return good ?n: otherwise
 }

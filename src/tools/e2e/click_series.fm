@@ -6,7 +6,7 @@
 #import "std:testing"
 #import "wb:e2e"
 
-@(private = "file") SIZE :: [2]int {800, 300}
+@(private = "file") SIZE :: [800, 300]
 @(private = "file") PAGE :: `<!doctype html><style>body{margin:20px;font:20px monospace}</style><p>first <span id=word>second</span> third fourth</p><p>another paragraph</p>`
 @(private = "file") WORD :: "second"
 @(private = "file") PARAGRAPH :: "first second third fourth"

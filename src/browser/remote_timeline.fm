@@ -55,7 +55,7 @@ TIMELINE_MAX_FRAMES :: 1500
 // Before a frame ends (remote_capture_arm): the copy of the frame before is taken, and this frame's is asked for.
 timeline_frame :: proc(app: ^App) {
 	tl := &app.remote.tl
-	if !tl.on || app.remote.capture_window != 0 { return }
+	if !tl.on || app.remote.capture_window != 0 do return
 	if tl.asked {
 		pixels, size, st := render.capture_poll(&app.r)
 
@@ -142,7 +142,7 @@ m_timeline :: proc(app: ^App, c: ^Call) -> Reply {
 		cols, _       := remote.param_int(c.params, "cols", TIMELINE_COLS)
 		all, _        := remote.param_bool(c.params, "all")
 		document, why := control_timeline_stop(app, dir, cols, all)
-		if why != "" { return fail(remote.ERR_FAILED, why) }
+		if why != "" do return fail(remote.ERR_FAILED, why)
 		return done(document)
 	}
 	return fail(remote.ERR_PARAMS, "action: start, stop or status")
@@ -188,8 +188,8 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 	n    := len(frames)
 	w, h := frames[0].w, frames[0].h
 	thr  := max(30, w * h / 3000) // pixels that must differ for a frame to count as changed
-	diff := (mem.make_slice(int, int(n), context.temp_allocator) or_else nil)
-	aba  := (mem.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	diff := (mem.make_slice(int, n, context.temp_allocator) or_else nil)
+	aba  := (mem.make_slice(bool, n, context.temp_allocator) or_else nil)
 
 	for i in 1..<n {
 		if frames[i].w == w && frames[i].h == h && frames[i - 1].w == w && frames[i - 1].h == h { diff[i] = pixels_differing(frames[i - 1].pixels, frames[i].pixels) } else { diff[i] = w * h }
@@ -229,7 +229,7 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 
 	for k, slot in collections.to_slice(&shown) {
 		f := frames[k]
-		if f.w != w || f.h != h { continue }
+		if f.w != w || f.h != h do continue
 		ox, oy := gap + (slot % cols) * (w + gap), gap + (slot / cols) * (h + gap)
 
 		for y in 0..<h { copy(sheet[((oy + y) * sw + ox) * 4:][:w * 4], f.pixels[y * w * 4:][:w * 4]) }

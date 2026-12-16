@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Phase :: enum u8 { None, Capturing, At_Target, Bubbling }
 
@@ -131,18 +130,18 @@ legacy_event_type :: proc(type: string) -> string {
 // Adds a listener to `list` unless the same one is there (DOM: same type, callback, capture: a no-op). `max_live` bounds
 // the list (0: no bound): past it, Quota.
 listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Listener_Id, type: string, callback, user, owner: u32, capture, once, passive: bool, work: base.Work, max_live: int) -> (Listener_Id, Error) {
-	if type == "" { return 0, .Invalid_Argument }
+	if type == "" do return 0, .Invalid_Argument
 	atom := event_atom(type)
 	live := 0
 
 	for l in collections.to_slice(list) {
-		if l.removed { continue }
+		if l.removed do continue
 		live += 1
 		if type_matches(l.atom, l.type, atom, type) && l.callback == callback && l.user == user && l.capture == capture && l.owner == owner { return l.id, .None }
 	}
 
-	if max_live > 0 && live >= max_live { return 0, .Quota }
-	l := Listener {id = id, type = event_type_string(atom, type), atom = atom, callback = callback, user = user, owner = owner, capture = capture, once = once, passive = passive, work = work}
+	if max_live > 0 && live >= max_live do return 0, .Quota
+	l := Listener {.id, type = event_type_string(atom, type), .atom, .callback, .user, .owner, .capture, .once, .passive, .work}
 	collections.append(list, l)
 	if d != nil { listener_counted(d, l, 1) }
 	return id, .None
@@ -153,7 +152,7 @@ listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Liste
 // loop) drops them here once they are half of it.
 listener_remove :: proc(list: ^collections.Array(Listener), d: ^Document, id: Listener_Id) -> Error {
 	for &l in collections.to_slice(list) {
-		if l.id != id || l.removed { continue }
+		if l.id != id || l.removed do continue
 		listener_tombstone(&l, d)
 		dead := 0
 
@@ -197,7 +196,7 @@ listeners_free :: proc(list: ^collections.Array(Listener), d: ^Document) {
 listeners_have :: proc(list: []Listener, type: string) -> bool {
 	atom := event_atom(type)
 
-	for l in list { if !l.removed && type_matches(l.atom, l.type, atom, type) { return true } }
+	for l in list { if !l.removed && type_matches(l.atom, l.type, atom, type) do return true }
 
 	return false
 }
@@ -229,21 +228,21 @@ Listener_Target :: struct {
 listeners_run :: proc(t: Listener_Target, snapshot: []Listener) -> bool {
 	for l in snapshot {
 		list, d := t.list(t.user)
-		if list == nil { return true }
+		if list == nil do return true
 		run   := l
 		still := false
 
 		for &cur in collections.to_slice(list) {
-			if cur.id != l.id || cur.removed { continue }
+			if cur.id != l.id || cur.removed do continue
 			still     = true
 			run.owner = cur.owner
 			if cur.once { listener_tombstone(&cur, d) }
 			break
 		}
 
-		if !still { continue }
-		if !t.run(t.user, run) { return false }
-		if t.stopped(t.user) { break }
+		if !still do continue
+		if !t.run(t.user, run) do return false
+		if t.stopped(t.user) do break
 	}
 
 	if list, _ := t.list(t.user); list != nil { listeners_compact(list) }
@@ -290,7 +289,7 @@ listens :: proc(d: ^Document, type: string) -> bool {
 
 // Returns the listeners registered on node `h` (nil when none).
 node_listeners :: proc(d: ^Document, h: base.Handle) -> []Listener {
-	if d.node_listeners.count == 0 { return nil }
+	if d.node_listeners.count == 0 do return nil
 	if n := get(d, h); n == nil || (.Has_Listeners not_in n.flags) { return nil }
 	if l, ok := collections.get(&d.node_listeners, h); ok { return collections.to_slice(&l) }
 	return nil
@@ -300,7 +299,7 @@ node_listeners :: proc(d: ^Document, h: base.Handle) -> []Listener {
 @(private)
 node_listeners_ptr :: proc(d: ^Document, h: base.Handle, create: bool) -> ^collections.Array(Listener) {
 	if p := collections.get_ptr(&d.node_listeners, h); p != nil { return p }
-	if !create { return nil }
+	if !create do return nil
 	if n := get(d, h); n != nil { n.flags += { .Has_Listeners } }
 	collections.set(&d.node_listeners, h, {})
 	return collections.get_ptr(&d.node_listeners, h)
@@ -308,8 +307,8 @@ node_listeners_ptr :: proc(d: ^Document, h: base.Handle, create: bool) -> ^colle
 
 add_listener :: proc(d: ^Document, target: base.Handle, type: string, callback, user: u32, capture, once, passive: bool, owner: u32 = 0, work: base.Work = base.Work {}) -> (Listener_Id, Error) {
 	n := get(d, target)
-	if n == nil { return 0, .Invalid_Handle }
-	if type == "" { return 0, .Invalid_Argument }
+	if n == nil do return 0, .Invalid_Handle
+	if type == "" do return 0, .Invalid_Argument
 	list    := node_listeners_ptr(d, target, true)
 	id, err := listener_add(list, d, d.next_listener, type, callback, user, owner, capture, once, passive, work, d.limits.max_listeners)
 	if err != .None && list.count == 0 {
@@ -324,23 +323,23 @@ add_listener :: proc(d: ^Document, target: base.Handle, type: string, callback, 
 
 remove_listener :: proc(d: ^Document, target: base.Handle, id: Listener_Id) -> Error {
 	n := get(d, target)
-	if n == nil { return .Invalid_Handle }
+	if n == nil do return .Invalid_Handle
 	list := node_listeners_ptr(d, target, false)
-	if list == nil { return .Not_Found }
+	if list == nil do return .Not_Found
 	return listener_remove(list, d, id)
 }
 
 // HTML "erase all event listeners and handlers" on every shadow-including inclusive descendant of `root` (what
 // document.open() does to its document). Tombstones, as remove_listener leaves: a dispatch in progress skips them.
 erase_listeners :: proc(d: ^Document, root: base.Handle) {
-	if d.node_listeners.count == 0 { return }
+	if d.node_listeners.count == 0 do return
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.append(&stack, root)
 
 	for stack.count > 0 {
 		h := (collections.pop(&stack) or_else {})
 		n := get(d, h)
-		if n == nil { continue }
+		if n == nil do continue
 		if list := node_listeners_ptr(d, h, false); list != nil {
 			listeners_erase(list, d)
 			listeners_compact(list)
@@ -366,7 +365,7 @@ dispatch :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: Even
 // seen from its tree: AT_TARGET for its capture and its other listeners). Returns whether the event was not
 // canceled, and the event's target once dispatched (NIL when it was cleared: the target was in a shadow tree).
 dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: Event) -> (not_canceled: bool, final_target: base.Handle) {
-	if get(d, target) == nil { return true, target }
+	if get(d, target) == nil do return true, target
 	ev       := proto
 	ev.type   = (strings.clone(proto.type, context.allocator) or_else "")
 	ev.data   = (strings.clone(proto.data, context.allocator) or_else "")
@@ -386,26 +385,26 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 
 	closed_root :: proc(d: ^Document, h: base.Handle) -> bool {
 		n := get(d, h)
-		if n == nil || !(.Is_Shadow in n.flags) { return false }
+		if n == nil || !(.Is_Shadow in n.flags) do return false
 		info := shadow_info(d, h)
 		return info != nil && info.mode == .Closed
 	}
 
 	retarget_rel :: proc(d: ^Document, rel: u64, against: base.Handle) -> u64 {
-		if rel == 0 || get(d, base.Handle(rel)) == nil { return rel }
+		if rel == 0 || get(d, base.Handle(rel)) == nil do return rel
 		return u64(retarget(d, base.Handle(rel), against))
 	}
 
 	// DOM "get the parent": (node, is_window); NIL node and false: none
 	get_parent :: proc(d: ^Document, h: base.Handle, composed, window_ok: bool, first: base.Handle) -> (base.Handle, bool) {
 		n := get(d, h)
-		if n == nil { return base.NIL_HANDLE, false }
-		if h == d.root { return base.NIL_HANDLE, window_ok }
+		if n == nil do return base.NIL_HANDLE, false
+		if h == d.root do return base.NIL_HANDLE, window_ok
 		if .Is_Shadow in n.flags {
-			if !composed && tree_root(d, first) == h { return base.NIL_HANDLE, false }
+			if !composed && tree_root(d, first) == h do return base.NIL_HANDLE, false
 			return n.shadow, false
 		}
-		if n.slot != base.NIL_HANDLE { return n.slot, false }
+		if n.slot != base.NIL_HANDLE do return n.slot, false
 		return n.parent, false
 	}
 
@@ -447,7 +446,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 						for {
 							rr := tree_root(d, r)
 							rn := get(d, rr)
-							if rn == nil || !(.Is_Shadow in rn.flags) { break }
+							if rn == nil || !(.Is_Shadow in rn.flags) do break
 							r = rn.shadow
 						}
 
@@ -473,8 +472,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 				} else if u64(parent) == rel {
 					break
 				} else {
-					cur_target = parent
-					cur_root   = parent_root
+					cur_root = parent_root
 					collections.append(&path, Path_Entry {node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				}
 				slot_in_closed  = false
@@ -490,7 +488,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 
 	for i := path.count - 1; i >= 0; i -= 1 {
 		s := path.data[i]
-		if s.shadow_target == base.NIL_HANDLE { continue }
+		if s.shadow_target == base.NIL_HANDLE do continue
 		clear_targets = is_shadow_root(d, tree_root(d, s.shadow_target))
 		if s.related != 0 && get(d, base.Handle(s.related)) != nil && is_shadow_root(d, tree_root(d, base.Handle(s.related))) { clear_targets = true }
 		break
@@ -502,22 +500,22 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 	// the event was on its way (event_path_moved rewrites the path).
 	holder :: proc(d: ^Document, dp: ^Dispatcher, e: ^Event) -> (^Document, ^Dispatcher, base.Handle) {
 		node := e.path.data[e.path_index].node
-		if get(d, node) != nil { return d, dp, node }
-		if dp.other == nil { return nil, nil, node }
+		if get(d, node) != nil do return d, dp, node
+		if dp.other == nil do return nil, nil, node
 		od, odp := dp.other(dp.user, node)
 		return od, odp, node
 	}
 
 	run_node :: proc(d_in: ^Document, dp: ^Dispatcher, eh: base.Handle, phase: Phase, capture: bool) -> bool {
 		e := base.pool_get(&dp.events, eh)
-		if e == nil { return true }
+		if e == nil do return true
 		d, _, node := holder(d_in, dp, e)
 		n := d != nil ?get(d, node): nil
-		if n == nil { return true }
+		if n == nil do return true
 		e.current_target = node
 		e.phase      = phase
 		n_listeners := node_listeners(d, node)
-		if len(n_listeners) == 0 { return true }
+		if len(n_listeners) == 0 do return true
 		snapshot := collections.array_make(Listener, 0, context.temp_allocator)
 		listeners_snapshot(n_listeners, e.atom, e.type, capture, false, &snapshot)
 		// DOM "invoke": a trusted event nobody listens to under its name goes to those of its legacy name, under that name
@@ -530,16 +528,16 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 		// the node is looked up again before each listener: one may have moved it to another document (its listeners
 		// went with it, owners in that document's terms) or destroyed it
 		Node_Run :: struct { d_in: ^Document, dp: ^Dispatcher, eh: base.Handle, runner: ^Dispatcher, node: base.Handle }
-		r := Node_Run {d_in = d_in, dp = dp, eh = eh}
+		r := Node_Run {.d_in, .dp, .eh}
 		return listeners_run(Listener_Target {
 				user = &r,
 				list = proc(user: rawptr) -> (^collections.Array(Listener), ^Document) {
 					r := (^Node_Run)(user)
 					e := base.pool_get(&r.dp.events, r.eh)
-					if e == nil { return nil, nil }
+					if e == nil do return nil, nil
 					d, runner, node := holder(r.d_in, r.dp, e)
 					n := d != nil ?get(d, node): nil
-					if n == nil { return nil, nil }
+					if n == nil do return nil, nil
 					r.runner, r.node = runner, node
 					return node_listeners_ptr(d, node, false), d
 				},
@@ -559,7 +557,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 	// one struct of the path: target and relatedTarget as seen from it, then its listeners of one pass
 	invoke :: proc(d: ^Document, dp: ^Dispatcher, eh: base.Handle, i: int, capture: bool) -> bool {
 		e := base.pool_get(&dp.events, eh)
-		if e == nil { return true }
+		if e == nil do return true
 		s := e.path.data[i]
 
 		for j := i; j >= 0; j -= 1 {
@@ -569,7 +567,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 		e.related    = s.related
 		e.path_index = i
 		phase: Phase = s.shadow_target != base.NIL_HANDLE ? .At_Target: (capture ? .Capturing: .Bubbling)
-		if e.stop { return true }
+		if e.stop do return true
 		if s.window {
 			e.phase = phase
 			e.current_target = base.NIL_HANDLE
@@ -581,18 +579,18 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 	n_path := path.count
 
 	for i := n_path - 1; i >= 0; i -= 1 {
-		if !invoke(d, dp, eh, i, true) { return true, target }
+		if !invoke(d, dp, eh, i, true) do return true, target
 	}
 
 	for i in 0..<n_path {
 		e := base.pool_get(&dp.events, eh)
-		if e == nil { break }
-		if e.path.data[i].shadow_target == base.NIL_HANDLE && !e.bubbles { continue }
-		if !invoke(d, dp, eh, i, false) { return true, target }
+		if e == nil do break
+		if e.path.data[i].shadow_target == base.NIL_HANDLE && !e.bubbles do continue
+		if !invoke(d, dp, eh, i, false) do return true, target
 	}
 
 	e := base.pool_get(&dp.events, eh)
-	if e == nil { return true, target }
+	if e == nil do return true, target
 	e.phase = .None
 	e.current_target = base.NIL_HANDLE
 	final_target     = e.target
@@ -639,7 +637,7 @@ composed_path :: proc(dp: ^Dispatcher, eh: base.Handle, allocator: Allocator = c
 
 	for index := len(path) - 1; index >= 0; index -= 1 {
 		if path[index].root_of_closed_tree { hidden += 1 }
-		if index == cur_index { break }
+		if index == cur_index do break
 		if path[index].slot_in_closed_tree { hidden -= 1 }
 	}
 

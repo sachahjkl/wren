@@ -10,9 +10,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") DPI_SIZE :: [2]int {1000, 700}
+@(private = "file") DPI_SIZE :: [1000, 700]
 @(private = "file") PARAGRAPHS :: 120
 @(private = "file") SCROLLED_TOP :: 1600
 @(private = "file") MOVED_TAB_SCROLLED_TOP :: 2000

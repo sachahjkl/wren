@@ -7,7 +7,6 @@
 // A JSValue holds a 32-bit pointer, so the engine runs on a heap below 4 GiB: a TLSF arena over memory
 // reserved at a low address.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 mem :: #import "std:memory"
 #import "std:strings"
@@ -59,7 +58,7 @@ point_gc_mark :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue, mark: capi.Mark
 @(private = "file") finalized_at_epilogue: int
 
 @(private = "file")
-count_epilogue :: proc "c" (rt: ^capi.Runtime, opaque: rawptr) {
+count_epilogue :: proc "c" (_: ^capi.Runtime, _: rawptr) {
 	epilogues += 1
 	finalized_at_epilogue = finalized
 }
@@ -87,7 +86,7 @@ pod_gc_mark :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue, mark: capi.Mark_F
 
 // mk(x): a Point.
 @(private = "file")
-mk_point :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
+mk_point :: proc "c" (ctx: ^capi._Pkg_Context, _: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
 	context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
 	o      := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
 	p      := (mem.new(Point, context.allocator) or_else nil)
@@ -103,7 +102,7 @@ mk_point :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, ar
 
 // hold(point, value): the point keeps a counted reference to value.
 @(private = "file")
-hold_value :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
+hold_value :: proc "c" (ctx: ^capi._Pkg_Context, _: capi.JSValue, _: i32, argv: [^]capi.JSValue) -> capi.JSValue {
 	p := cast(^Point) capi.JS_GetOpaque(argv[0], cls_point)
 	if p == nil { return capi.JS_ThrowTypeError(ctx, "not a Point") }
 	capi.JS_FreeValue(ctx, p.held)
@@ -119,7 +118,7 @@ point_x :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue) -> capi.JSValu
 }
 
 @(private = "file")
-add3 :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue, magic: i32, data: [^]capi.JSValue) -> capi.JSValue {
+add3 :: proc "c" (ctx: ^capi._Pkg_Context, _: capi.JSValue, _: i32, argv: [^]capi.JSValue, magic: i32, data: [^]capi.JSValue) -> capi.JSValue {
 	a, b: i32
 	capi.JS_ToInt32(ctx, &a, argv[0])
 	capi.JS_ToInt32(ctx, &b, data[0])
@@ -127,24 +126,23 @@ add3 :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: 
 }
 
 @(private = "file")
-thrower :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
+thrower :: proc "c" (ctx: ^capi._Pkg_Context, _: capi.JSValue, _: i32, _: [^]capi.JSValue) -> capi.JSValue {
 	return capi.JS_ThrowTypeError(ctx, "bad %s %d", cstring("thing"), i32(7))
 }
 
 // An exotic class: every property reads as its own name, own keys are "a" and "b".
 @(private = "file")
-virt_get :: proc "c" (ctx: ^capi._Pkg_Context, obj: capi.JSValue, prop: capi.Atom, receiver: capi.JSValue) -> capi.JSValue {
-	name := capi.JS_AtomToString(ctx, prop)
-	return name
+virt_get :: proc "c" (ctx: ^capi._Pkg_Context, _: capi.JSValue, prop: capi.Atom, _: capi.JSValue) -> capi.JSValue {
+	return capi.JS_AtomToString(ctx, prop)
 }
 
 @(private = "file")
-virt_has :: proc "c" (ctx: ^capi._Pkg_Context, obj: capi.JSValue, prop: capi.Atom) -> i32 {
+virt_has :: proc "c" (_: ^capi._Pkg_Context, _: capi.JSValue, _: capi.Atom) -> i32 {
 	return 1
 }
 
 @(private = "file")
-virt_names :: proc "c" (ctx: ^capi._Pkg_Context, ptab: ^[^]capi.Property_Enum, plen: ^u32, obj: capi.JSValue) -> i32 {
+virt_names :: proc "c" (ctx: ^capi._Pkg_Context, ptab: ^[^]capi.Property_Enum, plen: ^u32, _: capi.JSValue) -> i32 {
 	context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
 	tab    := (mem.make_slice(capi.Property_Enum, 2, capi.host_allocator) or_else nil)
 	tab[0]  = {true, capi.JS_NewAtom(ctx, "a")}
@@ -155,13 +153,13 @@ virt_names :: proc "c" (ctx: ^capi._Pkg_Context, ptab: ^[^]capi.Property_Enum, p
 }
 
 @(private = "file")
-virt_own :: proc "c" (ctx: ^capi._Pkg_Context, desc: ^capi.Property_Descriptor, obj: capi.JSValue, prop: capi.Atom) -> i32 {
+virt_own :: proc "c" (ctx: ^capi._Pkg_Context, desc: ^capi.Property_Descriptor, _: capi.JSValue, prop: capi.Atom) -> i32 {
 	n  := capi.JS_AtomToString(ctx, prop)
 	cs := capi.JS_ToCString(ctx, n)
 	ok := cs == "a" || cs == "b"
 	capi.JS_FreeCString(ctx, cs)
 	capi.JS_FreeValue(ctx, n)
-	if !ok { return 0 }
+	if !ok do return 0
 	if desc != nil {
 		desc^ = {flags = capi.PROP_ENUMERABLE | capi.PROP_CONFIGURABLE, value = capi.mkval(capi.TAG_INT, 5), getter = capi.UNDEFINED, setter = capi.UNDEFINED}
 	}
@@ -169,7 +167,7 @@ virt_own :: proc "c" (ctx: ^capi._Pkg_Context, desc: ^capi.Property_Descriptor, 
 }
 
 @(private = "file")
-buffer_free :: proc "c" (rt: ^capi.Runtime, opaque: rawptr, ptr: rawptr, size: uint) -> rawptr {
+buffer_free :: proc "c" (_: ^capi.Runtime, _: rawptr, ptr: rawptr, size: uint) -> rawptr {
 	if size == 0 {
 		freed_buffers += 1
 		context        = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
@@ -182,12 +180,12 @@ buffer_free :: proc "c" (rt: ^capi.Runtime, opaque: rawptr, ptr: rawptr, size: u
 @(private = "file") shared_bytes: [8]u8
 
 @(private = "file")
-shared_read :: proc "contextless" (user: u64, offset: int, dst: [^]u8, n: int) {
+shared_read :: proc "contextless" (_: u64, offset: int, dst: [^]u8, n: int) {
 	for i in 0..<n { dst[i] = shared_bytes[offset + i] }
 }
 
 @(private = "file")
-shared_write :: proc "contextless" (user: u64, offset: int, src: [^]u8, n: int) {
+shared_write :: proc "contextless" (_: u64, offset: int, src: [^]u8, n: int) {
 	for i in 0..<n { shared_bytes[offset + i] = src[i] }
 }
 
@@ -200,7 +198,7 @@ module_init :: proc "c" (ctx: ^capi._Pkg_Context, m: ^capi.Module_Def) -> i32 {
 native_module: ^capi.Module_Def
 
 @(private = "file")
-module_loader :: proc "c" (ctx: ^capi._Pkg_Context, name: cstring, opaque: rawptr, attributes: capi.JSValue) -> ^capi.Module_Def {
+module_loader :: proc "c" (ctx: ^capi._Pkg_Context, name: cstring, _: rawptr, _: capi.JSValue) -> ^capi.Module_Def {
 	if name == "native:m" {
 		if native_module == nil {
 			native_module = capi.JS_NewCModule(ctx, "native:m", module_init)
@@ -282,8 +280,8 @@ low_free_remove :: proc(h: ^Low_Heap, b: ^Low_Block) {
 
 @(private = "file")
 low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8, bool) {
-	if size == 0 { return nil, true }
-	align := alignment < 8 ?8: alignment
+	if size == 0 do return nil, true
+	align := max(alignment, 8)
 
 	for b := h.free_head; b != nil; b = b.next_free {
 		start   := uintptr(b) + uintptr(size_of(Low_Block)) + uintptr(size_of(uintptr))
@@ -291,7 +289,7 @@ low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8
 		need    := int((aligned - uintptr(b)) + uintptr(size))
 		need     = (need + 15) & ~15
 		if need < size_of(Low_Block) + 16 { need = size_of(Low_Block) + 16 }
-		if b.size < need { continue }
+		if b.size < need do continue
 		low_free_remove(h, b)
 		rem := b.size - need
 		if rem >= size_of(Low_Block) + 32 {
@@ -314,9 +312,9 @@ low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8
 
 @(private = "file")
 low_free_ptr :: proc(h: ^Low_Heap, p: rawptr) {
-	if p == nil { return }
+	if p == nil do return
 	b := (^^Low_Block)(uintptr(p) - uintptr(size_of(uintptr)))^
-	if !b.used { return }
+	if !b.used do return
 	b.used = false
 	after := (^Low_Block)(uintptr(b) + uintptr(b.size))
 	if uintptr(after) < h.end && !after.used {
@@ -362,7 +360,7 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 		avail    := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
 		copy_len := old_size > 0 ?min(min(old_size, avail), size): min(avail, size)
 		out, ok  := low_alloc_bytes(h, size, alignment, false)
-		if !ok { return nil, .Out_Of_Memory }
+		if !ok do return nil, .Out_Of_Memory
 		if copy_len > 0 { _ = mem.bytes_copy(out[:copy_len], ([^]u8)(old_memory)[:copy_len]) }
 		if mode == .Resize && size > copy_len { mem.bytes_zero(out[copy_len:]) }
 		low_free_ptr(h, old_memory)

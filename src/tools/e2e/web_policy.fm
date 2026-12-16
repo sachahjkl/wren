@@ -17,7 +17,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-fmt :: #import "std:format"
 
 // The default block of ports: every address goes through testenv.url.
 @(private = "file") A :: "http://127.0.0.1:8765"
@@ -62,7 +61,7 @@ expect :: proc(t: ^testing.T, ok: bool, what: string, loc := #caller_location) {
 
 // What a test keeps of its requests, until its end: a temporary allocator (the runner frees it after each test).
 @(private = "file")
-on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+on_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	r := (^Result)(user)
 	_ctx_0 := context; _ctx_0.allocator = base.process_context().temp_allocator; context = _ctx_0
 	switch ev.kind {
@@ -88,7 +87,7 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 @(private = "file")
 run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
 	r := (memory.new(Result, context.temp_allocator) or_else nil)
-	fetch.start(&world.loader, {request = d, on_event = on_event, user = r, collect = true})
+	fetch.start(&world.loader, {request = d, .on_event, user = r, collect = true})
 	if !wait_until(t, d.url, r, proc(r: ^Result) -> bool { return r.done }) { r.failed, r.detail = true, "timeout" }
 	last = r^
 	return r^
@@ -105,14 +104,14 @@ env :: proc(t: ^testing.T, doc_url: string) -> ^fetch.Environment {
 
 @(private = "file")
 get :: proc(t: ^testing.T, target: string, from: ^fetch.Environment, mode: fetch.Mode = fetch.Mode.Cors, creds: fetch.Credentials = fetch.Credentials.Same_Origin) -> Result {
-	return run_fetch(t, {url = target, mode = mode, credentials = creds, initiator = from, guard = .Request})
+	return run_fetch(t, {url = target, .mode, credentials = creds, initiator = from, guard = .Request})
 }
 
 @(private = "file")
 echo :: proc(r: Result) -> collections.Map(string, string) {
 	out    := collections.map_make(string, string, 16, context.temp_allocator)
 	v, err := json.parse(r.body, allocator = context.temp_allocator)
-	if err.kind != .None { return out }
+	if err.kind != .None do return out
 	if obj, ok := v.(json.Object); ok {
 		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if s, is_str := val.(json.String); is_str { collections.set(&out, k, string(s)) } }
 	}
@@ -252,7 +251,7 @@ preflights_seen :: proc(t: ^testing.T) -> int {
 
 @(private = "file")
 send :: proc(t: ^testing.T, method: string, target: string, headers: []fetch.Header_Pair) -> Result {
-	return run_fetch(t, {url = target, method = method, body = transmute([]byte) string("abc"), headers = headers, mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
+	return run_fetch(t, {url = target, .method, body = transmute([]byte) string("abc"), .headers, mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
 }
 
 @(test)
@@ -298,9 +297,9 @@ policy_cookies :: proc(t: ^testing.T) {
 	expect(t, r.body == "sid=abc; pref=1", "cookies are sent same-origin")
 	r = get(t, testenv.url(A + "/cookie/show"), doc, .Same_Origin, .Omit)
 	expect(t, r.body == "", "credentials: omit sends nothing")
-	r = run_fetch(t, {url = testenv.url(A + "/cookie/set?raw=gone=1%3B%20Max-Age=60"), mode = .Cors, credentials = .Omit, initiator = doc})
+	run_fetch(t, {url = testenv.url(A + "/cookie/set?raw=gone=1%3B%20Max-Age=60"), mode = .Cors, credentials = .Omit, initiator = doc})
 	expect(t, cookies.count(&world.profile.jar) == 2, "credentials: omit stores nothing")
-	r = run_fetch(t, {url = testenv.url(A + "/cookie/set?raw=h=1%3B%20HttpOnly%3B%20Path=/&raw=bad=1%3B%20Domain=example.org"), mode = .Navigate, credentials = .Include, initiator = nil})
+	run_fetch(t, {url = testenv.url(A + "/cookie/set?raw=h=1%3B%20HttpOnly%3B%20Path=/&raw=bad=1%3B%20Domain=example.org"), mode = .Navigate, credentials = .Include, initiator = nil})
 	expect(t, cookies.count(&world.profile.jar) == 3, "invalid cookies are dropped, HttpOnly kept")
 	r = get(t, testenv.url(A + "/echo-headers"), doc, .Same_Origin, .Same_Origin)
 	expect(t, strings.contains((collections.get(&echo(r), "cookie") or_else {}), "h=1"), "HttpOnly cookies are sent by the browser")
@@ -528,7 +527,7 @@ policy_cancellation :: proc(t: ^testing.T) {
 	slow  := testenv.url(A + "/slow")
 	scope := base.scope_make("doc")
 	r     := (memory.new(Result, context.temp_allocator) or_else nil)
-	fetch.start(&world.loader, {request = {url = slow, mode = .Same_Origin, initiator = doc}, on_event = on_event, user = r, scope = scope})
+	fetch.start(&world.loader, {request = {url = slow, mode = .Same_Origin, initiator = doc}, .on_event, user = r, .scope})
 	wait_until(t, "the first byte of the slow body", r, proc(r: ^Result) -> bool { return len(r.body) > 0 })
 	expect(t, fetch.in_flight(&world.loader) == 1, "a task is in flight")
 	seen := r^
@@ -539,7 +538,7 @@ policy_cancellation :: proc(t: ^testing.T) {
 	other_scope := base.scope_make("doc")
 	defer base.scope_close(other_scope)
 	other := (memory.new(Result, context.temp_allocator) or_else nil)
-	fetch.start(&world.loader, {request = {url = slow, mode = .Same_Origin, initiator = doc}, on_event = on_event, user = other, scope = other_scope})
+	fetch.start(&world.loader, {request = {url = slow, mode = .Same_Origin, initiator = doc}, .on_event, user = other, scope = other_scope})
 	wait_until(t, "a later tick of the server", other, proc(r: ^Result) -> bool { return len(r.body) >= SLOW_BYTES_THAT_TAKE_A_SERVER_TICK })
 	expect(t, !r.done && r.got_response == seen.got_response && r.body == seen.body, "no event is delivered after cancellation")
 }

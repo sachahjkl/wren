@@ -1,7 +1,6 @@
 #module browser
 
 fmt :: #import "std:format"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "wb:base"
 config :: #import "trame:config"
@@ -9,7 +8,6 @@ process :: #import "trame:process"
 #import "wb:fetch"
 #import "wb:page"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // about:demos: every demo and test page that comes with Wren, by theme, with what each one shows.
@@ -29,7 +27,7 @@ DEMOS_PREFS := [2]config.Def {
 		description = "The test server (testserver.exe) that about:demos links to for the pages that need it (network images, form submission, slow stylesheets, CSP), and for every page when no folder of demos is found."},
 }
 
-register_demos_prefs :: proc(p: ^config.Prefs) { config.register(p, DEMOS_PREFS[:]) }
+register_demos_prefs :: proc(p: ^config.Prefs) { config.register(p, DEMOS_PREFS) }
 
 Demos_Settings :: struct {
 	path:       string, // owned
@@ -327,7 +325,7 @@ with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 // os.get_executable_path on every system).
 exe_directory :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
-	if exe == "" { return "" }
+	if exe == "" do return ""
 	return process.parent_dir(exe)
 }
 
@@ -345,9 +343,9 @@ repository_of :: proc(dir: string) -> string {
 	d := dir
 
 	for _ in 0..<4 {
-		if is_file(jpath(d, "examples", "site", "index.html")) { return d }
+		if is_file(jpath(d, "examples", "site", "index.html")) do return d
 		parent := process.parent_dir(d)
-		if parent == "" || parent == d { break }
+		if parent == "" || parent == d do break
 		d = parent
 	}
 
@@ -372,12 +370,12 @@ demo_href :: proc(app: ^App, d: Demo, base_url: string, allocator: Allocator = c
 	case d.path == "": return ""
 	case d.perf:
 		exe := exe_directory()
-		if exe == "" { return "" }
+		if exe == "" do return ""
 		repo := repository_of(exe)
-		if repo == "" { return "" }
+		if repo == "" do return ""
 		perf_dir := jpath(repo, "build", "perf")
 		file     := jpath(perf_dir, d.path)
-		if !is_file(file) { return "" }
+		if !is_file(file) do return ""
 		return (strings.concatenate([]string {file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
 	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string {strings.trim_right(server, "/"), d.path}, allocator) or_else "")
 	case d.server: return (strings.concatenate([]string {server, "site/", d.path}, allocator) or_else "")
@@ -462,7 +460,7 @@ demos_html :: proc(app: ^App) -> string {
 		}
 
 		for d in DEMOS {
-			if d.theme != theme { continue }
+			if d.theme != theme do continue
 			href := demo_href(app, d, base_url)
 			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
@@ -519,7 +517,7 @@ show_demos :: proc(app: ^App, t: ^Tab) {
 
 // A document of the browser itself (about:home, about:demos): what it opens is opened by the browser's UI.
 builtin_document :: proc(p: ^page.Page) -> bool {
-	if p == nil { return false }
+	if p == nil do return false
 	return is_builtin_href(p.env.location.href)
 }
 

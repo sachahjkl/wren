@@ -16,7 +16,7 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:memory"
 
-console :: proc(user: rawptr, level: page.Log_Level, message: string) {}
+console :: proc(_: rawptr, _: page.Log_Level, _: string) {}
 
 main :: proc() {
 	context = testenv.context_of_process()
@@ -41,7 +41,7 @@ main :: proc() {
 
 	for c in CASES {
 		argv: [2]u32
-		res    := page.call_export(p, inst, c.export, argv[:])
+		res    := page.call_export(p, inst, c.export, argv)
 		result := i64(u64(argv[0]) | u64(argv[1]) << 32)
 		pass   := false
 		switch c.expect {

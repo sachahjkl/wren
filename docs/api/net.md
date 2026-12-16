@@ -137,7 +137,7 @@ Fetch Fetch_start(string url, FetchCallback callback, i32 user = 0, string metho
 fetch(url, {method, headers, body, ...}) with a callback. `headers` are "Name: value" lines (CR LF or LF). A
 relative URL resolves against the document (or the worker's script).
 
-Host: `Fetch_start :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions) -> u64`
+Host: `api_host_fetch_start :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions) -> u64`
 
 ### `Fetch_state`
 
@@ -145,7 +145,7 @@ Host: `Fetch_start :: proc(c: ^Call, url: string, callback: u32, user: i32, meth
 FetchState Fetch_state(Fetch request)
 ```
 
-Host: `Fetch_state :: proc(c: ^Call, request: Api_Fetch) -> Api_FetchState`
+Host: `api_host_fetch_state :: proc(c: ^Call, request: Api_Fetch) -> Api_FetchState`
 
 ### `Fetch_status`
 
@@ -155,7 +155,7 @@ i32 Fetch_status(Fetch request)
 
 The HTTP status (0 for an opaque response).
 
-Host: `Fetch_status :: proc(c: ^Call, request: Api_Fetch) -> i32`
+Host: `api_host_fetch_status :: proc(c: ^Call, request: Api_Fetch) -> i32`
 
 ### `Fetch_statusText`
 
@@ -165,7 +165,7 @@ string Fetch_statusText(Fetch request)
 
 The status message of the response ("" over HTTP/2 and HTTP/3, which have none).
 
-Host: `Fetch_statusText :: proc(c: ^Call, request: Api_Fetch) -> string`
+Host: `api_host_fetch_status_text :: proc(c: ^Call, request: Api_Fetch) -> string`
 
 ### `Fetch_hasBody`
 
@@ -175,7 +175,7 @@ bool Fetch_hasBody(Fetch request)
 
 False for a response that has no body whatever the server sent: to a HEAD, or of a null body status (204, 205, 304...).
 
-Host: `Fetch_hasBody :: proc(c: ^Call, request: Api_Fetch) -> bool`
+Host: `api_host_fetch_has_body :: proc(c: ^Call, request: Api_Fetch) -> bool`
 
 ### `Fetch_type`
 
@@ -183,7 +183,7 @@ Host: `Fetch_hasBody :: proc(c: ^Call, request: Api_Fetch) -> bool`
 ResponseType Fetch_type(Fetch request)
 ```
 
-Host: `Fetch_type :: proc(c: ^Call, request: Api_Fetch) -> Api_ResponseType`
+Host: `api_host_fetch_type :: proc(c: ^Call, request: Api_Fetch) -> Api_ResponseType`
 
 ### `Fetch_redirected`
 
@@ -191,7 +191,7 @@ Host: `Fetch_type :: proc(c: ^Call, request: Api_Fetch) -> Api_ResponseType`
 bool Fetch_redirected(Fetch request)
 ```
 
-Host: `Fetch_redirected :: proc(c: ^Call, request: Api_Fetch) -> bool`
+Host: `api_host_fetch_redirected :: proc(c: ^Call, request: Api_Fetch) -> bool`
 
 ### `Fetch_headers`
 
@@ -201,7 +201,7 @@ string Fetch_headers(Fetch request)
 
 The response headers the module may see: "Name: value" lines, CR LF terminated.
 
-Host: `Fetch_headers :: proc(c: ^Call, request: Api_Fetch) -> string`
+Host: `api_host_fetch_headers :: proc(c: ^Call, request: Api_Fetch) -> string`
 
 ### `Fetch_url`
 
@@ -211,7 +211,7 @@ string Fetch_url(Fetch request)
 
 The final URL (after redirects).
 
-Host: `Fetch_url :: proc(c: ^Call, request: Api_Fetch) -> string`
+Host: `api_host_fetch_url :: proc(c: ^Call, request: Api_Fetch) -> string`
 
 ### `Fetch_error`
 
@@ -221,7 +221,7 @@ string Fetch_error(Fetch request)
 
 Why it failed ("" before a failure).
 
-Host: `Fetch_error :: proc(c: ^Call, request: Api_Fetch) -> string`
+Host: `api_host_fetch_error :: proc(c: ^Call, request: Api_Fetch) -> string`
 
 ### `Fetch_errorKind`
 
@@ -231,7 +231,7 @@ i32 Fetch_errorKind(Fetch request)
 
 The fetch.Error_Kind of a failure (0 none, then Bad_URL, Bad_Scheme... in the browser's order).
 
-Host: `Fetch_errorKind :: proc(c: ^Call, request: Api_Fetch) -> i32`
+Host: `api_host_fetch_error_kind :: proc(c: ^Call, request: Api_Fetch) -> i32`
 
 ### `Fetch_bodyLength`
 
@@ -241,7 +241,7 @@ u64 Fetch_bodyLength(Fetch request)
 
 The bytes of the body received so far.
 
-Host: `Fetch_bodyLength :: proc(c: ^Call, request: Api_Fetch) -> u64`
+Host: `api_host_fetch_body_length :: proc(c: ^Call, request: Api_Fetch) -> u64`
 
 ### `Fetch_readBody`
 
@@ -251,7 +251,7 @@ i32 Fetch_readBody(Fetch request, u64 offset, out bytes buffer)
 
 Copies the body from `offset` into `buffer`; returns how many bytes were copied.
 
-Host: `Fetch_readBody :: proc(c: ^Call, request: Api_Fetch, offset: u64, buffer: []u8) -> i32`
+Host: `api_host_fetch_read_body :: proc(c: ^Call, request: Api_Fetch, offset: u64, buffer: []u8) -> i32`
 
 ### `Fetch_release`
 
@@ -263,5 +263,5 @@ Cancels the request if needed and frees the record.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fetch_release :: proc(c: ^Call, request: Api_Fetch) -> Api_Error`
+Host: `api_host_fetch_release :: proc(c: ^Call, request: Api_Fetch) -> Api_Error`
 

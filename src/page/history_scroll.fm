@@ -25,8 +25,8 @@
 // that names nothing: NIL and not `top`.
 indicated_part :: proc(p: ^Page) -> (el: base.Handle, top: bool) {
 	loc := p.env.location
-	if !loc.has_fragment { return base.NIL_HANDLE, false }
-	if loc.fragment == "" { return base.NIL_HANDLE, true }
+	if !loc.has_fragment do return base.NIL_HANDLE, false
+	if loc.fragment == "" do return base.NIL_HANDLE, true
 	if h := potential_indicated(p.doc, loc.fragment); h != base.NIL_HANDLE { return h, false }
 	decoded := url.percent_decode(loc.fragment)
 	if h := potential_indicated(p.doc, decoded); h != base.NIL_HANDLE { return h, false }
@@ -39,7 +39,7 @@ potential_indicated :: proc(d: ^dom.Document, name: string) -> base.Handle {
 
 	for cur := d.root; cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
-		if n.kind != .Element || n.ns != .HTML || n.name != "a" { continue }
+		if n.kind != .Element || n.ns != .HTML || n.name != "a" do continue
 		if v, ok := dom.get_attribute(d, cur, "name"); ok && v == name { return cur }
 	}
 
@@ -86,7 +86,7 @@ scroll_to_fragment :: proc(p: ^Page, to_top: bool = false, animate: bool = true)
 // The document's computed scroll-behavior is smooth (CSSOM View: that of the root element), and the preferences let it.
 @(private = "file")
 smooth_scrolling :: proc(p: ^Page) -> bool {
-	if p.styled == nil || !p.settings.web.fragment_smooth { return false }
+	if p.styled == nil || !p.settings.web.fragment_smooth do return false
 	cs := style.style_of(p.styled, jd_document_element(p.doc))
 	return cs != nil && cs.scroll_behavior == .Smooth
 }
@@ -95,7 +95,7 @@ smooth_scrolling :: proc(p: ^Page) -> bool {
 @(private)
 persisted_capture_scroll :: proc(p: ^Page, e: ^History_Entry) {
 	jl := &js_dom_state(p).layout
-	if !jl.has { return }
+	if !jl.has do return
 	vp := jl.embedder.viewport(jl.embedder.user, p)
 	if vp.scale <= 0 { vp.scale = 1 }
 	ps := &e.persisted
@@ -103,10 +103,10 @@ persisted_capture_scroll :: proc(p: ^Page, e: ^History_Entry) {
 	ps.saved  = true
 	ps.scroll = {f32(vp.scroll_x), f32(vp.scroll_y)}
 	l        := jl.result
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 
 	for _me in l.scroll.entries { if _me.state != .Occupied do continue; node := _me.key; off := _me.value
-		if off == {} { continue }
+		if off == {} do continue
 		if path := element_path(p.doc, node); path != "" { persisted_add_container(ps, path, off / f32(vp.scale)) }
 	}
 }
@@ -128,7 +128,7 @@ persisted_restore_scroll :: proc(p: ^Page, e: ^History_Entry) {
 @(private)
 traversal_scroll :: proc(p: ^Page, e: ^History_Entry, intercepted: bool) {
 	target_from_url(p)
-	if intercepted || e.scroll_manual { return }
+	if intercepted || e.scroll_manual do return
 	if e.persisted.saved { persisted_restore_scroll(p, e) } else { scroll_to_fragment(p) }
 }
 
@@ -136,7 +136,7 @@ traversal_scroll :: proc(p: ^Page, e: ^History_Entry, intercepted: bool) {
 @(private)
 document_scroll :: proc(p: ^Page) -> [2]f64 {
 	jl := &js_dom_state(p).layout
-	if !jl.has { return {} }
+	if !jl.has do return {}
 	vp := jl.embedder.viewport(jl.embedder.user, p)
 	return {vp.scroll_x, vp.scroll_y}
 }
@@ -144,9 +144,9 @@ document_scroll :: proc(p: ^Page) -> [2]f64 {
 // The scroll of an intercepted navigation of `type` (Nav_Type), after its handlers or at event.scroll(). A traversal
 // restores the entry's positions (whatever history.scrollRestoration says), unless the document was scrolled since its
 // navigate event fired; a push, a replace or a reload goes to the fragment, else to the top.
-Navigation_scroll :: proc(c: ^Call, type: i32) {
+api_host_navigation_scroll :: proc(c: ^Call, type: i32) {
 	p := c.page
-	if p.web == nil { return }
+	if p.web == nil do return
 	if Nav_Type(type) != .Traverse {
 		scroll_to_fragment(p, to_top = true)
 		return

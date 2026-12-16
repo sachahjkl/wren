@@ -73,7 +73,7 @@ iter_state_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID, kind
 	return o
 }
 
-iter_state_free :: proc(rt: ^Runtime, st: ^Iter_State) {
+iter_state_free :: proc(_: ^Runtime, st: ^Iter_State) {
 	collections.destroy(&st.keys)
 	if st.extra != nil { collections.destroy(&st.buf) }
 }
@@ -83,7 +83,7 @@ iter_state_trace :: proc(rt: ^Runtime, st: ^Iter_State) {
 
 	for a in collections.to_slice(&st.keys) { mark_atom(rt, a) } // (a for-in's keys: the atoms are weak, and a key the loop deletes is still listed)
 
-	if st.extra == nil { return }
+	if st.extra == nil do return
 
 	for v in collections.to_slice(&st.buf) { mark_value(rt, v) }
 
@@ -115,24 +115,24 @@ iter_result :: proc(ctx: ^_Pkg_Context, value: Value, done: bool) -> Value {
 get_iterator :: proc(ctx: ^_Pkg_Context, obj: Value, is_async: bool) -> Value {
 	if is_async {
 		m := get(ctx, obj, well_known_atom(.async_iterator))
-		if is_exception(m) { return EXCEPTION }
+		if is_exception(m) do return EXCEPTION
 		if is_nullish(m) {
 			sm := get(ctx, obj, well_known_atom(.iterator))
-			if is_exception(sm) { return EXCEPTION }
+			if is_exception(sm) do return EXCEPTION
 			if !is_callable(sm) { return throw_type_error(ctx, "value is not iterable") }
 			it := call(ctx, sm, obj, {})
-			if is_exception(it) { return EXCEPTION }
+			if is_exception(it) do return EXCEPTION
 			if it.tag != .object { return throw_type_error(ctx, "iterator must be an object") }
 			return create_async_from_sync_iterator(ctx, it)
 		}
 		if !is_callable(m) { return throw_type_error(ctx, "value is not async iterable") }
 		it := call(ctx, m, obj, {})
-		if is_exception(it) { return EXCEPTION }
+		if is_exception(it) do return EXCEPTION
 		if it.tag != .object { return throw_type_error(ctx, "iterator must be an object") }
 		return it
 	}
 	m := get(ctx, obj, well_known_atom(.iterator))
-	if is_exception(m) { return EXCEPTION }
+	if is_exception(m) do return EXCEPTION
 	return iterator_from_method(ctx, obj, m)
 }
 
@@ -140,7 +140,7 @@ get_iterator :: proc(ctx: ^_Pkg_Context, obj: Value, is_async: bool) -> Value {
 iterator_from_method :: proc(ctx: ^_Pkg_Context, obj, m: Value) -> Value {
 	if !is_callable(m) { return throw_type_error(ctx, "value is not iterable") }
 	it := call(ctx, m, obj, {})
-	if is_exception(it) { return EXCEPTION }
+	if is_exception(it) do return EXCEPTION
 	if it.tag != .object { return throw_type_error(ctx, "iterator must be an object") }
 	return it
 }
@@ -157,9 +157,9 @@ for_of_fast :: proc(ctx: ^_Pkg_Context, obj, m: Value) -> bool {
 	if obj.tag != .object || m.tag != .object || as_obj(m) != ctx.array_proto_values { return false }
 	proto := ctx.class_proto[.array_iterator]
 	i     := shape_find(proto.shape, pa(.A_next))
-	if i < 0 || proto.shape.props.data[i].kind != .data { return false }
+	if i < 0 || proto.shape.props.data[i].kind != .data do return false
 	next := proto.slots[i].value
-	if next.tag != .object || as_obj(next).class != .c_function { return false }
+	if next.tag != .object || as_obj(next).class != .c_function do return false
 	nd, ok := as_obj(next).data.(Native_Data)
 	return ok && nd.fn == array_iterator_next_native
 }
@@ -171,7 +171,7 @@ for_of_index :: #force_inline proc "contextless" (i: i64) -> Value { return Valu
 // IteratorClose of what for_of_start left: an iterator and its `next`, or (for_of_fast) the object and the index of an iterator
 // nothing made. Such an iterator is made when %ArrayIteratorPrototype% or what it inherits from may have a `return`, and closed.
 for_of_close :: proc(ctx: ^_Pkg_Context, it, next: Value, is_exc: bool) -> int {
-	if next.tag != .uninitialized { return iterator_close(ctx, it, is_exc) }
+	if next.tag != .uninitialized do return iterator_close(ctx, it, is_exc)
 
 	for o := ctx.class_proto[.array_iterator]; o != nil; o = o.shape.proto {
 		if o.class == .proxy || o.class == .host || o.shape.lazy != nil || shape_find(o.shape, pa(.A_return)) >= 0 {
@@ -201,21 +201,21 @@ array_iterator_length :: proc(ctx: ^_Pkg_Context, o: ^Object) -> (i64, bool) {
 // A step of an iterator of Array.prototype.values over `o` at index i: (value, done, ok).
 array_values_at :: proc(ctx: ^_Pkg_Context, o: ^Object, i: i64) -> (Value, bool, bool) {
 	n, ok := array_iterator_length(ctx, o)
-	if !ok { return UNDEFINED, false, false }
-	if i >= n { return UNDEFINED, true, true }
+	if !ok do return UNDEFINED, false, false
+	if i >= n do return UNDEFINED, true, true
 	if (((o.bits >> 2) & 1) != 0) {
 		ad := array_data(o)
-		if i < i64(ad.count) { return ad.values[i], false, true }
+		if i < i64(ad.count) do return ad.values[i], false, true
 	}
 	v := get_index(ctx, mk_obj(o), i)
-	if is_exception(v) { return UNDEFINED, false, false }
+	if is_exception(v) do return UNDEFINED, false, false
 	return v, false, true
 }
 
 // IteratorStep + IteratorValue: (value, done, ok).
 iterator_step_value :: proc(ctx: ^_Pkg_Context, it, next: Value) -> (Value, bool, bool) {
 	r := call(ctx, next, it, {})
-	if is_exception(r) { return UNDEFINED, false, false }
+	if is_exception(r) do return UNDEFINED, false, false
 	return iter_result_unpack(ctx, r)
 }
 
@@ -226,10 +226,10 @@ iter_result_unpack :: proc(ctx: ^_Pkg_Context, r: Value) -> (Value, bool, bool) 
 		return UNDEFINED, false, false
 	}
 	dv := get(ctx, r, pa(.A_done))
-	if is_exception(dv) { return UNDEFINED, false, false }
-	if to_boolean(dv) { return UNDEFINED, true, true }
+	if is_exception(dv) do return UNDEFINED, false, false
+	if to_boolean(dv) do return UNDEFINED, true, true
 	v := get(ctx, r, pa(.A_value))
-	if is_exception(v) { return UNDEFINED, false, false }
+	if is_exception(v) do return UNDEFINED, false, false
 	return v, false, true
 }
 
@@ -276,7 +276,7 @@ iterator_close :: proc(ctx: ^_Pkg_Context, it: Value, is_exc: bool) -> int {
 // computed by a class).
 plain_keys_object :: #force_inline proc(o: ^Object) -> bool {
 	shape_ensure(o.shape)
-	if object_has_elements(o) || is_typed_array_class(o.class) { return false }
+	if object_has_elements(o) || is_typed_array_class(o.class) do return false
 	#partial switch o.class {
 	case .proxy, .string, .module_ns, .host, .arguments, .mapped_arguments:
 		return false
@@ -295,12 +295,12 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 	n_enum    := 0
 
 	for p := o; p != nil; p = p.shape.proto {
-		if !plain_keys_object(p) { return false }
+		if !plain_keys_object(p) do return false
 
 		for pr in collections.to_slice(&p.shape.props) {
-			if atom_is_int(pr.atom) { return false }
+			if atom_is_int(pr.atom) do return false
 			e := &rt.atoms.data[pr.atom]
-			if e.kind != .string { continue }
+			if e.kind != .string do continue
 			if e.str.len == 10 {
 				if _, isi := atom_index(rt, pr.atom); isi { return false } // spells an array index above ATOM_MAX_INT
 			}
@@ -313,21 +313,21 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 		n += 1
 	}
 
-	if last_enum < 0 { return true }
+	if last_enum < 0 do return true
 	collections.reserve(&st.keys, n_enum)
 	seen := collections.array_make(Atom, 16, tmp(rt))
 	i    := 0
 
 	for p := o; p != nil && i <= last_enum; p = p.shape.proto {
 		for pr in collections.to_slice(&p.shape.props) {
-			if rt.atoms.data[pr.atom].kind != .string { continue }
+			if rt.atoms.data[pr.atom].kind != .string do continue
 			shadowed := false
 
 			for s in collections.to_slice(&seen) {
 				if s == pr.atom { shadowed = true; break }
 			}
 
-			if shadowed { continue }
+			if shadowed do continue
 			if i < last_enum { collections.append(&seen, pr.atom) } // hidden keys shadow too
 			if .enumerable in pr.flags { collections.append(&st.keys, pr.atom) }
 		}
@@ -345,13 +345,13 @@ build_for_in_iterator :: #force_no_inline proc(ctx: ^_Pkg_Context, v: Value) -> 
 	obj := v
 	if v.tag != .object && !is_nullish(v) {
 		obj = to_object(ctx, v)
-		if is_exception(obj) { return EXCEPTION }
+		if is_exception(obj) do return EXCEPTION
 	}
 	it     := iter_state_new(ctx, nil, .for_in_iterator, .for_in, obj)
 	st     := it.data.(^Iter_State)
 	st.keys = collections.array_make(Atom, 0, rt_allocator(rt))
-	if obj.tag != .object { return mk_obj(it) }
-	if for_in_collect_plain(ctx, st, as_obj(obj)) { return mk_obj(it) }
+	if obj.tag != .object do return mk_obj(it)
+	if for_in_collect_plain(ctx, st, as_obj(obj)) do return mk_obj(it)
 	seen  := collections.map_make(Atom, bool, 16, tmp(rt))
 	o     := as_obj(obj)
 	keys  := collections.array_make(Atom, 16, tmp(rt))
@@ -359,22 +359,22 @@ build_for_in_iterator :: #force_no_inline proc(ctx: ^_Pkg_Context, v: Value) -> 
 
 	for o != nil {
 		collections.clear(&keys)
-		if !own_property_keys(ctx, o, &keys, { .strings }) { return EXCEPTION }
+		if !own_property_keys(ctx, o, &keys, { .strings }) do return EXCEPTION
 
 		for k in collections.to_slice(&keys) {
-			if (collections.get(&seen, k) or_else {}) { continue }
+			if (collections.get(&seen, k) or_else {}) do continue
 			collections.set(&seen, k, true)
 			d: Prop_Desc
 			r := get_own_property(ctx, o, k, &d)
-			if r < 0 { return EXCEPTION }
+			if r < 0 do return EXCEPTION
 			if r == 1 && .enumerable in d.flags { collections.append(&st.keys, k) }
 		}
 
 		pv := get_prototype_of(ctx, o)
-		if is_exception(pv) { return EXCEPTION }
+		if is_exception(pv) do return EXCEPTION
 		o      = pv.tag == .object ?as_obj(pv): nil
 		depth += 1
-		if depth & 1023 == 0 && poll_interrupt(ctx) { return EXCEPTION }
+		if depth & 1023 == 0 && poll_interrupt(ctx) do return EXCEPTION
 	}
 
 	return mk_obj(it)
@@ -398,8 +398,8 @@ for_in_next :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp: int
 			o := as_obj(obj)
 			if o.class != .proxy {
 				h := has_property(ctx, o, k)
-				if h < 0 { return false }
-				if h == 0 { continue }
+				if h < 0 do return false
+				if h == 0 do continue
 			}
 		}
 		stack[sp]     = atom_to_value(ctx.rt, k)
@@ -414,18 +414,18 @@ for_in_next :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp: int
 
 // --- array iterators ---
 
-array_iterator_next_native :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+array_iterator_next_native :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	if this.tag != .object || as_obj(this).class != .array_iterator {
 		return throw_type_error(ctx, "not an Array Iterator")
 	}
 	v, done, ok := array_iterator_step(ctx, as_obj(this).data.(^Iter_State))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return iter_result(ctx, v, done)
 }
 
 // One step of an Array Iterator, without the result object: (value, done, ok).
 array_iterator_step :: proc(ctx: ^_Pkg_Context, st: ^Iter_State) -> (Value, bool, bool) {
-	if st.done || st.target.tag != .object { return UNDEFINED, true, true }
+	if st.done || st.target.tag != .object do return UNDEFINED, true, true
 	o := as_obj(st.target)
 	i := st.index
 	v: Value
@@ -437,17 +437,17 @@ array_iterator_step :: proc(ctx: ^_Pkg_Context, st: ^Iter_State) -> (Value, bool
 		n, ok = array_iterator_length(ctx, o)
 		done  = i >= n
 	}
-	if !ok { return UNDEFINED, false, false }
+	if !ok do return UNDEFINED, false, false
 	if done {
 		st.done   = true
 		st.target = UNDEFINED
 		return UNDEFINED, true, true
 	}
 	st.index += 1
-	if st.kind == .array_keys { return mk_i64(i), false, true }
+	if st.kind == .array_keys do return mk_i64(i), false, true
 	if st.kind == .array_entries {
 		v = get_index(ctx, mk_obj(o), i)
-		if is_exception(v) { return UNDEFINED, false, false }
+		if is_exception(v) do return UNDEFINED, false, false
 		return mk_obj(array_from_values(ctx, {mk_i64(i), v})), false, true
 	}
 	return v, false, true
@@ -455,7 +455,7 @@ array_iterator_step :: proc(ctx: ^_Pkg_Context, st: ^Iter_State) -> (Value, bool
 
 // Is `next` the built-in Generator.prototype.next, applied to a generator object?
 is_builtin_generator_next :: #force_inline proc(it, next: Value) -> bool {
-	if it.tag != .object || next.tag != .object { return false }
+	if it.tag != .object || next.tag != .object do return false
 	if as_obj(it).class != .generator || as_obj(next).class != .c_function { return false }
 	nd, ok := as_obj(next).data.(Native_Data)
 	return ok && nd.fn == generator_resume && as_obj(next).magic == GEN_NEXT
@@ -463,7 +463,7 @@ is_builtin_generator_next :: #force_inline proc(it, next: Value) -> bool {
 
 // Is `next` the realm's own %ArrayIteratorPrototype%.next, applied to an Array Iterator?
 is_builtin_array_iter :: #force_inline proc(it, next: Value) -> bool {
-	if it.tag != .object || next.tag != .object { return false }
+	if it.tag != .object || next.tag != .object do return false
 	if as_obj(it).class != .array_iterator || as_obj(next).class != .c_function { return false }
 	nd, ok := as_obj(next).data.(Native_Data)
 	return ok && nd.fn == array_iterator_next_native
@@ -471,7 +471,7 @@ is_builtin_array_iter :: #force_inline proc(it, next: Value) -> bool {
 
 create_array_iterator :: proc(ctx: ^_Pkg_Context, this: Value, kind: Iter_Kind) -> Value {
 	o := to_object(ctx, this)
-	if is_exception(o) { return EXCEPTION }
+	if is_exception(o) do return EXCEPTION
 	it := iter_state_new(ctx, ctx.class_proto[.array_iterator], .array_iterator, kind, o)
 	return mk_obj(it)
 }

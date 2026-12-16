@@ -55,7 +55,7 @@ sib_walk :: proc(e: ^Engine, doc: ^dom.Document, state: State) -> (elements, dif
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		elements += 1
 		match_element(p, f.h, n, &f.bloom, {}, f.depth)
 		shared: [Entry_List]collections.Array(Entry)

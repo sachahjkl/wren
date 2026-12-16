@@ -4,7 +4,6 @@
 // of a system without one of its own (Linux), behind the same Video_Decoder interface. Pictures come out as planes in
 // memory (I420, or I420_10 for 10-bit streams), held by the decoder until the player releases them.
 
-#import "std:sync"
 #import "wb:base"
 #import "wb:host"
 #import "std:memory"
@@ -134,7 +133,7 @@ av1_soft_create :: proc(track: Track) -> ^Video_Decoder {
 @(private)
 av1_soft_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	a := (^Av1_Soft)(d.impl)
-	if len(s.data) == 0 { return true }
+	if len(s.data) == 0 do return true
 	a.output = .May_Ask // (refused too: rav1d stopped draining, and the picture it wants taken is the answer)
 	r       := wm_av1_send(a.ctx, raw_data(s.data), uint(len(s.data)), i64(s.pts))
 	return r != 1 // 1: refused (pull first); an error drops the sample, the next keyframe recovers
@@ -146,7 +145,7 @@ Av1_Frame_Owner :: struct { a: ^Av1_Soft, handle: rawptr }
 @(private)
 av1_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	a := (^Av1_Soft)(d.impl)
-	if a.output == .Asked { return .Need_Input }
+	if a.output == .Asked do return .Need_Input
 	pic: Av1_Picture
 	a.questions += 1
 	answer      := wm_av1_get(a.ctx, &pic)
@@ -186,7 +185,7 @@ av1_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 @(private)
 av1_frame_release :: proc(f: ^Video_Frame) {
 	o := (^Av1_Frame_Owner)(f.backend)
-	if o == nil { return }
+	if o == nil do return
 	a := o.a
 	wm_av1_release(o.handle)
 	memory.free(o, base.process_allocator())

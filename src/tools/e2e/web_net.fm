@@ -88,7 +88,7 @@ result_destroy :: proc(user: rawptr) {
 }
 
 @(private = "file")
-on_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
+on_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 	r := (^Result)(user)
 	if r.cancelled { r.events_after_cancel += 1; return }
 	switch ev.kind {
@@ -119,7 +119,7 @@ result_make :: proc(t: ^testing.T) -> ^Result {
 @(private = "file")
 get :: proc(t: ^testing.T, c: ^net.Client, u: string, method: string = "", headers: string = "", body: string = "", max_body: int = 0) -> ^Result {
 	r := result_make(t)
-	h := net.fetch(c, {url = u, method = method, headers = headers, body = transmute([]byte) body, on_event = on_event, user = r, max_body = max_body})
+	h := net.fetch(c, {url = u, .method, .headers, body = transmute([]byte) body, .on_event, user = r, .max_body})
 	if !wait_until(t, u, r, proc(r: ^Result) -> bool { return r.done }) {
 		net.cancel(c, h)
 		r.failed, r.error = true, ERROR_OF_A_FAILING_WAIT
@@ -217,13 +217,13 @@ net_cancelling_a_slow_body :: proc(t: ^testing.T) {
 	serve(t)
 	slow := at("http", HTTP, "/slow")
 	r    := result_make(t)
-	h    := net.fetch(&world.client, {url = slow, on_event = on_event, user = r})
+	h    := net.fetch(&world.client, {url = slow, .on_event, user = r})
 	wait_until(t, "the first byte", r, has_first_byte)
 	testing.expect(t, has_first_byte(r) && net.cancel(&world.client, h), "a slow body cancelled after its first byte")
 	r.cancelled = true
 	// another slow body gets a byte of a later tick of the server: the cancelled one would have had its own by then
 	other := result_make(t)
-	oh    := net.fetch(&world.client, {url = slow, on_event = on_event, user = other})
+	oh    := net.fetch(&world.client, {url = slow, .on_event, user = other})
 	wait_until(t, "a later tick of the server", other, proc(r: ^Result) -> bool { return r.body.count >= SLOW_BYTES_THAT_TAKE_A_SERVER_TICK })
 	net.cancel(&world.client, oh)
 	testing.expectf(t, r.events_after_cancel == 0 && net.in_flight(&world.client) == 0, "no event after the cancel ({}), nothing in flight", r.events_after_cancel)
@@ -237,7 +237,7 @@ net_closing_a_scope_cancels_its_requests :: proc(t: ^testing.T) {
 	serve(t)
 	scope := base.scope_make("nettest")
 	r     := result_make(t)
-	net.fetch(&world.client, {url = at("http", HTTP, "/slow"), on_event = on_event, user = r, scope = scope})
+	net.fetch(&world.client, {url = at("http", HTTP, "/slow"), .on_event, user = r, .scope})
 	base.scope_close(scope)
 	testing.expect(t, net.in_flight(&world.client) == 0, "closing the scope cancels the request")
 }
@@ -285,7 +285,7 @@ net_an_answer_slower_than_the_receive_timeout :: proc(t: ^testing.T) {
 // The built-in stack's tests. On WinHTTP's turn they check nothing, and say it as a skip, counted apart from what held: their checks are on the built-in stack's turn.
 @(private = "file")
 on_builtin_stack :: proc(loc := #caller_location) -> bool {
-	if world.client.settings.backend == .Rust { return true }
+	if world.client.settings.backend == .Rust do return true
 	_ = os.write_standard_output(fmt.temp("SKIP [net] {}: the built-in stack's test, on the turn of {}\n", loc.procedure, int(world.client.settings.backend)))
 	testhost.totals.skips += 1
 	return false
@@ -316,7 +316,7 @@ net_http_2_then_http_3_learnt_from_alt_svc :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	tls: net.Client
@@ -337,7 +337,7 @@ net_early_hints_come_before_the_response :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	tls: net.Client
@@ -357,7 +357,7 @@ burst_started :: proc(t: ^testing.T, c: ^net.Client, origin_url: string) -> (sta
 	defer for &r in rs { result_destroy(&r) }
 
 	for &r, i in rs {
-		net.fetch(c, {url = fmt.temp("{}/jsload/gen?ms={}&code={}", origin_url, BURST_SERVER_MS, i), on_event = on_event, user = &r})
+		net.fetch(c, {url = fmt.temp("{}/jsload/gen?ms={}&code={}", origin_url, BURST_SERVER_MS, i), .on_event, user = &r})
 	}
 
 	for &r in rs { wait_until(t, origin_url, &r, proc(r: ^Result) -> bool { return r.done }) }
@@ -375,7 +375,7 @@ net_a_burst_goes_out_at_once_on_a_host_that_multiplexes :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	tls: net.Client
@@ -402,7 +402,7 @@ net_certificates_and_tls_versions :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	tls: net.Client
@@ -421,7 +421,7 @@ net_quic_blocked_falls_back_to_tcp :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	dead: net.Client
@@ -469,7 +469,7 @@ net_websocket_over_tls :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	tls: net.Client
@@ -483,7 +483,7 @@ net_proxy_from_the_environment :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	serve(t)
 	trust_the_test_authority(t)
 	proxy := origin("http", PROXY)
@@ -508,7 +508,7 @@ net_a_connection_opened_ahead_is_what_the_first_request_takes :: proc(t: ^testin
 	begin(t, .Net)
 	defer end()
 	serve(t)
-	if !on_builtin_stack() { return }
+	if !on_builtin_stack() do return
 	world.client.settings.preconnect = true
 	defer world.client.settings.preconnect = false
 	u := fmt.temp("http://ahead.localhost:{}/", testenv.port(HTTP))

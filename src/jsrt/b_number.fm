@@ -14,20 +14,20 @@
 BIGINT_AS_N_MAX_BITS :: 1 << 30
 
 @(private = "file")
-number_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+number_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	n := mk_int(0)
 	if len(args) > 0 {
 		p := to_numeric(ctx, args[0])
-		if is_exception(p) { return EXCEPTION }
+		if is_exception(p) do return EXCEPTION
 		if p.tag == .bigint {
 			n = mk_number(bigint.to_f64(as_big(p).val))
 		} else {
 			n = p
 		}
 	}
-	if is_undefined(nt) { return n }
+	if is_undefined(nt) do return n
 	proto, ok := proto_from_ctor(ctx, nt, .number)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := object_new_proto(ctx, proto, .number)
 	set_prim(ctx.rt, o, n)
 	return mk_obj(o)
@@ -35,8 +35,7 @@ number_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) ->
 
 @(private = "file")
 this_number :: proc(ctx: ^_Pkg_Context, this: Value) -> (f64, bool) {
-	v, ok := this_primitive(ctx, this, .int, .number, "number")
-	if !ok { return 0, false }
+	v := this_primitive(ctx, this, .int, .number, "number") or_return
 	return as_f64(v), true
 }
 
@@ -44,26 +43,26 @@ this_number :: proc(ctx: ^_Pkg_Context, this: Value) -> (f64, bool) {
 np_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt    := ctx.rt
 	d, ok := this_number(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	radix := 10
 	if magic == 0 && !is_undefined(arg(args, 0)) {
 		r, ok2 := to_integer(ctx, args[0])
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		if r < 2 || r > 36 { return throw_range_error(ctx, "radix must be between 2 and 36") }
 		radix = int(r)
 	}
-	if radix == 10 { return mk_str(number_to_string(rt, d)) }
-	if math.is_nan(d) { return new_string(ctx, "NaN") }
+	if radix == 10 do return mk_str(number_to_string(rt, d))
+	if math.is_nan(d) do return new_string(ctx, "NaN")
 	if math.is_inf(d) { return new_string(ctx, d > 0 ?"Infinity": "-Infinity") }
 	buf: [numconv.MAX_STR_LEN]u8
-	n := numconv.f64_to_radix(buf[:], d, radix)
+	n := numconv.f64_to_radix(buf, d, radix)
 	return mk_str(str_from_latin1(rt, buf[:n]))
 }
 
 @(private = "file")
-np_value_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+np_value_of :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	v, ok := this_primitive(ctx, this, .int, .number, "number")
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return v
 }
 
@@ -72,39 +71,39 @@ np_value_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 np_format :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt    := ctx.rt
 	d, ok := this_number(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	buf: [numconv.MAX_STR_LEN]u8
 	switch magic {
 	case 0:
 		f, ok2 := to_integer(ctx, arg(args, 0))
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		if f < 0 || f > 100 { return throw_range_error(ctx, "toFixed() digits argument must be between 0 and 100") }
-		if !is_finite_f64(d) { return mk_str(number_to_string(rt, d)) }
-		n := numconv.f64_to_fixed(buf[:], d, int(f))
+		if !is_finite_f64(d) do return mk_str(number_to_string(rt, d))
+		n := numconv.f64_to_fixed(buf, d, int(f))
 		return mk_str(str_from_latin1(rt, buf[:n]))
 	case 1:
 		omit   := is_undefined(arg(args, 0))
 		f, ok2 := to_integer(ctx, arg(args, 0))
-		if !ok2 { return EXCEPTION }
-		if !is_finite_f64(d) { return mk_str(number_to_string(rt, d)) }
+		if !ok2 do return EXCEPTION
+		if !is_finite_f64(d) do return mk_str(number_to_string(rt, d))
 		if f < 0 || f > 100 { return throw_range_error(ctx, "toExponential() argument must be between 0 and 100") }
-		n := numconv.f64_to_exponential(buf[:], d, int(f), omit)
+		n := numconv.f64_to_exponential(buf, d, int(f), omit)
 		return mk_str(str_from_latin1(rt, buf[:n]))
 	}
-	if is_undefined(arg(args, 0)) { return mk_str(number_to_string(rt, d)) }
+	if is_undefined(arg(args, 0)) do return mk_str(number_to_string(rt, d))
 	p, ok2 := to_integer(ctx, args[0])
-	if !ok2 { return EXCEPTION }
-	if !is_finite_f64(d) { return mk_str(number_to_string(rt, d)) }
+	if !ok2 do return EXCEPTION
+	if !is_finite_f64(d) do return mk_str(number_to_string(rt, d))
 	if p < 1 || p > 100 { return throw_range_error(ctx, "toPrecision() argument must be between 1 and 100") }
-	n := numconv.f64_to_precision(buf[:], d, int(p))
+	n := numconv.f64_to_precision(buf, d, int(p))
 	return mk_str(str_from_latin1(rt, buf[:n]))
 }
 
 // isFinite(0) isInteger(1) isNaN(2) isSafeInteger(3)
 @(private = "file")
-number_is :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+number_is :: proc(_: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	v := arg(args, 0)
-	if !is_number(v) { return FALSE }
+	if !is_number(v) do return FALSE
 	d := as_f64(v)
 	switch magic {
 	case 0: return mk_bool(is_finite_f64(d))
@@ -148,9 +147,9 @@ Math_Fn :: enum i32 {
 }
 
 @(private = "file")
-math_unary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+math_unary :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	d, ok := to_number(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	r: f64
 	switch Math_Fn(magic) {
 	case .abs: r = abs(d)
@@ -198,8 +197,8 @@ math_unary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		u     := u32(f64_to_int32(d))
 		n: i32 = 32
 		if u != 0 { n = i32(31 - int(math.floor(math.log2(f64(u))))) }
-		x     := u
-		c: i32 = 0
+		x := u
+		c: i32
 		if x == 0 { c = 32 } else { for x & 0x80000000 == 0 { x <<= 1; c += 1 } }
 		_ = n
 		return mk_int(c)
@@ -212,28 +211,28 @@ is_finite_f64 :: #force_inline proc(d: f64) -> bool { return !math.is_nan(d) && 
 
 // exp(x) - 1 without cancellation for small x (Kahan's trick).
 expm1_f64 :: proc(x: f64) -> f64 {
-	if math.is_inf(x) { return x > 0 ?x: -1 }
-	if abs(x) < 1e-5 { return x + x * x / 2 + x * x * x / 6 }
+	if math.is_inf(x) do return x > 0 ?x: -1
+	if abs(x) < 1e-5 do return x + x * x / 2 + x * x * x / 6
 	u := exp_f64(x)
-	if u == 1 { return x }
+	if u == 1 do return x
 	um1 := u - 1
-	if um1 == -1 { return -1 }
+	if um1 == -1 do return -1
 	return um1 * x / math.log(u)
 }
 
 // Round to the nearest binary16 value (ties to even), returned as f64.
 f16_round :: proc(d: f64) -> f64 {
-	if math.is_nan(d) || math.is_inf(d) || d == 0 { return d }
+	if math.is_nan(d) || math.is_inf(d) || d == 0 do return d
 	return f64(f16_to_f32(f32_to_f16(d)))
 }
 
 f32_to_f16 :: proc(d: f64) -> u16 {
-	if math.is_nan(d) { return 0x7e00 }
+	if math.is_nan(d) do return 0x7e00
 	bits := transmute(u64) d
 	sign := u16((bits >> 48) & 0x8000)
 	a    := abs(d)
-	if a >= 65520 { return sign | 0x7c00 }
-	if a < 5.960464477539063e-8 / 2 { return sign } // below half the smallest subnormal
+	if a >= 65520 do return sign | 0x7c00
+	if a < 5.960464477539063e-8 / 2 do return sign // below half the smallest subnormal
 	// exact rounding through scaling: find exponent
 	e := int(math.floor(math.log2(a)))
 	if e < -14 {
@@ -247,7 +246,7 @@ f32_to_f16 :: proc(d: f64) -> u16 {
 	if q == 1024 {
 		q  = 0
 		e += 1
-		if e > 15 { return sign | 0x7c00 }
+		if e > 15 do return sign | 0x7c00
 	}
 	return sign | u16((e + 15) << 10) | u16(q)
 }
@@ -255,8 +254,8 @@ f32_to_f16 :: proc(d: f64) -> u16 {
 round_half_even :: proc(x: f64) -> f64 {
 	f    := math.floor(x)
 	diff := x - f
-	if diff > 0.5 { return f + 1 }
-	if diff < 0.5 { return f }
+	if diff > 0.5 do return f + 1
+	if diff < 0.5 do return f
 	return math.mod(f, 2) == 0 ?f: f + 1
 }
 
@@ -265,36 +264,36 @@ f16_to_f32 :: proc(h: u16) -> f32 {
 	e        := int((h >> 10) & 0x1f)
 	m        := f64(h & 0x3ff)
 	if e == 0 { return f32(sign * m * 5.960464477539063e-8) }
-	if e == 31 { return m == 0 ?f32(sign * INF): f32(NAN) }
+	if e == 31 do return m == 0 ?f32(sign * INF): f32(NAN)
 	return f32(sign * (1 + m / 1024) * math.pow(2, f64(e - 15)))
 }
 
 // atan2(0) pow(1) imul(2)
 @(private = "file")
-math_binary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+math_binary :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	if magic == 2 {
 		a, ok := to_int32(ctx, arg(args, 0))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		b, ok2 := to_int32(ctx, arg(args, 1))
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		return mk_int(i32(u32(a) * u32(b)))
 	}
 	x, ok := to_number(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	y, ok2 := to_number(ctx, arg(args, 1))
-	if !ok2 { return EXCEPTION }
-	if magic == 0 { return mk_number(math.atan2(x, y)) }
+	if !ok2 do return EXCEPTION
+	if magic == 0 do return mk_number(math.atan2(x, y))
 	return mk_number(js_pow(x, y))
 }
 
 // max(0) min(1) hypot(2)
 @(private = "file")
-math_nary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+math_nary :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	vals := (memory.make_slice(f64, len(args), tmp(ctx.rt)) or_else nil)
 
 	for a, i in args {
 		d, ok := to_number(ctx, a)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		vals[i] = d
 	}
 
@@ -303,7 +302,7 @@ math_nary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 		r := magic == 0 ? - INF: INF
 
 		for d in vals {
-			if math.is_nan(d) { return mk_float(NAN) }
+			if math.is_nan(d) do return mk_float(NAN)
 			if magic == 0 {
 				if d > r || (d == 0 && r == 0 && !math.sign_bit(d)) { r = d }
 			} else {
@@ -323,9 +322,9 @@ math_nary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 		mx = max(mx, abs(d))
 	}
 
-	if inf { return mk_float(INF) }
-	if nan { return mk_float(NAN) }
-	if mx == 0 { return mk_int(0) }
+	if inf do return mk_float(INF)
+	if nan do return mk_float(NAN)
+	if mx == 0 do return mk_int(0)
 	sum  := 0.0
 	comp := 0.0
 
@@ -342,7 +341,7 @@ math_nary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 
 // xorshift128+ seeded per runtime
 @(private = "file")
-math_random :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+math_random :: proc(ctx: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if rt.random_state[0] == 0 && rt.random_state[1] == 0 {
 		rt.random_state = {0x9E3779B97F4A7C15, 0xBF58476D1CE4E5B9 ~ u64(uintptr(rt))}
@@ -358,12 +357,12 @@ math_random :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 
 // Math.sumPrecise: exact summation (Shewchuk) of an iterable of numbers.
 @(private = "file")
-math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+math_sum_precise :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	it := get_iterator(ctx, arg(args, 0), false)
-	if is_exception(it) { return EXCEPTION }
+	if is_exception(it) do return EXCEPTION
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) { return EXCEPTION }
+	if is_exception(next) do return EXCEPTION
 	partials := collections.array_make(f64, 8, tmp(rt))
 	pos_inf, neg_inf, nan := false, false, false
 	all_neg_zero := true
@@ -372,8 +371,8 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 
 	for {
 		v, done, ok := iterator_step_value(ctx, it, next)
-		if !ok { return EXCEPTION }
-		if done { break }
+		if !ok do return EXCEPTION
+		if done do break
 		if !is_number(v) {
 			throw_type_error(ctx, "Math.sumPrecise: value is not a number")
 			iterator_close(ctx, it, true)
@@ -413,10 +412,10 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 		if x != 0 { collections.append(&partials, x) }
 	}
 
-	if nan || (pos_inf && neg_inf) { return mk_float(NAN) }
-	if pos_inf { return mk_float(INF) }
-	if neg_inf { return mk_float(-INF) }
-	if count == 0 || all_neg_zero { return mk_float(-0.0) }
+	if nan || (pos_inf && neg_inf) do return mk_float(NAN)
+	if pos_inf do return mk_float(INF)
+	if neg_inf do return mk_float(-INF)
+	if count == 0 || all_neg_zero do return mk_float(-0.0)
 	n      := partials.count - 1
 	hi, lo := 0.0, 0.0
 	if overflow != 0 {
@@ -448,7 +447,7 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 		y     := partials.data[n]
 		n     -= 1
 		hi, lo = two_sum(x, y)
-		if lo != 0 { break }
+		if lo != 0 do break
 	}
 
 	// a roundoff of exactly half an ulp: the next partial decides the direction
@@ -478,9 +477,9 @@ two_sum :: #force_inline proc(x, y: f64) -> (f64, f64) {
 Math_Intrinsic :: enum u8 { none, abs, floor, ceil, trunc, sqrt, min, max, imul }
 
 math_intrinsic_of :: proc(o: ^Object) -> Math_Intrinsic {
-	if o.class != .c_function { return .none }
+	if o.class != .c_function do return .none
 	nd, ok := o.data.(Native_Data)
-	if !ok { return .none }
+	if !ok do return .none
 	if nd.fn == math_unary {
 		#partial switch Math_Fn(o.magic) {
 		case .abs: return .abs
@@ -533,29 +532,29 @@ init_math_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- BigInt ---
 
 @(private = "file")
-bigint_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+bigint_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	if !is_undefined(nt) { return throw_type_error(ctx, "BigInt is not a constructor") }
 	p := to_primitive(ctx, arg(args, 0), .number)
-	if is_exception(p) { return EXCEPTION }
-	if is_number(p) { return number_to_bigint(ctx, as_f64(p)) }
+	if is_exception(p) do return EXCEPTION
+	if is_number(p) do return number_to_bigint(ctx, as_f64(p))
 	return to_bigint(ctx, p)
 }
 
 @(private = "file")
 this_bigint :: proc(ctx: ^_Pkg_Context, this: Value) -> ^JS_BigInt {
 	v, ok := this_primitive(ctx, this, .bigint, .bigint, "BigInt")
-	if !ok { return nil }
+	if !ok do return nil
 	return as_big(v)
 }
 
 @(private = "file")
 bp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	b := this_bigint(ctx, this)
-	if b == nil { return EXCEPTION }
+	if b == nil do return EXCEPTION
 	radix := 10
 	if magic == 0 && !is_undefined(arg(args, 0)) {
 		r, ok := to_integer(ctx, args[0])
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		if r < 2 || r > 36 { return throw_range_error(ctx, "radix must be between 2 and 36") }
 		radix = int(r)
 	}
@@ -563,25 +562,25 @@ bp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 }
 
 @(private = "file")
-bp_value_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+bp_value_of :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	b := this_bigint(ctx, this)
-	if b == nil { return EXCEPTION }
+	if b == nil do return EXCEPTION
 	return mk_big(b)
 }
 
 // asUintN(0) asIntN(1)
 @(private = "file")
-bigint_as_n :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+bigint_as_n :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	rt       := ctx.rt
 	bits, ok := to_index(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	bv := to_bigint(ctx, arg(args, 1))
-	if is_exception(bv) { return EXCEPTION }
+	if is_exception(bv) do return EXCEPTION
 	_ctx_0 := context; _ctx_0.allocator = rt_allocator(rt); context = _ctx_0
 	b := as_big(bv).val
 	if bits > BIGINT_AS_N_MAX_BITS {
 		// huge widths only change negative values (asUintN) or nothing
-		if magic == 1 || !b.neg { return bv }
+		if magic == 1 || !b.neg do return bv
 		return throw_range_error(ctx, "BigInt is too large")
 	}
 	r := magic == 0 ?bigint.as_uintn(u64(bits), b): bigint.as_intn(u64(bits), b)
@@ -617,10 +616,10 @@ exp_f64 :: proc "contextless" (x: f64) -> f64 {
 	P3 :: 6.61375632143793436117e-05
 	P4 :: -1.65339022054652515390e-06
 	P5 :: 4.13813679705723846039e-08
-	if x != x { return x }
-	if math.is_inf(x) { return x > 0 ?x: 0 }
-	if x > 7.09782712893383973096e+02 { return math.inf_f64(1) }
-	if x < -7.45133219101941108420e+02 { return 0 }
+	if x != x do return x
+	if math.is_inf(x) do return x > 0 ?x: 0
+	if x > 7.09782712893383973096e+02 do return math.inf_f64(1)
+	if x < -7.45133219101941108420e+02 do return 0
 	ax := abs(x)
 	hi, lo: f64
 	k: int
@@ -640,7 +639,7 @@ exp_f64 :: proc "contextless" (x: f64) -> f64 {
 	}
 	t := xr * xr
 	c := xr - t * (P1 + t * (P2 + t * (P3 + t * (P4 + t * P5))))
-	if k == 0 { return 1 - ((xr * c) / (c - 2) - xr) }
+	if k == 0 do return 1 - ((xr * c) / (c - 2) - xr)
 	y := 1 - ((lo - (xr * c) / (2 - c)) - hi)
 	return math.ldexp(y, k)
 }

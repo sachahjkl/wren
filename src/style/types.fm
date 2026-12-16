@@ -25,7 +25,7 @@ Length :: struct {
 	calc: ^css.Calc,
 }
 
-px :: proc(v: f32) -> Length { return Length { kind = .Px, v = v } }
+px :: proc(v: f32) -> Length { return Length { kind = .Px, .v } }
 auto_length :: Length {kind = .Auto}
 
 // Resolves against `base` (the percentage base, in px). Auto, None and the content keywords return `fallback`.

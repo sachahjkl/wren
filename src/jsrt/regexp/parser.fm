@@ -107,21 +107,14 @@ p_eof :: proc(p: ^Parser) -> bool {
 }
 
 @(private)
-p_peek :: proc(p: ^Parser) -> rune {
-	if p.pos >= len(p.src) { return -1 }
-	r, _ := utf8.decode_rune_in_string(p.src[p.pos:])
-	return r
-}
-
-@(private)
 p_peek_byte :: proc(p: ^Parser) -> u8 {
-	if p.pos >= len(p.src) { return 0 }
+	if p.pos >= len(p.src) do return 0
 	return p.src[p.pos]
 }
 
 @(private)
 p_next :: proc(p: ^Parser) -> rune {
-	if p.pos >= len(p.src) { return -1 }
+	if p.pos >= len(p.src) do return -1
 	r, sz := utf8.decode_rune_in_string(p.src[p.pos:])
 	p.pos += sz
 	return r

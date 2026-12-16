@@ -71,7 +71,7 @@ Animation Animation_create(MicrotaskCallback notify, i32 user)
 new Animation(): no effect, on the document timeline. `notify(user)` runs as a microtask when there is something
 to take (Animation_takeOps).
 
-Host: `Animation_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
+Host: `api_host_animation_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
 
 ### `Animation_setEffect`
 
@@ -86,7 +86,7 @@ operation (0 replace, 1 add, 2 accumulate). Type when an easing does not parse.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_setEffect :: proc(c: ^Call, animation: Api_Animation, target: Api_Element, keyframes: string, duration: f64, delay: f64, end_delay: f64, iterations: f64, iteration_start: f64, direction: i32, fill: i32, easing: string, composite: i32) -> Api_Error`
+Host: `api_host_animation_set_effect :: proc(c: ^Call, animation: Api_Animation, target: Api_Element, keyframes: string, duration: f64, delay: f64, end_delay: f64, iterations: f64, iteration_start: f64, direction: i32, fill: i32, easing: string, composite: i32) -> Api_Error`
 
 ### `Animation_clearEffect`
 
@@ -96,7 +96,7 @@ void Animation_clearEffect(Animation animation)
 
 animation.effect = null
 
-Host: `Animation_clearEffect :: proc(c: ^Call, animation: Api_Animation)`
+Host: `api_host_animation_clear_effect :: proc(c: ^Call, animation: Api_Animation)`
 
 ### `Animation_setTimeline`
 
@@ -106,7 +106,7 @@ void Animation_setTimeline(Animation animation, bool document_timeline)
 
 animation.timeline = document.timeline (true) or null (false).
 
-Host: `Animation_setTimeline :: proc(c: ^Call, animation: Api_Animation, document_timeline: bool)`
+Host: `api_host_animation_set_timeline :: proc(c: ^Call, animation: Api_Animation, document_timeline: bool)`
 
 ### `Animation_play`
 
@@ -118,7 +118,7 @@ play(): Invalid_State to play backwards an effect that never ends.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_play :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
+Host: `api_host_animation_play :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
 
 ### `Animation_pause`
 
@@ -130,7 +130,7 @@ pause(): Invalid_State to pause before the start of an effect that never ends, b
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_pause :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
+Host: `api_host_animation_pause :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
 
 ### `Animation_finish`
 
@@ -142,7 +142,7 @@ finish(): Invalid_State at a playback rate of 0, or forwards with an effect that
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_finish :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
+Host: `api_host_animation_finish :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
 
 ### `Animation_cancel`
 
@@ -152,7 +152,7 @@ void Animation_cancel(Animation animation)
 
 cancel()
 
-Host: `Animation_cancel :: proc(c: ^Call, animation: Api_Animation)`
+Host: `api_host_animation_cancel :: proc(c: ^Call, animation: Api_Animation)`
 
 ### `Animation_reverse`
 
@@ -164,7 +164,7 @@ reverse(): Invalid_State without a timeline, or as play().
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_reverse :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
+Host: `api_host_animation_reverse :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
 
 ### `Animation_persist`
 
@@ -174,7 +174,7 @@ void Animation_persist(Animation animation)
 
 persist()
 
-Host: `Animation_persist :: proc(c: ^Call, animation: Api_Animation)`
+Host: `api_host_animation_persist :: proc(c: ^Call, animation: Api_Animation)`
 
 ### `Animation_commitStyles`
 
@@ -187,7 +187,7 @@ without a target element, Invalid_State when it is not rendered.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_commitStyles :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
+Host: `api_host_animation_commit_styles :: proc(c: ^Call, animation: Api_Animation) -> Api_Error`
 
 ### `Animation_updatePlaybackRate`
 
@@ -197,7 +197,7 @@ void Animation_updatePlaybackRate(Animation animation, f64 rate)
 
 updatePlaybackRate(rate)
 
-Host: `Animation_updatePlaybackRate :: proc(c: ^Call, animation: Api_Animation, rate: f64)`
+Host: `api_host_animation_update_playback_rate :: proc(c: ^Call, animation: Api_Animation, rate: f64)`
 
 ### `Animation_playbackRate`
 
@@ -207,7 +207,7 @@ f64 Animation_playbackRate(Animation animation)
 
 animation.playbackRate
 
-Host: `Animation_playbackRate :: proc(c: ^Call, animation: Api_Animation) -> f64`
+Host: `api_host_animation_playback_rate :: proc(c: ^Call, animation: Api_Animation) -> f64`
 
 ### `Animation_set_playbackRate`
 
@@ -217,7 +217,7 @@ void Animation_set_playbackRate(Animation animation, f64 rate)
 
 animation.playbackRate = rate (the current time is kept)
 
-Host: `Animation_set_playbackRate :: proc(c: ^Call, animation: Api_Animation, rate: f64)`
+Host: `api_host_animation_set_playback_rate :: proc(c: ^Call, animation: Api_Animation, rate: f64)`
 
 ### `Animation_currentTime`
 
@@ -227,7 +227,7 @@ f64 Animation_currentTime(Animation animation)
 
 animation.currentTime (NaN: null)
 
-Host: `Animation_currentTime :: proc(c: ^Call, animation: Api_Animation) -> f64`
+Host: `api_host_animation_current_time :: proc(c: ^Call, animation: Api_Animation) -> f64`
 
 ### `Animation_set_currentTime`
 
@@ -239,7 +239,7 @@ animation.currentTime = t: Type for null when the current time is resolved.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Animation_set_currentTime :: proc(c: ^Call, animation: Api_Animation, time: f64) -> Api_Error`
+Host: `api_host_animation_set_current_time :: proc(c: ^Call, animation: Api_Animation, time: f64) -> Api_Error`
 
 ### `Animation_startTime`
 
@@ -249,7 +249,7 @@ f64 Animation_startTime(Animation animation)
 
 animation.startTime (NaN: null)
 
-Host: `Animation_startTime :: proc(c: ^Call, animation: Api_Animation) -> f64`
+Host: `api_host_animation_start_time :: proc(c: ^Call, animation: Api_Animation) -> f64`
 
 ### `Animation_set_startTime`
 
@@ -259,7 +259,7 @@ void Animation_set_startTime(Animation animation, f64 time)
 
 animation.startTime = t (NaN: null)
 
-Host: `Animation_set_startTime :: proc(c: ^Call, animation: Api_Animation, time: f64)`
+Host: `api_host_animation_set_start_time :: proc(c: ^Call, animation: Api_Animation, time: f64)`
 
 ### `Animation_playState`
 
@@ -269,7 +269,7 @@ AnimationPlayState Animation_playState(Animation animation)
 
 animation.playState
 
-Host: `Animation_playState :: proc(c: ^Call, animation: Api_Animation) -> Api_AnimationPlayState`
+Host: `api_host_animation_play_state :: proc(c: ^Call, animation: Api_Animation) -> Api_AnimationPlayState`
 
 ### `Animation_replaceState`
 
@@ -279,7 +279,7 @@ AnimationReplaceState Animation_replaceState(Animation animation)
 
 animation.replaceState
 
-Host: `Animation_replaceState :: proc(c: ^Call, animation: Api_Animation) -> Api_AnimationReplaceState`
+Host: `api_host_animation_replace_state :: proc(c: ^Call, animation: Api_Animation) -> Api_AnimationReplaceState`
 
 ### `Animation_pending`
 
@@ -289,7 +289,7 @@ bool Animation_pending(Animation animation)
 
 animation.pending
 
-Host: `Animation_pending :: proc(c: ^Call, animation: Api_Animation) -> bool`
+Host: `api_host_animation_pending :: proc(c: ^Call, animation: Api_Animation) -> bool`
 
 ### `Animation_takeOps`
 
@@ -303,7 +303,7 @@ resolved, F it is rejected (AbortError) and replaced by a pending one, m a new p
 wrapper must be kept alive (the animation may still fire events or show its effect) / may go.
 Nothing is taken away: Animation_dropOps does once the engine applied them.
 
-Host: `Animation_takeOps :: proc(c: ^Call, animation: Api_Animation) -> string`
+Host: `api_host_animation_take_ops :: proc(c: ^Call, animation: Api_Animation) -> string`
 
 ### `Animation_dropOps`
 
@@ -313,7 +313,7 @@ void Animation_dropOps(Animation animation, i32 count)
 
 The first `count` letters of Animation_takeOps were applied.
 
-Host: `Animation_dropOps :: proc(c: ^Call, animation: Api_Animation, count: i32)`
+Host: `api_host_animation_drop_ops :: proc(c: ^Call, animation: Api_Animation, count: i32)`
 
 ### `AnimationPlaybackEvent_time`
 
@@ -323,7 +323,7 @@ f64 AnimationPlaybackEvent_time(Event event, i32 which)
 
 AnimationPlaybackEvent of the browser: which 0 currentTime, 1 timelineTime (NaN: null).
 
-Host: `AnimationPlaybackEvent_time :: proc(c: ^Call, event: Api_Event, which: i32) -> f64`
+Host: `api_host_animation_playback_event_time :: proc(c: ^Call, event: Api_Event, which: i32) -> f64`
 
 ### `Animation_computedTiming`
 
@@ -333,7 +333,7 @@ f64 Animation_computedTiming(Animation animation, i32 which)
 
 effect.getComputedTiming() of the animation's effect: which 0 localTime, 1 progress, 2 currentIteration; NaN: null.
 
-Host: `Animation_computedTiming :: proc(c: ^Call, animation: Api_Animation, which: i32) -> f64`
+Host: `api_host_animation_computed_timing :: proc(c: ^Call, animation: Api_Animation, which: i32) -> f64`
 
 ### `Animation_relevant`
 
@@ -344,7 +344,7 @@ bytes Animation_relevant(optional Node root, bool subtree)
 The relevant animations (Web Animations 1 §5.7) of `root` (with `subtree`: of it and its descendants), or of the
 whole document when `root` is 0, in composite order: 8 bytes per handle.
 
-Host: `Animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -> []u8`
+Host: `api_host_animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -> []u8`
 
 ### `Animation_cssBind`
 
@@ -354,7 +354,7 @@ CssAnimationInfo Animation_cssBind(Animation animation, MicrotaskCallback notify
 
 What a CSS animation or transition is, for its wrapper; `notify(user)` then runs as for Animation_create.
 
-Host: `Animation_cssBind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -> Api_CssAnimationInfo`
+Host: `api_host_animation_css_bind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -> Api_CssAnimationInfo`
 
 ### `Animation_cssName`
 
@@ -364,7 +364,7 @@ string Animation_cssName(Animation animation)
 
 CSSAnimation.animationName / CSSTransition.transitionProperty ("" once it is gone).
 
-Host: `Animation_cssName :: proc(c: ^Call, animation: Api_Animation) -> string`
+Host: `api_host_animation_css_name :: proc(c: ^Call, animation: Api_Animation) -> string`
 
 ### `DocumentTimeline_currentTime`
 
@@ -374,7 +374,7 @@ f64 DocumentTimeline_currentTime()
 
 document.timeline.currentTime (NaN: null)
 
-Host: `DocumentTimeline_currentTime :: proc(c: ^Call) -> f64`
+Host: `api_host_document_timeline_current_time :: proc(c: ^Call) -> f64`
 
 ### `ProgressTimeline_create`
 
@@ -385,7 +385,7 @@ u64 ProgressTimeline_create(optional Element source, bool none, optional Element
 new ScrollTimeline({source, axis}), new ViewTimeline({subject, axis, inset}): `source` absent with `none`: a null source; absent
 without it: the viewport. `subject`: a view timeline's. `axis`: 0 block, 1 inline, 2 x, 3 y. `inset` as CSS text.
 
-Host: `ProgressTimeline_create :: proc(c: ^Call, source: Api_Element, none: bool, subject: Api_Element, axis: i32, inset: string) -> u64`
+Host: `api_host_progress_timeline_create :: proc(c: ^Call, source: Api_Element, none: bool, subject: Api_Element, axis: i32, inset: string) -> u64`
 
 ### `ProgressTimeline_currentTime`
 
@@ -395,7 +395,7 @@ f64 ProgressTimeline_currentTime(ProgressTimeline timeline)
 
 timeline.currentTime, in percents (NaN: null).
 
-Host: `ProgressTimeline_currentTime :: proc(c: ^Call, timeline: Api_ProgressTimeline) -> f64`
+Host: `api_host_progress_timeline_current_time :: proc(c: ^Call, timeline: Api_ProgressTimeline) -> f64`
 
 ### `ProgressTimeline_source`
 
@@ -405,7 +405,7 @@ u64 ProgressTimeline_source(ProgressTimeline timeline)
 
 The scroller a view timeline found for its subject (0: the viewport).
 
-Host: `ProgressTimeline_source :: proc(c: ^Call, timeline: Api_ProgressTimeline) -> u64`
+Host: `api_host_progress_timeline_source :: proc(c: ^Call, timeline: Api_ProgressTimeline) -> u64`
 
 ### `ProgressTimeline_offset`
 
@@ -415,7 +415,7 @@ f64 ProgressTimeline_offset(ProgressTimeline timeline, i32 which)
 
 ViewTimeline startOffset (0) and endOffset (1), CSS px.
 
-Host: `ProgressTimeline_offset :: proc(c: ^Call, timeline: Api_ProgressTimeline, which: i32) -> f64`
+Host: `api_host_progress_timeline_offset :: proc(c: ^Call, timeline: Api_ProgressTimeline, which: i32) -> f64`
 
 ### `Animation_setProgressTimeline`
 
@@ -425,7 +425,7 @@ void Animation_setProgressTimeline(Animation animation, ProgressTimeline timelin
 
 animation.timeline = a ScrollTimeline or ViewTimeline.
 
-Host: `Animation_setProgressTimeline :: proc(c: ^Call, animation: Api_Animation, timeline: Api_ProgressTimeline)`
+Host: `api_host_animation_set_progress_timeline :: proc(c: ^Call, animation: Api_Animation, timeline: Api_ProgressTimeline)`
 
 ### `Animation_isProgress`
 
@@ -435,7 +435,7 @@ bool Animation_isProgress(Animation animation)
 
 The animation's times are percents of a ScrollTimeline or ViewTimeline.
 
-Host: `Animation_isProgress :: proc(c: ^Call, animation: Api_Animation) -> bool`
+Host: `api_host_animation_is_progress :: proc(c: ^Call, animation: Api_Animation) -> bool`
 
 ### `Animation_setRange`
 
@@ -445,7 +445,7 @@ bool Animation_setRange(Animation animation, i32 which, string text)
 
 rangeStart (0) or rangeEnd (1) as CSS text; false when it is not one.
 
-Host: `Animation_setRange :: proc(c: ^Call, animation: Api_Animation, which: i32, text: string) -> bool`
+Host: `api_host_animation_set_range :: proc(c: ^Call, animation: Api_Animation, which: i32, text: string) -> bool`
 
 ### `Animation_range`
 
@@ -455,7 +455,7 @@ string Animation_range(Animation animation, i32 which)
 
 rangeStart (0) or rangeEnd (1) as CSS text.
 
-Host: `Animation_range :: proc(c: ^Call, animation: Api_Animation, which: i32) -> string`
+Host: `api_host_animation_range :: proc(c: ^Call, animation: Api_Animation, which: i32) -> string`
 
 ### `Animation_validEasing`
 
@@ -465,5 +465,5 @@ bool Animation_validEasing(string easing)
 
 Whether `easing` is an easing function (CSS Easing 2).
 
-Host: `Animation_validEasing :: proc(c: ^Call, easing: string) -> bool`
+Host: `api_host_animation_valid_easing :: proc(c: ^Call, easing: string) -> bool`
 

@@ -46,7 +46,7 @@ new TextEncoder().encode(text): a buffer of UTF-8. Quota past the page's memory 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextEncoder_encode :: proc(c: ^Call, text: string) -> (u64, Api_Error)`
+Host: `api_host_text_encoder_encode :: proc(c: ^Call, text: string) -> (u64, Api_Error)`
 
 ### `TextEncoder_encodeInto`
 
@@ -56,7 +56,7 @@ EncodeIntoResult TextEncoder_encodeInto(bytes source, out bytes destination)
 
 encoder.encodeInto(source, destination): invalid UTF-8 in the source counts as U+FFFD (3 bytes).
 
-Host: `TextEncoder_encodeInto :: proc(c: ^Call, source: []u8, destination: []u8) -> Api_EncodeIntoResult`
+Host: `api_host_text_encoder_encode_into :: proc(c: ^Call, source: []u8, destination: []u8) -> Api_EncodeIntoResult`
 
 ### `TextDecoder_create`
 
@@ -68,7 +68,7 @@ new TextDecoder(label, options): Range for an unknown label ("" = utf-8).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TextDecoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -> (u64, Api_Error)`
+Host: `api_host_text_decoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -> (u64, Api_Error)`
 
 ### `TextDecoder_encoding`
 
@@ -78,7 +78,7 @@ string TextDecoder_encoding(TextDecoder decoder)
 
 decoder.encoding (lower case)
 
-Host: `TextDecoder_encoding :: proc(c: ^Call, decoder: Api_TextDecoder) -> string`
+Host: `api_host_text_decoder_encoding :: proc(c: ^Call, decoder: Api_TextDecoder) -> string`
 
 ### `TextDecoder_flags`
 
@@ -88,7 +88,7 @@ TextDecoderOptions TextDecoder_flags(TextDecoder decoder)
 
 decoder.fatal and decoder.ignoreBOM
 
-Host: `TextDecoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -> Api_TextDecoderOptions`
+Host: `api_host_text_decoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -> Api_TextDecoderOptions`
 
 ### `TextDecoder_decode`
 
@@ -103,7 +103,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `TextDecoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -> (string, Api_Error)`
+Host: `api_host_text_decoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -> (string, Api_Error)`
 
 ### `TextDecoder_decodeBuffer`
 
@@ -117,7 +117,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `TextDecoder_decodeBuffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -> (string, Api_Error)`
+Host: `api_host_text_decoder_decode_buffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -> (string, Api_Error)`
 
 ### `TextDecoder_output`
 
@@ -127,5 +127,5 @@ string TextDecoder_output(TextDecoder decoder)
 
 The result of the last decode.
 
-Host: `TextDecoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -> string`
+Host: `api_host_text_decoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -> string`
 

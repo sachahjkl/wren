@@ -1,7 +1,5 @@
 #module idb
 
-#import "base:runtime"
-#import "std:bytes"
 #import "std:collections"
 #import "std:memory"
 
@@ -33,7 +31,7 @@ Ordered :: struct {
 Pos :: struct { block, index: int }
 
 ordered_init :: proc(o: ^Ordered, allocator: Allocator, borrow: bool = false) {
-	o^       = {allocator = allocator, borrow = borrow}
+	o^       = {.allocator, .borrow}
 	o.blocks = collections.array_make(^Block, 0, allocator)
 }
 
@@ -95,7 +93,7 @@ ordered_seek :: proc(o: ^Ordered, key: []byte, strict: bool = false) -> Pos {
 		if c < 0 || (strict && c == 0) { lo = mid + 1 } else { hi = mid }
 	}
 
-	if lo == o.blocks.count { return Pos { lo, 0 } }
+	if lo == o.blocks.count do return Pos { lo, 0 }
 	b    := o.blocks.data[lo]
 	l, h := 0, b.keys.count
 
@@ -120,7 +118,7 @@ pos_entry :: proc(o: ^Ordered, p: Pos) -> (key: []byte, val: rawptr) {
 }
 
 pos_next :: proc(o: ^Ordered, p: ^Pos) {
-	if p.block >= o.blocks.count { return }
+	if p.block >= o.blocks.count do return
 	p.index += 1
 	if p.index >= o.blocks.data[p.block].keys.count { p.block += 1; p.index = 0 }
 }
@@ -128,7 +126,7 @@ pos_next :: proc(o: ^Ordered, p: ^Pos) {
 // Moves to the entry before; false (and no move) at the first entry. From the end it goes to the last entry.
 pos_prev :: proc(o: ^Ordered, p: ^Pos) -> bool {
 	if p.index > 0 { p.index -= 1; return true }
-	if p.block == 0 { return false }
+	if p.block == 0 do return false
 	p.block -= 1
 	p.index  = o.blocks.data[p.block].keys.count - 1
 	return true
@@ -136,9 +134,9 @@ pos_prev :: proc(o: ^Ordered, p: ^Pos) -> bool {
 
 ordered_get :: proc(o: ^Ordered, key: []byte) -> (val: rawptr, found: bool) {
 	p := ordered_seek(o, key)
-	if !pos_valid(o, p) { return nil, false }
+	if !pos_valid(o, p) do return nil, false
 	k, v := pos_entry(o, p)
-	if bytes_equal(k, key) { return v, true }
+	if bytes_equal(k, key) do return v, true
 	return nil, false
 }
 
@@ -186,9 +184,9 @@ ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, repl
 
 ordered_delete :: proc(o: ^Ordered, key: []byte) -> (old: rawptr, found: bool) {
 	p := ordered_seek(o, key)
-	if !pos_valid(o, p) { return nil, false }
+	if !pos_valid(o, p) do return nil, false
 	b := o.blocks.data[p.block]
-	if !bytes_equal(b.keys.data[p.index], key) { return nil, false }
+	if !bytes_equal(b.keys.data[p.index], key) do return nil, false
 	old = b.vals.data[p.index]
 	if !o.borrow { memory.free(b.keys.data[p.index], o.allocator) }
 	collections.ordered_remove(&b.keys, p.index)
@@ -211,7 +209,7 @@ ordered_check :: proc(o: ^Ordered) -> bool {
 		if b.keys.count == 0 || b.keys.count != b.vals.count || b.keys.count > BLOCK_MAX { return false }
 
 		for k in collections.to_slice(&b.keys) {
-			if have && bytes_compare(prev, k) >= 0 { return false }
+			if have && bytes_compare(prev, k) >= 0 do return false
 			prev, have = k, true
 			n         += 1
 		}

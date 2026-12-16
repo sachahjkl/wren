@@ -15,7 +15,6 @@
 #import "wb:csp"
 #import "wb:http"
 #import "wb:url"
-#import "std:os"
 
 REQUIRED_CSP_HEADER :: "Sec-Required-CSP"
 
@@ -28,9 +27,9 @@ Required_Csp_Verdict :: enum u8 { Allowed, Enforced, Refused }
 frame_required_csp :: proc(n: ^Navigable, value: string, has: bool) -> string {
 	inherited := ""
 	if pn := frame_navigable_of(n.parent); pn != nil { inherited = pn.required_csp }
-	if !has || !required_csp_valid(value) { return inherited }
+	if !has || !required_csp_valid(value) do return inherited
 	own := strings.trim_space(value)
-	if inherited == "" { return own }
+	if inherited == "" do return own
 	l: csp.Policy_List
 	defer csp.list_destroy(&l)
 	csp.parse_header(&l, own, .Enforce)
@@ -40,7 +39,7 @@ frame_required_csp :: proc(n: ^Navigable, value: string, has: bool) -> string {
 
 required_csp_valid :: proc(value: string) -> bool {
 	t := strings.trim_space(value)
-	if t == "" { return false }
+	if t == "" do return false
 
 	for i in 0..<len(t) {
 		if c := t[i]; c < ' ' || c > '~' || c == ',' { return false }
@@ -50,7 +49,7 @@ required_csp_valid :: proc(value: string) -> bool {
 	defer csp.policy_destroy(&pol)
 
 	for d in collections.array_to_slice(&pol.directives) {
-		if d.name == "report-uri" || d.name == "report-to" { return false }
+		if d.name == "report-uri" || d.name == "report-to" do return false
 	}
 
 	return pol.directives.count > 0
@@ -59,13 +58,13 @@ required_csp_valid :: proc(value: string) -> bool {
 // What the response of a frame's navigation does with the policy its frame requires.
 @(private)
 required_csp_verdict :: proc(n: ^Navigable, final: url.URL, headers: http.Headers) -> Required_Csp_Verdict {
-	if n.required_csp == "" { return .Allowed }
+	if n.required_csp == "" do return .Allowed
 	switch final.scheme {
 	case "about", "data", "blob": return .Enforced
 	}
 	if v, ok := http.get_header(headers, "allow-csp-from"); ok {
 		from := strings.trim_space(v)
-		if from == "*" { return .Enforced }
+		if from == "*" do return .Enforced
 		if u, uok := url.parse(from, nil, context.temp_allocator); uok && url.same_origin(url.origin_of(u, context.temp_allocator), n.parent.env.origin) { return .Enforced }
 	}
 	own: csp.Policy_List
@@ -87,7 +86,7 @@ policies_subsume :: proc(l: ^csp.Policy_List, required: string, self: url.Origin
 // The frame's required policy is the document's: enforced, its sandbox directive applied.
 @(private)
 frame_enforce_required_csp :: proc(n: ^Navigable, c: ^Page) {
-	if n.required_csp == "" || !csp_on(c) { return }
+	if n.required_csp == "" || !csp_on(c) do return
 	csp.parse_header(&c.env.policies, n.required_csp, .Enforce)
 	csp_sandbox_apply(c)
 }
@@ -99,14 +98,14 @@ csp_sandbox_apply :: proc(p: ^Page) {
 	sb: Sandbox
 
 	for &pol in collections.array_to_slice(&p.env.policies.policies) {
-		if pol.disposition != .Enforce { continue }
+		if pol.disposition != .Enforce do continue
 
 		for d in collections.array_to_slice(&pol.directives) {
 			if d.name == "sandbox" { sb = sandbox_combine(sb, sandbox_parse(d.raw)) }
 		}
 	}
 
-	if !sb.active { return }
+	if !sb.active do return
 	f        := frames_of(p)
 	f.sandbox = sandbox_combine(f.sandbox, sb)
 	if .Same_Origin not_in f.sandbox.allow {

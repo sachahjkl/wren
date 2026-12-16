@@ -20,7 +20,6 @@
 #import "wb:host"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 
 Nav_Phase :: enum u8 {
 	Idle, // nothing under way: the tab shows a view of the browser, or nothing (stopped with no page to go back to)
@@ -78,7 +77,7 @@ nav_arrived :: proc(app: ^App, t: ^Tab) {
 
 // The tab's document painted. (Never a window's initial about:blank while the navigation that replaces it is out.)
 nav_painted :: proc(app: ^App, t: ^Tab) {
-	if t.nav_state.phase != .Adopted { return }
+	if t.nav_state.phase != .Adopted do return
 	nav_to(app, t, .Painted)
 	request_frames(app, 2) // (a paint from the draw, for a new size: the next frame's tick lets the old page go)
 }
@@ -91,7 +90,7 @@ nav_tick :: proc(app: ^App) {
 
 	for other in collections.to_slice(&wnd.tabs) { if other != t { hold_step(app, other, .Over) } } // a frame held in a tab not shown is of no use
 
-	if t == nil { return }
+	if t == nil do return
 	if t.page != nil { nav_arrived(app, t) }
 	if hold_ended(app, t) { hold_step(app, t, .Over) }
 }
@@ -117,7 +116,7 @@ nav_cancel :: proc(app: ^App, t: ^Tab, load: ^Doc_Load, how: Nav_End) {
 		return
 	}
 	if cur := page.session_current(&t.session); cur != nil {
-		if bfcache_restore(app, t, cur) { return }
+		if bfcache_restore(app, t, cur) do return
 		navigate(app, t, (strings.clone(cur.url, context.temp_allocator) or_else ""), record = false, restore = true, origin = .Replay)
 		return
 	}

@@ -15,7 +15,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Css_Anim_Op :: enum u8 { Play, Pause, Cancel, Finish }
 
@@ -69,7 +68,7 @@ css_relevant :: proc(p: ^Page, d: ^dom.Document, r: base.Handle, subtree: bool, 
 	css_catch_up(p)
 	tl    := p.anim.timeline
 	nodes := style.timeline_css_nodes(tl)
-	if len(nodes) == 0 { return }
+	if len(nodes) == 0 do return
 	scoped := collections.array_make(base.Handle, len(nodes), context.temp_allocator)
 
 	for n in nodes { if dom.get(d, n) != nil && in_scope(d, n, r, subtree) { collections.array_append(&scoped, n) } }
@@ -89,9 +88,9 @@ css_relevant :: proc(p: ^Page, d: ^dom.Document, r: base.Handle, subtree: bool, 
 	}
 }
 
-Animation_cssBind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -> Api_CssAnimationInfo {
+api_host_animation_css_bind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -> Api_CssAnimationInfo {
 	a := animation.data
-	if a.css == 0 { return {} }
+	if a.css == 0 do return {}
 	a.instance, a.notify, a.user = c.owner, notify, u32(user)
 	info, _ := css_info(a)
 	out     := Api_CssAnimationInfo {kind = a.css_transition ?2: 1, target = u64(a.target), delay = info.delay, duration = info.duration, iterations = info.iterations}
@@ -107,6 +106,6 @@ Animation_cssBind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user:
 	return out
 }
 
-Animation_cssName :: proc(c: ^Call, animation: Api_Animation) -> string {
+api_host_animation_css_name :: proc(_: ^Call, animation: Api_Animation) -> string {
 	return animation.data.css_name
 }

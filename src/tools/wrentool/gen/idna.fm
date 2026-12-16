@@ -47,12 +47,12 @@ BIDI_OTHER :: 'X'
 
 @(private = "file")
 bidi_code :: proc(value: string) -> u8 {
-	for c in BIDI_CODES { if c.name == value { return c.code } }
+	for c in BIDI_CODES { if c.name == value do return c.code }
 
 	return BIDI_OTHER
 }
 
-gen_idna :: proc(args: []string) -> int {
+gen_idna :: proc(_: []string) -> int {
 	for u in UCD_FILES {
 		if !tooling.download_pinned(fmt.temp("{}/{}", UNICODE_BASE, u.url), fmt.temp("{}/{}", UNICODE_CACHE, u.cached), u.sha) { return 1 }
 	}
@@ -120,7 +120,7 @@ ucd_lines :: proc(name: string) -> []string {
 @(private = "file")
 ucd_range :: proc(line: string) -> (r: Cp_Range, value: string, ok: bool) {
 	semi := strings.index_byte(line, ';')
-	if semi < 0 { return }
+	if semi < 0 do return
 	cps         := strings.trim_space(line[:semi])
 	value        = strings.trim_space(line[semi + 1:])
 	first, last := cps, cps

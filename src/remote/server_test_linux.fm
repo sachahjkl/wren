@@ -42,8 +42,8 @@ read_text :: proc(s: Test_Client) -> string {
 	buf: [1024]byte
 	fds := []linux.Poll_Fd {{fd = s, events = {.IN}}}
 	if n, _ := linux.poll(fds, 2000); n <= 0 { return "" }
-	n, err := linux.recv(s, buf[:], {})
-	if err != .NONE || n <= 0 { return "" }
+	n, err := linux.recv(s, buf, {})
+	if err != .NONE || n <= 0 do return ""
 	return (strings.clone(string(buf[:n]), context.temp_allocator) or_else "")
 }
 
@@ -85,12 +85,12 @@ a_live_socket_is_kept_and_a_dead_one_replaced :: proc(t: ^testing.T) {
 @(private = "file")
 tcp_open_ipv4 :: proc(port: int) -> i32 {
 	s, err := linux.socket(.INET, .STREAM, {.CLOEXEC}, .TCP)
-	if err != .NONE { return -1 }
+	if err != .NONE do return -1
 	addr := Sock_Addr_In {sin_family = u16(linux.Address_Family.INET), sin_port = u16be(u16(port)), sin_addr = {127, 0, 0, 1}}
 
 	for {
 		e := linux.connect(s, &addr)
-		if e == .EINTR { continue }
+		if e == .EINTR do continue
 		if e != .NONE { linux.close(s); return -1 }
 		return s
 	}
@@ -99,13 +99,13 @@ tcp_open_ipv4 :: proc(port: int) -> i32 {
 @(private = "file")
 tcp_open_ipv6 :: proc(port: int) -> i32 {
 	s, err := linux.socket(.INET6, .STREAM, {.CLOEXEC}, .TCP)
-	if err != .NONE { return -1 }
+	if err != .NONE do return -1
 	addr := Sock_Addr_In6 {sin6_family = u16(linux.Address_Family.INET6), sin6_port = u16be(u16(port))}
 	addr.sin6_addr[15] = 1
 
 	for {
 		e := linux.connect(s, &addr)
-		if e == .EINTR { continue }
+		if e == .EINTR do continue
 		if e != .NONE { linux.close(s); return -1 }
 		return s
 	}

@@ -19,7 +19,6 @@
 // Only functions are added, after the others, so no index of the module moves. What comes out is compiled like any
 // module; nil when there is nothing to do or it cannot be read, and the module stands as it is.
 
-mem :: #import "std:memory"
 #import "wb:base"
 #import "std:collections"
 
@@ -80,13 +79,13 @@ skip_op :: proc(r: ^Reader, op: u8) -> bool {
 	case 0x0e:
 		n := rd_leb(r, 32)
 
-		for _ in 0..=n { if r.bad { break }; rd_leb(r, 32) }
+		for _ in 0..=n { if r.bad do break; rd_leb(r, 32) }
 	case 0x1f:
 		rd_blocktype(r)
 		n := rd_leb(r, 32)
 
 		for _ in 0..<n {
-			if r.bad { break }
+			if r.bad do break
 			k := rd_byte(r)
 			if k <= 1 { rd_leb(r, 32) }
 			rd_leb(r, 32)
@@ -98,9 +97,9 @@ skip_op :: proc(r: ^Reader, op: u8) -> bool {
 
 // `image` with the waits of a module with a shared memory as above, in `allocator`.
 translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
-	if len(image) < 8 { return nil }
+	if len(image) < 8 do return nil
 	arena: base.Arena
-	if !base.arena_init_growing(&arena) { return nil }
+	if !base.arena_init_growing(&arena) do return nil
 	defer base.arena_destroy(&arena)
 	_ctx_0 := context; _ctx_0.allocator = base.arena_allocator(&arena); context = _ctx_0
 
@@ -112,7 +111,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 	for r.pos < len(image) {
 		id   := rd_byte(&r)
 		size := int(rd_leb(&r, 32))
-		if r.bad || r.pos + size > len(image) { return nil }
+		if r.bad || r.pos + size > len(image) do return nil
 		end  := r.pos + size
 		body := Reader {b = image[r.pos:end]}
 		switch id {
@@ -121,7 +120,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 			n := rd_leb(&body, 32)
 
 			for _ in 0..<n {
-				if body.bad { return nil }
+				if body.bad do return nil
 				rd_name(&body)
 				rd_name(&body)
 				switch rd_byte(&body) {
@@ -138,22 +137,22 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 			n := rd_leb(&body, 32)
 
 			for _ in 0..<n {
-				if body.bad { return nil }
+				if body.bad do return nil
 				if rd_limits(&body) & 2 != 0 { shared = true }
 			}
 		case 10: code_at = {r.pos, end}
 		}
-		if body.bad { return nil }
+		if body.bad do return nil
 		r.pos = end
 	}
 
-	if !shared || type_at[0] < 0 || func_at[0] < 0 || code_at[0] < 0 { return nil }
+	if !shared || type_at[0] < 0 || func_at[0] < 0 || code_at[0] < 0 do return nil
 
 	types      := Reader {b = image, pos = type_at[0]}
 	type_count := rd_leb(&types, 32)
 	funcs      := Reader {b = image, pos = func_at[0]}
 	func_count := rd_leb(&funcs, 32)
-	if types.bad || funcs.bad { return nil }
+	if types.bad || funcs.bad do return nil
 
 	Wrapper :: struct { wide: bool, memarg: []u8 }
 	wrappers      := collections.array_make(Wrapper, 0, context.allocator)
@@ -162,24 +161,24 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 
 	code   := Reader {b = image, pos = code_at[0]}
 	nfuncs := rd_leb(&code, 32)
-	if code.bad || nfuncs != func_count { return nil }
+	if code.bad || nfuncs != func_count do return nil
 	new_code := collections.array_make(u8, code_at[1] - code_at[0] + 1024, context.allocator)
 
 	for _ in 0..<nfuncs {
 		size := int(rd_leb(&code, 32))
-		if code.bad || code.pos + size > code_at[1] { return nil }
+		if code.bad || code.pos + size > code_at[1] do return nil
 		fn       := image[code.pos:code.pos + size]
 		code.pos += size
 		lr       := Reader {b = fn}
 		nl       := rd_leb(&lr, 32)
 
 		for _ in 0..<nl {
-			if lr.bad { return nil }
+			if lr.bad do return nil
 			rd_leb(&lr, 32)
 			rd_reftype(&lr)
 		}
 
-		if lr.bad { return nil }
+		if lr.bad do return nil
 		out    := collections.array_make(u8, 0, context.allocator)
 		copied := 0 // of fn, into out
 
@@ -193,7 +192,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 				align  := rd_leb(&lr, 32)
 				if align & 0x40 != 0 { rd_leb(&lr, 32) }
 				rd_leb(&lr, 64)
-				if lr.bad { return nil }
+				if lr.bad do return nil
 				memarg  := fn[start:lr.pos]
 				key     := string(fn[start - 1:lr.pos])
 				k, seen := collections.get(&wrapper_of, key)
@@ -211,7 +210,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 			}
 		}
 
-		if lr.pos != len(fn) { return nil }
+		if lr.pos != len(fn) do return nil
 		if copied == 0 {
 			put_leb(&new_code, u64(size))
 			collections.append_slice(&new_code, fn)
@@ -222,7 +221,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 		}
 	}
 
-	if wrappers.count == 0 { return nil }
+	if wrappers.count == 0 do return nil
 
 	// (the two types come last, whatever the section has)
 	new_types := collections.array_make(u8, 0, context.allocator)

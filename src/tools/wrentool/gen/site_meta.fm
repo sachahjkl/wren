@@ -7,7 +7,6 @@
 //                                     workflow runs it on the site it deploys.
 //   wrentool site_card                the sharing card, site/img/card.png, drawn once in a local Chromium and kept in the repository
 
-fmt :: #import "std:format"
 #import "std:strings"
 tk_site :: #import "trame:site"
 #import "std:memory"

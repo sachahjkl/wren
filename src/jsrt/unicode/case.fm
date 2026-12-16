@@ -16,9 +16,9 @@ simple_case :: proc(c: u32, conv: Case_Conv) -> u32 {
 	if c < 128 {
 		switch conv {
 		case .To_Upper:
-			if c >= 'a' && c <= 'z' { return c - 'a' + 'A' }
+			if c >= 'a' && c <= 'z' do return c - 'a' + 'A'
 		case .To_Lower, .Fold:
-			if c >= 'A' && c <= 'Z' { return c - 'A' + 'a' }
+			if c >= 'A' && c <= 'Z' do return c - 'A' + 'a'
 		}
 		return c
 	}
@@ -60,9 +60,9 @@ full_case :: proc(res: ^[3]u32, c: u32, conv: Case_Conv) -> int {
 canonicalize :: proc(c: u32, is_unicode: bool) -> u32 {
 	if c < 128 {
 		if is_unicode {
-			if c >= 'A' && c <= 'Z' { return c - 'A' + 'a' }
+			if c >= 'A' && c <= 'Z' do return c - 'A' + 'a'
 		} else {
-			if c >= 'a' && c <= 'z' { return c - 'a' + 'A' }
+			if c >= 'a' && c <= 'z' do return c - 'a' + 'A'
 		}
 		return c
 	}
@@ -74,7 +74,7 @@ canonicalize :: proc(c: u32, is_unicode: bool) -> u32 {
 	// Legacy (non-unicode) rule: uppercase via the simple mapping, but only adopt it when the result stays a
 	// single code point >= 128 (the spec's "if u does not consist of a single code unit / < 128, return ch").
 	u := simple_case(c, .To_Upper)
-	if u >= 128 { return u }
+	if u >= 128 do return u
 	return c
 }
 

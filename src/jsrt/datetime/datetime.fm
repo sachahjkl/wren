@@ -25,9 +25,7 @@ Timezone_Offset :: proc "contextless" (time_ms: i64) -> int
 
 @(private)
 tz_offset :: proc(tz: Timezone_Offset, time_ms: i64) -> int {
-	if tz != nil {
-		return tz(time_ms)
-	}
+	if tz != nil do return tz(time_ms)
 	return 0
 }
 
@@ -47,7 +45,7 @@ Field :: enum {
 Fields :: [9]f64
 
 @(private)
-month_days := [12]int {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+month_days := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 @(private)
 month_names := "JanFebMarAprMayJunJulAugSepOctNovDec"
@@ -114,11 +112,9 @@ time_clip :: proc(t: f64) -> f64 {
 // then reports "Invalid Date"); with force, fields are filled from t=0. is_local applies the host's tz.
 get_date_fields :: proc(dval: f64, is_local: bool, force: bool, tz: Timezone_Offset) -> (fields: Fields, ok: bool) {
 	d: i64
-	offset: i64 = 0
+	offset: i64
 	if is_nan(dval) {
-		if !force {
-			return fields, false
-		}
+		if !force do return fields, false
 		d = 0
 	} else {
 		d = i64(dval)
@@ -146,9 +142,7 @@ get_date_fields :: proc(dval: f64, is_local: bool, force: bool, tz: Timezone_Off
 		if i == 1 {
 			md += days_in_year(y) - 365
 		}
-		if days < md {
-			break
-		}
+		if days < md do break
 		days -= md
 	}
 
@@ -176,9 +170,7 @@ set_date_fields :: proc(fields: Fields, is_local: bool, tz: Timezone_Offset) -> 
 	if mn < 0 {
 		mn += 12
 	}
-	if ym < -271821 || ym > 275760 {
-		return nan()
-	}
+	if ym < -271821 || ym > 275760 do return nan()
 
 	yi   := i64(ym)
 	mi   := int(mn)
@@ -208,9 +200,7 @@ set_date_fields :: proc(fields: Fields, is_local: bool, tz: Timezone_Offset) -> 
 
 	temp = day * 86400000
 	tv  := temp + time
-	if !is_finite(tv) {
-		return nan()
-	}
+	if !is_finite(tv) do return nan()
 
 	if is_local {
 		ti: i64
@@ -248,24 +238,16 @@ is_finite :: #force_inline proc(x: f64) -> bool {
 // larger finite values are returned unchanged because they already have no fractional part).
 @(private)
 trunc_f64 :: proc(x: f64) -> f64 {
-	if !is_finite(x) {
-		return x
-	}
-	if x >= -9.007199254740992e15 && x <= 9.007199254740992e15 {
-		return f64(i64(x))
-	}
+	if !is_finite(x) do return x
+	if x >= -9.007199254740992e15 && x <= 9.007199254740992e15 do return f64(i64(x))
 	return x // |x| >= 2^53: already integral
 }
 
 @(private)
 floor_f64 :: proc(x: f64) -> f64 {
-	if !is_finite(x) {
-		return x
-	}
+	if !is_finite(x) do return x
 	t := trunc_f64(x)
-	if t > x {
-		return t - 1
-	}
+	if t > x do return t - 1
 	return t
 }
 
@@ -273,9 +255,7 @@ floor_f64 :: proc(x: f64) -> f64 {
 // x - trunc(x/y)*y, which matches C fmod for these integral inputs.
 @(private)
 fmod_f64 :: proc(x, y: f64) -> f64 {
-	if y == 0 || !is_finite(x) {
-		return nan()
-	}
+	if y == 0 || !is_finite(x) do return nan()
 	q := trunc_f64(x / y)
 	return x - q * y
 }

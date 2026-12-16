@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // Focus (§6.6), activation behaviour of controls (clicks on checkboxes, radios, buttons, labels...), keyboard default
 // actions, implicit submission (§4.10.21.2) and reset (§4.10.22).
@@ -15,9 +14,9 @@
 // Commits a text field: `change` when the value differs from the one it had when focused (or when last committed).
 commit :: proc(f: ^Forms, h: base.Handle) {
 	c := control_peek(f, h)
-	if c == nil || element(f, h) == nil { return }
-	if !is_text_field(f, h) && kind(f, h) != .Select { return }
-	if !c.changed_since_focus { return }
+	if c == nil || element(f, h) == nil do return
+	if !is_text_field(f, h) && kind(f, h) != .Select do return
+	if !c.changed_since_focus do return
 	cur := value(f, h)
 	if cur == c.value_at_focus && !(c.has_edit) { c.changed_since_focus = false; return }
 	replace_owned(&c.value_at_focus, cur)
@@ -36,10 +35,10 @@ focus :: proc(f: ^Forms, h_in: base.Handle, by_keyboard: bool = false, forced: b
 	if delegates_focus(f, h) {
 		if f.focus != base.NIL_HANDLE && dom.shadow_including_ancestor(f.doc, dom.shadow_root_of(f.doc, h), f.focus) { return true }
 		h = focus_delegate(f, h)
-		if h == base.NIL_HANDLE { return false }
+		if h == base.NIL_HANDLE do return false
 	}
-	if (!forced && !is_focusable(f, h)) || element(f, h) == nil { return false }
-	if f.host.inert != nil && f.host.inert(f.host.user, h) { return false }
+	if (!forced && !is_focusable(f, h)) || element(f, h) == nil do return false
+	if f.host.inert != nil && f.host.inert(f.host.user, h) do return false
 	if f.focus == h { f.focus_by_key = by_keyboard; return true }
 	old := f.focus
 	if old != base.NIL_HANDLE {
@@ -47,7 +46,7 @@ focus :: proc(f: ^Forms, h_in: base.Handle, by_keyboard: bool = false, forced: b
 		f.focus = base.NIL_HANDLE
 		fire(f, old, "blur", object = u64(h), related = u64(h))
 		fire(f, old, "focusout", bubbles = true, object = u64(h), related = u64(h))
-		if f.focus != base.NIL_HANDLE { return f.focus == h } // a listener moved the focus elsewhere
+		if f.focus != base.NIL_HANDLE do return f.focus == h // a listener moved the focus elsewhere
 	}
 	if (!forced && !is_focusable(f, h)) || element(f, h) == nil { notify_focus(f); return false }
 	f.focus        = h
@@ -66,7 +65,7 @@ focus :: proc(f: ^Forms, h_in: base.Handle, by_keyboard: bool = false, forced: b
 // Unfocuses whatever has the focus (click on nothing, blur()).
 blur :: proc(f: ^Forms) {
 	old := f.focus
-	if old == base.NIL_HANDLE { return }
+	if old == base.NIL_HANDLE do return
 	commit(f, old)
 	f.focus = base.NIL_HANDLE
 	notify_focus(f)
@@ -85,7 +84,7 @@ notify_focus :: proc(f: ^Forms) {
 
 // The first element with `autofocus` that can take the focus (called once the document is loaded).
 run_autofocus :: proc(f: ^Forms) -> bool {
-	if !f.settings.autofocus || f.focus != base.NIL_HANDLE { return false }
+	if !f.settings.autofocus || f.focus != base.NIL_HANDLE do return false
 	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
 
@@ -99,14 +98,14 @@ run_autofocus :: proc(f: ^Forms) -> bool {
 // Sequential navigation (Tab / Shift+Tab). Returns false at either end (the shell moves the focus to its own UI).
 focus_next :: proc(f: ^Forms, dir: int, visible: proc(user: rawptr, h: base.Handle) -> bool = nil, user: rawptr = nil) -> bool {
 	order := tab_order(f, visible, user)
-	if len(order) == 0 { return false }
+	if len(order) == 0 do return false
 	idx := -1
 
 	for h, i in order { if h == f.focus { idx = i; break } }
 
 	next: int
 	if idx < 0 { next = dir > 0 ?0: len(order) - 1 } else { next = idx + dir }
-	if next < 0 || next >= len(order) { return false }
+	if next < 0 || next >= len(order) do return false
 
 	// radio groups are one tab stop: skip unchecked members of a group that has a checked one
 	for next >= 0 && next < len(order) {
@@ -144,15 +143,14 @@ has_activation :: proc(f: ^Forms, h: base.Handle) -> bool {
 	case .None, .Textarea, .Select, .Option, .Optgroup, .Fieldset, .Legend, .Output, .Form, .Object, .Datalist, .Dialog, .Custom:
 	}
 	if n != nil && (n.name == "a" || n.name == "area") && has_attr(n, "href") { return true }
-	if n != nil && n.name == "summary" && details_of_summary(f, h) != base.NIL_HANDLE { return true }
-	return false
+	return n != nil && n.name == "summary" && details_of_summary(f, h) != base.NIL_HANDLE
 }
 
 // HTML §3.2.5.2.7 interactive content: what a click inside a <label> belongs to instead of the label's control.
 @(private)
 is_interactive_content :: proc(f: ^Forms, h: base.Handle) -> bool {
 	n := element(f, h)
-	if n == nil || n.ns != .HTML { return false }
+	if n == nil || n.ns != .HTML do return false
 	switch n.name {
 	case "button", "details", "embed", "iframe", "label", "select", "textarea": return true
 	case "a": return has_attr(n, "href")
@@ -168,11 +166,11 @@ is_interactive_content :: proc(f: ^Forms, h: base.Handle) -> bool {
 details_of_summary :: proc(f: ^Forms, h: base.Handle) -> base.Handle {
 	p  := parent_element(f, h)
 	pn := element(f, p)
-	if pn == nil || pn.name != "details" || pn.ns != .HTML { return base.NIL_HANDLE }
+	if pn == nil || pn.name != "details" || pn.ns != .HTML do return base.NIL_HANDLE
 
 	for c := pn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(f.doc, c)
-		if cn == nil { break }
+		if cn == nil do break
 		if cn.kind == .Element && cn.name == "summary" { return c == h ?p: base.NIL_HANDLE }
 		c = cn.next
 	}
@@ -185,7 +183,7 @@ details_of_summary :: proc(f: ^Forms, h: base.Handle) -> base.Handle {
 @(private)
 toggle_details :: proc(f: ^Forms, details: base.Handle) {
 	n := element(f, details)
-	if n == nil { return }
+	if n == nil do return
 	if has_attr(n, "open") { dom.remove_attribute(f.doc, details, "open") } else { dom.set_attribute(f.doc, details, "open", "") }
 	changed_widely(f)
 }
@@ -193,7 +191,7 @@ toggle_details :: proc(f: ^Forms, details: base.Handle) {
 // The activation target of a click on `target`: itself or the nearest ancestor with an activation behaviour.
 activation_target :: proc(f: ^Forms, target: base.Handle) -> base.Handle {
 	for cur := target; cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
-		if has_activation(f, cur) { return cur }
+		if has_activation(f, cur) do return cur
 	}
 
 	return base.NIL_HANDLE
@@ -269,7 +267,7 @@ click :: proc(f: ^Forms, target: base.Handle, info: Click_Info, script: Click_Di
 		if c := control_of(f, at); c != nil { c.image_coords = info.offset }
 	}
 	ok := script.fire != nil ?script.fire(script.user): fire(f, target, "click", bubbles = true, cancelable = true, x = info.x, y = info.y, code = i64(info.button))
-	if at == base.NIL_HANDLE || element(f, at) == nil { return ok }
+	if at == base.NIL_HANDLE || element(f, at) == nil do return ok
 	if !ok {
 		// legacy-canceled-activation
 		if is_input && t == .Checkbox {
@@ -290,16 +288,16 @@ activate :: proc(f: ^Forms, at, target: base.Handle, info: Click_Info, was_check
 	switch kind_of(n) {
 	case .Input:
 		t := input_type_of(n)
-		if t != .Checkbox && t != .Radio && is_disabled(f, at) { return } // (disabled by a listener of its click)
+		if t != .Checkbox && t != .Radio && is_disabled(f, at) do return // (disabled by a listener of its click)
 		if (t == .Button || ((t == .Submit || t == .Image || t == .Reset) && form_owner(f, at) == base.NIL_HANDLE)) && popover_invoker(f, at) { return }
 		#partial switch t {
 		case .Checkbox:
-			if !is_connected(f, at) { return }
+			if !is_connected(f, at) do return
 			if c := control_of(f, at); c != nil { c.user_validity = true }
 			fire(f, at, "input", bubbles = true)
 			fire(f, at, "change", bubbles = true)
 		case .Radio:
-			if !is_connected(f, at) || was_checked { return }
+			if !is_connected(f, at) || was_checked do return
 			if c := control_of(f, at); c != nil { c.user_validity = true }
 			fire(f, at, "input", bubbles = true)
 			fire(f, at, "change", bubbles = true)
@@ -313,7 +311,7 @@ activate :: proc(f: ^Forms, at, target: base.Handle, info: Click_Info, was_check
 			if info.trusted && is_mutable(f, at) && f.host.pick_color != nil { f.host.pick_color(f.host.user, at) }
 		}
 	case .Button:
-		if is_disabled(f, at) { return }
+		if is_disabled(f, at) do return
 		owner := form_owner(f, at)
 		if (button_type_of(n) == .Button || owner == base.NIL_HANDLE) && popover_invoker(f, at) { return }
 		switch button_type_of(n) {
@@ -323,12 +321,12 @@ activate :: proc(f: ^Forms, at, target: base.Handle, info: Click_Info, was_check
 		}
 	case .Label:
 		ctl := labeled_control(f, at)
-		if ctl == base.NIL_HANDLE || ctl == target { return }
+		if ctl == base.NIL_HANDLE || ctl == target do return
 
 		// a click on interactive content inside the label (a label in it too) is that content's, not the label's; one on
 		// other content, a labelable <meter> or <output> included, goes to the control
 		for cur := target; cur != at && cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
-			if cur == ctl || is_interactive_content(f, cur) { return }
+			if cur == ctl || is_interactive_content(f, cur) do return
 		}
 
 		if is_focusable(f, ctl) && kind(f, ctl) != .Button { focus(f, ctl) }
@@ -361,7 +359,7 @@ synthetic_click :: proc(f: ^Forms, h: base.Handle) -> bool { return click(f, h, 
 // single field that blocks implicit submission.
 implicit_submit :: proc(f: ^Forms, field: base.Handle) {
 	form := form_owner(f, field)
-	if form == base.NIL_HANDLE { return }
+	if form == base.NIL_HANDLE do return
 	if db := default_button(f, form); db != base.NIL_HANDLE {
 		if !is_disabled(f, db) { click(f, db, Click_Info { trusted = true }) }
 		return
@@ -373,7 +371,7 @@ implicit_submit :: proc(f: ^Forms, field: base.Handle) {
 		if kind_of(n) == .Input && input_type_of(n) in BLOCKS_IMPLICIT { blocking += 1 }
 	}
 
-	if blocking > 1 { return }
+	if blocking > 1 do return
 	submit(f, form, base.NIL_HANDLE)
 }
 
@@ -392,13 +390,13 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 	if key == .Escape && mods == {} && f.host.close_request != nil && f.host.close_request(f.host.user) { return true }
 	h := f.focus
 	n := element(f, h)
-	if n == nil { return false }
+	if n == nil do return false
 	k := kind_of(n)
 	ctrl, shift, alt := .Ctrl in mods, .Shift in mods, .Alt in mods
 	if is_text_field(f, h) {
 		t         := input_type_of(n)
 		multiline := k == .Textarea
-		if alt { return false }
+		if alt do return false
 		// number-like fields step with the arrows
 		if k == .Input && (t in MINMAX_APPLIES) && (key == .Up || key == .Down) && is_mutable(f, h) {
 			step(f, h, key == .Up ?1: -1, by_user = true)
@@ -445,7 +443,7 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 			if key == .Left || key == .Right || key == .Up || key == .Down {
 				dir   := (key == .Left || key == .Up) ? - 1: 1
 				group := radio_group(f, h)
-				if len(group) < 2 { return true }
+				if len(group) < 2 do return true
 				idx := 0
 
 				for g, i in group { if g == h { idx = i } }
@@ -463,7 +461,7 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 				return true
 			}
 		case .Range:
-			if !is_mutable(f, h) { return false }
+			if !is_mutable(f, h) do return false
 			#partial switch key {
 			case .Left, .Down: step(f, h, -1, by_user = true); return true
 			case .Right, .Up: step(f, h, 1, by_user = true); return true
@@ -491,11 +489,11 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 			return true
 		}
 	case .Select:
-		if is_disabled(f, h) { return false }
+		if is_disabled(f, h) do return false
 		if key == .Up || key == .Down || key == .Home || key == .End || key == .Page_Up || key == .Page_Down {
-			if alt { return false } // Alt+Down opens the list (shell)
+			if alt do return false // Alt+Down opens the list (shell)
 			opts := select_options_synced(f, h)
-			if len(opts) == 0 { return true }
+			if len(opts) == 0 do return true
 			cur := selected_index(f, h)
 			idx := cur
 			#partial switch key {
@@ -512,7 +510,7 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 
 			for idx >= 0 && idx < len(opts) && is_disabled(f, opts[idx]) { idx += step_dir }
 
-			if idx < 0 || idx >= len(opts) || idx == cur { return true }
+			if idx < 0 || idx >= len(opts) || idx == cur do return true
 			choose_option(f, h, opts[idx], extend = shift && has_attr(n, "multiple"))
 			return true
 		}
@@ -523,7 +521,7 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 
 // The user picked an option (list popup or arrow keys): selectedness, then input and change.
 choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, toggle: bool = false) {
-	if is_disabled(f, sel) || is_disabled(f, opt) { return }
+	if is_disabled(f, sel) || is_disabled(f, opt) do return
 	multiple := has_attr(element(f, sel), "multiple")
 	before   := collections.array_make(bool, 0, context.temp_allocator)
 	opts     := select_options_synced(f, sel)
@@ -548,7 +546,7 @@ choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, to
 	for o, i in opts { if control_of(f, o).selected != before.data[i] { same = false; break } }
 
 	changed_widely(f)
-	if same { return }
+	if same do return
 	if c := control_of(f, sel); c != nil { c.user_validity = true }
 	fire(f, sel, "input", bubbles = true)
 	fire(f, sel, "change", bubbles = true)
@@ -558,7 +556,7 @@ choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, to
 // Typed text goes to the focused field.
 type_text :: proc(f: ^Forms, text: string) -> bool {
 	h := f.focus
-	if !is_text_field(f, h) { return false }
+	if !is_text_field(f, h) do return false
 	return edit(f, h, .Insert_Text, text)
 }
 
@@ -568,7 +566,7 @@ type_text :: proc(f: ^Forms, text: string) -> bool {
 reset_control :: proc(f: ^Forms, h: base.Handle) {
 	n := element(f, h)
 	c := control_of(f, h)
-	if c == nil { return }
+	if c == nil do return
 	switch kind(f, h) {
 	case .Custom:
 		face_tell(f, h, .Reset) // its formResetCallback resets it
@@ -621,8 +619,8 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 
 // form.reset(): `reset` (cancelable), then every resettable element owned by the form.
 reset :: proc(f: ^Forms, form: base.Handle) {
-	if kind(f, form) != .Form { return }
-	if !fire(f, form, "reset", bubbles = true, cancelable = true) { return }
+	if kind(f, form) != .Form do return
+	if !fire(f, form, "reset", bubbles = true, cancelable = true) do return
 
 	for e in form_elements(f, form) { if is_resettable(kind(f, e)) { reset_control(f, e) } }
 

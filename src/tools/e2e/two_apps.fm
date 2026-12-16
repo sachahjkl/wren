@@ -5,7 +5,6 @@
 // same: a script's value, the page's storage, a BroadcastChannel between its two tabs (its realms' message ports), the picture of its frame.
 // Neither sees what the other did.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "wb:url"
 #import "std:strings"
@@ -17,10 +16,9 @@ time :: #import "std:temporal"
 #import "wb:e2e"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file") APPS :: 2
-@(private = "file") WINDOW :: [2]int {640, 400}
+@(private = "file") WINDOW :: [640, 400]
 // What each App's page is: its letter, the colour of its page.
 @(private = "file") LETTERS := [APPS]string {"A", "B"}
 @(private = "file") COLOURS := [APPS]e2e.Color {{200, 30, 30, 255}, {30, 30, 200, 255}}
@@ -49,7 +47,7 @@ meet :: proc(m: ^Meeting, round: u32) -> bool {
 		now := m.arrived.load(.Acquire)
 		if now >= want { sync.futex_broadcast(&m.arrived); return true }
 		left := MEET_LIMIT - time.monotonic_since(since)
-		if left <= 0 { return false }
+		if left <= 0 do return false
 		_ = sync.futex_wait_with_timeout(&m.arrived, now, left)
 	}
 }
@@ -114,7 +112,7 @@ app_run :: proc(data: rawptr) {
 
 @(private = "file")
 near_colour :: proc(a, b: e2e.Color) -> bool {
-	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > FLAT_TOLERANCE { return false } }
+	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > FLAT_TOLERANCE do return false }
 
 	return true
 }
@@ -130,7 +128,7 @@ two_apps_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 		c         := COLOURS[i]
 		css       := (strings.concatenate([]string {"html, body { margin: 0; height: 100%; background: ", fmt.temp("rgb({}, {}, {})", c.r, c.g, c.b), " }"}, context.temp_allocator) or_else "")
 		html      := fmt.temp(PAGE, LETTERS[i], css, LETTERS[i])
-		runs[i]    = {t = t, logger = context.logger, index = i, url = e2e.url(server, fmt.temp("/frames/doc?body={}", url.percent_encoded(html, url.UNRESERVED))), profile = e2e.temp_profile(t), meeting = &meeting}
+		runs[i]    = {.t, logger = context.logger, index = i, url = e2e.url(server, fmt.temp("/frames/doc?body={}", url.percent_encoded(html, url.UNRESERVED))), profile = e2e.temp_profile(t), meeting = &meeting}
 		threads[i] = host.thread_start(app_run, &runs[i], e2e.STACK_BYTES)
 		testing.expect(t, threads[i] != nil, "the browser thread started")
 	}

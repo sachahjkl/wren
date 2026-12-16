@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:os"
 
 // Microsyntaxes of §2.3.4 (numbers) and §2.3.5 (dates and times), the number <-> string conversions of each input type
 // and the step rules of §4.10.5.3.
@@ -22,10 +21,10 @@ is_valid_float :: proc(s: string) -> bool {
 
 		for i < len(s) && is_digit(s[i]) { i += 1; frac += 1 }
 
-		if frac == 0 { return false }
+		if frac == 0 do return false
 		digits += frac
 	}
-	if digits == 0 { return false }
+	if digits == 0 do return false
 	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
 		i += 1
 		if i < len(s) && (s[i] == '-' || s[i] == '+') { i += 1 }
@@ -33,7 +32,7 @@ is_valid_float :: proc(s: string) -> bool {
 
 		for i < len(s) && is_digit(s[i]) { i += 1; exp += 1 }
 
-		if exp == 0 { return false }
+		if exp == 0 do return false
 	}
 	return i == len(s)
 }
@@ -43,9 +42,9 @@ is_digit :: #force_inline proc(c: u8) -> bool { return c >= '0' && c <= '9' }
 
 // "Rules for parsing floating-point number values" restricted to valid input (what sanitization accepts).
 parse_float :: proc(s: string) -> (f64, bool) {
-	if !is_valid_float(s) { return 0, false }
+	if !is_valid_float(s) do return 0, false
 	v, ok := strconv.parse_f64(s)
-	if !ok || math.is_inf(v) || math.is_nan(v) { return 0, false }
+	if !ok || math.is_inf(v) || math.is_nan(v) do return 0, false
 	if v == 0 { v = 0 } // -0 serializes as 0
 	return v, true
 }
@@ -65,7 +64,7 @@ parse_float_lenient :: proc(s: string) -> (f64, bool) {
 
 		for end < len(t) && is_digit(t[end]) { end += 1 }
 	}
-	if end == start_digits { return 0, false }
+	if end == start_digits do return 0, false
 	if end < len(t) && (t[end] == 'e' || t[end] == 'E') {
 		k := end + 1
 		if k < len(t) && (t[k] == '-' || t[k] == '+') { k += 1 }
@@ -76,7 +75,7 @@ parse_float_lenient :: proc(s: string) -> (f64, bool) {
 		}
 	}
 	v, ok := strconv.parse_f64(t[:end])
-	if !ok || math.is_inf(v) || math.is_nan(v) { return 0, false }
+	if !ok || math.is_inf(v) || math.is_nan(v) do return 0, false
 	return v, true
 }
 
@@ -85,7 +84,7 @@ format_float :: proc(v: f64, allocator: Allocator = context.temp_allocator) -> s
 	if v == 0 || math.is_nan(v) || math.is_inf(v) { return (strings.clone(v == 0 ?"0": "NaN", allocator) or_else "") }
 	// shortest digits and exponent from the 'e' form ("+d.ddde-XX"), then Number::toString's layout rules
 	buf: [64]u8
-	s := (strconv.format_f64(buf[:], abs(v), .Shortest, -1) or_else "")
+	s := (strconv.format_f64(buf, abs(v), .Shortest, -1) or_else "")
 	if len(s) > 0 && (s[0] == '+' || s[0] == '-') { s = s[1:] }
 	e := strings.index_byte(s, 'e')
 	if e < 0 {
@@ -124,7 +123,7 @@ format_float :: proc(v: f64, allocator: Allocator = context.temp_allocator) -> s
 		strings.builder_write_byte(&sb, 'e')
 		strings.builder_write_byte(&sb, n - 1 < 0 ?'-': '+')
 		ebuf: [8]u8
-		strings.builder_write_string(&sb, (strconv.format_i64(ebuf[:], i64(abs(n - 1)), 10) or_else ""))
+		strings.builder_write_string(&sb, (strconv.format_i64(ebuf, i64(abs(n - 1)), 10) or_else ""))
 	}
 	return strings.to_string(&sb)
 }
@@ -174,7 +173,7 @@ weekday :: proc(days: i64) -> i64 {
 
 weeks_in_year :: proc(y: i64) -> i64 {
 	jan1 := weekday(days_from_civil(y, 1, 1))
-	if jan1 == 4 || (jan1 == 3 && is_leap(y)) { return 53 }
+	if jan1 == 4 || (jan1 == 3 && is_leap(y)) do return 53
 	return 52
 }
 
@@ -189,11 +188,11 @@ MS_PER_DAY :: 86_400_000
 // Reads exactly `n` digits at s[i:].
 @(private)
 digits :: proc(s: string, i: ^int, n: int) -> (v: i64, ok: bool) {
-	if i^ + n > len(s) { return 0, false }
+	if i^ + n > len(s) do return 0, false
 
 	for k in 0..<n {
 		c := s[i^ + k]
-		if !is_digit(c) { return 0, false }
+		if !is_digit(c) do return 0, false
 		v = v * 10 + i64(c - '0')
 	}
 
@@ -208,13 +207,13 @@ parse_year :: proc(s: string, i: ^int) -> (i64, bool) {
 	y: i64
 
 	for i^ < len(s) && is_digit(s[i^]) {
-		if i^ - start > 9 { return 0, false } // keeps the arithmetic far from overflow (and from silly dates)
+		if i^ - start > 9 do return 0, false // keeps the arithmetic far from overflow (and from silly dates)
 		y   = y * 10 + i64(s[i^] - '0')
 		i^ += 1
 	}
 
 	// up to 275760, the last year of the ECMAScript time range: beyond, weeks and local date-times overflowed i64 ms
-	if i^ - start < 4 || y <= 0 || y > 275760 { return 0, false }
+	if i^ - start < 4 || y <= 0 || y > 275760 do return 0, false
 	return y, true
 }
 
@@ -229,10 +228,10 @@ parse_date_component :: proc(s: string, i: ^int) -> (y, m, d: i64, ok: bool) {
 	y = parse_year(s, i) or_return
 	expect(s, i, '-') or_return
 	m = digits(s, i, 2) or_return
-	if m < 1 || m > 12 { return }
+	if m < 1 || m > 12 do return
 	expect(s, i, '-') or_return
 	d = digits(s, i, 2) or_return
-	if d < 1 || d > days_in_month(y, m) { return }
+	if d < 1 || d > days_in_month(y, m) do return
 	ok = true
 	return
 }
@@ -241,25 +240,25 @@ parse_date_component :: proc(s: string, i: ^int) -> (y, m, d: i64, ok: bool) {
 @(private)
 parse_time_component :: proc(s: string, i: ^int) -> (ms: i64, ok: bool) {
 	h := digits(s, i, 2) or_return
-	if h > 23 { return }
+	if h > 23 do return
 	expect(s, i, ':') or_return
 	m := digits(s, i, 2) or_return
-	if m > 59 { return }
+	if m > 59 do return
 	sec, frac: i64
 	if expect(s, i, ':') {
 		sec = digits(s, i, 2) or_return
-		if sec > 59 { return }
+		if sec > 59 do return
 		if expect(s, i, '.') {
 			n := 0
 
 			for i^ < len(s) && is_digit(s[i^]) {
-				if n >= 3 { return }
+				if n >= 3 do return
 				frac = frac * 10 + i64(s[i^] - '0')
 				n   += 1
 				i^  += 1
 			}
 
-			if n == 0 { return }
+			if n == 0 do return
 
 			for _ in n..<3 { frac *= 10 }
 		}
@@ -270,7 +269,7 @@ parse_time_component :: proc(s: string, i: ^int) -> (ms: i64, ok: bool) {
 parse_date :: proc(s: string) -> (days: i64, ok: bool) {
 	i       := 0
 	y, m, d := parse_date_component(s, &i) or_return
-	if i != len(s) { return 0, false }
+	if i != len(s) do return 0, false
 	return days_from_civil(y, m, d), true
 }
 
@@ -280,7 +279,7 @@ parse_month :: proc(s: string) -> (months: i64, ok: bool) {
 	y := parse_year(s, &i) or_return
 	expect(s, &i, '-') or_return
 	m := digits(s, &i, 2) or_return
-	if m < 1 || m > 12 || i != len(s) { return 0, false }
+	if m < 1 || m > 12 || i != len(s) do return 0, false
 	return (y - 1970) * 12 + m - 1, true
 }
 
@@ -291,14 +290,14 @@ parse_week :: proc(s: string) -> (ms: i64, ok: bool) {
 	expect(s, &i, '-') or_return
 	expect(s, &i, 'W') or_return
 	w := digits(s, &i, 2) or_return
-	if w < 1 || w > weeks_in_year(y) || i != len(s) { return 0, false }
+	if w < 1 || w > weeks_in_year(y) || i != len(s) do return 0, false
 	return (week1_monday(y) + (w - 1) * 7) * MS_PER_DAY, true
 }
 
 parse_time :: proc(s: string) -> (ms: i64, ok: bool) {
 	i := 0
 	ms = parse_time_component(s, &i) or_return
-	if i != len(s) { return 0, false }
+	if i != len(s) do return 0, false
 	return ms, true
 }
 
@@ -306,16 +305,16 @@ parse_time :: proc(s: string) -> (ms: i64, ok: bool) {
 parse_datetime_local :: proc(s: string) -> (ms: i64, ok: bool) {
 	i       := 0
 	y, m, d := parse_date_component(s, &i) or_return
-	if !expect(s, &i, 'T') && !expect(s, &i, ' ') { return 0, false }
+	if !expect(s, &i, 'T') && !expect(s, &i, ' ') do return 0, false
 	t := parse_time_component(s, &i) or_return
-	if i != len(s) { return 0, false }
+	if i != len(s) do return 0, false
 	return days_from_civil(y, m, d) * MS_PER_DAY + t, true
 }
 
 @(private)
 write_padded :: proc(sb: ^strings.Builder, v: i64, width: int) {
 	buf: [24]u8
-	s := (strconv.format_i64(buf[:], v, 10) or_else "")
+	s := (strconv.format_i64(buf, v, 10) or_else "")
 
 	for _ in len(s)..<width { strings.builder_write_byte(sb, '0') }
 
@@ -396,49 +395,49 @@ number_from_string :: proc(t: Input_Type, s: string) -> (f64, bool) {
 	case .Number, .Range: return parse_float(s)
 	case .Date:
 		d, ok := parse_date(s)
-		if !ok || f64(d) * MS_PER_DAY > MAX_TIME_MS { return 0, false }
+		if !ok || f64(d) * MS_PER_DAY > MAX_TIME_MS do return 0, false
 		return f64(d) * MS_PER_DAY, true
 	case .Month:
 		m, ok := parse_month(s)
 		return f64(m), ok
 	case .Week:
 		w, ok := parse_week(s)
-		if !ok || abs(f64(w)) > MAX_TIME_MS { return 0, false }
+		if !ok || abs(f64(w)) > MAX_TIME_MS do return 0, false
 		return f64(w), true
 	case .Time:
 		t2, ok := parse_time(s)
 		return f64(t2), ok
 	case .Datetime_Local:
 		v, ok := parse_datetime_local(s)
-		if !ok || abs(f64(v)) > MAX_TIME_MS { return 0, false }
+		if !ok || abs(f64(v)) > MAX_TIME_MS do return 0, false
 		return f64(v), true
 	}
 	return 0, false
 }
 
 string_from_number :: proc(t: Input_Type, v: f64, allocator: Allocator = context.temp_allocator) -> (string, bool) {
-	if math.is_nan(v) || math.is_inf(v) { return "", false }
+	if math.is_nan(v) || math.is_inf(v) do return "", false
 	#partial switch t {
 	case .Number, .Range: return format_float(v, allocator), true
 	case .Date:
-		if abs(v) > MAX_TIME_MS { return "", false }
+		if abs(v) > MAX_TIME_MS do return "", false
 		days := floor_div(i64(math.floor(v)), MS_PER_DAY)
-		if civil_year(days) < 1 { return "", false }
+		if civil_year(days) < 1 do return "", false
 		return format_date(days, allocator), true
 	case .Month:
-		if !(abs(v) <= 1e12) { return "", false }
+		if !(abs(v) <= 1e12) do return "", false
 		m := i64(math.floor(v))
-		if 1970 + floor_div(m, 12) < 1 { return "", false } // (truncating division let year 0 through: "0000-12")
+		if 1970 + floor_div(m, 12) < 1 do return "", false // (truncating division let year 0 through: "0000-12")
 		return format_month(m, allocator), true
 	case .Week:
-		if abs(v) > MAX_TIME_MS { return "", false }
+		if abs(v) > MAX_TIME_MS do return "", false
 		return format_week(i64(math.floor(v)), allocator), true
 	case .Time:
 		return format_time(i64(math.floor(v)), allocator), true
 	case .Datetime_Local:
-		if abs(v) > MAX_TIME_MS { return "", false }
+		if abs(v) > MAX_TIME_MS do return "", false
 		ms := i64(math.floor(v))
-		if civil_year(floor_div(ms, MS_PER_DAY)) < 1 { return "", false }
+		if civil_year(floor_div(ms, MS_PER_DAY)) < 1 do return "", false
 		return format_datetime_local(ms, allocator), true
 	}
 	return "", false
@@ -458,7 +457,7 @@ date_from_string :: proc(t: Input_Type, s: string) -> (f64, bool) {
 	#partial switch t {
 	case .Month:
 		m, ok := parse_month(s)
-		if !ok { return 0, false }
+		if !ok do return 0, false
 		y  := 1970 + floor_div(m, 12)
 		mo := m - floor_div(m, 12) * 12 + 1
 		return f64(days_from_civil(y, mo, 1)) * MS_PER_DAY, true
@@ -469,7 +468,7 @@ date_from_string :: proc(t: Input_Type, s: string) -> (f64, bool) {
 
 string_from_date :: proc(t: Input_Type, ms: f64, allocator: Allocator = context.temp_allocator) -> (string, bool) {
 	if t == .Month {
-		if math.is_nan(ms) { return "", false }
+		if math.is_nan(ms) do return "", false
 		days    := floor_div(i64(math.floor(ms)), MS_PER_DAY)
 		y, m, _ := civil_from_days(days)
 		return string_from_number(.Month, f64((y - 1970) * 12 + m - 1), allocator)

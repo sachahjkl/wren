@@ -20,14 +20,12 @@
 //     its port closed) is not the caller's job any more, and nothing is touched. Every move between those states is made under the lock.
 
 #import "std:strings"
-#import "base:runtime"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 #import "base:intrinsics"
 fm_threads :: #import "std:threads"
@@ -65,7 +63,7 @@ blob_retain :: proc(b: ^Blob) -> ^Blob {
 }
 
 blob_release :: proc(b: ^Blob) {
-	if b == nil { return }
+	if b == nil do return
 	if b.refs.sub(1, .Acq_Rel) == 1 {
 		_ctx_0 := context; _ctx_0.allocator = b.allocator; context = _ctx_0
 		svg_doc_free(b)
@@ -220,7 +218,7 @@ format_of_mime :: proc(mime: string) -> Format {
 decoder_start :: proc(threads: int, stack_bytes := DECODER_STACK_DEFAULT, idle_ms: int = 0) {
 	sync.mutex_lock(&dec_mu)
 	defer sync.mutex_unlock(&dec_mu)
-	if dec != nil { return }
+	if dec != nil do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	d := (memory.new(Decoder, context.allocator) or_else nil)
 	d.allocator = context.allocator
@@ -243,7 +241,7 @@ decoder_running :: proc() -> bool { return dec != nil }
 // Decoding threads running now (fewer than started once idle ones ended).
 decoder_threads :: proc() -> int {
 	d := dec
-	if d == nil { return 0 }
+	if d == nil do return 0
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
 	return d.threads_live
@@ -270,7 +268,7 @@ reap_threads :: proc(d: ^Decoder) {
 }
 
 decoder_stats :: proc() -> Decoder_Stats {
-	if dec == nil { return {} }
+	if dec == nil do return {}
 	sync.mutex_lock(&dec.mu)
 	defer sync.mutex_unlock(&dec.mu)
 	return dec.stats
@@ -280,7 +278,7 @@ decoder_stats :: proc() -> Decoder_Stats {
 // taken in priority order, whatever the threads' scheduling. (Tests: a frame drawn while a picture is being made.)
 decoder_hold :: proc(hold: bool) {
 	d := dec
-	if d == nil { return }
+	if d == nil do return
 	sync.mutex_lock(&d.mu)
 	d.held = hold
 	sync.cond_broadcast(&d.cond)
@@ -291,7 +289,7 @@ decoder_hold :: proc(hold: bool) {
 // that made it is gone. False at the bound. (Tests: what a test allocated is freed before its memory is counted.)
 decoder_settle :: proc(bound: time.Duration) -> bool {
 	d := dec
-	if d == nil { return true }
+	if d == nil do return true
 	start := time.monotonic_now()
 
 	for {
@@ -301,8 +299,8 @@ decoder_settle :: proc(bound: time.Duration) -> bool {
 		for j in collections.to_slice(&d.running) { if j.state == .Cancelled { busy = true; break } }
 
 		sync.mutex_unlock(&d.mu)
-		if !busy { return true }
-		if time.monotonic_since(start) > bound { return false }
+		if !busy do return true
+		if time.monotonic_since(start) > bound do return false
 		fm_threads.sleep(time.Millisecond)
 	}
 }
@@ -312,7 +310,7 @@ decoder_stop :: proc() {
 	sync.mutex_lock(&dec_mu)
 	defer sync.mutex_unlock(&dec_mu)
 	d := dec
-	if d == nil { return }
+	if d == nil do return
 	sync.mutex_lock(&d.mu)
 	d.stopping = true
 	sync.cond_broadcast(&d.cond)
@@ -345,12 +343,12 @@ decoder_stop :: proc() {
 // A port delivering on `loop`. 0 when the decoder is not running.
 port_open :: proc(loop: ^host.Loop, on_done: Done_Proc, user: rawptr) -> Port_Id {
 	d := dec
-	if d == nil { return 0 }
+	if d == nil do return 0
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	// the loop is the caller's, kept until port_close (rawptr: on purpose)
-	h, p  := base.pool_insert(&d.ports, Port {loop = (^host.Loop)(rawptr(loop)), on_done = on_done, user = user})
+	h, p  := base.pool_insert(&d.ports, Port {loop = (^host.Loop)(rawptr(loop)), .on_done, .user})
 	p.done = collections.array_make(^Job, 0, context.allocator)
 	return Port_Id(h)
 }
@@ -374,7 +372,7 @@ queue_sift_up :: proc(d: ^Decoder, idx: int) {
 
 	for i > 0 {
 		p := (i - 1) / 2
-		if !job_higher(d.queue.data[i], d.queue.data[p]) { break }
+		if !job_higher(d.queue.data[i], d.queue.data[p]) do break
 		queue_swap(d, i, p)
 		i = p
 	}
@@ -391,7 +389,7 @@ queue_sift_down :: proc(d: ^Decoder, idx: int) {
 		r    := l + 1
 		if l < n && job_higher(d.queue.data[l], d.queue.data[best]) { best = l }
 		if r < n && job_higher(d.queue.data[r], d.queue.data[best]) { best = r }
-		if best == i { break }
+		if best == i do break
 		queue_swap(d, i, best)
 		i = best
 	}
@@ -434,7 +432,7 @@ queue_heapify :: proc(d: ^Decoder) {
 // Loop thread of the port. Disposes of every job of the port not yet delivered.
 port_close :: proc(id: Port_Id) {
 	d := dec
-	if d == nil || id == 0 { return }
+	if d == nil || id == 0 do return
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
@@ -481,7 +479,7 @@ job_make :: proc(kind: Job_Kind, data: ^Blob, opts: Decode_Options, priority: i3
 
 // Frees a job and whatever result it still holds.
 job_free :: proc(j: ^Job) {
-	if j == nil { return }
+	if j == nil do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	blob_release(j.data)
 	image_destroy(j.image)
@@ -516,7 +514,7 @@ submit :: proc(id: Port_Id, j: ^Job) -> Job_Id {
 // cancelled, its port closed) is not the caller's: nothing happens.
 job_cancel :: proc(id: Job_Id) {
 	d := dec
-	if d == nil || id == 0 { return }
+	if d == nil || id == 0 do return
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
 	j, ok := collections.get(&d.live, id)
@@ -552,11 +550,11 @@ job_cancel :: proc(id: Job_Id) {
 
 job_set_priority :: proc(id: Job_Id, priority: i32) {
 	d := dec
-	if d == nil || id == 0 { return }
+	if d == nil || id == 0 do return
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
 	if j, ok := collections.get(&d.live, id); ok {
-		if j.priority == priority { return }
+		if j.priority == priority do return
 		j.priority = priority
 		if j.state == .Queued && j.heap_idx >= 0 {
 			queue_sift_up(d, int(j.heap_idx))
@@ -648,7 +646,7 @@ drain_unregister :: proc(d: ^Decoder, ds: ^Drain_State) {
 port_drain :: proc(data: rawptr) {
 	id := Port_Id(uintptr(data))
 	d  := dec
-	if d == nil { return }
+	if d == nil do return
 	batch := collections.array_make(^Job, 0, d.allocator)
 	ds := Drain_State {
 		port      = id,
@@ -684,7 +682,7 @@ port_drain :: proc(data: rawptr) {
 
 	for {
 		d = dec
-		if d == nil { return }
+		if d == nil do return
 		sync.mutex_lock(&d.mu)
 		if registered {
 			drain_unregister(d, (^Drain_State)(rawptr(&ds)))

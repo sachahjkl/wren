@@ -62,7 +62,7 @@ easing_functions :: proc(t: ^testing.T) {
 	testing.expect(t, close_to(cubic_bezier(0, 0, 0.58, 1, 0.75), 0.9065, 2e-3), "ease-out at 75%")
 	testing.expect(t, close_to(cubic_bezier(0.1, 0.6, 0.7, 0.2, 0.3), cubic_bezier(0.1, 0.6, 0.7, 0.2, 0.3)), "deterministic")
 	testing.expect(t, cubic_bezier(0.3, 1.8, 0.6, -0.8, 0.2) > 0.4, "y outside 0..1 overshoots")
-	steps :: proc(n: i32, pos: Step_Position) -> Easing { return Easing { kind = .Steps, steps = n, pos = pos } }
+	steps :: proc(n: i32, pos: Step_Position) -> Easing { return Easing { kind = .Steps, steps = n, .pos } }
 	testing.expect(t, close_to(easing_eval(steps(4, .Jump_End), 0.3), 0.25))
 	testing.expect(t, close_to(easing_eval(steps(4, .Jump_Start), 0.3), 0.5))
 	testing.expect(t, close_to(easing_eval(steps(4, .Jump_End), 1), 1))
@@ -133,7 +133,7 @@ transforms_parse_and_matrix :: proc(t: ^testing.T) {
 	</style><div id=r></div><div id=t></div><div id=s></div><div id=m></div><div id=i></div><div id=o></div><div id=bad></div>`)
 	defer fixture_unload(f)
 	near_m :: proc(m: Matrix, want: Matrix) -> bool {
-		for i in 0..<6 { if math.absolute(m[i] - want[i]) > 1e-3 { return false } }
+		for i in 0..<6 { if math.absolute(m[i] - want[i]) > 1e-3 do return false }
 
 		return true
 	}
@@ -460,13 +460,13 @@ counters_and_quotes :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	before :: proc(f: ^Fixture, id: string) -> string {
 		c := node(f, id)
-		if c == nil || c.before == nil || len(c.before.content.items) == 0 { return "" }
+		if c == nil || c.before == nil || len(c.before.content.items) == 0 do return ""
 		return c.before.content.items[0].text
 	}
 
 	after :: proc(f: ^Fixture, id: string) -> string {
 		c := node(f, id)
-		if c == nil || c.after == nil || len(c.after.content.items) == 0 { return "" }
+		if c == nil || c.after == nil || len(c.after.content.items) == 0 do return ""
 		return c.after.content.items[0].text
 	}
 	testing.expect_value(t, before(f, "h1"), "I. ")
@@ -753,7 +753,7 @@ near3 :: proc(a, b: f32, eps: f32 = 1e-3) -> bool { return math.absolute(a - b) 
 
 @(private = "file")
 near3x4 :: proc(a, b: [4]f32, eps: f32 = 1e-3) -> bool {
-	for i in 0..<4 { if !near3(a[i], b[i], eps) { return false } }
+	for i in 0..<4 { if !near3(a[i], b[i], eps) do return false }
 
 	return true
 }

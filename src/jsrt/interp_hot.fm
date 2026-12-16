@@ -84,14 +84,14 @@ HOT_I64_LIMIT :: f64(1 << 63)
 
 @(private = "file")
 hot_int32 :: #force_inline proc "contextless" (v: Value) -> (r: i32, ok: bool) {
-	if v.tag == .int { return v.u.i, true }
-	if v.tag != .float || !(abs(v.u.f) < HOT_I64_LIMIT) { return 0, false }
+	if v.tag == .int do return v.u.i, true
+	if v.tag != .float || !(abs(v.u.f) < HOT_I64_LIMIT) do return 0, false
 	return i32(u32(u64(i64(v.u.f)))), true
 }
 
 @(private = "file")
 hot_int32_pair :: #force_inline proc "contextless" (a, b: Value) -> (x: i32, y: i32, ok: bool) {
-	if a.tag == .int && b.tag == .int { return a.u.i, b.u.i, true }
+	if a.tag == .int && b.tag == .int do return a.u.i, b.u.i, true
 	ok_a, ok_b: bool
 	x, ok_a = hot_int32(a)
 	y, ok_b = hot_int32(b)
@@ -102,10 +102,10 @@ hot_int32_pair :: #force_inline proc "contextless" (a, b: Value) -> (x: i32, y: 
 // lengths or their atoms tell. ok = false for the rest.
 @(private = "file")
 hot_equal :: #force_inline proc "contextless" (x, y: Value, strict: bool) -> (r: bool, ok: bool) {
-	if x.tag == .int && y.tag == .int { return x.u.i == y.u.i, true }
+	if x.tag == .int && y.tag == .int do return x.u.i == y.u.i, true
 	if x.tag != y.tag {
-		if is_number(x) && is_number(y) { return as_f64(x) == as_f64(y), true }
-		if strict { return false, true }
+		if is_number(x) && is_number(y) do return as_f64(x) == as_f64(y), true
+		if strict do return false, true
 		return true, (x.tag == .undefined && y.tag == .null) || (x.tag == .null && y.tag == .undefined)
 	}
 	#partial switch x.tag {
@@ -115,9 +115,9 @@ hot_equal :: #force_inline proc "contextless" (x, y: Value, strict: bool) -> (r:
 	case .object, .symbol: return x.u.ptr == y.u.ptr, true
 	case .string:
 		a, b := as_str(x), as_str(y)
-		if a == b { return true, true }
-		if a.len != b.len { return false, true }
-		if a.atom != 0 && b.atom != 0 { return a.atom == b.atom, true }
+		if a == b do return true, true
+		if a.len != b.len do return false, true
+		if a.atom != 0 && b.atom != 0 do return a.atom == b.atom, true
 	}
 	return false, false
 }
@@ -140,21 +140,21 @@ hot_find :: #force_inline proc "contextless" (o: ^Object, a: Atom) -> (v: Value,
 
 	for {
 		sh := p.shape
-		if sh.lazy != nil { return {}, nil, p, .slow }
+		if sh.lazy != nil do return {}, nil, p, .slow
 		i := shape_lookup(sh, a)
 		if i >= 0 {
 			#partial switch sh.props.data[i].kind {
 			case .data: return p.slots[i].value, nil, p, .value
 			case .accessor:
 				g := p.slots[i].getset.getter
-				if hot_native_getter(g) { return {}, g, p, .getter }
+				if hot_native_getter(g) do return {}, g, p, .getter
 			}
 			return {}, nil, nil, .slow
 		}
 		// (a fast or holey array holds its elements elsewhere: an array's methods are looked up as an object's are)
 		if (object_has_elements(p) && atom_is_int(a)) || p.class == .proxy || p.class == .module_ns || p.class == .string || (((p.bits >> 7) & 1) != 0) || is_typed_array_class(p.class) { return {}, nil, nil, .slow }
 		p = sh.proto
-		if p == nil { return UNDEFINED, nil, nil, .value }
+		if p == nil do return UNDEFINED, nil, nil, .value
 	}
 }
 
@@ -177,7 +177,7 @@ hot_find_slow :: proc "contextless" (p_in: ^Object, a: Atom) -> (v: Value, gette
 		}
 		if (object_has_elements(p) && atom_is_int(a)) || p.class == .proxy || p.class == .module_ns || p.class == .string || (((p.bits >> 7) & 1) != 0) || is_typed_array_class(p.class) { return }
 		p = p.shape.proto
-		if p == nil { return UNDEFINED, nil, true }
+		if p == nil do return UNDEFINED, nil, true
 	}
 }
 
@@ -256,7 +256,7 @@ hot_call :: #force_no_inline proc(h: ^Hot, op: Opcode) -> bool {
 	}
 	first := intrinsics.ptr_offset(s, -argc) // the first argument
 	fv    := first[-1]
-	if fv.tag != .object { return false }
+	if fv.tag != .object do return false
 	fo := as_obj(fv)
 	if fo.class == .c_function {
 		nd := &fo.data.(Native_Data)
@@ -286,7 +286,7 @@ hot_call :: #force_no_inline proc(h: ^Hot, op: Opcode) -> bool {
 		h.s     = slot[1:]
 		return true
 	}
-	if fo.class != .bytecode_function { return false }
+	if fo.class != .bytecode_function do return false
 	nb := fo.data.(Func_Data).bc
 	if nb.func_kind != .normal || rt.stack_depth >= rt.config.max_stack_depth || (nb.realm != nil && nb.realm != ctx) { return false }
 	this := UNDEFINED
@@ -312,7 +312,7 @@ hot_call :: #force_no_inline proc(h: ^Hot, op: Opcode) -> bool {
 @(private = "file")
 hot_return :: #force_no_inline proc(h: ^Hot, op: Opcode) -> bool {
 	f := h.f
-	if f.stackless != .call { return false }
+	if f.stackless != .call do return false
 	ret := op == .op_return ?h.s[-1]: UNDEFINED
 	c   := frame_pop(h.rt, f)
 	c.stack[c.sp] = ret
@@ -345,7 +345,7 @@ hot_getter :: proc(h: ^Hot, getter: ^Object, this: Value, at: ^Value, next: [^]u
 // false with the exception thrown past the instruction, at `next`.
 @(private = "file")
 hot_read :: #force_inline proc(h: ^Hot, v: Value, next: [^]u8) -> bool {
-	if v.tag != .exception { return true }
+	if v.tag != .exception do return true
 	h.ip     = next
 	h.thrown = true
 	return false
@@ -370,12 +370,12 @@ hot_get_field :: #force_no_inline proc(h: ^Hot, op: Opcode, getter_in: ^Object, 
 			getter = nil
 			h.f.pc = int(uintptr(ip[5:]) - uintptr(h.regs.code))
 			v      = get_property(h.ctx, o, a, o)
-			if !hot_read(h, v, ip[5:]) { return false }
+			if !hot_read(h, v, ip[5:]) do return false
 		}
 	}
 	at := op == .get_field2 ? & s[0]: &s[-1]
 	if getter != nil {
-		if !hot_getter(h, getter, o, at, ip[5:]) { return false }
+		if !hot_getter(h, getter, o, at, ip[5:]) do return false
 	} else {
 		at^ = v
 	}
@@ -390,7 +390,7 @@ hot_add :: #force_no_inline proc(h: ^Hot) -> bool {
 	ip, s := h.ip, h.s
 	h.f.pc = int(uintptr(ip[1:]) - uintptr(h.regs.code))
 	r     := op_add(h.ctx, s[-2], s[-1])
-	if !hot_read(h, r, ip[1:]) { return false }
+	if !hot_read(h, r, ip[1:]) do return false
 	s[-2] = r
 	h.s   = intrinsics.ptr_offset(s, -1)
 	h.ip  = ip[1:]
@@ -403,7 +403,7 @@ hot_get_length :: #force_no_inline proc(h: ^Hot) -> bool {
 	ip, s := h.ip, h.s
 	h.f.pc = int(uintptr(ip[1:]) - uintptr(h.regs.code))
 	v     := get_property(h.ctx, s[-1], pa(.A_length), s[-1])
-	if !hot_read(h, v, ip[1:]) { return false }
+	if !hot_read(h, v, ip[1:]) do return false
 	s[-1] = v
 	h.ip  = ip[1:]
 	return true
@@ -420,7 +420,7 @@ hot_get_el :: #force_no_inline proc(h: ^Hot, op: Opcode) -> bool {
 	if !fast {
 		h.f.pc = int(uintptr(ip[1:]) - uintptr(h.regs.code))
 		v      = get_by_value(h.ctx, o, k)
-		if !hot_read(h, v, ip[1:]) { return false }
+		if !hot_read(h, v, ip[1:]) do return false
 	}
 	s[-1] = v
 	if op == .get_array_el {
@@ -452,13 +452,13 @@ hot_put_field :: #force_no_inline proc(h: ^Hot) -> bool {
 hot_define_field :: #force_no_inline proc(h: ^Hot) -> bool {
 	ip, s := h.ip, h.s
 	o     := s[-2]
-	if o.tag != .object { return false }
+	if o.tag != .object do return false
 	p := as_obj(o)
 	a := Atom(rd32(ip[1:]))
 	if p.class != .object || !((p.bits & 1) != 0) || p.shape.lazy != nil { return false }
 	slot := object_append_by_transition(h.rt, p, a, CWE)
 	if slot == nil {
-		if shape_lookup(p.shape, a) >= 0 { return false }
+		if shape_lookup(p.shape, a) >= 0 do return false
 		slot = add_property(h.rt, p, a, CWE)
 	}
 	slot.value = s[-1]
@@ -490,7 +490,7 @@ LITERAL_FIELDS_MAX :: 8
 hot_define_literal :: proc(h: ^Hot) -> (done: bool, go: bool) {
 	s  := h.s
 	fv := s[-3] // (the callee, under the object and the key: a native, hot_object saw)
-	if !is_native_define_property(&as_obj(fv).data.(Native_Data)) { return }
+	if !is_native_define_property(&as_obj(fv).data.(Native_Data)) do return
 	keys: [LITERAL_FIELDS_MAX]Atom
 	values: [LITERAL_FIELDS_MAX]Value
 	n       := 0
@@ -515,19 +515,19 @@ hot_define_literal :: proc(h: ^Hot) -> (done: bool, go: bool) {
 		case .push_i8: v = mk_int(i32(i8(ip[1])))
 		case .push_i32: v = mk_int(i32(rd32(ip[1:])))
 		case .lnot:
-			if !pending { return }
+			if !pending do return
 			v  = mk_bool(!to_boolean(v))
 			ip = ip[1:]
 			continue
 		case .define_field:
-			if !pending || n == LITERAL_FIELDS_MAX { return }
+			if !pending || n == LITERAL_FIELDS_MAX do return
 			keys[n], values[n] = Atom(rd32(ip[1:])), v
 			n      += 1
 			pending = false
 			ip      = ip[opcode_info[op].size:]
 			continue
 		case .call, .call_method:
-			if pending || rd16(ip[1:]) != 3 { return }
+			if pending || rd16(ip[1:]) != 3 do return
 
 			// (the fields' values only here while a key's toString or a proxy's trap runs: rooted as the literal would hold them)
 			for x in values[:n] { root(h.rt, x) }
@@ -551,7 +551,7 @@ hot_define_literal :: proc(h: ^Hot) -> (done: bool, go: bool) {
 		case:
 			return
 		}
-		if pending || v.tag == .uninitialized { return }
+		if pending || v.tag == .uninitialized do return
 		pending = true
 		ip      = ip[opcode_info[op].size:]
 	}
@@ -583,7 +583,7 @@ hot_typeof :: #force_no_inline proc(h: ^Hot) {
 // get_var of a global object's own accessor (window.document, [LegacyUnforgeable]): its native getter called here.
 @(private = "file")
 hot_get_var_getter :: #force_no_inline proc(h: ^Hot, getter: ^Object) -> bool {
-	if !hot_native_getter(getter) { return false }
+	if !hot_native_getter(getter) do return false
 	ip, s := h.ip, h.s
 	if !hot_getter(h, getter, mk_obj(h.ctx.global_obj), &s[0], ip[5:]) { return false }
 	h.s  = s[1:]
@@ -605,7 +605,7 @@ hot_push_atom :: #force_no_inline proc(h: ^Hot) {
 // f_in (frame memory is reused) and still be another frame, so the pointer alone cannot tell. `thrown`: a native
 // callee raised an exception; pc is past the call and sp still above its arguments, as the unwinder expects.
 interp_hot :: #force_inline proc(ctx: ^_Pkg_Context, rt: ^Runtime, f_in: ^Frame, pc0: int, sp0: int) -> (f: ^Frame, pc: int, sp: int, moved: bool, thrown: bool) {
-	h   := Hot {ctx = ctx, rt = rt, f = f_in, regs = hot_regs(f_in)}
+	h   := Hot {.ctx, .rt, f = f_in, regs = hot_regs(f_in)}
 	h.ip = h.regs.code[pc0:]
 	h.s  = h.regs.stack[sp0:]
 	hot_run(&h)
@@ -637,7 +637,7 @@ hot_run :: #force_no_inline proc(h: ^Hot) {
 		case .typeof: hot_typeof(h)
 		case .push_atom: hot_push_atom(h)
 		}
-		if !go { return }
+		if !go do return
 	}
 }
 
@@ -660,7 +660,7 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 		case .push_this:
 			// (a value to box, or the global object in place of undefined: the full dispatch)
 			t := h.f.this_val
-			if t.tag != .object { break loop }
+			if t.tag != .object do break loop
 			s[0] = t
 			s    = s[1:]
 			ip   = ip[1:]
@@ -748,25 +748,25 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			ip = ip[3:]
 		case .get_loc_check:
 			v := locals[rd16(ip[1:])]
-			if v.tag == .uninitialized { break loop }
+			if v.tag == .uninitialized do break loop
 			s[0] = v
 			s    = s[1:]
 			ip   = ip[3:]
 		case .put_loc_check:
 			l := &locals[rd16(ip[1:])]
-			if l.tag == .uninitialized { break loop }
+			if l.tag == .uninitialized do break loop
 			l^ = s[-1]
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[3:]
 		case .get_var_ref_check:
 			v := h.regs.var_refs[rd16(ip[1:])].pvalue^
-			if v.tag == .uninitialized { break loop }
+			if v.tag == .uninitialized do break loop
 			s[0] = v
 			s    = s[1:]
 			ip   = ip[3:]
 		case .put_var_ref_check:
 			l := h.regs.var_refs[rd16(ip[1:])].pvalue
-			if l.tag == .uninitialized { break loop }
+			if l.tag == .uninitialized do break loop
 			l^ = s[-1]
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[3:]
@@ -876,28 +876,28 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 
 		case .inc_loc, .dec_loc:
 			l := &locals[ip[1]]
-			if l.tag != .int || l.u.i == max(i32) || l.u.i == min(i32) { break loop }
+			if l.tag != .int || l.u.i == max(i32) || l.u.i == min(i32) do break loop
 			put_int(l, op == .inc_loc ?l.u.i + 1: l.u.i - 1)
 			ip = ip[2:]
 		case .inc:
 			v := &s[-1]
-			if v.tag != .int || v.u.i == max(i32) { break loop }
+			if v.tag != .int || v.u.i == max(i32) do break loop
 			put_int(v, v.u.i + 1)
 			ip = ip[1:]
 		case .dec:
 			v := &s[-1]
-			if v.tag != .int || v.u.i == min(i32) { break loop }
+			if v.tag != .int || v.u.i == min(i32) do break loop
 			put_int(v, v.u.i - 1)
 			ip = ip[1:]
 		case .post_inc:
 			v := s[-1]
-			if v.tag != .int || v.u.i == max(i32) { break loop }
+			if v.tag != .int || v.u.i == max(i32) do break loop
 			put_int(&s[0], v.u.i + 1)
 			s  = s[1:]
 			ip = ip[1:]
 		case .post_dec:
 			v := s[-1]
-			if v.tag != .int || v.u.i == min(i32) { break loop }
+			if v.tag != .int || v.u.i == min(i32) do break loop
 			put_int(&s[0], v.u.i - 1)
 			s  = s[1:]
 			ip = ip[1:]
@@ -974,54 +974,54 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			ip = ip[1:]
 		case .mod:
 			x, y := s[-2], s[-1]
-			if x.tag != .int || y.tag != .int || x.u.i < 0 || y.u.i <= 0 { break loop }
+			if x.tag != .int || y.tag != .int || x.u.i < 0 || y.u.i <= 0 do break loop
 			put_int(&s[-2], x.u.i % y.u.i)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .op_and:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_int(&s[-2], x & y)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .op_or:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_int(&s[-2], x | y)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .xor:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_int(&s[-2], x ~ y)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .shl:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_int(&s[-2], i32(u32(x) << (u32(y) & 31)))
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .sar:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_int(&s[-2], x >> (u32(y) & 31))
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .shr:
 			x, y, ok := hot_int32_pair(s[-2], s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			s[-2] = mk_u32(u32(x) >> (u32(y) & 31))
 			s     = intrinsics.ptr_offset(s, -1)
 			ip    = ip[1:]
 		case .op_not:
 			v := s[-1]
-			if v.tag != .int { break loop }
+			if v.tag != .int do break loop
 			put_int(&s[-1], ~v.u.i)
 			ip = ip[1:]
 		case .lnot:
 			t, ok := quick_truthy(s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			put_bool(&s[-1], !t)
 			ip = ip[1:]
 
@@ -1071,13 +1071,13 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			ip = ip[1:]
 		case .strict_eq, .eq:
 			r, ok := hot_equal(s[-2], s[-1], op == .strict_eq)
-			if !ok { break loop }
+			if !ok do break loop
 			put_bool(&s[-2], r)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
 		case .strict_neq, .neq:
 			r, ok := hot_equal(s[-2], s[-1], op == .strict_neq)
-			if !ok { break loop }
+			if !ok do break loop
 			put_bool(&s[-2], !r)
 			s  = intrinsics.ptr_offset(s, -1)
 			ip = ip[1:]
@@ -1093,10 +1093,10 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 
 		case .if_true8, .if_false8:
 			t, ok := quick_truthy(s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			d := int(i8(ip[1]))
 			if t == (op == .if_true8) {
-				if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) { break loop }
+				if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) do break loop
 				ip = intrinsics.ptr_offset(ip, 1 + d)
 			} else {
 				ip = ip[2:]
@@ -1104,10 +1104,10 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			s = intrinsics.ptr_offset(s, -1)
 		case .if_true, .if_false:
 			t, ok := quick_truthy(s[-1])
-			if !ok { break loop }
+			if !ok do break loop
 			d := int(i32(rd32(ip[1:])))
 			if t == (op == .if_true) {
-				if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) { break loop }
+				if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) do break loop
 				ip = intrinsics.ptr_offset(ip, 1 + d)
 			} else {
 				ip = ip[5:]
@@ -1115,15 +1115,15 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			s = intrinsics.ptr_offset(s, -1)
 		case .goto8:
 			d := int(i8(ip[1]))
-			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) { break loop }
+			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) do break loop
 			ip = intrinsics.ptr_offset(ip, 1 + d)
 		case .goto16:
 			d := int(i16(u16(rd16(ip[1:]))))
-			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) { break loop }
+			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) do break loop
 			ip = intrinsics.ptr_offset(ip, 1 + d)
 		case .goto:
 			d := int(i32(rd32(ip[1:])))
-			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) { break loop }
+			if d < 0 && !hot_back_edge(h, intrinsics.ptr_offset(ip, 1 + d)) do break loop
 			ip = intrinsics.ptr_offset(ip, 1 + d)
 
 		case .push_atom_value:
@@ -1136,7 +1136,7 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			if e.sym != nil {
 				s[0] = mk_sym(e.sym)
 			} else {
-				if e.str == nil { break loop } // ATOM_NULL (only malformed bytecode asks)
+				if e.str == nil do break loop // ATOM_NULL (only malformed bytecode asks)
 				s[0] = mk_str(e.str)
 			}
 			s  = s[1:]
@@ -1159,11 +1159,11 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			return .get_el
 		case .put_array_el:
 			o, k := s[-3], s[-2]
-			if o.tag != .object || k.tag != .int || k.u.i < 0 { break loop }
+			if o.tag != .object || k.tag != .int || k.u.i < 0 do break loop
 			p := as_obj(o)
-			if !(((p.bits >> 2) & 1) != 0) || p.class != .array { break loop }
+			if !(((p.bits >> 2) & 1) != 0) || p.class != .array do break loop
 			ad := &p.data.(Array_Data)
-			if u32(k.u.i) >= ad.count { break loop }
+			if u32(k.u.i) >= ad.count do break loop
 			ad.values[k.u.i] = s[-1]
 			s  = intrinsics.ptr_offset(s, -3)
 			ip = ip[1:]
@@ -1171,17 +1171,17 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			a  := Atom(rd32(ip[1:]))
 			cx := h.ctx
 			gv := cx.global_var_obj
-			if gv.shape.lazy != nil { break loop }
+			if gv.shape.lazy != nil do break loop
 			i := gv.shape.props.count != 0 ?shape_lookup(gv.shape, a): -1
 			if i >= 0 {
 				v := gv.slots[i].value
-				if v.tag == .uninitialized { break loop }
+				if v.tag == .uninitialized do break loop
 				s[0] = v
 			} else {
 				g := cx.global_obj
-				if g.shape.lazy != nil { break loop }
+				if g.shape.lazy != nil do break loop
 				j := global_index(cx, g, a)
-				if j < 0 { break loop }
+				if j < 0 do break loop
 				#partial switch g.shape.props.data[j].kind {
 				case .data: s[0] = g.slots[j].value
 				case .accessor:
@@ -1197,16 +1197,16 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			a  := Atom(rd32(ip[1:]))
 			cx := h.ctx
 			gv := cx.global_var_obj
-			if gv.shape.lazy != nil { break loop }
+			if gv.shape.lazy != nil do break loop
 			i := gv.shape.props.count != 0 ?shape_lookup(gv.shape, a): -1
 			if i >= 0 {
 				if gv.slots[i].value.tag == .uninitialized || .writable not_in gv.shape.props.data[i].flags { break loop }
 				gv.slots[i].value = s[-1]
 			} else {
 				g := cx.global_obj
-				if g.shape.lazy != nil { break loop }
+				if g.shape.lazy != nil do break loop
 				j := global_slot(cx, g, a)
-				if j < 0 || .writable not_in g.shape.props.data[j].flags { break loop }
+				if j < 0 || .writable not_in g.shape.props.data[j].flags do break loop
 				g.slots[j].value = s[-1]
 			}
 			s  = intrinsics.ptr_offset(s, -1)
@@ -1282,7 +1282,7 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 			return .typeof
 		case .to_propkey:
 			v := s[-1]
-			if v.tag != .int && v.tag != .string && v.tag != .symbol { break loop }
+			if v.tag != .int && v.tag != .string && v.tag != .symbol do break loop
 			ip = ip[1:]
 		case .to_propkey2:
 			v := s[-1]
@@ -1303,8 +1303,8 @@ hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type
 // A back edge: false when the loop must leave: a function with a loop the JIT compiled or is compiling, whose back edges go
 // through the full dispatch, which offers them to the JIT; an interrupt to poll or a collection due. Calls nothing.
 @(private = "file")
-hot_back_edge :: #force_inline proc "contextless" (h: ^Hot, target: [^]u8) -> bool {
-	if h.f.bc.jit_active != 0 { return false }
+hot_back_edge :: #force_inline proc "contextless" (h: ^Hot, _: [^]u8) -> bool {
+	if h.f.bc.jit_active != 0 do return false
 	rt := h.rt
 	temp_reset(rt, h.regs.root_base)
 	rt.interrupt_counter += 1

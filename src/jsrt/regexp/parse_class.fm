@@ -15,7 +15,7 @@ uni :: #import "../unicode"
 parse_class :: proc(p: ^Parser) -> ^Node {
 	p.pos += 1 // '['
 	spec  := parse_class_body(p)
-	if p.err != "" { return nil }
+	if p.err != "" do return nil
 	n      := new_node(p, .Class)
 	n.class = spec
 	return n
@@ -34,13 +34,13 @@ parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
 			spec.op = op
 			p.pos  += 2
 			right  := parse_class_body_until_op(p)
-			if p.err != "" { return nil }
+			if p.err != "" do return nil
 			collections.append(&spec.operands, right)
 			continue
 		}
 		if spec.op != .None { p_fail(p, "a set operator expected in the class"); return nil }
 		parse_class_member_into(p, spec)
-		if p.err != "" { return nil }
+		if p.err != "" do return nil
 	}
 
 	if !p_eat(p, ']') { p_fail(p, "unterminated character class"); return nil }
@@ -65,7 +65,7 @@ parse_class_body_until_op :: proc(p: ^Parser) -> ^Class_Spec {
 
 	for !p_eof(p) && p_peek_byte(p) != ']' && class_set_operator(p) == .None {
 		parse_class_member_into(p, sub)
-		if p.err != "" { return nil }
+		if p.err != "" do return nil
 	}
 
 	return sub
@@ -87,7 +87,7 @@ parse_class_member_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 @(private)
 parse_class_atom_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 	lo, lo_is_set := parse_class_single(p, spec)
-	if p.err != "" { return }
+	if p.err != "" do return
 	if lo_is_set {
 		// A class escape like \d was already appended; it cannot be a range endpoint.
 		return
@@ -97,7 +97,7 @@ parse_class_atom_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 		// Peek: a '-' followed by a class escape is not a range in unicode mode (error) / literal in Annex B.
 		p.pos         += 1 // consume '-'
 		hi, hi_is_set := parse_class_single(p, spec)
-		if p.err != "" { return }
+		if p.err != "" do return
 		if hi_is_set {
 			// `a-\d`: not a valid range. Unicode mode: error. Annex B: treat '-' and the escape literally.
 			if unicode_mode(p.flags) { p_fail(p, "invalid class range"); return }
@@ -148,8 +148,7 @@ parse_class_single :: proc(p: ^Parser, spec: ^Class_Spec) -> (rune, bool) {
 			p.pos += 1
 			return rune(e), false
 		}
-		r, ok := parse_char_escape(p, true)
-		if !ok { return 0, false }
+		r := parse_char_escape(p, true) or_return
 		return r, false
 	}
 	r := p_next(p)
@@ -172,7 +171,7 @@ append_char :: proc(spec: ^Class_Spec, r: rune) {
 
 @(private)
 append_range :: proc(spec: ^Class_Spec, lo, hi: rune) {
-	collections.append(&spec.items, Class_Item {kind = .Range, lo = lo, hi = hi})
+	collections.append(&spec.items, Class_Item {kind = .Range, .lo, .hi})
 }
 
 @(private)

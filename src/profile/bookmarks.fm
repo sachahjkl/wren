@@ -68,18 +68,18 @@ bookmarks_list_destroy :: proc(items: ^collections.Array(Bookmark)) {
 
 // The index of the bookmark `id` (-1: none).
 bookmark_index :: proc(items: []Bookmark, id: u64) -> int {
-	if id == 0 { return -1 }
+	if id == 0 do return -1
 
-	for b, i in items { if b.id == id { return i } }
+	for b, i in items { if b.id == id do return i }
 
 	return -1
 }
 
 // The index of the first bookmark of `url` (-1: none).
 bookmark_of_url :: proc(items: []Bookmark, url: string) -> int {
-	if url == "" { return -1 }
+	if url == "" do return -1
 
-	for b, i in items { if !b.folder && b.url == url { return i } }
+	for b, i in items { if !b.folder && b.url == url do return i }
 
 	return -1
 }
@@ -87,9 +87,9 @@ bookmark_of_url :: proc(items: []Bookmark, url: string) -> int {
 // Whether `id` is `ancestor` or inside it.
 bookmark_within :: proc(items: []Bookmark, id, ancestor: u64) -> bool {
 	for cur := id; cur != 0; {
-		if cur == ancestor { return true }
+		if cur == ancestor do return true
 		i := bookmark_index(items, cur)
-		if i < 0 { return false }
+		if i < 0 do return false
 		cur = items[i].parent
 	}
 
@@ -99,7 +99,7 @@ bookmark_within :: proc(items: []Bookmark, id, ancestor: u64) -> bool {
 // Adds a bookmark or a folder at the end of `parent`. Returns its id.
 bookmark_add :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, parent: u64, title, url: string, folder: bool, added_ms: i64) -> u64 {
 	next_id^ += 1
-	collections.array_append(items, Bookmark {id = next_id^, parent = parent, folder = folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), added_ms = added_ms})
+	collections.array_append(items, Bookmark {id = next_id^, .parent, .folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), .added_ms})
 	return next_id^
 }
 
@@ -156,7 +156,7 @@ bookmark_move_to :: proc(items: ^collections.Array(Bookmark), id, parent: u64, i
 	at, k, last := -1, 0, -1
 
 	for x, j in collections.array_to_slice(items) {
-		if x.parent != parent { continue }
+		if x.parent != parent do continue
 		if k == index { at = j; break }
 		k   += 1
 		last = j
@@ -170,12 +170,12 @@ bookmark_move_to :: proc(items: ^collections.Array(Bookmark), id, parent: u64, i
 // Moves the bookmark `id` before (`delta` -1) or after (+1) its neighbour in its folder. False: it is at that end.
 bookmark_shift :: proc(items: ^collections.Array(Bookmark), id: u64, delta: int) -> bool {
 	i := bookmark_index(collections.array_to_slice(items), id)
-	if i < 0 { return false }
+	if i < 0 do return false
 	j := i + delta
 
 	for j >= 0 && j < items.count && items.data[j].parent != items.data[i].parent { j += delta }
 
-	if j < 0 || j >= items.count { return false }
+	if j < 0 || j >= items.count do return false
 	items.data[i], items.data[j] = items.data[j], items.data[i]
 	return true
 }
@@ -194,7 +194,7 @@ bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allo
 		strings.builder_write_string(sb, "<DL><p>\n")
 
 		for b in items {
-			if b.parent != parent { continue }
+			if b.parent != parent do continue
 			indent(sb, depth + 1)
 			if b.folder {
 				fmt.write(sb, "<DT><H3 ADD_DATE=\"{}\"{}>", b.added_ms / 1000, b.id == toolbar ?" PERSONAL_TOOLBAR_FOLDER=\"true\"": "")
@@ -226,7 +226,7 @@ bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allo
 bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, text: string, under: u64, now_ms: i64, toolbar: ^u64 = nil) -> (added: int, ok: bool) {
 	find_dl :: proc(d: ^dom.Document, n: base.Handle) -> base.Handle {
 		for c := dom.get(d, n).first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next {
-			if dom.get(d, c).name == "dl" { return c }
+			if dom.get(d, c).name == "dl" do return c
 			if found := find_dl(d, c); found != base.NIL_HANDLE { return found }
 		}
 
@@ -242,12 +242,12 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 	defer dom.document_destroy(d)
 	html.parse_into(d, d.root, transmute([]byte) text, BOOKMARKS_MAX_NODES)
 	top := find_dl(d, d.root)
-	if top == base.NIL_HANDLE { return 0, false }
+	if top == base.NIL_HANDLE do return 0, false
 	Walk :: struct { d: ^dom.Document, items: ^collections.Array(Bookmark), next_id: ^u64, now_ms: i64, added: int, toolbar: ^u64 }
 	w := Walk {d, items, next_id, now_ms, 0, toolbar}
 	// `pending`: the folder an <H3> just named, which the next <DL> fills (they are siblings in a <DT>)
 	walk :: proc(w: ^Walk, n: base.Handle, folder: u64) {
-		pending: u64 = 0
+		pending: u64
 
 		for c := dom.get(w.d, n).first_child; c != base.NIL_HANDLE; c = dom.get(w.d, c).next {
 			node := dom.get(w.d, c)
@@ -255,12 +255,12 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 			case "a":
 				href, _ := dom.get_attribute(w.d, c, "href")
 				href     = strings.trim_space(href)
-				if !bookmark_address_ok(href) { continue }
+				if !bookmark_address_ok(href) do continue
 				dup := false
 
 				for b in collections.array_to_slice(w.items) { if b.parent == folder && !b.folder && b.url == href { dup = true; break } }
 
-				if dup { continue }
+				if dup do continue
 				title := strings.trim_space(dom.text_content(w.d, c))
 				bookmark_add(w.items, w.next_id, folder, title != "" ?title: href, href, false, date_of(w.d, c, w.now_ms))
 				w.added += 1
@@ -292,7 +292,7 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 // An address a bookmark can hold: absolute, and not a script.
 bookmark_address_ok :: proc(a: string) -> bool {
 	colon := strings.index_byte(a, ':')
-	if colon <= 0 { return false }
+	if colon <= 0 do return false
 	scheme := a[:colon]
 	return !base.ascii_equal_fold(scheme, "javascript") && !base.ascii_equal_fold(scheme, "data")
 }
@@ -302,10 +302,10 @@ bookmark_address_ok :: proc(a: string) -> bool {
 
 bookmarks_init :: proc(b: ^Bookmarks, h: Store_Host) {
 	b.host = h
-	if !h.persist || h.dir == "" { return }
+	if !h.persist || h.dir == "" do return
 	b.path     = (strings.concatenate([]string {h.dir, "/", BOOKMARKS_FILE}, context.allocator) or_else "")
 	data, err := os.read_entire_file(b.path, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	if _, ok := bookmarks_import(&b.items, &b.next_id, string(data), 0, now_ms(), &b.toolbar); !ok {
 		bookmarks_list_destroy(&b.items)
 		bad := (strings.concatenate([]string {b.path, ".bad"}, context.temp_allocator) or_else "")
@@ -320,7 +320,7 @@ bookmarks_changed :: proc(b: ^Bookmarks) {
 	b.serial += 1
 	b.dirty   = true
 	store_notify(b.host)
-	if b.path == "" || b.unreadable || b.timer != base.NIL_HANDLE { return }
+	if b.path == "" || b.unreadable || b.timer != base.NIL_HANDLE do return
 	if b.host.loop == nil { bookmarks_save(b); return }
 	b.timer = host.set_timer(b.host.loop, BOOKMARKS_SAVE_DELAY_MS, 0, proc(data: rawptr) {
 			b      := (^Bookmarks)(data)
@@ -333,7 +333,7 @@ bookmarks_changed :: proc(b: ^Bookmarks) {
 // The text goes to the file's writer (it writes on the blocking pool, one write at a time, the newest text last).
 @(private = "file")
 bookmarks_save :: proc(b: ^Bookmarks) {
-	if b.path == "" || !b.dirty || b.unreadable { return }
+	if b.path == "" || !b.dirty || b.unreadable do return
 	b.dirty = false
 	host.profile_file_init(&b.file, b.host.writer, b.path, flush = true)
 	host.profile_file_write(&b.file, bookmarks_serialize(collections.array_to_slice(&b.items), b.toolbar))
@@ -353,7 +353,7 @@ bookmarks_shutdown :: proc(b: ^Bookmarks) {
 
 // Adds a bookmark for `url` into the bookmarks bar folder, or returns the existing bookmark's id.
 bookmarks_add_page :: proc(b: ^Bookmarks, url, title: string) -> (id: u64, added: bool) {
-	if !bookmark_address_ok(url) { return 0, false }
+	if !bookmark_address_ok(url) do return 0, false
 	if i := bookmark_of_url(collections.array_to_slice(&b.items), url); i >= 0 { return b.items.data[i].id, false }
 	shown := title != "" ?title: url
 	id     = bookmark_add(&b.items, &b.next_id, bookmarks_toolbar(b), shown, url, false, now_ms())

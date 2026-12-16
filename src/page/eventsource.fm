@@ -23,7 +23,6 @@ config :: #import "trame:config"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Eventsource_Settings :: struct {
 	default_retry_ms: int,
@@ -100,7 +99,7 @@ eventsource_get :: proc(p: ^Page, h: u64) -> ^Event_Source { return (^Event_Sour
 // new EventSource(url, {withCredentials}). 0 = SyntaxError (the URL does not parse against the document).
 eventsource_create :: proc(p: ^Page, owner: u32, input: string, with_credentials: bool) -> u64 {
 	u, ok := url.parse(input, &p.env.location, context.temp_allocator)
-	if !ok { return 0 }
+	if !ok do return 0
 	es := (memory.new(Event_Source, context.allocator) or_else nil)
 	es.page, es.owner = p, owner
 	es.href = (strings.clone(u.href, context.allocator) or_else "")
@@ -113,7 +112,7 @@ eventsource_create :: proc(p: ^Page, owner: u32, input: string, with_credentials
 }
 
 eventsource_close :: proc(es: ^Event_Source) {
-	if es.state == ES_CLOSED { return }
+	if es.state == ES_CLOSED do return
 	es.state = ES_CLOSED
 	eventsource_stop(es)
 }
@@ -170,7 +169,7 @@ eventsource_connect :: proc(es: ^Event_Source) {
 
 @(private)
 eventsource_fire :: proc(p: ^Page, self: u64, type: string, data: string = "", last_id: string = "") {
-	object_dispatch(p, self, dom.Event {type = type, data = data, text = last_id})
+	object_dispatch(p, self, dom.Event {.type, .data, text = last_id})
 }
 
 // "Fail the connection": CLOSED, then "error". No reconnection.
@@ -186,7 +185,7 @@ eventsource_fail :: proc(es: ^Event_Source, why: string) {
 // "Reestablish the connection": CONNECTING, "error", then a new request after the reconnection time.
 @(private)
 eventsource_reestablish :: proc(es: ^Event_Source) {
-	if es.state == ES_CLOSED { return }
+	if es.state == ES_CLOSED do return
 	p, self := es.page, es.self
 	s       := &p.settings.eventsource
 	es.state = ES_CONNECTING
@@ -209,7 +208,7 @@ eventsource_timer :: proc(data: rawptr) {
 }
 
 @(private)
-eventsource_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+eventsource_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	es := (^Event_Source)(user)
 	u  := Fetch_Update {kind = ev.kind, data = ev.data, error = ev.error, detail = ev.detail}
 	event_stream := false
@@ -230,7 +229,7 @@ eventsource_relay_event :: proc(f: ^Fetch, u: Fetch_Update) {
 		parse_header_lines(u.headers, &pairs)
 
 		for h in collections.array_to_slice(&pairs) {
-			if !base.ascii_equal_fold(h.name, "content-type") { continue }
+			if !base.ascii_equal_fold(h.name, "content-type") do continue
 			essence     := strings.trim_space((strings.split(h.value, ";", context.temp_allocator) or_else nil)[0])
 			event_stream = base.ascii_equal_fold(essence, "text/event-stream")
 		}
@@ -267,7 +266,7 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 		eventsource_fire(p, self, "open")
 
 	case .Data:
-		if es.state != ES_OPEN { return }
+		if es.state != ES_OPEN do return
 		events := collections.array_make(fetch.Sse_Event, 0, context.temp_allocator)
 		ok     := fetch.sse_feed(&es.parser, ev.data, &events)
 		if es.parser.retry_changed {
@@ -277,7 +276,7 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 
 		for e in collections.array_to_slice(&events) {
 			eventsource_fire(p, self, e.type, e.data, e.last_event_id)
-			if !eventsource_alive(p, self, es) || es.state != ES_OPEN { return } // released or closed by a listener
+			if !eventsource_alive(p, self, es) || es.state != ES_OPEN do return // released or closed by a listener
 		}
 
 		if !ok { eventsource_fail(es, "an event exceeds eventsource.max_event_bytes") }

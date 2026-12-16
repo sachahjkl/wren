@@ -30,23 +30,23 @@ a_cue_lives_on_in_its_track_when_its_script_forgets_it :: proc(t: ^testing.T) {
 	tt.cues  = collections.array_make(^Text_Cue_Object, 0, context.allocator)
 	tt.self  = object_create(p, &text_track_vt, tt, 0)
 	c       := Call {page = p, caller = p}
-	h, made := VTTCue_create(&c, 1, 2, "words")
+	h, made := api_host_vtt_cue_create(&c, 1, 2, "words")
 	testing.expect_value(t, made, Api_Error.None)
-	cue := lookup_TextTrackCue(&c, h)
-	testing.expect_value(t, TextTrack_addCue(&c, {tt.self, tt}, {h, cue}), Api_Error.None)
+	cue := api_host_lookup_text_track_cue(&c, h)
+	testing.expect_value(t, api_host_text_track_add_cue(&c, {tt.self, tt}, {h, cue}), Api_Error.None)
 
-	testing.expect_value(t, Object_release(&c, {handle = h}), Api_Error.None)
-	testing.expect(t, lookup_TextTrackCue(&c, h) == cue, "the track still has it")
+	testing.expect_value(t, api_host_object_release(&c, {handle = h}), Api_Error.None)
+	testing.expect(t, api_host_lookup_text_track_cue(&c, h) == cue, "the track still has it")
 	list       := Text_Cue_List_Object {page = p, track = tt}
-	got, found := TextTrackCueList_item(&c, {0, &list}, 0)
+	got, found := api_host_text_track_cue_list_item(&c, {0, &list}, 0)
 	testing.expect_value(t, found, Api_Error.None)
 	testing.expect_value(t, got, h)
 
-	testing.expect_value(t, TextTrack_removeCue(&c, {tt.self, tt}, {h, cue}), Api_Error.None)
-	testing.expect(t, lookup_TextTrackCue(&c, h) == nil, "out of the track, nothing holds it")
+	testing.expect_value(t, api_host_text_track_remove_cue(&c, {tt.self, tt}, {h, cue}), Api_Error.None)
+	testing.expect(t, api_host_lookup_text_track_cue(&c, h) == nil, "out of the track, nothing holds it")
 
 	// a cue in no track goes with its wrapper
-	loose, _ := VTTCue_create(&c, 1, 2, "words")
-	testing.expect_value(t, Object_release(&c, {handle = loose}), Api_Error.None)
-	testing.expect(t, lookup_TextTrackCue(&c, loose) == nil, "nothing holds a cue in no track")
+	loose, _ := api_host_vtt_cue_create(&c, 1, 2, "words")
+	testing.expect_value(t, api_host_object_release(&c, {handle = loose}), Api_Error.None)
+	testing.expect(t, api_host_lookup_text_track_cue(&c, loose) == nil, "nothing holds a cue in no track")
 }

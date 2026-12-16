@@ -24,7 +24,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 NESTED_MESSAGE :: 0
 NESTED_ERROR :: 1
@@ -55,7 +54,7 @@ nested_id :: #force_inline proc(n: ^Nested_Worker) -> u64 { return u64(uintptr(n
 
 // The Nested_Worker of object `w` in a worker's realm (nil: not one).
 nested_of :: proc(p: ^Page, w: u64) -> ^Nested_Worker {
-	if p.worker == nil { return nil }
+	if p.worker == nil do return nil
 	return (^Nested_Worker)(object_data(p, w, &nested_worker_vt))
 }
 
@@ -89,7 +88,7 @@ nested_terminate :: proc(p: ^Page, n: ^Nested_Worker, release: bool) {
 	first       := !n.terminated
 	n.terminated = true
 	if first { link_halt(n.link) }
-	if p.worker == nil || (!first && !release) { return }
+	if p.worker == nil || (!first && !release) do return
 	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id, m.code = .Child_Terminate, nested_id(n), release ?1: 0
 	link_send(p.worker.link, false, m)
@@ -102,14 +101,14 @@ nested_event :: proc(p: ^Page, m: ^Worker_Msg) {
 
 	for x in collections.array_to_slice(&g.children) { if nested_id(x) == m.id { n = x; break } }
 
-	if n == nil || n.self == 0 { return }
+	if n == nil || n.self == 0 do return
 	switch m.code {
 	case NESTED_MESSAGE:
 		if !n.terminated { deliver_message(p, n.self, m, n.owner) }
 	case NESTED_ERROR:
-		if n.terminated { return }
+		if n.terminated do return
 		allowed := object_dispatch(p, n.self, dom.Event {type = "error", cancelable = true, data = m.text, text = m.text2})
-		if !allowed { return }
+		if !allowed do return
 		// HTML "run a worker": an uncaught exception its Worker object did not cancel is reported in this realm
 		runtime := strings.has_prefix(m.text, "Uncaught") && !strings.has_prefix(m.text, "Uncaught SyntaxError")
 		if r := p.js; runtime && r != nil && !r.failed && r.inst != nil && !r.inst.dead {
@@ -173,7 +172,7 @@ nested_send :: proc(ph: ^Worker_Host, id: u64, kind: i64, text, text2: string) {
 // What the child of `h` sent goes to its parent's realm (its text, buffers and ports move along).
 nested_forward :: proc(h: ^Worker_Host, m: ^Worker_Msg, kind: i64) {
 	ph := h.parent
-	if ph == nil || ph.terminated || ph.state == .Exited { return } // nobody hears it any more
+	if ph == nil || ph.terminated || ph.state == .Exited do return // nobody hears it any more
 	f := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	f.kind, f.id, f.code, f.size = .Child_Event, h.ref_id, kind, m.size
 	f.text, m.text       = m.text, ""
@@ -196,7 +195,7 @@ nested_failed :: proc(h: ^Worker_Host, message: string) {
 // terminate() of child `id` of `ph` (`release`: its Worker object is gone too).
 nested_terminate_child :: proc(ph: ^Worker_Host, id: u64, release: bool) {
 	for x in collections.array_to_slice(&ph.page.workers.hosts) {
-		if x.parent != ph || x.ref_id != id { continue }
+		if x.parent != ph || x.ref_id != id do continue
 		worker_terminate(x)
 		if release { x.ref_held = false; worker_maybe_free(x) }
 		return

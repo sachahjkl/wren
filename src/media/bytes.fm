@@ -8,7 +8,7 @@ tkbase :: #import "trame:base"
 
 @(private)
 _fn_b8 :: #force_inline proc "contextless" (b: []u8, o: int) -> u8 {
-	if o < 0 || o >= len(b) { return 0 }
+	if o < 0 || o >= len(b) do return 0
 	return b[o]
 }
 
@@ -17,7 +17,7 @@ be16 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 { return u32((
 
 @(private)
 be24 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 {
-	if o < 0 || o + 3 > len(b) { return 0 }
+	if o < 0 || o + 3 > len(b) do return 0
 	return u32(b[o]) << 16 | u32(b[o + 1]) << 8 | u32(b[o + 2])
 }
 
@@ -26,20 +26,14 @@ be32 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 { return u32((
 
 @(private)
 be64 :: #force_inline proc "contextless" (b: []u8, o: int) -> u64 {
-	if o < 0 || o + 8 > len(b) { return 0 }
+	if o < 0 || o + 8 > len(b) do return 0
 	return u64(be32(b, o)) << 32 | u64(be32(b, o + 4))
 }
 
 @(private)
 le16 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 {
-	if o < 0 || o + 2 > len(b) { return 0 }
+	if o < 0 || o + 2 > len(b) do return 0
 	return u32(b[o]) | u32(b[o + 1]) << 8
-}
-
-@(private)
-le32 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 {
-	if o < 0 || o + 4 > len(b) { return 0 }
-	return u32(b[o]) | u32(b[o + 1]) << 8 | u32(b[o + 2]) << 16 | u32(b[o + 3]) << 24
 }
 
 @(private)
@@ -58,8 +52,8 @@ bits_read :: proc "contextless" (r: ^Bit_Reader, n: int) -> u32 {
 	v: u32
 
 	for _ in 0..<n {
-		byte_i  := r.pos >> 3
-		bit: u32 = 0
+		byte_i := r.pos >> 3
+		bit: u32
 		if byte_i < len(r.data) { bit = u32(r.data[byte_i] >> u8(7 - (r.pos & 7))) & 1 }
 		v      = v << 1 | bit
 		r.pos += 1

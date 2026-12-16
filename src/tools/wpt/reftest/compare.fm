@@ -60,8 +60,8 @@ compare :: proc(a, b: ^Image) -> Difference {
 // range starting at 0 also admits no difference at all).
 considered_equal :: proc(d: Difference, f: Fuzzy, has_fuzzy: bool) -> bool {
 	if !has_fuzzy || (f.max_difference == {} && f.total_pixels == {}) { return d.pixels == 0 }
-	if d.pixels == 0 && f.total_pixels[0] == 0 { return true }
-	if d.max_channel == 0 && f.max_difference[0] == 0 { return true }
+	if d.pixels == 0 && f.total_pixels[0] == 0 do return true
+	if d.max_channel == 0 && f.max_difference[0] == 0 do return true
 	return f.max_difference[0] <= d.max_channel && d.max_channel <= f.max_difference[1] &&
 	f.total_pixels[0] <= d.pixels && d.pixels <= f.total_pixels[1]
 }
@@ -71,7 +71,7 @@ difference_image :: proc(a, b: ^Image, allocator: Allocator = context.allocator)
 	w, h := max(a.width, b.width), max(a.height, b.height)
 	out  := image_make(w, h, allocator)
 	at :: proc(img: ^Image, x, y: int) -> []u8 {
-		if x >= img.width || y >= img.height { return nil }
+		if x >= img.width || y >= img.height do return nil
 		return img.rgba[(y * img.width + x) * CHANNELS:][:CHANNELS]
 	}
 

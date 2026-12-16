@@ -14,11 +14,10 @@ fmt :: #import "std:format"
 #import "wb:browser"
 #import "wb:e2e"
 #import "std:collections"
-#import "std:os"
 
-@(private = "file") SIZE :: [2]int {800, 600}
+@(private = "file") SIZE :: [800, 600]
 @(private = "file") FRAME_RATE_LOW :: 30 // (the lowest rate rendering.frame_rate offers)
-@(private = "file") SHORTER :: [2]int {800, 590} // what lets the script go
+@(private = "file") SHORTER :: [800, 590] // what lets the script go
 @(private = "file") HOLD_LIMIT_MS :: "45000" // (a net for a test that died, under wait_js's deadline: e2e.DEFAULT_DEADLINE)
 // The script: `turn` starts it (a task of the loop; requestAnimationFrame: in a frame of the page's own window), `mutates`: the first thing it does is change the document, and from
 // then on only the pixels kept are there to show.

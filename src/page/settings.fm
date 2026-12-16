@@ -14,7 +14,6 @@ img :: #import "wb:images"
 #import "wb:webaudio"
 #import "wb:webgl"
 #import "wb:webauthn"
-#import "std:os"
 
 // Shared by every page of a profile. The shell owns one and keeps it current when preferences change.
 Settings :: struct {
@@ -55,31 +54,31 @@ PREFS := [2]config.Def {
 }
 
 register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS[:])
-	config.register(p, WEB_PREFS[:])
-	config.register(p, WORKER_PREFS[:])
-	config.register(p, THREAD_PREFS[:])
+	config.register(p, PREFS)
+	config.register(p, WEB_PREFS)
+	config.register(p, WORKER_PREFS)
+	config.register(p, THREAD_PREFS)
 	wasm.register_prefs(p)
 	html.register_prefs(p)
 	style.register_prefs(p)
-	config.register(p, EVENTSOURCE_PREFS[:])
-	config.register(p, WEBSOCKET_PREFS[:])
+	config.register(p, EVENTSOURCE_PREFS)
+	config.register(p, WEBSOCKET_PREFS)
 	forms.register_prefs(p)
 	img.register_prefs(p)
 	js.register_prefs(p)
-	config.register(p, JS_LOAD_PREFS[:])
-	config.register(p, JS_WEB_PREFS[:])
-	config.register(p, JS_DOM_PREFS[:])
+	config.register(p, JS_LOAD_PREFS)
+	config.register(p, JS_WEB_PREFS)
+	config.register(p, JS_DOM_PREFS)
 	webauthn.register_prefs(p)
-	config.register(p, FRAME_PREFS[:])
-	config.register(p, fetch.STORAGE_PREFS[:]) // storage.partitioned (frames_settings.odin reads it)
+	config.register(p, FRAME_PREFS)
+	config.register(p, fetch.STORAGE_PREFS) // storage.partitioned (frames_settings.odin reads it)
 	media.register_prefs(p)
 	canvas2d.register_prefs(p)
-	config.register(p, FULLSCREEN_PREFS[:])
-	config.register(p, TIMELINE_PREFS[:])
+	config.register(p, FULLSCREEN_PREFS)
+	config.register(p, TIMELINE_PREFS)
 	idb.register_prefs(p)
-	config.register(p, SW_PREFS[:])
-	config.register(p, WEBCODECS_PREFS[:])
+	config.register(p, SW_PREFS)
+	config.register(p, WEBCODECS_PREFS)
 	webaudio.register_prefs(p)
 	webgl.register_prefs(p)
 }

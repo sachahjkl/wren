@@ -3,7 +3,6 @@
 #import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -81,7 +80,7 @@ flags: Run_Flags
 @(private = "file")
 checkout_patterns :: proc(allocator: Allocator = context.temp_allocator) -> (patterns: []string, ok: bool) {
 	suites, good := read_suites(SUITES_FILE)
-	if !good { return nil, false }
+	if !good do return nil, false
 	out := collections.array_make(string, 0, allocator)
 	collections.append_slice(&out, SHARED_PATTERNS)
 
@@ -93,14 +92,13 @@ checkout_patterns :: proc(allocator: Allocator = context.temp_allocator) -> (pat
 @(private = "file")
 tree_hashes :: proc(dir: string, out: ^collections.Array(string), prefix: int) {
 	entries, err := os.read_directory(dir, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	defer os.file_info_slice_destroy(entries, context.allocator)
 
 	for e in entries {
-		if e.name == ".git" { continue }
+		if e.name == ".git" do continue
 		if e.type == .Directory { tree_hashes(e.fullpath, out, prefix); continue }
-		digest, ok := toolbox.sha256_file(e.fullpath)
-		if !ok { digest = "unreadable" }
+		digest := toolbox.sha256_file(e.fullpath) or_else "unreadable"
 		rel, _ := strings.replace_all(e.fullpath[prefix:], "\\", "/", context.temp_allocator)
 		collections.append(out, fmt.to_string("{}  {}", digest, rel))
 		memory.free_all(context.temp_allocator)
@@ -131,12 +129,11 @@ write_manifest :: proc(lines: []string) -> bool {
 // The checkout: a partial clone (blobs of the sparse set only), bytes as committed (no CRLF conversion), verified against the pinned list; nothing to do when its stamp says it is this commit and these folders.
 @(private = "file")
 ensure_checkout :: proc() -> bool {
-	_ = os.make_directory_all(OUT_DIR)
-	patterns, good := checkout_patterns()
-	if !good { return false }
-	want := fmt.temp("{}\n{}", WPT_COMMIT, (strings.join(patterns, "\n", context.temp_allocator) or_else ""))
+	_         = os.make_directory_all(OUT_DIR)
+	patterns := checkout_patterns() or_return
+	want     := fmt.temp("{}\n{}", WPT_COMMIT, (strings.join(patterns, "\n", context.temp_allocator) or_else ""))
 	if known, err := os.read_entire_file(CHECKOUT_STAMP, context.temp_allocator); err == .None && string(known) == want {
-		if flags.update_manifest { return write_manifest(checkout_hashes()) }
+		if flags.update_manifest do return write_manifest(checkout_hashes())
 		return true
 	}
 	git :: proc(args: ..string) -> bool {
@@ -164,7 +161,7 @@ ensure_checkout :: proc() -> bool {
 	if strings.trim_space(head) != WPT_COMMIT { _ = os.write_standard_error(fmt.to_string("wpt: the checkout is at {}, not {}\n", head, WPT_COMMIT)); return false }
 	lines := checkout_hashes()
 	if flags.update_manifest {
-		if !write_manifest(lines) { return false }
+		if !write_manifest(lines) do return false
 	} else {
 		data, err := os.read_entire_file(MANIFEST_FILE, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("wpt: {} is missing: run wpt -update-manifest\n", MANIFEST_FILE)); return false }
@@ -208,8 +205,8 @@ abs_path :: proc(path: string) -> string {
 run_main :: proc() -> int {
 	if flags.update_manifest && opts.update { _ = os.write_standard_error("wpt: -update-manifest and -update are two runs\n"); return 2 }
 	if flags.other_root == "" {
-		if !ensure_checkout() { return 1 }
-		if flags.fetch_only { return 0 }
+		if !ensure_checkout() do return 1
+		if flags.fetch_only do return 0
 	}
 	if !flags.no_server {
 		if !tooling.ensure_testserver() { _ = os.write_standard_error("wpt: building the test server failed\n"); return 1 }
@@ -228,7 +225,7 @@ run_main :: proc() -> int {
 	// media tests call play() without a gesture (the harness of other browsers runs with autoplay allowed too)
 	collections.append_slice(&opts.prefs_args, []string {"--pref", "media.autoplay.policy=allow-all"})
 	if os.exists(EDGE_RESULTS) && !flags.edge && opts.reference == "" { opts.reference = EDGE_RESULTS }
-	if flags.edge { return edge_main() }
+	if flags.edge do return edge_main()
 
 	// -fast-timeouts (always with -quick): what a test that fails for it needs goes through the second chance below, with neither: it can only cost time. What it does not see is a test that has begun to pass: a
 	// full run without it and -update do. -update never uses it, nor does -only (someone looking at tests).
@@ -238,7 +235,7 @@ run_main :: proc() -> int {
 		opts.idle_ms        = FAST_IDLE_MS
 	}
 	status := parent_main()
-	if status != 1 || opts.update { return status }
+	if status != 1 || opts.update do return status
 
 	// A second chance for a test that failed among the others (out of time, or its script stopped by a time limit): it runs again with more time, and only a test that regresses twice counts.
 	// (Which tests time out under load changes from one run to the next.)
@@ -251,7 +248,7 @@ run_main :: proc() -> int {
 		if collections.has(&cut_short, p) { collections.set(&retimed, p, true) } else { not_cut += 1 }
 	}
 
-	if len(paths) == 0 || not_cut > most { return status }
+	if len(paths) == 0 || not_cut > most do return status
 	opts.quick = false
 	opts.timeout_cap_ms = 0
 	opts.history_limits = false
@@ -300,7 +297,7 @@ edge_main :: proc() -> int {
 
 	if edge == "" { _ = os.write_standard_error("wpt: Microsoft Edge not found\n"); return 1 }
 	suites, ok := read_suites(opts.suites)
-	if !ok { return 2 }
+	if !ok do return 2
 	tests := collections.array_make(Test, 0, context.allocator)
 	_ra_0 := discover(collections.to_slice(&suites)); for t in collections.to_slice(&_ra_0) { if !t.is_reftest && (opts.only == "" || strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only)) { collections.append(&tests, t) } }
 
@@ -317,7 +314,7 @@ edge_main :: proc() -> int {
 	}
 
 	any_alive :: proc(rs: []Edge_Run) -> bool {
-		for r in rs { if r.alive { return true } }
+		for r in rs { if r.alive do return true }
 
 		return false
 	}
@@ -325,14 +322,14 @@ edge_main :: proc() -> int {
 
 	for next < tests.count || any_alive(running) {
 		for &r in running {
-			if !r.alive { continue }
+			if !r.alive do continue
 			done, _ := tooling.poll(&r.process)
 			if !done && time.duration_seconds(time.monotonic_since(r.process.began)) > r.limit_seconds {
 				tooling.kill_tree(&r.process)
 				threads.sleep(time.Duration(i64(EDGE_KILL_WAIT) / 1_000_000) * time.Millisecond)
 				done = true
 			}
-			if !done { continue }
+			if !done do continue
 			collections.set(&results, r.test.path, edge_result(r.test.path, r.dom))
 			tooling.release(&r.process)
 			collections.append_slice(&pending, []string {r.profile, r.dom})
@@ -340,7 +337,7 @@ edge_main :: proc() -> int {
 		}
 
 		for &r in running {
-			if r.alive || next >= tests.count { continue }
+			if r.alive || next >= tests.count do continue
 			t        := tests.data[next]
 			next     += 1
 			started  += 1
@@ -406,7 +403,7 @@ edge_result :: proc(path, dom: string) -> string {
 				rstatus        := -1
 				if has_st {
 					if iv, ok := st_val.(json.Integer); ok { rstatus = int(iv) }
-					else if fv, ok := st_val.(json.Float); ok { rstatus = int(fv) }
+					else if fv, is_float := st_val.(json.Float); is_float { rstatus = int(fv) }
 				}
 				if rstatus >= 0 && rstatus < len(HARNESS_STATUSES) {
 					fmt.write(&b, "{}: {}", path, HARNESS_STATUSES[rstatus])
@@ -431,7 +428,7 @@ edge_result :: proc(path, dom: string) -> string {
 					slice.sort_by(tests_slice, proc(x, y: Sub) -> bool { return x.name < y.name })
 
 					for t, i in tests_slice {
-						if i > 0 && tests_slice[i - 1].name == t.name { continue }
+						if i > 0 && tests_slice[i - 1].name == t.name do continue
 						status := t.status >= 0 && t.status < len(SUBTEST_STATUSES) ?SUBTEST_STATUSES[t.status]: "FAIL"
 						fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
 					}

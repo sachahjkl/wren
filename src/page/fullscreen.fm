@@ -27,7 +27,6 @@ config :: #import "trame:config"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Fullscreen_Settings :: struct {
 	enabled: bool,
@@ -88,7 +87,7 @@ fs_ensure :: proc(p: ^Page) -> ^Page_Fullscreen {
 fullscreen_page_closing :: proc(data: rawptr) {
 	p := (^Page)(data)
 	f := p.fullscreen
-	if f == nil { return }
+	if f == nil do return
 	had         := f.element != base.NIL_HANDLE
 	p.fullscreen = nil
 
@@ -99,7 +98,7 @@ fullscreen_page_closing :: proc(data: rawptr) {
 
 	collections.array_destroy(&f.waiting)
 	memory.free_ptr(f, context.allocator)
-	if !had { return }
+	if !had do return
 	p.style_state.fullscreen = base.NIL_HANDLE
 	nav := p.frames != nil ?p.frames.nav: nil
 	if nav != nil && nav.parent != nil {
@@ -112,9 +111,9 @@ fullscreen_page_closing :: proc(data: rawptr) {
 // Every live document of the tree with a fullscreen element, the tab's first.
 @(private)
 fs_collect :: proc(p: ^Page, out: ^collections.Array(^Page)) {
-	if p.closed || p.scope.closing { return }
+	if p.closed || p.scope.closing do return
 	if fullscreen_active(p) { collections.array_append(out, p) }
-	if p.frames == nil { return }
+	if p.frames == nil do return
 
 	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { fs_collect(n.page, out) } }
 }
@@ -125,7 +124,7 @@ fs_collect :: proc(p: ^Page, out: ^collections.Array(^Page)) {
 fullscreen_exit_tree :: proc(top: ^Page, promise_page: ^Page = nil, promise: u64 = 0, notify: bool = true) -> bool {
 	pages := collections.array_make(^Page, 0, context.temp_allocator)
 	fs_collect(top, &pages)
-	if pages.count == 0 { return false }
+	if pages.count == 0 do return false
 
 	for pg in collections.array_to_slice(&pages) {
 		el := pg.fullscreen.element
@@ -144,7 +143,7 @@ fullscreen_exit :: proc(top: ^Page) -> bool { return fullscreen_exit_tree(top) }
 // A node left the document: when it was the fullscreen element (or held it), full screen ends (the DOM's removal hook).
 fullscreen_note_removed :: proc(p: ^Page) {
 	f := p.fullscreen
-	if f == nil || f.element == base.NIL_HANDLE { return }
+	if f == nil || f.element == base.NIL_HANDLE do return
 	if dom.get(p.doc, f.element) == nil || !dom.is_connected(p.doc, f.element) { fullscreen_exit_tree(page_top(p)) }
 }
 
@@ -168,7 +167,7 @@ Fs_Task :: struct {
 @(private)
 fs_queue :: proc(p: ^Page, node: base.Handle, kind: Fs_Kind, promise: u64 = 0, message: string = "") {
 	t := (memory.new(Fs_Task, base.process_allocator()) or_else nil)
-	t^ = {node = node, kind = kind, promise = promise, message = (strings.clone(message, base.process_allocator()) or_else "")}
+	t^ = {.node, .kind, .promise, message = (strings.clone(message, base.process_allocator()) or_else "")}
 	if kind == .Change && the_pages.fullscreen_embedder.deferred && !p.scope.closing {
 		collections.array_append(&fs_ensure(p).waiting, t)
 		return
@@ -179,7 +178,7 @@ fs_queue :: proc(p: ^Page, node: base.Handle, kind: Fs_Kind, promise: u64 = 0, m
 // The shell's window has the size of the tree's full screen state: the changes the tree's pages were waiting with happen,
 // now (the "run the fullscreen steps" of update the rendering: before the frame's resize steps).
 fullscreen_settled :: proc(p: ^Page) {
-	if p == nil || p.closed || p.scope.closing { return }
+	if p == nil || p.closed || p.scope.closing do return
 	if f := p.fullscreen; f != nil && f.waiting.count > 0 {
 		list := (memory.make_slice(^Fs_Task, f.waiting.count, context.temp_allocator) or_else nil)
 		copy(list, collections.array_to_slice(&f.waiting))
@@ -187,18 +186,18 @@ fullscreen_settled :: proc(p: ^Page) {
 
 		for t in list { fs_run(p, t) } // (a handler may ask again: that change waits in the cleared list)
 	}
-	if p.frames == nil { return }
+	if p.frames == nil do return
 
 	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { fullscreen_settled(n.page) } }
 }
 
 // Whether a change of the tree of `top` waits for the shell.
 fullscreen_waiting :: proc(top: ^Page) -> bool {
-	if top == nil || top.closed || top.scope.closing { return false }
-	if top.fullscreen != nil && top.fullscreen.waiting.count > 0 { return true }
-	if top.frames == nil { return false }
+	if top == nil || top.closed || top.scope.closing do return false
+	if top.fullscreen != nil && top.fullscreen.waiting.count > 0 do return true
+	if top.frames == nil do return false
 
-	for n in collections.array_to_slice(&top.frames.children) { if n.page != nil && fullscreen_waiting(n.page) { return true } }
+	for n in collections.array_to_slice(&top.frames.children) { if n.page != nil && fullscreen_waiting(n.page) do return true }
 
 	return false
 }
@@ -212,16 +211,16 @@ fs_post :: proc(p: ^Page, t: ^Fs_Task) {
 @(private = "file")
 fs_run :: proc(pg: ^Page, t: ^Fs_Task) {
 	defer { memory.free_string(t.message, base.process_allocator()); memory.free_ptr(t, base.process_allocator()) }
-	if pg == nil || pg.closed { return }
+	if pg == nil || pg.closed do return
 	// at the element while it is in the document, else at the document (events bubble and cross shadow trees)
 	target := pg.doc.root
 	if t.node != base.NIL_HANDLE && dom.get(pg.doc, t.node) != nil && dom.is_connected(pg.doc, t.node) { target = t.node }
 	type, prefixed := "fullscreenchange", "webkitfullscreenchange"
 	if t.kind == .Error { type, prefixed = "fullscreenerror", "webkitfullscreenerror" }
-	dispatch_event(pg, target, dom.Event {type = type, bubbles = true, composed = true})
-	if pg.closed { return }
+	dispatch_event(pg, target, dom.Event {.type, bubbles = true, composed = true})
+	if pg.closed do return
 	dispatch_event(pg, target, dom.Event {type = prefixed, bubbles = true, composed = true})
-	if pg.closed || t.promise == 0 { return }
+	if pg.closed || t.promise == 0 do return
 	if t.kind == .Error { promise_reject(pg, t.promise, WEB_ERR_TYPE, t.message) } else { promise_resolve(pg, t.promise, 0) }
 }
 
@@ -247,7 +246,7 @@ fullscreen_denied :: proc(p: ^Page, el: base.Handle) -> string {
 	return ""
 }
 
-Element_requestFullscreen :: proc(c: ^Call, element: Api_Element, navigation: Api_FullscreenNavigation) -> u64 {
+api_host_element_request_fullscreen :: proc(c: ^Call, element: Api_Element, navigation: Api_FullscreenNavigation) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	el := H(element.handle)
@@ -275,14 +274,14 @@ Element_requestFullscreen :: proc(c: ^Call, element: Api_Element, navigation: Ap
 		cur.style_state.fullscreen = node
 		fs_queue(cur, node, .Change, cur == p ?pr: 0)
 		nav := cur.frames != nil ?cur.frames.nav: nil
-		if nav == nil || nav.parent == nil { break }
+		if nav == nil || nav.parent == nil do break
 		cur, node = nav.parent, nav.element
 	}
 
 	return pr
 }
 
-Document_exitFullscreen :: proc(c: ^Call) -> u64 {
+api_host_document_exit_fullscreen :: proc(c: ^Call) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	if !fullscreen_active(p) {
@@ -293,28 +292,28 @@ Document_exitFullscreen :: proc(c: ^Call) -> u64 {
 	return pr
 }
 
-Document_fullscreenElement :: proc(c: ^Call) -> u64 {
+api_host_document_fullscreen_element :: proc(c: ^Call) -> u64 {
 	p := c.page
-	if !fullscreen_active(p) { return 0 }
+	if !fullscreen_active(p) do return 0
 	d  := p.doc
 	el := p.fullscreen.element
-	if !dom.is_connected(d, el) { return 0 }
+	if !dom.is_connected(d, el) do return 0
 	return u64(dom.retarget(d, el, d.root))
 }
 
-ShadowRoot_fullscreenElement :: proc(c: ^Call, root: Api_Node) -> u64 {
+api_host_shadow_root_fullscreen_element :: proc(c: ^Call, root: Api_Node) -> u64 {
 	p := c.page
-	if !fullscreen_active(p) { return 0 }
+	if !fullscreen_active(p) do return 0
 	d := p.doc
 	r := H(root.handle)
 	t := dom.retarget(d, p.fullscreen.element, r)
-	if dom.tree_root(d, t) != r { return 0 }
+	if dom.tree_root(d, t) != r do return 0
 	return u64(t)
 }
 
-Document_fullscreenEnabled :: proc(c: ^Call) -> bool {
+api_host_document_fullscreen_enabled :: proc(c: ^Call) -> bool {
 	p := c.page
 	return p.settings.fullscreen.enabled && feature_enabled(p, .Fullscreen)
 }
 
-Document_fullscreen :: proc(c: ^Call) -> bool { return fullscreen_active(c.page) }
+api_host_document_fullscreen :: proc(c: ^Call) -> bool { return fullscreen_active(c.page) }

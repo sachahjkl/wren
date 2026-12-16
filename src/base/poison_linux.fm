@@ -4,7 +4,6 @@
 // The heap's free and realloc of the whole program (poison.odin): an executable's own symbols come before glibc's, for the
 // Rust library, the C libraries and libc itself; glibc's are still there under __libc_*.
 
-@(require) #import "base:intrinsics"
 #import "std:memory"
 
 #if POISON_MEMORY {

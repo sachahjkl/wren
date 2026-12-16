@@ -14,15 +14,15 @@ Key_Scroll :: enum u8 { None, Line_Up, Line_Down, Line_Left, Line_Right, Page_Up
 
 key_scroll_of :: proc(ev: platform.Event) -> Key_Scroll {
 	ctrl, shift, alt := .Ctrl in ev.mods, .Shift in ev.mods, .Alt in ev.mods
-	if alt { return .None } // Alt+arrows are history
+	if alt do return .None // Alt+arrows are history
 	#partial switch ev.key {
-	case .Up: if !ctrl { return .Line_Up }
-	case .Down: if !ctrl { return .Line_Down }
-	case .Left: if !ctrl { return .Line_Left }
-	case .Right: if !ctrl { return .Line_Right }
-	case .Page_Up: if !ctrl { return .Page_Up }
-	case .Page_Down: if !ctrl { return .Page_Down }
-	case .Space: if !ctrl { return shift ? .Page_Up: .Page_Down }
+	case .Up: if !ctrl do return .Line_Up
+	case .Down: if !ctrl do return .Line_Down
+	case .Left: if !ctrl do return .Line_Left
+	case .Right: if !ctrl do return .Line_Right
+	case .Page_Up: if !ctrl do return .Page_Up
+	case .Page_Down: if !ctrl do return .Page_Down
+	case .Space: if !ctrl do return shift ? .Page_Up: .Page_Down
 	case .Home: return .Top
 	case .End: return .Bottom
 	}
@@ -31,7 +31,7 @@ key_scroll_of :: proc(ev: platform.Event) -> Key_Scroll {
 
 // Scrolls for `k` starting from `start` (NIL: the document). True when the key is the page's (even at an end).
 keyboard_scroll :: proc(app: ^App, t: ^Tab, start: base.Handle, k: Key_Scroll) -> bool {
-	if k == .None || t.page == nil || !t.layout.valid { return false }
+	if k == .None || t.page == nil || !t.layout.valid do return false
 	// smooth_scroll.odin: animated, from where the scroller is already going (held keys add up)
 	dur := k == .Line_Up || k == .Line_Down || k == .Line_Left || k == .Line_Right ?app.smooth_cfg.key_ms: app.smooth_cfg.page_ms
 	if n, next, ok := key_scroll_container(app, t, start, k); ok {
@@ -52,7 +52,7 @@ key_scroll_container :: proc(app: ^App, t: ^Tab, start: base.Handle, k: Key_Scro
 
 	for n := start; n != base.NIL_HANDLE; {
 		dn := dom.get(d, n)
-		if dn == nil { break }
+		if dn == nil do break
 		if limit, lok := lay.scroll_max(&t.layout, n); lok {
 			cur := smooth_pending(app, t, n)
 			port: f32
@@ -62,7 +62,7 @@ key_scroll_container :: proc(app: ^App, t: ^Tab, start: base.Handle, k: Key_Scro
 			to  := cur
 			low := lay.scroll_min(&t.layout, n)
 			if vertical { to.y = clamp(cur.y + key_amount(app, t, k, port, cur.y, limit.y), low.y, limit.y) } else { to.x = clamp(cur.x + key_amount(app, t, k, port, cur.x, limit.x), low.x, limit.x) }
-			if abs(to.x - cur.x) >= 0.5 || abs(to.y - cur.y) >= 0.5 { return n, to, true }
+			if abs(to.x - cur.x) >= 0.5 || abs(to.y - cur.y) >= 0.5 do return n, to, true
 		}
 		n = dn.parent
 	}

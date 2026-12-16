@@ -117,7 +117,6 @@ effective_features :: proc(rs: Runtime_Settings) -> Features {
 
 @(private)
 config_text :: proc(rs: Runtime_Settings, epoch: bool, allocator: Allocator = context.temp_allocator) -> string {
-	f := effective_features(rs)
 	native_unwind := fm_target.OS == .Windows
 	return fmt.to_string("wasmtime {}|compiler {}|opt {}|fuel {}|epoch {}|nan {}|unwind {}|stack {}|reservation {}|guard {}|may_move false|features {}", WASMTIME_VERSION, (proc "contextless" (_v: Compiler) -> string { #partial switch _v { case .Cranelift: return "Cranelift"; case .Winch: return "Winch"; }; return "" })(rs.compiler), (proc "contextless" (_v: Opt_Level) -> string { #partial switch _v { case .None: return "None"; case .Speed: return "Speed"; case .Speed_And_Size: return "Speed_And_Size"; }; return "" })(rs.opt_level), rs.fuel, epoch, rs.nan_canonicalization, native_unwind, rs.max_stack_bytes, rs.memory_reservation, rs.memory_guard, "<Features>", allocator = allocator)
 }
@@ -197,10 +196,10 @@ wt_start_rollback :: proc() {
 // Under runtime_lock.
 @(private)
 wt_start :: proc(rs: Runtime_Settings) -> bool {
-	if wt.engine != nil { return true }
-	if wt.start_failed { return false }
+	if wt.engine != nil do return true
+	if wt.start_failed do return false
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	if !register_unlocked(POLL_IMPORTS[:]) { wt.start_failed = true; return false }
+	if !register_unlocked(POLL_IMPORTS) { wt.start_failed = true; return false }
 	wt.engine = wt_engine_new(rs, true)
 	if wt.engine == nil { wt.start_failed = true; return false }
 	if rs.js_polls {
@@ -302,7 +301,7 @@ wt_ticker_main :: proc(_: rawptr) {
 Stub :: struct { message: string }
 
 @(private)
-wt_stub_call :: proc "c" (env: rawptr, caller: wt_caller, args: [^]wt_val_raw, n: uint) -> wt_trap {
+wt_stub_call :: proc "c" (env: rawptr, _: wt_caller, _: [^]wt_val_raw, _: uint) -> wt_trap {
 	s := (^Stub)(env)
 	return wasmtime_trap_new(raw_data(s.message), uint(len(s.message)))
 }
@@ -398,7 +397,7 @@ wt_tick :: proc "c" (inst: ^Instance) -> cstring {
 }
 
 @(private)
-wt_on_epoch :: proc "c" (ctx: wt_context, data: rawptr, delta: ^u64, kind: ^u8) -> wt_error {
+wt_on_epoch :: proc "c" (_: wt_context, data: rawptr, delta: ^u64, kind: ^u8) -> wt_error {
 	if why := wt_tick((^Instance)(data)); why != nil { return wasmtime_error_new(why) }
 	delta^ = 1
 	kind^  = WT_UPDATE_DEADLINE_CONTINUE
@@ -485,7 +484,7 @@ wt_free :: proc(inst: ^Instance) {
 }
 
 @(private)
-wt_failure_text :: proc(inst: ^Instance, e: wt_error, t: wt_trap) -> string {
+wt_failure_text :: proc(_: ^Instance, e: wt_error, t: wt_trap) -> string {
 	text: string
 	if e != nil {
 		text = wt_error_text(e)
@@ -503,14 +502,14 @@ wt_failure_text :: proc(inst: ^Instance, e: wt_error, t: wt_trap) -> string {
 tidy_error :: proc(text: string) -> string {
 	CAUSE :: "\nCaused by:\n"
 	at := strings.index_string(text, CAUSE)
-	if at < 0 { return text }
+	if at < 0 do return text
 	b       := strings.builder_make(allocator = context.allocator)
 	reasons := strings.split_lines(text[at + len(CAUSE):], context.temp_allocator) or_else nil
 	first   := true
 
 	for raw in reasons {
 		r := strings.trim_space(raw)
-		if r == "" { continue }
+		if r == "" do continue
 		if !first { strings.builder_write_string(&b, ": ") }
 		strings.builder_write_string(&b, r)
 		first = false
@@ -519,9 +518,9 @@ tidy_error :: proc(text: string) -> string {
 	head := strings.split_lines(strings.trim_right_space(text[:at]), context.temp_allocator) or_else nil
 
 	for line, i in head {
-		if i == 0 && strings.has_suffix(line, "backtrace:") { continue }
+		if i == 0 && strings.has_suffix(line, "backtrace:") do continue
 		l := strings.trim_space(line)
-		if l == "" { continue }
+		if l == "" do continue
 		// "3:   0x4e - <unknown>!<wasm function 1>" -> "at <wasm function 1> (0x4e)"
 		colon := strings.index_byte(l, ':')
 		dash  := strings.index_string(l, " - ")
@@ -638,7 +637,7 @@ wt_sig_of :: proc(ctx: wt_context, f: ^wt_func) -> (sig: Wt_Sig) {
 	defer wasm_functype_delete(ty)
 	ps := wasm_functype_params(ty)
 	rs := wasm_functype_results(ty)
-	if int(ps.size) > MAX_SIG_VALUES || int(rs.size) > MAX_SIG_VALUES { return }
+	if int(ps.size) > MAX_SIG_VALUES || int(rs.size) > MAX_SIG_VALUES do return
 	sig.ok         = true
 	sig.np, sig.nr = int(ps.size), int(rs.size)
 
@@ -680,7 +679,7 @@ wt_has_export :: proc(inst: ^Instance, name: cstring) -> bool { return wt_export
 @(private)
 wt_call_export :: proc(inst: ^Instance, name: cstring, buf: []u32, argc: int) -> Call_Result {
 	x := wt_export(inst, name)
-	if !x.is_func { return .No_Such_Export }
+	if !x.is_func do return .No_Such_Export
 	if guest_span_depth == 0 { guest_span_label = string(name) }
 	f   := x.func
 	sig := x.sig
@@ -747,7 +746,7 @@ wt_call :: proc(inst: ^Instance, f: ^wt_func, sig: ^Wt_Sig, buf: []u32, argc: in
 		}
 	}
 
-	if !wt_enter(inst) { return .Trapped }
+	if !wt_enter(inst) do return .Trapped
 	trap: wt_trap
 	e := wasmtime_func_call_unchecked(inst.wt.ctx, f, &raw[0], uint(max(sig.np, sig.nr)), &trap)
 	wt_leave(inst)
@@ -784,14 +783,4 @@ wat_to_wasm :: proc(text: string, allocator: Allocator = context.allocator) -> (
 	copy(bin, out.data[:out.size])
 	wasm_byte_vec_delete(&out)
 	return
-}
-
-@(private)
-wt_guest_bytes :: proc(inst: ^Instance, offset: u32, length: u32) -> []byte {
-	s := &inst.wt
-	if !s.has_memory { return nil }
-	base := wasmtime_memory_data(s.ctx, &s.memory)
-	size := u64(wasmtime_memory_data_size(s.ctx, &s.memory))
-	if u64(offset) + u64(length) > size { return nil }
-	return base[offset:][:length]
 }

@@ -29,8 +29,8 @@ RENDER_PREFS := [2]config.Def {
 }
 
 register_render_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, RENDER_PREFS[:])
-	config.register(p, COMPOSITOR_PREFS[:])
+	config.register(p, RENDER_PREFS)
+	config.register(p, COMPOSITOR_PREFS)
 }
 
 // (the blend space and the text's correction from the standard settings: a renderer that standard_watch does not reach, a
@@ -45,7 +45,7 @@ render_settings_from_prefs :: proc(p: ^config.Prefs) -> Render_Settings {
 	return Render_Settings {
 		space = config.string_of(p, "appearance.text.blend_space") == "linear" ? .Linear: .Srgb,
 		text = {
-			curve    = curve,
+			.curve,
 			gamma    = f32(config.float_of(p, "appearance.text.gamma")),
 			contrast = f32(config.float_of(p, "appearance.text.contrast")),
 			coverage_exponent = f32(config.float_of(p, "appearance.text.coverage_exponent")),

@@ -15,7 +15,6 @@ time :: #import "std:temporal"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-fmt :: #import "std:format"
 
 Fs_Entry :: struct {
 	root:   string, // the dropped item (absolute path, owned)
@@ -67,14 +66,14 @@ fs_reader_vt := Object_VTable {
 	},
 }
 
-lookup_FsEntry :: proc(c: ^Call, h: u64) -> ^Fs_Entry { return (^Fs_Entry)(object_data(c.page, h, &fs_entry_vt)) }
+api_host_lookup_fs_entry :: proc(c: ^Call, h: u64) -> ^Fs_Entry { return (^Fs_Entry)(object_data(c.page, h, &fs_entry_vt)) }
 
-lookup_FsReader :: proc(c: ^Call, h: u64) -> ^Fs_Reader { return (^Fs_Reader)(object_data(c.page, h, &fs_reader_vt)) }
+api_host_lookup_fs_reader :: proc(c: ^Call, h: u64) -> ^Fs_Reader { return (^Fs_Reader)(object_data(c.page, h, &fs_reader_vt)) }
 
 @(private)
 fs_entry_new :: proc(p: ^Page, owner: u32, root, rel, fs: string, is_dir: bool) -> u64 {
 	e := (memory.new(Fs_Entry, context.allocator) or_else nil)
-	e^ = {root = (strings.clone(root, context.allocator) or_else ""), rel = (strings.clone(rel, context.allocator) or_else ""), is_dir = is_dir, fs = (strings.clone(fs, context.allocator) or_else "")}
+	e^ = {root = (strings.clone(root, context.allocator) or_else ""), rel = (strings.clone(rel, context.allocator) or_else ""), .is_dir, fs = (strings.clone(fs, context.allocator) or_else "")}
 	return object_create(p, &fs_entry_vt, e, owner)
 }
 
@@ -91,40 +90,39 @@ root_name :: proc(root: string) -> string {
 	return r[strings.last_index_any(r, "\\/") + 1:]
 }
 
-DataTransfer_itemEntry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
-	it, err := item_at(c, dt, index)
-	if err != .None { return 0, err }
+api_host_data_transfer_item_entry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
+	it := item_at(c, dt, index) or_return
 	if dt.data.mode == .Protected || !it.is_file || it.file.path == "" { return 0, .None }
 	// one file system per drop: its name says which store it came from
 	buf: [24]u8
-	name := (strings.concatenate([]string {"wren-drop-", (strconv.format_u64(buf[:], dt.handle, 10) or_else "")}, context.temp_allocator) or_else "")
+	name := (strings.concatenate([]string {"wren-drop-", (strconv.format_u64(buf, dt.handle, 10) or_else "")}, context.temp_allocator) or_else "")
 	return fs_entry_new(c.page, c.owner, it.file.path, "", name, it.is_dir), .None
 }
 
-FsEntry_info :: proc(c: ^Call, entry: Api_FsEntry) -> Api_FsEntryInfo { return { is_dir = entry.data.is_dir } }
+api_host_fs_entry_info :: proc(_: ^Call, entry: Api_FsEntry) -> Api_FsEntryInfo { return { is_dir = entry.data.is_dir } }
 
-FsEntry_name :: proc(c: ^Call, entry: Api_FsEntry) -> string {
+api_host_fs_entry_name :: proc(_: ^Call, entry: Api_FsEntry) -> string {
 	e := entry.data
-	if e.rel == "" { return root_name(e.root) }
+	if e.rel == "" do return root_name(e.root)
 	return e.rel[strings.last_index_byte(e.rel, '/') + 1:]
 }
 
-FsEntry_fullPath :: proc(c: ^Call, entry: Api_FsEntry) -> string {
+api_host_fs_entry_full_path :: proc(_: ^Call, entry: Api_FsEntry) -> string {
 	e := entry.data
 	if e.rel == "" { return (strings.concatenate([]string { "/", root_name(e.root) }, context.temp_allocator) or_else "") }
 	return (strings.concatenate([]string {"/", root_name(e.root), "/", e.rel}, context.temp_allocator) or_else "")
 }
 
-FsEntry_filesystemName :: proc(c: ^Call, entry: Api_FsEntry) -> string { return entry.data.fs }
+api_host_fs_entry_filesystem_name :: proc(_: ^Call, entry: Api_FsEntry) -> string { return entry.data.fs }
 
-FsEntry_parent :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
+api_host_fs_entry_parent :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 	e   := entry.data
 	rel := ""
 	if i := strings.last_index_byte(e.rel, '/'); i >= 0 { rel = e.rel[:i] }
 	return fs_entry_new(c.page, c.owner, e.root, rel, e.fs, true)
 }
 
-FsEntry_root :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
+api_host_fs_entry_root :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 	e      := entry.data
 	is_dir := true
 	if info, err := os.stat(e.root, context.temp_allocator); err == .None { is_dir = info.type == .Directory }
@@ -147,7 +145,7 @@ fs_resolve :: proc(base, path: string, allocator: Allocator = context.temp_alloc
 		case "", ".": continue
 		case "..": return "", false
 		}
-		if strings.contains_any(part, "\\:*?\"<>|") { return "", false }
+		if strings.contains_any(part, "\\:*?\"<>|") do return "", false
 		collections.array_append(&parts, part)
 	}
 
@@ -207,7 +205,7 @@ fs_job_work :: proc(data: rawptr) {
 	switch j.kind {
 	case .File, .Lookup:
 		info, err := os.stat(j.path, context.temp_allocator)
-		if err != .None { break }
+		if err != .None do break
 		j.found, j.is_dir = true, info.type == .Directory
 		if j.kind == .File && !j.is_dir {
 			slash := strings.last_index_any(j.path, "\\/")
@@ -218,7 +216,7 @@ fs_job_work :: proc(data: rawptr) {
 		}
 	case .List:
 		infos, rerr := os.read_directory(j.path, context.temp_allocator)
-		if rerr != .None { break }
+		if rerr != .None do break
 		j.found = true
 
 		for fi in infos { collections.array_append(&j.names, Fs_Listed { name = (strings.clone(fi.name, context.allocator) or_else ""), is_dir = fi.type == .Directory }) }
@@ -229,7 +227,7 @@ fs_job_work :: proc(data: rawptr) {
 @(private)
 fs_job_done_on :: proc(p: ^Page, j: ^Fs_Job) {
 	defer fs_job_free(j)
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	switch j.kind {
 	case .File:
 		switch {
@@ -258,7 +256,7 @@ fs_job_done_on :: proc(p: ^Page, j: ^Fs_Job) {
 	}
 }
 
-FsEntry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
+api_host_fs_entry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	e  := entry.data
@@ -268,13 +266,13 @@ FsEntry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 	return pr
 }
 
-FsEntry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -> u64 {
+api_host_fs_entry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -> u64 {
 	p       := c.page
 	pr      := promise_create(p, c.owner)
 	e       := dir.data
 	rel, ok := fs_resolve(e.rel, path)
 	if !ok { promise_reject(p, pr, i64(Api_Error.Security), "SecurityError: the path leaves what was dropped"); return pr }
-	sub := Fs_Entry {root = e.root, rel = rel}
+	sub := Fs_Entry {root = e.root, .rel}
 	j   := (memory.new(Fs_Job, context.allocator) or_else nil)
 	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .Lookup, want_dir = directory, path = (strings.clone(fs_entry_path(&sub), context.allocator) or_else ""),
 		rel = (strings.clone(rel, context.allocator) or_else ""), root = (strings.clone(e.root, context.allocator) or_else ""), fs = (strings.clone(e.fs, context.allocator) or_else "")}
@@ -282,7 +280,7 @@ FsEntry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool
 	return pr
 }
 
-FsEntry_createReader :: proc(c: ^Call, dir: Api_FsEntry) -> u64 {
+api_host_fs_entry_create_reader :: proc(c: ^Call, dir: Api_FsEntry) -> u64 {
 	e      := dir.data
 	r      := (memory.new(Fs_Reader, context.allocator) or_else nil)
 	r.dir   = Fs_Entry {root = (strings.clone(e.root, context.allocator) or_else ""), rel = (strings.clone(e.rel, context.allocator) or_else ""), is_dir = e.is_dir, fs = (strings.clone(e.fs, context.allocator) or_else "")}
@@ -305,7 +303,7 @@ fs_reader_batch :: proc(p: ^Page, r: ^Fs_Reader, pr: u64) {
 	promise_resolve(p, pr, i64(r.batch.count))
 }
 
-FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64 {
+api_host_fs_reader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	r  := reader.data
@@ -319,7 +317,7 @@ FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64 {
 		post_page_task(p, proc(pg: ^Page, data: rawptr) {
 				l := (^Later)(data)
 				defer memory.free_ptr(l, context.allocator)
-				if pg == nil { return }
+				if pg == nil do return
 				if rd := (^Fs_Reader)(object_data(pg, l.reader, &fs_reader_vt)); rd != nil { fs_reader_batch(pg, rd, l.promise) } else { promise_reject(pg, l.promise, i64(Api_Error.Invalid_State), "InvalidStateError: the reader is gone") }
 			}, l)
 		return pr
@@ -331,9 +329,9 @@ FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64 {
 	return pr
 }
 
-FsReader_entry :: proc(c: ^Call, reader: Api_FsReader, index: i32) -> u64 {
+api_host_fs_reader_entry :: proc(_: ^Call, reader: Api_FsReader, index: i32) -> u64 {
 	r := reader.data
-	if index < 0 || int(index) >= r.batch.count { return 0 }
+	if index < 0 || int(index) >= r.batch.count do return 0
 	h := r.batch.data[index]
 	r.batch.data[index] = 0 // (the realm owns it now)
 	return h

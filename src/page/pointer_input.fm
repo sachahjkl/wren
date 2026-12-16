@@ -15,7 +15,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 Capture :: struct {
@@ -89,28 +88,28 @@ pointer_page :: proc(p: ^Page, create: bool = true) -> ^Pointer_Page {
 
 @(private)
 pointer_is_active :: proc(p: ^Page, id: i32) -> bool {
-	if id == MOUSE_POINTER_ID { return true }
+	if id == MOUSE_POINTER_ID do return true
 	pp := pointer_page(p, false)
-	if pp == nil { return false }
+	if pp == nil do return false
 
-	for d in collections.array_to_slice(&pp.down) { if d == id { return true } }
+	for d in collections.array_to_slice(&pp.down) { if d == id do return true }
 
 	return false
 }
 
 @(private)
 capture_of :: proc(pp: ^Pointer_Page, id: i32, create: bool) -> ^Capture {
-	for &c in collections.array_to_slice(&pp.captures) { if c.id == id { return &c } }
+	for &c in collections.array_to_slice(&pp.captures) { if c.id == id do return &c }
 
-	if !create { return nil }
-	collections.array_append(&pp.captures, Capture {id = id})
+	if !create do return nil
+	collections.array_append(&pp.captures, Capture {.id})
 	return &pp.captures.data[pp.captures.count - 1]
 }
 
 // A pointer went down / came up (the shell, for fingers and pens: their capture needs them active).
 pointer_set_down :: proc(p: ^Page, id: i32, down: bool) {
 	pp := pointer_page(p)
-	if pp == nil { return }
+	if pp == nil do return
 
 	for d, i in collections.array_to_slice(&pp.down) {
 		if d == id {
@@ -122,30 +121,30 @@ pointer_set_down :: proc(p: ^Page, id: i32, down: bool) {
 	if down { collections.array_append(&pp.down, id) }
 }
 
-PointerCapture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
+api_host_pointer_capture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
 	p := c.page
 	if !pointer_is_active(p, pointer_id) { return fail(c, .Not_Found, "No active pointer with the given id is found.") }
 	if !dom.is_connected(p.doc, H(element.handle)) { return fail(c, .Invalid_State, "The element is not connected.") }
 	pp := pointer_page(p)
-	if pp == nil { return .None }
+	if pp == nil do return .None
 	// the mouse only captures while a button is held (Pointer Events: "active buttons state")
-	if pointer_id == MOUSE_POINTER_ID && !mouse_buttons_held(p) { return .None }
+	if pointer_id == MOUSE_POINTER_ID && !mouse_buttons_held(p) do return .None
 	capture_of(pp, pointer_id, true).pending = H(element.handle)
 	return .None
 }
 
-PointerCapture_release :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
+api_host_pointer_capture_release :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
 	p := c.page
 	if !pointer_is_active(p, pointer_id) { return fail(c, .Not_Found, "No active pointer with the given id is found.") }
 	pp := pointer_page(p, false)
-	if pp == nil { return .None }
+	if pp == nil do return .None
 	if cap := capture_of(pp, pointer_id, false); cap != nil && cap.pending == H(element.handle) { cap.pending = base.NIL_HANDLE }
 	return .None
 }
 
-PointerCapture_has :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> bool {
+api_host_pointer_capture_has :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> bool {
 	pp := pointer_page(c.page, false)
-	if pp == nil { return false }
+	if pp == nil do return false
 	cap := capture_of(pp, pointer_id, false)
 	return cap != nil && cap.pending == H(element.handle)
 }
@@ -165,11 +164,11 @@ mouse_buttons_held :: proc(p: ^Page) -> bool {
 // that loses it, gotpointercapture at the one that gets it.
 pointer_capture_process :: proc(p: ^Page, id: i32, proto: dom.Event) {
 	pp := pointer_page(p, false)
-	if pp == nil { return }
+	if pp == nil do return
 	cap := capture_of(pp, id, false)
-	if cap == nil { return }
+	if cap == nil do return
 	if cap.pending != base.NIL_HANDLE && !dom.is_connected(p.doc, cap.pending) { cap.pending = base.NIL_HANDLE }
-	if cap.pending == cap.active { return }
+	if cap.pending == cap.active do return
 	old, now  := cap.active, cap.pending
 	cap.active = now
 	ev        := proto
@@ -187,7 +186,7 @@ pointer_capture_process :: proc(p: ^Page, id: i32, proto: dom.Event) {
 // The element a pointer event of `id` goes to: the capturing element, else `hit`.
 pointer_target :: proc(p: ^Page, id: i32, hit: base.Handle) -> base.Handle {
 	pp := pointer_page(p, false)
-	if pp == nil { return hit }
+	if pp == nil do return hit
 	if cap := capture_of(pp, id, false); cap != nil && cap.active != base.NIL_HANDLE && dom.is_connected(p.doc, cap.active) { return cap.active }
 	return hit
 }
@@ -203,9 +202,9 @@ pointer_up :: proc(p: ^Page, id: i32, proto: dom.Event) {
 
 // Dispatches a pointermove (or pointerrawupdate) carrying `samples` as its coalesced events list.
 pointer_dispatch_move :: proc(p: ^Page, target: base.Handle, ev: dom.Event, samples: []Pointer_Sample) -> bool {
-	if len(samples) == 0 { return dispatch_event(p, target, ev) }
+	if len(samples) == 0 do return dispatch_event(p, target, ev)
 	pp := pointer_page(p)
-	if pp == nil { return dispatch_event(p, target, ev) }
+	if pp == nil do return dispatch_event(p, target, ev)
 	saved       := pp.coalesced
 	pp.coalesced = samples
 	ok := dispatch_event(p, target, ev)
@@ -216,7 +215,7 @@ pointer_dispatch_move :: proc(p: ^Page, target: base.Handle, ev: dom.Event, samp
 @(private)
 pointer_coalesced_list :: proc(c: ^Call, event: Api_Event) -> []Pointer_Sample {
 	pp := pointer_page(c.page, false)
-	if pp == nil || len(pp.coalesced) == 0 || event.data.untrusted { return nil }
+	if pp == nil || len(pp.coalesced) == 0 || event.data.untrusted do return nil
 	switch event.data.type {
 	case "pointermove", "pointerrawupdate":
 		return pp.coalesced
@@ -224,16 +223,16 @@ pointer_coalesced_list :: proc(c: ^Call, event: Api_Event) -> []Pointer_Sample {
 	return nil
 }
 
-PointerEvent_coalescedCount :: proc(c: ^Call, event: Api_Event) -> i32 {
+api_host_pointer_event_coalesced_count :: proc(c: ^Call, event: Api_Event) -> i32 {
 	return i32(len(pointer_coalesced_list(c, event)))
 }
 
-PointerEvent_coalescedAt :: proc(c: ^Call, event: Api_Event, index: i32) -> (Api_CoalescedPointer, Api_Error) {
+api_host_pointer_event_coalesced_at :: proc(c: ^Call, event: Api_Event, index: i32) -> (Api_CoalescedPointer, Api_Error) {
 	list := pointer_coalesced_list(c, event)
 	if index < 0 || int(index) >= len(list) { return {}, fail(c, .Invalid_Argument, "no coalesced pointer sample at this index") }
 	s  := list[index]
 	e  := event.data
-	ts := s.time_stamp != 0 ?s.time_stamp: Event_timeStamp(c, event)
+	ts := s.time_stamp != 0 ?s.time_stamp: api_host_event_time_stamp(c, event)
 	tmp := dom.Event {
 		type = e.type, target = e.target,
 		x = s.x, y = s.y, screen_x = s.screen.x, screen_y = s.screen.y,
@@ -263,7 +262,7 @@ Touch_Phase :: enum u8 { Start, Move, End, Cancel }
 // Returns false when a listener cancelled it (the shell then drops the system's mouse emulation of that touch).
 touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, scroll: [2]f64) -> bool {
 	pp := pointer_page(p)
-	if pp == nil || p.doc == nil { return true }
+	if pp == nil || p.doc == nil do return true
 	idx := -1
 
 	for tp, i in collections.array_to_slice(&pp.touches) { if tp.id == t.id { idx = i; break } }
@@ -273,7 +272,7 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 	case .Start:
 		if idx >= 0 { pp.touches.data[idx] = t } else { collections.array_append(&pp.touches, t) }
 	case .Move, .End, .Cancel:
-		if idx < 0 { return true }
+		if idx < 0 do return true
 		changed.target       = pp.touches.data[idx].target
 		pp.touches.data[idx] = changed
 	}
@@ -286,17 +285,17 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 	on_target := collections.array_make(Touch_Point, 0, context.temp_allocator)
 
 	for tp in collections.array_to_slice(&pp.touches) {
-		if (phase == .End || phase == .Cancel) && tp.id == t.id { continue } // a finger that left is in changedTouches only
+		if (phase == .End || phase == .Cancel) && tp.id == t.id do continue // a finger that left is in changedTouches only
 		collections.array_append(&all, tp)
 		if tp.target == target { collections.array_append(&on_target, tp) }
 	}
 
 	ch    := []Touch_Point {changed}
-	d     := Touch_Dispatch {touches = collections.array_to_slice(&all), target = collections.array_to_slice(&on_target), changed = ch, scroll = scroll}
+	d     := Touch_Dispatch {touches = collections.array_to_slice(&all), target = collections.array_to_slice(&on_target), changed = ch, .scroll}
 	saved := pp.dispatch
 	pp.dispatch = (^Touch_Dispatch)(rawptr(&d)) // (for the dispatch: put back after it, or gone with the pointer page)
 	names      := [Touch_Phase]string {.Start = "touchstart", .Move = "touchmove", .End = "touchend", .Cancel = "touchcancel"}
-	ok         := dispatch_event(p, target, dom.Event {type = names[phase], bubbles = true, cancelable = phase != .Cancel, composed = true, x = changed.x, y = changed.y, mods = mods})
+	ok         := dispatch_event(p, target, dom.Event {type = names[phase], bubbles = true, cancelable = phase != .Cancel, composed = true, x = changed.x, y = changed.y, .mods})
 	if pp2 := pointer_page(p, false); pp2 == pp {
 		pp.dispatch = saved
 		if phase == .End || phase == .Cancel { touch_forget(pp, t.id) }
@@ -312,7 +311,7 @@ touch_forget :: proc(pp: ^Pointer_Page, id: i32) {
 @(private)
 touch_list :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> ([]Touch_Point, [2]f64) {
 	pp := pointer_page(c.page, false)
-	if pp == nil || pp.dispatch == nil { return nil, {} }
+	if pp == nil || pp.dispatch == nil do return nil, {}
 	switch event.data.type {
 	case "touchstart", "touchmove", "touchend", "touchcancel":
 	case: return nil, {}
@@ -326,12 +325,12 @@ touch_list :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> ([]To
 	return nil, {}
 }
 
-TouchEvent_count :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> i32 {
+api_host_touch_event_count :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind) -> i32 {
 	l, _ := touch_list(c, event, list)
 	return i32(len(l))
 }
 
-TouchEvent_touch :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind, index: i32) -> (Api_TouchPoint, Api_Error) {
+api_host_touch_event_touch :: proc(c: ^Call, event: Api_Event, list: Api_TouchListKind, index: i32) -> (Api_TouchPoint, Api_Error) {
 	l, scroll := touch_list(c, event, list)
 	if index < 0 || int(index) >= len(l) { return {}, fail(c, .Invalid_Argument, "no touch at this index") }
 	t := l[index]

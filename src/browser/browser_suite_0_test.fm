@@ -36,7 +36,7 @@ third_party_table_is_parsed :: proc(t: ^testing.T) {
 	"| Qux | submodule `ext/qux` | MPL-2.0 | c |\n\nafter the table\n| not | a | table row |\n"
 	list := third_party_list(md)
 	testing.expect_value(t, len(list), 3)
-	if len(list) != 3 { return }
+	if len(list) != 3 do return
 	testing.expect_value(t, list[0].name, "Foo")
 	testing.expect_value(t, list[0].url, "https://foo.example")
 	testing.expect_value(t, list[0].version, "1.2.3")
@@ -114,7 +114,7 @@ every_shipped_license_text_is_shown :: proc(t: ^testing.T) {
 @(private = "file")
 test_page :: proc(theme: string, state: licence.Status = {}) -> Wren_Page {
 	pal := ui.palette_of(strings.trim_suffix(theme, " light"), strings.has_suffix(theme, " light"))
-	return {palette = pal, state = state, support_url = SUPPORT_URL, profile_dir = `C:\Users\x\AppData\Roaming\Wren`}
+	return {palette = pal, .state, support_url = SUPPORT_URL, profile_dir = `C:\Users\x\AppData\Roaming\Wren`}
 }
 
 @(test)
@@ -192,7 +192,7 @@ thanks_section_links_every_entry :: proc(t: ^testing.T) {
 	heading :: "<h2>Thanks</h2>"
 	start := strings.index_string(html, heading)
 	testing.expect(t, start >= 0, "the thanks section is there")
-	if start < 0 { return }
+	if start < 0 do return
 	section := html[start + len(heading):]
 	if end := strings.index_string(section, "<h2>"); end >= 0 { section = section[:end] }
 	testing.expect(t, strings.count(section, `<tr><td class="k">`) >= 11, "ten people or projects and the libraries")
@@ -211,10 +211,10 @@ thanks_section_links_every_entry :: proc(t: ^testing.T) {
 
 	for {
 		i := strings.index_string(rest, `href="`)
-		if i < 0 { break }
+		if i < 0 do break
 		rest = rest[i + len(`href="`):]
 		j   := strings.index_byte(rest, '"')
-		if j < 0 { break }
+		if j < 0 do break
 		href  := rest[:j]
 		links += 1
 		testing.expectf(t, strings.has_prefix(href, "https://") || href == LICENSES_URL, "a link of the thanks section is not https: {:q}", href)
@@ -384,7 +384,7 @@ bench_text_layout :: proc(t: ^testing.T) {
 	defer page_render_test_unlock()
 	#if !BENCH_TEXT { return }
 	data, err := os.read_entire_file("build/perf/p50k.html", context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	defer memory.free(data, context.allocator)
 	fs := (memory.new(font.State, context.allocator) or_else nil)
 	defer memory.free(fs, context.allocator)
@@ -415,7 +415,7 @@ bench_text_layout :: proc(t: ^testing.T) {
 		#if BENCH_FAKE_ALL { api = lay.Text_Api { font = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return 1 }, metrics = proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }, width = proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) } } }
 		#if BENCH_FAKE_WIDTH { api.width = proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) } }
 		t0 := time.monotonic_now()
-		lay.run(&l, lay.Input {doc = doc, styled = st, settings = &lset,
+		lay.run(&l, lay.Input {.doc, styled = st, settings = &lset,
 				text = api, viewport = {1500, 900}, scale = 1.5, band_h = 256})
 		times[r] = time.duration_milliseconds(time.monotonic_since(t0))
 		lay.destroy(&l)
@@ -444,12 +444,12 @@ the_inner_edge_of_the_shield_never_crosses_itself :: proc(t: ^testing.T) {
 		pts: [SHIELD_MAX]draw.Vec2
 		n := shield_points(&pts, {50, 50}, sh * 0.86, sh)
 		inner: [SHIELD_MAX]draw.Vec2
-		m         := shield_inset(inner[:], pts[:n], max(2, f32(bh) * 0.075))
+		m         := shield_inset(inner, pts[:n], max(2, f32(bh) * 0.075))
 		crossings := 0
 
 		for i in 0..<m {
 			for j in i + 2..<m {
-				if i == 0 && j == m - 1 { continue } // (the closing segment shares its point with the first)
+				if i == 0 && j == m - 1 do continue // (the closing segment shares its point with the first)
 				if _, ok := segments_cross(inner[i], inner[(i + 1) % m], inner[j], inner[(j + 1) % m]); ok { crossings += 1 }
 			}
 		}
@@ -577,7 +577,7 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		testing.expect(t, cdp_append_inbuf(&cl, chunk), "exact cap fits")
 		testing.expect_value(t, cl.inbuf.count, CDP_MAX_INBUF)
 		extra := [1]byte {'x'}
-		testing.expect(t, !cdp_append_inbuf(&cl, extra[:]), "one byte past cap is rejected")
+		testing.expect(t, !cdp_append_inbuf(&cl, extra), "one byte past cap is rejected")
 		testing.expect_value(t, cl.inbuf.count, 0)
 	}
 
@@ -669,7 +669,7 @@ net_media_extension_is_sanitized :: proc(t: ^testing.T) {
 // ======== chrome style test ========
 @(private = "file")
 metrics :: proc(w: f32 = 200) -> Tab_Metrics {
-	return {w = w, h = 36, slope = 22, r_top = 8, r_foot = 8, edge = 1}
+	return {.w, h = 36, slope = 22, r_top = 8, r_foot = 8, edge = 1}
 }
 
 @(private = "file")
@@ -705,7 +705,7 @@ fillet_of_a_right_angle :: proc(t: ^testing.T) {
 	out   := collections.array_make([2]f32, 0, context.temp_allocator)
 	pts   := [3][2]f32 {{0, 100}, {100, 100}, {100, 0}}
 	radii := [3]f32 {0, 20, 0}
-	fillet_polyline(pts[:], radii[:], &out)
+	fillet_polyline(pts, radii, &out)
 	testing.expect(t, out.count >= 6)
 	testing.expect_value(t, out.data[0], [2]f32 {0, 100})
 	testing.expect_value(t, out.data[out.count - 1], [2]f32 {100, 0})
@@ -723,7 +723,7 @@ fillet_of_a_right_angle :: proc(t: ^testing.T) {
 	short := [3][2]f32 {{0, 10}, {10, 10}, {10, 0}}
 	collections.clear(&out)
 	r2 := [3]f32 {0, 50, 0}
-	fillet_polyline(short[:], r2[:], &out)
+	fillet_polyline(short, r2, &out)
 	near(t, out.data[1].x, 0, 0.01, "the arc reaches the end of a segment that ends the line")
 }
 
@@ -850,20 +850,20 @@ the_tab_on_top_gets_the_click :: proc(t: ^testing.T) {
 	p  := [2]f32 {w + d.ext + 3, g.h - 2}
 	r1 := region(1, w, d, g.h, slant)
 	testing.expect(t, platform.slanted_contains(r0, p) && platform.slanted_contains(r1, p))
-	boxes := [2]platform.Slanted_Region {r0, r1}
+	boxes := [r0, r1]
 	top_at :: proc(order: []int, boxes: []platform.Slanted_Region, p: [2]f32) -> int {
-		for k := len(order) - 1; k >= 0; k -= 1 { if platform.slanted_contains(boxes[order[k]], p) { return order[k] } }
+		for k := len(order) - 1; k >= 0; k -= 1 { if platform.slanted_contains(boxes[order[k]], p) do return order[k] }
 
 		return -1
 	}
 	order := collections.array_make(int, 0, context.temp_allocator)
 	tab_stack_order(2, 1, -1, &order) // tab 1 is current: it is on top
-	testing.expect_value(t, top_at(collections.to_slice(&order), boxes[:], p), 1)
+	testing.expect_value(t, top_at(collections.to_slice(&order), boxes, p), 1)
 	collections.clear(&order)
 	tab_stack_order(2, 0, -1, &order) // tab 0 is current: it covers tab 1's foot
-	testing.expect_value(t, top_at(collections.to_slice(&order), boxes[:], p), 0)
+	testing.expect_value(t, top_at(collections.to_slice(&order), boxes, p), 0)
 	// the tops are apart: a point at tab 1's top belongs to tab 1 alone
-	testing.expect_value(t, top_at(collections.to_slice(&order), boxes[:], {w + d.ext + d.run + 5, 2}), 1)
+	testing.expect_value(t, top_at(collections.to_slice(&order), boxes, {w + d.ext + d.run + 5, 2}), 1)
 }
 
 @(test)
@@ -895,7 +895,7 @@ stack_order_puts_current_then_dragged_last :: proc(t: ^testing.T) {
 classic_colors_compose_with_palettes :: proc(t: ^testing.T) {
 	test_app(t)
 
-	for np in ui.theme_palettes(ui.THEMES[:]) {
+	for np in ui.theme_palettes(ui.THEMES) {
 		base, border := draw.hex(np.palette.bg | 0xff), draw.hex(np.palette.border)
 		c := classic_colors(base, border, 1, 1)
 		testing.expectf(t, c.dark == np.palette.dark || np.name == "Aero" || np.name == "Bootstrap", "{}: dark = {}", np.name, c.dark)
@@ -999,7 +999,7 @@ side_tab_lies_across_its_row :: proc(t: ^testing.T) {
 side_colors_compose_with_palettes :: proc(t: ^testing.T) {
 	test_app(t)
 
-	for np in ui.theme_palettes(ui.THEMES[:]) {
+	for np in ui.theme_palettes(ui.THEMES) {
 		base, border := draw.hex(np.palette.bg | 0xff), draw.hex(np.palette.border)
 		c        := classic_colors(base, border, 1, 1)
 		top, bot := side_hover_colors(c)
@@ -1035,8 +1035,8 @@ chrome_style_preferences :: proc(t: ^testing.T) {
 	testing.expect(t, s.slope_deg >= 8 && s.slope_deg <= 40)
 	testing.expect_value(t, config.set_from_string(&p, "browser.ui.chrome_style", "classic", .User), config.Set_Error.None)
 	testing.expect_value(t, chrome_settings_from_prefs(&p).style, Chrome_Style.Classic)
-	testing.expect(t, config.set_from_string(&p, "browser.ui.chrome_style", "pill", .User) != config.Set_Error.None, "an unknown style is refused")
-	testing.expect(t, config.set_from_string(&p, "browser.ui.classic_slope_deg", "80", .User) != config.Set_Error.None, "a slope out of range is refused")
+	testing.expect(t, config.set_from_string(&p, "browser.ui.chrome_style", "pill", .User) != .None, "an unknown style is refused")
+	testing.expect(t, config.set_from_string(&p, "browser.ui.classic_slope_deg", "80", .User) != .None, "a slope out of range is refused")
 }
 
 // ======== cli usage test ========

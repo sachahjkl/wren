@@ -9,7 +9,6 @@
 #import "wb:forms"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // What the computations read: the document, its computed styles (nil: everything shown) and its forms (nil: values
 // from the attributes).
@@ -25,13 +24,13 @@ attr :: proc(src: ^Source, h: base.Handle, name: string) -> (string, bool) { ret
 // Hidden from the accessibility tree by itself: aria-hidden="true", the hidden attribute, inert, display: none (or no
 // computed style at all when the document has some: inside a display: none subtree), visibility: hidden.
 hidden_self :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> (gone, invisible: bool) {
-	if n.kind != .Element { return false, false }
+	if n.kind != .Element do return false, false
 	if v, ok := attr(src, h, "aria-hidden"); ok && base.ascii_equal_fold(strings.trim_space(v), "true") { return true, true }
 	if _, ok := attr(src, h, "inert"); ok { return true, true }
 	if src.styled != nil {
 		cs := style.style_of(src.styled, h)
-		if cs == nil || cs.display == .None { return true, true }
-		if cs.visibility != .Visible { return false, true } // (its children may be visible again)
+		if cs == nil || cs.display == .None do return true, true
+		if cs.visibility != .Visible do return false, true // (its children may be visible again)
 	} else if _, ok := attr(src, h, "hidden"); ok {
 		return true, true
 	}
@@ -57,13 +56,13 @@ collapse :: proc(s: string, allocator: Allocator = context.temp_allocator) -> st
 
 // The role of an element: its first known ARIA role token, else its implicit role.
 role_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> Role {
-	if n.kind == .Text { return .Label }
-	if n.kind != .Element { return .Unknown }
+	if n.kind == .Text do return .Label
+	if n.kind != .Element do return .Unknown
 	if v, ok := attr(src, h, "role"); ok {
 		for tok in (strings.fields(base.ascii_lower(v), context.temp_allocator) or_else nil) {
 			if r, known := aria_role(tok); known {
 				// none / presentation is ignored on focusable elements and on those with global ARIA (ARIA §9.3)
-				if r == .Unknown && (is_focusable(src, h, n) || has_global_aria(n)) { break }
+				if r == .Unknown && (is_focusable(src, h, n) || has_global_aria(n)) do break
 				return r
 			}
 		}
@@ -92,7 +91,7 @@ has_own_name :: proc(src: ^Source, h: base.Handle) -> bool {
 
 // Focusable as the forms of the page say (a link with href, a control, tabindex, contenteditable, summary).
 is_focusable :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> bool {
-	if n.kind != .Element { return false }
+	if n.kind != .Element do return false
 	if _, ok := attr(src, h, "tabindex"); ok { return true }
 	if _, ok := attr(src, h, "disabled"); ok {
 		switch n.name { case "button", "input", "select", "textarea": return false }
@@ -118,7 +117,7 @@ control_value :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> string {
 	case "select":
 		for c := n.first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(src.doc, c)
-			if cn == nil { break }
+			if cn == nil do break
 			if cn.kind == .Element && cn.name == "option" {
 				if _, sel := attr(src, c, "selected"); sel { return collapse(dom.text_content(src.doc, c)) }
 			}
@@ -143,10 +142,10 @@ name_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (name: string, from
 @(private)
 text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, referenced: bool, visited: ^collections.Map(base.Handle, bool)) -> (string, bool) {
 	n := dom.get(src.doc, h)
-	if n == nil || (collections.get(visited, h) or_else {}) { return "", false }
+	if n == nil || (collections.get(visited, h) or_else {}) do return "", false
 	collections.set(visited, h, true)
-	if n.kind == .Text { return n.text, false }
-	if n.kind != .Element { return "", false }
+	if n.kind == .Text do return n.text, false
+	if n.kind != .Element do return "", false
 	// A: hidden, unless reached through a reference
 	if gone, _ := hidden_self(src, h, n); gone && !referenced { return "", false }
 	// B: aria-labelledby (not followed again from a reference)
@@ -156,12 +155,12 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 
 			for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 				ref := dom.find_by_id(src.doc, id)
-				if ref == base.NIL_HANDLE { continue }
+				if ref == base.NIL_HANDLE do continue
 				rn := dom.get(src.doc, ref)
-				if rn == nil { continue }
+				if rn == nil do continue
 				t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, visited)
 				t     = collapse(t)
-				if t == "" { continue }
+				if t == "" do continue
 				if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 				strings.builder_write_string(&b, t)
 			}
@@ -190,7 +189,7 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 
 		for c := n.first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(src.doc, c)
-			if cn == nil { break }
+			if cn == nil do break
 			t: string
 			if cn.kind == .Text {
 				t = cn.text
@@ -215,9 +214,9 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 
 @(private)
 block_level :: proc(src: ^Source, h: base.Handle) -> bool {
-	if src.styled == nil { return false }
+	if src.styled == nil do return false
 	cs := style.style_of(src.styled, h)
-	if cs == nil { return false }
+	if cs == nil do return false
 	#partial switch cs.display {
 	case .Inline, .Inline_Block, .Inline_Flex, .Inline_Grid, .Inline_Table, .Contents, .None: return false
 	}
@@ -233,8 +232,8 @@ native_name :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, visited: ^collec
 		switch base.ascii_lower(t) {
 		case "button", "submit", "reset":
 			if v, ok := attr(src, h, "value"); ok && strings.trim_space(v) != "" { return strings.trim_space(v) }
-			if base.ascii_equal_fold(t, "submit") { return "Submit" }
-			if base.ascii_equal_fold(t, "reset") { return "Reset" }
+			if base.ascii_equal_fold(t, "submit") do return "Submit"
+			if base.ascii_equal_fold(t, "reset") do return "Reset"
 			return ""
 		case "image":
 			if v, ok := attr(src, h, "alt"); ok && strings.trim_space(v) != "" { return strings.trim_space(v) }
@@ -273,7 +272,7 @@ native_name :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, visited: ^collec
 child_text :: proc(src: ^Source, n: ^dom.Node, tag: string, visited: ^collections.Map(base.Handle, bool)) -> string {
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(src.doc, c)
-		if cn == nil { break }
+		if cn == nil do break
 		if cn.kind == .Element && cn.name == tag {
 			t, _ := text_alternative(src, c, role_of(src, c, cn), true, false, visited)
 			return collapse(t)
@@ -290,17 +289,17 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 	b := strings.builder_make(0, context.temp_allocator)
 	add :: proc(src: ^Source, b: ^strings.Builder, l: base.Handle, visited: ^collections.Map(base.Handle, bool)) {
 		ln := dom.get(src.doc, l)
-		if ln == nil { return }
+		if ln == nil do return
 		t, _ := text_alternative(src, l, .Label, true, false, visited)
 		t     = collapse(t)
-		if t == "" { return }
+		if t == "" do return
 		if strings.builder_len(b) > 0 { strings.builder_write_byte(b, ' ') }
 		strings.builder_write_string(b, t)
 	}
 	if id, ok := attr(src, h, "id"); ok && id != "" {
 		for cur := dom.next_in_tree(src.doc, src.doc.root, src.doc.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(src.doc, cur, src.doc.root) {
 			cn := dom.get(src.doc, cur)
-			if cn == nil || cn.kind != .Element || cn.name != "label" { continue }
+			if cn == nil || cn.kind != .Element || cn.name != "label" do continue
 			if f, fok := attr(src, cur, "for"); fok && f == id { add(src, &b, cur, visited) }
 		}
 	}
@@ -308,7 +307,7 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 
 	for n != nil && n.parent != base.NIL_HANDLE {
 		pn := dom.get(src.doc, n.parent)
-		if pn == nil || pn.kind != .Element { break }
+		if pn == nil || pn.kind != .Element do break
 		if pn.name == "label" {
 			if _, has_for := attr(src, n.parent, "for"); !has_for { add(src, &b, n.parent, visited) }
 			break
@@ -328,10 +327,10 @@ description_of :: proc(src: ^Source, h: base.Handle, name_from_title: bool) -> s
 		for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 			ref := dom.find_by_id(src.doc, id)
 			rn  := dom.get(src.doc, ref) if ref != base.NIL_HANDLE else nil
-			if rn == nil { continue }
+			if rn == nil do continue
 			t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, &visited)
 			t     = collapse(t)
-			if t == "" { continue }
+			if t == "" do continue
 			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 			strings.builder_write_string(&b, t)
 		}

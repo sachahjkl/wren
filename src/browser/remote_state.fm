@@ -29,7 +29,6 @@ config :: #import "trame:config"
 #import "wb:remote/api"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Keep_Part :: enum u8 { Tabs, Data, Prefs, Window, History }
 Keep :: bit_set[Keep_Part]
@@ -40,7 +39,7 @@ KEEP_NAMES := [Keep_Part]string {.Tabs = "tabs", .Data = "data", .Prefs = "prefs
 keep_parse :: proc(v: json.Value) -> (keep: Keep, bad: string) {
 	add :: proc(keep: ^Keep, name: string) -> bool {
 		n := strings.trim_space(name)
-		if n == "" { return true }
+		if n == "" do return true
 
 		for part in Keep_Part { if KEEP_NAMES[part] == n { keep^ += { part }; return true } }
 
@@ -48,11 +47,11 @@ keep_parse :: proc(v: json.Value) -> (keep: Keep, bad: string) {
 	}
 	#partial switch x in v {
 	case json.String:
-		for name in (strings.split(string(x), ",", context.temp_allocator) or_else nil) { if !add(&keep, name) { return keep, strings.trim_space(name) } }
+		for name in (strings.split(string(x), ",", context.temp_allocator) or_else nil) { if !add(&keep, name) do return keep, strings.trim_space(name) }
 	case json.Array:
 		for item in json.array_slice(&x) {
 			s, is_s := item.(json.String)
-			if !is_s || !add(&keep, string(s)) { return keep, "(not a name)" }
+			if !is_s || !add(&keep, string(s)) do return keep, "(not a name)"
 		}
 	}
 	return
@@ -93,7 +92,7 @@ Quiet_Window :: struct {
 
 quiet_look :: proc(q: ^Quiet_Window, busy: bool, now_ns: i64, cpu_ms: f64, quiet_ms: int, max_cpu_ms: f64) -> bool {
 	if busy || !q.open || cpu_ms - q.cpu_ms > max_cpu_ms {
-		q^ = {since_ns = now_ns, cpu_ms = cpu_ms, open = true}
+		q^ = {since_ns = now_ns, .cpu_ms, open = true}
 		return false
 	}
 	return now_ns - q.since_ns >= i64(quiet_ms) * NS_PER_MS
@@ -102,10 +101,10 @@ quiet_look :: proc(q: ^Quiet_Window, busy: bool, now_ns: i64, cpu_ms: f64, quiet
 // Is something being loaded, in any tab or by any request? (tab_loaded asks no page's script: a wait for quiet does not make the
 // process busy by looking.)
 remote_busy :: proc(app: ^App) -> bool {
-	if fetch.in_flight(&app.loader) > 0 { return true }
+	if fetch.in_flight(&app.loader) > 0 do return true
 
 	for t in tabs_all(app) {
-		if !tab_loaded(app, t) { return true }
+		if !tab_loaded(app, t) do return true
 	}
 
 	return false
@@ -137,7 +136,7 @@ Checkpoint :: struct {
 }
 
 checkpoint_free :: proc(c: ^Checkpoint) {
-	if c == nil { return }
+	if c == nil do return
 	memory.free(c.name, context.allocator)
 	config.snapshot_destroy(c.prefs)
 
@@ -166,7 +165,7 @@ checkpoint_take :: proc(app: ^App, name: string, with_tabs, with_data: bool) -> 
 		list      := collections.array_make(Checkpoint_Tab, 0, context.allocator)
 
 		for t, i in collections.to_slice(&wnd.tabs) {
-			if t.view != nil { continue }
+			if t.view != nil do continue
 			if i == wnd.current { c.current = list.count }
 			collections.append(&list, Checkpoint_Tab {url = (strings.clone(t.url, context.allocator) or_else ""), zoom = t.zoom > 0 ?t.zoom: 1})
 		}
@@ -246,7 +245,7 @@ tabs_reset :: proc(app: ^App, address: string, closed: ^int) -> ^Tab {
 
 	for i := wnd.tabs.count - 1; i >= 0; i -= 1 {
 		t := wnd.tabs.data[i]
-		if t == fresh || t.view != nil { continue }
+		if t == fresh || t.view != nil do continue
 		tab_close(app, i)
 		closed^ += 1
 	}
@@ -275,7 +274,7 @@ history_wipe :: proc(app: ^App, sum: ^api.Reset_Report) {
 
 window_restore :: proc(app: ^App, w: Window_State) -> bool {
 	now := window_capture(app)
-	if now == w { return false }
+	if now == w do return false
 	window_apply(app, w.state, true, w.width, w.height, w.left, w.top, true, true, true, true)
 	return true
 }
@@ -360,9 +359,8 @@ control_checkpoints :: proc(allocator: Allocator = context.temp_allocator) -> []
 
 // false: there is none of this name.
 control_checkpoint_delete :: proc(name: string) -> bool {
-	r := &the_app.remote
-	cp, exists := collections.get(&r.checkpoints, name)
-	if !exists { return false }
+	r  := &the_app.remote
+	cp := collections.get(&r.checkpoints, name) or_return
 	collections.remove(&r.checkpoints, name)
 	checkpoint_free(cp)
 	return true
@@ -378,7 +376,7 @@ m_checkpoint :: proc(app: ^App, c: ^Call) -> Reply {
 	switch action {
 	case "save":
 		x, why := control_checkpoint_save(app, name)
-		if why != "" { return fail(remote.ERR_FAILED, why) }
+		if why != "" do return fail(remote.ERR_FAILED, why)
 		return done(checkpoint_json(x))
 	case "list":
 		b := builder()
@@ -393,7 +391,7 @@ m_checkpoint :: proc(app: ^App, c: ^Call) -> Reply {
 		if !control_checkpoint_delete(name) { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
 		return done()
 	case "restore":
-		if name == CHECKPOINT_INITIAL { return m_reset(app, c) }
+		if name == CHECKPOINT_INITIAL do return m_reset(app, c)
 		tab, sum, ok := control_checkpoint_restore(app, name)
 		if !ok { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
 		what, _ := remote.param_string(c.params, "wait", "load")
@@ -413,7 +411,7 @@ checkpoint_json :: proc(x: api.Checkpoint) -> string {
 // The state a checkpoint kept. false: there is none of this name. The tab it leaves current.
 control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: api.Reset_Report, ok: bool) {
 	cp, exists := collections.get(&app.remote.checkpoints, name)
-	if !exists { return }
+	if !exists do return
 	wnd := active_window(app)
 	sum.cancelled_ops = remote_cancel_ops("cancelled by a restore")
 	chrome_reset(app)
@@ -453,11 +451,11 @@ control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: 
 m_pref_reset :: proc(app: ^App, c: ^Call) -> Reply {
 	if all, _ := remote.param_bool(c.params, "all"); all {
 		n, why := control_pref_reset_all(app)
-		if why != "" { return fail(remote.ERR_FAILED, why) }
+		if why != "" do return fail(remote.ERR_FAILED, why)
 		return done(fmt.temp(`{{"restored":{}}}`, n))
 	}
 	name, bad := need_string(c, "name")
-	if bad.code != 0 { return bad }
+	if bad.code != 0 do return bad
 	if why := control_pref_reset(app, name); why != "" { return fail(remote.ERR_PARAMS, why) }
 	p, _ := control_pref(app, name)
 	return done(pref_json(p))

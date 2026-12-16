@@ -7,9 +7,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:collections"
 
-@(private = "file") SIDEBAR_SIZE :: [2]int {1100, 700}
+@(private = "file") SIDEBAR_SIZE :: [1100, 700]
 @(private = "file") SOUND_FILE :: "examples/site/devtools/assets/tone_opus.webm"
 
 // A page of its own per title (file: pages; a top-level data: address is refused).
@@ -69,7 +68,7 @@ sidebar_sound :: proc(t: ^testing.T) {
 	_ = os.write_entire_file(fmt.temp("{}/tone.webm", dir), tone)
 	e2e.pref_set(s, "media.autoplay.policy", "allow-all")
 	e2e.new_tab(s, page_titled(dir, "Sound", "<audio src='tone.webm' autoplay loop></audio>"))
-	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { for x in e2e.targets(s).tabs { if x.title == "Sound" && x.audible { return true } }; return false }, "the tab playing a tone to be audible")
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { for x in e2e.targets(s).tabs { if x.title == "Sound" && x.audible do return true }; return false }, "the tab playing a tone to be audible")
 	sound := e2e.tab_titled(s, "Sound")
 	testing.expect(t, sound.audible && sound.playing, "a tab that plays sound shows its speaker (audible)")
 	testing.expect(t, !e2e.tab_titled(s, "Alpha").audible, "the others do not")
@@ -98,14 +97,14 @@ sidebar_persist :: proc(t: ^testing.T) {
 	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
 	prefs   := []string {"browser.tabs.position=left"}
-	s       := e2e.start(t, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "One")})
+	s       := e2e.start(t, {size = SIDEBAR_SIZE, .profile, .prefs, url = page_titled(dir, "One")})
 	s.tab    = e2e.new_tab(s, page_titled(dir, "Two"))
 	e2e.wait_load(s)
 	s.tab = 0
 	select_tab(s, "One")
 	e2e.run_command(s, "tab.pin")
 
-	s  = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "Three")})
+	s  = e2e.restart(s, {size = SIDEBAR_SIZE, .profile, .prefs, url = page_titled(dir, "Three")})
 	o := order(s)
 	testing.expectf(t, strings.has_prefix(o, "[One] "), "the pinned tab came back without the session: {}", o)
 	e2e.pref_set(s, "browser.session.restore", "true")
@@ -118,7 +117,7 @@ sidebar_persist :: proc(t: ^testing.T) {
 	e2e.run_command(s, "tab.group_color.purple")
 
 	// (no address: a session is restored only when none is given)
-	s = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = {"browser.tabs.position=left", "browser.session.restore=true"}, no_address = true})
+	s = e2e.restart(s, {size = SIDEBAR_SIZE, .profile, prefs = {"browser.tabs.position=left", "browser.session.restore=true"}, no_address = true})
 	e2e.wait_frames(s)
 	got := e2e.targets(s)
 	testing.expectf(t, len(got.groups) == 1 && got.groups[0].color == "purple", "the group came back with the session: {}, groups={}", order(s), len(got.groups))

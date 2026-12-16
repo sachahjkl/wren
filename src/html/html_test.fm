@@ -19,7 +19,7 @@ dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
 		n  := dom.get(d, it.h)
-		if n == nil { continue }
+		if n == nil do continue
 		if it.close { fmt.write(sb, "</{}>", n.name); continue }
 		switch n.kind {
 		case .Element:
@@ -155,7 +155,7 @@ Scan_Found :: struct { list: collections.Array(string) }
 scan_all :: proc(markup: string, step: int, scripting: bool = true) -> string {
 	found: Scan_Found
 	found.list = collections.array_make(string, 0, context.temp_allocator)
-	s         := Preload_Scanner {scripting = scripting, user = &found}
+	s         := Preload_Scanner {.scripting, user = &found}
 	defer scan_destroy(&s)
 	s.on_tag = proc(user: rawptr, t: ^Scan_Tag) {
 		f   := (^Scan_Found)(user)
@@ -169,7 +169,7 @@ scan_all :: proc(markup: string, step: int, scripting: bool = true) -> string {
 
 	for n := step;; n += step {
 		scan_feed(&s, data[:min(n, len(data))])
-		if n >= len(data) { break }
+		if n >= len(data) do break
 	}
 
 	return (strings.join(collections.to_slice(&found.list), "|", context.temp_allocator) or_else "")

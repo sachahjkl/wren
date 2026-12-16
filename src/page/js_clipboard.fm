@@ -16,7 +16,6 @@
 #import "wb:base"
 #import "wb:extensions"
 #import "std:memory"
-#import "std:os"
 
 // The system clipboard, as the shell offers it. nil procs: the process's own variable (headless tools, tests).
 Clipboard_Embedder :: struct {
@@ -31,10 +30,10 @@ Clipboard_Verdict :: enum u8 { Allowed, Not_Focused, No_Gesture, Disabled }
 
 // The rules above, apart from the page (unit tests).
 clipboard_verdict :: proc(write, enabled, windowed, focused, gesture: bool) -> Clipboard_Verdict {
-	if !enabled { return .Disabled }
-	if !windowed { return .Allowed }
+	if !enabled do return .Disabled
+	if !windowed do return .Allowed
 	if write { return focused || gesture ? .Allowed: .Not_Focused }
-	if !focused { return .Not_Focused }
+	if !focused do return .Not_Focused
 	return gesture ? .Allowed: .No_Gesture
 }
 
@@ -86,7 +85,7 @@ clipboard_shutdown :: proc() {
 // The text the headless tools' clipboard holds (tests).
 clipboard_fake_text :: proc() -> string { return fake_clipboard }
 
-Clipboard_writeText :: proc(c: ^Call, data: string) -> u64 {
+api_host_clipboard_write_text :: proc(c: ^Call, data: string) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	if v := clipboard_check(p, true); v != .Allowed {
@@ -101,7 +100,7 @@ Clipboard_writeText :: proc(c: ^Call, data: string) -> u64 {
 	return pr
 }
 
-Clipboard_readText :: proc(c: ^Call) -> u64 {
+api_host_clipboard_read_text :: proc(c: ^Call) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	if v := clipboard_check(p, false); v != .Allowed {

@@ -18,7 +18,6 @@ fmt :: #import "std:format"
 #import "trame:render"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The Memory panel, live: redrawn at this period, and a new sample once the last one is this old (a little less, so a
 // timer that is slightly early does not miss one).
@@ -88,7 +87,7 @@ memory_panel :: proc(app: ^App, t: ^Tab) {
 	if m.live && m.tick == base.NIL_HANDLE {
 		m.tick = host.set_timer(&app.loop, DEV_MEMORY_TICK_MS, 0, proc(data: rawptr) { // (the window's id: it may close before)
 				w, d := devtools_of_window_id(the_app, int(uintptr(data)))
-				if d == nil { return }
+				if d == nil do return
 				d.mem.tick = base.NIL_HANDLE
 				if dev_shows(d, .Memory) && d.mem.live { window_invalidate(w, .Chrome) }
 			}, rawptr(uintptr(active_window(app).id)), nil)
@@ -167,7 +166,7 @@ tile_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	if d.delta != "" { dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.9, x, r.min.y + dt_px(56), d.up ?the_app.dtc.warn: the_app.dtc.good, d.delta, r.max.x - x - dt_px(8)) }
 	// the chart
 	n := len(d.series)
-	if n < 2 { return }
+	if n < 2 do return
 	cx0, cx1 := r.max.x - dt_px(120), r.max.x - dt_px(10)
 	cy0, cy1 := r.min.y + dt_px(12), r.max.y - dt_px(14)
 	lo, hi   := d.series[0], d.series[0]

@@ -20,7 +20,6 @@
 //     (winhttp_other.odin) the built-in stack is the only backend and network.backend = winhttp falls back to it.
 #module wren_net
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -219,12 +218,12 @@ client_init :: proc(c: ^Client, loop: ^host.Loop, settings: Settings = {}) -> bo
 			c.settings.backend = .Winhttp
 		}
 	}
-	if !WINHTTP_AVAILABLE { c.settings.backend = .Rust } // the built-in stack is the only one on this system
+	#if !WINHTTP_AVAILABLE { c.settings.backend = .Rust } // the built-in stack is the only one on this system
 	// (names it resolves itself are the built-in stack's)
 	if c.settings.hosts != "" { c.settings.backend = .Rust }
 	c.events  = collections.array_make(Event, 0, heap()) // appended to from WinHTTP threads
 	c.scratch = collections.array_make(Event, 0, heap())
-	if c.settings.backend == .Rust { return rust_init(c) }
+	if c.settings.backend == .Rust do return rust_init(c)
 	return winhttp_open(c)
 }
 
@@ -338,11 +337,11 @@ unqueue :: proc(c: ^Client, r: ^Request) {
 @(private)
 host_tidy :: proc(c: ^Client, key: string) {
 	s := collections.get_ptr(&c.hosts, key); ok := s != nil
-	if !ok || s.queued > 0 { return }
+	if !ok || s.queued > 0 do return
 
 	for &q in s.waiting { fifo_clear(&q) }
 
-	if s.active > 0 || s.multiplexed { return }
+	if s.active > 0 || s.multiplexed do return
 
 	for &q in s.waiting { fifo_destroy(&q) }
 
@@ -366,11 +365,11 @@ preconnected :: proc(c: ^Client, url: string) -> bool {
 // (the limits changed, or a global slot freed: any host may take it).
 @(private)
 pump :: proc(c: ^Client) {
-	if c.shutting_down { return }
+	if c.shutting_down do return
 
 	for p in Priority {
 		for &_me0 in c.hosts.entries { if _me0.state != .Occupied do continue; key := _me0.key; s := &_me0.value;
-			if s.queued == 0 { continue }
+			if s.queued == 0 do continue
 			pump_queue(c, key, &s.waiting[p])
 		}
 	}
@@ -379,12 +378,12 @@ pump :: proc(c: ^Client) {
 // Starts the queued requests of one host that fit under the limits (a slot of that host freed, or a request came).
 @(private)
 pump_host :: proc(c: ^Client, key: string) {
-	if c.shutting_down { return }
+	if c.shutting_down do return
 	s := collections.get_ptr(&c.hosts, key); ok := s != nil
-	if !ok { return }
+	if !ok do return
 
 	for p in Priority {
-		if s.queued == 0 { break }
+		if s.queued == 0 do break
 		pump_queue(c, key, &s.waiting[p])
 	}
 }
@@ -393,10 +392,10 @@ pump_host :: proc(c: ^Client, key: string) {
 @(private)
 pump_queue :: proc(c: ^Client, key: string, q: ^Fifo(base.Handle)) {
 	for fifo_len(q) > 0 {
-		if c.active_total >= c.settings.max_total || !host_has_slot(c, key) { return }
+		if c.active_total >= c.settings.max_total || !host_has_slot(c, key) do return
 		h := fifo_pop(q)
 		r := base.pool_get(&c.requests, h)
-		if r == nil || r.state != .Queued { continue } // cancelled while waiting
+		if r == nil || r.state != .Queued do continue // cancelled while waiting
 		unqueue(c, r)
 		activate(c, h, r)
 	}
@@ -441,7 +440,7 @@ now_ms :: proc(c: ^Client) -> f64 { return f64(host.now_ns(c.loop)) / 1e6 }
 
 @(private)
 throttle_timer :: proc(c: ^Client, h: base.Handle, r: ^Request, delay: f64) {
-	if r.timer != base.NIL_HANDLE { return }
+	if r.timer != base.NIL_HANDLE do return
 	r.timer_owner = (proc(_alloc: Allocator, _val: Owner) -> ^Owner { _p := (memory.new(Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(heap(), Owner { c, h })
 	r.timer       = host.set_timer(c.loop, max(delay, 0), 0, throttle_fire, r.timer_owner)
 }
@@ -452,7 +451,7 @@ throttle_fire :: proc(data: rawptr) {
 	o    := (^Owner)(data)
 	c, h := o.c, o.h
 	r    := base.pool_get(&c.requests, h)
-	if r == nil { return } // (release clears the timer: this does not happen)
+	if r == nil do return // (release clears the timer: this does not happen)
 	r.timer = base.NIL_HANDLE
 	memory.free(r.timer_owner, heap())
 	r.timer_owner = nil
@@ -470,7 +469,7 @@ throttle_fire :: proc(data: rawptr) {
 		process_event(c, &ev)
 		free_event(&ev)
 		r = base.pool_get(&c.requests, h) // (the event may have ended the request)
-		if r == nil { return }
+		if r == nil do return
 	}
 
 	if !r.consumer_paused && fifo_len(&r.delayed) > 0 { throttle_timer(c, h, r, fifo_front(&r.delayed).due - now) }
@@ -482,7 +481,7 @@ throttle_fire :: proc(data: rawptr) {
 // timer, not from inside this call: the caller is often the consumer's own callback. Nothing for a request that is gone.
 pause :: proc(c: ^Client, h: base.Handle, paused: bool) {
 	r := base.pool_get(&c.requests, h)
-	if r == nil || r.consumer_paused == paused { return }
+	if r == nil || r.consumer_paused == paused do return
 	r.consumer_paused = paused
 	if !paused && fifo_len(&r.delayed) > 0 { throttle_timer(c, h, r, fifo_front(&r.delayed).due - now_ms(c)) }
 }
@@ -503,7 +502,7 @@ in_flight :: proc(c: ^Client) -> int { return c.requests.count }
 // becomes a download (fetch.task_hand_over). The WinHTTP threads read it atomically.
 set_max_body :: proc(c: ^Client, h: base.Handle, max_body: int) {
 	r := base.pool_get(&c.requests, h)
-	if r == nil || r.job == nil { return }
+	if r == nil || r.job == nil do return
 	m := max_body > 0 ?max_body: c.settings.max_body
 	r.job.max_body.store(m, .Release)
 	if r.rid != 0 { wn_net_set_max_body(c.rs, r.rid, u64(max(m, 0))) }
@@ -529,7 +528,7 @@ heap :: proc() -> Allocator { return base.process_allocator() }
 host_is_this_machine :: proc(host: string) -> bool {
 	h := base.ascii_lower(strings.trim_suffix(strings.trim(host, "[]"), "."))
 	if h == "localhost" || strings.has_suffix(h, ".localhost") || h == "::1" { return true }
-	if !strings.has_prefix(h, "127.") { return false }
+	if !strings.has_prefix(h, "127.") do return false
 	dots := 0
 
 	for ch in h {
@@ -586,7 +585,7 @@ prepare :: proc(c: ^Client, h: base.Handle, d: Request_Desc) -> (job: ^Job, key:
 // Opens the connection and sends the request. On failure the caller still owns the job through `r`.
 @(private)
 begin :: proc(c: ^Client, h: base.Handle, r: ^Request) -> u32 {
-	if c.rs != nil { return rust_begin(c, h, r) }
+	if c.rs != nil do return rust_begin(c, h, r)
 	return winhttp_begin(c, r)
 }
 
@@ -612,8 +611,7 @@ free_event :: proc(ev: ^Event) {
 // Removes the request and closes its handles. The only place that closes them.
 @(private)
 release :: proc(c: ^Client, h: base.Handle) -> bool {
-	r, ok := base.pool_remove(&c.requests, h)
-	if !ok { return false }
+	r := base.pool_remove(&c.requests, h) or_return
 	if r.rid != 0 {
 		wn_net_cancel(c.rs, r.rid) // the library keeps nothing of the job: it is ours to free
 		free_job(r.job)
@@ -658,8 +656,8 @@ push_event :: proc(c: ^Client, ev: Event) {
 	sync.mutex_lock(&c.mu)
 	if c.shutting_down { // client_destroy freed (or is freeing) the queue: a late completion is dropped
 		sync.mutex_unlock(&c.mu)
-		ev := ev
-		free_event(&ev)
+		discarded := ev
+		free_event(&discarded)
 		return
 	}
 	collections.append(&c.events, ev)
@@ -710,7 +708,7 @@ handle_event :: proc(c: ^Client, ev: ^Event) {
 		return
 	}
 	req := ev.req
-	fifo_push(&r.delayed, Delayed {ev = ev^, due = due})
+	fifo_push(&r.delayed, Delayed {ev = ev^, .due})
 	ev^ = {} // the delayed list owns what it holds
 	if !r.consumer_paused { throttle_timer(c, req, r, fifo_front(&r.delayed).due - now) }
 }
@@ -718,7 +716,7 @@ handle_event :: proc(c: ^Client, ev: ^Event) {
 @(private)
 process_event :: proc(c: ^Client, ev: ^Event) {
 	r := base.pool_get(&c.requests, ev.req)
-	if r == nil { return }
+	if r == nil do return
 	if ev.kind == .Headers && content_encoding_is_zstd(ev.headers) {
 		r.zstd_body = true
 		r.zstd_raw  = collections.array_make(byte, 0, heap())
@@ -786,7 +784,7 @@ process_event :: proc(c: ^Client, ev: ^Event) {
 			if len(decoded) > 0 {
 				data_ev := Event {kind = .Data, req = ev.req, data = decoded}
 				deliver(r, &data_ev)
-				if base.pool_get(&c.requests, ev.req) == nil { return }
+				if base.pool_get(&c.requests, ev.req) == nil do return
 			}
 			ev.status = r.status
 			deliver(r, ev)
@@ -814,41 +812,9 @@ deliver :: proc(r: ^Request, ev: ^Event) {
 // WinHTTP threads
 
 @(private)
-push_from_job :: proc(job: ^Job, ev: Event) {
-	ev    := ev
-	ev.req = job.req
-	ev.job = job
-	push_event(job.client, ev)
-}
-
-@(private)
-fail :: proc(job: ^Job, code: u32) {
-	if job.terminal { return }
-	job.terminal = true
-	push_from_job(job, Event {kind = .Failed, error = code, secure_flags = job.secure_flags})
-}
-
-@(private)
-finish :: proc(job: ^Job) {
-	if job.terminal { return }
-	job.terminal   = true
-	job.marks.done = tick_ns()
-	push_from_job(job, Event {kind = .Done, timing = timing_of(&job.marks)})
-}
-
-@(private)
 tick_ns :: proc() -> i64 { return i64(time.monotonic_now()) }
 
 // The marks as milliseconds from the moment the request was made (-1: that step did not happen).
-@(private)
-timing_of :: proc(m: ^Marks) -> Timing {
-	at :: proc(m: ^Marks, v: i64) -> f32 { return v == 0 || v < m.created ? - 1: f32(f64(v - m.created) / 1e6) }
-	return Timing {
-		started = at(m, m.started), dns_start = at(m, m.dns_start), dns_end = at(m, m.dns_end), connect_start = at(m, m.connect_start),
-		connect_end = at(m, m.connect_end), sending = at(m, m.sending), sent = at(m, m.sent), response = at(m, m.response), done = at(m, m.done),
-	}
-}
-
 ////////////////////////////////
 // Diagnostics
 

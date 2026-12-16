@@ -11,7 +11,6 @@ fmt :: #import "std:format"
 win :: #import "std:sys/windows"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 user32 :: #foreign "system:User32.lib"
 @(default_calling_convention = "system", private = "file")
@@ -20,7 +19,7 @@ user32 :: #foreign "system:User32.lib"
 	GetCursor :: proc() -> win.HCURSOR ---
 }
 
-@(private = "file") REAL_SIZE :: [2]int {1000, 700}
+@(private = "file") REAL_SIZE :: [1000, 700]
 @(private = "file") OTHER_MONITOR :: 1.5 // relative to where the window is
 @(private = "file") ALSO_ABOVE :: 1.25 // ... relative to that: both are above the page's threshold
 @(private = "file") THRESHOLD_FROM_BASE :: 1.25 // the page's threshold, relative to where the window is
@@ -127,7 +126,7 @@ real_window_drop_on_the_topmost :: proc(t: ^testing.T) {
 		e2e.run_command(s, "window.new")
 
 		outer: for w in e2e.windows(s) {
-			for k in known { if k == w.id { continue outer } }
+			for k in known { if k == w.id do continue outer }
 
 			return w.id
 		}
@@ -235,7 +234,7 @@ real_window_gives_the_system_its_cursor :: proc(t: ^testing.T) {
 
 	bitmap_size :: proc(c: win.HCURSOR) -> (size, hot: [2]int) {
 		ii: win.ICONINFO
-		if !GetIconInfo(win.HICON(c), &ii) { return }
+		if !GetIconInfo(win.HICON(c), &ii) do return
 		defer { if ii.hbmMask != nil { win.DeleteObject(win.HGDIOBJ(ii.hbmMask)) }; if ii.hbmColor != nil { win.DeleteObject(win.HGDIOBJ(ii.hbmColor)) } }
 		bm: win.BITMAP
 		win.GetObjectW(win.HANDLE(ii.hbmColor != nil ?ii.hbmColor: ii.hbmMask), size_of(bm), &bm)

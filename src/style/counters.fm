@@ -1,13 +1,11 @@
 #module style
 
-#import "base:runtime"
 #import "std:text/strconv"
 #import "std:strings"
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // CSS counters (CSS Lists 3 §4) and quotes (CSS Generated Content 3), resolved while a full style pass walks the document
 // in tree order, so that `content.items` and `marker_text` are text ready to display. Counter styles are the predefined
@@ -38,7 +36,7 @@ counter_state_make :: proc(max_listed: int) -> Counter_State {
 
 @(private)
 innermost :: proc(st: ^Counter_State, name: string) -> int {
-	for i := st.stack.count - 1; i >= 0; i -= 1 { if st.stack.data[i].name == name { return i } }
+	for i := st.stack.count - 1; i >= 0; i -= 1 { if st.stack.data[i].name == name do return i }
 
 	return -1
 }
@@ -50,14 +48,13 @@ instantiate :: proc(st: ^Counter_State, name: string, value: i64, scope: base.Ha
 		st.stack.data[k].value, st.stack.data[k].reversed = value, reversed
 		return k
 	}
-	collections.array_append(&st.stack, Counter_Instance {name = name, value = value, scope = scope, reversed = reversed})
+	collections.array_append(&st.stack, Counter_Instance {.name, .value, .scope, .reversed})
 	return st.stack.count - 1
 }
 
 @(private)
 attr_int :: proc(n: ^dom.Node, name: string) -> (i64, bool) {
-	v, ok := attr(n, name)
-	if !ok { return 0, false }
+	v       := attr(n, name) or_return
 	x, good := strconv.parse_i64(strings.trim_space(v))
 	return x, good
 }
@@ -73,7 +70,7 @@ owned_list_items :: proc(doc: ^dom.Document, ol: base.Handle) -> i64 {
 	for stack.count > 0 {
 		h  := (collections.array_pop(&stack) or_else {})
 		nd := dom.get(doc, h)
-		if nd == nil || nd.kind != .Element { continue }
+		if nd == nil || nd.kind != .Element do continue
 		switch nd.name {
 		case "li": n += 1; continue
 		case "ol", "ul", "menu", "dir": continue
@@ -87,7 +84,7 @@ owned_list_items :: proc(doc: ^dom.Document, ol: base.Handle) -> i64 {
 
 @(private)
 mentions :: proc(ops: []Counter_Op, name: string) -> bool {
-	for op in ops { if op.name == name { return true } }
+	for op in ops { if op.name == name do return true }
 
 	return false
 }
@@ -207,12 +204,12 @@ resolve_static :: proc(doc: ^dom.Document, h: base.Handle, c: ^Computed, alloc: 
 // `owner` carries the quotes property and the language; `st` nil: counters read as 0 and quotes do not nest.
 @(private)
 resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, ct: ^Content, owner: ^Computed, alloc: Allocator) {
-	if ct.kind != .Items || len(ct.parts) == 0 { return }
+	if ct.kind != .Items || len(ct.parts) == 0 do return
 	tmp   := context.temp_allocator // (kept only when they differ from what the record has: set_items)
 	items := collections.array_make(Content_Item, 0, tmp)
 	sb    := strings.builder_make(0, tmp)
 	flush :: proc(sb: ^strings.Builder, items: ^collections.Array(Content_Item), alloc: Allocator) {
-		if strings.builder_len(sb) == 0 { return }
+		if strings.builder_len(sb) == 0 do return
 		collections.array_append(items, Content_Item {kind = .Text, text = (strings.clone(strings.to_string(sb), alloc) or_else "")})
 		strings.clear(sb)
 	}
@@ -244,7 +241,7 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 			first := true
 
 			for inst in collections.array_to_slice(&st.stack) {
-				if inst.name != p.text { continue }
+				if inst.name != p.text do continue
 				if skip > 0 { skip -= 1; continue }
 				if !first { strings.builder_write_string(&sb, p.sep) }
 				first = false
@@ -282,7 +279,7 @@ set_marker :: proc(c: ^Computed, m: string, alloc: Allocator) { if c.marker_text
 
 @(private)
 set_items :: proc(ct: ^Content, items: []Content_Item, alloc: Allocator) {
-	if content_items_equal(ct.items, items) { return }
+	if content_items_equal(ct.items, items) do return
 	ct.items = clone_items(items, alloc)
 }
 
@@ -297,9 +294,9 @@ clone_items :: proc(x: []Content_Item, alloc: Allocator) -> []Content_Item {
 
 @(private)
 content_items_equal :: proc(a, b: []Content_Item) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for i in 0..<len(a) { if a[i].kind != b[i].kind || a[i].text != b[i].text { return false } }
+	for i in 0..<len(a) { if a[i].kind != b[i].kind || a[i].text != b[i].text do return false }
 
 	return true
 }
@@ -336,7 +333,7 @@ quote_pairs :: proc(doc: ^dom.Document, h: base.Handle, q: Quotes) -> [][2]strin
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(doc, cur)
-		if n == nil || n.kind != .Element { break }
+		if n == nil || n.kind != .Element do break
 		if v, ok := attr(n, "lang"); ok { lang = base.ascii_lower(strings.trim_space(v)); break }
 		cur = n.parent
 	}
@@ -356,32 +353,32 @@ quote_pairs :: proc(doc: ^dom.Document, h: base.Handle, q: Quotes) -> [][2]strin
 ////////////////////////////////
 // Counter styles
 
-@(private) DIGITS_ARABIC_INDIC := [10]string {"\u0660", "\u0661", "\u0662", "\u0663", "\u0664", "\u0665", "\u0666", "\u0667", "\u0668", "\u0669"}
-@(private) DIGITS_PERSIAN := [10]string {"\u06f0", "\u06f1", "\u06f2", "\u06f3", "\u06f4", "\u06f5", "\u06f6", "\u06f7", "\u06f8", "\u06f9"}
-@(private) DIGITS_DEVANAGARI := [10]string {"\u0966", "\u0967", "\u0968", "\u0969", "\u096a", "\u096b", "\u096c", "\u096d", "\u096e", "\u096f"}
-@(private) DIGITS_BENGALI := [10]string {"\u09e6", "\u09e7", "\u09e8", "\u09e9", "\u09ea", "\u09eb", "\u09ec", "\u09ed", "\u09ee", "\u09ef"}
-@(private) DIGITS_GURMUKHI := [10]string {"\u0a66", "\u0a67", "\u0a68", "\u0a69", "\u0a6a", "\u0a6b", "\u0a6c", "\u0a6d", "\u0a6e", "\u0a6f"}
-@(private) DIGITS_GUJARATI := [10]string {"\u0ae6", "\u0ae7", "\u0ae8", "\u0ae9", "\u0aea", "\u0aeb", "\u0aec", "\u0aed", "\u0aee", "\u0aef"}
-@(private) DIGITS_ORIYA := [10]string {"\u0b66", "\u0b67", "\u0b68", "\u0b69", "\u0b6a", "\u0b6b", "\u0b6c", "\u0b6d", "\u0b6e", "\u0b6f"}
-@(private) DIGITS_TAMIL := [10]string {"\u0be6", "\u0be7", "\u0be8", "\u0be9", "\u0bea", "\u0beb", "\u0bec", "\u0bed", "\u0bee", "\u0bef"}
-@(private) DIGITS_TELUGU := [10]string {"\u0c66", "\u0c67", "\u0c68", "\u0c69", "\u0c6a", "\u0c6b", "\u0c6c", "\u0c6d", "\u0c6e", "\u0c6f"}
-@(private) DIGITS_KANNADA := [10]string {"\u0ce6", "\u0ce7", "\u0ce8", "\u0ce9", "\u0cea", "\u0ceb", "\u0cec", "\u0ced", "\u0cee", "\u0cef"}
-@(private) DIGITS_MALAYALAM := [10]string {"\u0d66", "\u0d67", "\u0d68", "\u0d69", "\u0d6a", "\u0d6b", "\u0d6c", "\u0d6d", "\u0d6e", "\u0d6f"}
-@(private) DIGITS_THAI := [10]string {"\u0e50", "\u0e51", "\u0e52", "\u0e53", "\u0e54", "\u0e55", "\u0e56", "\u0e57", "\u0e58", "\u0e59"}
-@(private) DIGITS_LAO := [10]string {"\u0ed0", "\u0ed1", "\u0ed2", "\u0ed3", "\u0ed4", "\u0ed5", "\u0ed6", "\u0ed7", "\u0ed8", "\u0ed9"}
-@(private) DIGITS_MYANMAR := [10]string {"\u1040", "\u1041", "\u1042", "\u1043", "\u1044", "\u1045", "\u1046", "\u1047", "\u1048", "\u1049"}
-@(private) DIGITS_KHMER := [10]string {"\u17e0", "\u17e1", "\u17e2", "\u17e3", "\u17e4", "\u17e5", "\u17e6", "\u17e7", "\u17e8", "\u17e9"}
-@(private) DIGITS_TIBETAN := [10]string {"\u0f20", "\u0f21", "\u0f22", "\u0f23", "\u0f24", "\u0f25", "\u0f26", "\u0f27", "\u0f28", "\u0f29"}
-@(private) DIGITS_MONGOLIAN := [10]string {"\u1810", "\u1811", "\u1812", "\u1813", "\u1814", "\u1815", "\u1816", "\u1817", "\u1818", "\u1819"}
-@(private) DIGITS_CJK := [10]string {"\u3007", "\u4e00", "\u4e8c", "\u4e09", "\u56db", "\u4e94", "\u516d", "\u4e03", "\u516b", "\u4e5d"}
+@(private) DIGITS_ARABIC_INDIC := ["\u0660", "\u0661", "\u0662", "\u0663", "\u0664", "\u0665", "\u0666", "\u0667", "\u0668", "\u0669"]
+@(private) DIGITS_PERSIAN := ["\u06f0", "\u06f1", "\u06f2", "\u06f3", "\u06f4", "\u06f5", "\u06f6", "\u06f7", "\u06f8", "\u06f9"]
+@(private) DIGITS_DEVANAGARI := ["\u0966", "\u0967", "\u0968", "\u0969", "\u096a", "\u096b", "\u096c", "\u096d", "\u096e", "\u096f"]
+@(private) DIGITS_BENGALI := ["\u09e6", "\u09e7", "\u09e8", "\u09e9", "\u09ea", "\u09eb", "\u09ec", "\u09ed", "\u09ee", "\u09ef"]
+@(private) DIGITS_GURMUKHI := ["\u0a66", "\u0a67", "\u0a68", "\u0a69", "\u0a6a", "\u0a6b", "\u0a6c", "\u0a6d", "\u0a6e", "\u0a6f"]
+@(private) DIGITS_GUJARATI := ["\u0ae6", "\u0ae7", "\u0ae8", "\u0ae9", "\u0aea", "\u0aeb", "\u0aec", "\u0aed", "\u0aee", "\u0aef"]
+@(private) DIGITS_ORIYA := ["\u0b66", "\u0b67", "\u0b68", "\u0b69", "\u0b6a", "\u0b6b", "\u0b6c", "\u0b6d", "\u0b6e", "\u0b6f"]
+@(private) DIGITS_TAMIL := ["\u0be6", "\u0be7", "\u0be8", "\u0be9", "\u0bea", "\u0beb", "\u0bec", "\u0bed", "\u0bee", "\u0bef"]
+@(private) DIGITS_TELUGU := ["\u0c66", "\u0c67", "\u0c68", "\u0c69", "\u0c6a", "\u0c6b", "\u0c6c", "\u0c6d", "\u0c6e", "\u0c6f"]
+@(private) DIGITS_KANNADA := ["\u0ce6", "\u0ce7", "\u0ce8", "\u0ce9", "\u0cea", "\u0ceb", "\u0cec", "\u0ced", "\u0cee", "\u0cef"]
+@(private) DIGITS_MALAYALAM := ["\u0d66", "\u0d67", "\u0d68", "\u0d69", "\u0d6a", "\u0d6b", "\u0d6c", "\u0d6d", "\u0d6e", "\u0d6f"]
+@(private) DIGITS_THAI := ["\u0e50", "\u0e51", "\u0e52", "\u0e53", "\u0e54", "\u0e55", "\u0e56", "\u0e57", "\u0e58", "\u0e59"]
+@(private) DIGITS_LAO := ["\u0ed0", "\u0ed1", "\u0ed2", "\u0ed3", "\u0ed4", "\u0ed5", "\u0ed6", "\u0ed7", "\u0ed8", "\u0ed9"]
+@(private) DIGITS_MYANMAR := ["\u1040", "\u1041", "\u1042", "\u1043", "\u1044", "\u1045", "\u1046", "\u1047", "\u1048", "\u1049"]
+@(private) DIGITS_KHMER := ["\u17e0", "\u17e1", "\u17e2", "\u17e3", "\u17e4", "\u17e5", "\u17e6", "\u17e7", "\u17e8", "\u17e9"]
+@(private) DIGITS_TIBETAN := ["\u0f20", "\u0f21", "\u0f22", "\u0f23", "\u0f24", "\u0f25", "\u0f26", "\u0f27", "\u0f28", "\u0f29"]
+@(private) DIGITS_MONGOLIAN := ["\u1810", "\u1811", "\u1812", "\u1813", "\u1814", "\u1815", "\u1816", "\u1817", "\u1818", "\u1819"]
+@(private) DIGITS_CJK := ["\u3007", "\u4e00", "\u4e8c", "\u4e09", "\u56db", "\u4e94", "\u516d", "\u4e03", "\u516b", "\u4e5d"]
 
-@(private) ALPHA_GREEK := [24]string {"α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω"}
-@(private) ALPHA_HIRAGANA := [48]string {"あ", "い", "う", "え", "お", "か", "き", "く", "け", "こ", "さ", "し", "す", "せ", "そ", "た", "ち", "つ", "て", "と", "な", "に", "ぬ", "ね", "の", "は", "ひ", "ふ", "へ", "ほ", "ま", "み", "む", "め", "も", "や", "ゆ", "よ", "ら", "り", "る", "れ", "ろ", "わ", "ゐ", "ゑ", "を", "ん"}
-@(private) ALPHA_KATAKANA := [48]string {"ア", "イ", "ウ", "エ", "オ", "カ", "キ", "ク", "ケ", "コ", "サ", "シ", "ス", "セ", "ソ", "タ", "チ", "ツ", "テ", "ト", "ナ", "ニ", "ヌ", "ネ", "ノ", "ハ", "ヒ", "フ", "ヘ", "ホ", "マ", "ミ", "ム", "メ", "モ", "ヤ", "ユ", "ヨ", "ラ", "リ", "ル", "レ", "ロ", "ワ", "ヰ", "ヱ", "ヲ", "ン"}
-@(private) ALPHA_HIRAGANA_IROHA := [47]string {"い", "ろ", "は", "に", "ほ", "へ", "と", "ち", "り", "ぬ", "る", "を", "わ", "か", "よ", "た", "れ", "そ", "つ", "ね", "な", "ら", "む", "う", "ゐ", "の", "お", "く", "や", "ま", "け", "ふ", "こ", "え", "て", "あ", "さ", "き", "ゆ", "め", "み", "し", "ゑ", "ひ", "も", "せ", "す"}
-@(private) ALPHA_KATAKANA_IROHA := [47]string {"イ", "ロ", "ハ", "ニ", "ホ", "ヘ", "ト", "チ", "リ", "ヌ", "ル", "ヲ", "ワ", "カ", "ヨ", "タ", "レ", "ソ", "ツ", "ネ", "ナ", "ラ", "ム", "ウ", "ヰ", "ノ", "オ", "ク", "ヤ", "マ", "ケ", "フ", "コ", "エ", "テ", "ア", "サ", "キ", "ユ", "メ", "ミ", "シ", "ヱ", "ヒ", "モ", "セ", "ス"}
-@(private) ALPHA_EARTHLY := [12]string {"子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"}
-@(private) ALPHA_HEAVENLY := [10]string {"甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"}
+@(private) ALPHA_GREEK := ["α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω"]
+@(private) ALPHA_HIRAGANA := ["あ", "い", "う", "え", "お", "か", "き", "く", "け", "こ", "さ", "し", "す", "せ", "そ", "た", "ち", "つ", "て", "と", "な", "に", "ぬ", "ね", "の", "は", "ひ", "ふ", "へ", "ほ", "ま", "み", "む", "め", "も", "や", "ゆ", "よ", "ら", "り", "る", "れ", "ろ", "わ", "ゐ", "ゑ", "を", "ん"]
+@(private) ALPHA_KATAKANA := ["ア", "イ", "ウ", "エ", "オ", "カ", "キ", "ク", "ケ", "コ", "サ", "シ", "ス", "セ", "ソ", "タ", "チ", "ツ", "テ", "ト", "ナ", "ニ", "ヌ", "ネ", "ノ", "ハ", "ヒ", "フ", "ヘ", "ホ", "マ", "ミ", "ム", "メ", "モ", "ヤ", "ユ", "ヨ", "ラ", "リ", "ル", "レ", "ロ", "ワ", "ヰ", "ヱ", "ヲ", "ン"]
+@(private) ALPHA_HIRAGANA_IROHA := ["い", "ろ", "は", "に", "ほ", "へ", "と", "ち", "り", "ぬ", "る", "を", "わ", "か", "よ", "た", "れ", "そ", "つ", "ね", "な", "ら", "む", "う", "ゐ", "の", "お", "く", "や", "ま", "け", "ふ", "こ", "え", "て", "あ", "さ", "き", "ゆ", "め", "み", "し", "ゑ", "ひ", "も", "せ", "す"]
+@(private) ALPHA_KATAKANA_IROHA := ["イ", "ロ", "ハ", "ニ", "ホ", "ヘ", "ト", "チ", "リ", "ヌ", "ル", "ヲ", "ワ", "カ", "ヨ", "タ", "レ", "ソ", "ツ", "ネ", "ナ", "ラ", "ム", "ウ", "ヰ", "ノ", "オ", "ク", "ヤ", "マ", "ケ", "フ", "コ", "エ", "テ", "ア", "サ", "キ", "ユ", "メ", "ミ", "シ", "ヱ", "ヒ", "モ", "セ", "ス"]
+@(private) ALPHA_EARTHLY := ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"]
+@(private) ALPHA_HEAVENLY := ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"]
 
 @(private)
 Additive :: struct { weight: i64, sym: string }
@@ -428,7 +425,7 @@ numeric :: proc(sb: ^strings.Builder, v: i64, digits: []string) {
 
 @(private)
 alphabetic :: proc(sb: ^strings.Builder, v: i64, symbols: []string) -> bool {
-	if v < 1 { return false }
+	if v < 1 do return false
 	parts := collections.array_make(string, 0, context.temp_allocator)
 	x     := v
 	n     := i64(len(symbols))
@@ -446,7 +443,7 @@ alphabetic :: proc(sb: ^strings.Builder, v: i64, symbols: []string) -> bool {
 
 @(private)
 additive :: proc(sb: ^strings.Builder, v: i64, table: []Additive, hi: i64) -> bool {
-	if v < 1 || v > hi { return false }
+	if v < 1 || v > hi do return false
 	x := v
 
 	for t in table {
@@ -459,11 +456,11 @@ additive :: proc(sb: ^strings.Builder, v: i64, table: []Additive, hi: i64) -> bo
 // Chinese and Japanese informal numbering, 1..9999 (CSS Counter Styles 3 §7.1.2), else cjk-decimal.
 @(private)
 cjk_informal :: proc(sb: ^strings.Builder, v: i64, style: Counter_Style) -> bool {
-	if v < 0 || v > 9999 { return false }
+	if v < 0 || v > 9999 do return false
 	japanese := style == .Japanese_Informal
 	zero     := japanese ?"〇": "零"
 	if v == 0 { strings.builder_write_string(sb, zero); return true }
-	units := [4]string {"", "十", "百", "千"}
+	units := ["", "十", "百", "千"]
 	d     := [4]i64 {v % 10, v / 10 % 10, v / 100 % 10, v / 1000 % 10}
 	top   := 3
 
@@ -494,20 +491,20 @@ format_counter :: proc(v: i64, s: List_Marker_Style, allocator: Allocator = cont
 	case .Square: strings.builder_write_string(&sb, "\u25aa")
 	case .Disclosure_Open: strings.builder_write_string(&sb, "\u25be")
 	case .Disclosure_Closed: strings.builder_write_string(&sb, "\u25b8")
-	case .Decimal: strings.builder_write_i64(&sb, i64(i64(v)))
+	case .Decimal: strings.builder_write_i64(&sb, v)
 	case .Decimal_Leading_Zero:
 		if v < 0 { strings.builder_write_byte(&sb, '-') }
 		x := v < 0 ? - v: v
 		if x < 10 { strings.builder_write_byte(&sb, '0') }
-		strings.builder_write_i64(&sb, i64(i64(x)))
-	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER[:], 3999) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER[:], 3999) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER[:], 9999) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER[:], 9999) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Georgian: if !additive(&sb, v, GEORGIAN[:], 19999) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Hebrew: if !additive(&sb, v, HEBREW[:], 10999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+		strings.builder_write_i64(&sb, x)
+	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER, 3999) { strings.builder_write_i64(&sb, v) }
+	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER, 3999) { strings.builder_write_i64(&sb, v) }
+	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER, 9999) { strings.builder_write_i64(&sb, v) }
+	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER, 9999) { strings.builder_write_i64(&sb, v) }
+	case .Georgian: if !additive(&sb, v, GEORGIAN, 19999) { strings.builder_write_i64(&sb, v) }
+	case .Hebrew: if !additive(&sb, v, HEBREW, 10999) { strings.builder_write_i64(&sb, v) }
 	case .Lower_Alpha, .Upper_Alpha:
-		if v < 1 { strings.builder_write_i64(&sb, i64(i64(v))); break }
+		if v < 1 { strings.builder_write_i64(&sb, v); break }
 		letters := collections.array_make(u8, 0, context.temp_allocator)
 		x       := v
 		base_ch := u8(s.style == .Lower_Alpha ?'a': 'A')
@@ -515,33 +512,33 @@ format_counter :: proc(v: i64, s: List_Marker_Style, allocator: Allocator = cont
 		for x > 0 { x -= 1; collections.array_append(&letters, base_ch + u8(x % 26)); x /= 26 }
 
 		for i := letters.count - 1; i >= 0; i -= 1 { strings.builder_write_byte(&sb, letters.data[i]) }
-	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK[:]) { strings.builder_write_i64(&sb, i64(i64(v))) }
-	case .Hiragana: if !alphabetic(&sb, v, ALPHA_HIRAGANA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Katakana: if !alphabetic(&sb, v, ALPHA_KATAKANA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Hiragana_Iroha: if !alphabetic(&sb, v, ALPHA_HIRAGANA_IROHA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Katakana_Iroha: if !alphabetic(&sb, v, ALPHA_KATAKANA_IROHA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Cjk_Earthly_Branch: if !alphabetic(&sb, v, ALPHA_EARTHLY[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Cjk_Heavenly_Stem: if !alphabetic(&sb, v, ALPHA_HEAVENLY[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
+	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK) { strings.builder_write_i64(&sb, v) }
+	case .Hiragana: if !alphabetic(&sb, v, ALPHA_HIRAGANA) { numeric(&sb, v, DIGITS_CJK) }
+	case .Katakana: if !alphabetic(&sb, v, ALPHA_KATAKANA) { numeric(&sb, v, DIGITS_CJK) }
+	case .Hiragana_Iroha: if !alphabetic(&sb, v, ALPHA_HIRAGANA_IROHA) { numeric(&sb, v, DIGITS_CJK) }
+	case .Katakana_Iroha: if !alphabetic(&sb, v, ALPHA_KATAKANA_IROHA) { numeric(&sb, v, DIGITS_CJK) }
+	case .Cjk_Earthly_Branch: if !alphabetic(&sb, v, ALPHA_EARTHLY) { numeric(&sb, v, DIGITS_CJK) }
+	case .Cjk_Heavenly_Stem: if !alphabetic(&sb, v, ALPHA_HEAVENLY) { numeric(&sb, v, DIGITS_CJK) }
 	case .Japanese_Informal, .Simp_Chinese_Informal, .Trad_Chinese_Informal:
-		if !cjk_informal(&sb, v, s.style) { numeric(&sb, v, DIGITS_CJK[:]) }
-	case .Cjk_Decimal: numeric(&sb, v, DIGITS_CJK[:])
-	case .Arabic_Indic: numeric(&sb, v, DIGITS_ARABIC_INDIC[:])
-	case .Persian: numeric(&sb, v, DIGITS_PERSIAN[:])
-	case .Devanagari: numeric(&sb, v, DIGITS_DEVANAGARI[:])
-	case .Bengali: numeric(&sb, v, DIGITS_BENGALI[:])
-	case .Gurmukhi: numeric(&sb, v, DIGITS_GURMUKHI[:])
-	case .Gujarati: numeric(&sb, v, DIGITS_GUJARATI[:])
-	case .Oriya: numeric(&sb, v, DIGITS_ORIYA[:])
-	case .Tamil: numeric(&sb, v, DIGITS_TAMIL[:])
-	case .Telugu: numeric(&sb, v, DIGITS_TELUGU[:])
-	case .Kannada: numeric(&sb, v, DIGITS_KANNADA[:])
-	case .Malayalam: numeric(&sb, v, DIGITS_MALAYALAM[:])
-	case .Thai: numeric(&sb, v, DIGITS_THAI[:])
-	case .Lao: numeric(&sb, v, DIGITS_LAO[:])
-	case .Myanmar: numeric(&sb, v, DIGITS_MYANMAR[:])
-	case .Khmer: numeric(&sb, v, DIGITS_KHMER[:])
-	case .Tibetan: numeric(&sb, v, DIGITS_TIBETAN[:])
-	case .Mongolian: numeric(&sb, v, DIGITS_MONGOLIAN[:])
+		if !cjk_informal(&sb, v, s.style) { numeric(&sb, v, DIGITS_CJK) }
+	case .Cjk_Decimal: numeric(&sb, v, DIGITS_CJK)
+	case .Arabic_Indic: numeric(&sb, v, DIGITS_ARABIC_INDIC)
+	case .Persian: numeric(&sb, v, DIGITS_PERSIAN)
+	case .Devanagari: numeric(&sb, v, DIGITS_DEVANAGARI)
+	case .Bengali: numeric(&sb, v, DIGITS_BENGALI)
+	case .Gurmukhi: numeric(&sb, v, DIGITS_GURMUKHI)
+	case .Gujarati: numeric(&sb, v, DIGITS_GUJARATI)
+	case .Oriya: numeric(&sb, v, DIGITS_ORIYA)
+	case .Tamil: numeric(&sb, v, DIGITS_TAMIL)
+	case .Telugu: numeric(&sb, v, DIGITS_TELUGU)
+	case .Kannada: numeric(&sb, v, DIGITS_KANNADA)
+	case .Malayalam: numeric(&sb, v, DIGITS_MALAYALAM)
+	case .Thai: numeric(&sb, v, DIGITS_THAI)
+	case .Lao: numeric(&sb, v, DIGITS_LAO)
+	case .Myanmar: numeric(&sb, v, DIGITS_MYANMAR)
+	case .Khmer: numeric(&sb, v, DIGITS_KHMER)
+	case .Tibetan: numeric(&sb, v, DIGITS_TIBETAN)
+	case .Mongolian: numeric(&sb, v, DIGITS_MONGOLIAN)
 	}
 	return strings.to_string(&sb)
 }
@@ -571,7 +568,7 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 	if used {
 		// (a style thread cannot look at the following siblings' styles, which other threads write: the counters are resolved again)
 		if (old.display == .None) != (c.display == .None) && (in_task || subtree_feeds_counters(s, doc, h, old, c)) { return false }
-		if (old.display == .List_Item) != (c.display == .List_Item) { return false }
+		if (old.display == .List_Item) != (c.display == .List_Item) do return false
 		if !deep_equal(&old.counter_reset, &c.counter_reset, type_info(typeid_of([]Counter_Op))) ||
 		!deep_equal(&old.counter_increment, &c.counter_increment, type_info(typeid_of([]Counter_Op))) ||
 		!deep_equal(&old.counter_set, &c.counter_set, type_info(typeid_of([]Counter_Op))) {
@@ -591,7 +588,7 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 
 	for pr in pairs {
 		o, n := pr[0], pr[1]
-		if n == nil { continue }
+		if n == nil do continue
 		if o == nil {
 			if content_needs_state(n.content.parts) || len(n.counter_reset) + len(n.counter_increment) + len(n.counter_set) > 0 { return false }
 			resolve_content(nil, doc, h, &n.content, n, alloc)
@@ -602,7 +599,7 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 			!deep_equal(&o.counter_set, &n.counter_set, type_info(typeid_of([]Counter_Op)))) {
 			return false
 		}
-		if !carry_content(doc, h, &o.content, &n.content, o, n, alloc) { return false }
+		if !carry_content(doc, h, &o.content, &n.content, o, n, alloc) do return false
 	}
 
 	// a pseudo-element that disappears takes its counter operations and quotes with it
@@ -616,7 +613,7 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 
 @(private)
 carry_content :: proc(doc: ^dom.Document, h: base.Handle, old, ct: ^Content, old_owner, owner: ^Computed, alloc: Allocator) -> bool {
-	if ct.kind != .Items { return true }
+	if ct.kind != .Items do return true
 	if !content_needs_state(ct.parts) { resolve_content(nil, doc, h, ct, owner, alloc); return true }
 	if old.kind != .Items || !deep_equal(&old.parts, &ct.parts, type_info(typeid_of([]Content_Part))) { return false }
 	if !deep_equal(&old_owner.quotes, &owner.quotes, type_info(typeid_of(Quotes))) { return false }
@@ -627,7 +624,7 @@ carry_content :: proc(doc: ^dom.Document, h: base.Handle, old, ct: ^Content, old
 @(private)
 box_feeds_counters :: proc(c: ^Computed) -> bool {
 	if c.display == .List_Item || len(c.counter_reset) + len(c.counter_increment) + len(c.counter_set) > 0 { return true }
-	if content_needs_state(c.content.parts) { return true }
+	if content_needs_state(c.content.parts) do return true
 
 	for pc in ([2]^Computed { c.before, c.after }) {
 		if pc != nil && (content_needs_state(pc.content.parts) || len(pc.counter_reset) + len(pc.counter_increment) + len(pc.counter_set) > 0) { return true }
@@ -650,23 +647,23 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 	for op in old.counter_reset { collections.map_set(&contained, op.name, true) }
 
 	escapes :: proc(x: ^Computed, contained: collections.Map(string, bool), root: bool) -> bool {
-		if displays_counters(x) { return true }
+		if displays_counters(x) do return true
 
-		for op in x.counter_increment { if !collections.map_has(&contained, op.name) { return true } }
+		for op in x.counter_increment { if !collections.map_has(&contained, op.name) do return true }
 
-		for op in x.counter_set { if !collections.map_has(&contained, op.name) { return true } }
+		for op in x.counter_set { if !collections.map_has(&contained, op.name) do return true }
 
-		if !root { for op in x.counter_reset { if !collections.map_has(&contained, op.name) { return true } } }
+		if !root { for op in x.counter_reset { if !collections.map_has(&contained, op.name) do return true } }
 		if x.display == .List_Item && !collections.map_has(&contained, "list-item") { return true }
 
 		for pc in ([2]^Computed { x.before, x.after }) {
-			if pc == nil { continue }
+			if pc == nil do continue
 			if len(pc.counter_reset) + len(pc.counter_increment) + len(pc.counter_set) > 0 { return true }
 		}
 
 		return false
 	}
-	if escapes(old, contained, true) || escapes(c, contained, true) { return true }
+	if escapes(old, contained, true) || escapes(c, contained, true) do return true
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 
 	for ch := dom.get(doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -674,7 +671,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, x)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if cs := base_style_of(s, x); cs != nil && escapes(cs, contained, false) { return true }
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -698,11 +695,11 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 			}
 
 			if collections.map_has(&names, "list-item") && cs.display == .List_Item { return true }
-			if shows(cs.content.parts, names) { return true }
+			if shows(cs.content.parts, names) do return true
 
 			for pc in ([2]^Computed { cs.before, cs.after }) {
-				if pc == nil { continue }
-				if shows(pc.content.parts, names) { return true }
+				if pc == nil do continue
+				if shows(pc.content.parts, names) do return true
 
 				for _me1 in names.entries { if _me1.state != .Occupied do continue; name := _me1.key; if mentions(pc.counter_increment, name) || mentions(pc.counter_set, name) { return true } }
 			}
@@ -715,15 +712,15 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 
 		for sib := root.next; sib != base.NIL_HANDLE && names.count > 0; sib = dom.get(doc, sib).next {
 			sn := dom.get(doc, sib)
-			if sn == nil || sn.kind != .Element { continue }
+			if sn == nil || sn.kind != .Element do continue
 			cs := base_style_of(s, sib)
-			if cs == nil || cs.display == .None { continue }
+			if cs == nil || cs.display == .None do continue
 
 			// a sibling's own reset replaces the instance (same scope): it and what follows see that one
 			for op in cs.counter_reset { collections.map_remove(&names, op.name) }
 
-			if names.count == 0 { break }
-			if uses(cs, names) { return true }
+			if names.count == 0 do break
+			if uses(cs, names) do return true
 			collections.array_clear(&stack)
 
 			for ch := sn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -731,10 +728,10 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 			for stack.count > 0 {
 				x := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, x)
-				if n == nil || n.kind != .Element { continue }
+				if n == nil || n.kind != .Element do continue
 				xs := base_style_of(s, x)
-				if xs == nil || xs.display == .None { continue }
-				if uses(xs, names) { return true }
+				if xs == nil || xs.display == .None do continue
+				if uses(xs, names) do return true
 
 				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
@@ -757,10 +754,10 @@ counters_tally :: proc(p: ^Pass, c: ^Computed) {
 // The box shows a counter value or a quote (a numbered marker, counter() / quotes in its content or pseudo-elements).
 @(private)
 displays_counters :: proc(c: ^Computed) -> bool {
-	if c.display == .List_Item && marker_needs_counter(c.list_style) { return true }
-	if content_needs_state(c.content.parts) { return true }
+	if c.display == .List_Item && marker_needs_counter(c.list_style) do return true
+	if content_needs_state(c.content.parts) do return true
 
-	for pc in ([2]^Computed { c.before, c.after }) { if pc != nil && content_needs_state(pc.content.parts) { return true } }
+	for pc in ([2]^Computed { c.before, c.after }) { if pc != nil && content_needs_state(pc.content.parts) do return true }
 
 	return false
 }

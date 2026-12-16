@@ -9,7 +9,6 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // The shell's side of the support licence: Wren's product (src/license) in the toolkit's Licence page (prefs_page.Licence,
@@ -30,7 +29,7 @@ LICENSE_PREFS := [3]config.Def {
 		description = "The page the 'Support Wren' link of about:wren and the 'Buy a licence' button of the settings open."},
 }
 
-register_license_prefs :: proc(p: ^config.Prefs) { config.register(p, LICENSE_PREFS[:]) }
+register_license_prefs :: proc(p: ^config.Prefs) { config.register(p, LICENSE_PREFS) }
 
 License_Settings :: struct {
 	path:        string, // owned
@@ -72,8 +71,8 @@ license_support_url :: proc(app: ^App) -> string {
 
 // The file the key is kept in; "" when it is kept in memory only.
 license_path :: proc(app: ^App) -> string {
-	if app.license_cfg.path != "" { return app.license_cfg.path }
-	if !app.cfg.persist_profile || app.profile_dir == "" { return "" }
+	if app.license_cfg.path != "" do return app.license_cfg.path
+	if !app.cfg.persist_profile || app.profile_dir == "" do return ""
 	return (strings.concatenate([]string {app.profile_dir, "/license", license.WREN.file_extension}, context.temp_allocator) or_else "")
 }
 
@@ -85,7 +84,7 @@ licence_start :: proc(app: ^App) {
 	prefs_page.licence_init(&app.licence, w.ui, {
 			store = {
 				product = license.WREN,
-				path = path, memory = path == "",
+				.path, memory = path == "",
 				public_key = app.license_cfg.public_key,
 				accept_dev = ACCEPT_DEV_LICENSE_KEY,
 				seed       = EMBEDDED_LICENSE,
@@ -103,7 +102,7 @@ licence_start :: proc(app: ^App) {
 // Once the windows' toolkit states are closed (app_free): nothing when licence_start did not run (a test's App without
 // a window).
 licence_stop :: proc(app: ^App) {
-	if app.licence.store == nil { return }
+	if app.licence.store == nil do return
 	pricing := app.licence.options.pricing_url
 	prefs_page.licence_end(&app.licence)
 	memory.free(pricing, base.process_allocator())
@@ -112,7 +111,7 @@ licence_stop :: proc(app: ^App) {
 // Retargets app.licence away from a window that is closing, before its ui.State and platform.Window are freed.
 // When closing the last window (heir == nil), clears both pointers.
 licence_retarget :: proc(app: ^App, closing, heir: ^Browser_Window) {
-	if closing == nil { return }
+	if closing == nil do return
 	if app.licence.state != nil && app.licence.state == closing.ui {
 		app.licence.state = heir != nil ?heir.ui: nil
 	}
@@ -125,10 +124,10 @@ licence_retarget :: proc(app: ^App, closing, heir: ^Browser_Window) {
 // builds it again. The page's answers come in a build (ui.task), so the frame looks after it.
 licence_frame :: proc(app: ^App) {
 	l := &app.licence
-	if l.read == app.licence_seen.read && l.busy == app.licence_seen.busy { return }
+	if l.read == app.licence_seen.read && l.busy == app.licence_seen.busy do return
 	answered        := (app.licence_seen.busy && !l.busy) || (!app.licence_seen.read && l.read)
 	app.licence_seen = {read = l.read, busy = l.busy}
-	if !answered { return }
+	if !answered do return
 
 	for t in tabs_all(app) {
 		if t.url == WREN_URL { show_wren_page(app, t, WREN_URL) }
@@ -147,7 +146,7 @@ Licence_Seen :: struct {
 // address here instead of loading the file.
 
 is_license_file_address :: proc(a: string) -> bool {
-	if !strings.has_prefix(a, "file:") { return false }
+	if !strings.has_prefix(a, "file:") do return false
 	end  := strings.index_any(a, "?#")
 	path := end >= 0 ?a[:end]: a
 	return base.ascii_has_suffix_fold(path, license.WREN.file_extension)

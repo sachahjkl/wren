@@ -12,7 +12,6 @@
 #import "wb:css"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // The indentation of the rules inside a block, a line each.
 @(private = "file")
@@ -136,7 +135,7 @@ write_rule_block :: proc(p: ^Page, sb: ^strings.Builder, rules: []^css.Rule) {
 write_inner_rules :: proc(p: ^Page, sb: ^strings.Builder, rules: []^css.Rule) {
 	for n in rules {
 		text := rule_css_text(p, n)
-		if text == "" && css.is_nested_declarations(n) { continue }
+		if text == "" && css.is_nested_declarations(n) do continue
 		write_inner_line(sb, text)
 	}
 }

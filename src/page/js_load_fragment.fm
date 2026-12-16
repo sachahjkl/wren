@@ -9,10 +9,9 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // DOM Range.createContextualFragment(markup) (HTML "fragment parsing algorithm steps" of the DOM Parsing spec).
-Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string) -> (u64, Api_Error) {
+api_host_range_create_contextual_fragment :: proc(c: ^Call, start: Api_Node, markup: string) -> (u64, Api_Error) {
 	p := c.page
 	d := p.doc
 	// the context element: the start node, the parent element of a Text or a Comment; a <body> without one or for
@@ -24,14 +23,13 @@ Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string
 		if pn := dom.get(d, start.data.parent); pn != nil && pn.kind == .Element { ctx = start.data.parent }
 	}
 	if n := dom.get(d, ctx); n != nil && n.ns == .HTML && n.name == "html" { ctx = base.NIL_HANDLE }
-	frag, err := parse_fragment_for(c, ctx, markup)
-	if err != .None { return 0, err }
+	frag     := parse_fragment_for(c, ctx, markup) or_return
 	unclosed := unclosed_script(d, frag, markup)
-	if p.worker != nil { return u64(frag), .None }
+	if p.worker != nil do return u64(frag), .None
 	s := scripts_of(p)
 
 	for cur := frag; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, frag) {
-		if !is_script_element(dom.get(d, cur)) { continue }
+		if !is_script_element(dom.get(d, cur)) do continue
 		if cur == unclosed { _mk_0 := (cur); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({ .Already_Started })); continue }
 		if f, ok := collections.map_get(&s.flags, cur); ok { collections.map_set(&s.flags, cur, f - { .Already_Started }) }
 	}
@@ -49,27 +47,27 @@ unclosed_script :: proc(d: ^dom.Document, frag: base.Handle, markup: string) -> 
 
 	for {
 		n := dom.get(d, last)
-		if n == nil || n.last_child == base.NIL_HANDLE { break }
+		if n == nil || n.last_child == base.NIL_HANDLE do break
 		last = n.last_child
 	}
 
 	n := dom.get(d, last)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 	script := last
 	if n.kind == .Text { script = n.parent }
-	if !is_script_element(dom.get(d, script)) { return base.NIL_HANDLE }
+	if !is_script_element(dom.get(d, script)) do return base.NIL_HANDLE
 	text := script_text(d, script)
 	src  := markup
 	if strings.contains_rune(src, '\r') {
 		src, _ = strings.replace_all(src, "\r\n", "\n", context.temp_allocator)
 		src, _ = strings.replace_all(src, "\r", "\n", context.temp_allocator)
 	}
-	if !strings.has_suffix(src, text) { return base.NIL_HANDLE }
+	if !strings.has_suffix(src, text) do return base.NIL_HANDLE
 	head := src[:len(src) - len(text)]
-	if !strings.has_suffix(head, ">") { return base.NIL_HANDLE }
+	if !strings.has_suffix(head, ">") do return base.NIL_HANDLE
 	lt := strings.last_index_byte(head, '<')
-	if lt < 0 || len(head) - lt < len("<script>") { return base.NIL_HANDLE }
-	if !base.ascii_equal_fold(head[lt:lt + 7], "<script") { return base.NIL_HANDLE }
+	if lt < 0 || len(head) - lt < len("<script>") do return base.NIL_HANDLE
+	if !base.ascii_equal_fold(head[lt:lt + 7], "<script") do return base.NIL_HANDLE
 	switch head[lt + 7] {
 	case '\t', '\n', '\f', '\r', ' ', '/', '>': return script
 	}
@@ -80,7 +78,7 @@ unclosed_script :: proc(d: ^dom.Document, frag: base.Handle, markup: string) -> 
 // each clone of a script is already started when its original is. Both trees have the same shape (dom.clone_node).
 scripts_cloned :: proc(p: ^Page, src, clone: base.Handle) {
 	s := p.scripts
-	if s == nil || s.flags.count == 0 { return }
+	if s == nil || s.flags.count == 0 do return
 	d    := p.doc
 	a, b := src, clone
 

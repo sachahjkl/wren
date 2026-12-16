@@ -10,14 +10,14 @@ Import_Attributes :: struct {
 	values: collections.Array(String_Value),
 }
 
-add_req_module_entry :: proc(s: ^Parse_State, m: ^Module_Def, module_name: Atom, attributes: ^Import_Attributes) -> int {
+add_req_module_entry :: proc(_: ^Parse_State, m: ^Module_Def, module_name: Atom, attributes: ^Import_Attributes) -> int {
 	for &rme, i in collections.to_slice(&m.req_module_entries) {
 		if rme.module_name == module_name && module_attributes_equal(rme.attributes, attributes) {
 			return i
 		}
 	}
 
-	collections.append(&m.req_module_entries, Req_Module_Entry {module_name = module_name, attributes = attributes})
+	collections.append(&m.req_module_entries, Req_Module_Entry {.module_name, .attributes})
 	return m.req_module_entries.count - 1
 }
 
@@ -26,7 +26,7 @@ add_req_module_entry :: proc(s: ^Parse_State, m: ^Module_Def, module_name: Atom,
 module_attributes_equal :: proc(a, b: ^Import_Attributes) -> bool {
 	la := a == nil ?0: a.keys.count
 	lb := b == nil ?0: b.keys.count
-	if la != lb { return false }
+	if la != lb do return false
 
 	for i in 0..<la {
 		found := false
@@ -38,17 +38,17 @@ module_attributes_equal :: proc(a, b: ^Import_Attributes) -> bool {
 			}
 		}
 
-		if !found { return false }
+		if !found do return false
 	}
 
 	return true
 }
 
 string_equal :: proc(a, b: String_Value) -> bool {
-	if string_len(a) != string_len(b) { return false }
+	if string_len(a) != string_len(b) do return false
 
 	for i in 0..<string_len(a) {
-		if string_at(a, i) != string_at(b, i) { return false }
+		if string_at(a, i) != string_at(b, i) do return false
 	}
 
 	return true
@@ -56,7 +56,7 @@ string_equal :: proc(a, b: String_Value) -> bool {
 
 find_export_entry :: proc(m: ^Module_Def, export_name: Atom) -> ^Export_Entry {
 	for &me in collections.to_slice(&m.export_entries) {
-		if me.export_name == export_name { return &me }
+		if me.export_name == export_name do return &me
 	}
 
 	return nil
@@ -67,7 +67,7 @@ add_export_entry :: proc(s: ^Parse_State, m: ^Module_Def, local_name, export_nam
 	if find_export_entry(m, export_name) != nil {
 		return js_parse_error(s, "duplicate exported name '", atom_text(s, export_name), "'")
 	}
-	collections.append(&m.export_entries, Export_Entry {local_name = local_name, export_name = export_name, export_type = export_type})
+	collections.append(&m.export_entries, Export_Entry {.local_name, .export_name, .export_type})
 	return false
 }
 
@@ -77,9 +77,9 @@ add_star_export_entry :: proc(m: ^Module_Def, req_module_idx: int) {
 
 js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) -> bool {
 	pattributes^ = nil
-	if s.token.val != TOK_WITH { return false }
-	if next_token(s) { return true }
-	if js_parse_expect(s, '{') { return true }
+	if s.token.val != TOK_WITH do return false
+	if next_token(s) do return true
+	if js_parse_expect(s, '{') do return true
 
 	for s.token.val != '}' {
 		key: Atom
@@ -91,8 +91,8 @@ js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) 
 			}
 			key = s.token.atom
 		}
-		if next_token(s) { return true }
-		if js_parse_expect(s, ':') { return true }
+		if next_token(s) do return true
+		if js_parse_expect(s, ':') do return true
 		if s.token.val != TOK_STRING {
 			return js_parse_error(s, "string expected")
 		}
@@ -110,9 +110,9 @@ js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) 
 
 		collections.append(&pattributes^.keys, key)
 		collections.append(&pattributes^.values, s.token.str)
-		if next_token(s) { return true }
+		if next_token(s) do return true
 		if s.token.val != '}' {
-			if js_parse_expect(s, ',') { return true }
+			if js_parse_expect(s, ',') do return true
 		}
 	}
 
@@ -124,15 +124,15 @@ js_parse_from_clause :: proc(s: ^Parse_State, m: ^Module_Def) -> int {
 		js_parse_error(s, "from clause expected")
 		return -1
 	}
-	if next_token(s) { return -1 }
+	if next_token(s) do return -1
 	if s.token.val != TOK_STRING {
 		js_parse_error(s, "string expected")
 		return -1
 	}
 	module_name := atom_from_string(s.atoms, s.token.str)
-	if next_token(s) { return -1 }
+	if next_token(s) do return -1
 	attributes: ^Import_Attributes
-	if js_parse_with_clause(s, &attributes) { return -1 }
+	if js_parse_with_clause(s, &attributes) do return -1
 	return add_req_module_entry(s, m, module_name, attributes)
 }
 
@@ -141,11 +141,11 @@ has_unmatched_surrogate :: proc(u: []u16) -> bool {
 	n := len(u)
 
 	for i := 0; i < n; i += 1 {
-		if u[i] >= 0xDC00 && u[i] < 0xE000 { return true }
-		if !(u[i] >= 0xD800 && u[i] < 0xDC00) { continue }
+		if u[i] >= 0xDC00 && u[i] < 0xE000 do return true
+		if !(u[i] >= 0xD800 && u[i] < 0xDC00) do continue
 		i += 1
-		if i == n { return true }
-		if !(u[i] >= 0xDC00 && u[i] < 0xE000) { return true }
+		if i == n do return true
+		if !(u[i] >= 0xDC00 && u[i] < 0xE000) do return true
 	}
 
 	return false
@@ -153,14 +153,14 @@ has_unmatched_surrogate :: proc(u: []u16) -> bool {
 
 js_parse_export :: proc(s: ^Parse_State) -> bool {
 	m := s.cur_func.module
-	if next_token(s) { return true }
+	if next_token(s) do return true
 	tok := s.token.val
 	if tok == TOK_CLASS {
 		return js_parse_class(s, false, .named)
 	} else if tok == TOK_FUNCTION || (token_is_pseudo_keyword(s, A_async) && peek_token(s, true) == TOK_FUNCTION) {
 		return js_parse_function_decl2(s, .statement, .normal, JS_ATOM_NULL, s.token.ptr, s.token.line_num, s.token.col_num, .named, nil)
 	}
-	if next_token(s) { return true }
+	if next_token(s) do return true
 	switch tok {
 	case '{':
 		first_export       := m.export_entries.count
@@ -176,9 +176,9 @@ js_parse_export :: proc(s: ^Parse_State) -> bool {
 			} else {
 				return js_parse_error(s, "identifier or string expected")
 			}
-			if next_token(s) { return true }
+			if next_token(s) do return true
 			if token_is_pseudo_keyword(s, A_as) {
-				if next_token(s) { return true }
+				if next_token(s) do return true
 				if token_is_ident(s.token.val) {
 					export_name = s.token.atom
 				} else if s.token.val == TOK_STRING {
@@ -189,19 +189,19 @@ js_parse_export :: proc(s: ^Parse_State) -> bool {
 				} else {
 					return js_parse_error(s, "identifier or string expected")
 				}
-				if next_token(s) { return true }
+				if next_token(s) do return true
 			} else {
 				export_name = local_name
 			}
-			if add_export_entry(s, m, local_name, export_name, .local) { return true }
-			if s.token.val != ',' { break }
-			if next_token(s) { return true }
+			if add_export_entry(s, m, local_name, export_name, .local) do return true
+			if s.token.val != ',' do break
+			if next_token(s) do return true
 		}
 
-		if js_parse_expect(s, '}') { return true }
+		if js_parse_expect(s, '}') do return true
 		if token_is_pseudo_keyword(s, A_from) {
 			idx := js_parse_from_clause(s, m)
-			if idx < 0 { return true }
+			if idx < 0 do return true
 
 			for i in first_export..<m.export_entries.count {
 				me := &m.export_entries.data[i]
@@ -213,7 +213,7 @@ js_parse_export :: proc(s: ^Parse_State) -> bool {
 		}
 	case '*':
 		if token_is_pseudo_keyword(s, A_as) {
-			if next_token(s) { return true }
+			if next_token(s) do return true
 			export_name: Atom
 			if token_is_ident(s.token.val) {
 				export_name = s.token.atom
@@ -222,14 +222,14 @@ js_parse_export :: proc(s: ^Parse_State) -> bool {
 			} else {
 				return js_parse_error(s, "identifier or string expected")
 			}
-			if next_token(s) { return true }
+			if next_token(s) do return true
 			idx := js_parse_from_clause(s, m)
-			if idx < 0 { return true }
-			if add_export_entry(s, m, A__star_, export_name, .indirect) { return true }
+			if idx < 0 do return true
+			if add_export_entry(s, m, A__star_, export_name, .indirect) do return true
 			m.export_entries.data[m.export_entries.count - 1].req_module_idx = idx
 		} else {
 			idx := js_parse_from_clause(s, m)
-			if idx < 0 { return true }
+			if idx < 0 do return true
 			add_star_export_entry(m, idx)
 		}
 	case TOK_DEFAULT:
@@ -238,15 +238,15 @@ js_parse_export :: proc(s: ^Parse_State) -> bool {
 		} else if s.token.val == TOK_FUNCTION || (token_is_pseudo_keyword(s, A_async) && peek_token(s, true) == TOK_FUNCTION) {
 			return js_parse_function_decl2(s, .statement, .normal, JS_ATOM_NULL, s.token.ptr, s.token.line_num, s.token.col_num, .default_, nil)
 		} else {
-			if js_parse_assign_expr(s) { return true }
+			if js_parse_assign_expr(s) do return true
 		}
 		set_object_name(s, A_default)
 		local_name := A__default_
-		if define_var(s, s.cur_func, local_name, .let_) < 0 { return true }
+		if define_var(s, s.cur_func, local_name, .let_) < 0 do return true
 		emit_op(s, OP_scope_put_var_init)
 		emit_atom(s, local_name)
 		emit_u16(s, 0)
-		if add_export_entry(s, m, local_name, A_default, .local) { return true }
+		if add_export_entry(s, m, local_name, A_default, .local) do return true
 	case TOK_VAR, TOK_LET, TOK_CONST, TOK_USING:
 		return js_parse_var(s, PF_IN_ACCEPTED, tok, true)
 	case:
@@ -271,20 +271,20 @@ add_import :: proc(s: ^Parse_State, m: ^Module_Def, local_name, import_name: Ato
 	if var_idx < 0 {
 		return js_parse_error(s, "too many closure variables")
 	}
-	collections.append(&m.import_entries, Import_Entry {import_name = import_name, var_idx = var_idx})
+	collections.append(&m.import_entries, Import_Entry {.import_name, .var_idx})
 	return false
 }
 
 js_parse_import :: proc(s: ^Parse_State) -> bool {
 	m := s.cur_func.module
-	if next_token(s) { return true }
+	if next_token(s) do return true
 	first_import := m.import_entries.count
 	idx: int
 	if s.token.val == TOK_STRING {
 		module_name := atom_from_string(s.atoms, s.token.str)
-		if next_token(s) { return true }
+		if next_token(s) do return true
 		attributes: ^Import_Attributes
-		if js_parse_with_clause(s, &attributes) { return true }
+		if js_parse_with_clause(s, &attributes) do return true
 		idx = add_req_module_entry(s, m, module_name, attributes)
 	} else {
 		end_clause := false
@@ -293,29 +293,29 @@ js_parse_import :: proc(s: ^Parse_State) -> bool {
 				return js_parse_error_reserved_identifier(s)
 			}
 			local_name := s.token.atom
-			if next_token(s) { return true }
-			if add_import(s, m, local_name, A_default) { return true }
+			if next_token(s) do return true
+			if add_import(s, m, local_name, A_default) do return true
 			if s.token.val != ',' {
 				end_clause = true
 			} else {
-				if next_token(s) { return true }
+				if next_token(s) do return true
 			}
 		}
 		if !end_clause {
 			if s.token.val == '*' {
-				if next_token(s) { return true }
+				if next_token(s) do return true
 				if !token_is_pseudo_keyword(s, A_as) {
 					return js_parse_error(s, "expecting 'as'")
 				}
-				if next_token(s) { return true }
+				if next_token(s) do return true
 				if !token_is_ident(s.token.val) {
 					return js_parse_error(s, "identifier expected")
 				}
 				local_name := s.token.atom
-				if next_token(s) { return true }
-				if add_import(s, m, local_name, A__star_) { return true }
+				if next_token(s) do return true
+				if add_import(s, m, local_name, A__star_) do return true
 			} else if s.token.val == '{' {
-				if next_token(s) { return true }
+				if next_token(s) do return true
 
 				for s.token.val != '}' {
 					import_name: Atom
@@ -327,27 +327,27 @@ js_parse_import :: proc(s: ^Parse_State) -> bool {
 						return js_parse_error(s, "identifier or string expected expected")
 					}
 					local_name: Atom
-					if next_token(s) { return true }
+					if next_token(s) do return true
 					if token_is_pseudo_keyword(s, A_as) {
-						if next_token(s) { return true }
+						if next_token(s) do return true
 						if !token_is_ident(s.token.val) {
 							return js_parse_error(s, "identifier expected")
 						}
 						local_name = s.token.atom
-						if next_token(s) { return true }
+						if next_token(s) do return true
 					} else {
 						local_name = import_name
 					}
-					if add_import(s, m, local_name, import_name) { return true }
-					if s.token.val != ',' { break }
-					if next_token(s) { return true }
+					if add_import(s, m, local_name, import_name) do return true
+					if s.token.val != ',' do break
+					if next_token(s) do return true
 				}
 
-				if js_parse_expect(s, '}') { return true }
+				if js_parse_expect(s, '}') do return true
 			}
 		}
 		idx = js_parse_from_clause(s, m)
-		if idx < 0 { return true }
+		if idx < 0 do return true
 	}
 
 	for i in first_import..<m.import_entries.count {
@@ -362,16 +362,16 @@ js_parse_source_element :: proc(s: ^Parse_State) -> bool {
 	if s.token.val == TOK_FUNCTION || (token_is_pseudo_keyword(s, A_async) && peek_token(s, true) == TOK_FUNCTION) {
 		if js_parse_function_decl(s, .statement, .normal, JS_ATOM_NULL, s.token.ptr, s.token.line_num, s.token.col_num) { return true }
 	} else if s.token.val == TOK_EXPORT && fd.module != nil {
-		if js_parse_export(s) { return true }
+		if js_parse_export(s) do return true
 	} else if s.token.val == TOK_IMPORT && fd.module != nil {
 		tok := peek_token(s, false)
 		if tok != '(' && tok != '.' {
-			if js_parse_import(s) { return true }
+			if js_parse_import(s) do return true
 		} else {
-			if js_parse_statement_or_decl(s, DECL_MASK_ALL) { return true }
+			if js_parse_statement_or_decl(s, DECL_MASK_ALL) do return true
 		}
 	} else {
-		if js_parse_statement_or_decl(s, DECL_MASK_ALL) { return true }
+		if js_parse_statement_or_decl(s, DECL_MASK_ALL) do return true
 	}
 	return false
 }

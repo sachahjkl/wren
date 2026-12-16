@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "std:log"
 #import "std:os"
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "trame:draw"
 #import "trame:font"
@@ -444,7 +443,7 @@ tab_close :: proc(app: ^App, index: int) { tab_close_in(app, app.active, index) 
 tab_close_in :: proc(app: ^App, w: ^Browser_Window, index: int) {
 	tabs := window_tabs(app, w)
 	t    := tabs.data[index]
-	if shell_defer({ kind = .Close_Tab, tab = t.id }) { return } // (shell_frames.odin: its page may be the one running)
+	if shell_defer({ kind = .Close_Tab, tab = t.id }) do return // (shell_frames.odin: its page may be the one running)
 	closed_tab_push(app, w, t, index) // closed_tabs.odin
 	tree_forget(collections.to_slice(tabs), t) // tab_tree.odin: its children move up a level
 	collections.ordered_remove(tabs, index)
@@ -530,7 +529,7 @@ set_status :: proc(t: ^Tab, s: string) {
 normalize_address :: proc(input: string) -> string {
 	s := strings.trim_space(input)
 	if u, ok := local_path_url(s); ok { return u } // C:\dir\page.html, \\server\share, ~ (local_paths.odin)
-	if s == "about:" { return ABOUT_URL }
+	if s == "about:" do return ABOUT_URL
 	if !strings.contains(s, "://") && !strings.has_prefix(s, "about:") && !strings.has_prefix(s, "data:") && s != "" {
 		return (strings.concatenate([]string {"https://", s}, context.temp_allocator) or_else "")
 	}
@@ -548,7 +547,7 @@ normalize_address :: proc(input: string) -> string {
 navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, user_activation: bool = false, record: bool = true, method: string = "", body: []byte = nil, headers: []fetch.Header_Pair = nil, restore: bool = false, cache: fetch.Cache_Mode = fetch.Cache_Mode.Default, origin: Nav_Origin = Nav_Origin.Page) -> (accepted: bool) {
 	// asked by the chrome during a chrome frame (shell_frames.odin): once the page holding the thread is done (a form's
 	// method and body come from page input, which is never handled there)
-	if shell_nested() { shell_defer({ kind = .Navigate, tab = t.id, text = (strings.clone(address, context.allocator) or_else ""), flag = user_activation, record = record, restore = restore, cache = cache, origin = origin, from = from }); return true }
+	if shell_nested() { shell_defer({ kind = .Navigate, tab = t.id, text = (strings.clone(address, context.allocator) or_else ""), flag = user_activation, .record, .restore, .cache, .origin, .from }); return true }
 	target := (strings.clone(normalize_address(address), context.temp_allocator) or_else "")
 	origin := origin
 	if target == "" { target, origin = (strings.clone(app.cfg.homepage, context.temp_allocator) or_else ""), .User } // (the person's own setting)
@@ -632,8 +631,8 @@ navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, us
 	load.task = fetch.start(&app.loader, {
 			request = {
 				url = target, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = .Document,
-				initiator = load.has_initiator ? & load.initiator: nil, user_activation = user_activation,
-				method = method, body = body, headers = headers, cache = cache,
+				initiator = load.has_initiator ? & load.initiator: nil, .user_activation,
+				.method, .body, .headers, .cache,
 			},
 			on_event = document_event, user = load, scope = t.nav, collect = true, peek = true,
 		})
@@ -661,8 +660,8 @@ sync_history :: proc(app: ^App, t: ^Tab) {
 
 // Back, forward: `delta` steps of the joint session history, in the tab's frames first when they have steps there.
 go_history :: proc(app: ^App, t: ^Tab, delta: int) {
-	if t == nil || delta == 0 { return }
-	if shell_defer({ kind = .History, tab = t.id, delta = delta }) { return } // (shell_frames.odin)
+	if t == nil || delta == 0 do return
+	if shell_defer({ kind = .History, tab = t.id, .delta }) do return // (shell_frames.odin)
 	if t.page == nil || t.kind != .Web {
 		go_entry(app, t, page.session_peek(&t.session, delta))
 		return
@@ -680,8 +679,8 @@ go_history :: proc(app: ^App, t: ^Tab, delta: int) {
 // Makes `e` (any entry of the tab's history tree: the path to it becomes the active one) the current entry: popstate
 // when it is the document's, else the page it had from the back/forward cache, else it loads again.
 go_entry :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
-	if t == nil || e == nil || e == page.session_current(&t.session) { return }
-	if shell_defer({ kind = .Entry, tab = t.id, entry = e.id }) { return } // (shell_frames.odin)
+	if t == nil || e == nil || e == page.session_current(&t.session) do return
+	if shell_defer({ kind = .Entry, tab = t.id, entry = e.id }) do return // (shell_frames.odin)
 	// an entry of the current document: popstate, no load
 	if t.page != nil && t.kind == .Web {
 		#partial switch page.history_traverse_to(t.page, e) {
@@ -717,7 +716,7 @@ tab_key :: proc(t: ^Tab) -> string { return fmt.temp("tab-{:p}", t) }
 page_navigate :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 	app := the_app
 	t   := (^Tab)(user)
-	if t.page != p { return }
+	if t.page != p do return
 	switch req.kind {
 	case .Assign:
 		if navigate(app, t, (strings.clone(req.url, context.temp_allocator) or_else ""), p) && req.has_nav_state { page.session_set_nav_state(&t.session, req.nav_state, true) }
@@ -755,7 +754,7 @@ page_navigate :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 
 // window.open, a link to a new window (page/auxiliary.odin): a tab at the end of the strip, shown, whose window starts on the
 // initial about:blank document the page package makes, then loads the address as a link from the source would.
-page_open_window :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) -> ^page.Navigable {
+page_open_window :: proc(_: rawptr, _: ^page.Page, req: page.Open_Request) -> ^page.Navigable {
 	app := the_app
 	wnd := active_window(app)
 	t   := tab_new(app)
@@ -777,8 +776,8 @@ page_open_window :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) ->
 // window.close() of a tab a script opened (page/auxiliary.odin), from a task of its own.
 page_close_window :: proc(user: rawptr, p: ^page.Page) {
 	t := (^Tab)(user)
-	if t.page != p { return }
-	if ext_popup_closes(the_app, t) { return } // ext_popup.odin: an extension's popup closes itself
+	if t.page != p do return
+	if ext_popup_closes(the_app, t) do return // ext_popup.odin: an extension's popup closes itself
 	tab_close_tab(the_app, t)
 }
 
@@ -795,7 +794,7 @@ attach_page :: proc(app: ^App, t: ^Tab, p: ^page.Page) {
 // cache (a new document replaces it). The document is revalidated with its server (no-cache); `bypass_cache` (Ctrl+F5):
 // it and everything it loads come from the network (reload).
 reload :: proc(app: ^App, t: ^Tab, bypass_cache: bool = false) {
-	if shell_defer({ kind = .Reload, tab = t.id, flag = bypass_cache }) { return } // (shell_frames.odin)
+	if shell_defer({ kind = .Reload, tab = t.id, flag = bypass_cache }) do return // (shell_frames.odin)
 	leave_page(app, t, keep = false)
 	navigate(app, t, (strings.clone(t.url, context.temp_allocator) or_else ""), record = false, restore = true, cache = bypass_cache ? .Reload: .No_Cache, origin = .Replay)
 }
@@ -1003,7 +1002,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, d: ^page.Parsed_Document) {
 
 show_text :: proc(app: ^App, load: ^Doc_Load, data: []byte) {
 	d, ok := html.decode_document(data, load.charset, app.page_settings.html.default_encoding)
-	if !ok { return }
+	if !ok do return
 	defer memory.free(d.text, context.allocator)
 	p   := load.page
 	pre := dom.create_element(p.doc, "pre")
@@ -1031,7 +1030,7 @@ start_scripts :: proc(app: ^App, load: ^Doc_Load) {
 		slot.url  = (strings.clone(resolved.href, context.allocator) or_else "")
 		collections.append(&load.slots, slot)
 		fetch.start(&app.loader, {
-				request = {url = resolved.href, mode = .Cors, credentials = .Same_Origin, destination = .Script, initiator = &p.env, nonce = nonce},
+				request = {url = resolved.href, mode = .Cors, credentials = .Same_Origin, destination = .Script, initiator = &p.env, .nonce},
 				on_event = script_event, user = slot, scope = t.nav, collect = true,
 			})
 	}
@@ -1039,7 +1038,7 @@ start_scripts :: proc(app: ^App, load: ^Doc_Load) {
 	run_ready_scripts(load)
 }
 
-script_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+script_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	slot := (^Script_Slot)(user)
 	load := slot.load
 	#partial switch ev.kind {
@@ -1078,7 +1077,7 @@ run_ready_scripts :: proc(load: ^Doc_Load) {
 ////////////////////////////////
 // UI
 
-page_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+page_draw :: proc(b: ^ui.Box, _: rawptr, dc: ^draw.Context) {
 	app := the_app
 	wnd := active_window(app)
 	wnd.page_rect = b.rect
@@ -1113,8 +1112,8 @@ page_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // HTML "try to scroll to the fragment" of a new document, at its first layout (page.scroll_to_fragment: the indicated
 // part, the target element; the page does it itself when the URL changes within the document). It jumps.
-scroll_to_fragment :: proc(app: ^App, t: ^Tab) {
-	if t.fragment_done || !t.layout.valid { return }
+scroll_to_fragment :: proc(_: ^App, t: ^Tab) {
+	if t.fragment_done || !t.layout.valid do return
 	t.fragment_done = true
 	page.scroll_to_fragment(t.page, animate = false)
 }
@@ -1236,7 +1235,7 @@ build_ui :: proc(app: ^App) { session_lazy_load(app) // session.odin: a restored
 anchor_href :: proc(d: ^dom.Document, h: base.Handle) -> (string, bool) {
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element && n.name == "a" {
 			if v, ok := dom.get_attribute(d, cur, "href"); ok { return v, true }
 		}
@@ -1268,7 +1267,7 @@ page_move_flush :: proc(app: ^App, t: ^Tab, last_move: platform.Event, moves: []
 		samples = collections.array_make(page.Pointer_Sample, len(moves), context.temp_allocator)
 
 		for m in moves {
-			if m.emulated { continue }
+			if m.emulated do continue
 			ts := now_ms
 			if i64(m.stamp) != 0 && i64(last_move.stamp) != 0 {
 				delta_ms := time.duration_milliseconds(time.monotonic_diff(m.stamp, last_move.stamp))
@@ -1291,7 +1290,7 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 	wnd := active_window(app)
 	gesture_follow(app)
 	t := current_tab(app)
-	if t == nil || t.page == nil || t.kind != .Web { return }
+	if t == nil || t.page == nil || t.kind != .Web do return
 	page_world_check("route_page_input: page input in a chrome frame, or during a page thread pass")
 	scale := page_scale(app)
 	g     := gesture_of(app)
@@ -1308,7 +1307,7 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 			page_move_flush(app, t, last_move, collections.to_slice(&moves))
 			have_move = false
 			collections.clear(&moves)
-			if t.page == nil { return }
+			if t.page == nil do return
 		}
 		if ev.kind == .Mouse_Leave { scrollbar_over_move(app, t, ev.pos, false) }
 		gesture_follow(app)
@@ -1326,22 +1325,24 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 		case .Autoscroll: took = autoscroll_page_event(app, ev, index) // page_autoscroll.odin
 		case .Frame: took = (ev.kind == .Mouse_Move || ev.kind == .Mouse_Release) && frames_route_pointer(app, t, ev, index) // frames_shell.odin
 		}
-		if t.page == nil { return }
-		if took { continue }
+		if t.page == nil do return
+		if took do continue
 		ended: Ended_Press
 		if ev.kind == .Mouse_Release { ended = gesture_release(app, ev) }
 		// fingers and pens, a cancelled touch's mouse emulation (page_input.odin)
-		if route_device_pointer(app, t, ev) || page_drop_emulated(app, ev) { if t.page == nil { return }; continue }
+		if route_device_pointer(app, t, ev) || page_drop_emulated(app, ev) { if t.page == nil do return; continue }
 		if dev().picking && (ev.kind == .Mouse_Move || ev.kind == .Mouse_Press || ev.kind == .Mouse_Release) && devtools_pick_event(app, t, int(ev.kind), ev.pos, ev.kind == .Mouse_Press) { continue } // the element picker of the developer tools (devtools_elements.odin)
-		if DEBUG_INPUT && ev.kind != .Mouse_Move { debug_log(fmt.temp("event {} at {} inside={} rect={}", (proc "contextless" (_v: platform.Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Key_Press: return "Key_Press"; case .Key_Release: return "Key_Release"; case .Text: return "Text"; case .Mouse_Move: return "Mouse_Move"; case .Mouse_Press: return "Mouse_Press"; case .Mouse_Release: return "Mouse_Release"; case .Mouse_Leave: return "Mouse_Leave"; case .Frame_Press: return "Frame_Press"; case .Scroll: return "Scroll"; case .Close: return "Close"; case .Activate: return "Activate"; case .Pointer_Down: return "Pointer_Down"; case .Pointer_Move: return "Pointer_Move"; case .Pointer_Up: return "Pointer_Up"; case .Pointer_Cancel: return "Pointer_Cancel"; case .Drop_Enter: return "Drop_Enter"; case .Drop_Over: return "Drop_Over"; case .Drop_Leave: return "Drop_Leave"; case .Drop: return "Drop"; case .Accessibility: return "Accessibility"; case .Hotkey: return "Hotkey"; case .Notification_Click: return "Notification_Click"; case .Notification_Action: return "Notification_Action"; case .Notification_Closed: return "Notification_Closed"; case .Clipboard_Data: return "Clipboard_Data"; }; return "" })(ev.kind), fmt.temp("[{}, {}]", ev.pos[0], ev.pos[1]), inside, "<Rect>")) }
+		#if DEBUG_INPUT {
+			if ev.kind != .Mouse_Move { debug_log(fmt.temp("event {} at {} inside={} rect={}", (proc "contextless" (_v: platform.Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Key_Press: return "Key_Press"; case .Key_Release: return "Key_Release"; case .Text: return "Text"; case .Mouse_Move: return "Mouse_Move"; case .Mouse_Press: return "Mouse_Press"; case .Mouse_Release: return "Mouse_Release"; case .Mouse_Leave: return "Mouse_Leave"; case .Frame_Press: return "Frame_Press"; case .Scroll: return "Scroll"; case .Close: return "Close"; case .Activate: return "Activate"; case .Pointer_Down: return "Pointer_Down"; case .Pointer_Move: return "Pointer_Move"; case .Pointer_Up: return "Pointer_Up"; case .Pointer_Cancel: return "Pointer_Cancel"; case .Drop_Enter: return "Drop_Enter"; case .Drop_Over: return "Drop_Over"; case .Drop_Leave: return "Drop_Leave"; case .Drop: return "Drop"; case .Accessibility: return "Accessibility"; case .Hotkey: return "Hotkey"; case .Notification_Click: return "Notification_Click"; case .Notification_Action: return "Notification_Action"; case .Notification_Closed: return "Notification_Closed"; case .Clipboard_Data: return "Clipboard_Data"; }; return "" })(ev.kind), fmt.temp("[{}, {}]", ev.pos[0], ev.pos[1]), inside, "<Rect>")) }
+		}
 		if fullscreen_shell_escape(app, ev) { consume(app, index); continue } // Escape leaves a page's full screen, the page does not see it (fullscreen_shell.odin)
-		if !hud_captures(app, ev.pos) && scrollbar_press(app, t, ev) { continue } // the page's scroll bars (smooth_scroll.odin)
+		if !hud_captures(app, ev.pos) && scrollbar_press(app, t, ev) do continue // the page's scroll bars (smooth_scroll.odin)
 		// pointer events over a frame, and the keyboard of a frame that has it, are its document's (frames_shell.odin); a press elsewhere keeps its moves
 		if !hud_captures(app, ev.pos) && (ev.kind != .Mouse_Move || gesture_free(g)) && frames_route_pointer(app, t, ev, index) { continue }
-		if frames_route_keys(app, ev, index) { continue }
+		if frames_route_keys(app, ev, index) do continue
 		// form controls first: keyboard for the focused field, the open drop-down list (forms_shell.odin)
-		if forms_route_event(app, t, ev, index) { continue }
-		if t.page == nil { return }
+		if forms_route_event(app, t, ev, index) do continue
+		if t.page == nil do return
 		if (ev.kind == .Mouse_Press || ev.kind == .Scroll) && hud_captures(app, ev.pos) { continue } // the frame statistics panel
 		#partial switch ev.kind {
 		case .Mouse_Move:
@@ -1357,16 +1358,16 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 				smooth_wheel(app, t, ev.pos - wnd.page_rect.min, d, wheel_is_precise(ev.delta)) // smooth_scroll.odin
 			}
 		case .Mouse_Press:
-			if side_button_command(ev.button) != .None { continue } // (the release acts, and a page has no such button to be told of)
-			if !inside || !t.layout.valid { continue }
-			if ui.menu_any_open() { continue } // the press closes the menu (the toolkit's)
+			if side_button_command(ev.button) != .None do continue // (the release acts, and a page has no such button to be told of)
+			if !inside || !t.layout.valid do continue
+			if ui.menu_any_open() do continue // the press closes the menu (the toolkit's)
 			local   := ev.pos - wnd.page_rect.min + doc_scroll_vec(t)
 			pressed := tab_hit_test(t, ev.pos - wnd.page_rect.min, draw.rect_size(wnd.page_rect), t.scroll).node
 			t.scroll_target = pressed
 			free := gesture_free(g)
 			if ev.button == .Left && free { gesture_press(app, t, t.page, .Page_Press, ev) }
 			allowed := forms_pointer_down(app, t, ev, pressed, local)
-			if t.page == nil { return }
+			if t.page == nil do return
 			// the middle button starts autoscroll when the page did not cancel the mousedown and it is not a link
 			if ev.button == .Middle && free && autoscroll_page_press(app, t, ev, pressed, allowed) { continue }
 			// the left one decides who owns the press
@@ -1381,11 +1382,11 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 				host.post(&app.loop, app_command_run, (memory.new_clone(App_Command_Post {app, c}, context.allocator) or_else nil), .Input)
 				continue
 			}
-			if !t.layout.valid { continue }
+			if !t.layout.valid do continue
 			local    := ev.pos - wnd.page_rect.min + doc_scroll_vec(t)
 			released := inside ?tab_hit_test(t, ev.pos - wnd.page_rect.min, draw.rect_size(wnd.page_rect), t.scroll).node: base.NIL_HANDLE
 			target, clicked := forms_pointer_up(app, t, ev, released, local, ended)
-			if t.page == nil { return }
+			if t.page == nil do return
 			// a middle release on a link opens it in a new tab (Chrome: autoscroll bailed on the link at the press);
 			// forms_pointer_up only reports `clicked` for the left button, so the middle case is handled here
 			if ev.button == .Middle && inside && released != base.NIL_HANDLE {
@@ -1397,24 +1398,24 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 				}
 			}
 			if ev.button == .Right && inside { page_context_menu(app, t, released, ev.pos, local, .Shift in ev.mods) }
-			if !clicked || t.page == nil || ended.dragged { continue }
+			if !clicked || t.page == nil || ended.dragged do continue
 			not_prevented := forms_click(app, t, target, ev, local)
-			if t.page == nil { return }
+			if t.page == nil do return
 			// default action: following a link, unless a listener called preventDefault
 			if not_prevented && ev.button == .Left {
 				if href, ok := anchor_href(t.page.doc, target); ok {
 					resolved, rok := page.resolve_link(t.page, href, target)
 					if !rok { tab_log(t, .Error, fmt.temp("invalid link {:q}", href)); continue }
-					if page.follow_fragment_link(t.page, resolved) { continue } // same document: page_draw scrolls to the target
-					if page.follow_javascript_url(t.page, resolved) { continue } // javascript: runs in the page (js_load_realm.odin)
-					if frames_link_target(app, t, target, resolved.href) { continue } // target="a frame's name" (frames_shell.odin)
+					if page.follow_fragment_link(t.page, resolved) do continue // same document: page_draw scrolls to the target
+					if page.follow_javascript_url(t.page, resolved) do continue // javascript: runs in the page (js_load_realm.odin)
+					if frames_link_target(app, t, target, resolved.href) do continue // target="a frame's name" (frames_shell.odin)
 					if .Ctrl in ev.mods {
 						// Ctrl+click: a new tab, the page stays (under it in the tree: tab_tree.odin)
 						open_in_new_tab(app, resolved.href, t.page, origin = .Page)
 						continue
 					}
-					if link_opens_window(t.page, target, resolved.href) { continue } // target=_blank or a name nothing has
-					if page.navigation_link(t.page, resolved) { continue } // the document's navigate listener took it (Navigation API)
+					if link_opens_window(t.page, target, resolved.href) do continue // target=_blank or a name nothing has
+					if page.navigation_link(t.page, resolved) do continue // the document's navigate listener took it (Navigation API)
 					navigate(app, t, resolved.href, t.page, user_activation = true)
 					have_move = false
 					return // the page is gone: the rest of this frame's events belong to the old one
@@ -1435,7 +1436,7 @@ profile_paths :: proc(app: ^App) -> (cookie_file, hsts_file, prefs_file: string)
 
 profile_load :: proc(app: ^App) {
 	c, h, _ := profile_paths(app)
-	if !app.cfg.persist_profile { return }
+	if !app.cfg.persist_profile do return
 	cookies.load(&app.profile.jar, c)
 	fetch.hsts_load(&app.profile.hsts, h, fetch.now_ms())
 }
@@ -1468,7 +1469,7 @@ arm_autosave :: proc(app: ^App) {
 // The pages' settings derived again and the pages restyled for the browser's new look (style.set_browser_look).
 // Not under a page that holds the thread (a chrome frame): its settings are not replaced there; the next full frame does it.
 pages_follow_look :: proc(app: ^App) {
-	if !app.look_changed || shell_nested() { return }
+	if !app.look_changed || shell_nested() do return
 	app.look_changed = false
 	page_settings_apply(app)
 }
@@ -1687,7 +1688,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	window_chrome_frame(app) // window_chrome.odin
 	prof_begin(.Build_UI)
 	ui.build_frame(active_window(app).ui, {
-			window_size = size, events = events, dt = dt, animations = os_animations_enabled(app),
+			window_size = size, .events, .dt, animations = os_animations_enabled(app),
 			dpi_scale = display_scale_of(app), base = base_style, clipboard_set = ui.window_clipboard_set, // (the toolkit adds the zoom: appearance.zoom)
 			disable_zoom = true, // Ctrl+Plus / Minus / 0 and Ctrl+wheel zoom the page (zoom.odin), not the chrome
 			window = active_window(app).win, frame_ms = wnd.pacer.frame_ms, // the integrated title bar's regions; scroll animations on the vblank clock
@@ -2165,7 +2166,7 @@ app_start :: proc(args: []string) -> ^App {
 // false: it has been told to end (app_stop next).
 app_turn :: proc(app: ^App) -> bool {
 	end_signal_check(app) // end_signal_<os>.odin: SIGTERM, SIGINT, SIGHUP close the browser as its last window would
-	if !windows_pass(app) { return false } // windows.odin: a frame for each window that has a cause, then of its views' windows (views_external.odin)
+	if !windows_pass(app) do return false // windows.odin: a frame for each window that has a cause, then of its views' windows (views_external.odin)
 	profile_prefs_sync(app) // catches resets, imports, and locked-layer user edits whose user_version bumped outside apply_prefs
 	memcheck_drive(app) // memcheck.odin: the check build's script, if any
 	memory_trim_tick(app) // memory_trim.odin

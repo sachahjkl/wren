@@ -8,7 +8,6 @@ config :: #import "trame:config"
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // Color schemes (CSS Color Adjustment 1, HTML <meta name="color-scheme">) and system colors (CSS Color 4 §6.2).
 //
@@ -43,8 +42,8 @@ scheme_pick :: #force_inline proc(sc: Scheme_Color, s: Scheme) -> css.Color { re
 
 // The used color scheme of an element whose color-scheme is `v`, for a user who prefers dark (or not).
 used_scheme :: proc(v: Color_Scheme_Value, prefer_dark: bool) -> Scheme {
-	if .Light in v && .Dark in v { return prefer_dark ? .Dark: .Light }
-	if .Dark in v { return .Dark }
+	if .Light in v && .Dark in v do return prefer_dark ? .Dark: .Light
+	if .Dark in v do return .Dark
 	return .Light
 }
 
@@ -68,7 +67,7 @@ Os_Appearance :: struct {
 // Records the platform's appearance; true when it differs from what was known (settings must then be derived again:
 // settings_from_prefs reads it, and pages restyle).
 set_os_appearance :: proc(a: Os_Appearance) -> bool {
-	if a == os_look { return false }
+	if a == os_look do return false
 	os_look = a
 	return true
 }
@@ -83,7 +82,7 @@ Browser_Look :: enum u8 { Unknown, Light, Dark }
 
 // Records the browser's look; true when it changed (settings must then be derived again, and pages restyle).
 set_browser_look :: proc(l: Browser_Look) -> bool {
-	if l == browser_look { return false }
+	if l == browser_look do return false
 	browser_look = l
 	return true
 }
@@ -125,7 +124,7 @@ SYSTEM_COLOR_NAMES := [42]struct { name: string, c: System_Color } {
 }
 
 system_color_by_name :: proc(lower_name: string) -> (System_Color, bool) {
-	for e in SYSTEM_COLOR_NAMES { if e.name == lower_name { return e.c, true } }
+	for e in SYSTEM_COLOR_NAMES { if e.name == lower_name do return e.c, true }
 
 	return {}, false
 }
@@ -134,7 +133,7 @@ system_color_by_name :: proc(lower_name: string) -> (System_Color, bool) {
 @(private)
 system_color :: proc(user: rawptr, name: string, dark: bool) -> (css.Color, bool) {
 	sc, ok := system_color_by_name(name)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	s := (^Settings)(user)
 	return s.colors[dark ? .Dark: .Light][sc], true
 }
@@ -238,7 +237,7 @@ colors_from_prefs :: proc(p: ^config.Prefs, s: ^Settings) {
 		}
 
 		for c in System_Color {
-			if !autos[c] { continue }
+			if !autos[c] do continue
 			#partial switch c {
 			case .Accent_Color_Text: s.colors[scheme][c] = contrast_text(s.colors[scheme][.Accent_Color])
 			case .Highlight_Text: s.colors[scheme][c] = contrast_text(s.colors[scheme][.Highlight])
@@ -253,9 +252,9 @@ colors_from_prefs :: proc(p: ^config.Prefs, s: ^Settings) {
 @(private)
 system_value :: proc(look: Os_Appearance, c: System_Color, scheme: Scheme, so_far: [System_Color]css.Color) -> css.Color {
 	#partial switch c {
-	case .Highlight, .Selected_Item: if look.has_highlight { return look.highlight }
-	case .Highlight_Text, .Selected_Item_Text: if look.has_highlight { return look.highlight_text }
-	case .Accent_Color: if look.has_accent { return look.accent[scheme] }
+	case .Highlight, .Selected_Item: if look.has_highlight do return look.highlight
+	case .Highlight_Text, .Selected_Item_Text: if look.has_highlight do return look.highlight_text
+	case .Accent_Color: if look.has_accent do return look.accent[scheme]
 	case .Accent_Color_Text: return contrast_text(so_far[.Accent_Color])
 	}
 	return css.color_from_u32(FALLBACK_SYSTEM[c])
@@ -283,19 +282,19 @@ parse_pref_color :: proc(text: string) -> (css.Color, bool) {
 // color-scheme: normal | [ light | dark | <custom-ident> ]+ && only?
 parse_color_scheme :: proc(vs: []css.Value) -> (Color_Scheme_Value, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 0 { return {}, false }
+	if len(items) == 0 do return {}, false
 	v: Color_Scheme_Value
 	names := 0
 
 	for it in items {
-		if it.kind != .Token || it.tok.kind != .Ident { return {}, false }
+		if it.kind != .Token || it.tok.kind != .Ident do return {}, false
 		id := base.ascii_lower(it.tok.text)
 		switch id {
 		case "normal":
-			if len(items) != 1 { return {}, false }
+			if len(items) != 1 do return {}, false
 			return {}, true
 		case "only":
-			if .Only in v { return {}, false }
+			if .Only in v do return {}, false
 			v += {.Only}
 		case "light": v += {.Light}; names += 1
 		case "dark": v += {.Dark}; names += 1
@@ -305,7 +304,7 @@ parse_color_scheme :: proc(vs: []css.Value) -> (Color_Scheme_Value, bool) {
 		}
 	}
 
-	if names == 0 { return {}, false }
+	if names == 0 do return {}, false
 	return v + {.Listed}, true
 }
 
@@ -343,7 +342,7 @@ apply_color :: proc(cx: ^Cx, vs: []css.Value) -> bool {
 	env.dark   = false
 	env.current, env.has_current = inherited.light, true
 	light, ok := css.parse_color(vs, &env)
-	if !ok || light.kind != .Rgba { return false }
+	if !ok || light.kind != .Rgba do return false
 	pair := Scheme_Color {light.rgba, light.rgba}
 	if scheme_sensitive(vs) || inherited.light != inherited.dark {
 		env.dark    = true
@@ -361,7 +360,7 @@ apply_color :: proc(cx: ^Cx, vs: []css.Value) -> bool {
 scheme_sensitive :: proc(vs: []css.Value) -> bool {
 	for v in vs {
 		switch v.kind {
-		case .Token: if v.tok.kind == .Ident { return true }
+		case .Token: if v.tok.kind == .Ident do return true
 		case .Function, .Block: if base.ascii_equal_fold(v.tok.text, "light-dark") || scheme_sensitive(v.children) { return true }
 		}
 	}
@@ -394,14 +393,13 @@ page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Han
 		n := dom.get(doc, h)
 		name, has_name := attr(n, "name")
 		if !has_name || !base.ascii_equal_fold(strings.trim(name, " \t\n\r\f"), "color-scheme") { continue }
-		content, has := attr(n, "content")
-		if !has { continue }
+		content := attr(n, "content") or_continue
 		if metas != nil { collections.array_append(metas, h) }
 		if !found {
 			vals := css.parse_component_values(content, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 			if pv, ok := parse_color_scheme(vals); ok { v, found = pv, true }
 		}
-		if metas == nil && found { break }
+		if metas == nil && found do break
 	}
 
 	return
@@ -411,9 +409,9 @@ page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Han
 @(private = "file")
 meta_in_tree :: proc(doc: ^dom.Document, n: ^dom.Node) -> bool {
 	for cur := n.parent; cur != base.NIL_HANDLE; {
-		if cur == doc.root { return true }
+		if cur == doc.root do return true
 		p := dom.get(doc, cur)
-		if p == nil || p.kind != .Element || p.name == dom.META_NAME { return false }
+		if p == nil || p.kind != .Element || p.name == dom.META_NAME do return false
 		cur = p.parent
 	}
 
@@ -431,14 +429,14 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 		switch en.kind {
 		case .Insert:
 			n := dom.get(doc, en.node)
-			if n == nil || n.kind != .Element { continue }
+			if n == nil || n.kind != .Element do continue
 			stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 			collections.array_append(&stack, en.node)
 
 			for stack.count > 0 {
 				x  := (collections.array_pop(&stack) or_else {})
 				xn := dom.get(doc, x)
-				if xn == nil || xn.kind != .Element { continue }
+				if xn == nil || xn.kind != .Element do continue
 				if xn.name == "meta" { suspect = true; break check }
 
 				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -446,7 +444,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 		case .Remove:
 			removal = true
 		case .Attribute:
-			if en.name != "name" && en.name != "content" { continue }
+			if en.name != "name" && en.name != "content" do continue
 			if n := dom.get(doc, en.node); n != nil && n.kind == .Element && n.name == "meta" { suspect = true; break check }
 		case .Text, .Reslot:
 		}
@@ -455,7 +453,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 	if !suspect && removal {
 		for h in collections.array_to_slice(&s.scheme_metas) { if !connected(doc, h) { suspect = true; break } }
 	}
-	if !suspect { return false }
+	if !suspect do return false
 	v, _ := page_color_scheme(doc, &s.scheme_metas)
 	return v != s.page_scheme
 }

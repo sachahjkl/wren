@@ -19,7 +19,6 @@ fmt :: #import "std:format"
 #import "std:math"
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "wb:canvas2d"
 #import "wb:css"
@@ -27,7 +26,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The font size a canvas resolves relative sizes against when its element has no style: the default "10px sans-serif".
 CANVAS_DEFAULT_FONT_PX :: 10
@@ -139,41 +137,41 @@ canvas_obj_of :: proc(p: ^Page, h: u64) -> ^Canvas_Obj { return (^Canvas_Obj)(ob
 @(private)
 canvas_of_kind :: proc(c: ^Call, h: u64, kind: Canvas_Kind) -> ^Canvas_Obj {
 	o := canvas_obj(c, h)
-	if o == nil || o.kind != kind { return nil }
+	if o == nil || o.kind != kind do return nil
 	return o
 }
 
-lookup_CanvasRenderingContext2D :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Context) }
+api_host_lookup_canvas_rendering_context2_d :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Context) }
 
-lookup_CanvasGradient :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Gradient) }
+api_host_lookup_canvas_gradient :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Gradient) }
 
-lookup_CanvasPattern :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Pattern) }
+api_host_lookup_canvas_pattern :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Pattern) }
 
-lookup_Path2D :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Path) }
+api_host_lookup_path2_d :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Path) }
 
-lookup_TextMetrics :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Metrics) }
+api_host_lookup_text_metrics :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Metrics) }
 
-lookup_OffscreenCanvas :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Offscreen) }
+api_host_lookup_offscreen_canvas :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Offscreen) }
 
-lookup_ImageBitmap :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap) }
+api_host_lookup_image_bitmap :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap) }
 
-lookup_ImageBitmapRenderingContext :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap_Renderer) }
+api_host_lookup_image_bitmap_rendering_context :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap_Renderer) }
 
-lookup_CanvasPathTarget :: proc(c: ^Call, h: u64) -> ^Canvas_Obj {
+api_host_lookup_canvas_path_target :: proc(c: ^Call, h: u64) -> ^Canvas_Obj {
 	o := canvas_obj(c, h)
-	if o == nil || (o.kind != .Context && o.kind != .Path) { return nil }
+	if o == nil || (o.kind != .Context && o.kind != .Path) do return nil
 	return o
 }
 
-lookup_HTMLCanvasElement :: proc(c: ^Call, h: u64) -> ^dom.Node {
-	n := lookup_Element(c, h)
-	if n == nil || n.name != "canvas" { return nil }
+api_host_lookup_html_canvas_element :: proc(c: ^Call, h: u64) -> ^dom.Node {
+	n := api_host_lookup_element(c, h)
+	if n == nil || n.name != "canvas" do return nil
 	return n
 }
 
 @(private)
 canvas_page :: proc(p: ^Page) -> ^Canvas_Page {
-	if p.canvases != nil { return p.canvases }
+	if p.canvases != nil do return p.canvases
 	cp        := (memory.new(Canvas_Page, context.allocator) or_else nil)
 	p.canvases = cp
 	// runs before page_cleanup frees the objects (registered after it): the backings go first, and the objects that
@@ -181,7 +179,7 @@ canvas_page :: proc(p: ^Page) -> ^Canvas_Page {
 	base.on_close(p.scope, proc(data: rawptr) {
 			pg := (^Page)(data)
 			cp := pg.canvases
-			if cp == nil { return }
+			if cp == nil do return
 
 			for cp.all.count > 0 { canvas_backing_free(cp.all.data[cp.all.count - 1]) }
 
@@ -208,7 +206,7 @@ canvas_bitmap :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok: bool) {
 	n  := w * h * 4
 	if cp.bytes + n > s.max_page_bytes {
 		canvas_image_cache_trim(p, 0) // the premultiplied copies of images go before a canvas is refused
-		if cp.bytes + n > s.max_page_bytes { return }
+		if cp.bytes + n > s.max_page_bytes do return
 	}
 	bmp, ok = canvas2d.bitmap_create(w, h, n)
 	if ok { cp.bytes += len(bmp.pix) }
@@ -233,7 +231,7 @@ canvas_bitmap_virtual :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok:
 	n  := w * h * 4
 	if cp.bytes + n > s.max_page_bytes {
 		canvas_image_cache_trim(p, 0)
-		if cp.bytes + n > s.max_page_bytes { return }
+		if cp.bytes + n > s.max_page_bytes do return
 	}
 	bmp, ok = canvas2d.bitmap_virtual(w, h, n)
 	if ok { cp.bytes += n }
@@ -251,7 +249,7 @@ canvas_gpu_wanted :: proc(b: ^Canvas_Backing) -> bool {
 
 @(private)
 canvas_note :: proc(p: ^Page, b: ^Canvas_Backing, text: string) {
-	if b.warned { return }
+	if b.warned do return
 	b.warned = true
 	log(p, .Warn, text)
 }
@@ -273,11 +271,11 @@ parse_canvas_dim :: proc(s: string, fallback: int) -> int {
 
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		v = v * 10 + int(s[i] - '0')
-		if v > CANVAS_DIM_MAX { return fallback } // (an unsigned long that does not fit: the default)
+		if v > CANVAS_DIM_MAX do return fallback // (an unsigned long that does not fit: the default)
 		i += 1
 	}
 
-	if i == start || (negative && v != 0) { return fallback }
+	if i == start || (negative && v != 0) do return fallback
 	return v
 }
 
@@ -356,7 +354,7 @@ canvas_backing_free :: proc(b: ^Canvas_Backing) {
 canvas_element_backing :: proc(p: ^Page, node: base.Handle, create: bool) -> ^Canvas_Backing {
 	cp := canvas_page(p)
 	if b, ok := collections.map_get(&cp.backings, node); ok { return b }
-	if !create || p.doc == nil { return nil }
+	if !create || p.doc == nil do return nil
 	w, h := canvas_dims(p.doc, node)
 	return canvas_backing_new(p, node, w, h)
 }
@@ -366,11 +364,11 @@ canvas_element_backing :: proc(p: ^Page, node: base.Handle, create: bool) -> ^Ca
 @(private)
 canvas_sync :: proc(b: ^Canvas_Backing) {
 	// (a placeholder has the size of what its OffscreenCanvas draws)
-	if b == nil || b.node == base.NIL_HANDLE || b.placeholder != nil { return }
+	if b == nil || b.node == base.NIL_HANDLE || b.placeholder != nil do return
 	d := b.page.doc
-	if d == nil || b.seen == d.mutations { return }
+	if d == nil || b.seen == d.mutations do return
 	b.seen = d.mutations
-	if dom.get(d, b.node) == nil { return }
+	if dom.get(d, b.node) == nil do return
 	w, h := canvas_dims(d, b.node)
 	if w != b.width || h != b.height { canvas_backing_resize(b, w, h) }
 }
@@ -403,7 +401,7 @@ canvas_backing_resize :: proc(b: ^Canvas_Backing, w, h: int) {
 // The context a Context object stands for, its canvas brought up to date; nil when the canvas is gone.
 @(private)
 cx :: proc(o: ^Canvas_Obj) -> ^canvas2d.Context {
-	if o == nil || o.backing == nil { return nil }
+	if o == nil || o.backing == nil do return nil
 	canvas_sync(o.backing)
 	canvas2d.gpu_check(&o.ctx) // (a canvas the GPU gave up on goes back to software)
 	return &o.ctx
@@ -413,7 +411,7 @@ cx :: proc(o: ^Canvas_Obj) -> ^canvas2d.Context {
 @(private)
 canvas_refresh_inherit :: proc(o: ^Canvas_Obj) {
 	b := o.backing
-	if b == nil { return }
+	if b == nil do return
 	inh := canvas2d.Inherited {font_size = CANVAS_DEFAULT_FONT_PX, color = {0, 0, 0, 1}}
 	p   := b.page
 	if b.node != base.NIL_HANDLE && p.styled != nil {
@@ -468,11 +466,11 @@ Canvas_View :: struct {
 // be had).
 canvas_view :: proc(p: ^Page, node: base.Handle) -> Canvas_View {
 	cp := p.canvases
-	if cp == nil { return {} }
+	if cp == nil do return {}
 	b, found := collections.map_get(&cp.backings, node)
-	if !found || (b.ctx_obj == nil && b.placeholder == nil) { return {} }
+	if !found || (b.ctx_obj == nil && b.placeholder == nil) do return {}
 	canvas_sync(b)
-	if b.bmp.w == 0 || b.bmp.h == 0 { return {} }
+	if b.bmp.w == 0 || b.bmp.h == 0 do return {}
 	if b.ctx_obj == nil { return Canvas_View { ok = true, id = b.id, bmp = &b.bmp } }
 	canvas2d.gpu_check(&b.ctx_obj.ctx)
 	return Canvas_View {ok = true, id = b.id, bmp = &b.bmp, gpu = b.ctx_obj.ctx.gpu}
@@ -481,7 +479,7 @@ canvas_view :: proc(p: ^Page, node: base.Handle) -> Canvas_View {
 // Once per frame: backings of elements the document freed go (their textures with them).
 canvas_frame :: proc(p: ^Page) {
 	cp := p.canvases
-	if cp == nil { return }
+	if cp == nil do return
 
 	for b in collections.array_to_slice(&cp.all) {
 		if b.ctx_obj != nil && b.ctx_obj.kind == .WebGL { webgl_frame(p, b.ctx_obj) }
@@ -490,7 +488,7 @@ canvas_frame :: proc(p: ^Page) {
 		}
 	}
 
-	if cp.backings.count == 0 || p.doc == nil { return }
+	if cp.backings.count == 0 || p.doc == nil do return
 	gone: collections.Array(^Canvas_Backing)
 	gone.allocator = context.temp_allocator
 
@@ -504,7 +502,7 @@ canvas_frame :: proc(p: ^Page) {
 // Changes whenever a canvas of the page was drawn on (effects that cache what is under them look at it).
 canvas_generation :: proc(p: ^Page) -> u64 {
 	cp := p.canvases
-	if cp == nil { return 0 }
+	if cp == nil do return 0
 	g: u64
 
 	for b in collections.array_to_slice(&cp.all) {
@@ -551,7 +549,7 @@ canvas_color :: proc(o: ^Canvas_Obj, s: string) -> (col: [4]f32, ok: bool) {
 	p        := o.page
 	vals     := css.parse_component_values(strings.trim_space(s), canvas_parse_options(p), context.temp_allocator)
 	cv, good := css.parse_color(vals, nil)
-	if !good { return }
+	if !good do return
 	if cv.kind == .Current_Color {
 		canvas_refresh_inherit(o)
 		return o.ctx.inherit.color, true
@@ -566,9 +564,9 @@ canvas_color_text :: proc(c: [4]f32) -> string {
 	r, g, b, a := q(c.r), q(c.g), q(c.b), q(c.a)
 	if a == 255 { return fmt.temp("#{:02x}{:02x}{:02x}", r, g, b) }
 	buf: [32]u8
-	text    := strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 2) or_else ""), "+")
+	text    := strings.trim_prefix((strconv.format_f64(buf, f64(a) / 255, .Fixed, 2) or_else ""), "+")
 	back, _ := strconv.parse_f64(text)
-	if q(f32(back)) != a { text = strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 3) or_else ""), "+") }
+	if q(f32(back)) != a { text = strings.trim_prefix((strconv.format_f64(buf, f64(a) / 255, .Fixed, 3) or_else ""), "+") }
 	text = strings.trim_right(text, "0")
 	text = strings.trim_right(text, ".")
 	return fmt.temp("rgba({}, {}, {}, {})", r, g, b, text)

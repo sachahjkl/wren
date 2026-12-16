@@ -17,7 +17,7 @@ pixels_skipped :: proc(app: ^App) -> bool { return headless_no_pixels && app.hea
 // neither rasterizes nor presents (render/damage.odin). The interface's own partial redraw is off in such a window (frame), so
 // nothing adds to that region; the first frame is whole, as every renderer's first frame is.
 pixels_skip_frame :: proc(app: ^App) {
-	if !pixels_skipped(app) { return }
+	if !pixels_skipped(app) do return
 	draw.set_partial_redraw(&app.dc, true)
 	draw.damage_begin(&app.dc)
 }

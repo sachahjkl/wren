@@ -22,9 +22,7 @@ radix_chunk :: proc(radix: u32) -> (base: Limb, digits: int) {
 
 	for {
 		nb := b * u64(radix)
-		if nb > u64(max(Limb)) {
-			break
-		}
+		if nb > u64(max(Limb)) do break
 		b  = nb
 		d += 1
 	}
@@ -42,9 +40,7 @@ from_string :: proc(str: string, radix: int) -> (value: Int, ok: bool) {
 		neg = s[0] == '-'
 		i  += 1
 	}
-	if i >= len(s) {
-		return Int {}, false
-	}
+	if i >= len(s) do return Int {}, false
 
 	r := Int {} // accumulator
 	base_chunk, chunk_digits := radix_chunk(u32(radix))
@@ -53,7 +49,7 @@ from_string :: proc(str: string, radix: int) -> (value: Int, ok: bool) {
 	pos := i
 
 	for pos < len(s) {
-		chunk: Limb    = 0
+		chunk: Limb
 		this_base: u64 = 1
 		cnt := 0
 
@@ -122,9 +118,7 @@ to_string :: proc(a: Int, radix: int) -> string {
 		for _ in 0..<chunk_digits {
 			collections.append(&out, digit_chars[rem_val % u64(radix)])
 			rem_val /= u64(radix)
-			if is_zero(tmp) && rem_val == 0 {
-				break
-			}
+			if is_zero(tmp) && rem_val == 0 do break
 		}
 	}
 
@@ -133,7 +127,7 @@ to_string :: proc(a: Int, radix: int) -> string {
 	// Now `out` holds the digits least-significant first. Build the final string (reversed) with sign.
 	n     := out.count
 	total := n + (a.neg ?1: 0)
-	buf   := (memory.make_slice(u8, int(total), context.allocator) or_else nil)
+	buf   := (memory.make_slice(u8, total, context.allocator) or_else nil)
 	j     := 0
 	if a.neg {
 		buf[0] = '-'
@@ -156,9 +150,7 @@ from_f64 :: proc(d: f64) -> Int {
 	neg  := bits >> 63 != 0
 	exp  := int((bits >> 52) & 0x7ff)
 	mant := bits & ((u64(1) << 52) - 1)
-	if exp == 0 && mant == 0 {
-		return Int {}
-	}
+	if exp == 0 && mant == 0 do return Int {}
 	if exp == 0 {
 		// subnormal: |d| < 1, not an integer unless 0 (caller guards); treat as 0.
 		return Int {}
@@ -179,25 +171,21 @@ from_f64 :: proc(d: f64) -> Int {
 
 // Round to the nearest f64 (ties to even), matching Number(bigint). Returns +/-Inf on overflow.
 to_f64 :: proc(a: Int) -> f64 {
-	if is_zero(a) {
-		return 0
-	}
+	if is_zero(a) do return 0
 	// Bit length of the magnitude.
 	top     := a.mag[len(a.mag) - 1]
 	topbits := 32 - int(intrinsics.count_leading_zeros(top))
 	nbits   := (len(a.mag) - 1) * LIMB_BITS + topbits
 
-	if nbits > 1024 {
-		return a.neg ?neg_inf(): pos_inf()
-	}
+	if nbits > 1024 do return a.neg ?neg_inf(): pos_inf()
 
 	// Gather the top 54 bits (53 for the mantissa + 1 round bit) plus a sticky bit.
 	// Build value = mant * 2^shift, round to 53 significant bits.
 	// Extract the top 53 bits and whether anything below is set (sticky).
 	want := 53
 	// index of the highest set bit (0-based)
-	hi    := nbits - 1
-	m: u64 = 0
+	hi := nbits - 1
+	m: u64
 
 	// take bits hi down to hi-52
 	for k in 0..<want {
@@ -233,9 +221,7 @@ to_f64 :: proc(a: Int) -> f64 {
 	}
 
 	exp := hi // unbiased exponent of the leading bit
-	if exp > 1023 {
-		return a.neg ?neg_inf(): pos_inf()
-	}
+	if exp > 1023 do return a.neg ?neg_inf(): pos_inf()
 	// assemble: 1.xxxx * 2^exp, mantissa m has 53 bits with the implicit leading 1 at bit 52.
 	frac := m & ((u64(1) << 52) - 1)
 	bexp := u64(exp + 1023)
@@ -250,9 +236,7 @@ to_f64 :: proc(a: Int) -> f64 {
 get_bit :: proc(mag: []Limb, bit: int) -> int {
 	limb := bit / LIMB_BITS
 	b    := uint(bit % LIMB_BITS)
-	if limb >= len(mag) {
-		return 0
-	}
+	if limb >= len(mag) do return 0
 	return int((mag[limb] >> b) & 1)
 }
 

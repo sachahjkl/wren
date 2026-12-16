@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:xml"
 #import "std:collections"
-#import "std:os"
 
 NS_PARSERERROR :: "http://www.mozilla.org/newlayout/xml/parsererror.xml"
 
@@ -58,13 +57,13 @@ xml_create_element :: proc(d: ^dom.Document, uri, prefix, local: string) -> base
 
 @(private = "file")
 xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> (xml.Result, bool) {
-	b      := Xml_Build {d = d, limit = limit}
+	b      := Xml_Build {.d, .limit}
 	b.stack = collections.array_make(base.Handle, 64, context.temp_allocator)
 	collections.array_append(&b.stack, f)
 	sink := xml.Sink {user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []xml.Attribute) {
 		b := (^Xml_Build)(u)
-		if b.over { return }
+		if b.over do return
 		h := xml_create_element(b.d, uri, prefix, local)
 
 		for a in attrs {
@@ -80,7 +79,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 	}
 	sink.text = proc(u: rawptr, s: string) {
 		b := (^Xml_Build)(u)
-		if b.over { return }
+		if b.over do return
 		// adjacent text (a text run cut by a reference) stays one node
 		parent := dom.get(b.d, b.stack.data[b.stack.count - 1])
 		if parent != nil && parent.last_child != base.NIL_HANDLE {
@@ -93,7 +92,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 	}
 	sink.cdata = proc(u: rawptr, s: string) {
 		b := (^Xml_Build)(u)
-		if b.over { return }
+		if b.over do return
 		h := dom.create_text(b.d, s)
 		dom.get(b.d, h).xml = .CDATA
 		build_add(b, h)
@@ -104,7 +103,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 	}
 	sink.pi = proc(u: rawptr, target, data: string) {
 		b := (^Xml_Build)(u)
-		if b.over { return }
+		if b.over do return
 		h     := dom.create_comment(b.d, data)
 		n     := dom.get(b.d, h)
 		n.xml  = .Processing_Instruction
@@ -133,9 +132,9 @@ xml_document_kind :: proc(mime: string) -> dom.Xml_Kind {
 
 // new DOMParser().parseFromString(text, <an XML type>): always a document (a <parsererror> one when the text is not
 // well-formed XML); Quota past dom.max_fragment_nodes.
-DOMParser_parseXMLNode :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error) {
+api_host_dom_parser_parse_xml_node :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	kind := xml_document_kind(type)
 	if kind == .None || strings.has_suffix(type, "+xml") && kind == .Document { return 0, fail(c, .Type, "TypeError: not an XML type of DOMParserSupportedType") }
 	f        := dom.create_fragment(d)
@@ -150,10 +149,10 @@ DOMParser_parseXMLNode :: proc(c: ^Call, text: string, type: string) -> (u64, Ap
 }
 
 // XHR "set a document response": as DOMParser's, but XML that is not well-formed has no document, not a <parsererror> one.
-Document_parseResponse :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error) {
-	if type == "text/html" { return DOMParser_parseHTMLNode(c, text) }
+api_host_document_parse_response :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error) {
+	if type == "text/html" do return api_host_dom_parser_parse_html_node(c, text)
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	kind := xml_document_kind(type)
 	if kind == .None { return 0, fail(c, .Type, "TypeError: not an XML type") }
 	f        := dom.create_fragment(d)
@@ -173,7 +172,7 @@ xml_fill :: proc(d: ^dom.Document, parent: base.Handle, text: string, limit: int
 	src := (strings.clone(text, context.temp_allocator) or_else "")
 	r: xml.Result
 	r, fits = xml_build(d, parent, src, limit)
-	if !fits || r.ok { return r.ok, fits }
+	if !fits || r.ok do return r.ok, fits
 
 	// what was built goes: the document is the error
 	for ch := dom.get(d, parent).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, parent).first_child {
@@ -196,9 +195,9 @@ xml_fill :: proc(d: ^dom.Document, parent: base.Handle, text: string, limit: int
 
 // document.createProcessingInstruction(target, data): a Comment node that is a processing instruction (as the XML parser
 // makes them). Invalid_Character when `target` is not an XML Name or `data` holds "?>".
-Document_createProcessingInstruction :: proc(c: ^Call, target: string, data: string) -> (u64, Api_Error) {
+api_host_document_create_processing_instruction :: proc(c: ^Call, target: string, data: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if !valid_xml_name(target) || strings.contains(data, "?>") { return 0, fail(c, .Invalid_Character, "The target is not a valid name, or the data contains '?>'.") }
 	h     := dom.create_comment(d, data)
 	n     := dom.get(d, h)
@@ -208,9 +207,9 @@ Document_createProcessingInstruction :: proc(c: ^Call, target: string, data: str
 }
 
 // A CDATA section of an XML document: a Text node of the CDATA kind (DOM: its data is text everywhere), of `document`.
-Document_createCDATASection :: proc(c: ^Call, document: Api_Node, data: string) -> (u64, Api_Error) {
+api_host_document_create_cdata_section :: proc(c: ^Call, document: Api_Node, data: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if !dom.is_xml_document(document.data) { return 0, fail(c, .Not_Supported, "This operation is not supported for HTML documents.") }
 	if strings.contains(data, "]]>") { return 0, fail(c, .Invalid_Character, "The data contains ']]>'.") }
 	h := dom.create_text(d, data)
@@ -223,7 +222,7 @@ Document_createCDATASection :: proc(c: ^Call, document: Api_Node, data: string) 
 // characters are taken whole: the ranges XML excludes are not looked at).
 @(private = "file")
 valid_xml_name :: proc(name: string) -> bool {
-	if name == "" { return false }
+	if name == "" do return false
 
 	for i in 0..<len(name) {
 		b     := name[i]
@@ -235,13 +234,13 @@ valid_xml_name :: proc(name: string) -> bool {
 }
 
 // processingInstruction.target
-ProcessingInstruction_target :: proc(c: ^Call, node: Api_Node) -> string {
+api_host_processing_instruction_target :: proc(_: ^Call, node: Api_Node) -> string {
 	n := node.data
 	return n.kind == .Comment && n.xml == .Processing_Instruction ?n.name: ""
 }
 
 // document.contentType of an XML document (the type DOMParser was given); Not_Found for the others (HTML ones).
-Document_xmlContentType :: proc(c: ^Call, document: Api_Node) -> (string, Api_Error) {
+api_host_document_xml_content_type :: proc(_: ^Call, document: Api_Node) -> (string, Api_Error) {
 	if t := xml_content_type(document.data.xml); t != "" { return t, .None }
 	return "", .Not_Found
 }
@@ -258,30 +257,29 @@ xml_content_type :: proc(kind: dom.Xml_Kind) -> string {
 }
 
 // createElement / createElementNS of an XML document (DOM "create an element" with that document as node document).
-Document_createXMLElement :: proc(c: ^Call, document: Api_Node, namespace: Maybe(string), qualified_name: string, with_namespace: bool) -> (u64, Api_Error) {
+api_host_document_create_xml_element :: proc(c: ^Call, document: Api_Node, namespace: Maybe(string), qualified_name: string, with_namespace: bool) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
-	if !dom.is_xml_document(document.data) { return 0, .Not_Found }
+	if d == nil do return 0, no_document(c)
+	if !dom.is_xml_document(document.data) do return 0, .Not_Found
 	if !with_namespace {
 		if !valid_element_name(qualified_name) { return 0, fail(c, .Invalid_Character, "The tag name provided is not a valid name.") }
 		xhtml := document.data.xml == .Document_XHTML || document.data.xml == .Created_XHTML
 		return u64(xml_create_element(d, xhtml ?dom.NS_HTML: "", "", qualified_name)), .None
 	}
-	ns, prefix, local, err := validate_and_extract(c, namespace, qualified_name, true)
-	if err != .None { return 0, err }
+	ns, prefix, local := validate_and_extract(c, namespace, qualified_name, true) or_return
 	return u64(xml_create_element(d, ns, prefix, local)), .None
 }
 
 // DOMImplementation.createDocument(namespace, qualifiedName, doctype): a new XMLDocument (a Fragment with as_document).
-DOMImplementation_createDocument :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string, doctype: Api_Node) -> (u64, Api_Error) {
+api_host_dom_implementation_create_document :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string, doctype: Api_Node) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	ns, _ := namespace.? // the content type follows it, with an element or without
 	prefix, local: string
 	if qualified_name != "" {
 		err: Api_Error
 		ns, prefix, local, err = validate_and_extract(c, namespace, qualified_name, true)
-		if err != .None { return 0, err }
+		if err != .None do return 0, err
 	}
 	dt := base.NIL_HANDLE
 	if doctype.data != nil {

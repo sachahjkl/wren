@@ -77,24 +77,22 @@ mk_catch :: #force_inline proc "contextless" (pc: i32, owner: rawptr) -> Value {
 mk_number :: #force_inline proc "contextless" (v: f64) -> Value {
 	if v >= -2147483648 && v <= 2147483647 {
 		iv := i32(v)
-		if f64(iv) == v && !(iv == 0 && math.sign_bit(v)) {
-			return mk_int(iv)
-		}
+		if f64(iv) == v && !(iv == 0 && math.sign_bit(v)) do return mk_int(iv)
 	}
 	return mk_float(v)
 }
 
 mk_i64 :: proc "contextless" (v: i64) -> Value {
-	if v >= -2147483648 && v <= 2147483647 { return mk_int(i32(v)) }
+	if v >= -2147483648 && v <= 2147483647 do return mk_int(i32(v))
 	return mk_float(f64(v))
 }
 
 mk_u32 :: #force_inline proc "contextless" (v: u32) -> Value {
-	if v <= 0x7fffffff { return mk_int(i32(v)) }
+	if v <= 0x7fffffff do return mk_int(i32(v))
 	return mk_float(f64(v))
 }
 
-mk_ptr :: #force_inline proc "contextless" (tag: Tag, p: rawptr) -> Value { return Value { tag = tag, u = { ptr = p } } }
+mk_ptr :: #force_inline proc "contextless" (tag: Tag, p: rawptr) -> Value { return Value { .tag, u = { ptr = p } } }
 
 mk_obj :: #force_inline proc "contextless" (o: ^Object) -> Value { return Value { tag = .object, u = { ptr = o } } }
 
@@ -105,7 +103,7 @@ mk_sym :: #force_inline proc "contextless" (s: ^Symbol) -> Value { return Value 
 mk_big :: #force_inline proc "contextless" (b: ^JS_BigInt) -> Value { return Value { tag = .bigint, u = { ptr = b } } }
 
 obj_or_null :: #force_inline proc "contextless" (o: ^Object) -> Value {
-	if o == nil { return NULL }
+	if o == nil do return NULL
 	return mk_obj(o)
 }
 

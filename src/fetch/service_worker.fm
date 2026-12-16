@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "wb:http"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 Sw_Hook :: struct {
 	// true: the hook took the task (it calls respond or fall_back later, on this thread)
@@ -28,9 +27,9 @@ sw_hook: Sw_Hook
 @(private)
 sw_takes :: #force_inline proc(t: ^Task) -> bool {
 	if sw_hook.intercept == nil || sw_hook.active == nil || sw_hook.active^ == 0 { return false }
-	if t.skip_service_worker || t.redirect_count > 0 { return false }
-	if t.target.scheme != "http" && t.target.scheme != "https" { return false }
-	if !sw_hook.intercept(t) { return false }
+	if t.skip_service_worker || t.redirect_count > 0 do return false
+	if t.target.scheme != "http" && t.target.scheme != "https" do return false
+	if !sw_hook.intercept(t) do return false
 	t.stage = .Local
 	return true
 }
@@ -39,7 +38,7 @@ sw_takes :: #force_inline proc(t: ^Task) -> bool {
 // (a basic response: the worker's own fetches already applied CORS). `headers`: "Name: value\r\n" lines.
 sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, body: []byte) {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil { return }
+	if t == nil do return
 	raw  := http.headers_make(context.temp_allocator)
 	rest := headers
 
@@ -55,7 +54,7 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 
 		for c, i in line { if c == ':' { colon = i; break } }
 
-		if colon <= 0 { continue }
+		if colon <= 0 do continue
 		v := line[colon + 1:]
 
 		for len(v) > 0 && v[0] == ' ' { v = v[1:] }
@@ -69,7 +68,7 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 	t.taint = .Basic
 	send_response(t, status, raw, m, has)
 	cur := base.pool_get(&l.tasks, h)
-	if cur == nil { return }
+	if cur == nil do return
 	if cur.collect {
 		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
@@ -86,7 +85,7 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 // The service worker did not answer (no respondWith, or it gave up): the request goes on to the network.
 sw_fall_back :: proc(l: ^Loader, h: base.Handle) {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil { return }
+	if t == nil do return
 	t.stage = .Created
 	t.skip_service_worker = true
 	http_hop(t)
@@ -97,7 +96,7 @@ sw_fall_back :: proc(l: ^Loader, h: base.Handle) {
 // Only a no-cors request may take one (Fetch Standard, "HTTP fetch": anything else is a network error).
 sw_respond_opaque :: proc(l: ^Loader, h: base.Handle, address: string) {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil { return }
+	if t == nil do return
 	if t.mode != .No_Cors { fail(t, .Transport, "the service worker answered with an opaque response a request that is not no-cors"); return }
 	if address != "" && address != t.target.href {
 		next, ok := url.parse_absolute(address)
@@ -111,6 +110,6 @@ sw_respond_opaque :: proc(l: ^Loader, h: base.Handle, address: string) {
 // The service worker failed the request (respondWith rejected, or a Response.error()): a network error.
 sw_fail :: proc(l: ^Loader, h: base.Handle, why: string) {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil { return }
+	if t == nil do return
 	fail(t, .Transport, fmt.temp("the service worker failed the request: {}", why))
 }

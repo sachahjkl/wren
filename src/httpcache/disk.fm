@@ -1,17 +1,14 @@
 #module httpcache
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:hash"
 #import "std:slice"
 #import "std:strings"
-filepath :: #import "std:path"
 #import "std:sync"
 #import "wb:host"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 // The cache on disk, in the profile (network.cache.disk.directory, else <profile>/cache):
@@ -129,7 +126,7 @@ disk_close :: proc(c: ^Cache) { disk_close_raw(c.disk) }
 
 @(private)
 disk_close_raw :: proc(d: ^Disk) {
-	if d == nil { return }
+	if d == nil do return
 	sync.mutex_lock(&live_mu)
 	collections.remove(&live, d)
 	if live.count == 0 { collections.destroy(&live); live = nil }
@@ -261,7 +258,7 @@ disk_save_index :: proc(c: ^Cache) {
 	n, text := 0, 0
 
 	for e := c.head; e != nil; e = e.next {
-		if e.disk == .None || e.serial == 0 { continue }
+		if e.disk == .None || e.serial == 0 do continue
 		n    += 1
 		text += len(e.key) + len(e.url)
 	}
@@ -269,12 +266,12 @@ disk_save_index :: proc(c: ^Cache) {
 	op     := (memory.new(Op, a) or_else nil)
 	op.kind = .Save_Index
 	op.next_serial = d.next_serial
-	op.head        = (memory.make_slice(byte, int(text), a) or_else nil)
-	op.records     = collections.array_make(Index_Record, int(n), a)
+	op.head        = (memory.make_slice(byte, text, a) or_else nil)
+	op.records     = collections.array_make(Index_Record, n, a)
 	at := 0
 
 	for e := c.head; e != nil; e = e.next {
-		if e.disk == .None || e.serial == 0 { continue }
+		if e.disk == .None || e.serial == 0 do continue
 		k  := string(op.head[at:][:copy(op.head[at:], e.key)])
 		at += len(k)
 		u  := string(op.head[at:][:copy(op.head[at:], e.url)])
@@ -296,7 +293,7 @@ encode_index :: proc(op: ^Op, allocator: Allocator = context.temp_allocator) -> 
 
 	for r in collections.to_slice(&op.records) { size += 8 * 5 + 4 + 4 + len(r.key) + 4 + len(r.url) }
 
-	buf := collections.array_make(byte, int(size), allocator)
+	buf := collections.array_make(byte, size, allocator)
 	put_u32(&buf, INDEX_MAGIC)
 	put_u32(&buf, FORMAT_VERSION)
 	put_u64(&buf, op.next_serial)
@@ -335,7 +332,7 @@ disk_drain :: proc(data: rawptr) {
 	sync.mutex_lock(&live_mu)
 	alive := collections.get(&live, data) or_else false
 	sync.mutex_unlock(&live_mu)
-	if !alive { return }
+	if !alive do return
 	d := (^Disk)(data)
 	sync.mutex_lock(&d.cmu)
 	ops := (slice.clone(collections.to_slice(&d.done), context.temp_allocator) or_else nil)
@@ -500,7 +497,7 @@ reader_main :: proc(data: rawptr) {
 @(private)
 read_entry :: proc(d: ^Disk, op: ^Op) {
 	bytes, ok := read_file(entry_path(d, op.serial, "wce"))
-	if !ok { return }
+	if !ok do return
 	defer memory.free(bytes, heap())
 	m, body_off, body_len, fresh, good := decode_entry(bytes, true)
 	if !good || m.key != op.key { meta_destroy(&m); delete_file(entry_path(d, op.serial, "wce")); return }
@@ -566,17 +563,16 @@ load_index :: proc(d: ^Disk, op: ^Op) {
 	for r, i in collections.to_slice(&op.records) { collections.set(&seen_keys, (strings.clone(r.key, context.temp_allocator) or_else ""), i) }
 
 	for _me0 in present.entries { if _me0.state != .Occupied do continue; serial := _me0.key; size := _me0.value;
-		if collections.has(&known, serial) { continue }
+		if collections.has(&known, serial) do continue
 		op.changed = true
 		path      := entry_path(d, serial, "wce")
-		bytes, ok := read_file(path)
-		if !ok { continue }
+		bytes     := read_file(path) or_continue
 		m, _, body_len, fresh, good := decode_entry(bytes, false)
 		memory.free(bytes, heap())
 		if !good { meta_destroy(&m); delete_file(path); continue }
 		op.next_serial = max(op.next_serial, serial + 1)
 		r := Index_Record {
-			serial = serial, file_size = size, body_size = i64(body_len), last_used = m.stored_ms, fresh_until = fresh,
+			.serial, file_size = size, body_size = i64(body_len), last_used = m.stored_ms, fresh_until = fresh,
 			status = m.status, key = (strings.clone(m.key, heap()) or_else ""), url = (strings.clone(m.url, heap()) or_else ""),
 		}
 		meta_destroy(&m)
@@ -598,9 +594,9 @@ load_index :: proc(d: ^Disk, op: ^Op) {
 
 @(private)
 serial_of :: proc(name, ext: string) -> (u64, bool) {
-	if !strings.has_suffix(name, ext) { return 0, false }
+	if !strings.has_suffix(name, ext) do return 0, false
 	stem := name[:len(name) - len(ext)]
-	if len(stem) != 16 { return 0, false }
+	if len(stem) != 16 do return 0, false
 	v: u64
 
 	for c in transmute([]u8) stem {
@@ -625,9 +621,9 @@ is_ours :: proc(name: string) -> bool {
 ////////////////////////////////
 // Formats
 
-@(private) put_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := transmute([4]byte) u32le(v); collections.append_slice(b, x[:]) }
+@(private) put_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := transmute([4]byte) u32le(v); collections.append_slice(b, x) }
 
-@(private) put_u64 :: proc(b: ^collections.Array(byte), v: u64) { x := transmute([8]byte) u64le(v); collections.append_slice(b, x[:]) }
+@(private) put_u64 :: proc(b: ^collections.Array(byte), v: u64) { x := transmute([8]byte) u64le(v); collections.append_slice(b, x) }
 
 @(private) put_str :: proc(b: ^collections.Array(byte), s: string) { put_u32(b, u32(len(s))); collections.append_slice(b, transmute([]u8)(s)) }
 
@@ -702,19 +698,19 @@ seal_entry_head :: proc(head: []byte, body: []byte) {
 @(private)
 decode_entry :: proc(bytes: []byte, check_body: bool) -> (m: Meta, body_off, body_len: int, fresh_until: i64, ok: bool) {
 	r := Reader {b = bytes}
-	if get_u32(&r) != ENTRY_MAGIC || get_u32(&r) != FORMAT_VERSION { return }
+	if get_u32(&r) != ENTRY_MAGIC || get_u32(&r) != FORMAT_VERSION do return
 	meta_len := int(get_u32(&r))
 	meta_crc := get_u32(&r)
 	blen     := get_u64(&r)
 	body_crc := get_u32(&r)
 	_         = get_u32(&r)
-	if r.bad || meta_len < 0 || ENTRY_HEADER + meta_len > len(bytes) { return }
-	if blen != u64(len(bytes) - ENTRY_HEADER - meta_len) { return } // truncated, or something appended
+	if r.bad || meta_len < 0 || ENTRY_HEADER + meta_len > len(bytes) do return
+	if blen != u64(len(bytes) - ENTRY_HEADER - meta_len) do return // truncated, or something appended
 	meta := bytes[ENTRY_HEADER:][:meta_len]
-	if hash.crc32(meta) != meta_crc { return }
+	if hash.crc32(meta) != meta_crc do return
 	body_off = ENTRY_HEADER + meta_len
 	body_len = int(blen)
-	if check_body && hash.crc32(bytes[body_off:][:body_len]) != body_crc { return }
+	if check_body && hash.crc32(bytes[body_off:][:body_len]) != body_crc do return
 	mr      := Reader {b = meta}
 	key     := get_str(&mr)
 	u       := get_str(&mr)
@@ -725,19 +721,19 @@ decode_entry :: proc(bytes: []byte, check_body: bool) -> (m: Meta, body_off, bod
 	resp    := i64(get_u64(&mr))
 	stored  := i64(get_u64(&mr))
 	fresh_until = i64(get_u64(&mr))
-	if mr.bad { return }
-	m  = meta_clone(Meta {key = key, url = u, status = status, headers = headers, vary = vary, request_time = req, response_time = resp, stored_ms = stored})
+	if mr.bad do return
+	m  = meta_clone(Meta {.key, url = u, .status, .headers, .vary, request_time = req, response_time = resp, stored_ms = stored})
 	ok = true
 	return
 }
 
 @(private)
 decode_index :: proc(bytes: []byte, op: ^Op) -> bool {
-	if len(bytes) < 24 { return false }
+	if len(bytes) < 24 do return false
 	body := bytes[:len(bytes) - 4]
-	if hash.crc32(body) != u32((^u32le)(&bytes[len(bytes) - 4])^) { return false }
+	if hash.crc32(body) != u32((^u32le)(&bytes[len(bytes) - 4])^) do return false
 	r := Reader {b = body}
-	if get_u32(&r) != INDEX_MAGIC || get_u32(&r) != FORMAT_VERSION { return false }
+	if get_u32(&r) != INDEX_MAGIC || get_u32(&r) != FORMAT_VERSION do return false
 	op.next_serial = max(get_u64(&r), 1)
 	n := int(get_u32(&r))
 
@@ -751,7 +747,7 @@ decode_index :: proc(bytes: []byte, op: ^Op) -> bool {
 		rec.status      = int(get_u32(&r))
 		k := get_str(&r)
 		u := get_str(&r)
-		if r.bad { return false }
+		if r.bad do return false
 		rec.key = (strings.clone(k, heap()) or_else "")
 		rec.url = (strings.clone(u, heap()) or_else "")
 		collections.append(&op.records, rec)

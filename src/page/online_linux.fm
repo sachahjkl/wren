@@ -3,20 +3,18 @@
 
 #import "std:os"
 #import "std:strings"
-#import "std:collections"
 
 // navigator.onLine: is an interface other than loopback up (/sys/class/net/<if>/operstate "up", or "unknown" as
 // point-to-point links and some virtual adapters say)? True when the system does not say: offline must be certain.
 network_alive :: proc() -> bool {
 	infos, err := os.read_directory("/sys/class/net", context.temp_allocator)
-	if err != .None || len(infos) == 0 { return true }
+	if err != .None || len(infos) == 0 do return true
 
 	for fi in infos {
-		if fi.name == "lo" { continue }
-		state, rerr := os.read_entire_file((strings.concatenate([]string {fi.fullpath, "/operstate"}, context.temp_allocator) or_else ""), context.temp_allocator)
-		if rerr != .None { continue }
-		s := strings.trim_space(string(state))
-		if s == "up" || s == "unknown" { return true }
+		if fi.name == "lo" do continue
+		state := os.read_entire_file((strings.concatenate([]string {fi.fullpath, "/operstate"}, context.temp_allocator) or_else ""), context.temp_allocator) or_continue
+		s     := strings.trim_space(string(state))
+		if s == "up" || s == "unknown" do return true
 	}
 
 	return false

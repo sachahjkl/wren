@@ -4,7 +4,6 @@
 #import "wb:adblock"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The request log of the dashboard: a ring of the last requests with what became of them. It records only while a
 // dashboard shows it (`armed`) or when blocker.log.always says so: a closed log costs nothing.
@@ -61,7 +60,7 @@ journal_len :: proc(j: ^Journal) -> int { return j.entries.count }
 
 // 0 = the oldest.
 journal_get :: proc(j: ^Journal, i: int) -> ^Log_Entry {
-	if i < 0 || i >= j.entries.count { return nil }
+	if i < 0 || i >= j.entries.count do return nil
 	return &j.entries.data[(j.start + i) % j.entries.count]
 }
 

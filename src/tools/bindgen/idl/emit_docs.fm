@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 Doc_File :: struct {
 	name: string,
@@ -91,7 +90,7 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 	wl(&idx, "|---|---|---:|---|---|")
 
 	for m in collections.to_slice(&api.modules) {
-		if m.partial { continue }
+		if m.partial do continue
 		n := 0
 
 		for d in collections.to_slice(&api.functions) { if d.module == m { n += len(d.imports) } }
@@ -109,7 +108,7 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 	collections.append(&files, Doc_File {"README.md", out_text(&idx)})
 
 	for m in collections.to_slice(&api.modules) {
-		if m.partial { continue }
+		if m.partial do continue
 		o := out_make()
 		wl(&o, "<!-- {} -->", GENERATED_BY)
 		wl(&o, "")
@@ -124,10 +123,10 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 		types := false
 
 		for mm in collections.to_slice(&api.modules) {
-			if mm.name != m.name { continue }
+			if mm.name != m.name do continue
 
 			for d in collections.to_slice(&mm.decls) {
-				if d.kind == .Function { continue }
+				if d.kind == .Function do continue
 				if !types { wl(&o, "## Types"); wl(&o, ""); types = true }
 				doc_type(&o, d)
 			}
@@ -137,7 +136,7 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 		wl(&o, "")
 
 		for d in collections.to_slice(&api.functions) {
-			if d.module != m { continue }
+			if d.module != m do continue
 			wl(&o, "### `{}`", d.imports[0])
 			wl(&o, "")
 			wl(&o, "```")

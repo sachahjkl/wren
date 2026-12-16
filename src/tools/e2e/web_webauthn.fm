@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "wb:page"
 #import "wb:webauthn"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") SECURE :: "https://login.example.com/admin/login"
 @(private = "file") USER_NEVER_ANSWERS_MS :: 600_000
@@ -95,7 +94,7 @@ click :: proc(pr: ^Probe) {
 
 @(private = "file")
 said :: proc(pr: ^Probe, prefix: string) -> string {
-	#reverse for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return n } }
+	#reverse for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) do return n }
 
 	return ""
 }

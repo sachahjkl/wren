@@ -9,13 +9,12 @@ fmt :: #import "std:format"
 #import "std:os"
 toolbox :: #import "trame:toolbox"
 #import "wb:tools/tooling"
-#import "std:collections"
 
 task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
 	lock, err := os.read_entire_file("flake.lock", context.temp_allocator)
-	if err != .None { return true } // (no flake: nothing to agree with)
+	if err != .None do return true // (no flake: nothing to agree with)
 	pin, pinned := toolbox.flake_pin(string(lock), toolbox.FLAKE_TOOLKIT_INPUT)
-	if !pinned { return true }
+	if !pinned do return true
 	head, _ := toolbox.checkout_head("ext/trame")
 	if why := toolbox.flake_toolkit_says(pin, head); why != "" {
 		tooling.append_text(t.log, fmt.temp("error: {}\n", why))

@@ -20,7 +20,6 @@ win :: #import "std:sys/windows"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Tcp_Handler :: proc(user: rawptr, conn: u64, data: []byte) // the loop thread; `data` is valid during the call
 Tcp_On_Close :: proc(user: rawptr, conn: u64) // the loop thread: the client has gone
@@ -135,7 +134,7 @@ tcp_start :: proc(loop: ^host.Loop, port, max_clients: int, handler: Tcp_Handler
 	if t_srv.running { return "the CDP channel is already running" }
 	wsadata: WSADATA
 	WSAStartup(0x0202, &wsadata) // idempotent: core already starts Winsock elsewhere, a second call is reference-counted
-	t_srv = {loop = loop, handler = handler, on_close = on_close, user = user, max_clients = max(max_clients, 1)}
+	t_srv = {.loop, .handler, .on_close, .user, max_clients = max(max_clients, 1)}
 	s    := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
 	if s == INVALID_SOCKET { t_srv = {}; return "cannot create the listening socket" }
 	addr := sockaddr_in {sin_family = u16(AF_INET), sin_port = swap16(u16(port)), sin_addr = {s_addr = tcp_loopback_be()}}
@@ -168,7 +167,7 @@ tcp_loopback_be :: proc() -> u32 { return 0x0100007f } // 127.0.0.1 in network b
 
 // Stops listening and drops every client. Loop thread.
 tcp_stop :: proc() {
-	if !t_srv.running { return }
+	if !t_srv.running do return
 	t_srv.running = false
 	host.shutdown_step("cdp_stop: accept thread")
 	win.SetEvent(t_srv.stop_ev)
@@ -212,7 +211,7 @@ tcp_send :: proc(id: u64, data: []byte) -> bool {
 	defer sync.mutex_unlock(&t_srv.mu)
 
 	for c in collections.array_to_slice(&t_srv.conns) {
-		if c.id != id || c.done { continue }
+		if c.id != id || c.done do continue
 		out := (memory.make_slice(byte, len(data), base.process_allocator()) or_else nil)
 		copy(out, data)
 		collections.array_append(&c.outbox, out)
@@ -254,12 +253,12 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 
 	for {
 		w := win.WaitForMultipleObjects(2, &handles[0], false, win.INFINITE)
-		if w != win.WAIT_OBJECT_0 { return } // the stop event, or a wait failure
+		if w != win.WAIT_OBJECT_0 do return // the stop event, or a wait failure
 		win.ResetEvent(win.HANDLE(t_srv.accept_ev))
 
 		for { // drain every pending accept (the event is level-triggered once per FD_ACCEPT)
 			client := accept(t_srv.listener, nil, nil)
-			if client == INVALID_SOCKET { break }
+			if client == INVALID_SOCKET do break
 			if win.WaitForSingleObject(t_srv.stop_ev, 0) == win.WAIT_OBJECT_0 { closesocket(client); return }
 			if !tcp_room_for_client() {
 				closesocket(client) // turned away
@@ -274,7 +273,7 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 // (room_for_client, for the pipe). A socket closes after its client has left the list.
 @(private)
 tcp_room_for_client :: proc() -> bool {
-	if intrinsics.atomic_load(&t_srv.active) < t_srv.max_clients { return true }
+	if intrinsics.atomic_load(&t_srv.active) < t_srv.max_clients do return true
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
 	there := 0
@@ -323,11 +322,11 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 	handles := [3]win.HANDLE {win.HANDLE(c.net_ev), c.wake, t_srv.stop_ev}
 
 	for {
-		if !tcp_flush(c) { return }
+		if !tcp_flush(c) do return
 		sync.mutex_lock(&t_srv.mu)
 		closing := c.closing && c.outbox.count == 0
 		sync.mutex_unlock(&t_srv.mu)
-		if closing { return }
+		if closing do return
 		w := win.WaitForMultipleObjects(3, &handles[0], false, win.INFINITE)
 		switch w {
 		case win.WAIT_OBJECT_0: // readable, or closed
@@ -344,8 +343,8 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 					tcp_notify()
 					continue
 				}
-				if n == 0 { return } // the peer closed
-				if WSAGetLastError() == WSAEWOULDBLOCK { break } // drained for now
+				if n == 0 do return // the peer closed
+				if WSAGetLastError() == WSAEWOULDBLOCK do break // drained for now
 				return
 			}
 		case win.WAIT_OBJECT_0 + 1: // the wake: an item queued or the end asked
@@ -366,7 +365,7 @@ tcp_flush :: proc(c: ^Tcp_Conn) -> bool {
 		sync.mutex_unlock(&t_srv.mu)
 		ok := tcp_write_all(c, data)
 		memory.free_slice(data, base.process_allocator())
-		if !ok { return false }
+		if !ok do return false
 	}
 }
 
@@ -380,7 +379,7 @@ tcp_write_all :: proc(c: ^Tcp_Conn, data: []byte) -> bool {
 			if WSAGetLastError() == WSAEWOULDBLOCK { win.Sleep(1); continue } // the send buffer is full
 			return false
 		}
-		if n <= 0 { return false }
+		if n <= 0 do return false
 		rest = rest[n:]
 	}
 
@@ -392,7 +391,7 @@ tcp_write_all :: proc(c: ^Tcp_Conn, data: []byte) -> bool {
 
 @(private)
 tcp_on_input :: proc(_: rawptr) {
-	if !t_srv.running { return }
+	if !t_srv.running do return
 	host.quiet_note(t_srv.loop) // the carrier task draws nothing by itself; the handler asks for frames a command needs
 
 	for {
@@ -405,10 +404,10 @@ tcp_on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&t_srv.mu)
-		if data == nil { break }
+		if data == nil do break
 		t_srv.handler(t_srv.user, id, data)
 		memory.free_slice(data, base.process_allocator())
-		if !t_srv.running { return }
+		if !t_srv.running do return
 	}
 
 	for {
@@ -420,7 +419,7 @@ tcp_on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&t_srv.mu)
-		if gone == nil { break }
+		if gone == nil do break
 		id := gone.id
 		tcp_conn_free(gone)
 		if t_srv.on_close != nil { t_srv.on_close(t_srv.user, id) }

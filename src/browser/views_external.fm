@@ -18,7 +18,6 @@
 #import "trame:ui"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A view's window: its State (the toolkit builds the view in it: ui.views_window_build), its platform window, its
 // swap chain, and the browser window it belongs to.
@@ -43,18 +42,18 @@ view_windows_backend :: proc(app: ^App) -> ui.View_Windows {
 // The browser window whose State is `s` (nil: none of them).
 @(private = "file")
 browser_window_of_state :: proc(app: ^App, s: ^ui.State) -> ^Browser_Window {
-	if s == nil { return nil }
+	if s == nil do return nil
 
-	for w in collections.to_slice(&app.windows) { if w.ui == s { return w } }
+	for w in collections.to_slice(&app.windows) { if w.ui == s do return w }
 
 	return nil
 }
 
 // The view's window whose State is `s` (nil: none).
 view_window_of_state :: proc(app: ^App, s: ^ui.State) -> ^View_Window {
-	if s == nil { return nil }
+	if s == nil do return nil
 
-	for vw in collections.to_slice(&app.view_windows) { if &vw.state == s { return vw } }
+	for vw in collections.to_slice(&app.view_windows) { if &vw.state == s do return vw }
 
 	return nil
 }
@@ -63,7 +62,7 @@ view_window_of_state :: proc(app: ^App, s: ^ui.State) -> ^View_Window {
 view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.State, win: ^platform.Window, handle: rawptr) {
 	app   := (^App)(user)
 	owner := browser_window_of_state(app, ask.owner_state)
-	if owner == nil { return }
+	if owner == nil do return
 	vw := (memory.new(View_Window, context.allocator) or_else nil)
 	// (made as a browser window is: browser.window.fixed_surface, the program's decorations or the system's as its owner's)
 	fixed := app.wchrome.cfg.fixed_surface
@@ -148,7 +147,7 @@ view_window_busy :: proc(vw: ^View_Window) -> bool {
 
 // Whether any view's window has something to build (the loop does not sleep).
 view_windows_busy :: proc(app: ^App) -> bool {
-	for vw in collections.to_slice(&app.view_windows) { if view_window_busy(vw) { return true } }
+	for vw in collections.to_slice(&app.view_windows) { if view_window_busy(vw) do return true }
 
 	return false
 }
@@ -170,7 +169,7 @@ view_windows_timeout :: proc(app: ^App, timeout: int) -> int {
 // `bw` built (`owner_built`), each builds too, whatever woke `bw` may be what they show (views.md 4.1, decision 10),
 // unless that build came only from the pointer moving over `bw`; else each builds when it is due on its own.
 view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
-	if ui.building() || bw == nil || bw.ui == nil { return }
+	if ui.building() || bw == nil || bw.ui == nil do return
 	ui.views_windows_step(bw.ui)
 	ui.use(bw.ui)
 	quiet := !owner_built || ui.pointer_only_build(bw.ui)
@@ -178,8 +177,8 @@ view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 	// (a frame may open or close another: the list is read again each time)
 	for i := 0; i < app.view_windows.count; i += 1 {
 		vw := app.view_windows.data[i]
-		if vw.owner != bw.id { continue }
-		if quiet && !view_window_busy(vw) { continue }
+		if vw.owner != bw.id do continue
+		if quiet && !view_window_busy(vw) do continue
 		view_window_frame(app, bw, vw)
 	}
 }
@@ -190,7 +189,7 @@ view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 	if app == nil || !slice.contains(collections.to_slice(&app.view_windows), vw) { return }
 	bw := window_by_id(app, vw.owner)
-	if bw == nil { return }
+	if bw == nil do return
 	// (not inside a frame's page phase, build or drawing: the frame gate of windows.odin. The view's input may run
 	// the page's scripts: not in the page phase either)
 	g := platform.frame_gate()
@@ -238,7 +237,7 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 	}
 	vw.busy = false
 	w.paint_requested = false
-	if w.size.x <= 0 || w.size.y <= 0 || platform.is_minimized(w) { return }
+	if w.size.x <= 0 || w.size.y <= 0 || platform.is_minimized(w) do return
 	// a Light frame of the gate (windows.odin): after its owner's frame, or from its own window's loop of the system
 	gate := platform.frame_gate()
 	gate_token, admitted := platform.frame_gate_begin(gate, .Light)

@@ -74,13 +74,13 @@ Spans :: struct {
 	origin: time.Monotonic_Instant,
 }
 
-@(private = "file")
+@(private)
 spans: Spans
 
 // From main, before anything to measure: nothing without WREN_SPANS.
 spans_start :: proc() {
 	prefix := os.get_env(SPANS_ENV, context.temp_allocator)
-	if prefix == "" { return }
+	if prefix == "" do return
 	spans_open(fmt.to_string("{}.{}.tsv", prefix, os.pid(), allocator = process_allocator()), SPANS_MAX, SPANS_LABEL_BYTES)
 }
 
@@ -95,33 +95,25 @@ spans_open :: proc(path: string, max_spans, label_bytes: int) {
 }
 
 // Recording ends and what it held goes.
-@(private)
-spans_close :: proc() {
-	memory.free(spans.path, process_allocator())
-	memory.free(spans.table, process_allocator())
-	memory.free(spans.labels, process_allocator())
-	spans = {}
-}
-
 spans_enabled :: #force_inline proc "contextless" () -> bool { return spans.on }
 
 // The start of a span: what span_add takes. 0 when spans are off.
 span_now :: #force_inline proc "contextless" () -> i64 {
-	if !spans.on { return 0 }
+	if !spans.on do return 0
 	context = process_context()
 	return i64(time.monotonic_diff(spans.origin, time.monotonic_now()))
 }
 
 // A span from `start` (span_now) to now. A string that does not outlive the call is copied (`copy_label`).
 span_add :: proc "contextless" (kind: Span_Kind, start: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work {}) {
-	if !spans.on { return }
+	if !spans.on do return
 	span_add_until(kind, start, span_now(), label, line, copy_label, work)
 }
 
 span_add_until :: proc "contextless" (kind: Span_Kind, start, end: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work {}) {
-	if !spans.on { return }
+	if !spans.on do return
 	i := spans.count.add(1)
-	if i >= len(spans.table) { return }
+	if i >= len(spans.table) do return
 	text := label
 	if copy_label {
 		at  := spans.used.add(len(label))
@@ -131,14 +123,14 @@ span_add_until :: proc "contextless" (kind: Span_Kind, start, end: i64, label: s
 			copy(spans.labels[at:][:len(label)], label)
 		}
 	}
-	spans.table[i] = Span {start = start, ns = end - start, label = text, line = line, thread = i32(sync.current_thread_id()), kind = kind, work = work}
+	spans.table[i] = Span {.start, ns = end - start, label = text, .line, thread = i32(sync.current_thread_id()), .kind, .work}
 }
 
 span_mark :: proc "contextless" (label: string) { span_add(.Mark, span_now(), label) }
 
 // Process end.
 spans_write :: proc() {
-	if !spans.on { return }
+	if !spans.on do return
 	n := min(spans.count.load(), len(spans.table))
 	b := strings.builder_make(0, process_allocator())
 	defer strings.destroy(&b)

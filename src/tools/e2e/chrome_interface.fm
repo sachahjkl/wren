@@ -15,9 +15,8 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
-@(private = "file") ZOOM_SIZE :: [2]int {1000, 600}
+@(private = "file") ZOOM_SIZE :: [1000, 600]
 @(private = "file") ZOOM_PREF :: "appearance.zoom"
 @(private = "file") ZOOM_WITHIN :: 0.001
 @(private = "file") ON_THE_TOOLBAR :: [2]f32 {300, 10} // window pixels, near the top of the window
@@ -85,7 +84,7 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 	for size in sizes {
 		handle := session.find(w.s, handle_name)
 		testing.expectf(t, handle != nil, "the zone's handle {}", handle_name, loc = loc)
-		if handle == nil { return }
+		if handle == nil do return
 		from      := (handle.rect.min + handle.rect.max) * 0.5
 		to        := from
 		to[along] -= f32(size) * SCALE - panel(w, along) // (the handle is on the page's side: towards it, the panel grows)
@@ -173,7 +172,7 @@ chrome_themes_paint_from_their_palettes :: proc(t: ^testing.T) {
 	seen := collections.map_make([3]u8, string, len(THEMES), context.temp_allocator)
 
 	for th in THEMES {
-		_, _, known := ui.theme_find(ui.THEMES[:], th.name)
+		_, _, known := ui.theme_find(ui.THEMES, th.name)
 		testing.expectf(t, known, "a theme of the interface: {}", th.name)
 		pal  := ui.palette_of(th.name, th.mode == .Light)
 		name := fmt.temp("{} {}", th.name, (proc "contextless" (_v: ui.Theme_Mode) -> string { #partial switch _v { case .System: return "System"; case .Dark: return "Dark"; case .Light: return "Light"; }; return "" })(th.mode))
@@ -250,7 +249,7 @@ title_px :: proc(w: ^Chrome_World, marks: []draw.Text_Mark) -> (px: f32) {
 	bar  := draw.Rect {view.min + w.app.tview.controls.min, view.min + w.app.tview.controls.max}
 
 	for m in marks {
-		if m.glyphs <= 0 { continue }
+		if m.glyphs <= 0 do continue
 		if !draw.rect_contains(view, m.pos) || draw.rect_contains(bar, m.pos) { continue }
 		px = max(px, m.size)
 	}
@@ -306,6 +305,6 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	testing.expect(t, !ui.menu_any_open(), "choosing closes the menu and the drop-down")
 }
 
-@(private = "file") _odin2fm_lc_1_SIZE := [2]int {1280, 500}
+@(private = "file") _odin2fm_lc_1_SIZE := [1280, 500]
 
-@(private = "file") _odin2fm_lc_0_SIZE := [2]int {1280, 500}
+@(private = "file") _odin2fm_lc_0_SIZE := [1280, 500]

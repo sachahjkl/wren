@@ -22,7 +22,6 @@
 // cannot cause catastrophic backtracking).
 #module adblock
 
-#import "std:strings"
 #import "wb:base"
 
 FNV_OFFSET :: u32(2166136261)
@@ -72,13 +71,10 @@ lower_into :: proc "contextless" (dst: []u8, s: string) {
 
 @(private)
 has_upper :: proc "contextless" (s: string) -> bool {
-	for i in 0..<len(s) { if s[i] >= 'A' && s[i] <= 'Z' { return true } }
+	for i in 0..<len(s) { if s[i] >= 'A' && s[i] <= 'Z' do return true }
 
 	return false
 }
-
-@(private)
-trim_ws :: proc(s: string) -> string { return strings.trim_space(s) }
 
 // Number of labels of the public suffix of a host (1 for "com", 2 for "co.uk"). The default knows nothing of the
 // Public Suffix List and treats the last label as the suffix; the browser installs the real one (package blocker).
@@ -87,20 +83,20 @@ suffix_labels_hook: Suffix_Labels_Proc
 
 @(private)
 suffix_labels :: proc(host: string) -> int {
-	if suffix_labels_hook != nil { return suffix_labels_hook(host) }
+	if suffix_labels_hook != nil do return suffix_labels_hook(host)
 	return 1
 }
 
 // Is the host an IPv4 / IPv6 literal (no registrable domain)?
 is_ip_host :: proc "contextless" (h: string) -> bool {
-	if len(h) == 0 { return false }
-	if h[0] == '[' { return true }
+	if len(h) == 0 do return false
+	if h[0] == '[' do return true
 	dots := 0
 
 	for i in 0..<len(h) {
 		c := h[i]
 		if c == '.' { dots += 1; continue }
-		if c < '0' || c > '9' { return false }
+		if c < '0' || c > '9' do return false
 	}
 
 	return dots == 3
@@ -108,13 +104,13 @@ is_ip_host :: proc "contextless" (h: string) -> bool {
 
 // The registrable domain of a host ("a.b.example.co.uk" -> "example.co.uk"); the host itself for IPs and single labels.
 registrable_domain :: proc(host: string) -> string {
-	if host == "" || is_ip_host(host) { return host }
+	if host == "" || is_ip_host(host) do return host
 	n := 1
 
 	for i in 0..<len(host) { if host[i] == '.' { n += 1 } }
 
 	k := suffix_labels(host)
-	if n <= k { return host }
+	if n <= k do return host
 	// keep k+1 labels from the right
 	want := k + 1
 	i    := len(host)
@@ -124,7 +120,7 @@ registrable_domain :: proc(host: string) -> string {
 		i -= 1
 		if host[i] == '.' {
 			seen += 1
-			if seen == want { return host[i + 1:] }
+			if seen == want do return host[i + 1:]
 		}
 	}
 
@@ -143,7 +139,7 @@ url_parts :: proc "contextless" (u: string) -> (p: URL_Parts, ok: bool) {
 	n := len(u)
 	i := 0
 
-	for i < n && u[i] != ':' { c := u[i]; if !(is_alnum(c) || c == '+' || c == '-' || c == '.') { return {}, false }; i += 1 }
+	for i < n && u[i] != ':' { c := u[i]; if !(is_alnum(c) || c == '+' || c == '-' || c == '.') do return {}, false; i += 1 }
 
 	if i == 0 || i + 2 >= n || u[i + 1] != '/' || u[i + 2] != '/' { return {}, false }
 	p.scheme_end = i
@@ -170,6 +166,6 @@ url_parts :: proc "contextless" (u: string) -> (p: URL_Parts, ok: bool) {
 
 url_host :: proc "contextless" (u: string) -> string {
 	p, ok := url_parts(u)
-	if !ok { return "" }
+	if !ok do return ""
 	return u[p.host_start:p.host_end]
 }

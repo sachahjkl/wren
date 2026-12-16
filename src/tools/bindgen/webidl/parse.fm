@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Pos :: struct {
 	file: string,
@@ -154,7 +153,7 @@ Parser :: struct {
 }
 
 @(private)
-lex :: proc(file, src: string, diags: ^collections.Array(Diag)) -> collections.Array(Tok) {
+lex :: proc(_, src: string, _: ^collections.Array(Diag)) -> collections.Array(Tok) {
 	toks := collections.array_make(Tok, 0, context.allocator)
 	line := 1
 	i    := 0
@@ -257,7 +256,7 @@ ident :: proc(p: ^Parser) -> string {
 name_of :: proc(p: ^Parser) -> string { return ident(p) }
 
 parse_file :: proc(file, src: string, defs: ^collections.Array(^Definition), dict_members: ^collections.Map(^Definition, collections.Array(Dict_Member)), diags: ^collections.Array(Diag)) {
-	p     := Parser {file = file, diags = diags, defs = defs, dict_members = dict_members}
+	p     := Parser {.file, .diags, .defs, .dict_members}
 	p.toks = lex(file, src, diags)
 
 	for peek(&p).kind != .EOF && !p.failed {
@@ -267,7 +266,7 @@ parse_file :: proc(file, src: string, defs: ^collections.Array(^Definition), dic
 
 @(private)
 parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
-	if !accept(p, "[") { return nil }
+	if !accept(p, "[") do return nil
 	out := collections.array_make(Ext_Attr, 0, context.allocator)
 
 	for !p.failed {
@@ -300,14 +299,14 @@ parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 			a.has_args = true
 		}
 		collections.append(&out, a)
-		if accept(p, "]") { break }
+		if accept(p, "]") do break
 		expect(p, ",")
 	}
 
 	return collections.to_slice(&out)
 }
 
-PRIMITIVE_PREFIXES := [2]string {"unsigned", "unrestricted"}
+PRIMITIVE_PREFIXES := ["unsigned", "unrestricted"]
 
 @(private)
 parse_single_type :: proc(p: ^Parser) -> ^Type {
@@ -320,7 +319,7 @@ parse_single_type :: proc(p: ^Parser) -> ^Type {
 
 		for !p.failed {
 			collections.append(&members, parse_type(p))
-			if accept(p, ")") { break }
+			if accept(p, ")") do break
 			expect(p, "or")
 		}
 
@@ -402,7 +401,7 @@ parse_args :: proc(p: ^Parser) -> []^Argument {
 		a.name = name_of(p)
 		if accept(p, "=") { a.default = parse_default(p) }
 		collections.append(&out, a)
-		if !accept(p, ",") { break }
+		if !accept(p, ",") do break
 	}
 
 	expect(p, ")")
@@ -462,7 +461,7 @@ parse_definition :: proc(p: ^Parser) {
 		for !is_(p, "}") && !p.failed {
 			t := next(p)
 			collections.append(&vals, t.text)
-			if !accept(p, ",") { break }
+			if !accept(p, ",") do break
 		}
 
 		expect(p, "}")
@@ -614,7 +613,7 @@ parse_iter_types :: proc(p: ^Parser, m: ^Member) {
 // Helpers for the generator.
 
 attr_get :: proc(attrs: []Ext_Attr, name: string) -> (Ext_Attr, bool) {
-	for a in attrs { if a.name == name { return a, true } }
+	for a in attrs { if a.name == name do return a, true }
 
 	return {}, false
 }

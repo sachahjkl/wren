@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // CSS Values and Units, Color Level 4 (the commonly used parts, complete for what pages use): numbers, lengths,
 // percentages, calc() and friends, and every color syntax: named, hex, rgb(), hsl(), hwb(), lab(), lch(), oklab(),
@@ -76,7 +75,7 @@ color_from_u32 :: proc(rgb: u32) -> Color {
 clamp01 :: proc(x: f32) -> f32 { return clamp(x, 0, 1) }
 
 parse_hex_color :: proc(s: string) -> (c: Color, ok: bool) {
-	for ch in transmute([]u8) s { if base.hex_value(ch) < 0 { return {}, false } }
+	for ch in transmute([]u8) s { if base.hex_value(ch) < 0 do return {}, false }
 
 	switch len(s) {
 	case 3, 4:
@@ -119,9 +118,9 @@ read_components :: proc(args: []Value, c: ^Components) -> bool {
 				return false
 			case .Number, .Percentage, .Dimension, .Ident:
 				idx := slash ?3: c.n
-				if idx > 3 { return false }
+				if idx > 3 do return false
 				if !slash && c.n == 3 { idx = 3; slash = true } // legacy comma syntax: rgba(r, g, b, a)
-				if idx == 3 && c.alpha_given { return false }
+				if idx == 3 && c.alpha_given do return false
 				#partial switch t.kind {
 				case .Number: c.vals[idx] = t.num
 				case .Percentage: c.vals[idx], c.is_pct[idx] = t.num, true
@@ -134,12 +133,11 @@ read_components :: proc(args: []Value, c: ^Components) -> bool {
 			}
 		} else if v.kind == .Function {
 			// calc() inside a color component
-			n, ok := eval_simple_calc(v)
-			if !ok { return false }
+			n   := eval_simple_calc(v) or_return
 			idx := slash ?3: c.n
-			if idx > 3 { return false }
+			if idx > 3 do return false
 			if !slash && c.n == 3 { idx = 3; slash = true }
-			if idx == 3 && c.alpha_given { return false }
+			if idx == 3 && c.alpha_given do return false
 			c.vals[idx] = n
 			if slash { c.alpha_given = true } else { c.n += 1 }
 		} else { return false }
@@ -150,8 +148,8 @@ read_components :: proc(args: []Value, c: ^Components) -> bool {
 
 @(private)
 alpha_of :: proc(c: Components) -> f32 {
-	if !c.alpha_given { return 1 }
-	if c.is_none[3] { return 0 }
+	if !c.alpha_given do return 1
+	if c.is_none[3] do return 0
 	return clamp01(f32(c.is_pct[3] ?c.vals[3] / 100: c.vals[3]))
 }
 
@@ -168,78 +166,9 @@ hue_degrees :: proc(v: f64, unit: string) -> f64 {
 	return d
 }
 
-@(private)
-hsl_to_rgb :: proc(h, s, l: f64) -> [3]f32 {
-	f :: proc(n, h, s, l: f64) -> f64 {
-		k := math.mod(n + h / 30, 12)
-		a := s * min(l, 1 - l)
-		return l - a * max(-1, min(k - 3, min(9 - k, 1)))
-	}
-	return {f32(f(0, h, s, l)), f32(f(8, h, s, l)), f32(f(4, h, s, l))}
-}
-
-@(private)
-srgb_encode :: proc(x: f64) -> f32 {
-	a := math.absolute(x)
-	v: f64
-	if a <= 0.0031308 { v = 12.92 * a } else { v = 1.055 * math.pow(a, 1 / 2.4) - 0.055 }
-	return clamp01(f32(f64_sign(x) * v))
-}
-
-@(private)
-srgb_decode :: proc(x: f32) -> f64 {
-	a := math.absolute(f64(x))
-	v: f64
-	if a <= 0.04045 { v = a / 12.92 } else { v = math.pow((a + 0.055) / 1.055, 2.4) }
-	return f64_sign(f64(x)) * v
-}
-
-@(private)
-xyz_d50_to_srgb :: proc(x, y, z: f64) -> Color {
-	// XYZ D50 -> linear sRGB (Bradford-adapted matrix)
-	r := 3.1338561 * x - 1.6168667 * y - 0.4906146 * z
-	g := -0.9787684 * x + 1.9161415 * y + 0.0334540 * z
-	b := 0.0719453 * x - 0.2289914 * y + 1.4052427 * z
-	return {srgb_encode(r), srgb_encode(g), srgb_encode(b), 1}
-}
-
-@(private)
-lab_to_srgb :: proc(l, a, b: f64) -> Color {
-	fy := (l + 16) / 116
-	fx := a / 500 + fy
-	fz := fy - b / 200
-	e  := 216.0 / 24389.0
-	k  := 24389.0 / 27.0
-	xr := fx * fx * fx > e ?fx * fx * fx: (116 * fx - 16) / k
-	yr := l > k * e ?math.pow((l + 16) / 116, 3): l / k
-	zr := fz * fz * fz > e ?fz * fz * fz: (116 * fz - 16) / k
-	return xyz_d50_to_srgb(xr * 0.3457 / 0.3585, yr, zr * (1 - 0.3457 - 0.3585) / 0.3585)
-}
-
-@(private)
-oklab_to_srgb :: proc(l, a, b: f64) -> Color {
-	l_         := l + 0.3963377774 * a + 0.2158037573 * b
-	m_         := l - 0.1055613458 * a - 0.0638541728 * b
-	s_         := l - 0.0894841775 * a - 1.2914855480 * b
-	l3, m3, s3 := l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_
-	r  := 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3
-	g  := -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3
-	bb := -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3
-	return {srgb_encode(r), srgb_encode(g), srgb_encode(bb), 1}
-}
-
-@(private)
-srgb_to_oklab :: proc(c: Color) -> [3]f64 {
-	r, g, b := srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)
-	l       := math.pow(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 1.0 / 3.0)
-	m       := math.pow(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 1.0 / 3.0)
-	s       := math.pow(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b, 1.0 / 3.0)
-	return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s}
-}
-
 parse_color :: proc(input: []Value, env: ^Color_Env) -> (cv: Color_Value, ok: bool) {
 	vs := trim_values(input)
-	if len(vs) != 1 { return {}, false }
+	if len(vs) != 1 do return {}, false
 	v := vs[0]
 	switch v.kind {
 	case .Token:
@@ -272,7 +201,7 @@ parse_color :: proc(input: []Value, env: ^Color_Env) -> (cv: Color_Value, ok: bo
 @(private)
 parse_color_function :: proc(f: Value, env: ^Color_Env) -> (cv: Color_Value, ok: bool) {
 	sc, cur, good := parse_color_function_sc(f, env)
-	if !good { return {}, false }
+	if !good do return {}, false
 	if cur { return Color_Value { kind = .Current_Color }, true }
 	return Color_Value {rgba = color_to_srgb(sc)}, true
 }
@@ -482,8 +411,8 @@ calc_node :: proc(alloc: Arena_Alloc, op: Calc_Op, a: ^Calc, b: ^Calc = nil, c: 
 // Some leaf of the tree is an angle.
 @(private)
 calc_has_angle :: proc(n: ^Calc) -> bool {
-	if n == nil { return false }
-	if n.op == .Dimension && n.unit == .Deg { return true }
+	if n == nil do return false
+	if n.op == .Dimension && n.unit == .Deg do return true
 	#partial switch n.op {
 	case .Asin, .Acos, .Atan, .Atan2: return true // their result is an angle
 	case .Sin, .Cos, .Tan: return false // their result is a number
@@ -506,28 +435,28 @@ is_math_function :: proc(name: string) -> bool {
 // anchor() and anchor-size() are refused here: only the properties that take them read them (parse_calc_anchored).
 parse_calc :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 	n := parse_calc_anchored(f, alloc)
-	if n != nil && calc_has_anchor(n) { return nil }
+	if n != nil && calc_has_anchor(n) do return nil
 	return n
 }
 
 // parse_calc, also of anchor(), anchor-size() and math functions that hold them.
 parse_calc_anchored :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 	n := parse_calc_tree(f, alloc)
-	if n != nil && !calc_depth_ok(n) { return nil }
+	if n != nil && !calc_depth_ok(n) do return nil
 	return n
 }
 
 // Some node of the tree is anchor() or anchor-size().
 calc_has_anchor :: proc(n: ^Calc) -> bool {
-	if n == nil { return false }
-	if n.op == .Anchor || n.op == .Anchor_Size { return true }
+	if n == nil do return false
+	if n.op == .Anchor || n.op == .Anchor_Size do return true
 	return calc_has_anchor(n.a) || calc_has_anchor(n.b) || calc_has_anchor(n.c)
 }
 
 // Some node of the tree is anchor() (anchor-size() is the rest of what calc_has_anchor finds).
 calc_has_anchor_position :: proc(n: ^Calc) -> bool {
-	if n == nil { return false }
-	if n.op == .Anchor { return true }
+	if n == nil do return false
+	if n.op == .Anchor do return true
 	return calc_has_anchor_position(n.a) || calc_has_anchor_position(n.b) || calc_has_anchor_position(n.c)
 }
 
@@ -537,51 +466,51 @@ calc_has_anchor_position :: proc(n: ^Calc) -> bool {
 parse_anchor_function :: proc(f: Value, alloc: Arena_Alloc, size_fn: bool) -> ^Calc {
 	parts := split_commas(f.children, context.temp_allocator)
 	if len(parts) == 0 { return size_fn ?calc_anchor_node(alloc, .Anchor_Size, "", .None): nil }
-	if len(parts) > 2 { return nil }
+	if len(parts) > 2 do return nil
 	name := ""
 	key  := Anchor_Keyword.None
 	pct: ^Calc
 
 	for v in parts[0] {
-		if is_ws_value(v) { continue }
+		if is_ws_value(v) do continue
 		if v.kind == .Token && v.tok.kind == .Ident {
 			if strings.has_prefix(v.tok.text, "--") {
-				if name != "" { return nil }
+				if name != "" do return nil
 				name = (strings.clone(v.tok.text, alloc) or_else "")
 				continue
 			}
 			k, ok := anchor_keyword(base.ascii_lower(v.tok.text), size_fn)
-			if !ok || key != .None { return nil }
+			if !ok || key != .None do return nil
 			key = k
 			continue
 		}
 		// a percentage, or a math function of percentages
-		if size_fn || key != .None { return nil }
+		if size_fn || key != .None do return nil
 		#partial switch v.kind {
 		case .Token:
-			if v.tok.kind != .Percentage { return nil }
+			if v.tok.kind != .Percentage do return nil
 			pct = (memory.new(Calc, alloc) or_else nil)
 			pct.op, pct.num, pct.unit = .Dimension, v.tok.num, .Percent
 		case .Function:
 			pct = parse_calc_tree(v, alloc)
-			if pct == nil || calc_type(pct) != .Percent { return nil }
+			if pct == nil || calc_type(pct) != .Percent do return nil
 		case: return nil
 		}
 		key = .Percent
 	}
 
-	if !size_fn && key == .None { return nil }
-	if len(parts) == 2 && len(trim_values(parts[0])) == 0 { return nil } // anchor-size(, 1px)
+	if !size_fn && key == .None do return nil
+	if len(parts) == 2 && len(trim_values(parts[0])) == 0 do return nil // anchor-size(, 1px)
 	n  := calc_anchor_node(alloc, size_fn ? .Anchor_Size: .Anchor, name, key)
 	n.b = pct
 	if len(parts) == 2 {
 		n.a = calc_sum(trim_values(parts[1]), alloc, 0)
-		if n.a == nil { return nil }
+		if n.a == nil do return nil
 		#partial switch calc_type(n.a) {
 		case .Length, .Percent, .Length_Percent:
 		case .Number:
 			// a unitless zero is a length here
-			if n.a.op != .Number || n.a.num != 0 { return nil }
+			if n.a.op != .Number || n.a.num != 0 do return nil
 			n.a.op, n.a.unit = .Dimension, .Px
 		case: return nil
 		}
@@ -594,7 +523,7 @@ calc_anchor_node :: proc(alloc: Arena_Alloc, op: Calc_Op, name: string, key: Anc
 	n        := (memory.new(Calc, alloc) or_else nil)
 	n.op      = op
 	n.anchor  = (memory.new(Anchor_Ref, alloc) or_else nil)
-	n.anchor^ = Anchor_Ref {name = name, side = key}
+	n.anchor^ = Anchor_Ref {.name, side = key}
 	return n
 }
 
@@ -629,16 +558,16 @@ anchor_keyword :: proc(id: string, size_fn: bool) -> (Anchor_Keyword, bool) {
 
 @(private)
 parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
-	if f.kind != .Function { return nil }
+	if f.kind != .Function do return nil
 	name := base.ascii_lower(f.tok.text)
 	args :: proc(f: Value, alloc: Arena_Alloc, lo, hi: int) -> ([]^Calc, bool) {
 		parts := split_commas(f.children, context.temp_allocator)
-		if len(parts) < lo || len(parts) > hi { return nil, false }
+		if len(parts) < lo || len(parts) > hi do return nil, false
 		out := (memory.make_slice(^Calc, len(parts), context.temp_allocator) or_else nil)
 
 		for p, i in parts {
 			out[i] = calc_sum(trim_values(p), alloc, 0)
-			if out[i] == nil { return nil, false }
+			if out[i] == nil do return nil, false
 		}
 
 		return out, true
@@ -649,9 +578,9 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 	case "anchor-size": return parse_anchor_function(f, alloc, true)
 	case "min", "max", "hypot":
 		xs, ok := args(f, alloc, 1, 64)
-		if !ok { return nil }
+		if !ok do return nil
 		op: Calc_Op = name == "min" ? .Min: name == "max" ? .Max: .Hypot
-		if op == .Hypot && len(xs) == 1 { return calc_node(alloc, .Abs, xs[0]) }
+		if op == .Hypot && len(xs) == 1 do return calc_node(alloc, .Abs, xs[0])
 		acc := xs[0]
 
 		for i in 1..<len(xs) { acc = calc_node(alloc, op, acc, xs[i]) }
@@ -659,25 +588,25 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 		return acc
 	case "clamp":
 		xs, ok := args(f, alloc, 3, 3)
-		if !ok { return nil }
+		if !ok do return nil
 		return calc_node(alloc, .Clamp, xs[0], xs[1], xs[2])
 	case "abs", "sign", "sqrt", "exp":
 		xs, ok := args(f, alloc, 1, 1)
-		if !ok { return nil }
+		if !ok do return nil
 		op: Calc_Op = name == "abs" ? .Abs: name == "sign" ? .Sign: name == "sqrt" ? .Sqrt: .Exp
 		return calc_node(alloc, op, xs[0])
 	case "mod", "rem", "pow", "atan2":
 		xs, ok := args(f, alloc, 2, 2)
-		if !ok { return nil }
+		if !ok do return nil
 		op: Calc_Op = name == "mod" ? .Mod: name == "rem" ? .Rem: name == "pow" ? .Pow: .Atan2
 		return calc_node(alloc, op, xs[0], xs[1])
 	case "log":
 		xs, ok := args(f, alloc, 1, 2)
-		if !ok { return nil }
+		if !ok do return nil
 		return calc_node(alloc, .Log, xs[0], len(xs) == 2 ?xs[1]: nil)
 	case "sin", "cos", "tan":
 		xs, ok := args(f, alloc, 1, 1)
-		if !ok { return nil }
+		if !ok do return nil
 		x := xs[0]
 		if calc_has_angle(x) { // degrees -> radians
 			k := (memory.new(Calc, alloc) or_else nil); k.op, k.num = .Number, 3.14159265358979323846 / 180
@@ -686,7 +615,7 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 		return calc_node(alloc, name == "sin" ? .Sin: name == "cos" ? .Cos: .Tan, x)
 	case "asin", "acos", "atan":
 		xs, ok := args(f, alloc, 1, 1)
-		if !ok { return nil }
+		if !ok do return nil
 		return calc_node(alloc, name == "asin" ? .Asin: name == "acos" ? .Acos: .Atan, xs[0])
 	case "round":
 		// round([strategy,] A [, B])
@@ -700,13 +629,13 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 			case "to-zero": strategy = .To_Zero; parts = parts[1:]
 			}
 		}
-		if len(parts) < 1 || len(parts) > 2 { return nil }
+		if len(parts) < 1 || len(parts) > 2 do return nil
 		a := calc_sum(trim_values(parts[0]), alloc, 0)
-		if a == nil { return nil }
+		if a == nil do return nil
 		b: ^Calc
 		if len(parts) == 2 {
 			b = calc_sum(trim_values(parts[1]), alloc, 0)
-			if b == nil { return nil }
+			if b == nil do return nil
 		} else {
 			b = (memory.new(Calc, alloc) or_else nil); b.op, b.num = .Number, 1
 		}
@@ -733,7 +662,7 @@ calc_depth_ok :: proc(root: ^Calc) -> bool {
 
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
-		if it.d > CALC_MAX_TREE_DEPTH { return false }
+		if it.d > CALC_MAX_TREE_DEPTH do return false
 
 		for k in ([3]^Calc { it.n.a, it.n.b, it.n.c }) { if k != nil { collections.append(&stack, Item { k, it.d + 1 }) } }
 	}
@@ -743,7 +672,7 @@ calc_depth_ok :: proc(root: ^Calc) -> bool {
 
 @(private)
 calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
-	if depth > CALC_MAX_DEPTH || len(vs) == 0 { return nil }
+	if depth > CALC_MAX_DEPTH || len(vs) == 0 do return nil
 	// split into terms at top-level + and -  (they must be surrounded by whitespace; a sign glued to a number is part of it)
 	terms    := collections.array_make(^Calc, 0, context.temp_allocator)
 	signs    := collections.array_make(bool, 0, context.temp_allocator) // true = subtract
@@ -752,7 +681,7 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 	flush :: proc(cur: ^collections.Array(Value), terms: ^collections.Array(^Calc), signs: ^collections.Array(bool), neg: bool, alloc: Arena_Alloc, depth: int) -> bool {
 		t := calc_product(trim_values(collections.to_slice(cur)), alloc, depth)
 		collections.clear(cur)
-		if t == nil { return false }
+		if t == nil do return false
 		collections.append(terms, t)
 		collections.append(signs, neg)
 		return true
@@ -760,14 +689,14 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 
 	for v in vs {
 		if v.kind == .Token && v.tok.kind == .Delim && (v.tok.text == "+" || v.tok.text == "-") && cur.count > 0 {
-			if !flush(&cur, &terms, &signs, next_neg, alloc, depth) { return nil }
+			if !flush(&cur, &terms, &signs, next_neg, alloc, depth) do return nil
 			next_neg = v.tok.text == "-"
 			continue
 		}
 		collections.append(&cur, v)
 	}
 
-	if !flush(&cur, &terms, &signs, next_neg, alloc, depth) { return nil }
+	if !flush(&cur, &terms, &signs, next_neg, alloc, depth) do return nil
 	acc := terms.data[0]
 	if signs.data[0] { n := (memory.new(Calc, alloc) or_else nil); n.op, n.a = .Neg, acc; acc = n }
 
@@ -783,22 +712,22 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 
 @(private)
 calc_product :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
-	if len(vs) == 0 { return nil }
+	if len(vs) == 0 do return nil
 	acc: ^Calc
 	op := Calc_Op.Mul
 	expect_operand := true // operands and * / alternate; two operands in a row are invalid
 
 	for v in vs {
-		if is_ws_value(v) { continue }
+		if is_ws_value(v) do continue
 		if v.kind == .Token && v.tok.kind == .Delim && (v.tok.text == "*" || v.tok.text == "/") {
-			if expect_operand { return nil }
+			if expect_operand do return nil
 			op = v.tok.text == "*" ? .Mul: .Div
 			expect_operand = true
 			continue
 		}
-		if !expect_operand { return nil }
+		if !expect_operand do return nil
 		leaf := calc_leaf(v, alloc, depth)
-		if leaf == nil { return nil }
+		if leaf == nil do return nil
 		expect_operand = false
 		if acc == nil { acc = leaf; continue }
 		n := (memory.new(Calc, alloc) or_else nil)
@@ -806,7 +735,7 @@ calc_product :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 		acc = n
 	}
 
-	if expect_operand { return nil } // a dangling operator
+	if expect_operand do return nil // a dangling operator
 	return acc
 }
 
@@ -824,7 +753,7 @@ calc_leaf :: proc(v: Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 			if ms, ok := time_unit_to_ms(t.num, t.text); ok { n.op, n.num, n.unit = .Dimension, ms, .Ms; break }
 			if deg, ok := angle_unit_to_deg(t.num, t.text); ok { n.op, n.num, n.unit = .Dimension, deg, .Deg; break }
 			u, ok := relative_unit(t.text)
-			if !ok { return nil }
+			if !ok do return nil
 			n.op, n.num, n.unit = .Dimension, t.num, u
 		case .Ident:
 			switch base.ascii_lower(t.text) {
@@ -838,13 +767,13 @@ calc_leaf :: proc(v: Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 		case: return nil
 		}
 	case .Block:
-		if v.tok.kind != .Open_Paren { return nil }
+		if v.tok.kind != .Open_Paren do return nil
 		inner := calc_sum(trim_values(v.children), alloc, depth + 1)
-		if inner == nil { return nil }
+		if inner == nil do return nil
 		return inner
 	case .Function:
 		inner := parse_calc_tree(v, alloc)
-		if inner == nil { return nil }
+		if inner == nil do return nil
 		return inner
 	}
 	return n
@@ -857,7 +786,7 @@ eval_calc :: proc(n: ^Calc, c: Length_Context) -> f64 { return finite(eval_calc_
 
 @(private)
 eval_calc_node :: proc(n: ^Calc, c: Length_Context) -> f64 {
-	if n == nil { return 0 }
+	if n == nil do return 0
 	switch n.op {
 	case .Number: return n.num
 	case .Dimension: return resolve_unit(n.num, n.unit, c)
@@ -878,7 +807,7 @@ eval_calc_node :: proc(n: ^Calc, c: Length_Context) -> f64 {
 		return x > 0 ?1: x < 0 ? - 1: 0
 	case .Round:
 		a, b := eval_calc(n.a, c), eval_calc(n.b, c)
-		if b == 0 { return a }
+		if b == 0 do return a
 		q := a / b
 		r: f64
 		switch n.strategy {
@@ -890,11 +819,11 @@ eval_calc_node :: proc(n: ^Calc, c: Length_Context) -> f64 {
 		return r * b
 	case .Mod:
 		a, b := eval_calc(n.a, c), eval_calc(n.b, c)
-		if b == 0 { return 0 }
+		if b == 0 do return 0
 		return a - b * math.floor(a / b)
 	case .Rem:
 		a, b := eval_calc(n.a, c), eval_calc(n.b, c)
-		if b == 0 { return 0 }
+		if b == 0 do return 0
 		return a - b * math.truncate(a / b)
 	case .Pow: return finite(math.pow(eval_calc(n.a, c), eval_calc(n.b, c)))
 	case .Sqrt: return finite(math.sqrt(max(eval_calc(n.a, c), 0)))
@@ -903,10 +832,10 @@ eval_calc_node :: proc(n: ^Calc, c: Length_Context) -> f64 {
 		return finite(math.sqrt(a * a + b * b))
 	case .Log:
 		x := eval_calc(n.a, c)
-		if x <= 0 { return 0 }
-		if n.b == nil { return math.log(x) }
+		if x <= 0 do return 0
+		if n.b == nil do return math.log(x)
 		base := eval_calc(n.b, c)
-		if base <= 0 || base == 1 { return 0 }
+		if base <= 0 || base == 1 do return 0
 		return math.log(x) / math.log(base)
 	case .Exp: return finite(math.exp(eval_calc(n.a, c)))
 	case .Sin: return math.sin(eval_calc(n.a, c))
@@ -928,9 +857,9 @@ CALC_INFINITY :: 1e15
 // finite values past `infinity` saturate there too (they would overflow f32).
 @(private)
 finite :: proc(x: f64) -> f64 {
-	if math.is_nan(x) { return 0 }
-	if x > CALC_INFINITY { return CALC_INFINITY }
-	if x < -CALC_INFINITY { return -CALC_INFINITY }
+	if math.is_nan(x) do return 0
+	if x > CALC_INFINITY do return CALC_INFINITY
+	if x < -CALC_INFINITY do return -CALC_INFINITY
 	return x
 }
 
@@ -939,12 +868,12 @@ finite :: proc(x: f64) -> f64 {
 Calc_Type :: enum u8 { Invalid, Number, Length, Percent, Length_Percent, Angle, Time }
 
 calc_type :: proc(n: ^Calc) -> Calc_Type {
-	if n == nil { return .Invalid }
+	if n == nil do return .Invalid
 	same :: proc(a, b: Calc_Type) -> Calc_Type {
-		if a == .Invalid || b == .Invalid { return .Invalid }
-		if a == b { return a }
+		if a == .Invalid || b == .Invalid do return .Invalid
+		if a == b do return a
 		lp := proc(t: Calc_Type) -> bool { return t == .Length || t == .Percent || t == .Length_Percent }
-		if lp(a) && lp(b) { return .Length_Percent }
+		if lp(a) && lp(b) do return .Length_Percent
 		return .Invalid
 	}
 	switch n.op {
@@ -961,16 +890,16 @@ calc_type :: proc(n: ^Calc) -> Calc_Type {
 	case .Clamp: return same(same(calc_type(n.a), calc_type(n.b)), calc_type(n.c))
 	case .Mul:
 		a, b := calc_type(n.a), calc_type(n.b)
-		if a == .Number { return b }
-		if b == .Number { return a }
+		if a == .Number do return b
+		if b == .Number do return a
 		return .Invalid
 	case .Div:
-		if calc_type(n.b) != .Number { return .Invalid }
+		if calc_type(n.b) != .Number do return .Invalid
 		return calc_type(n.a)
 	case .Abs, .Neg: return calc_type(n.a)
 	case .Sign: return calc_type(n.a) == .Invalid ? .Invalid: .Number
 	case .Pow, .Sqrt, .Exp, .Log:
-		for x in ([3]^Calc { n.a, n.b, n.c }) { if x != nil && calc_type(x) != .Number { return .Invalid } }
+		for x in ([3]^Calc { n.a, n.b, n.c }) { if x != nil && calc_type(x) != .Number do return .Invalid }
 
 		return .Number
 	case .Sin, .Cos, .Tan:
@@ -988,7 +917,7 @@ calc_type :: proc(n: ^Calc) -> Calc_Type {
 // A calc() of numbers (color components, numbers). Lengths, times and angles are refused.
 eval_number_calc :: proc(f: Value) -> (f64, bool) {
 	n := parse_calc(f, context.temp_allocator)
-	if n == nil || calc_type(n) != .Number { return 0, false }
+	if n == nil || calc_type(n) != .Number do return 0, false
 	return eval_calc(n, Length_Context {font_size = 16, root_font_size = 16}), true
 }
 
@@ -996,16 +925,16 @@ eval_number_calc :: proc(f: Value) -> (f64, bool) {
 eval_simple_calc :: proc(f: Value) -> (f64, bool) {
 	tmp := context.temp_allocator
 	n   := parse_calc(f, tmp)
-	if n == nil { return 0, false }
+	if n == nil do return 0, false
 	return eval_calc(n, Length_Context {font_size = 16, root_font_size = 16}), true
 }
 
 // A bare number token (also accepts calc() of numbers).
 parse_number :: proc(input: []Value) -> (f64, bool) {
 	vs := trim_values(input)
-	if len(vs) != 1 { return 0, false }
+	if len(vs) != 1 do return 0, false
 	if vs[0].kind == .Token && vs[0].tok.kind == .Number { return vs[0].tok.num, true }
-	if vs[0].kind == .Function { return eval_number_calc(vs[0]) }
+	if vs[0].kind == .Function do return eval_number_calc(vs[0])
 	return 0, false
 }
 
@@ -1013,8 +942,7 @@ parse_integer :: proc(input: []Value) -> (int, bool) {
 	vs := trim_values(input)
 	if len(vs) == 1 && vs[0].kind == .Token && vs[0].tok.kind == .Number && vs[0].tok.is_int { return int(vs[0].tok.num), true }
 	if len(vs) == 1 && vs[0].kind == .Function { // calc() of numbers, rounded to the nearest integer
-		n, ok := eval_number_calc(vs[0])
-		if !ok { return 0, false }
+		n := eval_number_calc(vs[0]) or_return
 		return int(clamp(math.round(n), -2_147_483_647, 2_147_483_647)), true
 	}
 	return 0, false
@@ -1091,13 +1019,13 @@ write_token :: proc(sb: ^strings.Builder, t: Token) {
 write_short_decimal :: proc(sb: ^strings.Builder, v: f64) -> bool {
 	POW10 := [7]f64 {1, 10, 100, 1000, 10000, 100000, 1000000}
 	a     := abs(v)
-	if !(a >= 1e-4 && a < 1e6) { return false } // %g's exponent starts outside
+	if !(a >= 1e-4 && a < 1e6) do return false // %g's exponent starts outside
 	pow := POW10
 
 	for k in 0..<len(pow) {
 		scaled := a * pow[k]
 		m      := u64(scaled + 0.5)
-		if f64(m) / pow[k] != a { continue }
+		if f64(m) / pow[k] != a do continue
 		if v < 0 { strings.builder_write_byte(sb, '-') }
 		buf: [24]u8
 		n := len(buf)

@@ -29,7 +29,7 @@ on_own_desktop :: proc(code: ^int, temp: string) -> bool {
 	if v, _ := os.lookup_env(ON_DESKTOP_VAR, context.temp_allocator); v != "" { return false }
 	name    := fmt.temp("WrenTests-{}", os.pid())
 	desktop := CreateDesktopW(tkbase.utf8_to_wstring(name, context.temp_allocator), nil, nil, 0, DESKTOP_RIGHTS, nil)
-	if desktop == nil { return false }
+	if desktop == nil do return false
 	defer CloseDesktop(desktop)
 
 	_       = os.make_directory_all(temp)
@@ -37,7 +37,7 @@ on_own_desktop :: proc(code: ^int, temp: string) -> bool {
 	sa     := win.SECURITY_ATTRIBUTES {nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
 	share  := win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE
 	file   := win.CreateFileW(tkbase.utf8_to_wstring(output, context.temp_allocator), win.GENERIC_WRITE, share, &sa, win.CREATE_ALWAYS, 0, nil)
-	if file == win.INVALID_HANDLE_VALUE { return false }
+	if file == win.INVALID_HANDLE_VALUE do return false
 	defer os.remove(output)
 
 	si     := win.STARTUPINFOW {cb = size_of(win.STARTUPINFOW), dwFlags = win.STARTF_USESTDHANDLES, hStdOutput = file, hStdError = file}
@@ -74,12 +74,12 @@ on_own_desktop :: proc(code: ^int, temp: string) -> bool {
 		done := win.WaitForSingleObject(pi.hProcess, POLL_MS) == win.WAIT_OBJECT_0
 		if rerr == .None {
 			for {
-				n, _ := os.read(reader, buf[:])
-				if n <= 0 { break }
+				n, _ := os.read(reader, buf)
+				if n <= 0 do break
 				os.write(os.stdout, buf[:n])
 			}
 		}
-		if done { break }
+		if done do break
 	}
 
 	if rerr == .None { os.close(reader) }

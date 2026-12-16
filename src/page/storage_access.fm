@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A request waiting for the person (the shell answers with storage_access_done).
 Storage_Access_Ask :: struct {
@@ -54,7 +53,7 @@ sa_activate :: proc(p: ^Page) {
 	p.env.storage_access = .Active
 
 	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; q := _me0.value;
-		if q == p || q.closed || q.env.storage_access != .None { continue }
+		if q == p || q.closed || q.env.storage_access != .None do continue
 		if url.same_site(q.env.site, p.env.site) && url.same_site(q.env.top_level_site, p.env.top_level_site) { q.env.storage_access = .Inactive }
 	}
 }
@@ -66,7 +65,7 @@ sa_decide :: proc(site, top: string, granted: bool) {
 	collections.map_set(&the_pages.sa_decisions, (strings.clone(key, context.allocator) or_else ""), granted)
 }
 
-Document_hasStorageAccess :: proc(c: ^Call) -> u64 {
+api_host_document_has_storage_access :: proc(c: ^Call) -> u64 {
 	p   := c.page
 	pr  := promise_create(p, c.owner)
 	has := !p.env.origin.opaque && (!sa_third_party(p) || p.env.storage_access == .Active)
@@ -74,7 +73,7 @@ Document_hasStorageAccess :: proc(c: ^Call) -> u64 {
 	return pr
 }
 
-Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
+api_host_document_request_storage_access :: proc(c: ^Call) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	refuse :: proc(p: ^Page, pr: u64, why: string) { promise_reject(p, pr, i64(Api_Error.Not_Allowed), fmt.temp("NotAllowedError: {}", why)) }
@@ -118,7 +117,7 @@ storage_access_done :: proc(req: ^Storage_Access_Ask, granted: bool) {
 	defer { memory.free_string(req.site, context.allocator); memory.free_string(req.top, context.allocator); memory.free_ptr(req, context.allocator) }
 	sa_decide(req.site, req.top, granted)
 	p := page_by_id(req.page)
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	if granted {
 		sa_activate(p)
 		promise_resolve(p, req.promise, 0)

@@ -32,7 +32,7 @@ flat_sizes_of_the_flat_tree :: proc(t: ^testing.T) {
 
 	for h, nd in base.pool_next(&doc.nodes, &it) {
 		in_flat := nd.parent == doc.root || dom.flat_parent(doc, h) != base.NIL_HANDLE
-		if nd.kind != .Element || !in_flat || !dom.is_connected(doc, h) { continue }
+		if nd.kind != .Element || !in_flat || !dom.is_connected(doc, h) do continue
 		testing.expectf(t, sizes[base.handle_index(h)] == count(doc, h), "<{}>: {}, the flat tree holds {}", nd.name, sizes[base.handle_index(h)], count(doc, h))
 		checked += 1
 	}
@@ -94,7 +94,7 @@ recycled_pass_slots :: proc(t: ^testing.T) {
 	it: u32
 
 	for h, nd in base.pool_next(&doc.nodes, &it) {
-		if nd.kind != .Element { continue }
+		if nd.kind != .Element do continue
 		a, b := style_of(second, h), style_of(fresh, h)
 		if (a == nil) != (b == nil) || (a != nil && !computed_equal(a, b)) { differ += 1 }
 		if a != nil { styled += 1 }

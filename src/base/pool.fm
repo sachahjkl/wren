@@ -169,7 +169,7 @@ next_tag: u32
 tag_new :: proc "contextless" () -> u32 {
 	for {
 		t := intrinsics.atomic_add(&next_tag, 1) & HANDLE_TAG_MASK
-		if t != 0 { return t }
+		if t != 0 do return t
 	}
 }
 

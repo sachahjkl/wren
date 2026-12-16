@@ -25,18 +25,18 @@ timezone_name :: proc() -> string {
 	copy(tz_name_cache[:], "UTC")
 	tz_name_len = 3
 	lib        := win.LoadLibraryExW(tkbase.utf8_to_wstring("icu.dll"), nil, {.LOAD_LIBRARY_SEARCH_SYSTEM32}) // (the system's, never one beside the program or in the working directory)
-	if lib == nil { return "UTC" }
+	if lib == nil do return "UTC"
 	Get_Default :: proc "c" (result: [^]u16, capacity: i32, status: ^i32) -> i32
 	fp := win.GetProcAddress(lib, "ucal_getDefaultTimeZone")
-	if fp == nil { return "UTC" }
+	if fp == nil do return "UTC"
 	get := Get_Default(fp)
 	buf: [TZ_NAME_MAX_BYTES]u16
 	status: i32
 	n := get(&buf[0], TZ_NAME_MAX_BYTES, &status)
-	if status > 0 || n <= 0 || n > TZ_NAME_MAX_BYTES - 1 { return "UTC" }
+	if status > 0 || n <= 0 || n > TZ_NAME_MAX_BYTES - 1 do return "UTC"
 
 	for i in 0..<int(n) {
-		if buf[i] > 127 { return "UTC" }
+		if buf[i] > 127 do return "UTC"
 		tz_name_cache[i] = u8(buf[i])
 	}
 
@@ -48,15 +48,15 @@ timezone_name :: proc() -> string {
 // the daylight saving rules of the system's time zone for that date (dynamic time zone rules included).
 timezone_offset :: proc "contextless" (time_ms: f64) -> i32 {
 	EPOCH_DIFF_100NS :: 116444736000000000 // 1601-01-01 to 1970-01-01
-	if time_ms != time_ms || time_ms > 8.64e15 || time_ms < -8.64e15 { return 0 }
+	if time_ms != time_ms || time_ms > 8.64e15 || time_ms < -8.64e15 do return 0
 	t := i64(time_ms) * 10_000 + EPOCH_DIFF_100NS
 	if t < 0 { t = EPOCH_DIFF_100NS } // before 1601: the rules of 1970 are as good as any
 	ft := win.FILETIME {dwLowDateTime = u32(t), dwHighDateTime = u32(t >> 32)}
 	utc, local: win.SYSTEMTIME
-	if !FileTimeToSystemTime(&ft, &utc) { return 0 }
-	if !SystemTimeToTzSpecificLocalTimeEx(nil, &utc, &local) { return 0 }
+	if !FileTimeToSystemTime(&ft, &utc) do return 0
+	if !SystemTimeToTzSpecificLocalTimeEx(nil, &utc, &local) do return 0
 	lft: win.FILETIME
-	if !SystemTimeToFileTime(&local, &lft) { return 0 }
+	if !SystemTimeToFileTime(&local, &lft) do return 0
 	l := i64(lft.dwHighDateTime) << 32 | i64(lft.dwLowDateTime)
 	return i32((t - l) / 600_000_000)
 }

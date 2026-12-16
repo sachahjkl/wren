@@ -71,9 +71,9 @@ painted_bounds :: proc(pt: Painted) -> draw.Rect {
 // not painted for this document (the Vault's dropdown anchors to it: vault_fill.odin).
 forms_control_screen_rect :: proc(app: ^App, f: ^forms.Forms, h: base.Handle) -> (draw.Rect, bool) {
 	fv := forms_view(app)
-	if f == nil || fv.page_id != f.id { return {}, false }
+	if f == nil || fv.page_id != f.id do return {}, false
 	pt, ok := collections.get(&fv.painted, h)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	return forms_painted_bounds(pt), true
 }
 
@@ -91,7 +91,7 @@ forms_painted_bounds :: proc(pt: Painted) -> draw.Rect {
 			}
 		}
 
-		if n > 0 { return r }
+		if n > 0 do return r
 	}
 	return draw.affine_bounds(pt.xform, pt.content)
 }
@@ -191,7 +191,7 @@ caret_phase :: proc(app: ^App, f: ^forms.Forms) -> (on, caret: bool, period: int
 	a, b, _ := forms.selection(f, f.focus)
 	if !page_shows_focus(app) || !forms.is_text_field(f, f.focus) || !window_is_front(app) || a != b || !forms.is_mutable(f, f.focus) { return false, false, 0 }
 	period = blink_ms(app)
-	if period <= 0 { return true, true, 0 }
+	if period <= 0 do return true, true, 0
 	elapsed := busy_caret_elapsed_ms(app, fv.caret_epoch)
 	return int(elapsed / f64(period)) % 2 == 0, true, period
 }
@@ -280,15 +280,15 @@ Caret_Painted :: struct {
 // The window a timer of the form controls was set for (nil: it closed). An App with no window (a test's) has its bare one.
 @(private = "file")
 forms_timer_window :: proc(app: ^App, data: rawptr) -> ^Browser_Window {
-	if app == nil { return nil }
-	if app.windows.count == 0 { return &app.bare }
+	if app == nil do return nil
+	if app.windows.count == 0 do return &app.bare
 	return window_by_id(app, int(uintptr(data)))
 }
 
 // The events the page did not consume (the chrome's UI gets these).
 forms_unconsumed_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	fv := forms_view(app)
-	if fv.consumed.count == 0 { return events }
+	if fv.consumed.count == 0 do return events
 	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 
 	for e, i in events { if i >= fv.consumed.count || !fv.consumed.data[i] { collections.append(&out, e) } }
@@ -310,15 +310,15 @@ consume :: proc(app: ^App, index: int) {
 
 @(private = "file")
 is_rendered :: proc(p: ^page.Page, h: base.Handle) -> bool {
-	if p.styled == nil { return true }
+	if p.styled == nil do return true
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		if n.kind == .Element {
 			cs := style.style_of(p.styled, cur)
-			if cs == nil || cs.display == .None { return false }
-			if cur == h && cs.visibility != .Visible { return false }
+			if cs == nil || cs.display == .None do return false
+			if cur == h && cs.visibility != .Visible do return false
 		}
 		cur = n.parent
 	}
@@ -331,7 +331,7 @@ is_rendered :: proc(p: ^page.Page, h: base.Handle) -> bool {
 @(private = "file")
 layout_rect :: proc(app: ^App, t: ^Tab, h: base.Handle) -> (draw.Rect, bool) {
 	r, ok := tab_box_of(t, h, draw.rect_size(active_window(app).page_rect), t.scroll)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	return draw.Rect {r.bounds.min, r.bounds.max}, true
 }
 
@@ -339,29 +339,29 @@ layout_rect :: proc(app: ^App, t: ^Tab, h: base.Handle) -> (draw.Rect, bool) {
 @(private = "file")
 layout_offset :: proc(app: ^App, t: ^Tab, h: base.Handle, doc_pos: [2]f32) -> ([2]f32, bool) {
 	r, ok := tab_box_of(t, h, draw.rect_size(active_window(app).page_rect), t.scroll)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	return lay.box_point_to_local(r, doc_pos) - r.border.min, true
 }
 
 // The painter of package layout asks us for the content of form controls (render.odin, set_content_painter).
 forms_content_painter :: proc(user: rawptr, dc: ^draw.Context, doc: ^dom.Document, node: base.Handle, kind: lay.Item_Kind,
-	content, border: draw.Rect, cs: ^style.Computed, font_id: font.Font_Id, font_size: f32) -> bool {
-	if kind != .Control { return false }
+	content, border: draw.Rect, cs: ^style.Computed, font_id: font.Font_Id, _: f32) -> bool {
+	if kind != .Control do return false
 	app := (^App)(user)
 	t   := current_tab(app)
-	if t == nil { return false }
+	if t == nil do return false
 	p := t.page
 	if t.hold.page != nil && t.hold.page.doc == doc { p = t.hold.page } // the frame held through a navigation
-	if p == nil || p.doc != doc || p.formctl == nil { return false }
+	if p == nil || p.doc != doc || p.formctl == nil do return false
 	paint_control(dc, &app.fonts, font_id != 0 ?font_id: app.ui_font, node, content, border, cs, p, time.monotonic_now())
 	return true
 }
 
 scroll_into_view :: proc(app: ^App, t: ^Tab, h: base.Handle) {
 	wnd := active_window(app)
-	if t == nil || h == base.NIL_HANDLE { return }
+	if t == nil || h == base.NIL_HANDLE do return
 	r, ok := layout_rect(app, t, h)
-	if !ok { return }
+	if !ok do return
 	view_h := wnd.page_rect.max.y - wnd.page_rect.min.y
 	if r.min.y < t.scroll { t.scroll = max(r.min.y - 16, t.layout.doc_min_y) } else if r.max.y > t.scroll + view_h { t.scroll = r.max.y - view_h + 16 }
 	view_w := wnd.page_rect.max.x - wnd.page_rect.min.x
@@ -381,7 +381,7 @@ Field_Text :: struct {
 }
 
 @(private = "file")
-field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f32, fid: font.Font_Id, fonts: ^font.State, mask: string, multiline: bool) -> Field_Text {
+field_text :: proc(_: ^forms.Forms, _: base.Handle, src: string, width, size: f32, fid: font.Font_Id, fonts: ^font.State, mask: string, multiline: bool) -> Field_Text {
 	ft: Field_Text
 	starts := (memory.make_slice(int, len(src) + 1, context.temp_allocator) or_else nil)
 	if mask != "" {
@@ -428,7 +428,7 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 
 				for i := s; i < le; {
 					_, w := utf8.decode_rune_in_string(d[i:])
-					if font.text_width(fonts, fid, size, d[s:i + w]) > width { break }
+					if font.text_width(fonts, fid, size, d[s:i + w]) > width do break
 					if d[i] == ' ' { last_space = i }
 					i  += w
 					cut = i
@@ -440,7 +440,7 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 				s = cut
 			}
 
-			if le >= len(d) { break }
+			if le >= len(d) do break
 			ls = le + 1
 		}
 
@@ -452,7 +452,7 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 
 @(private = "file")
 disp_to_src :: proc(ft: Field_Text, d: int) -> int {
-	for i in 0..<len(ft.starts) { if ft.starts[i] >= d { return i } }
+	for i in 0..<len(ft.starts) { if ft.starts[i] >= d do return i }
 
 	return len(ft.starts) - 1
 }
@@ -529,20 +529,20 @@ line_height_px :: proc(cs: ^style.Computed, size, scale: f32) -> f32 {
 // `s` shortened with an ellipsis to fit `avail` pixels. (Not ui.elide: it reads the current ui state, and a field is
 // painted from the page's painting, which also runs outside a window's draw_tree: the compositor's layers, the drag image.)
 fit_text :: proc(fonts: ^font.State, id: font.Font_Id, size: f32, s: string, avail: f32) -> string {
-	if avail <= 0 { return "" }
-	if font.text_width(fonts, id, size, s) <= avail { return s }
+	if avail <= 0 do return ""
+	if font.text_width(fonts, id, size, s) <= avail do return s
 	ell := "…"
 	x   := font.text_width(fonts, id, size, ell)
 	end := 0
 
 	for r, i in s {
 		w := font.glyph(fonts, id, size, r).advance
-		if x + w > avail { break }
+		if x + w > avail do break
 		x  += w
 		end = i + utf8.rune_size(r)
 	}
 
-	if end == 0 { return "" }
+	if end == 0 do return ""
 	return (strings.concatenate([]string {s[:end], ell}, context.temp_allocator) or_else "")
 }
 
@@ -605,10 +605,10 @@ control_intrinsic_size :: proc(app: ^App, p: ^page.Page, h: base.Handle, cs: ^st
 	n    := dom.get(p.doc, h)
 	int_attr :: proc(n: ^dom.Node, name: string, def: int) -> int {
 		v, ok := forms.attr(n, name)
-		if !ok { return def }
+		if !ok do return def
 		x := 0
 
-		for c in transmute([]u8) strings.trim_space(v) { if c < '0' || c > '9' { return def }; x = min(x * 10 + int(c - '0'), 10000) }
+		for c in transmute([]u8) strings.trim_space(v) { if c < '0' || c > '9' do return def; x = min(x * 10 + int(c - '0'), 10000) }
 
 		return x > 0 ?x: def
 	}
@@ -630,13 +630,13 @@ control_intrinsic_size :: proc(app: ^App, p: ^page.Page, h: base.Handle, cs: ^st
 		return {avg * f32(int_attr(n, "cols", 20)) + 4, line * f32(int_attr(n, "rows", 2))}
 	case .Select:
 		if forms.is_dropdown(f, h) {
-			w: f32 = 0
+			w: f32
 
 			for o in forms.select_options(f, h) { w = max(w, font.text_width(&app.fonts, fid, size, forms.option_label(f, o))) }
 
 			return {w + size * 1.6, line}
 		}
-		w: f32 = 0
+		w: f32
 
 		for o in forms.select_options(f, h) { w = max(w, font.text_width(&app.fonts, fid, size, forms.option_label(f, o))) }
 
@@ -750,7 +750,7 @@ dot_stroke :: proc(dc: ^draw.Context, p, q: draw.Vec2, t: f32, color: draw.Color
 
 @(private = "file")
 parse_hex_color :: proc(s: string) -> draw.Color {
-	if len(s) != 7 { return { 0, 0, 0, 1 } }
+	if len(s) != 7 do return { 0, 0, 0, 1 }
 	v: u32
 
 	for c in transmute([]u8) s[1:] {
@@ -765,12 +765,12 @@ parse_hex_color :: proc(s: string) -> draw.Color {
 // slider of a range, the swatch of a color input, the file button and names. Box background and borders are the
 // painter's. `content` and `border` (the border box) are in physical pixels, screen space.
 paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, p: ^page.Page, now: time.Monotonic_Instant) {
-	if p == nil || p.formctl == nil || cs == nil { return }
+	if p == nil || p.formctl == nil || cs == nil do return
 	app := the_app
 	fv  := forms_view(app)
 	f   := page.page_forms(p)
 	n   := dom.get(p.doc, node)
-	if n == nil { return }
+	if n == nil do return
 	scale  := page_scale(the_app)
 	size   := max(cs.font_size * scale, 1)
 	fg     := to_draw(cs.color)
@@ -778,7 +778,7 @@ paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, 
 	xf     := draw.current_transform(dc)
 	inv, _ := draw.affine_inverse(xf)
 	lh     := line_height_px(cs, size, scale)
-	pt     := Painted {content = content, xform = xf, inv = inv, size = size, font = fid, line_h = lh, align = align_fraction(cs), frame = fv.frame}
+	pt     := Painted {.content, xform = xf, .inv, .size, font = fid, line_h = lh, align = align_fraction(cs), frame = fv.frame}
 	pt.proj, pt.proj_inv, pt.proj_ok = painted_projection(dc, xf)
 	if fv.page_id != f.id { collections.clear(&fv.painted); collections.clear(&fv.scroll); fv.page_id = f.id }
 	// (a picture of the page painted off the screen, a drag image: not where the pointer finds the control)
@@ -955,7 +955,7 @@ paint_text_field :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: 
 
 		for l, i in ft.lines {
 			s0, s1 := max(da, l.start), min(db, l.end)
-			if s0 > s1 || (s0 == s1 && !(db > l.end && s0 == l.end)) { continue }
+			if s0 > s1 || (s0 == s1 && !(db > l.end && s0 == l.end)) do continue
 			x0 := font.x_from_index(fonts, fid, size, ft.display[l.start:l.end], s0 - l.start)
 			x1 := font.x_from_index(fonts, fid, size, ft.display[l.start:l.end], s1 - l.start)
 			if db > l.end && multiline { x1 += size * 0.3 } // the selected line break
@@ -966,7 +966,7 @@ paint_text_field :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: 
 
 	for l, i in ft.lines {
 		y := origin.y + f32(i) * ft.line_h
-		if y > content.max.y || y + ft.line_h < content.min.y { continue }
+		if y > content.max.y || y + ft.line_h < content.min.y do continue
 		shown := ft.display[l.start:l.end]
 		if ellipsis && !focused { shown = fit_text(fonts, fid, size, shown, w) }
 		draw.text(dc, fid, size, {origin.x, y + (ft.line_h - (m.ascent + m.descent)) * 0.5 + m.ascent}, fg, shown)
@@ -1002,15 +1002,14 @@ forms_take_selection_press :: proc(app: ^App, p: ^page.Page) -> (field: base.Han
 	if h == base.NIL_HANDLE || p == nil || p.formctl == nil || dom.get(p.doc, h) == nil { return }
 	f      := page.page_forms(p)
 	a, b, _ = forms.selection(f, h)
-	if a == b { return }
+	if a == b do return
 	return h, a, b, forms.copy_text(f, h), true
 }
 
 // The offset (bytes of its edit text) of text field `h` under `pos` (window px), as a press would put the caret: where
 // text dragged over it would be dropped.
 forms_field_offset_at :: proc(app: ^App, f: ^forms.Forms, h: base.Handle, pos: [2]f32) -> (int, bool) {
-	pt, ok := collections.get(&forms_view(app).painted, h)
-	if !ok { return 0, false }
+	pt := collections.get(&forms_view(app).painted, h) or_return
 	ftext, origin := layout_field(app, f, h, pt)
 	return hit_text(ftext, painted_local(pt, pos) - origin, pt.size, pt.font, &app.fonts), true
 }
@@ -1028,7 +1027,7 @@ Row :: struct {
 select_rows :: proc(f: ^forms.Forms, sel: base.Handle) -> []Row {
 	rows := collections.array_make(Row, 0, context.temp_allocator)
 	n    := dom.get(f.doc, sel)
-	if n == nil { return nil }
+	if n == nil do return nil
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		cn := dom.get(f.doc, ch)
@@ -1055,7 +1054,7 @@ paint_rows :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: font.F
 
 	for i := first; i < len(rows); i += 1 {
 		y := area.min.y + f32(i - first) * row_h
-		if y > area.max.y { break }
+		if y > area.max.y do break
 		r     := draw.Rect {{area.min.x, y}, {area.max.x, y + row_h}}
 		row   := rows[i]
 		color := fg
@@ -1087,7 +1086,7 @@ paint_list_box :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: fo
 
 forms_paint_overlays :: proc(app: ^App, dc: ^draw.Context, page_rect: draw.Rect) {
 	_, p, f := current_page(app)
-	if f == nil { return }
+	if f == nil do return
 	fv    := forms_view(app)
 	scale := page_scale(app)
 	fid   := app.ui_font
@@ -1095,12 +1094,12 @@ forms_paint_overlays :: proc(app: ^App, dc: ^draw.Context, page_rect: draw.Rect)
 		pp     := &fv.popup
 		pt, ok := collections.get(&fv.painted, pp.sel)
 		if ok {
-			rows     := select_rows(f, pp.sel)
-			size     := pt.size
-			m        := font.metrics(&app.fonts, fid, size)
-			pp.row_h  = math.ceiling((m.ascent + m.descent) * 1.4)
-			visible  := min(len(rows), app.page_settings.forms.select_rows)
-			wmax: f32 = 0
+			rows    := select_rows(f, pp.sel)
+			size    := pt.size
+			m       := font.metrics(&app.fonts, fid, size)
+			pp.row_h = math.ceiling((m.ascent + m.descent) * 1.4)
+			visible := min(len(rows), app.page_settings.forms.select_rows)
+			wmax: f32
 
 			for r in rows { wmax = max(wmax, font.text_width(&app.fonts, fid, size, r.label) + 24 * scale) }
 
@@ -1253,7 +1252,7 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 	f := page.page_forms(p)
 	#partial switch ev.kind {
 	case .Mouse_Press:
-		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) { return true }
+		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) do return true
 		// (a frame's document: frames_route_pointer gave it the keyboard)
 		if t.view == nil { keyboard_move(app, draw.rect_contains(active_window(app).page_rect, ev.pos) ? .Page: .Chrome) }
 		if fv.popup.open {
@@ -1266,10 +1265,10 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 		}
 		return false
 	case .Mouse_Release:
-		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) { return true }
+		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) do return true
 		return false
 	case .Mouse_Move:
-		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) { return true }
+		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) do return true
 		if fv.popup.open && draw.rect_contains(fv.popup.rect, ev.pos) {
 			idx := fv.popup.first + int((ev.pos.y - fv.popup.rect.min.y) / max(fv.popup.row_h, 1))
 			if idx != fv.popup.hover { fv.popup.hover = idx; app_invalidate(app, .Input) }
@@ -1277,7 +1276,7 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 		if gesture_of(app).field.drag != .None { pointer_drag(app, t, f, ev.pos); app_invalidate(app, .Input) }
 		return false
 	case .Scroll:
-		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) { return true }
+		if fv.color_pop.open && forms_color_popover_captures(app, ev.pos) do return true
 		if fv.popup.open && draw.rect_contains(fv.popup.rect, ev.pos) {
 			rows := len(select_rows(f, fv.popup.sel))
 			fv.popup.first = clamp(fv.popup.first + int(ev.delta.y * 3), 0, max(rows - app.page_settings.forms.select_rows, 0))
@@ -1286,20 +1285,20 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 		}
 		return false
 	case .Key_Press:
-		if !page_has_keyboard(app) { return false }
+		if !page_has_keyboard(app) do return false
 		used := route_key(app, t, p, f, ev)
 		if used { consume(app, index); caret_reset(fv); app_invalidate(app, .Input) }
 		return used
 	case .Key_Release:
-		if !page_has_keyboard(app) { return false }
+		if !page_has_keyboard(app) do return false
 		code, name := dom_key(ev.key, .Shift in ev.mods)
 		target     := f.focus != base.NIL_HANDLE ?f.focus: p.body
 		page.dispatch_event(p, target, dom.Event {type = "keyup", bubbles = true, cancelable = true, key = code, text = name, mods = dom_mods(ev.mods)})
 		return false
 	case .Text:
-		if !page_has_keyboard(app) { return false }
+		if !page_has_keyboard(app) do return false
 		if fv.popup.open { consume(app, index); return true }
-		if ev.text < 32 || .Ctrl in ev.mods && .Alt not_in ev.mods { return false }
+		if ev.text < 32 || .Ctrl in ev.mods && .Alt not_in ev.mods do return false
 		buf, n := utf8.encode_rune(ev.text)
 		if forms.type_text(f, string(buf[:n])) {
 			consume(app, index)
@@ -1317,7 +1316,7 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 // element the focus (none: the page itself, keyboard scrolling works).
 forms_focus_from_chrome :: proc(app: ^App, t: ^Tab, dir: int) {
 	keyboard_take(app)
-	if t == nil || t.page == nil || t.page.formctl == nil { return }
+	if t == nil || t.page == nil || t.page.formctl == nil do return
 	p := t.page
 	f := page.page_forms(p)
 	forms.blur(f)
@@ -1339,15 +1338,15 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 	// the open list owns the keyboard
 	if fv.popup.open { popup_key(app, f, ev); return true }
 	// the Vault's list under a login field takes Down, Up, Enter and Escape while it shows (vault_fill.odin)
-	if vault_dropdown_key(app, f, ev) { return true }
+	if vault_dropdown_key(app, f, ev) do return true
 	code, name := dom_key(ev.key, shift)
 	target     := f.focus != base.NIL_HANDLE ?f.focus: p.body
 	if !page.dispatch_event(p, target, dom.Event { type = "keydown", bubbles = true, cancelable = true, key = code, text = name, mods = dom_mods(ev.mods) }) {
 		return true // the page cancelled it: no default action (browser shortcuts stay the chrome's, see below)
 	}
-	if t.page != p { return true } // a listener navigated
+	if t.page != p do return true // a listener navigated
 	h := f.focus
-	if browser_shortcut(ev) { return false }
+	if browser_shortcut(ev) do return false
 
 	if ev.key == .Tab && !ctrl && !alt {
 		visible :: proc(user: rawptr, h: base.Handle) -> bool { return is_rendered((^page.Page)(user), h) }
@@ -1362,7 +1361,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 		window_ask(app, shift ? .Leave_Page_Backward: .Address_Focus)
 		return true
 	}
-	if !forms.is_text_field(f, h) && selection_key(app, t, p, ev) { return true }
+	if !forms.is_text_field(f, h) && selection_key(app, t, p, ev) do return true
 	// Enter on a focused link follows it (a click, so the page sees it and may cancel)
 	if ev.key == .Return && !ctrl && !alt && !shift && h != base.NIL_HANDLE && !forms.is_text_field(f, h) {
 		if href, ok := anchor_href(p.doc, h); ok && forms.kind(f, h) == .None {
@@ -1434,7 +1433,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 		return true
 	}
 	// default action: keyboard scrolling, never while typing in a text field
-	if t.page != p || forms.is_text_field(f, h) { return false }
+	if t.page != p || forms.is_text_field(f, h) do return false
 	return keyboard_scroll(app, t, h != base.NIL_HANDLE ?h: t.scroll_target, key_scroll_of(ev))
 }
 
@@ -1448,13 +1447,13 @@ move_to :: proc(f: ^forms.Forms, h: base.Handle, pos: int, extend: bool) {
 
 @(private = "file")
 ensure_list_scroll :: proc(fv: ^Forms_View, f: ^forms.Forms, h: base.Handle) {
-	if forms.kind(f, h) != .Select || forms.is_dropdown(f, h) { return }
+	if forms.kind(f, h) != .Select || forms.is_dropdown(f, h) do return
 	rows := select_rows(f, h)
 	sel  := -1
 
 	for r, i in rows { if r.option != base.NIL_HANDLE && forms.option_selected(f, r.option) { sel = i } }
 
-	if sel < 0 { return }
+	if sel < 0 do return
 	visible := forms.display_size(f, h)
 	sc      := (collections.get(&fv.scroll, h) or_else {})
 	first   := int(sc.y)
@@ -1470,24 +1469,24 @@ ensure_list_scroll :: proc(fv: ^Forms_View, f: ^forms.Forms, h: base.Handle) {
 open_popup :: proc(app: ^App, f: ^forms.Forms, sel: base.Handle) {
 	fv     := forms_view(app)
 	pt, ok := collections.get(&fv.painted, sel)
-	if !ok { return }
+	if !ok do return
 	rows  := select_rows(f, sel)
 	hover := -1
 
 	for r, i in rows { if r.option != base.NIL_HANDLE && forms.option_selected(f, r.option) { hover = i } }
 
-	fv.popup       = Popup {open = true, sel = sel, page_id = f.id, hover = hover, anchor = draw.rect_pad(painted_bounds(pt), 3 * page_scale(app))}
+	fv.popup       = Popup {open = true, .sel, page_id = f.id, .hover, anchor = draw.rect_pad(painted_bounds(pt), 3 * page_scale(app))}
 	fv.popup.first = max(hover - app.page_settings.forms.select_rows / 2, 0)
 	app_invalidate(app, .Chrome)
 }
 
 @(private = "file")
-popup_pick :: proc(app: ^App, f: ^forms.Forms, pos: [2]f32, toggle: bool) {
+popup_pick :: proc(app: ^App, f: ^forms.Forms, pos: [2]f32, _: bool) {
 	fv   := forms_view(app)
 	pp   := &fv.popup
 	rows := select_rows(f, pp.sel)
 	idx  := pp.first + int((pos.y - pp.rect.min.y) / max(pp.row_h, 1))
-	if idx < 0 || idx >= len(rows) || rows[idx].option == base.NIL_HANDLE { return }
+	if idx < 0 || idx >= len(rows) || rows[idx].option == base.NIL_HANDLE do return
 	forms.choose_option(f, pp.sel, rows[idx].option)
 }
 
@@ -1501,7 +1500,7 @@ popup_key :: proc(app: ^App, f: ^forms.Forms, ev: platform.Event) {
 
 		for {
 			i += dir
-			if i < 0 || i >= len(rows) { return from }
+			if i < 0 || i >= len(rows) do return from
 			if rows[i].option != base.NIL_HANDLE && !forms.is_disabled(f, rows[i].option) { return i }
 		}
 	}
@@ -1531,7 +1530,7 @@ popup_key :: proc(app: ^App, f: ^forms.Forms, ev: platform.Event) {
 @(private = "file")
 focus_target :: proc(f: ^forms.Forms, target: base.Handle) -> base.Handle {
 	for cur := target; cur != base.NIL_HANDLE; cur = forms.parent_element(f, cur) {
-		if forms.is_focusable(f, cur) { return cur }
+		if forms.is_focusable(f, cur) do return cur
 	}
 
 	return base.NIL_HANDLE
@@ -1542,7 +1541,7 @@ focus_target :: proc(f: ^forms.Forms, target: base.Handle) -> base.Handle {
 forms_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.Handle, local: [2]f32) -> bool {
 	fv := forms_view(app)
 	p  := t.page
-	if p == nil || p.formctl == nil { return true }
+	if p == nil || p.formctl == nil do return true
 	f     := page.page_forms(p)
 	scale := page_scale(app)
 	// what the pointer is over for the scripts: an empty part of the page (the canvas, a `pointer-events: none` overlay) is the root
@@ -1561,12 +1560,12 @@ forms_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.
 			return false
 		}
 	}
-	if t.page != p { return true }
+	if t.page != p do return true
 	if target == base.NIL_HANDLE {
 		if ev.button == .Left { forms.blur(f) }
 		return true
 	}
-	if ev.button != .Left { return true }
+	if ev.button != .Left do return true
 	clicks := g.clicks.count // (a double click selects a word, a triple one the whole field)
 	ft     := focus_target(f, target)
 	if ft == base.NIL_HANDLE { forms.blur(f); return true }
@@ -1574,7 +1573,7 @@ forms_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.
 	caret_reset(fv)
 	app_invalidate(app, .Input)
 	pt, painted := collections.get(&fv.painted, ft)
-	if !painted { return true }
+	if !painted do return true
 	switch {
 	case forms.is_text_field(f, ft):
 		ftext, origin := layout_field(app, f, ft, pt)
@@ -1657,7 +1656,7 @@ pointer_drag :: proc(app: ^App, t: ^Tab, f: ^forms.Forms, pos: [2]f32) {
 forms_pointer_up :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.Handle, local: [2]f32, ended: Ended_Press) -> (click_target: base.Handle, ok: bool) {
 	fv := forms_view(app)
 	p  := t.page
-	if p == nil { return }
+	if p == nil do return
 	scale := page_scale(app)
 	press := ended.field
 	if press.drag == .Range && p.formctl != nil {
@@ -1684,9 +1683,9 @@ forms_pointer_up :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.Ha
 
 	// common ancestor of where the button went down and where it came up
 	for a := ended.target; a != base.NIL_HANDLE; {
-		if dom.is_ancestor_or_self(p.doc, a, et) { return a, true }
+		if dom.is_ancestor_or_self(p.doc, a, et) do return a, true
 		n := dom.get(p.doc, a)
-		if n == nil { break }
+		if n == nil do break
 		a = n.parent
 	}
 
@@ -1730,7 +1729,7 @@ Post_Job :: struct {
 // be read) and navigates with it; mailto: goes to the system's mail program.
 shell_navigate_submission :: proc(user: rawptr, p: ^page.Page, s: ^forms.Submission) {
 	app := (^App)(user)
-	if frames_take_submission(app, p, s) { return }
+	if frames_take_submission(app, p, s) do return
 	t := tab_of_page(app, p)
 	if t == nil { forms.submission_destroy(s); return }
 	if s.mailto {
@@ -1772,7 +1771,7 @@ post_done :: proc(job: ^Post_Job) {
 		memory.free(job.message, context.allocator)
 		memory.free(job, context.allocator)
 	}
-	if job.cancelled { return }
+	if job.cancelled do return
 	if !job.ok { tab_log(job.tab, .Error, job.message); set_status(job.tab, "form not sent"); return }
 	submit_navigate(job.app, job.tab, job.from, job.sub)
 	app_invalidate(job.app, .Page)
@@ -1816,7 +1815,7 @@ frames_take_submission :: proc(app: ^App, p: ^page.Page, s: ^forms.Submission) -
 		// the tab's document
 		top := page.page_top(p)
 		t   := tab_of_page(app, top)
-		if t == nil { return true }
+		if t == nil do return true
 		if why := page.navigation_allowed(p, n); why != "" { tab_log(t, .Error, why); return true }
 		if s.method == .Post && !forms.needs_file_reads(collections.to_slice(&s.entries)) {
 			if ok, msg := forms.encode_submission(s, app.page_settings.forms); !ok { tab_log(t, .Error, msg); memory.free(msg, context.allocator); return true }
@@ -1878,7 +1877,7 @@ Picker_Job :: struct {
 start_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle, color: bool) {
 	f := page.page_forms(p)
 	n := dom.get(p.doc, input)
-	if n == nil { return }
+	if n == nil do return
 	job := (memory.new(Picker_Job, context.allocator) or_else nil)
 	job.app, job.page, job.input, job.color, job.owner = app, p, input, color, active_window(app).win
 	job.multiple  = forms.has_attr(n, "multiple")
@@ -1987,7 +1986,7 @@ forms_color_popover_apply :: proc(app: ^App, hex: string) {
 forms_color_popover_close :: proc(app: ^App, commit: bool, revert: bool = false) {
 	fv := forms_view(app)
 	cp := &fv.color_pop
-	if !cp.open { return }
+	if !cp.open do return
 	p, input, changed := cp.page, cp.input, cp.changed
 	forms_color_popover_detach(cp)
 	cp.open, cp.page, cp.page_id, cp.input, cp.changed = false, nil, 0, base.NIL_HANDLE, false
@@ -2007,7 +2006,7 @@ forms_color_popover_close :: proc(app: ^App, commit: bool, revert: bool = false)
 
 // True while the pointer is inside the open colour picker popover (keeps the page underneath from receiving input).
 forms_color_popover_captures :: proc(app: ^App, pos: draw.Vec2) -> bool {
-	if !forms_view(app).color_pop.open { return false }
+	if !forms_view(app).color_pop.open do return false
 	r, ok := ui.popover_rect(FORMS_COLOR_POPUP)
 	return ok && draw.rect_contains(r, pos)
 }
@@ -2016,7 +2015,7 @@ forms_color_popover_captures :: proc(app: ^App, pos: draw.Vec2) -> bool {
 forms_color_popover_build :: proc(app: ^App) {
 	fv := forms_view(app)
 	cp := &fv.color_pop
-	if !cp.open { return }
+	if !cp.open do return
 	_, p, f := current_page(app)
 	if p == nil || p != cp.page || f == nil || f.id != cp.page_id || dom.get(p.doc, cp.input) == nil || forms.is_disabled(f, cp.input) {
 		forms_color_popover_close(app, commit = false)
@@ -2061,7 +2060,7 @@ forms_color_popover_build :: proc(app: ^App) {
 @(private = "file")
 parse_hex_bytes :: proc(s: string) -> [3]u8 {
 	out: [3]u8
-	if len(s) != 7 { return out }
+	if len(s) != 7 do return out
 
 	for i in 0..<3 { out[i] = u8(max(base.hex_value(s[1 + 2 * i]), 0) * 16 + max(base.hex_value(s[2 + 2 * i]), 0)) }
 
@@ -2124,9 +2123,8 @@ picker_work :: proc(data: rawptr) {
 	job.ok = true
 
 	for path in res.paths {
-		if job.files.count >= job.max_files { break }
-		info, err := os.stat(path, context.temp_allocator)
-		if err != .None { continue }
+		if job.files.count >= job.max_files do break
+		info  := os.stat(path, context.temp_allocator) or_continue
 		slash := strings.last_index_any(path, "\\/")
 		collections.append(&job.files, forms.File {
 				path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(path[slash + 1:], context.allocator) or_else ""), mime = mime_of_path(path), size = info.size,
@@ -2147,7 +2145,7 @@ picker_done :: proc(data: rawptr) {
 		memory.free(job.filter, context.allocator)
 		memory.free(job, context.allocator)
 	}
-	if job.cancelled { return }
+	if job.cancelled do return
 	p := job.page
 	base.forget_cleanup(p.scope, job.cleanup)
 	if dom.get(p.doc, job.input) == nil || !job.ok {
@@ -2175,9 +2173,9 @@ picker_done :: proc(data: rawptr) {
 
 _ :: runtime
 // Controls whose whole look is drawn by paint_control: the layout painter draws no background or border for them.
-forms_bare_control :: proc(user: rawptr, doc: ^dom.Document, node: base.Handle) -> bool {
+forms_bare_control :: proc(_: rawptr, doc: ^dom.Document, node: base.Handle) -> bool {
 	n := dom.get(doc, node)
-	if n == nil || n.kind != .Element || n.name != "input" { return false }
+	if n == nil || n.kind != .Element || n.name != "input" do return false
 	t, _ := dom.get_attribute(doc, node, "type")
 	return base.ascii_equal_fold(t, "checkbox") || base.ascii_equal_fold(t, "radio") || base.ascii_equal_fold(t, "range")
 }

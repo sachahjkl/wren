@@ -73,9 +73,9 @@ main :: proc() {
 			comma := strings.index_byte(rest, ',')
 			name  := comma >= 0 ?rest[:comma]: rest
 			rest   = comma >= 0 ?rest[comma + 1:]: ""
-			if len(name) == 0 { continue }
+			if len(name) == 0 do continue
 			if fn, ok := collections.get(&by_name, name); ok {
-				collections.append(&selected, E2e_Test {name = name, run = fn})
+				collections.append(&selected, E2e_Test {.name, run = fn})
 			} else {
 				_        = os.write_standard_output(fmt.temp("No test found for the name: {}\n", name))
 				missing += 1

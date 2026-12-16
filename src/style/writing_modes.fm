@@ -32,7 +32,7 @@ is_vertical_mode :: #force_inline proc "contextless" (w: Writing_Mode) -> bool {
 @(private)
 parse_writing_mode :: proc(vs: []css.Value) -> (Writing_Mode, bool) {
 	id, ok := ident_raw(vs)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	// SVG 1.1's names (CSS Writing Modes 4 §3.1)
 	switch base.ascii_lower(id) {
 	case "lr", "lr-tb", "rl", "rl-tb": return .Horizontal_Tb, true
@@ -62,8 +62,8 @@ break_inside_avoid :: proc(v: Break_Inside) -> bool { return v == .Avoid || v ==
 
 @(private)
 is_border_style_value :: proc(v: css.Value) -> bool {
-	if v.kind != .Token || v.tok.kind != .Ident { return false }
-	one   := [1]css.Value {v}
+	if v.kind != .Token || v.tok.kind != .Ident do return false
+	one   := [v]
 	_, ok := parse_enum(one[:], Border_Style)
 	return ok
 }
@@ -120,12 +120,12 @@ parse_text_combine :: proc(vs: []css.Value) -> (Text_Combine_Upright, bool) {
 	n := 0
 
 	for it in items {
-		if it.kind == .Token && it.tok.kind == .Whitespace { continue }
-		if n == 0 { first = it } else if n == 1 { one := [1]css.Value { it }; rest = one[:]; d, ok := css.parse_integer(rest); if !ok || !is_ident(first, "digits") || d < 2 || d > 4 { return {}, false }; return d == 2 ? .Digits_2: (d == 3 ? .Digits_3: .Digits_4), true }
+		if it.kind == .Token && it.tok.kind == .Whitespace do continue
+		if n == 0 { first = it } else if n == 1 { one := [it]; rest = one[:]; d, ok := css.parse_integer(rest); if !ok || !is_ident(first, "digits") || d < 2 || d > 4 do return {}, false; return d == 2 ? .Digits_2: (d == 3 ? .Digits_3: .Digits_4), true }
 		n += 1
 	}
 
-	if n == 1 && is_ident(first, "digits") { return .Digits_2, true }
+	if n == 1 && is_ident(first, "digits") do return .Digits_2, true
 	return {}, false
 }
 
@@ -145,7 +145,7 @@ try_tactics_physical :: proc(t: Try_Tactic, w: Writing_Mode, out: ^[3]Try_Tactic
 	case .Flip_Start:
 		// the diagonal from the block-start inline-start corner: top left only in vertical-lr
 		out[0] = .Flip_Start
-		if w == .Vertical_Lr { return 1 }
+		if w == .Vertical_Lr do return 1
 		out[1], out[2] = .Flip_X, .Flip_Y
 		return 3
 	}
@@ -247,7 +247,7 @@ flow_maps_build :: proc() {
 
 // The map of flow-relative names for a writing mode and a direction (nil: horizontal left to right, the names as they are).
 flow_map_for :: proc(w: Writing_Mode, rtl: bool) -> ^[Prop]Prop {
-	if w == .Horizontal_Tb && !rtl { return nil }
+	if w == .Horizontal_Tb && !rtl do return nil
 	sync.once_do(&flow_maps_once, flow_maps_build)
 	return &flow_maps[int(w) * 2 + (rtl ?1:0)]
 }
@@ -282,11 +282,11 @@ element_flow_map :: proc(p: ^Pass, parent: ^Computed) -> ^[Prop]Prop {
 // (getComputedStyle): `name` as is when it is not flow-relative.
 physical_property_name :: proc(cs: ^Computed, name: string) -> string {
 	tables_init()
-	if !is_logical_name(name) { return name }
+	if !is_logical_name(name) do return name
 	p, sh, known := lookup_property(name)
-	if !known || sh != .None { return name }
+	if !known || sh != .None do return name
 	m := flow_map_for(cs.writing_mode, cs.direction == .Rtl)
-	if m == nil { return prop_name(p) }
+	if m == nil do return prop_name(p)
 	return prop_name(m[p])
 }
 

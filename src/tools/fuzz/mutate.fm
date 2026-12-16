@@ -2,7 +2,6 @@
 
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The mutations (src/md/features/fuzzing.md, "The loop of the worker"). Input `i` of a run is a function of the seed, `i`
 // and the corpus alone, so a seed keeps naming the same inputs.
@@ -24,7 +23,7 @@ rng_next :: proc(r: ^Rng) -> u64 {
 
 // A number in [0, n); 0 when n <= 0.
 rng_below :: proc(r: ^Rng, n: int) -> int {
-	if n <= 0 { return 0 }
+	if n <= 0 do return 0
 	return int(rng_next(r) % u64(n))
 }
 
@@ -72,7 +71,7 @@ mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictio
 	case 4: // random bytes inserted
 		count := 1 + rng_below(r, 16)
 		at    := rng_below(r, n + 1)
-		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
+		chunk := (memory.make_slice(u8, count, context.temp_allocator) or_else nil)
 
 		for &c in chunk { c = u8(rng_next(r)) }
 
@@ -84,7 +83,7 @@ mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictio
 	case 6: // a span duplicated in place
 		at    := rng_below(r, n)
 		count := min(1 + rng_below(r, 128), n - at)
-		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
+		chunk := (memory.make_slice(u8, count, context.temp_allocator) or_else nil)
 		copy(chunk, collections.to_slice(buf)[at:at + count])
 		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, rng_below(r, buf.count + 1), chunk)
 	case 7: // cut short
@@ -105,12 +104,12 @@ mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictio
 		from  := rng_below(r, n)
 		to    := rng_below(r, n)
 		count := min(1 + rng_below(r, 64), n - from, n - to)
-		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
+		chunk := (memory.make_slice(u8, count, context.temp_allocator) or_else nil)
 		copy(chunk, collections.to_slice(buf)[from:from + count])
 		copy(collections.to_slice(buf)[to:], chunk)
 	case 10: // a span of another corpus entry inserted
 		other := corpus[rng_below(r, len(corpus))]
-		if len(other) == 0 { return }
+		if len(other) == 0 do return
 		from  := rng_below(r, len(other))
 		count := min(1 + rng_below(r, 256), len(other) - from)
 		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, rng_below(r, n + 1), other[from:from + count])

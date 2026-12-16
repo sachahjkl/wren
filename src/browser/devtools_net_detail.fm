@@ -17,7 +17,6 @@ lucide :: #import "trame:lucide"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Net_Detail :: struct {
 	tab: int,
@@ -72,27 +71,27 @@ net_detail_destroy :: proc(app: ^App, d: ^Net_Detail) {
 	d^ = {}
 }
 
-DETAIL_TABS  := [7]string {"Headers", "Payload", "Preview", "Response", "Timing", "Cookies", "Messages"}
-DETAIL_PREFS := [7]string {"headers", "payload", "preview", "response", "timing", "cookies", "messages"}
+DETAIL_TABS  := ["Headers", "Payload", "Preview", "Response", "Timing", "Cookies", "Messages"]
+DETAIL_PREFS := ["headers", "payload", "preview", "response", "timing", "cookies", "messages"]
 
 // The tabs a request has, in order: a socket or an event stream has its messages (and no body to preview).
 @(private = "file")
 detail_tabs :: proc(e: ^Net_Entry) -> []int {
-	if e.is_ws || e.is_sse { return TABS_STREAM[:] }
+	if e.is_ws || e.is_sse do return TABS_STREAM[:]
 	if len(e.req_body) == 0 && !strings.contains_rune(e.url, '?') { return TABS_PLAIN[:] }
 	return TABS_ALL[:]
 }
 
-@(private = "file") TABS_STREAM := [4]int {0, 6, 4, 5}
-@(private = "file") TABS_PLAIN := [5]int {0, 2, 3, 4, 5}
-@(private = "file") TABS_ALL := [6]int {0, 1, 2, 3, 4, 5}
+@(private = "file") TABS_STREAM := [0, 6, 4, 5]
+@(private = "file") TABS_PLAIN := [0, 2, 3, 4, 5]
+@(private = "file") TABS_ALL := [0, 1, 2, 3, 4, 5]
 
 ////////////////////////////////
 // The pane
 
 // `foldable`: beside the table, where the bar ends with the fold button (devtools_network.odin net_side_split); fold:
 // it was clicked.
-net_detail_panel :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, e: ^Net_Entry, foldable: bool = false) -> (fold: bool) {
+net_detail_panel :: proc(app: ^App, _: ^Tab, v: ^Dev_Network, e: ^Net_Entry, foldable: bool = false) -> (fold: bool) {
 	d := &v.detail
 	if d.pv.id != e.id && d.pv.id != 0 { preview_release(app, &d.pv) }
 	// the caches are of one request and one body
@@ -154,7 +153,7 @@ detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: [3]u64) {
 	body    := collections.to_slice(&e.body)
 	d.binary = false
 
-	for b, i in body { if b == 0 && i < 2048 { d.binary = true; break }; if i >= 2048 { break } }
+	for b, i in body { if b == 0 && i < 2048 { d.binary = true; break }; if i >= 2048 do break }
 
 	d.lang = syn_lang_of(e.mime, e.url)
 }
@@ -162,7 +161,7 @@ detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: [3]u64) {
 // Preview needs no line index or formatted response.
 @(private = "file")
 response_text :: proc(d: ^Net_Detail, e: ^Net_Entry) {
-	if d.starts.count != 0 || d.binary { return }
+	if d.starts.count != 0 || d.binary do return
 	body := collections.to_slice(&e.body)
 	text := string(body)
 	if d.pretty && d.lang == .JSON {
@@ -228,7 +227,7 @@ Item :: struct {
 
 // `s` cut into lines of at most `maxw` pixels, at spaces and after commas and semicolons where it can.
 @(private = "file")
-wrap_value :: proc(s: string, f: int, size, maxw: f32) -> []string {
+wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 	out := collections.array_make(string, 2, context.temp_allocator)
 	if maxw < dt_px(40) || dt_w(the_app.dtm.mono, size, s) <= maxw { collections.append(&out, s); return collections.to_slice(&out) }
 	rest := s
@@ -265,12 +264,12 @@ wrap_value :: proc(s: string, f: int, size, maxw: f32) -> []string {
 add_pair :: proc(items: ^collections.Array(Item), name, value: string, maxw: f32, section: int) {
 	lines := wrap_value(value, 0, the_app.dtm.mono_fs, maxw)
 	h     := max(the_app.dtm.row, f32(len(lines)) * math.round(the_app.dtm.mono_fs * 1.35) + dt_px(3))
-	collections.append(items, Item {kind = .Pair, name = name, value = value, lines = lines, h = h, section = section})
+	collections.append(items, Item {kind = .Pair, .name, .value, .lines, .h, .section})
 }
 
 @(private = "file")
 add_section :: proc(items: ^collections.Array(Item), title: string, count: int, section: int, open: bool) {
-	collections.append(items, Item {kind = .Section, name = title, count = count, h = the_app.dtm.row + dt_px(2), section = section, open = open})
+	collections.append(items, Item {kind = .Section, name = title, .count, h = the_app.dtm.row + dt_px(2), .section, .open})
 }
 
 @(private = "file")
@@ -332,7 +331,7 @@ pair_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 @(private = "file")
 items_list :: proc(app: ^App, d: ^Net_Detail, l: ^Dt_List, id: string, items: []Item, name_w: f32) {
 	n := len(items)
-	if n == 0 { return }
+	if n == 0 do return
 	offs := (memory.make_slice(f32, int(n + 1), context.temp_allocator) or_else nil)
 	y: f32
 
@@ -457,7 +456,7 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 
 	for part in (strings.split(req_c, ";", context.temp_allocator) or_else nil) {
 		p := strings.trim_space(part)
-		if p == "" { continue }
+		if p == "" do continue
 		eq := strings.index_byte(p, '=')
 		if eq < 0 { collections.append(&sent, [2]string { p, "" }) } else { collections.append(&sent, [2]string { p[:eq], p[eq + 1:] }) }
 	}
@@ -471,7 +470,7 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	got := collections.array_make([2]string, 8, context.temp_allocator)
 
 	for h in net_header_pairs(e.res_headers) {
-		if !base.ascii_equal_fold(h[0], "set-cookie") { continue }
+		if !base.ascii_equal_fold(h[0], "set-cookie") do continue
 		semi      := strings.index_byte(h[1], ';')
 		first     := semi < 0 ?h[1]: h[1][:semi]
 		attrs     := semi < 0 ?"": strings.trim_space(h[1][semi + 1:])
@@ -519,25 +518,25 @@ phase_keys :: proc(d: ^Net_Detail, items: []Item) {
 		return ui.key_from_string(ui.key_from_string(list, name), "###phase")
 	}
 	focus := ui.focus_key()
-	if focus == 0 { return }
+	if focus == 0 do return
 	// The phase list has at most eight measurements. A pending request can insert a row above the focus.
 	current := -1
 
 	for it, i in items {
-		if it.kind != .Phase || it.to <= it.from { continue }
+		if it.kind != .Phase || it.to <= it.from do continue
 		if lane_key(d.hdr.key, it.name) == focus { current = i; break }
 	}
 
-	if current < 0 && focus != d.hdr.key { return }
+	if current < 0 && focus != d.hdr.key do return
 	step := 0
 	if ui.key_press(.Down) { step = 1 }
 	if ui.key_press(.Up) { step = -1 }
-	if step == 0 { return }
+	if step == 0 do return
 	if current < 0 && step < 0 { current = len(items) }
 
 	for i := current + step; i >= 0 && i < len(items); i += step {
 		it := items[i]
-		if it.kind != .Phase || it.to <= it.from { continue }
+		if it.kind != .Phase || it.to <= it.from do continue
 		d.phase, d.hdr.reveal = it.name, i
 		ui.focus_by_keys(lane_key(d.hdr.key, it.name))
 		break
@@ -585,7 +584,7 @@ detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 
 @(private = "file")
 phase_duration :: proc(ms: f32) -> string {
-	if ms > 0 && ms < 0.005 { return "<0.01 ms" }
+	if ms > 0 && ms < 0.005 do return "<0.01 ms"
 	return dt_frame_str(dt_ms_text(ms))
 }
 
@@ -598,7 +597,7 @@ add_total :: proc(items: ^collections.Array(Item), ms: f32, col: draw.Color) {
 @(private = "file")
 add_phase :: proc(items: ^collections.Array(Item), name: string, ms, from, to, span: f32, col: draw.Color) {
 	// Convert the clock once to nanoseconds. Never widen a zero duration into a selectable interval.
-	collections.append(items, Item {kind = .Phase, name = name, value = phase_duration(ms),
+	collections.append(items, Item {kind = .Phase, .name, value = phase_duration(ms),
 			from = i64(f64(from) * 1_000_000), to = i64(f64(to) * 1_000_000), span = i64(f64(span) * 1_000_000),
 			color = col, h = the_app.dtm.row + dt_px(2)})
 }
@@ -741,7 +740,7 @@ preview_value :: proc(doc: ^ui.JSON_Document, at: int, brief: bool = false, copy
 	node := doc.tape.nodes.data[at]
 	switch node.kind {
 	case .Object:
-		if brief { return node.count == 0 ?"{}": "{…}" }
+		if brief do return node.count == 0 ?"{}": "{…}"
 		b := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_byte(&b, '{')
 		child := at + 1
@@ -825,7 +824,7 @@ preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
 	}
 	if v.loading { dt_empty("###dt_json_loading", .File_Doc, "Loading JSON…", ""); return true }
 	doc := v.document
-	if doc == nil { return false }
+	if doc == nil do return false
 	_ = ui.json_path(v, "JSON path")
 	ui.next({width = ui.fill(), height = ui.fill()})
 	_ = ui.inspector("###dt_nd_json", &v.view, &doc.order, {build_label = preview_label, label_data = v})
@@ -844,7 +843,7 @@ preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
 
 @(private = "file")
 detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	if net_preview(app, d, e) { return }
+	if net_preview(app, d, e) do return
 	if e.body.count == 0 && e.type != .Img {
 		detail_response(app, d, e)
 		return
@@ -861,7 +860,7 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 }
 
 @(private = "file")
-preview_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
+preview_image :: proc(_: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 	dt_empty("###dt_nd_img", .File_Image, fmt.temp("{}, {}", net_mime_base(e.mime), dt_size_text(i64(e.bytes))), "Double-click the request to open the image in a tab.")
 }
 
@@ -1008,8 +1007,8 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		active := dt_filter_active(&d.msg_filter)
 
 		for &m, i in collections.to_slice(&e.msgs) {
-			if d.msg_mode == 1 && !m.out { continue }
-			if d.msg_mode == 2 && m.out { continue }
+			if d.msg_mode == 1 && !m.out do continue
+			if d.msg_mode == 2 && m.out do continue
 			if active && !dt_filter_match(&d.msg_filter, m.text) && !dt_filter_match(&d.msg_filter, m.name) { continue }
 			collections.append(&d.msg_rows, i)
 		}

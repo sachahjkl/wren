@@ -6,7 +6,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The software rasteriser of reference tests: draws a layout's display list (lay.view_make: its order, spaces, clips,
 // groups) into RGBA pixels, with what src/browser/render.odin draws with the GPU, deterministically and without fonts.
@@ -120,7 +119,7 @@ radii_zero :: #force_inline proc(r: ^Radii) -> bool { return r^ == {} }
 // CSS Backgrounds §5.5: the radii of a border box of size w x h, reduced so adjacent ones fit.
 @(private)
 box_radii :: proc(cs: ^style.Computed, w, h, scale: f32) -> Radii {
-	if cs == nil { return {} }
+	if cs == nil do return {}
 	one :: proc(cr: style.Corner_Radius, w, h, scale: f32) -> [2]f32 {
 		hv := style.resolve(cr.h, w / scale) * scale
 		vv := style.resolve(cr.v, h / scale) * scale
@@ -149,7 +148,7 @@ box_radii :: proc(cs: ^style.Computed, w, h, scale: f32) -> Radii {
 inner_radii :: proc(r: Radii, w: [4]f32) -> Radii {
 	one :: proc(c: [2]f32, dx, dy: f32) -> [2]f32 {
 		out := [2]f32 {max(c.x - dx, 0), max(c.y - dy, 0)}
-		if out.x <= 0 || out.y <= 0 { return {} }
+		if out.x <= 0 || out.y <= 0 do return {}
 		return out
 	}
 	return Radii {one(r[0], w[3], w[0]), one(r[1], w[1], w[0]), one(r[2], w[1], w[2]), one(r[3], w[3], w[2])}
@@ -167,10 +166,10 @@ corner_at :: #force_inline proc(r: lay.Rect, rad: ^Radii, q: lay.Vec2) -> (c: la
 
 @(private)
 rounded_contains :: proc(r: lay.Rect, rad: ^Radii, q: lay.Vec2) -> bool {
-	if !lay.rect_contains(r, q) { return false }
-	if radii_zero(rad) { return true }
+	if !lay.rect_contains(r, q) do return false
+	if radii_zero(rad) do return true
 	c, radius, ok := corner_at(r, rad, q)
-	if !ok { return true }
+	if !ok do return true
 	// (a circle as lay.rounded_contains has it: a clip and a box of the same radius agree on every pixel)
 	d := q - c
 	if radius.x == radius.y { return d.x * d.x + d.y * d.y <= radius.x * radius.x }
@@ -187,7 +186,7 @@ rounded_distance :: proc(r: lay.Rect, rad: ^Radii, q: lay.Vec2) -> f32 {
 	}
 	dx := max(r.min.x - q.x, q.x - r.max.x)
 	dy := max(r.min.y - q.y, q.y - r.max.y)
-	if dx > 0 && dy > 0 { return math.sqrt(dx * dx + dy * dy) }
+	if dx > 0 && dy > 0 do return math.sqrt(dx * dx + dy * dy)
 	return max(dx, dy)
 }
 
@@ -231,14 +230,14 @@ solid :: #force_inline proc(c: css_.Color) -> Paint { return Paint { kind = .Sol
 @(private = "file")
 device_bounds :: proc(rc: ^Raster, r: lay.Rect) -> [4]int {
 	s := rc.scissor
-	if rc.planar { return s }
+	if rc.planar do return s
 	b := lay.rect_shift(r, rc.offs)
 	if !rc.plain { b = lay.mat_bounds(rc.v.mats[rc.space], b) }
 	return {max(s[0], int(math.floor(b.min.x))), max(s[1], int(math.floor(b.min.y))), min(s[2], int(math.ceiling(b.max.x))), min(s[3], int(math.ceiling(b.max.y)))}
 }
 
 @(private)
-paint_at :: #force_inline proc(rc: ^Raster, p: ^Paint, q: lay.Vec2) -> Pixel {
+paint_at :: #force_inline proc(_: ^Raster, p: ^Paint, q: lay.Vec2) -> Pixel {
 	switch p.kind {
 	case .Solid: return p.color
 	case .Gradient:
@@ -256,9 +255,9 @@ paint_at :: #force_inline proc(rc: ^Raster, p: ^Paint, q: lay.Vec2) -> Pixel {
 // Draws `paint` over the current target, in the coordinates of the current item's space.
 @(private)
 fill :: proc(rc: ^Raster, shape: ^Shape, paint: ^Paint) {
-	if lay.rect_empty(shape.rect) { return }
+	if lay.rect_empty(shape.rect) do return
 	b := device_bounds(rc, shape.rect)
-	if b[0] >= b[2] || b[1] >= b[3] { return }
+	if b[0] >= b[2] || b[1] >= b[3] do return
 	t := rc.target
 	plain_shape := radii_zero(&shape.radii) && !shape.has_hole
 
@@ -273,17 +272,17 @@ fill :: proc(rc: ^Raster, shape: ^Shape, paint: ^Paint) {
 			} else {
 				ok: bool
 				q, ok = lay.view_to_local(rc.l, rc.v, rc.space, dev)
-				if !ok { continue }
+				if !ok do continue
 			}
 			if plain_shape {
-				if !lay.rect_contains(shape.rect, q) { continue }
+				if !lay.rect_contains(shape.rect, q) do continue
 			} else {
-				if !rounded_contains(shape.rect, &shape.radii, q) { continue }
+				if !rounded_contains(shape.rect, &shape.radii, q) do continue
 				if shape.has_hole && rounded_contains(shape.hole, &shape.hole_radii, q) { continue }
 			}
-			if rc.exact_clip && !lay.clip_contains(rc.l, rc.v, rc.clip, dev) { continue }
+			if rc.exact_clip && !lay.clip_contains(rc.l, rc.v, rc.clip, dev) do continue
 			src := paint_at(rc, paint, q)
-			if src.a <= 0 { continue }
+			if src.a <= 0 do continue
 			row[x] = src + row[x] * (1 - src.a)
 		}
 	}
@@ -338,7 +337,7 @@ blend_channel :: proc(mode: style.Blend_Mode, cb, cs: f32) -> f32 {
 composite :: proc(src, dst: ^Surface, alpha: f32, mode: style.Blend_Mode) {
 	for i in 0..<len(src.px) {
 		s := src.px[i] * alpha
-		if s.a <= 0 { continue }
+		if s.a <= 0 do continue
 		d := dst.px[i]
 		if mode == .Normal {
 			dst.px[i] = s + d * (1 - s.a)
@@ -392,9 +391,9 @@ set_group :: proc(rc: ^Raster, g: i32) {
 @(private = "file")
 item_state :: proc(rc: ^Raster, it: ^lay.Display_Item) -> bool {
 	l, v := rc.l, rc.v
-	if it.clip >= 0 && lay.rect_empty(v.clips[it.clip]) { return false }
+	if it.clip >= 0 && lay.rect_empty(v.clips[it.clip]) do return false
 	sp := &l.spaces.data[it.space]
-	if sp.xform != lay.NONE && v.singular[it.space] { return false }
+	if sp.xform != lay.NONE && v.singular[it.space] do return false
 	set_group(rc, it.group)
 	return space_state(rc, it.space, it.clip)
 }
@@ -438,7 +437,7 @@ bar_colors :: proc(l: ^lay.Layout, cs: ^style.Computed) -> (c: Bar_Colors) {
 
 @(private = "file")
 bar_rect :: proc(rc: ^Raster, r: lay.Rect, c: css_.Color, rounded: bool) {
-	if r.max.x <= r.min.x || r.max.y <= r.min.y { return }
+	if r.max.x <= r.min.x || r.max.y <= r.min.y do return
 	rad := rounded ?min(r.max.x - r.min.x, r.max.y - r.min.y) * SCROLLBAR_RADIUS_FACTOR: 0
 	s   := Shape {rect = r, radii = {{rad, rad}, {rad, rad}, {rad, rad}, {rad, rad}}}
 	p   := solid(c)
@@ -455,7 +454,7 @@ paint_bar :: proc(rc: ^Raster, track, thumb: lay.Rect, vertical: bool, col: Bar_
 		start, end, _ := lay.classic_parts(track, vertical)
 
 		for button, i in ([2]lay.Rect { start, end }) {
-			if button.max == button.min { continue }
+			if button.max == button.min do continue
 			p := lay.classic_arrow(button, vertical, i == 1)
 			lo_y, hi_y := min(p[0].y, p[1].y, p[2].y), max(p[0].y, p[1].y, p[2].y)
 
@@ -465,7 +464,7 @@ paint_bar :: proc(rc: ^Raster, track, thumb: lay.Rect, vertical: bool, col: Bar_
 				for k in 0..<3 {
 					a, b := p[k], p[(k + 1) % 3]
 					mid  := y + HALF
-					if (a.y <= mid) == (b.y <= mid) { continue }
+					if (a.y <= mid) == (b.y <= mid) do continue
 					x     := a.x + (mid - a.y) / (b.y - a.y) * (b.x - a.x)
 					lo, hi = min(lo, x), max(hi, x)
 				}
@@ -523,7 +522,7 @@ paint_item :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 // the caller's (`image_destroy`).
 render :: proc(l: ^lay.Layout, w, h: int, doc_scroll: f32, canvas: css_.Color, host: ^Host, allocator: Allocator = context.allocator) -> Result {
 	v        := lay.view_make(l, {f32(w), f32(h)}, doc_scroll)
-	rc       := Raster {l = l, v = &v, host = host, w = w, h = h, root = surface_make(w, h)}
+	rc       := Raster {.l, v = &v, .host, .w, .h, root = surface_make(w, h)}
 	rc.open   = collections.array_make(Open_Group, 8, context.temp_allocator)
 	rc.target = &rc.root
 	back     := premultiply(canvas)
@@ -535,7 +534,7 @@ render :: proc(l: ^lay.Layout, w, h: int, doc_scroll: f32, canvas: css_.Color, h
 
 	for idx in v.visible {
 		it := &l.items.data[idx]
-		if !item_state(&rc, it) { continue }
+		if !item_state(&rc, it) do continue
 		paint_item(&rc, it)
 	}
 

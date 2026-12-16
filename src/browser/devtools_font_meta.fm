@@ -8,10 +8,8 @@
 // returns are owned copies (UTF-8) that the caller frees.
 
 #import "std:strings"
-utf16 :: #import "std:text/unicode"
 #import "wb:webfont"
 #import "std:memory"
-#import "std:os"
 
 // The `name` table ids this preview shows (OpenType `name` Name IDs).
 @(private = "file") NAME_COPYRIGHT :: 0
@@ -53,7 +51,7 @@ font_meta_free :: proc(m: ^Font_Meta) {
 font_meta_read :: proc(sfnt: []byte) -> Font_Meta {
 	m: Font_Meta
 	tables, err := webfont.read_tables(sfnt, context.temp_allocator)
-	if err != .None { return m }
+	if err != .None do return m
 	find :: proc(ts: []webfont.Table, tag: string) -> (off, length: int, ok: bool) {
 		t := u32(tag[0]) << 24 | u32(tag[1]) << 16 | u32(tag[2]) << 8 | u32(tag[3])
 
@@ -80,15 +78,15 @@ font_meta_read :: proc(sfnt: []byte) -> Font_Meta {
 // for the Macintosh Roman platform. Every index is bounded by the table's own length.
 @(private = "file")
 read_name_table :: proc(sfnt: []byte, off, length: int, m: ^Font_Meta) {
-	if off < 0 || length < 6 || off + length > len(sfnt) { return }
+	if off < 0 || length < 6 || off + length > len(sfnt) do return
 	tab     := sfnt[off:off + length]
 	count   := be16(tab, 2)
 	storage := be16(tab, 4)
-	if count == 0 || count > 16384 { return }
-	if 6 + 12 * count > length { return }
+	if count == 0 || count > 16384 do return
+	if 6 + 12 * count > length do return
 	// For each id, keep the string with the highest score (an English Windows/Unicode string beats the rest).
 	set :: proc(dst: ^string, score: ^int, cand_score: int, s: string) {
-		if s == "" { return }
+		if s == "" do return
 		if dst^ == "" || cand_score > score^ {
 			if dst^ != "" { memory.free(dst^, context.allocator) }
 			dst^   = (strings.clone(s, context.allocator) or_else "")
@@ -107,10 +105,10 @@ read_name_table :: proc(sfnt: []byte, off, length: int, m: ^Font_Meta) {
 		slen     := be16(tab, rec + 8)
 		soff     := be16(tab, rec + 10)
 		at       := storage + soff
-		if slen == 0 || at < 0 || at + slen > length { continue }
+		if slen == 0 || at < 0 || at + slen > length do continue
 		raw := tab[at:at + slen]
 		s   := decode_name_string(platform, raw) // temp-allocated; freed with the temp arena
-		if s == "" { continue }
+		if s == "" do continue
 		// score: prefer platform 3 (Windows) / 0 (Unicode), then English (0x0409 or Mac English 0).
 		sc := 0
 		if platform == 3 || platform == 0 { sc += 2 }
@@ -137,7 +135,7 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 	is_utf16 := platform == 3 || platform == 0 || (platform == 2)
 	if is_utf16 {
 		n := len(raw) / 2
-		if n == 0 { return "" }
+		if n == 0 do return ""
 		b := strings.builder_make(0, context.temp_allocator)
 
 		for i := 0; i < n; i += 1 {
@@ -166,12 +164,12 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 @(private = "file")
 clean_name :: proc(s: string) -> string {
 	t := strings.trim_space(s)
-	if t == "" { return "" }
+	if t == "" do return ""
 	has_bad := false
 
 	for c in t { if c < 0x20 && c != '\t' { has_bad = true; break } }
 
-	if !has_bad { return t }
+	if !has_bad do return t
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for c in t { if c >= 0x20 || c == '\t' { strings.builder_write_rune(&b, rune(u32(c))) } }
@@ -185,9 +183,9 @@ clean_name :: proc(s: string) -> string {
 // The number of faces a TrueType / OpenType collection (`ttcf`) holds, or 0 when `data` is not a collection or its
 // header is malformed. Bounds-checked: the count and the face-offset array must lie inside the buffer.
 font_collection_count :: proc(data: []byte) -> int {
-	if len(data) < 12 { return 0 }
-	if be32(data, 0) != webfont.TAG_TTCF { return 0 }
+	if len(data) < 12 do return 0
+	if be32(data, 0) != webfont.TAG_TTCF do return 0
 	n := int(be32(data, 8))
-	if n <= 0 || n > 65536 || 12 + 4 * n > len(data) { return 0 }
+	if n <= 0 || n > 65536 || 12 + 4 * n > len(data) do return 0
 	return n
 }

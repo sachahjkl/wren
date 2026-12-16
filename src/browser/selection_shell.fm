@@ -16,7 +16,6 @@
 
 fmt :: #import "std:format"
 #import "std:math"
-mem :: #import "std:memory"
 #import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -31,7 +30,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 Sel_Unit :: enum u8 { Char, Word, Paragraph }
 
@@ -98,7 +96,7 @@ position_of :: proc(app: ^App, t: ^Tab, pos: [2]f32) -> (lay.Text_Pos, bool) { r
 // The same with the document at this offset.
 @(private = "file")
 position_scrolled :: proc(app: ^App, t: ^Tab, pos: [2]f32, scroll: f32) -> (lay.Text_Pos, bool) {
-	if t.page == nil || !t.layout.valid { return {}, false }
+	if t.page == nil || !t.layout.valid do return {}, false
 	return lay.position_at(&t.layout, t.page.doc, t.page.styled, pos - active_window(app).page_rect.min, page_viewport(app), scroll, text_api(app))
 }
 
@@ -109,7 +107,7 @@ layout_fresh :: proc(t: ^Tab) -> bool { return t.page != nil && t.layout.valid &
 @(private = "file")
 in_control :: proc(t: ^Tab, target: base.Handle) -> bool {
 	p := t.page
-	if p.formctl == nil { return false }
+	if p.formctl == nil do return false
 	f := page.page_forms(p)
 
 	for cur := target; cur != base.NIL_HANDLE; cur = forms.parent_element(f, cur) {
@@ -160,7 +158,7 @@ selection_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: b
 		return
 	}
 	g.sel.preview = {}
-	if !allowed { return }
+	if !allowed do return
 	if target != base.NIL_HANDLE && in_control(t, target) { page.selection_clear(p); return }
 	start_gesture(app, t, ev)
 }
@@ -200,7 +198,7 @@ start_gesture :: proc(app: ^App, t: ^Tab, ev: platform.Event) {
 		return
 	}
 	if !fire_selectstart(t, a) { refuse_gesture(g, p); return }
-	if t.page != p { return }
+	if t.page != p do return
 	g.sel.started = true
 	page.selection_set(p, a, b)
 }
@@ -216,9 +214,9 @@ refuse_gesture :: proc(g: ^Pointer_Gesture, p: ^page.Page) {
 selection_pointer_move :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 	g := gesture_of(app)
 	g.sel.mouse = pos
-	if g.owner != .Selecting { return }
+	if g.owner != .Selecting do return
 	if !g.sel.moved {
-		if !past_threshold(app, g.sel, pos) { return }
+		if !past_threshold(app, g.sel, pos) do return
 		g.sel.moved = true
 	}
 	extend_to(app, t, pos)
@@ -238,7 +236,7 @@ gesture_range :: proc(app: ^App, t: ^Tab, pos: [2]f32, scroll: f32) -> (anchor, 
 	a, b, uok := unit_at(t, tp, g.sel.unit)
 	if !uok { a, b = tp, tp }
 	o := g.sel.origin
-	if lay.pos_compare(t.page.doc, a, o[0]) < 0 { return o[1], a, true }
+	if lay.pos_compare(t.page.doc, a, o[0]) < 0 do return o[1], a, true
 	return o[0], b, true
 }
 
@@ -249,10 +247,10 @@ extend_to :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 	if !layout_fresh(t) { g.sel.stale = true; return }
 	g.sel.stale, g.sel.preview = false, {}
 	anchor, focus, ok         := gesture_range(app, t, pos, t.scroll)
-	if !ok { return }
+	if !ok do return
 	if anchor != focus && !g.sel.started {
 		if !fire_selectstart(t, anchor) { refuse_gesture(g, p); return }
-		if t.page != p { return }
+		if t.page != p do return
 		g.sel.started = true
 	}
 	page.selection_set(p, anchor, focus)
@@ -263,11 +261,11 @@ extend_to :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 // the page. What it will select is shown meanwhile (Sel_Preview), when that can be known without the page.
 selection_preview_move :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 	g := gesture_of(app)
-	if !gesture_open(g, t) { return }
+	if !gesture_open(g, t) do return
 	g.sel.mouse = pos
-	if !preview_possible(app, t) { return }
+	if !preview_possible(app, t) do return
 	if !g.sel.moved && !g.sel.preview.dragged {
-		if !past_threshold(app, g.sel, pos) { return }
+		if !past_threshold(app, g.sel, pos) do return
 		g.sel.preview.dragged = true
 	}
 	preview_to(app, t, pos)
@@ -282,7 +280,7 @@ gesture_open :: proc(g: ^Pointer_Gesture, t: ^Tab) -> bool { return (g.owner == 
 preview_to :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 	g := gesture_of(app)
 	anchor, focus, ok := gesture_range(app, t, pos, shell_shown_scroll(t).y)
-	if !ok { return }
+	if !ok do return
 	// (the gesture's first selection fires selectstart, which the page may cancel)
 	if anchor != focus && !g.sel.started && page.page_listens(t.page, "selectstart") { return }
 	g.sel.preview.on, g.sel.preview.anchor, g.sel.preview.focus = true, anchor, focus
@@ -302,7 +300,7 @@ selection_preview_press :: proc(app: ^App, t: ^Tab, ev: platform.Event) {
 		if _, drag := page.drag_source_for(p, target); drag != .None || in_control(t, target) { return }
 	}
 	pos, ok := position_scrolled(app, t, ev.pos, shell_shown_scroll(t).y)
-	if !ok { return }
+	if !ok do return
 	if a, b, has := page.selection_range(p); has && lay.pos_compare(p.doc, a, pos) <= 0 && lay.pos_compare(p.doc, pos, b) < 0 { return }
 	g     = gesture_take(app, t, .Press_Pending, .Left)
 	g.sel = {press_pos = ev.pos, mouse = ev.pos, origin = {pos, pos}, scroller = scroller_of(t, pos.node), preview = {on = true, pressed = true, anchor = pos, focus = pos}}
@@ -328,7 +326,7 @@ preview_drags :: proc(app: ^App, t: ^Tab) -> bool {
 selection_preview_frame :: proc(app: ^App) {
 	t := current_tab(app)
 	g := gesture_of(app)
-	if t == nil || t.page == nil || !preview_drags(app, t) { return }
+	if t == nil || t.page == nil || !preview_drags(app, t) do return
 	now        := time.monotonic_now()
 	dt         := autoscroll_dt(g.last_tick, now)
 	g.last_tick = now
@@ -358,7 +356,7 @@ preview_valid :: proc(p: ^page.Page, pv: Sel_Preview) -> bool {
 // from kept pixels. (The document's vertical offset is taken before the moves at the page's turn: they are hit-tested where the preview hit-tests them.)
 @(private = "file")
 preview_possible :: proc(app: ^App, t: ^Tab) -> bool {
-	if !shell_layout_paintable(app, t) || !layout_fresh(t) { return false }
+	if !shell_layout_paintable(app, t) || !layout_fresh(t) do return false
 	if app.chrome_frames.pending_tab == t.id && app.chrome_frames.pending_scroll.x != 0 { return false }
 	return !page.page_listens(t.page, "pointermove") && !page.page_listens(t.page, "mousemove")
 }
@@ -386,7 +384,7 @@ scroller_of :: proc(t: ^Tab, node: base.Handle) -> base.Handle {
 
 	for cur := node; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if lim, ok := lay.scroll_max(&t.layout, cur); ok && (lim.x > 0 || lim.y > 0) { return cur }
 		cur = n.parent
 	}
@@ -406,7 +404,7 @@ selection_shell_frame :: proc(app: ^App) {
 	for tab in tabs_all(app) { if tab.page != nil { page.selection_flush(tab.page) } }
 
 	gesture_follow(app)
-	if t == nil || t.page == nil || t.kind != .Web { return }
+	if t == nil || t.page == nil || t.kind != .Web do return
 	if g.owner == .Press_Pending && g.sel.press.kind == .Mouse_Press && layout_fresh(t) {
 		// (the moves that came with the press found no gesture: it goes on from where they left the pointer)
 		mouse, press, released := g.sel.mouse, g.sel.press, g.sel.released
@@ -437,7 +435,7 @@ selection_shell_frame :: proc(app: ^App) {
 		}
 	}
 	speed := autoscroll_velocity(app, g.sel.mouse, port)
-	if speed == {} { return }
+	if speed == {} do return
 	step  := speed * dt
 	moved := false
 	if g.sel.scroller != base.NIL_HANDLE {
@@ -483,12 +481,12 @@ selection_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, ev: platform.Event) -> 
 // Copy of the selection: `copy` at the selection's start (a listener may cancel it), then text and HTML.
 copy_selection :: proc(app: ^App, t: ^Tab) -> bool {
 	p := t.page
-	if p == nil || !page.selection_active(p) { return false }
+	if p == nil || !page.selection_active(p) do return false
 	a, _, _ := page.selection_range(p)
 	target  := a.node
 	if n := dom.get(p.doc, target); n != nil && n.kind == .Text { target = n.parent }
 	if !page.dispatch_event(p, target, dom.Event { type = "copy", bubbles = true, cancelable = true }) { return false }
-	if t.page != p { return false }
+	if t.page != p do return false
 	text := page.selection_text(p)
 	html := page.selection_html(p)
 	return clipboard_set_rich(app, text, html, p.env.location.href)
@@ -537,7 +535,7 @@ selection_paint_key :: proc() -> u64 {
 // Hex color "#rgb", "#rrggbb", "#rrggbbaa" (sRGB) as a draw color; ok = false for anything else.
 parse_pref_color :: proc(s: string) -> (draw.Color, bool) {
 	t := strings.trim_space(s)
-	if len(t) < 4 || t[0] != '#' { return {}, false }
+	if len(t) < 4 || t[0] != '#' do return {}, false
 	hexv :: proc(c: u8) -> (u32, bool) {
 		switch c {
 		case '0'..='9': return u32(c - '0'), true
@@ -550,9 +548,9 @@ parse_pref_color :: proc(s: string) -> (draw.Color, bool) {
 	v: [8]u32
 
 	for i in 0..<len(h) {
-		if i >= 8 { return {}, false }
+		if i >= 8 do return {}, false
 		x, ok := hexv(h[i])
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		v[i] = x
 	}
 
@@ -570,7 +568,7 @@ parse_pref_color :: proc(s: string) -> (draw.Color, bool) {
 // Before the page is painted: what is selected, in which colors, and the find matches.
 selection_paint_begin :: proc(app: ^App, t: ^Tab) {
 	app.spaint = {}
-	if t.page == nil || !layout_fresh(t) { return }
+	if t.page == nil || !layout_fresh(t) do return
 	p := t.page
 	app.spaint.doc, app.spaint.styled = p.doc, p.styled
 	app.spaint.api        = text_api(app)
@@ -600,7 +598,7 @@ selection_paint_begin :: proc(app: ^App, t: ^Tab) {
 
 @(private = "file")
 item_index :: proc(l: ^Layout, it: ^lay.Display_Item) -> int {
-	if l.items.count == 0 { return -1 }
+	if l.items.count == 0 do return -1
 	i := int((uintptr(it) - uintptr(&l.items.data[0])) / size_of(lay.Display_Item))
 	return i >= 0 && i < l.items.count ?i: -1
 }
@@ -638,9 +636,9 @@ span_rect :: proc(l: ^Layout, it: ^lay.Display_Item, r: draw.Rect, a, b: int) ->
 
 // The painter, before item `it` (drawn at `r`, window pixels): the caret of text dragged here.
 selection_paint_under :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect) {
-	if it.kind != .Text || !the_app.spaint.has_drop { return }
+	if it.kind != .Text || !the_app.spaint.has_drop do return
 	idx := item_index(l, it)
-	if idx < 0 { return }
+	if idx < 0 do return
 	// the drop caret, in the piece of text it falls in (the item's start owns a position between two items)
 	if node, lo, hi, ok := lay.item_source(l, the_app.spaint.doc, idx); ok && node == the_app.spaint.drop.node && the_app.spaint.drop.offset >= lo && the_app.spaint.drop.offset <= hi {
 		if n := dom.get(the_app.spaint.doc, node); n != nil && hi <= len(n.text) {
@@ -659,8 +657,8 @@ selection_paint_under :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_It
 }
 
 // The painter, after item `it`: selected images and controls under a wash of the selection's background, else its color (CSS Pseudo 4 §3.6.4).
-selection_paint_over :: proc(l: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect) {
-	if !the_app.spaint.on || (it.kind != .Replaced && it.kind != .Control) { return }
+selection_paint_over :: proc(_: ^Layout, dc: ^draw.Context, it: ^lay.Display_Item, r: draw.Rect) {
+	if !the_app.spaint.on || (it.kind != .Replaced && it.kind != .Control) do return
 	if it.node == base.NIL_HANDLE || !lay.node_in_range(the_app.spaint.doc, it.node, the_app.spaint.start, the_app.spaint.end) { return }
 	o      := selection_paint_of(it.node)
 	wash   := o.background.a > 0 ?o.background: o.color
@@ -699,10 +697,10 @@ selection_rect :: proc(tp: ^Text_Paint, idx, a, b: int) -> draw.Rect {
 // The highlights over the item, by their overlays (CSS Pseudo 4 §3.6): nil, most of the time.
 selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 	sp := &the_app.spaint
-	if !sp.on && sp.highlights == nil { return nil }
+	if !sp.on && sp.highlights == nil do return nil
 	l, it := tp.l, tp.it
 	idx   := item_index(l, it)
-	if idx < 0 || sp.styled == nil { return nil }
+	if idx < 0 || sp.styled == nil do return nil
 	out: collections.Array(Text_Overlay)
 	if hl := sp.highlights; hl != nil {
 		if node, _, _, ok := lay.item_source(l, sp.doc, idx); ok {
@@ -712,9 +710,9 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 
 				for s in sp_slice {
 					a, b, in_item := lay.item_range(l, sp.doc, idx, {node, s.lo}, {node, s.hi})
-					if !in_item || a == b { continue }
+					if !in_item || a == b do continue
 					h := &hl.list.data[s.highlight]
-					o := Text_Overlay {a = a, b = b, rect = span_rect(l, it, tp.r, a, b), paint = style.highlight_paint(sp.styled, sp.doc, it.node, h.kind, h.name)}
+					o := Text_Overlay {.a, .b, rect = span_rect(l, it, tp.r, a, b), paint = style.highlight_paint(sp.styled, sp.doc, it.node, h.kind, h.name)}
 					overlay_colors(&o)
 					if h.kind == .Target_Text && !o.paint.declared_color && !o.paint.has_background {
 						o.color, o.has_color = to_draw(style.settings_color(&the_app.page_settings.style, .Mark_Text, it.cs.used_scheme)), true
@@ -736,7 +734,7 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 
 	// (currentcolor: of the next layer below, where they overlap)
 	for &o, i in collections.to_slice(&out) {
-		if o.has_color { continue }
+		if o.has_color do continue
 		o.color = to_draw(it.cs.color)
 
 		for k := i - 1; k >= 0; k -= 1 {
@@ -758,12 +756,12 @@ selection_paint_backgrounds :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) {
 	for &o in overlays {
 		if o.selection && !find_painted { find_matches(tp); find_painted = true }
 		if o.background.a > 0 { draw.rect(tp.dc, o.rect, o.background) }
-		if len(o.paint.shadows) == 0 { continue }
+		if len(o.paint.shadows) == 0 do continue
 		draw.push_clip(tp.dc, o.rect)
 
 		for i := len(o.paint.shadows) - 1; i >= 0; i -= 1 {
 			s := o.paint.shadows[i]
-			if s.color.a <= 0 { continue }
+			if s.color.a <= 0 do continue
 			col := to_draw(s.color)
 			if s.blur > 0 { col.a *= 0.6 }
 			text_ink_draw(tp, draw.Vec2 {s.x, s.y} * tp.l.scale, {fill = col})
@@ -790,7 +788,7 @@ Text_Part :: struct {
 
 // The item cut where its highlights begin and end; nil: it is whole.
 selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Text_Part {
-	if len(overlays) == 0 { return nil }
+	if len(overlays) == 0 do return nil
 	cuts := collections.array_make(int, len(overlays) * 2 + 2, context.temp_allocator)
 	collections.append_slice(&cuts, []int {0, len(tp.it.text)})
 
@@ -807,17 +805,17 @@ selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Tex
 
 	for i in 1..<cuts.count {
 		a, b := cuts.data[i - 1], cuts.data[i]
-		if a == b { continue }
+		if a == b do continue
 		lo, hi := math.round(at + lay.item_caret_x(tp.l, tp.it, a, api)), math.round(at + lay.item_caret_x(tp.l, tp.it, b, api))
 		rtl    := lo > hi
 		if rtl { lo, hi = hi, lo }
 		if a == 0 { if rtl { hi += over } else { lo -= over } }
 		if b == len(tp.it.text) { if rtl { lo -= over } else { hi += over } }
-		p     := Text_Part {a = a, b = b, ink = base_ink, emphasis = base_emphasis}
+		p     := Text_Part {.a, .b, ink = base_ink, emphasis = base_emphasis}
 		p.clip = tp.vertical ?draw.Rect {{tp.r.min.x - over, lo}, {tp.r.max.x + over, hi}}: draw.Rect {{lo, tp.r.min.y - over}, {hi, tp.r.max.y + over}}
 
 		for &o in overlays {
-			if o.a > a || o.b < b { continue }
+			if o.a > a || o.b < b do continue
 			hp := &o.paint
 			if o.has_color {
 				p.ink.fill = o.color
@@ -855,7 +853,7 @@ selection_paint_lines :: proc(tp: ^Text_Paint, lines: []Deco_Line, parts: []Text
 	}
 
 	for &o in overlays {
-		if o.paint.lines == {} { continue }
+		if o.paint.lines == {} do continue
 		lo, hi := tp.vertical ?o.rect.min.y: o.rect.min.x, tp.vertical ?o.rect.max.y: o.rect.max.x
 		d      := deco_line_of_highlight(tp, &o.paint, lo, hi, o.color)
 		deco_paint(tp, &d, line)

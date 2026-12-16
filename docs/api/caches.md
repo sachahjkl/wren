@@ -23,7 +23,7 @@ Whether the calling realm may use caches.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CacheStorage_check :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_cache_storage_check :: proc(c: ^Call) -> Api_Error`
 
 ### `CacheStorage_openName`
 
@@ -35,7 +35,7 @@ caches.open(name): promise settling undefined once the cache exists.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CacheStorage_openName :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
+Host: `api_host_cache_storage_open_name :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
 
 ### `CacheStorage_hasName`
 
@@ -47,7 +47,7 @@ caches.has(name): promise of bool (value 0/1).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CacheStorage_hasName :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
+Host: `api_host_cache_storage_has_name :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
 
 ### `CacheStorage_deleteName`
 
@@ -59,7 +59,7 @@ caches.delete(name): promise of bool (value 0/1).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CacheStorage_deleteName :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
+Host: `api_host_cache_storage_delete_name :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
 
 ### `CacheStorage_names`
 
@@ -71,7 +71,7 @@ caches.keys(): promise whose text is the names in creation order, "\n"-separated
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CacheStorage_names :: proc(c: ^Call) -> (u64, Api_Error)`
+Host: `api_host_cache_storage_names :: proc(c: ^Call) -> (u64, Api_Error)`
 
 ### `Cache_match`
 
@@ -85,7 +85,7 @@ u8 has_body, u32+bytes body. When `all_caches` is true, searches every cache in 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Cache_match :: proc(c: ^Call, cache: string, all_caches: bool, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool, multiple: bool) -> (u64, Api_Error)`
+Host: `api_host_cache_match :: proc(c: ^Call, cache: string, all_caches: bool, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool, multiple: bool) -> (u64, Api_Error)`
 
 ### `Cache_keys`
 
@@ -98,7 +98,7 @@ then per entry: u32+bytes url, u32+bytes request_headers.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Cache_keys :: proc(c: ^Call, cache: string, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool) -> (u64, Api_Error)`
+Host: `api_host_cache_keys :: proc(c: ^Call, cache: string, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool) -> (u64, Api_Error)`
 
 ### `Cache_putEntry`
 
@@ -111,7 +111,7 @@ considered). Quota past caches.max_bytes_per_origin.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Cache_putEntry :: proc(c: ^Call, cache: string, url: string, request_headers: string, status: i32, status_text: string, response_url: string, headers: string, body: []u8) -> (u64, Api_Error)`
+Host: `api_host_cache_put_entry :: proc(c: ^Call, cache: string, url: string, request_headers: string, status: i32, status_text: string, response_url: string, headers: string, body: []u8) -> (u64, Api_Error)`
 
 ### `Cache_deleteEntries`
 
@@ -123,5 +123,5 @@ cache.delete(request, options): promise of bool (value 0/1).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Cache_deleteEntries :: proc(c: ^Call, cache: string, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool) -> (u64, Api_Error)`
+Host: `api_host_cache_delete_entries :: proc(c: ^Call, cache: string, url: string, method: string, request_headers: string, ignore_search: bool, ignore_method: bool, ignore_vary: bool) -> (u64, Api_Error)`
 

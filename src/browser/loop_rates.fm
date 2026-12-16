@@ -4,12 +4,10 @@
 // work without demand: a frame has a cause, a wake has a source, and the last few are kept with who asked (`wren ctl stats`: `loop`),
 // so that what draws or wakes at rest can be read rather than guessed.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:remote/api"
 #import "std:memory"
-#import "std:os"
 
 Loop_Cause :: api.Frame_Cause
 Loop_Causes :: bit_set[Loop_Cause; u8]
@@ -39,7 +37,7 @@ Loop_Rates :: struct {
 
 @(private = "file")
 loop_rates_note :: proc(r: ^Loop_Rates, causes: Loop_Causes, by: Source_Place, now_ms: f64) {
-	e := Loop_Reason {at_ms = now_ms, causes = causes, by = by}
+	e := Loop_Reason {at_ms = now_ms, .causes, .by}
 	if causes != {} {
 		r.drawn[r.drawn_n % LOOP_REASONS_KEPT] = e
 		r.drawn_n += 1

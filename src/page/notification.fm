@@ -38,19 +38,19 @@ NOTIFICATION_CLICK :: 0
 NOTIFICATION_GONE :: 1
 NOTIFICATION_SHOWN :: 2 // the first answer of a notification shown (the page's object fires "show")
 
-NOTIFICATION_STATES := [3]string {"default", "granted", "denied"}
+NOTIFICATION_STATES := ["default", "granted", "denied"]
 
 // The origin's state: 0 default, 1 granted, 2 denied (no embedder: denied).
 @(private = "file")
 notification_state :: proc(p: ^Page) -> i32 {
 	e := &the_pages.notification_embedder
-	if e.permission == nil { return 2 }
+	if e.permission == nil do return 2
 	return clamp(e.permission(e.user, page_origin(p)), 0, 2)
 }
 
-Notification_permission :: proc(c: ^Call) -> string { return NOTIFICATION_STATES[notification_state(c.page)] }
+api_host_notification_permission :: proc(c: ^Call) -> string { return NOTIFICATION_STATES[notification_state(c.page)] }
 
-Notification_ask :: proc(c: ^Call) -> u64 {
+api_host_notification_ask :: proc(c: ^Call) -> u64 {
 	p        := c.page
 	pr       := promise_create(p, c.owner)
 	e        := &the_pages.notification_embedder
@@ -72,9 +72,9 @@ notification_ask_done :: proc(req: ^Notification_Ask, granted: bool) {
 	if p := page_by_id(req.page); p != nil && !p.closed { promise_resolve(p, req.promise, granted ?1: 2) }
 }
 
-Notification_show :: proc(c: ^Call, title: string, body: string, tag: string, silent: bool) -> u64 {
+api_host_notification_show :: proc(c: ^Call, title: string, body: string, tag: string, silent: bool) -> u64 {
 	e := &the_pages.notification_embedder
-	if e.show == nil || notification_state(c.page) != 1 { return 0 }
+	if e.show == nil || notification_state(c.page) != 1 do return 0
 	id := e.show(e.user, c.page, title, body, tag, silent)
 	if id != 0 {
 		if (the_pages.notification_waits.entries == nil) { the_pages.notification_waits = collections.map_make(u64, ^Notification_Wait, 0, context.allocator) }
@@ -86,7 +86,7 @@ Notification_show :: proc(c: ^Call, title: string, body: string, tag: string, si
 	return id
 }
 
-Notification_next :: proc(c: ^Call, id: u64) -> u64 {
+api_host_notification_next :: proc(c: ^Call, id: u64) -> u64 {
 	p     := c.page
 	pr    := promise_create(p, c.owner)
 	w, ok := collections.map_get(&the_pages.notification_waits, id)
@@ -102,7 +102,7 @@ Notification_next :: proc(c: ^Call, id: u64) -> u64 {
 	return pr
 }
 
-Notification_close :: proc(c: ^Call, id: u64) {
+api_host_notification_close :: proc(_: ^Call, id: u64) {
 	e := &the_pages.notification_embedder
 	if _, ok := collections.map_get(&the_pages.notification_waits, id); ok && e.close != nil { e.close(e.user, id) }
 }
@@ -110,7 +110,7 @@ Notification_close :: proc(c: ^Call, id: u64) {
 // What happened to notification `id` (NOTIFICATION_CLICK, NOTIFICATION_GONE): from the embedder, on the loop's thread.
 notification_event :: proc(id: u64, ev: i64) {
 	w, ok := collections.map_get(&the_pages.notification_waits, id)
-	if !ok { return }
+	if !ok do return
 	p := page_by_id(w.page)
 	if p == nil || p.closed { notification_forget(id); return }
 	if w.promise == 0 {
@@ -132,7 +132,7 @@ notification_page :: proc(id: u64) -> u64 {
 @(private = "file")
 notification_forget :: proc(id: u64) {
 	w, ok := collections.map_get(&the_pages.notification_waits, id)
-	if !ok { return }
+	if !ok do return
 	collections.array_destroy(&w.queued)
 	memory.free_ptr(w, context.allocator)
 	collections.map_remove(&the_pages.notification_waits, id)

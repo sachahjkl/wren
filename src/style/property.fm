@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // @property (CSS Properties and Values API 1): registered custom properties. A registration gives a custom property a
 // grammar (`syntax`), says whether it inherits and gives it an initial value. The cascade then
@@ -42,20 +41,20 @@ Registered_Prop :: struct {
 
 // The registration of `name`, nil when it is an ordinary custom property.
 registered :: proc(e: ^Engine, name: string) -> ^Registered_Prop {
-	if e == nil || e.registered.count == 0 { return nil }
+	if e == nil || e.registered.count == 0 do return nil
 	return collections.map_get(&e.registered, name) or_else nil
 }
 
 // Parses a syntax string ("<length> | auto", "<color>#", "*"). Strings live in `a`.
 parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (universal: bool, parts: []Syntax_Part, ok: bool) {
 	t := strings.trim_space(text)
-	if t == "*" { return true, nil, true }
-	if t == "" { return false, nil, false }
+	if t == "*" do return true, nil, true
+	if t == "" do return false, nil, false
 	out := collections.array_make(Syntax_Part, 0, a)
 
 	for alt in (strings.split(t, "|", context.temp_allocator) or_else nil) {
 		s := strings.trim_space(alt)
-		if s == "" { return false, nil, false }
+		if s == "" do return false, nil, false
 		part: Syntax_Part
 		switch s[len(s) - 1] {
 		case '+': part.mult = .Space; s = s[:len(s) - 1]
@@ -76,7 +75,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 			case "resolution": part.type = .Resolution
 			case "transform-function": part.type = .Transform_Function
 			case "transform-list":
-				if part.mult != .One { return false, nil, false } // already a list
+				if part.mult != .One do return false, nil, false // already a list
 				part.type = .Transform_List
 			case "custom-ident": part.type = .Custom_Ident
 			case "string": part.type = .String
@@ -109,7 +108,7 @@ register_property :: proc(e: ^Engine, r: ^css.Rule) {
 		switch d.name {
 		case "syntax":
 			vs := css.trim_values(d.value)
-			if len(vs) != 1 || vs[0].kind != .Token || vs[0].tok.kind != .String { return }
+			if len(vs) != 1 || vs[0].kind != .Token || vs[0].tok.kind != .String do return
 			syntax_text, has_syntax = vs[0].tok.text, true
 		case "inherits":
 			switch css.ident_of(d.value) {
@@ -122,17 +121,17 @@ register_property :: proc(e: ^Engine, r: ^css.Rule) {
 		}
 	}
 
-	if !has_syntax || !has_inherits { return }
+	if !has_syntax || !has_inherits do return
 	universal, parts, ok := parse_syntax(syntax_text, e.alloc)
-	if !ok { return }
+	if !ok do return
 	reg := (memory.new(Registered_Prop, e.alloc) or_else nil)
-	reg^ = Registered_Prop {name = (strings.clone(r.name, e.alloc) or_else ""), universal = universal, parts = parts, inherits = inherits}
+	reg^ = Registered_Prop {name = (strings.clone(r.name, e.alloc) or_else ""), .universal, .parts, .inherits}
 	if has_initial {
 		// computationally independent: no var(), no unit that depends on an element
-		if contains_var(initial) || has_relative_unit(initial) { return }
+		if contains_var(initial) || has_relative_unit(initial) do return
 		cx         := probe_context(e, e.alloc)
 		text, good := registered_compute(&cx, reg, initial, e.alloc)
-		if !good { return }
+		if !good do return
 		reg.initial, reg.has_initial = text, true
 	} else if !universal {
 		return // only "*" may leave the initial value out
@@ -150,7 +149,7 @@ has_relative_unit :: proc(vs: []css.Value) -> bool {
 		case .Token:
 			if v.tok.kind == .Dimension { if _, rel := css.relative_unit(v.tok.text); rel { return true } }
 		case .Function, .Block:
-			if has_relative_unit(v.children) { return true }
+			if has_relative_unit(v.children) do return true
 		}
 	}
 
@@ -160,12 +159,12 @@ has_relative_unit :: proc(vs: []css.Value) -> bool {
 // The computed value of a registered property as text, or false when `vs` does not match its syntax.
 registered_compute :: proc(cx: ^Cx, reg: ^Registered_Prop, vs_in: []css.Value, a: Allocator = context.allocator) -> (string, bool) {
 	vs := css.trim_values(vs_in)
-	if reg.universal { return css.serialize_values(vs, a), true }
-	if len(vs) == 0 { return "", false }
+	if reg.universal do return css.serialize_values(vs, a), true
+	if len(vs) == 0 do return "", false
 
 	for part in reg.parts {
 		sb := strings.builder_make(0, a)
-		if syntax_match(cx, part, vs, &sb) { return strings.to_string(&sb), true }
+		if syntax_match(cx, part, vs, &sb) do return strings.to_string(&sb), true
 		strings.destroy(&sb)
 	}
 
@@ -185,20 +184,20 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 		return len(items) == 1 && syntax_one(cx, part, items[0], sb)
 	case .Space:
 		items := split_items(vs)
-		if len(items) == 0 { return false }
+		if len(items) == 0 do return false
 
 		for it, i in items {
 			if i > 0 { strings.builder_write_byte(sb, ' ') }
-			if !syntax_one(cx, part, it, sb) { return false }
+			if !syntax_one(cx, part, it, sb) do return false
 		}
 
 		return true
 	case .Comma:
 		for item, i in css.split_commas(vs, context.temp_allocator) {
 			parts := split_items(css.trim_values(item))
-			if len(parts) != 1 { return false }
+			if len(parts) != 1 do return false
 			if i > 0 { strings.builder_write_string(sb, ", ") }
-			if !syntax_one(cx, part, parts[0], sb) { return false }
+			if !syntax_one(cx, part, parts[0], sb) do return false
 		}
 
 		return true
@@ -221,37 +220,37 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		if v.kind != .Token || v.tok.kind != .Ident || v.tok.text != part.ident { return false }
 		strings.builder_write_string(sb, part.ident)
 	case .Custom_Ident:
-		if v.kind != .Token || v.tok.kind != .Ident { return false }
+		if v.kind != .Token || v.tok.kind != .Ident do return false
 		switch base.ascii_lower(v.tok.text) {
 		case "initial", "inherit", "unset", "revert", "revert-layer", "default": return false
 		}
 		strings.builder_write_string(sb, v.tok.text)
 	case .String:
-		if v.kind != .Token || v.tok.kind != .String { return false }
-		strings.builder_write_string(sb, css.serialize_values(one[:], context.temp_allocator))
+		if v.kind != .Token || v.tok.kind != .String do return false
+		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Url:
 		is_url := (v.kind == .Token && v.tok.kind == .Url) || (v.kind == .Function && base.ascii_equal_fold(v.tok.text, "url"))
-		if !is_url { return false }
-		strings.builder_write_string(sb, css.serialize_values(one[:], context.temp_allocator))
+		if !is_url do return false
+		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Number, .Integer:
-		n, ok := css.parse_number(one[:])
-		if !ok || math.is_nan(n) || math.is_inf(n) { return false }
+		n, ok := css.parse_number(one)
+		if !ok || math.is_nan(n) || math.is_inf(n) do return false
 		if part.type == .Integer {
-			if v.kind == .Token && !v.tok.is_int { return false }
+			if v.kind == .Token && !v.tok.is_int do return false
 			n = math.round(n)
 		}
 		write_num(sb, n, "")
 	case .Percentage:
 		if v.kind == .Token && v.tok.kind == .Percentage { write_num(sb, v.tok.num, "%"); return true }
-		if v.kind != .Function { return false }
+		if v.kind != .Function do return false
 		tree := css.parse_calc(v, context.temp_allocator)
-		if tree == nil || !calc_only_unit(tree, .Percent) { return false }
+		if tree == nil || !calc_only_unit(tree, .Percent) do return false
 		write_num(sb, css.eval_calc(tree, {percent_base = 100}), "%")
 	case .Length, .Length_Percentage:
 		flags := Len_Flags {.Negative}
 		if part.type == .Length_Percentage { flags += { .Percent } }
-		l, ok := parse_length(cx, one[:], flags)
-		if !ok { return false }
+		l, ok := parse_length(cx, one, flags)
+		if !ok do return false
 		#partial switch l.kind {
 		case .Px: write_num(sb, f64(l.v), "px")
 		case .Percent: write_num(sb, f64(l.v), "%")
@@ -263,20 +262,20 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		case: return false
 		}
 	case .Color:
-		cv, ok := css.parse_color(one[:], &cx.cenv)
-		if !ok { return false }
+		cv, ok := css.parse_color(one, &cx.cenv)
+		if !ok do return false
 		if cv.kind == .Current_Color { strings.builder_write_string(sb, "currentcolor"); return true }
 		write_color(sb, cv.rgba)
 	case .Angle:
 		rad, ok := parse_angle(v, false)
-		if !ok { return false }
+		if !ok do return false
 		write_num(sb, f64(rad) * 180 / 3.14159265358979323846, "deg")
 	case .Time:
 		ms, ok := parse_time(v)
-		if !ok { return false }
+		if !ok do return false
 		write_num(sb, f64(ms) / 1000, "s")
 	case .Resolution:
-		if v.kind != .Token || v.tok.kind != .Dimension { return false }
+		if v.kind != .Token || v.tok.kind != .Dimension do return false
 		f: f64
 		switch base.ascii_lower(v.tok.text) {
 		case "dppx", "x": f = 1
@@ -286,12 +285,12 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		}
 		write_num(sb, v.tok.num * f, "dppx")
 	case .Image:
-		if _, ok := parse_image(cx, one[:]); !ok { return false }
-		strings.builder_write_string(sb, css.serialize_values(one[:], context.temp_allocator))
+		if _, ok := parse_image(cx, one); !ok { return false }
+		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Transform_Function:
-		if v.kind != .Function { return false }
+		if v.kind != .Function do return false
 		if _, ok := parse_transform_function(cx, v); !ok { return false }
-		strings.builder_write_string(sb, css.serialize_values(one[:], context.temp_allocator))
+		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Transform_List:
 		return false // handled as a whole in syntax_match
 	}

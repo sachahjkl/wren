@@ -39,7 +39,7 @@ Odin: `eventsource.create`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EventSource_create :: proc(c: ^Call, url: string, with_credentials: bool) -> (u64, Api_Error)`
+Host: `api_host_event_source_create :: proc(c: ^Call, url: string, with_credentials: bool) -> (u64, Api_Error)`
 
 ### `EventSource_readyState`
 
@@ -49,7 +49,7 @@ EventSourceState EventSource_readyState(EventSource source)
 
 Odin: `eventsource.readyState`.
 
-Host: `EventSource_readyState :: proc(c: ^Call, source: Api_EventSource) -> Api_EventSourceState`
+Host: `api_host_event_source_ready_state :: proc(c: ^Call, source: Api_EventSource) -> Api_EventSourceState`
 
 ### `EventSource_url`
 
@@ -59,7 +59,7 @@ string EventSource_url(EventSource source)
 
 Odin: `eventsource.url`.
 
-Host: `EventSource_url :: proc(c: ^Call, source: Api_EventSource) -> string`
+Host: `api_host_event_source_url :: proc(c: ^Call, source: Api_EventSource) -> string`
 
 ### `EventSource_withCredentials`
 
@@ -69,7 +69,7 @@ bool EventSource_withCredentials(EventSource source)
 
 Odin: `eventsource.withCredentials`.
 
-Host: `EventSource_withCredentials :: proc(c: ^Call, source: Api_EventSource) -> bool`
+Host: `api_host_event_source_with_credentials :: proc(c: ^Call, source: Api_EventSource) -> bool`
 
 ### `EventSource_close`
 
@@ -81,7 +81,7 @@ source.close()
 
 Odin: `eventsource.close`.
 
-Host: `EventSource_close :: proc(c: ^Call, source: Api_EventSource)`
+Host: `api_host_event_source_close :: proc(c: ^Call, source: Api_EventSource)`
 
 ### `MessageEvent_origin`
 
@@ -91,7 +91,7 @@ string MessageEvent_origin(Event event)
 
 MessageEvent.origin
 
-Host: `MessageEvent_origin :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_message_event_origin :: proc(c: ^Call, event: Api_Event) -> string`
 
 ### `MessageEvent_lastEventId`
 
@@ -101,5 +101,5 @@ string MessageEvent_lastEventId(Event event)
 
 MessageEvent.lastEventId ("" for messages that do not come from an EventSource).
 
-Host: `MessageEvent_lastEventId :: proc(c: ^Call, event: Api_Event) -> string`
+Host: `api_host_message_event_last_event_id :: proc(c: ^Call, event: Api_Event) -> string`
 

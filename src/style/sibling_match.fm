@@ -95,7 +95,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 	lv := sib_family(m, n, depth)
 	if lv != nil {
 		for &k in collections.array_to_slice(&m.kinds)[lv.kinds[0]:lv.kinds[1]] {
-			if !same_match_inputs(k.node, n) { continue }
+			if !same_match_inputs(k.node, n) do continue
 			// (the levels below stay: this element's children are cousins of those met there)
 			cousin := k.parent != n.parent
 
@@ -105,7 +105,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 
 			for hit in collections.array_to_slice(&m.hits)[k.hits[0]:k.hits[1]] {
 				again := hit.ent.own || (cousin && hit.ent.above)
-				if again ?!matches_complex(&p.mc, h, hit.ent.complex): !hit.matched { continue }
+				if again ?!matches_complex(&p.mc, h, hit.ent.complex): !hit.matched do continue
 				x    := hit.ent^
 				x.ctx = p.own_depth
 				collections.array_append(&p.lists[hit.slot], x)
@@ -131,7 +131,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 @(private)
 sib_pass_by :: proc(p: ^Pass, n: ^dom.Node, depth: int) {
 	m := &p.sib
-	if depth < 0 || depth > m.levels.count { return }
+	if depth < 0 || depth > m.levels.count do return
 	lv := sib_family(m, n, depth)
 	if lv == nil { lv = sib_family_new(m, n, depth) }
 	sib_truncate(m, depth)
@@ -142,7 +142,7 @@ sib_pass_by :: proc(p: ^Pass, n: ^dom.Node, depth: int) {
 // The family of `n` at `depth`, if the walk has it there: the children of n's parent, or of a parent alike to theirs.
 @(private = "file")
 sib_family :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
-	if depth >= m.levels.count { return nil }
+	if depth >= m.levels.count do return nil
 	lv := &m.levels.data[depth]
 	if depth > 0 ?lv.parent_class != m.levels.data[depth - 1].class: lv.parent != n.parent { return nil }
 	return lv
@@ -159,7 +159,7 @@ sib_family_new :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
 	}
 	_ = collections.array_resize(&m.kinds, kinds)
 	_ = collections.array_resize(&m.hits, hits)
-	collections.array_append(&m.levels, Sib_Level {parent = n.parent, parent_class = parent_class, kinds = {kinds, kinds}, hits = hits})
+	collections.array_append(&m.levels, Sib_Level {parent = n.parent, .parent_class, kinds = {kinds, kinds}, .hits})
 	return &m.levels.data[depth]
 }
 
@@ -184,7 +184,7 @@ same_match_inputs :: proc(a, b: ^dom.Node) -> bool {
 
 	for x, i in a.attrs {
 		y := b.attrs[i]
-		if x.name != y.name || x.value != y.value { return false }
+		if x.name != y.name || x.value != y.value do return false
 	}
 
 	return true
@@ -195,11 +195,11 @@ same_match_inputs :: proc(a, b: ^dom.Node) -> bool {
 // or of a sibling of one (cousins differ there, siblings do not).
 @(private)
 selector_deps :: proc(c: ^css.Complex, depth: int = 0) -> (own, above: bool) {
-	if c.relative || len(c.compounds) == 0 { return true, true }
+	if c.relative || len(c.compounds) == 0 do return true, true
 	last := len(c.compounds) - 1
 
 	for comb, i in c.combinators {
-		if comb == .Child || comb == .Descendant { continue }
+		if comb == .Child || comb == .Descendant do continue
 		if i == last - 1 { own = true } else { above = true }
 	}
 
@@ -213,8 +213,8 @@ selector_deps :: proc(c: ^css.Complex, depth: int = 0) -> (own, above: bool) {
 
 @(private = "file")
 list_deps :: proc(list: ^css.Selector_List, depth: int) -> (own, above: bool) {
-	if list == nil { return false, false }
-	if depth >= BLOOM_MAX_LIST_DEPTH { return true, true }
+	if list == nil do return false, false
+	if depth >= BLOOM_MAX_LIST_DEPTH do return true, true
 
 	for &c in list^ {
 		o, a   := selector_deps(&c, depth + 1)

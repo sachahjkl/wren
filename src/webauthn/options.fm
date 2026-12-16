@@ -1,6 +1,5 @@
 #module webauthn
 
-#import "base:runtime"
 #import "std:encoding/json"
 #import "std:math"
 #import "std:strings"
@@ -43,7 +42,7 @@ json_depth_ok :: proc(s: string) -> bool {
 		case '"': in_str = true
 		case '[', '{':
 			depth += 1
-			if depth > JSON_MAX_DEPTH { return false }
+			if depth > JSON_MAX_DEPTH do return false
 		case ']', '}': depth -= 1
 		}
 	}
@@ -64,9 +63,8 @@ parse_root :: proc(p: ^Opt_Parser, text: string) -> json.Object {
 // A member that may be absent (or null, which WebIDL treats as undefined for dictionary members of these types).
 @(private)
 member :: proc(o: json.Object, name: string) -> (json.Value, bool) {
-	if (o.members == nil) { return nil, false }
-	v, ok := json.object_get(&o, name)
-	if !ok { return nil, false }
+	if (o.members == nil) do return nil, false
+	v := json.object_get(&o, name) or_return
 	if _, is_null := v.(json.Null); is_null { return nil, false }
 	return v, true
 }
@@ -82,7 +80,7 @@ req_member :: proc(p: ^Opt_Parser, o: json.Object, name, dict: string) -> (json.
 as_string :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> string {
 	#partial switch x in v {
 	case json.String: return x
-	case json.Float: return number_text(p, f64(x))
+	case json.Float: return number_text(p, x)
 	case json.Integer: return number_text(p, f64(x))
 	case json.Boolean: return x ?"true": "false"
 	}
@@ -101,7 +99,7 @@ number_text :: proc(p: ^Opt_Parser, f: f64) -> string {
 as_bool :: proc(v: json.Value) -> bool {
 	#partial switch x in v {
 	case json.Boolean: return x
-	case json.Float: return x != 0 && !math.is_nan(f64(x))
+	case json.Float: return x != 0 && !math.is_nan(x)
 	case json.Integer: return x != 0
 	case json.String: return len(x) > 0
 	case json.Array, json.Object: return true
@@ -112,7 +110,7 @@ as_bool :: proc(v: json.Value) -> bool {
 @(private)
 as_number :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> f64 {
 	#partial switch x in v {
-	case json.Float: return f64(x)
+	case json.Float: return x
 	case json.Integer: return f64(x)
 	case json.Boolean: return x ?1: 0
 	}
@@ -123,7 +121,7 @@ as_number :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> f64 {
 // WebIDL `long` (ToInt32 without [EnforceRange]).
 @(private)
 to_long :: proc(f: f64) -> i32 {
-	if math.is_nan(f) || math.is_inf(f) { return 0 }
+	if math.is_nan(f) || math.is_inf(f) do return 0
 	t := math.mod(math.truncate(f), 4294967296.0)
 	if t < 0 { t += 4294967296.0 }
 	return i32(u32(t))
@@ -151,7 +149,7 @@ as_array :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> json.Array {
 @(private)
 as_b64 :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> []byte {
 	s := as_string(p, v, name)
-	if p.status.error != .None { return nil }
+	if p.status.error != .None do return nil
 	b, ok := base64url_decode(s, p.allocator)
 	if !ok { p_fail(p, .Encoding, (strings.concatenate([]string { "EncodingError: '", name, "' is not valid base64url" }, p.allocator) or_else "")); return nil }
 	return b
@@ -170,7 +168,7 @@ requirement_of :: proc(s: string) -> (Requirement, bool) {
 @(private)
 parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint)) {
 	v, ok := member(o, "hints")
-	if !ok { return }
+	if !ok do return
 	out^ = collections.array_make(Hint, 0, p.allocator)
 	_ra_0 := as_array(p, v, "hints"); for item in json.array_slice(&_ra_0) {
 		h: Hint
@@ -192,23 +190,23 @@ parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint
 parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^collections.Array(Descriptor)) {
 	out^   = collections.array_make(Descriptor, 0, p.allocator)
 	v, ok := member(o, name)
-	if !ok { return }
+	if !ok do return
 	_ra_0 := as_array(p, v, name); for item in json.array_slice(&_ra_0) {
 		d := as_object(p, item, name)
-		if p.status.error != .None { return }
+		if p.status.error != .None do return
 		tv, tok := req_member(p, d, "type", "PublicKeyCredentialDescriptor")
-		if !tok { return }
+		if !tok do return
 		type    := as_string(p, tv, "type")
 		iv, iok := req_member(p, d, "id", "PublicKeyCredentialDescriptor")
-		if !iok { return }
+		if !iok do return
 		id   := as_b64(p, iv, "id")
-		desc := Descriptor {id = id}
+		desc := Descriptor {.id}
 		if trv, trok := member(d, "transports"); trok {
 			_ra_1 := as_array(p, trv, "transports"); for t in json.array_slice(&_ra_1) {
 				if tr, known := transport_of(as_string(p, t, "transports")); known { desc.transports += { tr } }
 			}
 		}
-		if p.status.error != .None { return }
+		if p.status.error != .None do return
 		if type == "public-key" { collections.append(out, desc) } // descriptors of unknown credential types are ignored
 	}
 }
@@ -216,7 +214,7 @@ parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^co
 @(private)
 parse_prf_values :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> Prf_Values {
 	o := as_object(p, v, name)
-	if p.status.error != .None { return {} }
+	if p.status.error != .None do return {}
 	r: Prf_Values
 	if fv, ok := req_member(p, o, "first", "AuthenticationExtensionsPRFValues"); ok { r.first = as_b64(p, fv, "prf.first") }
 	if sv, ok := member(o, "second"); ok { r.second, r.has_second = as_b64(p, sv, "prf.second"), true }
@@ -226,9 +224,9 @@ parse_prf_values :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> Prf_Val
 @(private)
 parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ext: ^Extension_Inputs) {
 	v, ok := member(o, "extensions")
-	if !ok { return }
+	if !ok do return
 	e := as_object(p, v, "extensions")
-	if p.status.error != .None { return }
+	if p.status.error != .None do return
 	if x, has := member(e, "appid"); has && kind == .Get { ext.appid, ext.has_appid = as_string(p, x, "appid"), true }
 	if x, has := member(e, "appidExclude"); has && kind == .Create { ext.appid_exclude, ext.has_appid_exclude = as_string(p, x, "appidExclude"), true }
 	if x, has := member(e, "credProps"); has && kind == .Create { ext.cred_props = as_bool(x) }
@@ -279,10 +277,10 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 
 // Creation options (§5.1.3 steps 4-12 as far as they concern the options themselves).
 parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: Allocator, max_list: int = 0) -> Status {
-	p := Opt_Parser {allocator = allocator, max_list = max_list}
+	p := Opt_Parser {.allocator, .max_list}
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	o := parse_root(&p, text)
-	if p.status.error != .None { return p.status }
+	if p.status.error != .None do return p.status
 	D :: "PublicKeyCredentialCreationOptions"
 
 	if v, ok := req_member(&p, o, "rp", D); ok {
@@ -303,10 +301,10 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 
 		for item in json.array_slice(&params) {
 			pp := as_object(&p, item, "pubKeyCredParams")
-			if p.status.error != .None { break }
+			if p.status.error != .None do break
 			av, aok := req_member(&p, pp, "alg", "PublicKeyCredentialParameters")
 			tv, tok := req_member(&p, pp, "type", "PublicKeyCredentialParameters")
-			if !aok || !tok { break }
+			if !aok || !tok do break
 			alg := to_long(as_number(&p, av, "alg"))
 			if as_string(&p, tv, "type") == "public-key" { collections.append(&out.algorithms, alg) }
 		}
@@ -349,7 +347,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 		_ra_0 := as_array(&p, v, "attestationFormats"); for item in json.array_slice(&_ra_0) { collections.append(&out.attestation_formats, as_string(&p, item, "attestationFormats")) }
 	}
 	parse_extensions(&p, o, .Create, &out.ext)
-	if p.status.error != .None { return p.status }
+	if p.status.error != .None do return p.status
 
 	// §5.1.3 step 5; extension rules of §10.1.5
 	if len(out.user_id) < 1 || len(out.user_id) > 64 { return fail(.Type, "TypeError: user.id must be between 1 and 64 bytes") }
@@ -361,10 +359,10 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 
 // Request options (§5.1.4.1 steps as far as they concern the options).
 parse_request_options :: proc(text: string, out: ^Request_Options, allocator: Allocator, max_list: int = 0) -> Status {
-	p := Opt_Parser {allocator = allocator, max_list = max_list}
+	p := Opt_Parser {.allocator, .max_list}
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	o := parse_root(&p, text)
-	if p.status.error != .None { return p.status }
+	if p.status.error != .None do return p.status
 	if v, ok := req_member(&p, o, "challenge", "PublicKeyCredentialRequestOptions"); ok { out.challenge = as_b64(&p, v, "challenge") }
 	if v, ok := member(o, "timeout"); ok { out.timeout_ms, out.has_timeout = to_ulong(as_number(&p, v, "timeout")), true }
 	if v, ok := member(o, "rpId"); ok { out.rp_id, out.has_rp_id = as_string(&p, v, "rpId"), true }
@@ -375,7 +373,7 @@ parse_request_options :: proc(text: string, out: ^Request_Options, allocator: Al
 	}
 	parse_hints(&p, o, &out.hints)
 	parse_extensions(&p, o, .Get, &out.ext)
-	if p.status.error != .None { return p.status }
+	if p.status.error != .None do return p.status
 
 	e := &out.ext
 	if e.has_large_blob {

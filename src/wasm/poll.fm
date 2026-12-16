@@ -86,7 +86,7 @@ next_loop :: proc(w: ^Poll_Walk) -> (head: int, found: bool) {
 		case 0x0e:
 			n := rd_leb(r, 32)
 
-			for _ in 0..=n { if r.bad { break }; rd_leb(r, 32) }
+			for _ in 0..=n { if r.bad do break; rd_leb(r, 32) }
 		case:
 			if !skip_immediates(r, op) { w.bad = true; return 0, false }
 		}
@@ -102,7 +102,7 @@ skip_locals :: proc(r: ^Reader) {
 	groups := rd_leb(r, 32)
 
 	for _ in 0..<groups {
-		if r.bad { return }
+		if r.bad do return
 		rd_leb(r, 32)
 		c := rd_byte(r)
 		if c == 0x63 || c == 0x64 { rd_leb(r, 33) }
@@ -115,9 +115,9 @@ function_names :: proc(image: []byte, secs: []Section, allocator: Allocator = co
 	names := collections.map_make(u32, string, 0, allocator)
 
 	for s in secs {
-		if s.id != SECTION_CUSTOM { continue }
+		if s.id != SECTION_CUSTOM do continue
 		r := Reader {b = image[:s.end], pos = s.body}
-		if rd_name(&r) != NAME_SECTION { continue }
+		if rd_name(&r) != NAME_SECTION do continue
 
 		for r.pos < s.end && !r.bad {
 			sub  := rd_byte(&r)
@@ -127,7 +127,7 @@ function_names :: proc(image: []byte, secs: []Section, allocator: Allocator = co
 				n := rd_leb(&r, 32)
 
 				for _ in 0..<n {
-					if r.bad { break }
+					if r.bad do break
 					index := u32(rd_leb(&r, 32))
 					collections.set(&names, index, rd_name(&r))
 				}
@@ -145,12 +145,12 @@ imported_functions :: proc(image: []byte, secs: []Section) -> (count: u32, poll:
 	poll = -1
 
 	for s in secs {
-		if s.id != SECTION_IMPORT { continue }
+		if s.id != SECTION_IMPORT do continue
 		r := Reader {b = image[:s.end], pos = s.body}
 		n := rd_leb(&r, 32)
 
 		for _ in 0..<n {
-			if r.bad { break }
+			if r.bad do break
 			module := rd_name(&r)
 			name   := rd_name(&r)
 			kind   := rd_byte(&r)
@@ -187,7 +187,7 @@ poll_code :: proc(word: u32, function: u32, allocator: Allocator = context.temp_
 // the word polled.
 poll_instrument :: proc(image: []byte, word: u32, exempt: []string, allocator: Allocator = context.allocator) -> (out: []byte, stats: Poll_Stats, err: string) {
 	secs, serr := sections_of(image)
-	if serr != "" { return nil, stats, serr }
+	if serr != "" do return nil, stats, serr
 	imports, poll := imported_functions(image, collections.to_slice(&secs))
 	if poll < 0 { return nil, stats, fmt.temp("the module does not import {}.{}", POLL_IMPORT_MODULE, POLL_IMPORT_NAME) }
 	names   := function_names(image, collections.to_slice(&secs))
@@ -231,8 +231,7 @@ poll_instrument :: proc(image: []byte, word: u32, exempt: []string, allocator: A
 			exempted, _ := collections.get(&skipped, imports + u32(i))
 
 			for {
-				head, found := next_loop(&w)
-				if !found { break }
+				head        := next_loop(&w) or_break
 				stats.loops += 1
 				if exempted { stats.exempt += 1; continue }
 				collections.append_slice(&fn, code[done:head])
@@ -261,12 +260,12 @@ poll_instrument :: proc(image: []byte, word: u32, exempt: []string, allocator: A
 // The address of the word of an image with polls; false for any other module.
 poll_word_of :: proc(image: []byte) -> (word: u32, ok: bool) {
 	secs, err := sections_of(image)
-	if err != "" { return 0, false }
+	if err != "" do return 0, false
 
 	#reverse for s in collections.to_slice(&secs) {
-		if s.id != SECTION_CUSTOM { continue }
+		if s.id != SECTION_CUSTOM do continue
 		r := Reader {b = image[:s.end], pos = s.body}
-		if rd_name(&r) != POLL_SECTION { continue }
+		if rd_name(&r) != POLL_SECTION do continue
 		word = u32(rd_leb(&r, 32))
 		return word, !r.bad
 	}
@@ -279,7 +278,7 @@ poll_word_of :: proc(image: []byte) -> (word: u32, ok: bool) {
 poll_audit :: proc(image: []byte, allocator: Allocator = context.allocator) -> (stats: Poll_Stats, without: collections.Map(string, int), err: string) {
 	without     = collections.map_make(string, int, 0, allocator)
 	secs, serr := sections_of(image)
-	if serr != "" { return stats, without, serr }
+	if serr != "" do return stats, without, serr
 	word, has := poll_word_of(image)
 	if !has { return stats, without, "the module has no polls" }
 	imports, poll := imported_functions(image, collections.to_slice(&secs))
@@ -288,7 +287,7 @@ poll_audit :: proc(image: []byte, allocator: Allocator = context.allocator) -> (
 	want  := poll_code(word, u32(poll))
 
 	for s in collections.to_slice(&secs) {
-		if s.id != SECTION_CODE { continue }
+		if s.id != SECTION_CODE do continue
 		r     := Reader {b = image[:s.end], pos = s.body}
 		count := rd_leb(&r, 32)
 
@@ -302,8 +301,7 @@ poll_audit :: proc(image: []byte, allocator: Allocator = context.allocator) -> (
 			skip_locals(&w.r)
 
 			for {
-				head, found := next_loop(&w)
-				if !found { break }
+				head        := next_loop(&w) or_break
 				stats.loops += 1
 				if head + len(want) <= len(code) && string(code[head:][:len(want)]) == string(want) {
 					stats.polled += 1
@@ -358,9 +356,9 @@ polls_leave :: proc(inst: ^Instance) {
 
 // wren.poll: the word was seen raised.
 @(private)
-poll_called :: proc "c" (env: rawptr, caller: wt_caller, a: [^]wt_val_raw, n: uint) -> wt_trap {
+poll_called :: proc "c" (env: rawptr, caller: wt_caller, _: [^]wt_val_raw, _: uint) -> wt_trap {
 	inst := frame(env, caller).inst
-	if inst.poll_word == nil { return nil } // (any other module that imports it)
+	if inst.poll_word == nil do return nil // (any other module that imports it)
 	intrinsics.atomic_store(inst.poll_word, 0)
 	if why := wt_tick(inst); why != nil { return trap_new(string(why)) }
 	return nil
@@ -373,7 +371,7 @@ POLL_IMPORTS := [1]Import {{module = POLL_IMPORT_MODULE, name = POLL_IMPORT_NAME
 // For a compressed embedded image (WRENWZ01), reads the header directly without decompressing.
 @(private)
 polled_image :: proc(image: []byte, opt: Options) -> (word: u32, polled: bool) {
-	if !opt.polled || wt.polled_engine == nil { return 0, false }
+	if !opt.polled || wt.polled_engine == nil do return 0, false
 	if is_packed_image(image) {
 		_, meta, ok := packed_header_parse(image)
 		return meta.poll_word, ok && meta.has_poll

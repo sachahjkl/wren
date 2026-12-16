@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Polygons for the GPU: line edges grouped in horizontal bands, laid out as canvas.wgsl (shape_coverage) reads them. A shape's
 // data is position independent (every offset is relative to its first entry), so a glyph's can be built once and copied
@@ -31,13 +30,13 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 
 	for p in polys { total += len(p) }
 
-	if total == 0 || (max_edges > 0 && total > max_edges) { return }
-	edges  := collections.array_make(Shape_Edge, int(total), context.temp_allocator)
+	if total == 0 || (max_edges > 0 && total > max_edges) do return
+	edges  := collections.array_make(Shape_Edge, total, context.temp_allocator)
 	lo, hi := [2]f32 {math.F32_MAX, math.F32_MAX}, [2]f32 {-math.F32_MAX, -math.F32_MAX}
 
 	for p in polys {
 		n := len(p)
-		if n < 2 { continue }
+		if n < 2 do continue
 		prev := p[n - 1] - origin
 
 		for i in 0..<n {
@@ -46,16 +45,16 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 			prev = b
 			fa  := [2]f32 {f32(a.x), f32(a.y)}
 			fb  := [2]f32 {f32(b.x), f32(b.y)}
-			if fa.x != fa.x || fa.y != fa.y || fb.x != fb.x || fb.y != fb.y { continue }
+			if fa.x != fa.x || fa.y != fa.y || fb.x != fb.x || fb.y != fb.y do continue
 			lo = {min(lo.x, fb.x), min(lo.y, fb.y)}
 			hi = {max(hi.x, fb.x), max(hi.y, fb.y)}
-			if fa.y == fb.y { continue }
+			if fa.y == fb.y do continue
 			collections.append(&edges, Shape_Edge {a = fa, b = fb, xmax = max(fa.x, fb.x)})
 		}
 	}
 
 	n := edges.count
-	if n == 0 || lo.x > hi.x { return }
+	if n == 0 || lo.x > hi.x do return
 	bounds  = {lo.x, lo.y, hi.x, hi.y}
 	height := max(hi.y - lo.y, 1e-6)
 	nb      = clamp(n / 6, 1, MAX_BANDS)
@@ -64,7 +63,7 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 	inv_h  := 1 / band_h
 
 	counts := (memory.make_slice(int, nb, context.temp_allocator) or_else nil)
-	ranges := (memory.make_slice([2]i16, int(n), context.temp_allocator) or_else nil)
+	ranges := (memory.make_slice([2]i16, n, context.temp_allocator) or_else nil)
 
 	for e, i in collections.to_slice(&edges) {
 		b0 := clamp(int((min(e.a.y, e.b.y) - margin - lo.y) * inv_h), 0, nb - 1)

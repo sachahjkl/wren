@@ -14,7 +14,6 @@
 #import "std:text/utf8"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The parser's event limit is at least this (eventsource.max_event_bytes can be set lower).
 SSE_MIN_EVENT_BYTES :: 64
@@ -79,7 +78,7 @@ sse_feed :: proc(p: ^Sse_Parser, chunk: []byte, out: ^collections.Array(Sse_Even
 			i += 1
 			switch b {
 			case 0x00..=0x7F:
-				if !sse_char(p, rune(b), out, allocator) { return false }
+				if !sse_char(p, rune(b), out, allocator) do return false
 			case 0xC2..=0xDF:
 				p.bytes_needed, p.code_point = 1, rune(b & 0x1F)
 			case 0xE0..=0xEF:
@@ -91,7 +90,7 @@ sse_feed :: proc(p: ^Sse_Parser, chunk: []byte, out: ^collections.Array(Sse_Even
 				if b == 0xF4 { p.upper = 0x8F }
 				p.bytes_needed, p.code_point = 3, rune(b & 0x07)
 			case:
-				if !sse_char(p, utf8.RUNE_ERROR, out, allocator) { return false }
+				if !sse_char(p, utf8.RUNE_ERROR, out, allocator) do return false
 			}
 			continue
 		}
@@ -99,7 +98,7 @@ sse_feed :: proc(p: ^Sse_Parser, chunk: []byte, out: ^collections.Array(Sse_Even
 			// the byte is not consumed: it starts over as a lead byte
 			p.code_point, p.bytes_needed, p.bytes_seen = 0, 0, 0
 			p.lower, p.upper = 0x80, 0xBF
-			if !sse_char(p, utf8.RUNE_ERROR, out, allocator) { return false }
+			if !sse_char(p, utf8.RUNE_ERROR, out, allocator) do return false
 			continue
 		}
 		i += 1
@@ -109,7 +108,7 @@ sse_feed :: proc(p: ^Sse_Parser, chunk: []byte, out: ^collections.Array(Sse_Even
 		if p.bytes_seen == p.bytes_needed {
 			r := p.code_point
 			p.code_point, p.bytes_needed, p.bytes_seen = 0, 0, 0
-			if !sse_char(p, r, out, allocator) { return false }
+			if !sse_char(p, r, out, allocator) do return false
 		}
 	}
 
@@ -126,7 +125,7 @@ sse_end :: proc(p: ^Sse_Parser) {
 sse_char :: proc(p: ^Sse_Parser, r: rune, out: ^collections.Array(Sse_Event), allocator: Allocator = context.temp_allocator) -> bool {
 	if p.at_start {
 		p.at_start = false
-		if r == 0xFEFF { return true }
+		if r == 0xFEFF do return true
 	}
 	switch r {
 	case '\r':
@@ -137,7 +136,7 @@ sse_char :: proc(p: ^Sse_Parser, r: rune, out: ^collections.Array(Sse_Event), al
 		return sse_line(p, out, allocator)
 	}
 	p.last_cr = false
-	if p.line.count + 4 > p.max_bytes { return false }
+	if p.line.count + 4 > p.max_bytes do return false
 	if r < 0x80 {
 		collections.append(&p.line, u8(r))
 	} else {
@@ -152,7 +151,7 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 	line := string(collections.to_slice(&p.line))
 	defer collections.clear(&p.line)
 	if line == "" { sse_dispatch(p, out, allocator); return true }
-	if line[0] == ':' { return true }
+	if line[0] == ':' do return true
 	field, value := line, ""
 	if c := strings.index_byte(line, ':'); c >= 0 {
 		field, value = line[:c], line[c + 1:]
@@ -163,7 +162,7 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 		collections.clear(&p.event_type)
 		collections.append_slice(&p.event_type, transmute([]u8)(value))
 	case "data":
-		if p.data.count + len(value) + 1 > p.max_bytes { return false }
+		if p.data.count + len(value) + 1 > p.max_bytes do return false
 		collections.append_slice(&p.data, transmute([]u8)(value))
 		collections.append(&p.data, '\n')
 	case "id":
@@ -172,11 +171,11 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 			collections.append_slice(&p.id_buffer, transmute([]u8)(value))
 		}
 	case "retry":
-		if value == "" { break }
+		if value == "" do break
 		n := 0
 
 		for c in transmute([]u8) value {
-			if c < '0' || c > '9' { return true }
+			if c < '0' || c > '9' do return true
 			n = n > (max(int) - 9) / 10 ?max(int): n * 10 + int(c - '0')
 		}
 
@@ -193,7 +192,7 @@ sse_dispatch :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocat
 		p.last_event_id = (strings.clone(string(collections.to_slice(&p.id_buffer)), context.allocator) or_else "")
 	}
 	defer { collections.clear(&p.data); collections.clear(&p.event_type) }
-	if p.data.count == 0 { return }
+	if p.data.count == 0 do return
 	data := string(collections.to_slice(&p.data)[:p.data.count - 1]) // the last LF
 	type := p.event_type.count > 0 ?string(collections.to_slice(&p.event_type)): "message"
 	collections.append(out, Sse_Event {

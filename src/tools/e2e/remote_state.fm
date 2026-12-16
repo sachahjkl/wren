@@ -9,14 +9,12 @@
 time :: #import "std:temporal"
 #import "wb:e2e"
 #import "wb:remote/api"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file") FIXTURE :: "/site/remote/fixture.htm"
 @(private = "file") LAYOUT_PAGE :: "/site/remote/layout-sized.htm"
 @(private = "file") LINE_PX :: "browser.scroll.key_line_px"
 @(private = "file") SCALE :: "browser.ui.scale"
-@(private = "file") SMALL_WINDOW := [2]int {640, 480}
+@(private = "file") SMALL_WINDOW := [640, 480]
 @(private = "file") WAIT_NEVER_ANSWERED :: `{"id":7,"method":"Wren.wait","params":{"for":"selector","selector":"#never","timeout":20000}}`
 @(private = "file") SAME_SCALE_WITHIN :: 0.001
 

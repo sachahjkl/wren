@@ -266,7 +266,7 @@ dispatch_phases_stop_and_prevent :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
-	tr := Trace {d = d, dp = &dp}
+	tr := Trace {.d, dp = &dp}
 	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
 	dp.user   = &tr
@@ -321,7 +321,7 @@ once_and_removal_during_dispatch :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
-	tr := Trace {d = d, dp = &dp}
+	tr := Trace {.d, dp = &dp}
 	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
 	dp.user   = &tr
@@ -363,7 +363,7 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 	from_dp.tag, to_dp.tag = MOVED_TAG_FROM, MOVED_TAG_TO
 	n := create_element(from, "n")
 	append_child(from, from.root, n)
-	tr := Moved_Trace {from = from, to = to, from_dp = &from_dp, to_dp = &to_dp, node = n}
+	tr := Moved_Trace {.from, .to, from_dp = &from_dp, to_dp = &to_dp, node = n}
 	defer { collections.destroy(&tr.by_from); collections.destroy(&tr.by_to) }
 	from_dp.user = &tr
 	to_dp.user   = &tr
@@ -450,9 +450,8 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 	depth := 0
 
 	for x := copy; x != base.NIL_HANDLE; depth += 1 {
-		c, ok := collections.get(&d.templates, x)
-		if !ok { break }
-		x = get(d, c).first_child
+		c := collections.get(&d.templates, x) or_break
+		x  = get(d, c).first_child
 	}
 
 	testing.expect_value(t, depth, N)
@@ -460,8 +459,7 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 	h    := host
 
 	for _ in 0..<N / 5 {
-		r, err := attach_shadow(d, h, {mode = .Open, clonable = true})
-		if err != .None { break }
+		r     := attach_shadow(d, h, {mode = .Open, clonable = true}) or_break
 		inner := create_element(d, "div")
 		append_child(d, r, inner)
 		h = inner
@@ -472,7 +470,7 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 
 	for x := hc; x != base.NIL_HANDLE; levels += 1 {
 		s := get(d, x).shadow
-		if s == base.NIL_HANDLE { break }
+		if s == base.NIL_HANDLE do break
 		x = get(d, s).first_child
 	}
 
@@ -586,7 +584,7 @@ node_layout_compact_and_sparse_listeners :: proc(t: ^testing.T) {
 	testing.expect_value(t, err3, Error.None)
 
 	// Grow compact attrs across multiple capacities, remove entries, and clone.
-	names := [10]string {"a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"}
+	names := ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]
 
 	for name in names { set_attribute(d, a, name, name) }
 

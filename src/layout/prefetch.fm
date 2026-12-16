@@ -1,6 +1,5 @@
 #module layout
 
-#import "base:intrinsics"
 #import "wb:base"
 #import "wb:style"
 
@@ -49,6 +48,6 @@ prefetch_fields :: #force_inline proc(cs: rawptr, fields: [$N]uintptr) {
 @(private)
 style_addr :: #force_inline proc(st: ^style.Styled, h: base.Handle) -> rawptr {
 	i := int(base.handle_index(h))
-	if i >= st.by_node.count { return nil }
+	if i >= st.by_node.count do return nil
 	return rawptr(st.by_node.data[i])
 }

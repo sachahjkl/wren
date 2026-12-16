@@ -1,7 +1,6 @@
 #module idb
 
 config :: #import "trame:config"
-#import "std:os"
 
 // IndexedDB knobs (about:config, `indexeddb.*`). The data model (databases, object stores, indexes, key order) is the
 // specification's and is not configurable; limits, durability and the life of the in-memory copy are.
@@ -65,7 +64,7 @@ PREFS := [16]config.Def {
 		description = "Commits waiting for the disk are written together up to about this many bytes per write."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

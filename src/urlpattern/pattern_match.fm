@@ -10,7 +10,6 @@
 rx :: #import "wb:jsrt/regexp"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Compiled_Component :: struct {
 	pattern:     string, // owned: the normalized pattern string (the component getter returns it)
@@ -33,17 +32,17 @@ component_destroy :: proc(c: ^Compiled_Component) {
 // RegExpCreate throwing), record the name list. ok=false is a TypeError upstream.
 compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: string, ignore_case: bool, allocator: Allocator = context.allocator) -> (cc: Compiled_Component, ok: bool) {
 	parts, pok := parse_pattern(input, encoding, delimiter, prefix_cp)
-	if !pok { return {}, false }
+	if !pok do return {}, false
 	defer part_list_destroy(parts)
 	flags := rx.Flags {.Unicode_Sets}
 	if ignore_case { flags += { .Ignore_Case } }
 	re, err := rx.compile(generate_regexp(parts, delimiter), flags, allocator)
-	if err.message != "" { return {}, false }
+	if err.message != "" do return {}, false
 	names         := collections.array_make(string, len(parts), allocator)
 	has_rx_groups := false
 
 	for p in parts {
-		if p.kind == .Fixed_Text { continue }
+		if p.kind == .Fixed_Text do continue
 		if p.kind == .Regexp { has_rx_groups = true }
 		collections.append(&names, (strings.clone(p.name, allocator) or_else ""))
 	}
@@ -141,7 +140,7 @@ component_exec :: proc(cc: ^Compiled_Component, input: string, allocator: Alloca
 	for &c, i in out {
 		c.name = cc.group_names[i]
 		g     := caps.groups.data[i + 1]
-		if g.start < 0 { continue }
+		if g.start < 0 do continue
 		c.value, c.present = (strings.clone(input[g.start:g.end], allocator) or_else ""), true
 	}
 

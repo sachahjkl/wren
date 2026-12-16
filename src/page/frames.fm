@@ -37,7 +37,6 @@
 fmt :: #import "std:format"
 #import "base:intrinsics"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "wb:csp"
 #import "wb:dom"
@@ -50,7 +49,6 @@ fmt :: #import "std:format"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // How much of a text resource a frame shows in its <pre>.
 FRAME_TEXT_DOCUMENT_MAX_BYTES :: 1 << 20
@@ -163,7 +161,7 @@ navigable_by_id :: proc(id: u64) -> ^Navigable {
 }
 
 frames_of :: proc(p: ^Page) -> ^Page_Frames {
-	if p.frames != nil { return p.frames }
+	if p.frames != nil do return p.frames
 	f         := (memory.new(Page_Frames, context.allocator) or_else nil)
 	p.frames   = f
 	f.features = enabled_features({}, nil, p.env.origin)
@@ -174,9 +172,9 @@ frames_of :: proc(p: ^Page) -> ^Page_Frames {
 // The navigable of a document: a nested one's, or (made on first use) the top-level one of a tab's document. nil in a
 // worker.
 page_navigable :: proc(p: ^Page) -> ^Navigable {
-	if p == nil || p.worker != nil || p.closed || p.close_pending { return nil }
+	if p == nil || p.worker != nil || p.closed || p.close_pending do return nil
 	f := frames_of(p)
-	if f.nav != nil { return f.nav }
+	if f.nav != nil do return f.nav
 	n         := navigable_new()
 	n.page     = p
 	n.group    = n.id
@@ -216,7 +214,7 @@ navigable_free :: proc(n: ^Navigable) {
 frames_cleanup :: proc(data: rawptr) {
 	p := (^Page)(data)
 	f := p.frames
-	if f == nil { return }
+	if f == nil do return
 	ports_page_closed(p) // the MessagePort ends it owns (ports.odin)
 	shared_workers_page_closed(p) // the shared workers it connected to (shared_worker.odin)
 
@@ -258,7 +256,7 @@ page_sandbox :: proc(p: ^Page) -> Sandbox { return p.frames != nil ?p.frames.san
 
 // Is this policy-controlled feature enabled in the document (Permissions Policy)?
 feature_enabled :: proc(p: ^Page, f: Feature) -> bool {
-	if p.frames == nil { return true } // a top-level document without a declared policy: every default holds
+	if p.frames == nil do return true // a top-level document without a declared policy: every default holds
 	return f in p.frames.features
 }
 
@@ -284,7 +282,7 @@ site_text :: proc(s: url.Site) -> string { return fetch.site_partition_text(s) }
 
 // The storage key of any realm: a worker's is its creator's (worker.odin), a document's storage_origin_key.
 realm_storage_key :: proc(p: ^Page) -> string {
-	if p.worker != nil { return p.worker.storage_key }
+	if p.worker != nil do return p.worker.storage_key
 	return storage_origin_key(p)
 }
 
@@ -293,7 +291,7 @@ realm_storage_key :: proc(p: ^Page) -> string {
 
 @(private)
 is_frame_container :: proc(n: ^dom.Node) -> (Container_Kind, bool) {
-	if n == nil || n.kind != .Element || n.ns != .HTML { return {}, false }
+	if n == nil || n.kind != .Element || n.ns != .HTML do return {}, false
 	switch n.name {
 	case "iframe": return .Iframe, true
 	case "frame": return .Frame, true
@@ -307,11 +305,11 @@ frames_on :: proc(p: ^Page) -> bool { return p.worker == nil && !p.closed && p.s
 // A node was inserted into the document: the frame elements of its subtree that are now connected get their
 // navigable (HTML "node is inserted into a document").
 frames_note_inserted :: proc(p: ^Page, node: base.Handle) {
-	if !frames_on(p) { return }
+	if !frames_on(p) do return
 	d := p.doc
 	n := dom.get(d, node)
 	if n == nil || (n.kind != .Element && n.kind != .Document && n.kind != .Fragment) { return }
-	if !dom.is_connected(d, node) { return }
+	if !dom.is_connected(d, node) do return
 	// the subtree, shadow trees included, in tree order
 	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 
@@ -320,25 +318,25 @@ frames_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	}
 
 	for el in collections.array_to_slice(&found) {
-		if p.closed { return }
-		if frame_of_element(p, el) != nil || !dom.is_connected(p.doc, el) { continue }
+		if p.closed do return
+		if frame_of_element(p, el) != nil || !dom.is_connected(p.doc, el) do continue
 		frame_create(p, el)
 	}
 }
 
 // Every frame element of the document (a document adopted without scripts, whose insertions no hook saw).
 frames_scan :: proc(p: ^Page) {
-	if !frames_on(p) { return }
+	if !frames_on(p) do return
 	frames_note_inserted(p, p.doc.root)
 }
 
 // A node left the tree: the navigables whose container is no longer connected are destroyed.
 frames_note_removed :: proc(p: ^Page) {
 	f := p.frames
-	if f == nil || f.children.count == 0 { return }
+	if f == nil || f.children.count == 0 do return
 
 	for i := f.children.count - 1; i >= 0; i -= 1 {
-		if i >= f.children.count { continue }
+		if i >= f.children.count do continue
 		n := f.children.data[i]
 		if dom.get(p.doc, n.element) == nil || !dom.is_connected(p.doc, n.element) { frame_destroy(n) }
 	}
@@ -346,9 +344,9 @@ frames_note_removed :: proc(p: ^Page) {
 
 // An attribute of an element changed: a frame's src / srcdoc navigates it, name renames it.
 frames_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
-	if p.frames == nil { return }
+	if p.frames == nil do return
 	n := frame_of_element(p, el)
-	if n == nil { return }
+	if n == nil do return
 	switch name {
 	case "src", "srcdoc":
 		// (removing srcdoc falls back to src; changing src while srcdoc is there does nothing)
@@ -363,9 +361,9 @@ frames_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
 
 // The navigable of a frame element of this document (nil: none).
 frame_of_element :: proc(p: ^Page, el: base.Handle) -> ^Navigable {
-	if p.frames == nil { return nil }
+	if p.frames == nil do return nil
 
-	for n in collections.array_to_slice(&p.frames.children) { if n.element == el { return n } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.element == el do return n }
 
 	return nil
 }
@@ -373,7 +371,7 @@ frame_of_element :: proc(p: ^Page, el: base.Handle) -> ^Navigable {
 // The child navigables in tree order of their containers (window[i], window.length).
 frames_children :: proc(p: ^Page) -> []^Navigable {
 	f := p.frames
-	if f == nil { return nil }
+	if f == nil do return nil
 	frames_note_removed(p)
 	if f.order_version != p.doc.tree_version && f.children.count > 1 {
 		pos := collections.map_make(base.Handle, int, f.children.count, context.temp_allocator)
@@ -398,7 +396,7 @@ frames_children :: proc(p: ^Page) -> []^Navigable {
 // window.length; a frame in a shadow tree still has its document and talks with postMessage).
 frames_document_tree_children :: proc(p: ^Page) -> []^Navigable {
 	kids := frames_children(p)
-	if p.doc.shadow_roots.count == 0 { return kids }
+	if p.doc.shadow_roots.count == 0 do return kids
 	out := collections.array_make(^Navigable, len(kids), context.temp_allocator)
 
 	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { collections.array_append(&out, k) } }
@@ -430,11 +428,11 @@ frame_create :: proc(p: ^Page, el: base.Handle) {
 	frame_snapshot_container(n)
 	// the initial about:blank document, made at once: contentWindow exists as soon as the element is connected
 	frame_install_page(n, "about:blank", .Inherit)
-	if n.page == nil || p.closed { return }
+	if n.page == nil || p.closed do return
 	n.initial   = true
 	n.activated = false
 	// a document loaded again from the session history: the frame shows its entry of the current position (history_joint.odin)
-	if joint_restore_frame(n) { return }
+	if joint_restore_frame(n) do return
 	frame_process_attributes(n, initial = true)
 }
 
@@ -491,7 +489,7 @@ frame_process_attributes :: proc(n_in: ^Navigable, initial: bool) {
 	// (a change of the attributes is a navigation as any other: its navigate event, in the frame's document)
 	go_on :: proc(n: ^Navigable, href: string) -> (still: ^Navigable, proceed: bool) {
 		u, ok := url.parse(href, nil, context.temp_allocator)
-		if !ok || n.page == nil { return n, true }
+		if !ok || n.page == nil do return n, true
 		id     := n.id
 		proceed = navigation_begin(n.page, u, false, opts = Nav_Options {cross_origin = !url.same_origin_domain(n.parent.env.origin, n.page.env.origin)})
 		still   = navigable_by_id(id)
@@ -558,7 +556,7 @@ frame_load_event_now :: proc(n: ^Navigable) {
 // The embedder says how far (CSS px) a frame element is from the viewport: a lazy frame that comes close loads.
 frames_set_distance :: proc(p: ^Page, el: base.Handle, distance: f32) {
 	n := frame_of_element(p, el)
-	if n == nil { return }
+	if n == nil do return
 	n.distance = distance
 	if n.lazy_wait && distance <= p.settings.frames.lazy_margin_px {
 		n.lazy_wait = false
@@ -597,7 +595,7 @@ frame_load_free :: proc(l: ^Frame_Load) {
 @(private)
 frame_load_cancel :: proc(n: ^Navigable) {
 	l := n.load
-	if l == nil { return }
+	if l == nil do return
 	n.load = nil
 	if l.task != base.NIL_HANDLE && n.parent != nil && !n.parent.closed { fetch.cancel(n.parent.loader, l.task) }
 	frame_load_free(l)
@@ -607,9 +605,9 @@ frame_load_cancel :: proc(n: ^Navigable) {
 // document; about:blank is made at once; anything else is fetched.
 frame_navigate :: proc(n: ^Navigable, href: string, replace: bool = false, method: string = "", body: []byte = nil, content_type: string = "", commit: Frame_Commit = {}) {
 	p := n.parent
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	target, ok := url.parse(href, nil, context.temp_allocator)
-	if !ok { return }
+	if !ok do return
 	commit := commit
 	if replace { commit.type = .Replace }
 	n.lazy_wait = false
@@ -660,7 +658,7 @@ frame_navigate :: proc(n: ^Navigable, href: string, replace: bool = false, metho
 	if n.required_csp != "" && (target.scheme == "http" || target.scheme == "https") { collections.array_append(&headers, fetch.Header_Pair { REQUIRED_CSP_HEADER, n.required_csp }) }
 	l.task = fetch.start(p.loader, {
 			request = {url = target.href, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = n.kind == .Frame ? .Frame: .Iframe,
-				initiator = &p.env, referrer_policy = rp, method = method, body = body, headers = collections.array_to_slice(&headers)},
+				initiator = &p.env, referrer_policy = rp, .method, .body, headers = collections.array_to_slice(&headers)},
 			on_event = frame_fetch_event, user = l, scope = p.scope, collect = true, peek = true,
 		})
 }
@@ -678,23 +676,23 @@ frame_navigate_srcdoc :: proc(n: ^Navigable, markup: string, commit: Frame_Commi
 	url.origin_destroy(&n.src_origin)
 	n.src_origin = url.origin_clone(n.parent.env.origin)
 	t := (memory.new(Srcdoc_Task, context.allocator) or_else nil)
-	t^ = Srcdoc_Task {nav = n.id, gen = n.navigations, html = (strings.clone(markup, context.allocator) or_else ""), commit = commit}
+	t^ = Srcdoc_Task {nav = n.id, gen = n.navigations, html = (strings.clone(markup, context.allocator) or_else ""), .commit}
 	t.commit.state = (strings.clone(commit.state, context.allocator) or_else "")
 	post_page_task(n.parent, proc(pg: ^Page, data: rawptr) {
 			t := (^Srcdoc_Task)(data)
 			defer { memory.free_string(t.html, context.allocator); memory.free_string(t.commit.state, context.allocator); memory.free_ptr(t, context.allocator) }
-			if pg == nil { return }
+			if pg == nil do return
 			n := navigable_by_id(t.nav)
-			if n == nil || n.navigations != t.gen || n.parent != pg { return }
+			if n == nil || n.navigations != t.gen || n.parent != pg do return
 			c := frame_install_page(n, FRAME_SRCDOC_URL, .Inherit, t.commit)
-			if c == nil { return }
+			if c == nil do return
 			load_html(c, transmute([]byte) t.html)
 			frame_document_adopted(c)
 		}, t)
 }
 
 @(private)
-frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+frame_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	l := (^Frame_Load)(user)
 	n := l.nav
 	switch ev.kind {
@@ -708,7 +706,7 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		}
 		if v, ok := http.get_header(r.headers, "content-disposition"); ok { l.disposition = (strings.clone(v, context.allocator) or_else "") }
 		final, okf := url.parse(r.url, nil, context.temp_allocator)
-		if !okf { return }
+		if !okf do return
 		if why, embeddable := frame_embedding_allowed(n, final, r.headers); !embeddable {
 			p := n.parent
 			log(p, .Error, fmt.temp("Refused to display '{}' in a frame: {}", r.url, why))
@@ -744,7 +742,7 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			href = (strings.concatenate([]string {r.url, "#", req.fragment}, context.temp_allocator) or_else "")
 		}
 		c := frame_install_page(n, href, .Own, l.commit)
-		if c == nil { return }
+		if c == nil do return
 		l.page = c
 		csp_h := http.get_all(r.headers, "content-security-policy")
 		ro_h  := http.get_all(r.headers, "content-security-policy-report-only")
@@ -759,12 +757,12 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Done:
 		l.task = base.NIL_HANDLE
 		c     := l.page
-		if c == nil || c.closed || n.page != c { return }
+		if c == nil || c.closed || n.page != c do return
 		preload_scan_end(c)
 		frame_document_body(n, l, ev.data)
 	case .Failed:
 		l.task = base.NIL_HANDLE
-		if ev.error == .Aborted { return }
+		if ev.error == .Aborted do return
 		p := n.parent
 		if ev.error == .Blocked_By_Client && the_pages.embedder.collapse_blocked {
 			log(p, .Warn, fmt.temp("frame {}: blocked ({})", l.url, ev.detail))
@@ -831,7 +829,7 @@ frame_apply_permissions_header :: proc(c: ^Page, values: []string) {
 
 // Applies the Permissions-Policy header of a tab's document (the shell calls it with its response headers).
 apply_permissions_policy :: proc(p: ^Page, values: []string) {
-	if len(values) == 0 && p.frames == nil { return }
+	if len(values) == 0 && p.frames == nil do return
 	frame_apply_permissions_header(p, values)
 }
 
@@ -879,7 +877,7 @@ frame_document_body :: proc(n: ^Navigable, l: ^Frame_Load, data: []byte) {
 @(private)
 frame_parsed :: proc(c: ^Page, user: rawptr, d: ^Parsed_Document) {
 	n := (^Navigable)(user)
-	if n.page != c { return }
+	if n.page != c do return
 	if !d.decoded { log(c, .Error, "frame: its text could not be decoded") }
 	adopt_document(c, d)
 	if !c.render.adopted { render_begin(c) }
@@ -900,7 +898,7 @@ frame_load_done :: proc(n: ^Navigable) {
 // which had nothing else to wait for, has its load event.
 @(private)
 frame_stopped_delaying :: proc(n: ^Navigable) {
-	if !n.delaying { return }
+	if !n.delaying do return
 	n.delaying = false
 	if n.initial && n.page != nil { frames_document_complete(n.page) }
 }
@@ -915,9 +913,9 @@ frame_document_adopted :: proc(c: ^Page) {
 // A document whose scripts do not run: its frames are found now, and it is complete when its resources are in (images,
 // stylesheets, fonts: what delays a load event), polled.
 frame_document_ready :: proc(c: ^Page) {
-	if c.closed { return }
+	if c.closed do return
 	f := frames_of(c)
-	if f.complete || f.ready_poll != base.NIL_HANDLE { return }
+	if f.complete || f.ready_poll != base.NIL_HANDLE do return
 	frames_scan(c)
 	frame_ready_check(c)
 }
@@ -926,7 +924,7 @@ frame_document_ready :: proc(c: ^Page) {
 frame_ready_check :: proc(c: ^Page) {
 	f := c.frames
 	f.ready_poll = base.NIL_HANDLE
-	if f.complete || c.closed { return }
+	if f.complete || c.closed do return
 	if resources_delay_load(c) || frames_delay_load(c) {
 		f.ready_poll = host.set_timer(c.loop, c.settings.js_load.poll_ms, 0, proc(data: rawptr) { frame_ready_check((^Page)(data)) }, c, c.scope, .Arrival)
 		return
@@ -937,11 +935,11 @@ frame_ready_check :: proc(c: ^Page) {
 // The document's load is complete (after its window's load event): its container gets "load" (a task of the parent),
 // and the parent's own load event no longer waits for it.
 frames_document_complete :: proc(c: ^Page) {
-	if c.frames == nil { return }
+	if c.frames == nil do return
 	f         := c.frames
 	f.complete = true
 	n         := f.nav
-	if n == nil || n.parent == nil || n.page != c { return }
+	if n == nil || n.parent == nil || n.page != c do return
 	n.delaying = false
 	p         := n.parent
 	if dom.get(p.doc, n.element) != nil { queue_element_event(p, n.element, "load") }
@@ -950,10 +948,10 @@ frames_document_complete :: proc(c: ^Page) {
 // Does the parent's load event still wait for one of its frames?
 frames_delay_load :: proc(p: ^Page) -> bool {
 	f := p.frames
-	if f == nil { return false }
+	if f == nil do return false
 
 	for n in collections.array_to_slice(&f.children) {
-		if n.delaying && !n.lazy_wait && n.page != nil { return true }
+		if n.delaying && !n.lazy_wait && n.page != nil do return true
 	}
 
 	return false
@@ -967,7 +965,7 @@ frame_show_error :: proc(n: ^Navigable, headline, detail: string, collapse: bool
 	commit := Frame_Commit {type = .Replace}
 	if l := n.load; l != nil { commit = l.commit }
 	c := frame_install_page(n, "about:blank", .Opaque, commit)
-	if c == nil { return }
+	if c == nil do return
 	frames_of(c).sandbox = Sandbox {active = true} // nothing runs in it
 	// a frame the content blocker stopped leaves no box (embedder.odin)
 	if collapse && p.engine != nil { style.engine_set_hidden(p.engine, n.element, true) }
@@ -1039,7 +1037,7 @@ frame_session_commit :: proc(n: ^Navigable, href: string, commit: Frame_Commit, 
 @(private)
 frame_install_page :: proc(n_in: ^Navigable, href_in: string, mode: Origin_Mode, commit: Frame_Commit = {}) -> ^Page {
 	n := n_in
-	if n.parent == nil || n.parent.closed { return nil }
+	if n.parent == nil || n.parent.closed do return nil
 	href        := (strings.clone(href_in, context.temp_allocator) or_else "")
 	commit      := commit
 	commit.state = (strings.clone(commit.state, context.temp_allocator) or_else "") // (of the navigation, which that navigation would free)
@@ -1049,7 +1047,7 @@ frame_install_page :: proc(n_in: ^Navigable, href_in: string, mode: Origin_Mode,
 		if n = navigable_by_id(id); n == nil || n.page != leaving || n.navigations != gen { return nil }
 	}
 	p := n.parent
-	if p == nil || p.closed { return nil }
+	if p == nil || p.closed do return nil
 	if n.initial && frame_keeps_window(n, href, mode) {
 		c := frame_keep_window(n, href, mode, commit)
 		if c != nil && mode == .Inherit { frame_enforce_required_csp(n, c) } // (about:blank, srcdoc: a local scheme takes it)
@@ -1130,7 +1128,7 @@ frame_keep_window :: proc(n: ^Navigable, href: string, mode: Origin_Mode, commit
 	cf.features      = enabled_features(cf.inherited_off, nil, c.env.origin)
 	c.env.referrer_policy = mode == .Inherit ?p.env.referrer_policy: .Default
 	window_keep(c, href)
-	if c.closed || n.page != c { return nil }
+	if c.closed || n.page != c do return nil
 	return c
 }
 
@@ -1162,7 +1160,7 @@ window_keep :: proc(c: ^Page, href: string) {
 frame_console :: proc(user: rawptr, level: Log_Level, message: string) {
 	n := (^Navigable)(user)
 	p := n.parent
-	if p == nil || p.closed || p.console == nil { return }
+	if p == nil || p.closed || p.console == nil do return
 	from := n.page != nil ?n.page.env.location.href: "frame"
 	if len(from) > FRAME_CONSOLE_URL_MAX { from = from[:FRAME_CONSOLE_URL_MAX] }
 	p.console(p.console_user, level, (strings.concatenate([]string {"[frame ", from, "] ", message}, context.temp_allocator) or_else ""))
@@ -1180,7 +1178,7 @@ env_set_origin :: proc(e: ^fetch.Environment, o: url.Origin) {
 @(private)
 frame_navigate_hook :: proc(user: rawptr, p: ^Page, req: Navigate_Request) {
 	n := (^Navigable)(user)
-	if n.page != p { return }
+	if n.page != p do return
 	commit := Frame_Commit {state = req.nav_state, has_state = req.has_nav_state}
 	switch req.kind {
 	case .Assign: frame_navigate(n, req.url, commit = commit)
@@ -1200,9 +1198,9 @@ frame_navigable_of :: proc(p: ^Page) -> ^Navigable {
 
 // The document's base URL fallback for about:blank and about:srcdoc documents: their parent's base URL.
 frame_fallback_base :: proc(p: ^Page) -> string {
-	if p.frames == nil || p.frames.fallback_base == "" { return "" }
+	if p.frames == nil || p.frames.fallback_base == "" do return ""
 	scheme := p.env.location.scheme
-	if scheme != "about" { return "" }
+	if scheme != "about" do return ""
 	return p.frames.fallback_base
 }
 
@@ -1213,12 +1211,12 @@ frame_fallback_base :: proc(p: ^Page) -> string {
 // framebusting intervention: a cross-origin frame does not navigate its top without user activation). Why not, else "".
 navigation_allowed :: proc(src: ^Page, target: ^Navigable) -> string {
 	sn := page_navigable(src)
-	if sn == nil || target == nil { return "no browsing context" }
-	if sn == target { return "" }
+	if sn == nil || target == nil do return "no browsing context"
+	if sn == target do return ""
 
 	// an ancestor may navigate its descendants
 	for cur := target.parent; cur != nil; {
-		if cur == src { return "" }
+		if cur == src do return ""
 		cur = cur.frames != nil && cur.frames.nav != nil ?cur.frames.nav.parent: nil
 	}
 
@@ -1234,11 +1232,11 @@ navigation_allowed :: proc(src: ^Page, target: ^Navigable) -> string {
 		return ""
 	}
 	// (a window a sandboxed document opened: that document's navigable is its one permitted sandboxed navigator)
-	if target.parent == nil && target.navigator == sn.id { return "" }
+	if target.parent == nil && target.navigator == sn.id do return ""
 	if sb.active { return "a sandboxed frame may only navigate itself and its descendants" }
 	// another window: one of the source's browsing context group (its opener, a window it or its group opened)
 	if target.parent == nil {
-		if top != nil && target.group == top.group { return "" }
+		if top != nil && target.group == top.group do return ""
 		return "the window is not in this browsing context group"
 	}
 	// another frame: when the source is same origin with the target's parent document ("familiar with")
@@ -1251,8 +1249,8 @@ frames_navigate_from :: proc(src: ^Page, target_in: ^Navigable, href: string, re
 	target := target_in
 	if w := navigation_allowed(src, target); w != "" { return w }
 	u, ok := url.parse(href, &src.env.location, context.temp_allocator)
-	if !ok { return "invalid URL" }
-	opts := Nav_Options {source = source, form = form, submitter = submitter}
+	if !ok do return "invalid URL"
+	opts := Nav_Options {.source, .form, .submitter}
 	opts.cross_origin = target.page != nil && !url.same_origin_domain(src.env.origin, target.page.env.origin)
 	if target.parent == nil {
 		// a tab's document: its embedder navigates the tab (a POST to the top level is the shell's: forms_shell.odin)
@@ -1263,7 +1261,7 @@ frames_navigate_from :: proc(src: ^Page, target_in: ^Navigable, href: string, re
 	if cur := target.page; cur != nil {
 		// the navigate event, in the frame's document (a listener may remove the frame)
 		id := target.id
-		if !navigation_begin(cur, u, replace, opts = opts) { return "" }
+		if !navigation_begin(cur, u, replace, opts = opts) do return ""
 		if target = navigable_by_id(id); target == nil { return "" }
 	}
 	frame_navigate(target, h, replace, method, body, content_type)
@@ -1275,14 +1273,14 @@ frames_navigate_from :: proc(src: ^Page, target_in: ^Navigable, href: string, re
 // of one. nil: none (a new window would be opened). `noopener`: only the first four, a name opens a new window.
 frames_find_target :: proc(src: ^Page, name: string, noopener: bool = false) -> ^Navigable {
 	sn := page_navigable(src)
-	if sn == nil { return nil }
+	if sn == nil do return nil
 	switch base.ascii_lower(name) {
 	case "", "_self": return sn
 	case "_parent": return sn.parent != nil ?page_navigable(sn.parent): sn
 	case "_top": return page_navigable(page_top(src))
 	case "_blank": return nil
 	}
-	if noopener { return nil }
+	if noopener do return nil
 	// a named frame: the source's descendants first, then the whole tab, then the other windows of its group
 	if n := find_named_below(src, name); n != nil { return n }
 	if n := find_named_below(page_top(src), name); n != nil { return n }
@@ -1297,10 +1295,10 @@ frames_find_target :: proc(src: ^Page, name: string, noopener: bool = false) -> 
 
 @(private)
 find_named_below :: proc(p: ^Page, name: string) -> ^Navigable {
-	if p == nil || p.frames == nil { return nil }
+	if p == nil || p.frames == nil do return nil
 
 	for c in frames_children(p) {
-		if c.name == name { return c }
+		if c.name == name do return c
 		if c.page != nil { if r := find_named_below(c.page, name); r != nil { return r } }
 	}
 
@@ -1324,11 +1322,11 @@ frames_post_message :: proc(src: ^Page, target: ^Navigable, data: []byte, target
 	defer if !sent { for x in ports { port_close_end(x) } } // a dropped message's ports are closed
 	if len(data) > src.settings.frames.max_message_bytes { return .Data_Clone, "DataCloneError: the message is larger than frames.max_message_bytes" }
 	tp := target.page
-	if tp == nil || tp.closed { return .None, "" }
+	if tp == nil || tp.closed do return .None, ""
 	switch target_origin {
 	case "*":
 	case "/":
-		if !url.same_origin(src.env.origin, tp.env.origin) { return .None, "" }
+		if !url.same_origin(src.env.origin, tp.env.origin) do return .None, ""
 	case:
 		u, ok := url.parse(target_origin, nil, context.temp_allocator)
 		if !ok { return .Syntax, "SyntaxError: Failed to execute 'postMessage' on 'Window': Invalid target origin." }

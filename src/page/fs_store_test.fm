@@ -93,7 +93,7 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	testing.expect_value(t, size, i64(11))
 	testing.expect_value(t, opfs_usage(dir, "https://a.example"), i64(11))
 	buf: [3]byte
-	n, _ := fs_read(s, 2, buf[:])
+	n, _ := fs_read(s, 2, buf)
 	testing.expect(t, n == 3 && string(buf[:]) == "cde")
 	testing.expect_value(t, fs_truncate(s, 4, 1 << 20), Fs_Error.None)
 	fs_close(s, false, 1 << 20)
@@ -269,7 +269,7 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	c := Call {page = p, owner = 0}
 
 	// OPFS root resolves asynchronously off the UI thread.
-	pr_root, err_root := Fs_opfsRoot(&c, "")
+	pr_root, err_root := api_host_fs_opfs_root(&c, "")
 	testing.expect_value(t, err_root, Api_Error.None)
 	r_root := fs_test_await(t, &loop, p, pr_root)
 	testing.expect(t, r_root != nil && r_root.state == .Fulfilled && r_root.value > 0)
@@ -277,44 +277,44 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	object_release(p, pr_root)
 
 	// Create file and directory asynchronously, and verify TypeMismatchError rejection.
-	pr_file, _ := Fs_getEntry(&c, root, "", "hello.txt", false, true)
+	pr_file, _ := api_host_fs_get_entry(&c, root, "", "hello.txt", false, true)
 	r_file     := fs_test_await(t, &loop, p, pr_file)
 	testing.expect(t, r_file != nil && r_file.state == .Fulfilled && r_file.text == "hello.txt")
 	object_release(p, pr_file)
 
-	pr_mm, _ := Fs_getEntry(&c, root, "", "hello.txt", true, false)
+	pr_mm, _ := api_host_fs_get_entry(&c, root, "", "hello.txt", true, false)
 	r_mm     := fs_test_await(t, &loop, p, pr_mm)
 	testing.expect(t, r_mm != nil && r_mm.state == .Rejected && strings.has_prefix(r_mm.text, "TypeMismatchError: "))
 	object_release(p, pr_mm)
 
-	pr_sub, _ := Fs_getEntry(&c, root, "", "sub", true, true)
+	pr_sub, _ := api_host_fs_get_entry(&c, root, "", "sub", true, true)
 	r_sub     := fs_test_await(t, &loop, p, pr_sub)
 	testing.expect(t, r_sub != nil && r_sub.state == .Fulfilled && r_sub.text == "sub")
 	object_release(p, pr_sub)
 
 	// Writable stream roundtrip: open -> write -> truncate -> commit close -> getFile -> list -> remove.
-	pr_open, _ := Fs_open(&c, root, "hello.txt", false, false)
+	pr_open, _ := api_host_fs_open(&c, root, "hello.txt", false, false)
 	r_open     := fs_test_await(t, &loop, p, pr_open)
 	testing.expect(t, r_open != nil && r_open.state == .Fulfilled && r_open.value > 0)
 	open_id := u64(r_open.value)
 	object_release(p, pr_open)
 
-	pr_wr, _ := Fs_writeAsync(&c, open_id, -1, transmute([]u8) string("async-ok-extra"))
+	pr_wr, _ := api_host_fs_write_async(&c, open_id, -1, transmute([]u8) string("async-ok-extra"))
 	r_wr     := fs_test_await(t, &loop, p, pr_wr)
 	testing.expect(t, r_wr != nil && r_wr.state == .Fulfilled && r_wr.value == 14)
 	object_release(p, pr_wr)
 
-	pr_tr, _ := Fs_truncateAsync(&c, open_id, 8)
+	pr_tr, _ := api_host_fs_truncate_async(&c, open_id, 8)
 	r_tr     := fs_test_await(t, &loop, p, pr_tr)
 	testing.expect(t, r_tr != nil && r_tr.state == .Fulfilled)
 	object_release(p, pr_tr)
 
-	pr_cl, _ := Fs_closeAsync(&c, open_id, true)
+	pr_cl, _ := api_host_fs_close_async(&c, open_id, true)
 	r_cl     := fs_test_await(t, &loop, p, pr_cl)
 	testing.expect(t, r_cl != nil && r_cl.state == .Fulfilled)
 	object_release(p, pr_cl)
 
-	pr_gf, _ := Fs_getFile(&c, root, "hello.txt")
+	pr_gf, _ := api_host_fs_get_file(&c, root, "hello.txt")
 	r_gf     := fs_test_await(t, &loop, p, pr_gf)
 	testing.expect(t, r_gf != nil && r_gf.state == .Fulfilled && r_gf.value != 0)
 	lf := (^Local_File)(object_data(p, u64(r_gf.value), &local_file_vt))
@@ -322,16 +322,16 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	object_release(p, u64(r_gf.value))
 	object_release(p, pr_gf)
 
-	pr_list, _ := Fs_list(&c, root, "")
+	pr_list, _ := api_host_fs_list(&c, root, "")
 	r_list     := fs_test_await(t, &loop, p, pr_list)
 	testing.expect(t, r_list != nil && r_list.state == .Fulfilled && strings.contains(r_list.text, "f\thello.txt") && strings.contains(r_list.text, "d\tsub"))
 	object_release(p, pr_list)
 
 	// Fs_restore registers the OPFS root in memory without disk I/O and subsequent async listing succeeds.
-	restored, err_rest := Fs_restore(&c, "o")
+	restored, err_rest := api_host_fs_restore(&c, "o")
 	testing.expect(t, err_rest == .None && restored == root)
 
-	pr_rm, _ := Fs_removeEntry(&c, root, "", "sub", false)
+	pr_rm, _ := api_host_fs_remove_entry(&c, root, "", "sub", false)
 	r_rm     := fs_test_await(t, &loop, p, pr_rm)
 	testing.expect(t, r_rm != nil && r_rm.state == .Fulfilled)
 	object_release(p, pr_rm)
@@ -349,11 +349,11 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 		testing.expect(t, os.symlink(abs_outside, (strings.concatenate([]string {granted, "/esc_d"}, context.temp_allocator) or_else "")) == .None)
 
 		lroot := fs_local_root("https://fs-async.example", granted, .Granted, .Granted)
-		p1, _ := Fs_getEntry(&c, lroot, "", "esc_f", false, false)
-		p2, _ := Fs_list(&c, lroot, "esc_d")
-		p3, _ := Fs_getFile(&c, lroot, "esc_f")
-		p4, _ := Fs_open(&c, lroot, "esc_f", false, false)
-		p5, _ := Fs_removeEntry(&c, lroot, "", "esc_f", false)
+		p1, _ := api_host_fs_get_entry(&c, lroot, "", "esc_f", false, false)
+		p2, _ := api_host_fs_list(&c, lroot, "esc_d")
+		p3, _ := api_host_fs_get_file(&c, lroot, "esc_f")
+		p4, _ := api_host_fs_open(&c, lroot, "esc_f", false, false)
+		p5, _ := api_host_fs_remove_entry(&c, lroot, "", "esc_f", false)
 
 		for pr_sec in ([5]u64 { p1, p2, p3, p4, p5 }) {
 			res := fs_test_await(t, &loop, p, pr_sec)
@@ -399,10 +399,10 @@ fs_async_page_close_cancels_inflight_without_leaks :: proc(t: ^testing.T) {
 
 	// Queue several async disk ops and immediately close the page while they are in flight.
 	for _ in 0..<8 {
-		_, _ = Fs_getEntry(&c, root, "", "target.txt", false, false)
-		_, _ = Fs_list(&c, root, "")
-		_, _ = Fs_getFile(&c, root, "target.txt")
-		_, _ = Fs_open(&c, root, "target.txt", false, false)
+		_, _ = api_host_fs_get_entry(&c, root, "", "target.txt", false, false)
+		_, _ = api_host_fs_list(&c, root, "")
+		_, _ = api_host_fs_get_file(&c, root, "target.txt")
+		_, _ = api_host_fs_open(&c, root, "target.txt", false, false)
 	}
 
 	page_close(p)

@@ -101,7 +101,7 @@ signalled :: proc(h: win.HANDLE) -> bool { return win.WaitForSingleObject(h, 0) 
 program_of :: proc(h: win.HANDLE) -> string {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.DWORD(len(buf))
-	if !QueryFullProcessImageNameW(h, 0, &buf[0], &n) { return "" }
+	if !QueryFullProcessImageNameW(h, 0, &buf[0], &n) do return ""
 	s, _ := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	return s
 }
@@ -144,7 +144,7 @@ open_gl_page :: proc(t: ^testing.T, loc := #caller_location) -> (s: ^e2e.Session
 @(private = "file")
 end_the_one_left :: proc(s: ^e2e.Session) {
 	left := e2e.stats(s).gpu_process_id
-	if left == 0 { return }
+	if left == 0 do return
 	h := process_handle(left)
 	defer win.CloseHandle(h)
 	win.TerminateProcess(h, 1)
@@ -231,7 +231,7 @@ gpu_process_lives_and_comes_back :: proc(t: ^testing.T) {
 @(test)
 gpu_process_killed_a_context_not_asked_back_stays_lost :: proc(t: ^testing.T) {
 	s, _, ok := open_gl_page(t)
-	if !ok { return }
+	if !ok do return
 	e2e.eval(s, "window.gone = context(false); green(gone.gl); 1")
 	h := process_handle(e2e.stats(s).gpu_process_id)
 	defer win.CloseHandle(h)
@@ -244,7 +244,7 @@ gpu_process_killed_a_context_not_asked_back_stays_lost :: proc(t: ^testing.T) {
 @(test)
 gpu_process_killed_a_workers_context_comes_back :: proc(t: ^testing.T) {
 	s, _, ok := open_gl_page(t)
-	if !ok { return }
+	if !ok do return
 	e2e.eval(s, WORKER_SCRIPT)
 	e2e.wait_js(s, "said.length > 0")
 	testing.expect_value(t, e2e.eval(s, "said[0]"), "ready 0")
@@ -260,7 +260,7 @@ gpu_process_killed_a_workers_context_comes_back :: proc(t: ^testing.T) {
 @(test)
 gpu_process_hung_is_killed_and_the_page_goes_on :: proc(t: ^testing.T) {
 	s, _, ok := open_gl_page(t)
-	if !ok { return }
+	if !ok do return
 	st := e2e.stats(s)
 	h  := process_handle(st.gpu_process_id)
 	defer win.CloseHandle(h)

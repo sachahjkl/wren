@@ -34,7 +34,6 @@
 // visits the dead cells only. A cell over POOL_MAX_BYTES has its own block, its mark in its header, and is listed (Runtime.big_cells).
 
 #import "base:intrinsics"
-#import "base:runtime"
 mem :: #import "std:memory"
 #import "std:collections"
 
@@ -279,7 +278,7 @@ raw_alloc :: #force_inline proc(rt: ^Runtime, size: int) -> rawptr {
 // would be a crash, and the error unwinds the script instead. Only with no block left is it a panic.
 big_alloc :: proc(rt: ^Runtime, size, alignment: int) -> rawptr {
 	p, err := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(rt.allocator, size, alignment)
-	if err == .None && p != nil { return p }
+	if err == .None && p != nil do return p
 	p = cell_block_spare(rt, size)
 	if p == nil { panic("jsrt: out of memory: the allocator refused a block and the runtime's block is spent") }
 	return p
@@ -287,7 +286,7 @@ big_alloc :: proc(rt: ^Runtime, size, alignment: int) -> rawptr {
 
 // A block of big_alloc's given back. One of the runtime's block stays there until cell_block_close.
 big_free :: proc(rt: ^Runtime, p: rawptr) {
-	if cell_block_has(rt, p) { return }
+	if cell_block_has(rt, p) do return
 	mem.free((^u8)(p), rt.allocator)
 }
 
@@ -304,7 +303,7 @@ raw_free :: #force_inline proc(rt: ^Runtime, p: rawptr, size: int) {
 }
 
 mem_alloc :: proc(rt: ^Runtime, size: int) -> rawptr {
-	if size <= 0 { return nil }
+	if size <= 0 do return nil
 	p := raw_alloc(rt, size)
 	rt.heap_bytes += i64(size)
 	if rt.heap_bytes > rt.peak_heap_bytes { rt.peak_heap_bytes = rt.heap_bytes }
@@ -312,13 +311,13 @@ mem_alloc :: proc(rt: ^Runtime, size: int) -> rawptr {
 }
 
 mem_free :: proc(rt: ^Runtime, p: rawptr, size: int) {
-	if p == nil { return }
+	if p == nil do return
 	raw_free(rt, p, size)
 	rt.heap_bytes -= i64(size)
 }
 
 mem_resize :: proc(rt: ^Runtime, p: rawptr, old_size, new_size: int) -> rawptr {
-	if p == nil { return mem_alloc(rt, new_size) }
+	if p == nil do return mem_alloc(rt, new_size)
 	if new_size <= 0 { mem_free(rt, p, old_size); return nil }
 	np: rawptr
 	if old_size <= POOL_MAX_BYTES || new_size <= POOL_MAX_BYTES {
@@ -368,7 +367,7 @@ mem_array :: proc(rt: ^Runtime, $T: typeid, n: int) -> [^]T {
 // Would allocating `extra` more bytes exceed the host's budget? Large allocations check this first and
 // throw instead of growing past the limit.
 mem_over_limit :: proc(rt: ^Runtime, extra: i64) -> bool {
-	if rt.config.malloc_limit < 0 { return false }
+	if rt.config.malloc_limit < 0 do return false
 	if rt.heap_bytes + extra > rt.config.malloc_limit { gc_sweep_finish(rt) }
 	return rt.heap_bytes + extra > rt.config.malloc_limit
 }
@@ -385,7 +384,7 @@ MEM_BLOCK_MAX :: 1 << 31
 // May a block of `bytes` more be allocated (false: over the heap limit, or larger than any block can be)?
 // (i64: a size a script chose overflows the int of wasm32)
 mem_may_grow :: #force_inline proc(rt: ^Runtime, bytes: i64) -> bool {
-	if bytes < MEM_CHECK_BYTES { return true }
+	if bytes < MEM_CHECK_BYTES do return true
 	return bytes < MEM_BLOCK_MAX && !mem_over_limit(rt, bytes) // (below 2^31: an int of wasm32 holds the size)
 }
 
@@ -443,7 +442,7 @@ temp_mark :: #force_inline proc "contextless" (rt: ^Runtime) -> int { return rt.
 GC_LIST_KEEP_CAP :: 64 * 1024
 
 gc_list_trim :: proc(rt: ^Runtime, list: ^collections.Array(^Cell)) {
-	if list.count != 0 || list.capacity <= GC_LIST_KEEP_CAP { return }
+	if list.count != 0 || list.capacity <= GC_LIST_KEEP_CAP do return
 	collections.destroy(list)
 	list^ = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), rt.allocator)
 }
@@ -473,7 +472,7 @@ persist :: proc(rt: ^Runtime, v: Value) {
 	if is_heap(v) { ext_ref(rt, as_cell(v)) }
 }
 
-unpersist :: proc(rt: ^Runtime, v: Value) {
+unpersist :: proc(_: ^Runtime, v: Value) {
 	if is_heap(v) { ext_unref(as_cell(v)) }
 }
 
@@ -525,13 +524,13 @@ gc_safepoint :: proc(ctx: ^_Pkg_Context) -> bool {
 
 mark_cell :: #force_inline proc(rt: ^Runtime, c: ^Cell) {
 	poison_check(c)
-	if c == nil { return }
+	if c == nil do return
 	if c.size <= POOL_MAX_BYTES {
 		g, bit := cell_bits(rt, c)
-		if g.marks & bit != 0 { return }
+		if g.marks & bit != 0 do return
 		g.marks |= bit
 	} else {
-		if c.mark { return }
+		if c.mark do return
 		c.mark = true
 	}
 	// (a plain string holds no cell: it does not go through the list, nearly half of what a page's heap has; one that
@@ -551,7 +550,7 @@ mark_values :: proc(rt: ^Runtime, vs: []Value) {
 
 // A whole collection, at once.
 gc_collect :: proc(rt: ^Runtime) {
-	if rt.in_gc { return }
+	if rt.in_gc do return
 	gc_mark(rt)
 	gc_sweep_finish(rt)
 }
@@ -596,7 +595,7 @@ gc_mark :: proc(rt: ^Runtime) {
 
 // The embedder's monotonic clock (Host_Config.clock_hook: wasm has none of its own), for the collector's statistics.
 now_ns :: proc(rt: ^Runtime) -> i64 {
-	if rt.config.clock_hook != nil { return rt.config.clock_hook() }
+	if rt.config.clock_hook != nil do return rt.config.clock_hook()
 	return 0
 }
 
@@ -677,7 +676,7 @@ gc_mark_ext :: proc(rt: ^Runtime) {
 
 	for c, i in collections.to_slice(&rt.ext_cells) { saved[i] = c.ext }
 
-	st := Host_Mark_State {rt = rt, counting = true}
+	st := Host_Mark_State {.rt, counting = true}
 
 	for o in collections.to_slice(&rt.gc_hooked) { host_class_mark(rt, o, &st) }
 
@@ -848,12 +847,12 @@ gc_process_weak :: proc(rt: ^Runtime) {
 		changed := false
 
 		for o in collections.to_slice(&rt.weak_list) {
-			if !cell_marked(rt, o) { continue }
+			if !cell_marked(rt, o) do continue
 			#partial switch d in o.data {
 			case ^Map_State:
 				if o.class == .weakmap {
 					for &e in collections.to_slice(&d.entries) {
-						if e.deleted { continue }
+						if e.deleted do continue
 						if weak_key_live(rt, e.key) && is_heap(e.value) && !cell_marked(rt, as_cell(e.value)) {
 							mark_value(rt, e.value)
 							changed = true
@@ -863,20 +862,20 @@ gc_process_weak :: proc(rt: ^Runtime) {
 			}
 		}
 
-		if !changed { break }
+		if !changed do break
 		gc_drain(rt)
 	}
 
 	// clear dead entries
 	for o in collections.to_slice(&rt.weak_list) {
-		if !cell_marked(rt, o) { continue }
+		if !cell_marked(rt, o) do continue
 		#partial switch d in o.data {
 		case ^Map_State:
 			d.iterators += 1 // no compaction while scanning
 
 			for i in 0..<d.entries.count {
 				e := d.entries.data[i]
-				if e.deleted { continue }
+				if e.deleted do continue
 				if !weak_key_live(rt, e.key) {
 					map_delete_index(rt, d, i)
 				}
@@ -982,7 +981,7 @@ gc_sweep_step :: proc(rt: ^Runtime, all: bool = false) {
 	sw.active = false
 	// Next collection when the heap has grown by gc_growth_percent of what the collection left (gc_min_growth of headroom at least).
 	left := rt.heap_bytes - sw.made
-	if GC_STRESS_BYTES > 0 {
+	#if GC_STRESS_BYTES > 0 {
 		rt.gc_threshold = rt.heap_bytes + GC_STRESS_BYTES
 	} else {
 		rt.gc_threshold = max(left * rt.gc_growth_percent / 100, left + rt.gc_min_growth)
@@ -1149,7 +1148,7 @@ rt_allocator_proc :: proc(
 	loc: Source_Place,
 ) -> ([]byte, mem.Allocator_Error) {
 	rt := cast(^Runtime) allocator_data
-	if rt.allocator.procedure == nil { return nil, .Invalid_Argument }
+	if rt.allocator.procedure == nil do return nil, .Invalid_Argument
 	cb       := transmute(mem.Allocator_Proc) rt.allocator.procedure
 	res, err := cb(rt.allocator.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None {

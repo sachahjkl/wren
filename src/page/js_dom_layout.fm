@@ -20,7 +20,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The viewport as the embedder shows it.
 Viewport :: struct {
@@ -66,7 +65,7 @@ set_layout_embedder :: proc(p: ^Page, e: Layout_Embedder) {
 // page's own reusable View_Cache (zero allocations after warmup). Returns nil only when `p.jsdom` is absent or `l` is invalid.
 @(private)
 page_layout_view :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport) -> ^lay.View {
-	if l == nil || !l.valid { return nil }
+	if l == nil || !l.valid do return nil
 	s    := f32(vp.scale > 0 ?vp.scale: 1)
 	size := lay.Vec2 {f32(vp.width) * s, f32(vp.height) * s}
 	doc_scroll := f32(vp.scroll_y) * s
@@ -88,17 +87,17 @@ layout_updates :: proc(p: ^Page) -> u64 { return p.jsdom != nil ?p.jsdom.layout.
 styles_clean :: proc(p: ^Page) -> bool {
 	if p.styled == nil || p.style_stale || p.engine == nil || p.engine.dirty || p.engine.restyle_needed || p.engine.gates_pending || p.engine.shadow.dirty || p.engine.controls_changed.count > 0 { return false }
 	if style.engine_departures_due(p.engine) || style.engine_hidden_changed(p.engine) { return false }
-	if style.timeline_dirty(p.anim.timeline) { return false } // a script's animation changed (web_animations.odin)
-	if style.timeline_behind(p.anim.timeline, document_time_ms(p)) { return false } // an unseen animation waits for its tick: a reading ticks it now
+	if style.timeline_dirty(p.anim.timeline) do return false // a script's animation changed (web_animations.odin)
+	if style.timeline_behind(p.anim.timeline, document_time_ms(p)) do return false // an unseen animation waits for its tick: a reading ticks it now
 	return p.styled.mutations == p.doc.mutations && style.state_equal(effective_state(p), p.styled.state)
 }
 
 // The layout as it is now (brought up to date if needed) and the viewport; nil without an embedder.
 js_layout_now :: proc(p: ^Page) -> (^lay.Layout, Viewport) {
-	if p.worker != nil { return nil, {} }
+	if p.worker != nil do return nil, {}
 	s  := js_dom_state(p)
 	jl := &s.layout
-	if !jl.has { return nil, Viewport { scale = 1 } }
+	if !jl.has do return nil, Viewport { scale = 1 }
 	vp := jl.embedder.viewport(jl.embedder.user, p)
 	if vp.scale <= 0 { vp.scale = 1 }
 	if jl.result != nil && jl.result.anchor_uses { lay.note_doc_scroll(jl.result, f32(vp.scroll_y * vp.scale)) }
@@ -121,10 +120,10 @@ js_layout_now :: proc(p: ^Page) -> (^lay.Layout, Viewport) {
 // The computed styles as they are now: through the embedder when there is one (the same pass as the layout), else
 // computed for the last known viewport.
 js_dom_styled :: proc(p: ^Page) -> ^style.Styled {
-	if p.worker != nil || p.engine == nil { return nil }
+	if p.worker != nil || p.engine == nil do return nil
 	l, vp := js_layout_now(p)
-	if l != nil && p.styled != nil { return p.styled }
-	if styles_clean(p) { return p.styled }
+	if l != nil && p.styled != nil do return p.styled
+	if styles_clean(p) do return p.styled
 	return styles(p, f32(vp.width), f32(vp.height), vp.scale > 0 ?vp.scale: 1)
 }
 
@@ -145,9 +144,9 @@ Element_Geometry :: struct {
 element_geometry :: proc(p: ^Page, h: base.Handle) -> (Element_Geometry, ^lay.Layout, Viewport) {
 	g: Element_Geometry
 	l, vp := js_layout_now(p)
-	if l == nil || !l.valid { return g, l, vp }
+	if l == nil || !l.valid do return g, l, vp
 	view := page_layout_view(p, l, vp)
-	if view == nil { return g, l, vp }
+	if view == nil do return g, l, vp
 	r, ok := lay.box_of_view(l, view, h)
 	return geometry_of_rects(l, vp, h, r, ok), l, vp
 }
@@ -155,7 +154,7 @@ element_geometry :: proc(p: ^Page, h: base.Handle) -> (Element_Geometry, ^lay.La
 // The geometry of `h` from the rects the layout gave (lay.box_of, or lay.box_of_view for the observers).
 @(private)
 geometry_of_rects :: proc(l: ^lay.Layout, vp: Viewport, h: base.Handle, r: lay.Box_Rects, ok: bool) -> (g: Element_Geometry) {
-	if !ok { return }
+	if !ok do return
 	s   := f32(vp.scale)
 	g.ok = true
 	sc :: proc(r: lay.Rect, s: f32) -> lay.Rect { return lay.Rect { r.min / s, r.max / s } }
@@ -171,7 +170,7 @@ geometry_of_rects :: proc(l: ^lay.Layout, vp: Viewport, h: base.Handle, r: lay.B
 @(private)
 used_box :: proc(p: ^Page, h: base.Handle) -> Used_Box {
 	g, l, vp := element_geometry(p, h)
-	if !g.ok || g.box == nil { return {} }
+	if !g.ok || g.box == nil do return {}
 	_  = l
 	s := f32(vp.scale)
 	// (with the room of its classic scroll bars, as in browsers: a specified width round-trips)
@@ -197,9 +196,9 @@ used_box :: proc(p: ^Page, h: base.Handle) -> Used_Box {
 // A frame's layout is done: anchored boxes keep what it chose while that fits (lay.anchored_commit). A script's readings between
 // two frames record nothing.
 anchored_frame_done :: proc(p: ^Page) {
-	if p.worker != nil || p.jsdom == nil { return }
+	if p.worker != nil || p.jsdom == nil do return
 	jl := &p.jsdom.layout
-	if !jl.has || jl.result == nil || !jl.result.anchor_uses { return }
+	if !jl.has || jl.result == nil || !jl.result.anchor_uses do return
 	js_layout_now(p)
 	if jl.result != nil { lay.anchored_commit(jl.result) }
 }
@@ -208,12 +207,12 @@ anchored_frame_done :: proc(p: ^Page) {
 @(private)
 used_box_pseudo :: proc(p: ^Page, h: base.Handle, kind: lay.Pseudo_Kind) -> Used_Box {
 	l, vp := js_layout_now(p)
-	if l == nil || !l.valid || l.anchored.count == 0 { return {} }
+	if l == nil || !l.valid || l.anchored.count == 0 do return {}
 	s := f32(vp.scale)
 
 	for &e in collections.array_to_slice(&l.anchored) {
 		b := &l.boxes.data[e.box]
-		if b.node != h || .Pseudo not_in b.flags || b.pseudo != kind { continue }
+		if b.node != h || .Pseudo not_in b.flags || b.pseudo != kind do continue
 		u := Used_Box {ok = true, width = (b.size.x - b.padding[1] - b.padding[3] - b.border[1] - b.border[3]) / s, height = (b.size.y - b.padding[0] - b.padding[2] - b.border[0] - b.border[2]) / s}
 
 		for i in 0..<4 { u.margin[i] = b.margin[i] / s; u.padding[i] = b.padding[i] / s }
@@ -226,23 +225,23 @@ used_box_pseudo :: proc(p: ^Page, h: base.Handle, kind: lay.Pseudo_Kind) -> Used
 	return {}
 }
 
-Element_boundingRect :: proc(c: ^Call, element: Api_Element) -> Api_DomRect {
+api_host_element_bounding_rect :: proc(c: ^Call, element: Api_Element) -> Api_DomRect {
 	g, _, _ := element_geometry(c.page, H(element.handle))
 	return g.client
 }
 
-Element_clientRectsPacked :: proc(c: ^Call, element: Api_Element) -> []u8 {
+api_host_element_client_rects_packed :: proc(c: ^Call, element: Api_Element) -> []u8 {
 	h     := H(element.handle)
 	l, vp := js_layout_now(c.page)
-	if l == nil || !l.valid { return nil }
+	if l == nil || !l.valid do return nil
 	bi := lay.box_index(l, h)
-	if bi == lay.NONE { return nil }
+	if bi == lay.NONE do return nil
 	s    := f32(vp.scale)
 	view := page_layout_view(c.page, l, vp)
-	if view == nil { return nil }
+	if view == nil do return nil
 	r, ok := lay.box_of_view(l, view, h)
 	g     := geometry_of_rects(l, vp, h, r, ok)
-	if !g.ok { return nil }
+	if !g.ok do return nil
 	// transformed: the bounds of the box, drawn where it is (no fragment is told apart)
 	if !lay.space_plain(l, l.boxes.data[bi].space) { return pack_rects({ g.client }) }
 	rects := collections.array_make(lay.Rect, 4, context.temp_allocator)
@@ -278,33 +277,33 @@ pack_rects :: proc(rects: []Api_DomRect) -> []u8 {
 @(private)
 is_scrolling_element :: proc(p: ^Page, h: base.Handle) -> bool {
 	d := p.doc
-	if d.mode == .Quirks { return h == jd_body(d) }
+	if d.mode == .Quirks do return h == jd_body(d)
 	return h == jd_document_element(d)
 }
 
 @(private)
 is_inline_box :: proc(g: Element_Geometry) -> bool { return g.box == nil || g.box.kind == .Inline }
 
-Element_clientTop :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_client_top :: proc(c: ^Call, element: Api_Element) -> i32 {
 	g, _, vp := element_geometry(c.page, H(element.handle))
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	return i32(math.round(f64(g.box.border[0]) / vp.scale))
 }
 
-Element_clientLeft :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_client_left :: proc(c: ^Call, element: Api_Element) -> i32 {
 	g, _, vp := element_geometry(c.page, H(element.handle))
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	return i32(math.round(f64(g.box.border[3]) / vp.scale))
 }
 
 // The page's client size (CSS px): the viewport less its classic scroll bars (innerWidth and innerHeight keep them).
 @(private)
 doc_client_size :: proc(l: ^lay.Layout, vp: Viewport) -> [2]f64 {
-	if l == nil { return { vp.width, vp.height } }
+	if l == nil do return { vp.width, vp.height }
 	return {math.round(vp.width - f64(l.doc_bars.x) / vp.scale), math.round(vp.height - f64(l.doc_bars.y) / vp.scale)}
 }
 
-Element_clientWidth :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_client_width :: proc(c: ^Call, element: Api_Element) -> i32 {
 	p := c.page
 	h := H(element.handle)
 	if h == jd_document_element(p.doc) || (p.doc.mode == .Quirks && h == jd_body(p.doc)) {
@@ -312,11 +311,11 @@ Element_clientWidth :: proc(c: ^Call, element: Api_Element) -> i32 {
 		return i32(doc_client_size(l, vp).x)
 	}
 	g, _, _ := element_geometry(p, h)
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	return i32(math.round(f64(g.padding.max.x - g.padding.min.x)))
 }
 
-Element_clientHeight :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_client_height :: proc(c: ^Call, element: Api_Element) -> i32 {
 	p := c.page
 	h := H(element.handle)
 	if h == jd_document_element(p.doc) || (p.doc.mode == .Quirks && h == jd_body(p.doc)) {
@@ -324,26 +323,26 @@ Element_clientHeight :: proc(c: ^Call, element: Api_Element) -> i32 {
 		return i32(doc_client_size(l, vp).y)
 	}
 	g, _, _ := element_geometry(p, h)
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	return i32(math.round(f64(g.padding.max.y - g.padding.min.y)))
 }
 
-Element_scrollTop :: proc(c: ^Call, element: Api_Element) -> f64 {
+api_host_element_scroll_top :: proc(c: ^Call, element: Api_Element) -> f64 {
 	p     := c.page
 	h     := H(element.handle)
 	l, vp := js_layout_now(p)
-	if is_scrolling_element(p, h) { return vp.scroll_y }
-	if l == nil { return 0 }
+	if is_scrolling_element(p, h) do return vp.scroll_y
+	if l == nil do return 0
 	off, ok := lay.scroll_of(l, h)
 	return ok ?f64(off.y) / vp.scale: 0
 }
 
-Element_scrollLeft :: proc(c: ^Call, element: Api_Element) -> f64 {
+api_host_element_scroll_left :: proc(c: ^Call, element: Api_Element) -> f64 {
 	p     := c.page
 	h     := H(element.handle)
 	l, vp := js_layout_now(p)
-	if is_scrolling_element(p, h) { return vp.scroll_x }
-	if l == nil { return 0 }
+	if is_scrolling_element(p, h) do return vp.scroll_x
+	if l == nil do return 0
 	off, ok := lay.scroll_of(l, h)
 	return ok ?f64(off.x) / vp.scale: 0
 }
@@ -358,66 +357,66 @@ scroll_element_to :: proc(p: ^Page, h: base.Handle, x, y: f64, smooth: bool = fa
 		scroll_document_to(p, math.is_nan(x) ?vp.scroll_x: x, math.is_nan(y) ?vp.scroll_y: y, smooth)
 		return
 	}
-	if l == nil { return }
+	if l == nil do return
 	cur, ok := lay.scroll_of(l, h)
-	if !ok { return }
+	if !ok do return
 	s      := f32(vp.scale)
 	target := cur
 	if !math.is_nan(x) { target.x = f32(x) * s }
 	if !math.is_nan(y) { target.y = f32(y) * s }
 	// (its scroll event comes with the next frame, as for any other scrolling: scroll_events.odin)
 	got, set := lay.set_scroll(l, h, target)
-	if !set || got == cur { return }
+	if !set || got == cur do return
 	scroll_events_moved(p, h)
 	if jl.embedder.repaint != nil { jl.embedder.repaint(jl.embedder.user, p) }
 }
 
-Element_set_scrollTop :: proc(c: ^Call, element: Api_Element, value: f64) {
+api_host_element_set_scroll_top :: proc(c: ^Call, element: Api_Element, value: f64) {
 	scroll_element_to(c.page, H(element.handle), math.nan_f64(), math.is_nan(value) ?0: value)
 }
 
-Element_set_scrollLeft :: proc(c: ^Call, element: Api_Element, value: f64) {
+api_host_element_set_scroll_left :: proc(c: ^Call, element: Api_Element, value: f64) {
 	scroll_element_to(c.page, H(element.handle), math.is_nan(value) ?0: value, math.nan_f64())
 }
 
-Element_scrollWidth :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_scroll_width :: proc(c: ^Call, element: Api_Element) -> i32 {
 	p := c.page
 	h := H(element.handle)
 	if is_scrolling_element(p, h) {
 		l, vp  := js_layout_now(p)
 		client := doc_client_size(l, vp)
-		if l == nil { return i32(client.x) }
+		if l == nil do return i32(client.x)
 		return i32(max(client.x, f64(l.doc_width - l.doc_min_x) / vp.scale))
 	}
 	g, l, vp := element_geometry(p, h)
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	w := f64(g.padding.max.x - g.padding.min.x)
 	if mx, ok := lay.scroll_max(l, h); ok { w += f64(mx.x - lay.scroll_min(l, h).x) / vp.scale }
 	return i32(math.round(w))
 }
 
-Element_scrollHeight :: proc(c: ^Call, element: Api_Element) -> i32 {
+api_host_element_scroll_height :: proc(c: ^Call, element: Api_Element) -> i32 {
 	p := c.page
 	h := H(element.handle)
 	if is_scrolling_element(p, h) {
 		l, vp := js_layout_now(p)
-		if l == nil { return 0 }
+		if l == nil do return 0
 		return i32(max(doc_client_size(l, vp).y, f64(l.height - l.doc_min_y) / vp.scale))
 	}
 	g, l, vp := element_geometry(p, h)
-	if !g.ok || is_inline_box(g) { return 0 }
+	if !g.ok || is_inline_box(g) do return 0
 	hgt := f64(g.padding.max.y - g.padding.min.y)
 	if mx, ok := lay.scroll_max(l, h); ok { hgt += f64(mx.y - lay.scroll_min(l, h).y) / vp.scale }
 	return i32(math.round(hgt))
 }
 
-Element_scrollToXY :: proc(c: ^Call, element: Api_Element, x: f64, y: f64, relative: bool) {
+api_host_element_scroll_to_xy :: proc(c: ^Call, element: Api_Element, x: f64, y: f64, relative: bool) {
 	p      := c.page
 	h      := H(element.handle)
 	nx, ny := x, y
 	if relative {
-		if !math.is_nan(x) { nx = Element_scrollLeft(c, element) + x }
-		if !math.is_nan(y) { ny = Element_scrollTop(c, element) + y }
+		if !math.is_nan(x) { nx = api_host_element_scroll_left(c, element) + x }
+		if !math.is_nan(y) { ny = api_host_element_scroll_top(c, element) + y }
 	}
 	scroll_element_to(p, h, nx, ny)
 }
@@ -427,7 +426,7 @@ Scroll_Align :: enum i32 { Start, Center, End, Nearest }
 
 // scrollIntoView (CSSOM View §7.1): each scroll container the element is in, innermost first, then the document,
 // scrolls so that the element's border box is at the start / center / end / nearest edge of what it shows, on each axis.
-Element_scrollIntoViewAt :: proc(c: ^Call, element: Api_Element, block: i32, inline_pos: i32) {
+api_host_element_scroll_into_view_at :: proc(c: ^Call, element: Api_Element, block: i32, inline_pos: i32) {
 	scroll_into_view(c.page, H(element.handle), Scroll_Align(block), Scroll_Align(inline_pos))
 }
 
@@ -439,8 +438,8 @@ scroll_into_view :: proc(p: ^Page, h: base.Handle, block, inline_pos: Scroll_Ali
 		case .Center: return start + (end - start) / 2 - view / 2
 		case .End: return end - view
 		case .Nearest:
-			if start >= cur && end <= cur + view { return cur }
-			if end - start > view || start < cur { return start }
+			if start >= cur && end <= cur + view do return cur
+			if end - start > view || start < cur do return start
 			return end - view
 		case .Start:
 		}
@@ -450,13 +449,12 @@ scroll_into_view :: proc(p: ^Page, h: base.Handle, block, inline_pos: Scroll_Ali
 		e := &js_dom_state(p).layout.embedder
 
 		for sc := dom.flat_parent(p.doc, h); sc != base.NIL_HANDLE && !is_scrolling_element(p, sc); sc = dom.flat_parent(p.doc, sc) {
-			cur, ok := lay.scroll_of(l, sc)
-			if !ok { continue }
+			cur  := lay.scroll_of(l, sc) or_continue
 			view := page_layout_view(p, l, vp)
-			if view == nil { break }
+			if view == nil do break
 			el, eok   := lay.box_of_view(l, view, h)
 			port, pok := lay.box_of_view(l, view, sc)
-			if !eok || !pok { break }
+			if !eok || !pok do break
 			// where the element is in the container's scrolled content, device px
 			x0, x1 := f64(el.border.min.x - port.padding.min.x + cur.x), f64(el.border.max.x - port.padding.min.x + cur.x)
 			y0, y1 := f64(el.border.min.y - port.padding.min.y + cur.y), f64(el.border.max.y - port.padding.min.y + cur.y)
@@ -469,7 +467,7 @@ scroll_into_view :: proc(p: ^Page, h: base.Handle, block, inline_pos: Scroll_Ali
 		}
 	}
 	g, l, vp := element_geometry(p, h)
-	if !g.ok || g.fixed { return }
+	if !g.ok || g.fixed do return
 	// (what the document shows: the viewport less its classic scroll bars)
 	client := doc_client_size(l, vp)
 	y      := pick(f64(g.border.min.y), f64(g.border.max.y), client.y, vp.scroll_y, block)
@@ -479,7 +477,7 @@ scroll_into_view :: proc(p: ^Page, h: base.Handle, block, inline_pos: Scroll_Ali
 
 // offsetParent: the nearest ancestor that is positioned, or a td / th / table when the element is not positioned,
 // or the body; null for the body, the root, a fixed element, or an element without a box.
-HTMLElement_offsetParent :: proc(c: ^Call, element: Api_Element) -> u64 {
+api_host_html_element_offset_parent :: proc(c: ^Call, element: Api_Element) -> u64 {
 	return u64(offset_parent(c.page, H(element.handle)))
 }
 
@@ -487,7 +485,7 @@ HTMLElement_offsetParent :: proc(c: ^Call, element: Api_Element) -> u64 {
 offset_parent :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 	d  := p.doc
 	st := js_dom_styled(p)
-	if st == nil { return base.NIL_HANDLE }
+	if st == nil do return base.NIL_HANDLE
 	cs   := style.style_of(st, h)
 	body := jd_body(d)
 	if cs == nil || cs.display == .None || h == body || h == jd_document_element(d) { return base.NIL_HANDLE }
@@ -497,7 +495,7 @@ offset_parent :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 	// what lies between a spanner and its multi-column container does not contain the spanner (CSS Multicol 1 §6)
 	past_spanner := base.NIL_HANDLE
 	spanner_of :: proc(p: ^Page, h: base.Handle, cs: ^style.Computed) -> base.Handle {
-		if cs == nil || cs.column_span != .All { return base.NIL_HANDLE }
+		if cs == nil || cs.column_span != .All do return base.NIL_HANDLE
 		l, _ := js_layout_now(p)
 		return l != nil ?lay.spanner_container_of(l, h): base.NIL_HANDLE
 	}
@@ -508,24 +506,24 @@ offset_parent :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 	// contains fixed boxes goes on the chain of containing blocks, none: null
 	for cur := dom.flat_parent(d, h); cur != base.NIL_HANDLE; cur = dom.flat_parent(d, cur) {
 		n := dom.get(d, cur)
-		if n.kind != .Element { break }
+		if n.kind != .Element do break
 		if past_spanner != base.NIL_HANDLE {
-			if cur != past_spanner { continue }
+			if cur != past_spanner do continue
 			past_spanner = base.NIL_HANDLE
 		}
 		acs := style.style_of(st, cur)
 		if shadows && dom.retarget(d, cur, h) != cur {
-			if acs == nil { continue }
+			if acs == nil do continue
 			if fixed && len(acs.transform) > 0 { fixed = false } else if !fixed && acs.position == .Fixed { fixed = true }
 			continue
 		}
 		if fixed {
-			if acs != nil && len(acs.transform) > 0 { return cur }
+			if acs != nil && len(acs.transform) > 0 do return cur
 			continue
 		}
-		if cur == body { return cur }
-		if acs == nil { continue }
-		if acs.position != .Static || len(acs.transform) > 0 { return cur }
+		if cur == body do return cur
+		if acs == nil do continue
+		if acs.position != .Static || len(acs.transform) > 0 do return cur
 		if self_static && n.ns == .HTML && (n.name == "td" || n.name == "th" || n.name == "table") { return cur }
 		past_spanner = spanner_of(p, cur, acs)
 	}
@@ -536,12 +534,12 @@ offset_parent :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 @(private)
 offset_rect :: proc(p: ^Page, h: base.Handle) -> (x, y, w, hh: f64, ok: bool) {
 	l, vp := js_layout_now(p)
-	if l == nil || !l.valid || lay.box_index(l, h) == lay.NONE { return }
+	if l == nil || !l.valid || lay.box_index(l, h) == lay.NONE do return
 	view := page_layout_view(p, l, vp)
-	if view == nil { return }
+	if view == nil do return
 	r, rok := lay.box_of_view(l, view, h)
 	g      := geometry_of_rects(l, vp, h, r, rok)
-	if !g.ok { return }
+	if !g.ok do return
 	x, y    = f64(g.border.min.x), f64(g.border.min.y)
 	w, hh   = f64(g.border.max.x - g.border.min.x), f64(g.border.max.y - g.border.min.y)
 	parent := offset_parent(p, h)
@@ -553,15 +551,15 @@ offset_rect :: proc(p: ^Page, h: base.Handle) -> (x, y, w, hh: f64, ok: bool) {
 	return x, y, w, hh, true
 }
 
-HTMLElement_offsetTop :: proc(c: ^Call, element: Api_Element) -> i32 { _, y, _, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(y)) }
+api_host_html_element_offset_top :: proc(c: ^Call, element: Api_Element) -> i32 { _, y, _, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(y)) }
 
-HTMLElement_offsetLeft :: proc(c: ^Call, element: Api_Element) -> i32 { x, _, _, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(x)) }
+api_host_html_element_offset_left :: proc(c: ^Call, element: Api_Element) -> i32 { x, _, _, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(x)) }
 
-HTMLElement_offsetWidth :: proc(c: ^Call, element: Api_Element) -> i32 { _, _, w, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(w)) }
+api_host_html_element_offset_width :: proc(c: ^Call, element: Api_Element) -> i32 { _, _, w, _, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(w)) }
 
-HTMLElement_offsetHeight :: proc(c: ^Call, element: Api_Element) -> i32 { _, _, _, hh, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(hh)) }
+api_host_html_element_offset_height :: proc(c: ^Call, element: Api_Element) -> i32 { _, _, _, hh, _ := offset_rect(c.page, H(element.handle)); return i32(math.round(hh)) }
 
-Document_elementFromPoint :: proc(c: ^Call, x: f64, y: f64) -> u64 {
+api_host_document_element_from_point :: proc(c: ^Call, x: f64, y: f64) -> u64 {
 	p     := c.page
 	l, vp := js_layout_now(p)
 	if l == nil || !l.valid || x < 0 || y < 0 || x > vp.width || y > vp.height { return 0 }
@@ -582,7 +580,7 @@ Document_elementFromPoint :: proc(c: ^Call, x: f64, y: f64) -> u64 {
 // document.elementsFromPoint / shadowRoot.elementsFromPoint (CSSOM View §6.1 with shadow trees): the element hit and its
 // flat-tree ancestors, each retargeted against `root` (the elements of inner trees show as their hosts, those outside
 // as themselves) and kept once, the document element last. Handles, 8 bytes each.
-DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x: f64, y: f64) -> []u8 {
+api_host_document_or_shadow_root_elements_from_point_packed :: proc(c: ^Call, root: Api_Node, x: f64, y: f64) -> []u8 {
 	p     := c.page
 	d     := p.doc
 	out   := collections.array_make(base.Handle, 0, context.temp_allocator)
@@ -594,11 +592,11 @@ DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x
 	r    := H(root.handle)
 
 	for cur := hit.node; cur != base.NIL_HANDLE; cur = dom.flat_parent(d, cur) {
-		if !jd_is_element(d, cur) { continue }
+		if !jd_is_element(d, cur) do continue
 		t    := dom.retarget(d, cur, r)
 		seen := false
 
-		for x in collections.array_to_slice(&out) { if x == t { seen = true; break } }
+		for entry in collections.array_to_slice(&out) { if entry == t { seen = true; break } }
 
 		if !seen { collections.array_append(&out, t) }
 	}
@@ -606,7 +604,7 @@ DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x
 	if de := jd_document_element(d); de != base.NIL_HANDLE {
 		seen := false
 
-		for x in collections.array_to_slice(&out) { if x == de { seen = true; break } }
+		for entry in collections.array_to_slice(&out) { if entry == de { seen = true; break } }
 
 		if !seen { collections.array_append(&out, de) }
 	}
@@ -618,56 +616,56 @@ DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x
 
 @(private)
 viewport_now :: proc(c: ^Call) -> Viewport {
-	if c.page.worker != nil { return {} }
+	if c.page.worker != nil do return {}
 	s := js_dom_state(c.page)
-	if !s.layout.has { return Viewport { scale = 1 } }
+	if !s.layout.has do return Viewport { scale = 1 }
 	vp := s.layout.embedder.viewport(s.layout.embedder.user, c.page)
 	if vp.scale <= 0 { vp.scale = 1 }
 	return vp
 }
 
-Window_innerWidth :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).width) }
+api_host_window_inner_width :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).width) }
 
-Window_innerHeight :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).height) }
+api_host_window_inner_height :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).height) }
 
-Window_outerWidth :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).width) }
+api_host_window_outer_width :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).width) }
 
-Window_outerHeight :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).height) }
+api_host_window_outer_height :: proc(c: ^Call) -> i32 { return i32(viewport_now(c).height) }
 
-Window_scrollX :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_x }
+api_host_window_scroll_x :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_x }
 
-Window_scrollY :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_y }
+api_host_window_scroll_y :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_y }
 
-Window_pageXOffset :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_x }
+api_host_window_page_x_offset :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_x }
 
-Window_pageYOffset :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_y }
+api_host_window_page_y_offset :: proc(c: ^Call) -> f64 { return scroll_now(c).scroll_y }
 
 // The document's scroll offsets as they are after what the script changed: the layout brought up to date moves them (its
 // scroll range, scroll anchoring: wb:layout scroll_anchor.odin), as browsers do when a script reads them. At the origin they
 // move no one: a range holds it, anchoring does not act there, and where most reads of a load are made, they were a style pass each.
 @(private = "file")
 scroll_now :: proc(c: ^Call) -> Viewport {
-	if c.page.worker != nil { return {} }
+	if c.page.worker != nil do return {}
 	if vp := viewport_now(c); vp.scroll_x == 0 && vp.scroll_y == 0 { return vp }
 	js_layout_now(c.page)
 	return viewport_now(c)
 }
 
-Window_devicePixelRatio :: proc(c: ^Call) -> f64 { return viewport_now(c).scale }
+api_host_window_device_pixel_ratio :: proc(c: ^Call) -> f64 { return viewport_now(c).scale }
 
-Window_screenX :: proc(c: ^Call) -> i32 { return 0 }
+api_host_window_screen_x :: proc(_: ^Call) -> i32 { return 0 }
 
-Window_screenY :: proc(c: ^Call) -> i32 { return 0 }
+api_host_window_screen_y :: proc(_: ^Call) -> i32 { return 0 }
 
-Window_screenLeft :: proc(c: ^Call) -> i32 { return 0 }
+api_host_window_screen_left :: proc(_: ^Call) -> i32 { return 0 }
 
-Window_screenTop :: proc(c: ^Call) -> i32 { return 0 }
+api_host_window_screen_top :: proc(_: ^Call) -> i32 { return 0 }
 
-Window_scrollToXY :: proc(c: ^Call, x: f64, y: f64, relative: bool, smooth: bool) {
+api_host_window_scroll_to_xy :: proc(c: ^Call, x: f64, y: f64, relative: bool, smooth: bool) {
 	p := c.page
-	if p.worker != nil { return }
+	if p.worker != nil do return
 	s := js_dom_state(p)
-	if !s.layout.has || s.layout.embedder.scroll_to == nil { return }
+	if !s.layout.has || s.layout.embedder.scroll_to == nil do return
 	_, vp := js_layout_now(p) // (what the script changed counts: the range it scrolls in is that of the document as it is now)
 	nx    := math.is_nan(x) ?vp.scroll_x: (relative ?vp.scroll_x + x: x)
 	ny    := math.is_nan(y) ?vp.scroll_y: (relative ?vp.scroll_y + y: y)
@@ -706,9 +704,9 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 	seen  := collections.map_make(base.Handle, bool, 8, context.temp_allocator)
 	limit := p.settings.dom.max_rects
 	l, vp := js_layout_now(p)
-	if l == nil || !l.valid { return out }
+	if l == nil || !l.valid do return out
 	view := page_layout_view(p, l, vp)
-	if view == nil { return out }
+	if view == nil do return out
 
 	for cur := first; cur != base.NIL_HANDLE && out.count < limit; cur = dom.next_in_tree(d, cur, d.root) {
 		n      := dom.get(d, cur)
@@ -721,15 +719,15 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { collections.array_append(&out, g.client) }
 			}
 		}
-		if cur == last { break }
+		if cur == last do break
 	}
 
 	return out
 }
 
-Range_boundingRect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> Api_DomRect {
+api_host_range_bounding_rect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> Api_DomRect {
 	rects := range_rects(c, H(start.handle), start_offset, H(end.handle), end_offset)
-	if rects.count == 0 { return {} }
+	if rects.count == 0 do return {}
 	x0, y0 := rects.data[0].x, rects.data[0].y
 	x1, y1 := x0 + rects.data[0].width, y0 + rects.data[0].height
 
@@ -741,7 +739,7 @@ Range_boundingRect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Ap
 	return {x0, y0, x1 - x0, y1 - y0}
 }
 
-Range_clientRectsPacked :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> []u8 {
+api_host_range_client_rects_packed :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> []u8 {
 	rects := range_rects(c, H(start.handle), start_offset, H(end.handle), end_offset)
 	return pack_rects(collections.array_to_slice(&rects))
 }

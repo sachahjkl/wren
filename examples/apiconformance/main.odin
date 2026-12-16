@@ -593,7 +593,7 @@ foreign _m_dom {
 	@(link_name = "Node_nodeValue") c_Node_nodeValue :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
 	@(link_name = "Node_set_nodeValue") c_Node_set_nodeValue :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
 	@(link_name = "Node_textContent") c_Node_textContent :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
-	@(link_name = "Node_set_textContent") c_Node_set_textContent :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
+	@(link_name = "Node_set_textContent") c_Node_set_web_text_content :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
 	@(link_name = "Node_normalize") c_Node_normalize :: proc(a0: i64) ---
 	@(link_name = "Node_cloneNode") c_Node_cloneNode :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
 	@(link_name = "Document_importNodeCopy") c_Document_importNodeCopy :: proc(a0: i64, a1: i32, a2: i32) -> i32 ---
@@ -6374,13 +6374,13 @@ foreign _m_workers {
 	return i64(c_Node_textContent(0x7ABC_0000_0000_0001, p(cast(^[4]u8)&SCRATCH[0]), 16))
 }
 @(export) case_1344 :: proc "contextless" () -> i64 {
-	return i64(c_Node_set_textContent(0, i32(-16), 64))
+	return i64(c_Node_set_web_text_content(0, i32(-16), 64))
 }
 @(export) case_1345 :: proc "contextless" () -> i64 {
-	return i64(c_Node_set_textContent(0x7ABC_0000_0000_0001, p(&GOOD), 1))
+	return i64(c_Node_set_web_text_content(0x7ABC_0000_0000_0001, p(&GOOD), 1))
 }
 @(export) case_1346 :: proc "contextless" () -> i64 {
-	return i64(c_Node_set_textContent(0, p(&BAD), 4))
+	return i64(c_Node_set_web_text_content(0, p(&BAD), 4))
 }
 @(export) case_1347 :: proc "contextless" () -> i64 {
 	c_Node_normalize(0x7ABC_0000_0000_0001)

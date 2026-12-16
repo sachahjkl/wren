@@ -124,10 +124,10 @@ null_audio_flush :: proc(o: ^Audio_Output) {
 }
 
 @(private = "file")
-null_audio_set_gain :: proc(o: ^Audio_Output, gain: f32) {}
+null_audio_set_gain :: proc(_: ^Audio_Output, _: f32) {}
 
 @(private = "file")
-null_audio_failed :: proc(o: ^Audio_Output) -> bool { return false }
+null_audio_failed :: proc(_: ^Audio_Output) -> bool { return false }
 
 @(private = "file")
 null_audio_destroy :: proc(o: ^Audio_Output) { memory.free((^Null_Audio)(o.impl), base.process_allocator()) }

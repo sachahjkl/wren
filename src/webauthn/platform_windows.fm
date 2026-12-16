@@ -2,7 +2,6 @@
 #module webauthn
 tkbase :: #import "trame:base"
 
-#import "base:runtime"
 #import "std:sync"
 win :: #import "std:sys/windows"
 #import "std:collections"
@@ -177,7 +176,7 @@ Api :: struct {
 @(private = "file")
 api_load :: proc() {
 	m := win.LoadLibraryExW(tkbase.utf8_to_wstring("webauthn.dll"), nil, {.LOAD_LIBRARY_SEARCH_SYSTEM32})
-	if m == nil { return }
+	if m == nil do return
 	sym :: proc(m: win.HMODULE, name: cstring) -> rawptr { return win.GetProcAddress(m, name) }
 	api.GetApiVersionNumber = transmute(proc "system" () -> DWORD)(sym(m, "WebAuthNGetApiVersionNumber"))
 	api.IsUVPAA         = transmute(proc "system" (available: ^BOOL) -> HRESULT)(sym(m, "WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable"))
@@ -212,7 +211,7 @@ system_platform :: proc() -> ^Platform {
 }
 
 @(private = "file")
-win_capabilities :: proc(pl: ^Platform) -> Capabilities {
+win_capabilities :: proc(_: ^Platform) -> Capabilities {
 	c: Capabilities
 	if api.IsUVPAA != nil {
 		b: BOOL
@@ -230,10 +229,10 @@ win_capabilities :: proc(pl: ^Platform) -> Capabilities {
 }
 
 @(private = "file")
-win_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
-	if api.GetCancellationId == nil { return }
+win_prepare_cancel :: proc(_: ^Platform, token: ^Cancel_Token) {
+	if api.GetCancellationId == nil do return
 	g: win.GUID
-	if api.GetCancellationId(&g) != 0 { return }
+	if api.GetCancellationId(&g) != 0 do return
 	sync.mutex_lock(&token.mu)
 	(^win.GUID)(&token.platform[0])^ = g
 	token.has_platform = true
@@ -241,8 +240,8 @@ win_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 }
 
 @(private = "file")
-win_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
-	if api.CancelCurrentOperation == nil { return }
+win_cancel :: proc(_: ^Platform, token: ^Cancel_Token) {
+	if api.CancelCurrentOperation == nil do return
 	sync.mutex_lock(&token.mu)
 	has := token.has_platform
 	g   := (^win.GUID)(&token.platform[0])^
@@ -315,7 +314,7 @@ uv_flag :: proc(r: Requirement) -> DWORD {
 
 @(private = "file")
 used_attachment :: proc(used: DWORD) -> Attachment {
-	if used == 0 { return .Any }
+	if used == 0 do return .Any
 	return used & TRANSPORT_INTERNAL != 0 ? .Platform: .Cross_Platform
 }
 
@@ -368,7 +367,7 @@ clone_bytes :: proc(p: [^]u8, n: DWORD, allocator: Allocator) -> []byte {
 
 @(private = "file")
 window_of :: proc(w: rawptr) -> win.HWND {
-	if w != nil { return win.HWND(w) }
+	if w != nil do return win.HWND(w)
 	return win.GetForegroundWindow()
 }
 
@@ -398,7 +397,7 @@ ga_version :: proc(v: int) -> DWORD {
 }
 
 @(private = "file")
-win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+win_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	o  := rq.options
 	a  := allocator
 	v  := api.version
@@ -507,15 +506,15 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 
 @(private = "file")
 token_guid :: proc(token: ^Cancel_Token) -> (win.GUID, bool) {
-	if token == nil { return {}, false }
+	if token == nil do return {}, false
 	sync.mutex_lock(&token.mu)
 	defer sync.mutex_unlock(&token.mu)
-	if !token.has_platform { return {}, false }
+	if !token.has_platform do return {}, false
 	return (^win.GUID)(&token.platform[0])^, true
 }
 
 @(private = "file")
-win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+win_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	o   := rq.options
 	a   := allocator
 	v   := api.version

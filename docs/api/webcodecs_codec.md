@@ -53,7 +53,7 @@ new EncodedVideoChunk / EncodedAudioChunk({type, timestamp, duration, data}). `k
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EncodedVideoChunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error)`
+Host: `api_host_encoded_video_chunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error)`
 
 ### `EncodedAudioChunk_create`
 
@@ -63,7 +63,7 @@ EncodedAudioChunk EncodedAudioChunk_create(bool key, i64 timestamp, i64 duration
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EncodedAudioChunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error)`
+Host: `api_host_encoded_audio_chunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error)`
 
 ### `EncodedVideoChunk_type`
 
@@ -73,7 +73,7 @@ bool EncodedVideoChunk_type(EncodedVideoChunk chunk)
 
 chunk.type: true "key", false "delta".
 
-Host: `EncodedVideoChunk_type :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> bool`
+Host: `api_host_encoded_video_chunk_type :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> bool`
 
 ### `EncodedVideoChunk_timestamp`
 
@@ -81,7 +81,7 @@ Host: `EncodedVideoChunk_type :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) ->
 i64 EncodedVideoChunk_timestamp(EncodedVideoChunk chunk)
 ```
 
-Host: `EncodedVideoChunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64`
+Host: `api_host_encoded_video_chunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64`
 
 ### `EncodedVideoChunk_duration`
 
@@ -91,7 +91,7 @@ i64 EncodedVideoChunk_duration(EncodedVideoChunk chunk)
 
 chunk.duration: -1 (null) when absent.
 
-Host: `EncodedVideoChunk_duration :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64`
+Host: `api_host_encoded_video_chunk_duration :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64`
 
 ### `EncodedVideoChunk_byteLength`
 
@@ -99,7 +99,7 @@ Host: `EncodedVideoChunk_duration :: proc(c: ^Call, chunk: Api_EncodedVideoChunk
 u32 EncodedVideoChunk_byteLength(EncodedVideoChunk chunk)
 ```
 
-Host: `EncodedVideoChunk_byteLength :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> u32`
+Host: `api_host_encoded_video_chunk_byte_length :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> u32`
 
 ### `EncodedVideoChunk_copyTo`
 
@@ -111,7 +111,7 @@ chunk.copyTo(dst): the bytes written. Type when the destination is too small.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EncodedVideoChunk_copyTo :: proc(c: ^Call, chunk: Api_EncodedVideoChunk, dst: []u8) -> (i32, Api_Error)`
+Host: `api_host_encoded_video_chunk_copy_to :: proc(c: ^Call, chunk: Api_EncodedVideoChunk, dst: []u8) -> (i32, Api_Error)`
 
 ### `EncodedAudioChunk_type`
 
@@ -119,7 +119,7 @@ Host: `EncodedVideoChunk_copyTo :: proc(c: ^Call, chunk: Api_EncodedVideoChunk, 
 bool EncodedAudioChunk_type(EncodedAudioChunk chunk)
 ```
 
-Host: `EncodedAudioChunk_type :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> bool`
+Host: `api_host_encoded_audio_chunk_type :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> bool`
 
 ### `EncodedAudioChunk_timestamp`
 
@@ -127,7 +127,7 @@ Host: `EncodedAudioChunk_type :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) ->
 i64 EncodedAudioChunk_timestamp(EncodedAudioChunk chunk)
 ```
 
-Host: `EncodedAudioChunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64`
+Host: `api_host_encoded_audio_chunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64`
 
 ### `EncodedAudioChunk_duration`
 
@@ -135,7 +135,7 @@ Host: `EncodedAudioChunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedAudioChun
 i64 EncodedAudioChunk_duration(EncodedAudioChunk chunk)
 ```
 
-Host: `EncodedAudioChunk_duration :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64`
+Host: `api_host_encoded_audio_chunk_duration :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64`
 
 ### `EncodedAudioChunk_byteLength`
 
@@ -143,7 +143,7 @@ Host: `EncodedAudioChunk_duration :: proc(c: ^Call, chunk: Api_EncodedAudioChunk
 u32 EncodedAudioChunk_byteLength(EncodedAudioChunk chunk)
 ```
 
-Host: `EncodedAudioChunk_byteLength :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> u32`
+Host: `api_host_encoded_audio_chunk_byte_length :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> u32`
 
 ### `EncodedAudioChunk_copyTo`
 
@@ -153,7 +153,7 @@ i32 EncodedAudioChunk_copyTo(EncodedAudioChunk chunk, out bytes dst) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `EncodedAudioChunk_copyTo :: proc(c: ^Call, chunk: Api_EncodedAudioChunk, dst: []u8) -> (i32, Api_Error)`
+Host: `api_host_encoded_audio_chunk_copy_to :: proc(c: ^Call, chunk: Api_EncodedAudioChunk, dst: []u8) -> (i32, Api_Error)`
 
 ### `AudioData_create`
 
@@ -165,7 +165,7 @@ new AudioData({format, sampleRate, numberOfFrames, numberOfChannels, timestamp, 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioData_create :: proc(c: ^Call, format: Api_AudioSampleFormat, sample_rate: f64, frames: u32, channels: u32, timestamp: i64, data: []u8) -> (u64, Api_Error)`
+Host: `api_host_audio_data_create :: proc(c: ^Call, format: Api_AudioSampleFormat, sample_rate: f64, frames: u32, channels: u32, timestamp: i64, data: []u8) -> (u64, Api_Error)`
 
 ### `AudioData_format`
 
@@ -175,7 +175,7 @@ i32 AudioData_format(AudioData data)
 
 data.format: -1 (null) for a closed AudioData.
 
-Host: `AudioData_format :: proc(c: ^Call, data: Api_AudioData) -> i32`
+Host: `api_host_audio_data_format :: proc(c: ^Call, data: Api_AudioData) -> i32`
 
 ### `AudioData_sampleRate`
 
@@ -183,7 +183,7 @@ Host: `AudioData_format :: proc(c: ^Call, data: Api_AudioData) -> i32`
 f64 AudioData_sampleRate(AudioData data)
 ```
 
-Host: `AudioData_sampleRate :: proc(c: ^Call, data: Api_AudioData) -> f64`
+Host: `api_host_audio_data_sample_rate :: proc(c: ^Call, data: Api_AudioData) -> f64`
 
 ### `AudioData_numberOfFrames`
 
@@ -191,7 +191,7 @@ Host: `AudioData_sampleRate :: proc(c: ^Call, data: Api_AudioData) -> f64`
 u32 AudioData_numberOfFrames(AudioData data)
 ```
 
-Host: `AudioData_numberOfFrames :: proc(c: ^Call, data: Api_AudioData) -> u32`
+Host: `api_host_audio_data_number_of_frames :: proc(c: ^Call, data: Api_AudioData) -> u32`
 
 ### `AudioData_numberOfChannels`
 
@@ -199,7 +199,7 @@ Host: `AudioData_numberOfFrames :: proc(c: ^Call, data: Api_AudioData) -> u32`
 u32 AudioData_numberOfChannels(AudioData data)
 ```
 
-Host: `AudioData_numberOfChannels :: proc(c: ^Call, data: Api_AudioData) -> u32`
+Host: `api_host_audio_data_number_of_channels :: proc(c: ^Call, data: Api_AudioData) -> u32`
 
 ### `AudioData_timestamp`
 
@@ -207,7 +207,7 @@ Host: `AudioData_numberOfChannels :: proc(c: ^Call, data: Api_AudioData) -> u32`
 i64 AudioData_timestamp(AudioData data)
 ```
 
-Host: `AudioData_timestamp :: proc(c: ^Call, data: Api_AudioData) -> i64`
+Host: `api_host_audio_data_timestamp :: proc(c: ^Call, data: Api_AudioData) -> i64`
 
 ### `AudioData_duration`
 
@@ -217,7 +217,7 @@ i64 AudioData_duration(AudioData data)
 
 data.duration, microseconds.
 
-Host: `AudioData_duration :: proc(c: ^Call, data: Api_AudioData) -> i64`
+Host: `api_host_audio_data_duration :: proc(c: ^Call, data: Api_AudioData) -> i64`
 
 ### `AudioData_allocationSize`
 
@@ -229,7 +229,7 @@ data.allocationSize(options): bytes for one plane (planar) or the interleaved bl
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioData_allocationSize :: proc(c: ^Call, data: Api_AudioData, plane_index: u32, format: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error)`
+Host: `api_host_audio_data_allocation_size :: proc(c: ^Call, data: Api_AudioData, plane_index: u32, format: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error)`
 
 ### `AudioData_copyTo`
 
@@ -241,7 +241,7 @@ data.copyTo(destination, options): converts and copies; returns the bytes writte
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioData_copyTo :: proc(c: ^Call, data: Api_AudioData, dst: []u8, plane_index: u32, format: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error)`
+Host: `api_host_audio_data_copy_to :: proc(c: ^Call, data: Api_AudioData, dst: []u8, plane_index: u32, format: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error)`
 
 ### `AudioData_clone`
 
@@ -251,7 +251,7 @@ AudioData AudioData_clone(AudioData data) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `AudioData_clone :: proc(c: ^Call, data: Api_AudioData) -> (u64, Api_Error)`
+Host: `api_host_audio_data_clone :: proc(c: ^Call, data: Api_AudioData) -> (u64, Api_Error)`
 
 ### `AudioData_close`
 
@@ -259,5 +259,5 @@ Host: `AudioData_clone :: proc(c: ^Call, data: Api_AudioData) -> (u64, Api_Error
 void AudioData_close(AudioData data)
 ```
 
-Host: `AudioData_close :: proc(c: ^Call, data: Api_AudioData)`
+Host: `api_host_audio_data_close :: proc(c: ^Call, data: Api_AudioData)`
 

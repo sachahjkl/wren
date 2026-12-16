@@ -11,7 +11,6 @@
 #module docsite
 
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "wb:base"
 tk_site :: #import "trame:site"
@@ -79,12 +78,12 @@ build_classic_site :: proc(releases: []Release, keep: ^collections.Map(string, b
 build_classic_page :: proc(cp: Classic_Page, page: string) -> bool {
 	from      := cp.from != "" ?cp.from: page
 	data, err := os.read_entire_file((strings.concatenate([]string {SITE_DIR, "/", from}, context.temp_allocator) or_else ""), context.allocator)
-	if err != .None { return false }
+	if err != .None do return false
 	src := string(data)
 	m0  := strings.index_string(src, "<main")
 	m1  := strings.last_index_string(src, "</main>")
 	if m1 < 0 { m1 = strings.last_index_string(src, "<footer") } // a </main> left implied
-	if m0 < 0 || m1 < m0 { return false }
+	if m0 < 0 || m1 < m0 do return false
 	open_end := m0 + strings.index_byte(src[m0:], '>') + 1
 	main_open, content := src[m0:open_end], src[open_end:m1]
 	title := between(src, "<title>", "</title>")
@@ -157,7 +156,7 @@ classic_doc_page :: proc(p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) -> strin
 // The classic home: its text is hand-written, its top, footer, version and news are stamped between markers.
 build_classic_home :: proc(releases: []Release) {
 	data, err := os.read_entire_file(CLASSIC_HOME, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	page := string(data)
 	top  := strings.builder_make(0, context.temp_allocator)
 	write_classic_top(&top, "home")
@@ -257,7 +256,7 @@ write_classic_foot :: proc(b: ^strings.Builder, modern: string) {
 // The text between the first `open` and the `close` after it.
 between :: proc(s, open, close: string) -> string {
 	a := strings.index_string(s, open)
-	if a < 0 { return "" }
+	if a < 0 do return ""
 	a += len(open)
 	b := strings.index_string(s[a:], close)
 	return b < 0 ?"": s[a:a + b]
@@ -266,10 +265,10 @@ between :: proc(s, open, close: string) -> string {
 // The <section> of a page that has the id `id`.
 section_by_id :: proc(src, id: string) -> string {
 	at := strings.index_string(src, (strings.concatenate([]string {"id=\"", id, "\""}, context.temp_allocator) or_else ""))
-	if at < 0 { return "" }
+	if at < 0 do return ""
 	start := strings.last_index_string(src[:at], "<section")
 	end   := strings.index_string(src[at:], "</section>")
-	if start < 0 || end < 0 { return "" }
+	if start < 0 || end < 0 do return ""
 	return src[start:at + end + len("</section>")]
 }
 
@@ -280,9 +279,9 @@ scripts_of :: proc(part: string) -> string {
 
 	for {
 		a := strings.index_string(rest, "<script")
-		if a < 0 { break }
+		if a < 0 do break
 		e := strings.index_string(rest[a:], "</script>")
-		if e < 0 { break }
+		if e < 0 do break
 		strings.builder_write_string(&b, rest[a:a + e + len("</script>")])
 		strings.builder_write_string(&b, "\n")
 		rest = rest[a + e:]
@@ -299,9 +298,9 @@ classic_paths :: proc(html: string) -> string {
 
 	scan: for i < len(html) {
 		for attr in ([2]string { "href=\"/", "src=\"/" }) {
-			if !strings.has_prefix(html[i:], attr) { continue }
+			if !strings.has_prefix(html[i:], attr) do continue
 			rest := html[i + len(attr):]
-			if strings.has_prefix(rest, "/") || strings.has_prefix(rest, "../") { continue }
+			if strings.has_prefix(rest, "/") || strings.has_prefix(rest, "../") do continue
 			path := rest[:max(strings.index_byte(rest, '"'), 0)]
 			if cut := strings.index_any(path, "#?"); cut >= 0 { path = path[:cut] }
 			strings.builder_write_string(&b, attr)

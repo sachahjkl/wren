@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 CYCLES_PER_MS :: 1000.0
 

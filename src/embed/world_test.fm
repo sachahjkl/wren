@@ -35,7 +35,7 @@ process_share_lifecycle :: proc(t: ^testing.T) {
 
 	share: Process_Share
 	st    := State {fail = true}
-	hooks := Process_Hooks {on_begin = on_begin, on_end = on_end, user = &st}
+	hooks := Process_Hooks {.on_begin, .on_end, user = &st}
 
 	testing.expect(t, !process_share_join(&share, hooks), "failed on_begin returns false")
 	testing.expect_value(t, process_share_users(&share), 0)
@@ -201,7 +201,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 
 		share: Process_Share
 		counts: Hook_Counts
-		hooks := Process_Hooks {on_begin = on_begin, on_end = on_end, user = &counts}
+		hooks := Process_Hooks {.on_begin, .on_end, user = &counts}
 
 		w1, w2: World
 		testing.expect(t, world_init(&w1, {blocking_threads = 1, process_share = &share, process_hooks = hooks}), "w1 init")

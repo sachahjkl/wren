@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:sync"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 win :: #import "std:sys/windows"
@@ -83,7 +82,7 @@ command_line_of :: proc(h: win.HANDLE) -> string {
 	if NtQueryInformationProcess(h, PROCESS_COMMAND_LINE_INFORMATION, raw_data(buf), COMMAND_LINE_BYTES, &got) != 0 { return "" }
 	length := int((^u16)(raw_data(buf))^)
 	offset := size_of(rawptr) * 2
-	if offset + length > len(buf) { return "" }
+	if offset + length > len(buf) do return ""
 	wide    := slice.reinterpret(u16, buf[offset:offset + length])
 	text, _ := tkbase.utf16_to_utf8(wide, context.allocator)
 	return text
@@ -92,7 +91,7 @@ command_line_of :: proc(h: win.HANDLE) -> string {
 @(private = "file")
 name_of :: proc(h: win.HANDLE) -> string {
 	text := tooling.process_image_path(h)
-	if text == "" { return "?" }
+	if text == "" do return "?"
 	slash := strings.last_index_any(text, "\\/")
 	base  := text[slash + 1:]
 	return (strings.clone(strings.trim_suffix(base, ".exe"), context.allocator) or_else "")
@@ -116,7 +115,7 @@ profile_thread :: proc(p: ^Profile) {
 		}
 		memory.free_all(context.temp_allocator)
 		now := file_time_now()
-		if f64(now - last_time) < TICKS_PER_SECOND { continue }
+		if f64(now - last_time) < TICKS_PER_SECOND do continue
 		cpu     := i64(0)
 		running := 0
 
@@ -241,7 +240,7 @@ programs_of :: proc(rows: []Row) -> []Program {
 	out := collections.array_make(Program, 0, context.temp_allocator)
 
 	for _me0 in by.entries { if _me0.state != .Occupied do continue; name := _me0.key; list := _me0.value;
-		p := Program {name = name, count = list.count, union_s = union_seconds(collections.to_slice(&list))}
+		p := Program {.name, count = list.count, union_s = union_seconds(collections.to_slice(&list))}
 
 		for r in collections.to_slice(&list) { p.wall += r.wall; p.cpu += r.cpu }
 
@@ -294,7 +293,7 @@ profile_report :: proc(base: string) {
 	_ = os.write_standard_output(fmt.to_string("{:>7} {:>9} {:>9} {:>9}  {}\n", "count", "wall s", "union s", "CPU s", "program"))
 
 	for p, i in programs_of(collections.to_slice(&rows)) {
-		if i >= TOP_PROGRAMS { break }
+		if i >= TOP_PROGRAMS do break
 		_ = os.write_standard_output(fmt.to_string("{:>7} {:>9} {:>9} {:>9}  {}\n", fmt.temp("{}", p.count), fmt.temp("{:.1f}", p.wall), fmt.temp("{:.1f}", p.union_s), fmt.temp("{:.1f}", p.cpu), p.name))
 	}
 }
@@ -321,7 +320,7 @@ profile_compare :: proc(a, b: string) {
 	_ = os.write_standard_output(fmt.to_string("{:>9} {:>9} {:>9}   {}\n", "CPU s", "CPU s", "diff", "program"))
 
 	for d, i in collections.to_slice(&list) {
-		if i >= TOP_PROGRAMS { break }
+		if i >= TOP_PROGRAMS do break
 		_ = os.write_standard_output(fmt.to_string("{:>9} {:>9} {:>9}   {}\n", fmt.temp("{:.1f}", d.x), fmt.temp("{:.1f}", d.y), fmt.temp("{:.1f}", d.y - d.x), d.name))
 	}
 }

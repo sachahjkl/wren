@@ -2,7 +2,6 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
-#import "std:os"
 
 Out :: struct {
 	b: strings.Builder,
@@ -21,7 +20,7 @@ unescape_braces :: proc(format: string) -> string {
 		}
 	}
 
-	if !has_double { return format }
+	if !has_double do return format
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for i := 0; i < len(format); i += 1 {
@@ -50,7 +49,7 @@ out_text :: proc(o: ^Out) -> string { return strings.to_string(&o.b) }
 
 // `///`-style doc comment, one line per doc line.
 write_doc :: proc(o: ^Out, doc: string, indent: string, prefix: string = "// ") {
-	if doc == "" { return }
+	if doc == "" do return
 
 	for line in (strings.split_lines(doc, context.temp_allocator) or_else nil) {
 		ws(o, indent)

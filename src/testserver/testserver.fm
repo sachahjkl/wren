@@ -50,14 +50,14 @@ server: struct {
 repo_root :: proc() -> string {
 	if r, ok := os.lookup_env("WREN_REPO", context.temp_allocator); ok && r != "" { return r }
 	exe, err := os.executable_path(context.temp_allocator)
-	if err != .None { return "." }
+	if err != .None do return "."
 	dir := filepath.parent(exe)
 
 	for _ in 0..<4 {
 		probe := fmt.temp("{}/build/{}", dir, LIBRARY)
-		if os.exists(probe) { return dir }
+		if os.exists(probe) do return dir
 		parent := filepath.parent(dir)
-		if parent == "" || parent == dir { break }
+		if parent == "" || parent == dir do break
 		dir = parent
 	}
 
@@ -119,7 +119,7 @@ start :: proc() -> (base: int, why: string) {
 // network.tls.extra_ca_file. "" before start has succeeded.
 ca_pem :: proc(allocator: Allocator = context.allocator) -> string {
 	sync.mutex_lock(&server.lock); defer sync.mutex_unlock(&server.lock)
-	if server.state != .Listening { return "" }
+	if server.state != .Listening do return ""
 	CA_PEM_MOST :: 8192
 	buf: [CA_PEM_MOST]u8
 	n         := server.ca(&buf[0], CA_PEM_MOST)

@@ -9,7 +9,6 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
-#import "base:runtime"
 #import "trame:platform"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
@@ -18,7 +17,6 @@ i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 Pick_Job :: struct {
@@ -97,7 +95,7 @@ pick_work :: proc(data: rawptr) {
 
 		for x, i in parts { paths[i] = (strings.clone(x, context.allocator) or_else "") }
 
-		j.result = {status = .Chosen, paths = paths}
+		j.result = {status = .Chosen, .paths}
 		return
 	}
 	switch j.req.kind {
@@ -122,7 +120,7 @@ pick_done :: proc(data: rawptr) {
 }
 
 @(private = "file")
-fs_shell_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Fs_Ask) {
+fs_shell_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Fs_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
 	case "": collections.append(&app.ask_state.queue, req)

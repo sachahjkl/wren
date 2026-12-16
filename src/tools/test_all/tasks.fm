@@ -24,22 +24,21 @@ task_launcher :: proc(t: ^Task_Run) -> bool {
 // Is the program of this variant newer than everything it is built from? (The build takes a minute even when nothing changed: Odin compiles the whole program every time.) The sources of the browser and of the
 // toolkit, not their tests; the libraries and the engine's image it links or embeds.
 browser_fresh :: proc(program: string) -> bool {
-	built, ok := tooling.modified(program)
-	if !ok { return false }
+	built := tooling.modified(program) or_return
 
 	for f in ([]string { "flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib" }) {
 		t, has := tooling.modified(f)
-		if !has || time.instant_difference(built, t) > 0 { return false }
+		if !has || time.instant_difference(built, t) > 0 do return false
 	}
 
 	keep :: proc(path: string) -> bool {
-		if !tooling.is_source_of_a_program(path) { return false }
+		if !tooling.is_source_of_a_program(path) do return false
 		p, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
 		return !strings.contains(p, "/src/tools/e2e/") && !strings.contains(p, "/src/e2e/") && !strings.has_prefix(p, "src/tools/e2e/") && !strings.has_prefix(p, "src/e2e/")
 	}
 
 	for dir in ([]string { "src", "ext/trame", "api", "sdk" }) {
-		if tooling.any_newer(dir, built, keep) { return false }
+		if tooling.any_newer(dir, built, keep) do return false
 	}
 
 	return true
@@ -49,7 +48,7 @@ browser_fresh :: proc(program: string) -> bool {
 task_browser :: proc(t: ^Task_Run) -> bool {
 	o    := builder.options_from_env(t.arg == "check" ? .Check: .Dev)
 	o.log = t.log
-	if browser_fresh(builder.program_of(o)) { return true }
+	if browser_fresh(builder.program_of(o)) do return true
 	return builder.browser(o)
 }
 
@@ -60,7 +59,7 @@ task_browser :: proc(t: ^Task_Run) -> bool {
 task_dependencies :: proc(t: ^Task_Run) -> bool {
 	o    := builder.options_from_env(.Dev)
 	o.log = t.log
-	if browser_fresh(builder.program_of(o)) { return true }
+	if browser_fresh(builder.program_of(o)) do return true
 	return builder.dependencies(o) && builder.bindgen(o)
 }
 
@@ -95,8 +94,8 @@ task_runner :: proc(t: ^Task_Run) -> bool {
 	out   := exe(fmt.temp("build/{}", program))
 	flags := fmt.temp("{} {} {}", name, quick, main_thread_wasm ?"main-stack": "own-stack")
 	return tooling.formula_build_if_stale({
-			pkg         = fmt.temp("src/tools/{}", name),
-			out         = out,
+			pkg = fmt.temp("src/tools/{}", name),
+			.out,
 			release     = !quick,
 			link_native = true,
 			link_lexbor = name == "wpt",
@@ -111,16 +110,16 @@ task_process_allocators :: proc(t: ^Task_Run) -> bool {
 	hits     := 0
 	walk_sources :: proc(dir: string, patterns: []string, t: ^Task_Run, hits: ^int) {
 		entries, err := os.read_directory(dir, context.allocator)
-		if err != .None { return }
+		if err != .None do return
 		defer os.file_info_slice_destroy(entries, context.allocator)
 
 		for e in entries {
 			if e.type == .Directory { walk_sources(e.fullpath, patterns, t, hits); continue }
 			if !strings.has_suffix(e.name, ".fm") || strings.has_suffix(e.name, "_test.fm") { continue }
 			path, _ := strings.replace_all(e.fullpath, "\\", "/", context.temp_allocator)
-			if strings.has_suffix(path, "src/base/memory.fm") { continue }
+			if strings.has_suffix(path, "src/base/memory.fm") do continue
 			data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-			if rerr != .None { continue }
+			if rerr != .None do continue
 			text := string(data)
 			n    := 0
 

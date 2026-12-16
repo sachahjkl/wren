@@ -1,7 +1,6 @@
 #module style
 
 #import "base:intrinsics"
-#import "base:runtime"
 mem :: #import "std:memory"
 virtual :: #import "std:os"
 #import "std:sync"
@@ -36,7 +35,7 @@ ps_intersect :: proc "contextless" (a, b: Prop_Set) -> (r: Prop_Set) {
 }
 
 ps_empty :: proc "contextless" (s: Prop_Set) -> bool {
-	for w in s.bits { if w != 0 { return false } }
+	for w in s.bits { if w != 0 do return false }
 
 	return true
 }
@@ -195,7 +194,7 @@ group_base :: #force_inline proc "contextless" (c: ^Computed, g: Group) -> uintp
 // `c` gets a copy of its group `g` of its own, in `alloc` (zeroed when it had none: a blank Computed), which it may
 // then write. The cascade takes each group once per element (cx_take); this copies every time.
 group_take :: proc(c: ^Computed, g: Group, alloc: Allocator) {
-	if g == .Main { return }
+	if g == .Main do return
 	slot := group_slot(c, g)
 	ti   := group_type(g)
 	if slot^ == nil { raw_bytes, _ := mem.allocate_bytes(ti.size, ti.align, alloc); slot^ = raw_data(raw_bytes); return }
@@ -214,7 +213,7 @@ cx_take :: #force_inline proc(cx: ^Cx, p: Prop) { cx_own(cx, prop_slots[p].group
 // ... group `g`.
 @(private)
 cx_own :: #force_inline proc(cx: ^Cx, g: Group) {
-	if g == .Main || g in cx.owned { return }
+	if g == .Main || g in cx.owned do return
 	group_take(cx.c, g, cx.alloc)
 	cx.owned += {g}
 }
@@ -224,7 +223,7 @@ cx_own :: #force_inline proc(cx: ^Cx, g: Group) {
 @(private)
 cx_copy_prop :: proc(cx: ^Cx, src: ^Computed, p: Prop) {
 	g := prop_slots[p].group
-	if g != .Main && group_base(cx.c, g) == group_base(src, g) { return }
+	if g != .Main && group_base(cx.c, g) == group_base(src, g) do return
 	cx_take(cx, p)
 	copy_prop(cx.c, src, p)
 }
@@ -246,7 +245,7 @@ initial_groups_build :: proc() {
 	at := 0
 
 	for g in Group {
-		if g == .Main || g == .Inherited { continue }
+		if g == .Main || g == .Inherited do continue
 		initial_groups[g]      = &block[at]
 		group_slot(&probe, g)^ = initial_groups[g]
 		at += align_up(group_size(g), GROUP_ALIGN)
@@ -309,7 +308,7 @@ is_plain :: proc(ti: ^Type_Info) -> bool {
 
 		for field in t.fields {
 			field_type := type_info(field.type)
-			if !is_plain(field_type) { return false }
+			if !is_plain(field_type) do return false
 			sum += field_type.size
 		}
 
@@ -575,16 +574,13 @@ prop_fields :: proc(c: ^Computed, p: Prop) -> (a: any, b: any) {
 	return nil, nil
 }
 
-@(private)
-field_size :: #force_inline proc(a: any) -> int { return type_info(a.id).size }
-
 // Copies one property from `src` into `dst` (inherit, initial, unset and inheritance itself all use it). Shallow: pointers
 // are shared, which is right inside one `Styled` arena. A property of a group: `dst` owns its group (cx_take,
 // prop_take), or shares the very group of `src` (nothing to copy).
 copy_prop :: proc(dst, src: ^Computed, p: Prop) {
 	sl   := &prop_slots[p]
 	d, s := group_base(dst, sl.group), group_base(src, sl.group)
-	if d == s { return }
+	if d == s do return
 	intrinsics.mem_copy(rawptr(d + sl.off[0]), rawptr(s + sl.off[0]), sl.size[0])
 	if sl.size[1] > 0 { intrinsics.mem_copy(rawptr(d + sl.off[1]), rawptr(s + sl.off[1]), sl.size[1]) }
 }
@@ -593,10 +589,10 @@ copy_prop :: proc(dst, src: ^Computed, p: Prop) {
 prop_equal :: proc(a, b: ^Computed, p: Prop) -> bool {
 	sl     := &prop_slots[p]
 	ba, bb := group_base(a, sl.group), group_base(b, sl.group)
-	if ba == bb { return true }
+	if ba == bb do return true
 
 	for k in 0..<2 {
-		if sl.size[k] == 0 { continue }
+		if sl.size[k] == 0 do continue
 		if !deep_equal(rawptr(ba + sl.off[k]), rawptr(bb + sl.off[k]), sl.ti[k]) { return false }
 	}
 
@@ -619,7 +615,7 @@ clone_prop :: proc(dst, src: ^Computed, p: Prop, alloc: Allocator) {
 // Structural equality: slices and strings by content, pointers by what they point to (computed styles and custom
 // properties by their own comparisons), floats by value.
 deep_equal :: proc(a, b: rawptr, ti: ^Type_Info) -> bool {
-	if a == b { return true }
+	if a == b do return true
 	t := value_shape(ti)
 	#partial switch t.kind {
 	case .Struct:
@@ -641,8 +637,8 @@ deep_equal :: proc(a, b: rawptr, ti: ^Type_Info) -> bool {
 		return true
 	case .Slice:
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
-		if sa.len != sb.len { return false }
-		if sa.data == sb.data || sa.len == 0 { return true }
+		if sa.len != sb.len do return false
+		if sa.data == sb.data || sa.len == 0 do return true
 		element := type_info(t.element)
 
 		for i in 0..<sa.len {
@@ -655,8 +651,8 @@ deep_equal :: proc(a, b: rawptr, ti: ^Type_Info) -> bool {
 		return (^string)(a)^ == (^string)(b)^
 	case .Pointer:
 		pa, pb := (^rawptr)(a)^, (^rawptr)(b)^
-		if pa == pb { return true }
-		if pa == nil || pb == nil || t.element == nil { return false }
+		if pa == pb do return true
+		if pa == nil || pb == nil || t.element == nil do return false
 		switch t.element {
 		case Computed: return computed_equal((^Computed)(pa), (^Computed)(pb))
 		case Custom_Props: return custom_equal((^Custom_Props)(pa), (^Custom_Props)(pb))
@@ -682,7 +678,7 @@ deep_clone :: proc(p: rawptr, ti: ^Type_Info, alloc: Allocator) {
 		for field in t.fields { deep_clone(rawptr(uintptr(p) + uintptr(field.offset)), type_info(field.type), alloc) }
 	case .Array:
 		element := type_info(t.element)
-		if is_plain(element) { return }
+		if is_plain(element) do return
 
 		for i in 0..<t.count { deep_clone(rawptr(uintptr(p) + uintptr(i * element.size)), element, alloc) }
 	case .Slice:
@@ -704,7 +700,7 @@ deep_clone :: proc(p: rawptr, ti: ^Type_Info, alloc: Allocator) {
 		s^ = string(b)
 	case .Pointer:
 		pp := (^rawptr)(p)
-		if pp^ == nil || t.element == nil { return }
+		if pp^ == nil || t.element == nil do return
 		switch t.element {
 		case Computed, Custom_Props: return
 		}

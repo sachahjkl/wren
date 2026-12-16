@@ -61,7 +61,7 @@ target_html :: proc(data: []u8) {
 
 // The charsets a Content-Type may name: each takes decode_document through another decoder.
 @(private = "file")
-HEADER_CHARSETS := [14]string {"", "utf-8", "windows-1252", "shift_jis", "euc-jp", "iso-2022-jp", "gb18030", "big5", "euc-kr", "utf-16le", "utf-16be", "x-user-defined", "replacement", "bogus"}
+HEADER_CHARSETS := ["", "utf-8", "windows-1252", "shift_jis", "euc-jp", "iso-2022-jp", "gb18030", "big5", "euc-kr", "utf-16le", "utf-16be", "x-user-defined", "replacement", "bogus"]
 
 target_html_scan :: proc(data: []u8) {
 	pick := len(data) > 0 ?int(data[0]): 0
@@ -75,7 +75,7 @@ target_html_scan :: proc(data: []u8) {
 // The preload scanner fed `data` as a network delivers it: a longer prefix at each call.
 @(private = "file")
 scan :: proc(data: []u8, step: int, scripting: bool) {
-	s := html.Preload_Scanner {scripting = scripting}
+	s := html.Preload_Scanner {.scripting}
 	defer html.scan_destroy(&s)
 	s.on_tag = proc(user: rawptr, t: ^html.Scan_Tag) {
 		_, _ = html.scan_attr(t, "src")
@@ -86,6 +86,6 @@ scan :: proc(data: []u8, step: int, scripting: bool) {
 
 	for n := step;; n += step {
 		html.scan_feed(&s, data[:min(n, len(data))])
-		if n >= len(data) { break }
+		if n >= len(data) do break
 	}
 }

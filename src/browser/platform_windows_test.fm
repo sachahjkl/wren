@@ -67,7 +67,7 @@ Diff :: struct {
 render_both :: proc(e: ^Env, w, h: int, sc: Scenario, opaque: bool = false) -> (sw, gpu: []u8, ok: bool) {
 	opts    := canvas2d.DEFAULT_OPTIONS
 	sb, bok := canvas2d.bitmap_create(w, h)
-	if !bok { return }
+	if !bok do return
 	defer canvas2d.bitmap_destroy(&sb)
 	sb.opaque = opaque
 	canvas2d.bitmap_reset_contents(&sb)
@@ -80,7 +80,7 @@ render_both :: proc(e: ^Env, w, h: int, sc: Scenario, opaque: bool = false) -> (
 	canvas2d.context_destroy(&sc_ctx)
 
 	gb, gok := canvas2d.bitmap_virtual(w, h, 0)
-	if !gok { return }
+	if !gok do return
 	gb.opaque = opaque
 	g_ctx: canvas2d.Context
 	canvas2d.context_init(&g_ctx, &gb, opts)
@@ -118,7 +118,7 @@ diff_of :: proc(a, b: []u8, w, h: int, tol: int) -> (d: Diff) {
 write_png :: proc(path: string, pix: []u8, w, h: int) {
 	// premultiplied over black is what the canvas shows over a black page: encode as is (straight conversion for the encoder)
 	bytes, ok := images.encode_rgba(pix, w, h, .Png, 1, true)
-	if !ok { return }
+	if !ok do return
 	defer memory.free(bytes, context.allocator)
 	_ = os.write_entire_file(path, bytes)
 }
@@ -492,7 +492,7 @@ canvas_gpu_pixels :: proc(t: ^testing.T) {
 			canvas2d.ctx_put_image_data(c, data, 16, 12, 50, 40, 2, 2, 10, 10) // cut by the edge of the canvas
 			canvas2d.ctx_put_image_data(c, data, 16, 12, -4, 20, 0, 0, 16, 12)
 			out: [4 * 4 * 4]u8
-			canvas2d.ctx_get_image_data(c, 6, 6, 4, 4, out[:])
+			canvas2d.ctx_get_image_data(c, 6, 6, 4, 4, out)
 			canvas2d.style_set_color(&c.state.fill, {f32(out[0]) / 255, f32(out[1]) / 255, f32(out[2]) / 255, 1})
 			canvas2d.ctx_fill_rect(c, 30, 30, 10, 10)
 		}, tol = 3, bad_frac = 0.0, mean = 0.1)
@@ -543,7 +543,7 @@ test_text_engine :: proc() -> canvas2d.Text_Engine {
 			x: f32
 
 			for r in text {
-				collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), x = x, y = 0})
+				collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.65
 			}
 
@@ -642,7 +642,7 @@ a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
 	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
-	app.recovery = {active = true, dir = dir, self = {pid = 101, created = 2, restoring = true}}
+	app.recovery = {active = true, .dir, self = {pid = 101, created = 2, restoring = true}}
 	marker      := (strings.concatenate([]string {dir, "/", MARKER_FILE}, context.temp_allocator) or_else "")
 
 	reader := win.CreateFileW(tkbase.utf8_to_wstring(marker, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
@@ -790,14 +790,14 @@ the_loop_tasks_run_while_a_frame_waits_for_its_slot :: proc(t: ^testing.T) {
 
 // ======== session windows test module ========
 @(private = "file")
-win_tab :: proc(url: string) -> Session_Tab { return { url = url } }
+win_tab :: proc(url: string) -> Session_Tab { return { .url } }
 
 @(test)
 session_of_one_window_is_the_old_file :: proc(t: ^testing.T) {
 	test_app(t)
 	tabs := []Session_Tab {win_tab("https://a.test/"), win_tab("https://b.test/")}
 	old  := session_serialize_tabs(tabs, 1, 4096, 4096)
-	one  := session_serialize_windows([]Session_Window {{tabs = tabs, current = 1, has_rect = true, rect = {1, 2, 3, 4}}}, 4096, 4096)
+	one  := session_serialize_windows([]Session_Window {{.tabs, current = 1, has_rect = true, rect = {1, 2, 3, 4}}}, 4096, 4096)
 	testing.expect_value(t, one, old) // (no rectangle, no window line: version 2 as it always was)
 	testing.expect(t, strings.has_prefix(old, SESSION_HEADER))
 	ws, ok := session_parse_windows(old, 100, 4096)
@@ -947,8 +947,8 @@ tab_list_put_places_and_selects :: proc(t: ^testing.T) {
 	testing.expect_value(t, l.data[1].url, "n")
 	testing.expect_value(t, l.count, 4)
 	// not selected, put before the current one: the current tab keeps its tab
-	m      := tab_new_bare(app, nil, "m")
-	cur, at = tab_list_put(&l, 2, 0, m, false)
+	m     := tab_new_bare(app, nil, "m")
+	cur, _ = tab_list_put(&l, 2, 0, m, false)
 	testing.expect_value(t, cur, 3)
 	testing.expect_value(t, l.data[cur].url, "b")
 	// at the end (negative), and far past the end
@@ -1094,7 +1094,7 @@ window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^te
 	app := test_app(t)
 	app_fonts_init(app)
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok, "embedded UI font") { return }
+	if !testing.expect(t, ok, "embedded UI font") do return
 
 	state := (memory.new(ui.State, context.allocator) or_else nil)
 	theme: ui.Theme
@@ -1113,7 +1113,7 @@ window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^te
 		window_frame_begin(w, {.Asked})
 		base := ui.Style {pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
 		Sizes :: struct { box_w, scroll_child_h: f32 }
-		ui.build_frame(w.ui, { window_size = { 800, 600 }, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base }, Sizes { box_w, scroll_child_h }, proc(sizes: Sizes) {
+		ui.build_frame(w.ui, { window_size = { 800, 600 }, dt = 1.0 / 60, animations = false, dpi_scale = 1, .base }, Sizes { box_w, scroll_child_h }, proc(sizes: Sizes) {
 				ui.next({width = ui.px(sizes.box_w), height = ui.px(40)})
 				_ = ui.build_box({}, "###panel")
 				ui.next({width = ui.px(200), height = ui.px(120), axis = .Y})
@@ -1268,7 +1268,7 @@ centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app_fonts_init(app)
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok, "embedded UI font") { return }
+	if !testing.expect(t, ok, "embedded UI font") do return
 
 	state := (memory.new(ui.State, context.allocator) or_else nil)
 	theme: ui.Theme
@@ -1288,7 +1288,7 @@ centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
 	step :: proc(w: ^Browser_Window, f: font.Font_Id) -> bool {
 		window_frame_begin(w, {.Asked})
 		base := ui.Style {pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
-		ui.build_frame(w.ui, { window_size = { 900, 42 }, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base }, rawptr(nil), proc(_: rawptr) {
+		ui.build_frame(w.ui, { window_size = { 900, 42 }, dt = 1.0 / 60, animations = false, dpi_scale = 1, .base }, rawptr(nil), proc(_: rawptr) {
 				ui.next({width = ui.fill(), height = ui.px(42)})
 				if ui.row(.Center, {}, "###toolbar") {
 					lead: f32 = 109.6

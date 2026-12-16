@@ -14,7 +14,6 @@
 #import "std:strings"
 #import "base:intrinsics"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -194,7 +193,7 @@ split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL
 
 @(private)
 parse_port :: proc(s: string) -> int {
-	if s == "" { return -1 }
+	if s == "" do return -1
 	v, ok := strconv.parse_int(s, 10)
 	return ok ?v: -1
 }
@@ -207,7 +206,7 @@ looks_ipv4 :: proc(host: string) -> bool {
 
 	for c in host {
 		switch {
-		case c == '.': if digits == 0 { return false }; parts += 1; digits = 0
+		case c == '.': if digits == 0 do return false; parts += 1; digits = 0
 		case c >= '0' && c <= '9': digits += 1
 		case: return false
 		}
@@ -266,14 +265,14 @@ origin_clone :: proc(o: Origin, allocator: Allocator = context.allocator) -> Ori
 // HTML "same origin-domain": what decides whether a document's script reaches another's objects. Two tuple origins are
 // when they have the same scheme and either both a domain (document.domain), the same, or neither and are the same origin.
 same_origin_domain :: proc(a, b: Origin) -> bool {
-	if a.opaque || b.opaque { return same_origin(a, b) }
+	if a.opaque || b.opaque do return same_origin(a, b)
 	if a.domain != "" || b.domain != "" { return a.scheme == b.scheme && a.domain == b.domain }
 	return same_origin(a, b)
 }
 
 // HTML "effective domain" of an origin: its domain when document.domain set one, else its host ("" for an opaque one).
 effective_domain :: proc(o: Origin) -> string {
-	if o.opaque { return "" }
+	if o.opaque do return ""
 	return o.domain != "" ?o.domain: o.host
 }
 
@@ -315,7 +314,7 @@ origin_serialize :: proc(o: Origin, allocator: Allocator = context.allocator) ->
 
 // Parses what `origin_serialize` produces (an `Origin:` header value). "null" gives a fresh opaque origin.
 origin_parse :: proc(s: string, allocator: Allocator = context.allocator) -> (Origin, bool) {
-	if s == "null" { return new_opaque_origin(), true }
+	if s == "null" do return new_opaque_origin(), true
 	u, ok := parse(s, nil, context.temp_allocator)
 	if !ok || !(u.scheme == "http" || u.scheme == "https") || u.path != "" && u.path != "/" { return {}, false }
 	return origin_of(u, allocator), true

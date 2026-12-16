@@ -57,7 +57,7 @@ request_begin :: proc(r: ^Request, id: u64, op: Op, room: int) {
 	collections.append_slice(&r.buf, []u8 {0, 0, 0, 0})
 	collections.append_slice(&r.buf, transmute([]u8)(`{"id":`))
 	n: [24]u8
-	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_u64(n[:], id, 10) or_else ""))
+	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_u64(n, id, 10) or_else ""))
 	collections.append_slice(&r.buf, transmute([]u8)(`,"op":"`))
 	collections.append_slice(&r.buf, transmute([]u8)(OP_NAMES[op]))
 	collections.append(&r.buf, '"')
@@ -81,7 +81,7 @@ request_int :: proc(r: ^Request, key: string, value: int) {
 	json_string(&r.buf, key)
 	collections.append(&r.buf, ':')
 	n: [24]u8
-	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_i64(n[:], i64(value), 10) or_else ""))
+	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_i64(n, i64(value), 10) or_else ""))
 }
 
 request_list :: proc(r: ^Request, key: string, values: []string) {
@@ -115,7 +115,7 @@ request_end :: proc(r: ^Request) -> (frame: []u8, ok: bool) {
 
 // Zeroes a frame (it may hold a password) and frees it. The frame must come from request_end or a transport.
 frame_free :: proc(frame: []u8) {
-	if frame == nil { return }
+	if frame == nil do return
 	mem.zero_explicit(raw_data(frame), len(frame))
 	mem.free(frame, base.process_allocator())
 }
@@ -269,14 +269,14 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	v, err := json.parse(body, allocator = context.allocator)
 	defer json_wipe(&v)
-	if err.kind != .None { return nil, false }
+	if err.kind != .None do return nil, false
 	o, is_object := v.(json.Object)
-	if !is_object { return nil, false }
+	if !is_object do return nil, false
 	id, has_id  := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	okv, has_ok := (json.object_get(&o, "ok") or_else nil).(json.Boolean)
-	if !has_id || !has_ok || id < 0 { return nil, false }
+	if !has_id || !has_ok || id < 0 do return nil, false
 	a, _       = mem.new(Answer, context.allocator)
-	a.id, a.ok = u64(id), bool(okv)
+	a.id, a.ok = u64(id), okv
 	a.error    = owned_string(o, "error")
 	a.message  = owned_string(o, "message")
 	a.account  = owned_string(o, "account")
@@ -293,20 +293,20 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	}
 	a.fingerprint = owned_string(o, "fingerprint")
 	a.options     = owned_string(o, "options")
-	if b, is_bool := (json.object_get(&o, "passkey") or_else nil).(json.Boolean); is_bool { a.passkey = bool(b) }
+	if b, is_bool := (json.object_get(&o, "passkey") or_else nil).(json.Boolean); is_bool { a.passkey = b }
 	if list, is_array := (json.object_get(&o, "providers") or_else nil).(json.Array); is_array {
 		for p in json.array_slice(&list) {
 			name, is_str := p.(json.String)
-			if !is_str { continue }
+			if !is_str do continue
 
 			for f in Factor { if FACTOR_NAMES[f] == name { a.factors += { f } } }
 		}
 	}
-	if b, is_bool := (json.object_get(&o, "email_sent") or_else nil).(json.Boolean); is_bool { a.email_sent = bool(b) }
-	if b, is_bool := (json.object_get(&o, "pin") or_else nil).(json.Boolean); is_bool { a.pin = bool(b) }
+	if b, is_bool := (json.object_get(&o, "email_sent") or_else nil).(json.Boolean); is_bool { a.email_sent = b }
+	if b, is_bool := (json.object_get(&o, "pin") or_else nil).(json.Boolean); is_bool { a.pin = b }
 	if n, is_int := (json.object_get(&o, "tries_left") or_else nil).(json.Integer); is_int { a.tries_left = int(n) }
 	if n, is_int := (json.object_get(&o, "items") or_else nil).(json.Integer); is_int { a.items = int(n) }
-	if n, is_int := (json.object_get(&o, "last_sync") or_else nil).(json.Integer); is_int { a.last_sync = i64(n) }
+	if n, is_int := (json.object_get(&o, "last_sync") or_else nil).(json.Integer); is_int { a.last_sync = n }
 	a.total = -1
 	if n, is_int := (json.object_get(&o, "total") or_else nil).(json.Integer); is_int && n >= 0 { a.total = int(n) }
 
@@ -335,7 +335,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 
 		for r in json.array_slice(&rows) {
 			ro, row_ok := r.(json.Object)
-			if !row_ok { continue }
+			if !row_ok do continue
 			// (a row of passkeys_for: an item and a credential, no id)
 			if _, is_passkey := (json.object_get(&ro, "credential_id") or_else nil).(json.String); is_passkey {
 				pk := Passkey_Row {item = owned_string(ro, "item"), name = owned_string(ro, "name"), username = owned_string(ro, "username"),
@@ -359,7 +359,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 
 				known = known && kind_known
 			}
-			if t, is_bool := (json.object_get(&ro, "has_totp") or_else nil).(json.Boolean); is_bool { row.has_totp = bool(t) }
+			if t, is_bool := (json.object_get(&ro, "has_totp") or_else nil).(json.Boolean); is_bool { row.has_totp = t }
 			// (a rule this version does not know is no rule Wren can check: the row goes)
 			if row.id == "" || !known { row_free(&row); continue }
 			collections.append(&a.rows, row)
@@ -370,7 +370,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 
 @(private = "file")
 clone :: proc(s: string) -> string {
-	if s == "" { return "" }
+	if s == "" do return ""
 	out, _ := mem.make_slice(u8, len(s), base.process_allocator())
 	copy(out, s)
 	return string(out)
@@ -435,7 +435,7 @@ strings_free :: proc(list: ^collections.Array(string)) {
 }
 
 answer_free :: proc(a: ^Answer) {
-	if a == nil { return }
+	if a == nil do return
 	string_wipe(&a.error)
 	string_wipe(&a.message)
 	string_wipe(&a.account)

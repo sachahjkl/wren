@@ -108,7 +108,7 @@ gen_media_fixtures :: proc() -> int {
 	magick(quad, "-orient", "RightBottom", "-quality", "95", in_media("transverse.avif")) &&
 	magick("-size", "16x16", "xc:rgb(40,160,60)", fmt.temp("PNG24:{}", mid)) &&
 	magick(mid, "-quality", "100", "-define", "heic:chroma=444", in_media("p3.avif"))
-	if !ok { return 1 }
+	if !ok do return 1
 	// Display P3: encoded as BT.709, then the colr box rewritten in place
 	p3, err := os.read_entire_file(in_media("p3.avif"), context.temp_allocator)
 	at      := err == .None ?strings.index_string(string(p3), "nclx"): -1
@@ -127,7 +127,7 @@ gen_media_fixtures :: proc() -> int {
 	magick(quada, "-define", "webp:lossless=true", in_media("quad-lossless.webp")) &&
 	magick(quada, "-quality", "90", "-define", "webp:alpha-quality=100", in_media("quad-lossy-alpha.webp")) &&
 	magick("-delay", "10", in_tmp(tmp, "g_1.png"), "-delay", "20", in_tmp(tmp, "g_2.png"), "-delay", "30", in_tmp(tmp, "g_3.png"), "-loop", "3", "-define", "webp:lossless=true", in_media("anim.webp"))
-	if !ok { return 1 }
+	if !ok do return 1
 	// ICC: the Adobe RGB (1998) profile Windows ships, embedded in a JPEG and a PNG
 	windir, _ := os.lookup_env("WINDIR", context.temp_allocator)
 	adobe     := fmt.temp("{}/System32/spool/drivers/color/AdobeRGB1998.icc", windir)
@@ -156,7 +156,7 @@ gen_video_fixtures :: proc() -> int {
 	ffmpeg({"-i", clip_webm, "-c", "copy", "-live", "1", "-f", "webm", in_video("clip_live.webm")}) &&
 	ffmpeg({"-filter_complex", quad_filter, "-r", "24", "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", "-an", in_video("quad.mp4")}) &&
 	ffmpeg({"-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", in_video("tone.m4a")})
-	if !ok { return 1 }
+	if !ok do return 1
 	_ = os.write_standard_output(fmt.to_string("written in {}\n", VIDEO_OUT))
 	return 0
 }
@@ -164,7 +164,7 @@ gen_video_fixtures :: proc() -> int {
 // The 1080p files of the yt_* scenarios of `bench perf` (not committed: 100 MB). For each, _frag (one fragmented file), _v and _a (video and audio alone, fragmented: what a DASH player appends).
 gen_perf_media :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Force")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	_      = os.make_directory_all(VIDEO_OUT)
 	audio := "aevalsrc=0.2*sin(2*PI*t*440)|0.2*sin(2*PI*t*554):s=48000:d=30"
 	h264  := []string {"-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"}
@@ -182,7 +182,7 @@ gen_perf_media :: proc(args: []string) -> int {
 		ffmpeg({"-i", mp4}, FRAGMENTED, {in_video(fmt.temp("{}_frag.mp4", c.name))}) &&
 		ffmpeg({"-i", mp4, "-an"}, FRAGMENTED, {in_video(fmt.temp("{}_v.mp4", c.name))}) &&
 		ffmpeg({"-i", mp4, "-vn"}, FRAGMENTED, {in_video(fmt.temp("{}_a.mp4", c.name))})
-		if !good { return 1 }
+		if !good do return 1
 		_ = os.write_standard_output(fmt.to_string("made {}\n", c.name))
 	}
 
@@ -221,7 +221,7 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 	for p in json.array_slice(&packages) {
 		o, _ := p.(json.Object)
 		name := (json.object_get(&o, "name") or_else nil).(json.String) or_else ""
-		if (collections.get(&own_names, name) or_else {}) { continue }
+		if (collections.get(&own_names, name) or_else {}) do continue
 		version    := (json.object_get(&o, "version") or_else nil).(json.String) or_else ""
 		license    := (json.object_get(&o, "license") or_else nil).(json.String) or_else ""
 		repository := (json.object_get(&o, "repository") or_else nil).(json.String) or_else ""
@@ -240,8 +240,7 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 
 // Is the file what Cargo.lock says? (what a package checks)
 rust_crates_up_to_date :: proc() -> bool {
-	text, ok := rust_crates_text()
-	if !ok { return false }
+	text      := rust_crates_text() or_return
 	have, err := os.read_entire_file(RUST_CRATES, context.temp_allocator)
 	normal, _ := strings.replace_all(string(have), "\r\n", "\n", context.temp_allocator)
 	if err != .None || normal != text { _ = os.write_standard_error(fmt.to_string("{} is out of date: run wrentool gen rust-crates and commit it\n", RUST_CRATES)); return false }
@@ -250,14 +249,14 @@ rust_crates_up_to_date :: proc() -> bool {
 
 gen_rust_crates :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Check")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	if tooling.flag_has(f, "-Check") {
-		if !rust_crates_up_to_date() { return 1 }
+		if !rust_crates_up_to_date() do return 1
 		_ = os.write_standard_output("rust-crates.txt is up to date\n")
 		return 0
 	}
 	text, good := rust_crates_text()
-	if !good { return 1 }
+	if !good do return 1
 	_ = os.write_entire_file(RUST_CRATES, transmute([]u8)(text))
 	_ = os.write_standard_output(fmt.to_string("wrote {}\n", RUST_CRATES))
 	return 0
@@ -277,7 +276,7 @@ tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 
 		for a in also { stale = stale || tooling.any_newer(a, built, always) }
 	}
-	if stale && !tooling.formula_build_exe({ pkg = dir, out = exe }) { return 1 }
+	if stale && !tooling.formula_build_exe({ pkg = dir, out = exe }) do return 1
 	cmd := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&cmd, exe)
 	collections.append_slice(&cmd, args)
@@ -296,7 +295,7 @@ run_license :: proc(args: []string) -> int {
 // The documentation site: docs/*.md to site/docs, generated by src/tools/docsite (deterministic: -Check verifies it without writing), every internal link and anchor checked.
 run_docs :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Check -NoBuild -ChartUpdate")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	pass := collections.array_make(string, 0, context.temp_allocator)
 	if tooling.flag_has(f, "-Check") { collections.append(&pass, "-check") }
 	if tooling.flag_has(f, "-ChartUpdate") { collections.append(&pass, "-chart-update") }
@@ -322,12 +321,12 @@ literal_at :: proc(s: string, at: int) -> (text: string, after: int, ok: bool) {
 
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t') { i += 1 }
 
-	if i >= len(s) || s[i] != '"' { return "", at, false }
+	if i >= len(s) || s[i] != '"' do return "", at, false
 	j := i + 1
 
 	for j < len(s) && s[j] != '"' { j += 1 }
 
-	if j >= len(s) { return "", at, false }
+	if j >= len(s) do return "", at, false
 	return s[i + 1:j], j + 1, true
 }
 
@@ -341,10 +340,10 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 
 	for {
 		i := strings.index_string(line[from:], "tr(")
-		if i < 0 { return }
+		if i < 0 do return
 		at  := from + i
 		from = at + len("tr(")
-		if at > 0 && ident_char(line[at - 1]) { continue }
+		if at > 0 && ident_char(line[at - 1]) do continue
 		a, after, has_first := literal_at(line, from)
 		if has_first {
 			if after < len(line) && line[after] == ',' {
@@ -369,19 +368,19 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 
 // A user interface call with a literal text in a line that has no tr: its text.
 i18n_missing :: proc(line: string) -> (text: string, found: bool) {
-	if strings.contains(line, "tr(") { return "", false }
+	if strings.contains(line, "tr(") do return "", false
 	from := 0
 
 	for {
 		i := strings.index_string(line[from:], "ui.")
-		if i < 0 { return "", false }
+		if i < 0 do return "", false
 		at  := from + i + len("ui.")
 		from = at
 		end := at
 
 		for end < len(line) && ident_char(line[end]) { end += 1 }
 
-		if end >= len(line) || line[end] != '(' { continue }
+		if end >= len(line) || line[end] != '(' do continue
 
 		for name in I18N_UI_CALLS {
 			if strings.has_prefix(line[at:end], name) {
@@ -394,7 +393,7 @@ i18n_missing :: proc(line: string) -> (text: string, found: bool) {
 @(private)
 formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		if e.type == .Directory { if e.name != "i18n" { formula_sources(e.fullpath, into) }; continue }
@@ -405,7 +404,7 @@ formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
 // The texts the code passes to the i18n package; -Missing: the interface's strings that do not go through it yet; -Json: { text, context, file, line }.
 run_i18n :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Missing -Json=")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	files := collections.array_make(string, 0, context.temp_allocator)
 	formula_sources("src", &files)
 	slice.sort(collections.to_slice(&files))
@@ -413,8 +412,7 @@ run_i18n :: proc(args: []string) -> int {
 	missing := 0
 
 	for file in collections.to_slice(&files) {
-		data, err := os.read_entire_file(file, context.temp_allocator)
-		if err != .None { continue }
+		data := os.read_entire_file(file, context.temp_allocator) or_continue
 
 		for line, i in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			if tooling.flag_has(f, "-Missing") {
@@ -459,7 +457,7 @@ PORTABILITY_DEFINES := []string {"FONT_NATIVE_LINK=false", "A11Y_NATIVE_LINK=fal
 @(private)
 packages_under :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	has := false
 
 	for e in entries {
@@ -474,7 +472,7 @@ packages_under :: proc(dir: string, into: ^collections.Array(string)) {
 // Every Formula package of Wren and of the toolkit checked for another target (formula check): a table of what passes, with the errors in a package's own files. -Expect file: a package it lists that does not pass fails.
 run_portability :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Target= -Only= -Csv= -Expect=")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	check_target := toolbox.formula_target(tooling.flag(f, "-Target", PORTABILITY_TARGET))
 	packages     := collections.array_make(string, 0, context.temp_allocator)
 	packages_under("src", &packages)
@@ -496,12 +494,12 @@ run_portability :: proc(args: []string) -> int {
 	passed, count, failed := 0, 0, 0
 
 	for p in collections.to_slice(&packages) {
-		if len(only) > 0 && !slice.contains(only, p) { continue }
+		if len(only) > 0 && !slice.contains(only, p) do continue
 		text, code := tooling.formula_check_capture(p, check_target, PORTABILITY_DEFINES)
 		own, total := 0, 0
 
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
-			if !strings.contains(line, ": error:") { continue }
+			if !strings.contains(line, ": error:") do continue
 			total     += 1
 			normal, _ := strings.replace_all(line, "\\", "/", context.temp_allocator)
 			if fm := strings.index_string(normal, ".fm:"); fm > 0 {
@@ -543,22 +541,22 @@ run_engine :: proc(args: []string) -> int {
 @(private)
 engine_rx_diff :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Seed= -Fuzz= -NoC")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	_ = os.make_directory_all(RXDIFF_DIR)
 
 	for file in RXDIFF_FILES {
 		to := fmt.temp("{}/{}", RXDIFF_DIR, file)
-		if os.exists(to) { continue }
+		if os.exists(to) do continue
 		if os.copy_file(fmt.temp("{}/{}", RXDIFF_QJS, file), to) != .None { _ = os.write_standard_error("QuickJS 0.17 sources not found: run src/tools/buildjs first\n"); return 1 }
 	}
 
 	if tooling.run({ command = { "zig", "cc", "-shared", "-O2", "-o", "creflib.dll", "shim.c", "libregexp.c", "libunicode.c", "-D_CRT_SECURE_NO_WARNINGS" }, dir = RXDIFF_DIR }) != 0 { _ = os.write_standard_error("the C reference library did not build\n"); return 1 }
 	exe        := fmt.temp("{}/rxdiff{}", RXDIFF_DIR, tooling.EXE_SUFFIX)
 	extra_libs := target.OS == .Windows ? []string {"build/cref/shim.lib"}: nil
-	if !tooling.formula_build_exe({ pkg = "src/tools/rxdiff", out = exe, release = true, stack_bytes = RXDIFF_STACK_BYTES, extra_libs = extra_libs }) { return 1 }
+	if !tooling.formula_build_exe({ pkg = "src/tools/rxdiff", out = exe, release = true, stack_bytes = RXDIFF_STACK_BYTES, .extra_libs }) { return 1 }
 	full, _ := os.absolute_path(exe, context.temp_allocator)
 	env     := tooling.flag_has(f, "-NoC") ? []string {"RXDIFF_NO_C=1"}: nil
-	return tooling.run({command = {full, tooling.flag(f, "-Seed", fmt.temp("{}", RXDIFF_SEED)), tooling.flag(f, "-Fuzz", fmt.temp("{}", RXDIFF_FUZZ))}, dir = RXDIFF_DIR, env = env})
+	return tooling.run({command = {full, tooling.flag(f, "-Seed", fmt.temp("{}", RXDIFF_SEED)), tooling.flag(f, "-Fuzz", fmt.temp("{}", RXDIFF_FUZZ))}, dir = RXDIFF_DIR, .env})
 }
 
 ////////////////////////////////
@@ -570,6 +568,6 @@ COMMAND_LIMIT :: 30 * time.Minute
 run_desktop :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error("wrentool desktop <program> [arguments]\n"); return EXIT_USAGE }
 	code: int
-	if tooling.on_own_desktop(&code, "build/tmp") { return code }
+	if tooling.on_own_desktop(&code, "build/tmp") do return code
 	return tooling.run({command = args}, COMMAND_LIMIT)
 }

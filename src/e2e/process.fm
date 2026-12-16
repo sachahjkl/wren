@@ -15,7 +15,6 @@
 // Any other program (a Wren with no channel, wren.com, what the test built) is a `program`: its outputs, its exit code. `run` starts one and
 // waits for its end.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -96,7 +95,7 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 	prefs := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
 	collections.append_slice(&prefs, o.prefs)
-	l, err := api.launch({exe = exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, start = o.start}, context.allocator)
+	l, err := api.launch({.exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, start = o.start}, context.allocator)
 	p.wren  = l
 	if err != "" { stop_test(t, (strings.concatenate([]string { "the program could not start: ", err }, context.temp_allocator) or_else ""), loc) }
 	return p
@@ -104,7 +103,7 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 
 // The Wren is told to close, with this exit code, and has ended: the process's exit code. (A test that ends without this: the same, at its end.)
 quit :: proc(p: ^Wren_Process, exit_code: int = 0, loc := #caller_location) -> int {
-	if p.ended { return p.code }
+	if p.ended do return p.code
 	p.s.on_failure  = nil
 	code, forced   := api.finish(p.s, &p.wren, true, exit_code, PROCESS_WAIT_MS)
 	p.ended, p.code = true, code
@@ -210,7 +209,7 @@ wait_for :: proc(t: ^testing.T, data: $D, ready: proc(data: D) -> bool, what: st
 // A file or a folder exists (`text` too: it holds that text).
 wait_file :: proc(t: ^testing.T, path: string, text: string = "", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
 	wait_for(t, [2]string { path, text }, proc(d: [2]string) -> bool {
-			if !os.exists(d[0]) { return false }
+			if !os.exists(d[0]) do return false
 			return d[1] == "" || strings.contains(read_text(d[0]), d[1])
 		}, fmt.temp("{} {}", path, text), deadline, loc)
 }

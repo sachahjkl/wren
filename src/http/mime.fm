@@ -1,11 +1,9 @@
 #module http
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Mime_Param :: struct { name, value: string }
 
@@ -28,7 +26,7 @@ mime_destroy :: proc(m: ^Mime) {
 }
 
 mime_clone :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
-	c       := Mime {type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else ""), allocator = allocator}
+	c       := Mime {type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else ""), .allocator}
 	c.params = collections.array_make(Mime_Param, m.params.count, allocator)
 
 	for p in collections.to_slice(&m.params) { collections.append(&c.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }
@@ -41,7 +39,7 @@ mime_essence :: proc(m: Mime, allocator: Allocator = context.temp_allocator) -> 
 }
 
 mime_param :: proc(m: Mime, name: string) -> (string, bool) {
-	for p in collections.to_slice(&m.params) { if p.name == name { return p.value, true } }
+	for p in collections.to_slice(&m.params) { if p.name == name do return p.value, true }
 
 	return "", false
 }
@@ -53,16 +51,16 @@ is_quoted_string_token_char :: proc(c: u8) -> bool { return c == 0x09 || (c >= 0
 parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (m: Mime, ok: bool) {
 	s     := trim_http_whitespace(input)
 	slash := strings.index_byte(s, '/')
-	if slash <= 0 { return {}, false }
+	if slash <= 0 do return {}, false
 	typ := s[:slash]
-	if !is_token(typ) { return {}, false }
+	if !is_token(typ) do return {}, false
 	rest       := s[slash + 1:]
 	semi       := strings.index_byte(rest, ';')
 	sub        := rest
 	params_src := ""
 	if semi >= 0 { sub, params_src = rest[:semi], rest[semi + 1:] }
 	sub = strings.trim_right(sub, "\t\n\r ")
-	if sub == "" || !is_token(sub) { return {}, false }
+	if sub == "" || !is_token(sub) do return {}, false
 
 	m.allocator = allocator
 	m.params    = collections.array_make(Mime_Param, 0, allocator)
@@ -74,10 +72,10 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 	for len(p) > 0 {
 		// skip ws
 		p = strings.trim_left(p, "\t\n\r ")
-		if p == "" { break }
+		if p == "" do break
 		// name: up to ';' or '='
 		end := strings.index_any(p, ";=")
-		if end < 0 { break } // a name with nothing after it
+		if end < 0 do break // a name with nothing after it
 		name := p[:end]
 		if p[end] == ';' { p = p[end + 1:]; continue }
 		p = p[end + 1:] // after '='
@@ -103,20 +101,20 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 			j := strings.index_byte(p, ';')
 			if j >= 0 { value, p = p[:j], p[j + 1:] } else { value, p = p, "" }
 			value = strings.trim_right(value, "\t\n\r ")
-			if value == "" { continue }
+			if value == "" do continue
 		}
 		lname := base.ascii_lower(name)
-		if lname == "" || !is_token(lname) { continue }
+		if lname == "" || !is_token(lname) do continue
 		valid := true
 
 		for c in transmute([]u8) value { if !is_quoted_string_token_char(c) { valid = false; break } }
 
-		if !valid { continue }
+		if !valid do continue
 		dup := false
 
 		for e in collections.to_slice(&m.params) { if e.name == lname { dup = true; break } }
 
-		if dup { continue }
+		if dup do continue
 		collections.append(&m.params, Mime_Param {(strings.clone(lname, allocator) or_else ""), (strings.clone(value, allocator) or_else "")})
 	}
 
@@ -133,7 +131,7 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 		// each header value may itself be a comma separated list
 		for part in (strings.split(raw, ",", context.temp_allocator) or_else nil) {
 			cand, good := parse_mime(part, context.temp_allocator)
-			if !good || (cand.type == "*" && cand.subtype == "*") { continue }
+			if !good || (cand.type == "*" && cand.subtype == "*") do continue
 			if ok { mime_destroy(&m) }
 			m        = clone_mime(cand, allocator)
 			ok       = true
@@ -156,7 +154,7 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 
 @(private)
 clone_mime :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
-	r       := Mime {allocator = allocator, type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else "")}
+	r       := Mime {.allocator, type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else "")}
 	r.params = collections.array_make(Mime_Param, 0, allocator)
 
 	for p in collections.to_slice(&m.params) { collections.append(&r.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }

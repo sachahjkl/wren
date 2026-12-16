@@ -26,11 +26,11 @@ time :: #import "std:temporal"
 // until the platform layer reports extra buttons and app-command keys. Keyboard Alt+Left / Alt+Right still go back and
 // forward (the shell's own key handling), as on every system.
 
-app_commands_init :: proc(app: ^App) {}
+app_commands_init :: proc(_: ^App) {}
 
-app_commands_attach :: proc(app: ^App, w: ^platform.Window) {}
+app_commands_attach :: proc(_: ^App, _: ^platform.Window) {}
 
-app_commands_destroy :: proc(app: ^App) {}
+app_commands_destroy :: proc(_: ^App) {}
 
 // ======== appearance_other section ========
 // Off Windows the desktop's look comes from the toolkit's neutral light/dark preference (the XDG Settings portal, else
@@ -52,7 +52,7 @@ read_os_appearance :: proc() -> style.Os_Appearance {
 	return a
 }
 
-appearance_watch_start :: proc(app: ^App) {
+appearance_watch_start :: proc(_: ^App) {
 	#if target.OS == .Linux {
 		// the callback runs on the UI thread's bus pump (the toolkit folds the portal socket into the window loop), so
 		// it posts the restyle the same way the Windows watch thread does.
@@ -60,7 +60,7 @@ appearance_watch_start :: proc(app: ^App) {
 	}
 }
 
-appearance_watch_stop :: proc(app: ^App) {}
+appearance_watch_stop :: proc(_: ^App) {}
 
 // ======== console_launcher_other section ========
 // No console launcher off Windows: a terminal runs the executable itself.
@@ -94,18 +94,18 @@ process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 	#if target.OS == .Linux {
 		stat_path := fmt.temp("/proc/{}/stat", pid)
 		data, err := os.read_entire_file(stat_path, context.temp_allocator)
-		if err != .None { return 0, false } // no such process
+		if err != .None do return 0, false // no such process
 		alive  = true
 		s     := string(data)
 		close := strings.last_index_byte(s, ')') // the comm field may hold spaces inside parentheses
-		if close < 0 { return 0, true }
+		if close < 0 do return 0, true
 		fields := (strings.fields(strings.trim_left_space(s[close + 1:]), context.temp_allocator) or_else nil)
 		// after the comm, field 22 (1-based) is starttime in ticks since boot: index 19 here (state is index 0)
-		if len(fields) <= 19 { return 0, true }
+		if len(fields) <= 19 do return 0, true
 		start_ticks, ok := strconv.parse_i64(fields[19])
-		if !ok { return 0, true }
+		if !ok do return 0, true
 		boot_unix_ns, bok := boot_time_unix_ns()
-		if !bok { return 0, true }
+		if !bok do return 0, true
 		start_unix_ns := boot_unix_ns + start_ticks * NS_PER_S / CLK_TCK
 		created        = u64(start_unix_ns / 100 + FILETIME_UNIX_EPOCH_100NS)
 		return created, true
@@ -123,13 +123,12 @@ process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 @(private = "file")
 boot_time_unix_ns :: proc() -> (i64, bool) {
 	data, err := os.read_entire_file("/proc/stat", context.temp_allocator)
-	if err != .None { return 0, false }
+	if err != .None do return 0, false
 	rest := string(data)
 
 	for line in strings.lines_iterator(&rest) {
-		if !strings.has_prefix(line, BTIME_KEY) { continue }
-		s, ok := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):]))
-		if !ok { return 0, false }
+		if !strings.has_prefix(line, BTIME_KEY) do continue
+		s := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):])) or_return
 		return s * NS_PER_S, true
 	}
 
@@ -143,13 +142,13 @@ boot_time_unix_ns :: proc() -> (i64, bool) {
 // a day as "21 Sep 2026", a month as "Sep 2026", a time as "14:30" (24-hour, seconds only when the value has them).
 // The value being edited stays the HTML form (yyyy-mm-dd, hh:mm, ...); this is only the resting display.
 
-@(private = "file") MONTHS_ABBR := [12]string {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+@(private = "file") MONTHS_ABBR := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 @(private = "file")
 num :: proc(s: string) -> (int, bool) {
-	if len(s) == 0 { return 0, false }
+	if len(s) == 0 do return 0, false
 
-	for c in transmute([]u8) s { if c < '0' || c > '9' { return 0, false } }
+	for c in transmute([]u8) s { if c < '0' || c > '9' do return 0, false }
 
 	return strconv.parse_int(s, 10)
 }
@@ -158,7 +157,7 @@ num :: proc(s: string) -> (int, bool) {
 // shows it as it is). Temp allocator.
 date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 	v := strings.trim_space(value)
-	if v == "" { return "" }
+	if v == "" do return ""
 	#partial switch t {
 	case .Date:
 		if d, ok := format_date(v, true); ok { return d }
@@ -168,7 +167,7 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 		if tm, ok := format_time(v); ok { return tm }
 	case .Datetime_Local:
 		i := strings.index_any(v, "T ")
-		if i < 0 { return "" }
+		if i < 0 do return ""
 		d, ok1  := format_date(v[:i], true)
 		tm, ok2 := format_time(v[i + 1:])
 		if ok1 && ok2 { return (strings.concatenate([]string { d, " ", tm }, context.temp_allocator) or_else "") }
@@ -180,10 +179,10 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 @(private = "file")
 format_date :: proc(s: string, with_day: bool) -> (string, bool) {
 	parts := (strings.split(s, "-", context.temp_allocator) or_else nil)
-	if len(parts) != (with_day ?3: 2) { return "", false }
+	if len(parts) != (with_day ?3: 2) do return "", false
 	y, ok1 := num(parts[0])
 	m, ok2 := num(parts[1])
-	if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 { return "", false } // same range Windows accepts (SYSTEMTIME)
+	if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 do return "", false // same range Windows accepts (SYSTEMTIME)
 	month := MONTHS_ABBR[m - 1]
 	if !with_day {
 		b := strings.builder_make(0, context.temp_allocator)
@@ -191,7 +190,7 @@ format_date :: proc(s: string, with_day: bool) -> (string, bool) {
 		return strings.to_string(&b), true
 	}
 	d, ok3 := num(parts[2])
-	if !ok3 || d < 1 || d > 31 { return "", false }
+	if !ok3 || d < 1 || d > 31 do return "", false
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_i64(&b, i64(i64(d))); strings.builder_write_byte(&b, ' ')
 	strings.builder_write_string(&b, month); strings.builder_write_byte(&b, ' '); strings.builder_write_i64(&b, i64(i64(y)))
@@ -202,10 +201,10 @@ format_date :: proc(s: string, with_day: bool) -> (string, bool) {
 @(private = "file")
 format_time :: proc(s: string) -> (string, bool) {
 	hm := (strings.split(s, ":", context.temp_allocator) or_else nil)
-	if len(hm) < 2 || len(hm) > 3 { return "", false }
+	if len(hm) < 2 || len(hm) > 3 do return "", false
 	h, ok1 := num(hm[0])
 	m, ok2 := num(hm[1])
-	if !ok1 || !ok2 || h > 23 || m > 59 { return "", false }
+	if !ok1 || !ok2 || h > 23 || m > 59 do return "", false
 	b := strings.builder_make(0, context.temp_allocator)
 	write2 :: proc(b: ^strings.Builder, n: int) { if n < 10 { strings.builder_write_byte(b, '0') }; strings.builder_write_i64(b, i64(i64(n))) }
 	write2(&b, h); strings.builder_write_byte(&b, ':'); write2(&b, m)
@@ -213,7 +212,7 @@ format_time :: proc(s: string) -> (string, bool) {
 		sec := hm[2]
 		if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
 		sv, ok3 := num(sec)
-		if !ok3 || sv > 59 { return "", false }
+		if !ok3 || sv > 59 do return "", false
 		strings.builder_write_byte(&b, ':'); write2(&b, sv)
 	}
 	return strings.to_string(&b), true
@@ -271,7 +270,7 @@ desktop_icons :: proc() -> []desktop.Icon {
 // the media package growing these demuxers) is a later chantier.
 
 @(private)
-mci :: proc(cmd: string) -> (result: string, ok: bool) { return "", false }
+mci :: proc(_: string) -> (result: string, ok: bool) { return "", false }
 
 // ======== download_move_other section ========
 // Moving a finished download's temporary file to its destination (download.odin's download_finish), on the blocking
@@ -280,7 +279,7 @@ mci :: proc(cmd: string) -> (result: string, ok: bool) { return "", false }
 // whole file followed by removing the temporary one — the counterpart of Windows' MOVEFILE_COPY_ALLOWED.
 
 download_move :: proc(from, to: string) -> (ok: bool, why: string) {
-	if base.file_replace(from, to, true) { return true, "" }
+	if base.file_replace(from, to, true) do return true, ""
 	// a different filesystem (or a destination directory a rename cannot reach): copy the bytes, then drop the source.
 	data, rok := base.file_read_all(from)
 	if !rok { return false, "cannot read the downloaded file" }
@@ -297,11 +296,11 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 //   * the caret blink and double-click intervals use the usual desktop defaults (530 ms, 500 ms), which a user can
 //     still override through the forms.caret_blink_ms / forms.double_click_ms preferences.
 
-system_mime_of_path :: proc(path: string) -> string { return "" }
+system_mime_of_path :: proc(_: string) -> string { return "" }
 
 shell_open_color_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle) { forms_color_popover_open(app, p, input) }
 
-system_pick_color :: proc(owner: ^platform.Window, initial: u32) -> (result: u32, ok: bool) { return 0, false }
+system_pick_color :: proc(_: ^platform.Window, _: u32) -> (result: u32, ok: bool) { return 0, false }
 
 system_caret_blink_ms :: proc() -> int { return 530 }
 
@@ -321,12 +320,12 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 	case strings.has_prefix(s, "/"): // /abs/path
 	case s == "~" || strings.has_prefix(s, "~/"):
 		home := user_home()
-		if home == "" { return "", false }
+		if home == "" do return "", false
 		s = (strings.concatenate([]string {home, "/", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
 		return "", false
 	}
-	if strings.contains_rune(s, 0) { return "", false } // a NUL cannot be in a POSIX path
+	if strings.contains_rune(s, 0) do return "", false // a NUL cannot be in a POSIX path
 	directory := strings.has_suffix(s, "/")
 	return fetch.file_url_from_path(s, directory, allocator), true
 }
@@ -336,14 +335,14 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 // scheme (`https:`, `about:`) is left alone; a bare path is resolved against the working directory.
 command_line_address :: proc(arg: string) -> string {
 	s := strings.trim_space(arg)
-	if s == "" { return s }
+	if s == "" do return s
 	// a scheme like `https:` or `about:` is an address; a Windows-style drive is not meaningful here, so `:` alone does
 	// not disqualify a POSIX path (a file may contain a colon), but a real scheme prefix before any slash does.
 	if i := strings.index_byte(s, ':'); i > 0 {
 		slash := strings.index_byte(s, '/')
-		if slash < 0 || slash > i { return s } // scheme: ... (no '/' before the ':')
+		if slash < 0 || slash > i do return s // scheme: ... (no '/' before the ':')
 	}
-	if !os.exists(s) { return s }
+	if !os.exists(s) do return s
 	full := s
 	if !strings.has_prefix(s, "/") {
 		cwd, _ := os.working_directory(context.temp_allocator)
@@ -356,15 +355,15 @@ command_line_address :: proc(arg: string) -> string {
 @(private = "file")
 user_home :: proc() -> string {
 	h := os.get_env("HOME", context.temp_allocator)
-	if h == "" { return "" }
+	if h == "" do return ""
 	return strings.trim_right(h, "/")
 }
 
-drop_files_platform_init :: proc(app: ^App) {}
+drop_files_platform_init :: proc(_: ^App) {}
 
-drop_files_platform_destroy :: proc(app: ^App) {}
+drop_files_platform_destroy :: proc(_: ^App) {}
 
-drop_files_platform_apply :: proc(app: ^App) {}
+drop_files_platform_apply :: proc(_: ^App) {}
 
 // ======== memcheck_report_other section ========
 // The heap and virtual-memory diagnostics of the memory-check driver (memcheck.odin's `vmmap` step) walk the Windows
@@ -388,7 +387,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 // the Vulkan driver manages its own pools, and glibc's malloc returns free
 // arenas to the system on its own (malloc_trim is glibc-specific and best left to the allocator). So this is a no-op.
 
-memory_trim_native :: proc(app: ^App) {}
+memory_trim_native :: proc(_: ^App) {}
 
 // ======== pacing_timer_other section ========
 // The timing of timed frames off Windows (pacing_timer_windows.odin uses a high-resolution waitable timer). There is no
@@ -399,16 +398,16 @@ memory_trim_native :: proc(app: ^App) {}
 
 pacer_timer_create :: proc() -> rawptr { return rawptr(uintptr(1)) } // a non-nil token: the pacer only checks "!= nil"
 
-pacer_timer_destroy :: proc(timer: rawptr) {}
+pacer_timer_destroy :: proc(_: rawptr) {}
 
-pacer_timer_arm :: proc(timer: rawptr, wait_ns: i64) -> bool { return true }
+pacer_timer_arm :: proc(_: rawptr, _: i64) -> bool { return true }
 
-pacer_timer_wait :: proc(w: ^platform.Window, timer: rawptr, wait_ns: i64) {
+pacer_timer_wait :: proc(_: ^platform.Window, _: rawptr, wait_ns: i64) {
 	if wait_ns > 0 { threads.sleep(time.Duration(wait_ns)) }
 }
 
 // (a sleep is not woken: the loop's tasks wait for its end)
-pacer_timer_fire :: proc(timer: rawptr) {}
+pacer_timer_fire :: proc(_: rawptr) {}
 
 // ======== prof_other section ========
 // The other systems' half of the frame measurement (prof.odin): the clock is core:time's tick, in nanoseconds. The
@@ -443,7 +442,7 @@ qpc_frequency :: proc "contextless" () -> f64 { return 1e9 }
 // restore un-maximizes, the handle is 0 (no UI Automation on Linux), and the capture show / raise / minimize map to the
 // neutral window ops. Positioning and z-order of real windows under a window manager are a later chantier.
 
-window_native_simulate_dpi :: proc(w: ^platform.Window, dpi: int) {} // only an offscreen window simulates DPI off Windows
+window_native_simulate_dpi :: proc(_: ^platform.Window, _: int) {} // only an offscreen window simulates DPI off Windows
 
 window_native_set_bounds :: proc(w: ^platform.Window, left, top, cw, ch: int, size, move: bool) {
 	if move { platform.move_window(w, left, top) } // a no-op on Wayland (the compositor places windows)
@@ -454,7 +453,7 @@ window_native_restore :: proc(w: ^platform.Window) {
 	if platform.is_maximized(w) { platform.toggle_maximize(w) }
 }
 
-window_native_handle :: proc(w: ^platform.Window) -> u64 { return 0 }
+window_native_handle :: proc(_: ^platform.Window) -> u64 { return 0 }
 
 window_native_raise_top :: proc(w: ^platform.Window) { platform.raise_window(w) }
 
@@ -502,16 +501,16 @@ shell_user_input_pending :: proc() -> bool { return false }
 
 Native_Hooks :: struct {}
 
-native_hide_all :: proc(app: ^App) {}
+native_hide_all :: proc(_: ^App) {}
 
-native_size_now :: proc(w: ^platform.Window) {}
+native_size_now :: proc(_: ^platform.Window) {}
 
-native_raise :: proc(w: ^platform.Window, placed: bool) {}
+native_raise :: proc(_: ^platform.Window, _: bool) {}
 
 // ======== start_error_other section ========
 start_error_has_stderr :: proc() -> bool { return true }
 
-start_error_box :: proc(title, why: string) {}
+start_error_box :: proc(_, _: string) {}
 
 // ======== tab_drag_other section ========
 // The window-manager queries of tab tear-off off Windows (tab_drag_windows.odin has the Windows ones), for the Carry path:
@@ -526,7 +525,7 @@ start_error_box :: proc(title, why: string) {}
 
 pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 { return fallback }
 
-keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) { return x, y }
+keep_on_screen :: proc(x, y: int, _: ^Browser_Window) -> (int, int) { return x, y }
 
 windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 	out := (memory.make_slice(^Browser_Window, app.windows.count, context.temp_allocator) or_else nil)
@@ -539,7 +538,7 @@ windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 // publishes a program the updater can put in place, so Wren has no updater here (the settings show no Updates line).
 UPDATES_SELF :: false
 
-updates_start :: proc(app: ^App) {}
+updates_start :: proc(_: ^App) {}
 
 // ======== warp_preload_other section ========
 preload_test_warp_dll :: proc() {}

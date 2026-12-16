@@ -7,7 +7,6 @@
 // Widening and narrowing are plain loops: LLVM makes vector code of them when the target has SIMD.
 
 #import "base:intrinsics"
-#import "std:simd"
 
 @(private = "file") V8 :: #simd[16]u8
 @(private = "file") V16 :: #simd[8]u16
@@ -25,7 +24,7 @@ ascii_prefix :: proc "contextless" (b: []u8) -> int {
 	i := 0
 
 	for; i + 16 <= n; i += 16 {
-		if intrinsics.simd_reduce_or(load8(p[i:])) >= 0x80 { break }
+		if intrinsics.simd_reduce_or(load8(p[i:])) >= 0x80 do break
 	}
 
 	for i < n && p[i] < 0x80 { i += 1 }

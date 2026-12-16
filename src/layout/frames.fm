@@ -7,7 +7,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Writing modes (CSS Writing Modes 4). The layout code knows one geometry: x is the inline axis, y the block axis. A box in
 // a vertical writing mode is laid out in that geometry too, in the logical coordinates of its "frame", and turned into
@@ -85,16 +84,16 @@ frames_destroy :: proc(l: ^Layout) {
 frame_parent :: #force_inline proc(l: ^Layout, b: ^Box) -> i32 {
 	// (an absolutely positioned box is always one of l.boxes: the box models predicted on the layout threads are not)
 	p := .Abs in b.flags ?l.cold.data[box_at(l, b)].cb: b.parent
-	if p == NONE { return NONE }
+	if p == NONE do return NONE
 	pb := &l.boxes.data[p]
-	if pb.kind == .Inline && pb.ifc_root != NONE { return pb.ifc_root }
+	if pb.kind == .Inline && pb.ifc_root != NONE do return pb.ifc_root
 	return p
 }
 
 // The writing mode of the frame of box `bi`.
 @(private)
 frame_of :: proc(l: ^Layout, bi: i32) -> style.Writing_Mode {
-	if .Anchored in l.boxes.data[bi].fx { return .Horizontal_Tb }
+	if .Anchored in l.boxes.data[bi].fx do return .Horizontal_Tb
 	p := frame_parent(l, &l.boxes.data[bi])
 	return p == NONE ? .Horizontal_Tb: l.boxes.data[p].wm
 }
@@ -108,7 +107,7 @@ frame_orthogonal :: proc(l: ^Layout, bi: i32) -> bool {
 // The element's style with physical properties under the names of what they are for frame `wm`.
 @(private)
 transposed :: proc(c: ^Ctx, cs: ^style.Computed, wm: style.Writing_Mode) -> ^style.Computed {
-	if !is_vert(wm) { return cs }
+	if !is_vert(wm) do return cs
 	key := Frame_Cs_Key {cs, wm}
 	if s, ok := collections.get(&c.frame_cs, key); ok { return s }
 	s := (proc(_alloc: Allocator, _val: style.Computed) -> ^style.Computed { _p := (memory.new(style.Computed, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.temp_allocator, cs^)
@@ -172,14 +171,14 @@ frames_to_logical :: proc(c: ^Ctx) -> (vertical: bool) {
 
 	for &s in collections.to_slice(&l.frame_saved) {
 		b := &l.boxes.data[s.box]
-		if .Dead in b.flags { continue }
+		if .Dead in b.flags do continue
 		b.pos, b.size, b.margin, b.border, b.padding = s.pos, s.size, s.margin, s.border, s.padding
 		l.cold.data[s.box].marker_pos = s.marker_pos
 	}
 
 	for &s in collections.to_slice(&l.frame_ifcs) {
 		b := &l.boxes.data[s.box]
-		if .Dead in b.flags || b.lines[1] <= b.lines[0] { continue }
+		if .Dead in b.flags || b.lines[1] <= b.lines[0] do continue
 		li := s.lines[0]
 		fi := s.frags[0]
 
@@ -212,7 +211,7 @@ frames_to_logical :: proc(c: ^Ctx) -> (vertical: bool) {
 	// (a parent has a lower index than its children, a partial rebuild's boxes too: the frame of a box is known when it is reached)
 	for i in 1..<i32(l.boxes.count) {
 		b := &l.boxes.data[i]
-		if .Dead in b.flags { continue }
+		if .Dead in b.flags do continue
 		b.fx -= {.Anchored}
 		if .Abs in b.flags && b.cs != nil && style.anchored_style(b.cs) { b.fx += { .Anchored } }
 		f := frame_of(l, i)
@@ -239,7 +238,7 @@ frames_to_logical :: proc(c: ^Ctx) -> (vertical: bool) {
 // (CSS Writing Modes 4 §7.3).
 @(private)
 frame_fallback_inline :: proc(c: ^Ctx, pf: style.Writing_Mode) -> f32 {
-	if !c.vp_logical { return is_vert(pf) ?c.vp.x: c.vp.y }
+	if !c.vp_logical do return is_vert(pf) ?c.vp.x: c.vp.y
 	return is_vert(pf) == is_vert(c.l.boxes.data[0].wm) ?c.vp.y: c.vp.x
 }
 
@@ -364,7 +363,7 @@ frame_point_between :: proc(c: ^Ctx, from, ref: i32, p: Vec2) -> (Vec2, bool) {
 	q   := p
 
 	for steps := 0; steps < OFFSET_WALK_MAX_STEPS && cur != NONE; steps += 1 {
-		if cur == ref { return q, true }
+		if cur == ref do return q, true
 		b := &c.l.boxes.data[cur]
 		if .Multicol in b.fx { q = multicol_flow_to_visual(c.l, cur, q) }
 		if b.kind != .Inline {
@@ -449,7 +448,7 @@ frames_to_physical :: proc(c: ^Ctx) {
 	waiting := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 
 	for x in order {
-		if x == 0 { continue }
+		if x == 0 do continue
 		b := &l.boxes.data[x]
 		if .Anchored in b.fx || (b.parent != NONE && waiting[b.parent]) {
 			waiting[x] = true
@@ -472,7 +471,7 @@ frames_anchored_to_physical :: proc(c: ^Ctx, q: i32) {
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
-		if .Anchored in l.boxes.data[x].fx { continue }
+		if .Anchored in l.boxes.data[x].fx do continue
 		frame_box_to_physical(c, x)
 		n := stack.count
 
@@ -490,7 +489,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 		if .Anchored not_in b.fx && c.phys_cs != nil && int(x) < len(c.phys_cs) && c.phys_cs[x] != nil { b.cs = c.phys_cs[x] }
 		f   := frame_of(l, x)
 		own := b.wm
-		if !is_vert(f) && !is_vert(own) { return }
+		if !is_vert(f) && !is_vert(own) do return
 		if is_vert(f) || .List_Item in b.flags {
 			collections.append(&l.frame_saved, Frame_Saved {x, b.pos, b.size, b.margin, b.border, b.padding, l.cold.data[x].marker_pos})
 		}
@@ -509,7 +508,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 			case .Sideways_Lr: b.pos = {log_pos.y, ref_h - (log_pos.x + log_size.x)}
 			}
 		}
-		if !is_vert(own) { return }
+		if !is_vert(own) do return
 		// the marker's (start, baseline): the baseline as x, the start as y
 		if k := &l.cold.data[x]; .List_Item in b.flags && k.marker_w != 0 { k.marker_pos = logical_to_physical_point(k.marker_pos, b.size.x, b.size.y, own) }
 		if .Ifc in b.flags && b.lines[1] > b.lines[0] {
@@ -616,8 +615,7 @@ vertical_text_width :: proc(c: ^Ctx, fi: i32, cs: ^style.Computed, s: string) ->
 
 	// (font_vmode is Central only for vertical-rl and vertical-lr with mixed or upright text)
 	for {
-		run, ok := next_vertical_run(s, pos, cs.text_orientation)
-		if !ok { break }
+		run   := next_vertical_run(s, pos, cs.text_orientation) or_break
 		piece := s[run.start:run.end]
 		if run.upright {
 			r, _ := utf8.decode_rune_in_string(piece)
@@ -636,14 +634,13 @@ vertical_text_width :: proc(c: ^Ctx, fi: i32, cs: ^style.Computed, s: string) ->
 vertical_item_length :: proc(l: ^Layout, it: ^Display_Item, fi: ^Font_Info, s: string, api: Text_Api) -> f32 {
 	orient := it.cs.text_orientation
 	if it.cs.writing_mode == .Sideways_Rl || it.cs.writing_mode == .Sideways_Lr { orient = .Sideways }
-	if it.cs.text_combine_upright == .All { return s == it.text ?fi.size: 0 }
+	if it.cs.text_combine_upright == .All do return s == it.text ?fi.size: 0
 	ls := it.cs.letter_spacing * l.scale
 	w: f32
 	pos := 0
 
 	for {
-		run, ok := next_vertical_run(s, pos, orient)
-		if !ok { break }
+		run   := next_vertical_run(s, pos, orient) or_break
 		piece := s[run.start:run.end]
 		if run.upright {
 			r, _ := utf8.decode_rune_in_string(piece)
@@ -662,7 +659,7 @@ Vertical_Run :: struct { upright: bool, start, end: int }
 
 // The next run of `text` from byte `pos`: an upright run is one character cluster, a sideways run as long as it goes.
 next_vertical_run :: proc(text: string, pos: int, orientation: style.Text_Orientation) -> (run: Vertical_Run, ok: bool) {
-	if pos >= len(text) { return {}, false }
+	if pos >= len(text) do return {}, false
 	run.start = pos
 	i        := pos
 	first    := true
@@ -677,7 +674,7 @@ next_vertical_run :: proc(text: string, pos: int, orientation: style.Text_Orient
 			continue
 		}
 		if run.upright {
-			if !vertical_extends_cluster(r) { break }
+			if !vertical_extends_cluster(r) do break
 		} else if up {
 			break
 		}

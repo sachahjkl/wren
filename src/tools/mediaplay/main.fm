@@ -147,7 +147,7 @@ decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_fra
 	_   = os.write_standard_output(fmt.to_string("  fed {} samples, {} frames ({} on the GPU), {} out of order, {:.1f} ms ({:.2f} ms per frame)\n", feed, frames, gpu_frames, reorder_bad, ms, ms / f64(max(frames, 1))))
 }
 
-decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, verbose: bool) {
+decode_audio :: proc(t: media.Track, samples: []media.Sample, _: int, verbose: bool) {
 	sup := media.mf_audio_supported(t.codec)
 	_    = os.write_standard_output(fmt.to_string("audio {}: supported={}\n", int(t.codec), int(sup)))
 	dec := media.mf_audio_create(t)
@@ -205,7 +205,7 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 		case .Audio: if as == nil { as = media.store_create(); s = as }
 		case .Other:
 		}
-		if s == nil { continue }
+		if s == nil do continue
 		media.store_set_config(s, 1, t)
 
 		for smp in collections.to_slice(&src.samples.data[i]) { media.store_append(s, smp) }
@@ -243,7 +243,7 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 			_ = os.write_standard_output(fmt.to_string("  wall {:.2f}  clock {:.3f}  playing={} stalled={} ended={} err={}  shown {}\n", wall, media.time_seconds(media.player_time(p)), playing, stalled, ended, int(err), shown))
 		}
 		_, _, ended, _ := media.player_state(p)
-		if ended || wall > 10 { break }
+		if ended || wall > 10 do break
 		threads.sleep(time.Duration(i64(5 * time.Millisecond) / 1_000_000) * time.Millisecond)
 	}
 

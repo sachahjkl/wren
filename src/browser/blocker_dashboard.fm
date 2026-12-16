@@ -153,7 +153,7 @@ fmt_bytes :: proc(n: int) -> string {
 
 @(private = "file")
 fmt_date :: proc(unix_s: i64) -> string {
-	if unix_s == 0 { return i18n.tr("never") }
+	if unix_s == 0 do return i18n.tr("never")
 	lt := local_time(unix_s * MS_PER_SECOND)
 	return fmt.temp("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", lt.year, lt.month, lt.day, lt.hour, lt.minute)
 }
@@ -163,7 +163,7 @@ fmt_date :: proc(unix_s: i64) -> string {
 
 blocker_page :: proc(app: ^App, t: ^Tab) {
 	em := ui.font_size()
-	if !app.bl.started { return }
+	if !app.bl.started do return
 	b := &app.bl.b
 	// the journal records only while it is on screen
 	b.journal.armed = app.dash.tab == int(Dash_Tab.Journal)
@@ -216,7 +216,7 @@ blocker_page :: proc(app: ^App, t: ^Tab) {
 // Settings
 
 @(private = "file")
-tab_settings :: proc(app: ^App, t: ^Tab) {
+tab_settings :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	b  := &app.bl.b
 	ui.next({width = ui.fill(), height = ui.fill()})
@@ -296,7 +296,7 @@ group_title :: proc(group: string) -> string {
 }
 
 @(private = "file")
-tab_lists :: proc(app: ^App, t: ^Tab) {
+tab_lists :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	b  := &app.bl.b
 	// toolbar
@@ -318,7 +318,7 @@ tab_lists :: proc(app: ^App, t: ^Tab) {
 			section(group_title(group), fmt.temp("lg_{}", group))
 
 			for &l in collections.to_slice(&b.conf.lists) {
-				if l.group != group { continue }
+				if l.group != group do continue
 				ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.0))})
 				if ui.row(.Center) {
 					ui.space(ui.PAGE_MARGIN)
@@ -425,7 +425,7 @@ diagnose :: proc(text: string) {
 }
 
 @(private = "file")
-tab_my_filters :: proc(app: ^App, t: ^Tab) {
+tab_my_filters :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	b  := &app.bl.b
 	if !app.dash.my_loaded {
@@ -491,7 +491,7 @@ dash_apply_filters :: proc(app: ^App) {
 // My rules
 
 @(private = "file")
-tab_my_rules :: proc(app: ^App, t: ^Tab) {
+tab_my_rules :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	b  := &app.bl.b
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * BLOCKER_ROW_H_EM))})
@@ -572,7 +572,7 @@ blocker_rules_saved :: proc() {
 // Whitelist
 
 @(private = "file")
-tab_whitelist :: proc(app: ^App, t: ^Tab) {
+tab_whitelist :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	b  := &app.bl.b
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * BLOCKER_ROW_H_EM))})
@@ -604,7 +604,7 @@ tab_whitelist :: proc(app: ^App, t: ^Tab) {
 
 		for h, i in collections.to_slice(&hosts) {
 			f := (collections.get(&b.conf.sites, h) or_else {})
-			if f == {} { continue }
+			if f == {} do continue
 			any = true
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 			if ui.row(.Center) {
@@ -752,10 +752,10 @@ journal_menu :: proc(app: ^App, t: ^Tab) {
 }
 
 @(private = "file")
-journal_menu_items :: proc(app: ^App, t: ^Tab) {
+journal_menu_items :: proc(app: ^App, _: ^Tab) {
 	b := &app.bl.b
 	e := journal_entry(&app.dash, app.dash.log_menu)
-	if e == nil { return }
+	if e == nil do return
 	host := adblock.url_host(e.url)
 	if ui.menu_item(i18n.tr("Copy the URL"), icon = lucide.COPY).clicked { clip_set(e.url) }
 	if ui.menu_item(i18n.tr("Copy the rule"), disabled = e.rule == "", icon = lucide.COPY).clicked { clip_set(e.rule) }
@@ -805,7 +805,7 @@ stat_line :: proc(label, value, id: string) {
 }
 
 @(private = "file")
-tab_statistics :: proc(app: ^App, t: ^Tab) {
+tab_statistics :: proc(app: ^App, _: ^Tab) {
 	b := &app.bl.b
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###st_scroll") {

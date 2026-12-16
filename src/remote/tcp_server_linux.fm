@@ -16,7 +16,6 @@ thread :: #import "std:threads"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Tcp_Handler :: proc(user: rawptr, conn: u64, data: []byte) // the loop thread; `data` is valid during the call
 Tcp_On_Close :: proc(user: rawptr, conn: u64) // the loop thread: the client has gone
@@ -133,13 +132,13 @@ tcp_start :: proc(loop: ^host.Loop, port, max_clients: int, handler: Tcp_Handler
 	}
 
 	t_srv = {
-		loop        = (^host.Loop)(rawptr(loop)),
-		handler     = handler,
-		on_close    = on_close,
-		user        = user,
-		listener    = s,
-		listener6   = s6,
-		stop_ev     = stop_ev,
+		loop = (^host.Loop)(rawptr(loop)),
+		.handler,
+		.on_close,
+		.user,
+		listener  = s,
+		listener6 = s6,
+		.stop_ev,
 		port        = bound_port,
 		max_clients = max(max_clients, 1),
 		conns       = collections.array_make(^Tcp_Conn, 0, base.process_allocator()),
@@ -153,7 +152,7 @@ tcp_start :: proc(loop: ^host.Loop, port, max_clients: int, handler: Tcp_Handler
 
 // Stops listening and drops every client. Loop thread.
 tcp_stop :: proc() {
-	if !t_srv.running { return }
+	if !t_srv.running do return
 	t_srv.running = false
 	host.shutdown_step("cdp_stop: accept thread")
 	signal(t_srv.stop_ev)
@@ -197,7 +196,7 @@ tcp_send :: proc(id: u64, data: []byte) -> bool {
 	defer sync.mutex_unlock(&t_srv.mu)
 
 	for c in collections.array_to_slice(&t_srv.conns) {
-		if c.id != id || c.done { continue }
+		if c.id != id || c.done do continue
 		out := (memory.make_slice(byte, len(data), base.process_allocator()) or_else nil)
 		copy(out, data)
 		collections.array_append(&c.outbox, out)
@@ -235,7 +234,7 @@ tcp_notify :: proc() { host.post(t_srv.loop, tcp_on_input, nil) }
 @(private)
 tcp_stopped :: proc() -> bool {
 	fds  := [1]linux.Poll_Fd {{fd = t_srv.stop_ev, events = {.IN}}}
-	n, _ := linux.poll(fds[:], 0)
+	n, _ := linux.poll(fds, 0)
 	return n > 0
 }
 
@@ -243,8 +242,8 @@ tcp_stopped :: proc() -> bool {
 tcp_accept_drain :: proc(listen_fd: i32) -> bool {
 	for {
 		client, err := linux.accept(listen_fd, cast(^Sock_Addr_In) nil, {.CLOEXEC, .NONBLOCK})
-		if err == .EINTR { continue }
-		if err != .NONE { return true } // EAGAIN: nobody else waiting
+		if err == .EINTR do continue
+		if err != .NONE do return true // EAGAIN: nobody else waiting
 		if tcp_stopped() { linux.close(client); return false }
 		if !tcp_room_for_client() {
 			linux.close(client) // turned away
@@ -266,13 +265,13 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 		if has6 { fds[nfds] = { fd = t_srv.listener6, events = { .IN } }; nfds += 1 }
 		stop_idx := nfds
 		fds[nfds] = {fd = t_srv.stop_ev, events = {.IN}}; nfds += 1
-		if !wait(fds[:nfds]) { if tcp_stopped() { return }; continue }
-		if fds[stop_idx].revents != {} { return }
+		if !wait(fds[:nfds]) { if tcp_stopped() do return; continue }
+		if fds[stop_idx].revents != {} do return
 		if fds[0].revents != {} {
-			if !tcp_accept_drain(t_srv.listener) { return }
+			if !tcp_accept_drain(t_srv.listener) do return
 		}
 		if has6 && fds[1].revents != {} {
-			if !tcp_accept_drain(t_srv.listener6) { return }
+			if !tcp_accept_drain(t_srv.listener6) do return
 		}
 	}
 }
@@ -281,15 +280,15 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 // yet. A socket closes only after its client has left `t_srv.conns`.
 @(private)
 tcp_room_for_client :: proc() -> bool {
-	if intrinsics.atomic_load(&t_srv.active) < t_srv.max_clients { return true }
+	if intrinsics.atomic_load(&t_srv.active) < t_srv.max_clients do return true
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
 	there := 0
 
 	for c in collections.array_to_slice(&t_srv.conns) {
-		if c.done { continue }
+		if c.done do continue
 		b: [1]u8
-		n, err := linux.recv(c.sock, b[:], {.PEEK, .DONTWAIT})
+		n, err := linux.recv(c.sock, b, {.PEEK, .DONTWAIT})
 		if n > 0 || err == .EAGAIN || err == .EINTR { there += 1 }
 	}
 
@@ -332,24 +331,24 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 	buf: [16 << 10]byte
 
 	for {
-		if !tcp_flush(c) { return }
+		if !tcp_flush(c) do return
 		sync.mutex_lock(&t_srv.mu)
 		closing := c.closing && c.outbox.count == 0
 		sync.mutex_unlock(&t_srv.mu)
-		if closing { return }
+		if closing do return
 		fds := [3]linux.Poll_Fd {
 			{fd = c.sock, events = {.IN}},
 			{fd = c.wake_ev, events = {.IN}},
 			{fd = t_srv.stop_ev, events = {.IN}},
 		}
-		if !wait(fds[:]) { return }
-		if fds[2].revents != {} { return }
+		if !wait(fds) do return
+		if fds[2].revents != {} do return
 		if fds[1].revents != {} { drain_event(c.wake_ev) }
 		if fds[0].revents != {} {
 			for {
-				n, err := linux.recv(c.sock, buf[:], {})
+				n, err := linux.recv(c.sock, buf, {})
 				if n > 0 {
-					l := (memory.make_slice(byte, int(n), base.process_allocator()) or_else nil)
+					l := (memory.make_slice(byte, n, base.process_allocator()) or_else nil)
 					copy(l, buf[:n])
 					sync.mutex_lock(&t_srv.mu)
 					collections.array_append(&c.inbox, l)
@@ -357,8 +356,8 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 					tcp_notify()
 					continue
 				}
-				if err == .EINTR { continue }
-				if err == .EAGAIN { break }
+				if err == .EINTR do continue
+				if err == .EAGAIN do break
 				return // peer closed (n == 0) or socket error
 			}
 		}
@@ -376,7 +375,7 @@ tcp_flush :: proc(c: ^Tcp_Conn) -> bool {
 		sync.mutex_unlock(&t_srv.mu)
 		ok := tcp_write_all(c, data)
 		memory.free_slice(data, base.process_allocator())
-		if !ok { return false }
+		if !ok do return false
 	}
 }
 
@@ -386,13 +385,13 @@ tcp_write_all :: proc(c: ^Tcp_Conn, data: []byte) -> bool {
 
 	for len(rest) > 0 {
 		n, err := linux.send(c.sock, rest[:min(len(rest), 1 << 20)], {.NOSIGNAL})
-		if err == .EINTR { continue }
+		if err == .EINTR do continue
 		if err == .EAGAIN {
 			fds := [2]linux.Poll_Fd {{fd = c.sock, events = {.OUT}}, {fd = t_srv.stop_ev, events = {.IN}}}
-			if !wait(fds[:]) || fds[1].revents != {} { return false }
+			if !wait(fds) || fds[1].revents != {} do return false
 			continue
 		}
-		if err != .NONE || n <= 0 { return false }
+		if err != .NONE || n <= 0 do return false
 		rest = rest[n:]
 	}
 
@@ -404,7 +403,7 @@ tcp_write_all :: proc(c: ^Tcp_Conn, data: []byte) -> bool {
 
 @(private)
 tcp_on_input :: proc(_: rawptr) {
-	if !t_srv.running { return }
+	if !t_srv.running do return
 	host.quiet_note(t_srv.loop) // the carrier task draws nothing by itself; the handler asks for frames a command needs
 
 	for {
@@ -417,10 +416,10 @@ tcp_on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&t_srv.mu)
-		if data == nil { break }
+		if data == nil do break
 		t_srv.handler(t_srv.user, id, data)
 		memory.free_slice(data, base.process_allocator())
-		if !t_srv.running { return }
+		if !t_srv.running do return
 	}
 
 	for {
@@ -432,7 +431,7 @@ tcp_on_input :: proc(_: rawptr) {
 		}
 
 		sync.mutex_unlock(&t_srv.mu)
-		if gone == nil { break }
+		if gone == nil do break
 		id := gone.id
 		tcp_conn_free(gone)
 		if t_srv.on_close != nil { t_srv.on_close(t_srv.user, id) }

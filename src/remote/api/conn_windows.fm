@@ -9,7 +9,6 @@ time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 #import "wb:remote"
 #import "std:collections"
-#import "std:os"
 #import "std:threads"
 
 kernel32_cl :: #foreign "system:Kernel32.lib"
@@ -52,7 +51,7 @@ connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
 			return true
 		}
 		err := win.GetLastError()
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return false }
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 do return false
 		if err == ERROR_PIPE_BUSY { WaitNamedPipeW(path, 50) } else {
 			threads.sleep(time.Duration(delay) * time.Millisecond)
 			delay = min(delay * 2, 25)
@@ -81,7 +80,7 @@ write_line :: proc(c: ^Conn, line: string, timeout_ms: int) -> Error {
 			return .Timeout
 		}
 		n: win.DWORD
-		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return .Closed }
+		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return .Closed
 		data = data[n:]
 	}
 
@@ -95,7 +94,7 @@ read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, 
 	for {
 		if l, ok := take_line(&c.pending); ok { return l, .None }
 		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
-		if left <= 0 { return "", .Timeout }
+		if left <= 0 do return "", .Timeout
 		win.ResetEvent(c.read_ev)
 		ov := win.OVERLAPPED {hEvent = c.read_ev}
 		if !win.ReadFile(c.pipe, &buf[0], len(buf), nil, &ov) && win.GetLastError() != ERROR_IO_PENDING { return "", .Closed }
@@ -103,15 +102,15 @@ read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, 
 			CancelIoEx(c.pipe, &ov)
 			n: win.DWORD
 			GetOverlappedResult(c.pipe, &ov, &n, true)
-			if n == 0 { return "", .Timeout }
+			if n == 0 do return "", .Timeout
 			collections.append_slice(&c.pending, buf[:n])
 			continue
 		}
 		n: win.DWORD
-		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return "", .Closed }
+		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return "", .Closed
 		collections.append_slice(&c.pending, buf[:n])
 	}
 }
 
 // (a named pipe ends with the last handle to it: nothing is left behind)
-channel_forget :: proc(name: string) {}
+channel_forget :: proc(_: string) {}

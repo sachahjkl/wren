@@ -87,7 +87,7 @@ address :: proc(url: string) -> string {
 // A barrier after the page or an action: it is stable, or the limit is over and the picture is what it is (a page whose
 // videos play never rests: odin-lang.org). False: the page did not load in time; a picture taken then shows a page that is still blank.
 at_rest :: proc(s: ^api.Session) -> bool {
-	if api.wait_load(s, PAGE_LIMIT) != .None { return false }
+	if api.wait_load(s, PAGE_LIMIT) != .None do return false
 	_ = api.wait_stable(s, PAGE_LIMIT)
 	return api.wait_frames(s, AFTER_ACTION_FRAMES) == .None
 }
@@ -96,7 +96,7 @@ at_rest :: proc(s: ^api.Session) -> bool {
 run_actions :: proc(s: ^api.Session, actions: string) -> bool {
 	for raw in (strings.split(actions, ";", context.temp_allocator) or_else nil) {
 		a := strings.trim_space(raw)
-		if a == "" { continue }
+		if a == "" do continue
 		colon := strings.index_byte(a, ':')
 		if colon < 0 { _ = os.write_standard_error(fmt.to_string("{} is not an action\n", a)); return false }
 		what, arg := a[:colon], a[colon + 1:]
@@ -120,7 +120,7 @@ run_actions :: proc(s: ^api.Session, actions: string) -> bool {
 }
 
 absolute :: proc(path: string) -> string {
-	if strings.contains(path, ":") || strings.has_prefix(path, "/") { return path }
+	if strings.contains(path, ":") || strings.has_prefix(path, "/") do return path
 	cwd, _ := os.working_directory(context.temp_allocator)
 	return fmt.temp("{}/{}", cwd, path)
 }
@@ -138,7 +138,7 @@ run_capture :: proc(args: []string) -> int {
 	if !bench.start(&w, { exe = tooling.flag(f, "-Exe", bench.WREN_EXE), size = { tooling.flag_int(f, "-Width", bench.DEFAULT_SIZE.x), tooling.flag_int(f, "-Height", bench.DEFAULT_SIZE.y) }, prefs = tooling.flag_list(f, "-Pref"), url = address(tooling.flag(f, "-Url")) }) { return 1 }
 	defer bench.stop(&w)
 	_ = at_rest(&w.session)
-	if !run_actions(&w.session, tooling.flag(f, "-Actions")) { return 1 }
+	if !run_actions(&w.session, tooling.flag(f, "-Actions")) do return 1
 	if !take(&w.session, tooling.flag(f, "-Out"), { target = tooling.flag_has(f, "-Page") ? .Page: .Window }) { return 1 }
 	_ = os.write_standard_output(fmt.to_string("{}\n", tooling.flag(f, "-Out")))
 	return 0
@@ -146,7 +146,7 @@ run_capture :: proc(args: []string) -> int {
 
 run_shots :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Only= -Width= -Height= -NoConvert -Exe= -Site=")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	site_base = tooling.flag(f, "-Site")
 	exe      := tooling.flag(f, "-Exe", bench.WREN_EXE)
 	only     := tooling.flag_list(f, "-Only")
@@ -157,7 +157,7 @@ run_shots :: proc(args: []string) -> int {
 	missing  := 0
 
 	for s in SHOTS {
-		if len(only) > 0 && !slice.contains(only, s.name) { continue }
+		if len(only) > 0 && !slice.contains(only, s.name) do continue
 		png := fmt.temp("{}/{}.png", RAW_DIR, s.name)
 		w: bench.Wren
 		// (a picture of the browser as a person sees it: not the label of the remote channel that takes it)
@@ -172,7 +172,7 @@ run_shots :: proc(args: []string) -> int {
 			collections.append(&prefs, "vault.test.remote=true")
 			collections.append(&env, fmt.temp("TRAME_DEVTOOLS={}", SHOT_DEVTOOLS_PORT))
 		}
-		if !bench.start(&w, { exe = exe, size = size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url) }) { return 1 }
+		if !bench.start(&w, { .exe, .size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url) }) { return 1 }
 		good := at_rest(&w.session) && enter_demo(s) && run_actions(&w.session, s.actions) && take(&w.session, png)
 		bench.stop(&w)
 		_ = os.write_standard_output(fmt.to_string("{} {}\n", good ?"shot": "MISSING", s.name))
@@ -184,7 +184,7 @@ run_shots :: proc(args: []string) -> int {
 	}
 
 	if len(only) == 0 || slice.contains(only, "hero") {
-		if !hero_shots(exe, size, convert) { return 1 }
+		if !hero_shots(exe, size, convert) do return 1
 	}
 	return missing > 0 ?1: 0
 }
@@ -192,12 +192,12 @@ run_shots :: proc(args: []string) -> int {
 // The shot's demo state over the toolkit's endpoint, then its click, until the window rests. A build without the
 // endpoint (no -debug: a release) has none to connect to.
 enter_demo :: proc(s: Shot) -> bool {
-	if s.demo == "" { return true }
+	if s.demo == "" do return true
 	c, ok, _ := cdp.connect_wait(SHOT_DEVTOOLS_PORT, SHOT_DEVTOOLS_LIMIT)
 	if !ok { _ = os.write_standard_error(fmt.to_string("{}: no interface endpoint on port {} (a build without -debug has none)\n", s.name, SHOT_DEVTOOLS_PORT)); return false }
 	defer cdp.close(&c)
-	if !cdp.demo_state(&c, s.demo) { return false } // (the client said why)
-	if s.click != "" && !cdp.click_name(&c, s.click) { return false }
+	if !cdp.demo_state(&c, s.demo) do return false // (the client said why)
+	if s.click != "" && !cdp.click_name(&c, s.click) do return false
 	_, _ = cdp.wait_idle(&c, SHOT_DEVTOOLS_LIMIT)
 	return true
 }
@@ -212,7 +212,7 @@ magick :: proc(args: []string) -> bool {
 // The four pictures of the home page's hero: one window with the same four tabs open, each picture with another tab in front: index.html puts clickable zones over the tabs of the picture.
 hero_shots :: proc(exe: string, size: [2]int, convert: bool) -> bool {
 	w: bench.Wren
-	if !bench.start(&w, { exe = exe, size = size, dpi = api.DPI_ONE, url = address(HERO_PAGES[0][1]) }) { return false }
+	if !bench.start(&w, { .exe, .size, dpi = api.DPI_ONE, url = address(HERO_PAGES[0][1]) }) { return false }
 	defer bench.stop(&w)
 	s := &w.session
 	_  = at_rest(s)

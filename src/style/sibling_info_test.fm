@@ -32,7 +32,7 @@ sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 		fill_siblings(&indexed, parent)
 
 		for ch := dom.get(doc, parent).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next {
-			if dom.get(doc, ch).kind != .Element { continue }
+			if dom.get(doc, ch).kind != .Element do continue
 			// (the index itself: sibling_info counts a small family directly whether or not it is indexed)
 			a, b := sibling_info(&direct, ch), (collections.map_get(&indexed.sibs, ch) or_else {})
 			testing.expectf(t, a == b, "family of {}: {}, indexed {}", size, fmt.temp("{{index={}, index_last={}, type_index={}, type_index_last={}}}", a.index, a.index_last, a.type_index, a.type_index_last), fmt.temp("{{index={}, index_last={}, type_index={}, type_index_last={}}}", b.index, b.index_last, b.type_index, b.type_index_last))

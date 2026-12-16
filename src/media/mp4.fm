@@ -8,13 +8,11 @@
 //   * a fragmented one: each `moof` lists the samples of the `mdat` that follows it.
 // Edit lists (elst) shift the timeline the way players do (an AAC priming delay, a B-frame delay, a delayed start).
 
-#import "base:runtime"
 #import "wb:base"
 #import "std:slice"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Entries of an edit list that are read.
 MP4_MAX_EDIT_ENTRIES :: 64
@@ -127,7 +125,7 @@ mp4_track_free :: proc(t: ^Mp4_Track) {
 
 // Feeds bytes. Returns the first error (sticky: later calls return it too until mp4_reset_parser).
 mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
-	if d.error != .None { return d.error }
+	if d.error != .None do return d.error
 	rest := data
 
 	for len(rest) > 0 && d.error == .None {
@@ -141,8 +139,8 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 			d.pos     += u64(n)
 			// parse as soon as enough is there; unused look-ahead bytes go back
 			need := 8
-			if d.hdr_len >= 8 && be32(d.hdr[:], 0) == 1 { need = 16 }
-			if d.hdr_len < need { continue }
+			if d.hdr_len >= 8 && be32(d.hdr, 0) == 1 { need = 16 }
+			if d.hdr_len < need do continue
 			extra := d.hdr_len - need
 			if extra > 0 {
 				// bytes read past the header: put them back in front of `rest`
@@ -190,11 +188,11 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 // The box header just read: what to do with the box.
 @(private = "file")
 mp4_box_header :: proc(d: ^Mp4_Demuxer, hdr_len: int) {
-	size := u64(be32(d.hdr[:], 0))
+	size := u64(be32(d.hdr, 0))
 	copy(d.box_type[:], d.hdr[4:8])
 	d.box_start = d.pos - u64(hdr_len)
 	switch size {
-	case 1: size = be64(d.hdr[:], 8)
+	case 1: size = be64(d.hdr, 8)
 	case 0: size = 0 // to the end of the stream
 	}
 	if size == 0 {
@@ -251,17 +249,17 @@ Box :: struct {
 // The box at `pos` inside `data` (children of a parsed box); ok false at the end or on a size that does not fit.
 @(private = "file")
 box_at :: proc(data: []u8, pos: int, limit: int) -> (b: Box, ok: bool) {
-	if pos + 8 > limit || limit > len(data) { return {}, false }
+	if pos + 8 > limit || limit > len(data) do return {}, false
 	size := u64(be32(data, pos))
 	hdr  := 8
 	if size == 1 {
-		if pos + 16 > limit { return {}, false }
+		if pos + 16 > limit do return {}, false
 		size = be64(data, pos + 8)
 		hdr  = 16
 	} else if size == 0 {
 		size = u64(limit - pos)
 	}
-	if size < u64(hdr) || u64(pos) + size > u64(limit) { return {}, false }
+	if size < u64(hdr) || u64(pos) + size > u64(limit) do return {}, false
 	return Box {type = string(data[pos + 4:pos + 8]), start = pos, payload = pos + hdr, end = pos + int(size)}, true
 }
 
@@ -271,8 +269,8 @@ find_box :: proc(data: []u8, from, to: int, type: string) -> (Box, bool) {
 
 	for pos < to {
 		b, ok := box_at(data, pos, to)
-		if !ok { return {}, false }
-		if b.type == type { return b, true }
+		if !ok do return {}, false
+		if b.type == type do return b, true
 		pos = b.end
 	}
 
@@ -295,8 +293,7 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 	pos := root.payload
 
 	for pos < root.end {
-		b, bok := box_at(buf, pos, root.end)
-		if !bok { break }
+		b := box_at(buf, pos, root.end) or_break
 		switch b.type {
 		case "mvhd":
 			v := int(_fn_b8(buf, b.payload))
@@ -320,13 +317,12 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 	// trex defaults: the mvex comes before the traks as often as after them (DASH segmenters write it first), so it is
 	// read once all of them are known
 	for pos = root.payload; pos < root.end; {
-		b, bok := box_at(buf, pos, root.end)
-		if !bok { break }
+		b := box_at(buf, pos, root.end) or_break
 		if b.type == "mvex" { mp4_mvex(d, buf, b) }
 		pos = b.end
 	}
 
-	if d.error != .None { return }
+	if d.error != .None do return
 	infos := (memory.make_slice(Track, d.tracks.count, context.temp_allocator) or_else nil)
 
 	for &t, i in collections.to_slice(&d.tracks) { infos[i] = t.info }
@@ -360,7 +356,7 @@ mp4_mvex :: proc(d: ^Mp4_Demuxer, buf: []u8, mvex: Box) {
 
 	for pos < mvex.end {
 		b, ok := box_at(buf, pos, mvex.end)
-		if !ok { return }
+		if !ok do return
 		// the total length of a fragmented movie, when the movie header has none (mvhd: 0 for a stream written as it goes)
 		if b.type == "mehd" && d.duration == 0 && d.movie_timescale > 0 {
 			fd := _fn_b8(buf, b.payload) == 1 ?be64(buf, b.payload + 4): u64(be32(buf, b.payload + 4))
@@ -388,8 +384,7 @@ mp4_trak :: proc(d: ^Mp4_Demuxer, buf: []u8, trak: Box, t: ^Mp4_Track) -> bool {
 	pos := trak.payload
 
 	for pos < trak.end {
-		b, ok := box_at(buf, pos, trak.end)
-		if !ok { break }
+		b := box_at(buf, pos, trak.end) or_break
 		switch b.type {
 		case "tkhd":
 			v := _fn_b8(buf, b.payload)
@@ -419,7 +414,7 @@ mp4_trak :: proc(d: ^Mp4_Demuxer, buf: []u8, trak: Box, t: ^Mp4_Track) -> bool {
 
 			for m < b.end {
 				mb, mok := box_at(buf, m, b.end)
-				if !mok { break }
+				if !mok do break
 				switch mb.type {
 				case "mdhd":
 					v := _fn_b8(buf, mb.payload)
@@ -449,7 +444,7 @@ mp4_trak :: proc(d: ^Mp4_Demuxer, buf: []u8, trak: Box, t: ^Mp4_Track) -> bool {
 		pos = b.end
 	}
 
-	if !mdhd_found || t.info.timescale == 0 { return false }
+	if !mdhd_found || t.info.timescale == 0 do return false
 	switch string(t.handler[:]) {
 	case "vide": t.info.kind = .Video
 	case "soun": t.info.kind = .Audio
@@ -467,7 +462,7 @@ mp4_elst :: proc(d: ^Mp4_Demuxer, buf: []u8, el: Box, t: ^Mp4_Track) {
 	delay: i64 // movie timescale ticks of empty edits before the first media edit
 
 	for _ in 0..<min(n, MP4_MAX_EDIT_ENTRIES) {
-		if o + step > el.end { break }
+		if o + step > el.end do break
 		seg, mt: i64
 		if v == 1 { seg, mt = i64(be64(buf, o)), i64(be64(buf, o + 8)) } else { seg, mt = i64(be32(buf, o)), i64(i32(be32(buf, o + 4))) }
 		if mt == -1 {
@@ -486,12 +481,11 @@ mp4_elst :: proc(d: ^Mp4_Demuxer, buf: []u8, el: Box, t: ^Mp4_Track) {
 // stbl
 
 @(private = "file")
-mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
+mp4_stbl :: proc(_: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 	pos := stbl.payload
 
 	for pos < stbl.end {
-		b, ok := box_at(buf, pos, stbl.end)
-		if !ok { break }
+		b := box_at(buf, pos, stbl.end) or_break
 		p := b.payload
 		switch b.type {
 		case "stsd":
@@ -526,7 +520,7 @@ mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 		case "stco": t.chunks = read_u32s(buf, p + 8, int(be32(buf, p + 4)), b.end)
 		case "co64":
 			n := int(be32(buf, p + 4))
-			if p + 8 + n * 8 <= b.end { t.chunks64 = (memory.make_slice(u64, int(n), context.allocator) or_else nil); for i in 0..<n { t.chunks64[i] = be64(buf, p + 8 + i * 8) } }
+			if p + 8 + n * 8 <= b.end { t.chunks64 = (memory.make_slice(u64, n, context.allocator) or_else nil); for i in 0..<n { t.chunks64[i] = be64(buf, p + 8 + i * 8) } }
 		case "stss":
 			t.sync     = read_u32s(buf, p + 8, int(be32(buf, p + 4)), b.end)
 			t.has_sync = true
@@ -537,7 +531,7 @@ mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 
 @(private = "file")
 read_u32s :: proc(buf: []u8, o, n, limit: int) -> []u32 {
-	if n < 0 || o + n * 4 > limit || n > MP4_MAX_TABLE_ENTRIES { return nil }
+	if n < 0 || o + n * 4 > limit || n > MP4_MAX_TABLE_ENTRIES do return nil
 	out := (memory.make_slice(u32, n, context.allocator) or_else nil)
 
 	for i in 0..<n { out[i] = be32(buf, o + i * 4) }
@@ -581,8 +575,7 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 	pos := children
 
 	for pos < e.end {
-		c, ok := box_at(buf, pos, e.end)
-		if !ok { break }
+		c    := box_at(buf, pos, e.end) or_break
 		data := buf[c.payload:c.end]
 		switch c.type {
 		case "avcC":
@@ -690,11 +683,11 @@ mp4_esds :: proc(data: []u8, info: ^Track, heap: Allocator) {
 		n := 0
 
 		for _ in 0..<4 {
-			if pos^ >= len(d) { return 0 }
+			if pos^ >= len(d) do return 0
 			b    := d[pos^]
 			pos^ += 1
 			n     = n << 7 | int(b & 0x7f)
-			if b & 0x80 == 0 { break }
+			if b & 0x80 == 0 do break
 		}
 
 		return n
@@ -706,14 +699,14 @@ mp4_esds :: proc(data: []u8, info: ^Track, heap: Allocator) {
 		size := desc_len(data, &pos)
 		switch tag {
 		case 0x03: // ES_Descriptor: ES_ID, flags
-			if pos + 3 > len(data) { return }
+			if pos + 3 > len(data) do return
 			flags := data[pos + 2]
 			pos   += 3
 			if flags & 0x80 != 0 { pos += 2 }
 			if flags & 0x40 != 0 && pos < len(data) { pos += 1 + int(data[pos]) }
 			if flags & 0x20 != 0 { pos += 2 }
 		case 0x04: // DecoderConfigDescriptor
-			if pos + 13 > len(data) { return }
+			if pos + 13 > len(data) do return
 			oti := data[pos]
 			switch oti {
 			case 0x40, 0x66, 0x67, 0x68: info.codec = .AAC
@@ -723,7 +716,7 @@ mp4_esds :: proc(data: []u8, info: ^Track, heap: Allocator) {
 			}
 			pos += 13
 		case 0x05: // DecoderSpecificInfo: the AudioSpecificConfig
-			if pos + size > len(data) { return }
+			if pos + size > len(data) do return
 			info.config = (slice.clone(data[pos:pos + size], heap) or_else nil)
 			if info.codec == .AAC && size >= 2 {
 				r   := Bit_Reader {data = data[pos:pos + size]}
@@ -760,9 +753,9 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 		t.stts, t.ctts, t.stsc, t.stsz, t.chunks, t.sync, t.chunks64 = nil, nil, nil, nil, nil, nil, nil
 		t.stsz_count = 0
 	}
-	if n == 0 || t.info.kind == .Other { return }
+	if n == 0 || t.info.kind == .Other do return
 	nchunks := len(t.chunks64) > 0 ?len(t.chunks64): len(t.chunks)
-	if nchunks == 0 || len(t.stsc) < 3 || len(t.stts) < 2 { return }
+	if nchunks == 0 || len(t.stsc) < 3 || len(t.stts) < 2 do return
 	size_of_sample :: proc(t: ^Mp4_Track, i: int) -> u32 { return t.stsz_fixed != 0 ?t.stsz_fixed: (i < len(t.stsz) ?t.stsz[i]: 0) }
 	// stts / ctts run iterators
 	stts_i, stts_left := 0, t.stts[0]
@@ -781,13 +774,13 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 		off       := len(t.chunks64) > 0 ?t.chunks64[chunk]: u64(t.chunks[chunk])
 
 		for _ in 0..<per_chunk {
-			if sample >= n { break }
+			if sample >= n do break
 			size := size_of_sample(t, sample)
 
 			// duration
 			for stts_left == 0 {
 				stts_i += 1
-				if stts_i * 2 + 1 >= len(t.stts) { break }
+				if stts_i * 2 + 1 >= len(t.stts) do break
 				stts_left = t.stts[stts_i * 2]
 			}
 
@@ -813,7 +806,7 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 
 				if sync_i < len(t.sync) && t.sync[sync_i] == u32(sample + 1) { flags += { .Keyframe } }
 			}
-			p    := Pending {offset = off, size = size, track = track, config = d.config, flags = flags}
+			p    := Pending {offset = off, .size, .track, config = d.config, .flags}
 			p.dts = time_from_ticks(dts - t.edit_shift, ts) + t.edit_delay
 			p.pts = time_from_ticks(dts + cts_off - t.edit_shift, ts) + t.edit_delay
 			p.dur = time_from_ticks(dur, ts)
@@ -838,8 +831,7 @@ mp4_moof :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 	pos := root.payload
 
 	for pos < root.end {
-		b, bok := box_at(buf, pos, root.end)
-		if !bok { break }
+		b := box_at(buf, pos, root.end) or_break
 		if b.type == "traf" { legacy_next = mp4_traf(d, buf, b, legacy_next) }
 		pos = b.end
 	}
@@ -854,7 +846,7 @@ mp4_moof :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 @(private = "file")
 mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64 {
 	tfhd, ok := find_box(buf, traf.payload, traf.end, "tfhd")
-	if !ok { return legacy_base }
+	if !ok do return legacy_base
 	p        := tfhd.payload
 	flags    := be24(buf, p + 1)
 	id       := be32(buf, p + 4)
@@ -867,13 +859,13 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 	have_dur, have_size, have_flags := false, false, false
 	if flags & 8 != 0 { def_dur = be32(buf, o); o += 4; have_dur = true }
 	if flags & 0x10 != 0 { def_size = be32(buf, o); o += 4; have_size = true }
-	if flags & 0x20 != 0 { def_flags = be32(buf, o); o += 4; have_flags = true }
+	if flags & 0x20 != 0 { def_flags = be32(buf, o); have_flags = true }
 	if flags & 0x20000 != 0 { var_base = d.moof_start; has_base = true }
 	ti := -1
 
 	for &t, i in collections.to_slice(&d.tracks) { if t.info.id == id { ti = i; break } }
 
-	if ti < 0 { return legacy_base }
+	if ti < 0 do return legacy_base
 	t := &d.tracks.data[ti]
 	if !have_dur && t.has_trex { def_dur = t.trex.duration }
 	if !have_size && t.has_trex { def_size = t.trex.size }
@@ -889,10 +881,9 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 	pos      := traf.payload
 
 	for pos < traf.end {
-		b, bok := box_at(buf, pos, traf.end)
-		if !bok { break }
+		b  := box_at(buf, pos, traf.end) or_break
 		pos = b.end
-		if b.type != "trun" { continue }
+		if b.type != "trun" do continue
 		q     := b.payload
 		ver   := _fn_b8(buf, q)
 		tf    := be24(buf, q + 1)
@@ -918,7 +909,7 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 			if t.info.kind != .Other {
 				fl: Sample_Flags
 				if t.info.kind == .Audio || sflags & 0x10000 == 0 { fl += { .Keyframe } }
-				s    := Pending {offset = cursor, size = size, track = u32(ti), config = d.config, flags = fl}
+				s    := Pending {offset = cursor, .size, track = u32(ti), config = d.config, flags = fl}
 				s.dts = time_from_ticks(dts - t.edit_shift, ts) + t.edit_delay
 				s.pts = time_from_ticks(dts + cts - t.edit_shift, ts) + t.edit_delay
 				s.dur = time_from_ticks(i64(dur), ts)
@@ -983,7 +974,7 @@ mp4_deliver :: proc(d: ^Mp4_Demuxer, win: []u8, off: u64) {
 
 	for d.head < d.pending.count {
 		p := &d.pending.data[d.head]
-		if p.offset + u64(p.size) > end { break }
+		if p.offset + u64(p.size) > end do break
 		if p.offset < off {
 			// its bytes went by before the sample was known: nothing to deliver
 			d.head += 1
@@ -993,7 +984,7 @@ mp4_deliver :: proc(d: ^Mp4_Demuxer, win: []u8, off: u64) {
 			heap := base.process_allocator()
 			data := (memory.make_slice(u8, int(p.size), heap) or_else nil)
 			copy(data, win[p.offset - off:][:p.size])
-			d.sink.sample(d.sink.user, int(p.track), Sample {dts = p.dts, pts = p.pts, duration = p.dur, flags = p.flags, config = p.config, data = data})
+			d.sink.sample(d.sink.user, int(p.track), Sample {dts = p.dts, pts = p.pts, duration = p.dur, flags = p.flags, config = p.config, .data})
 		}
 		d.head += 1
 	}

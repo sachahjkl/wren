@@ -6,8 +6,6 @@
 // (audio_out_cpal.odin), or the null output when there is no device or the preference asks for silence. Other codecs
 // answer "not supported" (canPlayType says "", a source falls to its next one or fails as an unsupported format).
 
-#import "std:sync"
-
 // Which audio output to use (media.audio.backend). Read when an output is opened.
 @(private)
 Audio_Backend :: enum u8 { Cpal, Null }
@@ -26,8 +24,8 @@ backend_name :: proc() -> string { return "built-in" }
 
 backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	#partial switch t.codec {
-	case .AV1: if software_av1_enabled() { return av1_soft_create(t) }
-	case .VP9: if software_vp9_enabled() { return vp9_soft_create(t) }
+	case .AV1: if software_av1_enabled() do return av1_soft_create(t)
+	case .VP9: if software_vp9_enabled() do return vp9_soft_create(t)
 	case .H264: return h264_create(t, prefer_gpu)
 	}
 	return nil
@@ -45,8 +43,8 @@ backend_audio_output :: proc(rate: int) -> ^Audio_Output {
 
 backend_video_support :: proc(c: Codec) -> Decoder_Support {
 	#partial switch c {
-	case .AV1: if software_av1_enabled() { return av1_soft_supported() }
-	case .VP9: if software_vp9_enabled() { return vp9_soft_supported() }
+	case .AV1: if software_av1_enabled() do return av1_soft_supported()
+	case .VP9: if software_vp9_enabled() do return vp9_soft_supported()
 	case .H264: return h264_supported()
 	}
 	return {}

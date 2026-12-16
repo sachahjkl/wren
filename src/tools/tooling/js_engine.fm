@@ -7,7 +7,6 @@ filepath :: #import "std:path"
 #import "std:strings"
 toolbox :: #import "trame:toolbox"
 #import "std:collections"
-#import "std:memory"
 
 // Wren's JavaScript engine: the Odin engine (ext/trame/src/js, through the QuickJS C API of src/jscapi) and the browser's bindings (native/js/odin, with the generated
 // native/js/odin/bindings_gen.odin), compiled to WebAssembly, then pre-initialized: the engine, its intrinsics and the bindings set up once, at build time, and stored in the module's
@@ -41,7 +40,7 @@ Js_Options :: struct {
 
 collect_inputs :: proc(dir: string, recursive: bool, suffixes: []string, out: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		if e.type == .Directory {
@@ -64,12 +63,12 @@ TOOLKIT_COLLECTION :: "native/js/odin_deps"
 @(private = "file")
 quoted_after :: proc(line, prefix: string) -> (string, bool) {
 	k := strings.index_string(line, prefix)
-	if k < 0 { return "", false }
+	if k < 0 do return "", false
 	rest := line[k + len(prefix):]
 	a    := strings.index_byte(rest, '"')
-	if a < 0 { return "", false }
+	if a < 0 do return "", false
 	b := strings.index_byte(rest[a + 1:], '"')
-	if b < 0 { return "", false }
+	if b < 0 do return "", false
 	return rest[a + 1:][:b], true
 }
 
@@ -77,15 +76,15 @@ quoted_after :: proc(line, prefix: string) -> (string, bool) {
 glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^collections.Array(string)) {
 	clean  := filepath.normalize(dir, context.temp_allocator)
 	key, _ := strings.replace_all(clean, "\\", "/", context.temp_allocator)
-	if collections.has(seen, key) { return }
+	if collections.has(seen, key) do return
 	collections.set(seen, key, true)
 	entries, err := os.read_directory(key, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		is_src := strings.has_suffix(e.name, ".odin") && !strings.has_suffix(e.name, "_test.odin") ||
 		strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm")
-		if e.type == .Directory || !is_src { continue }
+		if e.type == .Directory || !is_src do continue
 		path := (strings.clone(e.fullpath, context.temp_allocator) or_else "")
 		collections.append(out, path)
 		data, _ := os.read_entire_file(path, context.temp_allocator)
@@ -224,7 +223,7 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	if !o.names { collections.append(&link, "--strip-debug") }
 	collections.append_slice(&link, []string {object, "-o", raw})
 	if run({ command = collections.to_slice(&link), log = o.log }) != 0 { say(o.log, "wasm-ld failed\n"); return false }
-	if o.no_snapshot { return true }
+	if o.no_snapshot do return true
 
 	// Pre-initialize (src/tools/jsengine: runs wj_preinit under Wasmtime and writes the snapshot). Wasm calls run on the main thread: room for wasm.wasmtime.max_stack_bytes.
 	// (in <out>: the test image of test262 is built beside the browser's engine, at the same time)

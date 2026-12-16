@@ -182,11 +182,11 @@ navigate_kind_name :: proc(kind: page.Navigate_Kind) -> string {
 }
 
 // Fixed text metrics for the layout of a page under test: every character GLYPH_EM wide, whatever the font.
-fake_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font(1) }
+fake_font :: proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return lay.Font(1) }
 
-fake_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return GLYPH_EM * size * f32(strings.rune_count(text)) }
+fake_width :: proc(_: rawptr, _: lay.Font, size: f32, text: string) -> f32 { return GLYPH_EM * size * f32(strings.rune_count(text)) }
 
-fake_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = X_HEIGHT_EM * size } }
+fake_metrics :: proc(_: rawptr, _: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = X_HEIGHT_EM * size } }
 FAKE_TEXT :: lay.Text_Api {font = fake_font, width = fake_width, metrics = fake_metrics}
 
 // The loop's time stands still from now on, until the test moves it (host.clock_advance) or ends: for what happens on a timer of the
@@ -201,7 +201,7 @@ virtual_clock :: proc(t: ^testing.T) {
 // Runs what is ready now (posted tasks, due timers), turn after turn, until nothing is.
 drain :: proc() {
 	for _ in 0..<DRAIN_MAX_TURNS {
-		if host.next_timeout_ms(&world.loop) != 0 { return }
+		if host.next_timeout_ms(&world.loop) != 0 do return
 		host.loop_wait(&world.loop, 0)
 	}
 }
@@ -217,7 +217,7 @@ Probe :: struct {
 }
 
 @(private = "file")
-console :: proc(user: rawptr, level: page.Log_Level, message: string) {
+console :: proc(user: rawptr, _: page.Log_Level, message: string) {
 	pr := (^Probe)(user)
 	collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
 	if strings.has_prefix(message, UNCAUGHT) { collections.append(&pr.uncaught, (strings.clone(message, context.allocator) or_else "")) }

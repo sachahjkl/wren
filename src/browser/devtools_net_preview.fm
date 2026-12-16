@@ -21,7 +21,6 @@ fmt :: #import "std:format"
 #import "wb:webfont"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The Network panel's reader view of an HTML response: the nodes it parses, and the bytes of text it shows.
 NET_PREVIEW_HTML_MAX_NODES :: 20000
@@ -96,14 +95,14 @@ preview_release :: proc(app: ^App, pv: ^Preview_State) {
 @(private = "file")
 preview_ensure :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry, kind: Pv_Kind) {
 	pv := &d.pv
-	if pv.id == e.id && pv.kind == kind && pv.len == e.body.count { return }
+	if pv.id == e.id && pv.kind == kind && pv.len == e.body.count do return
 	keep_fit, keep_unfit := pv.fit, pv.unfit
 	preview_release(app, pv)
 	pv.id, pv.kind, pv.len = e.id, kind, e.body.count
 	pv.fit, pv.unfit       = keep_fit, keep_unfit
 	if !pv.unfit { pv.fit = true }
 	body := collections.to_slice(&e.body)
-	if len(body) == 0 { return }
+	if len(body) == 0 do return
 	switch kind {
 	case .Image:
 		lim  := app.page_settings.images.limits
@@ -148,7 +147,7 @@ image_format_name :: proc(f: images.Format) -> string {
 // The Preview tab for the kinds of this file; false: the caller shows what it shows for the others (JSON, text).
 net_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) -> bool {
 	kind := preview_kind_of(e)
-	if kind == .None { return false }
+	if kind == .None do return false
 	if e.body.count == 0 {
 		why, hint := "No body to preview", "A body appears here once the request is done."
 		switch {
@@ -203,7 +202,7 @@ img_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	d := (^Img_Draw)(user)
 	r := b.rect
 	draw.rect(dc, r, the_app.dtc.bg)
-	if !d.ok { return }
+	if !d.ok do return
 	avail := draw.Vec2 {r.max.x - r.min.x - dt_px(16), r.max.y - r.min.y - dt_px(16)}
 	w, h  := f32(d.nw) * the_app.dtm.sc, f32(d.nh) * the_app.dtm.sc // a pixel of the image is a CSS pixel: as many device pixels as the interface's scale
 	if d.fit || d.thumb {
@@ -326,7 +325,7 @@ font_decode_face :: proc(body: []byte, format: webfont.Format, index, limit: int
 		// webfont.decode already splits a WOFF2 collection down to face 0, so only that face is reachable this way.
 		// A later face of a WOFF2 collection (very rare) would need the raw decoded sfnt, which decode does not hand
 		// back; report it rather than show the wrong face.
-		if index != 0 { return nil, .Unsupported_Collection }
+		if index != 0 do return nil, .Unsupported_Collection
 		sfnt, _, err := webfont.decode(body, limit, context.allocator)
 		return sfnt, err
 	case .Woff, .Truetype, .Opentype:
@@ -359,7 +358,7 @@ font_decode_message :: proc(err: webfont.Error) -> string {
 // the message rather than a stale face).
 @(private = "file")
 font_select_face :: proc(app: ^App, pv: ^Preview_State, body: []byte, index: int) {
-	if index == pv.font_index || index < 0 || index >= pv.font_faces { return }
+	if index == pv.font_index || index < 0 || index >= pv.font_faces do return
 	if pv.font_ok { font.unload(&app.fonts, pv.font_id); pv.font_ok = false }
 	font_meta_free(&pv.font_meta)
 	memory.free(pv.font_axes, context.allocator); pv.font_axes = nil
@@ -394,7 +393,7 @@ font_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		m    := font.metrics(&the_app.fonts, d.id, size)
 		draw.text(dc, d.id, size, {math.round(x), math.round(y + m.ascent)}, the_app.dtc.text, l.text)
 		y += m.line_height + dt_px(8)
-		if y > r.max.y { break }
+		if y > r.max.y do break
 	}
 }
 
@@ -581,14 +580,14 @@ rd_flush :: proc(c: ^Rd_Ctx) { c.cur = nil }
 
 @(private = "file")
 rd_block :: proc(c: ^Rd_Ctx, kind: Rd_Kind, level: int = 0) -> ^Rd_Block {
-	collections.append(&c.h.blocks, Rd_Block {kind = kind, level = level, indent = c.indent})
+	collections.append(&c.h.blocks, Rd_Block {.kind, .level, indent = c.indent})
 	c.cur = &c.h.blocks.data[c.h.blocks.count - 1]
 	return c.cur
 }
 
 @(private = "file")
 rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
-	if c.budget <= 0 { return }
+	if c.budget <= 0 do return
 	t := s
 	if !pre {
 		// whitespace collapses: runs of it are one space, and a block does not start with one
@@ -600,7 +599,7 @@ rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
 		}
 
 		t = strings.to_string(&b)
-		if t == "" { return }
+		if t == "" do return
 	}
 	if c.cur == nil { rd_block(c, .Text) }
 	own := (strings.clone(t, context.allocator) or_else "")
@@ -612,7 +611,7 @@ rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
 @(private = "file")
 rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 	n := dom.get(c.d, h)
-	if n == nil || c.budget <= 0 { return }
+	if n == nil || c.budget <= 0 do return
 	#partial switch n.kind {
 	case .Text:
 		pre := c.cur != nil && c.cur.kind == .Pre
@@ -620,7 +619,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		return
 	case .Element:
 	case .Document, .Fragment:
-		for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; rd_walk(c, ch); ch = cn.next }
+		for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil do break; rd_walk(c, ch); ch = cn.next }
 
 		return
 	case: return
@@ -630,7 +629,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 	case "script", "style", "template", "noscript", "head", "svg", "canvas":
 		if name == "head" {
 			// the title
-			for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; if cn.kind == .Element && cn.name == "title" && c.h.title == "" { c.h.title = (strings.clone(strings.trim_space(dom.text_content(c.d, ch)), context.allocator) or_else "") }; ch = cn.next }
+			for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil do break; if cn.kind == .Element && cn.name == "title" && c.h.title == "" { c.h.title = (strings.clone(strings.trim_space(dom.text_content(c.d, ch)), context.allocator) or_else "") }; ch = cn.next }
 		}
 		return
 	}
@@ -671,7 +670,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		return
 	}
 
-	for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; rd_walk(c, ch); ch = cn.next }
+	for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil do break; rd_walk(c, ch); ch = cn.next }
 
 	if block { rd_flush(c) }
 	c.style, c.indent = saved_style, saved_indent
@@ -682,7 +681,7 @@ html_reader_make :: proc(h: ^Html_Reader, body: []byte) {
 	defer dom.document_destroy(d)
 	res    := html.parse_into(d, d.root, body, NET_PREVIEW_HTML_MAX_NODES)
 	h.nodes = res.nodes
-	c      := Rd_Ctx {h = h, d = d, budget = NET_PREVIEW_HTML_MAX_TEXT}
+	c      := Rd_Ctx {.h, .d, budget = NET_PREVIEW_HTML_MAX_TEXT}
 	rd_walk(&c, d.root)
 	if h.title == "" { h.title = (strings.clone(strings.trim_space(html.title(d)), context.allocator) or_else "") }
 	h.raw = (strings.split_lines(string(body), context.allocator) or_else nil)
@@ -739,7 +738,7 @@ rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 		flush :: proc(h: ^Html_Reader, b: ^Rd_Block, cur: ^collections.Array(Rd_Run), x0, lh: f32, y: ^f32, offs: ^collections.Array(f32), bullet: bool) {
 			runs := (memory.make_slice(Rd_Run, cur.count, context.allocator) or_else nil)
 			copy(runs, collections.to_slice(cur))
-			collections.append(&h.lines, Rd_Line {runs = runs, kind = b.kind, level = b.level, indent = bullet ?1: 0, h = lh, x = x0})
+			collections.append(&h.lines, Rd_Line {.runs, kind = b.kind, level = b.level, indent = bullet ?1: 0, h = lh, x = x0})
 			collections.append(offs, y^)
 			y^ += lh
 			collections.clear(cur)

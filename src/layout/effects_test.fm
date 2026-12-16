@@ -23,9 +23,9 @@ bi_of :: proc(f: ^Fixture, id: string) -> i32 { return box_index(&f.l, el(f, id)
 @(private = "file")
 group_of :: proc(f: ^Fixture, id: string) -> ^Group {
 	bi := bi_of(f, id)
-	if bi == NONE { return nil }
+	if bi == NONE do return nil
 
-	for &g in collections.to_slice(&f.l.groups) { if g.box == bi { return &g } }
+	for &g in collections.to_slice(&f.l.groups) { if g.box == bi do return &g }
 
 	return nil
 }

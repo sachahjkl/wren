@@ -6,13 +6,10 @@
 // first face, as other browsers do, rebuilt as a standalone sfnt.
 #module webfont
 
-#import "base:runtime"
 #import "trame:flate"
 #import "std:slice"
 tkbase :: #import "trame:base"
-#import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -84,7 +81,7 @@ TAG_WOF2 :: 0x774F4632 // 'wOF2'
 
 // The container format, from the first bytes.
 sniff :: proc(data: []byte) -> Format {
-	if len(data) < 4 { return .Unknown }
+	if len(data) < 4 do return .Unknown
 	switch be32(data, 0) {
 	case 0x00010000, TAG_TRUE: return .Truetype
 	case TAG_OTTO: return .Opentype
@@ -92,14 +89,14 @@ sniff :: proc(data: []byte) -> Format {
 	case TAG_WOFF: return .Woff
 	case TAG_WOF2: return .Woff2
 	}
-	if len(data) >= 36 && data[34] == 0x4C && data[35] == 0x50 { return .Eot } // 'LP' magic of embedded OpenType
+	if len(data) >= 36 && data[34] == 0x4C && data[35] == 0x50 do return .Eot // 'LP' magic of embedded OpenType
 	return .Unknown
 }
 
 // An sfnt file (allocated with `allocator`) from a font file of any supported format; nil and an error otherwise.
 decode :: proc(data: []byte, max_bytes: int, allocator: Allocator = context.allocator) -> (sfnt: []byte, format: Format, err: Error) {
 	format = sniff(data)
-	if len(data) > max_bytes { return nil, format, .Too_Large }
+	if len(data) > max_bytes do return nil, format, .Too_Large
 	switch format {
 	case .Truetype, .Opentype:
 		if e := validate_sfnt(data); e != .None { return nil, format, e }
@@ -118,7 +115,7 @@ decode :: proc(data: []byte, max_bytes: int, allocator: Allocator = context.allo
 	case .Eot: return nil, format, .Unsupported_Eot
 	case .Unknown:
 	}
-	if len(data) < 12 { return nil, format, .Too_Small }
+	if len(data) < 12 do return nil, format, .Too_Small
 	return nil, format, .Unknown_Format
 }
 
@@ -131,16 +128,16 @@ Table :: struct {
 
 // The table directory of an sfnt, every table inside the file.
 read_tables :: proc(data: []byte, allocator: Allocator = context.temp_allocator) -> ([]Table, Error) {
-	if len(data) < 12 { return nil, .Too_Small }
+	if len(data) < 12 do return nil, .Too_Small
 	n := int(be16(data, 4))
-	if n == 0 || n > SFNT_MAX_TABLES { return nil, .Malformed }
-	if 12 + 16 * n > len(data) { return nil, .Malformed }
-	out, _ := memory.make_slice(Table, int(n), allocator)
+	if n == 0 || n > SFNT_MAX_TABLES do return nil, .Malformed
+	if 12 + 16 * n > len(data) do return nil, .Malformed
+	out, _ := memory.make_slice(Table, n, allocator)
 
 	for i in 0..<n {
 		at := 12 + 16 * i
 		t  := Table {tag = be32(data, at), checksum = be32(data, at + 4), offset = be32(data, at + 8), length = be32(data, at + 12)}
-		if u64(t.offset) + u64(t.length) > u64(len(data)) { return nil, .Malformed }
+		if u64(t.offset) + u64(t.length) > u64(len(data)) do return nil, .Malformed
 		out[i] = t
 	}
 
@@ -150,17 +147,16 @@ read_tables :: proc(data: []byte, allocator: Allocator = context.temp_allocator)
 // The structure a font engine relies on: a table directory whose tables lie inside the file, and the tables every
 // font needs (cmap, head, hhea, hmtx, maxp, name; glyf+loca or CFF/CFF2).
 validate_sfnt :: proc(data: []byte) -> Error {
-	tables, err := read_tables(data)
-	if err != .None { return err }
+	tables := read_tables(data) or_return
 	has :: proc(ts: []Table, tag: string) -> bool {
 		t := u32(tag[0]) << 24 | u32(tag[1]) << 16 | u32(tag[2]) << 8 | u32(tag[3])
 
-		for x in ts { if x.tag == t { return true } }
+		for x in ts { if x.tag == t do return true }
 
 		return false
 	}
 
-	for req in ([5]string { "cmap", "head", "hhea", "hmtx", "maxp" }) { if !has(tables, req) { return .Malformed } }
+	for req in ([5]string { "cmap", "head", "hhea", "hmtx", "maxp" }) { if !has(tables, req) do return .Malformed }
 
 	if !(has(tables, "glyf") && has(tables, "loca")) && !has(tables, "CFF ") && !has(tables, "CFF2") { return .Malformed }
 	return .None
@@ -179,14 +175,14 @@ align4 :: #force_inline proc(n: int) -> int { return (n + 3) &~ 3 }
 
 @(private)
 unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, Error) {
-	if len(data) < WOFF_HEADER { return nil, .Too_Small }
+	if len(data) < WOFF_HEADER do return nil, .Too_Small
 	flavor := be32(data, 4)
 	length := int(be32(data, 8))
 	n      := int(be16(data, 12))
 	if length != len(data) || n == 0 || n > SFNT_MAX_TABLES || be16(data, 14) != 0 { return nil, .Malformed }
-	if WOFF_HEADER + WOFF_ENTRY * n > len(data) { return nil, .Malformed }
+	if WOFF_HEADER + WOFF_ENTRY * n > len(data) do return nil, .Malformed
 	Entry :: struct { tag, offset, comp, orig, checksum: u32 }
-	entries, _ := memory.make_slice(Entry, int(n), context.temp_allocator)
+	entries, _ := memory.make_slice(Entry, n, context.temp_allocator)
 	total      := 12 + 16 * n
 
 	for i in 0..<n {
@@ -194,15 +190,15 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 		e  := Entry {tag = be32(data, at), offset = be32(data, at + 4), comp = be32(data, at + 8), orig = be32(data, at + 12), checksum = be32(data, at + 16)}
 		if u64(e.offset) + u64(e.comp) > u64(len(data)) || e.comp > e.orig { return nil, .Malformed }
 		total += align4(int(e.orig))
-		if total > max_bytes { return nil, .Too_Large }
+		if total > max_bytes do return nil, .Too_Large
 		entries[i] = e
 	}
 
 	slice.sort_by(entries, proc(a, b: Entry) -> bool { return a.tag < b.tag })
 
-	for i in 1..<n { if entries[i].tag == entries[i - 1].tag { return nil, .Malformed } }
+	for i in 1..<n { if entries[i].tag == entries[i - 1].tag do return nil, .Malformed }
 
-	out, _ := memory.make_slice(byte, int(total), allocator)
+	out, _ := memory.make_slice(byte, total, allocator)
 	put32(out, 0, flavor)
 	put16(out, 4, u32(n))
 	sel := 0
@@ -250,13 +246,13 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 		ctx:       Context,
 		max:       int,
 	}
-	st := State {allocator = allocator, ctx = context, max = max_bytes}
+	st := State {.allocator, ctx = context, max = max_bytes}
 	give :: proc "c" (user: rawptr, n: uint) -> [^]u8 {
 		s      := (^State)(user)
 		context = s.ctx
-		if n == 0 || n > uint(s.max) || s.out != nil { return nil }
+		if n == 0 || n > uint(s.max) || s.out != nil do return nil
 		buf, err := memory.make_slice(byte, int(n), s.allocator)
-		if err != .None { return nil }
+		if err != .None do return nil
 		s.out = buf
 		return raw_data(buf)
 	}
@@ -291,12 +287,12 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 // `max_bytes` long: table records may overlap, so 4096 of them pointing at one large table would ask for 4096 times
 // the file.
 collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allocator = context.allocator) -> ([]byte, Error) {
-	if len(ttc) < 12 || be32(ttc, 0) != TAG_TTCF { return nil, .Malformed }
+	if len(ttc) < 12 || be32(ttc, 0) != TAG_TTCF do return nil, .Malformed
 	n := int(be32(ttc, 8))
 	if n == 0 || n > TTC_MAX_FACES || 12 + 4 * n > len(ttc) { return nil, .Malformed }
-	if index < 0 || index >= n { return nil, .Malformed }
+	if index < 0 || index >= n do return nil, .Malformed
 	off := int(be32(ttc, 12 + 4 * index))
-	if off + 12 > len(ttc) { return nil, .Malformed }
+	if off + 12 > len(ttc) do return nil, .Malformed
 	count := int(be16(ttc, off + 4))
 	if count == 0 || count > SFNT_MAX_TABLES || off + 12 + 16 * count > len(ttc) { return nil, .Malformed }
 	total := 12 + 16 * count
@@ -304,13 +300,13 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 	for i in 0..<count {
 		rec := off + 12 + 16 * i
 		t_off, t_len := u64(be32(ttc, rec + 8)), u64(be32(ttc, rec + 12))
-		if t_off + t_len > u64(len(ttc)) { return nil, .Malformed }
+		if t_off + t_len > u64(len(ttc)) do return nil, .Malformed
 		total += align4(int(t_len))
-		if total > max_bytes { return nil, .Too_Large }
+		if total > max_bytes do return nil, .Too_Large
 	}
 
-	out, aerr := memory.make_slice(byte, int(total), allocator)
-	if aerr != .None { return nil, .Too_Large }
+	out, aerr := memory.make_slice(byte, total, allocator)
+	if aerr != .None do return nil, .Too_Large
 	copy(out[:12], ttc[off:off + 12])
 	pos := 12 + 16 * count
 
@@ -336,7 +332,7 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 @(private)
 inflate_into :: proc(src, dst: []byte) -> bool {
 	out, err := flate.inflate(.Zlib, src, len(dst), context.temp_allocator)
-	if err != .None || len(out) != len(dst) { return false }
+	if err != .None || len(out) != len(dst) do return false
 	copy(dst, out)
 	return true
 }

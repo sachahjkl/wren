@@ -17,7 +17,7 @@
 // Call it from the task's Response event only (nothing has been collected yet). False when the task is gone.
 task_hand_over :: proc(l: ^Loader, h: base.Handle, scope: ^base.Scope, on_event: Event_Proc, user: rawptr, collect: bool, max_body: int) -> bool {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil { return false }
+	if t == nil do return false
 	if t.scope != nil {
 		// the old scope's cleanup goes, with its data (what start allocated for it)
 		for c, i in collections.to_slice(&t.scope.cleanups) {
@@ -43,6 +43,6 @@ task_hand_over :: proc(l: ^Loader, h: base.Handle, scope: ^base.Scope, on_event:
 // or file: URL) has its body in memory already, in one piece: nothing to pause.
 task_pause :: proc(l: ^Loader, h: base.Handle, paused: bool) {
 	t := base.pool_get(&l.tasks, h)
-	if t == nil || t.net_req == base.NIL_HANDLE { return }
+	if t == nil || t.net_req == base.NIL_HANDLE do return
 	net.pause(l.net, t.net_req, paused)
 }

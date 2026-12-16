@@ -116,7 +116,7 @@ vstack_alloc_slow :: proc(rt: ^Runtime, n: int) -> (mem: [^]Value, seg: int, top
 	for {
 		if rt.vstack_cur >= rt.vstack.count {
 			size := max(vsegment_size(rt.vstack.count), n)
-			collections.append(&rt.vstack, Value_Segment {data = (memory.make_slice(Value, int(size), rt.allocator) or_else nil)})
+			collections.append(&rt.vstack, Value_Segment {data = (memory.make_slice(Value, size, rt.allocator) or_else nil)})
 		}
 		s := &rt.vstack.data[rt.vstack_cur]
 		if s.top + n <= len(s.data) {
@@ -153,7 +153,7 @@ get_var_ref :: proc(rt: ^Runtime, f: ^Frame, idx: int, is_arg: bool) -> ^Var_Ref
 	if vd.is_captured {
 		k  := int(vd.var_ref_idx)
 		vr := f.var_refs[k]
-		if vr != nil { return vr }
+		if vr != nil do return vr
 		vr        = cell_new(rt, Var_Ref, .var_ref)
 		vr.pvalue = pv
 		vr.owner  = f.coro
@@ -164,14 +164,14 @@ get_var_ref :: proc(rt: ^Runtime, f: ^Frame, idx: int, is_arg: bool) -> ^Var_Ref
 }
 
 close_var_ref :: #force_inline proc(vr: ^Var_Ref) {
-	if var_ref_is_detached(vr) { return }
+	if var_ref_is_detached(vr) do return
 	vr.value  = vr.pvalue^
 	vr.pvalue = &vr.value
 	vr.owner  = nil
 }
 
 close_var_refs :: proc(f: ^Frame) {
-	if f.bc == nil || f.var_refs == nil { return }
+	if f.bc == nil || f.var_refs == nil do return
 
 	for i in 0..<int(f.bc.var_ref_count) {
 		vr := f.var_refs[i]
@@ -318,7 +318,7 @@ make_toplevel_function :: proc(ctx: ^_Pkg_Context, b: ^Function_Bytecode) -> Val
 }
 
 set_home_object :: proc(func: Value, home: Value) {
-	if func.tag != .object { return }
+	if func.tag != .object do return
 	o := as_obj(func)
 	if fd, ok := &o.data.(Func_Data); ok && fd.bc != nil && fd.bc.need_home_object {
 		fd.home = home.tag == .object ?as_obj(home): nil
@@ -337,7 +337,7 @@ new_native_function :: proc(ctx: ^_Pkg_Context, fn: Native_Proc, name: string, l
 	if proto == nil || proto == ctx.function_proto {
 		// (the shape of a plain closure, without its prototype: nothing to define, and resolving functions come two by promise)
 		o      := object_new_shape(rt, closure_shape(ctx, .normal, false), .c_function)
-		o.data  = Native_Data {fn = fn, realm = ctx}
+		o.data  = Native_Data {.fn, realm = ctx}
 		o.magic = native_magic(magic)
 		set_native_kind(o, kind)
 		o.slots[CLOSURE_SLOT_LENGTH].value = mk_int(i32(length))
@@ -345,7 +345,7 @@ new_native_function :: proc(ctx: ^_Pkg_Context, fn: Native_Proc, name: string, l
 		return o
 	}
 	o      := object_new_proto(ctx, proto, .c_function)
-	o.data  = Native_Data {fn = fn, realm = ctx}
+	o.data  = Native_Data {.fn, realm = ctx}
 	o.magic = native_magic(magic)
 	set_native_kind(o, kind)
 	object_reserve_exact(rt, o, 2)
@@ -374,13 +374,13 @@ new_native_anon :: proc(ctx: ^_Pkg_Context, fn: Native_Proc, length: int, data: 
 // The data of the native function currently executing.
 native_data :: proc(ctx: ^_Pkg_Context) -> []Value {
 	f := ctx.rt.native_self
-	if f == nil { return nil }
+	if f == nil do return nil
 	nd := &f.data.(Native_Data)
 	return nd.data[:native_data_len(nd)]
 }
 
 arg :: #force_inline proc "contextless" (args: []Value, i: int) -> Value {
-	if i < len(args) { return args[i] }
+	if i < len(args) do return args[i]
 	return UNDEFINED
 }
 
@@ -406,9 +406,9 @@ stack_overflow :: proc(ctx: ^_Pkg_Context) -> Value {
 
 call_internal :: proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Value, args: []Value, is_construct: bool) -> Value {
 	rt := ctx.rt
-	if f.tag != .object { return throw_not_a_function(ctx) }
+	if f.tag != .object do return throw_not_a_function(ctx)
 	o := as_obj(f)
-	if rt.stack_depth >= rt.config.max_stack_depth { return stack_overflow(ctx) }
+	if rt.stack_depth >= rt.config.max_stack_depth do return stack_overflow(ctx)
 	if stack_exhausted(rt) { return call_on_more_stack(ctx, f, this, new_target, args, is_construct) }
 	#partial switch o.class {
 	case .bytecode_function:
@@ -421,11 +421,11 @@ call_internal :: proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Val
 				return interp_call(ctx, o, UNDEFINED, new_target, args)
 			}
 			obj := create_from_ctor(ctx, new_target, .object)
-			if is_exception(obj) { return EXCEPTION }
+			if is_exception(obj) do return EXCEPTION
 			root(rt, obj)
 			r := interp_call(ctx, o, obj, new_target, args)
-			if is_exception(r) { return EXCEPTION }
-			if r.tag == .object { return r }
+			if is_exception(r) do return EXCEPTION
+			if r.tag == .object do return r
 			return obj
 		case .generator:
 			if is_construct { return throw_type_error(ctx, "not a constructor") }
@@ -465,7 +465,7 @@ call_internal :: proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Val
 		return call_internal(ctx, bd.target, bd.this, UNDEFINED, full, false)
 	case .proxy:
 		pd := o.data.(^Proxy_Data)
-		if !pd.is_func { return throw_not_a_function(ctx) }
+		if !pd.is_func do return throw_not_a_function(ctx)
 		if is_construct { return proxy_construct(ctx, o, args, new_target) }
 		return proxy_call(ctx, o, this, args)
 	}
@@ -489,7 +489,7 @@ call_native :: proc(ctx: ^_Pkg_Context, o: ^Object, nd: ^Native_Data, this: Valu
 	nc    := Native_Call {rt.native_calls, o, this, args}
 	rt.native_calls = &nc
 	defer rt.native_calls = nc.prev
-	if gc_should_run(rt) && !gc_safepoint(ctx) { return EXCEPTION }
+	if gc_should_run(rt) && !gc_safepoint(ctx) do return EXCEPTION
 	#if GC_POISON {
 		poison_check(o)
 		if is_heap(this) { poison_check(this.u.ptr) }
@@ -512,28 +512,28 @@ call_native :: proc(ctx: ^_Pkg_Context, o: ^Object, nd: ^Native_Data, this: Valu
 // newTarget.prototype (falling back to the realm's intrinsic for `class`).
 create_from_ctor :: proc(ctx: ^_Pkg_Context, new_target: Value, class: Class_ID) -> Value {
 	proto, ok := proto_from_ctor(ctx, new_target, class)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return mk_obj(object_new_proto(ctx, proto, class))
 }
 
 proto_from_ctor :: proc(ctx: ^_Pkg_Context, new_target: Value, class: Class_ID) -> (^Object, bool) {
-	if is_undefined(new_target) { return ctx.class_proto[class], true }
+	if is_undefined(new_target) do return ctx.class_proto[class], true
 	p := get(ctx, new_target, pa(.A_prototype))
-	if is_exception(p) { return nil, false }
-	if p.tag == .object { return as_obj(p), true }
+	if is_exception(p) do return nil, false
+	if p.tag == .object do return as_obj(p), true
 	realm := function_realm(ctx, new_target)
-	if realm == nil { return nil, false }
+	if realm == nil do return nil, false
 	return realm.class_proto[class], true
 }
 
 // Like proto_from_ctor but for a native-error / constructor whose intrinsic is not a class_proto.
 proto_from_ctor_intrinsic :: proc(ctx: ^_Pkg_Context, new_target: Value, pick: proc(c: ^_Pkg_Context) -> ^Object) -> (^Object, bool) {
-	if is_undefined(new_target) { return pick(ctx), true }
+	if is_undefined(new_target) do return pick(ctx), true
 	p := get(ctx, new_target, pa(.A_prototype))
-	if is_exception(p) { return nil, false }
-	if p.tag == .object { return as_obj(p), true }
+	if is_exception(p) do return nil, false
+	if p.tag == .object do return as_obj(p), true
 	realm := function_realm(ctx, new_target)
-	if realm == nil { return nil, false }
+	if realm == nil do return nil, false
 	return pick(realm), true
 }
 
@@ -647,7 +647,7 @@ frame_push :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Value, args: []Value, 
 	f.prev       = rt.cur_frame
 	rt.cur_frame = f
 	rt.stack_depth += 1
-	if jit && rt.jit_cfg.enabled { return jit_pushed(f) }
+	if jit && rt.jit_cfg.enabled do return jit_pushed(f)
 	return f
 }
 
@@ -664,12 +664,12 @@ frame_push_construct :: #force_no_inline proc(ctx: ^_Pkg_Context, fo: ^Object, n
 	derived := fo.data.(Func_Data).bc.is_derived_class_ctor
 	if !derived {
 		this = create_from_ctor(ctx, new_target, .object)
-		if is_exception(this) { return nil }
+		if is_exception(this) do return nil
 	}
 	f := frame_push(ctx, fo, this, args, false)
 	f.new_target = new_target
 	if !derived { f.stackless = .construct }
-	if ctx.rt.jit_cfg.enabled { return jit_pushed(f) }
+	if ctx.rt.jit_cfg.enabled do return jit_pushed(f)
 	return f
 }
 
@@ -720,7 +720,7 @@ coro_frame_new :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Value, args: []Val
 }
 
 coro_frame_free :: proc(rt: ^Runtime, f: ^Frame) {
-	if f == nil { return }
+	if f == nil do return
 	close_var_refs(f)
 	if f.storage != nil { mem_free(rt, f.storage, f.storage_len * size_of(Value)) }
 	mem_delete(rt, f)

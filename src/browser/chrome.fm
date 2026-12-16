@@ -18,7 +18,6 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 Tone :: enum u8 { Weak, Good, Warn, Bad }
 
@@ -215,7 +214,7 @@ address_bar :: proc(app: ^App, t: ^Tab, width: ui.Size) {
 	chip_w := security_chip_measure(app, t)
 	window_own(app).security_chip_width = chip_w
 	res: ui.Edit_Result
-	ui.next({width = width, height = ui.px(h)})
+	ui.next({.width, height = ui.px(h)})
 	if ui.row(.Center, {}, "###address_bar") {
 		// rounded like the popovers and menus of the chrome (popups: em * 0.5)
 		field := ui.Style_Mod {width = ui.pct(1), height = ui.pct(1), radius = em * 0.5}
@@ -280,12 +279,12 @@ address_chips :: proc(app: ^App, t: ^Tab) {
 // shows through), "-" 110 % "+" ; the number resets the zoom (Ctrl+0). `field` is the address field (its width is last
 // frame's: the pill follows a resize one frame late).
 zoom_overlay :: proc(app: ^App, t: ^Tab, field: ^ui.Box, bar_h: f32) {
-	if t == nil || zoom_percent(t) == 100 || field == nil { return }
+	if t == nil || zoom_percent(t) == 100 || field == nil do return
 	em         := ui.font_size()
 	btn, label := em * 1.5, em * 3.1
 	pw, ph     := 2 * btn + label, em * 1.5
 	field_w    := field.rect.max.x - field.rect.min.x
-	if field_w < pw + em * 6 { return } // a bar too narrow to leave room for the address
+	if field_w < pw + em * 6 do return // a bar too narrow to leave room for the address
 	bg := ui.color("background")
 	bd := ui.color("border")
 	ui.next({
@@ -317,7 +316,7 @@ zoom_overlay :: proc(app: ^App, t: ^Tab, field: ^ui.Box, bar_h: f32) {
 // Makes tab `i` the current one.
 tab_select :: proc(app: ^App, i: int) {
 	wnd := active_window(app)
-	if i < 0 || i >= wnd.tabs.count || i == wnd.current { return }
+	if i < 0 || i >= wnd.tabs.count || i == wnd.current do return
 	wnd.current = i
 	request_frames(app, 2)
 	recovery_touch(app)
@@ -330,7 +329,7 @@ page_area_focus :: proc(app: ^App, t: ^Tab, pb: ^ui.Box) {
 		ui.focus_step(active_window(app).ui, pb.key, -1)
 		return
 	}
-	if ui.focus_key() != pb.key { return }
+	if ui.focus_key() != pb.key do return
 	forms_focus_from_chrome(app, t, ui.tab_direction(active_window(app).ui) < 0 ? - 1: 1)
 }
 
@@ -342,9 +341,9 @@ address_key :: proc(app: ^App) -> ui.Key { return window_own(app).address_key }
 tab_move_current :: proc(app: ^App, delta: int) {
 	wnd := active_window(app)
 	to  := wnd.current + delta
-	if to < 0 || to >= wnd.tabs.count { return }
+	if to < 0 || to >= wnd.tabs.count do return
 	t := wnd.tabs.data[wnd.current]
-	if wnd.tabs.data[to].pinned != t.pinned { return } // (pinned tabs stay among themselves: tab_groups.odin)
+	if wnd.tabs.data[to].pinned != t.pinned do return // (pinned tabs stay among themselves: tab_groups.odin)
 	if !t.pinned { t.group = wnd.tabs.data[to].group } // into the group it moves into, out of its own past its ends
 	tree_detach(collections.to_slice(&wnd.tabs), t) // tab_tree.odin: moved by hand, out of its tree
 	wnd.current = list_move(collections.to_slice(&wnd.tabs), wnd.current, to, wnd.current)
@@ -425,7 +424,7 @@ chip_segment_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 security_chip :: proc(app: ^App, t: ^Tab, inset: f32 = -1, height: f32 = 0, radius: f32 = 0, field: ^ui.Box = nil) {
 	em  := ui.font_size()
 	sec := security_of(t)
-	if sec.label == "" { return }
+	if sec.label == "" do return
 	own := window_own(app)
 	chip_segment, chip_icon := &own.chip_segment, &own.chip_icon
 
@@ -441,7 +440,7 @@ security_chip :: proc(app: ^App, t: ^Tab, inset: f32 = -1, height: f32 = 0, radi
 		flags         = {.Clickable}
 		base         := sec.tone != .Weak ?var_tone: ui.color("text")
 		a: f32        = sec.tone != .Weak ?0.14: 0
-		chip_segment^ = {color = a > 0 ?ui.tuned(draw.Color {base.r, base.g, base.b, a}): {}, radius = radius}
+		chip_segment^ = {color = a > 0 ?ui.tuned(draw.Color {base.r, base.g, base.b, a}): {}, .radius}
 		window_bg    := ui.color("background")
 		window_bg.a   = 1
 		if ui.tags("input") {
@@ -521,7 +520,7 @@ icon_rune :: proc(glyph: string) -> rune {
 // Width of the ink of the chip's icon glyph at this text size (physical pixels).
 @(private = "file")
 chip_icon_ink :: proc(app: ^App, size: f32, glyph: string) -> f32 {
-	if glyph == "" { return 0 }
+	if glyph == "" do return 0
 	g := font.glyph(&app.fonts, app.lucide, size, icon_rune(glyph))
 	return g.size.x > 0 ?g.size.x: g.advance
 }
@@ -532,7 +531,7 @@ chip_icon_ink :: proc(app: ^App, size: f32, glyph: string) -> f32 {
 @(private = "file")
 security_chip_measure :: proc(app: ^App, t: ^Tab) -> f32 {
 	sec := security_of(t)
-	if sec.label == "" { return 0 }
+	if sec.label == "" do return 0
 	em := ui.font_size()
 	return em * (0.5 + 0.65) + math.round(em * ui.ICON_GAP) + chip_icon_ink(app, em, sec.glyph) + ui.text_width(ui.top_style().font, em, sec.label)
 }
@@ -544,7 +543,7 @@ security_chip_measure :: proc(app: ^App, t: ^Tab) -> f32 {
 chip_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	app       := (^App)(user)
 	chip_icon := &window_own(app).chip_icon
-	if chip_icon.glyph == "" { return }
+	if chip_icon.glyph == "" do return
 	size     := b.font_size
 	m        := font.metrics(&app.fonts, app.ui_font, size)
 	cy       := (b.rect.min.y + b.rect.max.y) * 0.5
@@ -714,10 +713,10 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 	if ui.menu(key) {
 		// the items are commands of the registry (commands.odin): same titles, shortcuts and conditions as elsewhere
 		web := t != nil && t.kind == .Web
-		if menu_command(app, t, "tab.new") { return }
-		if menu_command(app, t, "window.new_private") { return }
+		if menu_command(app, t, "tab.new") do return
+		if menu_command(app, t, "window.new_private") do return
 		if menu_command(app, t, "tab.reopen_closed", title = closed_reopen_title(app)) { return }
-		if menu_command(app, t, "tab.close") { return }
+		if menu_command(app, t, "tab.close") do return
 		ui.menu_separator()
 		menu_command(app, t, "nav.back")
 		menu_command(app, t, "nav.forward")
@@ -787,7 +786,7 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 chrome_shortcuts :: proc(app: ^App) {
 	// the open command palette has the keyboard (palette.odin: its own keys are read before, in palette_frame), and so
 	// has the Setup dialog (setup.odin)
-	if palette_shown_here(app) || setup_is_open(app) { return }
+	if palette_shown_here(app) || setup_is_open(app) do return
 	t    := current_tab(app)
 	n    := active_window(app).tabs.count
 	ctrl := platform.Modifiers {.Ctrl}
@@ -821,7 +820,7 @@ chrome_shortcuts :: proc(app: ^App) {
 // Escape while loading: the requests of the document stop (what arrived stays).
 stop_loading :: proc(app: ^App, t: ^Tab) {
 	load := t.load
-	if load == nil { return }
+	if load == nil do return
 	stopped := false
 	if load.task != base.NIL_HANDLE { fetch.cancel(&app.loader, load.task); load.task = base.NIL_HANDLE; stopped = true }
 

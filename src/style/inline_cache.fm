@@ -1,11 +1,9 @@
 #module style
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Compiled style attributes, kept by text for the life of a Styled. Parsing and compiling a style attribute took about
 // 3 µs per element at every restyle of it; an animation that writes element.style from script (CSSOM, page package)
@@ -54,9 +52,9 @@ inline_rule_of :: proc(p: ^Pass, text: string) -> ^Rule {
 		decls        := css.parse_declarations(text, p.opt, context.temp_allocator)
 		pre, customs := compile_declarations(p.e, decls, p.alloc, &p.stats, &p.scratch)
 		own_custom_names(customs, p.alloc) // (parsed in temp memory)
-		if len(pre) == 0 && len(customs) == 0 { return nil }
+		if len(pre) == 0 && len(customs) == 0 do return nil
 		r := (memory.new(Rule, context.temp_allocator) or_else nil)
-		r^ = Rule {decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
+		r^ = Rule {decls = pre, .customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 		return r
 	}
 	// parsed into the arena: the compiled values point into what was parsed
@@ -65,7 +63,7 @@ inline_rule_of :: proc(p: ^Pass, text: string) -> ^Rule {
 	r: ^Rule
 	if len(pre) > 0 || len(customs) > 0 {
 		r  = (memory.new(Rule, s.alloc) or_else nil)
-		r^ = Rule {decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
+		r^ = Rule {decls = pre, .customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 	}
 	inline_rule_put(p.e, s, text, r)
 	return r
@@ -90,7 +88,7 @@ inline_declaration :: proc(e: ^Engine, s: ^Styled, name, value: string) -> (pre:
 // Keeps compiled declarations (from inline_declaration on the same `s`) under another text: CSSOM serializes the
 // values it validated, and writes `name: serialized` into the attribute; inline_style_prime then finds them.
 inline_declaration_register :: proc(e: ^Engine, s: ^Styled, name, value: string, pre: []Pre_Decl, customs: []Custom_Decl) {
-	if s == nil || e == nil || e.settings.inline_cache_entries <= 0 { return }
+	if s == nil || e == nil || e.settings.inline_cache_entries <= 0 do return
 	key := inline_decl_key(name, value)
 	if _, has := collections.map_get(&s.inline_decls, key); has { return }
 	if s.inline_decls.count >= e.settings.inline_cache_entries { collections.map_clear(&s.inline_decls) }
@@ -111,7 +109,7 @@ inline_decl_key :: proc(name, value: string) -> string {
 
 @(private)
 inline_decl_of :: proc(e: ^Engine, s: ^Styled, name, value: string) -> (d: Inline_Decl, ok: bool) {
-	if s == nil || e == nil { return }
+	if s == nil || e == nil do return
 	key := inline_decl_key(name, value)
 	if d, ok = collections.map_get(&s.inline_decls, key); ok { return d, len(d.pre) > 0 || len(d.customs) > 0 }
 	opt   := parse_options(&e.settings)
@@ -144,8 +142,8 @@ inline_style_prime :: proc(e: ^Engine, s: ^Styled, text: string, parts: []Inline
 
 	r: ^Rule
 	if n_pre > 0 || n_cus > 0 {
-		pre     := (memory.make_slice(Pre_Decl, int(n_pre), s.alloc) or_else nil)
-		customs := (memory.make_slice(Custom_Decl, int(n_cus), s.alloc) or_else nil)
+		pre     := (memory.make_slice(Pre_Decl, n_pre, s.alloc) or_else nil)
+		customs := (memory.make_slice(Custom_Decl, n_cus, s.alloc) or_else nil)
 		ip, ic  := 0, 0
 
 		for d, i in pieces {
@@ -155,7 +153,7 @@ inline_style_prime :: proc(e: ^Engine, s: ^Styled, text: string, parts: []Inline
 		}
 
 		r  = (memory.new(Rule, s.alloc) or_else nil)
-		r^ = Rule {decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
+		r^ = Rule {decls = pre, .customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 	}
 	inline_rule_put(e, s, text, r)
 }

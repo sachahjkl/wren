@@ -1,11 +1,9 @@
 #module dom
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The mutation journal: what changed in the tree, node by node, for readers that update a derived structure instead of
 // rebuilding it (an incremental layout). Off until a reader turns it on (`journal_enable`): a document nobody watches
@@ -63,7 +61,7 @@ Journal :: struct {
 journal_enable :: proc(d: ^Document, max_entries: int) {
 	j    := &d.journal
 	j.max = max(max_entries, 16)
-	if j.on { return }
+	if j.on do return
 	j.on   = true
 	j.from = d.mutations
 	collections.clear(&j.entries)
@@ -89,7 +87,7 @@ journal_free :: proc(d: ^Document) {
 // the journal is off or forgot some; the reader must assume anything changed).
 journal_since :: proc(d: ^Document, since: u64) -> ([]Journal_Entry, bool) {
 	j := &d.journal
-	if !j.on || since < j.from || since > d.mutations { return nil, false }
+	if !j.on || since < j.from || since > d.mutations do return nil, false
 	lo, hi := 0, j.entries.count
 
 	for lo < hi {
@@ -103,11 +101,11 @@ journal_since :: proc(d: ^Document, since: u64) -> ([]Journal_Entry, bool) {
 @(private)
 journal_record :: proc(d: ^Document, kind: Journal_Kind, node, parent: base.Handle, name: string = "", old: string = "", had_old: bool = false, prev := base.NIL_HANDLE, next := base.NIL_HANDLE, watch: u64 = u64(0), ns := ATTR_NS_NONE) {
 	if d.observer != nil && kind != .Reslot && !(kind == .Attribute && name == CUSTOM_STATE_ATTRIBUTE) {
-		e := Journal_Entry {kind = kind, node = node, parent = parent, prev = prev, next = next, name = name, old = old, had_old = had_old, ns = ns, batch = d.batch, mutation = d.mutations}
+		e := Journal_Entry {.kind, .node, .parent, .prev, .next, .name, .old, .had_old, .ns, batch = d.batch, mutation = d.mutations}
 		d.observer(d.observer_user, d, &e)
 	}
 	j := &d.journal
-	if !j.on { return }
+	if !j.on do return
 	if j.entries.count >= j.max {
 		// forget the older half; names of dropped entries stay in the arena until it is emptied below
 		drop  := j.entries.count / 2
@@ -147,7 +145,7 @@ journal_record :: proc(d: ^Document, kind: Journal_Kind, node, parent: base.Hand
 	ov := ""
 	if old != "" && kind == .Attribute { ov = (strings.clone(old, base.arena_allocator(&j.names)) or_else "") }
 	j.live_bytes += len(nm) + len(ov)
-	collections.append(&j.entries, Journal_Entry {kind = kind, node = node, parent = parent, prev = prev, next = next, name = nm, old = ov, had_old = had_old, ns = ns, batch = d.batch, mutation = d.mutations, watch = watch, watch_gen = d.journal.watch.gen})
+	collections.append(&j.entries, Journal_Entry {.kind, .node, .parent, .prev, .next, name = nm, old = ov, .had_old, .ns, batch = d.batch, mutation = d.mutations, .watch, watch_gen = d.journal.watch.gen})
 }
 
 ////////////////////////////////
@@ -170,7 +168,7 @@ WATCH_BITS :: 62 // the bits of a mask that name features
 
 @(private)
 watch_free :: proc(w: ^Watch) {
-	if w.allocator.procedure == nil { return }
+	if w.allocator.procedure == nil do return
 	_ctx_0 := context; _ctx_0.allocator = w.allocator; context = _ctx_0
 
 	for m in ([]^collections.Map(string, u64) { &w.tags, &w.attrs, &w.ids, &w.classes }) {
@@ -215,14 +213,14 @@ Feature :: enum u8 { Tag, Attr, Id, Class }
 subtree_watch :: proc(d: ^Document, root: base.Handle) -> (bits: u64) {
 	w   := &d.journal.watch
 	bits = WATCH_KNOWN
-	if w.tags.count + w.attrs.count + w.ids.count + w.classes.count == 0 { return }
+	if w.tags.count + w.attrs.count + w.ids.count + w.classes.count == 0 do return
 	stack := collections.array_make(base.Handle, 32, context.temp_allocator)
 	collections.append(&stack, root)
 
 	for stack.count > 0 {
 		h := (collections.pop(&stack) or_else {})
 		n := get(d, h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if b, ok := collections.get(&w.tags, n.name); ok { bits |= b }
 
 		for a in n.attrs {
@@ -230,7 +228,7 @@ subtree_watch :: proc(d: ^Document, root: base.Handle) -> (bits: u64) {
 			switch a.name {
 			case "id": if b, ok := collections.get(&w.ids, a.value); ok { bits |= b }
 			case "class":
-				if w.classes.count == 0 { continue }
+				if w.classes.count == 0 do continue
 				rest := a.value
 
 				for len(rest) > 0 {

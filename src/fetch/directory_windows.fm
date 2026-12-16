@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 win :: #import "std:sys/windows"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file") VOLUME_NAME_DOS :: win.DWORD(0x0)
 
@@ -66,13 +65,13 @@ file_attributes :: proc(path: string) -> (File_Attributes, File_Status) {
 final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (string, bool) {
 	FILE_FLAG_BACKUP_SEMANTICS :: 0x0200_0000 // folders open too
 	h := win.CreateFileW(win_path(path), 0, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nil)
-	if h == win.INVALID_HANDLE_VALUE { return "", false }
+	if h == win.INVALID_HANDLE_VALUE do return "", false
 	defer win.CloseHandle(h)
 	buf: [FINAL_PATH_MAX_UNITS]u16
 	n := GetFinalPathNameByHandleW(h, win.LPWSTR(&buf[0]), u32(len(buf)), VOLUME_NAME_DOS)
-	if n == 0 || int(n) >= len(buf) { return "", false }
+	if n == 0 || int(n) >= len(buf) do return "", false
 	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
-	if err != nil { return "", false }
+	if err != nil do return "", false
 	switch {
 	case strings.has_prefix(s, `\\?\UNC\`): s = (strings.concatenate([]string {`\\`, s[8:]}, context.temp_allocator) or_else "")
 	case strings.has_prefix(s, `\\?\`): s = s[4:]
@@ -89,7 +88,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 	h := win.FindFirstFileW(win_path(pattern), &fd)
 	if h == win.INVALID_HANDLE_VALUE {
 		err := win.GetLastError()
-		if err == win.ERROR_FILE_NOT_FOUND { return l, .Ok } // an empty drive: not even "." comes back
+		if err == win.ERROR_FILE_NOT_FOUND do return l, .Ok // an empty drive: not even "." comes back
 		return l, file_status_of(err)
 	}
 	defer win.FindClose(h)
@@ -113,7 +112,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 					wide    := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 					copy(wide, w)
 					collections.append(&l.entries, Dir_Entry {
-							name = name, wide = wide,
+							.name, .wide,
 							folder   = attrs & win.FILE_ATTRIBUTE_DIRECTORY != 0,
 							link     = attrs & win.FILE_ATTRIBUTE_REPARSE_POINT != 0,
 							size     = i64(u64(fd.nFileSizeHigh) << 32 | u64(fd.nFileSizeLow)),
@@ -124,7 +123,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 				}
 			}
 		}
-		if !win.FindNextFileW(h, &fd) { break }
+		if !win.FindNextFileW(h, &fd) do break
 	}
 
 	return l, .Ok
@@ -145,10 +144,10 @@ name_cmp :: proc(a, b: Dir_Entry) -> i32 {
 
 // A FILETIME (UTC) as the local date and time: "2026-10-19 14:32".
 local_time_text :: proc(ft: u64, allocator: Allocator = context.temp_allocator) -> string {
-	if ft == 0 { return "" }
+	if ft == 0 do return ""
 	f := win.FILETIME {dwLowDateTime = win.DWORD(ft & 0xFFFF_FFFF), dwHighDateTime = win.DWORD(ft >> 32)}
 	utc, loc: win.SYSTEMTIME
-	if !FileTimeToSystemTime(&f, &utc) { return "" }
+	if !FileTimeToSystemTime(&f, &utc) do return ""
 	if !SystemTimeToTzSpecificLocalTime(nil, &utc, &loc) { loc = utc }
 	return fmt.to_string("{:04}-{:02}-{:02} {:02}:{:02}", loc.wYear, loc.wMonth, loc.wDay, loc.wHour, loc.wMinute, allocator = allocator)
 }

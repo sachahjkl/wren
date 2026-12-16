@@ -1,6 +1,5 @@
 #module style
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "wb:css"
@@ -70,8 +69,8 @@ highlight_style_at :: proc(c: ^Computed, kind: Highlight_Kind, name: string) -> 
 	every: ^Highlight_Style
 
 	for &hs in c.highlights {
-		if hs.kind != kind { continue }
-		if kind != .Custom || hs.name == name { return &hs }
+		if hs.kind != kind do continue
+		if kind != .Custom || hs.name == name do return &hs
 		if hs.name == HIGHLIGHT_NAME_ANY { every = &hs }
 	}
 
@@ -83,7 +82,7 @@ highlight_paint :: proc(s: ^Styled, d: ^dom.Document, el: base.Handle, kind: Hig
 	out.thickness, out.offset = auto_length, auto_length
 	found: Prop_Set
 	take :: proc(found: ^Prop_Set, hs: ^Highlight_Style, p: Prop) -> bool {
-		if !ps_has(hs.declared, p) || ps_has(found^, p) { return false }
+		if !ps_has(hs.declared, p) || ps_has(found^, p) do return false
 		ps_add(found, p)
 		return true
 	}
@@ -91,9 +90,9 @@ highlight_paint :: proc(s: ^Styled, d: ^dom.Document, el: base.Handle, kind: Hig
 
 	for cur := el; cur != base.NIL_HANDLE; cur = flat_parent_element(d, cur) {
 		c := style_of(s, cur)
-		if c == nil || len(c.highlights) == 0 { continue }
+		if c == nil || len(c.highlights) == 0 do continue
 		hs := highlight_style_at(c, kind, name)
-		if hs == nil { continue }
+		if hs == nil do continue
 		st := hs.style
 		if take(&found, hs, .Color) { out.color, out.has_color, out.declared_color = st.color, !ps_has(hs.current, .Color), true }
 		if take(&found, hs, .Background_Color) {
@@ -129,7 +128,7 @@ highlight_paint :: proc(s: ^Styled, d: ^dom.Document, el: base.Handle, kind: Hig
 
 // A pseudo-element's name in getComputedStyle: is it of a highlight, and a well-formed one?
 highlight_pseudo_parse :: proc(pseudo: string) -> (kind: Highlight_Kind, name: string, is_highlight, valid: bool) {
-	if !strings.has_prefix(pseudo, "::") { return }
+	if !strings.has_prefix(pseudo, "::") do return
 	t := pseudo[2:]
 	switch t {
 	case "selection": return .Selection, "", true, true
@@ -139,10 +138,10 @@ highlight_pseudo_parse :: proc(pseudo: string) -> (kind: Highlight_Kind, name: s
 	}
 
 	for word in ([6]string { ":", "selection", "target-text", "spelling-error", "grammar-error", "search-text" }) {
-		if strings.has_prefix(t, word) { return {}, "", true, false }
+		if strings.has_prefix(t, word) do return {}, "", true, false
 	}
 
-	if !strings.has_prefix(t, "highlight") { return }
+	if !strings.has_prefix(t, "highlight") do return
 	t = t[len("highlight"):]
 	if len(t) < 3 || t[0] != '(' || t[len(t) - 1] != ')' || strings.contains_any(t[1:len(t) - 1], " \t\n()") { return {}, "", true, false }
 	return .Custom, t[1:len(t) - 1], true, true
@@ -151,7 +150,7 @@ highlight_pseudo_parse :: proc(pseudo: string) -> (kind: Highlight_Kind, name: s
 // The style getComputedStyle answers for a highlight over `el`.
 highlight_computed :: proc(s: ^Styled, d: ^dom.Document, el: base.Handle, kind: Highlight_Kind, name: string, alloc: Allocator) -> ^Computed {
 	own := style_of(s, el)
-	if own == nil { return nil }
+	if own == nil do return nil
 	c := (proc(_alloc: Allocator, _val: Computed) -> ^Computed { _p := (memory.new(Computed, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(alloc, own^)
 
 	for g in Group { group_take(c, g, alloc) }

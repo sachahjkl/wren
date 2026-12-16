@@ -93,7 +93,7 @@ fixed_copy :: proc(dst: []u8, s: string) -> int {
 
 // `log_path` "" = the program's log only. force_ms 0 = never force the exit. Call from the thread that tears down.
 shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms := SHUTDOWN_FORCE_MS, tick := SHUTDOWN_WATCHDOG_TICK) {
-	if sd_users.add(1, .Acq_Rel) > 0 { return }
+	if sd_users.add(1, .Acq_Rel) > 0 do return
 	sd.active = true
 	sd.stop.store(false, .Release)
 	sd.start      = time.monotonic_now()
@@ -112,10 +112,10 @@ shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms :
 
 shutdown_step :: proc(name: string) {
 	phase(name)
-	if !sd.active { return }
+	if !sd.active do return
 	sync.mutex_lock(&sd.mu)
 	step_finished()
-	sd.step_len   = fixed_copy(sd.step[:], name)
+	sd.step_len   = fixed_copy(sd.step, name)
 	sd.step_start = time.monotonic_now()
 	sync.mutex_unlock(&sd.mu)
 }
@@ -123,9 +123,9 @@ shutdown_step :: proc(name: string) {
 // Notes the step that was running as finished now (sd.mu held).
 @(private = "file")
 step_finished :: proc() {
-	if sd.step_len == 0 || sd.done_count >= len(sd.done) { return }
+	if sd.step_len == 0 || sd.done_count >= len(sd.done) do return
 	d    := &sd.done[sd.done_count]
-	d.len = fixed_copy(d.name[:], string(sd.step[:sd.step_len]))
+	d.len = fixed_copy(d.name, string(sd.step[:sd.step_len]))
 	d.ms  = time.duration_milliseconds(time.monotonic_since(sd.step_start))
 	sd.done_count += 1
 }
@@ -134,7 +134,7 @@ step_finished :: proc() {
 shutdown_end :: proc() {
 	users := sd_users.sub(1, .Acq_Rel)
 	if users <= 0 { _ = sd_users.add(1, .Acq_Rel); return } // (no teardown began)
-	if users > 1 || !sd.active { return }
+	if users > 1 || !sd.active do return
 	sd.stop.store(true, .Release)
 	sync.sema_post(&sd.wake) // (it sleeps until its next look otherwise: every browser that closed waited up to 200 ms for this, 100 on average)
 	thread_join(sd.watchdog)
@@ -176,16 +176,16 @@ shutdown_reports :: proc() -> int { return sd.reports.load(.Acquire) }
 // thread_join is waiting for `name` ("" when it is done).
 @(private)
 shutdown_joining :: proc(name: string) {
-	if !sd.active { return }
+	if !sd.active do return
 	sync.mutex_lock(&sd.mu)
-	sd.joining_len = fixed_copy(sd.joining[:], name)
+	sd.joining_len = fixed_copy(sd.joining, name)
 	sync.mutex_unlock(&sd.mu)
 }
 
 @(private = "file")
 shutdown_line :: proc(line: string, level: log.Level = log.Level.Warning) {
 	log.log(level, line)
-	if sd.log_path == "" { return }
+	if sd.log_path == "" do return
 	strings.builder_write_string(&sd.log, line)
 	strings.builder_write_byte(&sd.log, '\n')
 	_ = os.write_entire_file(sd.log_path, transmute([]byte) strings.to_string(&sd.log))
@@ -198,7 +198,7 @@ shutdown_watchdog :: proc(_: rawptr) {
 	for !sd.stop.load(.Acquire) {
 		if (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification { seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000 }; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&sd.wake, sd.tick) { break } // (the real clock on purpose: it watches a process whose loop may be what is stuck)
 		elapsed := time.monotonic_since(sd.start)
-		if elapsed < next_report || sd.stop.load(.Acquire) { continue }
+		if elapsed < next_report || sd.stop.load(.Acquire) do continue
 		next_report = elapsed + time.Second
 		sync.mutex_lock(&sd.mu)
 		step    := string(sd.step[:sd.step_len])
@@ -241,7 +241,7 @@ phase :: proc(name: string) {
 		_, sd.phases_on  = os.lookup_env("WREN_PHASES", context.temp_allocator)
 		sd.phases_since  = time.monotonic_now()
 	}
-	if !sd.phases_on { return }
+	if !sd.phases_on do return
 	now := time.monotonic_now()
 	if sd.phase_name != "" { _ = os.write_standard_error(fmt.temp("phase {:8.1f} ms  {:<34} (at {:.1f} ms)\n", time.duration_milliseconds(time.monotonic_diff(sd.phase_at, now)), sd.phase_name, time.duration_milliseconds(time.monotonic_diff(sd.phases_since, now)))) }
 	sd.phase_name, sd.phase_at = name, now

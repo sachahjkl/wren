@@ -6,7 +6,6 @@
 #import "wb:http"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 // The response-side checks of the CORS protocol (Fetch Standard §3.2.5 "CORS check").
 //
@@ -17,7 +16,7 @@ cors_check :: proc(origin: url.Origin, credentials_include: bool, h: http.Header
 	if len(values) == 0 { return false, "no Access-Control-Allow-Origin header" }
 	if len(values) > 1 { return false, "multiple Access-Control-Allow-Origin headers" }
 	v := values[0]
-	if v == "*" && !credentials_include { return true, "" }
+	if v == "*" && !credentials_include do return true, ""
 	serialized := url.origin_serialize(origin, context.temp_allocator)
 	if v != serialized {
 		if v == "*" { return false, "wildcard Access-Control-Allow-Origin is not allowed with credentials" }
@@ -105,7 +104,7 @@ filter_cors_response_headers :: proc(h: http.Headers, credentials_include: bool,
 	for e in collections.to_slice(&exposed) { if e == "*" { star = true } }
 
 	for e in collections.to_slice(&h.list) {
-		if http.is_forbidden_response_header(e.name) { continue }
+		if http.is_forbidden_response_header(e.name) do continue
 		visible := http.is_cors_safelisted_response_header(e.name)
 		lname   := base.ascii_lower(e.name)
 

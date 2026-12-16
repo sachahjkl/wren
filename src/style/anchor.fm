@@ -6,7 +6,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // CSS Anchor Positioning 1: the values. anchor-name, anchor-scope, position-anchor, position-area, position-try-fallbacks,
 // position-try-order, position-visibility, the @position-try rules, and the lengths that hold anchor() or anchor-size()
@@ -99,7 +98,7 @@ try_rule_add :: proc(e: ^Engine, r: ^css.Rule, layer: u32) {
 	rs := e.cur
 	if old, had := collections.map_get(&rs.try_rules, r.name); had && old.layer > layer { return }
 	t := (memory.new(Try_Rule, e.alloc) or_else nil)
-	t^ = Try_Rule {decls = collections.array_to_slice(&kept), layer = layer}
+	t^ = Try_Rule {decls = collections.array_to_slice(&kept), .layer}
 	if (rs.try_rules.entries == nil) { rs.try_rules = collections.map_make(string, ^Try_Rule, 0, context.allocator) }
 	collections.map_set(&rs.try_rules, (strings.clone(r.name, e.alloc) or_else ""), t)
 }
@@ -112,13 +111,13 @@ try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
 	strings.builder_write_string(&sb, " { ")
 
 	for &d in r.declarations {
-		one      := [1]css.Declaration {d}
-		decls, _ := compile_declarations(e, one[:], context.temp_allocator)
+		one      := [d]
+		decls, _ := compile_declarations(e, one, context.temp_allocator)
 		allowed  := len(decls) > 0
 
 		for x in decls { if !try_allowed(x.prop) { allowed = false } }
 
-		if !allowed || d.important { continue }
+		if !allowed || d.important do continue
 		strings.builder_write_string(&sb, d.name)
 		strings.builder_write_string(&sb, ": ")
 		strings.builder_write_string(&sb, strings.trim_space(css.serialize_values(d.value, context.temp_allocator)))
@@ -134,7 +133,7 @@ try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
 try_rule_of :: proc(e: ^Engine, doc: ^dom.Document, h: base.Handle, name: string) -> ^Try_Rule {
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(doc, cur)
-		if n == nil { break }
+		if n == nil do break
 		if .Is_Shadow in n.flags {
 			if rs := shadow_set_of(e, cur); rs != nil {
 				if t, ok := collections.map_get(&rs.try_rules, name); ok { return t }
@@ -160,7 +159,7 @@ try_options_resolve :: proc(cx: ^Cx, env: ^Var_Env, e: ^Engine, doc: ^dom.Docume
 
 	for &o, i in opts {
 		o.rule, o.missing = nil, false
-		if o.name == "" { continue }
+		if o.name == "" do continue
 		if i >= TRY_OPTIONS_MAX { o.missing = true; continue } // (layout tries no more)
 		rule := try_rule_of(e, doc, h, o.name)
 		if rule == nil { o.missing = true; continue }
@@ -176,14 +175,13 @@ try_options_resolve :: proc(cx: ^Cx, env: ^Var_Env, e: ^Engine, doc: ^dom.Docume
 			if d.logical && flow != nil { prop = flow[prop] }
 			vals := d.value
 			if d.has_var {
-				v, ok := substitute(env, vals, 0)
-				if !ok { continue }
+				v   := substitute(env, vals, 0) or_continue
 				vals = v
 				if d.short != .None {
 					longs, ok2 := expand_shorthand(d.short, vals, context.temp_allocator)
 					found      := false
 					if ok2 { for l in longs { if l.prop == d.prop { vals = l.vals; found = true; break } } }
-					if !found { continue }
+					if !found do continue
 				}
 			}
 			switch wide_keyword(vals) {
@@ -232,9 +230,9 @@ dashed_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]string, bool) {
 
 	for part, i in parts {
 		items := split_items(part)
-		if len(items) != 1 { return nil, false }
+		if len(items) != 1 do return nil, false
 		name, ok := dashed_ident(items[0])
-		if !ok { return nil, false }
+		if !ok do return nil, false
 		names[i] = (strings.clone(name, cx.alloc) or_else "")
 	}
 
@@ -243,9 +241,9 @@ dashed_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]string, bool) {
 
 @(private)
 area_keyword :: proc(v: css.Value) -> (Area_Keyword, bool) {
-	if v.kind != .Token || v.tok.kind != .Ident { return .None, false }
+	if v.kind != .Token || v.tok.kind != .Ident do return .None, false
 	id := base.ascii_lower(v.tok.text)
-	if id == "none" { return .None, false }
+	if id == "none" do return .None, false
 	index, found := keyword_scan(id, type_info(typeid_of(Area_Keyword)).variants)
 	return Area_Keyword(index), found
 }
@@ -273,27 +271,27 @@ area_class :: proc(k: Area_Keyword) -> Area_Class {
 // that says its axis).
 @(private)
 parse_position_area :: proc(items: []css.Value) -> (Position_Area, bool) {
-	if len(items) == 0 || len(items) > 2 { return {}, false }
+	if len(items) == 0 || len(items) > 2 do return {}, false
 	a, ok := area_keyword(items[0])
-	if !ok { return {}, false }
-	if len(items) == 1 { return { a, .None }, true }
+	if !ok do return {}, false
+	if len(items) == 1 do return { a, .None }, true
 	b, ok2 := area_keyword(items[1])
-	if !ok2 { return {}, false }
+	if !ok2 do return {}, false
 	ca, cb := area_class(a), area_class(b)
 	if a == b {
 		if ca == .Neutral || ca == .Logical || ca == .Self_Logical { return { a, .None }, true }
 		return {}, false
 	}
-	if ca == .Neutral && cb == .Neutral { return { a, b }, true }
+	if ca == .Neutral && cb == .Neutral do return { a, b }, true
 	if ca == .Neutral || cb == .Neutral {
 		kw, other := ca == .Neutral ?b: a, ca == .Neutral ?a: b
 		#partial switch area_class(kw) {
 		case .Logical, .Self_Logical: return {a, b}, true // both orders mean something: as written
 		case .Horizontal, .Block, .Self_Block:
-			if other == .Span_All { return { kw, .None }, true }
+			if other == .Span_All do return { kw, .None }, true
 			return {kw, other}, true
 		case: // the second axis
-			if other == .Span_All { return { kw, .None }, true }
+			if other == .Span_All do return { kw, .None }, true
 			return {other, kw}, true
 		}
 	}
@@ -308,7 +306,7 @@ parse_position_area :: proc(items: []css.Value) -> (Position_Area, bool) {
 @(private)
 parse_try_option :: proc(cx: ^Cx, part: []css.Value) -> (o: Try_Option, ok: bool) {
 	items := split_items(part)
-	if len(items) == 0 { return }
+	if len(items) == 0 do return
 	if area, is_area := parse_position_area(items); is_area {
 		o.area = area
 		return o, true
@@ -317,11 +315,11 @@ parse_try_option :: proc(cx: ^Cx, part: []css.Value) -> (o: Try_Option, ok: bool
 
 	for it in items {
 		if name, named := dashed_ident(it); named {
-			if o.name != "" { return {}, false }
+			if o.name != "" do return {}, false
 			o.name = (strings.clone(name, cx.alloc) or_else "")
 			continue
 		}
-		if it.kind != .Token || it.tok.kind != .Ident { return {}, false }
+		if it.kind != .Token || it.tok.kind != .Ident do return {}, false
 		t: Try_Tactic
 		switch base.ascii_lower(it.tok.text) {
 		case "flip-block": t = .Flip_Block
@@ -331,7 +329,7 @@ parse_try_option :: proc(cx: ^Cx, part: []css.Value) -> (o: Try_Option, ok: bool
 		case "flip-y": t = .Flip_Y
 		case: return {}, false
 		}
-		if t in seen || int(o.n_tactics) >= TRY_TACTIC_MAX { return {}, false }
+		if t in seen || int(o.n_tactics) >= TRY_TACTIC_MAX do return {}, false
 		seen += {t}
 		o.tactics[o.n_tactics] = t
 		o.n_tactics += 1
@@ -345,12 +343,12 @@ parse_try_fallbacks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Try_Option, bool) {
 	trimmed := css.trim_values(vs)
 	if id, ok := ident_raw(trimmed); ok && base.ascii_equal_fold(id, "none") { return nil, true }
 	parts := css.split_commas(trimmed, context.temp_allocator)
-	if len(parts) == 0 { return nil, false }
+	if len(parts) == 0 do return nil, false
 	opts := (memory.make_slice(Try_Option, len(parts), cx.alloc) or_else nil)
 
 	for part, i in parts {
 		o, ok := parse_try_option(cx, part)
-		if !ok { return nil, false }
+		if !ok do return nil, false
 		opts[i] = o
 	}
 
@@ -361,14 +359,14 @@ parse_try_fallbacks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Try_Option, bool) {
 apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	c       := cx.c
 	trimmed := css.trim_values(vs)
-	if len(trimmed) == 0 { return false }
+	if len(trimmed) == 0 do return false
 	id, is_id := ident_raw(trimmed)
 	lid       := is_id ?base.ascii_lower(id): ""
 	#partial switch p {
 	case .Anchor_Name:
 		if lid == "none" { c.anchor_name = nil; return true }
 		names, ok := dashed_list(cx, trimmed)
-		if !ok { return false }
+		if !ok do return false
 		c.anchor_name = names
 	case .Anchor_Scope:
 		switch lid {
@@ -376,8 +374,8 @@ apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		case "all": c.anchor_scope = {all = true}; return true
 		}
 		names, ok := dashed_list(cx, trimmed)
-		if !ok { return false }
-		c.anchor_scope = {names = names}
+		if !ok do return false
+		c.anchor_scope = {.names}
 	case .Position_Anchor:
 		switch lid {
 		case "normal": c.position_anchor = {kind = .Normal}; return true
@@ -385,18 +383,18 @@ apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		case "auto": c.position_anchor = {kind = .Auto}; return true
 		case "match-parent": c.position_anchor = {kind = .Match_Parent}; return true
 		}
-		if len(trimmed) != 1 { return false }
+		if len(trimmed) != 1 do return false
 		name, ok := dashed_ident(trimmed[0])
-		if !ok { return false }
+		if !ok do return false
 		c.position_anchor = {kind = .Name, name = (strings.clone(name, cx.alloc) or_else "")}
 	case .Position_Area:
 		if lid == "none" { c.position_area = {}; return true }
 		a, ok := parse_position_area(split_items(trimmed))
-		if !ok { return false }
+		if !ok do return false
 		c.position_area = a
 	case .Position_Try_Fallbacks:
 		opts, ok := parse_try_fallbacks(cx, trimmed)
-		if !ok { return false }
+		if !ok do return false
 		c.position_try_fallbacks = opts
 	case .Position_Try_Order: return set_enum(trimmed, &c.position_try_order)
 	case .Position_Visibility:
@@ -411,7 +409,7 @@ apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "no-overflow": f = .No_Overflow
 			case: return false
 			}
-			if f in v { return false }
+			if f in v do return false
 			v += {f}
 		}
 
@@ -424,17 +422,17 @@ apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 @(private)
 anchor_length :: proc(cx: ^Cx, tree: ^css.Calc, flags: Len_Flags) -> (Length, bool) {
 	if css.calc_has_anchor_position(tree) && .Anchor not_in flags { return {}, false }
-	if .Anchor_Size not_in flags && .Anchor not_in flags { return {}, false }
+	if .Anchor_Size not_in flags && .Anchor not_in flags do return {}, false
 	#partial switch css.calc_type(tree) {
 	case .Length, .Length_Percent:
-	case .Percent: if .Percent not_in flags { return {}, false }
+	case .Percent: if .Percent not_in flags do return {}, false
 	case: return {}, false
 	}
 	calc_resolve_units(tree, cx.lc)
 	if cx.c.position == .Absolute || cx.c.position == .Fixed { return Length { kind = .Anchor, calc = tree }, true }
 	// not absolutely positioned: the fallback, or as if auto
 	stripped := calc_without_anchors(tree, cx.alloc)
-	if stripped == nil { return Length { kind = .Anchor }, true }
+	if stripped == nil do return Length { kind = .Anchor }, true
 	if !calc_has_percent(stripped) {
 		r := css.eval_calc(stripped, cx.lc)
 		if r < 0 && .Negative not_in flags { r = 0 }
@@ -446,13 +444,13 @@ anchor_length :: proc(cx: ^Cx, tree: ^css.Calc, flags: Len_Flags) -> (Length, bo
 // A copy of the tree with every anchor() and anchor-size() replaced by its fallback. nil: one has none.
 @(private)
 calc_without_anchors :: proc(n: ^css.Calc, a: Allocator = context.allocator) -> ^css.Calc {
-	if n == nil { return nil }
+	if n == nil do return nil
 	if n.op == .Anchor || n.op == .Anchor_Size { return n.a != nil ?calc_without_anchors(n.a, a): nil }
 	out := (memory.new(css.Calc, a) or_else nil)
 	out^ = n^
-	if n.a != nil { out.a = calc_without_anchors(n.a, a); if out.a == nil { return nil } }
-	if n.b != nil { out.b = calc_without_anchors(n.b, a); if out.b == nil { return nil } }
-	if n.c != nil { out.c = calc_without_anchors(n.c, a); if out.c == nil { return nil } }
+	if n.a != nil { out.a = calc_without_anchors(n.a, a); if out.a == nil do return nil }
+	if n.b != nil { out.b = calc_without_anchors(n.b, a); if out.b == nil do return nil }
+	if n.c != nil { out.c = calc_without_anchors(n.c, a); if out.c == nil do return nil }
 	return out
 }
 
@@ -465,7 +463,7 @@ anchored_style :: proc(cs: ^Computed) -> bool {
 	cs.position_anchor.kind == .Auto || cs.align_self == .Anchor_Center || cs.justify_self == .Anchor_Center {return true}
 
 	for s in Side {
-		if cs.inset[s].kind == .Anchor || cs.margin[s].kind == .Anchor { return true }
+		if cs.inset[s].kind == .Anchor || cs.margin[s].kind == .Anchor do return true
 	}
 
 	return cs.width.kind == .Anchor || cs.height.kind == .Anchor || cs.min_width.kind == .Anchor || cs.min_height.kind == .Anchor ||
@@ -532,11 +530,11 @@ area_tracks :: proc(area: Position_Area, rtl, self_rtl: bool) -> (x, y: [2]i8) {
 // the tactic is applied.
 @(private)
 tree_flip :: proc(n: ^css.Calc, t: Try_Tactic, axis_x: bool, a: Allocator = context.allocator) -> ^css.Calc {
-	if n == nil { return nil }
+	if n == nil do return nil
 	out := (memory.new(css.Calc, a) or_else nil)
 	out^ = n^
 	out.a, out.b, out.c = tree_flip(n.a, t, axis_x, a), n.op == .Anchor ?n.b: tree_flip(n.b, t, axis_x, a), tree_flip(n.c, t, axis_x, a)
-	if n.op != .Anchor && n.op != .Anchor_Size { return out }
+	if n.op != .Anchor && n.op != .Anchor_Size do return out
 	r         := (memory.new(css.Anchor_Ref, a) or_else nil)
 	r^         = n.anchor^
 	out.anchor = r
@@ -563,7 +561,7 @@ tree_flip :: proc(n: ^css.Calc, t: Try_Tactic, axis_x: bool, a: Allocator = cont
 		}
 		return out
 	}
-	if !mirror { return out }
+	if !mirror do return out
 	#partial switch r.side {
 	case .Top: r.side = .Bottom
 	case .Bottom: r.side = .Top
@@ -585,7 +583,7 @@ tree_flip :: proc(n: ^css.Calc, t: Try_Tactic, axis_x: bool, a: Allocator = cont
 
 @(private)
 length_flip :: proc(l: Length, t: Try_Tactic, axis_x: bool, a: Allocator = context.allocator) -> Length {
-	if l.kind != .Anchor || l.calc == nil { return l }
+	if l.kind != .Anchor || l.calc == nil do return l
 	return Length {kind = .Anchor, calc = tree_flip(l.calc, t, axis_x, a)}
 }
 
@@ -655,14 +653,14 @@ area_keyword_text :: proc(k: Area_Keyword, a: Allocator = context.temp_allocator
 
 @(private)
 area_text :: proc(p: Position_Area) -> string {
-	if p.a == .None { return "none" }
-	if p.b == .None { return area_keyword_text(p.a) }
+	if p.a == .None do return "none"
+	if p.b == .None do return area_keyword_text(p.a)
 	return (strings.concatenate([]string {area_keyword_text(p.a), " ", area_keyword_text(p.b)}, context.temp_allocator) or_else "")
 }
 
 @(private)
 option_text :: proc(o: Try_Option) -> string {
-	if o.area.a != .None { return area_text(o.area) }
+	if o.area.a != .None do return area_text(o.area)
 	parts := collections.array_make(string, 4, context.temp_allocator)
 	if o.name != "" { collections.array_append(&parts, o.name) }
 
@@ -682,7 +680,7 @@ option_text :: proc(o: Try_Option) -> string {
 // A declared value, as CSSOM serializes it, when it differs from its tokens: the keywords of position-area and the options of
 // position-try-fallbacks in their order, anchor() and anchor-size() with the name first. "": as written.
 canonical_declared :: proc(p: Prop, vs: []css.Value, alloc: Allocator = context.temp_allocator) -> string {
-	cx := Cx {alloc = alloc}
+	cx := Cx {.alloc}
 	#partial switch p {
 	case .Position_Area:
 		if a, ok := parse_position_area(split_items(css.trim_values(vs))); ok { return area_text(a) }
@@ -707,9 +705,9 @@ canonical_declared :: proc(p: Prop, vs: []css.Value, alloc: Allocator = context.
 @(private)
 has_anchor_function :: proc(vs: []css.Value) -> bool {
 	for v in vs {
-		if v.kind == .Token { continue }
+		if v.kind == .Token do continue
 		if v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "anchor") || base.ascii_equal_fold(v.tok.text, "anchor-size")) { return true }
-		if has_anchor_function(v.children) { return true }
+		if has_anchor_function(v.children) do return true
 	}
 
 	return false
@@ -765,11 +763,11 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 	switch name {
 	case "anchor-name":
-		if len(c.anchor_name) == 0 { return "none" }
+		if len(c.anchor_name) == 0 do return "none"
 		return (strings.join(c.anchor_name, ", ", context.temp_allocator) or_else "")
 	case "anchor-scope":
-		if c.anchor_scope.all { return "all" }
-		if len(c.anchor_scope.names) == 0 { return "none" }
+		if c.anchor_scope.all do return "all"
+		if len(c.anchor_scope.names) == 0 do return "none"
 		return (strings.join(c.anchor_scope.names, ", ", context.temp_allocator) or_else "")
 	case "position-anchor":
 		switch c.position_anchor.kind {
@@ -810,7 +808,7 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 			return k
 		}
 		a := c.position_area
-		if a.b == .None { return area_text(a) }
+		if a.b == .None do return area_text(a)
 		if a.a != .Center && a.b == .Span_All { return area_text({ expand(a.a, true), .None }) }
 		if a.b != .Center && a.a == .Span_All { return area_text({ expand(a.b, false), .None }) }
 		a.a, a.b = reduce(a.a), reduce(a.b)
@@ -820,10 +818,10 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 	case "position-try-order": return try_order_text(c)
 	case "position-try":
 		f := try_fallbacks_text(c)
-		if c.position_try_order == .Normal { return f }
+		if c.position_try_order == .Normal do return f
 		return (strings.concatenate([]string {try_order_text(c), " ", f}, context.temp_allocator) or_else "")
 	case "position-visibility":
-		if c.position_visibility == {} { return "always" }
+		if c.position_visibility == {} do return "always"
 		parts := collections.array_make(string, 3, context.temp_allocator)
 		if .Anchor_Valid in c.position_visibility { collections.array_append(&parts, "anchor-valid") }
 		if .Anchor_Visible in c.position_visibility { collections.array_append(&parts, "anchor-visible") }
@@ -835,7 +833,7 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 
 @(private)
 try_fallbacks_text :: proc(c: ^Computed) -> string {
-	if len(c.position_try_fallbacks) == 0 { return "none" }
+	if len(c.position_try_fallbacks) == 0 do return "none"
 	parts := (memory.make_slice(string, len(c.position_try_fallbacks), context.temp_allocator) or_else nil)
 
 	for o, i in c.position_try_fallbacks { parts[i] = option_text(o) }

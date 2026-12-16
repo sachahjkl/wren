@@ -88,14 +88,14 @@ two_stores_share_a_memory_and_wait_for_each_other :: proc(t: ^testing.T) {
 
 	// the waiting side (a worker blocked in Atomics.wait) starts first; the other (the page) stores and notifies
 	ready: sync.Sema
-	waiter := Side {engine = engine, module = module, memory = mem, export = "wait", arg = 0, ready = &ready}
-	storer := Side {engine = engine, module = module, memory = mem, export = "store", arg = 42}
+	waiter := Side {.engine, .module, memory = mem, export = "wait", arg = 0, ready = &ready}
+	storer := Side {.engine, .module, memory = mem, export = "store", arg = 42}
 	th     := thread.create_and_start_with_poly_data(&waiter, run_side)
 	sync.sema_wait(&ready)
 	// The barrier on "it is blocked": a notify says how many it woke, and the waiter goes back to waiting while the value is
 	// the same. One that wakes it is what proves the wake crosses the stores; the store then comes while it waits or just
 	// before it looks again: it sees the value either way.
-	poker := Side {engine = engine, module = module, memory = mem, export = "poke"}
+	poker := Side {.engine, .module, memory = mem, export = "poke"}
 	base.await(&poker, proc(p: ^Side) -> bool { run_side(p); return p.ok && p.result == 1 })
 	run_side(&storer)
 	thread.join(th)

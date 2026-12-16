@@ -9,7 +9,6 @@
 //   * the error codes beyond dom.Error (Web IDL exceptions and DOMException names), the same for every area;
 //   * the Embedder: what the shell supplies (navigation, the tab's session history, the profile's storage).
 
-#import "std:sync"
 #import "base:intrinsics"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -17,7 +16,6 @@ time :: #import "std:temporal"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Negative results of the web API imports, after the dom.Error range. Promise rejections use the same codes.
 WEB_ERR_TYPE :: -10 // TypeError
@@ -162,7 +160,7 @@ web_init :: proc(p: ^Page, live: bool = true) {
 @(private)
 web_destroy :: proc(p: ^Page) {
 	w := p.web
-	if w == nil { return }
+	if w == nil do return
 	if w.live {
 		collections.map_remove(&live_pages, w.id)
 		if live_pages.count == 0 { collections.map_destroy(&live_pages); live_pages = nil } // made again by the next page
@@ -198,7 +196,7 @@ web_destroy :: proc(p: ^Page) {
 // The live page with this id, nil once it is closed.
 page_by_id :: proc(id: u64) -> ^Page {
 	p, ok := collections.map_get(&live_pages, id)
-	if !ok || p.closed { return nil }
+	if !ok || p.closed do return nil
 	return p
 }
 
@@ -242,7 +240,7 @@ set_navigate_hook :: proc(p: ^Page, hook: Navigate_Hook, user: rawptr) {
 
 @(private)
 clone_heap :: proc(s: string) -> string {
-	if s == "" { return "" }
+	if s == "" do return ""
 	b := (memory.make_slice(byte, len(s), context.allocator) or_else nil)
 	copy(b, s)
 	return string(b)
@@ -275,13 +273,13 @@ Page_Task :: struct {
 post_page_task :: proc(p: ^Page, fn: Page_Task_Proc, data: rawptr, class: base.Work_Class = base.Work_Class.Background, by := #caller_location) {
 	if p.web == nil || p.web.id == 0 {
 		t        := (memory.new(Realm_Task, context.allocator) or_else nil)
-		t^        = Realm_Task {page = p, fn = fn, data = data}
+		t^        = Realm_Task {page = p, .fn, .data}
 		t.cleanup = base.on_close(p.scope, proc(d: rawptr) { (^Realm_Task)(d).dead = true }, t)
 		host.post(p.loop, run_realm_task, t, class, by)
 		return
 	}
 	t := (memory.new(Page_Task, context.allocator) or_else nil)
-	t^ = Page_Task {id = p.web.id, fn = fn, data = data}
+	t^ = Page_Task {id = p.web.id, .fn, .data}
 	host.post_work(p.loop, run_page_task, t, page_work(p, class), by)
 }
 
@@ -345,7 +343,7 @@ pop_event_detail :: proc(p: ^Page) { if p.web.event_details.count > 0 { (collect
 @(private)
 event_detail :: proc(p: ^Page, ev: u64) -> ^Event_Detail {
 	e := base.pool_get(&p.dp.events, base.Handle(ev))
-	if e == nil { return nil }
+	if e == nil do return nil
 
 	for i := p.web.event_details.count - 1; i >= 0; i -= 1 {
 		if p.web.event_details.data[i].type == e.type { return &p.web.event_details.data[i] }

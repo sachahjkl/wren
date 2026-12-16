@@ -5,9 +5,8 @@
 
 fmt :: #import "std:format"
 #import "wb:dom"
-#import "std:os"
 
-HTMLInputElement_set_type :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
+api_host_html_input_element_set_type :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
 	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "type", value))
 }
 
@@ -17,14 +16,14 @@ set_length_attr :: proc(c: ^Call, element: Api_Element, attr: string, value: i32
 	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), attr, fmt.temp("{}", value)))
 }
 
-HTMLInputElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
+api_host_html_input_element_set_max_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
 
-HTMLInputElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
+api_host_html_input_element_set_min_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
 
-HTMLTextAreaElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
+api_host_html_text_area_element_set_max_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
 
-HTMLTextAreaElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
+api_host_html_text_area_element_set_min_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
 
-HTMLOptionElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
+api_host_html_option_element_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
 	return dom_error(dom.set_text_content(c.page.doc, H(element.handle), value))
 }

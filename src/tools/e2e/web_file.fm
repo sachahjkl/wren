@@ -31,7 +31,7 @@ Result :: struct {
 
 // What a test keeps of its requests, until its end: a temporary allocator (the runner frees it after each test).
 @(private = "file")
-on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+on_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	r := (^Result)(user)
 	_ctx_0 := context; _ctx_0.allocator = base.process_context().temp_allocator; context = _ctx_0
 	switch ev.kind {
@@ -53,7 +53,7 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 @(private = "file")
 run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
 	r := (memory.new(Result, context.temp_allocator) or_else nil)
-	fetch.start(&world.loader, {request = d, on_event = on_event, user = r, collect = true})
+	fetch.start(&world.loader, {request = d, .on_event, user = r, collect = true})
 	if !wait_until(t, d.url, r, proc(r: ^Result) -> bool { return r.done }) { r.failed, r.detail = true, "timeout" }
 	return r^
 }

@@ -55,16 +55,16 @@ bench_shell :: proc(o: ^Options) -> int {
 		return 1
 	}
 	code: int
-	if on_desktop(o.window != .Headless, &code) { return code }
+	if on_desktop(o.window != .Headless, &code) do return code
 	exe, has := program(o, WREN_PROF_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	_  = os.make_directory_all(SHELL_DIR)
 	_  = os.make_directory_all(PERF_DIR)
 	r := report_begin("shell", "scenario", "inputs", "p50_ms", "p95_ms", "max_ms", "frames", "over", "gap_ms", "chrome", "tab_p95", "address_p95", "menu_p95", "wheel_p95", "resize_p95")
 
 	for s in SHELL_SCENARIOS {
-		if !chosen(o, s.name) { continue }
-		if !shell_scenario(o, &r, exe, s) { return 1 }
+		if !chosen(o, s.name) do continue
+		if !shell_scenario(o, &r, exe, s) do return 1
 	}
 
 	report_end(&r, o)
@@ -73,14 +73,13 @@ bench_shell :: proc(o: ^Options) -> int {
 
 @(private)
 shell_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Shell_Scenario) -> bool {
-	url, ok := page_url(s.page)
-	if !ok { return false }
+	url    := page_url(s.page) or_return
 	prefix := fmt.temp("{}/{}{}", SHELL_DIR, s.name, o.tag)
 	cwd, _ := os.working_directory(context.temp_allocator)
 	env    := []string {fmt.temp("WREN_PROF={}/{}", cwd, prefix), "WREN_SAMPLE=0"}
 	notes  := collections.array_make(Shell_Note, 0, context.temp_allocator)
 	w: Wren
-	if !start(&w, { exe = exe, window = o.window, prefs = o.prefs, env = env, url = url }) { return false }
+	if !start(&w, { .exe, window = o.window, prefs = o.prefs, .env, .url }) { return false }
 	first := shell_interact(&w, &notes)
 	stop(&w)
 	return shell_analyze(r, s.name, prefix, collections.to_slice(&notes), first)
@@ -154,7 +153,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 
 	for l in lines[min(2, len(lines)):] {
 		f := (strings.split(strings.trim_space(l), ",", context.temp_allocator) or_else nil)
-		if len(f) < 6 { continue }
+		if len(f) < 6 do continue
 		polled, _    := strconv.parse_i64(f[0])
 		presented, _ := strconv.parse_i64(f[1])
 		w, _         := strconv.parse_int(f[3])
@@ -173,7 +172,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 
 		k := j
 		if n.kind == "resize" { for k < frames.count && frames.data[k].width != n.width { k += 1 } }
-		if k >= frames.count { continue }
+		if k >= frames.count do continue
 		ms := ms_of(frames.data[k].presented - n.at, freq)
 		collections.append(&all, ms)
 
@@ -185,7 +184,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 	gap, previous := 0.0, i64(0)
 
 	for f in collections.to_slice(&frames) {
-		if f.polled < first || f.polled > last { continue }
+		if f.polled < first || f.polled > last do continue
 		count += 1
 		if ms_of(f.presented - f.polled, freq) > FRAME_BUDGET_MS { over += 1 }
 		if previous != 0 { gap = max(gap, ms_of(f.presented - previous, freq)) }

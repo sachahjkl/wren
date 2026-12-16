@@ -9,7 +9,6 @@
 // read in place (Latin-1 bytes or UTF-16 units; with u/v the units are decoded as code points), a
 // capture or register is an int (-1 = unset), and the backtrack stack is a growable []int.
 
-#import "base:runtime"
 mem :: #import "std:memory"
 fe :: #import "frontend"
 #import "std:collections"
@@ -43,7 +42,7 @@ lre_bytecode_len :: #force_inline proc(bc: []u8) -> int { return int(rd_u32(bc, 
 // lre_check_bytecode: a header and a body that fit in the buffer (anything read from serialized
 // bytecode is checked before it runs).
 lre_check_bytecode :: proc(bc: []u8) -> bool {
-	if len(bc) < LRE_HEADER_LEN { return false }
+	if len(bc) < LRE_HEADER_LEN do return false
 	return u64(lre_bytecode_len(bc)) <= u64(len(bc) - LRE_HEADER_LEN)
 }
 
@@ -51,10 +50,10 @@ lre_check_bytecode :: proc(bc: []u8) -> bool {
 // serialized regexp literal): every instruction and its operands lie inside the body, every jump lands on
 // an instruction, capture and register indices are in range. The matcher can then run it safely.
 lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
-	if !lre_check_bytecode(bc) { return false }
+	if !lre_check_bytecode(bc) do return false
 	ncap := lre_capture_count(bc)
 	nreg := lre_register_count(bc)
-	if ncap == 0 { return false }
+	if ncap == 0 do return false
 	end := LRE_HEADER_LEN + lre_bytecode_len(bc)
 	if lre_flags(bc) & fe.LRE_FLAG_NAMED_GROUPS != 0 {
 		// capture_count-1 names, each ending with a NUL and a scope byte
@@ -64,7 +63,7 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 			for p < len(bc) && bc[p] != 0 { p += 1 }
 
 			p += fe.LRE_GROUP_NAME_TRAILER_LEN
-			if p > len(bc) { return false }
+			if p > len(bc) do return false
 		}
 	}
 	starts := (mem.make_slice(bool, int(end + 1), scratch) or_else nil)
@@ -77,40 +76,40 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 	for pc < end {
 		starts[pc] = true
 		op        := bc[pc]
-		if int(op) >= len(fe.REOP) || fe.REOP(op) == .invalid { return false }
+		if int(op) >= len(fe.REOP) || fe.REOP(op) == .invalid do return false
 		o    := fe.REOP(op)
 		size := int(fe.reop_size[o])
-		if pc + size > end { return false }
+		if pc + size > end do return false
 		#partial switch o {
 		case .range, .range_i:
 			cnt := int(rd_u16(bc, pc + 1))
-			if cnt == 0 { return false }
+			if cnt == 0 do return false
 			size += 4 * cnt
 		case .range32, .range32_i:
 			cnt := int(rd_u16(bc, pc + 1))
-			if cnt == 0 { return false }
+			if cnt == 0 do return false
 			size += 8 * cnt
 		case .back_reference, .back_reference_i, .backward_back_reference, .backward_back_reference_i:
 			size += int(bc[pc + 1])
 		case .goto, .split_goto_first, .split_next_first, .lookahead, .negative_lookahead:
 			collections.append(&jumps, Jump {pc, pc + 5 + int(i32(rd_u32(bc, pc + 1)))})
 		case .loop:
-			if int(bc[pc + 1]) >= nreg { return false }
+			if int(bc[pc + 1]) >= nreg do return false
 			collections.append(&jumps, Jump {pc, pc + 6 + int(i32(rd_u32(bc, pc + 2)))})
 		case .loop_split_goto_first, .loop_split_next_first:
-			if int(bc[pc + 1]) >= nreg { return false }
+			if int(bc[pc + 1]) >= nreg do return false
 			collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .loop_check_adv_split_goto_first, .loop_check_adv_split_next_first:
-			if int(bc[pc + 1]) + 1 >= nreg { return false }
+			if int(bc[pc + 1]) + 1 >= nreg do return false
 			collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .set_i32, .set_char_pos, .check_advance:
-			if int(bc[pc + 1]) >= nreg { return false }
+			if int(bc[pc + 1]) >= nreg do return false
 		case .save_start, .save_end:
-			if int(bc[pc + 1]) >= ncap { return false }
+			if int(bc[pc + 1]) >= ncap do return false
 		case .save_reset:
-			if int(bc[pc + 1]) > int(bc[pc + 2]) || int(bc[pc + 2]) >= ncap { return false }
+			if int(bc[pc + 1]) > int(bc[pc + 2]) || int(bc[pc + 2]) >= ncap do return false
 		}
-		if pc + size > end { return false }
+		if pc + size > end do return false
 		pc += size
 	}
 
@@ -124,7 +123,7 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 // The group names that follow the bytecode: capture_count-1 NUL-terminated names, each followed by a
 // NUL and a scope byte (LRE_GROUP_NAME_TRAILER_LEN); an empty name is an unnamed group. nil without names.
 lre_group_names :: proc(bc: []u8) -> []u8 {
-	if lre_flags(bc) & fe.LRE_FLAG_NAMED_GROUPS == 0 { return nil }
+	if lre_flags(bc) & fe.LRE_FLAG_NAMED_GROUPS == 0 do return nil
 	return bc[LRE_HEADER_LEN + lre_bytecode_len(bc):]
 }
 
@@ -227,10 +226,10 @@ lre_exec :: proc(ctx: ^_Pkg_Context, capture: []int, bc: []u8, str: ^JS_String, 
 	is_unicode := flags & (fe.LRE_FLAG_UNICODE | fe.LRE_FLAG_UNICODE_SETS) != 0
 	sub.utf     = sub.wide && is_unicode
 	e := Exec {
-		capture    = capture,
-		ncap       = lre_capture_count(bc),
-		is_unicode = is_unicode,
-		ctx        = ctx,
+		.capture,
+		ncap = lre_capture_count(bc),
+		.is_unicode,
+		.ctx,
 	}
 	e.stack = collections.array_make(int, 64, scratch)
 
@@ -250,9 +249,9 @@ lre_exec :: proc(ctx: ^_Pkg_Context, capture: []int, bc: []u8, str: ^JS_String, 
 // Whether c is in the ranges of a .range instruction, the last of which may run to the end of the code units.
 @(private = "file")
 range_holds :: #force_inline proc(bc: []u8, p, cnt: int, c: u32) -> bool {
-	if c < rd_u16(bc, p) { return false }
+	if c < rd_u16(bc, p) do return false
 	high := rd_u16(bc, p + (cnt - 1) * 4 + 2)
-	if c >= 0xffff && high == 0xffff { return true }
+	if c >= 0xffff && high == 0xffff do return true
 	return c <= high && range_has(bc, p, cnt, c)
 }
 
@@ -261,7 +260,7 @@ range_holds :: #force_inline proc(bc: []u8, p, cnt: int, c: u32) -> bool {
 @(private = "file")
 has_search_prefix :: proc(bc: []u8) -> bool {
 	H :: LRE_HEADER_LEN
-	if len(bc) < H + LRE_SEARCH_PREFIX_LEN { return false }
+	if len(bc) < H + LRE_SEARCH_PREFIX_LEN do return false
 	return bc[H] == u8(fe.REOP.split_goto_first) && i32(rd_u32(bc, H + 1)) == LRE_SEARCH_ANY_LEN + LRE_SEARCH_GOTO_LEN &&
 	bc[H + 5] == u8(fe.REOP.any) && bc[H + 6] == u8(fe.REOP.goto) && i32(rd_u32(bc, H + 7)) == -LRE_SEARCH_PREFIX_LEN
 }
@@ -321,7 +320,7 @@ run_end :: proc(e: ^Exec, s: ^Subject, bc: []u8, p: int, from: int) -> int {
 		for i < n {
 			c := unit(s, i)
 			if fold { c = fe.lre_canonicalize(c, e.is_unicode) }
-			if !range_holds(bc, p + 3, cnt, c) { break }
+			if !range_holds(bc, p + 3, cnt, c) do break
 			i += 1
 		}
 	}
@@ -332,7 +331,7 @@ run_end :: proc(e: ^Exec, s: ^Subject, bc: []u8, p: int, from: int) -> int {
 // what comes after it.
 @(private = "file")
 run_back :: #force_inline proc(s: ^Subject, bc: []u8, pc, from, low: int) -> int {
-	if fe.REOP(bc[pc]) != .char { return from }
+	if fe.REOP(bc[pc]) != .char do return from
 	v := rd_u16(bc, pc + 1)
 	i := from
 
@@ -347,7 +346,7 @@ run_back :: #force_inline proc(s: ^Subject, bc: []u8, pc, from, low: int) -> int
 run_at :: #force_inline proc(bc: []u8, p: int) -> (atom: int, out: int) {
 	end := len(bc)
 	if fe.REOP(bc[p]) == .split_next_first {
-		if p + RUN_SPLIT_LEN >= end { return }
+		if p + RUN_SPLIT_LEN >= end do return
 		size := run_atom_size(bc, p + RUN_SPLIT_LEN)
 		at   := p + RUN_SPLIT_LEN + size
 		if size == 0 || at + RUN_SPLIT_LEN > end || fe.REOP(bc[at]) != .goto || int(i32(rd_u32(bc, at + 1))) != -(size + 2 * RUN_SPLIT_LEN) { return }
@@ -417,24 +416,23 @@ exec_search :: proc(e: ^Exec, s: ^Subject, bc: []u8, from: int) -> Lre_Status {
 			} else {
 				for cptr < n && u32(s.u8s[cptr]) != val { cptr += 1 }
 			}
-			if cptr >= n { return .no_match }
+			if cptr >= n do return .no_match
 		} else if want_range {
 			for cptr < n && !range_has(bc, ranges, cnt, unit(s, cptr)) { cptr += 1 }
 
-			if cptr >= n { return .no_match }
+			if cptr >= n do return .no_match
 		}
 		collections.clear(&e.stack)
-		st := exec_backtrack(e, s, bc, start, cptr)
-		if st != .no_match { return st }
+		exec_backtrack(e, s, bc, start, cptr) or_return
 
 		// what was saved outside any state (no state below it to undo it, as the prefix's was): the captures and registers as they were
 		for sp := e.stack.count; sp > 0; sp -= 2 { e.capture[e.stack.data[sp - 2]] = e.stack.data[sp - 1] }
 
-		if cptr >= n { return .no_match }
+		if cptr >= n do return .no_match
 		tried  := cptr
 		_, cptr = get_char(s, cptr)
 		if lead_atom != 0 { cptr = max(cptr, run_end(e, s, bc, lead_atom, tried)) }
-		if poll(e) { return .timeout }
+		if poll(e) do return .timeout
 	}
 }
 
@@ -501,7 +499,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 
 		for {
 			if sp1 > bp {
-				if stack.data[sp1 - 2] == idx { break }
+				if stack.data[sp1 - 2] == idx do break
 				sp1 -= 2
 			} else {
 				st_push2(stack, idx, capture[idx])
@@ -518,8 +516,8 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 	}
 
 	for {
-		if pc >= len(bc) { return .bytecode_error }
-		if stack.count > LRE_STACK_MAX { return .memory }
+		if pc >= len(bc) do return .bytecode_error
+		if stack.count > LRE_STACK_MAX do return .memory
 		opcode  := fe.REOP(bc[pc])
 		pc      += 1
 		matched := true
@@ -542,7 +540,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 				bp   = w >> 2
 				stack.data[sp - 1] = sp1 // next value for the copy step
 				sp -= 3
-				if type == .lookahead { break }
+				if type == .lookahead do break
 			}
 
 			if sp != 0 {
@@ -574,7 +572,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 				w   := stack.data[sp - 1]
 				bp   = w >> 2
 				st_truncate(stack, sp - 3)
-				if State_Type(w & 3) == .negative_lookahead { break }
+				if State_Type(w & 3) == .negative_lookahead do break
 			}
 
 			matched = false
@@ -614,7 +612,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 				pc1 = pc + val
 			} else {
 				pc1 = pc
-				pc  = pc + val
+				pc += val
 			}
 			push_state(stack, &bp, pc1, cptr, .split)
 		case .lookahead, .negative_lookahead:
@@ -624,14 +622,14 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case .goto:
 			val := int(i32(rd_u32(bc, pc)))
 			pc  += 4 + val
-			if poll(e) { return .timeout }
+			if poll(e) do return .timeout
 		case .line_start, .line_start_m:
-			if cptr == 0 { break }
+			if cptr == 0 do break
 			if opcode == .line_start { matched = false; break }
 			c, _ := get_prev_char(s, cptr, 0)
 			if !is_line_terminator(c) { matched = false }
 		case .line_end, .line_end_m:
-			if cptr == n { break }
+			if cptr == n do break
 			if opcode == .line_end { matched = false; break }
 			c, _ := get_char(s, cptr)
 			if !is_line_terminator(c) { matched = false }
@@ -651,13 +649,13 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case .save_start, .save_end:
 			val := int(bc[pc])
 			pc  += 1
-			if val >= ncap { return .bytecode_error }
+			if val >= ncap do return .bytecode_error
 			save(stack, capture, 2 * val + (opcode == .save_end ?1: 0), cptr)
 		case .save_reset:
 			val  := int(bc[pc])
 			val2 := int(bc[pc + 1])
 			pc   += 2
-			if val2 >= ncap { return .bytecode_error }
+			if val2 >= ncap do return .bytecode_error
 
 			for v in val..=val2 {
 				save(stack, capture, 2 * v, -1)
@@ -667,18 +665,18 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 			idx := 2 * ncap + int(bc[pc])
 			val := int(rd_u32(bc, pc + 1))
 			pc  += 5
-			if idx >= len(capture) { return .bytecode_error }
+			if idx >= len(capture) do return .bytecode_error
 			save_check(stack, capture, bp, idx, val)
 		case .loop:
 			idx := 2 * ncap + int(bc[pc])
 			val := int(i32(rd_u32(bc, pc + 1)))
 			pc  += 5
-			if idx >= len(capture) { return .bytecode_error }
+			if idx >= len(capture) do return .bytecode_error
 			val2 := int(u32(capture[idx]) - 1)
 			save_check(stack, capture, bp, idx, val2)
 			if val2 != 0 {
 				pc += val
-				if poll(e) { return .timeout }
+				if poll(e) do return .timeout
 			}
 		case .loop_split_goto_first, .loop_split_next_first, .loop_check_adv_split_goto_first, .loop_check_adv_split_next_first:
 			idx   := 2 * ncap + int(bc[pc])
@@ -686,12 +684,12 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 			val   := int(i32(rd_u32(bc, pc + 5)))
 			pc    += 9
 			if idx + 1 >= len(capture) && (opcode == .loop_check_adv_split_goto_first || opcode == .loop_check_adv_split_next_first) { return .bytecode_error }
-			if idx >= len(capture) { return .bytecode_error }
+			if idx >= len(capture) do return .bytecode_error
 			val2 := u32(capture[idx]) - 1
 			save_check(stack, capture, bp, idx, int(val2))
 			if val2 > limit {
 				pc += val
-				if poll(e) { return .timeout }
+				if poll(e) do return .timeout
 			} else {
 				if (opcode == .loop_check_adv_split_goto_first || opcode == .loop_check_adv_split_next_first) && capture[idx + 1] == cptr && val2 != limit {
 					matched = false
@@ -703,7 +701,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 						pc1 = pc + val
 					} else {
 						pc1 = pc
-						pc  = pc + val
+						pc += val
 					}
 					push_state(stack, &bp, pc1, cptr, .split)
 				}
@@ -711,12 +709,12 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case .set_char_pos:
 			idx := 2 * ncap + int(bc[pc])
 			pc  += 1
-			if idx >= len(capture) { return .bytecode_error }
+			if idx >= len(capture) do return .bytecode_error
 			save_check(stack, capture, bp, idx, cptr)
 		case .check_advance:
 			idx := 2 * ncap + int(bc[pc])
 			pc  += 1
-			if idx >= len(capture) { return .bytecode_error }
+			if idx >= len(capture) do return .bytecode_error
 			if capture[idx] == cptr { matched = false }
 		case .word_boundary, .word_boundary_i, .not_word_boundary, .not_word_boundary_i:
 			ignore_case := opcode == .word_boundary_i || opcode == .not_word_boundary_i
@@ -736,7 +734,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 			pc  += 1
 			pc1 := pc
 			pc  += cnt
-			if pc > len(bc) { return .bytecode_error }
+			if pc > len(bc) do return .bytecode_error
 			icase := opcode == .back_reference_i || opcode == .backward_back_reference_i
 
 			brk: for i in 0..<cnt {
@@ -744,7 +742,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 				if val >= ncap { matched = false; break }
 				c1s := capture[2 * val]
 				c1e := capture[2 * val + 1]
-				if c1s < 0 || c1e < 0 { continue }
+				if c1s < 0 || c1e < 0 do continue
 				if opcode == .back_reference || opcode == .back_reference_i {
 					p := c1s
 
@@ -786,7 +784,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case .range, .range_i:
 			cnt := int(rd_u16(bc, pc))
 			pc  += 2
-			if pc + 4 * cnt > len(bc) || cnt == 0 { return .bytecode_error }
+			if pc + 4 * cnt > len(bc) || cnt == 0 do return .bytecode_error
 			if cptr >= n { matched = false; break }
 			c: u32
 			c, cptr = get_char(s, cptr)
@@ -812,7 +810,7 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case .range32, .range32_i:
 			cnt := int(rd_u16(bc, pc))
 			pc  += 2
-			if pc + 8 * cnt > len(bc) || cnt == 0 { return .bytecode_error }
+			if pc + 8 * cnt > len(bc) || cnt == 0 do return .bytecode_error
 			if cptr >= n { matched = false; break }
 			c: u32
 			c, cptr = get_char(s, cptr)
@@ -836,11 +834,11 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 		case:
 			return .bytecode_error
 		}
-		if matched { continue }
+		if matched do continue
 
 		// no_match: unwind to the last split state (lookahead states are skipped)
 		for {
-			if bp == 0 { return .no_match }
+			if bp == 0 do return .no_match
 			sp := stack.count
 
 			for sp > bp {
@@ -863,9 +861,9 @@ exec_backtrack :: proc(e: ^Exec, s: ^Subject, bc: []u8, pc0: int, cptr0: int) ->
 				}
 				break
 			}
-			if type != .lookahead { break }
+			if type != .lookahead do break
 		}
 
-		if poll(e) { return .timeout }
+		if poll(e) do return .timeout
 	}
 }

@@ -12,9 +12,7 @@
 @(private)
 tc_limb :: proc(a: Int, i: int, inv_carry: ^Limb) -> Limb {
 	// For non-negative: just the magnitude limb (0 past the end).
-	if !a.neg {
-		return i < len(a.mag) ?a.mag[i]: 0
-	}
+	if !a.neg do return i < len(a.mag) ?a.mag[i]: 0
 	// Negative: two's complement = ~mag + 1, computed limb by limb with a running add carry.
 	m         := i < len(a.mag) ?a.mag[i]: 0
 	v         := ~m
@@ -31,7 +29,7 @@ Bit_Op :: enum {
 
 bit_op :: proc(a, b: Int, op: Bit_Op) -> Int {
 	width   := max(len(a.mag), len(b.mag)) + 1
-	out     := (memory.make_slice(Limb, int(width), context.allocator) or_else nil)
+	out     := (memory.make_slice(Limb, width, context.allocator) or_else nil)
 	ca: Limb = 1
 	cb: Limb = 1
 
@@ -82,9 +80,7 @@ bit_not :: proc(a: Int) -> Int {
 // pattern and we invert back to the magnitude (~x + 1). Frees the input buffer.
 @(private)
 from_tc :: proc(rneg: bool, tc: []Limb) -> Int {
-	if !rneg {
-		return norm(false, tc)
-	}
+	if !rneg do return norm(false, tc)
 	// magnitude = ~tc + 1
 	mag        := (memory.make_slice(Limb, len(tc), context.allocator) or_else nil)
 	carry: Limb = 1
@@ -101,11 +97,9 @@ from_tc :: proc(rneg: bool, tc: []Limb) -> Int {
 
 // BigInt.asUintN(bits, a): a mod 2^bits, as a non-negative value.
 as_uintn :: proc(bits: u64, a: Int) -> Int {
-	if bits == 0 {
-		return Int {}
-	}
+	if bits == 0 do return Int {}
 	nlimbs  := int((bits + LIMB_BITS - 1) / LIMB_BITS)
-	out     := (memory.make_slice(Limb, int(nlimbs), context.allocator) or_else nil)
+	out     := (memory.make_slice(Limb, nlimbs, context.allocator) or_else nil)
 	ca: Limb = 1
 
 	for i in 0..<nlimbs {
@@ -122,15 +116,11 @@ as_uintn :: proc(bits: u64, a: Int) -> Int {
 
 // BigInt.asIntN(bits, a): a mod 2^bits interpreted as a signed two's-complement value of `bits` bits.
 as_intn :: proc(bits: u64, a: Int) -> Int {
-	if bits == 0 {
-		return Int {}
-	}
+	if bits == 0 do return Int {}
 	u := as_uintn(bits, a) // non-negative, < 2^bits
 	// If the sign bit (bit bits-1) is set, the signed value is u - 2^bits.
 	sign_bit := test_bit(u, bits - 1)
-	if !sign_bit {
-		return u
-	}
+	if !sign_bit do return u
 	// result = u - 2^bits
 	two_pow := one_shifted(uint(bits))
 	defer destroy(&two_pow)
@@ -144,9 +134,7 @@ as_intn :: proc(bits: u64, a: Int) -> Int {
 test_bit :: proc(a: Int, k: u64) -> bool {
 	limb := int(k / LIMB_BITS)
 	bit  := uint(k % LIMB_BITS)
-	if limb >= len(a.mag) {
-		return false
-	}
+	if limb >= len(a.mag) do return false
 	return (a.mag[limb] >> bit) & 1 != 0
 }
 

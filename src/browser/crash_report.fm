@@ -6,10 +6,8 @@
 // opens it (crash_recovery.odin). Nothing is sent anywhere. wrentool crash-symbolize names a release's frames from its map.
 
 #import "std:strings"
-#import "std:sync"
 crash :: #import "trame:crash"
 tk_log :: #import "trame:log"
-#import "std:os"
 
 // What the [settings] section of a report can hold: the user's preferences file, cut there.
 @(private = "file") CRASH_SETTINGS_BYTES :: 16 * 1024
@@ -53,7 +51,7 @@ crash_settings_keep :: proc(text: string) {
 }
 
 @(private = "file")
-crash_settings_text :: proc "contextless" (user: rawptr, buf: []u8) -> int {
+crash_settings_text :: proc "contextless" (_: rawptr, buf: []u8) -> int {
 	n := crash_settings.n.load(.Acquire)
 	return copy(buf, crash_settings.buf[:n])
 }

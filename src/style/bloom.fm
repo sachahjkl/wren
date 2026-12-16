@@ -5,7 +5,6 @@
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // The ancestor hashes an Entry keeps (Entry.anc), and how deep inside selector lists they are looked for.
 BLOOM_ENTRY_ANCESTORS :: 4
@@ -50,7 +49,7 @@ class_bits_fill :: proc(e: ^Engine, doc: ^dom.Document) {
 	it: u32
 
 	for h, n in base.pool_next(&doc.nodes, &it) {
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 		e.class_bits.data[base.handle_index(h)] = class_bits_of(n)
 	}
 }
@@ -91,7 +90,7 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 			for stack.count > 0 {
 				h := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, h)
-				if n == nil { continue }
+				if n == nil do continue
 				class_bits_drop(e, h)
 
 				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -140,15 +139,15 @@ bloom_add_element :: proc(b: ^Bloom, n: ^dom.Node) {
 // combinators only (past a sibling combinator the relation to the subject's ancestors is no longer direct).
 compute_ancestor_hashes :: proc(ent: ^Entry) {
 	c := ent.complex
-	if c.relative || len(c.compounds) < 2 { return }
+	if c.relative || len(c.compounds) < 2 do return
 	idx := len(c.compounds) - 2
 
 	for idx >= 0 && ent.n_anc < BLOOM_ENTRY_ANCESTORS {
 		comb := c.combinators[idx]
-		if comb != .Child && comb != .Descendant { break }
+		if comb != .Child && comb != .Descendant do break
 
 		for s in c.compounds[idx].simples {
-			if ent.n_anc >= BLOOM_ENTRY_ANCESTORS { break }
+			if ent.n_anc >= BLOOM_ENTRY_ANCESTORS do break
 			h: u32
 			#partial switch s.kind {
 			case .Id: h = hash_name(s.name, SALT_ID)

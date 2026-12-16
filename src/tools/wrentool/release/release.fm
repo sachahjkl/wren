@@ -89,7 +89,7 @@ version_label :: proc() -> string { return builder.version_label(env("WREN_VERSI
 
 run_package :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Version= -Dev -Extras -AllowUnreleased -RequireUpdateManifest")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	version := tooling.flag(f, "-Version", source_version())
 	if version == "" { return fail("APP_VERSION not found in", builder.ABOUT_FILE) }
 	#if target.OS == .Windows { return package_windows(f, version) } else { return package_linux(version) }
@@ -128,12 +128,12 @@ package_linux :: proc(version: string) -> int {
 @(private)
 find_file_under :: proc(dir, name, must_contain: string) -> string {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 
 	for e in entries {
 		if e.type == .Directory { if hit := find_file_under(e.fullpath, name, must_contain); hit != "" { return hit }; continue }
 		normal, _ := strings.replace_all(e.fullpath, "\\", "/", context.temp_allocator)
-		if e.name == name && strings.contains(normal, must_contain) { return e.fullpath }
+		if e.name == name && strings.contains(normal, must_contain) do return e.fullpath
 	}
 
 	return ""
@@ -152,16 +152,16 @@ check_no_runtime_imports :: proc() -> bool {
 	if dumpbin == "" {
 		for program_files in ([]string { env("ProgramFiles"), env("ProgramFiles(x86)") }) {
 			dumpbin = find_file_under(fmt.temp("{}/Microsoft Visual Studio", program_files), "dumpbin.exe", "Hostx64/x64")
-			if dumpbin != "" { break }
+			if dumpbin != "" do break
 		}
 	}
-	if dumpbin == "" { return true }
+	if dumpbin == "" do return true
 	text, code := tooling.capture({dumpbin, "/dependents", "build/wren.exe"}, allocator = context.temp_allocator)
-	if code != 0 { return true }
+	if code != 0 do return true
 
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		dll := (strings.to_lower(strings.trim_space(line), context.temp_allocator) or_else "")
-		if !strings.has_suffix(dll, ".dll") { continue }
+		if !strings.has_suffix(dll, ".dll") do continue
 
 		for bad in RUNTIME_DLLS {
 			if strings.has_prefix(dll, bad) { _ = os.write_standard_error(fmt.to_string("wren.exe imports {}: the release must carry its runtime (Wren links the C runtime in: libcmt, libucrt, libvcruntime)\n", dll)); return false }
@@ -179,8 +179,8 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	channel := deps.read_stamp("build/wren.channel")
 	if dev && channel != "dev" { return fail("build/wren.exe is a", channel, "build, not a development one (-Dev)") }
 	if !dev && channel != "release" { return fail("build/wren.exe is a", channel, "build, not a release one: run build.bat release first") }
-	if !gen.rust_crates_up_to_date() { return 1 }
-	if !check_no_runtime_imports() { return 1 }
+	if !gen.rust_crates_up_to_date() do return 1
+	if !check_no_runtime_imports() do return 1
 	label := version_label()
 	if !dev && label == "" && !tooling.flag_has(f, "-AllowUnreleased") {
 		cwd, _ := os.working_directory(context.temp_allocator)
@@ -206,11 +206,10 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	collections.append(&to_sign, exe)
 	extras_dir := fmt.temp("{}/{}-extras", DIST, name)
 	if extras {
-		code := package_extras(extras_dir, version)
-		if code != 0 { return code }
+		package_extras(extras_dir, version) or_return
 		collections.append(&to_sign, fmt.temp("{}/testserver.exe", extras_dir))
 	}
-	if !sign_files(collections.to_slice(&to_sign)) { return 1 }
+	if !sign_files(collections.to_slice(&to_sign)) do return 1
 	if extras {
 		zip := fmt.temp("{}/{}-extras.zip", DIST, name)
 		_    = os.remove(zip)
@@ -247,7 +246,7 @@ package_extras :: proc(dir, version: string) -> int {
 	index, _ := os.read_entire_file("examples/site/index.html", context.temp_allocator)
 	if !strings.contains(string(index), DEMOS_INDEX_MARK) { return fail("examples/site/index.html is not the demos index (src/browser/demos_index.fm)") }
 	// every module a page names must be there (a page added later with a new guest fails here, not in the user's hands)
-	if !guests_built("examples/site") { return 1 }
+	if !guests_built("examples/site") do return 1
 	server  := "build/testserver.exe"
 	full, _ := os.absolute_path(server, context.temp_allocator)
 	if tooling.run({ command = { "go", "build", "-trimpath", "-o", full, "./cmd/testserver" }, dir = "tools/testserver" }) != 0 { return fail("go build of the test server failed") }
@@ -266,21 +265,21 @@ package_extras :: proc(dir, version: string) -> int {
 @(private)
 guests_built :: proc(dir: string) -> bool {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return true }
+	if err != .None do return true
 	MARK :: `src="`
 
 	for e in entries {
-		if e.type == .Directory { if !guests_built(e.fullpath) { return false }; continue }
-		if !strings.has_suffix(e.name, ".html") { continue }
+		if e.type == .Directory { if !guests_built(e.fullpath) do return false; continue }
+		if !strings.has_suffix(e.name, ".html") do continue
 		html, _ := os.read_entire_file(e.fullpath, context.temp_allocator)
 		text    := string(html)
 
 		for {
 			i := strings.index_string(text, MARK)
-			if i < 0 { break }
+			if i < 0 do break
 			text = text[i + len(MARK):]
 			end := strings.index_byte(text, '"')
-			if end < 0 { break }
+			if end < 0 do break
 			name := text[:end]
 			if strings.has_suffix(name, ".wasm") && !strings.contains_any(name, "/:") && !os.exists(fmt.temp("{}/{}", dir, name)) { _ = os.write_standard_error(fmt.to_string("{} loads {}, which is not built\n", e.name, name)); return false }
 		}
@@ -347,7 +346,7 @@ sign_files :: proc(files: []string) -> bool {
 find_signtool :: proc() -> string {
 	dir := fmt.temp("{}/{}", env("ProgramFiles(x86)"), WINDOWS_KITS_BIN)
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 	newest := ""
 
 	for e in entries {
@@ -505,10 +504,10 @@ shorten_subject :: proc(subject: string, max_line: int) -> string {
 // Merges of master (or main) back into a branch repeat changes already listed.
 @(private)
 merge_of_main :: proc(s: string) -> bool {
-	if !strings.has_prefix(s, "Merge ") { return false }
+	if !strings.has_prefix(s, "Merge ") do return false
 
 	for name in ([]string { "branch 'master' into", "branch 'main' into", "branch master into", "branch main into", "remote-tracking branch 'origin/master' into", "remote-tracking branch 'origin/main' into" }) {
-		if strings.contains(s, name) { return true }
+		if strings.contains(s, name) do return true
 	}
 
 	return false
@@ -539,13 +538,13 @@ run_notes :: proc(args: []string) -> int {
 	prev   := code == 0 ?strings.trim_space(prev_text): ""
 	range_ := prev != "" ?fmt.temp("{}..{}", prev, ref): ref
 	subjects, log_code := tooling.capture({"git", "log", "--first-parent", "--reverse", "--format=%s", range_}, allocator = context.temp_allocator)
-	if log_code != 0 { return fail("git log", range_, "failed") }
+	if log_code != 0 do return fail("git log", range_, "failed")
 	history := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
 
 	for s in (strings.split_lines(subjects, context.temp_allocator) or_else nil) {
 		line := strings.trim_right(s, "\r")
-		if line == "" || merge_of_main(line) { continue }
+		if line == "" || merge_of_main(line) do continue
 		fmt.write(&history, "- {}\n", shorten_subject(line, tooling.flag_int(f, "-MaxLine", NOTES_MAX_LINE)))
 	}
 
@@ -571,9 +570,9 @@ run_notes :: proc(args: []string) -> int {
 // Whether `s` is hex digits, at least one.
 @(private = "file")
 is_hex :: proc(s: string) -> bool {
-	if s == "" { return false }
+	if s == "" do return false
 
-	for c in transmute([]u8) s { if base.hex_value(c) < 0 { return false } }
+	for c in transmute([]u8) s { if base.hex_value(c) < 0 do return false }
 
 	return true
 }

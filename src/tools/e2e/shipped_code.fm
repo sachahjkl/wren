@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "wb:remote/api"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") NO_SHARED_CACHE :: []string {"WREN_TEST_WASM_CACHE="}
 // A value of a preference that is part of what the code is compiled for, other than the default: the program's code no longer fits.

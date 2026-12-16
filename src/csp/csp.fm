@@ -14,7 +14,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Disposition :: enum u8 { Enforce, Report_Only }
 
@@ -101,17 +100,17 @@ split_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) -> []
 }
 
 parse_policy :: proc(text: string, disposition: Disposition) -> Policy {
-	p := Policy {disposition = disposition, raw = (strings.clone(text, context.allocator) or_else "")}
+	p := Policy {.disposition, raw = (strings.clone(text, context.allocator) or_else "")}
 
 	for raw_dir in (strings.split(text, ";", context.temp_allocator) or_else nil) {
 		tokens := split_ws(raw_dir)
-		if len(tokens) == 0 { continue }
+		if len(tokens) == 0 do continue
 		name := base.ascii_lower(tokens[0])
 		dup  := false
 
 		for d in collections.to_slice(&p.directives) { if d.name == name { dup = true; break } }
 
-		if dup { continue } // only the first occurrence counts
+		if dup do continue // only the first occurrence counts
 		d := Directive {name = (strings.clone(name, context.allocator) or_else ""), raw = (strings.clone((strings.join(tokens[1:], " ", context.temp_allocator) or_else ""), context.allocator) or_else "")}
 
 		for tok in tokens[1:] {
@@ -172,11 +171,11 @@ parse_source :: proc(tok: string) -> (s: Source, ok: bool) {
 
 @(private)
 is_base64_value :: proc(s: string) -> bool {
-	if s == "" { return false }
+	if s == "" do return false
 
 	for c in transmute([]u8) s {
 		ok := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '-' || c == '_' || c == '='
-		if !ok { return false }
+		if !ok do return false
 	}
 
 	return true
@@ -184,11 +183,11 @@ is_base64_value :: proc(s: string) -> bool {
 
 @(private)
 is_scheme_name :: proc(s: string) -> bool {
-	if s == "" { return false }
+	if s == "" do return false
 
 	for c, i in transmute([]u8) s {
 		alpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		if i == 0 && !alpha { return false }
+		if i == 0 && !alpha do return false
 		if !(alpha || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.') { return false }
 	}
 
@@ -200,7 +199,7 @@ parse_host_source :: proc(tok: string) -> (s: Source, ok: bool) {
 	rest  := tok
 	s.kind = .Host
 	if i := strings.index_string(rest, "://"); i >= 0 {
-		if !is_scheme_name(rest[:i]) { return {}, false }
+		if !is_scheme_name(rest[:i]) do return {}, false
 		s.scheme = base.ascii_lower(rest[:i]) // cloned below with the other parts
 		rest     = rest[i + 3:]
 	}
@@ -210,22 +209,22 @@ parse_host_source :: proc(tok: string) -> (s: Source, ok: bool) {
 	if i := strings.last_index_byte(rest, ':'); i >= 0 {
 		port := rest[i + 1:]
 		rest  = rest[:i]
-		if port != "*" { for c in transmute([]u8) port { if c < '0' || c > '9' { return {}, false } } }
-		if port == "" { return {}, false }
+		if port != "*" { for c in transmute([]u8) port { if c < '0' || c > '9' do return {}, false } }
+		if port == "" do return {}, false
 		s.port = port
 	}
 	host := rest
-	if host == "" { return {}, false }
+	if host == "" do return {}, false
 	if host == "*" {
 		// ok
 	} else {
 		h := host
 		if strings.has_prefix(h, "*.") { h = h[2:] }
-		if h == "" { return {}, false }
+		if h == "" do return {}, false
 
 		for c in transmute([]u8) h {
 			valid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_'
-			if !valid { return {}, false }
+			if !valid do return {}, false
 		}
 	}
 	// clone strings (slices of `tok` so far)
@@ -288,7 +287,7 @@ effective :: proc(p: ^Policy, k: Directive_Kind) -> (d: ^Directive, name: string
 	for c in chain {
 		n := directive_name(c)
 
-		for &dir in collections.to_slice(&p.directives) { if dir.name == n { return &dir, n } }
+		for &dir in collections.to_slice(&p.directives) { if dir.name == n do return &dir, n }
 	}
 
 	return nil, ""
@@ -299,7 +298,7 @@ effective :: proc(p: ^Policy, k: Directive_Kind) -> (d: ^Directive, name: string
 
 @(private)
 scheme_matches :: proc(a, b: string) -> bool {
-	if a == b { return true }
+	if a == b do return true
 	switch a {
 	case "http": return b == "https"
 	case "ws": return b == "wss" || b == "http" || b == "https"
@@ -313,7 +312,7 @@ port_for :: proc(u: url.URL) -> int { return url.effective_port(u) }
 
 @(private)
 host_matches :: proc(pattern, host: string) -> bool {
-	if pattern == "*" { return true }
+	if pattern == "*" do return true
 	if strings.has_prefix(pattern, "*.") {
 		suffix := pattern[1:] // ".example.com"
 		return len(host) > len(suffix) && strings.has_suffix(host, suffix)
@@ -323,18 +322,18 @@ host_matches :: proc(pattern, host: string) -> bool {
 
 @(private)
 path_matches :: proc(pattern, path: string, redirected: bool) -> bool {
-	if pattern == "" || redirected { return true }
-	if pattern == "/" { return true }
-	if strings.has_suffix(pattern, "/") { return strings.has_prefix(path, pattern) }
+	if pattern == "" || redirected do return true
+	if pattern == "/" do return true
+	if strings.has_suffix(pattern, "/") do return strings.has_prefix(path, pattern)
 	return pattern == path
 }
 
 @(private)
 matches_self :: proc(self: url.Origin, u: url.URL) -> bool {
-	if self.opaque { return false }
-	if self.host != u.host { return false }
+	if self.opaque do return false
+	if self.host != u.host do return false
 	up := port_for(u)
-	if self.port == up && scheme_matches(self.scheme, u.scheme) { return true }
+	if self.port == up && scheme_matches(self.scheme, u.scheme) do return true
 	// an http self may upgrade to https on the default port (and ws to wss)
 	if scheme_matches(self.scheme, u.scheme) && self.port == url.default_port(self.scheme) && up == url.default_port(u.scheme) { return true }
 	return false
@@ -357,12 +356,12 @@ source_matches_url :: proc(s: Source, self: url.Origin, u: url.URL, redirected: 
 		}
 		// scheme part (defaults to the protected resource's scheme)
 		if s.scheme != "" {
-			if !scheme_matches(s.scheme, u.scheme) { return false }
+			if !scheme_matches(s.scheme, u.scheme) do return false
 		} else if !self.opaque && !scheme_matches(self.scheme, u.scheme) {
 			return false
 		}
-		if u.host == "" || !host_matches(s.host, u.host) { return false }
-		if !port_ok(s, self, u) { return false }
+		if u.host == "" || !host_matches(s.host, u.host) do return false
+		if !port_ok(s, self, u) do return false
 		return path_matches(s.path, u.path, redirected)
 	case .Nonce, .Hash:
 		return false
@@ -377,7 +376,7 @@ port_ok :: proc(s: Source, self: url.Origin, u: url.URL) -> bool {
 	case s.port == "": return up == url.default_port(u.scheme)
 	case s.port == "*": return true
 	}
-	if s.port == base.itoa(up) { return true }
+	if s.port == base.itoa(up) do return true
 	// 443 written for an https source also covers the default port of the scheme it was upgraded to
 	scheme := s.scheme != "" ?s.scheme: self.scheme
 	return s.port == base.itoa(url.default_port(scheme)) && up == url.default_port(u.scheme)
@@ -401,8 +400,8 @@ check_request :: proc(l: ^Policy_List, k: Directive_Kind, u: url.URL, self: url.
 
 	for &p in collections.to_slice(&l.policies) {
 		d, name := effective(&p, k)
-		if d == nil { continue } // the policy says nothing about this kind of request
-		if directive_allows(d, self, u, redirected, nonce) { continue }
+		if d == nil do continue // the policy says nothing about this kind of request
+		if directive_allows(d, self, u, redirected, nonce) do continue
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = u.href, enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
@@ -412,13 +411,13 @@ check_request :: proc(l: ^Policy_List, k: Directive_Kind, u: url.URL, self: url.
 
 @(private)
 directive_allows :: proc(d: ^Directive, self: url.Origin, u: url.URL, redirected: bool, nonce: string) -> bool {
-	if d.sources.count == 0 { return false } // an empty list is equivalent to 'none'
+	if d.sources.count == 0 do return false // an empty list is equivalent to 'none'
 	has_none := false
 
 	for s in collections.to_slice(&d.sources) {
 		if s.kind == .Keyword && s.keyword == .None { has_none = true; continue }
-		if s.kind == .Nonce && nonce != "" && s.value == nonce { return true }
-		if source_matches_url(s, self, u, redirected) { return true }
+		if s.kind == .Nonce && nonce != "" && s.value == nonce do return true
+		if source_matches_url(s, self, u, redirected) do return true
 	}
 
 	_ = has_none // 'none' never matches anything; kept to make the intent explicit
@@ -431,12 +430,12 @@ check_nonce :: proc(l: ^Policy_List, k: Directive_Kind, nonce: string) -> Verdic
 
 	for &p in collections.to_slice(&l.policies) {
 		d, name := effective(&p, k)
-		if d == nil { continue }
+		if d == nil do continue
 		ok := false
 
 		for s in collections.to_slice(&d.sources) { if s.kind == .Nonce && nonce != "" && s.value == nonce { ok = true } }
 
-		if ok { continue }
+		if ok do continue
 		collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = "nonce", enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
@@ -447,9 +446,9 @@ check_nonce :: proc(l: ^Policy_List, k: Directive_Kind, nonce: string) -> Verdic
 // Does any enforced policy contain this directive (upgrade-insecure-requests, block-all-mixed-content)?
 has_directive :: proc(l: ^Policy_List, name: string) -> bool {
 	for &p in collections.to_slice(&l.policies) {
-		if p.disposition != .Enforce { continue }
+		if p.disposition != .Enforce do continue
 
-		for d in collections.to_slice(&p.directives) { if d.name == name { return true } }
+		for d in collections.to_slice(&p.directives) { if d.name == name do return true }
 	}
 
 	return false

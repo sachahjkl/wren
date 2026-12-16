@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "wb:remote"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Incoming messages
@@ -39,7 +38,7 @@ cdp_message :: proc(app: ^App, cl: ^Cdp_Client, msg: []byte) {
 cdp_is_bidi_method :: proc(method: string) -> bool {
 	for ns in ([]string { "session.", "browsingContext.", "script.", "input.", "network.", "browser.", "log." }) {
 		// CDP uses "Browser." / "Log." (capital); BiDi uses lowercase module names with a dot
-		if strings.has_prefix(method, ns) && len(method) > len(ns) { return true }
+		if strings.has_prefix(method, ns) && len(method) > len(ns) do return true
 	}
 
 	return false
@@ -48,7 +47,7 @@ cdp_is_bidi_method :: proc(method: string) -> bool {
 @(private = "file")
 cdp_id_text :: proc(obj: json.Object) -> string {
 	#partial switch v in (json.object_get(&obj, "id") or_else nil) {
-	case json.Integer: return fmt.temp("{}", i64(v))
+	case json.Integer: return fmt.temp("{}", v)
 	case json.Float: return fmt.temp("{}", i64(v))
 	case json.String: return base.json_quote(string(v))
 	}
@@ -88,7 +87,7 @@ cdp_cdp_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, pa
 
 // Translates a CDP method and its params to a Wren method and params (JSON text). `kind` says how to shape the reply.
 @(private = "file")
-cdp_to_wren :: proc(app: ^App, method: string, params: json.Object) -> (wmethod, wparams: string, kind: Cdp_Reply_Kind, ok: bool) {
+cdp_to_wren :: proc(_: ^App, method: string, params: json.Object) -> (wmethod, wparams: string, kind: Cdp_Reply_Kind, ok: bool) {
 	b   := strings.builder_make(0, context.temp_allocator)
 	tab := cdp_target_tab(params) // a CDP "targetId" or the session's: Wren's tabId
 	switch method {
@@ -172,10 +171,10 @@ cdp_run :: proc(app: ^App, cl: ^Cdp_Client, id_text, cdp_method, wmethod, wparam
 		}
 	}
 	c := Call {conn = cl.conn, id = cdp_wid_text(wid), method = wmethod, params = params_obj}
-	collections.set(&cl.pending, wid, Cdp_Pending {kind = kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), bidi = bidi})
+	collections.set(&cl.pending, wid, Cdp_Pending {.kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), .bidi})
 	if !remote_reads_only(wmethod) { request_frames(app, 2) }
 	rep := remote_dispatch(app, &c)
-	if rep.deferred { return } // an op will answer through remote_send -> cdp_deliver
+	if rep.deferred do return // an op will answer through remote_send -> cdp_deliver
 	// answered at once: deliver it the same way the deferred path would
 	line := rep.code != 0 ?remote.response_error(c.id, rep.code, rep.message, rep.data): remote.response_ok(c.id, rep.result)
 	cdp_deliver(cl.conn, line)
@@ -191,13 +190,13 @@ cdp_deliver :: proc(conn: u64, line: string) {
 	c      := &the_cdp
 	tcp_id := conn & ~CDP_CONN_TAG
 	cl     := (collections.get(&c.clients, tcp_id) or_else {})
-	if cl == nil { return }
+	if cl == nil do return
 	root, err := json.parse(line, {}, context.temp_allocator)
-	if err.kind != .None { return }
+	if err.kind != .None do return
 	obj, _ := root.(json.Object)
 	wid    := cdp_parse_wid(obj)
 	p, ok  := collections.get(&cl.pending, wid)
-	if !ok { return }
+	if !ok do return
 	collections.remove(&cl.pending, wid)
 	defer { memory.free(p.msg_id, context.allocator); memory.free(p.method, context.allocator) }
 
@@ -224,7 +223,7 @@ cdp_parse_wid :: proc(obj: json.Object) -> u64 {
 
 // The CDP (or BiDi) result object for a Wren result, by the pending kind.
 @(private = "file")
-cdp_shape_result :: proc(app: ^App, cl: ^Cdp_Client, p: Cdp_Pending, result: json.Object) -> string {
+cdp_shape_result :: proc(app: ^App, _: ^Cdp_Client, p: Cdp_Pending, result: json.Object) -> string {
 	switch p.kind {
 	case .Passthrough:
 		return cdp_object_text(result)
@@ -289,7 +288,7 @@ cdp_send_error :: proc(cl: ^Cdp_Client, id_text: string, code: int, message: str
 @(private = "file")
 cdp_object_text :: proc(obj: json.Object) -> string {
 	data, err := json.marshal(json.Value(obj), {}, context.temp_allocator)
-	if err != .None { return "{}" }
+	if err != .None do return "{}"
 	return string(data)
 }
 
@@ -297,7 +296,7 @@ cdp_object_text :: proc(obj: json.Object) -> string {
 @(private = "file")
 cdp_reencode :: proc(obj: json.Object) -> string {
 	data, err := json.marshal(json.Value(obj), {}, context.temp_allocator)
-	if err != .None { return "{}" }
+	if err != .None do return "{}"
 	return string(data)
 }
 
@@ -311,12 +310,12 @@ cdp_target_tab :: proc(params: json.Object) -> u64 {
 // `,"tabId":N` when tab != 0, else "" (a fragment inside a Wren params object).
 @(private = "file")
 cdp_tab_param :: proc(tab: u64) -> string {
-	if tab == 0 { return "" }
+	if tab == 0 do return ""
 	return fmt.temp(`,"tabId":{}`, tab)
 }
 
 @(private = "file")
 cdp_tab_param_bare :: proc(tab: u64) -> string {
-	if tab == 0 { return "" }
+	if tab == 0 do return ""
 	return fmt.temp(`"tabId":{}`, tab)
 }

@@ -10,12 +10,12 @@ sha256_mod :: #import "std:crypto/sha256"
 
 sha256 :: proc(data: []byte) -> (out: [32]u8) {
 	digest := sha256_mod.hash_bytes(data)
-	_       = memory.bytes_copy(out[:], digest[:])
+	_       = memory.bytes_copy(out, digest)
 	return
 }
 
 random_bytes :: proc(out: []byte) -> bool {
-	if len(out) == 0 { return true }
+	if len(out) == 0 do return true
 	crypto.rand_bytes(out)
 	return true
 }
@@ -39,8 +39,8 @@ u256_is_zero :: proc "contextless" (a: U256) -> bool {
 @(private = "file")
 u256_cmp :: proc "contextless" (a, b: U256) -> int {
 	for i := 3; i >= 0; i -= 1 {
-		if a[i] < b[i] { return -1 }
-		if a[i] > b[i] { return 1 }
+		if a[i] < b[i] do return -1
+		if a[i] > b[i] do return 1
 	}
 
 	return 0
@@ -48,7 +48,7 @@ u256_cmp :: proc "contextless" (a, b: U256) -> int {
 
 @(private = "file")
 u256_from_be :: proc "contextless" (b: []u8) -> (out: U256) {
-	if len(b) < 32 { return }
+	if len(b) < 32 do return
 
 	for i in 0..<4 {
 		off := (3 - i) * 8
@@ -173,7 +173,7 @@ P256_Jac :: struct { x, y, z: U256 }
 
 @(private = "file")
 p256_double :: proc "contextless" (p: P256_Jac) -> P256_Jac {
-	if u256_is_zero(p.z) || u256_is_zero(p.y) { return {} }
+	if u256_is_zero(p.z) || u256_is_zero(p.y) do return {}
 	zz    := u256_mul_mod(p.z, p.z, P256_P)
 	delta := u256_sub_mod(p.x, zz, P256_P)
 	gamma := u256_add_mod(p.x, zz, P256_P)
@@ -196,8 +196,8 @@ p256_double :: proc "contextless" (p: P256_Jac) -> P256_Jac {
 
 @(private = "file")
 p256_add :: proc "contextless" (p, q: P256_Jac) -> P256_Jac {
-	if u256_is_zero(p.z) { return q }
-	if u256_is_zero(q.z) { return p }
+	if u256_is_zero(p.z) do return q
+	if u256_is_zero(q.z) do return p
 	z1z1 := u256_mul_mod(p.z, p.z, P256_P)
 	z2z2 := u256_mul_mod(q.z, q.z, P256_P)
 	u1   := u256_mul_mod(p.x, z2z2, P256_P)
@@ -207,7 +207,7 @@ p256_add :: proc "contextless" (p, q: P256_Jac) -> P256_Jac {
 	h    := u256_sub_mod(u2, u1, P256_P)
 	r    := u256_sub_mod(s2, s1, P256_P)
 	if u256_is_zero(h) {
-		if u256_is_zero(r) { return p256_double(p) }
+		if u256_is_zero(r) do return p256_double(p)
 		return {}
 	}
 	hh   := u256_mul_mod(h, h, P256_P)
@@ -239,7 +239,7 @@ p256_scalar_mul :: proc "contextless" (k: U256, p: P256_Jac) -> P256_Jac {
 
 @(private = "file")
 p256_to_affine :: proc "contextless" (p: P256_Jac) -> (x, y: U256, ok: bool) {
-	if u256_is_zero(p.z) { return {}, {}, false }
+	if u256_is_zero(p.z) do return {}, {}, false
 	zinv  := u256_inv_mod(p.z, P256_P)
 	zinv2 := u256_mul_mod(zinv, zinv, P256_P)
 	zinv3 := u256_mul_mod(zinv2, zinv, P256_P)
@@ -248,7 +248,7 @@ p256_to_affine :: proc "contextless" (p: P256_Jac) -> (x, y: U256, ok: bool) {
 
 @(private = "file")
 p256_on_curve :: proc "contextless" (x, y: U256) -> bool {
-	if u256_cmp(x, P256_P) >= 0 || u256_cmp(y, P256_P) >= 0 { return false }
+	if u256_cmp(x, P256_P) >= 0 || u256_cmp(y, P256_P) >= 0 do return false
 	lhs     := u256_mul_mod(y, y, P256_P)
 	x2      := u256_mul_mod(x, x, P256_P)
 	x3      := u256_mul_mod(x2, x, P256_P)
@@ -277,15 +277,14 @@ ec_generate :: proc() -> (k: Ec_Key, ok: bool) {
 
 	for {
 		buf: [32]u8
-		crypto.rand_bytes(buf[:])
-		d := u256_from_be(buf[:])
+		crypto.rand_bytes(buf)
+		d := u256_from_be(buf)
 		if !u256_is_zero(d) && u256_cmp(d, P256_N) < 0 {
-			priv.d = d
-			q     := p256_scalar_mul(d, p256_gen())
-			qx, qy, qok := p256_to_affine(q)
-			if !qok { continue }
-			u256_to_be(qx, priv.x[:])
-			u256_to_be(qy, priv.y[:])
+			priv.d  = d
+			q      := p256_scalar_mul(d, p256_gen())
+			qx, qy := p256_to_affine(q) or_continue
+			u256_to_be(qx, priv.x)
+			u256_to_be(qy, priv.y)
 			return Ec_Key {key = priv}, true
 		}
 	}
@@ -301,36 +300,35 @@ ec_destroy :: proc(k: ^Ec_Key) {
 
 // The public point (x, y), 32 bytes each.
 ec_public :: proc(k: Ec_Key) -> (x, y: [32]u8, ok: bool) {
-	if k.key == nil { return }
+	if k.key == nil do return
 	return k.key.x, k.key.y, true
 }
 
 // ECDSA over SHA-256(message): the DER Ecdsa-Sig-Value WebAuthn signatures use.
 ec_sign :: proc(k: Ec_Key, message: []byte, allocator: Allocator = context.allocator) -> ([]byte, bool) {
-	if k.key == nil { return nil, false }
+	if k.key == nil do return nil, false
 	h := sha256(message)
-	e := u256_from_be(h[:])
+	e := u256_from_be(h)
 	if u256_cmp(e, P256_N) >= 0 { e, _ = u256_sub_raw(e, P256_N) }
 
 	for {
 		kb: [32]u8
-		crypto.rand_bytes(kb[:])
-		kv := u256_from_be(kb[:])
-		if u256_is_zero(kv) || u256_cmp(kv, P256_N) >= 0 { continue }
-		rp         := p256_scalar_mul(kv, p256_gen())
-		rx, _, rok := p256_to_affine(rp)
-		if !rok { continue }
-		r := rx
+		crypto.rand_bytes(kb)
+		kv := u256_from_be(kb)
+		if u256_is_zero(kv) || u256_cmp(kv, P256_N) >= 0 do continue
+		rp    := p256_scalar_mul(kv, p256_gen())
+		rx, _ := p256_to_affine(rp) or_continue
+		r     := rx
 		if u256_cmp(r, P256_N) >= 0 { r, _ = u256_sub_raw(r, P256_N) }
-		if u256_is_zero(r) { continue }
+		if u256_is_zero(r) do continue
 		kinv := u256_inv_mod(kv, P256_N)
 		rd   := u256_mul_mod(r, k.key.d, P256_N)
 		s    := u256_mul_mod(kinv, u256_add_mod(e, rd, P256_N), P256_N)
-		if u256_is_zero(s) { continue }
+		if u256_is_zero(s) do continue
 		raw: [64]u8
 		u256_to_be(r, raw[:32])
 		u256_to_be(s, raw[32:])
-		return ecdsa_raw_to_der(raw[:], allocator), true
+		return ecdsa_raw_to_der(raw, allocator), true
 	}
 }
 
@@ -349,15 +347,15 @@ ecdsa_der_to_raw :: proc(der: []byte, size: int, out: []byte) -> bool {
 	p := 2
 
 	for i in 0..<2 {
-		if p + 2 > len(der) || der[p] != 0x02 { return false }
+		if p + 2 > len(der) || der[p] != 0x02 do return false
 		n := int(der[p + 1])
 		p += 2
-		if p + n > len(der) { return false }
+		if p + n > len(der) do return false
 		v := der[p:][:n]
 
 		for len(v) > size && v[0] == 0 { v = v[1:] }
 
-		if len(v) > size { return false }
+		if len(v) > size do return false
 		copy(out[i * size + size - len(v):], v)
 		p += n
 	}
@@ -367,26 +365,25 @@ ecdsa_der_to_raw :: proc(der: []byte, size: int, out: []byte) -> bool {
 
 // Verifies an ES256 signature (DER) of `message` with the public point (x, y).
 es256_verify :: proc(x, y: []byte, message, der_signature: []byte) -> bool {
-	if len(x) != 32 || len(y) != 32 { return false }
+	if len(x) != 32 || len(y) != 32 do return false
 	qx := u256_from_be(x)
 	qy := u256_from_be(y)
-	if !p256_on_curve(qx, qy) { return false }
+	if !p256_on_curve(qx, qy) do return false
 	raw: [64]u8
-	if !ecdsa_der_to_raw(der_signature, 32, raw[:]) { return false }
+	if !ecdsa_der_to_raw(der_signature, 32, raw) do return false
 	r := u256_from_be(raw[:32])
 	s := u256_from_be(raw[32:])
-	if u256_is_zero(r) || u256_cmp(r, P256_N) >= 0 { return false }
-	if u256_is_zero(s) || u256_cmp(s, P256_N) >= 0 { return false }
+	if u256_is_zero(r) || u256_cmp(r, P256_N) >= 0 do return false
+	if u256_is_zero(s) || u256_cmp(s, P256_N) >= 0 do return false
 	h := sha256(message)
-	e := u256_from_be(h[:])
+	e := u256_from_be(h)
 	if u256_cmp(e, P256_N) >= 0 { e, _ = u256_sub_raw(e, P256_N) }
 	w     := u256_inv_mod(s, P256_N)
 	u1    := u256_mul_mod(e, w, P256_N)
 	u2    := u256_mul_mod(r, w, P256_N)
 	q_jac := P256_Jac {x = qx, y = qy, z = U256 {1, 0, 0, 0}}
 	pt    := p256_add(p256_scalar_mul(u1, p256_gen()), p256_scalar_mul(u2, q_jac))
-	px, _, pok := p256_to_affine(pt)
-	if !pok { return false }
+	px, _ := p256_to_affine(pt) or_return
 	if u256_cmp(px, P256_N) >= 0 { px, _ = u256_sub_raw(px, P256_N) }
 	return px == r
 }
@@ -428,8 +425,8 @@ rsa_to_be :: proc "contextless" (a: ^Rsa_Big, out: []u8) {
 @(private = "file")
 rsa_cmp :: proc "contextless" (a, b: ^Rsa_Big) -> int {
 	for i := a.n - 1; i >= 0; i -= 1 {
-		if a.limbs[i] < b.limbs[i] { return -1 }
-		if a.limbs[i] > b.limbs[i] { return 1 }
+		if a.limbs[i] < b.limbs[i] do return -1
+		if a.limbs[i] > b.limbs[i] do return 1
 	}
 
 	return 0
@@ -497,7 +494,7 @@ rs256_verify :: proc(n, e: []byte, message, signature: []byte) -> bool {
 	n_limbs := (k + 3) / 4
 	m_big   := rsa_from_be(mod, n_limbs)
 	s_big   := rsa_from_be(signature, n_limbs)
-	if rsa_cmp(&s_big, &m_big) >= 0 { return false }
+	if rsa_cmp(&s_big, &m_big) >= 0 do return false
 
 	res: Rsa_Big
 	res.n        = n_limbs
@@ -518,22 +515,22 @@ rs256_verify :: proc(n, e: []byte, message, signature: []byte) -> bool {
 	// EMSA-PKCS1-v1_5 with SHA-256: 0x00 || 0x01 || 0xFF...0xFF (>= 8) || 0x00 || DigestInfo || hash
 	prefix := [19]u8 {0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20}
 	t_len  := len(prefix) + 32
-	if k < t_len + 11 { return false }
-	if em[0] != 0x00 || em[1] != 0x01 { return false }
+	if k < t_len + 11 do return false
+	if em[0] != 0x00 || em[1] != 0x01 do return false
 	ps_end := k - t_len - 1
 
 	for i in 2..<ps_end {
-		if em[i] != 0xFF { return false }
+		if em[i] != 0xFF do return false
 	}
 
-	if em[ps_end] != 0x00 { return false }
+	if em[ps_end] != 0x00 do return false
 
 	for i in 0..<len(prefix) {
-		if em[ps_end + 1 + i] != prefix[i] { return false }
+		if em[ps_end + 1 + i] != prefix[i] do return false
 	}
 
 	h := sha256(message)
-	return crypto.constant_time_equal(em[k - 32:], h[:])
+	return crypto.constant_time_equal(em[k - 32:], h)
 }
 
 // The hmac-secret salts of PRF inputs: SHA-256("WebAuthn PRF" || 0x00 || input), one or two (WebAuthn §10.1.4).
@@ -547,7 +544,7 @@ prf_salt :: proc(v: Prf_Values, out: ^[64]u8) -> int {
 		copy(out, h[:])
 	}
 	one(v.first, out[:32])
-	if !v.has_second { return 32 }
+	if !v.has_second do return 32
 	one(v.second, out[32:])
 	return 64
 }

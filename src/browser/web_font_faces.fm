@@ -11,7 +11,6 @@ config :: #import "trame:config"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Web faces shared between pages and tabs
@@ -28,7 +27,7 @@ WEB_FACE_PREFS := [1]config.Def {
 		description = "Web fonts (DirectWrite faces of the pages' @font-face) kept loaded once no page uses them, for the next pages of the site and for other tabs: they then show at once, without being loaded and shaped again. The least recently left go first."},
 }
 
-register_web_face_prefs :: proc(p: ^config.Prefs) { config.register(p, WEB_FACE_PREFS[:]) }
+register_web_face_prefs :: proc(p: ^config.Prefs) { config.register(p, WEB_FACE_PREFS) }
 
 Shared_Face :: struct {
 	key:        string,
@@ -48,7 +47,7 @@ Shared_Faces :: struct {
 
 @(private = "file")
 web_faces_kept :: proc() -> int {
-	if the_app == nil || !the_app.font_cfg.web_faces_loaded { return 64 }
+	if the_app == nil || !the_app.font_cfg.web_faces_loaded do return 64
 	return the_app.font_cfg.web_faces_kept
 }
 
@@ -62,8 +61,7 @@ shared_face_acquire :: proc(pf: ^Page_Fonts, data: []byte, family: string, weigh
 	}
 	copied := (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(copied, data)
-	id, ok := font.load_memory(pf.state, copied, true, 0, {}, family, weight, style)
-	if !ok { return 0, false }
+	id       := font.load_memory(pf.state, copied, true, 0, {}, family, weight, style) or_return
 	sh.loads += 1
 	sf       := (memory.new(Shared_Face, context.allocator) or_else nil)
 	sf.key    = (strings.clone(key, context.allocator) or_else "")
@@ -81,7 +79,7 @@ shared_face_release :: proc(pf: ^Page_Fonts, id: font.Font_Id) {
 	sf := collections.get(&sh.by_id, id) or_else nil
 	if sf == nil || sf.id != id { font.unload(pf.state, id); return }
 	sf.refs -= 1
-	if sf.refs > 0 { return }
+	if sf.refs > 0 do return
 	sh.idle_seq  += 1
 	sf.idle_since = sh.idle_seq
 	shared_faces_trim(pf, web_faces_kept())
@@ -100,7 +98,7 @@ own_cascade :: proc(pf: ^Page_Fonts, id: font.Font_Id, entries: []font.Cascade_E
 
 	for e in entries {
 		sf := collections.get(&pf.shared.by_id, e.font) or_else nil
-		if sf == nil { continue }
+		if sf == nil do continue
 		attach_derived(&pf.shared, sf, id)
 		attached = true
 	}
@@ -110,9 +108,9 @@ own_cascade :: proc(pf: ^Page_Fonts, id: font.Font_Id, entries: []font.Cascade_E
 
 @(private = "file")
 attach_derived :: proc(sh: ^Shared_Faces, sf: ^Shared_Face, id: font.Font_Id) {
-	if id == 0 || id == sf.id { return }
+	if id == 0 || id == sf.id do return
 
-	for d in collections.to_slice(&sf.derived) { if d == id { return } }
+	for d in collections.to_slice(&sf.derived) { if d == id do return }
 
 	collections.append(&sf.derived, id)
 	if !collections.has(&sh.by_id, id) { collections.set(&sh.by_id, id, sf) }
@@ -126,12 +124,12 @@ shared_faces_trim :: proc(pf: ^Page_Fonts, kept: int) {
 		idle, oldest := 0, (^Shared_Face)(nil)
 
 		for _me0 in sh.by_key.entries { if _me0.state != .Occupied do continue; sf := _me0.value;
-			if sf.refs > 0 { continue }
+			if sf.refs > 0 do continue
 			idle += 1
 			if oldest == nil || sf.idle_since < oldest.idle_since { oldest = sf }
 		}
 
-		if idle <= kept || oldest == nil { return }
+		if idle <= kept || oldest == nil do return
 		shared_face_unload(pf, oldest)
 		page_fonts_forget(pf)
 	}
@@ -200,7 +198,7 @@ blocking_text_update :: proc(pf: ^Page_Fonts, t: ^Tab) {
 	collections.clear(&b.families)
 	collections.clear(&b.memo)
 	b.layout = &t.layout
-	if t.page == nil { return }
+	if t.page == nil do return
 	fams, next_ms := page.fonts_blocking_families(t.page)
 
 	for f in fams { collections.append(&b.families, (strings.clone(f, context.allocator) or_else "")) }
@@ -215,7 +213,7 @@ blocking_text_update :: proc(pf: ^Page_Fonts, t: ^Tab) {
 }
 
 @(private = "file")
-GENERIC_FAMILIES := [13]string {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong"}
+GENERIC_FAMILIES := ["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong"]
 
 // Whether the text of a display item of layout `l` is to be drawn invisible now.
 web_text_invisible :: proc(l: ^Layout, cs: ^style.Computed) -> bool {
@@ -232,13 +230,13 @@ web_text_invisible :: proc(l: ^Layout, cs: ^style.Computed) -> bool {
 
 		for w in collections.to_slice(&pf.web) { if w.family == name && (w.owner == pf.scope || w.owner == nil) { has_web = true; break } }
 
-		if has_web { break walk } // a face of the family is there: it (or the system fallback) draws
+		if has_web do break walk // a face of the family is there: it (or the system fallback) draws
 
 		for p in collections.to_slice(&b.families) { if p == name { invisible = true; break walk } }
 
-		for g in GENERIC_FAMILIES { if g == name { break walk } }
+		for g in GENERIC_FAMILIES { if g == name do break walk }
 
-		if font.has_system_family(pf.state, name) { break walk }
+		if font.has_system_family(pf.state, name) do break walk
 	}
 
 	collections.set(&b.memo, key, invisible)

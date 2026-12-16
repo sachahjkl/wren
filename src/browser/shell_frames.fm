@@ -40,7 +40,6 @@
 // What a script observes is the same: the events it is given come in the order they happened, and nothing it can read
 // (the selection, the scroll offsets, the focus) changes under it.
 
-#import "base:runtime"
 #import "std:math"
 #import "std:slice"
 time :: #import "std:temporal"
@@ -75,7 +74,7 @@ SHELL_FRAME_PREFS := [6]config.Def {
 		description = "While a page is busy (a long script), keep playing a video that fills its box by drawing its newest picture over the page's last frame, so the video does not freeze with the rest of the page. auto: on. off: the video freezes with the page. verify: a diagnostic mode that also records the normal path and reports in the console when the fast path would differ from it."},
 }
 
-register_shell_frame_prefs :: proc(p: ^config.Prefs) { config.register(p, SHELL_FRAME_PREFS[:]) }
+register_shell_frame_prefs :: proc(p: ^config.Prefs) { config.register(p, SHELL_FRAME_PREFS) }
 
 Shell_Frame_Settings :: struct {
 	preempt:         bool,
@@ -213,7 +212,7 @@ shell_frames_init :: proc(app: ^App) {
 }
 
 shell_frames_on_pref :: proc(app: ^App) {
-	if !app.chrome_frames.started { return }
+	if !app.chrome_frames.started do return
 	shell_install_hook(app)
 }
 
@@ -326,7 +325,7 @@ shell_take_scroll :: proc(app: ^App) {
 
 		for b in collections.to_slice(&app.chrome_frames.boxes) { lay.set_scroll(&t.layout, b.node, b.to) }
 
-		if app.chrome_frames.pending_scroll == {} { continue }
+		if app.chrome_frames.pending_scroll == {} do continue
 		size       := draw.rect_size(active_window(app).page_rect)
 		lo, hi     := lay.doc_scroll_x_range(&t.layout, size.x)
 		to         := [2]f32 {t.layout.doc_scroll_x, t.scroll} + app.chrome_frames.pending_scroll
@@ -365,7 +364,7 @@ shell_preempt :: proc(user: rawptr) {
 	// one chrome frame per refresh: a little early, the wait for the screen's slot below does the rest (a resize step
 	// has no such rate: the chrome must show at the new size before the composer stretches the last frame)
 	since := time.duration_milliseconds(time.monotonic_diff(app.chrome_frames.last_present, now))
-	if !pacer_resize_step(app) && since < wnd.pacer.period_ms * 0.75 { return }
+	if !pacer_resize_step(app) && since < wnd.pacer.period_ms * 0.75 do return
 	// and only when the chrome has something new to show: input (or a message: a resize, a repaint), an animation of its
 	// own, a wake it asked for (a caret's blink), or the page's animations the compositor runs and its caret's blink
 	// (shell_shown.odin). Otherwise the page keeps the thread: no cost to a busy page nobody touches.
@@ -388,7 +387,7 @@ shell_preempt_styling :: proc(user: rawptr) {
 @(private = "file")
 shell_page_moves :: proc(app: ^App) -> bool {
 	t := current_tab(app)
-	if t == nil || t.kind != .Web || !shell_layout_paintable(app, t) { return false }
+	if t == nil || t.kind != .Web || !shell_layout_paintable(app, t) do return false
 	_, moving := shell_shown_wanted(app, t)
 	return moving
 }
@@ -424,7 +423,7 @@ shell_chrome_frame :: proc(app: ^App) {
 	// a Light frame of the gate (windows.odin): in a full frame's page phase, or in a chrome frame's poll
 	gate := platform.frame_gate()
 	gate_token, admitted := platform.frame_gate_begin(gate, .Light)
-	if !admitted { return }
+	if !admitted do return
 	defer platform.frame_gate_end(gate, gate_token)
 	// the screen's slot: a frame only when the swap chain can take one now (the guest is not kept waiting for it). A
 	// resize step skips it: its frame is presented at once, whatever the screen is doing
@@ -592,7 +591,7 @@ shell_route :: proc(app: ^App, ev: platform.Event, chrome: ^collections.Array(pl
 // `ev` waits for the next full frame of the window, for what tab `t` shows now (nil: for the chrome).
 @(private = "file")
 shell_hold :: proc(app: ^App, ev: platform.Event, t: ^Tab) {
-	collections.append(&app.chrome_frames.deferred, Deferred_Input {ev = ev, window = active_window(app).id, tab = t != nil ?t.id: 0, page = t != nil ?t.page: nil})
+	collections.append(&app.chrome_frames.deferred, Deferred_Input {.ev, window = active_window(app).id, tab = t != nil ?t.id: 0, page = t != nil ?t.page: nil})
 }
 
 // What waits for a document the active window no longer shows goes, and what its press kept with the page: what the user aimed at is gone. (Nothing of another window's: its tab
@@ -609,7 +608,7 @@ shell_deferred_follow :: proc(app: ^App) {
 			if d.ev.kind == .Mouse_Press { g.held -= { d.ev.button } }
 			continue
 		}
-		if window_by_id(app, d.window) == nil { continue }
+		if window_by_id(app, d.window) == nil do continue
 		app.chrome_frames.deferred.data[kept] = d
 		kept += 1
 	}
@@ -643,7 +642,7 @@ shell_shown_scroll :: proc(t: ^Tab) -> draw.Vec2 {
 
 // What chrome frames scroll belongs to one tab: another one's is dropped (it is shown no more).
 shell_pending_for :: proc(app: ^App, t: ^Tab) {
-	if app.chrome_frames.pending_tab == t.id { return }
+	if app.chrome_frames.pending_tab == t.id do return
 	app.chrome_frames.pending_scroll, app.chrome_frames.pending_tab = {}, t.id
 	collections.clear(&app.chrome_frames.boxes)
 }
@@ -684,14 +683,14 @@ shell_bar_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, over_page: bool)
 		shown := shell_shown_scroll(t)
 
 		for vertical in ([2]bool { true, false }) {
-			if !(vertical ?snap.bar: snap.bar_x) { continue }
+			if !(vertical ?snap.bar: snap.bar_x) do continue
 			ax    := vertical ?1: 0
 			track := vertical ?snap.bar_track: snap.bar_x_track
 			at    := snap.limit[ax] > snap.lo[ax] ?clamp((shown[ax] - snap.lo[ax]) / (snap.limit[ax] - snap.lo[ax]), 0, 1): 0
 			thumb := thumb_along(track, vertical ?snap.bar_thumb: snap.bar_x_thumb, vertical, at)
-			if !draw.rect_contains(thumb, p) { continue }
+			if !draw.rect_contains(thumb, p) do continue
 			rail := bar_rail(track, vertical)
-			gesture_take(app, t, .Thumb, .Left).thumb = Scrollbar_Drag {node = base.NIL_HANDLE, vertical = vertical, grab = p[ax] - thumb.min[ax],
+			gesture_take(app, t, .Thumb, .Left).thumb = Scrollbar_Drag {node = base.NIL_HANDLE, .vertical, grab = p[ax] - thumb.min[ax],
 				track_min = rail.min[ax], travel = (rail.max[ax] - rail.min[ax]) - (thumb.max[ax] - thumb.min[ax]), lo = snap.lo[ax], limit = snap.limit[ax]}
 			bar_over_set(app, {&t.layout, base.NIL_HANDLE, vertical, {.Thumb, true}})
 			return true
@@ -700,7 +699,7 @@ shell_bar_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, over_page: bool)
 		return shell_box_bar_press(app, t, p) // a container's thumb, shown from the layout (shell_shown.odin)
 	case .Mouse_Move:
 		// (a container's drag goes on while its page can be painted from its layout; else its moves wait for the page)
-		if !shell_holds_thumb(app, g, t) { return false }
+		if !shell_holds_thumb(app, g, t) do return false
 		dr := g.thumb
 		ax := dr.vertical ?1: 0
 		f  := dr.travel > 0 ?clamp((p[ax] - dr.grab - dr.track_min) / dr.travel, 0, 1): 0
@@ -715,7 +714,7 @@ shell_bar_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, over_page: bool)
 		shell_async_scroll_to(app, t, to)
 		return true
 	case .Mouse_Release:
-		if ev.button != .Left || !shell_holds_thumb(app, g, t) { return false }
+		if ev.button != .Left || !shell_holds_thumb(app, g, t) do return false
 		bar_let_go(app, t, ev, over_page)
 		return true
 	}
@@ -763,7 +762,7 @@ shell_deferred_buttons_or_keys :: proc(app: ^App) -> bool {
 	id := active_window(app).id
 
 	for d in collections.to_slice(&app.chrome_frames.deferred) {
-		if d.window != id { continue }
+		if d.window != id do continue
 		#partial switch d.ev.kind {
 		case .Mouse_Press, .Mouse_Release, .Key_Press, .Key_Release, .Text: return true
 		}
@@ -786,7 +785,7 @@ shell_after_build :: proc(app: ^App, a: Shell_Action) {
 
 // What waits is done (never under a guest: at the start of a frame and at the end of its page phase), but what another window asked, which waits for that window's frame.
 shell_actions_run :: proc(app: ^App) {
-	if app.chrome_frames.actions.count == 0 { return }
+	if app.chrome_frames.actions.count == 0 do return
 	todo := (memory.make_slice(Shell_Action, app.chrome_frames.actions.count, context.temp_allocator) or_else nil)
 	copy(todo, collections.to_slice(&app.chrome_frames.actions))
 	collections.clear(&app.chrome_frames.actions)
@@ -807,7 +806,7 @@ shell_actions_run :: proc(app: ^App) {
 
 // Inside a chrome frame, queues what the chrome asks of pages; true when queued (the caller does nothing now).
 shell_defer :: proc(a: Shell_Action) -> bool {
-	if !the_app.chrome_frames.nested { return false }
+	if !the_app.chrome_frames.nested do return false
 	collections.append(&the_app.chrome_frames.actions, a)
 	return true
 }
@@ -821,7 +820,7 @@ shell_tab_by_id :: proc(app: ^App, id: u64) -> (^Tab, int) {
 shell_run_action :: proc(app: ^App, a: Shell_Action) {
 	if a.kind == .Prefs { prefs_flush_deferred(app); return }
 	t, _ := shell_tab_by_id(app, a.tab)
-	if t == nil && a.kind != .Command { return } // closed meanwhile
+	if t == nil && a.kind != .Command do return // closed meanwhile
 	switch a.kind {
 	case .Command:
 		if c := command(app, a.text); c != nil { command_run(app, t != nil ?t: current_tab(app), c) }
@@ -851,7 +850,7 @@ shell_run_action :: proc(app: ^App, a: Shell_Action) {
 // Snapshots of pages
 
 shell_snapshot_of :: proc(tab: u64) -> ^Page_Snapshot {
-	for &s in collections.to_slice(&the_app.chrome_frames.snaps) { if s.tab == tab { return &s } }
+	for &s in collections.to_slice(&the_app.chrome_frames.snaps) { if s.tab == tab do return &s }
 
 	return nil
 }
@@ -859,9 +858,9 @@ shell_snapshot_of :: proc(tab: u64) -> ^Page_Snapshot {
 // What the tab's kept picture is: the one proc that says. A picture is shown while the document it shows is on screen for the full frames too; anything else asks here.
 shell_snapshot_state :: proc(app: ^App, t: ^Tab) -> (^Page_Snapshot, Snapshot_State) {
 	s := shell_snapshot_of(t.id)
-	if s == nil { return nil, .None }
-	if !shell_snapshot_alive(app, s) { return s, .Lost }
-	if s.page == t.page { return s, .Fresh }
+	if s == nil do return nil, .None
+	if !shell_snapshot_alive(app, s) do return s, .Lost
+	if s.page == t.page do return s, .Fresh
 	// another document since: its last frame stays only as long as the full frames hold it (first_paint.odin: hold_paint)
 	return s, t.hold.page == s.page && !hold_expired(app, t) ? .Held: .Foreign
 }
@@ -900,7 +899,7 @@ shell_capture_due :: proc(app: ^App, t: ^Tab, rect: draw.Rect) -> bool {
 shell_capture :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect, canvas: draw.Color) {
 	if !app.chrome_frames.cfg.snapshot || !app.chrome_frames.cfg.preempt || !shell_capture_due(app, t, rect) { return }
 	bd := draw.backdrop_capture(dc, rect, nil)
-	if bd.image.tex == 0 { return }
+	if bd.image.tex == 0 do return
 	if !render.keep_target(dc.renderer, bd.image.tex) { render.release_target(dc.renderer, bd.image.tex); return }
 	bd.kept = true
 	gen    := render.targets_generation(dc.renderer)
@@ -944,7 +943,7 @@ shell_capture :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect, ca
 // Where a bar's thumb runs: its track, less the arrow buttons of a classic bar.
 @(private = "file")
 bar_rail :: proc(track: draw.Rect, vertical: bool) -> draw.Rect {
-	if the_app.page_render.settings.scrollbar_overlay { return track }
+	if the_app.page_render.settings.scrollbar_overlay do return track
 	_, _, r := lay.classic_parts(lay.Rect {track.min, track.max}, vertical)
 	return draw.Rect {r.min, r.max}
 }
@@ -952,7 +951,7 @@ bar_rail :: proc(track: draw.Rect, vertical: bool) -> draw.Rect {
 // A captured thumb moved along its bar to `t` (0..1) of its travel.
 @(private = "file")
 thumb_along :: proc(track, thumb: draw.Rect, vertical: bool, t: f32) -> draw.Rect {
-	if thumb.max == thumb.min { return thumb }
+	if thumb.max == thumb.min do return thumb
 	ax     := vertical ?1: 0
 	rail   := bar_rail(track, vertical)
 	length := thumb.max[ax] - thumb.min[ax]
@@ -969,7 +968,7 @@ thumb_along :: proc(track, thumb: draw.Rect, vertical: bool, t: f32) -> draw.Rec
 shell_kept_scroll :: proc(app: ^App, t: ^Tab, s: ^Page_Snapshot) -> draw.Vec2 {
 	scroll := shell_shown_scroll(t)
 	now    := page_scale(app)
-	if s.scale == now { return scroll }
+	if s.scale == now do return scroll
 	scroll *= s.scale / now
 	near   := abs(scroll.x - s.scroll.x) < SNAPSHOT_ZOOM_ROUNDING_PX && abs(scroll.y - s.scroll.y) < SNAPSHOT_ZOOM_ROUNDING_PX
 	return near ?s.scroll: scroll
@@ -979,7 +978,7 @@ shell_kept_scroll :: proc(app: ^App, t: ^Tab, s: ^Page_Snapshot) -> draw.Vec2 {
 // False when there is none (the caller shows something else).
 shell_paint_page :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) -> bool {
 	s := shell_picture(app, t)
-	if s == nil { return false }
+	if s == nil do return false
 	s.used = app.chrome_frames.frame_no
 	draw.rect(dc, rect, s.canvas)
 	scroll := shell_kept_scroll(app, t, s)
@@ -999,13 +998,13 @@ shell_paint_page :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect)
 		// was under them) before they are drawn where they belong
 		for i in 0..<s.n_stuck {
 			g := draw.rect_intersect(draw.rect_shift(s.stuck[i], rect.min - s.rect.min - (scroll - s.scroll)), rect)
-			if g.max.x <= g.min.x || g.max.y <= g.min.y { continue }
+			if g.max.x <= g.min.x || g.max.y <= g.min.y do continue
 			draw.rect(dc, g, s.canvas)
 		}
 
 		for i in 0..<s.n_stuck {
 			r := draw.rect_intersect(draw.rect_shift(s.stuck[i], rect.min - s.rect.min), rect)
-			if r.max.x <= r.min.x || r.max.y <= r.min.y { continue }
+			if r.max.x <= r.min.x || r.max.y <= r.min.y do continue
 			draw.push_clip(dc, r)
 			draw.backdrop_draw(dc, still, r, {})
 			draw.pop_clip(dc)
@@ -1013,12 +1012,12 @@ shell_paint_page :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect)
 	}
 	bars := &t.layout
 	if s.bar {
-		t := s.limit.y > s.lo.y ?clamp((scroll.y - s.lo.y) / (s.limit.y - s.lo.y), 0, 1): 0
-		paint_bar(dc, draw.rect_shift(s.bar_track, rect.min), draw.rect_shift(thumb_along(s.bar_track, s.bar_thumb, true, t), rect.min), true, s.bar_colors, bar_look(bars, base.NIL_HANDLE, true))
+		fraction := s.limit.y > s.lo.y ?clamp((scroll.y - s.lo.y) / (s.limit.y - s.lo.y), 0, 1): 0
+		paint_bar(dc, draw.rect_shift(s.bar_track, rect.min), draw.rect_shift(thumb_along(s.bar_track, s.bar_thumb, true, fraction), rect.min), true, s.bar_colors, bar_look(bars, base.NIL_HANDLE, true))
 	}
 	if s.bar_x {
-		t := s.limit.x > s.lo.x ?clamp((scroll.x - s.lo.x) / (s.limit.x - s.lo.x), 0, 1): 0
-		paint_bar(dc, draw.rect_shift(s.bar_x_track, rect.min), draw.rect_shift(thumb_along(s.bar_x_track, s.bar_x_thumb, false, t), rect.min), false, s.bar_colors, bar_look(bars, base.NIL_HANDLE, false))
+		fraction := s.limit.x > s.lo.x ?clamp((scroll.x - s.lo.x) / (s.limit.x - s.lo.x), 0, 1): 0
+		paint_bar(dc, draw.rect_shift(s.bar_x_track, rect.min), draw.rect_shift(thumb_along(s.bar_x_track, s.bar_x_thumb, false, fraction), rect.min), false, s.bar_colors, bar_look(bars, base.NIL_HANDLE, false))
 	}
 	if s.bar_corner.max != s.bar_corner.min { draw.rect(dc, draw.rect_shift(s.bar_corner, rect.min), to_draw(s.bar_colors.track)) }
 	draw.pop_clip(dc)
@@ -1065,7 +1064,7 @@ paint_source_add :: proc(s: ^Paint_Source, t: ^Tab) {
 	s.highlights += a.highlights
 	s.rules     ||= a.rules
 	if p.formctl != nil && p.formctl.model != nil { s.forms += p.formctl.model.serial }
-	if p.frames == nil { return }
+	if p.frames == nil do return
 
 	for n in page.frames_children(p) {
 		if fv := frame_view_of(n.page); fv != nil { paint_source_add(s, fv.tab) }
@@ -1080,7 +1079,7 @@ shell_layout_paintable :: proc(app: ^App, t: ^Tab) -> bool {
 	own  := window_own(app)
 	prep := &own.page_prep
 	if prep.tab != t || prep.page != t.page || prep.state != .Ready || prep.size != draw.rect_size(active_window(app).page_rect) || prep.scale != page_scale(app) { return false }
-	if t.page.frames != nil && t.page.frames.children.count > 0 { return false }
+	if t.page.frames != nil && t.page.frames.children.count > 0 do return false
 	return own.page_painted == paint_source(t)
 }
 
@@ -1109,8 +1108,8 @@ shell_paint_layout :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rec
 // layout's own offset: kept pixels for it.)
 shell_layout_wanted :: proc(app: ^App, t: ^Tab) -> bool {
 	scrolled := app.chrome_frames.pending_tab == t.id && app.chrome_frames.pending_scroll != {}
-	if scrolled && app.chrome_frames.pending_scroll.x != 0 { return false }
-	if !shell_layout_paintable(app, t) { return false }
+	if scrolled && app.chrome_frames.pending_scroll.x != 0 do return false
+	if !shell_layout_paintable(app, t) do return false
 	shown, _ := shell_shown_wanted(app, t)
 	return scrolled || selection_preview_shown(app, t) || shown
 }
@@ -1134,11 +1133,11 @@ shell_snapshots_trim :: proc(app: ^App, keep: int) {
 		worst := -1
 
 		for s, i in collections.to_slice(&app.chrome_frames.snaps) {
-			if tab_on_screen(app, s.tab) { continue }
+			if tab_on_screen(app, s.tab) do continue
 			if worst < 0 || s.used < app.chrome_frames.snaps.data[worst].used { worst = i }
 		}
 
-		if worst < 0 { break }
+		if worst < 0 do break
 		shell_snapshot_drop(app, worst)
 	}
 }

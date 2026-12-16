@@ -26,7 +26,6 @@ config :: #import "trame:config"
 #import "wb:remote"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Cap on a client's buffered input or reassembled fragmented message so an unclosed request or frame cannot exhaust memory.
 @(private) CDP_MAX_INBUF :: 16 << 20
@@ -120,7 +119,7 @@ cdp_settings_from_prefs :: proc(p: ^config.Prefs) -> Cdp_Settings {
 cdp_start :: proc(app: ^App, cli_port: int, have_cli: bool, cli_address: string) {
 	c := &the_cdp
 	s := cdp_settings_from_prefs(&app.prefs)
-	if !have_cli && !s.enabled { return }
+	if !have_cli && !s.enabled do return
 	if cli_address != "" && cli_address != "127.0.0.1" && cli_address != "localhost" {
 		tab_log(current_tab(app), .Warn, fmt.temp("remote debugging binds 127.0.0.1 only; --remote-debugging-address={} ignored", cli_address))
 	}
@@ -146,7 +145,7 @@ cdp_start :: proc(app: ^App, cli_port: int, have_cli: bool, cli_address: string)
 
 cdp_stop :: proc(app: ^App) {
 	c := &the_cdp
-	if !c.active { return }
+	if !c.active do return
 	if c.started { remote.tcp_stop() }
 
 	for _me0 in c.clients.entries { if _me0.state != .Occupied do continue; cl := _me0.value; cdp_client_free(cl) }
@@ -180,7 +179,7 @@ cdp_client_free :: proc(cl: ^Cdp_Client) {
 // The transport: HTTP, then WebSocket frames
 
 @(private = "file")
-cdp_closed :: proc(user: rawptr, tcp_id: u64) {
+cdp_closed :: proc(_: rawptr, tcp_id: u64) {
 	c := &the_cdp
 	if cl, ok := collections.get(&c.clients, tcp_id); ok {
 		cdp_client_free(cl)
@@ -201,9 +200,9 @@ cdp_append_inbuf :: proc(cl: ^Cdp_Client, data: []byte) -> bool {
 
 // Raw bytes from a client (the loop thread). Collects them until a handshake or a frame is whole.
 @(private = "file")
-cdp_handle :: proc(user: rawptr, tcp_id: u64, data: []byte) {
+cdp_handle :: proc(_: rawptr, tcp_id: u64, data: []byte) {
 	app := the_app
-	if app == nil { return }
+	if app == nil do return
 	c  := &the_cdp
 	cl := (collections.get(&c.clients, tcp_id) or_else {})
 	if cl == nil {
@@ -236,7 +235,7 @@ cdp_drain :: proc(app: ^App, cl: ^Cdp_Client) {
 	}
 	if !cl.upgraded {
 		cdp_try_handshake(app, cl)
-		if !cl.upgraded { return } // still HTTP, rejected, or waiting for headers
+		if !cl.upgraded do return // still HTTP, rejected, or waiting for headers
 	}
 	cdp_drain_frames(app, cl)
 }
@@ -244,7 +243,7 @@ cdp_drain :: proc(app: ^App, cl: ^Cdp_Client) {
 @(private = "file")
 cdp_drain_posted :: proc(data: rawptr) {
 	app := the_app
-	if app == nil { return }
+	if app == nil do return
 	if cl, ok := collections.get(&the_cdp.clients, u64(uintptr(data))); ok { cdp_drain(app, cl) }
 }
 
@@ -253,7 +252,7 @@ cdp_drain_posted :: proc(data: rawptr) {
 @(private)
 cdp_try_handshake :: proc(app: ^App, cl: ^Cdp_Client) {
 	h := remote.ws_parse_handshake(collections.to_slice(&cl.inbuf))
-	if !h.complete { return }
+	if !h.complete do return
 	if !cdp_origin_ok(h.host, h.origin) {
 		cdp_http_send(cl, "403 Forbidden", "text/plain", "origin not allowed")
 		collections.clear(&cl.inbuf)
@@ -287,32 +286,32 @@ cdp_origin_ok :: proc(host, origin: string) -> bool {
 		// strip a scheme (origin: http://127.0.0.1) and any path
 		if i := strings.index_string(hostpart, "://"); i >= 0 { hostpart = hostpart[i + 3:] }
 		if i := strings.index_byte(hostpart, '/'); i >= 0 { hostpart = hostpart[:i] }
-		if strings.index_byte(hostpart, '@') >= 0 { return false }
+		if strings.index_byte(hostpart, '@') >= 0 do return false
 		// bracketed IPv6 literal: [::1] or [::1]:<port>
 		if strings.has_prefix(hostpart, "[") {
 			close := strings.index_byte(hostpart, ']')
-			if close < 0 { return false }
+			if close < 0 do return false
 			rest := hostpart[close + 1:]
 			if len(rest) > 0 {
-				if rest[0] != ':' || len(rest) == 1 { return false }
+				if rest[0] != ':' || len(rest) == 1 do return false
 
-				for c in transmute([]byte) rest[1:] { if c < '0' || c > '9' { return false } }
+				for c in transmute([]byte) rest[1:] { if c < '0' || c > '9' do return false }
 			}
 			return hostpart[1:close] == "::1"
 		}
-		if hostpart == "::1" { return true }
+		if hostpart == "::1" do return true
 		if i := strings.index_byte(hostpart, ':'); i >= 0 {
 			port := hostpart[i + 1:]
-			if len(port) == 0 { return false }
+			if len(port) == 0 do return false
 
-			for c in transmute([]byte) port { if c < '0' || c > '9' { return false } }
+			for c in transmute([]byte) port { if c < '0' || c > '9' do return false }
 
 			hostpart = hostpart[:i]
 		}
 		return hostpart == "127.0.0.1" || base.ascii_equal_fold(hostpart, "localhost")
 	}
-	if host != "" && !loopback(host) { return false }
-	if origin != "" && !loopback(origin) { return false }
+	if host != "" && !loopback(host) do return false
+	if origin != "" && !loopback(origin) do return false
 	return true
 }
 
@@ -369,7 +368,7 @@ cdp_drain_frames :: proc(app: ^App, cl: ^Cdp_Client) -> u16 {
 	for {
 		f, consumed, got, bad := remote.ws_decode_frame(collections.to_slice(&cl.inbuf))
 		if bad { cdp_fail_ws(cl, 1002); return 1002 }
-		if !got { return 0 }
+		if !got do return 0
 		switch f.opcode {
 		case .Text, .Binary:
 			if cl.frag_active { cdp_fail_ws(cl, 1002); return 1002 }

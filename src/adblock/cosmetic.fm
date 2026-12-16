@@ -3,7 +3,6 @@
 #import "std:slice"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 // Cosmetic filters for one document.
 //
@@ -35,25 +34,25 @@ cosmetic_destroy :: proc(c: ^Cosmetic) {
 // Name-suffix hashes of a host, then the entity forms of its part left of the public suffix.
 @(private)
 host_hash_set :: proc(h: string, out: []u32) -> (n, n_names: int) {
-	if h == "" { return }
+	if h == "" do return
 	start := 0
 
 	for n < MAX_SUFFIXES {
 		out[n] = hash_str(h[start:])
 		n     += 1
 		d     := strings.index_byte(h[start:], '.')
-		if d < 0 { break }
+		if d < 0 do break
 		start += d + 1
 	}
 
 	n_names = n
-	if is_ip_host(h) { return }
+	if is_ip_host(h) do return
 	k      := suffix_labels(h)
 	labels := 1
 
 	for i in 0..<len(h) { if h[i] == '.' { labels += 1 } }
 
-	if labels <= k { return }
+	if labels <= k do return
 	cut  := len(h)
 	seen := 0
 
@@ -66,7 +65,7 @@ host_hash_set :: proc(h: string, out: []u32) -> (n, n_names: int) {
 		out[n] = hash_entity(prefix[s:])
 		n     += 1
 		d     := strings.index_byte(prefix[s:], '.')
-		if d < 0 { break }
+		if d < 0 do break
 		s += d + 1
 	}
 
@@ -83,7 +82,7 @@ Cos_View :: struct {
 
 cosmetic_filter :: proc(e: ^Engine, id: u32) -> Cos_View {
 	f := &e.cos[id]
-	return Cos_View {selector = pool_str(e, f.sel_off, int(f.sel_len)), flags = f.flags, list = f.list, text_off = f.text_off, id = id}
+	return Cos_View {selector = pool_str(e, f.sel_off, int(f.sel_len)), flags = f.flags, list = f.list, text_off = f.text_off, .id}
 }
 
 @(private)
@@ -91,23 +90,22 @@ is_excepted :: proc(c: ^Cosmetic, hash: u32) -> bool { return bsearch(collection
 
 // The filters of a host. `flags`: what the page's own exceptions already switch off (page_flags).
 cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator: Allocator = context.allocator) -> Cosmetic {
-	c         := Cosmetic {host = host}
+	c         := Cosmetic {.host}
 	c.active   = collections.array_make(u32, 16, allocator)
 	c.excepted = collections.array_make(u32, 4, allocator)
 	c.cosmetic_hide = .Elemhide not_in flags && .Document not_in flags
 	c.generic_hide  = c.cosmetic_hide && .Generichide not_in flags
 	c.specific_hide = c.cosmetic_hide && .Specifichide not_in flags
-	if e == nil || len(e.cos) == 0 { return c }
+	if e == nil || len(e.cos) == 0 do return c
 	if .Document in flags { c.no_scriptlets = true; c.no_html = true }
-	c.n_hashes, _ = host_hash_set(host, c.hashes[:])
+	c.n_hashes, _ = host_hash_set(host, c.hashes)
 	hs := c.hashes[:c.n_hashes]
 
 	specific := collections.array_make(u32, 16, context.temp_allocator)
 
 	for h in hs {
-		start, ok := multi_find(e.cos_host, h)
-		if !ok { continue }
-		i := start
+		start := multi_find(e.cos_host, h) or_continue
+		i     := start
 
 		for {
 			v   := e.cos_items[i].id
@@ -117,7 +115,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 			for s in collections.to_slice(&specific) { if s == id { dup = true; break } }
 
 			if !dup && domain_list_ok(e, e.cos[id].src_off, hs) { collections.append(&specific, id) }
-			if v & LAST_BIT != 0 { break }
+			if v & LAST_BIT != 0 do break
 			i += 1
 		}
 	}
@@ -139,7 +137,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 			v  := e.cos_items[i].id
 			id := v & ~LAST_BIT
 			if domain_list_ok(e, e.cos[id].src_off, hs) || e.cos[id].src_off == 0 { note_exception(e, &c, id) }
-			if v & LAST_BIT != 0 { break }
+			if v & LAST_BIT != 0 do break
 			i += 1
 		}
 	}
@@ -151,11 +149,11 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 
 	for id in collections.to_slice(&specific) {
 		f := &e.cos[id]
-		if .Exception in f.flags { continue }
-		if is_excepted(&c, f.sel_hash) { continue }
-		if .Scriptlet in f.flags && c.no_scriptlets { continue }
-		if .Html in f.flags && c.no_html { continue }
-		if hiding(f) && !c.specific_hide { continue }
+		if .Exception in f.flags do continue
+		if is_excepted(&c, f.sel_hash) do continue
+		if .Scriptlet in f.flags && c.no_scriptlets do continue
+		if .Html in f.flags && c.no_html do continue
+		if hiding(f) && !c.specific_hide do continue
 		collections.append(&c.active, id)
 	}
 
@@ -176,7 +174,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 				}
 				if ok { collections.append(&c.active, id) }
 			}
-			if v & LAST_BIT != 0 { break }
+			if v & LAST_BIT != 0 do break
 			i += 1
 		}
 	}
@@ -185,9 +183,9 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 
 // The generic selectors that need the class / id `key` (class_key), applicable to the host.
 cosmetic_keyed :: proc(e: ^Engine, c: ^Cosmetic, key: u32, out: ^collections.Array(u32)) {
-	if e == nil || !c.generic_hide || len(e.cos_key) == 0 { return }
+	if e == nil || !c.generic_hide || len(e.cos_key) == 0 do return
 	start, ok := multi_find(e.cos_key, key)
-	if !ok { return }
+	if !ok do return
 	hs := c.hashes[:c.n_hashes]
 	i  := start
 
@@ -196,7 +194,7 @@ cosmetic_keyed :: proc(e: ^Engine, c: ^Cosmetic, key: u32, out: ^collections.Arr
 		id := v & ~LAST_BIT
 		f  := &e.cos[id]
 		if (f.src_off == 0 || domain_list_ok(e, f.src_off, hs)) && !is_excepted(c, f.sel_hash) { collections.append(out, id) }
-		if v & LAST_BIT != 0 { break }
+		if v & LAST_BIT != 0 do break
 		i += 1
 	}
 }

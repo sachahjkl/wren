@@ -1,10 +1,8 @@
 #module wasm
 
-filepath :: #import "std:path"
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 // Two levels of settings:
@@ -74,7 +72,7 @@ PREFS := [34]config.Def {
 		description = "Largest size of the compiled-code cache of the profile. The least recently used entries are deleted past it."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 options_from_prefs :: proc(p: ^config.Prefs) -> Options {
 	return Options {

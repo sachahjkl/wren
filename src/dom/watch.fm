@@ -22,7 +22,7 @@ child_watch :: proc(d: ^Document, parent: base.Handle) {
 
 child_unwatch :: proc(d: ^Document, parent: base.Handle) {
 	w := collections.get_ptr(&d.child_versions, parent); ok := w != nil
-	if !ok { return }
+	if !ok do return
 	w.watchers -= 1
 	if w.watchers == 0 { collections.remove(&d.child_versions, parent) }
 }
@@ -32,7 +32,7 @@ child_version :: proc(d: ^Document, parent: base.Handle) -> u64 { return (collec
 
 @(private)
 child_changed :: #force_inline proc(d: ^Document, parent: base.Handle) {
-	if d.child_versions.count == 0 { return }
+	if d.child_versions.count == 0 do return
 	if w := collections.get_ptr(&d.child_versions, parent); w != nil { w.version += 1 }
 }
 
@@ -46,7 +46,7 @@ attr_watch :: proc(d: ^Document, name: string) {
 
 attr_unwatch :: proc(d: ^Document, name: string) {
 	w := collections.get_ptr(&d.attr_versions, name); ok := w != nil
-	if !ok { return }
+	if !ok do return
 	w.watchers -= 1
 	if w.watchers == 0 { collections.remove(&d.attr_versions, name) }
 }
@@ -56,7 +56,7 @@ attr_name_version :: proc(d: ^Document, name: string) -> u64 { return (collectio
 
 @(private)
 attr_name_changed :: #force_inline proc(d: ^Document, name: string) {
-	if d.attr_versions.count == 0 { return }
+	if d.attr_versions.count == 0 do return
 	if w := collections.get_ptr(&d.attr_versions, name); w != nil { w.version += 1 }
 }
 

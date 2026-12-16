@@ -3,7 +3,6 @@
 #import "base:runtime"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A value read from the file joins the cache if it is at most 1/this of the cache's size.
 VALUE_CACHE_MAX_SHARE :: 16
@@ -73,22 +72,12 @@ cache_add :: proc(d: ^Data, r: ^Record) {
 
 @(private)
 cache_touch :: proc(d: ^Data, r: ^Record) {
-	if d.lru_head == r { return }
+	if d.lru_head == r do return
 	cache_unlink(d, r)
 	cache_push_front(d, r)
 }
 
 // Drops every cached value (the files are about to change, or the data is).
-@(private)
-cache_drop_all :: proc(d: ^Data) {
-	for d.lru_tail != nil {
-		v := d.lru_tail
-		cache_unlink(d, v)
-		memory.free(v.value, d.allocator)
-		v.value = nil
-	}
-}
-
 ////////////////////////////////
 // Reading
 
@@ -111,7 +100,7 @@ w_value :: proc(d: ^Data, w: ^Writer, r: ^Record) -> Error {
 		return .Io
 	}
 	if i64(n) <= d.cache_limit / VALUE_CACHE_MAX_SHARE {
-		keep := (memory.make_slice(byte, int(n), d.allocator) or_else nil)
+		keep := (memory.make_slice(byte, n, d.allocator) or_else nil)
 		copy(keep, collections.to_slice(&w.data)[start:])
 		r.value = keep
 		cache_add(d, r)
@@ -122,10 +111,10 @@ w_value :: proc(d: ^Data, w: ^Writer, r: ^Record) -> Error {
 // The value as bytes (copied to `allocator` when read from the disk).
 rec_value :: proc(d: ^Data, r: ^Record, allocator: Allocator = context.temp_allocator) -> (value: []byte, ok: bool) {
 	n := int(r.vlen)
-	if r.value != nil { return r.value[:n], true }
-	if n == 0 { return nil, true }
-	if d.vsrc == nil { return nil, false }
-	buf := (memory.make_slice(byte, int(n), allocator) or_else nil)
+	if r.value != nil do return r.value[:n], true
+	if n == 0 do return nil, true
+	if d.vsrc == nil do return nil, false
+	buf := (memory.make_slice(byte, n, allocator) or_else nil)
 	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, buf) { memory.free(buf, allocator); return nil, false }
 	return buf, true
 }

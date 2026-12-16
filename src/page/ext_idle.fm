@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 #import "wb:extensions"
 #import "wb:host"
 #import "std:collections"
-#import "std:os"
 
 EXT_IDLE_EVENT :: "idle.onStateChanged"
 EXT_IDLE_POLL_MS :: 1000
@@ -23,7 +22,7 @@ EXT_IDLE_POLL_MS :: 1000
 @(private = "file")
 ext_idle_seconds :: proc() -> f64 {
 	em := &ext_router().embedder
-	if em.idle_seconds == nil { return 0 }
+	if em.idle_seconds == nil do return 0
 	return em.idle_seconds(em.user)
 }
 
@@ -56,7 +55,7 @@ ext_idle_listened :: proc(ext: string) -> bool {
 ext_idle_schedule :: proc() {
 	r    := ext_router()
 	loop := ext_loop()
-	if loop == nil { return }
+	if loop == nil do return
 	if r.idle_timer != base.NIL_HANDLE { host.clear_timer(loop, r.idle_timer); r.idle_timer = base.NIL_HANDLE }
 	secs    := ext_idle_seconds()
 	soonest := math.F64_MAX
@@ -73,7 +72,7 @@ ext_idle_schedule :: proc() {
 		soonest = min(soonest, max(wait, EXT_IDLE_POLL_MS))
 	}
 
-	if soonest == math.F64_MAX { return }
+	if soonest == math.F64_MAX do return
 	r.idle_timer = host.set_timer(loop, soonest, 0, proc(_: rawptr) {
 			ext_router().idle_timer = base.NIL_HANDLE
 			ext_idle_schedule()

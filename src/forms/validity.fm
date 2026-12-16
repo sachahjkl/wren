@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A digit string read as a count stops growing here (it only needs to be larger than anything real).
 DIGITS_SATURATE :: 1 << 30
@@ -33,15 +32,14 @@ Limits :: struct {
 
 @(private)
 attr_number :: proc(n: ^dom.Node, t: Input_Type, name: string) -> (f64, bool) {
-	v, ok := attr(n, name)
-	if !ok { return 0, false }
-	if t == .Number || t == .Range { return parse_float_lenient(v) }
+	v := attr(n, name) or_return
+	if t == .Number || t == .Range do return parse_float_lenient(v)
 	return number_from_string(t, v)
 }
 
-limits :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type) -> Limits {
+limits :: proc(_: ^Forms, n: ^dom.Node, t: Input_Type) -> Limits {
 	l: Limits
-	if t not_in MINMAX_APPLIES { return l }
+	if t not_in MINMAX_APPLIES do return l
 	l.min, l.has_min = attr_number(n, t, "min")
 	l.max, l.has_max = attr_number(n, t, "max")
 	if t == .Range {
@@ -54,17 +52,17 @@ limits :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type) -> Limits {
 
 @(private)
 range_default :: proc(l: Limits) -> f64 {
-	if l.max < l.min { return l.min }
+	if l.max < l.min do return l.min
 	return l.min + (l.max - l.min) / 2
 }
 
 // The allowed value step (already multiplied by the step scale factor); has = false for step="any" or types without steps.
-allowed_step :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type) -> (step: f64, has: bool) {
-	if t not_in MINMAX_APPLIES { return 0, false }
+allowed_step :: proc(_: ^Forms, n: ^dom.Node, t: Input_Type) -> (step: f64, has: bool) {
+	if t not_in MINMAX_APPLIES do return 0, false
 	info := step_info(t)
 	s    := info.default_step
 	if v, ok := attr(n, "step"); ok {
-		if base.ascii_equal_fold(trim_ascii_ws(v), "any") { return 0, false }
+		if base.ascii_equal_fold(trim_ascii_ws(v), "any") do return 0, false
 		if x, good := parse_float_lenient(v); good && x > 0 {
 			s = x
 			if t == .Date || t == .Month || t == .Week { s = max(math.round(s), 1) }
@@ -73,7 +71,7 @@ allowed_step :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type) -> (step: f64, has:
 	return s * info.scale, true
 }
 
-step_base :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type) -> f64 {
+step_base :: proc(_: ^Forms, n: ^dom.Node, t: Input_Type) -> f64 {
 	if v, ok := attr_number(n, t, "min"); ok { return v }
 	if dv, ok := attr(n, "value"); ok {
 		if v, good := number_from_string(t, dv); good { return v }
@@ -109,7 +107,7 @@ compiled_pattern :: proc(f: ^Forms, src: string) -> ^Regex {
 @(private)
 pattern_ok :: proc(f: ^Forms, pattern, v: string) -> bool {
 	re := compiled_pattern(f, pattern)
-	if re == nil { return true }
+	if re == nil do return true
 	m, ok := regex_full_match(re, v, f.settings.pattern_max_steps)
 	return !ok || m
 }
@@ -118,7 +116,7 @@ pattern_ok :: proc(f: ^Forms, pattern, v: string) -> bool {
 is_placeholder_label_option :: proc(f: ^Forms, sel, o: base.Handle) -> bool {
 	if has_attr(element(f, sel), "multiple") || display_size(f, sel) != 1 { return false }
 	opts := select_options(f, sel)
-	if len(opts) == 0 || opts[0] != o { return false }
+	if len(opts) == 0 || opts[0] != o do return false
 	return parent_element(f, o) == sel && option_value(f, o) == ""
 }
 
@@ -127,7 +125,7 @@ validity :: proc(f: ^Forms, h: base.Handle) -> Validity {
 	v: Validity
 	k := kind(f, h)
 	c := control_peek(f, h)
-	if k == .Custom { return c.face_flags } // what its ElementInternals set
+	if k == .Custom do return c.face_flags // what its ElementInternals set
 	if c != nil && c.custom_error != "" { v += { .Custom_Error } }
 	#partial switch k {
 	case .Input:
@@ -217,20 +215,19 @@ validity :: proc(f: ^Forms, h: base.Handle) -> Validity {
 // HTML "rules for parsing non-negative integers" (leading whitespace, a sign, the digits up to anything else: "+5%" is 5,
 // "-0" is 0), within what the IDL attribute reflects (a long's non-negative range).
 parse_length_attr :: proc(n: ^dom.Node, name: string) -> (int, bool) {
-	s, ok := attr(n, name)
-	if !ok { return 0, false }
+	s   := attr(n, name) or_return
 	t   := trim_ascii_ws(s)
 	neg := false
 	if len(t) > 0 && (t[0] == '-' || t[0] == '+') { neg = t[0] == '-'; t = t[1:] }
-	if len(t) == 0 || !is_digit(t[0]) { return 0, false }
+	if len(t) == 0 || !is_digit(t[0]) do return 0, false
 	x := 0
 
 	for ch in transmute([]u8) t {
-		if !is_digit(ch) { break }
+		if !is_digit(ch) do break
 		x = min(x * 10 + int(ch - '0'), LENGTH_ATTR_MAX + 1)
 	}
 
-	if x > LENGTH_ATTR_MAX || (neg && x != 0) { return 0, false }
+	if x > LENGTH_ATTR_MAX || (neg && x != 0) do return 0, false
 	return x, true
 }
 
@@ -246,9 +243,9 @@ min_length :: proc(f: ^Forms, h: base.Handle) -> int {
 }
 
 @(private)
-length_flags :: proc(f: ^Forms, h: base.Handle, n: ^dom.Node, c: ^Control, val: string) -> Validity {
+length_flags :: proc(f: ^Forms, h: base.Handle, _: ^dom.Node, c: ^Control, val: string) -> Validity {
 	v: Validity
-	if c == nil || !c.dirty_value || !c.user_edited { return v }
+	if c == nil || !c.dirty_value || !c.user_edited do return v
 	l := utf16_len(val)
 	if mx := max_length(f, h); mx >= 0 && l > mx { v += { .Too_Long } }
 	if mn := min_length(f, h); mn >= 0 && l > 0 && l < mn { v += { .Too_Short } }
@@ -263,7 +260,7 @@ is_invalid_candidate :: proc(f: ^Forms, h: base.Handle) -> bool { return will_va
 
 set_custom_validity :: proc(f: ^Forms, h: base.Handle, message: string) {
 	c := control_of(f, h)
-	if c == nil { return }
+	if c == nil do return
 	replace_owned(&c.custom_error, message)
 	changed(f, h)
 }
@@ -272,9 +269,9 @@ set_custom_validity :: proc(f: ^Forms, h: base.Handle, message: string) {
 // Messages
 
 validation_message :: proc(f: ^Forms, h: base.Handle, allocator: Allocator = context.temp_allocator) -> string {
-	if !will_validate(f, h) { return "" }
+	if !will_validate(f, h) do return ""
 	v := validity(f, h)
-	if v == {} { return "" }
+	if v == {} do return ""
 	n  := element(f, h)
 	fr := f.settings.language == .French
 	c  := control_peek(f, h)
@@ -398,7 +395,7 @@ report_validity :: proc(f: ^Forms, h: base.Handle) -> bool {
 	reported := false
 
 	for e in validation_scope(f, h) {
-		if !is_invalid_candidate(f, e) { continue }
+		if !is_invalid_candidate(f, e) do continue
 		all_ok = false
 		if c := control_of(f, e); c != nil { c.user_validity = true }
 		if fire(f, e, "invalid", cancelable = true) && !reported {
@@ -422,7 +419,7 @@ show_report :: proc(f: ^Forms, e: base.Handle) {
 
 // The validation bubble to show now, if any.
 current_report :: proc(f: ^Forms) -> (node: base.Handle, message: string, ok: bool) {
-	if f.report.node == base.NIL_HANDLE || f.report.message == "" { return }
+	if f.report.node == base.NIL_HANDLE || f.report.message == "" do return
 	if now(f) > f.report.until || dom.get(f.doc, f.report.node) == nil { f.report.node = base.NIL_HANDLE; return }
 	return f.report.node, f.report.message, true
 }
@@ -436,57 +433,56 @@ dismiss_report :: proc(f: ^Forms) {
 
 value_as_number :: proc(f: ^Forms, h: base.Handle) -> f64 {
 	n := element(f, h)
-	if kind_of(n) != .Input { return math.nan_f64() }
+	if kind_of(n) != .Input do return math.nan_f64()
 	t := input_type_of(n)
-	if t not_in MINMAX_APPLIES { return math.nan_f64() }
+	if t not_in MINMAX_APPLIES do return math.nan_f64()
 	if x, ok := number_from_string(t, value(f, h)); ok { return x }
 	return math.nan_f64()
 }
 
 set_value_as_number :: proc(f: ^Forms, h: base.Handle, x: f64) -> Error {
 	n := element(f, h)
-	if kind_of(n) != .Input { return .Invalid_State }
+	if kind_of(n) != .Input do return .Invalid_State
 	t := input_type_of(n)
-	if t not_in MINMAX_APPLIES { return .Invalid_State }
-	if math.is_inf(x) { return .Not_Supported } // TypeError
-	if math.is_nan(x) { return set_value(f, h, "") }
+	if t not_in MINMAX_APPLIES do return .Invalid_State
+	if math.is_inf(x) do return .Not_Supported // TypeError
+	if math.is_nan(x) do return set_value(f, h, "")
 	s, ok := string_from_number(t, x)
-	if !ok { return set_value(f, h, "") }
+	if !ok do return set_value(f, h, "")
 	return set_value(f, h, s)
 }
 
 value_as_date :: proc(f: ^Forms, h: base.Handle) -> (ms: f64, ok: bool) {
 	n := element(f, h)
-	if kind_of(n) != .Input || !as_date_applies(input_type_of(n)) { return 0, false }
+	if kind_of(n) != .Input || !as_date_applies(input_type_of(n)) do return 0, false
 	return date_from_string(input_type_of(n), value(f, h))
 }
 
 set_value_as_date :: proc(f: ^Forms, h: base.Handle, ms: f64, null: bool) -> Error {
 	n := element(f, h)
 	if kind_of(n) != .Input || !as_date_applies(input_type_of(n)) { return .Invalid_State }
-	if null || math.is_nan(ms) { return set_value(f, h, "") }
+	if null || math.is_nan(ms) do return set_value(f, h, "")
 	s, ok := string_from_date(input_type_of(n), ms)
-	if !ok { return set_value(f, h, "") }
+	if !ok do return set_value(f, h, "")
 	return set_value(f, h, s)
 }
 
 // stepUp(n) / stepDown(n) (§4.10.5.4), with `by_user` for the arrow keys and the range slider (they fire input/change).
 step :: proc(f: ^Forms, h: base.Handle, count: int, by_user: bool = false) -> Error {
 	n := element(f, h)
-	if kind_of(n) != .Input { return .Invalid_State }
+	if kind_of(n) != .Input do return .Invalid_State
 	t := input_type_of(n)
-	if t not_in MINMAX_APPLIES { return .Invalid_State }
+	if t not_in MINMAX_APPLIES do return .Invalid_State
 	st, has := allowed_step(f, n, t)
-	if !has { return .Invalid_State }
+	if !has do return .Invalid_State
 	lim := limits(f, n, t)
-	if lim.has_min && lim.has_max && lim.min > lim.max { return .None }
+	if lim.has_min && lim.has_max && lim.min > lim.max do return .None
 	base := step_base(f, n, t)
 	if lim.has_min && lim.has_max {
 		first := base + math.ceiling((lim.min - base) / st) * st
-		if first > lim.max + 1e-9 * max(1, abs(lim.max)) { return .None }
+		if first > lim.max + 1e-9 * max(1, abs(lim.max)) do return .None
 	}
-	x, ok := number_from_string(t, value(f, h))
-	if !ok { x = 0 }
+	x      := number_from_string(t, value(f, h)) or_else 0
 	before := x
 	k      := (x - base) / st
 	if !is_integral(k) {
@@ -496,11 +492,11 @@ step :: proc(f: ^Forms, h: base.Handle, count: int, by_user: bool = false) -> Er
 	}
 	if lim.has_min && x < lim.min { x = base + math.ceiling((lim.min - base) / st) * st }
 	if lim.has_max && x > lim.max { x = base + math.floor((lim.max - base) / st) * st }
-	if (count < 0 && before < x) || (count > 0 && before > x) { return .None }
+	if (count < 0 && before < x) || (count > 0 && before > x) do return .None
 	s, good := string_from_number(t, x)
-	if !good { return .None }
+	if !good do return .None
 	if by_user {
-		if s == value(f, h) { return .None }
+		if s == value(f, h) do return .None
 		set_value(f, h, s, by_user = true)
 		if c := control_of(f, h); c != nil { c.user_validity = true }
 		fire(f, h, "input", bubbles = true)
@@ -519,7 +515,7 @@ Style_Bits :: bit_set[Style_Bit; u16]
 // Everything the dynamic pseudo-classes of a control depend on.
 style_bits :: proc(f: ^Forms, h: base.Handle) -> Style_Bits {
 	b: Style_Bits
-	if kind(f, h) == .None { return b }
+	if kind(f, h) == .None do return b
 	if is_disabled(f, h) { b += { .Disabled } }
 	if is_read_write(f, h) { b += { .Read_Write } }
 	if matches_checked(f, h) { b += { .Checked } }
@@ -557,17 +553,17 @@ matches_indeterminate :: proc(f: ^Forms, h: base.Handle) -> bool {
 	#partial switch kind_of(n) {
 	case .Input:
 		t := input_type_of(n)
-		if t == .Checkbox { return indeterminate(f, h) }
+		if t == .Checkbox do return indeterminate(f, h)
 		if t == .Radio {
 			group := radio_group(f, h)
-			if len(group) == 0 { return !checked(f, h) }
+			if len(group) == 0 do return !checked(f, h)
 
-			for g in group { if checked(f, g) { return false } }
+			for g in group { if checked(f, g) do return false }
 
 			return true
 		}
 	}
-	if n.name == "progress" { return !has_attr(n, "value") }
+	if n.name == "progress" do return !has_attr(n, "value")
 	return false
 }
 
@@ -576,7 +572,7 @@ matches_default :: proc(f: ^Forms, h: base.Handle) -> bool {
 	#partial switch kind_of(n) {
 	case .Input:
 		t := input_type_of(n)
-		if t == .Checkbox || t == .Radio { return has_attr(n, "checked") }
+		if t == .Checkbox || t == .Radio do return has_attr(n, "checked")
 		if t in SUBMIT_BUTTONS { owner := form_owner(f, h); return owner != base.NIL_HANDLE && default_button(f, owner) == h }
 	case .Button:
 		owner := form_owner(f, h)
@@ -590,12 +586,12 @@ placeholder_shown :: proc(f: ^Forms, h: base.Handle) -> bool {
 	n := element(f, h)
 	#partial switch kind_of(n) {
 	case .Input:
-		if input_type_of(n) not_in PLACEHOLDER_APPLIES { return false }
+		if input_type_of(n) not_in PLACEHOLDER_APPLIES do return false
 	case .Textarea:
 	case: return false
 	}
 	ph, ok := attr(n, "placeholder")
-	if !ok || ph == "" { return false }
+	if !ok || ph == "" do return false
 	return edit_text(f, h) == ""
 }
 
@@ -603,29 +599,29 @@ placeholder_shown :: proc(f: ^Forms, h: base.Handle) -> bool {
 matches_valid :: proc(f: ^Forms, h: base.Handle) -> (valid: bool, applies: bool) {
 	#partial switch kind(f, h) {
 	case .Form, .Fieldset:
-		for e in validation_scope(f, h) { if is_invalid_candidate(f, e) { return false, true } }
+		for e in validation_scope(f, h) { if is_invalid_candidate(f, e) do return false, true }
 
 		return true, true
 	}
-	if !is_submittable(kind(f, h)) || !will_validate(f, h) { return false, false }
+	if !is_submittable(kind(f, h)) || !will_validate(f, h) do return false, false
 	return is_valid(f, h), true
 }
 
 // :user-valid / :user-invalid: like :valid / :invalid once the user interacted with the control (or tried to submit).
 matches_user_valid :: proc(f: ^Forms, h: base.Handle) -> (valid: bool, applies: bool) {
 	c := control_peek(f, h)
-	if c == nil || !c.user_validity { return false, false }
-	if !is_submittable(kind(f, h)) || !will_validate(f, h) { return false, false }
+	if c == nil || !c.user_validity do return false, false
+	if !is_submittable(kind(f, h)) || !will_validate(f, h) do return false, false
 	return is_valid(f, h), true
 }
 
 matches_in_range :: proc(f: ^Forms, h: base.Handle) -> (in_range: bool, applies: bool) {
 	n := element(f, h)
-	if kind_of(n) != .Input { return false, false }
+	if kind_of(n) != .Input do return false, false
 	t := input_type_of(n)
-	if t not_in MINMAX_APPLIES || !will_validate(f, h) { return false, false }
+	if t not_in MINMAX_APPLIES || !will_validate(f, h) do return false, false
 	lim := limits(f, n, t)
-	if !lim.has_min && !lim.has_max { return false, false }
+	if !lim.has_min && !lim.has_max do return false, false
 	v := validity(f, h)
 	return .Range_Underflow not_in v && .Range_Overflow not_in v, true
 }

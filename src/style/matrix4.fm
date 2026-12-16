@@ -75,7 +75,7 @@ m4_perspective :: proc(d: f32) -> Matrix4 {
 m4_rotate :: proc(x_in, y_in, z_in, a: f32) -> Matrix4 {
 	x, y, z := x_in, y_in, z_in
 	l       := math.sqrt(x * x + y * y + z * z)
-	if l == 0 || math.is_nan(l) || math.is_inf(l) { return IDENTITY_MATRIX4 }
+	if l == 0 || math.is_nan(l) || math.is_inf(l) do return IDENTITY_MATRIX4
 	x, y, z = x / l, y / l, z / l
 	sc     := math.sin(a / 2) * math.cos(a / 2)
 	sq     := math.sin(a / 2) * math.sin(a / 2)
@@ -106,7 +106,7 @@ m4_apply :: proc(m: Matrix4, x, y, z: f32) -> [4]f32 {
 // The plane z = 0 point (x, y) after the divide by w. ok = false: behind the viewer (w <= 0).
 m4_project :: proc(m: Matrix4, x, y: f32) -> (p: [2]f32, ok: bool) {
 	h := m4_apply(m, x, y, 0)
-	if !(h[3] > 1e-9) { return {}, false }
+	if !(h[3] > 1e-9) do return {}, false
 	return {h[0] / h[3], h[1] / h[3]}, true
 }
 
@@ -157,7 +157,7 @@ m4_invert :: proc(m: Matrix4) -> (r: Matrix4, ok: bool) {
 
 	for i in 0..<16 {
 		v := f32(inv[i] / det)
-		if math.is_nan(v) || math.is_inf(v) { return IDENTITY_MATRIX4, false }
+		if math.is_nan(v) || math.is_inf(v) do return IDENTITY_MATRIX4, false
 		r[i] = v
 	}
 
@@ -188,7 +188,7 @@ decompose4 :: proc(m_in: Matrix4) -> (d: Decomposed4, ok: bool) {
 
 	for c in 0..<4 { for r in 0..<4 { mt[c][r] = f64(m_in[c * 4 + r]) } }
 
-	if mt[3][3] == 0 || math.is_nan(mt[3][3]) { return {}, false }
+	if mt[3][3] == 0 || math.is_nan(mt[3][3]) do return {}, false
 
 	for c in 0..<4 { for r in 0..<4 { mt[c][r] /= mt[3][3] } }
 
@@ -197,7 +197,7 @@ decompose4 :: proc(m_in: Matrix4) -> (d: Decomposed4, ok: bool) {
 	for c in 0..<3 { pm[c][3] = 0 }
 
 	pm[3][3] = 1
-	if abs(det4(transpose_cr(pm))) < 1e-30 { return {}, false }
+	if abs(det4(transpose_cr(pm))) < 1e-30 do return {}, false
 	if mt[0][3] != 0 || mt[1][3] != 0 || mt[2][3] != 0 {
 		// perspective = (inverse(perspectiveMatrix))^T * rhs
 		flat: Matrix4
@@ -205,7 +205,7 @@ decompose4 :: proc(m_in: Matrix4) -> (d: Decomposed4, ok: bool) {
 		for c in 0..<4 { for r in 0..<4 { flat[c * 4 + r] = f32(pm[c][r]) } }
 
 		inv, iok := m4_invert(flat)
-		if !iok { return {}, false }
+		if !iok do return {}, false
 		rhs := [4]f64 {mt[0][3], mt[1][3], mt[2][3], mt[3][3]}
 
 		// transpose(inv) * rhs: component k = sum_j inv[k][j]... in matrix[col][row]: inv_t[c][r] = inv[r][c]
@@ -258,9 +258,9 @@ decompose4 :: proc(m_in: Matrix4) -> (d: Decomposed4, ok: bool) {
 
 	for i in 0..<4 { d.quaternion[i] = f32(q[i]) }
 
-	for v in d.translate { if math.is_nan(v) || math.is_inf(v) { return {}, false } }
+	for v in d.translate { if math.is_nan(v) || math.is_inf(v) do return {}, false }
 
-	for v in d.scale { if math.is_nan(v) || math.is_inf(v) { return {}, false } }
+	for v in d.scale { if math.is_nan(v) || math.is_inf(v) do return {}, false }
 
 	return d, true
 }
@@ -397,13 +397,13 @@ quat_axis_angle :: proc(q: [4]f32) -> (axis: [3]f32, angle: f32) {
 	w    := clamp(q[3], -1, 1)
 	angle = 2 * math.acos(w)
 	s    := math.sqrt(max(1 - w * w, 0))
-	if s < 1e-6 { return { 0, 0, 1 }, 0 }
+	if s < 1e-6 do return { 0, 0, 1 }, 0
 	return {q[0] / s, q[1] / s, q[2] / s}, angle
 }
 
 quat_from_axis_angle :: proc(axis: [3]f32, angle: f32) -> [4]f32 {
 	l := math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])
-	if l == 0 { return { 0, 0, 0, 1 } }
+	if l == 0 do return { 0, 0, 0, 1 }
 	s := math.sin(angle / 2) / l
 	return {axis[0] * s, axis[1] * s, axis[2] * s, math.cos(angle / 2)}
 }

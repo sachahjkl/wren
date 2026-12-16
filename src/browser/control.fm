@@ -29,7 +29,6 @@ i18n :: #import "trame:i18n"
 #import "wb:wasm"
 #import "wb:webfont"
 #import "std:collections"
-#import "std:os"
 
 // How long a wait of an in-process call looks again at what it waits for (ms): the loop sleeps in between.
 CONTROL_POLL_MS :: 1
@@ -66,7 +65,7 @@ control_begin :: proc(app: ^App) {
 
 // Runs the loop until the call has its answer. false: the browser was told to end meanwhile.
 control_run :: proc(app: ^App, o: ^Control_Outcome) -> bool {
-	for !o.done { if !app_turn(app) { return false } }
+	for !o.done { if !app_turn(app) do return false }
 
 	return true
 }
@@ -87,7 +86,7 @@ control_leave :: proc(app: ^App, prev: ^Browser_Window) {
 
 // The tab of a call: by id, else the active window's current one (nil: no such tab).
 control_tab :: proc(app: ^App, id: int) -> ^Tab {
-	if id != 0 { return tab_by_id(app, u64(id)) }
+	if id != 0 do return tab_by_id(app, u64(id))
 	return current_tab(app)
 }
 
@@ -163,7 +162,7 @@ eval_into_outcome :: proc(o: ^Control_Outcome, obj: json.Object) {
 	v, has     := remote.param_string(obj, "v")
 	o.has_value = true
 	o.kind      = (strings.clone(t, context.allocator) or_else "")
-	if !has || t == "undefined" { return }
+	if !has || t == "undefined" do return
 	if t == "string" {
 		parsed, err := json.parse(v, {}, context.temp_allocator)
 		if text, is_text := parsed.(json.String); err.kind == .None && is_text { o.text = (strings.clone(string(text), context.allocator) or_else ""); return }
@@ -210,7 +209,7 @@ control_eval :: proc(app: ^App, c: ^Call, t: ^Tab, expression: string, await: bo
 
 // A point of a call in window pixels: from the page's CSS pixels, or as it is.
 control_point :: proc(app: ^App, p: api.Point, space: api.Space) -> [2]f32 {
-	if space == .Window { return { f32(p.x), f32(p.y) } }
+	if space == .Window do return { f32(p.x), f32(p.y) }
 	s := page_scale(app)
 	return active_window(app).page_rect.min + {f32(p.x) * s, f32(p.y) * s}
 }
@@ -242,24 +241,24 @@ control_click :: proc(app: ^App, c: ^Call, t: ^Tab, selector: string, button: pl
 }
 
 control_hover :: proc(app: ^App, c: ^Call, pos: [2]f32, mods: platform.Modifiers = {}) -> Reply {
-	inject(app, {kind = .Mouse_Move, pos = pos, mods = mods})
+	inject(app, {kind = .Mouse_Move, .pos, .mods})
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
 }
 
 // A button goes down, and stays down until control_release (a press held over frames: autoscroll, a splitter).
 control_press :: proc(app: ^App, c: ^Call, pos: [2]f32, button: platform.Mouse_Button, mods: platform.Modifiers = {}) -> Reply {
-	inject(app, {kind = .Mouse_Press, pos = pos, button = button, mods = mods})
+	inject(app, {kind = .Mouse_Press, .pos, .button, .mods})
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
 }
 
 control_release :: proc(app: ^App, c: ^Call, pos: [2]f32, button: platform.Mouse_Button, mods: platform.Modifiers = {}) -> Reply {
-	inject(app, {kind = .Mouse_Release, pos = pos, button = button, mods = mods})
+	inject(app, {kind = .Mouse_Release, .pos, .button, .mods})
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
 }
 
 // The wheel: `delta` in pixels.
 control_wheel :: proc(app: ^App, c: ^Call, pos: [2]f32, delta: [2]f64, mods: platform.Modifiers = {}) -> Reply {
-	inject(app, {kind = .Scroll, pos = pos, delta = {f32(delta.x) / 100, f32(delta.y) / 100}, mods = mods})
+	inject(app, {kind = .Scroll, .pos, delta = {f32(delta.x) / 100, f32(delta.y) / 100}, .mods})
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
 }
 
@@ -318,7 +317,7 @@ control_type :: proc(app: ^App, c: ^Call, text: string) -> Reply {
 // Keys: "Ctrl+L", several separated by spaces.
 control_key :: proc(app: ^App, c: ^Call, combo: string, repeat: int = 1) -> Reply {
 	for part in (strings.split(combo, " ", context.temp_allocator) or_else nil) {
-		if part == "" { continue }
+		if part == "" do continue
 		key, mods, ok := parse_combo(part)
 		if !ok { return fail(remote.ERR_PARAMS, fmt.temp("unknown key {:q} (examples: Enter, Ctrl+L, Shift+Tab, F5, a)", part)) }
 
@@ -339,7 +338,7 @@ control_tabs :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -
 
 	for w in collections.to_slice(&app.windows) {
 		for t, i in collections.to_slice(window_tabs(app, w)) {
-			if t.view != nil { continue }
+			if t.view != nil do continue
 			x := api.Tab {
 				id = int(t.id), window = w.id, group = int(t.group), title = s(t.title, allocator), url = s(t.url, allocator),
 				active = i == window_current(app, w)^, loading = !tab_loaded(app, t), pinned = t.pinned,
@@ -382,7 +381,7 @@ control_new_tab :: proc(app: ^App, address: string, background: bool = false) ->
 // The tab shows, in its window. false: there is none with this id.
 control_activate_tab :: proc(app: ^App, id: int) -> bool {
 	t := tab_by_id(app, u64(id))
-	if t == nil { return false }
+	if t == nil do return false
 	tab_reveal(app, t)
 	windows_spill_causes(app, {.Remote})
 	app_invalidate(app, .Remote)
@@ -391,7 +390,7 @@ control_activate_tab :: proc(app: ^App, id: int) -> bool {
 
 control_close_tab :: proc(app: ^App, id: int) -> bool {
 	t := tab_by_id(app, u64(id))
-	if t == nil { return false }
+	if t == nil do return false
 	tab_close_tab(app, t)
 	return true
 }
@@ -399,13 +398,13 @@ control_close_tab :: proc(app: ^App, id: int) -> bool {
 // The tab goes to window `to` (-1: a new one of its own), with its page as it is. nil, and why.
 control_move_tab :: proc(app: ^App, id, to, index: int) -> (dest: ^Browser_Window, why: string) {
 	t := tab_by_id(app, u64(id))
-	if t == nil { return nil, fmt.temp("no tab {}", id) }
+	if t == nil do return nil, fmt.temp("no tab {}", id)
 	if to < 0 {
 		dest = tab_detach(app, t)
 		if dest == nil { return nil, "the tab is alone in its window (or the window could not be made)" }
 	} else {
 		dest = window_by_id(app, to)
-		if dest == nil { return nil, fmt.temp("no window {}", to) }
+		if dest == nil do return nil, fmt.temp("no window {}", to)
 		tab_move(app, t, dest, index)
 	}
 	windows_spill_causes(app, {.Remote})
@@ -488,13 +487,13 @@ devtools_rects :: proc(w: ^Browser_Window) -> (panel, handle: api.Rect) {
 	d := &w.own.devtools
 	if !d.visible || w.ui == nil || d.built_in != w.ui || d.rect.max.x <= d.rect.min.x { return }
 	panel = api_rect(d.rect)
-	if d.dock == .Floating || d.dock == .Window { return }
+	if d.dock == .Floating || d.dock == .Window do return
 	// (the toolkit names the handle of each zone by its edge: views_panels.odin, view_zone_handle)
 	edges := DEV_DOCK_EDGES
 	name  := fmt.temp("view_handle_{}", (proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(edges[d.dock]))
 	find :: proc(b: ^ui.Box, name: string) -> ^ui.Box {
 		for c := b.first; c != nil; c = c.next {
-			if c.name == name && c.rect.max.x > c.rect.min.x { return c }
+			if c.name == name && c.rect.max.x > c.rect.min.x do return c
 			if x := find(c, name); x != nil { return x }
 		}
 
@@ -522,7 +521,7 @@ control_devtools :: proc(app: ^App, panel, dock: string) -> string {
 	case "none", "close": if dev().visible { devtools_toggle(app) }
 	case: return "panel: console, elements, network or none"
 	}
-	if dock == "" { return "" }
+	if dock == "" do return ""
 
 	// (a presentation of their view: "window" is a window of its own, views_external.odin)
 	for d in Dev_Dock {
@@ -542,7 +541,7 @@ control_urlbar :: proc(app: ^App, allocator: Allocator = context.temp_allocator)
 	address_sync(app, active_window(app)) // (a call may come before the next build)
 	bar := api.Urlbar {open = uv.open, text = (strings.clone(ui.line_edit_string(&active_window(app).address), allocator) or_else "")}
 	if b, ok := collections.get(&w.ui.boxes, window_own(app).address_key); ok { bar.field = api_rect(b.rect) }
-	if !uv.open { return bar }
+	if !uv.open do return bar
 	rows := (mem.make_slice(api.Urlbar_Row, uv.rows.count, allocator) or_else nil)
 	list := ui.key_from_string(w.ui.root.key, URLBAR_POPUP)
 
@@ -579,7 +578,7 @@ control_command :: proc(app: ^App, t: ^Tab, name: string) -> string {
 // A preference's value as text; false: there is none of this name.
 control_pref_get :: proc(app: ^App, name: string) -> (string, bool) {
 	i, ok := collections.get(&app.prefs.index, name)
-	if !ok { return "", false }
+	if !ok do return "", false
 	return config.value_string(&app.prefs, config.Ref(i)), true
 }
 
@@ -597,10 +596,10 @@ control_pref_set :: proc(app: ^App, name, text: string, override: bool = false) 
 // As it was when the channel started (control_begin for a program in this process). "": done, else why not.
 control_pref_reset :: proc(app: ^App, name: string) -> string {
 	r := &app.remote
-	if r.baseline == nil { return "no baseline" }
+	if r.baseline == nil do return "no baseline"
 
 	for st, i in r.baseline.prefs {
-		if st.name != name { continue }
+		if st.name != name do continue
 		config.restore(&app.prefs, r.baseline.prefs[i:i + 1])
 		remote_reload_settings(app)
 		app_invalidate(app, .Remote)
@@ -613,7 +612,7 @@ control_pref_reset :: proc(app: ^App, name: string) -> string {
 // All of them as they were; how many were not. "": done, else why not.
 control_pref_reset_all :: proc(app: ^App) -> (restored: int, why: string) {
 	r := &app.remote
-	if r.baseline == nil { return 0, "no baseline" }
+	if r.baseline == nil do return 0, "no baseline"
 	restored = config.restore(&app.prefs, r.baseline.prefs)
 	remote_reload_settings(app)
 	app_invalidate(app, .Remote)
@@ -623,7 +622,7 @@ control_pref_reset_all :: proc(app: ^App) -> (restored: int, why: string) {
 // A preference, all that is known of it; false: there is none of this name.
 control_pref :: proc(app: ^App, name: string, allocator: Allocator = context.temp_allocator) -> (p: api.Pref, ok: bool) {
 	i, has := collections.get(&app.prefs.index, name)
-	if !has { return }
+	if !has do return
 	e := &app.prefs.entries.data[i]
 	p = {
 		name = (strings.clone(e.def.name, allocator) or_else ""), text = (strings.clone(config.value_string(&app.prefs, config.Ref(i)), allocator) or_else ""),
@@ -644,7 +643,7 @@ control_prefs :: proc(app: ^App, prefix: string = "", allocator: Allocator = con
 	list := collections.array_make(api.Pref, 0, allocator)
 
 	for name in config.sorted_names(&app.prefs) {
-		if !strings.has_prefix(name, prefix) { continue }
+		if !strings.has_prefix(name, prefix) do continue
 		p, _ := control_pref(app, name, allocator)
 		collections.append(&list, p)
 	}
@@ -704,7 +703,7 @@ control_query_all :: proc(app: ^App, t: ^Tab, selector: string, limit := QUERY_A
 // The box of the element `selector` finds. `code`: 0, or what is wrong, said in `why`.
 control_box_model :: proc(app: ^App, t: ^Tab, selector: string) -> (r: api.Box_Model, code: int, why: string) {
 	box, h, c, w := control_element_box(app, t, selector)
-	if c != 0 { return {}, c, w }
+	if c != 0 do return {}, c, w
 	return {element_visible(app, t, h), page_box(app, box), {f64(box[0]), f64(box[1]), f64(box[2]), f64(box[3])}}, 0, ""
 }
 
@@ -722,7 +721,7 @@ control_computed_style :: proc(t: ^Tab, selector: string, properties: []string =
 	}
 	expr         := fmt.temp(`(function(S,P){{var e=document.querySelector(S);if(!e)return null;var c=getComputedStyle(e),o=[];if(!P){{P=[];for(var i=0;i<c.length;i++)P.push(c[i])}}for(var i=0;i<P.length;i++)o.push([P[i],c.getPropertyValue(P[i])]);return o}})({},{})`, base.json_quote(selector), names)
 	text, _, err := eval_sync(t, expr)
-	if err != "" { return nil, err }
+	if err != "" do return nil, err
 	v, perr        := json.parse(text, {}, context.temp_allocator)
 	pairs, is_list := v.(json.Array)
 	if perr.kind != .None || !is_list { return nil, fmt.temp("no element matches {:q}", selector) }
@@ -745,7 +744,7 @@ control_console :: proc(t: ^Tab, since: int = 0, clear_after: bool = false, allo
 	lines := collections.array_make(api.Console_Line, 0, allocator)
 
 	for l, i in collections.to_slice(&t.console) {
-		if first + i < since { continue }
+		if first + i < since do continue
 		level, text := "log", l
 		switch {
 		case strings.has_prefix(l, "error: "): level, text = "error", l[7:]
@@ -985,8 +984,8 @@ Key_Event_Kind :: enum u8 { Down, Up, Text }
 control_key_event :: proc(app: ^App, c: ^Call, kind: Key_Event_Kind, name, text: string, mods: platform.Modifiers) -> Reply {
 	key, kmods, ok := parse_combo(name)
 	all := mods + kmods
-	if kind == .Down && ok { inject(app, { kind = .Key_Press, key = key, mods = all }) }
-	if kind == .Up && ok { inject(app, { kind = .Key_Release, key = key, mods = all }) }
+	if kind == .Down && ok { inject(app, { kind = .Key_Press, .key, mods = all }) }
+	if kind == .Up && ok { inject(app, { kind = .Key_Release, .key, mods = all }) }
 	if kind != .Up { for ch in text { inject(app, { kind = .Text, text = ch, mods = all }) } }
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
 }

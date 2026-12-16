@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 
 // A load: the navigation at 100, the paint at 200, the load event at 300; a task of a third party holds a script of a
 // first party, a frame's phases hold a wait, and the thread is free from 320 on.

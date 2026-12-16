@@ -20,7 +20,7 @@ Probe :: struct { depth: int, temp_ok: bool }
 recurse :: proc(n: int) -> int {
 	buf: [1024]u8 // 1 KiB of stack per level
 	buf[n % len(buf)] = u8(n)
-	if n == 0 { return int(buf[0]) }
+	if n == 0 do return int(buf[0])
 	return recurse(n - 1) + int(buf[n % len(buf)]) - int(u8(n))
 }
 
@@ -165,7 +165,7 @@ parallel_for_wait_hook :: proc(t: ^testing.T) {
 parallel_for_round_cost :: proc(t: ^testing.T) {
 	ROUND_BENCH_THREADS :: 4
 	ROUND_BENCH_ROUNDS :: 20_000
-	if base.perf_skip("parallel_for: the cost of a round of empty items") { return }
+	if base.perf_skip("parallel_for: the cost of a round of empty items") do return
 	pool := thread_pool_make(ROUND_BENCH_THREADS)
 	defer thread_pool_destroy(pool)
 	hits: [ROUND_BENCH_THREADS + 1]int

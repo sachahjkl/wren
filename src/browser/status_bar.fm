@@ -24,7 +24,6 @@ lay :: #import "wb:layout"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 PANEL_ID :: "###frame_stats"
 
@@ -51,11 +50,11 @@ hud_series_colors :: proc() -> (c: [Hud_Series]draw.Color) {
 
 // Where the link under the pointer goes ("" when the pointer is on no link).
 hovered_link :: proc(t: ^Tab) -> string {
-	if t == nil || t.page == nil || t.kind != .Web { return "" }
+	if t == nil || t.page == nil || t.kind != .Web do return ""
 	h := t.page.style_state.hover
-	if h == base.NIL_HANDLE { return "" }
+	if h == base.NIL_HANDLE do return ""
 	href, ok := anchor_href(t.page.doc, h)
-	if !ok { return "" }
+	if !ok do return ""
 	r, rok := page.resolve_link(t.page, href, h)
 	return rok ?r.href: href
 }
@@ -71,12 +70,12 @@ LINK_BUBBLE_PAD_EM :: 0.55
 // page, not in the status bar, and in the bottom right corner while the pointer is where it would be. It takes no input:
 // the page under it keeps its hover and its clicks. Built at the top of the window (main.odin build_ui): window pixels.
 link_bubble :: proc(app: ^App, t: ^Tab) {
-	if !app.hud.cfg.link_preview { return }
+	if !app.hud.cfg.link_preview do return
 	link := hovered_link(t)
-	if link == "" { return }
+	if link == "" do return
 	area := active_window(app).page_rect
 	room := draw.rect_size(area)
-	if room.x <= 0 || room.y <= 0 { return }
+	if room.x <= 0 || room.y <= 0 do return
 	fs  := math.round(ui.font_size() * LINK_BUBBLE_FONT)
 	pad := math.round(fs * LINK_BUBBLE_PAD_EM)
 	h   := ui.dense(math.round(fs * LINK_BUBBLE_HEIGHT_EM))
@@ -118,7 +117,7 @@ link_bubble_radii :: proc(radius: f32, on_left: bool) -> [4]f32 {
 // first place (the box would hide what the pointer is on).
 link_bubble_rect :: proc(area: draw.Rect, size, pointer: draw.Vec2) -> (r: draw.Rect, on_left: bool) {
 	left := draw.Rect {{area.min.x, area.max.y - size.y}, {area.min.x + size.x, area.max.y}}
-	if !draw.rect_contains(left, pointer) { return left, true }
+	if !draw.rect_contains(left, pointer) do return left, true
 	return draw.Rect {{area.max.x - size.x, area.max.y - size.y}, {area.max.x, area.max.y}}, false
 }
 
@@ -126,18 +125,18 @@ Page_State :: struct { text, tone, detail: string }
 
 // The first item of the bar: what the tab is doing.
 page_state :: proc(t: ^Tab) -> Page_State {
-	if t == nil { return {} }
+	if t == nil do return {}
 	if t.kind == .Config || t.kind == .Settings { return { "Settings", "weak", t.status } }
-	if t.kind == .Blocker { return { "Blocker", "weak", t.status } }
-	if t.kind == .Downloads { return { "Downloads", "weak", t.status } }
-	if t.kind == .Bookmarks { return { "Bookmarks", "weak", t.status } }
+	if t.kind == .Blocker do return { "Blocker", "weak", t.status }
+	if t.kind == .Downloads do return { "Downloads", "weak", t.status }
+	if t.kind == .Bookmarks do return { "Bookmarks", "weak", t.status }
 	load := t.load
 	if load != nil && load.task != base.NIL_HANDLE { return { t.page == nil ?"Connecting…": "Loading…", "", t.status } }
 	if load != nil {
 		for s in collections.to_slice(&load.slots) { if s.state == .Pending { return { "Loading modules…", "", t.status } } }
 	}
-	if t.page == nil { return {} }
-	if load != nil && load.failed != .None { return { "Error", "bad", t.status } } // an error page (error_pages.odin)
+	if t.page == nil do return {}
+	if load != nil && load.failed != .None do return { "Error", "bad", t.status } // an error page (error_pages.odin)
 	switch t.page.env.location.scheme {
 	case "about": return {"Built-in page", "weak", t.status}
 	case "file": return {"File", "weak", t.status}
@@ -204,7 +203,7 @@ status_left_fit :: proc(items: []Status_Left_Item, avail, sep_w: f32, measure: p
 
 	for &it in items { it.shown, it.width, it.cut = true, measure(it.text), 0 }
 
-	if total(items, sep_w) <= avail { return }
+	if total(items, sep_w) <= avail do return
 	order := (memory.make_slice(int, len(items), context.temp_allocator) or_else nil)
 
 	for i in 0..<len(items) { order[i] = i }
@@ -219,21 +218,21 @@ status_left_fit :: proc(items: []Status_Left_Item, avail, sep_w: f32, measure: p
 
 	for i in order {
 		it := &items[i]
-		if it.short == "" { continue }
+		if it.short == "" do continue
 		it.text, it.width = it.short, measure(it.short)
-		if total(items, sep_w) <= avail { return }
+		if total(items, sep_w) <= avail do return
 	}
 
 	for i in order {
 		it := &items[i]
-		if it.kind == .State { continue }
+		if it.kind == .State do continue
 		it.shown = false
-		if total(items, sep_w) <= avail { return }
+		if total(items, sep_w) <= avail do return
 	}
 
 	// still too wide (a long page state): the last item shown takes what is left, cut
 	for i := len(items) - 1; i >= 0; i -= 1 {
-		if !items[i].shown { continue }
+		if !items[i].shown do continue
 		rest        := avail - (total(items, sep_w) - items[i].width)
 		items[i].cut = max(rest, 1)
 		break
@@ -302,7 +301,7 @@ status_cache_store :: proc(c: ^Status_Cache, items: []Status_Left_Item) {
 	for it in items { n += len(it.text) + len(it.short) + len(it.tip) }
 
 	memory.free(c.text, context.allocator)
-	c.text = (memory.make_slice(u8, int(n), context.allocator) or_else nil)
+	c.text = (memory.make_slice(u8, n, context.allocator) or_else nil)
 	at    := 0
 	keep :: proc(buf: []u8, at: ^int, s: string) -> string {
 		copy(buf[at^:], s)
@@ -332,32 +331,32 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 		case .State:
 			if state_at < 0 { state_at = items.count }
 		case .Size:
-			if t.load == nil || t.load.bytes <= 0 { continue }
+			if t.load == nil || t.load.bytes <= 0 do continue
 			add(&items, {kind = item, text = fmt_bytes(t.load.bytes, app.hud.cfg.comma), id = "###sb_size", tone = "weak", tip = "Size of the document", priority = 50})
 		case .Origin:
-			if p == nil || p.env.location.scheme == "about" { continue }
+			if p == nil || p.env.location.scheme == "about" do continue
 			o := url.origin_serialize(p.env.origin, context.temp_allocator)
-			if o == "null" { continue } // an opaque origin (file:, data:): the state item says what it is
+			if o == "null" do continue // an opaque origin (file:, data:): the state item says what it is
 			short := p.env.location.host != "" && p.env.location.host != o ?p.env.location.host: ""
-			add(&items, {kind = item, text = o, short = short, id = "###sb_origin", tone = "weak", tip = o, priority = 80})
+			add(&items, {kind = item, text = o, .short, id = "###sb_origin", tone = "weak", tip = o, priority = 80})
 		case .Requests:
 			// the tab's own log (what the Network tab lists): its requests, sockets and streams, and those still going
 			n, pending := t.net.entries.count, t.net.pending
 			word       := n == 1 ?"request": "requests"
 			text       := pending > 0 ?fmt.temp("{} {}, {} pending", fmt_count(n), word, pending): fmt.temp("{} {}", fmt_count(n), word)
-			add(&items, {kind = item, text = text, short = fmt.temp("{} req.", fmt_count(n)),
+			add(&items, {kind = item, .text, short = fmt.temp("{} req.", fmt_count(n)),
 					id = "###sb_req", tone = pending > 0 ?"": "weak", tip = cache_requests_tip(t), priority = 60})
 		case .Cookies:
-			if p == nil || p.env.location.host == "" { continue }
+			if p == nil || p.env.location.host == "" do continue
 			n := cookie_n
 			add(&items, {kind = item, text = fmt.temp("{} cookie{}", fmt_count(n), n == 1 ?"": "s"), short = fmt.temp("{} ck.", fmt_count(n)),
 					id = "###sb_cookies", tone = "weak", tip = fmt.temp("Cookies of {}", p.env.location.host), priority = 30})
 		case .Nodes:
-			if p == nil { continue }
+			if p == nil do continue
 			add(&items, {kind = item, text = fmt.temp("{} nodes", fmt_count(p.doc.nodes.count)), short = fmt.temp("{} n.", fmt_count(p.doc.nodes.count)),
 					id = "###sb_nodes", tone = "weak", tip = "Nodes of the document", priority = 40})
 		case .Modules:
-			if p == nil || p.instances.count == 0 { continue }
+			if p == nil || p.instances.count == 0 do continue
 			// the JavaScript realm is an instance of the engine module: shown as such, the page's own modules counted apart
 			mods   := p.instances.count
 			has_js := p.js != nil && p.js.inst != nil
@@ -367,11 +366,11 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 				add(&items, {kind = item, text = state, short = state, id = "###sb_js", tone = p.js.failed ?"bad": "weak",
 						tip = p.js.failed ?"The page's JavaScript engine stopped (see the console)": "This page runs JavaScript (in WebAssembly)", priority = 20})
 			}
-			if mods == 0 { continue }
+			if mods == 0 do continue
 			add(&items, {kind = item, text = fmt.temp("{} module{}", mods, mods == 1 ?"": "s"), short = fmt.temp("{} mod.", mods),
 					id = "###sb_mods", tone = "weak", tip = "WebAssembly modules of the page", priority = 20})
 		case .Zoom:
-			if zoom_percent(t) == 100 { continue }
+			if zoom_percent(t) == 100 do continue
 			add(&items, {kind = item, text = fmt.temp("{} %", zoom_percent(t)), id = "###sb_zoom", tone = "", tip = "Page zoom: click to reset (Ctrl+0)", priority = 90})
 		}
 	}
@@ -410,7 +409,7 @@ status_left :: proc(app: ^App, t: ^Tab, avail: f32) {
 	first := true
 
 	for it in collections.to_slice(&items) {
-		if !it.shown { continue }
+		if !it.shown do continue
 		if !first { ui.status_separator() }
 		first = false
 		width: Maybe(ui.Size) = it.cut > 0 ?ui.px(it.cut): nil
@@ -460,7 +459,7 @@ status_right :: proc(app: ^App) -> (graph_box: ^ui.Box) {
 			if render.gpu_timing_enabled(&app.r) { text = n.gpu_n > 0 ?fmt.temp("GPU {} ms###sb_gpu", fmt_ms(n.gpu_mean, c)): "GPU -- ms###sb_gpu" }
 			tip(ui.status_item(text, mono = true), render.gpu_timing_enabled(&app.r) ?"GPU time of the frame's drawing, mean": "GPU time not measured (browser.status_bar.gpu_timing)")
 		case .Memory:
-			if !n.mem_valid { continue }
+			if !n.mem_valid do continue
 			tip(ui.status_item(fmt.temp("{}###sb_mem", fmt_bytes(n.working_set, c)), mono = true), fmt.temp("Memory of the process: working set (private {})", fmt_bytes(n.private_bytes, c)))
 		}
 	}
@@ -472,7 +471,7 @@ status_right :: proc(app: ^App) -> (graph_box: ^ui.Box) {
 @(private = "file")
 graph_tooltip :: proc(app: ^App, index: int, colors: [Hud_Series]draw.Color) {
 	s := ui.history_at(&app.hud.history, index)
-	if s == nil { return }
+	if s == nil do return
 	em := ui.font_size()
 	c  := app.hud.cfg.comma
 	w  := em * 15
@@ -490,7 +489,7 @@ graph_tooltip :: proc(app: ^App, index: int, colors: [Hud_Series]draw.Color) {
 		total     := ui.sample_total(s, CPU_SERIES)
 		bad, warn := hud_bad(app), hud_warn(app)
 		tone      := bad > 0 && total > bad ?"bad": warn > 0 && total > warn ?"warn": ""
-		ui.stat_row("tt_cpu", "CPU total", fmt.temp("{} ms", fmt_ms(total, c)), {width = ui.px(w), tone = tone})
+		ui.stat_row("tt_cpu", "CPU total", fmt.temp("{} ms", fmt_ms(total, c)), {width = ui.px(w), .tone})
 		// the three rows are always there ("--" when the frame had none): a row that came and went as the pointer crossed the bars of a
 		// graph where some frames restyle and others do not made the tooltip jump in height under it
 		restyle, lay_pass, wasm := "--", "--", "--"
@@ -509,7 +508,7 @@ graph_tooltip :: proc(app: ^App, index: int, colors: [Hud_Series]draw.Color) {
 @(private = "file")
 restyle_text :: proc(d: ^Frame_Detail) -> string {
 	kind := d.restyle == .Full ?"full": "partial"
-	if d.restyled < 0 { return kind }
+	if d.restyled < 0 do return kind
 	return fmt.temp("{}, {} element{}", kind, fmt_count(int(d.restyled)), d.restyled == 1 ?"": "s")
 }
 
@@ -533,7 +532,7 @@ recent_detail :: proc(pick: proc(d: ^Frame_Detail) -> bool) -> ^Frame_Detail {
 	for i := ui.history_len(&the_app.hud.history) - 1; i >= 0; i -= 1 {
 		s := ui.history_at(&the_app.hud.history, i)
 		d := &the_app.hud.details[s.tag % u64(len(the_app.hud.details))]
-		if d.serial == s.tag && pick(d) { return d }
+		if d.serial == s.tag && pick(d) do return d
 	}
 
 	return nil
@@ -679,10 +678,10 @@ frame_stats_columns :: proc(src: ^Panel_Source, layout: [][]Panel_Section, col, 
 // The lines of a section (temp): always the same ids in the same order for a section, whatever `src` holds.
 panel_lines :: proc(src: ^Panel_Source, section: Panel_Section) -> []Stat_Line {
 	out := collections.array_make(Stat_Line, 0, context.temp_allocator)
-	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { collections.append(out, Stat_Line { id = id, label = text, heading = true }) }
+	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { collections.append(out, Stat_Line { .id, label = text, heading = true }) }
 
 	row :: proc(out: ^collections.Array(Stat_Line), id, label, value: string, mono: bool = true, tone: string = "", swatch: draw.Color = draw.Color {}) {
-		collections.append(out, Stat_Line {id = id, label = label, value = value, mono = mono, tone = tone, swatch = swatch})
+		collections.append(out, Stat_Line {.id, .label, .value, .mono, .tone, .swatch})
 	}
 	n     := &src.n
 	c     := src.comma
@@ -808,18 +807,18 @@ set_pref_int :: proc(app: ^App, name: string, v: int) {
 hud_captures :: proc(app: ^App, pos: draw.Vec2) -> bool {
 	// (a dialog of the interface is open, the Vault's, a security key's, a question, the Setup: its scrim covers the
 	// window, the page under it gets no press, no wheel; a click on the dialog went through to the page too)
-	if ui.views_hold_keys(&app.views) { return true }
+	if ui.views_hold_keys(&app.views) do return true
 	// (and a view floating over the page, a dialog the person detached: what lands on it is its own)
 	if s := active_window(app).ui; s != nil {
-		for r in ui.views_floating_rects(&app.views, s) { if draw.rect_contains(r, pos) { return true } }
+		for r in ui.views_floating_rects(&app.views, s) { if draw.rect_contains(r, pos) do return true }
 	}
-	if fullscreen_bars_capture(app, pos) { return true } // and so do the bars of full screen (window_chrome.odin)
-	if vault_dropdown_captures(app, pos) { return true } // and the Vault's list under a login field (vault_fill.odin)
-	if vault_offer_captures(app, pos) { return true } // and the Vault's save offer (vault_save.odin)
-	if urlbar_captures(app, pos) { return true } // and the address bar's suggestions (urlbar.odin)
-	if forms_color_popover_captures(app, pos) { return true } // and the <input type="color"> toolkit picker popover (forms_shell.odin)
-	if ui.menu_at(pos) { return true } // and the open menus: their wheel scrolls them, never the page or a frame under them
-	if !app.hud.panel_open { return false }
+	if fullscreen_bars_capture(app, pos) do return true // and so do the bars of full screen (window_chrome.odin)
+	if vault_dropdown_captures(app, pos) do return true // and the Vault's list under a login field (vault_fill.odin)
+	if vault_offer_captures(app, pos) do return true // and the Vault's save offer (vault_save.odin)
+	if urlbar_captures(app, pos) do return true // and the address bar's suggestions (urlbar.odin)
+	if forms_color_popover_captures(app, pos) do return true // and the <input type="color"> toolkit picker popover (forms_shell.odin)
+	if ui.menu_at(pos) do return true // and the open menus: their wheel scrolls them, never the page or a frame under them
+	if !app.hud.panel_open do return false
 	r, ok := ui.popover_rect(PANEL_ID)
 	return ok && draw.rect_contains(r, pos)
 }

@@ -28,7 +28,7 @@ prepare_create :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^S
 	if st := parse_creation_options(options_json, &c.creation, a, s.max_list_entries); st.error != .None { return st }
 	o         := &c.creation
 	rp_id, st := resolve_rp_id(caller, o.rp_id, o.has_rp_id, a)
-	if st.error != .None { return st }
+	if st.error != .None do return st
 	if o.ext.has_appid_exclude {
 		if _, ast := validate_appid(caller, o.ext.appid_exclude, a); ast.error != .None { return ast }
 	}
@@ -42,9 +42,9 @@ prepare_create :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^S
 	}
 	if s.attestation == .None { conveyance, enterprise = .None, false }
 	c.make = Make_Request {
-		options = o, rp_id = rp_id, client_data_json = client_data_json(.Create, o.challenge, caller, a),
+		options = o, .rp_id, client_data_json = client_data_json(.Create, o.challenge, caller, a),
 		timeout_ms = effective_timeout(s, o.timeout_ms, o.has_timeout, o.user_verification),
-		window = window, attachment = attachment, conveyance = conveyance, enterprise = enterprise, cancel = &c.cancel,
+		.window, .attachment, .conveyance, .enterprise, cancel = &c.cancel,
 		allow_hybrid = s.allow_hybrid, allow_security_keys = s.allow_security_keys, allow_platform = s.allow_platform,
 	}
 	return OK
@@ -57,19 +57,19 @@ prepare_get :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^Sett
 	if st := parse_request_options(options_json, &c.request, a, s.max_list_entries); st.error != .None { return st }
 	o         := &c.request
 	rp_id, st := resolve_rp_id(caller, o.rp_id, o.has_rp_id, a)
-	if st.error != .None { return st }
+	if st.error != .None do return st
 	appid: string
 	if o.ext.has_appid {
 		v, ast := validate_appid(caller, o.ext.appid, a)
-		if ast.error != .None { return ast }
+		if ast.error != .None do return ast
 		appid = v
 	}
 	attachment, ok := effective_attachment(s, .Any)
 	if !ok { return fail(.Not_Allowed, "NotAllowedError: every kind of authenticator is turned off (security.webauthn.*)") }
 	c.get = Get_Request {
-		options = o, rp_id = rp_id, client_data_json = client_data_json(.Get, o.challenge, caller, a),
+		options = o, .rp_id, client_data_json = client_data_json(.Get, o.challenge, caller, a),
 		timeout_ms = effective_timeout(s, o.timeout_ms, o.has_timeout, o.user_verification),
-		window = window, attachment = attachment, cancel = &c.cancel, appid = appid, has_appid = o.ext.has_appid,
+		.window, .attachment, cancel = &c.cancel, .appid, has_appid = o.ext.has_appid,
 		allow_hybrid = s.allow_hybrid, allow_security_keys = s.allow_security_keys, allow_platform = s.allow_platform,
 	}
 	return OK
@@ -88,12 +88,12 @@ run :: proc(c: ^Ceremony, pl: ^Platform) {
 	switch c.kind {
 	case .Create:
 		c.status = pl.make_credential(pl, &c.make, &c.result, a)
-		if c.status.error != .None { return }
+		if c.status.error != .None do return
 		c.result.client_data_json = c.make.client_data_json
 		finish_create(c, a)
 	case .Get:
 		c.status = pl.get_assertion(pl, &c.get, &c.result, a)
-		if c.status.error != .None { return }
+		if c.status.error != .None do return
 		c.result.client_data_json = c.get.client_data_json
 	}
 	if c.status.error == .None && !transport_allowed(c) {
@@ -107,9 +107,9 @@ transport_allowed :: proc(c: ^Ceremony) -> bool {
 	t := c.result.used_transport
 	hybrid, keys, platform := c.make.allow_hybrid, c.make.allow_security_keys, c.make.allow_platform
 	if c.kind == .Get { hybrid, keys, platform = c.get.allow_hybrid, c.get.allow_security_keys, c.get.allow_platform }
-	if .Hybrid in t && !hybrid { return false }
-	if t & { .USB, .NFC, .BLE, .Smart_Card } != {} && !keys { return false }
-	if .Internal in t && !platform { return false }
+	if .Hybrid in t && !hybrid do return false
+	if t & { .USB, .NFC, .BLE, .Smart_Card } != {} && !keys do return false
+	if .Internal in t && !platform do return false
 	return true
 }
 
@@ -118,9 +118,9 @@ transport_allowed :: proc(c: ^Ceremony) -> bool {
 @(private)
 finish_create :: proc(c: ^Ceremony, allocator: Allocator = context.allocator) {
 	r := &c.result
-	if c.make.conveyance != .None { return }
+	if c.make.conveyance != .None do return
 	o, ok := parse_attestation_object(r.attestation_object)
-	if !ok || o.fmt == "none" { return }
+	if !ok || o.fmt == "none" do return
 	r.attestation_object = attestation_object_none(o.auth_data, allocator)
 }
 

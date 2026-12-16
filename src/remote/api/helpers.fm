@@ -2,12 +2,9 @@
 
 // What a program driving a Wren says often: the general barrier, where the page is, the address bar, a capture as pixels.
 
-#import "base:runtime"
 base64 :: #import "std:encoding/base"
 fmt :: #import "std:format"
 time :: #import "std:temporal"
-#import "std:memory"
-#import "std:os"
 
 // How many frames a poll of wait_until lets pass: what a test looks at moves in a frame of the browser's, no sooner.
 POLL_FRAMES :: 1
@@ -20,9 +17,9 @@ wait_until_plain :: proc(s: ^Session, ready: proc(s: ^Session) -> bool, what: st
 	end := time.monotonic_advance(time.monotonic_now(), deadline)
 
 	for {
-		if ready(s) { return true }
+		if ready(s) do return true
 		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { poll_timed_out(s, what, deadline, loc); return false }
-		if wait_frames(s, POLL_FRAMES, POLL_FRAME_LIMIT, loc) != .None { return false }
+		if wait_frames(s, POLL_FRAMES, POLL_FRAME_LIMIT, loc) != .None do return false
 	}
 }
 

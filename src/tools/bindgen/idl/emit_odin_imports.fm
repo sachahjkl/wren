@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // The browser's imports for the JavaScript engine (Odin, freestanding_wasm32, memory 0 32-bit), which links against the
 // host over the Wasm ABI. Unlike the guest SDK (emit_guest.odin), this is the raw ABI, one foreign declaration per
@@ -56,7 +55,7 @@ odin_imp_base :: proc(t: Type) -> string {
 
 // The storage type of a struct field (a bool is one byte in the C struct).
 odin_imp_field :: proc(t: Type) -> string {
-	if t.kind == .Bool { return "u8" }
+	if t.kind == .Bool do return "u8"
 	return odin_imp_scalar(t)
 }
 
@@ -75,7 +74,7 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 	// every type first: a function of a module may use a type declared in a partial module of it that comes later
 	for m in collections.to_slice(&api.modules) {
 		decls := collections.to_slice(&m.decls)
-		if len(decls) == 0 { continue }
+		if len(decls) == 0 do continue
 		wl(&o, "// module {}{}: types", m.name, m.partial ?" (partial)": "")
 
 		for d in decls {
@@ -128,14 +127,14 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 
 		for d in collections.to_slice(&api.functions) { if d.module == m { has = true; break } }
 
-		if !has { continue }
+		if !has do continue
 		wl(&o, "// module {}{}", m.name, m.partial ?" (partial)": "")
 		wl(&o, "foreign import _wr_{}_{} {}", pkg, m.name, base.json_quote(m.name))
 		wl(&o, "@(default_calling_convention = \"contextless\")")
 		wl(&o, "foreign _wr_{}_{} {{", pkg, m.name)
 
 		for d in collections.to_slice(&api.functions) {
-			if d.module != m { continue }
+			if d.module != m do continue
 			write_doc(&o, d.doc, "\t")
 			res := ""
 			switch {

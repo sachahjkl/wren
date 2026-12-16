@@ -5,7 +5,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // After layout: final coordinates (relative positioning included), the box each one is clipped by, scrollable overflow,
 // and the spaces / clips / opacity groups items are drawn under.
@@ -34,7 +33,7 @@ preorder :: proc(l: ^Layout) -> []i32 {
 // The box a box is contained in for clipping and scrolling: its containing block for absolutely positioned boxes.
 @(private)
 containing_parent :: proc(l: ^Layout, x: i32) -> i32 {
-	if .Abs in l.boxes.data[x].flags { return l.cold.data[x].cb }
+	if .Abs in l.boxes.data[x].flags do return l.cold.data[x].cb
 	return l.boxes.data[x].parent
 }
 
@@ -45,7 +44,7 @@ fixed_boxes :: proc(l: ^Layout, order: []i32) -> []bool {
 
 	for x in order {
 		b := &l.boxes.data[x]
-		if .Root in b.flags { continue }
+		if .Root in b.flags do continue
 		in_fixed[x] = .Fixed in b.flags || in_fixed[containing_parent(l, x)]
 	}
 
@@ -86,8 +85,8 @@ with_end_margins :: proc(l: ^Layout, b: ^Box, r, port: Rect, owner: ^style.Compu
 compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -> Rect {
 	n := l.boxes.count
 	// inner[x]: maps x's content (and, when x is transformed, its own border box) to its clip owner's coordinates
-	inner := (memory.make_slice(Matrix, int(n), context.temp_allocator) or_else nil)
-	has   := (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	inner := (memory.make_slice(Matrix, n, context.temp_allocator) or_else nil)
+	has   := (memory.make_slice(bool, n, context.temp_allocator) or_else nil)
 
 	for x in order {
 		b := &l.boxes.data[x]
@@ -100,7 +99,7 @@ compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -
 
 	doc := Rect {{0, 0}, vp}
 	add :: proc(l: ^Layout, owner: i32, r: Rect, fixed: bool, doc: ^Rect) {
-		if rect_empty(r) { return }
+		if rect_empty(r) do return
 		if owner == NONE {
 			if !fixed { doc^ = rect_union(doc^, r) }
 			return
@@ -111,7 +110,7 @@ compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -
 
 	for x in order {
 		b := &l.boxes.data[x]
-		if .Root in b.flags { continue }
+		if .Root in b.flags do continue
 		cp         := containing_parent(l, x)
 		clip_owner := l.fin.data[x].clip_owner
 		// inside the flow of a multi-column container: seen where its columns show, from outside of it
@@ -143,7 +142,7 @@ compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -
 
 				for fi in ln.frags[0]..<ln.frags[1] {
 					f := &l.frags.data[fi]
-					if f.kind != .Text && f.kind != .Ellipsis { continue }
+					if f.kind != .Text && f.kind != .Ellipsis do continue
 					base := f.box != NONE ?l.boxes.data[f.box].abs: b.abs
 					r    := Rect {base + {f.x, f.y}, base + {f.x + f.w, f.y + f.h}}
 					if mc != NONE && !clips { r = flow_bounds(l, mc, r, &near) }
@@ -163,7 +162,7 @@ compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -
 doc_scroll_origin_end :: proc(c: ^Ctx) -> bool {
 	cs := style.style_of(c.st, c.l.canvas_els[1])
 	if cs == nil { cs = style.style_of(c.st, c.l.canvas_els[0]) }
-	if cs == nil { return false }
+	if cs == nil do return false
 	// the x axis: lines go right to left in these writing modes; else, in horizontal text, by the direction
 	if cs.writing_mode == .Vertical_Rl || cs.writing_mode == .Sideways_Rl { return true }
 	return !is_vert(cs.writing_mode) && is_rtl(cs)
@@ -174,7 +173,7 @@ doc_scroll_origin_end :: proc(c: ^Ctx) -> bool {
 doc_scroll_origin_bottom :: proc(c: ^Ctx) -> bool {
 	cs := style.style_of(c.st, c.l.canvas_els[1])
 	if cs == nil { cs = style.style_of(c.st, c.l.canvas_els[0]) }
-	if cs == nil { return false }
+	if cs == nil do return false
 	return style.axis_start_hi(cs.writing_mode, is_rtl(cs), false)
 }
 
@@ -201,7 +200,7 @@ scroll_limits :: proc(b: ^Box, overflow, port: Rect) -> (lo, hi: Vec2) {
 @(private)
 note_doc_extent_y :: proc(l: ^Layout, doc: Rect, vp: Vec2) {
 	l.height, l.doc_min_y = vp.y, 0
-	if !l.doc_scroll_y { return }
+	if !l.doc_scroll_y do return
 	if l.doc_origin_bottom { l.doc_min_y = min(doc.min.y, 0) } else { l.height = max(doc.max.y, vp.y) }
 }
 
@@ -209,7 +208,7 @@ note_doc_extent_y :: proc(l: ^Layout, doc: Rect, vp: Vec2) {
 @(private)
 note_doc_extent_x :: proc(l: ^Layout, doc: Rect, vp: Vec2) {
 	l.doc_width, l.doc_min_x = vp.x, 0
-	if !l.doc_scrollable_x { return }
+	if !l.doc_scrollable_x do return
 	if l.doc_origin_end { l.doc_min_x = min(doc.min.x, 0) } else { l.doc_width = max(doc.max.x, vp.x) }
 }
 
@@ -258,11 +257,11 @@ relative_offset :: proc(c: ^Ctx, b: ^Box) -> Vec2 {
 positioned_insets :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_inset: [4]bool, ok: bool) {
 	b  := &l.boxes.data[bi]
 	cs := b.cs
-	if cs == nil || b.kind == .Inline || cs.position == .Static { return }
+	if cs == nil || b.kind == .Inline || cs.position == .Static do return
 	abs   := .Abs in b.flags
 	owner := abs ?l.cold.data[bi].cb: b.parent
 	if !abs && owner != NONE && l.boxes.data[owner].kind == .Inline { owner = l.boxes.data[owner].ifc_root }
-	if owner == NONE || l.boxes.data[owner].kind == .Inline { return }
+	if owner == NONE || l.boxes.data[owner].kind == .Inline do return
 	if .Sticky in b.flags {
 		// a sticky box's percentages are of its scroll container's content box, when it has one
 		for a := b.parent; a != NONE; a = l.boxes.data[a].parent {
@@ -292,7 +291,7 @@ positioned_insets :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, a
 		declared := insets
 
 		for s in 0..<4 {
-			if !auto_inset[s] { continue }
+			if !auto_inset[s] do continue
 			opposite := (s + 2) % 4
 			insets[s] = auto_inset[opposite] ?0: -declared[opposite]
 		}
@@ -412,7 +411,7 @@ finish :: proc(c: ^Ctx) {
 
 			collections.append(&l.spaces, Space {
 					kind = .Sticky, parent = b.space, box = x, clip = b.clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
-					data = {sticky = {port = border_rect(b), limit = lim, inset = ins, frame = frame}},
+					data = {sticky = {port = border_rect(b), limit = lim, inset = ins, .frame}},
 				})
 			b       = &l.boxes.data[x]
 			b.space = i32(l.spaces.count - 1)
@@ -442,7 +441,7 @@ finish :: proc(c: ^Ctx) {
 			if ms.x > BAR_MIN_OVERFLOW || ms.y > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW {
 				collections.append(&l.spaces, Space {
 						kind = .Scroll, parent = b.space, box = x, clip = bf.content_clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
-						data = {scroll = {port = port, max_scroll = ms, min_scroll = mn}},
+						data = {scroll = {.port, max_scroll = ms, min_scroll = mn}},
 					})
 				bf.content_space = i32(l.spaces.count - 1)
 				bf.scroll_space  = bf.content_space

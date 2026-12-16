@@ -24,7 +24,6 @@ lucide :: #import "trame:lucide"
 #import "wb:base"
 i18n :: #import "trame:i18n"
 #import "std:collections"
-#import "std:os"
 
 // A window's row (or sidebar) of tabs from frame to frame (Window_Own.strip).
 Tab_Strip :: struct {
@@ -58,7 +57,7 @@ tab_box_key :: proc(parent: ui.Key, id: u64) -> ui.Key {
 // The tab whose box a press drags, in the strip, the sidebar's list or its pinned tabs (0: none); asked at the start of a build.
 strip_dragged :: proc(wnd: ^Browser_Window) -> u64 {
 	a := ui.active_key()
-	if a == 0 || !ui.reorder_dragging(a) { return 0 }
+	if a == 0 || !ui.reorder_dragging(a) do return 0
 
 	for t in collections.to_slice(&wnd.tabs) {
 		if a == tab_box_key(wnd.own.strip.area_key, t.id) || (wnd.own.sidebar.pins_key != 0 && a == tab_box_key(wnd.own.sidebar.pins_key, t.id)) { return t.id }
@@ -71,7 +70,7 @@ strip_dragged :: proc(wnd: ^Browser_Window) -> u64 {
 // and the drag with it, go on on its new box. Before that box is built.
 tab_press_follows :: proc(wnd: ^Browser_Window, from, to: ui.Key) {
 	a := ui.active_key()
-	if a == 0 || from == 0 || to == 0 { return }
+	if a == 0 || from == 0 || to == 0 do return
 
 	for t in collections.to_slice(&wnd.tabs) {
 		if a == tab_box_key(from, t.id) { _ = ui.press_hand(a, tab_box_key(to, t.id)); return }
@@ -82,10 +81,10 @@ tab_press_follows :: proc(wnd: ^Browser_Window, from, to: ui.Key) {
 focused_tab_index :: proc(app: ^App) -> int {
 	k   := ui.focus_key()
 	own := window_own(app)
-	if k == 0 || own.strip.area_key == 0 { return -1 }
+	if k == 0 || own.strip.area_key == 0 do return -1
 
 	for t, i in collections.to_slice(&active_window(app).tabs) {
-		if tab_box_key(own.strip.area_key, t.id) == k { return i }
+		if tab_box_key(own.strip.area_key, t.id) == k do return i
 	}
 
 	return -1
@@ -107,13 +106,13 @@ strip_visible_tabs :: ui.reorder_visible // which tabs show, two on either side:
 // The tab is loading: its document, its modules, or what delays its load event (stylesheets, images, fonts, scripts);
 // not after Escape stopped it.
 tab_busy :: proc(t: ^Tab) -> bool {
-	if t == nil || t.kind != .Web { return false }
-	if t.load != nil && t.load.stopped { return false }
-	if tab_loading(t) { return true } // first_paint.odin: no paint yet
+	if t == nil || t.kind != .Web do return false
+	if t.load != nil && t.load.stopped do return false
+	if tab_loading(t) do return true // first_paint.odin: no paint yet
 	if t.load != nil {
-		if t.load.task != base.NIL_HANDLE { return true }
+		if t.load.task != base.NIL_HANDLE do return true
 
-		for s in collections.to_slice(&t.load.slots) { if s.state == .Pending { return true } }
+		for s in collections.to_slice(&t.load.slots) { if s.state == .Pending do return true }
 	}
 	if p := t.page; p != nil && t.load != nil && p.scripts != nil && p.scripts.phase != .Not_Started && p.scripts.phase != .Complete { return true }
 	return false
@@ -121,7 +120,7 @@ tab_busy :: proc(t: ^Tab) -> bool {
 
 // The loading indicator still turns (browser.tabs.spinner_max_s after the navigation started, it stands still).
 spinner_turning :: proc(app: ^App, t: ^Tab) -> bool {
-	if app.favs.cfg.spinner_max_ms <= 0 { return true }
+	if app.favs.cfg.spinner_max_ms <= 0 do return true
 	return shell_elapsed_ms(t.nav_state.started) < app.favs.cfg.spinner_max_ms
 }
 
@@ -293,7 +292,7 @@ strip_tabs :: proc(app: ^App, view: ^ui.Box, view_w, w, tail: f32, move_from, mo
 	own.strip.area_key = view.key
 	if classic { view.custom, view.custom_user = tabs_shown_draw, nil }
 	off := view.view_off.x
-	if app.active != nil { app.active.zone = { rect = view.rect, offset = off, pitch = w, n = n, valid = true } }
+	if app.active != nil { app.active.zone = { rect = view.rect, offset = off, pitch = w, .n, valid = true } }
 	cur_id := wnd.tabs.data[wnd.current].id
 	follow := cur_id != own.strip.follow_id || n != own.strip.follow_n
 	own.strip.follow_id, own.strip.follow_n = cur_id, n
@@ -340,7 +339,7 @@ strip_tabs :: proc(app: ^App, view: ^ui.Box, view_w, w, tail: f32, move_from, mo
 		return (i >= first && i < last) || i == current || i == dragged || i == focused || (follow && index_near(i, current, page))
 	}
 	if classic {
-		order := collections.array_make(int, int(n), context.temp_allocator)
+		order := collections.array_make(int, n, context.temp_allocator)
 		tab_stack_order(n, wnd.current, dragged, &order)
 
 		for i in collections.to_slice(&order) {
@@ -365,7 +364,7 @@ index_near :: proc(i, at, k: int) -> bool { return i >= at - k && i <= at + k }
 // The part of the strip's view where the tabs show in full, past the arrows and the fades that the strip set after the
 // layout (classic: the current tab meets the toolbar only there, Cur_Gap). Drawn before the tabs.
 @(private = "file")
-tabs_shown_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+tabs_shown_draw :: proc(b: ^ui.Box, _: rawptr, _: ^draw.Context) {
 	the_app.cur_gap.has_view = true
 	the_app.cur_gap.view_x0  = b.rect.min.x + b.edge_hold[0] + b.edge_fade[0]
 	the_app.cur_gap.view_x1  = b.rect.max.x - b.edge_hold[2] - b.edge_fade[2]
@@ -421,7 +420,7 @@ modern_strip_colors :: proc() -> Modern_Strip {
 }
 
 // The toolbar of the modern tabs: the current tab's colour, which it continues (dark: lighter than the page).
-modern_toolbar_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+modern_toolbar_draw :: proc(b: ^ui.Box, _: rawptr, dc: ^draw.Context) {
 	draw.rect(dc, b.rect, modern_strip_colors().face)
 }
 

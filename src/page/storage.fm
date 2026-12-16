@@ -12,7 +12,6 @@
 //     one write of a file at a time, so an older snapshot never replaces a newer one.
 //   * A change fires "storage" at the Window of every *other* live page using the same area, from a task of each page.
 
-#import "base:runtime"
 endian :: #import "std:bytes"
 #import "std:os"
 #import "std:strings"
@@ -68,7 +67,7 @@ storage_manager_init :: proc(m: ^Storage_Manager, loop: ^host.Loop, blocking: ^h
 // Hands what is not saved yet to the writer (at exit it is closing: written at once) and frees everything. Pages using the
 // manager must be closed first.
 storage_manager_destroy :: proc(m: ^Storage_Manager) {
-	if !m.ready { return }
+	if !m.ready do return
 	shared_workers_shutdown() // shared_worker.odin: their host pages use this manager too
 	sw_registry_shutdown() // service_worker.odin: the workers' host pages use this manager
 	storage_access_reset() // storage_access.odin: the session's grants
@@ -88,10 +87,10 @@ storage_manager_destroy :: proc(m: ^Storage_Manager) {
 
 // Hands every dirty localStorage area to the writer now.
 storage_flush :: proc(m: ^Storage_Manager) {
-	if m.dir == "" { return }
+	if m.dir == "" do return
 
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.kind != .Local || !a.dirty { continue }
+		if a.kind != .Local || !a.dirty do continue
 		a.dirty = false
 		area_write(m, a)
 	}
@@ -99,7 +98,7 @@ storage_flush :: proc(m: ^Storage_Manager) {
 
 // Forgets the sessionStorage of a tab (call when the tab closes).
 storage_drop_session :: proc(m: ^Storage_Manager, tab_key: string) {
-	if m == nil || !m.ready { return }
+	if m == nil || !m.ready do return
 	prefix := (strings.concatenate([]string {tab_key, "\x00"}, context.temp_allocator) or_else "")
 	doomed := collections.array_make(string, 0, context.temp_allocator)
 
@@ -156,7 +155,7 @@ area_serialize :: proc(a: ^Storage_Area, allocator: Allocator) -> []byte {
 
 	for it in collections.array_to_slice(&a.items) { size += 8 + len(it.key) + len(it.value) }
 
-	out := (memory.make_slice(byte, int(size), allocator) or_else nil)
+	out := (memory.make_slice(byte, size, allocator) or_else nil)
 	copy(out, STORAGE_MAGIC)
 	endian.put_u32(out[4:], u32(a.items.count), .Little)
 	o := 8
@@ -174,18 +173,18 @@ area_serialize :: proc(a: ^Storage_Area, allocator: Allocator) -> []byte {
 // Fills an empty area from a file image; a damaged file gives what could be read before the damage.
 @(private)
 area_parse :: proc(a: ^Storage_Area, data: []byte) {
-	if len(data) < 8 || string(data[:4]) != STORAGE_MAGIC { return }
+	if len(data) < 8 || string(data[:4]) != STORAGE_MAGIC do return
 	count, _ := endian.get_u32(data[4:], .Little)
 	o        := 8
 
 	for _ in 0..<count {
-		if o + 4 > len(data) { return }
+		if o + 4 > len(data) do return
 		kl, _ := endian.get_u32(data[o:], .Little); o += 4
-		if int(kl) > len(data) - o { return }
+		if int(kl) > len(data) - o do return
 		key := string(data[o:][:kl]); o += int(kl)
-		if o + 4 > len(data) { return }
+		if o + 4 > len(data) do return
 		vl, _ := endian.get_u32(data[o:], .Little); o += 4
-		if int(vl) > len(data) - o { return }
+		if int(vl) > len(data) - o do return
 		value := string(data[o:][:vl]); o += int(vl)
 		area_put(a, key, value)
 	}
@@ -208,8 +207,7 @@ area_put :: proc(a: ^Storage_Area, key, value: string) {
 
 @(private)
 area_remove :: proc(a: ^Storage_Area, key: string) -> bool {
-	i, ok := collections.map_get(&a.index, key)
-	if !ok { return false }
+	i      := collections.map_get(&a.index, key) or_return
 	it     := a.items.data[i]
 	a.used -= utf16_length(it.key) + utf16_length(it.value)
 	collections.map_remove(&a.index, it.key)
@@ -242,13 +240,13 @@ area_clear :: proc(a: ^Storage_Area) {
 // page reads it there, never the file being written.
 @(private)
 area_write :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
-	if m.dir == "" { return } // (memory only)
+	if m.dir == "" do return // (memory only)
 	host.profile_write(m.writer, area_path(m, a.origin), string(area_serialize(a, context.temp_allocator)))
 }
 
 @(private)
 schedule_write :: proc(m: ^Storage_Manager, delay_ms: f64) {
-	if m.dir == "" || m.write_timer != base.NIL_HANDLE { return }
+	if m.dir == "" || m.write_timer != base.NIL_HANDLE do return
 	m.write_timer = host.set_timer(m.loop, delay_ms, 0, proc(data: rawptr) {
 			mgr := (^Storage_Manager)(data)
 			mgr.write_timer = base.NIL_HANDLE
@@ -270,7 +268,7 @@ Load_Job :: struct {
 
 // Starts reading the localStorage of `origin` in the background, so that the page's first access finds it loaded.
 storage_prefetch :: proc(m: ^Storage_Manager, origin: string) {
-	if m == nil || !m.ready || m.dir == "" || m.blocking == nil { return }
+	if m == nil || !m.ready || m.dir == "" || m.blocking == nil do return
 	if _, ok := collections.map_get(&m.areas, origin); ok { return }
 	a       := area_new(m, origin, origin, .Local)
 	a.state  = .Loading
@@ -288,9 +286,9 @@ storage_prefetch :: proc(m: ^Storage_Manager, origin: string) {
 				memory.free_string(j.path, base.process_allocator()); memory.free_string(j.id, base.process_allocator())
 				memory.free_slice(j.data, base.process_allocator()); memory.free_ptr(j, base.process_allocator())
 			}
-			if !j.m.ready { return }
+			if !j.m.ready do return
 			a, ok := collections.map_get(&j.m.areas, j.id)
-			if !ok || a.state != .Loading { return } // read synchronously meanwhile, or dropped
+			if !ok || a.state != .Loading do return // read synchronously meanwhile, or dropped
 			area_parse(a, j.data)
 			a.state = .Loaded
 		}, job)
@@ -307,11 +305,11 @@ area_new :: proc(m: ^Storage_Manager, id, origin: string, kind: Storage_Kind) ->
 
 @(private)
 area_load_now :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
-	if a.state == .Loaded { return }
+	if a.state == .Loaded do return
 	a.state = .Loaded
-	if a.kind != .Local || m.dir == "" { return }
+	if a.kind != .Local || m.dir == "" do return
 	data, err := os.read_entire_file(area_path(m, a.origin), context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	area_parse(a, data)
 }
 
@@ -322,10 +320,10 @@ area_load_now :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
 storage_area_of :: proc(p: ^Page, kind: Storage_Kind) -> (^Storage_Area, i32) {
 	m := p.web.embedder.storage
 	s := &p.settings.web
-	if m == nil || !m.ready { return nil, WEB_ERR_SECURITY }
-	if kind == .Local && !s.storage_local { return nil, WEB_ERR_SECURITY }
-	if kind == .Session && !s.storage_session { return nil, WEB_ERR_SECURITY }
-	if p.env.origin.opaque { return nil, WEB_ERR_SECURITY }
+	if m == nil || !m.ready do return nil, WEB_ERR_SECURITY
+	if kind == .Local && !s.storage_local do return nil, WEB_ERR_SECURITY
+	if kind == .Session && !s.storage_session do return nil, WEB_ERR_SECURITY
+	if p.env.origin.opaque do return nil, WEB_ERR_SECURITY
 	origin := storage_origin_key(p) // the origin, partitioned by the top-level site for a third-party frame (frames.odin)
 	id     := origin if kind == .Local else (strings.concatenate([]string { p.web.embedder.tab_key, "\x00", origin }, context.temp_allocator) or_else "")
 	a, ok  := collections.map_get(&m.areas, id)
@@ -336,35 +334,35 @@ storage_area_of :: proc(p: ^Page, kind: Storage_Kind) -> (^Storage_Area, i32) {
 
 storage_length :: proc(p: ^Page, kind: Storage_Kind) -> (int, i32) {
 	a, err := storage_area_of(p, kind)
-	if a == nil { return 0, err }
+	if a == nil do return 0, err
 	return a.items.count, 0
 }
 
 storage_get_item :: proc(p: ^Page, kind: Storage_Kind, key: string) -> (value: string, found: bool, err: i32) {
 	a, e := storage_area_of(p, kind)
-	if a == nil { return "", false, e }
+	if a == nil do return "", false, e
 	i, ok := collections.map_get(&a.index, key)
-	if !ok { return "", false, 0 }
+	if !ok do return "", false, 0
 	return a.items.data[i].value, true, 0
 }
 
 storage_key :: proc(p: ^Page, kind: Storage_Kind, n: int) -> (key: string, found: bool, err: i32) {
 	a, e := storage_area_of(p, kind)
-	if a == nil { return "", false, e }
-	if n < 0 || n >= a.items.count { return "", false, 0 }
+	if a == nil do return "", false, e
+	if n < 0 || n >= a.items.count do return "", false, 0
 	return a.items.data[n].key, true, 0
 }
 
 storage_set_item :: proc(p: ^Page, kind: Storage_Kind, key, value: string) -> i32 {
 	a, err := storage_area_of(p, kind)
-	if a == nil { return err }
+	if a == nil do return err
 	old: string
 	had := false
 	if i, ok := collections.map_get(&a.index, key); ok { old, had = a.items.data[i].value, true }
-	if had && old == value { return 0 }
+	if had && old == value do return 0
 	quota := p.settings.web.storage_quota if kind == .Local else p.settings.web.session_quota
 	next  := a.used + utf16_length(value) + (utf16_length(key) if !had else -utf16_length(old))
-	if next > quota { return WEB_ERR_QUOTA }
+	if next > quota do return WEB_ERR_QUOTA
 	old_copy := (strings.clone(old, context.temp_allocator) or_else "")
 	area_put(a, key, value)
 	area_changed(p, a)
@@ -374,9 +372,9 @@ storage_set_item :: proc(p: ^Page, kind: Storage_Kind, key, value: string) -> i3
 
 storage_remove_item :: proc(p: ^Page, kind: Storage_Kind, key: string) -> i32 {
 	a, err := storage_area_of(p, kind)
-	if a == nil { return err }
+	if a == nil do return err
 	i, ok := collections.map_get(&a.index, key)
-	if !ok { return 0 }
+	if !ok do return 0
 	old := (strings.clone(a.items.data[i].value, context.temp_allocator) or_else "")
 	area_remove(a, key)
 	area_changed(p, a)
@@ -386,8 +384,8 @@ storage_remove_item :: proc(p: ^Page, kind: Storage_Kind, key: string) -> i32 {
 
 storage_clear :: proc(p: ^Page, kind: Storage_Kind) -> i32 {
 	a, err := storage_area_of(p, kind)
-	if a == nil { return err }
-	if a.items.count == 0 { return 0 }
+	if a == nil do return err
+	if a.items.count == 0 do return 0
 	area_clear(a)
 	area_changed(p, a)
 	storage_broadcast(p, a, "", "", "", 1 | 2 | 4)
@@ -397,7 +395,7 @@ storage_clear :: proc(p: ^Page, kind: Storage_Kind) -> i32 {
 @(private)
 area_changed :: proc(p: ^Page, a: ^Storage_Area) {
 	a.changes += 1
-	if a.kind != .Local { return }
+	if a.kind != .Local do return
 	a.dirty = true
 	schedule_write(p.web.embedder.storage, p.settings.web.storage_write_delay_ms)
 }
@@ -415,16 +413,16 @@ storage_broadcast :: proc(src: ^Page, a: ^Storage_Area, key, old_value, new_valu
 	m := src.web.embedder.storage
 
 	for q in live_page_list() {
-		if q == src || q.web.embedder.storage != m || q.env.origin.opaque { continue }
+		if q == src || q.web.embedder.storage != m || q.env.origin.opaque do continue
 		if !url.same_origin(q.env.origin, src.env.origin) || storage_origin_key(q) != storage_origin_key(src) { continue }
 		if a.kind == .Session && q.web.embedder.tab_key != src.web.embedder.tab_key { continue }
 		t := (memory.new(Storage_Event_Task, context.allocator) or_else nil)
 		t^ = Storage_Event_Task {kind = a.kind, key = (strings.clone(key, context.allocator) or_else ""), old_value = (strings.clone(old_value, context.allocator) or_else ""),
-			new_value = (strings.clone(new_value, context.allocator) or_else ""), url = (strings.clone(src.env.location.href, context.allocator) or_else ""), flags = flags}
+			new_value = (strings.clone(new_value, context.allocator) or_else ""), url = (strings.clone(src.env.location.href, context.allocator) or_else ""), .flags}
 		post_page_task(q, proc(pg: ^Page, data: rawptr) {
 				t := (^Storage_Event_Task)(data)
 				defer { memory.free_string(t.key, context.allocator); memory.free_string(t.old_value, context.allocator); memory.free_string(t.new_value, context.allocator); memory.free_string(t.url, context.allocator); memory.free_ptr(t, context.allocator) }
-				if pg == nil { return }
+				if pg == nil do return
 				the_pages.storage_events_delivered += 1
 				push_event_detail(pg, Event_Detail {type = "storage", key = t.key, old_value = t.old_value, new_value = t.new_value,
 						url = t.url, area = u64(t.kind), flags = t.flags})
@@ -440,11 +438,11 @@ storage_page_closed :: proc(p: ^Page) {
 	m := p.web.embedder.storage
 	// (a worker has no localStorage, closes on its own thread, and the manager belongs to the pages' thread: two closes at once freed
 	// one area twice)
-	if p.worker != nil || m == nil || !m.ready || p.env.origin.opaque { return }
+	if p.worker != nil || m == nil || !m.ready || p.env.origin.opaque do return
 	origin := storage_origin_key(p)
 	a, ok  := collections.map_get(&m.areas, origin)
-	if !ok || a.dirty || a.state != .Loaded { return }
-	if m.dir != "" && host.profile_pending(m.writer, area_path(m, origin)) { return } // a write in flight: the file is older than memory
+	if !ok || a.dirty || a.state != .Loaded do return
+	if m.dir != "" && host.profile_pending(m.writer, area_path(m, origin)) do return // a write in flight: the file is older than memory
 
 	for q in live_page_list() {
 		if q != p && q.web.embedder.storage == m && !q.env.origin.opaque && url.same_origin(q.env.origin, p.env.origin) && storage_origin_key(q) == origin { return }

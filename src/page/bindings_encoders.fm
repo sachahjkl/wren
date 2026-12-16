@@ -30,14 +30,14 @@ encoder_vt := Object_VTable {
 	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Encoder_Obj)(data), context.allocator) },
 }
 
-lookup_VideoEncoder :: proc(c: ^Call, h: u64) -> ^Encoder_Obj { return encoder_of(c.page, h, .Video) }
+api_host_lookup_video_encoder :: proc(c: ^Call, h: u64) -> ^Encoder_Obj { return encoder_of(c.page, h, .Video) }
 
-lookup_AudioEncoder :: proc(c: ^Call, h: u64) -> ^Encoder_Obj { return encoder_of(c.page, h, .Audio) }
+api_host_lookup_audio_encoder :: proc(c: ^Call, h: u64) -> ^Encoder_Obj { return encoder_of(c.page, h, .Audio) }
 
 @(private)
 encoder_of :: proc(p: ^Page, h: u64, kind: Encoder_Kind) -> ^Encoder_Obj {
 	e := (^Encoder_Obj)(object_data(p, h, &encoder_vt))
-	if e == nil || e.kind != kind { return nil }
+	if e == nil || e.kind != kind do return nil
 	return e
 }
 
@@ -56,62 +56,62 @@ encoder_new :: proc(c: ^Call, kind: Encoder_Kind, output_cb: u32, output_user: i
 	return e.self, .None
 }
 
-VideoEncoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
+api_host_video_encoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
 	return encoder_new(c, .Video, output_cb, output_user, error_cb, error_user)
 }
 
-AudioEncoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
+api_host_audio_encoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
 	return encoder_new(c, .Audio, output_cb, output_user, error_cb, error_user)
 }
 
 // Honest: no encoder is linked. Both report false (and when encoders are disabled by preference).
-VideoEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool { return false }
+api_host_video_encoder_is_config_supported :: proc(_: ^Call, _: string) -> bool { return false }
 
-AudioEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool { return false }
+api_host_audio_encoder_is_config_supported :: proc(_: ^Call, _: string) -> bool { return false }
 
-VideoEncoder_configure :: proc(c: ^Call, enc: Api_VideoEncoder, codec: string) -> Api_Error {
+api_host_video_encoder_configure :: proc(c: ^Call, enc: Api_VideoEncoder, _: string) -> Api_Error {
 	if enc.data == nil || enc.data.state == .Closed { return fail(c, .Invalid_State, "InvalidStateError: the VideoEncoder is closed.") }
 	return fail(c, .Not_Supported, "NotSupportedError: video encoding is not available in this build.")
 }
 
-AudioEncoder_configure :: proc(c: ^Call, enc: Api_AudioEncoder, codec: string) -> Api_Error {
+api_host_audio_encoder_configure :: proc(c: ^Call, enc: Api_AudioEncoder, _: string) -> Api_Error {
 	if enc.data == nil || enc.data.state == .Closed { return fail(c, .Invalid_State, "InvalidStateError: the AudioEncoder is closed.") }
 	return fail(c, .Not_Supported, "NotSupportedError: audio encoding is not available in this build.")
 }
 
 // encode / flush on an encoder that could never configure: InvalidStateError (it is Unconfigured), as the spec says.
-VideoEncoder_encode :: proc(c: ^Call, enc: Api_VideoEncoder) -> Api_Error {
+api_host_video_encoder_encode :: proc(c: ^Call, enc: Api_VideoEncoder) -> Api_Error {
 	if enc.data == nil || enc.data.state != .Configured { return fail(c, .Invalid_State, "InvalidStateError: the VideoEncoder is not configured.") }
 	return .None
 }
 
-AudioEncoder_encode :: proc(c: ^Call, enc: Api_AudioEncoder) -> Api_Error {
+api_host_audio_encoder_encode :: proc(c: ^Call, enc: Api_AudioEncoder) -> Api_Error {
 	if enc.data == nil || enc.data.state != .Configured { return fail(c, .Invalid_State, "InvalidStateError: the AudioEncoder is not configured.") }
 	return .None
 }
 
-VideoEncoder_flush :: proc(c: ^Call, enc: Api_VideoEncoder) -> Api_Error {
+api_host_video_encoder_flush :: proc(c: ^Call, enc: Api_VideoEncoder) -> Api_Error {
 	if enc.data == nil || enc.data.state != .Configured { return fail(c, .Invalid_State, "InvalidStateError: the VideoEncoder is not configured.") }
 	return .None
 }
 
-AudioEncoder_flush :: proc(c: ^Call, enc: Api_AudioEncoder) -> Api_Error {
+api_host_audio_encoder_flush :: proc(c: ^Call, enc: Api_AudioEncoder) -> Api_Error {
 	if enc.data == nil || enc.data.state != .Configured { return fail(c, .Invalid_State, "InvalidStateError: the AudioEncoder is not configured.") }
 	return .None
 }
 
-VideoEncoder_reset :: proc(c: ^Call, enc: Api_VideoEncoder) { if enc.data != nil && enc.data.state != .Closed { enc.data.state = .Unconfigured } }
+api_host_video_encoder_reset :: proc(_: ^Call, enc: Api_VideoEncoder) { if enc.data != nil && enc.data.state != .Closed { enc.data.state = .Unconfigured } }
 
-AudioEncoder_reset :: proc(c: ^Call, enc: Api_AudioEncoder) { if enc.data != nil && enc.data.state != .Closed { enc.data.state = .Unconfigured } }
+api_host_audio_encoder_reset :: proc(_: ^Call, enc: Api_AudioEncoder) { if enc.data != nil && enc.data.state != .Closed { enc.data.state = .Unconfigured } }
 
-VideoEncoder_close :: proc(c: ^Call, enc: Api_VideoEncoder) { if enc.data != nil { enc.data.state = .Closed } }
+api_host_video_encoder_close :: proc(_: ^Call, enc: Api_VideoEncoder) { if enc.data != nil { enc.data.state = .Closed } }
 
-AudioEncoder_close :: proc(c: ^Call, enc: Api_AudioEncoder) { if enc.data != nil { enc.data.state = .Closed } }
+api_host_audio_encoder_close :: proc(_: ^Call, enc: Api_AudioEncoder) { if enc.data != nil { enc.data.state = .Closed } }
 
-VideoEncoder_encodeQueueSize :: proc(c: ^Call, enc: Api_VideoEncoder) -> u32 { return 0 }
+api_host_video_encoder_encode_queue_size :: proc(_: ^Call, _: Api_VideoEncoder) -> u32 { return 0 }
 
-AudioEncoder_encodeQueueSize :: proc(c: ^Call, enc: Api_AudioEncoder) -> u32 { return 0 }
+api_host_audio_encoder_encode_queue_size :: proc(_: ^Call, _: Api_AudioEncoder) -> u32 { return 0 }
 
-VideoEncoder_state :: proc(c: ^Call, enc: Api_VideoEncoder) -> i32 { return enc.data == nil ?0: i32(enc.data.state) }
+api_host_video_encoder_state :: proc(_: ^Call, enc: Api_VideoEncoder) -> i32 { return enc.data == nil ?0: i32(enc.data.state) }
 
-AudioEncoder_state :: proc(c: ^Call, enc: Api_AudioEncoder) -> i32 { return enc.data == nil ?0: i32(enc.data.state) }
+api_host_audio_encoder_state :: proc(_: ^Call, enc: Api_AudioEncoder) -> i32 { return enc.data == nil ?0: i32(enc.data.state) }

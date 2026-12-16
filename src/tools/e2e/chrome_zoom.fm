@@ -5,9 +5,8 @@
 
 #import "std:testing"
 #import "wb:e2e"
-fmt :: #import "std:format"
 
-@(private = "file") ZOOM_SIZE :: [2]int {1000, 600}
+@(private = "file") ZOOM_SIZE :: [1000, 600]
 @(private = "file") ON_THE_TOOLBAR :: e2e.Point {300, 10} // window pixels, near the top of the window
 @(private = "file") ON_THE_PAGE :: e2e.Point {500, 400}
 @(private = "file") ZOOM_IN :: -1.0 // a notch of the wheel, upwards

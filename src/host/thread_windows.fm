@@ -3,7 +3,6 @@
 tkbase :: #import "trame:base"
 
 win :: #import "std:sys/windows"
-#import "std:os"
 
 Native_Thread :: struct {
 	handle: win.HANDLE,
@@ -38,7 +37,7 @@ THREAD_PRIORITY_LOWEST :: -2
 @(private)
 native_thread_start :: proc(t: ^Thread, stack_bytes: int) -> bool {
 	t.native.handle = win.CreateThread(nil, uint(stack_bytes), thread_entry, t, STACK_SIZE_PARAM_IS_A_RESERVATION | win.CREATE_SUSPENDED, &t.native.id)
-	if t.native.handle == nil { return false }
+	if t.native.handle == nil do return false
 	if t.name_len > 0 { SetThreadDescription(t.native.handle, tkbase.utf8_to_wstring(thread_name(t), context.temp_allocator)) } // what debuggers and Process Explorer show
 	if t.priority == .Lowest { SetThreadPriority(t.native.handle, THREAD_PRIORITY_LOWEST) } // (Below_Normal: see Thread_Priority)
 	win.ResumeThread(t.native.handle)

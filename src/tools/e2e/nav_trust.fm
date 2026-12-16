@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") TRUST_PAGE :: "/site/remote/fixture.htm"
 @(private = "file") CLEAR_ALL :: "about:sites?clear=*&type=all"
@@ -32,7 +31,7 @@ page_asks_for :: proc(s: ^e2e.Session, address: string, loc := #caller_location)
 
 @(private = "file")
 console_says :: proc(s: ^e2e.Session, text: string) -> bool {
-	for l in e2e.console(s) { if strings.contains(l.text, text) { return true } }
+	for l in e2e.console(s) { if strings.contains(l.text, text) do return true }
 
 	return false
 }

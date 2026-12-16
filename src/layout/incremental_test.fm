@@ -30,7 +30,7 @@ Ix :: struct {
 @(private = "file")
 ix_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font {
 	f := (^Ix)(user)
-	if f.web_font && len(families) > 0 && families[0] == "web" { return Font(2) }
+	if f.web_font && len(families) > 0 && families[0] == "web" do return Font(2)
 	return Font(1)
 }
 
@@ -124,7 +124,7 @@ id :: proc(f: ^Ix, s: string) -> base.Handle { return dom.find_by_id(f.doc, s) }
 @(private = "file")
 first_text_node :: proc(f: ^Ix, h: base.Handle) -> base.Handle {
 	for ch := dom.get(f.doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
-		if dom.get(f.doc, ch).kind == .Text { return ch }
+		if dom.get(f.doc, ch).kind == .Text do return ch
 	}
 
 	return base.NIL_HANDLE
@@ -271,7 +271,7 @@ inc_removed_boxes_decide_first :: proc(t: ^testing.T) {
 	want  := 0
 
 	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
-		if dom.get(f.doc, ch).kind != .Element { continue }
+		if dom.get(f.doc, ch).kind != .Element do continue
 		collections.append(&items, ch)
 		want += subtree_size(&f.l, live_box(&f.l, ch))
 	}
@@ -400,7 +400,7 @@ inc_refresh_journaled :: proc(t: ^testing.T) {
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ix_frame(f)
-	styles := [4]string {"color:red", "background:#ff0", "color:blue;background:#0f0", ""}
+	styles := ["color:red", "background:#ff0", "color:blue;background:#0f0", ""]
 
 	for step in 0..<16 {
 		target := fmt.temp(step % 3 == 0 ?"s{}": "d{}", (step * 7) % 40)
@@ -630,7 +630,7 @@ inc_random_seeds_3 :: proc(t: ^testing.T) { inc_random_seeds(t, 1 + 2 * INC_RAND
 @(private = "file")
 inc_random_seeds :: proc(t: ^testing.T, first: u64) {
 	for seed in first..<first + INC_RANDOM_SEEDS_PER_TEST {
-		if !inc_random_run(t, false, seed, false) { return }
+		if !inc_random_run(t, false, seed, false) do return
 	}
 }
 
@@ -654,7 +654,7 @@ inc_random_run :: proc(t: ^testing.T, threads: bool, seed: u64, strict: bool) ->
 	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px} .f{display:flex;flex-wrap:wrap;gap:3px} .f>*{flex:1 1 40px}
 .fl{float:left;width:30px;height:20px} .ab{position:absolute;right:5px;width:40px} .rl{position:relative} li{margin-left:20px}
 td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</style><body>`)
-	words := [10]string {"lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do"}
+	words := ["lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do"]
 
 	for i in 0..<12 {
 		switch i % 6 {
@@ -709,10 +709,10 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 
 		return out
 	}
-	styles := [19]string {"", "width:120px", "font-size:14px", "display:none", "display:inline", "display:block", "float:right;width:40px",
+	styles := ["", "width:120px", "font-size:14px", "display:none", "display:inline", "display:block", "float:right;width:40px",
 		"position:absolute;left:3px", "position:relative;top:4px", "margin:6px", "padding:3px 9px", "display:flex", "overflow:hidden",
-		"display:inline-block", "height:30px", "line-height:20px", "text-align:center", "white-space:nowrap", "display:table-cell"}
-	tags        := [8]string {"div", "span", "p", "b", "li", "img", "td", "section"}
+		"display:inline-block", "height:30px", "line-height:20px", "text-align:center", "white-space:nowrap", "display:table-cell"]
+	tags        := ["div", "span", "p", "b", "li", "img", "td", "section"]
 	incremental := 0
 	failures    := 0
 
@@ -723,7 +723,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		switch op {
 		case 0, 1:
 			tn := text_nodes(f)
-			if tn.count == 0 { continue }
+			if tn.count == 0 do continue
 			h     := tn.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(tn.count)))]
 			n     := int(rand.next_bounded_u64(_odin2fm_rng, u64(8)))
 			parts := collections.array_make(string, 0, context.temp_allocator)
@@ -733,20 +733,20 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			dom.set_text_content(f.doc, h, (strings.join(collections.to_slice(&parts), " ", context.temp_allocator) or_else ""))
 			what = "text"
 		case 2, 3:
-			if els.count == 0 { continue }
+			if els.count == 0 do continue
 			p := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
-			if dom.get(f.doc, p).name == "img" { continue }
+			if dom.get(f.doc, p).name == "img" do continue
 			e := add_el(f, p, tags[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(tags))))], styles[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(styles))))], words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))])
 			if dom.get(f.doc, e).name == "img" { collections.set(&f.sizes, e, { f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(40)))), f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(30)))) }) }
 			what = "insert"
 		case 4:
-			if els.count < 10 { continue }
+			if els.count < 10 do continue
 			h := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			dom.remove_child(f.doc, dom.get(f.doc, h).parent, h)
 			dom.release(f.doc, h)
 			what = "remove"
 		case 5, 6:
-			if els.count == 0 { continue }
+			if els.count == 0 do continue
 			h := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			s := styles[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(styles))))]
 			dom.set_attribute(f.doc, h, "style", s)
@@ -762,12 +762,12 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 
 			for _me0 in f.sizes.entries { if _me0.state != .Occupied do continue; h := _me0.key; if first == base.NIL_HANDLE || h < first { first = h } }
 
-			if first == base.NIL_HANDLE { continue }
+			if first == base.NIL_HANDLE do continue
 			collections.set(&f.sizes, first, {f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(60))))})
 			f.images_gen += 1
 			what = "image"
 		case 9:
-			if els.count == 0 { continue }
+			if els.count == 0 do continue
 			h := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			dom.set_attribute(f.doc, h, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ?"class": "colspan", int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ?"f": "2")
 			what = "attribute"
@@ -777,7 +777,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		if !ix_check(t, f, .None) {
 			_         = os.write_standard_output(fmt.temp("{} {} {} {} {}\n", "seed", seed, "iteration", iter, what))
 			failures += 1
-			if failures > 3 { break }
+			if failures > 3 do break
 		}
 		memory.free_all(context.temp_allocator)
 	}
@@ -813,7 +813,7 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 	ix_check(t, f, .None)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
-	classes      := [6]string {"hl", "wide", "big", "gone", "on", ""}
+	classes      := ["hl", "wide", "big", "gone", "on", ""]
 	before       := f.partial_styles
 
 	for step in 0..<60 {
@@ -859,7 +859,7 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 
 	y_of :: proc(f: ^Ix, id: string) -> f32 {
 		bi := box_index(&f.l, sid(f, id))
-		if bi == NONE { return -1 }
+		if bi == NONE do return -1
 		return f.l.boxes.data[bi].pos.y
 	}
 	// order on screen: header, slotted a, mid, default; the unassigned one has no box
@@ -936,7 +936,7 @@ inc_fonts_reused_across_partial_restyles :: proc(t: ^testing.T) {
 		}
 
 		ix_frame(f)
-		if !ix_check(t, f) { return }
+		if !ix_check(t, f) do return
 	}
 
 	testing.expectf(t, f.l.fonts.count == fonts, "fonts after 30 partial passes: {}, after the full one: {}", f.l.fonts.count, fonts)

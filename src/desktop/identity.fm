@@ -21,17 +21,17 @@ DEV_LINK_PREFIX :: "wren-dev-"
 // What the program needs from the system on NixOS, by nixpkgs attribute: what it links (glibc, libgcc_s, fontconfig, opus,
 // ALSA) and what it opens with dlopen (Wayland, X11, Vulkan, EGL, libfido2 for security keys). The same list as `runtimeLibs` in flake.nix, which the
 // test nixos_libraries_follow_the_flake keeps in step.
-NIXOS_LIBRARIES := [13]string {
+NIXOS_LIBRARIES := [
 	"glibc", "stdenv.cc.cc", "alsa-lib", "fontconfig", "freetype", "libopus", "libxkbcommon", "vulkan-loader",
 	"wayland", "libxcb", "libxcb-cursor", "libglvnd", "libfido2",
-}
+]
 
 // The URL schemes each channel registers: its prefix before each of LINK_SCHEMES (links.odin).
 RELEASE_SCHEMES := [3]string {LINK_PREFIX + "http", LINK_PREFIX + "https", LINK_PREFIX + "about"}
 DEV_SCHEMES     := [3]string {DEV_LINK_PREFIX + "http", DEV_LINK_PREFIX + "https", DEV_LINK_PREFIX + "about"}
 
 // The registry keys a test may delete: the desktop tests' and Setup's.
-SCRATCH_ROOTS := [2]string {`Software\WrenTest_`, `Software\WrenSetupTest\`}
+SCRATCH_ROOTS := [`Software\WrenTest_`, `Software\WrenSetupTest\`]
 
 // What a launcher's right click on Wren offers (the desktop entry's actions, Linux): a new window of the Wren that runs, or
 // a private one (private_browsing.odin).

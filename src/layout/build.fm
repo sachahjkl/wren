@@ -9,7 +9,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Box tree construction (CSS 2.1 §9.2, CSS Tables §3.9 fix-up, CSS Display). One iterative walk of the DOM in document
 // order: a hostile document as deep as the DOM allows costs heap, never native stack. Boxes nested deeper than
@@ -81,12 +80,12 @@ is_control_element :: proc(n: ^dom.Node) -> bool {
 
 @(private)
 collapsible_ws_only :: proc(text: string, ws: style.White_Space) -> bool {
-	if ws == .Pre || ws == .Pre_Wrap || ws == .Break_Spaces { return text == "" }
+	if ws == .Pre || ws == .Pre_Wrap || ws == .Break_Spaces do return text == ""
 
 	for i in 0..<len(text) {
 		b := text[i]
-		if b == '\n' && ws == .Pre_Line { return false }
-		if b != ' ' && b != '\t' && b != '\n' && b != '\r' && b != '\f' { return false }
+		if b == '\n' && ws == .Pre_Line do return false
+		if b != ' ' && b != '\t' && b != '\n' && b != '\r' && b != '\f' do return false
 	}
 
 	return true
@@ -96,12 +95,12 @@ collapsible_ws_only :: proc(text: string, ws: style.White_Space) -> bool {
 new_box :: proc(c: ^Ctx, kind: Box_Kind, cs: ^style.Computed, node: base.Handle, parent: i32, depth: i32) -> i32 {
 	idx := i32(c.l.boxes.count)
 	collections.append(&c.l.boxes, Box {
-			node = node, cs = cs, kind = kind, parent = parent, first = NONE, last = NONE, next = NONE, pos_ref = parent,
+			.node, .cs, .kind, .parent, first = NONE, last = NONE, next = NONE, pos_ref = parent,
 			abs_first = NONE, ifc_root = NONE, fi = -1, baseline = -1, last_baseline = -1, space = 0, clip = NONE,
 			group = NONE,
 		})
 	// (the side records grow with `boxes`: every box has one of each)
-	collections.append(&c.l.cold, Box_Cold {cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, depth = depth})
+	collections.append(&c.l.cold, Box_Cold {cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, .depth})
 	collections.append(&c.l.fin, Box_Finish {clip_owner = NONE, content_space = 0, content_clip = NONE, scroll_space = NONE, layer = NONE})
 	collections.append(&c.l.cache, Box_Cache {})
 	collections.append(&c.l.inc.info, Box_Info {cb = NONE, fcb = NONE, deco_box = NONE})
@@ -145,9 +144,9 @@ kid_prev :: #force_inline proc(c: ^Ctx, h: base.Handle, n: ^dom.Node) -> base.Ha
 @(private)
 up :: proc(c: ^Ctx, h: base.Handle) -> base.Handle {
 	n := dom.get(c.d, h)
-	if n == nil { return base.NIL_HANDLE }
-	if !c.flat { return n.parent }
-	if .Is_Shadow in n.flags { return n.shadow }
+	if n == nil do return base.NIL_HANDLE
+	if !c.flat do return n.parent
+	if .Is_Shadow in n.flags do return n.shadow
 	return dom.flat_parent(c.d, h)
 }
 
@@ -194,11 +193,11 @@ box_flags_from_style :: proc(c: ^Ctx, bi: i32, cb, fcb: i32, sum: ^Style_Sum = n
 // True when a block container's in-flow children include a block-level box (then inline runs get anonymous blocks).
 @(private)
 has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32) -> bool {
-	if int(depth) + 1 >= c.set.max_depth { return false }
+	if int(depth) + 1 >= c.set.max_depth do return false
 	sm := c.sums != nil ?sum_of(c, h): nil
 	if sm == nil || sm.bits & { .Before, .After } != {} {
-		if cs.before != nil && level_of(cs.before.display) == .Block { return true }
-		if cs.after != nil && level_of(cs.after.display) == .Block { return true }
+		if cs.before != nil && level_of(cs.before.display) == .Block do return true
+		if cs.after != nil && level_of(cs.after.display) == .Block do return true
 	}
 	// direct children without allocating; display: contents children are expanded with a stack
 	stack: collections.Array(base.Handle)
@@ -207,7 +206,7 @@ has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32
 
 	for {
 		if ch == base.NIL_HANDLE {
-			if stack.count == 0 { return false }
+			if stack.count == 0 do return false
 			ch = (collections.pop(&stack) or_else {})
 		}
 		xn := dom.get(c.d, ch)
@@ -231,7 +230,7 @@ has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32
 					next = kid_first(c, ch, xn)
 				} else if position != .Absolute && position != .Fixed && float == .None {
 					lv := level_of(display)
-					if lv == .Block || lv == .Table_Internal { return true }
+					if lv == .Block || lv == .Table_Internal do return true
 				}
 			}
 		}
@@ -381,7 +380,7 @@ propagate_overflow :: proc(c: ^Ctx) {
 		// (a body with a box, neither it nor the root element with paint containment: CSS Contain 2 §3.4)
 		pick = c.body_el
 	}
-	if pick == base.NIL_HANDLE { return }
+	if pick == base.NIL_HANDLE do return
 	cs := style.style_of(c.st, pick)
 	c.l.doc_overflow     = {cs.overflow_x, cs.overflow_y}
 	c.l.doc_scroll_y     = cs.overflow_y != .Hidden && cs.overflow_y != .Clip
@@ -401,7 +400,7 @@ propagate_overflow :: proc(c: ^Ctx) {
 group_items :: proc(c: ^Ctx, start: int = 0) {
 	items := collections.to_slice(&c.l.inline_items)[start:]
 	n     := len(items)
-	if n == 0 { return }
+	if n == 0 do return
 	nb := c.l.boxes.count
 	if start > 0 && n < nb / 8 && items_grouped(items) {
 		// a partial rebuild's few items, already grouped (the usual case): their ranges, without a counter per box
@@ -452,8 +451,8 @@ group_items :: proc(c: ^Ctx, start: int = 0) {
 		}
 	}
 
-	sorted := (memory.make_slice(Inline_Item, int(n), context.temp_allocator) or_else nil)
-	fill   := (memory.make_slice(i32, int(nb), context.temp_allocator) or_else nil)
+	sorted := (memory.make_slice(Inline_Item, n, context.temp_allocator) or_else nil)
+	fill   := (memory.make_slice(i32, nb, context.temp_allocator) or_else nil)
 
 	for &it in items {
 		sorted[count[it.ifc] + fill[it.ifc]] = it
@@ -469,8 +468,8 @@ items_grouped :: proc(items: []Inline_Item) -> bool {
 	seen := collections.map_make(i32, struct {}, 16, context.temp_allocator)
 
 	for &it, i in items {
-		if i > 0 && it.ifc == items[i - 1].ifc { continue }
-		if collections.has(&seen, it.ifc) { return false }
+		if i > 0 && it.ifc == items[i - 1].ifc do continue
+		if collections.has(&seen, it.ifc) do return false
 		collections.set(&seen, it.ifc, {})
 	}
 
@@ -547,7 +546,7 @@ anon_table_chain :: proc(c: ^Ctx, f: Frame, want: style.Display) -> Frame {
 		g.parent, g.mode, g.depth = rg, .Row_Group, c.l.cold.data[rg].depth
 		return anon_table_chain(c, g, want)
 	case .Row_Group:
-		if want == .Table_Row { return g }
+		if want == .Table_Row do return g
 		p := &c.l.boxes.data[f.parent]
 		r := c.l.cold.data[f.parent].cur_anon
 		if r == NONE || c.l.boxes.data[r].kind != .Row {
@@ -558,7 +557,7 @@ anon_table_chain :: proc(c: ^Ctx, f: Frame, want: style.Display) -> Frame {
 		g.parent, g.mode, g.depth = r, .Row, c.l.cold.data[r].depth
 		return anon_table_chain(c, g, want)
 	case .Row:
-		if want == .Table_Cell { return g }
+		if want == .Table_Cell do return g
 		p    := &c.l.boxes.data[f.parent]
 		cell := c.l.cold.data[f.parent].cur_anon
 		if cell == NONE || c.l.boxes.data[cell].kind != .Cell {
@@ -581,7 +580,7 @@ end_anon_run :: proc(c: ^Ctx, parent: i32) {
 @(private)
 visit :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	n := dom.get(c.d, f.node)
-	if n == nil { return }
+	if n == nil do return
 	switch n.kind {
 	case .Document, .Comment, .Doctype, .Fragment: return
 	case .Text: visit_text(c, f, n); return
@@ -593,26 +592,26 @@ visit :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	visibility: style.Visibility
 	if c.sums != nil {
 		sm = sum_of(c, f.node)
-		if sm == nil { return }
+		if sm == nil do return
 		cs = c.st.by_node.data[base.handle_index(f.node)]
 		display, visibility = sm.display, sm.visibility
 	} else {
 		cs = style.style_of(c.st, f.node)
-		if cs == nil { return }
+		if cs == nil do return
 		display, visibility = cs.display, cs.visibility
 	}
-	if display == .None { return }
+	if display == .None do return
 	if visibility == .Collapse && (display == .Table_Row || display == .Table_Row_Group || display == .Table_Column) { return }
 	if display == .Contents || int(f.depth) + 1 >= c.set.max_depth {
 		if display != .Contents { c.l.boxes.data[f.parent].flags += { .Flattened } }
-		if n.name == "br" && f.mode == .Inline { add_item(c, Inline_Item { kind = .Break, box = NONE, ifc = f.ifc, cs = cs, node = f.node }); return }
+		if n.name == "br" && f.mode == .Inline { add_item(c, Inline_Item { kind = .Break, box = NONE, ifc = f.ifc, .cs, node = f.node }); return }
 		push_children(c, stack, f.node, cs, f)
 		return
 	}
 	if n.name == "br" {
 		g := f
 		if f.mode == .Block { g = inline_frame(f, anon_block(c, f)) }
-		if g.mode == .Inline { add_item(c, Inline_Item { kind = .Break, box = NONE, ifc = g.ifc, cs = cs, node = f.node }) }
+		if g.mode == .Inline { add_item(c, Inline_Item { kind = .Break, box = NONE, ifc = g.ifc, .cs, node = f.node }) }
 		return
 	}
 	replaced := is_replaced_element(n)
@@ -627,7 +626,7 @@ visit :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 @(private)
 visit_pseudo :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	pcs := f.pcs
-	if pcs.display == .None { return }
+	if pcs.display == .None do return
 	n := dom.get(c.d, f.node)
 	place_element(c, stack, f, f.node, n, pcs, false, true)
 }
@@ -644,7 +643,7 @@ place_element :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame, h: ba
 	floating    := float != .None && !out_of_flow
 	lv := level_of(display)
 	if display == .Contents { lv = .Inline }
-	if lv == .Column { return }
+	if lv == .Column do return
 	g := f
 
 	// where the box goes
@@ -736,7 +735,7 @@ place_element :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame, h: ba
 		switch {
 		case .Abs in b.flags: add_item(c, Inline_Item {kind = .Abs, box = bi, ifc = g.ifc})
 		case .Float in b.flags: add_item(c, Inline_Item {kind = .Float, box = bi, ifc = g.ifc})
-		case kind == .Inline: add_item(c, Inline_Item {kind = .Open, src = box_src(b), box = bi, ifc = g.ifc, cs = cs, node = h})
+		case kind == .Inline: add_item(c, Inline_Item {kind = .Open, src = box_src(b), box = bi, ifc = g.ifc, .cs, node = h})
 		case lv == .Block || lv == .Table_Internal:
 			b.flags += {.Block_In_Inline}
 			add_item(c, Inline_Item {kind = .Block, box = bi, ifc = g.ifc})
@@ -780,7 +779,7 @@ place_element :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame, h: ba
 
 @(private)
 box_src :: proc(b: ^Box) -> Item_Src {
-	if .Pseudo not_in b.flags { return .Element }
+	if .Pseudo not_in b.flags do return .Element
 	return b.pseudo == .After ? .After: .Before // (a ::backdrop has no content: out of flow, no text)
 }
 
@@ -807,7 +806,7 @@ parse_int :: proc(s: string, fallback: int) -> int {
 
 @(private)
 text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_letter: ^bool) -> string {
-	if t == .None { return text }
+	if t == .None do return text
 	sb := strings.builder_make(len(text), c.sa)
 
 	for r in text {
@@ -829,7 +828,7 @@ text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_lett
 
 @(private)
 visit_text :: proc(c: ^Ctx, f: Frame, n: ^dom.Node) {
-	if len(n.text) == 0 { return }
+	if len(n.text) == 0 do return
 	cs, owner := text_owner_cs(c, f.node)
 	g         := f
 	switch f.mode {
@@ -840,7 +839,7 @@ visit_text :: proc(c: ^Ctx, f: Frame, n: ^dom.Node) {
 		if collapsible_ws_only(n.text, cs.white_space) && (cur == NONE || c.l.boxes.data[cur].kind != .Block) { return }
 		g = inline_frame(f, anon_block(c, f))
 	case .Flex:
-		if collapsible_ws_only(n.text, cs.white_space) { return }
+		if collapsible_ws_only(n.text, cs.white_space) do return
 		p := &c.l.boxes.data[f.parent]
 		a := c.l.cold.data[f.parent].cur_anon
 		if a == NONE || c.l.boxes.data[a].kind != .Block {
@@ -850,7 +849,7 @@ visit_text :: proc(c: ^Ctx, f: Frame, n: ^dom.Node) {
 		}
 		g = inline_frame(f, a)
 	case .Table, .Row_Group, .Row:
-		if collapsible_ws_only(n.text, cs.white_space) { return }
+		if collapsible_ws_only(n.text, cs.white_space) do return
 		g = anon_table_chain(c, f, .Block)
 		if g.mode == .Block { g = inline_frame(g, anon_block(c, g)) }
 	}
@@ -858,12 +857,12 @@ visit_text :: proc(c: ^Ctx, f: Frame, n: ^dom.Node) {
 	text := text_transform(c, n.text, cs.text_transform, &prev)
 	ib   := c.l.boxes.data[g.parent].kind == .Inline ?g.parent: NONE
 	src  := owner == base.NIL_HANDLE ?Item_Src.Initial: Item_Src.Element
-	add_item(c, Inline_Item {kind = .Text, src = src, box = ib, ifc = g.ifc, fi = owner == f.font_el && f.fi >= 0 ?f.fi: font_info(c, cs, f.fi), text = text, cs = cs, node = owner, source = f.node, deco = g.deco, deco_box = g.deco_box})
+	add_item(c, Inline_Item {kind = .Text, .src, box = ib, ifc = g.ifc, fi = owner == f.font_el && f.fi >= 0 ?f.fi: font_info(c, cs, f.fi), .text, .cs, node = owner, source = f.node, deco = g.deco, deco_box = g.deco_box})
 }
 
 @(private)
 emit_generated :: proc(c: ^Ctx, owner: base.Handle, cs: ^style.Computed, f: Frame, src: Item_Src) {
-	if cs.content.kind != .Items || f.mode != .Inline { return }
+	if cs.content.kind != .Items || f.mode != .Inline do return
 	sb := strings.builder_make(0, c.sa)
 
 	for it in cs.content.items {
@@ -884,11 +883,11 @@ emit_generated :: proc(c: ^Ctx, owner: base.Handle, cs: ^style.Computed, f: Fram
 	}
 
 	text := strings.to_string(&sb)
-	if text == "" { return }
+	if text == "" do return
 	prev := false
 	text  = text_transform(c, text, cs.text_transform, &prev)
 	ib   := c.l.boxes.data[f.parent].kind == .Inline ?f.parent: NONE
-	add_item(c, Inline_Item {kind = .Text, src = src, box = ib, ifc = f.ifc, fi = font_info(c, cs, f.fi), text = text, cs = cs, node = owner, deco = f.deco, deco_box = f.deco_box})
+	add_item(c, Inline_Item {kind = .Text, .src, box = ib, ifc = f.ifc, fi = font_info(c, cs, f.fi), .text, .cs, node = owner, deco = f.deco, deco_box = f.deco_box})
 }
 
 ////////////////////////////////
@@ -898,7 +897,7 @@ emit_generated :: proc(c: ^Ctx, owner: base.Handle, cs: ^style.Computed, f: Fram
 make_marker :: proc(c: ^Ctx, bi: i32, h: base.Handle, cf: Frame) {
 	b  := &c.l.boxes.data[bi]
 	cs := b.cs
-	if cs.list_style_type == .None { return }
+	if cs.list_style_type == .None do return
 	ordinal := c.rebuilding == bi ?c.l.inc.info.data[bi].ordinal: list_ordinal(c, h)
 	c.l.inc.info.data[bi].ordinal = ordinal
 	text := marker_string(c, cs.list_style_type, ordinal)
@@ -919,7 +918,7 @@ make_marker :: proc(c: ^Ctx, bi: i32, h: base.Handle, cf: Frame) {
 		} else {
 			s = (strings.concatenate([]string {s, " "}, c.sa) or_else "")
 		}
-		add_item(c, Inline_Item {kind = .Text, box = NONE, ifc = cf.ifc, fi = b.fi, text = s, cs = cs, node = h})
+		add_item(c, Inline_Item {kind = .Text, box = NONE, ifc = cf.ifc, fi = b.fi, text = s, .cs, node = h})
 		return
 	}
 	k         := &c.l.cold.data[bi]
@@ -993,12 +992,12 @@ marker_string :: proc(c: ^Ctx, t: style.List_Style_Type, n: i32) -> string {
 @(private)
 itoa :: proc(c: ^Ctx, n: int) -> string {
 	buf: [24]u8
-	return (strings.clone((strconv.format_i64(buf[:], i64(n), 10) or_else ""), c.sa) or_else "")
+	return (strings.clone((strconv.format_i64(buf, i64(n), 10) or_else ""), c.sa) or_else "")
 }
 
 @(private)
 alphabetic :: proc(c: ^Ctx, n: int, first: u8, base_n: int) -> string {
-	if n < 1 { return itoa(c, n) }
+	if n < 1 do return itoa(c, n)
 	buf: [16]u8
 	k := len(buf)
 	v := n
@@ -1010,7 +1009,7 @@ alphabetic :: proc(c: ^Ctx, n: int, first: u8, base_n: int) -> string {
 
 @(private)
 roman :: proc(c: ^Ctx, n: int, upper: bool) -> string {
-	vals := [13]int {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}
+	vals := [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
 	sb   := strings.builder_make(0, c.sa)
 	v    := n
 

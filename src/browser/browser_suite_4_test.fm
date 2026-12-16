@@ -191,7 +191,7 @@ legacy_decide :: proc(l: ^Legacy, in_: platform.Cadence_Inputs) -> (at_once, wai
 	escalated_before := l.slots.escalated
 	wait, _ = platform.frame_slot_wait(&l.slots, in_.now_ns, in_.idled, resizing || input_frame)
 	if held { l.slots.delayed, l.slots.escalated = 0, escalated_before } // (a burst's frame, an input's answer too)
-	if resizing { return at_once, false, latency, 0 }
+	if resizing do return at_once, false, latency, 0
 	wait_swap_chain = in_.presented && !in_.slot_held && !input_frame
 	return
 }
@@ -214,7 +214,7 @@ the_cadence_model_decides_as_the_browser_did :: proc(t: ^testing.T) {
 			// a wake 0.1 to 30 ms after the last one, with any mix of what can happen
 			now += i64(int(rand.next_bounded_u64(_odin2fm_rng, u64(30_000)))) * 1000 + 100_000
 			in_ := platform.Cadence_Inputs {
-				now_ns = now, idled = int(rand.next_bounded_u64(_odin2fm_rng, u64(6))) == 0, input = int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0, presented = presented,
+				now_ns = now, idled = int(rand.next_bounded_u64(_odin2fm_rng, u64(6))) == 0, input = int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0, .presented,
 				resized = int(rand.next_bounded_u64(_odin2fm_rng, u64(8))) == 0, dragging = int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0, slot_held = int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0,
 			}
 			at_once, swap, latency, wait := legacy_decide(&l, in_)
@@ -331,7 +331,7 @@ fx_open :: proc(f: ^Cursor_Fx, src: string) -> bool {
 	font.init(&f.fonts)
 	ui, ok := font.load_system(&f.fonts, "Segoe UI")
 	if !ok { ui, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA) }
-	if !ok { return false }
+	if !ok do return false
 	page_fonts_init(&the_app.page_render.fonts, &f.fonts, ui)
 	the_app.page_render.settings = lay.settings_default()
 	f.doc = dom.document_create(nil)
@@ -365,7 +365,7 @@ center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 		if it.node == h && (it.kind == .Box || it.kind == .Control || it.kind == .Replaced) { return (it.rect.min + it.rect.max) * 0.5 }
 	}
 
-	for it in collections.to_slice(&f.l.items) { if it.node == h { return (it.rect.min + it.rect.max) * 0.5 } }
+	for it in collections.to_slice(&f.l.items) { if it.node == h do return (it.rect.min + it.rect.max) * 0.5 }
 
 	return {-1, -1}
 }
@@ -375,7 +375,7 @@ center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 text_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 	h := dom.find_by_id(f.doc, id)
 
-	for it in collections.to_slice(&f.l.items) { if it.node == h && it.kind == .Text { return (it.rect.min + it.rect.max) * 0.5 } }
+	for it in collections.to_slice(&f.l.items) { if it.node == h && it.kind == .Text do return (it.rect.min + it.rect.max) * 0.5 }
 
 	return {-1, -1}
 }
@@ -421,7 +421,7 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	page_render_test_lock()
 	defer page_render_test_unlock()
 	f: Cursor_Fx
-	if !fx_open(&f, PAGE_CURSOR_HTML) { return }
+	if !fx_open(&f, PAGE_CURSOR_HTML) do return
 	defer fx_close(&f)
 	expect_at :: proc(t: ^testing.T, f: ^Cursor_Fx, p: [2]f32, want: platform.Cursor, what: string, loc := #caller_location) {
 		pc := at(f, p)
@@ -452,7 +452,7 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 		first, second := -1, -1
 
 		for it, i in collections.to_slice(&f.l.items) {
-			if it.node != g || it.kind != .Text { continue }
+			if it.node != g || it.kind != .Text do continue
 			if first < 0 { first = i } else if second < 0 && it.rect.min.y > f.l.items.data[first].rect.max.y { second = i }
 		}
 
@@ -565,16 +565,16 @@ Paint_Fx :: struct {
 	prefs: config.Prefs,
 }
 
-PAINT_SIZE :: [2]int {256, 128}
+PAINT_SIZE :: [256, 128]
 
 @(private = "file")
-pf_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Paint_Fx)(user).face) }
+pf_font :: proc(user: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return lay.Font((^Paint_Fx)(user).face) }
 
 @(private = "file")
 pf_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Paint_Fx)(user).fonts, font.Font_Id(f), size, text) }
 
 @(private = "file")
-pf_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
+pf_metrics :: proc(_: rawptr, _: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 pf_open :: proc(f: ^Paint_Fx, src: string) -> bool {
@@ -667,7 +667,7 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	// a translucent PNG pixel rgba(255, 0, 0, 128) drawn like images_shell draws decoded images
 	png_tex = render.create_texture_rgba(&f.r, 2, 2)
 	pix    := [16]u8 {255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128}
-	render.update_texture_rgba(&f.r, png_tex, 0, 0, 2, 2, pix[:])
+	render.update_texture_rgba(&f.r, png_tex, 0, 0, 2, 2, pix)
 	defer render.destroy_texture(&f.r, png_tex)
 	img := pf_paint(f, proc(f: ^Paint_Fx) { draw.image(&f.dc, png_tex, { { 230, 0 }, { 256, 40 } }) })
 
@@ -691,7 +691,7 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 		for x in 100..<160 {
 			d   := math.sqrt(math.pow(f32(x) + 0.5 - 130, 2) + math.pow(f32(y) + 0.5 - 80, 2))
 			cov := clamp(30.5 - d, 0, 1)
-			if cov < 0.2 || cov > 0.8 { continue }
+			if cov < 0.2 || cov > 0.8 do continue
 			ring += 1
 			worst = max(worst, abs(ppx(img, x, y)[0] - int(math.round(255 * (1 - cov)))))
 		}
@@ -733,7 +733,7 @@ registry_well_formed :: proc(t: ^testing.T) {
 		testing.expectf(t, c.id == base.ascii_lower(c.id) && !strings.contains(c.id, " "), "command name {:q}: dotted, lower case", c.id)
 
 		for s in c.keys {
-			if s.key == .None { continue }
+			if s.key == .None do continue
 			other, dup := collections.get(&seen, s)
 			testing.expectf(t, !dup, "{} of {} is also {}", ui.chord_text(s), c.id, other)
 			collections.set(&seen, s, c.id)
@@ -796,7 +796,7 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	for c, k in pt.table { if c.id == "vault.fill" { fill = k } }
 
 	testing.expect(t, fill >= 0)
-	if fill < 0 { return }
+	if fill < 0 do return
 	made := pt.version
 	app.vault.v.settings.shortcut = "Alt+K"
 	vault_shortcut_apply(app)
@@ -850,7 +850,7 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	for it, i in items { if it.id == "vault.enabled" { at = i } }
 
 	testing.expect(t, at >= 0)
-	if at < 0 { return }
+	if at < 0 do return
 	testing.expect_value(t, items[at].title, "Enabled")
 	testing.expect_value(t, items[at].group, "Settings · Vault")
 	entry :: proc(it: ^ui.Palette_Item, _: rawptr) -> ui.Rank_Entry { return { label = it.title, group = it.group, tags = it.tags, last = it.last } }
@@ -867,7 +867,7 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 
 	for it, i in items {
-		if i > 0 && items[i - 1].group == it.group { continue }
+		if i > 0 && items[i - 1].group == it.group do continue
 		testing.expectf(t, !(collections.get(&seen, it.group) or_else {}), "the group {:q} is split", it.group)
 		collections.set(&seen, it.group, true)
 	}
@@ -954,7 +954,7 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 
 	// Registering a web font on tab_a scopes only tab_a's matching family request
 	data := #load("../../examples/site/fonts/roboto.ttf")
-	wf   := page.Web_Font {family = "ScopedWeb", weight = {400, 400}, font_style = .Normal, data = data}
+	wf   := page.Web_Font {family = "ScopedWeb", weight = {400, 400}, font_style = .Normal, .data}
 	testing.expect(t, register_web_face(&pf, tab_a, &wf), "web face loads")
 
 	web_fams := []string {"ScopedWeb"}
@@ -1016,7 +1016,7 @@ bfcache_spares_release_leaves_layout_and_engine_reusable :: proc(t: ^testing.T) 
 	defer layout_destroy(&l)
 	ls := lay.settings_default()
 	lay.run(&l, lay.Input {
-			doc = doc, styled = st, settings = &ls,
+			.doc, styled = st, settings = &ls,
 			text = lay.Text_Api {
 				font    = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
 				width   = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },

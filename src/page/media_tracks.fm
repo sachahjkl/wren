@@ -61,13 +61,13 @@ track_list_vt := Object_VTable {
 	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Track_List_Object)(data), context.allocator) },
 }
 
-lookup_AudioTrack :: proc(c: ^Call, h: u64) -> ^Track_Entry { return (^Track_Entry)(object_data(c.page, h, &track_vt)) }
+api_host_lookup_audio_track :: proc(c: ^Call, h: u64) -> ^Track_Entry { return (^Track_Entry)(object_data(c.page, h, &track_vt)) }
 
-lookup_VideoTrack :: proc(c: ^Call, h: u64) -> ^Track_Entry { return (^Track_Entry)(object_data(c.page, h, &track_vt)) }
+api_host_lookup_video_track :: proc(c: ^Call, h: u64) -> ^Track_Entry { return (^Track_Entry)(object_data(c.page, h, &track_vt)) }
 
-lookup_AudioTrackList :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
+api_host_lookup_audio_track_list :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
 
-lookup_VideoTrackList :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
+api_host_lookup_video_track_list :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
 
 // The Media_Tracks of an element, made on first access.
 @(private)
@@ -85,7 +85,7 @@ media_tracks :: proc(el: ^Media_Element) -> ^Media_Tracks {
 @(private)
 media_tracks_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	mt := el.tracks
-	if mt == nil { return }
+	if mt == nil do return
 
 	for t in collections.array_to_slice(&mt.audio) { if !page_closing { object_release(p, t.self) } }
 
@@ -159,7 +159,7 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 // there is one, else 0 (the embedder / Wasm guest; objects are freed with the page regardless).
 @(private)
 media_tracks_owner :: proc(p: ^Page) -> u32 {
-	if p.js != nil && p.js.inst != nil { return p.js.inst.index }
+	if p.js != nil && p.js.inst != nil do return p.js.inst.index
 	return 0
 }
 
@@ -167,73 +167,73 @@ media_tracks_owner :: proc(p: ^Page) -> u32 {
 track_id_string :: proc(t: media.Track, index: int) -> string {
 	if t.id != 0 {
 		buf: [24]u8
-		return (strings.clone((strconv.format_u64(buf[:], u64(t.id), 10) or_else ""), context.allocator) or_else "")
+		return (strings.clone((strconv.format_u64(buf, u64(t.id), 10) or_else ""), context.allocator) or_else "")
 	}
 	buf: [24]u8
-	return (strings.clone((strconv.format_u64(buf[:], u64(index + 1), 10) or_else ""), context.allocator) or_else "")
+	return (strings.clone((strconv.format_u64(buf, u64(index + 1), 10) or_else ""), context.allocator) or_else "")
 }
 
 // Fires an event at a track list from a task of its own.
 @(private)
 track_fire :: proc(p: ^Page, handle: u64, type: string) {
-	if handle == 0 || p.closed { return }
+	if handle == 0 || p.closed do return
 	post_object_event(p, handle, type)
 }
 
 ////////////////////////////////
 // API: the track lists (api/media_tracks.widl)
 
-HTMLMediaElement_audioTracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
+api_host_html_media_element_audio_tracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
-	if el == nil || !c.page.settings.media.tracks { return 0 }
+	if el == nil || !c.page.settings.media.tracks do return 0
 	mt := media_tracks(el)
 	if mt.audio_list == 0 { mt.audio_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := (memory.new(Track_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object { page = c.page, tracks = mt, kind = .Audio }), c.owner) }
 	return mt.audio_list
 }
 
-HTMLMediaElement_videoTracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
+api_host_html_media_element_video_tracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
-	if el == nil || !c.page.settings.media.tracks { return 0 }
+	if el == nil || !c.page.settings.media.tracks do return 0
 	mt := media_tracks(el)
 	if mt.video_list == 0 { mt.video_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := (memory.new(Track_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object { page = c.page, tracks = mt, kind = .Video }), c.owner) }
 	return mt.video_list
 }
 
-AudioTrackList_length :: proc(c: ^Call, list: Api_AudioTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.audio.count) }
+api_host_audio_track_list_length :: proc(_: ^Call, list: Api_AudioTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.audio.count) }
 
-VideoTrackList_length :: proc(c: ^Call, list: Api_VideoTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.video.count) }
+api_host_video_track_list_length :: proc(_: ^Call, list: Api_VideoTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.video.count) }
 
-AudioTrackList_item :: proc(c: ^Call, list: Api_AudioTrackList, index: u32) -> (u64, Api_Error) {
+api_host_audio_track_list_item :: proc(_: ^Call, list: Api_AudioTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.audio.count { return 0, .Not_Found }
 	return list.data.tracks.audio.data[index].self, .None
 }
 
-VideoTrackList_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -> (u64, Api_Error) {
+api_host_video_track_list_item :: proc(_: ^Call, list: Api_VideoTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.video.count { return 0, .Not_Found }
 	return list.data.tracks.video.data[index].self, .None
 }
 
-AudioTrackList_getTrackById :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -> u64 {
-	if list.data == nil { return 0 }
+api_host_audio_track_list_get_track_by_id :: proc(_: ^Call, list: Api_AudioTrackList, id: string) -> u64 {
+	if list.data == nil do return 0
 
-	for t in collections.array_to_slice(&list.data.tracks.audio) { if t.id == id { return t.self } }
+	for t in collections.array_to_slice(&list.data.tracks.audio) { if t.id == id do return t.self }
 
 	return 0
 }
 
-VideoTrackList_getTrackById :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -> u64 {
-	if list.data == nil { return 0 }
+api_host_video_track_list_get_track_by_id :: proc(_: ^Call, list: Api_VideoTrackList, id: string) -> u64 {
+	if list.data == nil do return 0
 
-	for t in collections.array_to_slice(&list.data.tracks.video) { if t.id == id { return t.self } }
+	for t in collections.array_to_slice(&list.data.tracks.video) { if t.id == id do return t.self }
 
 	return 0
 }
 
 // videoTrackList.selectedIndex: the index of the selected video track, -1 when none.
-VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) -> i32 {
-	if list.data == nil { return -1 }
+api_host_video_track_list_selected_index :: proc(_: ^Call, list: Api_VideoTrackList) -> i32 {
+	if list.data == nil do return -1
 
-	for t, i in collections.array_to_slice(&list.data.tracks.video) { if t.enabled { return i32(i) } }
+	for t, i in collections.array_to_slice(&list.data.tracks.video) { if t.enabled do return i32(i) }
 
 	return -1
 }
@@ -241,19 +241,19 @@ VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) -> i32 
 ////////////////////////////////
 // API: the tracks themselves
 
-AudioTrack_id :: proc(c: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.id }
+api_host_audio_track_id :: proc(_: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.id }
 
-AudioTrack_kind :: proc(c: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.kind }
+api_host_audio_track_kind :: proc(_: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.kind }
 
-AudioTrack_label :: proc(c: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.label }
+api_host_audio_track_label :: proc(_: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.label }
 
-AudioTrack_language :: proc(c: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.language }
+api_host_audio_track_language :: proc(_: ^Call, t: Api_AudioTrack) -> string { return t.data == nil ?"": t.data.language }
 
-AudioTrack_enabled :: proc(c: ^Call, t: Api_AudioTrack) -> bool { return t.data == nil ? false: t.data.enabled }
+api_host_audio_track_enabled :: proc(_: ^Call, t: Api_AudioTrack) -> bool { return t.data == nil ? false: t.data.enabled }
 
-AudioTrack_set_enabled :: proc(c: ^Call, t: Api_AudioTrack, value: bool) {
+api_host_audio_track_set_enabled :: proc(c: ^Call, t: Api_AudioTrack, value: bool) {
 	e := t.data
-	if e == nil || e.enabled == value { return }
+	if e == nil || e.enabled == value do return
 	e.enabled = value
 	// the enabled set changed: the list fires change, and the player selects the new audio track if it can
 	if el := media_tracks_element(c.page, e); el != nil {
@@ -262,20 +262,20 @@ AudioTrack_set_enabled :: proc(c: ^Call, t: Api_AudioTrack, value: bool) {
 	}
 }
 
-VideoTrack_id :: proc(c: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.id }
+api_host_video_track_id :: proc(_: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.id }
 
-VideoTrack_kind :: proc(c: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.kind }
+api_host_video_track_kind :: proc(_: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.kind }
 
-VideoTrack_label :: proc(c: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.label }
+api_host_video_track_label :: proc(_: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.label }
 
-VideoTrack_language :: proc(c: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.language }
+api_host_video_track_language :: proc(_: ^Call, t: Api_VideoTrack) -> string { return t.data == nil ?"": t.data.language }
 
-VideoTrack_selected :: proc(c: ^Call, t: Api_VideoTrack) -> bool { return t.data == nil ? false: t.data.enabled }
+api_host_video_track_selected :: proc(_: ^Call, t: Api_VideoTrack) -> bool { return t.data == nil ? false: t.data.enabled }
 
 // Selecting a video track clears the others (at most one is selected), fires change and tells the player.
-VideoTrack_set_selected :: proc(c: ^Call, t: Api_VideoTrack, value: bool) {
+api_host_video_track_set_selected :: proc(c: ^Call, t: Api_VideoTrack, value: bool) {
 	e := t.data
-	if e == nil { return }
+	if e == nil do return
 	el := media_tracks_element(c.page, e)
 	if el == nil || el.tracks == nil { e.enabled = value; return }
 	if value {
@@ -290,14 +290,14 @@ VideoTrack_set_selected :: proc(c: ^Call, t: Api_VideoTrack, value: bool) {
 // The element a track belongs to (by matching its handle against the element's lists).
 @(private)
 media_tracks_element :: proc(p: ^Page, t: ^Track_Entry) -> ^Media_Element {
-	if p.media == nil { return nil }
+	if p.media == nil do return nil
 
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
-		if el.tracks == nil { continue }
+		if el.tracks == nil do continue
 
-		for a in collections.array_to_slice(&el.tracks.audio) { if a == t { return el } }
+		for a in collections.array_to_slice(&el.tracks.audio) { if a == t do return el }
 
-		for v in collections.array_to_slice(&el.tracks.video) { if v == t { return el } }
+		for v in collections.array_to_slice(&el.tracks.video) { if v == t do return el }
 	}
 
 	return nil
@@ -308,12 +308,12 @@ media_tracks_element :: proc(p: ^Page, t: ^Track_Entry) -> ^Media_Element {
 // script reads is already updated.
 @(private)
 media_player_select_audio :: proc(el: ^Media_Element, index: int, enabled: bool) {
-	if el.player == nil { return }
+	if el.player == nil do return
 	media.player_select_audio(el.player, index, enabled)
 }
 
 @(private)
 media_player_select_video :: proc(el: ^Media_Element, index: int, selected: bool) {
-	if el.player == nil { return }
+	if el.player == nil do return
 	media.player_select_video(el.player, index, selected)
 }

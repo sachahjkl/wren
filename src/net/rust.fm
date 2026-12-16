@@ -10,11 +10,9 @@
 
 #import "std:os"
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
-#import "std:collections"
 #import "std:memory"
 #import "base:target"
 
@@ -193,7 +191,7 @@ rust_apply :: proc(c: ^Client) {
 
 @(private)
 rust_destroy :: proc(c: ^Client) {
-	if c.rs == nil { return }
+	if c.rs == nil do return
 	wn_net_destroy(c.rs) // its threads are stopped: no notification follows
 	c.rs = nil
 	host.discard_posted(c.loop, rust_drain, proc(_: rawptr) {})
@@ -257,7 +255,7 @@ rust_drain :: proc(data: rawptr) {
 			host.post(c.loop, rust_drain, c, .Arrival)
 			return
 		}
-		if wn_net_poll(c.rs, &we) == 0 { break }
+		if wn_net_poll(c.rs, &we) == 0 do break
 		handled += 1
 		if we.kind >= WN_WS_FIRST {
 			shows = true
@@ -266,7 +264,7 @@ rust_drain :: proc(data: rawptr) {
 		}
 		h := base.Handle(we.tag)
 		r := base.pool_get(&c.requests, h)
-		if r == nil || r.job == nil { continue } // cancelled: its bytes stay the library's
+		if r == nil || r.job == nil do continue // cancelled: its bytes stay the library's
 		if !r.background { shows = true }
 		ev := Event {req = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, protocol = u8(we.protocol)}
 		switch we.kind {
@@ -335,9 +333,9 @@ rust_ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> u32 {
 @(private)
 rust_ws_event :: proc(c: ^Client, we: ^Wn_Event) {
 	m := c.ws
-	if m == nil || m.shutting_down { return }
+	if m == nil || m.shutting_down do return
 	h := base.Handle(we.tag)
-	if base.pool_get(&m.sockets, h) == nil { return }
+	if base.pool_get(&m.sockets, h) == nil do return
 	r := Raw {sock = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, op = Web_Socket_Operation(we.op), n = int(we.n)}
 	switch we.kind - WN_WS_FIRST {
 	case 0:

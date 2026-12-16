@@ -6,7 +6,6 @@
 
 #import "std:strings"
 config :: #import "trame:config"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -76,7 +75,7 @@ adapter_probe :: proc(s: Settings) -> (Adapter_Verdict, string) {
 		return .Present, "a context made just now has an adapter"
 	}
 	said := (strings.clone(string(err[:err_len]), context.temp_allocator) or_else "")
-	if strings.contains(said, NO_ADAPTER_MESSAGE) { return .Absent, said }
+	if strings.contains(said, NO_ADAPTER_MESSAGE) do return .Absent, said
 	return .Unknown, said
 }
 
@@ -87,7 +86,7 @@ adapter_probe :: proc(s: Settings) -> (Adapter_Verdict, string) {
 // getContext waits for neither (each costs a page's thread about a hundred milliseconds or more). Nothing when WebGL or this is
 // off, when the process runs, or when it ended badly lately; never a wait.
 start_ahead :: proc(s: Settings) {
-	if !s.enabled || !s.gpu_start_ahead { return }
+	if !s.enabled || !s.gpu_start_ahead do return
 	attrs := Attrs {
 		width = AHEAD_SIZE, height = AHEAD_SIZE, max_dimension = AHEAD_SIZE,
 		allow_software = s.allow_software ?1: 0, force_software = s.force_software ?1: 0, backend = s.backend, max_bytes = s.max_bytes, wait_ms = s.wait_ms,
@@ -195,7 +194,7 @@ WEBGL_PREFS := [14]config.Def {
 		description = "The GPU process keeps the rights it would give up (Windows: Low integrity, privileges, some DLL loading; Linux: new privileges). For a driver that needs them; less protection against a compromised process."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, WEBGL_PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, WEBGL_PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	backend: i32 = BACKEND_AUTO
@@ -204,7 +203,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	case "vulkan": backend = BACKEND_VULKAN
 	}
 	return Settings {
-		backend        = backend,
+		.backend,
 		enabled        = config.bool_of(p, "webgl.enabled"),
 		webgl2         = config.bool_of(p, "webgl.webgl2"),
 		allow_software = config.bool_of(p, "webgl.allow_software"),

@@ -12,7 +12,6 @@ tkbase :: #import "trame:base"
 // letting it run on silence.
 
 #import "wb:base"
-#import "std:sync"
 thread :: #import "std:threads"
 win :: #import "std:sys/windows"
 #import "std:memory"
@@ -169,7 +168,7 @@ Wasapi :: struct {
 }
 
 audio_open :: proc(rate: int) -> ^Audio_Output {
-	if !mf_startup() { return nil } // (COM, once)
+	if !mf_startup() do return nil // (COM, once)
 	w     := (memory.new(Wasapi, base.process_allocator()) or_else nil)
 	w.rate = rate
 	w.gain.store(transmute(u32) f32(1), .Release)
@@ -193,7 +192,7 @@ audio_open :: proc(rate: int) -> ^Audio_Output {
 	w.ring_frames = max(rate / 2, AUDIO_RING_MIN_FRAMES) // half a second
 	w.ring        = (memory.make_slice(f32, w.ring_frames * 2, base.process_allocator()) or_else nil)
 	w.thread      = thread.create_and_start_with_data(rawptr(w), wasapi_thread, context) // (the context of the creating thread)
-	if w.thread == nil { return nil }
+	if w.thread == nil do return nil
 	ok = true
 	o := &w.out
 	o.impl, o.rate = w, rate
@@ -257,9 +256,9 @@ wasapi_position :: proc(o: ^Audio_Output) -> (frames: i64, at: i64) {
 
 	for {
 		s := w.pos_seq.load(.Acquire)
-		if s & 1 != 0 { continue }
+		if s & 1 != 0 do continue
 		frames, at = w.pos_frames, w.pos_at
-		if w.pos_seq.load(.Acquire) == s { break }
+		if w.pos_seq.load(.Acquire) == s do break
 	}
 
 	return
@@ -276,7 +275,7 @@ wasapi_stop :: proc(o: ^Audio_Output) {
 
 	// the thread stops the client; wait for it so that the caller may flush right after
 	for _ in 0..<WASAPI_STOP_WAIT_TRIES {
-		if w.started.load(.Acquire) == 0 { break }
+		if w.started.load(.Acquire) == 0 do break
 		win.Sleep(1)
 	}
 }
@@ -289,7 +288,7 @@ wasapi_flush :: proc(o: ^Audio_Output) {
 	win.SetEvent(w.event)
 
 	for _ in 0..<WASAPI_FLUSH_WAIT_TRIES {
-		if w.flush_ack.load(.Acquire) != 0 { break }
+		if w.flush_ack.load(.Acquire) != 0 do break
 		win.Sleep(1)
 	}
 }
@@ -320,7 +319,7 @@ wasapi_thread :: proc(data: rawptr) {
 
 	for w.quit.load(.Acquire) == 0 {
 		win.WaitForSingleObject(w.event, WASAPI_THREAD_WAIT_MS)
-		if w.quit.load(.Acquire) != 0 { break }
+		if w.quit.load(.Acquire) != 0 do break
 		if w.flush_req.load(.Acquire) != 0 {
 			if w.started.load(.Acquire) != 0 { w.client.Stop(w.client); w.started.store(0, .Release) }
 			w.client.Reset(w.client)
@@ -351,7 +350,7 @@ fill :: proc(w: ^Wasapi) {
 	padding: u32
 	if !hr_ok(w.client.GetCurrentPadding(w.client, &padding)) { w.failed.store(1, .Release); return }
 	avail := w.buf_frames - padding
-	if avail == 0 { return }
+	if avail == 0 do return
 	data: [^]u8
 	if !hr_ok(w.render.GetBuffer(w.render, avail, &data)) { w.failed.store(1, .Release); return }
 	rd     := w.rd.load(.Acquire)
@@ -397,7 +396,7 @@ measure :: proc(w: ^Wasapi) {
 			break
 		}
 		// the buffer covers device frames [begin, total_end); its audio frames come first
-		begin: i64 = 0
+		begin: i64
 		if k + 1 < n { begin = w.subs[(w.sub_n - 2 - k) % len(w.subs)].total_end }
 		if dev >= begin {
 			played = (s.audio_end - i64(s.audio)) + min(dev - begin, i64(s.audio))

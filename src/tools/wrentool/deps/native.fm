@@ -100,7 +100,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		if !os.exists(nasm) {
 			zip := fmt.temp("{}/nasm-{}-win64.zip", TOOLS_DIR, NASM_VERSION)
 			url := fmt.temp("{}/{}/win64/nasm-{}-win64.zip", NASM_RELEASES, NASM_VERSION, NASM_VERSION)
-			if !tooling.download_pinned(url, zip, NASM_SHA256, o.log) { return false }
+			if !tooling.download_pinned(url, zip, NASM_SHA256, o.log) do return false
 			if !unpack(o, zip, TOOLS_DIR) || !os.exists(nasm) { return fail(o, fmt.temp("nasm.exe is not in {}", nasm_dir)) }
 		}
 		path, _ := os.lookup_env("PATH", context.temp_allocator)
@@ -113,7 +113,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 
 		target    := fmt.temp("{}/target", out)
 		workspace := fmt.temp("{}/workspace", out)
-		if !prepare_workspace(o, workspace, toolkit, inputs) { return false }
+		if !prepare_workspace(o, workspace, toolkit, inputs) do return false
 		cargo := []string {"cargo", "build", "--profile", o.profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native", "--features", features}
 		if tooling.run({ command = cargo, env = collections.to_slice(&env), log = o.log }) != 0 { return fail(o, "cargo build failed") }
 		_ = os.make_directory_all(out)
@@ -132,14 +132,14 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		if found, _ := os.lookup_env("VCINSTALLDIR", context.temp_allocator); found != "" { return nil }
 		programs, _ := os.lookup_env("ProgramFiles(x86)", context.temp_allocator)
 		vs, code    := tooling.capture({fmt.temp("{}/{}", programs, VSWHERE), "-latest", "-products", "*", "-property", "installationPath"}, allocator = context.temp_allocator)
-		if code != 0 { return nil }
+		if code != 0 do return nil
 		// (through a file: cmd reads quotes its own way)
 		_    = os.make_directory_all(TEMP_DIR)
 		bat := fmt.temp("{}/vcvars_{}.bat", TEMP_DIR, os.pid())
 		defer os.remove(bat)
 		_         = os.write_entire_file(bat, transmute([]u8)(fmt.temp("@call \"{}\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul\r\n@set\r\n", strings.trim_space(vs))))
 		text, ok := tooling.capture({"cmd", "/c", full_path(bat)}, allocator = context.temp_allocator)
-		if ok != 0 { return nil }
+		if ok != 0 do return nil
 		env := collections.array_make(string, 0, context.temp_allocator)
 
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
@@ -157,7 +157,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 
 			for dir in (strings.split(e[len("PATH="):], ";", context.temp_allocator) or_else nil) {
 				candidate := fmt.temp("{}/{}", dir, name)
-				if os.exists(candidate) { return candidate }
+				if os.exists(candidate) do return candidate
 			}
 		}
 
@@ -194,7 +194,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		_    = os.make_directory_all(out)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
 		workspace := fmt.temp("{}/workspace", out)
-		if !prepare_workspace(o, workspace, toolkit, inputs) { return false }
+		if !prepare_workspace(o, workspace, toolkit, inputs) do return false
 		collections.append_slice(&cmd, []string {"cargo", "build", "--profile", profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native"})
 		if features != "" { collections.append_slice(&cmd, []string { "--features", features }) }
 		if tooling.run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { return fail(o, "cargo build failed") }

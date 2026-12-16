@@ -139,7 +139,7 @@ cache_clear_memory :: proc() {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 
 	for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value;
-		if c.users > 0 { continue }
+		if c.users > 0 do continue
 		cache.total -= c.code_bytes + MODULE_BYTES
 		collections.remove(&cache.entries, k)
 		cached_free(c)
@@ -283,8 +283,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 		aerr: string
 		info, aerr = analyze_image(image)
 		if aerr != "" { return nil, strings.clone(aerr, caller) or_else "" }
-		meta     = Shipped_Meta {memory_export = info.memory_export, table_export = info.table_export, memory64 = info.memory64}
-		has_meta = true
+		meta = Shipped_Meta {memory_export = info.memory_export, table_export = info.table_export, memory64 = info.memory64}
 	}
 	if cache.disk && module == nil {
 		fingerprint := polled ?wt.polled_fingerprint: wt.fingerprint
@@ -293,7 +292,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 		module       = disk_load(path, filekey, engine)
 		from_disk    = module != nil
 	}
-	if module == nil && no_compile { return nil, "" }
+	if module == nil && no_compile do return nil, ""
 	unpacked: []byte
 	defer memory.free(unpacked, context.allocator)
 	if module == nil {
@@ -367,11 +366,11 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 // again, at once), begun before any page needs it and on no page's thread. A program without has nothing compiled:
 // a test's process that runs no script pays nothing. Any thread.
 read_ahead :: proc(image: []byte, known: ^Digest = nil, opt: Options = {}) -> bool {
-	if cache.max_bytes <= 0 { return false }
+	if cache.max_bytes <= 0 do return false
 	_, polled := polled_image(image, opt)
 	c, err    := cache_acquire(image, known, no_compile = len(shipped_code) == 0, polled = polled)
 	memory.free(err, context.allocator)
-	if c == nil { return false }
+	if c == nil do return false
 	cache_release(c)
 	return true
 }
@@ -392,11 +391,11 @@ evict_memory :: proc() {
 		victim: ^Cached
 
 		for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value;
-			if e.users > 0 { continue }
+			if e.users > 0 do continue
 			if victim == nil || e.last_use < victim.last_use { victim = e }
 		}
 
-		if victim == nil { return }
+		if victim == nil do return
 		collections.remove(&cache.entries, victim.key)
 		cache.total -= victim.code_bytes + MODULE_BYTES
 		cache.stats.memory_evictions += 1
@@ -433,7 +432,7 @@ read_imports :: proc(c: ^Cached) {
 ensure_pre :: proc(c: ^Cached) {
 	sync.mutex_lock(&linker_lock)
 	defer sync.mutex_unlock(&linker_lock)
-	if c.pre != nil && c.pre_gen == wt.linker_gen { return }
+	if c.pre != nil && c.pre_gen == wt.linker_gen do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	if c.pre != nil { wasmtime_instance_pre_delete(c.pre); c.pre = nil }
 	memory.free(c.link_error, context.allocator)
@@ -446,7 +445,7 @@ ensure_pre :: proc(c: ^Cached) {
 	l := c.polled ?wt.polled_linker: wt.linker
 	clone: wt_linker
 	shadow :: proc(clone: ^wt_linker, l: ^wt_linker, from: wt_linker) {
-		if clone^ != nil { return }
+		if clone^ != nil do return
 		clone^ = wasmtime_linker_clone(from)
 		wasmtime_linker_allow_shadowing(clone^, true)
 		l^ = clone^
@@ -468,7 +467,7 @@ ensure_pre :: proc(c: ^Cached) {
 		ty   := wasm_externtype_as_functype_const(et)
 		wide := c.memory64 && im != nil && im.wide_params != nil
 		if im != nil && import_matches(ty, im, wide) {
-			if !wide { continue }
+			if !wide do continue
 			shadow(&clone, &l, c.polled ?wt.polled_linker: wt.linker)
 			if !define_import(clone, im, true) {
 				c.link_error = fmt.to_string("cannot link {}.{} with 64-bit addresses", mod, name, allocator = context.allocator)
@@ -508,7 +507,7 @@ ensure_pre :: proc(c: ^Cached) {
 @(private)
 disk_load :: proc(path: string, filekey: Digest, engine: wt_engine) -> wt_module {
 	data, payload := disk_read(&cache.files, path, filekey)
-	if data == nil { return nil }
+	if data == nil do return nil
 	defer memory.free(data, base.process_allocator())
 	m: wt_module
 	if e := wasmtime_module_deserialize(engine, raw_data(payload), uint(len(payload)), &m); e != nil {

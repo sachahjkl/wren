@@ -11,14 +11,12 @@
 // programs and tests.
 #module host
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fm_target :: #import "base:target"
 #import "base:intrinsics"
 #import "std:sys/linux"
@@ -193,7 +191,7 @@ timer_queue_push :: proc(q: ^collections.Array(Timer_Entry), e: Timer_Entry) {
 
 	for i > 0 {
 		p := (i - 1) / 2
-		if !timer_entry_less(q.data[i], q.data[p]) { break }
+		if !timer_entry_less(q.data[i], q.data[p]) do break
 		q.data[i], q.data[p] = q.data[p], q.data[i]
 		i = p
 	}
@@ -202,7 +200,7 @@ timer_queue_push :: proc(q: ^collections.Array(Timer_Entry), e: Timer_Entry) {
 @(private = "file")
 timer_queue_pop :: proc(q: ^collections.Array(Timer_Entry)) {
 	n := q.count
-	if n == 0 { return }
+	if n == 0 do return
 	n        -= 1
 	q.data[0] = q.data[n]
 	q.count   = n
@@ -210,11 +208,11 @@ timer_queue_pop :: proc(q: ^collections.Array(Timer_Entry)) {
 
 	for {
 		l := 2 * i + 1
-		if l >= n { break }
+		if l >= n do break
 		s := l
 		r := l + 1
 		if r < n && timer_entry_less(q.data[r], q.data[l]) { s = r }
-		if !timer_entry_less(q.data[s], q.data[i]) { break }
+		if !timer_entry_less(q.data[s], q.data[i]) do break
 		q.data[i], q.data[s] = q.data[s], q.data[i]
 		i = s
 	}
@@ -241,7 +239,7 @@ loop_destroy :: proc(l: ^Loop) {
 }
 
 now_ns :: proc(l: ^Loop) -> i64 {
-	if l.virtual != nil { return l.virtual.now_ns.load(.Acquire) }
+	if l.virtual != nil do return l.virtual.now_ns.load(.Acquire)
 	return i64(time.monotonic_diff(l.origin, time.monotonic_now()))
 }
 
@@ -271,7 +269,7 @@ clock_advance :: proc(l: ^Loop, d: time.Duration) -> (ran: int) {
 	for turn := 0; turn < CLOCK_ADVANCE_MAX_TURNS; turn += 1 {
 		if next_timeout_ms(l) == 0 { ran += run_ready(l); continue } // what is due at this instant first
 		deadline, ok := next_deadline(l)
-		if !ok || deadline > target { break }
+		if !ok || deadline > target do break
 		l.virtual.now_ns.store(deadline, .Release)
 	}
 
@@ -337,7 +335,7 @@ signal :: proc(l: ^Loop) {
 set_timer :: proc(l: ^Loop, delay_ms: f64, interval_ms: f64, fn: Task_Proc, data: rawptr, scope: ^base.Scope = nil, class: base.Work_Class = base.Work_Class.Background, by := #caller_location) -> base.Handle {
 	loop_owned(l, "host.set_timer off the loop's thread")
 	t := Timer {
-		fn = fn, data = data, by = by, work = work_now(l, class),
+		.fn, .data, .by, work = work_now(l, class),
 		deadline = now_ns(l) + timer_ns(delay_ms),
 		interval = timer_ns(interval_ms),
 	}
@@ -350,7 +348,7 @@ set_timer :: proc(l: ^Loop, delay_ms: f64, interval_ms: f64, fn: Task_Proc, data
 
 @(private)
 timer_ns :: proc(ms: f64) -> i64 {
-	if !(ms > 0) { return 0 } // NaN too
+	if !(ms > 0) do return 0 // NaN too
 	return i64(min(ms, MAX_TIMER_MS) * 1e6)
 }
 
@@ -376,7 +374,7 @@ scope_timers_unlink :: proc(l: ^Loop, t: Timer) {
 	st := t.scope
 	if prev := base.pool_get(&l.timers, t.prev); prev != nil { prev.next = t.next } else { st.head = t.next }
 	if next := base.pool_get(&l.timers, t.next); next != nil { next.prev = t.prev }
-	if st.head != base.NIL_HANDLE { return }
+	if st.head != base.NIL_HANDLE do return
 	base.forget_cleanup(st.scope, st.cleanup)
 	collections.remove(&l.scoped, st.scope)
 	memory.free(st, base.process_allocator())
@@ -389,8 +387,7 @@ scope_timers_closed :: proc(data: rawptr) {
 	l  := st.l
 
 	for h := st.head; h != base.NIL_HANDLE; {
-		t, ok := base.pool_remove(&l.timers, h)
-		if !ok { break }
+		t       := base.pool_remove(&l.timers, h) or_break
 		h        = t.next
 		l.stale += 1 // (its queue entry stays until its deadline, as for a cleared timer)
 	}
@@ -433,11 +430,11 @@ compact_timers :: proc(l: ^Loop) {
 
 // Milliseconds until the next timer, 0 if a wake is already pending or a timer is due, -1 for "no timer".
 next_timeout_ms :: proc(l: ^Loop) -> int {
-	if l.pending.load(.Acquire) { return 0 }
+	if l.pending.load(.Acquire) do return 0
 	deadline, ok := next_deadline(l)
-	if !ok { return -1 }
+	if !ok do return -1
 	d := deadline - now_ns(l)
-	if d <= 0 { return 0 }
+	if d <= 0 do return 0
 	return int((d + NS_PER_MS - 1) / NS_PER_MS)
 }
 
@@ -465,7 +462,7 @@ ran_take :: proc(l: ^Loop) -> (browser: int, pages: []u32) {
 ran_note :: proc(l: ^Loop, page: u32) {
 	if page == 0 { l.ran_browser += 1; return }
 
-	for p in collections.to_slice(&l.ran_pages) { if p == page { return } }
+	for p in collections.to_slice(&l.ran_pages) { if p == page do return }
 
 	collections.append(&l.ran_pages, page)
 }
@@ -506,12 +503,12 @@ run_ready :: proc(l: ^Loop) -> int {
 
 	for l.queue.count > 0 {
 		e := l.queue.data[0]
-		if e.deadline > cutoff || e.seq > last_seq { break }
+		if e.deadline > cutoff || e.seq > last_seq do break
 		// time slice used up: the timers still due run at the next turn (next_timeout_ms is then 0)
 		if timers_ran > 0 && l.timer_slice_ns > 0 && now_ns(l) - cutoff >= l.timer_slice_ns { signal(l); break }
 		timer_queue_pop(&l.queue)
 		t := base.pool_get(&l.timers, e.handle)
-		if t == nil || t.deadline != e.deadline { continue }
+		if t == nil || t.deadline != e.deadline do continue
 		fn, data, by, work := t.fn, t.data, t.by, t.work
 		if t.interval > 0 {
 			// next tick counted from now, not from the missed deadline: a stalled loop must not replay a burst
@@ -539,7 +536,7 @@ loop_drain :: proc(l: ^Loop, max_turns: int = 1000) -> (ran: int) {
 		empty := l.posted.count == 0
 		l.posted, l.scratch = l.scratch, l.posted
 		sync.mutex_unlock(&l.mu)
-		if empty { break }
+		if empty do break
 
 		for task in collections.to_slice(&l.scratch) { task.fn(task.data); ran += 1 }
 

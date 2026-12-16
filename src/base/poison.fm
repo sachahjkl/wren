@@ -21,7 +21,6 @@
 // font, dbus use core:mem/virtual directly), a context not made by process_context, Wasm linear memories.
 
 @(require) #import "base:intrinsics"
-@(require) #import "base:runtime"
 @(require) fmt :: #import "std:format"
 @(require) mem :: #import "std:memory"
 @(require) #import "std:strings"

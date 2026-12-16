@@ -3,7 +3,6 @@
 config :: #import "trame:config"
 #import "wb:css"
 #import "std:collections"
-#import "std:os"
 
 // What a user or an administrator may want to tune about page layout (about:config, `layout.*`). The engine reads a plain
 // copy, so a layout pass never touches the registry.
@@ -153,7 +152,7 @@ PREFS := [50]config.Def {
 		description = "The layout threads also help partial layouts that build many paragraphs again (a window being resized changes the width of every paragraph): those are laid out on them ahead of the interface thread, which only places them. Same result as on one thread. Off: partial layouts stay on the interface thread."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 @(private)
 color_pref :: proc(p: ^config.Prefs, name: string, fallback: css.Color) -> css.Color {

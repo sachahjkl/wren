@@ -12,9 +12,7 @@
 // that size must be the one asked for: over RECYCLE_MAX_BYTES it is a heap block, under it an arena block.
 
 #import "base:intrinsics"
-#import "base:runtime"
 mem :: #import "std:memory"
-#import "std:os"
 
 RECYCLE_MAX_BYTES :: 2048
 RECYCLE_CLASSES :: RECYCLE_MAX_BYTES / 16 + 1
@@ -128,7 +126,7 @@ large_alloc :: proc(c: ^Compile_Alloc, mode: mem.Allocator_Mode, size, alignment
 	al      := max(alignment, 16)
 	bs, err := call_alloc(c.heap, mode, size + LARGE_HEADER + al, 16, nil, 0, loc)
 	base    := raw_data(bs)
-	if base == nil { return nil, err }
+	if base == nil do return nil, err
 	p     := (uintptr(base) + LARGE_HEADER + uintptr(al) - 1) &~ (uintptr(al) - 1)
 	b     := cast(^Large_Block)(p - LARGE_HEADER)
 	b.base = base
@@ -165,7 +163,7 @@ compile_alloc_proc :: proc(
 	has_heap := c.heap.procedure != nil
 	#partial switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		if size <= 0 { return nil, .None }
+		if size <= 0 do return nil, .None
 		if size > RECYCLE_MAX_BYTES {
 			if has_heap { return large_alloc(c, mode, size, alignment, loc) }
 			c.bytes += size
@@ -173,7 +171,7 @@ compile_alloc_proc :: proc(
 			return call_alloc(c.inner, mode, size, alignment, nil, 0, loc)
 		}
 		p, err := small_alloc(c, size, alignment, mode == .Allocate, loc)
-		if p == nil { return nil, err }
+		if p == nil do return nil, err
 		return ([^]byte)(p)[:size], .None
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory == nil {
@@ -227,12 +225,12 @@ compile_alloc_proc :: proc(
 			return ([^]byte)(old_memory)[:size], .None
 		}
 		p, err := compile_alloc_proc(allocator_data, mode == .Resize ? .Allocate: .Allocate_Non_Zeroed, size, alignment, nil, 0, loc)
-		if p == nil { return nil, err }
+		if p == nil do return nil, err
 		mem.bytes_copy(([^]u8)(raw_data(p))[:min(old_size, size)], ([^]u8)(old_memory)[:min(old_size, size)])
 		compile_alloc_proc(allocator_data, .Free, 0, 0, old_memory, old_size, loc)
 		return p, .None
 	case .Free:
-		if old_memory == nil || old_size <= 0 { return nil, .None }
+		if old_memory == nil || old_size <= 0 do return nil, .None
 		if old_size > RECYCLE_MAX_BYTES {
 			if has_heap { large_free(c, old_memory, old_size, loc) }
 			return nil, .None

@@ -71,7 +71,7 @@ Odin: `url.parse`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URL_parse :: proc(c: ^Call, input: string, base: Maybe(string)) -> (u64, Api_Error)`
+Host: `api_host_url_parse :: proc(c: ^Call, input: string, base: Maybe(string)) -> (u64, Api_Error)`
 
 ### `URL_canParse`
 
@@ -83,7 +83,7 @@ URL.canParse(input, base)
 
 Odin: `url.canParse`.
 
-Host: `URL_canParse :: proc(c: ^Call, input: string, base: Maybe(string)) -> bool`
+Host: `api_host_url_can_parse :: proc(c: ^Call, input: string, base: Maybe(string)) -> bool`
 
 ### `URL_get`
 
@@ -95,7 +95,7 @@ A getter: url.href, url.protocol...
 
 Odin: `url.get`.
 
-Host: `URL_get :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent) -> string`
+Host: `api_host_url_get :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent) -> string`
 
 ### `URL_set`
 
@@ -110,7 +110,7 @@ Odin: `url.set`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URL_set :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent, value: string) -> Api_Error`
+Host: `api_host_url_set :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent, value: string) -> Api_Error`
 
 ### `URL_searchParams`
 
@@ -122,7 +122,7 @@ url.searchParams: the same object every time.
 
 Odin: `url.searchParams`.
 
-Host: `URL_searchParams :: proc(c: ^Call, url: Api_URL) -> u64`
+Host: `api_host_url_search_params :: proc(c: ^Call, url: Api_URL) -> u64`
 
 ### `URLSearchParams_create`
 
@@ -134,7 +134,7 @@ new URLSearchParams(init): a query string, with or without its "?". Type when to
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLSearchParams_create :: proc(c: ^Call, init: string) -> (u64, Api_Error)`
+Host: `api_host_url_search_params_create :: proc(c: ^Call, init: string) -> (u64, Api_Error)`
 
 ### `URLSearchParams_size`
 
@@ -144,7 +144,7 @@ i32 URLSearchParams_size(URLSearchParams params)
 
 params.size
 
-Host: `URLSearchParams_size :: proc(c: ^Call, params: Api_URLSearchParams) -> i32`
+Host: `api_host_url_search_params_size :: proc(c: ^Call, params: Api_URLSearchParams) -> i32`
 
 ### `URLSearchParams_append`
 
@@ -154,7 +154,7 @@ void URLSearchParams_append(URLSearchParams params, usvstring name, usvstring va
 
 params.append(name, value)
 
-Host: `URLSearchParams_append :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: string)`
+Host: `api_host_url_search_params_append :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: string)`
 
 ### `URLSearchParams_delete`
 
@@ -164,7 +164,7 @@ void URLSearchParams_delete(URLSearchParams params, string name, optional string
 
 params.delete(name, value)
 
-Host: `URLSearchParams_delete :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: Maybe(string))`
+Host: `api_host_url_search_params_delete :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: Maybe(string))`
 
 ### `URLSearchParams_get`
 
@@ -176,7 +176,7 @@ params.get(name): Not_Found when absent.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLSearchParams_get :: proc(c: ^Call, params: Api_URLSearchParams, name: string) -> (string, Api_Error)`
+Host: `api_host_url_search_params_get :: proc(c: ^Call, params: Api_URLSearchParams, name: string) -> (string, Api_Error)`
 
 ### `URLSearchParams_count`
 
@@ -186,7 +186,7 @@ i32 URLSearchParams_count(URLSearchParams params, string name)
 
 params.getAll(name).length
 
-Host: `URLSearchParams_count :: proc(c: ^Call, params: Api_URLSearchParams, name: string) -> i32`
+Host: `api_host_url_search_params_count :: proc(c: ^Call, params: Api_URLSearchParams, name: string) -> i32`
 
 ### `URLSearchParams_getNth`
 
@@ -198,7 +198,7 @@ params.getAll(name)[index]: Not_Found past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLSearchParams_getNth :: proc(c: ^Call, params: Api_URLSearchParams, name: string, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_search_params_get_nth :: proc(c: ^Call, params: Api_URLSearchParams, name: string, index: i32) -> (string, Api_Error)`
 
 ### `URLSearchParams_has`
 
@@ -208,7 +208,7 @@ bool URLSearchParams_has(URLSearchParams params, string name, optional string va
 
 params.has(name, value)
 
-Host: `URLSearchParams_has :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: Maybe(string)) -> bool`
+Host: `api_host_url_search_params_has :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: Maybe(string)) -> bool`
 
 ### `URLSearchParams_set`
 
@@ -218,7 +218,7 @@ void URLSearchParams_set(URLSearchParams params, usvstring name, usvstring value
 
 params.set(name, value)
 
-Host: `URLSearchParams_set :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: string)`
+Host: `api_host_url_search_params_set :: proc(c: ^Call, params: Api_URLSearchParams, name: string, value: string)`
 
 ### `URLSearchParams_sort`
 
@@ -228,7 +228,7 @@ void URLSearchParams_sort(URLSearchParams params)
 
 params.sort()
 
-Host: `URLSearchParams_sort :: proc(c: ^Call, params: Api_URLSearchParams)`
+Host: `api_host_url_search_params_sort :: proc(c: ^Call, params: Api_URLSearchParams)`
 
 ### `URLSearchParams_toString`
 
@@ -238,7 +238,7 @@ string URLSearchParams_toString(URLSearchParams params)
 
 params.toString()
 
-Host: `URLSearchParams_toString :: proc(c: ^Call, params: Api_URLSearchParams) -> string`
+Host: `api_host_url_search_params_to_string :: proc(c: ^Call, params: Api_URLSearchParams) -> string`
 
 ### `URLSearchParams_nameAt`
 
@@ -250,7 +250,7 @@ The name of the pair at `index` (iteration): Not_Found past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLSearchParams_nameAt :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_search_params_name_at :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error)`
 
 ### `URLSearchParams_valueAt`
 
@@ -262,7 +262,7 @@ The value of the pair at `index`: Not_Found past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLSearchParams_valueAt :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_search_params_value_at :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error)`
 
 ### `URLPattern_createString`
 
@@ -276,7 +276,7 @@ base. `has_base` and `has_options` distinguish an absent argument from an empty 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLPattern_createString :: proc(c: ^Call, input: string, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error)`
+Host: `api_host_url_pattern_create_string :: proc(c: ^Call, input: string, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error)`
 
 ### `URLPattern_createInit`
 
@@ -289,7 +289,7 @@ new URLPattern(init, {ignoreCase}): the eight optional component strings plus an
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLPattern_createInit :: proc(c: ^Call, protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool, hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool, search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error)`
+Host: `api_host_url_pattern_create_init :: proc(c: ^Call, protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool, hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool, search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error)`
 
 ### `URLPattern_component`
 
@@ -299,7 +299,7 @@ string URLPattern_component(URLPattern pattern, URLPatternComponent component)
 
 A component's normalized pattern string (the getters protocol, username, ...).
 
-Host: `URLPattern_component :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string`
+Host: `api_host_url_pattern_component :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string`
 
 ### `URLPattern_hasRegExpGroups`
 
@@ -309,7 +309,7 @@ bool URLPattern_hasRegExpGroups(URLPattern pattern)
 
 pattern.hasRegExpGroups
 
-Host: `URLPattern_hasRegExpGroups :: proc(c: ^Call, pattern: Api_URLPattern) -> bool`
+Host: `api_host_url_pattern_has_reg_exp_groups :: proc(c: ^Call, pattern: Api_URLPattern) -> bool`
 
 ### `URLPattern_execString`
 
@@ -320,7 +320,7 @@ i32 URLPattern_execString(URLPattern pattern, string input, string base, bool ha
 Run exec()/test() against a URL string (resolved against base when has_base). Stores the result in the object.
 Returns 1 when it matched, 0 when it did not (exec returns null, test returns false).
 
-Host: `URLPattern_execString :: proc(c: ^Call, pattern: Api_URLPattern, input: string, base: string, has_base: bool) -> i32`
+Host: `api_host_url_pattern_exec_string :: proc(c: ^Call, pattern: Api_URLPattern, input: string, base: string, has_base: bool) -> i32`
 
 ### `URLPattern_execInit`
 
@@ -330,7 +330,7 @@ i32 URLPattern_execInit(URLPattern pattern, string protocol, bool has_protocol, 
 
 Run exec()/test() against a per-component init and its baseURL. Returns 1/0 as execString.
 
-Host: `URLPattern_execInit :: proc(c: ^Call, pattern: Api_URLPattern, protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool, hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool, search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool) -> i32`
+Host: `api_host_url_pattern_exec_init :: proc(c: ^Call, pattern: Api_URLPattern, protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool, hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool, search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool) -> i32`
 
 ### `URLPattern_resultInputCount`
 
@@ -340,7 +340,7 @@ i32 URLPattern_resultInputCount(URLPattern pattern)
 
 After a successful exec: the number of `inputs` entries, and the i-th input string.
 
-Host: `URLPattern_resultInputCount :: proc(c: ^Call, pattern: Api_URLPattern) -> i32`
+Host: `api_host_url_pattern_result_input_count :: proc(c: ^Call, pattern: Api_URLPattern) -> i32`
 
 ### `URLPattern_resultInput`
 
@@ -350,7 +350,7 @@ string URLPattern_resultInput(URLPattern pattern, i32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLPattern_resultInput :: proc(c: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_pattern_result_input :: proc(c: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error)`
 
 ### `URLPattern_componentInput`
 
@@ -360,7 +360,7 @@ string URLPattern_componentInput(URLPattern pattern, URLPatternComponent compone
 
 The matched input value of a component (URLPatternComponentResult.input).
 
-Host: `URLPattern_componentInput :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string`
+Host: `api_host_url_pattern_component_input :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string`
 
 ### `URLPattern_groupCount`
 
@@ -370,7 +370,7 @@ i32 URLPattern_groupCount(URLPattern pattern, URLPatternComponent component)
 
 The number of named groups of a component, and the i-th group's name.
 
-Host: `URLPattern_groupCount :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> i32`
+Host: `api_host_url_pattern_group_count :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> i32`
 
 ### `URLPattern_groupName`
 
@@ -380,7 +380,7 @@ string URLPattern_groupName(URLPattern pattern, URLPatternComponent component, i
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLPattern_groupName :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_pattern_group_name :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error)`
 
 ### `URLPattern_groupValue`
 
@@ -392,5 +392,5 @@ The i-th group's captured value: Not_Found when the group did not participate (i
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `URLPattern_groupValue :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error)`
+Host: `api_host_url_pattern_group_value :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error)`
 

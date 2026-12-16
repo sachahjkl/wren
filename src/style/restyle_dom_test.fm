@@ -146,7 +146,7 @@ restyle_dom_positional :: proc(t: ^testing.T) {
 	// down to one child: :only-child
 	for {
 		first := dom.get(f.doc, l).first_child
-		if first == n { break }
+		if first == n do break
 		dom.remove_child(f.doc, l, first)
 		dom.release(f.doc, first)
 	}
@@ -1318,15 +1318,15 @@ RESTYLE_SEED :: #config(RESTYLE_SEED, 20261019)
 RESTYLE_SEEDS :: 6
 
 @(private = "file")
-TAGS := [9]string {"div", "p", "span", "section", "li", "ul", "ol", "h3", "b"}
+TAGS := ["div", "p", "span", "section", "li", "ul", "ol", "h3", "b"]
 @(private = "file")
-CLASSES := [9]string {"a", "b", "c", "d", "e", "f", "g", "h", "x"}
+CLASSES := ["a", "b", "c", "d", "e", "f", "g", "h", "x"]
 
 @(test)
 restyle_dom_random :: proc(t: ^testing.T) {
 	for seed in 0..<RESTYLE_SEEDS {
 		restyle_dom_random_from(t, RESTYLE_SEED + u64(seed))
-		if t.failed != 0 { return }
+		if t.failed != 0 do return
 	}
 }
 
@@ -1355,7 +1355,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		for stack.count > 0 {
 			h := (collections.array_pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
-			if n.kind != .Element { continue }
+			if n.kind != .Element do continue
 			if h != root { collections.array_append(&out, h) }
 
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.array_append(&stack, ch) }
@@ -1368,7 +1368,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 
 	for step in 0..<steps {
 		els := elements(f)
-		if els.count < 10 { break }
+		if els.count < 10 do break
 		x    := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 		what := ""
 		switch int(rand.next_bounded_u64(_odin2fm_rng, u64(10))) {
@@ -1412,10 +1412,10 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		}
 		; { xn := dom.get(f.doc, x); cl := ""; if xn != nil { cl, _ = attr(xn, "class") }; collections.array_append(&batch, fmt.temp("{} on <{} class={:q}> {}", what, xn != nil ?xn.name: "?", cl, u64(x))) }
 		// sometimes several mutations before a restyle
-		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 { continue }
+		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 do continue
 		rx_step(t, f, fmt.temp("step {} ({})", step, fmt.temp("[len={}]", len(collections.array_to_slice(&batch)))))
 		collections.array_clear(&batch)
-		if t.failed != 0 { return }
+		if t.failed != 0 do return
 	}
 
 	log.info(fmt.temp("random mutations: {} partial restyles, {} full", f.partial, f.full))

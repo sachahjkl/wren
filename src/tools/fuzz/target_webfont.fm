@@ -2,7 +2,6 @@
 
 #import "wb:webfont"
 #import "std:memory"
-#import "std:os"
 
 // The bound the browser gives a decoded font (webfont preferences): large enough for real fonts, small enough that a
 // WOFF2 that announces gigabytes is refused.

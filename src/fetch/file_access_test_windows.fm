@@ -16,7 +16,7 @@ make_folder_link :: proc(link, target: string) {
 @(private = "file")
 path_of :: proc(s: string) -> (string, bool) {
 	u, ok := url.parse_absolute(s, context.temp_allocator)
-	if !ok { return "", false }
+	if !ok do return "", false
 	return file_path_from_url(u, context.temp_allocator)
 }
 

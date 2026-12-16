@@ -17,9 +17,6 @@ fmt :: #import "std:format"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/deps"
 #import "std:memory"
-#import "base:target"
-#import "std:sys/linux"
-#import "std:temporal"
 
 PASSWORD_ENV :: "WREN_VAULT_PASSWORD"
 FRAME_MAX :: 1 << 20
@@ -59,7 +56,7 @@ Pipe_Ends :: struct { w, r: os.File }
 
 probe :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Server= -Email= -Code= -Helper=")
-	if !ok { return 2 }
+	if !ok do return 2
 	server      := strings.trim_right(tooling.flag(f, "-Server"), "/")
 	email       := tooling.flag(f, "-Email")
 	password, _ := os.lookup_env(PASSWORD_ENV, context.temp_allocator)
@@ -85,11 +82,11 @@ probe :: proc(args: []string) -> int {
 	id_url  := fmt.temp("{}/identity", server)
 	api_url := fmt.temp("{}/api", server)
 	a, a_ok := ask_json(&p, fmt.temp(`{{"id":1,"op":"hello","protocol":3,"state_dir":"","identity_url":{},"api_url":{},"persist":false,"device_name":"wrentool","client_version":"probe"}}`, base.json_quote(id_url), base.json_quote(api_url)))
-	if !answered(a, a_ok, "hello") { return 1 }
+	if !answered(a, a_ok, "hello") do return 1
 	_ = os.write_standard_output(fmt.to_string("hello: helper {}, protocol {}\n", text(a, "helper_version"), "<json.Value>"))
 
 	a, a_ok = ask_json(&p, fmt.temp(`{{"id":2,"op":"login","email":{},"password":{}}}`, base.json_quote(email), base.json_quote(password)))
-	if !answered(a, a_ok, "login") { return 1 }
+	if !answered(a, a_ok, "login") do return 1
 	if result := text(a, "result"); result == "need_two_factor" || result == "need_device_code" {
 		provider := "device"
 		if result == "need_two_factor" {
@@ -107,17 +104,17 @@ probe :: proc(args: []string) -> int {
 			// (a new-device code is valid for this login only: it is asked now, not in a second run)
 			_ = os.write_standard_output(fmt.to_string("login: the account asks for a code ({}): ", provider))
 			line: [64]u8
-			n, _ := os.read(os.stdin, line[:])
+			n, _ := os.read(os.stdin, line)
 			code  = strings.trim_space(string(line[:max(n, 0)]))
 		}
 		if code == "" { _ = os.write_standard_error("login: no code\n"); return 1 }
 		a, a_ok = ask_json(&p, fmt.temp(`{{"id":3,"op":"login","email":{},"code":{},"provider":{}}}`, base.json_quote(email), base.json_quote(code), base.json_quote(provider)))
-		if !answered(a, a_ok, "login (code)") { return 1 }
+		if !answered(a, a_ok, "login (code)") do return 1
 	}
 	_ = os.write_standard_output("login: unlocked\n")
 
 	a, a_ok = ask_json(&p, `{"id":4,"op":"sync"}`)
-	if !answered(a, a_ok, "sync") { return 1 }
+	if !answered(a, a_ok, "sync") do return 1
 	_ = os.write_standard_output(fmt.to_string("sync: {} items\n", "<json.Value>"))
 
 	a, a_ok = ask_json(&p, `{"id":5,"op":"lock"}`)
@@ -129,8 +126,8 @@ probe :: proc(args: []string) -> int {
 read_full_pipe :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 	for total < len(buf) {
 		n, e := os.read(f, buf[total:])
-		if e != .None { return total, e }
-		if n == 0 { return total, .EOF }
+		if e != .None do return total, e
+		if n == 0 do return total, .EOF
 		total += n
 	}
 
@@ -143,16 +140,16 @@ ask_json :: proc(p: ^Pipe_Ends, body_str: string) -> (json.Object, bool) {
 	body := transmute([]u8) body_str
 	n    := u32(len(body))
 	head := [4]u8 {u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)}
-	if _, e := os.write(p.w, head[:]); e != .None { return {}, false }
+	if _, e := os.write(p.w, head); e != .None { return {}, false }
 	if _, e := os.write(p.w, body); e != .None { return {}, false }
 	got: [4]u8
-	if c, e := read_full_pipe(p.r, got[:]); e != .None || c != 4 { return {}, false }
+	if c, e := read_full_pipe(p.r, got); e != .None || c != 4 { return {}, false }
 	size := int(u32(got[0]) | u32(got[1]) << 8 | u32(got[2]) << 16 | u32(got[3]) << 24)
-	if size < 1 || size > FRAME_MAX { return {}, false }
-	answer := (memory.make_slice(u8, int(size), context.temp_allocator) or_else nil)
+	if size < 1 || size > FRAME_MAX do return {}, false
+	answer := (memory.make_slice(u8, size, context.temp_allocator) or_else nil)
 	if c, e := read_full_pipe(p.r, answer); e != .None || c != size { return {}, false }
 	v, perr := json.parse(answer, allocator = context.temp_allocator)
-	if perr.kind != .None { return {}, false }
+	if perr.kind != .None do return {}, false
 	o, is_object := v.(json.Object)
 	return o, is_object
 }

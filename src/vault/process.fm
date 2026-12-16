@@ -15,15 +15,13 @@ mem :: #import "std:memory"
 #import "wb:base"
 #import "wb:host"
 #import "std:collections"
-#import "base:target"
-#import "std:temporal"
 
 @(private = "file")
 read_full_file :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 	for total < len(buf) {
 		n, e := os.read(f, buf[total:])
-		if e != .None { return total, e }
-		if n == 0 { return total, .EOF }
+		if e != .None do return total, e
+		if n == 0 do return total, .EOF
 		total += n
 	}
 
@@ -132,7 +130,7 @@ process_reader :: proc(data: rawptr) {
 
 	for {
 		head: [FRAME_HEAD]u8
-		if n, e := read_full_file(out_r, head[:]); e != .None || n != FRAME_HEAD { break }
+		if n, e := read_full_file(out_r, head); e != .None || n != FRAME_HEAD { break }
 		size, size_ok := frame_length(head)
 		if !size_ok { broken = true; break }
 		body, _ := mem.make_slice(u8, size, context.allocator)
@@ -175,7 +173,7 @@ process_writer :: proc(data: rawptr) {
 	for {
 		for p.queue.count == 0 && !p.closing { sync.cond_wait(&p.cond, &p.mu) }
 
-		if p.queue.count == 0 { break } // closing, all written
+		if p.queue.count == 0 do break // closing, all written
 		frame := p.queue.data[0]
 		collections.ordered_remove(&p.queue, 0)
 		sync.mutex_unlock(&p.mu)
@@ -183,7 +181,7 @@ process_writer :: proc(data: rawptr) {
 
 		for os.file_is_valid(input) && written < len(frame) {
 			n, e := os.write(input, frame[written:])
-			if e != .None || n <= 0 { break }
+			if e != .None || n <= 0 do break
 			written += n
 		}
 

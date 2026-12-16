@@ -4,7 +4,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -61,7 +60,7 @@ Js_Group :: struct { key: string, errors, sites: int }
 
 run_compare :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, COMPARE_FLAGS)
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	urls := collections.array_make(string, 0, context.temp_allocator)
 
 	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, u) } }
@@ -81,14 +80,14 @@ run_compare :: proc(args: []string) -> int {
 	if bench.edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
 	out, _ := os.absolute_path(tooling.flag(f, "-OutDir", COMPARE_OUT), context.allocator) // (it outlives the temporary memory each page frees)
 	_       = os.make_directory_all(out)
-	c := Compare_Run {out = out, width = tooling.flag_int(f, "-Width", COMPARE_WIDTH), height = tooling.flag_int(f, "-Height", COMPARE_HEIGHT),
+	c := Compare_Run {.out, width = tooling.flag_int(f, "-Width", COMPARE_WIDTH), height = tooling.flag_int(f, "-Height", COMPARE_HEIGHT),
 		dark = tooling.flag_has(f, "-Dark"), js = tooling.flag_has(f, "-Js"), wait_ms = tooling.flag_int(f, "-WaitMs", COMPARE_EDGE_WAIT_MS)}
 	_, has_magick := bench.run_text({"magick", "-version"})
 	if !has_magick { _ = os.write_standard_output("ImageMagick (magick) is not installed: no side-by-side pictures\n") }
 
 	prefs := []string {fmt.temp("style.color_scheme={}", c.dark ?"dark": "light"), fmt.temp("javascript.enabled={}", c.js)}
 	w: bench.Wren
-	if !bench.start(&w, { exe = exe, window = .Headless, size = { c.width, c.height + COMPARE_CHROME_HEIGHT }, dpi = COMPARE_DPI, prefs = prefs }) { return 1 }
+	if !bench.start(&w, { .exe, window = .Headless, size = { c.width, c.height + COMPARE_CHROME_HEIGHT }, dpi = COMPARE_DPI, .prefs }) { return 1 }
 	defer bench.stop(&w)
 	// Edge sends what Wren sends, so that a server which picks its page by browser gives both the same document.
 	c.user_agent, _ = api.pref_get(&w.session, "network.user_agent")
@@ -150,7 +149,7 @@ compare_wren_shot :: proc(w: ^bench.Wren, c: ^Compare_Run, url, dest: string) ->
 	if c.js { _, _ = api.console(&w.session, clear = true) }
 	if e := api.navigate(&w.session, url, .Stable, COMPARE_NAV_DEADLINE); e != .None && e != .Timeout { return nil, api.last_failure().message }
 	if _, e := api.screenshot(&w.session, dest, { target = .Page }); e != .None { return nil, api.last_failure().message }
-	if !c.js { return nil, "" }
+	if !c.js do return nil, ""
 	lines, _ := api.console(&w.session)
 	kept     := collections.array_make(api.Console_Line, 0, context.temp_allocator)
 
@@ -189,7 +188,7 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 			collections.append_slice(&full, collections.to_slice(&cmd))
 			collections.append_slice(&full, []string {fmt.temp("--screenshot={}", target), url})
 			_, _ = bench.run_text(collections.to_slice(&full), COMPARE_EDGE_LIMIT)
-			if os.exists(target) { break }
+			if os.exists(target) do break
 		}
 	}
 
@@ -200,16 +199,16 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 compare_diff :: proc(wren_png, edge_png: string) -> (share: f64, sizes: string, ok: bool) {
 	a, good_a := api.load_image(wren_png)
 	b, good_b := api.load_image(edge_png)
-	if !good_a || !good_b { return 0, "unreadable capture", false }
+	if !good_a || !good_b do return 0, "unreadable capture", false
 	sizes = fmt.temp("wren {}x{} edge {}x{}", a.width, a.height, b.width, b.height)
 	w, h := min(a.width, b.width), min(a.height, b.height)
-	if w * h == 0 { return 0, sizes, false }
+	if w * h == 0 do return 0, sizes, false
 	count, _, _ := api.diff_pictures(compare_cropped(a, w, h), compare_cropped(b, w, h), w, h, COMPARE_TOLERANCE)
 	return 100 * f64(count) / f64(w * h), sizes, true
 }
 
 compare_cropped :: proc(p: api.Image, w, h: int) -> []u8 {
-	if p.width == w && p.height == h { return p.rgba }
+	if p.width == w && p.height == h do return p.rgba
 	out := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 
 	for y in 0..<h { copy(out[y * w * 4:(y + 1) * w * 4], p.rgba[y * p.width * 4:][:w * 4]) }
@@ -230,7 +229,7 @@ compare_js_groups :: proc(errors: []api.Console_Line, all: ^collections.Map(stri
 	list := collections.array_make(Js_Group, 0, context.temp_allocator)
 
 	for _me0 in mine.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value;
-		collections.append(&list, Js_Group {key = key, errors = n})
+		collections.append(&list, Js_Group {.key, errors = n})
 		g, known := collections.get(all, key)
 		if !known { g.key = (strings.clone(key, context.allocator) or_else "") }
 		g.errors += n

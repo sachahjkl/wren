@@ -56,7 +56,7 @@ Element Document_documentElement()
 
 document.documentElement (null in a worker).
 
-Host: `Document_documentElement :: proc(c: ^Call) -> u64`
+Host: `api_host_document_document_element :: proc(c: ^Call) -> u64`
 
 ### `Document_head`
 
@@ -66,7 +66,7 @@ Element Document_head()
 
 document.head (null in a worker).
 
-Host: `Document_head :: proc(c: ^Call) -> u64`
+Host: `api_host_document_head :: proc(c: ^Call) -> u64`
 
 ### `Document_body`
 
@@ -76,7 +76,7 @@ Element Document_body()
 
 document.body (null in a worker).
 
-Host: `Document_body :: proc(c: ^Call) -> u64`
+Host: `api_host_document_body :: proc(c: ^Call) -> u64`
 
 ### `Document_createElement`
 
@@ -88,7 +88,7 @@ document.createElement(tag). Invalid_Argument for an empty tag, Invalid_Handle i
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createElement :: proc(c: ^Call, tag: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_element :: proc(c: ^Call, tag: string) -> (u64, Api_Error)`
 
 ### `Document_createTextNode`
 
@@ -100,7 +100,7 @@ document.createTextNode(text). Invalid_Handle in a worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createTextNode :: proc(c: ^Call, text: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_text_node :: proc(c: ^Call, text: string) -> (u64, Api_Error)`
 
 ### `Document_getElementById`
 
@@ -110,7 +110,7 @@ Element Document_getElementById(string id)
 
 document.getElementById(id): null when there is none.
 
-Host: `Document_getElementById :: proc(c: ^Call, id: string) -> u64`
+Host: `api_host_document_get_element_by_id :: proc(c: ^Call, id: string) -> u64`
 
 ### `Node_appendChild`
 
@@ -122,7 +122,7 @@ parent.appendChild(child).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_appendChild :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_append_child :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_insertBefore`
 
@@ -134,7 +134,7 @@ parent.insertBefore(child, ref): ref null appends. Not_Found when ref is not a c
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_insertBefore :: proc(c: ^Call, parent: Api_Node, child: Api_Node, ref: Api_Node) -> Api_Error`
+Host: `api_host_node_insert_before :: proc(c: ^Call, parent: Api_Node, child: Api_Node, ref: Api_Node) -> Api_Error`
 
 ### `Node_removeChild`
 
@@ -146,7 +146,7 @@ parent.removeChild(child). Not_Found when child is not a child of parent.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_removeChild :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_remove_child :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_release`
 
@@ -158,7 +158,7 @@ Frees a detached node (and its subtree) the module no longer needs. Attached whe
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_release :: proc(c: ^Call, node: Api_Node) -> Api_Error`
+Host: `api_host_node_release :: proc(c: ^Call, node: Api_Node) -> Api_Error`
 
 ### `Node_parentNode`
 
@@ -168,7 +168,7 @@ Node Node_parentNode(Node node)
 
 node.parentNode (null when detached).
 
-Host: `Node_parentNode :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_parent_node :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_firstChild`
 
@@ -178,7 +178,7 @@ Node Node_firstChild(Node node)
 
 node.firstChild
 
-Host: `Node_firstChild :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_first_child :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_lastChild`
 
@@ -188,7 +188,7 @@ Node Node_lastChild(Node node)
 
 node.lastChild
 
-Host: `Node_lastChild :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_last_child :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_previousSibling`
 
@@ -198,7 +198,7 @@ Node Node_previousSibling(Node node)
 
 node.previousSibling
 
-Host: `Node_previousSibling :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_previous_sibling :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_nextSibling`
 
@@ -208,7 +208,7 @@ Node Node_nextSibling(Node node)
 
 node.nextSibling
 
-Host: `Node_nextSibling :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_next_sibling :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_nodeType`
 
@@ -218,7 +218,7 @@ i32 Node_nodeType(Node node)
 
 node.nodeType: 1 element, 3 text, 8 comment, 9 document.
 
-Host: `Node_nodeType :: proc(c: ^Call, node: Api_Node) -> i32`
+Host: `api_host_node_node_type :: proc(c: ^Call, node: Api_Node) -> i32`
 
 ### `Node_setTextContent`
 
@@ -230,7 +230,7 @@ node.textContent = text
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_setTextContent :: proc(c: ^Call, node: Api_Node, text: string) -> Api_Error`
+Host: `api_host_node_set_text_content :: proc(c: ^Call, node: Api_Node, text: string) -> Api_Error`
 
 ### `Node_getTextContent`
 
@@ -240,7 +240,7 @@ string Node_getTextContent(Node node)
 
 node.textContent
 
-Host: `Node_getTextContent :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_node_get_text_content :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `Element_tagName`
 
@@ -250,7 +250,7 @@ string Element_tagName(Element element)
 
 element.tagName (lower case for HTML elements).
 
-Host: `Element_tagName :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_tag_name :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_setAttribute`
 
@@ -262,7 +262,7 @@ element.setAttribute(name, value)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_setAttribute :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
+Host: `api_host_element_set_attribute :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
 
 ### `Element_getAttribute`
 
@@ -274,7 +274,7 @@ element.getAttribute(name): Not_Found when the attribute is absent (null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_getAttribute :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
+Host: `api_host_element_get_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
 
 ### `Element_removeAttribute`
 
@@ -286,7 +286,7 @@ element.removeAttribute(name)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_removeAttribute :: proc(c: ^Call, element: Api_Element, name: string) -> Api_Error`
+Host: `api_host_element_remove_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> Api_Error`
 
 ### `HTMLIFrameElement_srcdoc`
 
@@ -296,7 +296,7 @@ string HTMLIFrameElement_srcdoc(Element element)
 
 iframe.srcdoc
 
-Host: `HTMLIFrameElement_srcdoc :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_htmli_frame_element_srcdoc :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLIFrameElement_set_srcdoc`
 
@@ -308,7 +308,7 @@ iframe.srcdoc = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLIFrameElement_set_srcdoc :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_htmli_frame_element_set_srcdoc :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `LinkStyle_sheetOf`
 
@@ -320,7 +320,7 @@ element.sheet of a <style> or <link rel=stylesheet> (any other node: 0, null): i
 object for as long as the element keeps that sheet. A <style> gets its sheet brought up to date first (HTML
 "update a style block"); a <link>'s is there once loaded.
 
-Host: `LinkStyle_sheetOf :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_link_style_sheet_of :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `DocumentOrShadowRoot_sheetCount`
 
@@ -331,7 +331,7 @@ u32 DocumentOrShadowRoot_sheetCount(Node root)
 document.styleSheets / shadowRoot.styleSheets: how many sheets the tree of `root` has (its <style> and loaded
 <link> elements, in tree order) ...
 
-Host: `DocumentOrShadowRoot_sheetCount :: proc(c: ^Call, root: Api_Node) -> u32`
+Host: `api_host_document_or_shadow_root_sheet_count :: proc(c: ^Call, root: Api_Node) -> u32`
 
 ### `DocumentOrShadowRoot_sheetAt`
 
@@ -341,7 +341,7 @@ u64 DocumentOrShadowRoot_sheetAt(Node root, u32 index)
 
 ... and the one at `index` (0 past the end).
 
-Host: `DocumentOrShadowRoot_sheetAt :: proc(c: ^Call, root: Api_Node, index: u32) -> u64`
+Host: `api_host_document_or_shadow_root_sheet_at :: proc(c: ^Call, root: Api_Node, index: u32) -> u64`
 
 ### `CSSStyleSheet_isSheet`
 
@@ -351,7 +351,7 @@ bool CSSStyleSheet_isSheet(u64 sheet)
 
 Whether `sheet` is a CSSStyleSheet of this page, constructed or an element's.
 
-Host: `CSSStyleSheet_isSheet :: proc(c: ^Call, sheet: u64) -> bool`
+Host: `api_host_css_style_sheet_is_sheet :: proc(c: ^Call, sheet: u64) -> bool`
 
 ### `CSSStyleSheet_ownerNodeOf`
 
@@ -361,7 +361,7 @@ u64 CSSStyleSheet_ownerNodeOf(u64 sheet)
 
 sheet.ownerNode: the element of an element's sheet while it has it (0: null).
 
-Host: `CSSStyleSheet_ownerNodeOf :: proc(c: ^Call, sheet: u64) -> u64`
+Host: `api_host_css_style_sheet_owner_node_of :: proc(c: ^Call, sheet: u64) -> u64`
 
 ### `CSSStyleSheet_hrefOf`
 
@@ -371,7 +371,7 @@ string CSSStyleSheet_hrefOf(u64 sheet)
 
 sheet.href: the URL of a <link>'s sheet ("" for null).
 
-Host: `CSSStyleSheet_hrefOf :: proc(c: ^Call, sheet: u64) -> string`
+Host: `api_host_css_style_sheet_href_of :: proc(c: ^Call, sheet: u64) -> string`
 
 ### `CSSStyleSheet_titleOf`
 
@@ -381,7 +381,7 @@ string CSSStyleSheet_titleOf(u64 sheet)
 
 sheet.title: the title attribute of its element ("" for null).
 
-Host: `CSSStyleSheet_titleOf :: proc(c: ^Call, sheet: u64) -> string`
+Host: `api_host_css_style_sheet_title_of :: proc(c: ^Call, sheet: u64) -> string`
 
 ### `CSSStyleSheet_rulesVersion`
 
@@ -391,7 +391,7 @@ u32 CSSStyleSheet_rulesVersion(u64 sheet)
 
 A number that changes with every change of the sheet's rules (the rule list's items are made again then).
 
-Host: `CSSStyleSheet_rulesVersion :: proc(c: ^Call, sheet: u64) -> u32`
+Host: `api_host_css_style_sheet_rules_version :: proc(c: ^Call, sheet: u64) -> u32`
 
 ### `CSSStyleSheet_ruleId`
 
@@ -402,7 +402,7 @@ u32 CSSStyleSheet_ruleId(u64 sheet, u32 index)
 The identity of cssRules[index], a number never given to another rule of the page (0 past the end): the rule
 list gives a rule the same object across insertions and deletions around it.
 
-Host: `CSSStyleSheet_ruleId :: proc(c: ^Call, sheet: u64, index: u32) -> u32`
+Host: `api_host_css_style_sheet_rule_id :: proc(c: ^Call, sheet: u64, index: u32) -> u32`
 
 ### `CustomElements_define`
 
@@ -413,7 +413,7 @@ void CustomElements_define(string name, bool form_associated)
 customElements.define(name, ...) succeeded: elements of that local name now queue reactions; a form-associated
 definition makes its elements controls of their forms.
 
-Host: `CustomElements_define :: proc(c: ^Call, name: string, form_associated: bool)`
+Host: `api_host_custom_elements_define :: proc(c: ^Call, name: string, form_associated: bool)`
 
 ### `CustomElements_pending`
 
@@ -424,7 +424,7 @@ u32 CustomElements_pending()
 The size CustomElements_take needs now (0: nothing queued): the engine sizes its buffer with it, as the take
 empties the queue (it must not be called twice to learn its size).
 
-Host: `CustomElements_pending :: proc(c: ^Call) -> u32`
+Host: `api_host_custom_elements_pending :: proc(c: ^Call) -> u32`
 
 ### `CustomElements_take`
 
@@ -438,7 +438,7 @@ old value and new value (u32 length + UTF-8 each) and a u8 of flags (1: there wa
 one); an adoption the two Document nodes; a form owner's change the form (0: none); a disabledness change a u8
 (1: disabled). Each element (and form) stays pinned until CustomElements_release.
 
-Host: `CustomElements_take :: proc(c: ^Call) -> []u8`
+Host: `api_host_custom_elements_take :: proc(c: ^Call) -> []u8`
 
 ### `CustomElements_release`
 
@@ -448,7 +448,7 @@ void CustomElements_release(u64[] elements)
 
 The engine wrapped the elements of the last take (its wrappers pin them now).
 
-Host: `CustomElements_release :: proc(c: ^Call, elements: []u64)`
+Host: `api_host_custom_elements_release :: proc(c: ^Call, elements: []u64)`
 
 ### `CustomElements_create`
 
@@ -460,7 +460,7 @@ A new element of a defined local name for `new MyElement()`: custom already, not
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
+Host: `api_host_custom_elements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error)`
 
 ### `Element_setCustomState`
 
@@ -470,7 +470,7 @@ void Element_setCustomState(Element element, u32 state)
 
 The element's custom element state: 0 undefined, 1 custom, 2 failed.
 
-Host: `Element_setCustomState :: proc(c: ^Call, element: Api_Element, state: u32)`
+Host: `api_host_element_set_custom_state :: proc(c: ^Call, element: Api_Element, state: u32)`
 
 ### `Element_isFormAssociated`
 
@@ -481,7 +481,7 @@ bool Element_isFormAssociated(Element element)
 A form-associated custom element (custom, of a form-associated definition)? ElementInternals' form members
 refuse the others.
 
-Host: `Element_isFormAssociated :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_element_is_form_associated :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `Element_setFormValue`
 
@@ -492,7 +492,7 @@ void Element_setFormValue(Element element, u32 kind, string value, u64 entries)
 ElementInternals.setFormValue(value): `kind` 0 null, 1 the string `value`, 2 the entries of the FormData
 `entries`, 3 the first entry of the FormData `entries` (a File given alone: named by the element's name).
 
-Host: `Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: string, entries: u64)`
+Host: `api_host_element_set_form_value :: proc(c: ^Call, element: Api_Element, kind: u32, value: string, entries: u64)`
 
 ### `Element_setFormValidity`
 
@@ -503,7 +503,7 @@ void Element_setFormValidity(Element element, u32 flags, string message)
 ElementInternals.setValidity(flags, message): the ValidityState flags (forms.ValidityState), the message while
 any is set.
 
-Host: `Element_setFormValidity :: proc(c: ^Call, element: Api_Element, flags: u32, message: string)`
+Host: `api_host_element_set_form_validity :: proc(c: ^Call, element: Api_Element, flags: u32, message: string)`
 
 ### `Document_readyState`
 
@@ -513,7 +513,7 @@ string Document_readyState()
 
 document.readyState: "loading", "interactive" or "complete".
 
-Host: `Document_readyState :: proc(c: ^Call) -> string`
+Host: `api_host_document_ready_state :: proc(c: ^Call) -> string`
 
 ### `Document_currentScript`
 
@@ -523,7 +523,7 @@ Element Document_currentScript()
 
 document.currentScript: the classic script element running, null otherwise.
 
-Host: `Document_currentScript :: proc(c: ^Call) -> u64`
+Host: `api_host_document_current_script :: proc(c: ^Call) -> u64`
 
 ### `Window_document`
 
@@ -533,7 +533,7 @@ Node Window_document()
 
 window.document: the document node (null in a worker).
 
-Host: `Window_document :: proc(c: ^Call) -> u64`
+Host: `api_host_window_document :: proc(c: ^Call) -> u64`
 
 ### `Document_resolveURL`
 
@@ -546,7 +546,7 @@ attributes then give the attribute's value as is).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_resolveURL :: proc(c: ^Call, url: string) -> (string, Api_Error)`
+Host: `api_host_document_resolve_url :: proc(c: ^Call, url: string) -> (string, Api_Error)`
 
 ### `Element_id`
 
@@ -556,7 +556,7 @@ string Element_id(Element element)
 
 element.id
 
-Host: `Element_id :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_id :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_set_id`
 
@@ -568,7 +568,7 @@ element.id = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_set_id :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_set_id :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `Element_className`
 
@@ -578,7 +578,7 @@ string Element_className(Element element)
 
 element.className
 
-Host: `Element_className :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_class_name :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_set_className`
 
@@ -590,7 +590,7 @@ element.className = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_set_className :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_set_class_name :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `Collection_create`
 
@@ -606,7 +606,7 @@ tBodies, 17 a form's elements. Invalid_Argument for an unknown kind.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Collection_create :: proc(c: ^Call, root: Api_Node, kind: i32, arg: string) -> (u64, Api_Error)`
+Host: `api_host_collection_create :: proc(c: ^Call, root: Api_Node, kind: i32, arg: string) -> (u64, Api_Error)`
 
 ### `Collection_length`
 
@@ -616,7 +616,7 @@ u32 Collection_length(u64 collection)
 
 The number of nodes (0 for a dead collection).
 
-Host: `Collection_length :: proc(c: ^Call, collection: u64) -> u32`
+Host: `api_host_collection_length :: proc(c: ^Call, collection: u64) -> u32`
 
 ### `Collection_item`
 
@@ -626,7 +626,7 @@ u64 Collection_item(u64 collection, u32 index)
 
 The node at `index`, 0 past the end.
 
-Host: `Collection_item :: proc(c: ^Call, collection: u64, index: u32) -> u64`
+Host: `api_host_collection_item :: proc(c: ^Call, collection: u64, index: u32) -> u64`
 
 ### `Collection_namedItem`
 
@@ -636,7 +636,7 @@ u64 Collection_namedItem(u64 collection, string name)
 
 HTMLCollection.namedItem(name): the first element whose id or name (for the elements that have one) is `name`.
 
-Host: `Collection_namedItem :: proc(c: ^Call, collection: u64, name: string) -> u64`
+Host: `api_host_collection_named_item :: proc(c: ^Call, collection: u64, name: string) -> u64`
 
 ### `Collection_names`
 
@@ -646,7 +646,7 @@ string Collection_names(u64 collection)
 
 The supported property names of an HTMLCollection, each followed by a NUL byte.
 
-Host: `Collection_names :: proc(c: ^Call, collection: u64) -> string`
+Host: `api_host_collection_names :: proc(c: ^Call, collection: u64) -> string`
 
 ### `ParentNode_querySelectorAllPacked`
 
@@ -659,7 +659,7 @@ an invalid selector list.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ParentNode_querySelectorAllPacked :: proc(c: ^Call, node: Api_Node, selectors: string) -> ([]u8, Api_Error)`
+Host: `api_host_parent_node_query_selector_all_packed :: proc(c: ^Call, node: Api_Node, selectors: string) -> ([]u8, Api_Error)`
 
 ### `HTMLFormElement_namedControl`
 
@@ -670,7 +670,7 @@ u64 HTMLFormElement_namedControl(Element form, string name)
 form[name]: the first of the form's controls whose id or name is `name` (0 when none; the form's named
 properties shadow its prototype's, [LegacyOverrideBuiltIns], so this answers for every property read).
 
-Host: `HTMLFormElement_namedControl :: proc(c: ^Call, form: Api_Element, name: string) -> u64`
+Host: `api_host_html_form_element_named_control :: proc(c: ^Call, form: Api_Element, name: string) -> u64`
 
 ### `ParentNode_querySelector`
 
@@ -682,7 +682,7 @@ node.querySelector(selectors)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ParentNode_querySelector :: proc(c: ^Call, node: Api_Node, selectors: string) -> (u64, Api_Error)`
+Host: `api_host_parent_node_query_selector :: proc(c: ^Call, node: Api_Node, selectors: string) -> (u64, Api_Error)`
 
 ### `TokenList_length`
 
@@ -692,7 +692,7 @@ u32 TokenList_length(Element element, string attr)
 
 DOMTokenList over the content attribute `attr` of an element: its tokens (ordered set, ASCII whitespace split).
 
-Host: `TokenList_length :: proc(c: ^Call, element: Api_Element, attr: string) -> u32`
+Host: `api_host_token_list_length :: proc(c: ^Call, element: Api_Element, attr: string) -> u32`
 
 ### `TokenList_item`
 
@@ -704,7 +704,7 @@ The token at `index` (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_item :: proc(c: ^Call, element: Api_Element, attr: string, index: u32) -> (string, Api_Error)`
+Host: `api_host_token_list_item :: proc(c: ^Call, element: Api_Element, attr: string, index: u32) -> (string, Api_Error)`
 
 ### `TokenList_contains`
 
@@ -712,7 +712,7 @@ Host: `TokenList_item :: proc(c: ^Call, element: Api_Element, attr: string, inde
 bool TokenList_contains(Element element, string attr, string token)
 ```
 
-Host: `TokenList_contains :: proc(c: ^Call, element: Api_Element, attr: string, token: string) -> bool`
+Host: `api_host_token_list_contains :: proc(c: ^Call, element: Api_Element, attr: string, token: string) -> bool`
 
 ### `TokenList_add`
 
@@ -724,7 +724,7 @@ add(tokens...): `tokens` each ended by NUL (or NUL-separated; "": none, the attr
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_add :: proc(c: ^Call, element: Api_Element, attr: string, tokens: string) -> Api_Error`
+Host: `api_host_token_list_add :: proc(c: ^Call, element: Api_Element, attr: string, tokens: string) -> Api_Error`
 
 ### `TokenList_remove`
 
@@ -736,7 +736,7 @@ remove(tokens...): as add.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_remove :: proc(c: ^Call, element: Api_Element, attr: string, tokens: string) -> Api_Error`
+Host: `api_host_token_list_remove :: proc(c: ^Call, element: Api_Element, attr: string, tokens: string) -> Api_Error`
 
 ### `TokenList_toggle`
 
@@ -748,7 +748,7 @@ toggle(token, force): force -1 absent, 0 false, 1 true. Returns whether the toke
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_toggle :: proc(c: ^Call, element: Api_Element, attr: string, token: string, force: i32) -> (bool, Api_Error)`
+Host: `api_host_token_list_toggle :: proc(c: ^Call, element: Api_Element, attr: string, token: string, force: i32) -> (bool, Api_Error)`
 
 ### `TokenList_replace`
 
@@ -760,7 +760,7 @@ replace(token, newToken): whether it was there.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_replace :: proc(c: ^Call, element: Api_Element, attr: string, token: string, new_token: string) -> (bool, Api_Error)`
+Host: `api_host_token_list_replace :: proc(c: ^Call, element: Api_Element, attr: string, token: string, new_token: string) -> (bool, Api_Error)`
 
 ### `TokenList_supports`
 
@@ -772,7 +772,7 @@ supports(token): for rel lists, whether the browser knows the link type. Type fo
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `TokenList_supports :: proc(c: ^Call, element: Api_Element, attr: string, token: string) -> (bool, Api_Error)`
+Host: `api_host_token_list_supports :: proc(c: ^Call, element: Api_Element, attr: string, token: string) -> (bool, Api_Error)`
 
 ### `Dataset_get`
 
@@ -784,7 +784,7 @@ dataset[name]: the data-* attribute of a camel-cased name (Not_Found: absent).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Dataset_get :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
+Host: `api_host_dataset_get :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
 
 ### `Dataset_set`
 
@@ -797,7 +797,7 @@ that does not make a valid attribute name.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Dataset_set :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
+Host: `api_host_dataset_set :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
 
 ### `Dataset_delete`
 
@@ -807,7 +807,7 @@ bool Dataset_delete(Element element, string name)
 
 delete dataset[name]: whether there was one.
 
-Host: `Dataset_delete :: proc(c: ^Call, element: Api_Element, name: string) -> bool`
+Host: `api_host_dataset_delete :: proc(c: ^Call, element: Api_Element, name: string) -> bool`
 
 ### `Dataset_names`
 
@@ -817,7 +817,7 @@ string Dataset_names(Element element)
 
 The camel-cased names of the data-* attributes, each followed by a NUL byte.
 
-Host: `Dataset_names :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_dataset_names :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_namespaceURI`
 
@@ -829,7 +829,7 @@ element.namespaceURI (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_namespaceURI :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error)`
+Host: `api_host_element_namespace_uri :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error)`
 
 ### `Element_prefix`
 
@@ -841,7 +841,7 @@ element.prefix (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_prefix :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error)`
+Host: `api_host_element_prefix :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error)`
 
 ### `Element_localName`
 
@@ -851,7 +851,7 @@ string Element_localName(Element element)
 
 element.localName (SVG names with their case).
 
-Host: `Element_localName :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_local_name :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_qualifiedTagName`
 
@@ -861,7 +861,7 @@ string Element_qualifiedTagName(Element element)
 
 element.tagName: the qualified name, upper case for HTML elements.
 
-Host: `Element_qualifiedTagName :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_qualified_tag_name :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_slot`
 
@@ -871,7 +871,7 @@ string Element_slot(Element element)
 
 element.slot
 
-Host: `Element_slot :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_slot :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_set_slot`
 
@@ -883,7 +883,7 @@ element.slot = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_set_slot :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_set_slot :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `Element_hasAttributes`
 
@@ -893,7 +893,7 @@ bool Element_hasAttributes(Element element)
 
 element.hasAttributes()
 
-Host: `Element_hasAttributes :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_element_has_attributes :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `Element_attributeNames`
 
@@ -903,7 +903,7 @@ string Element_attributeNames(Element element)
 
 The attributes' names in order, each followed by a NUL byte.
 
-Host: `Element_attributeNames :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_attribute_names :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_attributeCount`
 
@@ -913,7 +913,7 @@ u32 Element_attributeCount(Element element)
 
 The number of attributes.
 
-Host: `Element_attributeCount :: proc(c: ^Call, element: Api_Element) -> u32`
+Host: `api_host_element_attribute_count :: proc(c: ^Call, element: Api_Element) -> u32`
 
 ### `Element_attributeNameAt`
 
@@ -925,7 +925,7 @@ The name of the attribute at `index` (Not_Found past the end).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_attributeNameAt :: proc(c: ^Call, element: Api_Element, index: u32) -> (string, Api_Error)`
+Host: `api_host_element_attribute_name_at :: proc(c: ^Call, element: Api_Element, index: u32) -> (string, Api_Error)`
 
 ### `Element_attributeNamespaceAt`
 
@@ -937,7 +937,7 @@ The namespace URI of the attribute at `index` (Not_Found: null, or past the end)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_attributeNamespaceAt :: proc(c: ^Call, element: Api_Element, index: u32) -> (string, Api_Error)`
+Host: `api_host_element_attribute_namespace_at :: proc(c: ^Call, element: Api_Element, index: u32) -> (string, Api_Error)`
 
 ### `Element_attributeIndex`
 
@@ -947,7 +947,7 @@ i32 Element_attributeIndex(Element element, string name)
 
 The index of the attribute element.getAttribute(name) reads, -1 when none.
 
-Host: `Element_attributeIndex :: proc(c: ^Call, element: Api_Element, name: string) -> i32`
+Host: `api_host_element_attribute_index :: proc(c: ^Call, element: Api_Element, name: string) -> i32`
 
 ### `Element_attributeIndexNS`
 
@@ -957,7 +957,7 @@ i32 Element_attributeIndexNS(Element element, optional string namespace, string 
 
 The index of the attribute element.getAttributeNS(namespace, localName) reads, -1 when none.
 
-Host: `Element_attributeIndexNS :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> i32`
+Host: `api_host_element_attribute_index_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> i32`
 
 ### `Element_setAttributeOfAttr`
 
@@ -970,7 +970,7 @@ has them, not validated again.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_setAttributeOfAttr :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), qualified_name: string, value: string) -> Api_Error`
+Host: `api_host_element_set_attribute_of_attr :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), qualified_name: string, value: string) -> Api_Error`
 
 ### `Element_getAttributeNS`
 
@@ -982,7 +982,7 @@ element.getAttributeNS(namespace, localName) (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_getAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> (string, Api_Error)`
+Host: `api_host_element_get_attribute_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> (string, Api_Error)`
 
 ### `Element_setAttributeChecked`
 
@@ -994,7 +994,7 @@ element.setAttribute(name, value): Invalid_Character for a name that is not a va
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_setAttributeChecked :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
+Host: `api_host_element_set_attribute_checked :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error`
 
 ### `Element_setAttributeNS`
 
@@ -1006,7 +1006,7 @@ element.setAttributeNS(namespace, qualifiedName, value): Invalid_Character, Name
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_setAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), qualified_name: string, value: string) -> Api_Error`
+Host: `api_host_element_set_attribute_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), qualified_name: string, value: string) -> Api_Error`
 
 ### `Element_removeAttributeNS`
 
@@ -1016,7 +1016,7 @@ void Element_removeAttributeNS(Element element, optional string namespace, strin
 
 element.removeAttributeNS(namespace, localName)
 
-Host: `Element_removeAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string)`
+Host: `api_host_element_remove_attribute_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string)`
 
 ### `Element_toggleAttributeChecked`
 
@@ -1028,7 +1028,7 @@ element.toggleAttribute(name, force): force -1 absent, 0 false, 1 true. Invalid_
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_toggleAttributeChecked :: proc(c: ^Call, element: Api_Element, name: string, force: i32) -> (bool, Api_Error)`
+Host: `api_host_element_toggle_attribute_checked :: proc(c: ^Call, element: Api_Element, name: string, force: i32) -> (bool, Api_Error)`
 
 ### `Element_hasAttribute`
 
@@ -1038,7 +1038,7 @@ bool Element_hasAttribute(Element element, string name)
 
 element.hasAttribute(name)
 
-Host: `Element_hasAttribute :: proc(c: ^Call, element: Api_Element, name: string) -> bool`
+Host: `api_host_element_has_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> bool`
 
 ### `Element_hasAttributeNS`
 
@@ -1048,7 +1048,7 @@ bool Element_hasAttributeNS(Element element, optional string namespace, string l
 
 element.hasAttributeNS(namespace, localName)
 
-Host: `Element_hasAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> bool`
+Host: `api_host_element_has_attribute_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> bool`
 
 ### `Element_closest`
 
@@ -1060,7 +1060,7 @@ element.closest(selectors): Syntax for an invalid selector list.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_closest :: proc(c: ^Call, element: Api_Element, selectors: string) -> (u64, Api_Error)`
+Host: `api_host_element_closest :: proc(c: ^Call, element: Api_Element, selectors: string) -> (u64, Api_Error)`
 
 ### `Element_matches`
 
@@ -1072,7 +1072,7 @@ element.matches(selectors): Syntax for an invalid selector list.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_matches :: proc(c: ^Call, element: Api_Element, selectors: string) -> (bool, Api_Error)`
+Host: `api_host_element_matches :: proc(c: ^Call, element: Api_Element, selectors: string) -> (bool, Api_Error)`
 
 ### `Element_webkitMatchesSelector`
 
@@ -1084,7 +1084,7 @@ element.webkitMatchesSelector(selectors)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_webkitMatchesSelector :: proc(c: ^Call, element: Api_Element, selectors: string) -> (bool, Api_Error)`
+Host: `api_host_element_webkit_matches_selector :: proc(c: ^Call, element: Api_Element, selectors: string) -> (bool, Api_Error)`
 
 ### `Element_insertAdjacentElement`
 
@@ -1096,7 +1096,7 @@ element.insertAdjacentElement(where, element): Syntax for a bad position, the tr
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_insertAdjacentElement :: proc(c: ^Call, element: Api_Element, position: string, other: Api_Element) -> (u64, Api_Error)`
+Host: `api_host_element_insert_adjacent_element :: proc(c: ^Call, element: Api_Element, position: string, other: Api_Element) -> (u64, Api_Error)`
 
 ### `Element_insertAdjacentText`
 
@@ -1108,7 +1108,7 @@ element.insertAdjacentText(where, data)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_insertAdjacentText :: proc(c: ^Call, element: Api_Element, position: string, data: string) -> Api_Error`
+Host: `api_host_element_insert_adjacent_text :: proc(c: ^Call, element: Api_Element, position: string, data: string) -> Api_Error`
 
 ### `Element_insertAdjacentHTML`
 
@@ -1120,7 +1120,7 @@ element.insertAdjacentHTML(position, text): No_Modification_Allowed beside the d
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_insertAdjacentHTML :: proc(c: ^Call, element: Api_Element, position: string, text: string) -> Api_Error`
+Host: `api_host_element_insert_adjacent_html :: proc(c: ^Call, element: Api_Element, position: string, text: string) -> Api_Error`
 
 ### `Element_innerHTML`
 
@@ -1130,7 +1130,7 @@ string Element_innerHTML(Element element)
 
 element.innerHTML: the HTML fragment serialization of its children (a template's: its contents').
 
-Host: `Element_innerHTML :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_inner_html :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_set_innerHTML`
 
@@ -1142,7 +1142,7 @@ element.innerHTML = markup: parsed as a fragment in the element's context, one m
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_set_innerHTML :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_set_inner_html :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `Element_outerHTML`
 
@@ -1152,7 +1152,7 @@ string Element_outerHTML(Element element)
 
 element.outerHTML
 
-Host: `Element_outerHTML :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_outer_html :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `Element_set_outerHTML`
 
@@ -1164,7 +1164,7 @@ element.outerHTML = markup: No_Modification_Allowed when the parent is the docum
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_set_outerHTML :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_set_outer_html :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `Element_shadowRoot`
 
@@ -1174,7 +1174,7 @@ Node Element_shadowRoot(Element element)
 
 element.shadowRoot: null (no shadow trees).
 
-Host: `Element_shadowRoot :: proc(c: ^Call, element: Api_Element) -> u64`
+Host: `api_host_element_shadow_root :: proc(c: ^Call, element: Api_Element) -> u64`
 
 ### `HTMLElement_hiddenState`
 
@@ -1184,7 +1184,7 @@ i32 HTMLElement_hiddenState(Element element)
 
 The `hidden` content attribute as HTMLElement.hidden reads it: 0 absent, 1 present, 2 "until-found".
 
-Host: `HTMLElement_hiddenState :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_element_hidden_state :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `HTMLElement_dir`
 
@@ -1194,7 +1194,7 @@ string HTMLElement_dir(Element element)
 
 htmlElement.dir: "ltr", "rtl", "auto" or "".
 
-Host: `HTMLElement_dir :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_element_dir :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLElement_set_dir`
 
@@ -1206,7 +1206,7 @@ htmlElement.dir = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_dir :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_element_set_dir :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLElement_translate`
 
@@ -1216,7 +1216,7 @@ bool HTMLElement_translate(Element element)
 
 htmlElement.translate
 
-Host: `HTMLElement_translate :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_html_element_translate :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `HTMLElement_set_translate`
 
@@ -1228,7 +1228,7 @@ htmlElement.translate = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_translate :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
+Host: `api_host_html_element_set_translate :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
 
 ### `HTMLElement_draggable`
 
@@ -1238,7 +1238,7 @@ bool HTMLElement_draggable(Element element)
 
 htmlElement.draggable
 
-Host: `HTMLElement_draggable :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_html_element_draggable :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `HTMLElement_set_draggable`
 
@@ -1250,7 +1250,7 @@ htmlElement.draggable = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_draggable :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
+Host: `api_host_html_element_set_draggable :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
 
 ### `HTMLElement_spellcheck`
 
@@ -1260,7 +1260,7 @@ bool HTMLElement_spellcheck(Element element)
 
 htmlElement.spellcheck
 
-Host: `HTMLElement_spellcheck :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_html_element_spellcheck :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `HTMLElement_set_spellcheck`
 
@@ -1272,7 +1272,7 @@ htmlElement.spellcheck = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_spellcheck :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
+Host: `api_host_html_element_set_spellcheck :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error`
 
 ### `HTMLElement_innerText`
 
@@ -1283,7 +1283,7 @@ string HTMLElement_innerText(Element element)
 htmlElement.innerText: the rendered text (from the layout's text when the element is rendered, else
 textContent).
 
-Host: `HTMLElement_innerText :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_element_inner_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLElement_set_innerText`
 
@@ -1295,7 +1295,7 @@ htmlElement.innerText = value: text nodes and <br> for line feeds.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_innerText :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_element_set_inner_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLElement_outerText`
 
@@ -1305,7 +1305,7 @@ string HTMLElement_outerText(Element element)
 
 htmlElement.outerText
 
-Host: `HTMLElement_outerText :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_element_outer_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLElement_set_outerText`
 
@@ -1317,7 +1317,7 @@ htmlElement.outerText = value: No_Modification_Allowed without a parent.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLElement_set_outerText :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_element_set_outer_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLElement_accessKeyLabel`
 
@@ -1327,7 +1327,7 @@ string HTMLElement_accessKeyLabel(Element element)
 
 htmlElement.accessKeyLabel ("": no access keys)
 
-Host: `HTMLElement_accessKeyLabel :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_element_access_key_label :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLOrSVGOrMathMLElement_tabIndex`
 
@@ -1337,7 +1337,7 @@ i32 HTMLOrSVGOrMathMLElement_tabIndex(Element element)
 
 element.tabIndex: the attribute, else 0 for focusable elements and -1 for the others.
 
-Host: `HTMLOrSVGOrMathMLElement_tabIndex :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_or_svg_or_math_ml_element_tab_index :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `HTMLOrSVGOrMathMLElement_set_tabIndex`
 
@@ -1349,7 +1349,7 @@ element.tabIndex = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLOrSVGOrMathMLElement_set_tabIndex :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
+Host: `api_host_html_or_svg_or_math_ml_element_set_tab_index :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
 
 ### `HTMLOrSVGOrMathMLElement_nonce`
 
@@ -1359,7 +1359,7 @@ string HTMLOrSVGOrMathMLElement_nonce(Element element)
 
 element.nonce
 
-Host: `HTMLOrSVGOrMathMLElement_nonce :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_or_svg_or_math_ml_element_nonce :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLOrSVGOrMathMLElement_set_nonce`
 
@@ -1371,7 +1371,7 @@ element.nonce = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLOrSVGOrMathMLElement_set_nonce :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_or_svg_or_math_ml_element_set_nonce :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `ElementContentEditable_contentEditable`
 
@@ -1381,7 +1381,7 @@ string ElementContentEditable_contentEditable(Element element)
 
 element.contentEditable: "true", "false", "plaintext-only" or "inherit".
 
-Host: `ElementContentEditable_contentEditable :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_element_content_editable_content_editable :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `ElementContentEditable_set_contentEditable`
 
@@ -1393,7 +1393,7 @@ element.contentEditable = value: Syntax for anything else.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ElementContentEditable_set_contentEditable :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_element_content_editable_set_content_editable :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `ElementContentEditable_isContentEditable`
 
@@ -1403,7 +1403,7 @@ bool ElementContentEditable_isContentEditable(Element element)
 
 element.isContentEditable
 
-Host: `ElementContentEditable_isContentEditable :: proc(c: ^Call, element: Api_Element) -> bool`
+Host: `api_host_element_content_editable_is_content_editable :: proc(c: ^Call, element: Api_Element) -> bool`
 
 ### `HTMLHyperlinkElementUtils_href`
 
@@ -1413,7 +1413,7 @@ string HTMLHyperlinkElementUtils_href(Element element)
 
 a.href / area.href: the URL resolved, or the attribute as is when it does not parse.
 
-Host: `HTMLHyperlinkElementUtils_href :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_hyperlink_element_utils_href :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLHyperlinkElementUtils_set_href`
 
@@ -1425,7 +1425,7 @@ a.href = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLHyperlinkElementUtils_set_href :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_hyperlink_element_utils_set_href :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_origin`
 
@@ -1435,7 +1435,7 @@ string HyperlinkElementUtils_origin(Element element)
 
 a.origin
 
-Host: `HyperlinkElementUtils_origin :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_origin :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_protocol`
 
@@ -1445,7 +1445,7 @@ string HyperlinkElementUtils_protocol(Element element)
 
 a.protocol and the other components (URL Standard setters; nothing for a URL that does not parse)
 
-Host: `HyperlinkElementUtils_protocol :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_protocol :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_protocol`
 
@@ -1455,7 +1455,7 @@ void HyperlinkElementUtils_set_protocol(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_protocol :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_protocol :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_username`
 
@@ -1463,7 +1463,7 @@ Host: `HyperlinkElementUtils_set_protocol :: proc(c: ^Call, element: Api_Element
 string HyperlinkElementUtils_username(Element element)
 ```
 
-Host: `HyperlinkElementUtils_username :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_username :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_username`
 
@@ -1473,7 +1473,7 @@ void HyperlinkElementUtils_set_username(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_username :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_username :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_password`
 
@@ -1481,7 +1481,7 @@ Host: `HyperlinkElementUtils_set_username :: proc(c: ^Call, element: Api_Element
 string HyperlinkElementUtils_password(Element element)
 ```
 
-Host: `HyperlinkElementUtils_password :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_password :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_password`
 
@@ -1491,7 +1491,7 @@ void HyperlinkElementUtils_set_password(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_password :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_password :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_host`
 
@@ -1499,7 +1499,7 @@ Host: `HyperlinkElementUtils_set_password :: proc(c: ^Call, element: Api_Element
 string HyperlinkElementUtils_host(Element element)
 ```
 
-Host: `HyperlinkElementUtils_host :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_host :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_host`
 
@@ -1509,7 +1509,7 @@ void HyperlinkElementUtils_set_host(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_host :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_host :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_hostname`
 
@@ -1517,7 +1517,7 @@ Host: `HyperlinkElementUtils_set_host :: proc(c: ^Call, element: Api_Element, va
 string HyperlinkElementUtils_hostname(Element element)
 ```
 
-Host: `HyperlinkElementUtils_hostname :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_hostname :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_hostname`
 
@@ -1527,7 +1527,7 @@ void HyperlinkElementUtils_set_hostname(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_hostname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_hostname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_port`
 
@@ -1535,7 +1535,7 @@ Host: `HyperlinkElementUtils_set_hostname :: proc(c: ^Call, element: Api_Element
 string HyperlinkElementUtils_port(Element element)
 ```
 
-Host: `HyperlinkElementUtils_port :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_port :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_port`
 
@@ -1545,7 +1545,7 @@ void HyperlinkElementUtils_set_port(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_port :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_port :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_pathname`
 
@@ -1553,7 +1553,7 @@ Host: `HyperlinkElementUtils_set_port :: proc(c: ^Call, element: Api_Element, va
 string HyperlinkElementUtils_pathname(Element element)
 ```
 
-Host: `HyperlinkElementUtils_pathname :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_pathname :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_pathname`
 
@@ -1563,7 +1563,7 @@ void HyperlinkElementUtils_set_pathname(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_pathname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_pathname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_search`
 
@@ -1571,7 +1571,7 @@ Host: `HyperlinkElementUtils_set_pathname :: proc(c: ^Call, element: Api_Element
 string HyperlinkElementUtils_search(Element element)
 ```
 
-Host: `HyperlinkElementUtils_search :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_search :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_search`
 
@@ -1581,7 +1581,7 @@ void HyperlinkElementUtils_set_search(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_search :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_search :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HyperlinkElementUtils_hash`
 
@@ -1589,7 +1589,7 @@ Host: `HyperlinkElementUtils_set_search :: proc(c: ^Call, element: Api_Element, 
 string HyperlinkElementUtils_hash(Element element)
 ```
 
-Host: `HyperlinkElementUtils_hash :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_hyperlink_element_utils_hash :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HyperlinkElementUtils_set_hash`
 
@@ -1599,7 +1599,7 @@ void HyperlinkElementUtils_set_hash(Element element, string value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HyperlinkElementUtils_set_hash :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_hyperlink_element_utils_set_hash :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLAnchorElement_text`
 
@@ -1609,7 +1609,7 @@ string HTMLAnchorElement_text(Element element)
 
 a.text: its textContent.
 
-Host: `HTMLAnchorElement_text :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_anchor_element_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLAnchorElement_set_text`
 
@@ -1621,7 +1621,7 @@ a.text = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLAnchorElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_anchor_element_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLTemplateElement_content`
 
@@ -1631,7 +1631,7 @@ Node HTMLTemplateElement_content(Element element)
 
 template.content
 
-Host: `HTMLTemplateElement_content :: proc(c: ^Call, element: Api_Element) -> u64`
+Host: `api_host_html_template_element_content :: proc(c: ^Call, element: Api_Element) -> u64`
 
 ### `HTMLInputElement_set_type`
 
@@ -1643,7 +1643,7 @@ input.type = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLInputElement_set_type :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_input_element_set_type :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLInputElement_set_maxLength`
 
@@ -1655,7 +1655,7 @@ input.maxLength = value: Index_Size for a negative value.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLInputElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
+Host: `api_host_html_input_element_set_max_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
 
 ### `HTMLInputElement_set_minLength`
 
@@ -1667,7 +1667,7 @@ input.minLength = value: Index_Size for a negative value.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLInputElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
+Host: `api_host_html_input_element_set_min_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
 
 ### `HTMLTextAreaElement_set_maxLength`
 
@@ -1679,7 +1679,7 @@ textarea.maxLength = value: Index_Size for a negative value.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTextAreaElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
+Host: `api_host_html_text_area_element_set_max_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
 
 ### `HTMLTextAreaElement_set_minLength`
 
@@ -1691,7 +1691,7 @@ textarea.minLength = value: Index_Size for a negative value.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTextAreaElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
+Host: `api_host_html_text_area_element_set_min_length :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error`
 
 ### `HTMLOptionElement_set_text`
 
@@ -1703,7 +1703,7 @@ option.text = value: its children replaced by one Text node.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLOptionElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_option_element_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLTableElement_caption`
 
@@ -1713,7 +1713,7 @@ Element HTMLTableElement_caption(Element table)
 
 table.caption: its first caption child.
 
-Host: `HTMLTableElement_caption :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_caption :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_set_caption`
 
@@ -1725,7 +1725,7 @@ table.caption = value: the first caption child removed, the value (if any) inser
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableElement_set_caption :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
+Host: `api_host_html_table_element_set_caption :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
 
 ### `HTMLTableElement_createCaption`
 
@@ -1735,7 +1735,7 @@ Element HTMLTableElement_createCaption(Element table)
 
 table.createCaption(): the first caption child, or a new one inserted first.
 
-Host: `HTMLTableElement_createCaption :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_create_caption :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_deleteCaption`
 
@@ -1745,7 +1745,7 @@ void HTMLTableElement_deleteCaption(Element table)
 
 table.deleteCaption()
 
-Host: `HTMLTableElement_deleteCaption :: proc(c: ^Call, table: Api_Element)`
+Host: `api_host_html_table_element_delete_caption :: proc(c: ^Call, table: Api_Element)`
 
 ### `HTMLTableElement_tHead`
 
@@ -1755,7 +1755,7 @@ Element HTMLTableElement_tHead(Element table)
 
 table.tHead: its first thead child.
 
-Host: `HTMLTableElement_tHead :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_t_head :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_set_tHead`
 
@@ -1767,7 +1767,7 @@ table.tHead = value: Hierarchy for an element that is not a thead.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableElement_set_tHead :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
+Host: `api_host_html_table_element_set_t_head :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
 
 ### `HTMLTableElement_createTHead`
 
@@ -1777,7 +1777,7 @@ Element HTMLTableElement_createTHead(Element table)
 
 table.createTHead(): inserted before the first child that is neither a caption nor a colgroup.
 
-Host: `HTMLTableElement_createTHead :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_create_t_head :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_deleteTHead`
 
@@ -1787,7 +1787,7 @@ void HTMLTableElement_deleteTHead(Element table)
 
 table.deleteTHead()
 
-Host: `HTMLTableElement_deleteTHead :: proc(c: ^Call, table: Api_Element)`
+Host: `api_host_html_table_element_delete_t_head :: proc(c: ^Call, table: Api_Element)`
 
 ### `HTMLTableElement_tFoot`
 
@@ -1797,7 +1797,7 @@ Element HTMLTableElement_tFoot(Element table)
 
 table.tFoot: its first tfoot child.
 
-Host: `HTMLTableElement_tFoot :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_t_foot :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_set_tFoot`
 
@@ -1809,7 +1809,7 @@ table.tFoot = value: Hierarchy for an element that is not a tfoot.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableElement_set_tFoot :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
+Host: `api_host_html_table_element_set_t_foot :: proc(c: ^Call, table: Api_Element, value: Api_Element) -> Api_Error`
 
 ### `HTMLTableElement_createTFoot`
 
@@ -1819,7 +1819,7 @@ Element HTMLTableElement_createTFoot(Element table)
 
 table.createTFoot(): appended.
 
-Host: `HTMLTableElement_createTFoot :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_create_t_foot :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_deleteTFoot`
 
@@ -1829,7 +1829,7 @@ void HTMLTableElement_deleteTFoot(Element table)
 
 table.deleteTFoot()
 
-Host: `HTMLTableElement_deleteTFoot :: proc(c: ^Call, table: Api_Element)`
+Host: `api_host_html_table_element_delete_t_foot :: proc(c: ^Call, table: Api_Element)`
 
 ### `HTMLTableElement_createTBody`
 
@@ -1839,7 +1839,7 @@ Element HTMLTableElement_createTBody(Element table)
 
 table.createTBody(): after the last tbody child.
 
-Host: `HTMLTableElement_createTBody :: proc(c: ^Call, table: Api_Element) -> u64`
+Host: `api_host_html_table_element_create_t_body :: proc(c: ^Call, table: Api_Element) -> u64`
 
 ### `HTMLTableElement_insertRow`
 
@@ -1851,7 +1851,7 @@ table.insertRow(index): Index_Size outside -1 ..= rows.length.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableElement_insertRow :: proc(c: ^Call, table: Api_Element, index: i32) -> (u64, Api_Error)`
+Host: `api_host_html_table_element_insert_row :: proc(c: ^Call, table: Api_Element, index: i32) -> (u64, Api_Error)`
 
 ### `HTMLTableElement_deleteRow`
 
@@ -1863,7 +1863,7 @@ table.deleteRow(index): Index_Size outside -1 ..< rows.length.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableElement_deleteRow :: proc(c: ^Call, table: Api_Element, index: i32) -> Api_Error`
+Host: `api_host_html_table_element_delete_row :: proc(c: ^Call, table: Api_Element, index: i32) -> Api_Error`
 
 ### `HTMLTableSectionElement_insertRow`
 
@@ -1875,7 +1875,7 @@ section.insertRow(index)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableSectionElement_insertRow :: proc(c: ^Call, section: Api_Element, index: i32) -> (u64, Api_Error)`
+Host: `api_host_html_table_section_element_insert_row :: proc(c: ^Call, section: Api_Element, index: i32) -> (u64, Api_Error)`
 
 ### `HTMLTableSectionElement_deleteRow`
 
@@ -1887,7 +1887,7 @@ section.deleteRow(index)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableSectionElement_deleteRow :: proc(c: ^Call, section: Api_Element, index: i32) -> Api_Error`
+Host: `api_host_html_table_section_element_delete_row :: proc(c: ^Call, section: Api_Element, index: i32) -> Api_Error`
 
 ### `HTMLTableRowElement_insertCell`
 
@@ -1899,7 +1899,7 @@ row.insertCell(index): a new td.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableRowElement_insertCell :: proc(c: ^Call, row: Api_Element, index: i32) -> (u64, Api_Error)`
+Host: `api_host_html_table_row_element_insert_cell :: proc(c: ^Call, row: Api_Element, index: i32) -> (u64, Api_Error)`
 
 ### `HTMLTableRowElement_deleteCell`
 
@@ -1911,7 +1911,7 @@ row.deleteCell(index)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTableRowElement_deleteCell :: proc(c: ^Call, row: Api_Element, index: i32) -> Api_Error`
+Host: `api_host_html_table_row_element_delete_cell :: proc(c: ^Call, row: Api_Element, index: i32) -> Api_Error`
 
 ### `HTMLTableRowElement_rowIndex`
 
@@ -1921,7 +1921,7 @@ i32 HTMLTableRowElement_rowIndex(Element row)
 
 row.rowIndex (-1 outside a table)
 
-Host: `HTMLTableRowElement_rowIndex :: proc(c: ^Call, row: Api_Element) -> i32`
+Host: `api_host_html_table_row_element_row_index :: proc(c: ^Call, row: Api_Element) -> i32`
 
 ### `HTMLTableRowElement_sectionRowIndex`
 
@@ -1931,7 +1931,7 @@ i32 HTMLTableRowElement_sectionRowIndex(Element row)
 
 row.sectionRowIndex
 
-Host: `HTMLTableRowElement_sectionRowIndex :: proc(c: ^Call, row: Api_Element) -> i32`
+Host: `api_host_html_table_row_element_section_row_index :: proc(c: ^Call, row: Api_Element) -> i32`
 
 ### `HTMLTableCellElement_cellIndex`
 
@@ -1941,7 +1941,7 @@ i32 HTMLTableCellElement_cellIndex(Element cell)
 
 cell.cellIndex
 
-Host: `HTMLTableCellElement_cellIndex :: proc(c: ^Call, cell: Api_Element) -> i32`
+Host: `api_host_html_table_cell_element_cell_index :: proc(c: ^Call, cell: Api_Element) -> i32`
 
 ### `HTMLTitleElement_text`
 
@@ -1951,7 +1951,7 @@ string HTMLTitleElement_text(Element element)
 
 title.text: its child text content.
 
-Host: `HTMLTitleElement_text :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_title_element_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLTitleElement_set_text`
 
@@ -1963,7 +1963,7 @@ title.text = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLTitleElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_title_element_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLScriptElement_text`
 
@@ -1973,7 +1973,7 @@ string HTMLScriptElement_text(Element element)
 
 script.text: its child text content.
 
-Host: `HTMLScriptElement_text :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_html_script_element_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `HTMLScriptElement_set_text`
 
@@ -1985,7 +1985,7 @@ script.text = value
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLScriptElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
+Host: `api_host_html_script_element_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error`
 
 ### `HTMLInputElement_list`
 
@@ -1995,7 +1995,7 @@ Element HTMLInputElement_list(Element input)
 
 input.list: the datalist of the id its `list` attribute gives.
 
-Host: `HTMLInputElement_list :: proc(c: ^Call, input: Api_Element) -> u64`
+Host: `api_host_html_input_element_list :: proc(c: ^Call, input: Api_Element) -> u64`
 
 ### `HTMLDialogElement_closedBy`
 
@@ -2006,7 +2006,7 @@ string HTMLDialogElement_closedBy(Element dialog)
 dialog.closedBy: the closedby attribute's state ("any", "closerequest", "none"); without a valid one, "closerequest"
 for a modal dialog, else "none".
 
-Host: `HTMLDialogElement_closedBy :: proc(c: ^Call, dialog: Api_Element) -> string`
+Host: `api_host_html_dialog_element_closed_by :: proc(c: ^Call, dialog: Api_Element) -> string`
 
 ### `HTMLDialogElement_set_closedBy`
 
@@ -2016,7 +2016,7 @@ void HTMLDialogElement_set_closedBy(Element dialog, string value)
 
 dialog.closedBy = value: sets the closedby attribute.
 
-Host: `HTMLDialogElement_set_closedBy :: proc(c: ^Call, dialog: Api_Element, value: string)`
+Host: `api_host_html_dialog_element_set_closed_by :: proc(c: ^Call, dialog: Api_Element, value: string)`
 
 ### `HTMLDialogElement_show`
 
@@ -2028,7 +2028,7 @@ dialog.show(): Invalid_State when it is open as a modal dialog.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLDialogElement_show :: proc(c: ^Call, dialog: Api_Element) -> Api_Error`
+Host: `api_host_html_dialog_element_show :: proc(c: ^Call, dialog: Api_Element) -> Api_Error`
 
 ### `HTMLDialogElement_showModal`
 
@@ -2040,7 +2040,7 @@ dialog.showModal(): Invalid_State when it is open without being modal, not conne
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLDialogElement_showModal :: proc(c: ^Call, dialog: Api_Element) -> Api_Error`
+Host: `api_host_html_dialog_element_show_modal :: proc(c: ^Call, dialog: Api_Element) -> Api_Error`
 
 ### `HTMLDialogElement_close`
 
@@ -2050,7 +2050,7 @@ void HTMLDialogElement_close(Element dialog, optional string result)
 
 dialog.close(result)
 
-Host: `HTMLDialogElement_close :: proc(c: ^Call, dialog: Api_Element, result: Maybe(string))`
+Host: `api_host_html_dialog_element_close :: proc(c: ^Call, dialog: Api_Element, result: Maybe(string))`
 
 ### `HTMLDialogElement_requestClose`
 
@@ -2060,7 +2060,7 @@ void HTMLDialogElement_requestClose(Element dialog, optional string result)
 
 dialog.requestClose(result): "cancel" fired first.
 
-Host: `HTMLDialogElement_requestClose :: proc(c: ^Call, dialog: Api_Element, result: Maybe(string))`
+Host: `api_host_html_dialog_element_request_close :: proc(c: ^Call, dialog: Api_Element, result: Maybe(string))`
 
 ### `Element_boundingRect`
 
@@ -2070,7 +2070,7 @@ DomRect Element_boundingRect(Element element)
 
 element.getBoundingClientRect(): the border box as drawn (transforms applied), in viewport coordinates.
 
-Host: `Element_boundingRect :: proc(c: ^Call, element: Api_Element) -> Api_DomRect`
+Host: `api_host_element_bounding_rect :: proc(c: ^Call, element: Api_Element) -> Api_DomRect`
 
 ### `Element_clientRectsPacked`
 
@@ -2080,7 +2080,7 @@ bytes Element_clientRectsPacked(Element element)
 
 element.getClientRects(): per box fragment, 32 bytes each (x, y, width, height as f64).
 
-Host: `Element_clientRectsPacked :: proc(c: ^Call, element: Api_Element) -> []u8`
+Host: `api_host_element_client_rects_packed :: proc(c: ^Call, element: Api_Element) -> []u8`
 
 ### `Element_clientTop`
 
@@ -2090,7 +2090,7 @@ i32 Element_clientTop(Element element)
 
 element.clientTop, clientLeft, clientWidth, clientHeight (the viewport's size for the root element).
 
-Host: `Element_clientTop :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_client_top :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_clientLeft`
 
@@ -2098,7 +2098,7 @@ Host: `Element_clientTop :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 Element_clientLeft(Element element)
 ```
 
-Host: `Element_clientLeft :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_client_left :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_clientWidth`
 
@@ -2106,7 +2106,7 @@ Host: `Element_clientLeft :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 Element_clientWidth(Element element)
 ```
 
-Host: `Element_clientWidth :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_client_width :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_clientHeight`
 
@@ -2114,7 +2114,7 @@ Host: `Element_clientWidth :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 Element_clientHeight(Element element)
 ```
 
-Host: `Element_clientHeight :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_client_height :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_scrollTop`
 
@@ -2124,7 +2124,7 @@ f64 Element_scrollTop(Element element)
 
 element.scrollTop / scrollLeft (the document's scroll offsets for the scrolling element).
 
-Host: `Element_scrollTop :: proc(c: ^Call, element: Api_Element) -> f64`
+Host: `api_host_element_scroll_top :: proc(c: ^Call, element: Api_Element) -> f64`
 
 ### `Element_set_scrollTop`
 
@@ -2132,7 +2132,7 @@ Host: `Element_scrollTop :: proc(c: ^Call, element: Api_Element) -> f64`
 void Element_set_scrollTop(Element element, f64 value)
 ```
 
-Host: `Element_set_scrollTop :: proc(c: ^Call, element: Api_Element, value: f64)`
+Host: `api_host_element_set_scroll_top :: proc(c: ^Call, element: Api_Element, value: f64)`
 
 ### `Element_scrollLeft`
 
@@ -2140,7 +2140,7 @@ Host: `Element_set_scrollTop :: proc(c: ^Call, element: Api_Element, value: f64)
 f64 Element_scrollLeft(Element element)
 ```
 
-Host: `Element_scrollLeft :: proc(c: ^Call, element: Api_Element) -> f64`
+Host: `api_host_element_scroll_left :: proc(c: ^Call, element: Api_Element) -> f64`
 
 ### `Element_set_scrollLeft`
 
@@ -2148,7 +2148,7 @@ Host: `Element_scrollLeft :: proc(c: ^Call, element: Api_Element) -> f64`
 void Element_set_scrollLeft(Element element, f64 value)
 ```
 
-Host: `Element_set_scrollLeft :: proc(c: ^Call, element: Api_Element, value: f64)`
+Host: `api_host_element_set_scroll_left :: proc(c: ^Call, element: Api_Element, value: f64)`
 
 ### `Element_scrollWidth`
 
@@ -2158,7 +2158,7 @@ i32 Element_scrollWidth(Element element)
 
 element.scrollWidth / scrollHeight
 
-Host: `Element_scrollWidth :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_scroll_width :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_scrollHeight`
 
@@ -2166,7 +2166,7 @@ Host: `Element_scrollWidth :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 Element_scrollHeight(Element element)
 ```
 
-Host: `Element_scrollHeight :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_element_scroll_height :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Element_scrollToXY`
 
@@ -2176,7 +2176,7 @@ void Element_scrollToXY(Element element, f64 x, f64 y, bool relative)
 
 element.scrollTo(x, y) / scrollBy (relative): NaN keeps that axis.
 
-Host: `Element_scrollToXY :: proc(c: ^Call, element: Api_Element, x: f64, y: f64, relative: bool)`
+Host: `api_host_element_scroll_to_xy :: proc(c: ^Call, element: Api_Element, x: f64, y: f64, relative: bool)`
 
 ### `Element_scrollIntoViewAt`
 
@@ -2186,7 +2186,7 @@ void Element_scrollIntoViewAt(Element element, i32 block, i32 inline_pos)
 
 element.scrollIntoView(options): block and inline 0 start, 1 center, 2 end, 3 nearest.
 
-Host: `Element_scrollIntoViewAt :: proc(c: ^Call, element: Api_Element, block: i32, inline_pos: i32)`
+Host: `api_host_element_scroll_into_view_at :: proc(c: ^Call, element: Api_Element, block: i32, inline_pos: i32)`
 
 ### `HTMLElement_offsetParent`
 
@@ -2196,7 +2196,7 @@ Element HTMLElement_offsetParent(Element element)
 
 htmlElement.offsetParent, offsetTop, offsetLeft, offsetWidth, offsetHeight
 
-Host: `HTMLElement_offsetParent :: proc(c: ^Call, element: Api_Element) -> u64`
+Host: `api_host_html_element_offset_parent :: proc(c: ^Call, element: Api_Element) -> u64`
 
 ### `HTMLElement_offsetTop`
 
@@ -2204,7 +2204,7 @@ Host: `HTMLElement_offsetParent :: proc(c: ^Call, element: Api_Element) -> u64`
 i32 HTMLElement_offsetTop(Element element)
 ```
 
-Host: `HTMLElement_offsetTop :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_element_offset_top :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `HTMLElement_offsetLeft`
 
@@ -2212,7 +2212,7 @@ Host: `HTMLElement_offsetTop :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 HTMLElement_offsetLeft(Element element)
 ```
 
-Host: `HTMLElement_offsetLeft :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_element_offset_left :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `HTMLElement_offsetWidth`
 
@@ -2220,7 +2220,7 @@ Host: `HTMLElement_offsetLeft :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 HTMLElement_offsetWidth(Element element)
 ```
 
-Host: `HTMLElement_offsetWidth :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_element_offset_width :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `HTMLElement_offsetHeight`
 
@@ -2228,7 +2228,7 @@ Host: `HTMLElement_offsetWidth :: proc(c: ^Call, element: Api_Element) -> i32`
 i32 HTMLElement_offsetHeight(Element element)
 ```
 
-Host: `HTMLElement_offsetHeight :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_html_element_offset_height :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Document_elementFromPoint`
 
@@ -2238,7 +2238,7 @@ Element Document_elementFromPoint(f64 x, f64 y)
 
 document.elementFromPoint(x, y) (viewport coordinates)
 
-Host: `Document_elementFromPoint :: proc(c: ^Call, x: f64, y: f64) -> u64`
+Host: `api_host_document_element_from_point :: proc(c: ^Call, x: f64, y: f64) -> u64`
 
 ### `Window_innerWidth`
 
@@ -2248,7 +2248,7 @@ i32 Window_innerWidth()
 
 window.innerWidth / innerHeight
 
-Host: `Window_innerWidth :: proc(c: ^Call) -> i32`
+Host: `api_host_window_inner_width :: proc(c: ^Call) -> i32`
 
 ### `Window_innerHeight`
 
@@ -2256,7 +2256,7 @@ Host: `Window_innerWidth :: proc(c: ^Call) -> i32`
 i32 Window_innerHeight()
 ```
 
-Host: `Window_innerHeight :: proc(c: ^Call) -> i32`
+Host: `api_host_window_inner_height :: proc(c: ^Call) -> i32`
 
 ### `Window_outerWidth`
 
@@ -2266,7 +2266,7 @@ i32 Window_outerWidth()
 
 window.outerWidth / outerHeight (the viewport's: the shell's window is not the page's business)
 
-Host: `Window_outerWidth :: proc(c: ^Call) -> i32`
+Host: `api_host_window_outer_width :: proc(c: ^Call) -> i32`
 
 ### `Window_outerHeight`
 
@@ -2274,7 +2274,7 @@ Host: `Window_outerWidth :: proc(c: ^Call) -> i32`
 i32 Window_outerHeight()
 ```
 
-Host: `Window_outerHeight :: proc(c: ^Call) -> i32`
+Host: `api_host_window_outer_height :: proc(c: ^Call) -> i32`
 
 ### `Window_scrollX`
 
@@ -2284,7 +2284,7 @@ f64 Window_scrollX()
 
 window.scrollX / scrollY and their aliases
 
-Host: `Window_scrollX :: proc(c: ^Call) -> f64`
+Host: `api_host_window_scroll_x :: proc(c: ^Call) -> f64`
 
 ### `Window_scrollY`
 
@@ -2292,7 +2292,7 @@ Host: `Window_scrollX :: proc(c: ^Call) -> f64`
 f64 Window_scrollY()
 ```
 
-Host: `Window_scrollY :: proc(c: ^Call) -> f64`
+Host: `api_host_window_scroll_y :: proc(c: ^Call) -> f64`
 
 ### `Window_pageXOffset`
 
@@ -2300,7 +2300,7 @@ Host: `Window_scrollY :: proc(c: ^Call) -> f64`
 f64 Window_pageXOffset()
 ```
 
-Host: `Window_pageXOffset :: proc(c: ^Call) -> f64`
+Host: `api_host_window_page_x_offset :: proc(c: ^Call) -> f64`
 
 ### `Window_pageYOffset`
 
@@ -2308,7 +2308,7 @@ Host: `Window_pageXOffset :: proc(c: ^Call) -> f64`
 f64 Window_pageYOffset()
 ```
 
-Host: `Window_pageYOffset :: proc(c: ^Call) -> f64`
+Host: `api_host_window_page_y_offset :: proc(c: ^Call) -> f64`
 
 ### `Window_devicePixelRatio`
 
@@ -2318,7 +2318,7 @@ f64 Window_devicePixelRatio()
 
 window.devicePixelRatio
 
-Host: `Window_devicePixelRatio :: proc(c: ^Call) -> f64`
+Host: `api_host_window_device_pixel_ratio :: proc(c: ^Call) -> f64`
 
 ### `Window_screenX`
 
@@ -2328,7 +2328,7 @@ i32 Window_screenX()
 
 window.screenX / screenY / screenLeft / screenTop (0: the page does not learn where the window is)
 
-Host: `Window_screenX :: proc(c: ^Call) -> i32`
+Host: `api_host_window_screen_x :: proc(c: ^Call) -> i32`
 
 ### `Window_screenY`
 
@@ -2336,7 +2336,7 @@ Host: `Window_screenX :: proc(c: ^Call) -> i32`
 i32 Window_screenY()
 ```
 
-Host: `Window_screenY :: proc(c: ^Call) -> i32`
+Host: `api_host_window_screen_y :: proc(c: ^Call) -> i32`
 
 ### `Window_screenLeft`
 
@@ -2344,7 +2344,7 @@ Host: `Window_screenY :: proc(c: ^Call) -> i32`
 i32 Window_screenLeft()
 ```
 
-Host: `Window_screenLeft :: proc(c: ^Call) -> i32`
+Host: `api_host_window_screen_left :: proc(c: ^Call) -> i32`
 
 ### `Window_screenTop`
 
@@ -2352,7 +2352,7 @@ Host: `Window_screenLeft :: proc(c: ^Call) -> i32`
 i32 Window_screenTop()
 ```
 
-Host: `Window_screenTop :: proc(c: ^Call) -> i32`
+Host: `api_host_window_screen_top :: proc(c: ^Call) -> i32`
 
 ### `Window_scrollToXY`
 
@@ -2362,7 +2362,7 @@ void Window_scrollToXY(f64 x, f64 y, bool relative, bool smooth)
 
 window.scrollTo(x, y) / scrollBy (relative): NaN keeps that axis; `smooth` asks for a smooth scroll.
 
-Host: `Window_scrollToXY :: proc(c: ^Call, x: f64, y: f64, relative: bool, smooth: bool)`
+Host: `api_host_window_scroll_to_xy :: proc(c: ^Call, x: f64, y: f64, relative: bool, smooth: bool)`
 
 ### `Range_boundingRect`
 
@@ -2372,7 +2372,7 @@ DomRect Range_boundingRect(Node start, u32 start_offset, Node end, u32 end_offse
 
 The bounding box of a range's contents (Range.getBoundingClientRect), as Element_boundingRect.
 
-Host: `Range_boundingRect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> Api_DomRect`
+Host: `api_host_range_bounding_rect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> Api_DomRect`
 
 ### `Range_clientRectsPacked`
 
@@ -2382,7 +2382,7 @@ bytes Range_clientRectsPacked(Node start, u32 start_offset, Node end, u32 end_of
 
 Range.getClientRects(), packed as Element_clientRectsPacked.
 
-Host: `Range_clientRectsPacked :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> []u8`
+Host: `api_host_range_client_rects_packed :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> []u8`
 
 ### `MutationObserver_create`
 
@@ -2392,7 +2392,7 @@ Object MutationObserver_create(MicrotaskCallback notify, i32 user)
 
 new MutationObserver: `notify(user)` runs as a microtask when records are queued.
 
-Host: `MutationObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
+Host: `api_host_mutation_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
 
 ### `MutationObserver_observe`
 
@@ -2406,7 +2406,7 @@ Type when no kind of mutation is asked for (as DOM says, after the implied ones)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MutationObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Node, options: u32, filter: string) -> Api_Error`
+Host: `api_host_mutation_observer_observe :: proc(c: ^Call, observer: u64, target: Api_Node, options: u32, filter: string) -> Api_Error`
 
 ### `MutationObserver_disconnect`
 
@@ -2416,7 +2416,7 @@ void MutationObserver_disconnect(u64 observer)
 
 observer.disconnect(): no more registrations, the queue emptied.
 
-Host: `MutationObserver_disconnect :: proc(c: ^Call, observer: u64)`
+Host: `api_host_mutation_observer_disconnect :: proc(c: ^Call, observer: u64)`
 
 ### `MutationObserver_takeRecords`
 
@@ -2427,7 +2427,7 @@ bytes MutationObserver_takeRecords(u64 observer)
 observer.takeRecords(): the records waiting, packed (src/page/js_dom_observe.odin, records_pack). Nothing
 changes until MutationObserver_release, so a call that did not fit can be made again.
 
-Host: `MutationObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8`
+Host: `api_host_mutation_observer_take_records :: proc(c: ^Call, observer: u64) -> []u8`
 
 ### `MutationObserver_release`
 
@@ -2438,7 +2438,7 @@ void MutationObserver_release(u64 observer)
 The engine wrapped the nodes of the records it took: they leave the queue (and their pins go), the transient
 registrations end (DOM "notify mutation observers").
 
-Host: `MutationObserver_release :: proc(c: ^Call, observer: u64)`
+Host: `api_host_mutation_observer_release :: proc(c: ^Call, observer: u64)`
 
 ### `MutationObserver_live`
 
@@ -2448,7 +2448,7 @@ bool MutationObserver_live(u64 observer)
 
 Whether some node the observer is registered on is still alive (the engine lets an observer go otherwise).
 
-Host: `MutationObserver_live :: proc(c: ^Call, observer: u64) -> bool`
+Host: `api_host_mutation_observer_live :: proc(c: ^Call, observer: u64) -> bool`
 
 ### `Range_comparePoints`
 
@@ -2458,7 +2458,7 @@ i32 Range_comparePoints(Node first, u32 first_offset, Node second, u32 second_of
 
 A boundary point compared with another: -1 before, 0 equal, 1 after (DOM "position of a boundary point").
 
-Host: `Range_comparePoints :: proc(c: ^Call, first: Api_Node, first_offset: u32, second: Api_Node, second_offset: u32) -> i32`
+Host: `api_host_range_compare_points :: proc(c: ^Call, first: Api_Node, first_offset: u32, second: Api_Node, second_offset: u32) -> i32`
 
 ### `Range_text`
 
@@ -2468,7 +2468,7 @@ string Range_text(Node start, u32 start_offset, Node end, u32 end_offset)
 
 range.toString(): the text of the Text nodes in the range.
 
-Host: `Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> string`
+Host: `api_host_range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> string`
 
 ### `Range_contents`
 
@@ -2481,7 +2481,7 @@ removed), 2 deleteContents (returns 0). Hierarchy when a doctype is in the range
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32, mode: i32) -> (u64, Api_Error)`
+Host: `api_host_range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32, mode: i32) -> (u64, Api_Error)`
 
 ### `Range_createContextualFragment`
 
@@ -2495,7 +2495,7 @@ Comment) as the context element, a <body> without one or for <html>; the scripts
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string) -> (u64, Api_Error)`
+Host: `api_host_range_create_contextual_fragment :: proc(c: ^Call, start: Api_Node, markup: string) -> (u64, Api_Error)`
 
 ### `Selection_state`
 
@@ -2505,7 +2505,7 @@ SelectionState Selection_state()
 
 The selection (offsets in UTF-16 code units for Text nodes).
 
-Host: `Selection_state :: proc(c: ^Call) -> Api_SelectionState`
+Host: `api_host_selection_state :: proc(c: ^Call) -> Api_SelectionState`
 
 ### `Selection_setRange`
 
@@ -2517,7 +2517,7 @@ setBaseAndExtent: Index_Size for an offset past a node's length, Invalid_Handle 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Selection_setRange :: proc(c: ^Call, anchor: Api_Node, anchor_offset: u32, focus: Api_Node, focus_offset: u32) -> Api_Error`
+Host: `api_host_selection_set_range :: proc(c: ^Call, anchor: Api_Node, anchor_offset: u32, focus: Api_Node, focus_offset: u32) -> Api_Error`
 
 ### `Selection_clear`
 
@@ -2527,7 +2527,7 @@ void Selection_clear()
 
 removeAllRanges()
 
-Host: `Selection_clear :: proc(c: ^Call)`
+Host: `api_host_selection_clear :: proc(c: ^Call)`
 
 ### `Selection_text`
 
@@ -2537,7 +2537,7 @@ string Selection_text()
 
 selection.toString()
 
-Host: `Selection_text :: proc(c: ^Call) -> string`
+Host: `api_host_selection_text :: proc(c: ^Call) -> string`
 
 ### `InlineStyle_getProperty`
 
@@ -2547,7 +2547,7 @@ string InlineStyle_getProperty(Element element, string name)
 
 style.getPropertyValue(name): a longhand, a shorthand rebuilt from its longhands, or a custom property.
 
-Host: `InlineStyle_getProperty :: proc(c: ^Call, element: Api_Element, name: string) -> string`
+Host: `api_host_inline_style_get_property :: proc(c: ^Call, element: Api_Element, name: string) -> string`
 
 ### `InlineStyle_priority`
 
@@ -2557,7 +2557,7 @@ string InlineStyle_priority(Element element, string name)
 
 style.getPropertyPriority(name): "important" or "".
 
-Host: `InlineStyle_priority :: proc(c: ^Call, element: Api_Element, name: string) -> string`
+Host: `api_host_inline_style_priority :: proc(c: ^Call, element: Api_Element, name: string) -> string`
 
 ### `InlineStyle_setProperty`
 
@@ -2570,7 +2570,7 @@ changes nothing (as CSSOM says).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `InlineStyle_setProperty :: proc(c: ^Call, element: Api_Element, name: string, value: string, priority: string) -> Api_Error`
+Host: `api_host_inline_style_set_property :: proc(c: ^Call, element: Api_Element, name: string, value: string, priority: string) -> Api_Error`
 
 ### `InlineStyle_removeProperty`
 
@@ -2584,7 +2584,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `InlineStyle_removeProperty :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
+Host: `api_host_inline_style_remove_property :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error)`
 
 ### `InlineStyle_cssText`
 
@@ -2594,7 +2594,7 @@ string InlineStyle_cssText(Element element)
 
 style.cssText
 
-Host: `InlineStyle_cssText :: proc(c: ^Call, element: Api_Element) -> string`
+Host: `api_host_inline_style_css_text :: proc(c: ^Call, element: Api_Element) -> string`
 
 ### `InlineStyle_setCssText`
 
@@ -2606,7 +2606,7 @@ style.cssText = text
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `InlineStyle_setCssText :: proc(c: ^Call, element: Api_Element, text: string) -> Api_Error`
+Host: `api_host_inline_style_set_css_text :: proc(c: ^Call, element: Api_Element, text: string) -> Api_Error`
 
 ### `InlineStyle_length`
 
@@ -2616,7 +2616,7 @@ u32 InlineStyle_length(Element element)
 
 style.length: the longhands declared (shorthands count as theirs).
 
-Host: `InlineStyle_length :: proc(c: ^Call, element: Api_Element) -> u32`
+Host: `api_host_inline_style_length :: proc(c: ^Call, element: Api_Element) -> u32`
 
 ### `InlineStyle_item`
 
@@ -2626,7 +2626,7 @@ string InlineStyle_item(Element element, u32 index)
 
 style.item(index) ("" past the end).
 
-Host: `InlineStyle_item :: proc(c: ^Call, element: Api_Element, index: u32) -> string`
+Host: `api_host_inline_style_item :: proc(c: ^Call, element: Api_Element, index: u32) -> string`
 
 ### `ComputedStyle_get`
 
@@ -2637,7 +2637,7 @@ string ComputedStyle_get(Element element, string pseudo, string name)
 getComputedStyle(element, pseudo).getPropertyValue(name): "" for a property the browser does not compute.
 `pseudo`: "", "::before", "::after" (":before" too).
 
-Host: `ComputedStyle_get :: proc(c: ^Call, element: Api_Element, pseudo: string, name: string) -> string`
+Host: `api_host_computed_style_get :: proc(c: ^Call, element: Api_Element, pseudo: string, name: string) -> string`
 
 ### `ComputedStyle_count`
 
@@ -2647,7 +2647,7 @@ u32 ComputedStyle_count()
 
 The number of properties getComputedStyle lists.
 
-Host: `ComputedStyle_count :: proc(c: ^Call) -> u32`
+Host: `api_host_computed_style_count :: proc(c: ^Call) -> u32`
 
 ### `ComputedStyle_name`
 
@@ -2657,7 +2657,7 @@ string ComputedStyle_name(u32 index)
 
 The name of the listed property at `index` ("" past the end).
 
-Host: `ComputedStyle_name :: proc(c: ^Call, index: u32) -> string`
+Host: `api_host_computed_style_name :: proc(c: ^Call, index: u32) -> string`
 
 ### `CSS_supportsDeclaration`
 
@@ -2667,7 +2667,7 @@ bool CSS_supportsDeclaration(string property, string value)
 
 CSS.supports(property, value) (CSS Conditional 3 §8.1): a property the style engine knows whose value it parses.
 
-Host: `CSS_supportsDeclaration :: proc(c: ^Call, property: string, value: string) -> bool`
+Host: `api_host_css_supports_declaration :: proc(c: ^Call, property: string, value: string) -> bool`
 
 ### `CSS_supportsCondition`
 
@@ -2677,7 +2677,7 @@ bool CSS_supportsCondition(string condition)
 
 CSS.supports(conditionText): a <supports-condition>, or a declaration without its parentheses.
 
-Host: `CSS_supportsCondition :: proc(c: ^Call, condition: string) -> bool`
+Host: `api_host_css_supports_condition :: proc(c: ^Call, condition: string) -> bool`
 
 ### `Node_nodeName`
 
@@ -2687,7 +2687,7 @@ string Node_nodeName(Node node)
 
 node.nodeName ("#text", "DIV", "#document"...).
 
-Host: `Node_nodeName :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_node_node_name :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `Node_baseURI`
 
@@ -2697,7 +2697,7 @@ string Node_baseURI(Node node)
 
 node.baseURI: the document's base URL.
 
-Host: `Node_baseURI :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_node_base_uri :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `Node_isConnected`
 
@@ -2707,7 +2707,7 @@ bool Node_isConnected(Node node)
 
 node.isConnected
 
-Host: `Node_isConnected :: proc(c: ^Call, node: Api_Node) -> bool`
+Host: `api_host_node_is_connected :: proc(c: ^Call, node: Api_Node) -> bool`
 
 ### `Node_ownerDocument`
 
@@ -2717,7 +2717,7 @@ Node Node_ownerDocument(Node node)
 
 node.ownerDocument (null for the document itself).
 
-Host: `Node_ownerDocument :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_owner_document :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_parentElement`
 
@@ -2727,7 +2727,7 @@ Element Node_parentElement(Node node)
 
 node.parentElement
 
-Host: `Node_parentElement :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_parent_element :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_hasChildNodes`
 
@@ -2737,7 +2737,7 @@ bool Node_hasChildNodes(Node node)
 
 node.hasChildNodes()
 
-Host: `Node_hasChildNodes :: proc(c: ^Call, node: Api_Node) -> bool`
+Host: `api_host_node_has_child_nodes :: proc(c: ^Call, node: Api_Node) -> bool`
 
 ### `Node_nodeValue`
 
@@ -2749,7 +2749,7 @@ node.nodeValue: the data of a Text or Comment node, Not_Found (null) for the oth
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_nodeValue :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
+Host: `api_host_node_node_value :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
 
 ### `Node_set_nodeValue`
 
@@ -2761,7 +2761,7 @@ node.nodeValue = value (nothing for nodes without data).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_set_nodeValue :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error`
+Host: `api_host_node_set_node_value :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error`
 
 ### `Node_textContent`
 
@@ -2773,7 +2773,7 @@ node.textContent (Not_Found: null, for the document and a doctype).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_textContent :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
+Host: `api_host_node_text_content :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
 
 ### `Node_set_textContent`
 
@@ -2785,7 +2785,7 @@ node.textContent = value: one mutation replacing every child by a Text node (non
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_set_textContent :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error`
+Host: `api_host_node_set_web_text_content :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error`
 
 ### `Node_normalize`
 
@@ -2795,7 +2795,7 @@ void Node_normalize(Node node)
 
 node.normalize()
 
-Host: `Node_normalize :: proc(c: ^Call, node: Api_Node)`
+Host: `api_host_node_normalize :: proc(c: ^Call, node: Api_Node)`
 
 ### `Node_cloneNode`
 
@@ -2809,7 +2809,7 @@ document: no definition applies there).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_cloneNode :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error)`
+Host: `api_host_node_clone_node :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error)`
 
 ### `Document_importNodeCopy`
 
@@ -2822,7 +2822,7 @@ contents included), so its elements of a defined name are upgraded before it ret
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_importNodeCopy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error)`
+Host: `api_host_document_import_node_copy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error)`
 
 ### `Node_isEqualNode`
 
@@ -2832,7 +2832,7 @@ bool Node_isEqualNode(Node node, optional Node other)
 
 node.isEqualNode(other)
 
-Host: `Node_isEqualNode :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
+Host: `api_host_node_is_equal_node :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
 
 ### `Node_isSameNode`
 
@@ -2842,7 +2842,7 @@ bool Node_isSameNode(Node node, optional Node other)
 
 node.isSameNode(other)
 
-Host: `Node_isSameNode :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
+Host: `api_host_node_is_same_node :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
 
 ### `Node_compareDocumentPosition`
 
@@ -2852,7 +2852,7 @@ u32 Node_compareDocumentPosition(Node node, Node other)
 
 node.compareDocumentPosition(other): DOCUMENT_POSITION_* bits.
 
-Host: `Node_compareDocumentPosition :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> u32`
+Host: `api_host_node_compare_document_position :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> u32`
 
 ### `Node_contains`
 
@@ -2862,7 +2862,7 @@ bool Node_contains(Node node, optional Node other)
 
 node.contains(other)
 
-Host: `Node_contains :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
+Host: `api_host_node_contains :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool`
 
 ### `Node_lookupPrefix`
 
@@ -2874,7 +2874,7 @@ node.lookupPrefix(namespace) (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_lookupPrefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> (string, Api_Error)`
+Host: `api_host_node_lookup_prefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> (string, Api_Error)`
 
 ### `Node_lookupNamespaceURI`
 
@@ -2886,7 +2886,7 @@ node.lookupNamespaceURI(prefix) (Not_Found: null).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_lookupNamespaceURI :: proc(c: ^Call, node: Api_Node, prefix: Maybe(string)) -> (string, Api_Error)`
+Host: `api_host_node_lookup_namespace_uri :: proc(c: ^Call, node: Api_Node, prefix: Maybe(string)) -> (string, Api_Error)`
 
 ### `Node_isDefaultNamespace`
 
@@ -2896,7 +2896,7 @@ bool Node_isDefaultNamespace(Node node, optional string namespace)
 
 node.isDefaultNamespace(namespace)
 
-Host: `Node_isDefaultNamespace :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> bool`
+Host: `api_host_node_is_default_namespace :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> bool`
 
 ### `Node_rootNode`
 
@@ -2906,7 +2906,7 @@ Node Node_rootNode(Node node)
 
 node.getRootNode() (no shadow trees: the root of its tree).
 
-Host: `Node_rootNode :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_node_root_node :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `Node_length`
 
@@ -2916,7 +2916,7 @@ u32 Node_length(Node node)
 
 The length of a node (DOM "length"): UTF-16 code units of a Text or Comment node, else its number of children.
 
-Host: `Node_length :: proc(c: ^Call, node: Api_Node) -> u32`
+Host: `api_host_node_length :: proc(c: ^Call, node: Api_Node) -> u32`
 
 ### `Node_preInsert`
 
@@ -2929,7 +2929,7 @@ Not_Found), a DocumentFragment's children inserted as one mutation.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_preInsert :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_pre_insert :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_moveBefore`
 
@@ -2942,7 +2942,7 @@ script moved, or text moved into one, does not run).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_moveBefore :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_move_before :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_replaceChildChecked`
 
@@ -2954,7 +2954,7 @@ parent.replaceChild(node, child): DOM "replace a child".
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_replaceChildChecked :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_replace_child_checked :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_preRemove`
 
@@ -2966,7 +2966,7 @@ parent.removeChild(child): Not_Found when child is not a child of parent.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_preRemove :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
+Host: `api_host_node_pre_remove :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error`
 
 ### `Node_insertItems`
 
@@ -2980,7 +2980,7 @@ bytes, little endian), or one byte 1 then a length (4 bytes) and UTF-8 text.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Api_Error`
+Host: `api_host_node_insert_items :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Api_Error`
 
 ### `Node_pinAll`
 
@@ -2990,7 +2990,7 @@ void Node_pinAll(u64[] nodes)
 
 The node handles of `nodes` stay alive while pinned (a static NodeList, a mutation record).
 
-Host: `Node_pinAll :: proc(c: ^Call, nodes: []u64)`
+Host: `api_host_node_pin_all :: proc(c: ^Call, nodes: []u64)`
 
 ### `Node_unpinAll`
 
@@ -3000,7 +3000,7 @@ void Node_unpinAll(u64[] nodes)
 
 Drops the pins of Node_pinAll (dead handles are ignored).
 
-Host: `Node_unpinAll :: proc(c: ^Call, nodes: []u64)`
+Host: `api_host_node_unpin_all :: proc(c: ^Call, nodes: []u64)`
 
 ### `ParentNode_firstElementChild`
 
@@ -3010,7 +3010,7 @@ Element ParentNode_firstElementChild(Node node)
 
 node.firstElementChild
 
-Host: `ParentNode_firstElementChild :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_parent_node_first_element_child :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `ParentNode_lastElementChild`
 
@@ -3020,7 +3020,7 @@ Element ParentNode_lastElementChild(Node node)
 
 node.lastElementChild
 
-Host: `ParentNode_lastElementChild :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_parent_node_last_element_child :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `ParentNode_childElementCount`
 
@@ -3030,7 +3030,7 @@ u32 ParentNode_childElementCount(Node node)
 
 node.childElementCount
 
-Host: `ParentNode_childElementCount :: proc(c: ^Call, node: Api_Node) -> u32`
+Host: `api_host_parent_node_child_element_count :: proc(c: ^Call, node: Api_Node) -> u32`
 
 ### `ChildNode_remove`
 
@@ -3040,7 +3040,7 @@ void ChildNode_remove(Node node)
 
 node.remove()
 
-Host: `ChildNode_remove :: proc(c: ^Call, node: Api_Node)`
+Host: `api_host_child_node_remove :: proc(c: ^Call, node: Api_Node)`
 
 ### `NonDocumentTypeChildNode_previousElementSibling`
 
@@ -3050,7 +3050,7 @@ Element NonDocumentTypeChildNode_previousElementSibling(Node node)
 
 node.previousElementSibling
 
-Host: `NonDocumentTypeChildNode_previousElementSibling :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_non_document_type_child_node_previous_element_sibling :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `NonDocumentTypeChildNode_nextElementSibling`
 
@@ -3060,7 +3060,7 @@ Element NonDocumentTypeChildNode_nextElementSibling(Node node)
 
 node.nextElementSibling
 
-Host: `NonDocumentTypeChildNode_nextElementSibling :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_non_document_type_child_node_next_element_sibling :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `NonElementParentNode_getElementById`
 
@@ -3070,7 +3070,7 @@ Element NonElementParentNode_getElementById(Node node, string id)
 
 fragment.getElementById(id) (the document has its own)
 
-Host: `NonElementParentNode_getElementById :: proc(c: ^Call, node: Api_Node, id: string) -> u64`
+Host: `api_host_non_element_parent_node_get_element_by_id :: proc(c: ^Call, node: Api_Node, id: string) -> u64`
 
 ### `CharacterData_data`
 
@@ -3080,7 +3080,7 @@ string CharacterData_data(Node node)
 
 characterData.data
 
-Host: `CharacterData_data :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_character_data_data :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `CharacterData_set_data`
 
@@ -3090,7 +3090,7 @@ void CharacterData_set_data(Node node, string value)
 
 characterData.data = value
 
-Host: `CharacterData_set_data :: proc(c: ^Call, node: Api_Node, value: string)`
+Host: `api_host_character_data_set_data :: proc(c: ^Call, node: Api_Node, value: string)`
 
 ### `CharacterData_length`
 
@@ -3100,7 +3100,7 @@ u32 CharacterData_length(Node node)
 
 characterData.length (UTF-16 code units)
 
-Host: `CharacterData_length :: proc(c: ^Call, node: Api_Node) -> u32`
+Host: `api_host_character_data_length :: proc(c: ^Call, node: Api_Node) -> u32`
 
 ### `CharacterData_substringData`
 
@@ -3112,7 +3112,7 @@ substringData(offset, count): Index_Size past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CharacterData_substringData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> (string, Api_Error)`
+Host: `api_host_character_data_substring_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> (string, Api_Error)`
 
 ### `CharacterData_appendData`
 
@@ -3122,7 +3122,7 @@ void CharacterData_appendData(Node node, string data)
 
 appendData(data)
 
-Host: `CharacterData_appendData :: proc(c: ^Call, node: Api_Node, data: string)`
+Host: `api_host_character_data_append_data :: proc(c: ^Call, node: Api_Node, data: string)`
 
 ### `CharacterData_insertData`
 
@@ -3134,7 +3134,7 @@ insertData(offset, data): Index_Size past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CharacterData_insertData :: proc(c: ^Call, node: Api_Node, offset: u32, data: string) -> Api_Error`
+Host: `api_host_character_data_insert_data :: proc(c: ^Call, node: Api_Node, offset: u32, data: string) -> Api_Error`
 
 ### `CharacterData_deleteData`
 
@@ -3146,7 +3146,7 @@ deleteData(offset, count): Index_Size past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CharacterData_deleteData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> Api_Error`
+Host: `api_host_character_data_delete_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> Api_Error`
 
 ### `CharacterData_replaceData`
 
@@ -3158,7 +3158,7 @@ replaceData(offset, count, data): Index_Size past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CharacterData_replaceData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32, data: string) -> Api_Error`
+Host: `api_host_character_data_replace_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32, data: string) -> Api_Error`
 
 ### `Text_splitText`
 
@@ -3170,7 +3170,7 @@ text.splitText(offset): the new Text node (inserted after it when it has a paren
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Text_splitText :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error)`
+Host: `api_host_text_split_text :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error)`
 
 ### `Text_wholeText`
 
@@ -3180,7 +3180,7 @@ string Text_wholeText(Node node)
 
 text.wholeText
 
-Host: `Text_wholeText :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_text_whole_text :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `DocumentType_name`
 
@@ -3190,7 +3190,7 @@ string DocumentType_name(Node node)
 
 doctype.name
 
-Host: `DocumentType_name :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_document_type_name :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `DocumentType_publicId`
 
@@ -3200,7 +3200,7 @@ string DocumentType_publicId(Node node)
 
 doctype.publicId
 
-Host: `DocumentType_publicId :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_document_type_public_id :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `DocumentType_systemId`
 
@@ -3210,7 +3210,7 @@ string DocumentType_systemId(Node node)
 
 doctype.systemId
 
-Host: `DocumentType_systemId :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_document_type_system_id :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `Document_createElementChecked`
 
@@ -3222,7 +3222,7 @@ document.createElement(localName): Invalid_Character for a name that is not a va
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createElementChecked :: proc(c: ^Call, local_name: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_element_checked :: proc(c: ^Call, local_name: string) -> (u64, Api_Error)`
 
 ### `Document_createElementInert`
 
@@ -3235,7 +3235,7 @@ contents belong to): no custom element registry, so the element is made as is an
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createElementInert :: proc(c: ^Call, local_name: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_element_inert :: proc(c: ^Call, local_name: string) -> (u64, Api_Error)`
 
 ### `Document_createElementNSChecked`
 
@@ -3247,7 +3247,7 @@ document.createElementNS(namespace, qualifiedName): Invalid_Character, Namespace
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createElementNSChecked :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_element_ns_checked :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> (u64, Api_Error)`
 
 ### `Document_validateAttributeNS`
 
@@ -3260,7 +3260,7 @@ extract" (the engine makes the Attr).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_validateAttributeNS :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> Api_Error`
+Host: `api_host_document_validate_attribute_ns :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> Api_Error`
 
 ### `Document_createDocumentFragment`
 
@@ -3272,7 +3272,7 @@ document.createDocumentFragment()
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createDocumentFragment :: proc(c: ^Call) -> (u64, Api_Error)`
+Host: `api_host_document_create_document_fragment :: proc(c: ^Call) -> (u64, Api_Error)`
 
 ### `Document_createComment`
 
@@ -3284,7 +3284,7 @@ document.createComment(data)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createComment :: proc(c: ^Call, data: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_comment :: proc(c: ^Call, data: string) -> (u64, Api_Error)`
 
 ### `Document_createCDATASection`
 
@@ -3297,7 +3297,7 @@ for an HTML document, Invalid_Character when `data` contains "]]>".
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createCDATASection :: proc(c: ^Call, document: Api_Node, data: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_cdata_section :: proc(c: ^Call, document: Api_Node, data: string) -> (u64, Api_Error)`
 
 ### `Document_createProcessingInstruction`
 
@@ -3310,7 +3310,7 @@ contains "?>".
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createProcessingInstruction :: proc(c: ^Call, target: string, data: string) -> (u64, Api_Error)`
+Host: `api_host_document_create_processing_instruction :: proc(c: ^Call, target: string, data: string) -> (u64, Api_Error)`
 
 ### `Document_adoptNode`
 
@@ -3324,7 +3324,7 @@ shadow root. What the glue does too to what a document of its own makes (createE
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_adoptNode :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64, Api_Error)`
+Host: `api_host_document_adopt_node :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64, Api_Error)`
 
 ### `Document_documentURI`
 
@@ -3335,7 +3335,7 @@ string Document_documentURI(Node document)
 document.documentURI (and document.URL) of `document`: about:blank for a document of its own createHTMLDocument,
 createDocument or parseHTMLUnsafe made, else the page's URL (DOMParser's documents have their creator's).
 
-Host: `Document_documentURI :: proc(c: ^Call, document: Api_Node) -> string`
+Host: `api_host_document_document_uri :: proc(c: ^Call, document: Api_Node) -> string`
 
 ### `Document_compatMode`
 
@@ -3345,7 +3345,7 @@ string Document_compatMode()
 
 document.compatMode: "CSS1Compat" or "BackCompat".
 
-Host: `Document_compatMode :: proc(c: ^Call) -> string`
+Host: `api_host_document_compat_mode :: proc(c: ^Call) -> string`
 
 ### `Document_characterSet`
 
@@ -3355,7 +3355,7 @@ string Document_characterSet()
 
 document.characterSet
 
-Host: `Document_characterSet :: proc(c: ^Call) -> string`
+Host: `api_host_document_character_set :: proc(c: ^Call) -> string`
 
 ### `Document_charset`
 
@@ -3365,7 +3365,7 @@ string Document_charset()
 
 document.charset
 
-Host: `Document_charset :: proc(c: ^Call) -> string`
+Host: `api_host_document_charset :: proc(c: ^Call) -> string`
 
 ### `Document_inputEncoding`
 
@@ -3375,7 +3375,7 @@ string Document_inputEncoding()
 
 document.inputEncoding
 
-Host: `Document_inputEncoding :: proc(c: ^Call) -> string`
+Host: `api_host_document_input_encoding :: proc(c: ^Call) -> string`
 
 ### `Document_contentType`
 
@@ -3385,7 +3385,7 @@ string Document_contentType()
 
 document.contentType
 
-Host: `Document_contentType :: proc(c: ^Call) -> string`
+Host: `api_host_document_content_type :: proc(c: ^Call) -> string`
 
 ### `Document_doctype`
 
@@ -3395,7 +3395,7 @@ Node Document_doctype()
 
 document.doctype
 
-Host: `Document_doctype :: proc(c: ^Call) -> u64`
+Host: `api_host_document_doctype :: proc(c: ^Call) -> u64`
 
 ### `Document_title`
 
@@ -3405,7 +3405,7 @@ string Document_title()
 
 document.title: the <title> text, whitespace collapsed (the <svg> root's title in an SVG document).
 
-Host: `Document_title :: proc(c: ^Call) -> string`
+Host: `api_host_document_title :: proc(c: ^Call) -> string`
 
 ### `Document_set_title`
 
@@ -3415,7 +3415,7 @@ void Document_set_title(string value)
 
 document.title = value: the first <title> (made in <head> when missing).
 
-Host: `Document_set_title :: proc(c: ^Call, value: string)`
+Host: `api_host_document_set_title :: proc(c: ^Call, value: string)`
 
 ### `Document_dir`
 
@@ -3425,7 +3425,7 @@ string Document_dir()
 
 document.dir
 
-Host: `Document_dir :: proc(c: ^Call) -> string`
+Host: `api_host_document_dir :: proc(c: ^Call) -> string`
 
 ### `Document_set_dir`
 
@@ -3435,7 +3435,7 @@ void Document_set_dir(string value)
 
 document.dir = value
 
-Host: `Document_set_dir :: proc(c: ^Call, value: string)`
+Host: `api_host_document_set_dir :: proc(c: ^Call, value: string)`
 
 ### `Document_hasFocus`
 
@@ -3445,7 +3445,7 @@ bool Document_hasFocus()
 
 document.hasFocus()
 
-Host: `Document_hasFocus :: proc(c: ^Call) -> bool`
+Host: `api_host_document_has_focus :: proc(c: ^Call) -> bool`
 
 ### `Document_referrer`
 
@@ -3455,7 +3455,7 @@ string Document_referrer()
 
 document.referrer
 
-Host: `Document_referrer :: proc(c: ^Call) -> string`
+Host: `api_host_document_referrer :: proc(c: ^Call) -> string`
 
 ### `Document_lastModified`
 
@@ -3465,7 +3465,7 @@ string Document_lastModified()
 
 document.lastModified ("MM/DD/YYYY hh:mm:ss")
 
-Host: `Document_lastModified :: proc(c: ^Call) -> string`
+Host: `api_host_document_last_modified :: proc(c: ^Call) -> string`
 
 ### `Document_domain`
 
@@ -3475,7 +3475,7 @@ string Document_domain()
 
 document.domain: the effective domain of the document's origin (its domain once set, else its host; "" for an opaque origin)
 
-Host: `Document_domain :: proc(c: ^Call) -> string`
+Host: `api_host_document_domain :: proc(c: ^Call) -> string`
 
 ### `Document_set_domain`
 
@@ -3488,7 +3488,7 @@ domain itself (HTML); Security when sandboxed, opaque or not such a suffix; noth
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_set_domain :: proc(c: ^Call, value: string) -> Api_Error`
+Host: `api_host_document_set_domain :: proc(c: ^Call, value: string) -> Api_Error`
 
 ### `Document_scrollingElement`
 
@@ -3498,7 +3498,7 @@ Element Document_scrollingElement()
 
 document.scrollingElement
 
-Host: `Document_scrollingElement :: proc(c: ^Call) -> u64`
+Host: `api_host_document_scrolling_element :: proc(c: ^Call) -> u64`
 
 ### `Document_set_body`
 
@@ -3510,7 +3510,7 @@ document.body = element: Hierarchy when not a <body> or <frameset>, or without a
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_set_body :: proc(c: ^Call, body: Api_Element) -> Api_Error`
+Host: `api_host_document_set_body :: proc(c: ^Call, body: Api_Element) -> Api_Error`
 
 ### `DOMImplementation_createHTMLDocument`
 
@@ -3523,7 +3523,7 @@ made of the page's nodes: a doctype, <html>, <head> (with <title> when given) an
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DOMImplementation_createHTMLDocument :: proc(c: ^Call, title: Maybe(string)) -> (u64, Api_Error)`
+Host: `api_host_dom_implementation_create_html_document :: proc(c: ^Call, title: Maybe(string)) -> (u64, Api_Error)`
 
 ### `DOMParser_parseHTMLNode`
 
@@ -3536,7 +3536,7 @@ the whole document parsed from `html` (no declarative shadow roots, nothing load
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DOMParser_parseHTMLNode :: proc(c: ^Call, html: string) -> (u64, Api_Error)`
+Host: `api_host_dom_parser_parse_html_node :: proc(c: ^Call, html: string) -> (u64, Api_Error)`
 
 ### `DOMParser_parseXMLNode`
 
@@ -3550,7 +3550,7 @@ type, Quota past dom.max_fragment_nodes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DOMParser_parseXMLNode :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error)`
+Host: `api_host_dom_parser_parse_xml_node :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error)`
 
 ### `Document_parseResponse`
 
@@ -3563,7 +3563,7 @@ or runs in it. 0 for XML that is not well-formed; Quota past dom.max_fragment_no
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_parseResponse :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error)`
+Host: `api_host_document_parse_response :: proc(c: ^Call, text: string, type: string) -> (u64, Api_Error)`
 
 ### `ProcessingInstruction_target`
 
@@ -3573,7 +3573,7 @@ string ProcessingInstruction_target(Node node)
 
 processingInstruction.target
 
-Host: `ProcessingInstruction_target :: proc(c: ^Call, node: Api_Node) -> string`
+Host: `api_host_processing_instruction_target :: proc(c: ^Call, node: Api_Node) -> string`
 
 ### `Document_xmlContentType`
 
@@ -3585,7 +3585,7 @@ document.contentType of an XML document (DOMParser's type); Not_Found for an HTM
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_xmlContentType :: proc(c: ^Call, document: Api_Node) -> (string, Api_Error)`
+Host: `api_host_document_xml_content_type :: proc(c: ^Call, document: Api_Node) -> (string, Api_Error)`
 
 ### `Document_createXMLElement`
 
@@ -3600,7 +3600,7 @@ document. Invalid_Character, Namespace as the others; Not_Found when `document` 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createXMLElement :: proc(c: ^Call, document: Api_Node, namespace: Maybe(string), qualified_name: string, with_namespace: bool) -> (u64, Api_Error)`
+Host: `api_host_document_create_xml_element :: proc(c: ^Call, document: Api_Node, namespace: Maybe(string), qualified_name: string, with_namespace: bool) -> (u64, Api_Error)`
 
 ### `DOMImplementation_createDocument`
 
@@ -3614,7 +3614,7 @@ contentType follows the namespace (application/xhtml+xml, image/svg+xml, else ap
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DOMImplementation_createDocument :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string, doctype: Api_Node) -> (u64, Api_Error)`
+Host: `api_host_dom_implementation_create_document :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string, doctype: Api_Node) -> (u64, Api_Error)`
 
 ### `DOMImplementation_createDocumentType`
 
@@ -3626,7 +3626,7 @@ document.implementation.createDocumentType(name, publicId, systemId): Invalid_Ch
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DOMImplementation_createDocumentType :: proc(c: ^Call, name: string, public_id: string, system_id: string) -> (u64, Api_Error)`
+Host: `api_host_dom_implementation_create_document_type :: proc(c: ^Call, name: string, public_id: string, system_id: string) -> (u64, Api_Error)`
 
 ### `Document_partOf`
 
@@ -3637,7 +3637,7 @@ Node Document_partOf(Node document, i32 which)
 A part of a document node (the page's or one createHTMLDocument made): 0 documentElement, 1 head, 2 body,
 3 doctype. 0 when there is none.
 
-Host: `Document_partOf :: proc(c: ^Call, document: Api_Node, which: i32) -> u64`
+Host: `api_host_document_part_of :: proc(c: ^Call, document: Api_Node, which: i32) -> u64`
 
 ### `ResizeObserver_create`
 
@@ -3648,7 +3648,7 @@ Object ResizeObserver_create(MicrotaskCallback notify, i32 user)
 new ResizeObserver: `notify(user)` runs, inside a rendering update, when some target's observed box changed; it
 takes the entries with ResizeObserver_takeEntries.
 
-Host: `ResizeObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
+Host: `api_host_resize_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u64`
 
 ### `ResizeObserver_observe`
 
@@ -3661,7 +3661,7 @@ again with the same box does nothing; with another, the observation starts over.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ResizeObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Element, box: i32) -> Api_Error`
+Host: `api_host_resize_observer_observe :: proc(c: ^Call, observer: u64, target: Api_Element, box: i32) -> Api_Error`
 
 ### `ResizeObserver_unobserve`
 
@@ -3669,7 +3669,7 @@ Host: `ResizeObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Eleme
 void ResizeObserver_unobserve(u64 observer, Element target)
 ```
 
-Host: `ResizeObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element)`
+Host: `api_host_resize_observer_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element)`
 
 ### `ResizeObserver_disconnect`
 
@@ -3677,7 +3677,7 @@ Host: `ResizeObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Ele
 void ResizeObserver_disconnect(u64 observer)
 ```
 
-Host: `ResizeObserver_disconnect :: proc(c: ^Call, observer: u64)`
+Host: `api_host_resize_observer_disconnect :: proc(c: ^Call, observer: u64)`
 
 ### `ResizeObserver_observed`
 
@@ -3687,7 +3687,7 @@ u32 ResizeObserver_observed(u64 observer)
 
 How many targets the observer observes (the engine keeps the observer alive while it is not 0).
 
-Host: `ResizeObserver_observed :: proc(c: ^Call, observer: u64) -> u32`
+Host: `api_host_resize_observer_observed :: proc(c: ^Call, observer: u64) -> u32`
 
 ### `ResizeObserver_takeEntries`
 
@@ -3698,7 +3698,7 @@ bytes ResizeObserver_takeEntries(u64 observer)
 The entries being delivered, 72 bytes each, little endian: target u64, then eight f64: borderBoxSize (inline, block),
 contentBoxSize, devicePixelContentBoxSize, and the content rect's left and top.
 
-Host: `ResizeObserver_takeEntries :: proc(c: ^Call, observer: u64) -> []u8`
+Host: `api_host_resize_observer_take_entries :: proc(c: ^Call, observer: u64) -> []u8`
 
 ### `IntersectionObserver_create`
 
@@ -3712,7 +3712,7 @@ and takes them with IntersectionObserver_takeRecords. Syntax when a margin is no
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `IntersectionObserver_create :: proc(c: ^Call, notify: u32, user: i32, root: u64, root_margin: string, scroll_margin: string, thresholds: []u8) -> (u64, Api_Error)`
+Host: `api_host_intersection_observer_create :: proc(c: ^Call, notify: u32, user: i32, root: u64, root_margin: string, scroll_margin: string, thresholds: []u8) -> (u64, Api_Error)`
 
 ### `IntersectionObserver_rootMargin`
 
@@ -3722,7 +3722,7 @@ string IntersectionObserver_rootMargin(u64 observer)
 
 observer.rootMargin / scrollMargin: the four sides, each a number and its unit ("10px 0px 10px 0px").
 
-Host: `IntersectionObserver_rootMargin :: proc(c: ^Call, observer: u64) -> string`
+Host: `api_host_intersection_observer_root_margin :: proc(c: ^Call, observer: u64) -> string`
 
 ### `IntersectionObserver_scrollMargin`
 
@@ -3730,7 +3730,7 @@ Host: `IntersectionObserver_rootMargin :: proc(c: ^Call, observer: u64) -> strin
 string IntersectionObserver_scrollMargin(u64 observer)
 ```
 
-Host: `IntersectionObserver_scrollMargin :: proc(c: ^Call, observer: u64) -> string`
+Host: `api_host_intersection_observer_scroll_margin :: proc(c: ^Call, observer: u64) -> string`
 
 ### `IntersectionObserver_observe`
 
@@ -3740,7 +3740,7 @@ void IntersectionObserver_observe(u64 observer, Element target) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `IntersectionObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Element) -> Api_Error`
+Host: `api_host_intersection_observer_observe :: proc(c: ^Call, observer: u64, target: Api_Element) -> Api_Error`
 
 ### `IntersectionObserver_unobserve`
 
@@ -3748,7 +3748,7 @@ Host: `IntersectionObserver_observe :: proc(c: ^Call, observer: u64, target: Api
 void IntersectionObserver_unobserve(u64 observer, Element target)
 ```
 
-Host: `IntersectionObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element)`
+Host: `api_host_intersection_observer_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element)`
 
 ### `IntersectionObserver_disconnect`
 
@@ -3758,7 +3758,7 @@ void IntersectionObserver_disconnect(u64 observer)
 
 observer.disconnect(): no more targets; the entries already queued stay for takeRecords.
 
-Host: `IntersectionObserver_disconnect :: proc(c: ^Call, observer: u64)`
+Host: `api_host_intersection_observer_disconnect :: proc(c: ^Call, observer: u64)`
 
 ### `IntersectionObserver_observed`
 
@@ -3768,7 +3768,7 @@ u32 IntersectionObserver_observed(u64 observer)
 
 How many targets the observer observes (the engine keeps the observer alive while it is not 0).
 
-Host: `IntersectionObserver_observed :: proc(c: ^Call, observer: u64) -> u32`
+Host: `api_host_intersection_observer_observed :: proc(c: ^Call, observer: u64) -> u32`
 
 ### `IntersectionObserver_takeRecords`
 
@@ -3781,7 +3781,7 @@ isIntersecting, bit 1 isVisible, bit 2 rootBounds is not null), 4 bytes of 0, th
 boundingClientRect and intersectionRect as x, y, width, height. Nothing changes until IntersectionObserver_release,
 so a call that did not fit can be made again.
 
-Host: `IntersectionObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8`
+Host: `api_host_intersection_observer_take_records :: proc(c: ^Call, observer: u64) -> []u8`
 
 ### `IntersectionObserver_release`
 
@@ -3791,7 +3791,7 @@ void IntersectionObserver_release(u64 observer)
 
 The engine made the entries it took: they leave the queue (and the pins of their targets go).
 
-Host: `IntersectionObserver_release :: proc(c: ^Call, observer: u64)`
+Host: `api_host_intersection_observer_release :: proc(c: ^Call, observer: u64)`
 
 ### `Window_print`
 
@@ -3801,7 +3801,7 @@ void Window_print()
 
 window.print().
 
-Host: `Window_print :: proc(c: ^Call)`
+Host: `api_host_window_print :: proc(c: ^Call)`
 
 ### `Element_attachShadowInit`
 
@@ -3815,7 +3815,7 @@ disables shadow roots.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_attachShadowInit :: proc(c: ^Call, element: Api_Element, mode: u32, delegates_focus: bool, slot_assignment: u32, clonable: bool, serializable: bool) -> (u64, Api_Error)`
+Host: `api_host_element_attach_shadow_init :: proc(c: ^Call, element: Api_Element, mode: u32, delegates_focus: bool, slot_assignment: u32, clonable: bool, serializable: bool) -> (u64, Api_Error)`
 
 ### `CustomElements_disable`
 
@@ -3826,7 +3826,7 @@ void CustomElements_disable(string name, bool shadow, bool internals)
 The definition of custom element `name` disables shadow roots or element internals (its disabledFeatures):
 attachShadow / attachInternals refuse.
 
-Host: `CustomElements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: bool)`
+Host: `api_host_custom_elements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: bool)`
 
 ### `ShadowRoot_mode`
 
@@ -3836,7 +3836,7 @@ string ShadowRoot_mode(Node root)
 
 shadowRoot.mode: "open" or "closed".
 
-Host: `ShadowRoot_mode :: proc(c: ^Call, root: Api_Node) -> string`
+Host: `api_host_shadow_root_mode :: proc(c: ^Call, root: Api_Node) -> string`
 
 ### `ShadowRoot_delegatesFocus`
 
@@ -3846,7 +3846,7 @@ bool ShadowRoot_delegatesFocus(Node root)
 
 shadowRoot.delegatesFocus
 
-Host: `ShadowRoot_delegatesFocus :: proc(c: ^Call, root: Api_Node) -> bool`
+Host: `api_host_shadow_root_delegates_focus :: proc(c: ^Call, root: Api_Node) -> bool`
 
 ### `ShadowRoot_clonable`
 
@@ -3856,7 +3856,7 @@ bool ShadowRoot_clonable(Node root)
 
 shadowRoot.clonable
 
-Host: `ShadowRoot_clonable :: proc(c: ^Call, root: Api_Node) -> bool`
+Host: `api_host_shadow_root_clonable :: proc(c: ^Call, root: Api_Node) -> bool`
 
 ### `ShadowRoot_serializable`
 
@@ -3866,7 +3866,7 @@ bool ShadowRoot_serializable(Node root)
 
 shadowRoot.serializable
 
-Host: `ShadowRoot_serializable :: proc(c: ^Call, root: Api_Node) -> bool`
+Host: `api_host_shadow_root_serializable :: proc(c: ^Call, root: Api_Node) -> bool`
 
 ### `ShadowRoot_slotAssignment`
 
@@ -3876,7 +3876,7 @@ string ShadowRoot_slotAssignment(Node root)
 
 shadowRoot.slotAssignment: "named" or "manual".
 
-Host: `ShadowRoot_slotAssignment :: proc(c: ^Call, root: Api_Node) -> string`
+Host: `api_host_shadow_root_slot_assignment :: proc(c: ^Call, root: Api_Node) -> string`
 
 ### `ShadowRoot_host`
 
@@ -3886,7 +3886,7 @@ Element ShadowRoot_host(Node root)
 
 shadowRoot.host
 
-Host: `ShadowRoot_host :: proc(c: ^Call, root: Api_Node) -> u64`
+Host: `api_host_shadow_root_host :: proc(c: ^Call, root: Api_Node) -> u64`
 
 ### `ShadowRoot_innerHTML`
 
@@ -3896,7 +3896,7 @@ string ShadowRoot_innerHTML(Node root)
 
 shadowRoot.innerHTML
 
-Host: `ShadowRoot_innerHTML :: proc(c: ^Call, root: Api_Node) -> string`
+Host: `api_host_shadow_root_inner_html :: proc(c: ^Call, root: Api_Node) -> string`
 
 ### `ShadowRoot_set_innerHTML`
 
@@ -3908,7 +3908,7 @@ shadowRoot.innerHTML = markup: parsed in the host's context (no declarative shad
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ShadowRoot_set_innerHTML :: proc(c: ^Call, root: Api_Node, value: string) -> Api_Error`
+Host: `api_host_shadow_root_set_inner_html :: proc(c: ^Call, root: Api_Node, value: string) -> Api_Error`
 
 ### `ShadowRoot_activeElement`
 
@@ -3918,7 +3918,7 @@ Element ShadowRoot_activeElement(Node root)
 
 shadowRoot.activeElement: the focused element retargeted against the root (null when it is not in its tree).
 
-Host: `ShadowRoot_activeElement :: proc(c: ^Call, root: Api_Node) -> u64`
+Host: `api_host_shadow_root_active_element :: proc(c: ^Call, root: Api_Node) -> u64`
 
 ### `Node_getHTML`
 
@@ -3929,7 +3929,7 @@ string Node_getHTML(Node node, bool serializable_roots, u64[] roots)
 element.getHTML(options) / shadowRoot.getHTML(options): the children's serialization, with the shadow roots of
 hosts that are serializable (when `serializable_roots`) or listed in `roots`, as declarative shadow roots.
 
-Host: `Node_getHTML :: proc(c: ^Call, node: Api_Node, serializable_roots: bool, roots: []u64) -> string`
+Host: `api_host_node_get_html :: proc(c: ^Call, node: Api_Node, serializable_roots: bool, roots: []u64) -> string`
 
 ### `Node_setHTMLUnsafe`
 
@@ -3941,7 +3941,7 @@ element.setHTMLUnsafe(html) / shadowRoot.setHTMLUnsafe(html): parsed with declar
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Node_setHTMLUnsafe :: proc(c: ^Call, node: Api_Node, html: string) -> Api_Error`
+Host: `api_host_node_set_html_unsafe :: proc(c: ^Call, node: Api_Node, html: string) -> Api_Error`
 
 ### `Document_parseHTMLUnsafeNode`
 
@@ -3953,7 +3953,7 @@ Document.parseHTMLUnsafe(html): a new inert document (as createHTMLDocument make
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_parseHTMLUnsafeNode :: proc(c: ^Call, html: string) -> (u64, Api_Error)`
+Host: `api_host_document_parse_html_unsafe_node :: proc(c: ^Call, html: string) -> (u64, Api_Error)`
 
 ### `Node_rootNodeComposed`
 
@@ -3963,7 +3963,7 @@ Node Node_rootNodeComposed(Node node, bool composed)
 
 node.getRootNode({composed})
 
-Host: `Node_rootNodeComposed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64`
+Host: `api_host_node_root_node_composed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64`
 
 ### `Slottable_assignedSlot`
 
@@ -3973,7 +3973,7 @@ Element Slottable_assignedSlot(Node node)
 
 node.assignedSlot: the slot it is assigned to, null when none or in a closed shadow root.
 
-Host: `Slottable_assignedSlot :: proc(c: ^Call, node: Api_Node) -> u64`
+Host: `api_host_slottable_assigned_slot :: proc(c: ^Call, node: Api_Node) -> u64`
 
 ### `HTMLSlotElement_assignedPacked`
 
@@ -3983,7 +3983,7 @@ bytes HTMLSlotElement_assignedPacked(Element slot, bool flatten, bool elements)
 
 slot.assignedNodes({flatten}) / assignedElements({flatten}) (`elements`): node handles, 8 bytes each.
 
-Host: `HTMLSlotElement_assignedPacked :: proc(c: ^Call, slot: Api_Element, flatten: bool, elements: bool) -> []u8`
+Host: `api_host_html_slot_element_assigned_packed :: proc(c: ^Call, slot: Api_Element, flatten: bool, elements: bool) -> []u8`
 
 ### `HTMLSlotElement_assignNodes`
 
@@ -3995,7 +3995,7 @@ slot.assign(...nodes): the slot's manually assigned nodes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLSlotElement_assignNodes :: proc(c: ^Call, slot: Api_Element, nodes: []u64) -> Api_Error`
+Host: `api_host_html_slot_element_assign_nodes :: proc(c: ^Call, slot: Api_Element, nodes: []u64) -> Api_Error`
 
 ### `Document_shadowIncludingByName`
 
@@ -4005,7 +4005,7 @@ bytes Document_shadowIncludingByName(string name)
 
 The handles of every element named `name` in shadow-including tree order (custom element upgrades at define).
 
-Host: `Document_shadowIncludingByName :: proc(c: ^Call, name: string) -> []u8`
+Host: `api_host_document_shadow_including_by_name :: proc(c: ^Call, name: string) -> []u8`
 
 ### `DocumentOrShadowRoot_elementsFromPointPacked`
 
@@ -4016,7 +4016,7 @@ bytes DocumentOrShadowRoot_elementsFromPointPacked(Node root, f64 x, f64 y)
 elementsFromPoint(x, y) of the document or of a shadow root: the elements hit, retargeted against `root`,
 innermost first. Handles, 8 bytes each.
 
-Host: `DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x: f64, y: f64) -> []u8`
+Host: `api_host_document_or_shadow_root_elements_from_point_packed :: proc(c: ^Call, root: Api_Node, x: f64, y: f64) -> []u8`
 
 ### `Shadow_fireSlotChanges`
 
@@ -4026,7 +4026,7 @@ void Shadow_fireSlotChanges()
 
 Fires slotchange at the slots signalled since the last time (the engine's job, wj_slot_queue).
 
-Host: `Shadow_fireSlotChanges :: proc(c: ^Call)`
+Host: `api_host_shadow_fire_slot_changes :: proc(c: ^Call)`
 
 ### `Node_isLive`
 
@@ -4036,7 +4036,7 @@ bool Node_isLive(u64 node)
 
 Whether `node` is a live node of the page (not destroyed).
 
-Host: `Node_isLive :: proc(c: ^Call, node: u64) -> bool`
+Host: `api_host_node_is_live :: proc(c: ^Call, node: u64) -> bool`
 
 ### `Node_shadowIncludingElements`
 
@@ -4046,7 +4046,7 @@ bytes Node_shadowIncludingElements(Node root)
 
 The shadow-including descendants of `root` that are elements, in tree order (customElements.upgrade).
 
-Host: `Node_shadowIncludingElements :: proc(c: ^Call, root: Api_Node) -> []u8`
+Host: `api_host_node_shadow_including_elements :: proc(c: ^Call, root: Api_Node) -> []u8`
 
 ### `Element_attachInternals`
 
@@ -4058,7 +4058,7 @@ element.attachInternals(): Not_Supported unless a custom element (or attached al
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Element_attachInternals :: proc(c: ^Call, element: Api_Element) -> (u64, Api_Error)`
+Host: `api_host_element_attach_internals :: proc(c: ^Call, element: Api_Element) -> (u64, Api_Error)`
 
 ### `ElementInternals_shadowRootOf`
 
@@ -4068,7 +4068,7 @@ Node ElementInternals_shadowRootOf(u64 internals)
 
 internals.shadowRoot: the host's shadow root when it is available to element internals (else null).
 
-Host: `ElementInternals_shadowRootOf :: proc(c: ^Call, internals: u64) -> u64`
+Host: `api_host_element_internals_shadow_root_of :: proc(c: ^Call, internals: u64) -> u64`
 
 ### `ElementInternals_element`
 
@@ -4078,7 +4078,7 @@ Element ElementInternals_element(u64 internals)
 
 The element of an ElementInternals.
 
-Host: `ElementInternals_element :: proc(c: ^Call, internals: u64) -> u64`
+Host: `api_host_element_internals_element :: proc(c: ^Call, internals: u64) -> u64`
 
 ### `CustomStates_add`
 
@@ -4088,7 +4088,7 @@ void CustomStates_add(u64 internals, string state)
 
 CustomStateSet: add / delete (true when it was there) / has / clear / the states (each followed by a NUL byte).
 
-Host: `CustomStates_add :: proc(c: ^Call, internals: u64, state: string)`
+Host: `api_host_custom_states_add :: proc(c: ^Call, internals: u64, state: string)`
 
 ### `CustomStates_delete`
 
@@ -4096,7 +4096,7 @@ Host: `CustomStates_add :: proc(c: ^Call, internals: u64, state: string)`
 bool CustomStates_delete(u64 internals, string state)
 ```
 
-Host: `CustomStates_delete :: proc(c: ^Call, internals: u64, state: string) -> bool`
+Host: `api_host_custom_states_delete :: proc(c: ^Call, internals: u64, state: string) -> bool`
 
 ### `CustomStates_has`
 
@@ -4104,7 +4104,7 @@ Host: `CustomStates_delete :: proc(c: ^Call, internals: u64, state: string) -> b
 bool CustomStates_has(u64 internals, string state)
 ```
 
-Host: `CustomStates_has :: proc(c: ^Call, internals: u64, state: string) -> bool`
+Host: `api_host_custom_states_has :: proc(c: ^Call, internals: u64, state: string) -> bool`
 
 ### `CustomStates_clear`
 
@@ -4112,7 +4112,7 @@ Host: `CustomStates_has :: proc(c: ^Call, internals: u64, state: string) -> bool
 void CustomStates_clear(u64 internals)
 ```
 
-Host: `CustomStates_clear :: proc(c: ^Call, internals: u64)`
+Host: `api_host_custom_states_clear :: proc(c: ^Call, internals: u64)`
 
 ### `CustomStates_list`
 
@@ -4120,7 +4120,7 @@ Host: `CustomStates_clear :: proc(c: ^Call, internals: u64)`
 string CustomStates_list(u64 internals)
 ```
 
-Host: `CustomStates_list :: proc(c: ^Call, internals: u64) -> string`
+Host: `api_host_custom_states_list :: proc(c: ^Call, internals: u64) -> string`
 
 ### `CSSStyleSheet_create`
 
@@ -4130,7 +4130,7 @@ u64 CSSStyleSheet_create(string media, bool disabled, string base_url)
 
 new CSSStyleSheet(options): a constructed stylesheet (an object of the page).
 
-Host: `CSSStyleSheet_create :: proc(c: ^Call, media: string, disabled: bool, base_url: string) -> u64`
+Host: `api_host_css_style_sheet_create :: proc(c: ^Call, media: string, disabled: bool, base_url: string) -> u64`
 
 ### `CSSStyleSheet_replaceText`
 
@@ -4142,7 +4142,7 @@ replaceSync(text) / replace(text): the rules of `text`, @import rules dropped.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_replaceText :: proc(c: ^Call, sheet: u64, text: string) -> Api_Error`
+Host: `api_host_css_style_sheet_replace_text :: proc(c: ^Call, sheet: u64, text: string) -> Api_Error`
 
 ### `CSSStyleSheet_ruleCount`
 
@@ -4153,7 +4153,7 @@ u32 CSSStyleSheet_ruleCount(u64 sheet)
 The number of top-level rules, and the cssText of one, CSSOM's serialization of the rule as parsed (Index_Size
 past the end).
 
-Host: `CSSStyleSheet_ruleCount :: proc(c: ^Call, sheet: u64) -> u32`
+Host: `api_host_css_style_sheet_rule_count :: proc(c: ^Call, sheet: u64) -> u32`
 
 ### `CSSStyleSheet_ruleText`
 
@@ -4163,7 +4163,7 @@ string CSSStyleSheet_ruleText(u64 sheet, u32 index) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_ruleText :: proc(c: ^Call, sheet: u64, index: u32) -> (string, Api_Error)`
+Host: `api_host_css_style_sheet_rule_text :: proc(c: ^Call, sheet: u64, index: u32) -> (string, Api_Error)`
 
 ### `CSSStyleSheet_setRuleSelector`
 
@@ -4174,7 +4174,7 @@ string CSSStyleSheet_setRuleSelector(u64 sheet, u32 rule_id, string selector)
 CSSStyleRule.selectorText = selector, on the rule numbered `rule_id` (CSSStyleSheet_ruleId, CSSStyleSheet_childId):
 the rule's new cssText, "" when nothing changed (the rule is gone, not a style rule, or the selector is invalid).
 
-Host: `CSSStyleSheet_setRuleSelector :: proc(c: ^Call, sheet: u64, rule_id: u32, selector: string) -> string`
+Host: `api_host_css_style_sheet_set_rule_selector :: proc(c: ^Call, sheet: u64, rule_id: u32, selector: string) -> string`
 
 ### `CSSStyleSheet_ruleTextOf`
 
@@ -4184,7 +4184,7 @@ string CSSStyleSheet_ruleTextOf(u64 sheet, u32 rule_id)
 
 The cssText of the rule numbered `rule_id` as it is now ("" when it is gone).
 
-Host: `CSSStyleSheet_ruleTextOf :: proc(c: ^Call, sheet: u64, rule_id: u32) -> string`
+Host: `api_host_css_style_sheet_rule_text_of :: proc(c: ^Call, sheet: u64, rule_id: u32) -> string`
 
 ### `CSSStyleSheet_setRuleStyle`
 
@@ -4195,7 +4195,7 @@ void CSSStyleSheet_setRuleStyle(u64 sheet, u32 rule_id, string text)
 CSSStyleRule.style written: the style rule numbered `rule_id` takes the declarations of `text` (nothing changes
 for a rule that is gone or is no style rule).
 
-Host: `CSSStyleSheet_setRuleStyle :: proc(c: ^Call, sheet: u64, rule_id: u32, text: string)`
+Host: `api_host_css_style_sheet_set_rule_style :: proc(c: ^Call, sheet: u64, rule_id: u32, text: string)`
 
 ### `CSSStyleSheet_childCount`
 
@@ -4206,7 +4206,7 @@ u32 CSSStyleSheet_childCount(u64 sheet, u32 rule_id)
 CSSGroupingRule.cssRules of the rule numbered `rule_id` (a group, or a style rule's nested rules): their number,
 and the number of one (0 past the end), which names it as CSSStyleSheet_ruleId names a top-level rule.
 
-Host: `CSSStyleSheet_childCount :: proc(c: ^Call, sheet: u64, rule_id: u32) -> u32`
+Host: `api_host_css_style_sheet_child_count :: proc(c: ^Call, sheet: u64, rule_id: u32) -> u32`
 
 ### `CSSStyleSheet_childId`
 
@@ -4214,7 +4214,7 @@ Host: `CSSStyleSheet_childCount :: proc(c: ^Call, sheet: u64, rule_id: u32) -> u
 u32 CSSStyleSheet_childId(u64 sheet, u32 rule_id, u32 index)
 ```
 
-Host: `CSSStyleSheet_childId :: proc(c: ^Call, sheet: u64, rule_id: u32, index: u32) -> u32`
+Host: `api_host_css_style_sheet_child_id :: proc(c: ^Call, sheet: u64, rule_id: u32, index: u32) -> u32`
 
 ### `CSSStyleSheet_insertChildAt`
 
@@ -4227,7 +4227,7 @@ CSSGroupingRule.insertRule(rule, index) on the rule numbered `rule_id`: Index_Si
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_insertChildAt :: proc(c: ^Call, sheet: u64, rule_id: u32, rule: string, index: u32) -> (u32, Api_Error)`
+Host: `api_host_css_style_sheet_insert_child_at :: proc(c: ^Call, sheet: u64, rule_id: u32, rule: string, index: u32) -> (u32, Api_Error)`
 
 ### `CSSStyleSheet_deleteChildAt`
 
@@ -4239,7 +4239,7 @@ CSSGroupingRule.deleteRule(index) on the rule numbered `rule_id`: Index_Size pas
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_deleteChildAt :: proc(c: ^Call, sheet: u64, rule_id: u32, index: u32) -> Api_Error`
+Host: `api_host_css_style_sheet_delete_child_at :: proc(c: ^Call, sheet: u64, rule_id: u32, index: u32) -> Api_Error`
 
 ### `CSSStyleSheet_insertRuleAt`
 
@@ -4251,7 +4251,7 @@ insertRule(rule, index): Index_Size past the end, Syntax when `rule` is not one 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_insertRuleAt :: proc(c: ^Call, sheet: u64, rule: string, index: u32) -> (u32, Api_Error)`
+Host: `api_host_css_style_sheet_insert_rule_at :: proc(c: ^Call, sheet: u64, rule: string, index: u32) -> (u32, Api_Error)`
 
 ### `CSSStyleSheet_deleteRuleAt`
 
@@ -4263,7 +4263,7 @@ deleteRule(index): Index_Size past the end.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CSSStyleSheet_deleteRuleAt :: proc(c: ^Call, sheet: u64, index: u32) -> Api_Error`
+Host: `api_host_css_style_sheet_delete_rule_at :: proc(c: ^Call, sheet: u64, index: u32) -> Api_Error`
 
 ### `CSSStyleSheet_isDisabled`
 
@@ -4273,7 +4273,7 @@ bool CSSStyleSheet_isDisabled(u64 sheet)
 
 sheet.disabled
 
-Host: `CSSStyleSheet_isDisabled :: proc(c: ^Call, sheet: u64) -> bool`
+Host: `api_host_css_style_sheet_is_disabled :: proc(c: ^Call, sheet: u64) -> bool`
 
 ### `CSSStyleSheet_setDisabled`
 
@@ -4281,7 +4281,7 @@ Host: `CSSStyleSheet_isDisabled :: proc(c: ^Call, sheet: u64) -> bool`
 void CSSStyleSheet_setDisabled(u64 sheet, bool disabled)
 ```
 
-Host: `CSSStyleSheet_setDisabled :: proc(c: ^Call, sheet: u64, disabled: bool)`
+Host: `api_host_css_style_sheet_set_disabled :: proc(c: ^Call, sheet: u64, disabled: bool)`
 
 ### `CSSStyleSheet_mediaText`
 
@@ -4291,7 +4291,7 @@ string CSSStyleSheet_mediaText(u64 sheet)
 
 sheet.media.mediaText
 
-Host: `CSSStyleSheet_mediaText :: proc(c: ^Call, sheet: u64) -> string`
+Host: `api_host_css_style_sheet_media_text :: proc(c: ^Call, sheet: u64) -> string`
 
 ### `CSSStyleSheet_setMediaText`
 
@@ -4299,7 +4299,7 @@ Host: `CSSStyleSheet_mediaText :: proc(c: ^Call, sheet: u64) -> string`
 void CSSStyleSheet_setMediaText(u64 sheet, string media)
 ```
 
-Host: `CSSStyleSheet_setMediaText :: proc(c: ^Call, sheet: u64, media: string)`
+Host: `api_host_css_style_sheet_set_media_text :: proc(c: ^Call, sheet: u64, media: string)`
 
 ### `CSSStyleSheet_isConstructed`
 
@@ -4309,7 +4309,7 @@ bool CSSStyleSheet_isConstructed(u64 sheet)
 
 Whether `sheet` is a constructed stylesheet of this page.
 
-Host: `CSSStyleSheet_isConstructed :: proc(c: ^Call, sheet: u64) -> bool`
+Host: `api_host_css_style_sheet_is_constructed :: proc(c: ^Call, sheet: u64) -> bool`
 
 ### `DocumentOrShadowRoot_adopt`
 
@@ -4322,7 +4322,7 @@ Not_Allowed for a sheet that was not constructed.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DocumentOrShadowRoot_adopt :: proc(c: ^Call, root: Api_Node, sheets: []u64) -> Api_Error`
+Host: `api_host_document_or_shadow_root_adopt :: proc(c: ^Call, root: Api_Node, sheets: []u64) -> Api_Error`
 
 ### `XMLSerializer_serialize`
 
@@ -4335,5 +4335,5 @@ well-formed-checked). Range past page.max_fetch_bytes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `XMLSerializer_serialize :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
+Host: `api_host_xml_serializer_serialize :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error)`
 

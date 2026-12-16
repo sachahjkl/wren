@@ -47,9 +47,9 @@ decode_now :: proc(data: []byte, opts: Decode_Options) -> (^Image, Info, Error) 
 }
 
 @(private)
-run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool) -> (img: ^Image, info: Info, err: Error) {
+run :: proc(_: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool) -> (img: ^Image, info: Info, err: Error) {
 	l := opts.limits
-	if len(data) == 0 { return nil, {}, .Empty }
+	if len(data) == 0 do return nil, {}, .Empty
 	if len(data) > l.max_encoded_bytes || len(data) > int(max(u32)) { return nil, {}, .Too_Many_Bytes }
 	info.format = sniff(data, opts.mime, opts.nosniff)
 	switch info.format {

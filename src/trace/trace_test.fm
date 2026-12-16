@@ -122,24 +122,24 @@ zones_pair_on_every_path :: proc(t: ^testing.T) {
 @(test)
 tracelogging_metadata_bytes :: proc(t: ^testing.T) {
 	buf: [ETW_EVENT_BYTES]u8
-	n := event_metadata(buf[:], "Frame", nil)
+	n := event_metadata(buf, "Frame", nil)
 	testing.expect_value(t, n, 9)
 	testing.expect(t, string(buf[:n]) == "\x09\x00\x00Frame\x00", "size, no tags, the name nul-terminated")
 
 	fields := [1]Field {{name = "Name", in_type = IN_ANSISTRING, out_type = OUT_UTF8}}
-	n       = event_metadata(buf[:], "Mark", fields[:])
+	n       = event_metadata(buf, "Mark", fields)
 	testing.expect_value(t, n, 15)
 	testing.expect(t, string(buf[:n]) == "\x0f\x00\x00Mark\x00Name\x00\x82\x23", "a field: its name, its in type chained to its out type")
 
 	plain := [1]Field {{name = "n", in_type = IN_ANSISTRING}}
-	n      = event_metadata(buf[:], "E", plain[:])
+	n      = event_metadata(buf, "E", plain)
 	testing.expect(t, string(buf[:n]) == "\x08\x00\x00E\x00n\x00\x02", "a field without an out type: its in type alone")
 
 	long_name, _ := strings.repeat("x", ETW_EVENT_BYTES, context.temp_allocator)
-	testing.expect_value(t, event_metadata(buf[:], long_name, nil), 0)
+	testing.expect_value(t, event_metadata(buf, long_name, nil), 0)
 
 	traits: [ETW_TRAITS_BYTES]u8
-	n = provider_traits(traits[:], PROVIDER_NAME)
+	n = provider_traits(traits, PROVIDER_NAME)
 	testing.expect(t, string(traits[:n]) == "\x0f\x00Wren.Browser\x00", "the provider's traits: size and name")
 }
 

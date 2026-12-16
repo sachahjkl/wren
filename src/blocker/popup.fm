@@ -22,7 +22,7 @@
 @(private)
 popup_check :: proc(user: rawptr, p: ^page.Page, url: string, gesture: bool) -> bool {
 	b := (^Blocker)(user)
-	if !b.cfg.enabled || !b.cfg.popup || b.engine == nil { return false }
+	if !b.cfg.enabled || !b.cfg.popup || b.engine == nil do return false
 	d := doc_of_page(b, p)
 	opener_url    := ""
 	opener_host   := ""
@@ -39,11 +39,11 @@ popup_check :: proc(user: rawptr, p: ^page.Page, url: string, gesture: bool) -> 
 		site       = site_flags(b, opener_host)
 		unfiltered = .Off in site
 	}
-	if unfiltered || .Off in site { return false }
+	if unfiltered || .Off in site do return false
 
-	req     := adblock.Request {url = url, type = .Popup, method = .Get}
+	req     := adblock.Request {.url, type = .Popup, method = .Get}
 	req.host = adblock.url_host(url)
-	if req.host == "" { return false }
+	if req.host == "" do return false
 	req.source_url, req.source_host, req.source_domain = opener_url, opener_host, opener_domain
 	req.third_party = req.source_domain != "" && adblock.registrable_domain(req.host) != req.source_domain
 

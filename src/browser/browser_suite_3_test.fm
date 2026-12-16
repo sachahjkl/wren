@@ -5,7 +5,6 @@
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "std:testing"
 #import "trame:draw"
 #import "trame:font"
@@ -35,9 +34,9 @@ time :: #import "std:temporal"
 @(test)
 restore_waits_for_height :: proc(t: ^testing.T) {
 	test_app(t)
-	pos, done := restore_step(1200, 300, false)
+	_, done := restore_step(1200, 300, false)
 	testing.expect(t, !done)
-	pos, done = restore_step(1200, 1199.7, false)
+	pos, done := restore_step(1200, 1199.7, false)
 	testing.expect(t, done && pos == 1200)
 	pos, done = restore_step(1200, 300, true)
 	testing.expect(t, done && pos == 300)
@@ -69,7 +68,7 @@ session_trees_round_trip :: proc(t: ^testing.T) {
 	text := session_serialize_tabs([]Session_Tab {st, {url = "about:config"}}, 0, 1024, 1024)
 	tabs, cur, ok := session_parse_tabs(text, 10, 1024)
 	testing.expect(t, ok && cur == 0 && len(tabs) == 2)
-	if len(tabs) != 2 { return }
+	if len(tabs) != 2 do return
 	testing.expect_value(t, len(tabs[0].entries), 3)
 	testing.expect_value(t, len(tabs[1].entries), 0)
 	back: page.Session_History
@@ -104,7 +103,7 @@ tree_layout_rows :: proc(t: ^testing.T) {
 	testing.expect_value(t, rows, 3)
 	testing.expect_value(t, cols, 3)
 	at :: proc(places: []Tree_Place, u: string) -> Tree_Place {
-		for p in places { if p.entry.url == u { return p } }
+		for p in places { if p.entry.url == u do return p }
 
 		return {}
 	}
@@ -155,7 +154,7 @@ tree_layouts_place_without_overlap :: proc(t: ^testing.T) {
 			testing.expect(t, pa.x >= 0 && pa.y >= 0 && pa.x + NODE_SIZE.x <= ext.x + 0.001 && pa.y + NODE_SIZE.y <= ext.y + 0.001)
 
 			for b, j in collections.to_slice(&m.nodes) {
-				if j <= i { continue }
+				if j <= i do continue
 				testing.expect(t, !overlap(pa, tree_node_pos(l, b.col, b.row)), fmt.temp("{} {} {}", (proc "contextless" (_v: Tree_Layout) -> string { #partial switch _v { case .Horizontal: return "Horizontal"; case .Vertical: return "Vertical"; }; return "" })(l), a.entry.url, b.entry.url))
 			}
 
@@ -270,8 +269,8 @@ tree_culling_and_detail :: proc(t: ^testing.T) {
 	// text sizes: exact at a zoom of 1, never above the ideal, few distinct sizes over a continuous zoom
 	testing.expect_value(t, text_size_step(15, 15), 15)
 	testing.expect_value(t, text_size_step(30, 15), 30)
-	sizes    := collections.map_make(f32, bool, 64, context.temp_allocator)
-	prev: f32 = 0
+	sizes := collections.map_make(f32, bool, 64, context.temp_allocator)
+	prev: f32
 
 	for px := f32(6); px < 60; px += 0.1 {
 		fs := text_size_step(px, 15)
@@ -510,7 +509,7 @@ hud_settings_parse :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.set_from_string(&p, "browser.status_bar.items", "zoom, nodes,bogus", .User), config.Set_Error.None)
 	testing.expect_value(t, config.set_from_string(&p, "browser.status_bar.graph.colors", ",#ff0000,nope", .User), config.Set_Error.None)
 	testing.expect_value(t, config.set_from_string(&p, "browser.status_bar.decimal_separator", ",", .User), config.Set_Error.None)
-	testing.expect(t, config.set_from_string(&p, "browser.status_bar.decimal_separator", ";", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.status_bar.decimal_separator", ";", .User) != .None)
 	s = hud_settings_from_prefs(&p)
 	defer hud_settings_destroy(&s)
 	testing.expect_value(t, s.items.count, 2)
@@ -643,7 +642,7 @@ window_errand_requests :: proc(t: ^testing.T) {
 
 // image rendering test
 @(private = "file")
-IR_SIZE :: [2]int {256, 128}
+IR_SIZE :: [256, 128]
 
 @(private = "file")
 Ir_Fx :: struct {
@@ -662,13 +661,13 @@ Ir_Fx :: struct {
 }
 
 @(private = "file")
-ir_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Ir_Fx)(user).face) }
+ir_font :: proc(user: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return lay.Font((^Ir_Fx)(user).face) }
 
 @(private = "file")
 ir_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Ir_Fx)(user).fonts, font.Font_Id(f), size, text) }
 
 @(private = "file")
-ir_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
+ir_metrics :: proc(_: rawptr, _: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 ir_open :: proc(f: ^Ir_Fx, src: string) -> bool {
@@ -800,7 +799,7 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	}
 	f.checker_tex = render.create_texture_rgba(&f.r, 2, 2, mips = false)
 	defer render.destroy_texture(&f.r, f.checker_tex)
-	render.update_texture_rgba(&f.r, f.checker_tex, 0, 0, 2, 2, checker[:])
+	render.update_texture_rgba(&f.r, f.checker_tex, 0, 0, 2, 2, checker)
 
 	down_src: [4 * 4 * 4]u8
 
@@ -817,7 +816,7 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 
 	f.down_tex = render.create_texture_rgba(&f.r, 4, 4, mips = true)
 	defer render.destroy_texture(&f.r, f.down_tex)
-	render.update_texture_rgba(&f.r, f.down_tex, 0, 0, 4, 4, down_src[:])
+	render.update_texture_rgba(&f.r, f.down_tex, 0, 0, 4, 4, down_src)
 
 	// 24x24 alternating 1-px vertical red/blue stripes (like a 24x24 pixel-art navbar logo)
 	logo_src: [24 * 24 * 4]u8
@@ -835,7 +834,7 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 
 	f.logo_tex = render.create_texture_rgba(&f.r, 24, 24, mips = false)
 	defer render.destroy_texture(&f.r, f.logo_tex)
-	render.update_texture_rgba(&f.r, f.logo_tex, 0, 0, 24, 24, logo_src[:])
+	render.update_texture_rgba(&f.r, f.logo_tex, 0, 0, 24, 24, logo_src)
 
 	img := ir_paint(f, proc(f: ^Ir_Fx) {
 			cs_logo   := style.style_of(f.st, dom.find_by_id(f.doc, "logo"))
@@ -924,7 +923,7 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 		}
 	}
 
-	bmp  := canvas2d.Bitmap {w = W, h = H, pix = pix}
+	bmp  := canvas2d.Bitmap {w = W, h = H, .pix}
 	slow := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
 	defer memory.free(slow, context.allocator)
 	fast := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
@@ -944,17 +943,17 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 
 	for &b in fast2 { b = 0xAA } // (what is outside must be written, not left)
 
-	canvas2d.bitmap_read_straight(&bmp, W - 4, H - 3, BW, BH, slow2[:])
-	canvas2d.bitmap_read_straight_fast(&bmp, W - 4, H - 3, BW, BH, fast2[:])
+	canvas2d.bitmap_read_straight(&bmp, W - 4, H - 3, BW, BH, slow2)
+	canvas2d.bitmap_read_straight_fast(&bmp, W - 4, H - 3, BW, BH, fast2)
 	testing.expect(t, slow2 == fast2, "the same bytes past the edges")
-	canvas2d.bitmap_read_straight(&bmp, -3, -2, BW, BH, slow2[:])
-	canvas2d.bitmap_read_straight_fast(&bmp, -3, -2, BW, BH, fast2[:])
+	canvas2d.bitmap_read_straight(&bmp, -3, -2, BW, BH, slow2)
+	canvas2d.bitmap_read_straight_fast(&bmp, -3, -2, BW, BH, fast2)
 	testing.expect(t, slow2 == fast2, "the same bytes before the edges")
 
 	// an opaque bitmap is copied
-	opaque := canvas2d.Bitmap {w = W, h = H, pix = pix, all_opaque = true}
-	canvas2d.bitmap_read_straight(&opaque, 1, 1, BW, BH, slow2[:])
-	canvas2d.bitmap_read_straight_fast(&opaque, 1, 1, BW, BH, fast2[:])
+	opaque := canvas2d.Bitmap {w = W, h = H, .pix, all_opaque = true}
+	canvas2d.bitmap_read_straight(&opaque, 1, 1, BW, BH, slow2)
+	canvas2d.bitmap_read_straight_fast(&opaque, 1, 1, BW, BH, fast2)
 	testing.expect(t, slow2 == fast2, "an opaque bitmap: the same copy")
 }
 
@@ -1182,7 +1181,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got {} want {}", fmt.temp("[{}, {}, {}, {}]", px_at(img_lin, 8, 24)[0], px_at(img_lin, 8, 24)[1], px_at(img_lin, 8, 24)[2], px_at(img_lin, 8, 24)[3]), fmt.temp("[{}, {}, {}, {}]", water_src[0], water_src[1], water_src[2], water_src[3]))
 }
 
-@(private = "file") _odin2fm_lc_0_SZ := [2]int {128, 64}
+@(private = "file") _odin2fm_lc_0_SZ := [128, 64]
 
 // instance shell test
 @(test)
@@ -1238,7 +1237,7 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 	font.init(&fonts)
 	defer font.destroy(&fonts)
 	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
@@ -1258,9 +1257,9 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 
 	// the first command whose keys in effect take the press, as commands_dispatch reads them
 	pressed :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, k: platform.Key, mods: platform.Modifiers) -> string {
-		events := [1]platform.Event {{kind = .Key_Press, key = k, mods = mods}}
+		events := [1]platform.Event {{kind = .Key_Press, key = k, .mods}}
 		Press :: struct { app: ^App, id: string }
-		press := Press {app = app}
+		press := Press {.app}
 		ui.build_frame(s, {
 				window_size = {800, 600}, events = events[:], dt = 1.0 / 60, animations = false, dpi_scale = 1,
 				base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
@@ -1334,11 +1333,11 @@ a_frame_among_wakes_is_kept :: proc(t: ^testing.T) {
 // The measurement cache gives what the toolkit gives (ASCII, Latin-1, anything else), also from several threads at once.
 
 @(private = "file")
-MEASURE_TEXTS := [12]string {
+MEASURE_TEXTS := [
 	"", "a", "Hello, world", "AVATAR Toto WAVE", "kerning: AV To Ty Wa",
 	"déjà vu à la française, ça suffit", "Ærøskøbing ÿ ½ « guillemets »", "naïve café",
 	"œuvre — l’été", "日本語のテキスト", "mixed é and 漢字", "tab\tand\nnewline",
-}
+]
 
 @(test)
 measure_matches_toolkit :: proc(t: ^testing.T) {

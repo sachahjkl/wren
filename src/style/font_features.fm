@@ -1,11 +1,9 @@
 #module style
 
-#import "base:runtime"
 #import "wb:base"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // OpenType features and variations of fonts (CSS Fonts 4 §6, §7): font-feature-settings, font-variation-settings,
 // font-kerning, font-variant-ligatures / -numeric / -east-asian / -position (font-variant-caps is in values_more.odin),
@@ -59,11 +57,11 @@ EAST_ASIAN_NAMES := [East_Asian_Value]string {
 
 // Which font-variant longhand a keyword of the shorthand belongs to (Font_Size: none).
 font_variant_part :: proc(id: string) -> Prop {
-	for n in LIGATURE_NAMES { if n == id { return .Font_Variant_Ligatures } }
+	for n in LIGATURE_NAMES { if n == id do return .Font_Variant_Ligatures }
 
-	for n in NUMERIC_NAMES { if n == id { return .Font_Variant_Numeric } }
+	for n in NUMERIC_NAMES { if n == id do return .Font_Variant_Numeric }
 
-	for n in EAST_ASIAN_NAMES { if n == id { return .Font_Variant_East_Asian } }
+	for n in EAST_ASIAN_NAMES { if n == id do return .Font_Variant_East_Asian }
 
 	switch id {
 	case "sub", "super": return .Font_Variant_Position
@@ -88,15 +86,15 @@ parse_ligatures :: proc(vs: []css.Value) -> (Font_Variant_Ligatures, bool) {
 		found := false
 
 		for n, v in LIGATURE_NAMES {
-			if n != id || v == .None { continue }
+			if n != id || v == .None do continue
 			// one value per group: common, discretionary, historical, contextual
 			pair := Ligature_Value(int(v) & 1 == 1 ?int(v) + 1: int(v) - 1)
-			if v in set || pair in set { return {}, false }
+			if v in set || pair in set do return {}, false
 			set  += {v}
 			found = true
 		}
 
-		if !found { return {}, false }
+		if !found do return {}, false
 	}
 
 	return set, len(items) > 0
@@ -105,7 +103,7 @@ parse_ligatures :: proc(vs: []css.Value) -> (Font_Variant_Ligatures, bool) {
 @(private)
 parse_numeric :: proc(vs: []css.Value) -> (Font_Variant_Numeric, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "normal" { return {}, true }
+	if len(items) == 1 && ident_lower(items[0]) == "normal" do return {}, true
 	set: Font_Variant_Numeric
 
 	for it in items {
@@ -113,22 +111,22 @@ parse_numeric :: proc(vs: []css.Value) -> (Font_Variant_Numeric, bool) {
 		found := false
 
 		for n, v in NUMERIC_NAMES {
-			if n != id { continue }
-			if v in set { return {}, false }
+			if n != id do continue
+			if v in set do return {}, false
 			// exclusive pairs: lining / oldstyle, proportional / tabular, diagonal / stacked
 			#partial switch v {
-			case .Lining: if .Oldstyle in set { return {}, false }
-			case .Oldstyle: if .Lining in set { return {}, false }
-			case .Proportional: if .Tabular in set { return {}, false }
-			case .Tabular: if .Proportional in set { return {}, false }
-			case .Diagonal_Fractions: if .Stacked_Fractions in set { return {}, false }
-			case .Stacked_Fractions: if .Diagonal_Fractions in set { return {}, false }
+			case .Lining: if .Oldstyle in set do return {}, false
+			case .Oldstyle: if .Lining in set do return {}, false
+			case .Proportional: if .Tabular in set do return {}, false
+			case .Tabular: if .Proportional in set do return {}, false
+			case .Diagonal_Fractions: if .Stacked_Fractions in set do return {}, false
+			case .Stacked_Fractions: if .Diagonal_Fractions in set do return {}, false
 			}
 			set  += {v}
 			found = true
 		}
 
-		if !found { return {}, false }
+		if !found do return {}, false
 	}
 
 	return set, len(items) > 0
@@ -137,7 +135,7 @@ parse_numeric :: proc(vs: []css.Value) -> (Font_Variant_Numeric, bool) {
 @(private)
 parse_east_asian :: proc(vs: []css.Value) -> (Font_Variant_East_Asian, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "normal" { return {}, true }
+	if len(items) == 1 && ident_lower(items[0]) == "normal" do return {}, true
 	set: Font_Variant_East_Asian
 
 	for it in items {
@@ -145,12 +143,12 @@ parse_east_asian :: proc(vs: []css.Value) -> (Font_Variant_East_Asian, bool) {
 		found := false
 
 		for n, v in EAST_ASIAN_NAMES {
-			if n != id || v in set { continue }
+			if n != id || v in set do continue
 			set  += {v}
 			found = true
 		}
 
-		if !found { return {}, false }
+		if !found do return {}, false
 	}
 
 	return set, len(items) > 0
@@ -158,11 +156,11 @@ parse_east_asian :: proc(vs: []css.Value) -> (Font_Variant_East_Asian, bool) {
 
 @(private)
 tag_of :: proc(s: string) -> ([4]u8, bool) {
-	if len(s) != 4 { return {}, false }
+	if len(s) != 4 do return {}, false
 	t: [4]u8
 
 	for i in 0..<4 {
-		if s[i] < 0x20 || s[i] > 0x7E { return {}, false }
+		if s[i] < 0x20 || s[i] > 0x7E do return {}, false
 		t[i] = s[i]
 	}
 
@@ -181,7 +179,7 @@ parse_feature_settings :: proc(vs: []css.Value, a: Allocator) -> ([]Font_Feature
 		items := split_items(css.trim_values(part))
 		if len(items) < 1 || len(items) > 2 || !tok_is(items[0], .String) { return nil, false }
 		tag, ok := tag_of(items[0].tok.text)
-		if !ok { return nil, false }
+		if !ok do return nil, false
 		value: u32 = 1
 		if len(items) == 2 {
 			it := items[1]
@@ -210,7 +208,7 @@ parse_variation_settings :: proc(vs: []css.Value, a: Allocator) -> ([]Font_Varia
 		items := split_items(css.trim_values(part))
 		if len(items) != 2 || !tok_is(items[0], .String) || !tok_is(items[1], .Number) { return nil, false }
 		tag, ok := tag_of(items[0].tok.text)
-		if !ok { return nil, false }
+		if !ok do return nil, false
 		out[i] = {tag, f32(items[1].tok.num)}
 	}
 
@@ -235,7 +233,7 @@ apply_font_feature_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Text_Rendering:
 		// CSS / SVG keywords are camelCase (optimizeSpeed...), so match them by hand rather than by the enum name
 		id, ok := ident_raw(vs)
-		if !ok { return false }
+		if !ok do return false
 		switch base.ascii_lower(id) {
 		case "auto": c.text_rendering = .Auto
 		case "optimizespeed": c.text_rendering = .Optimize_Speed
@@ -293,13 +291,13 @@ expand_font_variant :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bo
 			return nil, false
 		}
 		id := ident_lower(it)
-		if id == "historical-forms" { continue }
+		if id == "historical-forms" do continue
 		part := font_variant_part(id)
 		k    := -1
 
 		for p, i in PARTS { if p == part { k = i } }
 
-		if k < 0 { return nil, false }
+		if k < 0 do return nil, false
 		collections.array_append(&groups[k], it)
 	}
 

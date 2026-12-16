@@ -11,7 +11,6 @@
 fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:text/strconv"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -54,14 +53,14 @@ Config :: struct {
 formula_override: string
 
 formula_program :: proc() -> string {
-	if formula_override != "" { return formula_override }
+	if formula_override != "" do return formula_override
 	if v, ok := os.lookup_env("WREN_FORMULA", context.temp_allocator); ok && v != "" { return v }
 	if v, ok := os.lookup_env("FORMULA_BIN", context.temp_allocator); ok && v != "" { return v }
 	return "formula"
 }
 
 repo_root_dir :: proc() -> string {
-	if os.is_dir("src") { return "." }
+	if os.is_dir("src") do return "."
 	return tooling.repo_root(context.temp_allocator)
 }
 
@@ -159,7 +158,7 @@ main :: proc() {
 		_ = os.write_standard_error("test_all: Direct3D setup failed. See build/test_logs/fetch_d3d12.log.\n")
 		os.exit(1)
 	}
-	if asan_by_hand(&cfg) { return }
+	if asan_by_hand(&cfg) do return
 
 	table := build_table(&cfg)
 	os.exit(run_all(&cfg, table))

@@ -3,7 +3,6 @@
 // Preferences of the web APIs of JavaScript that the page answers (api/js_web.widl: navigator, beacons). Registered by
 // register_prefs; copied into Settings.js_web by settings_from_prefs.
 
-#import "base:runtime"
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"

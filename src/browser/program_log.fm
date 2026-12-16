@@ -9,12 +9,9 @@
 // The profile is the user's one even in a private Wren: its own profile is a temporary folder, removed at its end (the log open in
 // it would keep the folder on Windows, and what it said would go with it).
 
-#import "base:runtime"
-filepath :: #import "std:path"
 #import "std:sync"
 #import "wb:base"
 tk_log :: #import "trame:log"
-#import "std:os"
 #import "std:strings"
 
 @(private = "file") program_log_lock: sync.Mutex
@@ -24,13 +21,13 @@ tk_log :: #import "trame:log"
 // Windows; the test runner's own logger stays).
 program_log_install :: proc(profile_dir: string) -> (Logger, bool) {
 	// (`if`, not `when`: the test build checks the code below too)
-	if #config(TEST, false) { return {}, false }
+	if #config(TEST, false) do return {}, false
 	sync.mutex_lock(&program_log_lock)
 	defer sync.mutex_unlock(&program_log_lock)
 	if logger, ok := base.process_logger(); ok { return logger, true }
 	dir, _ := strings.join([]string {profile_dir, "logs"}, "/", context.temp_allocator)
 	// (permanent: the leak report of a check build runs before the main closes it)
-	logger := tk_log.install({program = APP_NAME, dir = dir, echo = IS_DEV_BUILD}, base.permanent_allocator())
+	logger := tk_log.install({program = APP_NAME, .dir, echo = IS_DEV_BUILD}, base.permanent_allocator())
 	base.process_logger_set(logger)
 	return logger, true
 }
@@ -49,7 +46,7 @@ program_log_close :: proc() {
 	sync.mutex_lock(&program_log_lock)
 	defer sync.mutex_unlock(&program_log_lock)
 	logger, ok := base.process_logger()
-	if !ok { return }
+	if !ok do return
 	base.process_logger_clear()
 	tk_log.close(logger)
 }

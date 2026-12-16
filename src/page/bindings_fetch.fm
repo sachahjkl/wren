@@ -17,7 +17,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Body_Kind :: enum u8 { None, Text, Buffer }
 
@@ -85,7 +84,7 @@ buffer_adopt_counted :: proc(p: ^Page, bytes: collections.Array(byte), owner: u3
 @(private)
 fetch_ext_attach :: proc(p: ^Page, f: ^Fetch) -> bool {
 	e := f.ext
-	if e.signal == 0 { return true }
+	if e.signal == 0 do return true
 	if aborted, code, reason := signal_aborted(p, e.signal); aborted {
 		f.state, f.error_kind, f.error = 3, .Aborted, (strings.clone(reason, context.allocator) or_else "")
 		queue_fetch_failure(p, f, code)
@@ -98,7 +97,7 @@ fetch_ext_attach :: proc(p: ^Page, f: ^Fetch) -> bool {
 @(private)
 fetch_abort_algorithm :: proc(p: ^Page, data: u64, signal: u64) {
 	f := base.pool_get(&p.fetches, base.Handle(data))
-	if f == nil || f.state >= 2 { return }
+	if f == nil || f.state >= 2 do return
 	if f.ext != nil { f.ext.algo = 0 }
 	fetch_abort(p, f) // in a worker the request is the page's: a message cancels it
 	_, code, reason := signal_aborted(p, signal)
@@ -119,9 +118,9 @@ queue_fetch_failure :: proc(p: ^Page, f: ^Fetch, code: i64) {
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 			t := (^Fetch_Fail_Task)(data)
 			defer memory.free_ptr(t, context.allocator)
-			if pg == nil { return }
+			if pg == nil do return
 			f := base.pool_get(&pg.fetches, t.fetch)
-			if f == nil { return }
+			if f == nil do return
 			fetch_settle_failure(pg, f, t.code)
 		}, t)
 }
@@ -156,16 +155,16 @@ fetch_settle_failure :: proc(p: ^Page, fp: ^Fetch, code: i64) {
 @(private)
 fetch_call_guest :: proc(p: ^Page, f: ^Fetch) {
 	inst := instance_by_index(p, f.instance)
-	if inst == nil { return }
+	if inst == nil do return
 	h    := f.self
 	argv := [4]u32 {f.user, u32(u64(h)), u32(u64(h) >> 32), u32(f.state)}
-	call_guest(p, inst, f.callback, argv[:])
+	call_guest(p, inst, f.callback, argv)
 }
 
 @(private)
 release_fetch :: proc(p: ^Page, h: base.Handle) {
 	f, ok := base.pool_remove(&p.fetches, h)
-	if !ok { return }
+	if !ok do return
 	fetch_abort(p, &f) // in a worker the request is the page's: a message cancels it
 	p.held -= f.body.count
 	free_fetch(&f)
@@ -178,7 +177,7 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 	p    := f.page
 	e    := f.ext
 	self := f.self
-	if f.state >= 2 { return } // aborted meanwhile: late events are ignored
+	if f.state >= 2 do return // aborted meanwhile: late events are ignored
 	switch ev.kind {
 	case .Response:
 		f.state, f.status, f.type, f.redirected, f.usable = 1, ev.status, ev.type, ev.redirected, ev.usable
@@ -261,7 +260,7 @@ fetch_ext_finished :: proc(p: ^Page, f: ^Fetch) {
 @(private)
 fetch_settle_body :: proc(p: ^Page, f: ^Fetch) {
 	e := f.ext
-	if e.body_promise == 0 || f.state != 2 { return }
+	if e.body_promise == 0 || f.state != 2 do return
 	bp := e.body_promise
 	e.body_promise = 0
 	switch e.body_kind {
@@ -280,7 +279,7 @@ fetch_settle_body :: proc(p: ^Page, f: ^Fetch) {
 @(private)
 fetch_ext_free :: proc(f: ^Fetch) {
 	e := f.ext
-	if e == nil { return }
+	if e == nil do return
 	f.ext = nil
 	p    := f.page
 	if !p.closed {
@@ -329,7 +328,7 @@ stream_pump :: proc(p: ^Page, s: ^Body_Stream) {
 
 @(private)
 stream_fail :: proc(p: ^Page, s: ^Body_Stream, code: i64, msg: string) {
-	if s.failed || s.ended { return }
+	if s.failed || s.ended do return
 	s.failed, s.code = true, code
 	s.error = (strings.clone(msg, context.allocator) or_else "")
 	p.held -= s.pending.count
@@ -348,7 +347,7 @@ request_body :: proc(body: Maybe([]u8), body_buffer: Api_Buffer) -> []byte {
 	return body.? or_else nil
 }
 
-Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error) {
+api_host_fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error) {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	e  := (memory.new(Fetch_Ext, context.allocator) or_else nil)
@@ -358,7 +357,7 @@ Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, bo
 }
 
 // The callback API with an abort signal and an optional buffer body.
-Fetch_startWithSignal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error) {
+api_host_fetch_start_with_signal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error) {
 	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
 	e^ = Fetch_Ext {signal = signal.handle}
 	return fetch_begin(c.page, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), callback, u32(user), e), .None
@@ -384,19 +383,19 @@ consume_body :: proc(c: ^Call, r: Api_Fetch, kind: Body_Kind) -> u64 {
 	return pr
 }
 
-Response_text :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Text) }
+api_host_response_text :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Text) }
 
-Response_arrayBuffer :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
+api_host_response_array_buffer :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
 
-Response_bytes :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
+api_host_response_bytes :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
 
-Response_bodyUsed :: proc(c: ^Call, response: Api_Fetch) -> bool {
+api_host_response_body_used :: proc(_: ^Call, response: Api_Fetch) -> bool {
 	f := response.data
 	return f.ext != nil && f.ext.body_used
 }
 
 // The body as a stream.
-Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
+api_host_response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
 	p := c.page
 	f := response.data
 	if f.ext == nil {
@@ -416,7 +415,7 @@ Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
 	return e.stream, .None
 }
 
-Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
+api_host_stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	collections.array_append(&stream.data.reads, pr)
@@ -425,7 +424,7 @@ Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
 }
 
 // reader.cancel(): the download stops, waiting reads finish with "done".
-Stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream) {
+api_host_stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream) {
 	p := c.page
 	s := stream.data
 	if f := base.pool_get(&p.fetches, s.fetch); f != nil && f.state < 2 {

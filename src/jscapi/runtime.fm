@@ -2,7 +2,6 @@
 
 // JSRuntime / JSContext life cycle, the host hooks, jobs, classes and native functions.
 
-#import "base:runtime"
 jsdate :: #import "wb:jsrt/datetime"
 js :: #import "wb:jsrt"
 #import "std:collections"
@@ -57,7 +56,8 @@ state_of :: #force_inline proc "contextless" (rt: ^js.Runtime) -> ^State { retur
 @(private)
 last_rt: ^js.Runtime
 
-JS_NewRuntime :: proc "c" () -> ^Runtime {
+JS_NewRuntime :: js_new_runtime
+js_new_runtime :: proc "c" () -> ^Runtime {
 	context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()} // memcheck: the JavaScript engine's own heap (a guest allocator), not the browser's process memory
 	if host_allocator.procedure == nil { host_allocator = context.allocator }
 	_ctx_0 := context; _ctx_0.allocator = host_allocator; context = _ctx_0
@@ -84,11 +84,13 @@ JS_NewRuntime :: proc "c" () -> ^Runtime {
 	return wrt(rt)
 }
 
-JS_NewRuntime2 :: proc "c" (mf: ^Malloc_Functions, opaque: rawptr) -> ^Runtime {
-	return JS_NewRuntime()
+JS_NewRuntime2 :: js_new_runtime2
+js_new_runtime2 :: proc "c" (_: ^Malloc_Functions, _: rawptr) -> ^Runtime {
+	return js_new_runtime()
 }
 
-JS_FreeRuntime :: proc "c" (r: ^Runtime) {
+JS_FreeRuntime :: js_free_runtime
+js_free_runtime :: proc "c" (r: ^Runtime) {
 	context = api_ctx()
 	rt     := jrt(r)
 	st     := state_of(rt)
@@ -101,7 +103,8 @@ JS_FreeRuntime :: proc "c" (r: ^Runtime) {
 	if last_rt == rt { last_rt = nil }
 }
 
-JS_NewContext :: proc "c" (r: ^Runtime) -> ^_Pkg_Context {
+JS_NewContext :: js_new_context
+js_new_context :: proc "c" (r: ^Runtime) -> ^_Pkg_Context {
 	context = api_ctx()
 	return wctx(js.context_new(jrt(r)))
 }
@@ -109,51 +112,63 @@ JS_NewContext :: proc "c" (r: ^Runtime) -> ^_Pkg_Context {
 // A context is owned by its runtime and lives until JS_FreeRuntime: objects and functions of that realm point at it
 // (QuickJS counts references to a context; here the caller's reference is simply not what keeps it alive, so freeing it
 // at once, as `$262.createRealm` does right after making the realm, would leave the realm's functions dangling).
-JS_FreeContext :: proc "c" (c: ^_Pkg_Context) {}
+JS_FreeContext :: js_free_context
+js_free_context :: proc "c" (_: ^_Pkg_Context) {}
 
-JS_GetRuntime :: proc "c" (c: ^_Pkg_Context) -> ^Runtime {
+JS_GetRuntime :: js_get_runtime
+js_get_runtime :: proc "c" (c: ^_Pkg_Context) -> ^Runtime {
 	return wrt(jctx(c).rt)
 }
 
-JS_GetContextOpaque :: proc "c" (c: ^_Pkg_Context) -> rawptr {
+JS_GetContextOpaque :: js_get_context_opaque
+js_get_context_opaque :: proc "c" (c: ^_Pkg_Context) -> rawptr {
 	return jctx(c).host_defined
 }
 
-JS_SetContextOpaque :: proc "c" (c: ^_Pkg_Context, opaque: rawptr) {
+JS_SetContextOpaque :: js_set_context_opaque
+js_set_context_opaque :: proc "c" (c: ^_Pkg_Context, opaque: rawptr) {
 	jctx(c).host_defined = opaque
 }
 
-JS_SetMaxStackSize :: proc "c" (r: ^Runtime, stack_size: uint) {
+JS_SetMaxStackSize :: js_set_max_stack_size
+js_set_max_stack_size :: proc "c" (r: ^Runtime, stack_size: uint) {
 	rt := jrt(r)
 	rt.config.max_stack_bytes = stack_size == 0 ?js.DEFAULT_MAX_STACK_BYTES: int(stack_size)
 }
 
 // An entry of the browser into the engine, nested in a call of it or not (stack.odin).
-JS_StackEntered :: proc "c" (r: ^Runtime) { js.stack_host_entered(jrt(r)) }
+JS_StackEntered :: js_stack_entered
+js_stack_entered :: proc "c" (r: ^Runtime) { js.stack_host_entered(jrt(r)) }
 
 // May a native recursion go on (a structured clone)?
-JS_StackOut :: proc "c" (r: ^Runtime) -> bool { return js.stack_out(jrt(r)) }
+JS_StackOut :: js_stack_out
+js_stack_out :: proc "c" (r: ^Runtime) -> bool { return js.stack_out(jrt(r)) }
 
-JS_SetMemoryLimit :: proc "c" (r: ^Runtime, limit: uint) {
+JS_SetMemoryLimit :: js_set_memory_limit
+js_set_memory_limit :: proc "c" (r: ^Runtime, limit: uint) {
 	jrt(r).config.malloc_limit = limit == 0 ? - 1: i64(limit)
 }
 
-JS_SetGCThreshold :: proc "c" (r: ^Runtime, gc_threshold: uint) {
-	if js.GC_STRESS_BYTES > 0 { return } // a stress build keeps its own pace from the first allocation
+JS_SetGCThreshold :: js_set_gc_threshold
+js_set_gc_threshold :: proc "c" (r: ^Runtime, gc_threshold: uint) {
+	if js.GC_STRESS_BYTES > 0 do return // a stress build keeps its own pace from the first allocation
 	jrt(r).gc_threshold = i64(gc_threshold)
 }
 
-JS_GetGCThreshold :: proc "c" (r: ^Runtime) -> uint {
+JS_GetGCThreshold :: js_get_gc_threshold
+js_get_gc_threshold :: proc "c" (r: ^Runtime) -> uint {
 	return uint(jrt(r).gc_threshold)
 }
 
 // After a collection the next one waits for the heap to reach `percent` of what it left, `min_bytes` more at least.
-JS_SetGCGrowth :: proc "c" (r: ^Runtime, percent: uint, min_bytes: uint) {
+JS_SetGCGrowth :: js_set_gc_growth
+js_set_gc_growth :: proc "c" (r: ^Runtime, percent: uint, min_bytes: uint) {
 	rt := jrt(r)
 	rt.gc_growth_percent, rt.gc_min_growth = i64(percent), i64(min_bytes)
 }
 
-JS_SetGCPrologue :: proc "c" (r: ^Runtime, cb: GC_Prologue, opaque: rawptr) {
+JS_SetGCPrologue :: js_set_gc_prologue
+js_set_gc_prologue :: proc "c" (r: ^Runtime, cb: GC_Prologue, opaque: rawptr) {
 	st := state_of(jrt(r))
 	st.gc_prologue        = cb
 	st.gc_prologue_opaque = opaque
@@ -161,38 +176,45 @@ JS_SetGCPrologue :: proc "c" (r: ^Runtime, cb: GC_Prologue, opaque: rawptr) {
 
 // Not part of the quickjs.h API: called at the end of every collection, after the finalizers (what they left to do
 // at once, done once: the glue unpins the nodes of the wrappers it finalized in one call to the browser).
-JS_SetGCEpilogue :: proc "c" (r: ^Runtime, cb: GC_Prologue, opaque: rawptr) {
+JS_SetGCEpilogue :: js_set_gc_epilogue
+js_set_gc_epilogue :: proc "c" (r: ^Runtime, cb: GC_Prologue, opaque: rawptr) {
 	st := state_of(jrt(r))
 	st.gc_epilogue        = cb
 	st.gc_epilogue_opaque = opaque
 }
 
-JS_SetInterruptHandler :: proc "c" (r: ^Runtime, cb: Interrupt_Handler, opaque: rawptr) {
+JS_SetInterruptHandler :: js_set_interrupt_handler
+js_set_interrupt_handler :: proc "c" (r: ^Runtime, cb: Interrupt_Handler, opaque: rawptr) {
 	st := state_of(jrt(r))
 	st.interrupt        = cb
 	st.interrupt_opaque = opaque
 }
 
-JS_SetCanBlock :: proc "c" (r: ^Runtime, can_block: bool) {
+JS_SetCanBlock :: js_set_can_block
+js_set_can_block :: proc "c" (r: ^Runtime, can_block: bool) {
 	jrt(r).config.can_block = can_block
 }
 
-JS_SetRandomState :: proc "c" (c: ^_Pkg_Context, state: u64) {
+JS_SetRandomState :: js_set_random_state
+js_set_random_state :: proc "c" (c: ^_Pkg_Context, state: u64) {
 	rt := jctx(c).rt
 	s  := state == 0 ?1: state
 	rt.random_state = {s, s ~ 0x9e3779b97f4a7c15}
 }
 
-JS_RunGC :: proc "c" (r: ^Runtime) {
+JS_RunGC :: js_run_gc
+js_run_gc :: proc "c" (r: ^Runtime) {
 	context = api_ctx()
 	js.gc_collect(jrt(r))
 }
 
-JS_SetIsHTMLDDA :: proc "c" (c: ^_Pkg_Context, obj: JSValue) {
+JS_SetIsHTMLDDA :: js_set_is_htmldda
+js_set_is_htmldda :: proc "c" (_: ^_Pkg_Context, obj: JSValue) {
 	if tag_of(obj) == TAG_OBJECT { js.as_obj(dec(obj)).bits |= u8(1 << 3) }
 }
 
-JS_ComputeMemoryUsage :: proc "c" (r: ^Runtime, s: ^Memory_Usage) {
+JS_ComputeMemoryUsage :: js_compute_memory_usage
+js_compute_memory_usage :: proc "c" (r: ^Runtime, s: ^Memory_Usage) {
 	context = api_ctx()
 	rt     := jrt(r)
 	s^      = {}
@@ -211,7 +233,8 @@ heap_profile_field :: proc "c" (r: ^Runtime, index: i32) -> i64 {
 }
 
 // The collector reports each reference through here (Class_Def.gc_mark).
-JS_MarkValue :: proc "c" (r: ^Runtime, val: JSValue, mark_func: Mark_Func) {
+JS_MarkValue :: js_mark_value
+js_mark_value :: proc "c" (_: ^Runtime, val: JSValue, mark_func: Mark_Func) {
 	context = api_ctx()
 	js.host_mark_value(cast(^js.Host_Mark_State) mark_func, dec(val))
 }
@@ -219,50 +242,52 @@ JS_MarkValue :: proc "c" (r: ^Runtime, val: JSValue, mark_func: Mark_Func) {
 // ---- hooks the engine calls ----
 
 @(private)
-interrupt_bridge :: proc(rt: ^js.Runtime, user: rawptr) -> bool {
+interrupt_bridge :: proc(rt: ^js.Runtime, _: rawptr) -> bool {
 	st := state_of(rt)
 	return st.interrupt != nil && st.interrupt(wrt(rt), st.interrupt_opaque) != 0
 }
 
 @(private)
-gc_prologue_bridge :: proc(rt: ^js.Runtime, user: rawptr) {
+gc_prologue_bridge :: proc(rt: ^js.Runtime, _: rawptr) {
 	st := state_of(rt)
 	if st.gc_prologue != nil { st.gc_prologue(wrt(rt), st.gc_prologue_opaque) }
 }
 
 @(private)
-gc_epilogue_bridge :: proc(rt: ^js.Runtime, user: rawptr) {
+gc_epilogue_bridge :: proc(rt: ^js.Runtime, _: rawptr) {
 	st := state_of(rt)
 	if st.gc_epilogue != nil { st.gc_epilogue(wrt(rt), st.gc_epilogue_opaque) }
 }
 
 @(private)
-rejection_bridge :: proc(ctx: ^js._Pkg_Context, promise: js.Value, reason: js.Value, handled: bool, user: rawptr) {
+rejection_bridge :: proc(ctx: ^js._Pkg_Context, promise: js.Value, reason: js.Value, handled: bool, _: rawptr) {
 	st := state_of(ctx.rt)
 	if st.rejection != nil { st.rejection(wctx(ctx), enc(promise), enc(reason), handled, st.rejection_opaque) }
 }
 
-JS_SetHostPromiseRejectionTracker :: proc "c" (r: ^Runtime, cb: Rejection_Tracker, opaque: rawptr) {
+JS_SetHostPromiseRejectionTracker :: js_set_host_promise_rejection_tracker
+js_set_host_promise_rejection_tracker :: proc "c" (r: ^Runtime, cb: Rejection_Tracker, opaque: rawptr) {
 	st := state_of(jrt(r))
 	st.rejection        = cb
 	st.rejection_opaque = opaque
 }
 
 @(private)
-compile_strings_bridge :: proc(ctx: ^js._Pkg_Context, source: js.Value, direct: bool, user: rawptr) -> bool {
+compile_strings_bridge :: proc(ctx: ^js._Pkg_Context, source: js.Value, direct: bool, _: rawptr) -> bool {
 	st := state_of(ctx.rt)
-	if st.compile_hook == nil { return true }
+	if st.compile_hook == nil do return true
 	return st.compile_hook(wctx(ctx), enc(source), direct, st.compile_opaque) >= 0
 }
 
-JS_SetCompileStringsHook :: proc "c" (r: ^Runtime, hook: Compile_Strings_Hook, opaque: rawptr) {
+JS_SetCompileStringsHook :: js_set_compile_strings_hook
+js_set_compile_strings_hook :: proc "c" (r: ^Runtime, hook: Compile_Strings_Hook, opaque: rawptr) {
 	st := state_of(jrt(r))
 	st.compile_hook   = hook
 	st.compile_opaque = opaque
 }
 
 @(private)
-dynamic_import_bridge :: proc(ctx: ^js._Pkg_Context, base, specifier, attributes, resolve, reject: js.Value, user: rawptr) -> bool {
+dynamic_import_bridge :: proc(ctx: ^js._Pkg_Context, base, specifier, attributes, resolve, reject: js.Value, _: rawptr) -> bool {
 	st := state_of(ctx.rt)
 	if st.import_hook == nil {
 		// no hook: the module loader function (JS_SetModuleLoaderFunc2) does it, as in QuickJS
@@ -273,7 +298,8 @@ dynamic_import_bridge :: proc(ctx: ^js._Pkg_Context, base, specifier, attributes
 	return st.import_hook(wctx(ctx), enc(base), enc(specifier), enc(attributes), raw_data(funcs[:]), st.import_opaque) >= 0
 }
 
-JS_SetDynamicImportHook :: proc "c" (r: ^Runtime, hook: Dynamic_Import_Hook, opaque: rawptr) {
+JS_SetDynamicImportHook :: js_set_dynamic_import_hook
+js_set_dynamic_import_hook :: proc "c" (r: ^Runtime, hook: Dynamic_Import_Hook, opaque: rawptr) {
 	rt := jrt(r)
 	st := state_of(rt)
 	st.import_hook   = hook
@@ -290,7 +316,7 @@ job_bridge :: proc(ctx: ^js._Pkg_Context, args: []js.Value) -> js.Value {
 	n  := len(args) - 1
 	buf: [8]JSValue
 	argv := buf[:]
-	if n > len(buf) { argv = (memory.make_slice(JSValue, int(n), js.tmp(ctx.rt)) or_else nil) }
+	if n > len(buf) { argv = (memory.make_slice(JSValue, n, js.tmp(ctx.rt)) or_else nil) }
 
 	for i in 0..<n { argv[i] = enc(args[i + 1]) }
 
@@ -299,7 +325,8 @@ job_bridge :: proc(ctx: ^js._Pkg_Context, args: []js.Value) -> js.Value {
 	return r
 }
 
-JS_EnqueueJob :: proc "c" (c: ^_Pkg_Context, job_func: Job_Func, argc: i32, argv: [^]JSValue) -> i32 {
+JS_EnqueueJob :: js_enqueue_job
+js_enqueue_job :: proc "c" (c: ^_Pkg_Context, job_func: Job_Func, argc: i32, argv: [^]JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	vals   := (memory.make_slice(js.Value, int(argc) + 1, js.tmp(ctx.rt)) or_else nil)
@@ -311,11 +338,13 @@ JS_EnqueueJob :: proc "c" (c: ^_Pkg_Context, job_func: Job_Func, argc: i32, argv
 	return 0
 }
 
-JS_IsJobPending :: proc "c" (r: ^Runtime) -> bool {
+JS_IsJobPending :: js_is_job_pending
+js_is_job_pending :: proc "c" (r: ^Runtime) -> bool {
 	return jrt(r).jobs.count > 0
 }
 
-JS_ExecutePendingJob :: proc "c" (r: ^Runtime, pctx: ^^_Pkg_Context) -> i32 {
+JS_ExecutePendingJob :: js_execute_pending_job
+js_execute_pending_job :: proc "c" (r: ^Runtime, pctx: ^^_Pkg_Context) -> i32 {
 	context = api_ctx()
 	rt     := jrt(r)
 	if rt.jobs.count == 0 {
@@ -329,7 +358,8 @@ JS_ExecutePendingJob :: proc "c" (r: ^Runtime, pctx: ^^_Pkg_Context) -> i32 {
 	return res < 0 ? - 1: 1
 }
 
-JS_DropPendingJobs :: proc "c" (r: ^Runtime) -> i32 {
+JS_DropPendingJobs :: js_drop_pending_jobs
+js_drop_pending_jobs :: proc "c" (r: ^Runtime) -> i32 {
 	context = api_ctx()
 	rt     := jrt(r)
 	n      := rt.jobs.count
@@ -342,16 +372,18 @@ JS_DropPendingJobs :: proc "c" (r: ^Runtime) -> i32 {
 
 // ---- classes ----
 
-JS_NewClassID :: proc "c" (r: ^Runtime, pclass_id: ^Class_ID) -> Class_ID {
+JS_NewClassID :: js_new_class_id
+js_new_class_id :: proc "c" (r: ^Runtime, pclass_id: ^Class_ID) -> Class_ID {
 	context = api_ctx()
 	rt     := jrt(r)
-	if pclass_id != nil && pclass_id^ != 0 { return pclass_id^ }
+	if pclass_id != nil && pclass_id^ != 0 do return pclass_id^
 	id := js.host_class_new_id(rt)
 	if pclass_id != nil { pclass_id^ = id }
 	return id
 }
 
-JS_NewClass :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def) -> i32 {
+JS_NewClass :: js_new_class
+js_new_class :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def) -> i32 {
 	context = api_ctx()
 	rt     := jrt(r)
 	st     := state_of(rt)
@@ -377,7 +409,7 @@ JS_NewClass :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def)
 		h.exotic = x
 	}
 	collections.append(&st.classes, e)
-	if !js.host_class_define(rt, class_id, h) { return -1 }
+	if !js.host_class_define(rt, class_id, h) do return -1
 	return 0
 }
 
@@ -399,7 +431,8 @@ class_gc_mark_bridge :: proc(rt: ^js.Runtime, o: ^js.Object, st: ^js.Host_Mark_S
 	e.def.gc_mark(wrt(rt), enc(js.mk_obj(o)), Mark_Func(st))
 }
 
-JS_NewObjectProtoClass :: proc "c" (c: ^_Pkg_Context, proto: JSValue, class_id: Class_ID) -> JSValue {
+JS_NewObjectProtoClass :: js_new_object_proto_class
+js_new_object_proto_class :: proc "c" (c: ^_Pkg_Context, proto: JSValue, class_id: Class_ID) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -415,7 +448,8 @@ JS_NewObjectProtoClass :: proc "c" (c: ^_Pkg_Context, proto: JSValue, class_id: 
 // (Wren) An object of a host class whose opaque data is `size` zeroed bytes of the engine's heap, in one block with the
 // object's host part and freed with it (JS_GetOpaque finds it): no allocation of the host's own, and no free in its
 // finalizer. The class's gc_mark is not called for it until JS_SetOpaqueMarked: zeroed data holds no value.
-JS_NewObjectProtoClassPayload :: proc "c" (c: ^_Pkg_Context, proto: JSValue, class_id: Class_ID, size: i32) -> JSValue {
+JS_NewObjectProtoClassPayload :: js_new_object_proto_class_payload
+js_new_object_proto_class_payload :: proc "c" (c: ^_Pkg_Context, proto: JSValue, class_id: Class_ID, size: i32) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -427,27 +461,31 @@ JS_NewObjectProtoClassPayload :: proc "c" (c: ^_Pkg_Context, proto: JSValue, cla
 // JS_NewObjectProtoClass, no by JS_NewObjectProtoClassPayload). Off while its opaque data holds no value, which spares a
 // collection the call for each such object (the glue's node wrappers with nothing of their own); on before the data
 // takes one.
-JS_SetOpaqueMarked :: proc "c" (c: ^_Pkg_Context, obj: JSValue, marked: bool) {
+JS_SetOpaqueMarked :: js_set_opaque_marked
+js_set_opaque_marked :: proc "c" (c: ^_Pkg_Context, obj: JSValue, marked: bool) {
 	o := object_of(obj)
-	if o == nil { return }
+	if o == nil do return
 	context = api_ctx()
 	js.host_object_set_marked(jctx(c).rt, o, marked)
 }
 
-JS_NewObjectClass :: proc "c" (c: ^_Pkg_Context, class_id: Class_ID) -> JSValue {
-	return JS_NewObjectProtoClass(c, NULL, class_id)
+JS_NewObjectClass :: js_new_object_class
+js_new_object_class :: proc "c" (c: ^_Pkg_Context, class_id: Class_ID) -> JSValue {
+	return js_new_object_proto_class(c, NULL, class_id)
 }
 
-JS_GetOpaque :: proc "c" (v: JSValue, class_id: Class_ID) -> rawptr {
+JS_GetOpaque :: js_get_opaque
+js_get_opaque :: proc "c" (v: JSValue, class_id: Class_ID) -> rawptr {
 	d := js.host_object_of(object_of(v))
-	if d == nil || d.class_id != class_id { return nil }
+	if d == nil || d.class_id != class_id do return nil
 	return d.opaque
 }
 
 // The opaque data of an object and its class in one call (JS_GetClassID's answer in `class_id`; nil for an object of a
 // built-in class, 0 and nil for what is no object), as QuickJS-ng's JS_GetAnyOpaque: the glue reads both for every
 // platform object it is handed.
-JS_GetAnyOpaque :: proc "c" (v: JSValue, class_id: ^Class_ID) -> rawptr {
+JS_GetAnyOpaque :: js_get_any_opaque
+js_get_any_opaque :: proc "c" (v: JSValue, class_id: ^Class_ID) -> rawptr {
 	o := object_of(v)
 	if o == nil { class_id^ = 0; return nil }
 	d := js.host_object_of(o)
@@ -456,8 +494,9 @@ JS_GetAnyOpaque :: proc "c" (v: JSValue, class_id: ^Class_ID) -> rawptr {
 	return d.opaque
 }
 
-JS_GetOpaque2 :: proc "c" (c: ^_Pkg_Context, v: JSValue, class_id: Class_ID) -> rawptr {
-	p := JS_GetOpaque(v, class_id)
+JS_GetOpaque2 :: js_get_opaque2
+js_get_opaque2 :: proc "c" (c: ^_Pkg_Context, v: JSValue, class_id: Class_ID) -> rawptr {
+	p := js_get_opaque(v, class_id)
 	if p == nil {
 		context = api_ctx()
 		js.throw_type_error(jctx(c), "invalid object type")
@@ -465,18 +504,20 @@ JS_GetOpaque2 :: proc "c" (c: ^_Pkg_Context, v: JSValue, class_id: Class_ID) -> 
 	return p
 }
 
-JS_SetOpaque :: proc "c" (v: JSValue, p: rawptr) -> i32 {
+JS_SetOpaque :: js_set_opaque
+js_set_opaque :: proc "c" (v: JSValue, p: rawptr) -> i32 {
 	d := js.host_object_of(object_of(v))
-	if d == nil { return -1 }
+	if d == nil do return -1
 	d.opaque = p
 	return 0
 }
 
-JS_GetClassID :: proc "c" (v: JSValue) -> Class_ID {
+JS_GetClassID :: js_get_class_id
+js_get_class_id :: proc "c" (v: JSValue) -> Class_ID {
 	o := object_of(v)
-	if o == nil { return 0 }
+	if o == nil do return 0
 	d := js.host_object_of(o)
-	if d != nil { return d.class_id }
+	if d != nil do return d.class_id
 	// a built-in class (ArrayBuffer, SharedArrayBuffer, DataView...): its own number, below FIRST_HOST_CLASS, so the
 	// glue can tell them apart (it compares the ids of the built-ins it samples at start-up)
 	return u32(o.class)
@@ -493,8 +534,8 @@ desc_from_c :: proc(rt: ^js.Runtime, pd: ^Property_Descriptor, d: ^js.Prop_Desc)
 		d^ = {
 			getter = dec(pd.getter),
 			setter = dec(pd.setter),
-			flags  = flags,
-			has    = {.get, .set, .enumerable, .configurable},
+			.flags,
+			has = {.get, .set, .enumerable, .configurable},
 		}
 		js.root(rt, d.getter)
 		js.root(rt, d.setter)
@@ -502,8 +543,8 @@ desc_from_c :: proc(rt: ^js.Runtime, pd: ^Property_Descriptor, d: ^js.Prop_Desc)
 		if pd.flags & PROP_WRITABLE != 0 { flags += { .writable } }
 		d^ = {
 			value = dec(pd.value),
-			flags = flags,
-			has   = {.value, .writable, .enumerable, .configurable},
+			.flags,
+			has = {.value, .writable, .enumerable, .configurable},
 		}
 		js.root(rt, d.value)
 	}
@@ -533,14 +574,14 @@ ex_own_keys :: proc(ctx: ^js._Pkg_Context, o: ^js.Object, out: ^collections.Arra
 	for i in 0..<int(n) {
 		a   := tab[i].atom
 		sym := js.atom_is_symbol(ctx.rt, a)
-		if sym && .symbols not_in filter { continue }
-		if !sym && .strings not_in filter { continue }
+		if sym && .symbols not_in filter do continue
+		if !sym && .strings not_in filter do continue
 		collections.append(out, a)
 		js.root_atom(ctx.rt, a) // (the host's reference goes with the table: the list keeps the atom until the caller is done)
 	}
 
 	// the table's atoms were the host's (JS_NewAtom), as QuickJS's js_free_prop_enum takes them
-	if tab != nil { JS_FreePropertyEnum(wctx(ctx), tab, n) }
+	if tab != nil { js_free_property_enum(wctx(ctx), tab, n) }
 	return true
 }
 
@@ -679,7 +720,7 @@ bridge_invoke :: proc(ctx: ^js._Pkg_Context, this: js.Value, args: []js.Value, m
 		fdata: [8]JSValue
 		fd := fdata[:]
 		n  := len(data) - 2
-		if n > len(fdata) { fd = (memory.make_slice(JSValue, int(n), js.tmp(rt)) or_else nil) }
+		if n > len(fdata) { fd = (memory.make_slice(JSValue, n, js.tmp(rt)) or_else nil) }
 
 		for i in 0..<n { fd[i] = enc(data[i + 2]) }
 
@@ -715,7 +756,8 @@ make_native :: proc(ctx: ^js._Pkg_Context, fn: rawptr, name: string, length: int
 	return js.mk_obj(o)
 }
 
-JS_NewCFunction2 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, length: i32, cproto: i32, magic: i32) -> JSValue {
+JS_NewCFunction2 :: js_new_c_function2
+js_new_c_function2 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, length: i32, cproto: i32, magic: i32) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -723,7 +765,8 @@ JS_NewCFunction2 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, lengt
 	return own(ctx.rt, make_native(ctx, rawptr(fn), string(name), int(length), int(cproto), magic, nil))
 }
 
-JS_NewCFunction3 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, length: i32, cproto: i32, magic: i32, proto_val: JSValue, n_fields: i32) -> JSValue {
+JS_NewCFunction3 :: js_new_c_function3
+js_new_c_function3 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, length: i32, cproto: i32, magic: i32, proto_val: JSValue, _: i32) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -733,7 +776,8 @@ JS_NewCFunction3 :: proc "c" (c: ^_Pkg_Context, fn: Native, name: cstring, lengt
 	return own(ctx.rt, make_native(ctx, rawptr(fn), string(name), int(length), int(cproto), magic, nil, po))
 }
 
-JS_NewCFunctionData2 :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, name: cstring, length: i32, magic: i32, data_len: i32, data: [^]JSValue) -> JSValue {
+JS_NewCFunctionData2 :: js_new_c_function_data2
+js_new_c_function_data2 :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, name: cstring, length: i32, magic: i32, data_len: i32, data: [^]JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -745,15 +789,17 @@ JS_NewCFunctionData2 :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, name: cstri
 	return own(ctx.rt, make_native(ctx, rawptr(fn), string(name), int(length), PROTO_DATA, magic, user))
 }
 
-JS_NewCFunctionData :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, length: i32, magic: i32, data_len: i32, data: [^]JSValue) -> JSValue {
-	return JS_NewCFunctionData2(c, fn, "", length, magic, data_len, data)
+JS_NewCFunctionData :: js_new_c_function_data
+js_new_c_function_data :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, length: i32, magic: i32, data_len: i32, data: [^]JSValue) -> JSValue {
+	return js_new_c_function_data2(c, fn, "", length, magic, data_len, data)
 }
 
 // JS_SetConstructor: func.prototype = proto (no attributes), proto.constructor = func.
-JS_SetConstructor :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, proto: JSValue) -> i32 {
+JS_SetConstructor :: js_set_constructor
+js_set_constructor :: proc "c" (c: ^_Pkg_Context, func_obj: JSValue, proto: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
-	if tag_of(func_obj) != TAG_OBJECT || tag_of(proto) != TAG_OBJECT { return -1 }
+	if tag_of(func_obj) != TAG_OBJECT || tag_of(proto) != TAG_OBJECT do return -1
 	f, p := js.as_obj(dec(func_obj)), js.as_obj(dec(proto))
 	if js.define_own_property(ctx, f, js.pa(.A_prototype), js.data_desc(js.mk_obj(p), {}), true) < 0 { return -1 }
 	if js.define_own_property(ctx, p, js.pa(.A_constructor), js.data_desc(js.mk_obj(f), js.CW), true) < 0 { return -1 }

@@ -31,7 +31,7 @@ Vx :: struct {
 
 @(private = "file")
 vx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font {
-	for f in families { if f == "tall" || f == "Tall" { return TALL } }
+	for f in families { if f == "tall" || f == "Tall" do return TALL }
 
 	return MAIN
 }
@@ -57,7 +57,7 @@ vx_metrics :: proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return fa
 // Text with a character past U+00FF falls back to the tall face.
 @(private = "file")
 vx_fallback :: proc(user: rawptr, f: Font, size: f32, text: string, out: []Font_Metrics) -> int {
-	if f == TALL || len(out) == 0 { return 0 }
+	if f == TALL || len(out) == 0 do return 0
 
 	for r in text {
 		if r > 0xFF { out[0] = face_metrics(TALL, size); return 1 }
@@ -98,7 +98,7 @@ vx_unload :: proc(f: ^Vx) {
 @(private = "file")
 vx_rect :: proc(f: ^Vx, id: string) -> Rect {
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, id), f.vp, 0)
-	if !ok { return Rect { { -1, -1 }, { -1, -1 } } }
+	if !ok do return Rect { { -1, -1 }, { -1, -1 } }
 	return r.border
 }
 

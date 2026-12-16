@@ -28,7 +28,7 @@ EXTENSION_NOT_FOUND :: "net::ERR_FILE_NOT_FOUND"
 
 // The rules of section 3.4 (pure). `initiator`: nil for a navigation the browser starts. `rel`: the normalised path.
 extension_may_load :: proc(initiator: ^Environment, im: ^extensions.Image, rel: string) -> bool {
-	if initiator == nil { return true } // rule 2
+	if initiator == nil do return true // rule 2
 	o := initiator.origin
 	if !o.opaque && o.scheme == extensions.SCHEME_CHROME && o.host == im.id { return true } // rule 1
 
@@ -37,9 +37,9 @@ extension_may_load :: proc(initiator: ^Environment, im: ^extensions.Image, rel: 
 
 		for r in war.resources { if extensions.glob_match(r, rel) { listed = true; break } }
 
-		if !listed { continue }
+		if !listed do continue
 
-		for p in war.matches { if extensions.pattern_matches(p, initiator.location) { return true } }
+		for p in war.matches { if extensions.pattern_matches(p, initiator.location) do return true }
 	}
 
 	return false
@@ -48,10 +48,10 @@ extension_may_load :: proc(initiator: ^Environment, im: ^extensions.Image, rel: 
 // The extension and the path a URL of the scheme names, when it may be loaded by `initiator` (nil, "" otherwise).
 extension_resolve :: proc(reg: ^extensions.Registry, target: url.URL, initiator: ^Environment) -> (^extensions.Extension, string) {
 	e := extensions.registry_running(reg, target.scheme, target.host)
-	if e == nil { return nil, "" }
+	if e == nil do return nil, ""
 	rel, ok := extensions.package_path_normalize(url.percent_decode(target.path), context.temp_allocator)
 	if !ok || rel == "" || !extensions.image_has_file(e.image, rel) { return nil, "" }
-	if !extension_may_load(initiator, e.image, rel) { return nil, "" }
+	if !extension_may_load(initiator, e.image, rel) do return nil, ""
 	return e, rel
 }
 
@@ -93,9 +93,9 @@ extension_work :: proc(data: rawptr) {
 	j := (^Ext_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	entry, found := collections.get(&j.image.files, j.rel)
-	if !found || entry.size > i64(j.max) { return }
+	if !found || entry.size > i64(j.max) do return
 	bytes, err := os.read_entire_file((strings.concatenate([]string {j.image.root, "/", j.rel}, context.temp_allocator) or_else ""), context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	j.data, j.ok = bytes, true
 }
 
@@ -113,7 +113,7 @@ extension_done :: proc(data: rawptr) {
 	j := (^Ext_Job)(data)
 	defer extension_discard(data)
 	t := base.pool_get(&j.loader.tasks, j.task)
-	if t == nil { return }
+	if t == nil do return
 	if !j.ok { fail(t, .Blocked_File, EXTENSION_NOT_FOUND); return }
 	mime := mime_for_extension(j.rel)
 	raw  := http.headers_make(context.temp_allocator)
@@ -130,7 +130,7 @@ extension_done :: proc(data: rawptr) {
 	head := t.method == "HEAD"
 	send_response(t, 200, raw, m, has)
 	cur := base.pool_get(&l.tasks, h)
-	if cur == nil { return }
+	if cur == nil do return
 	body := head ? nil: j.data
 	if cur.collect {
 		collections.append_slice(&cur.collected, body)

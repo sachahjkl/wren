@@ -18,11 +18,11 @@ time :: #import "std:temporal"
 // height only, a text changed in one paragraph, a style restyle comparison.
 @(test)
 bench_passes :: proc(t: ^testing.T) {
-	if os.get_env("WREN_LAYOUT_BENCH", context.temp_allocator) == "" { return }
+	if os.get_env("WREN_LAYOUT_BENCH", context.temp_allocator) == "" do return
 	name := os.get_env("WREN_LAYOUT_BENCH_PAGE", context.temp_allocator)
 	if name == "" { name = "p10k" }
 	data, err := os.read_entire_file(fmt.temp("build/perf/{}.html", name), context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	defer memory.free(data, context.allocator)
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
@@ -52,7 +52,7 @@ bench_passes :: proc(t: ^testing.T) {
 	defer shutdown_threads()
 	vp := Vec2 {1500, 900}
 	input :: proc(doc: ^dom.Document, st: ^style.Styled, set: ^Settings, api: Text_Api, vp: Vec2) -> Input {
-		return Input {doc = doc, styled = st, settings = set, text = api, viewport = vp, scale = 1.5, band_h = 256}
+		return Input {.doc, styled = st, settings = set, text = api, viewport = vp, scale = 1.5, band_h = 256}
 	}
 
 	report :: proc(what: string, l: ^Layout, t0: time.Monotonic_Instant) {

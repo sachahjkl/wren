@@ -13,7 +13,6 @@ fmt :: #import "std:format"
 #import "std:math"
 #import "std:strings"
 #import "std:memory"
-#import "std:os"
 
 // The kinds of context a member allows ([Contexts=] of the description).
 Ext_Contexts :: bit_set[Ext_Kind; u8]
@@ -74,19 +73,19 @@ EXT_JSON_KIND_NAMES := [Ext_Json_Kind]string {.Null = "null", .Bool = "boolean",
 // one first taken, then left out). False: no assignment fits ("No matching signature").
 ext_match :: proc(args: json.Array, params: []Ext_Param_Spec, out: []json.Value) -> bool {
 	step :: proc(args: json.Array, ai: int, params: []Ext_Param_Spec, pi: int, out: []json.Value) -> bool {
-		if pi == len(params) { return ai == args.items.count }
+		if pi == len(params) do return ai == args.items.count
 		p := params[pi]
 		if ai < args.items.count {
 			k := ext_json_kind(args.items.data[ai])
 			if k in p.kinds {
 				out[pi] = args.items.data[ai]
-				if step(args, ai + 1, params, pi + 1, out) { return true }
+				if step(args, ai + 1, params, pi + 1, out) do return true
 			} else if k == .Null && p.optional {
 				out[pi] = nil
-				if step(args, ai + 1, params, pi + 1, out) { return true }
+				if step(args, ai + 1, params, pi + 1, out) do return true
 			}
 		}
-		if !p.optional { return false }
+		if !p.optional do return false
 		out[pi] = nil
 		return step(args, ai, params, pi + 1, out)
 	}
@@ -137,7 +136,7 @@ ext_number :: proc(v: json.Value) -> (f64, bool) {
 
 ext_dec_bool :: proc(v: json.Value, out: ^bool, err: ^string) -> bool {
 	b, ok := v.(json.Boolean)
-	if !ok { return ext_type_error(err, "boolean", v) }
+	if !ok do return ext_type_error(err, "boolean", v)
 	out^ = b
 	return true
 }
@@ -152,7 +151,7 @@ ext_dec_int :: proc(v: json.Value, out: ^i64, err: ^string) -> bool {
 }
 
 ext_dec_int_in :: proc(v: json.Value, lo, hi: i64, out: ^i64, err: ^string) -> bool {
-	if !ext_dec_int(v, out, err) { return false }
+	if !ext_dec_int(v, out, err) do return false
 	if out^ < lo { err^ = fmt.temp("Value must be at least {}.", lo); return false }
 	if out^ > hi { err^ = fmt.temp("Value must not be greater than {}.", hi); return false }
 	return true
@@ -166,7 +165,7 @@ ext_dec_f64 :: proc(v: json.Value, out: ^f64, err: ^string) -> bool {
 }
 
 ext_dec_f64_in :: proc(v: json.Value, lo, hi: f64, out: ^f64, err: ^string) -> bool {
-	if !ext_dec_f64(v, out, err) { return false }
+	if !ext_dec_f64(v, out, err) do return false
 	if out^ < lo { err^ = fmt.temp("Value must be at least {}.", lo); return false }
 	if out^ > hi { err^ = fmt.temp("Value must not be greater than {}.", hi); return false }
 	return true
@@ -174,26 +173,26 @@ ext_dec_f64_in :: proc(v: json.Value, lo, hi: f64, out: ^f64, err: ^string) -> b
 
 ext_dec_string :: proc(v: json.Value, out: ^string, err: ^string) -> bool {
 	s, ok := v.(json.String)
-	if !ok { return ext_type_error(err, "string", v) }
+	if !ok do return ext_type_error(err, "string", v)
 	out^ = s
 	return true
 }
 
-ext_dec_any :: proc(v: json.Value, out: ^json.Value, err: ^string) -> bool {
+ext_dec_any :: proc(v: json.Value, out: ^json.Value, _: ^string) -> bool {
 	out^ = v
 	return true
 }
 
 ext_dec_object :: proc(v: json.Value, out: ^json.Object, err: ^string) -> bool {
 	o, ok := v.(json.Object)
-	if !ok { return ext_type_error(err, "object", v) }
+	if !ok do return ext_type_error(err, "object", v)
 	out^ = o
 	return true
 }
 
 ext_dec_enum :: proc(v: json.Value, values: []string, out: ^string, err: ^string) -> bool {
 	s, ok := v.(json.String)
-	if !ok { return ext_type_error(err, "string", v) }
+	if !ok do return ext_type_error(err, "string", v)
 
 	for x in values {
 		if x == s { out^ = s; return true }

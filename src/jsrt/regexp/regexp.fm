@@ -16,7 +16,6 @@
 //   named_group_index(&re, name) -> (int, bool)
 //   destroy(&re)
 
-#import "base:runtime"
 #import "std:strings"
 uni :: #import "../unicode"
 #import "std:collections"
@@ -86,7 +85,7 @@ destroy :: proc(re: ^Regexp) {
 
 named_group_index :: proc(re: ^Regexp, name: string) -> (int, bool) {
 	for n, i in collections.to_slice(&re.group_names) {
-		if n == name { return re.group_indices.data[i], true }
+		if n == name do return re.group_indices.data[i], true
 	}
 
 	return 0, false
@@ -109,12 +108,12 @@ parse_flags :: proc(s: string) -> (flags: Flags, ok: bool) {
 		case 'y': f = .Sticky
 		case: return {}, false
 		}
-		if f in seen { return {}, false }
+		if f in seen do return {}, false
 		seen += {f}
 	}
 
 	// `u` and `v` are mutually exclusive.
-	if .Unicode in seen && .Unicode_Sets in seen { return {}, false }
+	if .Unicode in seen && .Unicode_Sets in seen do return {}, false
 	return seen, true
 }
 

@@ -13,7 +13,7 @@ OPT :: Parse_Options {max_nesting_depth = 64, max_rules = 1000, max_errors_kept 
 selector_of :: proc(src: string) -> string {
 	s := parse_stylesheet(src, OPT)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
-	if len(s.rules) == 0 { return "(none)" }
+	if len(s.rules) == 0 do return "(none)"
 	return clone_temp(s.rules[0].selector_text)
 }
 

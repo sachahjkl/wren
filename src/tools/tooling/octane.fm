@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:slice"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 // Octane, pinned: a commit of github.com/chromium/octane, every file by its SHA-256. `wrentool bench js` measures it by time; the cost gate of test_all
 // (`jsengine cost -octane`, src/md/features/js-cost.md) counts its instructions. Both fetch it here, into one folder.
@@ -49,7 +48,7 @@ OCTANE_SUITE := []Octane_Benchmark {
 }
 
 octane_benchmark :: proc(name: string) -> (b: Octane_Benchmark, found: bool) {
-	for s in OCTANE_SUITE { if s.name == name { return s, true } }
+	for s in OCTANE_SUITE { if s.name == name do return s, true }
 
 	return
 }
@@ -68,7 +67,7 @@ octane_fetch :: proc(dir: string, names: []string, log: string = "") -> bool {
 	}
 
 	for f in OCTANE_FILES {
-		if !slice.contains(collections.to_slice(&wanted), f.name) { continue }
+		if !slice.contains(collections.to_slice(&wanted), f.name) do continue
 		if !download_pinned((strings.concatenate([]string { OCTANE_URL, f.name }, context.temp_allocator) or_else ""), fmt.temp("{}/{}", dir, f.name), f.sha, log) { return false }
 	}
 

@@ -14,7 +14,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The console's byte budget, when armed, is never below this.
 DEV_CONSOLE_MIN_BYTES :: 1024
@@ -31,11 +30,11 @@ computed_property_names :: proc() -> []string { return computed_names[:] }
 // The resolved value of property `name` of element `h` ("" when the element has no style or the property is not known).
 // The strings live in the temporary allocator.
 computed_property :: proc(p: ^Page, h: base.Handle, name: string) -> string {
-	if p == nil || p.closed { return "" }
+	if p == nil || p.closed do return ""
 	st := js_dom_styled(p)
-	if st == nil { return "" }
+	if st == nil do return ""
 	cs := style.style_of(st, h)
-	if cs == nil { return "" }
+	if cs == nil do return ""
 	return computed_value(cs, name, used_box(p, h))
 }
 
@@ -44,34 +43,34 @@ computed_property :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 
 // Whether the style engine takes `value` for `property` (CSS.supports): the keywords the Styles pane suggests for it.
 dev_supports :: proc(p: ^Page, property, value: string) -> bool {
-	if p == nil || p.closed || p.engine == nil { return false }
+	if p == nil || p.closed || p.engine == nil do return false
 	return style.supports_declaration(p.engine, property, value, style.parse_options(&p.settings.style))
 }
 
 // The style rules that match `h`, strongest first (`ua`: the browser's own included). Memory of the temporary allocator.
 dev_matched_rules :: proc(p: ^Page, h: base.Handle, ua: bool = false) -> []style.Dev_Rule {
-	if p == nil || p.closed || p.engine == nil { return nil }
+	if p == nil || p.closed || p.engine == nil do return nil
 	return style.dev_matched_rules(p.engine, p.doc, effective_state(p), h, ua)
 }
 
 // A rule's declarations replaced (an edit, a property switched off): the page restyles at its next frame.
 dev_set_rule_decls :: proc(p: ^Page, sheet: ^style.Sheet, rule: ^css.Rule, decls: []style.Dev_Decl) {
-	if p == nil || p.closed || p.engine == nil { return }
+	if p == nil || p.closed || p.engine == nil do return
 	style.dev_set_rule_decls(p.engine, sheet, rule, decls)
 	p.style_stale = true
 }
 
 // The declarations of the style attribute of `h`.
 dev_inline_decls :: proc(p: ^Page, h: base.Handle) -> []style.Dev_Decl {
-	if p == nil || p.closed || p.engine == nil { return nil }
+	if p == nil || p.closed || p.engine == nil do return nil
 	text, ok := dom.get_attribute(p.doc, h, "style")
-	if !ok { return nil }
+	if !ok do return nil
 	return style.dev_parse_inline(p.engine, text)
 }
 
 // The style attribute of `h` set to `text` (empty: removed).
 dev_set_style_attribute :: proc(p: ^Page, h: base.Handle, text: string) {
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	if text == "" { dom.remove_attribute(p.doc, h, "style") } else { dom.set_attribute(p.doc, h, "style", text) }
 }
 
@@ -87,14 +86,14 @@ Dev_Listener :: struct {
 
 // The listeners of the page's scripts on `h` (memory of the temporary allocator).
 dev_listeners :: proc(p: ^Page, h: base.Handle) -> []Dev_Listener {
-	if p == nil || p.closed { return nil }
+	if p == nil || p.closed do return nil
 	n := dom.get(p.doc, h)
-	if n == nil { return nil }
+	if n == nil do return nil
 	listeners := dom.node_listeners(p.doc, h)
 	out       := collections.array_make(Dev_Listener, len(listeners), context.temp_allocator)
 
 	for l in listeners {
-		if l.removed { continue }
+		if l.removed do continue
 		collections.array_append(&out, Dev_Listener {type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
 	}
 
@@ -105,27 +104,27 @@ dev_listeners :: proc(p: ^Page, h: base.Handle) -> []Dev_Listener {
 // Markup and tree edits
 
 dev_outer_html :: proc(p: ^Page, h: base.Handle) -> string {
-	if p == nil || p.closed { return "" }
+	if p == nil || p.closed do return ""
 	return serialize_html(p.doc, h, true)
 }
 
 dev_inner_html :: proc(p: ^Page, h: base.Handle) -> string {
-	if p == nil || p.closed { return "" }
+	if p == nil || p.closed do return ""
 	return serialize_html(p.doc, h, false)
 }
 
 // The element `h` replaced by the nodes of `markup`; "" when it worked, else why not.
 dev_set_outer_html :: proc(p: ^Page, h: base.Handle, markup: string) -> string {
-	if p == nil || p.closed { return "the page is gone" }
+	if p == nil || p.closed do return "the page is gone"
 	n := dom.get(p.doc, h)
-	if n == nil || n.parent == base.NIL_HANDLE { return "this node has no parent" }
+	if n == nil || n.parent == base.NIL_HANDLE do return "this node has no parent"
 	c  := Call {page = p}
 	pn := dom.get(p.doc, n.parent)
 	if pn.kind == .Document { return "the document element cannot be replaced" }
 	ctx := n.parent
 	if pn.kind == .Fragment { ctx = base.NIL_HANDLE }
 	frag, err := parse_fragment_for(&c, ctx, markup)
-	if err != .None { return "the markup could not be parsed" }
+	if err != .None do return "the markup could not be parsed"
 	err = replace_child(&c, n.parent, frag, h)
 	dom.destroy_unpinned(p.doc, frag)
 	return err == .None ?"": "the node cannot be replaced there"
@@ -133,25 +132,25 @@ dev_set_outer_html :: proc(p: ^Page, h: base.Handle, markup: string) -> string {
 
 // The text of a text node or comment set.
 dev_set_text :: proc(p: ^Page, h: base.Handle, text: string) {
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	dom.set_text_content(p.doc, h, text)
 }
 
 dev_set_attribute :: proc(p: ^Page, h: base.Handle, name, value: string) -> bool {
-	if p == nil || p.closed { return false }
+	if p == nil || p.closed do return false
 	return dom.set_attribute(p.doc, h, name, value) == .None
 }
 
 dev_remove_attribute :: proc(p: ^Page, h: base.Handle, name: string) {
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	dom.remove_attribute(p.doc, h, name)
 }
 
 // The node taken out of the tree.
 dev_remove_node :: proc(p: ^Page, h: base.Handle) -> bool {
-	if p == nil || p.closed { return false }
+	if p == nil || p.closed do return false
 	n := dom.get(p.doc, h)
-	if n == nil || n.parent == base.NIL_HANDLE { return false }
+	if n == nil || n.parent == base.NIL_HANDLE do return false
 	dom.detach(p.doc, h)
 	dom.destroy_unpinned(p.doc, h)
 	return true
@@ -159,20 +158,20 @@ dev_remove_node :: proc(p: ^Page, h: base.Handle) -> bool {
 
 // A deep copy of the node right after it; its handle (NIL when it could not).
 dev_duplicate_node :: proc(p: ^Page, h: base.Handle) -> base.Handle {
-	if p == nil || p.closed { return base.NIL_HANDLE }
+	if p == nil || p.closed do return base.NIL_HANDLE
 	n := dom.get(p.doc, h)
 	if n == nil || n.parent == base.NIL_HANDLE || n.kind == .Document { return base.NIL_HANDLE }
 	copy := dom.clone_node(p.doc, h, true)
-	if copy == base.NIL_HANDLE { return base.NIL_HANDLE }
+	if copy == base.NIL_HANDLE do return base.NIL_HANDLE
 	insert_node(p.doc, n.parent, copy, n.next)
 	return copy
 }
 
 // `h` moved under `parent`, before `before` (NIL: last): a drag and drop in the tree.
 dev_move_node :: proc(p: ^Page, h, parent, before: base.Handle) -> string {
-	if p == nil || p.closed { return "the page is gone" }
+	if p == nil || p.closed do return "the page is gone"
 	c := Call {page = p}
-	if before == h { return "" }
+	if before == h do return ""
 	err := pre_insert(&c, parent, h, before)
 	return err == .None ?"": "the node cannot go there"
 }
@@ -184,9 +183,9 @@ Dev_Storage_Item :: struct { key, value: string }
 
 // The items of localStorage or sessionStorage (memory of the temporary allocator); ok false when the page may not use it.
 dev_storage_items :: proc(p: ^Page, session: bool) -> (items: []Dev_Storage_Item, ok: bool) {
-	if p == nil || p.closed { return nil, false }
+	if p == nil || p.closed do return nil, false
 	a, err := storage_area_of(p, session ? .Session: .Local)
-	if a == nil || err != 0 { return nil, false }
+	if a == nil || err != 0 do return nil, false
 	out := (memory.make_slice(Dev_Storage_Item, a.items.count, context.temp_allocator) or_else nil)
 
 	for it, i in collections.array_to_slice(&a.items) { out[i] = { it.key, it.value } }
@@ -237,7 +236,7 @@ effective_state :: proc(p: ^Page) -> style.State {
 	// :focus-within normally follows the focused element; while nothing forces it, mirror the shell's focus so the match is
 	// unchanged. A forced :focus-within then overrides just this, without touching :focus / :focus-visible.
 	s.focus_within = s.focus
-	if f.el == base.NIL_HANDLE || dom.get(p.doc, f.el) == nil { return s }
+	if f.el == base.NIL_HANDLE || dom.get(p.doc, f.el) == nil do return s
 	if f.hover { s.hover = f.el }
 	if f.active { s.active = f.el }
 	if f.focus { s.focus, s.focus_visible, s.focus_within = f.el, true, f.el }
@@ -250,10 +249,10 @@ dev_forced :: proc(p: ^Page) -> Forced_State { return p == nil ? {}: p.forced }
 
 // Forces (or stops forcing) the states of `el`; the element that had some loses them. Restyled by the next styles pass.
 dev_force_state :: proc(p: ^Page, el: base.Handle, hover, active, focus, focus_within, visited: bool) {
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	p.forced = {}
 	if hover || active || focus || focus_within || visited {
-		p.forced = Forced_State {el = el, hover = hover, active = active, focus = focus, focus_within = focus_within, visited = visited}
+		p.forced = Forced_State {.el, .hover, .active, .focus, .focus_within, .visited}
 	}
 }
 
@@ -273,15 +272,15 @@ dev_console_call :: proc(p: ^Page, call: string) {
 // A node of the document stored under a global name (temp1...): found again by its position among the children from the
 // document. False when it is not in the document's own tree (a shadow tree, a detached node).
 dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
-	if p == nil || p.closed || p.doc == nil { return false }
+	if p == nil || p.closed || p.doc == nil do return false
 	path := collections.array_make(int, 0, context.temp_allocator)
 
 	for cur := h; cur != p.doc.root; {
 		n := dom.get(p.doc, cur)
-		if n == nil || n.parent == base.NIL_HANDLE { return false }
+		if n == nil || n.parent == base.NIL_HANDLE do return false
 		i := 0
 
-		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil { break }; i += 1; s = sn.prev }
+		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil do break; i += 1; s = sn.prev }
 
 		collections.insert(&path, 0, i)
 		cur = n.parent
@@ -309,8 +308,8 @@ dev_frames_walk :: proc(p: ^Page, depth: int, out: ^collections.Array(Dev_Frame)
 	if p == nil || p.closed || p.frames == nil || out.count >= DEV_FRAMES_MAX || depth > DEV_FRAMES_MAX_DEPTH { return }
 
 	for n in collections.array_to_slice(&p.frames.children) {
-		if n == nil || n.page == nil || n.page.closed { continue }
-		collections.array_append(out, Dev_Frame {href = n.page.env.location.href, page = n.page, depth = depth})
+		if n == nil || n.page == nil || n.page.closed do continue
+		collections.array_append(out, Dev_Frame {href = n.page.env.location.href, page = n.page, .depth})
 		dev_frames_walk(n.page, depth + 1, out)
 	}
 }

@@ -15,7 +15,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 NS_XML :: "http://www.w3.org/XML/1998/namespace"
 NS_XMLNS :: "http://www.w3.org/2000/xmlns/"
@@ -113,7 +112,7 @@ check_chars :: proc(p: ^Parser, s: string, base: int) -> bool {
 // Text with its references replaced and line ends normalized (`attribute`: white space to spaces too).
 @(private)
 decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bool) {
-	if !check_chars(p, s, base) { return "", false }
+	if !check_chars(p, s, base) do return "", false
 	if strings.index_any(s, "&\r") < 0 && (!attribute || strings.index_any(s, "\t\n") < 0) { return s, true }
 	b := strings.builder_make(allocator = context.temp_allocator)
 
@@ -174,10 +173,10 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 
 @(private)
 lookup :: proc(p: ^Parser, prefix: string) -> (string, bool) {
-	if prefix == "xml" { return NS_XML, true }
-	if prefix == "xmlns" { return NS_XMLNS, true }
+	if prefix == "xml" do return NS_XML, true
+	if prefix == "xmlns" do return NS_XMLNS, true
 
-	for i := p.scopes.count - 1; i >= 0; i -= 1 { if p.scopes.data[i][0] == prefix { return p.scopes.data[i][1], true } }
+	for i := p.scopes.count - 1; i >= 0; i -= 1 { if p.scopes.data[i][0] == prefix do return p.scopes.data[i][1], true }
 
 	return "", prefix == ""
 }
@@ -185,7 +184,7 @@ lookup :: proc(p: ^Parser, prefix: string) -> (string, bool) {
 @(private)
 split :: proc(qname: string) -> (prefix, local: string, ok: bool) {
 	i := strings.index_byte(qname, ':')
-	if i < 0 { return "", qname, true }
+	if i < 0 do return "", qname, true
 	prefix, local = qname[:i], qname[i + 1:]
 	return prefix, local, prefix != "" && local != "" && strings.index_byte(local, ':') < 0 && name_start(local[0]) && local[0] != ':'
 }
@@ -368,7 +367,7 @@ doctype :: proc(p: ^Parser) -> bool {
 
 // Parses `src`. `max_depth` bounds the nesting of elements.
 parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
-	p         := Parser {src = src, sink = sink, max_depth = max_depth}
+	p         := Parser {.src, .sink, .max_depth}
 	p.entities = collections.map_make(string, string, 8, context.temp_allocator)
 	p.scopes   = collections.array_make([2]string, 16, context.temp_allocator)
 	p.marks    = collections.array_make(int, 64, context.temp_allocator)
@@ -446,20 +445,20 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 
 	if ok && p.open.count > 0 { ok = fail(&p, (strings.concatenate([]string { "the element '", p.open.data[p.open.count - 1], "' is not closed" }, context.temp_allocator) or_else "")) }
 	if ok && !seen_root { ok = fail(&p, "the document has no root element") }
-	if ok { return Result { ok = true } }
+	if ok do return Result { ok = true }
 	line, col := 1, 1
 
 	for i in 0..<min(p.err_at, len(src)) {
 		if src[i] == '\n' { line += 1; col = 1 } else if src[i] & 0xC0 != 0x80 { col += 1 }
 	}
 
-	return Result {ok = false, message = p.err, line = line, column = col}
+	return Result {ok = false, message = p.err, .line, column = col}
 }
 
 @(private)
 decode_cdata :: proc(p: ^Parser, s: string, base: int) -> (string, bool) {
-	if !check_chars(p, s, base) { return "", false }
-	if strings.index_byte(s, '\r') < 0 { return s, true }
+	if !check_chars(p, s, base) do return "", false
+	if strings.index_byte(s, '\r') < 0 do return s, true
 	b := strings.builder_make(allocator = context.temp_allocator)
 
 	for i := 0; i < len(s); i += 1 {

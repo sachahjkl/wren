@@ -22,7 +22,6 @@
 // told there are new ones (Performance_onTimeline), and only for the kinds a PerformanceObserver registered
 // (Performance_timelineInterest): a page with no observer is not woken, and an idle one costs nothing.
 
-#import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
@@ -32,7 +31,6 @@ config :: #import "trame:config"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Entries kept for the types with no preference of their own (navigation, paint, first-input: few by nature).
 TIMELINE_FEW_ENTRIES :: 64
@@ -334,7 +332,7 @@ tl_entry_free :: proc(e: ^Tl_Entry) {
 timeline_page_closing :: proc(data: rawptr) {
 	p := (^Page)(data)
 	t := p.timeline
-	if t == nil { return }
+	if t == nil do return
 	p.timeline = nil
 
 	for &b in t.bufs {
@@ -353,9 +351,9 @@ timeline_page_closing :: proc(data: rawptr) {
 // A page was made: its loader's requests are described to the timelines (once for a loader).
 @(private)
 timeline_attach :: proc(p: ^Page) {
-	if p.loader == nil { return }
+	if p.loader == nil do return
 
-	for o in collections.array_to_slice(&p.loader.observers) { if o.user == &tl_loader { return } }
+	for o in collections.array_to_slice(&p.loader.observers) { if o.user == &tl_loader do return }
 
 	fetch.observer_add(p.loader, {user = &tl_loader, event = timeline_observe}) // (the loader drops it with itself)
 }
@@ -371,9 +369,9 @@ timeline_shutdown :: proc() {
 // The live page whose environment this is (the request's initiator), nil for none.
 @(private)
 page_of_environment :: proc(env: ^fetch.Environment) -> ^Page {
-	if env == nil { return nil }
+	if env == nil do return nil
 
-	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; pg := _me0.value; if &pg.env == env { return pg } }
+	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; pg := _me0.value; if &pg.env == env do return pg }
 
 	return nil
 }
@@ -397,19 +395,19 @@ initiator_type :: proc(d: fetch.Destination) -> string {
 
 // fetch.Observer.event: the steps of every request, on the loop thread.
 @(private)
-timeline_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
+timeline_observe :: proc(_: rawptr, ev: ^fetch.Observed) {
 	#partial switch ev.kind { // (the Request / Redirect / Body / Ws_* steps are the developer tools' business)
 	case .Started:
 		if ev.initiator == nil || ev.destination == .Document || ev.destination == .Report { return }
 		p := page_of_environment(ev.initiator)
-		if p == nil || p.closed || p.settings.timeline.resource_entries == 0 { return }
+		if p == nil || p.closed || p.settings.timeline.resource_entries == 0 do return
 		if (the_pages.tl_pending.entries == nil) { the_pages.tl_pending = collections.map_make(u64, Pending_Resource, 0, base.process_allocator()) }
 		collections.map_set(&the_pages.tl_pending, ev.id, Pending_Resource {page_id = page_id(p), url = (strings.clone(ev.url, base.process_allocator()) or_else ""), initiator = initiator_type(ev.destination), start_ms = page_now_ms(p)})
 	case .Response:
 		pr := collections.get_ptr(&the_pages.tl_pending, ev.id)
-		if pr == nil { return }
+		if pr == nil do return
 		p := page_by_id(pr.page_id)
-		if p == nil { return }
+		if p == nil do return
 		pr.has_response = true
 		pr.response_ms  = page_now_ms(p)
 		pr.status, pr.cache, pr.redirects = ev.status, ev.cache, ev.redirects
@@ -418,11 +416,11 @@ timeline_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		pr.mime = (strings.clone(ev.mime, base.process_allocator()) or_else "")
 	case .Done:
 		pr, ok := collections.map_get(&the_pages.tl_pending, ev.id)
-		if !ok { return }
+		if !ok do return
 		collections.map_remove(&the_pages.tl_pending, ev.id)
 		defer { memory.free_string(pr.url, base.process_allocator()); memory.free_string(pr.mime, base.process_allocator()) }
 		p := page_by_id(pr.page_id)
-		if p == nil || !pr.has_response { return }
+		if p == nil || !pr.has_response do return
 		end := page_now_ms(p)
 		e := Tl_Entry {
 			name = (strings.clone(pr.url, context.allocator) or_else ""), start = pr.start_ms, duration = end - pr.start_ms, initiator = (strings.clone(pr.initiator, context.allocator) or_else ""),
@@ -435,7 +433,7 @@ timeline_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		timeline_add(p, .Resource, e)
 	case .Failed:
 		pr, ok := collections.map_get(&the_pages.tl_pending, ev.id)
-		if !ok { return }
+		if !ok do return
 		collections.map_remove(&the_pages.tl_pending, ev.id)
 		memory.free_string(pr.url, base.process_allocator())
 		memory.free_string(pr.mime, base.process_allocator())
@@ -478,22 +476,22 @@ timeline_add :: proc(p: ^Page, kind: Tl_Kind, e: Tl_Entry) {
 @(private)
 timeline_announce :: proc(p: ^Page, kind: Tl_Kind) {
 	t := p.timeline
-	if t == nil || !t.has_callback || t.interest & (1 << u32(kind)) == 0 { return }
+	if t == nil || !t.has_callback || t.interest & (1 << u32(kind)) == 0 do return
 	t.announced |= 1 << u32(kind)
-	if t.posted { return }
+	if t.posted do return
 	t.posted = true
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-			if pg == nil || pg.closed { return }
+			if pg == nil || pg.closed do return
 			t := pg.timeline
-			if t == nil { return }
+			if t == nil do return
 			t.posted    = false
 			kinds      := t.announced & t.interest
 			t.announced = 0
-			if kinds == 0 || !t.has_callback { return }
+			if kinds == 0 || !t.has_callback do return
 			inst := instance_by_index(pg, t.owner)
-			if inst == nil { return }
+			if inst == nil do return
 			argv := [2]u32 {t.user, kinds}
-			call_guest(pg, inst, t.callback, argv[:])
+			call_guest(pg, inst, t.callback, argv)
 		}, nil)
 }
 
@@ -504,7 +502,7 @@ timeline_announce :: proc(p: ^Page, kind: Tl_Kind) {
 // counts what the network took, as in other browsers) and the navigation entry gets its network times.
 set_navigation_timing :: proc(p: ^Page, nt: Navigation_Timing) {
 	t := tl_of(p)
-	if t == nil || p.web == nil || nt.start_ns <= 0 { return }
+	if t == nil || p.web == nil || nt.start_ns <= 0 do return
 	w     := p.web
 	shift := w.origin_ns - nt.start_ns
 	if shift > 0 {
@@ -520,7 +518,7 @@ set_navigation_timing :: proc(p: ^Page, nt: Navigation_Timing) {
 // The body of the document is complete.
 navigation_response_end :: proc(p: ^Page, end_ns: i64, bytes: int) {
 	t := p.timeline
-	if t == nil || !t.nav_known { return }
+	if t == nil || !t.nav_known do return
 	t.nav.end_ns, t.nav.bytes = end_ns, bytes
 }
 
@@ -557,9 +555,9 @@ nav_entry :: proc(p: ^Page) -> Tl_Entry {
 
 // The shell painted the document for the first time.
 timeline_painted :: proc(p: ^Page) {
-	if p.web == nil || p.worker != nil { return }
+	if p.web == nil || p.worker != nil do return
 	t := tl_of(p)
-	if t == nil || t.painted { return }
+	if t == nil || t.painted do return
 	t.painted = true
 	now      := page_now_ms(p)
 	timeline_add(p, .Paint, Tl_Entry {name = (strings.clone("first-paint", context.allocator) or_else ""), start = now})
@@ -569,7 +567,7 @@ timeline_painted :: proc(p: ^Page) {
 // A frame of the page shows something for the first time: a page's text may wait for its font after the first paint.
 @(private)
 timeline_contentful :: proc(p: ^Page) {
-	if p.web == nil || p.worker != nil { return }
+	if p.web == nil || p.worker != nil do return
 	if t := tl_of(p); t != nil { timeline_add(p, .Paint, Tl_Entry { name = (strings.clone("first-contentful-paint", context.allocator) or_else ""), start = page_now_ms(p) }) }
 }
 
@@ -597,22 +595,22 @@ timeline_event_begin :: proc(p: ^Page, ev: ^dom.Event) -> i64 {
 
 @(private)
 timeline_event_end :: proc(p: ^Page, ev: ^dom.Event, begin: i64) {
-	if p.closed || p.web == nil { return }
+	if p.closed || p.web == nil do return
 	end        := host.now_ns(p.loop)
 	processing := f64(end - begin) / 1e6
 	// the presentation of the next frame is not known: the duration is the processing, up to the next 8 ms
 	dur := max(EVENT_DURATION_STEP_MS, EVENT_DURATION_STEP_MS * f64(int((processing + EVENT_DURATION_ROUND_UP_MS) / EVENT_DURATION_STEP_MS)))
 	t   := tl_of(p)
-	if t == nil { return }
+	if t == nil do return
 	_, interaction := event_timed(ev.type)
 	first := interaction && !t.first_input
-	if !first && dur < p.settings.timeline.event_min_ms { return }
+	if !first && dur < p.settings.timeline.event_min_ms do return
 	if first { t.first_input = true }
 	start := f64(begin - p.web.origin_ns) / 1e6
 	id    := 0
 	if interaction { t.interaction += 1; id = t.interaction }
 	mk := proc(name: string, start, dur, ps, pe: f64, c: bool, id: int) -> Tl_Entry {
-		return Tl_Entry {name = (strings.clone(name, context.allocator) or_else ""), start = start, duration = dur, processing_start = ps, processing_end = pe, cancelable = c, interaction_id = id}
+		return Tl_Entry {name = (strings.clone(name, context.allocator) or_else ""), .start, duration = dur, processing_start = ps, processing_end = pe, cancelable = c, interaction_id = id}
 	}
 	pstart := start
 	pend   := start + processing
@@ -634,19 +632,19 @@ timeline_task_begin :: proc(p: ^Page) -> i64 {
 // attribution says no more).
 @(private)
 timeline_task_end :: proc(p: ^Page, begin: i64) {
-	if begin == 0 || p.closed || p.web == nil { return }
+	if begin == 0 || p.closed || p.web == nil do return
 	end := host.now_ns(p.loop)
 	ms  := f64(end - begin) / 1e6
-	if ms < LONG_TASK_MS { return }
+	if ms < LONG_TASK_MS do return
 	timeline_add(p, .Long_Task, Tl_Entry {name = (strings.clone("self", context.allocator) or_else ""), start = f64(begin - p.web.origin_ns) / 1e6, duration = ms})
 }
 
 ////////////////////////////////
 // Imports
 
-Performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, from_seq: u64) -> string {
+api_host_performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, from_seq: u64) -> string {
 	p := c.page
-	if entry_type < .Navigation || entry_type > .Long_Animation_Frame { return "[]" }
+	if entry_type < .Navigation || entry_type > .Long_Animation_Frame do return "[]"
 	kind := Tl_Kind(entry_type)
 	list := collections.array_make(Tl_Entry, 0, context.temp_allocator)
 	nav: Tl_Entry
@@ -655,7 +653,7 @@ Performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, fro
 	defer if has_nav { tl_entry_free(&nav) }
 	if kind == .Navigation {
 		// (a worker has no navigation: Navigation Timing is a document's)
-		if from_seq > 0 || p.worker != nil { return "[]" }
+		if from_seq > 0 || p.worker != nil do return "[]"
 		nav, has_nav = nav_entry(p), true
 		collections.array_append(&list, nav)
 	} else if t := tl_of(p, false); t != nil {
@@ -703,7 +701,7 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 	b := strings.builder_make(0, allocator)
 	strings.builder_write_byte(&b, '[')
 	put_str :: proc(b: ^strings.Builder, k, v: string, omit_empty: bool) {
-		if omit_empty && v == "" { return }
+		if omit_empty && v == "" do return
 		strings.builder_write_string(b, `,"`)
 		strings.builder_write_string(b, k)
 		strings.builder_write_string(b, `":`)
@@ -711,22 +709,22 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 	}
 
 	put_f64 :: proc(b: ^strings.Builder, k: string, v: f64, omit_zero: bool) {
-		if omit_zero && v == 0 { return }
+		if omit_zero && v == 0 do return
 		fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_int :: proc(b: ^strings.Builder, k: string, v: int, omit_zero: bool) {
-		if omit_zero && v == 0 { return }
+		if omit_zero && v == 0 do return
 		fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_i64 :: proc(b: ^strings.Builder, k: string, v: i64, omit_zero: bool) {
-		if omit_zero && v == 0 { return }
+		if omit_zero && v == 0 do return
 		fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_bool :: proc(b: ^strings.Builder, k: string, v: bool) {
-		if !v { return }
+		if !v do return
 		fmt.write(b, `,"{}":true`, k)
 	}
 
@@ -846,25 +844,25 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 	return strings.to_string(&b)
 }
 
-Performance_timelineNextSeq :: proc(c: ^Call, entry_type: Api_PerformanceEntryType) -> u64 {
-	if entry_type < .Navigation || entry_type > .Long_Animation_Frame { return 0 }
+api_host_performance_timeline_next_seq :: proc(c: ^Call, entry_type: Api_PerformanceEntryType) -> u64 {
+	if entry_type < .Navigation || entry_type > .Long_Animation_Frame do return 0
 	t := tl_of(c.page, false)
-	if t == nil { return 0 }
+	if t == nil do return 0
 	return t.bufs[Tl_Kind(entry_type)].next_seq
 }
 
 // The DOM node a timeline entry refers to, wrapped and returned as a handle, or 0 when there is none or it left the
 // document: LargestContentfulPaint.element / PerformanceElementTiming.element (index 0, the entry's own element), or the
 // node of a layout shift's `index`-th source (LayoutShiftAttribution.node). The engine wraps the returned handle.
-Performance_timelineNode :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, seq: u64, index: u32) -> u64 {
-	if entry_type < .Navigation || entry_type > .Visibility_State { return 0 }
+api_host_performance_timeline_node :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, seq: u64, index: u32) -> u64 {
+	if entry_type < .Navigation || entry_type > .Visibility_State do return 0
 	t := tl_of(c.page, false)
-	if t == nil { return 0 }
+	if t == nil do return 0
 	b := &t.bufs[Tl_Kind(entry_type)]
 	h := base.NIL_HANDLE
 
 	for &e in collections.array_to_slice(&b.entries) {
-		if e.seq != seq { continue }
+		if e.seq != seq do continue
 		if entry_type == .Layout_Shift {
 			if int(index) < len(e.sources) { h = e.sources[index].node }
 		} else if index == 0 {
@@ -873,27 +871,27 @@ Performance_timelineNode :: proc(c: ^Call, entry_type: Api_PerformanceEntryType,
 		break
 	}
 
-	if h == base.NIL_HANDLE { return 0 }
+	if h == base.NIL_HANDLE do return 0
 	// Only a node still in the document is returned (the attribute goes null once it is removed, as the specs say). The
 	// engine pins it when it wraps it; we never pin an entry's node, so an entry never keeps a removed node alive.
 	n := dom.get(c.page.doc, h)
-	if n == nil || !dom.is_connected(c.page.doc, h) { return 0 }
+	if n == nil || !dom.is_connected(c.page.doc, h) do return 0
 	return u64(h)
 }
 
-Performance_timelineInterest :: proc(c: ^Call, kinds: u32) {
+api_host_performance_timeline_interest :: proc(c: ^Call, kinds: u32) {
 	if t := tl_of(c.page); t != nil { t.interest = kinds }
 }
 
-Performance_onTimeline :: proc(c: ^Call, callback: u32, user: i32) {
+api_host_performance_on_timeline :: proc(c: ^Call, callback: u32, user: i32) {
 	t := tl_of(c.page)
-	if t == nil { return }
+	if t == nil do return
 	t.callback, t.user, t.owner, t.has_callback = callback, u32(user), c.owner, true
 }
 
-Performance_setResourceTimingBufferSize :: proc(c: ^Call, entries: u32) {
+api_host_performance_set_resource_timing_buffer_size :: proc(c: ^Call, entries: u32) {
 	t := tl_of(c.page)
-	if t == nil { return }
+	if t == nil do return
 	t.res_limit = int(entries)
 	b := &t.bufs[.Resource]
 
@@ -903,9 +901,9 @@ Performance_setResourceTimingBufferSize :: proc(c: ^Call, entries: u32) {
 	}
 }
 
-Performance_clearResourceTimings :: proc(c: ^Call) {
+api_host_performance_clear_resource_timings :: proc(c: ^Call) {
 	t := tl_of(c.page, false)
-	if t == nil { return }
+	if t == nil do return
 	b := &t.bufs[.Resource]
 
 	for &e in collections.array_to_slice(&b.entries) { tl_entry_free(&e) }

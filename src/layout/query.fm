@@ -5,7 +5,6 @@ mem :: #import "std:memory"
 #import "std:slice"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // Spatial index, per-frame views (scroll and sticky offsets, effective clips, opacity), hit testing, scrolling and box
 // queries for the shell.
@@ -22,10 +21,10 @@ BAND_MIN_H :: 16
 @(private)
 build_bands :: proc(l: ^Layout, band_h: f32) {
 	ns    := l.spaces.count
-	ymin  := (mem.make_slice(f32, int(ns), context.temp_allocator) or_else nil)
-	ymax  := (mem.make_slice(f32, int(ns), context.temp_allocator) or_else nil)
-	count := (mem.make_slice(int, int(ns), context.temp_allocator) or_else nil)
-	tall  := (mem.make_slice(f64, int(ns), context.temp_allocator) or_else nil) // the heights of the items added up
+	ymin  := (mem.make_slice(f32, ns, context.temp_allocator) or_else nil)
+	ymax  := (mem.make_slice(f32, ns, context.temp_allocator) or_else nil)
+	count := (mem.make_slice(int, ns, context.temp_allocator) or_else nil)
+	tall  := (mem.make_slice(f64, ns, context.temp_allocator) or_else nil) // the heights of the items added up
 
 	for i in 0..<ns { ymin[i], ymax[i] = math.F32_MAX, -math.F32_MAX }
 
@@ -155,12 +154,12 @@ space_stuck :: proc(l: ^Layout, s: i32) -> bool {
 
 // Viewport point -> untransformed layout point of space `s` (offset removed). ok = false: the space is flattened.
 view_to_local :: proc(l: ^Layout, v: ^View, s: i32, p: Vec2) -> (Vec2, bool) {
-	if space_plain(l, s) { return p - v.offsets[s], true }
-	if v.singular[s] { return {}, false }
+	if space_plain(l, s) do return p - v.offsets[s], true
+	if v.singular[s] do return {}, false
 	if pl := l.spaces.data[s].plane; pl != NONE {
 		u, _, ok := plane_point(l, v, pl, p)
-		if !ok { return {}, false }
-		if s == pl { return u - v.offsets[s], true }
+		if !ok do return {}, false
+		if s == pl do return u - v.offsets[s], true
 		return mat_apply(v.invs[s], u) - v.offsets[s], true
 	}
 	return mat_apply(v.invs[s], p) - v.offsets[s], true
@@ -169,7 +168,7 @@ view_to_local :: proc(l: ^Layout, v: ^View, s: i32, p: Vec2) -> (Vec2, bool) {
 // Untransformed layout point of space `s` -> viewport point.
 view_from_local :: proc(l: ^Layout, v: ^View, s: i32, p: Vec2) -> Vec2 {
 	q := p + v.offsets[s]
-	if space_plain(l, s) { return q }
+	if space_plain(l, s) do return q
 	if pl := l.spaces.data[s].plane; pl != NONE {
 		r, _ := plane_project(l, v, pl, mat_apply(v.mats[s], q))
 		return r
@@ -183,9 +182,9 @@ clip_contains :: proc(l: ^Layout, v: ^View, ci: i32, p: Vec2) -> bool {
 		cl := &l.clips.data[c]
 		// (the bounds of a clip inside a plane are in the plane's frame: the exact test below covers it)
 		if l.spaces.data[cl.space].plane == NONE && !rect_contains(v.clips[c], p) { return false }
-		if space_plain(l, cl.space) && cl.radii == {} { continue }
+		if space_plain(l, cl.space) && cl.radii == {} do continue
 		q, ok := view_to_local(l, v, cl.space, p)
-		if !ok || !rounded_contains(cl.rect, cl.radii, q) { return false }
+		if !ok || !rounded_contains(cl.rect, cl.radii, q) do return false
 	}
 
 	return true
@@ -240,7 +239,7 @@ doc_scroll_x_snapped :: #force_inline proc(l: ^Layout) -> f32 { return math.roun
 
 // Moves the page horizontally (device px). The caller has clamped it to doc_scroll_x_range.
 set_doc_scroll_x :: proc(l: ^Layout, x: f32) {
-	if x == l.doc_scroll_x { return }
+	if x == l.doc_scroll_x do return
 	l.doc_scroll_x = x
 	if l.anchor_scroll { l.anchor_stale = true }
 }
@@ -265,7 +264,7 @@ view_buf_ensure :: proc(buf: ^collections.Array($T), n: int, allocator: Allocato
 
 // Frees the backing buffers of a View created with view_update or a non-temp view_make.
 view_destroy :: proc(v: ^View) {
-	if v == nil { return }
+	if v == nil do return
 	collections.destroy(&v.offs_buf)
 	collections.destroy(&v.mats_buf)
 	collections.destroy(&v.invs_buf)
@@ -293,19 +292,19 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 
 	for i in 0..<l.spaces.count {
 		sp := &l.spaces.data[i]
-		if sp.band_count == 0 { continue }
+		if sp.band_count == 0 do continue
 		region := screen
 		if sp.clip != NONE && sp.plane == NONE { region = rect_intersect(region, v.clips[sp.clip]) }
-		if rect_empty(region) { continue }
+		if rect_empty(region) do continue
 		local: Rect
 		if sp.plane != NONE {
 			// inside a plane: its content is culled where it is projected (the compositor), not item by item here
-			if v.singular[i] { continue }
+			if v.singular[i] do continue
 			local = Rect {{-1e9, -1e9}, {1e9, 1e9}}
 		} else if space_plain(l, i32(i)) {
 			local = rect_shift(region, -v.offsets[i])
 		} else {
-			if v.singular[i] { continue }
+			if v.singular[i] do continue
 			local = rect_shift(mat_bounds(v.invs[i], region), -v.offsets[i])
 		}
 		search := Rect {local.min - reach, local.max + reach}
@@ -320,11 +319,11 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 				r := l.items.data[idx].rect
 				if l.items.data[idx].kind == .Box && len(l.items.data[idx].cs.box_shadow) > 0 { collections.append(&v.vis_buf, idx); continue }
 				// filters (blur, drop shadows) of the groups around it spread what it paints
-				if g := l.items.data[idx].group; g != NONE && l.groups.data[g].reach > 0 { r = Rect { r.min - l.groups.data[g].reach, r.max + l.groups.data[g].reach } }
+				if group := l.items.data[idx].group; group != NONE && l.groups.data[group].reach > 0 { r = Rect { r.min - l.groups.data[group].reach, r.max + l.groups.data[group].reach } }
 				if r.max.y < local.min.y || r.min.y > local.max.y || r.max.x < local.min.x || r.min.x > local.max.x {
-					if l.items.data[idx].kind != .Text { continue }
+					if l.items.data[idx].kind != .Text do continue
 					// text shadows and italic overhang reach a little outside the item
-					if r.max.y + 8 < local.min.y || r.min.y - 8 > local.max.y { continue }
+					if r.max.y + 8 < local.min.y || r.min.y - 8 > local.max.y do continue
 				}
 				collections.append(&v.vis_buf, idx)
 			}
@@ -335,7 +334,7 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 	n := 0
 
 	for i in 0..<v.vis_buf.count {
-		if n > 0 && v.vis_buf.data[n - 1] == v.vis_buf.data[i] { continue }
+		if n > 0 && v.vis_buf.data[n - 1] == v.vis_buf.data[i] do continue
 		v.vis_buf.data[n] = v.vis_buf.data[i]
 		n += 1
 	}
@@ -429,7 +428,7 @@ view_make :: proc(l: ^Layout, viewport: Vec2, doc_scroll: f32, cull: bool = true
 }
 
 view_key_of :: proc(l: ^Layout, viewport: Vec2, doc_scroll: f32) -> View_Key {
-	if l == nil { return {} }
+	if l == nil do return {}
 	return View_Key {
 		layout        = l,
 		passes        = l.passes[.Full] + l.passes[.Incremental] + l.passes[.Refresh],
@@ -438,16 +437,16 @@ view_key_of :: proc(l: ^Layout, viewport: Vec2, doc_scroll: f32) -> View_Key {
 		tree_gen      = l.tree_gen,
 		serial        = l.serial,
 		scroll_digest = scroll_digest(l),
-		viewport      = viewport,
-		doc_scroll    = doc_scroll,
-		scale         = l.scale,
+		.viewport,
+		.doc_scroll,
+		scale = l.scale,
 	}
 }
 
 // Returns the cached View in O(1) when the layout, scroll, viewport and scale match; otherwise updates it in place.
 // Returns `hit = true` when space/clip/alpha math was reused without recomputing.
 view_cache_get :: proc(c: ^View_Cache, l: ^Layout, viewport: Vec2, doc_scroll: f32, cull: bool = false, allocator: Allocator = {}) -> (v: ^View, hit: bool) {
-	if c == nil || l == nil || !l.valid { return nil, false }
+	if c == nil || l == nil || !l.valid do return nil, false
 	key := view_key_of(l, viewport, doc_scroll)
 	if c.valid && c.key == key {
 		if cull && !c.view.culled { view_cull(&c.view, l, allocator) }
@@ -466,13 +465,13 @@ view_cache_invalidate :: proc(c: ^View_Cache) {
 
 // Releases the cached View's backing buffers and resets the cache.
 view_cache_destroy :: proc(c: ^View_Cache) {
-	if c == nil { return }
+	if c == nil do return
 	view_destroy(&c.view)
 	c^ = {}
 }
 
 // Viewport rect of an item for this view, and whether its clip leaves anything of it.
-item_rect :: proc(l: ^Layout, v: ^View, it: ^Display_Item) -> Rect {
+item_rect :: proc(_: ^Layout, v: ^View, it: ^Display_Item) -> Rect {
 	return rect_shift(it.rect, v.offsets[it.space])
 }
 
@@ -492,10 +491,9 @@ hit_test_view :: proc(l: ^Layout, v: ^View, p: Vec2) -> Hit {
 
 	for i in 0..<l.spaces.count {
 		sp := &l.spaces.data[i]
-		if sp.band_count == 0 { continue }
+		if sp.band_count == 0 do continue
 		if sp.clip != NONE && sp.plane == NONE && !rect_contains(v.clips[sp.clip], p) { continue }
-		local, ok := view_to_local(l, v, i32(i), p)
-		if !ok { continue }
+		local := view_to_local(l, v, i32(i), p) or_continue
 		// where the ray meets the plane the space is in: items of planes in one 3D context are ordered by depth
 		z: f32
 		ctx := NONE
@@ -505,7 +503,7 @@ hit_test_view :: proc(l: ^Layout, v: ^View, p: Vec2) -> Hit {
 		}
 		// in f32 first: a point mapped through an extreme transform can be huge or NaN, which int() turns negative
 		fb := (local.y - sp.band0) / sp.band_h
-		if !(fb >= 0 && fb < f32(sp.band_count)) { continue }
+		if !(fb >= 0 && fb < f32(sp.band_count)) do continue
 		b      := int(fb)
 		g      := int(sp.band_first) + b
 		list   := collections.to_slice(&l.band_items)[l.band_start.data[g]:l.band_start.data[g + 1]]
@@ -513,21 +511,21 @@ hit_test_view :: proc(l: ^Layout, v: ^View, p: Vec2) -> Hit {
 
 		for k := len(list) - 1; k >= 0; k -= 1 {
 			idx := i32(list[k])
-			if idx <= best && !sorted { break }
+			if idx <= best && !sorted do break
 			it := &l.items.data[idx]
-			if .Hit not_in it.flags || !rect_contains(it.rect, local) { continue }
-			if it.clip != NONE && !clip_contains(l, v, it.clip, p) { continue }
-			if it.group != NONE && !group_clips_contain(l, v, it.group, p) { continue }
+			if .Hit not_in it.flags || !rect_contains(it.rect, local) do continue
+			if it.clip != NONE && !clip_contains(l, v, it.clip, p) do continue
+			if it.group != NONE && !group_clips_contain(l, v, it.group, p) do continue
 			// nearer wins inside a 3D context (equal depth: the later item); anywhere else the later item
 			if sorted && best >= 0 {
-				if z < best_z - 1e-4 || (abs(z - best_z) <= 1e-4 && idx < best) { break }
+				if z < best_z - 1e-4 || (abs(z - best_z) <= 1e-4 && idx < best) do break
 			} else if idx <= best { break }
 			best, best_plane, best_ctx, best_z = idx, sp.plane, ctx, z
 			break
 		}
 	}
 
-	if best < 0 { return Hit { box = NONE, item = NONE } }
+	if best < 0 do return Hit { box = NONE, item = NONE }
 	it := &l.items.data[best]
 	return Hit {node = it.node, box = it.box, item = best}
 }
@@ -535,7 +533,7 @@ hit_test_view :: proc(l: ^Layout, v: ^View, p: Vec2) -> Hit {
 // Topmost hittable item under `p` (viewport coordinates): stacking order, clips (rounded corners included),
 // transforms (the point goes through the inverse of each transformed space), pointer-events and visibility respected.
 hit_test :: proc(l: ^Layout, p: Vec2, viewport: Vec2, doc_scroll: f32) -> Hit {
-	if !l.valid || l.items.count == 0 { return Hit { box = NONE, item = NONE } }
+	if !l.valid || l.items.count == 0 do return Hit { box = NONE, item = NONE }
 	v := view_make(l, viewport, doc_scroll, cull = false)
 	return hit_test_view(l, &v, p)
 }
@@ -544,7 +542,7 @@ hit_test :: proc(l: ^Layout, p: Vec2, viewport: Vec2, doc_scroll: f32) -> Hit {
 // `delta` (device px, positive = towards the end) takes it. false: none did; the page scrolls.
 scroll_wheel_view :: proc(l: ^Layout, v: ^View, p: Vec2, delta: Vec2) -> bool {
 	h := hit_test_view(l, v, p)
-	if h.item == NONE { return false }
+	if h.item == NONE do return false
 	try :: proc(l: ^Layout, s: i32, delta: Vec2) -> bool {
 		sp   := &l.spaces.data[s]
 		sc   := &sp.data.scroll
@@ -559,7 +557,7 @@ scroll_wheel_view :: proc(l: ^Layout, v: ^View, p: Vec2, delta: Vec2) -> bool {
 	if ss := l.fin.data[h.box].scroll_space; ss != NONE && try(l, ss, delta) { return true }
 
 	for s := l.items.data[h.item].space; s != NONE; s = l.spaces.data[s].parent {
-		if l.spaces.data[s].kind == .Scroll && try(l, s, delta) { return true }
+		if l.spaces.data[s].kind == .Scroll && try(l, s, delta) do return true
 	}
 
 	return false
@@ -568,7 +566,7 @@ scroll_wheel_view :: proc(l: ^Layout, v: ^View, p: Vec2, delta: Vec2) -> bool {
 // Wheel scrolling: the deepest scroll container under `p` that can still move in the direction of `delta` (device px,
 // positive = towards the end) takes it. false: none did; the page scrolls.
 scroll_wheel :: proc(l: ^Layout, p: Vec2, delta: Vec2, viewport: Vec2, doc_scroll: f32) -> bool {
-	if !l.valid || l.items.count == 0 { return false }
+	if !l.valid || l.items.count == 0 do return false
 	v := view_make(l, viewport, doc_scroll, cull = false)
 	return scroll_wheel_view(l, &v, p, delta)
 }
@@ -578,7 +576,7 @@ scroll_wheel :: proc(l: ^Layout, p: Vec2, delta: Vec2, viewport: Vec2, doc_scrol
 // has no bounds to compare with the page's. Rounded corners are not taken into account.
 clip_bounds :: proc(l: ^Layout, v: ^View, ci: i32) -> (Rect, bool) {
 	cl := &l.clips.data[ci]
-	if l.spaces.data[cl.space].plane != NONE { return {}, false }
+	if l.spaces.data[cl.space].plane != NONE do return {}, false
 	r := rect_shift(cl.rect, v.offsets[cl.space])
 	if !space_plain(l, cl.space) { r = v.singular[cl.space] ?Rect {}: mat_bounds(v.mats[cl.space], r) }
 	return r, true
@@ -587,14 +585,14 @@ clip_bounds :: proc(l: ^Layout, v: ^View, ci: i32) -> (Rect, bool) {
 // Scroll offset of a scroll container (device px), for scrollTop / scrollLeft.
 scroll_of :: proc(l: ^Layout, node: base.Handle) -> (Vec2, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || l.fin.data[bi].scroll_space == NONE { return {}, false }
+	if bi == NONE || l.fin.data[bi].scroll_space == NONE do return {}, false
 	return scroll_offset_of(l, &l.spaces.data[l.fin.data[bi].scroll_space]), true
 }
 
 // Sets the scroll offset of a scroll container (clamped). Returns the offset applied.
 set_scroll :: proc(l: ^Layout, node: base.Handle, off: Vec2) -> (Vec2, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || l.fin.data[bi].scroll_space == NONE { return {}, false }
+	if bi == NONE || l.fin.data[bi].scroll_space == NONE do return {}, false
 	sc := &l.spaces.data[l.fin.data[bi].scroll_space].data.scroll
 	v  := Vec2 {clamp(off.x, sc.min_scroll.x, sc.max_scroll.x), clamp(off.y, sc.min_scroll.y, sc.max_scroll.y)}
 	if l.anchor_scroll && (collections.get(&l.scroll, node) or_else {}) != v { l.anchor_stale = true }
@@ -608,7 +606,7 @@ set_scroll :: proc(l: ^Layout, node: base.Handle, off: Vec2) -> (Vec2, bool) {
 // Returns whether some offset changed.
 reveal_in_scroll_containers :: proc(l: ^Layout, node: base.Handle) -> bool {
 	bi := box_index(l, node)
-	if bi == NONE || !l.valid { return false }
+	if bi == NONE || !l.valid do return false
 	rect    := border_rect(&l.boxes.data[bi])
 	changed := false
 
@@ -641,29 +639,29 @@ reveal_in_scroll_containers :: proc(l: ^Layout, node: base.Handle) -> bool {
 // The scrollport of a scroll container (device px).
 scroll_port :: proc(l: ^Layout, node: base.Handle) -> (Rect, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || l.fin.data[bi].scroll_space == NONE { return {}, false }
+	if bi == NONE || l.fin.data[bi].scroll_space == NONE do return {}, false
 	return l.spaces.data[l.fin.data[bi].scroll_space].data.scroll.port, true
 }
 
 // Largest scroll offset of a scroll container.
 scroll_max :: proc(l: ^Layout, node: base.Handle) -> (Vec2, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || l.fin.data[bi].scroll_space == NONE { return {}, false }
+	if bi == NONE || l.fin.data[bi].scroll_space == NONE do return {}, false
 	return l.spaces.data[l.fin.data[bi].scroll_space].data.scroll.max_scroll, true
 }
 
 // Smallest scroll offset of a scroll container: 0, or negative where its scroll origin is at the high end of the axis.
 scroll_min :: proc(l: ^Layout, node: base.Handle) -> Vec2 {
 	bi := box_index(l, node)
-	if bi == NONE || l.fin.data[bi].scroll_space == NONE { return {} }
+	if bi == NONE || l.fin.data[bi].scroll_space == NONE do return {}
 	return l.spaces.data[l.fin.data[bi].scroll_space].data.scroll.min_scroll
 }
 
 box_index :: proc(l: ^Layout, node: base.Handle) -> i32 {
 	i := int(base.handle_index(node))
-	if i >= l.node_box.count { return NONE }
+	if i >= l.node_box.count do return NONE
 	bi := l.node_box.data[i]
-	if bi == NONE || l.boxes.data[bi].node != node { return NONE }
+	if bi == NONE || l.boxes.data[bi].node != node do return NONE
 	return bi
 }
 
@@ -684,7 +682,7 @@ Box_Rects :: struct {
 // A point where the box is drawn (document coordinates) in the coordinates of its untransformed rects: what a click on
 // a rotated text field means for its caret.
 box_point_to_local :: proc(r: Box_Rects, p: Vec2) -> Vec2 {
-	if !r.transformed { return p }
+	if !r.transformed do return p
 	if r.projective {
 		if q, ok := h3_apply(r.unproject, p); ok { return q }
 	}
@@ -693,7 +691,7 @@ box_point_to_local :: proc(r: Box_Rects, p: Vec2) -> Vec2 {
 
 // Offset of space `s` for `viewport` and `doc_scroll` (identical to view_make(...).offsets[s]), without building a View.
 space_offset :: proc(l: ^Layout, s: i32, viewport: Vec2, doc_scroll: f32) -> Vec2 {
-	if s == NONE || int(s) >= l.spaces.count { return {} }
+	if s == NONE || int(s) >= l.spaces.count do return {}
 	sp := &l.spaces.data[s]
 	switch sp.kind {
 	case .Document: return {-doc_scroll_x_snapped(l), -doc_scroll}
@@ -711,9 +709,9 @@ space_offset :: proc(l: ^Layout, s: i32, viewport: Vec2, doc_scroll: f32) -> Vec
 // Order-independent fingerprint of every scroll container offset in `l` and `doc_scroll_x_snapped`: lets observers and
 // image distance tracking skip frames where no scroll position moved.
 scroll_digest :: proc(l: ^Layout) -> u64 {
-	if l == nil { return 0 }
+	if l == nil do return 0
 	h := u64(transmute(u32) doc_scroll_x_snapped(l))
-	if l.scroll.count == 0 { return h }
+	if l.scroll.count == 0 do return h
 	sum: u64
 
 	for _me0 in l.scroll.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
@@ -730,7 +728,7 @@ scroll_digest :: proc(l: ^Layout) -> u64 {
 // building a View. Container queries and ResizeObserver read box dimensions, which do not depend on scroll or transforms.
 box_sizes :: proc(l: ^Layout, node: base.Handle) -> (border, content, pad_offset: Vec2, inline_box, ok: bool) {
 	bi := box_index(l, node)
-	if bi == NONE || !l.valid { return }
+	if bi == NONE || !l.valid do return
 	b         := &l.boxes.data[bi]
 	inline_box = b.kind == .Inline
 	br        := border_rect(b)
@@ -763,7 +761,7 @@ content_size :: proc(l: ^Layout, node: base.Handle) -> (Vec2, bool) {
 // Under a transform the rects are the box's own (local) geometry; `transform`, `quad` and `bounds` say where it shows.
 box_of :: proc(l: ^Layout, node: base.Handle, viewport: Vec2, doc_scroll: f32) -> (Box_Rects, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || !l.valid { return {}, false }
+	if bi == NONE || !l.valid do return {}, false
 	v := view_make(l, viewport, doc_scroll, cull = false)
 	return box_of_view(l, &v, node)
 }
@@ -772,7 +770,7 @@ box_of :: proc(l: ^Layout, node: base.Handle, viewport: Vec2, doc_scroll: f32) -
 // for): the observers read many boxes of one frame and make the view once. The view is stale after the layout changes.
 box_of_view :: proc(l: ^Layout, v: ^View, node: base.Handle) -> (Box_Rects, bool) {
 	bi := box_index(l, node)
-	if bi == NONE || !l.valid { return {}, false }
+	if bi == NONE || !l.valid do return {}, false
 	b   := &l.boxes.data[bi]
 	ds  := Vec2 {v.doc_scroll_x, v.doc_scroll}
 	off := v.offsets[b.space] + ds
@@ -815,7 +813,7 @@ box_of_view :: proc(l: ^Layout, v: ^View, node: base.Handle) -> (Box_Rects, bool
 		for c, k in corners {
 			pp, ok := plane_project(l, v, pl, mat_apply(v.mats[b.space], c - ds))
 			if v.singular[b.space] { ok = false }
-			if !ok { continue }
+			if !ok do continue
 			pp       += ds
 			r.quad[k] = pp
 			if first { r.bounds = Rect { pp, pp }; first = false } else { r.bounds = rect_union(r.bounds, Rect { pp, pp }) }
@@ -859,7 +857,7 @@ box_of_view :: proc(l: ^Layout, v: ^View, node: base.Handle) -> (Box_Rects, bool
 box_border :: proc(l: ^Layout, v: ^View, bi: i32, near: ^i32 = nil) -> (border: Rect, transformed: bool) {
 	b  := &l.boxes.data[bi]
 	sp := &l.spaces.data[b.space]
-	if sp.plane != NONE || sp.xform != NONE { return {}, true }
+	if sp.plane != NONE || sp.xform != NONE do return {}, true
 	r := border_rect(b)
 	if l.frames_on && sp.kind == .Flow { r = flow_bounds(l, sp.box, r, near) }
 	return rect_shift(r, v.offsets[b.space] + Vec2 {v.doc_scroll_x, v.doc_scroll}), false
@@ -869,7 +867,7 @@ box_border :: proc(l: ^Layout, v: ^View, bi: i32, near: ^i32 = nil) -> (border: 
 // inline box, a column in a multi-column flow.
 box_client_rects :: proc(l: ^Layout, v: ^View, node: base.Handle, out: ^collections.Array(Rect)) -> bool {
 	bi := box_index(l, node)
-	if bi == NONE || !l.valid { return false }
+	if bi == NONE || !l.valid do return false
 	b   := &l.boxes.data[bi]
 	off := v.offsets[b.space] + Vec2 {doc_scroll_x_snapped(l), v.doc_scroll}
 	own := collections.array_make(Rect, 4, context.temp_allocator)
@@ -881,7 +879,7 @@ box_client_rects :: proc(l: ^Layout, v: ^View, node: base.Handle, out: ^collecti
 
 			for fi in ln.frags[0]..<ln.frags[1] {
 				f := &l.frags.data[fi]
-				if f.kind != .Box || f.box != bi { continue }
+				if f.kind != .Box || f.box != bi do continue
 				collections.append(&own, Rect {b.abs + {f.x, f.y}, b.abs + {f.x + f.w, f.y + f.h}})
 			}
 		}
@@ -902,10 +900,10 @@ box_client_rects :: proc(l: ^Layout, v: ^View, node: base.Handle, out: ^collecti
 // classic_parts) and its thumb, empty when there is nothing to scroll (the classic bar of overflow: scroll). An overlay
 // bar shows when the page is taller than the viewport and stops short of the corner when there is a horizontal one too.
 doc_scrollbar :: proc(l: ^Layout, viewport: Vec2, doc_scroll: f32) -> (track, thumb: Rect, ok: bool) {
-	if !l.valid { return }
+	if !l.valid do return
 	lo, hi := doc_scroll_y_range(l, viewport.y)
 	if !l.settings.scrollbar_overlay {
-		if l.doc_bars.x <= 0 || (hi <= lo && l.doc_overflow.y != .Scroll) { return }
+		if l.doc_bars.x <= 0 || (hi <= lo && l.doc_overflow.y != .Scroll) do return
 		port       := doc_port(l, viewport)
 		track       = Rect {{viewport.x - l.doc_bars.x, 0}, {viewport.x, port.y}}
 		_, _, rail := classic_parts(track, true)
@@ -923,11 +921,11 @@ doc_scrollbar :: proc(l: ^Layout, viewport: Vec2, doc_scroll: f32) -> (track, th
 
 // The page's own horizontal scroll bar (viewport coordinates), likewise.
 doc_scrollbar_x :: proc(l: ^Layout, viewport: Vec2) -> (track, thumb: Rect, ok: bool) {
-	if !l.valid { return }
+	if !l.valid do return
 	lo, hi := doc_scroll_x_range(l, viewport.x)
 	t      := hi > lo ? (doc_scroll_x_snapped(l) - lo) / (hi - lo): 0
 	if !l.settings.scrollbar_overlay {
-		if l.doc_bars.y <= 0 || (hi <= lo && l.doc_overflow.x != .Scroll) { return }
+		if l.doc_bars.y <= 0 || (hi <= lo && l.doc_overflow.x != .Scroll) do return
 		port       := doc_port(l, viewport)
 		track       = Rect {{0, viewport.y - l.doc_bars.y}, {port.x, viewport.y}}
 		_, _, rail := classic_parts(track, false)
@@ -952,13 +950,13 @@ doc_scroll_corner :: proc(l: ^Layout, viewport: Vec2) -> (corner: Rect, ok: bool
 // Thumb of a scroll bar item for this view (viewport coordinates); empty when the box has nothing to scroll that way.
 scrollbar_thumb :: proc(l: ^Layout, v: ^View, it: ^Display_Item) -> Rect {
 	ss := l.fin.data[it.box].scroll_space
-	if ss == NONE { return {} }
+	if ss == NONE do return {}
 	sp       := &l.spaces.data[ss]
 	sc       := &sp.data.scroll
 	vertical := .Vertical in it.flags
 	ax       := vertical ?1: 0
 	range    := sc.max_scroll[ax] - sc.min_scroll[ax]
-	if range <= 0 { return {} }
+	if range <= 0 do return {}
 	rail := item_rect(l, v, it)
 	if !l.settings.scrollbar_overlay { _, _, rail = classic_parts(rail, vertical) }
 	so   := scroll_offset_of(l, sp)

@@ -1,13 +1,11 @@
 #module test_all
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
 #import "std:testing"
 time :: #import "std:temporal"
-#import "wb:tools/tooling"
 #import "std:collections"
 #import "std:memory"
 #import "std:threads"
@@ -31,7 +29,7 @@ put :: proc(f: ^Fixture, rel, text: string) {
 }
 
 @(private = "file")
-fixture :: proc(t: ^testing.T, name: string) -> ^Fixture {
+fixture :: proc(_: ^testing.T, name: string) -> ^Fixture {
 	f     := (memory.new(Fixture, context.allocator) or_else nil)
 	f.root = fmt.to_string("{}/cache_test_{}_{}", TEMP_DIR, name, os.pid())
 	_      = os.remove_all(f.root)

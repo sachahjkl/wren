@@ -17,7 +17,6 @@ time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
 #import "base:target"
-#import "std:reflect"
 
 JS_RUNS :: 3
 // What one run of anything may take: a whole Octane benchmark in the slowest engine.
@@ -95,7 +94,7 @@ bench_js :: proc(o: ^Options) -> int {
 run_text :: proc(command: []string, limit := time.Duration(RUN_LIMIT)) -> (text: string, ok: bool) {
 	_       = os.make_directory_all(OUT_DIR) // (a fresh checkout has no build/bench)
 	log    := fmt.temp("{}/run-{}.log", OUT_DIR, base.unique_name(context.temp_allocator))
-	p, why := tooling.spawn({command = command, log = log})
+	p, why := tooling.spawn({.command, .log})
 	if why != "" { _ = os.write_standard_error(fmt.to_string("{} cannot start: {}\n", command[0], why)); return "", false }
 	_, timed_out := tooling.wait(&p, limit)
 	tooling.release(&p) // (what it started dies with it)
@@ -123,9 +122,9 @@ edge_exe :: proc() -> string {
 	#if target.OS == .Windows {
 		for name in EDGE_ROOTS {
 			root, found := os.lookup_env(name, context.temp_allocator)
-			if !found { continue }
+			if !found do continue
 			path := (strings.concatenate([]string {root, EDGE_REL}, context.temp_allocator) or_else "")
-			if os.exists(path) { return path }
+			if os.exists(path) do return path
 		}
 	}
 	return ""
@@ -134,7 +133,7 @@ edge_exe :: proc() -> string {
 // The folder of Edge's version is named by it, beside msedge.exe.
 edge_version :: proc() -> string {
 	exe := edge_exe()
-	if exe == "" { return "not installed" }
+	if exe == "" do return "not installed"
 	entries, err := os.read_directory(filepath.parent(exe), context.temp_allocator)
 	if err == .None {
 		for e in entries { if e.type == .Directory && len(e.name) > 0 && e.name[0] >= '0' && e.name[0] <= '9' && strings.contains(e.name, ".") { return e.name } }
@@ -151,12 +150,12 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 	collections.append_slice(&cmd, EDGE_ARGS)
 	collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
 	text, finished := run_text(collections.to_slice(&cmd))
-	if !finished { return "", false }
+	if !finished do return "", false
 	start := strings.index_string(text, EDGE_RESULTS_OPEN)
-	if start < 0 { return "", false }
+	if start < 0 do return "", false
 	rest := text[start + len(EDGE_RESULTS_OPEN):]
 	end  := strings.index_string(rest, EDGE_RESULTS_CLOSE)
-	if end < 0 { return "", false }
+	if end < 0 do return "", false
 	return html_decode(rest[:end]), true
 }
 
@@ -224,7 +223,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	}
 
 	if suite.count == 0 { collections.append_slice(&suite, tooling.OCTANE_SUITE) }
-	if !tooling.octane_fetch(tooling.OCTANE_DIR, nil) { return 1 }
+	if !tooling.octane_fetch(tooling.OCTANE_DIR, nil) do return 1
 	tools: Octane_Tools
 	if .Wasm in engines {
 		_ = tooling.build_js_engine({})
@@ -232,7 +231,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 		if tools.jsengine, good = build_tool("jsengine"); !good { _ = os.write_standard_error("building src/tools/jsengine failed\n"); return 1 }
 	}
 	if .Native in engines {
-		if !tooling.download_pinned(QJS_URL, QJS_FILE, QJS_EXE_SHA256) { return 1 }
+		if !tooling.download_pinned(QJS_URL, QJS_FILE, QJS_EXE_SHA256) do return 1
 		tools.qjs = QJS_FILE
 	}
 	if .Edge in engines && edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
@@ -242,7 +241,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	scores: [Engine][]collections.Array(f64)
 
 	for e in Engine {
-		if e not_in engines { continue }
+		if e not_in engines do continue
 		scores[e] = (memory.make_slice(collections.Array(f64), suite.count, context.temp_allocator) or_else nil)
 
 		for b, i in collections.to_slice(&suite) {
@@ -395,7 +394,7 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 
 			for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 				fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
-				if len(fields) < 3 || fields[0] != "CASE" { continue }
+				if len(fields) < 3 || fields[0] != "CASE" do continue
 				if !slice_has(collections.to_slice(&order), fields[1]) { collections.append(&order, fields[1]) }
 				cases := &values[e]
 				list  := (collections.get(cases, fields[1]) or_else {})
@@ -424,7 +423,7 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 
 @(private = "file")
 slice_has :: proc(list: []string, s: string) -> bool {
-	for x in list { if x == s { return true } }
+	for x in list { if x == s do return true }
 
 	return false
 }
@@ -446,13 +445,13 @@ dom_cell :: proc(answers: collections.Array(string)) -> (text: string, ns: f64) 
 @(private = "file")
 wasm_call_floor :: proc() -> (ns: string, has: bool) {
 	build := []string {tooling.odin_program(), "build", "examples/wasmbench", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:{}", WASMBENCH_WASM), "-o:speed"}
-	if tooling.run({ command = build }) != 0 { return }
+	if tooling.run({ command = build }) != 0 do return
 	exe, good := build_tool("wasmbench")
-	if !good { return }
+	if !good do return
 	text, _ := run_text({exe, WASMBENCH_WASM})
 
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
-		if !strings.contains(line, WASMBENCH_ROW) { continue }
+		if !strings.contains(line, WASMBENCH_ROW) do continue
 		cells := (strings.split(line, "|", context.temp_allocator) or_else nil)
 		if len(cells) > 2 { return strings.trim_space(cells[2]), true }
 	}
@@ -507,7 +506,7 @@ js_startup :: proc(o: ^Options) -> int {
 
 		for line in (strings.split_lines(page, context.temp_allocator) or_else nil) {
 			fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
-			if len(fields) < 3 || fields[0] != "STAT" { continue }
+			if len(fields) < 3 || fields[0] != "STAT" do continue
 
 			for s in STARTUP_STATS { if s.name == fields[1] { report_row(&r, s.label, fmt.temp("{} {}", fields[2], s.unit)) } }
 		}

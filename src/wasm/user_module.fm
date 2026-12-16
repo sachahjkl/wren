@@ -55,15 +55,15 @@ extern_kind_name :: proc(kind: u8) -> string {
 // WebAssembly.validate: whether `image` is a valid module for this engine's features (the old form of exceptions read as
 // translate_legacy_exceptions makes it).
 validate :: proc(image: []byte) -> bool {
-	if wt.engine == nil { return false }
+	if wt.engine == nil do return false
 	e := wasmtime_module_validate(wt.engine, raw_data(image), uint(len(image)))
-	if e == nil { return true }
+	if e == nil do return true
 	wasmtime_error_delete(e)
-	if !wt.rs.features.exceptions { return false }
+	if !wt.rs.features.exceptions do return false
 	translated := translate_legacy_exceptions(image, context.temp_allocator)
-	if translated == nil { return false }
+	if translated == nil do return false
 	e = wasmtime_module_validate(wt.engine, raw_data(translated), uint(len(translated)))
-	if e == nil { return true }
+	if e == nil do return true
 	wasmtime_error_delete(e)
 	return false
 }
@@ -96,7 +96,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 			n := rd_leb(&body, 32)
 
 			for _ in 0..<n {
-				if body.bad { break }
+				if body.bad do break
 				module := rd_name(&body)
 				name   := rd_name(&body)
 				kind   := rd_byte(&body)
@@ -114,7 +114,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 			n := rd_leb(&body, 32)
 
 			for _ in 0..<n {
-				if body.bad { break }
+				if body.bad do break
 				name := rd_name(&body)
 				kind := rd_byte(&body)
 				collections.append(&indexes, u32(rd_leb(&body, 32)))
@@ -168,7 +168,7 @@ User_Compiled :: struct {
 
 // `partition`: the top-level site, for the disk cache: what one site compiled says nothing to another, as in other browsers.
 user_module_compile :: proc(image: []byte, partition: string = "") -> (c: User_Compiled) {
-	if wt.engine == nil { return }
+	if wt.engine == nil do return
 	filekey: Digest
 	path: string
 	defer memory.free(path, base.process_allocator())
@@ -187,7 +187,7 @@ user_module_compile :: proc(image: []byte, partition: string = "") -> (c: User_C
 	if waits := translate_shared_waits(image, base.process_allocator()); waits != nil {
 		defer memory.free(waits, base.process_allocator())
 		c = compile_image(waits)
-		if c.error == nil { return }
+		if c.error == nil do return
 		wasmtime_error_delete(c.error)
 		c = {}
 	}
@@ -197,10 +197,10 @@ user_module_compile :: proc(image: []byte, partition: string = "") -> (c: User_C
 @(private = "file")
 compile_image :: proc(image: []byte) -> (c: User_Compiled) {
 	c.error = wasmtime_module_new(wt.engine, raw_data(image), uint(len(image)), &c.module)
-	if c.error == nil || !wt.rs.features.exceptions { return }
+	if c.error == nil || !wt.rs.features.exceptions do return
 	// the old form of exceptions? (only what changes the module changes the answer: the first error stands otherwise)
 	translated := translate_legacy_exceptions(image, base.process_allocator())
-	if translated == nil { return }
+	if translated == nil do return
 	defer memory.free(translated, base.process_allocator())
 	module: wt_module
 	if e := wasmtime_module_new(wt.engine, raw_data(translated), uint(len(translated)), &module); e != nil {
@@ -249,7 +249,7 @@ user_module_new :: proc(image: []byte, partition: string = "") -> (m: ^User_Modu
 
 // One who had it does not any more.
 user_module_delete :: proc(m: ^User_Module) {
-	if intrinsics.atomic_sub(&m.refs, 1) != 1 { return }
+	if intrinsics.atomic_sub(&m.refs, 1) != 1 do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	wasmtime_module_delete(m.module)
 	memory.free(m.imports, context.allocator)

@@ -121,7 +121,7 @@ SCENARIOS := []Scenario {
 GUEST_FLAGS := []string {"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
 ensure_guest :: proc(name: string) -> bool {
 	wasm := fmt.temp("examples/site/{}.wasm", name)
-	if os.exists(wasm) { return true }
+	if os.exists(wasm) do return true
 	cmd := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&cmd, []string {tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
 	collections.append_slice(&cmd, GUEST_FLAGS)
@@ -131,9 +131,9 @@ ensure_guest :: proc(name: string) -> bool {
 
 bench_perf :: proc(o: ^Options) -> int {
 	code: int
-	if on_desktop(o.window != .Headless, &code) { return code }
+	if on_desktop(o.window != .Headless, &code) do return code
 	exe, has := program(o, WREN_PROF_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	_        = os.make_directory_all(PERF_DIR)
 	seconds := tooling.flag_int(o.flags, "-Seconds", 0)
 	measure := seconds > 0 ?time.Duration(seconds) * time.Second: MEASURE
@@ -155,13 +155,13 @@ bench_perf :: proc(o: ^Options) -> int {
 	tag  := o.tag
 
 	for s in SCENARIOS {
-		if !chosen(o, s.name) { continue }
+		if !chosen(o, s.name) do continue
 		rows := collections.array_make(Perf_Row, 0, context.temp_allocator)
 
 		for i in 0..<runs {
 			if runs > 1 { o.tag = fmt.temp("{}_{}", tag, i) }
 			row, ok := perf_scenario(o, &r, exe, s, measure)
-			if !ok { return 1 }
+			if !ok do return 1
 			collections.append(&rows, row)
 		}
 
@@ -170,7 +170,7 @@ bench_perf :: proc(o: ^Options) -> int {
 			m: Perf_Row
 
 			for k in 0..<len(m) {
-				col := (memory.make_slice(f64, int(runs), context.temp_allocator) or_else nil)
+				col := (memory.make_slice(f64, runs, context.temp_allocator) or_else nil)
 
 				for row, i in collections.to_slice(&rows) { col[i] = row[k] }
 
@@ -206,7 +206,7 @@ page_url :: proc(page: string) -> (url: string, ok: bool) {
 		return q < 0 ?file_url(fmt.temp("examples/jsbench/{}", rest)): fmt.temp("{}{}", file_url(fmt.temp("examples/jsbench/{}", rest[:q])), rest[q:]), true
 	case strings.has_prefix(page, "perf:"): return file_url(fmt.temp("tools/perf_pages/{}", page[len("perf:"):])), true
 	case strings.has_prefix(page, "srv:"):
-		if !tooling.ensure_testserver() { return "", false }
+		if !tooling.ensure_testserver() do return "", false
 		base_port, why := testserver.start()
 		if base_port == 0 { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return "", false }
 		return fmt.temp("http://127.0.0.1:{}{}", base_port, page[len("srv:"):]), true
@@ -218,7 +218,7 @@ page_url :: proc(page: string) -> (url: string, ok: bool) {
 perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure: time.Duration) -> (row: Perf_Row, ok: bool) {
 	url: string
 	url, ok = page_url(s.page)
-	if !ok { return }
+	if !ok do return
 	ok      = false
 	prefix := fmt.temp("{}/{}{}", PERF_DIR, s.name, o.tag)
 	cwd, _ := os.working_directory(context.temp_allocator)
@@ -228,7 +228,7 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	collections.append_slice(&prefs, o.prefs)
 	w: Wren
 	began := time.monotonic_now()
-	if !start(&w, { exe = exe, window = o.window, prefs = collections.to_slice(&prefs), env = env, url = s.action == .Navigate ?"about:blank": url }) { return }
+	if !start(&w, { .exe, window = o.window, prefs = collections.to_slice(&prefs), .env, url = s.action == .Navigate ?"about:blank": url }) { return }
 	defer stop(&w)
 	ses := &w.session
 	if e := api.wait_load(ses); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", s.name, api.last_failure().message)); return }
@@ -238,7 +238,7 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	before := time.monotonic_now()
 	if s.action == .Navigate {
 		load_ms, ok = perf_navigate(&w, s.name, url)
-		if !ok { return }
+		if !ok do return
 		ok = false
 	} else {
 		perf_action(&w, s, url, measure)
@@ -286,13 +286,13 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	switch action {
 	case .Load, .Navigate:
 	case .Renavigate:
-		for left(begin, measure) { if api.navigate(ses, url) != .None { return }; settle(w) }
+		for left(begin, measure) { if api.navigate(ses, url) != .None do return; settle(w) }
 	case .Idle: hold(w, measure)
 	case .Hover:
 		for left(begin, measure) {
 			t  := time.duration_seconds(time.monotonic_since(begin))
 			at := api.Point {area.x + area.w * (HOVER_X + HOVER_X_SWING * math.sin(t * HOVER_X_RATE)), area.y + area.h * (HOVER_Y + HOVER_Y_SWING * math.sin(t * HOVER_Y_RATE))}
-			if api.hover(ses, at, .Window) != .None { return }
+			if api.hover(ses, at, .Window) != .None do return
 			pace(w, HOVER_PERIOD_MS)
 		}
 	case .Scroll:
@@ -308,11 +308,11 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	case .Keys:
 		KEYS := []string {"PageDown", "PageDown", "PageDown", "PageDown", "PageUp", "PageUp", "PageUp", "PageUp", "Down", "Down", "Down", "Down", "Space", "End", "Home"}
 
-		for i := 0; left(begin, measure); i += 1 { if api.key(ses, KEYS[i % len(KEYS)]) != .None { return }; pace(w, KEY_PERIOD_MS) }
+		for i := 0; left(begin, measure); i += 1 { if api.key(ses, KEYS[i % len(KEYS)]) != .None do return; pace(w, KEY_PERIOD_MS) }
 	case .Typing:
 		for i := 0; left(begin, measure); i += 1 {
 			c := TYPED[i % len(TYPED)]
-			if api.type_text(ses, fmt.temp("{:c}", c)) != .None { return }
+			if api.type_text(ses, fmt.temp("{:c}", c)) != .None do return
 			if i % BACKSPACE_EVERY == 0 { _ = api.key(ses, "Backspace") }
 			pace(w, TYPING_PERIOD_MS)
 		}
@@ -342,7 +342,7 @@ pace :: proc(w: ^Wren, ms: int) { _ = api.process_wait(&w.launched.process, ms) 
 // A page's path, made when it is not there.
 generated_page :: proc(name: string) -> string {
 	path := fmt.temp("{}/{}.html", PERF_DIR, name)
-	if os.exists(path) { return path }
+	if os.exists(path) do return path
 	text: string
 	switch name {
 	case "p1k": text = page_of_sections(name, 1000, 300)

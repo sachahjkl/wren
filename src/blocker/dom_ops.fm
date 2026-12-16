@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The scriptlets that change the document, done on the document (route .Dom, scriptlet_route.odin): remove-attr, remove-class, set-attr,
 // remove-node-text, replace-node-text, click-element, href-sanitizer, disable-newtab-links, and the one-shot writes of cookies and storage.
@@ -134,21 +133,21 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 	behavior := ""
 	switch canon {
 	case "remove-attr":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind  = .Remove_Attr
 		op.names = split_list(a[1], "|")
-		if len(op.names) == 0 { return {}, false }
+		if len(op.names) == 0 do return {}, false
 		op.selector, op.explicit = (strings.clone(arg(a, 2), context.allocator) or_else ""), arg(a, 2) != ""
 		behavior = arg(a, 3)
 	case "remove-class":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind  = .Remove_Class
 		op.names = split_list(a[1], "|")
-		if len(op.names) == 0 { return {}, false }
+		if len(op.names) == 0 do return {}, false
 		op.selector, op.explicit = (strings.clone(arg(a, 2), context.allocator) or_else ""), arg(a, 2) != ""
 		behavior = arg(a, 3)
 	case "set-attr":
-		if arg(a, 1) == "" || arg(a, 2) == "" { return {}, false }
+		if arg(a, 1) == "" || arg(a, 2) == "" do return {}, false
 		op.kind = .Set_Attr
 		op.selector, op.explicit = (strings.clone(a[1], context.allocator) or_else ""), true
 		op.names    = (memory.make_slice(string, 1, context.allocator) or_else nil)
@@ -162,13 +161,13 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 		op.selector, op.explicit = (strings.clone("a[target=\"_blank\"], area[target=\"_blank\"]", context.allocator) or_else ""), true
 		op.stay = true
 	case "href-sanitizer":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind = .Href_Sanitize
 		op.selector, op.explicit = (strings.clone(a[1], context.allocator) or_else ""), true
 		op.value = (strings.clone(arg(a, 2), context.allocator) or_else "")
 		op.stay  = true
 	case "remove-node-text":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind = .Remove_Text
 		node_name_of(&op, a[1])
 		op.cond     = needle_make(arg(a, 2))
@@ -176,7 +175,7 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 		op.stay     = true
 		text_extras(&op, a, 3)
 	case "replace-node-text":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind = .Replace_Text
 		node_name_of(&op, a[1])
 		op.pat = pattern_regex(arg(a, 2), "g")
@@ -185,16 +184,16 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 		op.stay  = true
 		text_extras(&op, a, 4)
 	case "click-element":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind = .Click
 		op.sels = split_list(a[1], ",")
 		// a selector list cut at commas inside brackets or parentheses is put back together
 		op.sels = join_nested(op.sels)
-		if len(op.sels) == 0 { return {}, false }
+		if len(op.sels) == 0 do return {}, false
 		if n, ok2 := strconv.parse_int(arg(a, 3)); ok2 { op.delay_ms = n }
 		op.stay = true
 	case "set-cookie", "set-cookie-reload":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind = .Set_Cookie
 		op.key, op.value = (strings.clone(a[1], context.allocator) or_else ""), (strings.clone(arg(a, 2), context.allocator) or_else "")
 		op.path   = (strings.clone(arg(a, 3) == "" || arg(a, 3) == "/" ?"/": (arg(a, 3) == "none" ?"": arg(a, 3)), context.allocator) or_else "")
@@ -202,14 +201,14 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 	case "remove-cookie":
 		op.kind = .Remove_Cookie
 		op.pat  = pattern_regex(arg(a, 1) == "" ?"/.*/": arg(a, 1), "")
-		if op.pat == nil { return {}, false }
+		if op.pat == nil do return {}, false
 	case "set-local-storage-item", "set-session-storage-item":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind    = .Set_Storage
 		op.session = canon == "set-session-storage-item"
 		op.key, op.value = (strings.clone(a[1], context.allocator) or_else ""), (strings.clone(arg(a, 2), context.allocator) or_else "")
 	case "remove-local-storage-item", "remove-session-storage-item":
-		if arg(a, 1) == "" { return {}, false }
+		if arg(a, 1) == "" do return {}, false
 		op.kind    = .Remove_Storage
 		op.session = canon == "remove-session-storage-item"
 		op.key     = (strings.clone(a[1], context.allocator) or_else "")
@@ -240,7 +239,7 @@ node_name_of :: proc(op: ^Dom_Op, text: string) {
 	if len(text) >= 2 && text[0] == '/' {
 		if end := strings.last_index_byte(text, '/'); end > 0 {
 			op.node_re = jsre_compile(text[1:end], strings.contains(text[end + 1:], "i") ?text[end + 1:]: (strings.concatenate([]string {text[end + 1:], "i"}, context.temp_allocator) or_else ""))
-			if op.node_re != nil { return }
+			if op.node_re != nil do return
 		}
 	}
 	op.node_name = base.ascii_lower_clone(text)
@@ -285,7 +284,7 @@ doc_has_class :: proc(value: string, c: string) -> bool {
 
 		for end < len(v) && !(v[end] == ' ' || v[end] == '\t' || v[end] == '\n' || v[end] == '\r' || v[end] == 0x0c) { end += 1 }
 
-		if v[:end] == c { return true }
+		if v[:end] == c do return true
 		v = v[end:]
 	}
 
@@ -297,7 +296,7 @@ selected :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) -> bool {
 	// a fast path for the default selectors (`[attr]`, `.class`): the element's own attributes
 	doc := p.doc
 	n   := dom.get(doc, el)
-	if n == nil || n.kind != .Element { return false }
+	if n == nil || n.kind != .Element do return false
 	if !op.explicit {
 		switch op.kind {
 		case .Remove_Attr:
@@ -306,9 +305,9 @@ selected :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) -> bool {
 			return false
 		case .Remove_Class:
 			cls, has := dom.get_attribute(doc, el, "class")
-			if !has { return false }
+			if !has do return false
 
-			for name in op.names { if doc_has_class(cls, name) { return true } }
+			for name in op.names { if doc_has_class(cls, name) do return true }
 
 			return false
 		case .Replace_Text, .Remove_Text, .Click, .Href_Sanitize, .Set_Attr, .Set_Cookie, .Remove_Cookie, .Set_Storage, .Remove_Storage:
@@ -325,7 +324,7 @@ apply_attr_op :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 		for name in op.names { if _, has := dom.get_attribute(doc, el, name); has { dom.remove_attribute(doc, el, name) } }
 	case .Remove_Class:
 		cls, has := dom.get_attribute(doc, el, "class")
-		if !has { return }
+		if !has do return
 		sb      := strings.builder_make(0, context.temp_allocator)
 		changed := false
 		v       := cls
@@ -339,12 +338,12 @@ apply_attr_op :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 
 			tok := v[:end]
 			v    = v[end:]
-			if tok == "" { continue }
+			if tok == "" do continue
 			drop := false
 
 			for name in op.names { if name == tok { drop = true; changed = true } }
 
-			if drop { continue }
+			if drop do continue
 			if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ' ') }
 			strings.builder_write_string(&sb, tok)
 		}
@@ -365,7 +364,7 @@ apply_attr_op :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 sanitize_href :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 	doc       := p.doc
 	href, has := dom.get_attribute(doc, el, "href")
-	if !has { return }
+	if !has do return
 	target := ""
 	src    := op.value
 	switch {
@@ -381,13 +380,13 @@ sanitize_href :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 
 			for pair in (strings.split(query, "&", context.temp_allocator) or_else nil) {
 				eq := strings.index_byte(pair, '=')
-				if eq < 0 { continue }
+				if eq < 0 do continue
 
 				for nm in names {
 					if pair[:eq] == nm { target = url.percent_decode(pair[eq + 1:], plus_as_space = true); break }
 				}
 
-				if target != "" { break }
+				if target != "" do break
 			}
 		}
 	}
@@ -396,7 +395,7 @@ sanitize_href :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 
 // The text operations on an element whose name matches (or on a text node, for `#text`).
 name_matches :: proc(op: ^Dom_Op, name: string) -> bool {
-	if op.node_re != nil { return jsre_test(op.node_re, name) }
+	if op.node_re != nil do return jsre_test(op.node_re, name)
 	return base.ascii_equal_fold(name, op.node_name)
 }
 
@@ -404,7 +403,7 @@ rewrite_text :: proc(op: ^Dom_Op, text: string) -> (out: string, changed: bool) 
 	if op.has_cond && op.kind == .Replace_Text && !needle_test(&op.cond, text) { return text, false }
 	switch op.kind {
 	case .Remove_Text:
-		if op.has_cond && !needle_test(&op.cond, text) { return text, false }
+		if op.has_cond && !needle_test(&op.cond, text) do return text, false
 		return "", text != ""
 	case .Replace_Text:
 		count: int
@@ -419,14 +418,14 @@ rewrite_text :: proc(op: ^Dom_Op, text: string) -> (out: string, changed: bool) 
 text_ops_on :: proc(p: ^page.Page, o: ^Dom_Ops, el: base.Handle) {
 	doc := p.doc
 	n   := dom.get(doc, el)
-	if n == nil || n.kind != .Element { return }
+	if n == nil || n.kind != .Element do return
 
 	for &op in collections.to_slice(&o.ops) {
-		if !op.live || (op.kind != .Replace_Text && op.kind != .Remove_Text) { continue }
+		if !op.live || (op.kind != .Replace_Text && op.kind != .Remove_Text) do continue
 		if op.node_name == "#text" {
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := dom.get(doc, c)
-				if cn == nil { break }
+				if cn == nil do break
 				next := cn.next
 				if cn.kind == .Text {
 					if out, changed := rewrite_text(&op, cn.text); changed { dom.set_data(doc, c, out) }
@@ -436,7 +435,7 @@ text_ops_on :: proc(p: ^page.Page, o: ^Dom_Ops, el: base.Handle) {
 
 			continue
 		}
-		if !name_matches(&op, n.name) { continue }
+		if !name_matches(&op, n.name) do continue
 		text := dom.text_content(doc, el)
 		if out, changed := rewrite_text(&op, text); changed { dom.set_text_content(doc, el, out) }
 	}
@@ -453,7 +452,7 @@ has_text_ops :: proc(o: ^Dom_Ops) -> bool {
 @(private = "file")
 visit_element :: proc(p: ^page.Page, hs: ^Doc_Hooks, o: ^Dom_Ops, el: base.Handle, texts: bool) {
 	for &op, i in collections.to_slice(&o.ops) {
-		if !op.live { continue }
+		if !op.live do continue
 		switch op.kind {
 		case .Remove_Attr, .Remove_Class, .Set_Attr, .Href_Sanitize:
 			if selected(p, &op, el) { apply_attr_op(p, &op, el) }
@@ -469,9 +468,9 @@ visit_element :: proc(p: ^page.Page, hs: ^Doc_Hooks, o: ^Dom_Ops, el: base.Handl
 @(private = "file")
 click_candidate :: proc(p: ^page.Page, hs: ^Doc_Hooks, o: ^Dom_Ops, i: int, el: base.Handle) {
 	op := &o.ops.data[i]
-	if op.next >= len(op.sels) || now_ms() > op.deadline { return }
-	if op.pending { return }
-	if !page.element_matches(p, el, op.sels[op.next]) { return }
+	if op.next >= len(op.sels) || now_ms() > op.deadline do return
+	if op.pending do return
+	if !page.element_matches(p, el, op.sels[op.next]) do return
 	schedule_click(p, hs, o, i, el)
 }
 
@@ -494,7 +493,7 @@ click_fire :: proc(data: rawptr) {
 	for k, i in collections.to_slice(&hs.ops.clicks) { if k == c { collections.ordered_remove(&hs.ops.clicks, i); break } }
 
 	p := hs.page
-	if p == nil || p.closed || p.doc == nil || c.op >= hs.ops.ops.count { return }
+	if p == nil || p.closed || p.doc == nil || c.op >= hs.ops.ops.count do return
 	op        := &hs.ops.ops.data[c.op]
 	op.pending = false
 	if dom.get(p.doc, c.el) != nil { page.click_element(p, c.el) }
@@ -508,7 +507,7 @@ click_fire :: proc(data: rawptr) {
 click_scan :: proc(p: ^page.Page, hs: ^Doc_Hooks, i: int) {
 	o  := &hs.ops
 	op := &o.ops.data[i]
-	if op.next >= len(op.sels) { return }
+	if op.next >= len(op.sels) do return
 	list, ok := page.select_all(p, op.sels[op.next])
 	if ok && len(list) > 0 { schedule_click(p, hs, o, i, list[0]) }
 }
@@ -520,7 +519,7 @@ sweep_all :: proc(p: ^page.Page, hs: ^Doc_Hooks) {
 	doc := p.doc
 
 	for &op, i in collections.to_slice(&o.ops) {
-		if !op.live { continue }
+		if !op.live do continue
 		switch op.kind {
 		case .Remove_Attr, .Remove_Class, .Set_Attr, .Href_Sanitize:
 			if list, ok := page.select_all(p, op.selector); ok { for el in list { apply_attr_op(p, &op, el) } }
@@ -541,7 +540,7 @@ sweep_all :: proc(p: ^page.Page, hs: ^Doc_Hooks) {
 ops_start :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 	o := &hs.ops
 
-	if o.ops.count == 0 || p.doc == nil { return }
+	if o.ops.count == 0 || p.doc == nil do return
 	doc := p.doc
 	if !doc.journal.on { dom.journal_enable(doc, DOM_JOURNAL_MAX) }
 	o.started = true
@@ -585,7 +584,7 @@ ops_start :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 
 @(private = "file")
 ops_request_reload :: proc(b: ^Blocker, hs: ^Doc_Hooks) {
-	if b.on_event == nil || hs.owner == nil || hs.owner.tab == nil { return }
+	if b.on_event == nil || hs.owner == nil || hs.owner.tab == nil do return
 	ev := Event {kind = .Reload, tab = hs.owner.tab.id}
 	b.on_event(b.event_user, &ev)
 }
@@ -610,7 +609,7 @@ remove_cookies :: proc(p: ^page.Page, pat: ^Jsre) {
 	for part in (strings.split(header, ";", context.temp_allocator) or_else nil) {
 		t  := strings.trim_left_space(part)
 		eq := strings.index_byte(t, '=')
-		if eq <= 0 { continue }
+		if eq <= 0 do continue
 		name := t[:eq]
 		if jsre_test(pat, name) {
 			page.store_cookie(p, fmt.temp("{}=; Max-Age=0; path=/", name))
@@ -619,11 +618,11 @@ remove_cookies :: proc(p: ^page.Page, pat: ^Jsre) {
 }
 
 // Inserted nodes, text and attribute changes since the last pass.
-ops_run :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
+ops_run :: proc(_: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 	o := &hs.ops
-	if !o.started || o.running || p.doc == nil || p.closed { return }
+	if !o.started || o.running || p.doc == nil || p.closed do return
 	doc := p.doc
-	if doc.mutations == o.cursor { return }
+	if doc.mutations == o.cursor do return
 
 	o.running = true
 	defer o.running = false
@@ -652,11 +651,11 @@ ops_run :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 
 	for r in collections.to_slice(&roots) {
 		n := dom.get(doc, r)
-		if n == nil || !dom.is_connected(doc, r) { continue }
+		if n == nil || !dom.is_connected(doc, r) do continue
 
 		for h := r; h != base.NIL_HANDLE; h = dom.next_in_tree(doc, h, r) {
 			cn := dom.get(doc, h)
-			if cn == nil { continue }
+			if cn == nil do continue
 			if cn.kind == .Element { visit_element(p, hs, o, h, texts) }
 		}
 
@@ -667,13 +666,13 @@ ops_run :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 	if texts { for tp in collections.to_slice(&text_parents) { if dom.get(doc, tp) != nil && dom.is_connected(doc, tp) { text_ops_on(p, o, tp) } } }
 
 	for a in collections.to_slice(&attrs) {
-		if dom.get(doc, a.el) == nil || !dom.is_connected(doc, a.el) { continue }
+		if dom.get(doc, a.el) == nil || !dom.is_connected(doc, a.el) do continue
 
 		for &op, i in collections.to_slice(&o.ops) {
-			if !op.live || !op.stay { continue }
+			if !op.live || !op.stay do continue
 			watched := op.explicit
 			if !watched { for nm in op.names { if nm == a.name || (op.kind == .Remove_Class && a.name == "class") { watched = true } } }
-			if !watched { continue }
+			if !watched do continue
 			#partial switch op.kind {
 			case .Remove_Attr, .Remove_Class, .Set_Attr, .Href_Sanitize: if selected(p, &op, a.el) { apply_attr_op(p, &op, a.el) }
 			case .Click: click_candidate(p, hs, o, i, a.el)
@@ -687,14 +686,14 @@ ops_run :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 // The parser finished: what a plain (not `stay`) operation was to do, it has done; it stops watching.
 ops_parsed :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 	o := &hs.ops
-	if !o.started || p.doc == nil { return }
+	if !o.started || p.doc == nil do return
 	ops_run(b, hs, p)
 	o.parsed = true
 	// a last whole-document look for the plain operations, then they rest
 	doc := p.doc
 
 	for &op in collections.to_slice(&o.ops) {
-		if !op.live || op.stay { continue }
+		if !op.live || op.stay do continue
 		if list, ok := page.select_all(p, op.selector); ok { for el in list { apply_attr_op(p, &op, el) } }
 		op.live = false
 	}
@@ -705,7 +704,7 @@ ops_parsed :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 // An inline script is about to be read: the text operations that target `script` (or `#text`) rewrite it first.
 ops_before_script :: proc(b: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page, script: base.Handle) {
 	o := &hs.ops
-	if !o.started || o.running || p.doc == nil { return }
+	if !o.started || o.running || p.doc == nil do return
 	ops_run(b, hs, p)
 	if has_text_ops(o) {
 		o.running = true

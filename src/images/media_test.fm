@@ -25,7 +25,7 @@ px :: proc(img: ^Image, frame, x, y: int) -> [4]u8 {
 
 @(private = "file")
 close :: proc(a, b: [4]u8, tol: int) -> bool {
-	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol { return false } }
+	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol do return false }
 
 	return true
 }
@@ -41,7 +41,7 @@ decode_media :: proc(t: ^testing.T, name: string, o: Decode_Options = Decode_Opt
 
 @(private = "file")
 svg_decode :: proc(src: string, w: int = 0, h: int = 0, limits := LIMITS_DEFAULT) -> (^Image, Info, Error) {
-	return decode_now(transmute([]byte) src, Decode_Options {limits = limits, target_w = w, target_h = h, mime = "image/svg+xml"})
+	return decode_now(transmute([]byte) src, Decode_Options {.limits, target_w = w, target_h = h, mime = "image/svg+xml"})
 }
 
 @(private = "file") RED :: [4]u8 {255, 0, 0, 255}
@@ -79,7 +79,7 @@ avif_files :: proc(t: ^testing.T) {
 		img, info, err := decode_media(t, c.name)
 		defer image_destroy(img)
 		testing.expectf(t, err == .None, "{}: {}", c.name, (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(err))
-		if err != .None { continue }
+		if err != .None do continue
 		testing.expectf(t, info.format == .Avif && info.width == c.w && info.height == c.h && img.width == c.w && img.height == c.h, "{}: {} {}x{}", c.name, (proc "contextless" (_v: Format) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Png: return "Png"; case .Jpeg: return "Jpeg"; case .Gif: return "Gif"; case .Webp: return "Webp"; case .Bmp: return "Bmp"; case .Ico: return "Ico"; case .Tiff: return "Tiff"; case .Avif: return "Avif"; case .Heif: return "Heif"; case .Svg: return "Svg"; }; return "" })(info.format), img.width, img.height)
 		testing.expectf(t, info.color == c.color, "{}: colour {}", c.name, (proc "contextless" (_v: Color_Tag) -> string { #partial switch _v { case .Untagged: return "Untagged"; case .Icc: return "Icc"; case .Cicp: return "Cicp"; case .Adobe_Rgb: return "Adobe_Rgb"; }; return "" })(info.color))
 		corners(t, c.name, img, c.want, c.tol)

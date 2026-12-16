@@ -293,7 +293,7 @@ foreign _m_dom {
 	@(link_name = "Node_nodeValue") _Node_nodeValue :: proc(node: u64, _buf: [^]u8, _cap: u32) -> i32 ---
 	@(link_name = "Node_set_nodeValue") _Node_set_nodeValue :: proc(node: u64, value: [^]u8, value_len: u32) -> core.Error ---
 	@(link_name = "Node_textContent") _Node_textContent :: proc(node: u64, _buf: [^]u8, _cap: u32) -> i32 ---
-	@(link_name = "Node_set_textContent") _Node_set_textContent :: proc(node: u64, value: [^]u8, value_len: u32) -> core.Error ---
+	@(link_name = "Node_set_textContent") _Node_set_web_text_content :: proc(node: u64, value: [^]u8, value_len: u32) -> core.Error ---
 	@(link_name = "Node_normalize") _Node_normalize :: proc(node: u64) ---
 	@(link_name = "Node_cloneNode") _Node_cloneNode :: proc(node: u64, deep: i32, _ret: ^Node) -> core.Error ---
 	@(link_name = "Document_importNodeCopy") _Document_importNodeCopy :: proc(node: u64, deep: i32, _ret: ^Node) -> core.Error ---
@@ -3293,7 +3293,7 @@ Node_textContent_alloc :: proc(node: $T_node, allocator: runtime.Allocator) -> (
 
 // node.textContent = value: one mutation replacing every child by a Text node (none for "").
 Node_set_textContent :: proc "contextless" (node: $T_node, value: string) -> core.Error where intrinsics.type_is_integer(intrinsics.type_core_type(T_node)) && size_of(T_node) == 8 {
-	return _Node_set_textContent(u64(node), raw_data(value), u32(len(value)))
+	return _Node_set_web_text_content(u64(node), raw_data(value), u32(len(value)))
 }
 
 // node.normalize()

@@ -13,7 +13,6 @@
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Con_Eval :: struct {
 	field:     ui.Line_Edit,
@@ -32,7 +31,7 @@ Con_Eval :: struct {
 
 // The input row of the console (built when the console is shown and the tab has a page).
 console_eval_row :: proc(app: ^App, t: ^Tab, row_h: f32) {
-	if t == nil || t.page == nil || !app.page_settings.js.console_eval { return }
+	if t == nil || t.page == nil || !app.page_settings.js.console_eval do return
 	c       := &dev().con.eval
 	c.tab    = t
 	h       := math.round(row_h * 1.25)
@@ -81,7 +80,7 @@ console_eval_row :: proc(app: ^App, t: ^Tab, row_h: f32) {
 
 // Up / Down: the completions when they are open, else the history. Tab / Right (at the end): accept.
 @(private = "file")
-console_eval_keys :: proc(app: ^App, t: ^Tab, c: ^Con_Eval) {
+console_eval_keys :: proc(app: ^App, _: ^Tab, c: ^Con_Eval) {
 	if c.open && c.items.count > 0 {
 		if ui.key_press(.Down) { c.sel = (c.sel + 1) %% c.items.count }
 		else if ui.key_press(.Up) { c.sel = (c.sel - 1) %% c.items.count }
@@ -139,7 +138,7 @@ is_ident_byte :: proc(b: u8) -> bool { return b == '_' || b == '$' || (b >= '0' 
 
 @(private = "file")
 console_accept :: proc(c: ^Con_Eval) {
-	if c.sel < 0 || c.sel >= c.items.count { return }
+	if c.sel < 0 || c.sel >= c.items.count do return
 	text := ui.line_edit_string(&c.field)
 	pick := c.items.data[c.sel]
 	base := text[:len(text) - len(c.word)]
@@ -152,7 +151,7 @@ console_accept :: proc(c: ^Con_Eval) {
 @(private = "file")
 console_complete_popup :: proc(app: ^App, c: ^Con_Eval, anchor: ^ui.Box) {
 	n := min(c.items.count, 9)
-	if n == 0 { return }
+	if n == 0 do return
 	rowh := app.dtm.row
 	w    := dt_px(220)
 
@@ -223,7 +222,7 @@ console_eval_destroy :: proc() {
 // The names
 
 @(private = "file")
-GLOBALS := [113]string {
+GLOBALS := [
 	"AbortController", "Array", "ArrayBuffer", "BigInt", "Blob", "Boolean", "CSS", "CustomEvent", "DOMParser", "Date", "Document", "Element", "Error",
 	"Event", "EventTarget", "File", "FileReader", "FormData", "Headers", "Infinity", "Intl", "JSON", "Map", "Math", "MutationObserver", "NaN", "Node",
 	"Number", "Object", "Promise", "Proxy", "Reflect", "RegExp", "Request", "Response", "Set", "String", "Symbol", "TextDecoder", "TextEncoder", "URL",
@@ -233,7 +232,7 @@ GLOBALS := [113]string {
 	"screen", "scrollTo", "sessionStorage", "setInterval", "setTimeout", "structuredClone", "undefined", "window",
 	"async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "else", "export", "false", "finally", "for",
 	"function", "if", "import", "in", "instanceof", "let", "new", "null", "return", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "yield",
-}
+]
 
 @(private = "file")
 Members :: struct { path: string, names: []string }
@@ -263,10 +262,10 @@ MEMBERS := [18]Members {
 @(private = "file")
 complete_names :: proc(c: ^Con_Eval, path, word: string) {
 	add :: proc(c: ^Con_Eval, name, word: string) {
-		if c.items.count >= 60 || name == "" { return }
+		if c.items.count >= 60 || name == "" do return
 		if !strings.has_prefix((strings.to_lower(name, context.temp_allocator) or_else ""), (strings.to_lower(word, context.temp_allocator) or_else "")) { return }
 
-		for it in collections.to_slice(&c.items) { if it == name { return } }
+		for it in collections.to_slice(&c.items) { if it == name do return }
 
 		collections.append(&c.items, (strings.clone(name, context.allocator) or_else ""))
 	}
@@ -321,6 +320,6 @@ slice_sort_names :: proc(items: []string, word: string) {
 @(private = "file")
 name_before :: proc(a, b, word: string) -> bool {
 	ca, cb := strings.has_prefix(a, word), strings.has_prefix(b, word)
-	if ca != cb { return ca }
+	if ca != cb do return ca
 	return a < b
 }

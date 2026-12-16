@@ -23,7 +23,6 @@
 
 #import "std:strings"
 #import "base:intrinsics"
-#import "std:sync"
 #import "wb:base"
 #import "wb:fetch"
 #import "wb:host"
@@ -31,7 +30,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Cross-Origin-Opener-Policy values (HTML "opener policy value"); Same_Origin_Plus_Coep is same-origin with an embedder
 // policy that makes the document cross-origin isolated.
@@ -61,14 +59,14 @@ navigable_top_new :: proc() -> ^Navigable {
 
 // The embedder's window is gone (its documents closed first, or left to close later): the windows holding its id see it closed.
 navigable_top_free :: proc(n: ^Navigable) {
-	if n == nil { return }
+	if n == nil do return
 	if p := n.page; p != nil && p.frames != nil && p.frames.nav == n { p.frames.nav = nil }
 	navigable_free(n)
 }
 
 // `p` is the active document of the top-level navigable `n` from now on (a document its embedder made for it).
 navigable_attach :: proc(n: ^Navigable, p: ^Page) {
-	if n == nil || p == nil || p.worker != nil { return }
+	if n == nil || p == nil || p.worker != nil do return
 	f := frames_of(p)
 	if f.nav == n { n.page = p; return }
 	if f.owns_nav && f.nav != nil { navigable_free(f.nav) }
@@ -135,9 +133,9 @@ navigable_blank_window :: proc(n: ^Navigable, p: ^Page) -> bool {
 navigable_keep_window :: proc(n: ^Navigable, blank: ^Page, href: string, headers: http.Headers) -> ^Page {
 	if !navigable_blank_window(n, blank) || blank.js == nil || blank.js.failed { return nil }
 	u, ok := url.parse(href, nil, context.temp_allocator)
-	if !ok { return nil }
+	if !ok do return nil
 	origin := url.origin_of(u, context.temp_allocator)
-	if !url.same_origin(origin, blank.env.origin) { return nil }
+	if !url.same_origin(origin, blank.env.origin) do return nil
 	policy := Opener_Policy.Unsafe_None
 	if url.is_potentially_trustworthy(u) {
 		policy = opener_policy_parse(http.get_all(headers, "cross-origin-opener-policy"), parse_embedder_policy(http.get_header(headers, "cross-origin-embedder-policy") or_else ""))
@@ -150,7 +148,7 @@ navigable_keep_window :: proc(n: ^Navigable, blank: ^Page, href: string, headers
 	blank.env.referrer_policy = .Default
 	window_keep(blank, href)
 	blank.env.secure_context = url.is_potentially_trustworthy(blank.env.location)
-	if blank.closed || n.page != blank { return nil }
+	if blank.closed || n.page != blank do return nil
 	return blank
 }
 
@@ -186,8 +184,8 @@ auxiliary_open :: proc(src: ^Page, href, name: string, feat: Open_Features) -> ^
 		noopener, name = true, "_blank"
 	}
 	opener, group := sn.id, tn.group
-	n := open(top.web.embedder.user, src, Open_Request {source = src, url = href, noopener = noopener, noreferrer = feat.noreferrer})
-	if n == nil { return nil }
+	n := open(top.web.embedder.user, src, Open_Request {source = src, url = href, .noopener, noreferrer = feat.noreferrer})
+	if n == nil do return nil
 	n.script_opened = true
 	if sb.active { n.navigator = sn.id } // (HTML "one permitted sandboxed navigator")
 	if !base.ascii_equal_fold(name, "_blank") {
@@ -215,7 +213,7 @@ open_features_parse :: proc(features: string) -> (out: Open_Features) {
 		name := base.ascii_lower(s[start:i])
 
 		for i < len(s) && s[i] != '=' {
-			if s[i] == ',' || !is_sep(s[i]) { break }
+			if s[i] == ',' || !is_sep(s[i]) do break
 			i += 1
 		}
 
@@ -241,13 +239,13 @@ open_features_parse :: proc(features: string) -> (out: Open_Features) {
 // HTML "parse a boolean feature": empty, "yes", "true", or a non-zero integer (leading digits, after an optional sign).
 @(private = "file")
 open_feature_bool :: proc(value: string) -> bool {
-	if value == "" || value == "yes" || value == "true" { return true }
+	if value == "" || value == "yes" || value == "true" do return true
 	v := strings.trim_left(value, " \t\n\f\r")
 	if len(v) > 0 && (v[0] == '-' || v[0] == '+') { v = v[1:] }
 
 	for c in transmute([]u8) v {
-		if c < '0' || c > '9' { break }
-		if c != '0' { return true }
+		if c < '0' || c > '9' do break
+		if c != '0' do return true
 	}
 
 	return false
@@ -273,28 +271,28 @@ link_open_features :: proc(rel, target: string) -> (out: Open_Features) {
 // The id of the navigable that opened top-level navigable `n` (window.opener): 0 for a frame, a window opened with
 // noopener, one whose opener was severed or set to null, and once the opener is gone.
 navigable_opener :: proc(n: ^Navigable) -> u64 {
-	if n == nil || n.parent != nil || n.opener == 0 { return 0 }
+	if n == nil || n.parent != nil || n.opener == 0 do return 0
 	o := navigable_by_id(n.opener)
-	if o == nil || o.page == nil || o.closing { return 0 }
+	if o == nil || o.page == nil || o.closing do return 0
 	return o.id
 }
 
 // window.close() (HTML "close a browsing context"): only a window a script opened, and only when its embedder can close
 // windows. It is closed for scripts at once; the embedder closes it from a task (never inside the script's call).
 navigable_close :: proc(from: ^Page, n: ^Navigable) {
-	if n == nil || n.parent != nil || n.closing || n.page == nil { return }
+	if n == nil || n.parent != nil || n.closing || n.page == nil do return
 	p := n.page
 	if !n.script_opened {
 		log(from, .Warn, "Scripts may close only the windows that were opened by them.")
 		return
 	}
-	if p.web == nil || p.web.embedder.close == nil { return }
+	if p.web == nil || p.web.embedder.close == nil do return
 	n.closing = true
 	host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			n := navigable_by_id(u64(uintptr(data)))
-			if n == nil { return }
+			if n == nil do return
 			p := n.page
-			if p == nil || p.closed || p.web == nil || p.web.embedder.close == nil { return }
+			if p == nil || p.closed || p.web == nil || p.web.embedder.close == nil do return
 			p.web.embedder.close(p.web.embedder.user, p)
 		}, rawptr(uintptr(n.id)))
 }
@@ -314,8 +312,8 @@ opener_policy_parse :: proc(values: []string, embedder_policy: fetch.Embedder_Po
 
 // HTML "check if COOP values require a browsing context group switch".
 coop_requires_switch :: proc(initial: bool, active: Opener_Policy, active_origin: url.Origin, response: Opener_Policy, response_origin: url.Origin) -> bool {
-	if response == .Noopener_Allow_Popups { return true }
-	if active == .Unsafe_None && response == .Unsafe_None { return false }
+	if response == .Noopener_Allow_Popups do return true
+	if active == .Unsafe_None && response == .Unsafe_None do return false
 	if initial && (active == .Same_Origin_Allow_Popups || active == .Noopener_Allow_Popups) && response == .Unsafe_None { return false }
 	if active == response && url.same_origin(active_origin, response_origin) { return false }
 	return true
@@ -324,7 +322,7 @@ coop_requires_switch :: proc(initial: bool, active: Opener_Policy, active_origin
 // A top-level document `p` with opener policy `policy` replaces the navigable's active one: when their policies do not match,
 // the navigable goes to a new browsing context group (navigable_new_group). Its policy and origin are `p`'s from now on.
 navigable_commit_policy :: proc(n: ^Navigable, p: ^Page, policy: Opener_Policy) {
-	if n == nil || n.parent != nil { return }
+	if n == nil || n.parent != nil do return
 	if coop_requires_switch(n.initial, n.coop, n.coop_origin, policy, p.env.origin) { navigable_new_group(n) }
 	n.coop = policy
 	url.origin_destroy(&n.coop_origin)
@@ -351,7 +349,7 @@ group_tops :: proc(p: ^Page) -> []^Page {
 	out := collections.array_make(^Page, 1, context.temp_allocator)
 	collections.array_append(&out, top)
 	tn := top.frames != nil ?top.frames.nav: nil
-	if tn == nil { return collections.array_to_slice(&out) }
+	if tn == nil do return collections.array_to_slice(&out)
 
 	for _me0 in navigables.entries { if _me0.state != .Occupied do continue; n := _me0.value;
 		if n.parent == nil && n != tn && n.group == tn.group && n.page != nil && !n.page.closed { collections.array_append(&out, n.page) }
@@ -364,7 +362,7 @@ group_tops :: proc(p: ^Page) -> []^Page {
 @(private)
 find_named_window :: proc(src: ^Page, name: string) -> ^Navigable {
 	tn := page_navigable(page_top(src))
-	if tn == nil { return nil }
+	if tn == nil do return nil
 
 	for _me0 in navigables.entries { if _me0.state != .Occupied do continue; n := _me0.value;
 		if n.parent == nil && n.group == tn.group && n.name == name && n.page != nil && !n.closing { return n }

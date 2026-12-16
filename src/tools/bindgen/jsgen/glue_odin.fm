@@ -19,7 +19,6 @@ fmt :: #import "std:format"
 #import "wb:tools/bindgen/webidl"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The Odin identifier of each hand-written wjr_* symbol (link_name -> the name it is declared with), filled by the
 // bindgen's scan of native/js/odin.
@@ -49,24 +48,24 @@ Glue_Arg :: struct { conv: Conv, iface: string, t: ^webidl.Type, a: ^webidl.Argu
 
 @(private)
 add_event_desc :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> i32 {
-	spec: i32 = 0
+	spec: i32
 	if mb.type.name == "OnErrorEventHandler" { spec = 1 }
 	if mb.type.name == "OnBeforeUnloadEventHandler" { spec = 2 }
 	idx := (collections.get(&g.index_of, it.name) or_else {})
 	ev  := handler_event(mb.name)
 
 	for e, i in collections.to_slice(&g.events) {
-		if e.iface == idx && e.spec == spec && e.event == ev { return i32(i) }
+		if e.iface == idx && e.spec == spec && e.event == ev do return i32(i)
 	}
 
-	collections.append(&g.events, Event_Desc {event = (strings.clone(ev, context.allocator) or_else ""), iface = idx, spec = spec})
+	collections.append(&g.events, Event_Desc {event = (strings.clone(ev, context.allocator) or_else ""), iface = idx, .spec})
 	return i32(g.events.count - 1)
 }
 
 @(private)
 add_pf_desc :: proc(g: ^Gen, attr, target: string) -> i32 {
 	for p, i in collections.to_slice(&g.pfs) {
-		if p.attr == attr && p.target == target { return i32(i) }
+		if p.attr == attr && p.target == target do return i32(i)
 	}
 
 	collections.append(&g.pfs, Pf_Desc {attr = (strings.clone(attr, context.allocator) or_else ""), target = (strings.clone(target, context.allocator) or_else "")})
@@ -90,17 +89,17 @@ reflect_kind_index :: proc(kind: string) -> int {
 
 @(private)
 emit_reflect_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, kind, content, def: string, mode: int, lo, hi: string, setter_only: bool) -> (getter, setter: Glue_Ref) {
-	if setter_only && mb.readonly { return }
+	if setter_only && mb.readonly do return
 	idx := (collections.get(&g.index_of, it.name) or_else {})
 	k   := reflect_kind_index(kind)
 	d := Reflect_Desc {
 		iface   = idx,
 		content = (strings.clone(content, context.allocator) or_else ""),
 		kind    = k,
-		mode    = mode,
-		def     = (strings.clone(odin_num(def), context.allocator) or_else ""),
-		lo      = (strings.clone(odin_num(lo), context.allocator) or_else ""),
-		hi      = (strings.clone(odin_num(hi), context.allocator) or_else ""),
+		.mode,
+		def = (strings.clone(odin_num(def), context.allocator) or_else ""),
+		lo  = (strings.clone(odin_num(lo), context.allocator) or_else ""),
+		hi  = (strings.clone(odin_num(hi), context.allocator) or_else ""),
 	}
 	ref_idx := i32(g.reflects.count)
 	collections.append(&g.reflects, d)
@@ -310,13 +309,13 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 				range_mode := enforce ?"wj.ENFORCE_RANGE": clamp ?"wj.CLAMP": "0"
 				m := i32(g.set_vals.count)
 				collections.append(&g.set_vals, Set_Val_Desc {
-						fn         = (strings.clone(callee, context.allocator) or_else ""),
-						qual       = (strings.clone(qual, context.allocator) or_else ""),
-						iface      = idx,
-						conv       = sc,
-						abi_arg    = aa,
-						bits       = idl_int_bits(rt.name),
-						range_mode = range_mode,
+						fn      = (strings.clone(callee, context.allocator) or_else ""),
+						qual    = (strings.clone(qual, context.allocator) or_else ""),
+						iface   = idx,
+						conv    = sc,
+						abi_arg = aa,
+						bits    = idl_int_bits(rt.name),
+						.range_mode,
 						raises     = d.raises,
 						restricted = !strings.has_prefix(rt.name, "unrestricted"),
 					})
@@ -927,20 +926,20 @@ emit_dicts_odin :: proc(g: ^Gen, o: ^strings.Builder) {
 
 @(private)
 odin_flag_list :: proc(f: []string) -> string {
-	if len(f) == 0 { return "0" }
+	if len(f) == 0 do return "0"
 	return (strings.join(f, " | ", context.temp_allocator) or_else "")
 }
 
 @(private)
 add_flag :: proc(flags: string, extra: string) -> string {
-	if flags == "0" { return extra }
+	if flags == "0" do return extra
 	return (strings.concatenate([]string {flags, " | ", extra}, context.temp_allocator) or_else "")
 }
 
 @(private)
 glue_member_flags :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, mi: Member_Impl) -> string {
 	s := member_flags(g, it, mb, mi)
-	if s == "0" { return "0" }
+	if s == "0" do return "0"
 	parts := (strings.split(s, " | ", context.temp_allocator) or_else nil)
 	out   := collections.array_make(string, 0, context.temp_allocator)
 
@@ -952,10 +951,10 @@ glue_member_flags :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, mi
 // The text of a table entry for a function symbol of the glue: the hand-written one or a generated one.
 @(private)
 fn_ref :: proc(name: string) -> string {
-	if name == "" { return "nil" }
-	if strings.has_prefix(name, "wj.") { return name }
-	if strings.has_prefix(name, "wjr_") { return raw_ref(name) }
-	if strings.has_prefix(name, "wj_") { return fmt.temp("wj.{}", name) }
+	if name == "" do return "nil"
+	if strings.has_prefix(name, "wj.") do return name
+	if strings.has_prefix(name, "wjr_") do return raw_ref(name)
+	if strings.has_prefix(name, "wj_") do return fmt.temp("wj.{}", name)
 	return name
 }
 
@@ -965,8 +964,8 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 	wl(o, "// ---- static member, constant, and interface tables ----")
 	wl(o, "")
 
-	member_offsets := (memory.make_slice(int, int(total), context.temp_allocator) or_else nil)
-	member_counts  := (memory.make_slice(int, int(total), context.temp_allocator) or_else nil)
+	member_offsets := (memory.make_slice(int, total, context.temp_allocator) or_else nil)
+	member_counts  := (memory.make_slice(int, total, context.temp_allocator) or_else nil)
 	members_buf    := strings.builder_make(0, context.temp_allocator)
 	const_vals     := collections.array_make(f64, 0, context.temp_allocator)
 	const_idx      := collections.map_make(u64, i32, 64, context.temp_allocator)
@@ -994,9 +993,9 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 		for mb, j in collections.to_slice(&it.members) {
 			mi  := impls[i][j]
 			key := fmt.temp("{}|{}|{}", int(mb.kind), mb.static_, mb.name)
-			if mb.kind == .Operation && mb.name == "" { continue }
+			if mb.kind == .Operation && mb.name == "" do continue
 			if mb.kind == .Constructor || mb.kind == .Iterable || mb.kind == .Async_Iterable || mb.kind == .Maplike || mb.kind == .Setlike { continue }
-			if (collections.get(&names_done, key) or_else {}) { continue }
+			if (collections.get(&names_done, key) or_else {}) do continue
 			collections.set(&names_done, key, true)
 			flags := glue_member_flags(g, it, mb, mi)
 			switch mb.kind {
@@ -1068,10 +1067,10 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 			}
 
 			for name in ([]string { "get", "has", "set", "add", "delete", "clear", "size" }) {
-				if mb.kind != .Maplike && mb.kind != .Setlike { break }
+				if mb.kind != .Maplike && mb.kind != .Setlike do break
 				r := fmt.temp("wjr_{}_{}", it.name, name)
 				if name == "size" { r = fmt.temp("wjr_{}_get_size", it.name) }
-				if !(collections.get(&g.raw, r) or_else {}) { continue }
+				if !(collections.get(&g.raw, r) or_else {}) do continue
 				if name == "size" {
 					add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = \"size\", kind = wj.M_ATTRIBUTE, get = {}}}", raw_ref(r)))
 				} else {
@@ -1146,11 +1145,11 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 		has_ctor   := false
 
 		for mb in collections.to_slice(&it.members) {
-			if mb.kind != .Constructor { continue }
+			if mb.kind != .Constructor do continue
 			has_ctor = true
 			n       := 0
 
-			for a in mb.args { if a.optional || a.variadic { break }; n += 1 }
+			for a in mb.args { if a.optional || a.variadic do break; n += 1 }
 
 			if ctor_len == 0 || n < ctor_len { ctor_len = n }
 		}
@@ -1172,7 +1171,7 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 			r    := fmt.temp("wjr_{}_factory", it.name)
 			if (collections.get(&g.raw, r) or_else {}) { ffn = raw_ref(r) }
 
-			for x in a.args { if x.optional { break }; flen += 1 }
+			for x in a.args { if x.optional do break; flen += 1 }
 		}
 		wl(o, "\t{{name = {:q}, parent = {}, exposed = u16({}), flags = u16({}), class_kind = u8({}), ctor_length = {}, ctor = {}, members_off = {}, n_members = {}, subtree_end = {}, index_get = {}, length_get = {}, named_get = {}, named_set = {}, named_delete = {}, named_keys = {}, legacy_alias = {}, factory_name = {}, factory = {}, factory_length = {}}},", it.name, parent, odin_flag_list(collections.to_slice(&ex)), odin_flag_list(collections.to_slice(&flags)), class_kind, ctor_len, ctor, member_offsets[i], member_counts[i], table_subtree_end(g, it), hook(g, it, "index_get"), hook(g, it, "length_hook"), hook(g, it, "named_get"), hook(g, it, "named_set"), hook(g, it, "named_delete"), hook(g, it, "named_keys"), alias, fname, ffn, flen)
 	}

@@ -111,7 +111,7 @@ MEDIA_PREFS := [36]config.Def {
 		description = "Most subtitle cue lines drawn over a video at once, so that a cue file with thousands of overlapping cues cannot flood the subtitle layer."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, MEDIA_PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, MEDIA_PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	policy := Autoplay_Policy.Allow_Muted

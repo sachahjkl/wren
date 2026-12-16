@@ -9,7 +9,6 @@
 // vp9dec is a from-scratch pure-Rust decoder (no C), so VP9 needs no build-time toolchain of its own. It does not read
 // the colour description from the bitstream, so the container's (the vpcC / webm colour element: track.color) is used.
 
-#import "std:sync"
 #import "wb:base"
 #import "std:memory"
 #import "base:target"
@@ -64,7 +63,7 @@ vp9_soft_supported :: proc() -> Decoder_Support { return { supported = true } }
 
 vp9_soft_create :: proc(track: Track) -> ^Video_Decoder {
 	ctx: rawptr
-	if wm_vp9_open(VP9_MAX_PIXELS, &ctx) != 0 || ctx == nil { return nil }
+	if wm_vp9_open(VP9_MAX_PIXELS, &ctx) != 0 || ctx == nil do return nil
 	v    := (memory.new(Vp9_Soft, base.process_allocator()) or_else nil)
 	v.ctx = ctx
 	v.refs.store(1, .Release)
@@ -83,7 +82,7 @@ vp9_soft_create :: proc(track: Track) -> ^Video_Decoder {
 @(private)
 vp9_soft_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	v := (^Vp9_Soft)(d.impl)
-	if len(s.data) == 0 { return true }
+	if len(s.data) == 0 do return true
 	r := wm_vp9_send(v.ctx, raw_data(s.data), uint(len(s.data)), i64(s.pts))
 	return r != 1 // 1: refused (pull first); an error drops the sample, the next keyframe recovers
 }
@@ -124,7 +123,7 @@ vp9_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 @(private)
 vp9_frame_release :: proc(f: ^Video_Frame) {
 	o := (^Vp9_Frame_Owner)(f.backend)
-	if o == nil { return }
+	if o == nil do return
 	v := o.v
 	wm_vp9_release(o.handle)
 	memory.free(o, base.process_allocator())
@@ -136,7 +135,7 @@ vp9_soft_flush :: proc(d: ^Video_Decoder) { wm_vp9_flush((^Vp9_Soft)(d.impl).ctx
 
 // No more input: vp9dec queues every picture of a chunk as it decodes, so there is nothing left to drain.
 @(private)
-vp9_soft_drain :: proc(d: ^Video_Decoder) {}
+vp9_soft_drain :: proc(_: ^Video_Decoder) {}
 
 @(private)
 vp9_soft_free :: proc(v: ^Vp9_Soft) {

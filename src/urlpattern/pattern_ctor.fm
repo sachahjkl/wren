@@ -7,7 +7,6 @@
 
 #import "std:text/utf8"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 Ctor_State :: enum u8 { Init, Protocol, Authority, Username, Password, Hostname, Port, Pathname, Search, Hash, Done }
@@ -31,9 +30,9 @@ Ctor :: struct {
 
 // §1.6 "parse a constructor string". ok=false is a TypeError (a malformed pattern). The returned init's strings are
 // slices of `input`.
-parse_constructor_string :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (init: Pattern_Init, ok: bool) {
+parse_constructor_string :: proc(input: string, _: Allocator = context.temp_allocator) -> (init: Pattern_Init, ok: bool) {
 	toks, tok_ok := tokenize(input, .Lenient, context.temp_allocator)
-	if !tok_ok { return {}, false }
+	if !tok_ok do return {}, false
 	c: Ctor
 	c.input = input
 	c.runes, c.byte_offset = ctor_decode(input)
@@ -143,7 +142,7 @@ parse_constructor_string :: proc(input: string, allocator: Allocator = context.t
 		case .Done:
 			// unreachable
 		}
-		if !c.ok { return {}, false }
+		if !c.ok do return {}, false
 		c.token_index += c.token_increment
 	}
 
@@ -172,14 +171,14 @@ ctor_decode :: proc(input: string, allocator: Allocator = context.temp_allocator
 
 @(private = "file")
 ctor_safe_token :: proc(c: ^Ctor, index: int) -> Token {
-	if index < len(c.tokens) { return c.tokens[index] }
+	if index < len(c.tokens) do return c.tokens[index]
 	return c.tokens[len(c.tokens) - 1] // the End token
 }
 
 @(private = "file")
 ctor_is_nonspecial_char :: proc(c: ^Ctor, index: int, value: string) -> bool {
 	tok := ctor_safe_token(c, index)
-	if tok.value != value { return false }
+	if tok.value != value do return false
 	return tok.kind == .Char || tok.kind == .Escaped_Char || tok.kind == .Invalid_Char
 }
 
@@ -206,10 +205,10 @@ ctor_next_is_authority_slashes :: proc(c: ^Ctor) -> bool {
 
 @(private = "file")
 ctor_is_search_prefix :: proc(c: ^Ctor) -> bool {
-	if ctor_is_nonspecial_char(c, c.token_index, "?") { return true }
-	if c.tokens[c.token_index].value != "?" { return false }
+	if ctor_is_nonspecial_char(c, c.token_index, "?") do return true
+	if c.tokens[c.token_index].value != "?" do return false
 	prev := c.token_index - 1
-	if prev < 0 { return true }
+	if prev < 0 do return true
 	pt := ctor_safe_token(c, prev)
 	#partial switch pt.kind {
 	case .Name, .Regexp, .Close, .Asterisk: return false
@@ -240,9 +239,9 @@ ctor_make_component_string :: proc(c: ^Ctor) -> string {
 	start_tok := ctor_safe_token(c, c.component_start)
 	from      := start_tok.index
 	to        := tok.index
-	if from < 0 || from > len(c.runes) { return "" }
+	if from < 0 || from > len(c.runes) do return ""
 	hi := min(to, len(c.runes))
-	if hi < from { return "" }
+	if hi < from do return ""
 	return c.input[c.byte_offset[from]:c.byte_offset[hi]]
 }
 
@@ -310,7 +309,7 @@ ctor_change_state :: proc(c: ^Ctor, new_state: Ctor_State, skip: int) {
 ctor_compute_proto_special :: proc(c: ^Ctor) {
 	proto  := ctor_make_component_string(c)
 	cc, ok := compile_component(proto, .Protocol, "", "", false) // (default allocator: component_destroy frees with it)
-	if !ok { return }
+	if !ok do return
 	defer component_destroy(&cc)
 
 	for scheme in ([]string { "ftp", "file", "http", "https", "ws", "wss" }) {

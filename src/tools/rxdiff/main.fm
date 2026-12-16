@@ -19,7 +19,6 @@ fmt :: #import "std:format"
 rand :: #import "std:random"
 #import "std:strings"
 time :: #import "std:temporal"
-#import "std:text/utf8"
 rx :: #import "wb:jsrt/regexp"
 ucd :: #import "wb:jsrt/unicode"
 #import "std:collections"
@@ -99,11 +98,11 @@ note_fail :: proc(r: ^Report, msg: string) {
 }
 
 parse_u64 :: proc(s: string) -> (u64, bool) {
-	v: u64 = 0
-	if len(s) == 0 { return 0, false }
+	v: u64
+	if len(s) == 0 do return 0, false
 
 	for ch in s {
-		if ch < '0' || ch > '9' { return 0, false }
+		if ch < '0' || ch > '9' do return 0, false
 		v = v * 10 + u64(ch - '0')
 	}
 
@@ -113,7 +112,7 @@ parse_u64 :: proc(s: string) -> (u64, bool) {
 // ---- Unicode scalar checks ----------------------------------------------------------------------------------
 
 check_unicode_scalars :: proc(r: ^Report) {
-	for c: u32 = 0; c <= 0x2FFFF; c += 1 {
+	for c: u32; c <= 0x2FFFF; c += 1 {
 		// canonicalize both modes
 		for um in 0..<2 {
 			r.checks += 1
@@ -138,7 +137,7 @@ check_unicode_scalars :: proc(r: ^Report) {
 			cn := cshim_case_conv(raw_data(cres[:]), c, i32(conv))
 			ores: [3]u32
 			on := ucd.full_case(&ores, c, ucd.Case_Conv(conv))
-			if int(cn) != on || !eq_prefix(ores[:], cres[:], on) {
+			if int(cn) != on || !eq_prefix(ores, cres, on) {
 				note_fail(r, fmt.temp("case_conv(U+{:04X}, conv={}): odin={}({}) c={}({})", c, conv, fmt.temp("[{}, {}, {}]", ores[0], ores[1], ores[2]), on, fmt.temp("[{}, {}, {}]", cres[0], cres[1], cres[2]), cn))
 			}
 		}
@@ -153,7 +152,7 @@ check_pred :: proc(r: ^Report, name: string, c: u32, got, want: bool) {
 }
 
 eq_prefix :: proc(a, b: []u32, n: int) -> bool {
-	for i in 0..<n { if a[i] != b[i] { return false } }
+	for i in 0..<n { if a[i] != b[i] do return false }
 
 	return true
 }
@@ -249,9 +248,9 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 	_odin2fm_rng := (&rng)
 	forms        := []ucd.Normal_Form {.NFC, .NFD, .NFKC, .NFKD}
 
-	for iter in 0..<5000 {
+	for _ in 0..<5000 {
 		n   := 1 + int(rand.next_u32(_odin2fm_rng) % 6)
-		src := (memory.make_slice(u32, int(n), context.temp_allocator) or_else nil)
+		src := (memory.make_slice(u32, n, context.temp_allocator) or_else nil)
 
 		for i in 0..<n {
 			// Mix of Latin, combining marks, Hangul, and compatibility chars.
@@ -269,7 +268,7 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 			og       := ucd.normalize(src, form, context.temp_allocator)
 			cout     := (memory.make_slice(u32, 64, context.temp_allocator) or_else nil)
 			cn       := cshim_normalize(raw_data(src), i32(n), i32(fi), raw_data(cout), 64)
-			if cn < 0 { continue }
+			if cn < 0 do continue
 			if len(og) != int(cn) || !slice_eq(og, cout[:int(cn)]) {
 				note_fail(r, fmt.temp("normalize(form={}, {}): odin={} c={}", fi, fmt.temp("[len={}]", len(src)), fmt.temp("[len={}]", len(og)), fmt.temp("[len={}]", len(cout[:int(cn)]))))
 			}
@@ -280,9 +279,9 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 }
 
 slice_eq :: proc(a, b: []u32) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for i in 0..<len(a) { if a[i] != b[i] { return false } }
+	for i in 0..<len(a) { if a[i] != b[i] do return false }
 
 	return true
 }
@@ -355,7 +354,7 @@ random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
 	atoms  := []string {"a", "b", "c", ".", "[ab]", "[a-c]", "\\d", "\\w"}
 	groups := []string {"(a|b)", "(?:bc)"}
 
-	for i in 0..<n {
+	for _ in 0..<n {
 		if !skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// A (possibly-anchored) group with no quantifier, safe for the reference.
 			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
@@ -387,7 +386,7 @@ random_subject :: proc(allocator: Allocator = context.allocator) -> string {
 	n     := int(rand.next_u32(&_odin2fm_default_rng) % 12)
 	alpha := "abcxyz0123 \n"
 
-	for i in 0..<n {
+	for _ in 0..<n {
 		strings.builder_write_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
 	}
 
@@ -398,7 +397,7 @@ random_subject :: proc(allocator: Allocator = context.allocator) -> string {
 check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 	r.checks   += 1
 	oflags, ok := rx.parse_flags(flags_str)
-	if !ok { return }
+	if !ok do return
 
 	// Odin compile.
 	ore, oerr     := rx.compile(pattern, oflags, context.temp_allocator)
@@ -429,7 +428,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 		note_fail(r, fmt.temp("compile disagree /{}/{}: odin={} c={} ({})", pattern, flags_str, odin_compiled, c_compiled, string(cstring(raw_data(errbuf[:])))))
 		return
 	}
-	if !odin_compiled { return }
+	if !odin_compiled do return
 
 	// Build a UTF-16 subject (JS semantics) for both engines.
 	units := utf16_of(subject, context.temp_allocator)
@@ -477,7 +476,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 }
 
 to_lre_flags :: proc(f: rx.Flags) -> i32 {
-	v: i32 = 0
+	v: i32
 	if .Global in f { v |= 1 << 0 }
 	if .Ignore_Case in f { v |= 1 << 1 }
 	if .Multiline in f { v |= 1 << 2 }

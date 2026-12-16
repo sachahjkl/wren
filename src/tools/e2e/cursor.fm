@@ -10,10 +10,9 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 #import "base:target"
 
-@(private = "file") CURSOR_SIZE :: [2]int {1400, 1000} // (the cases are scrolled to; every frame of it is drawn, on a runner by the processor)
+@(private = "file") CURSOR_SIZE :: [1400, 1000] // (the cases are scrolled to; every frame of it is drawn, on a runner by the processor)
 @(private = "file") CURSOR_DPI :: 168 // a scale that is not a whole number: an image's rounding shows
 @(private = "file") CURSOR_SCALE :: f64(CURSOR_DPI) / e2e.DPI_ONE
 @(private = "file") IMAGE_CSS_PX :: 32
@@ -22,11 +21,11 @@ fmt :: #import "std:format"
 @(private = "file") HOTSPOT_WITHIN :: 1 // device px
 @(private = "file") TITLE_BAR_POINT :: e2e.Point {900, 40} // window px: the empty caption, below the resize band
 
-@(private = "file") SYSTEM_KEYWORDS := [22]string {
+@(private = "file") SYSTEM_KEYWORDS := [
 	"default", "help", "pointer", "progress", "wait", "crosshair", "text", "move", "not-allowed", "all-scroll",
 	"n-resize", "e-resize", "s-resize", "w-resize", "ne-resize", "nw-resize", "se-resize", "sw-resize", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize",
-}
-@(private = "file") DRAWN_KEYWORDS := [12]string {"context-menu", "cell", "vertical-text", "alias", "copy", "no-drop", "grab", "grabbing", "col-resize", "row-resize", "zoom-in", "zoom-out"}
+]
+@(private = "file") DRAWN_KEYWORDS := ["context-menu", "cell", "vertical-text", "alias", "copy", "no-drop", "grab", "grabbing", "col-resize", "row-resize", "zoom-in", "zoom-out"]
 // Who shows those: the toolkit draws them on Windows, which has none of its own; an X or Wayland cursor theme has them all.
 #if target.OS == .Windows {
 	@(private = "file") DRAWN_SOURCE :: "drawn"

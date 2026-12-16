@@ -3,7 +3,6 @@
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 
 // The HTTP cache's preferences (about:config: `network.cache.*`).
 
@@ -57,7 +56,7 @@ PREFS := [15]config.Def {
 		description = "Back and forward show a page from the cache even when it is stale, without asking the server (as other browsers do). Reload always asks."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings

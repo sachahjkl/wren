@@ -18,7 +18,7 @@ sx_load :: proc(src: string) -> ^Fixture { return fixture_load(src, { journal = 
 sid :: proc(f: ^Fixture, id: string) -> base.Handle {
 	for h := f.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(f.doc, h, f.doc.root) {
 		n := dom.get(f.doc, h)
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 		if v, ok := attr(n, "id"); ok && v == id { return h }
 	}
 
@@ -28,7 +28,7 @@ sid :: proc(f: ^Fixture, id: string) -> base.Handle {
 @(private = "file")
 color_of :: proc(f: ^Fixture, id: string) -> css.Color {
 	c := style_of(f.st, sid(f, id))
-	if c == nil { return {} }
+	if c == nil do return {}
 	return c.color
 }
 

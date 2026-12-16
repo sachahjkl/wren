@@ -53,7 +53,7 @@ choose_job_run :: proc(data: rawptr) {
 		{name = "ada@example.com", display_name = "Ada"},
 		{name = "bob@example.com", display_name = string(long[:])},
 	}
-	j.index, j.ok = choose_ask(&j.token, rp, accounts[:])
+	j.index, j.ok = choose_ask(&j.token, rp, accounts)
 }
 
 // The ceremony's thread waits for the interface: the question it reads is the asked one, its answer comes back, an
@@ -229,7 +229,7 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 	fido2_cancel_token_cleanup_frees_op :: proc(t: ^testing.T) {
 		c := ceremony_make(.Get)
 		testing.expect(t, c != nil, "ceremony allocated")
-		if c == nil { return }
+		if c == nil do return
 		fido2_prepare_cancel(nil, &c.cancel)
 		testing.expect(t, c.cancel.has_platform, "prepare_cancel populates platform slot")
 		testing.expect(t, c.cancel.cleanup != nil, "prepare_cancel registers cleanup")

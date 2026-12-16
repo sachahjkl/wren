@@ -34,7 +34,7 @@ caller :: proc(origin: string) -> Caller {
 @(test)
 base64url_round_trip :: proc(t: ^testing.T) {
 	for n in 0..<40 {
-		data, _ := memory.make_slice(byte, int(n), context.temp_allocator)
+		data, _ := memory.make_slice(byte, n, context.temp_allocator)
 
 		for i in 0..<n { data[i] = u8(i * 37 + 250) }
 

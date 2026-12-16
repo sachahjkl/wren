@@ -7,7 +7,6 @@
 
 #import "base:intrinsics"
 #import "std:simd"
-#import "base:runtime"
 #import "std:simd"
 #import "std:collections"
 
@@ -54,15 +53,6 @@ name_end :: proc "contextless" (s: string, from: int) -> int {
 	return i
 }
 
-@(private)
-name_end_scalar :: proc "contextless" (s: string, from: int) -> int {
-	i := from
-
-	for i < len(s) && is_name_byte(s[i]) { i += 1 }
-
-	return i
-}
-
 // The end of the whitespace run of `s` from `from` (space, tab, line feed: what is left once preprocessed).
 @(private)
 ws_end :: proc "contextless" (s: string, from: int) -> int {
@@ -73,20 +63,11 @@ ws_end :: proc "contextless" (s: string, from: int) -> int {
 	for i + 16 <= n {
 		v  := load16(p, i)
 		ws := (v == splat(' ')) | (v == splat('\t')) | (v == splat('\n'))
-		if simd.mask_u8_bool(ws) != 0xFFFF { break }
+		if simd.mask_u8_bool(ws) != 0xFFFF do break
 		i += 16
 	}
 
 	for i < n && (p[i] == ' ' || p[i] == '\t' || p[i] == '\n') { i += 1 }
-
-	return i
-}
-
-@(private)
-ws_end_scalar :: proc "contextless" (s: string, from: int) -> int {
-	i := from
-
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') { i += 1 }
 
 	return i
 }
@@ -107,19 +88,12 @@ comment_end :: proc "contextless" (s: string, from: int) -> int {
 		stop := min(i + 16, n)
 
 		for i < stop {
-			if p[i] == '*' && i + 1 < n && p[i + 1] == '/' { return i }
+			if p[i] == '*' && i + 1 < n && p[i + 1] == '/' do return i
 			i += 1
 		}
 	}
 
 	return n
-}
-
-@(private)
-comment_end_scalar :: proc "contextless" (s: string, from: int) -> int {
-	for i := from; i < len(s); i += 1 { if s[i] == '*' && i + 1 < len(s) && s[i + 1] == '/' { return i } }
-
-	return len(s)
 }
 
 // The index of the first byte of `s` from `from` that ends a quoted string's plain run: `quote`, a backslash or a line
@@ -134,20 +108,11 @@ string_end :: proc "contextless" (s: string, from: int, quote: u8) -> int {
 	for i + 16 <= n {
 		v   := load16(p, i)
 		hit := (v == q) | (v == splat('\\')) | (v == splat('\n'))
-		if simd.mask_u8_bool(hit) != 0 { break }
+		if simd.mask_u8_bool(hit) != 0 do break
 		i += 16
 	}
 
 	for i < n && p[i] != quote && p[i] != '\\' && p[i] != '\n' { i += 1 }
-
-	return i
-}
-
-@(private)
-string_end_scalar :: proc "contextless" (s: string, from: int, quote: u8) -> int {
-	i := from
-
-	for i < len(s) && s[i] != quote && s[i] != '\\' && s[i] != '\n' { i += 1 }
 
 	return i
 }
@@ -163,20 +128,13 @@ control_index :: proc "contextless" (s: string) -> int {
 	for i + 16 <= n {
 		v   := load16(p, i)
 		hit := (v == splat(0)) | (v == splat('\f')) | (v == splat('\r'))
-		if simd.mask_u8_bool(hit) != 0 { break }
+		if simd.mask_u8_bool(hit) != 0 do break
 		i += 16
 	}
 
 	for i < n && p[i] != 0 && p[i] != '\f' && p[i] != '\r' { i += 1 }
 
 	return i
-}
-
-@(private)
-control_index_scalar :: proc "contextless" (s: string) -> int {
-	for i in 0..<len(s) { if s[i] == 0 || s[i] == '\f' || s[i] == '\r' { return i } }
-
-	return len(s)
 }
 
 // The byte offsets of the line feeds of `s` (Stylesheet.newlines: line_of).
@@ -196,15 +154,6 @@ newline_offsets :: proc(s: string, a: Allocator) -> []u32 {
 
 		for; i < stop; i += 1 { if p[i] == '\n' { collections.append(&out, u32(i)) } }
 	}
-
-	return collections.to_slice(&out)
-}
-
-@(private)
-newline_offsets_scalar :: proc(s: string, a: Allocator) -> []u32 {
-	out := collections.array_make(u32, 64, a)
-
-	for i in 0..<len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
 
 	return collections.to_slice(&out)
 }

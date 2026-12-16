@@ -15,7 +15,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Media_Query_List :: struct {
 	page:    ^Page,
@@ -52,7 +51,7 @@ mql_vt := Object_VTable {
 
 mql_get :: proc(p: ^Page, h: u64) -> ^Media_Query_List { return (^Media_Query_List)(object_data(p, h, &mql_vt)) }
 
-lookup_MediaQueryList :: proc(c: ^Call, h: u64) -> ^Media_Query_List { return mql_get(c.page, h) }
+api_host_lookup_media_query_list :: proc(c: ^Call, h: u64) -> ^Media_Query_List { return mql_get(c.page, h) }
 
 @(private)
 media_page :: proc(p: ^Page) -> ^Media_Page {
@@ -98,15 +97,15 @@ media_env :: proc(p: ^Page) -> css.Media_Env {
 
 @(private)
 mql_eval :: proc(m: ^Media_Query_List, env: css.Media_Env) -> bool {
-	if m.invalid { return false }
+	if m.invalid do return false
 	return css.media_matches(m.list, env)
 }
 
 // "change" for every list whose result differs in `env` (called by the page's style computation: styles.odin).
 media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
 	mp, ok := collections.map_get(&media_pages, p)
-	if !ok { return }
-	if mp.has_env && mp.env == env { return }
+	if !ok do return
+	if mp.has_env && mp.env == env do return
 	mp.env, mp.has_env = env, true
 	changed := false
 
@@ -115,23 +114,23 @@ media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
 		if m != nil && mql_eval(m, env) != m.matches { changed = true; break }
 	}
 
-	if !changed { return }
+	if !changed do return
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-			if pg == nil { return }
+			if pg == nil do return
 			mp, ok := collections.map_get(&media_pages, pg)
-			if !ok { return }
+			if !ok do return
 			// the lists in creation order, each one reporting its new result
 			lists := (memory.make_slice(u64, mp.lists.count, context.temp_allocator) or_else nil)
 			copy(lists, collections.array_to_slice(&mp.lists))
 
 			for h in lists {
 				m := mql_get(pg, h)
-				if m == nil { continue }
+				if m == nil do continue
 				now := mql_eval(m, mp.env)
-				if now == m.matches { continue }
+				if now == m.matches do continue
 				m.matches = now
 				object_dispatch(pg, h, dom.Event {type = "change", code = now ?1: 0, data = m.media})
-				if pg.closed { return }
+				if pg.closed do return
 			}
 		}, nil)
 }
@@ -177,7 +176,7 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 	return strings.to_string(&b)
 }
 
-MediaQueryList_create :: proc(c: ^Call, query: string) -> u64 {
+api_host_media_query_list_create :: proc(c: ^Call, query: string) -> u64 {
 	p     := c.page
 	m     := (memory.new(Media_Query_List, context.allocator) or_else nil)
 	m.page = p
@@ -198,16 +197,16 @@ MediaQueryList_create :: proc(c: ^Call, query: string) -> u64 {
 	return m.self
 }
 
-MediaQueryList_media :: proc(c: ^Call, list: Api_MediaQueryList) -> string { return list.data.media }
+api_host_media_query_list_media :: proc(_: ^Call, list: Api_MediaQueryList) -> string { return list.data.media }
 
-MediaQueryList_matches :: proc(c: ^Call, list: Api_MediaQueryList) -> bool {
+api_host_media_query_list_matches :: proc(c: ^Call, list: Api_MediaQueryList) -> bool {
 	// the current answer (matches is live: it does not wait for the change event)
 	return mql_eval(list.data, media_env(c.page))
 }
 
 // The screen of the page: the primary monitor (the page does not know which monitor shows its tab), in CSS pixels.
 // Without one the system can name (screen_other.odin), the screen is the page's viewport, the whole of it available.
-Screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32 {
+api_host_screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32 {
 	env  := media_env(c.page)
 	dppx := env.dppx
 	if dppx <= 0 { dppx = 1 }

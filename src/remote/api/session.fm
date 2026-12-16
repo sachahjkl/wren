@@ -14,10 +14,8 @@
 // says why in last_failure().
 #module api
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -126,7 +124,7 @@ launch :: proc(o: Launch_Options, allocator: Allocator = context.temp_allocator)
 	args     := collections.array_make(string, 0, context.temp_allocator)
 	// (a full path: the system does not start "build/wren.exe", a relative path with forward slashes)
 	exe := o.exe
-	if full, err := os.absolute_path(exe, context.temp_allocator); err == .None { exe = full }
+	if full, path_error := os.absolute_path(exe, context.temp_allocator); path_error == .None { exe = full }
 	collections.append_slice(&args, []string {exe, fmt.temp("--remote={}", name)})
 	if profile != "" {
 		_ = os.make_directory_all(profile)
@@ -149,7 +147,7 @@ launch :: proc(o: Launch_Options, allocator: Allocator = context.temp_allocator)
 
 	if !o.no_address { collections.array_append(&args, "about:blank") }
 	p, pid, started := process_start(collections.array_to_slice(&args), o.start)
-	if started != "" { return l, started }
+	if started != "" do return l, started
 	l.process, l.pid = p, pid
 	return l, ""
 }

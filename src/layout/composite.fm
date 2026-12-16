@@ -55,7 +55,7 @@ Space_Key :: struct {
 
 space_key :: proc(l: ^Layout, s: i32) -> Space_Key {
 	sp := &l.spaces.data[s]
-	if sp.kind == .Document || sp.kind == .Fixed { return { kind = sp.kind } }
+	if sp.kind == .Document || sp.kind == .Fixed do return { kind = sp.kind }
 	b       := &l.boxes.data[sp.box]
 	k       := Space_Key {kind = sp.kind, node = b.node}
 	k.pseudo = pseudo_key(b)
@@ -75,10 +75,10 @@ build_chunks :: proc(l: ^Layout, out: ^collections.Array(Chunk), s: Chunk_Settin
 
 		for j < n {
 			nx := &l.items.data[j]
-			if nx.group != c.group || immediate(user, l, nx) != c.immediate { break }
+			if nx.group != c.group || immediate(user, l, nx) != c.immediate do break
 			count := int(j - i)
 			if !c.immediate {
-				if count >= s.max_items { break }
+				if count >= s.max_items do break
 				prev := &l.items.data[j - 1]
 				if count >= s.min_items && node_hash(prev.node, prev.kind) & s.boundary_mask == 0 { break }
 			}

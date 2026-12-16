@@ -40,16 +40,16 @@ tab_playing :: proc(t: ^Tab) -> bool {
 
 @(private = "file")
 page_playing :: proc(p: ^page.Page, depth: int) -> bool {
-	if p == nil || depth > 32 { return false }
+	if p == nil || depth > 32 do return false
 	if p.media != nil {
 		for _me in p.media.elements.entries { if _me.state != .Occupied do continue; el := _me.value
 			if el.player != nil && !el.paused && !el.ended_flag && el.has_ainfo && !el.muted && el.volume > 0 { return true }
 		}
 
-		if page.web_audio_audible(p) { return true }
+		if page.web_audio_audible(p) do return true
 	}
 	if p.frames != nil {
-		for n in page.frames_children(p) { if page_playing(n.page, depth + 1) { return true } }
+		for n in page.frames_children(p) { if page_playing(n.page, depth + 1) do return true }
 	}
 	return false
 }
@@ -57,7 +57,7 @@ page_playing :: proc(p: ^page.Page, depth: int) -> bool {
 // The players of the tab's pages follow its mute (those that do not yet).
 @(private = "file")
 page_mute :: proc(p: ^page.Page, on: bool, depth: int) {
-	if p == nil || depth > 32 { return }
+	if p == nil || depth > 32 do return
 	if p.media != nil {
 		for _me in p.media.elements.entries { if _me.state != .Occupied do continue; el := _me.value
 			if el.player != nil && el.player.host_muted != on { media.player_set_host_muted(el.player, on) } // (only this thread writes it)
@@ -97,14 +97,14 @@ tab_audible :: proc(t: ^Tab, now, hold: f64) -> bool {
 Tab_Speaker :: enum u8 { None, Sound, Muted }
 
 tab_speaker :: proc(app: ^App, t: ^Tab) -> Tab_Speaker {
-	if !app.cfg.audio_indicator { return .None }
-	if t.muted { return .Muted }
+	if !app.cfg.audio_indicator do return .None
+	if t.muted do return .Muted
 	if tab_audible(t, f64(host.now_ns(&app.loop)) / 1e6, app.cfg.audio_hold_ms) { return .Sound }
 	return .None
 }
 
 tab_set_muted :: proc(app: ^App, t: ^Tab, on: bool) {
-	if t.muted == on { return }
+	if t.muted == on do return
 	t.muted = on
 	if t.page != nil { page_mute(t.page, on, 0) }
 	if w, _ := window_of_tab(app, t); w != nil { window_request(app, w, 2) }
@@ -129,7 +129,7 @@ tab_speaker_button :: proc(app: ^App, t: ^Tab, s: Tab_Speaker, size: f32, id: st
 
 // The speaker as a badge over the corner of an icon (a pinned tab, the narrow sidebar): drawn, not clicked.
 tab_speaker_badge :: proc(s: Tab_Speaker, at: [2]f32, size: f32, id: string) {
-	if s == .None { return }
+	if s == .None do return
 	d := ui.frame_new(Speaker_Draw)
 	d^ = {color = ui.color("text"), muted = s == .Muted, badge = true, back = ui.color("background")}
 	ui.next({fixed_x = at.x, fixed_y = at.y, width = ui.px(size), height = ui.px(size)})
@@ -160,7 +160,7 @@ speaker_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	draw.rect(dc, {{o.x, o.y + s * 0.34}, {o.x + s * 0.22, o.y + s * 0.66}}, col)
 	// cone (a trapezoid: a rectangle clipped to it)
 	cone := [4]draw.Vec2 {{o.x + s * 0.2, o.y + s * 0.34}, {o.x + s * 0.5, o.y + s * 0.08}, {o.x + s * 0.5, o.y + s * 0.92}, {o.x + s * 0.2, o.y + s * 0.66}}
-	draw.push_clip_polygon(dc, cone[:])
+	draw.push_clip_polygon(dc, cone)
 	draw.rect(dc, {{o.x + s * 0.2, o.y}, {o.x + s * 0.5, o.y + s}}, col)
 	draw.pop_clip(dc)
 	th := max(math.round(s * 0.09), 1)

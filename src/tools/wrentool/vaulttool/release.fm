@@ -38,7 +38,7 @@ SOURCE_NAME :: "wren-vault-SOURCE.txt"
 // The version of [package] in a Cargo.toml set to `version`; ok false when the file has no such line.
 cargo_version_set :: proc(text, version: string, allocator: Allocator = context.allocator) -> (out: string, ok: bool) {
 	start, end, found := cargo_version_span(text)
-	if !found { return "", false }
+	if !found do return "", false
 	return (strings.concatenate([]string {text[:start], version, text[end:]}, allocator) or_else ""), true
 }
 
@@ -51,16 +51,16 @@ cargo_version :: proc(text: string) -> string {
 @(private = "file")
 cargo_version_span :: proc(text: string) -> (start, end: int, ok: bool) {
 	at := strings.index_string(text, "[package]")
-	if at < 0 { return }
+	if at < 0 do return
 	section := text[at:]
 	// (the section ends at the next table)
 	if next := strings.index_string(section[1:], "\n["); next >= 0 { section = section[:next + 1] }
 	KEY :: "\nversion = \""
 	i := strings.index_string(section, KEY)
-	if i < 0 { return }
+	if i < 0 do return
 	start  = at + i + len(KEY)
 	close := strings.index_byte(text[start:], '"')
-	if close <= 0 { return }
+	if close <= 0 do return
 	return start, start + close, true
 }
 
@@ -68,10 +68,10 @@ cargo_version_span :: proc(text: string) -> (start, end: int, ok: bool) {
 lock_version_set :: proc(text, name, version: string, allocator: Allocator = context.allocator) -> (out: string, ok: bool) {
 	head := fmt.temp("[[package]]\nname = \"{}\"\nversion = \"", name)
 	at   := strings.index_string(text, head)
-	if at < 0 { return "", false }
+	if at < 0 do return "", false
 	start := at + len(head)
 	close := strings.index_byte(text[start:], '"')
-	if close <= 0 { return "", false }
+	if close <= 0 do return "", false
 	return (strings.concatenate([]string {text[:start], version, text[start + close:]}, allocator) or_else ""), true
 }
 
@@ -90,7 +90,7 @@ prepare :: proc(args: []string) -> int {
 	out  := strings.builder_make(0, context.temp_allocator)
 	code := changelog.execute({"-Assemble", "-Version", version, "-Root", src, "-Repo", REPOSITORY_URL}, &out)
 	_     = os.write_standard_output(strings.to_string(&out))
-	if code != 0 { return code }
+	if code != 0 do return code
 	if os.write_entire_file(toml_path, transmute([]u8)(new_toml)) != .None || os.write_entire_file(lock_path, transmute([]u8)(new_lock)) != .None { _ = os.write_standard_error("cannot write Cargo.toml or Cargo.lock\n"); return 1 }
 	_ = os.write_standard_output(fmt.to_string("{}, {}: version {}\n", toml_path, lock_path, version))
 	_ = os.write_standard_output(fmt.to_string("\nnext, in {}:\n  git commit -am \"Release {}\"\n  git tag -a v{} -m \"wren-vault {}\"\n  git push origin HEAD v{}\nthe release workflow builds, signs and publishes it; then, here: wrentool vault pin {}\n", src, version, version, version, version, version))
@@ -116,7 +116,7 @@ check_release :: proc(args: []string) -> int {
 sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, published: string) -> (problem: string) {
 	seed := seed
 	if !update.version_valid(version) { return fmt.temp("{:q} is not an X.Y.Z version", version) }
-	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
+	pub, _ := signing.public_key_of(seed, context.temp_allocator)
 	if product.public_key == "" { return "no public key is built in (src/vault/pin/pin.fm): wrentool update keygen -Product wren-vault" }
 	if pub != product.public_key { return fmt.temp("the key that signs ({}) is not the one built in ({}): no pin could check this release", pub, product.public_key) }
 	sums := strings.builder_make(0, context.temp_allocator)
@@ -126,11 +126,11 @@ sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, publ
 		data, err := os.read_entire_file(fmt.temp("{}/{}", dir, name), context.temp_allocator)
 		if err != .None { return fmt.temp("{}/{} is missing", dir, name) }
 		if !update.is_program(data, platform) { return fmt.temp("{} is not a program of {}", name, platform) }
-		m     := update.manifest_of(product, data, {version = version, platform = platform, published = published}, context.temp_allocator)
+		m     := update.manifest_of(product, data, {.version, .platform, .published}, context.temp_allocator)
 		bytes := update.manifest_bytes(product, m, context.temp_allocator)
-		sig, signed := update.sign(product, seed[:], bytes, context.temp_allocator)
-		if !signed { return "cannot sign with this key" }
-		if _, e := update.verify(product, bytes, sig, { platform = platform }, context.temp_allocator); e != .None { return fmt.temp("the manifest of {} does not verify: {}", platform, update.error_text(e)) }
+		sig, signed := update.sign(product, seed, bytes, context.temp_allocator)
+		if !signed do return "cannot sign with this key"
+		if _, e := update.verify(product, bytes, sig, { .platform }, context.temp_allocator); e != .None { return fmt.temp("the manifest of {} does not verify: {}", platform, update.error_text(e)) }
 		path := fmt.temp("{}/{}", dir, update.manifest_name(platform, "", context.temp_allocator))
 		if os.write_entire_file(path, bytes) != .None || os.write_entire_file(fmt.temp("{}.sig", path), transmute([]u8)(fmt.temp("{}\n", sig))) != .None { return fmt.temp("cannot write {}", path) }
 		fmt.write(&sums, "{}  {}\n", m.sha256, name)
@@ -171,11 +171,11 @@ today :: proc() -> string {
 @(private = "file")
 sign :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Dir= -Version= -Private=")
-	if !ok { return 2 }
+	if !ok do return 2
 	dir, version := tooling.flag(f, "-Dir"), tooling.flag(f, "-Version")
 	if dir == "" || version == "" { _ = os.write_standard_error("wrentool vault sign -Dir d -Version X.Y.Z [-Private FILE]\n"); return 2 }
 	seed, got := seed_chosen(tooling.flag(f, "-Private"))
-	if !got { return 1 }
+	if !got do return 1
 	if problem := sign_release(vault_pin.PRODUCT, seed, dir, version, today()); problem != "" { _ = os.write_standard_error(fmt.to_string("vault sign: {}\n", problem)); return 1 }
 	return 0
 }
@@ -194,7 +194,7 @@ Signed_Manifest :: struct {
 // platform, of that version and named as its program. Its strings are in `allocator`.
 pin_of :: proc(product: update.Product, version: string, signed: []Signed_Manifest, allocator: Allocator = context.allocator) -> (p: vault_pin.Pin, problem: string) {
 	if !update.version_valid(version) { return {}, fmt.temp("{:q} is not an X.Y.Z version", version) }
-	if len(signed) != len(update.PLATFORMS) { return {}, "a manifest is missing" }
+	if len(signed) != len(update.PLATFORMS) do return {}, "a manifest is missing"
 	p.version = (strings.clone(version, allocator) or_else "")
 
 	for s, i in signed {
@@ -213,7 +213,7 @@ pin :: proc(args: []string) -> int {
 	if len(args) < 1 || !update.version_valid(args[0]) { _ = os.write_standard_error("wrentool vault pin <X.Y.Z> [-Folder url]\n"); return 2 }
 	version := args[0]
 	f, ok   := tooling.parse_flags(args[1:], "-Folder=")
-	if !ok { return 2 }
+	if !ok do return 2
 	folder := tooling.flag(f, "-Folder", vault_pin.release_folder(version, context.temp_allocator))
 	tmp    := fmt.temp("build/vault/pin-{}", version)
 	_       = os.make_directory_all(tmp)
@@ -230,7 +230,7 @@ pin :: proc(args: []string) -> int {
 
 		manifest, _ := os.read_entire_file(paths[0], context.temp_allocator)
 		sig, _      := os.read_entire_file(paths[1], context.temp_allocator)
-		collections.append(&signed, Signed_Manifest {platform = platform, manifest = manifest, signature = string(sig)})
+		collections.append(&signed, Signed_Manifest {.platform, .manifest, signature = string(sig)})
 	}
 
 	p, problem := pin_of(vault_pin.PRODUCT, version, collections.to_slice(&signed), context.temp_allocator)
@@ -298,7 +298,7 @@ pin_names :: proc(platform: string) -> (problem: string) {
 // The program is kept when it is the pinned one, else downloaded and checked. "" when all is there, else why not.
 fetch_pinned :: proc(platform: string, dir: string = "") -> (out: string, problem: string) {
 	p, a, why := pin_read(platform)
-	if why != "" { return "", why }
+	if why != "" do return "", why
 	out    = dir != "" ?dir: fmt.temp("{}/{}", PINNED_DIR, p.version)
 	files := bundle_files(out, platform, context.temp_allocator)
 	url   := fmt.temp("{}{}", vault_pin.release_folder(p.version, context.temp_allocator), vault_pin.file_name(p.version, platform, context.temp_allocator))
@@ -315,7 +315,7 @@ fetch_pinned :: proc(platform: string, dir: string = "") -> (out: string, proble
 @(private = "file")
 fetch :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Platform= -Out=")
-	if !ok { return 2 }
+	if !ok do return 2
 	platform     := tooling.flag(f, "-Platform", update.PLATFORM)
 	out, problem := fetch_pinned(platform, tooling.flag(f, "-Out"))
 	if problem != "" { _ = os.write_standard_error(fmt.to_string("vault fetch: {}\n", problem)); return 1 }

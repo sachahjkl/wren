@@ -14,7 +14,6 @@
 #module wasm
 
 #import "base:intrinsics"
-#import "base:runtime"
 fmt :: #import "std:format"
 @(require) #import "std:os" // (a release has no use of it: the test cache below)
 #import "std:strings"
@@ -132,7 +131,7 @@ runtime_destroy :: proc() {
 	defer sync.mutex_unlock(&runtime_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	wt_stop()
-	if wt_abandoned { return } // a compile still runs on a thread: the process ends with it
+	if wt_abandoned do return // a compile still runs on a thread: the process ends with it
 	registry_destroy()
 	runtime_settings_destroy(&settings)
 	settings_set = false
@@ -171,7 +170,7 @@ instance_create :: proc(image: []byte, user: rawptr, scope: ^base.Scope, opt: Op
 }
 
 destroy :: proc(inst: ^Instance) {
-	if inst == nil { return }
+	if inst == nil do return
 	if inst.scope != nil { base.forget_cleanup(inst.scope, inst.cleanup) }
 	instance_free(inst)
 }
@@ -193,7 +192,7 @@ instance_free :: proc(inst: ^Instance) {
 }
 
 has_export :: proc(inst: ^Instance, name: cstring) -> bool {
-	if inst == nil || inst.dead { return false }
+	if inst == nil || inst.dead do return false
 	return wt_has_export(inst, name)
 }
 
@@ -202,35 +201,35 @@ Call_Result :: enum { Ok, No_Such_Export, Trapped, Instance_Dead }
 // Calls an export. `argv` is the raw cell array: it carries the arguments in and the results out (an i64 or f64 takes
 // two cells, low half first). The call runs under the instance's deadline.
 call_raw :: proc(inst: ^Instance, name: cstring, argv: []u32 = nil, results: int = 0) -> Call_Result {
-	if inst == nil || inst.dead { return .Instance_Dead }
+	if inst == nil || inst.dead do return .Instance_Dead
 	buf: [MAX_CELLS]u32
-	if max(len(argv), results) > len(buf) { return .Trapped }
+	if max(len(argv), results) > len(buf) do return .Trapped
 	copy(buf[:], argv)
-	res := wt_call_export(inst, name, buf[:], len(argv))
+	res := wt_call_export(inst, name, buf, len(argv))
 	if res == .Ok { copy(argv, buf[:len(argv)]) }
 	return res
 }
 
 // i32 -> i32 convenience.
 call_i32 :: proc(inst: ^Instance, name: cstring, args: ..i32) -> (result: i32, res: Call_Result) {
-	if inst == nil || inst.dead { return 0, .Instance_Dead }
+	if inst == nil || inst.dead do return 0, .Instance_Dead
 	buf: [MAX_CELLS]u32
-	if len(args) > len(buf) { return 0, .Trapped }
+	if len(args) > len(buf) do return 0, .Trapped
 
 	for a, i in args { buf[i] = u32(a) }
 
-	res = wt_call_export(inst, name, buf[:], len(args))
-	if res != .Ok { return 0, res }
+	res = wt_call_export(inst, name, buf, len(args))
+	if res != .Ok do return 0, res
 	return i32(buf[0]), .Ok
 }
 
 // Calls a function through the module's table (a function pointer handed to the host, e.g. an event listener).
 call_indirect :: proc(inst: ^Instance, table_index: u32, argv: []u32) -> Call_Result {
-	if inst == nil || inst.dead { return .Instance_Dead }
+	if inst == nil || inst.dead do return .Instance_Dead
 	buf: [MAX_CELLS]u32
-	if len(argv) > len(buf) { return .Trapped }
+	if len(argv) > len(buf) do return .Trapped
 	copy(buf[:], argv)
-	res := wt_call_indirect(inst, table_index, buf[:], len(argv))
+	res := wt_call_indirect(inst, table_index, buf, len(argv))
 	if res == .Ok { copy(argv, buf[:len(argv)]) }
 	return res
 }
@@ -247,16 +246,16 @@ set_error :: proc(inst: ^Instance, msg: string) {
 
 // Validated slice of memory 0 (for host code that got an offset some other way, and tests).
 guest_bytes :: proc(inst: ^Instance, offset: u64, length: u64) -> []byte {
-	if inst == nil || inst.dead || length == 0 { return nil }
-	f     := Frame {inst = inst}
+	if inst == nil || inst.dead || length == 0 do return nil
+	f     := Frame {.inst}
 	p, ok := span(&f, offset, length)
-	if !ok { return nil }
+	if !ok do return nil
 	return p[:length]
 }
 
 // The size of memory 0 now (bytes): what the module's linear memory costs (it only grows).
 memory_bytes :: proc(inst: ^Instance) -> u64 {
-	if inst == nil || inst.dead || !inst.wt.has_memory { return 0 }
+	if inst == nil || inst.dead || !inst.wt.has_memory do return 0
 	return u64(wasmtime_memory_data_size(inst.wt.ctx, &inst.wt.memory))
 }
 

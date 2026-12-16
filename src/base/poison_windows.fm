@@ -5,7 +5,6 @@
 // of HeapFree and HeapReAlloc that the Odin runtime, the Rust library and the static C runtime call through.
 
 @(require) #import "base:intrinsics"
-@(require) #import "base:runtime"
 @(require) fmt :: #import "std:format"
 @(require) #import "std:strings"
 @(require) #import "std:sys/windows"

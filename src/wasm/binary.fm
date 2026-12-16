@@ -51,10 +51,10 @@ rd_leb :: proc(r: ^Reader, max_bits: uint = 64) -> u64 {
 
 	for {
 		c := rd_byte(r)
-		if r.bad { return 0 }
+		if r.bad do return 0
 		v     |= u64(c & 0x7f) << shift
 		shift += 7
-		if c & 0x80 == 0 { break }
+		if c & 0x80 == 0 do break
 		if shift >= max_bits + 7 { r.bad = true; return 0 }
 	}
 
@@ -135,7 +135,7 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 			n := int(rd_leb(&body, 32))
 
 			for _ in 0..<n {
-				if body.bad { break }
+				if body.bad do break
 				module := rd_name(&body)
 				name   := rd_name(&body)
 				if module == "env" { collections.append(&env, name) }
@@ -162,7 +162,7 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 			info.export_count = u32(n)
 
 			for _ in 0..<n {
-				if body.bad { break }
+				if body.bad do break
 				name  := rd_name(&body)
 				kind  := rd_byte(&body)
 				index := rd_leb(&body, 32)
@@ -185,7 +185,7 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 
 			for t in taken { if t == name { clash = true; break } }
 
-			if !clash { return name }
+			if !clash do return name
 			name = fmt.temp("{}_{}", base, k)
 		}
 	}
@@ -248,7 +248,7 @@ unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) 
 			if body.bad { return nil, "malformed module: table section" }
 		}
 
-		if !changed { return image, "" }
+		if !changed do return image, ""
 		b := strings.builder_make(len(image), allocator)
 		strings.builder_write_bytes(&b, image[:start])
 		sec := collections.array_make(byte, 0, context.temp_allocator)
@@ -265,7 +265,7 @@ unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) 
 
 // The image with the exports `info` asks for added (a copy), or `image` itself when nothing is missing.
 patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = context.allocator) -> (out: []byte, copied: bool) {
-	if !info.add_memory && !info.add_table { return image, false }
+	if !info.add_memory && !info.add_table do return image, false
 	entries := collections.array_make(byte, 0, context.temp_allocator)
 	extra: u64
 	add :: proc(b: ^collections.Array(byte), name: string, kind: u8) {
@@ -305,7 +305,7 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 
 @(private = "file")
 is_name_custom_section :: proc(image: []byte, s: Section) -> bool {
-	if s.id != 0 { return false }
+	if s.id != 0 do return false
 	r := Reader {b = image[:s.end], pos = s.body}
 	return rd_name(&r) == "name" && !r.bad
 }
@@ -313,10 +313,10 @@ is_name_custom_section :: proc(image: []byte, s: Section) -> bool {
 // Whether `image` carries a WebAssembly "name" custom section.
 has_name_section :: proc(image: []byte) -> bool {
 	secs, err := sections_of(image)
-	if err != "" { return false }
+	if err != "" do return false
 
 	for s in collections.to_slice(&secs) {
-		if is_name_custom_section(image, s) { return true }
+		if is_name_custom_section(image, s) do return true
 	}
 
 	return false
@@ -326,19 +326,19 @@ has_name_section :: proc(image: []byte) -> bool {
 // Keeps every other custom section (such as wren.poll and target_features) and all standard sections intact.
 strip_name_section :: proc(image: []byte, allocator: Allocator = context.allocator) -> (out: []byte, copied: bool, err: string) {
 	secs, serr := sections_of(image)
-	if serr != "" { return nil, false, serr }
+	if serr != "" do return nil, false, serr
 	found := false
 
 	for s in collections.to_slice(&secs) {
 		if is_name_custom_section(image, s) { found = true; break }
 	}
 
-	if !found { return image, false, "" }
+	if !found do return image, false, ""
 	res := collections.array_make(byte, len(image), allocator)
 	collections.append_slice(&res, image[:8])
 
 	for s in collections.to_slice(&secs) {
-		if is_name_custom_section(image, s) { continue }
+		if is_name_custom_section(image, s) do continue
 		collections.append_slice(&res, image[s.start:s.end])
 	}
 

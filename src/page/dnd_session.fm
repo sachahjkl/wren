@@ -75,7 +75,7 @@ drag_session :: proc(p: ^Page) -> ^Drag_Session { return p.drag if p != nil else
 @(private)
 drag_session_free :: proc(p: ^Page) {
 	s := p.drag
-	if s == nil { return }
+	if s == nil do return
 	p.drag = nil
 	if !p.closed { object_release(p, s.store) }
 	memory.free_ptr(s, context.allocator)
@@ -98,15 +98,15 @@ drag_session_new :: proc(p: ^Page, source: base.Handle, kind: Drag_Source_Kind, 
 // The element a press on `h` would drag, and why: the nearest ancestor with draggable="true", a link (<a href>), an
 // image; draggable="false" on the way stops the search (HTML: links and images are draggable by default).
 drag_source_for :: proc(p: ^Page, h: base.Handle) -> (base.Handle, Drag_Source_Kind) {
-	if p == nil || p.doc == nil { return base.NIL_HANDLE, .None }
+	if p == nil || p.doc == nil do return base.NIL_HANDLE, .None
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if v, ok := dom.get_attribute(p.doc, cur, "draggable"); ok {
-				if base.ascii_equal_fold(v, "true") { return cur, .Element }
-				if base.ascii_equal_fold(v, "false") { return base.NIL_HANDLE, .None }
+				if base.ascii_equal_fold(v, "true") do return cur, .Element
+				if base.ascii_equal_fold(v, "false") do return base.NIL_HANDLE, .None
 			}
 			switch n.name {
 			case "img": return cur, .Image
@@ -166,7 +166,7 @@ html_text_escape :: proc(s: string) -> string {
 @(private)
 resolve_url :: proc(p: ^Page, v: string) -> (string, bool) {
 	r, ok := resolve_against(v, document_base_url(p))
-	if !ok { return "", false }
+	if !ok do return "", false
 	out := (strings.clone(r, context.temp_allocator) or_else "")
 	memory.free_string(r, context.allocator)
 	return out, true
@@ -175,11 +175,11 @@ resolve_url :: proc(p: ^Page, v: string) -> (string, bool) {
 // Fires one drag event: the store in `mode` while it is dispatched, protected after.
 @(private)
 drag_fire :: proc(p: ^Page, s: ^Drag_Session, type: string, target: base.Handle, mode: Drag_Mode, buttons: u16 = 1) -> bool {
-	if target == base.NIL_HANDLE || dom.get(p.doc, target) == nil { return true }
+	if target == base.NIL_HANDLE || dom.get(p.doc, target) == nil do return true
 	if st := store_get(p, s.store); st != nil { st.mode = mode }
 	cancelable := type != "dragleave" && type != "dragend"
 	store      := s.store
-	ok         := dispatch_event(p, target, dom.Event {type = type, bubbles = true, cancelable = cancelable, composed = true, x = s.x, y = s.y, mods = s.mods, buttons = buttons, object = store})
+	ok         := dispatch_event(p, target, dom.Event {.type, bubbles = true, .cancelable, composed = true, x = s.x, y = s.y, mods = s.mods, .buttons, object = store})
 	if st := store_get(p, store); st != nil { st.mode = .Protected }
 	return ok
 }
@@ -187,7 +187,7 @@ drag_fire :: proc(p: ^Page, s: ^Drag_Session, type: string, target: base.Handle,
 // Starts a drag of `source` (drag_source_for, or the selection's element): dragstart, whose listeners may set the data,
 // the allowed effects and the image. False when a listener cancelled it (no drag).
 drag_start :: proc(p: ^Page, source: base.Handle, kind: Drag_Source_Kind, x, y: f64, mods: u32, selection_text: string = "") -> bool {
-	if p == nil || p.closed || p.worker != nil { return false }
+	if p == nil || p.closed || p.worker != nil do return false
 	s := drag_session_new(p, source, kind, .Read_Write)
 	s.x, s.y, s.mods = x, y, mods
 	if st := store_get(p, s.store); st != nil { drag_defaults(p, st, source, kind, selection_text) }
@@ -200,11 +200,11 @@ drag_start :: proc(p: ^Page, source: base.Handle, kind: Drag_Source_Kind, x, y: 
 
 // Another application's drag came over the page: a session with no source, its data as a store in protected mode.
 drag_external_begin :: proc(p: ^Page, payload: Drag_Payload, allowed: Drag_Ops) {
-	if p == nil || p.closed || p.worker != nil { return }
+	if p == nil || p.closed || p.worker != nil do return
 	s := drag_session_new(p, base.NIL_HANDLE, .None, .Protected)
 	s.os_allowed = allowed
 	st := store_get(p, s.store)
-	if st == nil { return }
+	if st == nil do return
 
 	for e in payload.custom { store_set_string(st, e.mime, e.data) }
 
@@ -279,14 +279,14 @@ initial_drop_effect :: proc(s: ^Drag_Session, effect_allowed: string) -> Drag_Op
 // the current target changes, and dragover at it. Returns the operation a drop would do here.
 drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Drag_Op, ok: bool) {
 	s := drag_session(p)
-	if s == nil { return .None, false }
+	if s == nil do return .None, false
 	s.x, s.y, s.mods = x, y, mods
 	if s.source != base.NIL_HANDLE {
-		if !drag_fire(p, s, "drag", s.source, .Protected) { return .None, false }
+		if !drag_fire(p, s, "drag", s.source, .Protected) do return .None, false
 		if s = drag_session(p); s == nil { return .None, false }
 	}
 	st := store_get(p, s.store)
-	if st == nil { return .None, false }
+	if st == nil do return .None, false
 	if hit != s.immediate {
 		s.immediate = hit
 		prev       := s.current
@@ -306,7 +306,7 @@ drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Dr
 		}
 	}
 	s.op, s.zone = .None, false
-	if s.current == base.NIL_HANDLE { return .None, true }
+	if s.current == base.NIL_HANDLE do return .None, true
 	if st = store_get(p, s.store); st == nil { return .None, false }
 	st.drop_effect = initial_drop_effect(s, st.effect_allowed)
 	cancelled     := !drag_fire(p, s, "dragover", s.current, .Protected)
@@ -335,7 +335,7 @@ store_has_text :: proc(st: ^Drag_Store) -> bool {
 // The pointer left the page (over the browser's own interface, or out of the window): dragleave at the current target.
 drag_leave_page :: proc(p: ^Page) {
 	s := drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	prev := s.current
 	s.current, s.immediate, s.op, s.zone = base.NIL_HANDLE, base.NIL_HANDLE, .None, false
 	if prev != base.NIL_HANDLE { drag_fire(p, s, "dragleave", prev, .Protected) }
@@ -345,10 +345,10 @@ drag_leave_page :: proc(p: ^Page) {
 // (read-only data), else dragleave ("drag failed").
 drag_drop :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> Drop_Result {
 	s := drag_session(p)
-	if s == nil { return {} }
+	if s == nil do return {}
 	op, ok := drag_update(p, hit, x, y, mods)
 	s       = drag_session(p)
-	if !ok || s == nil { return {} }
+	if !ok || s == nil do return {}
 	zone := s.zone
 	if s.current == base.NIL_HANDLE || op == .None {
 		if s.current != base.NIL_HANDLE { drag_fire(p, s, "dragleave", s.current, .Protected, 0) }
@@ -357,26 +357,26 @@ drag_drop :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> Drop_Resu
 	if st := store_get(p, s.store); st != nil { st.drop_effect = op }
 	not_cancelled := drag_fire(p, s, "drop", s.current, .Read_Only, 0)
 	s = drag_session(p)
-	if s == nil { return { handled = true } }
+	if s == nil do return { handled = true }
 	if !not_cancelled {
 		if st := store_get(p, s.store); st != nil { op = st.drop_effect }
 		s.op = op
-		return {op = op, handled = true}
+		return {.op, handled = true}
 	}
 	s.op = op
 	if s.default_kind != .None {
 		// the browser's default: the text goes into the field or the editing host, the files into the input
 		op = drop_default_run(p, s, op) // dnd_default.odin
 		if s = drag_session(p); s != nil { s.op = op }
-		return {op = op, handled = true}
+		return {.op, handled = true}
 	}
-	return {op = op, handled = zone}
+	return {.op, handled = zone}
 }
 
 // The drag is over: dragend at the source (a drag from the page) with dropEffect = what happened, then the session goes.
 drag_finish :: proc(p: ^Page, op: Drag_Op) {
 	s := drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	if s.source != base.NIL_HANDLE {
 		if st := store_get(p, s.store); st != nil { st.drop_effect = op }
 		drag_fire(p, s, "dragend", s.source, .Protected, 0)
@@ -387,7 +387,7 @@ drag_finish :: proc(p: ^Page, op: Drag_Op) {
 // Escape, or the pointer lost: dragleave at the current target, then dragend with "none".
 drag_cancel :: proc(p: ^Page) {
 	s := drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	if s.current != base.NIL_HANDLE { drag_fire(p, s, "dragleave", s.current, .Protected, 0) }
 	drag_finish(p, .None)
 }
@@ -396,9 +396,9 @@ drag_cancel :: proc(p: ^Page) {
 // allocator). The image, the allowed operations: drag_session_image, allowed_ops.
 drag_session_payload :: proc(p: ^Page) -> (out: Drag_Payload, allowed: Drag_Ops) {
 	s := drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	st := store_get(p, s.store)
-	if st == nil { return }
+	if st == nil do return
 	files  := collections.array_make(string, 0, context.temp_allocator)
 	custom := collections.array_make(Drag_Payload_Entry, 0, context.temp_allocator)
 
@@ -423,11 +423,11 @@ drag_session_payload :: proc(p: ^Page) -> (out: Drag_Payload, allowed: Drag_Ops)
 // in pixels and the size the element shows them at (CSS px). ok = false for another element, or one with nothing to
 // show yet.
 drag_image_pixels :: proc(p: ^Page, h: base.Handle, allocator: Allocator = context.allocator) -> (rgba: []u8, size: [2]int, css: [2]f64, ok: bool) {
-	if p == nil || p.doc == nil { return }
+	if p == nil || p.doc == nil do return
 	n := dom.get(p.doc, h)
 	if n == nil || n.kind != .Element || (n.name != "img" && n.name != "canvas") { return }
 	src := canvas_source(p, u64(h))
-	if src.status != .Ok { return }
+	if src.status != .Ok do return
 	bmp := canvas_source_bitmap(&src)
 	if bmp == nil || bmp.w <= 0 || bmp.h <= 0 || len(bmp.pix) < bmp.w * bmp.h * 4 { return }
 	rgba = (memory.make_slice(u8, int(bmp.w * bmp.h * 4), allocator) or_else nil)
@@ -435,7 +435,7 @@ drag_image_pixels :: proc(p: ^Page, h: base.Handle, allocator: Allocator = conte
 	for i := 0; i < len(rgba); i += 4 {
 		a := u32(bmp.pix[i + 3])
 		rgba[i + 3] = u8(a)
-		if a == 0 { continue }
+		if a == 0 do continue
 
 		for k in 0..<3 { rgba[i + k] = u8(min(u32(bmp.pix[i + k]) * 255 / a, 255)) }
 	}
@@ -446,8 +446,8 @@ drag_image_pixels :: proc(p: ^Page, h: base.Handle, allocator: Allocator = conte
 // setDragImage's element and offset (NIL: the browser's own picture).
 drag_session_image :: proc(p: ^Page) -> (base.Handle, [2]i32) {
 	s := drag_session(p)
-	if s == nil { return base.NIL_HANDLE, {} }
+	if s == nil do return base.NIL_HANDLE, {}
 	st := store_get(p, s.store)
-	if st == nil { return base.NIL_HANDLE, {} }
+	if st == nil do return base.NIL_HANDLE, {}
 	return st.image, st.image_offset
 }

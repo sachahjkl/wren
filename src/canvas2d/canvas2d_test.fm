@@ -136,7 +136,7 @@ source_over_alpha :: proc(t: ^testing.T) {
 	ctx_fill_rect(&c, 0, 0, 4, 4)
 	testing.expect_value(t, px(b, 0, 0), [4]u8 {128, 128, 128, 128})
 	out: [4]u8
-	bitmap_read_straight(b, 0, 0, 1, 1, out[:])
+	bitmap_read_straight(b, 0, 0, 1, 1, out)
 	testing.expect_value(t, out, [4]u8 {255, 255, 255, 128})
 }
 
@@ -632,7 +632,7 @@ fake_engine :: proc() -> Text_Engine {
 			x := f32(0)
 
 			for r in text {
-				collections.append(glyphs, Placed_Glyph {face = 1, gid = u16(r), x = x, y = 0})
+				collections.append(glyphs, Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.6
 			}
 

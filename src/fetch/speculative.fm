@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Requests made ahead of the document's parser (the preload scanner: page/preload_scan.odin). A document is parsed once it is
 // complete; what its bytes name goes out while they arrive, and the request the parser's element makes later is the one
@@ -82,11 +81,10 @@ speculation_make :: proc(l: ^Loader, env: ^Environment, scope: ^base.Scope) -> ^
 // (the element, if there is one, is refused and reports when the parser reaches it).
 @(private = "file")
 spec_csp_allows :: proc(l: ^Loader, env: ^Environment, r: Request_Desc) -> bool {
-	if !l.profile.settings.csp || env.policies.policies.count == 0 { return true }
-	u, ok := url.parse_absolute(r.url, context.temp_allocator)
-	if !ok { return false }
+	if !l.profile.settings.csp || env.policies.policies.count == 0 do return true
+	u := url.parse_absolute(r.url, context.temp_allocator) or_return
 	kind, applies := csp_kind(r.destination)
-	if !applies { return true }
+	if !applies do return true
 	if r.destination == .Script && r.script != .Wasm {
 		return csp.check_script_request(&env.policies, u, env.origin, false, r.nonce, r.parser_inserted).allowed
 	}
@@ -96,13 +94,13 @@ spec_csp_allows :: proc(l: ^Loader, env: ^Environment, r: Request_Desc) -> bool 
 // Asks for `r` ahead of the element that will. False when it was not asked: asked already, refused by the document's policy,
 // not a request an element makes, or the document is past that stage. `link`: it is a <link rel=preload> that asks.
 speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool {
-	if s == nil || s.ended || !spec_eligible(r) { return false }
+	if s == nil || s.ended || !spec_eligible(r) do return false
 	key := spec_key(r)
 	if e, ok := collections.get(&s.entries, key); ok {
 		e.await_link ||= link
 		return false
 	}
-	if !spec_csp_allows(s.loader, s.env, r) { return false }
+	if !spec_csp_allows(s.loader, s.env, r) do return false
 	e       := (memory.new(Spec_Entry, context.allocator) or_else nil)
 	e.spec   = s
 	e.key    = (strings.clone(key, context.allocator) or_else "")
@@ -119,12 +117,12 @@ speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool 
 
 // <link rel=preconnect> or dns-prefetch: the origin of `u` will be asked soon. What the content blocker would refuse is not contacted.
 preconnect :: proc(l: ^Loader, env: ^Environment, u: string, dns_only: bool) {
-	if l.net == nil { return }
+	if l.net == nil do return
 	if l.interceptor.request != nil {
 		q := Intercept_Query {url = u, method = "GET", destination = .Empty, mode = .No_Cors, initiator = env}
 		r: Intercept_Result
 		l.interceptor.request(l.interceptor.user, &q, &r)
-		if r.action != .Allow { return }
+		if r.action != .Allow do return
 	}
 	net.preconnect(l.net, u, dns_only)
 }
@@ -133,11 +131,11 @@ preconnect :: proc(l: ^Loader, env: ^Environment, u: string, dns_only: bool) {
 @(private)
 spec_claim :: proc(l: ^Loader, d: Start_Desc) -> ^Spec_Entry {
 	r := d.request
-	if r.speculative || r.initiator == nil { return nil }
+	if r.speculative || r.initiator == nil do return nil
 	s := r.initiator.speculation
 	if s == nil || s.loader != l || s.entries.count == 0 || !spec_eligible(r) { return nil }
 	e, ok := collections.get(&s.entries, spec_key(r))
-	if !ok || (e.taken && !d.preload) { return nil }
+	if !ok || (e.taken && !d.preload) do return nil
 	s.reused += 1
 	if d.preload { e.await_link = false } else { e.taken = true }
 	if e.taken && !e.await_link { spec_unlist(e) }
@@ -146,7 +144,7 @@ spec_claim :: proc(l: ^Loader, d: Start_Desc) -> ^Spec_Entry {
 
 @(private = "file")
 spec_unlist :: proc(e: ^Spec_Entry) {
-	if !e.listed { return }
+	if !e.listed do return
 	e.listed = false
 	collections.remove(&e.spec.entries, e.key)
 }
@@ -154,7 +152,7 @@ spec_unlist :: proc(e: ^Spec_Entry) {
 // An entry out of the table with nobody following has no use left: its request stops.
 @(private = "file")
 spec_settle :: proc(e: ^Spec_Entry) {
-	if e.listed || e.passing || e.followers.count > 0 { return }
+	if e.listed || e.passing || e.followers.count > 0 do return
 	if h := e.task; h != base.NIL_HANDLE {
 		e.task = base.NIL_HANDLE
 		release(e.spec.loader, h)
@@ -202,7 +200,7 @@ spec_follow :: proc(task: ^Task) {
 	t    := task
 	e    := t.follows
 	l, h := t.loader, t.self
-	if !content_security_check(t) { return }
+	if !content_security_check(t) do return
 	if t = base.pool_get(&l.tasks, h); t == nil { return }
 	t.follow_live = true
 	if e.has_response {
@@ -224,7 +222,7 @@ spec_follow :: proc(task: ^Task) {
 
 // The entry's task: kept, and passed on to the followers that had their first turn.
 @(private = "file")
-spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
+spec_event :: proc(user: rawptr, _: base.Handle, ev: ^Event) {
 	e := (^Spec_Entry)(user)
 	l := e.spec.loader
 	switch ev.kind {
@@ -253,7 +251,7 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 
 	for h in list {
 		t := base.pool_get(&l.tasks, h) // (a follower's callback may have cancelled others)
-		if t == nil || !t.follow_live { continue }
+		if t == nil || !t.follow_live do continue
 		switch ev.kind {
 		case .Response: deliver(t, ev)
 		case .Data:
@@ -269,7 +267,7 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 
 // The document's load event: what no element took is not waited for and not kept.
 speculation_end :: proc(s: ^Speculation) {
-	if s == nil || s.ended { return }
+	if s == nil || s.ended do return
 	s.ended = true
 	list   := collections.array_make(^Spec_Entry, s.entries.count, context.temp_allocator)
 
@@ -283,13 +281,13 @@ speculation_end :: proc(s: ^Speculation) {
 
 // How many requests were asked ahead, and how many times an element took one (a <link rel=preload> and its element: twice).
 speculation_counts :: proc(s: ^Speculation) -> (made, reused: int) {
-	if s == nil { return 0, 0 }
+	if s == nil do return 0, 0
 	return s.made, s.reused
 }
 
 // The page goes, its tasks with its scope.
 speculation_destroy :: proc(s: ^Speculation) {
-	if s == nil { return }
+	if s == nil do return
 	speculation_end(s)
 	s.env.speculation = nil
 	collections.destroy(&s.entries)

@@ -7,13 +7,11 @@
 // A package of its own, not a part of wb:url: it links the regular expression engine, which the users of URLs
 // (cookies, csp, webauthn) do not need.
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:text/utf8"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Pattern_Component :: enum u8 { Protocol, Username, Password, Hostname, Port, Pathname, Search, Hash }
 
@@ -39,7 +37,7 @@ pattern_component_string :: proc(p: ^Url_Pattern, which: Pattern_Component) -> s
 }
 
 pattern_has_regexp_groups :: proc(p: ^Url_Pattern) -> bool {
-	for c in p.components { if c.has_regexp_groups { return true } }
+	for c in p.components { if c.has_regexp_groups do return true }
 
 	return false
 }
@@ -48,7 +46,7 @@ pattern_has_regexp_groups :: proc(p: ^Url_Pattern) -> bool {
 // supplies defaults. ok=false is a TypeError upstream (a bad regexp, a canonicalisation failure, a duplicate name).
 pattern_create :: proc(init: Pattern_Init, ignore_case: bool, allocator: Allocator = context.allocator) -> (p: Url_Pattern, ok: bool) {
 	processed, perr := process_init(init, .Pattern, {}, context.temp_allocator)
-	if !perr { return {}, false }
+	if !perr do return {}, false
 	// default missing components to "*"
 	fill :: proc(m: ^Maybe(string)) { if _, has := m.?; !has { m^ = "*" } }
 	fill(&processed.protocol); fill(&processed.username); fill(&processed.password); fill(&processed.hostname)
@@ -59,7 +57,7 @@ pattern_create :: proc(init: Pattern_Init, ignore_case: bool, allocator: Allocat
 	// a special scheme whose port is its default port becomes the empty string
 	if url.is_special_scheme(proto) && url.default_port(proto) >= 0 {
 		buf: [16]u8
-		if port == uint_to_string(u64(url.default_port(proto)), buf[:]) { port = "" }
+		if port == uint_to_string(u64(url.default_port(proto)), buf) { port = "" }
 	}
 
 	p.ignore_case = ignore_case
@@ -69,7 +67,7 @@ pattern_create :: proc(init: Pattern_Init, ignore_case: bool, allocator: Allocat
 	// special schemes (opaque otherwise); search/hash default. ignore_case applies to all per the spec (flags "vi").
 	ok1: bool
 	p.components[.Protocol], ok1 = compile_component(proto, .Protocol, "", "", ignore_case, allocator)
-	if !ok1 { return {}, false }
+	if !ok1 do return {}, false
 	p.components[.Username], ok1 = compile_component(processed.username.? or_else "*", .Username, "", "", ignore_case, allocator)
 	if !ok1 { cleanup(&p, 1); return {}, false }
 	p.components[.Password], ok1 = compile_component(processed.password.? or_else "*", .Password, "", "", ignore_case, allocator)
@@ -99,7 +97,7 @@ pattern_create :: proc(init: Pattern_Init, ignore_case: bool, allocator: Allocat
 @(private = "file")
 protocol_matches_special :: proc(cc: ^Compiled_Component) -> bool {
 	for scheme in ([]string { "ftp", "file", "http", "https", "ws", "wss" }) {
-		if component_test(cc, scheme) { return true }
+		if component_test(cc, scheme) do return true
 	}
 
 	return false
@@ -109,11 +107,10 @@ protocol_matches_special :: proc(cc: ^Compiled_Component) -> bool {
 @(private = "file")
 hostname_pattern_is_ipv6 :: proc(input: string) -> bool {
 	runes := utf8.string_to_runes(input, context.temp_allocator)
-	if len(runes) < 2 { return false }
-	if runes[0] == '[' { return true }
-	if runes[0] == '{' && runes[1] == '[' { return true }
-	if runes[0] == '\\' && runes[1] == '[' { return true }
-	return false
+	if len(runes) < 2 do return false
+	if runes[0] == '[' do return true
+	if runes[0] == '{' && runes[1] == '[' do return true
+	return runes[0] == '\\' && runes[1] == '['
 }
 
 // The result of a successful match: the matched input value for each component and its group captures.
@@ -152,12 +149,12 @@ pattern_match_url :: proc(p: ^Url_Pattern, input: string, base: Maybe(string), a
 	bu: url.URL
 	if b, has := base.?; has {
 		parsed, bok := url.parse(b, nil, context.temp_allocator)
-		if !bok { return {}, false }
+		if !bok do return {}, false
 		bu       = parsed
 		var_base = &bu
 	}
 	u, uok := url.parse(input, var_base, context.temp_allocator)
-	if !uok { return {}, false }
+	if !uok do return {}, false
 
 	mi: Match_Inputs
 	mi.values[.Protocol] = u.scheme
@@ -175,7 +172,7 @@ pattern_match_url :: proc(p: ^Url_Pattern, input: string, base: Maybe(string), a
 // §1.4 "match" against a per-component URLPatternInit.
 pattern_match_init :: proc(p: ^Url_Pattern, init: Pattern_Init, allocator: Allocator = context.allocator) -> (r: Pattern_Match_Result, matched: bool) {
 	processed, ok := process_init(init, .Url, {}, context.temp_allocator)
-	if !ok { return {}, false } // a canonicalisation failure returns null (not a match)
+	if !ok do return {}, false // a canonicalisation failure returns null (not a match)
 	mi: Match_Inputs
 	mi.values[.Protocol] = processed.protocol.? or_else ""
 	mi.values[.Username] = processed.username.? or_else ""
@@ -197,7 +194,7 @@ finish_match :: proc(p: ^Url_Pattern, mi: Match_Inputs, input: string, base: May
 		caps, ok := component_exec(&p.components[which], mi.values[which], allocator)
 		if !ok {
 			for w2 in Pattern_Component {
-				if w2 == which { break }
+				if w2 == which do break
 
 				for c in all_caps[w2] { if c.present { memory.free(c.value, context.allocator) } }
 

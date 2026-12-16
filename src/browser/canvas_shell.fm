@@ -12,7 +12,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A rasterized color glyph (emoji) kept so the canvas does not re-rasterize and the GPU does not re-upload it each
 // frame. Keyed by (face, gid, quantized size, text color): a glyph with foreground layers takes the fill color, so the
@@ -49,7 +48,7 @@ canvas_shell_init :: proc(app: ^App) {
 	app.pages.canvas_text_engine = canvas2d.Text_Engine {
 		font = proc(user: rawptr, spec: ^canvas2d.Font_Spec) -> u64 {
 			app := the_app
-			if app == nil { return 0 }
+			if app == nil do return 0
 			p  := (^page.Page)(user)
 			pf := &app.page_render.fonts
 			// the page's own web fonts, whichever tab is drawn now
@@ -65,9 +64,9 @@ canvas_shell_init :: proc(app: ^App) {
 			return u64(resolve_request(pf, &req, &app.page_settings.style))
 		},
 		shape = proc(user: rawptr, face: u64, size: f32, text: string, rtl: bool, letter_spacing, word_spacing: f32, glyphs: ^collections.Array(canvas2d.Placed_Glyph)) -> f32 {
-			if the_app == nil { return 0 } // (a worker's thread: no fonts, as `font` says)
+			if the_app == nil do return 0 // (a worker's thread: no fonts, as `font` says)
 			sh := font.shape(the_app.page_render.fonts.state, font.Font_Id(face), size, text, font.Shape_Options {
-					direction = rtl ? .Rtl: .Ltr, letter_spacing = letter_spacing, word_spacing = word_spacing,
+					direction = rtl ? .Rtl: .Ltr, .letter_spacing, .word_spacing,
 				}, context.temp_allocator)
 
 			for g in sh.glyphs { collections.append(glyphs, canvas2d.Placed_Glyph { face = u64(g.face), gid = g.id, x = g.x, y = g.y }) }
@@ -75,7 +74,7 @@ canvas_shell_init :: proc(app: ^App) {
 			return sh.width
 		},
 		outline = proc(user: rawptr, face: u64, gid: u16) -> ^canvas2d.Path {
-			if the_app == nil { return nil }
+			if the_app == nil do return nil
 			key := face << 16 | u64(gid)
 			if p, ok := collections.get(&the_app.outline_cache, key); ok { return p }
 			limit := the_app.page_settings.canvas.glyph_cache_entries
@@ -90,7 +89,7 @@ canvas_shell_init :: proc(app: ^App) {
 				for end in collections.to_slice(&o.ends) {
 					quads := collections.to_slice(&o.quads)[start:end]
 					start  = end
-					if len(quads) == 0 { continue }
+					if len(quads) == 0 do continue
 					canvas2d.path_move_to(var_path, canvas2d.IDENTITY, f64(quads[0].p[0].x), f64(quads[0].p[0].y))
 
 					for q in quads {
@@ -109,7 +108,7 @@ canvas_shell_init :: proc(app: ^App) {
 			return var_path
 		},
 		metrics = proc(user: rawptr, face: u64, size: f32) -> canvas2d.Font_Metrics {
-			if the_app == nil { return {} }
+			if the_app == nil do return {}
 			m := font.metrics(the_app.page_render.fonts.state, font.Font_Id(face), size)
 			return canvas2d.Font_Metrics {ascent = m.ascent, descent = m.descent, x_height = m.x_height, em_ascent = m.ascent, em_descent = m.descent}
 		},
@@ -117,16 +116,16 @@ canvas_shell_init :: proc(app: ^App) {
 		// the chrome uses), as a straight-RGBA bitmap the canvas composites as an image. The text color is the fill
 		// color: a glyph with foreground / text-color layers takes it.
 		color_glyph = proc(user: rawptr, face: u64, gid: u16, size: f32, fg: [4]f32) -> (canvas2d.Color_Glyph, bool) {
-			if the_app == nil { return {}, false }
+			if the_app == nil do return {}, false
 			srgb := [3]u8 {u8(clamp(fg[0], 0, 1) * 255 + 0.5), u8(clamp(fg[1], 0, 1) * 255 + 0.5), u8(clamp(fg[2], 0, 1) * 255 + 0.5)}
 			key := Color_Glyph_Key {
-				face  = face,
-				gid   = gid,
+				.face,
+				.gid,
 				size  = u32(clamp(size, 0, 1 << 24) * 16 + 0.5),
 				color = u32(srgb[0]) << 16 | u32(srgb[1]) << 8 | u32(srgb[2]),
 			}
 			if e := (collections.get(&color_glyph_cache, key) or_else {}); e != nil {
-				if !e.ok { return {}, false }
+				if !e.ok do return {}, false
 				return canvas2d.Color_Glyph {px = e.px, w = e.w, h = e.h, ox = e.ox, oy = e.oy, uid = e.uid}, true
 			}
 			limit := the_app.page_settings.canvas.glyph_cache_entries
@@ -142,7 +141,7 @@ canvas_shell_init :: proc(app: ^App) {
 			}
 			if (color_glyph_cache.entries == nil) { color_glyph_cache = collections.map_make(Color_Glyph_Key, ^Color_Glyph_Entry, 0, context.allocator) }
 			collections.set(&color_glyph_cache, key, e)
-			if !e.ok { return {}, false }
+			if !e.ok do return {}, false
 			return canvas2d.Color_Glyph {px = e.px, w = e.w, h = e.h, ox = e.ox, oy = e.oy, uid = e.uid}, true
 		},
 	}

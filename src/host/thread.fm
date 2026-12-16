@@ -6,7 +6,6 @@
 // The thread starts with the caller's context (its allocator must be thread-safe: the process heap or a locking tracker)
 // and a temporary allocator of its own, destroyed when the procedure returns. The system's side is in thread_<os>.odin.
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:sync"
 #import "wb:base"
@@ -116,7 +115,7 @@ thread_finished :: proc(t: ^Thread) -> bool { return t == nil || t.done.load(.Ac
 
 // Waits for the thread to end and frees it.
 thread_join :: proc(t: ^Thread) {
-	if t == nil { return }
+	if t == nil do return
 	shutdown_joining(thread_name(t) == "" ?"(unnamed)": thread_name(t))
 	// What the caller waits for runs at least as urgently as the caller: a background thread (below normal) starves while every
 	// core is busy (Windows lifts a starved thread for two time slices every few seconds), so joining the disk cache's writer

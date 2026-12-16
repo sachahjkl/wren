@@ -1,14 +1,12 @@
 #module httpcache
 
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:http"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The entries of the cache, on the loop (UI) thread.
 //
@@ -41,7 +39,7 @@ body_retain :: proc(b: ^Body) -> ^Body {
 }
 
 body_release :: proc(b: ^Body) {
-	if b == nil { return }
+	if b == nil do return
 	if b.refs.sub(1, .Acq_Rel) == 1 {
 		memory.free(b.data, base.process_allocator())
 		memory.free(b, base.process_allocator())
@@ -166,7 +164,7 @@ create :: proc(loop: ^host.Loop, settings: Settings, dir: string) -> ^Cache {
 
 // Writes what is pending and the index, stops the threads, frees everything. Waiters are dropped without a call.
 destroy :: proc(c: ^Cache) {
-	if c == nil { return }
+	if c == nil do return
 	c.destroyed = true
 	if c.flush_timer != base.NIL_HANDLE { host.clear_timer(c.loop, c.flush_timer); c.flush_timer = base.NIL_HANDLE }
 	if c.disk != nil {
@@ -208,13 +206,13 @@ is_ready :: proc(c: ^Cache) -> bool { return c.ready }
 // Calls `fn(user, true)` from the loop once the index is loaded. Cancel with `cancel`.
 when_ready :: proc(c: ^Cache, fn: Wait_Proc, user: rawptr) -> Ticket {
 	c.next_ticket += 1
-	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, fn = fn, user = user})
+	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, .fn, .user})
 	return c.next_ticket
 }
 
 // The callback of `t` will not be called.
 cancel :: proc(c: ^Cache, t: Ticket) {
-	if c == nil || t == 0 { return }
+	if c == nil || t == 0 do return
 
 	for w, i in collections.to_slice(&c.waiters) {
 		if w.ticket == t { memory.free(w.key, context.allocator); collections.ordered_remove(&c.waiters, i); return }
@@ -235,9 +233,9 @@ now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 // Makes `e` resident. Already resident: false (nothing to wait for). Else `fn(user, ok)` is called from the loop when
 // it is read (ok false: the file was gone or damaged, and the entry with it). Cancel with `cancel`.
 load :: proc(c: ^Cache, e: ^Entry, fn: Wait_Proc, user: rawptr) -> (ticket: Ticket, pending: bool) {
-	if e.resident { return 0, false }
+	if e.resident do return 0, false
 	c.next_ticket += 1
-	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), fn = fn, user = user})
+	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), .fn, .user})
 	if !e.loading && c.disk != nil && e.disk == .Stored {
 		e.loading = true
 		c.stats.disk_reads += 1
@@ -342,7 +340,7 @@ stored_header_block :: proc(h: http.Headers, body_len: int, response_time: i64) 
 	hl      := h.list
 
 	for e in collections.to_slice(&hl) {
-		if is_hop_by_hop(e.name) || is_never_stored(e.name) { continue }
+		if is_hop_by_hop(e.name) || is_never_stored(e.name) do continue
 		if encoded && (base.ascii_equal_fold(e.name, "content-encoding") || base.ascii_equal_fold(e.name, "content-length")) { continue }
 		strings.builder_write_string(&sb, e.name)
 		strings.builder_write_string(&sb, ": ")
@@ -365,7 +363,7 @@ stored_header_block :: proc(h: http.Headers, body_len: int, response_time: i64) 
 
 // Removes `e` (its file too).
 remove :: proc(c: ^Cache, e: ^Entry) {
-	if e == nil { return }
+	if e == nil do return
 	if cur := find(c, e.key); cur != e { return }
 	collections.remove(&c.entries, e.key)
 	url_unlink(c, e)
@@ -387,9 +385,9 @@ invalidate_url :: proc(c: ^Cache, url: string) -> int {
 
 	for {
 		e := collections.get(&c.by_url, url) or_else nil
-		if e == nil { break }
+		if e == nil do break
 		remove(c, e) // (unlinks it: the next of its URL becomes the first)
-		if (collections.get(&c.by_url, url) or_else nil) == e { break } // (never: an entry is listed while it is in c.entries)
+		if (collections.get(&c.by_url, url) or_else nil) == e do break // (never: an entry is listed while it is in c.entries)
 		n += 1
 	}
 
@@ -496,7 +494,7 @@ trim :: proc(c: ^Cache) {
 
 @(private)
 make_non_resident :: proc(c: ^Cache, e: ^Entry) {
-	if !e.resident { return }
+	if !e.resident do return
 	rlist_unlink(c, e)
 	c.resident_bytes -= e.body_size
 	e.resident        = false
@@ -611,9 +609,9 @@ rlist_unlink :: proc(c: ^Cache, e: ^Entry) {
 // Dates
 
 @(private)
-DAY_NAMES := [7]string {"Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"} // 1970-01-01 was a Thursday
+DAY_NAMES := ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"] // 1970-01-01 was a Thursday
 @(private)
-MONTH_NAMES := [12]string {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+MONTH_NAMES := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 // IMF-fixdate ("Sun, 06 Nov 1994 08:49:37 GMT") of unix seconds.
 format_http_date :: proc(t: i64, allocator: Allocator = context.temp_allocator) -> string {
@@ -633,14 +631,14 @@ format_http_date :: proc(t: i64, allocator: Allocator = context.temp_allocator) 
 	m   := mp < 10 ?mp + 3: mp - 9
 	if m <= 2 { y += 1 }
 	sb := strings.builder_make(0, allocator)
-	two :: proc(sb: ^strings.Builder, v: i64) { if v < 10 { strings.builder_write_byte(sb, '0') }; strings.builder_write_i64(sb, i64(i64(v))) }
+	two :: proc(sb: ^strings.Builder, v: i64) { if v < 10 { strings.builder_write_byte(sb, '0') }; strings.builder_write_i64(sb, v) }
 	strings.builder_write_string(&sb, DAY_NAMES[wd])
 	strings.builder_write_string(&sb, ", ")
 	two(&sb, d)
 	strings.builder_write_byte(&sb, ' ')
 	strings.builder_write_string(&sb, MONTH_NAMES[m - 1])
 	strings.builder_write_byte(&sb, ' ')
-	strings.builder_write_i64(&sb, i64(i64(y)))
+	strings.builder_write_i64(&sb, y)
 	strings.builder_write_byte(&sb, ' ')
 	two(&sb, rem / 3600)
 	strings.builder_write_byte(&sb, ':')
@@ -670,7 +668,7 @@ host_of_url :: proc(u: string) -> string {
 // Whether the entry belongs to `host`: its URL is there, or it is kept for a page of that top-level site (the key is
 // "1/<top-level site> <frame site> <credentials> <url>").
 entry_of_host :: proc(e: ^Entry, host: string) -> bool {
-	if host_of_url(e.url) == host { return true }
+	if host_of_url(e.url) == host do return true
 	if strings.has_prefix(e.key, "1/") {
 		rest := e.key[2:]
 		if i := strings.index_byte(rest, ' '); i >= 0 { return host_of_url(rest[:i]) == host }

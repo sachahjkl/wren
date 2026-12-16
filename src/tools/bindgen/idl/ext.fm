@@ -28,11 +28,9 @@
 // [Host=proc] (several methods with the same parameters share one implementation) and [Local] on a member; [Min=n],
 // [Max=n] on a number parameter or field.
 
-fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Ext_Context_Kind :: enum u8 { Background, Popup, Tab, Offscreen, Content }
 Ext_Contexts :: bit_set[Ext_Context_Kind; u8]
@@ -106,17 +104,17 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 
 	for {
 		part, _, ok := expect_ident(p, "a namespace name")
-		if !ok { return }
+		if !ok do return
 		strings.builder_write_string(&b, part)
-		if !is_punct(p, ".") { break }
+		if !is_punct(p, ".") do break
 		strings.builder_write_byte(&b, '.')
 		advance(p)
 	}
 
 	ns := (memory.new(Ext_Namespace, context.allocator) or_else nil)
-	ns^ = Ext_Namespace {name = strings.to_string(&b), doc = doc, pos = pos, attrs = attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
+	ns^ = Ext_Namespace {name = strings.to_string(&b), .doc, .pos, .attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
 	collections.append(&p.api.namespaces, ns)
-	if !expect_punct(p, "{") { return }
+	if !expect_punct(p, "{") do return
 
 	for !is_punct(p, "}") && p.tok.kind != .EOF && !p.failed { parse_ext_item(p, ns) }
 
@@ -126,11 +124,11 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 @(private)
 parse_ext_type :: proc(p: ^Parser) -> (t: Ext_Type, ok: bool) {
 	name, pos, idok := expect_ident(p, "a type")
-	if !idok { return }
-	t = Ext_Type {name = name, pos = pos}
+	if !idok do return
+	t = Ext_Type {.name, .pos}
 	if is_punct(p, "[") {
 		advance(p)
-		if !expect_punct(p, "]") { return }
+		if !expect_punct(p, "]") do return
 		t.seq = true
 	}
 	return t, true
@@ -151,11 +149,10 @@ parse_ext_param :: proc(p: ^Parser) -> (par: Ext_Param, ok: bool) {
 @(private)
 parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
 	out := collections.array_make(Ext_Param, 0, context.allocator)
-	if !expect_punct(p, "(") { return nil }
+	if !expect_punct(p, "(") do return nil
 
 	for !is_punct(p, ")") && !p.failed {
-		par, ok := parse_ext_param(p)
-		if !ok { break }
+		par := parse_ext_param(p) or_break
 		collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
@@ -178,7 +175,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		advance(p)
 		it.kind = .Enum
 		if it.name, it.pos, ok = expect_ident(p, "an enum name"); !ok { return }
-		if !expect_punct(p, "{") { return }
+		if !expect_punct(p, "{") do return
 		values := collections.array_make(string, 0, context.allocator)
 
 		for !is_punct(p, "}") && !p.failed {
@@ -200,13 +197,13 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		advance(p)
 		it.kind = .Struct
 		if it.name, it.pos, ok = expect_ident(p, "a struct name"); !ok { return }
-		if !expect_punct(p, "{") { return }
+		if !expect_punct(p, "{") do return
 		fields := collections.array_make(Ext_Param, 0, context.allocator)
 
 		for !is_punct(p, "}") && !p.failed {
 			f, fok := parse_ext_param(p)
-			if !fok { break }
-			if !expect_punct(p, ";") { break }
+			if !fok do break
+			if !expect_punct(p, ";") do break
 			collections.append(&fields, f)
 		}
 
@@ -215,18 +212,18 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 	case is_word(p, "typedef"):
 		advance(p)
 		it.kind = .Union
-		if !expect_punct(p, "(") { return }
+		if !expect_punct(p, "(") do return
 		members := collections.array_make(Ext_Type, 0, context.allocator)
 
 		for !p.failed {
 			t, tok := parse_ext_type(p)
-			if !tok { return }
+			if !tok do return
 			collections.append(&members, t)
-			if !is_word(p, "or") { break }
+			if !is_word(p, "or") do break
 			advance(p)
 		}
 
-		if !expect_punct(p, ")") { return }
+		if !expect_punct(p, ")") do return
 		if it.name, it.pos, ok = expect_ident(p, "a type name"); !ok { return }
 		expect_punct(p, ";")
 		it.members = collections.to_slice(&members)
@@ -235,7 +232,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.kind = .Const
 		if it.result, ok = parse_ext_type(p); !ok { return }
 		if it.name, it.pos, ok = expect_ident(p, "a constant name"); !ok { return }
-		if !expect_punct(p, "=") { return }
+		if !expect_punct(p, "=") do return
 		#partial switch p.tok.kind {
 		case .Int, .Float, .String, .Ident:
 		case:

@@ -7,12 +7,10 @@ tkbase :: #import "trame:base"
 // backends share; this file is the only one that calls WinHTTP for plain requests.
 
 #import "std:strings"
-#import "std:sync"
 win :: #import "std:sys/windows"
 #import "wb:base"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 // WinHTTP exists here: network.backend = winhttp is honoured.
 WINHTTP_AVAILABLE :: true
@@ -23,7 +21,7 @@ winhttp_open :: proc(c: ^Client) -> bool {
 	ua := tkbase.utf8_to_wstring(c.settings.user_agent, context.temp_allocator)
 	access: win.DWORD = c.settings.proxy == .System ?WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: WINHTTP_ACCESS_TYPE_NO_PROXY
 	c.session         = WinHttpOpen(ua, access, nil, nil, WINHTTP_FLAG_ASYNC)
-	if c.session == nil { return false }
+	if c.session == nil do return false
 	WinHttpSetStatusCallback(c.session, status_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0)
 	winhttp_apply_timeouts(c)
 	decompress: win.DWORD = WINHTTP_DECOMPRESSION_FLAG_ALL
@@ -85,10 +83,10 @@ winhttp_prepare :: proc(job: ^Job, u: url.URL, method, headers: string) {
 winhttp_begin :: proc(c: ^Client, r: ^Request) -> u32 {
 	job       := r.job
 	r.hconnect = WinHttpConnect(c.session, win.LPCWSTR(raw_data(job.host_w)), job.port, 0)
-	if r.hconnect == nil { return u32(win.GetLastError()) }
+	if r.hconnect == nil do return u32(win.GetLastError())
 	flags: win.DWORD = job.secure ?WINHTTP_FLAG_SECURE: 0
 	r.hrequest       = WinHttpOpenRequest(r.hconnect, win.LPCWSTR(raw_data(job.verb_w)), win.LPCWSTR(raw_data(job.target_w)), nil, nil, nil, flags)
-	if r.hrequest == nil { return u32(win.GetLastError()) }
+	if r.hrequest == nil do return u32(win.GetLastError())
 	ctx := win.DWORD_PTR(uintptr(job))
 	job.marks.started = tick_ns()
 	if !WinHttpSetOption(r.hrequest, WINHTTP_OPTION_CONTEXT_VALUE, &ctx, size_of(ctx)) {
@@ -100,8 +98,8 @@ winhttp_begin :: proc(c: ^Client, r: ^Request) -> u32 {
 	cookies: win.DWORD = WINHTTP_DISABLE_COOKIES
 	WinHttpSetOption(r.hrequest, WINHTTP_OPTION_DISABLE_FEATURE, &cookies, size_of(cookies))
 
-	hdr: win.LPCWSTR   = nil
-	hdr_len: win.DWORD = 0
+	hdr: win.LPCWSTR = nil
+	hdr_len: win.DWORD
 	if job.headers_w != nil { hdr = win.LPCWSTR(raw_data(job.headers_w)); hdr_len = win.DWORD(len(job.headers_w) - 1) }
 	body_ptr: rawptr = len(job.body) > 0 ?raw_data(job.body): nil
 	body_len        := win.DWORD(len(job.body))
@@ -114,7 +112,7 @@ winhttp_begin :: proc(c: ^Client, r: ^Request) -> u32 {
 // Reading paused on back-pressure: start it again (0, or the error that ends the request).
 @(private)
 winhttp_resume :: proc(r: ^Request) -> u32 {
-	if !WinHttpQueryDataAvailable(r.hrequest, nil) { return u32(win.GetLastError()) }
+	if !WinHttpQueryDataAvailable(r.hrequest, nil) do return u32(win.GetLastError())
 	return 0
 }
 
@@ -131,14 +129,14 @@ remember_address :: proc(m: ^Marks, info: rawptr, info_len: win.DWORD) {
 		w := ([^]u16)(info)
 
 		for i in 0..<int(info_len) {
-			if w[i] == 0 || n >= len(m.ip) - 8 { break }
+			if w[i] == 0 || n >= len(m.ip) - 8 do break
 			if w[i] > 127 { n = 0; break }
 			m.ip[n] = u8(w[i])
 			n      += 1
 		}
 	} else {
 		for i in 0..<int(info_len) {
-			if b[i] == 0 || n >= len(m.ip) - 8 { break }
+			if b[i] == 0 || n >= len(m.ip) - 8 do break
 			m.ip[n] = b[i]
 			n      += 1
 		}
@@ -163,19 +161,19 @@ remember_connected_address :: proc(m: ^Marks, h: HINTERNET) {
 query_wide :: proc(h: HINTERNET, level: win.DWORD) -> string {
 	size: win.DWORD
 	WinHttpQueryHeaders(h, level, nil, nil, &size, nil)
-	if size == 0 { return "" }
+	if size == 0 do return ""
 	buf := (memory.make_slice(u16, int(size / 2 + 1), heap()) or_else nil)
 	defer memory.free(buf, heap())
-	if !WinHttpQueryHeaders(h, level, nil, raw_data(buf), &size, nil) { return "" }
+	if !WinHttpQueryHeaders(h, level, nil, raw_data(buf), &size, nil) do return ""
 	s, _ := tkbase.utf16_to_utf8(buf[:size / 2], heap())
 	return s
 }
 
 @(private)
 status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info: rawptr, info_len: u32) {
-	if ctx == 0 { return }
+	if ctx == 0 do return
 	context = base.process_context()
-	job    := (^Job)(uintptr(ctx))
+	job    := (^Job)(ctx)
 	m      := &job.marks
 
 	switch status {
@@ -216,7 +214,7 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 			for p := int(job.port);; p /= 10 {
 				digits[nd] = u8('0' + p % 10)
 				nd        += 1
-				if p < 10 { break }
+				if p < 10 do break
 			}
 
 			if int(ev.remote_len) + nd + 1 <= len(ev.remote) {
@@ -246,7 +244,7 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 		n := int((^win.DWORD)(info)^)
 		if n == 0 { finish(job); return }
 		n       = min(n, job.client.settings.read_chunk)
-		job.cur = (memory.make_slice(byte, int(n), heap()) or_else nil)
+		job.cur = (memory.make_slice(byte, n, heap()) or_else nil)
 		if !WinHttpReadData(h, raw_data(job.cur), win.DWORD(n), nil) { fail(job, u32(win.GetLastError())) }
 
 	case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
@@ -277,5 +275,38 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 
 	case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
 		free_job(job)
+	}
+}
+
+@(private = "file")
+push_from_job :: proc(job: ^Job, ev: Event) {
+	event    := ev
+	event.req = job.req
+	event.job = job
+	push_event(job.client, event)
+}
+
+@(private = "file")
+fail :: proc(job: ^Job, code: u32) {
+	if job.terminal do return
+	job.terminal = true
+	push_from_job(job, Event {kind = .Failed, error = code, secure_flags = job.secure_flags})
+}
+
+@(private = "file")
+finish :: proc(job: ^Job) {
+	if job.terminal do return
+	job.terminal   = true
+	job.marks.done = tick_ns()
+	push_from_job(job, Event {kind = .Done, timing = timing_of(&job.marks)})
+}
+
+// Missing steps have no timestamp.
+@(private = "file")
+timing_of :: proc(m: ^Marks) -> Timing {
+	at :: proc(m: ^Marks, v: i64) -> f32 { return v == 0 || v < m.created ? - 1: f32(f64(v - m.created) / 1e6) }
+	return Timing {
+		started = at(m, m.started), dns_start = at(m, m.dns_start), dns_end = at(m, m.dns_end), connect_start = at(m, m.connect_start),
+		connect_end = at(m, m.connect_end), sending = at(m, m.sending), sent = at(m, m.sent), response = at(m, m.response), done = at(m, m.done),
 	}
 }

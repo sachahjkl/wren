@@ -17,7 +17,7 @@ node :: proc(f: ^Fixture, id: string) -> base.Handle { return dom.find_by_id(f.d
 @(private = "file")
 rect :: proc(f: ^Fixture, id: string, scroll: f32 = 0) -> Rect {
 	r, ok := box_of(&f.l, node(f, id), f.vp, scroll)
-	if !ok { return Rect { { -1, -1 }, { -1, -1 } } }
+	if !ok do return Rect { { -1, -1 }, { -1, -1 } }
 	return r.border
 }
 
@@ -34,14 +34,14 @@ expect_rect :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32,
 @(private = "file")
 ifc_lines :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, node(f, id))
-	if bi == NONE { return nil }
+	if bi == NONE do return nil
 	b := &f.l.boxes.data[bi]
 	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }
 
 @(private = "file")
 first_text :: proc(f: ^Fixture, ln: Line) -> ^Frag {
-	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text do return &f.l.frags.data[i] }
 
 	return nil
 }
@@ -259,7 +259,7 @@ positioning :: proc(t: ^testing.T) {
 item_index :: proc(f: ^Fixture, id: string, kind: Item_Kind = .Box) -> int {
 	h := node(f, id)
 
-	for &it, i in collections.to_slice(&f.l.items) { if it.node == h && it.kind == kind { return i } }
+	for &it, i in collections.to_slice(&f.l.items) { if it.node == h && it.kind == kind do return i }
 
 	return -1
 }

@@ -9,12 +9,10 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-#import "std:sync"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:tools/tooling"
-#import "std:collections"
 
 // The exit codes wrentool reads (fuzztool.odin keeps the same numbers): any other code, or a signal, is a crash.
 EXIT_PASS :: 0
@@ -94,7 +92,7 @@ main :: proc() {
 	done       := 0
 
 	for iterations == 0 || done < iterations {
-		if time.monotonic_since(began) > budget { break }
+		if time.monotonic_since(began) > budget do break
 		input := mutated(target, corpus, seed, done)
 		run_one(target, input, &arena, current)
 		done += 1
@@ -116,7 +114,7 @@ usage :: proc() -> ! {
 }
 
 find_target :: proc(name: string) -> ^Target {
-	for &t in TARGETS { if t.name == name { return &t } }
+	for &t in TARGETS { if t.name == name do return &t }
 
 	return nil
 }
@@ -146,7 +144,7 @@ watchdog :: proc() {
 	for {
 		thread.sleep(time.Duration(i64(100 * time.Millisecond) / 1_000_000) * time.Millisecond)
 		began := iteration_began.load(.Acquire)
-		if began == 0 { continue }
+		if began == 0 do continue
 		if time.monotonic_since(time.Monotonic_Instant(began)) > hang_limit {
 			_ = os.write_standard_error(fmt.to_string("fuzz {}: one input ran longer than {}\n", current_target, i64(hang_limit)))
 			os.exit(EXIT_HANG)

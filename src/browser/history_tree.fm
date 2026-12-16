@@ -30,7 +30,6 @@ lucide :: #import "trame:lucide"
 config :: #import "trame:config"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 
 // A pan by keyboard takes at most this long, whatever browser.history.tree_transition_ms says.
 TREE_KEY_PAN_MAX_MS :: 140
@@ -101,7 +100,7 @@ history_tree_settings_init :: proc(app: ^App) {
 		}, user = app)
 }
 
-history_tree_settings_shutdown :: proc(app: ^App) {}
+history_tree_settings_shutdown :: proc(_: ^App) {}
 
 ////////////////////////////////
 // Geometry (pure: history_tree_test.odin). World units are em of the interface: a zoom of 1 draws the tree at the
@@ -140,7 +139,7 @@ tree_node_pos :: proc(l: Tree_Layout, col, row: i32) -> [2]f32 {
 
 // Size of the whole tree (its top-left corner is the origin).
 tree_extent :: proc(l: Tree_Layout, rows, cols: int) -> [2]f32 {
-	if rows <= 0 || cols <= 0 { return {} }
+	if rows <= 0 || cols <= 0 do return {}
 	m   := tree_metrics(l)
 	gap := m.pitch - m.node
 	n   := l == .Horizontal ? [2]f32 {f32(cols), f32(rows)}: [2]f32 {f32(rows), f32(cols)}
@@ -264,7 +263,7 @@ tree_cull :: proc(nodes: []Tree_Node, l: Tree_Layout, lo, hi: [2]f32, out: ^coll
 
 	for nd, i in nodes {
 		p := tree_node_pos(l, nd.col, nd.row)
-		if p.x > hi.x || p.y > hi.y || p.x + n.x < lo.x || p.y + n.y < lo.y { continue }
+		if p.x > hi.x || p.y > hi.y || p.x + n.x < lo.x || p.y + n.y < lo.y do continue
 		collections.append(out, i32(i))
 	}
 }
@@ -274,7 +273,7 @@ tree_cull :: proc(nodes: []Tree_Node, l: Tree_Layout, lo, hi: [2]f32, out: ^coll
 // keep that to a few dozen sizes instead of one per pixel. tree_draw scales the text from its step to the ideal size: Slug
 // outlines stay sharp, bitmaps stretch (within draw.TEXT_RASTER_TOLERANCE, past it the toolkit rasterizes the screen's size).
 text_size_step :: proc(px, base: f32) -> f32 {
-	if px <= 0 || base <= 0 { return 1 }
+	if px <= 0 || base <= 0 do return 1
 	k := math.floor(math.log(px / base) / math.log(f32(1.08)) + 0.001)
 	return max(min(math.round(base * math.pow(f32(1.08), k)), math.floor(px + 0.001)), 1)
 }
@@ -428,7 +427,7 @@ history_tree_toolbar :: proc(app: ^App) {
 }
 
 tree_set_layout :: proc(app: ^App, l: Tree_Layout) {
-	if l == app.tcfg.layout { return }
+	if l == app.tcfg.layout do return
 	// (locked by a policy, the preference stays: the layout changes for this session only)
 	_ = config.set_from_string(&app.prefs, "browser.history.tree_layout", l == .Vertical ?"vertical": "horizontal", .User)
 	app.tcfg.layout = l
@@ -462,7 +461,7 @@ Tree_Draw :: struct {
 @(private = "file")
 node_pos :: proc(d: ^Tree_Draw, n: Tree_Node) -> [2]f32 {
 	b := tree_node_pos(d.to, n.col, n.row)
-	if d.t >= 1 { return b }
+	if d.t >= 1 do return b
 	a := tree_node_pos(d.from, n.col, n.row)
 	return a + (b - a) * d.t
 }
@@ -482,7 +481,7 @@ scaled_text :: proc(dc: ^draw.Context, face: font.Font_Id, size, k: f32, pos: [2
 tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	d := (^Tree_Draw)(user)
 	m := &the_app.tview.model
-	if m.nodes.count == 0 { return }
+	if m.nodes.count == 0 do return
 	view := b.rect
 	vc   := draw.rect_center(view)
 	s    := d.em * d.cam.zoom
@@ -497,12 +496,12 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	lw := max(1, math.round(d.scale * clamp(d.cam.zoom, 0.6, 1.6)))
 
 	for n in collections.to_slice(&m.nodes) {
-		if n.parent < 0 { continue }
+		if n.parent < 0 do continue
 		pn     := m.nodes.data[n.parent]
 		pa, pz := node_pos(d, pn), node_pos(d, n)
 		lo2    := [2]f32 {min(pa.x, pz.x), min(pa.y, pz.y)}
 		hi2    := [2]f32 {max(pa.x, pz.x), max(pa.y, pz.y)} + node
-		if !in_view(lo2, hi2 - lo2, lo, hi) { continue }
+		if !in_view(lo2, hi2 - lo2, lo, hi) do continue
 		c := n.on_path && pn.on_path ?d.edge_strong: d.edge_weak
 		w := n.on_path && pn.on_path ?lw * 1.5: lw
 		a, z: [2]f32
@@ -546,7 +545,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 	for n in collections.to_slice(&m.nodes) {
 		p := node_pos(d, n)
-		if !in_view(p, node, lo, hi) { continue }
+		if !in_view(p, node, lo, hi) do continue
 		r    := snap({cam_to_screen(d.cam, vc, d.em, p), cam_to_screen(d.cam, vc, d.em, p + node)})
 		k    := n.current ?0: n.on_path ?1: 2
 		col  := d.kinds[k]
@@ -916,7 +915,7 @@ tree_fit_camera :: proc(extent, size: [2]f32, em: f32) -> (Tree_Camera, f32) {
 tree_initial_camera :: proc(m: ^Tree_Model, l: Tree_Layout, size: [2]f32, em: f32) -> Tree_Camera {
 	extent    := tree_extent(l, m.rows, m.cols)
 	fit, need := tree_fit_camera(extent, size, em)
-	if need >= min(1, the_app.tcfg.fit_max) { return fit }
+	if need >= min(1, the_app.tcfg.fit_max) do return fit
 	c := Tree_Camera {extent * 0.5, clamp(1, the_app.tcfg.zoom_min, the_app.tcfg.zoom_max)}
 	if m.current >= 0 {
 		n       := m.nodes.data[m.current]
@@ -954,14 +953,14 @@ tree_zoom_by :: proc(f: f32, vc: [2]f32, em: f32, anims: bool, now: f64) {
 
 @(private = "file")
 tree_fit :: proc(extent, size: [2]f32, em: f32, anims: bool, now: f64) {
-	if size.x <= 0 { return }
+	if size.x <= 0 do return
 	fit, _ := tree_fit_camera(extent, size, em)
 	tree_go(fit, anims, now)
 }
 
 @(private = "file")
 tree_center_current :: proc(m: ^Tree_Model, l: Tree_Layout, anims: bool, now: f64) {
-	if m.current < 0 { return }
+	if m.current < 0 do return
 	n      := m.nodes.data[m.current]
 	target := tree_target()
 	z      := max(target.zoom, min(1, the_app.tcfg.zoom_max)) // (readable: at least the interface's size)
@@ -973,19 +972,19 @@ tree_center_current :: proc(m: ^Tree_Model, l: Tree_Layout, anims: bool, now: f6
 @(private = "file")
 tree_glide_start :: proc(dr: ^Drag, now: f64) {
 	count := min(dr.n, len(dr.samples))
-	if count < 2 { return }
+	if count < 2 do return
 	last := dr.samples[(dr.n - 1) % len(dr.samples)]
-	if now - last[2] > 60 { return }
+	if now - last[2] > 60 do return
 	first := last
 
 	for i in 1..<count {
 		s := dr.samples[(dr.n - 1 - i) % len(dr.samples)]
-		if last[2] - s[2] > 80 { break }
+		if last[2] - s[2] > 80 do break
 		first = s
 	}
 
 	span := (last[2] - first[2]) / 1000
-	if span <= 0.004 { return }
+	if span <= 0.004 do return
 	the_app.tview.vel     = {f32((last[0] - first[0]) / span), f32((last[1] - first[1]) / span)}
 	the_app.tview.gliding = true
 }
@@ -1046,11 +1045,11 @@ tree_controls :: proc(m: ^Tree_Model, l: Tree_Layout, extent, size: [2]f32, em: 
 @(private = "file")
 tree_minimap :: proc(app: ^App, m: ^Tree_Model, l: Tree_Layout, extent, size: [2]f32, em: f32) {
 	wnd := active_window(app)
-	if m.nodes.count < 2 || size.x <= 0 || extent.x <= 0 || extent.y <= 0 { return }
+	if m.nodes.count < 2 || size.x <= 0 || extent.x <= 0 || extent.y <= 0 do return
 	s := em * app.tview.cam.zoom
-	if extent.x * s <= size.x && extent.y * s <= size.y { return }
+	if extent.x * s <= size.x && extent.y * s <= size.y do return
 	limit := [2]f32 {min(em * 13, size.x * 0.3), min(em * 8.5, size.y * 0.3)}
-	if limit.x < em * 4 || limit.y < em * 2.5 { return }
+	if limit.x < em * 4 || limit.y < em * 2.5 do return
 	k     := min(limit.x / extent.x, limit.y / extent.y)
 	pad   := em * 0.4
 	inner := [2]f32 {max(extent.x * k, em * 3), max(extent.y * k, em * 1.2)}
@@ -1139,14 +1138,14 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 
 @(private = "file")
 tree_tooltip :: proc(app: ^App, t: ^Tab, m: ^Tree_Model, now: f64) {
-	if app.tview.hover == 0 || ui.menu_any_open() { return }
+	if app.tview.hover == 0 || ui.menu_any_open() do return
 	waited := now - app.tview.hover_ms
 	if waited < app.tcfg.tooltip_ms {
 		active_window(app).ui.wake_ms = max(1, int(app.tcfg.tooltip_ms - waited) + 5)
 		return
 	}
 	e := page.session_find(&t.session, app.tview.hover)
-	if e == nil { return }
+	if e == nil do return
 	em := ui.font_size()
 	if ui.tooltip() {
 		ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.8))})

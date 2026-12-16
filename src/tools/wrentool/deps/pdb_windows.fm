@@ -7,7 +7,6 @@ filepath :: #import "std:path"
 #import "std:strings"
 win :: #import "std:sys/windows"
 toolbox :: #import "trame:toolbox"
-#import "std:os"
 
 // A program's PDB through DbgHelp: the function and the source line at an address.
 
@@ -69,7 +68,7 @@ pdb_name :: proc(s: ^Pdb_Session, address: u64) -> string {
 	sym.size_of_struct = SYMBOL_INFO_BYTES
 	sym.max_name_len   = SYM_NAME_CHARS
 	displacement: u64
-	if !SymFromAddrW(s.handle, address, &displacement, &sym) { return "" }
+	if !SymFromAddrW(s.handle, address, &displacement, &sym) do return ""
 	wide, _    := tkbase.utf16_to_utf8(sym.name[:sym.name_len], context.temp_allocator)
 	name, file := toolbox.formula_symbol(wide) // (named as the crash reports name it)
 	if file != "" { name = fmt.temp("{}  ({})", name, file) }

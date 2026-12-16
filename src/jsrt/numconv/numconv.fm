@@ -72,9 +72,7 @@ skip_spaces :: proc(s: string) -> int {
 			break
 		}
 		r, w := decode_rune(b[i:])
-		if !is_unicode_space(r) {
-			break
-		}
+		if !is_unicode_space(r) do break
 		i += w
 	}
 
@@ -86,23 +84,17 @@ skip_spaces :: proc(s: string) -> int {
 // package stays buildable on freestanding_wasm32.
 @(private = "file")
 decode_rune :: proc(b: []u8) -> (r: rune, size: int) {
-	if len(b) == 0 {
-		return 0xFFFD, 0
-	}
+	if len(b) == 0 do return 0xFFFD, 0
 	c := b[0]
 	if c < 0x80 {
 		return rune(c), 1
 	} else if c < 0xC0 {
 		return 0xFFFD, 1
 	} else if c < 0xE0 {
-		if len(b) < 2 || b[1] & 0xC0 != 0x80 {
-			return 0xFFFD, 1
-		}
+		if len(b) < 2 || b[1] & 0xC0 != 0x80 do return 0xFFFD, 1
 		return rune(u32(c & 0x1F) << 6 | u32(b[1] & 0x3F)), 2
 	} else if c < 0xF0 {
-		if len(b) < 3 || b[1] & 0xC0 != 0x80 || b[2] & 0xC0 != 0x80 {
-			return 0xFFFD, 1
-		}
+		if len(b) < 3 || b[1] & 0xC0 != 0x80 || b[2] & 0xC0 != 0x80 do return 0xFFFD, 1
 		return rune(u32(c & 0x0F) << 12 | u32(b[1] & 0x3F) << 6 | u32(b[2] & 0x3F)), 3
 	} else if c < 0xF8 {
 		if len(b) < 4 || b[1] & 0xC0 != 0x80 || b[2] & 0xC0 != 0x80 || b[3] & 0xC0 != 0x80 {
@@ -128,18 +120,12 @@ is_unicode_space :: proc(r: rune) -> bool {
 parse_number :: proc(str: string) -> f64 {
 	start := skip_spaces(str)
 	s     := str[start:]
-	if len(s) == 0 {
-		return 0
-	}
+	if len(s) == 0 do return 0
 	v, consumed, ok := atod(s, 0, {.Accept_Bin_Oct})
-	if !ok {
-		return nan()
-	}
+	if !ok do return nan()
 	// The rest must be only whitespace.
 	rest := s[consumed:]
-	if skip_spaces(rest) != len(rest) {
-		return nan()
-	}
+	if skip_spaces(rest) != len(rest) do return nan()
 	return v
 }
 
@@ -149,9 +135,7 @@ parse_float :: proc(str: string) -> f64 {
 	start    := skip_spaces(str)
 	s        := str[start:]
 	v, _, ok := atod(s, 10, {})
-	if !ok {
-		return nan()
-	}
+	if !ok do return nan()
 	return v
 }
 
@@ -159,17 +143,13 @@ parse_float :: proc(str: string) -> f64 {
 // integer only, base 2..36 (0 means auto: 16 after 0x, else 10), trailing junk ignored. radix outside
 // {0} ∪ [2,36] yields NaN (the caller is expected to have range-checked, but we guard anyway).
 parse_int :: proc(str: string, radix: int = 0) -> f64 {
-	if radix != 0 && (radix < 2 || radix > 36) {
-		return nan()
-	}
+	if radix != 0 && (radix < 2 || radix > 36) do return nan()
 	start := skip_spaces(str)
 	s     := str[start:]
 	// ATOD_INT_ONLY | ATOD_ACCEPT_PREFIX_AFTER_SIGN: the 0x prefix is accepted even after a sign.
 	// Our atod already handles the prefix after the sign, so Int_Only is all we need.
 	v, _, ok := atod(s, radix, {.Int_Only})
-	if !ok {
-		return nan()
-	}
+	if !ok do return nan()
 	return v
 }
 

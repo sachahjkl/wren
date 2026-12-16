@@ -70,13 +70,13 @@ VM :: struct {
 exec :: proc(re: ^Regexp, input: Input, start: int, out: ^Captures,
 	limits: Exec_Limits = Exec_Limits {}, allocator: Allocator = context.allocator) -> Exec_Status {
 	n := input_len(input)
-	if start < 0 || start > n { return .No_Match }
+	if start < 0 || start > n do return .No_Match
 
 	vm := VM {
-		re = re, input = input, n = n,
-		max_steps    = limits.max_steps > 0 ?limits.max_steps: DEFAULT_MAX_STEPS,
-		max_stack    = limits.max_stack > 0 ?limits.max_stack: DEFAULT_MAX_STACK,
-		allocator    = allocator,
+		.re, .input, .n,
+		max_steps = limits.max_steps > 0 ?limits.max_steps: DEFAULT_MAX_STEPS,
+		max_stack = limits.max_stack > 0 ?limits.max_stack: DEFAULT_MAX_STACK,
+		.allocator,
 		unicode_mode = unicode_mode(re.flags),
 	}
 	ncap   := re.capture_count
@@ -95,7 +95,7 @@ exec :: proc(re: ^Regexp, input: Input, start: int, out: ^Captures,
 	defer memory.free(vm.caps, allocator)
 
 	st := vm_run(&vm, 0, start)
-	if st != .Match { return st }
+	if st != .Match do return st
 
 	// Copy captures into the output.
 	if (out.groups.data == nil) {
@@ -121,9 +121,9 @@ exec_search :: proc(re: ^Regexp, input: Input, start: int, out: ^Captures,
 
 	for pos <= n {
 		st := exec(re, input, pos, out, limits, allocator)
-		if st == .Match { return .Match }
-		if st == .Out_Of_Steps || st == .Stack_Overflow { return st }
-		if sticky { return .No_Match }
+		if st == .Match do return .Match
+		if st == .Out_Of_Steps || st == .Stack_Overflow do return st
+		if sticky do return .No_Match
 		pos += 1
 	}
 

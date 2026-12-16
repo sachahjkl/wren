@@ -9,7 +9,6 @@
 // slots ([[ArrayData]], [[BoundTargetFunction]], [[MapData]], ...) live in `data`, an Odin tagged
 // union, so each exotic kind is checked by the compiler instead of being a cast from an opaque pointer.
 
-#import "base:runtime"
 #import "bigint"
 #import "std:collections"
 #import "std:memory"
@@ -78,7 +77,7 @@ props_block_entries :: #force_inline proc "contextless" (b: ^Props_Block) -> [^]
 }
 
 props_block_hash :: #force_inline proc "contextless" (b: ^Props_Block) -> []u32 {
-	if b.hash_len == 0 { return nil }
+	if b.hash_len == 0 do return nil
 	p := cast([^]u32)(uintptr(b) + size_of(Props_Block) + uintptr(b.cap) * size_of(Shape_Prop))
 	return p[:b.hash_len]
 }
@@ -219,7 +218,7 @@ native_data_raw :: #force_inline proc "contextless" (nd: ^Native_Data) -> rawptr
 }
 
 native_data_len :: #force_inline proc "contextless" (nd: ^Native_Data) -> int {
-	if nd.data == nil || native_data_is_raw(nd) { return 0 }
+	if nd.data == nil || native_data_is_raw(nd) do return 0
 	return int((cast(^u32)(uintptr(nd.data) - NATIVE_DATA_HEADER))^)
 }
 
@@ -230,13 +229,13 @@ native_data_alloc :: proc(rt: ^Runtime, nd: ^Native_Data, n: int) {
 }
 
 native_data_free :: proc(rt: ^Runtime, nd: ^Native_Data) {
-	if nd.data == nil || native_data_is_raw(nd) { return }
+	if nd.data == nil || native_data_is_raw(nd) do return
 	mem_free(rt, rawptr(uintptr(nd.data) - NATIVE_DATA_HEADER), NATIVE_DATA_HEADER + native_data_len(nd) * size_of(Value))
 	nd.data = nil
 }
 
 native_kind :: #force_inline proc "contextless" (o: ^Object) -> Native_Kind {
-	if (((o.bits >> 6) & 1) != 0) { return .constructor_only }
+	if (((o.bits >> 6) & 1) != 0) do return .constructor_only
 	return (((o.bits >> 1) & 1) != 0) ? .constructor: .function
 }
 
@@ -445,7 +444,7 @@ shape_build_hash :: proc(rt: ^Runtime, sh: ^Shape) {
 
 	if sh.hash == nil || len(sh.hash) != size {
 		if sh.hash != nil { memory.free(sh.hash, rt_allocator(rt)) }
-		sh.hash = (memory.make_slice(u32, int(size), rt_allocator(rt)) or_else nil)
+		sh.hash = (memory.make_slice(u32, size, rt_allocator(rt)) or_else nil)
 	} else {
 		for i in 0..<size { sh.hash[i] = 0 }
 	}
@@ -502,7 +501,7 @@ shape_find :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 shape_lookup :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 	if sh.hash == nil {
 		for p, i in collections.to_slice(&sh.props) {
-			if p.atom == a { return i }
+			if p.atom == a do return i
 		}
 
 		return -1
@@ -512,7 +511,7 @@ shape_lookup :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 
 	for {
 		v := sh.hash[h]
-		if v == 0 { return -1 }
+		if v == 0 do return -1
 		// (a table shared by a chain of shapes holds the keys of the shapes after this one: their index is past ours)
 		if v <= u32(sh.props.count) && sh.props.data[v - 1].atom == a { return int(v - 1) }
 		h = (h + 1) & mask
@@ -532,7 +531,7 @@ shape_clone_dict :: proc(rt: ^Runtime, src: ^Shape) -> ^Shape {
 
 // Give `o` a private, mutable shape.
 object_make_dict :: proc(rt: ^Runtime, o: ^Object) {
-	if o.shape.is_dict { return }
+	if o.shape.is_dict do return
 	o.shape = shape_clone_dict(rt, o.shape)
 }
 
@@ -600,7 +599,7 @@ shape_extend :: proc(rt: ^Runtime, sh: ^Shape, p: Shape_Prop) -> ^Shape {
 
 @(private = "file")
 slots_reserve :: proc(rt: ^Runtime, o: ^Object, n: int) {
-	if u32(n) <= o.slot_cap { return }
+	if u32(n) <= o.slot_cap do return
 	new_cap := max(n, int(o.slot_cap) * 3 / 2, 4)
 	if slots_are_inline(o) {
 		ns := cast([^]Prop_Slot) mem_alloc(rt, new_cap * size_of(Prop_Slot))
@@ -620,7 +619,7 @@ slots_reserve :: proc(rt: ^Runtime, o: ^Object, n: int) {
 // Room for exactly `n` slots in an object that has none yet (a function with its length and name: the 4 a growing
 // object asks for would leave half of them empty in each of thousands of functions).
 object_reserve_exact :: proc(rt: ^Runtime, o: ^Object, n: int) {
-	if o.slot_cap != 0 || n <= 0 { return }
+	if o.slot_cap != 0 || n <= 0 do return
 	o.slots    = cast([^]Prop_Slot) mem_alloc(rt, n * size_of(Prop_Slot))
 	o.slot_cap = u32(n)
 }
@@ -677,7 +676,7 @@ shape_transition_new :: proc(rt: ^Runtime, sh: ^Shape, a: Atom, flags: Prop_Flag
 		return next
 	}
 	next := shape_extend(rt, sh, Shape_Prop {a, flags, kind})
-	collections.append(&sh.transitions, Transition {atom = a, flags = flags, kind = kind, to = next})
+	collections.append(&sh.transitions, Transition {atom = a, .flags, .kind, to = next})
 	shape_hash_transitions(rt, sh)
 	return next
 }
@@ -691,7 +690,7 @@ shape_next :: #force_inline proc "contextless" (sh: ^Shape, a: Atom, flags: Prop
 shape_transition_of :: #force_inline proc "contextless" (sh: ^Shape, a: Atom, flags: Prop_Flags, kind: Prop_Kind) -> ^Transition {
 	if sh.transition_hash == nil {
 		for &t in collections.to_slice(&sh.transitions) {
-			if t.atom == a && t.flags == flags && t.kind == kind { return &t }
+			if t.atom == a && t.flags == flags && t.kind == kind do return &t
 		}
 
 		return nil
@@ -701,9 +700,9 @@ shape_transition_of :: #force_inline proc "contextless" (sh: ^Shape, a: Atom, fl
 
 	for {
 		v := sh.transition_hash[h]
-		if v == 0 { return nil }
+		if v == 0 do return nil
 		t := &sh.transitions.data[v - 1]
-		if t.atom == a && t.flags == flags && t.kind == kind { return t }
+		if t.atom == a && t.flags == flags && t.kind == kind do return t
 		h = (h + 1) & mask
 	}
 }
@@ -728,9 +727,9 @@ object_take_transition :: #force_inline proc(rt: ^Runtime, o: ^Object, to: ^Shap
 // could go by `delete` and show what was behind it.
 chain_walked :: proc(rt: ^Runtime, from: ^Shape, a: Atom) {
 	t := shape_transition_of(from, a, CWE, .data)
-	if t == nil { return }
+	if t == nil do return
 
-	for p := from.proto; p != nil; p = p.shape.proto { p.gc |= ((u8(OBJ_ON_WALKED_CHAIN) & 3) << 6) }
+	for p := from.proto; p != nil; p = p.shape.proto { p.gc |= ((OBJ_ON_WALKED_CHAIN & 3) << 6) }
 
 	t.walked = rt.chain_generation
 }
@@ -749,7 +748,7 @@ shape_hash_transitions :: proc(rt: ^Runtime, sh: ^Shape, rebuild: bool = false) 
 
 		for size < n * 4 { size *= 2 }
 
-		sh.transition_hash = (memory.make_slice(u32, int(size), rt_allocator(rt)) or_else nil)
+		sh.transition_hash = (memory.make_slice(u32, size, rt_allocator(rt)) or_else nil)
 		first = 0
 	}
 	mask := u32(len(sh.transition_hash) - 1)
@@ -768,7 +767,7 @@ object_append_by_transition :: #force_inline proc(rt: ^Runtime, o: ^Object, a: A
 	sh := o.shape
 	if sh.is_dict || (((o.bits >> 5) & 1) != 0) || o.class != .object || !((o.bits & 1) != 0) || sh.lazy != nil { return nil }
 	to := shape_next(sh, a, flags, .data)
-	if to == nil { return nil }
+	if to == nil do return nil
 	o.shape = to
 	n      := to.props.count
 	slots_reserve(rt, o, n)
@@ -819,7 +818,7 @@ shape_hash_remove :: proc(sh: ^Shape, idx: int) {
 		for {
 			j  = (j + 1) & mask
 			v := sh.hash[j]
-			if v == 0 { return }
+			if v == 0 do return
 			home := atom_mix(sh.props.data[v - 1].atom) & mask
 			// the entry stays when its home lies cyclically in (i, j]
 			stays := i <= j ? (i < home && home <= j): (i < home || home <= j)
@@ -835,7 +834,7 @@ shape_hash_remove :: proc(sh: ^Shape, idx: int) {
 // Change the attributes/kind of an existing own property.
 set_property_flags :: proc(rt: ^Runtime, o: ^Object, idx: int, flags: Prop_Flags, kind: Prop_Kind) {
 	p := o.shape.props.data[idx]
-	if p.flags == flags && p.kind == kind { return }
+	if p.flags == flags && p.kind == kind do return
 	chain_changed(rt, o)
 	object_make_dict(rt, o)
 	o.shape.props.data[idx].flags = flags
@@ -844,7 +843,7 @@ set_property_flags :: proc(rt: ^Runtime, o: ^Object, idx: int, flags: Prop_Flags
 }
 
 set_object_proto :: proc(rt: ^Runtime, o: ^Object, proto: ^Object) {
-	if o.shape.proto == proto { return }
+	if o.shape.proto == proto do return
 	if (((o.bits >> 5) & 1) != 0) { rt.std_protos_touched = true }
 	chain_changed(rt, o)
 	if o.shape.props.count == 0 && !o.shape.is_dict {
@@ -974,13 +973,13 @@ array_data :: #force_inline proc(o: ^Object) -> ^Array_Data {
 // where it can, and never writes past the capacity).
 array_reserve :: proc(rt: ^Runtime, o: ^Object, n: u32) -> bool {
 	ad := cast(^Array_Data) & o.data // (an array's: the variant's payload is at the start of the union)
-	if n <= ad.cap { return true }
+	if n <= ad.cap do return true
 	new_cap := max(n, u32(min(u64(ad.cap) * 3 / 2 + 4, u64(max(u32)))))
 	// (the whole new block: a resize holds both until it copied)
 	if !mem_may_grow(rt, i64(new_cap) * size_of(Value)) {
 		// (the room to grow is what goes over: exactly what is asked may still fit)
 		new_cap = n
-		if !mem_may_grow(rt, i64(new_cap) * size_of(Value)) { return false }
+		if !mem_may_grow(rt, i64(new_cap) * size_of(Value)) do return false
 	}
 	if ad.values != nil && cell_holds(o, ad.values) {
 		// (the values in the cell stay there, unused, until it dies)
@@ -1000,7 +999,7 @@ array_reserve :: proc(rt: ^Runtime, o: ^Object, n: u32) -> bool {
 // (array_reserve), the array unchanged.
 array_push_fast :: proc(rt: ^Runtime, o: ^Object, v: Value) -> bool {
 	ad := &o.data.(Array_Data)
-	if ad.count >= ad.cap && !array_reserve(rt, o, ad.count + 1) { return false }
+	if ad.count >= ad.cap && !array_reserve(rt, o, ad.count + 1) do return false
 	ad.values[ad.count] = v
 	ad.count        += 1
 	o.slots[0].value = mk_u32(ad.count)
@@ -1189,7 +1188,7 @@ var_ref_new_detached :: proc(rt: ^Runtime, v: Value) -> ^Var_Ref {
 // --- misc object helpers ---
 
 is_callable :: proc "contextless" (v: Value) -> bool {
-	if v.tag != .object { return false }
+	if v.tag != .object do return false
 	o := as_obj(v)
 	#partial switch o.class {
 	case .bytecode_function, .c_function, .bound_function:
@@ -1201,7 +1200,7 @@ is_callable :: proc "contextless" (v: Value) -> bool {
 }
 
 is_constructor :: proc "contextless" (v: Value) -> bool {
-	if v.tag != .object { return false }
+	if v.tag != .object do return false
 	return (((as_obj(v).bits >> 1) & 1) != 0)
 }
 
@@ -1210,8 +1209,8 @@ is_array_value :: proc(ctx: ^_Pkg_Context, v_in: Value) -> int {
 
 	for v.tag == .object {
 		o := as_obj(v)
-		if o.class == .array { return 1 }
-		if o.class != .proxy { return 0 }
+		if o.class == .array do return 1
+		if o.class != .proxy do return 0
 		pd := o.data.(^Proxy_Data)
 		if pd.revoked { throw_type_error(ctx, "revoked proxy"); return -1 }
 		v = pd.target

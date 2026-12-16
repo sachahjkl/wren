@@ -23,7 +23,7 @@ Odin: `document.URL`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_URL :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_document_url :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `Window_origin`
 
@@ -33,7 +33,7 @@ string Window_origin()
 
 self.origin ("null" for an opaque origin).
 
-Host: `Window_origin :: proc(c: ^Call) -> string`
+Host: `api_host_window_origin :: proc(c: ^Call) -> string`
 
 ### `Window_isSecureContext`
 
@@ -43,7 +43,7 @@ bool Window_isSecureContext()
 
 self.isSecureContext
 
-Host: `Window_isSecureContext :: proc(c: ^Call) -> bool`
+Host: `api_host_window_is_secure_context :: proc(c: ^Call) -> bool`
 
 ### `Document_cookie_get`
 
@@ -58,7 +58,7 @@ Odin: `document.cookie_get`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_cookie_get :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_document_cookie_get :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `Document_cookie_set`
 
@@ -73,5 +73,5 @@ Odin: `document.cookie_set`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_cookie_set :: proc(c: ^Call, cookie: string) -> (i32, Api_Error)`
+Host: `api_host_document_cookie_set :: proc(c: ^Call, cookie: string) -> (i32, Api_Error)`
 

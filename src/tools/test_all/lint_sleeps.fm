@@ -14,19 +14,19 @@ fmt :: #import "std:format"
 // timeout on a semaphore or a futex, and the waits of e2e that let real time pass (busy_wait, wait_at_rest, rest_turns).
 
 TEST_SLEEPS_ALLOWED :: "tools/test_sleeps_allowed.txt"
-TEST_SLEEP_DIRS :: [2]string {"src/tools/e2e", "src/e2e"} // (and every test and system test module under src)
-TEST_SLEEP_CALLS :: [14]string {
+TEST_SLEEP_DIRS :: ["src/tools/e2e", "src/e2e"] // (and every test and system test module under src)
+TEST_SLEEP_CALLS :: [
 	"time.sleep(", "thread.sleep(", "threads.sleep(", "threads.sleep_milliseconds(", "thread.sleep_milliseconds(", "win.Sleep(", "windows.Sleep(",
 	"thread.yield(", "base.await(", // a spin: a whole processor for the wait, which slows every other step
 	"sema_wait_with_timeout(", "futex_wait_with_timeout(", // a wait that ends on its timeout when nothing signals
 	"busy_wait(", "wait_at_rest(", "rest_turns(", // e2e: real time while the page or the loop is left alone
-}
+]
 
 @(private = "file")
 is_test_source :: proc(path: string) -> bool {
-	if !strings.has_suffix(path, ".fm") { return false }
+	if !strings.has_suffix(path, ".fm") do return false
 
-	for dir in TEST_SLEEP_DIRS { if strings.has_prefix(path, dir) { return true } }
+	for dir in TEST_SLEEP_DIRS { if strings.has_prefix(path, dir) do return true }
 
 	name := filepath_name(path)
 	return strings.contains(name, "_test.") || strings.contains(name, "_test_")
@@ -54,7 +54,7 @@ count_test_sleeps :: proc(text: string) -> int {
 @(private = "file")
 scan_test_sleeps :: proc(dir: string, found: ^collections.Map(string, int)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		path := (strings.concatenate([]string {dir, "/", e.name}, context.allocator) or_else "")
@@ -62,9 +62,8 @@ scan_test_sleeps :: proc(dir: string, found: ^collections.Map(string, int)) {
 			if !strings.has_prefix(e.name, ".") { scan_test_sleeps(path, found) }
 			continue
 		}
-		if !is_test_source(path) { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !is_test_source(path) do continue
+		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		if n := count_test_sleeps(string(data)); n > 0 { collections.set(found, path, n) }
 	}
 }
@@ -76,7 +75,7 @@ parse_test_sleeps_allowed :: proc(text: string) -> (allowed: collections.Map(str
 
 	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
-		if l == "" || strings.has_prefix(l, "#") { continue }
+		if l == "" || strings.has_prefix(l, "#") do continue
 		hash   := strings.index_string(l, "#")
 		fields := (strings.fields(hash >= 0 ?l[:hash]: l, context.temp_allocator) or_else nil)
 		n, ok  := 0, false

@@ -17,7 +17,7 @@ rule_blocks_read_from_tokens :: proc(t: ^testing.T) {
 	s := parse_stylesheet(`@media screen { .a { color: red } @media print { .b { color: blue } } .c { } } .d { }`, OPT)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 2)
-	if len(s.rules) != 2 { return }
+	if len(s.rules) != 2 do return
 	m := s.rules[0]
 	testing.expect_value(t, m.kind, Rule_Kind.Media)
 	testing.expect_value(t, len(m.rules), 3)
@@ -93,7 +93,7 @@ dimension_units_classified :: proc(t: ^testing.T) {
 	n    := 0
 
 	for tok in toks {
-		if tok.kind != .Dimension { continue }
+		if tok.kind != .Dimension do continue
 		if n < len(want) { testing.expectf(t, tok.unit == want[n], "{:q}: {}", tok.text, (proc "contextless" (_v: Dim_Unit) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Other: return "Other"; case .Px: return "Px"; case .Cm: return "Cm"; case .Mm: return "Mm"; case .Q: return "Q"; case .In: return "In"; case .Pt: return "Pt"; case .Pc: return "Pc"; case .Em: return "Em"; case .Rem: return "Rem"; case .Ex: return "Ex"; case .Ch: return "Ch"; case .Lh: return "Lh"; case .Rlh: return "Rlh"; case .Cap: return "Cap"; case .Ic: return "Ic"; case .Rex: return "Rex"; case .Rch: return "Rch"; case .Ric: return "Ric"; case .Rcap: return "Rcap"; case .Vw: return "Vw"; case .Vh: return "Vh"; case .Vi: return "Vi"; case .Vb: return "Vb"; case .Vmin: return "Vmin"; case .Vmax: return "Vmax"; case .Cqw: return "Cqw"; case .Cqh: return "Cqh"; case .Cqmin: return "Cqmin"; case .Cqmax: return "Cqmax"; }; return "" })(tok.unit)) }
 		n += 1
 	}

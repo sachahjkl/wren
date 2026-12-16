@@ -23,7 +23,6 @@ config :: #import "trame:config"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The Network log always keeps at least this many entries (the lower bound of browser.devtools.network.max_entries).
 NET_LOG_MIN_ENTRIES :: 100
@@ -154,7 +153,7 @@ NETWORK_PREFS := [15]config.Def {
 		description = "The custom network speeds, \"id|name|download kbit/s|upload kbit/s|latency ms|loss %\" separated by semicolons. The Network tab's speed menu edits them."},
 }
 
-network_register_prefs :: proc(p: ^config.Prefs) { config.register(p, NETWORK_PREFS[:]) }
+network_register_prefs :: proc(p: ^config.Prefs) { config.register(p, NETWORK_PREFS) }
 
 Net_Prefs :: struct {
 	max_entries:   int,
@@ -254,7 +253,7 @@ tab_of_scope :: proc(app: ^App, s: ^base.Scope) -> (t: ^Tab, nav: uintptr) {
 
 	for sc != nil && sc.parent != app.process { below, sc = sc, sc.parent }
 
-	if sc == nil { return nil, 0 }
+	if sc == nil do return nil, 0
 
 	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.scope == sc { return x, below != nil ?uintptr(below.id): 0 } }
 
@@ -262,7 +261,7 @@ tab_of_scope :: proc(app: ^App, s: ^base.Scope) -> (t: ^Tab, nav: uintptr) {
 }
 
 net_entry_of :: proc(l: ^Net_Log, id: u64) -> ^Net_Entry {
-	for i := l.entries.count - 1; i >= 0; i -= 1 { if l.entries.data[i].id == id { return &l.entries.data[i] } }
+	for i := l.entries.count - 1; i >= 0; i -= 1 { if l.entries.data[i].id == id do return &l.entries.data[i] }
 
 	return nil
 }
@@ -270,9 +269,9 @@ net_entry_of :: proc(l: ^Net_Log, id: u64) -> ^Net_Entry {
 // The entry `ref` names, if it is still in the log and still request `id`'s (a log cleared or cut since: nil).
 @(private = "file")
 net_entry_at :: proc(l: ^Net_Log, ref: Net_Ref, id: u64) -> ^Net_Entry {
-	if l.entries.count == 0 { return nil }
+	if l.entries.count == 0 do return nil
 	i := ref.seq - l.entries.data[0].seq
-	if i < 0 || i >= l.entries.count || l.entries.data[i].id != id { return nil }
+	if i < 0 || i >= l.entries.count || l.entries.data[i].id != id do return nil
 	return &l.entries.data[i]
 }
 
@@ -285,7 +284,7 @@ net_destroy_owner :: proc(app: ^App) {
 @(private = "file")
 net_trim :: proc(app: ^App, l: ^Net_Log) {
 	limit := max(app.net_prefs.max_entries, NET_LOG_MIN_ENTRIES)
-	if l.entries.count <= limit + max(limit / 8, 16) { return }
+	if l.entries.count <= limit + max(limit / 8, 16) do return
 	drop := l.entries.count - limit
 
 	for &e in collections.to_slice(&l.entries)[:drop] {
@@ -300,15 +299,15 @@ net_trim :: proc(app: ^App, l: ^Net_Log) {
 // The bodies of a tab stay within the total: the oldest are freed first.
 @(private = "file")
 net_enforce_total :: proc(app: ^App, l: ^Net_Log) {
-	if l.body_bytes <= app.net_prefs.max_total { return }
+	if l.body_bytes <= app.net_prefs.max_total do return
 
 	for &e in collections.to_slice(&l.entries) {
-		if e.body.count == 0 { continue }
+		if e.body.count == 0 do continue
 		l.body_bytes -= i64(e.body.count)
 		collections.destroy(&e.body)
 		e.body     = nil
 		e.body_cut = true
-		if l.body_bytes <= app.net_prefs.max_total * 3 / 4 { break }
+		if l.body_bytes <= app.net_prefs.max_total * 3 / 4 do break
 	}
 }
 
@@ -317,12 +316,12 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 	app    := (^App)(user)
 	now_ms := f64(host.now_ns(&app.loop)) / 1e6
 	touched: ^Tab
-	count_before, pending_before := -1, -1
+	count_before, pending_before: int
 	shown := false // what the status bar or the tools' tab badges show changed (an answer's status, a failure)
 	#partial switch ev.kind {
 	case .Started, .Ws_Started:
 		t, nav := tab_of_scope(app, ev.scope)
-		if t == nil { return }
+		if t == nil do return
 		touched = t
 		count_before, pending_before = t.net.entries.count, t.net.pending
 		if t.net.nav != nav {
@@ -350,7 +349,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		}
 	case:
 		ref, found := collections.get(&app.net_owner, ev.id)
-		if !found { return }
+		if !found do return
 		t := tab_find(app, ref.tab)
 		if t == nil { collections.remove(&app.net_owner, ev.id); return }
 		e := net_entry_at(&t.net, ref, ev.id)
@@ -453,7 +452,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			collections.remove(&app.net_owner, ev.id)
 		}
 	}
-	if touched == nil { return }
+	if touched == nil do return
 	// whatever the event was, the rows of that tab are made again; a frame only where they show (the Network panel), or
 	// where what the status bar and the tools' badges count changed (a body's piece or a socket's frame changes neither)
 	touched.net.version += 1
@@ -466,7 +465,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 
 // A message of a socket, or an event of a stream, into the entry's list.
 net_msg_push :: proc(e: ^Net_Entry, now_ms: f64, out, binary, control: bool, data: []byte, name, id: string) {
-	m := Net_Msg {at = f32(now_ms - e.start_ms), clock = local_time_ms(), out = out, binary = binary, control = control, size = len(data), name = (strings.clone(name, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else "")}
+	m := Net_Msg {at = f32(now_ms - e.start_ms), clock = local_time_ms(), .out, .binary, .control, size = len(data), name = (strings.clone(name, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else "")}
 	n := min(len(data), binary ?512: NET_MSG_TEXT)
 	if binary {
 		b := strings.builder_make(0, context.allocator)
@@ -495,7 +494,7 @@ net_msg_push :: proc(e: ^Net_Entry, now_ms: f64, out, binary, control: bool, dat
 
 @(private = "file")
 net_keep_body :: proc(app: ^App, e: ^Net_Entry) -> bool {
-	if app.net_prefs.max_body <= 0 { return false }
+	if app.net_prefs.max_body <= 0 do return false
 	if !app.net_prefs.keep_media && (e.dest == .Audio || e.dest == .Video || strings.has_prefix(e.mime, "audio/") || strings.has_prefix(e.mime, "video/")) { return false }
 	return true
 }
@@ -506,9 +505,9 @@ content_length_of :: proc(headers: string) -> int {
 	n := 0
 
 	for c in transmute([]u8) v {
-		if c < '0' || c > '9' { break }
+		if c < '0' || c > '9' do break
 		n = n * 10 + int(c - '0')
-		if n > 1 << 40 { break }
+		if n > 1 << 40 do break
 	}
 
 	return n
@@ -524,7 +523,7 @@ net_header :: proc(block: string, name: string) -> string {
 		rest   = end < 0 ?"": rest[end + 1:]
 		ln     = strings.trim_right(ln, "\r")
 		colon := strings.index_byte(ln, ':')
-		if colon <= 0 || colon != len(name) { continue }
+		if colon <= 0 || colon != len(name) do continue
 		if base.ascii_equal_fold(ln[:colon], name) { return strings.trim_space(ln[colon + 1:]) }
 	}
 
@@ -542,7 +541,7 @@ net_header_pairs :: proc(block: string) -> [][2]string {
 		rest   = end < 0 ?"": rest[end + 1:]
 		ln     = strings.trim_right(ln, "\r")
 		colon := strings.index_byte(ln, ':')
-		if colon <= 0 { continue }
+		if colon <= 0 do continue
 		collections.append(&out, [2]string {ln[:colon], strings.trim_space(ln[colon + 1:])})
 	}
 
@@ -559,7 +558,7 @@ net_mime_base :: proc(mime: string) -> string {
 }
 
 net_type_of :: proc(e: ^Net_Entry) -> Net_Type {
-	if e.is_ws { return .WS }
+	if e.is_ws do return .WS
 	m := net_mime_base(e.mime)
 	switch e.dest {
 	case .Document, .Iframe, .Frame: return .Doc
@@ -580,29 +579,29 @@ net_type_of :: proc(e: ^Net_Entry) -> Net_Type {
 	case m == "text/html" && e.navigate: return .Doc
 	case strings.has_suffix(m, "javascript") || strings.has_suffix(m, "ecmascript"): return .JS
 	}
-	if e.dest == .Empty { return .XHR }
+	if e.dest == .Empty do return .XHR
 	return .Other
 }
 
 // What the row calls the request: the last part of its path (or the host for the root), with the query.
 net_name_of :: proc(url: string) -> string {
 	s := url
-	if strings.has_prefix(url, "data:") { return "data:" }
+	if strings.has_prefix(url, "data:") do return "data:"
 	if i := strings.index_string(s, "://"); i >= 0 { s = s[i + 3:] }
 	slash := strings.index_byte(s, '/')
-	if slash < 0 || slash == len(s) - 1 { return slash < 0 ?s: s[:slash] }
+	if slash < 0 || slash == len(s) - 1 do return slash < 0 ?s: s[:slash]
 	rest    := s[slash + 1:]
 	trimmed := rest
 	if trimmed[len(trimmed) - 1] == '/' { trimmed = trimmed[:len(trimmed) - 1] }
 	if i := strings.last_index_byte(trimmed, '/'); i >= 0 { trimmed = trimmed[i + 1:] }
-	if trimmed == "" { return rest }
+	if trimmed == "" do return rest
 	return trimmed
 }
 
 // "host" of a URL ("" for data: and the like).
 net_host_of :: proc(url: string) -> string {
 	i := strings.index_string(url, "://")
-	if i < 0 { return "" }
+	if i < 0 do return ""
 	s := url[i + 3:]
 	if j := strings.index_any(s, "/?#"); j >= 0 { s = s[:j] }
 	if at := strings.last_index_byte(s, '@'); at >= 0 { s = s[at + 1:] }
@@ -612,10 +611,10 @@ net_host_of :: proc(url: string) -> string {
 // "/path/to/file?query" of a URL.
 net_path_of :: proc(url: string) -> string {
 	i := strings.index_string(url, "://")
-	if i < 0 { return url }
+	if i < 0 do return url
 	s := url[i + 3:]
 	j := strings.index_any(s, "/?#")
-	if j < 0 { return "/" }
+	if j < 0 do return "/"
 	return s[j:]
 }
 
@@ -644,7 +643,7 @@ net_status_text :: proc(e: ^Net_Entry) -> string {
 
 // The text of a size column cell: "(memory cache)" for what came from the cache, else the transfer.
 net_size_text :: proc(e: ^Net_Entry) -> string {
-	if e.ms < 0 && e.bytes == 0 { return "" }
+	if e.ms < 0 && e.bytes == 0 do return ""
 	#partial switch e.cache {
 	case .Hit, .Stale: return "(cache)"
 	case .Revalidated: return "(304)"
@@ -686,7 +685,7 @@ net_sort :: proc(rows: []int, entries: []Net_Entry, col: Net_Col, descending: bo
 	slice.stable_sort_by(rows, proc(a, b: int) -> bool {
 			c := (^Ctx)(context.user_ptr)
 			r := net_col_less(&c.entries[a], &c.entries[b], c.col)
-			if r == 0 { return a < b }
+			if r == 0 do return a < b
 			return c.desc ?r > 0: r < 0
 		})
 }
@@ -719,7 +718,7 @@ net_skip_header :: proc(name: string) -> bool {
 net_curl :: proc(e: ^Net_Entry, windows: bool = false) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	q :: proc(s: string, windows: bool) -> string {
-		if !windows { return net_shell_quote(s) }
+		if !windows do return net_shell_quote(s)
 		r, _ := strings.replace_all(s, "\"", "\\\"", context.temp_allocator)
 		r, _  = strings.replace_all(r, "%", "%%", context.temp_allocator)
 		return (strings.concatenate([]string {"\"", r, "\""}, context.temp_allocator) or_else "")
@@ -730,7 +729,7 @@ net_curl :: proc(e: ^Net_Entry, windows: bool = false) -> string {
 	if e.method == "HEAD" { strings.builder_write_string(&b, " -I") }
 
 	for h in net_header_pairs(e.req_headers) {
-		if net_skip_header(h[0]) { continue }
+		if net_skip_header(h[0]) do continue
 		fmt.write(&b, "{}-H {}", nl, q(fmt.temp("{}: {}", h[0], h[1]), windows))
 	}
 
@@ -772,7 +771,7 @@ net_fetch_code :: proc(e: ^Net_Entry) -> string {
 		i := 0
 
 		for h in hs {
-			if net_skip_header(h[0]) { continue }
+			if net_skip_header(h[0]) do continue
 			fmt.write(&b, "{}\n    {}: {}", i > 0 ?",": "", js(h[0]), js(h[1]))
 			i += 1
 		}
@@ -803,7 +802,7 @@ net_powershell :: proc(e: ^Net_Entry) -> string {
 		i := 0
 
 		for h in hs {
-			if net_skip_header(h[0]) { continue }
+			if net_skip_header(h[0]) do continue
 			fmt.write(&b, "{}\n    {} = {}", i > 0 ?";": "", ps(h[0]), ps(h[1]))
 			i += 1
 		}
@@ -847,12 +846,12 @@ net_har :: proc(t: ^Tab) -> string {
 net_query_pairs :: proc(href: string) -> [][2]string {
 	out := collections.array_make([2]string, 8, context.temp_allocator)
 	q   := strings.index_byte(href, '?')
-	if q < 0 { return collections.to_slice(&out) }
+	if q < 0 do return collections.to_slice(&out)
 	s := href[q + 1:]
 	if h := strings.index_byte(s, '#'); h >= 0 { s = s[:h] }
 
 	for part in (strings.split(s, "&", context.temp_allocator) or_else nil) {
-		if part == "" { continue }
+		if part == "" do continue
 		eq   := strings.index_byte(part, '=')
 		k, v := part, ""
 		if eq >= 0 { k, v = part[:eq], part[eq + 1:] }

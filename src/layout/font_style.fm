@@ -1,10 +1,8 @@
 #module layout
 
-#import "base:runtime"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What a computed style asks of a font beyond family / weight / slant / size: OpenType features (CSS Fonts 4 §6:
 // font-variant-*, font-kerning, then font-feature-settings, which wins) and variations (font-variation-settings).
@@ -100,7 +98,7 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	}
 	nv := len(cs.font_variation_settings) + (opsz ?1: 0)
 	if nv > 0 {
-		vars = (memory.make_slice(Font_Variation, int(nv), a) or_else nil)
+		vars = (memory.make_slice(Font_Variation, nv, a) or_else nil)
 
 		for v, i in cs.font_variation_settings { vars[i] = { v.tag, v.value } }
 

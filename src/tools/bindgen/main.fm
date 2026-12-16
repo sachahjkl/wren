@@ -44,7 +44,7 @@ Target :: struct {
 
 PAGE_HOST :: idl.Host_Config {
 	package_name = "page", wasm_import = "wb:wasm", call_type = "Call", begin = "api_begin", route = "api_route", unroute = "api_unroute", raise = "api_raise",
-	scrub = "utf8_scrub", invoke = "call_guest", call_export = "call_export", invoke_ctx = "^Page", collection = "wb:",
+	scrub = "utf8_scrub", invoke = "call_guest", call_export = "call_export", invoke_ctx = "^Page", collection = "wb:", procedure_prefix = "api_host_",
 }
 
 BENCH_HOST :: idl.Host_Config {
@@ -124,7 +124,7 @@ collect :: proc(sources: []string) -> []idl.File_Source {
 		data, err := os.read_entire_file(p, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&files, idl.File_Source {name = name, text = string(data)})
+		collections.append(&files, idl.File_Source {.name, text = string(data)})
 	}
 
 	return collections.to_slice(&files)
@@ -145,7 +145,7 @@ run :: proc(t: Target) -> ^idl.Api {
 		keep := collections.map_make(string, bool, 0, context.allocator) // <package>/<module>.odin
 
 		for m in collections.to_slice(&api.modules) {
-			if m.partial { continue }
+			if m.partial do continue
 			file := fmt.temp("{}/{}.odin", idl.guest_package_of(t.guest, m.name), m.name)
 			emit(strings.join([]string {t.guest_dir, file}, "/", context.allocator) or_else "", idl.emit_guest_module(api, t.guest, m))
 			collections.set(&keep, file, true)
@@ -157,7 +157,7 @@ run :: proc(t: Target) -> ^idl.Api {
 		b := strings.builder_make(0, context.allocator)
 
 		for m in collections.to_slice(&api.modules) {
-			if m.partial { continue }
+			if m.partial do continue
 			strings.builder_write_string(&b, idl.emit_guest_module(api, t.guest, m))
 		}
 
@@ -231,7 +231,7 @@ load_webidl_model :: proc() -> ^webidl.Model {
 		data, rerr := os.read_entire_file(p, context.allocator)
 		if rerr != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&sources, webidl.Source {name = name, text = string(data)})
+		collections.append(&sources, webidl.Source {.name, text = string(data)})
 	}
 
 	return webidl.load(collections.to_slice(&sources))
@@ -245,18 +245,18 @@ scan_raw_impls :: proc(dir: string) -> []string {
 	seen := collections.map_make(string, bool, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string), seen: ^collections.Map(string, bool)) {
 		infos, err := os.read_directory(dir, context.allocator)
-		if err != .None { return }
+		if err != .None do return
 
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out, seen); continue }
-			if !strings.has_suffix(fi.name, ".odin") { continue }
+			if !strings.has_suffix(fi.name, ".odin") do continue
 			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
-			if rerr != .None { continue }
+			if rerr != .None do continue
 			text := string(data)
 
 			for {
 				i := strings.index_string(text, "link_name = \"wjr_")
-				if i < 0 { break }
+				if i < 0 do break
 				text = text[i + len("link_name = \""):]
 				j   := 0
 
@@ -294,18 +294,18 @@ scan_used_dicts :: proc(dir: string) -> []string {
 	seen := collections.map_make(string, bool, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string), seen: ^collections.Map(string, bool)) {
 		infos, err := os.read_directory(dir, context.allocator)
-		if err != .None { return }
+		if err != .None do return
 
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out, seen); continue }
 			if !strings.has_suffix(fi.name, ".odin") || fi.name == "bindings_gen.odin" { continue }
 			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
-			if rerr != .None { continue }
+			if rerr != .None do continue
 			text := string(data)
 
 			for {
 				i := strings.index_string(text, "wjd_")
-				if i < 0 { break }
+				if i < 0 do break
 				text = text[i + 4:]
 				j   := 0
 
@@ -332,7 +332,7 @@ scan_used_dicts :: proc(dir: string) -> []string {
 // Writes `text` to `path` when it differs (or reports it with -check).
 emit :: proc(path, text: string) {
 	old, err := os.read_entire_file(path, context.allocator)
-	if err == .None && string(old) == text { return }
+	if err == .None && string(old) == text do return
 	if check_only {
 		_         = os.write_standard_error(fmt.to_string("bindgen: {} is {}\n", path, err == .None ?"out of date": "missing"))
 		problems += 1
@@ -350,17 +350,17 @@ emit :: proc(path, text: string) {
 // prune over the package folders of a collection (`keep` names <package>/<file>); a folder left empty is removed.
 prune_packages :: proc(root: string, keep: collections.Map(string, bool)) {
 	infos, err := os.read_directory(root, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for fi in infos {
-		if fi.type != .Directory { continue }
+		if fi.type != .Directory do continue
 		in_dir := collections.map_make(string, bool, 0, context.temp_allocator)
 		prefix := fmt.temp("{}/", fi.name)
 
 		for _me0 in keep.entries { if _me0.state != .Occupied do continue; k := _me0.key; if strings.has_prefix(k, prefix) { collections.set(&in_dir, k[len(prefix):], true) } }
 
 		prune(fi.fullpath, ".odin", in_dir)
-		if check_only { continue }
+		if check_only do continue
 		if left, lerr := os.read_directory(fi.fullpath, context.temp_allocator); lerr == .None && len(left) == 0 { _ = os.remove(fi.fullpath) }
 	}
 }
@@ -368,7 +368,7 @@ prune_packages :: proc(root: string, keep: collections.Map(string, bool)) {
 // Deletes generated files of `dir` no description produces any more (hand-written files are left alone).
 prune :: proc(dir, ext: string, keep: collections.Map(string, bool)) {
 	infos, err := os.read_directory(dir, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ext) || collections.has(&keep, fi.name) { continue }

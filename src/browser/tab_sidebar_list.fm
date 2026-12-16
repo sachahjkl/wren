@@ -19,7 +19,6 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Layout (pure: tab_sidebar_test.odin)
@@ -48,7 +47,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 	if tree && current >= 0 && current < len(tabs) {
 		for id := tabs[current].parent; id != 0; {
 			collections.set(&open_chain, id, true)
-			next: u64 = 0
+			next: u64
 
 			for u in tabs { if u.id == id { next = u.parent; break } }
 
@@ -58,7 +57,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 	fold_depth := -1 // the depth of the folded tab whose descendants are being skipped (-1: none)
 
 	for t, i in tabs {
-		if t.pinned { continue }
+		if t.pinned do continue
 		if t.group != prev {
 			prev, hidden = t.group, false
 			fold_depth   = -1
@@ -68,9 +67,9 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 				hidden = groups[gi].collapsed
 			}
 		}
-		if hidden { continue }
+		if hidden do continue
 		if fold_depth >= 0 {
-			if depths[i] > fold_depth { continue }
+			if depths[i] > fold_depth do continue
 			fold_depth = -1
 		}
 		collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
@@ -103,7 +102,7 @@ side_items_in :: proc(items: []Side_Item, lo, hi: f32) -> (first, last: int) {
 
 // The row at content y (the first or the last one beyond the ends; -1: no row).
 side_item_at :: proc(items: []Side_Item, y: f32) -> int {
-	if len(items) == 0 { return -1 }
+	if len(items) == 0 do return -1
 	f, _ := side_items_in(items, y, y)
 	return clamp(f, 0, len(items) - 1)
 }
@@ -119,16 +118,16 @@ side_visible_items :: proc(items: []Side_Item, off, target, view_h, overscan: f3
 // window's tabs and the group it is in there. `from`: its index now.
 side_drop :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, from: int, mid: f32) -> (to: int, group: u64) {
 	k := side_item_at(items, mid)
-	if k < 0 { return from, tabs[from].group }
+	if k < 0 do return from, tabs[from].group
 	it := items[k]
 	switch it.kind {
 	case .Tab:
-		if it.index == from { return from, tabs[from].group }
+		if it.index == from do return from, tabs[from].group
 		return it.index, tabs[it.index].group
 	case .Header:
 		// before the group, out of it
 		first, _ := group_span(tabs, groups[it.index].id, tabs[from])
-		if first < 0 { return from, 0 }
+		if first < 0 do return from, 0
 		return from < first ?first - 1: first, 0
 	}
 	return from, tabs[from].group
@@ -141,7 +140,7 @@ side_pin_slot :: proc(k, cols: int, cell: f32) -> [2]f32 { return { f32(k % cols
 
 // The slot of a pinned tab whose top-left is at `p` (grid coordinates): the cell its middle is over, among `np`.
 side_pin_slot_at :: proc(p: [2]f32, cols, np: int, cell: f32) -> int {
-	if np <= 0 { return 0 }
+	if np <= 0 do return 0
 	c := clamp(int(math.floor((p.x + cell * 0.5) / cell)), 0, cols - 1)
 	r := max(int(math.floor((p.y + cell * 0.5) / cell)), 0)
 	return clamp(r * cols + c, 0, np - 1)
@@ -187,7 +186,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 
 		total += rh
 	}
-	if app.active != nil { app.active.zone = { rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, n = n, valid = true } }
+	if app.active != nil { app.active.zone = { rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, .n, valid = true } }
 	view_h := area.size.y > 0 ?area.size.y: f32(active_window(app).win.size.y)
 	limit  := max(total - view_h, 0)
 
@@ -195,7 +194,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	cur_id := wnd.tabs.data[wnd.current].id
 	if cur_id != own.strip.follow_id || n != own.strip.follow_n || !own.sidebar.shown {
 		for it in items {
-			if it.kind != .Tab || it.index != wnd.current { continue }
+			if it.kind != .Tab || it.index != wnd.current do continue
 			o := area.view_target.y
 			if it.y < o { o = it.y }
 			if it.y + it.h > o + view_h { o = it.y + it.h - view_h }
@@ -247,7 +246,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 		late_item, focus_item, drag_item := -1, -1, -1
 
 		for it, k in items {
-			if it.kind != .Tab { continue }
+			if it.kind != .Tab do continue
 			if it.index == late { late_item = k }
 			if it.index == focused { focus_item = k }
 			if it.index == dragged { drag_item = k }
@@ -259,7 +258,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 				sidebar_group_row(app, it, row_x, row_w, inset, open, area, cc)
 				continue
 			}
-			if it.index == dragged || it.index == late { continue }
+			if it.index == dragged || it.index == late do continue
 			row(app, it, rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
 
@@ -344,7 +343,7 @@ tabs_frame :: proc(app: ^App) {
 
 // The pinned tabs: a grid of icons above the list.
 @(private = "file")
-sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Classic_Colors) {
+sidebar_pins :: proc(app: ^App, pos: Tabs_Position, _, extent: f32, _: ^Classic_Colors) {
 	wnd     := active_window(app)
 	own     := &wnd.own
 	em      := ui.font_size()
@@ -360,7 +359,7 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 	ui.next({width = ui.fill(), height = ui.px(h), axis = .Y})
 	box := ui.build_box(np > 0 ? {.Clip, .View_Scroll_Y, .View_Clamp_Y, .Allow_Overflow_Y, .Draw_Side_Bottom}: {}, "###pins")
 	own.sidebar.pins_key = box.key
-	if np == 0 { return }
+	if np == 0 do return
 	_ = ui.signal(box)
 	ui.a11y_set(box, {name = i18n.tr("Pinned tabs")})
 	margin := math.round((extent - f32(cols) * cell) * 0.5)
@@ -460,7 +459,7 @@ Side_Look :: struct {
 // The machined style's part of a row's look (chrome_style.odin).
 @(private = "file")
 side_look_machined :: proc(app: ^App, l: ^Side_Look, b: ^ui.Box) {
-	if !machined_on(app) { return }
+	if !machined_on(app) do return
 	l.machined, l.face = true, ui.color("button background")
 	l.hot_t = ui.anim(ui.key_from_string(b.key, "mhot"), b.hot_t > 0.5 ?1: 0, CHROME_ANIM_HOVER_RATE)
 }
@@ -502,7 +501,7 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 		b     = ui.build_box({.Clickable, .Focusable, .Middle_Click, .Hot_Within}, id)
 		pos  := app.favs.cfg.position
 		look := ui.frame_new(Classic_Side_Tab)
-		look^ = {c = cc, pos = pos, m = side_tab_metrics(em, dpi, rh, row_w), dragging = dragging, inset = math.round(em * 0.6), gap = math.round(em * 0.3)}
+		look^ = {c = cc, .pos, m = side_tab_metrics(em, dpi, rh, row_w), .dragging, inset = math.round(em * 0.6), gap = math.round(em * 0.3)}
 		look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ?1: 0, CHROME_ANIM_SELECT_RATE)
 		look.hover    = ui.anim(ui.key_from_string(b.key, "hov"), (inside || dragging) && !on ?1: 0, CHROME_ANIM_HOVER_RATE)
 		// an engraved line under it, between two tabs that are neither current nor under the pointer
@@ -616,7 +615,7 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 // A group's header: its colour, its name (or how many tabs it has), and whether it is collapsed. A click collapses or
 // expands it, a double click renames it, right click: its menu.
 @(private = "file")
-sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f32, area: ^ui.Box, cc: ^Classic_Colors) {
+sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, _, open: f32, area: ^ui.Box, _: ^Classic_Colors) {
 	wnd   := active_window(app)
 	own   := &wnd.own
 	g     := wnd.groups.data[it.index]
@@ -672,7 +671,7 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 			ui.spacer(ui.px(math.round(em * 0.35)))
 		}
 	}
-	if renaming { return }
+	if renaming do return
 	sig := ui.signal(b)
 	if sig.double_clicked { group_rename_begin(app, g.id); return }
 	if sig.clicked { group_set_collapsed(app, wnd, g.id, !g.collapsed) }
@@ -684,7 +683,7 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 group_rename_begin :: proc(app: ^App, id: u64) {
 	wnd := active_window(app)
 	gi  := group_index(collections.to_slice(&wnd.groups), id)
-	if gi < 0 { return }
+	if gi < 0 do return
 	s := &wnd.own.sidebar
 	s.renaming, s.rename_focused = id, false
 	ui.line_edit_set(&s.rename_field, wnd.groups.data[gi].name)
@@ -714,7 +713,7 @@ group_chip_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // A tip beside the row: the title and, under it, the address.
 sidebar_tip :: proc(sig: ui.Signal, t: ^Tab) {
-	if !ui.hovered_for(sig) { return }
+	if !ui.hovered_for(sig) do return
 	if ui.tooltip_beside() {
 		em := ui.font_size()
 		ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.7))})
@@ -730,7 +729,7 @@ sidebar_tip :: proc(sig: ui.Signal, t: ^Tab) {
 @(private = "file")
 side_row_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	l := (^Side_Look)(user)
-	if l.selected < 0.01 { return }
+	if l.selected < 0.01 do return
 	r := b.rect
 	if l.machined {
 		face   := l.face
@@ -741,7 +740,7 @@ side_row_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		wash.a *= 0.16 * l.selected
 		draw.rect(dc, r, wash, b.radius)
 	}
-	if l.pin { return }
+	if l.pin do return
 	th := max(math.round(2.5 * ui.scale()), 2)
 	h  := (r.max.y - r.min.y) * 0.5 * l.selected
 	cy := (r.min.y + r.max.y) * 0.5
@@ -768,7 +767,7 @@ tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, 
 		any     ||= it.depth > 0
 	}
 
-	if !any { return }
+	if !any do return
 	guides := (memory.make_slice(Tree_Guide, len(items), context.temp_allocator) or_else nil)
 	tree_guides(depths, guides)
 	em   := ui.font_size()
@@ -778,13 +777,13 @@ tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, 
 
 	for k in first..<last {
 		it := items[k]
-		if it.kind != .Tab || it.depth <= 0 { continue }
+		if it.kind != .Tab || it.depth <= 0 do continue
 		w := f32(it.depth) * step
-		if w > row_w * 0.5 { continue } // (the indent is capped there: the lines would not meet the rows)
+		if w > row_w * 0.5 do continue // (the indent is capped there: the lines would not meet the rows)
 		y := it.y
 		if gap >= 0 && y >= gap - 0.5 { y += rh }
 		look := ui.frame_new(Tree_Guide_Look)
-		look^ = {guide = guides[k], depth = it.depth, step = step, axis = math.round(em * 0.65) + math.round(f32(tab_icon_px(app)) * 0.5),
+		look^ = {guide = guides[k], depth = it.depth, .step, axis = math.round(em * 0.65) + math.round(f32(tab_icon_px(app)) * 0.5),
 			color = {text.r, text.g, text.b, text.a * 0.42 * clamp((open - 0.5) * 2, 0, 1)}, thick = max(math.round(1.5 * dpi), 1),
 			radius = math.round(em * 0.4), gap = max(math.round(em * 0.12), 1)}
 		ui.next({fixed_x = row_x, fixed_y = y, width = ui.px(w), height = ui.px(rh)})
@@ -847,7 +846,7 @@ tree_guide_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	level_x :: proc(l: ^Tree_Guide_Look, left: f32, k: int) -> f32 { return math.round(left + f32(k) * l.step + l.axis - l.thick * 0.5) }
 
 	for k in 0..<l.depth - 1 {
-		if l.guide.rails & (1 << u64(k)) == 0 { continue }
+		if l.guide.rails & (1 << u64(k)) == 0 do continue
 		x := level_x(l, left, k)
 		draw.rect(dc, {{x, y_top}, {x + l.thick, y_end}}, l.color)
 	}

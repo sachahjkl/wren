@@ -33,9 +33,9 @@ bench_idle :: proc(o: ^Options) -> int {
 	for m in modes { if m != "headless" { shown_or_hidden = true } }
 
 	code: int
-	if on_desktop(shown_or_hidden, &code) { return code }
+	if on_desktop(shown_or_hidden, &code) do return code
 	exe, has := program(o, WREN_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	pages  := tooling.flag_list(o.flags, "-Pages", {"blank", "static", "field", "anim", "video"})
 	period := time.Duration(tooling.flag_int(o.flags, "-Seconds", IDLE_SECONDS)) * time.Second
 	dir    := scratch("idle")
@@ -55,7 +55,7 @@ bench_idle :: proc(o: ^Options) -> int {
 			url := idle_page(dir, page)
 			if url == "" { _ = os.write_standard_output(fmt.to_string("{} {}: no such page here\n", mode, page)); continue }
 			w: Wren
-			if !start(&w, { exe = exe, window = window, prefs = o.prefs, url = url }) { return 1 }
+			if !start(&w, { .exe, .window, prefs = o.prefs, .url }) do return 1
 			defer stop(&w)
 			settle(&w)
 			s0, e0 := api.stats(&w.session)
@@ -81,7 +81,7 @@ bench_idle :: proc(o: ^Options) -> int {
 
 @(private)
 idle_page :: proc(dir, page: string) -> string {
-	if page == "blank" { return "about:blank" }
+	if page == "blank" do return "about:blank"
 	html := ""
 
 	for p in IDLE_PAGES { if p[0] == page { html = p[1] } }
@@ -89,7 +89,7 @@ idle_page :: proc(dir, page: string) -> string {
 	if page == "video" && os.exists(IDLE_VIDEO) {
 		html = fmt.temp(`<!doctype html><meta charset="utf-8"><title>video</title><video src="{}" autoplay muted loop width="480"></video>`, file_url(IDLE_VIDEO))
 	}
-	if html == "" { return "" }
+	if html == "" do return ""
 	path := fmt.temp("{}/{}.html", dir, page)
 	_     = os.write_entire_file(path, transmute([]u8)(html))
 	return file_url(path)
@@ -121,7 +121,7 @@ thread_deltas :: proc(t0, t1: []Thread_Count, o: ^Options, took: f64) -> (cpu_ms
 // webgl
 
 WEBGL_FPS_MS :: 4000
-WEBGL_SIZE :: [2]int {1300, 900}
+WEBGL_SIZE :: [1300, 900]
 WEBGL_SETTLE_FRAMES :: 30
 WEBGL_RUNS :: 3
 WEBGL_SECONDS :: 120 * time.Second
@@ -129,9 +129,9 @@ WEBGL_MEASURES := []string {"fps", "scriptMsPerFrame", "firstContextMs", "getErr
 
 bench_webgl :: proc(o: ^Options) -> int {
 	code: int
-	if on_desktop(o.window != .Headless, &code) { return code }
+	if on_desktop(o.window != .Headless, &code) do return code
 	exe, has := program(o, WREN_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	prefs := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&prefs, o.prefs)
 	if tooling.flag_has(o.flags, "-Software") { collections.append(&prefs, "webgl.force_software=true") }
@@ -140,7 +140,7 @@ bench_webgl :: proc(o: ^Options) -> int {
 
 	for run_index in 0..<runs {
 		w: Wren
-		if !start(&w, { exe = exe, window = o.window, size = WEBGL_SIZE, prefs = collections.to_slice(&prefs), url = file_url("examples/site/about.html") }) { return 1 }
+		if !start(&w, { .exe, window = o.window, size = WEBGL_SIZE, prefs = collections.to_slice(&prefs), url = file_url("examples/site/about.html") }) { return 1 }
 		defer stop(&w)
 		ses := &w.session
 		_    = api.wait_load(ses)
@@ -183,7 +183,7 @@ BLOCKER_RUNS :: 2
 // blocker's lists and cache, copied fresh for each run. The table is the report's file.
 bench_blocker :: proc(o: ^Options) -> int {
 	exe, has := program(o, WREN_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	from := tooling.flag(o.flags, "-Profile")
 	urls := tooling.flag_list(o.flags, "-Urls")
 
@@ -205,11 +205,11 @@ bench_blocker :: proc(o: ^Options) -> int {
 				before := tooling.file_size(report)
 				w: Wren
 				env := []string {fmt.temp("WREN_LOAD_REPORT={}", report), fmt.temp("WREN_LOAD_REPORT_MS={}", BLOCKER_SETTLE_MS)}
-				if !start(&w, { exe = exe, profile = work, env = env, url = url, prefs = { "blocker.update.enabled=false", fmt.temp("blocker.enabled={}", on) } }) { return 1 }
+				if !start(&w, { .exe, profile = work, .env, .url, prefs = { "blocker.update.enabled=false", fmt.temp("blocker.enabled={}", on) } }) { return 1 }
 				end := time.monotonic_advance(time.monotonic_now(), BLOCKER_LIMIT_MS * time.Millisecond)
 
 				for tooling.file_size(report) == before && time.monotonic_diff(time.monotonic_now(), end) > 0 {
-					if api.process_wait(&w.launched.process, BLOCKER_LOOK_MS) { break }
+					if api.process_wait(&w.launched.process, BLOCKER_LOOK_MS) do break
 				}
 
 				stop(&w)
@@ -237,7 +237,7 @@ SIDEBAR_GROUPED_RUN :: 10
 // A session of N tabs (restored, not loaded: as after a restart), in groups of ten every other ten: frames are made (the toolkit rebuilds the tab bar each one) and the CPU of a frame read.
 bench_sidebar :: proc(o: ^Options) -> int {
 	exe, has := program(o, WREN_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	tabs   := tooling.flag_int(o.flags, "-Tabs", SIDEBAR_TABS)
 	frames := tooling.flag_int(o.flags, "-Frames", SIDEBAR_FRAMES)
 	strict := tooling.flag_has(o.flags, "-Perf") && !env_is_set("CI")
@@ -263,7 +263,7 @@ bench_sidebar :: proc(o: ^Options) -> int {
 			_ = os.write_entire_file(fmt.temp("{}/session.txt", dir), transmute([]u8)(strings.to_string(&b)))
 			w: Wren
 			prefs := []string {fmt.temp("browser.tabs.position={}", position), "browser.session.restore=true", fmt.temp("browser.session.max_tabs={}", max(n, 100))}
-			if !start(&w, { exe = exe, profile = dir, prefs = prefs, no_url = true }) { return 1 }
+			if !start(&w, { .exe, profile = dir, .prefs, no_url = true }) do return 1
 			_        = api.wait_frames(&w.session, SIDEBAR_WARM_FRAMES)
 			list, _ := api.targets(&w.session)
 			_, _     = api.stats(&w.session, reset_frames = true)
@@ -298,9 +298,9 @@ STARTUP_MARK :: "first present "
 // From the process start to the first present (TOOLKIT_RENDER_TRACE) with the single instance on and off, interleaved, and the time a second start takes to hand its address over and end. A present needs a window.
 bench_startup :: proc(o: ^Options) -> int {
 	code: int
-	if on_desktop(true, &code) { return code }
+	if on_desktop(true, &code) do return code
 	exe, has := program(o, WREN_PROF_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	runs := o.runs > 0 ?o.runs: STARTUP_RUNS
 	dir  := scratch("startup")
 	defer base.remove_tree(dir)
@@ -313,13 +313,13 @@ bench_startup :: proc(o: ^Options) -> int {
 			profile  := fmt.temp("{}/p_{}_{}", dir, mode, i)
 			env      := []string {"TOOLKIT_RENDER_TRACE=1", fmt.temp("WREN_SINGLE_INSTANCE={}", on ?"on": "off")}
 			_         = os.make_directory_all(profile)
-			p, _, why := api.process_start({exe, "--hidden", "--profile", profile, "about:home"}, {env = env, stderr = {file = err_file}})
+			p, _, why := api.process_start({exe, "--hidden", "--profile", profile, "about:home"}, {.env, stderr = {file = err_file}})
 			if why != "" { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 			ms, found := wait_first_present(&p, err_file)
 			if found { collections.append(&times[mode], ms) }
 			if on && i < STARTUP_SECOND_STARTS {
 				begun      := time.monotonic_now()
-				q, _, why2 := api.process_start({exe, "--hidden", "--profile", profile, "about:wren"}, {env = env})
+				q, _, why2 := api.process_start({exe, "--hidden", "--profile", profile, "about:wren"}, {.env})
 				if why2 == "" {
 					_ = api.process_wait(&q, int(time.duration_milliseconds(STARTUP_LIMIT)))
 					collections.append(&second, time.duration_milliseconds(time.monotonic_since(begun)))
@@ -352,7 +352,7 @@ wait_first_present :: proc(p: ^api.Process, err_file: string) -> (ms: f64, found
 				if sp := strings.index_byte(rest, ' '); sp > 0 { return strconv.parse_f64(rest[:sp]) }
 			}
 		}
-		if api.process_wait(p, STARTUP_LOOK_MS) { return 0, false }
+		if api.process_wait(p, STARTUP_LOOK_MS) do return 0, false
 	}
 
 	return 0, false
@@ -362,7 +362,7 @@ wait_first_present :: proc(p: ^api.Process, err_file: string) -> (ms: f64, found
 // cadence
 
 CADENCE_DPI :: 144.0
-CADENCE_SIZE :: [2]int {1400, 900}
+CADENCE_SIZE :: [1400, 900]
 CADENCE_DRAG_STEPS :: 90
 CADENCE_WARM_FRAMES :: 6
 CADENCE_AMPLITUDE :: 120.0
@@ -389,9 +389,9 @@ CADENCE_SCENARIOS := []Cadence_Scenario {
 // drag are in the Drag state of the cadence model and presented at once on such a screen, as a resize's are. A hidden window, on its own desktop.
 bench_cadence :: proc(o: ^Options) -> int {
 	code: int
-	if on_desktop(true, &code) { return code }
+	if on_desktop(true, &code) do return code
 	exe, has := program(o, WREN_EXE)
-	if !has { return 1 }
+	if !has do return 1
 	dir := scratch("cadence")
 	defer base.remove_tree(dir)
 	page := fmt.temp("{}/p.html", dir)
@@ -401,13 +401,13 @@ bench_cadence :: proc(o: ^Options) -> int {
 	scale := CADENCE_DPI / api.DPI_ONE
 
 	for s in CADENCE_SCENARIOS {
-		if !chosen(o, s.name) { continue }
+		if !chosen(o, s.name) do continue
 		prefs := collections.array_make(string, 0, context.temp_allocator)
 		collections.append_slice(&prefs, s.prefs)
 		collections.append(&prefs, "browser.frame.variable_refresh=on")
 		collections.append_slice(&prefs, o.prefs)
 		w: Wren
-		if !start(&w, { exe = exe, window = .Hidden, size = CADENCE_SIZE, dpi = CADENCE_DPI, prefs = collections.to_slice(&prefs), url = file_url(page) }) { return 1 }
+		if !start(&w, { .exe, window = .Hidden, size = CADENCE_SIZE, dpi = CADENCE_DPI, prefs = collections.to_slice(&prefs), url = file_url(page) }) { return 1 }
 		defer stop(&w)
 		ses := &w.session
 		_    = api.wait_load(ses)

@@ -13,12 +13,12 @@ png_roundtrip_keeps_straight_alpha :: proc(t: ^testing.T) {
 	px        := []u8 {255, 0, 0, 255, 0, 64, 0, 128, 0, 0, 0, 0, 255, 255, 255, 255}
 	bytes, ok := encode_rgba(px, 2, 2, .Png, 1, true)
 	testing.expect(t, ok, "encoded")
-	if !ok { return }
+	if !ok do return
 	defer memory.free(bytes, context.allocator)
 	testing.expect_value(t, string(bytes[1:4]), "PNG")
 	img, info, err := decode_now(bytes, roundtrip_opts())
 	testing.expect_value(t, err, Error.None)
-	if img == nil { return }
+	if img == nil do return
 	defer image_destroy(img)
 	testing.expect_value(t, info.format, Format.Png)
 	testing.expect_value(t, img.width, 2)
@@ -41,12 +41,12 @@ jpeg_is_close_and_transparent_becomes_black :: proc(t: ^testing.T) {
 
 	bytes, ok := encode_rgba(px, w, h, .Jpeg, 0.95, true)
 	testing.expect(t, ok, "encoded")
-	if !ok { return }
+	if !ok do return
 	defer memory.free(bytes, context.allocator)
 	testing.expect(t, bytes[0] == 0xff && bytes[1] == 0xd8, "a JPEG")
 	img, _, err := decode_now(bytes, roundtrip_opts())
 	testing.expect_value(t, err, Error.None)
-	if img == nil { return }
+	if img == nil do return
 	defer image_destroy(img)
 	p := img.frames[0].pixels
 	left, right := p[(8 * w + 2) * 4:][:4], p[(8 * w + 13) * 4:][:4]

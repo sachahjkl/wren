@@ -55,9 +55,9 @@ hooks_mute :: proc(d: ^Document) { d.hooks.muted += 1 }
 
 // Ends a muted section; the last one reports what happened meanwhile.
 hooks_unmute :: proc(d: ^Document) {
-	if d.hooks.muted == 0 { return }
+	if d.hooks.muted == 0 do return
 	d.hooks.muted -= 1
-	if d.hooks.muted > 0 { return }
+	if d.hooks.muted > 0 do return
 	// the removals of the batch first (the tree is final: one check finds every node that left), then the queue
 	if d.hooks.removed_pending {
 		d.hooks.removed_pending = false
@@ -91,14 +91,14 @@ hooks_free :: proc(d: ^Document) {
 
 @(private)
 notify_inserted :: proc(d: ^Document, node: base.Handle) {
-	if d.hooks.inserted == nil { return }
-	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Inserted, node = node }); return }
+	if d.hooks.inserted == nil do return
+	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Inserted, .node }); return }
 	d.hooks.inserted(d.hooks.user, d, node)
 }
 
 @(private)
 notify_attribute :: proc(d: ^Document, element: base.Handle, name: string, change: Attr_Change) {
-	if d.hooks.attribute == nil { return }
-	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Attribute, node = element, name = heap_str(name), change = change }); return }
+	if d.hooks.attribute == nil do return
+	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Attribute, node = element, name = heap_str(name), .change }); return }
 	d.hooks.attribute(d.hooks.user, d, element, name, change)
 }

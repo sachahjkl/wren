@@ -128,7 +128,7 @@ Remote :: struct {
 remote_capture_arm :: proc(app: ^App) {
 	r := &app.remote
 	if r.tl.on { timeline_frame(app) } // remote_timeline.odin: every frame of the window, while one is recorded
-	if r.capture_window == 0 || r.capture_window != active_window(app).id { return }
+	if r.capture_window == 0 || r.capture_window != active_window(app).id do return
 	// refused (a copy of the timeline or of a busy page's steps under way): asked again at the next frame, not dropped (the
 	// capture then waited for pixels nobody had asked for, until its time ran out)
 	if !render.capture_request(&app.r, r.capture_rect) {
@@ -177,7 +177,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 	r      := &app.remote
 	r.cfg   = remote.settings_from_prefs(&app.prefs)
 	env, _ := os.lookup_env("WREN_REMOTE", context.temp_allocator)
-	if !requested && !r.cfg.enabled && env == "" { return }
+	if !requested && !r.cfg.enabled && env == "" do return
 	name := arg_name
 	if name == "" { name = env }
 	if name == "" { name = r.cfg.name }
@@ -199,7 +199,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 // The notice of a start that failed, once the interface exists.
 remote_notice :: proc(app: ^App) {
 	r := &app.remote
-	if r.error == "" { return }
+	if r.error == "" do return
 	announce(app, .Warn, r.error)
 	if t := current_tab(app); t != nil { tab_log(t, .Warn, r.error) }
 	memory.free(r.error, context.allocator)
@@ -240,7 +240,7 @@ remote_indicator_tip :: proc() -> string {
 }
 
 @(private = "file")
-remote_closed :: proc(user: rawptr, conn: u64) {
+remote_closed :: proc(_: rawptr, conn: u64) {
 	r := &the_app.remote
 
 	for i := r.subs.count - 1; i >= 0; i -= 1 { if r.subs.data[i] == conn { collections.unordered_remove(&r.subs, i) } }
@@ -269,14 +269,14 @@ Reply :: struct {
 	deferred: bool, // an op will answer
 }
 
-done :: proc(result: string = "{}") -> Reply { return Reply { result = result } }
+done :: proc(result: string = "{}") -> Reply { return Reply { .result } }
 
-fail :: proc(code: int, message: string, data: string = "") -> Reply { return Reply { code = code, message = message, data = data } }
+fail :: proc(code: int, message: string, data: string = "") -> Reply { return Reply { .code, .message, .data } }
 
 @(private = "file")
-remote_handle :: proc(user: rawptr, conn: u64, line: []byte) {
+remote_handle :: proc(_: rawptr, conn: u64, line: []byte) {
 	app := the_app
-	if app == nil { return }
+	if app == nil do return
 	// a chrome frame made while a page script holds the thread (shell_frames.odin) runs the loop too: nothing of a page may be
 	// touched from there (a script run in a realm that is running, a tab closed under its own task), so the request waits for the
 	// frame of the interface proper
@@ -291,10 +291,10 @@ remote_run_line :: proc(app: ^App, conn: u64, line: []byte) {
 	app.remote.call_ns  = host.now_ns(&app.loop)
 	req, code, message := remote.parse_request(line)
 	if code != 0 { remote_send(conn, remote.response_error(req.id, code, message)); return }
-	c := Call {conn = conn, id = req.id, method = req.method, params = req.params}
+	c := Call {.conn, id = req.id, method = req.method, params = req.params}
 	if !remote_reads_only(c.method) { app_invalidate(app, .Remote) }
 	rep := remote_dispatch(app, &c)
-	if rep.deferred { return }
+	if rep.deferred do return
 	remote_answer(conn, c.id, rep)
 }
 
@@ -366,7 +366,7 @@ op_finish_silent :: proc(op: ^Remote_Op) {
 // The pending ops are looked at (after a frame, when the timer fires, after a command that made one).
 remote_tick :: proc(app: ^App) {
 	r := &app.remote
-	if !r.active || shell_nested() { return } // (not from a chrome frame under a page's script: the frame of the interface looks again)
+	if !r.active || shell_nested() do return // (not from a chrome frame under a page's script: the frame of the interface looks again)
 	now := host.now_ns(&app.loop)
 	// (an op may finish, and finishing removes it: work from a copy of the list)
 	list := (memory.make_slice(^Remote_Op, r.ops.count, context.temp_allocator) or_else nil)
@@ -381,7 +381,7 @@ remote_tick :: proc(app: ^App) {
 // After each loop turn's frame (main loop): the cost when nothing is asked is this comparison.
 remote_after_frame :: proc(app: ^App) {
 	r := &app.remote
-	if !r.active { return }
+	if !r.active do return
 	r.frame_no += 1
 	if r.queued.count > 0 {
 		q       := r.queued
@@ -410,7 +410,7 @@ remote_arm :: proc(app: ^App) {
 	}
 
 	if r.timer != base.NIL_HANDLE {
-		if r.timer_at <= next { return } // (it fires early enough: the tick arms again)
+		if r.timer_at <= next do return // (it fires early enough: the tick arms again)
 		host.clear_timer(&app.loop, r.timer)
 	}
 	ms        := max(f64(next - now) / 1e6, 0)
@@ -423,7 +423,7 @@ remote_timer :: proc(_: rawptr) {
 	r      := &the_app.remote
 	r.timer = base.NIL_HANDLE
 	app    := the_app
-	if app == nil { return }
+	if app == nil do return
 	host.quiet_note(&app.loop) // looking at an op draws nothing by itself (what it asks for, it asks)
 	remote_tick(app)
 }
@@ -453,7 +453,7 @@ op_polls :: proc(app: ^App, op: ^Remote_Op) -> bool {
 @(private = "file")
 remote_loaded_events :: proc(app: ^App) {
 	r := &app.remote
-	if r.subs.count == 0 { return }
+	if r.subs.count == 0 do return
 
 	for t in tabs_all(app) {
 		now := tab_loaded(app, t)
@@ -476,12 +476,12 @@ REMOTE_ANSWER :: "\x01wren-remote:"
 // still waits for its answer, and only the first answer does.
 remote_take_console :: proc(message: string, tab: u64) -> bool {
 	r := &the_app.remote
-	if !r.active || !strings.has_prefix(message, REMOTE_ANSWER) { return false }
+	if !r.active || !strings.has_prefix(message, REMOTE_ANSWER) do return false
 	payload := message[len(REMOTE_ANSWER):]
 	v, err  := json.parse(payload, {}, context.temp_allocator)
-	if err.kind != .None { return true }
+	if err.kind != .None do return true
 	obj, is_obj := v.(json.Object)
-	if !is_obj { return true }
+	if !is_obj do return true
 	id, _ := remote.param_int(obj, "id")
 	if id == r.sync_id && tab == r.sync_tab && !r.sync_done {
 		r.sync_text, r.sync_done = (strings.clone(payload, context.allocator) or_else ""), true
@@ -536,7 +536,7 @@ eval_source :: proc(id: int, expression: string, await: bool) -> string {
 // (`done`), later for a promise. `ran` false: the page has no script engine (off, or no page).
 eval_start :: proc(t: ^Tab, expression: string, await: bool) -> (id: int, ran: bool) {
 	r := &the_app.remote
-	if t == nil || t.page == nil || t.kind != .Web { return 0, false }
+	if t == nil || t.page == nil || t.kind != .Web do return 0, false
 	r.eval_next += 1
 	id   = r.eval_next
 	src := eval_source(id, expression, await)
@@ -550,7 +550,7 @@ eval_start :: proc(t: ^Tab, expression: string, await: bool) -> (id: int, ran: b
 // The value of `expression` as JSON text, at once (not for promises). `error` says why not.
 eval_sync :: proc(t: ^Tab, expression: string) -> (value: string, type: string, error: string) {
 	r := &the_app.remote
-	if t == nil || t.page == nil { return "", "", "the tab has no page" }
+	if t == nil || t.page == nil do return "", "", "the tab has no page"
 	r.eval_next += 1
 	id := r.eval_next
 	r.sync_id, r.sync_tab, r.sync_done = id, t.id, false
@@ -563,7 +563,7 @@ eval_sync :: proc(t: ^Tab, expression: string) -> (value: string, type: string, 
 	}
 	v, err := json.parse(r.sync_text, {}, context.temp_allocator)
 	obj, _ := v.(json.Object)
-	if err.kind != .None { return "", "", "unreadable answer" }
+	if err.kind != .None do return "", "", "unreadable answer"
 	if ok, _ := remote.param_int(obj, "ok"); ok == 0 {
 		e, _   := remote.param_object(obj, "e")
 		msg, _ := remote.param_string(e, "message")
@@ -585,17 +585,17 @@ page_has_script :: proc(t: ^Tab) -> bool {
 // Has the tab's document finished loading (the document, its modules, its parse; its readyState complete when its scripts
 // started)? Read from the page's own state, not asked of its script: a page whose engine is not there yet (its first
 // parser-blocking script still on its way) is loading, not a page without scripts; and looking makes nothing busy.
-tab_loaded :: proc(app: ^App, t: ^Tab) -> bool {
-	if t == nil { return false }
-	if t.kind != .Web { return true } // about:config, about:history: made at once
-	if t.lazy { return false }
+tab_loaded :: proc(_: ^App, t: ^Tab) -> bool {
+	if t == nil do return false
+	if t.kind != .Web do return true // about:config, about:history: made at once
+	if t.lazy do return false
 	load := t.load
-	if load != nil && load.task != base.NIL_HANDLE { return false }
-	if t.page == nil { return load == nil }
+	if load != nil && load.task != base.NIL_HANDLE do return false
+	if t.page == nil do return load == nil
 	if load != nil {
-		for s in collections.to_slice(&load.slots) { if s.state == .Pending || s.state == .Ready { return false } }
+		for s in collections.to_slice(&load.slots) { if s.state == .Pending || s.state == .Ready do return false }
 
-		if load.bytes > 0 && !t.page.render.adopted { return false } // (still being parsed)
+		if load.bytes > 0 && !t.page.render.adopted do return false // (still being parsed)
 	}
 	if s := t.page.scripts; s != nil && s.phase != .Not_Started && s.phase != .Complete { return false }
 	return true
@@ -603,20 +603,20 @@ tab_loaded :: proc(app: ^App, t: ^Tab) -> bool {
 
 // Network quiet and nothing left to draw: a wait for `idle` ends when this has held for browser.remote.idle_ms.
 tab_idle :: proc(app: ^App, t: ^Tab) -> bool {
-	if !tab_loaded(app, t) { return false }
-	if fetch.in_flight(&app.loader) > 0 { return false }
+	if !tab_loaded(app, t) do return false
+	if fetch.in_flight(&app.loader) > 0 do return false
 	return true
 }
 
 // Idle, and the picture is no longer changing: no frame wanted, the layout is the document's, the images are in.
 tab_stable :: proc(app: ^App, t: ^Tab) -> bool {
-	if !tab_idle(app, t) { return false }
+	if !tab_idle(app, t) do return false
 	wnd := active_window(app)
 	// Errands and continuous page motion (.Animation, .Media) do not represent unsettled layout or pending work;
 	// toolkit chrome animations are still checked by ui_needs_frame below.
 	if wnd.frames_requested > 1 || (wnd.causes - FRAME_ERRAND_CAUSES - FRAME_CONTINUOUS_CAUSES) != {} || ui_needs_frame(app) { return false }
 	if t.page != nil && t.kind == .Web {
-		if t.layout.mutations != t.page.doc.mutations { return false }
+		if t.layout.mutations != t.page.doc.mutations do return false
 		if page_has_script(t) {
 			if v, _, err := eval_sync(t, `Array.prototype.every.call(document.images,function(i){return i.complete})`); err == "" && v != "true" { return false }
 		}
@@ -694,7 +694,7 @@ op_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 // window nobody sees then waits for no one; a page that animates by itself, with nobody asking, goes back to the usual rate.
 remote_driving :: proc(app: ^App, period_ms: f64) -> bool {
 	r := &app.remote
-	if !r.active { return false }
+	if !r.active do return false
 	if f64(host.now_ns(&app.loop) - r.call_ns) < period_ms * NS_PER_MS { return true }
 
 	for op in collections.to_slice(&r.ops) {

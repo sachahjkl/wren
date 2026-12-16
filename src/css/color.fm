@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // CSS Color 4 and 5: every color space of color() and the color functions, color-mix() in any space with hue
 // interpolation methods and missing components, and relative colors (`oklch(from var(--x) l c h / 50%)`). Colors are
@@ -233,8 +232,8 @@ color_to_xyz :: proc(c: Space_Color) -> [3]f64 {
 
 // A color converted to `space`; a hue that becomes powerless is marked missing.
 color_convert :: proc(c: Space_Color, space: Color_Space) -> Space_Color {
-	if c.space == space { return c }
-	out        := Space_Color {space = space, alpha = c.alpha}
+	if c.space == space do return c
+	out        := Space_Color {.space, alpha = c.alpha}
 	out.none[3] = c.none[3]
 	xyz        := color_to_xyz(c)
 	switch space {
@@ -285,11 +284,11 @@ srgb_space_color :: proc(c: Color) -> Space_Color {
 // `current` is set for a bare currentcolor the caller resolves itself.
 parse_space_color :: proc(input: []Value, env: ^Color_Env) -> (sc: Space_Color, current: bool, ok: bool) {
 	vs := trim_values(input)
-	if len(vs) != 1 { return {}, false, false }
+	if len(vs) != 1 do return {}, false, false
 	v := vs[0]
-	if v.kind == .Function { return parse_color_function_sc(v, env) }
+	if v.kind == .Function do return parse_color_function_sc(v, env)
 	cv, good := parse_color(vs, env)
-	if !good { return {}, false, false }
+	if !good do return {}, false, false
 	if cv.kind == .Current_Color {
 		if env != nil && env.has_current { return srgb_space_color(env.current), false, true }
 		return {}, true, true
@@ -309,7 +308,7 @@ replace_channels :: proc(vs: []Value, chans: ^Channels, a: Allocator = context.t
 		out[i] = v
 		switch v.kind {
 		case .Token:
-			if v.tok.kind != .Ident { continue }
+			if v.tok.kind != .Ident do continue
 
 			for name, k in chans.names {
 				if name != "" && base.ascii_equal_fold(v.tok.text, name) {
@@ -332,7 +331,7 @@ parse_color_function_sc :: proc(f: Value, env: ^Color_Env) -> (sc: Space_Color, 
 	switch name {
 	case "light-dark":
 		parts := split_commas(args, context.temp_allocator)
-		if len(parts) != 2 { return {}, false, false }
+		if len(parts) != 2 do return {}, false, false
 		return parse_space_color((env != nil && env.dark) ?parts[1]: parts[0], env)
 	case "color-mix":
 		return parse_color_mix_sc(args, env)
@@ -358,9 +357,9 @@ parse_color_function_sc :: proc(f: Value, env: ^Color_Env) -> (sc: Space_Color, 
 
 		for i < len(rest) && is_ws_value(rest[i]) { i += 1 }
 
-		if i >= len(rest) { return {}, false, false }
+		if i >= len(rest) do return {}, false, false
 		o, cur, good := parse_space_color(rest[i:i + 1], env)
-		if !good || cur { return {}, false, false } // currentcolor without a known value: not computable here
+		if !good || cur do return {}, false, false // currentcolor without a known value: not computable here
 		origin = o
 		rest   = trim_values(rest[i + 1:])
 	}
@@ -396,20 +395,20 @@ parse_color_function_sc :: proc(f: Value, env: ^Color_Env) -> (sc: Space_Color, 
 		}
 		rest = replace_channels(rest, &chans)
 		comps: Components
-		if !read_components(rest, &comps) { return {}, false, false }
+		if !read_components(rest, &comps) do return {}, false, false
 		sc = components_to_space(comps, space, legacy_rgb)
 		if !comps.alpha_given { sc.alpha, sc.none[3] = conv.alpha, conv.none[3] }
 		return sc, false, true
 	}
 	comps: Components
-	if !read_components(rest, &comps) { return {}, false, false }
+	if !read_components(rest, &comps) do return {}, false, false
 	return components_to_space(comps, space, legacy_rgb), false, true
 }
 
 // Channel values as written to the reference ranges of the space (percentages and the rgb() 0..255 scale).
 @(private)
 components_to_space :: proc(c: Components, space: Color_Space, legacy_rgb: bool) -> Space_Color {
-	sc := Space_Color {space = space}
+	sc := Space_Color {.space}
 	pct :: proc(c: Components, i: int, hundred: f64) -> f64 { return c.is_pct[i] ?c.vals[i] / 100 * hundred: c.vals[i] }
 
 	for i in 0..<3 {
@@ -460,19 +459,19 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 		words := collections.array_make(string, 0, context.temp_allocator)
 
 		for v in head[1:] {
-			if is_ws_value(v) { continue }
-			if v.kind != .Token || v.tok.kind != .Ident { return {}, false, false }
+			if is_ws_value(v) do continue
+			if v.kind != .Token || v.tok.kind != .Ident do return {}, false, false
 			collections.append(&words, base.ascii_lower(v.tok.text))
 		}
 
-		if words.count == 0 { return {}, false, false }
+		if words.count == 0 do return {}, false, false
 		s, good := color_space_of_name(words.data[0])
-		if !good { return {}, false, false }
+		if !good do return {}, false, false
 		space = s
 		switch words.count {
 		case 1:
 		case 3:
-			if hue_index(space) < 0 || words.data[2] != "hue" { return {}, false, false }
+			if hue_index(space) < 0 || words.data[2] != "hue" do return {}, false, false
 			switch words.data[1] {
 			case "shorter": hue = .Shorter
 			case "longer": hue = .Longer
@@ -484,7 +483,7 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 		}
 		colors = parts[1:]
 	}
-	if len(colors) != 2 { return {}, false, false }
+	if len(colors) != 2 do return {}, false, false
 	Side :: struct { c: Space_Color, p: f64, has_p: bool }
 	sides: [2]Side
 
@@ -493,7 +492,7 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 
 		for v in trim_values(colors[i]) {
 			if v.kind == .Token && v.tok.kind == .Percentage {
-				if sides[i].has_p || v.tok.num < 0 || v.tok.num > 100 { return {}, false, false }
+				if sides[i].has_p || v.tok.num < 0 || v.tok.num > 100 do return {}, false, false
 				sides[i].p, sides[i].has_p = v.tok.num / 100, true
 			} else if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "calc") {
 				n, good := eval_simple_calc(v)
@@ -505,7 +504,7 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 		}
 
 		c, cur, good := parse_space_color(collections.to_slice(&rest), env)
-		if !good || cur { return {}, false, false }
+		if !good || cur do return {}, false, false
 		sides[i].c = c
 	}
 
@@ -516,9 +515,9 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 	case !sides[1].has_p: p2 = 1 - p1
 	}
 	total := p1 + p2
-	if total <= 0 { return {}, false, false }
+	if total <= 0 do return {}, false, false
 	alpha_mult := min(total, 1)
-	p1, p2      = p1 / total, p2 / total
+	p2         /= total
 	return mix_colors(sides[0].c, sides[1].c, p2, space, hue, alpha_mult), false, true
 }
 
@@ -535,7 +534,7 @@ mix_colors :: proc(a_in, b_in: Space_Color, t: f64, space: Color_Space, hue: Hue
 		if b.none[i] && !a.none[i] { vb^ = va^; b.none[i] = false }
 	}
 
-	out        := Space_Color {space = space}
+	out        := Space_Color {.space}
 	alpha      := a.alpha * (1 - t) + b.alpha * t
 	out.none[3] = a.none[3] && b.none[3]
 	hi         := hue_index(space)

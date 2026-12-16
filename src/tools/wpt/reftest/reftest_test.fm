@@ -8,8 +8,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 // The fuzzy annotations and links as WPT's manifest reads them, WPT's comparison, the PNG writer, and the rasteriser from
 // real markup through style and layout to pixels.
@@ -239,15 +237,15 @@ Page :: struct {
 }
 
 @(private = "file")
-text_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font {
+text_font :: proc(_: rawptr, families: []string, _: u16, _: bool) -> lay.Font {
 	return len(families) > 0 && strings.equal_fold(families[0], "Ahem") ?AHEM_FONT: OTHER_FONT
 }
 
 @(private = "file")
-text_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font_advance(f, size) * f32(strings.rune_count(text)) }
+text_width :: proc(_: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font_advance(f, size) * f32(strings.rune_count(text)) }
 
 @(private = "file")
-text_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics {
+text_metrics :: proc(_: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics {
 	m := lay.Font_Metrics {ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = size * OTHER_ADVANCE_EM}
 	if f == AHEM_FONT { m.line_height = size }
 	return m
@@ -507,7 +505,7 @@ draw_vertical :: proc(src: string) -> Image {
 	defer page_unload(p)
 
 	for &it in collections.to_slice(&p.l.items) {
-		if it.kind != .Text { continue }
+		if it.kind != .Text do continue
 		size  := lay.item_font(&p.l, &it).size
 		count := f32(strings.rune_count(it.text))
 		adv   := font_advance(lay.item_font(&p.l, &it).font, size)
@@ -551,7 +549,7 @@ vertical_text :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-stand_in_host :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, h: int) -> Content {
+stand_in_host :: proc(user: rawptr, _: ^lay.Layout, _: ^lay.Display_Item, _, _: int) -> Content {
 	return Content {kind = .Stand_In, key = (^string)(user)^}
 }
 
@@ -559,12 +557,12 @@ stand_in_host :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, h:
 TWO_PIXELS := [8]u8 {255, 0, 0, 255, 0, 0, 255, 255}
 
 @(private = "file")
-pixels_host :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, h: int) -> Content {
+pixels_host :: proc(_: rawptr, _: ^lay.Layout, _: ^lay.Display_Item, _, _: int) -> Content {
 	return Content {kind = .Pixels, pixels = TWO_PIXELS[:], width = 2, height = 1, stride = 2 * CHANNELS, natural = {2, 1}}
 }
 
 @(private = "file")
-pending_host :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, h: int) -> Content {
+pending_host :: proc(_: rawptr, _: ^lay.Layout, _: ^lay.Display_Item, _, _: int) -> Content {
 	return Content {kind = .Pending}
 }
 
@@ -573,14 +571,14 @@ SVG_FULL_PIXEL := [4]u8 {0, 255, 0, 255}
 
 // A vector picture without natural dimensions fills the area; with a ratio only, it is contained in it.
 @(private = "file")
-vector_filling_host :: proc(user: rawptr, url: string, w, h: int) -> Content {
+vector_filling_host :: proc(_: rawptr, _: string, w, _: int) -> Content {
 	c := Content {kind = .Pixels, natural = {1, 1}, vector = true}
 	if w > 0 { c.pixels, c.width, c.height, c.stride = SVG_FULL_PIXEL[:], 1, 1, CHANNELS }
 	return c
 }
 
 @(private = "file")
-vector_ratio_host :: proc(user: rawptr, url: string, w, h: int) -> Content {
+vector_ratio_host :: proc(_: rawptr, _: string, w, _: int) -> Content {
 	c := Content {kind = .Pixels, natural = {2, 1}, vector = true, ratio_only = true}
 	if w > 0 { c.pixels, c.width, c.height, c.stride = SVG_FULL_PIXEL[:], 1, 1, CHANNELS }
 	return c

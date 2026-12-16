@@ -15,7 +15,7 @@ time :: #import "std:temporal"
 engine_store :: proc(h: ^Harness, name: string = "d") -> ^Store {
 	o  := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	db := find_db(&o.data, name)
-	if db == nil { return nil }
+	if db == nil do return nil
 	return find_store(db, test_store)
 }
 
@@ -26,7 +26,7 @@ fill :: proc(h: ^Harness, c: ^Client, conn: u64, store: u32, from, n: int, size:
 
 	for i in from..<from + n {
 		key := str_key(fmt.temp("k{:06}", i))
-		v   := (memory.make_slice(byte, int(size), context.temp_allocator) or_else nil)
+		v   := (memory.make_slice(byte, size, context.temp_allocator) or_else nil)
 
 		for j in 0..<size { v[j] = byte('a' + (i + j) % 26) }
 
@@ -229,7 +229,7 @@ working_set :: proc() -> i64 {
 // it takes a minute and a gigabyte of disk, so it is not part of the normal run.
 @(test)
 a_big_database_opens_fast_and_stays_bounded :: proc(t: ^testing.T) {
-	if os.get_env("WREN_IDB_BIG", context.temp_allocator) == "" { return }
+	if os.get_env("WREN_IDB_BIG", context.temp_allocator) == "" do return
 	n := 1_000_000
 	if v := os.get_env("WREN_IDB_BIG_RECORDS", context.temp_allocator); v != "" {
 		x := 0

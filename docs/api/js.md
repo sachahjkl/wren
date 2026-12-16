@@ -44,7 +44,7 @@ void Engine_console(ConsoleLevel level, usvstring text)
 
 console.log / info / warn / error / debug..., the arguments already formatted.
 
-Host: `Engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string)`
+Host: `api_host_engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string)`
 
 ### `Engine_reportException`
 
@@ -55,7 +55,7 @@ void Engine_reportException(usvstring message, usvstring stack, usvstring source
 An exception nothing caught (after the error event, when no handler cancelled it): message, stack, and where it
 was thrown (source URL, 1-based line and column; 0 when unknown).
 
-Host: `Engine_reportException :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32)`
+Host: `api_host_engine_report_exception :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32)`
 
 ### `Engine_storeBytecode`
 
@@ -66,7 +66,7 @@ void Engine_storeBytecode(bytes code)
 The bytecode of the script being run (asked for with a flag of wj_eval_script): the browser keeps it in its
 bytecode cache under the key it computed for that script.
 
-Host: `Engine_storeBytecode :: proc(c: ^Call, code: []u8)`
+Host: `api_host_engine_store_bytecode :: proc(c: ^Call, code: []u8)`
 
 ### `Engine_timezoneOffset`
 
@@ -76,7 +76,7 @@ i32 Engine_timezoneOffset(f64 time_ms)
 
 Minutes to add to local time to get UTC at `time_ms` (ms since the Unix epoch), as Date.prototype.getTimezoneOffset.
 
-Host: `Engine_timezoneOffset :: proc(c: ^Call, time_ms: f64) -> i32`
+Host: `api_host_engine_timezone_offset :: proc(c: ^Call, time_ms: f64) -> i32`
 
 ### `Engine_timeZone`
 
@@ -86,7 +86,7 @@ string Engine_timeZone()
 
 The IANA name of the local time zone ("Europe/Paris"; "UTC" when unknown), for Intl.
 
-Host: `Engine_timeZone :: proc(c: ^Call) -> string`
+Host: `api_host_engine_time_zone :: proc(c: ^Call) -> string`
 
 ### `Engine_locale`
 
@@ -96,7 +96,7 @@ string Engine_locale()
 
 The language of the user interface ("en-US"), for Intl.
 
-Host: `Engine_locale :: proc(c: ^Call) -> string`
+Host: `api_host_engine_locale :: proc(c: ^Call) -> string`
 
 ### `Engine_jitCompile`
 
@@ -110,7 +110,7 @@ it next to the engine (same store, same memory) and puts "f" in the engine's fun
 table index, 0 when it refused (javascript.jit.* limits, invalid module, not the realm's engine), or minus a
 ticket when it compiles it in the background: Engine_jitPoll then tells when it is ready.
 
-Host: `Engine_jitCompile :: proc(c: ^Call, module: []u8) -> i32`
+Host: `api_host_engine_jit_compile :: proc(c: ^Call, module: []u8) -> i32`
 
 ### `Engine_jitPoll`
 
@@ -121,7 +121,7 @@ i32 Engine_jitPoll(i32 ticket)
 The table index of the function of an Engine_jitCompile ticket once compiled and attached; -1 while it still
 compiles; 0 when it failed (the ticket is then forgotten).
 
-Host: `Engine_jitPoll :: proc(c: ^Call, ticket: i32) -> i32`
+Host: `api_host_engine_jit_poll :: proc(c: ^Call, ticket: i32) -> i32`
 
 ### `Engine_stackMove`
 
@@ -132,7 +132,7 @@ u32 Engine_stackMove(u32 sp)
 The engine's stack in linear memory (ext/trame/src/js/stack.odin): moves its stack pointer to `sp`, a block of the
 engine's heap past the end of the stack it was linked with, and returns where it was. 0 from any other module.
 
-Host: `Engine_stackMove :: proc(c: ^Call, sp: u32) -> u32`
+Host: `api_host_engine_stack_move :: proc(c: ^Call, sp: u32) -> u32`
 
 ### `Engine_nativeStackLow`
 
@@ -142,7 +142,7 @@ bool Engine_nativeStackLow()
 
 Is the machine's stack, which the engine's compiled code and the browser share, near its end? Asked before going deeper.
 
-Host: `Engine_nativeStackLow :: proc(c: ^Call) -> bool`
+Host: `api_host_engine_native_stack_low :: proc(c: ^Call) -> bool`
 
 ### `Engine_span`
 
@@ -152,7 +152,7 @@ void Engine_span(i32 kind, bool begin)
 
 WREN_SPANS (base/spans.odin): the engine enters (`begin`) or leaves a stage of its own work: a Span_Kind.
 
-Host: `Engine_span :: proc(c: ^Call, kind: i32, begin: bool)`
+Host: `api_host_engine_span :: proc(c: ^Call, kind: i32, begin: bool)`
 
 ### `Node_wrap`
 
@@ -164,7 +164,7 @@ A JavaScript object (its wrapper) now refers to `node`: pins it (it stays alive 
 and returns the wrapper's interface, an index into the engine's interface table (gen/bindings.c) chosen from the
 node's type, namespace and local name (HTMLDivElement, SVGSVGElement, Text...). One call per new wrapper.
 
-Host: `Node_wrap :: proc(c: ^Call, node: Api_Node) -> u32`
+Host: `api_host_node_wrap :: proc(c: ^Call, node: Api_Node) -> u32`
 
 ### `Document_createElementWrapped`
 
@@ -179,7 +179,7 @@ drops the extra pin.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createElementWrapped :: proc(c: ^Call, local_name: string) -> (Api_WrappedNode, Api_Error)`
+Host: `api_host_document_create_element_wrapped :: proc(c: ^Call, local_name: string) -> (Api_WrappedNode, Api_Error)`
 
 ### `Document_createTextWrapped`
 
@@ -191,7 +191,7 @@ document.createTextNode(data) in the realm's own document, then Node_wrap's pin 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Document_createTextWrapped :: proc(c: ^Call, text: string) -> (Api_WrappedNode, Api_Error)`
+Host: `api_host_document_create_text_wrapped :: proc(c: ^Call, text: string) -> (Api_WrappedNode, Api_Error)`
 
 ### `Node_unpin`
 
@@ -202,7 +202,7 @@ void Node_unpin(u64 node)
 That object is gone (called while the engine collects garbage: a handle that died meanwhile is ignored). A
 detached tree no longer pinned anywhere is freed.
 
-Host: `Node_unpin :: proc(c: ^Call, node: u64)`
+Host: `api_host_node_unpin :: proc(c: ^Call, node: u64)`
 
 ### `Node_treeRoots`
 
@@ -214,5 +214,5 @@ For each node, the root of its tree as a u64 in `roots` (8 bytes per node): 1 fo
 tree, else the handle of its topmost ancestor (itself when it has none), 0 for a dead handle. The engine keeps the
 wrappers of one tree alive together.
 
-Host: `Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8)`
+Host: `api_host_node_tree_roots :: proc(c: ^Call, nodes: []u64, roots: []u8)`
 

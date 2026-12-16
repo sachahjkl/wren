@@ -137,7 +137,7 @@ test_smoke_lazy :: proc(t: ^testing.T) {
 test_smoke_class_sets :: proc(t: ^testing.T) {
 	matches :: proc(src, input: string) -> bool {
 		re, err := compile(src, {.Unicode_Sets}, context.allocator)
-		if err.message != "" { return false }
+		if err.message != "" do return false
 		defer destroy(&re)
 		caps: Captures
 		defer captures_destroy(&caps)

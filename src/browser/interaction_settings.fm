@@ -65,7 +65,7 @@ INTERACTION_PREFS := [18]config.Def {
 		description = "view-source: pages color tags, attributes and comments."},
 }
 
-register_interaction_prefs :: proc(p: ^config.Prefs) { config.register(p, INTERACTION_PREFS[:]) }
+register_interaction_prefs :: proc(p: ^config.Prefs) { config.register(p, INTERACTION_PREFS) }
 
 interaction_settings_from_prefs :: proc(p: ^config.Prefs) -> Interaction_Settings {
 	s := Interaction_Settings {
@@ -120,8 +120,8 @@ interaction_settings_destroy :: proc(s: ^Interaction_Settings) {
 @(private = "file")
 parse_percent :: proc(s: string) -> f32 {
 	v: f32
-	frac: f32 = 0
-	seen     := false
+	frac: f32
+	seen := false
 
 	for c in transmute([]u8) s {
 		switch {

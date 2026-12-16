@@ -53,7 +53,7 @@ WEBAUDIO_PREFS := [7]config.Def {
 		description = "Longest part of a ConvolverNode's impulse response that is used; the rest of a longer one is cut. The memory and the work of the convolver grow with it."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, WEBAUDIO_PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, WEBAUDIO_PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

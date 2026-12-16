@@ -18,7 +18,6 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:dom"
-#import "std:os"
 
 IMAGE_ZOOM_STEP :: f32(1.25) // one notch of the wheel, one + or - press
 IMAGE_ZOOM_MIN :: f32(0.05)
@@ -109,7 +108,7 @@ image_document_pressed :: proc(p: ^Page) -> bool { return p.image_document.drag 
 
 image_document_move :: proc(p: ^Page, at: [2]f32) {
 	d := &p.image_document
-	if d.drag == .Idle { return }
+	if d.drag == .Idle do return
 	moved := at - d.press_at
 	if d.drag == .Pressed && max(abs(moved.x), abs(moved.y)) < IMAGE_CLICK_SLOP_PX { return }
 	d.drag   = .Dragging
@@ -132,7 +131,7 @@ image_document_release :: proc(p: ^Page, at: [2]f32, double_click_ms: f64) {
 	}
 	d.last_click, d.last_click_at = now, at
 	nat, ok := natural_of(p)
-	if !ok { return }
+	if !ok do return
 	if !d.fit {
 		image_document_fit(p)
 	} else if fit_zoom(d, nat) < 1 {
@@ -146,9 +145,9 @@ image_document_release :: proc(p: ^Page, at: [2]f32, double_click_ms: f64) {
 @(private = "file")
 natural_of :: proc(p: ^Page) -> ([2]f32, bool) {
 	d := &p.image_document
-	if d.img == base.NIL_HANDLE || dom.get(p.doc, d.img) == nil { return {}, false }
+	if d.img == base.NIL_HANDLE || dom.get(p.doc, d.img) == nil do return {}, false
 	v := image_view(p, d.img)
-	if v.state != .Ready || v.natural.x <= 0 || v.natural.y <= 0 { return {}, false }
+	if v.state != .Ready || v.natural.x <= 0 || v.natural.y <= 0 do return {}, false
 	return v.natural, true
 }
 
@@ -166,7 +165,7 @@ fit_zoom :: proc(d: ^Image_Document, nat: [2]f32) -> f32 {
 current_zoom :: proc(p: ^Page) -> f32 {
 	d       := &p.image_document
 	nat, ok := natural_of(p)
-	if !ok { return 1 }
+	if !ok do return 1
 	return d.fit ?fit_zoom(d, nat): d.zoom
 }
 
@@ -197,7 +196,7 @@ clamp_offset :: proc(d: ^Image_Document, shown: [2]f32) {
 apply :: proc(p: ^Page) {
 	d       := &p.image_document
 	nat, ok := natural_of(p)
-	if !ok || d.view.x <= 0 || d.view.y <= 0 { return }
+	if !ok || d.view.x <= 0 || d.view.y <= 0 do return
 	z     := d.fit ?fit_zoom(d, nat): d.zoom
 	shown := turned(d, nat) * z
 	clamp_offset(d, shown)

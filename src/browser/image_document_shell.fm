@@ -15,7 +15,6 @@
 #import "trame:ui"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 
 // Called by main.odin's frame with the events of the frame, before the page's routing; returns the others.
 image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
@@ -35,18 +34,18 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 		#partial switch ev.kind {
 		case .Scroll:
 			take = over
-			if !take { break }
+			if !take do break
 			if .Ctrl in ev.mods { page.image_document_zoom(p, ev.delta.y, at) } else { page.image_document_pan(p, -wheel_axes(ev) * wheel_step(app, view)) }
 		case .Mouse_Press:
 			take = over && ev.button == .Left
-			if !take { break }
+			if !take do break
 			keyboard_take(app) // (the page's keyboard, as a press on a page gives it)
 			page.image_document_press(p, at)
 		case .Mouse_Move:
 			page.image_document_move(p, at)
 		case .Mouse_Release:
 			take = ev.button == .Left && page.image_document_pressed(p)
-			if !take { break }
+			if !take do break
 			double := app.page_settings.forms.double_click_ms > 0 ?f64(app.page_settings.forms.double_click_ms): system_double_click_ms()
 			page.image_document_release(p, at, double)
 		case .Key_Press:
@@ -61,7 +60,7 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 // The viewer's keys (no Ctrl or Alt: those are the browser's).
 @(private = "file")
 image_document_key :: proc(app: ^App, p: ^page.Page, ev: platform.Event) -> bool {
-	if .Ctrl in ev.mods || .Alt in ev.mods { return false }
+	if .Ctrl in ev.mods || .Alt in ev.mods do return false
 	line := app.cfg.key_line_px
 	#partial switch ev.key {
 	case .Equal, .Num_Add: page.image_document_zoom_step(p, 1)

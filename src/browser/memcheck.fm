@@ -136,9 +136,9 @@ driver: Driver
 driver_start :: proc() {
 	driver.started = true
 	path := os.get_env("WREN_MEMCHECK_SCRIPT", context.temp_allocator)
-	if path == "" { return }
+	if path == "" do return
 	data, err := os.read_entire_file(path, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	driver.text    = data
 	driver.load_ms = MEMCHECK_LOAD_MS
 	if v := os.get_env("WREN_MEMCHECK_LOAD_MS", context.temp_allocator); v != "" {
@@ -168,7 +168,7 @@ driver_parse :: proc(lines: []string, i: ^int, times: int) {
 		for i^ < len(lines) {
 			line := strings.trim_space(lines[i^])
 			i^   += 1
-			if line == "" || line[0] == '#' { continue }
+			if line == "" || line[0] == '#' do continue
 			word, _, rest := strings.partition(line, " ")
 			rest = strings.trim_space(rest)
 			switch word {
@@ -182,17 +182,17 @@ driver_parse :: proc(lines: []string, i: ^int, times: int) {
 			case "command": collections.append(&driver.steps, Step {kind = .Command, arg = rest})
 			case "palette": collections.append(&driver.steps, Step {kind = .Palette, arg = rest})
 			case "load": collections.append(&driver.steps, Step {kind = .Load})
-			case "wait": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Wait, n = n})
-			case "frames": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Frames, n = n})
+			case "wait": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Wait, .n})
+			case "frames": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Frames, .n})
 			case "stats": collections.append(&driver.steps, Step {kind = .Stats, arg = rest})
 			case "snapshot": collections.append(&driver.steps, Step {kind = .Snapshot, arg = rest})
 			case "vmmap": collections.append(&driver.steps, Step {kind = .Vmmap, arg = rest})
 			case "trim": collections.append(&driver.steps, Step {kind = .Trim})
-			case "idle": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Idle, n = n})
+			case "idle": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Idle, .n})
 			case "quit": collections.append(&driver.steps, Step {kind = .Quit})
 			}
 			if word == "end" {
-				if rep == max(times, 1) - 1 { return }
+				if rep == max(times, 1) - 1 do return
 				break
 			}
 		}
@@ -202,7 +202,7 @@ driver_parse :: proc(lines: []string, i: ^int, times: int) {
 @(private = "file")
 driver_step :: proc(app: ^App) {
 	if !driver.started { driver_start() }
-	if !driver.active { return }
+	if !driver.active do return
 	if !driver.idling { request_frames(app, 1) } // the loop keeps turning while the script runs
 
 	for driver.next < driver.steps.count {
@@ -210,11 +210,11 @@ driver_step :: proc(app: ^App) {
 		t := current_tab(app)
 		if driver.waiting {
 			switch s.kind {
-			case .Wait: if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
+			case .Wait: if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 do return
 			case .Idle:
-				if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
+				if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 do return
 				driver.idling = false
-			case .Frames: driver.frames -= 1; if driver.frames > 0 { return }
+			case .Frames: driver.frames -= 1; if driver.frames > 0 do return
 			case .Load: if tab_busy(t) && time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
 			case .Open, .Go, .Command, .Palette, .Stats, .Snapshot, .Vmmap, .Trim, .Quit:
 			}
@@ -266,7 +266,7 @@ driver_step :: proc(app: ^App) {
 
 @(private = "file")
 driver_stats :: proc(app: ^App, label: string) {
-	if !driver.has_stats { return }
+	if !driver.has_stats do return
 	m   := base.mem_stats()
 	c   := process_counters()
 	sp  := memory_split()

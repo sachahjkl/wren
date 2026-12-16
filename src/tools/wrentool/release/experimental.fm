@@ -26,7 +26,7 @@ LINK_URL :: "https://buzzheavier.com"
 UPLOAD_LIMIT_SECONDS :: "1800"
 LINK_LIMIT_SECONDS :: "60"
 TITLE_MAX :: 150
-CARD_SIZE :: [2]int {1000, 1100}
+CARD_SIZE :: [1000, 1100]
 // (about:wren's licence line: the card itself is the settings' Licence page, a view of the toolkit with no document)
 CARD_SCRIPT :: `(document.body.textContent.indexOf("Registered to") >= 0 ? "registered" : "unregistered") + "|" + document.title`
 KNOWN_LIMITS :: `- The exe is not signed: Windows SmartScreen or an antivirus may warn on the first start ("More info", then "Run anyway"). Its SHA-256 is below.
@@ -41,7 +41,7 @@ SECTION_NAMES := []string {"Added", "Changed", "Deprecated", "Removed", "Fixed",
 @(private)
 licence_card :: proc(exe, profile: string, prefs: []string) -> (text: string, ok: bool) {
 	w: bench.Wren
-	if !bench.start(&w, { exe = exe, profile = profile, size = CARD_SIZE, prefs = prefs, url = "about:wren" }) { return "", false }
+	if !bench.start(&w, { .exe, .profile, size = CARD_SIZE, .prefs, url = "about:wren" }) { return "", false }
 	defer bench.stop(&w)
 	if api.wait_selector(&w.session, "body") != .None || api.wait_stable(&w.session) != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return "", false }
 	said, e := api.eval(&w.session, CARD_SCRIPT)
@@ -67,7 +67,7 @@ entry_title :: proc(e: string) -> string {
 
 run_experimental :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Label= -NoBuild -NoUpload -NoVerify -NoEmbed -Notes= -Vault=")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	label := tooling.flag(f, "-Label", fmt.temp("experimental-{}", today()))
 
 	for c in transmute([]u8) label {
@@ -76,7 +76,7 @@ run_experimental :: proc(args: []string) -> int {
 
 	embed   := !tooling.flag_has(f, "-NoEmbed")
 	version := source_version()
-	if version == "" { return fail("APP_VERSION not found") }
+	if version == "" do return fail("APP_VERSION not found")
 	name  := fmt.temp("wren-{}-{}-windows-x64", version, label)
 	stage := fmt.temp("{}/{}", EXPERIMENTAL_DIR, name)
 	commit_text, _ := tooling.capture({"git", "rev-parse", "--short", "HEAD"}, allocator = context.temp_allocator)
@@ -108,7 +108,7 @@ run_experimental :: proc(args: []string) -> int {
 		os.set_env("WREN_VERSION_LABEL", label)
 		code := run_package({})
 		os.unset_env("WREN_VERSION_LABEL")
-		if code != 0 { return code }
+		if code != 0 do return code
 	}
 	exe := fmt.temp("{}/{}.exe", DIST, name)
 	if !os.exists(exe) { return fail(exe, "is not there (a build with another label? run without -NoBuild)") }
@@ -128,11 +128,11 @@ run_experimental :: proc(args: []string) -> int {
 	_       = os.write_entire_file(fmt.temp("{}/demo-licence/key.txt", stage), transmute([]u8)(fmt.temp("{}\r\n", key)))
 
 	if !tooling.flag_has(f, "-NoVerify") {
-		if !verify_experimental(staged, lic_file, version, label, embed) { return 1 }
+		if !verify_experimental(staged, lic_file, version, label, embed) do return 1
 	}
 
 	notes := experimental_notes(f, version, label, name, commit, dirty, sha, embed)
-	if notes == "" { return 1 }
+	if notes == "" do return 1
 	_ = os.write_entire_file(fmt.temp("{}/README.txt", stage), transmute([]u8)(notes))
 	_ = os.write_entire_file(fmt.temp("{}/SHA256.txt", stage), transmute([]u8)(fmt.temp("{}  {}.exe\r\n", sha, name)))
 
@@ -145,7 +145,7 @@ run_experimental :: proc(args: []string) -> int {
 	if !tooling.flag_has(f, "-NoUpload") {
 		_ = os.write_standard_output("uploading to buzzheavier\n")
 		resp, code := tooling.capture({"curl", "-sS", "--fail", "--max-time", UPLOAD_LIMIT_SECONDS, "-T", zip, fmt.temp("{}/{}.zip", UPLOAD_URL, name)}, allocator = context.temp_allocator, limit = 0) // (curl's --max-time bounds it)
-		if code != 0 { return fail("the upload failed:", resp) }
+		if code != 0 do return fail("the upload failed:", resp)
 		id := upload_id(resp)
 		if id == "" { return fail("the upload answered something with no file id:", resp) }
 		link     = fmt.temp("{}/{}", LINK_URL, id)
@@ -170,7 +170,7 @@ run_experimental :: proc(args: []string) -> int {
 @(private)
 upload_id :: proc(resp: string) -> string {
 	v, err := json.parse(resp, allocator = context.temp_allocator)
-	if err.kind != .None { return "" }
+	if err.kind != .None do return ""
 	o, _ := v.(json.Object)
 	if d, has := (json.object_get(&o, "data") or_else nil).(json.Object); has { if id, is_text := (json.object_get(&d, "id") or_else nil).(json.String); is_text { return id } }
 	id, _ := (json.object_get(&o, "id") or_else nil).(json.String)
@@ -216,7 +216,7 @@ experimental_notes :: proc(f: tooling.Flags, version, label, name, commit: strin
 	for raw in (strings.split_lines(changes, context.temp_allocator) or_else nil) {
 		line := strings.trim_right(raw, "\r")
 		if strings.has_prefix(line, "### ") { section = strings.trim_space(line[len("### "):]); continue }
-		if section == "" || !strings.has_prefix(line, "- ") { continue }
+		if section == "" || !strings.has_prefix(line, "- ") do continue
 		list := (collections.get(&titles, section) or_else {})
 		collections.append(&list, entry_title(line[len("- "):]))
 		collections.set(&titles, section, list)
@@ -248,7 +248,7 @@ experimental_notes :: proc(f: tooling.Flags, version, label, name, commit: strin
 
 	for s in SECTION_NAMES {
 		list, has := collections.get(&titles, s)
-		if !has || list.count == 0 { continue }
+		if !has || list.count == 0 do continue
 		heading(&b, fmt.temp("{} since the last release ({})", s, list.count), "-")
 
 		for t in collections.to_slice(&list) { fmt.write(&b, "- {}\n", t) }

@@ -48,7 +48,7 @@ Form :: struct {
 }
 
 @(private = "file")
-keep_submission :: proc(user: rawptr, pg: ^page.Page, s: ^forms.Submission) { collections.append(&(^Form)(user).submissions, s) }
+keep_submission :: proc(user: rawptr, _: ^page.Page, s: ^forms.Submission) { collections.append(&(^Form)(user).submissions, s) }
 
 // The page, its form focused, the guest running (two checks). When it cannot go on, nothing is left of it.
 @(private = "file")
@@ -110,7 +110,7 @@ choose_file :: proc(fm: ^Form) -> int {
 }
 
 @(private = "file")
-on_echo :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+on_echo :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	e := (^Echo)(user)
 	_ctx_0 := context; _ctx_0.allocator = base.process_context().temp_allocator; context = _ctx_0
 	#partial switch ev.kind {
@@ -128,7 +128,7 @@ perform :: proc(fm: ^Form, s: ^forms.Submission) -> string {
 	if s.method == .Post {
 		ok, msg := forms.encode_submission(s, world.settings.forms)
 		testing.expectf(fm.t, ok, "encode failed: {}", msg)
-		if !ok { return "" }
+		if !ok do return ""
 		collections.append(&headers, fetch.Header_Pair {"Content-Type", s.content_type})
 	}
 	fetch.start(&world.loader, {
@@ -177,7 +177,7 @@ forms_autofocus_and_initial_values :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	check(fm.pr, fm.autofocused && fm.f.focus == el(&fm, "name"), "autofocus focuses #name")
 	check(fm.pr, fm.pr.p.style_state.focus == el(&fm, "name"), "the focus reaches the style state (:focus)")
 	call(&fm, "read_initial")
@@ -199,7 +199,7 @@ forms_user_input :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	type_ad(&fm)
 	check(fm.pr, forms.value(fm.f, el(&fm, "name")) == "Ad", "typed text lands in the focused field")
 	check(fm.pr, strings.contains(status_attr(&fm, "data-events"), "input@name input@name"), "the guest saw input events")
@@ -215,7 +215,7 @@ forms_validation :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	type_ad(&fm)
 	forms.focus_next(fm.f, 1)
 	call(&fm, "validate")
@@ -241,7 +241,7 @@ forms_form_data_with_fetch :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	fix(&fm)
 	size := choose_file(&fm)
 
@@ -277,7 +277,7 @@ forms_submission :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	fix(&fm)
 	size := choose_file(&fm)
 	r, _ := wasm.call_i32(fm.pr.p.instances.data[0], "request_submit")
@@ -308,7 +308,7 @@ forms_invalid_form_implicit_submission_reset :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	fm: Form
-	if !open(t, &fm) { return }
+	if !open(t, &fm) do return
 	fix(&fm)
 	choose_file(&fm)
 	forms.focus(fm.f, el(&fm, "email"))

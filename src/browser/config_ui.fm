@@ -40,7 +40,6 @@ config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Row_State :: struct {
 	tokens:      ui.Token_Field,
@@ -117,7 +116,7 @@ config_view_destroy :: proc(v: ^Config_View) {
 	ui.line_edit_destroy(&v.search)
 
 	for entry in v.rows.entries {
-		if entry.state != .Occupied { continue }
+		if entry.state != .Occupied do continue
 		r := entry.value
 		ui.line_edit_destroy(&r.field)
 		ui.token_field_destroy(&r.tokens)
@@ -171,7 +170,7 @@ source_label :: proc(e: ^config.Entry) -> string {
 // The value as the details write it: a string's empty value reads "(empty)", a number carries its unit ("4 MiB").
 @(private = "file")
 shown_value :: proc(d: config.Def, v: config.Value) -> string {
-	if d.kind == .String && v.s == "" { return i18n.tr("(empty)") }
+	if d.kind == .String && v.s == "" do return i18n.tr("(empty)")
 	return config.shown_text(d, v)
 }
 
@@ -183,7 +182,7 @@ range_text :: proc(d: config.Def) -> string {
 
 // The facts of the details: "Default 30000 ms  ·  0 ms to 3600000 ms  ·  a time: 300 ms, 1.5 s, 2 min, 1 d".
 @(private)
-facts_line :: proc(prefs: ^config.Prefs, r: config.Ref, e: ^config.Entry) -> string {
+facts_line :: proc(_: ^config.Prefs, _: config.Ref, e: ^config.Entry) -> string {
 	d     := e.def
 	parts := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
@@ -224,7 +223,7 @@ desktop_search_def :: proc() -> config.Def {
 @(private)
 config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_desktop: bool) {
 	key := [6]u64 {prefs.version, u64(prefs.entries.count), v.serial, u64(v.modified_only), cfg_hash(CFG_HASH_SEED, v.category), u64(with_desktop)}
-	if v.model_valid && key == v.model_key && query == v.model_query { return }
+	if v.model_valid && key == v.model_key && query == v.model_query do return
 	v.model_valid, v.model_key = true, key
 	memory.free(v.model_query, context.allocator)
 	v.model_query = (strings.clone(query, context.allocator) or_else "")
@@ -268,25 +267,25 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			def, changed = e.def, e.source != .Default
 			c.total     += 1
 			if changed { c.modified += 1; v.modified += 1 }
-			if v.modified_only && !changed { continue }
+			if v.modified_only && !changed do continue
 		} else {
 			def = it.index == -1 ?desktop_search_def(): engines_search_def()
-			if v.modified_only { continue }
+			if v.modified_only do continue
 		}
-		if !config.matches(prefs, def, query) { continue }
+		if !config.matches(prefs, def, query) do continue
 		if it.index >= 0 { c.shown += 1; v.shown += 1 }
-		if v.category != "" && it.cat != v.category { continue }
+		if v.category != "" && it.cat != v.category do continue
 		if v.category == "" && (header < 0 || it.cat != group) {
 			group  = it.cat
 			folded = !filtering && (collections.get(&v.collapsed, group) or_else {})
 			header = v.model.count
-			collections.append(&v.model, Config_Row {kind = .Header, name = group, group = group})
+			collections.append(&v.model, Config_Row {kind = .Header, name = group, .group})
 			collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
 			collections.append(&v.labels, config_category_title(group, context.allocator))
 			collections.append(&v.selectable, true)
 		}
 		if header >= 0 && it.index >= 0 { v.model.data[header].count += 1 }
-		if folded { continue }
+		if folded do continue
 		if it.index == -2 {
 			v.engines_row = v.model.count
 			collections.append(&v.model, Config_Row {kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
@@ -324,8 +323,8 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 config_category :: proc(name: string) -> string {
 	// (the name's segments; config.path_of gives the groups' paths, "browser" then "browser.tabs", not the segments)
 	parts := (strings.split(name, ".", context.temp_allocator) or_else nil)
-	if len(parts) >= 3 && parts[0] == "browser" { return parts[1] }
-	if len(parts) >= 2 { return parts[0] }
+	if len(parts) >= 3 && parts[0] == "browser" do return parts[1]
+	if len(parts) >= 2 do return parts[0]
 	return name
 }
 
@@ -350,7 +349,7 @@ config_title :: proc(def: config.Def, category: string, allocator: Allocator = c
 // Shows another category ("" = all): the list starts again from the top.
 @(private)
 config_set_category :: proc(v: ^Config_View, category: string) {
-	if category == v.category { return }
+	if category == v.category do return
 	memory.free(v.category, context.allocator)
 	v.category = (strings.clone(category, context.allocator) or_else "")
 	ui.list_select(&v.list.list, -1)
@@ -373,8 +372,8 @@ config_page :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	if v.engines_row >= 0 { v.ids.data[v.engines_row] = engines_row_id(app, &v.engines) }
 
 	// the layout follows the page's width (last frame's: the same unless the window was resized)
-	em         := ui.font_size()
-	page_w: f32 = 0
+	em := ui.font_size()
+	page_w: f32
 	if b := ui.prev_box("###config_page"); b != nil { page_w = b.size.x }
 	v.narrow   = page_w > 0 && page_w < em * SIDEBAR_FROM_EM
 	list_w    := page_w - (v.narrow ?0: em * SIDEBAR_EM)
@@ -587,7 +586,7 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 
 @(private)
 toggle_group :: proc(v: ^Config_View, group: string, fold: bool) {
-	if fold == (collections.get(&v.collapsed, group) or_else {}) { return }
+	if fold == (collections.get(&v.collapsed, group) or_else {}) do return
 	if fold {
 		collections.set(&v.collapsed, (strings.clone(group, context.allocator) or_else ""), true)
 	} else if k, _, ok := collections.remove_kv(&v.collapsed, group); ok {
@@ -599,7 +598,7 @@ toggle_group :: proc(v: ^Config_View, group: string, fold: bool) {
 @(private)
 toggle_details :: proc(v: ^Config_View, name: string, open: bool) {
 	st := row_for(v, name)
-	if st.expanded == open { return }
+	if st.expanded == open do return
 	st.expanded = open
 	v.serial   += 1
 }
@@ -639,7 +638,7 @@ config_list_keys :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 		}
 	}
 	sel := v.list.sel
-	if sel < 0 || sel >= v.model.count { return }
+	if sel < 0 || sel >= v.model.count do return
 	row := v.model.data[sel]
 	switch row.kind {
 	case .Header:
@@ -718,18 +717,18 @@ editing_clear :: proc(v: ^Config_View) {
 
 // Commits any active about:config text or number edit (blur, scroll-out, filter/category change, tab leave, quit).
 config_commit_active :: proc(v: ^Config_View, prefs: ^config.Prefs) {
-	if v.editing == "" { return }
+	if v.editing == "" do return
 	name     := v.editing
 	v.editing = ""
 	v.editing_seen = false
 	defer memory.free(name, context.allocator)
 	st, ok := collections.get(&v.rows, name)
-	if !ok { return }
+	if !ok do return
 	st.focused = false
 	r         := config.ref_of(prefs, name)
-	if r == config.NO_REF { return }
+	if r == config.NO_REF do return
 	e := config.entry(prefs, r)
-	if e.source == .Policy || e.source == .Command_Line { return }
+	if e.source == .Policy || e.source == .Command_Line do return
 	text := ui.line_edit_string(&st.field)
 	if text != config.value_string(prefs, r) {
 		config_apply(v, prefs, st, name, text)
@@ -943,13 +942,13 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 			overflow_label = i18n.tr("Enter up to 128 values and 8192 bytes at a time"),
 			validate       = name == "browser.status_bar.items" ?validate_status_item: validate_status_metric,
 		})
-	if locked { return }
+	if locked do return
 	if active && ui.focus_key() == 0 && !f.composing {
 		ui.token_field_destroy(f)
 		v.focus_list = true
 	}
 	if had_error != (f.overflow || f.error_text.count > 0) { v.serial += 1 }
-	if result.remove == 0 && len(result.candidates) == 0 { return }
+	if result.remove == 0 && len(result.candidates) == 0 do return
 	parts := collections.array_make(string, len(items) + len(result.candidates), context.temp_allocator)
 
 	for item in items {
@@ -960,9 +959,9 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 		if candidate.reason == "" { collections.append(&parts, candidate.text) }
 	}
 
-	if result.remove == 0 && parts.count == len(items) { return }
+	if result.remove == 0 && parts.count == len(items) do return
 	value, err := strings.join(collections.to_slice(&parts), ",", context.temp_allocator)
-	if err != nil { return }
+	if err != nil do return
 	config_apply(v, prefs, st, name, value)
 }
 
@@ -1112,7 +1111,7 @@ desktop_row :: proc(app: ^App, v: ^Config_View, index: int) {
 		ui.space(ui.ROW_PAD)
 	}
 	ui.space(ui.ITEM_GAP)
-	if v.stacked { return }
+	if v.stacked do return
 	ui.next({width = ui.px(v.editor_w), height = ui.children_sum()})
 	if ui.tab_stops(index == v.list.sel) {
 		if ui.column() {

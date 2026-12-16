@@ -1,12 +1,10 @@
 #module cookies
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
-time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:url"
 #import "std:collections"
@@ -25,7 +23,7 @@ Jar :: struct {
 // `settings` zero value = the defaults.
 jar_make :: proc(settings: Settings = {}, allocator: Allocator = context.allocator) -> Jar {
 	s := settings.max_total == 0 ?settings_default(): settings
-	return Jar {cookies = collections.array_make(Cookie, 0, allocator), per_site = collections.map_make(string, int, 0, allocator), settings = s, allocator = allocator}
+	return Jar {cookies = collections.array_make(Cookie, 0, allocator), per_site = collections.map_make(string, int, 0, allocator), settings = s, .allocator}
 }
 
 jar_destroy :: proc(j: ^Jar) {
@@ -56,9 +54,9 @@ add :: proc(j: ^Jar, c: Cookie) {
 @(private)
 uncount :: proc(j: ^Jar, site: string) {
 	v := collections.get_ptr(&j.per_site, site); ok := v != nil
-	if !ok { return }
+	if !ok do return
 	v^ -= 1
-	if v^ > 0 { return }
+	if v^ > 0 do return
 	key, _, _ := collections.remove_kv(&j.per_site, site)
 	memory.free(key, j.allocator)
 }
@@ -73,7 +71,7 @@ free_cookie :: proc(j: ^Jar, c: ^Cookie) {
 // The jar's cookie `name` of `domain` and `path` removed (the developer tools' Application tab). False when there is none.
 remove :: proc(j: ^Jar, name, domain, path: string) -> bool {
 	i := find(j, name, domain, path)
-	if i < 0 { return false }
+	if i < 0 do return false
 	remove_at(j, i)
 	return true
 }
@@ -81,7 +79,7 @@ remove :: proc(j: ^Jar, name, domain, path: string) -> bool {
 // A cookie's value replaced, keeping everything else about it.
 set_value :: proc(j: ^Jar, name, domain, path, value: string) -> bool {
 	i := find(j, name, domain, path)
-	if i < 0 { return false }
+	if i < 0 do return false
 	memory.free(j.cookies.data[i].value, j.allocator)
 	j.cookies.data[i].value = (strings.clone(value, j.allocator) or_else "")
 	j.dirty = true
@@ -109,15 +107,15 @@ Store_Result :: enum u8 {
 
 // Applies one `Set-Cookie` header value (or a `document.cookie = ...` string) per the storage model.
 store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
-	if !j.settings.enabled { return .Rejected_Disabled }
+	if !j.settings.enabled do return .Rejected_Disabled
 	p, ok := parse_set_cookie(header, j.settings)
-	if !ok { return .Rejected_Syntax }
+	if !ok do return .Rejected_Syntax
 	c    := p.cookie
 	u    := ctx.url
 	host := u.host
 	secure_origin := url.is_potentially_trustworthy(u)
 
-	if !ctx.http_api && c.http_only { return .Rejected_Http_Only }
+	if !ctx.http_api && c.http_only do return .Rejected_Http_Only
 	// a nameless cookie is sent as its bare value: `=__Host-sid=evil` would reach the server as a `__Host-sid` cookie
 	// that none of the prefix's rules checked (RFC 6265bis 5.6, step 6 of the storage model's name-value checks)
 	if c.name == "" && (base.ascii_has_prefix_fold(c.value, "__Secure-") || base.ascii_has_prefix_fold(c.value, "__Host-")) {
@@ -128,10 +126,10 @@ store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
 	if p.has_domain {
 		d := base.ascii_lower(p.domain_attr)
 		if url.is_ip_host(u) {
-			if d != host { return .Rejected_Domain }
+			if d != host do return .Rejected_Domain
 			c.domain, c.host_only = host, true
 		} else if url.is_public_suffix(d) {
-			if d != host { return .Rejected_Domain }
+			if d != host do return .Rejected_Domain
 			c.domain, c.host_only = host, true
 		} else if !domain_match(host, d) {
 			return .Rejected_Domain
@@ -155,11 +153,11 @@ store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
 		expired      = p.expires_ms <= now
 	}
 
-	if c.secure && !secure_origin { return .Rejected_Secure_Origin }
-	if !prefix_ok_ci(c, secure_origin) { return .Rejected_Prefix }
-	if c.same_site == .None && !c.secure { return .Rejected_Same_Site }
+	if c.secure && !secure_origin do return .Rejected_Secure_Origin
+	if !prefix_ok_ci(c, secure_origin) do return .Rejected_Prefix
+	if c.same_site == .None && !c.secure do return .Rejected_Same_Site
 	eff := c.same_site == .Unspecified ?j.settings.same_site_default: c.same_site
-	if eff != .None && ctx.site_context == .Cross_Site { return .Rejected_Same_Site }
+	if eff != .None && ctx.site_context == .Cross_Site do return .Rejected_Same_Site
 
 	idx := find(j, c.name, c.domain, c.path, ctx.partition)
 	if idx >= 0 && j.cookies.data[idx].http_only && !ctx.http_api { return .Rejected_Http_Only }
@@ -217,7 +215,7 @@ prefix_ok_ci :: proc(c: Cookie, secure_origin: bool) -> bool {
 @(private)
 find :: proc(j: ^Jar, name, domain, path: string, partition: Maybe(string) = nil) -> int {
 	for c, i in collections.to_slice(&j.cookies) {
-		if c.name != name || c.domain != domain || c.path != path { continue }
+		if c.name != name || c.domain != domain || c.path != path do continue
 		if pk, has := partition.?; has && c.partition != pk { continue }
 		return i
 	}
@@ -244,11 +242,11 @@ evict :: proc(j: ^Jar, now: i64, site: string) {
 		oldest := -1
 
 		for c, i in collections.to_slice(&j.cookies) {
-			if c.site != site { continue }
+			if c.site != site do continue
 			if oldest < 0 || c.accessed_ms < j.cookies.data[oldest].accessed_ms { oldest = i }
 		}
 
-		if oldest < 0 { break }
+		if oldest < 0 do break
 		remove_at(j, oldest)
 	}
 
@@ -266,31 +264,31 @@ site_count :: proc(j: ^Jar, site: string) -> int { return (collections.get(&j.pe
 
 // The value of the `Cookie` request header for `ctx.url`, "" when no cookie applies.
 header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocator) -> string {
-	if !j.settings.enabled { return "" }
+	if !j.settings.enabled do return ""
 	u := ctx.url
 	secure_origin := url.is_potentially_trustworthy(u)
 	Match :: struct { i: int, path_len: int, created: i64 }
 	matches := collections.array_make(Match, 0, context.temp_allocator)
 
 	for &c, i in collections.to_slice(&j.cookies) {
-		if c.expires_ms != 0 && c.expires_ms <= ctx.now_ms { continue }
-		if c.partition != ctx.partition { continue }
-		if c.host_only { if u.host != c.domain { continue } } else if !domain_match(u.host, c.domain) { continue }
-		if !path_match(u.path, c.path) { continue }
-		if c.secure && !secure_origin { continue }
-		if c.http_only && !ctx.http_api { continue }
+		if c.expires_ms != 0 && c.expires_ms <= ctx.now_ms do continue
+		if c.partition != ctx.partition do continue
+		if c.host_only { if u.host != c.domain do continue } else if !domain_match(u.host, c.domain) { continue }
+		if !path_match(u.path, c.path) do continue
+		if c.secure && !secure_origin do continue
+		if c.http_only && !ctx.http_api do continue
 		eff := c.same_site == .Unspecified ?j.settings.same_site_default: c.same_site
 		switch eff {
-		case .Strict: if ctx.site_context != .Same_Site { continue }
-		case .Lax: if ctx.site_context == .Cross_Site { continue }
+		case .Strict: if ctx.site_context != .Same_Site do continue
+		case .Lax: if ctx.site_context == .Cross_Site do continue
 		case .None, .Unspecified:
 		}
 		collections.append(&matches, Match {i, len(c.path), c.created_ms})
 	}
 
-	if matches.count == 0 { return "" }
+	if matches.count == 0 do return ""
 	slice.sort_by(collections.to_slice(&matches), proc(a, b: Match) -> bool {
-			if a.path_len != b.path_len { return a.path_len > b.path_len }
+			if a.path_len != b.path_len do return a.path_len > b.path_len
 			return a.created < b.created
 		})
 	sb := strings.builder_make(0, allocator)
@@ -325,7 +323,7 @@ count_for_host :: proc(j: ^Jar, host: string) -> int {
 	now := now_ms()
 
 	for c in collections.to_slice(&j.cookies) {
-		if c.expires_ms != 0 && c.expires_ms <= now { continue }
+		if c.expires_ms != 0 && c.expires_ms <= now do continue
 		if c.host_only ?host == c.domain: domain_match(host, c.domain) { n += 1 }
 	}
 
@@ -444,7 +442,7 @@ serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocato
 	strings.builder_write_byte(&sb, '\n')
 
 	for c in collections.to_slice(&j.cookies) {
-		if c.expires_ms == 0 || c.expires_ms <= nowv { continue } // session and expired cookies are not persisted
+		if c.expires_ms == 0 || c.expires_ms <= nowv do continue // session and expired cookies are not persisted
 		flags := 0
 		if c.host_only { flags |= 1 }
 		if c.secure { flags |= 2 }
@@ -458,7 +456,7 @@ serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocato
 // Merges the persistent cookies found in `path`. Malformed lines are skipped.
 load :: proc(j: ^Jar, path: string, now: i64 = 0) -> (loaded: int, ok: bool) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != .None { return 0, false }
+	if err != .None do return 0, false
 	nowv   := now == 0 ?now_ms(): now
 	text   := string(data)
 	first  := true
@@ -476,7 +474,7 @@ load :: proc(j: ^Jar, path: string, now: i64 = 0) -> (loaded: int, ok: bool) {
 			continue
 		}
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(f) != fields { continue }
+		if len(f) != fields do continue
 		c: Cookie
 		exp, ok1   := strconv.parse_i64(f[4], 10)
 		cre, ok2   := strconv.parse_i64(f[5], 10)

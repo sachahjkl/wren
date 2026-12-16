@@ -35,9 +35,9 @@ scroll_anchor_select :: proc(l: ^Layout, styled: ^style.Styled, scale, scroll_y,
 
 		for c := l.boxes.data[parent].first; c != NONE; c = l.boxes.data[c].next {
 			b := &l.boxes.data[c]
-			if !anchor_candidate(l, b, styled) { continue }
+			if !anchor_candidate(l, b, styled) do continue
 			r := border_rect(b)
-			if r.max.y <= top || r.min.y >= bottom { continue }
+			if r.max.y <= top || r.min.y >= bottom do continue
 			if r.min.y >= top && r.max.y <= bottom && b.node != base.NIL_HANDLE {
 				found = c
 				break descend
@@ -46,21 +46,21 @@ scroll_anchor_select :: proc(l: ^Layout, styled: ^style.Styled, scale, scroll_y,
 			break
 		}
 
-		if partly == NONE { break }
+		if partly == NONE do break
 		if l.boxes.data[partly].node != base.NIL_HANDLE { found = partly }
 		parent = partly
 	}
 
-	if found == NONE { return {} }
+	if found == NONE do return {}
 	return Scroll_Anchor {node = l.boxes.data[found].node, top = border_rect(&l.boxes.data[found]).min.y}
 }
 
 // How far the anchor moved in `l`, laid out again since it was selected (device px): what the scroll offset follows. 0 when it
 // is no longer a box the document scrolls.
 scroll_anchor_shift :: proc(l: ^Layout, a: Scroll_Anchor) -> f32 {
-	if a.node == base.NIL_HANDLE || !l.valid { return 0 }
+	if a.node == base.NIL_HANDLE || !l.valid do return 0
 	bi := box_index(l, a.node)
-	if bi == NONE || !anchor_candidate(l, &l.boxes.data[bi], nil) { return 0 }
+	if bi == NONE || !anchor_candidate(l, &l.boxes.data[bi], nil) do return 0
 	return border_rect(&l.boxes.data[bi]).min.y - a.top
 }
 

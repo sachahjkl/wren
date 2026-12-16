@@ -32,10 +32,10 @@ PREFS_READ_ALLOWED :: [8]Prefs_Allow {
 }
 
 @(private = "file")
-PREFS_READ_CALLS :: [6]string {"bool_of", "int_of", "float_of", "string_of", "ref_of", "value_of"}
+PREFS_READ_CALLS :: ["bool_of", "int_of", "float_of", "string_of", "ref_of", "value_of"]
 
 @(private = "file")
-PREFS_FORBIDDEN_PROCS :: [2]string {"apply_prefs", "pref_groups_of"}
+PREFS_FORBIDDEN_PROCS :: ["apply_prefs", "pref_groups_of"]
 
 @(private = "file")
 is_settings_reader :: proc(name: string) -> bool {
@@ -74,7 +74,7 @@ walk_pref_list :: proc(a: ^parser.Ast, head: u32, proc_name: string, hits: ^coll
 
 @(private = "file")
 walk_pref_node :: proc(a: ^parser.Ast, id: u32, proc_name: string, hits: ^collections.Array(Pref_Hit)) {
-	if id == parser.NO_NODE || int(id) >= len(a.nodes) { return }
+	if id == parser.NO_NODE || int(id) >= len(a.nodes) do return
 	n := a.nodes[id]
 	#partial switch n.kind {
 	case .Stmt_Block:
@@ -126,7 +126,7 @@ walk_pref_node :: proc(a: ^parser.Ast, id: u32, proc_name: string, hits: ^collec
 		walk_pref_node(a, n.c, proc_name, hits)
 	case .Expr_Call:
 		if call_name, line, is_read := is_pref_read_call(a, id); is_read {
-			collections.append(hits, Pref_Hit {proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), line = line})
+			collections.append(hits, Pref_Hit {proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), .line})
 		}
 		walk_pref_node(a, n.a, proc_name, hits)
 		walk_pref_list(a, n.b, proc_name, hits)
@@ -159,7 +159,7 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 			scan_prefs_decls(a, n.c, found, bad_procs)
 		case .Decl_Proc:
 			name := ast_tok_text(a, n.token)
-			if name == "" { continue }
+			if name == "" do continue
 
 			for f in PREFS_FORBIDDEN_PROCS {
 				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
@@ -169,11 +169,11 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 				walk_pref_node(a, n.c, name, found)
 			}
 		case .Decl_Const:
-			if n.b == parser.NO_NODE { continue }
+			if n.b == parser.NO_NODE do continue
 			val := a.nodes[n.b]
-			if val.kind != .Expr_Proc_Lit { continue }
+			if val.kind != .Expr_Proc_Lit do continue
 			name := ast_tok_text(a, n.token)
-			if name == "" { continue }
+			if name == "" do continue
 
 			for f in PREFS_FORBIDDEN_PROCS {
 				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
@@ -186,9 +186,9 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 	}
 }
 
-prefs_file_scan :: proc(path, src: string, parse_buf: ^[]u8) -> (hits: []Pref_Hit, forbidden: []string, parse_ok: bool) {
+prefs_file_scan :: proc(_, src: string, parse_buf: ^[]u8) -> (hits: []Pref_Hit, forbidden: []string, parse_ok: bool) {
 	a, parsed := parse_formula_source(parse_buf, src)
-	if !parsed { return nil, nil, false }
+	if !parsed do return nil, nil, false
 	found     := collections.array_make(Pref_Hit, 0, context.temp_allocator)
 	bad_procs := collections.array_make(string, 0, context.temp_allocator)
 	scan_prefs_decls(&a, a.nodes[a.root].a, &found, &bad_procs)
@@ -198,7 +198,7 @@ prefs_file_scan :: proc(path, src: string, parse_buf: ^[]u8) -> (hits: []Pref_Hi
 @(private = "file")
 allow_index :: proc(file, proc_name: string) -> int {
 	for a, i in PREFS_READ_ALLOWED {
-		if a.file == file && (a.proc_ == "" || a.proc_ == proc_name) { return i }
+		if a.file == file && (a.proc_ == "" || a.proc_ == proc_name) do return i
 	}
 
 	return -1
@@ -219,10 +219,9 @@ lint_prefs :: proc(log: string = "") -> bool {
 	}
 
 	for e in entries {
-		if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
+		if e.type == .Directory || !strings.has_suffix(e.name, ".fm") do continue
 		if strings.has_suffix(e.name, "_test.fm") || strings.contains(e.name, "_test_") { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		found, forbidden, ok := prefs_file_scan(e.fullpath, string(data), &parse_buf)
 		if !ok {
 			fmt.write(&out, "{}: failed to parse\n", e.fullpath)

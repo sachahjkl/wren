@@ -4,7 +4,6 @@
 tk :: #import "trame:desktop"
 config :: #import "trame:config"
 #import "std:collections"
-#import "std:os"
 
 // Preferences of the integration itself. The shell's own policy (when to integrate, whether to offer an update) is in
 // src/browser/desktop_shell.odin: it depends on the build's channel, which this package does not know.
@@ -23,7 +22,7 @@ PREFS := [4]config.Def {
 		description = "File extensions Wren is registered as able to open, separated by commas (with or without the dot). Used when the integration is installed or repaired and register_browser is on. Known types: .htm .html .shtml .xhtml .xht .svg .webp .avif .png .jpg .jpeg .gif .pdf .txt .xml."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 // Takes what the preferences decide into `o` (the file types are in the temporary allocator).
 options_apply_prefs :: proc(o: ^tk.Integration_Options, p: ^config.Prefs) {
@@ -44,7 +43,7 @@ file_types_of :: proc(list: string) -> []string {
 
 	for e in exts {
 		n := tk.normalize_extension(e)
-		if n == "" || strings.contains_any(n, "\\/:*?\"<>|") { continue }
+		if n == "" || strings.contains_any(n, "\\/:*?\"<>|") do continue
 		collections.append(&norm, n)
 	}
 

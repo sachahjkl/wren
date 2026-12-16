@@ -32,7 +32,7 @@ CHROME_EXPORT :: `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 
 @(private = "file")
 find_title :: proc(items: []Bookmark, title: string) -> int {
-	for b, i in items { if b.title == title { return i } }
+	for b, i in items { if b.title == title do return i }
 
 	return -1
 }
@@ -49,7 +49,7 @@ bookmarks_import_reads_a_chrome_export :: proc(t: ^testing.T) {
 	testing.expect_value(t, items.count, 5) // 2 folders, 3 links
 	bar, docs, odin, mdn, ex := find_title(collections.array_to_slice(&items), "Bookmarks bar"), find_title(collections.array_to_slice(&items), "Docs"), find_title(collections.array_to_slice(&items), "Odin & friends"), find_title(collections.array_to_slice(&items), "MDN"), find_title(collections.array_to_slice(&items), "Example")
 	testing.expect(t, bar >= 0 && docs >= 0 && odin >= 0 && mdn >= 0 && ex >= 0)
-	if bar < 0 || docs < 0 || odin < 0 || mdn < 0 || ex < 0 { return }
+	if bar < 0 || docs < 0 || odin < 0 || mdn < 0 || ex < 0 do return
 	testing.expect(t, items.data[bar].folder && items.data[docs].folder)
 	testing.expect_value(t, items.data[bar].parent, 0)
 	testing.expect_value(t, items.data[docs].parent, items.data[bar].id)
@@ -171,7 +171,7 @@ bookmarks_store_lifecycle :: proc(t: ^testing.T) {
 
 	notified := 0
 	h := Store_Host {
-		dir       = dir,
+		.dir,
 		persist   = true,
 		on_change = proc(user: rawptr) { (^int)(user)^ += 1 },
 		user      = &notified,

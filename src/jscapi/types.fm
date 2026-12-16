@@ -17,7 +17,6 @@
 //
 // Every entry point is `proc "c"`: it sets the package's Odin context first (api_context).
 
-#import "base:runtime"
 js :: #import "wb:jsrt"
 #import "std:os"
 
@@ -152,7 +151,7 @@ cell_of :: #force_inline proc "contextless" (v: JSValue) -> ^js.Cell {
 
 // The object a value points at, nil when it is not one.
 object_of :: #force_inline proc "contextless" (v: JSValue) -> ^js.Object {
-	if tag_of(v) != TAG_OBJECT { return nil }
+	if tag_of(v) != TAG_OBJECT do return nil
 	js.poison_check(ptr_of(v))
 	return cast(^js.Object) ptr_of(v)
 }

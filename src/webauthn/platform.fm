@@ -59,6 +59,6 @@ cancelled :: proc(token: ^Cancel_Token) -> (bool, Error) {
 // The platform the settings select: the virtual authenticator for tests, else the operating system's (nil when it has
 // none: Windows before 10 1903, or webauthn.dll missing).
 platform_for :: proc(s: ^Settings) -> ^Platform {
-	if s.virtual { return virtual_platform(s) }
+	if s.virtual do return virtual_platform(s)
 	return system_platform()
 }

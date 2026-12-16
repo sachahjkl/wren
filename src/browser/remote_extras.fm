@@ -34,7 +34,7 @@ remote_recording_destroy :: proc(r: ^Remote_Recording) {
 // Every event the window took this frame, real or injected, while a recording runs (main.odin's frame, after the poll).
 remote_record_events :: proc(app: ^App, events: []platform.Event) {
 	r := &app.remote.rec
-	if !r.on || len(events) == 0 { return }
+	if !r.on || len(events) == 0 do return
 	now := host.now_ns(&app.loop)
 
 	for e in events {
@@ -108,7 +108,7 @@ event_from_json :: proc(o: json.Object) -> (re: Rec_Event, ok: bool) {
 
 		for k in platform.Key { if fmt.temp("{}", (proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(k)) == name { e.key, found = k, true } }
 
-		if !found { return {}, false }
+		if !found do return {}, false
 	case "text":
 		e.kind = .Text
 		s, _  := remote.param_string(o, "text")
@@ -156,7 +156,7 @@ m_replay :: proc(app: ^App, c: ^Call) -> Reply {
 
 	for v in json.array_slice(&arr) {
 		o, is_o := v.(json.Object)
-		if !is_o { continue }
+		if !is_o do continue
 		if re, good := event_from_json(o); good { collections.append(&events, re) }
 	}
 
@@ -187,7 +187,7 @@ inject_raw :: proc(app: ^App, ev: platform.Event) {
 // The HTML and the boxes next to a snapshot's picture.
 snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 	wnd := active_window(app)
-	if t == nil || t.page == nil { return "" }
+	if t == nil || t.page == nil do return ""
 	html := page.serialize_html(t.page.doc, t.page.doc.root, false)
 	if err := os.write_entire_file((strings.concatenate([]string { prefix, ".html" }, context.temp_allocator) or_else ""), transmute([]byte) html); err != .None { return "cannot write the .html" }
 	s := f64(page_scale(app))
@@ -197,10 +197,9 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 	first := true
 
 	for h in hs {
-		r, ok := element_window_rect(app, t, h)
-		if !ok { continue }
+		r := element_window_rect(app, t, h) or_continue
 		n := dom.get(t.page.doc, h)
-		if n == nil { continue }
+		if n == nil do continue
 		id, _ := dom.get_attribute(t.page.doc, h, "id")
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false

@@ -22,7 +22,7 @@ partial module dom {
   /// node.textContent (Not_Found: null, for the document and a doctype).
   string Node_textContent(Node node) raises;
   /// node.textContent = value: one mutation replacing every child by a Text node (none for "").
-  void Node_set_textContent(Node node, string value) raises;
+  [Host=Node_set_web_text_content] void Node_set_textContent(Node node, string value) raises;
   /// node.normalize()
   void Node_normalize(Node node);
   /// node.cloneNode(deep). Not_Supported for the document (one document per page). The elements of the clone whose name

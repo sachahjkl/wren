@@ -6,7 +6,6 @@
 
 #import "wb:browser"
 #import "std:memory"
-#import "std:os"
 
 Busy_Step :: browser.Busy_Step
 
@@ -36,19 +35,19 @@ busy_key :: proc(s: ^Session, combo: string, down: bool, loc := #caller_location
 	context        = s.ctx
 	key, mods, ok := browser.parse_combo(combo)
 	if !ok { failed(s, combo, loc) }
-	return {kind = .Event, ev = {kind = down ? .Key_Press: .Key_Release, key = key, mods = mods}}
+	return {kind = .Event, ev = {kind = down ? .Key_Press: .Key_Release, .key, .mods}}
 }
 
 busy_capture :: proc() -> Busy_Step { return { kind = .Capture } }
 
 // Chrome frames until `ms` have passed (what moves by the clock under the task moves meanwhile).
-busy_wait :: proc(ms: f64) -> Busy_Step { return { kind = .Wait, ms = ms } }
+busy_wait :: proc(ms: f64) -> Busy_Step { return { kind = .Wait, .ms } }
 
 // From the next chrome frame on, until the steps run out, the page's animations are shown `ms` after its last frame (the time its
 // timeline last moved to, page.animations_wall_ms): a clock the test sets, with no wait and whatever the machine's speed.
-busy_clock :: proc(ms: f64) -> Busy_Step { return { kind = .Clock, ms = ms } }
+busy_clock :: proc(ms: f64) -> Busy_Step { return { kind = .Clock, .ms } }
 
-busy_resize :: proc(size: [2]int) -> Busy_Step { return { kind = .Resize, size = size } }
+busy_resize :: proc(size: [2]int) -> Busy_Step { return { kind = .Resize, .size } }
 
 // The steps go to the chrome frames to come; returns at once (a barrier, wait_js on what the page sets once it let go, runs them).
 while_busy :: proc(s: ^Session, steps: []Busy_Step, loc := #caller_location) {

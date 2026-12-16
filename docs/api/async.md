@@ -65,7 +65,7 @@ void queueMicrotask(MicrotaskCallback callback, i32 user = 0)
 
 queueMicrotask(callback)
 
-Host: `queueMicrotask :: proc(c: ^Call, callback: u32, user: i32)`
+Host: `api_host_queue_microtask :: proc(c: ^Call, callback: u32, user: i32)`
 
 ### `Promise_create`
 
@@ -75,7 +75,7 @@ Promise Promise_create()
 
 A pending promise the module settles itself.
 
-Host: `Promise_create :: proc(c: ^Call) -> u64`
+Host: `api_host_promise_create :: proc(c: ^Call) -> u64`
 
 ### `Promise_resolve`
 
@@ -87,7 +87,7 @@ Fulfils a pending promise. Invalid_Argument when it is settled already.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Promise_resolve :: proc(c: ^Call, promise: Api_Promise, value: i64, text: string) -> Api_Error`
+Host: `api_host_promise_resolve :: proc(c: ^Call, promise: Api_Promise, value: i64, text: string) -> Api_Error`
 
 ### `Promise_reject`
 
@@ -99,7 +99,7 @@ Rejects a pending promise with an Error code (or any value) and a message. Inval
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Promise_reject :: proc(c: ^Call, promise: Api_Promise, code: i64, message: string) -> Api_Error`
+Host: `api_host_promise_reject :: proc(c: ^Call, promise: Api_Promise, code: i64, message: string) -> Api_Error`
 
 ### `Promise_then`
 
@@ -109,7 +109,7 @@ void Promise_then(Promise promise, PromiseReaction callback, i32 user = 0)
 
 Adds a reaction; queued at once when the promise is settled already.
 
-Host: `Promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32)`
+Host: `api_host_promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32)`
 
 ### `Promise_state`
 
@@ -117,7 +117,7 @@ Host: `Promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user:
 PromiseState Promise_state(Promise promise)
 ```
 
-Host: `Promise_state :: proc(c: ^Call, promise: Api_Promise) -> Api_PromiseState`
+Host: `api_host_promise_state :: proc(c: ^Call, promise: Api_Promise) -> Api_PromiseState`
 
 ### `Promise_value`
 
@@ -127,7 +127,7 @@ i64 Promise_value(Promise promise)
 
 The value (fulfilled) or the code (rejected).
 
-Host: `Promise_value :: proc(c: ^Call, promise: Api_Promise) -> i64`
+Host: `api_host_promise_value :: proc(c: ^Call, promise: Api_Promise) -> i64`
 
 ### `Promise_text`
 
@@ -137,7 +137,7 @@ string Promise_text(Promise promise)
 
 The text result (fulfilled) or the message (rejected).
 
-Host: `Promise_text :: proc(c: ^Call, promise: Api_Promise) -> string`
+Host: `api_host_promise_text :: proc(c: ^Call, promise: Api_Promise) -> string`
 
 ### `Promise_all`
 
@@ -147,7 +147,7 @@ Promise Promise_all(Promise[] promises)
 
 Promise.all: fulfilled (value = the count) when every one is, rejected with the first rejection's value and text.
 
-Host: `Promise_all :: proc(c: ^Call, promises: []u64) -> u64`
+Host: `api_host_promise_all :: proc(c: ^Call, promises: []u64) -> u64`
 
 ### `Object_release`
 
@@ -159,7 +159,7 @@ Releases a host object of any kind.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Object_release :: proc(c: ^Call, object: Api_Object) -> Api_Error`
+Host: `api_host_object_release :: proc(c: ^Call, object: Api_Object) -> Api_Error`
 
 ### `Object_kind`
 
@@ -169,7 +169,7 @@ string Object_kind(Object object)
 
 The interface name of an object ("Promise", "ArrayBuffer"...).
 
-Host: `Object_kind :: proc(c: ^Call, object: Api_Object) -> string`
+Host: `api_host_object_kind :: proc(c: ^Call, object: Api_Object) -> string`
 
 ### `Buffer_create`
 
@@ -181,7 +181,7 @@ A buffer holding a copy of `data`. Quota past the page's memory limit.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Buffer_create :: proc(c: ^Call, data: []u8) -> (u64, Api_Error)`
+Host: `api_host_buffer_create :: proc(c: ^Call, data: []u8) -> (u64, Api_Error)`
 
 ### `Buffer_alloc`
 
@@ -193,7 +193,7 @@ A zero-filled buffer of `length` bytes. Quota past the page's memory limit, Rang
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error)`
+Host: `api_host_buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error)`
 
 ### `Buffer_length`
 
@@ -203,7 +203,7 @@ i64 Buffer_length(Buffer buffer)
 
 byteLength (0 once detached by a transfer).
 
-Host: `Buffer_length :: proc(c: ^Call, buffer: Api_Buffer) -> i64`
+Host: `api_host_buffer_length :: proc(c: ^Call, buffer: Api_Buffer) -> i64`
 
 ### `Buffer_read`
 
@@ -213,7 +213,7 @@ i32 Buffer_read(Buffer buffer, i64 offset, out bytes destination)
 
 Copies bytes from `offset` into `destination`; returns how many.
 
-Host: `Buffer_read :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, destination: []u8) -> i32`
+Host: `api_host_buffer_read :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, destination: []u8) -> i32`
 
 ### `Buffer_write`
 
@@ -223,7 +223,7 @@ i32 Buffer_write(Buffer buffer, i64 offset, bytes source)
 
 Copies `source` into the buffer at `offset` (what fits); returns how many bytes were written.
 
-Host: `Buffer_write :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, source: []u8) -> i32`
+Host: `api_host_buffer_write :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, source: []u8) -> i32`
 
 ### `Buffer_slice`
 
@@ -235,5 +235,5 @@ buffer.slice(start, end): a copy; negative positions count from the end. Quota p
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start: i64, end: i64) -> (u64, Api_Error)`
+Host: `api_host_buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start: i64, end: i64) -> (u64, Api_Error)`
 

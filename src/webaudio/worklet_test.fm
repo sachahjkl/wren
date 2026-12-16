@@ -47,7 +47,7 @@ fake_realm_main :: proc(th: ^thread.Thread) {
 			sync.sema_wait(&r.released)
 			break
 		}
-		n := worklet_layout(r.w, values[:])
+		n := worklet_layout(r.w, values)
 		inputs, outputs, params := int(values[1]), int(values[2]), int(values[3])
 		_ = n
 		at, out_at  := 0, 0
@@ -65,11 +65,11 @@ fake_realm_main :: proc(th: ^thread.Thread) {
 			for c in 0..<channels {
 				samples = {}
 				if o == 0 && c < in_channels {
-					worklet_read(r.w, c * RENDER_QUANTUM, samples[:])
+					worklet_read(r.w, c * RENDER_QUANTUM, samples)
 
 					for &s in samples { s *= FAKE_GAIN }
 				}
-				worklet_write(r.w, out_at, samples[:])
+				worklet_write(r.w, out_at, samples)
 				out_at += RENDER_QUANTUM
 			}
 		}
@@ -260,10 +260,10 @@ what_a_node_with_a_bad_number_of_ports_is_refused :: proc(t: ^testing.T) {
 	testing.expect_value(t, worklet_node_create(g, 0, 0, 0, 1, nil), i32(-1))
 	testing.expect_value(t, worklet_node_create(g, WORKLET_MAX_PORTS + 1, 1, 0, 1, nil), i32(-1))
 	bad := [1]i32 {MAX_CHANNELS + 1}
-	testing.expect_value(t, worklet_node_create(g, 1, 1, 0, 1, bad[:]), i32(-1))
+	testing.expect_value(t, worklet_node_create(g, 1, 1, 0, 1, bad), i32(-1))
 	two := [2]i32 {1, 1}
-	testing.expect_value(t, worklet_node_create(g, 1, 1, 0, 1, two[:]), i32(-1))
-	testing.expect(t, worklet_node_create(g, 1, 2, 3, 1, two[:]) > 0, "a good one")
+	testing.expect_value(t, worklet_node_create(g, 1, 1, 0, 1, two), i32(-1))
+	testing.expect(t, worklet_node_create(g, 1, 2, 3, 1, two) > 0, "a good one")
 }
 
 @(test)

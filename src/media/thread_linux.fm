@@ -1,9 +1,7 @@
 #+build linux
 #module media
 
-#import "std:sys/posix"
 time :: #import "std:temporal"
-#import "std:os"
 
 pthread_lib :: #foreign "system:pthread"
 

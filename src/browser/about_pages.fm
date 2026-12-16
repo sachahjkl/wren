@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "wb:page"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // about:about (and about: alone): the browser's own pages, as other browsers list theirs.

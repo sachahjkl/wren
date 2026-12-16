@@ -76,7 +76,7 @@ f32_bits :: #force_inline proc(x: f32) -> u32 { return transmute(u32) x }
 views_bit_identical :: proc(a, b: ^View) -> bool {
 	if f32_bits(a.viewport.x) != f32_bits(b.viewport.x) || f32_bits(a.viewport.y) != f32_bits(b.viewport.y) { return false }
 	if f32_bits(a.doc_scroll) != f32_bits(b.doc_scroll) || f32_bits(a.doc_scroll_x) != f32_bits(b.doc_scroll_x) { return false }
-	if a.transformed != b.transformed || a.culled != b.culled { return false }
+	if a.transformed != b.transformed || a.culled != b.culled do return false
 	if len(a.offsets) != len(b.offsets) || len(a.mats) != len(b.mats) || len(a.invs) != len(b.invs) || len(a.accs) != len(b.accs) { return false }
 	if len(a.singular) != len(b.singular) || len(a.clips) != len(b.clips) || len(a.alphas) != len(b.alphas) || len(a.visible) != len(b.visible) { return false }
 
@@ -85,15 +85,15 @@ views_bit_identical :: proc(a, b: ^View) -> bool {
 	}
 
 	for i in 0..<len(a.mats) {
-		for k in 0..<6 { if f32_bits(a.mats[i][k]) != f32_bits(b.mats[i][k]) { return false } }
+		for k in 0..<6 { if f32_bits(a.mats[i][k]) != f32_bits(b.mats[i][k]) do return false }
 
-		for k in 0..<6 { if f32_bits(a.invs[i][k]) != f32_bits(b.invs[i][k]) { return false } }
+		for k in 0..<6 { if f32_bits(a.invs[i][k]) != f32_bits(b.invs[i][k]) do return false }
 
-		if a.singular[i] != b.singular[i] { return false }
+		if a.singular[i] != b.singular[i] do return false
 	}
 
 	for i in 0..<len(a.accs) {
-		for k in 0..<16 { if f32_bits(a.accs[i][k]) != f32_bits(b.accs[i][k]) { return false } }
+		for k in 0..<16 { if f32_bits(a.accs[i][k]) != f32_bits(b.accs[i][k]) do return false }
 	}
 
 	for i in 0..<len(a.clips) {
@@ -103,11 +103,11 @@ views_bit_identical :: proc(a, b: ^View) -> bool {
 	}
 
 	for i in 0..<len(a.alphas) {
-		if f32_bits(a.alphas[i]) != f32_bits(b.alphas[i]) { return false }
+		if f32_bits(a.alphas[i]) != f32_bits(b.alphas[i]) do return false
 	}
 
 	for i in 0..<len(a.visible) {
-		if a.visible[i] != b.visible[i] { return false }
+		if a.visible[i] != b.visible[i] do return false
 	}
 
 	return true

@@ -87,7 +87,7 @@ u32 HTMLCanvasElement_width(HTMLCanvasElement canvas)
 /////////////////////////////
 canvas.width: the `width` attribute as HTML parses it (a non-negative integer, 300 when absent or invalid).
 
-Host: `HTMLCanvasElement_width :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> u32`
+Host: `api_host_html_canvas_element_width :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> u32`
 
 ### `HTMLCanvasElement_set_width`
 
@@ -97,7 +97,7 @@ void HTMLCanvasElement_set_width(HTMLCanvasElement canvas, u32 value)
 
 canvas.width = n: sets the attribute and resets the canvas (cleared, context state back to the default).
 
-Host: `HTMLCanvasElement_set_width :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32)`
+Host: `api_host_html_canvas_element_set_width :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32)`
 
 ### `HTMLCanvasElement_height`
 
@@ -107,7 +107,7 @@ u32 HTMLCanvasElement_height(HTMLCanvasElement canvas)
 
 canvas.height: 150 when absent or invalid.
 
-Host: `HTMLCanvasElement_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> u32`
+Host: `api_host_html_canvas_element_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> u32`
 
 ### `HTMLCanvasElement_set_height`
 
@@ -115,7 +115,7 @@ Host: `HTMLCanvasElement_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement)
 void HTMLCanvasElement_set_height(HTMLCanvasElement canvas, u32 value)
 ```
 
-Host: `HTMLCanvasElement_set_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32)`
+Host: `api_host_html_canvas_element_set_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32)`
 
 ### `HTMLCanvasElement_context2d`
 
@@ -129,7 +129,7 @@ the size is over canvas.max_dimension / canvas.max_pixels or the page's canvas m
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLCanvasElement_context2d :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error)`
+Host: `api_host_html_canvas_element_context2d :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error)`
 
 ### `Canvas_encode`
 
@@ -145,7 +145,7 @@ Odin: `canvas.encode`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64) -> (u64, Api_Error)`
+Host: `api_host_canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64) -> (u64, Api_Error)`
 
 ### `CanvasRenderingContext2D_canvas`
 
@@ -156,7 +156,7 @@ HTMLCanvasElement CanvasRenderingContext2D_canvas(CanvasRenderingContext2D ctx)
 /////////////////////////////
 context.canvas
 
-Host: `CanvasRenderingContext2D_canvas :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> u64`
+Host: `api_host_canvas_rendering_context2_d_canvas :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> u64`
 
 ### `OffscreenCanvasRenderingContext2D_canvas`
 
@@ -166,7 +166,7 @@ OffscreenCanvas OffscreenCanvasRenderingContext2D_canvas(CanvasRenderingContext2
 
 OffscreenCanvasRenderingContext2D.canvas
 
-Host: `OffscreenCanvasRenderingContext2D_canvas :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> u64`
+Host: `api_host_offscreen_canvas_rendering_context2_d_canvas :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> u64`
 
 ### `CanvasSettings_alpha`
 
@@ -176,7 +176,7 @@ bool CanvasSettings_alpha(CanvasRenderingContext2D ctx)
 
 getContextAttributes().alpha / .willReadFrequently
 
-Host: `CanvasSettings_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
+Host: `api_host_canvas_settings_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
 
 ### `CanvasSettings_willReadFrequently`
 
@@ -184,7 +184,7 @@ Host: `CanvasSettings_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)
 bool CanvasSettings_willReadFrequently(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasSettings_willReadFrequently :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
+Host: `api_host_canvas_settings_will_read_frequently :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
 
 ### `CanvasState_save`
 
@@ -194,7 +194,7 @@ void CanvasState_save(CanvasRenderingContext2D ctx)
 
 save(): ignored once canvas.max_save_depth states are saved.
 
-Host: `CanvasState_save :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
+Host: `api_host_canvas_state_save :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 
 ### `CanvasState_restore`
 
@@ -202,7 +202,7 @@ Host: `CanvasState_save :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 void CanvasState_restore(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasState_restore :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
+Host: `api_host_canvas_state_restore :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 
 ### `CanvasState_reset`
 
@@ -212,7 +212,7 @@ void CanvasState_reset(CanvasRenderingContext2D ctx)
 
 reset(): clears the canvas and puts every attribute back.
 
-Host: `CanvasState_reset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
+Host: `api_host_canvas_state_reset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 
 ### `CanvasState_isContextLost`
 
@@ -222,7 +222,7 @@ bool CanvasState_isContextLost(CanvasRenderingContext2D ctx)
 
 Always false: the software canvas is not lost.
 
-Host: `CanvasState_isContextLost :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
+Host: `api_host_canvas_state_is_context_lost :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
 
 ### `CanvasTransform_scale`
 
@@ -230,7 +230,7 @@ Host: `CanvasState_isContextLost :: proc(c: ^Call, ctx: Api_CanvasRenderingConte
 void CanvasTransform_scale(CanvasRenderingContext2D ctx, f64 x, f64 y)
 ```
 
-Host: `CanvasTransform_scale :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64)`
+Host: `api_host_canvas_transform_scale :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64)`
 
 ### `CanvasTransform_rotate`
 
@@ -238,7 +238,7 @@ Host: `CanvasTransform_scale :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D
 void CanvasTransform_rotate(CanvasRenderingContext2D ctx, f64 angle)
 ```
 
-Host: `CanvasTransform_rotate :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, angle: f64)`
+Host: `api_host_canvas_transform_rotate :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, angle: f64)`
 
 ### `CanvasTransform_translate`
 
@@ -246,7 +246,7 @@ Host: `CanvasTransform_rotate :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2
 void CanvasTransform_translate(CanvasRenderingContext2D ctx, f64 x, f64 y)
 ```
 
-Host: `CanvasTransform_translate :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64)`
+Host: `api_host_canvas_transform_translate :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64)`
 
 ### `CanvasTransform_transform`
 
@@ -254,7 +254,7 @@ Host: `CanvasTransform_translate :: proc(c: ^Call, ctx: Api_CanvasRenderingConte
 void CanvasTransform_transform(CanvasRenderingContext2D ctx, f64 m11, f64 m12, f64 m21, f64 m22, f64 m41, f64 m42)
 ```
 
-Host: `CanvasTransform_transform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
+Host: `api_host_canvas_transform_transform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
 
 ### `CanvasTransform_setTransform`
 
@@ -262,7 +262,7 @@ Host: `CanvasTransform_transform :: proc(c: ^Call, ctx: Api_CanvasRenderingConte
 void CanvasTransform_setTransform(CanvasRenderingContext2D ctx, f64 m11, f64 m12, f64 m21, f64 m22, f64 m41, f64 m42)
 ```
 
-Host: `CanvasTransform_setTransform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
+Host: `api_host_canvas_transform_set_transform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
 
 ### `CanvasTransform_resetTransform`
 
@@ -270,7 +270,7 @@ Host: `CanvasTransform_setTransform :: proc(c: ^Call, ctx: Api_CanvasRenderingCo
 void CanvasTransform_resetTransform(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTransform_resetTransform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
+Host: `api_host_canvas_transform_reset_transform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 
 ### `CanvasTransform_matrixElement`
 
@@ -280,7 +280,7 @@ f64 CanvasTransform_matrixElement(CanvasRenderingContext2D ctx, i32 index)
 
 One element of the current transform: 0 to 5 are a, b, c, d, e, f.
 
-Host: `CanvasTransform_matrixElement :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, index: i32) -> f64`
+Host: `api_host_canvas_transform_matrix_element :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, index: i32) -> f64`
 
 ### `CanvasCompositing_globalAlpha`
 
@@ -288,7 +288,7 @@ Host: `CanvasTransform_matrixElement :: proc(c: ^Call, ctx: Api_CanvasRenderingC
 f64 CanvasCompositing_globalAlpha(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasCompositing_globalAlpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_compositing_global_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasCompositing_set_globalAlpha`
 
@@ -298,7 +298,7 @@ void CanvasCompositing_set_globalAlpha(CanvasRenderingContext2D ctx, f64 value)
 
 Outside 0 to 1, or NaN: ignored.
 
-Host: `CanvasCompositing_set_globalAlpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_compositing_set_global_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasCompositing_globalCompositeOperation`
 
@@ -306,7 +306,7 @@ Host: `CanvasCompositing_set_globalAlpha :: proc(c: ^Call, ctx: Api_CanvasRender
 string CanvasCompositing_globalCompositeOperation(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasCompositing_globalCompositeOperation :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_compositing_global_composite_operation :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasCompositing_set_globalCompositeOperation`
 
@@ -318,7 +318,7 @@ source-over, source-in, source-out, source-atop, destination-over / -in / -out /
 blend modes multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference,
 exclusion, hue, saturation, color, luminosity. Anything else is ignored.
 
-Host: `CanvasCompositing_set_globalCompositeOperation :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_compositing_set_global_composite_operation :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasImageSmoothing_imageSmoothingEnabled`
 
@@ -326,7 +326,7 @@ Host: `CanvasCompositing_set_globalCompositeOperation :: proc(c: ^Call, ctx: Api
 bool CanvasImageSmoothing_imageSmoothingEnabled(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasImageSmoothing_imageSmoothingEnabled :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
+Host: `api_host_canvas_image_smoothing_image_smoothing_enabled :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool`
 
 ### `CanvasImageSmoothing_set_imageSmoothingEnabled`
 
@@ -334,7 +334,7 @@ Host: `CanvasImageSmoothing_imageSmoothingEnabled :: proc(c: ^Call, ctx: Api_Can
 void CanvasImageSmoothing_set_imageSmoothingEnabled(CanvasRenderingContext2D ctx, bool value)
 ```
 
-Host: `CanvasImageSmoothing_set_imageSmoothingEnabled :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: bool)`
+Host: `api_host_canvas_image_smoothing_set_image_smoothing_enabled :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: bool)`
 
 ### `CanvasImageSmoothing_imageSmoothingQuality`
 
@@ -342,7 +342,7 @@ Host: `CanvasImageSmoothing_set_imageSmoothingEnabled :: proc(c: ^Call, ctx: Api
 string CanvasImageSmoothing_imageSmoothingQuality(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasImageSmoothing_imageSmoothingQuality :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_image_smoothing_image_smoothing_quality :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasImageSmoothing_set_imageSmoothingQuality`
 
@@ -350,7 +350,7 @@ Host: `CanvasImageSmoothing_imageSmoothingQuality :: proc(c: ^Call, ctx: Api_Can
 void CanvasImageSmoothing_set_imageSmoothingQuality(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasImageSmoothing_set_imageSmoothingQuality :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_image_smoothing_set_image_smoothing_quality :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasStyle_kind`
 
@@ -360,7 +360,7 @@ StyleKind CanvasStyle_kind(CanvasRenderingContext2D ctx, bool stroke)
 
 Which kind of style fillStyle (`stroke` false) or strokeStyle currently is.
 
-Host: `CanvasStyle_kind :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> Api_StyleKind`
+Host: `api_host_canvas_style_kind :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> Api_StyleKind`
 
 ### `CanvasStyle_color`
 
@@ -370,7 +370,7 @@ string CanvasStyle_color(CanvasRenderingContext2D ctx, bool stroke)
 
 The color style as `#rrggbb` or `rgba(...)`.
 
-Host: `CanvasStyle_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> string`
+Host: `api_host_canvas_style_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> string`
 
 ### `CanvasStyle_object`
 
@@ -381,7 +381,7 @@ u64 CanvasStyle_object(CanvasRenderingContext2D ctx, bool stroke)
 The script object of a gradient or pattern style: the one it was set from while that is alive, else a new one the
 caller owns (0 for a color style).
 
-Host: `CanvasStyle_object :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> u64`
+Host: `api_host_canvas_style_object :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> u64`
 
 ### `CanvasStyle_setColor`
 
@@ -391,7 +391,7 @@ bool CanvasStyle_setColor(CanvasRenderingContext2D ctx, bool stroke, string colo
 
 fillStyle = "color": false (and nothing changes) when it is not a color.
 
-Host: `CanvasStyle_setColor :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool, color: string) -> bool`
+Host: `api_host_canvas_style_set_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool, color: string) -> bool`
 
 ### `CanvasStyle_setObject`
 
@@ -401,7 +401,7 @@ void CanvasStyle_setObject(CanvasRenderingContext2D ctx, bool stroke, u64 object
 
 fillStyle = gradient or pattern object.
 
-Host: `CanvasStyle_setObject :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool, object: u64)`
+Host: `api_host_canvas_style_set_object :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool, object: u64)`
 
 ### `CanvasFillStrokeStyles_createLinearGradient`
 
@@ -411,7 +411,7 @@ CanvasGradient CanvasFillStrokeStyles_createLinearGradient(CanvasRenderingContex
 
 createLinearGradient (the arguments are finite: the binding refuses others).
 
-Host: `CanvasFillStrokeStyles_createLinearGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, x1: f64, y1: f64) -> u64`
+Host: `api_host_canvas_fill_stroke_styles_create_linear_gradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, x1: f64, y1: f64) -> u64`
 
 ### `CanvasFillStrokeStyles_createRadialGradient`
 
@@ -423,7 +423,7 @@ createRadialGradient: a negative radius raises Index_Size.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasFillStrokeStyles_createRadialGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> (u64, Api_Error)`
+Host: `api_host_canvas_fill_stroke_styles_create_radial_gradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> (u64, Api_Error)`
 
 ### `CanvasFillStrokeStyles_createConicGradient`
 
@@ -431,7 +431,7 @@ Host: `CanvasFillStrokeStyles_createRadialGradient :: proc(c: ^Call, ctx: Api_Ca
 CanvasGradient CanvasFillStrokeStyles_createConicGradient(CanvasRenderingContext2D ctx, f64 start_angle, f64 x, f64 y)
 ```
 
-Host: `CanvasFillStrokeStyles_createConicGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, start_angle: f64, x: f64, y: f64) -> u64`
+Host: `api_host_canvas_fill_stroke_styles_create_conic_gradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, start_angle: f64, x: f64, y: f64) -> u64`
 
 ### `Canvas_createPattern`
 
@@ -447,7 +447,7 @@ Odin: `canvas.createPattern`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Canvas_createPattern :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, repetition: string) -> (u64, Api_Error)`
+Host: `api_host_canvas_create_pattern :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, repetition: string) -> (u64, Api_Error)`
 
 ### `CanvasGradient_addColorStop`
 
@@ -459,7 +459,7 @@ addColorStop(offset, color): Index_Size outside 0 to 1, Syntax for a color that 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasGradient_addColorStop :: proc(c: ^Call, gradient: Api_CanvasGradient, offset: f64, color: string) -> Api_Error`
+Host: `api_host_canvas_gradient_add_color_stop :: proc(c: ^Call, gradient: Api_CanvasGradient, offset: f64, color: string) -> Api_Error`
 
 ### `CanvasPattern_setTransformMatrix`
 
@@ -469,7 +469,7 @@ void CanvasPattern_setTransformMatrix(CanvasPattern pattern, f64 m11, f64 m12, f
 
 pattern.setTransform(matrix): the six elements a b c d e f as m11 m12 m21 m22 m41 m42.
 
-Host: `CanvasPattern_setTransformMatrix :: proc(c: ^Call, pattern: Api_CanvasPattern, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
+Host: `api_host_canvas_pattern_set_transform_matrix :: proc(c: ^Call, pattern: Api_CanvasPattern, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
 
 ### `CanvasShadowStyles_shadowOffsetX`
 
@@ -477,7 +477,7 @@ Host: `CanvasPattern_setTransformMatrix :: proc(c: ^Call, pattern: Api_CanvasPat
 f64 CanvasShadowStyles_shadowOffsetX(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasShadowStyles_shadowOffsetX :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_shadow_styles_shadow_offset_x :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasShadowStyles_set_shadowOffsetX`
 
@@ -485,7 +485,7 @@ Host: `CanvasShadowStyles_shadowOffsetX :: proc(c: ^Call, ctx: Api_CanvasRenderi
 void CanvasShadowStyles_set_shadowOffsetX(CanvasRenderingContext2D ctx, f64 value)
 ```
 
-Host: `CanvasShadowStyles_set_shadowOffsetX :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_shadow_styles_set_shadow_offset_x :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasShadowStyles_shadowOffsetY`
 
@@ -493,7 +493,7 @@ Host: `CanvasShadowStyles_set_shadowOffsetX :: proc(c: ^Call, ctx: Api_CanvasRen
 f64 CanvasShadowStyles_shadowOffsetY(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasShadowStyles_shadowOffsetY :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_shadow_styles_shadow_offset_y :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasShadowStyles_set_shadowOffsetY`
 
@@ -501,7 +501,7 @@ Host: `CanvasShadowStyles_shadowOffsetY :: proc(c: ^Call, ctx: Api_CanvasRenderi
 void CanvasShadowStyles_set_shadowOffsetY(CanvasRenderingContext2D ctx, f64 value)
 ```
 
-Host: `CanvasShadowStyles_set_shadowOffsetY :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_shadow_styles_set_shadow_offset_y :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasShadowStyles_shadowBlur`
 
@@ -509,7 +509,7 @@ Host: `CanvasShadowStyles_set_shadowOffsetY :: proc(c: ^Call, ctx: Api_CanvasRen
 f64 CanvasShadowStyles_shadowBlur(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasShadowStyles_shadowBlur :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_shadow_styles_shadow_blur :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasShadowStyles_set_shadowBlur`
 
@@ -519,7 +519,7 @@ void CanvasShadowStyles_set_shadowBlur(CanvasRenderingContext2D ctx, f64 value)
 
 Negative or non-finite: ignored.
 
-Host: `CanvasShadowStyles_set_shadowBlur :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_shadow_styles_set_shadow_blur :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasShadowStyles_shadowColor`
 
@@ -527,7 +527,7 @@ Host: `CanvasShadowStyles_set_shadowBlur :: proc(c: ^Call, ctx: Api_CanvasRender
 string CanvasShadowStyles_shadowColor(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasShadowStyles_shadowColor :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_shadow_styles_shadow_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasShadowStyles_set_shadowColor`
 
@@ -535,7 +535,7 @@ Host: `CanvasShadowStyles_shadowColor :: proc(c: ^Call, ctx: Api_CanvasRendering
 void CanvasShadowStyles_set_shadowColor(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasShadowStyles_set_shadowColor :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_shadow_styles_set_shadow_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasFilters_filter`
 
@@ -543,7 +543,7 @@ Host: `CanvasShadowStyles_set_shadowColor :: proc(c: ^Call, ctx: Api_CanvasRende
 string CanvasFilters_filter(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasFilters_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_filters_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasFilters_set_filter`
 
@@ -554,7 +554,7 @@ void CanvasFilters_set_filter(CanvasRenderingContext2D ctx, string value)
 "none" or a list of CSS filter functions (blur, brightness, contrast, grayscale, hue-rotate, invert, opacity,
 saturate, sepia, drop-shadow); anything that does not parse is ignored.
 
-Host: `CanvasFilters_set_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_filters_set_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasRect_clearRect`
 
@@ -562,7 +562,7 @@ Host: `CanvasFilters_set_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContex
 void CanvasRect_clearRect(CanvasRenderingContext2D ctx, f64 x, f64 y, f64 w, f64 h)
 ```
 
-Host: `CanvasRect_clearRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
+Host: `api_host_canvas_rect_clear_rect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
 
 ### `CanvasRect_fillRect`
 
@@ -570,7 +570,7 @@ Host: `CanvasRect_clearRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D,
 void CanvasRect_fillRect(CanvasRenderingContext2D ctx, f64 x, f64 y, f64 w, f64 h)
 ```
 
-Host: `CanvasRect_fillRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
+Host: `api_host_canvas_rect_fill_rect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
 
 ### `CanvasRect_strokeRect`
 
@@ -578,7 +578,7 @@ Host: `CanvasRect_fillRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, 
 void CanvasRect_strokeRect(CanvasRenderingContext2D ctx, f64 x, f64 y, f64 w, f64 h)
 ```
 
-Host: `CanvasRect_strokeRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
+Host: `api_host_canvas_rect_stroke_rect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: f64, y: f64, w: f64, h: f64)`
 
 ### `CanvasDrawPath_beginPath`
 
@@ -586,7 +586,7 @@ Host: `CanvasRect_strokeRect :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D
 void CanvasDrawPath_beginPath(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasDrawPath_beginPath :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
+Host: `api_host_canvas_draw_path_begin_path :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D)`
 
 ### `CanvasDrawPath_fill`
 
@@ -596,7 +596,7 @@ void CanvasDrawPath_fill(CanvasRenderingContext2D ctx, u64 path, string rule)
 
 fill(path?, rule): `path` is a Path2D handle, 0 for the current path; rule "nonzero" or "evenodd".
 
-Host: `CanvasDrawPath_fill :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, rule: string)`
+Host: `api_host_canvas_draw_path_fill :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, rule: string)`
 
 ### `CanvasDrawPath_stroke`
 
@@ -604,7 +604,7 @@ Host: `CanvasDrawPath_fill :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, 
 void CanvasDrawPath_stroke(CanvasRenderingContext2D ctx, u64 path)
 ```
 
-Host: `CanvasDrawPath_stroke :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64)`
+Host: `api_host_canvas_draw_path_stroke :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64)`
 
 ### `CanvasDrawPath_clip`
 
@@ -612,7 +612,7 @@ Host: `CanvasDrawPath_stroke :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D
 void CanvasDrawPath_clip(CanvasRenderingContext2D ctx, u64 path, string rule)
 ```
 
-Host: `CanvasDrawPath_clip :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, rule: string)`
+Host: `api_host_canvas_draw_path_clip :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, rule: string)`
 
 ### `CanvasDrawPath_isPointInPath`
 
@@ -620,7 +620,7 @@ Host: `CanvasDrawPath_clip :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, 
 bool CanvasDrawPath_isPointInPath(CanvasRenderingContext2D ctx, u64 path, f64 x, f64 y, string rule)
 ```
 
-Host: `CanvasDrawPath_isPointInPath :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, x: f64, y: f64, rule: string) -> bool`
+Host: `api_host_canvas_draw_path_is_point_in_path :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, x: f64, y: f64, rule: string) -> bool`
 
 ### `CanvasDrawPath_isPointInStroke`
 
@@ -628,7 +628,7 @@ Host: `CanvasDrawPath_isPointInPath :: proc(c: ^Call, ctx: Api_CanvasRenderingCo
 bool CanvasDrawPath_isPointInStroke(CanvasRenderingContext2D ctx, u64 path, f64 x, f64 y)
 ```
 
-Host: `CanvasDrawPath_isPointInStroke :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, x: f64, y: f64) -> bool`
+Host: `api_host_canvas_draw_path_is_point_in_stroke :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, path: u64, x: f64, y: f64) -> bool`
 
 ### `CanvasText_fillText`
 
@@ -638,7 +638,7 @@ void CanvasText_fillText(CanvasRenderingContext2D ctx, string text, f64 x, f64 y
 
 fillText(text, x, y, maxWidth): `has_max` false when maxWidth was not given.
 
-Host: `CanvasText_fillText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string, x: f64, y: f64, max_width: f64, has_max: bool)`
+Host: `api_host_canvas_text_fill_text :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string, x: f64, y: f64, max_width: f64, has_max: bool)`
 
 ### `CanvasText_strokeText`
 
@@ -646,7 +646,7 @@ Host: `CanvasText_fillText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, 
 void CanvasText_strokeText(CanvasRenderingContext2D ctx, string text, f64 x, f64 y, f64 max_width, bool has_max)
 ```
 
-Host: `CanvasText_strokeText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string, x: f64, y: f64, max_width: f64, has_max: bool)`
+Host: `api_host_canvas_text_stroke_text :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string, x: f64, y: f64, max_width: f64, has_max: bool)`
 
 ### `CanvasText_measureText`
 
@@ -654,7 +654,7 @@ Host: `CanvasText_strokeText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D
 TextMetrics CanvasText_measureText(CanvasRenderingContext2D ctx, string text)
 ```
 
-Host: `CanvasText_measureText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string) -> u64`
+Host: `api_host_canvas_text_measure_text :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text: string) -> u64`
 
 ### `TextMetrics_width`
 
@@ -662,7 +662,7 @@ Host: `CanvasText_measureText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2
 f64 TextMetrics_width(TextMetrics m)
 ```
 
-Host: `TextMetrics_width :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_width :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_actualBoundingBoxLeft`
 
@@ -670,7 +670,7 @@ Host: `TextMetrics_width :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 f64 TextMetrics_actualBoundingBoxLeft(TextMetrics m)
 ```
 
-Host: `TextMetrics_actualBoundingBoxLeft :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_actual_bounding_box_left :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_actualBoundingBoxRight`
 
@@ -678,7 +678,7 @@ Host: `TextMetrics_actualBoundingBoxLeft :: proc(c: ^Call, m: Api_TextMetrics) -
 f64 TextMetrics_actualBoundingBoxRight(TextMetrics m)
 ```
 
-Host: `TextMetrics_actualBoundingBoxRight :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_actual_bounding_box_right :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_fontBoundingBoxAscent`
 
@@ -686,7 +686,7 @@ Host: `TextMetrics_actualBoundingBoxRight :: proc(c: ^Call, m: Api_TextMetrics) 
 f64 TextMetrics_fontBoundingBoxAscent(TextMetrics m)
 ```
 
-Host: `TextMetrics_fontBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_font_bounding_box_ascent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_fontBoundingBoxDescent`
 
@@ -694,7 +694,7 @@ Host: `TextMetrics_fontBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics) -
 f64 TextMetrics_fontBoundingBoxDescent(TextMetrics m)
 ```
 
-Host: `TextMetrics_fontBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_font_bounding_box_descent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_actualBoundingBoxAscent`
 
@@ -702,7 +702,7 @@ Host: `TextMetrics_fontBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics) 
 f64 TextMetrics_actualBoundingBoxAscent(TextMetrics m)
 ```
 
-Host: `TextMetrics_actualBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_actual_bounding_box_ascent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_actualBoundingBoxDescent`
 
@@ -710,7 +710,7 @@ Host: `TextMetrics_actualBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics)
 f64 TextMetrics_actualBoundingBoxDescent(TextMetrics m)
 ```
 
-Host: `TextMetrics_actualBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_actual_bounding_box_descent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_emHeightAscent`
 
@@ -718,7 +718,7 @@ Host: `TextMetrics_actualBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics
 f64 TextMetrics_emHeightAscent(TextMetrics m)
 ```
 
-Host: `TextMetrics_emHeightAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_em_height_ascent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_emHeightDescent`
 
@@ -726,7 +726,7 @@ Host: `TextMetrics_emHeightAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 f64 TextMetrics_emHeightDescent(TextMetrics m)
 ```
 
-Host: `TextMetrics_emHeightDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_em_height_descent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_hangingBaseline`
 
@@ -734,7 +734,7 @@ Host: `TextMetrics_emHeightDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 f64 TextMetrics_hangingBaseline(TextMetrics m)
 ```
 
-Host: `TextMetrics_hangingBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_hanging_baseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_alphabeticBaseline`
 
@@ -742,7 +742,7 @@ Host: `TextMetrics_hangingBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 f64 TextMetrics_alphabeticBaseline(TextMetrics m)
 ```
 
-Host: `TextMetrics_alphabeticBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_alphabetic_baseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `TextMetrics_ideographicBaseline`
 
@@ -750,7 +750,7 @@ Host: `TextMetrics_alphabeticBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f
 f64 TextMetrics_ideographicBaseline(TextMetrics m)
 ```
 
-Host: `TextMetrics_ideographicBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
+Host: `api_host_text_metrics_ideographic_baseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64`
 
 ### `CanvasDrawImage_drawImage`
 
@@ -765,7 +765,7 @@ pixels, raises Invalid_State.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasDrawImage_drawImage :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) -> Api_Error`
+Host: `api_host_canvas_draw_image_draw_image :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) -> Api_Error`
 
 ### `CanvasImageData_maxBytes`
 
@@ -775,7 +775,7 @@ u64 CanvasImageData_maxBytes()
 
 The largest ImageData a script may make or read back, in bytes (canvas.max_image_data_bytes).
 
-Host: `CanvasImageData_maxBytes :: proc(c: ^Call) -> u64`
+Host: `api_host_canvas_image_data_max_bytes :: proc(c: ^Call) -> u64`
 
 ### `CanvasImageData_get`
 
@@ -789,7 +789,7 @@ asks CanvasImageData_maxBytes first and throws a RangeError).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasImageData_get :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: i32, y: i32, w: i32, h: i32, data: []u8) -> Api_Error`
+Host: `api_host_canvas_image_data_get :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: i32, y: i32, w: i32, h: i32, data: []u8) -> Api_Error`
 
 ### `CanvasImageData_put`
 
@@ -799,7 +799,7 @@ void CanvasImageData_put(CanvasRenderingContext2D ctx, bytes data, i32 data_w, i
 
 putImageData: the dirty rectangle of `data` (data_w x data_h straight RGBA8) at (dx, dy).
 
-Host: `CanvasImageData_put :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, data: []u8, data_w: i32, data_h: i32, dx: i32, dy: i32, dirty_x: i32, dirty_y: i32, dirty_w: i32, dirty_h: i32)`
+Host: `api_host_canvas_image_data_put :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, data: []u8, data_w: i32, data_h: i32, dx: i32, dy: i32, dirty_x: i32, dirty_y: i32, dirty_w: i32, dirty_h: i32)`
 
 ### `CanvasPathDrawingStyles_lineWidth`
 
@@ -807,7 +807,7 @@ Host: `CanvasImageData_put :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, 
 f64 CanvasPathDrawingStyles_lineWidth(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_lineWidth :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_path_drawing_styles_line_width :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasPathDrawingStyles_set_lineWidth`
 
@@ -817,7 +817,7 @@ void CanvasPathDrawingStyles_set_lineWidth(CanvasRenderingContext2D ctx, f64 val
 
 Zero, negative or non-finite: ignored.
 
-Host: `CanvasPathDrawingStyles_set_lineWidth :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_path_drawing_styles_set_line_width :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasPathDrawingStyles_lineCap`
 
@@ -825,7 +825,7 @@ Host: `CanvasPathDrawingStyles_set_lineWidth :: proc(c: ^Call, ctx: Api_CanvasRe
 string CanvasPathDrawingStyles_lineCap(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_lineCap :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_path_drawing_styles_line_cap :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasPathDrawingStyles_set_lineCap`
 
@@ -833,7 +833,7 @@ Host: `CanvasPathDrawingStyles_lineCap :: proc(c: ^Call, ctx: Api_CanvasRenderin
 void CanvasPathDrawingStyles_set_lineCap(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasPathDrawingStyles_set_lineCap :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_path_drawing_styles_set_line_cap :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasPathDrawingStyles_lineJoin`
 
@@ -841,7 +841,7 @@ Host: `CanvasPathDrawingStyles_set_lineCap :: proc(c: ^Call, ctx: Api_CanvasRend
 string CanvasPathDrawingStyles_lineJoin(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_lineJoin :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_path_drawing_styles_line_join :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasPathDrawingStyles_set_lineJoin`
 
@@ -849,7 +849,7 @@ Host: `CanvasPathDrawingStyles_lineJoin :: proc(c: ^Call, ctx: Api_CanvasRenderi
 void CanvasPathDrawingStyles_set_lineJoin(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasPathDrawingStyles_set_lineJoin :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_path_drawing_styles_set_line_join :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasPathDrawingStyles_miterLimit`
 
@@ -857,7 +857,7 @@ Host: `CanvasPathDrawingStyles_set_lineJoin :: proc(c: ^Call, ctx: Api_CanvasRen
 f64 CanvasPathDrawingStyles_miterLimit(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_miterLimit :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_path_drawing_styles_miter_limit :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasPathDrawingStyles_set_miterLimit`
 
@@ -865,7 +865,7 @@ Host: `CanvasPathDrawingStyles_miterLimit :: proc(c: ^Call, ctx: Api_CanvasRende
 void CanvasPathDrawingStyles_set_miterLimit(CanvasRenderingContext2D ctx, f64 value)
 ```
 
-Host: `CanvasPathDrawingStyles_set_miterLimit :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_path_drawing_styles_set_miter_limit :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasPathDrawingStyles_lineDashOffset`
 
@@ -873,7 +873,7 @@ Host: `CanvasPathDrawingStyles_set_miterLimit :: proc(c: ^Call, ctx: Api_CanvasR
 f64 CanvasPathDrawingStyles_lineDashOffset(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_lineDashOffset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
+Host: `api_host_canvas_path_drawing_styles_line_dash_offset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> f64`
 
 ### `CanvasPathDrawingStyles_set_lineDashOffset`
 
@@ -881,7 +881,7 @@ Host: `CanvasPathDrawingStyles_lineDashOffset :: proc(c: ^Call, ctx: Api_CanvasR
 void CanvasPathDrawingStyles_set_lineDashOffset(CanvasRenderingContext2D ctx, f64 value)
 ```
 
-Host: `CanvasPathDrawingStyles_set_lineDashOffset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
+Host: `api_host_canvas_path_drawing_styles_set_line_dash_offset :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: f64)`
 
 ### `CanvasPathDrawingStyles_setLineDash`
 
@@ -891,7 +891,7 @@ void CanvasPathDrawingStyles_setLineDash(CanvasRenderingContext2D ctx, f64[] seg
 
 setLineDash(segments): ignored when an entry is negative or not finite; an odd count is repeated.
 
-Host: `CanvasPathDrawingStyles_setLineDash :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, segments: []f64)`
+Host: `api_host_canvas_path_drawing_styles_set_line_dash :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, segments: []f64)`
 
 ### `CanvasPathDrawingStyles_lineDashCount`
 
@@ -899,7 +899,7 @@ Host: `CanvasPathDrawingStyles_setLineDash :: proc(c: ^Call, ctx: Api_CanvasRend
 i32 CanvasPathDrawingStyles_lineDashCount(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasPathDrawingStyles_lineDashCount :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> i32`
+Host: `api_host_canvas_path_drawing_styles_line_dash_count :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> i32`
 
 ### `CanvasPathDrawingStyles_lineDashAt`
 
@@ -907,7 +907,7 @@ Host: `CanvasPathDrawingStyles_lineDashCount :: proc(c: ^Call, ctx: Api_CanvasRe
 f64 CanvasPathDrawingStyles_lineDashAt(CanvasRenderingContext2D ctx, i32 index)
 ```
 
-Host: `CanvasPathDrawingStyles_lineDashAt :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, index: i32) -> f64`
+Host: `api_host_canvas_path_drawing_styles_line_dash_at :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, index: i32) -> f64`
 
 ### `CanvasTextDrawingStyles_lang`
 
@@ -915,7 +915,7 @@ Host: `CanvasPathDrawingStyles_lineDashAt :: proc(c: ^Call, ctx: Api_CanvasRende
 string CanvasTextDrawingStyles_lang(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_lang`
 
@@ -923,7 +923,7 @@ Host: `CanvasTextDrawingStyles_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingCo
 void CanvasTextDrawingStyles_set_lang(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_font`
 
@@ -934,7 +934,7 @@ string CanvasTextDrawingStyles_font(CanvasRenderingContext2D ctx)
 The CSS font shorthand; one that does not parse is ignored. Relative units (em, %) are relative to the canvas
 element's font size.
 
-Host: `CanvasTextDrawingStyles_font :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_font :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_font`
 
@@ -942,7 +942,7 @@ Host: `CanvasTextDrawingStyles_font :: proc(c: ^Call, ctx: Api_CanvasRenderingCo
 void CanvasTextDrawingStyles_set_font(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_font :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_font :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_textAlign`
 
@@ -950,7 +950,7 @@ Host: `CanvasTextDrawingStyles_set_font :: proc(c: ^Call, ctx: Api_CanvasRenderi
 string CanvasTextDrawingStyles_textAlign(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_textAlign :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_text_align :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_textAlign`
 
@@ -958,7 +958,7 @@ Host: `CanvasTextDrawingStyles_textAlign :: proc(c: ^Call, ctx: Api_CanvasRender
 void CanvasTextDrawingStyles_set_textAlign(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_textAlign :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_text_align :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_textBaseline`
 
@@ -966,7 +966,7 @@ Host: `CanvasTextDrawingStyles_set_textAlign :: proc(c: ^Call, ctx: Api_CanvasRe
 string CanvasTextDrawingStyles_textBaseline(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_textBaseline :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_text_baseline :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_textBaseline`
 
@@ -974,7 +974,7 @@ Host: `CanvasTextDrawingStyles_textBaseline :: proc(c: ^Call, ctx: Api_CanvasRen
 void CanvasTextDrawingStyles_set_textBaseline(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_textBaseline :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_text_baseline :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_direction`
 
@@ -982,7 +982,7 @@ Host: `CanvasTextDrawingStyles_set_textBaseline :: proc(c: ^Call, ctx: Api_Canva
 string CanvasTextDrawingStyles_direction(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_direction :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_direction :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_direction`
 
@@ -990,7 +990,7 @@ Host: `CanvasTextDrawingStyles_direction :: proc(c: ^Call, ctx: Api_CanvasRender
 void CanvasTextDrawingStyles_set_direction(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_direction :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_direction :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_letterSpacing`
 
@@ -998,7 +998,7 @@ Host: `CanvasTextDrawingStyles_set_direction :: proc(c: ^Call, ctx: Api_CanvasRe
 string CanvasTextDrawingStyles_letterSpacing(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_letterSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_letter_spacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_letterSpacing`
 
@@ -1006,7 +1006,7 @@ Host: `CanvasTextDrawingStyles_letterSpacing :: proc(c: ^Call, ctx: Api_CanvasRe
 void CanvasTextDrawingStyles_set_letterSpacing(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_letterSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_letter_spacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_wordSpacing`
 
@@ -1014,7 +1014,7 @@ Host: `CanvasTextDrawingStyles_set_letterSpacing :: proc(c: ^Call, ctx: Api_Canv
 string CanvasTextDrawingStyles_wordSpacing(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_wordSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_word_spacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_wordSpacing`
 
@@ -1022,7 +1022,7 @@ Host: `CanvasTextDrawingStyles_wordSpacing :: proc(c: ^Call, ctx: Api_CanvasRend
 void CanvasTextDrawingStyles_set_wordSpacing(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_wordSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_word_spacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_fontKerning`
 
@@ -1030,7 +1030,7 @@ Host: `CanvasTextDrawingStyles_set_wordSpacing :: proc(c: ^Call, ctx: Api_Canvas
 string CanvasTextDrawingStyles_fontKerning(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_fontKerning :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_font_kerning :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_fontKerning`
 
@@ -1038,7 +1038,7 @@ Host: `CanvasTextDrawingStyles_fontKerning :: proc(c: ^Call, ctx: Api_CanvasRend
 void CanvasTextDrawingStyles_set_fontKerning(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_fontKerning :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_font_kerning :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_fontStretch`
 
@@ -1046,7 +1046,7 @@ Host: `CanvasTextDrawingStyles_set_fontKerning :: proc(c: ^Call, ctx: Api_Canvas
 string CanvasTextDrawingStyles_fontStretch(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_fontStretch :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_font_stretch :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_fontStretch`
 
@@ -1054,7 +1054,7 @@ Host: `CanvasTextDrawingStyles_fontStretch :: proc(c: ^Call, ctx: Api_CanvasRend
 void CanvasTextDrawingStyles_set_fontStretch(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_fontStretch :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_font_stretch :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_fontVariantCaps`
 
@@ -1062,7 +1062,7 @@ Host: `CanvasTextDrawingStyles_set_fontStretch :: proc(c: ^Call, ctx: Api_Canvas
 string CanvasTextDrawingStyles_fontVariantCaps(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_fontVariantCaps :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_font_variant_caps :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_fontVariantCaps`
 
@@ -1070,7 +1070,7 @@ Host: `CanvasTextDrawingStyles_fontVariantCaps :: proc(c: ^Call, ctx: Api_Canvas
 void CanvasTextDrawingStyles_set_fontVariantCaps(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_fontVariantCaps :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_font_variant_caps :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasTextDrawingStyles_textRendering`
 
@@ -1078,7 +1078,7 @@ Host: `CanvasTextDrawingStyles_set_fontVariantCaps :: proc(c: ^Call, ctx: Api_Ca
 string CanvasTextDrawingStyles_textRendering(CanvasRenderingContext2D ctx)
 ```
 
-Host: `CanvasTextDrawingStyles_textRendering :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
+Host: `api_host_canvas_text_drawing_styles_text_rendering :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string`
 
 ### `CanvasTextDrawingStyles_set_textRendering`
 
@@ -1086,7 +1086,7 @@ Host: `CanvasTextDrawingStyles_textRendering :: proc(c: ^Call, ctx: Api_CanvasRe
 void CanvasTextDrawingStyles_set_textRendering(CanvasRenderingContext2D ctx, string value)
 ```
 
-Host: `CanvasTextDrawingStyles_set_textRendering :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
+Host: `api_host_canvas_text_drawing_styles_set_text_rendering :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string)`
 
 ### `CanvasPath_closePath`
 
@@ -1096,7 +1096,7 @@ void CanvasPath_closePath(CanvasPathTarget p)
 
 /////////////////////////////
 
-Host: `CanvasPath_closePath :: proc(c: ^Call, p: Api_CanvasPathTarget)`
+Host: `api_host_canvas_path_close_path :: proc(c: ^Call, p: Api_CanvasPathTarget)`
 
 ### `CanvasPath_moveTo`
 
@@ -1104,7 +1104,7 @@ Host: `CanvasPath_closePath :: proc(c: ^Call, p: Api_CanvasPathTarget)`
 void CanvasPath_moveTo(CanvasPathTarget p, f64 x, f64 y)
 ```
 
-Host: `CanvasPath_moveTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64)`
+Host: `api_host_canvas_path_move_to :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64)`
 
 ### `CanvasPath_lineTo`
 
@@ -1112,7 +1112,7 @@ Host: `CanvasPath_moveTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f
 void CanvasPath_lineTo(CanvasPathTarget p, f64 x, f64 y)
 ```
 
-Host: `CanvasPath_lineTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64)`
+Host: `api_host_canvas_path_line_to :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64)`
 
 ### `CanvasPath_quadraticCurveTo`
 
@@ -1120,7 +1120,7 @@ Host: `CanvasPath_lineTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f
 void CanvasPath_quadraticCurveTo(CanvasPathTarget p, f64 cpx, f64 cpy, f64 x, f64 y)
 ```
 
-Host: `CanvasPath_quadraticCurveTo :: proc(c: ^Call, p: Api_CanvasPathTarget, cpx: f64, cpy: f64, x: f64, y: f64)`
+Host: `api_host_canvas_path_quadratic_curve_to :: proc(c: ^Call, p: Api_CanvasPathTarget, cpx: f64, cpy: f64, x: f64, y: f64)`
 
 ### `CanvasPath_bezierCurveTo`
 
@@ -1128,7 +1128,7 @@ Host: `CanvasPath_quadraticCurveTo :: proc(c: ^Call, p: Api_CanvasPathTarget, cp
 void CanvasPath_bezierCurveTo(CanvasPathTarget p, f64 cp1x, f64 cp1y, f64 cp2x, f64 cp2y, f64 x, f64 y)
 ```
 
-Host: `CanvasPath_bezierCurveTo :: proc(c: ^Call, p: Api_CanvasPathTarget, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64)`
+Host: `api_host_canvas_path_bezier_curve_to :: proc(c: ^Call, p: Api_CanvasPathTarget, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64)`
 
 ### `CanvasPath_arcTo`
 
@@ -1140,7 +1140,7 @@ A negative radius raises Index_Size.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasPath_arcTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) -> Api_Error`
+Host: `api_host_canvas_path_arc_to :: proc(c: ^Call, p: Api_CanvasPathTarget, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) -> Api_Error`
 
 ### `CanvasPath_rect`
 
@@ -1148,7 +1148,7 @@ Host: `CanvasPath_arcTo :: proc(c: ^Call, p: Api_CanvasPathTarget, x1: f64, y1: 
 void CanvasPath_rect(CanvasPathTarget p, f64 x, f64 y, f64 w, f64 h)
 ```
 
-Host: `CanvasPath_rect :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, w: f64, h: f64)`
+Host: `api_host_canvas_path_rect :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, w: f64, h: f64)`
 
 ### `CanvasPath_roundRect`
 
@@ -1161,7 +1161,7 @@ then y radius each. A negative radius raises Range.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasPath_roundRect :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, w: f64, h: f64, radii: []f64) -> Api_Error`
+Host: `api_host_canvas_path_round_rect :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, w: f64, h: f64, radii: []f64) -> Api_Error`
 
 ### `CanvasPath_arc`
 
@@ -1171,7 +1171,7 @@ void CanvasPath_arc(CanvasPathTarget p, f64 x, f64 y, f64 radius, f64 start_angl
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasPath_arc :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> Api_Error`
+Host: `api_host_canvas_path_arc :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> Api_Error`
 
 ### `CanvasPath_ellipse`
 
@@ -1181,7 +1181,7 @@ void CanvasPath_ellipse(CanvasPathTarget p, f64 x, f64 y, f64 radius_x, f64 radi
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CanvasPath_ellipse :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> Api_Error`
+Host: `api_host_canvas_path_ellipse :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> Api_Error`
 
 ### `Path2D_create`
 
@@ -1192,7 +1192,7 @@ Path2D Path2D_create(u64 from, string svg)
 new Path2D(): empty; `from` a Path2D handle to copy (0 for none); `svg` path data (M, L, H, V, C, S, Q, T, A, Z and
 their relative forms) appended when not empty (an invalid string leaves what parsed before the error).
 
-Host: `Path2D_create :: proc(c: ^Call, from: u64, svg: string) -> u64`
+Host: `api_host_path2_d_create :: proc(c: ^Call, from: u64, svg: string) -> u64`
 
 ### `Path2D_addPath`
 
@@ -1202,7 +1202,7 @@ void Path2D_addPath(Path2D target, Path2D path, f64 m11, f64 m12, f64 m21, f64 m
 
 addPath(path, matrix).
 
-Host: `Path2D_addPath :: proc(c: ^Call, target: Api_Path2D, path: Api_Path2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
+Host: `api_host_path2_d_add_path :: proc(c: ^Call, target: Api_Path2D, path: Api_Path2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64)`
 
 ### `HTMLCanvasElement_transferControl`
 
@@ -1216,7 +1216,7 @@ it has a context or was transferred before.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLCanvasElement_transferControl :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> (u64, Api_Error)`
+Host: `api_host_html_canvas_element_transfer_control :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_takeForTransfer`
 
@@ -1229,7 +1229,7 @@ has a context. Data_Clone: it was transferred before.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_takeForTransfer :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_take_for_transfer :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_adoptTransfer`
 
@@ -1239,7 +1239,7 @@ OffscreenCanvas OffscreenCanvas_adoptTransfer(u64 token) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_adoptTransfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_adopt_transfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_create`
 
@@ -1251,7 +1251,7 @@ new OffscreenCanvas(width, height): Quota over the limits.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_width`
 
@@ -1259,7 +1259,7 @@ Host: `OffscreenCanvas_create :: proc(c: ^Call, width: u64, height: u64) -> (u64
 u64 OffscreenCanvas_width(OffscreenCanvas canvas)
 ```
 
-Host: `OffscreenCanvas_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64`
+Host: `api_host_offscreen_canvas_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64`
 
 ### `OffscreenCanvas_height`
 
@@ -1267,7 +1267,7 @@ Host: `OffscreenCanvas_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u
 u64 OffscreenCanvas_height(OffscreenCanvas canvas)
 ```
 
-Host: `OffscreenCanvas_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64`
+Host: `api_host_offscreen_canvas_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> u64`
 
 ### `OffscreenCanvas_set_width`
 
@@ -1279,7 +1279,7 @@ Sets the size: the canvas is cleared and its context reset. Quota over the limit
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_set_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error`
+Host: `api_host_offscreen_canvas_set_width :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error`
 
 ### `OffscreenCanvas_set_height`
 
@@ -1289,7 +1289,7 @@ void OffscreenCanvas_set_height(OffscreenCanvas canvas, u64 value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_set_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error`
+Host: `api_host_offscreen_canvas_set_height :: proc(c: ^Call, canvas: Api_OffscreenCanvas, value: u64) -> Api_Error`
 
 ### `OffscreenCanvas_context2d`
 
@@ -1299,7 +1299,7 @@ CanvasRenderingContext2D OffscreenCanvas_context2d(OffscreenCanvas canvas, bool 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_context2d :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_context2d :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_transferToImageBitmap`
 
@@ -1311,7 +1311,7 @@ transferToImageBitmap(): the pixels move to a new ImageBitmap and the canvas is 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_transferToImageBitmap :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_transfer_to_image_bitmap :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -> (u64, Api_Error)`
 
 ### `ImageBitmap_width`
 
@@ -1319,7 +1319,7 @@ Host: `OffscreenCanvas_transferToImageBitmap :: proc(c: ^Call, canvas: Api_Offsc
 u32 ImageBitmap_width(ImageBitmap bitmap)
 ```
 
-Host: `ImageBitmap_width :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32`
+Host: `api_host_image_bitmap_width :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32`
 
 ### `ImageBitmap_height`
 
@@ -1327,7 +1327,7 @@ Host: `ImageBitmap_width :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32`
 u32 ImageBitmap_height(ImageBitmap bitmap)
 ```
 
-Host: `ImageBitmap_height :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32`
+Host: `api_host_image_bitmap_height :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32`
 
 ### `ImageBitmap_close`
 
@@ -1337,7 +1337,7 @@ void ImageBitmap_close(ImageBitmap bitmap)
 
 bitmap.close(): the pixels are freed; the bitmap is 0 x 0 from then on.
 
-Host: `ImageBitmap_close :: proc(c: ^Call, bitmap: Api_ImageBitmap)`
+Host: `api_host_image_bitmap_close :: proc(c: ^Call, bitmap: Api_ImageBitmap)`
 
 ### `Canvas_createBitmap`
 
@@ -1358,7 +1358,7 @@ Odin: `canvas.createBitmap`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Canvas_createBitmap :: proc(c: ^Call, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error)`
+Host: `api_host_canvas_create_bitmap :: proc(c: ^Call, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error)`
 
 ### `Canvas_bitmapFromPixels`
 
@@ -1373,7 +1373,7 @@ Odin: `canvas.bitmapFromPixels`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Canvas_bitmapFromPixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error)`
+Host: `api_host_canvas_bitmap_from_pixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, orient: i32, premul: i32, colorspace: i32, resize_w: i32, resize_h: i32, resize_q: i32) -> (u64, Api_Error)`
 
 ### `HTMLCanvasElement_bitmapRenderer`
 
@@ -1387,7 +1387,7 @@ holds the canvas (the kinds cannot be mixed).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLCanvasElement_bitmapRenderer :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool) -> (u64, Api_Error)`
+Host: `api_host_html_canvas_element_bitmap_renderer :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool) -> (u64, Api_Error)`
 
 ### `OffscreenCanvas_bitmapRenderer`
 
@@ -1397,7 +1397,7 @@ ImageBitmapRenderingContext OffscreenCanvas_bitmapRenderer(OffscreenCanvas canva
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `OffscreenCanvas_bitmapRenderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool) -> (u64, Api_Error)`
+Host: `api_host_offscreen_canvas_bitmap_renderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool) -> (u64, Api_Error)`
 
 ### `ImageBitmapRenderingContext_canvas`
 
@@ -1407,7 +1407,7 @@ u64 ImageBitmapRenderingContext_canvas(ImageBitmapRenderingContext ctx)
 
 context.canvas: the owning <canvas> node or OffscreenCanvas object (0 when the canvas is gone).
 
-Host: `ImageBitmapRenderingContext_canvas :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext) -> u64`
+Host: `api_host_image_bitmap_rendering_context_canvas :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext) -> u64`
 
 ### `ImageBitmapRenderingContext_transferFromImageBitmap`
 
@@ -1420,5 +1420,5 @@ transferFromImageBitmap(bitmap): display the bitmap (its pixels move into the ca
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ImageBitmapRenderingContext_transferFromImageBitmap :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext, bitmap: u64, has_bitmap: bool) -> Api_Error`
+Host: `api_host_image_bitmap_rendering_context_transfer_from_image_bitmap :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext, bitmap: u64, has_bitmap: bool) -> Api_Error`
 

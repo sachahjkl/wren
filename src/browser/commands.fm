@@ -19,7 +19,6 @@ i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Command_Proc :: proc(app: ^App, t: ^Tab, c: ^Command)
 Command_Test :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool
@@ -71,7 +70,7 @@ command :: proc(app: ^App, name: string) -> ^Command {
 
 @(private = "file")
 commands_ready :: proc(app: ^App) {
-	if app.cmds.built { return }
+	if app.cmds.built do return
 	commands_build(&app.cmds)
 	// (the ids before the first key is read: a person's key on one takes its chord from the first frame)
 	specs := (memory.make_slice(ui.Command, app.cmds.list.count, context.temp_allocator) or_else nil)
@@ -83,7 +82,7 @@ commands_ready :: proc(app: ^App) {
 
 commands_destroy :: proc(r: ^Command_Registry) {
 	ui.keymap_destroy(&r.keymap) // (read from the settings before the registry is built)
-	if !r.built { return }
+	if !r.built do return
 	collections.destroy(&r.list)
 	collections.destroy(&r.index)
 	base.arena_destroy(&r.arena)
@@ -94,7 +93,7 @@ command_enabled :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return c.enab
 
 // Runs `c` when it is enabled; true when it ran.
 command_run :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
-	if c == nil || c.run == nil || !command_enabled(app, t, c) { return false }
+	if c == nil || c.run == nil || !command_enabled(app, t, c) do return false
 	// during a chrome frame (shell_frames.odin) once the page holding the thread is done, but what acts on the chrome alone
 	if shell_nested() && !c.chrome_only { shell_defer({ kind = .Command, tab = t != nil ?t.id: 0, text = (strings.clone(c.id, context.allocator) or_else "") }); return true }
 	c.run(app, t, c)
@@ -174,14 +173,14 @@ commands_dispatch :: proc(app: ^App) -> bool {
 
 // One of the command's keys in effect was pressed this frame (ui.command_pressed: the press is taken). `disabled`: none
 // is taken.
-command_pressed :: proc(app: ^App, c: ^Command, disabled: bool = false) -> bool {
+command_pressed :: proc(_: ^App, c: ^Command, disabled: bool = false) -> bool {
 	return ui.command_pressed(c.spec, disabled)
 }
 
 // A menu item for a command: its title, first shortcut, glyph, check mark and condition. True when it ran.
 menu_command :: proc(app: ^App, t: ^Tab, name: string, title: string = "", force_disabled: bool = false) -> bool {
 	c := command(app, name)
-	if c == nil { return false }
+	if c == nil do return false
 	checked := c.checked != nil && c.checked(app, t, c)
 	if ui.menu_item(title != "" ?title: i18n.tr(c.label), ui.command_shortcut(c.spec), checked = checked, icon = c.icon, disabled = force_disabled || !command_enabled(app, t, c)).clicked {
 		return command_run(app, t, c)
@@ -193,17 +192,17 @@ menu_command :: proc(app: ^App, t: ^Tab, name: string, title: string = "", force
 // The commands
 
 @(private = "file")
-web_tab :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.kind == .Web }
+web_tab :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil && t.kind == .Web }
 
 @(private = "file")
-has_tab :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil }
+has_tab :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil }
 
 @(private = "file")
-web_page :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.kind == .Web && t.page != nil }
+web_page :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil && t.kind == .Web && t.page != nil }
 
 // The host of the tab's document ("" for about:, file:, data: documents and other views).
 tab_host :: proc(t: ^Tab) -> string {
-	if t == nil || t.kind != .Web || t.page == nil { return "" }
+	if t == nil || t.kind != .Web || t.page == nil do return ""
 	return base.ascii_lower(t.page.env.location.host)
 }
 
@@ -250,7 +249,7 @@ command_add_def :: proc(r: ^Command_Registry, d: Command_Def) {
 }
 
 commands_build :: proc(r: ^Command_Registry) {
-	if r.built { return }
+	if r.built do return
 	r.built = true
 	_       = base.arena_init_growing(&r.arena)
 	a      := base.arena_allocator(&r.arena)
@@ -357,14 +356,14 @@ commands_build :: proc(r: ^Command_Registry) {
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { go_history(app, t, +1) } })
 	add(r, {id = "nav.reload", label = "Reload", group = "Navigation", tags = command_words(r, "refresh"), keys = command_keys(r, {key = .F5}, {key = .R, mods = ctrl}),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) {
-				if t.page != nil && page.navigation_user_reload(t.page) { return } // the page's navigate listener took it
+				if t.page != nil && page.navigation_user_reload(t.page) do return // the page's navigate listener took it
 				reload(app, t)
 			}})
 	// the document and everything it loads from the network (cache mode reload); F5 only revalidates the document
 	add(r, {id = "nav.reload_bypass_cache", label = "Reload without the cache", group = "Navigation", tags = command_words(r, "hard refresh force"),
 			keys = command_keys(r, {key = .F5, mods = ctrl}, {key = .R, mods = cs}),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) {
-				if t.page != nil && page.navigation_user_reload(t.page) { return }
+				if t.page != nil && page.navigation_user_reload(t.page) do return
 				reload(app, t, bypass_cache = true)
 			}})
 	add(r, {id = "nav.stop", label = "Stop loading", group = "Navigation", tags = command_words(r, "cancel abort"),
@@ -653,7 +652,7 @@ commands_build :: proc(r: ^Command_Registry) {
 
 // The system's file manager on `dir` (platform.open_path: ShellExecute on Windows, xdg / the portal on Linux).
 shell_open_folder :: proc(dir: string) {
-	if dir == "" { return }
+	if dir == "" do return
 	ui.open(dir) // (on the toolkit's chores: a launch can wait on the shell)
 }
 
@@ -684,7 +683,7 @@ site_matches :: proc(host, pattern: string) -> bool {
 }
 
 site_listed :: proc(list: string, host: string) -> bool {
-	for p in site_list(list) { if site_matches(host, p) { return true } }
+	for p in site_list(list) { if site_matches(host, p) do return true }
 
 	return false
 }
@@ -695,7 +694,7 @@ site_list_edit :: proc(list, host: string, add: bool, allocator: Allocator = con
 	found := false
 
 	for s in site_list(list) {
-		if s == host { found = true; if !add { continue } }
+		if s == host { found = true; if !add do continue }
 		collections.append(&items, s)
 	}
 
@@ -705,14 +704,14 @@ site_list_edit :: proc(list, host: string, add: bool, allocator: Allocator = con
 
 js_on_for :: proc(p: ^config.Prefs, host: string) -> bool {
 	if site_listed(config.string_of(p, "javascript.sites.disabled"), host) { return false }
-	if config.bool_of(p, "javascript.enabled") { return true }
+	if config.bool_of(p, "javascript.enabled") do return true
 	return site_listed(config.string_of(p, "javascript.sites.enabled"), host)
 }
 
 // Turns JavaScript off (on) for the tab's site, then reloads it (the setting applies to documents loaded after it).
 js_toggle_site :: proc(app: ^App, t: ^Tab) {
 	host := tab_host(t)
-	if host == "" { return }
+	if host == "" do return
 	p := &app.prefs
 	set :: proc(app: ^App, name, value: string) -> bool {
 		if err := config.set_from_string(&app.prefs, name, value, .User); err != .None { announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err))); return false }

@@ -15,7 +15,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The accessibility tree of the page shown in a window (src/a11y): a tree of its own, grafted under the page area of
 // the chrome's tree (A11y_Info.graft), sent after the chrome's (the graft node must be there first). Each frame's
@@ -76,7 +75,7 @@ page_a11y_destroy :: proc(pa: ^Page_A11y) {
 
 @(private = "file")
 doc_tree_free :: proc(d: ^Doc_Tree) {
-	if d == nil { return }
+	if d == nil do return
 	a11y.live_destroy(&d.live)
 	platform.a11y_update_destroy(&d.full)
 	platform.a11y_diff_destroy(&d.diff)
@@ -98,8 +97,8 @@ page_tree_id :: proc(id: u64) -> platform.A11y_Tree_Id {
 // In the page area's build: the page's tree is grafted there, and while the page has the keyboard screen readers are
 // in it (its own focus counts).
 page_a11y_graft :: proc(app: ^App, t: ^Tab, pb: ^ui.Box) {
-	if t == nil || t.page == nil || t.kind != .Web || !ui.a11y_wanted() { return }
-	if !a11y.settings_from_prefs(&app.prefs).enabled { return }
+	if t == nil || t.page == nil || t.kind != .Web || !ui.a11y_wanted() do return
+	if !a11y.settings_from_prefs(&app.prefs).enabled do return
 	ui.a11y_set(pb, {graft = page_tree_id(t.id)})
 	window_own(app).a11y.grafted = t.id
 	if o := keyboard_owner(app); o == .Page || o == .Frame { ui.a11y_focus_on(pb.key) }
@@ -120,8 +119,8 @@ page_a11y_frame :: proc(app: ^App) {
 
 		return
 	}
-	if t.page == nil || t.kind != .Web || t.page.formctl == nil { return }
-	if window_is_errand(wnd, { .Caret, .Status_Bar }) { return } // (nothing a reader is told about changed)
+	if t.page == nil || t.kind != .Web || t.page.formctl == nil do return
+	if window_is_errand(wnd, { .Caret, .Status_Bar }) do return // (nothing a reader is told about changed)
 	set := a11y.settings_from_prefs(&app.prefs)
 	if pa.tab_id != t.id {
 		// another page under the graft: its trees are new to the adapter
@@ -158,7 +157,7 @@ page_a11y_frame :: proc(app: ^App) {
 		// screen's rate, on a page at rest as well.)
 		if pa.wake == base.NIL_HANDLE {
 			pa.wake = host.set_timer(&app.loop, max(time.duration_milliseconds(wait - since), 1), 0, proc(data: rawptr) {
-					if the_app == nil { return }
+					if the_app == nil do return
 					host.quiet_note(&the_app.loop)
 					if w := window_by_id(the_app, int(uintptr(data))); w != nil { w.own.a11y.wake = base.NIL_HANDLE; window_invalidate(w, .Reader) }
 				}, rawptr(uintptr(wnd.id)))
@@ -172,7 +171,7 @@ page_a11y_frame :: proc(app: ^App) {
 	chain := focus_chain(app, t.page)
 	size  := draw.rect_size(wnd.page_rect)
 	if !doc_tree_update(app, pa, pa.top, t, size, wnd.page_rect.min, chain, set) { return }
-	if !set.frames { return }
+	if !set.frames do return
 	frames_update(app, pa, pa.top, t, size, chain, set)
 	// frames that went: their trees went with their graft nodes
 	k := 0
@@ -190,14 +189,14 @@ focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 	out := collections.array_make(^page.Page, 4, context.temp_allocator)
 	collections.append(&out, top)
 	target := keyboard_of(app).frame
-	if target == nil || target == top { return collections.to_slice(&out) }
+	if target == nil || target == top do return collections.to_slice(&out)
 	find :: proc(p, target: ^page.Page, out: ^collections.Array(^page.Page)) -> bool {
-		if p.frames == nil { return false }
+		if p.frames == nil do return false
 
 		for n in page.frames_children(p) {
-			if n.page == nil { continue }
+			if n.page == nil do continue
 			collections.append(out, n.page)
-			if n.page == target || find(n.page, target, out) { return true }
+			if n.page == target || find(n.page, target, out) do return true
 			(collections.pop(out) or_else {})
 		}
 
@@ -210,9 +209,9 @@ focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 // The frame element of `child` in `parent` (NIL: none).
 @(private = "file")
 frame_element :: proc(parent, child: ^page.Page) -> base.Handle {
-	if parent == nil || parent.frames == nil { return base.NIL_HANDLE }
+	if parent == nil || parent.frames == nil do return base.NIL_HANDLE
 
-	for n in page.frames_children(parent) { if n.page == child { return n.element } }
+	for n in page.frames_children(parent) { if n.page == child do return n.element }
 
 	return base.NIL_HANDLE
 }
@@ -225,9 +224,9 @@ Frame_Ctx :: struct { parent: ^page.Page }
 frame_tree_of :: proc(user: rawptr, element: base.Handle) -> (platform.A11y_Tree_Id, bool) {
 	fc := (^Frame_Ctx)(user)
 	n  := page.frame_of_element(fc.parent, element)
-	if n == nil || n.page == nil { return {}, false }
+	if n == nil || n.page == nil do return {}, false
 	fv := frame_view_of(n.page)
-	if fv == nil || !fv.ready || !fv.tab.layout.valid { return {}, false }
+	if fv == nil || !fv.ready || !fv.tab.layout.valid do return {}, false
 	return page_tree_id(fv.tab.id), true
 }
 
@@ -237,12 +236,12 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 	p     := t.page
 	d.seen = pa.round
 	f     := page.page_forms(p)
-	if p.doc == nil || f == nil { return false }
+	if p.doc == nil || f == nil do return false
 	fc    := Frame_Ctx {parent = p}
 	focus := base.NIL_HANDLE
 	if page_shows_focus(app) {
 		for doc, i in chain {
-			if doc != p { continue }
+			if doc != p do continue
 			focus = i + 1 < len(chain) ?frame_element(p, chain[i + 1]): f.focus
 		}
 	}
@@ -250,8 +249,8 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 	if t.view != nil { title = document_title(p.doc) }
 	v := a11y.View {
 		src = {doc = p.doc, styled = p.styled, forms = f},
-		layout = &t.layout, viewport = viewport, doc_scroll = t.scroll, doc_scroll_x = lay.doc_scroll_x_snapped(&t.layout), origin = origin,
-		focus = focus, title = title, url = t.view != nil ?p.env.location.href: t.url,
+		layout = &t.layout, .viewport, doc_scroll = t.scroll, doc_scroll_x = lay.doc_scroll_x_snapped(&t.layout), .origin,
+		.focus, .title, url = t.view != nil ?p.env.location.href: t.url,
 		max_nodes = set.max_nodes,
 	}
 	if set.frames { v.frame_tree, v.frame_user = frame_tree_of, rawptr(&fc) } // (read during the update only)
@@ -269,7 +268,7 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 		}
 	}
 	out := whole ?platform.a11y_diff(&d.diff, &d.full, all = !d.sent): platform.a11y_diff_patch(&d.diff, &d.full)
-	if out.nodes.count == 0 && out.focus == d.focus { return d.sent }
+	if out.nodes.count == 0 && out.focus == d.focus do return d.sent
 	switch platform.a11y_send(active_window(app).win, out, "trame", ui.VERSION) {
 	case .Applied:
 		d.sent, d.focus = true, out.focus
@@ -293,17 +292,16 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 @(private = "file")
 frames_update :: proc(app: ^App, pa: ^Page_A11y, parent: ^Doc_Tree, t: ^Tab, viewport: [2]f32, chain: []^page.Page, set: a11y.Settings) {
 	p := t.page
-	if p == nil || p.frames == nil || !t.layout.valid { return }
+	if p == nil || p.frames == nil || !t.layout.valid do return
 
 	for n in page.frames_children(p) {
-		if n.page == nil { continue }
+		if n.page == nil do continue
 		fv := frame_view_of(n.page)
-		if fv == nil || !fv.ready || !fv.tab.layout.valid { continue }
+		if fv == nil || !fv.ready || !fv.tab.layout.valid do continue
 		// the frame's content box in its parent's document coordinates (the parent's transform does the rest)
 		// (only under a graft node the adapter has: an element hidden from the tree grafts nothing)
 		if er, has := collections.get(&parent.live.recs, u64(n.element)); !has || !er.graft { continue }
-		r, ok := lay.box_of(&t.layout, n.element, viewport, 0)
-		if !ok { continue }
+		r := lay.box_of(&t.layout, n.element, viewport, 0) or_continue
 		d := frame_doc_tree(pa, n.page, fv)
 		if doc_tree_update(app, pa, d, fv.tab, fv.size, r.content.min, chain, set) {
 			frames_update(app, pa, d, fv.tab, fv.size, chain, set)
@@ -327,8 +325,8 @@ frame_doc_tree :: proc(pa: ^Page_A11y, p: ^page.Page, fv: ^Page_View) -> ^Doc_Tr
 document_title :: proc(d: ^dom.Document) -> string {
 	for cur := dom.next_in_tree(d, d.root, d.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
-		if n == nil || n.kind != .Element { continue }
-		if n.name == "body" { break }
+		if n == nil || n.kind != .Element do continue
+		if n.name == "body" do break
 		if n.name == "title" { return strings.trim_space(dom.text_content(d, cur)) }
 	}
 
@@ -355,8 +353,8 @@ page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Re
 	wnd := active_window(app)
 	f   := page.page_forms(p)
 	h   := base.Handle(r.target)
-	if h == base.NIL_HANDLE || p.doc == nil || f == nil { return }
-	if r.target == u64(p.doc.root) && r.action != .Scroll_Into_View { return }
+	if h == base.NIL_HANDLE || p.doc == nil || f == nil do return
+	if r.target == u64(p.doc.root) && r.action != .Scroll_Into_View do return
 	#partial switch r.action {
 	case .Click, .Expand, .Collapse:
 		scroll_into_view(app, t, h)
@@ -396,11 +394,11 @@ page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Re
 // Set_Text_Selection on a text field: anchor and focus are characters of its text run.
 @(private = "file")
 page_a11y_select_text :: proc(f: ^forms.Forms, p: ^page.Page, h: base.Handle, r: platform.A11y_Request) {
-	if r.data != .Text_Selection { return }
+	if r.data != .Text_Selection do return
 	// (the request names the field, or its run)
 	field := h
 	if dom.get(p.doc, field) == nil { field = base.Handle(a11y.run_owner(r.target)) }
-	if dom.get(p.doc, field) == nil || !forms.selection_applies(f, field) { return }
+	if dom.get(p.doc, field) == nil || !forms.selection_applies(f, field) do return
 	text := forms.value(f, field)
 	a    := a11y.char_to_byte(text, int(r.sel[1]))
 	b    := a11y.char_to_byte(text, int(r.sel[3]))

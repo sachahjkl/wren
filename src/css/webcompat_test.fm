@@ -17,7 +17,7 @@ OPT :: Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_k
 @(private = "file")
 calc_of :: proc(src: string, a: Arena_Alloc) -> ^Calc {
 	vs := trim_values(parse_component_values(src, OPT, a))
-	if len(vs) != 1 { return nil }
+	if len(vs) != 1 do return nil
 	return parse_calc(vs[0], a)
 }
 
@@ -131,7 +131,7 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 	for r in s.rules { collections.append(&kinds, r.kind) }
 
 	testing.expectf(t, len(s.rules) == 6, "rules kept: {}", fmt.temp("[len={}]", len(collections.to_slice(&kinds))))
-	if len(s.rules) < 6 { return }
+	if len(s.rules) < 6 do return
 	i1 := s.rules[0]
 	testing.expect(t, i1.kind == .Import && i1.layer == "base.reset" && len(i1.supports) > 0 && len(i1.media) == 1, "@import layer() supports() media")
 	testing.expect(t, s.rules[1].layer == "\x00anonymous", "@import layer: an anonymous layer")
@@ -174,12 +174,12 @@ selectors_of_other_engines :: proc(t: ^testing.T) {
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
-	valid := [15]string {
+	valid := [
 		":host", ":host(.x)", ":host-context(.dark) p", "::part(label)", "::slotted(span)", "::file-selector-button",
 		"input::-webkit-inner-spin-button", "::-webkit-scrollbar-thumb:hover", ":-webkit-any(a, b)", "details:open",
 		":popover-open", ":state(checked)", "::highlight(x)", "::view-transition-old(root)", ":where(:-moz-focusring, a)",
-	}
-	invalid := [6]string {":-moz-focusring", "::-moz-selection", "::nonsense", ":nonsense", ":host()", "::before::after"}
+	]
+	invalid := [":-moz-focusring", "::-moz-selection", "::nonsense", ":nonsense", ":host()", "::before::after"]
 
 	for s in valid {
 		_, ok := parse_selector_list(trim_values(parse_component_values(s, OPT, a)), a, nil)

@@ -122,7 +122,7 @@ hover_refreshes_one_link_of_alike_ones :: proc(t: ^testing.T) {
 			boxes, texts := 0, 0
 
 			for &it in collections.to_slice(&f.l.items) {
-				if it.node != h { continue }
+				if it.node != h do continue
 				switch it.kind {
 				case .Box:
 					boxes += 1

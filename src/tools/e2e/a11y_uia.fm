@@ -12,7 +12,6 @@ time :: #import "std:temporal"
 #import "trame:../tools/uia"
 #import "wb:e2e"
 #import "wb:remote/api"
-#import "std:os"
 
 @(private = "file") FIND_LIMIT :: 30 * time.Second // only ends a failing run: an element of a tree rebuilt comes back at once
 @(private = "file") REST_FRAMES :: 30 // frames in which nothing changes: more than the page's tree's interval (accessibility.page.interval_ms)
@@ -30,7 +29,7 @@ Reader :: struct {
 @(private = "file")
 look :: proc(r: ^Reader, control: uia.Control, name: string, prefix: bool = false) -> ^uia.Element {
 	root := uia.from_window(&r.client, r.hwnd)
-	if root == nil { return nil }
+	if root == nil do return nil
 	defer uia.drop(root)
 	all := uia.descendants(&r.client, root, context.temp_allocator)
 	found: ^uia.Element
@@ -61,7 +60,7 @@ wait_gone :: proc(r: ^Reader, control: uia.Control, name: string, loc := #caller
 
 	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		e := look(r, control, name)
-		if e == nil { return }
+		if e == nil do return
 		uia.drop(e)
 	}
 
@@ -72,13 +71,13 @@ wait_gone :: proc(r: ^Reader, control: uia.Control, name: string, loc := #caller
 a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	p := e2e.launch(t, {hidden = true, prefs = {"accessibility.page.verify=true"}})
 	client, opened := uia.open()
-	if !testing.expect(t, opened, "the system's UI Automation is there") { return }
+	if !testing.expect(t, opened, "the system's UI Automation is there") do return
 	defer uia.close(&client)
 	wins, _ := api.windows(p.s)
 	first   := wins[0]
 	testing.expect(t, first.hwnd != 0, "a real window")
 	testing.expect(t, !bool(win.IsWindowVisible(win.HWND(uintptr(first.hwnd)))), "never shown")
-	r := Reader {t = t, client = client, hwnd = rawptr(uintptr(first.hwnd))}
+	r := Reader {.t, .client, hwnd = rawptr(uintptr(first.hwnd))}
 
 	// the chrome: the first question makes Wren build its tree
 	uia.drop(wait_element(&r, .Button, "Back"))
@@ -168,7 +167,7 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 		api.in_window(p.s, second.id)
 		api.navigate(p.s, e2e.file_url(fmt.temp("{}/examples/a11y/page.html", root)))
 	}
-	r2 := Reader {t = t, client = client, hwnd = rawptr(uintptr(second.hwnd))}
+	r2 := Reader {.t, .client, hwnd = rawptr(uintptr(second.hwnd))}
 	uia.drop(wait_element(&r2, .Document, "Accessibility sample"))
 	uia.drop(wait_element(&r, .Document, "Accessibility updates"))
 	shown := look(&r2, .Button, "Inside frame")
@@ -182,7 +181,7 @@ wait_tabs :: proc(p: ^e2e.Wren_Process, n: int) {
 
 	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		st, _ := api.stats(p.s)
-		if st.tabs == n { return }
+		if st.tabs == n do return
 		api.wait_frames(p.s)
 	}
 

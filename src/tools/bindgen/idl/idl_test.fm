@@ -67,7 +67,7 @@ module things {
 `)
 	defer destroy(api)
 	testing.expectf(t, api.diags.count == 0, "no diagnostics: {}", fmt.temp("[len={}]", api.diags.count))
-	if api.diags.count > 0 { return }
+	if api.diags.count > 0 do return
 	testing.expect_value(t, api.functions.count, 6)
 	testing.expect_value(t, api.exports.count, 1)
 	testing.expect_value(t, api.callbacks.count, 1)
@@ -126,7 +126,7 @@ generation_is_deterministic :: proc(t: ^testing.T) {
 	b := load_text(BASE, text)
 	defer destroy(b)
 	testing.expect(t, a.diags.count == 0 && b.diags.count == 0, "valid")
-	if a.diags.count > 0 { return }
+	if a.diags.count > 0 do return
 	// the generated texts are the caller's: this test's arena
 	out := memory.growing_arena_make(os.heap_allocator())
 	defer memory.destroy(&out)
@@ -156,7 +156,7 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	clash := load_text(BASE, `module thing { i32 Thing_count(); i32 count(); }`)
 	defer destroy(clash)
 	testing.expect(t, api.diags.count == 0 && clash.diags.count == 0, "valid")
-	if api.diags.count > 0 || clash.diags.count > 0 { return }
+	if api.diags.count > 0 || clash.diags.count > 0 do return
 	// the generated texts are the caller's: this test's arena
 	out := memory.growing_arena_make(os.heap_allocator())
 	defer memory.destroy(&out)
@@ -164,7 +164,7 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	cfg := Guest_Config {collection = "wren", packages = {{name = "core", modules = {"web"}}}}
 
 	for m in collections.to_slice(&api.modules) {
-		if m.name != "thing" { continue }
+		if m.name != "thing" do continue
 		text := emit_guest_module(api, cfg, m)
 		testing.expect(t, strings.contains(text, "package thing\n"), "a module is the package of its name")
 		testing.expect(t, strings.contains(text, "import \"wren:core\"\n"), "the package of the types it names is imported")

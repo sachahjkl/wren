@@ -11,7 +11,6 @@
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Digest_Algorithm :: enum u8 { Invalid, SHA1, SHA256, SHA384, SHA512 }
 
@@ -38,13 +37,13 @@ digest_size :: proc "contextless" (a: Digest_Algorithm) -> int {
 
 // One-shot digest; `out` must hold digest_size(a) bytes. Any thread.
 digest :: proc(a: Digest_Algorithm, data: []byte, out: []byte) -> bool {
-	if a == .Invalid || len(out) < digest_size(a) { return false }
+	if a == .Invalid || len(out) < digest_size(a) do return false
 	subtle_hash_bytes(a, data, out[:digest_size(a)])
 	return true
 }
 
 random_bytes :: proc(out: []byte) -> bool {
-	if len(out) == 0 { return true }
+	if len(out) == 0 do return true
 	if base.test_world.on { base.test_world_random(out); return true }
 	crypto.rand_bytes(out)
 	return true
@@ -53,7 +52,7 @@ random_bytes :: proc(out: []byte) -> bool {
 // "xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx"
 random_uuid :: proc(out: ^[36]u8) -> bool {
 	b: [16]u8
-	if !random_bytes(b[:]) { return false }
+	if !random_bytes(b) do return false
 	b[6] = (b[6] & 0x0F) | 0x40
 	b[8] = (b[8] & 0x3F) | 0x80
 	HEX := "0123456789abcdef"
@@ -72,15 +71,15 @@ random_uuid :: proc(out: ^[36]u8) -> bool {
 // Imports
 
 // getRandomValues(dst): fills guest memory. Quota past crypto.max_random_bytes, as the specification requires.
-Crypto_getRandomValues :: proc(c: ^Call, destination: []u8) -> Api_Error {
+api_host_crypto_get_random_values :: proc(c: ^Call, destination: []u8) -> Api_Error {
 	if len(destination) > c.page.settings.web.max_random_bytes { return fail(c, .Quota, "QuotaExceededError: more than crypto.max_random_bytes") }
-	if len(destination) == 0 { return .None }
+	if len(destination) == 0 do return .None
 	return random_bytes(destination) ? .None: .Not_Supported
 }
 
-Crypto_randomUUID :: proc(c: ^Call) -> (string, Api_Error) {
+api_host_crypto_random_uuid :: proc(_: ^Call) -> (string, Api_Error) {
 	u := (memory.new([36]u8, context.temp_allocator) or_else nil)
-	if !random_uuid(u) { return "", .Not_Supported }
+	if !random_uuid(u) do return "", .Not_Supported
 	return string(u[:]), .None
 }
 
@@ -105,22 +104,22 @@ digest_start :: proc(p: ^Page, owner: u32, alg_name: string, data: []byte) -> u6
 	}
 	if len(data) < p.settings.web.digest_offload_bytes || p.loader == nil || p.loader.blocking == nil {
 		out: [64]u8
-		if !digest(a, data, out[:]) { promise_reject(p, pr, WEB_ERR_NOT_SUPPORTED, "OperationError: digest failed"); return pr }
+		if !digest(a, data, out) { promise_reject(p, pr, WEB_ERR_NOT_SUPPORTED, "OperationError: digest failed"); return pr }
 		// the promise settles from a task, as with any other asynchronous operation
 		resolve_digest_later(p, pr, owner, out[:digest_size(a)])
 		return pr
 	}
 	job := (memory.new(Digest_Job, context.allocator) or_else nil)
-	job^ = Digest_Job {page = p.web.id, promise = pr, owner = owner, alg = a, input = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
+	job^ = Digest_Job {page = p.web.id, promise = pr, .owner, alg = a, input = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
 	copy(job.input, data)
 	host.run_blocking(p.loader.blocking, proc(data: rawptr) {
 			j   := (^Digest_Job)(data)
-			j.ok = digest(j.alg, j.input, j.out[:])
+			j.ok = digest(j.alg, j.input, j.out)
 		}, proc(data: rawptr) {
 			j := (^Digest_Job)(data)
 			defer { memory.free_slice(j.input, context.allocator); memory.free_ptr(j, context.allocator) }
 			pg := page_by_id(j.page)
-			if pg == nil { return }
+			if pg == nil do return
 			if !j.ok { promise_reject(pg, j.promise, WEB_ERR_NOT_SUPPORTED, "OperationError: digest failed"); return }
 			settle_digest(pg, j.promise, j.owner, j.out[:digest_size(j.alg)])
 		}, job)
@@ -150,8 +149,8 @@ resolve_digest_later :: proc(p: ^Page, pr: u64, owner: u32, d: []byte) {
 }
 
 // crypto.subtle.digest(algorithm, data): a promise fulfilled with a buffer holding the digest.
-SubtleCrypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -> u64 { return digest_start(c.page, c.owner, algorithm, data) }
+api_host_subtle_crypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -> u64 { return digest_start(c.page, c.owner, algorithm, data) }
 
-SubtleCrypto_digestBuffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -> u64 {
+api_host_subtle_crypto_digest_buffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -> u64 {
 	return digest_start(c.page, c.owner, algorithm, collections.array_to_slice(&data.data.bytes))
 }

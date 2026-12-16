@@ -37,11 +37,11 @@ parse_container_query :: proc(prelude: []Value, a: Arena_Alloc) -> ^Container_Qu
 		}
 	}
 	if len(vs) == 0 {
-		if q.name == "" { return nil }
+		if q.name == "" do return nil
 		return q
 	}
 	cond, ok := cq_condition(vs, a)
-	if !ok { return nil }
+	if !ok do return nil
 	q.cond = cond
 	return q
 }
@@ -49,10 +49,9 @@ parse_container_query :: proc(prelude: []Value, a: Arena_Alloc) -> ^Container_Qu
 @(private)
 cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	vs := trim_values(input)
-	if len(vs) == 0 { return nil, false }
+	if len(vs) == 0 do return nil, false
 	if vs[0].kind == .Token && vs[0].tok.kind == .Ident && base.ascii_equal_fold(vs[0].tok.text, "not") {
-		inner, ok := cq_in_parens(trim_values(vs[1:]), a)
-		if !ok { return nil, false }
+		inner    := cq_in_parens(trim_values(vs[1:]), a) or_return
 		n        := (memory.new(Cq_Node, a) or_else nil)
 		n.kind    = .Not
 		n.kids    = (memory.make_slice(^Cq_Node, 1, a) or_else nil)
@@ -67,16 +66,15 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	for i < len(vs) {
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
 
-		if i >= len(vs) { break }
-		k, ok := cq_in_parens(vs[i:i + 1], a)
-		if !ok { return nil, false }
+		if i >= len(vs) do break
+		k := cq_in_parens(vs[i:i + 1], a) or_return
 		collections.append(&kids, k)
 		i += 1
 
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
 
 		if i < len(vs) {
-			if vs[i].kind != .Token || vs[i].tok.kind != .Ident { return nil, false }
+			if vs[i].kind != .Token || vs[i].tok.kind != .Ident do return nil, false
 			w := base.ascii_lower(vs[i].tok.text)
 			this: Cq_Kind
 			switch w {
@@ -84,14 +82,14 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 			case "or": this = .Or
 			case: return nil, false
 			}
-			if saw_op && this != op { return nil, false } // and / or are not mixed without parentheses
+			if saw_op && this != op do return nil, false // and / or are not mixed without parentheses
 			op, saw_op = this, true
 			i         += 1
 		}
 	}
 
-	if kids.count == 0 { return nil, false }
-	if kids.count == 1 { return kids.data[0], true }
+	if kids.count == 0 do return nil, false
+	if kids.count == 1 do return kids.data[0], true
 	n := (memory.new(Cq_Node, a) or_else nil)
 	n.kind, n.kids = op, collections.to_slice(&kids)
 	return n, true
@@ -99,18 +97,18 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 
 @(private)
 cq_in_parens :: proc(vs: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
-	if len(vs) != 1 { return nil, false }
+	if len(vs) != 1 do return nil, false
 	v := vs[0]
 	n := (memory.new(Cq_Node, a) or_else nil)
 	if v.kind == .Function {
 		if base.ascii_equal_fold(v.tok.text, "style") {
 			inner := trim_values(v.children)
-			if len(inner) == 0 { return nil, false }
+			if len(inner) == 0 do return nil, false
 			if inner[0].kind == .Token && inner[0].tok.kind == .Ident && strings.has_prefix(inner[0].tok.text, "--") {
 				n.kind, n.style_name = .Style, (strings.clone(inner[0].tok.text, a) or_else "")
 				rest := trim_values(inner[1:])
-				if len(rest) == 0 { return n, true }
-				if rest[0].kind != .Token || rest[0].tok.kind != .Colon { return nil, false }
+				if len(rest) == 0 do return n, true
+				if rest[0].kind != .Token || rest[0].tok.kind != .Colon do return nil, false
 				n.style_value = trim_values(rest[1:])
 				return n, true
 			}
@@ -118,9 +116,9 @@ cq_in_parens :: proc(vs: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 		n.kind = .Unknown // scroll-state(), style() of standard properties, other functions: unknown
 		return n, true
 	}
-	if v.kind != .Block || v.tok.kind != .Open_Paren { return nil, false }
+	if v.kind != .Block || v.tok.kind != .Open_Paren do return nil, false
 	inner := trim_values(v.children)
-	if len(inner) == 0 { return nil, false }
+	if len(inner) == 0 do return nil, false
 	is_nested := inner[0].kind == .Block || inner[0].kind == .Function ||
 	(inner[0].kind == .Token && inner[0].tok.kind == .Ident && base.ascii_equal_fold(inner[0].tok.text, "not") && !has_colon(inner))
 	if is_nested {
@@ -149,17 +147,17 @@ cq_eval_size :: proc(c: Media_Condition, s: Container_Size) -> Tri {
 	numeric: f64
 	switch c.feature {
 	case .Width, .Inline_Size:
-		if !s.has_w { return .Unknown }
+		if !s.has_w do return .Unknown
 		numeric = s.w
 	case .Height, .Block_Size:
-		if !s.has_h { return .Unknown }
+		if !s.has_h do return .Unknown
 		numeric = s.h
 	case .Aspect_Ratio:
-		if !s.has_w || !s.has_h || s.h <= 0 { return .Unknown }
+		if !s.has_w || !s.has_h || s.h <= 0 do return .Unknown
 		numeric = s.w / s.h
 	case .Orientation:
-		if !s.has_w || !s.has_h { return .Unknown }
-		if c.boolean { return .True }
+		if !s.has_w || !s.has_h do return .Unknown
+		if c.boolean do return .True
 		cur := s.w > s.h ?"landscape": "portrait"
 		return c.ident == cur ? .True: .False
 	case .Unknown, .Resolution, .Color, .Monochrome, .Prefers_Color_Scheme, .Prefers_Reduced_Motion, .Prefers_Contrast,
@@ -168,7 +166,7 @@ cq_eval_size :: proc(c: Media_Condition, s: Container_Size) -> Tri {
 		.Device_Width, .Device_Height, .Device_Aspect_Ratio:
 		return .Unknown
 	}
-	if c.boolean { return numeric != 0 ? .True: .False }
+	if c.boolean do return numeric != 0 ? .True: .False
 	if c.has_range {
 		ok := true
 		if c.has_lo { ok = ok && compare(c.lo, c.lo_cmp, numeric) }

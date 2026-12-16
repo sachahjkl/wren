@@ -5,7 +5,6 @@
 #import "wb:css"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Classic scroll bars (layout.scrollbar.overlay off: Chrome and Edge on Windows and Linux). A bar takes its thickness from
 // the box it scrolls, between the border and the padding (CSS Overflow 3 §3, the scrollbar gutter: Box.gutter); the
@@ -43,7 +42,7 @@ Bar_Axes :: bit_set[Bar_Axis; u8]
 // (whole pixels), the width overlay bars are drawn with; 0: scrollbar-width: none.
 bar_thickness :: proc(set: ^Settings, cs: ^style.Computed, scale: f32) -> f32 {
 	sw := cs != nil ?cs.scrollbar_width: .Auto
-	if sw == .None { return 0 }
+	if sw == .None do return 0
 	if set.scrollbar_overlay { return set.scrollbar_width * scale * (sw == .Thin ?OVERLAY_THIN_FACTOR: 1) }
 	return math.round((sw == .Thin ?set.classic_thin: set.classic_width) * scale)
 }
@@ -66,10 +65,10 @@ may_gutter :: proc(l: ^Layout, b: ^Box) -> bool {
 // overflow: auto the bars the last pass found it needs (Layout.bars).
 @(private)
 gutter_of :: proc(c: ^Ctx, b: ^Box) -> (g: [4]f32) {
-	if !may_gutter(c.l, b) { return }
+	if !may_gutter(c.l, b) do return
 	cs := b.cs
 	w  := bar_thickness(c.set, cs, c.scale)
-	if w <= 0 { return }
+	if w <= 0 do return
 	shown := (collections.get(&c.l.bars, b.node) or_else {})
 	// scrollbar-gutter applies to the boxes that may scroll (overflow hidden, scroll, auto), not to clip
 	stable := cs.scrollbar_gutter != .Auto && cs.overflow_y != .Clip && cs.overflow_y != .Visible
@@ -82,7 +81,7 @@ gutter_of :: proc(c: ^Ctx, b: ^Box) -> (g: [4]f32) {
 // The root element's style (the page's bars follow its scrollbar-width and scrollbar-gutter), nil: none laid out.
 @(private)
 root_style :: proc(l: ^Layout) -> ^style.Computed {
-	if l.boxes.count == 0 { return nil }
+	if l.boxes.count == 0 do return nil
 	r := l.boxes.data[0].first
 	return r != NONE ?l.boxes.data[r].cs: nil
 }
@@ -94,7 +93,7 @@ doc_bars_wanted :: proc(l: ^Layout) -> (bars: Vec2) {
 	cs := root_style(l)
 	w  := bar_thickness(&l.settings, cs, l.scale)
 	// (a viewport too small for a bar's two arrows has none, as in Blink: a tiny frame)
-	if w <= 0 || min(l.viewport.x, l.viewport.y) < 2 * w { return }
+	if w <= 0 || min(l.viewport.x, l.viewport.y) < 2 * w do return
 	stable := cs != nil && cs.scrollbar_gutter != .Auto
 	if stable || (l.doc_scroll_y && (l.doc_overflow.y == .Scroll || l.height - l.doc_min_y > l.icb.y + BAR_MIN_OVERFLOW)) { bars.x = w }
 	if l.doc_scrollable_x && (l.doc_overflow.x == .Scroll || l.doc_width - l.doc_min_x > l.icb.x + BAR_MIN_OVERFLOW) { bars.y = w }
@@ -106,7 +105,7 @@ doc_bars_wanted :: proc(l: ^Layout) -> (bars: Vec2) {
 // comparison of a run (the later ones only add bars).
 @(private)
 bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
-	if !l.valid { return false }
+	if !l.valid do return false
 	collections.clear(&l.bar_dirty)
 	doc := doc_bars_wanted(l)
 	if !may_remove { doc = { max(doc.x, l.doc_bars.x), max(doc.y, l.doc_bars.y) } }
@@ -118,8 +117,8 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 	}
 
 	for &b, bi in collections.to_slice(&l.boxes) {
-		if .Scroll not_in b.flags || .Dead in b.flags || !may_gutter(l, &b) { continue }
-		if b.cs.overflow_x != .Auto && b.cs.overflow_y != .Auto { continue }
+		if .Scroll not_in b.flags || .Dead in b.flags || !may_gutter(l, &b) do continue
+		if b.cs.overflow_x != .Auto && b.cs.overflow_y != .Auto do continue
 		had := (collections.get(&l.bars, b.node) or_else {})
 		need: Bar_Axes
 		// (a box of no width or height without its bars shows none, as in Blink: they would only make it grow)
@@ -130,7 +129,7 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 			if b.cs.overflow_y == .Auto && (ms.y > BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW) { need += { .Y } }
 		}
 		if !may_remove { need += had }
-		if need == had { continue }
+		if need == had do continue
 		if need == {} { collections.remove(&l.bars, b.node) } else { collections.set(&l.bars, b.node, need) }
 		collections.append(&l.bar_dirty, i32(bi))
 		changed = true
@@ -148,7 +147,7 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 
 // The page shows no bars, whatever it holds (a frame of scrolling="no"); a change lays it out again.
 set_doc_bars_off :: proc(l: ^Layout, off: bool) {
-	if l.doc_bars_off == off { return }
+	if l.doc_bars_off == off do return
 	l.doc_bars_off = off
 	l.valid        = false
 }
@@ -162,7 +161,7 @@ doc_port :: #force_inline proc(l: ^Layout, viewport: Vec2) -> Vec2 { return { ma
 classic_parts :: proc(bar: Rect, vertical: bool) -> (start, end, rail: Rect) {
 	ax := vertical ?1: 0
 	a  := bar.max[1 - ax] - bar.min[1 - ax]
-	if bar.max[ax] - bar.min[ax] < 2 * a { return {}, {}, bar }
+	if bar.max[ax] - bar.min[ax] < 2 * a do return {}, {}, bar
 	start, end, rail = bar, bar, bar
 	start.max[ax]    = bar.min[ax] + a
 	end.min[ax]      = bar.max[ax] - a

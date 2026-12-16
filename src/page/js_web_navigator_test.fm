@@ -17,7 +17,7 @@ navigator_platform_matches_os_default :: proc(t: ^testing.T) {
 
 	p := config.prefs_make()
 	defer config.prefs_destroy(&p)
-	config.register(&p, JS_WEB_PREFS[:])
+	config.register(&p, JS_WEB_PREFS)
 	testing.expect_value(t, config.set_from_string(&p, "navigator.platform", "CustomOS", .User), config.Set_Error.None)
 	custom := js_web_settings_from_prefs(&p)
 	defer js_web_settings_destroy(&custom)

@@ -1,11 +1,9 @@
 #module layout
 
-#import "base:runtime"
 #import "std:math"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Effect groups (CSS Filter Effects 1 and 2, Compositing 1, Masking 1) in layout: which boxes paint through a group,
 // how far their filters spread what they paint (layer zones, culling), the geometry of clip-path shapes (painting and
@@ -31,7 +29,7 @@ Group_Effects :: bit_set[Group_Effect; u8]
 // The effects of a style that need a group. Their presence is structural (style.structure_sig): it only changes
 // with a full layout.
 box_effects :: proc(cs: ^style.Computed) -> Group_Effects {
-	if cs == nil { return {} }
+	if cs == nil do return {}
 	fx: Group_Effects
 	if cs.opacity < 1 || .Opacity in cs.compositing { fx += { .Opacity } }
 	if len(cs.filter) > 0 || .Filter in cs.compositing { fx += { .Filter } }
@@ -55,7 +53,7 @@ isolated_contexts :: proc(l: ^Layout) -> []bool {
 
 		for p := b.parent; p != NONE; p = l.boxes.data[p].parent {
 			pb := &l.boxes.data[p]
-			if .Root in pb.flags || p == root_el { break }
+			if .Root in pb.flags || p == root_el do break
 			if .Stacking in pb.flags { out[p] = true; break }
 		}
 	}
@@ -74,7 +72,7 @@ filter_outset :: proc(filters: []style.Filter_Op, scale: f32) -> [4]f32 {
 		case .Blur:
 			o += math.ceiling(3 * max(f.v, 0) * scale)
 		case .Drop_Shadow:
-			if f.shadow.color.a <= 0 { continue }
+			if f.shadow.color.a <= 0 do continue
 			e      := math.ceiling(1.5 * max(f.shadow.blur, 0) * scale)
 			dx, dy := f.shadow.x * scale, f.shadow.y * scale
 			o       = {max(o[0], o[0] + e - dx), max(o[1], o[1] + e - dy), max(o[2], o[2] + e + dx), max(o[3], o[3] + e + dy)}
@@ -144,11 +142,11 @@ reference_box :: proc(l: ^Layout, b: ^Box, gb: style.Geometry_Box) -> (r: Rect, 
 // The clip of box `bi`: its clip-path resolved against its reference box, within the rect() of its clip property. None:
 // no clip (none, or url(), which needs SVG). Polygon points are allocated with `allocator`.
 clip_path_shape :: proc(l: ^Layout, bi: i32, allocator: Allocator = context.temp_allocator) -> Clip_Shape {
-	if bi < 0 || int(bi) >= l.boxes.count { return {} }
+	if bi < 0 || int(bi) >= l.boxes.count do return {}
 	b := &l.boxes.data[bi]
-	if b.cs == nil { return {} }
+	if b.cs == nil do return {}
 	sh := b.cs.clip_path != nil ?path_shape(l, b, b.cs.clip_path, allocator): Clip_Shape {}
-	if !style.has_clip_rect(b.cs) { return sh }
+	if !style.has_clip_rect(b.cs) do return sh
 	r := clip_rect(l, b, b.cs.clip)
 	switch sh.kind {
 	case .None: return Clip_Shape {kind = .Rect, rect = r}
@@ -210,7 +208,7 @@ path_shape :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path, allocator: Allocat
 		if bl + br > rw && rw > 0 { f = min(f, rw / (bl + br)) }
 		if tl + bl > rh && rh > 0 { f = min(f, rh / (tl + bl)) }
 		if tr + br > rh && rh > 0 { f = min(f, rh / (tr + br)) }
-		return Clip_Shape {kind = .Rect, rect = rect, radii = {tl * f, bl * f, tr * f, br * f}}
+		return Clip_Shape {kind = .Rect, .rect, radii = {tl * f, bl * f, tr * f, br * f}}
 	case .Circle, .Ellipse:
 		c := ref.min + {res(cp.center[0], w, s), res(cp.center[1], h, s)}
 		dl, dr, dt, db := abs(c.x - ref.min.x), abs(ref.max.x - c.x), abs(c.y - ref.min.y), abs(ref.max.y - c.y)
@@ -248,7 +246,7 @@ clip_shape_bounds :: proc(sh: Clip_Shape) -> Rect {
 	case .Rect: return sh.rect
 	case .Ellipse: return Rect {sh.center - sh.radius, sh.center + sh.radius}
 	case .Polygon:
-		if len(sh.points) == 0 { return {} }
+		if len(sh.points) == 0 do return {}
 		r := Rect {sh.points[0], sh.points[0]}
 
 		for p in sh.points { r = Rect { { min(r.min.x, p.x), min(r.min.y, p.y) }, { max(r.max.x, p.x), max(r.max.y, p.y) } } }
@@ -264,12 +262,12 @@ clip_shape_contains :: proc(sh: Clip_Shape, p: Vec2) -> bool {
 	case .None: return true
 	case .Rect: return rounded_contains(sh.rect, sh.radii, p)
 	case .Ellipse:
-		if sh.radius.x <= 0 || sh.radius.y <= 0 { return false }
+		if sh.radius.x <= 0 || sh.radius.y <= 0 do return false
 		d := (p - sh.center) / sh.radius
 		return d.x * d.x + d.y * d.y <= 1
 	case .Polygon:
 		n := len(sh.points)
-		if n < 3 { return false }
+		if n < 3 do return false
 		winding := 0
 		a       := sh.points[n - 1]
 
@@ -291,11 +289,11 @@ clip_shape_contains :: proc(sh: Clip_Shape, p: Vec2) -> bool {
 group_clips_contain :: proc(l: ^Layout, v: ^View, g: i32, p: Vec2) -> bool {
 	for cur := g; cur != NONE; cur = l.groups.data[cur].parent {
 		gr := &l.groups.data[cur]
-		if .Clip_Path not_in gr.effects { continue }
+		if .Clip_Path not_in gr.effects do continue
 		sh := clip_path_shape(l, gr.box)
-		if sh.kind == .None { continue }
+		if sh.kind == .None do continue
 		q, ok := view_to_local(l, v, l.boxes.data[gr.box].space, p)
-		if !ok || !clip_shape_contains(sh, q) { return false }
+		if !ok || !clip_shape_contains(sh, q) do return false
 	}
 
 	return true

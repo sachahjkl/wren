@@ -68,14 +68,14 @@ layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 }
 
 @(private = "file")
-layout_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
+layout_viewport :: proc(user: rawptr, _: ^page.Page) -> page.Viewport {
 	lh   := (^Layout_Host)(user)
 	w, h := lh.view[0] > 0 ?lh.view[0]: VIEW_W + view_extra, lh.view[1] > 0 ?lh.view[1]: VIEW_H
 	return page.Viewport {width = w, height = h, scale = 1, scroll_x = lh.scroll[0], scroll_y = lh.scroll[1]}
 }
 
 @(private = "file")
-layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
+layout_scroll :: proc(user: rawptr, _: ^page.Page, x, y: f64, _: bool) {
 	lh         := (^Layout_Host)(user)
 	lo_y, hi_y := lay.doc_scroll_y_range(&lh.l, VIEW_H)
 	lo, hi     := lay.doc_scroll_x_range(&lh.l, lh.view[0] > 0 ?f32(lh.view[0]): f32(VIEW_W + view_extra))
@@ -282,7 +282,7 @@ events_of :: proc(pr: ^Probe) -> string {
 	from := pr.section.notes.count
 	run(pr, "report()")
 
-	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) { return l[len(EVENTS_PREFIX):] } }
+	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) do return l[len(EVENTS_PREFIX):] }
 
 	return ""
 }
@@ -292,7 +292,7 @@ Value_Wait :: struct { pr: ^Probe, from: int, value: string }
 
 @(private = "file")
 wait_value :: proc(pr: ^Probe, expr: string) -> string {
-	w := Value_Wait {pr = pr, from = pr.section.notes.count, value = "(no value)"}
+	w := Value_Wait {.pr, from = pr.section.notes.count, value = "(no value)"}
 	run(pr, (strings.concatenate([]string {`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}, context.temp_allocator) or_else ""))
 	wait_until(pr.t, expr, &w, proc(w: ^Value_Wait) -> bool {
 			for l in collections.to_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
@@ -580,7 +580,7 @@ fullscreen_prepare :: proc() {
 	rec = {}
 	page.the_pages.fullscreen_embedder = { set = proc(top: ^page.Page, on: bool, nav: page.Api_FullscreenNavigation) -> bool {
 			if on {
-				if rec.refuse { return false }
+				if rec.refuse do return false
 				if rec.asked == 0 { rec.nav = nav }
 				rec.asked += 1
 				rec.top    = top
@@ -613,7 +613,7 @@ click :: proc(p: ^page.Page) {
 
 @(private = "file")
 said_prefix_from :: proc(pr: ^Probe, from: int, prefix: string) -> bool {
-	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, prefix) { return true } }
+	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, prefix) do return true }
 
 	return false
 }
@@ -717,12 +717,12 @@ page_test :: proc(t: ^testing.T, name: string, checks: int, prepare: proc() = ni
 }
 
 @(private = "file")
-PAGES := [30]string {
+PAGES := [
 	"animations.html", "bench.html", "compat.html", "css-animations.html", "cssom.html", "custom.html", "dnd.html", "domparser-xml.html",
 	"elements.html", "events.html", "fullscreen.html", "highlight.html", "html.html", "intersection.html", "layout.html", "leaks.html", "navigation.html",
 	"observer.html", "popover.html", "resize.html", "scripts.html", "shadow.html", "style.html", "template_stamp.html", "traversal.html",
 	"tree.html", "videoquality.html", "xhtml.xhtml", "xml.html", "xmlserializer.html",
-}
+]
 
 // A page added to the folder gets a test: nothing is left out by accident.
 @(test)

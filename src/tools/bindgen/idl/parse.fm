@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Token_Kind :: enum u8 { EOF, Ident, Int, Float, String, Punct }
 
@@ -29,12 +28,12 @@ Parser :: struct {
 
 @(private)
 diag :: proc(api: ^Api, pos: Pos, format: string, args: ..any) {
-	collections.append(&api.diags, Diag {pos = pos, msg = fmt.to_string(format, ..args)})
+	collections.append(&api.diags, Diag {.pos, msg = fmt.to_string(format, ..args)})
 }
 
 @(private)
 p_error :: proc(p: ^Parser, format: string, args: ..any) {
-	if p.failed { return } // one syntax error per file: what follows it is noise
+	if p.failed do return // one syntax error per file: what follows it is noise
 	p.failed = true
 	diag(p.api, p.tok.pos, format, ..args)
 }
@@ -127,7 +126,7 @@ expect_ident :: proc(p: ^Parser, what: string) -> (string, Pos, bool) {
 
 // Parses one file into `api` (declarations are resolved later by `check`, once every file is read).
 parse_file :: proc(api: ^Api, file: string, src: string) {
-	p := Parser {file = file, src = src, line = 1, col = 1, api = api}
+	p := Parser {.file, .src, line = 1, col = 1, .api}
 	advance(&p)
 
 	for p.tok.kind != .EOF && !p.failed {
@@ -142,11 +141,11 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 		if !is_word(&p, "module") { p_error(&p, "expected 'module', found '{}'", p.tok.text); return }
 		advance(&p)
 		name, pos, ok := expect_ident(&p, "a module name")
-		if !ok { return }
+		if !ok do return
 		m := (memory.new(Module, context.allocator) or_else nil)
-		m^ = Module {name = name, doc = doc, pos = pos, attrs = attrs, decls = collections.array_make(^Decl, 0, context.allocator), partial = partial, file = file}
+		m^ = Module {.name, .doc, .pos, .attrs, decls = collections.array_make(^Decl, 0, context.allocator), .partial, .file}
 		collections.append(&api.modules, m)
-		if !expect_punct(&p, "{") { return }
+		if !expect_punct(&p, "{") do return
 
 		for !is_punct(&p, "}") && p.tok.kind != .EOF && !p.failed { parse_item(&p, m) }
 
@@ -156,14 +155,13 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 
 @(private)
 parse_attrs :: proc(p: ^Parser) -> []Attr {
-	if !is_punct(p, "[") { return nil }
+	if !is_punct(p, "[") do return nil
 	advance(p)
 	out := collections.array_make(Attr, 0, context.allocator)
 
 	for !p.failed {
-		name, pos, ok := expect_ident(p, "an attribute name")
-		if !ok { break }
-		a := Attr {name = name, pos = pos}
+		name, pos := expect_ident(p, "an attribute name") or_break
+		a         := Attr {.name, .pos}
 		if is_punct(p, "=") {
 			advance(p)
 			vals := collections.array_make(string, 0, context.allocator)
@@ -198,19 +196,19 @@ parse_attrs :: proc(p: ^Parser) -> []Attr {
 @(private)
 parse_type :: proc(p: ^Parser) -> (t: Type, ok: bool) {
 	name, pos, idok := expect_ident(p, "a type")
-	if !idok { return }
-	t = Type {name = name, pos = pos}
+	if !idok do return
+	t = Type {.name, .pos}
 	if is_punct(p, "<") {
 		advance(p)
 		arg, aok := parse_type(p)
-		if !aok { return }
+		if !aok do return
 		t.arg  = (memory.new(Type, context.allocator) or_else nil)
 		t.arg^ = arg
-		if !expect_punct(p, ">") { return }
+		if !expect_punct(p, ">") do return
 	}
 	if is_punct(p, "[") {
 		advance(p)
-		if !expect_punct(p, "]") { return }
+		if !expect_punct(p, "]") do return
 		t.seq = true
 	}
 	return t, true
@@ -219,7 +217,7 @@ parse_type :: proc(p: ^Parser) -> (t: Type, ok: bool) {
 @(private)
 parse_params :: proc(p: ^Parser) -> []Param {
 	out := collections.array_make(Param, 0, context.allocator)
-	if !expect_punct(p, "(") { return nil }
+	if !expect_punct(p, "(") do return nil
 
 	for !is_punct(p, ")") && !p.failed {
 		par: Param
@@ -234,9 +232,9 @@ parse_params :: proc(p: ^Parser) -> []Param {
 
 		ok: bool
 		par.type, ok = parse_type(p)
-		if !ok { break }
+		if !ok do break
 		par.name, _, ok = expect_ident(p, "a parameter name")
-		if !ok { break }
+		if !ok do break
 		if is_punct(p, "=") {
 			advance(p)
 			if p.tok.kind == .EOF || p.tok.kind == .Punct { p_error(p, "expected a default value, found '{}'", p.tok.text); break }
@@ -255,13 +253,12 @@ parse_params :: proc(p: ^Parser) -> []Param {
 @(private)
 parse_members :: proc(p: ^Parser) -> []Member {
 	out := collections.array_make(Member, 0, context.allocator)
-	if !expect_punct(p, "{") { return nil }
+	if !expect_punct(p, "{") do return nil
 
 	for !is_punct(p, "}") && !p.failed {
-		doc := p.tok.doc
-		name, pos, ok := expect_ident(p, "a member name")
-		if !ok { break }
-		m := Member {name = name, pos = pos, doc = doc}
+		doc       := p.tok.doc
+		name, pos := expect_ident(p, "a member name") or_break
+		m         := Member {.name, .pos, .doc}
 		if is_punct(p, "=") {
 			advance(p)
 			if p.tok.kind != .Int { p_error(p, "expected an integer, found '{}'", p.tok.text); break }
@@ -305,9 +302,9 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 
 			for {
 				part, _, pok := expect_ident(p, "a host type")
-				if !pok { return }
+				if !pok do return
 				strings.builder_write_string(&b, part)
-				if !is_punct(p, ".") { break }
+				if !is_punct(p, ".") do break
 				strings.builder_write_byte(&b, '.')
 				advance(p)
 			}
@@ -323,7 +320,7 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		advance(p)
 		ok: bool
 		if d.name, d.pos, ok = expect_ident(p, "a type name"); !ok { return }
-		if !expect_punct(p, ":") { return }
+		if !expect_punct(p, ":") do return
 		if d.base, ok = parse_type(p); !ok { return }
 		d.members = parse_members(p)
 	case is_word(p, "struct"):
@@ -331,14 +328,14 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		d.kind = .Struct
 		ok: bool
 		if d.name, d.pos, ok = expect_ident(p, "a struct name"); !ok { return }
-		if !expect_punct(p, "{") { return }
+		if !expect_punct(p, "{") do return
 		fields := collections.array_make(Field, 0, context.allocator)
 
 		for !is_punct(p, "}") && !p.failed {
 			f := Field {doc = p.tok.doc, pos = p.tok.pos}
 			if f.type, ok = parse_type(p); !ok { break }
 			if f.name, _, ok = expect_ident(p, "a field name"); !ok { break }
-			if !expect_punct(p, ";") { break }
+			if !expect_punct(p, ";") do break
 			collections.append(&fields, f)
 		}
 

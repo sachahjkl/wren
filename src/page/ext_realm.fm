@@ -18,7 +18,6 @@ fmt :: #import "std:format"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Ext_Kind :: enum u8 { Background, Popup, Tab, Offscreen, Content }
 EXT_KIND_NAMES := [Ext_Kind]string {.Background = "background", .Popup = "popup", .Tab = "tab", .Offscreen = "offscreen", .Content = "content"}
@@ -67,14 +66,14 @@ ext_realm_free :: proc(x: ^Ext_Realm) {
 ext_realm_started :: proc(p: ^Page, r: ^Js_Realm) {
 	x: ^Ext_Realm
 	if g := p.worker; g != nil {
-		if g.sw.ext == nil { return }
+		if g.sw.ext == nil do return
 		x        = (memory.new(Ext_Realm, context.allocator) or_else nil)
 		x.image  = extensions.image_retain(g.sw.ext)
 		x.kind   = .Background
 		x.limits = g.sw.ext_limits
 	} else {
 		x = ext_page_context_open(p) // ext_router.odin: nil when the page is not an extension's
-		if x == nil { return }
+		if x == nil do return
 	}
 	x.owner = r.inst.index
 	p.ext   = x
@@ -82,7 +81,7 @@ ext_realm_started :: proc(p: ^Page, r: ^Js_Realm) {
 	base.on_close(p.scope, proc(data: rawptr) {
 			p := (^Page)(data)
 			x := p.ext
-			if x == nil { return }
+			if x == nil do return
 			p.ext = nil
 			if p.worker == nil { ext_page_context_close(x.ctx_id) }
 			ext_realm_free(x)
@@ -95,7 +94,7 @@ ext_realm_started :: proc(p: ^Page, r: ^Js_Realm) {
 // Runs the pump of record `x` (the page's realm's, or an isolated world's) soon: not inside the caller's call, an event
 // never runs JavaScript in the middle of a call. One task per page runs every record of it that was woken.
 ext_realm_wake :: proc(p: ^Page, x: ^Ext_Realm) {
-	if x == nil || x.woken { return }
+	if x == nil || x.woken do return
 	x.woken = true
 	if p.worker != nil {
 		// the worker's thread: its inbox runs the pump right after this message (ext_worker_event)
@@ -105,7 +104,7 @@ ext_realm_wake :: proc(p: ^Page, x: ^Ext_Realm) {
 	id := page_id(p)
 	host.post(p.loop, proc(data: rawptr) {
 			q := page_by_id(u64(uintptr(data)))
-			if q == nil || q.closed { return }
+			if q == nil || q.closed do return
 			if q.ext != nil && q.ext.woken { ext_realm_pump(q, q.ext) }
 
 			for i := 0; i < q.worlds.count && !q.closed; i += 1 { // (a pump may stop a world: the list is read again each turn)
@@ -118,7 +117,7 @@ ext_realm_wake :: proc(p: ^Page, x: ^Ext_Realm) {
 ext_realm_pump :: proc(p: ^Page, x: ^Ext_Realm) {
 	x.woken = false
 	r      := js_realm_by_index(p, x.owner) // (ext_worlds.odin)
-	if r == nil || r.failed || x.events.count == 0 { return }
+	if r == nil || r.failed || x.events.count == 0 do return
 	js_call(p, r.inst, "wj_ext_event", nil)
 	if !r.failed { js_after_task(p, r, "extension event") }
 }
@@ -126,7 +125,7 @@ ext_realm_pump :: proc(p: ^Page, x: ^Ext_Realm) {
 // Queues an event's JSON for record `x` of page `p` (`text` is copied). False when its queue is full
 // (extensions.events.max_queued).
 ext_realm_push :: proc(p: ^Page, x: ^Ext_Realm, text: string) -> bool {
-	if x == nil { return false }
+	if x == nil do return false
 	if x.limits.events_max > 0 && x.events.count >= x.limits.events_max { return false }
 	collections.array_append(&x.events, (strings.clone(text, context.allocator) or_else ""))
 	ext_realm_wake(p, x)
@@ -140,15 +139,15 @@ ext_realm_push :: proc(p: ^Page, x: ^Ext_Realm, text: string) -> bool {
 ext_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	defer msg_free(m)
 	x := p.ext
-	if x == nil { return }
+	if x == nil do return
 	switch m.code2 {
 	case EXT_TO_ANSWER:
 		pr, ok := collections.map_get(&x.calls, m.id)
-		if !ok { return }
+		if !ok do return
 		collections.map_remove(&x.calls, m.id)
 		promise_resolve(p, pr, 0, m.text)
 	case:
-		if x.limits.events_max > 0 && x.events.count >= x.limits.events_max { return }
+		if x.limits.events_max > 0 && x.events.count >= x.limits.events_max do return
 		collections.array_append(&x.events, m.text)
 		m.text = ""
 		ext_realm_pump(p, x)
@@ -171,34 +170,34 @@ ext_worker_send :: proc(p: ^Page, op: i64, id: u64, text: string = "", text2: st
 // guest says.
 @(private = "file")
 ext_of :: proc(c: ^Call) -> ^Ext_Realm {
-	if c.caller != nil && c.caller != c.page { return nil } // (a call routed to another document's realm: not its context)
+	if c.caller != nil && c.caller != c.page do return nil // (a call routed to another document's realm: not its context)
 	p := c.page
 	if x := p.ext; x != nil && p.js != nil && p.js.inst == c.inst { return x }
 	if p.worlds.count > 0 { if w := world_of_inst(p, c.inst); w != nil { return w.x } }
 	return nil
 }
 
-Ext_info :: proc(c: ^Call) -> string {
+api_host_ext_info :: proc(c: ^Call) -> string {
 	x := ext_of(c)
-	if x == nil { return "" }
+	if x == nil do return ""
 	return ext_info_json(x.image, x.kind) // ext_api.odin
 }
 
-Ext_manifest :: proc(c: ^Call) -> string {
+api_host_ext_manifest :: proc(c: ^Call) -> string {
 	x := ext_of(c)
-	if x == nil { return "" }
+	if x == nil do return ""
 	return x.image.manifest.text
 }
 
-Ext_message :: proc(c: ^Call, name: string, subs: string) -> string {
+api_host_ext_message :: proc(c: ^Call, name: string, subs: string) -> string {
 	x := ext_of(c)
-	if x == nil { return "" }
+	if x == nil do return ""
 	list   := ext_string_list(subs)
 	msg, _ := extensions.catalogue_get(&x.image.catalogue, name, list, x.image.id)
 	return msg
 }
 
-Ext_call :: proc(c: ^Call, method: string, args: string) -> u64 {
+api_host_ext_call :: proc(c: ^Call, method: string, args: string) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	x  := ext_of(c)
@@ -221,16 +220,16 @@ Ext_call :: proc(c: ^Call, method: string, args: string) -> u64 {
 	return pr
 }
 
-Ext_listen :: proc(c: ^Call, event: string, on: bool) {
+api_host_ext_listen :: proc(c: ^Call, event: string, on: bool) {
 	x := ext_of(c)
-	if x == nil { return }
+	if x == nil do return
 	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_LISTEN, 0, event, on ?"1": "0"); return }
 	ext_listen(x.ctx_id, event, on)
 }
 
-Ext_take :: proc(c: ^Call) -> string {
+api_host_ext_take :: proc(c: ^Call) -> string {
 	x := ext_of(c)
-	if x == nil || x.events.count == 0 { return "" }
+	if x == nil || x.events.count == 0 do return ""
 	t := x.events.data[0]
 	collections.ordered_remove(&x.events, 0)
 	out := (strings.clone(t, context.temp_allocator) or_else "")
@@ -238,23 +237,23 @@ Ext_take :: proc(c: ^Call) -> string {
 	return out
 }
 
-Ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool) {
+api_host_ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool) {
 	x := ext_of(c)
-	if x == nil { return }
+	if x == nil do return
 	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_RESPOND, reply, value, has ?"1": "0"); return }
 	ext_respond(x.ctx_id, reply, value, has)
 }
 
-Ext_connect :: proc(c: ^Call, port: u64, name: string) {
+api_host_ext_connect :: proc(c: ^Call, port: u64, name: string) {
 	x := ext_of(c)
-	if x == nil || port == 0 { return }
+	if x == nil || port == 0 do return
 	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_CONNECT, port, name); return }
 	ext_connect(x.ctx_id, port, name)
 }
 
-Ext_connectTab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64) {
+api_host_ext_connect_tab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64) {
 	x := ext_of(c)
-	if x == nil || port == 0 { return }
+	if x == nil || port == 0 do return
 	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_CONNECT_TAB, port, name, fmt.temp("{} {}", tab, frame)); return }
 	ext_connect_tab(x.ctx_id, port, name, tab, frame)
 }
@@ -262,16 +261,16 @@ Ext_connectTab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64) 
 // "<tab> <frame>" of EXT_OP_CONNECT_TAB (junk: -1, -1: no tab).
 ext_parse_tab_frame :: proc(s: string) -> (tab, frame: i64) {
 	parts := (strings.fields(s, context.temp_allocator) or_else nil)
-	if len(parts) != 2 { return -1, -1 }
+	if len(parts) != 2 do return -1, -1
 	t, tok := strconv.parse_i64(parts[0])
 	f, fok := strconv.parse_i64(parts[1])
-	if !tok || !fok { return -1, -1 }
+	if !tok || !fok do return -1, -1
 	return t, f
 }
 
-Ext_portPost :: proc(c: ^Call, port: u64, message: string) {
+api_host_ext_port_post :: proc(c: ^Call, port: u64, message: string) {
 	x := ext_of(c)
-	if x == nil { return }
+	if x == nil do return
 	if x.limits.message_max > 0 && len(message) > x.limits.message_max {
 		log(c.page, .Error, "Port.postMessage: the message is larger than extensions.message.max_bytes; it was not sent")
 		return
@@ -280,19 +279,19 @@ Ext_portPost :: proc(c: ^Call, port: u64, message: string) {
 	ext_port_post(x.ctx_id, port, message)
 }
 
-Ext_portClose :: proc(c: ^Call, port: u64) {
+api_host_ext_port_close :: proc(c: ^Call, port: u64) {
 	x := ext_of(c)
-	if x == nil { return }
+	if x == nil do return
 	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_CLOSE, port); return }
 	ext_port_close(x.ctx_id, port)
 }
 
 // A JSON list of strings (i18n substitutions) as strings (temp); anything else: none.
 ext_string_list :: proc(text: string) -> []string {
-	if text == "" || text == "[]" { return nil }
+	if text == "" || text == "[]" do return nil
 	out    := collections.array_make(string, 4, context.temp_allocator)
 	v, err := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
-	if err.kind != .None { return nil }
+	if err.kind != .None do return nil
 	if arr, ok := v.(json.Array); ok {
 		for e in json.array_slice(&arr) { if s, sok := e.(json.String); sok { collections.array_append(&out, s) } else { collections.array_append(&out, extensions.json_text(e)) } }
 	}

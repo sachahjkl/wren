@@ -130,8 +130,8 @@ js_read_ahead_start :: proc() {
 js_read_ahead_wait :: proc() {
 	for {
 		v := js_read_ahead.state.load(.Acquire)
-		if Js_Read_Ahead_State(v) != .Running { return }
-		sync.futex_wait(&js_read_ahead.state, u32(v))
+		if Js_Read_Ahead_State(v) != .Running do return
+		sync.futex_wait(&js_read_ahead.state, v)
 	}
 }
 
@@ -143,8 +143,8 @@ js_enabled :: proc(p: ^Page) -> bool {
 
 // The page's realm, created on first use; nil when scripts are off or the engine failed to start.
 js_realm :: proc(p: ^Page) -> ^Js_Realm {
-	if p.js != nil { return p.js.failed ? nil: p.js }
-	if p.closed || !js_enabled(p) { return nil }
+	if p.js != nil do return p.js.failed ? nil: p.js
+	if p.closed || !js_enabled(p) do return nil
 	at := base.span_now()
 	defer base.span_add(.Realm, at, p.env.location.href, copy_label = true, work = page_work(p, .Arrival))
 	r   := (memory.new(Js_Realm, context.allocator) or_else nil)
@@ -184,7 +184,7 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 	wasm.random_bytes(([^]u8)(&seed)[:8])
 	kind := p.worker != nil ?js.Realm_Kind.Worker: js.Realm_Kind.Window
 	start := js.Start_Options {
-		kind = kind, seed = seed, max_heap_bytes = p.settings.js.max_heap_bytes, gc_threshold = p.settings.js.gc_threshold_bytes, gc_growth_percent = p.settings.js.gc_heap_growth_percent, gc_min_growth = p.settings.js.gc_min_growth_bytes,
+		.kind, .seed, max_heap_bytes = p.settings.js.max_heap_bytes, gc_threshold = p.settings.js.gc_threshold_bytes, gc_growth_percent = p.settings.js.gc_heap_growth_percent, gc_min_growth = p.settings.js.gc_min_growth_bytes,
 		expose_unimplemented = p.settings.js.expose_unimplemented, unimplemented_throw = p.settings.js.unimplemented_throw,
 		no_touch_handlers = kind == .Window && !p.settings.js.touch_handlers,
 		frames    = true,
@@ -230,7 +230,7 @@ js_call :: proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) 
 // inconsistent: the realm is not used again (the trap was logged by call_export).
 js_realm_lost :: proc(p: ^Page, why: string) {
 	r := p.js
-	if r == nil || r.failed { return }
+	if r == nil || r.failed do return
 	r.failed = true
 	log(p, .Error, fmt.temp("the JavaScript engine of this page was stopped in the middle of its work: scripts no longer run on this page (reload it). {}", why))
 }
@@ -268,7 +268,7 @@ js_after_task :: proc(p: ^Page, r: ^Js_Realm, what: string) {
 // when there is no realm (scripts are off) or the engine refused.
 js_hooks :: proc(p: ^Page, spec: []byte) -> bool {
 	r := js_realm(p)
-	if r == nil { return false }
+	if r == nil do return false
 	defer js_after_task(p, r, "wren-blocker:hooks")
 	return js.hook_install(r.inst, spec, js_call, p) >= 0
 }
@@ -277,13 +277,13 @@ js_hooks :: proc(p: ^Page, spec: []byte) -> bool {
 // Policy does not refuse, as other browsers' developer tools run whatever the page's policy says.
 js_run :: proc(p: ^Page, source: []byte, url: string, line: i32 = 1, module: bool = false, print_result: bool = false, muted: bool = false, trusted: bool = false) -> js.Eval_Status {
 	r := js_realm(p)
-	if r == nil { return .Trapped }
+	if r == nil do return .Trapped
 	return js_run_in(p, r, source, url, line, module, print_result, muted, trusted)
 }
 
 // js_run in a given realm of the page: its own, or an isolated world's (ext_worlds.odin).
 js_run_in :: proc(p: ^Page, r: ^Js_Realm, source: []byte, url: string, line: i32 = 1, module: bool = false, print_result: bool = false, muted: bool = false, trusted: bool = false) -> js.Eval_Status {
-	if r == nil || r.failed || r.inst == nil || r.inst.dead { return .Trapped }
+	if r == nil || r.failed || r.inst == nil || r.inst.dead do return .Trapped
 	if trusted { p.trusted_runs += 1 }
 	defer if trusted { p.trusted_runs -= 1 }
 	at := base.span_now()
@@ -305,7 +305,7 @@ js_run_in :: proc(p: ^Page, r: ^Js_Realm, source: []byte, url: string, line: i32
 		}
 		if code != nil {
 			st := js.eval_bytecode(r.inst, code, flags, js_call, p)
-			if st != .Bad_Bytecode { return st }
+			if st != .Bad_Bytecode do return st
 		}
 		r.pending_key     = key
 		r.has_pending_key = true
@@ -323,7 +323,7 @@ js_checkpoint :: proc(p: ^Page) -> bool {
 
 	for i := 0; i < p.worlds.count; i += 1 { // (a job may close a world: the list is read again each turn)
 		if js_checkpoint_realm(p, &p.worlds.data[i].realm) { ran = true }
-		if p.closed { break }
+		if p.closed do break
 	}
 
 	return ran
@@ -331,7 +331,7 @@ js_checkpoint :: proc(p: ^Page) -> bool {
 
 @(private)
 js_checkpoint_realm :: proc(p: ^Page, r: ^Js_Realm) -> bool {
-	if r == nil || r.failed || r.inst == nil || r.inst.dead { return false }
+	if r == nil || r.failed || r.inst == nil || r.inst.dead do return false
 	p.objects.depth += 1
 	ran := js.run_jobs(r.inst, proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result {
 			res := wasm.call_raw(inst, name, argv)
@@ -344,15 +344,15 @@ js_checkpoint_realm :: proc(p: ^Page, r: ^Js_Realm) -> bool {
 }
 
 // The wrapper interface of a node (index into the engine's table, js_interfaces_generated.odin).
-js_node_interface :: proc(p: ^Page, n: ^dom.Node) -> u32 {
+js_node_interface :: proc(_: ^Page, n: ^dom.Node) -> u32 {
 	switch n.kind {
 	case .Text: return n.xml == .CDATA ?JS_IFACE_CDATASection: JS_IFACE_Text
 	case .Comment: return n.xml == .Processing_Instruction ?JS_IFACE_ProcessingInstruction: JS_IFACE_Comment
 	case .Document: return JS_IFACE_Document
 	case .Doctype: return JS_IFACE_DocumentType
 	case .Fragment:
-		if .Is_Shadow in n.flags { return JS_IFACE_ShadowRoot }
-		if n.xml >= .Created { return JS_IFACE_XMLDocument } // createDocument's (DOMParser's XML documents are Documents)
+		if .Is_Shadow in n.flags do return JS_IFACE_ShadowRoot
+		if n.xml >= .Created do return JS_IFACE_XMLDocument // createDocument's (DOMParser's XML documents are Documents)
 		return (.As_Document in n.flags) ?JS_IFACE_Document: JS_IFACE_DocumentFragment
 	case .Element:
 	}

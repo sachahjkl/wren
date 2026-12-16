@@ -102,7 +102,7 @@ random_key :: proc(r: ^rand.Generator, b: ^Key_Builder, depth: int) {
 	case 1: key_put_date(b, f64(int(rand.next_bounded_u64(r, u64(7)))) * 1000)
 	case 2:
 		n     := int(rand.next_bounded_u64(r, u64(4)))
-		units := (memory.make_slice(u16, int(n), context.temp_allocator) or_else nil)
+		units := (memory.make_slice(u16, n, context.temp_allocator) or_else nil)
 		pool  := [9]u16 {0, 1, 'a', 'b', 0xD800, 0xDC00, 0xFFFD, 0xFFFE, 0xFFFF}
 
 		for i in 0..<n { units[i] = pool[int(rand.next_bounded_u64(r, u64(len(pool))))] }
@@ -110,7 +110,7 @@ random_key :: proc(r: ^rand.Generator, b: ^Key_Builder, depth: int) {
 		key_put_units(b, units)
 	case 3:
 		n    := int(rand.next_bounded_u64(r, u64(4)))
-		data := (memory.make_slice(byte, int(n), context.temp_allocator) or_else nil)
+		data := (memory.make_slice(byte, n, context.temp_allocator) or_else nil)
 		pool := [4]byte {0, 1, 0xFE, 0xFF}
 
 		for i in 0..<n { data[i] = pool[int(rand.next_bounded_u64(r, u64(len(pool))))] }
@@ -129,8 +129,8 @@ random_key :: proc(r: ^rand.Generator, b: ^Key_Builder, depth: int) {
 key_encoding_matches_the_specification_order :: proc(t: ^testing.T) {
 	gen     := rand.random_from_seed(42)
 	n       := 600
-	keys    := (memory.make_slice([]byte, int(n), context.temp_allocator) or_else nil)
-	decoded := (memory.make_slice(Key, int(n), context.temp_allocator) or_else nil)
+	keys    := (memory.make_slice([]byte, n, context.temp_allocator) or_else nil)
+	decoded := (memory.make_slice(Key, n, context.temp_allocator) or_else nil)
 
 	for i in 0..<n {
 		b := Key_Builder {data = collections.array_make(byte, 0, context.temp_allocator)}
@@ -191,5 +191,5 @@ key_validation_rejects_garbage :: proc(t: ^testing.T) {
 
 	testing.expect(t, !key_valid(collections.to_slice(&deep)), "nested too deep")
 	nan := [9]byte {KEY_NUMBER, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF} // a NaN pattern after the transform
-	testing.expect(t, !key_valid(nan[:]), "NaN")
+	testing.expect(t, !key_valid(nan), "NaN")
 }

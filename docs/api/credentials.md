@@ -62,7 +62,7 @@ Promise<PublicKeyCredential> CredentialsContainer_create(string options, Credent
 navigator.credentials.create({publicKey}): settles with a PublicKeyCredential, or 0 (null) for silent mediation.
 Conditional mediation is not supported (Not_Allowed).
 
-Host: `CredentialsContainer_create :: proc(c: ^Call, options: string, mediation: Api_CredentialMediation, signal: Api_AbortSignal) -> u64`
+Host: `api_host_credentials_container_create :: proc(c: ^Call, options: string, mediation: Api_CredentialMediation, signal: Api_AbortSignal) -> u64`
 
 ### `CredentialsContainer_get`
 
@@ -73,7 +73,7 @@ Promise<PublicKeyCredential> CredentialsContainer_get(string options, Credential
 navigator.credentials.get({publicKey}): settles with a PublicKeyCredential, or 0 (null) for silent mediation.
 Conditional mediation is not supported (Type, as Credential Management says).
 
-Host: `CredentialsContainer_get :: proc(c: ^Call, options: string, mediation: Api_CredentialMediation, signal: Api_AbortSignal) -> u64`
+Host: `api_host_credentials_container_get :: proc(c: ^Call, options: string, mediation: Api_CredentialMediation, signal: Api_AbortSignal) -> u64`
 
 ### `CredentialsContainer_preventSilentAccess`
 
@@ -84,7 +84,7 @@ Promise CredentialsContainer_preventSilentAccess()
 navigator.credentials.preventSilentAccess(): nothing to forget for public key credentials (they always involve
 the user); settles once the document is checked.
 
-Host: `CredentialsContainer_preventSilentAccess :: proc(c: ^Call) -> u64`
+Host: `api_host_credentials_container_prevent_silent_access :: proc(c: ^Call) -> u64`
 
 ### `PublicKeyCredential_enabled`
 
@@ -94,7 +94,7 @@ bool PublicKeyCredential_enabled()
 
 Whether the API is on for this document (security.webauthn.enabled and a secure context).
 
-Host: `PublicKeyCredential_enabled :: proc(c: ^Call) -> bool`
+Host: `api_host_public_key_credential_enabled :: proc(c: ^Call) -> bool`
 
 ### `PublicKeyCredential_isUserVerifyingPlatformAuthenticatorAvailable`
 
@@ -104,7 +104,7 @@ Promise<bool> PublicKeyCredential_isUserVerifyingPlatformAuthenticatorAvailable(
 
 PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() (Windows Hello is set up).
 
-Host: `PublicKeyCredential_isUserVerifyingPlatformAuthenticatorAvailable :: proc(c: ^Call) -> u64`
+Host: `api_host_public_key_credential_is_user_verifying_platform_authenticator_available :: proc(c: ^Call) -> u64`
 
 ### `PublicKeyCredential_isConditionalMediationAvailable`
 
@@ -114,7 +114,7 @@ Promise<bool> PublicKeyCredential_isConditionalMediationAvailable()
 
 PublicKeyCredential.isConditionalMediationAvailable(): false (no autofill of passkeys yet).
 
-Host: `PublicKeyCredential_isConditionalMediationAvailable :: proc(c: ^Call) -> u64`
+Host: `api_host_public_key_credential_is_conditional_mediation_available :: proc(c: ^Call) -> u64`
 
 ### `PublicKeyCredential_getClientCapabilities`
 
@@ -125,7 +125,7 @@ Promise<string> PublicKeyCredential_getClientCapabilities()
 PublicKeyCredential.getClientCapabilities(): settles with the record as JSON text ({"hybridTransport":true,...},
 keys in ascending order, extensions as "extension:<id>").
 
-Host: `PublicKeyCredential_getClientCapabilities :: proc(c: ^Call) -> u64`
+Host: `api_host_public_key_credential_get_client_capabilities :: proc(c: ^Call) -> u64`
 
 ### `PublicKeyCredential_checkRpId`
 
@@ -139,7 +139,7 @@ platform: their promises settle with undefined once checked, as for an authentic
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PublicKeyCredential_checkRpId :: proc(c: ^Call, rp_id: string) -> Api_Error`
+Host: `api_host_public_key_credential_check_rp_id :: proc(c: ^Call, rp_id: string) -> Api_Error`
 
 ### `PublicKeyCredential_isAssertion`
 
@@ -149,7 +149,7 @@ bool PublicKeyCredential_isAssertion(PublicKeyCredential credential)
 
 true for an assertion (get), false for a new credential (create).
 
-Host: `PublicKeyCredential_isAssertion :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> bool`
+Host: `api_host_public_key_credential_is_assertion :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> bool`
 
 ### `PublicKeyCredential_id`
 
@@ -159,7 +159,7 @@ string PublicKeyCredential_id(PublicKeyCredential credential)
 
 id: rawId in base64url.
 
-Host: `PublicKeyCredential_id :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
+Host: `api_host_public_key_credential_id :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
 
 ### `PublicKeyCredential_bytes`
 
@@ -172,7 +172,7 @@ a member of the other kind of response).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PublicKeyCredential_bytes :: proc(c: ^Call, credential: Api_PublicKeyCredential, which: Api_CredentialBytes) -> (u64, Api_Error)`
+Host: `api_host_public_key_credential_bytes :: proc(c: ^Call, credential: Api_PublicKeyCredential, which: Api_CredentialBytes) -> (u64, Api_Error)`
 
 ### `PublicKeyCredential_authenticatorAttachment`
 
@@ -184,7 +184,7 @@ authenticatorAttachment ("platform", "cross-platform"); Not_Found for null.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `PublicKeyCredential_authenticatorAttachment :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> (string, Api_Error)`
+Host: `api_host_public_key_credential_authenticator_attachment :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> (string, Api_Error)`
 
 ### `PublicKeyCredential_transports`
 
@@ -194,7 +194,7 @@ string PublicKeyCredential_transports(PublicKeyCredential credential)
 
 response.getTransports(), comma separated, in lexicographical order.
 
-Host: `PublicKeyCredential_transports :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
+Host: `api_host_public_key_credential_transports :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
 
 ### `PublicKeyCredential_publicKeyAlgorithm`
 
@@ -204,7 +204,7 @@ i32 PublicKeyCredential_publicKeyAlgorithm(PublicKeyCredential credential)
 
 response.getPublicKeyAlgorithm() (a COSE algorithm identifier); 0 for an assertion.
 
-Host: `PublicKeyCredential_publicKeyAlgorithm :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> i32`
+Host: `api_host_public_key_credential_public_key_algorithm :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> i32`
 
 ### `PublicKeyCredential_clientExtensionResults`
 
@@ -214,7 +214,7 @@ string PublicKeyCredential_clientExtensionResults(PublicKeyCredential credential
 
 getClientExtensionResults() in its JSON form (AuthenticationExtensionsClientOutputsJSON).
 
-Host: `PublicKeyCredential_clientExtensionResults :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
+Host: `api_host_public_key_credential_client_extension_results :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
 
 ### `PublicKeyCredential_toJSON`
 
@@ -224,5 +224,5 @@ string PublicKeyCredential_toJSON(PublicKeyCredential credential)
 
 toJSON(): RegistrationResponseJSON or AuthenticationResponseJSON, as text.
 
-Host: `PublicKeyCredential_toJSON :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
+Host: `api_host_public_key_credential_to_json :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string`
 

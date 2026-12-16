@@ -21,7 +21,6 @@
 #import "std:collections"
 #import "std:hash"
 #import "std:memory"
-#import "std:os"
 
 // Custom: a form-associated custom element (custom.odin), known by its record, never by its name (kind_of says None).
 Kind :: enum u8 { None, Input, Textarea, Select, Button, Option, Optgroup, Fieldset, Legend, Output, Form, Label, Object, Datalist, Dialog, Custom }
@@ -237,7 +236,7 @@ forms_create :: proc(doc: ^dom.Document, settings: ^Settings, host: Host) -> ^Fo
 }
 
 forms_destroy :: proc(f: ^Forms) {
-	if f == nil { return }
+	if f == nil do return
 
 	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; c := _me0.value; control_free(c) }
 
@@ -293,7 +292,7 @@ entries_destroy :: proc(list: ^collections.Array(Entry)) {
 }
 
 submission_destroy :: proc(s: ^Submission) {
-	if s == nil { return }
+	if s == nil do return
 	memory.free(s.url, context.allocator); memory.free(s.content_type, context.allocator); memory.free(s.body, context.allocator); memory.free(s.target, context.allocator); memory.free(s.charset, context.allocator); memory.free(s.boundary, context.allocator); memory.free(s.scheme, context.allocator)
 	entries_destroy(&s.entries)
 	memory.free(s, context.allocator)
@@ -322,7 +321,7 @@ control_free :: proc(c: ^Control) {
 // Drops the records of nodes that no longer exist and forgets cached groupings. Cheap when nothing changed; the page
 // calls it after DOM mutations.
 collect :: proc(f: ^Forms) {
-	if f.seen_mutations == f.doc.mutations { return }
+	if f.seen_mutations == f.doc.mutations do return
 	f.seen_mutations = f.doc.mutations
 	clear_radio_cache(f)
 	dead := collections.array_make(base.Handle, 0, context.temp_allocator)
@@ -343,11 +342,11 @@ collect :: proc(f: ^Forms) {
 // The record of an element that has form state (creates it). nil for nodes that are not elements.
 control_of :: proc(f: ^Forms, h: base.Handle) -> ^Control {
 	if c, ok := collections.get(&f.controls, h); ok {
-		if dom.get(f.doc, h) == nil { return nil }
+		if dom.get(f.doc, h) == nil do return nil
 		return c
 	}
 	n := dom.get(f.doc, h)
-	if n == nil || n.kind != .Element { return nil }
+	if n == nil || n.kind != .Element do return nil
 	c     := (memory.new(Control, context.allocator) or_else nil)
 	c.node = h
 	c.kind = kind_of(n)
@@ -363,15 +362,15 @@ control_peek :: proc(f: ^Forms, h: base.Handle) -> ^Control {
 
 @(private)
 now :: proc(f: ^Forms) -> f64 {
-	if f.host.now_ms != nil { return f.host.now_ms(f.host.user) }
+	if f.host.now_ms != nil do return f.host.now_ms(f.host.user)
 	return 0
 }
 
 @(private)
 fire :: proc(f: ^Forms, target: base.Handle, type: string, bubbles: bool = false, cancelable: bool = false, data: string = "", text: string = "", object: u64 = 0, x: f64 = 0, y: f64 = 0, code: i64 = 0, related: u64 = 0) -> bool {
-	if f.host.dispatch == nil { return true }
+	if f.host.dispatch == nil do return true
 	// `related`: the relatedTarget (focus events), retargeted along the path by the dispatch
-	return f.host.dispatch(f.host.user, target, dom.Event {type = type, bubbles = bubbles, cancelable = cancelable, data = data, text = text, object = object, x = x, y = y, code = code, related = related})
+	return f.host.dispatch(f.host.user, target, dom.Event {.type, .bubbles, .cancelable, .data, .text, .object, .x, .y, .code, .related})
 }
 
 // Something visible changed (value, caret, checkedness...): the painter redraws, and styles are recomputed when a
@@ -379,7 +378,7 @@ fire :: proc(f: ^Forms, target: base.Handle, type: string, bubbles: bool = false
 changed :: proc(f: ^Forms, h: base.Handle) {
 	f.serial += 1
 	c        := control_peek(f, h)
-	if c == nil { return }
+	if c == nil do return
 	bits := style_bits(f, h)
 	if !c.style_known || bits != c.style_bits {
 		c.style_known = true

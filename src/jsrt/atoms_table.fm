@@ -252,7 +252,7 @@ Predef_Atom :: enum u32 {
 PREDEF_ATOM_COUNT :: 242 // JS_ATOM_END
 
 // Text of each predefined atom, indexed by atom value (0 is the empty placeholder for NULL).
-predef_atom_text := [242]string {
+predef_atom_text := [
 	"", // null_atom
 	"null",
 	"false",
@@ -495,4 +495,4 @@ predef_atom_text := [242]string {
 	"Symbol.asyncIterator",
 	"Symbol.dispose",
 	"Symbol.asyncDispose",
-}
+]

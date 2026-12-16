@@ -52,7 +52,7 @@ pixels (not loaded, empty, a GPU-only video), Quota when it is too large, Not_Su
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_fromImage :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool, duration: i64, has_duration: bool) -> (u64, Api_Error)`
+Host: `api_host_video_frame_from_image :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool, duration: i64, has_duration: bool) -> (u64, Api_Error)`
 
 ### `VideoFrame_fromBuffer`
 
@@ -67,7 +67,7 @@ visibleRect and displaySize; a custom plane layout gives `layout_offsets` / `lay
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_fromBuffer :: proc(c: ^Call, data: []u8, format: Api_VideoPixelFormat, coded_w: i32, coded_h: i32, timestamp: i64, duration: i64, has_duration: bool, vis_x: i32, vis_y: i32, vis_w: i32, vis_h: i32, has_visible: bool, display_w: i32, display_h: i32, has_display: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool, cp_prim: i32, cp_trans: i32, cp_matrix: i32, cp_full: i32, cp_has: i32) -> (u64, Api_Error)`
+Host: `api_host_video_frame_from_buffer :: proc(c: ^Call, data: []u8, format: Api_VideoPixelFormat, coded_w: i32, coded_h: i32, timestamp: i64, duration: i64, has_duration: bool, vis_x: i32, vis_y: i32, vis_w: i32, vis_h: i32, has_visible: bool, display_w: i32, display_h: i32, has_display: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool, cp_prim: i32, cp_trans: i32, cp_matrix: i32, cp_full: i32, cp_has: i32) -> (u64, Api_Error)`
 
 ### `VideoFrame_format`
 
@@ -78,7 +78,7 @@ i32 VideoFrame_format(VideoFrame frame)
 /////////////////////////////
 frame.format: -1 (null) for a closed frame.
 
-Host: `VideoFrame_format :: proc(c: ^Call, frame: Api_VideoFrame) -> i32`
+Host: `api_host_video_frame_format :: proc(c: ^Call, frame: Api_VideoFrame) -> i32`
 
 ### `VideoFrame_codedWidth`
 
@@ -86,7 +86,7 @@ Host: `VideoFrame_format :: proc(c: ^Call, frame: Api_VideoFrame) -> i32`
 u32 VideoFrame_codedWidth(VideoFrame frame)
 ```
 
-Host: `VideoFrame_codedWidth :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
+Host: `api_host_video_frame_coded_width :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 
 ### `VideoFrame_codedHeight`
 
@@ -94,7 +94,7 @@ Host: `VideoFrame_codedWidth :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 u32 VideoFrame_codedHeight(VideoFrame frame)
 ```
 
-Host: `VideoFrame_codedHeight :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
+Host: `api_host_video_frame_coded_height :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 
 ### `VideoFrame_displayWidth`
 
@@ -102,7 +102,7 @@ Host: `VideoFrame_codedHeight :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 u32 VideoFrame_displayWidth(VideoFrame frame)
 ```
 
-Host: `VideoFrame_displayWidth :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
+Host: `api_host_video_frame_display_width :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 
 ### `VideoFrame_displayHeight`
 
@@ -110,7 +110,7 @@ Host: `VideoFrame_displayWidth :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 u32 VideoFrame_displayHeight(VideoFrame frame)
 ```
 
-Host: `VideoFrame_displayHeight :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
+Host: `api_host_video_frame_display_height :: proc(c: ^Call, frame: Api_VideoFrame) -> u32`
 
 ### `VideoFrame_timestamp`
 
@@ -120,7 +120,7 @@ i64 VideoFrame_timestamp(VideoFrame frame)
 
 frame.timestamp / duration, in microseconds (duration is -1 when the frame has none, which the engine maps to null).
 
-Host: `VideoFrame_timestamp :: proc(c: ^Call, frame: Api_VideoFrame) -> i64`
+Host: `api_host_video_frame_timestamp :: proc(c: ^Call, frame: Api_VideoFrame) -> i64`
 
 ### `VideoFrame_duration`
 
@@ -128,7 +128,7 @@ Host: `VideoFrame_timestamp :: proc(c: ^Call, frame: Api_VideoFrame) -> i64`
 i64 VideoFrame_duration(VideoFrame frame)
 ```
 
-Host: `VideoFrame_duration :: proc(c: ^Call, frame: Api_VideoFrame) -> i64`
+Host: `api_host_video_frame_duration :: proc(c: ^Call, frame: Api_VideoFrame) -> i64`
 
 ### `VideoFrame_visibleRect`
 
@@ -138,7 +138,7 @@ f64 VideoFrame_visibleRect(VideoFrame frame, i32 which)
 
 frame.visibleRect: `which` 0..3 selects x, y, width, height. -1 for a closed frame (null).
 
-Host: `VideoFrame_visibleRect :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -> f64`
+Host: `api_host_video_frame_visible_rect :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -> f64`
 
 ### `VideoFrame_colorSpace`
 
@@ -149,7 +149,7 @@ i32 VideoFrame_colorSpace(VideoFrame frame, i32 which)
 frame.colorSpace: which selects primaries (0), transfer (1), matrix (2) or full-range (3); -1 means null (absent),
 else the enum index (VideoColorPrimaries / VideoTransferCharacteristics / VideoMatrixCoefficients) or the bool.
 
-Host: `VideoFrame_colorSpace :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -> i32`
+Host: `api_host_video_frame_color_space :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -> i32`
 
 ### `VideoFrame_isClosed`
 
@@ -159,7 +159,7 @@ bool VideoFrame_isClosed(VideoFrame frame)
 
 Whether the frame has been closed (its pixels freed).
 
-Host: `VideoFrame_isClosed :: proc(c: ^Call, frame: Api_VideoFrame) -> bool`
+Host: `api_host_video_frame_is_closed :: proc(c: ^Call, frame: Api_VideoFrame) -> bool`
 
 ### `VideoFrame_allocationSize`
 
@@ -173,7 +173,7 @@ rectangle; a custom layout's strides are honoured when `has_layout`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_allocationSize :: proc(c: ^Call, frame: Api_VideoFrame, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool) -> (i32, Api_Error)`
+Host: `api_host_video_frame_allocation_size :: proc(c: ^Call, frame: Api_VideoFrame, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool) -> (i32, Api_Error)`
 
 ### `VideoFrame_copyTo`
 
@@ -188,7 +188,7 @@ Not_Supported for an unsupported conversion, Invalid_State for a closed frame.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_copyTo :: proc(c: ^Call, frame: Api_VideoFrame, dst: []u8, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, in_offsets: []i32, in_strides: []i32, has_layout: bool) -> (i32, Api_Error)`
+Host: `api_host_video_frame_copy_to :: proc(c: ^Call, frame: Api_VideoFrame, dst: []u8, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, in_offsets: []i32, in_strides: []i32, has_layout: bool) -> (i32, Api_Error)`
 
 ### `VideoFrame_copyLayout`
 
@@ -198,7 +198,7 @@ i32 VideoFrame_copyLayout(VideoFrame frame, i32 plane, i32 which)
 
 The plane layout the last copyTo of `frame` used: `which` 0 is the offset, 1 the stride, of plane `plane`.
 
-Host: `VideoFrame_copyLayout :: proc(c: ^Call, frame: Api_VideoFrame, plane: i32, which: i32) -> i32`
+Host: `api_host_video_frame_copy_layout :: proc(c: ^Call, frame: Api_VideoFrame, plane: i32, which: i32) -> i32`
 
 ### `VideoFrame_clone`
 
@@ -211,7 +211,7 @@ frame.clone(): a new VideoFrame sharing the timing, with its own copy of the pix
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_clone :: proc(c: ^Call, frame: Api_VideoFrame) -> (u64, Api_Error)`
+Host: `api_host_video_frame_clone :: proc(c: ^Call, frame: Api_VideoFrame) -> (u64, Api_Error)`
 
 ### `VideoFrame_close`
 
@@ -221,7 +221,7 @@ void VideoFrame_close(VideoFrame frame)
 
 frame.close(): free the pixels; the handle stays valid but closed.
 
-Host: `VideoFrame_close :: proc(c: ^Call, frame: Api_VideoFrame)`
+Host: `api_host_video_frame_close :: proc(c: ^Call, frame: Api_VideoFrame)`
 
 ### `VideoFrame_transfer`
 
@@ -234,7 +234,7 @@ closing the original. Data_Clone when it is already detached.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoFrame_transfer :: proc(c: ^Call, frame: Api_VideoFrame, owner: u32) -> (u64, Api_Error)`
+Host: `api_host_video_frame_transfer :: proc(c: ^Call, frame: Api_VideoFrame, owner: u32) -> (u64, Api_Error)`
 
 ### `VideoFrame_takeForTransfer`
 
@@ -247,7 +247,7 @@ the destination realm adopts it. The pixels stay host-owned throughout. Both are
 (native/js/runtime/clone.c). takeForTransfer returns 0 when the frame is already closed; adoptTransfer returns 0
 when the token is unknown or the destination is over its memory budget.
 
-Host: `VideoFrame_takeForTransfer :: proc(c: ^Call, frame: Api_VideoFrame) -> u64`
+Host: `api_host_video_frame_take_for_transfer :: proc(c: ^Call, frame: Api_VideoFrame) -> u64`
 
 ### `VideoFrame_adoptTransfer`
 
@@ -255,5 +255,5 @@ Host: `VideoFrame_takeForTransfer :: proc(c: ^Call, frame: Api_VideoFrame) -> u6
 VideoFrame VideoFrame_adoptTransfer(u64 token)
 ```
 
-Host: `VideoFrame_adoptTransfer :: proc(c: ^Call, token: u64) -> u64`
+Host: `api_host_video_frame_adopt_transfer :: proc(c: ^Call, token: u64) -> u64`
 

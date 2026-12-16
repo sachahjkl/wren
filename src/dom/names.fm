@@ -46,7 +46,7 @@ static_name :: proc "contextless" (name: string) -> string {
 	if len(name) == 0 || len(name) > NAME_STATIC_MAX || name[0] < 'a' || name[0] > 'z' { return "" }
 
 	for s in STATIC_NAMES[name[0] - 'a'] {
-		if s == name { return s }
+		if s == name do return s
 	}
 
 	return ""
@@ -98,7 +98,7 @@ static_attr_name :: proc "contextless" (name: string) -> string {
 	if len(name) == 0 || len(name) > ATTR_STATIC_MAX || name[0] < 'a' || name[0] > 'z' { return "" }
 
 	for s in STATIC_ATTRS[name[0] - 'a'] {
-		if s == name { return s }
+		if s == name do return s
 	}
 
 	return ""
@@ -107,8 +107,8 @@ static_attr_name :: proc "contextless" (name: string) -> string {
 // An attribute named `name`: the program's string when it is one of STATIC_ATTRS, else a copy.
 @(private)
 attr_make :: proc(name, value: string, ns: Attr_Ns) -> Attr {
-	if s := static_attr_name(name); s != "" { return Attr { name = s, value = heap_str(value), ns = ns, name_static = true } }
-	return Attr {name = heap_str(name), value = heap_str(value), ns = ns}
+	if s := static_attr_name(name); s != "" { return Attr { name = s, value = heap_str(value), .ns, name_static = true } }
+	return Attr {name = heap_str(name), value = heap_str(value), .ns}
 }
 
 // Gives attribute `a` the name `name` (setAttributeNode's prefix), freeing the one it had.

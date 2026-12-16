@@ -26,7 +26,7 @@ make_blocker :: proc(my_filters: string) -> (b: ^Blocker, prefs: ^config.Prefs) 
 	b.conf.sites = collections.map_make(string, Site_Flags, 0, context.allocator)
 	journal_init(&b.journal, 100)
 	lists := [2]adblock.List_Text {{BASE_LIST_ID, "Wren base list", BASE_LIST_TEXT}, {MY_FILTERS_ID, "My filters", my_filters}}
-	blob  := adblock.compile(lists[:])
+	blob  := adblock.compile(lists)
 	e, _  := adblock.engine_load(blob, true, false)
 	ref   := (memory.new(Engine_Ref, context.allocator) or_else nil)
 	ref.engine, ref.texts = e, collections.map_make(u32, string, 0, context.allocator)
@@ -51,7 +51,7 @@ free_blocker :: proc(b: ^Blocker, prefs: ^config.Prefs) {
 
 @(private = "file")
 query :: proc(url: string, dest: fetch.Destination) -> fetch.Intercept_Query {
-	return fetch.Intercept_Query {url = url, method = "GET", destination = dest}
+	return fetch.Intercept_Query {.url, method = "GET", destination = dest}
 }
 
 @(test)
@@ -213,9 +213,9 @@ test_resources :: proc(t: ^testing.T) {
 @(test)
 test_base_list_compiles :: proc(t: ^testing.T) {
 	lists  := [1]adblock.List_Text {{BASE_LIST_ID, "base", BASE_LIST_TEXT}}
-	e, err := adblock.engine_from_lists(lists[:])
+	e, err := adblock.engine_from_lists(lists)
 	testing.expect_value(t, err, adblock.Load_Error.None)
-	if e == nil { return }
+	if e == nil do return
 	defer adblock.engine_destroy(e)
 	srcs := adblock.engine_sources(e, context.temp_allocator)
 	testing.expect_value(t, srcs[0].invalid, u32(0))

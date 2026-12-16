@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Blocking_Job :: struct {
 	work:    Task_Proc,
@@ -87,11 +86,11 @@ blocking_flush :: proc(p: ^Blocking_Pool) {
 blocking_settle :: proc(p: ^Blocking_Pool, max_rounds: int = 100) {
 	for _ in 0..<max_rounds {
 		blocking_flush(p)
-		if loop_drain(p.loop) > 0 { continue }
+		if loop_drain(p.loop) > 0 do continue
 		sync.mutex_lock(&p.mu)
 		idle := blocking_waiting(p) == 0 && p.running == 0
 		sync.mutex_unlock(&p.mu)
-		if idle { break }
+		if idle do break
 	}
 }
 

@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:e2e"
 #import "wb:remote/api"
-#import "std:os"
 
 // A session of this build takes minutes under load.
 @(private = "file") SESSION_LIMIT :: 10 * time.Minute
@@ -22,7 +21,7 @@ time :: #import "std:temporal"
 @(private = "file") DRAG_FROM := api.Point {10, 300}
 @(private = "file") DRAG_TO := api.Point {200, 320}
 @(private = "file") NOTCHES_UP :: -3
-@(private = "file") SMALLER_WINDOW := [2]int {700, 500}
+@(private = "file") SMALLER_WINDOW := [700, 500]
 
 @(test)
 a_driven_session_on_the_check_build_leaves_nothing_allocated :: proc(t: ^testing.T) {
@@ -30,7 +29,7 @@ a_driven_session_on_the_check_build_leaves_nothing_allocated :: proc(t: ^testing
 	server  := e2e.test_server(t)
 	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	p       := e2e.launch(t, {exe = e2e.build_path("wren_check", ".exe"), profile = profile, start = {env = {"WREN_MEMTRACK_FAIL=1"}}})
+	p       := e2e.launch(t, {exe = e2e.build_path("wren_check", ".exe"), .profile, start = {env = {"WREN_MEMTRACK_FAIL=1"}}})
 	testing.set_fail_timeout(t, SESSION_LIMIT)
 	s := p.s
 

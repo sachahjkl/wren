@@ -16,7 +16,6 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Con_Kind :: enum u8 { Log, Info, Warn, Error, Debug, Input, Result, Marker }
 
@@ -35,7 +34,7 @@ Con_Log :: struct {
 }
 
 console_register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, CONSOLE_PREFS[:])
+	config.register(p, CONSOLE_PREFS)
 }
 
 CONSOLE_PREFS := [9]config.Def {
@@ -89,8 +88,8 @@ console_settings_from_prefs :: proc(p: ^config.Prefs) -> Con_Prefs {
 
 // "error: x" -> (.Error, "x").
 con_split :: proc(line: string) -> (Con_Level, string) {
-	if strings.has_prefix(line, "error: ") { return .Error, line[7:] }
-	if strings.has_prefix(line, "warn: ") { return .Warn, line[6:] }
+	if strings.has_prefix(line, "error: ") do return .Error, line[7:]
+	if strings.has_prefix(line, "warn: ") do return .Warn, line[6:]
 	return .Log, line
 }
 
@@ -104,7 +103,7 @@ con_abs :: proc(t: ^Tab, i: int) -> u64 { return t.console_added - u64(t.console
 con_trim :: proc(t: ^Tab) {
 	limit := max(the_app.cfg.console_max_lines, 1)
 	slack := max(limit / 8, 16)
-	if t.console.count <= limit + slack { return }
+	if t.console.count <= limit + slack do return
 	drop := t.console.count - limit
 
 	for l in collections.to_slice(&t.console)[:drop] { memory.free(l, context.allocator) }
@@ -174,7 +173,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 		case "result": kind = .Result
 		}
 	}
-	collections.append(&m.meta, Con_Meta {at_ms = local_time_ms(), kind = kind, payload = payload})
+	collections.append(&m.meta, Con_Meta {at_ms = local_time_ms(), .kind, .payload})
 	m.counts[kind] += 1
 	con_trim(t)
 	devtools_request_showing(the_app, t, .Console)
@@ -224,7 +223,7 @@ Con_Source :: struct { url, file: string, line, col: int }
 
 con_source :: proc(text: string) -> (src: Con_Source) {
 	nl := strings.index_byte(text, '\n')
-	if nl < 0 { return }
+	if nl < 0 do return
 	rest := text[nl + 1:]
 
 	for len(rest) > 0 {
@@ -232,7 +231,7 @@ con_source :: proc(text: string) -> (src: Con_Source) {
 		ln  := end < 0 ?rest: rest[:end]
 		rest = end < 0 ?"": rest[end + 1:]
 		ln   = strings.trim_space(ln)
-		if !strings.has_prefix(ln, "at ") { continue }
+		if !strings.has_prefix(ln, "at ") do continue
 		loc := ln[3:]
 		if open := strings.last_index_byte(loc, '('); open >= 0 && strings.has_suffix(loc, ")") { loc = loc[open + 1:len(loc) - 1] }
 		return con_parse_location(loc)
@@ -249,15 +248,14 @@ con_parse_location :: proc(loc: string) -> (src: Con_Source) {
 
 	for got < 2 {
 		i := strings.last_index_byte(s, ':')
-		if i < 0 { break }
-		v, ok := parse_uint(s[i + 1:])
-		if !ok { break }
+		if i < 0 do break
+		v        := parse_uint(s[i + 1:]) or_break
 		nums[got] = v
 		got      += 1
 		s         = s[:i]
 	}
 
-	if got == 0 || s == "" { return }
+	if got == 0 || s == "" do return
 	src.url = s
 	src.line, src.col = nums[got - 1], got == 2 ?nums[0]: 0
 	if got == 1 { src.col = 0 }
@@ -270,11 +268,11 @@ con_parse_location :: proc(loc: string) -> (src: Con_Source) {
 
 @(private = "file")
 parse_uint :: proc(s: string) -> (int, bool) {
-	if s == "" || len(s) > 9 { return 0, false }
+	if s == "" || len(s) > 9 do return 0, false
 	v := 0
 
 	for c in transmute([]u8) s {
-		if c < '0' || c > '9' { return 0, false }
+		if c < '0' || c > '9' do return 0, false
 		v = v * 10 + int(c - '0')
 	}
 

@@ -8,7 +8,6 @@
 mem :: #import "std:memory"
 fe :: #import "frontend"
 #import "std:collections"
-#import "std:os"
 
 // The arena of one pattern's compile: block size, the size from which an allocation gets a block of its own.
 RE_COMPILE_BLOCK_BYTES :: 16 * 1024
@@ -29,11 +28,11 @@ regexp_data_free :: proc(rt: ^Runtime, d: ^RegExp_Data) {
 
 @(private = "file")
 regexp_obj_data :: proc(v: Value) -> ^RegExp_Data {
-	if v.tag != .object { return nil }
+	if v.tag != .object do return nil
 	o := as_obj(v)
-	if o.class != .regexp { return nil }
+	if o.class != .regexp do return nil
 	d, ok := o.data.(^RegExp_Data)
-	if !ok { return nil }
+	if !ok do return nil
 	return d
 }
 
@@ -41,7 +40,7 @@ regexp_obj_data :: proc(v: Value) -> ^RegExp_Data {
 @(private = "file")
 regexp_alloc :: proc(ctx: ^_Pkg_Context, nt: Value) -> ^Object {
 	proto, ok := proto_from_ctor(ctx, nt, .regexp)
-	if !ok { return nil }
+	if !ok do return nil
 	o      := object_new_proto(ctx, proto, .regexp)
 	s      := add_property(ctx.rt, o, pa(.A_lastIndex), {.writable})
 	s.value = mk_int(0)
@@ -63,7 +62,7 @@ regexp_pattern_bytes :: proc(rt: ^Runtime, s: ^JS_String, cesu8: bool) -> []u8 {
 			i += 1
 		} else {
 			c, w := str_code_point_at(f, i)
-			cp    = u32(c)
+			cp    = c
 			i    += w
 		}
 		switch {
@@ -120,12 +119,12 @@ regexp_initialize :: proc(ctx: ^_Pkg_Context, o: ^Object, pattern: Value, flags:
 	p  := rt.empty_string
 	if !is_undefined(pattern) {
 		p = to_str(ctx, pattern)
-		if p == nil { return EXCEPTION }
+		if p == nil do return EXCEPTION
 	}
 	f := rt.empty_string
 	if !is_undefined(flags) {
 		f = to_str(ctx, flags)
-		if f == nil { return EXCEPTION }
+		if f == nil do return EXCEPTION
 	}
 	re_flags := 0
 	ff       := str_flat(rt, f)
@@ -182,24 +181,24 @@ regexp_create_literal :: #force_no_inline proc(ctx: ^_Pkg_Context, pattern, byte
 // RegExpCreate(P, F).
 regexp_create :: proc(ctx: ^_Pkg_Context, pattern, flags: Value) -> Value {
 	o := regexp_alloc(ctx, UNDEFINED)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	return regexp_initialize(ctx, o, pattern, flags)
 }
 
 @(private = "file")
-regexp_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+regexp_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	rt      := ctx.rt
 	pattern := arg(args, 0)
 	flags   := arg(args, 1)
 	ir      := is_regexp(ctx, pattern)
-	if ir < 0 { return EXCEPTION }
+	if ir < 0 do return EXCEPTION
 	newt := nt
 	if is_undefined(nt) {
 		newt = mk_obj(rt.native_self)
 		if ir == 1 && is_undefined(flags) {
 			pc := get(ctx, pattern, pa(.A_constructor))
-			if is_exception(pc) { return EXCEPTION }
-			if same_value(ctx, pc, newt) { return pattern }
+			if is_exception(pc) do return EXCEPTION
+			if same_value(ctx, pc, newt) do return pattern
 		}
 	}
 	p, f := pattern, flags
@@ -208,14 +207,14 @@ regexp_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) ->
 		if is_undefined(flags) { f = mk_str(d.flags_text) }
 	} else if ir == 1 {
 		p = get(ctx, pattern, pa(.A_source))
-		if is_exception(p) { return EXCEPTION }
+		if is_exception(p) do return EXCEPTION
 		if is_undefined(flags) {
 			f = get(ctx, pattern, pa(.A_flags))
-			if is_exception(f) { return EXCEPTION }
+			if is_exception(f) do return EXCEPTION
 		}
 	}
 	o := regexp_alloc(ctx, newt)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	return regexp_initialize(ctx, o, p, f)
 }
 
@@ -230,17 +229,17 @@ regexp_builtin_exec :: proc(ctx: ^_Pkg_Context, rv: Value, s: ^JS_String, want_r
 		last_index = i64(as_obj(rv).slots[0].value.u.i)
 	} else {
 		liv := get(ctx, rv, pa(.A_lastIndex))
-		if is_exception(liv) { return EXCEPTION }
+		if is_exception(liv) do return EXCEPTION
 		ok: bool
 		last_index, ok = to_length(ctx, liv)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 	}
 	bc       := d.bytecode
 	re_flags := lre_flags(bc)
 	global_or_sticky := re_flags & (fe.LRE_FLAG_GLOBAL | fe.LRE_FLAG_STICKY) != 0
 	if !global_or_sticky { last_index = 0 }
 	if last_index > i64(s.len) {
-		if !regexp_set_last_index(ctx, rv, plain, 0) { return EXCEPTION }
+		if !regexp_set_last_index(ctx, rv, plain, 0) do return EXCEPTION
 		return NULL
 	}
 	arena := &rt.regexp_arena
@@ -252,7 +251,7 @@ regexp_builtin_exec :: proc(ctx: ^_Pkg_Context, rv: Value, s: ^JS_String, want_r
 	case .match:
 	case .no_match:
 		if global_or_sticky {
-			if !regexp_set_last_index(ctx, rv, plain, 0) { return EXCEPTION }
+			if !regexp_set_last_index(ctx, rv, plain, 0) do return EXCEPTION
 		}
 		return NULL
 	case .timeout:
@@ -263,9 +262,9 @@ regexp_builtin_exec :: proc(ctx: ^_Pkg_Context, rv: Value, s: ^JS_String, want_r
 		return throw_internal_error(ctx, "corrupted bytecode in regexp execution")
 	}
 	if global_or_sticky {
-		if !regexp_set_last_index(ctx, rv, plain, i32(capture[1])) { return EXCEPTION }
+		if !regexp_set_last_index(ctx, rv, plain, i32(capture[1])) do return EXCEPTION
 	}
-	if !want_result { return TRUE }
+	if !want_result do return TRUE
 	ncap        := lre_capture_count(bc)
 	names       := lre_group_names(bc)
 	has_names   := names != nil
@@ -338,10 +337,10 @@ regexp_builtin_exec :: proc(ctx: ^_Pkg_Context, rv: Value, s: ^JS_String, want_r
 // RegExpExec(R, S): user `exec` if overridden.
 regexp_exec :: proc(ctx: ^_Pkg_Context, r: Value, s: ^JS_String, want_result: bool = true) -> Value {
 	ex := get(ctx, r, pa(.A_exec))
-	if is_exception(ex) { return EXCEPTION }
+	if is_exception(ex) do return EXCEPTION
 	if is_callable(ex) && !(ex.tag == .object && as_obj(ex) == ctx.regexp_exec) {
 		res := call(ctx, ex, r, {mk_str(s)})
-		if is_exception(res) { return EXCEPTION }
+		if is_exception(res) do return EXCEPTION
 		if res.tag != .object && res.tag != .null { return throw_type_error(ctx, "exec result must be an object or null") }
 		return res
 	}
@@ -353,7 +352,7 @@ regexp_exec :: proc(ctx: ^_Pkg_Context, r: Value, s: ^JS_String, want_result: bo
 // property and RegExp.prototype is exactly as the realm set it up (same properties, same functions and
 // accessors)? Then `flags`, `exec` ... need not be looked up through script-visible properties.
 regexp_pristine :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
-	if o.class != .regexp || !regexp_plain_last_index(o) { return false }
+	if o.class != .regexp || !regexp_plain_last_index(o) do return false
 	rp := ctx.class_proto[.regexp]
 	n  := ctx.rx_snap_n
 	if o.shape.proto != rp || n == 0 || rp.shape != ctx.rx_snap_shape || rp.shape.props.count != n { return false }
@@ -362,7 +361,7 @@ regexp_pristine :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
 	for i in 0..<n {
 		a, b := rp.slots[i], ctx.rx_snap[i]
 		if props[i].kind == .accessor {
-			if a.getset != b.getset { return false }
+			if a.getset != b.getset do return false
 		} else if a.value.tag != b.value.tag || a.value.u.ptr != b.value.u.ptr {
 			return false
 		}
@@ -375,7 +374,7 @@ regexp_pristine :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
 regexp_take_snapshot :: proc(ctx: ^_Pkg_Context) {
 	rp := ctx.class_proto[.regexp]
 	n  := rp.shape.props.count
-	if n > len(ctx.rx_snap) { return }
+	if n > len(ctx.rx_snap) do return
 
 	for i in 0..<n { ctx.rx_snap[i] = rp.slots[i] }
 
@@ -400,12 +399,12 @@ regexp_set_last_index :: proc(ctx: ^_Pkg_Context, rv: Value, plain: bool, v: i32
 // A match result made by match_array_new whose parts can be read directly: ok = false for any other object.
 // caps are strings or undefined by construction, and the length slot equals the element count.
 match_view :: #force_inline proc(ctx: ^_Pkg_Context, r: Value) -> (ad: ^Array_Data, o: ^Object, ok: bool) {
-	if r.tag != .object { return }
+	if r.tag != .object do return
 	o = as_obj(r)
 	if o.shape != ctx.match_shape || ctx.match_shape == nil || !(((o.bits >> 2) & 1) != 0) { return }
 	ad = &o.data.(Array_Data)
 	if ad.count == 0 || o.slots[0].value.tag != .int || u32(o.slots[0].value.u.i) != ad.count || o.slots[1].value.tag != .int { return }
-	if ad.values[0].tag != .string { return }
+	if ad.values[0].tag != .string do return
 	return ad, o, true
 }
 
@@ -427,34 +426,34 @@ match_array_new :: proc(ctx: ^_Pkg_Context, ncap: int, index: int, input: ^JS_St
 }
 
 @(private = "file")
-rp_exec :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_exec :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	if regexp_obj_data(this) == nil { return throw_type_error(ctx, "RegExp.prototype.exec: not a RegExp") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	return regexp_builtin_exec(ctx, this, s)
 }
 
 @(private = "file")
-rp_test :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_test :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	r := regexp_exec(ctx, this, s, false)
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	return mk_bool(!is_null(r))
 }
 
 @(private = "file")
-rp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	p := get(ctx, this, pa(.A_source))
-	if is_exception(p) { return EXCEPTION }
+	if is_exception(p) do return EXCEPTION
 	ps := to_str(ctx, p)
-	if ps == nil { return EXCEPTION }
+	if ps == nil do return EXCEPTION
 	f := get(ctx, this, pa(.A_flags))
-	if is_exception(f) { return EXCEPTION }
+	if is_exception(f) do return EXCEPTION
 	fs := to_str(ctx, f)
-	if fs == nil { return EXCEPTION }
+	if fs == nil do return EXCEPTION
 	sb := sb_init(ctx.rt)
 	sb_unit(&sb, '/')
 	sb_str(&sb, ps)
@@ -464,7 +463,7 @@ rp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 }
 
 @(private = "file")
-rp_compile :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_compile :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	if regexp_obj_data(this) == nil { return throw_type_error(ctx, "not a RegExp") }
 	o := as_obj(this)
 	if o.shape.proto != nil && function_realm(ctx, mk_obj(ctx.regexp_ctor)) != ctx {
@@ -481,18 +480,18 @@ rp_compile :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 
 // flag getters; magic = the LRE_FLAG_* bit
 @(private = "file")
-rp_flag :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_flag :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	d := regexp_obj_data(this)
 	if d == nil {
-		if as_obj(this) == ctx.class_proto[.regexp] { return UNDEFINED }
+		if as_obj(this) == ctx.class_proto[.regexp] do return UNDEFINED
 		return throw_type_error(ctx, "not a RegExp")
 	}
 	return mk_bool(lre_flags(d.bytecode) & int(magic) != 0)
 }
 
 @(private = "file")
-rp_flags :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_flags :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	order := [8]struct {
@@ -511,15 +510,15 @@ rp_flags :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 }
 
 @(private = "file")
-rp_source :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_source :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	d := regexp_obj_data(this)
 	if d == nil {
-		if as_obj(this) == ctx.class_proto[.regexp] { return new_string(ctx, "(?:)") }
+		if as_obj(this) == ctx.class_proto[.regexp] do return new_string(ctx, "(?:)")
 		return throw_type_error(ctx, "not a RegExp")
 	}
-	if d.source.len == 0 { return new_string(ctx, "(?:)") }
+	if d.source.len == 0 do return new_string(ctx, "(?:)")
 	// EscapeRegExpPattern: escape '/' and line terminators outside classes
 	f        := str_flat(rt, d.source)
 	sb       := sb_init(rt, int(f.len))
@@ -556,7 +555,7 @@ rp_source :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 }
 
 advance_string_index :: proc(rt: ^Runtime, s: ^JS_String, idx: i64, unicode: bool) -> i64 {
-	if !unicode || idx + 1 >= i64(s.len) { return idx + 1 }
+	if !unicode || idx + 1 >= i64(s.len) do return idx + 1
 	f    := str_flat(rt, s)
 	_, w := str_code_point_at(f, int(idx))
 	return idx + i64(w)
@@ -582,51 +581,51 @@ flags_has :: proc(ctx: ^_Pkg_Context, rv: Value, c: u16) -> (bool, bool) {
 		}
 	}
 	fl := get(ctx, rv, pa(.A_flags))
-	if is_exception(fl) { return false, false }
+	if is_exception(fl) do return false, false
 	fs := to_str(ctx, fl)
-	if fs == nil { return false, false }
+	if fs == nil do return false, false
 	return str_index_of(ctx.rt, fs, str_from_code_unit(ctx.rt, c), 0) >= 0, true
 }
 
 // @@match
 @(private = "file")
-rp_match :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_match :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	global, ok := flags_has(ctx, this, 'g')
-	if !ok { return EXCEPTION }
-	if !global { return regexp_exec(ctx, this, s) }
+	if !ok do return EXCEPTION
+	if !global do return regexp_exec(ctx, this, s)
 	unicode, ok2 := flags_has(ctx, this, 'u')
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	if !unicode {
 		v, ok3 := flags_has(ctx, this, 'v')
-		if !ok3 { return EXCEPTION }
+		if !ok3 do return EXCEPTION
 		unicode = v
 	}
-	if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 { return EXCEPTION }
+	if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 do return EXCEPTION
 	a := array_new(ctx)
 	m := temp_mark(rt)
 
 	for {
 		temp_reset(rt, m)
 		r := regexp_exec(ctx, this, s)
-		if is_exception(r) { return EXCEPTION }
+		if is_exception(r) do return EXCEPTION
 		if is_null(r) {
-			if a.data.(Array_Data).count == 0 { return NULL }
+			if a.data.(Array_Data).count == 0 do return NULL
 			return mk_obj(a)
 		}
 		mv := get_index(ctx, r, 0)
-		if is_exception(mv) { return EXCEPTION }
+		if is_exception(mv) do return EXCEPTION
 		ms := to_str(ctx, mv)
-		if ms == nil { return EXCEPTION }
+		if ms == nil do return EXCEPTION
 		array_push_fast(rt, a, mk_str(ms))
 		if ms.len == 0 {
 			li := get(ctx, this, pa(.A_lastIndex))
-			if is_exception(li) { return EXCEPTION }
+			if is_exception(li) do return EXCEPTION
 			l, ok4 := to_length(ctx, li)
-			if !ok4 { return EXCEPTION }
+			if !ok4 do return EXCEPTION
 			if set(ctx, this, pa(.A_lastIndex), mk_i64(advance_string_index(rt, s, l, unicode)), true) < 0 { return EXCEPTION }
 		}
 	}
@@ -634,73 +633,73 @@ rp_match :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 
 // @@search
 @(private = "file")
-rp_search :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_search :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	prev := get(ctx, this, pa(.A_lastIndex))
-	if is_exception(prev) { return EXCEPTION }
+	if is_exception(prev) do return EXCEPTION
 	if !same_value(ctx, prev, mk_int(0)) {
-		if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 { return EXCEPTION }
+		if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 do return EXCEPTION
 	}
 	r := regexp_exec(ctx, this, s)
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	cur := get(ctx, this, pa(.A_lastIndex))
-	if is_exception(cur) { return EXCEPTION }
+	if is_exception(cur) do return EXCEPTION
 	if !same_value(ctx, cur, prev) {
-		if set(ctx, this, pa(.A_lastIndex), prev, true) < 0 { return EXCEPTION }
+		if set(ctx, this, pa(.A_lastIndex), prev, true) < 0 do return EXCEPTION
 	}
-	if is_null(r) { return mk_int(-1) }
+	if is_null(r) do return mk_int(-1)
 	return get(ctx, r, pa(.A_index))
 }
 
 // @@replace
 @(private = "file")
-rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	replace    := arg(args, 1)
 	functional := is_callable(replace)
 	rs: ^JS_String
 	if !functional {
 		rs = to_str(ctx, replace)
-		if rs == nil { return EXCEPTION }
+		if rs == nil do return EXCEPTION
 	}
 	global, ok := flags_has(ctx, this, 'g')
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	unicode := false
 	if global {
 		u, ok2 := flags_has(ctx, this, 'u')
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		v, ok3 := flags_has(ctx, this, 'v')
-		if !ok3 { return EXCEPTION }
+		if !ok3 do return EXCEPTION
 		unicode = u || v
-		if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 { return EXCEPTION }
+		if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 do return EXCEPTION
 	}
 	results := collections.array_make(Value, 4, tmp(rt))
 
 	for {
 		r := regexp_exec(ctx, this, s)
-		if is_exception(r) { return EXCEPTION }
-		if is_null(r) { break }
+		if is_exception(r) do return EXCEPTION
+		if is_null(r) do break
 		collections.append(&results, r)
-		if !global { break }
+		if !global do break
 		ms: ^JS_String
 		if mad, _, fast := match_view(ctx, r); fast {
 			ms = as_str(mad.values[0])
 		} else {
 			mv := get_index(ctx, r, 0)
-			if is_exception(mv) { return EXCEPTION }
+			if is_exception(mv) do return EXCEPTION
 			ms = to_str(ctx, mv)
-			if ms == nil { return EXCEPTION }
+			if ms == nil do return EXCEPTION
 		}
 		if ms.len == 0 {
 			li := get(ctx, this, pa(.A_lastIndex))
-			if is_exception(li) { return EXCEPTION }
+			if is_exception(li) do return EXCEPTION
 			l, ok4 := to_length(ctx, li)
-			if !ok4 { return EXCEPTION }
+			if !ok4 do return EXCEPTION
 			if set(ctx, this, pa(.A_lastIndex), mk_i64(advance_string_index(rt, s, l, unicode)), true) < 0 { return EXCEPTION }
 		}
 	}
@@ -801,70 +800,70 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 
 // @@split
 @(private = "file")
-rp_split :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_split :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	c := species_constructor(ctx, this, mk_obj(ctx.regexp_ctor))
-	if is_exception(c) { return EXCEPTION }
+	if is_exception(c) do return EXCEPTION
 	fl := get(ctx, this, pa(.A_flags))
-	if is_exception(fl) { return EXCEPTION }
+	if is_exception(fl) do return EXCEPTION
 	fs := to_str(ctx, fl)
-	if fs == nil { return EXCEPTION }
+	if fs == nil do return EXCEPTION
 	unicode := str_index_of(rt, fs, rt.char_strings['u'], 0) >= 0 || str_index_of(rt, fs, rt.char_strings['v'], 0) >= 0
 	nfs     := fs
 	if str_index_of(rt, fs, rt.char_strings['y'], 0) < 0 {
 		nfs = str_concat(rt, fs, rt.char_strings['y'])
 	}
 	splitter := construct(ctx, c, {this, mk_str(nfs)}, c)
-	if is_exception(splitter) { return EXCEPTION }
+	if is_exception(splitter) do return EXCEPTION
 	a   := array_new(ctx)
 	lim := u32(0xffffffff)
 	if !is_undefined(arg(args, 1)) {
 		l, ok := to_uint32(ctx, args[1])
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		lim = l
 	}
-	if lim == 0 { return mk_obj(a) }
+	if lim == 0 do return mk_obj(a)
 	size := i64(s.len)
 	if size == 0 {
 		z := regexp_exec(ctx, splitter, s)
-		if is_exception(z) { return EXCEPTION }
+		if is_exception(z) do return EXCEPTION
 		if is_null(z) { array_push_fast(rt, a, mk_str(s)) }
 		return mk_obj(a)
 	}
-	p: i64 = 0
-	q     := p
+	p: i64
+	q := p
 
 	for q < size {
-		if set(ctx, splitter, pa(.A_lastIndex), mk_i64(q), true) < 0 { return EXCEPTION }
+		if set(ctx, splitter, pa(.A_lastIndex), mk_i64(q), true) < 0 do return EXCEPTION
 		z := regexp_exec(ctx, splitter, s)
-		if is_exception(z) { return EXCEPTION }
+		if is_exception(z) do return EXCEPTION
 		if is_null(z) {
 			q = advance_string_index(rt, s, q, unicode)
 			continue
 		}
 		ev := get(ctx, splitter, pa(.A_lastIndex))
-		if is_exception(ev) { return EXCEPTION }
+		if is_exception(ev) do return EXCEPTION
 		e, ok := to_length(ctx, ev)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		e = min(e, size)
 		if e == p {
 			q = advance_string_index(rt, s, q, unicode)
 			continue
 		}
 		array_push_fast(rt, a, mk_str(str_sub(rt, s, int(p), int(q))))
-		if a.data.(Array_Data).count == lim { return mk_obj(a) }
+		if a.data.(Array_Data).count == lim do return mk_obj(a)
 		p        = e
 		nc, ok2 := length_of_array_like(ctx, z)
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 
 		for i in 1..<nc {
 			cv := get_index(ctx, z, i)
-			if is_exception(cv) { return EXCEPTION }
+			if is_exception(cv) do return EXCEPTION
 			array_push_fast(rt, a, cv)
-			if a.data.(Array_Data).count == lim { return mk_obj(a) }
+			if a.data.(Array_Data).count == lim do return mk_obj(a)
 		}
 
 		q = p
@@ -876,24 +875,24 @@ rp_split :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 
 // @@matchAll and the RegExp String Iterator
 @(private = "file")
-rp_match_all :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+rp_match_all :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	s := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	c := species_constructor(ctx, this, mk_obj(ctx.regexp_ctor))
-	if is_exception(c) { return EXCEPTION }
+	if is_exception(c) do return EXCEPTION
 	fl := get(ctx, this, pa(.A_flags))
-	if is_exception(fl) { return EXCEPTION }
+	if is_exception(fl) do return EXCEPTION
 	fs := to_str(ctx, fl)
-	if fs == nil { return EXCEPTION }
+	if fs == nil do return EXCEPTION
 	matcher := construct(ctx, c, {this, mk_str(fs)}, c)
-	if is_exception(matcher) { return EXCEPTION }
+	if is_exception(matcher) do return EXCEPTION
 	li := get(ctx, this, pa(.A_lastIndex))
-	if is_exception(li) { return EXCEPTION }
+	if is_exception(li) do return EXCEPTION
 	l, ok := to_length(ctx, li)
-	if !ok { return EXCEPTION }
-	if set(ctx, matcher, pa(.A_lastIndex), mk_i64(l), true) < 0 { return EXCEPTION }
+	if !ok do return EXCEPTION
+	if set(ctx, matcher, pa(.A_lastIndex), mk_i64(l), true) < 0 do return EXCEPTION
 	global  := str_index_of(rt, fs, rt.char_strings['g'], 0) >= 0
 	unicode := str_index_of(rt, fs, rt.char_strings['u'], 0) >= 0 || str_index_of(rt, fs, rt.char_strings['v'], 0) >= 0
 	it      := iter_state_new(ctx, ctx.class_proto[.regexp_string_iterator], .regexp_string_iterator, .regexp_string, matcher)
@@ -904,15 +903,15 @@ rp_match_all :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 }
 
 @(private = "file")
-regexp_string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+regexp_string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	o  := this_class(ctx, this, .regexp_string_iterator, "RegExp String Iterator")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	st := o.data.(^Iter_State)
-	if st.done { return iter_result(ctx, UNDEFINED, true) }
+	if st.done do return iter_result(ctx, UNDEFINED, true)
 	s := as_str(st.c)
 	r := regexp_exec(ctx, st.target, s)
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	if is_null(r) {
 		st.done = true
 		return iter_result(ctx, UNDEFINED, true)
@@ -922,14 +921,14 @@ regexp_string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Val
 		return iter_result(ctx, r, false)
 	}
 	mv := get_index(ctx, r, 0)
-	if is_exception(mv) { return EXCEPTION }
+	if is_exception(mv) do return EXCEPTION
 	ms := to_str(ctx, mv)
-	if ms == nil { return EXCEPTION }
+	if ms == nil do return EXCEPTION
 	if ms.len == 0 {
 		li := get(ctx, st.target, pa(.A_lastIndex))
-		if is_exception(li) { return EXCEPTION }
+		if is_exception(li) do return EXCEPTION
 		l, ok := to_length(ctx, li)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		if set(ctx, st.target, pa(.A_lastIndex), mk_i64(advance_string_index(rt, s, l, st.sub & 2 != 0)), true) < 0 { return EXCEPTION }
 	}
 	return iter_result(ctx, r, false)
@@ -937,7 +936,7 @@ regexp_string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Val
 
 // RegExp.escape
 @(private = "file")
-regexp_escape :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+regexp_escape :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	v  := arg(args, 0)
 	if v.tag != .string { return throw_type_error(ctx, "RegExp.escape requires a string") }

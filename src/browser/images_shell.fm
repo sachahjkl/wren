@@ -36,7 +36,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Decode priority of pixels asked for by what is drawn: on screen before anything prefetched, tiles after a whole image.
 IMAGE_PIXELS_PRIORITY_ON_SCREEN :: 1000
@@ -126,9 +125,9 @@ images_shell_init :: proc(app: ^App) {
 
 // The natural ratio of a replaced element that has no natural size (an SVG image or inline <svg> with only a viewBox).
 @(private = "file")
-shell_ratio :: proc(user: rawptr, node: base.Handle) -> f32 {
+shell_ratio :: proc(_: rawptr, node: base.Handle) -> f32 {
 	p := the_app.images_shell.page
-	if p == nil { return 0 }
+	if p == nil do return 0
 	if n := dom.get(p.doc, node); n != nil && n.name == "svg" { return page.inline_svg_ratio(p, node) }
 	v := page.image_view(p, node)
 	return v.state == .Ready && v.ratio_only ?v.ratio: 0
@@ -138,21 +137,21 @@ shell_ratio :: proc(user: rawptr, node: base.Handle) -> f32 {
 // (style, hints.odin: CSS width / height and aspect-ratio: auto w / h), not a natural size; a broken image without them
 // is as large as its icon and alt text. ok = false: nothing known (layout uses its placeholder size).
 @(private = "file")
-shell_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
+shell_intrinsic :: proc(_: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
 	p := the_app.images_shell.page
-	if p == nil { return 0, 0, false }
+	if p == nil do return 0, 0, false
 	d := p.doc
 	if n := dom.get(d, node); n != nil && n.name == "svg" { return page.inline_svg_intrinsic(p, node) }
 	if n := dom.get(d, node); n != nil && n.name == "video" { return page.media_intrinsic(p, node) }
 	attr :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (f32, bool) {
 		v, ok := dom.get_attribute(d, h, name)
-		if !ok { return 0, false }
+		if !ok do return 0, false
 		t   := strings.trim_space(v)
 		end := 0
 
 		for end < len(t) && ((t[end] >= '0' && t[end] <= '9') || t[end] == '.') { end += 1 }
 
-		if end == 0 || (end < len(t) && t[end] == '%') { return 0, false }
+		if end == 0 || (end < len(t) && t[end] == '%') do return 0, false
 		n, nok := strconv.parse_f32(t[:end])
 		return n, nok && n >= 0
 	}
@@ -161,18 +160,18 @@ shell_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool
 	v        := page.image_view(p, node)
 	if v.state == .Ready {
 		// an SVG with a ratio and no size: the layout stretches it to its containing block (shell_ratio)
-		if v.ratio_only { return 0, 0, false }
+		if v.ratio_only do return 0, 0, false
 		return v.natural[0], v.natural[1], true
 	}
-	if v.state != .Broken || has_w || has_h { return 0, 0, false }
+	if v.state != .Broken || has_w || has_h do return 0, 0, false
 	// broken, no dimensions: the icon, then the alt text (alt="" means the image is decoration: nothing at all)
 	alt, has_alt := dom.get_attribute(d, node, "alt")
-	if has_alt && alt == "" { return 0, 0, true }
+	if has_alt && alt == "" do return 0, 0, true
 	icon := f32(the_app != nil ?the_app.page_settings.images.broken_icon_px: 16)
-	if !has_alt { return icon + 4, icon + 4, true }
+	if !has_alt do return icon + 4, icon + 4, true
 	cs: ^style.Computed
 	if i := int(base.handle_index(node)); p.styled != nil && i < p.styled.by_node.count { cs = p.styled.by_node.data[i] }
-	if cs == nil || the_app == nil { return icon + 4, icon + 4, true }
+	if cs == nil || the_app == nil do return icon + 4, icon + 4, true
 	text := page_text_api(&the_app.page_render.fonts, &the_app.measure, &the_app.page_settings.style)
 	f    := text.font(text.user, cs.font_family, cs.font_weight, cs.font_style != .Normal)
 	tw   := text.width(text.user, f, cs.font_size, alt)
@@ -211,7 +210,7 @@ release_all_textures :: proc() {
 @(private = "file")
 release_texture :: proc(id: u64) {
 	st, ok := collections.get(&the_app.images_shell.textures, id)
-	if !ok { return }
+	if !ok do return
 	the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex)
 	the_app.images_shell.bytes -= st.bytes
 	collections.remove(&the_app.images_shell.textures, id)
@@ -248,24 +247,24 @@ images_before_layout :: proc(t: ^Tab) {
 
 // After the layout: distances to the viewport of the images still waiting (loading=lazy, queued downloads).
 images_after_layout :: proc(t: ^Tab, size: draw.Vec2, scale: f32) {
-	if t.page == nil { return }
+	if t.page == nil do return
 	has_watched, watched_serial := page.images_watched_state(t.page)
-	if !has_watched { return }
+	if !has_watched do return
 	l := &t.layout
-	if !l.valid { return }
+	if !l.valid do return
 	key := Images_After_Key {
 		page = t.page, layout = l,
 		passes = l.passes[.Full] + l.passes[.Incremental] + l.passes[.Refresh],
 		serial = l.serial, scroll_digest = lay.scroll_digest(l),
-		doc_scroll = t.scroll, size = size, scale = scale, watched_serial = watched_serial,
+		doc_scroll = t.scroll, .size, .scale, .watched_serial,
 	}
 	if the_app != nil {
-		for k in the_app.images_shell.after_cache { if k == key { return } }
+		for k in the_app.images_shell.after_cache { if k == key do return }
 	}
 	watched := page.images_watched(t.page)
-	if len(watched) == 0 { return }
+	if len(watched) == 0 do return
 	v := tab_view(t, size, t.scroll, cull = false)
-	if v == nil { return }
+	if v == nil do return
 
 	for node in watched {
 		bi := lay.box_index(l, node)
@@ -329,7 +328,7 @@ images_after_paint :: proc(app: ^App) {
 @(private = "file")
 enforce_texture_budget :: proc(app: ^App) {
 	limit := app.page_settings.images.gpu_max_bytes
-	if app.images_shell.bytes <= limit { return }
+	if app.images_shell.bytes <= limit do return
 	// the textures not drawn this frame, oldest first (each one's epoch read once, not at every comparison)
 	Aged :: struct { id, epoch: u64 }
 	aged := collections.array_make(Aged, app.images_shell.textures.count, context.temp_allocator)
@@ -339,7 +338,7 @@ enforce_texture_budget :: proc(app: ^App) {
 	slice.sort_by(collections.to_slice(&aged), proc(a, b: Aged) -> bool { return a.epoch < b.epoch })
 
 	for a in collections.to_slice(&aged) {
-		if app.images_shell.bytes <= limit { break }
+		if app.images_shell.bytes <= limit do break
 		release_texture(a.id)
 	}
 }
@@ -353,7 +352,7 @@ texture_for :: proc(id: u64, fp: page.Frame_Pixels) -> (Image_Texture, bool) {
 		prof_begin(.Tex_Create)
 		tex := the_app.images_shell.api.create(the_app.images_shell.api.user, fp.width, fp.height, true)
 		prof_end(.Tex_Create)
-		if tex == 0 { return 0, false }
+		if tex == 0 do return 0, false
 		st = (memory.new(Shell_Texture, context.allocator) or_else nil)
 		st.tex, st.w, st.h = tex, fp.width, fp.height
 		st.bytes      = fp.width * fp.height * 4 * 4 / 3 // with mipmaps
@@ -394,7 +393,7 @@ Placeholder_Kind :: enum u8 { Loading, Ready, Broken }
 @(private = "file")
 draw_placeholder :: proc(dc: ^draw.Context, r: draw.Rect, kind: Placeholder_Kind) {
 	w, h := r.max.x - r.min.x, r.max.y - r.min.y
-	if w <= 0 || h <= 0 { return }
+	if w <= 0 || h <= 0 do return
 	switch kind {
 	case .Loading:
 		draw.rect(dc, r, draw.srgb(0.93, 0.93, 0.93, 1))
@@ -405,7 +404,7 @@ draw_placeholder :: proc(dc: ^draw.Context, r: draw.Rect, kind: Placeholder_Kind
 	case .Broken:
 	}
 	s := kind == .Broken ?min(w, h): min(w, h, 64) * 0.6
-	if s < 6 { return }
+	if s < 6 do return
 	c    := draw.rect_center(r)
 	icon := draw.Rect {c - s * 0.5, c + s * 0.5}
 
@@ -435,7 +434,7 @@ draw_placeholder :: proc(dc: ^draw.Context, r: draw.Rect, kind: Placeholder_Kind
 fit_rect :: proc(content: draw.Rect, natural: [2]f32, cs: ^style.Computed, scale: f32) -> draw.Rect {
 	cw, ch := content.max.x - content.min.x, content.max.y - content.min.y
 	nw, nh := natural[0] * scale, natural[1] * scale
-	if nw <= 0 || nh <= 0 || cs == nil { return content }
+	if nw <= 0 || nh <= 0 || cs == nil do return content
 	w, h := cw, ch
 	switch cs.object_fit {
 	case .Fill:
@@ -454,16 +453,16 @@ fit_rect :: proc(content: draw.Rect, natural: [2]f32, cs: ^style.Computed, scale
 
 // The corner radii of the content box of a replaced element (draw corner order), from its border-radius.
 content_radii :: proc(cs: ^style.Computed, border, content: draw.Rect, scale: f32) -> [4]f32 {
-	if cs == nil { return {} }
+	if cs == nil do return {}
 	outer := lay.border_radii(cs, border.max.x - border.min.x, border.max.y - border.min.y, scale)
-	if outer == {} { return {} }
+	if outer == {} do return {}
 	// insets top, right, bottom, left: the border and the padding together
 	return padding_radii(outer, {content.min.y - border.min.y, border.max.x - content.max.x, border.max.y - content.max.y, content.min.x - border.min.x})
 }
 
 // Maps CSS image-rendering (CSS Images 3 §5.3) to the toolkit's image sampling mode.
 image_filter_of :: proc(cs: ^style.Computed) -> draw.Image_Filter {
-	if cs == nil { return .Smooth }
+	if cs == nil do return .Smooth
 	switch cs.image_rendering {
 	case .Auto, .Smooth, .High_Quality: return .Smooth
 	case .Pixelated: return .Pixelated
@@ -476,9 +475,9 @@ image_filter_of :: proc(cs: ^style.Computed) -> draw.Image_Filter {
 // inline <svg>'s picture, those the item draws.
 images_paint_content :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, fid: font.Font_Id, font_size, scale: f32, parts: lay.Svg_Parts) -> bool {
 	p := the_app.images_shell.page
-	if p == nil || d == nil || p.doc != d { return false }
+	if p == nil || d == nil || p.doc != d do return false
 	n := dom.get(d, node)
-	if n == nil || n.kind != .Element { return false }
+	if n == nil || n.kind != .Element do return false
 	if n.name == "svg" {
 		paint_inline_svg(dc, node, content, cs, scale, parts)
 		return true
@@ -489,9 +488,9 @@ images_paint_content :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Han
 		return true
 	}
 	if n.name != "img" {
-		if n.name != "input" { return false }
+		if n.name != "input" do return false
 		t, _ := dom.get_attribute(d, node, "type")
-		if !base.ascii_equal_fold(strings.trim_space(t), "image") { return false }
+		if !base.ascii_equal_fold(strings.trim_space(t), "image") do return false
 	}
 	v := page.image_view(p, node)
 	switch v.state {
@@ -527,7 +526,7 @@ images_paint_content :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Han
 @(private = "file")
 paint_canvas :: proc(dc: ^draw.Context, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, scale: f32) {
 	v := page.canvas_view(the_app.images_shell.page, node)
-	if !v.ok { return }
+	if !v.ok do return
 	// object-fit and border-radius apply to a canvas like to any replaced element
 	nat       := [2]f32 {f32(v.bmp.w), f32(v.bmp.h)}
 	dst       := fit_rect(content, nat, cs, scale)
@@ -541,7 +540,7 @@ paint_canvas :: proc(dc: ^draw.Context, node: base.Handle, content, border: draw
 	} else {
 		tex, ok = canvas_texture_for(v, want_mips)
 	}
-	if !ok { return }
+	if !ok do return
 	radii := content_radii(cs, border, content, scale)
 	clip  := dst.min.x < content.min.x || dst.min.y < content.min.y || dst.max.x > content.max.x || dst.max.y > content.max.y || radii != {}
 	if clip { draw.push_clip_rounded(dc, content, radii) }
@@ -574,7 +573,7 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 			tex = api.create(api.user, bmp.w, bmp.h, mips)
 		}
 		prof_end(.Tex_Create)
-		if tex == 0 { return 0, false }
+		if tex == 0 do return 0, false
 		st = (memory.new(Shell_Texture, context.allocator) or_else nil)
 		st.tex, st.w, st.h, st.premultiplied, st.mips = tex, bmp.w, bmp.h, premultiplied, mips
 		st.bytes = mips ?bmp.w * bmp.h * 4 * 4 / 3: bmp.w * bmp.h * 4
@@ -595,7 +594,7 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 
 			for r in collections.to_slice(&rects) {
 				x0, y0, w, h := r[0], r[1], r[2] - r[0], r[3] - r[1]
-				if w <= 0 || h <= 0 { continue }
+				if w <= 0 || h <= 0 do continue
 				switch {
 				case st.premultiplied:
 					api.update_premultiplied(api.user, st.tex, x0, y0, w, h, bmp.pix[(y0 * bmp.w + x0) * 4:], bmp.w * 4)
@@ -626,12 +625,12 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 paint_inline_svg :: proc(dc: ^draw.Context, node: base.Handle, content: draw.Rect, cs: ^style.Computed, scale: f32, parts: lay.Svg_Parts) {
 	s      := max(scale, 0.01)
 	cw, ch := content.max.x - content.min.x, content.max.y - content.min.y
-	if cw < 0.5 || ch < 0.5 { return }
+	if cw < 0.5 || ch < 0.5 do return
 	ww, wh := want_size(content)
 	fp     := page.inline_svg_pixels(the_app.images_shell.page, node, cw / s, ch / s, parts, ww, wh, the_app.images_shell.now_ms, IMAGE_PIXELS_PRIORITY_ON_SCREEN)
-	if !fp.ok { return }
+	if !fp.ok do return
 	tex, ok := texture_for(fp.texture, fp)
-	if !ok { return }
+	if !ok do return
 	prev_filter := draw.set_image_filter(dc, image_filter_of(cs))
 	the_app.images_shell.api.draw(the_app.images_shell.api.user, dc, tex, content, {}, WHITE_TINT, {})
 	draw.set_image_filter(dc, prev_filter)
@@ -642,7 +641,7 @@ paint_inline_svg :: proc(dc: ^draw.Context, node: base.Handle, content: draw.Rec
 paint_broken :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Handle, content: draw.Rect, cs: ^style.Computed, fid: font.Font_Id, font_size, scale: f32) {
 	icon := f32(the_app != nil ?the_app.page_settings.images.broken_icon_px: 16) * scale
 	w, h := content.max.x - content.min.x, content.max.y - content.min.y
-	if w <= 0 || h <= 0 { return }
+	if w <= 0 || h <= 0 do return
 	if w > icon + 8 * scale || h > icon + 8 * scale { draw.rect(dc, content, draw.srgb(0.6, 0.6, 0.6, 1), 0, max(1, scale * 0.75)) }
 	pad := 2 * scale
 	box := draw.Rect {content.min + pad, content.min + pad + icon}
@@ -660,7 +659,7 @@ paint_broken :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Handle, con
 @(private = "file")
 paint_alt :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Handle, content: draw.Rect, cs: ^style.Computed, fid: font.Font_Id, font_size: f32) {
 	alt, ok := dom.get_attribute(d, node, "alt")
-	if !ok || alt == "" || cs == nil || fid == 0 { return }
+	if !ok || alt == "" || cs == nil || fid == 0 do return
 	m := font.metrics(the_app.page_render.fonts.state, fid, font_size)
 	draw.push_clip(dc, content)
 	draw.text(dc, fid, font_size, {content.min.x + 2, content.min.y + m.ascent + 2}, to_draw(cs.color), alt)
@@ -674,13 +673,13 @@ paint_alt :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Handle, conten
 // and `clip_radii` its painting area (background-clip, rounded like the box).
 images_paint_background_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer, pos_area, clip_area: draw.Rect, clip_radii: [4]f32, scale: f32) {
 	p := the_app.images_shell.page
-	if p == nil || layer.image.kind != .Url { return }
+	if p == nil || layer.image.kind != .Url do return
 	max_tiles := the_app != nil ?the_app.page_settings.images.background_tiles: 4096
 	; {
 		v := page.css_image_view(p, layer.image.url)
-		if v.state != .Ready { return }
+		if v.state != .Ready do return
 		aw, ah := pos_area.max.x - pos_area.min.x, pos_area.max.y - pos_area.min.y
-		if aw <= 0 || ah <= 0 { return }
+		if aw <= 0 || ah <= 0 do return
 		// tile size
 		nw, nh := v.natural[0] * scale, v.natural[1] * scale
 		tw, th := nw, nh
@@ -708,7 +707,7 @@ images_paint_background_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer,
 		rx, ry := layer.repeat[0], layer.repeat[1]
 		if rx == .Round && tw > 0 { tw = aw / max(math.round(aw / tw), 1) }
 		if ry == .Round && th > 0 { th = ah / max(math.round(ah / th), 1) }
-		if tw < 0.5 || th < 0.5 { return }
+		if tw < 0.5 || th < 0.5 do return
 		ox    := pos_area.min.x + style.resolve(layer.position[0], (aw - tw) / scale) * scale
 		oy    := pos_area.min.y + style.resolve(layer.position[1], (ah - th) / scale) * scale
 		tile  := draw.Rect {{ox, oy}, {ox + tw, oy + th}}
@@ -718,13 +717,13 @@ images_paint_background_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer,
 		dst := clip_area
 		if !rep_x { dst.min.x, dst.max.x = max(dst.min.x, tile.min.x), min(dst.max.x, tile.max.x) }
 		if !rep_y { dst.min.y, dst.max.y = max(dst.min.y, tile.min.y), min(dst.max.y, tile.max.y) }
-		if dst.max.x <= dst.min.x || dst.max.y <= dst.min.y { return }
+		if dst.max.x <= dst.min.x || dst.max.y <= dst.min.y do return
 		ww, wh := want_size(tile)
 		fp     := page.frame_pixels(v.id, the_app.images_shell.now_ms, ww, wh, IMAGE_PIXELS_PRIORITY_TILE)
-		if !fp.ok { return }
+		if !fp.ok do return
 		note_next(fp)
 		tex, ok := texture_for(fp.texture, fp)
-		if !ok { return }
+		if !ok do return
 		// the painting area, with the box's rounded corners
 		if clip_radii == {} { draw.push_clip(dc, clip_area) } else { draw.push_clip_rounded(dc, clip_area, clip_radii) }
 		if (rep_x || rep_y) && the_app.images_shell.api.draw_tiled != nil {
@@ -739,10 +738,10 @@ images_paint_background_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer,
 				for x := x0; x < dst.max.x && count < max_tiles; x += tw {
 					the_app.images_shell.api.draw(the_app.images_shell.api.user, dc, tex, {{x, y}, {x + tw, y + th}}, {}, WHITE_TINT, {})
 					count += 1
-					if !rep_x { break }
+					if !rep_x do break
 				}
 
-				if !rep_y { break }
+				if !rep_y do break
 			}
 		}
 		draw.pop_clip(dc)
@@ -764,12 +763,12 @@ renderer_texture_api :: proc(app: ^App) -> Texture_Api {
 		// draw.image sRGB-encode already-sRGB canvas bytes a second time in sRGB blend space
 		create_premultiplied = proc(u: rawptr, w, h: int, mips: bool) -> Image_Texture {
 			r := &(^App)(u).r
-			if !render.canvas_supported(r) { return 0 }
+			if !render.canvas_supported(r) do return 0
 			return Image_Texture(render.canvas_texture_create(r, w, h, false, mips))
 		},
 		update_premultiplied = proc(u: rawptr, t: Image_Texture, x, y, w, h: int, px: []u8, stride: int) {
 			r := &(^App)(u).r
-			if !render.canvas_supported(r) { return }
+			if !render.canvas_supported(r) do return
 			render.canvas_upload(r, render.Texture(t), x, y, w, h, px, stride)
 		},
 	}

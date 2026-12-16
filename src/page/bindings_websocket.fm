@@ -17,42 +17,42 @@ ws_error :: proc(c: ^Call, e: i32) -> Api_Error {
 	return e == 0 ? .None: Api_Error(e)
 }
 
-WebSocket_create :: proc(c: ^Call, target: string, protocols: string) -> (u64, Api_Error) {
+api_host_web_socket_create :: proc(c: ^Call, target: string, protocols: string) -> (u64, Api_Error) {
 	h := websocket_create(c.page, c.owner, target, fetch.websocket_split_protocols(protocols))
 	if h == 0 { return 0, fail(c, .Syntax, "SyntaxError: invalid URL or protocols") }
 	return h, .None
 }
 
-WebSocket_readyState :: proc(c: ^Call, socket: Api_WebSocket) -> Api_WebSocketState { return Api_WebSocketState(socket.data.state) }
+api_host_web_socket_ready_state :: proc(_: ^Call, socket: Api_WebSocket) -> Api_WebSocketState { return Api_WebSocketState(socket.data.state) }
 
-WebSocket_url :: proc(c: ^Call, socket: Api_WebSocket) -> string { return socket.data.href }
+api_host_web_socket_url :: proc(_: ^Call, socket: Api_WebSocket) -> string { return socket.data.href }
 
-WebSocket_protocol :: proc(c: ^Call, socket: Api_WebSocket) -> string { return socket.data.protocol }
+api_host_web_socket_protocol :: proc(_: ^Call, socket: Api_WebSocket) -> string { return socket.data.protocol }
 
-WebSocket_extensions :: proc(c: ^Call, socket: Api_WebSocket) -> string { return socket.data.extensions }
+api_host_web_socket_extensions :: proc(_: ^Call, socket: Api_WebSocket) -> string { return socket.data.extensions }
 
-WebSocket_bufferedAmount :: proc(c: ^Call, socket: Api_WebSocket) -> i64 { return socket.data.buffered }
+api_host_web_socket_buffered_amount :: proc(_: ^Call, socket: Api_WebSocket) -> i64 { return socket.data.buffered }
 
 // 0 = "arraybuffer" (buffer handles), the only type this platform has.
-WebSocket_binaryType :: proc(c: ^Call, socket: Api_WebSocket) -> i32 { return 0 }
+api_host_web_socket_binary_type :: proc(_: ^Call, _: Api_WebSocket) -> i32 { return 0 }
 
-WebSocket_setBinaryType :: proc(c: ^Call, socket: Api_WebSocket, binary_type: i32) -> Api_Error {
+api_host_web_socket_set_binary_type :: proc(c: ^Call, _: Api_WebSocket, binary_type: i32) -> Api_Error {
 	return binary_type == 0 ? .None: fail(c, .Not_Supported, "NotSupportedError: only \"arraybuffer\" (0) is supported")
 }
 
-WebSocket_send :: proc(c: ^Call, socket: Api_WebSocket, text: string) -> Api_Error {
+api_host_web_socket_send :: proc(c: ^Call, socket: Api_WebSocket, text: string) -> Api_Error {
 	return ws_error(c, websocket_send(socket.data, transmute([]u8) text, false))
 }
 
-WebSocket_sendBuffer :: proc(c: ^Call, socket: Api_WebSocket, data: Api_Buffer) -> Api_Error {
+api_host_web_socket_send_buffer :: proc(c: ^Call, socket: Api_WebSocket, data: Api_Buffer) -> Api_Error {
 	return ws_error(c, websocket_send(socket.data, collections.array_to_slice(&data.data.bytes), true))
 }
 
-WebSocket_close :: proc(c: ^Call, socket: Api_WebSocket, code: i32, reason: string) -> Api_Error {
+api_host_web_socket_close :: proc(c: ^Call, socket: Api_WebSocket, code: i32, reason: string) -> Api_Error {
 	return ws_error(c, websocket_close(socket.data, int(code), reason))
 }
 
-CloseEvent_wasClean :: proc(c: ^Call, event: Api_Event) -> bool {
+api_host_close_event_was_clean :: proc(c: ^Call, event: Api_Event) -> bool {
 	e := event.data
 	if w := websocket_get(c.page, u64(e.target)); w != nil && e.type == "close" { return w.was_clean }
 	return false

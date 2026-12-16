@@ -68,9 +68,9 @@ ext_expect_error :: proc(t: ^testing.T, want: string, text: string, loc := #call
 @(private = "file")
 ext_item :: proc(api: ^Api, ns, name: string) -> ^Ext_Item {
 	for n in collections.to_slice(&api.namespaces) {
-		if n.name != ns { continue }
+		if n.name != ns do continue
 
-		for it in collections.to_slice(&n.items) { if it.name == name { return it } }
+		for it in collections.to_slice(&n.items) { if it.name == name do return it }
 	}
 
 	return nil
@@ -81,7 +81,7 @@ ext_accepts_and_resolves_a_namespace :: proc(t: ^testing.T) {
 	api := ext_load(EXT_SAMPLE)
 	defer destroy(api)
 	testing.expectf(t, api.diags.count == 0, "no diagnostics: {}", fmt.temp("[len={}]", api.diags.count))
-	if api.diags.count > 0 { return }
+	if api.diags.count > 0 do return
 	testing.expect_value(t, api.namespaces.count, 3)
 	testing.expect_value(t, api.modules.count, 0)
 	get := ext_item(api, "tabs", "get")
@@ -138,7 +138,7 @@ ext_generates_decoders_tables_cases_and_docs :: proc(t: ^testing.T) {
 	b := ext_load(EXT_SAMPLE)
 	defer destroy(b)
 	testing.expect(t, a.diags.count == 0 && b.diags.count == 0, "valid")
-	if a.diags.count > 0 { return }
+	if a.diags.count > 0 do return
 	out := memory.growing_arena_make(os.heap_allocator())
 	defer memory.destroy(&out)
 	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0

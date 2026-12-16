@@ -11,9 +11,8 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
 #import "wb:images"
-#import "std:os"
 
-@(private = "file") HOVER_SIZE :: [2]int {1100, 700}
+@(private = "file") HOVER_SIZE :: [1100, 700]
 @(private = "file") HOVER_FRAMES :: 12 // consecutive frames captured with the new picture held back
 @(private = "file") INK_DIFFERENCE :: 90 // summed channel difference from the chip's own background that counts as the icon's ink
 @(private = "file") INK_KEPT :: 0.8 // of the icon's ink before the hover, at least, in every frame

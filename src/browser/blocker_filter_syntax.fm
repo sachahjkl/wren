@@ -29,10 +29,10 @@ filter_highlight_colors :: proc() -> (comment, exception, option, cosmetic, scri
 
 // The classifier installed on the editor. `user` is unused (the colours come from the theme tones).
 @(private = "file")
-filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Array(ui.Text_Span)) {
+filter_spans :: proc(_: rawptr, line: string, _: int, out: ^collections.Array(ui.Text_Span)) {
 	comment, exception, option, cosmetic, scriptlet, anchor := filter_highlight_colors()
 	t := strings.trim_space(line)
-	if t == "" { return }
+	if t == "" do return
 	// leading whitespace offset so byte ranges are relative to `line`, not the trimmed text
 	off := strings.index_string(line, t)
 	if off < 0 { off = 0 }
@@ -90,7 +90,7 @@ filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Ar
 
 // The editor asks whether a paragraph is invalid (dash.my_errors, filled by diagnose()).
 @(private = "file")
-filter_error_line :: proc(user: rawptr, para: int) -> bool {
+filter_error_line :: proc(_: rawptr, para: int) -> bool {
 	_, bad := collections.get(&the_app.dash.my_errors, para)
 	return bad
 }
@@ -111,7 +111,7 @@ cosmetic_separator_at :: proc(line: string) -> (sep, body: int, ok: bool) {
 
 	for {
 		h := strings.index_byte(line[at:], '#')
-		if h < 0 { return 0, 0, false }
+		if h < 0 do return 0, 0, false
 		h += at
 		// the domain part before it must be plausible (letters, digits, `.,~*_-`)
 		valid := true
@@ -121,7 +121,7 @@ cosmetic_separator_at :: proc(line: string) -> (sep, body: int, ok: bool) {
 			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == ',' || c == '~' || c == '*' || c == '_' || c == '-') { valid = false; break }
 		}
 
-		if !valid { return 0, 0, false }
+		if !valid do return 0, 0, false
 		rest := line[h:]
 		switch {
 		case strings.has_prefix(rest, "#@#"): return h, h + 3, true
@@ -146,7 +146,7 @@ network_option_dollar :: proc(line: string) -> int {
 	}
 
 	for i := start; i < len(line); i += 1 {
-		if line[i] == '$' { return i }
+		if line[i] == '$' do return i
 	}
 
 	return -1

@@ -17,7 +17,6 @@ lucide :: #import "trame:lucide"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The chosen item's value under the list: its height by default, in rows.
 DEV_APP_VALUE_ROWS :: 5
@@ -95,7 +94,7 @@ area_title :: proc(a: App_Area) -> string {
 
 @(private = "file")
 count_of :: proc(app: ^App, t: ^Tab, a: App_Area) -> int {
-	if t.page == nil { return 0 }
+	if t.page == nil do return 0
 	switch a {
 	case .Local, .Session:
 		items, ok := page.dev_storage_items(t.page, a == .Session)
@@ -332,7 +331,7 @@ cell_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 @(private = "file")
 expiry_text :: proc(ms: i64) -> string {
 	now := cookies.now_ms()
-	if ms <= now { return "expired" }
+	if ms <= now do return "expired"
 	secs := (ms - now) / MS_PER_SECOND
 	switch {
 	case secs < SECONDS_PER_HOUR: return fmt.temp("in {} min", secs / SECONDS_PER_MINUTE + 1)
@@ -410,7 +409,7 @@ app_edit_row :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, r: App_Row, widths
 commit_app_edit :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, r: App_Row) {
 	defer { a.editing = false; app_invalidate(app, .Chrome) }
 	text := (strings.clone(ui.line_edit_string(&a.field), context.temp_allocator) or_else "")
-	if t.page == nil { return }
+	if t.page == nil do return
 	switch a.area {
 	case .Local, .Session:
 		sess := a.area == .Session
@@ -434,8 +433,8 @@ delete_selected :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, rows: []App_Row
 }
 
 @(private = "file")
-delete_by_key :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, id, name, domain, path: string) {
-	if t.page == nil { return }
+delete_by_key :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, _, name, domain, path: string) {
+	if t.page == nil do return
 	switch a.area {
 	case .Local, .Session: page.dev_storage_remove(t.page, a.area == .Session, name)
 	case .Cookies: cookies.remove(&app.profile.jar, name, domain, path)
@@ -446,7 +445,7 @@ delete_by_key :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, id, name, domain,
 
 @(private = "file")
 clear_area :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
-	if t.page == nil { return }
+	if t.page == nil do return
 	switch a.area {
 	case .Local, .Session: page.dev_storage_clear(t.page, a.area == .Session)
 	case .Cookies:

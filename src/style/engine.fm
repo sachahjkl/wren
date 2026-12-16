@@ -1,6 +1,5 @@
 #module style
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:slice"
 time :: #import "std:temporal"
@@ -10,7 +9,6 @@ time :: #import "std:temporal"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The viewport before the embedder has given one.
 DEFAULT_VIEWPORT_W :: 1280
@@ -43,7 +41,7 @@ Wide_Keyword :: enum u8 { None, Initial, Inherit, Unset, Revert, Revert_Layer }
 @(private)
 wide_keyword :: proc(vs: []css.Value) -> Wide_Keyword {
 	id, ok := ident_raw(vs)
-	if !ok { return .None }
+	if !ok do return .None
 	switch {
 	case base.ascii_equal_fold(id, "initial"): return .Initial
 	case base.ascii_equal_fold(id, "inherit"): return .Inherit
@@ -358,7 +356,7 @@ index_free :: proc(ix: ^Index) {
 engine_configure :: proc(e: ^Engine, settings: Settings) -> (changed: bool) {
 	// the same configuration (any preference of the browser being written, the developer tools' size, say, hands every page its
 	// settings again): nothing to compile again, and no restyle of the whole document
-	if settings == e.settings { return false }
+	if settings == e.settings do return false
 	settings_destroy(&e.settings)
 	e.settings = clone_settings(settings)
 	memory.free_ptr(e.probe_base, base.process_allocator())
@@ -397,8 +395,8 @@ engine_reset_builtin_sheets :: proc(e: ^Engine) {
 // Parses and registers a stylesheet. `media` is the owner's media attribute. Returns nil when the sheet is too large.
 // `scope`: the shadow root the owner is in (NIL: the document).
 engine_add_sheet :: proc(e: ^Engine, text: string, owner: base.Handle, media: string = "", base_url: string = "", from_link: bool = false, scope := base.NIL_HANDLE) -> ^Sheet {
-	if !e.settings.author_stylesheets { return nil }
-	if len(text) > e.settings.max_sheet_bytes { return nil }
+	if !e.settings.author_stylesheets do return nil
+	if len(text) > e.settings.max_sheet_bytes do return nil
 	s := register_sheet(e, css.parse_stylesheet(text, parse_options(&e.settings)), .Author, owner, media, false, "", base_url, scope = scope)
 	s.from_link = from_link
 	return s
@@ -426,7 +424,7 @@ engine_resolve_import_parsed :: proc(e: ^Engine, sheet_id: u64, slot: int, sheet
 
 @(private)
 add_sheet :: proc(e: ^Engine, text: string, origin: Origin, owner: base.Handle, media: string, in_layer: bool, layer: string, base_url: string = "", depth: int = 0) -> ^Sheet {
-	if len(text) > e.settings.max_sheet_bytes { return nil }
+	if len(text) > e.settings.max_sheet_bytes do return nil
 	return register_sheet(e, css.parse_stylesheet(text, parse_options(&e.settings)), origin, owner, media, in_layer, layer, base_url, depth)
 }
 
@@ -503,10 +501,10 @@ engine_add_injected_sheet :: proc(e: ^Engine, text: string, author: bool = false
 engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 	if hidden {
 		if (e.forced_hidden.entries == nil) { e.forced_hidden = collections.map_make(base.Handle, struct {}, 0, context.allocator) }
-		if collections.map_has(&e.forced_hidden, h) { return }
+		if collections.map_has(&e.forced_hidden, h) do return
 		collections.map_set(&e.forced_hidden, h, {})
 	} else {
-		if !collections.map_has(&e.forced_hidden, h) { return }
+		if !collections.map_has(&e.forced_hidden, h) do return
 		collections.map_remove(&e.forced_hidden, h)
 	}
 	collections.array_append(&e.hidden_changed, h)
@@ -517,7 +515,7 @@ engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 // containment), so the UA sheet's fixed position and highest z-index put them above everything, at the viewport.
 // Takes effect at the next style computation.
 engine_set_top_layer :: proc(e: ^Engine, elements: []base.Handle) {
-	if slice.equal(collections.array_to_slice(&e.top_layer), elements) { return }
+	if slice.equal(collections.array_to_slice(&e.top_layer), elements) do return
 	collections.array_clear(&e.top_layer)
 	collections.append_slice(&e.top_layer, elements)
 	e.restyle_needed, e.restyle_why = true, "the top layer changed"
@@ -552,7 +550,7 @@ engine_clear_document_sheets :: proc(e: ^Engine) {
 // The sheet with this id, wherever it is (a document sheet or something it imported); nil when it was removed.
 engine_find_sheet :: proc(e: ^Engine, id: u64) -> ^Sheet {
 	find :: proc(s: ^Sheet, id: u64) -> ^Sheet {
-		if s.id == id { return s }
+		if s.id == id do return s
 
 		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil { if r := find(slot.child, id); r != nil { return r } } }
 
@@ -566,7 +564,7 @@ engine_find_sheet :: proc(e: ^Engine, id: u64) -> ^Sheet {
 
 // The sheet that came from this <link> or <style> element.
 engine_sheet_of_owner :: proc(e: ^Engine, owner: base.Handle) -> ^Sheet {
-	for s in collections.array_to_slice(&e.sheets) { if s.owner == owner && s.origin == .Author { return s } }
+	for s in collections.array_to_slice(&e.sheets) { if s.owner == owner && s.origin == .Author do return s }
 
 	return nil
 }
@@ -614,14 +612,14 @@ engine_take_pending_imports :: proc(e: ^Engine, allocator: Allocator = context.t
 // Registers the text fetched for an import. False when the importing sheet was removed meanwhile.
 engine_resolve_import_by_id :: proc(e: ^Engine, sheet_id: u64, slot: int, text: string, url: string) -> bool {
 	parent := engine_find_sheet(e, sheet_id)
-	if parent == nil || slot < 0 || slot >= parent.imports.count { return false }
+	if parent == nil || slot < 0 || slot >= parent.imports.count do return false
 	return engine_resolve_import(e, parent, &parent.imports.data[slot], text, url)
 }
 
 // The fetch of an import failed (network error, HTTP error, not text/css): it will not come.
 engine_fail_import :: proc(e: ^Engine, sheet_id: u64, slot: int) {
 	parent := engine_find_sheet(e, sheet_id)
-	if parent == nil || slot < 0 || slot >= parent.imports.count { return }
+	if parent == nil || slot < 0 || slot >= parent.imports.count do return
 	parent.imports.data[slot].requested = true
 	parent.imports.data[slot].failed    = true
 }
@@ -630,7 +628,7 @@ engine_fail_import :: proc(e: ^Engine, sheet_id: u64, slot: int) {
 // `pending` while some import has not arrived nor failed, `failed` when one failed. Imports past
 // style.max_import_depth are never fetched and count as failed.
 import_tree_state :: proc(e: ^Engine, s: ^Sheet) -> (pending, failed: bool) {
-	if s == nil { return }
+	if s == nil do return
 
 	for &slot in collections.array_to_slice(&s.imports) {
 		switch {
@@ -695,7 +693,7 @@ resolve_import :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot, sheet: ^c
 	for r in s.sheet.rules { if r.kind == .Import { collections.array_append(&s.imports, Import_Slot { rule = r }) } }
 
 	slot.child = s
-	if import_arrives(e, parent, slot) { return true }
+	if import_arrives(e, parent, slot) do return true
 	sheet_changed(e, s)
 	return true
 }
@@ -707,10 +705,10 @@ LayerCtx :: struct { path: string, rank: u32, cq: ^Cq_Cond, gate: u32 } // cq: t
 
 @(private)
 layer_rank :: proc(e: ^Engine, path: string) -> u32 {
-	if path == "" { return UNLAYERED }
+	if path == "" do return UNLAYERED
 	rs := e.cur
 
-	for n, i in collections.array_to_slice(&rs.layers) { if n == path { return u32(i) } }
+	for n, i in collections.array_to_slice(&rs.layers) { if n == path do return u32(i) }
 
 	collections.array_append(&rs.layers, (strings.clone(path, e.alloc) or_else ""))
 	return u32(rs.layers.count - 1)
@@ -725,7 +723,7 @@ contains_var :: proc(vs: []css.Value) -> bool {
 		case .Function:
 			if base.ascii_equal_fold(v.tok.text, "var") || base.ascii_equal_fold(v.tok.text, "env") || contains_var(v.children) { return true }
 		case .Block:
-			if contains_var(v.children) { return true }
+			if contains_var(v.children) do return true
 		}
 	}
 
@@ -754,9 +752,9 @@ note_relative_units :: proc(vs: []css.Value, st: ^Compile_Stats) {
 	for v in vs {
 		switch v.kind {
 		case .Token:
-			if v.tok.kind != .Dimension { continue }
+			if v.tok.kind != .Dimension do continue
 			u, ok := css.relative_unit(v.tok.text)
-			if !ok { continue }
+			if !ok do continue
 			#partial switch u {
 			case .Vw, .Vh, .Vi, .Vb, .Vmin, .Vmax: st.viewport_units = true
 			case .Cqw, .Cqh, .Cqmin, .Cqmax: st.container_units = true
@@ -784,8 +782,8 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 	// valid for `p` (a CSS-wide keyword always is), and its value compiled once for every element it applies to
 	compiled :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> (wide: Wide_Keyword, spec: Specified, ok: bool) {
 		wide = wide_keyword(vs)
-		if wide != .None { return wide, {}, true }
-		if !apply_prop(cx, p, vs) { return .None, {}, false }
+		if wide != .None do return wide, {}, true
+		if !apply_prop(cx, p, vs) do return .None, {}, false
 		return .None, specify(cx, p, vs), true
 	}
 
@@ -801,33 +799,31 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 		hv      := contains_var(d.value)
 		if sh == .None {
 			if hv {
-				collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, has_var = true, logical = logical})
+				collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, has_var = true, .logical})
 				continue
 			}
-			wide, spec, ok := compiled(&probe, p, d.value)
-			if !ok { continue }
-			collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, logical = logical, wide = wide, spec = spec})
+			wide, spec := compiled(&probe, p, d.value) or_continue
+			collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, .logical, .wide, .spec})
 			continue
 		}
 		if wide := wide_keyword(d.value); wide != .None {
-			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, value = d.value, important = d.important, logical = logical, wide = wide }) }
+			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, value = d.value, important = d.important, .logical, .wide }) }
 
 			continue
 		}
 		if hv {
-			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, short = sh, value = d.value, important = d.important, has_var = true, logical = logical }) }
+			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, short = sh, value = d.value, important = d.important, has_var = true, .logical }) }
 
 			continue
 		}
-		longs, ok := expand_shorthand(sh, d.value, a)
-		if !ok { continue }
+		longs     := expand_shorthand(sh, d.value, a) or_continue
 		first     := res.count
 		all_valid := true
 
 		for l in longs {
 			wide, spec, good := compiled(&probe, l.prop, l.vals)
 			if !good { all_valid = false; break }
-			collections.array_append(&res, Pre_Decl {prop = l.prop, value = l.vals, important = d.important, logical = logical, wide = wide, spec = spec})
+			collections.array_append(&res, Pre_Decl {prop = l.prop, value = l.vals, important = d.important, .logical, .wide, .spec})
 		}
 
 		if !all_valid { _ = collections.array_resize(&res, first) }
@@ -868,7 +864,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 	if host_only, has_host := compound_host(last); has_host {
 		collections.array_append(&rs.host_entries, ent)
 		e.fresh_other ||= e.fresh_on
-		if host_only { return }
+		if host_only do return
 	}
 	into(&rs.index, ent, last)
 	if e.fresh_on { into(&e.fresh.index, ent, last) }
@@ -878,7 +874,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 into :: proc(ix: ^Index, ent: Entry, comp: css.Compound) {
 	// (the UA's `::backdrop` and Tailwind's `*, ::before, ::after, ::backdrop` would be tried for every element)
 	if ent.complex.pseudo_element == .Backdrop { collections.array_append(&ix.backdrop, ent); return }
-	if fill(ix, ent, comp) { return }
+	if fill(ix, ent, comp) do return
 
 	// a compound of an :is() of such goes to the list of each alternative: an element with two of them gets the entry twice, which changes
 	// nothing in what it matches
@@ -940,7 +936,7 @@ fill :: proc(ix: ^Index, ent: Entry, comp: css.Compound) -> bool {
 @(private = "file")
 alternatives_keyed :: proc(list: css.Selector_List) -> bool {
 	for &c in list {
-		if len(c.compounds) == 0 || c.pseudo_element != .None { return false }
+		if len(c.compounds) == 0 || c.pseudo_element != .None do return false
 		keyed := false
 
 		for &s in c.compounds[len(c.compounds) - 1].simples {
@@ -949,7 +945,7 @@ alternatives_keyed :: proc(list: css.Selector_List) -> bool {
 			}
 		}
 
-		if !keyed { return false }
+		if !keyed do return false
 	}
 
 	return len(list) > 0
@@ -958,7 +954,7 @@ alternatives_keyed :: proc(list: css.Selector_List) -> bool {
 @(private)
 compile_style_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 	rs := e.cur
-	if rs.rule_count >= e.settings.max_rules_total { return }
+	if rs.rule_count >= e.settings.max_rules_total do return
 	decls, customs := compile_declarations(e, r.declarations, e.alloc)
 	if len(decls) > 0 || len(customs) > 0 {
 		rs.rule_count += 1
@@ -968,8 +964,8 @@ compile_style_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCt
 
 		for i in 0..<len(r.selectors) {
 			c := &r.selectors[i]
-			if len(c.compounds) > e.settings.max_selector_compounds { continue }
-			bucket_add(e, Entry {rule = rule, complex = c, gate = lc.gate})
+			if len(c.compounds) > e.settings.max_selector_compounds do continue
+			bucket_add(e, Entry {.rule, complex = c, gate = lc.gate})
 		}
 	}
 
@@ -998,11 +994,11 @@ flatten_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 		path := r.layer
 		if path == "" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
 		if lc.path != "" { path = (strings.concatenate([]string { lc.path, ".", path }, context.temp_allocator) or_else "") }
-		sub := LayerCtx {path = path, rank = layer_rank(e, path), cq = lc.cq}
+		sub := LayerCtx {.path, rank = layer_rank(e, path), cq = lc.cq}
 
 		for n in r.rules { flatten_rule(e, n, origin, sub) }
 	case .Container:
-		if r.container == nil { return }
+		if r.container == nil do return
 		e.container_dependent = true
 		if r.container.cond != nil {
 			if e.cur == &e.rules { collections.array_append(&e.container_conds, r.container.cond) } else { e.container_conds_lost = true }
@@ -1020,10 +1016,10 @@ flatten_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 		}
 		// @font-face and @property apply from the document only (as in Blink and CSS Properties and Values: a shadow
 		// tree's are ignored); @keyframes of a shadow tree go to its rule set
-	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; collections.array_append(&e.font_faces, Font_Face_Ref { rule = r, base_url = e.cur_base_url, origin = origin, order = e.cur.order }) }
+	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; collections.array_append(&e.font_faces, Font_Face_Ref { rule = r, base_url = e.cur_base_url, .origin, order = e.cur.order }) }
 	case .Keyframes:
 		e.cur.order += 1
-		collections.array_append(e.cur == &e.rules ? & e.keyframes: &e.cur.kf_refs, Keyframes_Ref {rule = r, layer = lc.rank, order = e.cur.order, origin = origin})
+		collections.array_append(e.cur == &e.rules ? & e.keyframes: &e.cur.kf_refs, Keyframes_Ref {rule = r, layer = lc.rank, order = e.cur.order, .origin})
 	case .Property: if e.cur == &e.rules { register_property(e, r) }
 	case .Position_Try: try_rule_add(e, r, lc.rank)
 	case .Import, .Namespace, .Page, .Margin, .Unknown:
@@ -1042,7 +1038,7 @@ Media_Seen :: struct {
 @(private)
 media_note :: proc(e: ^Engine, list: css.Media_Query_List) -> bool {
 	m := css.media_matches(list, e.env)
-	if e.cur == &e.rules { collections.array_append(&e.media_seen, Media_Seen { list = list, matched = m }) }
+	if e.cur == &e.rules { collections.array_append(&e.media_seen, Media_Seen { .list, matched = m }) }
 	return m
 }
 
@@ -1050,9 +1046,9 @@ media_note :: proc(e: ^Engine, list: css.Media_Query_List) -> bool {
 media_flipped :: proc(e: ^Engine) -> bool {
 	// the lists live in the sheets: a rebuild already due (a sheet removed or changed since the last one) has them
 	// evaluated again, and what was seen may point into a sheet that is gone
-	if e.dirty { return false }
+	if e.dirty do return false
 
-	for s in collections.array_to_slice(&e.media_seen) { if css.media_matches(s.list, e.env) != s.matched { return true } }
+	for s in collections.array_to_slice(&e.media_seen) { if css.media_matches(s.list, e.env) != s.matched do return true }
 
 	return false
 }
@@ -1067,7 +1063,7 @@ flatten_sheet :: proc(e: ^Engine, s: ^Sheet, lc_in: LayerCtx) {
 	if len(s.media) > 0 {
 		e.media_dependent = true
 		e.cur.conditional = true
-		if !media_note(e, s.media) { return }
+		if !media_note(e, s.media) do return
 	}
 	saved_base := e.cur_base_url
 	defer e.cur_base_url = saved_base
@@ -1077,7 +1073,7 @@ flatten_sheet :: proc(e: ^Engine, s: ^Sheet, lc_in: LayerCtx) {
 		path := s.layer
 		if path == "" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
 		if lc.path != "" { path = (strings.concatenate([]string { lc.path, ".", path }, context.temp_allocator) or_else "") }
-		lc = LayerCtx {path = path, rank = layer_rank(e, path)}
+		lc = LayerCtx {.path, rank = layer_rank(e, path)}
 	}
 	import_idx := 0
 
@@ -1101,18 +1097,18 @@ flatten_sheet :: proc(e: ^Engine, s: ^Sheet, lc_in: LayerCtx) {
 @(private)
 flatten_import :: proc(e: ^Engine, slot: ^Import_Slot, lc: LayerCtx) {
 	r := slot.rule
-	if len(r.supports) > 0 && !supports_condition(e, r.supports) { return }
+	if len(r.supports) > 0 && !supports_condition(e, r.supports) do return
 	if len(r.media) > 0 {
 		e.media_dependent = true
 		e.cur.conditional = true
-		if !css.media_matches(r.media, e.env) { return }
+		if !css.media_matches(r.media, e.env) do return
 	}
 	child_lc := lc
 	if r.layer != "" || strings.has_prefix(r.layer, "\x00") {
 		path := r.layer
 		if path == "\x00anonymous" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
 		if lc.path != "" { path = (strings.concatenate([]string { lc.path, ".", path }, context.temp_allocator) or_else "") }
-		child_lc = LayerCtx {path = path, rank = layer_rank(e, path)}
+		child_lc = LayerCtx {.path, rank = layer_rank(e, path)}
 	}
 	flatten_sheet(e, slot.child, child_lc)
 }
@@ -1127,9 +1123,9 @@ order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 	left  := 0
 
 	for s in collections.array_to_slice(&e.sheets) {
-		if s.origin != .Author { continue }
+		if s.origin != .Author do continue
 		s.order = 0
-		if dom.get(doc, s.owner) == nil { continue }
+		if dom.get(doc, s.owner) == nil do continue
 		if i := base.handle_index(s.owner); place[i] == 0 { place[i] = OWNER; left += 1 }
 	}
 
@@ -1141,7 +1137,7 @@ order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 	}
 
 	for s in collections.array_to_slice(&e.sheets) {
-		if s.origin != .Author || dom.get(doc, s.owner) == nil { continue }
+		if s.origin != .Author || dom.get(doc, s.owner) == nil do continue
 		at     := place[base.handle_index(s.owner)]
 		s.order = at == OWNER ?int(n) + int(s.id): max(int(at) - 1, 0)
 	}
@@ -1150,7 +1146,7 @@ order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 @(private)
 sheets_sort :: proc(e: ^Engine) {
 	slice.stable_sort_by(collections.array_to_slice(&e.sheets), proc(a, b: ^Sheet) -> bool {
-			if a.origin != b.origin { return int(a.origin) < int(b.origin) }
+			if a.origin != b.origin do return int(a.origin) < int(b.origin)
 			return a.order < b.order
 		})
 }
@@ -1201,7 +1197,7 @@ engine_rebuild :: proc(e: ^Engine, doc: ^dom.Document = nil) {
 	// the document's own sheets, then those it adopted (CSSOM: after the document's sheets, in their order)
 	for s in collections.array_to_slice(&e.sheets) {
 		s.indexed = false
-		if s.scope != base.NIL_HANDLE || s.constructed || s.disabled { continue }
+		if s.scope != base.NIL_HANDLE || s.constructed || s.disabled do continue
 		s.order_first = e.rules.order
 		flatten_sheet(e, s, LayerCtx {rank = UNLAYERED})
 		s.order_last   = e.rules.order
@@ -1249,7 +1245,7 @@ media_env_from :: proc(s: ^Settings, width, height, dppx: f64) -> css.Media_Env 
 	dark := preferred_scheme(s) == .Dark
 	pc   := pointer_caps
 	return css.Media_Env {
-		type = .Screen, width = width, height = height, dppx = dppx,
+		type = .Screen, .width, .height, .dppx,
 		prefers_dark = dark, prefers_reduced_motion = s.reduced_motion, prefers_more_contrast = s.prefers_contrast,
 		hover = pc.hover, pointer_fine = pc.fine, pointer_none = pc.none, any_fine = pc.any_fine, any_coarse = pc.any_coarse, any_hover = pc.any_hover,
 		color_bits = 24,
@@ -1276,9 +1272,9 @@ get_pointer_caps :: proc() -> Pointer_Caps { return pointer_caps }
 @(private)
 supports_condition :: proc(e: ^Engine, vs_in: []css.Value) -> bool {
 	vs := css.trim_values(vs_in)
-	if len(vs) == 0 { return false }
+	if len(vs) == 0 do return false
 	// not <cond>
-	if css.is_ws_value(vs[0]) { return false }
+	if css.is_ws_value(vs[0]) do return false
 	if vs[0].kind == .Token && vs[0].tok.kind == .Ident && base.ascii_equal_fold(vs[0].tok.text, "not") {
 		return !supports_condition(e, vs[1:])
 	}
@@ -1290,7 +1286,7 @@ supports_condition :: proc(e: ^Engine, vs_in: []css.Value) -> bool {
 	for i < len(vs) {
 		for i < len(vs) && css.is_ws_value(vs[i]) { i += 1 }
 
-		if i >= len(vs) { break }
+		if i >= len(vs) do break
 		v := vs[i]
 		i += 1
 		if v.kind == .Token && v.tok.kind == .Ident {
@@ -1332,7 +1328,7 @@ supports_text :: proc(e: ^Engine, text: string, opt: css.Parse_Options) -> bool 
 
 // CSS.supports(property, value): a property the engine knows (a custom property: any value) whose value parses.
 supports_declaration :: proc(e: ^Engine, property, value: string, opt: css.Parse_Options) -> bool {
-	if strings.has_prefix(property, "--") { return len(property) > 2 }
+	if strings.has_prefix(property, "--") do return len(property) > 2
 
 	// the property is taken as it is written: "(property: value)" with an identifier that does not need escaping
 	for ch in property { if !(ch == '-' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') { return false } }
@@ -1344,13 +1340,13 @@ supports_declaration :: proc(e: ^Engine, property, value: string, opt: css.Parse
 @(private)
 supports_block :: proc(e: ^Engine, children: []css.Value) -> bool {
 	inner := css.trim_values(children)
-	if len(inner) == 0 { return false }
+	if len(inner) == 0 do return false
 	// a nested condition
 	if inner[0].kind == .Block || inner[0].kind == .Function || (inner[0].kind == .Token && inner[0].tok.kind == .Ident && base.ascii_equal_fold(inner[0].tok.text, "not")) {
 		return supports_condition(e, inner)
 	}
 	// (property: value)
-	if inner[0].kind != .Token || inner[0].tok.kind != .Ident { return false }
+	if inner[0].kind != .Token || inner[0].tok.kind != .Ident do return false
 	i := 1
 
 	for i < len(inner) && css.is_ws_value(inner[i]) { i += 1 }
@@ -1358,19 +1354,18 @@ supports_block :: proc(e: ^Engine, children: []css.Value) -> bool {
 	if i >= len(inner) || inner[i].kind != .Token || inner[i].tok.kind != .Colon { return false }
 	value := css.trim_values(inner[i + 1:])
 	name  := inner[0].tok.text
-	if strings.has_prefix(name, "--") { return true }
+	if strings.has_prefix(name, "--") do return true
 	p, sh, known := lookup_property(base.ascii_lower(name))
-	if !known || len(value) == 0 { return false }
-	if contains_var(value) { return true }
-	if wide_keyword(value) != .None { return true }
+	if !known || len(value) == 0 do return false
+	if contains_var(value) do return true
+	if wide_keyword(value) != .None do return true
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a  := base.arena_allocator(&arena)
 	cx := probe_context(e, a)
 	if sh != .None {
-		longs, ok := expand_shorthand(sh, value, a)
-		if !ok { return false }
+		longs := expand_shorthand(sh, value, a) or_return
 
 		for l in longs {
 			if wide_keyword(l.vals) == .None && !apply_prop(&cx, l.prop, l.vals) { return false }
@@ -1398,6 +1393,6 @@ probe_context :: proc(e: ^Engine, a: Allocator) -> Cx {
 	// a root without a parent: what `initial`, `currentcolor` on the root and unset non-inherited values read
 	init := (memory.new(Computed, a) or_else nil)
 	init^ = c^
-	return Cx {settings = &e.settings, c = c, initial = init, alloc = a, lc = css.Length_Context {font_size = 16, root_font_size = 16, vw = DEFAULT_VIEWPORT_W, vh = DEFAULT_VIEWPORT_H},
+	return Cx {settings = &e.settings, .c, initial = init, alloc = a, lc = css.Length_Context {font_size = 16, root_font_size = 16, vw = DEFAULT_VIEWPORT_W, vh = DEFAULT_VIEWPORT_H},
 		cenv = css.Color_Env {system = system_color, user = &e.settings}}
 }

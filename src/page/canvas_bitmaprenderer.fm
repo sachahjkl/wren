@@ -13,18 +13,18 @@
 
 // getContext("bitmaprenderer") on an element <canvas>. One context per canvas (shared slot with the 2D context):
 // asking for bitmaprenderer after a 2D context, or vice versa, returns null (the specification forbids mixing).
-HTMLCanvasElement_bitmapRenderer :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool) -> (u64, Api_Error) {
-	if !c.page.settings.canvas.enabled || c.page.worker != nil { return 0, .None }
+api_host_html_canvas_element_bitmap_renderer :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool) -> (u64, Api_Error) {
+	if !c.page.settings.canvas.enabled || c.page.worker != nil do return 0, .None
 	b := canvas_element_backing(c.page, base.Handle(canvas.handle), true)
-	if b == nil { return 0, .None }
+	if b == nil do return 0, .None
 	if b.placeholder != nil { return 0, fail(c, .Invalid_State, "The canvas has transferred its control to an OffscreenCanvas.") }
 	canvas_sync(b)
 	return canvas_make_bitmap_renderer(c, b, alpha), .None
 }
 
-OffscreenCanvas_bitmapRenderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool) -> (u64, Api_Error) {
+api_host_offscreen_canvas_bitmap_renderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool) -> (u64, Api_Error) {
 	b := canvas.data.backing
-	if b == nil || !c.page.settings.canvas.enabled { return 0, .None }
+	if b == nil || !c.page.settings.canvas.enabled do return 0, .None
 	return canvas_make_bitmap_renderer(c, b, alpha), .None
 }
 
@@ -48,19 +48,19 @@ canvas_make_bitmap_renderer :: proc(c: ^Call, b: ^Canvas_Backing, alpha: bool) -
 }
 
 // context.canvas: the owning <canvas> element (Node handle) or OffscreenCanvas object.
-ImageBitmapRenderingContext_canvas :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext) -> u64 {
+api_host_image_bitmap_rendering_context_canvas :: proc(_: ^Call, ctx: Api_ImageBitmapRenderingContext) -> u64 {
 	o := ctx.data
-	if o == nil || o.backing == nil { return 0 }
-	if o.backing.node != base.NIL_HANDLE { return u64(o.backing.node) }
-	if o.backing.owner != nil { return o.backing.owner.self }
+	if o == nil || o.backing == nil do return 0
+	if o.backing.node != base.NIL_HANDLE do return u64(o.backing.node)
+	if o.backing.owner != nil do return o.backing.owner.self
 	return 0
 }
 
 // transferFromImageBitmap(bitmap): display `bitmap` in the canvas; null blanks it. The bitmap is detached (closed).
 // `has_bitmap` is false for the null argument (clear).
-ImageBitmapRenderingContext_transferFromImageBitmap :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext, bitmap: u64, has_bitmap: bool) -> Api_Error {
+api_host_image_bitmap_rendering_context_transfer_from_image_bitmap :: proc(c: ^Call, ctx: Api_ImageBitmapRenderingContext, bitmap: u64, has_bitmap: bool) -> Api_Error {
 	o := ctx.data
-	if o == nil || o.backing == nil { return .None }
+	if o == nil || o.backing == nil do return .None
 	b := o.backing
 	if !has_bitmap {
 		// null: the canvas is resized to 0 x 0 per the spec; we present it transparent at its current size instead,

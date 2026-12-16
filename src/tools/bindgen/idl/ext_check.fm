@@ -1,11 +1,9 @@
 #module idl
 
-fmt :: #import "std:format"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 @(private) EXT_NAMESPACE_ATTRS :: []string {"Permission", "Contexts", "Manifest"}
 @(private) EXT_METHOD_ATTRS :: []string {"Permission", "Contexts", "Manifest", "Host", "Local"}
@@ -38,7 +36,7 @@ ext_builtin :: proc(name: string) -> (Ext_Type_Kind, bool) {
 
 // The JSON kinds a value of `t` may have (null only for any: an absent optional is not a value).
 ext_json_kinds :: proc(t: Ext_Type) -> Ext_Json_Kinds {
-	if t.seq { return { .Array } }
+	if t.seq do return { .Array }
 	switch t.kind {
 	case .Bool: return {.Bool}
 	case .Integer, .Number: return {.Number}
@@ -101,7 +99,7 @@ ext_check :: proc(api: ^Api) {
 			case .Const: ext_check_const(api, it)
 			case .Method, .Event, .Property: ext_check_member(api, it, &hosts)
 			}
-			if it.odin_name == "" { continue }
+			if it.odin_name == "" do continue
 			// two methods of one implementation share one struct of arguments
 			if prev, dup := collections.get(&odin_names, it.odin_name); dup && !(prev.kind == .Method && it.kind == .Method && prev.host_name == it.host_name) {
 				diag(api, it.pos, "{} and {} would both be generated as {}: rename one", ext_qname(it), ext_qname(prev), it.odin_name)
@@ -185,7 +183,7 @@ ext_check_enum :: proc(api: ^Api, it: ^Ext_Item) {
 // A parameter or a field: its type, and its bounds.
 @(private)
 ext_check_param :: proc(api: ^Api, owner: string, p: ^Ext_Param, function_ok: bool) -> bool {
-	if !ext_resolve(api, &p.type) { return false }
+	if !ext_resolve(api, &p.type) do return false
 	if p.type.kind == .Void { diag(api, p.pos, "{}: {} cannot be void", owner, p.name); return false }
 	if p.type.kind == .Function && !function_ok { diag(api, p.pos, "{}: {}: only an event's parameter is a function (a callback is the method's form, not a parameter)", owner, p.name); return false }
 	ok := true
@@ -226,7 +224,7 @@ ext_check_union :: proc(api: ^Api, it: ^Ext_Item) {
 	kinds: Ext_Json_Kinds
 
 	for &m in it.members {
-		if !ext_resolve(api, &m) { continue }
+		if !ext_resolve(api, &m) do continue
 		#partial switch m.kind {
 		case .Void, .Function, .Any, .Union:
 			if !m.seq { diag(api, m.pos, "typedef {}: a union member is not {}", it.name, m.name); continue }
@@ -239,7 +237,7 @@ ext_check_union :: proc(api: ^Api, it: ^Ext_Item) {
 
 @(private)
 ext_check_const :: proc(api: ^Api, it: ^Ext_Item) {
-	if !ext_resolve(api, &it.result) { return }
+	if !ext_resolve(api, &it.result) do return
 	v  := it.literal
 	ok := false
 	if !it.result.seq {
@@ -255,7 +253,7 @@ ext_check_const :: proc(api: ^Api, it: ^Ext_Item) {
 
 @(private)
 ext_same_params :: proc(a, b: []Ext_Param) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
 	for p, i in a {
 		q := b[i]
@@ -296,7 +294,7 @@ ext_check_member :: proc(api: ^Api, it: ^Ext_Item, hosts: ^collections.Map(strin
 		if !ext_check_param(api, ext_qname(it), &p, it.kind == .Event) { ok = false }
 	}
 
-	if it.kind != .Method { return }
+	if it.kind != .Method do return
 	if a, has := attr_find(it.attrs, "Host"); has {
 		if it.local { diag(api, a.pos, "{}: a [Local] method has no implementation in the host", ext_qname(it)) }
 		if len(a.values) != 1 { diag(api, a.pos, "[Host] names one procedure"); return }
@@ -304,7 +302,7 @@ ext_check_member :: proc(api: ^Api, it: ^Ext_Item, hosts: ^collections.Map(strin
 	} else if !it.local {
 		it.host_name = (strings.concatenate([]string {"ext_", ext_snake(ns.name), "_", ext_snake(it.name)}, context.allocator) or_else "")
 	}
-	if it.local || !ok { return }
+	if it.local || !ok do return
 	if prev, dup := collections.get(hosts, it.host_name); dup {
 		if !ext_same_params(prev.params, it.params) {
 			diag(api, it.pos, "{} and {} share the implementation {} with different parameters", ext_qname(it), ext_qname(prev), it.host_name)

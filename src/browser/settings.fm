@@ -20,7 +20,6 @@ config :: #import "trame:config"
 #import "wb:vault"
 #import "wb:wasm"
 #import "std:memory"
-#import "std:os"
 
 // Preferences of the shell itself (about:config: `browser.*`). Every other package declares its own next to its code;
 // `register_all_prefs` collects them, so about:config lists the whole browser.
@@ -93,7 +92,7 @@ PREFS := [13]config.Def {
 }
 
 register_all_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS[:])
+	config.register(p, PREFS)
 	net.register_prefs(p)
 	fetch.register_prefs(p)
 	httpcache.register_prefs(p)
@@ -207,7 +206,7 @@ standard_settings_watch :: proc(app: ^App, w: ^prefs_page.Standard_Watch, s: ^ui
 // main.odin's build). Each window has its own: two windows on monitors of different DPI are drawn each at its monitor's.
 // The scale of the display: what a page's layout starts from.
 display_scale_of :: proc(app: ^App, of: ^platform.Window = nil) -> f32 {
-	if app.cfg.ui_scale > 0 { return app.cfg.ui_scale }
+	if app.cfg.ui_scale > 0 do return app.cfg.ui_scale
 	pw := of != nil ?of: active_window(app).win
 	return pw != nil && pw.dpi_scale > 0 ?pw.dpi_scale: 1
 }
@@ -261,9 +260,9 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 		notifications_enabled = config.bool_of(p, "browser.notifications.enabled"),
 		print_notice = config.bool_of(p, "browser.print.notice"),
 		print_notice_interval_ms = f64(config.int_of(p, "browser.print.notice_interval_ms")),
-		chrome_zoom   = zoom,
-		wasm_compiler = wasm_compiler,
-		js_enabled    = js_enabled,
+		chrome_zoom = zoom,
+		.wasm_compiler,
+		.js_enabled,
 	}
 }
 

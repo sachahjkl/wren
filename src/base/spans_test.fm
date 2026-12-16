@@ -13,9 +13,8 @@ fmt :: #import "std:format"
 // poster and whom it works for; past the table's room nothing is written over.
 @(test)
 spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
-	tmp_dir, tmp_err := os.temp_directory(context.temp_allocator)
-	if tmp_err != .None { tmp_dir = "." }
-	path := fmt.to_string("{}/wren_spans_test_{}.tsv", tmp_dir, os.pid(), allocator = process_allocator())
+	tmp_dir := os.temp_directory(context.temp_allocator) or_else "."
+	path    := fmt.to_string("{}/wren_spans_test_{}.tsv", tmp_dir, os.pid(), allocator = process_allocator())
 	defer memory.free(path, process_allocator())
 	defer os.remove(path)
 	cloned_path, _ := strings.clone(path, process_allocator())
@@ -39,4 +38,12 @@ spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(text, "\tScript\ta.js\n"), "the label as it was")
 	testing.expect(t, strings.contains(text, "\tTask\tloop.odin:42\tArrival\t3\t2\ttrue\n"), "a task names its poster's line and whom it works for")
 	testing.expect(t, !strings.contains(text, "past the room"), "what has no room is dropped")
+}
+
+@(private = "file")
+spans_close :: proc() {
+	memory.free(spans.path, process_allocator())
+	memory.free(spans.table, process_allocator())
+	memory.free(spans.labels, process_allocator())
+	spans = {}
 }

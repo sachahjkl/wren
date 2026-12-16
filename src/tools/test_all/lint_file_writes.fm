@@ -16,20 +16,20 @@ fmt :: #import "std:format"
 FILE_WRITES_ALLOWED :: "tools/file_writes_allowed.txt"
 FILE_WRITER_SOURCE :: "src/host/profile_file.fm"
 // Not the product: the tools, the test harnesses, the generators (and every test and system test module).
-FILE_WRITE_SKIPPED :: [4]string {"src/tools/", "src/e2e/", "src/testenv/", "/gen/"}
-FILE_WRITE_CALLS :: [14]string {
+FILE_WRITE_SKIPPED :: ["src/tools/", "src/e2e/", "src/testenv/", "/gen/"]
+FILE_WRITE_CALLS :: [
 	"os.write_entire_file(", "os.rename(", "os.remove(", "os.remove_all(",
 	"base.file_write_atomic(", "base.file_write_parts(", "base.file_replace(", "base.file_delete(", "base.remove_tree(",
 	"fsx.write_atomic(", "fsx.write_parts(", "fsx.replace(", "fsx.delete_file(", "fsx.remove_tree(",
-}
+]
 // An os.open is a write when its line asks for one of these.
-FILE_WRITE_OPEN_FLAGS :: [9]string {".Write", ".Create", ".Append", ".Trunc", "O_WRONLY", "O_RDWR", "O_CREATE", "O_APPEND", "O_TRUNC"}
+FILE_WRITE_OPEN_FLAGS :: [".Write", ".Create", ".Append", ".Trunc", "O_WRONLY", "O_RDWR", "O_CREATE", "O_APPEND", "O_TRUNC"]
 
 @(private = "file")
 is_product_source :: proc(path: string) -> bool {
 	if !strings.has_suffix(path, ".fm") || path == FILE_WRITER_SOURCE { return false }
 
-	for s in FILE_WRITE_SKIPPED { if strings.contains(path, s) { return false } }
+	for s in FILE_WRITE_SKIPPED { if strings.contains(path, s) do return false }
 
 	name := path[strings.last_index_byte(path, '/') + 1:]
 	return !strings.contains(name, "_test.") && !strings.contains(name, "_test_")
@@ -45,7 +45,7 @@ code_of_line :: proc(line: string, allocator: Allocator = context.temp_allocator
 		i += 1
 		switch c {
 		case '/':
-			if i < len(line) && line[i] == '/' { return strings.to_string(&b) }
+			if i < len(line) && line[i] == '/' do return strings.to_string(&b)
 			strings.builder_write_byte(&b, c)
 		case '"', '\'', '`':
 			for i < len(line) && line[i] != c {
@@ -86,7 +86,7 @@ count_file_writes :: proc(text: string) -> int {
 @(private = "file")
 scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	for e in entries {
 		path := (strings.concatenate([]string {dir, "/", e.name}, context.allocator) or_else "")
@@ -94,9 +94,8 @@ scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int)) {
 			if !strings.has_prefix(e.name, ".") { scan_file_writes(path, found) }
 			continue
 		}
-		if !is_product_source(path) { continue }
-		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
-		if rerr != .None { continue }
+		if !is_product_source(path) do continue
+		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		if n := count_file_writes(string(data)); n > 0 { collections.set(found, path, n) }
 	}
 }

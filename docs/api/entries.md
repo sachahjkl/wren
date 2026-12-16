@@ -42,7 +42,7 @@ item.webkitGetAsEntry(): the entry of a file item (0: a string item, or the data
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemEntry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
+Host: `api_host_data_transfer_item_entry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
 
 ### `FsEntry_info`
 
@@ -52,7 +52,7 @@ FsEntryInfo FsEntry_info(FsEntry entry)
 
 isFile / isDirectory
 
-Host: `FsEntry_info :: proc(c: ^Call, entry: Api_FsEntry) -> Api_FsEntryInfo`
+Host: `api_host_fs_entry_info :: proc(c: ^Call, entry: Api_FsEntry) -> Api_FsEntryInfo`
 
 ### `FsEntry_name`
 
@@ -62,7 +62,7 @@ string FsEntry_name(FsEntry entry)
 
 entry.name
 
-Host: `FsEntry_name :: proc(c: ^Call, entry: Api_FsEntry) -> string`
+Host: `api_host_fs_entry_name :: proc(c: ^Call, entry: Api_FsEntry) -> string`
 
 ### `FsEntry_fullPath`
 
@@ -72,7 +72,7 @@ string FsEntry_fullPath(FsEntry entry)
 
 entry.fullPath ("/" then the dropped item's name and the path below it, "/" separated)
 
-Host: `FsEntry_fullPath :: proc(c: ^Call, entry: Api_FsEntry) -> string`
+Host: `api_host_fs_entry_full_path :: proc(c: ^Call, entry: Api_FsEntry) -> string`
 
 ### `FsEntry_filesystemName`
 
@@ -82,7 +82,7 @@ string FsEntry_filesystemName(FsEntry entry)
 
 entry.filesystem.name
 
-Host: `FsEntry_filesystemName :: proc(c: ^Call, entry: Api_FsEntry) -> string`
+Host: `api_host_fs_entry_filesystem_name :: proc(c: ^Call, entry: Api_FsEntry) -> string`
 
 ### `FsEntry_parent`
 
@@ -92,7 +92,7 @@ FsEntry FsEntry_parent(FsEntry entry)
 
 getParent(): the folder above (an entry is its own parent at the top of what was dropped).
 
-Host: `FsEntry_parent :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
+Host: `api_host_fs_entry_parent :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
 
 ### `FsEntry_root`
 
@@ -102,7 +102,7 @@ FsEntry FsEntry_root(FsEntry entry)
 
 entry.filesystem.root: the entry of what was dropped (the top of the entry's tree).
 
-Host: `FsEntry_root :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
+Host: `api_host_fs_entry_root :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
 
 ### `FsEntry_file`
 
@@ -112,7 +112,7 @@ Promise FsEntry_file(FsEntry entry)
 
 fileEntry.file(): a promise of the File (NotFoundError when it went away, TypeMismatchError for a folder).
 
-Host: `FsEntry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
+Host: `api_host_fs_entry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64`
 
 ### `FsEntry_lookup`
 
@@ -123,7 +123,7 @@ Promise FsEntry_lookup(FsEntry dir, string path, bool directory)
 dirEntry.getFile(path) / getDirectory(path): a promise of the entry (NotFoundError, TypeMismatchError when it is
 the other kind, SecurityError for a path that leaves what was dropped).
 
-Host: `FsEntry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -> u64`
+Host: `api_host_fs_entry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -> u64`
 
 ### `FsEntry_createReader`
 
@@ -133,7 +133,7 @@ FsReader FsEntry_createReader(FsEntry dir)
 
 dirEntry.createReader()
 
-Host: `FsEntry_createReader :: proc(c: ^Call, dir: Api_FsEntry) -> u64`
+Host: `api_host_fs_entry_create_reader :: proc(c: ^Call, dir: Api_FsEntry) -> u64`
 
 ### `FsReader_read`
 
@@ -143,7 +143,7 @@ Promise FsReader_read(FsReader reader)
 
 reader.readEntries(): a promise of the number of entries of the next batch (0: the end), read with FsReader_entry.
 
-Host: `FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64`
+Host: `api_host_fs_reader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64`
 
 ### `FsReader_entry`
 
@@ -153,5 +153,5 @@ FsEntry FsReader_entry(FsReader reader, i32 index)
 
 The entries of the last batch.
 
-Host: `FsReader_entry :: proc(c: ^Call, reader: Api_FsReader, index: i32) -> u64`
+Host: `api_host_fs_reader_entry :: proc(c: ^Call, reader: Api_FsReader, index: i32) -> u64`
 

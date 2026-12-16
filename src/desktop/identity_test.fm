@@ -82,10 +82,10 @@ identity_of_each_channel :: proc(t: ^testing.T) {
 nixos_libraries_follow_the_flake :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file("flake.nix", context.temp_allocator)
 	if err != .None { data, err = os.read_entire_file("../../flake.nix", context.temp_allocator) }
-	if !testing.expect(t, err == .None, "flake.nix is readable") { return }
+	if !testing.expect(t, err == .None, "flake.nix is readable") do return
 	text  := string(data)
 	start := strings.index_string(text, "runtimeLibs = with pkgs; [")
-	if !testing.expect(t, start >= 0, "flake.nix has runtimeLibs") { return }
+	if !testing.expect(t, start >= 0, "flake.nix has runtimeLibs") do return
 	body  := text[start + len("runtimeLibs = with pkgs; ["):]
 	body   = body[:strings.index_byte(body, ']')]
 	flake := collections.array_make(string, 0, context.temp_allocator)

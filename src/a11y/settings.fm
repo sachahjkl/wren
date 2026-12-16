@@ -1,7 +1,6 @@
 #module a11y
 
 config :: #import "trame:config"
-#import "std:os"
 
 // The accessibility tree of pages (about:config, `accessibility.page.*`). The chrome's own tree is the toolkit's.
 
@@ -29,7 +28,7 @@ PREFS := [6]config.Def {
 		description = "Show the documents of frames (iframes) to assistive technologies, under their frame element."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

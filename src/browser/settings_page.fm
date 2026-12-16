@@ -22,7 +22,6 @@ prefs_page :: #import "trame:prefs_page"
 desktop :: #import "trame:desktop"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The settings opened on the toolkit's pages (show_settings): about:wren's links, the message after an update.
 SETTINGS_WHATS_NEW_URL :: SETTINGS_URL + "#" + prefs_page.CHANGELOG_PAGE
@@ -87,7 +86,7 @@ settings_page :: proc(app: ^App) {
 // Once at start, the first window open: the first start of a new version says so, and its click opens What's new.
 whats_new_after_update :: proc(app: ^App) {
 	if app.changelog.english == "" { app.changelog.english = CHANGELOG_TEXT }
-	if !app.cfg.persist_profile { return } // (a profile that is not kept starts as new every time)
+	if !app.cfg.persist_profile do return // (a profile that is not kept starts as new every time)
 	_ = prefs_page.changelog_after_update(&app.changelog, &app.prefs, APP_VERSION, &app.announcer, proc(user: rawptr) {
 			app := (^App)(user)
 			tab_open(app, SETTINGS_WHATS_NEW_URL, origin = .User)
@@ -102,8 +101,8 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 
 	_, _, prefs_file := profile_paths(app)
 	return {
-		user  = app,
-		pages = pages,
+		user = app,
+		.pages,
 		icon_font = app.lucide, search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
 		file    = app.cfg.persist_profile ?prefs_file: "", // (a profile that is not kept has no file)
 		changed = proc(user: rawptr, name: string) { app := (^App)(user); profile_prefs_sync(app); request_frames(app, 2) },
@@ -125,7 +124,7 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 // What the Diagnostics page reads: Wren's renderer, the window being built and its frame ring (main.odin frame).
 @(private = "file")
 settings_diagnostics :: proc(app: ^App) -> prefs_page.Diagnostics_Source {
-	if .Renderer not_in app.made { return {} }
+	if .Renderer not_in app.made do return {}
 	w := active_window(app)
 	return {renderer = &app.r, window = w.win, frames = &w.frames, partial_redraw = app.cfg.partial_redraw}
 }
@@ -134,10 +133,10 @@ settings_diagnostics :: proc(app: ^App) -> prefs_page.Diagnostics_Source {
 @(private = "file")
 settings_choices :: proc(user: rawptr, name: string) -> (labels, values: []string) {
 	app := (^App)(user)
-	if name != "browser.search.engine" { return nil, nil }
+	if name != "browser.search.engine" do return nil, nil
 	n     := app.sengines.list.count
-	labels = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
-	values = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
+	labels = (memory.make_slice(string, n, context.temp_allocator) or_else nil)
+	values = (memory.make_slice(string, n, context.temp_allocator) or_else nil)
 
 	for e, i in collections.to_slice(&app.sengines.list) { labels[i], values[i] = e.name, e.id }
 

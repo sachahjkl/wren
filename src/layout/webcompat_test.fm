@@ -17,7 +17,7 @@ fake_natural :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
 	doc     := (^Fixture)(user).doc
 	nw, okw := dom.get_attribute(doc, node, "data-nw")
 	nh, okh := dom.get_attribute(doc, node, "data-nh")
-	if !okw || !okh { return 0, 0, false }
+	if !okw || !okh do return 0, 0, false
 	a, _ := strconv.parse_f32(nw)
 	b, _ := strconv.parse_f32(nh)
 	return a, b, true
@@ -35,7 +35,7 @@ with_layout :: proc(t: ^testing.T, src: string, check: proc(t: ^testing.T, l: ^L
 @(private = "file")
 size_of_el :: proc(l: ^Layout, doc: ^dom.Document, id: string) -> [2]f32 {
 	r, ok := box_of(l, dom.find_by_id(doc, id), {800, 600}, 0)
-	if !ok { return { -1, -1 } }
+	if !ok do return { -1, -1 }
 	return r.border.max - r.border.min
 }
 
@@ -243,13 +243,13 @@ letter_spacing_on_spaces_does_not_overlap_adjacent_runs :: proc(t: ^testing.T) {
 			defer { collections.destroy(&xs); collections.destroy(&ws) }
 
 			for it in collections.to_slice(&l.items) {
-				if it.kind != .Text { continue }
+				if it.kind != .Text do continue
 				collections.append(&xs, it.rect.min.x)
 				collections.append(&ws, it.rect.max.x - it.rect.min.x)
 			}
 
 			testing.expectf(t, xs.count == 3, "expected 3 text items (::before, mid, ::after), got {}", xs.count)
-			if xs.count < 3 { return }
+			if xs.count < 3 do return
 			testing.expectf(t, ws.data[0] >= 116.5, "::before width must include letter-spacing on all 4 spaces (got {:.1f}, want >= 117)", ws.data[0])
 			testing.expectf(t, xs.data[1] >= xs.data[0] + ws.data[0] - 0.1, "mid must not overlap ::before (x1={:.1f}, end0={:.1f})", xs.data[1], xs.data[0] + ws.data[0])
 			testing.expectf(t, xs.data[2] >= xs.data[1] + ws.data[1] - 0.1, "::after must not overlap mid (x2={:.1f}, end1={:.1f})", xs.data[2], xs.data[1] + ws.data[1])

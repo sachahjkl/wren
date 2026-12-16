@@ -8,7 +8,6 @@ config :: #import "trame:config"
 lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 ////////////////////////////////
 // 3D planes (CSS Transforms 2): offscreen layers projected by the GPU.
@@ -62,7 +61,7 @@ Plane_Settings :: struct {
 	detach:      bool,
 }
 
-register_plane_prefs :: proc(p: ^config.Prefs) { config.register(p, PLANE_PREFS[:]) }
+register_plane_prefs :: proc(p: ^config.Prefs) { config.register(p, PLANE_PREFS) }
 
 @(private)
 plane_settings_from_prefs :: proc(p: ^config.Prefs) -> Plane_Settings {
@@ -96,7 +95,7 @@ Pending_Plane :: struct {
 @(private)
 fo :: proc(e: ^Effects, space: i32) -> draw.Vec2 {
 	pl := e.l.spaces.data[space].plane
-	if pl == lay.NONE { return e.page_origin }
+	if pl == lay.NONE do return e.page_origin
 	return -e.v.offsets[pl]
 }
 
@@ -104,7 +103,7 @@ fo :: proc(e: ^Effects, space: i32) -> draw.Vec2 {
 @(private)
 dest_origin :: proc(e: ^Effects, plane_space: i32) -> draw.Vec2 {
 	d := lay.space_plane(e.l, plane_space).dest
-	if d == lay.NONE { return e.page_origin }
+	if d == lay.NONE do return e.page_origin
 	return -e.v.offsets[d]
 }
 
@@ -128,7 +127,7 @@ plane_dest_bounds :: proc(e: ^Effects, s: i32, r: lay.Rect, huge: lay.Rect) -> l
 
 	for c, i in corners {
 		p, _, ok := lay.project4(m, c)
-		if !ok { return huge }
+		if !ok do return huge
 		if i == 0 { out = lay.Rect { p, p } } else { out = lay.rect_union(out, lay.Rect { p, p }) }
 	}
 
@@ -170,7 +169,7 @@ plane_visible_polygon :: proc(m: style.Matrix4, r: lay.Rect, screen: lay.Rect) -
 	for c in ([4]lay.Vec2 { r.min, { r.max.x, r.min.y }, r.max, { r.min.x, r.max.y } }) { collections.append(&poly, Plane_Vert { c, h_of(m, c) }) }
 
 	for cut in cuts {
-		if poly.count == 0 { break }
+		if poly.count == 0 do break
 		out := collections.array_make(Plane_Vert, poly.count + 2, context.temp_allocator)
 
 		for i in 0..<poly.count {
@@ -195,7 +194,7 @@ plane_visible_polygon :: proc(m: style.Matrix4, r: lay.Rect, screen: lay.Rect) -
 @(private)
 plane_density_at :: proc(m: style.Matrix4, v: Plane_Vert) -> (most, least: f32) {
 	w := v.h[2]
-	if !(w > 1e-9) { return 0, 0 }
+	if !(w > 1e-9) do return 0, 0
 	sx, sy   := v.h[0] / w, v.h[1] / w
 	j11, j12 := (m[0] - sx * m[3]) / w, (m[4] - sx * m[7]) / w
 	j21, j22 := (m[1] - sy * m[3]) / w, (m[5] - sy * m[7]) / w
@@ -207,7 +206,7 @@ plane_density_at :: proc(m: style.Matrix4, v: Plane_Vert) -> (most, least: f32) 
 // Raster scales come in steps of a quarter octave (a plane that animates is not rasterized again for every change).
 @(private)
 quantize_scale :: proc(x: f32) -> f32 {
-	if !(x > 0) { return 1 }
+	if !(x > 0) do return 1
 	return math.pow(2, math.ceiling(math.log2(x) * 4 - 0.1) / 4)
 }
 
@@ -236,7 +235,7 @@ matrix_signature :: proc(m: style.Matrix4) -> u64 {
 // Asks for a frame a moment from now (the planes that kept a smaller scale while moving are rasterized right then).
 @(private)
 plane_arm_settle :: proc() {
-	if the_app == nil { return }
+	if the_app == nil do return
 	if the_app.plane_settle != base.NIL_HANDLE { host.clear_timer(&the_app.loop, the_app.plane_settle) }
 	the_app.plane_settle = host.set_timer(&the_app.loop, the_app.plane_settings.settle_ms, 0, proc(data: rawptr) { the_app.plane_settle = base.NIL_HANDLE }, nil, class = .Input)
 }
@@ -273,8 +272,8 @@ plane_plan :: proc(e: ^Effects, g, s: i32, bounds: lay.Rect) -> Plane_Plan {
 		window  = i == 0 ?lay.Rect {v.p, v.p}: lay.rect_union(window, lay.Rect {v.p, v.p})
 	}
 
-	plan := Plane_Plan {bounds = bounds, scale = clamp(f32(1), st.min_scale, st.max_scale), mips = st.mips}
-	if density <= 0 { return plan }
+	plan := Plane_Plan {.bounds, scale = clamp(f32(1), st.min_scale, st.max_scale), mips = st.mips}
+	if density <= 0 do return plan
 	want := clamp(quantize_scale(density), st.min_scale, st.max_scale)
 	// the memory the layer may use: texels at 8 bytes (fp16), a third more for the mip levels
 	max_texels := f32(st.layer_bytes) / (st.mips ?8 * 4.0 / 3.0: 8)
@@ -311,7 +310,7 @@ plane_plan :: proc(e: ^Effects, g, s: i32, bounds: lay.Rect) -> Plane_Plan {
 	if plane_mem.count > 512 {
 		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if now - v.ms > 5000 { collections.remove(&plane_mem, k) } }
 	}
-	collections.set(&plane_mem, key, Plane_Mem {scale = scale, mat = sig, ms = now, moved = moved})
+	collections.set(&plane_mem, key, Plane_Mem {.scale, mat = sig, ms = now, .moved})
 	if stale { plane_arm_settle() }
 	plan.scale = scale
 	plan.mips  = st.mips && plane_needs_mips(m, poly, scale, st.taps)
@@ -335,7 +334,7 @@ plane_needs_mips :: proc(m: style.Matrix4, poly: []Plane_Vert, scale: f32, taps:
 @(private)
 plane_group_on_screen :: proc(e: ^Effects, g: i32, bounds: lay.Rect, screen: lay.Rect) -> bool {
 	s := e.l.groups.data[g].space
-	if s == lay.NONE { return true }
+	if s == lay.NONE do return true
 	huge := lay.Rect {{-1e9, -1e9}, {1e9, 1e9}}
 	r    := plane_dest_bounds(e, s, bounds, huge)
 	d    := lay.space_plane(e.l, s).dest
@@ -352,7 +351,7 @@ plane_group_on_screen :: proc(e: ^Effects, g: i32, bounds: lay.Rect, screen: lay
 @(private)
 group_bounds_in_dest :: proc(e: ^Effects, g: i32, bounds: lay.Rect) -> lay.Rect {
 	gr := &e.l.groups.data[g]
-	if .Plane not_in gr.effects || gr.space == lay.NONE { return bounds }
+	if .Plane not_in gr.effects || gr.space == lay.NONE do return bounds
 	huge := lay.Rect {{-1e9, -1e9}, {1e9, 1e9}}
 	return plane_dest_bounds(e, gr.space, bounds, huge)
 }
@@ -364,7 +363,7 @@ open_plane :: proc(e: ^Effects, c: i32, og: ^Open_Group, bounds: lay.Rect) -> bo
 	l := e.l
 	g := &l.groups.data[c]
 	s := g.space
-	if s == lay.NONE || e.v.singular[s] || lay.rect_empty(bounds) { return false }
+	if s == lay.NONE || e.v.singular[s] || lay.rect_empty(bounds) do return false
 	// a face with backface-visibility: hidden that is turned away is not drawn at all: its layer (a card's two faces) would be
 	// rasterized only for close_plane to throw it away. A plane that keeps its children in 3D is left alone: they are not its
 	// own, they have their own backfaces.
@@ -389,7 +388,7 @@ open_plane :: proc(e: ^Effects, c: i32, og: ^Open_Group, bounds: lay.Rect) -> bo
 // The cache parameters of segment `seg` of plane group `c`'s layer (see Fx_Cache.segs).
 @(private)
 plane_fx :: proc(e: ^Effects, c: i32, seg: int, mips: bool) -> draw.Plane_Fx {
-	fx := draw.Plane_Fx {mips = mips}
+	fx := draw.Plane_Fx {.mips}
 	if !fx_cache_skipping(e) { fx_cache_plane(e, c, &fx, seg) }
 	return fx
 }
@@ -402,7 +401,7 @@ plane_segment_empty :: proc(e: ^Effects, c: i32, seg: int) -> bool {
 }
 
 @(private)
-plane_push_segment :: proc(e: ^Effects, og: ^Open_Group, c, s: i32) {
+plane_push_segment :: proc(e: ^Effects, og: ^Open_Group, c, _: i32) {
 	fx    := plane_fx(e, c, og.seg, og.plan.mips)
 	drawn := draw.push_plane(e.dc, draw.Rect {og.plan.bounds.min, og.plan.bounds.max}, og.plan.scale, fx)
 	og.layer_open = true
@@ -458,10 +457,10 @@ flatten4 :: proc(m: style.Matrix4) -> style.Matrix4 {
 @(private)
 plane_geometry :: proc(pl: draw.Plane_Layer) -> draw.Plane_Layer {
 	g := pl
-	if pl.scale <= 0 { return g }
+	if pl.scale <= 0 do return g
 	d  := 1 + 1 / pl.scale
 	sz := [2]int {pl.size.x - int(math.ceiling(2 * d * pl.scale)), pl.size.y - int(math.ceiling(2 * d * pl.scale))}
-	if sz.x < 1 || sz.y < 1 { return g }
+	if sz.x < 1 || sz.y < 1 do return g
 	g.origin += draw.Vec2 {d, d}
 	g.size    = sz
 	return g
@@ -488,18 +487,18 @@ close_plane :: proc(e: ^Effects, og: ^Open_Group) {
 	o     := draw.Plane_Draw {max_taps = the_app.plane_settings.taps, blend = og.blend, backdrop = og.backdrop}
 	if og.detach_to > 0 {
 		// composited on its own: flattened onto the parent's plane, then projected with it, in the parent's z-order position
-		if pl.img.tex == 0 || pl.direct { return }
+		if pl.img.tex == 0 || pl.direct do return
 		pg := &e.open.data[og.detach_to - 1]
 		mp := plane_matrix(e, l.groups.data[pg.g].space)
 		if len(og.backdrop) > 0 { o.shape = plane_shape(e, og.g, pl) }
 		o.cull_back = spl.back_hidden
-		collections.append(&pg.parts, draw.Plane_Part {layer = pl, m = to_mat4(style.m4_mul(mp, flatten4(m))), alpha = alpha, o = o})
+		collections.append(&pg.parts, draw.Plane_Part {layer = pl, m = to_mat4(style.m4_mul(mp, flatten4(m))), .alpha, .o})
 		return
 	}
 	if og.parts.count > 0 {
 		// a plane with children composited on their own: its segments and its children, in order
 		if og.layer_open {
-			collections.append(&og.parts, draw.Plane_Part {layer = pl, m = to_mat4(m), alpha = alpha, o = draw.Plane_Draw {max_taps = the_app.plane_settings.taps}})
+			collections.append(&og.parts, draw.Plane_Part {layer = pl, m = to_mat4(m), .alpha, o = draw.Plane_Draw {max_taps = the_app.plane_settings.taps}})
 		}
 		// (the plane the parts lie on: its rect as its layers cover it)
 		sc   := og.plan.scale
@@ -509,7 +508,7 @@ close_plane :: proc(e: ^Effects, og: ^Open_Group) {
 		finish_plane_item(e, spl, s, item)
 		return
 	}
-	if pl.img.tex == 0 || pl.direct { return }
+	if pl.img.tex == 0 || pl.direct do return
 	if len(og.backdrop) > 0 && !cull { o.shape = plane_shape(e, og.g, pl) }
 	item     := draw.plane_item(pl, to_mat4(m), alpha, o, cull)
 	item.geom = plane_geometry(pl)
@@ -526,7 +525,7 @@ close_plane :: proc(e: ^Effects, og: ^Open_Group) {
 finish_plane_item :: proc(e: ^Effects, sp: ^lay.Space_Plane, s: i32, item: draw.Plane_Item) {
 	if sp.ctx != s {
 		// a member of a 3D context: drawn with its whole context, sorted
-		collections.append(&e.pending, Pending_Plane {item = item, ctx = sp.ctx})
+		collections.append(&e.pending, Pending_Plane {.item, ctx = sp.ctx})
 		return
 	}
 	if sp.preserve {
@@ -539,7 +538,7 @@ finish_plane_item :: proc(e: ^Effects, sp: ^lay.Space_Plane, s: i32, item: draw.
 
 // The opacity a plane is composited with: its group's, unless the group also has a layer of its own for it.
 @(private)
-plane_alpha :: proc(l: ^Layout, g: ^lay.Group) -> f32 { return g.alpha }
+plane_alpha :: proc(_: ^Layout, g: ^lay.Group) -> f32 { return g.alpha }
 
 // What a plane's backdrop-filter shows through: the shape of its border box (rounded corners, clip-path, mask) as the alpha of
 // a layer in the plane's frame. (The plane's own content may spill out of the box, or be transparent: the backdrop follows the

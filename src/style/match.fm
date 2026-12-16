@@ -2,12 +2,10 @@
 
 #import "std:strings"
 #import "base:intrinsics"
-#import "std:sync"
 #import "wb:base"
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // A family of up to this many siblings is counted directly (sibling_info); a larger one is indexed once per parent.
 SIBLINGS_COUNTED_MAX :: 32
@@ -49,7 +47,7 @@ Control_Provider :: struct {
 
 @(private)
 control_query :: proc(m: ^Match_Ctx, el: base.Handle, q: Control_Query) -> (answer: bool, known: bool) {
-	if m.state.controls.query == nil { return false, false }
+	if m.state.controls.query == nil do return false, false
 	return m.state.controls.query(m.state.controls.user, el, q)
 }
 
@@ -116,20 +114,20 @@ is_element :: proc(m: ^Match_Ctx, h: base.Handle) -> bool {
 @(private)
 parent_element :: proc(m: ^Match_Ctx, h: base.Handle) -> base.Handle {
 	n := node_of(m, h)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 	p := node_of(m, n.parent)
-	if p == nil || p.kind != .Element { return base.NIL_HANDLE }
+	if p == nil || p.kind != .Element do return base.NIL_HANDLE
 	return n.parent
 }
 
 @(private)
 prev_element :: proc(m: ^Match_Ctx, h: base.Handle) -> base.Handle {
 	n := node_of(m, h)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 	cur := n.prev
 
 	for cur != base.NIL_HANDLE {
-		if is_element(m, cur) { return cur }
+		if is_element(m, cur) do return cur
 		cur = node_of(m, cur).prev
 	}
 
@@ -137,7 +135,7 @@ prev_element :: proc(m: ^Match_Ctx, h: base.Handle) -> base.Handle {
 }
 
 attr :: proc(n: ^dom.Node, name: string) -> (string, bool) {
-	for a in n.attrs { if a.name == name { return a.value, true } }
+	for a in n.attrs { if a.name == name do return a.value, true }
 
 	return "", false
 }
@@ -153,7 +151,7 @@ has_class :: proc(n: ^dom.Node, name: string) -> bool {
 class_listed :: proc(v, name: string) -> bool {
 	rest := v
 
-	for c in token_next(&rest) { if c == name { return true } }
+	for c in token_next(&rest) { if c == name do return true }
 
 	return false
 }
@@ -190,25 +188,25 @@ attr_matches :: proc(n: ^dom.Node, s: css.Simple) -> bool {
 // The attribute selector `s` of an attribute of value `v`, or of none.
 @(private)
 attr_value_matches :: proc(has: bool, v: string, s: css.Simple) -> bool {
-	if !has { return false }
-	if s.op == .Exists { return true }
+	if !has do return false
+	if s.op == .Exists do return true
 	want := s.value
 	switch s.op {
 	case .Exists: return true
 	case .Equals: return value_equals(v, want, s.ci)
 	case .Includes:
-		if want == "" || strings.contains_any(want, " \t\n\r\f") { return false }
+		if want == "" || strings.contains_any(want, " \t\n\r\f") do return false
 		rest := v
 
-		for tok in token_next(&rest) { if value_equals(tok, want, s.ci) { return true } }
+		for tok in token_next(&rest) { if value_equals(tok, want, s.ci) do return true }
 
 		return false
 	case .Dash_Match: return value_equals(v, want, s.ci) || (len(v) > len(want) && v[len(want)] == '-' && value_equals(v[:len(want)], want, s.ci))
 	case .Prefix: return want != "" && len(v) >= len(want) && value_equals(v[:len(want)], want, s.ci)
 	case .Suffix: return want != "" && len(v) >= len(want) && value_equals(v[len(v) - len(want):], want, s.ci)
 	case .Substring:
-		if want == "" { return false }
-		if s.ci { return base.ascii_contains_fold(v, want) }
+		if want == "" do return false
+		if s.ci do return base.ascii_contains_fold(v, want)
 		return strings.contains(v, want)
 	}
 	return false
@@ -216,10 +214,10 @@ attr_value_matches :: proc(has: bool, v: string, s: css.Simple) -> bool {
 
 @(private)
 fill_siblings :: proc(m: ^Match_Ctx, parent: base.Handle) {
-	if (collections.map_get(&m.filled, parent) or_else {}) { return }
+	if (collections.map_get(&m.filled, parent) or_else {}) do return
 	collections.map_set(&m.filled, parent, true)
 	pn := node_of(m, parent)
-	if pn == nil { return }
+	if pn == nil do return
 	total := 0
 	types := collections.map_make(string, int, 0, context.temp_allocator)
 	cur   := pn.first_child
@@ -281,7 +279,7 @@ sibling_info :: proc(m: ^Match_Ctx, h: base.Handle) -> Sib_Info {
 			cur = s.next
 		}
 
-		if cur == base.NIL_HANDLE { return info }
+		if cur == base.NIL_HANDLE do return info
 	}
 	fill_siblings(m, n.parent)
 	return (collections.map_get(&m.sibs, h) or_else {})
@@ -300,7 +298,7 @@ sibling_before :: proc(m: ^Match_Ctx, h: base.Handle, same_type: bool) -> bool {
 			return (same_type ?i.type_index: i.index) != 1
 		}
 		s := node_of(m, cur)
-		if s.kind == .Element && (!same_type || s.name == n.name) { return true }
+		if s.kind == .Element && (!same_type || s.name == n.name) do return true
 		cur = s.prev
 	}
 
@@ -318,7 +316,7 @@ sibling_after :: proc(m: ^Match_Ctx, h: base.Handle, same_type: bool) -> bool {
 			return (same_type ?i.type_index_last: i.index_last) != 1
 		}
 		s := node_of(m, cur)
-		if s.kind == .Element && (!same_type || s.name == n.name) { return true }
+		if s.kind == .Element && (!same_type || s.name == n.name) do return true
 		cur = s.next
 	}
 
@@ -327,17 +325,17 @@ sibling_after :: proc(m: ^Match_Ctx, h: base.Handle, same_type: bool) -> bool {
 
 @(private)
 nth_hit :: proc(a, b, idx: int) -> bool {
-	if a == 0 { return idx == b }
+	if a == 0 do return idx == b
 	d := idx - b
 	return d % a == 0 && d / a >= 0
 }
 
 @(private)
-FORM_CONTROLS :: [7]string {"input", "button", "select", "textarea", "optgroup", "option", "fieldset"}
+FORM_CONTROLS :: ["input", "button", "select", "textarea", "optgroup", "option", "fieldset"]
 
 @(private)
 is_form_control :: proc(n: ^dom.Node) -> bool {
-	for f in FORM_CONTROLS { if n.name == f { return true } }
+	for f in FORM_CONTROLS { if n.name == f do return true }
 
 	return false
 }
@@ -345,7 +343,7 @@ is_form_control :: proc(n: ^dom.Node) -> bool {
 @(private)
 is_disabled :: proc(m: ^Match_Ctx, h: base.Handle) -> bool {
 	n := node_of(m, h)
-	if !is_form_control(n) { return false }
+	if !is_form_control(n) do return false
 	if _, ok := attr(n, "disabled"); ok { return true }
 	if n.name == "option" || n.name == "optgroup" || n.name == "input" || n.name == "button" || n.name == "select" || n.name == "textarea" {
 		for anc := parent_element(m, h); anc != base.NIL_HANDLE; anc = parent_element(m, anc) {
@@ -369,9 +367,9 @@ text_input_type :: proc(n: ^dom.Node) -> bool {
 is_read_write :: proc(m: ^Match_Ctx, h: base.Handle) -> bool {
 	n := node_of(m, h)
 	if _, ro := attr(n, "readonly"); ro { return false }
-	if is_disabled(m, h) { return false }
-	if n.name == "textarea" { return true }
-	if n.name == "input" { return text_input_type(n) }
+	if is_disabled(m, h) do return false
+	if n.name == "textarea" do return true
+	if n.name == "input" do return text_input_type(n)
 	if ce, ok := attr(n, "contenteditable"); ok { return ce == "" || base.ascii_equal_fold(ce, "true") || base.ascii_equal_fold(ce, "plaintext-only") }
 	return false
 }
@@ -393,7 +391,7 @@ dir_of :: proc(m: ^Match_Ctx, h: base.Handle) -> string {
 		n := node_of(m, cur)
 		if v, ok := attr(n, "dir"); ok {
 			l := base.ascii_lower(v)
-			if l == "ltr" || l == "rtl" { return l }
+			if l == "ltr" || l == "rtl" do return l
 		}
 	}
 
@@ -406,8 +404,8 @@ is_empty_element :: proc(m: ^Match_Ctx, h: base.Handle) -> bool {
 
 	for cur != base.NIL_HANDLE {
 		n := node_of(m, cur)
-		if n.kind == .Element { return false }
-		if n.kind == .Text && len(n.text) > 0 { return false }
+		if n.kind == .Element do return false
+		if n.kind == .Text && len(n.text) > 0 do return false
 		cur = n.next
 	}
 
@@ -415,7 +413,7 @@ is_empty_element :: proc(m: ^Match_Ctx, h: base.Handle) -> bool {
 }
 
 matches_list :: proc(m: ^Match_Ctx, el: base.Handle, list: css.Selector_List) -> bool {
-	for &c in list { if matches_complex(m, el, &c) { return true } }
+	for &c in list { if matches_complex(m, el, &c) do return true }
 
 	return false
 }
@@ -438,7 +436,7 @@ Chain_Result :: enum u8 {
 // chains nested in it (:is(), :not(), :has()) share its step budget: the whole match is bounded.
 @(private)
 chain_matches :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, anchor: base.Handle, inside: bool) -> bool {
-	if len(c.compounds) == 0 { return false }
+	if len(c.compounds) == 0 do return false
 	if m.chain_nest == 0 { m.steps = 0 }
 	m.chain_nest += 1
 	saved        := m.anchor_inside
@@ -456,10 +454,10 @@ match_budget_spent :: #force_inline proc(m: ^Match_Ctx) -> bool { return m.max_s
 @(private)
 match_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int, anchor: base.Handle) -> Chain_Result {
 	m.steps += 1
-	if match_budget_spent(m) { return .Fails_Completely }
-	if !matches_compound(m, el, c.compounds[idx]) { return .Fails_Locally }
+	if match_budget_spent(m) do return .Fails_Completely
+	if !matches_compound(m, el, c.compounds[idx]) do return .Fails_Locally
 	if idx == 0 {
-		if !c.relative || relates_to_anchor(m, el, c.leading, anchor) { return .Matches }
+		if !c.relative || relates_to_anchor(m, el, c.leading, anchor) do return .Matches
 		return .Fails_Locally
 	}
 	// a relative selector led by a child or descendant combinator lies wholly under its anchor: none of its compounds
@@ -470,27 +468,27 @@ match_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int, a
 		p := parent_for_match(m, el)
 		if p == base.NIL_HANDLE || (under_anchor && p == anchor) { return .Fails_Completely }
 		r := match_chain(m, p, c, idx - 1, anchor)
-		if r == .Matches || r == .Fails_Completely { return r }
+		if r == .Matches || r == .Fails_Completely do return r
 		return .Fails_All_Siblings // (the siblings of `el` have the same parent)
 	case .Descendant:
 		for p := parent_for_match(m, el); p != base.NIL_HANDLE; p = parent_for_match(m, p) {
-			if under_anchor && p == anchor { break }
+			if under_anchor && p == anchor do break
 			r := match_chain(m, p, c, idx - 1, anchor)
-			if r == .Matches || r == .Fails_Completely { return r }
+			if r == .Matches || r == .Fails_Completely do return r
 		}
 
 		return .Fails_Completely // every ancestor was tried: one further up of a caller is one of them
 	case .Next_Sibling:
-		if el == m.featureless { return .Fails_All_Siblings } // the host has no siblings in the shadow tree
+		if el == m.featureless do return .Fails_All_Siblings // the host has no siblings in the shadow tree
 		p := prev_element(m, el)
-		if p == base.NIL_HANDLE { return .Fails_All_Siblings }
+		if p == base.NIL_HANDLE do return .Fails_All_Siblings
 		return match_chain(m, p, c, idx - 1, anchor)
 	case .Subsequent_Sibling:
-		if el == m.featureless { return .Fails_All_Siblings }
+		if el == m.featureless do return .Fails_All_Siblings
 
 		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) {
 			r := match_chain(m, p, c, idx - 1, anchor)
-			if r != .Fails_Locally { return r }
+			if r != .Fails_Locally do return r
 		}
 
 		return .Fails_All_Siblings
@@ -505,14 +503,14 @@ relates_to_anchor :: proc(m: ^Match_Ctx, el: base.Handle, comb: css.Combinator, 
 	case .Child: return parent_element(m, el) == anchor
 	case .Descendant:
 		// a chain begun under the anchor never climbs to it (match_chain stops there): what it reached is under it
-		if m.anchor_inside { return true }
+		if m.anchor_inside do return true
 
-		for p := parent_element(m, el); p != base.NIL_HANDLE; p = parent_element(m, p) { if p == anchor { return true } }
+		for p := parent_element(m, el); p != base.NIL_HANDLE; p = parent_element(m, p) { if p == anchor do return true }
 
 		return false
 	case .Next_Sibling: return prev_element(m, el) == anchor
 	case .Subsequent_Sibling:
-		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) { if p == anchor { return true } }
+		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) { if p == anchor do return true }
 
 		return false
 	}
@@ -522,10 +520,10 @@ relates_to_anchor :: proc(m: ^Match_Ctx, el: base.Handle, comb: css.Combinator, 
 @(private)
 matches_compound :: proc(m: ^Match_Ctx, el: base.Handle, comp: css.Compound) -> bool {
 	n := node_of(m, el)
-	if n == nil || n.kind != .Element { return false }
-	if el == m.featureless && !featureless_may_match(comp) { return false }
+	if n == nil || n.kind != .Element do return false
+	if el == m.featureless && !featureless_may_match(comp) do return false
 
-	for &s in comp.simples { if !matches_simple(m, el, n, s) { return false } }
+	for &s in comp.simples { if !matches_simple(m, el, n, s) do return false }
 
 	return true
 }
@@ -554,14 +552,14 @@ featureless_may_match :: proc(comp: css.Compound) -> bool {
 // top of a shadow tree whose rules are being matched, the featureless host. Nothing above the host.
 @(private)
 parent_for_match :: #force_inline proc(m: ^Match_Ctx, el: base.Handle) -> base.Handle {
-	if m.featureless == base.NIL_HANDLE { return parent_element(m, el) }
-	if el == m.featureless { return base.NIL_HANDLE }
+	if m.featureless == base.NIL_HANDLE do return parent_element(m, el)
+	if el == m.featureless do return base.NIL_HANDLE
 	n := node_of(m, el)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 	p := node_of(m, n.parent)
-	if p == nil { return base.NIL_HANDLE }
-	if p.kind == .Element { return n.parent }
-	if (.Is_Shadow in p.flags) && p.shadow == m.featureless { return m.featureless }
+	if p == nil do return base.NIL_HANDLE
+	if p.kind == .Element do return n.parent
+	if (.Is_Shadow in p.flags) && p.shadow == m.featureless do return m.featureless
 	return base.NIL_HANDLE
 }
 
@@ -579,8 +577,8 @@ matches_compound_plain :: proc(m: ^Match_Ctx, el: base.Handle, comp: css.Compoun
 @(private)
 focus_matches :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node) -> bool {
 	f := m.state.focus
-	if f == base.NIL_HANDLE { return false }
-	if f == el { return true }
+	if f == base.NIL_HANDLE do return false
+	if f == el do return true
 	return n.shadow != base.NIL_HANDLE && dom.shadow_including_ancestor(m.doc, n.shadow, f)
 }
 
@@ -614,12 +612,12 @@ matches_simple :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 				bits = class_bits_of(n)
 				intrinsics.atomic_store_explicit(word, bits, .Relaxed) // (the threads of a partial pass: whoever writes writes the same)
 			}
-			if (bits >> (s.hash & CLASS_BIT_MASK)) & 1 == 0 { return false }
+			if (bits >> (s.hash & CLASS_BIT_MASK)) & 1 == 0 do return false
 		}
 		return has_class(n, s.name)
 	case .Attribute: return attr_matches(n, s)
 	case .Nesting:
-		if s.list == nil { return is_scope(m, el) }
+		if s.list == nil do return is_scope(m, el)
 		return matches_list(m, el, s.list^)
 	case .Pseudo_Class: return matches_pseudo(m, el, n, s)
 	}
@@ -628,7 +626,7 @@ matches_simple :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 
 @(private)
 is_scope :: proc(m: ^Match_Ctx, el: base.Handle) -> bool {
-	if m.scope != base.NIL_HANDLE { return el == m.scope }
+	if m.scope != base.NIL_HANDLE do return el == m.scope
 	p := node_of(m, node_of(m, el).parent)
 	return p != nil && p.kind == .Document
 }
@@ -657,7 +655,7 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 	case .Last_Of_Type: return !sibling_after(m, el, true)
 	case .Only_Of_Type: return !sibling_before(m, el, true) && !sibling_after(m, el, true)
 	case .Nth_Child, .Nth_Last_Child:
-		if s.list != nil { return nth_of_selector(m, el, s) }
+		if s.list != nil do return nth_of_selector(m, el, s)
 		i := sibling_info(m, el)
 		return nth_hit(s.nth_a, s.nth_b, s.pseudo == .Nth_Child ?i.index: i.index_last)
 	case .Nth_Of_Type: return nth_hit(s.nth_a, s.nth_b, sibling_info(m, el).type_index)
@@ -675,10 +673,10 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 		fw := m.state.focus_within != base.NIL_HANDLE ?m.state.focus_within: m.state.focus
 		return fw != base.NIL_HANDLE && dom.flat_ancestor_or_self(m.doc, el, fw)
 	case .Host:
-		if el != m.featureless { return false }
+		if el != m.featureless do return false
 		return s.list == nil || matches_compound_plain(m, el, s.list^[0].compounds[0])
 	case .Host_Context:
-		if el != m.featureless || s.list == nil { return false }
+		if el != m.featureless || s.list == nil do return false
 
 		for cur := el; cur != base.NIL_HANDLE; cur = dom.parent_or_host(m.doc, cur) {
 			if is_element(m, cur) && matches_compound_plain(m, cur, s.list^[0].compounds[0]) { return true }
@@ -691,7 +689,7 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 		if n.name != "slot" || len(dom.assigned_nodes_raw(m.doc, el)) == 0 { return false }
 		return len(dom.assigned_nodes(m.doc, el, true)) > 0
 	case .Link, .Any_Link:
-		if n.name != "a" && n.name != "area" { return false }
+		if n.name != "a" && n.name != "area" do return false
 		_, ok := attr(n, "href")
 		return ok && !(m.state.visited != base.NIL_HANDLE && el == m.state.visited)
 	case .Visited: return m.state.visited != base.NIL_HANDLE && el == m.state.visited
@@ -709,11 +707,11 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 		return false
 	case .Disabled:
 		// (the UA's :disabled reaches every element: only a form control can be disabled, the forms model need not be asked)
-		if !is_form_control(n) { return false }
+		if !is_form_control(n) do return false
 		if a, known := control_query(m, el, .Disabled); known { return a }
 		return is_disabled(m, el)
 	case .Enabled:
-		if !is_form_control(n) { return false }
+		if !is_form_control(n) do return false
 		if a, known := control_query(m, el, .Disabled); known { return !a }
 		return !is_disabled(m, el)
 	case .Required:
@@ -746,11 +744,11 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 		return a
 	case .Autofill: return false
 	case .Modal:
-		if n.name != "dialog" { return false }
+		if n.name != "dialog" do return false
 		a, _ := control_query(m, el, .Modal)
 		return a
 	case .Modal_Active:
-		if n.name != "html" { return false }
+		if n.name != "html" do return false
 		a, _ := control_query(m, el, .Modal_Active)
 		return a
 	case .Popover_Open:
@@ -759,23 +757,23 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 		return a
 	case .Placeholder_Shown:
 		if a, known := control_query(m, el, .Placeholder_Shown); known { return a }
-		if n.name != "input" && n.name != "textarea" { return false }
+		if n.name != "input" && n.name != "textarea" do return false
 		ph, ok := attr(n, "placeholder")
-		if !ok || ph == "" { return false }
+		if !ok || ph == "" do return false
 		if n.name == "input" {
-			if !text_input_type(n) { return false }
+			if !text_input_type(n) do return false
 			v, _ := attr(n, "value")
 			return v == ""
 		}
 		return is_empty_element(m, el)
 	case .Lang:
 		l := lang_of(m, el)
-		if l == "" { return false }
+		if l == "" do return false
 		return base.ascii_equal_fold(l, s.name) || (len(l) > len(s.name) && l[len(s.name)] == '-' && base.ascii_equal_fold(l[:len(s.name)], s.name))
 	case .Dir: return dir_of(m, el) == s.name
 	case .Defined: return dom.element_is_defined(m.doc, el)
 	case .Open:
-		if n.name != "details" && n.name != "dialog" { return false }
+		if n.name != "details" && n.name != "dialog" do return false
 		_, ok := attr(n, "open")
 		return ok
 	case .Never: return false
@@ -786,9 +784,9 @@ matches_pseudo :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 
 @(private)
 nth_of_selector :: proc(m: ^Match_Ctx, el: base.Handle, s: css.Simple) -> bool {
-	if !matches_list(m, el, s.list^) { return false }
+	if !matches_list(m, el, s.list^) do return false
 	pn := node_of(m, node_of(m, el).parent)
-	if pn == nil { return false }
+	if pn == nil do return false
 	// count matching siblings before (or after) el, el included
 	idx     := 0
 	forward := s.pseudo == .Nth_Child
@@ -797,7 +795,7 @@ nth_of_selector :: proc(m: ^Match_Ctx, el: base.Handle, s: css.Simple) -> bool {
 	for cur != base.NIL_HANDLE {
 		cn := node_of(m, cur)
 		if cn.kind == .Element && matches_list(m, cur, s.list^) { idx += 1 }
-		if cur == el { break }
+		if cur == el do break
 		cur = forward ?cn.next: cn.prev
 	}
 
@@ -823,10 +821,10 @@ matches_has_scan :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_
 	// `:has(.menu:hover)` with nothing under the pointer: no element of any subtree. Sheets have these on bare anchors, tried on
 	// <body> and <html> at each restyle: what they cost was the whole document, while a page loads and the pointer is elsewhere.
 	asks_for_nothing :: proc(m: ^Match_Ctx, c: ^css.Complex) -> bool {
-		if m.ignore_state || len(c.compounds) == 0 { return false }
+		if m.ignore_state || len(c.compounds) == 0 do return false
 
 		for s in c.compounds[len(c.compounds) - 1].simples {
-			if s.kind != .Pseudo_Class { continue }
+			if s.kind != .Pseudo_Class do continue
 			if (s.pseudo == .Hover && m.state.hover == base.NIL_HANDLE) || (s.pseudo == .Active && m.state.active == base.NIL_HANDLE) { return true }
 		}
 
@@ -834,11 +832,11 @@ matches_has_scan :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_
 	}
 
 	for &c in list {
-		if asks_for_nothing(m, &c) { continue }
+		if asks_for_nothing(m, &c) do continue
 		m.has_scans += 1
 		switch c.leading {
 		case .Descendant, .Child:
-			if has_in_subtree(m, anchor, anchor, &c) { return true }
+			if has_in_subtree(m, anchor, anchor, &c) do return true
 		case .Next_Sibling, .Subsequent_Sibling:
 			// what the argument can reach from here: `+ .a` the next element alone, `+ .a .b` what is under it, `~ .a` the siblings and nothing
 			// under them. Every sibling with all it holds was tried for each of them: 120 us an answer on cnn.com, a quarter of the matching
@@ -855,9 +853,9 @@ matches_has_scan :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_
 			for sib != base.NIL_HANDLE {
 				if is_element(m, sib) {
 					m.has_steps += 1
-					if chain_matches(m, sib, &c, anchor, false) { return true }
-					if down && has_in_subtree(m, anchor, sib, &c) { return true }
-					if !across { break }
+					if chain_matches(m, sib, &c, anchor, false) do return true
+					if down && has_in_subtree(m, anchor, sib, &c) do return true
+					if !across do break
 				}
 				sib = node_of(m, sib).next
 			}
@@ -882,8 +880,8 @@ has_in_subtree :: proc(m: ^Match_Ctx, anchor, root: base.Handle, c: ^css.Complex
 			ch := node_of(m, child)
 			if ch.kind == .Element {
 				m.has_steps += 1
-				if chain_matches(m, child, c, anchor, root == anchor) { return true } // (under the anchor, or under a sibling of it)
-				if match_budget_spent(m) { return false }
+				if chain_matches(m, child, c, anchor, root == anchor) do return true // (under the anchor, or under a sibling of it)
+				if match_budget_spent(m) do return false
 				collections.array_append(&stack, child)
 			}
 			child = ch.prev

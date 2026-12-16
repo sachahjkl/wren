@@ -21,7 +21,8 @@ keeps the memory sandbox that the toolkit's native build does not have. Wren kee
 - **The host side of a realm** (`src/js`, `src/page/js_*.odin`): the image, its machine code, the realms, the JIT's
   configuration.
 - **The QuickJS C API on the engine** (`src/jscapi`), checked natively by `src/tools/jscapi_check`. Only the web glue
-  needs it, so it does not go to the toolkit.
+  needs it, so it does not go to the toolkit. Formula procedure names use snake case. Aliases keep the QuickJS names
+  for callers and for the C export forwarders.
 - **The glue and the bindings** (`native/js/odin`, generated from Web IDL by `src/tools/bindgen` and `api/js*.widl`).
 - **The build of the Wasm image** (`src/tools/tooling/js_engine.odin`, `src/tools/jsengine`). Its stamp follows the
   glue's imports, `toolkit:` included, so a change in `ext/trame/src/js` builds the image again. Normal builds

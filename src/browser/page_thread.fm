@@ -11,7 +11,6 @@
 // the cache meanwhile since no loop task runs) is safe to share. Only one pass at a time; the thread has the window
 // thread's stack (deep documents recurse).
 
-#import "base:runtime"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "trame:draw"
@@ -44,7 +43,7 @@ PAGE_THREAD_PREFS := [7]config.Def {
 		description = "Stack of the page thread: a deeply nested document recurses that deep in layout."},
 }
 
-register_page_thread_prefs :: proc(p: ^config.Prefs) { config.register(p, PAGE_THREAD_PREFS[:]) }
+register_page_thread_prefs :: proc(p: ^config.Prefs) { config.register(p, PAGE_THREAD_PREFS) }
 
 @(private = "file")
 Layout_Job :: struct {
@@ -148,7 +147,7 @@ page_thread_main :: proc(data: rawptr) {
 
 	for {
 		sync.sema_wait(&p.go)
-		if p.stop.load(.Acquire) { return }
+		if p.stop.load(.Acquire) do return
 		the_app = p.job.app // (this thread is the App's: what the layout reaches of it without an argument)
 		page.bind(&p.job.app.pages)
 		layout_job_run(&p.job)

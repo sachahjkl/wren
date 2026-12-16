@@ -35,7 +35,7 @@ pixel :: proc(img: ^Image, frame, x, y: int) -> [4]u8 {
 
 @(private = "file")
 near :: proc(a, b: [4]u8, tol: int) -> bool {
-	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol { return false } }
+	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol do return false }
 
 	return true
 }
@@ -87,7 +87,7 @@ still_formats :: proc(t: ^testing.T) {
 		img, info, err := decode_file(t, c.name)
 		defer image_destroy(img)
 		testing.expectf(t, err == .None, "{}: {}", c.name, (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(err))
-		if err != .None { continue }
+		if err != .None do continue
 		testing.expectf(t, info.format == c.format, "{}: format {}", c.name, (proc "contextless" (_v: Format) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Png: return "Png"; case .Jpeg: return "Jpeg"; case .Gif: return "Gif"; case .Webp: return "Webp"; case .Bmp: return "Bmp"; case .Ico: return "Ico"; case .Tiff: return "Tiff"; case .Avif: return "Avif"; case .Heif: return "Heif"; case .Svg: return "Svg"; }; return "" })(info.format))
 		testing.expectf(t, img.width == c.w && img.height == c.h && info.width == c.w && info.height == c.h, "{}: {}x{}", c.name, img.width, img.height)
 		testing.expectf(t, img.stride == c.w * 4 && len(img.frames) == 1 && len(img.frames[0].pixels) == c.w * c.h * 4, "{}: layout", c.name)
@@ -108,7 +108,7 @@ jpeg_orientation :: proc(t: ^testing.T) {
 	img, info, err := decode_file(t, "orient6.jpg")
 	defer image_destroy(img)
 	testing.expect_value(t, err, Error.None)
-	if err != .None { return }
+	if err != .None do return
 	testing.expect_value(t, info.orientation, u8(6))
 	testing.expect(t, info.width == 10 && info.height == 20, "natural size is upright (10 x 20)")
 	testing.expect(t, img.width == 10 && img.height == 20, "pixels are upright")
@@ -125,7 +125,7 @@ icon_sizes :: proc(t: ^testing.T) {
 	img, info, err := decode_file(t, "icon.ico")
 	defer image_destroy(img)
 	testing.expect_value(t, err, Error.None)
-	if err != .None { return }
+	if err != .None do return
 	testing.expect_value(t, info.frames, 2)
 	testing.expect(t, img.width == 32 && near(pixel(img, 0, 3, 3), {0, 0, 255, 255}, 0), "the largest icon by default")
 	small, _, serr := decode_file(t, "icon.ico", Decode_Options {limits = LIMITS_DEFAULT, target_w = 16, target_h = 16})
@@ -138,7 +138,7 @@ animated_gif :: proc(t: ^testing.T) {
 	img, info, err := decode_file(t, "anim.gif")
 	defer image_destroy(img)
 	testing.expect_value(t, err, Error.None)
-	if err != .None { return }
+	if err != .None do return
 	testing.expect(t, info.animated && info.frames == 3 && len(img.frames) == 3, "three frames")
 	testing.expect(t, img.width == 10 && img.height == 10, "logical screen size")
 	testing.expect_value(t, info.plays, 3) // loop count 2: shown three times
@@ -225,7 +225,7 @@ reduced_decode :: proc(t: ^testing.T) {
 	img, info, err := decode_file(t, "noise.png", Decode_Options {limits = LIMITS_DEFAULT, target_w = 16, target_h = 16, downscale_below = 0.5})
 	defer image_destroy(img)
 	testing.expect_value(t, err, Error.None)
-	if err != .None { return }
+	if err != .None do return
 	testing.expect(t, info.width == 64 && img.width == 16 && img.height == 16 && img.reduced, "decoded at the shown size, natural size kept")
 	full, _, _ := decode_file(t, "noise.png", Decode_Options {limits = LIMITS_DEFAULT, target_w = 48, target_h = 48, downscale_below = 0.5})
 	defer image_destroy(full)

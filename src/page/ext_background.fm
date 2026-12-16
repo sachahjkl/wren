@@ -21,7 +21,6 @@ time :: #import "std:temporal"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Ext_Background :: struct {
 	ext:      string, // the extension's id (owned)
@@ -38,14 +37,14 @@ Ext_Background :: struct {
 }
 
 ext_bg_by_version :: proc(version: u64) -> ^Ext_Background {
-	for _me0 in ext_router().backgrounds.entries { if _me0.state != .Occupied do continue; b := _me0.value; if b.version != nil && b.version.id == version { return b } }
+	for _me0 in ext_router().backgrounds.entries { if _me0.state != .Occupied do continue; b := _me0.value; if b.version != nil && b.version.id == version do return b }
 
 	return nil
 }
 
 @(private = "file")
 ext_bg_by_context :: proc(id: u64) -> ^Ext_Background {
-	for _me0 in ext_router().backgrounds.entries { if _me0.state != .Occupied do continue; b := _me0.value; if b.ctx_id == id { return b } }
+	for _me0 in ext_router().backgrounds.entries { if _me0.state != .Occupied do continue; b := _me0.value; if b.ctx_id == id do return b }
 
 	return nil
 }
@@ -65,7 +64,7 @@ ext_router_init :: proc(loop: ^host.Loop, embedder: Ext_Embedder, loader: ^fetch
 // The extension runs (loaded, enabled): its background exists and starts. `startup`: the browser started (it gets
 // runtime.onStartup); an install or a reload gets runtime.onInstalled when its script ran (ext_bg_reply).
 ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
-	if e.image == nil || !e.image.ok || !e.enabled { return }
+	if e.image == nil || !e.image.ok || !e.enabled do return
 	im := e.image
 	m  := &im.manifest
 	if m.background_worker == "" || (collections.map_get(&ext_router().backgrounds, e.id) or_else {}) != nil { return }
@@ -112,7 +111,7 @@ ext_bg_save_listeners :: proc(b: ^Ext_Background) {
 	c   := ext_context_by_id(b.ctx_id)
 	reg := ext_registry()
 	e   := extensions.registry_find(reg, b.ext)
-	if c == nil || e == nil { return }
+	if c == nil || e == nil do return
 	names := collections.array_make(string, c.listening.count, context.temp_allocator)
 
 	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_append(&names, k) }
@@ -129,7 +128,7 @@ ext_extension_stop :: proc(id: string) {
 	ext_offscreen_close(id) // ext_offscreen.odin: its offscreen document goes with it
 	worlds_stop_extension(id) // ext_worlds.odin: its content scripts stop in every document
 	b, ok := collections.map_get(&r.backgrounds, id)
-	if !ok { return }
+	if !ok do return
 	collections.map_remove(&r.backgrounds, id)
 	ext_bg_free(b)
 }
@@ -147,12 +146,12 @@ ext_bg_free :: proc(b: ^Ext_Background) {
 // loader yet: a test without storage, or the browser is ending).
 ext_bg_start :: proc(b: ^Ext_Background) -> bool {
 	v := b.version
-	if v.worker != nil { return true }
+	if v.worker != nil do return true
 	// (a script that fails before it runs would be started again by each event: a new worker and its realm each time, faster
 	// than the last ones are let go, and the senders wait for an answer that never comes. Past the limit it stays stopped and
 	// what it is sent fails at once, until the extension is reloaded: a new background.)
 	if limit := ext_registry().settings.background_failed_starts_max; limit > 0 && b.unran >= limit { return false }
-	if !sw_version_start(v) { return false }
+	if !sw_version_start(v) do return false
 	b.starts += 1
 	b.unran  += 1
 	ext_bg_touch(b)
@@ -195,7 +194,7 @@ ext_bg_event :: proc(b: ^Ext_Background, text: string) -> bool {
 ext_bg_answer :: proc(b: ^Ext_Background, call: u64, text: string) {
 	b.calls = max(b.calls - 1, 0)
 	v      := b.version
-	if v.worker == nil { return }
+	if v.worker == nil do return
 	m      := sw_event(.Ext, call)
 	m.code2 = EXT_TO_ANSWER
 	m.text  = (strings.clone(text, context.allocator) or_else "")
@@ -212,19 +211,19 @@ ext_bg_port_touch :: proc(ext: string) {
 ext_bg_touch :: proc(b: ^Ext_Background) {
 	r    := ext_router()
 	loop := r.loop != nil ?r.loop: the_pages.sw_registry.loop
-	if loop == nil { return }
+	if loop == nil do return
 	r.loop = loop
 	if b.idle != base.NIL_HANDLE { host.clear_timer(loop, b.idle); b.idle = base.NIL_HANDLE }
-	if b.version.worker == nil { return }
+	if b.version.worker == nil do return
 	ms := ext_registry().settings.background_idle_ms
-	if ms <= 0 { return }
+	if ms <= 0 do return
 	b.idle = host.set_timer(loop, f64(ms), 0, ext_bg_idle_fire, rawptr(uintptr(b.ctx_id)))
 }
 
 @(private = "file")
 ext_bg_idle_fire :: proc(data: rawptr) {
 	b := ext_bg_by_context(u64(uintptr(data)))
-	if b == nil { return }
+	if b == nil do return
 	b.idle = base.NIL_HANDLE
 	if ext_bg_busy(b) { ext_bg_touch(b); return }
 	ext_bg_stop(b)
@@ -233,9 +232,9 @@ ext_bg_idle_fire :: proc(data: rawptr) {
 // Busy: a call in flight, an answer it owes, its script not run yet, or a port that carried a message recently.
 @(private = "file")
 ext_bg_busy :: proc(b: ^Ext_Background) -> bool {
-	if b.calls > 0 || !b.version.running { return true }
+	if b.calls > 0 || !b.version.running do return true
 
-	for _me0 in ext_router().replies.entries { if _me0.state != .Occupied do continue; rep := _me0.value; for t in collections.array_to_slice(&rep.targets) { if t == b.ctx_id { return true } } }
+	for _me0 in ext_router().replies.entries { if _me0.state != .Occupied do continue; rep := _me0.value; for t in collections.array_to_slice(&rep.targets) { if t == b.ctx_id do return true } }
 
 	if ext_has_open_port(b.ext) {
 		keep := ext_registry().settings.port_keepalive_ms
@@ -247,7 +246,7 @@ ext_bg_busy :: proc(b: ^Ext_Background) -> bool {
 // What its worker sent (sw_page_reply hands over every reply of an extension's registration).
 ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 	b := ext_bg_by_version(v.id)
-	if b == nil { return }
+	if b == nil do return
 	#partial switch Sw_Reply_Kind(m.code) {
 	case .Script_Ran:
 		v.running  = true
@@ -270,7 +269,7 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 		}
 	case .Ext:
 		c := ext_context_by_id(b.ctx_id)
-		if c == nil { return }
+		if c == nil do return
 		switch m.code2 {
 		case EXT_OP_CALL:
 			b.calls += 1
@@ -299,6 +298,6 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 // The state of the background as about:extensions shows it.
 ext_bg_state :: proc(id: string) -> (exists, running: bool, starts: int) {
 	b := (collections.map_get(&ext_router().backgrounds, id) or_else {})
-	if b == nil { return false, false, 0 }
+	if b == nil do return false, false, 0
 	return true, b.version.worker != nil, b.starts
 }

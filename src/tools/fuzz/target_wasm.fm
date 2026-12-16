@@ -1,7 +1,6 @@
 #module fuzz
 
 #import "wb:wasm"
-#import "std:os"
 
 // The guests the build made (the test pages' modules), when there are.
 WASM_FILES := []Seed_Files {{dir = "examples/site", suffixes = {".wasm"}}}

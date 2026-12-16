@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // The Odin guest SDK (freestanding_wasm32, memory 0 32-bit): one file per module, one package per area of the API
 // (a module, or the modules Guest_Config.packages groups); a type of another package is qualified and its package
@@ -33,33 +32,33 @@ GUEST_TRUNCATED :: -1000
 
 // The package a module's Odin code is in.
 guest_package_of :: proc(cfg: Guest_Config, module: string) -> string {
-	if cfg.package_name != "" { return cfg.package_name }
+	if cfg.package_name != "" do return cfg.package_name
 
-	for p in cfg.packages { for m in p.modules { if m == module { return p.name } } }
+	for p in cfg.packages { for m in p.modules { if m == module do return p.name } }
 
 	return module
 }
 
 // Odin names (keywords and the builtins the wrappers call) a function cannot take.
 @(private)
-GUEST_RESERVED :: [50]string {
+GUEST_RESERVED :: [
 	"auto_cast", "bit_field", "bit_set", "break", "case", "cast", "context", "continue", "defer", "distinct", "do",
 	"dynamic", "else", "enum", "fallthrough", "false", "for", "foreign", "if", "import", "in", "map", "matrix", "nil",
 	"not_in", "or_break", "or_continue", "or_else", "or_return", "package", "proc", "return", "struct", "switch",
 	"transmute", "true", "typeid", "union", "using", "when", "where",
 	"cap", "delete", "len", "make", "max", "min", "raw_data", "size_of", "string",
-}
+]
 
 // The name a function has in its Odin package: the Web IDL name, without its interface prefix when the prefix
 // repeats the package's name (fetch.Fetch_promise is fetch.promise; dom.Node_appendChild keeps the Node of one
 // interface among several). The one place guest names are made: a case conversion would go here.
 guest_name :: proc(pkg, name: string) -> string {
 	i := strings.index_byte(name, '_')
-	if i <= 0 || !base.ascii_equal_fold(name[:i], pkg) { return name }
+	if i <= 0 || !base.ascii_equal_fold(name[:i], pkg) do return name
 	rest := name[i + 1:]
-	if rest == "" || (rest[0] >= '0' && rest[0] <= '9') { return name }
+	if rest == "" || (rest[0] >= '0' && rest[0] <= '9') do return name
 
-	for r in GUEST_RESERVED { if rest == r { return name } }
+	for r in GUEST_RESERVED { if rest == r do return name }
 
 	return rest
 }
@@ -96,7 +95,7 @@ Guest_Emit :: struct {
 
 @(private)
 has_children :: proc(api: ^Api, d: ^Decl) -> bool {
-	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; t := _me0.value; if t.kind == .Handle && t.parent_decl == d { return true } }
+	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; t := _me0.value; if t.kind == .Handle && t.parent_decl == d do return true }
 
 	return false
 }
@@ -105,7 +104,7 @@ has_children :: proc(api: ^Api, d: ^Decl) -> bool {
 @(private)
 guest_decl_name :: proc(g: ^Guest_Emit, d: ^Decl) -> string {
 	pkg := guest_package_of(g.cfg, d.module.name)
-	if pkg == g.pkg { return d.name }
+	if pkg == g.pkg do return d.name
 	collections.set(&g.uses, pkg, true)
 	return (strings.concatenate([]string {pkg, ".", d.name}, context.temp_allocator) or_else "")
 }
@@ -224,7 +223,7 @@ guest_param :: proc(g: ^Guest_Emit, p: Param, poly: ^bool) -> string {
 }
 
 emit_guest_module :: proc(api: ^Api, cfg: Guest_Config, m: ^Module) -> string {
-	g    := Guest_Emit {api = api, cfg = cfg, pkg = guest_package_of(cfg, m.name), uses = collections.map_make(string, bool, 0, context.temp_allocator)}
+	g    := Guest_Emit {.api, .cfg, pkg = guest_package_of(cfg, m.name), uses = collections.map_make(string, bool, 0, context.temp_allocator)}
 	body := emit_guest_body(&g, m)
 	o    := out_make()
 	wl(&o, "// {}", GENERATED_BY)
@@ -239,7 +238,7 @@ emit_guest_module :: proc(api: ^Api, cfg: Guest_Config, m: ^Module) -> string {
 	uses_intrinsics := false
 
 	for d in collections.to_slice(&api.functions) {
-		if d.module != m { continue }
+		if d.module != m do continue
 
 		for p in d.params { if p.type.kind == .Handle && !p.type.seq && has_children(api, p.type.decl) { uses_intrinsics = true } }
 	}
@@ -321,7 +320,7 @@ emit_guest_body :: proc(g: ^Guest_Emit, m: ^Module) -> string {
 			wl(&o, "")
 		case .Export:
 			// a comment: the types it names are no reason to import their packages
-			c := Guest_Emit {api = api, cfg = g.cfg, pkg = g.pkg, uses = collections.map_make(string, bool, 0, context.temp_allocator)}
+			c := Guest_Emit {.api, cfg = g.cfg, pkg = g.pkg, uses = collections.map_make(string, bool, 0, context.temp_allocator)}
 			write_doc(&o, d.doc, "")
 			w(&o, "// Export expected from the guest: @(export) {} :: proc \"contextless\" (", d.name)
 
@@ -338,14 +337,14 @@ emit_guest_body :: proc(g: ^Guest_Emit, m: ^Module) -> string {
 
 	for d in collections.to_slice(&api.functions) { if d.module == m { has_fn = true } }
 
-	if !has_fn { return out_text(&o) }
+	if !has_fn do return out_text(&o)
 	wl(&o, "foreign import _m_{} {}", m.name, base.json_quote(m.name))
 	wl(&o, "")
 	wl(&o, "@(private = \"file\", default_calling_convention = \"contextless\")")
 	wl(&o, "foreign _m_{} {{", m.name)
 
 	for d in collections.to_slice(&api.functions) {
-		if d.module != m { continue }
+		if d.module != m do continue
 		decl := strings.builder_make(0, context.temp_allocator)
 		call := strings.builder_make(0, context.temp_allocator)
 		raw_params(g, d, &decl, &call)
@@ -363,7 +362,7 @@ emit_guest_body :: proc(g: ^Guest_Emit, m: ^Module) -> string {
 	wl(&o, "")
 
 	for d in collections.to_slice(&api.functions) {
-		if d.module != m { continue }
+		if d.module != m do continue
 		emit_guest_wrapper(g, &o, d)
 	}
 
@@ -397,9 +396,9 @@ emit_guest_wrapper :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl) {
 	prelude := strings.builder_make(0, context.temp_allocator)
 
 	for p in d.params {
-		if !p.optional { continue }
+		if !p.optional do continue
 		k := p.type.kind
-		if k != .String && k != .Usv_String && k != .Bytes { continue }
+		if k != .String && k != .Usv_String && k != .Bytes do continue
 		fmt.write(&prelude, "\t_{}_p: [^]u8\n\t_{}_n := max(u32)\n", p.name, p.name)
 		if k == .Bytes {
 			fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)

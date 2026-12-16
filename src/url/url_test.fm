@@ -10,11 +10,11 @@ href :: proc(input: string, base: string = "") -> string {
 	if base != "" {
 		ok: bool
 		b, ok = parse(base, nil, context.temp_allocator)
-		if !ok { return "<invalid base>" }
+		if !ok do return "<invalid base>"
 		bp = &b
 	}
 	u, ok := parse(input, bp, context.temp_allocator)
-	if !ok { return "<invalid>" }
+	if !ok do return "<invalid>"
 	return u.href
 }
 

@@ -15,7 +15,6 @@ time :: #import "std:temporal"
 #import "wb:style"
 #import "wb:testenv"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/site/styletest.html"
 @(private = "file") VIEW_WIDTH :: 800
@@ -50,7 +49,7 @@ body { font-family: Same, Cross, Notfont, serif }
 
 @(private = "file")
 face :: proc(p: ^page.Page, family: string) -> ^page.Web_Font {
-	for f in page.fonts_all(p) { if f.family == family { return f } }
+	for f in page.fonts_all(p) { if f.family == family do return f }
 
 	return nil
 }
@@ -72,7 +71,7 @@ style_web_fonts :: proc(t: ^testing.T) {
 	check(pr, face(p, "Unused") == nil, "a face no element uses is not fetched")
 	check(pr, face(p, "Same") != nil && face(p, "Cross") != nil, "the faces in use are queued")
 	wait_until(t, "the fonts", p, proc(p: ^page.Page) -> bool {
-			for f in page.fonts_all(p) { if f.state == .Queued || f.state == .Loading { return false } }
+			for f in page.fonts_all(p) { if f.state == .Queued || f.state == .Loading do return false }
 
 			return true
 		})

@@ -38,7 +38,7 @@ Odin: `compression.create`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Compression_create :: proc(c: ^Call, format: Api_CompressionFormat, decompress: bool) -> (u64, Api_Error)`
+Host: `api_host_compression_create :: proc(c: ^Call, format: Api_CompressionFormat, decompress: bool) -> (u64, Api_Error)`
 
 ### `Compression_push`
 
@@ -55,7 +55,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `Compression_push :: proc(c: ^Call, compressor: Api_Compressor, input: []u8) -> ([]u8, Api_Error)`
+Host: `api_host_compression_push :: proc(c: ^Call, compressor: Api_Compressor, input: []u8) -> ([]u8, Api_Error)`
 
 ### `Compression_finish`
 
@@ -71,7 +71,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `Compression_finish :: proc(c: ^Call, compressor: Api_Compressor) -> ([]u8, Api_Error)`
+Host: `api_host_compression_finish :: proc(c: ^Call, compressor: Api_Compressor) -> ([]u8, Api_Error)`
 
 ### `Compression_output`
 
@@ -83,5 +83,5 @@ The output of the last push or finish.
 
 Odin: `compression.output`.
 
-Host: `Compression_output :: proc(c: ^Call, compressor: Api_Compressor) -> []u8`
+Host: `api_host_compression_output :: proc(c: ^Call, compressor: Api_Compressor) -> []u8`
 

@@ -1,11 +1,9 @@
 #module adblock
 
 #import "base:intrinsics"
-#import "base:runtime"
 mem :: #import "std:memory"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 BLOOM_MAX_BITS :: 1 << 23
 
@@ -57,12 +55,12 @@ section_of :: proc(blob: []byte, s: Sec, $T: typeid) -> (r: []T, ok: bool) {
 // Reads a blob made by `builder_build`. The engine keeps using `blob` (it must stay valid until `engine_destroy`);
 // with `own` the engine frees it. `verify` checks the checksum (reads every byte once).
 engine_load :: proc(blob: []byte, own: bool = false, verify: bool = true, allocator: Allocator = context.allocator) -> (e: ^Engine, err: Load_Error) {
-	if len(blob) < size_of(Header) { return nil, .Too_Small }
-	if uintptr(raw_data(blob)) % 8 != 0 { return nil, .Bad_Section }
+	if len(blob) < size_of(Header) do return nil, .Too_Small
+	if uintptr(raw_data(blob)) % 8 != 0 do return nil, .Bad_Section
 	hdr := (^Header)(raw_data(blob))^
-	if hdr.magic != MAGIC { return nil, .Bad_Magic }
-	if hdr.version != VERSION { return nil, .Bad_Version }
-	if hdr.total != u64(len(blob)) { return nil, .Too_Small }
+	if hdr.magic != MAGIC do return nil, .Bad_Magic
+	if hdr.version != VERSION do return nil, .Bad_Version
+	if hdr.total != u64(len(blob)) do return nil, .Too_Small
 	if verify && checksum_bytes(blob[size_of(Header):]) != hdr.checksum { return nil, .Bad_Checksum }
 
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
@@ -105,7 +103,7 @@ make_bloom :: proc(tab: []Slot) -> (bits: []u64, shift: u32) {
 
 	for s in tab { if s.key != 0 { n += 1 } }
 
-	if n == 0 { return nil, 0 }
+	if n == 0 do return nil, 0
 	nb := 1 << 10
 
 	for nb < n * 12 && nb < BLOOM_MAX_BITS { nb <<= 1 }
@@ -118,7 +116,7 @@ make_bloom :: proc(tab: []Slot) -> (bits: []u64, shift: u32) {
 	shift = 32 - log
 
 	for s in tab {
-		if s.key == 0 { continue }
+		if s.key == 0 do continue
 		h := bloom_hash(s.key, shift)
 		bits[h >> 6] |= 1 << (h & 63)
 	}
@@ -133,7 +131,7 @@ build_bloom :: proc(ix: ^Index) {
 }
 
 engine_destroy :: proc(e: ^Engine) {
-	if e == nil { return }
+	if e == nil do return
 	_ctx_0 := context; _ctx_0.allocator = e.allocator; context = _ctx_0
 
 	for _me0 in e.regex.entries { if _me0.state != .Occupied do continue; r := _me0.value; if r != nil { regex_destroy(r); mem.free(r, context.allocator) } }
@@ -177,7 +175,7 @@ pattern_of :: #force_inline proc "contextless" (e: ^Engine, f: ^Filter) -> strin
 // A NUL-terminated string of the pool ("" for offset 0).
 @(private)
 cstr_at :: proc "contextless" (e: ^Engine, off: u32) -> string {
-	if off == 0 { return "" }
+	if off == 0 do return ""
 	end := int(off)
 
 	for end < len(e.pool) && e.pool[end] != 0 { end += 1 }
@@ -188,7 +186,7 @@ cstr_at :: proc "contextless" (e: ^Engine, off: u32) -> string {
 filter_arg :: proc(e: ^Engine, id: u32) -> string { return cstr_at(e, e.filters[id].arg_off) }
 
 filter_ref :: proc(e: ^Engine, id: u32) -> Filter_Ref {
-	if int(id) >= len(e.filters) { return {} }
+	if int(id) >= len(e.filters) do return {}
 	f := &e.filters[id]
 	return Filter_Ref {f.list, f.text_off}
 }
@@ -236,7 +234,7 @@ ctx_init :: proc(c: ^Ctx, req: ^Request, buf: []u8) {
 	c.party_skip = req.third_party ?META_FIRST_PARTY: META_THIRD_PARTY
 	n   := len(req.url)
 	buf := buf
-	if n > len(buf) { buf = (mem.make_slice(u8, int(n), context.temp_allocator) or_else nil) }
+	if n > len(buf) { buf = (mem.make_slice(u8, n, context.temp_allocator) or_else nil) }
 	lower_into(buf[:n], req.url)
 	c.url_l = string(buf[:n])
 	c.url_o = req.url
@@ -274,16 +272,16 @@ ctx_init :: proc(c: ^Ctx, req: ^Request, buf: []u8) {
 		c.dst_at[c.n_dst] = u16(start)
 		c.n_dst += 1
 		d       := strings.index_byte(host[start:], '.')
-		if d < 0 { break }
+		if d < 0 do break
 		start += d + 1
 	}
 }
 
 @(private)
 ctx_source :: proc(c: ^Ctx) {
-	if c.src_ready { return }
+	if c.src_ready do return
 	c.src_ready = true
-	c.n_src, c.n_src_names = host_hash_set(c.req.source_host, c.src_h[:])
+	c.n_src, c.n_src_names = host_hash_set(c.req.source_host, c.src_h)
 }
 
 @(private)
@@ -306,10 +304,10 @@ domain_list_ok :: proc(e: ^Engine, off: u32, hashes: []u32) -> bool {
 	n_exc := int(head >> 16)
 	inc   := e.domains[int(off) + 1:int(off) + 1 + n_inc]
 	exc   := e.domains[int(off) + 1 + n_inc:int(off) + 1 + n_inc + n_exc]
-	if n_exc > 0 { for h in hashes { if bsearch(exc, h) { return false } } }
-	if n_inc == 0 { return true }
+	if n_exc > 0 { for h in hashes { if bsearch(exc, h) do return false } }
+	if n_inc == 0 do return true
 
-	for h in hashes { if bsearch(inc, h) { return true } }
+	for h in hashes { if bsearch(inc, h) do return true }
 
 	return false
 }
@@ -331,25 +329,25 @@ check_filter :: proc(e: ^Engine, c: ^Ctx, fid: u32, skip_pattern: bool) -> bool 
 	f   := &e.filters[fid]
 	req := c.req
 	if !c.page_mode {
-		if req.type not_in f.types { return false }
-		if .Third_Party in f.flags && !req.third_party { return false }
-		if .First_Party in f.flags && req.third_party { return false }
+		if req.type not_in f.types do return false
+		if .Third_Party in f.flags && !req.third_party do return false
+		if .First_Party in f.flags && req.third_party do return false
 	}
-	if f.methods != {} && req.method not_in f.methods { return false }
+	if f.methods != {} && req.method not_in f.methods do return false
 	// the domain lists are cheaper than a pattern (and than a regular expression by far): first
 	if f.to_off != 0 && !domain_list_ok(e, f.to_off, c.dst_h[:c.n_dst]) { return false }
 	if f.src_off != 0 {
 		ctx_source(c)
-		if !domain_list_ok(e, f.src_off, c.src_h[:c.n_src]) { return false }
+		if !domain_list_ok(e, f.src_off, c.src_h[:c.n_src]) do return false
 	}
 	if !skip_pattern && .Empty_Pattern not_in f.flags {
 		pat := pattern_of(e, f)
 		if .Regex in f.flags {
 			re := get_regex(e, fid)
-			if re == nil || !regex_match(re, &e.scratch, c.url_o) { return false }
+			if re == nil || !regex_match(re, &e.scratch, c.url_o) do return false
 		} else {
 			url := .Needs_Original in f.flags ?c.url_o: c.url_l
-			if !pattern_match(pat, f.flags, url, c.hs, c.he) { return false }
+			if !pattern_match(pat, f.flags, url, c.hs, c.he) do return false
 		}
 	}
 	return true
@@ -364,7 +362,7 @@ engine_index_stats :: proc(e: ^Engine, class: Class) -> (s: Index_Stats) {
 		n := 0
 		i := start
 
-		for { n += 1; if ix.items[i].id & LAST_BIT != 0 { break }; i += 1 }
+		for { n += 1; if ix.items[i].id & LAST_BIT != 0 do break; i += 1 }
 
 		return n
 	}
@@ -377,7 +375,7 @@ engine_index_stats :: proc(e: ^Engine, class: Class) -> (s: Index_Stats) {
 	for sl in ix.gram { if sl.key != 0 { s.grams += 1 } }
 
 	for sl in ix.tok {
-		if sl.key == 0 { continue }
+		if sl.key == 0 do continue
 		s.tokens += 1
 		n        := list_len(ix, sl.val)
 
@@ -403,15 +401,15 @@ Scan_Opts :: struct {
 @(private)
 try_candidate :: proc(e: ^Engine, c: ^Ctx, it: Item, skip_pattern: bool, res: ^Scan_Result, o: ^Scan_Opts) -> bool {
 	// the cheap discards come from the item itself, without reading the filter record
-	if it.meta & c.type_bit == 0 || it.meta & c.party_skip != 0 { return false }
+	if it.meta & c.type_bit == 0 || it.meta & c.party_skip != 0 do return false
 	fid := it.id & ~LAST_BIT
 	f   := &e.filters[fid]
-	if o.important_only && .Important not_in f.flags { return false }
+	if o.important_only && .Important not_in f.flags do return false
 	if o.use_arg {
 		a := cstr_at(e, f.arg_off)
-		if a != "" && a != o.arg { return false }
+		if a != "" && a != o.arg do return false
 	}
-	if !check_filter(e, c, fid, skip_pattern) { return false }
+	if !check_filter(e, c, fid, skip_pattern) do return false
 	if o.collect != nil { collections.append(o.collect, fid); return false }
 	if res.any == NO_FILTER { res.any = fid }
 	if .Important in f.flags { res.important = fid; return true }
@@ -424,8 +422,8 @@ visit :: proc(e: ^Engine, ix: ^Index, c: ^Ctx, start: u32, res: ^Scan_Result, o:
 
 	for {
 		it := ix.items[i]
-		if try_candidate(e, c, it, false, res, o) { return true }
-		if it.id & LAST_BIT != 0 { break }
+		if try_candidate(e, c, it, false, res, o) do return true
+		if it.id & LAST_BIT != 0 do break
 		i += 1
 	}
 
@@ -445,8 +443,7 @@ scan :: proc(e: ^Engine, class: Class, c: ^Ctx, opts: Scan_Opts) -> Scan_Result 
 		host := c.host
 
 		for k in 0..<c.n_dst {
-			start, found := multi_find(ix.host, c.dst_h[k])
-			if !found { continue }
+			start  := multi_find(ix.host, c.dst_h[k]) or_continue
 			suffix := host[c.dst_at[k]:]
 			i      := start
 
@@ -454,7 +451,7 @@ scan :: proc(e: ^Engine, class: Class, c: ^Ctx, opts: Scan_Opts) -> Scan_Result 
 				it := ix.items[i]
 				// the pattern is the host: verified, a hash collision must not block
 				if pattern_of(e, &e.filters[it.id & ~LAST_BIT]) == suffix && try_candidate(e, c, it, true, &res, &o) { return res }
-				if it.id & LAST_BIT != 0 { break }
+				if it.id & LAST_BIT != 0 do break
 				i += 1
 			}
 		}
@@ -463,7 +460,7 @@ scan :: proc(e: ^Engine, class: Class, c: ^Ctx, opts: Scan_Opts) -> Scan_Result 
 		for t in 0..<c.n_tok {
 			key := c.tokens[t]
 			bh  := bloom_hash(key, ix.bloom_shift)
-			if ix.bloom[bh >> 6] & (1 << (bh & 63)) == 0 { continue }
+			if ix.bloom[bh >> 6] & (1 << (bh & 63)) == 0 do continue
 			if start, found := multi_find(ix.tok, key); found && visit(e, ix, c, start, &res, &o) { return res }
 		}
 	}
@@ -476,7 +473,7 @@ scan :: proc(e: ^Engine, class: Class, c: ^Ctx, opts: Scan_Opts) -> Scan_Result 
 		for i in 0..<n {
 			key := intrinsics.unaligned_load((^u32)(rawptr(uintptr(p) + uintptr(i))))
 			bh  := bloom_hash(key, ix.gram_shift)
-			if ix.gram_bloom[bh >> 6] & (1 << (bh & 63)) == 0 { continue }
+			if ix.gram_bloom[bh >> 6] & (1 << (bh & 63)) == 0 do continue
 			if start, found := multi_find(ix.gram, key); found && visit(e, ix, c, start, &res, &o) { return res }
 		}
 	}
@@ -487,7 +484,7 @@ scan :: proc(e: ^Engine, class: Class, c: ^Ctx, opts: Scan_Opts) -> Scan_Result 
 			if start, found := multi_find(ix.src, c.src_h[k]); found && visit(e, ix, c, start, &res, &o) { return res }
 		}
 	}
-	if ix.notoken != NO_LIST && visit(e, ix, c, ix.notoken, &res, &o) { return res }
+	if ix.notoken != NO_LIST && visit(e, ix, c, ix.notoken, &res, &o) do return res
 	return res
 }
 
@@ -502,7 +499,7 @@ class_empty :: #force_inline proc "contextless" (e: ^Engine, class: Class) -> bo
 // The decision for a request: is it blocked, and by what?
 match :: proc(e: ^Engine, req: ^Request) -> Verdict {
 	v := Verdict {filter = NO_FILTER, blocker = NO_FILTER, redirect = NO_FILTER}
-	if e == nil || len(req.url) < 8 || req.type == .Elemhide { return v }
+	if e == nil || len(req.url) < 8 || req.type == .Elemhide do return v
 	// only network schemes are ever filtered
 	switch req.url[0] {
 	case 'h', 'H', 'w', 'W', 'f', 'F': // http(s), ws(s), ftp
@@ -510,12 +507,12 @@ match :: proc(e: ^Engine, req: ^Request) -> Verdict {
 	}
 	buf: [MAX_URL]u8 = --- // (ctx_init writes what it reads: zeroing 8 KiB per match is waste)
 	c: Ctx
-	ctx_init(&c, req, buf[:])
-	if c.he <= c.hs { return v }
+	ctx_init(&c, req, buf)
+	if c.he <= c.hs do return v
 
 	r       := scan(e, .Block, &c, {})
 	blocker := r.important != NO_FILTER ?r.important: r.any
-	if blocker == NO_FILTER { return v }
+	if blocker == NO_FILTER do return v
 	v.blocker  = blocker
 	important := r.important != NO_FILTER
 	if !class_empty(e, .Allow) {
@@ -546,10 +543,10 @@ match :: proc(e: ^Engine, req: ^Request) -> Verdict {
 
 // Would a request be blocked, ignoring exceptions? (for tools that explain a page)
 match_blocking :: proc(e: ^Engine, req: ^Request) -> u32 {
-	if e == nil { return NO_FILTER }
+	if e == nil do return NO_FILTER
 	buf: [MAX_URL]u8 = --- // (ctx_init writes what it reads: zeroing 8 KiB per match is waste)
 	c: Ctx
-	ctx_init(&c, req, buf[:])
+	ctx_init(&c, req, buf)
 	r := scan(e, .Block, &c, {})
 	return r.important != NO_FILTER ?r.important: r.any
 }
@@ -560,12 +557,12 @@ Page_Flags :: bit_set[Page_Flag; u8]
 // What a page's own URL switches off for the whole page (`@@||site^$document`, `$elemhide`, `$generichide`, `$specifichide`).
 page_flags :: proc(e: ^Engine, page_url: string) -> (flags: Page_Flags, filter: u32) {
 	filter = NO_FILTER
-	if e == nil || class_empty(e, .Page) { return }
+	if e == nil || class_empty(e, .Page) do return
 	req := make_request(page_url, "", .Document)
 	buf: [MAX_URL]u8 = --- // (ctx_init writes what it reads: zeroing 8 KiB per match is waste)
 	c: Ctx
-	ctx_init(&c, &req, buf[:])
-	if c.he <= c.hs { return }
+	ctx_init(&c, &req, buf)
+	if c.he <= c.hs do return
 	// the filters' types are the switches, not request types: nothing is discarded by type or party
 	c.page_mode  = true
 	c.type_bit   = ~u32(0)

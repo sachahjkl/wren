@@ -6,7 +6,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 
 // What the steps of Linux run has no window: no desktop of its own.
-on_own_desktop :: proc(code: ^int) -> bool { return false }
+on_own_desktop :: proc(_: ^int) -> bool { return false }
 
 process_stacks_text :: proc(pid: int) -> string {
 	dir := fmt.temp("/proc/{}/task", pid)
@@ -16,9 +16,8 @@ process_stacks_text :: proc(pid: int) -> string {
 	fmt.write(&out, "process {}:\n", pid)
 
 	for e in entries {
-		if e.type != .Directory { continue }
-		status, why := os.read_entire_file(fmt.temp("{}/status", e.fullpath), context.temp_allocator)
-		if why != .None { continue } // A thread can exit during the snapshot.
+		if e.type != .Directory do continue
+		status := os.read_entire_file(fmt.temp("{}/status", e.fullpath), context.temp_allocator) or_continue // A thread can exit during the snapshot.
 		fmt.write(&out, "thread {}\n", e.name)
 		rest := string(status)
 
@@ -39,7 +38,7 @@ fetch_emoji_when_missing :: proc() {}
 
 fetch_d3d12_when_missing :: proc() -> bool { return true }
 
-copy_d3d12_test_dlls :: proc(dest: string) {}
+copy_d3d12_test_dlls :: proc(_: string) {}
 
 // Formula needs an image for #load. Skip tests that execute it while the image is empty.
 linux_prepare_stubs :: proc() -> (js_stub: bool) {

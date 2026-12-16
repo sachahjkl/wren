@@ -20,18 +20,18 @@ Test_Host :: struct {
 
 set_test_host :: proc(p: ^Page, h: ^Test_Host) { p.test_host = h }
 
-TestHost_testBegin :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.test_begin(h.user, name) } }
+api_host_test_host_test_begin :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.test_begin(h.user, name) } }
 
-TestHost_testEnd :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.test_end(h.user, name) } }
+api_host_test_host_test_end :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.test_end(h.user, name) } }
 
-TestHost_check :: proc(c: ^Call, passed: bool, what: string) { if h := c.page.test_host; h != nil { h.check(h.user, passed, what) } }
+api_host_test_host_check :: proc(c: ^Call, passed: bool, what: string) { if h := c.page.test_host; h != nil { h.check(h.user, passed, what) } }
 
-TestHost_measure :: proc(c: ^Call, name: string, value: f64) { if h := c.page.test_host; h != nil { h.measure(h.user, name, value) } }
+api_host_test_host_measure :: proc(c: ^Call, name: string, value: f64) { if h := c.page.test_host; h != nil { h.measure(h.user, name, value) } }
 
-TestHost_note :: proc(c: ^Call, text: string) { if h := c.page.test_host; h != nil { h.note(h.user, text) } }
+api_host_test_host_note :: proc(c: ^Call, text: string) { if h := c.page.test_host; h != nil { h.note(h.user, text) } }
 
-TestHost_signal :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.signal(h.user, name) } }
+api_host_test_host_signal :: proc(c: ^Call, name: string) { if h := c.page.test_host; h != nil { h.signal(h.user, name) } }
 
-TestHost_skip :: proc(c: ^Call, reason: Api_TestSkipReason, why: string) { if h := c.page.test_host; h != nil { h.skip(h.user, reason, why) } }
+api_host_test_host_skip :: proc(c: ^Call, reason: Api_TestSkipReason, why: string) { if h := c.page.test_host; h != nil { h.skip(h.user, reason, why) } }
 
-TestHost_done :: proc(c: ^Call) { if h := c.page.test_host; h != nil { h.done(h.user) } }
+api_host_test_host_done :: proc(c: ^Call) { if h := c.page.test_host; h != nil { h.done(h.user) } }

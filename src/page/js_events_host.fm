@@ -7,11 +7,11 @@
 #import "wb:dom"
 #import "wb:forms"
 
-EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit, engine_id: i64, time_stamp: f64) -> (bool, Api_Error) {
+api_host_event_target_dispatch_engine_event :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit, engine_id: i64, time_stamp: f64) -> (bool, Api_Error) {
 	p := c.page
 	ev := dom.Event {
-		type = type, bubbles = .Bubbles in init, cancelable = .Cancelable in init, composed = .Composed in init,
-		engine_id = engine_id, engine_realm = page_id(c.caller), engine_owner = c.owner, untrusted = true, time_stamp = time_stamp,
+		.type, bubbles = .Bubbles in init, cancelable = .Cancelable in init, composed = .Composed in init,
+		.engine_id, engine_realm = page_id(c.caller), engine_owner = c.owner, untrusted = true, .time_stamp,
 	}
 	if p.jsdom != nil {
 		p.jsdom.shadow.last_target = target
@@ -34,7 +34,7 @@ EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, ini
 		// a script's MouseEvent click: its target's activation behaviour around its dispatch (DOM "dispatch" steps 5.3
 		// and 11 to 13, as the browser's own clicks: forms.click)
 		Dispatch :: struct { p: ^Page, target: base.Handle, ev: dom.Event, final: base.Handle }
-		d := Dispatch {p = p, target = H(target), ev = ev, final = H(target)}
+		d := Dispatch {.p, target = H(target), .ev, final = H(target)}
 		ok := forms.click(page_forms(p), H(target), {}, forms.Click_Dispatch { user = &d, bubbles = ev.bubbles, fire = proc(user: rawptr) -> bool {
 					x := (^Dispatch)(user)
 					ok: bool
@@ -53,37 +53,37 @@ EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, ini
 // (0 for the listeners of another realm than the one that made it: to them it is an event of the browser's. A realm is
 // a page and an instance of it: an isolated world of content scripts is another instance on the same page, and the
 // identifier, an address in the maker's memory, written to in another's, broke the cells there)
-Event_engineId :: proc(c: ^Call, event: Api_Event) -> i64 {
+api_host_event_engine_id :: proc(c: ^Call, event: Api_Event) -> i64 {
 	if event.data.engine_realm != page_id(c.caller) || event.data.engine_owner != c.owner { return 0 }
 	return event.data.engine_id
 }
 
-Event_isLive :: proc(c: ^Call, event: u64) -> bool { return base.pool_get(&c.page.dp.events, H(event)) != nil }
+api_host_event_is_live :: proc(c: ^Call, event: u64) -> bool { return base.pool_get(&c.page.dp.events, H(event)) != nil }
 
-Event_bubbles :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.bubbles }
+api_host_event_bubbles :: proc(_: ^Call, event: Api_Event) -> bool { return event.data.bubbles }
 
-Event_composed :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.composed }
+api_host_event_composed :: proc(_: ^Call, event: Api_Event) -> bool { return event.data.composed }
 
-Event_cancelable :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.cancelable }
+api_host_event_cancelable :: proc(_: ^Call, event: Api_Event) -> bool { return event.data.cancelable }
 
-Event_eventPhase :: proc(c: ^Call, event: Api_Event) -> i32 { return i32(event.data.phase) }
+api_host_event_event_phase :: proc(_: ^Call, event: Api_Event) -> i32 { return i32(event.data.phase) }
 
-Event_isTrusted :: proc(c: ^Call, event: Api_Event) -> bool { return !event.data.untrusted }
+api_host_event_is_trusted :: proc(_: ^Call, event: Api_Event) -> bool { return !event.data.untrusted }
 
-Event_propagationStopped :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.stop }
+api_host_event_propagation_stopped :: proc(_: ^Call, event: Api_Event) -> bool { return event.data.stop }
 
-Event_timeStamp :: proc(c: ^Call, event: Api_Event) -> f64 {
+api_host_event_time_stamp :: proc(c: ^Call, event: Api_Event) -> f64 {
 	if event.data.time_stamp == 0 { event.data.time_stamp = page_now_ms(c.page) }
 	return event.data.time_stamp
 }
 
-EventTarget_create :: proc(c: ^Call) -> u64 { return object_create(c.page, &event_target_vt, nil, c.owner) }
+api_host_event_target_create :: proc(c: ^Call) -> u64 { return object_create(c.page, &event_target_vt, nil, c.owner) }
 
 @(private)
 event_target_vt := Object_VTable {name = "EventTarget"}
 
 // The wrapper interface of an event the browser made, from its type (UI Events, HTML, CSSOM...).
-Event_interface :: proc(c: ^Call, event: Api_Event) -> u32 {
+api_host_event_interface :: proc(c: ^Call, event: Api_Event) -> u32 {
 	// (the event type's class: one table read, dom/event_types.odin)
 	switch dom.event_info(event_atom_of(event.data)).class {
 	case .Event: return JS_IFACE_Event
@@ -100,7 +100,7 @@ Event_interface :: proc(c: ^Call, event: Api_Event) -> u32 {
 	case .Hash_Change: return JS_IFACE_HashChangeEvent
 	case .Pop_State: return JS_IFACE_PopStateEvent
 	case .Storage: return JS_IFACE_StorageEvent
-	case .Close: if is_object(u64(event.data.target)) { return JS_IFACE_CloseEvent }
+	case .Close: if is_object(u64(event.data.target)) do return JS_IFACE_CloseEvent
 	case .Change: if mql_get(c.page, u64(event.data.target)) != nil { return JS_IFACE_MediaQueryListEvent }
 	case .Submit: return JS_IFACE_SubmitEvent
 	case .Form_Data: return JS_IFACE_FormDataEvent
@@ -112,7 +112,7 @@ Event_interface :: proc(c: ^Call, event: Api_Event) -> u32 {
 	case .Playback:
 		if object_data(c.page, u64(event.data.target), &web_animation_vt) != nil { return JS_IFACE_AnimationPlaybackEvent }
 	case .Progress:
-		if is_object(u64(event.data.target)) { return JS_IFACE_ProgressEvent }
+		if is_object(u64(event.data.target)) do return JS_IFACE_ProgressEvent
 	case .Error:
 		t := u64(event.data.target)
 		// a worker's uncaught error at its Worker object is an ErrorEvent too (worker.odin: message, filename)

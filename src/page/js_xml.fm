@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // XMLSerializer (DOM Parsing §3.2, "XML serialization", the well-formed flag off) for JavaScript: native/js/odin/
 // dom_core.odin (wjr_XMLSerializer_*), api/js_xml.widl. A node and its subtree as XML: each element's namespace declared
@@ -14,7 +13,7 @@
 // Without recursion (deep trees); its length is bounded by page.max_fetch_bytes (the memory a page's data may take).
 
 @(private = "file")
-VOID_ELEMENTS :: [18]string {"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
+VOID_ELEMENTS :: ["area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"]
 
 // The XML serialization of `root` (a node of the page's document or of one of its inert documents).
 xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, ok: bool) {
@@ -30,7 +29,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 	marks    := collections.array_make(int, 32, context.temp_allocator)
 	stack    := collections.array_make(Item, 64, context.temp_allocator)
 	declared :: proc(prefixes: [][2]string, prefix: string) -> string {
-		for i := len(prefixes) - 1; i >= 0; i -= 1 { if prefixes[i][0] == prefix { return prefixes[i][1] } }
+		for i := len(prefixes) - 1; i >= 0; i -= 1 { if prefixes[i][0] == prefix do return prefixes[i][1] }
 
 		return dom.NS_XML if prefix == "xml" else ""
 	}
@@ -43,10 +42,10 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 	if start != base.NIL_HANDLE { collections.array_append(&stack, Item { h = start }) }
 
 	for stack.count > 0 {
-		if strings.builder_len(&b) > limit { return "", false }
+		if strings.builder_len(&b) > limit do return "", false
 		it := (collections.array_pop(&stack) or_else {})
 		n  := dom.get(d, it.h)
-		if n == nil { continue }
+		if n == nil do continue
 		if it.close {
 			strings.builder_write_string(&b, "</")
 			strings.builder_write_string(&b, jd_qualified_name(d, it.h, false))
@@ -203,7 +202,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 	return strings.to_string(&b), true
 }
 
-XMLSerializer_serialize :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
+api_host_xml_serializer_serialize :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
 	s, ok := xml_serialize(c.page, H(node.handle), c.page.settings.max_fetch_bytes)
 	if !ok { return "", fail(c, .Range, "the serialization is longer than page.max_fetch_bytes") }
 	return s, .None

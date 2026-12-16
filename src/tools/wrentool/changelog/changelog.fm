@@ -29,7 +29,6 @@ fmt :: #import "std:format"
 #import "std:text/strconv"
 #import "std:strings"
 time :: #import "std:temporal"
-datetime :: #import "std:temporal"
 #import "std:text/unicode"
 #import "wb:tools/tooling"
 tkc :: #import "trame:changelog"
@@ -61,7 +60,7 @@ SLUG_DEFAULT :: "change"
 UNTYPED_CLIP :: 90 // characters of an untyped entry said by -Migrate
 SEMVER_PARTS :: 3
 
-TYPE_NAMES := [6]string {"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"} // the order of the subsections of a version (Keep a Changelog's)
+TYPE_NAMES := ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"] // the order of the subsections of a version (Keep a Changelog's)
 
 // The accents of the Latin letters a subject may carry, as the ASCII letter they fold to.
 Fold :: struct { from: string, to: u8 }
@@ -124,10 +123,10 @@ run :: proc(args: []string) -> int {
 execute :: proc(args: []string, out: ^strings.Builder) -> int {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	flags, ok := tooling.parse_flags(args, FLAG_SPEC)
-	if !ok { return 1 }
+	if !ok do return 1
 	root := tooling.flag(flags, "-Root")
 	if root == "" { root = tooling.repo_root() }
-	t := Tool {root = root, repo = tooling.flag(flags, "-Repo", REPO_URL), out = out}
+	t := Tool {.root, repo = tooling.flag(flags, "-Repo", REPO_URL), .out}
 	has :: tooling.flag_has
 	opt :: tooling.flag
 	switch {
@@ -144,7 +143,7 @@ execute :: proc(args: []string, out: ^strings.Builder) -> int {
 // The body of a version's section of CHANGELOG.md (what -Section prints). Said on standard error when there is none.
 section :: proc(root, version: string, allocator: Allocator = context.allocator) -> (body: string, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
-	t := Tool {root = root}
+	t := Tool {.root}
 	text, found := section_text(&t, version)
 	if !found { _ = os.write_standard_error(fmt.to_string("error: {}\n", t.errors.data[0])); return "", false }
 	return (strings.clone(text, allocator) or_else ""), true
@@ -153,7 +152,7 @@ section :: proc(root, version: string, allocator: Allocator = context.allocator)
 // What the next version brings, fragments and entries of Unreleased (what -Assemble without -Version prints). Said on standard error when a fragment is not well formed.
 fragments_body :: proc(root: string, allocator: Allocator = context.allocator) -> (body: string, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
-	t := Tool {root = root}
+	t := Tool {.root}
 	text, good := preview_text(&t, "")
 	if !good { for e in collections.to_slice(&t.errors) { _ = os.write_standard_error(fmt.to_string("error: {}\n", e)) }; return "", false }
 	return (strings.clone(text, allocator) or_else ""), true
@@ -163,7 +162,7 @@ fragments_body :: proc(root: string, allocator: Allocator = context.allocator) -
 check_release :: proc(root, version: string, repo := REPO_URL) -> bool {
 	out := strings.builder_make(0, context.temp_allocator)
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
-	t    := Tool {root = root, repo = repo, out = &out}
+	t    := Tool {.root, .repo, out = &out}
 	code := command_check(&t, version)
 	_     = os.write_standard_output(strings.to_string(&out))
 	return code == 0
@@ -182,7 +181,7 @@ join_path :: proc(parts: ..string) -> string { return (strings.join(parts, "/", 
 
 read_text :: proc(path: string) -> (text: string, ok: bool) {
 	data, err := os.read_entire_file(path, context.allocator)
-	if err != .None { return "", false }
+	if err != .None do return "", false
 	return strings.trim_prefix(string(data), UTF8_BOM), true
 }
 
@@ -197,17 +196,17 @@ split_lines :: proc(s: string) -> []string {
 is_digit :: proc(c: u8) -> bool { return c >= '0' && c <= '9' }
 
 all_digits :: proc(s: string) -> bool {
-	for i in 0..<len(s) { if !is_digit(s[i]) { return false } }
+	for i in 0..<len(s) { if !is_digit(s[i]) do return false }
 
 	return len(s) > 0
 }
 
-type_list :: proc(separator: string) -> string { return (strings.join(TYPE_NAMES[:], separator, context.allocator) or_else "") }
+type_list :: proc(separator: string) -> string { return (strings.join(TYPE_NAMES, separator, context.allocator) or_else "") }
 
 canonical_type :: proc(name: string) -> string {
 	n := strings.trim_space(name)
 
-	for known in TYPE_NAMES { if strings.equal_fold(known, n) { return known } }
+	for known in TYPE_NAMES { if strings.equal_fold(known, n) do return known }
 
 	return ""
 }
@@ -247,12 +246,12 @@ date_of :: proc(t: time.Instant) -> string {
 is_iso_date :: proc(s: string) -> bool {
 	if len(s) != ISO_DATE_LENGTH || s[ISO_YEAR_LENGTH] != '-' || s[ISO_MONTH_AT + 2] != '-' { return false }
 	year, month, day := s[:ISO_YEAR_LENGTH], s[ISO_MONTH_AT:ISO_MONTH_AT + 2], s[ISO_DAY_AT:]
-	if !all_digits(year) || !all_digits(month) || !all_digits(day) { return false }
+	if !all_digits(year) || !all_digits(month) || !all_digits(day) do return false
 	y, _ := strconv.parse_int(year)
 	m, _ := strconv.parse_int(month)
 	d, _ := strconv.parse_int(day)
-	if m < 1 || m > 12 || d < 1 { return false }
-	days_in_month := [12]int {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	if m < 1 || m > 12 || d < 1 do return false
+	days_in_month := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 	leap    := (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
 	max_day := days_in_month[m - 1]
 	if m == 2 && leap { max_day = 29 }
@@ -268,11 +267,11 @@ semver_prefix :: proc(s: string) -> (v: Semver, rest: string, ok: bool) {
 
 		for n < len(rest) && is_digit(rest[n]) { n += 1 }
 
-		if n == 0 { return {}, "", false }
+		if n == 0 do return {}, "", false
 		v[i], _ = strconv.parse_int(rest[:n])
 		rest    = rest[n:]
 		if i < SEMVER_PARTS - 1 {
-			if !strings.has_prefix(rest, ".") { return {}, "", false }
+			if !strings.has_prefix(rest, ".") do return {}, "", false
 			rest = rest[1:]
 		}
 	}
@@ -283,8 +282,8 @@ semver_prefix :: proc(s: string) -> (v: Semver, rest: string, ok: bool) {
 // `x.y.z`, with the optional `-pre` or `+build` of semantic versions.
 parse_version :: proc(s: string) -> (v: Semver, ok: bool) {
 	number, rest := semver_prefix(s) or_return
-	if rest == "" { return number, true }
-	if rest[0] != '-' && rest[0] != '+' || len(rest) == 1 { return {}, false }
+	if rest == "" do return number, true
+	if rest[0] != '-' && rest[0] != '+' || len(rest) == 1 do return {}, false
 
 	for i in 1..<len(rest) {
 		c := rest[i]
@@ -296,10 +295,10 @@ parse_version :: proc(s: string) -> (v: Semver, ok: bool) {
 
 // The version a released version's heading names (`## [0.4.0] ...`).
 heading_version :: proc(line: string) -> (version: string, ok: bool) {
-	if !strings.has_prefix(line, "## [") { return "", false }
+	if !strings.has_prefix(line, "## [") do return "", false
 	rest := line[len("## ["):]
 	end  := strings.index_any(rest, " \t]")
-	if end < 0 || rest[end] != ']' { return "", false }
+	if end < 0 || rest[end] != ']' do return "", false
 	_, _, good := semver_prefix(rest[:end])
 	return rest[:end], good
 }
@@ -307,32 +306,32 @@ heading_version :: proc(line: string) -> (version: string, ok: bool) {
 // A released version's heading in the form the format asks: `## [x.y.z] - yyyy-MM-dd`, then optionally ` [YANKED]`.
 Heading :: struct { version, date: string, number: Semver }
 strict_heading :: proc(line: string) -> (h: Heading, ok: bool) {
-	if !strings.has_prefix(line, "## [") { return {}, false }
+	if !strings.has_prefix(line, "## [") do return {}, false
 	rest  := line[len("## ["):]
 	close := strings.index_byte(rest, ']')
-	if close < 0 { return {}, false }
+	if close < 0 do return {}, false
 	h.version = rest[:close]
 	h.number  = parse_version(h.version) or_return
 	rest      = rest[close + 1:]
-	if !strings.has_prefix(rest, " - ") { return {}, false }
+	if !strings.has_prefix(rest, " - ") do return {}, false
 	rest   = rest[len(" - "):]
 	h.date = rest
 	if space := strings.index_byte(rest, ' '); space >= 0 {
-		if rest[space:] != YANKED { return {}, false }
+		if rest[space:] != YANKED do return {}, false
 		h.date = rest[:space]
 	}
 	return h, h.date != ""
 }
 
 older :: proc(a, b: Semver) -> bool {
-	for i in 0..<SEMVER_PARTS { if a[i] != b[i] { return a[i] < b[i] } }
+	for i in 0..<SEMVER_PARTS { if a[i] != b[i] do return a[i] < b[i] }
 
 	return false
 }
 
 // `[name]: ...`, the link reference closing the file.
 is_link_reference :: proc(line: string) -> bool {
-	if !strings.has_prefix(line, "[") { return false }
+	if !strings.has_prefix(line, "[") do return false
 	close := strings.index_byte(line, ']')
 	return close >= 2 && close + 2 < len(line) && line[close + 1] == ':' && unicode.is_space(rune(line[close + 2]))
 }
@@ -345,7 +344,7 @@ find_version :: proc(text: string) -> (start, end: int, ok: bool) {
 
 	for {
 		at := strings.index_string(text[from:], SOURCE_VERSION_NAME)
-		if at < 0 { return 0, 0, false }
+		if at < 0 do return 0, 0, false
 		i   := from + at + len(SOURCE_VERSION_NAME)
 		from = i
 		skip_spaces :: proc(s: string, i: int) -> int {
@@ -356,11 +355,11 @@ find_version :: proc(text: string) -> (start, end: int, ok: bool) {
 			return i
 		}
 		i = skip_spaces(text, i)
-		if !strings.has_prefix(text[i:], "::") { continue }
+		if !strings.has_prefix(text[i:], "::") do continue
 		i = skip_spaces(text, i + 2)
-		if i >= len(text) || text[i] != '"' { continue }
+		if i >= len(text) || text[i] != '"' do continue
 		close := strings.index_byte(text[i + 1:], '"')
-		if close <= 0 { continue }
+		if close <= 0 do continue
 		return i + 1, i + 1 + close, true
 	}
 }
@@ -376,7 +375,7 @@ write_source_version :: proc(t: ^Tool, version: string) {
 	path       := join_path(t.root, SOURCE_VERSION_FILE)
 	text, read := read_text(path)
 	start, end, found := find_version(text)
-	if !read || !found || text[start:end] == version { return }
+	if !read || !found || text[start:end] == version do return
 	changed := (strings.concatenate([]string {text[:start], version, text[end:]}, context.allocator) or_else "")
 	if os.write_entire_file(path, transmute([]u8)(changed)) == .None {
 		fmt.write(t.out, "  {}: {} {}\n", SOURCE_VERSION_FILE, SOURCE_VERSION_NAME, version)
@@ -388,7 +387,7 @@ write_source_version :: proc(t: ^Tool, version: string) {
 valid_fragment_name :: proc(name: string) -> bool {
 	stem       := strings.trim_suffix(name, ".md")
 	subject_at := NAME_DATE_DIGITS + 1 + NAME_TIME_DIGITS + 1
-	if stem == name || len(stem) <= subject_at { return false }
+	if stem == name || len(stem) <= subject_at do return false
 	if !all_digits(stem[:NAME_DATE_DIGITS]) || stem[NAME_DATE_DIGITS] != '-' { return false }
 	if !all_digits(stem[NAME_DATE_DIGITS + 1:subject_at - 1]) || stem[subject_at - 1] != '-' { return false }
 	subject := stem[subject_at:]
@@ -396,7 +395,7 @@ valid_fragment_name :: proc(name: string) -> bool {
 
 	for i in 0..<len(subject) {
 		c := subject[i]
-		if !(is_digit(c) || c >= 'a' && c <= 'z' || c == '-') { return false }
+		if !(is_digit(c) || c >= 'a' && c <= 'z' || c == '-') do return false
 	}
 
 	return true
@@ -407,14 +406,14 @@ parse_type_line :: proc(line: string) -> (word: string, ok: bool) {
 	s := strings.trim_space(line)
 	if len(s) < len("type") || !strings.equal_fold(s[:len("type")], "type") { return "", false }
 	s = strings.trim_left_space(s[len("type"):])
-	if !strings.has_prefix(s, ":") { return "", false }
+	if !strings.has_prefix(s, ":") do return "", false
 	words := (strings.fields(s[1:], context.allocator) or_else nil)
-	if len(words) > 1 { return "", false }
+	if len(words) > 1 do return "", false
 	return len(words) == 1 ?words[0]: "", true
 }
 
 read_fragment :: proc(path, name: string) -> Fragment {
-	f := Fragment {name = name, path = path}
+	f := Fragment {.name, .path}
 	problem :: proc(f: ^Fragment, text: string) { collections.append(&f.problems, text) }
 	if !valid_fragment_name(name) { problem(&f, fmt.to_string("its name is not {} (subject: a-z, 0-9 and -)", FRAGMENT_PATTERN)) }
 	text, _ := read_text(path)
@@ -474,14 +473,14 @@ read_fragments :: proc(t: ^Tool) -> []Fragment {
 
 read_changelog :: proc(t: ^Tool) -> (c: Changelog, ok: bool) {
 	text, read := read_text(join_path(t.root, CHANGELOG_FILE))
-	if !read { return {}, false }
+	if !read do return {}, false
 	c.nl    = strings.contains(text, "\r\n") ?"\r\n": "\n"
 	c.lines = split_lines(text)
 	c.unreleased, c.unreleased_end, c.first_release, c.link_start = -1, -1, -1, len(c.lines)
 
 	for i := len(c.lines) - 1; i >= 0; i -= 1 {
-		if strings.trim_space(c.lines[i]) == "" { continue }
-		if !is_link_reference(c.lines[i]) { break }
+		if strings.trim_space(c.lines[i]) == "" do continue
+		if !is_link_reference(c.lines[i]) do break
 		c.link_start = i
 	}
 
@@ -491,7 +490,7 @@ read_changelog :: proc(t: ^Tool) -> (c: Changelog, ok: bool) {
 
 	for l, i in c.lines { if strings.trim_right_space(l) == UNRELEASED { c.unreleased = i; break } }
 
-	if c.unreleased < 0 { return c, true }
+	if c.unreleased < 0 do return c, true
 	c.unreleased_end = c.link_start
 
 	for i in c.unreleased + 1..<c.link_start { if strings.has_prefix(c.lines[i], "## ") { c.unreleased_end = i; break } }
@@ -507,7 +506,7 @@ read_changelog :: proc(t: ^Tool) -> (c: Changelog, ok: bool) {
 			continue
 		}
 		if strings.has_prefix(l, "- ") {
-			e := Entry {line = i + 1, type = type}
+			e := Entry {line = i + 1, .type}
 			collections.append(&e.lines, l[2:])
 			collections.append(&c.entries, e)
 			current = c.entries.count - 1
@@ -532,7 +531,7 @@ versions_of :: proc(lines: []string) -> []string {
 // The link references of these versions: each one compares with the version below it, the oldest has only its tag.
 link_lines :: proc(versions: []string, repo := REPO_URL) -> collections.Array(string) {
 	links := collections.array_make(string, 0, context.allocator)
-	if len(versions) == 0 { return links }
+	if len(versions) == 0 do return links
 	collections.append(&links, fmt.to_string("[Unreleased]: {}/compare/v{}...HEAD", repo, versions[0]))
 
 	for v, i in versions {
@@ -567,7 +566,7 @@ check_format :: proc(t: ^Tool, c: ^Changelog) {
 		if strings.has_prefix(l, "## ") {
 			in_version, in_entry, sub, last_order = false, false, "", -1
 			collections.clear(&subs)
-			if l == UNRELEASED { continue }
+			if l == UNRELEASED do continue
 			h, ok := strict_heading(l)
 			if !ok { fail(t, "{} line {}: '{}' is not '{}'", CHANGELOG_FILE, n, l, HEADING_FORM); continue }
 			in_version = true
@@ -586,11 +585,11 @@ check_format :: proc(t: ^Tool, c: ^Changelog) {
 			previous, has_previous = h.number, true
 			continue
 		}
-		if !in_version { continue }
+		if !in_version do continue
 		if strings.has_prefix(l, "### ") {
 			in_entry = false
 			sub      = l[len("### "):]
-			order   := slice.linear_search(TYPE_NAMES[:], sub) or_else -1 // exact: "### fixed" is no section
+			order   := slice.linear_search(TYPE_NAMES, sub) or_else -1 // exact: "### fixed" is no section
 			if order < 0 { fail(t, "{} line {}: unknown section '{}' ({})", CHANGELOG_FILE, n, l, type_list(", ")); continue }
 			if (collections.get(&subs, sub) or_else {}) {
 				fail(t, "{} line {}: section '{}' twice in one version", CHANGELOG_FILE, n, sub)
@@ -639,7 +638,7 @@ render_body :: proc(items: []Item) -> collections.Array(string) {
 		first_of_type := true
 
 		for item in items {
-			if item.type != type { continue }
+			if item.type != type do continue
 			if first_of_type {
 				if out.count > 0 { collections.append(&out, "") }
 				collections.append(&out, (strings.concatenate([]string {"### ", type}, context.allocator) or_else ""))
@@ -656,7 +655,7 @@ render_body :: proc(items: []Item) -> collections.Array(string) {
 // ---------------------------------------------------------------------------------------------------------------- -New
 
 fold_letter :: proc(r: rune) -> u8 {
-	for f in FOLDS { if strings.contains_rune(f.from, r) { return f.to } }
+	for f in FOLDS { if strings.contains_rune(f.from, r) do return f.to }
 
 	return 0
 }
@@ -705,7 +704,7 @@ new_fragment_file :: proc(t: ^Tool, type: string, lines: []string, at: time.Inst
 command_new :: proc(t: ^Tool, type_name, subject, text: string) -> int {
 	type := canonical_type(type_name)
 	if type == "" { return die(t, "-Type is one of {} (got '{}')", type_list(", "), type_name) }
-	if strings.trim_space(text) == "" { return die(t, "-Text is the entry") }
+	if strings.trim_space(text) == "" do return die(t, "-Text is the entry")
 	nl := "\n"
 	if changelog, ok := read_text(join_path(t.root, CHANGELOG_FILE)); ok && strings.contains(changelog, "\r\n") { nl = "\r\n" }
 	entry := strings.trim_prefix(strings.trim_space(text), "- ")
@@ -747,9 +746,9 @@ emit :: proc(t: ^Tool, text, out_path: string) {
 }
 
 command_section :: proc(t: ^Tool, version, out_path: string) -> int {
-	if version == "" { return die(t, "-Section needs -Version") }
+	if version == "" do return die(t, "-Section needs -Version")
 	body, ok := section_text(t, version)
-	if !ok { return die(t, "{}", t.errors.data[0]) }
+	if !ok do return die(t, "{}", t.errors.data[0])
 	emit(t, body, out_path)
 	return 0
 }
@@ -766,7 +765,7 @@ command_migrate :: proc(t: ^Tool, default_type, types: string, has_default: bool
 	by_line := collections.map_make(int, string, 0, context.allocator)
 
 	for pair in (strings.split(types, ",", context.allocator) or_else nil) {
-		if strings.trim_space(pair) == "" { continue }
+		if strings.trim_space(pair) == "" do continue
 		key, _, value := strings.partition(pair, "=")
 		type := canonical_type(value)
 		line, numeric := strconv.parse_int(strings.trim_space(key))
@@ -836,7 +835,7 @@ command_check :: proc(t: ^Tool, release: string) -> int {
 	for f in frags {
 		for p in collections.to_slice(&f.problems) { fail(t, "{}/{}: {}", FRAGMENT_DIR, f.name, p) }
 
-		if len(f.lines) == 0 { continue }
+		if len(f.lines) == 0 do continue
 		key := entry_key(f.lines[0])
 		if collections.has(&released, key) { fail(t, "{}/{}: already in a released section of {} (assembled but not deleted)", FRAGMENT_DIR, f.name, CHANGELOG_FILE) }
 		if first, twice := collections.get(&seen, key); twice {
@@ -869,7 +868,7 @@ command_check :: proc(t: ^Tool, release: string) -> int {
 
 	for e in collections.to_slice(&t.errors) { fmt.write(t.out, "error: {}\n", e) }
 
-	if t.errors.count > 0 { return 1 }
+	if t.errors.count > 0 do return 1
 	fmt.write(t.out, "changelog: {} fragments, well formed; {} in form{}\n", len(frags), CHANGELOG_FILE, release != "" ?fmt.to_string("; ready to publish {}", release): "")
 	return 0
 }
@@ -907,9 +906,9 @@ preview_text :: proc(t: ^Tool, default_type: string) -> (text: string, ok: bool)
 	c, read := read_changelog(t)
 	if !read { fail(t, "cannot read {}", CHANGELOG_FILE); return "", false }
 	items := collect_items(t, &c, read_fragments(t), default_type, false)
-	if t.errors.count > 0 { return "", false }
+	if t.errors.count > 0 do return "", false
 	body := render_body(collections.to_slice(&items))
-	if body.count == 0 { return "", true }
+	if body.count == 0 do return "", true
 	return (strings.concatenate([]string {(strings.join(collections.to_slice(&body), "\n", context.allocator) or_else ""), "\n"}, context.allocator) or_else ""), true
 }
 

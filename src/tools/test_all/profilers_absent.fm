@@ -1,6 +1,5 @@
 #module test_all
 
-#import "std:bytes"
 endian :: #import "std:bytes"
 fmt :: #import "std:format"
 #import "std:os"
@@ -13,7 +12,7 @@ fmt :: #import "std:format"
 // writing functions (the TraceLogging provider of the profile build) and holds none of the Tracy client (its TRACY_PORT).
 
 PROFILED_PROGRAM :: "build/wren.exe"
-ETW_IMPORTS :: [4]string {"EventRegister", "EventSetInformation", "EventWriteTransfer", "EventWrite"}
+ETW_IMPORTS :: ["EventRegister", "EventSetInformation", "EventWriteTransfer", "EventWrite"]
 TRACY_MARK :: "TRACY_PORT"
 
 // PE32+: where the headers say the import table is
@@ -34,7 +33,7 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 	u32_at :: proc(b: []u8, at: int) -> u32 { v, _ := endian.get_u32(b[at:], .Little); return v }
 
 	u64_at :: proc(b: []u8, at: int) -> u64 { v, _ := endian.get_u64(b[at:], .Little); return v }
-	if len(image) < PE_OFFSET_AT + 4 { return nil }
+	if len(image) < PE_OFFSET_AT + 4 do return nil
 	pe := int(u32_at(image, PE_OFFSET_AT))
 	if pe + COFF_BYTES > len(image) || string(image[pe:pe + 4]) != "PE\x00\x00" { return nil }
 	optional := pe + COFF_BYTES
@@ -45,7 +44,7 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 		for i in 0..<count {
 			s := sections + i * SECTION_BYTES
 			va, size, raw := u32_at(image, s + 12), u32_at(image, s + 16), u32_at(image, s + 20)
-			if rva >= va && rva < va + size { return int(rva - va + raw) }
+			if rva >= va && rva < va + size do return int(rva - va + raw)
 		}
 
 		return -1
@@ -59,12 +58,12 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 
 		for th := at(image, sections, count, lookup); th >= 0 && th + 8 <= len(image); th += 8 {
 			entry := u64_at(image, th)
-			if entry == 0 { break }
-			if entry & ORDINAL_FLAG != 0 { continue }
+			if entry == 0 do break
+			if entry & ORDINAL_FLAG != 0 do continue
 			n := at(image, sections, count, u32(entry)) + HINT_BYTES
-			if n < HINT_BYTES { continue }
+			if n < HINT_BYTES do continue
 			end := strings.index_byte(transmute(string)(image[n:]), 0)
-			if end < 0 { break }
+			if end < 0 do break
 			collections.append(&names, string(image[n:n + end]))
 		}
 	}

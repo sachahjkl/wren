@@ -39,7 +39,7 @@ Odin: `fetch.promise`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error)`
+Host: `api_host_fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error)`
 
 ### `Fetch_startWithSignal`
 
@@ -53,7 +53,7 @@ Odin: `fetch.startWithSignal`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fetch_startWithSignal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error)`
+Host: `api_host_fetch_start_with_signal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error)`
 
 ### `Fetch_sync`
 
@@ -69,7 +69,7 @@ Odin: `fetch.sync`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Fetch_sync :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions, timeout_ms: u32) -> (u64, Api_Error)`
+Host: `api_host_fetch_sync :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions, timeout_ms: u32) -> (u64, Api_Error)`
 
 ### `Response_text`
 
@@ -80,7 +80,7 @@ Promise<string> Response_text(Response response)
 response.text(): settles with the text (decoded as UTF-8) in the promise's text, its length as value.
 A callback fetch can be read once it is done (Invalid_State before).
 
-Host: `Response_text :: proc(c: ^Call, response: Api_Fetch) -> u64`
+Host: `api_host_response_text :: proc(c: ^Call, response: Api_Fetch) -> u64`
 
 ### `Response_arrayBuffer`
 
@@ -90,7 +90,7 @@ Promise<Buffer> Response_arrayBuffer(Response response)
 
 response.arrayBuffer(): settles with a buffer.
 
-Host: `Response_arrayBuffer :: proc(c: ^Call, response: Api_Fetch) -> u64`
+Host: `api_host_response_array_buffer :: proc(c: ^Call, response: Api_Fetch) -> u64`
 
 ### `Response_bytes`
 
@@ -100,7 +100,7 @@ Promise<Buffer> Response_bytes(Response response)
 
 response.bytes(): the same as arrayBuffer on this platform.
 
-Host: `Response_bytes :: proc(c: ^Call, response: Api_Fetch) -> u64`
+Host: `api_host_response_bytes :: proc(c: ^Call, response: Api_Fetch) -> u64`
 
 ### `Response_bodyUsed`
 
@@ -110,7 +110,7 @@ bool Response_bodyUsed(Response response)
 
 response.bodyUsed
 
-Host: `Response_bodyUsed :: proc(c: ^Call, response: Api_Fetch) -> bool`
+Host: `api_host_response_body_used :: proc(c: ^Call, response: Api_Fetch) -> bool`
 
 ### `Response_body`
 
@@ -122,7 +122,7 @@ response.body: the body as a stream. Type when the body was used already.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error)`
+Host: `api_host_response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error)`
 
 ### `Stream_read`
 
@@ -132,7 +132,7 @@ Promise<Buffer> Stream_read(ReadableStream stream)
 
 reader.read(): settles with a buffer, or with 0 at the end.
 
-Host: `Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64`
+Host: `api_host_stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64`
 
 ### `Stream_cancel`
 
@@ -142,7 +142,7 @@ void Stream_cancel(ReadableStream stream)
 
 reader.cancel(): the download stops, waiting reads settle with "done".
 
-Host: `Stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream)`
+Host: `api_host_stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream)`
 
 ### `Fetch_startFormData`
 
@@ -155,5 +155,5 @@ and options as Fetch_start.
 
 Odin: `fetch.startFormData`.
 
-Host: `Fetch_startFormData :: proc(c: ^Call, url: string, data: Api_FormData, callback: u32, user: i32, method: string, headers: string, enctype: Api_FormEnctype, options: Api_FetchOptions) -> u64`
+Host: `api_host_fetch_start_form_data :: proc(c: ^Call, url: string, data: Api_FormData, callback: u32, user: i32, method: string, headers: string, enctype: Api_FormEnctype, options: Api_FetchOptions) -> u64`
 

@@ -3,7 +3,6 @@
 #import "base:intrinsics"
 mem :: #import "std:memory"
 #import "std:collections"
-#import "std:os"
 
 // heap_profile_field: the index from which the counters are the entries of cell_sizes, then those of the census of what died (-define:JSRT_GC_CENSUS=true).
 PROF_CELL_SIZES_INDEX :: 1000
@@ -228,16 +227,16 @@ arena_blocks :: proc(a: ^mem.Growing_Arena) -> int {
 heap_profile_field :: proc(rt: ^Runtime, index: int) -> i64 {
 	if index >= PROF_DEAD_INDEX {
 		k := index - PROF_DEAD_INDEX
-		if k >= len(Prof_Row) * PROF_FIELDS { return -1 }
+		if k >= len(Prof_Row) * PROF_FIELDS do return -1
 		return prof_cell_field(rt.gc_dead.rows[Prof_Row(k / PROF_FIELDS)], k % PROF_FIELDS)
 	}
 	if index >= PROF_CELL_SIZES_INDEX {
 		cs := cell_sizes()
 		k  := index - PROF_CELL_SIZES_INDEX
-		if k >= size_of(Cell_Sizes) / size_of(int) { return -1 }
+		if k >= size_of(Cell_Sizes) / size_of(int) do return -1
 		return i64((cast(^[size_of(Cell_Sizes) / size_of(int)]int) & cs)[k])
 	}
-	if index < 0 || index >= len(Prof_Row) * PROF_FIELDS { return -1 }
+	if index < 0 || index >= len(Prof_Row) * PROF_FIELDS do return -1
 	p := heap_profile(rt)
 	return prof_cell_field(p.rows[Prof_Row(index / PROF_FIELDS)], index % PROF_FIELDS)
 }

@@ -7,7 +7,6 @@
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
-#import "std:sync"
 win :: #import "std:sys/windows"
 #import "std:testing"
 thread :: #import "std:threads"
@@ -33,9 +32,8 @@ load_start :: proc(load: ^Load) {
 	for _ in 0..<os.processor_count() {
 		th := thread.create(proc(th: ^thread.Thread) {
 				l := (^Load)(th.data)
-				n := 0
 
-				for !l.stop.load(.Acquire) { n += 1 }
+				for !l.stop.load(.Acquire) {}
 			})
 		th.data = load
 		thread.start(th)
@@ -54,7 +52,7 @@ load_stop :: proc(load: ^Load) {
 
 @(private = "file")
 playing :: proc(t: ^testing.T, url, profile: string) -> ^e2e.Wren_Process {
-	p := e2e.launch(t, {hidden = true, profile = profile})
+	p := e2e.launch(t, {hidden = true, .profile})
 	api.navigate(p.s, url)
 	stop := p.s.on_failure
 	p.s.on_failure = nil

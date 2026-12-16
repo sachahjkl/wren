@@ -23,7 +23,7 @@ near :: proc(a, b: f64, eps: f64 = 0.002) -> bool { return math.absolute(a - b) 
 
 @(private = "file")
 timing :: proc(duration: f64, fill: Fill_Mode = Fill_Mode.None, iterations: f64 = 1.0, direction: Anim_Direction = Anim_Direction.Normal, delay: f64 = 0.0) -> Effect_Timing {
-	return Effect_Timing {duration = duration, iterations = iterations, fill = fill, direction = direction, delay = delay, easing = {kind = .Linear}}
+	return Effect_Timing {.duration, .iterations, .fill, .direction, .delay, easing = {kind = .Linear}}
 }
 
 @(test)
@@ -64,7 +64,7 @@ effect_timing_model :: proc(t: ^testing.T) {
 scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc: Source_Place) -> ([]byte, memory.Allocator_Error) {
 	if mode == .Free && old_memory != nil { (^u64)(old_memory)^ = SCRIBBLE }
 	inner := (^Allocator)(data)
-	if inner.procedure == nil { return nil, .Invalid_Argument }
+	if inner.procedure == nil do return nil, .Invalid_Argument
 	cb := transmute(memory.Allocator_Proc) inner.procedure
 	return cb(inner.data, mode, size, alignment, old_memory, old_size, loc)
 }

@@ -36,7 +36,7 @@ http_cache_start :: proc(app: ^App) {
 }
 
 http_cache_apply :: proc(app: ^App) {
-	if app.profile.cache == nil { return }
+	if app.profile.cache == nil do return
 	s := httpcache.settings_from_prefs(&app.prefs)
 	defer httpcache.settings_destroy(&s)
 	httpcache.apply_settings(app.profile.cache, s)
@@ -48,7 +48,7 @@ http_cache_stop :: proc(app: ^App) {
 }
 
 http_cache_clear :: proc(app: ^App) {
-	if app.profile.cache == nil { return }
+	if app.profile.cache == nil do return
 	httpcache.clear_all(app.profile.cache)
 	if t := current_tab(app); t != nil { set_status(t, "the HTTP cache was cleared") }
 	request_frames(app, 2)
@@ -106,7 +106,7 @@ cache_prof_leave :: proc(t: ^Tab) {
 
 // The status bar's tip: where this page's requests came from.
 cache_requests_tip :: proc(t: ^Tab) -> string {
-	if t == nil || t.page == nil { return "Requests of this tab" }
+	if t == nil || t.page == nil do return "Requests of this tab"
 	c := t.page.env.counts
 	return fmt.temp("Requests of this tab (the Network tab's list), {} of them in flight. Subresources of this page: {} from the network ({}), {} from the cache, {} revalidated (304)", t.net.pending, c.network, timefmt.size(c.network_bytes), c.cache, c.revalidated)
 }
@@ -197,7 +197,7 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 	for e := httpcache.first(c); e != nil; e = e.next {
 		if needle != "" && !strings.contains((strings.to_lower(e.key, context.temp_allocator) or_else ""), needle) { continue }
 		matching += 1
-		if shown >= CACHE_PAGE_MAX_ROWS { continue }
+		if shown >= CACHE_PAGE_MAX_ROWS do continue
 		shown += 1
 		// the key: "1/<top-level site> <frame site> <credentials><n?> <url>"
 		part := ""

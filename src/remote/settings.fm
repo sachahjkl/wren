@@ -57,7 +57,7 @@ PREFS := [15]config.Def {
 		description = "CDP / WebDriver BiDi clients served at once. Another one is turned away."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

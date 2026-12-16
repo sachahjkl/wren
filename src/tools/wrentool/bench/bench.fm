@@ -15,7 +15,6 @@ time :: #import "std:temporal"
 #import "wb:tools/tooling"
 #import "std:collections"
 #import "std:memory"
-#import "std:reflect"
 
 OUT_DIR :: "build/bench"
 WASM_CACHE :: "build/wasm_cache"
@@ -24,7 +23,7 @@ START_WAIT_MS :: 120_000
 WREN_EXE :: "build/wren" + tooling.EXE_SUFFIX
 WREN_PROF_EXE :: "build/wren_prof" + tooling.EXE_SUFFIX
 EXIT_USAGE :: 2
-DEFAULT_SIZE :: [2]int {1280, 800}
+DEFAULT_SIZE :: [1280, 800]
 // What the Wren of a bench does not touch: the environment of src/e2e, here for another process.
 QUIET_ENV := []string {"WREN_DESKTOP_INTEGRATION=off", "WREN_AUDIO_OUTPUT=null", "WREN_SINGLE_INSTANCE=off"}
 // How long a page may take to settle before the measure goes on anyway (an animated page is never quiet).
@@ -68,11 +67,11 @@ run :: proc(args: []string) -> int {
 	}
 
 	for &b in BENCHES {
-		if b.name != args[0] { continue }
+		if b.name != args[0] do continue
 		o: Options
 		ok: bool
 		o.flags, ok = tooling.parse_flags(args[1:], FLAGS)
-		if !ok { return EXIT_USAGE }
+		if !ok do return EXIT_USAGE
 		o.exe    = tooling.flag(o.flags, "-Exe")
 		o.tag    = tooling.flag(o.flags, "-Tag")
 		o.only   = tooling.flag_list(o.flags, "-Only")
@@ -146,7 +145,7 @@ start :: proc(w: ^Wren, o: Start) -> bool {
 		return false
 	}
 	size := o.size.x > 0 ?o.size: DEFAULT_SIZE
-	if _, e := api.set_window(&w.session, { size = size }); e != .None { _ = os.write_standard_error(fmt.to_string("the window: {}\n", api.last_failure().message)) }
+	if _, e := api.set_window(&w.session, { .size }); e != .None { _ = os.write_standard_error(fmt.to_string("the window: {}\n", api.last_failure().message)) }
 	return true
 }
 
@@ -167,11 +166,11 @@ result_number :: proc(s: ^api.Session, name: string) -> f64 { return json_number
 // A number of a JSON object's text. 0 when it is not there.
 json_number :: proc(text, name: string) -> f64 {
 	v, err := json.parse(text, allocator = context.temp_allocator)
-	if err.kind != .None { return 0 }
+	if err.kind != .None do return 0
 	o, is_object := v.(json.Object)
-	if !is_object { return 0 }
+	if !is_object do return 0
 	#partial switch n in (json.object_get(&o, name) or_else nil) {
-	case json.Float: return f64(n)
+	case json.Float: return n
 	case json.Integer: return f64(n)
 	}
 	return 0
@@ -179,9 +178,9 @@ json_number :: proc(text, name: string) -> f64 {
 
 result_text :: proc(s: ^api.Session, name: string) -> string {
 	v, err := json.parse(s.result, allocator = context.temp_allocator)
-	if err.kind != .None { return "" }
+	if err.kind != .None do return ""
 	o, is_object := v.(json.Object)
-	if !is_object { return "" }
+	if !is_object do return ""
 	text, _ := (json.object_get(&o, name) or_else nil).(json.String)
 	return text
 }
@@ -200,7 +199,7 @@ file_url :: proc(path: string) -> string {
 
 @(private)
 tooling_abs :: proc(path: string) -> string {
-	if strings.contains(path, ":") || strings.has_prefix(path, "/") { return path }
+	if strings.contains(path, ":") || strings.has_prefix(path, "/") do return path
 	cwd, _ := os.working_directory(context.temp_allocator)
 	return fmt.temp("{}/{}", cwd, path)
 }
@@ -215,7 +214,7 @@ Report :: struct {
 }
 
 report_begin :: proc(name: string, columns: ..string) -> Report {
-	return {name = name, columns = (slice.clone(columns, context.allocator) or_else nil)}
+	return {.name, columns = (slice.clone(columns, context.allocator) or_else nil)}
 }
 
 report_row_strings :: proc(r: ^Report, values: []string) {
@@ -284,7 +283,7 @@ median :: proc(values: []f64) -> f64 {
 
 // The value at that percentile of the values (0 for none).
 percentile :: proc(values: []f64, p: f64) -> f64 {
-	if len(values) == 0 { return 0 }
+	if len(values) == 0 do return 0
 	sorted := (slice.clone(values, context.temp_allocator) or_else nil)
 	slice.sort(sorted)
 	at := int(f64(len(sorted)) * p / 100 + 0.999999) - 1

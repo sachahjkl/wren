@@ -1,10 +1,8 @@
 #module canvas2d
 
 #import "std:math"
-#import "std:slice"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Pixels waiting for the GPU (putImageData and the like) are flushed once past this.
 GPU_PENDING_PIXELS_MAX_BYTES :: 64 << 20
@@ -28,9 +26,9 @@ matrix_is_similarity :: proc "contextless" (m: Matrix) -> bool {
 // submit is dropped (clip masks made since must stay: the context's state names them).
 @(private)
 gpu_discard_pending :: proc(g: ^Gpu) {
-	for c in collections.to_slice(&g.cmds) { if c.kind == .Clip_Make || c.kind == .Clip_Free { return } }
+	for c in collections.to_slice(&g.cmds) { if c.kind == .Clip_Make || c.kind == .Clip_Free do return }
 
-	if g.cmds.count == 0 { return }
+	if g.cmds.count == 0 do return
 	g.stats.discarded += g.insts.count
 	gpu_drop_pending(g)
 }
@@ -47,11 +45,11 @@ gpu_rect :: proc(c: ^Context, x, y, w, h: f64, paint: ^Paint) {
 	} else {
 		cs    := [4][2]f64 {matrix_apply(m, {x, y}), matrix_apply(m, {x + w, y}), matrix_apply(m, {x + w, y + h}), matrix_apply(m, {x, y + h})}
 		polys := [1][][2]f64 {cs[:]}
-		gm, ok = geom_polys(g, polys[:], .Nonzero)
+		gm, ok = geom_polys(g, polys, .Nonzero)
 	}
-	if !ok { return }
+	if !ok do return
 	idx, src, pok := gpu_paint_of(c, paint)
-	if !pok { return }
+	if !pok do return
 	gpu_maybe_replace(c, &gm, paint)
 	gpu_draw(c, geoms_of(&gm), idx, src)
 	gpu_after(c)
@@ -66,7 +64,7 @@ gpu_maybe_replace :: proc(c: ^Context, gm: ^Gpu_Geom, paint: ^Paint) {
 	if !(st.op == .Source_Over || st.op == .Copy) || shadow_active(c) || filter_active(c) { return }
 	if st.clip != nil && (st.clip.gmask != nil || st.clip.x0 > 0 || st.clip.y0 > 0 || st.clip.x1 < g.w || st.clip.y1 < g.h) { return }
 	if gm.box[0] > 0 || gm.box[1] > 0 || gm.box[2] < f64(g.w) || gm.box[3] < f64(g.h) { return }
-	if abs(gm.inv[1]) > 1e-9 || abs(gm.inv[2]) > 1e-9 { return }
+	if abs(gm.inv[1]) > 1e-9 || abs(gm.inv[2]) > 1e-9 do return
 	gpu_discard_pending(g)
 }
 
@@ -80,7 +78,7 @@ gpu_clear_rect :: proc(c: ^Context, x, y, w, h: f64) {
 	g := c.gpu
 	gpu_begin(g)
 	gm, ok := geom_rect(c.state.ctm, x, y, w, h)
-	if !ok { return }
+	if !ok do return
 	d := gpu_state(c)
 	// the whole canvas, nothing clipping it: a clear
 	if d.clip_id == 0 && d.bx0 == 0 && d.by0 == 0 && d.bx1 == g.w && d.by1 == g.h && gm.box[0] <= 0 && gm.box[1] <= 0 && gm.box[2] >= f64(g.w) && gm.box[3] >= f64(g.h) && abs(gm.inv[1]) < 1e-9 && abs(gm.inv[2]) < 1e-9 {
@@ -90,7 +88,7 @@ gpu_clear_rect :: proc(c: ^Context, x, y, w, h: f64) {
 		return
 	}
 	b := [4]f64 {max(gm.box[0] - 1, f64(d.bx0)), max(gm.box[1] - 1, f64(d.by0)), min(gm.box[2] + 1, f64(d.bx1)), min(gm.box[3] + 1, f64(d.by1))}
-	if b[0] >= b[2] || b[1] >= b[3] { return }
+	if b[0] >= b[2] || b[1] >= b[3] do return
 	p    := gpu_paint_add(g, Gpu_Paint {kind = GP_SOLID, color = {0, 0, 0, 1}})
 	box  := [4]f32 {f32(math.floor(b[0])), f32(math.floor(b[1])), f32(math.ceiling(b[2])), f32(math.ceiling(b[3]))}
 	inst := gpu_make_inst(g, &gm, p, u8(Composite_Op.Destination_Out), 1, false, d.clip_id != 0, box)
@@ -108,9 +106,9 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 		if len(pts) >= 2 { collections.append(&polys, pts) }
 	}
 
-	if polys.count == 0 { return }
+	if polys.count == 0 do return
 	idx, src, pok := gpu_paint_of(c, paint)
-	if !pok { return }
+	if !pok do return
 	gm: Gpu_Geom
 	ok: bool
 	if polys.count == 1 && len(polys.data[0]) == 4 {
@@ -119,7 +117,7 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 		}
 	}
 	if !ok { gm, ok = geom_polys(g, collections.to_slice(&polys), rule) }
-	if !ok { return }
+	if !ok do return
 	gpu_maybe_replace(c, &gm, paint)
 	gpu_draw(c, geoms_of(&gm), idx, src)
 	gpu_after(c)
@@ -128,10 +126,10 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 // Four points that are an axis-aligned rectangle (in either winding).
 @(private)
 device_rect_of :: proc(p: [][2]f64) -> (x0, y0, x1, y1: f64, ok: bool) {
-	if len(p) != 4 { return }
+	if len(p) != 4 do return
 	horizontal_first := p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x
 	vertical_first   := p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y
-	if !horizontal_first && !vertical_first { return }
+	if !horizontal_first && !vertical_first do return
 	x0, x1 = min(p[0].x, p[2].x), max(p[0].x, p[2].x)
 	y0, y1 = min(p[0].y, p[2].y), max(p[0].y, p[2].y)
 	return x0, y0, x1, y1, x1 > x0 && y1 > y0
@@ -143,13 +141,13 @@ device_rect_of :: proc(p: [][2]f64) -> (x0, y0, x1, y1: f64, ok: bool) {
 ellipse_of_path :: proc(p: ^Path, m: Matrix) -> (em: Matrix, ok: bool) {
 	// verbs: a move, four cubics, maybe a close, maybe a move (what arc() and ellipse() of a full turn leave)
 	n := p.verbs.count
-	if n < 5 || n > 7 || p.verbs.data[0] != .Move { return }
+	if n < 5 || n > 7 || p.verbs.data[0] != .Move do return
 
-	for i in 1..=4 { if p.verbs.data[i] != .Cubic { return } }
+	for i in 1..=4 { if p.verbs.data[i] != .Cubic do return }
 
-	for i in 5..<n { if p.verbs.data[i] != .Close && p.verbs.data[i] != .Move { return } }
+	for i in 5..<n { if p.verbs.data[i] != .Close && p.verbs.data[i] != .Move do return }
 
-	if p.pts.count < 13 { return }
+	if p.pts.count < 13 do return
 	P :: proc(p: ^Path, m: Matrix, i: int) -> [2]f64 { return matrix_apply(m, p.pts.data[i]) }
 	e: [5][2]f64
 	e[0] = P(p, m, 0)
@@ -159,16 +157,16 @@ ellipse_of_path :: proc(p: ^Path, m: Matrix) -> (em: Matrix, ok: bool) {
 	cen  := (e[0] + e[2]) * 0.5
 	a, b := e[0] - cen, e[1] - cen
 	size := max(abs(a.x) + abs(a.y), abs(b.x) + abs(b.y))
-	if size < 1e-9 { return }
+	if size < 1e-9 do return
 	tol := 1e-5 * size
 	near :: proc(u, v: [2]f64, tol: f64) -> bool { return abs(u.x - v.x) <= tol && abs(u.y - v.y) <= tol }
-	if !near(e[4], e[0], tol) || !near(e[3], cen - b, tol) { return }
+	if !near(e[4], e[0], tol) || !near(e[3], cen - b, tol) do return
 	K :: 0.5522847498307936
 
 	for k in 0..<4 {
 		vk, vn := e[k] - cen, e[k + 1] - cen
 		c1, c2 := P(p, m, 1 + 3 * k), P(p, m, 2 + 3 * k)
-		if !near(c1, e[k] + K * vn, tol) || !near(c2, e[k + 1] + K * vk, tol) { return }
+		if !near(c1, e[k] + K * vn, tol) || !near(c2, e[k + 1] + K * vk, tol) do return
 	}
 
 	em = Matrix {a.x, a.y, b.x, b.y, cen.x, cen.y}
@@ -176,14 +174,14 @@ ellipse_of_path :: proc(p: ^Path, m: Matrix) -> (em: Matrix, ok: bool) {
 }
 
 // Fills the current path (or a Path2D): a circle goes to the ellipse shader; the rest is flattened.
-gpu_fill_path :: proc(c: ^Context, p: ^Path, m: Matrix, rule: Fill_Rule, paint: ^Paint) -> bool {
+gpu_fill_path :: proc(c: ^Context, p: ^Path, m: Matrix, _: Fill_Rule, paint: ^Paint) -> bool {
 	if em, ok := ellipse_of_path(p, m); ok {
 		g := c.gpu
 		gpu_begin(g)
 		gm, gok := geom_ellipse(em)
-		if !gok { return true }
+		if !gok do return true
 		idx, src, pok := gpu_paint_of(c, paint)
-		if !pok { return true }
+		if !pok do return true
 		gpu_draw(c, geoms_of(&gm), idx, src)
 		gpu_after(c)
 		return true
@@ -203,9 +201,9 @@ gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 		start = e
 	}
 
-	if list.count == 0 { return }
+	if list.count == 0 do return
 	idx, src, pok := gpu_paint_of(c, paint)
-	if !pok { return }
+	if !pok do return
 	gm: Gpu_Geom
 	ok: bool
 	// one rectangle (a straight line with butt caps): the rect shader, in a frame turned along the line
@@ -213,7 +211,7 @@ gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 		gm, ok = rotated_rect_geom(list.data[0])
 	}
 	if !ok { gm, ok = geom_polys(g, collections.to_slice(&list), .Nonzero) }
-	if !ok { return }
+	if !ok do return
 	gpu_draw(c, geoms_of(&gm), idx, src)
 	gpu_after(c)
 }
@@ -222,9 +220,9 @@ gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 rotated_rect_geom :: proc(p: [][2]f64) -> (gm: Gpu_Geom, ok: bool) {
 	u, v   := p[1] - p[0], p[3] - p[0]
 	lu, lv := math.sqrt(u.x * u.x + u.y * u.y), math.sqrt(v.x * v.x + v.y * v.y)
-	if lu < 1e-9 || lv < 1e-9 { return }
+	if lu < 1e-9 || lv < 1e-9 do return
 	tol := 1e-6 * max(lu, lv)
-	if abs(u.x * v.x + u.y * v.y) > tol * max(lu, lv) { return }
+	if abs(u.x * v.x + u.y * v.y) > tol * max(lu, lv) do return
 	if abs((p[2].x - p[0].x) - (u.x + v.x)) > tol || abs((p[2].y - p[0].y) - (u.y + v.y)) > tol { return }
 	if abs(u.y) < tol * 1e-3 || abs(u.x) < tol * 1e-3 {
 		// axis aligned
@@ -246,9 +244,9 @@ rotated_rect_geom :: proc(p: [][2]f64) -> (gm: Gpu_Geom, ok: bool) {
 // Clips
 
 gpu_mask_release :: proc(m: ^Gpu_Mask) {
-	if m == nil { return }
+	if m == nil do return
 	m.refs -= 1
-	if m.refs > 0 { return }
+	if m.refs > 0 do return
 	if m.gpu != nil && m.epoch == m.gpu.clip_epoch {
 		collections.append(&m.gpu.cmds, Gpu_Cmd {kind = .Clip_Free, id = m.id})
 	}
@@ -305,7 +303,7 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 			id := g.next_clip
 			g.next_clip += 1
 			cl.gmask     = (memory.new(Gpu_Mask, context.allocator) or_else nil)
-			cl.gmask^    = Gpu_Mask {refs = 1, id = id, epoch = g.clip_epoch, gpu = g}
+			cl.gmask^    = Gpu_Mask {refs = 1, .id, epoch = g.clip_epoch, gpu = g}
 			box         := [4]f32 {f32(nx0), f32(ny0), f32(nx1), f32(ny1)}
 			// (the paint of a mask instance is never read, but its index must exist)
 			inst        := gpu_make_inst(g, &gm, gpu_paint_add(g, Gpu_Paint {kind = GP_SOLID}), 0, 1, false, old_mask != nil, box)
@@ -313,7 +311,7 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 			first       := g.insts.count
 			collections.append(&g.insts, inst)
 			g.stats.insts += 1
-			collections.append(&g.cmds, Gpu_Cmd {kind = .Clip_Make, id = id, clip = old_mask != nil ?old_mask.id: 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, first = first, count = 1})
+			collections.append(&g.cmds, Gpu_Cmd {kind = .Clip_Make, .id, clip = old_mask != nil ?old_mask.id: 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, .first, count = 1})
 		} else {
 			cl.x0, cl.y0, cl.x1, cl.y1 = 0, 0, 0, 0
 		}
@@ -333,11 +331,11 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 	m       := c.state.ctm
 	to_dev  := matrix_mul(m, matrix_mul(matrix_translate(dx, dy), matrix_mul(matrix_scale(dw / sw, dh / sh), matrix_translate(-sx, -sy))))
 	inv, ok := matrix_invert(to_dev)
-	if !ok { return }
+	if !ok do return
 	self := src.kind == .Canvas && src.canvas == g
 	si: i32
-	size := [2]int {src.w, src.h}
-	lin  := false
+	size: [2]int
+	lin := false
 	if self {
 		// the canvas as it is now: a copy of the part drawn from (the draw cannot read what it writes)
 		gpu_flush_readers(g)
@@ -348,7 +346,7 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 		size = {g.w, g.h}
 	} else {
 		var_si, var_lin, var_size, sok := gpu_source_index(g, src)
-		if !sok { return }
+		if !sok do return
 		si, lin, size = var_si, var_lin, var_size
 	}
 	gp       := Gpu_Paint {kind = GP_IMAGE, flags = u32(CLAMP) | u32(CLAMP) << 2 | gpu_filter_of(c) << GP_FILTER_SHIFT | (lin ?GPF_LINEAR_SRC: 0)}
@@ -367,9 +365,9 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 	} else {
 		cs     := [4][2]f64 {matrix_apply(m, {dx, dy}), matrix_apply(m, {dx + dw, dy}), matrix_apply(m, {dx + dw, dy + dh}), matrix_apply(m, {dx, dy + dh})}
 		polys  := [1][][2]f64 {cs[:]}
-		gm, gok = geom_polys(g, polys[:], .Nonzero)
+		gm, gok = geom_polys(g, polys, .Nonzero)
 	}
-	if !gok { return }
+	if !gok do return
 	gpu_draw(c, geoms_of(&gm), pi, si)
 	gpu_after(c)
 }
@@ -381,7 +379,7 @@ CLAMP :: Wrap.Clamp
 gpu_put_pixels :: proc(c: ^Context, pix: []u8, x, y, w, h: int) {
 	g := c.gpu
 	gpu_begin(g)
-	if w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > g.w || y + h > g.h { return }
+	if w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > g.w || y + h > g.h do return
 	// a block that is the whole canvas replaces everything: earlier work is moot
 	if x == 0 && y == 0 && w == g.w && h == g.h { gpu_discard_pending(g) }
 	off := g.pixels.count
@@ -433,7 +431,7 @@ gpu_get_image_data :: proc(c: ^Context, x, y, w, h: int, out: []u8) {
 			g.read_cache_version, g.last_read = g.version, {x, y, w, h}
 		}
 	}
-	view := Bitmap {w = w, h = h, pix = buf}
+	view := Bitmap {.w, .h, pix = buf}
 	bitmap_read_straight(&view, 0, 0, w, h, out)
 }
 
@@ -441,16 +439,16 @@ gpu_get_image_data :: proc(c: ^Context, x, y, w, h: int, out: []u8) {
 // CPU (encoding, a software canvas drawing this one, patterns, createImageBitmap). nil: it could not be had.
 gpu_bitmap :: proc(c: ^Context) -> ^Bitmap {
 	g := c.gpu
-	if g == nil { return c.bmp }
+	if g == nil do return c.bmp
 	if g.mirror_ok && g.mirror == g.version && len(c.bmp.pix) == g.w * g.h * 4 { return c.bmp }
 	gpu_flush(g)
 	if len(c.bmp.pix) != g.w * g.h * 4 {
 		pix, err := memory.make_slice(u8, g.w * g.h * 4, context.allocator)
-		if err != .None { return nil }
+		if err != .None do return nil
 		c.bmp.pix       = pix
 		c.bmp.allocator = context.allocator
 	}
-	if !g.host.read(g.host.user, g, 0, 0, g.w, g.h, c.bmp.pix) { return nil }
+	if !g.host.read(g.host.user, g, 0, 0, g.w, g.h, c.bmp.pix) do return nil
 	g.mirror, g.mirror_ok = g.version, true
 	return c.bmp
 }
@@ -458,7 +456,7 @@ gpu_bitmap :: proc(c: ^Context) -> ^Bitmap {
 // The canvas goes back to the software rasterizer, keeping what it shows (and its clips, whose masks are read back).
 gpu_to_software :: proc(c: ^Context) {
 	g := c.gpu
-	if g == nil { return }
+	if g == nil do return
 	have := gpu_bitmap(c) != nil
 	if !have {
 		pix, err := memory.make_slice(u8, g.w * g.h * 4, context.allocator)
@@ -467,7 +465,7 @@ gpu_to_software :: proc(c: ^Context) {
 	}
 	// clips: masks that live on the GPU become pixels
 	convert :: proc(c: ^Context, cl: ^Clip) {
-		if cl == nil || cl.gmask == nil { return }
+		if cl == nil || cl.gmask == nil do return
 		g := c.gpu
 		if cl.gmask.epoch == g.clip_epoch && cl.x1 > cl.x0 && cl.y1 > cl.y0 && g.host.read_mask != nil {
 			full := (memory.make_slice(u8, g.w * g.h, context.temp_allocator) or_else nil)
@@ -484,9 +482,9 @@ gpu_to_software :: proc(c: ^Context) {
 	}
 	seen := collections.array_make(^Clip, 0, context.temp_allocator)
 	visit :: proc(c: ^Context, cl: ^Clip, seen: ^collections.Array(^Clip)) {
-		if cl == nil { return }
+		if cl == nil do return
 
-		for s in collections.to_slice(seen) { if s == cl { return } }
+		for s in collections.to_slice(seen) { if s == cl do return }
 
 		collections.append(seen, cl)
 		convert(c, cl)
@@ -572,29 +570,28 @@ gpu_fill_text :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, paint: ^Paint)
 	gpu_begin(g)
 	e := &c.text
 	idx, src, pok := gpu_paint_of(c, paint)
-	if !pok { return }
+	if !pok do return
 	geoms  := collections.array_make(Gpu_Geom, lo.glyphs.count, context.temp_allocator)
 	big, _ := matrix_scales(c.state.ctm)
 
 	for gl in collections.to_slice(&lo.glyphs) {
 		o := e.outline(e.user, gl.face, gl.gid)
-		if o == nil || path_is_empty(o) { continue }
-		gm       := matrix_mul(c.state.ctm, matrix_mul(matrix_translate(ox + f64(gl.x) * k, oy + f64(gl.y)), matrix_scale(f64(lo.size) * k, -f64(lo.size))))
-		inv, iok := matrix_invert(gm)
-		if !iok { continue }
+		if o == nil || path_is_empty(o) do continue
+		gm   := matrix_mul(c.state.ctm, matrix_mul(matrix_translate(ox + f64(gl.x) * k, oy + f64(gl.y)), matrix_scale(f64(lo.size) * k, -f64(lo.size))))
+		inv  := matrix_invert(gm) or_continue
 		px   := f64(lo.size) * k * big
 		blob := glyph_blob(c, gl.face, gl.gid, o, px)
-		if blob == nil || len(blob.heap) == 0 { continue }
+		if blob == nil || len(blob.heap) == 0 do continue
 		bb := blob.bounds
 		cs := [4][2]f64 {matrix_apply(gm, {f64(bb[0]), f64(bb[1])}), matrix_apply(gm, {f64(bb[2]), f64(bb[1])}), matrix_apply(gm, {f64(bb[2]), f64(bb[3])}), matrix_apply(gm, {f64(bb[0]), f64(bb[3])})}
 		geom := Gpu_Geom {
 			kind = GG_SHAPE, geom = bb, inv = {f32(inv.a), f32(inv.b), f32(inv.c), f32(inv.d)}, inv_t = {f32(inv.e), f32(inv.f)},
-			scale = 1, box = box_of_points(cs[:]), blob = blob,
+			scale = 1, box = box_of_points(cs), .blob,
 		}
 		collections.append(&geoms, geom)
 	}
 
-	if geoms.count == 0 { return }
+	if geoms.count == 0 do return
 	gpu_draw(c, collections.to_slice(&geoms), idx, src)
 	gpu_after(c)
 }

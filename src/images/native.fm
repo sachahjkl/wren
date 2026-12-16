@@ -7,7 +7,6 @@
 // every raster made from it) and rasterised at whatever size is asked. The library converts colours to sRGB itself
 // (qcms) and is also used for the ICC profiles of the formats WIC decodes.
 
-#import "base:runtime"
 #import "std:sync"
 #import "std:collections"
 #import "std:memory"
@@ -134,7 +133,7 @@ wm_limits :: proc(o: Decode_Options) -> Wm_Limits {
 
 @(private)
 error_of :: proc(code: i32) -> Error {
-	if code < 0 || code > i32(max(Error)) { return .Internal }
+	if code < 0 || code > i32(max(Error)) do return .Internal
 	return Error(code)
 }
 
@@ -161,7 +160,7 @@ Native_Frames :: struct {
 }
 
 @(private)
-native_frame :: proc "c" (user: rawptr, index, w, h, delay_ms: u32) -> [^]u8 {
+native_frame :: proc "c" (user: rawptr, _, w, h, delay_ms: u32) -> [^]u8 {
 	nf     := (^Native_Frames)(user)
 	context = nf.ctx
 	if nf.frames.count == 0 { nf.w, nf.h = int(w), int(h) }
@@ -189,11 +188,11 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 		return avif ?wm_avif_probe(raw_data(data), uint(len(data)), l, wi): wm_webp_probe(raw_data(data), uint(len(data)), l, wi)
 	}
 	code := probe(rc, avif, data, &l, &wi)
-	if code != 0 { return nil, info, error_of(code) }
+	if code != 0 do return nil, info, error_of(code)
 	info = info_of(info.format, wi)
 	if e := check_size(info.width, info.height, opts.limits); e != .None { return nil, info, e }
 	if info.animated && !opts.first_frame_only && info.frames > opts.limits.max_frames { return nil, info, .Too_Many_Frames }
-	if header_only { return nil, info, .None }
+	if header_only do return nil, info, .None
 
 	ow, oh, reduced := 0, 0, false
 	if !info.animated || opts.first_frame_only {
@@ -215,7 +214,7 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 	case: code = wm_webp_decode(raw_data(data), uint(len(data)), &l, tw, th, &sink, &wi)
 	}
 	if code != 0 && nf.frames.count == 0 { return nil, info, nf.failed ? .Too_Much_Memory: error_of(code) }
-	if nf.frames.count == 0 { return nil, info, .Corrupt }
+	if nf.frames.count == 0 do return nil, info, .Corrupt
 	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
 	img.info      = info
@@ -285,8 +284,8 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	}
 	defer if own != nil { svg_doc_free(own); memory.free(own, context.allocator) }
 	doc, info, err = svg_doc_of(blob, opts)
-	if err != .None { return nil, info, err }
-	if header_only { return nil, info, .None }
+	if err != .None do return nil, info, err
+	if header_only do return nil, info, .None
 	w, h := opts.target_w, opts.target_h
 	if w <= 0 || h <= 0 { w, h = info.width, info.height }
 	// past the limits, the picture is drawn at the largest size they allow (the painter scales it up)
@@ -295,7 +294,7 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	for check_size(w, h, opts.limits) != .None && (w > 1 || h > 1) { w, h = max(w * 3 / 4, 1), max(h * 3 / 4, 1) }
 
 	pixels, aerr := memory.make_slice(u8, w * h * 4, context.allocator)
-	if aerr != .None { return nil, info, .Too_Much_Memory }
+	if aerr != .None do return nil, info, .Too_Much_Memory
 	l := wm_limits(opts)
 	if code := wm_svg_render(doc, &l, u32(w), u32(h), raw_data(pixels)); code != 0 {
 		memory.free(pixels, context.allocator)
@@ -306,7 +305,7 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	img.info      = info
 	img.width, img.height, img.stride = w, h, w * 4
 	img.frames    = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
-	img.frames[0] = Frame {pixels = pixels}
+	img.frames[0] = Frame {.pixels}
 	img.bytes     = len(pixels)
 	return img, info, .None
 }
@@ -327,7 +326,7 @@ encode_rgba :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality: f32, 
 			o      := (^Out)(user)
 			context = o.ctx
 			b, err := memory.make_slice(u8, int(n), context.allocator)
-			if err != .None { return nil }
+			if err != .None do return nil
 			o.bytes = b
 			return raw_data(b)
 		}}
@@ -344,11 +343,11 @@ encode_rgba :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality: f32, 
 
 // Converts pixels tagged with a profile to sRGB, in place. False: left as they are (unusable profile).
 color_icc_to_srgb :: proc(icc: []u8, pixels: []u8) -> bool {
-	if len(icc) == 0 || len(pixels) < 4 { return false }
+	if len(icc) == 0 || len(pixels) < 4 do return false
 	return wm_color_icc_to_srgb(raw_data(icc), uint(len(icc)), raw_data(pixels), uint(len(pixels) / 4)) == 0
 }
 
 color_adobe_to_srgb :: proc(pixels: []u8) -> bool {
-	if len(pixels) < 4 { return false }
+	if len(pixels) < 4 do return false
 	return wm_color_adobe_to_srgb(raw_data(pixels), uint(len(pixels) / 4)) == 0
 }

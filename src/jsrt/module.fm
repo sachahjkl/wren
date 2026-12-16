@@ -85,7 +85,7 @@ module_new :: proc(ctx: ^_Pkg_Context, name: Atom) -> ^Module {
 	return m
 }
 
-module_finalize :: proc(rt: ^Runtime, m: ^Module) {
+module_finalize :: proc(_: ^Runtime, m: ^Module) {
 	collections.destroy(&m.req)
 	collections.destroy(&m.exports)
 	collections.destroy(&m.star_exports)
@@ -128,13 +128,13 @@ module_trace :: proc(rt: ^Runtime, m: ^Module) {
 }
 
 module_register :: proc(rt: ^Runtime, m: ^Module) {
-	for x in collections.to_slice(&rt.modules) { if x == m { return } }
+	for x in collections.to_slice(&rt.modules) { if x == m do return }
 
 	collections.append(&rt.modules, m)
 }
 
 find_module_by_name :: proc(rt: ^Runtime, name: Atom) -> ^Module {
-	for m in collections.to_slice(&rt.modules) { if m.name == name { return m } }
+	for m in collections.to_slice(&rt.modules) { if m.name == name do return m }
 
 	return nil
 }
@@ -147,7 +147,7 @@ host_load :: proc(ctx: ^_Pkg_Context, referrer: Atom, spec: Atom, attr_type: str
 		return nil
 	}
 	v := rt.config.load_module(ctx, atom_utf8(rt, referrer), atom_utf8(rt, spec), attr_type, rt.config.load_user)
-	if is_exception(v) { return nil }
+	if is_exception(v) do return nil
 	if v.tag != .module {
 		throw_type_error(ctx, "module loader did not return a module")
 		return nil
@@ -160,18 +160,18 @@ host_load :: proc(ctx: ^_Pkg_Context, referrer: Atom, spec: Atom, attr_type: str
 // The `type` import attribute of a module request (attributes object from the bytecode).
 @(private = "file")
 attr_type_of :: proc(ctx: ^_Pkg_Context, attrs: Value) -> string {
-	if attrs.tag != .object { return "" }
+	if attrs.tag != .object do return ""
 	o := as_obj(attrs)
 	i := shape_find(o.shape, atom_from_utf8(ctx.rt, "type"))
-	if i < 0 || o.shape.props.data[i].kind != .data { return "" }
+	if i < 0 || o.shape.props.data[i].kind != .data do return ""
 	v := o.slots[i].value
-	if v.tag != .string { return "" }
+	if v.tag != .string do return ""
 	return str_to_utf8(ctx.rt, as_str(v), tmp(ctx.rt))
 }
 
 // Load every requested module, transitively.
 module_resolve :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
-	if m.resolved { return true }
+	if m.resolved do return true
 	m.resolved = true
 
 	for &r in collections.to_slice(&m.req) {
@@ -181,7 +181,7 @@ module_resolve :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
 			return false
 		}
 		r.module = m1
-		if !module_resolve(ctx, m1) { return false }
+		if !module_resolve(ctx, m1) do return false
 	}
 
 	return true
@@ -189,7 +189,7 @@ module_resolve :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
 
 @(private = "file")
 find_export :: proc(m: ^Module, name: Atom) -> ^Export_Entry {
-	for &e in collections.to_slice(&m.exports) { if e.export_name == name { return &e } }
+	for &e in collections.to_slice(&m.exports) { if e.export_name == name do return &e }
 
 	return nil
 }
@@ -204,21 +204,21 @@ Resolve_Set :: collections.Array(struct {
 
 @(private = "file")
 resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Result, ^Module, ^Export_Entry) {
-	for e in collections.to_slice(s) { if e.m == m && e.name == name { return .circular, nil, nil } }
+	for e in collections.to_slice(s) { if e.m == m && e.name == name do return .circular, nil, nil }
 
 	collections.append(s, struct { m: ^Module, name: Atom } { m, name })
 	if me := find_export(m, name); me != nil {
-		if me.kind == 0 { return .found, m, me }
-		if me.local_name == pa(.A__star_) { return .found, m, me }
+		if me.kind == 0 do return .found, m, me
+		if me.local_name == pa(.A__star_) do return .found, m, me
 		return resolve_export1(m.req.data[me.req_idx].module, me.local_name, s)
 	}
-	if name == pa(.A_default) { return .not_found, nil, nil }
+	if name == pa(.A_default) do return .not_found, nil, nil
 	res_m: ^Module
 	res_e: ^Export_Entry
 
 	for k in collections.to_slice(&m.star_exports) {
 		r, rm, re := resolve_export1(m.req.data[k].module, name, s)
-		if r == .ambiguous { return .ambiguous, nil, nil }
+		if r == .ambiguous do return .ambiguous, nil, nil
 		if r == .found {
 			if res_e != nil {
 				if res_m != rm || re.local_name != res_e.local_name || (re.kind == 0 && res_e.kind == 0 && re.var_idx != res_e.var_idx) {
@@ -230,7 +230,7 @@ resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Res
 		}
 	}
 
-	if res_e != nil { return .found, res_m, res_e }
+	if res_e != nil do return .found, res_m, res_e
 	return .not_found, nil, nil
 }
 
@@ -260,15 +260,15 @@ throw_resolve_error :: proc(ctx: ^_Pkg_Context, res: Resolve_Result, m: ^Module,
 // The closure cell of a local export (following import aliases of re-exported imports).
 @(private = "file")
 local_export_ref :: proc(ctx: ^_Pkg_Context, m: ^Module, me: ^Export_Entry, depth: int = 0) -> ^Var_Ref {
-	if me.var_ref != nil { return me.var_ref }
+	if me.var_ref != nil do return me.var_ref
 	if m.func_obj != nil {
 		fd := m.func_obj.data.(Func_Data)
 		if fd.var_refs != nil && fd.var_refs[me.var_idx] != nil { return fd.var_refs[me.var_idx] }
 	}
-	if depth > MODULE_IMPORT_CHAIN_MAX { return nil }
+	if depth > MODULE_IMPORT_CHAIN_MAX do return nil
 
 	for &mi in collections.to_slice(&m.imports) {
-		if mi.var_idx != me.var_idx { continue }
+		if mi.var_idx != me.var_idx do continue
 		m1        := m.req.data[mi.req_idx].module
 		r, rm, re := resolve_export(ctx, m1, mi.import_name)
 		if r == .found && re.local_name != pa(.A__star_) { return local_export_ref(ctx, rm, re, depth + 1) }
@@ -280,9 +280,9 @@ local_export_ref :: proc(ctx: ^_Pkg_Context, m: ^Module, me: ^Export_Entry, dept
 
 @(private = "file")
 create_module_function :: proc(ctx: ^_Pkg_Context, m: ^Module) {
-	if m.func_created { return }
+	if m.func_created do return
 	m.func_created = true
-	if m.func_bc == nil { return } // a module made by the host has no body
+	if m.func_bc == nil do return // a module made by the host has no body
 	rt := ctx.rt
 	b  := m.func_bc
 	fo := function_object_new(ctx, ctx.function_proto, b)
@@ -309,7 +309,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 		stack_overflow(ctx)
 		return -1
 	}
-	if m.status != .unlinked { return idx }
+	if m.status != .unlinked do return idx
 	m.status       = .linking
 	m.dfs_index    = idx
 	m.dfs_ancestor = idx
@@ -320,7 +320,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 	for &r in collections.to_slice(&m.req) {
 		m1 := r.module
 		idx = inner_link(ctx, m1, stack_top, idx)
-		if idx < 0 { return -1 }
+		if idx < 0 do return -1
 		if m1.status == .linking { m.dfs_ancestor = min(m.dfs_ancestor, m1.dfs_ancestor) }
 	}
 
@@ -341,7 +341,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 		m1 := m.req.data[mi.req_idx].module
 		if mi.import_name == pa(.A__star_) {
 			ns := module_namespace(ctx, m1)
-			if is_exception(ns) { return -1 }
+			if is_exception(ns) do return -1
 			fd.var_refs[mi.var_idx] = var_ref_new_detached(rt, ns)
 			continue
 		}
@@ -352,7 +352,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 		}
 		if re.local_name == pa(.A__star_) {
 			ns := module_namespace(ctx, rm.req.data[re.req_idx].module)
-			if is_exception(ns) { return -1 }
+			if is_exception(ns) do return -1
 			fd.var_refs[mi.var_idx] = var_ref_new_detached(rt, ns)
 		} else {
 			vr := local_export_ref(ctx, rm, re)
@@ -370,20 +370,20 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 
 	// instantiate the hoisted function declarations
 	r := call_internal(ctx, mk_obj(m.func_obj), TRUE, UNDEFINED, {}, false)
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	if m.dfs_index == m.dfs_ancestor {
 		for {
 			m1        := stack_top^
 			stack_top^ = m1.stack_prev
 			m1.status  = .linked
-			if m1 == m { break }
+			if m1 == m do break
 		}
 	}
 	return idx
 }
 
 module_link :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
-	if !module_resolve(ctx, m) { return false }
+	if !module_resolve(ctx, m) do return false
 	create_module_function(ctx, m)
 	stack_top: ^Module
 	if inner_link(ctx, m, &stack_top, 0) < 0 {
@@ -401,7 +401,7 @@ module_link :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
 // --- namespaces ---
 
 module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
-	if m.namespace != nil { return mk_obj(m.namespace) }
+	if m.namespace != nil do return mk_obj(m.namespace)
 	rt         := ctx.rt
 	ns         := object_new_proto(ctx, nil, .module_ns)
 	ns.data     = m
@@ -410,12 +410,12 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 	names   := collections.array_make(Atom, 16, tmp(rt))
 	visited := collections.array_make(^Module, 8, tmp(rt))
 	collect :: proc(m: ^Module, from_star: bool, names: ^collections.Array(Atom), visited: ^collections.Array(^Module)) {
-		for v in collections.to_slice(visited) { if v == m { return } }
+		for v in collections.to_slice(visited) { if v == m do return }
 
 		collections.append(visited, m)
 
 		for &e in collections.to_slice(&m.exports) {
-			if from_star && e.export_name == pa(.A_default) { continue }
+			if from_star && e.export_name == pa(.A_default) do continue
 			found := false
 
 			for n in collections.to_slice(names) { if n == e.export_name { found = true; break } }
@@ -435,7 +435,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 
 	for n in collections.to_slice(&names) {
 		r, rm, re := resolve_export(ctx, m, n)
-		if r == .ambiguous { continue }
+		if r == .ambiguous do continue
 		if r != .found {
 			me := find_export(m, n)
 			if me != nil && me.kind == 1 && me.local_name != pa(.A__star_) {
@@ -476,7 +476,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 		vr := e.ref
 		if e.ns != nil {
 			nsv := module_namespace(ctx, e.ns)
-			if is_exception(nsv) { return EXCEPTION }
+			if is_exception(nsv) do return EXCEPTION
 			vr = var_ref_new_detached(rt, nsv)
 		}
 		s        := add_property(rt, ns, e.name, {.enumerable, .writable}, .var_ref)
@@ -491,7 +491,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 
 module_ns_get_own :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc) -> int {
 	i := shape_find(o.shape, a)
-	if i < 0 { return 0 }
+	if i < 0 do return 0
 	p := o.shape.props.data[i]
 	if p.kind == .var_ref {
 		v := o.slots[i].var_ref.pvalue^
@@ -510,7 +510,7 @@ module_ns_define :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc,
 	if atom_is_symbol(ctx.rt, a) { return ordinary_define(ctx, o, a, d, throw_flag) }
 	cur: Prop_Desc
 	r := module_ns_get_own(ctx, o, a, &cur)
-	if r < 0 { return -1 }
+	if r < 0 do return -1
 	ok := r == 1
 	if ok {
 		if .configurable in d.has && .configurable in d.flags { ok = false }
@@ -520,7 +520,7 @@ module_ns_define :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc,
 		if .value in d.has && !same_value(ctx, d.value, cur.value) { ok = false }
 	}
 	if !ok {
-		if throw_flag { return throw_cannot_define(ctx, a) }
+		if throw_flag do return throw_cannot_define(ctx, a)
 		return 0
 	}
 	return 1
@@ -528,7 +528,7 @@ module_ns_define :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc,
 
 module_ns_delete :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 	i := shape_find(o.shape, a)
-	if i < 0 { return 1 }
+	if i < 0 do return 1
 	if atom_is_symbol(ctx.rt, a) && .configurable in o.shape.props.data[i].flags {
 		remove_property_at(ctx.rt, o, i)
 		return 1
@@ -560,7 +560,7 @@ set_module_evaluated :: proc(ctx: ^_Pkg_Context, m: ^Module) {
 @(private = "file")
 execute_sync_module :: proc(ctx: ^_Pkg_Context, m: ^Module) -> (Value, bool) {
 	p := async_function_call(ctx, m.func_obj, UNDEFINED, {})
-	if is_exception(p) { return take_exception(ctx), false }
+	if is_exception(p) do return take_exception(ctx), false
 	pd := promise_data(p)
 	switch pd.state {
 	case .fulfilled:
@@ -577,7 +577,7 @@ execute_sync_module :: proc(ctx: ^_Pkg_Context, m: ^Module) -> (Value, bool) {
 }
 
 @(private = "file")
-async_module_rejected :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+async_module_rejected :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	m := cast(^Module) native_data(ctx)[0].u.ptr
 	module_rejected(ctx, m, arg(args, 0))
 	return UNDEFINED
@@ -585,7 +585,7 @@ async_module_rejected :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, ma
 
 @(private = "file")
 module_rejected :: proc(ctx: ^_Pkg_Context, m: ^Module, err: Value) {
-	if m.status == .evaluated { return }
+	if m.status == .evaluated do return
 	m.has_eval_exception = true
 	m.eval_exception     = err
 	m.status = .evaluated
@@ -596,9 +596,9 @@ module_rejected :: proc(ctx: ^_Pkg_Context, m: ^Module, err: Value) {
 }
 
 @(private = "file")
-async_module_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+async_module_fulfilled :: proc(ctx: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	m := cast(^Module) native_data(ctx)[0].u.ptr
-	if m.status == .evaluated { return UNDEFINED }
+	if m.status == .evaluated do return UNDEFINED
 	m.async_evaluation = false
 	set_module_evaluated(ctx, m)
 	list := collections.array_make(^Module, 8, tmp(ctx.rt))
@@ -615,7 +615,7 @@ async_module_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 	}
 
 	for m1 in collections.to_slice(&list) {
-		if m1.status == .evaluated { continue }
+		if m1.status == .evaluated do continue
 		if m1.has_tla {
 			execute_async_module(ctx, m1)
 		} else {
@@ -638,7 +638,7 @@ gather_ancestors :: proc(m: ^Module, list: ^collections.Array(^Module)) {
 
 		for x in collections.to_slice(list) { if x == p { in_list = true; break } }
 
-		if in_list || p.cycle_root.has_eval_exception { continue }
+		if in_list || p.cycle_root.has_eval_exception do continue
 		p.pending_async -= 1
 		if p.pending_async == 0 {
 			collections.append(list, p)
@@ -665,10 +665,10 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 	rt  := ctx.rt
 	idx := index
 	if m.status == .evaluating_async || m.status == .evaluated {
-		if m.has_eval_exception { return -1, m.eval_exception }
+		if m.has_eval_exception do return -1, m.eval_exception
 		return idx, UNDEFINED
 	}
-	if m.status == .evaluating { return idx, UNDEFINED }
+	if m.status == .evaluating do return idx, UNDEFINED
 	m.status        = .evaluating
 	m.dfs_index     = idx
 	m.dfs_ancestor  = idx
@@ -681,12 +681,12 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 		m1 := r.module
 		err: Value
 		idx, err = inner_evaluate(ctx, m1, idx, stack_top)
-		if idx < 0 { return -1, err }
+		if idx < 0 do return -1, err
 		if m1.status == .evaluating {
 			m.dfs_ancestor = min(m.dfs_ancestor, m1.dfs_ancestor)
 		} else {
 			m1 = m1.cycle_root
-			if m1.has_eval_exception { return -1, m1.eval_exception }
+			if m1.has_eval_exception do return -1, m1.eval_exception
 		}
 		if m1.async_evaluation {
 			m.pending_async += 1
@@ -706,7 +706,7 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 		execute_async_module(ctx, m)
 	} else {
 		err, ok := execute_sync_module(ctx, m)
-		if !ok { return -1, err }
+		if !ok do return -1, err
 	}
 	if m.dfs_index == m.dfs_ancestor {
 		for {
@@ -714,7 +714,7 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 			stack_top^ = m1.stack_prev
 			m1.status  = m1.async_evaluation ? .evaluating_async: .evaluated
 			m1.cycle_root = m
-			if m1 == m { break }
+			if m1 == m do break
 		}
 	}
 	return idx, UNDEFINED
@@ -724,9 +724,9 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 module_evaluate :: proc(ctx: ^_Pkg_Context, m_in: ^Module) -> Value {
 	m := m_in
 	if m.status == .evaluating_async || m.status == .evaluated { m = m.cycle_root }
-	if !is_undefined(m.promise) { return m.promise }
+	if !is_undefined(m.promise) do return m.promise
 	cap, ok := new_promise_capability(ctx, mk_obj(ctx.promise_ctor))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	m.promise = cap.promise
 	m.resolve = cap.resolve
 	m.reject  = cap.reject
@@ -752,7 +752,7 @@ module_evaluate :: proc(ctx: ^_Pkg_Context, m_in: ^Module) -> Value {
 // Link and evaluate a module record (embedding entry point). Returns the evaluation promise.
 module_run :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 	module_register(ctx.rt, m)
-	if !module_link(ctx, m) { return EXCEPTION }
+	if !module_link(ctx, m) do return EXCEPTION
 	return module_evaluate(ctx, m)
 }
 
@@ -772,7 +772,7 @@ import_meta_for :: proc(ctx: ^_Pkg_Context, f: ^Frame) -> Value {
 }
 
 @(private = "file")
-import_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+import_fulfilled :: proc(ctx: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	d  := native_data(ctx)
 	m  := cast(^Module) d[2].u.ptr
 	ns := module_namespace(ctx, m)
@@ -786,7 +786,7 @@ import_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 }
 
 @(private = "file")
-import_rejected :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+import_rejected :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	d := native_data(ctx)
 	call(ctx, d[1], UNDEFINED, {arg(args, 0)})
 	return UNDEFINED
@@ -802,7 +802,7 @@ dynamic_import_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value {
 	m        := host_load(ctx, ref_atom, atom_from_string(rt, spec), attr_type_of(ctx, args[4]))
 	ok       := m != nil && module_link(ctx, m)
 	if !ok {
-		if rt.uncatchable { return EXCEPTION }
+		if rt.uncatchable do return EXCEPTION
 		e := take_exception(ctx)
 		call(ctx, reject, UNDEFINED, {e})
 		return UNDEFINED
@@ -823,9 +823,9 @@ dynamic_import_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value {
 dynamic_import :: proc(ctx: ^_Pkg_Context, f: ^Frame, specifier: Value, options: Value) -> Value {
 	rt      := ctx.rt
 	cap, ok := new_promise_capability(ctx, mk_obj(ctx.promise_ctor))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	fail :: proc(ctx: ^_Pkg_Context, cap: Capability) -> Value {
-		if ctx.rt.uncatchable { return EXCEPTION }
+		if ctx.rt.uncatchable do return EXCEPTION
 		e := take_exception(ctx)
 		call(ctx, cap.reject, UNDEFINED, {e})
 		return cap.promise
@@ -840,7 +840,7 @@ dynamic_import :: proc(ctx: ^_Pkg_Context, f: ^Frame, specifier: Value, options:
 	}
 
 	s := to_string(ctx, specifier)
-	if is_exception(s) { return fail(ctx, cap) }
+	if is_exception(s) do return fail(ctx, cap)
 	attrs := UNDEFINED
 	if !is_undefined(options) {
 		if options.tag != .object {
@@ -848,7 +848,7 @@ dynamic_import :: proc(ctx: ^_Pkg_Context, f: ^Frame, specifier: Value, options:
 			return fail(ctx, cap)
 		}
 		w := get(ctx, options, pa(.A_with))
-		if is_exception(w) { return fail(ctx, cap) }
+		if is_exception(w) do return fail(ctx, cap)
 		if !is_undefined(w) {
 			if w.tag != .object {
 				throw_type_error(ctx, "options.with must be an object")
@@ -861,10 +861,10 @@ dynamic_import :: proc(ctx: ^_Pkg_Context, f: ^Frame, specifier: Value, options:
 
 			for k in collections.to_slice(&keys) {
 				e := own_enumerable(ctx, as_obj(w), k)
-				if e < 0 { return fail(ctx, cap) }
-				if e == 0 { continue }
+				if e < 0 do return fail(ctx, cap)
+				if e == 0 do continue
 				v := get(ctx, w, k)
-				if is_exception(v) { return fail(ctx, cap) }
+				if is_exception(v) do return fail(ctx, cap)
 				if v.tag != .string {
 					throw_type_error(ctx, "module attribute values must be strings")
 					return fail(ctx, cap)

@@ -1,7 +1,6 @@
 #+build linux
 #module test_all
 
-fmt :: #import "std:format"
 #import "wb:tools/tooling"
 #import "std:os"
 
@@ -13,12 +12,12 @@ profile_begin :: proc() -> ^Profile {
 	return nil
 }
 
-profile_end :: proc(p: ^Profile) {}
+profile_end :: proc(_: ^Profile) {}
 
-profile_port :: proc(p: ^Profile) -> rawptr { return nil }
+profile_port :: proc(_: ^Profile) -> rawptr { return nil }
 
-profile_spawn :: proc(p: ^Profile, r: ^Step_Run, argv: []string, c: Command) -> tooling.Spawn { return {} }
+profile_spawn :: proc(_: ^Profile, _: ^Step_Run, _: []string, _: Command) -> tooling.Spawn { return {} }
 
-profile_report :: proc(base: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
+profile_report :: proc(_: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
 
-profile_compare :: proc(a, b: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
+profile_compare :: proc(_, _: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }

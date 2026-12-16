@@ -25,7 +25,7 @@ proxy_check :: proc(ctx: ^_Pkg_Context, o: ^Object) -> (^Proxy_Data, bool) {
 @(private = "file")
 proxy_trap :: proc(ctx: ^_Pkg_Context, pd: ^Proxy_Data, a: Atom) -> (Value, bool) {
 	t := get_method(ctx, pd.handler, a)
-	if is_exception(t) { return UNDEFINED, false }
+	if is_exception(t) do return UNDEFINED, false
 	return t, true
 }
 
@@ -34,40 +34,40 @@ target_obj :: #force_inline proc(pd: ^Proxy_Data) -> ^Object { return as_obj(pd.
 
 proxy_get_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object) -> Value {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_getPrototypeOf))
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	if is_undefined(trap) { return get_prototype_of(ctx, target_obj(pd)) }
 	r := call(ctx, trap, pd.handler, {pd.target})
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	if r.tag != .object && r.tag != .null { return throw_type_error(ctx, "proxy: getPrototypeOf trap returned neither object nor null") }
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return EXCEPTION }
-	if e == 1 { return r }
+	if e < 0 do return EXCEPTION
+	if e == 1 do return r
 	tp := get_prototype_of(ctx, target_obj(pd))
-	if is_exception(tp) { return EXCEPTION }
+	if is_exception(tp) do return EXCEPTION
 	if !same_value(ctx, tp, r) { return throw_type_error(ctx, "proxy: inconsistent getPrototypeOf") }
 	return r
 }
 
 proxy_set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, throw_flag: bool) -> int {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_setPrototypeOf))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return set_prototype_of(ctx, target_obj(pd), proto, throw_flag) }
 	pv := obj_or_null(proto)
 	r  := call(ctx, trap, pd.handler, {pd.target, pv})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	if !to_boolean(r) {
 		if throw_flag { throw_type_error(ctx, "proxy: setPrototypeOf trap returned false"); return -1 }
 		return 0
 	}
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return -1 }
-	if e == 1 { return 1 }
+	if e < 0 do return -1
+	if e == 1 do return 1
 	tp := get_prototype_of(ctx, target_obj(pd))
-	if is_exception(tp) { return -1 }
+	if is_exception(tp) do return -1
 	if !same_value(ctx, tp, pv) {
 		throw_type_error(ctx, "proxy: inconsistent setPrototypeOf")
 		return -1
@@ -77,15 +77,15 @@ proxy_set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, t
 
 proxy_is_extensible :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_isExtensible))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return is_extensible(ctx, target_obj(pd)) }
 	r := call(ctx, trap, pd.handler, {pd.target})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	b := to_boolean(r)
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return -1 }
+	if e < 0 do return -1
 	if b != (e == 1) {
 		throw_type_error(ctx, "proxy: inconsistent isExtensible")
 		return -1
@@ -95,16 +95,16 @@ proxy_is_extensible :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
 
 proxy_prevent_extensions :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_preventExtensions))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return prevent_extensions(ctx, target_obj(pd)) }
 	r := call(ctx, trap, pd.handler, {pd.target})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	b := to_boolean(r)
 	if b {
 		e := is_extensible(ctx, target_obj(pd))
-		if e < 0 { return -1 }
+		if e < 0 do return -1
 		if e == 1 {
 			throw_type_error(ctx, "proxy: inconsistent preventExtensions")
 			return -1
@@ -116,28 +116,28 @@ proxy_prevent_extensions :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
 proxy_get_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc) -> int {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
-	if atom_is_private(rt, a) { return 0 }
+	if !ok do return -1
+	if atom_is_private(rt, a) do return 0
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_getOwnPropertyDescriptor))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return get_own_property(ctx, target_obj(pd), a, d) }
 	r := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a)})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	if r.tag != .object && r.tag != .undefined {
 		throw_type_error(ctx, "proxy: getOwnPropertyDescriptor trap result is neither object nor undefined")
 		return -1
 	}
 	td: Prop_Desc
 	tr := get_own_property(ctx, target_obj(pd), a, &td)
-	if tr < 0 { return -1 }
+	if tr < 0 do return -1
 	if r.tag == .undefined {
-		if tr == 0 { return 0 }
+		if tr == 0 do return 0
 		if .configurable not_in td.flags {
 			throw_type_error(ctx, "proxy: cannot report a non-configurable property as non-existent")
 			return -1
 		}
 		e := is_extensible(ctx, target_obj(pd))
-		if e < 0 { return -1 }
+		if e < 0 do return -1
 		if e == 0 {
 			throw_type_error(ctx, "proxy: cannot report an existing property of a non-extensible target as non-existent")
 			return -1
@@ -145,9 +145,9 @@ proxy_get_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop
 		return 0
 	}
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return -1 }
+	if e < 0 do return -1
 	rd: Prop_Desc
-	if !to_property_descriptor(ctx, r, &rd) { return -1 }
+	if !to_property_descriptor(ctx, r, &rd) do return -1
 	complete_property_descriptor(&rd)
 	if !is_compatible_descriptor(ctx, e == 1, &rd, &td, tr == 1) {
 		throw_type_error(ctx, "proxy: incompatible property descriptor")
@@ -170,13 +170,13 @@ proxy_get_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop
 proxy_define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc, throw_flag: bool) -> int {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_defineProperty))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return define_own_property(ctx, target_obj(pd), a, d^, throw_flag) }
 	dv := from_property_descriptor(ctx, d)
 	r  := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a), dv})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	if !to_boolean(r) {
 		if throw_flag {
 			throw_type_error(ctx, "proxy: defineProperty trap returned false")
@@ -186,9 +186,9 @@ proxy_define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^P
 	}
 	td: Prop_Desc
 	tr := get_own_property(ctx, target_obj(pd), a, &td)
-	if tr < 0 { return -1 }
+	if tr < 0 do return -1
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return -1 }
+	if e < 0 do return -1
 	setting_nc := .configurable in d.has && .configurable not_in d.flags
 	if tr == 0 {
 		if e == 0 {
@@ -221,24 +221,24 @@ proxy_define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^P
 proxy_has :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_has))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return has_property(ctx, target_obj(pd), a) }
 	r := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a)})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	b := to_boolean(r)
 	if !b {
 		td: Prop_Desc
 		tr := get_own_property(ctx, target_obj(pd), a, &td)
-		if tr < 0 { return -1 }
+		if tr < 0 do return -1
 		if tr == 1 {
 			if .configurable not_in td.flags {
 				throw_type_error(ctx, "proxy: cannot report a non-configurable property as non-existent")
 				return -1
 			}
 			e := is_extensible(ctx, target_obj(pd))
-			if e < 0 { return -1 }
+			if e < 0 do return -1
 			if e == 0 {
 				throw_type_error(ctx, "proxy: cannot report a property of a non-extensible target as non-existent")
 				return -1
@@ -251,15 +251,15 @@ proxy_has :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 proxy_get :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, receiver: Value) -> Value {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_get))
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	if is_undefined(trap) { return get_property(ctx, pd.target, a, receiver) }
 	r := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a), receiver})
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	td: Prop_Desc
 	tr := get_own_property(ctx, target_obj(pd), a, &td)
-	if tr < 0 { return EXCEPTION }
+	if tr < 0 do return EXCEPTION
 	if tr == 1 && .configurable not_in td.flags {
 		if desc_is_data(&td) && .writable not_in td.flags && !same_value(ctx, r, td.value) {
 			return throw_type_error(ctx, "proxy: inconsistent get for a non-writable, non-configurable property")
@@ -274,12 +274,12 @@ proxy_get :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, receiver: Value) -> V
 proxy_set :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, val: Value, receiver: Value, throw_flag: bool) -> int {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_set))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return set_property(ctx, pd.target, a, val, receiver, throw_flag) }
 	r := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a), val, receiver})
-	if is_exception(r) { return -1 }
+	if is_exception(r) do return -1
 	if !to_boolean(r) {
 		if throw_flag {
 			throw_type_error(ctx, cat(ctx, "proxy: set trap returned false for '", atom_utf8(rt, a), "'"))
@@ -289,7 +289,7 @@ proxy_set :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, val: Value, receiver:
 	}
 	td: Prop_Desc
 	tr := get_own_property(ctx, target_obj(pd), a, &td)
-	if tr < 0 { return -1 }
+	if tr < 0 do return -1
 	if tr == 1 && .configurable not_in td.flags {
 		if desc_is_data(&td) && .writable not_in td.flags && !same_value(ctx, val, td.value) {
 			throw_type_error(ctx, "proxy: inconsistent set for a non-writable, non-configurable property")
@@ -306,23 +306,23 @@ proxy_set :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, val: Value, receiver:
 proxy_delete :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 	rt     := ctx.rt
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return -1 }
+	if !ok do return -1
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_deleteProperty))
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if is_undefined(trap) { return delete_property(ctx, target_obj(pd), a) }
 	r := call(ctx, trap, pd.handler, {pd.target, atom_to_value(rt, a)})
-	if is_exception(r) { return -1 }
-	if !to_boolean(r) { return 0 }
+	if is_exception(r) do return -1
+	if !to_boolean(r) do return 0
 	td: Prop_Desc
 	tr := get_own_property(ctx, target_obj(pd), a, &td)
-	if tr < 0 { return -1 }
+	if tr < 0 do return -1
 	if tr == 1 {
 		if .configurable not_in td.flags {
 			throw_type_error(ctx, "proxy: cannot delete a non-configurable property")
 			return -1
 		}
 		e := is_extensible(ctx, target_obj(pd))
-		if e < 0 { return -1 }
+		if e < 0 do return -1
 		if e == 0 {
 			throw_type_error(ctx, "proxy: cannot delete a property of a non-extensible target")
 			return -1
@@ -332,25 +332,22 @@ proxy_delete :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 }
 
 proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(Atom), filter: Keys_Filters) -> bool {
-	rt     := ctx.rt
-	pd, ok := proxy_check(ctx, o)
-	if !ok { return false }
-	trap, ok2 := proxy_trap(ctx, pd, pa(.A_ownKeys))
-	if !ok2 { return false }
+	rt   := ctx.rt
+	pd   := proxy_check(ctx, o) or_return
+	trap := proxy_trap(ctx, pd, pa(.A_ownKeys)) or_return
 	if is_undefined(trap) { return own_property_keys(ctx, target_obj(pd), out, filter) }
 	r := call(ctx, trap, pd.handler, {pd.target})
-	if is_exception(r) { return false }
+	if is_exception(r) do return false
 	if r.tag != .object {
 		throw_type_error(ctx, "proxy: ownKeys trap result is not an object")
 		return false
 	}
-	n, ok3 := length_of_array_like(ctx, r)
-	if !ok3 { return false }
+	n    := length_of_array_like(ctx, r) or_return
 	keys := collections.array_make(Atom, int(n), tmp(rt))
 
 	for i in 0..<n {
 		v := get_index(ctx, r, i)
-		if is_exception(v) { return false }
+		if is_exception(v) do return false
 		if v.tag != .string && v.tag != .symbol {
 			throw_type_error(ctx, "proxy: ownKeys trap result contains a non-property-key")
 			return false
@@ -368,9 +365,9 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 	}
 
 	e := is_extensible(ctx, target_obj(pd))
-	if e < 0 { return false }
+	if e < 0 do return false
 	tkeys := collections.array_make(Atom, 16, tmp(rt))
-	if !own_property_keys(ctx, target_obj(pd), &tkeys) { return false }
+	if !own_property_keys(ctx, target_obj(pd), &tkeys) do return false
 	used      := (memory.make_slice(bool, keys.count, tmp(rt)) or_else nil)
 	nonconfig := collections.array_make(Atom, 8, tmp(rt))
 	config    := collections.array_make(Atom, 8, tmp(rt))
@@ -378,12 +375,12 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 	for k in collections.to_slice(&tkeys) {
 		td: Prop_Desc
 		tr := get_own_property(ctx, target_obj(pd), k, &td)
-		if tr < 0 { return false }
+		if tr < 0 do return false
 		if tr == 1 && .configurable not_in td.flags { collections.append(&nonconfig, k) } else { collections.append(&config, k) }
 	}
 
 	find :: proc(keys: []Atom, k: Atom) -> int {
-		for x, i in keys { if x == k { return i } }
+		for x, i in keys { if x == k do return i }
 
 		return -1
 	}
@@ -425,23 +422,23 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 
 proxy_call :: proc(ctx: ^_Pkg_Context, o: ^Object, this: Value, args: []Value) -> Value {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_apply))
-	if !ok2 { return EXCEPTION }
-	if is_undefined(trap) { return call(ctx, pd.target, this, args) }
+	if !ok2 do return EXCEPTION
+	if is_undefined(trap) do return call(ctx, pd.target, this, args)
 	arr := array_from_values(ctx, args)
 	return call(ctx, trap, pd.handler, {pd.target, this, mk_obj(arr)})
 }
 
 proxy_construct :: proc(ctx: ^_Pkg_Context, o: ^Object, args: []Value, new_target: Value) -> Value {
 	pd, ok := proxy_check(ctx, o)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	trap, ok2 := proxy_trap(ctx, pd, pa(.A_construct))
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	if is_undefined(trap) { return construct(ctx, pd.target, args, new_target) }
 	arr := array_from_values(ctx, args)
 	r   := call(ctx, trap, pd.handler, {pd.target, mk_obj(arr), new_target})
-	if is_exception(r) { return EXCEPTION }
+	if is_exception(r) do return EXCEPTION
 	if r.tag != .object { return throw_type_error(ctx, "proxy: construct trap result is not an object") }
 	return r
 }

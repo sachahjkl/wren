@@ -15,7 +15,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "std:text/utf8"
 
 LINK_FLAG :: "--open-url"
@@ -28,7 +27,7 @@ LINK_ABOUT :: "about:wren"
 LINK_REFUSED_EXIT :: 2
 
 // The schemes a link stands for; each is registered behind the identity's prefix.
-LINK_SCHEMES :: [3]string {"http", "https", "about"}
+LINK_SCHEMES :: ["http", "https", "about"]
 
 Link_Error :: enum u8 {
 	None,
@@ -42,7 +41,7 @@ Link_Error :: enum u8 {
 
 // The schemes a prefix registers ("wren-http", "wren-https", "wren-about"); none for "".
 link_scheme_names :: proc(prefix: string, allocator: Allocator = context.temp_allocator) -> []string {
-	if prefix == "" { return nil }
+	if prefix == "" do return nil
 	out := (memory.make_slice(string, len(LINK_SCHEMES), allocator) or_else nil)
 
 	for s, i in LINK_SCHEMES { out[i] = (strings.concatenate([]string { prefix, s }, allocator) or_else "") }
@@ -67,7 +66,7 @@ link_error_text :: proc(e: Link_Error) -> string {
 // to refuse. A file named wren-notes.html is not one.
 is_link :: proc(arg, prefix: string) -> bool {
 	s := (proc(_s: string, _p: proc(rune) -> bool) -> string { _t := _s; for len(_t) > 0 { _r, _w := utf8.decode_rune_string(_t); if _w <= 0 || !_p(rune(_r)) do break; _t = _t[_w:] }; return _t })(arg, proc(r: rune) -> bool { return r <= ' ' })
-	if prefix == "" || !base.ascii_has_prefix_fold(s, prefix) { return false }
+	if prefix == "" || !base.ascii_has_prefix_fold(s, prefix) do return false
 	rest := s[len(prefix):]
 
 	for i in 0..<len(rest) {
@@ -86,10 +85,10 @@ is_link :: proc(arg, prefix: string) -> bool {
 // The address a link opens ("wren-https://a.b/c?d#e" -> "https://a.b/c?d#e", "wren-about:wren" -> "about:wren"), in
 // `allocator`; err says why there is none.
 link_address :: proc(link, prefix: string, allocator: Allocator = context.allocator) -> (address: string, err: Link_Error) {
-	if !is_link(link, prefix) { return "", .Not_A_Link }
-	if len(link) > LINK_MAX_BYTES { return "", .Too_Long }
+	if !is_link(link, prefix) do return "", .Not_A_Link
+	if len(link) > LINK_MAX_BYTES do return "", .Too_Long
 
-	for i in 0..<len(link) { if link[i] < ' ' || link[i] == 0x7F { return "", .Control_Character } }
+	for i in 0..<len(link) { if link[i] < ' ' || link[i] == 0x7F do return "", .Control_Character }
 
 	rest   := strings.trim_left_space(link)[len(prefix):]
 	scheme := rest[:strings.index_byte(rest, ':')]
@@ -97,12 +96,12 @@ link_address :: proc(link, prefix: string, allocator: Allocator = context.alloca
 
 	for s in LINK_SCHEMES { if base.ascii_equal_fold(scheme, s) { known = true } }
 
-	if !known { return "", .Scheme }
+	if !known do return "", .Scheme
 	u, ok := url.parse_absolute(rest, context.temp_allocator)
-	if !ok { return "", .Invalid }
+	if !ok do return "", .Invalid
 	switch u.scheme {
 	case "http", "https":
-		if u.host == "" { return "", .Invalid }
+		if u.host == "" do return "", .Invalid
 		return (strings.clone(u.href, allocator) or_else ""), .None
 	case "about":
 		if u.href == LINK_ABOUT { return (strings.clone(LINK_ABOUT, allocator) or_else ""), .None }
@@ -123,14 +122,14 @@ links_in_args :: proc(args: []string, prefixes: []string, allocator: Allocator =
 	if flags > 1 || (flags == 1 && (len(args) < 2 || args[len(args) - 2] != LINK_FLAG)) { return out, .Misplaced }
 
 	for a, i in args {
-		if a == LINK_FLAG { continue }
+		if a == LINK_FLAG do continue
 		prefix := ""
 
 		for p in prefixes { if len(p) > len(prefix) && is_link(a, p) { prefix = p } }
 
 		if prefix == "" && !(flags == 1 && i == len(args) - 1) { collections.append(&out, a); continue }
 		address, e := link_address(a, prefix, allocator)
-		if e != .None { return out, e }
+		if e != .None do return out, e
 		collections.append(&out, address)
 	}
 

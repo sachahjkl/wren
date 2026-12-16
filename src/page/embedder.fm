@@ -11,7 +11,6 @@
 #import "wb:forms"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 Embedder_Hooks :: struct {
 	user: rawptr,
@@ -37,7 +36,7 @@ Embedder_Hooks :: struct {
 // The elements of the page's document that match a selector list, in tree order. ok = false for an invalid selector.
 select_all :: proc(p: ^Page, selector: string, root := base.NIL_HANDLE) -> (out: []base.Handle, ok: bool) {
 	list, good := selector_list(p, selector)
-	if !good { return nil, false }
+	if !good do return nil, false
 	r     := root == base.NIL_HANDLE ?p.doc.root: root
 	found := select_in(p, r, list, false)
 	return collections.array_to_slice(&found), true
@@ -45,9 +44,8 @@ select_all :: proc(p: ^Page, selector: string, root := base.NIL_HANDLE) -> (out:
 
 // Does the element match the selector list?
 element_matches :: proc(p: ^Page, el: base.Handle, selector: string) -> bool {
-	list, good := selector_list(p, selector)
-	if !good { return false }
-	m := script_match_ctx(p, el, el)
+	list := selector_list(p, selector) or_return
+	m    := script_match_ctx(p, el, el)
 	return style.matches_list(&m, el, list)
 }
 
@@ -67,9 +65,8 @@ click_element :: proc(p: ^Page, el: base.Handle) -> bool { return forms.syntheti
 
 // A cookie as `document.cookie = text` stores it (the document's URL, not HttpOnly). False when the document cannot have cookies.
 store_cookie :: proc(p: ^Page, text: string) -> bool {
-	cc, ok := cookie_context(p)
-	if !ok { return false }
-	r := cookies.store(&p.loader.profile.jar, text, cc)
+	cc := cookie_context(p) or_return
+	r  := cookies.store(&p.loader.profile.jar, text, cc)
 	return r == .Stored || r == .Replaced || r == .Deleted
 }
 
@@ -85,7 +82,7 @@ storage_delete :: proc(p: ^Page, session: bool, key: string) -> bool {
 // The cookies the document can read (document.cookie), as "name=value; name=value".
 document_cookies :: proc(p: ^Page) -> string {
 	cc, ok := cookie_context(p)
-	if !ok { return "" }
+	if !ok do return ""
 	return cookies.header_for(&p.loader.profile.jar, cc, context.temp_allocator)
 }
 

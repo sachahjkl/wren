@@ -3,7 +3,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -41,7 +40,7 @@ LABEL_WHITESPACE :: "\t\n\f\r "
 // The WHATWG name for a label ("latin1" -> "windows-1252"), or "" when unknown. Static: a document keeps it as is.
 canonical_encoding :: proc(label: string) -> string {
 	l := strings.trim(label, LABEL_WHITESPACE)
-	if l == "" { return "" }
+	if l == "" do return ""
 	return string(wb_encoding_name(raw_data(l), uint(len(l))))
 }
 

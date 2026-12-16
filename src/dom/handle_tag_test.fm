@@ -31,7 +31,7 @@ a_slot_at_its_last_generation_is_retired :: proc(t: ^testing.T) {
 
 	for {
 		index := base.handle_index(last)
-		if base.handle_gen(last) & base.HANDLE_GEN_MASK == base.HANDLE_GEN_MASK { break }
+		if base.handle_gen(last) & base.HANDLE_GEN_MASK == base.HANDLE_GEN_MASK do break
 		destroy_unpinned(d, last)
 		last = create_element(d, "p")
 		testing.expect_value(t, base.handle_index(last), index)

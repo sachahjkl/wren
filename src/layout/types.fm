@@ -510,7 +510,7 @@ space_is_plane :: #force_inline proc(sp: ^Space) -> bool {
 // Sparse 3D plane data for plane space `si` (nil when `si` is not a plane).
 space_plane :: #force_inline proc(l: ^Layout, si: i32) -> ^Space_Plane {
 	sp := &l.spaces.data[si]
-	if sp.kind != .Transform || sp.data.transform.plane_data == NONE { return nil }
+	if sp.kind != .Transform || sp.data.transform.plane_data == NONE do return nil
 	return &l.planes.data[sp.data.transform.plane_data]
 }
 

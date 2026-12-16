@@ -146,7 +146,9 @@ folder_listing :: proc(t: ^testing.T) {
 		_ = os.remove("build/dirlist_test/Sub dir")
 		_ = os.remove(dir)
 	}
-	mark_hidden((strings.concatenate([]string {dir, "/", HIDDEN_NAME}, context.temp_allocator) or_else ""))
+	#if target.OS == .Windows {
+		mark_hidden(strings.concatenate([]string {dir, "/", HIDDEN_NAME}, context.temp_allocator) or_else "")
+	}
 	cwd, _ := os.working_directory(context.temp_allocator)
 	abs, _ := strings.replace_all((strings.concatenate([]string {cwd, "/build/dirlist_test/"}, context.temp_allocator) or_else ""), "/", FILE_SEP_STR, context.temp_allocator)
 
@@ -207,9 +209,9 @@ folder_listing :: proc(t: ^testing.T) {
 
 @(private = "file")
 slice_eq :: proc(a, b: []string) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for x, i in a { if x != b[i] { return false } }
+	for x, i in a { if x != b[i] do return false }
 
 	return true
 }

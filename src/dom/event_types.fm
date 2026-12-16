@@ -124,7 +124,7 @@ EVENT_TYPES := #partial[Event_Atom]Event_Type_Info {
 // scan that compares lengths and first bytes before the strings: it runs once per listener added and per dispatch,
 // never per listener compared.
 event_atom :: proc "contextless" (type: string) -> Event_Atom {
-	if len(type) == 0 { return .None }
+	if len(type) == 0 do return .None
 
 	for info, atom in EVENT_TYPES {
 		if len(info.name) == len(type) && info.name[0] == type[0] && info.name == type { return atom }
@@ -139,7 +139,7 @@ event_info :: #force_inline proc "contextless" (atom: Event_Atom) -> Event_Type_
 // The type's string kept by a listener or an event: the table's when it has an atom, else a copy (owned).
 @(private)
 event_type_string :: proc(atom: Event_Atom, type: string) -> string {
-	if atom != .None { return EVENT_TYPES[atom].name }
+	if atom != .None do return EVENT_TYPES[atom].name
 	return heap_str(type)
 }
 
@@ -152,6 +152,6 @@ event_type_free :: proc(atom: Event_Atom, type: string) {
 // Whether a listener of (`l_atom`, `l_type`) listens for an event of (`atom`, `type`).
 @(private)
 type_matches :: #force_inline proc "contextless" (l_atom: Event_Atom, l_type: string, atom: Event_Atom, type: string) -> bool {
-	if atom != .None { return l_atom == atom }
+	if atom != .None do return l_atom == atom
 	return l_atom == .None && l_type == type
 }

@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 // The host side of the extension namespaces (src/page/ext_api_generated.odin), on the runtime of
 // src/page/ext_decode.odin:
@@ -89,7 +88,7 @@ ext_decode_call :: proc(p: Ext_Param, value, out, err: string) -> string {
 
 // The name of a type as Chrome's messages write it.
 ext_json_type_name :: proc(t: Ext_Type) -> string {
-	if t.seq { return "array" }
+	if t.seq do return "array"
 	switch t.kind {
 	case .Bool: return "boolean"
 	case .Integer: return "integer"
@@ -136,7 +135,7 @@ ext_contexts_literal :: proc(c: Ext_Contexts) -> string {
 	first := true
 
 	for k in Ext_Context_Kind {
-		if k not_in c { continue }
+		if k not_in c do continue
 		if !first { strings.builder_write_string(&b, ", ") }
 		first = false
 		strings.builder_write_byte(&b, '.')
@@ -154,7 +153,7 @@ ext_kinds_literal :: proc(k: Ext_Json_Kinds) -> string {
 	first := true
 
 	for x in Ext_Json_Kind {
-		if x not_in k { continue }
+		if x not_in k do continue
 		if !first { strings.builder_write_string(&b, ", ") }
 		first = false
 		strings.builder_write_byte(&b, '.')
@@ -187,7 +186,7 @@ ext_constants_json :: proc(ns: ^Ext_Namespace) -> string {
 	n := 0
 
 	for it in collections.to_slice(&ns.items) {
-		if it.kind != .Const && it.kind != .Enum { continue }
+		if it.kind != .Const && it.kind != .Enum do continue
 		strings.builder_write_string(&b, n == 0 ?"{": ",")
 		n += 1
 		fmt.write(&b, "{:q}:", it.name)
@@ -202,7 +201,7 @@ ext_constants_json :: proc(ns: ^Ext_Namespace) -> string {
 		strings.builder_write_byte(&b, '}')
 	}
 
-	if n == 0 { return "" }
+	if n == 0 do return ""
 	strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
@@ -260,7 +259,7 @@ ext_write_union_decoder :: proc(o: ^Out, it: ^Ext_Item) {
 
 	for m in it.members {
 		for k in Ext_Json_Kind {
-			if k not_in ext_json_kinds(m) { continue }
+			if k not_in ext_json_kinds(m) do continue
 			wl(o, "\tcase .{}:", kind_names[k])
 			wl(o, "\t\tx: {}", ext_odin_type(m))
 			wl(o, "\t\tif !{} {{ return false }}", ext_decode_call(Ext_Param {type = m}, "v", "&x", "err"))
@@ -456,7 +455,7 @@ emit_ext_host :: proc(api: ^Api, package_name: string) -> string {
 
 	for ns in collections.to_slice(&api.namespaces) {
 		c := ext_constants_json(ns)
-		if c == "" { continue }
+		if c == "" do continue
 		wl(&o, "\t{{name = {:q}, constants = `{}`}},", ns.name, c)
 	}
 

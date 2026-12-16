@@ -3,14 +3,12 @@
 #import "std:slice"
 #import "base:intrinsics"
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:css"
 #import "wb:dom"
 #import "wb:host"
 #import "std:collections"
-#import "std:os"
 
 // A stylesheet that arrives. cnn.com took fifteen full passes for its sheets, each with every rule of the page flattened again:
 // 2.2 s, for sheets that match a few hundred elements of ten thousand.
@@ -48,11 +46,11 @@ Arrived_Rule :: struct { sheet: ^Sheet, rule: ^css.Rule }
 // `r` went into `s`: true when it arrives as a sheet does, or comes with one; else the rules are stale.
 @(private)
 rule_arrived :: proc(e: ^Engine, s: ^Sheet, r: ^css.Rule, at_end: bool) -> bool {
-	if e.dirty_other { return false }
+	if e.dirty_other do return false
 
 	for a in collections.array_to_slice(&e.arrived) { if a == s { s.version += 1; return true } } // (its rules are read when it joins)
 
-	if !at_end || !s.indexed || s.origin != .Author || s.in_layer { return false }
+	if !at_end || !s.indexed || s.origin != .Author || s.in_layer do return false
 	s.version += 1
 	e.dirty    = true
 	collections.array_append(&e.arrived_rules, Arrived_Rule {s, r})
@@ -67,8 +65,8 @@ sheets_sorted :: proc(e: ^Engine, doc: ^dom.Document) -> bool {
 	last: u32
 
 	for x in collections.array_to_slice(&e.sheets) {
-		if !x.indexed { continue }
-		if x.order_first < last { return false }
+		if !x.indexed do continue
+		if x.order_first < last do return false
 		last = x.order_first
 	}
 
@@ -81,8 +79,8 @@ rules_extend :: proc(list: []^css.Rule) -> bool {
 	for r in list {
 		#partial switch r.kind {
 		case .Layer_Block, .Layer_Statement, .Property, .Position_Try: return false
-		case .Media, .Supports, .Container: if !rules_extend(r.rules) { return false }
-		case .Style: if !rules_extend(r.nested) { return false }
+		case .Media, .Supports, .Container: if !rules_extend(r.rules) do return false
+		case .Style: if !rules_extend(r.nested) do return false
 		}
 	}
 
@@ -94,8 +92,8 @@ rules_extend :: proc(list: []^css.Rule) -> bool {
 keyframes_in_use :: proc(list: []^css.Rule, used: ^collections.Map(string, bool)) -> bool {
 	for r in list {
 		#partial switch r.kind {
-		case .Keyframes: if collections.map_has(used, r.name) { return true }
-		case .Media, .Supports, .Container: if keyframes_in_use(r.rules, used) { return true }
+		case .Keyframes: if collections.map_has(used, r.name) do return true
+		case .Media, .Supports, .Container: if keyframes_in_use(r.rules, used) do return true
 		}
 	}
 
@@ -106,7 +104,7 @@ keyframes_in_use :: proc(list: []^css.Rule, used: ^collections.Map(string, bool)
 @(private = "file")
 animation_names :: proc(s: ^Styled, out: ^collections.Map(string, bool)) {
 	for c in collections.array_to_slice(&s.by_node) {
-		if c == nil { continue }
+		if c == nil do continue
 
 		for n in c.animation_name { if n != "" { collections.map_set(out, n, true) } }
 	}
@@ -119,7 +117,7 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 		e.last_restyle.fallback = why
 		return false
 	}
-	if !e.dirty { return false }
+	if !e.dirty do return false
 	if e.dirty_other { return refused(e, "style rules changed (a sheet went, or was changed)") }
 	if e.arrived.count + e.arrived_rules.count + e.arrived_imports.count == 0 || !e.settings.inc_enabled || !e.settings.sheet_partial { return refused(e, "style rules changed") }
 	if e.shadow.doc_adopted.count > 0 { return refused(e, "style rules changed: the document has adopted sheets") }
@@ -230,11 +228,11 @@ import_arrives :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot) -> bool {
 
 	if e.dirty_other || top.origin != .Author || top.scope != base.NIL_HANDLE || top.constructed { return false }
 
-	for a := parent; a != nil; a = a.parent { if a.in_layer { return false } }
+	for a := parent; a != nil; a = a.parent { if a.in_layer do return false }
 
-	if slot.rule.layer != "" { return false }
+	if slot.rule.layer != "" do return false
 
-	for a in collections.array_to_slice(&e.arrived) { if a == top { return true } }
+	for a in collections.array_to_slice(&e.arrived) { if a == top do return true }
 
 	if !top.indexed || !slot.placed || top.order_first == top.order_last { return false } // (a media that does not match: its numbers are of an earlier rebuild)
 	e.dirty = true
@@ -248,7 +246,7 @@ next_indexed :: proc(e: ^Engine, s: ^Sheet) -> ^Sheet {
 	seen := false
 
 	for x in collections.array_to_slice(&e.sheets) {
-		if seen && x.indexed { return x }
+		if seen && x.indexed do return x
 		if x == s { seen = true }
 	}
 
@@ -274,8 +272,8 @@ departed_free :: proc(e: ^Engine) {
 rules_plain :: proc(list: []^css.Rule) -> bool {
 	for r in list {
 		#partial switch r.kind {
-		case .Style: if !rules_plain(r.nested) { return false }
-		case .Media, .Supports, .Container: if !rules_plain(r.rules) { return false }
+		case .Style: if !rules_plain(r.nested) do return false
+		case .Media, .Supports, .Container: if !rules_plain(r.rules) do return false
 		case .Keyframes, .Font_Face, .Namespace, .Unknown:
 		case: return false
 		}
@@ -286,7 +284,7 @@ rules_plain :: proc(list: []^css.Rule) -> bool {
 
 @(private = "file")
 in_ranges :: proc(order: u32, ranges: [][2]u32) -> bool {
-	for r in ranges { if order > r[0] && order <= r[1] { return true } }
+	for r in ranges { if order > r[0] && order <= r[1] do return true }
 
 	return false
 }
@@ -331,7 +329,7 @@ entries_move :: proc(from, to: ^collections.Map(string, collections.Array(Entry)
 	for &_me0 in from.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		collections.array_clear(&gone)
 		entries_split(&_me0.value, ranges, &gone)
-		if gone.count == 0 { continue }
+		if gone.count == 0 do continue
 		key := own_key ? (strings.clone(k, context.allocator) or_else ""): k
 		dst := collections.array_make(Entry, gone.count, context.allocator)
 		collections.append_slice(&dst, collections.array_to_slice(&gone))
@@ -377,7 +375,7 @@ index_take :: proc(e: ^Engine, ranges: [][2]u32) {
 @(private = "file")
 styles_other_trees :: proc(rs: ^Rule_Set, ranges: [][2]u32) -> bool {
 	for list in ([3]collections.Array(Entry) { rs.slotted_entries, rs.part_entries, rs.host_entries }) {
-		for ent in collections.array_to_slice(&list) { if in_ranges(ent.rule.order, ranges) { return true } }
+		for ent in collections.array_to_slice(&list) { if in_ranges(ent.rule.order, ranges) do return true }
 	}
 
 	return false
@@ -400,14 +398,14 @@ fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hit
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		collect_entries(p, f.h, n, &f.bloom, ctx, nil)
 
 		for l in p.lists {
 			if l.count > 0 { collections.array_append(&hits, f.h); break }
 		}
 
-		if hits.count > limit { return hits, false }
+		if hits.count > limit do return hits, false
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 
@@ -420,7 +418,7 @@ fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hit
 // The styles of the elements that the rules of the sheets that left gave something, in place, the rules gone from the index. ok = false: the
 // caller makes a full pass; `changed`: some computed style differs. The document's mutations are styled already.
 restyle_departures :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
-	if !e.departures_due { return false, true }
+	if !e.departures_due do return false, true
 	ranges := collections.array_make([2]u32, e.departed.count, context.temp_allocator)
 
 	for x in collections.array_to_slice(&e.departed) {
@@ -454,7 +452,7 @@ restyle_hidden :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.T
 
 	for h in collections.array_to_slice(&e.hidden_changed) { if connected(doc, h) && dom.get(doc, h).kind == .Element { collections.array_append(&roots, h) } }
 
-	if roots.count == 0 { return false, true }
+	if roots.count == 0 do return false, true
 	p := pass_make(e, s, doc, s.state)
 	defer pass_destroy(p)
 	return restyle_roots(e, doc, s, p, collections.array_to_slice(&roots), pool)
@@ -471,7 +469,7 @@ arrival_fail :: proc(e: ^Engine, why: string) -> (bool, bool) {
 // The styles of the elements the rules of engine_extend reach, in place. ok = false: the caller makes a full pass; `changed`: some
 // computed style differs (s.serial changed then). The document's mutations are styled already.
 restyle_arrivals :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
-	if !e.arrivals_due { return false, true }
+	if !e.arrivals_due do return false, true
 	defer fresh_clear(e)
 	ix := &e.fresh.index
 	if ix.by_id.count + ix.by_class.count + ix.by_tag.count + ix.by_attr.count + ix.by_attr_name.count + ix.root.count + ix.universal.count + ix.backdrop.count == 0 { return false, true }

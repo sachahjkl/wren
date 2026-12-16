@@ -12,12 +12,12 @@ uni :: #import "../unicode"
 // non-unicode mode, UTF-16 surrogates are treated as lone code units (JS legacy behaviour): width is always 1.
 @(private)
 read_forward :: proc(vm: ^VM, pos: int) -> (c: u32, width: int, ok: bool) {
-	if pos >= vm.n { return 0, 0, false }
+	if pos >= vm.n do return 0, 0, false
 	switch vm.input.kind {
 	case .UTF8:
 		r, sz := utf8.decode_rune(vm.input.bytes[pos:])
-		if sz == 0 { return 0, 0, false }
-		return u32(r), sz, true
+		if sz == 0 do return 0, 0, false
+		return r, sz, true
 	case .UTF16:
 		u  := vm.input.units
 		hi := u[pos]
@@ -35,7 +35,7 @@ read_forward :: proc(vm: ^VM, pos: int) -> (c: u32, width: int, ok: bool) {
 // Decode the code point ending just before `pos` (walking backwards). Returns (code point, width).
 @(private)
 read_back :: proc(vm: ^VM, pos: int) -> (c: u32, width: int) {
-	if pos <= 0 { return 0, 0 }
+	if pos <= 0 do return 0, 0
 	switch vm.input.kind {
 	case .UTF8:
 		// Step back over continuation bytes.
@@ -44,7 +44,7 @@ read_back :: proc(vm: ^VM, pos: int) -> (c: u32, width: int) {
 		for i > 0 && (vm.input.bytes[i] & 0xC0) == 0x80 { i -= 1 }
 
 		r, sz := utf8.decode_rune(vm.input.bytes[i:])
-		return u32(r), sz == 0 ?1: sz
+		return r, sz == 0 ?1: sz
 	case .UTF16:
 		u  := vm.input.units
 		lo := u[pos - 1]
@@ -100,17 +100,15 @@ at_word_boundary :: proc(vm: ^VM, pos: int) -> bool {
 match_back_ref :: proc(vm: ^VM, n: int, pos: ^int, fold: bool) -> bool {
 	s := vm.caps[2 * n]
 	e := vm.caps[2 * n + 1]
-	if s < 0 || e < 0 { return true }
+	if s < 0 || e < 0 do return true
 	// Walk the captured span and the current position code point by code point.
 	i := s
 	p := pos^
 
 	for i < e {
-		if p >= vm.n { return false }
-		rc, rw, rok := read_forward_at(vm, i)
-		if !rok { return false }
-		pc, pw, pok := read_forward(vm, p)
-		if !pok { return false }
+		if p >= vm.n do return false
+		rc, rw := read_forward_at(vm, i) or_return
+		pc, pw := read_forward(vm, p) or_return
 		if fold {
 			if u32(uni.canonicalize(rc, vm.unicode_mode)) != u32(uni.canonicalize(pc, vm.unicode_mode)) {
 				return false
@@ -168,9 +166,7 @@ run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 	vm.stack  = saved_stack
 	vm.guards = saved_guards
 
-	if st == .Match {
-		return true
-	}
+	if st == .Match do return true
 	// Restore captures on failure (negative lookaround handling happens in the caller via the match/neg test;
 	// here we only guarantee that a failed sub leaves no partial captures).
 	copy(vm.caps, snap)

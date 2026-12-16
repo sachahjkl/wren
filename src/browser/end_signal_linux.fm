@@ -9,12 +9,12 @@
 #import "trame:platform"
 #import "wb:base"
 
-end_signal_install :: proc(app: ^App) {
+end_signal_install :: proc(_: ^App) {
 	act: posix.sigaction_t
 	act.sa_handler = rawptr(proc "c" (sig: posix.Signal) {
 			// (a signal handler: an atomic store and the wake's one write to an eventfd, nothing that locks or allocates)
 			app := the_app
-			if app == nil { return }
+			if app == nil do return
 			app.end_signal.store(1, .Release)
 			context = base.process_context()
 			if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
@@ -25,6 +25,6 @@ end_signal_install :: proc(app: ^App) {
 
 // The loop's turn: a signal came, the browser ends (once).
 end_signal_check :: proc(app: ^App) {
-	if app.end_signal.load(.Acquire) == 0 || app.quitting { return }
+	if app.end_signal.load(.Acquire) == 0 || app.quitting do return
 	control_close(app, 0)
 }

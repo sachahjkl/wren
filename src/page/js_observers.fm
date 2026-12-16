@@ -67,7 +67,7 @@ obs_view :: #force_inline proc(f: ^Obs_Frame) -> ^lay.View {
 @(private)
 obs_frame_from :: proc(l: ^lay.Layout, vp: Viewport, p: ^Page = nil) -> (f: Obs_Frame) {
 	f.l, f.vp = l, vp
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 	if v := page_layout_view(p, l, vp); v != nil {
 		f.view_ptr = v
 	} else {
@@ -79,14 +79,8 @@ obs_frame_from :: proc(l: ^lay.Layout, vp: Viewport, p: ^Page = nil) -> (f: Obs_
 }
 
 @(private)
-obs_frame :: proc(p: ^Page) -> Obs_Frame {
-	l, vp := js_layout_now(p)
-	return obs_frame_from(l, vp, p)
-}
-
-@(private)
 obs_geometry :: proc(f: ^Obs_Frame, h: base.Handle) -> Element_Geometry {
-	if !f.ok { return {} }
+	if !f.ok do return {}
 	r, ok := lay.box_of_view(f.l, obs_view(f), h)
 	return geometry_of_rects(f.l, f.vp, h, r, ok)
 }
@@ -96,7 +90,7 @@ obs_geometry :: proc(f: ^Obs_Frame, h: base.Handle) -> Element_Geometry {
 @(private)
 observers_refresh :: proc(p: ^Page) {
 	w := p.web
-	if w == nil { return }
+	if w == nil do return
 	w.ro_active, w.io_active = false, false
 
 	for ro in collections.array_to_slice(&w.observers.resize) { if ro.targets.count > 0 { w.ro_active = true; break } }

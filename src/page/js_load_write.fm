@@ -20,7 +20,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:html"
 #import "std:collections"
-#import "std:os"
 
 ////////////////////////////////
 // <noscript> with scripting enabled
@@ -35,7 +34,7 @@ noscript_as_text :: proc(d: ^dom.Document) {
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
 		n   := dom.get(d, cur)
-		if n == nil { continue }
+		if n == nil do continue
 		if n.kind == .Element && n.name == "noscript" { collections.array_append(&found, cur); continue }
 
 		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
@@ -43,7 +42,7 @@ noscript_as_text :: proc(d: ^dom.Document) {
 
 	for el in collections.array_to_slice(&found) {
 		n := dom.get(d, el)
-		if n == nil || n.first_child == base.NIL_HANDLE { continue }
+		if n == nil || n.first_child == base.NIL_HANDLE do continue
 		if n.first_child == n.last_child && dom.get(d, n.first_child).kind == .Text { continue }
 		dom.set_text_content(d, el, serialize_html(d, el, false))
 	}
@@ -70,7 +69,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 
 		for part in ([2]base.Handle { thead, tbody }) {
 			pn := dom.get(tmp, part)
-			if pn == nil { continue }
+			if pn == nil do continue
 			dest := part == tbody && body_target != base.NIL_HANDLE ?body_target: target
 
 			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&tops, Reveal_Item { ch, dest }) }
@@ -86,7 +85,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 	for stack.count > 0 {
 		c := (collections.array_pop(&stack) or_else {})
 		n := dom.get(tmp, c.src)
-		if n == nil { continue }
+		if n == nil do continue
 		h: base.Handle
 		switch n.kind {
 		case .Element:
@@ -97,7 +96,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 		case .Text: h = dom.create_text(d, n.text)
 		case .Comment: h = dom.create_comment(d, n.text)
 		case .Doctype:
-			if c.parent != d.root { continue }
+			if c.parent != d.root do continue
 			public_id, system_id: string
 
 			for a in n.attrs {
@@ -143,7 +142,7 @@ insertion_parent :: proc(p: ^Page) -> (parent, body_target: base.Handle, whole_d
 
 // HTML "document.write()": `markup` at the insertion point (the steps of document.open first when there is none).
 document_write :: proc(p: ^Page, markup: string) -> Api_Error {
-	if p.worker != nil { return .Invalid_State }
+	if p.worker != nil do return .Invalid_State
 	s         := scripts_of(p)
 	ps        := &s.parser
 	ls        := &p.settings.js_load
@@ -153,7 +152,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 			log(p, .Warn, "document.write from an external script after the document was parsed is ignored (it would erase the document)")
 			return .None
 		}
-		if !document_open(p) { return .None }
+		if !document_open(p) do return .None
 	}
 	if s.write_depth >= ls.write_max_depth {
 		log(p, .Warn, fmt.temp("document.write nested more than {} deep is ignored (javascript.document_write.max_depth)", ls.write_max_depth))
@@ -168,7 +167,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 	ps.revealing += 1 // the copies' attributes register their handlers when revealed, not now
 	items        := markup_items(p, markup, parent, body_target, whole)
 	ps.revealing -= 1
-	if len(items) == 0 { return .None }
+	if len(items) == 0 do return .None
 	// spliced at the insertion point (after what the script wrote before, which may wait behind a written external
 	// script), then revealed now (a nested reveal: its scripts run before write returns, writing in turn)
 	at := max(ps.insert, ps.next)
@@ -179,7 +178,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 	s.write_depth += 1
 	ps.nesting    += 1
 	reveal_run(p)
-	if p.closed { return .None }
+	if p.closed do return .None
 	ps.nesting    -= 1
 	s.write_depth -= 1
 	written       := len(items) + ps.queue.count - queued
@@ -192,7 +191,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 document_open :: proc(p: ^Page) -> bool {
 	s  := scripts_of(p)
 	ps := &s.parser
-	if ps.active && ps.nesting > 0 { return false }
+	if ps.active && ps.nesting > 0 do return false
 	d := p.doc
 
 	// abort the active parser: what it had not attached yet goes
@@ -210,14 +209,14 @@ document_open :: proc(p: ^Page) -> bool {
 	// DOMContentLoaded listener must not see the new one's (it would open it again, forever). The engine forgets its
 	// records of them first (wj_document_opening: native/js/odin/load.odin), while the nodes are still connected.
 	if r := p.js; r != nil && !r.failed && r.inst != nil { js_call(p, r.inst, "wj_document_opening", nil) }
-	if p.closed { return false }
+	if p.closed do return false
 	dom.erase_listeners(d, d.root)
 	if p.web != nil && p.web.window != 0 { object_erase_listeners(p, p.web.window) }
 
 	// replace all children of the document with nothing
 	for {
 		root := dom.get(d, d.root)
-		if root == nil || root.first_child == base.NIL_HANDLE { break }
+		if root == nil || root.first_child == base.NIL_HANDLE do break
 		ch := root.first_child
 		dom.detach(d, ch)
 		dom.release(d, ch)
@@ -235,9 +234,9 @@ document_open :: proc(p: ^Page) -> bool {
 // HTML "document.close()": the script-created parser reaches its end.
 document_close :: proc(p: ^Page) {
 	s := p.scripts
-	if s == nil { return }
+	if s == nil do return
 	ps := &s.parser
-	if !ps.active || !ps.script_created { return }
+	if !ps.active || !ps.script_created do return
 	ps.script_created = false
 	reveal_run(p)
 	scripts_pump(p)
@@ -245,9 +244,9 @@ document_close :: proc(p: ^Page) {
 
 // The document becomes `markup` (a javascript: URL's string result).
 document_replace :: proc(p: ^Page, markup: string) {
-	if !document_open(p) { return }
+	if !document_open(p) do return
 	document_write(p, markup)
-	if p.closed { return }
+	if p.closed do return
 	document_close(p)
 }
 
@@ -255,20 +254,20 @@ document_replace :: proc(p: ^Page, markup: string) {
 @(private)
 xml_refuses_markup :: proc(c: ^Call) -> bool { return c.page.doc != nil && dom.is_xml_document(dom.get(c.page.doc, c.page.doc.root)) }
 
-Document_writeMarkup :: proc(c: ^Call, markup: string) -> Api_Error {
+api_host_document_write_markup :: proc(c: ^Call, markup: string) -> Api_Error {
 	if xml_refuses_markup(c) { return fail(c, .Invalid_State, "write() is not supported on an XML document.") }
 	return document_write(c.page, markup)
 }
 
-Document_openStream :: proc(c: ^Call) -> Api_Error {
-	if c.page.worker != nil { return .Invalid_State }
+api_host_document_open_stream :: proc(c: ^Call) -> Api_Error {
+	if c.page.worker != nil do return .Invalid_State
 	if xml_refuses_markup(c) { return fail(c, .Invalid_State, "open() is not supported on an XML document.") }
 	document_open(c.page)
 	return .None
 }
 
-Document_closeStream :: proc(c: ^Call) -> Api_Error {
-	if c.page.worker != nil { return .Invalid_State }
+api_host_document_close_stream :: proc(c: ^Call) -> Api_Error {
+	if c.page.worker != nil do return .Invalid_State
 	if xml_refuses_markup(c) { return fail(c, .Invalid_State, "close() is not supported on an XML document.") }
 	document_close(c.page)
 	return .None

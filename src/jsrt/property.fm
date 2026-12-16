@@ -29,7 +29,7 @@ desc_is_accessor :: #force_inline proc "contextless" (d: ^Prop_Desc) -> bool { r
 desc_is_data :: #force_inline proc "contextless" (d: ^Prop_Desc) -> bool { return .value in d.has || .writable in d.has }
 
 data_desc :: proc(v: Value, flags: Prop_Flags) -> Prop_Desc {
-	return Prop_Desc {value = v, getter = UNDEFINED, setter = UNDEFINED, flags = flags, has = {.value, .writable, .enumerable, .configurable}}
+	return Prop_Desc {value = v, getter = UNDEFINED, setter = UNDEFINED, .flags, has = {.value, .writable, .enumerable, .configurable}}
 }
 
 accessor_desc :: proc(get, set: Value, flags: Prop_Flags) -> Prop_Desc {
@@ -38,13 +38,13 @@ accessor_desc :: proc(get, set: Value, flags: Prop_Flags) -> Prop_Desc {
 
 @(private = "file")
 obj_val :: #force_inline proc "contextless" (o: ^Object) -> Value {
-	if o == nil { return UNDEFINED }
+	if o == nil do return UNDEFINED
 	return mk_obj(o)
 }
 
 @(private = "file")
 val_obj :: #force_inline proc "contextless" (v: Value) -> ^Object {
-	if v.tag == .object { return as_obj(v) }
+	if v.tag == .object do return as_obj(v)
 	return nil
 }
 
@@ -68,7 +68,7 @@ get_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc)
 		if is_typed_array_class(o.class) {
 			if n, isnum := atom_canonical_numeric(ctx, a); isnum {
 				v, valid := typed_array_get_index(ctx, o, n)
-				if !valid { return 0 }
+				if !valid do return 0
 				if d != nil { d^ = data_desc(v, CWE) }
 				return 1
 			}
@@ -88,7 +88,7 @@ get_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc)
 		}
 		return 0
 	}
-	if d == nil { return 1 }
+	if d == nil do return 1
 	p := o.shape.props.data[i]
 	s := &o.slots[i]
 	switch p.kind {
@@ -123,7 +123,7 @@ throw_cannot_define :: proc(ctx: ^_Pkg_Context, a: Atom) -> int {
 
 @(private = "file")
 fail_define :: #force_inline proc(ctx: ^_Pkg_Context, a: Atom, throw_flag: bool) -> int {
-	if throw_flag { return throw_cannot_define(ctx, a) }
+	if throw_flag do return throw_cannot_define(ctx, a)
 	return 0
 }
 
@@ -138,7 +138,7 @@ define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: Prop_Des
 			if (((o.bits >> 5) & 1) != 0) { ctx.rt.std_protos_touched = true }
 			len := array_length_u32(o)
 			lw  := .writable in o.shape.props.data[0].flags
-			if idx >= len && !lw { return fail_define(ctx, a, throw_flag) }
+			if idx >= len && !lw do return fail_define(ctx, a, throw_flag)
 			if ((((o.bits >> 2) & 1) != 0) || array_holey(o)) && atom_is_int(a) {
 				r, handled := fast_array_define(ctx, o, idx, &desc)
 				if handled {
@@ -153,7 +153,7 @@ define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: Prop_Des
 	case .arguments:
 		if idx, isi := atom_array_index(a); isi && (((o.bits >> 2) & 1) != 0) {
 			r, handled := fast_array_define(ctx, o, idx, &desc)
-			if handled { return r }
+			if handled do return r
 		}
 	case .mapped_arguments:
 		return mapped_args_define(ctx, o, a, &desc, throw_flag)
@@ -162,7 +162,7 @@ define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: Prop_Des
 			s := as_str(pd.v)
 			if idx, isi := atom_array_index(a); isi && idx < s.len {
 				cur := data_desc(mk_str(str_from_code_unit(ctx.rt, str_char_at(ctx.rt, s, int(idx)))), {.enumerable})
-				if !desc_compatible(ctx, &cur, &desc) { return fail_define(ctx, a, throw_flag) }
+				if !desc_compatible(ctx, &cur, &desc) do return fail_define(ctx, a, throw_flag)
 				return 1
 			}
 		}
@@ -187,11 +187,11 @@ define_own_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: Prop_Des
 // changing it?
 @(private = "file")
 desc_compatible :: proc(ctx: ^_Pkg_Context, cur: ^Prop_Desc, d: ^Prop_Desc) -> bool {
-	if .configurable in d.has && .configurable in d.flags { return false }
+	if .configurable in d.has && .configurable in d.flags do return false
 	if .enumerable in d.has && (.enumerable in d.flags) != (.enumerable in cur.flags) { return false }
-	if desc_is_accessor(d) { return false }
-	if .writable in d.has && .writable in d.flags { return false }
-	if .value in d.has && !same_value(ctx, d.value, cur.value) { return false }
+	if desc_is_accessor(d) do return false
+	if .writable in d.has && .writable in d.flags do return false
+	if .value in d.has && !same_value(ctx, d.value, cur.value) do return false
 	return true
 }
 
@@ -259,7 +259,7 @@ fast_array_define :: proc(ctx: ^_Pkg_Context, o: ^Object, idx: u32, d: ^Prop_Des
 
 // A fast or holey array becomes a dictionary array: its elements become properties of its shape.
 convert_to_slow_array :: proc(ctx: ^_Pkg_Context, o: ^Object) {
-	if !(((o.bits >> 2) & 1) != 0) && !array_holey(o) { return }
+	if !(((o.bits >> 2) & 1) != 0) && !array_holey(o) do return
 	rt     := ctx.rt
 	ad     := o.data.(Array_Data)
 	o.bits &= ~u8(1 << 2)
@@ -268,7 +268,7 @@ convert_to_slow_array :: proc(ctx: ^_Pkg_Context, o: ^Object) {
 	// index keys must come before the string keys added so far; enumeration sorts index keys, so
 	// appending is enough.
 	for i in 0..<ad.count {
-		if ad.values[i].tag == .uninitialized { continue } // a hole is no property
+		if ad.values[i].tag == .uninitialized do continue // a hole is no property
 		s      := add_property(rt, o, atom_from_u32(i), CWE)
 		s.value = ad.values[i]
 	}
@@ -287,7 +287,7 @@ convert_to_slow_array :: proc(ctx: ^_Pkg_Context, o: ^Object) {
 HOLE :: UNINITIALIZED
 
 array_holey :: #force_inline proc "contextless" (o: ^Object) -> bool {
-	if (((o.bits >> 2) & 1) != 0) || o.class != .array { return false }
+	if (((o.bits >> 2) & 1) != 0) || o.class != .array do return false
 	ad, ok := o.data.(Array_Data)
 	return ok && ad.count > 0
 }
@@ -303,7 +303,7 @@ object_has_elements :: #force_inline proc "contextless" (o: ^Object) -> bool {
 // object): ok = false for a hole, past them, or for any other object (a dictionary array's Array_Data is empty).
 array_own_element :: #force_inline proc "contextless" (o: ^Object, idx: u32) -> (v: Value, ok: bool) {
 	ad, is_array := &o.data.(Array_Data)
-	if !is_array || idx >= ad.count { return }
+	if !is_array || idx >= ad.count do return
 	v = ad.values[idx]
 	return v, v.tag != .uninitialized
 }
@@ -312,7 +312,7 @@ array_own_element :: #force_inline proc "contextless" (o: ^Object, idx: u32) -> 
 // elements is fast again (none of its index keys is in its shape). The caller knows `o` is fast or holey.
 @(private = "file")
 array_trim_holes :: proc "contextless" (o: ^Object, ad: ^Array_Data) {
-	if (((o.bits >> 2) & 1) != 0) { return }
+	if (((o.bits >> 2) & 1) != 0) do return
 
 	for ad.count > 0 && ad.values[ad.count - 1].tag == .uninitialized { ad.count -= 1 }
 
@@ -360,7 +360,7 @@ ordinary_define :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc, 
 				if .writable in d.has && .writable in d.flags { return fail_define(ctx, a, throw_flag) }
 				if .value in d.has {
 					cv := p.kind == .var_ref ?s.var_ref.pvalue^: s.value
-					if !same_value(ctx, d.value, cv) { return fail_define(ctx, a, throw_flag) }
+					if !same_value(ctx, d.value, cv) do return fail_define(ctx, a, throw_flag)
 				}
 			}
 		}
@@ -406,7 +406,7 @@ ordinary_define :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^Prop_Desc, 
 
 array_length_u32 :: #force_inline proc(o: ^Object) -> u32 {
 	v := o.slots[0].value
-	if v.tag == .int { return u32(v.u.i) }
+	if v.tag == .int do return u32(v.u.i)
 	return u32(v.u.f)
 }
 
@@ -417,9 +417,9 @@ array_define_length :: proc(ctx: ^_Pkg_Context, o: ^Object, d: ^Prop_Desc, throw
 		return ordinary_define(ctx, o, pa(.A_length), d, throw_flag)
 	}
 	new_len, ok := to_uint32(ctx, d.value)
-	if !ok { return -1 }
+	if !ok do return -1
 	num, ok2 := to_number(ctx, d.value)
-	if !ok2 { return -1 }
+	if !ok2 do return -1
 	if f64(new_len) != num {
 		throw_range_error(ctx, "invalid array length")
 		return -1
@@ -458,7 +458,7 @@ array_truncate :: proc(ctx: ^_Pkg_Context, o: ^Object, old_len, new_len: u32) ->
 			ad.count = new_len
 			array_trim_holes(o, ad)
 		}
-		if old_len <= ATOM_MAX_INT { return new_len, true }
+		if old_len <= ATOM_MAX_INT do return new_len, true
 		// indices above ATOM_MAX_INT live in the shape even on a fast array
 	}
 	// slow array: collect index keys >= new_len, delete from the highest
@@ -473,10 +473,8 @@ array_truncate :: proc(ctx: ^_Pkg_Context, o: ^Object, old_len, new_len: u32) ->
 	for k in collections.to_slice(&keys) {
 		ka := k <= ATOM_MAX_INT ?atom_from_u32(k): number_to_atom(ctx, f64(k))
 		i  := shape_find(o.shape, ka)
-		if i < 0 { continue }
-		if .configurable not_in o.shape.props.data[i].flags {
-			return k + 1, false
-		}
+		if i < 0 do continue
+		if .configurable not_in o.shape.props.data[i].flags do return k + 1, false
 		remove_property_at(ctx.rt, o, i)
 	}
 
@@ -510,11 +508,11 @@ sort_u32_asc :: proc(a: []u32) {
 
 		for {
 			child := 2 * root + 1
-			if child > end { return }
+			if child > end do return
 			sw := root
 			if a[sw] < a[child] { sw = child }
 			if child + 1 <= end && a[sw] < a[child + 1] { sw = child + 1 }
-			if sw == root { return }
+			if sw == root do return
 			a[root], a[sw] = a[sw], a[root]
 			root = sw
 		}
@@ -580,20 +578,19 @@ has_property :: proc(ctx: ^_Pkg_Context, o_in: ^Object, a: Atom) -> int {
 	o := o_in
 
 	for o != nil {
-		if o.class == .proxy { return proxy_has(ctx, o, a) }
+		if o.class == .proxy do return proxy_has(ctx, o, a)
 		if o.class == .host {
 			if ex := host_exotic_of(ctx.rt, o); ex != nil && ex.has_property != nil { return ex.has_property(ctx, o, a) }
 		}
 		// a namespace's [[HasProperty]] reads no binding, so an uninitialized one is still "in"
-		if o.class == .module_ns { return shape_find(o.shape, a) >= 0 ?1: 0 }
+		if o.class == .module_ns do return shape_find(o.shape, a) >= 0 ?1: 0
 		if is_typed_array_class(o.class) {
 			if n, isnum := atom_canonical_numeric(ctx, a); isnum {
 				_, valid := typed_array_get_index(ctx, o, n)
 				return valid ?1: 0
 			}
 		}
-		r := get_own_property(ctx, o, a, nil)
-		if r != 0 { return r }
+		get_own_property(ctx, o, a, nil) or_return
 		o = o.shape.proto
 	}
 
@@ -642,7 +639,7 @@ get_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, receiver: Value) -
 				return v
 			case .accessor:
 				g := s.getset.getter
-				if g == nil { return UNDEFINED }
+				if g == nil do return UNDEFINED
 				return call(ctx, mk_obj(g), receiver, {})
 			case .var_ref:
 				v := s.var_ref.pvalue^
@@ -687,8 +684,8 @@ get_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, receiver: Value) -
 			case .module_ns:
 				d: Prop_Desc
 				r := module_ns_get_own(ctx, o, a, &d)
-				if r < 0 { return EXCEPTION }
-				if r == 1 { return d.value }
+				if r < 0 do return EXCEPTION
+				if r == 1 do return d.value
 				return UNDEFINED
 			case .host:
 				// the own properties in the shape were tried above; an exotic [[Get]] replaces the rest of the walk
@@ -697,10 +694,10 @@ get_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, receiver: Value) -
 					if ex.get_own_property != nil {
 						d: Prop_Desc
 						r := ex.get_own_property(ctx, o, a, &d)
-						if r < 0 { return EXCEPTION }
+						if r < 0 do return EXCEPTION
 						if r > 0 {
 							if desc_is_accessor(&d) {
-								if d.getter.tag != .object { return UNDEFINED }
+								if d.getter.tag != .object do return UNDEFINED
 								return call(ctx, d.getter, receiver, {})
 							}
 							return d.value
@@ -711,7 +708,7 @@ get_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, receiver: Value) -
 				if is_typed_array_class(o.class) {
 					if n, isnum := atom_canonical_numeric(ctx, a); isnum {
 						v, valid := typed_array_get_index(ctx, o, n)
-						if !valid { return UNDEFINED }
+						if !valid do return UNDEFINED
 						return v
 					}
 				}
@@ -737,11 +734,11 @@ get_by_value :: proc(ctx: ^_Pkg_Context, obj: Value, key: Value) -> Value {
 		o := as_obj(obj)
 		if (((o.bits >> 2) & 1) != 0) {
 			ad := &o.data.(Array_Data)
-			if u32(key.u.i) < ad.count { return ad.values[key.u.i] }
+			if u32(key.u.i) < ad.count do return ad.values[key.u.i]
 		}
 		if is_typed_array_class(o.class) {
 			v, valid := typed_array_get_index(ctx, o, f64(key.u.i))
-			if valid { return v }
+			if valid do return v
 			return UNDEFINED
 		}
 		return get_property(ctx, obj, atom_from_u32(u32(key.u.i)), obj)
@@ -757,7 +754,7 @@ get_by_value :: proc(ctx: ^_Pkg_Context, obj: Value, key: Value) -> Value {
 		return throw_type_error(ctx, cat(ctx, "cannot read property '", ks, "' of ", is_null(obj) ?"null": "undefined"))
 	}
 	a, ok := to_property_key(ctx, key)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return get_property(ctx, obj, a, obj)
 }
 
@@ -788,7 +785,7 @@ throw_read_only :: proc(ctx: ^_Pkg_Context, a: Atom) -> int {
 
 @(private = "file")
 fail_set :: #force_inline proc(ctx: ^_Pkg_Context, a: Atom, throw_flag: bool) -> int {
-	if throw_flag { return throw_read_only(ctx, a) }
+	if throw_flag do return throw_read_only(ctx, a)
 	return 0
 }
 
@@ -813,7 +810,7 @@ set_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, val: Value, receiv
 	case .string:
 		s := as_str(obj)
 		if idx, isi := atom_array_index(a); isi && idx < s.len { return fail_set(ctx, a, throw_flag) }
-		if a == pa(.A_length) { return fail_set(ctx, a, throw_flag) }
+		if a == pa(.A_length) do return fail_set(ctx, a, throw_flag)
 		p = ctx.class_proto[.string]
 	case .int, .float:
 		p = ctx.class_proto[.number]
@@ -829,19 +826,19 @@ set_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, val: Value, receiv
 	recv_obj: ^Object = receiver.tag == .object ?as_obj(receiver): nil
 
 	chain: for p != nil {
-		if p.class == .module_ns { return fail_set(ctx, a, throw_flag) } // [[Set]] of a namespace is always false
+		if p.class == .module_ns do return fail_set(ctx, a, throw_flag) // [[Set]] of a namespace is always false
 		i := shape_find(p.shape, a)
 		if i >= 0 {
 			prop := p.shape.props.data[i]
 			s    := &p.slots[i]
 			if prop.kind == .accessor {
 				st := s.getset.setter
-				if st == nil { return fail_set(ctx, a, throw_flag) }
+				if st == nil do return fail_set(ctx, a, throw_flag)
 				r := call(ctx, mk_obj(st), receiver, {val})
-				if is_exception(r) { return -1 }
+				if is_exception(r) do return -1
 				return 1
 			}
-			if .writable not_in prop.flags { return fail_set(ctx, a, throw_flag) }
+			if .writable not_in prop.flags do return fail_set(ctx, a, throw_flag)
 			if p == recv_obj {
 				if prop.kind == .var_ref {
 					if s.var_ref.pvalue^.tag == .uninitialized {
@@ -900,7 +897,7 @@ set_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, val: Value, receiv
 					if n, isnum := atom_canonical_numeric(ctx, a); isnum {
 						if p == recv_obj {
 							r := typed_array_put(ctx, p, n, val)
-							if r == 0 { return fail_set(ctx, a, throw_flag) }
+							if r == 0 do return fail_set(ctx, a, throw_flag)
 							return r
 						}
 						if _, valid := typed_array_get_index(ctx, p, n); !valid { return 1 }
@@ -913,12 +910,12 @@ set_property :: proc(ctx: ^_Pkg_Context, obj: Value, a: Atom, val: Value, receiv
 	}
 
 	// define on the receiver
-	if recv_obj == nil { return fail_set(ctx, a, throw_flag) }
+	if recv_obj == nil do return fail_set(ctx, a, throw_flag)
 	r := recv_obj
 	if r.class == .proxy || is_typed_array_class(r.class) || r.class == .module_ns || (r.class == .host && host_exotic_of(rt, r) != nil) || r.class == .string || r.class == .mapped_arguments || r.class == .array || r.class == .arguments {
 		ed: Prop_Desc
 		res := get_own_property(ctx, r, a, &ed)
-		if res < 0 { return -1 }
+		if res < 0 do return -1
 		if res == 1 {
 			if desc_is_accessor(&ed) || .writable not_in ed.flags { return fail_set(ctx, a, throw_flag) }
 			nd := Prop_Desc {value = val, has = {.value}}
@@ -975,7 +972,7 @@ set_by_value :: proc(ctx: ^_Pkg_Context, obj: Value, key: Value, val: Value, thr
 		return -1
 	}
 	a, ok := to_property_key(ctx, key)
-	if !ok { return -1 }
+	if !ok do return -1
 	return set_property(ctx, obj, a, val, obj, throw_flag)
 }
 
@@ -1056,7 +1053,7 @@ delete_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 	}
 	if idx, isi := atom_array_index(a); isi && ((((o.bits >> 2) & 1) != 0) || array_holey(o)) {
 		ad := &o.data.(Array_Data)
-		if idx >= ad.count { return 1 }
+		if idx >= ad.count do return 1
 		if idx == ad.count - 1 {
 			ad.count -= 1
 			array_trim_holes(o, ad)
@@ -1071,8 +1068,8 @@ delete_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 		convert_to_slow_array(ctx, o)
 	}
 	i := shape_find(o.shape, a)
-	if i < 0 { return 1 }
-	if .configurable not_in o.shape.props.data[i].flags { return 0 }
+	if i < 0 do return 1
+	if .configurable not_in o.shape.props.data[i].flags do return 0
 	remove_property_at(ctx.rt, o, i)
 	return 1
 }
@@ -1080,9 +1077,9 @@ delete_property :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 // delete obj[key] with strict-mode failure reporting.
 delete_property_value :: #force_no_inline proc(ctx: ^_Pkg_Context, obj: Value, key: Value, strict: bool) -> int {
 	ov := to_object(ctx, obj)
-	if is_exception(ov) { return -1 }
+	if is_exception(ov) do return -1
 	a, ok := to_property_key(ctx, key)
-	if !ok { return -1 }
+	if !ok do return -1
 	r := delete_property(ctx, as_obj(ov), a)
 	if r == 0 && strict {
 		throw_type_error(ctx, cat(ctx, "cannot delete property '", atom_utf8(ctx.rt, a), "'"))
@@ -1118,11 +1115,11 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 	shape_ensure(o.shape)
 	if o.class == .host {
 		if ex := host_exotic_of(rt, o); ex != nil && ex.own_keys != nil {
-			if !ex.own_keys(ctx, o, out, filter) { return false }
+			if !ex.own_keys(ctx, o, out, filter) do return false
 		}
 	}
 	if .strings in filter {
-		n: u32 = 0
+		n: u32
 		if (((o.bits >> 2) & 1) != 0) {
 			n = o.data.(Array_Data).count
 		} else if array_holey(o) {
@@ -1167,7 +1164,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 				for j := i; j > 0; j -= 1 {
 					x, _ := atom_index(rt, big[j - 1])
 					y, _ := atom_index(rt, big[j])
-					if x <= y { break }
+					if x <= y do break
 					big[j - 1], big[j] = big[j], big[j - 1]
 				}
 			}
@@ -1181,7 +1178,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 	}
 	if .symbols in filter || .private_ in filter {
 		for p in collections.to_slice(&o.shape.props) {
-			if atom_is_int(p.atom) { continue }
+			if atom_is_int(p.atom) do continue
 			k := rt.atoms.data[p.atom].kind
 			if k == .private {
 				if .private_ in filter { collections.append(out, p.atom) }
@@ -1197,7 +1194,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 own_enumerable :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 	d: Prop_Desc
 	r := get_own_property(ctx, o, a, &d)
-	if r <= 0 { return r }
+	if r <= 0 do return r
 	return .enumerable in d.flags ?1: 0
 }
 
@@ -1205,7 +1202,7 @@ own_enumerable :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 
 // [[GetPrototypeOf]]: an object, NULL or EXCEPTION.
 get_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object) -> Value {
-	if o.class == .proxy { return proxy_get_prototype_of(ctx, o) }
+	if o.class == .proxy do return proxy_get_prototype_of(ctx, o)
 	return obj_or_null(o.shape.proto)
 }
 
@@ -1213,7 +1210,7 @@ get_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object) -> Value {
 set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, throw_flag: bool) -> int {
 	if o.class == .proxy { return proxy_set_prototype_of(ctx, o, proto, throw_flag) }
 	cur := o.shape.proto
-	if cur == proto { return 1 }
+	if cur == proto do return 1
 	if o == ctx.class_proto[.object] || (o.class == .object && is_immutable_proto(ctx, o)) {
 		if throw_flag { throw_type_error(ctx, "immutable prototype"); return -1 }
 		return 0
@@ -1228,7 +1225,7 @@ set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, throw_f
 			if throw_flag { throw_type_error(ctx, "circular prototype chain"); return -1 }
 			return 0
 		}
-		if p.class == .proxy { break }
+		if p.class == .proxy do break
 	}
 
 	set_object_proto(ctx.rt, o, proto)
@@ -1238,20 +1235,20 @@ set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, throw_f
 @(private = "file")
 is_immutable_proto :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
 	for c in collections.to_slice(&ctx.rt.contexts) {
-		if c.class_proto[.object] == o { return true }
+		if c.class_proto[.object] == o do return true
 	}
 
 	return false
 }
 
 is_extensible :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
-	if o.class == .proxy { return proxy_is_extensible(ctx, o) }
+	if o.class == .proxy do return proxy_is_extensible(ctx, o)
 	return ((o.bits & 1) != 0) ?1: 0
 }
 
 prevent_extensions :: proc(ctx: ^_Pkg_Context, o: ^Object) -> int {
-	if o.class == .proxy { return proxy_prevent_extensions(ctx, o) }
-	if is_typed_array_class(o.class) && !typed_array_is_fixed_length(o) { return 0 }
+	if o.class == .proxy do return proxy_prevent_extensions(ctx, o)
+	if is_typed_array_class(o.class) && !typed_array_is_fixed_length(o) do return 0
 	o.bits &= ~u8(1)
 	return 1
 }
@@ -1285,11 +1282,11 @@ to_property_descriptor :: proc(ctx: ^_Pkg_Context, v: Value, d: ^Prop_Desc) -> b
 	for f in DESC_FIELDS {
 		a := desc_field_atom(f)
 		h := has_property(ctx, o, a)
-		if h < 0 { return false }
-		if h == 0 { continue }
+		if h < 0 do return false
+		if h == 0 do continue
 		x := get(ctx, v, a)
-		if is_exception(x) { return false }
-		if !desc_field_set(ctx, d, f, x) { return false }
+		if is_exception(x) do return false
+		if !desc_field_set(ctx, d, f, x) do return false
 	}
 
 	return desc_check(ctx, d)
@@ -1359,18 +1356,18 @@ complete_property_descriptor :: proc(d: ^Prop_Desc) {
 
 // IsCompatiblePropertyDescriptor (used by Proxy invariants).
 is_compatible_descriptor :: proc(ctx: ^_Pkg_Context, extensible: bool, d: ^Prop_Desc, cur: ^Prop_Desc, has_cur: bool) -> bool {
-	if !has_cur { return extensible }
+	if !has_cur do return extensible
 	if .configurable not_in cur.flags {
-		if .configurable in d.has && .configurable in d.flags { return false }
+		if .configurable in d.has && .configurable in d.flags do return false
 		if .enumerable in d.has && (.enumerable in d.flags) != (.enumerable in cur.flags) { return false }
 		if desc_is_accessor(d) || desc_is_data(d) {
-			if desc_is_accessor(cur) != desc_is_accessor(d) { return false }
+			if desc_is_accessor(cur) != desc_is_accessor(d) do return false
 			if desc_is_accessor(cur) {
-				if .get in d.has && !same_value(ctx, d.getter, cur.getter) { return false }
-				if .set in d.has && !same_value(ctx, d.setter, cur.setter) { return false }
+				if .get in d.has && !same_value(ctx, d.getter, cur.getter) do return false
+				if .set in d.has && !same_value(ctx, d.setter, cur.setter) do return false
 			} else if .writable not_in cur.flags {
-				if .writable in d.has && .writable in d.flags { return false }
-				if .value in d.has && !same_value(ctx, d.value, cur.value) { return false }
+				if .writable in d.has && .writable in d.flags do return false
+				if .value in d.has && !same_value(ctx, d.value, cur.value) do return false
 			}
 		}
 	}
@@ -1380,28 +1377,28 @@ is_compatible_descriptor :: proc(ctx: ^_Pkg_Context, extensible: bool, d: ^Prop_
 // SetIntegrityLevel / TestIntegrityLevel.
 set_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> int {
 	r := prevent_extensions(ctx, o)
-	if r <= 0 { return r }
+	if r <= 0 do return r
 	keys := collections.array_make(Atom, 16, tmp(ctx.rt))
-	if !own_property_keys(ctx, o, &keys) { return -1 }
+	if !own_property_keys(ctx, o, &keys) do return -1
 	// The elements are CWE (fast or holey): sealing or freezing makes them differ, so they become a dictionary's.
 	if (((o.bits >> 2) & 1) != 0) || array_holey(o) { convert_to_slow_array(ctx, o) }
 
 	for k in collections.to_slice(&keys) {
 		if !frozen {
 			d := Prop_Desc {has = {.configurable}}
-			if define_own_property(ctx, o, k, d, true) < 0 { return -1 }
+			if define_own_property(ctx, o, k, d, true) < 0 do return -1
 		} else {
 			cur: Prop_Desc
 			g := get_own_property(ctx, o, k, &cur)
-			if g < 0 { return -1 }
-			if g == 0 { continue }
+			if g < 0 do return -1
+			if g == 0 do continue
 			d: Prop_Desc
 			if desc_is_accessor(&cur) {
 				d = Prop_Desc {has = {.configurable}}
 			} else {
 				d = Prop_Desc {has = {.configurable, .writable}}
 			}
-			if define_own_property(ctx, o, k, d, true) < 0 { return -1 }
+			if define_own_property(ctx, o, k, d, true) < 0 do return -1
 		}
 	}
 
@@ -1410,18 +1407,18 @@ set_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> int
 
 test_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> int {
 	e := is_extensible(ctx, o)
-	if e < 0 { return -1 }
-	if e == 1 { return 0 }
+	if e < 0 do return -1
+	if e == 1 do return 0
 	keys := collections.array_make(Atom, 16, tmp(ctx.rt))
-	if !own_property_keys(ctx, o, &keys) { return -1 }
+	if !own_property_keys(ctx, o, &keys) do return -1
 
 	for k in collections.to_slice(&keys) {
 		d: Prop_Desc
 		r := get_own_property(ctx, o, k, &d)
-		if r < 0 { return -1 }
-		if r == 0 { continue }
-		if .configurable in d.flags { return 0 }
-		if frozen && desc_is_data(&d) && .writable in d.flags { return 0 }
+		if r < 0 do return -1
+		if r == 0 do continue
+		if .configurable in d.flags do return 0
+		if frozen && desc_is_data(&d) && .writable in d.flags do return 0
 	}
 
 	return 1
@@ -1433,18 +1430,18 @@ test_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> in
 length_of_array_like :: proc(ctx: ^_Pkg_Context, obj: Value) -> (i64, bool) {
 	if obj.tag == .object {
 		o := as_obj(obj)
-		if o.class == .array { return i64(array_length_u32(o)), true }
+		if o.class == .array do return i64(array_length_u32(o)), true
 	}
 	v := get(ctx, obj, pa(.A_length))
-	if is_exception(v) { return 0, false }
+	if is_exception(v) do return 0, false
 	return to_length(ctx, v)
 }
 
 // GetMethod: undefined for nullish, TypeError when not callable.
 get_method :: proc(ctx: ^_Pkg_Context, v: Value, a: Atom) -> Value {
 	f := get(ctx, v, a)
-	if is_exception(f) { return EXCEPTION }
-	if is_nullish(f) { return UNDEFINED }
+	if is_exception(f) do return EXCEPTION
+	if is_nullish(f) do return UNDEFINED
 	if !is_callable(f) { return throw_type_error(ctx, cat(ctx, "'", atom_utf8(ctx.rt, a), "' is not a function")) }
 	return f
 }
@@ -1452,7 +1449,7 @@ get_method :: proc(ctx: ^_Pkg_Context, v: Value, a: Atom) -> Value {
 // Invoke(V, P, args).
 invoke :: proc(ctx: ^_Pkg_Context, v: Value, a: Atom, args: []Value) -> Value {
 	f := get(ctx, v, a)
-	if is_exception(f) { return EXCEPTION }
+	if is_exception(f) do return EXCEPTION
 	return call(ctx, f, v, args)
 }
 

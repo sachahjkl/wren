@@ -6,16 +6,15 @@
 
 #import "trame:platform"
 #import "std:memory"
-#import "std:os"
 
 // Text, and markup when given: what Copy puts on the clipboard for a selection.
 clipboard_set_rich :: proc(app: ^App, text, html, source_url: string) -> bool {
-	return platform.clipboard_set(active_window(app).win, {text = text, html = html, source_url = source_url})
+	return platform.clipboard_set(active_window(app).win, {.text, .html, .source_url})
 }
 
 // An image (RGBA8, straight alpha, sRGB, rows of `stride` bytes).
 clipboard_set_image :: proc(app: ^App, rgba: []u8, w, h, stride: int) -> bool {
-	if w <= 0 || h <= 0 || len(rgba) < stride * (h - 1) + w * 4 { return false }
+	if w <= 0 || h <= 0 || len(rgba) < stride * (h - 1) + w * 4 do return false
 	px := rgba
 	if stride != w * 4 {
 		px = (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)

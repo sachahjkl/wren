@@ -18,7 +18,7 @@ PADDLE_DESCRIPTION :: "Personal, perpetual licence for Wren, with two years of u
 
 run_paddle :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Apply -Environment= -ProductName= -Amount= -Currency=")
-	if !ok { return 2 }
+	if !ok do return 2
 	environment := tooling.flag(f, "-Environment", "sandbox")
 	if environment != "sandbox" && environment != "live" { _ = os.write_standard_error("paddle: -Environment sandbox or live\n"); return 2 }
 	base     := environment == "live" ?"https://api.paddle.com": "https://sandbox-api.paddle.com"
@@ -49,7 +49,7 @@ run_paddle :: proc(args: []string) -> int {
 		_ = os.write_standard_output(fmt.to_string("product exists: {}\n", product_id))
 	} else {
 		made, got := paddle_call(base, key, "POST", "/products", product)
-		if !got || len(made) == 0 { return 1 }
+		if !got || len(made) == 0 do return 1
 		product_id = json_str(made[0], "id")
 		_ = os.write_standard_output(fmt.to_string("product created: {}\n", product_id))
 	}
@@ -67,7 +67,7 @@ run_paddle :: proc(args: []string) -> int {
 		_ = os.write_standard_output(fmt.to_string("price exists: {}\n", price_id))
 	} else {
 		made, got := paddle_call(base, key, "POST", "/prices", price_of(product_id, amount, currency))
-		if !got || len(made) == 0 { return 1 }
+		if !got || len(made) == 0 do return 1
 		price_id = json_str(made[0], "id")
 		_        = os.write_standard_output(fmt.to_string("price created: {}\n", price_id))
 	}
@@ -94,7 +94,7 @@ paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Valu
 	v, err := json.parse(text, allocator = context.temp_allocator)
 	if err.kind != .None { _ = os.write_standard_error(fmt.to_string("paddle: {} {}: not JSON: {}\n", method, path, text)); return nil, false }
 	root := json_obj(v)
-	if e, has := json.object_get(&root, "error"); has { _ = os.write_standard_error(fmt.to_string("paddle answered an error to {} {}: {}\n", method, path, "<json.Value>")); return nil, false }
+	if _, has := json.object_get(&root, "error"); has { _ = os.write_standard_error(fmt.to_string("paddle answered an error to {} {}: {}\n", method, path, "<json.Value>")); return nil, false }
 	#partial switch d in (json.object_get(&root, "data") or_else nil) {
 	case json.Array: return json.array_slice(&d), true
 	case json.Object: out := (memory.make_slice(json.Value, 1, context.temp_allocator) or_else nil); out[0] = d; return out, true

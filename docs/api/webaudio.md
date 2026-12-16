@@ -33,7 +33,7 @@ The preference webaudio.enabled.
 
 Odin: `webaudio.enabled`.
 
-Host: `WebAudio_enabled :: proc(c: ^Call) -> bool`
+Host: `api_host_web_audio_enabled :: proc(c: ^Call) -> bool`
 
 ### `WebAudio_fullyActive`
 
@@ -45,7 +45,7 @@ The document can start something (not gone, not in the back/forward cache).
 
 Odin: `webaudio.fullyActive`.
 
-Host: `WebAudio_fullyActive :: proc(c: ^Call) -> bool`
+Host: `api_host_web_audio_fully_active :: proc(c: ^Call) -> bool`
 
 ### `WebAudio_defaultRate`
 
@@ -57,7 +57,7 @@ The sample rate of a context that does not ask for one.
 
 Odin: `webaudio.defaultRate`.
 
-Host: `WebAudio_defaultRate :: proc(c: ^Call) -> f64`
+Host: `api_host_web_audio_default_rate :: proc(c: ^Call) -> f64`
 
 ### `WebAudio_maxBufferBytes`
 
@@ -69,7 +69,7 @@ The largest AudioBuffer, in bytes of samples.
 
 Odin: `webaudio.maxBufferBytes`.
 
-Host: `WebAudio_maxBufferBytes :: proc(c: ^Call) -> f64`
+Host: `api_host_web_audio_max_buffer_bytes :: proc(c: ^Call) -> f64`
 
 ### `WebAudio_create`
 
@@ -81,7 +81,7 @@ A graph. offline_frames 0: an AudioContext, else an OfflineAudioContext of that 
 
 Odin: `webaudio.create`.
 
-Host: `WebAudio_create :: proc(c: ^Call, rate: f64, channels: u32, offline_frames: u32, latency: f64, notify: u32, user: i32) -> u64`
+Host: `api_host_web_audio_create :: proc(c: ^Call, rate: f64, channels: u32, offline_frames: u32, latency: f64, notify: u32, user: i32) -> u64`
 
 ### `WebAudio_resume`
 
@@ -93,7 +93,7 @@ The page wants the context to run: at once if the autoplay policy allows, else a
 
 Odin: `webaudio.resume`.
 
-Host: `WebAudio_resume :: proc(c: ^Call, graph: u64)`
+Host: `api_host_web_audio_resume :: proc(c: ^Call, graph: u64)`
 
 ### `WebAudio_suspend`
 
@@ -105,7 +105,7 @@ false: it was not running (no state change will come).
 
 Odin: `webaudio.suspend`.
 
-Host: `WebAudio_suspend :: proc(c: ^Call, graph: u64) -> bool`
+Host: `api_host_web_audio_suspend :: proc(c: ^Call, graph: u64) -> bool`
 
 ### `WebAudio_close`
 
@@ -115,7 +115,7 @@ void WebAudio_close(u64 graph)
 
 Odin: `webaudio.close`.
 
-Host: `WebAudio_close :: proc(c: ^Call, graph: u64)`
+Host: `api_host_web_audio_close :: proc(c: ^Call, graph: u64)`
 
 ### `WebAudio_time`
 
@@ -125,7 +125,7 @@ f64 WebAudio_time(u64 graph)
 
 Odin: `webaudio.time`.
 
-Host: `WebAudio_time :: proc(c: ^Call, graph: u64) -> f64`
+Host: `api_host_web_audio_time :: proc(c: ^Call, graph: u64) -> f64`
 
 ### `WebAudio_queued`
 
@@ -137,7 +137,7 @@ Seconds of audio queued ahead of the device.
 
 Odin: `webaudio.queued`.
 
-Host: `WebAudio_queued :: proc(c: ^Call, graph: u64) -> f64`
+Host: `api_host_web_audio_queued :: proc(c: ^Call, graph: u64) -> f64`
 
 ### `WebAudio_render`
 
@@ -149,7 +149,7 @@ Starts an OfflineAudioContext's rendering.
 
 Odin: `webaudio.render`.
 
-Host: `WebAudio_render :: proc(c: ^Call, graph: u64, frames: u32) -> bool`
+Host: `api_host_web_audio_render :: proc(c: ^Call, graph: u64, frames: u32) -> bool`
 
 ### `WebAudio_takeResult`
 
@@ -161,7 +161,7 @@ The rendering that is over, as a buffer. 0: none.
 
 Odin: `webaudio.takeResult`.
 
-Host: `WebAudio_takeResult :: proc(c: ^Call, graph: u64) -> u64`
+Host: `api_host_web_audio_take_result :: proc(c: ^Call, graph: u64) -> u64`
 
 ### `WebAudio_offlineSuspend`
 
@@ -171,7 +171,7 @@ bool WebAudio_offlineSuspend(u64 graph, f64 frame)
 
 Odin: `webaudio.offlineSuspend`.
 
-Host: `WebAudio_offlineSuspend :: proc(c: ^Call, graph: u64, frame: f64) -> bool`
+Host: `api_host_web_audio_offline_suspend :: proc(c: ^Call, graph: u64, frame: f64) -> bool`
 
 ### `WebAudio_offlineResume`
 
@@ -181,7 +181,7 @@ void WebAudio_offlineResume(u64 graph)
 
 Odin: `webaudio.offlineResume`.
 
-Host: `WebAudio_offlineResume :: proc(c: ^Call, graph: u64)`
+Host: `api_host_web_audio_offline_resume :: proc(c: ^Call, graph: u64)`
 
 ### `WebAudio_nodeCreate`
 
@@ -193,7 +193,7 @@ A node. first, second: a splitter's or merger's count, a delay's longest delay, 
 
 Odin: `webaudio.nodeCreate`.
 
-Host: `WebAudio_nodeCreate :: proc(c: ^Call, graph: u64, kind: i32, first: f64, second: f64) -> i32`
+Host: `api_host_web_audio_node_create :: proc(c: ^Call, graph: u64, kind: i32, first: f64, second: f64) -> i32`
 
 ### `WebAudio_nodeRelease`
 
@@ -205,7 +205,7 @@ The object of a node is gone: it leaves the graph once it can give nothing any m
 
 Odin: `webaudio.nodeRelease`.
 
-Host: `WebAudio_nodeRelease :: proc(c: ^Call, graph: u64, node: i32)`
+Host: `api_host_web_audio_node_release :: proc(c: ^Call, graph: u64, node: i32)`
 
 ### `WebAudio_connect`
 
@@ -215,7 +215,7 @@ bool WebAudio_connect(u64 graph, i32 from, i32 output, i32 to, i32 input, bool p
 
 Odin: `webaudio.connect`.
 
-Host: `WebAudio_connect :: proc(c: ^Call, graph: u64, from: i32, output: i32, to: i32, input: i32, param: bool) -> bool`
+Host: `api_host_web_audio_connect :: proc(c: ^Call, graph: u64, from: i32, output: i32, to: i32, input: i32, param: bool) -> bool`
 
 ### `WebAudio_disconnect`
 
@@ -227,7 +227,7 @@ i32 WebAudio_disconnect(u64 graph, i32 from, i32 output, i32 to, i32 input, bool
 
 Odin: `webaudio.disconnect`.
 
-Host: `WebAudio_disconnect :: proc(c: ^Call, graph: u64, from: i32, output: i32, to: i32, input: i32, param: bool) -> i32`
+Host: `api_host_web_audio_disconnect :: proc(c: ^Call, graph: u64, from: i32, output: i32, to: i32, input: i32, param: bool) -> i32`
 
 ### `WebAudio_nodeSet`
 
@@ -237,7 +237,7 @@ void WebAudio_nodeSet(u64 graph, i32 node, i32 field, f64 value)
 
 Odin: `webaudio.nodeSet`.
 
-Host: `WebAudio_nodeSet :: proc(c: ^Call, graph: u64, node: i32, field: i32, value: f64)`
+Host: `api_host_web_audio_node_set :: proc(c: ^Call, graph: u64, node: i32, field: i32, value: f64)`
 
 ### `WebAudio_nodeGet`
 
@@ -247,7 +247,7 @@ f64 WebAudio_nodeGet(u64 graph, i32 node, i32 field)
 
 Odin: `webaudio.nodeGet`.
 
-Host: `WebAudio_nodeGet :: proc(c: ^Call, graph: u64, node: i32, field: i32) -> f64`
+Host: `api_host_web_audio_node_get :: proc(c: ^Call, graph: u64, node: i32, field: i32) -> f64`
 
 ### `WebAudio_start`
 
@@ -257,7 +257,7 @@ void WebAudio_start(u64 graph, i32 node, f64 at, f64 offset, f64 duration)
 
 Odin: `webaudio.start`.
 
-Host: `WebAudio_start :: proc(c: ^Call, graph: u64, node: i32, at: f64, offset: f64, duration: f64)`
+Host: `api_host_web_audio_start :: proc(c: ^Call, graph: u64, node: i32, at: f64, offset: f64, duration: f64)`
 
 ### `WebAudio_stop`
 
@@ -267,7 +267,7 @@ void WebAudio_stop(u64 graph, i32 node, f64 at)
 
 Odin: `webaudio.stop`.
 
-Host: `WebAudio_stop :: proc(c: ^Call, graph: u64, node: i32, at: f64)`
+Host: `api_host_web_audio_stop :: proc(c: ^Call, graph: u64, node: i32, at: f64)`
 
 ### `WebAudio_setBuffer`
 
@@ -277,7 +277,7 @@ void WebAudio_setBuffer(u64 graph, i32 node, u64 pcm)
 
 Odin: `webaudio.setBuffer`.
 
-Host: `WebAudio_setBuffer :: proc(c: ^Call, graph: u64, node: i32, pcm: u64)`
+Host: `api_host_web_audio_set_buffer :: proc(c: ^Call, graph: u64, node: i32, pcm: u64)`
 
 ### `WebAudio_setConvolver`
 
@@ -287,7 +287,7 @@ void WebAudio_setConvolver(u64 graph, i32 node, u64 pcm, bool normalize)
 
 Odin: `webaudio.setConvolver`.
 
-Host: `WebAudio_setConvolver :: proc(c: ^Call, graph: u64, node: i32, pcm: u64, normalize: bool)`
+Host: `api_host_web_audio_set_convolver :: proc(c: ^Call, graph: u64, node: i32, pcm: u64, normalize: bool)`
 
 ### `WebAudio_setCurve`
 
@@ -297,7 +297,7 @@ void WebAudio_setCurve(u64 graph, i32 node, bytes curve)
 
 Odin: `webaudio.setCurve`.
 
-Host: `WebAudio_setCurve :: proc(c: ^Call, graph: u64, node: i32, curve: []u8)`
+Host: `api_host_web_audio_set_curve :: proc(c: ^Call, graph: u64, node: i32, curve: []u8)`
 
 ### `WebAudio_setWave`
 
@@ -307,7 +307,7 @@ void WebAudio_setWave(u64 graph, i32 node, bytes real, bytes imag, bool normaliz
 
 Odin: `webaudio.setWave`.
 
-Host: `WebAudio_setWave :: proc(c: ^Call, graph: u64, node: i32, real: []u8, imag: []u8, normalize: bool)`
+Host: `api_host_web_audio_set_wave :: proc(c: ^Call, graph: u64, node: i32, real: []u8, imag: []u8, normalize: bool)`
 
 ### `WebAudio_captureElement`
 
@@ -319,7 +319,7 @@ The audio of a media element comes to this node from now on (and no longer to th
 
 Odin: `webaudio.captureElement`.
 
-Host: `WebAudio_captureElement :: proc(c: ^Call, graph: u64, node: i32, element: Api_Element) -> bool`
+Host: `api_host_web_audio_capture_element :: proc(c: ^Call, graph: u64, node: i32, element: Api_Element) -> bool`
 
 ### `WebAudio_paramGet`
 
@@ -329,7 +329,7 @@ f64 WebAudio_paramGet(u64 graph, i32 node, i32 index)
 
 Odin: `webaudio.paramGet`.
 
-Host: `WebAudio_paramGet :: proc(c: ^Call, graph: u64, node: i32, index: i32) -> f64`
+Host: `api_host_web_audio_param_get :: proc(c: ^Call, graph: u64, node: i32, index: i32) -> f64`
 
 ### `WebAudio_paramSet`
 
@@ -339,7 +339,7 @@ bool WebAudio_paramSet(u64 graph, i32 node, i32 index, f64 value)
 
 Odin: `webaudio.paramSet`.
 
-Host: `WebAudio_paramSet :: proc(c: ^Call, graph: u64, node: i32, index: i32, value: f64) -> bool`
+Host: `api_host_web_audio_param_set :: proc(c: ^Call, graph: u64, node: i32, index: i32, value: f64) -> bool`
 
 ### `WebAudio_paramRate`
 
@@ -349,7 +349,7 @@ void WebAudio_paramRate(u64 graph, i32 node, i32 index, bool a_rate)
 
 Odin: `webaudio.paramRate`.
 
-Host: `WebAudio_paramRate :: proc(c: ^Call, graph: u64, node: i32, index: i32, a_rate: bool)`
+Host: `api_host_web_audio_param_rate :: proc(c: ^Call, graph: u64, node: i32, index: i32, a_rate: bool)`
 
 ### `WebAudio_paramEvent`
 
@@ -361,7 +361,7 @@ kind: 0 setValue, 1 linearRamp, 2 exponentialRamp, 3 setTarget, 4 setValueCurve.
 
 Odin: `webaudio.paramEvent`.
 
-Host: `WebAudio_paramEvent :: proc(c: ^Call, graph: u64, node: i32, index: i32, kind: i32, time: f64, value: f64, extra: f64, curve: []u8) -> bool`
+Host: `api_host_web_audio_param_event :: proc(c: ^Call, graph: u64, node: i32, index: i32, kind: i32, time: f64, value: f64, extra: f64, curve: []u8) -> bool`
 
 ### `WebAudio_paramCancel`
 
@@ -371,7 +371,7 @@ void WebAudio_paramCancel(u64 graph, i32 node, i32 index, f64 time, bool hold)
 
 Odin: `webaudio.paramCancel`.
 
-Host: `WebAudio_paramCancel :: proc(c: ^Call, graph: u64, node: i32, index: i32, time: f64, hold: bool)`
+Host: `api_host_web_audio_param_cancel :: proc(c: ^Call, graph: u64, node: i32, index: i32, time: f64, hold: bool)`
 
 ### `WebAudio_biquadResponse`
 
@@ -381,7 +381,7 @@ void WebAudio_biquadResponse(u64 graph, i32 node, bytes frequencies, out bytes m
 
 Odin: `webaudio.biquadResponse`.
 
-Host: `WebAudio_biquadResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies: []u8, magnitude: []u8, phase: []u8)`
+Host: `api_host_web_audio_biquad_response :: proc(c: ^Call, graph: u64, node: i32, frequencies: []u8, magnitude: []u8, phase: []u8)`
 
 ### `WebAudio_setIir`
 
@@ -393,7 +393,7 @@ The coefficients of an IIRFilterNode (64-bit floats).
 
 Odin: `webaudio.setIir`.
 
-Host: `WebAudio_setIir :: proc(c: ^Call, graph: u64, node: i32, feedforward: []u8, feedback: []u8)`
+Host: `api_host_web_audio_set_iir :: proc(c: ^Call, graph: u64, node: i32, feedforward: []u8, feedback: []u8)`
 
 ### `WebAudio_iirResponse`
 
@@ -403,7 +403,7 @@ void WebAudio_iirResponse(u64 graph, i32 node, bytes frequencies, out bytes magn
 
 Odin: `webaudio.iirResponse`.
 
-Host: `WebAudio_iirResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies: []u8, magnitude: []u8, phase: []u8)`
+Host: `api_host_web_audio_iir_response :: proc(c: ^Call, graph: u64, node: i32, frequencies: []u8, magnitude: []u8, phase: []u8)`
 
 ### `WebAudio_analyserRead`
 
@@ -415,7 +415,7 @@ what: 0 float frequency, 1 byte frequency, 2 float time, 3 byte time.
 
 Odin: `webaudio.analyserRead`.
 
-Host: `WebAudio_analyserRead :: proc(c: ^Call, graph: u64, node: i32, what: i32, values: []u8) -> i32`
+Host: `api_host_web_audio_analyser_read :: proc(c: ^Call, graph: u64, node: i32, what: i32, values: []u8) -> i32`
 
 ### `WebAudio_scriptPull`
 
@@ -425,7 +425,7 @@ void WebAudio_scriptPull(u64 graph, i32 node, out bytes values)
 
 Odin: `webaudio.scriptPull`.
 
-Host: `WebAudio_scriptPull :: proc(c: ^Call, graph: u64, node: i32, values: []u8)`
+Host: `api_host_web_audio_script_pull :: proc(c: ^Call, graph: u64, node: i32, values: []u8)`
 
 ### `WebAudio_scriptPush`
 
@@ -435,7 +435,7 @@ void WebAudio_scriptPush(u64 graph, i32 node, bytes values)
 
 Odin: `webaudio.scriptPush`.
 
-Host: `WebAudio_scriptPush :: proc(c: ^Call, graph: u64, node: i32, values: []u8)`
+Host: `api_host_web_audio_script_push :: proc(c: ^Call, graph: u64, node: i32, values: []u8)`
 
 ### `WebAudio_pcmCreate`
 
@@ -447,7 +447,7 @@ A buffer of zeros in the browser. 0: past webaudio.max_buffer_mb or the page's m
 
 Odin: `webaudio.pcmCreate`.
 
-Host: `WebAudio_pcmCreate :: proc(c: ^Call, channels: u32, length: u32, rate: f64) -> u64`
+Host: `api_host_web_audio_pcm_create :: proc(c: ^Call, channels: u32, length: u32, rate: f64) -> u64`
 
 ### `WebAudio_pcmWrite`
 
@@ -459,7 +459,7 @@ What a graph plays keeps what it had: the samples are only replaced when they di
 
 Odin: `webaudio.pcmWrite`.
 
-Host: `WebAudio_pcmWrite :: proc(c: ^Call, pcm: u64, channel: u32, start: u32, values: []u8)`
+Host: `api_host_web_audio_pcm_write :: proc(c: ^Call, pcm: u64, channel: u32, start: u32, values: []u8)`
 
 ### `WebAudio_pcmRead`
 
@@ -469,7 +469,7 @@ void WebAudio_pcmRead(u64 pcm, u32 channel, u32 start, out bytes values)
 
 Odin: `webaudio.pcmRead`.
 
-Host: `WebAudio_pcmRead :: proc(c: ^Call, pcm: u64, channel: u32, start: u32, values: []u8)`
+Host: `api_host_web_audio_pcm_read :: proc(c: ^Call, pcm: u64, channel: u32, start: u32, values: []u8)`
 
 ### `WebAudio_pcmInfo`
 
@@ -481,7 +481,7 @@ which: 0 channels, 1 length, 2 sample rate.
 
 Odin: `webaudio.pcmInfo`.
 
-Host: `WebAudio_pcmInfo :: proc(c: ^Call, pcm: u64, which: i32) -> f64`
+Host: `api_host_web_audio_pcm_info :: proc(c: ^Call, pcm: u64, which: i32) -> f64`
 
 ### `WebAudio_decode`
 
@@ -493,7 +493,7 @@ decodeAudioData: a promise of a buffer (a u64 object handle), on a blocking thre
 
 Odin: `webaudio.decode`.
 
-Host: `WebAudio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64`
+Host: `api_host_web_audio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64`
 
 ### `WebAudio_workletStart`
 
@@ -505,7 +505,7 @@ The realm of a context's AudioWorklet: a Worker object on its own thread, starte
 
 Odin: `webaudio.workletStart`.
 
-Host: `WebAudio_workletStart :: proc(c: ^Call, graph: u64) -> u64`
+Host: `api_host_web_audio_worklet_start :: proc(c: ^Call, graph: u64) -> u64`
 
 ### `WebAudio_workletStop`
 
@@ -517,7 +517,7 @@ Stops the realm (a context closed, or its realm stalled); the nodes then give si
 
 Odin: `webaudio.workletStop`.
 
-Host: `WebAudio_workletStop :: proc(c: ^Call, graph: u64)`
+Host: `api_host_web_audio_worklet_stop :: proc(c: ^Call, graph: u64)`
 
 ### `WebAudio_workletNode`
 
@@ -529,7 +529,7 @@ An AudioWorkletNode's node: processor is the number the realm knows it by, outpu
 
 Odin: `webaudio.workletNode`.
 
-Host: `WebAudio_workletNode :: proc(c: ^Call, graph: u64, inputs: i32, outputs: i32, params: i32, processor: i32, output_channels: []u8) -> i32`
+Host: `api_host_web_audio_worklet_node :: proc(c: ^Call, graph: u64, inputs: i32, outputs: i32, params: i32, processor: i32, output_channels: []u8) -> i32`
 
 ### `WebAudio_workletParam`
 
@@ -541,7 +541,7 @@ What a registered parameter is (AudioParamDescriptor).
 
 Odin: `webaudio.workletParam`.
 
-Host: `WebAudio_workletParam :: proc(c: ^Call, graph: u64, node: i32, index: i32, default_value: f64, min_value: f64, max_value: f64, a_rate: bool)`
+Host: `api_host_web_audio_worklet_param :: proc(c: ^Call, graph: u64, node: i32, index: i32, default_value: f64, min_value: f64, max_value: f64, a_rate: bool)`
 
 ### `AudioWorkletRealm_sampleRate`
 
@@ -553,7 +553,7 @@ In an AudioWorklet's realm: its context's sample rate (0 in any other realm).
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_sampleRate :: proc(c: ^Call) -> f64`
+Host: `api_host_audio_worklet_realm_sample_rate :: proc(c: ^Call) -> f64`
 
 ### `AudioWorkletRealm_frame`
 
@@ -565,7 +565,7 @@ The request taken (AudioWorkletRealm_layout): its first frame.
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_frame :: proc(c: ^Call) -> f64`
+Host: `api_host_audio_worklet_realm_frame :: proc(c: ^Call) -> f64`
 
 ### `AudioWorkletRealm_layout`
 
@@ -579,7 +579,7 @@ fits (nothing written) the array is too small and the request stays taken.
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_layout :: proc(c: ^Call, layout: []u8) -> i32`
+Host: `api_host_audio_worklet_realm_layout :: proc(c: ^Call, layout: []u8) -> i32`
 
 ### `AudioWorkletRealm_read`
 
@@ -591,7 +591,7 @@ Samples of the request taken, from a position in samples (inputs, then params, t
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_read :: proc(c: ^Call, at: i32, values: []u8)`
+Host: `api_host_audio_worklet_realm_read :: proc(c: ^Call, at: i32, values: []u8)`
 
 ### `AudioWorkletRealm_write`
 
@@ -601,7 +601,7 @@ void AudioWorkletRealm_write(i32 at, bytes values)
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_write :: proc(c: ^Call, at: i32, values: []u8)`
+Host: `api_host_audio_worklet_realm_write :: proc(c: ^Call, at: i32, values: []u8)`
 
 ### `AudioWorkletRealm_finish`
 
@@ -613,7 +613,7 @@ The answer: 0 process() returned true, 1 false, 2 it threw, 3 no processor yet.
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_finish :: proc(c: ^Call, status: i32)`
+Host: `api_host_audio_worklet_realm_finish :: proc(c: ^Call, status: i32)`
 
 ### `AudioWorkletRealm_dropped`
 
@@ -625,5 +625,5 @@ A processor whose node left the graph, -1 when none is left to tell.
 
 Exposed to: Worker.
 
-Host: `AudioWorkletRealm_dropped :: proc(c: ^Call) -> i32`
+Host: `api_host_audio_worklet_realm_dropped :: proc(c: ^Call) -> i32`
 

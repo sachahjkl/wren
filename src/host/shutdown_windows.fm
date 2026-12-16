@@ -4,7 +4,6 @@ tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 win :: #import "std:sys/windows"
-#import "std:os"
 
 @(private = "file")
 ABOVE_NORMAL_PRIORITY_CLASS :: 0x00008000

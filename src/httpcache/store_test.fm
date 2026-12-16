@@ -46,7 +46,7 @@ pump_until :: proc(l: ^host.Loop, cond: proc(data: rawptr) -> bool, data: rawptr
 @(private = "file")
 put :: proc(c: ^Cache, key, block: string, body: string) -> ^Entry {
 	h := http.parse_header_block(block, context.temp_allocator)
-	return store(c, Store_Desc {key = key, url = key, status = 200, headers = h, body = transmute([]byte) body, request_time = now_s(), response_time = now_s(), fresh_until = now_s() + 60})
+	return store(c, Store_Desc {.key, url = key, status = 200, headers = h, body = transmute([]byte) body, request_time = now_s(), response_time = now_s(), fresh_until = now_s() + 60})
 }
 
 @(test)
@@ -98,7 +98,7 @@ test_invalidate_url_in_every_partition :: proc(t: ^testing.T) {
 
 	for key in ([]string { "p1 u", "p2 u", "p3 u", "p1 other" }) {
 		u := key[3:]
-		store(c, Store_Desc {key = key, url = u, status = 200, headers = h, body = transmute([]byte) string("x"), response_time = now_s()})
+		store(c, Store_Desc {.key, url = u, status = 200, headers = h, body = transmute([]byte) string("x"), response_time = now_s()})
 	}
 
 	remove_key(c, "p2 u") // a middle one goes: the list stays whole
@@ -162,7 +162,7 @@ Load_State :: struct { done, ok: bool }
 writes_done :: proc(data: rawptr) -> bool {
 	c := (^Cache)(data)
 
-	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; if e.disk == .Writing { return false } }
+	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; if e.disk == .Writing do return false }
 
 	return true
 }
@@ -178,10 +178,10 @@ reopen :: proc(l: ^host.Loop, c: ^Cache, s: Settings, dir: string) -> ^Cache {
 @(private = "file")
 load_sync :: proc(t: ^testing.T, l: ^host.Loop, c: ^Cache, key: string) -> bool {
 	e := find(c, key)
-	if e == nil { return false }
+	if e == nil do return false
 	st: Load_State
 	_, pending := load(c, e, proc(user: rawptr, ok: bool) { s := (^Load_State)(user); s.done, s.ok = true, ok }, rawptr(&st)) // (until done, waited for below)
-	if !pending { return true }
+	if !pending do return true
 	testing.expect(t, pump_until(l, proc(d: rawptr) -> bool { return (^Load_State)(d).done }, &st))
 	return st.ok
 }

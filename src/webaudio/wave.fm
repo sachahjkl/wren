@@ -27,8 +27,8 @@ wave_new :: proc(real, imag: []f32, normalize: bool) -> ^Wave {
 	w.refs    = 1
 	n        := max(len(real), len(imag))
 	n         = min(n, WAVE_TABLE_SIZE / 2)
-	w.real, _ = memory.make_slice(f64, int(n), context.allocator)
-	w.imag, _ = memory.make_slice(f64, int(n), context.allocator)
+	w.real, _ = memory.make_slice(f64, n, context.allocator)
+	w.imag, _ = memory.make_slice(f64, n, context.allocator)
 
 	for i in 0..<n {
 		if i < len(real) { w.real[i] = f64(real[i]) }
@@ -77,9 +77,9 @@ wave_retain :: proc(w: ^Wave) -> ^Wave {
 
 wave_release :: proc(w: ^Wave) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	if w == nil { return }
+	if w == nil do return
 	w.refs -= 1
-	if w.refs > 0 { return }
+	if w.refs > 0 do return
 
 	for t in w.tables { memory.free(t, context.allocator) }
 

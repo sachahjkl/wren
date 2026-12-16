@@ -7,7 +7,6 @@
 #import "wb:extensions"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ADBLOCK_SEEDS := []string {
 	"! Title: list\n[Adblock Plus 2.0]\n||ads.example.com^\n@@||ads.example.com/ok^$script,domain=a.org|~b.org\n",
@@ -44,7 +43,7 @@ target_adblock :: proc(data: []u8) {
 	text := string(data)
 	_, _  = adblock.validate_list(text)
 	e    := adblock.engine_from_text(text)
-	if e == nil { return }
+	if e == nil do return
 	defer adblock.engine_destroy(e)
 
 	for r in ADBLOCK_REQUESTS {
@@ -94,10 +93,10 @@ ARCHIVE_MAX_READS :: 64
 target_ext_archive :: proc(data: []u8) {
 	settings := extensions.settings_default()
 	a, err   := extensions.archive_open(data, &settings)
-	if err != .None { return }
+	if err != .None do return
 
 	for e, i in a.entries {
-		if i == ARCHIVE_MAX_READS { break }
+		if i == ARCHIVE_MAX_READS do break
 		bytes, _ := extensions.archive_read(&a, e)
 		memory.free(bytes, context.allocator)
 	}

@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "wb:page"
 #import "wb:testenv"
 #import "wb:wasm"
-#import "std:collections"
 #import "std:memory"
 
 @(private = "file") E2E_WASM :: "build/e2e.wasm"
@@ -72,7 +71,7 @@ wait_attrs :: proc(pr: ^Probe, names: ..string) -> bool {
 	return wait_until(pr.t, strings.join(names, ", ", context.temp_allocator) or_else "", Wait_Attrs { pr.p, names }, proc(w: Wait_Attrs) -> bool {
 			a := dom.find_by_id(w.p.doc, "app")
 
-			for n in w.names { if attr(w.p, a, n) == "" { return false } }
+			for n in w.names { if attr(w.p, a, n) == "" do return false }
 
 			return true
 		})
@@ -86,7 +85,7 @@ page_one_module_dom_events_timers_fetch :: proc(t: ^testing.T) {
 	serve(t)
 	timers       := world.loop.timers.count
 	pr, inst, ok := open(t, "one module", ADDRESS)
-	if !ok { return }
+	if !ok do return
 	p := pr.p
 	check(pr, !p.env.origin.opaque && p.env.secure_context, "http://127.0.0.1 is a secure context with a tuple origin")
 	app := dom.find_by_id(p.doc, "app")
@@ -118,7 +117,7 @@ page_one_module_dom_events_timers_fetch :: proc(t: ^testing.T) {
 	check(pr, res == .Ok && r == i32(dom.Error.Invalid_Handle), "stale handle rejected cleanly")
 	res = wasm.call_raw(inst, "bad_pointer")
 	check(pr, res == .Trapped, "out-of-bounds pointer traps instead of reaching the host")
-	r, res = wasm.call_i32(inst, "stale")
+	_, res = wasm.call_i32(inst, "stale")
 	check(pr, res == .Ok, "instance still usable after the trap")
 	close_page(pr, min_checks = 21)
 }
@@ -130,7 +129,7 @@ page_microtasks_promises_buffers :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr, inst, ok := open(t, "microtasks", ADDRESS)
-	if !ok { return }
+	if !ok do return
 	p   := pr.p
 	app := dom.find_by_id(p.doc, "app")
 	wait_attrs(pr, "data-fetched", "data-error") // what wb_main started holds page memory until it ends
@@ -153,7 +152,7 @@ page_origin_cookies_cors_from_the_guest :: proc(t: ^testing.T) {
 	cookies.clear_all(&world.profile.jar)
 	defer cookies.clear_all(&world.profile.jar)
 	pr, inst, ok := open(t, "origin", ADDRESS)
-	if !ok { return }
+	if !ok do return
 	p      := pr.p
 	app    := dom.find_by_id(p.doc, "app")
 	n, res := wasm.call_i32(inst, "cookie_probe")
@@ -172,7 +171,7 @@ page_origin_cookies_cors_from_the_guest :: proc(t: ^testing.T) {
 	close_page(pr, min_checks = 6)
 
 	fpr, finst, fok := open(t, "file document", FILE_ADDRESS)
-	if !fok { return }
+	if !fok do return
 	fn, _ := wasm.call_i32(finst, "cookie_probe")
 	check(fpr, fn == -1, "a file: document gets a SecurityError for cookies")
 	fo, _ := wasm.call_i32(finst, "origin_probe")
@@ -192,7 +191,7 @@ page_closing_with_work_in_flight :: proc(t: ^testing.T) {
 	timers       := world.loop.timers.count
 	children     := world.process.children.count
 	pr, inst, ok := open(t, "closing", ADDRESS)
-	if !ok { return }
+	if !ok do return
 	wasm.call_raw(inst, "wb_main") // a second run: more requests and a timer
 	check(pr, fetch.in_flight(&world.loader) > 0 && world.loop.timers.count > timers, "work in flight before close")
 	close_page(pr, min_checks = 2)

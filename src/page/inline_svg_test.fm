@@ -101,7 +101,7 @@ inline_svg_keeps_its_picture_while_the_new_one_is_made :: proc(t: ^testing.T) {
 	}
 
 	testing.expect(t, first.ok && stroke(first) == 0, "the first picture is made")
-	if !first.ok { return }
+	if !first.ok do return
 
 	dom.set_attribute(d, path, "stroke", "blue")
 	now := pixels(p, svg)
@@ -143,7 +143,7 @@ inline_svg_css_animation_serializes_and_is_seen :: proc(t: ^testing.T) {
 	svg  := dom.find_by_id(p.doc, "s")
 	poly := dom.find_by_id(p.doc, "p")
 	testing.expect(t, svg != base.NIL_HANDLE && poly != base.NIL_HANDLE, "svg and polygon exist")
-	if svg == base.NIL_HANDLE || poly == base.NIL_HANDLE { return }
+	if svg == base.NIL_HANDLE || poly == base.NIL_HANDLE do return
 
 	set_frame_time(p, 1000)
 	_        = styles(p, 800, 600, 1)
@@ -221,7 +221,7 @@ inline_svg_skips_static_re_serialize_and_reuses_animated_texture :: proc(t: ^tes
 	svg_static := dom.find_by_id(p.doc, "static")
 	svg_anim   := dom.find_by_id(p.doc, "anim")
 	testing.expect(t, svg_static != base.NIL_HANDLE && svg_anim != base.NIL_HANDLE, "both svgs exist")
-	if svg_static == base.NIL_HANDLE || svg_anim == base.NIL_HANDLE { return }
+	if svg_static == base.NIL_HANDLE || svg_anim == base.NIL_HANDLE do return
 
 	set_frame_time(p, 1000)
 	_ = styles(p, 800, 600, 1)
@@ -241,7 +241,7 @@ inline_svg_skips_static_re_serialize_and_reuses_animated_texture :: proc(t: ^tes
 	s0 := wait_pixels(&loop, p, svg_static)
 	a0 := wait_pixels(&loop, p, svg_anim)
 	testing.expect(t, s0.ok && a0.ok, "initial rasters ready")
-	if !s0.ok || !a0.ok { return }
+	if !s0.ok || !a0.ok do return
 
 	static_rec  := (collections.map_get(&p.images.svgs, Svg_Key {svg_static, {}}) or_else {})
 	static_req  := static_rec.request

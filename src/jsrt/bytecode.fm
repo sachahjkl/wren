@@ -92,7 +92,7 @@ Catch_Level :: struct {
 
 // The verified stack height at handler `pos` (-1: not a handler of this function).
 catch_level_at :: proc(b: ^Function_Bytecode, pos: int) -> int {
-	for c in b.catch_levels { if int(c.pos) == pos { return int(c.level) } }
+	for c in b.catch_levels { if int(c.pos) == pos do return int(c.level) }
 
 	return -1
 }
@@ -128,7 +128,7 @@ pc_to_line :: proc(b: ^Function_Bytecode, pc: int) -> int {
 
 // The source line and column of instruction pc.
 pc_to_pos :: proc(b: ^Function_Bytecode, pc: int) -> (line: int, col: int) {
-	if b.pc2line == nil { return b.line_num, b.col_num }
+	if b.pc2line == nil do return b.line_num, b.col_num
 	p      := b.pc2line
 	pos    := 0
 	line    = b.line_num
@@ -157,7 +157,7 @@ pc_to_pos :: proc(b: ^Function_Bytecode, pc: int) -> (line: int, col: int) {
 		// column delta
 		dc, n3 := leb128_s(p[pos:])
 		pos    += n3
-		if cur_pc > pc { break }
+		if cur_pc > pc do break
 		line = new_line
 		col += int(dc)
 	}
@@ -166,13 +166,13 @@ pc_to_pos :: proc(b: ^Function_Bytecode, pc: int) -> (line: int, col: int) {
 }
 
 leb128_u :: proc(b: []u8) -> (u32, int) {
-	v: u32     = 0
-	shift: u32 = 0
+	v: u32
+	shift: u32
 
 	for i in 0..<min(len(b), 5) {
 		c := b[i]
 		v |= u32(c & 0x7f) << shift
-		if c & 0x80 == 0 { return v, i + 1 }
+		if c & 0x80 == 0 do return v, i + 1
 		shift += 7
 	}
 

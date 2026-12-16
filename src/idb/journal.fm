@@ -1,6 +1,5 @@
 #module idb
 
-#import "base:runtime"
 endian :: #import "std:bytes"
 #import "std:hash"
 #import "std:slice"
@@ -8,7 +7,6 @@ endian :: #import "std:bytes"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A frame reader reads at least this much at a time, and moves its buffer down once this much of it is consumed.
 FRAME_READ_CHUNK_BYTES :: 1 << 20
@@ -61,14 +59,14 @@ file_header :: proc() -> [HEADER_SIZE]byte {
 frame_payload :: proc(out: ^collections.Array(byte), ops: []byte) {
 	n := len(ops) + 1
 	var_len: [4]byte
-	endian.put_u32(var_len[:], u32(n), .Little)
-	crc_in   := (memory.make_slice(byte, int(n), context.temp_allocator) or_else nil)
+	endian.put_u32(var_len, u32(n), .Little)
+	crc_in   := (memory.make_slice(byte, n, context.temp_allocator) or_else nil)
 	crc_in[0] = RECORD_BATCH
 	copy(crc_in[1:], ops)
 	var_crc: [4]byte
-	endian.put_u32(var_crc[:], hash.crc32(crc_in), .Little)
-	collections.append_slice(out, var_len[:])
-	collections.append_slice(out, var_crc[:])
+	endian.put_u32(var_crc, hash.crc32(crc_in), .Little)
+	collections.append_slice(out, var_len)
+	collections.append_slice(out, var_crc)
 	collections.append_slice(out, crc_in)
 }
 
@@ -87,7 +85,7 @@ Frame_Reader :: struct {
 }
 
 frame_reader_init :: proc(fr: ^Frame_Reader, f: File, size, from: i64, allocator: Allocator) {
-	fr^    = {f = f, size = size, base = from, end = from}
+	fr^    = {.f, .size, base = from, end = from}
 	fr.buf = collections.array_make(byte, int(FRAME_READ_CHUNK_BYTES), allocator)
 }
 
@@ -96,7 +94,7 @@ frame_reader_destroy :: proc(fr: ^Frame_Reader) { collections.destroy(&fr.buf) }
 @(private)
 fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 	have := fr.buf.count - fr.pos
-	if have >= need { return true }
+	if have >= need do return true
 	if fr.pos > 0 && (fr.pos >= fr.buf.count / 2 || fr.pos > FRAME_READ_CHUNK_BYTES) {
 		copy(collections.to_slice(&fr.buf), collections.to_slice(&fr.buf)[fr.pos:])
 		_        = collections.resize(&fr.buf, have)
@@ -105,7 +103,7 @@ fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 	}
 	at   := fr.base + i64(fr.buf.count)
 	left := fr.size - at
-	if left < i64(need - have) { return false }
+	if left < i64(need - have) do return false
 	n   := int(min(left, i64(max(need - have, FRAME_READ_CHUNK_BYTES))))
 	old := fr.buf.count
 	_    = collections.resize(&fr.buf, old + n)
@@ -116,13 +114,13 @@ fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 // The next good record: its payload (kind byte first), valid until the next call, and its offset in the file. False at the end
 // of the file or of the good records (a record cut short, or with a wrong checksum).
 frame_next :: proc(fr: ^Frame_Reader) -> (payload: []byte, payload_off: i64, ok: bool) {
-	if !fr_fill(fr, FRAME_HEADER) { return }
+	if !fr_fill(fr, FRAME_HEADER) do return
 	n, _   := endian.get_u32(collections.to_slice(&fr.buf)[fr.pos:], .Little)
 	crc, _ := endian.get_u32(collections.to_slice(&fr.buf)[fr.pos + 4:], .Little)
-	if n < 1 { return }
+	if n < 1 do return
 	at := fr.base + i64(fr.pos)
-	if i64(n) > fr.size - at - FRAME_HEADER { return }
-	if !fr_fill(fr, FRAME_HEADER + int(n)) { return }
+	if i64(n) > fr.size - at - FRAME_HEADER do return
+	if !fr_fill(fr, FRAME_HEADER + int(n)) do return
 	payload = collections.to_slice(&fr.buf)[fr.pos + FRAME_HEADER:][:n]
 	if hash.crc32(payload) != crc || payload[0] != RECORD_BATCH { return nil, 0, false }
 	payload_off = at + FRAME_HEADER
@@ -146,8 +144,7 @@ replay_ops :: proc(d: ^Data, ops: []byte, ops_off: i64, mode: Replay_Mode, db: s
 	defer d.replay_base = -1
 
 	for r.pos < len(ops) {
-		op, ok := op_decode(&r, d.allocator)
-		if !ok { return false }
+		op      := op_decode(&r, d.allocator) or_return
 		data_op := op.kind == .Put || op.kind == .Delete || op.kind == .Index_Put || op.kind == .Store_Clear
 		switch mode {
 		case .All:
@@ -175,14 +172,14 @@ replay_ops :: proc(d: ^Data, ops: []byte, ops_off: i64, mode: Replay_Mode, db: s
 load_file :: proc(path: string, allocator: Allocator, paged: bool = false) -> (res: Load_Result) {
 	data_init(&res.data, allocator)
 	f, ok := file_open(path, false, false)
-	if !ok { return }
+	if !ok do return
 	defer file_close(&f)
 	size, _      := file_size(f)
 	res.file_size = size
 	// shorter than a header: a file whose creation was interrupted, nothing in it (rewritten); another content: not ours
-	if size < HEADER_SIZE { return }
+	if size < HEADER_SIZE do return
 	hdr: [HEADER_SIZE]byte
-	if !file_read_at(f, 0, hdr[:]) { return }
+	if !file_read_at(f, 0, hdr) do return
 	if string(hdr[:4]) != FILE_MAGIC { res.alien = true; return }
 	if v, _ := endian.get_u32(hdr[4:], .Little); v != FILE_FORMAT { res.alien = true; return }
 	fr: Frame_Reader
@@ -190,9 +187,8 @@ load_file :: proc(path: string, allocator: Allocator, paged: bool = false) -> (r
 	res.good_len = HEADER_SIZE
 
 	for {
-		payload, off, fok := frame_next(&fr)
-		if !fok { break }
-		if !replay_ops(&res.data, payload[1:], off + 1 if paged else -1, .All) { break }
+		payload, off := frame_next(&fr) or_break
+		if !replay_ops(&res.data, payload[1:], off + 1 if paged else -1, .All) do break
 		res.good_len = fr.end
 		res.records += 1
 	}
@@ -204,11 +200,10 @@ load_file :: proc(path: string, allocator: Allocator, paged: bool = false) -> (r
 // Writes `data` at `offset` of the file (created if needed), cutting whatever follows, optionally flushed to the disk.
 // `data` begins with the header when offset is 0. False if it could not be written; the file is then cut back to `offset`.
 append_file :: proc(path: string, offset: i64, data: []byte, flush: bool) -> bool {
-	f, ok := file_open(path, true, true)
-	if !ok { return false }
+	f := file_open(path, true, true) or_return
 	defer file_close(&f)
 	if size, sok := file_size(f); sok && size > offset {
-		if !file_truncate(f, offset) { return false }
+		if !file_truncate(f, offset) do return false
 	}
 	if !file_write_at(f, offset, data) {
 		file_truncate(f, offset)
@@ -239,7 +234,7 @@ join2 :: proc(a, b: string) -> string {
 snapshot_file :: proc(d: ^Data, allocator: Allocator) -> []byte {
 	out := collections.array_make(byte, 4096, allocator)
 	h   := file_header()
-	collections.append_slice(&out, h[:])
+	collections.append_slice(&out, h)
 	Ctx :: struct { out: ^collections.Array(byte) }
 	c := Ctx {&out}
 	snapshot_ops(d, SNAPSHOT_RECORD_BYTES, proc(user: rawptr, payload: []byte) {
@@ -266,12 +261,12 @@ generation_name :: proc(stem: string, gen: u32, ext: string, allocator: Allocato
 // The generation a file name of this origin stands for (after the stem: ".widb", or "~N.widb"; with ext ".widx" for the checkpoint).
 @(private)
 generation_of :: proc(rest, ext: string) -> (gen: u32, ok: bool) {
-	if rest == ext { return 0, true }
+	if rest == ext do return 0, true
 	if !strings.has_prefix(rest, "~") || !strings.has_suffix(rest, ext) { return 0, false }
 	digits := rest[1:len(rest) - len(ext)]
-	if len(digits) == 0 { return 0, false }
+	if len(digits) == 0 do return 0, false
 	n, parsed := strconv.parse_u64(digits)
-	if !parsed || n == 0 || n > 0xFFFF_FFFF { return 0, false }
+	if !parsed || n == 0 || n > 0xFFFF_FFFF do return 0, false
 	return u32(n), true
 }
 
@@ -306,7 +301,7 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 		}
 	}
 
-	if gens.count == 0 { return }
+	if gens.count == 0 do return
 	slice.sort_by(collections.to_slice(&gens), proc(a, b: u32) -> bool { return a > b })
 	res.jgen = gens.data[0]
 	res.data.replay_gen = u8(res.jgen & 1)
@@ -326,13 +321,13 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 
 	jpath := (strings.concatenate([]string {dir, SEP, generation_name(stem, res.jgen, ".widb", context.temp_allocator)}, context.temp_allocator) or_else "")
 	f, ok := file_open(jpath, true, false)
-	if !ok { return }
+	if !ok do return
 	size, _  := file_size(f)
 	res.size  = size
 	res.jfile = f
-	if size < HEADER_SIZE { return } // creation interrupted: nothing in it (the first write starts it again)
+	if size < HEADER_SIZE do return // creation interrupted: nothing in it (the first write starts it again)
 	hdr: [HEADER_SIZE]byte
-	if !file_read_at(f, 0, hdr[:]) { return }
+	if !file_read_at(f, 0, hdr) do return
 	if string(hdr[:4]) != FILE_MAGIC { res.alien = true; file_close(&res.jfile); return }
 	if v, _ := endian.get_u32(hdr[4:], .Little); v != FILE_FORMAT { res.alien = true; file_close(&res.jfile); return }
 
@@ -358,10 +353,9 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 	res.good_len = from
 
 	for {
-		payload, off, pok := frame_next(&fr)
-		if !pok { break }
-		mode := Replay_Mode.All if res.full else Replay_Mode.Origin_Tail
-		if !replay_ops(&res.data, payload[1:], off + 1, mode) { break }
+		payload, off := frame_next(&fr) or_break
+		mode         := Replay_Mode.All if res.full else Replay_Mode.Origin_Tail
+		if !replay_ops(&res.data, payload[1:], off + 1, mode) do break
 		res.good_len = fr.end
 		res.records += 1
 	}

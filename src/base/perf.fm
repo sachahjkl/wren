@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 //   if !perf_enabled() { ... }                              // the same decision, no message
 
 perf_decide :: proc(wren_perf, ci: string) -> bool {
-	if ci != "" { return false }
+	if ci != "" do return false
 	return wren_perf == "1" || wren_perf == "true"
 }
 
@@ -23,7 +23,7 @@ perf_enabled :: proc() -> bool {
 
 // True (after saying so) when the performance tests are off: the caller skips what measures time.
 perf_skip :: proc(what: string) -> bool {
-	if perf_enabled() { return false }
+	if perf_enabled() do return false
 	if os.get_env("CI", context.temp_allocator) != "" {
 		_ = os.write_standard_output(fmt.temp("perf: skipped on the CI (the CI variable is set): {}\n", what))
 	} else {

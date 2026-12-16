@@ -26,7 +26,7 @@ hexc :: proc(rgb: u32) -> css.Color { return css.color_from_u32(rgb) }
 
 @(private = "file")
 same :: proc(a, b: css.Color) -> bool {
-	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 do return false }
 
 	return true
 }

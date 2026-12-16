@@ -1,7 +1,6 @@
 #module layout
 
 #import "std:memory"
-#import "std:os"
 
 // Text decoration: each box whose `text-decoration-line` is not none is a decorating box, and draws its own lines over the text inside it (CSS Text Decoration 3 §2). An item
 // knows the nearest one (Display_Item.deco_box), and each knows the next one out (Box.deco_up): that list is what paints an item, read when painted, so the paint-only values
@@ -13,7 +12,7 @@ item_deco_boxes :: proc(l: ^Layout, it: ^Display_Item, allocator: Allocator = co
 
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up { n += 1 }
 
-	out := (memory.make_slice(i32, int(n), allocator) or_else nil)
+	out := (memory.make_slice(i32, n, allocator) or_else nil)
 
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up {
 		n     -= 1
@@ -30,7 +29,7 @@ item_deco_key :: proc(l: ^Layout, it: ^Display_Item) -> (h: u64) {
 
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up {
 		cs := l.boxes.data[b].cs
-		if cs == nil { continue }
+		if cs == nil do continue
 		c := cs.text_decoration_color
 		mix(&h, u64(transmute(u32) c.r) | u64(transmute(u32) c.g) << 32)
 		mix(&h, u64(transmute(u32) c.b) | u64(transmute(u32) c.a) << 32)
@@ -47,9 +46,9 @@ item_deco_key :: proc(l: ^Layout, it: ^Display_Item) -> (h: u64) {
 // The line of the formatting context of `it` it is on, and its fragment (`ok` false: none, the item is not of one).
 item_line :: proc(l: ^Layout, it: ^Display_Item) -> (line: i32, frag: i32, ok: bool) {
 	root := it.box
-	if root < 0 { return }
+	if root < 0 do return
 	if b := &l.boxes.data[root]; .Ifc not_in b.flags { root = b.ifc_root }
-	if root < 0 || .Ifc not_in l.boxes.data[root].flags { return }
+	if root < 0 || .Ifc not_in l.boxes.data[root].flags do return
 	r := &l.boxes.data[root]
 
 	for li in r.lines[0]..<r.lines[1] {
@@ -67,16 +66,16 @@ item_line :: proc(l: ^Layout, it: ^Display_Item) -> (line: i32, frag: i32, ok: b
 // Where the baseline of decorating box `box` is on the line of `it` (in the coordinate of the item's baseline): an underline stays with the box it belongs to, whatever
 // vertical-align does to the text inside. A block's is the line's own.
 deco_baseline :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> f32 {
-	if it.box == box { return it.baseline }
+	if it.box == box do return it.baseline
 	moved := false
 
 	for b := it.box; b != NONE && b != box && l.boxes.data[b].kind == .Inline; b = l.boxes.data[b].parent {
 		if l.boxes.data[b].cs.vertical_align.kind != .Baseline { moved = true; break }
 	}
 
-	if !moved { return it.baseline }
+	if !moved do return it.baseline
 	li, _, ok := item_line(l, it)
-	if !ok { return it.baseline }
+	if !ok do return it.baseline
 	ln       := &l.lines.data[li]
 	vertical := .Vertical in it.flags
 	if l.boxes.data[box].kind == .Inline {
@@ -86,7 +85,7 @@ deco_baseline :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> f32 {
 
 		return it.baseline
 	}
-	if vertical { return it.baseline }
+	if vertical do return it.baseline
 	root := l.boxes.data[it.box].ifc_root
 	return root >= 0 ?l.boxes.data[root].abs.y + ln.y + ln.baseline: it.baseline
 }
@@ -111,9 +110,9 @@ deco_fragments :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> (first, last:
 	if .Ifc not_in l.boxes.data[root].flags { root = l.boxes.data[root].ifc_root }
 	r := &l.boxes.data[root]
 	inside :: proc(l: ^Layout, f: ^Frag, box, root: i32) -> bool {
-		if box == root || l.boxes.data[box].kind != .Inline { return true }
+		if box == root || l.boxes.data[box].kind != .Inline do return true
 
-		for b := f.box; b != NONE && b != root; b = l.boxes.data[b].parent { if b == box { return true } }
+		for b := f.box; b != NONE && b != root; b = l.boxes.data[b].parent { if b == box do return true }
 
 		return false
 	}
@@ -124,7 +123,7 @@ deco_fragments :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> (first, last:
 
 		for fi in ln.frags[0]..<ln.frags[1] {
 			f := &l.frags.data[fi]
-			if f.kind != .Text || !inside(l, f, box, root) { continue }
+			if f.kind != .Text || !inside(l, f, box, root) do continue
 			if first_frag == NONE { first_frag = fi }
 			last_frag = fi
 			length   += .Vertical in f.flags ?f.h: f.w

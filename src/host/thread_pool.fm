@@ -11,7 +11,6 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 #import "base:intrinsics"
 #import "std:sys/linux"
@@ -45,7 +44,7 @@ thread_pool_make :: proc(threads: int, stack_bytes: int = 0, name: string = "wre
 
 	for _ in 0..<max(threads, 0) {
 		t := thread_start(pool_thread, p, stack_bytes, name = name)
-		if t == nil { break }
+		if t == nil do break
 		collections.append(&p.threads, t)
 	}
 
@@ -53,7 +52,7 @@ thread_pool_make :: proc(threads: int, stack_bytes: int = 0, name: string = "wre
 }
 
 thread_pool_destroy :: proc(p: ^Thread_Pool) {
-	if p == nil { return }
+	if p == nil do return
 	context = base.process_context() // (where thread_pool_make allocated)
 	sync.mutex_lock(&p.mu)
 	p.stopping = true
@@ -69,7 +68,7 @@ thread_pool_destroy :: proc(p: ^Thread_Pool) {
 thread_pool_size :: proc(p: ^Thread_Pool) -> int { return p == nil ?1: p.threads.count + 1 }
 
 parallel_for :: proc(p: ^Thread_Pool, count: int, fn: Parallel_Proc, data: rawptr) {
-	if count <= 0 { return }
+	if count <= 0 do return
 	if p == nil || p.threads.count == 0 || count == 1 {
 		for i in 0..<count { fn(data, i) }
 
@@ -110,7 +109,7 @@ Wait_Hook :: struct {
 wait_hook: Wait_Hook
 
 set_parallel_wait_hook :: proc(fn: proc(user: rawptr), user: rawptr, every_ns: i64) {
-	wait_hook = Wait_Hook {fn = fn, user = user, every_ns = every_ns}
+	wait_hook = Wait_Hook {.fn, .user, .every_ns}
 }
 
 // Items are claimed with a compare-and-swap on a counter tagged with the round's generation: a helper still leaving
@@ -127,9 +126,9 @@ pool_take :: proc(p: ^Thread_Pool, gen: u64, fn: Parallel_Proc, data: rawptr, co
 			last = time.monotonic_now()
 		}
 		v := p.next.load(.Acquire)
-		if v &~ 0xffff_ffff != tag { return } // another round now
+		if v &~ 0xffff_ffff != tag do return // another round now
 		i := int(v & 0xffff_ffff)
-		if i >= count { return }
+		if i >= count do return
 		if _, ok := p.next.compare_exchange(v, v + 1, .Acq_Rel, .Acquire); !ok { continue }
 		fn(data, i)
 		if p.remaining.sub(1, .Acq_Rel) == 1 { sync.sema_post(&p.done) }

@@ -37,7 +37,7 @@ string HTMLMediaElement_currentSrc(HTMLMediaElement element)
 
 element.currentSrc: the absolute URL of the resource being played ("" when none).
 
-Host: `HTMLMediaElement_currentSrc :: proc(c: ^Call, element: Api_HTMLMediaElement) -> string`
+Host: `api_host_html_media_element_current_src :: proc(c: ^Call, element: Api_HTMLMediaElement) -> string`
 
 ### `HTMLMediaElement_networkState`
 
@@ -47,7 +47,7 @@ i32 HTMLMediaElement_networkState(HTMLMediaElement element)
 
 element.networkState: 0 empty, 1 idle, 2 loading, 3 no source.
 
-Host: `HTMLMediaElement_networkState :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
+Host: `api_host_html_media_element_network_state :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
 
 ### `HTMLMediaElement_readyState`
 
@@ -57,7 +57,7 @@ i32 HTMLMediaElement_readyState(HTMLMediaElement element)
 
 element.readyState: 0 nothing ... 4 enough data.
 
-Host: `HTMLMediaElement_readyState :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
+Host: `api_host_html_media_element_ready_state :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
 
 ### `HTMLMediaElement_seeking`
 
@@ -67,7 +67,7 @@ bool HTMLMediaElement_seeking(HTMLMediaElement element)
 
 element.seeking
 
-Host: `HTMLMediaElement_seeking :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
+Host: `api_host_html_media_element_seeking :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
 
 ### `HTMLMediaElement_currentTime`
 
@@ -77,7 +77,7 @@ f64 HTMLMediaElement_currentTime(HTMLMediaElement element)
 
 element.currentTime, in seconds.
 
-Host: `HTMLMediaElement_currentTime :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
+Host: `api_host_html_media_element_current_time :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
 
 ### `HTMLMediaElement_set_currentTime`
 
@@ -87,7 +87,7 @@ void HTMLMediaElement_set_currentTime(HTMLMediaElement element, f64 value)
 
 element.currentTime = value: a seek (a NaN or infinite value is refused by Web IDL before).
 
-Host: `HTMLMediaElement_set_currentTime :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
+Host: `api_host_html_media_element_set_current_time :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
 
 ### `HTMLMediaElement_duration`
 
@@ -97,7 +97,7 @@ f64 HTMLMediaElement_duration(HTMLMediaElement element)
 
 element.duration: NaN until the metadata is known, Infinity for a stream with no end.
 
-Host: `HTMLMediaElement_duration :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
+Host: `api_host_html_media_element_duration :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
 
 ### `HTMLMediaElement_paused`
 
@@ -107,7 +107,7 @@ bool HTMLMediaElement_paused(HTMLMediaElement element)
 
 element.paused
 
-Host: `HTMLMediaElement_paused :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
+Host: `api_host_html_media_element_paused :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
 
 ### `HTMLMediaElement_ended`
 
@@ -117,7 +117,7 @@ bool HTMLMediaElement_ended(HTMLMediaElement element)
 
 element.ended
 
-Host: `HTMLMediaElement_ended :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
+Host: `api_host_html_media_element_ended :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
 
 ### `HTMLMediaElement_defaultPlaybackRate`
 
@@ -125,7 +125,7 @@ Host: `HTMLMediaElement_ended :: proc(c: ^Call, element: Api_HTMLMediaElement) -
 f64 HTMLMediaElement_defaultPlaybackRate(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_defaultPlaybackRate :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
+Host: `api_host_html_media_element_default_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
 
 ### `HTMLMediaElement_set_defaultPlaybackRate`
 
@@ -133,7 +133,7 @@ Host: `HTMLMediaElement_defaultPlaybackRate :: proc(c: ^Call, element: Api_HTMLM
 void HTMLMediaElement_set_defaultPlaybackRate(HTMLMediaElement element, f64 value)
 ```
 
-Host: `HTMLMediaElement_set_defaultPlaybackRate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
+Host: `api_host_html_media_element_set_default_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
 
 ### `HTMLMediaElement_playbackRate`
 
@@ -141,7 +141,7 @@ Host: `HTMLMediaElement_set_defaultPlaybackRate :: proc(c: ^Call, element: Api_H
 f64 HTMLMediaElement_playbackRate(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_playbackRate :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
+Host: `api_host_html_media_element_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
 
 ### `HTMLMediaElement_set_playbackRate`
 
@@ -149,7 +149,7 @@ Host: `HTMLMediaElement_playbackRate :: proc(c: ^Call, element: Api_HTMLMediaEle
 void HTMLMediaElement_set_playbackRate(HTMLMediaElement element, f64 value)
 ```
 
-Host: `HTMLMediaElement_set_playbackRate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
+Host: `api_host_html_media_element_set_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)`
 
 ### `HTMLMediaElement_preservesPitch`
 
@@ -157,7 +157,7 @@ Host: `HTMLMediaElement_set_playbackRate :: proc(c: ^Call, element: Api_HTMLMedi
 bool HTMLMediaElement_preservesPitch(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_preservesPitch :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
+Host: `api_host_html_media_element_preserves_pitch :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
 
 ### `HTMLMediaElement_set_preservesPitch`
 
@@ -165,7 +165,7 @@ Host: `HTMLMediaElement_preservesPitch :: proc(c: ^Call, element: Api_HTMLMediaE
 void HTMLMediaElement_set_preservesPitch(HTMLMediaElement element, bool value)
 ```
 
-Host: `HTMLMediaElement_set_preservesPitch :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)`
+Host: `api_host_html_media_element_set_preserves_pitch :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)`
 
 ### `HTMLMediaElement_volume`
 
@@ -173,7 +173,7 @@ Host: `HTMLMediaElement_set_preservesPitch :: proc(c: ^Call, element: Api_HTMLMe
 f64 HTMLMediaElement_volume(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_volume :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
+Host: `api_host_html_media_element_volume :: proc(c: ^Call, element: Api_HTMLMediaElement) -> f64`
 
 ### `HTMLMediaElement_set_volume`
 
@@ -185,7 +185,7 @@ element.volume = value: IndexSize outside [0, 1].
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLMediaElement_set_volume :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64) -> Api_Error`
+Host: `api_host_html_media_element_set_volume :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64) -> Api_Error`
 
 ### `HTMLMediaElement_muted`
 
@@ -193,7 +193,7 @@ Host: `HTMLMediaElement_set_volume :: proc(c: ^Call, element: Api_HTMLMediaEleme
 bool HTMLMediaElement_muted(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_muted :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
+Host: `api_host_html_media_element_muted :: proc(c: ^Call, element: Api_HTMLMediaElement) -> bool`
 
 ### `HTMLMediaElement_set_muted`
 
@@ -201,7 +201,7 @@ Host: `HTMLMediaElement_muted :: proc(c: ^Call, element: Api_HTMLMediaElement) -
 void HTMLMediaElement_set_muted(HTMLMediaElement element, bool value)
 ```
 
-Host: `HTMLMediaElement_set_muted :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)`
+Host: `api_host_html_media_element_set_muted :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)`
 
 ### `HTMLMediaElement_ranges`
 
@@ -212,7 +212,7 @@ bytes HTMLMediaElement_ranges(HTMLMediaElement element, i32 which)
 element.buffered (0), played (1) or seekable (2) as pairs of f64 (start, end), seconds, little endian: the engine
 makes the TimeRanges object of them.
 
-Host: `HTMLMediaElement_ranges :: proc(c: ^Call, element: Api_HTMLMediaElement, which: i32) -> []u8`
+Host: `api_host_html_media_element_ranges :: proc(c: ^Call, element: Api_HTMLMediaElement, which: i32) -> []u8`
 
 ### `HTMLMediaElement_setSourceHandle`
 
@@ -225,7 +225,7 @@ element.srcObject = a MediaSourceHandle (its object handle; 0: null): the elemen
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLMediaElement_setSourceHandle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -> Api_Error`
+Host: `api_host_html_media_element_set_source_handle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -> Api_Error`
 
 ### `HTMLMediaElement_errorCode`
 
@@ -235,7 +235,7 @@ i32 HTMLMediaElement_errorCode(HTMLMediaElement element)
 
 element.error: the code (0 when null) and the message.
 
-Host: `HTMLMediaElement_errorCode :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
+Host: `api_host_html_media_element_error_code :: proc(c: ^Call, element: Api_HTMLMediaElement) -> i32`
 
 ### `HTMLMediaElement_errorMessage`
 
@@ -243,7 +243,7 @@ Host: `HTMLMediaElement_errorCode :: proc(c: ^Call, element: Api_HTMLMediaElemen
 string HTMLMediaElement_errorMessage(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_errorMessage :: proc(c: ^Call, element: Api_HTMLMediaElement) -> string`
+Host: `api_host_html_media_element_error_message :: proc(c: ^Call, element: Api_HTMLMediaElement) -> string`
 
 ### `HTMLMediaElement_play`
 
@@ -254,7 +254,7 @@ Promise HTMLMediaElement_play(HTMLMediaElement element)
 element.play(): a promise settled when playback starts (NotAllowedError when the autoplay policy forbids it,
 NotSupportedError when there is no usable source, AbortError when a pause or a load interrupts it).
 
-Host: `HTMLMediaElement_play :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
+Host: `api_host_html_media_element_play :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
 
 ### `HTMLMediaElement_pause`
 
@@ -262,7 +262,7 @@ Host: `HTMLMediaElement_play :: proc(c: ^Call, element: Api_HTMLMediaElement) ->
 void HTMLMediaElement_pause(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_pause :: proc(c: ^Call, element: Api_HTMLMediaElement)`
+Host: `api_host_html_media_element_pause :: proc(c: ^Call, element: Api_HTMLMediaElement)`
 
 ### `HTMLMediaElement_load`
 
@@ -272,7 +272,7 @@ void HTMLMediaElement_load(HTMLMediaElement element)
 
 element.load(): the media element load algorithm.
 
-Host: `HTMLMediaElement_load :: proc(c: ^Call, element: Api_HTMLMediaElement)`
+Host: `api_host_html_media_element_load :: proc(c: ^Call, element: Api_HTMLMediaElement)`
 
 ### `HTMLMediaElement_canPlayType`
 
@@ -282,7 +282,7 @@ string HTMLMediaElement_canPlayType(HTMLMediaElement element, string type)
 
 element.canPlayType(type): "", "maybe" or "probably".
 
-Host: `HTMLMediaElement_canPlayType :: proc(c: ^Call, element: Api_HTMLMediaElement, type: string) -> string`
+Host: `api_host_html_media_element_can_play_type :: proc(c: ^Call, element: Api_HTMLMediaElement, type: string) -> string`
 
 ### `HTMLVideoElement_videoWidth`
 
@@ -292,7 +292,7 @@ u32 HTMLVideoElement_videoWidth(HTMLMediaElement element)
 
 video.videoWidth / videoHeight: the size of the picture (0 before the metadata).
 
-Host: `HTMLVideoElement_videoWidth :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u32`
+Host: `api_host_html_video_element_video_width :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u32`
 
 ### `HTMLVideoElement_videoHeight`
 
@@ -300,7 +300,7 @@ Host: `HTMLVideoElement_videoWidth :: proc(c: ^Call, element: Api_HTMLMediaEleme
 u32 HTMLVideoElement_videoHeight(HTMLMediaElement element)
 ```
 
-Host: `HTMLVideoElement_videoHeight :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u32`
+Host: `api_host_html_video_element_video_height :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u32`
 
 ### `HTMLVideoElement_playbackQuality`
 
@@ -311,7 +311,7 @@ bytes HTMLVideoElement_playbackQuality(HTMLMediaElement element)
 video.getVideoPlaybackQuality(): five f64 (creationTime, droppedVideoFrames, totalVideoFrames, corruptedVideoFrames,
 totalFrameDelay in seconds).
 
-Host: `HTMLVideoElement_playbackQuality :: proc(c: ^Call, element: Api_HTMLMediaElement) -> []u8`
+Host: `api_host_html_video_element_playback_quality :: proc(c: ^Call, element: Api_HTMLMediaElement) -> []u8`
 
 ### `HTMLVideoElement_requestVideoFrameCallback`
 
@@ -323,7 +323,7 @@ video.requestVideoFrameCallback(callback): the callback runs once, when a new vi
 moment the playback-quality counters advance). Returns an id for cancelVideoFrameCallback (0: too many waiting,
 media.max_video_frame_callbacks).
 
-Host: `HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, element: Api_HTMLMediaElement, callback: u32, user: i32) -> u64`
+Host: `api_host_html_video_element_request_video_frame_callback :: proc(c: ^Call, element: Api_HTMLMediaElement, callback: u32, user: i32) -> u64`
 
 ### `HTMLVideoElement_cancelVideoFrameCallback`
 
@@ -333,7 +333,7 @@ void HTMLVideoElement_cancelVideoFrameCallback(HTMLMediaElement element, u64 id)
 
 video.cancelVideoFrameCallback(id).
 
-Host: `HTMLVideoElement_cancelVideoFrameCallback :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64)`
+Host: `api_host_html_video_element_cancel_video_frame_callback :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64)`
 
 ### `HTMLVideoElement_videoFrameMetadata`
 
@@ -346,7 +346,7 @@ The VideoFrameCallbackMetadata of the frame that fired callback `id`, snapshotte
 bitmask of which of the optional fields are present; here always 0 — captureTime/receiveTime/rtpTimestamp absent).
 Empty when the id is unknown.
 
-Host: `HTMLVideoElement_videoFrameMetadata :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64) -> []u8`
+Host: `api_host_html_video_element_video_frame_metadata :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64) -> []u8`
 
 ### `HTMLMediaElement_audioTracks`
 
@@ -358,7 +358,7 @@ element.audioTracks / videoTracks / textTracks: the handle of the list object (a
 TextTrackList of the mediatracks module; the engine wraps it). 0 when media.tracks.enabled is off. The same object
 each time (SameObject).
 
-Host: `HTMLMediaElement_audioTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
+Host: `api_host_html_media_element_audio_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
 
 ### `HTMLMediaElement_videoTracks`
 
@@ -366,7 +366,7 @@ Host: `HTMLMediaElement_audioTracks :: proc(c: ^Call, element: Api_HTMLMediaElem
 u64 HTMLMediaElement_videoTracks(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_videoTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
+Host: `api_host_html_media_element_video_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
 
 ### `HTMLMediaElement_textTracks`
 
@@ -374,7 +374,7 @@ Host: `HTMLMediaElement_videoTracks :: proc(c: ^Call, element: Api_HTMLMediaElem
 u64 HTMLMediaElement_textTracks(HTMLMediaElement element)
 ```
 
-Host: `HTMLMediaElement_textTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
+Host: `api_host_html_media_element_text_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -> u64`
 
 ### `HTMLMediaElement_addTextTrack`
 
@@ -386,5 +386,5 @@ element.addTextTrack(kind, label, language): the handle of a new (hidden) TextTr
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `HTMLMediaElement_addTextTrack :: proc(c: ^Call, element: Api_HTMLMediaElement, kind: string, label: string, language: string) -> (u64, Api_Error)`
+Host: `api_host_html_media_element_add_text_track :: proc(c: ^Call, element: Api_HTMLMediaElement, kind: string, label: string, language: string) -> (u64, Api_Error)`
 

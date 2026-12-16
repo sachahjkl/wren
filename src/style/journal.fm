@@ -4,7 +4,6 @@
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The comparison of two passes is shared out by chunks of this many nodes.
 JOURNAL_DIFF_CHUNK_NODES :: 1024
@@ -59,21 +58,21 @@ journal_destroy :: proc(s: ^Styled) {
 
 journal_add :: proc(s: ^Styled, h: base.Handle, level: Change_Level) {
 	j := &s.journal
-	if !j.on || level < .Paint { return }
+	if !j.on || level < .Paint do return
 	if j.entries.count >= j.max {
 		// too much at once: forget the history; only readers that come after this change can trust the journal
 		collections.array_clear(&j.entries)
 		j.from = JOURNAL_PENDING
 		return
 	}
-	collections.array_append(&j.entries, Journal_Entry {node = h, level = level})
+	collections.array_append(&j.entries, Journal_Entry {node = h, .level})
 }
 
 // The styles got serial `s.serial`: the changes recorded meanwhile belong to it.
 @(private)
 journal_stamp :: proc(s: ^Styled) {
 	j := &s.journal
-	if !j.on { return }
+	if !j.on do return
 	if j.from == JOURNAL_PENDING { j.from = s.serial }
 
 	for i := j.entries.count - 1; i >= 0 && j.entries.data[i].serial == 0; i -= 1 { j.entries.data[i].serial = s.serial }
@@ -130,7 +129,7 @@ diff_chunk :: proc(data: rawptr, index: int) {
 
 	for i in lo..<hi {
 		c := job.new.by_node.data[i]
-		if c == nil { continue }
+		if c == nil do continue
 		h   := job.new.nodes.data[i]
 		old := style_of(job.old, h)
 		if old != nil && job.old.overlaid.count > 0 { if b, ok := collections.map_get(&job.old.overlaid, h); ok { old = b } }
@@ -139,7 +138,7 @@ diff_chunk :: proc(data: rawptr, index: int) {
 		level := p.level
 		if level >= .Layout {
 			if (out.data == nil) { out^ = collections.array_make(Journal_Entry, 16, context.allocator) } // heap: the workers' temp memory is freed per round
-			collections.array_append(out, Journal_Entry {node = h, level = level})
+			collections.array_append(out, Journal_Entry {node = h, .level})
 		}
 	}
 }
@@ -149,11 +148,11 @@ diff_chunk :: proc(data: rawptr, index: int) {
 // threads.
 journal_diff :: proc(old, new: ^Styled, pool: ^host.Thread_Pool = nil) {
 	j := &new.journal
-	if !j.on || old == nil { return }
+	if !j.on || old == nil do return
 	n     := new.by_node.count
 	chunk := JOURNAL_DIFF_CHUNK_NODES
 	count := (n + chunk - 1) / chunk
-	job   := Diff_Job {old = old, new = new, n = n, chunk = chunk, out = (memory.make_slice(collections.Array(Journal_Entry), int(count), context.temp_allocator) or_else nil)}
+	job   := Diff_Job {.old, .new, .n, .chunk, out = (memory.make_slice(collections.Array(Journal_Entry), count, context.temp_allocator) or_else nil)}
 	host.parallel_for(pool, count, diff_chunk, &job)
 	total := 0
 

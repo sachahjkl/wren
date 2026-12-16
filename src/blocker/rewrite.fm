@@ -8,7 +8,6 @@
 #import "wb:http"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The scriptlets that rewrite what the page is about to read (route .Network, scriptlet_route.odin), done by the loader on the response
 // body, before the page sees it, with no JavaScript:
@@ -139,7 +138,7 @@ parse_paths :: proc(text: string) -> [][]string {
 @(private = "file")
 url_part :: proc(arg: string) -> string {
 	// "url:/player" or "/player": the pattern after the key
-	if strings.has_prefix(arg, "url:") { return arg[4:] }
+	if strings.has_prefix(arg, "url:") do return arg[4:]
 	return arg
 }
 
@@ -154,7 +153,7 @@ constant_json :: proc(v: string) -> (text: string, ok: bool) {
 	case "": return "\"\"", true
 	case "NaN", "Infinity", "-Infinity", "noopFunc", "trueFunc", "falseFunc", "throwFunc", "noopPromiseResolve", "noopPromiseReject": return "", false
 	}
-	if len(v) > 0 && (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { return v, true }
+	if len(v) > 0 && (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) do return v, true
 	if v == "yes" || v == "no" { return (strings.concatenate([]string { "\"", v, "\"" }, context.temp_allocator) or_else ""), true }
 	return "", false
 }
@@ -162,7 +161,7 @@ constant_json :: proc(v: string) -> (text: string, ok: bool) {
 // The rules of a host, built from its scriptlets (cosmetic filters of kind scriptlet).
 @(private)
 host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Host_Rules {
-	if b.engine == nil { return nil }
+	if b.engine == nil do return nil
 	if h, ok := collections.get(&b.net_rules, host); ok && h.generation == b.generation { return h }
 	if old, ok := collections.get(&b.net_rules, host); ok { net_rules_drop(b, host, old) }
 	e   := b.engine.engine
@@ -173,9 +172,9 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 	if !cos.no_scriptlets {
 		for id in collections.to_slice(&cos.active) {
 			v := adblock.cosmetic_filter(e, id)
-			if .Scriptlet not_in v.flags { continue }
+			if .Scriptlet not_in v.flags do continue
 			args := split_args(v.selector)
-			if len(args) == 0 { continue }
+			if len(args) == 0 do continue
 			canon := scriptlet_canonical(args[0])
 			a     := proc(args: []string, i: int) -> string { return i < len(args) ?args[i]: "" }
 			switch canon {
@@ -190,7 +189,7 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 				collections.append(&h.prune, r)
 			case "replace-fetch-response", "replace-xhr-response":
 				re := pattern_regex(a(args, 1), "g")
-				if re == nil { continue }
+				if re == nil do continue
 				r     := Replace_Rule {pat = re, repl = (strings.clone(a(args, 2), context.allocator) or_else "")}
 				urlp  := ""
 				props := strings.trim_space(a(args, 3))
@@ -204,13 +203,13 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 				r.url = needle_make(urlp)
 				collections.append(&h.replace, r)
 			case "xml-prune":
-				if a(args, 1) == "" { continue }
+				if a(args, 1) == "" do continue
 				collections.append(&h.xml, Xml_Rule {selector = (strings.clone(a(args, 1), context.allocator) or_else ""), check = (strings.clone(a(args, 2), context.allocator) or_else ""), url = needle_make(url_part(a(args, 3)))})
 			case "set-constant":
 				chain := (strings.split(a(args, 1), ".", context.temp_allocator) or_else nil)
-				if len(chain) < 2 { continue }
+				if len(chain) < 2 do continue
 				text, ok := constant_json(a(args, 2))
-				if !ok { continue }
+				if !ok do continue
 				er     := Embed_Rule {var = (strings.clone(chain[0], context.allocator) or_else ""), action = text == "" ? .Delete: .Set, value = (strings.clone(text, context.allocator) or_else "")}
 				er.path = (memory.make_slice(string, len(chain) - 1, context.allocator) or_else nil)
 
@@ -238,7 +237,7 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 	if !cos.no_html && b.cfg.html_filters {
 		for id in collections.to_slice(&cos.active) {
 			v := adblock.cosmetic_filter(e, id)
-			if .Html not_in v.flags { continue }
+			if .Html not_in v.flags do continue
 			if r, ok := html_rule_parse(v.selector); ok { collections.append(&h.html, r) }
 		}
 	}
@@ -270,10 +269,10 @@ is_wild :: #force_inline proc(s: string) -> bool { return s == "*" || s == "[]" 
 
 @(private = "file")
 index_of :: proc(s: string) -> (int, bool) {
-	if s == "" { return 0, false }
+	if s == "" do return 0, false
 	n := 0
 
-	for c in transmute([]u8) s { if c < '0' || c > '9' { return 0, false }; n = n * 10 + int(c - '0'); if n > 1 << 30 { return 0, false } }
+	for c in transmute([]u8) s { if c < '0' || c > '9' do return 0, false; n = n * 10 + int(c - '0'); if n > 1 << 30 do return 0, false }
 
 	return n, true
 }
@@ -297,7 +296,7 @@ json_array_ordered_remove :: proc(arr: ^json.Array, idx: int) {
 // Does the path exist in the value, and with `del`, remove what it names. Wildcards walk every key or element.
 @(private = "file")
 path_walk :: proc(v: ^json.Value, path: []string, del: bool) -> bool {
-	if len(path) == 0 { return true }
+	if len(path) == 0 do return true
 	key  := path[0]
 	last := len(path) == 1
 	#partial switch &val in v {
@@ -320,7 +319,7 @@ path_walk :: proc(v: ^json.Value, path: []string, del: bool) -> bool {
 			return hit
 		}
 		child := json.object_get_ptr(&val, key)
-		if child == nil { return false }
+		if child == nil do return false
 		if last { if del { json_object_delete(&val, key) }; return true }
 		return path_walk(child, path[1:], del)
 	case json.Array:
@@ -338,7 +337,7 @@ path_walk :: proc(v: ^json.Value, path: []string, del: bool) -> bool {
 			return hit
 		}
 		i, ok := index_of(key)
-		if !ok || i >= val.items.count { return false }
+		if !ok || i >= val.items.count do return false
 		if last { if del { json_array_ordered_remove(&val, i) }; return true }
 		return path_walk(&val.items.data[i], path[1:], del)
 	}
@@ -348,7 +347,7 @@ path_walk :: proc(v: ^json.Value, path: []string, del: bool) -> bool {
 // Sets the property at `path` (its parents must exist) to `value`.
 @(private = "file")
 path_set :: proc(v: ^json.Value, path: []string, value: json.Value) -> bool {
-	if len(path) == 0 { return false }
+	if len(path) == 0 do return false
 	key := path[0]
 	#partial switch &val in v {
 	case json.Object:
@@ -356,7 +355,7 @@ path_set :: proc(v: ^json.Value, path: []string, value: json.Value) -> bool {
 		if child := json.object_get_ptr(&val, key); child != nil { return path_set(child, path[1:], value) }
 	case json.Array:
 		i, ok := index_of(key)
-		if !ok || i >= val.items.count { return false }
+		if !ok || i >= val.items.count do return false
 		if len(path) == 1 { val.items.data[i] = value; return true }
 		return path_set(&val.items.data[i], path[1:], value)
 	}
@@ -377,9 +376,9 @@ prune_json_text :: proc(text: string, rules: []^Prune_Rule) -> (out: string, cha
 
 	for r in rules { for k in r.keys { if k == "" || is_wild(k) || strings.contains(text, k) { any = true } else if _, num := index_of(k); num { any = true } } }
 
-	if !any { return text, false }
+	if !any do return text, false
 	val, err := json.parse(text, {}, context.temp_allocator)
-	if err.kind != .None { return text, false }
+	if err.kind != .None do return text, false
 	hit := false
 
 	for r in rules {
@@ -387,14 +386,14 @@ prune_json_text :: proc(text: string, rules: []^Prune_Rule) -> (out: string, cha
 
 		for req in r.required { if !path_walk(&val, req, false) { ok = false; break } }
 
-		if !ok { continue }
+		if !ok do continue
 
 		for p in r.paths { if path_walk(&val, p, true) { hit = true } }
 	}
 
-	if !hit { return text, false }
+	if !hit do return text, false
 	data, merr := json.marshal(val, {}, context.temp_allocator)
-	if merr != .None { return text, false }
+	if merr != .None do return text, false
 	return string(data), true
 }
 
@@ -418,30 +417,30 @@ xml_scan :: proc(text: string) -> []Xml_El {
 
 	for i < len(text) {
 		lt := strings.index_byte(text[i:], '<')
-		if lt < 0 { break }
+		if lt < 0 do break
 		i += lt
 		switch {
 		case strings.has_prefix(text[i:], "<!--"):
 			e := strings.index_string(text[i:], "-->")
-			if e < 0 { return collections.to_slice(&els) }
+			if e < 0 do return collections.to_slice(&els)
 			i += e + 3
 		case strings.has_prefix(text[i:], "<![CDATA["):
 			e := strings.index_string(text[i:], "]]>")
-			if e < 0 { return collections.to_slice(&els) }
+			if e < 0 do return collections.to_slice(&els)
 			i += e + 3
 		case strings.has_prefix(text[i:], "<?") || strings.has_prefix(text[i:], "<!"):
 			e := strings.index_byte(text[i:], '>')
-			if e < 0 { return collections.to_slice(&els) }
+			if e < 0 do return collections.to_slice(&els)
 			i += e + 1
 		case strings.has_prefix(text[i:], "</"):
 			e := strings.index_byte(text[i:], '>')
-			if e < 0 { return collections.to_slice(&els) }
+			if e < 0 do return collections.to_slice(&els)
 			if stack.count > 0 { els.data[(collections.pop(&stack) or_else {})].end = i + e + 1 }
 			i += e + 1
 		case:
 			// a start tag: find its `>` outside quotes
-			j        := i + 1
-			quote: u8 = 0
+			j := i + 1
+			quote: u8
 
 			for j < len(text) {
 				c := text[j]
@@ -449,7 +448,7 @@ xml_scan :: proc(text: string) -> []Xml_El {
 				j += 1
 			}
 
-			if j >= len(text) { return collections.to_slice(&els) }
+			if j >= len(text) do return collections.to_slice(&els)
 			inner        := text[i + 1:j]
 			self_closing := strings.has_suffix(inner, "/")
 			if self_closing { inner = inner[:len(inner) - 1] }
@@ -473,14 +472,14 @@ xml_attr :: proc(attrs, name: string) -> (string, bool) {
 
 	for {
 		k := strings.index_string(rest, name)
-		if k < 0 { return "", false }
+		if k < 0 do return "", false
 		before := k == 0 ?u8(' '): rest[k - 1]
 		after  := rest[k + len(name):]
 		if (before == ' ' || before == '\t' || before == '\n' || before == '\r') && strings.has_prefix(strings.trim_left_space(after), "=") {
 			after = strings.trim_left_space(strings.trim_left_space(after)[1:])
 			if len(after) > 0 && (after[0] == '"' || after[0] == '\'') {
 				e := strings.index_byte(after[1:], after[0])
-				if e >= 0 { return after[1:1 + e], true }
+				if e >= 0 do return after[1:1 + e], true
 			}
 			return "", false
 		}
@@ -494,11 +493,11 @@ xml_compound :: proc(el: ^Xml_El, comp: string) -> bool {
 	c  := comp
 	nm := c
 	if i := strings.index_byte(c, '['); i >= 0 { nm, c = c[:i], c[i:] } else { c = "" }
-	if nm != "" && nm != "*" && nm != el.name { return false }
+	if nm != "" && nm != "*" && nm != el.name do return false
 
 	for len(c) > 0 && c[0] == '[' {
 		e := strings.index_byte(c, ']')
-		if e < 0 { return false }
+		if e < 0 do return false
 		test    := c[1:e]
 		c        = c[e + 1:]
 		op, opi := "", -1
@@ -506,16 +505,15 @@ xml_compound :: proc(el: ^Xml_El, comp: string) -> bool {
 		for cand in ([]string { "*=", "^=", "$=", "~=", "=" }) { if i := strings.index_string(test, cand); i >= 0 && (opi < 0 || i < opi) { op, opi = cand, i } }
 
 		if opi < 0 { if _, has := xml_attr(el.attrs, test); !has { return false }; continue }
-		name     := strings.trim_space(test[:opi])
-		want     := strings.trim(strings.trim_space(test[opi + len(op):]), "\"'")
-		got, has := xml_attr(el.attrs, name)
-		if !has { return false }
+		name := strings.trim_space(test[:opi])
+		want := strings.trim(strings.trim_space(test[opi + len(op):]), "\"'")
+		got  := xml_attr(el.attrs, name) or_return
 		switch op {
-		case "=": if got != want { return false }
-		case "*=": if !strings.contains(got, want) { return false }
-		case "^=": if !strings.has_prefix(got, want) { return false }
-		case "$=": if !strings.has_suffix(got, want) { return false }
-		case "~=": if !contains_word(got, want) { return false }
+		case "=": if got != want do return false
+		case "*=": if !strings.contains(got, want) do return false
+		case "^=": if !strings.has_prefix(got, want) do return false
+		case "$=": if !strings.has_suffix(got, want) do return false
+		case "~=": if !contains_word(got, want) do return false
 		}
 	}
 
@@ -524,7 +522,7 @@ xml_compound :: proc(el: ^Xml_El, comp: string) -> bool {
 
 @(private)
 contains_word :: proc(s, w: string) -> bool {
-	for part in (strings.fields(s, context.temp_allocator) or_else nil) { if part == w { return true } }
+	for part in (strings.fields(s, context.temp_allocator) or_else nil) { if part == w do return true }
 
 	return false
 }
@@ -533,13 +531,13 @@ contains_word :: proc(s, w: string) -> bool {
 @(private = "file")
 xml_matches :: proc(els: []Xml_El, i: int, sel: string) -> bool {
 	// split into compounds and combinators
-	parts      := collections.array_make(string, 0, context.temp_allocator)
-	combs      := collections.array_make(u8, 0, context.temp_allocator) // the combinator before parts[k] (0 for the first)
-	cur        := strings.builder_make(0, context.temp_allocator)
-	pending: u8 = 0
-	depth      := 0
+	parts := collections.array_make(string, 0, context.temp_allocator)
+	combs := collections.array_make(u8, 0, context.temp_allocator) // the combinator before parts[k] (0 for the first)
+	cur   := strings.builder_make(0, context.temp_allocator)
+	pending: u8
+	depth := 0
 	flush :: proc(parts: ^collections.Array(string), combs: ^collections.Array(u8), cur: ^strings.Builder, pending: ^u8) {
-		if strings.builder_len(cur) == 0 { return }
+		if strings.builder_len(cur) == 0 do return
 		collections.append(parts, (strings.clone(strings.to_string(cur), context.temp_allocator) or_else ""))
 		collections.append(combs, pending^)
 		strings.clear(cur)
@@ -557,28 +555,28 @@ xml_matches :: proc(els: []Xml_El, i: int, sel: string) -> bool {
 	}
 
 	flush(&parts, &combs, &cur, &pending)
-	if parts.count == 0 { return false }
+	if parts.count == 0 do return false
 	combs.data[0] = 0
 	return xml_match_from(els, i, collections.to_slice(&parts), collections.to_slice(&combs), parts.count - 1)
 }
 
 @(private = "file")
 xml_match_from :: proc(els: []Xml_El, i: int, parts: []string, combs: []u8, k: int) -> bool {
-	if !xml_compound(&els[i], parts[k]) { return false }
-	if k == 0 { return true }
+	if !xml_compound(&els[i], parts[k]) do return false
+	if k == 0 do return true
 	if combs[k] == '>' {
 		p := els[i].parent
 		return p >= 0 && xml_match_from(els, p, parts, combs, k - 1)
 	}
 
-	for p := els[i].parent; p >= 0; p = els[p].parent { if xml_match_from(els, p, parts, combs, k - 1) { return true } }
+	for p := els[i].parent; p >= 0; p = els[p].parent { if xml_match_from(els, p, parts, combs, k - 1) do return true }
 
 	return false
 }
 
 xml_prune_text :: proc(text: string, rules: []^Xml_Rule) -> (out: string, changed: bool) {
 	els := xml_scan(text)
-	if len(els) == 0 { return text, false }
+	if len(els) == 0 do return text, false
 	drop := (memory.make_slice(bool, len(els), context.temp_allocator) or_else nil)
 	any  := false
 
@@ -586,9 +584,9 @@ xml_prune_text :: proc(text: string, rules: []^Xml_Rule) -> (out: string, change
 		if r.check != "" {
 			found := false
 
-			for sel in (strings.split(r.check, ",", context.temp_allocator) or_else nil) { for i in 0..<len(els) { if xml_matches(els, i, strings.trim_space(sel)) { found = true; break } }; if found { break } }
+			for sel in (strings.split(r.check, ",", context.temp_allocator) or_else nil) { for i in 0..<len(els) { if xml_matches(els, i, strings.trim_space(sel)) { found = true; break } }; if found do break }
 
-			if !found { continue }
+			if !found do continue
 		}
 
 		for sel in (strings.split(r.selector, ",", context.temp_allocator) or_else nil) {
@@ -598,12 +596,12 @@ xml_prune_text :: proc(text: string, rules: []^Xml_Rule) -> (out: string, change
 		}
 	}
 
-	if !any { return text, false }
+	if !any do return text, false
 	sb := strings.builder_make(0, context.temp_allocator)
 	at := 0
 
 	for el, i in els {
-		if !drop[i] || el.start < at { continue }
+		if !drop[i] || el.start < at do continue
 		strings.builder_write_string(&sb, text[at:el.start])
 		at = max(el.end, el.start)
 	}
@@ -645,7 +643,7 @@ buf_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 buf_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	f := (^Buf_Filter)(user)
 
-	if f.through || f.hold.count == 0 { return }
+	if f.through || f.hold.count == 0 do return
 	text    := string(collections.to_slice(&f.hold))
 	changed := false
 	switch first_byte(text) {
@@ -680,7 +678,7 @@ buf_destroy :: proc(user: rawptr) {
 // is kept until the filter is destroyed.
 @(private = "file")
 engine_ref_drop_rules :: proc(f: ^Buf_Filter) {
-	if f.h == nil { return }
+	if f.h == nil do return
 	f.h.refs -= 1
 	if f.h.refs <= 0 && f.h.dead { host_rules_destroy(f.h) }
 }
@@ -714,14 +712,14 @@ literal_start :: proc(buf: []byte, from: int) -> (start: int, state: int) {
 	skip :: proc(buf: []byte, i: ^int) { for i^ < len(buf) && (buf[i^] == ' ' || buf[i^] == '\t' || buf[i^] == '\n' || buf[i^] == '\r') { i^ += 1 } }
 	if i < len(buf) && (buf[i] == '"' || buf[i] == '\'') { i += 1; if i < len(buf) && buf[i] == ']' { i += 1 } }
 	skip(buf, &i)
-	if i >= len(buf) { return 0, 2 }
-	if buf[i] != '=' { return 0, 0 }
+	if i >= len(buf) do return 0, 2
+	if buf[i] != '=' do return 0, 0
 	i += 1
-	if i >= len(buf) { return 0, 2 }
-	if buf[i] == '=' { return 0, 0 }
+	if i >= len(buf) do return 0, 2
+	if buf[i] == '=' do return 0, 0
 	skip(buf, &i)
-	if i >= len(buf) { return 0, 2 }
-	if buf[i] != '{' { return 0, 0 }
+	if i >= len(buf) do return 0, 2
+	if buf[i] != '{' do return 0, 0
 	return i, 1
 }
 
@@ -743,7 +741,7 @@ literal_end :: proc(buf: []byte, start: int) -> (end: int, complete: bool) {
 			case '{', '[': depth += 1
 			case '}', ']':
 				depth -= 1
-				if depth == 0 { return i, true }
+				if depth == 0 do return i, true
 			}
 		}
 		i += 1
@@ -755,11 +753,11 @@ literal_end :: proc(buf: []byte, start: int) -> (end: int, complete: bool) {
 @(private = "file")
 embed_rewrite :: proc(f: ^Html_Filter, var: string, literal: []byte) -> (out: []byte, changed: bool) {
 	val, err := json.parse(literal, {}, context.temp_allocator)
-	if err.kind != .None { return literal, false }
+	if err.kind != .None do return literal, false
 	hit := false
 
 	for &r in collections.to_slice(&f.rules) {
-		if r.var != var { continue }
+		if r.var != var do continue
 		switch r.action {
 		case .Delete: if path_walk(&val, r.path, true) { hit = true }
 		case .Set:
@@ -768,9 +766,9 @@ embed_rewrite :: proc(f: ^Html_Filter, var: string, literal: []byte) -> (out: []
 		}
 	}
 
-	if !hit { return literal, false }
+	if !hit do return literal, false
 	data, merr := json.marshal(val, {}, context.temp_allocator)
-	if merr != .None { return literal, false }
+	if merr != .None do return literal, false
 	return data, true
 }
 
@@ -788,14 +786,14 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 			if i := strings.index_string(text, v); i >= 0 && (best < 0 || i < best) { best, bvar = i, v }
 		}
 
-		if best < 0 { break }
+		if best < 0 do break
 		at    := from + best
 		after := at + len(bvar)
 		if at > 0 && is_ident(buf[at - 1]) || (after < len(buf) && is_ident(buf[after])) { from = after; continue }
 		start, state := literal_start(buf, after)
 		if state == 0 { from = after; continue }
 		if state == 2 {
-			if final { break }
+			if final do break
 			collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from    = len(buf) + 1
@@ -803,7 +801,7 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 		}
 		end, complete := literal_end(buf, start)
 		if !complete {
-			if final { break }
+			if final do break
 			collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from    = len(buf) + 1
@@ -842,12 +840,12 @@ html_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 // `/search/replacement/flags`, the argument of a `$replace=` filter (an escaped slash stays inside its part).
 @(private = "file")
 split_replace :: proc(arg: string) -> (search, repl, flags: string, ok: bool) {
-	if len(arg) < 2 || arg[0] != '/' { return }
+	if len(arg) < 2 || arg[0] != '/' do return
 	parts: [2]string
 	n, start, i := 0, 1, 1
 
 	for n < 2 {
-		if i >= len(arg) { return }
+		if i >= len(arg) do return
 		if arg[i] == '\\' { i += 2; continue }
 		if arg[i] == '/' { parts[n] = arg[start:i]; n += 1; start = i + 1 }
 		i += 1
@@ -861,10 +859,9 @@ replace_filter_make :: proc(args: []string) -> fetch.Body_Filter {
 	f: ^Buf_Filter
 
 	for a in args {
-		search, repl, flags, ok := split_replace(a)
-		if !ok { continue }
+		search, repl, flags := split_replace(a) or_continue
 		re := jsre_compile(search, flags)
-		if re == nil { continue }
+		if re == nil do continue
 		r    := (memory.new(Replace_Rule, context.allocator) or_else nil)
 		r.pat = re
 		unescaped, _ := strings.replace_all(repl, "\\/", "/", context.temp_allocator)
@@ -875,7 +872,7 @@ replace_filter_make :: proc(args: []string) -> fetch.Body_Filter {
 		collections.append(&f.replace, r)
 	}
 
-	if f == nil { return {} }
+	if f == nil do return {}
 	return fetch.Body_Filter {user = f, push = buf_push, finish = buf_finish, destroy = buf_destroy}
 }
 
@@ -909,8 +906,8 @@ chain_destroy :: proc(user: rawptr) {
 }
 
 chain_make :: proc(a, b: fetch.Body_Filter) -> fetch.Body_Filter {
-	if a.push == nil { return b }
-	if b.push == nil { return a }
+	if a.push == nil do return b
+	if b.push == nil do return a
 	c       := (memory.new(Chain_Filter, context.allocator) or_else nil)
 	c.a, c.b = a, b
 	return fetch.Body_Filter {user = c, push = chain_push, finish = chain_finish, destroy = chain_destroy}
@@ -953,8 +950,8 @@ rewrite_filter :: proc(b: ^Blocker, q: ^fetch.Intercept_Query, host: string, pf:
 					for &r in collections.to_slice(&h.prune) { if needle_test(&r.url, q.url) { collections.append(&f.prune, &r) } }
 
 					for &r in collections.to_slice(&h.replace) {
-						if !needle_test(&r.url, q.url) { continue }
-						if r.method != "" && !base.ascii_equal_fold(r.method, q.method) { continue }
+						if !needle_test(&r.url, q.url) do continue
+						if r.method != "" && !base.ascii_equal_fold(r.method, q.method) do continue
 						collections.append(&f.replace, &r)
 					}
 

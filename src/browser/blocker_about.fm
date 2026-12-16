@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "trame:ui"
 i18n :: #import "trame:i18n"
-#import "std:os"
 
 // The About tab of about:blocker: how the blocker works, the filter syntax it understands, and where its tools are. Each
 // sentence is a row of its own (a translation reorders and resizes sentences, not rows).
@@ -22,7 +21,7 @@ sentence :: proc(text, id: string, i: int, font_scale: f32 = 1) {
 	}
 }
 
-tab_about :: proc(app: ^App, t: ^Tab) {
+tab_about :: proc(_: ^App, _: ^Tab) {
 	em := ui.font_size()
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###ab_scroll") {

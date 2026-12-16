@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "wb:blocker"
 #import "wb:fetch"
 #import "wb:page"
-#import "std:os"
 
 // The content blocker in the shell (package blocker does the work): start-up and shutdown, the tabs it knows about, what
 // it tells the shell (a request was blocked: a console line and a redraw), and a few helpers the icon, the panel and the
@@ -21,14 +20,14 @@ Bl_Shell :: struct {
 }
 
 blocker_start :: proc(app: ^App) {
-	if app.bl.started { return }
+	if app.bl.started do return
 	app.bl.started    = true
 	app.bl.b.on_event = blocker_event
 	blocker.start(&app.bl.b, &app.loop, &app.client, &app.loader, &app.prefs, app.cfg.persist_profile ?app.profile_dir: "", &app.writer)
 }
 
 blocker_stop :: proc(app: ^App) {
-	if !app.bl.started { return }
+	if !app.bl.started do return
 	dash_destroy()
 	blocker.shutdown(&app.bl.b, &app.loader)
 	app.bl.started = false
@@ -39,14 +38,14 @@ blocker_tab_new :: proc(app: ^App, t: ^Tab) {
 }
 
 @(private = "file")
-blocker_event :: proc(user: rawptr, ev: ^blocker.Event) {
+blocker_event :: proc(_: rawptr, ev: ^blocker.Event) {
 	app := the_app
-	if app == nil { return }
+	if app == nil do return
 	switch ev.kind {
 	case .Blocked:
 		if app.bl.b.cfg.console && ev.tab != 0 {
 			for t in tabs_all(app) {
-				if t.id != ev.tab { continue }
+				if t.id != ev.tab do continue
 				rule := ev.rule != "" ?fmt.temp(" ({})", ev.rule): ""
 				tab_log(t, .Warn, fmt.temp("Failed to load resource: net::ERR_BLOCKED_BY_CLIENT {}{}", ev.url, rule))
 				break
@@ -62,15 +61,15 @@ blocker_event :: proc(user: rawptr, ev: ^blocker.Event) {
 
 // The state the blocker keeps for a tab (nil before the first page).
 blocker_tab :: proc(t: ^Tab) -> ^blocker.Tab_State {
-	if t == nil || !the_app.bl.started { return nil }
+	if t == nil || !the_app.bl.started do return nil
 	return blocker.tab_state(&the_app.bl.b, t.id)
 }
 
 // The host the icon and the panel speak about: the page's, when it is an http(s) page.
 blocker_page_host :: proc(t: ^Tab) -> (host: string, ok: bool) {
-	if t == nil || t.kind != .Web || t.page == nil { return "", false }
+	if t == nil || t.kind != .Web || t.page == nil do return "", false
 	loc := &t.page.env.location
-	if loc.scheme != "http" && loc.scheme != "https" { return "", false }
+	if loc.scheme != "http" && loc.scheme != "https" do return "", false
 	return loc.host, loc.host != ""
 }
 

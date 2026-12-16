@@ -29,7 +29,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The grace period after a discrete input (click, key) within which a layout shift still counts as caused by it
 // (LayoutShift.hadRecentInput) is performance.layout_shift_recent_input_ms (the specification's 500 ms by default).
@@ -58,15 +57,15 @@ Lcp_Candidate :: struct {
 // candidate, records a Largest Contentful Paint entry; records Element Timing entries for elements that ask for them and
 // are painted now. The shell passes its own layout so this never re-enters the layout pass.
 timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View = nil) {
-	if p.web == nil || p.worker != nil { return }
-	if l == nil || !l.valid { return }
+	if p.web == nil || p.worker != nil do return
+	if l == nil || !l.valid do return
 	t := tl_of(p)
-	if t == nil { return }
+	if t == nil do return
 	s        := &p.settings.timeline
 	want_lcp := s.lcp_entries > 0 && !t.lcp_stopped
 	// Element Timing visits only the elements given an `elementtiming` attribute (the document lists them), not every box
 	want_et := s.element_entries > 0 && p.doc.timed.count > 0
-	if !want_lcp && !want_et { return }
+	if !want_lcp && !want_et do return
 	// nothing new to find when the document and the viewport are as they were at the last scan (the scan walks every box)
 	if t.lcp_scanned && t.lcp_scan_mutations == p.doc.mutations && t.lcp_scan_w == vp.width && t.lcp_scan_h == vp.height && t.lcp_scan_scroll == vp.scroll_y && t.lcp_scan_scroll_x == vp.scroll_x { return }
 	t.lcp_scanned        = true
@@ -91,11 +90,11 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 			if !has || (collections.map_get(&t.et_seen, node) or_else {}) { collections.unordered_remove(&p.doc.timed, i); continue }
 			i  += 1
 			bi := lay.box_index(l, node)
-			if bi == lay.NONE { continue }
+			if bi == lay.NONE do continue
 			if cand, ok := lcp_candidate_of(p, l, v, vp, &l.boxes.data[bi], vp_area); ok { element_timing_consider(p, t, node, cand, now_ms) }
 		}
 	}
-	if !want_lcp { return }
+	if !want_lcp do return
 
 	best: Lcp_Candidate
 	near := lay.NONE
@@ -112,8 +111,7 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 			y1 := min(f64(border.max.y / scale) - vp.scroll_y, vp.height)
 			if x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) <= max(t.lcp_largest, best.area) * LCP_PREFILTER_SLACK { continue }
 		}
-		cand, ok := lcp_candidate_of(p, l, v, vp, &b, vp_area)
-		if !ok { continue }
+		cand := lcp_candidate_of(p, l, v, vp, &b, vp_area) or_continue
 		if cand.area > best.area { best = cand }
 	}
 
@@ -129,42 +127,42 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 @(private)
 lcp_candidate_of :: proc(p: ^Page, l: ^lay.Layout, view: ^lay.View, vp: Viewport, b: ^lay.Box, vp_area: f64) -> (c: Lcp_Candidate, ok: bool) {
 	cs := b.cs
-	if cs == nil { return }
-	if cs.visibility != .Visible { return } // visibility: hidden / collapse: not contentful
-	if cs.opacity <= 0 { return } // opacity 0: excluded by the spec
+	if cs == nil do return
+	if cs.visibility != .Visible do return // visibility: hidden / collapse: not contentful
+	if cs.opacity <= 0 do return // opacity 0: excluded by the spec
 	node := b.node
 
 	r, rok := lay.box_of_view(l, view, node)
-	if !rok || !r.visible { return }
+	if !rok || !r.visible do return
 	g := geometry_of_rects(l, vp, node, r, rok)
-	if !g.ok { return }
+	if !g.ok do return
 	// the border box in viewport coordinates, clamped to the viewport (the visible area is what counts)
 	rect := clamp_to_viewport(g.client, vp)
 	area := rect[2] * rect[3]
-	if area <= 0 { return }
+	if area <= 0 do return
 
 	// an image element (or a video poster): the natural pixels and the encoded size decide the entropy
 	if load_ms, natural_px, enc, url, is_img := image_candidate(p, node); is_img {
 		min_bpp := p.settings.timeline.lcp_min_bpp
 		if min_bpp > 0 && enc > 0 {
 			bpp := f64(enc) * 8 / area // bits per displayed CSS px (the spec uses the displayed, concrete area)
-			if bpp < min_bpp { return }
+			if bpp < min_bpp do return
 		}
 		_ = natural_px
-		c = Lcp_Candidate {node = node, area = area, rect = rect, is_image = true, load_ms = load_ms, url = url}
+		c = Lcp_Candidate {.node, .area, .rect, is_image = true, .load_ms, .url}
 		c.natural_w, c.natural_h = image_natural_px(p, node)
 		return c, true
 	}
 
 	// a background image that is not the full viewport: contentful; one covering the whole viewport is excluded
 	if background_image_candidate(p, cs) {
-		if area >= vp_area * LCP_FULL_VIEWPORT_SHARE { return } // a full-viewport background is not a candidate (the spec)
-		return Lcp_Candidate {node = node, area = area, rect = rect, is_image = true}, true
+		if area >= vp_area * LCP_FULL_VIEWPORT_SHARE do return // a full-viewport background is not a candidate (the spec)
+		return Lcp_Candidate {.node, .area, .rect, is_image = true}, true
 	}
 
 	// a block of text: a box that roots an inline formatting context and shows text
 	if box_has_text(l, b) {
-		return Lcp_Candidate {node = node, area = area, rect = rect}, true
+		return Lcp_Candidate {.node, .area, .rect}, true
 	}
 	return
 }
@@ -178,9 +176,9 @@ image_natural_px :: proc(p: ^Page, node: base.Handle) -> (w, h: int) {
 @(private)
 background_image_candidate :: proc(p: ^Page, cs: ^style.Computed) -> bool {
 	for img in cs.background_images {
-		if img.kind != .Url || img.url == "" { continue }
+		if img.kind != .Url || img.url == "" do continue
 		v := css_image_view(p, img.url)
-		if v.state == .Ready && !v.svg { return true }
+		if v.state == .Ready && !v.svg do return true
 	}
 
 	return false
@@ -189,15 +187,15 @@ background_image_candidate :: proc(p: ^Page, cs: ^style.Computed) -> bool {
 // Whether a box roots an inline formatting context that shows at least one run of visible text.
 @(private)
 box_has_text :: proc(l: ^lay.Layout, b: ^lay.Box) -> bool {
-	if .Ifc not_in b.flags { return false }
+	if .Ifc not_in b.flags do return false
 	start, end := b.items[0], b.items[1]
-	if start < 0 || end > i32(l.inline_items.count) { return false }
+	if start < 0 || end > i32(l.inline_items.count) do return false
 
 	for i in start..<end {
 		it := &l.inline_items.data[i]
 		if it.kind == .Text && len(it.text) > 0 {
 			// at least one non-space byte: a run of only whitespace is not contentful text
-			for ch in it.text { if ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r' { return true } }
+			for ch in it.text { if ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r' do return true }
 		}
 	}
 
@@ -211,12 +209,12 @@ clamp_to_viewport :: proc(r: Api_DomRect, vp: Viewport) -> [4]f64 {
 	y0 := max(r.y, 0)
 	x1 := min(r.x + r.width, vp.width)
 	y1 := min(r.y + r.height, vp.height)
-	if x1 <= x0 || y1 <= y0 { return {} }
+	if x1 <= x0 || y1 <= y0 do return {}
 	return {x0, y0, x1 - x0, y1 - y0}
 }
 
 @(private)
-lcp_add_entry :: proc(p: ^Page, t: ^Page_Timeline, c: Lcp_Candidate, now_ms: f64) {
+lcp_add_entry :: proc(p: ^Page, _: ^Page_Timeline, c: Lcp_Candidate, now_ms: f64) {
 	id_attr := ""
 	if v, ok := dom.get_attribute(p.doc, c.node, "id"); ok { id_attr = v }
 	// startTime is renderTime (the paint); loadTime is when an image candidate finished loading. Wren does not gate
@@ -239,9 +237,9 @@ lcp_add_entry :: proc(p: ^Page, t: ^Page_Timeline, c: Lcp_Candidate, now_ms: f64
 // Element Timing: an element with an `elementtiming` attribute makes one entry the first time it is painted.
 @(private)
 element_timing_consider :: proc(p: ^Page, t: ^Page_Timeline, node: base.Handle, c: Lcp_Candidate, now_ms: f64) {
-	if (collections.map_get(&t.et_seen, node) or_else {}) { return }
+	if (collections.map_get(&t.et_seen, node) or_else {}) do return
 	identifier, has := dom.get_attribute(p.doc, node, "elementtiming")
-	if !has { return }
+	if !has do return
 	if (t.et_seen.entries == nil) { t.et_seen = collections.map_make(base.Handle, bool, 0, context.allocator) }
 	collections.map_set(&t.et_seen, node, true)
 	id_attr := ""
@@ -259,7 +257,7 @@ element_timing_consider :: proc(p: ^Page, t: ^Page_Timeline, node: base.Handle, 
 		natural_w  = c.natural_w,
 		natural_h  = c.natural_h,
 		intersect_rect = c.rect,
-		node = node,
+		.node,
 	}
 	timeline_add(p, .Element, e)
 }
@@ -281,7 +279,7 @@ timeline_is_discrete_input :: proc(type: string) -> bool {
 // for clicks, keys and scrolls.
 timeline_layout_shift_input :: proc(p: ^Page) {
 	t := tl_of(p, false)
-	if t == nil { return }
+	if t == nil do return
 	t.ls_last_input_ms = page_now_ms(p)
 	t.lcp_stopped      = true
 }
@@ -321,12 +319,12 @@ ls_boxes_destroy :: proc(b: ^Ls_Boxes) {
 // After a frame is laid out, compare where visible non-fixed boxes are to where they were, and record a layout-shift entry
 // for the frame when content moved. The shell passes the layout it painted and its viewport (no re-entrant layout).
 timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View = nil) {
-	if p.web == nil || p.worker != nil { return }
-	if l == nil || !l.valid { return }
+	if p.web == nil || p.worker != nil do return
+	if l == nil || !l.valid do return
 	s := &p.settings.timeline
-	if s.layout_shift_entries == 0 { return }
+	if s.layout_shift_entries == 0 do return
 	t := tl_of(p)
-	if t == nil { return }
+	if t == nil do return
 	// a layout shift needs the layout to have changed; a pure scroll or an unchanged frame moves nothing unexpectedly
 	if t.ls_scanned && t.ls_scan_mutations == p.doc.mutations && t.ls_scan_w == vp.width && t.ls_scan_h == vp.height { return }
 	t.ls_scanned        = true
@@ -342,7 +340,7 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		v = &local_view
 	}
 	vp_area := vp.width * vp.height
-	if vp_area <= 0 { return }
+	if vp_area <= 0 do return
 
 	// the union of the move regions (impact) and of the moved areas (for the distance fraction), and the sources
 	impact_union: [4]f64
@@ -364,12 +362,12 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		node := b.node
 		if node == base.NIL_HANDLE || .Anonymous in b.flags || .Dead in b.flags { continue }
 		cs := b.cs
-		if cs == nil || cs.visibility != .Visible { continue }
-		if cs.position == .Fixed { continue } // fixed boxes do not shift the page
+		if cs == nil || cs.visibility != .Visible do continue
+		if cs.position == .Fixed do continue // fixed boxes do not shift the page
 		bi := lay.box_index(l, node) // (the node's box: a box of the same node, a ::before, reads it)
-		if bi == lay.NONE || .Hidden in l.boxes.data[bi].flags { continue }
+		if bi == lay.NONE || .Hidden in l.boxes.data[bi].flags do continue
 		border, transformed := lay.box_border(l, v, bi, &near)
-		if transformed { continue } // a transform move is not a layout shift
+		if transformed do continue // a transform move is not a layout shift
 		doc := lay.Rect {border.min / scale, border.max / scale}
 		i   := int(base.handle_index(node))
 		ls_scan_put(cur, i, node, scan, doc)
@@ -382,29 +380,29 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		// movement in document coordinates: a scroll changes viewport coordinates but not these, so it is not a shift
 		dx := f64(doc.min.x) - f64(was.min.x)
 		dy := f64(doc.min.y) - f64(was.min.y)
-		if abs(dx) < 0.5 && abs(dy) < 0.5 { continue } // not moved (sub-pixel jitter ignored)
+		if abs(dx) < 0.5 && abs(dy) < 0.5 do continue // not moved (sub-pixel jitter ignored)
 		was_view := [4]f64 {f64(was.min.x) - prev_scroll[0], f64(was.min.y) - prev_scroll[1], f64(was.max.x - was.min.x), f64(was.max.y - was.min.y)}
 		// the move region is the union of the old and new viewport positions (Layout Instability §: impact region)
 		old_clamped := clamp_rect_to_viewport(was_view, vp)
 		new_clamped := clamp_rect_to_viewport(view_rect, vp)
 		region      := rect_union4(old_clamped, new_clamped)
-		if region[2] * region[3] <= 0 { continue }
+		if region[2] * region[3] <= 0 do continue
 		if !have_impact { impact_union = region; have_impact = true } else { impact_union = rect_union4(impact_union, region) }
 		move := max(abs(dx), abs(dy))
 		if move > max_move { max_move = move }
-		collections.array_append(&sources, Tl_Source {node = node, prev = was_view, cur = view_rect})
+		collections.array_append(&sources, Tl_Source {.node, prev = was_view, cur = view_rect})
 	}
 
 	lb.prev, lb.cur = lb.cur, lb.prev
 	lb.prev_scroll  = {vp.scroll_x, vp.scroll_y}
 
-	if !have_impact || sources.count == 0 { return }
+	if !have_impact || sources.count == 0 do return
 	impact_fraction := (impact_union[2] * impact_union[3]) / vp_area
 	// distance fraction: the greatest move divided by the larger viewport side (Layout Instability §)
 	max_side := max(vp.width, vp.height)
 	distance_fraction := max_side > 0 ?max_move / max_side: 0
 	value := impact_fraction * distance_fraction
-	if value <= 0 { return }
+	if value <= 0 do return
 
 	had_input := t.ls_last_input_ms > 0 && (now_ms - t.ls_last_input_ms) <= f64(config_layout_shift_recent_input_ms(p))
 
@@ -422,10 +420,10 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 	owned_sources := (memory.make_slice(Tl_Source, sources.count, context.allocator) or_else nil)
 	copy(owned_sources, collections.array_to_slice(&sources))
 	e := Tl_Entry {
-		name      = (strings.clone("", context.allocator) or_else ""),
-		start     = now_ms,
-		value     = value,
-		had_input = had_input,
+		name  = (strings.clone("", context.allocator) or_else ""),
+		start = now_ms,
+		.value,
+		.had_input,
 		last_input_ms = had_input ?t.ls_last_input_ms: 0,
 		sources       = owned_sources,
 	}
@@ -443,14 +441,14 @@ clamp_rect_to_viewport :: proc(r: [4]f64, vp: Viewport) -> [4]f64 {
 	y0 := max(r[1], 0)
 	x1 := min(r[0] + r[2], vp.width)
 	y1 := min(r[1] + r[3], vp.height)
-	if x1 <= x0 || y1 <= y0 { return {} }
+	if x1 <= x0 || y1 <= y0 do return {}
 	return {x0, y0, x1 - x0, y1 - y0}
 }
 
 @(private)
 rect_union4 :: proc(a, b: [4]f64) -> [4]f64 {
-	if a[2] * a[3] <= 0 { return b }
-	if b[2] * b[3] <= 0 { return a }
+	if a[2] * a[3] <= 0 do return b
+	if b[2] * b[3] <= 0 do return a
 	x0 := min(a[0], b[0])
 	y0 := min(a[1], b[1])
 	x1 := max(a[0] + a[2], b[0] + b[2])
@@ -464,11 +462,11 @@ rect_union4 :: proc(a, b: [4]f64) -> [4]f64 {
 // The page became visible or hidden: record a visibility-state entry when it changed (the name is "visible" or "hidden",
 // startTime is the moment). Called by the shell when it shows or hides the tab.
 timeline_visibility_state :: proc(p: ^Page, hidden: bool) {
-	if p.web == nil || p.worker != nil { return }
-	if p.settings.timeline.visibility_entries == 0 { return }
+	if p.web == nil || p.worker != nil do return
+	if p.settings.timeline.visibility_entries == 0 do return
 	t := tl_of(p)
-	if t == nil { return }
-	if t.vis_known && t.vis_hidden == hidden { return }
+	if t == nil do return
+	if t.vis_known && t.vis_hidden == hidden do return
 	t.vis_known  = true
 	t.vis_hidden = hidden
 	timeline_add(p, .Visibility_State, Tl_Entry {name = (strings.clone(hidden ?"hidden": "visible", context.allocator) or_else ""), start = page_now_ms(p)})

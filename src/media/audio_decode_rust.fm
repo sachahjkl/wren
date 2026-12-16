@@ -71,7 +71,7 @@ rust_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 @(private)
 rust_audio_push :: proc(d: ^Audio_Decoder, s: ^Sample) -> bool {
 	a := (^Rust_Audio)(d.impl)
-	if len(s.data) == 0 { return true }
+	if len(s.data) == 0 do return true
 	r := wm_audio_send(a.ctx, raw_data(s.data), uint(len(s.data)), i64(s.pts))
 	return r != 1 // 1: refused (pull first); an error drops the sample, playback recovers at the next one
 }
@@ -98,14 +98,14 @@ rust_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 		wm_audio_taken(a.ctx)
 		return .Need_Input
 	}
-	samples := (memory.make_slice(f32, int(n), base.process_allocator()) or_else nil)
+	samples := (memory.make_slice(f32, n, base.process_allocator()) or_else nil)
 	copy(samples, blk.samples[:n])
 	out^ = Audio_Block {
 		pts      = Time(blk.pts),
 		frames   = int(blk.frames),
 		channels = int(blk.channels),
 		rate     = int(blk.rate),
-		samples  = samples,
+		.samples,
 	}
 	wm_audio_taken(a.ctx)
 	return .Frame
@@ -120,7 +120,7 @@ rust_audio_flush :: proc(d: ^Audio_Decoder) {
 
 // No more input: Symphonia and libopus are packet decoders with no tail to drain (a block comes out per frame).
 @(private)
-rust_audio_drain :: proc(d: ^Audio_Decoder) {}
+rust_audio_drain :: proc(_: ^Audio_Decoder) {}
 
 @(private)
 rust_audio_destroy :: proc(d: ^Audio_Decoder) {

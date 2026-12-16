@@ -1,8 +1,6 @@
 #+build windows
 #module media
 
-#import "std:sync"
-
 // The platform backend: what the player asks for, answered by Media Foundation and WASAPI. Another platform provides the same
 // five procedures (backend_<os>.odin) with its own decoders and audio output.
 
@@ -16,8 +14,8 @@ backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 		if d := mf_video_create(t, prefer_gpu); d != nil { return d }
 	}
 	#partial switch t.codec {
-	case .VP9: if software_vp9_enabled() { return vp9_soft_create(t) }
-	case .AV1: if software_av1_enabled() { return av1_soft_create(t) }
+	case .VP9: if software_vp9_enabled() do return vp9_soft_create(t)
+	case .AV1: if software_av1_enabled() do return av1_soft_create(t)
 	}
 	return nil
 }
@@ -40,8 +38,8 @@ backend_video_support :: proc(c: Codec) -> Decoder_Support {
 	// The built-in software decoders stand in for a codec the system cannot decode (canPlayType / isTypeSupported then
 	// say the codec plays, in software).
 	#partial switch c {
-	case .VP9: if software_vp9_enabled() { return vp9_soft_supported() }
-	case .AV1: if software_av1_enabled() { return av1_soft_supported() }
+	case .VP9: if software_vp9_enabled() do return vp9_soft_supported()
+	case .AV1: if software_av1_enabled() do return av1_soft_supported()
 	}
 	return {}
 }
@@ -59,4 +57,4 @@ apply_audio_backend_pref :: proc(name: string) { audio_null_asked.store(name == 
 
 // media.h264.* select the H.264 decoder on systems without a native one (Linux: VA-API / openh264); on Windows Media
 // Foundation (DXVA) is always used, so the preferences do nothing here.
-apply_h264_prefs :: proc(backend: string, openh264_path: string) {}
+apply_h264_prefs :: proc(_: string, _: string) {}

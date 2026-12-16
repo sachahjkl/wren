@@ -18,7 +18,6 @@
 
 #import "std:math"
 #import "std:strings"
-#import "std:sync"
 #import "trame:draw"
 #import "trame:platform"
 #import "wb:base"
@@ -29,7 +28,6 @@ lay :: #import "wb:layout"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The ids of the frames' views (atomic: unique in the process, beside the tabs', which stay below FRAME_TAB_IDS_FROM).
 FRAME_TAB_IDS_FROM :: 1 << 40
@@ -56,13 +54,13 @@ frames_shell_destroy :: proc(app: ^App) {
 
 // The view of a frame's document (nil: a tab's document, the popup's, or not a frame).
 frame_view_of :: proc(p: ^page.Page) -> ^Page_View {
-	if p == nil { return nil }
+	if p == nil do return nil
 	fv, _ := collections.get(&the_app.frame_views, p)
 	return fv
 }
 
 @(private = "file")
-frames_attached :: proc(user: rawptr, child: ^page.Page) {
+frames_attached :: proc(_: rawptr, child: ^page.Page) {
 	fv         := (memory.new(Page_View, context.allocator) or_else nil)
 	fv.tab      = tab_alloc_frame(FRAME_TAB_IDS_FROM + frame_tab_ids.add(1) + 1)
 	fv.tab.page = child
@@ -79,7 +77,7 @@ frames_attached :: proc(user: rawptr, child: ^page.Page) {
 frame_view_closed :: proc(data: rawptr) {
 	p      := (^page.Page)(data)
 	fv, ok := collections.get(&the_app.frame_views, p)
-	if !ok { return }
+	if !ok do return
 	collections.remove(&the_app.frame_views, p)
 	page_view_forget(the_app, p)
 	page_fonts_drop(&the_app.page_render.fonts, fv.tab)
@@ -96,7 +94,7 @@ page_view_forget :: proc(app: ^App, p: ^page.Page) {
 		if own.frames.hover == p { own.frames.hover = nil }
 		keyboard_frame_closed(&own.keyboard, p)
 	}
-	if app == nil { return }
+	if app == nil do return
 
 	for w in collections.to_slice(&app.windows) { forget(&w.own, p) }
 
@@ -111,7 +109,7 @@ page_view_forget :: proc(app: ^App, p: ^page.Page) {
 @(private = "file")
 frame_box :: proc(t: ^Tab, el: base.Handle, viewport: draw.Vec2, scroll: f32) -> (r: lay.Box_Rects, ok: bool) {
 	r, ok = tab_box_of(t, el, viewport, scroll)
-	if !ok || !r.visible { return {}, false }
+	if !ok || !r.visible do return {}, false
 	return r, true
 }
 
@@ -119,12 +117,12 @@ frame_box :: proc(t: ^Tab, el: base.Handle, viewport: draw.Vec2, scroll: f32) ->
 // a frame's stand-in tab) of `p`, laid out for `viewport`.
 frames_prepare :: proc(app: ^App, t: ^Tab, viewport: draw.Vec2, scale: f32) {
 	p := t.page
-	if p == nil || p.frames == nil || !t.layout.valid { return }
+	if p == nil || p.frames == nil || !t.layout.valid do return
 
 	for n in page.frames_children(p) {
 		child := n.page
 		fv    := frame_view_of(child)
-		if fv == nil { continue }
+		if fv == nil do continue
 		fv.host = t.view != nil ?t.view.host: t
 		r, ok  := frame_box(t, n.element, viewport, t.scroll)
 		if !ok {
@@ -168,19 +166,19 @@ frames_paint_reset :: proc() { collections.clear(&the_app.paint_stack) }
 // The content box of a frame element: its document, painted there. False when `node` is not a frame with a document
 // ready to paint (the default painter leaves the box empty).
 frames_paint_content :: proc(app: ^App, dc: ^draw.Context, d: ^dom.Document, node: base.Handle, content: draw.Rect, container: ^style.Computed) -> bool {
-	if app.paint_stack.count == 0 { return false }
+	if app.paint_stack.count == 0 do return false
 	parent := app.paint_stack.data[app.paint_stack.count - 1]
-	if parent == nil || parent.doc != d || parent.frames == nil { return false }
+	if parent == nil || parent.doc != d || parent.frames == nil do return false
 	n := page.frame_of_element(parent, node)
-	if n == nil || n.page == nil { return false }
+	if n == nil || n.page == nil do return false
 	fv := frame_view_of(n.page)
-	if fv == nil { return false }
+	if fv == nil do return false
 	size := draw.Vec2 {math.round(content.max.x - content.min.x), math.round(content.max.y - content.min.y)}
-	if size.x <= 0 || size.y <= 0 { return true }
+	if size.x <= 0 || size.y <= 0 do return true
 	if !fv.ready || fv.size != size || layout_behind(&fv.tab.layout, n.page.doc) { page_view_prepare(app, fv, size, paint_scale_of(app, parent)) }
-	if !fv.ready { return true }
+	if !fv.ready do return true
 	t := fv.tab
-	if !t.layout.valid { return true }
+	if !t.layout.valid do return true
 	// a frame's canvas is transparent (Chromium): a background the document gives itself fills it, and so does its
 	// canvas color when its color scheme is not its container's (CSS Color Adjust §2.3: dark text of a light document
 	// stays readable in a dark page)
@@ -211,22 +209,22 @@ paint_scale_of :: proc(app: ^App, p: ^page.Page) -> f32 {
 frame_under :: proc(app: ^App, t: ^Tab, pos: draw.Vec2, rect: draw.Rect) -> ^Page_View {
 	if t == nil || t.page == nil || t.page.frames == nil || !t.layout.valid || !draw.rect_contains(rect, pos) { return nil }
 	h := tab_hit_test(t, pos - rect.min, draw.rect_size(rect), t.scroll).node
-	if h == base.NIL_HANDLE { return nil }
+	if h == base.NIL_HANDLE do return nil
 	n := page.frame_of_element(t.page, h)
-	if n == nil || n.page == nil { return nil }
+	if n == nil || n.page == nil do return nil
 	fv := frame_view_of(n.page)
-	if fv == nil || !fv.ready { return nil }
+	if fv == nil || !fv.ready do return nil
 	// the frame's content box, in the parent's document coordinates, from the layout hit_test already read
 	r, ok := frame_box(t, n.element, draw.rect_size(rect), t.scroll)
-	if !ok { return nil }
+	if !ok do return nil
 	// a box under a transform: its on-screen quad is not axis-aligned; input is not routed (as before), and `rect`
 	// would only be its bounds
-	if r.transformed || fv.transformed { return nil }
+	if r.transformed || fv.transformed do return nil
 	// document coordinates -> window px: the page scroll is taken off and the page area's origin added (box_of's rects
 	// are document coordinates for every box; see blocker_picker.odin, context_menu.odin)
 	shift  := rect.min - doc_scroll_vec(t)
 	screen := draw.Rect {{r.content.min.x + shift.x, r.content.min.y + shift.y}, {r.content.max.x + shift.x, r.content.max.y + shift.y}}
-	if !draw.rect_contains(screen, pos) { return nil }
+	if !draw.rect_contains(screen, pos) do return nil
 	// routing uses this box as the frame's page area: keep it current even when the frame was not painted this frame
 	fv.rect = screen
 	if inner := frame_under(app, fv.tab, pos, screen); inner != nil { return inner }
@@ -243,7 +241,7 @@ frames_route_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int)
 frame_anchor :: proc(d: ^dom.Document, h: base.Handle) -> (el: base.Handle, href: string, ok: bool) {
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element && (n.name == "a" || n.name == "area") {
 			if v, has := dom.get_attribute(d, cur, "href"); has { return cur, v, true }
 		}
@@ -261,15 +259,15 @@ frames_route_keys :: proc(app: ^App, ev: platform.Event, index: int) -> bool {
 	case: return false
 	}
 	fv := frames_focused(app)
-	if fv == nil { return false }
+	if fv == nil do return false
 	return page_view_route_keys(app, fv, ev, index)
 }
 
 // The frame document that has the keyboard (the last press went into it), its stand-in tab; nil: the tab's document.
 frames_focused :: proc(app: ^App) -> ^Page_View {
-	if keyboard_owner(app) != .Frame { return nil }
+	if keyboard_owner(app) != .Frame do return nil
 	fv := frame_view_of(keyboard_of(app).frame)
-	if fv == nil || (fv.host != nil && fv.host != current_tab(app)) { return nil } // (its tab went: keyboard_document comes after the input of this frame)
+	if fv == nil || (fv.host != nil && fv.host != current_tab(app)) do return nil // (its tab went: keyboard_document comes after the input of this frame)
 	return fv
 }
 
@@ -278,9 +276,9 @@ frames_focused :: proc(app: ^App) -> ^Page_View {
 frames_follow_link :: proc(app: ^App, fv: ^Page_View, el: base.Handle, href: string) {
 	p := fv.tab.page
 	resolved, ok := url.parse(href, &p.env.location, context.temp_allocator)
-	if !ok { return }
-	if page.follow_fragment_link(p, resolved) { return }
-	if page.follow_javascript_url(p, resolved) { return }
+	if !ok do return
+	if page.follow_fragment_link(p, resolved) do return
+	if page.follow_javascript_url(p, resolved) do return
 	target, _ := dom.get_attribute(p.doc, el, "target")
 	if base.ascii_equal_fold(strings.trim_space(target), "_blank") {
 		tab_open(app, resolved.href, p)
@@ -293,16 +291,15 @@ frames_follow_link :: proc(app: ^App, fv: ^Page_View, el: base.Handle, href: str
 
 // A link of a tab's document whose target names one of its frames (or a frame's frame): that frame navigates. False
 // for any other target (the tab's own navigation, _blank...).
-frames_link_target :: proc(app: ^App, t: ^Tab, clicked: base.Handle, href: string) -> bool {
+frames_link_target :: proc(_: ^App, t: ^Tab, clicked: base.Handle, href: string) -> bool {
 	p := t.page
-	if p == nil || p.frames == nil { return false }
-	a, _, ok := frame_anchor(p.doc, clicked)
-	if !ok { return false }
+	if p == nil || p.frames == nil do return false
+	a, _      := frame_anchor(p.doc, clicked) or_return
 	target, _ := dom.get_attribute(p.doc, a, "target")
 	target     = strings.trim_space(target)
-	if target == "" || target[0] == '_' { return false }
+	if target == "" || target[0] == '_' do return false
 	n := page.frames_find_target(p, target)
-	if n == nil || n.parent == nil { return false }
+	if n == nil || n.parent == nil do return false
 	if why := page.frames_navigate_from(p, n, href, false); why != "" { tab_log(t, .Warn, why) }
 	return true
 }
@@ -311,14 +308,13 @@ frames_link_target :: proc(app: ^App, t: ^Tab, clicked: base.Handle, href: strin
 // (page/auxiliary.odin: its rel, the sandbox and the popup filters decide; page_open_window makes the tab). False for
 // any other target (the tab itself, _top, _parent, a frame: frames_link_target).
 link_opens_window :: proc(p: ^page.Page, clicked: base.Handle, href: string) -> bool {
-	a, _, ok := frame_anchor(p.doc, clicked)
-	if !ok { return false }
+	a, _      := frame_anchor(p.doc, clicked) or_return
 	target, _ := dom.get_attribute(p.doc, a, "target")
 	target     = strings.trim_space(target)
-	if target == "" || base.ascii_equal_fold(target, "_self") { return false }
+	if target == "" || base.ascii_equal_fold(target, "_self") do return false
 	rel, _ := dom.get_attribute(p.doc, a, "rel")
 	feat   := page.link_open_features(rel, target)
-	if page.frames_find_target(p, target, feat.noopener) != nil { return false }
+	if page.frames_find_target(p, target, feat.noopener) != nil do return false
 	page.auxiliary_open(p, href, target, feat)
 	return true
 }
@@ -329,7 +325,7 @@ link_opens_window :: proc(p: ^page.Page, clicked: base.Handle, href: string) -> 
 // Animation frames and visibility of the frames shown in the current tab; true when one of them wants a new frame
 // (an animation frame callback, a CSS animation, a changed document).
 frames_tick :: proc(app: ^App, t: ^Tab, frame_ms: f64) -> bool {
-	if t == nil || t.page == nil || t.page.frames == nil { return false }
+	if t == nil || t.page == nil || t.page.frames == nil do return false
 	return frames_tick_doc(app, t.page, frame_ms)
 }
 
@@ -340,7 +336,7 @@ frames_tick_doc :: proc(app: ^App, p: ^page.Page, frame_ms: f64) -> bool {
 	for n in page.frames_children(p) {
 		c  := n.page
 		fv := frame_view_of(c)
-		if fv == nil { continue }
+		if fv == nil do continue
 		// form submissions of the frame's document (forms_shell.odin takes those that concern frames)
 		if c.formctl != nil && c.formctl.embedder.navigate == nil {
 			page.set_forms_embedder(c, page.Forms_Embedder {
@@ -352,7 +348,7 @@ frames_tick_doc :: proc(app: ^App, p: ^page.Page, frame_ms: f64) -> bool {
 		}
 		shown := fv.painted + 2 >= app.chrome_frames.frame_no
 		page.set_page_visible(c, shown)
-		if !shown { continue }
+		if !shown do continue
 		page.run_animation_frames(c, frame_ms)
 		page.canvas_frame(c) // (WebGL: what was drawn is shown; the elements the document freed go)
 		if page.wants_animation_frame(c) || page.animations_active(c) { want = true }

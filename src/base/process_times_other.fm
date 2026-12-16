@@ -22,17 +22,17 @@ Process_Times :: struct {
 process_times :: proc() -> (t: Process_Times) {
 	#if target.OS == .Linux {
 		data, err := os.read_entire_file("/proc/self/stat", context.temp_allocator)
-		if err != .None { return }
+		if err != .None do return
 		s := string(data)
 		// the fields after the comm name, which may itself hold spaces inside its parentheses: skip to the last ')'
 		close := strings.last_index_byte(s, ')')
-		if close < 0 { return }
+		if close < 0 do return
 		rest      := strings.trim_left_space(s[close + 1:])
 		fields, _ := strings.fields(rest, context.temp_allocator)
 		// rest starts at field 3 (state); utime is field 14, stime 15, starttime 22 (1-based), i.e. indices 11, 12, 19 here
 		tick_ms :: proc(v: string) -> f64 {
 			n, ok := strconv.parse_i64(v)
-			if !ok { return 0 }
+			if !ok do return 0
 			return f64(n) * 1000 / CLK_TCK
 		}
 		if len(fields) > 12 {
@@ -60,7 +60,7 @@ process_times :: proc() -> (t: Process_Times) {
 process_threads :: proc() -> int {
 	#if target.OS == .Linux {
 		data, err := os.read_entire_file("/proc/self/status", context.temp_allocator)
-		if err != .None { return -1 }
+		if err != .None do return -1
 		text := string(data)
 
 		for line in strings.lines_iterator(&text) {

@@ -14,7 +14,6 @@
 #import "wb:cookies"
 #import "wb:http"
 #import "std:collections"
-#import "std:os"
 
 DELTA_SECONDS_MAX_DIGITS :: 10 // a delta-seconds of more digits than this is read as DELTA_MAX without parsing it
 
@@ -50,7 +49,7 @@ parse_cache_control :: proc(value: string) -> Cache_Control {
 	for len(rest) > 0 {
 		// one directive: token [ "=" ( token / quoted-string ) ], commas between (a quoted value may hold commas)
 		rest = strings.trim_left(rest, " \t,")
-		if rest == "" { break }
+		if rest == "" do break
 		i := 0
 
 		for i < len(rest) && rest[i] != '=' && rest[i] != ',' { i += 1 }
@@ -79,19 +78,19 @@ parse_cache_control :: proc(value: string) -> Cache_Control {
 		}
 		lower := base.ascii_lower(name)
 		delta :: proc(arg: string, has: bool) -> i64 {
-			if !has { return 0 }
+			if !has do return 0
 			n := 0
 
 			for n < len(arg) && arg[n] >= '0' && arg[n] <= '9' { n += 1 }
 
-			if n == 0 || n != len(arg) { return 0 } // not delta-seconds: the most cautious reading
-			if n > DELTA_SECONDS_MAX_DIGITS { return DELTA_MAX }
+			if n == 0 || n != len(arg) do return 0 // not delta-seconds: the most cautious reading
+			if n > DELTA_SECONDS_MAX_DIGITS do return DELTA_MAX
 			v, _ := strconv.parse_i64(arg)
 			return min(v, DELTA_MAX)
 		}
 
 		once :: proc(seen: ^bit_set[0..<16], bit: int) -> bool {
-			if bit in seen^ { return false }
+			if bit in seen^ do return false
 			seen^ += {bit}
 			return true
 		}
@@ -128,9 +127,9 @@ cache_control_of :: proc(h: http.Headers) -> Cache_Control {
 // date algorithm reads them all). Unix seconds.
 parse_http_date :: proc(s: string) -> (seconds: i64, ok: bool) {
 	t := strings.trim_space(s)
-	if t == "" { return 0, false }
+	if t == "" do return 0, false
 	ms, good := cookies.parse_cookie_date(t)
-	if !good { return 0, false }
+	if !good do return 0, false
 	return ms / 1000, true
 }
 
@@ -173,12 +172,12 @@ Store_Verdict :: enum u8 {
 // header. Entries without any freshness but with a validator are kept (they save the body on a 304); entries with
 // neither are kept only when `keep_unvalidated` (back / forward navigations prefer the cache, as other browsers do).
 storable :: proc(method: string, status: int, req_cc, resp_cc: Cache_Control, resp: http.Headers, authorization: bool, keep_unvalidated: bool) -> Store_Verdict {
-	if method != "GET" { return .Method }
-	if !is_storable_status(status, resp_cc.must_understand) { return .Status }
-	if req_cc.no_store || resp_cc.no_store { return .No_Store }
+	if method != "GET" do return .Method
+	if !is_storable_status(status, resp_cc.must_understand) do return .Status
+	if req_cc.no_store || resp_cc.no_store do return .No_Store
 	if authorization && !(resp_cc.public || resp_cc.must_revalidate || resp_cc.s_maxage >= 0) { return .Authorization }
 	if v, ok := http.get_header(resp, "vary"); ok {
-		for f in (strings.split(v, ",", context.temp_allocator) or_else nil) { if strings.trim_space(f) == "*" { return .Vary_Star } }
+		for f in (strings.split(v, ",", context.temp_allocator) or_else nil) { if strings.trim_space(f) == "*" do return .Vary_Star }
 	}
 	explicit  := resp_cc.max_age >= 0 || http.has_header(resp, "expires")
 	validator := http.has_header(resp, "etag") || http.has_header(resp, "last-modified")
@@ -204,15 +203,15 @@ Freshness_Settings :: struct {
 // How long the response stays fresh after it was generated (RFC 9111 §4.2.1). `heuristic`: the lifetime is a guess
 // (no max-age, no Expires).
 freshness_lifetime :: proc(status: int, resp: http.Headers, cc: Cache_Control, s: Freshness_Settings) -> (lifetime: i64, heuristic: bool) {
-	if cc.max_age >= 0 { return cc.max_age, false }
+	if cc.max_age >= 0 do return cc.max_age, false
 	date, has_date := response_date(resp)
 	if ev, ok := http.get_header(resp, "expires"); ok {
 		// an invalid date (Expires: 0, -1) means "already expired"
 		exp, good := parse_http_date(ev)
-		if !good || !has_date { return 0, false }
+		if !good || !has_date do return 0, false
 		return max(exp - date, 0), false
 	}
-	if !(cc.public || is_heuristically_cacheable_status(status)) { return 0, false }
+	if !(cc.public || is_heuristically_cacheable_status(status)) do return 0, false
 	if lm, ok := http.get_header(resp, "last-modified"); ok && has_date {
 		if t, good := parse_http_date(lm); good && t < date {
 			life := i64(f64(date - t) * s.heuristic_fraction)
@@ -225,14 +224,13 @@ freshness_lifetime :: proc(status: int, resp: http.Headers, cc: Cache_Control, s
 // The Date of a response. A stored response always has one: the cache adds the arrival time when the server sent none
 // (RFC 9110 §6.6.1: a recipient with a clock assigns one).
 response_date :: proc(resp: http.Headers) -> (i64, bool) {
-	v, ok := http.get_header(resp, "date")
-	if !ok { return 0, false }
+	v := http.get_header(resp, "date") or_return
 	return parse_http_date(v)
 }
 
 // RFC 9111 §4.2.3: the age of a stored response now.
 current_age :: proc(resp: http.Headers, times: Response_Times, now: i64) -> i64 {
-	age_value: i64 = 0
+	age_value: i64
 	if v, ok := http.get_header(resp, "age"); ok {
 		// the first value; a malformed one is ignored
 		first := strings.trim_space((strings.split(v, ",", context.temp_allocator) or_else nil)[0])
@@ -295,7 +293,7 @@ has_validator :: proc(resp: http.Headers) -> bool { return http.has_header(resp,
 @(private)
 is_not_updated_by_304 :: proc(name: string) -> bool {
 	for n in ([]string { "content-length", "content-encoding", "transfer-encoding", "content-range", "content-type" }) {
-		if base.ascii_equal_fold(name, n) { return true }
+		if base.ascii_equal_fold(name, n) do return true
 	}
 
 	return false
@@ -308,7 +306,7 @@ merge_304 :: proc(stored, fresh: http.Headers, allocator: Allocator = context.al
 	stored_list := stored.list
 
 	for e in collections.to_slice(&stored_list) {
-		if !is_not_updated_by_304(e.name) && http.has_header(fresh, e.name) { continue }
+		if !is_not_updated_by_304(e.name) && http.has_header(fresh, e.name) do continue
 		http.append_header(&out, e.name, e.value)
 	}
 
@@ -325,7 +323,7 @@ merge_304 :: proc(stored, fresh: http.Headers, allocator: Allocator = context.al
 // Connection-level fields: they describe one hop, never a stored response (RFC 9111 §3.1).
 is_hop_by_hop :: proc(name: string) -> bool {
 	for n in ([]string { "connection", "keep-alive", "proxy-connection", "te", "transfer-encoding", "upgrade", "proxy-authenticate", "proxy-authorization", "trailer" }) {
-		if base.ascii_equal_fold(name, n) { return true }
+		if base.ascii_equal_fold(name, n) do return true
 	}
 
 	return false
@@ -344,7 +342,7 @@ vary_names :: proc(resp: http.Headers, allocator: Allocator = context.temp_alloc
 	for v in http.get_all(resp, "vary") {
 		for f in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 			n := strings.trim_space(f)
-			if n == "" { continue }
+			if n == "" do continue
 			if n == "*" { star = true; continue }
 			l   := base.ascii_lower_clone(n, allocator)
 			dup := false
@@ -362,7 +360,7 @@ vary_names :: proc(resp: http.Headers, allocator: Allocator = context.temp_alloc
 // commas removed). `present` tells an absent field from an empty one.
 vary_value :: proc(req: http.Headers, name: string, allocator: Allocator = context.temp_allocator) -> (value: string, present: bool) {
 	vals := http.get_all(req, name, context.temp_allocator)
-	if len(vals) == 0 { return "", false }
+	if len(vals) == 0 do return "", false
 	sb := strings.builder_make(0, allocator)
 	n  := 0
 

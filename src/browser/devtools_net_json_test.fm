@@ -18,7 +18,7 @@ network_preview_json_uses_the_selected_body :: proc(t: ^testing.T) {
 	font.init(&app.fonts)
 	defer font.destroy(&app.fonts)
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	app.ui_font = ui_font
 
 	theme: ui.Theme

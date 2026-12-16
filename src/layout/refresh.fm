@@ -7,7 +7,6 @@ time :: #import "std:temporal"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The refresh path: when only paint-only values changed since the last full layout (style.layout_equal: transforms,
 // opacity, colors, backgrounds, shadows, radii... the usual animations and hover effects), the document unchanged or changed
@@ -35,10 +34,9 @@ can_refresh :: proc(l: ^Layout, input: Input) -> bool {
 // compositor keeps what it retained.
 @(private = "file")
 styles_only_mutations :: proc(l: ^Layout, d: ^dom.Document) -> bool {
-	if l.mutations == d.mutations { return true }
-	if l.foreign_objects.count > 0 { return false } // (an attribute inside an inline <svg> with foreign objects: incremental.odin)
-	changes, ok := dom.journal_since(d, l.mutations)
-	if !ok { return false }
+	if l.mutations == d.mutations do return true
+	if l.foreign_objects.count > 0 do return false // (an attribute inside an inline <svg> with foreign objects: incremental.odin)
+	changes := dom.journal_since(d, l.mutations) or_return
 
 	for &e in changes {
 		if e.kind != .Attribute || e.name != "style" || e.ns != dom.ATTR_NS_NONE { return false }
@@ -75,17 +73,17 @@ note_refresh_inputs :: proc(l: ^Layout, same_boxes: bool = false) {
 	for &it, i in collections.to_slice(&l.items) {
 		#partial switch it.kind {
 		case .Box:
-			if it.box < 0 { continue }
+			if it.box < 0 do continue
 			if it.box == root_el { l.canvas_items[0] = i32(i) }
 			// a box's item carries its element (hit_node): only the body's item needs its box read
-			if it.node != l.canvas_els[1] { continue }
+			if it.node != l.canvas_els[1] do continue
 			if b := &l.boxes.data[it.box]; b.node == l.canvas_els[1] && b.node != base.NIL_HANDLE && .Pseudo not_in b.flags { l.canvas_items[1] = i32(i) }
 		case .Text:
 			if it.deco != {} && it.deco_box > 0 { collections.append(&l.deco_items, i32(i)) }
 		}
 	}
 
-	if same_boxes { return }
+	if same_boxes do return
 	l.loose_styles = false
 
 	for &it in collections.to_slice(&l.inline_items) {
@@ -103,11 +101,11 @@ refresh :: proc(l: ^Layout, input: Input) -> bool {
 	touched      := collections.array_make(i32, 16, context.temp_allocator)
 	ok, replaced := refresh_journaled(l, st, &touched)
 	if !ok {
-		if !refresh_all_boxes(l, st, &replaced) { return false }
+		if !refresh_all_boxes(l, st, &replaced) do return false
 		// every text belongs to an element with a box, and no box got a new record: the inline items are up to date
-		if (replaced || l.loose_styles) && !refresh_all_items(l, st) { return false }
+		if (replaced || l.loose_styles) && !refresh_all_items(l, st) do return false
 	}
-	if !replaced && !l.loose_styles { return refresh_rest(l, input, t0) }
+	if !replaced && !l.loose_styles do return refresh_rest(l, input, t0)
 	l.restyled += 1
 	// each display item from its box or inline item, not from the record it had: alike elements shared that record, and
 	// only some of them have another one now (a hover on one link of a nav). From the journal: only the items of the
@@ -127,7 +125,7 @@ Fresh_Anon :: collections.Map(Anon_Key, ^style.Computed)
 @(private = "file")
 refresh_anon :: proc(l: ^Layout, x: i32, anon: []style.Prop, parent_moved: bool, fresh: ^Fresh_Anon) -> bool {
 	b := &l.boxes.data[x]
-	if b.parent == NONE || b.cs == nil { return false }
+	if b.parent == NONE || b.cs == nil do return false
 	pc := l.boxes.data[b.parent].cs
 	if parent_moved {
 		key := Anon_Key {pc, b.cs.display}
@@ -156,19 +154,19 @@ refresh_all_boxes :: proc(l: ^Layout, st: ^style.Styled, replaced: ^bool) -> boo
 
 	// boxes in index order: a parent comes before its children (anonymous boxes copy from their parent)
 	for &b, i in collections.to_slice(&l.boxes) {
-		if .Dead in b.flags || .Root in b.flags { continue }
+		if .Dead in b.flags || .Root in b.flags do continue
 		if b.node == base.NIL_HANDLE {
 			if b.parent != NONE { moved[i] = refresh_anon(l, i32(i), anon, moved[b.parent], &fresh) }
 			continue
 		}
 		el := style.style_of(st, b.node)
-		if el == nil { return false }
+		if el == nil do return false
 		nc := el
 		if .Pseudo in b.flags { nc = pseudo_style(el, b.pseudo) }
-		if nc == nil { return false }
+		if nc == nil do return false
 		// (its own record, made again in place: the same pointer, which no other box's anonymous children share)
 		if .Foreign in b.flags { foreign_restyle(l, i32(i), nc); continue }
-		if nc == b.cs { continue } // an animation overlay is rewritten in place: same record, new values
+		if nc == b.cs do continue // an animation overlay is rewritten in place: same record, new values
 		b.cs      = nc
 		moved[i]  = true
 		replaced^ = true
@@ -181,8 +179,8 @@ refresh_all_boxes :: proc(l: ^Layout, st: ^style.Styled, replaced: ^bool) -> boo
 @(private = "file")
 refresh_all_items :: proc(l: ^Layout, st: ^style.Styled) -> bool {
 	for &it in collections.to_slice(&l.inline_items) {
-		if it.cs == nil { continue }
-		if it.node == base.NIL_HANDLE { continue } // the initial style: the same record for the whole pass
+		if it.cs == nil do continue
+		if it.node == base.NIL_HANDLE do continue // the initial style: the same record for the whole pass
 		// the element's record now: also for text whose owner generates no box (display: contents), and for items of an
 		// unchanged element's ::before / ::after (their record is the pseudo-element's, not the element's)
 		el := style.style_of(st, it.node)
@@ -193,7 +191,7 @@ refresh_all_items :: proc(l: ^Layout, st: ^style.Styled) -> bool {
 			case .After: nc = el.after
 			}
 		}
-		if nc == nil { return false }
+		if nc == nil do return false
 		it.cs = nc
 	}
 
@@ -213,9 +211,9 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 	if st.serial != l.serial {
 		have: bool
 		changes, have = style.journal_since(st, l.serial)
-		if !have { return false, false }
+		if !have do return false, false
 	}
-	if len(changes) == 0 { return true, false }
+	if len(changes) == 0 do return true, false
 	anon  := anon_paint_props()
 	done  := collections.map_make(base.Handle, bool, len(changes), context.temp_allocator)
 	ifcs  := collections.array_make(i32, 8, context.temp_allocator)
@@ -232,7 +230,7 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 
 			for ch := l.boxes.data[p].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
-				if .Dead in k.flags || .Anonymous not_in k.flags { continue }
+				if .Dead in k.flags || .Anonymous not_in k.flags do continue
 				if refresh_anon(l, ch, anon, moved, fresh) { collections.append(touched, ch) }
 				if .Ifc in k.flags { collections.append(ifcs, ch) }
 				collections.append(stack, ch)
@@ -242,13 +240,13 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 
 	for &e in changes {
 		h := e.node
-		if collections.has(&done, h) { continue }
+		if collections.has(&done, h) do continue
 		collections.set(&done, h, true)
 		bi := live_box(l, h)
 		// no box: nothing points at its record (every text belongs to an element with a box: loose_styles)
-		if bi == NONE { continue }
+		if bi == NONE do continue
 		el := style.style_of(st, h)
-		if el == nil || el.backdrop != nil { return false, replaced } // (a ::backdrop box is beside its own, not inside)
+		if el == nil || el.backdrop != nil do return false, replaced // (a ::backdrop box is beside its own, not inside)
 		collections.clear(&ifcs)
 		b     := &l.boxes.data[bi]
 		moved := b.cs != el
@@ -265,11 +263,11 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 
 			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
-				if .Dead in k.flags { continue }
+				if .Dead in k.flags do continue
 				if .Anonymous in k.flags { collections.append(&pseudos, ch); continue }
-				if .Pseudo not_in k.flags || k.node != h { continue }
+				if .Pseudo not_in k.flags || k.node != h do continue
 				nc := pseudo_style(el, k.pseudo)
-				if nc == nil { return false, replaced }
+				if nc == nil do return false, replaced
 				pmoved := k.cs != nc
 				if pmoved { k.cs = nc; replaced = true; collections.append(touched, ch) }
 				if .Ifc in k.flags { collections.append(&ifcs, ch) }
@@ -282,13 +280,13 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 
 			for i in rb.items[0]..<rb.items[1] {
 				it := &l.inline_items.data[i]
-				if it.cs == nil || it.node != h { continue }
+				if it.cs == nil || it.node != h do continue
 				nc := el
 				#partial switch it.src {
 				case .Before: nc = el.before
 				case .After: nc = el.after
 				}
-				if nc == nil { return false, replaced }
+				if nc == nil do return false, replaced
 				if it.cs != nc {
 					it.cs    = nc
 					replaced = true
@@ -304,7 +302,7 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 
 @(private = "file")
 refresh_rest :: proc(l: ^Layout, input: Input, t0: time.Monotonic_Instant) -> bool {
-	if !refresh_paint_values(l, input) { return false }
+	if !refresh_paint_values(l, input) do return false
 	l.serial    = input.styled.serial
 	l.mutations = input.doc.mutations
 	l.last_pass = .Refresh
@@ -322,7 +320,7 @@ refresh_paint_values :: proc(l: ^Layout, input: Input) -> bool {
 
 	// the root's or body's background is the canvas: painted by the shell, not by their item
 	for ii in l.canvas_items {
-		if ii < 0 { continue }
+		if ii < 0 do continue
 		it := &l.items.data[ii]
 		if l.boxes.data[it.box].cs.background_color == st.canvas { it.flags += { .No_Background } } else { it.flags -= { .No_Background } }
 	}
@@ -333,7 +331,7 @@ refresh_paint_values :: proc(l: ^Layout, input: Input) -> bool {
 	transforms := false // some transform moved: the scrollable overflow follows
 
 	for &sp in collections.to_slice(&l.spaces) {
-		if sp.kind != .Transform { continue }
+		if sp.kind != .Transform do continue
 		m := box_matrix(l, &l.boxes.data[sp.box])
 		if m != sp.data.transform.mat { sp.data.transform.mat = m; transforms = true }
 		if space_is_plane(&sp) {
@@ -352,7 +350,7 @@ refresh_paint_values :: proc(l: ^Layout, input: Input) -> bool {
 
 	for &cl in collections.to_slice(&l.clips) { if cl.box != NONE { cl.radii = clip_radii(l, &l.boxes.data[cl.box]) } } // (NONE: a column's)
 
-	if transforms && !refresh_overflow(l, l.icb) { return false }
+	if transforms && !refresh_overflow(l, l.icb) do return false
 	return true
 }
 
@@ -369,8 +367,8 @@ refresh_overflow :: proc(l: ^Layout, vp: Vec2) -> bool {
 		bf      := &l.fin.data[bi]
 		mn, ms  := scroll_limits(&b, bf.overflow, port)
 		scrolls := ms.x > BAR_MIN_OVERFLOW || ms.y > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW
-		if scrolls != (bf.scroll_space != NONE) { return false }
-		if !scrolls { continue }
+		if scrolls != (bf.scroll_space != NONE) do return false
+		if !scrolls do continue
 		l.spaces.data[bf.scroll_space].data.scroll.max_scroll = ms
 		l.spaces.data[bf.scroll_space].data.scroll.min_scroll = mn
 		if off, ok := collections.get(&l.scroll, b.node); ok { collections.set(&l.scroll, b.node, { clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y) }) }

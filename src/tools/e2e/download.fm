@@ -38,7 +38,7 @@ downloads_whole :: proc(t: ^testing.T, backend: string) {
 	}
 
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-			for d in e2e.downloads(s) { if !d.finished { return false } }
+			for d in e2e.downloads(s) { if !d.finished do return false }
 
 			return true
 		}, "the downloads to end")

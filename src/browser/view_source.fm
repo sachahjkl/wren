@@ -9,7 +9,6 @@
 #import "wb:html"
 #import "wb:page"
 #import "std:memory"
-#import "std:os"
 
 VIEW_SOURCE :: "view-source:"
 VIEW_SOURCE_MAX :: 8 << 20 // bytes of source shown (the rest is cut, with a note)
@@ -29,7 +28,7 @@ pre { margin: 0; padding: 8px 12px; font: 13px/1.45 Consolas, "Cascadia Mono", m
 
 @(private = "file")
 span :: proc(sb: ^strings.Builder, class, s: string, colors: bool) {
-	if s == "" { return }
+	if s == "" do return
 	if colors { strings.builder_write_string(sb, `<span class="`); strings.builder_write_string(sb, class); strings.builder_write_string(sb, `">`) }
 	base.write_escaped(sb, s)
 	if colors { strings.builder_write_string(sb, "</span>") }

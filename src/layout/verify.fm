@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Comparison of two layouts of the same document and styles: what an incremental pass made against what a full pass
 // makes (layout.incremental.verify, and the tests). Box indices may differ (a partial rebuild appends its boxes), so
@@ -25,7 +24,7 @@ Cmp :: struct {
 
 @(private = "file")
 fail :: proc(m: ^Cmp, format: string, args: ..any) {
-	if m.bad { return }
+	if m.bad do return
 	m.bad = true
 	fmt.write(&m.sb, format, ..args)
 }
@@ -46,14 +45,14 @@ req :: proc(x, y: Rect) -> bool { return veq(x.min, y.min) && veq(x.max, y.max) 
 // Same box (through the matching), or both NONE.
 @(private = "file")
 beq :: proc(m: ^Cmp, x, y: i32) -> bool {
-	if x < 0 || y < 0 { return x == y || (x < 0 && y < 0) }
-	if int(x) >= len(m.ma) || int(y) >= len(m.mb) { return false }
+	if x < 0 || y < 0 do return x == y || (x < 0 && y < 0)
+	if int(x) >= len(m.ma) || int(y) >= len(m.mb) do return false
 	return m.ma[x] == m.mb[y] && m.ma[x] >= 0
 }
 
 @(private = "file")
 font_eq :: proc(m: ^Cmp, x, y: i32) -> bool {
-	if x < 0 || y < 0 { return x == y }
+	if x < 0 || y < 0 do return x == y
 	fa, fb := m.a.fonts.data[x], m.b.fonts.data[y]
 	return fa.font == fb.font && feq(fa.size, fb.size) && feq(fa.ascent, fb.ascent) && feq(fa.descent, fb.descent) &&
 	feq(fa.x_height, fb.x_height) && feq(fa.line_h, fb.line_h) && feq(fa.space, fb.space)
@@ -82,7 +81,7 @@ fmt_rect :: proc(r: Rect) -> string { return fmt.temp("[{:f},{:f}..{:f},{:f}]", 
 
 // ok = false: `report` says at the first difference is (allocated with `allocator`).
 compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_allocator) -> (ok: bool, report: string) {
-	m         := Cmp {a = a, b = b, sb = strings.builder_make(0, context.temp_allocator)}
+	m         := Cmp {.a, .b, sb = strings.builder_make(0, context.temp_allocator)}
 	oa, ma    := order_map(a)
 	ob, mb    := order_map(b)
 	m.ma, m.mb = ma, mb
@@ -92,7 +91,7 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 	IGNORED := Box_Flags {.Dead, .Bfc_Floats, .Neg_Margins} // the last two may stay set after what made them went
 
 	for k in 0..<min(len(oa), len(ob)) {
-		if m.bad { break }
+		if m.bad do break
 		x, y   := &a.boxes.data[oa[k]], &b.boxes.data[ob[k]]
 		xc, yc := &a.cold.data[oa[k]], &b.cold.data[ob[k]]
 		xf, yf := &a.fin.data[oa[k]], &b.fin.data[ob[k]]
@@ -121,7 +120,7 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 		case x.lines[1] - x.lines[0] != y.lines[1] - y.lines[0]: fail(&m, "{}: {} / {} lines", at, x.lines[1] - x.lines[0], y.lines[1] - y.lines[0])
 		case x.items[1] - x.items[0] != y.items[1] - y.items[0]: fail(&m, "{}: {} / {} inline items", at, x.items[1] - x.items[0], y.items[1] - y.items[0])
 		}
-		if m.bad { break }
+		if m.bad do break
 
 		for i in 0..<x.items[1] - x.items[0] {
 			p, q := &a.inline_items.data[x.items[0] + i], &b.inline_items.data[y.items[0] + i]
@@ -141,7 +140,7 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 		}
 
 		for i in 0..<x.lines[1] - x.lines[0] {
-			if m.bad { break }
+			if m.bad do break
 			p, q := a.lines.data[x.lines[0] + i], b.lines.data[y.lines[0] + i]
 			if !feq(p.y, q.y) || !feq(p.h, q.h) || !feq(p.baseline, q.baseline) || !feq(p.left, q.left) || !feq(p.width, q.width) ||
 			p.frags[1] - p.frags[0] != q.frags[1] - q.frags[0] {
@@ -172,7 +171,7 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 	}
 
 	for i in 0..<a.spaces.count {
-		if m.bad { break }
+		if m.bad do break
 		p, q := &a.spaces.data[i], &b.spaces.data[i]
 		same := p.kind == q.kind && p.parent == q.parent && beq(&m, p.box, q.box) && p.clip == q.clip && p.xform == q.xform && p.plane == q.plane &&
 		feq(p.band0, q.band0) && feq(p.band_h, q.band_h) && p.band_first == q.band_first && p.band_count == q.band_count
@@ -209,19 +208,19 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 	}
 
 	for i in 0..<a.clips.count {
-		if m.bad { break }
+		if m.bad do break
 		p, q := a.clips.data[i], b.clips.data[i]
 		if p.parent != q.parent || p.space != q.space || !beq(&m, p.box, q.box) || !req(p.rect, q.rect) || p.radii != q.radii { fail(&m, "clip {}", i) }
 	}
 
 	for i in 0..<a.groups.count {
-		if m.bad { break }
+		if m.bad do break
 		p, q := a.groups.data[i], b.groups.data[i]
 		if p.parent != q.parent || !beq(&m, p.box, q.box) || !feq(p.alpha, q.alpha) { fail(&m, "group {}", i) }
 	}
 
 	for i in 0..<a.items.count {
-		if m.bad { break }
+		if m.bad do break
 		p, q := &a.items.data[i], &b.items.data[i]
 		// the styles of anonymous boxes and foreign objects are records of each pass: compared through their box
 		cs_same := p.cs == q.cs || (p.item < 0 && p.box >= 0 && (a.boxes.data[p.box].node == base.NIL_HANDLE || .Foreign in a.boxes.data[p.box].flags))
@@ -246,7 +245,7 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 
 		for i in 0..<a.deco_items.count { if a.deco_items.data[i] != b.deco_items.data[i] { fail(&m, "decorated item {}", i); break } }
 	}
-	if !m.bad { return true, "" }
+	if !m.bad do return true, ""
 	return false, (strings.clone(strings.to_string(&m.sb), allocator) or_else "")
 }
 
@@ -276,7 +275,7 @@ verify_against_full :: proc(l: ^Layout, input: Input) {
 	defer destroy(&ref)
 	full_pass_from(&ref, l, input)
 	ok, report := compare_layouts(l, &ref, context.allocator)
-	if ok { return }
+	if ok do return
 	l.inc.verify_failures += 1
 	memory.free(l.inc.verify_report, context.allocator)
 	l.inc.verify_report = report

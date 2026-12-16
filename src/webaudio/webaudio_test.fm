@@ -17,7 +17,7 @@ BUSY_GRAPH_MOST_QUANTA :: 10 * BUSY_GRAPH_CALLS // (each call waits for the end 
 
 @(private = "file")
 near :: proc(t: ^testing.T, got, want: f32, tolerance: f32, what: string, frame: int, loc := #caller_location) -> bool {
-	if abs(got - want) <= tolerance { return true }
+	if abs(got - want) <= tolerance do return true
 	testing.expectf(t, false, "{}, frame {}: got {}, want {}", what, frame, got, want, loc = loc)
 	return false
 }
@@ -47,7 +47,7 @@ a_sine_oscillator_gives_the_samples_of_a_sine :: proc(t: ^testing.T) {
 
 	for i in 0..<1024 {
 		want := f32(math.sin(2 * 3.14159265358979323846 * 440 * f64(i) / RATE))
-		if !near(t, s[i], want, 1e-5, "sine", i) { break }
+		if !near(t, s[i], want, 1e-5, "sine", i) do break
 	}
 }
 
@@ -127,7 +127,7 @@ a_linear_ramp_is_a_line :: proc(t: ^testing.T) {
 	s := pcm_channel(p, 0)
 
 	for i in 0..<2400 {
-		if !near(t, s[i], f32(i) / 2400, 1e-4, "ramp", i) { break }
+		if !near(t, s[i], f32(i) / 2400, 1e-4, "ramp", i) do break
 	}
 
 	near(t, s[2400], 1, 1e-6, "after", 2400)
@@ -145,7 +145,7 @@ an_exponential_ramp_is_an_exponential :: proc(t: ^testing.T) {
 
 	for i in 0..<4800 {
 		want := f32(0.01 * math.pow(f64(100), f64(i) / 4800))
-		if !near(t, s[i], want, 1e-4, "exponential", i) { break }
+		if !near(t, s[i], want, 1e-4, "exponential", i) do break
 	}
 }
 
@@ -161,7 +161,7 @@ set_target_approaches_with_its_time_constant :: proc(t: ^testing.T) {
 
 	for i in 480..<4800 {
 		want := f32(math.exp(-(f64(i) / RATE - 0.01) / 0.02))
-		if !near(t, s[i], want, 1e-4, "target", i) { break }
+		if !near(t, s[i], want, 1e-4, "target", i) do break
 	}
 }
 
@@ -262,7 +262,7 @@ a_biquad_has_the_response_of_the_cookbook :: proc(t: ^testing.T) {
 	cw    := math.cos(w0)
 	frequencies := []f32 {100, 500, 1000, 2000, 10000, 24000}
 	mag, phase: [6]f32
-	biquad_frequency_response(g, b, frequencies, mag[:], phase[:])
+	biquad_frequency_response(g, b, frequencies, mag, phase)
 
 	for hz, i in frequencies {
 		w    := 2 * 3.14159265358979323846 * f64(hz) / RATE
@@ -279,7 +279,7 @@ a_biquad_has_the_response_of_the_cookbook :: proc(t: ^testing.T) {
 	// outside 0..Nyquist: NaN
 	out := []f32 {-1, 30000}
 	mag2, phase2: [2]f32
-	biquad_frequency_response(g, b, out, mag2[:], phase2[:])
+	biquad_frequency_response(g, b, out, mag2, phase2)
 	testing.expect(t, math.is_nan(mag2[0]) && math.is_nan(phase2[1]))
 }
 
@@ -308,7 +308,7 @@ a_biquad_filters_as_its_difference_equation_says :: proc(t: ^testing.T) {
 		x := i == 0 ?1.0: 0.0
 		y := c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2
 		x2, x1, y2, y1 = x1, x, y1, y
-		if !near(t, s[i], f32(y), 1e-5, "impulse response", i) { break }
+		if !near(t, s[i], f32(y), 1e-5, "impulse response", i) do break
 	}
 }
 
@@ -582,7 +582,7 @@ the_analyser_sees_the_note :: proc(t: ^testing.T) {
 
 	near(t, peak, 1, 0.01, "the wave as it is", 0)
 	b: [1024]u8
-	testing.expect_value(t, analyser_read(g, a, .Byte_Frequency, b[:]), 1024)
+	testing.expect_value(t, analyser_read(g, a, .Byte_Frequency, b), 1024)
 	testing.expect(t, b[best] > 200, "the note is near the top of the bytes")
 }
 
@@ -616,7 +616,7 @@ the_convolver_convolves :: proc(t: ^testing.T) {
 		want: f32
 		if i < 400 { want += x[i] }
 		if i >= 300 && i < 700 { want += 0.5 * x[i - 300] }
-		if !near(t, o[i], want, 1e-3, "convolution", i) { break }
+		if !near(t, o[i], want, 1e-3, "convolution", i) do break
 	}
 }
 
@@ -690,7 +690,7 @@ decoding_a_wav_gives_its_samples :: proc(t: ^testing.T) {
 	data := wav_of(2, 48000, 1000, proc(c, i: int) -> i16 { return c == 0 ?i16(i): i16(-i) })
 	p    := decode_audio(data, RATE, TEST_MAX_BYTES)
 	testing.expect(t, p != nil)
-	if p == nil { return }
+	if p == nil do return
 	defer pcm_release(p)
 	testing.expect_value(t, p.channels, 2)
 	testing.expect_value(t, p.length, 1000)
@@ -705,7 +705,7 @@ decoding_converts_to_the_context_rate :: proc(t: ^testing.T) {
 	data := wav_of(1, 24000, 2400, proc(c, i: int) -> i16 { return i16(20000 * math.sin(2 * 3.14159265358979323846 * 440 * f64(i) / 24000)) })
 	p    := decode_audio(data, RATE, TEST_MAX_BYTES)
 	testing.expect(t, p != nil)
-	if p == nil { return }
+	if p == nil do return
 	defer pcm_release(p)
 	testing.expect_value(t, p.length, 4800)
 	testing.expect_value(t, p.rate, RATE)
@@ -714,7 +714,7 @@ decoding_converts_to_the_context_rate :: proc(t: ^testing.T) {
 
 	for i in 200..<4600 {
 		want := f32(amp * math.sin(2 * 3.14159265358979323846 * 440 * f64(i) / RATE))
-		if !near(t, s[i], want, 2e-3, "converted", i) { break }
+		if !near(t, s[i], want, 2e-3, "converted", i) do break
 	}
 }
 
@@ -814,7 +814,7 @@ offline_rendering_on_its_thread_ends_with_the_result :: proc(t: ^testing.T) {
 	base.await(g, proc(g: ^Graph) -> bool { return graph_state(g) == .Closed })
 	p := offline_take_result(g)
 	testing.expect(t, p != nil)
-	if p == nil { return }
+	if p == nil do return
 	defer pcm_release(p)
 	testing.expect_value(t, p.length, 1000)
 	near(t, pcm_channel(p, 1)[999], 1, 1e-6, "mono to stereo", 999)

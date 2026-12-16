@@ -30,7 +30,6 @@ config :: #import "trame:config"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 TAB_PREFS := [19]config.Def {
 	{name = "browser.tabs.max_width_em", kind = .Float, default = {f = 15}, bounded = true, min = 4, max = 60, value_kind = .Length, unit = .Em,
@@ -75,10 +74,10 @@ TAB_PREFS := [19]config.Def {
 
 // The tabs' preferences make the Tabs category of about:config (their names stay browser.tabs.*).
 register_tab_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, TAB_PREFS[:])
-	config.register(p, SIDEBAR_PREFS[:]) // tab_sidebar.odin
-	config.register(p, TAB_GROUP_PREFS[:]) // tab_groups.odin
-	config.register(p, TAB_SOUND_PREFS[:]) // tab_sound.odin
+	config.register(p, TAB_PREFS)
+	config.register(p, SIDEBAR_PREFS) // tab_sidebar.odin
+	config.register(p, TAB_GROUP_PREFS) // tab_groups.odin
+	config.register(p, TAB_SOUND_PREFS) // tab_sound.odin
 }
 
 Tab_Settings :: struct {
@@ -251,7 +250,7 @@ favicon_take_bytes :: proc(app: ^App, e: ^Favicon, data: []byte) {
 	copy(bytes, data)
 	e.blob  = images.blob_make(bytes) // (kept: decoded again for a window of a larger scale)
 	e.state = .Decoding
-	if app.favs.disk.hold_decode { return } // (unit tests: no image threads)
+	if app.favs.disk.hold_decode do return // (unit tests: no image threads)
 	if !images.decoder_running() {
 		s := &app.page_settings.images
 		n := s.decode_threads
@@ -320,17 +319,17 @@ pick_icon :: proc(links: []Icon_Link, want: int) -> int {
 	best, best_score := -1, max(int)
 
 	for l, i in links {
-		if l.href == "" { continue }
+		if l.href == "" do continue
 		score := max(int)
 		sizes := l.sizes
 
 		for part in strings.fields_iterator(&sizes) {
 			if base.ascii_equal_fold(part, "any") { score = 0; continue }
 			x := strings.index_any(part, "xX")
-			if x <= 0 { continue }
+			if x <= 0 do continue
 			w, okw := strconv.parse_int(part[:x])
 			h, okh := strconv.parse_int(part[x + 1:])
-			if !okw || !okh || w <= 0 || h <= 0 { continue }
+			if !okw || !okh || w <= 0 || h <= 0 do continue
 			sz   := max(w, h)
 			s    := sz >= want ?sz - want: (1 << 16) + (want - sz) // too small: after all those that are large enough
 			score = min(score, s)
@@ -347,7 +346,7 @@ pick_icon :: proc(links: []Icon_Link, want: int) -> int {
 rel_is_icon :: proc(rel: string) -> bool {
 	r := rel
 
-	for tok in strings.fields_iterator(&r) { if base.ascii_equal_fold(tok, "icon") { return true } }
+	for tok in strings.fields_iterator(&r) { if base.ascii_equal_fold(tok, "icon") do return true }
 
 	return false
 }
@@ -360,11 +359,11 @@ icon_links :: proc(p: ^page.Page) -> []Icon_Link {
 	head := p.head
 	if head == base.NIL_HANDLE { head = dom.find_first_by_tag(d, "head") }
 	hn := dom.get(d, head)
-	if hn == nil { return nil }
+	if hn == nil do return nil
 
 	for c := hn.first_child; c != base.NIL_HANDLE; {
 		n := dom.get(d, c)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element && n.name == "link" {
 			if rel, ok := dom.get_attribute(d, c, "rel"); ok && rel_is_icon(rel) {
 				href, _  := dom.get_attribute(d, c, "href")
@@ -408,7 +407,7 @@ tab_refresh :: proc(app: ^App, t: ^Tab, icon_px: int) -> (changed: bool) {
 		if t.icon.page != nil || t.icon.url != "" { tab_icon_destroy(&t.icon); return true }
 		return false
 	}
-	if !p.render.adopted { return false } // no document yet (the parse runs on a thread)
+	if !p.render.adopted do return false // no document yet (the parse runs on a thread)
 	loaded := p.scripts != nil && p.scripts.phase == .Complete
 	same   := rawptr(p) == t.icon.page && rawptr(p.doc) == t.icon.doc
 	if same && p.doc.mutations == t.icon.mutations && loaded == t.icon.loaded { return false }
@@ -447,7 +446,7 @@ tab_refresh :: proc(app: ^App, t: ^Tab, icon_px: int) -> (changed: bool) {
 // (a page that mutates every frame draws its own frames; one that changed something else than its title draws none).
 @(private = "file")
 title_wake :: proc(app: ^App, ms: f64) {
-	if app.favs.timer != base.NIL_HANDLE { return }
+	if app.favs.timer != base.NIL_HANDLE do return
 	app.favs.timer = host.set_timer(&app.loop, max(ms, 1), 0, proc(data: rawptr) {
 			app := (^App)(data)
 			app.favs.timer = base.NIL_HANDLE
@@ -466,7 +465,7 @@ title_wake :: proc(app: ^App, ms: f64) {
 
 // The loading indicators turn: one wake per turn while a tab loads, none once it is over.
 spinner_wake :: proc(app: ^App) {
-	if app.favs.spin != base.NIL_HANDLE { return }
+	if app.favs.spin != base.NIL_HANDLE do return
 	app.favs.spin = host.set_timer(&app.loop, f64(1000 / max(app.favs.cfg.spinner_fps, 1)), 0, proc(data: rawptr) {
 			app := (^App)(data)
 			app.favs.spin = base.NIL_HANDLE
@@ -478,7 +477,7 @@ spinner_wake :: proc(app: ^App) {
 // The icon at `address` if it is ready to draw (marks it used).
 favicon_texture :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: bool) {
 	e := (collections.get(&app.favs.entries, address) or_else {})
-	if e == nil || e.state != .Ready { return {}, false }
+	if e == nil || e.state != .Ready do return {}, false
 	e.used = app.favs.frame
 	// a window's scale grew past what it was decoded for (it moved to another monitor): decoded again at that size, the picture it
 	// has drawn meanwhile
@@ -535,7 +534,7 @@ favicon_request :: proc(app: ^App, t: ^Tab, address: string) {
 }
 
 @(private = "file")
-favicon_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+favicon_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	e   := (^Favicon)(user)
 	app := e.app
 	#partial switch ev.kind {
@@ -552,7 +551,7 @@ favicon_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 }
 
 @(private = "file")
-favicon_decoded :: proc(user: rawptr, j: ^images.Job) {
+favicon_decoded :: proc(_: rawptr, j: ^images.Job) {
 	defer images.job_free(j)
 	e    := (^Favicon)(j.user)
 	app  := e.app
@@ -582,7 +581,7 @@ favicon_decoded :: proc(user: rawptr, j: ^images.Job) {
 // Room for one more entry: the least recently drawn ones go (never one still loading or decoding, nor one a tab shows:
 // the tabs out of view are not drawn, and their icons are not marked at each frame for it).
 favicon_evict :: proc(app: ^App) {
-	if app.favs.entries.count < app.favs.cfg.icon_cache { return }
+	if app.favs.entries.count < app.favs.cfg.icon_cache do return
 	in_use := collections.map_make(string, struct {}, app.tab_ids.count, context.temp_allocator)
 
 	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; if t.icon.url != "" { collections.set(&in_use, t.icon.url, {}) } }
@@ -595,7 +594,7 @@ favicon_evict :: proc(app: ^App) {
 			if oldest == nil || e.used < oldest.used { oldest = e }
 		}
 
-		if oldest == nil { return }
+		if oldest == nil do return
 		collections.remove(&app.favs.entries, oldest.url)
 		favicon_free(app, oldest)
 	}

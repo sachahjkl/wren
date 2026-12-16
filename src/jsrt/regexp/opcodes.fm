@@ -58,11 +58,6 @@ emit_u32 :: proc(c: ^Compiler, v: u32) {
 	collections.append_slice(&c.code, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 }
 
-@(private)
-emit_i32 :: proc(c: ^Compiler, v: i32) {
-	emit_u32(c, u32(v))
-}
-
 // Reserve 4 bytes for a jump target, return the offset to patch later.
 @(private)
 emit_jump_placeholder :: proc(c: ^Compiler) -> int {

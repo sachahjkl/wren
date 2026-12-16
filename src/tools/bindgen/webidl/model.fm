@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The merged view of all the IDL fragments: one Interface per interface / namespace / callback interface name, its
 // members gathered from every partial definition and every mixin it includes, with the exposure each member actually
@@ -82,8 +81,8 @@ WORKERS :: Exposures {.Dedicated_Worker, .Shared_Worker, .Service_Worker}
 @(private)
 exposed_attr :: proc(attrs: []Ext_Attr) -> (Exposures, bool) {
 	a, ok := attr_get(attrs, "Exposed")
-	if !ok { return {}, false }
-	if a.ident != "" { return exposure_of({ a.ident }), true }
+	if !ok do return {}, false
+	if a.ident != "" do return exposure_of({ a.ident }), true
 	return exposure_of(a.list), true
 }
 
@@ -166,7 +165,7 @@ load :: proc(sources: []Source) -> ^Model {
 
 	// mixins: `A includes B` copies B's members into A, with B's exposure (and the member's own) applied
 	for d in collections.to_slice(&defs) {
-		if d.kind != .Includes { continue }
+		if d.kind != .Includes do continue
 		it, ok  := collections.get(&m.interfaces, d.name)
 		mx, ok2 := collections.get(&m.mixins, d.parent)
 		if !ok || !ok2 {
@@ -244,8 +243,7 @@ resolve :: proc(m: ^Model, t: ^Type) -> ^Type {
 	cur := t
 
 	for depth := 0; cur != nil && cur.kind == .Named && depth < 16; depth += 1 {
-		td, ok := collections.get(&m.typedefs, cur.name)
-		if !ok { break }
+		td        := collections.get(&m.typedefs, cur.name) or_break
 		r         := (memory.new(Type, context.allocator) or_else nil)
 		r^         = td.type^
 		r.nullable = r.nullable || cur.nullable
@@ -259,14 +257,14 @@ resolve :: proc(m: ^Model, t: ^Type) -> ^Type {
 // Whether `name` is `ancestor` or inherits from it.
 inherits :: proc(m: ^Model, name, ancestor: string) -> bool {
 	for it := (collections.get(&m.interfaces, name) or_else {}); it != nil; it = it.parent_ref {
-		if it.name == ancestor { return true }
+		if it.name == ancestor do return true
 	}
 
 	return false
 }
 
 type_text :: proc(t: ^Type, allocator: Allocator = context.temp_allocator) -> string {
-	if t == nil { return "undefined" }
+	if t == nil do return "undefined"
 	b := strings.builder_make(0, allocator)
 	switch t.kind {
 	case .Named: strings.builder_write_string(&b, t.name)

@@ -5,7 +5,6 @@
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // CSS Transforms 1 and 2. The 3D functions (perspective(), rotateX/Y/Z, rotate3d, translateZ/3d, scaleZ/3d, matrix3d) are
 // kept as such: `transform_matrix4` is the full 4x4 (matrix4.odin), which layout and the compositor project with
@@ -37,12 +36,12 @@ matrix_apply :: proc(m: Matrix, x, y: f32) -> [2]f32 { return { m[0] * x + m[2] 
 matrix_invert :: proc(m: Matrix) -> (Matrix, bool) {
 	det := m[0] * m[3] - m[1] * m[2]
 	// `!(x < y)` also takes NaN: a matrix with infinite entries (matrix(1e39, ...) in f32) has no usable inverse
-	if !(abs(det) >= 1e-12) || math.is_inf(det) { return IDENTITY_MATRIX, false }
+	if !(abs(det) >= 1e-12) || math.is_inf(det) do return IDENTITY_MATRIX, false
 	inv        := 1 / det
 	a, b, c, d := m[3] * inv, -m[1] * inv, -m[2] * inv, m[0] * inv
 	r := Matrix {a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])}
 
-	for x in r { if math.is_nan(x) || math.is_inf(x) { return IDENTITY_MATRIX, false } }
+	for x in r { if math.is_nan(x) || math.is_inf(x) do return IDENTITY_MATRIX, false }
 
 	return r, true
 }
@@ -68,7 +67,7 @@ op_matrix :: proc(op: Transform_Op, w, h: f32) -> Matrix {
 	case .Matrix3D: return m4_flatten(op.m3)
 	case .Perspective: return IDENTITY_MATRIX
 	case .Mix:
-		if op.mix == nil { return IDENTITY_MATRIX }
+		if op.mix == nil do return IDENTITY_MATRIX
 		if ops_are_3d(op.mix.from) || ops_are_3d(op.mix.to) { return m4_flatten(op_matrix4(op, w, h)) }
 		a := ops_matrix(op.mix.from, w, h)
 		b := ops_matrix(op.mix.to, w, h)
@@ -92,19 +91,19 @@ op_matrix4 :: proc(op: Transform_Op, w, h: f32) -> Matrix4 {
 	case .Translate: return m4_translate(resolve(op.l[0], w), resolve(op.l[1], h), op.z)
 	case .Scale: return m4_scale(op.v[0], op.v[1], op.v[2])
 	case .Rotate:
-		if op.axis[0] == 0 && op.axis[1] == 0 { return m4_from_2d(op_matrix(op, w, h)) }
+		if op.axis[0] == 0 && op.axis[1] == 0 do return m4_from_2d(op_matrix(op, w, h))
 		return m4_rotate(op.axis[0], op.axis[1], op.axis[2], op.v[0])
 	case .Skew: return m4_skew(op.v[0], op.v[1])
 	case .Matrix: return m4_from_2d(Matrix {op.v[0], op.v[1], op.v[2], op.v[3], op.v[4], op.v[5]})
 	case .Matrix3D: return op.m3
 	case .Perspective: return m4_perspective(op.v[0])
 	case .Mix:
-		if op.mix == nil { return IDENTITY_MATRIX4 }
+		if op.mix == nil do return IDENTITY_MATRIX4
 		a       := ops_matrix4(op.mix.from, w, h)
 		b       := ops_matrix4(op.mix.to, w, h)
 		da, oka := decompose4(a)
 		db, okb := decompose4(b)
-		if !oka || !okb { return op.mix.t < 0.5 ?a: b }
+		if !oka || !okb do return op.mix.t < 0.5 ?a: b
 		return recompose4(decomposed4_lerp(da, db, f64(op.mix.t)))
 	}
 	return IDENTITY_MATRIX4
@@ -133,7 +132,7 @@ op_is_3d :: proc(op: Transform_Op) -> bool {
 }
 
 ops_are_3d :: proc(ops: []Transform_Op) -> bool {
-	for op in ops { if op_is_3d(op) { return true } }
+	for op in ops { if op_is_3d(op) do return true }
 
 	return false
 }
@@ -147,10 +146,10 @@ has_transform :: proc(c: ^Computed) -> bool {
 // Some part of the transform is truly 3D (not the identity on the plane z = 0 up to a 2D matrix once projected without
 // perspective): it needs a plane when 3D rendering is on. The decision on the final matrix is `m4_is_affine`.
 transform_is_3d :: proc(c: ^Computed) -> bool {
-	if c == nil { return false }
-	if c.translate.set && c.translate.z != 0 { return true }
+	if c == nil do return false
+	if c.translate.set && c.translate.z != 0 do return true
 	if c.rotate.set && (c.rotate.axis[0] != 0 || c.rotate.axis[1] != 0) { return true }
-	if c.scale.set && c.scale.s[2] != 1 { return true }
+	if c.scale.set && c.scale.s[2] != 1 do return true
 	return ops_are_3d(c.transform)
 }
 
@@ -158,7 +157,7 @@ transform_is_3d :: proc(c: ^Computed) -> bool {
 // w x h, in the coordinate space of that box: translate, rotate, scale, then transform, all around transform-origin
 // (CSS Transforms 2 §6). Painters map the element's own drawing through it; hit testing uses its inverse.
 transform_matrix :: proc(c: ^Computed, x, y, w, h: f32) -> Matrix {
-	if c == nil || !has_transform(c) { return IDENTITY_MATRIX }
+	if c == nil || !has_transform(c) do return IDENTITY_MATRIX
 	ox := x + resolve(c.transform_origin[0], w)
 	oy := y + resolve(c.transform_origin[1], h)
 	m  := translation(ox, oy)
@@ -172,7 +171,7 @@ transform_matrix :: proc(c: ^Computed, x, y, w, h: f32) -> Matrix {
 // The full 4x4 of the element, in the coordinate space of its reference box (at (x, y), size w x h): translate, rotate,
 // scale, then transform, all around transform-origin (its z included). The perspective of the parent is not in it.
 transform_matrix4 :: proc(c: ^Computed, x, y, w, h: f32) -> Matrix4 {
-	if c == nil || !has_transform(c) { return IDENTITY_MATRIX4 }
+	if c == nil || !has_transform(c) do return IDENTITY_MATRIX4
 	ox := x + resolve(c.transform_origin[0], w)
 	oy := y + resolve(c.transform_origin[1], h)
 	oz := c.transform_origin_z
@@ -187,7 +186,7 @@ transform_matrix4 :: proc(c: ^Computed, x, y, w, h: f32) -> Matrix4 {
 // The matrix perspective (property) and perspective-origin give the children of a box at (x, y) of size w x h: the origin
 // moved to (0, 0), the perspective, moved back (CSS Transforms 2 §perspective-property). Identity without a perspective.
 perspective_matrix :: proc(c: ^Computed, x, y, w, h: f32) -> Matrix4 {
-	if c == nil || !(c.perspective > 0) { return IDENTITY_MATRIX4 }
+	if c == nil || !(c.perspective > 0) do return IDENTITY_MATRIX4
 	ox := x + resolve(c.perspective_origin[0], w)
 	oy := y + resolve(c.perspective_origin[1], h)
 	return m4_mul(m4_translate(ox, oy, 0), m4_mul(m4_perspective(c.perspective), m4_translate(-ox, -oy, 0)))
@@ -202,7 +201,7 @@ rotate_value_matrix :: proc(r: Rotate_Value) -> Matrix {
 rotate3d_matrix :: proc(x_in, y_in, z_in, a: f32) -> Matrix {
 	x, y, z := x_in, y_in, z_in
 	l       := math.sqrt(x * x + y * y + z * z)
-	if l == 0 { return IDENTITY_MATRIX }
+	if l == 0 do return IDENTITY_MATRIX
 	x, y, z = x / l, y / l, z / l
 	sc     := math.sin(a / 2) * math.cos(a / 2)
 	sq     := math.sin(a / 2) * math.sin(a / 2)
@@ -264,13 +263,13 @@ op_translate :: #force_inline proc(x, y: Length) -> Transform_Op { return Transf
 
 parse_transform_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]Transform_Op, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
-	if len(items) == 0 { return nil, false }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return nil, true
+	if len(items) == 0 do return nil, false
 	out := (memory.make_slice(Transform_Op, len(items), cx.alloc) or_else nil)
 
 	for it, i in items {
 		op, ok := parse_transform_function(cx, it)
-		if !ok { return nil, false }
+		if !ok do return nil, false
 		out[i] = op
 	}
 
@@ -279,13 +278,13 @@ parse_transform_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]Transform_Op, bool)
 
 @(private)
 parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) {
-	if f.kind != .Function { return {}, false }
+	if f.kind != .Function do return {}, false
 	args := css.split_commas(f.children, context.temp_allocator)
 	vals := (memory.make_slice(css.Value, len(args), context.temp_allocator) or_else nil)
 
 	for a, i in args {
 		t := css.trim_values(a)
-		if len(t) != 1 { return {}, false }
+		if len(t) != 1 do return {}, false
 		vals[i] = t[0]
 	}
 
@@ -299,23 +298,23 @@ parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) 
 	zero := px(0)
 	switch base.ascii_lower(f.tok.text) {
 	case "matrix":
-		if n != 6 { return {}, false }
+		if n != 6 do return {}, false
 		op := Transform_Op {kind = .Matrix}
 
 		for v, i in vals {
 			x, ok := number_of(v)
-			if !ok { return {}, false }
+			if !ok do return {}, false
 			op.v[i] = f32(x)
 		}
 
 		return op, true
 	case "matrix3d":
-		if n != 16 { return {}, false }
+		if n != 16 do return {}, false
 		m: [16]f32
 
 		for v, i in vals {
 			x, ok := number_of(v)
-			if !ok { return {}, false }
+			if !ok do return {}, false
 			m[i] = f32(x)
 		}
 
@@ -323,28 +322,28 @@ parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) 
 		if m4_is_2d(m, 0) { return Transform_Op { kind = .Matrix, v = { m[0], m[1], m[4], m[5], m[12], m[13] } }, true }
 		return Transform_Op {kind = .Matrix3D, m3 = m}, true
 	case "translate":
-		if n < 1 || n > 2 { return {}, false }
+		if n < 1 || n > 2 do return {}, false
 		x, ok := lp(cx, vals[0])
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		y := zero
-		if n == 2 { y, ok = lp(cx, vals[1]); if !ok { return {}, false } }
+		if n == 2 { y, ok = lp(cx, vals[1]); if !ok do return {}, false }
 		return op_translate(x, y), true
 	case "translatex":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		x, ok := lp(cx, vals[0])
 		return op_translate(x, zero), ok
 	case "translatey":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		y, ok := lp(cx, vals[0])
 		return op_translate(zero, y), ok
 	case "translatez":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		z, ok := len_only(cx, vals[0])
 		op    := op_translate(zero, zero)
 		op.z   = z.v
 		return op, ok
 	case "translate3d":
-		if n != 3 { return {}, false }
+		if n != 3 do return {}, false
 		x, ok1 := lp(cx, vals[0])
 		y, ok2 := lp(cx, vals[1])
 		z, ok3 := len_only(cx, vals[2])
@@ -358,12 +357,12 @@ parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) 
 		case "scale": want_max = 2
 		case "scale3d": want_min, want_max = 3, 3
 		}
-		if n < want_min || n > want_max { return {}, false }
+		if n < want_min || n > want_max do return {}, false
 		s: [3]f32
 
 		for v, i in vals {
 			x, ok := factor_of(v)
-			if !ok { return {}, false }
+			if !ok do return {}, false
 			s[i] = x
 		}
 
@@ -377,48 +376,48 @@ parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) 
 		}
 		return op, true
 	case "rotate", "rotatez":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		a, ok := parse_angle(vals[0])
 		return Transform_Op {kind = .Rotate, v = {a, 0, 0, 0, 0, 0}, axis = {0, 0, 1}}, ok
 	case "rotatex", "rotatey":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		a, ok := parse_angle(vals[0])
 		is_x  := base.ascii_equal_fold(f.tok.text, "rotatex")
 		return Transform_Op {kind = .Rotate, v = {a, 0, 0, 0, 0, 0}, axis = is_x ? [3]f32 {1, 0, 0}: [3]f32 {0, 1, 0}}, ok
 	case "rotate3d":
-		if n != 4 { return {}, false }
+		if n != 4 do return {}, false
 		axis: [3]f32
 
 		for i in 0..<3 {
 			x, ok := number_of(vals[i])
-			if !ok { return {}, false }
+			if !ok do return {}, false
 			axis[i] = f32(x)
 		}
 
 		a, ok := parse_angle(vals[3])
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		if axis[0] == 0 && axis[1] == 0 && axis[2] == 0 { return Transform_Op { kind = .Matrix, v = IDENTITY_MATRIX }, true }
-		return Transform_Op {kind = .Rotate, v = {a, 0, 0, 0, 0, 0}, axis = axis}, true
+		return Transform_Op {kind = .Rotate, v = {a, 0, 0, 0, 0, 0}, .axis}, true
 	case "skew":
-		if n < 1 || n > 2 { return {}, false }
+		if n < 1 || n > 2 do return {}, false
 		ax, ok := parse_angle(vals[0])
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		ay: f32
-		if n == 2 { ay, ok = parse_angle(vals[1]); if !ok { return {}, false } }
+		if n == 2 { ay, ok = parse_angle(vals[1]); if !ok do return {}, false }
 		return Transform_Op {kind = .Skew, v = {ax, ay, 0, 0, 0, 0}}, true
 	case "skewx":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		a, ok := parse_angle(vals[0])
 		return Transform_Op {kind = .Skew, v = {a, 0, 0, 0, 0, 0}}, ok
 	case "skewy":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		a, ok := parse_angle(vals[0])
 		return Transform_Op {kind = .Skew, v = {0, a, 0, 0, 0, 0}}, ok
 	case "perspective":
-		if n != 1 { return {}, false }
+		if n != 1 do return {}, false
 		if ident_lower(vals[0]) == "none" { return Transform_Op { kind = .Perspective }, true }
 		l, ok := len_only(cx, vals[0])
-		if !ok || l.v < 0 { return {}, false }
+		if !ok || l.v < 0 do return {}, false
 		return Transform_Op {kind = .Perspective, v = {l.v, 0, 0, 0, 0, 0}}, true
 	}
 	return {}, false
@@ -433,7 +432,7 @@ parse_transform_origin :: proc(cx: ^Cx, vs: []css.Value) -> (o: [2]Length, z: f3
 		return
 	case 3:
 		zl, zok := length_of(cx, items[2], {.Negative})
-		if !zok || ident_lower(items[2]) != "" || zl.kind != .Px { return {}, 0, false }
+		if !zok || ident_lower(items[2]) != "" || zl.kind != .Px do return {}, 0, false
 		o, ok = parse_position(cx, items[:2])
 		return o, zl.v, ok
 	}
@@ -442,15 +441,15 @@ parse_transform_origin :: proc(cx: ^Cx, vs: []css.Value) -> (o: [2]Length, z: f3
 
 parse_translate :: proc(cx: ^Cx, vs: []css.Value) -> (Translate_Value, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
-	if len(items) < 1 || len(items) > 3 { return {}, false }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return {}, true
+	if len(items) < 1 || len(items) > 3 do return {}, false
 	t := Translate_Value {set = true, y = px(0)}
 	ok: bool
 	if t.x, ok = length_of(cx, items[0], { .Percent, .Negative }); !ok { return {}, false }
 	if len(items) >= 2 { if t.y, ok = length_of(cx, items[1], { .Percent, .Negative }); !ok { return {}, false } }
 	if len(items) == 3 {
 		z, good := length_of(cx, items[2], {.Negative})
-		if !good || z.kind != .Px { return {}, false }
+		if !good || z.kind != .Px do return {}, false
 		t.z = z.v
 	}
 	return t, true
@@ -458,45 +457,45 @@ parse_translate :: proc(cx: ^Cx, vs: []css.Value) -> (Translate_Value, bool) {
 
 parse_rotate :: proc(vs: []css.Value) -> (Rotate_Value, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return {}, true
 	r := Rotate_Value {set = true, axis = {0, 0, 1}}
 	have_angle, have_axis := false, false
 	nums := collections.array_make(f32, 0, context.temp_allocator)
 
 	for it in items {
 		if a, ok := parse_angle(it, false); ok {
-			if have_angle { return {}, false }
+			if have_angle do return {}, false
 			r.angle, have_angle = a, true
 			continue
 		}
 		switch ident_lower(it) {
-		case "x": if have_axis { return {}, false }; r.axis, have_axis = { 1, 0, 0 }, true; continue
-		case "y": if have_axis { return {}, false }; r.axis, have_axis = { 0, 1, 0 }, true; continue
-		case "z": if have_axis { return {}, false }; r.axis, have_axis = { 0, 0, 1 }, true; continue
+		case "x": if have_axis do return {}, false; r.axis, have_axis = { 1, 0, 0 }, true; continue
+		case "y": if have_axis do return {}, false; r.axis, have_axis = { 0, 1, 0 }, true; continue
+		case "z": if have_axis do return {}, false; r.axis, have_axis = { 0, 0, 1 }, true; continue
 		}
 		n, ok := number_of(it)
-		if !ok || have_axis && nums.count == 0 { return {}, false }
+		if !ok || have_axis && nums.count == 0 do return {}, false
 		collections.array_append(&nums, f32(n))
 	}
 
-	if nums.count != 0 && nums.count != 3 { return {}, false }
+	if nums.count != 0 && nums.count != 3 do return {}, false
 	if nums.count == 3 {
-		if have_axis { return {}, false }
+		if have_axis do return {}, false
 		r.axis = {nums.data[0], nums.data[1], nums.data[2]}
 	}
-	if !have_angle { return {}, false }
+	if !have_angle do return {}, false
 	return r, true
 }
 
 parse_scale :: proc(vs: []css.Value) -> (Scale_Value, bool) {
 	items := split_items(css.trim_values(vs))
-	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
-	if len(items) < 1 || len(items) > 3 { return {}, false }
+	if len(items) == 1 && ident_lower(items[0]) == "none" do return {}, true
+	if len(items) < 1 || len(items) > 3 do return {}, false
 	s := Scale_Value {set = true}
 
 	for it, i in items {
 		f, ok := factor_of(it)
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		s.s[i] = f
 	}
 

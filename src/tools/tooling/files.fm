@@ -41,8 +41,8 @@ repo_root :: proc(allocator: Allocator = context.allocator) -> string {
 odin_override: string
 odin_program :: proc() -> string {
 	@(static) found: string
-	if odin_override != "" { return odin_override }
-	if found != "" { return found }
+	if odin_override != "" do return odin_override
+	if found != "" do return found
 	found = "odin"
 	if v, ok := os.lookup_env("WREN_ODIN", context.allocator); ok && v != "" { found = v; return found }
 	text, code := capture({"odin", "root"})
@@ -56,7 +56,7 @@ odin_program :: proc() -> string {
 
 modified :: proc(path: string) -> (t: time.Instant, ok: bool) {
 	fi, err := os.stat(path, context.temp_allocator)
-	if err != .None { return {}, false }
+	if err != .None do return {}, false
 	return fi.modification_time, true
 }
 
@@ -68,7 +68,7 @@ file_size :: proc(path: string) -> i64 {
 
 // The middle value (the higher of the two middle ones for an even count), 0 for none. `xs` is left as it is.
 median :: proc(xs: []f64) -> f64 {
-	if len(xs) == 0 { return 0 }
+	if len(xs) == 0 do return 0
 	c := (slice.clone(xs, context.temp_allocator) or_else nil)
 	slice.sort(c)
 	return c[len(c) / 2]
@@ -86,12 +86,12 @@ parse_digits :: proc(s: string) -> int {
 // Whether a file under `dir` (recursively), that `keep` lets through, is newer than `built`.
 any_newer :: proc(dir: string, built: time.Instant, keep: proc(path: string) -> bool) -> bool {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return false }
+	if err != .None do return false
 
 	for e in entries {
 		if e.type == .Directory {
-			if e.name == ".git" { continue }
-			if any_newer(e.fullpath, built, keep) { return true }
+			if e.name == ".git" do continue
+			if any_newer(e.fullpath, built, keep) do return true
 			continue
 		}
 		if time.instant_difference(built, e.modification_time) > 0 && keep(e.fullpath) { return true }
@@ -117,10 +117,10 @@ build_if_stale :: proc(output, flags: string, command: []string, log: string = "
 			if image, has := modified("build/js/wren_js.wasm"); has && time.instant_difference(built, image) > 0 { fresh = false }
 			// (the Rust library a program links: the network stack's settings are in it)
 			if native, has := modified(NATIVE_LIBRARY); has && time.instant_difference(built, native) > 0 { fresh = false }
-			if fresh { return true }
+			if fresh do return true
 		}
 	}
-	if run({ command = command, log = log }) != 0 { return false }
+	if run({ .command, .log }) != 0 do return false
 	return os.write_entire_file(stamp, transmute([]u8)(flags)) == .None
 }
 
@@ -152,7 +152,7 @@ ensure_testserver :: proc(log: string = "") -> bool {
 	stamp_of :: proc(output: string) -> string { return (strings.concatenate([]string { output, ".stamp" }, context.temp_allocator) or_else "") }
 
 	fresh :: proc(output, digest: string) -> bool {
-		if !os.exists(output) { return false }
+		if !os.exists(output) do return false
 		known, err := os.read_entire_file(stamp_of(output), context.temp_allocator)
 		return err == .None && string(known) == digest
 	}
@@ -161,7 +161,7 @@ ensure_testserver :: proc(log: string = "") -> bool {
 	good := true
 	if !fresh(TESTSERVER_EXE, stamp) {
 		_ = os.remove(stamp_of(TESTSERVER_EXE))
-		if run({ command = { "go", "build", "-o", abs_of(TESTSERVER_EXE), "./cmd/testserver" }, dir = "tools/testserver", log = log }) != 0 {
+		if run({ command = { "go", "build", "-o", abs_of(TESTSERVER_EXE), "./cmd/testserver" }, dir = "tools/testserver", .log }) != 0 {
 			good = false
 		} else {
 			_ = os.write_entire_file(stamp_of(TESTSERVER_EXE), transmute([]u8)(stamp))
@@ -170,7 +170,7 @@ ensure_testserver :: proc(log: string = "") -> bool {
 	if !fresh(TESTSERVER_LIBRARY, stamp) {
 		_ = os.remove(stamp_of(TESTSERVER_LIBRARY))
 		// (c-shared calls a C compiler; stripped, or the linker of an old MinGW makes a file Windows will not load)
-		code := run({command = {"go", "build", "-buildmode=c-shared", "-ldflags=-s -w", "-o", abs_of(TESTSERVER_LIBRARY), "./cdll"}, dir = "tools/testserver", env = {"CGO_ENABLED=1"}, log = log})
+		code := run({command = {"go", "build", "-buildmode=c-shared", "-ldflags=-s -w", "-o", abs_of(TESTSERVER_LIBRARY), "./cdll"}, dir = "tools/testserver", env = {"CGO_ENABLED=1"}, .log})
 		_     = os.remove((strings.concatenate([]string {strings.trim_suffix(TESTSERVER_LIBRARY, filepath.extension(TESTSERVER_LIBRARY)), ".h"}, context.temp_allocator) or_else ""))
 		if code != 0 { good = false } else { _ = os.write_entire_file(stamp_of(TESTSERVER_LIBRARY), transmute([]u8)(stamp)) }
 	}

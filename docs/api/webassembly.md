@@ -33,7 +33,7 @@ Whether the page's realm has the `WebAssembly` object (javascript.webassembly.en
 
 Odin: `webassembly.enabled`.
 
-Host: `WebAssembly_enabled :: proc(c: ^Call) -> bool`
+Host: `api_host_web_assembly_enabled :: proc(c: ^Call) -> bool`
 
 ### `WebAssembly_validate`
 
@@ -45,7 +45,7 @@ WebAssembly.validate(bytes): whether `bytes` is a valid module.
 
 Odin: `webassembly.validate`.
 
-Host: `WebAssembly_validate :: proc(c: ^Call, module: []u8) -> bool`
+Host: `api_host_web_assembly_validate :: proc(c: ^Call, module: []u8) -> bool`
 
 ### `WebAssembly_compile`
 
@@ -60,7 +60,7 @@ Odin: `webassembly.compile`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebAssembly_compile :: proc(c: ^Call, module: []u8) -> (u64, Api_Error)`
+Host: `api_host_web_assembly_compile :: proc(c: ^Call, module: []u8) -> (u64, Api_Error)`
 
 ### `WebAssembly_compileAsync`
 
@@ -72,7 +72,7 @@ WebAssembly.compile(bytes): the same on a thread of its own; the promise is reje
 
 Odin: `webassembly.compileAsync`.
 
-Host: `WebAssembly_compileAsync :: proc(c: ^Call, module: []u8) -> u64`
+Host: `api_host_web_assembly_compile_async :: proc(c: ^Call, module: []u8) -> u64`
 
 ### `WebAssembly_Module_imports`
 
@@ -84,7 +84,7 @@ WebAssembly.Module.imports(module), as JSON.
 
 Odin: `webassembly.Module_imports`.
 
-Host: `WebAssembly_Module_imports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
+Host: `api_host_web_assembly_module_imports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
 
 ### `WebAssembly_Module_exports`
 
@@ -96,7 +96,7 @@ WebAssembly.Module.exports(module), as JSON.
 
 Odin: `webassembly.Module_exports`.
 
-Host: `WebAssembly_Module_exports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
+Host: `api_host_web_assembly_module_exports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
 
 ### `WebAssembly_Module_customSectionCount`
 
@@ -108,7 +108,7 @@ How many custom sections of the module are called `name`.
 
 Odin: `webassembly.Module_customSectionCount`.
 
-Host: `WebAssembly_Module_customSectionCount :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string) -> i32`
+Host: `api_host_web_assembly_module_custom_section_count :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string) -> i32`
 
 ### `WebAssembly_Module_customSection`
 
@@ -120,7 +120,7 @@ The bytes of the custom section number `index` of those called `name`.
 
 Odin: `webassembly.Module_customSection`.
 
-Host: `WebAssembly_Module_customSection :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string, index: i32) -> []u8`
+Host: `api_host_web_assembly_module_custom_section :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string, index: i32) -> []u8`
 
 ### `WebAssembly_Module_linkInfo`
 
@@ -132,7 +132,7 @@ What the module imports with the types, as JSON: [{module, name, kind, sig, valu
 
 Odin: `webassembly.Module_linkInfo`.
 
-Host: `WebAssembly_Module_linkInfo :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
+Host: `api_host_web_assembly_module_link_info :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string`
 
 ### `WebAssembly_lastError`
 
@@ -144,7 +144,7 @@ The message of the last failure.
 
 Odin: `webassembly.lastError`.
 
-Host: `WebAssembly_lastError :: proc(c: ^Call) -> string`
+Host: `api_host_web_assembly_last_error :: proc(c: ^Call) -> string`
 
 ### `WebAssembly_Memory_create`
 
@@ -156,7 +156,7 @@ new WebAssembly.Memory: a number. `maximum` -1 for none.
 
 Odin: `webassembly.Memory_create`.
 
-Host: `WebAssembly_Memory_create :: proc(c: ^Call, initial: i64, maximum: i64) -> i32`
+Host: `api_host_web_assembly_memory_create :: proc(c: ^Call, initial: i64, maximum: i64) -> i32`
 
 ### `WebAssembly_Memory_pages`
 
@@ -168,7 +168,7 @@ The size in pages (-1: no such memory).
 
 Odin: `webassembly.Memory_pages`.
 
-Host: `WebAssembly_Memory_pages :: proc(c: ^Call, memory: i32) -> i64`
+Host: `api_host_web_assembly_memory_pages :: proc(c: ^Call, memory: i32) -> i64`
 
 ### `WebAssembly_Memory_grow`
 
@@ -180,7 +180,7 @@ memory.grow: the previous size in pages.
 
 Odin: `webassembly.Memory_grow`.
 
-Host: `WebAssembly_Memory_grow :: proc(c: ^Call, memory: i32, delta: i64) -> i64`
+Host: `api_host_web_assembly_memory_grow :: proc(c: ^Call, memory: i32, delta: i64) -> i64`
 
 ### `WebAssembly_Memory_read`
 
@@ -192,7 +192,7 @@ Bytes of the memory at `offset`: how many were copied. What memory.buffer reads.
 
 Odin: `webassembly.Memory_read`.
 
-Host: `WebAssembly_Memory_read :: proc(c: ^Call, memory: i32, offset: i64, destination: []u8) -> i32`
+Host: `api_host_web_assembly_memory_read :: proc(c: ^Call, memory: i32, offset: i64, destination: []u8) -> i32`
 
 ### `WebAssembly_Memory_write`
 
@@ -204,7 +204,7 @@ i32 WebAssembly_Memory_write(i32 memory, i64 offset, bytes source)
 
 Odin: `webassembly.Memory_write`.
 
-Host: `WebAssembly_Memory_write :: proc(c: ^Call, memory: i32, offset: i64, source: []u8) -> i32`
+Host: `api_host_web_assembly_memory_write :: proc(c: ^Call, memory: i32, offset: i64, source: []u8) -> i32`
 
 ### `WebAssembly_Memory_createShared`
 
@@ -216,7 +216,7 @@ A memory that other agents can have: a number. Its size in bytes is ytes (-1: a
 
 Odin: `webassembly.Memory_createShared`.
 
-Host: `WebAssembly_Memory_createShared :: proc(c: ^Call, initial: i64, maximum: i64, bytes: i64) -> i32`
+Host: `api_host_web_assembly_memory_create_shared :: proc(c: ^Call, initial: i64, maximum: i64, bytes: i64) -> i32`
 
 ### `WebAssembly_Memory_release`
 
@@ -228,7 +228,7 @@ A SharedArrayBuffer has gone: one use of the memory less.
 
 Odin: `webassembly.Memory_release`.
 
-Host: `WebAssembly_Memory_release :: proc(c: ^Call, memory: i32)`
+Host: `api_host_web_assembly_memory_release :: proc(c: ^Call, memory: i32)`
 
 ### `WebAssembly_Memory_byteLength`
 
@@ -240,7 +240,7 @@ What a SharedArrayBuffer of the memory says its length is.
 
 Odin: `webassembly.Memory_byteLength`.
 
-Host: `WebAssembly_Memory_byteLength :: proc(c: ^Call, memory: i32) -> i64`
+Host: `api_host_web_assembly_memory_byte_length :: proc(c: ^Call, memory: i32) -> i64`
 
 ### `WebAssembly_Memory_growBytes`
 
@@ -252,7 +252,7 @@ SharedArrayBuffer.grow.
 
 Odin: `webassembly.Memory_growBytes`.
 
-Host: `WebAssembly_Memory_growBytes :: proc(c: ^Call, memory: i32, bytes: i64) -> bool`
+Host: `api_host_web_assembly_memory_grow_bytes :: proc(c: ^Call, memory: i32, bytes: i64) -> bool`
 
 ### `WebAssembly_Memory_atomic`
 
@@ -264,7 +264,7 @@ An Atomics operation on a shared memory (op: add and compareExchange exchange lo
 
 Odin: `webassembly.Memory_atomic`.
 
-Host: `WebAssembly_Memory_atomic :: proc(c: ^Call, memory: i32, op: i32, offset: i64, size: i32, first: i64, second: i64) -> i64`
+Host: `api_host_web_assembly_memory_atomic :: proc(c: ^Call, memory: i32, op: i32, offset: i64, size: i32, first: i64, second: i64) -> i64`
 
 ### `WebAssembly_Memory_wait`
 
@@ -276,7 +276,7 @@ Atomics.wait on a shared memory: 0 woken, 1 not equal, 2 timed out. 	imeout in m
 
 Odin: `webassembly.Memory_wait`.
 
-Host: `WebAssembly_Memory_wait :: proc(c: ^Call, memory: i32, offset: i64, size: i32, expected: i64, timeout: f64) -> i32`
+Host: `api_host_web_assembly_memory_wait :: proc(c: ^Call, memory: i32, offset: i64, size: i32, expected: i64, timeout: f64) -> i32`
 
 ### `WebAssembly_Memory_notify`
 
@@ -288,7 +288,7 @@ Atomics.notify on a shared memory: how many it woke.
 
 Odin: `webassembly.Memory_notify`.
 
-Host: `WebAssembly_Memory_notify :: proc(c: ^Call, memory: i32, offset: i64, count: u32) -> i32`
+Host: `api_host_web_assembly_memory_notify :: proc(c: ^Call, memory: i32, offset: i64, count: u32) -> i32`
 
 ### `WebAssembly_Memory_share`
 
@@ -300,7 +300,7 @@ A token that gives another agent of the cluster this shared memory; 0 when this 
 
 Odin: `webassembly.Memory_share`.
 
-Host: `WebAssembly_Memory_share :: proc(c: ^Call, memory: i32) -> i64`
+Host: `api_host_web_assembly_memory_share :: proc(c: ^Call, memory: i32) -> i64`
 
 ### `WebAssembly_Memory_adopt`
 
@@ -312,7 +312,7 @@ The shared memory of a token, a number: -1 when the token is not of this agent c
 
 Odin: `webassembly.Memory_adopt`.
 
-Host: `WebAssembly_Memory_adopt :: proc(c: ^Call, token: i64) -> i32`
+Host: `api_host_web_assembly_memory_adopt :: proc(c: ^Call, token: i64) -> i32`
 
 ### `WebAssembly_Module_share`
 
@@ -324,7 +324,7 @@ A token that gives another agent of the cluster this module.
 
 Odin: `webassembly.Module_share`.
 
-Host: `WebAssembly_Module_share :: proc(c: ^Call, module: Api_WebAssemblyModule) -> i64`
+Host: `api_host_web_assembly_module_share :: proc(c: ^Call, module: Api_WebAssemblyModule) -> i64`
 
 ### `WebAssembly_Module_adopt`
 
@@ -338,7 +338,7 @@ Odin: `webassembly.Module_adopt`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebAssembly_Module_adopt :: proc(c: ^Call, token: i64) -> (u64, Api_Error)`
+Host: `api_host_web_assembly_module_adopt :: proc(c: ^Call, token: i64) -> (u64, Api_Error)`
 
 ### `WebAssembly_crossOriginIsolated`
 
@@ -350,7 +350,7 @@ HTML's cross-origin isolated capability of this realm.
 
 Odin: `webassembly.crossOriginIsolated`.
 
-Host: `WebAssembly_crossOriginIsolated :: proc(c: ^Call) -> bool`
+Host: `api_host_web_assembly_cross_origin_isolated :: proc(c: ^Call) -> bool`
 
 ### `WebAssembly_canBlock`
 
@@ -362,7 +362,7 @@ Whether this realm's agent may block ([[CanBlock]]): a dedicated or shared worke
 
 Odin: `webassembly.canBlock`.
 
-Host: `WebAssembly_canBlock :: proc(c: ^Call) -> bool`
+Host: `api_host_web_assembly_can_block :: proc(c: ^Call) -> bool`
 
 ### `WebAssembly_Table_create`
 
@@ -374,7 +374,7 @@ new WebAssembly.Table: a number. `element` "r" (funcref) or "e" (externref), `ma
 
 Odin: `webassembly.Table_create`.
 
-Host: `WebAssembly_Table_create :: proc(c: ^Call, element: string, initial: i64, maximum: i64, init: i64) -> i32`
+Host: `api_host_web_assembly_table_create :: proc(c: ^Call, element: string, initial: i64, maximum: i64, init: i64) -> i32`
 
 ### `WebAssembly_Table_element`
 
@@ -386,7 +386,7 @@ string WebAssembly_Table_element(i32 table)
 
 Odin: `webassembly.Table_element`.
 
-Host: `WebAssembly_Table_element :: proc(c: ^Call, table: i32) -> string`
+Host: `api_host_web_assembly_table_element :: proc(c: ^Call, table: i32) -> string`
 
 ### `WebAssembly_Table_length`
 
@@ -396,7 +396,7 @@ i64 WebAssembly_Table_length(i32 table)
 
 Odin: `webassembly.Table_length`.
 
-Host: `WebAssembly_Table_length :: proc(c: ^Call, table: i32) -> i64`
+Host: `api_host_web_assembly_table_length :: proc(c: ^Call, table: i32) -> i64`
 
 ### `WebAssembly_Table_get`
 
@@ -408,7 +408,7 @@ The cell at `index`, into `cell` (8 bytes): 0, or the opposite of a failure.
 
 Odin: `webassembly.Table_get`.
 
-Host: `WebAssembly_Table_get :: proc(c: ^Call, table: i32, index: i64, cell: []u8) -> i32`
+Host: `api_host_web_assembly_table_get :: proc(c: ^Call, table: i32, index: i64, cell: []u8) -> i32`
 
 ### `WebAssembly_Table_set`
 
@@ -418,7 +418,7 @@ i32 WebAssembly_Table_set(i32 table, i64 index, i64 cell)
 
 Odin: `webassembly.Table_set`.
 
-Host: `WebAssembly_Table_set :: proc(c: ^Call, table: i32, index: i64, cell: i64) -> i32`
+Host: `api_host_web_assembly_table_set :: proc(c: ^Call, table: i32, index: i64, cell: i64) -> i32`
 
 ### `WebAssembly_Table_grow`
 
@@ -430,7 +430,7 @@ table.grow: the previous length.
 
 Odin: `webassembly.Table_grow`.
 
-Host: `WebAssembly_Table_grow :: proc(c: ^Call, table: i32, delta: i64, init: i64) -> i64`
+Host: `api_host_web_assembly_table_grow :: proc(c: ^Call, table: i32, delta: i64, init: i64) -> i64`
 
 ### `WebAssembly_Global_create`
 
@@ -442,7 +442,7 @@ new WebAssembly.Global: a number. `type` a value type's letter.
 
 Odin: `webassembly.Global_create`.
 
-Host: `WebAssembly_Global_create :: proc(c: ^Call, type: string, mutable: bool, cell: i64) -> i32`
+Host: `api_host_web_assembly_global_create :: proc(c: ^Call, type: string, mutable: bool, cell: i64) -> i32`
 
 ### `WebAssembly_Global_type`
 
@@ -454,7 +454,7 @@ The value type's letter, then "m" when it can change; "" for no such global.
 
 Odin: `webassembly.Global_type`.
 
-Host: `WebAssembly_Global_type :: proc(c: ^Call, global: i32) -> string`
+Host: `api_host_web_assembly_global_type :: proc(c: ^Call, global: i32) -> string`
 
 ### `WebAssembly_Global_get`
 
@@ -464,7 +464,7 @@ i64 WebAssembly_Global_get(i32 global)
 
 Odin: `webassembly.Global_get`.
 
-Host: `WebAssembly_Global_get :: proc(c: ^Call, global: i32) -> i64`
+Host: `api_host_web_assembly_global_get :: proc(c: ^Call, global: i32) -> i64`
 
 ### `WebAssembly_Global_set`
 
@@ -474,7 +474,7 @@ i32 WebAssembly_Global_set(i32 global, i64 cell)
 
 Odin: `webassembly.Global_set`.
 
-Host: `WebAssembly_Global_set :: proc(c: ^Call, global: i32, cell: i64) -> i32`
+Host: `api_host_web_assembly_global_set :: proc(c: ^Call, global: i32, cell: i64) -> i32`
 
 ### `WebAssembly_Func_import`
 
@@ -486,7 +486,7 @@ A function of signature `sig` that runs import `slot` of the realm (wj_wasm_impo
 
 Odin: `webassembly.Func_import`.
 
-Host: `WebAssembly_Func_import :: proc(c: ^Call, slot: i32, sig: string) -> i32`
+Host: `api_host_web_assembly_func_import :: proc(c: ^Call, slot: i32, sig: string) -> i32`
 
 ### `WebAssembly_Func_sig`
 
@@ -498,7 +498,7 @@ The signature of a function, "params:results" (see src/wasm/user_store.odin); ""
 
 Odin: `webassembly.Func_sig`.
 
-Host: `WebAssembly_Func_sig :: proc(c: ^Call, func: i32) -> string`
+Host: `api_host_web_assembly_func_sig :: proc(c: ^Call, func: i32) -> string`
 
 ### `WebAssembly_Func_call`
 
@@ -510,7 +510,7 @@ Calls a function: `args` its cells (8 bytes each). 0, or the opposite of a failu
 
 Odin: `webassembly.Func_call`.
 
-Host: `WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32`
+Host: `api_host_web_assembly_func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32`
 
 ### `WebAssembly_Func_results`
 
@@ -522,7 +522,7 @@ The results of the call that just ended, as cells (apart: the call may have move
 
 Odin: `webassembly.Func_results`.
 
-Host: `WebAssembly_Func_results :: proc(c: ^Call) -> []u8`
+Host: `api_host_web_assembly_func_results :: proc(c: ^Call) -> []u8`
 
 ### `WebAssembly_import_args`
 
@@ -534,7 +534,7 @@ The arguments of the import running, as cells.
 
 Odin: `webassembly.import_args`.
 
-Host: `WebAssembly_import_args :: proc(c: ^Call) -> []u8`
+Host: `api_host_web_assembly_import_args :: proc(c: ^Call) -> []u8`
 
 ### `WebAssembly_import_results`
 
@@ -546,7 +546,7 @@ The results of the import running, as cells.
 
 Odin: `webassembly.import_results`.
 
-Host: `WebAssembly_import_results :: proc(c: ^Call, results: []u8)`
+Host: `api_host_web_assembly_import_results :: proc(c: ^Call, results: []u8)`
 
 ### `WebAssembly_import_failed`
 
@@ -558,7 +558,7 @@ Why the import running failed.
 
 Odin: `webassembly.import_failed`.
 
-Host: `WebAssembly_import_failed :: proc(c: ^Call, message: string)`
+Host: `api_host_web_assembly_import_failed :: proc(c: ^Call, message: string)`
 
 ### `WebAssembly_Tag_create`
 
@@ -570,7 +570,7 @@ new WebAssembly.Tag: a number. `parameters` a value type's letter for each.
 
 Odin: `webassembly.Tag_create`.
 
-Host: `WebAssembly_Tag_create :: proc(c: ^Call, parameters: string) -> i32`
+Host: `api_host_web_assembly_tag_create :: proc(c: ^Call, parameters: string) -> i32`
 
 ### `WebAssembly_Tag_sig`
 
@@ -582,7 +582,7 @@ The parameters of a tag, one letter each.
 
 Odin: `webassembly.Tag_sig`.
 
-Host: `WebAssembly_Tag_sig :: proc(c: ^Call, tag: i32) -> string`
+Host: `api_host_web_assembly_tag_sig :: proc(c: ^Call, tag: i32) -> string`
 
 ### `WebAssembly_exception_tag`
 
@@ -594,7 +594,7 @@ The tag of the exception a call just failed with (failure 5); its values come fr
 
 Odin: `webassembly.exception_tag`.
 
-Host: `WebAssembly_exception_tag :: proc(c: ^Call) -> i32`
+Host: `api_host_web_assembly_exception_tag :: proc(c: ^Call) -> i32`
 
 ### `WebAssembly_import_throw`
 
@@ -606,7 +606,7 @@ The import running ends by throwing a WebAssembly exception of `tag` with `value
 
 Odin: `webassembly.import_throw`.
 
-Host: `WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8)`
+Host: `api_host_web_assembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8)`
 
 ### `WebAssembly_extern_released`
 
@@ -618,7 +618,7 @@ The number of an externref no reference is left to, one at each call; 0 when the
 
 Odin: `webassembly.extern_released`.
 
-Host: `WebAssembly_extern_released :: proc(c: ^Call) -> i32`
+Host: `api_host_web_assembly_extern_released :: proc(c: ^Call) -> i32`
 
 ### `WebAssembly_Instance_create`
 
@@ -631,7 +631,7 @@ runs here.
 
 Odin: `webassembly.Instance_create`.
 
-Host: `WebAssembly_Instance_create :: proc(c: ^Call, module: Api_WebAssemblyModule, externs: []u8) -> i32`
+Host: `api_host_web_assembly_instance_create :: proc(c: ^Call, module: Api_WebAssemblyModule, externs: []u8) -> i32`
 
 ### `WebAssembly_Instance_exports`
 
@@ -643,5 +643,5 @@ The exports of an instance, as JSON: [{name, kind, id, index}].
 
 Odin: `webassembly.Instance_exports`.
 
-Host: `WebAssembly_Instance_exports :: proc(c: ^Call, instance: i32, module: Api_WebAssemblyModule) -> string`
+Host: `api_host_web_assembly_instance_exports :: proc(c: ^Call, instance: i32, module: Api_WebAssemblyModule) -> string`
 

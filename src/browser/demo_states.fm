@@ -12,7 +12,6 @@
 //   vault.pin_set        the Vault unlocked, the dialog that sets a PIN open
 //   licence.registered   a made-up licence registered, the settings open on their Licence page in a new tab
 
-#import "base:runtime"
 #import "std:strings"
 licence :: #import "trame:licence"
 ui_devtools :: #import "trame:devtools"
@@ -46,7 +45,7 @@ demo_states_register :: proc(app: ^App) {
 @(private = "file")
 demo_vault_unlocked :: proc(user: rawptr) {
 	app := (^App)(user)
-	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS[:], unlocked = true)
+	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS, unlocked = true)
 }
 
 @(private = "file")
@@ -58,14 +57,14 @@ demo_vault_pin :: proc(user: rawptr) { demo_vault_unlock_dialog((^App)(user), pi
 // (what the toolbar's icon opens on a locked Vault: vault_icon_opens_dialog)
 @(private = "file")
 demo_vault_unlock_dialog :: proc(app: ^App, pin: bool) {
-	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS[:], unlocked = false, pin = pin)
+	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS, unlocked = false, pin = pin)
 	vault_dialog_open(app)
 }
 
 @(private = "file")
 demo_vault_pin_set :: proc(user: rawptr) {
 	app := (^App)(user)
-	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS[:], unlocked = true)
+	vault.vault_demo(&app.vault.v, DEMO_EMAIL, DEMO_VAULT_ITEMS, unlocked = true)
 	vault_pin_open(app)
 }
 
@@ -76,7 +75,7 @@ demo_vault_pin_set :: proc(user: rawptr) {
 demo_licence_registered :: proc(user: rawptr) {
 	app := (^App)(user)
 	l   := &app.licence
-	if l.store == nil || l.busy { return }
+	if l.store == nil || l.busy do return
 	a := os.heap_allocator() // memcheck: what prefs_page.Licence frees its status with (licence_end, a task's answer)
 	licence.status_destroy(&l.status, a)
 	l.status = {stored = true, registered = true, covered = true, licence = {

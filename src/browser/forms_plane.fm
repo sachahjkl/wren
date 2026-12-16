@@ -25,9 +25,9 @@ Ctl_Plane :: struct {
 @(private)
 ctl_plane_for :: proc(e: ^Effects, it: ^lay.Display_Item) {
 	ctl_plane = {}
-	if it.kind != .Control { return }
+	if it.kind != .Control do return
 	pl := e.l.spaces.data[it.space].plane
-	if pl == lay.NONE { return }
+	if pl == lay.NONE do return
 	m := plane_matrix(e, pl)
 
 	for d := lay.space_plane(e.l, pl).dest; d != lay.NONE; d = lay.space_plane(e.l, d).dest { m = style.m4_mul(plane_matrix(e, d), m) }
@@ -38,14 +38,14 @@ ctl_plane_for :: proc(e: ^Effects, it: ^lay.Display_Item) {
 // For the control being painted into `dc` under transform `xf`: the maps between its content coordinates and the screen.
 @(private)
 painted_projection :: proc(dc: ^draw.Context, xf: draw.Affine) -> (fwd, inv: [9]f32, ok: bool) {
-	if !ctl_plane.ok { return }
+	if !ctl_plane.ok do return
 	o, s, open := draw.open_plane_frame(dc)
-	if !open || s <= 0 { return }
+	if !open || s <= 0 do return
 	// content coordinates u -> layer texels t = xf(u) -> plane frame w = o + t / s -> screen H(w)
 	to_texels       := lay.h3_from_matrix(lay.Matrix {xf.a, xf.b, xf.c, xf.d, xf.e, xf.f})
 	texels_to_frame := [9]f32 {1 / s, 0, o.x, 0, 1 / s, o.y, 0, 0, 1}
 	fwd        = lay.h3_mul(ctl_plane.h, lay.h3_mul(texels_to_frame, to_texels))
 	hinv, iok := lay.h3_inverse(fwd)
-	if !iok { return }
+	if !iok do return
 	return fwd, hinv, true
 }

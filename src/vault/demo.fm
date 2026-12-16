@@ -12,7 +12,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // One made-up item. Its strings are constants of the caller: they outlive the Vault.
 Demo_Item :: struct {
@@ -62,7 +61,7 @@ demo_search :: proc(v: ^Vault, set: ^Row_Set) {
 	words   := (strings.fields(base.ascii_lower(set.key, context.temp_allocator), context.temp_allocator) or_else nil)
 
 	items: for it, i in v.demo_items {
-		if set.kinds != {} && it.kind not_in set.kinds { continue }
+		if set.kinds != {} && it.kind not_in set.kinds do continue
 
 		for w in words {
 			if !demo_holds(it.name, w) && !demo_holds(it.username, w) && !demo_holds(it.uri, w) { continue items }

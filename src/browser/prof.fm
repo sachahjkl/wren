@@ -22,7 +22,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 thread :: #import "std:threads"
 #import "trame:render"
 #import "trame:ui"
@@ -78,14 +77,14 @@ qpc_freq_cached: f64
 
 qpc_ms_since :: proc "contextless" (t0: i64) -> f64 {
 	if qpc_freq_cached == 0 { qpc_freq_cached = qpc_frequency() }
-	if qpc_freq_cached == 0 { return 0 }
+	if qpc_freq_cached == 0 do return 0
 	return f64(qpc() - t0) * 1000 / qpc_freq_cached
 }
 
 prof_begin :: proc "contextless" (p: Phase) {
 	trace.begin(&phase_sites[p])
 	phase_span_start[p] = base.span_now()
-	if !the_app.phase_clock.on { return }
+	if !the_app.phase_clock.on do return
 	the_app.phase_clock.started[p] = qpc()
 	the_app.phase_clock.cur        = p
 }
@@ -93,7 +92,7 @@ prof_begin :: proc "contextless" (p: Phase) {
 prof_end :: proc "contextless" (p: Phase) {
 	trace.end(&phase_sites[p])
 	base.span_add(.Phase, phase_span_start[p], PHASE_NAMES[p])
-	if !the_app.phase_clock.on { return }
+	if !the_app.phase_clock.on do return
 	the_app.phase_clock.acc[p] += f64(qpc() - the_app.phase_clock.started[p]) * 1000 / the_app.phase_clock.freq
 	// the phase that was running underneath (if any) resumes
 	switch p {
@@ -108,7 +107,7 @@ prof_frame_begin :: proc() {
 	prof_mark(.First_Frame)
 	trace.end_all() // (what an early return of the last frame left open)
 	the_app.phase_clock.on = hud_wants_clock() || prof_on()
-	if !the_app.phase_clock.on { return }
+	if !the_app.phase_clock.on do return
 	if the_app.phase_clock.freq == 0 { the_app.phase_clock.freq = qpc_frequency() }
 	the_app.phase_clock.acc = {}
 	prof_begin(.Frame)
@@ -458,20 +457,20 @@ Startup_Mark :: enum u8 {
 
 } else {
 
-	prof_init :: proc(app: ^App) {}
+	prof_init :: proc(_: ^App) {}
 
-	prof_displayed :: proc(d: render.Displayed_Frame, latency_ms: f32) {}
+	prof_displayed :: proc(_: render.Displayed_Frame, _: f32) {}
 
-	prof_window_frame :: proc(start, present_start: i64) {}
+	prof_window_frame :: proc(_, _: i64) {}
 
-	prof_mark :: proc(m: Startup_Mark) {}
+	prof_mark :: proc(_: Startup_Mark) {}
 
 	prof_layout :: proc(l: ^lay.Layout) { hud_layout(l) }
 
-	prof_record :: proc(app: ^App, items, elements: int) {}
+	prof_record :: proc(_: ^App, _, _: int) {}
 
 	prof_on :: proc() -> bool { return false }
 
-	prof_report :: proc(app: ^App) {}
+	prof_report :: proc(_: ^App) {}
 
 }

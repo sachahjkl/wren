@@ -156,7 +156,7 @@ box_bars_take_room :: proc(t: ^testing.T) {
 	found := 0
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.kind != .Scrollbar || it.box != bi { continue }
+		if it.kind != .Scrollbar || it.box != bi do continue
 		found += 1
 		want  := .Vertical in it.flags ?Rect {{pad.max.x, pad.min.y}, {pad.max.x + w, pad.max.y}}: Rect {{pad.min.x, pad.max.y}, {pad.max.x, pad.max.y + w}}
 		testing.expect_value(t, it.rect, want)

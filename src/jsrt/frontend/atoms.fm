@@ -66,7 +66,7 @@ atom_table_init :: proc(t: ^Atom_Table, allocator: Allocator) {
 	for name, i in PREDEFINED_ATOMS {
 		if collections.has(&t.index, name) {
 			// The second "<brand>" is Private_brand: it and everything after it are symbols, not strings.
-			if name == "<brand>" { break }
+			if name == "<brand>" do break
 			continue
 		}
 		collections.set(&t.index, name, Atom(i + 1))
@@ -78,20 +78,20 @@ atom_table_init :: proc(t: ^Atom_Table, allocator: Allocator) {
 @(private = "file")
 is_num_string :: proc(b: []u8) -> (u32, bool) {
 	n := len(b)
-	if n == 0 || n > 10 { return 0, false }
+	if n == 0 || n > 10 do return 0, false
 	c := b[0]
-	if c < '0' || c > '9' { return 0, false }
+	if c < '0' || c > '9' do return 0, false
 	if c == '0' {
-		if n != 1 { return 0, false }
+		if n != 1 do return 0, false
 		return 0, true
 	}
 	v := u64(c - '0')
 
 	for i in 1..<n {
 		c = b[i]
-		if c < '0' || c > '9' { return 0, false }
+		if c < '0' || c > '9' do return 0, false
 		v = v * 10 + u64(c - '0')
-		if v >= (u64(1) << 32) { return 0, false }
+		if v >= (u64(1) << 32) do return 0, false
 	}
 
 	return u32(v), true
@@ -149,7 +149,7 @@ atom_to_string :: proc(t: ^Atom_Table, a: Atom) -> String_Value {
 			i     -= 1
 			buf[i] = u8('0' + n % 10)
 			n     /= 10
-			if n == 0 { break }
+			if n == 0 do break
 		}
 
 		out := (memory.make_slice(u8, int(len(buf) - i), t.allocator) or_else nil)
@@ -157,7 +157,7 @@ atom_to_string :: proc(t: ^Atom_Table, a: Atom) -> String_Value {
 		return String_Value {latin1 = out}
 	}
 	if a < JS_ATOM_END {
-		if a == JS_ATOM_NULL { return String_Value {} }
+		if a == JS_ATOM_NULL do return String_Value {}
 		return String_Value {latin1 = transmute([]u8) PREDEFINED_ATOMS[int(a) - 1]}
 	}
 	return t.runtime.data[int(a) - int(JS_ATOM_END)]
@@ -185,7 +185,7 @@ atom_concat_num :: proc(t: ^Atom_Table, a: Atom, n: int) -> Atom {
 		i     -= 1
 		buf[i] = u8('0' + v % 10)
 		v     /= 10
-		if v == 0 { break }
+		if v == 0 do break
 	}
 
 	return atom_concat(t, a, string(buf[i:]))
@@ -194,7 +194,7 @@ atom_concat_num :: proc(t: ^Atom_Table, a: Atom, n: int) -> Atom {
 // The predefined atom table, in the exact order of quickjs-atom.h for BC_VERSION 28. The index of a name in this
 // slice plus one is its atom value (PREDEFINED_ATOMS[0] == "null" has atom value 1). Keeping it as data (not a
 // generated enum) lets the atom table and the keyword recognizer share one source of truth.
-PREDEFINED_ATOMS := [241]string {
+PREDEFINED_ATOMS := [
 	"null", "false", "true", "if", "else", "return", "var", "this", "delete", "void", "typeof", "new", "in",
 	"instanceof", "do", "while", "for", "break", "continue", "switch", "case", "default", "throw", "try",
 	"catch", "finally", "function", "debugger", "with",
@@ -228,14 +228,12 @@ PREDEFINED_ATOMS := [241]string {
 	"Symbol.toPrimitive", "Symbol.iterator", "Symbol.match", "Symbol.matchAll", "Symbol.replace", "Symbol.search",
 	"Symbol.split", "Symbol.toStringTag", "Symbol.isConcatSpreadable", "Symbol.hasInstance", "Symbol.species",
 	"Symbol.unscopables", "Symbol.asyncIterator", "Symbol.dispose", "Symbol.asyncDispose",
-}
+]
 
 // predef_atom returns the predefined atom value for a name known to be in PREDEFINED_ATOMS (first match).
 predef_atom :: proc(name: string) -> Atom {
 	for n, i in PREDEFINED_ATOMS {
-		if n == name {
-			return Atom(i + 1)
-		}
+		if n == name do return Atom(i + 1)
 	}
 
 	return JS_ATOM_NULL

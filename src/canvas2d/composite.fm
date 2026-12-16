@@ -22,7 +22,7 @@ OP_NAMES := [Composite_Op]string {
 }
 
 op_from_name :: proc(s: string) -> (Composite_Op, bool) {
-	for n, op in OP_NAMES { if n == s { return op, true } }
+	for n, op in OP_NAMES { if n == s do return op, true }
 
 	return .Source_Over, false
 }
@@ -84,19 +84,19 @@ blend_channel :: proc(op: Composite_Op, cb, cs: f32) -> f32 {
 	case .Darken: return min(cb, cs)
 	case .Lighten: return max(cb, cs)
 	case .Color_Dodge:
-		if cb == 0 { return 0 }
-		if cs >= 1 { return 1 }
+		if cb == 0 do return 0
+		if cs >= 1 do return 1
 		return min(1, cb / (1 - cs))
 	case .Color_Burn:
-		if cb >= 1 { return 1 }
-		if cs <= 0 { return 0 }
+		if cb >= 1 do return 1
+		if cs <= 0 do return 0
 		return 1 - min(1, (1 - cb) / cs)
 	case .Hard_Light:
-		if cs <= 0.5 { return cb * 2 * cs }
+		if cs <= 0.5 do return cb * 2 * cs
 		t := 2 * cs - 1
 		return cb + t - cb * t
 	case .Soft_Light:
-		if cs <= 0.5 { return cb - (1 - 2 * cs) * cb * (1 - cb) }
+		if cs <= 0.5 do return cb - (1 - 2 * cs) * cb * (1 - cb)
 		dd: f32 = cb <= 0.25 ? ((16 * cb - 12) * cb + 4) * cb: math.sqrt(cb)
 		return cb + (2 * cs - 1) * (dd - cb)
 	case .Difference: return abs(cb - cs)
@@ -136,7 +136,7 @@ set_sat :: proc "contextless" (c: [3]f32, s: f32) -> [3]f32 {
 		if r[i] < r[mn] { mn = i }
 	}
 
-	if mx == mn { return {} }
+	if mx == mn do return {}
 	mid := 3 - mx - mn
 	out: [3]f32
 	if r[mx] > r[mn] {

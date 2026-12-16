@@ -4,7 +4,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Flexbox (CSS Flexible Box Layout 1, §9 algorithm): order, flex base size and hypothetical main size with the automatic
 // minimum size, line collection, flexible length resolution with iterative freezing, cross sizes with stretch and
@@ -33,7 +32,7 @@ Flex_Line :: struct { first, count: int, cross, pos, above: f32 }
 
 @(private)
 gap_px :: proc(c: ^Ctx, l: style.Length, base: f32) -> f32 {
-	if l.kind == .Normal || l.kind == .Auto { return 0 }
+	if l.kind == .Normal || l.kind == .Auto do return 0
 	return max(px_of(c, l, max(base, 0)), 0)
 }
 
@@ -52,12 +51,12 @@ self_align :: proc(container, item: ^style.Computed) -> style.Content_Align {
 @(private)
 depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 	k := &c.l.boxes.data[ki]
-	if k.kind == .Flex || k.kind == .Grid || k.kind == .Table { return true }
-	if k.abs_first != NONE { return true }
+	if k.kind == .Flex || k.kind == .Grid || k.kind == .Table do return true
+	if k.abs_first != NONE do return true
 	// a <button> centers its content in its height (layout_block)
-	if .Control in k.flags && k.kind == .Block { return true }
+	if .Control in k.flags && k.kind == .Block do return true
 	// columns are balanced in the height; a frame root lays its content out in its own writing mode (frames.odin)
-	if k.fx & { .Multicol, .Frame_Root } != {} { return true }
+	if k.fx & { .Multicol, .Frame_Root } != {} do return true
 	stack := collections.array_make(i32, 8, context.temp_allocator)
 	collections.append(&stack, ki)
 
@@ -68,7 +67,7 @@ depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 			cb := &c.l.boxes.data[ch]
 			cs := cb.cs
 			if style.has_percent(cs.height) || style.has_percent(cs.min_height) || style.has_percent(cs.max_height) { return true }
-			if .Frame_Root in cb.fx { return true }
+			if .Frame_Root in cb.fx do return true
 			if cb.kind == .Inline { collections.append(&stack, ch) }
 		}
 	}
@@ -80,7 +79,7 @@ depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 @(private)
 set_height :: proc(c: ^Ctx, ki: i32, w, cb_h, h: f32) {
 	k := &c.l.boxes.data[ki]
-	if math.absolute(k.size.y - h) < 0.01 { return }
+	if math.absolute(k.size.y - h) < 0.01 do return
 	if depends_on_height(c, ki) {
 		layout_contents(c, ki, w, cb_h, h, nil)
 		return
@@ -98,7 +97,7 @@ impose_height :: proc(c: ^Ctx, ki: i32, w, cb_h, h: f32) {
 	bc      := &c.l.cache.data[ki]
 	k.size.y = h
 	valid   := (.Cache_Ok in k.state) && k.inc == {} && (.Cache_Flow not_in k.state)
-	if valid && bc.cache_in == key { return }
+	if valid && bc.cache_in == key do return
 	if valid && .Frame_Root not_in k.fx {
 		k.state += {.Alt_Ok, .Alt_Same}
 		collections.set(&c.l.alt_cache, ki, Alt_Cache {alt_in = bc.cache_in, alt_h = bc.cache_h})
@@ -114,7 +113,7 @@ impose_height :: proc(c: ^Ctx, ki: i32, w, cb_h, h: f32) {
 
 @(private)
 to_border_main :: proc(c: ^Ctx, k: ^Box, l: style.Length, base: f32, row: bool) -> (f32, bool) {
-	if row { return to_border_w(c, k, l, base) }
+	if row do return to_border_w(c, k, l, base)
 	return to_border_h(c, k, l, base)
 }
 
@@ -317,13 +316,13 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	}
 
 	// flexible lengths (§9.7)
-	content_main: f32 = 0
+	content_main: f32
 	main_clamped: f32 = -1 // a column of indefinite height: its used height, from its items clamped by min/max-height
 
 	for &ln in collections.to_slice(&lines) {
-		li   := items[ln.first:ln.first + ln.count]
-		gaps := f32(max(ln.count - 1, 0)) * gap_main
-		sum_outer: f32 = gaps
+		li        := items[ln.first:ln.first + ln.count]
+		gaps      := f32(max(ln.count - 1, 0)) * gap_main
+		sum_outer := gaps
 
 		for &it in li { sum_outer += it.hyp + it.m[0] + it.m[1] }
 
@@ -352,7 +351,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 
 			for &it in li { if !it.frozen { all = false } }
 
-			if all { break }
+			if all do break
 			free := avail - gaps
 			factors: f32
 			scaled: f32
@@ -366,7 +365,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 			total: f32
 
 			for &it in li {
-				if it.frozen { continue }
+				if it.frozen do continue
 				target := it.base
 				if grow {
 					if factors > 0 { target = it.base + free * it.grow / factors }
@@ -380,7 +379,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 			}
 
 			for &it in li {
-				if it.frozen { continue }
+				if it.frozen do continue
 				if math.absolute(total) < 0.001 || (total > 0 && it.violation > 0) || (total < 0 && it.violation < 0) { it.frozen = true }
 			}
 		}
@@ -502,7 +501,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 		li := items[ln.first:ln.first + ln.count]
 
 		for &it in li {
-			if !it.stretch { continue }
+			if !it.stretch do continue
 			k      := &c.l.boxes.data[it.box]
 			target := ln.cross - it.m[2] - it.m[3]
 			if row {
@@ -574,7 +573,6 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 			free_c := ln.cross - outer
 			pos: f32
 			if it.auto_m[2] || it.auto_m[3] {
-				if it.auto_m[2] && it.auto_m[3] { pos = max(free_c, 0) * 0.5 } else if it.auto_m[2] { pos = max(free_c, 0) }
 				if it.auto_m[2] { it.m[2] = it.auto_m[3] ?max(free_c, 0) * 0.5: max(free_c, 0) }
 				if it.auto_m[3] { it.m[3] = it.auto_m[2] ?max(free_c, 0) * 0.5: max(free_c, 0) }
 				pos = it.m[2]

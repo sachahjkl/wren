@@ -84,7 +84,7 @@ vault_form_sent :: proc(user: rawptr, p: ^page.Page, form: base.Handle) {
 	}
 	if !ok {
 		// (a script emptied the field before the submission: the generated value it held still says what was sent)
-		if s.gen_filled_forms != f.id || s.gen_filled == "" { return }
+		if s.gen_filled_forms != f.id || s.gen_filled == "" do return
 		password = s.gen_filled
 	}
 	// (the Vault compares with the logins it keeps for the site, or waits for them)
@@ -120,7 +120,7 @@ vault_offer_build :: proc(app: ^App) {
 		return
 	}
 	r := s.button_rect
-	if r.max.x <= r.min.x { return } // (no button laid out: no place for it)
+	if r.max.x <= r.min.x do return // (no button laid out: no place for it)
 	em    := ui.font_size()
 	w     := em * VAULT_OFFER_W_EM
 	title := o.state == .Update ?i18n.tr("Update the password of this login?"): i18n.tr("Save this login in the Vault?")
@@ -192,9 +192,9 @@ vault_generate_for_field :: proc(app: ^App, x: Vault_Target) {
 vault_generated_frame :: proc(app: ^App) {
 	s := &app.vault
 	value, id, ok := vault.vault_generated_take(&s.v)
-	if !ok { return }
+	if !ok do return
 	defer vault.string_wipe(&value)
-	if id != s.gen_request { return } // (an older ask, or one given up)
+	if id != s.gen_request do return // (an older ask, or one given up)
 	s.gen_request = 0
 	request_frames(app, 2)
 	if !s.gen_for_fill {
@@ -226,7 +226,7 @@ vault_generated_frame :: proc(app: ^App) {
 
 vault_generator_open :: proc(app: ^App) {
 	s := &app.vault
-	if !vault_usable(app) || s.v.state != .Unlocked { return }
+	if !vault_usable(app) || s.v.state != .Unlocked do return
 	memory.free(s.gen_options.separator, context.allocator)
 	s.gen_options = s.v.settings.generator
 	s.gen_options.separator = (strings.clone(s.v.settings.generator.separator, context.allocator) or_else "")
@@ -267,7 +267,7 @@ same_options :: proc(a, b: vault.Generate_Options) -> bool {
 // ends it (vault_save_frame closes it).
 vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 	s := &app.vault
-	if s.v.state != .Unlocked { return } // (locked: vault_save_frame closes it)
+	if s.v.state != .Unlocked do return // (locked: vault_save_frame closes it)
 	em := ui.font_size()
 	close, again, copy_it := false, false, false
 	o := &s.gen_options
@@ -354,7 +354,7 @@ vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 // code field of the same site (vault.totp.autofill), when the login has one that the fill did not take.
 vault_fill_applied :: proc(app: ^App) {
 	s := &app.vault
-	if !s.fill_totp || s.fill_item == "" { return }
+	if !s.fill_totp || s.fill_item == "" do return
 	if s.v.settings.totp_copy { s.totp_copy_due = true }
 	if s.v.settings.totp_autofill && s.fill_site != "" {
 		totp_clear(s)
@@ -378,22 +378,22 @@ totp_clear :: proc(s: ^Vault_Shell) {
 vault_totp_frame :: proc(app: ^App) {
 	s := &app.vault
 	v := &s.v
-	if v.state != .Unlocked { return }
+	if v.state != .Unlocked do return
 	if s.totp_copy_due {
 		s.totp_copy_due = false
 		if s.fill_item != "" { vault.vault_copy(v, s.fill_item, .Totp) }
 	}
-	if s.totp_item == "" { return }
+	if s.totp_item == "" do return
 	if host.now_ns(&app.loop) > s.totp_until { totp_clear(s); return }
 	x, ok := vault_target(app)
-	if !ok || x.rule != .Fill || x.page.doc == nil { return }
+	if !ok || x.rule != .Fill || x.page.doc == nil do return
 	site, web := vault.site_of(x.url)
-	if !web || site.insecure || vault_site_key(x.url) != s.totp_site { return }
+	if !web || site.insecure || vault_site_key(x.url) != s.totp_site do return
 	version := x.page.doc.tree_version ~ (x.page.doc.attr_version << 32)
-	if x.f.id == s.totp_forms && version == s.totp_version { return }
+	if x.f.id == s.totp_forms && version == s.totp_version do return
 	s.totp_forms, s.totp_version = x.f.id, version
 	h := forms.one_time_code_field(x.f, vault_field_shown, x.page)
-	if h == base.NIL_HANDLE || forms.value(x.f, h) != "" { return }
+	if h == base.NIL_HANDLE || forms.value(x.f, h) != "" do return
 	ticket := vault.Fill_Ticket {tab = x.tab.id, page = x.page, nav = x.nav, url = x.url, forms_id = x.f.id, field = h}
 	if vault.vault_fill(v, s.totp_item, ticket, { .Totp }) { totp_clear(s) }
 }

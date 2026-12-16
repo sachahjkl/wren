@@ -13,12 +13,12 @@ Timing_Attribute :: enum i32 {
 	Dom_Content_Loaded_Event_End, Dom_Complete, Load_Event_Start, Load_Event_End,
 }
 
-Performance_timingOf :: proc(c: ^Call, which: i32) -> f64 {
+api_host_performance_timing_of :: proc(c: ^Call, which: i32) -> f64 {
 	p := c.page
 	if which < 0 || which > i32(max(Timing_Attribute)) || p.web == nil { return math.nan_f64() }
 	// the loop clock of the document's life cycle steps (Script_Timing) to the performance timeline; 0 = not yet
 	on_timeline :: proc(p: ^Page, loop_ms: f64) -> f64 {
-		if loop_ms <= 0 { return math.nan_f64() }
+		if loop_ms <= 0 do return math.nan_f64()
 		return loop_ms - f64(p.web.origin_ns) / 1e6
 	}
 	switch Timing_Attribute(which) {
@@ -34,7 +34,7 @@ Performance_timingOf :: proc(c: ^Call, which: i32) -> f64 {
 	case .Dom_Interactive, .Dom_Content_Loaded_Event_Start, .Dom_Content_Loaded_Event_End, .Dom_Complete,
 		.Load_Event_Start, .Load_Event_End:
 		s := p.scripts
-		if s == nil { return math.nan_f64() }
+		if s == nil do return math.nan_f64()
 		#partial switch Timing_Attribute(which) {
 		case .Dom_Interactive: return on_timeline(p, s.timing.parsed_ms)
 		case .Dom_Content_Loaded_Event_Start: return on_timeline(p, s.timing.dcl_ms)

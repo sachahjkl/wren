@@ -55,7 +55,7 @@ run :: proc(args: []string) -> int {
 	}
 	if asan { os.set_env("ASAN_OPTIONS", ASAN_OPTIONS) }
 	worker, built := build_worker(asan, tooling.flag_has(f, "-Speed"))
-	if !built { return 1 }
+	if !built do return 1
 	// (Linux: the soft limit of the stack is what a child's main thread gets; Windows: the worker carries /STACK)
 	tooling.raise_stack()
 
@@ -76,7 +76,7 @@ run :: proc(args: []string) -> int {
 		command := []string {worker, "-Target", name, "-Seed", tooling.flag(f, "-Seed", "1"), "-Seconds", fmt.temp("{}", seconds), "-HangSeconds", fmt.temp("{}", hang),
 			"-Iterations", tooling.flag(f, "-Iterations", "0")}
 		outcome := run_worker(command, time.Duration(seconds + hang) * time.Second + GRACE)
-		if outcome == .Pass { continue }
+		if outcome == .Pass do continue
 		collections.append(&failed, name)
 		report(name, outcome)
 	}
@@ -125,7 +125,7 @@ target_names :: proc(worker, target: string) -> []string {
 }
 
 run_worker :: proc(command: []string, limit: time.Duration) -> Outcome {
-	p, why := tooling.spawn({command = command})
+	p, why := tooling.spawn({.command})
 	if why != "" { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: the worker cannot start: {}\n", why)); return .Setup }
 	code, timed_out := tooling.wait(&p, limit)
 	tooling.release(&p)
@@ -176,7 +176,7 @@ minimize :: proc(worker, target, file: string, hang: int) -> int {
 	original, err := os.read_entire_file(file, context.allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: cannot read {}\n", file)); return EXIT_USAGE }
 	want := replay(worker, target, file, hang)
-	if want == .Setup { return EXIT_USAGE }
+	if want == .Setup do return EXIT_USAGE
 	if want == .Pass { _ = os.write_standard_output(fmt.to_string("fuzz {}: {} passes: nothing to shrink\n", target, file)); return 0 }
 
 	try_file := fmt.temp("{}/{}/minimize", FUZZ_DIR, target)
@@ -204,7 +204,7 @@ minimize :: proc(worker, target, file: string, hang: int) -> int {
 
 		// (a pass that removed something is tried again at the same size: a removal can make another possible)
 		if !removed {
-			if chunk == 1 { break }
+			if chunk == 1 do break
 			chunk = max(chunk / 2, 1)
 		}
 	}

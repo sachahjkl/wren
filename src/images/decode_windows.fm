@@ -13,7 +13,6 @@ tkbase :: #import "trame:base"
 win :: #import "std:sys/windows"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 CLSID_WICHeifDecoder := GUID {0xe9a4a80a, 0x44fe, 0x4de4, {0x89, 0x71, 0x71, 0x50, 0xb1, 0x0a, 0x51, 0x99}}
 
@@ -38,7 +37,7 @@ Codec_Context :: struct {
 codec_init :: proc(c: ^Codec_Context) -> bool {
 	hr        := win.CoInitializeEx(nil, .MULTITHREADED)
 	c.com_init = succeeded(hr)
-	if !succeeded(hr) && hr != RPC_E_CHANGED_MODE { return false }
+	if !succeeded(hr) && hr != RPC_E_CHANGED_MODE do return false
 	f: rawptr
 	hr = win.CoCreateInstance(&CLSID_WICImagingFactory, nil, win.CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, &f)
 	if !succeeded(hr) || f == nil {
@@ -76,14 +75,14 @@ run_blob :: proc(c: ^Codec_Context, b: ^Blob, opts: Decode_Options, header_only:
 // Synchronous helpers for tools and tests: a codec context made and destroyed around the call, on the calling thread.
 probe_now :: proc(data: []byte, opts: Decode_Options) -> (Info, Error) {
 	c: Codec_Context
-	if !codec_init(&c) { return {}, .Platform }
+	if !codec_init(&c) do return {}, .Platform
 	defer codec_destroy(&c)
 	return probe_with(&c, data, opts)
 }
 
 decode_now :: proc(data: []byte, opts: Decode_Options) -> (^Image, Info, Error) {
 	c: Codec_Context
-	if !codec_init(&c) { return nil, {}, .Platform }
+	if !codec_init(&c) do return nil, {}, .Platform
 	defer codec_destroy(&c)
 	return decode_with(&c, data, opts)
 }
@@ -103,7 +102,7 @@ wic_release :: proc(w: ^Wic) {
 @(private)
 run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool) -> (img: ^Image, info: Info, err: Error) {
 	l := opts.limits
-	if len(data) == 0 { return nil, {}, .Empty }
+	if len(data) == 0 do return nil, {}, .Empty
 	if len(data) > l.max_encoded_bytes || len(data) > int(max(u32)) { return nil, {}, .Too_Many_Bytes }
 	info.format = sniff(data, opts.mime, opts.nosniff)
 	#partial switch info.format {
@@ -121,17 +120,17 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 		if e := check_size(hw, hh, l); e != .None { return nil, info, e }
 	}
 	if !opts.allow_truncated && !looks_complete(data, info.format) { return nil, info, .Corrupt }
-	if c == nil || !c.ok { return nil, info, .Platform }
+	if c == nil || !c.ok do return nil, info, .Platform
 	f := c.factory
 
 	w: Wic
 	defer wic_release(&w)
-	if !succeeded(f.CreateStream(f, &w.stream)) { return nil, info, .Platform }
+	if !succeeded(f.CreateStream(f, &w.stream)) do return nil, info, .Platform
 	if !succeeded(w.stream.InitializeFromMemory(w.stream, raw_data(data), u32(len(data)))) { return nil, info, .Platform }
 	hr := f.CreateDecoderFromStream(f, w.stream, nil, WICDecodeMetadataCacheOnDemand, &w.decoder)
 	if !succeeded(hr) {
 		missing := hr == WINCODEC_ERR_COMPONENTNOTFOUND || hr == WINCODEC_ERR_UNKNOWNIMAGEFORMAT || hr == WINCODEC_ERR_COMPONENTINITIALIZEFAILURE
-		if info.format == .Heif && missing { return nil, info, .Codec_Missing }
+		if info.format == .Heif && missing do return nil, info, .Codec_Missing
 		switch hr {
 		case E_OUTOFMEMORY: return nil, info, .Too_Much_Memory
 		case HRESULT_ARITHMETIC_OVERFLOW: return nil, info, .Too_Many_Pixels // sizes the decoder itself cannot represent
@@ -153,14 +152,14 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	if !succeeded(w.decoder.GetFrame(w.decoder, index, &frame)) || frame == nil { return nil, info, .Corrupt }
 	defer com_release(frame)
 	fw, fh: u32
-	if !succeeded(frame.GetSize(frame, &fw, &fh)) { return nil, info, .Corrupt }
+	if !succeeded(frame.GetSize(frame, &fw, &fh)) do return nil, info, .Corrupt
 	if e := check_size(int(fw), int(fh), l); e != .None { return nil, info, e }
 	#partial switch info.format {
 	case .Jpeg: info.orientation = read_orientation(frame, tkbase.utf8_to_wstring("/app1/ifd/{ushort=274}"))
 	case .Tiff: info.orientation = read_orientation(frame, tkbase.utf8_to_wstring("/ifd/{ushort=274}"))
 	}
 	info.width, info.height = oriented(int(fw), int(fh), info.orientation)
-	if header_only { return nil, info, .None }
+	if header_only do return nil, info, .None
 
 	// the reduced size is computed upright, then turned back to the stored orientation for the scaler
 	ow, oh, reduced := reduced_size(info.width, info.height, opts.target_w, opts.target_h, opts.downscale_below)
@@ -178,7 +177,7 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 		sw, sh = int(fw), int(fh)
 	}
 	pixels, perr := copy_rgba(f, src, sw, sh)
-	if perr != .None { return nil, info, perr }
+	if perr != .None do return nil, info, perr
 	if l.color_manage { info.color = manage_color(f, frame, pixels) }
 	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
@@ -191,7 +190,7 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	}
 	img.width, img.height, img.stride = sw, sh, sw * 4
 	img.frames    = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
-	img.frames[0] = Frame {pixels = pixels}
+	img.frames[0] = Frame {.pixels}
 	img.bytes     = len(pixels)
 	return img, info, .None
 }
@@ -201,19 +200,19 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 @(private)
 copy_rgba :: proc(f: ^IWICImagingFactory, src: rawptr, w, h: int) -> ([]u8, Error) {
 	conv: ^IWICFormatConverter
-	if !succeeded(f.CreateFormatConverter(f, &conv)) { return nil, .Platform }
+	if !succeeded(f.CreateFormatConverter(f, &conv)) do return nil, .Platform
 	defer com_release(conv)
 	swap := false
 	if !succeeded(conv.Initialize(conv, src, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nil, 0, WICBitmapPaletteTypeCustom)) {
 		com_release(conv)
 		conv = nil
-		if !succeeded(f.CreateFormatConverter(f, &conv)) { return nil, .Platform }
+		if !succeeded(f.CreateFormatConverter(f, &conv)) do return nil, .Platform
 		if !succeeded(conv.Initialize(conv, src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nil, 0, WICBitmapPaletteTypeCustom)) { return nil, .Corrupt }
 		swap = true
 	}
 	size         := w * h * 4
-	pixels, aerr := memory.make_slice(u8, int(size), context.allocator)
-	if aerr != .None { return nil, .Too_Much_Memory }
+	pixels, aerr := memory.make_slice(u8, size, context.allocator)
+	if aerr != .None do return nil, .Too_Much_Memory
 	hr := conv.CopyPixels(conv, nil, u32(w * 4), u32(size), raw_data(pixels))
 	if !succeeded(hr) {
 		memory.free(pixels, context.allocator)
@@ -237,7 +236,7 @@ best_icon :: proc(w: ^Wic, count, tw, th: int) -> u32 {
 		fw, fh: u32
 		ok := succeeded(fr.GetSize(fr, &fw, &fh))
 		com_release(fr)
-		if !ok { continue }
+		if !ok do continue
 		a := int(fw) * int(fh)
 		if a > best_area { best, best_area = u32(i), a }
 		if tw > 0 && th > 0 && int(fw) >= tw && int(fh) >= th && a < fit_area { fit, fit_area = u32(i), a }
@@ -249,7 +248,7 @@ best_icon :: proc(w: ^Wic, count, tw, th: int) -> u32 {
 @(private)
 read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: win.LPCWSTR) -> u8 {
 	r: ^IWICMetadataQueryReader
-	if !succeeded(frame.GetMetadataQueryReader(frame, &r)) || r == nil { return 1 }
+	if !succeeded(frame.GetMetadataQueryReader(frame, &r)) || r == nil do return 1
 	defer com_release(r)
 	v, ok := query_uint(r, path)
 	return ok && v >= 1 && v <= 8 ?u8(v): 1
@@ -258,7 +257,7 @@ read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: win.LPCWSTR) -> u8
 @(private)
 query_uint :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR) -> (int, bool) {
 	pv: PROPVARIANT
-	if !succeeded(r.GetMetadataByName(r, path, &pv)) { return 0, false }
+	if !succeeded(r.GetMetadataByName(r, path, &pv)) do return 0, false
 	defer PropVariantClear(&pv)
 	switch pv.vt {
 	case VT_UI1: return int(pv.u8_val), true
@@ -274,9 +273,9 @@ query_uint :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR) -> (int, bool
 @(private)
 query_bytes :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR, buf: []u8) -> []u8 {
 	pv: PROPVARIANT
-	if !succeeded(r.GetMetadataByName(r, path, &pv)) { return nil }
+	if !succeeded(r.GetMetadataByName(r, path, &pv)) do return nil
 	defer PropVariantClear(&pv)
-	if pv.vt != VT_VECTOR | VT_UI1 || pv.caub.elems == nil { return nil }
+	if pv.vt != VT_VECTOR | VT_UI1 || pv.caub.elems == nil do return nil
 	n := min(int(pv.caub.count), len(buf))
 	copy(buf[:n], pv.caub.elems[:n])
 	return buf[:n]
@@ -286,7 +285,7 @@ query_bytes :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR, buf: []u8) -
 // Animated GIF
 
 @(private)
-gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Options, header_only: bool, info_in: Info) -> (img: ^Image, info: Info, err: Error) {
+gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, _: []byte, opts: Decode_Options, header_only: bool, info_in: Info) -> (img: ^Image, info: Info, err: Error) {
 	info = info_in
 	l   := opts.limits
 	n   := info.frames
@@ -297,10 +296,10 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Width")); ok { sw = v }
 		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Height")); ok { sh = v }
 		app: [16]u8
-		name := query_bytes(r, tkbase.utf8_to_wstring("/appext/Application"), app[:])
+		name := query_bytes(r, tkbase.utf8_to_wstring("/appext/Application"), app)
 		if string(name) == "NETSCAPE2.0" || string(name) == "ANIMEXTS1.0" {
 			ext: [16]u8
-			if plays, ok := plays_from_loop_extension(query_bytes(r, tkbase.utf8_to_wstring("/appext/Data"), ext[:])); ok { info.plays = plays }
+			if plays, ok := plays_from_loop_extension(query_bytes(r, tkbase.utf8_to_wstring("/appext/Data"), ext)); ok { info.plays = plays }
 		}
 		com_release(r)
 	}
@@ -319,7 +318,7 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	if n > l.max_frames && !opts.first_frame_only { return nil, info, .Too_Many_Frames }
 	frame_bytes := i64(sw) * i64(sh) * 4
 	if frame_bytes * i64(shown) > l.max_image_bytes { return nil, info, .Too_Much_Memory }
-	if header_only { return nil, info, .None }
+	if header_only do return nil, info, .None
 
 	comp: Composer
 	composer_init(&comp, sw, sh)
@@ -336,7 +335,7 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	for i in 0..<shown {
 		fr: ^IWICBitmapFrameDecode
 		if !succeeded(w.decoder.GetFrame(w.decoder, u32(i), &fr)) || fr == nil {
-			if i == 0 { return nil, info, .Corrupt }
+			if i == 0 do return nil, info, .Corrupt
 			break // a truncated animation shows the frames that arrived
 		}
 		raw: Raw_Frame
@@ -352,7 +351,7 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 		px, perr := copy_rgba(f, fr, raw.w, raw.h)
 		com_release(fr)
 		if perr != .None {
-			if i == 0 { return nil, info, perr }
+			if i == 0 do return nil, info, perr
 			break
 		}
 		raw.pixels = px
@@ -407,11 +406,11 @@ manage_color :: proc(f: ^IWICImagingFactory, frame: ^IWICBitmapFrameDecode, pixe
 	defer for i in 0..<made { com_release(ctxs[i]) }
 
 	for i in 0..<count {
-		if !succeeded(f.CreateColorContext(f, &ctxs[i])) || ctxs[i] == nil { break }
+		if !succeeded(f.CreateColorContext(f, &ctxs[i])) || ctxs[i] == nil do break
 		made += 1
 	}
 
-	if made == 0 { return .Untagged }
+	if made == 0 do return .Untagged
 	actual: u32
 	if !succeeded(frame.GetColorContexts(frame, made, &ctxs[0], &actual)) { return .Untagged }
 	// a profile wins over the EXIF colour space (files often carry both: the profile is the precise one)
@@ -420,19 +419,19 @@ manage_color :: proc(f: ^IWICImagingFactory, frame: ^IWICBitmapFrameDecode, pixe
 	for i in 0..<min(actual, made) {
 		c := ctxs[i]
 		kind: u32
-		if !succeeded(c.GetType(c, &kind)) { continue }
+		if !succeeded(c.GetType(c, &kind)) do continue
 		switch kind {
 		case WICColorContextProfile:
 			size: u32
 			if !succeeded(c.GetProfileBytes(c, 0, nil, &size)) || size == 0 || size > MAX_PROFILE { continue }
 			icc := (memory.make_slice(u8, int(size), context.temp_allocator) or_else nil)
-			if !succeeded(c.GetProfileBytes(c, size, raw_data(icc), &size)) { continue }
-			if color_icc_to_srgb(icc[:min(int(size), len(icc))], pixels) { return .Icc }
+			if !succeeded(c.GetProfileBytes(c, size, raw_data(icc), &size)) do continue
+			if color_icc_to_srgb(icc[:min(int(size), len(icc))], pixels) do return .Icc
 		case WICColorContextExifColorSpace:
 			_ = c.GetExifColorSpace(c, &exif)
 		}
 	}
 
-	if exif == 2 && color_adobe_to_srgb(pixels) { return .Adobe_Rgb }
+	if exif == 2 && color_adobe_to_srgb(pixels) do return .Adobe_Rgb
 	return .Untagged
 }

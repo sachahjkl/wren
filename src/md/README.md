@@ -11,6 +11,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## Subtleties
 
+- **Keep host names separate from guest names.** Bindgen gives mixed-case Formula host procedures an
+  `api_host_` name. The WIDL import names and JavaScript properties keep their spelling. Use a WIDL
+  `Host` attribute when two guest names map to the same Formula name.
+
 - **Status bar lists.** The HUD and the token editor share the same names. Position identifies an occurrence:
   the order and repeated values matter. Keep unknown entries from the profile, but reject unknown additions.
   Only accepted batches and removals change the preference. A draft can be incomplete or under IME composition.
@@ -27,6 +31,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep docked developer tools visible.** A single view needs a permanent header for its controls.
   Rendering comparisons need the same glyphs on both paths. Finish queued raster jobs after warming
   the atlas, including after a reset, before comparing pictures with direct drawing.
+  A retained fragment can request glyphs that direct drawing culls. Wait until it replays without
+  recording before measuring invalidation from a paint change.
 - **Walk computed styles with Formula type descriptors.** Keep exact type IDs for CSS-specific animation rules.
   Use the descriptor shape for structural comparison, cloning and interpolation. Follow field and element type IDs
   for nested values. Keep declaration order for keyword tables whose entries store enum indices.

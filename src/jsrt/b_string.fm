@@ -9,7 +9,7 @@ ucd :: #import "unicode"
 
 @(private = "file")
 this_str :: proc(ctx: ^_Pkg_Context, this: Value, name: string) -> ^JS_String {
-	if this.tag == .string { return as_str(this) }
+	if this.tag == .string do return as_str(this)
 	if is_nullish(this) {
 		throw_type_error(ctx, cat(ctx, "String.prototype.", name, " called on null or undefined"))
 		return nil
@@ -18,7 +18,7 @@ this_str :: proc(ctx: ^_Pkg_Context, this: Value, name: string) -> ^JS_String {
 }
 
 @(private = "file")
-string_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+string_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s: ^JS_String
 	if len(args) == 0 {
@@ -27,18 +27,18 @@ string_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) ->
 		v := args[0]
 		if is_undefined(nt) && v.tag == .symbol { return symbol_descriptive_string(ctx, as_sym(v)) }
 		s = to_str(ctx, v)
-		if s == nil { return EXCEPTION }
+		if s == nil do return EXCEPTION
 	}
-	if is_undefined(nt) { return mk_str(s) }
+	if is_undefined(nt) do return mk_str(s)
 	proto, ok := proto_from_ctor(ctx, nt, .string)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := new_primitive_wrapper(ctx, .string, mk_str(s))
 	if proto != ctx.class_proto[.string] { set_object_proto(rt, o, proto) }
 	return mk_obj(o)
 }
 
 @(private = "file")
-string_from_char_code :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+string_from_char_code :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	sb := sb_init(ctx.rt, len(args))
 
 	for a in args {
@@ -51,7 +51,7 @@ string_from_char_code :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, ma
 }
 
 @(private = "file")
-string_from_code_point :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+string_from_code_point :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	sb := sb_init(ctx.rt, len(args))
 
 	for a in args {
@@ -68,15 +68,15 @@ string_from_code_point :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 }
 
 @(private = "file")
-string_raw :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+string_raw :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	cooked := to_object(ctx, arg(args, 0))
-	if is_exception(cooked) { return EXCEPTION }
+	if is_exception(cooked) do return EXCEPTION
 	rv := get(ctx, cooked, pa(.A_raw))
-	if is_exception(rv) { return EXCEPTION }
+	if is_exception(rv) do return EXCEPTION
 	raw := to_object(ctx, rv)
-	if is_exception(raw) { return EXCEPTION }
+	if is_exception(raw) do return EXCEPTION
 	n, ok := length_of_array_like(ctx, raw)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	sb := sb_init(ctx.rt)
 
 	for i in 0..<n {
@@ -97,7 +97,7 @@ string_raw :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 
 // Is the function object String.prototype.charCodeAt (the loop JIT reads a code unit inline, jit.odin)?
 string_is_char_code_at :: proc(o: ^Object) -> bool {
-	if o.class != .c_function { return false }
+	if o.class != .c_function do return false
 	nd, ok := o.data.(Native_Data)
 	return ok && nd.fn == sp_char && o.magic == 2
 }
@@ -107,9 +107,9 @@ string_is_char_code_at :: proc(o: ^Object) -> bool {
 sp_char :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "charAt")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	d, ok := to_integer(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	n := f64(s.len)
 	if magic == 0 && d < 0 { d += n }
 	if d < 0 || d >= n {
@@ -130,14 +130,14 @@ sp_char :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 }
 
 @(private = "file")
-sp_concat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_concat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	s := this_str(ctx, this, "concat")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	r := s
 
 	for a in args {
 		x := to_str(ctx, a)
-		if x == nil { return EXCEPTION }
+		if x == nil do return EXCEPTION
 		r = str_concat(ctx.rt, r, x)
 		if r == nil { return throw_range_error(ctx, "invalid string length") }
 	}
@@ -189,8 +189,8 @@ str_index_of :: proc(rt: ^Runtime, s, pat: ^JS_String, from: int) -> int {
 	fs   := str_flat(rt, s)
 	fp   := str_flat(rt, pat)
 	n, m := int(fs.len), int(fp.len)
-	if m == 0 { return from <= n ?from: -1 }
-	if m > n { return -1 }
+	if m == 0 do return from <= n ?from: -1
+	if m > n do return -1
 	if fs.is_wide {
 		if fp.is_wide { return units_index_of(str_u16(fs), n, str_u16(fp), m, from) }
 		return units_index_of(str_u16(fs), n, str_u8(fp), m, from)
@@ -204,8 +204,8 @@ str_last_index_of :: proc(rt: ^Runtime, s, pat: ^JS_String, from: int) -> int {
 	fp    := str_flat(rt, pat)
 	n, m  := int(fs.len), int(fp.len)
 	start := min(from, n - m)
-	if start < 0 { return -1 }
-	if m == 0 { return start }
+	if start < 0 do return -1
+	if m == 0 do return start
 	// (each width read straight, chosen once: str_at tested the widths at each unit)
 	if fs.is_wide {
 		if fp.is_wide { return units_last_index_of(str_u16(fs), str_u16(fp), m, start) }
@@ -236,10 +236,10 @@ units_last_index_of :: proc "contextless" (h: [^] $H, p: [^] $P, m: int, start: 
 
 // IsRegExp
 is_regexp :: proc(ctx: ^_Pkg_Context, v: Value) -> int {
-	if v.tag != .object { return 0 }
+	if v.tag != .object do return 0
 	m := get(ctx, v, well_known_atom(.match))
-	if is_exception(m) { return -1 }
-	if !is_undefined(m) { return to_boolean(m) ?1: 0 }
+	if is_exception(m) do return -1
+	if !is_undefined(m) do return to_boolean(m) ?1: 0
 	return as_obj(v).class == .regexp ?1: 0
 }
 
@@ -248,26 +248,26 @@ is_regexp :: proc(ctx: ^_Pkg_Context, v: Value) -> int {
 sp_includes :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "includes")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	r := is_regexp(ctx, arg(args, 0))
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	if r == 1 { return throw_type_error(ctx, "argument must not be a regular expression") }
 	pat := to_str(ctx, arg(args, 0))
-	if pat == nil { return EXCEPTION }
+	if pat == nil do return EXCEPTION
 	n := i64(s.len)
 	m := int(pat.len)
 	switch magic {
 	case 0:
 		end, ok := relative_index_clamp(ctx, arg(args, 1), n, n)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		return mk_bool(str_matches_at(rt, s, pat, int(end) - m))
 	case 1:
 		pos, ok := relative_index_clamp(ctx, arg(args, 1), n, 0)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		return mk_bool(str_index_of(rt, s, pat, int(pos)) >= 0)
 	}
 	pos, ok := relative_index_clamp(ctx, arg(args, 1), n, 0)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return mk_bool(str_matches_at(rt, s, pat, int(pos)))
 }
 
@@ -278,10 +278,10 @@ str_matches_at :: proc(rt: ^Runtime, s, pat: ^JS_String, pos: int) -> bool {
 	fs := str_flat(rt, s)
 	fp := str_flat(rt, pat)
 	m  := int(fp.len)
-	if pos < 0 || pos + m > int(fs.len) { return false }
+	if pos < 0 || pos + m > int(fs.len) do return false
 
 	for j in 0..<m {
-		if str_at(fs, pos + j) != str_at(fp, j) { return false }
+		if str_at(fs, pos + j) != str_at(fp, j) do return false
 	}
 
 	return true
@@ -290,9 +290,8 @@ str_matches_at :: proc(rt: ^Runtime, s, pat: ^JS_String, pos: int) -> bool {
 // clamp(ToIntegerOrInfinity(v), 0, len) with a default for undefined
 @(private = "file")
 relative_index_clamp :: proc(ctx: ^_Pkg_Context, v: Value, n: i64, def: i64) -> (i64, bool) {
-	if is_undefined(v) { return def, true }
-	d, ok := to_integer(ctx, v)
-	if !ok { return 0, false }
+	if is_undefined(v) do return def, true
+	d := to_integer(ctx, v) or_return
 	return i64(clamp(d, 0, f64(n))), true
 }
 
@@ -301,42 +300,42 @@ relative_index_clamp :: proc(ctx: ^_Pkg_Context, v: Value, n: i64, def: i64) -> 
 sp_index_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "indexOf")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	pat := to_str(ctx, arg(args, 0))
-	if pat == nil { return EXCEPTION }
+	if pat == nil do return EXCEPTION
 	n := i64(s.len)
 	if magic == 0 {
 		pos, ok := relative_index_clamp(ctx, arg(args, 1), n, 0)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		return mk_int(i32(str_index_of(rt, s, pat, int(pos))))
 	}
 	d, ok := to_number(ctx, arg(args, 1))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	pos := n
 	if d == d {
 		t, _ := to_integer(ctx, mk_number(d))
 		pos   = i64(clamp(t, 0, f64(n)))
 	}
-	if int(pat.len) > int(n) { return mk_int(-1) }
+	if int(pat.len) > int(n) do return mk_int(-1)
 	return mk_int(i32(str_last_index_of(rt, s, pat, int(pos))))
 }
 
 // isWellFormed(0) toWellFormed(1)
 @(private = "file")
-sp_well_formed :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_well_formed :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "isWellFormed")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	f := str_flat(rt, s)
 	n := int(f.len)
-	if !f.is_wide { return magic == 0 ?TRUE: mk_str(f) }
+	if !f.is_wide do return magic == 0 ?TRUE: mk_str(f)
 	sb := sb_init(rt, n)
 	defer if magic == 0 { sb_destroy(&sb) }
 
 	for i := 0; i < n; {
 		cp, w := str_code_point_at(f, i)
 		if cp >= 0xd800 && cp < 0xe000 {
-			if magic == 0 { return FALSE }
+			if magic == 0 do return FALSE
 			sb_unit(&sb, 0xfffd)
 		} else if magic == 1 {
 			sb_code_point(&sb, cp)
@@ -344,17 +343,17 @@ sp_well_formed :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 		i += w
 	}
 
-	if magic == 0 { return TRUE }
+	if magic == 0 do return TRUE
 	return mk_str(sb_finish(&sb))
 }
 
 @(private = "file")
-sp_locale_compare :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_locale_compare :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "localeCompare")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	t := to_str(ctx, arg(args, 0))
-	if t == nil { return EXCEPTION }
+	if t == nil do return EXCEPTION
 	a := str_normalize(rt, s, .NFC)
 	b := str_normalize(rt, t, .NFC)
 	c := str_cmp(rt, a, b)
@@ -368,8 +367,8 @@ str_normalize :: proc(rt: ^Runtime, s: ^JS_String, form: ucd.Normal_Form) -> ^JS
 
 	for i in 0..<n { if str_at(f, i) >= 0x80 { ascii = false; break } }
 
-	if ascii { return f }
-	cps := collections.array_make(u32, int(n), tmp(rt))
+	if ascii do return f
+	cps := collections.array_make(u32, n, tmp(rt))
 
 	for i := 0; i < n; {
 		cp, w := str_code_point_at(f, i)
@@ -386,14 +385,14 @@ str_normalize :: proc(rt: ^Runtime, s: ^JS_String, form: ucd.Normal_Form) -> ^JS
 }
 
 @(private = "file")
-sp_normalize :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_normalize :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "normalize")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	form := ucd.Normal_Form.NFC
 	if !is_undefined(arg(args, 0)) {
 		fs := to_str(ctx, args[0])
-		if fs == nil { return EXCEPTION }
+		if fs == nil do return EXCEPTION
 		switch {
 		case str_eq_ascii(rt, fs, "NFC"): form = .NFC
 		case str_eq_ascii(rt, fs, "NFD"): form = .NFD
@@ -410,16 +409,16 @@ sp_normalize :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 sp_pad :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "padStart")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	ml, ok := to_length(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
-	if ml <= i64(s.len) { return mk_str(s) }
+	if !ok do return EXCEPTION
+	if ml <= i64(s.len) do return mk_str(s)
 	filler := rt.char_strings[' ']
 	if !is_undefined(arg(args, 1)) {
 		filler = to_str(ctx, args[1])
-		if filler == nil { return EXCEPTION }
+		if filler == nil do return EXCEPTION
 	}
-	if filler.len == 0 { return mk_str(s) }
+	if filler.len == 0 do return mk_str(s)
 	if ml > STRING_LEN_MAX { return throw_range_error(ctx, "invalid string length") }
 	fill_len := int(ml) - int(s.len)
 	sb       := sb_init(rt, int(ml))
@@ -437,14 +436,14 @@ sp_pad :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Va
 }
 
 @(private = "file")
-sp_repeat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_repeat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "repeat")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	d, ok := to_integer(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	if d < 0 || d == INF { return throw_range_error(ctx, "invalid repeat count") }
-	if d == 0 || s.len == 0 { return mk_str(rt.empty_string) }
+	if d == 0 || s.len == 0 do return mk_str(rt.empty_string)
 	if d * f64(s.len) > STRING_LEN_MAX { return throw_range_error(ctx, "invalid string length") }
 	n  := int(d)
 	sb := sb_init(rt, n * int(s.len))
@@ -463,28 +462,28 @@ sp_repeat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 sp_slice :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	s  := this_str(ctx, this, "slice")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	n := i64(s.len)
 	switch magic {
 	case 0:
 		start, ok := relative_index(ctx, arg(args, 0), n, 0)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		end, ok2 := relative_index(ctx, arg(args, 1), n, n)
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		return mk_str(str_sub(rt, s, int(start), int(max(end, start))))
 	case 1:
 		a, ok := relative_index_clamp(ctx, arg(args, 0), n, 0)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		b, ok2 := relative_index_clamp(ctx, arg(args, 1), n, n)
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		return mk_str(str_sub(rt, s, int(min(a, b)), int(max(a, b))))
 	}
 	start, ok := relative_index(ctx, arg(args, 0), n, 0)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	l := n - start
 	if !is_undefined(arg(args, 1)) {
 		d, ok2 := to_integer(ctx, args[1])
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		l = i64(clamp(d, 0, f64(n - start)))
 	}
 	return mk_str(str_sub(rt, s, int(start), int(start + max(l, 0))))
@@ -510,7 +509,7 @@ str_case :: proc(rt: ^Runtime, s: ^JS_String, upper: bool) -> ^JS_String {
 		}
 
 		if ok {
-			if !changed { return f }
+			if !changed do return f
 			r := str_alloc(rt, n, false)
 			o := str_u8(r)
 
@@ -558,7 +557,7 @@ final_sigma :: proc(f: ^JS_String, i: int) -> bool {
 		break
 	}
 
-	if !found { return false }
+	if !found do return false
 	j := i + 1
 	n := int(f.len)
 
@@ -575,22 +574,22 @@ final_sigma :: proc(f: ^JS_String, i: int) -> bool {
 @(private = "file")
 sp_case :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	s := this_str(ctx, this, "toLowerCase")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	if magic >= 2 && !is_undefined(arg(args, 0)) {
 		// locale argument: validated by Intl in a full implementation; accept a string or array of strings
 		l := args[0]
 		if l.tag != .string && l.tag != .object {
 			ls := to_str(ctx, l)
-			if ls == nil { return EXCEPTION }
+			if ls == nil do return EXCEPTION
 		}
 	}
 	return mk_str(str_case(ctx.rt, s, magic & 1 == 1))
 }
 
 @(private = "file")
-sp_value_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_value_of :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	v, ok := this_primitive(ctx, this, .string, .string, "string")
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return v
 }
 
@@ -608,9 +607,9 @@ str_trim :: proc(rt: ^Runtime, s: ^JS_String, mode: int) -> ^JS_String {
 }
 
 @(private = "file")
-sp_trim :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_trim :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	s := this_str(ctx, this, "trim")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	return mk_str(str_trim(ctx.rt, s, int(magic)))
 }
 
@@ -628,7 +627,7 @@ sp_html :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 	rt := ctx.rt
 	if is_nullish(this) { return throw_type_error(ctx, "String.prototype method called on null or undefined") }
 	s := to_str(ctx, this)
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	e  := html_table[magic]
 	sb := sb_init(rt)
 	sb_ascii(&sb, "<")
@@ -669,20 +668,20 @@ sp_regexp_dispatch :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 	if re.tag == .object {
 		if magic == 1 || magic == 4 {
 			ir := is_regexp(ctx, re)
-			if ir < 0 { return EXCEPTION }
+			if ir < 0 do return EXCEPTION
 			if ir == 1 {
 				fl := get(ctx, re, pa(.A_flags))
-				if is_exception(fl) { return EXCEPTION }
+				if is_exception(fl) do return EXCEPTION
 				if is_nullish(fl) { return throw_type_error(ctx, "flags is null or undefined") }
 				fs := to_str(ctx, fl)
-				if fs == nil { return EXCEPTION }
+				if fs == nil do return EXCEPTION
 				if str_index_of(rt, fs, rt.char_strings['g'], 0) < 0 {
 					return throw_type_error(ctx, "regexp must have the global flag")
 				}
 			}
 		}
 		m := get_method(ctx, re, well_known_atom(syms[magic]))
-		if is_exception(m) { return EXCEPTION }
+		if is_exception(m) do return EXCEPTION
 		if !is_undefined(m) {
 			switch magic {
 			case 3, 4: return call(ctx, m, re, {this, arg(args, 1)})
@@ -692,7 +691,7 @@ sp_regexp_dispatch :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		}
 	}
 	s := to_str(ctx, this)
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	switch magic {
 	case 0, 1, 2:
 		// create a RegExp and invoke its symbol method
@@ -702,7 +701,7 @@ sp_regexp_dispatch :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		} else {
 			rx = regexp_create(ctx, re, UNDEFINED)
 		}
-		if is_exception(rx) { return EXCEPTION }
+		if is_exception(rx) do return EXCEPTION
 		return invoke(ctx, rx, well_known_atom(syms[magic]), {mk_str(s)})
 	case 3, 4:
 		return string_replace_generic(ctx, s, re, arg(args, 1), magic == 4)
@@ -752,7 +751,7 @@ get_substitution :: proc(ctx: ^_Pkg_Context, sb: ^String_Builder, matched: ^JS_S
 				v := captures[k - 1]
 				if !is_undefined(v) {
 					cs := to_str(ctx, v)
-					if cs == nil { return false }
+					if cs == nil do return false
 					sb_str(sb, cs)
 				}
 				i += consumed
@@ -774,10 +773,10 @@ get_substitution :: proc(ctx: ^_Pkg_Context, sb: ^String_Builder, matched: ^JS_S
 			}
 			name := str_sub(rt, r, i + 2, close)
 			v    := get(ctx, named, atom_from_string(rt, name))
-			if is_exception(v) { return false }
+			if is_exception(v) do return false
 			if !is_undefined(v) {
 				cs := to_str(ctx, v)
-				if cs == nil { return false }
+				if cs == nil do return false
 				sb_str(sb, cs)
 			}
 			i = close
@@ -793,18 +792,18 @@ get_substitution :: proc(ctx: ^_Pkg_Context, sb: ^String_Builder, matched: ^JS_S
 @(private = "file")
 replace_once_latin1 :: proc(rt: ^Runtime, s, rs: ^JS_String, pos, matched: int) -> ^JS_String {
 	fs, fr := str_flat(rt, s), str_flat(rt, rs)
-	if fs.is_wide || fr.is_wide { return nil }
+	if fs.is_wide || fr.is_wide do return nil
 	r := str_u8(fr)[:fr.len]
 
-	for c in r { if c == '$' { return nil } }
+	for c in r { if c == '$' do return nil }
 
 	tail  := int(fs.len) - pos - matched
 	total := pos + len(r) + tail
-	if total > STRING_LEN_MAX { return nil }
-	if total == 0 { return rt.empty_string }
+	if total > STRING_LEN_MAX do return nil
+	if total == 0 do return rt.empty_string
 	if total == 1 {
 		c := pos == 1 ?str_u8(fs)[0]: len(r) == 1 ?r[0]: str_u8(fs)[pos + matched]
-		if rt.char_strings[c] != nil { return rt.char_strings[c] }
+		if rt.char_strings[c] != nil do return rt.char_strings[c]
 	}
 	out := str_alloc(rt, total, false)
 	d   := str_u8(out)
@@ -818,15 +817,15 @@ replace_once_latin1 :: proc(rt: ^Runtime, s, rs: ^JS_String, pos, matched: int) 
 string_replace_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, search: Value, replace: Value, all: bool) -> Value {
 	rt := ctx.rt
 	ss := to_str(ctx, search)
-	if ss == nil { return EXCEPTION }
+	if ss == nil do return EXCEPTION
 	functional := is_callable(replace)
 	rs: ^JS_String
 	if !functional {
 		rs = to_str(ctx, replace)
-		if rs == nil { return EXCEPTION }
+		if rs == nil do return EXCEPTION
 	}
 	p := str_index_of(rt, s, ss, 0)
-	if p < 0 { return mk_str(s) }
+	if p < 0 do return mk_str(s)
 	if !functional && !all {
 		if r := replace_once_latin1(rt, s, rs, p, int(ss.len)); r != nil { return mk_str(r) }
 	}
@@ -835,7 +834,7 @@ string_replace_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, search: Value,
 
 	for p >= 0 {
 		collections.append(&positions, p)
-		if !all { break }
+		if !all do break
 		p = str_index_of(rt, s, ss, p + adv)
 	}
 
@@ -866,13 +865,13 @@ string_split_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, sep: Value, limi
 	lim := u32(0xffffffff)
 	if !is_undefined(limit) {
 		l, ok := to_uint32(ctx, limit)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		lim = l
 	}
 	r := to_str(ctx, sep)
-	if r == nil { return EXCEPTION }
+	if r == nil do return EXCEPTION
 	a := array_new(ctx)
-	if lim == 0 { return mk_obj(a) }
+	if lim == 0 do return mk_obj(a)
 	if is_undefined(sep) {
 		array_push_fast(rt, a, mk_str(s))
 		return mk_obj(a)
@@ -886,7 +885,7 @@ string_split_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, sep: Value, limi
 		f := str_flat(rt, s)
 
 		for i in 0..<n {
-			if a.data.(Array_Data).count >= lim { break }
+			if a.data.(Array_Data).count >= lim do break
 			array_push_fast(rt, a, mk_str(str_from_code_unit(rt, str_at(f, i))))
 		}
 
@@ -896,9 +895,9 @@ string_split_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, sep: Value, limi
 
 	for {
 		q := str_index_of(rt, s, r, p)
-		if q < 0 { break }
+		if q < 0 do break
 		array_push_fast(rt, a, mk_str(str_sub(rt, s, p, q)))
-		if a.data.(Array_Data).count >= lim { return mk_obj(a) }
+		if a.data.(Array_Data).count >= lim do return mk_obj(a)
 		p = q + int(r.len)
 	}
 
@@ -909,18 +908,18 @@ string_split_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, sep: Value, limi
 // --- String iterator ---
 
 @(private = "file")
-sp_iterator :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sp_iterator :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	s := this_str(ctx, this, "[Symbol.iterator]")
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	it := iter_state_new(ctx, ctx.class_proto[.string_iterator], .string_iterator, .string, mk_str(s))
 	return mk_obj(it)
 }
 
 @(private = "file")
-string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+string_iterator_next :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	o  := this_class(ctx, this, .string_iterator, "String Iterator")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	st := o.data.(^Iter_State)
 	if st.done || st.target.tag != .string { return iter_result(ctx, UNDEFINED, true) }
 	f := str_flat(rt, as_str(st.target))

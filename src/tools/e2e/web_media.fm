@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "wb:images"
 #import "wb:page"
 #import "wb:testenv"
-#import "std:collections"
 
 @(private = "file") FIXTURE :: "examples/site/media.html"
 @(private = "file") ORIGIN :: "http://127.0.0.1:8765"
@@ -31,8 +30,8 @@ fmt :: #import "std:format"
 @(private = "file") ICON_MIDDLE :: 16
 @(private = "file") GRADIENT_W :: 140
 
-@(private = "file") READY_IDS := [18]string {"avif8", "avif10", "avif444", "rot90", "mirror", "transverse", "p3", "avifanim", "webplossy", "webplossless",
-	"webpalpha", "webpanim", "adobe", "pic", "neg", "svg1", "svg3", "svgratio"}
+@(private = "file") READY_IDS := ["avif8", "avif10", "avif444", "rot90", "mirror", "transverse", "p3", "avifanim", "webplossy", "webplossless",
+	"webpalpha", "webpanim", "adobe", "pic", "neg", "svg1", "svg3", "svgratio"]
 
 @(private = "file")
 turn :: proc(pr: ^Probe) {
@@ -58,7 +57,7 @@ open :: proc(t: ^testing.T) -> ^Probe {
 
 			for id in READY_IDS {
 				st := view(pr, id).state
-				if st == .Loading || st == .None { return false }
+				if st == .Loading || st == .None do return false
 			}
 
 			return true
@@ -88,7 +87,7 @@ Painted :: struct {
 // Pixels of entry `id` drawn w x h, waiting for the decoding threads.
 @(private = "file")
 pixels :: proc(pr: ^Probe, id: u64, w, h: int, loc := #caller_location) -> page.Frame_Pixels {
-	w := Painted {pr = pr, id = id, now = f64(host.now_ns(&world.loop)) / 1e6, w = w, h = h}
+	w := Painted {.pr, .id, now = f64(host.now_ns(&world.loop)) / 1e6, .w, .h}
 	wait_until(pr.t, "the pixels", &w, proc(w: ^Painted) -> bool {
 			page.images_paint_begin()
 			w.fp = page.frame_pixels(w.id, w.now, w.w, w.h, DECODE_PRIORITY)
@@ -100,14 +99,14 @@ pixels :: proc(pr: ^Probe, id: u64, w, h: int, loc := #caller_location) -> page.
 
 @(private = "file")
 px :: proc(fp: page.Frame_Pixels, x, y: int) -> [4]u8 {
-	if !fp.ok || x >= fp.width || y >= fp.height { return {} }
+	if !fp.ok || x >= fp.width || y >= fp.height do return {}
 	p := fp.pixels[y * fp.stride + x * 4:]
 	return {p[0], p[1], p[2], p[3]}
 }
 
 @(private = "file")
 near :: proc(a, b: [4]u8, tol: int) -> bool {
-	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol { return false } }
+	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > tol do return false }
 
 	return true
 }
@@ -123,7 +122,7 @@ Inline :: struct {
 // An inline <svg> as the painter asks for it.
 @(private = "file")
 inline_svg :: proc(pr: ^Probe, id: string, w: f32 = ICON, h: f32 = ICON, loc := #caller_location) -> page.Frame_Pixels {
-	v := Inline {pr = pr, node = node(pr, id), w = w, h = h}
+	v := Inline {.pr, node = node(pr, id), .w, .h}
 	ok := wait_until(pr.t, id, &v, proc(v: ^Inline) -> bool {
 			v.view = page.inline_svg_view(v.pr.p, v.node, v.w, v.h)
 			turn(v.pr)

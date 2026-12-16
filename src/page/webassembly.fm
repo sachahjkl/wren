@@ -11,7 +11,6 @@ fmt :: #import "std:format"
 #import "wb:wasm"
 #import "std:collections"
 fm_memory :: #import "std:memory"
-#import "std:os"
 
 Wasm_Module :: wasm.User_Module
 
@@ -20,11 +19,11 @@ wasm_module_vt := Object_VTable { name = "WebAssemblyModule", destroy = proc(p: 
 		wasm.user_module_delete((^Wasm_Module)(data))
 	}}
 
-lookup_WebAssemblyModule :: proc(c: ^Call, h: u64) -> ^Wasm_Module { return (^Wasm_Module)(object_data(c.page, h, &wasm_module_vt)) }
+api_host_lookup_web_assembly_module :: proc(c: ^Call, h: u64) -> ^Wasm_Module { return (^Wasm_Module)(object_data(c.page, h, &wasm_module_vt)) }
 
-WebAssembly_enabled :: proc(c: ^Call) -> bool { return c.page.settings.js.webassembly }
+api_host_web_assembly_enabled :: proc(c: ^Call) -> bool { return c.page.settings.js.webassembly }
 
-WebAssembly_validate :: proc(c: ^Call, module: []u8) -> bool { return wasm.validate(module) }
+api_host_web_assembly_validate :: proc(_: ^Call, module: []u8) -> bool { return wasm.validate(module) }
 
 @(private = "file")
 WASM_CSP_REFUSED :: "Refused to compile or instantiate WebAssembly module because 'wasm-eval' is not an allowed source of script in the page's Content Security Policy"
@@ -34,10 +33,10 @@ wasm_csp_allows :: proc(p: ^Page) -> bool {
 	return p.env.policies.policies.count == 0 || csp_report(p, csp.check_wasm_eval(&p.env.policies))
 }
 
-WebAssembly_compile :: proc(c: ^Call, module: []u8) -> (u64, Api_Error) {
+api_host_web_assembly_compile :: proc(c: ^Call, module: []u8) -> (u64, Api_Error) {
 	if !wasm_csp_allows(c.page) { return 0, fail(c, .Security, WASM_CSP_REFUSED) }
 	m, err := wasm.user_module_new(module, wasm_cache_partition(c.page))
-	if m == nil { return 0, fail(c, .Syntax, err) }
+	if m == nil do return 0, fail(c, .Syntax, err)
 	return object_create(c.page, &wasm_module_vt, m, c.owner), .None
 }
 
@@ -71,7 +70,7 @@ wasm_compile_settle :: proc(pg: ^Page, j: ^Wasm_Compile_Job) {
 }
 
 // WebAssembly.compile: on a thread of the blocking pool, so the page goes on while a large module compiles.
-WebAssembly_compileAsync :: proc(c: ^Call, module: []u8) -> u64 {
+api_host_web_assembly_compile_async :: proc(c: ^Call, module: []u8) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
 	if !wasm_csp_allows(p) {
@@ -98,11 +97,11 @@ WebAssembly_compileAsync :: proc(c: ^Call, module: []u8) -> u64 {
 	return pr
 }
 
-WebAssembly_Module_imports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string { return module.data.imports }
+api_host_web_assembly_module_imports :: proc(_: ^Call, module: Api_WebAssemblyModule) -> string { return module.data.imports }
 
-WebAssembly_Module_exports :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string { return module.data.exports }
+api_host_web_assembly_module_exports :: proc(_: ^Call, module: Api_WebAssemblyModule) -> string { return module.data.exports }
 
-WebAssembly_Module_customSectionCount :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string) -> i32 {
+api_host_web_assembly_module_custom_section_count :: proc(_: ^Call, module: Api_WebAssemblyModule, name: string) -> i32 {
 	n: i32
 
 	for &s in module.data.sections { if s.name == name { n += 1 } }
@@ -110,12 +109,12 @@ WebAssembly_Module_customSectionCount :: proc(c: ^Call, module: Api_WebAssemblyM
 	return n
 }
 
-WebAssembly_Module_customSection :: proc(c: ^Call, module: Api_WebAssemblyModule, name: string, index: i32) -> []u8 {
+api_host_web_assembly_module_custom_section :: proc(_: ^Call, module: Api_WebAssemblyModule, name: string, index: i32) -> []u8 {
 	i: i32
 
 	for &s in module.data.sections {
-		if s.name != name { continue }
-		if i == index { return s.data }
+		if s.name != name do continue
+		if i == index do return s.data
 		i += 1
 	}
 
@@ -127,8 +126,8 @@ WebAssembly_Module_customSection :: proc(c: ^Call, module: Api_WebAssemblyModule
 @(private = "file")
 wasm_store :: proc(c: ^Call) -> ^wasm.User_Store {
 	p := c.page
-	if p.wasm_store != nil { return p.wasm_store }
-	if p.js == nil || p.js.inst == nil { return nil }
+	if p.wasm_store != nil do return p.wasm_store
+	if p.js == nil || p.js.inst == nil do return nil
 	p.wasm_store = wasm.user_store_new(p.js.inst, wasm_run_import, p)
 	if p.wasm_store != nil {
 		base.on_close(p.scope, proc(data: rawptr) { wasm.user_store_delete((^wasm.User_Store)(data)) }, p.wasm_store)
@@ -146,7 +145,7 @@ wasm_run_import :: proc(s: ^wasm.User_Store, slot: i32) -> bool {
 		return false
 	}
 	argv := [1]u32 {u32(slot)}
-	if js_call(p, r.inst, "wj_wasm_import", argv[:]) != .Ok {
+	if js_call(p, r.inst, "wj_wasm_import", argv) != .Ok {
 		wasm.user_set_error(s, "the JavaScript engine stopped during an import")
 		return false
 	}
@@ -159,112 +158,112 @@ NO_STORE :: i32(-4) // (a TypeError: wasm.User_Failure.Type)
 @(private = "file")
 wasm_status :: proc(id: i32, f: wasm.User_Failure) -> i32 { return f != .None ? - i32(f): id }
 
-WebAssembly_lastError :: proc(c: ^Call) -> string {
+api_host_web_assembly_last_error :: proc(c: ^Call) -> string {
 	s := wasm_store(c)
 	return s != nil ?s.error: "the WebAssembly engine is not running"
 }
 
-WebAssembly_Memory_create :: proc(c: ^Call, initial: i64, maximum: i64) -> i32 {
+api_host_web_assembly_memory_create :: proc(c: ^Call, initial: i64, maximum: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return wasm_status(wasm.user_memory_new(s, initial, maximum))
 }
 
-WebAssembly_Memory_pages :: proc(c: ^Call, memory: i32) -> i64 {
+api_host_web_assembly_memory_pages :: proc(c: ^Call, memory: i32) -> i64 {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_memory_pages(s, memory): -1
 }
 
-WebAssembly_Memory_grow :: proc(c: ^Call, memory: i32, delta: i64) -> i64 {
+api_host_web_assembly_memory_grow :: proc(c: ^Call, memory: i32, delta: i64) -> i64 {
 	s := wasm_store(c)
-	if s == nil { return i64(NO_STORE) }
+	if s == nil do return i64(NO_STORE)
 	prev, f := wasm.user_memory_grow(s, memory, delta)
 	return f != .None ? - i64(f): prev
 }
 
-WebAssembly_Memory_read :: proc(c: ^Call, memory: i32, offset: i64, destination: []u8) -> i32 {
+api_host_web_assembly_memory_read :: proc(c: ^Call, memory: i32, offset: i64, destination: []u8) -> i32 {
 	s := wasm_store(c)
 	return s != nil ?i32(wasm.user_memory_read(s, memory, offset, destination)): 0
 }
 
-WebAssembly_Memory_write :: proc(c: ^Call, memory: i32, offset: i64, source: []u8) -> i32 {
+api_host_web_assembly_memory_write :: proc(c: ^Call, memory: i32, offset: i64, source: []u8) -> i32 {
 	s := wasm_store(c)
 	return s != nil ?i32(wasm.user_memory_write(s, memory, offset, source)): 0
 }
 
-WebAssembly_Memory_createShared :: proc(c: ^Call, initial: i64, maximum: i64, bytes: i64) -> i32 {
+api_host_web_assembly_memory_create_shared :: proc(c: ^Call, initial: i64, maximum: i64, bytes: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return wasm_status(wasm.user_shared_new(s, initial, maximum, bytes))
 }
 
-WebAssembly_Memory_release :: proc(c: ^Call, memory: i32) {
+api_host_web_assembly_memory_release :: proc(c: ^Call, memory: i32) {
 	if s := wasm_store(c); s != nil { wasm.user_shared_release(s, memory) }
 }
 
-WebAssembly_Memory_byteLength :: proc(c: ^Call, memory: i32) -> i64 {
+api_host_web_assembly_memory_byte_length :: proc(c: ^Call, memory: i32) -> i64 {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_shared_byte_length(s, memory): -1
 }
 
-WebAssembly_Memory_growBytes :: proc(c: ^Call, memory: i32, bytes: i64) -> bool {
+api_host_web_assembly_memory_grow_bytes :: proc(c: ^Call, memory: i32, bytes: i64) -> bool {
 	s := wasm_store(c)
 	return s != nil && wasm.user_shared_grow_bytes(s, memory, bytes)
 }
 
-WebAssembly_Memory_atomic :: proc(c: ^Call, memory: i32, op: i32, offset: i64, size: i32, a: i64, b: i64) -> i64 {
+api_host_web_assembly_memory_atomic :: proc(c: ^Call, memory: i32, op: i32, offset: i64, size: i32, a: i64, b: i64) -> i64 {
 	s := wasm_store(c)
-	if s == nil || op < 0 || op > i32(max(wasm.Shared_Atomic_Op)) { return 0 }
+	if s == nil || op < 0 || op > i32(max(wasm.Shared_Atomic_Op)) do return 0
 	return i64(wasm.user_shared_atomic(s, memory, wasm.Shared_Atomic_Op(op), offset, size, u64(a), u64(b)))
 }
 
-WebAssembly_Memory_wait :: proc(c: ^Call, memory: i32, offset: i64, size: i32, expected: i64, timeout: f64) -> i32 {
+api_host_web_assembly_memory_wait :: proc(c: ^Call, memory: i32, offset: i64, size: i32, expected: i64, timeout: f64) -> i32 {
 	s := wasm_store(c)
 	return s != nil && c.page.worker != nil ?wasm.user_shared_wait(s, memory, offset, size, u64(expected), timeout): 2
 }
 
-WebAssembly_Memory_notify :: proc(c: ^Call, memory: i32, offset: i64, count: u32) -> i32 {
+api_host_web_assembly_memory_notify :: proc(c: ^Call, memory: i32, offset: i64, count: u32) -> i32 {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_shared_notify(s, memory, offset, count): 0
 }
 
-WebAssembly_Memory_share :: proc(c: ^Call, memory: i32) -> i64 {
+api_host_web_assembly_memory_share :: proc(c: ^Call, memory: i32) -> i64 {
 	s := wasm_store(c)
-	if s == nil || !c.page.env.cross_origin_isolated { return 0 }
+	if s == nil || !c.page.env.cross_origin_isolated do return 0
 	return i64(wasm.user_shared_share(s, memory, page_cluster(c.page)))
 }
 
-WebAssembly_Memory_adopt :: proc(c: ^Call, token: i64) -> i32 {
+api_host_web_assembly_memory_adopt :: proc(c: ^Call, token: i64) -> i32 {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_shared_adopt(s, u64(token), page_cluster(c.page)): -1
 }
 
-WebAssembly_Module_share :: proc(c: ^Call, module: Api_WebAssemblyModule) -> i64 {
+api_host_web_assembly_module_share :: proc(c: ^Call, module: Api_WebAssemblyModule) -> i64 {
 	return i64(wasm.user_module_share(module.data, page_cluster(c.page)))
 }
 
-WebAssembly_Module_adopt :: proc(c: ^Call, token: i64) -> (u64, Api_Error) {
+api_host_web_assembly_module_adopt :: proc(c: ^Call, token: i64) -> (u64, Api_Error) {
 	m := wasm.user_module_adopt(u64(token), page_cluster(c.page))
 	if m == nil { return 0, fail(c, .Data_Clone, "The module cannot go to this agent cluster.") }
 	return object_create(c.page, &wasm_module_vt, m, c.owner), .None
 }
 
-WebAssembly_crossOriginIsolated :: proc(c: ^Call) -> bool { return c.page.env.cross_origin_isolated }
+api_host_web_assembly_cross_origin_isolated :: proc(c: ^Call) -> bool { return c.page.env.cross_origin_isolated }
 
-WebAssembly_canBlock :: proc(c: ^Call) -> bool {
+api_host_web_assembly_can_block :: proc(c: ^Call) -> bool {
 	g := c.page.worker
 	return g != nil && g.can_block
 }
 
-WebAssembly_Table_create :: proc(c: ^Call, element: string, initial: i64, maximum: i64, init: i64) -> i32 {
+api_host_web_assembly_table_create :: proc(c: ^Call, element: string, initial: i64, maximum: i64, init: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(element) != 1 { return NO_STORE }
+	if s == nil || len(element) != 1 do return NO_STORE
 	return wasm_status(wasm.user_table_new(s, element[0], initial, maximum, u64(init)))
 }
 
-WebAssembly_Table_element :: proc(c: ^Call, table: i32) -> string {
+api_host_web_assembly_table_element :: proc(c: ^Call, table: i32) -> string {
 	s := wasm_store(c)
-	if s == nil { return "" }
+	if s == nil do return ""
 	switch wasm.user_table_letter(s, table) {
 	case 'r': return "r"
 	case 'e': return "e"
@@ -272,76 +271,76 @@ WebAssembly_Table_element :: proc(c: ^Call, table: i32) -> string {
 	return ""
 }
 
-WebAssembly_Table_length :: proc(c: ^Call, table: i32) -> i64 {
+api_host_web_assembly_table_length :: proc(c: ^Call, table: i32) -> i64 {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_table_length(s, table): -1
 }
 
-WebAssembly_Table_get :: proc(c: ^Call, table: i32, index: i64, cell: []u8) -> i32 {
+api_host_web_assembly_table_get :: proc(c: ^Call, table: i32, index: i64, cell: []u8) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(cell) < 8 { return NO_STORE }
+	if s == nil || len(cell) < 8 do return NO_STORE
 	v, f := wasm.user_table_get(s, table, index)
-	if f != .None { return -i32(f) }
+	if f != .None do return -i32(f)
 	(^u64le)(raw_data(cell))^ = u64le(v)
 	return 0
 }
 
-WebAssembly_Table_set :: proc(c: ^Call, table: i32, index: i64, cell: i64) -> i32 {
+api_host_web_assembly_table_set :: proc(c: ^Call, table: i32, index: i64, cell: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return -i32(wasm.user_table_set(s, table, index, u64(cell)))
 }
 
-WebAssembly_Table_grow :: proc(c: ^Call, table: i32, delta: i64, init: i64) -> i64 {
+api_host_web_assembly_table_grow :: proc(c: ^Call, table: i32, delta: i64, init: i64) -> i64 {
 	s := wasm_store(c)
-	if s == nil { return i64(NO_STORE) }
+	if s == nil do return i64(NO_STORE)
 	prev, f := wasm.user_table_grow(s, table, delta, u64(init))
 	return f != .None ? - i64(f): prev
 }
 
-WebAssembly_Global_create :: proc(c: ^Call, type: string, mutable: bool, cell: i64) -> i32 {
+api_host_web_assembly_global_create :: proc(c: ^Call, type: string, mutable: bool, cell: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(type) != 1 { return NO_STORE }
+	if s == nil || len(type) != 1 do return NO_STORE
 	return wasm_status(wasm.user_global_new(s, type[0], mutable, u64(cell)))
 }
 
-WebAssembly_Global_type :: proc(c: ^Call, global: i32) -> string {
+api_host_web_assembly_global_type :: proc(c: ^Call, global: i32) -> string {
 	s := wasm_store(c)
-	if s == nil { return "" }
+	if s == nil do return ""
 	letter, mutable := wasm.user_global_type(s, global)
-	if letter == 0 { return "" }
+	if letter == 0 do return ""
 	return fmt.temp("{:c}{}", rune(letter), mutable ?"m": "")
 }
 
-WebAssembly_Global_get :: proc(c: ^Call, global: i32) -> i64 {
+api_host_web_assembly_global_get :: proc(c: ^Call, global: i32) -> i64 {
 	s := wasm_store(c)
 	return s != nil ?i64(wasm.user_global_get(s, global)): 0
 }
 
-WebAssembly_Global_set :: proc(c: ^Call, global: i32, cell: i64) -> i32 {
+api_host_web_assembly_global_set :: proc(c: ^Call, global: i32, cell: i64) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return -i32(wasm.user_global_set(s, global, u64(cell)))
 }
 
-WebAssembly_Func_import :: proc(c: ^Call, slot: i32, sig: string) -> i32 {
+api_host_web_assembly_func_import :: proc(c: ^Call, slot: i32, sig: string) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return wasm_status(wasm.user_func_import(s, slot, sig))
 }
 
-WebAssembly_Func_sig :: proc(c: ^Call, func: i32) -> string {
+api_host_web_assembly_func_sig :: proc(c: ^Call, func: i32) -> string {
 	s := wasm_store(c)
-	if s == nil { return "" }
+	if s == nil do return ""
 	f := wasm.user_func(s, func)
 	return f != nil ?f.sig: ""
 }
 
-WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
+api_host_web_assembly_func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(args) % 8 != 0 { return NO_STORE }
+	if s == nil || len(args) % 8 != 0 do return NO_STORE
 	fn := wasm.user_func(s, func)
-	if fn == nil { return NO_STORE }
+	if fn == nil do return NO_STORE
 	// (the cells are in the engine's memory, which an import may move during the call: a copy)
 	cargs := (fm_memory.make_slice(u64, len(args) / 8, context.temp_allocator) or_else nil)
 	copy(([^]u8)(raw_data(cargs))[:len(args)], args)
@@ -352,52 +351,52 @@ WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
 	return 0
 }
 
-WebAssembly_Func_results :: proc(c: ^Call) -> []u8 {
+api_host_web_assembly_func_results :: proc(c: ^Call) -> []u8 {
 	s := wasm_store(c)
-	if s == nil || s.call_results.count == 0 { return nil }
+	if s == nil || s.call_results.count == 0 do return nil
 	return ([^]u8)(raw_data(collections.to_slice(&s.call_results)))[:s.call_results.count * 8]
 }
 
-WebAssembly_import_args :: proc(c: ^Call) -> []u8 {
+api_host_web_assembly_import_args :: proc(c: ^Call) -> []u8 {
 	s := wasm_store(c)
-	if s == nil || len(s.import_args) == 0 { return nil }
+	if s == nil || len(s.import_args) == 0 do return nil
 	return ([^]u8)(raw_data(s.import_args))[:len(s.import_args) * 8]
 }
 
-WebAssembly_import_results :: proc(c: ^Call, results: []u8) {
+api_host_web_assembly_import_results :: proc(c: ^Call, results: []u8) {
 	s := wasm_store(c)
-	if s == nil { return }
+	if s == nil do return
 	n := min(len(results), len(s.import_results) * 8)
 	if n > 0 { copy(([^]u8)(raw_data(s.import_results))[:n], results[:n]) }
 }
 
-WebAssembly_import_failed :: proc(c: ^Call, message: string) {
+api_host_web_assembly_import_failed :: proc(c: ^Call, message: string) {
 	if s := wasm_store(c); s != nil { wasm.user_set_error(s, message) }
 }
 
-WebAssembly_Module_linkInfo :: proc(c: ^Call, module: Api_WebAssemblyModule) -> string {
+api_host_web_assembly_module_link_info :: proc(_: ^Call, module: Api_WebAssemblyModule) -> string {
 	return module.data.link_info
 }
 
-WebAssembly_Tag_create :: proc(c: ^Call, parameters: string) -> i32 {
+api_host_web_assembly_tag_create :: proc(c: ^Call, parameters: string) -> i32 {
 	s := wasm_store(c)
-	if s == nil { return NO_STORE }
+	if s == nil do return NO_STORE
 	return wasm_status(wasm.user_tag_new(s, fmt.temp("{}:", parameters)))
 }
 
-WebAssembly_Tag_sig :: proc(c: ^Call, tag: i32) -> string {
+api_host_web_assembly_tag_sig :: proc(c: ^Call, tag: i32) -> string {
 	s := wasm_store(c)
 	return s != nil ?wasm.user_tag_sig(s, tag, context.temp_allocator): ""
 }
 
-WebAssembly_exception_tag :: proc(c: ^Call) -> i32 {
+api_host_web_assembly_exception_tag :: proc(c: ^Call) -> i32 {
 	s := wasm_store(c)
 	return s != nil ?s.exn_tag: -1
 }
 
-WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
+api_host_web_assembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 	s := wasm_store(c)
-	if s == nil { return }
+	if s == nil do return
 	collections.array_clear(&s.call_results)
 	_ = collections.array_resize(&s.call_results, len(values) / 8)
 	if len(values) >= 8 { copy(([^]u8)(raw_data(collections.to_slice(&s.call_results)))[:len(values) &~ 7], values) }
@@ -405,22 +404,22 @@ WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 	s.import_throw = true
 }
 
-WebAssembly_extern_released :: proc(c: ^Call) -> i32 {
+api_host_web_assembly_extern_released :: proc(c: ^Call) -> i32 {
 	s := wasm_store(c)
-	if s == nil || s.extern_released.count == 0 { return 0 }
+	if s == nil || s.extern_released.count == 0 do return 0
 	return i32((collections.array_pop(&s.extern_released) or_else {}))
 }
 
-WebAssembly_Instance_create :: proc(c: ^Call, module: Api_WebAssemblyModule, externs: []u8) -> i32 {
+api_host_web_assembly_instance_create :: proc(c: ^Call, module: Api_WebAssemblyModule, externs: []u8) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(externs) % 4 != 0 { return NO_STORE }
+	if s == nil || len(externs) % 4 != 0 do return NO_STORE
 	ids := (fm_memory.make_slice(u32, len(externs) / 4, context.temp_allocator) or_else nil)
 	if len(ids) > 0 { copy(([^]u8)(raw_data(ids))[:len(externs)], externs) }
 	return wasm_status(wasm.user_instance_new(s, module.data, ids))
 }
 
-WebAssembly_Instance_exports :: proc(c: ^Call, instance: i32, module: Api_WebAssemblyModule) -> string {
+api_host_web_assembly_instance_exports :: proc(c: ^Call, instance: i32, module: Api_WebAssemblyModule) -> string {
 	s := wasm_store(c)
-	if s == nil { return "[]" }
+	if s == nil do return "[]"
 	return wasm.user_instance_exports(s, instance, module.data, context.temp_allocator)
 }

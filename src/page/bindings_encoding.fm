@@ -15,7 +15,6 @@
 #import "wb:html"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 #if target.OS == .Windows {
@@ -81,7 +80,7 @@ decoder_decode :: proc(d: Lexbor_Decoder, data: []byte, stream: bool, allocator:
 	ptr   := raw_data(data)
 	if len(data) == 0 { ptr = &empty }
 	rc := wb_decoder_decode(d, ptr, uint(len(data)), stream ?0: 1, &out, &n)
-	if rc != 0 { return "", false }
+	if rc != 0 do return "", false
 	defer wb_free_enc(out)
 	return (strings.clone(string(out[:n]), allocator) or_else ""), true
 }
@@ -105,14 +104,14 @@ utf8_scrub :: proc(s: string, allocator: Allocator = context.allocator) -> strin
 // Imports
 
 // new TextEncoder().encode(s): a buffer with the UTF-8 bytes (`text` is scrubbed by the binding: USVString).
-TextEncoder_encode :: proc(c: ^Call, text: string) -> (u64, Api_Error) {
+api_host_text_encoder_encode :: proc(c: ^Call, text: string) -> (u64, Api_Error) {
 	b := buffer_create(c.page, transmute([]byte) text, c.owner)
 	if b == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
 	return b, .None
 }
 
 // encodeInto(source, destination): whole characters only; invalid bytes of the source count as U+FFFD.
-TextEncoder_encodeInto :: proc(c: ^Call, source: []u8, destination: []u8) -> Api_EncodeIntoResult {
+api_host_text_encoder_encode_into :: proc(_: ^Call, source: []u8, destination: []u8) -> Api_EncodeIntoResult {
 	src := string(source)
 	read, written := 0, 0
 
@@ -127,7 +126,7 @@ TextEncoder_encodeInto :: proc(c: ^Call, source: []u8, destination: []u8) -> Api
 		} else {
 			bytes = transmute([]u8) src[read:][:w]
 		}
-		if written + len(bytes) > len(destination) { break }
+		if written + len(bytes) > len(destination) do break
 		copy(destination[written:], bytes)
 		written += len(bytes)
 		read    += w
@@ -137,7 +136,7 @@ TextEncoder_encodeInto :: proc(c: ^Call, source: []u8, destination: []u8) -> Api
 }
 
 // new TextDecoder(label, {fatal, ignoreBOM}): RangeError for an unknown label.
-TextDecoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -> (u64, Api_Error) {
+api_host_text_decoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -> (u64, Api_Error) {
 	l := label
 	if l == "" { l = "utf-8" }
 	fatal, ignore_bom := .Fatal in options, .Ignore_BOM in options
@@ -152,9 +151,9 @@ TextDecoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOpti
 @(private)
 decoder_get :: proc(p: ^Page, h: u64) -> ^Text_Decoder { return (^Text_Decoder)(object_data(p, h, &text_decoder_vt)) }
 
-TextDecoder_encoding :: proc(c: ^Call, decoder: Api_TextDecoder) -> string { return decoder.data.name }
+api_host_text_decoder_encoding :: proc(_: ^Call, decoder: Api_TextDecoder) -> string { return decoder.data.name }
 
-TextDecoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -> Api_TextDecoderOptions {
+api_host_text_decoder_flags :: proc(_: ^Call, decoder: Api_TextDecoder) -> Api_TextDecoderOptions {
 	o: Api_TextDecoderOptions
 	if decoder.data.fatal { o += { .Fatal } }
 	if decoder.data.ignore_bom { o += { .Ignore_BOM } }
@@ -185,15 +184,15 @@ decode_into :: proc(c: ^Call, d: ^Text_Decoder, input: []byte, stream: bool) -> 
 }
 
 // decode(bytes, {stream}): the UTF-8 result (TextDecoder_output gives all of it again).
-TextDecoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -> (string, Api_Error) {
+api_host_text_decoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -> (string, Api_Error) {
 	return decode_into(c, decoder.data, input, stream)
 }
 
 // Same, from a buffer object (a fetch body, a stream chunk).
-TextDecoder_decodeBuffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -> (string, Api_Error) {
+api_host_text_decoder_decode_buffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -> (string, Api_Error) {
 	copy_of := (memory.make_slice(byte, input.data.bytes.count, context.temp_allocator) or_else nil) // the decoder must not alias a buffer it may outlive
 	copy(copy_of, collections.array_to_slice(&input.data.bytes))
 	return decode_into(c, decoder.data, copy_of, stream)
 }
 
-TextDecoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -> string { return string(collections.array_to_slice(&decoder.data.output)) }
+api_host_text_decoder_output :: proc(_: ^Call, decoder: Api_TextDecoder) -> string { return string(collections.array_to_slice(&decoder.data.output)) }

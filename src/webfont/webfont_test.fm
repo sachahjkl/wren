@@ -22,7 +22,7 @@ make_woff :: proc(ttf: []byte, lie_about_size: bool = false) -> []byte {
 	assert(err == .None)
 	n := len(tables)
 	Packed :: struct { t: Table, bytes: []byte }
-	packed, _ := memory.make_slice(Packed, int(n), context.temp_allocator)
+	packed, _ := memory.make_slice(Packed, n, context.temp_allocator)
 	size      := WOFF_HEADER + WOFF_ENTRY * n
 
 	for t, i in tables {
@@ -32,7 +32,7 @@ make_woff :: proc(ttf: []byte, lie_about_size: bool = false) -> []byte {
 		size     += align4(len(packed[i].bytes))
 	}
 
-	out, _ := memory.make_slice(byte, int(size), context.allocator)
+	out, _ := memory.make_slice(byte, size, context.allocator)
 	put32(out, 0, TAG_WOFF)
 	put32(out, 4, be32(ttf, 0))
 	put32(out, 8, u32(size))
@@ -118,7 +118,7 @@ woff_is_unpacked :: proc(t: ^testing.T) {
 		found := false
 
 		for tb in b {
-			if tb.tag != ta.tag { continue }
+			if tb.tag != ta.tag do continue
 			found = true
 			testing.expect(t, tb.length == ta.length && string(out[tb.offset:][:tb.length]) == string(ttf[ta.offset:][:ta.length]))
 			testing.expect(t, tb.offset % 4 == 0, "tables are 4-byte aligned")
@@ -163,7 +163,7 @@ woff2_real_fonts :: proc(t: ^testing.T) {
 		out, format, e := decode(w2, 1 << 26)
 		defer memory.free(out, context.allocator)
 		testing.expectf(t, e == .None && format == .Woff2, "{}: {}", name, e)
-		if e != .None { continue }
+		if e != .None do continue
 		testing.expect_value(t, validate_sfnt(out), Error.None)
 		a, _ := read_tables(out)
 		b, _ := read_tables(tt)
@@ -264,7 +264,7 @@ string_concat :: proc(parts: ..string) -> string {
 
 	for p in parts { n += len(p) }
 
-	b, _ := memory.make_slice(byte, int(n), context.temp_allocator)
+	b, _ := memory.make_slice(byte, n, context.temp_allocator)
 	i    := 0
 
 	for p in parts { copy(b[i:], p); i += len(p) }

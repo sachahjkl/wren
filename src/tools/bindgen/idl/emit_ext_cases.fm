@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The conformance cases of the extension namespaces (src/page/ext_api_generated_test.odin), run by
 // src/page/ext_api_test.odin without a browser. For each routed method:
@@ -50,7 +49,7 @@ ext_sample :: proc(p: Ext_Param) -> Ext_Arg {
 		first := true
 
 		for f in t.item.fields {
-			if f.optional { continue }
+			if f.optional do continue
 			if !first { strings.builder_write_byte(&b, ',') }
 			first = false
 			fmt.write(&b, "{:q}:{}", f.name, ext_sample(f).text)
@@ -70,7 +69,7 @@ ext_wrong :: proc(t: Ext_Type) -> (Ext_Arg, bool) {
 	kinds      := ext_json_kinds(t)
 	candidates := [5]Ext_Arg {{"true", .Bool}, {`"x"`, .String}, {"7", .Number}, {"{}", .Object}, {"[]", .Array}}
 
-	for c in candidates { if c.kind not_in kinds { return c, true } }
+	for c in candidates { if c.kind not_in kinds do return c, true }
 
 	return {}, false
 }
@@ -80,19 +79,19 @@ ext_wrong :: proc(t: Ext_Type) -> (Ext_Arg, bool) {
 @(private)
 ext_simulate :: proc(args: []Ext_Arg, params: []Ext_Param, out: []int) -> bool {
 	step :: proc(args: []Ext_Arg, ai: int, params: []Ext_Param, pi: int, out: []int) -> bool {
-		if pi == len(params) { return ai == len(args) }
+		if pi == len(params) do return ai == len(args)
 		p := params[pi]
 		if ai < len(args) {
 			k := args[ai].kind
 			if k in ext_json_kinds(p.type) {
 				out[pi] = ai
-				if step(args, ai + 1, params, pi + 1, out) { return true }
+				if step(args, ai + 1, params, pi + 1, out) do return true
 			} else if k == .Null && p.optional {
 				out[pi] = -1
-				if step(args, ai + 1, params, pi + 1, out) { return true }
+				if step(args, ai + 1, params, pi + 1, out) do return true
 			}
 		}
-		if !p.optional { return false }
+		if !p.optional do return false
 		out[pi] = -1
 		return step(args, ai, params, pi + 1, out)
 	}
@@ -103,9 +102,9 @@ ext_simulate :: proc(args: []Ext_Arg, params: []Ext_Param, out: []int) -> bool {
 @(private)
 ext_lands :: proc(args: []Ext_Arg, params: []Ext_Param, which: []int) -> bool {
 	out := (memory.make_slice(int, len(params), context.temp_allocator) or_else nil)
-	if !ext_simulate(args, params, out) { return false }
+	if !ext_simulate(args, params, out) do return false
 
-	for pi, ai in which { if out[pi] != ai { return false } }
+	for pi, ai in which { if out[pi] != ai do return false }
 
 	return true
 }
@@ -143,7 +142,7 @@ ext_struct_with :: proc(t: Ext_Type, field: string, value: string) -> string {
 		} else if !f.optional {
 			text = ext_sample(f).text
 		}
-		if text == "" { continue }
+		if text == "" do continue
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		fmt.write(&b, "{:q}:{}", f.name, text)
@@ -170,7 +169,7 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 	req_which := collections.array_make(int, 0, context.temp_allocator)
 
 	for p, i in params {
-		if p.optional { continue }
+		if p.optional do continue
 		collections.append(&req, ext_sample(p))
 		collections.append(&req_which, i)
 	}
@@ -188,7 +187,7 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 
 			if !ext_simulate(collections.to_slice(&fewer), params, out) { ext_case(o, name, ext_args_text(collections.to_slice(&fewer)), "Refused", fmt.temp("{} missing", p.name)) }
 		}
-		if !all_lands { continue }
+		if !all_lands do continue
 		// a wrong kind in its place
 		if bad, ok := ext_wrong(p.type); ok {
 			args := (memory.make_slice(Ext_Arg, len(all), context.temp_allocator) or_else nil)
@@ -214,7 +213,7 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 			}
 		}
 		// the properties of a struct
-		if p.type.kind != .Struct || p.type.seq { continue }
+		if p.type.kind != .Struct || p.type.seq do continue
 
 		for f in p.type.item.fields {
 			change :: proc(o: ^Out, name: string, all: []Ext_Arg, i: int, t: Ext_Type, field, value, want, what: string) {
@@ -251,7 +250,7 @@ ext_gate_cases :: proc(o: ^Out, it: ^Ext_Item, table: string) {
 	if it.action { line(o, table, name, first, it.permission, false, "Denied", "without an action in the manifest") }
 
 	for k in Ext_Context_Kind {
-		if k in it.contexts { continue }
+		if k in it.contexts do continue
 		line(o, table, name, k, it.permission, true, "Denied", fmt.temp("in a {} context", EXT_CONTEXT_NAMES[k]))
 	}
 }

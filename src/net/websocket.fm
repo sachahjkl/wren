@@ -32,7 +32,6 @@ time :: #import "std:temporal"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 // A socket's receive chunk and send fragment are at least this.
@@ -217,7 +216,7 @@ websocket_count :: proc(c: ^Client) -> int { return c.ws == nil ?0: c.ws.sockets
 @(private)
 websockets_destroy :: proc(c: ^Client) {
 	m := c.ws
-	if m == nil { return }
+	if m == nil do return
 	sync.mutex_lock(&m.mu)
 	m.shutting_down = true // no new handshake starts, late callbacks are dropped
 	sync.mutex_unlock(&m.mu)
@@ -247,7 +246,7 @@ websockets_destroy :: proc(c: ^Client) {
 	collections.destroy(&m.connecting)
 	collections.destroy(&m.waiting)
 	c.ws = nil
-	if pending { return } // a drain is still posted to the loop: it must find a live (empty) manager
+	if pending do return // a drain is still posted to the loop: it must find a live (empty) manager
 	collections.destroy(&m.events)
 	collections.destroy(&m.scratch)
 	memory.free(m, heap())
@@ -300,9 +299,9 @@ websocket_open :: proc(c: ^Client, d: Ws_Desc) -> base.Handle {
 // upgrade failed (a Failed event follows).
 websocket_accept :: proc(c: ^Client, h: base.Handle) -> bool {
 	m := c.ws
-	if m == nil { return false }
+	if m == nil do return false
 	s := base.pool_get(&m.sockets, h)
-	if s == nil || s.state != .Handshake { return false }
+	if s == nil || s.state != .Handshake do return false
 	if s.rid != 0 {
 		if wn_ws_accept(c.rs, s.rid) == 0 {
 			ws_push(m, Raw {kind = .Handshake_Failed, sock = h, error = ERROR_START_FAILED})
@@ -321,9 +320,9 @@ websocket_accept :: proc(c: ^Client, h: base.Handle) -> bool {
 // Queues one message. False when the socket is not open or is closing (the caller accounts for the bytes).
 websocket_send :: proc(c: ^Client, h: base.Handle, data: []byte, binary: bool) -> bool {
 	m := c.ws
-	if m == nil { return false }
+	if m == nil do return false
 	s := base.pool_get(&m.sockets, h)
-	if s == nil || s.state != .Open || s.close_wanted { return false }
+	if s == nil || s.state != .Open || s.close_wanted do return false
 	// a page that sends faster than the peer reads would grow the queue without end: past the cap the connection is
 	// closed with 1009 (message too big), as the WebSocket standard has it for data that cannot be buffered
 	if limit := max(c.settings.ws_max_buffered, 0); limit > 0 && s.out_bytes + len(data) > limit {
@@ -334,7 +333,7 @@ websocket_send :: proc(c: ^Client, h: base.Handle, data: []byte, binary: bool) -
 		ws_try_close(m, h, s)
 		return false
 	}
-	msg := Out_Msg {binary = binary}
+	msg := Out_Msg {.binary}
 	if len(data) > 0 { msg.data = (memory.make_slice(byte, len(data), heap()) or_else nil); copy(msg.data, data) }
 	fifo_push(&s.out, msg)
 	s.out_bytes += len(data)
@@ -347,9 +346,9 @@ WS_CLOSE_TOO_BIG :: 1009
 
 // Bytes queued and not yet handed to the OS.
 websocket_buffered :: proc(c: ^Client, h: base.Handle) -> int {
-	if c.ws == nil { return 0 }
+	if c.ws == nil do return 0
 	s := base.pool_get(&c.ws.sockets, h)
-	if s == nil { return 0 }
+	if s == nil do return 0
 	n := s.out_bytes
 	if s.has_cur { n += len(s.job.send_buf) - s.send_off }
 	return n
@@ -375,9 +374,9 @@ out_clear :: proc(s: ^Socket) {
 // Starts the closing handshake once the queued messages are out. `reason` is cut at 123 bytes (the caller validates).
 websocket_close :: proc(c: ^Client, h: base.Handle, code: u16, reason: string) -> bool {
 	m := c.ws
-	if m == nil { return false }
+	if m == nil do return false
 	s := base.pool_get(&m.sockets, h)
-	if s == nil || s.state != .Open || s.close_wanted { return false }
+	if s == nil || s.state != .Open || s.close_wanted do return false
 	s.close_wanted = true
 	s.close_code   = code
 	s.close_len    = copy(s.job.close_reason[:], reason)
@@ -388,7 +387,7 @@ websocket_close :: proc(c: ^Client, h: base.Handle, code: u16, reason: string) -
 
 // Silent: the socket's callbacks will not run again. False if it already ended.
 websocket_abort :: proc(c: ^Client, h: base.Handle) -> bool {
-	if c.ws == nil { return false }
+	if c.ws == nil do return false
 	return ws_release(c.ws, h)
 }
 
@@ -404,13 +403,13 @@ ws_scope_closed :: proc(data: rawptr) {
 
 @(private)
 ws_pump :: proc(m: ^Ws_Manager) {
-	if m.shutting_down { return }
+	if m.shutting_down do return
 	w := 0
 
 	for i in 0..<m.waiting.count {
 		h := m.waiting.data[i]
 		s := base.pool_get(&m.sockets, h)
-		if s == nil || s.state != .Waiting { continue }
+		if s == nil || s.state != .Waiting do continue
 		if (collections.get(&m.connecting, s.host_key) or_else {}) < s.limits.max_connecting_per_host {
 			ws_begin(m, h, s)
 		} else {
@@ -439,7 +438,7 @@ ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 @(private)
 ws_send_handshake :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> u32 {
 	c := m.client
-	if c.rs != nil { return rust_ws_begin(m, h, s) }
+	if c.rs != nil do return rust_ws_begin(m, h, s)
 	return winhttp_ws_handshake(m, s)
 }
 
@@ -448,7 +447,7 @@ ws_timeout :: proc(data: rawptr) {
 	o := (^Ws_Owner)(data)
 	defer memory.free(o, context.allocator)
 	s := base.pool_get(&o.m.sockets, o.h)
-	if s == nil || s.timer_data != o { return }
+	if s == nil || s.timer_data != o do return
 	s.timer, s.timer_data = base.NIL_HANDLE, nil
 	if s.state == .Connecting || s.state == .Handshake {
 		ev := Ws_Event {kind = .Failed, sock = o.h, error = WS_ERROR_HANDSHAKE_TIMEOUT}
@@ -461,7 +460,7 @@ ws_timeout :: proc(data: rawptr) {
 
 @(private)
 ws_clear_timer :: proc(m: ^Ws_Manager, s: ^Socket) {
-	if s.timer_data == nil { return }
+	if s.timer_data == nil do return
 	host.clear_timer(m.client.loop, s.timer)
 	memory.free(s.timer_data, context.allocator)
 	s.timer, s.timer_data = base.NIL_HANDLE, nil
@@ -469,7 +468,7 @@ ws_clear_timer :: proc(m: ^Ws_Manager, s: ^Socket) {
 
 @(private)
 ws_leave_connecting :: proc(m: ^Ws_Manager, s: ^Socket) {
-	if !s.counted { return }
+	if !s.counted do return
 	s.counted = false
 	if n := (collections.get(&m.connecting, s.host_key) or_else {}); n <= 1 {
 		k, _, _ := collections.remove_kv(&m.connecting, s.host_key)
@@ -477,11 +476,6 @@ ws_leave_connecting :: proc(m: ^Ws_Manager, s: ^Socket) {
 	} else {
 		collections.set(&m.connecting, s.host_key, n - 1)
 	}
-}
-
-@(private)
-ws_job_unref :: proc(job: ^Ws_Job) {
-	if job.refs.sub(1, .Acq_Rel) == 1 { ws_free_job(job) }
 }
 
 @(private)
@@ -497,8 +491,7 @@ ws_free_job :: proc(job: ^Ws_Job) {
 // Removes the socket and closes its handles. The only place that closes them.
 @(private)
 ws_release :: proc(m: ^Ws_Manager, h: base.Handle) -> bool {
-	s, ok := base.pool_remove(&m.sockets, h)
-	if !ok { return false }
+	s := base.pool_remove(&m.sockets, h) or_return
 	if s.timer_data != nil { host.clear_timer(m.client.loop, s.timer); memory.free(s.timer_data, context.allocator) }
 	if s.job != nil {
 		// read before closing: once a handle closes, its HANDLE_CLOSING may free the job on another thread
@@ -539,7 +532,7 @@ ws_fail :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket, code: u32, flags: u3
 // server cutting TCP before our frame's completion was reported, no longer matters). Otherwise 1006.
 @(private)
 ws_closed :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket, error: u32) {
-	ev := Ws_Event {kind = .Closed, sock = h, code = 1006, error = error}
+	ev := Ws_Event {kind = .Closed, sock = h, code = 1006, .error}
 	if s.peer_closed {
 		ev.code = s.peer_code == 0 ?WINHTTP_WEB_SOCKET_EMPTY_CLOSE_STATUS: s.peer_code
 		ev.reason, ev.clean, ev.error = s.peer_reason, true, 0
@@ -553,7 +546,7 @@ ws_pump_send :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 	if s.sending || !(s.hws != nil || s.upgraded) || !(s.state == .Open || s.state == .Closing) || s.close_issued { return }
 	job := s.job
 	if !s.has_cur {
-		if fifo_len(&s.out) == 0 { return }
+		if fifo_len(&s.out) == 0 do return
 		msg         := out_take(s)
 		job.send_buf = msg.data // nil for an empty message: still one frame
 		s.cur_binary = msg.binary
@@ -579,8 +572,8 @@ ws_pump_send :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 // stays armed: it reads the peer's close frame. 1005 is WinHTTP's "no status": the frame goes out empty.
 @(private)
 ws_try_close :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
-	if s.close_issued || s.sending || !(s.hws != nil || s.upgraded) { return }
-	if s.close_wanted && (fifo_len(&s.out) > 0 || s.has_cur) { return }
+	if s.close_issued || s.sending || !(s.hws != nil || s.upgraded) do return
+	if s.close_wanted && (fifo_len(&s.out) > 0 || s.has_cur) do return
 	s.close_issued = true
 	if s.limits.close_timeout_ms > 0 {
 		ws_clear_timer(m, s)
@@ -656,16 +649,16 @@ ws_drain :: proc(data: rawptr) {
 ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 	h := r.sock
 	s := base.pool_get(&m.sockets, h)
-	if s == nil { return } // aborted: the job may be gone, never look at it
+	if s == nil do return // aborted: the job may be gone, never look at it
 	switch r.kind {
 	case .Headers:
-		if s.state != .Connecting { return }
+		if s.state != .Connecting do return
 		s.state = .Handshake
 		ev     := Ws_Event {kind = .Handshake, sock = h, status = r.status, headers = r.headers}
 		ws_deliver(s, &ev)
 
 	case .Handshake_Failed:
-		if s.state == .Open || s.state == .Closing { return }
+		if s.state == .Open || s.state == .Closing do return
 		ws_fail(m, h, s, r.error, r.secure_flags)
 
 	case .Fragment:
@@ -678,7 +671,7 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 				if err := winhttp_ws_receive(job, s.hws); err != 0 { ws_fail(m, h, s, err); return }
 			}
 		}
-		if !(s.state == .Open || s.state == .Closing) { return }
+		if !(s.state == .Open || s.state == .Closing) do return
 		binary := r.btype == .Binary_Message || r.btype == .Binary_Fragment
 		if !s.msg_open {
 			s.msg_open, s.msg_binary = true, binary
@@ -687,9 +680,9 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 		}
 		if s.msg.count + n > s.limits.max_message { ws_fail(m, h, s, WS_ERROR_MESSAGE_TOO_BIG); return }
 		collections.append_slice(&s.msg, r.data)
-		if r.btype == .Binary_Fragment || r.btype == .Utf8_Fragment { return }
+		if r.btype == .Binary_Fragment || r.btype == .Utf8_Fragment do return
 		if !binary && !utf8.is_valid_string(string(collections.to_slice(&s.msg))) { ws_fail(m, h, s, WS_ERROR_INVALID_UTF8); return }
-		ev := Ws_Event {kind = .Message, sock = h, data = collections.to_slice(&s.msg), binary = binary}
+		ev := Ws_Event {kind = .Message, sock = h, data = collections.to_slice(&s.msg), .binary}
 		ws_deliver(s, &ev)
 		if s = base.pool_get(&m.sockets, h); s == nil { return }
 		s.msg_open = false
@@ -728,7 +721,7 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 			s.send_off   = 0
 			s.has_cur    = false
 		}
-		ev := Ws_Event {kind = .Sent, sock = h, sent = sent}
+		ev := Ws_Event {kind = .Sent, sock = h, .sent}
 		ws_deliver(s, &ev)
 		if s = base.pool_get(&m.sockets, h); s == nil { return }
 		ws_pump_send(m, h, s)

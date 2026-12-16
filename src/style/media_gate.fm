@@ -5,7 +5,6 @@
 #import "wb:dom"
 #import "wb:host"
 #import "std:collections"
-#import "std:os"
 
 // Media queries that change value without rebuilding the rules.
 //
@@ -35,11 +34,11 @@ Media_Gate :: struct {
 gateable :: proc(r: ^css.Rule) -> bool {
 	switch r.kind {
 	case .Style:
-		for n in r.nested { if !gateable(n) { return false } }
+		for n in r.nested { if !gateable(n) do return false }
 
 		return true
 	case .Media, .Supports, .Container:
-		for n in r.rules { if !gateable(n) { return false } }
+		for n in r.rules { if !gateable(n) do return false }
 
 		return true
 	case .Namespace, .Page, .Margin, .Unknown: return true
@@ -64,7 +63,7 @@ gate_add :: proc(e: ^Engine, list: css.Media_Query_List, parent: u32) -> u32 {
 		collections.array_append(&e.gate_on, true)
 		collections.array_append(&e.gate_touched, false)
 	}
-	collections.array_append(&e.gates, Media_Gate {list = list, parent = parent})
+	collections.array_append(&e.gates, Media_Gate {.list, .parent})
 	collections.array_append(&e.gate_on, css.media_matches(list, e.env) && (parent == 0 || e.gate_on.data[parent]))
 	collections.array_append(&e.gate_touched, false)
 	return u32(e.gates.count - 1)
@@ -76,7 +75,7 @@ gates_refresh :: proc(e: ^Engine) {
 	for i in 1..<e.gates.count {
 		g  := e.gates.data[i]
 		on := css.media_matches(g.list, e.env) && (g.parent == 0 || e.gate_on.data[g.parent])
-		if on == e.gate_on.data[i] { continue }
+		if on == e.gate_on.data[i] do continue
 		e.gate_on.data[i]      = on
 		e.gate_touched.data[i] = true
 		e.gates_pending        = true
@@ -95,11 +94,11 @@ entry_live :: proc(p: ^Pass, ent: ^Entry) -> bool {
 // the memory partial restyles left, rules that changed meanwhile) and the caller makes a full pass; `changed`: some computed
 // style differs (s.serial changed then).
 restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
-	if !e.gates_pending { return false, true }
+	if !e.gates_pending do return false, true
 	touched := collections.array_to_slice(&e.gate_touched)
 	defer { clear_gates_pending(e) }
-	if e.dirty { return mq_fail(e, "rules changed") }
-	if e.restyle_needed { return mq_fail(e, "a full pass is due") }
+	if e.dirty do return mq_fail(e, "rules changed")
+	if e.restyle_needed do return mq_fail(e, "a full pass is due")
 	if s.mutations != doc.mutations { return mq_fail(e, "the document changed") }
 	if base.arena_committed(&s.arena) - int(s.base_used) + s.partial_bytes > e.settings.restyle_waste_bytes { return mq_fail(e, "memory left by partial restyles") }
 	class_bits_resume(e, doc)
@@ -121,7 +120,7 @@ restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Th
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		collect_entries(p, f.h, n, &f.bloom, f.ctx, nil)
 		hit := false
 

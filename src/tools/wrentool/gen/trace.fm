@@ -18,7 +18,7 @@ WPT_FOLDER :: "Windows Kits/10/Windows Performance Toolkit"
 run_trace :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error("wrentool trace start | stop [-Out file.etl] | cancel\n"); return EXIT_USAGE }
 	f, ok := tooling.parse_flags(args[1:], "-Out=")
-	if !ok { return EXIT_USAGE }
+	if !ok do return EXIT_USAGE
 	wpr := wpr_program()
 	command: []string
 	out := tooling.flag(f, "-Out", TRACE_OUT)
@@ -30,7 +30,7 @@ run_trace :: proc(args: []string) -> int {
 	case "cancel": command = {wpr, "-cancel"}
 	case: _ = os.write_standard_error(fmt.to_string("wrentool trace: no {} (start, stop, cancel)\n", args[0])); return EXIT_USAGE
 	}
-	if code := tooling.run({ command = command }, COMMAND_LIMIT); code != 0 {
+	if code := tooling.run({ .command }, COMMAND_LIMIT); code != 0 {
 		_ = os.write_standard_error(fmt.to_string("{} failed (exit code {}). Recording needs an elevated prompt; another recording may be running (wrentool trace cancel).\n", wpr, code))
 		return 1
 	}

@@ -13,4 +13,4 @@ PREFS := [1]config.Def {
 		description = "The Unicode release the character database tables were generated from (regexp \\p{}, case folding, normalization, scripts). Informational: the tables are compiled in, so editing this does not change behaviour; regenerate with tk gen_js_unicode to move to another release."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }

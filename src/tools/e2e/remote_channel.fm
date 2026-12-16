@@ -85,7 +85,7 @@ without_the_flag_there_is_no_channel_and_no_cost :: proc(t: ^testing.T) {
 	for {
 		threads.sleep(time.Duration(i64(QUIET_WINDOW) / 1_000_000) * time.Millisecond)
 		now := api.process_cpu_ms(&plain.process)
-		if now - last < QUIET_CPU_MS { break }
+		if now - last < QUIET_CPU_MS do break
 		last = now
 	}
 
@@ -93,7 +93,7 @@ without_the_flag_there_is_no_channel_and_no_cost :: proc(t: ^testing.T) {
 	r := e2e.run(t, {e2e.wren_exe(), "ctl", "ping", "--profile", profile, "--timeout", "300"})
 	testing.expectf(t, r.code == EXIT_NO_SERVER, "ctl finds no server: {}, {}", r.code, r.err)
 
-	if base.perf_skip("idle Wren: CPU time and frames drawn") { return }
+	if base.perf_skip("idle Wren: CPU time and frames drawn") do return
 	p := e2e.launch(t, {hidden = true})
 	api.wait_quiet(p.s)
 	// settled: no frame for a while, whatever a first second still had to do
@@ -120,7 +120,7 @@ without_the_flag_there_is_no_channel_and_no_cost :: proc(t: ^testing.T) {
 what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 	server  := e2e.test_server(t)
 	profile := e2e.temp_profile(t)
-	p       := e2e.launch(t, {profile = profile})
+	p       := e2e.launch(t, {.profile})
 	s       := p.s
 	// (the profile's writer writes it on its own thread: the channel answers before it is there)
 	e2e.wait_file(t, fmt.temp("{}/remote.json", profile))
@@ -176,7 +176,7 @@ what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 
 	for line in (strings.split_lines(stacks, context.temp_allocator) or_else nil) {
 		idx := strings.index_string(line, "[wren.exe+0x")
-		if idx < 0 { continue }
+		if idx < 0 do continue
 		if !named { has_browser_frame = true; break }
 		prefix := line[:idx]
 		if strings.contains(prefix, "+0x") && !strings.contains(prefix, "+0xFFFFFFFF") {
@@ -274,8 +274,8 @@ only_this_user_is_let_in :: proc(t: ^testing.T, name: string) -> bool {
 
 	for i in 0..<size.count {
 		ace: rawptr
-		if !GetAce(acl, i, &ace) { return false }
-		if !EqualSid(rawptr(uintptr(ace) + ACE_SID_OFFSET), me) { return false }
+		if !GetAce(acl, i, &ace) do return false
+		if !EqualSid(rawptr(uintptr(ace) + ACE_SID_OFFSET), me) do return false
 	}
 
 	return true
@@ -333,7 +333,7 @@ two_wrens_have_their_own_names_and_a_taken_name_is_an_error :: proc(t: ^testing.
 @(test)
 quit_with_a_client_connected :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	p       := e2e.launch(t, {profile = profile})
+	p       := e2e.launch(t, {.profile})
 	name    := (strings.clone(p.wren.name, context.temp_allocator) or_else "")
 	c: api.Conn
 	testing.expect(t, api.connect(&c, name, e2e.PROCESS_WAIT_MS))

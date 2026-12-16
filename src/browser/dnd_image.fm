@@ -24,7 +24,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 
 DND_IMAGE_PREFS := [2]config.Def {
 	{name = "browser.dnd.image_opacity", kind = .Float, default = {f = 0.7}, bounded = true, min = 0, max = 1,
@@ -79,7 +78,7 @@ Dnd_Picture :: struct { size, hot: [2]int, middle: [4]u8 }
 dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 	dnd_image_end(app)
 	s := page.drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	window_own(app).dimg.state, window_own(app).dimg.pos, window_own(app).dimg.shown = .Ready, pointer, true
 	scale   := page_scale(app)
 	limit   := app.dnd.cfg.image_max_px
@@ -125,7 +124,7 @@ dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 // Where element `el` is painted (page area px of the viewport, its whole box, on the screen or not).
 @(private = "file")
 element_paint_bounds :: proc(app: ^App, t: ^Tab, el: base.Handle) -> (draw.Rect, bool) {
-	if t.page == nil || !t.layout.valid { return {}, false }
+	if t.page == nil || !t.layout.valid do return {}, false
 	r, found := tab_box_of(t, el, draw.rect_size(active_window(app).page_rect), t.scroll)
 	if !found || r.bounds.max.x <= r.bounds.min.x || r.bounds.max.y <= r.bounds.min.y { return {}, false }
 	return draw.rect_shift(draw.Rect {r.bounds.min, r.bounds.max}, -doc_scroll_vec(t)), true
@@ -136,19 +135,19 @@ element_paint_bounds :: proc(app: ^App, t: ^Tab, el: base.Handle) -> (draw.Rect,
 selection_bounds :: proc(app: ^App, t: ^Tab) -> (draw.Rect, bool) {
 	p        := t.page
 	a, b, ok := page.selection_range(p)
-	if !ok || a == b || !t.layout.valid { return {}, false }
+	if !ok || a == b || !t.layout.valid do return {}, false
 	l := &t.layout
 	v := tab_view(t, draw.rect_size(active_window(app).page_rect), t.scroll, cull = false)
-	if v == nil { return {}, false }
+	if v == nil do return {}, false
 	api := page_text_api(&app.page_render.fonts, &app.measure, &app.page_settings.style)
 	out: draw.Rect
 	found := false
 
 	for i in 0..<l.items.count {
 		it := &l.items.data[i]
-		if it.kind != .Text { continue }
+		if it.kind != .Text do continue
 		ia, ib, in_range := lay.item_range(l, p.doc, i, a, b)
-		if !in_range || ia == ib { continue }
+		if !in_range || ia == ib do continue
 		off    := v.offsets[it.space]
 		x0, x1 := lay.item_caret_x(l, it, ia, api), lay.item_caret_x(l, it, ib, api)
 		r      := draw.Rect {{it.rect.min.x + off.x + min(x0, x1), it.rect.min.y + off.y}, {it.rect.min.x + off.x + max(x0, x1), it.rect.max.y + off.y}}
@@ -185,14 +184,14 @@ start_paint :: proc(app: ^App, mode: Picture_Of, el: base.Handle, bounds: draw.R
 @(private = "file")
 paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 	t := current_tab(app)
-	if t == nil || t.page == nil || !t.layout.valid { return 0 }
+	if t == nil || t.page == nil || !t.layout.valid do return 0
 	p := t.page
-	if t.layout.mutations != p.doc.mutations { return 0 } // (a dragstart handler changed the page: its items show strings that may be gone)
+	if t.layout.mutations != p.doc.mutations do return 0 // (a dragstart handler changed the page: its items show strings that may be gone)
 	l    := &t.layout
 	d    := p.doc
 	b    := window_own(app).dimg.bounds
 	size := [2]int {int(b.max.x - b.min.x), int(b.max.y - b.min.y)}
-	if !draw.offscreen_begin(dc, size) { return 0 }
+	if !draw.offscreen_begin(dc, size) do return 0
 	circular := draw.set_circular_corners(dc, true)
 	interp   := draw.set_interpolation(dc, .Srgb)
 	v        := tab_view(t, draw.rect_size(active_window(app).page_rect), t.scroll, cull = false)
@@ -213,17 +212,17 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 		case .Element:
 			if it.node == base.NIL_HANDLE || !dom.is_ancestor_or_self(d, window_own(app).dimg.el, it.node) { continue }
 		case .Selection:
-			if !has_sel { continue }
+			if !has_sel do continue
 			#partial switch it.kind {
 			case .Text:
 				ia, ib, in_range := lay.item_range(l, d, i, sel_a, sel_b)
-				if !in_range || ia == ib { continue }
+				if !in_range || ia == ib do continue
 				// only the selected part of the piece of text
 				x0, x1 := lay.item_caret_x(l, it, ia, api), lay.item_caret_x(l, it, ib, api)
 				draw.push_clip(dc, {{r.min.x + min(x0, x1), r.min.y}, {r.min.x + max(x0, x1), r.max.y}})
 				clipped = true
 			case .Replaced:
-				if !lay.node_in_range(d, it.node, sel_a, sel_b) { continue }
+				if !lay.node_in_range(d, it.node, sel_a, sel_b) do continue
 			case: continue
 			}
 		}
@@ -293,12 +292,12 @@ set_plain_picture :: proc(app: ^App, w: ^Browser_Window) {
 @(private = "file")
 readback_tick :: proc(data: rawptr) {
 	app := the_app
-	if app == nil { return }
+	if app == nil do return
 	packed := u64(uintptr(data))
 	w      := window_by_id(app, int(packed >> 32))
-	if w == nil { return }
+	if w == nil do return
 	d := &w.own.dimg
-	if d.state != .Readback || u64(d.readback) != packed & 0xFFFF_FFFF { return }
+	if d.state != .Readback || u64(d.readback) != packed & 0xFFFF_FFFF do return
 	pixels, size, st := render.readback_poll(&app.r, d.readback, context.temp_allocator)
 	switch st {
 	case .None, .Pending:

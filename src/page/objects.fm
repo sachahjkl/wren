@@ -20,7 +20,6 @@ fmt :: #import "std:format"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 OBJECT_TAG :: u64(1) << 63
 
@@ -80,27 +79,26 @@ objects_destroy :: proc(p: ^Page) {
 is_object :: #force_inline proc "contextless" (h: u64) -> bool { return h & OBJECT_TAG != 0 }
 
 object_create :: proc(p: ^Page, vt: ^Object_VTable, data: rawptr, owner: u32) -> u64 {
-	h, o  := base.pool_insert_tagged(&p.objects.pool, p.tag, Object {vt = vt, data = data, owner = owner})
+	h, o  := base.pool_insert_tagged(&p.objects.pool, p.tag, Object {.vt, .data, .owner})
 	o.self = h
 	return u64(h) | OBJECT_TAG
 }
 
 object_get :: proc(p: ^Page, h: u64) -> ^Object {
-	if !is_object(h) { return nil }
+	if !is_object(h) do return nil
 	return base.pool_get(&p.objects.pool, base.Handle(h &~ OBJECT_TAG))
 }
 
 // The data of an object of the given kind, nil when the handle is stale or of another kind.
 object_data :: proc(p: ^Page, h: u64, vt: ^Object_VTable) -> rawptr {
 	o := object_get(p, h)
-	if o == nil || o.vt != vt { return nil }
+	if o == nil || o.vt != vt do return nil
 	return o.data
 }
 
 object_release :: proc(p: ^Page, h: u64) -> bool {
-	if !is_object(h) { return false }
-	o, ok := base.pool_remove_tagged(&p.objects.pool, base.Handle(h &~ OBJECT_TAG))
-	if !ok { return false }
+	if !is_object(h) do return false
+	o := base.pool_remove_tagged(&p.objects.pool, base.Handle(h &~ OBJECT_TAG)) or_return
 	if o.vt != nil && o.vt.destroy != nil { o.vt.destroy(p, o.data) }
 	dom.listeners_free(&o.listeners, nil)
 	return true
@@ -112,7 +110,7 @@ object_release :: proc(p: ^Page, h: u64) -> bool {
 // `capture` matters for the Window only (the one object in a propagation path, js_dom_events.odin).
 object_add_listener :: proc(p: ^Page, h: u64, type: string, callback, user: u32, once: bool, owner: u32, capture: bool = false) -> (dom.Listener_Id, dom.Error) {
 	o := object_get(p, h)
-	if o == nil { return 0, .Invalid_Handle }
+	if o == nil do return 0, .Invalid_Handle
 	// (the list's rules are the nodes': dom.listener_add; ids come from the document's counter, so that a node's and an
 	// object's never meet)
 	id, err := dom.listener_add(&o.listeners, nil, p.doc.next_listener, type, callback, user, owner, capture, once, false, page_work(p, .Background), p.settings.dom.max_listeners)
@@ -123,35 +121,35 @@ object_add_listener :: proc(p: ^Page, h: u64, type: string, callback, user: u32,
 // (tombstones are dropped once they are half the list: dom.listener_remove)
 object_remove_listener :: proc(p: ^Page, h: u64, id: dom.Listener_Id) -> dom.Error {
 	o := object_get(p, h)
-	if o == nil { return .Invalid_Handle }
+	if o == nil do return .Invalid_Handle
 	return dom.listener_remove(&o.listeners, nil, id)
 }
 
 // Every listener of the object goes (tombstones: a dispatch in progress skips them).
 object_erase_listeners :: proc(p: ^Page, h: u64) {
 	o := object_get(p, h)
-	if o == nil { return }
+	if o == nil do return
 	dom.listeners_erase(&o.listeners, nil)
 }
 
 // True when someone listens for `type` (lets a source skip work nobody would see).
 object_has_listener :: proc(p: ^Page, h: u64, type: string) -> bool {
 	o := object_get(p, h)
-	if o == nil { return false }
+	if o == nil do return false
 	return dom.listeners_have(collections.array_to_slice(&o.listeners), type)
 }
 
 // Whether some node of the document, or its Window, has a listener of `type`: an event of the user's of that type would
 // run the page's code. (The document counts its listeners by type: no walk of its nodes.)
 page_listens :: proc(p: ^Page, type: string) -> bool {
-	if dom.listens(p.doc, type) { return true }
+	if dom.listens(p.doc, type) do return true
 	return p.web != nil && p.web.window != 0 && object_has_listener(p, p.web.window, type)
 }
 
 // Fires `ev` at an object (no propagation path: objects are leaves). The object may be released by a listener.
 object_dispatch :: proc(p: ^Page, h: u64, proto: dom.Event) -> bool {
 	o := object_get(p, h)
-	if o == nil || p.closed { return true }
+	if o == nil || p.closed do return true
 	ev       := proto
 	ev.type   = (strings.clone(proto.type, context.allocator) or_else "")
 	ev.data   = (strings.clone(proto.data, context.allocator) or_else "")
@@ -177,13 +175,13 @@ object_dispatch :: proc(p: ^Page, h: u64, proto: dom.Event) -> bool {
 @(private)
 run_object_listeners :: proc(p: ^Page, h: u64, eh: base.Handle, snapshot: []dom.Listener, loaf_type: string) {
 	Object_Run :: struct { p: ^Page, h: u64, eh: base.Handle, loaf_type: string }
-	r := Object_Run {p = p, h = h, eh = eh, loaf_type = loaf_type}
+	r := Object_Run {.p, .h, .eh, .loaf_type}
 	dom.listeners_run(dom.Listener_Target {
 			user = &r,
 			list = proc(user: rawptr) -> (^collections.Array(dom.Listener), ^dom.Document) {
 				r := (^Object_Run)(user)
 				o := object_get(r.p, r.h)
-				if o == nil || r.p.closed { return nil, nil }
+				if o == nil || r.p.closed do return nil, nil
 				return &o.listeners, nil
 			},
 			run = proc(user: rawptr, l: dom.Listener) -> bool {
@@ -194,11 +192,11 @@ run_object_listeners :: proc(p: ^Page, h: u64, eh: base.Handle, snapshot: []dom.
 				// a message posted to the window is fired once per world, each with its own copy of the data (ext_worlds.odin)
 				if p.ext_doc != nil && p.ext_doc.message_owner != 0 && !world_listener_takes(p, r.h, r.eh, l.owner) { return true }
 				inst := instance_by_index(p, l.owner)
-				if inst == nil { return true }
+				if inst == nil do return true
 				argv := [3]u32 {l.user, u32(u64(r.eh)), u32(u64(r.eh) >> 32)}
 				if r.loaf_type != "" { loaf_set_invoker(p, .Event_Listener, r.loaf_type) } // Long Animation Frames: invoker is the event type
 				scope := host.work_enter(p.loop, callback_work(l.work, p.loop.work.class))
-				call_guest(p, inst, l.callback, argv[:])
+				call_guest(p, inst, l.callback, argv)
 				host.work_leave(p.loop, scope)
 				return true
 			},
@@ -218,7 +216,7 @@ call_guest :: proc(p_in: ^Page, inst: ^wasm.Instance, table_index: u32, argv: []
 	// a callback of another document's realm (a listener it added to a node here): its tasks, its checkpoint
 	p := p_in
 	if inst != nil && inst.user != p { if owner := (^Page)(inst.user); owner != nil { p = owner } }
-	if inst == nil || inst.dead || p.closed || realm_halted(p) { return false }
+	if inst == nil || inst.dead || p.closed || realm_halted(p) do return false
 	task   := p.objects.depth == 0 ?timeline_task_begin(p): 0 // a task of the page: long ones are Long Tasks (timeline.odin)
 	opened := p.objects.depth == 0 ?loaf_frame_begin(p): false // Long Animation Frames (timeline_loaf.odin)
 	loaf   := p.objects.depth == 0 ?loaf_script_in(p): 0
@@ -235,7 +233,7 @@ call_guest :: proc(p_in: ^Page, inst: ^wasm.Instance, table_index: u32, argv: []
 
 // Calls an export of a module as a task of the page (embedders and tests): the microtask checkpoint runs afterwards.
 call_export :: proc(p: ^Page, inst: ^wasm.Instance, name: cstring, argv: []u32 = nil) -> wasm.Call_Result {
-	if inst == nil || inst.dead || p.closed || realm_halted(p) { return .Trapped }
+	if inst == nil || inst.dead || p.closed || realm_halted(p) do return .Trapped
 	task   := p.objects.depth == 0 ?timeline_task_begin(p): 0
 	opened := p.objects.depth == 0 ?loaf_frame_begin(p): false
 	loaf   := p.objects.depth == 0 ?loaf_script_in(p): 0
@@ -267,7 +265,7 @@ queue_microtask :: proc(p: ^Page, m: Microtask) {
 // number (preference page.max_microtasks_per_checkpoint) and the rest waits for the next checkpoint, so a page cannot
 // freeze the browser this way.
 microtask_checkpoint :: proc(p: ^Page) {
-	if p.objects.draining || p.closed { return }
+	if p.objects.draining || p.closed do return
 	p.objects.draining = true
 	defer p.objects.draining = false
 	defer if p.objects.depth == 0 { p.anim.task_held = false } // the end of the page's task: its time moves (document_time_ms)
@@ -282,7 +280,7 @@ microtask_checkpoint :: proc(p: ^Page) {
 	defer if q.micro_head > 0 && !p.closed { collections.remove_range(&q.microtasks, 0, q.micro_head); q.micro_head = 0 }
 
 	for q.microtasks.count > q.micro_head || ((p.js != nil || p.worlds.count > 0) && js_checkpoint(p) && q.microtasks.count > q.micro_head) || shadow_signal_slots(p) {
-		if realm_halted(p) { return } // a terminated worker runs nothing more
+		if realm_halted(p) do return // a terminated worker runs nothing more
 		if q.microtasks.count == q.micro_head {
 			// slotchange fired: counted as a microtask (a listener that keeps changing slots cannot loop forever)
 			ran += 1
@@ -299,19 +297,19 @@ microtask_checkpoint :: proc(p: ^Page) {
 		if q.micro_head == q.microtasks.count { collections.array_clear(&q.microtasks); q.micro_head = 0 }
 		ran  += 1
 		inst := instance_by_index(p, m.instance)
-		if inst == nil { continue }
+		if inst == nil do continue
 		p.objects.depth += 1
 		res: wasm.Call_Result
 		if m.promise == 0 {
 			argv := [1]u32 {m.user}
-			res   = wasm.call_indirect(inst, m.callback, argv[:])
+			res   = wasm.call_indirect(inst, m.callback, argv)
 		} else {
 			argv := [4]u32 {m.user, u32(m.promise), u32(m.promise >> 32), u32(m.state)}
-			res   = wasm.call_indirect(inst, m.callback, argv[:])
+			res   = wasm.call_indirect(inst, m.callback, argv)
 		}
 		p.objects.depth -= 1
 		if res != .Ok { guest_failed(p, inst) }
-		if p.closed { return }
+		if p.closed do return
 	}
 
 	if p.web != nil && p.web.idb != nil && p.web.idb.cleanup_needed { idb_cleanup(p) } // IndexedDB transactions go inactive

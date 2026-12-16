@@ -6,7 +6,6 @@ mem :: #import "std:memory"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "wb:css"
 #import "wb:dom"
@@ -108,12 +107,12 @@ fail :: proc(e: ^Engine, why: string) -> (bool, bool) {
 
 @(private)
 connected :: proc(doc: ^dom.Document, h: base.Handle) -> bool {
-	if dom.has_shadow_trees(doc) { return dom.is_connected(doc, h) }
+	if dom.has_shadow_trees(doc) do return dom.is_connected(doc, h)
 
 	for cur := h; cur != base.NIL_HANDLE; {
-		if cur == doc.root { return true }
+		if cur == doc.root do return true
 		n := dom.get(doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		cur = n.parent
 	}
 
@@ -192,19 +191,19 @@ Lost_Place :: struct { prev, next: base.Handle }
 
 @(private = "file")
 mark :: proc(m: ^Marker, h: base.Handle, sub: bool, loc := #caller_location) {
-	if !is_element_node(m.doc, h) { return }
+	if !is_element_node(m.doc, h) do return
 	if sub && trace_restyle() { _mk_0 := (fmt.to_string("{} {} | {}", loc.line, trace_note, trace_cause, allocator = context.allocator)); _ = collections.map_set(&trace_roots, _mk_0, (collections.map_get(&trace_roots, _mk_0) or_else {}) + (1)) }
 	bits := mark_bits(m.marks, h)^
 	nb   := bits | (sub ?M_SUB: M_SELF)
-	if nb == bits { return }
+	if nb == bits do return
 	mark_bits(m.marks, h)^ = nb
-	if bits != 0 { return } // its ancestors were flagged with it
+	if bits != 0 do return // its ancestors were flagged with it
 	collections.array_append(&m.marked, h)
 
 	// the walk goes down the flat tree: so does the trail to the marked element
 	for p := m.shadows ?flat_parent_element(m.doc, h): parent_element(&m.mc, h); p != base.NIL_HANDLE; p = m.shadows ?flat_parent_element(m.doc, p): parent_element(&m.mc, p) {
 		pb := mark_bits(m.marks, p)
-		if pb^ & M_CHILD != 0 { break }
+		if pb^ & M_CHILD != 0 do break
 		if pb^ == 0 { collections.array_append(&m.marked, p) }
 		pb^ |= M_CHILD
 	}
@@ -216,9 +215,9 @@ mark_bits :: #force_inline proc(marks: []u8, h: base.Handle) -> ^u8 { return &ma
 // The invalidation index of the rules of the tree `h` is in.
 @(private = "file")
 ix_of :: proc(m: ^Marker, h: base.Handle) -> ^Inv_Index {
-	if !m.shadows { return m.ix }
+	if !m.shadows do return m.ix
 	ctx := node_ctx(m.p, h)
-	if ctx.root == base.NIL_HANDLE { return m.ix }
+	if ctx.root == base.NIL_HANDLE do return m.ix
 	if ix, ok := collections.map_get(&m.ixs, ctx.root); ok { return ix }
 	ix := inv_index_of(m.e, ctx.set)
 	if ix.give_up { m.fail = "selectors nested too deep" }
@@ -232,15 +231,15 @@ ix_of :: proc(m: ^Marker, h: base.Handle) -> ^Inv_Index {
 ixs_for :: proc(m: ^Marker, h: base.Handle) -> []^Inv_Index {
 	out := collections.array_make(^Inv_Index, 2, context.temp_allocator)
 	collections.array_append(&out, ix_of(m, h))
-	if !m.shadows { return collections.array_to_slice(&out) }
+	if !m.shadows do return collections.array_to_slice(&out)
 	n := dom.get(m.doc, h)
-	if n == nil { return collections.array_to_slice(&out) }
+	if n == nil do return collections.array_to_slice(&out)
 	if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.array_append(&out, inv_index_of(m.e, ctx_for_root(m.p, n.shadow).set)) }
 
 	for s, hops := n.slot, 0; s != base.NIL_HANDLE && hops < 256; hops += 1 {
 		collections.array_append(&out, ix_of(m, s))
 		sn := dom.get(m.doc, s)
-		if sn == nil { break }
+		if sn == nil do break
 		s = sn.slot
 	}
 
@@ -252,7 +251,7 @@ ixs_for :: proc(m: ^Marker, h: base.Handle) -> []^Inv_Index {
 ixs_for_children :: proc(m: ^Marker, p, child: base.Handle) -> []^Inv_Index {
 	out := collections.array_make(^Inv_Index, 2, context.temp_allocator)
 	collections.array_append(&out, ix_of(m, child))
-	if !m.shadows { return collections.array_to_slice(&out) }
+	if !m.shadows do return collections.array_to_slice(&out)
 	if n := dom.get(m.doc, p); n != nil && n.kind == .Element && n.shadow != base.NIL_HANDLE {
 		collections.array_append(&out, inv_index_of(m.e, ctx_for_root(m.p, n.shadow).set))
 	}
@@ -262,10 +261,10 @@ ixs_for_children :: proc(m: ^Marker, p, child: base.Handle) -> []^Inv_Index {
 @(private = "file")
 next_element :: proc(m: ^Marker, h: base.Handle) -> base.Handle {
 	n := dom.get(m.doc, h)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 
 	for cur := n.next; cur != base.NIL_HANDLE; cur = dom.get(m.doc, cur).next {
-		if is_element_node(m.doc, cur) { return cur }
+		if is_element_node(m.doc, cur) do return cur
 	}
 
 	return base.NIL_HANDLE
@@ -305,7 +304,7 @@ apply_gap :: proc(m: ^Marker, nx, pv: base.Handle, r: Reach) {
 
 		for x := nx; x != base.NIL_HANDLE; x = next_element(m, x) {
 			k += 1
-			if !r.all_next && k > r.next { break }
+			if !r.all_next && k > r.next do break
 			sibs(m, x, r)
 		}
 	}
@@ -323,7 +322,7 @@ apply_keyed :: proc(m: ^Marker, x: base.Handle, k: ^Keyed_Reach) {
 	if k.by_id.count > 0 {
 		if id, has := attr(n, "id"); has { if r, ok := collections.map_get(&k.by_id, id); ok { apply(m, x, r) } }
 	}
-	if k.by_class.count == 0 { return }
+	if k.by_class.count == 0 do return
 	if cls, has := attr(n, "class"); has {
 		rest := cls
 
@@ -371,7 +370,7 @@ mark_keyed :: proc(m: ^Marker, h: base.Handle, set: u32) {
 // another of the same set adds nothing, and the sets of one element take one walk: scanned as they came, they were 8 % of a restyle.
 @(private = "file")
 marks_keyed_scan :: proc(m: ^Marker) {
-	if m.keyed.count == 0 { return }
+	if m.keyed.count == 0 do return
 	roots := collections.map_make(base.Handle, collections.Array(u32), m.keyed.count, context.temp_allocator)
 
 	outer: for _me0 in m.keyed.entries { if _me0.state != .Occupied do continue; pair := _me0.key;
@@ -414,7 +413,7 @@ marks_keyed_scan :: proc(m: ^Marker) {
 
 			for ch := dom.flat_first_child(m.doc, x); ch != base.NIL_HANDLE; ch = dom.flat_next(m.doc, ch) {
 				n := dom.get(m.doc, ch)
-				if n == nil || n.kind != .Element { continue }
+				if n == nil || n.kind != .Element do continue
 				m.e.last_restyle.keyed_steps += 1
 				if carries_key(n, keys) { mark(m, ch, false) }
 				collections.array_append(&stack, ch)
@@ -425,17 +424,17 @@ marks_keyed_scan :: proc(m: ^Marker) {
 
 @(private = "file")
 carries_key :: proc(n: ^dom.Node, keys: ^Key_Lookup) -> bool {
-	if collections.map_has(&keys.types, n.name) { return true }
+	if collections.map_has(&keys.types, n.name) do return true
 
 	for a in n.attrs {
-		for k in collections.array_to_slice(&keys.attrs) { if base.ascii_equal_fold(a.name, k) { return true } }
+		for k in collections.array_to_slice(&keys.attrs) { if base.ascii_equal_fold(a.name, k) do return true }
 
 		switch a.name {
-		case "id": if collections.map_has(&keys.ids, a.value) { return true }
+		case "id": if collections.map_has(&keys.ids, a.value) do return true
 		case "class":
 			rest := a.value
 
-			for c in token_next(&rest) { if collections.map_has(&keys.classes, c) { return true } }
+			for c in token_next(&rest) { if collections.map_has(&keys.classes, c) do return true }
 		}
 	}
 
@@ -453,15 +452,15 @@ each_class :: proc(v: string, out: ^collections.Map(string, bool)) {
 @(private = "file")
 anchor_could_match :: proc(mc: ^Match_Ctx, el: base.Handle, comp: css.Compound) -> bool {
 	n := dom.get(mc.doc, el)
-	if n == nil || n.kind != .Element { return false }
+	if n == nil || n.kind != .Element do return false
 	saved := mc.ignore_state
 	mc.ignore_state = true
 	defer mc.ignore_state = saved
 
 	for s in comp.simples {
-		if s.kind == .Pseudo_Class && s.pseudo == .Has { continue }
+		if s.kind == .Pseudo_Class && s.pseudo == .Has do continue
 		if s.kind == .Pseudo_Class && (s.pseudo == .Not || s.pseudo == .Is || s.pseudo == .Where) && s.list != nil && list_has_has(s.list^) { continue }
-		if !matches_simple(mc, el, n, s) { return false }
+		if !matches_simple(mc, el, n, s) do return false
 	}
 
 	return true
@@ -469,13 +468,13 @@ anchor_could_match :: proc(mc: ^Match_Ctx, el: base.Handle, comp: css.Compound) 
 
 @(private = "file")
 list_has_has :: proc(list: css.Selector_List, depth: int = 0) -> bool {
-	if depth > 16 { return true }
+	if depth > 16 do return true
 
 	for &c in list {
 		for comp in c.compounds {
 			for s in comp.simples {
-				if s.kind == .Pseudo_Class && s.pseudo == .Has { return true }
-				if s.list != nil && list_has_has(s.list^, depth + 1) { return true }
+				if s.kind == .Pseudo_Class && s.pseudo == .Has do return true
+				if s.list != nil && list_has_has(s.list^, depth + 1) do return true
 			}
 		}
 	}
@@ -491,7 +490,7 @@ list_has_has :: proc(list: css.Selector_List, depth: int = 0) -> bool {
 @(private = "file")
 has_invalidate :: proc(m: ^Marker, x: base.Handle, self: bool, feat: Has_Change = Has_Change {}, beside: bool = false, from_hop: int = 0) {
 	ix := ix_of(m, x)
-	if !ix.uses_has || ix.has_anchors.count == 0 { return }
+	if !ix.uses_has || ix.has_anchors.count == 0 do return
 	feat := feat
 	// the masks are of the document's watch, which only the index of the document's own rules sets up (watch_sync)
 	if feat.kind == .Tree && (ix.watched != m.doc || ix.watched_gen != m.doc.journal.watch.gen) { feat.known = false }
@@ -507,22 +506,22 @@ has_invalidate :: proc(m: ^Marker, x: base.Handle, self: bool, feat: Has_Change 
 	top := 0
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
-		if !has_tests(ha.feat, feat) || (beside && !ha.feat.sibling) { continue }
+		if !has_tests(ha.feat, feat) || (beside && !ha.feat.sibling) do continue
 		concerned[n] = &ha
 		n += 1
 		if ha.feat.sibling { readers[n_readers] = &ha; n_readers += 1 }
 		if ha.hops < 0 { top = -1 } else if top >= 0 { top = max(top, ha.hops) }
 	}
 
-	if n == 0 { return }
+	if n == 0 do return
 	concerned, readers = concerned[:n], readers[:n_readers]
 	test :: proc(m: ^Marker, anchors: []^Has_Anchor, a: base.Handle, hop: int) {
 		for hap in anchors {
 			ha := hap
-			if ha.hops >= 0 && hop > ha.hops { continue } // (`:has(> .a)`: only the parent of the changed element)
+			if ha.hops >= 0 && hop > ha.hops do continue // (`:has(> .a)`: only the parent of the changed element)
 			if anchor_could_match(&m.mc, a, ha.compound) && anchor_could_match(&m.mc, a, ha.around) {
 				trace_why = "not exact, or no members"
-				if m.exact && ha.exact && ha.members != nil && !has_flip(m, ha, a) { continue }
+				if m.exact && ha.exact && ha.members != nil && !has_flip(m, ha, a) do continue
 				if trace_restyle() { trace_note = fmt.temp(":has() anchor why={} m.exact={} members={} exact={} chain={} unkeyed={} hops={} classes={} attrs={} ids={} types={}", trace_why, m.exact, ha.members != nil, ha.exact, ha.chain, ha.feat.unkeyed, ha.hops, trace_keys(ha.feat.classes), trace_keys(ha.feat.attrs), trace_keys(ha.feat.ids), trace_keys(ha.feat.types)) }
 				apply(m, a, ha.reach)
 				trace_note = ""
@@ -530,11 +529,11 @@ has_invalidate :: proc(m: ^Marker, x: base.Handle, self: bool, feat: Has_Change 
 		}
 	}
 	if self { test(m, concerned, x, from_hop) }
-	if beside { return }
+	if beside do return
 	hop := from_hop
 
 	for cur := x; cur != base.NIL_HANDLE; cur = parent_element(&m.mc, cur) {
-		if top >= 0 && hop > top { break }
+		if top >= 0 && hop > top do break
 		if cur != x {
 			// the elements inserted under one parent walk up the same ancestors: from one reached before at a hop no farther than this one,
 			// everything above was tested with at least as many anchors (test skips only by being too far)
@@ -603,7 +602,7 @@ children_inserted :: proc(m: ^Marker, p, at: base.Handle) {
 @(private = "file")
 walk_seen :: proc(m: ^Marker, x: base.Handle, ix: ^Inv_Index, dir: u8) -> bool {
 	key := Walk_Key {x, ix, dir}
-	if collections.map_has(&m.walked, key) { return true }
+	if collections.map_has(&m.walked, key) do return true
 	collections.map_set(&m.walked, key, true)
 	return false
 }
@@ -613,13 +612,13 @@ walk_seen :: proc(m: ^Marker, x: base.Handle, ix: ^Inv_Index, dir: u8) -> bool {
 position_changed :: proc(m: ^Marker, ix: ^Inv_Index, nx, pv: base.Handle) {
 	if ix.pos_fwd.used {
 		for x := nx; x != base.NIL_HANDLE; x = next_element(m, x) {
-			if walk_seen(m, x, ix, 0) { break }
+			if walk_seen(m, x, ix, 0) do break
 			apply_keyed(m, x, &ix.pos_fwd)
 		}
 	}
 	if ix.pos_bwd.used {
 		for x := pv; x != base.NIL_HANDLE; x = prev_element(&m.mc, x) {
-			if walk_seen(m, x, ix, 1) { break }
+			if walk_seen(m, x, ix, 1) do break
 			apply_keyed(m, x, &ix.pos_bwd)
 		}
 	}
@@ -633,7 +632,7 @@ position_changed :: proc(m: ^Marker, ix: ^Inv_Index, nx, pv: base.Handle) {
 @(private = "file")
 edges_changed :: proc(m: ^Marker, ix: ^Inv_Index, p: base.Handle) {
 	key := Walk_Key {p, ix, 4}
-	if collections.map_has(&m.emptied, key) { return }
+	if collections.map_has(&m.emptied, key) do return
 	collections.map_set(&m.emptied, key, true)
 	if ix.edge_first.used { along(m, p, &ix.edge_first, ix.edge_first_depth, false) }
 	if ix.edge_last.used { along(m, p, &ix.edge_last, ix.edge_last_depth, true) }
@@ -661,9 +660,9 @@ along :: proc(m: ^Marker, p: base.Handle, k: ^Keyed_Reach, depth: int, back: boo
 		collections.array_append(&counted, c)
 		came := collections.map_has(&m.came, x) || x == flipped
 		if moved < 0 && (x == flipped || (c && came)) { moved = zone.count - 1 }
-		if !c || came { continue }
+		if !c || came do continue
 		kept += 1
-		if kept == max(depth, 1) { break }
+		if kept == max(depth, 1) do break
 	}
 
 	// the element that stood next to a removed one on the edge's side: what follows it in the zone moved (none, gone, moved itself: all of it)
@@ -671,14 +670,13 @@ along :: proc(m: ^Marker, p: base.Handle, k: ^Keyed_Reach, depth: int, back: boo
 		beside, known := element_from(m, p, back ?at.next: at.prev, !back)
 		from_here     := 0
 		if known && beside != base.NIL_HANDLE && !collections.map_has(&m.came, beside) {
-			i, found := slice.linear_search(collections.array_to_slice(&zone), beside)
-			if !found { continue } // past the zone
+			i        := slice.linear_search(collections.array_to_slice(&zone), beside) or_continue // past the zone
 			from_here = i + 1
 		}
 		if moved < 0 || from_here < moved { moved = from_here }
 	}
 
-	if moved < 0 { return }
+	if moved < 0 do return
 
 	for x, i in collections.array_to_slice(&zone)[moved:] {
 		if x == flipped { apply(m, x, of.total) } else if counted.data[moved + i] { apply_keyed(m, x, k) }
@@ -689,8 +687,8 @@ along :: proc(m: ^Marker, p: base.Handle, k: ^Keyed_Reach, depth: int, back: boo
 @(private = "file")
 of_matches :: proc(m: ^Marker, of: ^Nth_Of, x: base.Handle, typ: string) -> bool {
 	m.of_tested += 1
-	if m.shadows { return true }
-	if of.list == nil { return dom.get(m.doc, x).name == typ }
+	if m.shadows do return true
+	if of.list == nil do return dom.get(m.doc, x).name == typ
 	return matches_list(&m.mc, x, of.list^)
 }
 
@@ -704,10 +702,10 @@ of_matches :: proc(m: ^Marker, of: ^Nth_Of, x: base.Handle, typ: string) -> bool
 @(private = "file")
 nth_of_changed :: proc(m: ^Marker, ix: ^Inv_Index, p, x, nx, pv: base.Handle, typ: string) {
 	for &of in collections.array_to_slice(&ix.nth_of) {
-		if of.list != nil && !of_matches(m, &of, x, typ) { continue }
+		if of.list != nil && !of_matches(m, &of, x, typ) do continue
 		if of.depth > 0 && !m.shadows {
 			key := Of_Walk_Key {p, &of, true, of.list == nil ?typ: ""}
-			if collections.map_has(&m.of_walked, key) { continue }
+			if collections.map_has(&m.of_walked, key) do continue
 			collections.map_set(&m.of_walked, key, true)
 			along(m, p, &of.reach, of.depth, of.back, &of, typ = typ)
 			continue
@@ -721,7 +719,7 @@ nth_of_changed :: proc(m: ^Marker, ix: ^Inv_Index, p, x, nx, pv: base.Handle, ty
 of_walk :: proc(m: ^Marker, of: ^Nth_Of, from: base.Handle, typ: string) {
 	for x := from; x != base.NIL_HANDLE; x = of.back ?prev_element(&m.mc, x): next_element(m, x) {
 		key := Of_Walk_Key {x, of, false, of.list == nil ?typ: ""}
-		if collections.map_has(&m.of_walked, key) { break }
+		if collections.map_has(&m.of_walked, key) do break
 		collections.map_set(&m.of_walked, key, true)
 		if of_matches(m, of, x, typ) { apply_keyed(m, x, &of.reach) }
 	}
@@ -734,7 +732,7 @@ nth_of_attribute :: proc(m: ^Marker, ix: ^Inv_Index, h: base.Handle, ch: Attr_Ch
 	n := dom.get(m.doc, h)
 
 	for &of in collections.array_to_slice(&ix.nth_of) {
-		if !collections.map_has(&of.reads, ch.name) { continue }
+		if !collections.map_has(&of.reads, ch.name) do continue
 		if !m.shadows && of_matches(m, &of, h, "") == matched_before(m, of.list^, h, n, ch) { continue } // (a class among others: the answer holds)
 		if of.depth > 0 && !m.shadows {
 			along(m, n.parent, &of.reach, of.depth, of.back, &of, h)
@@ -759,7 +757,7 @@ matched_before :: proc(m: ^Marker, list: css.Selector_List, h: base.Handle, n: ^
 			case s.kind == .Pseudo_Class: ok = matched_before(m, s.list^, h, n, ch) // (:is(), :where())
 			case: ok = matches_simple(&m.mc, h, n, s)
 			}
-			if !ok { continue compound }
+			if !ok do continue compound
 		}
 
 		return true
@@ -774,8 +772,8 @@ matched_before :: proc(m: ^Marker, list: css.Selector_List, h: base.Handle, n: ^
 element_from :: proc(m: ^Marker, p, from: base.Handle, back: bool) -> (x: base.Handle, ok: bool) {
 	for cur := from; cur != base.NIL_HANDLE; {
 		n := dom.get(m.doc, cur)
-		if n == nil || n.parent != p { return base.NIL_HANDLE, false }
-		if n.kind == .Element { return cur, true }
+		if n == nil || n.parent != p do return base.NIL_HANDLE, false
+		if n.kind == .Element do return cur, true
 		cur = back ?n.prev: n.next
 	}
 
@@ -812,13 +810,13 @@ children_removed :: proc(m: ^Marker, en: ^dom.Journal_Entry, gone: ^dom.Node) {
 	if is_element_node(m.doc, p) { empty_changed(m, p) }
 	mask, mask_gen := en.watch, en.watch_gen
 	if ix := ix_of(m, first != base.NIL_HANDLE ?first: p); ix.uses_has {
-		if is_element_node(m.doc, p) { has_invalidate(m, p, true, Has_Change { kind = .Tree, mask = mask, known = mask & dom.WATCH_KNOWN != 0 && mask_gen == m.doc.journal.watch.gen }, from_hop = 1) }
+		if is_element_node(m.doc, p) { has_invalidate(m, p, true, Has_Change { kind = .Tree, .mask, known = mask & dom.WATCH_KNOWN != 0 && mask_gen == m.doc.journal.watch.gen }, from_hop = 1) }
 		if key := (Walk_Key { p, ix, 3 }); ix.has_sibling && !collections.map_has(&m.emptied, key) {
 			collections.map_set(&m.emptied, key, true)
 			pn = dom.get(m.doc, p)
 
 			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(m.doc, ch).next {
-				if is_element_node(m.doc, ch) { has_invalidate(m, ch, true, Has_Change { kind = .Tree, mask = mask, known = mask & dom.WATCH_KNOWN != 0 && mask_gen == m.doc.journal.watch.gen }, beside = true) }
+				if is_element_node(m.doc, ch) { has_invalidate(m, ch, true, Has_Change { kind = .Tree, .mask, known = mask & dom.WATCH_KNOWN != 0 && mask_gen == m.doc.journal.watch.gen }, beside = true) }
 			}
 		}
 	}
@@ -829,11 +827,11 @@ children_removed :: proc(m: ^Marker, en: ^dom.Journal_Entry, gone: ^dom.Node) {
 @(private = "file")
 children_all_changed :: proc(m: ^Marker, ix: ^Inv_Index, p: base.Handle) {
 	key := Walk_Key {p, ix, 2}
-	if collections.map_has(&m.emptied, key) { return }
+	if collections.map_has(&m.emptied, key) do return
 	collections.map_set(&m.emptied, key, true)
 
 	for ch := dom.get(m.doc, p).first_child; ch != base.NIL_HANDLE; ch = dom.get(m.doc, ch).next {
-		if !is_element_node(m.doc, ch) { continue }
+		if !is_element_node(m.doc, ch) do continue
 		apply_keyed(m, ch, &ix.pos_fwd)
 		apply_keyed(m, ch, &ix.pos_bwd)
 		apply_keyed(m, ch, &ix.sib_rel)
@@ -881,7 +879,7 @@ inserted_features_of :: proc(m: ^Marker, ix: ^Inv_Index, h: base.Handle, n: ^dom
 }
 
 @(private = "file")
-FORM_RELATED :: [12]string {"form", "input", "select", "option", "optgroup", "textarea", "button", "fieldset", "datalist", "output", "label", "legend"}
+FORM_RELATED :: ["form", "input", "select", "option", "optgroup", "textarea", "button", "fieldset", "datalist", "output", "label", "legend"]
 
 // Attributes the forms model may read to answer :checked, :disabled, :valid... (and its fallbacks).
 @(private = "file")
@@ -898,10 +896,10 @@ is_form_attr :: proc(name: string) -> bool {
 // forms model to answer them.
 @(private = "file")
 control_groups_used :: proc(e: ^Engine, ix: ^Inv_Index, s: ^Styled) -> bool {
-	if s.state.controls.query == nil { return false }
-	if ix.uses_control_groups { return true }
+	if s.state.controls.query == nil do return false
+	if ix.uses_control_groups do return true
 	if dom_has_shadows(e) {
-		for _me0 in e.shadow.of_root.entries { if _me0.state != .Occupied do continue; rs := _me0.value; if inv_index_of(e, rs).uses_control_groups { return true } }
+		for _me0 in e.shadow.of_root.entries { if _me0.state != .Occupied do continue; rs := _me0.value; if inv_index_of(e, rs).uses_control_groups do return true }
 	}
 	return false
 }
@@ -917,8 +915,8 @@ legend_in :: proc(doc: ^dom.Document, h: base.Handle) -> bool {
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, x)
-		if n == nil || n.kind != .Element { continue }
-		if n.name == "legend" { return true }
+		if n == nil || n.kind != .Element do continue
+		if n.name == "legend" do return true
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
@@ -960,10 +958,10 @@ scope_controls :: proc(m: ^Marker, root, parent: base.Handle) -> bool {
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, x)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if is_listed_control(n.name) {
 			listed = true
-			if group_control(doc, x, n) { return false }
+			if group_control(doc, x, n) do return false
 		}
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -978,7 +976,7 @@ scope_controls :: proc(m: ^Marker, root, parent: base.Handle) -> bool {
 mark_form_ancestors :: proc(m: ^Marker, h: base.Handle) {
 	for p := h; p != base.NIL_HANDLE; {
 		n := dom.get(m.doc, p)
-		if n == nil { return }
+		if n == nil do return
 		if n.kind == .Element && (n.name == "form" || n.name == "fieldset" || n.name == "select") { mark(m, p, true) }
 		p = n.parent
 	}
@@ -995,7 +993,7 @@ groups_in_document :: proc(s: ^Styled, doc: ^dom.Document) -> bool {
 		for stack.count > 0 && s.forms_scan == 1 {
 			x := (collections.array_pop(&stack) or_else {})
 			n := dom.get(doc, x)
-			if n == nil { continue }
+			if n == nil do continue
 			if n.kind == .Element && is_listed_control(n.name) && group_control(doc, x, n) { s.forms_scan = 2; break }
 
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -1016,7 +1014,7 @@ subtree_feeds :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle) -> bool {
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, x)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if c := base_style_of(s, x); c != nil && box_feeds_counters(c) { return true }
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -1027,12 +1025,12 @@ subtree_feeds :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle) -> bool {
 
 @(private = "file")
 content_reads_attr :: proc(c: ^Computed, name: string) -> bool {
-	if c == nil { return false }
+	if c == nil do return false
 
 	for pc in ([3]^Computed { c, c.before, c.after }) {
-		if pc == nil { continue }
+		if pc == nil do continue
 
-		for part in pc.content.parts { if part.kind == .Attr && part.text == name { return true } }
+		for part in pc.content.parts { if part.kind == .Attr && part.text == name do return true }
 	}
 
 	return false
@@ -1055,7 +1053,7 @@ attribute_changed :: proc(m: ^Marker, ch: Attr_Change) {
 		return
 	}
 	cur, has_cur := attr(n, ch.name)
-	if has_cur == ch.had_old && cur == ch.old { return }
+	if has_cur == ch.had_old && cur == ch.old do return
 	switch ch.name {
 	case "part", "exportparts":
 		// ::part() rules of outer trees: the element (or, through exportparts, parts deeper in its shadow tree)
@@ -1064,7 +1062,7 @@ attribute_changed :: proc(m: ^Marker, ch: Attr_Change) {
 
 	for ix in ixs_for(m, h) {
 		attribute_changed_in(m, ix, ch, n, cur, has_cur)
-		if m.fail != "" { return }
+		if m.fail != "" do return
 	}
 
 	if content_reads_attr(base_style_of(m.s, h), ch.name) { mark(m, h, false) }
@@ -1081,19 +1079,19 @@ attribute_changed_in :: proc(m: ^Marker, ix: ^Inv_Index, ch: Attr_Change, n: ^do
 		if has_cur { each_class(cur, &b) }
 
 		for _me0 in a.entries { if _me0.state != .Occupied do continue; c := _me0.key;
-			if collections.map_has(&b, c) { continue }
+			if collections.map_has(&b, c) do continue
 			if r, ok := collections.map_get(&ix.by_class, c); ok { apply(m, h, r) }
 			if collections.map_has(&ix.has_classes, c) { has_invalidate(m, h, false, Has_Change { kind = .Class, name = c }) }
 		}
 
 		for _me1 in b.entries { if _me1.state != .Occupied do continue; c := _me1.key;
-			if collections.map_has(&a, c) { continue }
+			if collections.map_has(&a, c) do continue
 			if r, ok := collections.map_get(&ix.by_class, c); ok { apply(m, h, r) }
 			if collections.map_has(&ix.has_classes, c) { has_invalidate(m, h, false, Has_Change { kind = .Class, name = c }) }
 		}
 	case "id":
 		for v in ([2]string { ch.had_old ?ch.old: "", has_cur ?cur: "" }) {
-			if v == "" { continue }
+			if v == "" do continue
 			if r, ok := collections.map_get(&ix.by_id, v); ok { apply(m, h, r) }
 			if collections.map_has(&ix.has_ids, v) { has_invalidate(m, h, false, Has_Change { kind = .Id, name = v }) }
 		}
@@ -1119,7 +1117,7 @@ attribute_changed_in :: proc(m: ^Marker, ix: ^Inv_Index, ch: Attr_Change, n: ^do
 	if hint, subtree := hint_attribute(n.name, ch.name); hint || subtree { mark(m, h, subtree) }
 	if ix.uses_controls && is_form_attr(ch.name) {
 		for f in FORM_RELATED {
-			if n.name != f { continue }
+			if n.name != f do continue
 			// the forms model answers from groups and forms (radio groups, form validity, default button): another
 			// control's state may follow (only questions of the element itself: its subtree below)
 			if control_groups_used(m.e, ix, m.s) {
@@ -1140,17 +1138,17 @@ attribute_changed_in :: proc(m: ^Marker, ix: ^Inv_Index, ch: Attr_Change, n: ^do
 // What the attributes the forms model falls back on stand for in the arguments of :has(): a change of the state of a control is read
 // as one of them.
 @(private = "file")
-CONTROL_STATE_ATTRIBUTES :: [9]string {"checked", "selected", "type", "disabled", "readonly", "contenteditable", "required", "value", "placeholder"}
+CONTROL_STATE_ATTRIBUTES :: ["checked", "selected", "type", "disabled", "readonly", "contenteditable", "required", "value", "placeholder"]
 
 // The pseudo-classes of control `h` may have changed: what the rules that ask the forms model reach from it, as for an attribute of
 // a form control (attribute_changed_in). A script writing a value in a field made a full pass of the document, whatever the rules said.
 @(private = "file")
 control_changed :: proc(m: ^Marker, h: base.Handle) {
 	n := dom.get(m.doc, h)
-	if n == nil || n.kind != .Element || !connected(m.doc, h) { return }
+	if n == nil || n.kind != .Element || !connected(m.doc, h) do return
 
 	for ix in ixs_for(m, h) {
-		if !ix.uses_controls { continue }
+		if !ix.uses_controls do continue
 		if control_groups_used(m.e, ix, m.s) {
 			if group_control(m.doc, h, n) { m.fail = "a control of a group changed"; return }
 			mark_form_ancestors(m, h)
@@ -1158,7 +1156,7 @@ control_changed :: proc(m: ^Marker, h: base.Handle) {
 		apply(m, h, ix.controls)
 
 		for name in CONTROL_STATE_ATTRIBUTES {
-			if collections.map_has(&ix.has_attrs, name) { has_invalidate(m, h, false, Has_Change { kind = .Attr, name = name }) }
+			if collections.map_has(&ix.has_attrs, name) { has_invalidate(m, h, false, Has_Change { kind = .Attr, .name }) }
 		}
 	}
 }
@@ -1194,7 +1192,7 @@ mark_mutations :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 	attr_order := collections.array_make(string, 16, context.temp_allocator)
 
 	for &en in entries {
-		if m.fail != "" { return }
+		if m.fail != "" do return
 		if trace_restyle() { nn := dom.get(doc, en.node); pp := dom.get(doc, en.parent); trace_cause = fmt.to_string("{} <{}>.{} in <{}>", int(en.kind), nn != nil ?nn.name: "gone", en.name, pp != nil ?pp.name: "-", allocator = context.allocator) }
 		// (cnn.com: 8 000 elements the parser attached under 80 :has() anchors, 114 000 answers, 8.7 s, to find that a full pass of 0.2 s was due)
 		if m.flips.count > m.flip_limit {
@@ -1204,13 +1202,13 @@ mark_mutations :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 		switch en.kind {
 		case .Insert:
 			n := dom.get(doc, en.node)
-			if n == nil { continue } // destroyed since: nothing of it remains
+			if n == nil do continue // destroyed since: nothing of it remains
 			if en.parent == doc.root { m.fail = "document element changed"; return }
 			if n.kind != .Element {
 				if is_element_node(doc, en.parent) && connected(doc, en.parent) { empty_changed(m, en.parent) }
 				continue
 			}
-			if !connected(doc, en.node) { continue } // removed again since (that removal is in the journal)
+			if !connected(doc, en.node) do continue // removed again since (that removal is in the journal)
 			structure = true
 			if controls && !scope_controls(m, en.node, n.parent) { m.fail = "form controls inserted"; return }
 			if local_controls && legend_in(doc, en.node) { mark(m, n.parent, true) }
@@ -1255,17 +1253,17 @@ mark_mutations :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 		case .Text:
 			n := dom.get(doc, en.node)
 			p := n != nil ?n.parent: en.parent
-			if !is_element_node(doc, p) || !connected(doc, p) { continue }
+			if !is_element_node(doc, p) || !connected(doc, p) do continue
 			empty_changed(m, p)
 		case .Attribute:
-			if !is_element_node(doc, en.node) { continue }
+			if !is_element_node(doc, en.node) do continue
 			// the first entry of an attribute has its value when the styles were computed
 			key := fmt.temp("{:x}:{}", u64(en.node), en.name)
-			if collections.map_has(&attrs, key) { continue }
+			if collections.map_has(&attrs, key) do continue
 			collections.map_set(&attrs, key, Attr_Change {h = en.node, name = en.name, old = en.old, had_old = en.had_old})
 			collections.array_append(&attr_order, key)
 		case .Reslot:
-			if !connected(doc, en.node) { continue }
+			if !connected(doc, en.node) do continue
 			structure = true
 			if en.parent == base.NIL_HANDLE {
 				mark(m, en.node, true) // a slot's (or a new host's) flat children: their inheritance, ::slotted()
@@ -1293,18 +1291,18 @@ mark_mutations :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 	for &en in entries { if en.kind == .Remove && (fresh.entries != nil) { collections.map_remove(&fresh, en.node) } }
 
 	for k in collections.array_to_slice(&attr_order) {
-		if m.fail != "" { return }
+		if m.fail != "" do return
 		ch := (collections.map_get(&attrs, k) or_else {})
-		if !connected(doc, ch.h) { continue }
+		if !connected(doc, ch.h) do continue
 		if trace_restyle() { nn := dom.get(doc, ch.h); cc, _ := attr(nn, ch.name); trace_cause = fmt.to_string("attr {} of <{}> {:q} -> {:q}", ch.name, nn.name, ch.old[:min(len(ch.old), 50)], cc[:min(len(cc), 50)], allocator = context.allocator) }
-		if (fresh.entries != nil) && in_fresh_insert(doc, &fresh, ch.h) { continue }
+		if (fresh.entries != nil) && in_fresh_insert(doc, &fresh, ch.h) do continue
 		attribute_changed(m, ch)
 	}
 
 	// the dynamic state moves with the tree: hovered, active or focused elements inserted or removed
 	if structure && (m.e.state_deps != {} || (m.shadows && m.e.shadow.state_deps != {})) {
 		for h in ([3]base.Handle { s.state.hover, s.state.active, s.state.focus }) {
-			if h == base.NIL_HANDLE { continue }
+			if h == base.NIL_HANDLE do continue
 			if dom.get(doc, h) == nil { m.fail = "state element removed"; return }
 
 			for &en in entries {
@@ -1351,7 +1349,7 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 	rows := collections.array_make(Row, 16, context.temp_allocator)
 
 	for h in collections.array_to_slice(&m.marked) {
-		if mark_bits(m.marks, h)^ & M_SUB == 0 { continue }
+		if mark_bits(m.marks, h)^ & M_SUB == 0 do continue
 		size  := 0
 		stack := collections.array_make(base.Handle, 32, context.temp_allocator)
 		collections.array_append(&stack, h)
@@ -1383,7 +1381,7 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 	for _me1 in tally.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; _ = os.write_standard_error(fmt.temp("      {} x {}\n", v, k)) }
 
 	for r, i in collections.array_to_slice(&rows) {
-		if i >= 6 { break }
+		if i >= 6 do break
 		n      := dom.get(m.doc, r.h)
 		cls, _ := dom.get_attribute(m.doc, r.h, "class")
 		id, _  := dom.get_attribute(m.doc, r.h, "id")
@@ -1402,7 +1400,7 @@ inserted_exceed :: proc(doc: ^dom.Document, entries: []dom.Journal_Entry, limit:
 	fresh, done: []u64
 
 	for &en in entries {
-		if en.kind != .Insert || dom.get(doc, en.node) == nil { continue }
+		if en.kind != .Insert || dom.get(doc, en.node) == nil do continue
 		if fresh == nil {
 			bits       := (mem.make_slice(u64, int(2 * words), context.temp_allocator) or_else nil)
 			fresh, done = bits[:words], bits[words:]
@@ -1410,13 +1408,13 @@ inserted_exceed :: proc(doc: ^dom.Document, entries: []dom.Journal_Entry, limit:
 		bit_set_at(fresh, en.node)
 	}
 
-	if fresh == nil { return false }
+	if fresh == nil do return false
 	n     := 0
 	stack := collections.array_make(base.Handle, 32, context.temp_allocator)
 
 	for &en in entries {
 		h := en.node
-		if en.kind != .Insert || !is_element_node(doc, h) || bit_at(done, h) { continue }
+		if en.kind != .Insert || !is_element_node(doc, h) || bit_at(done, h) do continue
 		bit_set_at(done, h)
 		top := h // inside another inserted subtree (counted with it): none; else the top of its tree
 
@@ -1427,13 +1425,13 @@ inserted_exceed :: proc(doc: ^dom.Document, entries: []dom.Journal_Entry, limit:
 			p   = pn.parent
 		}
 
-		if top != doc.root { continue }
+		if top != doc.root do continue
 		collections.array_append(&stack, h)
 
 		for stack.count > 0 {
 			x := (collections.array_pop(&stack) or_else {})
 			n += 1
-			if f64(n) > limit { return true }
+			if f64(n) > limit do return true
 
 			for ch := dom.get(doc, x).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { if is_element_node(doc, ch) { collections.array_append(&stack, ch) } }
 		}
@@ -1470,7 +1468,7 @@ estimate :: proc(m: ^Marker, limit: f64) -> int {
 		bits := mark_bits(m.marks, f.h)^
 		sub  := f.sub || bits & M_SUB != 0
 		if sub || bits & M_SELF != 0 { n += 1 }
-		if !sub && bits & M_CHILD == 0 { continue }
+		if !sub && bits & M_CHILD == 0 do continue
 
 		for ch := dom.flat_first_child(m.doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_next(m.doc, ch) {
 			if is_element_node(m.doc, ch) && (sub || mark_bits(m.marks, ch)^ != 0) { collections.array_append(&stack, F { ch, sub }) }
@@ -1502,11 +1500,11 @@ settle :: proc(w: ^Walker, h: base.Handle, c: ^Computed) -> (cur: ^Computed, cha
 	if has_transitions(c) || has_animations(c) { w.motion = true }
 	w.changed += 1
 	if w.task {
-		collections.array_append(&w.results, Result {h = h, old = old, new = c, level = level, shown = shown})
+		collections.array_append(&w.results, Result {.h, .old, new = c, .level, .shown})
 		styled_put(s, h, c) // this slot is written by this thread only (the arrays sized beforehand); the rest is applied afterwards
 		return c, true, old_base
 	}
-	if s.track_changes { collections.array_append(&s.changes, Style_Change { node = h, old = old, new = c }) }
+	if s.track_changes { collections.array_append(&s.changes, Style_Change { node = h, .old, new = c }) }
 	journal_add(s, h, level)
 	collections.map_remove(&s.overlaid, h)
 	styled_put(s, h, c)
@@ -1543,7 +1541,7 @@ walk :: proc(w: ^Walker, start: []Frame) {
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		bits  := w.marks != nil ?mark_bits(w.marks, f.h)^: 0
 		sub   := f.sub || bits & M_SUB != 0
 		whole := f.whole || bits & M_SUB != 0
@@ -1552,7 +1550,7 @@ walk :: proc(w: ^Walker, start: []Frame) {
 		if f.force || sub || bits & M_SELF != 0 {
 			// (never the root element: the root font size and line height are checked below, on this thread)
 			if w.defer_subtrees && sub && !f.sub && f.parent != nil {
-				collections.array_append(&w.deferred, Frame {h = f.h, parent = f.parent, bloom = f.bloom, force = true, sub = true, whole = whole, ctx = f.ctx})
+				collections.array_append(&w.deferred, Frame {h = f.h, parent = f.parent, bloom = f.bloom, force = true, sub = true, .whole, ctx = f.ctx})
 				continue
 			}
 			// marked, or forced by its parent's change: restyled whatever happens, and its parent's style is final (the walk
@@ -1580,14 +1578,14 @@ walk :: proc(w: ^Walker, start: []Frame) {
 		} else {
 			sib_pass_by(w.p, n, int(f.depth))
 		}
-		if !sub && !inh_changed && !other_changed && bits & M_CHILD == 0 { continue }
-		if cur == nil { continue }
+		if !sub && !inh_changed && !other_changed && bits & M_CHILD == 0 do continue
+		if cur == nil do continue
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 
 		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) {
 			cn := dom.get(doc, ch)
-			if cn.kind != .Element { continue }
+			if cn.kind != .Element do continue
 			cb    := w.marks != nil ?mark_bits(w.marks, ch)^: 0
 			force := sub || inh_changed
 			if !force && other_changed {
@@ -1595,7 +1593,7 @@ walk :: proc(w: ^Walker, start: []Frame) {
 				co   := base_style_of(s, ch)
 				force = co == nil || !ps_empty(ps_intersect(co.inherits, noninh))
 			}
-			if force || cb != 0 { collections.array_append(&stack, Frame { h = ch, parent = cur, bloom = child_bloom, force = force, sub = sub, whole = whole, ctx = child_ctx(w.p, f.h, f.ctx, ch), depth = f.depth + 1 }) }
+			if force || cb != 0 { collections.array_append(&stack, Frame { h = ch, parent = cur, bloom = child_bloom, .force, .sub, .whole, ctx = child_ctx(w.p, f.h, f.ctx, ch), depth = f.depth + 1 }) }
 		}
 	}
 }
@@ -1611,9 +1609,9 @@ subtree_over :: proc(doc: ^dom.Document, h: base.Handle, limit: int) -> bool {
 		x := (collections.array_pop(&stack) or_else {})
 
 		for ch := dom.flat_first_child(doc, x); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) {
-			if !is_element_node(doc, ch) { continue }
+			if !is_element_node(doc, ch) do continue
 			n += 1
-			if n > limit { return true }
+			if n > limit do return true
 			collections.array_append(&stack, ch)
 		}
 	}
@@ -1638,7 +1636,7 @@ Par_Tasks :: struct {
 // elements, 190 ms), the frontier having enough frames beside it to look shared out.
 @(private = "file")
 run_deferred :: proc(w: ^Walker, pool: ^host.Thread_Pool) {
-	if w.deferred.count == 0 { return }
+	if w.deferred.count == 0 do return
 	doc     := w.doc
 	s       := w.s
 	threads := host.thread_pool_size(pool)
@@ -1665,7 +1663,7 @@ run_deferred :: proc(w: ^Walker, pool: ^host.Thread_Pool) {
 		for &f in collections.array_to_slice(&frontier) {
 			if weight_of(sizes, f) <= limit { collections.array_append(&next, f); continue }
 			n := dom.get(doc, f.h)
-			if n == nil || n.kind != .Element { continue }
+			if n == nil || n.kind != .Element do continue
 			opened       = true
 			nc, _, _    := restyle_one(w, &f, n, !f.whole && (w.marks == nil || mark_bits(w.marks, f.h)^ & (M_SELF | M_SUB) == 0))
 			child_bloom := f.bloom
@@ -1677,11 +1675,11 @@ run_deferred :: proc(w: ^Walker, pool: ^host.Thread_Pool) {
 		}
 
 		frontier = next
-		if !opened { break }
+		if !opened do break
 	}
 
 	collections.append_slice(&frontier, collections.array_to_slice(&alone))
-	if frontier.count == 0 { return }
+	if frontier.count == 0 do return
 	// every slot a thread may write exists beforehand: the array does not move while they run
 	styled_size(s, int(doc.nodes.used))
 	if s.state.controls.settle != nil { s.state.controls.settle(s.state.controls.user) } // (their queries only read, as in a full pass)
@@ -1691,7 +1689,7 @@ run_deferred :: proc(w: ^Walker, pool: ^host.Thread_Pool) {
 
 	ranges := ranges_by_weight(weights, threads)
 	count  := len(ranges)
-	job    := Par_Tasks {tasks = (mem.make_slice(Par_Task, int(count), context.temp_allocator) or_else nil)}
+	job    := Par_Tasks {tasks = (mem.make_slice(Par_Task, count, context.temp_allocator) or_else nil)}
 
 	for i in 0..<count {
 		t       := &job.tasks[i]
@@ -1701,7 +1699,7 @@ run_deferred :: proc(w: ^Walker, pool: ^host.Thread_Pool) {
 		for x in weights[ranges[i][0]:ranges[i][1]] { task_weight += x }
 
 		w.e.last_restyle.largest_task = max(w.e.last_restyle.largest_task, task_weight)
-		t.w     = Walker {e = w.e, s = s, doc = doc, task = true, marks = w.marks} // (the marks are only read meanwhile)
+		t.w     = Walker {e = w.e, .s, .doc, task = true, marks = w.marks} // (the marks are only read meanwhile)
 		t.arena = thread_arena_take(w.e)
 	}
 
@@ -1747,9 +1745,9 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	context        = base.ensure_temp_allocator()
 	e.last_restyle = {}
 	shadows       := dom.has_shadow_trees(doc)
-	if e.dirty { return fail(e, "rules changed") }
+	if e.dirty do return fail(e, "rules changed")
 	if s.mutations == doc.mutations && !e.shadow.dirty && e.shadow.changed.count == 0 && e.controls_changed.count == 0 { return false, true }
-	if !e.settings.inc_enabled { return fail(e, "disabled") }
+	if !e.settings.inc_enabled do return fail(e, "disabled")
 	// the rule sets of shadow trees whose sheets changed: their hosts are restyled with their flat subtrees
 	if e.shadow.dirty { scopes_resolve(e, doc) }
 	if shadows { _ = shadow_set_of(e, base.NIL_HANDLE) }
@@ -1763,13 +1761,13 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	// out (on a page that rebuilds a list of 2 500 items every frame, the marking cost twice the full pass)
 	limit := f64(e.settings.inc_max_ratio) * f64(max(doc.nodes.count, 1))
 	if !shadows && !trace_restyle() && inserted_exceed(doc, entries, limit) { return fail(e, "too much changed") }
-	if f64(len(entries)) > limit { return fail(e, "too much changed") } // (whatever they are: the elements alone were not, among the parser's text nodes)
+	if f64(len(entries)) > limit do return fail(e, "too much changed") // (whatever they are: the elements alone were not, among the parser's text nodes)
 	exact := false // the members of the exact :has() anchors are of the document before these mutations (watch_sync was made by a pass that came before)
 	if !shadows && ix.uses_has { exact = !watch_sync(ix, doc) }
 
 	class_bits_begin(e, doc, s.mutations, entries)
 	defer e.class_bits_live = false
-	m        := Marker {e = e, s = s, doc = doc, ix = ix, shadows = shadows}
+	m        := Marker {.e, .s, .doc, .ix, .shadows}
 	m.marks   = (mem.make_slice(u8, int(doc.nodes.used), context.temp_allocator) or_else nil)
 	m.marked  = collections.array_make(base.Handle, 64, context.temp_allocator)
 	m.removed = collections.array_make(base.Handle, 4, context.temp_allocator)
@@ -1781,7 +1779,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	match_ctx_init(&m.mc, doc, s.state, context.temp_allocator)
 	m.mc.max_steps  = e.settings.match_max_steps
 	m.mc.class_bits = collections.array_to_slice(&e.class_bits)
-	w      := Walker {e = e, s = s, doc = doc, marks = m.marks}
+	w      := Walker {.e, .s, .doc, marks = m.marks}
 	w.p     = pass_make(e, s, doc, s.state)
 	w.arena = &s.arena
 	defer pass_destroy(w.p)
@@ -1801,7 +1799,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	mark_mutations(&m, entries)
 
 	for h in collections.array_to_slice(&e.controls_changed) {
-		if m.fail != "" { break }
+		if m.fail != "" do break
 		control_changed(&m, h)
 	}
 
@@ -1809,7 +1807,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	e.last_restyle.flips        = m.flips.count
 	e.last_restyle.flip_steps   = m.flip_steps
 	e.last_restyle.nth_of_steps = m.of_tested
-	if m.fail != "" { return fail(e, m.fail) }
+	if m.fail != "" do return fail(e, m.fail)
 	work := estimate(&m, limit)
 	if f64(work) > limit {
 		if trace_restyle() { trace_marks(&m, work, entries) }
@@ -1830,7 +1828,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 		for stack.count > 0 {
 			x := (collections.array_pop(&stack) or_else {})
 			n := dom.get(doc, x)
-			if n == nil || n.kind != .Element { continue }
+			if n == nil || n.kind != .Element do continue
 			if styled_drop(s, x) { collections.map_remove(&s.overlaid, x) }
 
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
@@ -1860,14 +1858,14 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	// nodes that left the flat tree (unassigned, hidden fallback, inserted where no slot takes them): a full pass would
 	// not style them
 	for h in collections.array_to_slice(&m.left) {
-		if dom.get(doc, h) == nil || dom.in_flat_tree(doc, h) { continue }
+		if dom.get(doc, h) == nil || dom.in_flat_tree(doc, h) do continue
 		stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 		collections.array_append(&stack, h)
 
 		for stack.count > 0 {
 			x := (collections.array_pop(&stack) or_else {})
 			n := dom.get(doc, x)
-			if n == nil { continue }
+			if n == nil do continue
 			if n.kind == .Element {
 				if styled_drop(s, x) {
 					collections.map_remove(&s.overlaid, x)
@@ -1937,12 +1935,12 @@ restyle_roots :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, p: ^Pass, root
 
 		for a := flat_parent_element(doc, h); a != base.NIL_HANDLE; a = flat_parent_element(doc, a) {
 			b := mark_bits(marks, a)
-			if b^ & M_CHILD != 0 { break }
+			if b^ & M_CHILD != 0 do break
 			b^ |= M_CHILD
 		}
 	}
 
-	w := Walker {e = e, s = s, doc = doc, p = p, arena = &s.arena, marks = marks}
+	w := Walker {.e, .s, .doc, .p, arena = &s.arena, .marks}
 	w.defer_big      = pool != nil && host.thread_pool_size(pool) > 1
 	w.defer_forced   = w.defer_big && len(roots) >= e.settings.media_parallel_min
 	w.defer_subtrees = w.defer_forced
@@ -2019,7 +2017,7 @@ counters_refresh :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> boo
 
 		for k in 0..<3 { if !content_items_equal(sv.items[k], now.items[k]) { same = false } }
 
-		if same { return false }
+		if same do return false
 		a  := s.alloc
 		nc := (mem.new(Computed, a) or_else nil)
 		nc^ = c^
@@ -2038,7 +2036,7 @@ counters_refresh :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> boo
 			nc.after = na
 		}
 		old := s.by_node.data[int(base.handle_index(h))]
-		if s.track_changes { collections.array_append(&s.changes, Style_Change { node = h, old = old, new = nc }) }
+		if s.track_changes { collections.array_append(&s.changes, Style_Change { node = h, .old, new = nc }) }
 		journal_add(s, h, .Box)
 		collections.map_remove(&s.overlaid, h)
 		styled_put(s, h, nc)
@@ -2070,7 +2068,7 @@ counters_refresh :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> boo
 			continue
 		}
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element || c == nil { continue }
+		if n == nil || n.kind != .Element || c == nil do continue
 		hidden := f.hidden || c.display == .None
 		sv     := save(c)
 		blank(c, false)
@@ -2079,9 +2077,9 @@ counters_refresh :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> boo
 		restore(c, sv)
 		if !hidden { now.items[2] = sv.items[2] } // ::after waits for the exit (a hidden box resolves it at once)
 		if apply_values(s, f.h, c, sv, now) { changed = true }
-		collections.array_append(&stack, F {h = f.h, hidden = hidden, exit = true})
+		collections.array_append(&stack, F {h = f.h, .hidden, exit = true})
 
-		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) { collections.array_append(&stack, F { h = ch, hidden = hidden }) }
+		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) { collections.array_append(&stack, F { h = ch, .hidden }) }
 	}
 
 	s.counters_used = counters.used
@@ -2096,7 +2094,7 @@ counters_refresh :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> boo
 // loads sheets for (pending <link>s).
 dom_touches_sheets :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, owners: []base.Handle) -> bool {
 	entries, ok := dom.journal_since(doc, s.mutations)
-	if !ok { return true }
+	if !ok do return true
 	is_sheet_el :: proc(n: ^dom.Node) -> bool { return n != nil && n.kind == .Element && (n.name == "style" || n.name == "link") }
 	removal := false
 
@@ -2104,8 +2102,8 @@ dom_touches_sheets :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, owners: [
 		switch en.kind {
 		case .Insert:
 			n := dom.get(doc, en.node)
-			if n == nil { continue }
-			if is_sheet_el(n) || is_sheet_el(dom.get(doc, en.parent)) { return true }
+			if n == nil do continue
+			if is_sheet_el(n) || is_sheet_el(dom.get(doc, en.parent)) do return true
 			if n.kind == .Element && n.first_child != base.NIL_HANDLE {
 				stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 				collections.array_append(&stack, en.node)
@@ -2113,21 +2111,21 @@ dom_touches_sheets :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, owners: [
 				for stack.count > 0 {
 					x  := (collections.array_pop(&stack) or_else {})
 					xn := dom.get(doc, x)
-					if xn == nil || xn.kind != .Element { continue }
-					if is_sheet_el(xn) { return true }
+					if xn == nil || xn.kind != .Element do continue
+					if is_sheet_el(xn) do return true
 
 					for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 				}
 			}
 		case .Remove:
-			if is_sheet_el(dom.get(doc, en.parent)) { return true }
+			if is_sheet_el(dom.get(doc, en.parent)) do return true
 			removal = true
 		case .Text:
 			n := dom.get(doc, en.node)
 			p := n != nil ?n.parent: en.parent
-			if is_sheet_el(dom.get(doc, p)) { return true }
+			if is_sheet_el(dom.get(doc, p)) do return true
 		case .Attribute:
-			if is_sheet_el(dom.get(doc, en.node)) { return true }
+			if is_sheet_el(dom.get(doc, en.node)) do return true
 		case .Reslot:
 		}
 	}
@@ -2137,7 +2135,7 @@ dom_touches_sheets :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, owners: [
 		// extension's, which no removal takes away)
 		for sh in collections.array_to_slice(&e.sheets) { if sh.origin == .Author && !sh.constructed && sh.owner != base.NIL_HANDLE && !connected(doc, sh.owner) { return true } }
 
-		for o in owners { if !connected(doc, o) { return true } }
+		for o in owners { if !connected(doc, o) do return true }
 	}
 	return false
 }
@@ -2156,7 +2154,7 @@ verify_styles :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, allocator: All
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
-		if n == nil { continue }
+		if n == nil do continue
 		if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.array_append(&stack, n.shadow) } // shadow trees too
 		if n.kind == .Element {
 			a, b := base_style_of(s, h), style_of(full, h)
@@ -2181,7 +2179,7 @@ verify_styles :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, allocator: All
 							for f in collections.array_to_slice(&computed_fields) {
 								pa, pb := rawptr(group_base(a, f.group) + f.offset), rawptr(group_base(b, f.group) + f.offset)
 								same   := f.plain ?mem.bytes_compare(([^]u8)(pa)[:int(f.size)], ([^]u8)(pb)[:int(f.size)]) == 0: deep_equal(pa, pb, f.ti)
-								if same { continue }
+								if same do continue
 								what = fmt.temp("field {}", f.name)
 								if f.name == "custom" { what = fmt.temp("custom properties {}", custom_diff(a.custom, b.custom)) }
 								break
@@ -2243,11 +2241,11 @@ container_changed :: proc(old, nc: ^Computed) -> bool {
 	a, b := old.containers, nc.containers
 
 	for a != nil || b != nil {
-		if a == nil || b == nil { return true }
+		if a == nil || b == nil do return true
 		if a != b {
 			if a.node != b.node || a.type != b.type || a.size != b.size || len(a.names) != len(b.names) { return true }
 
-			for n, i in a.names { if n != b.names[i] { return true } }
+			for n, i in a.names { if n != b.names[i] do return true }
 		}
 		a, b = a.parent, b.parent
 	}
@@ -2269,9 +2267,9 @@ Has_Walk_Key :: struct { ix: rawptr, at: base.Handle, change: Has_Change }
 arg_reads_attr :: proc(ha: ^Has_Anchor, name: string) -> bool {
 	for sp in ha.arg.simples {
 		switch sp.kind {
-		case .Id: if name == "id" { return true }
-		case .Class: if name == "class" { return true }
-		case .Attribute: if base.ascii_equal_fold(sp.name, name) { return true }
+		case .Id: if name == "id" do return true
+		case .Class: if name == "class" do return true
+		case .Attribute: if base.ascii_equal_fold(sp.name, name) do return true
 		case .Type, .Universal, .Pseudo_Class, .Nesting:
 		}
 	}
@@ -2285,7 +2283,7 @@ arg_reads_attr :: proc(ha: ^Has_Anchor, name: string) -> bool {
 @(private = "file")
 members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 	ix := m.ix
-	if m.shadows || !ix.uses_has || !m.exact { return }
+	if m.shadows || !ix.uses_has || !m.exact do return
 	any := false
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
@@ -2299,7 +2297,7 @@ members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 		}
 	}
 
-	if !any { return }
+	if !any do return
 	doc := m.doc
 	known_mask :: proc(ha: ^Has_Anchor) -> u64 { return ha.last_mask & ~dom.WATCH_KNOWN }
 	keys: Members_Index
@@ -2309,7 +2307,7 @@ members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 		switch en.kind {
 		case .Insert:
 			n := dom.get(doc, en.node)
-			if n == nil || n.kind != .Element || !connected(doc, en.node) { continue }
+			if n == nil || n.kind != .Element || !connected(doc, en.node) do continue
 			if (keys.by_class.entries == nil) { keys, _ = members_index_make(ix) }
 			// one walk of what came, each element against the anchors of its own keys: anchor by anchor, a subtree of 500 elements
 			// under a hundred anchors was as many answers, and a tenth of what a restyle cost on cnn.com
@@ -2321,14 +2319,14 @@ members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 			for stack.count > 0 {
 				x  := (collections.array_pop(&stack) or_else {})
 				xn := dom.get(doc, x)
-				if xn == nil || xn.kind != .Element { continue }
+				if xn == nil || xn.kind != .Element do continue
 				members_candidates(&keys, x, xn, &c, proc(user: rawptr, x: base.Handle, list: []^Has_Anchor) {
 						c := (^Candidates)(user)
 						c.m.ix.members_tested += len(list)
 
 						for ha in list {
 							mask := ha.last_mask & ~dom.WATCH_KNOWN
-							if c.watched & mask != mask { continue } // a key of its argument is not in the subtree
+							if c.watched & mask != mask do continue // a key of its argument is not in the subtree
 							// (also one the set already had: it was taken out of the tree and put back, maybe somewhere else)
 							if matches_compound(&c.m.mc, x, ha.arg) {
 								collections.map_set(&ha.members.set, x, {})
@@ -2344,24 +2342,24 @@ members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 			known := en.watch & dom.WATCH_KNOWN != 0 && en.watch_gen == doc.journal.watch.gen
 
 			for &ha in collections.array_to_slice(&ix.has_anchors) {
-				if !ha.exact || ha.members == nil { continue }
-				if known && en.watch & known_mask(&ha) != known_mask(&ha) { continue }
+				if !ha.exact || ha.members == nil do continue
+				if known && en.watch & known_mask(&ha) != known_mask(&ha) do continue
 				collections.array_append(&ha.members.removed, en.parent)
 			}
 		case .Attribute:
 			n := dom.get(doc, en.node)
-			if n == nil || n.kind != .Element || !has_reads_attr(ix, en.name) { continue }
+			if n == nil || n.kind != .Element || !has_reads_attr(ix, en.name) do continue
 			in_tree := connected(doc, en.node)
 
 			for &ha in collections.array_to_slice(&ix.has_anchors) {
 				m.flip_steps += 1
-				if !ha.exact || ha.members == nil { continue }
+				if !ha.exact || ha.members == nil do continue
 				// an attribute the chain reads, on an element that has members below it: any answer may have flipped
 				if ha.chain && !ha.members.dirty && chain_reads_change(&ha, &en, n) {
 					ha.members.dirty = bit_at(members_above(m, &ha), en.node)
 					if ha.members.dirty && trace_restyle() { _mk_0 := (fmt.to_string("dirty by [{}] of <{}> {} -> {}", en.name, n.name, en.had_old ?en.old: "(none)", dom.get_attribute(doc, en.node, en.name) or_else "(none)", allocator = context.allocator)); _ = collections.map_set(&trace_roots, _mk_0, (collections.map_get(&trace_roots, _mk_0) or_else {}) + (1)) }
 				}
-				if !arg_reads_attr(&ha, en.name) { continue }
+				if !arg_reads_attr(&ha, en.name) do continue
 				was := collections.map_has(&ha.members.set, en.node)
 				now := in_tree && matches_compound(&m.mc, en.node, ha.arg)
 				if now && !was {
@@ -2415,7 +2413,7 @@ member_held :: proc(m: ^Marker, ha: ^Has_Anchor, x: base.Handle, moved: bool) {
 @(private = "file")
 members_commit :: proc(m: ^Marker) {
 	ix := m.ix
-	if m.shadows || !ix.uses_has || !m.exact { return }
+	if m.shadows || !ix.uses_has || !m.exact do return
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
 		if !ha.exact || ha.members == nil || ha.first_mask == 0 || !(ha.members.head_touched || ha.members.dirty) { continue }
@@ -2461,10 +2459,10 @@ bits_up :: proc(m: ^Marker, bits: []u64, from: base.Handle, only: bool = false) 
 	for cur := from; cur != doc.root && cur != base.NIL_HANDLE; {
 		m.flip_steps += 1
 		n := dom.get(doc, cur)
-		if n == nil { return }
+		if n == nil do return
 		if bit_at(bits, cur) { stop = cur; break }
 		cur = n.parent
-		if cur == base.NIL_HANDLE { return }
+		if cur == base.NIL_HANDLE do return
 	}
 
 	if only { if from != stop && from != base.NIL_HANDLE { bit_set_at(bits, from) }; return }
@@ -2540,7 +2538,7 @@ flip_above_of :: proc(m: ^Marker, ha: ^Has_Anchor) -> ^Flip_Above {
 				m.flip_steps += 1
 				bit_set_at(f.left, cur)
 				cn := dom.get(doc, cur)
-				if cn == nil { break }
+				if cn == nil do break
 				cur = cn.parent
 			}
 		}
@@ -2560,8 +2558,8 @@ has_flip_scan :: proc(m: ^Marker, ha: ^Has_Anchor, a: base.Handle) -> bool {
 	// x is under a (a child of it when child_only)
 	under :: proc(m: ^Marker, ha: ^Has_Anchor, a, x: base.Handle) -> bool {
 		xn := dom.get(m.doc, x)
-		if xn == nil { return false }
-		if ha.child_only { return xn.parent == a }
+		if xn == nil do return false
+		if ha.child_only do return xn.parent == a
 		return is_below(m.doc, x, a)
 	}
 	stayed := false
@@ -2574,7 +2572,7 @@ has_flip_scan :: proc(m: ^Marker, ha: ^Has_Anchor, a: base.Handle) -> bool {
 			}
 		}
 	}
-	if stayed { return false }
+	if stayed do return false
 	now := bit_at(f.came, a)
 	if now && ha.chain {
 		now = false
@@ -2593,23 +2591,23 @@ has_flip_scan :: proc(m: ^Marker, ha: ^Has_Anchor, a: base.Handle) -> bool {
 // does not name, changes nothing there.
 @(private = "file")
 chain_reads_change :: proc(ha: ^Has_Anchor, en: ^dom.Journal_Entry, n: ^dom.Node) -> bool {
-	if !chain_reads_attr(ha, en.name) { return false }
-	if en.name != "class" { return true }
+	if !chain_reads_attr(ha, en.name) do return false
+	if en.name != "class" do return true
 	before := collections.map_make(string, bool, 8, context.temp_allocator)
 	now    := collections.map_make(string, bool, 8, context.temp_allocator)
 	if en.had_old { each_class(en.old, &before) }
 	if v, has := attr(n, "class"); has { each_class(v, &now) }
 
-	for _me0 in before.entries { if _me0.state != .Occupied do continue; c := _me0.key; if !collections.map_has(&now, c) && chain_reads_class(ha, c) { return true } }
+	for _me0 in before.entries { if _me0.state != .Occupied do continue; c := _me0.key; if !collections.map_has(&now, c) && chain_reads_class(ha, c) do return true }
 
-	for _me1 in now.entries { if _me1.state != .Occupied do continue; c := _me1.key; if !collections.map_has(&before, c) && chain_reads_class(ha, c) { return true } }
+	for _me1 in now.entries { if _me1.state != .Occupied do continue; c := _me1.key; if !collections.map_has(&before, c) && chain_reads_class(ha, c) do return true }
 
 	return false
 }
 
 @(private = "file")
 chain_reads_class :: proc(ha: ^Has_Anchor, class: string) -> bool {
-	for comp in ha.cx.compounds[:len(ha.cx.compounds) - 1] { if compound_names_class(comp, class) { return true } }
+	for comp in ha.cx.compounds[:len(ha.cx.compounds) - 1] { if compound_names_class(comp, class) do return true }
 
 	return false
 }
@@ -2617,8 +2615,8 @@ chain_reads_class :: proc(ha: ^Has_Anchor, class: string) -> bool {
 @(private = "file")
 compound_names_class :: proc(comp: css.Compound, class: string) -> bool {
 	for sp in comp.simples {
-		if sp.kind == .Class && sp.name == class { return true }
-		if sp.list != nil { for &cx in sp.list^ { for c in cx.compounds { if compound_names_class(c, class) { return true } } } }
+		if sp.kind == .Class && sp.name == class do return true
+		if sp.list != nil { for &cx in sp.list^ { for c in cx.compounds { if compound_names_class(c, class) do return true } } }
 	}
 
 	return false
@@ -2630,9 +2628,9 @@ compound_names_class :: proc(comp: css.Compound, class: string) -> bool {
 // is not read on an ancestor, so a class change there restyled the whole document for nothing.
 @(private = "file")
 chain_reads_attr :: proc(ha: ^Has_Anchor, name: string) -> bool {
-	if ha.cx == nil { return false }
+	if ha.cx == nil do return false
 
-	for comp in ha.cx.compounds[:len(ha.cx.compounds) - 1] { if compound_reads_attr(comp, name) { return true } }
+	for comp in ha.cx.compounds[:len(ha.cx.compounds) - 1] { if compound_reads_attr(comp, name) do return true }
 
 	return false
 }
@@ -2641,11 +2639,11 @@ chain_reads_attr :: proc(ha: ^Has_Anchor, name: string) -> bool {
 compound_reads_attr :: proc(comp: css.Compound, name: string) -> bool {
 	for sp in comp.simples {
 		switch sp.kind {
-		case .Id: if name == "id" { return true }
-		case .Class: if name == "class" { return true }
-		case .Attribute: if base.ascii_equal_fold(sp.name, name) { return true }
+		case .Id: if name == "id" do return true
+		case .Class: if name == "class" do return true
+		case .Attribute: if base.ascii_equal_fold(sp.name, name) do return true
 		case .Pseudo_Class:
-			if sp.list != nil { for &cx in sp.list^ { for c in cx.compounds { if compound_reads_attr(c, name) { return true } } } }
+			if sp.list != nil { for &cx in sp.list^ { for c in cx.compounds { if compound_reads_attr(c, name) do return true } } }
 		case .Type, .Universal, .Nesting:
 		}
 	}
@@ -2657,12 +2655,12 @@ compound_reads_attr :: proc(comp: css.Compound, name: string) -> bool {
 @(private = "file")
 is_below :: proc(doc: ^dom.Document, x, top: base.Handle) -> bool {
 	xn := dom.get(doc, x)
-	if xn == nil { return false }
+	if xn == nil do return false
 
 	for cur := xn.parent; cur != base.NIL_HANDLE; {
-		if cur == top { return true }
+		if cur == top do return true
 		cn := dom.get(doc, cur)
-		if cn == nil { return false }
+		if cn == nil do return false
 		cur = cn.parent
 	}
 
@@ -2672,7 +2670,7 @@ is_below :: proc(doc: ^dom.Document, x, top: base.Handle) -> bool {
 // For a chain: does member `x` (under the anchor `a`) satisfy the whole of the relative selector? A single compound: it does.
 @(private = "file")
 chain_holds :: proc(m: ^Marker, ha: ^Has_Anchor, a, x: base.Handle) -> bool {
-	if !ha.chain { return true }
+	if !ha.chain do return true
 	return chain_matches(&m.mc, x, ha.cx, a, false)
 }
 
@@ -2680,9 +2678,9 @@ chain_holds :: proc(m: ^Marker, ha: ^Has_Anchor, a, x: base.Handle) -> bool {
 @(private = "file")
 in_fresh_insert :: proc(doc: ^dom.Document, fresh: ^collections.Map(base.Handle, struct {}), h: base.Handle) -> bool {
 	for cur := h; cur != base.NIL_HANDLE; {
-		if collections.map_has(fresh, cur) { return true }
+		if collections.map_has(fresh, cur) do return true
 		n := dom.get(doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		cur = n.parent
 	}
 

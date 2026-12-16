@@ -38,7 +38,6 @@ fmt :: #import "std:format"
 #import "wb:webaudio"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The longest worker URL shown as its label; a longer one is cut and ends in "...".
 WORKER_LABEL_MAX :: 80
@@ -128,7 +127,7 @@ link_retain :: proc(l: ^Worker_Link) { intrinsics.atomic_add(&l.refs, 1) }
 
 @(private)
 link_release :: proc(l: ^Worker_Link) {
-	if intrinsics.atomic_sub(&l.refs, 1) != 1 { return }
+	if intrinsics.atomic_sub(&l.refs, 1) != 1 do return
 
 	for m in collections.array_to_slice(&l.to_worker) { msg_free(m) }
 
@@ -252,7 +251,7 @@ worker_vt := Object_VTable {
 	destroy = proc(p: ^Page, data: rawptr) {
 		h     := (^Worker_Host)(data)
 		h.self = 0
-		if p.closed { return } // workers_destroy stops and joins everything next
+		if p.closed do return // workers_destroy stops and joins everything next
 		worker_terminate(h)
 		worker_maybe_free(h)
 	},
@@ -376,7 +375,7 @@ worker_host_load :: proc(h: ^Worker_Host, image: []byte, initiator: ^fetch.Envir
 	}
 	// (a module worker's script must have a JavaScript MIME type: HTML "fetch a module worker script graph")
 	h.script = fetch.start(p.loader, {
-			request = {url = h.url, mode = .Same_Origin, credentials = .Same_Origin, destination = .Worker, initiator = initiator,
+			request = {url = h.url, mode = .Same_Origin, credentials = .Same_Origin, destination = .Worker, .initiator,
 				script = h.module ? .Module: (h.javascript ? .Classic: .Wasm)},
 			on_event = worker_script_event, user = h, scope = p.scope, collect = true,
 		})
@@ -389,9 +388,9 @@ worker_csp_violation :: proc(user: rawptr, v: csp.Violation) {
 }
 
 @(private)
-worker_script_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+worker_script_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	h := (^Worker_Host)(user)
-	if h.terminated { return }
+	if h.terminated do return
 	p := h.page
 	#partial switch ev.kind {
 	case .Response:
@@ -476,7 +475,7 @@ worker_spawn :: proc(h: ^Worker_Host, image: []byte) {
 // Stops the worker without waiting for it: nothing it does reaches the page any more.
 @(private)
 worker_terminate :: proc(h: ^Worker_Host) {
-	if h.terminated { return }
+	if h.terminated do return
 	h.terminated = true
 	link_halt(h.link)
 	nested_terminate_children(h) // nested_workers.odin
@@ -565,12 +564,12 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 	p := h.page
 	switch m.kind {
 	case .Message:
-		if h.terminated { return }
+		if h.terminated do return
 		if h.ref_id != 0 { nested_forward(h, m, NESTED_MESSAGE); return } // to its parent worker
-		if h.self == 0 { return }
+		if h.self == 0 do return
 		deliver_message(p, h.self, m, h.owner)
 	case .Error:
-		if h.terminated { return }
+		if h.terminated do return
 		if h.ref_id != 0 { nested_forward(h, m, NESTED_ERROR); return }
 		if h.sw != nil { sw_instance_error(h, m.text); return } // service_worker.odin
 		if h.shared != nil && m.code == 1 { shared_failed(h, m.text); return } // its script does not parse
@@ -592,7 +591,7 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 		nested_orphan(h) // HTML: a worker that ends ends its own workers
 		worker_maybe_free(h)
 	case .Fetch_Start:
-		if h.terminated || h.state != .Running { return }
+		if h.terminated || h.state != .Running do return
 		relay_start(h, m)
 	case .Fetch_Cancel:
 		if r, ok := collections.map_get(&h.relays, m.id); ok {
@@ -617,7 +616,7 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 // How the console names a worker: its name, else its URL (shortened: a data: URL holds the whole module).
 @(private)
 worker_label :: proc(h: ^Worker_Host) -> string {
-	if h.name != "" { return h.name }
+	if h.name != "" do return h.name
 	return len(h.url) <= WORKER_LABEL_MAX ?h.url: fmt.temp("{}...", h.url[:WORKER_LABEL_MAX - len("...")])
 }
 
@@ -659,7 +658,7 @@ relay_start :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 }
 
 @(private)
-relay_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+relay_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	r := (^Relay)(user)
 	h := r.host
 	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
@@ -706,9 +705,9 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 
 	for h, i in transfer {
 		b := buffer_get(p, h)
-		if b == nil || b.detached { return .Invalid_Argument }
+		if b == nil || b.detached do return .Invalid_Argument
 
-		for k in transfer[:i] { if k == h { return .Invalid_Argument } }
+		for k in transfer[:i] { if k == h do return .Invalid_Argument }
 
 		size += b.bytes.count
 	}
@@ -759,7 +758,7 @@ deliver_message :: proc(p: ^Page, target: u64, m: ^Worker_Msg, owner: u32) {
 	collections.array_clear(&m.buffers) // moved
 	first    := len(handles) > 0 ?handles[0]: 0
 	listened := object_has_listener(p, target, "message")
-	collections.array_append(&p.workers.deliveries, Delivery {first = first, buffers = handles, ports = m.ports})
+	collections.array_append(&p.workers.deliveries, Delivery {.first, buffers = handles, ports = m.ports})
 	ports  := m.ports
 	m.ports = nil // moved: the engine binds them (MessageEvent_portEnds), else they are closed below
 	object_dispatch(p, target, dom.Event {type = "message", data = m.text, object = first, code = i64(len(handles))})
@@ -779,7 +778,7 @@ deliver_message :: proc(p: ^Page, target: u64, m: ^Worker_Msg, owner: u32) {
 // The i-th buffer transferred with the message event being dispatched (Event_object is the first, Event_code the count).
 message_transfer :: proc(p: ^Page, ev: u64, index: int) -> u64 {
 	e := base.pool_get(&p.dp.events, base.Handle(ev))
-	if e == nil || e.object == 0 { return 0 }
+	if e == nil || e.object == 0 do return 0
 
 	for i := p.workers.deliveries.count - 1; i >= 0; i -= 1 {
 		d := p.workers.deliveries.data[i]
@@ -792,7 +791,7 @@ message_transfer :: proc(p: ^Page, ev: u64, index: int) -> u64 {
 // The delivery of the message event being dispatched (its buffers and ports), nil when none.
 message_delivery :: proc(p: ^Page, ev: u64) -> ^Delivery {
 	e := base.pool_get(&p.dp.events, base.Handle(ev))
-	if e == nil { return nil }
+	if e == nil do return nil
 
 	for i := p.workers.deliveries.count - 1; i >= 0; i -= 1 {
 		if p.workers.deliveries.data[i].first == e.object { return &p.workers.deliveries.data[i] }
@@ -804,12 +803,12 @@ message_delivery :: proc(p: ^Page, ev: u64) -> ^Delivery {
 // From the page: Worker.postMessage. Silently ignored once the worker is terminated or closed, as in browsers.
 worker_post :: proc(p: ^Page, w: u64, text: string, transfer: []u64, ports: []u64 = nil) -> dom.Error {
 	if n := nested_of(p, w); n != nil { // a worker's own Worker object (nested_workers.odin)
-		if n.terminated || n.gone { return .None }
+		if n.terminated || n.gone do return .None
 		return post_message(p, n.link, true, text, transfer, ports)
 	}
 	h := (^Worker_Host)(object_data(p, w, &worker_vt))
-	if h == nil { return .Invalid_Handle }
-	if h.terminated || h.state == .Closed || h.state == .Exited { return .None }
+	if h == nil do return .Invalid_Handle
+	if h.terminated || h.state == .Closed || h.state == .Exited do return .None
 	return post_message(p, h.link, true, text, transfer, ports)
 }
 
@@ -817,7 +816,7 @@ worker_post :: proc(p: ^Page, w: u64, text: string, transfer: []u64, ports: []u6
 worker_terminate_object :: proc(p: ^Page, w: u64) -> dom.Error {
 	if n := nested_of(p, w); n != nil { nested_terminate(p, n, false); return .None }
 	h := (^Worker_Host)(object_data(p, w, &worker_vt))
-	if h == nil { return .Invalid_Handle }
+	if h == nil do return .Invalid_Handle
 	worker_terminate(h)
 	return .None
 }
@@ -937,7 +936,7 @@ worker_main :: proc(data: rawptr) {
 		// a module whose wb_main trapped keeps running: what it registered before the error still works
 		for !link_stopping(l) {
 			worker_run_inbox(g)
-			if link_stopping(l) { break }
+			if link_stopping(l) do break
 			if g.worklet != nil { worklet_realm_poll(p, g) } // the render thread's requests, after what the page said first (bindings_webaudio.odin)
 			if intrinsics.atomic_exchange(&g.idb_wake, false) { idb_worker_wake(p) } // IndexedDB events (idb_host.odin)
 			canvas_worker_tick(p) // frames of its WebGL contexts, what goes to a placeholder (canvas_offscreen.odin)
@@ -1013,9 +1012,9 @@ worker_run_inbox :: proc(g: ^Worker_Global) {
 // A module worker's graph ran (or failed): the messages held meanwhile are delivered, in order, from a task.
 worker_release_held :: proc(p: ^Page) {
 	g := p.worker
-	if g == nil || !g.waiting { return }
+	if g == nil || !g.waiting do return
 	g.waiting = false
-	if g.held.count == 0 { return }
+	if g.held.count == 0 do return
 	sync.mutex_lock(&g.link.mu)
 	rest := collections.array_make(^Worker_Msg, g.held.count + g.link.to_worker.count, context.allocator)
 	collections.append_slice(&rest, collections.array_to_slice(&g.held))
@@ -1046,14 +1045,14 @@ worker_send_error :: proc(g: ^Worker_Global, message: string, code: int = 0) {
 // A task of the worker trapped: an `error` event at the Worker object (and the page's console unless prevented).
 @(private)
 worker_report_error :: proc(p: ^Page, message: string) {
-	if realm_halted(p) { return } // stopped by terminate: not an error of the script
+	if realm_halted(p) do return // stopped by terminate: not an error of the script
 	worker_send_error(p.worker, message)
 }
 
 // DedicatedWorkerGlobalScope.close(): the worker finishes the current task and stops; the page is told.
 worker_close :: proc(p: ^Page) {
 	g := p.worker
-	if g == nil || g.closing { return }
+	if g == nil || g.closing do return
 	g.closing = true
 	m        := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind    = .Closed
@@ -1063,7 +1062,7 @@ worker_close :: proc(p: ^Page) {
 
 worker_post_to_page :: proc(p: ^Page, text: string, transfer: []u64) -> dom.Error {
 	g := p.worker
-	if g == nil { return .Invalid_Argument }
+	if g == nil do return .Invalid_Argument
 	return post_message(p, g.link, false, text, transfer) // still delivered after close(), until the task ends
 }
 
@@ -1087,7 +1086,7 @@ worker_fetch_cancel :: proc(p: ^Page, f: ^Fetch) {
 @(private)
 worker_fetch_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	f := base.pool_get(&p.fetches, base.Handle(m.id))
-	if f == nil || f.task == base.NIL_HANDLE { return } // released or aborted meanwhile
+	if f == nil || f.task == base.NIL_HANDLE do return // released or aborted meanwhile
 	u := Fetch_Update {kind = fetch.Event_Kind(m.code), data = m.bytes}
 	switch u.kind {
 	case .Response:

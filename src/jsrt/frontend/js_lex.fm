@@ -36,7 +36,7 @@ js_parse_error :: proc(s: ^Parse_State, msg: ..string) -> bool {
 
 atom_text :: proc(s: ^Parse_State, a: Atom) -> string {
 	sv := atom_to_string(s.atoms, a)
-	if !sv.is_wide { return string(sv.latin1) }
+	if !sv.is_wide do return string(sv.latin1)
 	b := strings.builder_make(0, s.allocator)
 
 	for u in sv.units { strings.builder_write_rune(&b, rune(u)) }
@@ -45,9 +45,7 @@ atom_text :: proc(s: ^Parse_State, a: Atom) -> string {
 }
 
 js_parse_expect :: proc(s: ^Parse_State, tok: int) -> bool {
-	if s.token.val == tok {
-		return next_token(s)
-	}
+	if s.token.val == tok do return next_token(s)
 	switch s.token.val {
 	case TOK_EOF:
 		return js_parse_error(s, "Unexpected end of input")
@@ -70,9 +68,7 @@ js_parse_expect :: proc(s: ^Parse_State, tok: int) -> bool {
 
 js_parse_expect_semi :: proc(s: ^Parse_State) -> bool {
 	if s.token.val != ';' {
-		if s.token.val == TOK_EOF || s.token.val == '}' || s.got_lf {
-			return false
-		}
+		if s.token.val == TOK_EOF || s.token.val == '}' || s.got_lf do return false
 		return js_parse_error(s, "expecting ';'")
 	}
 	return next_token(s)
@@ -139,9 +135,9 @@ lre_parse_escape :: proc(buf: []u8, p0: int, allow_utf16: int) -> (int, int) {
 	case 'v': c = '\v'
 	case 'x':
 		h0 := from_hex(buf[p]); p += 1
-		if h0 < 0 { return -1, p0 }
+		if h0 < 0 do return -1, p0
 		h1 := from_hex(buf[p]); p += 1
-		if h1 < 0 { return -1, p0 }
+		if h1 < 0 do return -1, p0
 		c = u32(h0 << 4 | h1)
 	case 'u':
 		if buf[p] == '{' && allow_utf16 != 0 {
@@ -150,10 +146,10 @@ lre_parse_escape :: proc(buf: []u8, p0: int, allow_utf16: int) -> (int, int) {
 
 			for {
 				h := from_hex(buf[p]); p += 1
-				if h < 0 { return -1, p0 }
+				if h < 0 do return -1, p0
 				c = (c << 4) | u32(h)
-				if c > 0x10FFFF { return -1, p0 }
-				if buf[p] == '}' { break }
+				if c > 0x10FFFF do return -1, p0
+				if buf[p] == '}' do break
 			}
 
 			p += 1
@@ -162,17 +158,17 @@ lre_parse_escape :: proc(buf: []u8, p0: int, allow_utf16: int) -> (int, int) {
 
 			for _ in 0..<4 {
 				h := from_hex(buf[p]); p += 1
-				if h < 0 { return -1, p0 }
+				if h < 0 do return -1, p0
 				c = (c << 4) | u32(h)
 			}
 
 			if c >= 0xD800 && c < 0xDC00 && allow_utf16 == 2 && buf[p] == '\\' && buf[p + 1] == 'u' {
-				c1: u32 = 0
-				i      := 0
+				c1: u32
+				i := 0
 
 				for; i < 4; i += 1 {
 					h := from_hex(buf[p + 2 + i])
-					if h < 0 { break }
+					if h < 0 do break
 					c1 = (c1 << 4) | u32(h)
 				}
 
@@ -185,7 +181,7 @@ lre_parse_escape :: proc(buf: []u8, p0: int, allow_utf16: int) -> (int, int) {
 	case '0'..='7':
 		c -= '0'
 		if allow_utf16 == 2 {
-			if c != 0 || is_digit_byte(buf[p]) { return -1, p0 }
+			if c != 0 || is_digit_byte(buf[p]) do return -1, p0
 		} else {
 			v := u32(buf[p]) - '0'
 			if v <= 7 {
@@ -219,7 +215,7 @@ js_parse_template_part :: proc(s: ^Parse_State, p0: int) -> bool {
 			return js_parse_error(s, "unexpected end of string")
 		}
 		c = u32(s.buf[p]); p += 1
-		if c == '`' { break }
+		if c == '`' do break
 		if c == '$' && s.buf[p] == '{' {
 			p += 1
 			break
@@ -268,7 +264,7 @@ js_parse_string :: proc(s: ^Parse_State, sep: int, do_throw: bool, p0: int, toke
 
 		for q < s.buf_end {
 			ch := s.buf[q]
-			if ch < 0x20 || ch >= 0x80 || int(ch) == sep || ch == '\\' { break }
+			if ch < 0x20 || ch >= 0x80 || int(ch) == sep || ch == '\\' do break
 			q += 1
 		}
 
@@ -302,7 +298,7 @@ js_parse_string :: proc(s: ^Parse_State, sep: int, do_throw: bool, p0: int, toke
 			}
 		}
 		p += 1
-		if int(c) == sep { break }
+		if int(c) == sep do break
 		if c == '$' && s.buf[p] == '{' && sep == '`' {
 			p += 1
 			break
@@ -349,7 +345,7 @@ js_parse_string :: proc(s: ^Parse_State, sep: int, do_throw: bool, p0: int, toke
 					}
 					p = p_next
 					c = cc
-					if c == CP_LS || c == CP_PS { continue }
+					if c == CP_LS || c == CP_PS do continue
 				} else {
 					ret, np := lre_parse_escape(s.buf, p, 1)
 					if ret == -1 {
@@ -399,7 +395,7 @@ js_parse_regexp :: proc(s: ^Parse_State) -> bool {
 		if c == '\n' || c == '\r' {
 			return js_parse_error(s, "unexpected line terminator in regexp")
 		} else if c == '/' {
-			if !in_class { break }
+			if !in_class do break
 		} else if c == '[' {
 			in_class = true
 		} else if c == ']' {
@@ -438,7 +434,7 @@ js_parse_regexp :: proc(s: ^Parse_State) -> bool {
 
 	for {
 		c, p_next := utf8_decode(s.buf, p)
-		if !lre_js_is_ident_next(c) { break }
+		if !lre_js_is_ident_next(c) do break
 		sb_putc(&b2, c)
 		p = p_next
 	}
@@ -454,7 +450,7 @@ js_parse_regexp :: proc(s: ^Parse_State) -> bool {
 
 update_token_ident :: proc(s: ^Parse_State) {
 	a := s.token.atom
-	if a == A_using { return }
+	if a == A_using do return
 	fd := s.cur_func
 	if a <= JS_ATOM_LAST_KEYWORD ||
 	(a <= JS_ATOM_LAST_STRICT_KEYWORD && fd.is_strict_mode) ||
@@ -520,7 +516,7 @@ parse_ident :: proc(s: ^Parse_State, p0: int, has_escape: ^bool, c0: u32, is_pri
 		} else if c >= 0x80 {
 			c, p_next = utf8_decode(s.buf, p)
 		}
-		if i32(c) < 0 || !lre_js_is_ident_next(c) { break }
+		if i32(c) < 0 || !lre_js_is_ident_next(c) do break
 		p = p_next
 	}
 
@@ -544,8 +540,7 @@ to_digit :: #force_inline proc(c: u8) -> int {
 js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 	buf := s.buf
 	p   := p0
-	sep := 256
-	sep  = '_'
+	sep := '_'
 	has_legacy_octal := false
 	radix := 0
 	if buf[p] == '0' {
@@ -571,7 +566,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 			}
 		}
 		if radix != 0 && !(has_legacy_octal && radix == 0) {
-			if to_digit(buf[p]) >= radix { return nil, p }
+			if to_digit(buf[p]) >= radix do return nil, p
 		}
 	}
 	if radix == 0 { radix = 10 }
@@ -588,7 +583,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 		if buf[p] == '.' && (p > p_start || to_digit(buf[p + 1]) < radix) {
 			is_float = true
 			p       += 1
-			if is_sep(buf[p], sep) { return nil, p }
+			if is_sep(buf[p], sep) do return nil, p
 
 			for to_digit(buf[p]) < radix || (is_sep(buf[p], sep) && to_digit(buf[p + 1]) < radix) { p += 1 }
 		}
@@ -603,10 +598,10 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 			}
 		}
 	}
-	if p == p_start { return nil, p }
+	if p == p_start do return nil, p
 	if !is_float && buf[p] != 'n' && p - p_start <= NUM_FAST_MAX_DIGITS_DEC && (radix == 10 || radix == 16 && p - p_start <= NUM_FAST_MAX_DIGITS_HEX) {
 		// fast path: a short integer is exact in a double, no conversion routine needed
-		v: u64 = 0
+		v: u64
 		plain := true
 
 		for i in p_start..<p {
@@ -615,7 +610,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 			v = v * u64(radix) + u64(d)
 		}
 
-		if plain { return js_number(f64(v)), p }
+		if plain do return js_number(f64(v)), p
 	}
 	clean := collections.array_make(u8, p - p_start, s.allocator)
 
@@ -625,7 +620,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 
 	if buf[p] == 'n' {
 		p += 1
-		if has_legacy_octal || is_float { return nil, p }
+		if has_legacy_octal || is_float do return nil, p
 		return bigint_from_digits(s, collections.to_slice(&clean), radix), p
 	}
 	flags: numconv.Atod_Flags
@@ -1020,13 +1015,13 @@ skip_line_comment :: proc(s: ^Parse_State, p0: int) -> int {
 	p := p0
 
 	for {
-		if s.buf[p] == 0 && p >= s.buf_end { break }
-		if s.buf[p] == '\r' || s.buf[p] == '\n' { break }
+		if s.buf[p] == 0 && p >= s.buf_end do break
+		if s.buf[p] == '\r' || s.buf[p] == '\n' do break
 		if s.buf[p] >= 0x80 {
 			// the C decodes (and consumes) the separator before testing it
 			cc, np := utf8_decode(s.buf, p)
 			p       = np
-			if cc == CP_LS || cc == CP_PS { break }
+			if cc == CP_LS || cc == CP_PS do break
 		} else {
 			p += 1
 		}
@@ -1074,13 +1069,13 @@ simple_next_token :: proc(buf: []u8, pp: ^int, no_line_terminator: bool) -> int 
 		c := u32(buf[p]); p += 1
 		switch c {
 		case '\r', '\n':
-			if no_line_terminator { return '\n' }
+			if no_line_terminator do return '\n'
 			continue
 		case ' ', '\t', '\v', '\f':
 			continue
 		case '/':
 			if buf[p] == '/' {
-				if no_line_terminator { return '\n' }
+				if no_line_terminator do return '\n'
 
 				for buf[p] != 0 && buf[p] != '\r' && buf[p] != '\n' { p += 1 }
 
@@ -1089,8 +1084,8 @@ simple_next_token :: proc(buf: []u8, pp: ^int, no_line_terminator: bool) -> int 
 			if buf[p] == '*' {
 				for {
 					p += 1
-					if buf[p] == 0 { break }
-					if (buf[p] == '\r' || buf[p] == '\n') && no_line_terminator { return '\n' }
+					if buf[p] == 0 do break
+					if (buf[p] == '\r' || buf[p] == '\n') && no_line_terminator do return '\n'
 					if buf[p] == '*' && buf[p + 1] == '/' {
 						p += 2
 						break
@@ -1100,12 +1095,12 @@ simple_next_token :: proc(buf: []u8, pp: ^int, no_line_terminator: bool) -> int 
 				continue
 			}
 		case '=':
-			if buf[p] == '>' { return TOK_ARROW }
+			if buf[p] == '>' do return TOK_ARROW
 		case:
 			if lre_js_is_ident_first(c) {
 				nx :: #force_inline proc(b: u8) -> bool { return lre_js_is_ident_next(u32(b)) }
 				if c == 'i' {
-					if buf[p] == 'n' && !nx(buf[p + 1]) { return TOK_IN }
+					if buf[p] == 'n' && !nx(buf[p + 1]) do return TOK_IN
 					if buf[p] == 'm' && buf[p + 1] == 'p' && buf[p + 2] == 'o' && buf[p + 3] == 'r' && buf[p + 4] == 't' && !nx(buf[p + 5]) {
 						pp^ = p + 5
 						return TOK_IMPORT
@@ -1199,14 +1194,14 @@ js_parse_skip_parens_token :: proc(s: ^Parse_State, pbits: ^int, no_line_termina
 		handle_template := false
 		switch s.token.val {
 		case '(', '[', '{':
-			if level >= len(state) { break scan }
+			if level >= len(state) do break scan
 			state[level] = u8(s.token.val); level += 1
 		case ')':
 			level -= 1
-			if state[level] != '(' { break scan }
+			if state[level] != '(' do break scan
 		case ']':
 			level -= 1
-			if state[level] != '[' { break scan }
+			if state[level] != '[' do break scan
 		case '}':
 			level -= 1
 			c     := state[level]
@@ -1214,7 +1209,7 @@ js_parse_skip_parens_token :: proc(s: ^Parse_State, pbits: ^int, no_line_termina
 				s.got_lf        = false
 				s.last_line_num = s.token.line_num
 				s.last_col_num  = s.token.col_num
-				if js_parse_template_part(s, s.buf_ptr) { break scan }
+				if js_parse_template_part(s, s.buf_ptr) do break scan
 				handle_template = true
 			} else if c != '{' {
 				break scan
@@ -1233,12 +1228,12 @@ js_parse_skip_parens_token :: proc(s: ^Parse_State, pbits: ^int, no_line_termina
 			tok_len := s.token.val == '/' ?1: 2
 			if is_regexp_allowed(last_tok) {
 				s.buf_ptr -= tok_len
-				if js_parse_regexp(s) { break scan }
+				if js_parse_regexp(s) do break scan
 			}
 		}
 		if handle_template {
 			if s.token.sep != '`' {
-				if level >= len(state) { break scan }
+				if level >= len(state) do break scan
 				state[level] = '`'; level += 1
 			}
 		}
@@ -1247,7 +1242,7 @@ js_parse_skip_parens_token :: proc(s: ^Parse_State, pbits: ^int, no_line_termina
 		} else {
 			last_tok = s.token.val
 		}
-		if next_token(s) { break scan }
+		if next_token(s) do break scan
 		if level <= 1 {
 			tok = s.token.val
 			if token_is_pseudo_keyword(s, A_of) { tok = TOK_OF }
@@ -1258,7 +1253,7 @@ js_parse_skip_parens_token :: proc(s: ^Parse_State, pbits: ^int, no_line_termina
 
 	if pbits != nil { pbits^ = bits }
 	s.error, s.has_error = saved_err, saved_has
-	if js_parse_seek_token(s, &pos) { return -1 }
+	if js_parse_seek_token(s, &pos) do return -1
 	return tok
 }
 
@@ -1273,7 +1268,7 @@ skip_shebang :: proc(buf: []u8, p0: int, buf_end: int) -> int {
 			} else if buf[p] >= 0x80 {
 				c, np := utf8_decode(buf, p)
 				p      = np
-				if c == CP_LS || c == CP_PS { break }
+				if c == CP_LS || c == CP_PS do break
 			} else {
 				p += 1
 			}

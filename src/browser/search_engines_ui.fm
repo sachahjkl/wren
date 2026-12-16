@@ -17,7 +17,6 @@ lucide :: #import "trame:lucide"
 config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 #import "std:memory"
-#import "std:os"
 
 SEARCH_ENGINE_PREF :: "browser.search.engine"
 // The name of the search engines' row (search, labels): it has no preference of its own.
@@ -81,7 +80,7 @@ engines_edit_apply :: proc(app: ^App, ed: ^Engines_Editor) -> bool {
 	self := ed.edit > 0 ?ed.edit - 1: -1
 	name, kw, url := ui.line_edit_string(&ed.name), ui.line_edit_string(&ed.keyword), ui.line_edit_string(&ed.url)
 	ed.error       = engine_validate(&app.sengines, self, name, kw, url)
-	if ed.error != .None { return false }
+	if ed.error != .None do return false
 	if self >= 0 { engines_update(&app.sengines, self, name, kw, url) } else { _ = engines_add(&app.sengines, name, kw, url) }
 	ed.edit = 0
 	search_engines_changed(app)
@@ -222,7 +221,7 @@ engines_form :: proc(app: ^App, ed: ^Engines_Editor) {
 			ui.space(ui.CONTROL_GAP)
 			ui.next({width = w, height = ui.px(ui.dense(em * 2))})
 			ui.a11y({name = (strings.split_n(label, "###", 2, context.temp_allocator) or_else nil)[0]})
-			res := ui.line_edit(id, f, {placeholder = placeholder})
+			res := ui.line_edit(id, f, {.placeholder})
 			if focus { ui.set_focus(res.box.key); ui.line_edit_select_all(f) }
 			return res
 		}

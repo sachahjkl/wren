@@ -61,7 +61,7 @@ SIGNAL_STACK_BYTES :: 256 * 1024
 signal_stack_begin :: proc "contextless" () -> rawptr {
 	// mmap(NULL, SIGNAL_STACK_BYTES, PROT_READ|PROT_WRITE (3), MAP_PRIVATE|MAP_ANONYMOUS (0x22), -1, 0)
 	res := i64(intrinsics.syscall(uintptr(9), 0, uintptr(SIGNAL_STACK_BYTES), 3, 0x22, transmute(uintptr) i64(-1), 0))
-	if res < 0 && res > -4096 { return nil }
+	if res < 0 && res > -4096 do return nil
 	mem := rawptr(uintptr(res))
 	ss  := posix.stack_t {ss_sp = mem, ss_size = SIGNAL_STACK_BYTES}
 	if posix.sigaltstack(&ss, nil) != .OK { _ = intrinsics.syscall(uintptr(11), uintptr(mem), uintptr(SIGNAL_STACK_BYTES)); return nil }
@@ -72,18 +72,18 @@ signal_stack_begin :: proc "contextless" () -> rawptr {
 // which must then still be there).
 @(private = "file")
 signal_stack_end :: proc "contextless" (mem: rawptr) {
-	if mem == nil { return }
+	if mem == nil do return
 	now: posix.stack_t
-	if posix.sigaltstack(nil, &now) != .OK || now.ss_sp != mem { return }
+	if posix.sigaltstack(nil, &now) != .OK || now.ss_sp != mem do return
 	off := posix.stack_t {ss_flags = posix.SS_DISABLE}
-	if posix.sigaltstack(&off, nil) != .OK { return }
+	if posix.sigaltstack(&off, nil) != .OK do return
 	_ = intrinsics.syscall(uintptr(11), uintptr(mem), uintptr(SIGNAL_STACK_BYTES))
 }
 
 @(private)
 native_thread_start :: proc(t: ^Thread, stack_bytes: int) -> bool {
 	attr: Pthread_Attr
-	if pthread_attr_init(&attr) != 0 { return false }
+	if pthread_attr_init(&attr) != 0 do return false
 	defer pthread_attr_destroy(&attr)
 	if stack_bytes > 0 { pthread_attr_setstacksize(&attr, uint(stack_bytes)) }
 	return pthread_create(&t.native.handle, &attr, thread_entry, t) == 0
@@ -117,7 +117,7 @@ thread_entry :: proc "c" (arg: rawptr) -> rawptr {
 @(private)
 native_thread_boost :: proc(t: ^Thread) {
 	tid := intrinsics.atomic_load(&t.native.tid)
-	if tid == 0 { return }
+	if tid == 0 do return
 	base_nice := i32(intrinsics.syscall(uintptr(140), 0, 0))
 	_ = intrinsics.syscall(uintptr(141), 0, uintptr(i64(tid)), uintptr(i64(20 - base_nice)))
 }
@@ -126,13 +126,13 @@ native_thread_boost :: proc(t: ^Thread) {
 native_thread_wait :: proc(t: ^Thread) { pthread_join(t.native.handle, nil) }
 
 @(private)
-native_thread_close :: proc(t: ^Thread) {}
+native_thread_close :: proc(_: ^Thread) {}
 
 @(private)
 native_processor_count :: proc() -> int {
 	mask: [128]u64 // 8192 processors
 	n, err := linux.sched_getaffinity(0, size_of(mask), &mask)
-	if err != .NONE || n <= 0 { return 1 }
+	if err != .NONE || n <= 0 do return 1
 	count := 0
 
 	for w in mask[:min(n / 8, len(mask))] { count += int(intrinsics.count_ones(w)) }

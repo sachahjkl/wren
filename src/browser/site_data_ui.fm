@@ -11,7 +11,6 @@ i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What the browser keeps for each site, and how it goes: about:sites lists the sites (a host: every origin, port and
 // partition of it) with what each holds by type (localStorage, sessionStorage, IndexedDB, cookies, HTTP cache), their sizes,
@@ -174,7 +173,7 @@ sites_rows :: proc(app: ^App) -> []Site_Row {
 
 	for c in cookies.all(&app.profile.jar) {
 		h := strings.trim_prefix(c.domain, ".")
-		if h == "" { continue }
+		if h == "" do continue
 		_ = row(&rows, h)
 	}
 
@@ -225,7 +224,7 @@ sites_page_html :: proc(app: ^App, filter, notice: string) -> string {
 	shown  := 0
 
 	for r in rows {
-		if needle != "" && !strings.contains(r.host, needle) { continue }
+		if needle != "" && !strings.contains(r.host, needle) do continue
 		shown += 1
 		fmt.write(&sb, "<tr><td class=\"site\">{}</td>", escape_html(r.host))
 		sd_cell(&sb, r.local, r.local_keys > 0 ?fmt.temp("{} keys", r.local_keys): "", r.host, "local")

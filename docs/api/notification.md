@@ -22,7 +22,7 @@ Notification.permission for the realm's origin: "default", "granted" or "denied"
 
 Odin: `notification.permission`.
 
-Host: `Notification_permission :: proc(c: ^Call) -> string`
+Host: `api_host_notification_permission :: proc(c: ^Call) -> string`
 
 ### `Notification_ask`
 
@@ -35,7 +35,7 @@ only after a click or a key press of theirs on the page; otherwise the state sta
 
 Odin: `notification.ask`.
 
-Host: `Notification_ask :: proc(c: ^Call) -> u64`
+Host: `api_host_notification_ask :: proc(c: ^Call) -> u64`
 
 ### `Notification_show`
 
@@ -49,7 +49,7 @@ replaces the one before it.
 
 Odin: `notification.show`.
 
-Host: `Notification_show :: proc(c: ^Call, title: string, body: string, tag: string, silent: bool) -> u64`
+Host: `api_host_notification_show :: proc(c: ^Call, title: string, body: string, tag: string, silent: bool) -> u64`
 
 ### `Notification_next`
 
@@ -62,7 +62,7 @@ browser brings its tab up) or 1 (it is gone; nothing comes after).
 
 Odin: `notification.next`.
 
-Host: `Notification_next :: proc(c: ^Call, id: u64) -> u64`
+Host: `api_host_notification_next :: proc(c: ^Call, id: u64) -> u64`
 
 ### `Notification_close`
 
@@ -74,5 +74,5 @@ close(): the system takes it away.
 
 Odin: `notification.close`.
 
-Host: `Notification_close :: proc(c: ^Call, id: u64)`
+Host: `api_host_notification_close :: proc(c: ^Call, id: u64)`
 

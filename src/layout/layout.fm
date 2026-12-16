@@ -6,7 +6,6 @@ time :: #import "std:temporal"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Fonts a pass is ready to find without growing its lists (a page uses a few).
 FONTS_RESERVE :: 32
@@ -29,7 +28,7 @@ run :: proc(l: ^Layout, input: Input) {
 	// classic scroll bars that came or went: what they hold is laid out again (scrollbars.odin); a page with vertical
 	// writing modes or columns from scratch (its partial passes do not follow a viewport that changes height alone)
 	for pass in 0..<BAR_PASSES_MAX {
-		if !bars_settle(l, pass == 0) { break }
+		if !bars_settle(l, pass == 0) do break
 		if l.frames_on || !run_incremental(l, input) { run_full(l, input) }
 	}
 
@@ -45,7 +44,7 @@ run_shown :: proc(l: ^Layout, input: Input) {
 	run_full(l, input)
 
 	for pass in 0..<BAR_PASSES_MAX {
-		if !bars_settle(l, pass == 0) { break }
+		if !bars_settle(l, pass == 0) do break
 		run_full(l, input)
 	}
 
@@ -66,7 +65,7 @@ read_pass :: proc(l: ^Layout, s: ^style.Styled) {
 @(private)
 ctx_make :: proc(l: ^Layout, input: Input, marker: ^u8) -> Ctx {
 	c := Ctx {
-		l = l, d = input.doc, st = input.styled, set = &l.settings, text = input.text, replaced = input.replaced,
+		.l, d = input.doc, st = input.styled, set = &l.settings, text = input.text, replaced = input.replaced,
 		scale = input.scale, vp = doc_port(l, input.viewport), sa = base.arena_allocator(&l.arena),
 		stack_base = uintptr(marker), stack_limit = l.settings.max_stack_bytes, rebuilding = NONE,
 	}
@@ -262,6 +261,6 @@ destroy :: proc(l: ^Layout) {
 
 // Font of a display item (Text, Marker).
 item_font :: proc(l: ^Layout, it: ^Display_Item) -> ^Font_Info {
-	if it.fi < 0 || int(it.fi) >= l.fonts.count { return nil }
+	if it.fi < 0 || int(it.fi) >= l.fonts.count do return nil
 	return &l.fonts.data[it.fi]
 }

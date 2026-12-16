@@ -15,7 +15,6 @@
 mem :: #import "std:memory"
 jsdate :: #import "datetime"
 #import "std:collections"
-#import "std:os"
 
 // Back edges and calls between two polls of the interrupt hook.
 INTERRUPT_POLL_EVERY :: 10_000
@@ -618,7 +617,7 @@ has_exception :: #force_inline proc(ctx: ^_Pkg_Context) -> bool { return ctx.rt.
 // Raise `v`. Always returns EXCEPTION so callers can `return throw(ctx, v)`.
 throw :: proc(ctx: ^_Pkg_Context, v: Value) -> Value {
 	rt := ctx.rt
-	if rt.uncatchable { return EXCEPTION } // an uncatchable error stays the pending one
+	if rt.uncatchable do return EXCEPTION // an uncatchable error stays the pending one
 	rt.exception = v
 	return EXCEPTION
 }
@@ -638,7 +637,7 @@ take_exception :: proc(ctx: ^_Pkg_Context) -> Value {
 	root(rt, v)
 	rt.exception   = UNINITIALIZED
 	rt.uncatchable = false
-	if v.tag == .uninitialized { return UNDEFINED }
+	if v.tag == .uninitialized do return UNDEFINED
 	return v
 }
 
@@ -665,7 +664,7 @@ poll_native_loop :: proc(ctx: ^_Pkg_Context) -> bool {
 poll_interrupt :: proc(ctx: ^_Pkg_Context) -> bool {
 	rt := ctx.rt
 	rt.interrupt_counter += 1
-	if rt.interrupt_counter < INTERRUPT_POLL_EVERY { return false }
+	if rt.interrupt_counter < INTERRUPT_POLL_EVERY do return false
 	rt.interrupt_counter = 0
 	if rt.memory_failed {
 		// (cleared: each chunk taken past the soft end raises one error, so an embedder that goes on after the

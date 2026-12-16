@@ -22,11 +22,11 @@ CELL_BLOCK_COMMIT_STEP :: 4 << 20
 cell_block_open :: proc(rt: ^Runtime) {
 	// (below 0: no block. An embedder whose allocator keeps every cell in a range of its own, a 32-bit pointer's, needs
 	// the chunks from that allocator: the system would place the block anywhere)
-	if rt.config.reserve_bytes < 0 { return }
+	if rt.config.reserve_bytes < 0 do return
 	size      := rt.config.reserve_bytes > 0 ?rt.config.reserve_bytes: DEFAULT_RESERVE_BYTES
 	size       = (size + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1)
 	data, err := vmem.vmem_reserve(uint(size))
-	if err != .None || data == nil { return } // (the chunks then come from the allocator, as in Wasm)
+	if err != .None || data == nil do return // (the chunks then come from the allocator, as in Wasm)
 	rt.block = {base = uintptr(raw_data(data)), reserved = size}
 }
 
@@ -44,7 +44,7 @@ cell_block_take :: proc(rt: ^Runtime, size: int) -> rawptr {
 
 // A block from the spare for an allocation the allocator refused: the runtime is out of memory from now on.
 cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr {
-	if rt.block.reserved == 0 { return nil }
+	if rt.block.reserved == 0 do return nil
 	memory_fail(rt)
 	return cell_block_bump(rt, (size + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1))
 }
@@ -52,7 +52,7 @@ cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr {
 @(private = "file")
 cell_block_bump :: proc(rt: ^Runtime, size: int) -> rawptr {
 	b := &rt.block
-	if b.used + size > b.reserved { return nil }
+	if b.used + size > b.reserved do return nil
 	if b.used + size > b.committed {
 		grow := max(b.used + size - b.committed, CELL_BLOCK_COMMIT_STEP)
 		grow  = min((grow + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1), b.reserved - b.committed)

@@ -16,7 +16,6 @@ lucide :: #import "trame:lucide"
 #import "wb:net"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Net_Profile :: struct {
 	id, name:   string,
@@ -51,7 +50,7 @@ net_profiles_load :: proc(text: string) {
 
 	for item in (strings.split(text, ";", context.temp_allocator) or_else nil) {
 		f := (strings.split(item, "|", context.temp_allocator) or_else nil)
-		if len(f) < 6 || strings.trim_space(f[0]) == "" { continue }
+		if len(f) < 6 || strings.trim_space(f[0]) == "" do continue
 		num :: proc(s: string) -> f64 { v, _ := strconv.parse_f64(strings.trim_space(s)); return max(v, 0) }
 		collections.append(&the_app.net_custom, Net_Profile {id = (strings.clone(strings.trim_space(f[0]), context.allocator) or_else ""), name = (strings.clone(strings.trim_space(f[1]), context.allocator) or_else ""), down_kbps = num(f[2]), up_kbps = num(f[3]),
 				latency_ms = f32(num(f[4])), loss_pct = f32(min(num(f[5]), 100))})
@@ -71,9 +70,9 @@ net_profiles_text :: proc() -> string {
 }
 
 net_profile_find :: proc(id: string) -> (Net_Profile, bool) {
-	for p in NET_BUILTIN { if p.id == id { return p, true } }
+	for p in NET_BUILTIN { if p.id == id do return p, true }
 
-	for p in collections.to_slice(&the_app.net_custom) { if p.id == id { return p, true } }
+	for p in collections.to_slice(&the_app.net_custom) { if p.id == id do return p, true }
 
 	return NET_BUILTIN[0], false
 }
@@ -95,14 +94,14 @@ net_profile_set :: proc(app: ^App, t: ^Tab, id: string) {
 }
 
 net_profile_text :: proc(p: Net_Profile) -> string {
-	if p.offline { return "Offline: no request leaves" }
-	if !net_profile_active(p) { return "No throttling" }
+	if p.offline do return "Offline: no request leaves"
+	if !net_profile_active(p) do return "No throttling"
 	return fmt.temp("{}: {} down, {} up, {:g} ms latency{}", p.name, rate_text(p.down_kbps), rate_text(p.up_kbps), p.latency_ms, p.loss_pct > 0 ?fmt.temp(", {:g} % packet loss", p.loss_pct): "")
 }
 
 @(private = "file")
 rate_text :: proc(kbps: f64) -> string {
-	if kbps <= 0 { return "unlimited" }
+	if kbps <= 0 do return "unlimited"
 	if kbps >= 1000 { return fmt.temp("{:g} Mbit/s", kbps / 1000) }
 	return fmt.temp("{:g} kbit/s", kbps)
 }
@@ -112,10 +111,10 @@ rate_text :: proc(kbps: f64) -> string {
 net_link_for :: proc(user: rawptr, scope: ^base.Scope) -> ^net.Throttle_Link {
 	app  := (^App)(user)
 	t, _ := tab_of_scope(app, scope)
-	if t == nil { return nil }
+	if t == nil do return nil
 	if d, _ := devtools_of_tab(app, t); d == nil || !d.visible { return nil } // (the developer tools of the tab's window)
 	p := net_profile_of(app, t)
-	if p.offline || !net_profile_active(p) { return nil }
+	if p.offline || !net_profile_active(p) do return nil
 	l := &t.net.link
 	if t.net.link_id != p.id || l.latency_ms != p.latency_ms {
 		memory.free(t.net.link_id, context.allocator)
@@ -132,9 +131,9 @@ net_blocked :: proc(user: rawptr, scope: ^base.Scope, url: string) -> bool {
 	t, _ := tab_of_scope(app, scope)
 	d    := dev()
 	if t != nil { if td, _ := devtools_of_tab(app, t); td != nil { d = td } }
-	if d.visible && t != nil && net_profile_of(app, t).offline { return true }
+	if d.visible && t != nil && net_profile_of(app, t).offline do return true
 
-	for p in collections.to_slice(&d.net.blocked) { if net_glob(p, url) { return true } }
+	for p in collections.to_slice(&d.net.blocked) { if net_glob(p, url) do return true }
 
 	return false
 }
@@ -170,7 +169,7 @@ net_prof_edit_begin :: proc(e: ^Net_Prof_Edit, p: Net_Profile, new_one: bool) {
 @(private = "file")
 parse_field :: proc(f: ^ui.Line_Edit) -> (v: f64, ok: bool) {
 	s := strings.trim_space(ui.line_edit_string(f))
-	if s == "" { return 0, true }
+	if s == "" do return 0, true
 	return strconv.parse_f64(s)
 }
 
@@ -219,7 +218,7 @@ net_prof_edit_save :: proc(app: ^App, t: ^Tab, e: ^Net_Prof_Edit) -> bool {
 
 net_profile_delete :: proc(app: ^App, t: ^Tab, id: string) {
 	for p, i in collections.to_slice(&app.net_custom) {
-		if p.id != id { continue }
+		if p.id != id do continue
 		memory.free(p.id, context.allocator); memory.free(p.name, context.allocator)
 		collections.ordered_remove(&app.net_custom, i)
 		break
@@ -267,7 +266,7 @@ field_row :: proc(label: string, id: string, f: ^ui.Line_Edit, w: f32, hint: str
 // The editor: a bar under the toolbar with the five numbers of a profile, Save and Cancel.
 net_prof_editor :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 	e := &v.prof
-	if !e.open { return }
+	if !e.open do return
 	if dt_bar("###dt_pe_bar", app.dtm.bar) {
 		dt_gap(5)
 		r0 := field_row("Name", "dt_pe_name", &e.name, dt_px(130), "name")

@@ -68,9 +68,8 @@ main :: proc() {
 	id := u8(1)
 
 	for fi in infos {
-		if !strings.has_suffix(fi.name, ".txt") { continue }
-		data, err := os.read_entire_file(fi.fullpath, context.allocator)
-		if err != .None { continue }
+		if !strings.has_suffix(fi.name, ".txt") do continue
+		data := os.read_entire_file(fi.fullpath, context.allocator) or_continue
 		collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
 		total_bytes += len(data)
 		id += 1
@@ -111,7 +110,7 @@ main :: proc() {
 	}
 
 	// the corpus
-	items := collections.array_make(Item, int(count), context.allocator)
+	items := collections.array_make(Item, count, context.allocator)
 	rng   := Rng {0x9E3779B97F4A7C15}
 	if reqfile != "" {
 		data, _ := os.read_entire_file(reqfile, context.allocator)
@@ -119,7 +118,7 @@ main :: proc() {
 
 		for line in strings.lines_iterator(&rest) {
 			f := (strings.split(strings.trim_space(line), "\t", context.allocator) or_else nil)
-			if len(f) < 3 { continue }
+			if len(f) < 3 do continue
 			ty := adblock.Resource.Other
 
 			for r in adblock.Resource { if adblock.resource_name(r) == f[0] { ty = r } }
@@ -133,12 +132,12 @@ main :: proc() {
 			ln := l.text
 
 			for line in strings.lines_iterator(&ln) {
-				if blocked_urls.count > 60000 { break }
+				if blocked_urls.count > 60000 do break
 				if strings.has_prefix(line, "||") {
 					end       := strings.index_any(line[2:], "^$*|")
 					end        = end < 0 ?len(line): end + 2
 					host_path := line[2:end]
-					if host_path == "" || strings.contains_rune(host_path, '"') { continue }
+					if host_path == "" || strings.contains_rune(host_path, '"') do continue
 					collections.append(&blocked_urls, (strings.concatenate([]string {"https://", host_path, strings.contains(host_path, "/") ?"": PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""))
 				}
 			}

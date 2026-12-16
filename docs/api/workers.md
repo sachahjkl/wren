@@ -33,7 +33,7 @@ new Worker(url, {name}). Not_Allowed when the browser refuses it (the console sa
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_create :: proc(c: ^Call, url: string, name: string) -> (u64, Api_Error)`
+Host: `api_host_worker_create :: proc(c: ^Call, url: string, name: string) -> (u64, Api_Error)`
 
 ### `Worker_postMessage`
 
@@ -45,7 +45,7 @@ worker.postMessage(message, transfer)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_postMessage :: proc(c: ^Call, worker: Api_Object, message: string, transfer: []u64) -> Api_Error`
+Host: `api_host_worker_post_message :: proc(c: ^Call, worker: Api_Object, message: string, transfer: []u64) -> Api_Error`
 
 ### `Worker_terminate`
 
@@ -57,7 +57,7 @@ worker.terminate()
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Worker_terminate :: proc(c: ^Call, worker: Api_Object) -> Api_Error`
+Host: `api_host_worker_terminate :: proc(c: ^Call, worker: Api_Object) -> Api_Error`
 
 ### `DedicatedWorkerGlobalScope_self`
 
@@ -67,7 +67,7 @@ WorkerGlobalScope DedicatedWorkerGlobalScope_self()
 
 self, in a worker (null in a page).
 
-Host: `DedicatedWorkerGlobalScope_self :: proc(c: ^Call) -> u64`
+Host: `api_host_dedicated_worker_global_scope_self :: proc(c: ^Call) -> u64`
 
 ### `DedicatedWorkerGlobalScope_postMessage`
 
@@ -79,7 +79,7 @@ postMessage(message, transfer), in a worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DedicatedWorkerGlobalScope_postMessage :: proc(c: ^Call, message: string, transfer: []u64) -> Api_Error`
+Host: `api_host_dedicated_worker_global_scope_post_message :: proc(c: ^Call, message: string, transfer: []u64) -> Api_Error`
 
 ### `DedicatedWorkerGlobalScope_close`
 
@@ -91,7 +91,7 @@ close(), in a worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DedicatedWorkerGlobalScope_close :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_dedicated_worker_global_scope_close :: proc(c: ^Call) -> Api_Error`
 
 ### `DedicatedWorkerGlobalScope_name`
 
@@ -103,7 +103,7 @@ self.name, in a worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DedicatedWorkerGlobalScope_name :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_dedicated_worker_global_scope_name :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `SharedWorkerGlobalScope_close`
 
@@ -115,7 +115,7 @@ close(), in a shared worker: no connect event any more; the worker stops after t
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SharedWorkerGlobalScope_close :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_shared_worker_global_scope_close :: proc(c: ^Call) -> Api_Error`
 
 ### `SharedWorkerGlobalScope_name`
 
@@ -127,7 +127,7 @@ self.name, in a shared worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SharedWorkerGlobalScope_name :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_shared_worker_global_scope_name :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `WorkerGlobalScope_location`
 
@@ -139,7 +139,7 @@ location.href, in a worker: the script's URL.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WorkerGlobalScope_location :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_worker_global_scope_location :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `MessageEvent_transfer`
 
@@ -149,5 +149,5 @@ Buffer MessageEvent_transfer(Event event, i32 index)
 
 The index-th buffer that came with a message event (null when none).
 
-Host: `MessageEvent_transfer :: proc(c: ^Call, event: Api_Event, index: i32) -> u64`
+Host: `api_host_message_event_transfer :: proc(c: ^Call, event: Api_Event, index: i32) -> u64`
 

@@ -39,7 +39,7 @@ animations_seen_begin :: proc(user: rawptr) {
 	s^ = {}
 	if p.worker != nil || p.jsdom == nil || p.styled == nil || p.doc == nil { return }
 	jl := &p.jsdom.layout
-	if !jl.has || jl.result == nil { return }
+	if !jl.has || jl.result == nil do return
 	l  := jl.result
 	vp := jl.embedder.viewport(jl.embedder.user, p)
 	if vp.scale <= 0 { vp.scale = 1 }
@@ -55,14 +55,14 @@ animations_seen_begin :: proc(user: rawptr) {
 animations_seen :: proc(user: rawptr, node: base.Handle, moves_boxes: bool) -> bool {
 	p := (^Page)(user)
 	s := &p.anim.seen
-	if !s.ok { return true }
+	if !s.ok do return true
 	l  := s.frame.l
 	bi := lay.box_index(l, node)
 	if bi == lay.NONE {
 		// An inline <svg>'s descendants have no layout boxes of their own; their visibility is the enclosing <svg>'s.
 		for cur := node; cur != base.NIL_HANDLE; {
 			n := dom.get(p.doc, cur)
-			if n == nil { break }
+			if n == nil do break
 			if n.kind == .Element && n.name == "svg" {
 				bi = lay.box_index(l, cur)
 				break
@@ -75,7 +75,7 @@ animations_seen :: proc(user: rawptr, node: base.Handle, moves_boxes: bool) -> b
 			return c == nil || c.display == .Contents
 		}
 	}
-	if moves_boxes { return true }
+	if moves_boxes do return true
 	// the viewport and its margin, CSS px of the viewport's coordinates (what geometry_of_rects gives)
 	w, h := s.frame.vp.width, s.frame.vp.height
 	lo   := [2]f64 {-w * SEEN_MARGIN_VIEWPORTS, -h * SEEN_MARGIN_VIEWPORTS}
@@ -85,7 +85,7 @@ animations_seen :: proc(user: rawptr, node: base.Handle, moves_boxes: bool) -> b
 
 	for at != lay.NONE {
 		n += 1
-		if n > SEEN_BOXES_MAX { return true }
+		if n > SEEN_BOXES_MAX do return true
 		b := &l.boxes.data[at]
 		if b.node != base.NIL_HANDLE {
 			r, ok := lay.box_of_view(l, obs_view(&s.frame), b.node)

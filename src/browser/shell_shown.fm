@@ -22,7 +22,6 @@
 // These values are set on the layout for one use (a paint, a hit test) and put back at once (Shown): nothing of the page runs
 // meanwhile, and what its scripts read stays what their turn left (getComputedStyle, getAnimations, scrollTop, the boxes).
 
-#import "base:runtime"
 time :: #import "std:temporal"
 #import "trame:draw"
 #import "wb:base"
@@ -65,7 +64,7 @@ SHELL_SHOWN_PREFS := [1]config.Def {
 		description = "While a page keeps the interface thread busy, its animations of layout properties (width, height, font-size...) go on when a whole layout of the page takes less than this: it is made in each interface frame, on a copy, without touching what scripts read. 0: they wait for the page."},
 }
 
-register_shell_shown_prefs :: proc(p: ^config.Prefs) { config.register(p, SHELL_SHOWN_PREFS[:]) }
+register_shell_shown_prefs :: proc(p: ^config.Prefs) { config.register(p, SHELL_SHOWN_PREFS) }
 
 Shown_Mat :: struct { space: i32, mat: lay.Matrix }
 Shown_Alpha :: struct { group: i32, alpha: f32 }
@@ -79,7 +78,7 @@ Shown_Radii :: struct { clip: i32, radii: [4]f32 }
 shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Shown) {
 	sh.t = t
 	l   := &t.layout
-	if app.chrome_frames.page_work == .Layout || t.page == nil || !l.valid { return }
+	if app.chrome_frames.page_work == .Layout || t.page == nil || !l.valid do return
 	sh.set     = true
 	sh.scroll  = t.scroll
 	sh.mats    = collections.array_make(Shown_Mat, 0, context.temp_allocator)
@@ -102,7 +101,7 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 			continue
 		}
 		bi := lay.box_index(l, v.node)
-		if bi == lay.NONE || .Foreign in l.boxes.data[bi].flags { continue }
+		if bi == lay.NONE || .Foreign in l.boxes.data[bi].flags do continue
 		records := style.compositor_record_props(v.props)
 		if !style.ps_empty(records) && v.record != nil {
 			collections.append(&sh.records, Shown_Record {v.record, v.record^})
@@ -112,14 +111,14 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 		moves := style.compositor_moves(v.props)
 		if !style.ps_empty(moves) {
 			for &sp, i in collections.to_slice(&l.spaces) {
-				if sp.kind != .Transform || sp.box != bi || lay.space_is_plane(&sp) { continue }
+				if sp.kind != .Transform || sp.box != bi || lay.space_is_plane(&sp) do continue
 				collections.append(&sh.mats, Shown_Mat {i32(i), sp.data.transform.mat})
 				sp.data.transform.mat = lay.box_matrix_of(l, &l.boxes.data[bi], v.cs)
 			}
 		}
 		if style.ps_has(v.props, .Opacity) {
 			for &g, i in collections.to_slice(&l.groups) {
-				if g.box != bi || .Opacity not_in g.effects { continue }
+				if g.box != bi || .Opacity not_in g.effects do continue
 				collections.append(&sh.alphas, Shown_Alpha {i32(i), g.alpha})
 				g.alpha = max(v.cs.opacity, 0)
 			}
@@ -151,7 +150,7 @@ shell_shown_lays_out :: proc(app: ^App, t: ^Tab) -> bool {
 // (shell_shown_set wrote those values in the records of their boxes for this paint). What it reads is the tab's: nothing changed since it
 // was painted (shell_layout_paintable: the document's strings are those the tab's layout holds). Nothing of it outlives the paint.
 shell_shown_layout :: proc(app: ^App, t: ^Tab, sh: ^Shown, size: draw.Vec2) -> ^lay.Layout {
-	if !sh.relayout { return &t.layout }
+	if !sh.relayout do return &t.layout
 	t0    := time.monotonic_now()
 	s     := &t.shown
 	s.page = t.page
@@ -170,7 +169,7 @@ shell_shown_layout :: proc(app: ^App, t: ^Tab, sh: ^Shown, size: draw.Vec2) -> ^
 @(private = "file")
 shell_shown_radii :: proc(sh: ^Shown, l: ^lay.Layout, bi: i32) {
 	for &cl, i in collections.to_slice(&l.clips) {
-		if cl.box != bi { continue }
+		if cl.box != bi do continue
 		collections.append(&sh.radii, Shown_Radii {i32(i), cl.radii})
 		cl.radii = lay.clip_radii(l, &l.boxes.data[bi])
 	}
@@ -178,7 +177,7 @@ shell_shown_radii :: proc(sh: ^Shown, l: ^lay.Layout, bi: i32) {
 
 // The layout as the page's turn left it.
 shell_shown_put :: proc(sh: ^Shown) {
-	if !sh.set { return }
+	if !sh.set do return
 	l := &sh.t.layout
 	sh.t.scroll = sh.scroll
 
@@ -203,7 +202,7 @@ shell_shown_put :: proc(sh: ^Shown) {
 // The chrome frame has something of its own to show of the tab's page over its last layout: an animation the compositor runs,
 // a container it scrolled, a blinking caret. `moving`: it changes by itself (the next chrome frame shows something new).
 shell_shown_wanted :: proc(app: ^App, t: ^Tab) -> (wanted, moving: bool) {
-	if t.page == nil || app.chrome_frames.page_work == .Layout { return }
+	if t.page == nil || app.chrome_frames.page_work == .Layout do return
 	nested_tmp := memory.growing_arena_make(os.page_allocator(), 64 * 1024)
 	defer memory.growing_arena_destroy(&nested_tmp)
 	_ctx_nested := context; _ctx_nested.temp_allocator = memory.growing_arena_allocator(&nested_tmp); context = _ctx_nested
@@ -223,14 +222,14 @@ shell_shown_wanted :: proc(app: ^App, t: ^Tab) -> (wanted, moving: bool) {
 // styles they are read from). True: one moves at every frame.
 @(private = "file")
 shell_animated :: proc(app: ^App, t: ^Tab, lays_out: bool, out: ^collections.Array(style.Compositor_Value)) -> (moving, any: bool) {
-	if app.chrome_frames.page_work == .Styles { return }
+	if app.chrome_frames.page_work == .Styles do return
 	return page.animations_compositor_values(t.page, busy_clock_wall(app, t.page), shell_shown_offsets(app, t), lays_out, out)
 }
 
 // Where this frame shows the scrollers it moved (CSS px), for the animations those drive.
 @(private = "file")
 shell_shown_offsets :: proc(app: ^App, t: ^Tab) -> []style.Shown_Offset {
-	if app.chrome_frames.pending_tab != t.id { return nil }
+	if app.chrome_frames.pending_tab != t.id do return nil
 	scale := f64(page_scale(app))
 	out   := collections.array_make(style.Shown_Offset, app.chrome_frames.boxes.count + 1, context.temp_allocator)
 	if app.chrome_frames.pending_scroll != {} {
@@ -247,14 +246,14 @@ shell_shown_offsets :: proc(app: ^App, t: ^Tab) -> []style.Shown_Offset {
 // sets it again).
 shell_shown_caret :: proc(app: ^App, t: ^Tab) {
 	f := t.page != nil && t.page.formctl != nil ?page.page_forms(t.page): nil
-	if f == nil { return }
+	if f == nil do return
 	if on, caret, _ := caret_phase(app, f); caret { forms_view(app).blink_on = on }
 }
 
 // Where a container of the tab's page is shown (its offset in the layout, or the one a chrome frame gave it).
 shell_box_shown :: proc(app: ^App, t: ^Tab, node: base.Handle) -> draw.Vec2 {
 	if app.chrome_frames.pending_tab == t.id {
-		for b in collections.to_slice(&app.chrome_frames.boxes) { if b.node == node { return b.to } }
+		for b in collections.to_slice(&app.chrome_frames.boxes) { if b.node == node do return b.to }
 	}
 	off, _ := lay.scroll_of(&t.layout, node)
 	return off
@@ -264,7 +263,7 @@ shell_box_shown :: proc(app: ^App, t: ^Tab, node: base.Handle) -> draw.Vec2 {
 shell_box_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, to: draw.Vec2) {
 	shell_pending_for(app, t)
 	hi, ok := lay.scroll_max(&t.layout, node)
-	if !ok { return }
+	if !ok do return
 	lo := lay.scroll_min(&t.layout, node)
 	v  := draw.Vec2 {clamp(to.x, lo.x, hi.x), clamp(to.y, lo.y, hi.y)}
 
@@ -280,11 +279,11 @@ shell_box_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, to: draw.Vec2
 shell_chain_by :: proc(app: ^App, t: ^Tab, node: base.Handle, d: draw.Vec2) {
 	rest := d
 	if node != base.NIL_HANDLE {
-		if !shell_layout_paintable(app, t) { return }
+		if !shell_layout_paintable(app, t) do return
 		l := &t.layout
 		if bi := lay.box_index(l, node); bi != lay.NONE {
 			for sp := l.fin.data[bi].scroll_space; sp != lay.NONE && rest != {}; sp = l.spaces.data[sp].parent {
-				if l.spaces.data[sp].kind != .Scroll { continue }
+				if l.spaces.data[sp].kind != .Scroll do continue
 				box  := l.boxes.data[l.spaces.data[sp].box].node
 				from := shell_box_shown(app, t, box)
 				shell_box_scroll_to(app, t, box, from + rest)
@@ -303,8 +302,8 @@ shell_wheel_box :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> (taken, wait: bo
 	sh   := shell_shown_set(app, t)
 	node := wheel_scroller(app, t, p, d)
 	shell_shown_put(&sh)
-	if node == base.NIL_HANDLE { return false, false }
-	if !shell_layout_paintable(app, t) { return true, true }
+	if node == base.NIL_HANDLE do return false, false
+	if !shell_layout_paintable(app, t) do return true, true
 	shell_box_scroll_to(app, t, node, shell_box_shown(app, t, node) + d)
 	return true, false
 }
@@ -312,13 +311,13 @@ shell_wheel_box :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> (taken, wait: bo
 // A press on the thumb of a container's bar of a busy page that can be painted from its layout: the drag is the shell's, as
 // in a full frame (the gesture's owner is Thumb: a frame of the other kind goes on with it).
 shell_box_bar_press :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> bool {
-	if !shell_layout_paintable(app, t) { return false }
+	if !shell_layout_paintable(app, t) do return false
 	sh      := shell_shown_set(app, t)
 	hit, ok := scrollbar_at(app, t, p)
 	shell_shown_put(&sh)
-	if !ok || hit.node == base.NIL_HANDLE || hit.limit <= hit.lo { return false }
+	if !ok || hit.node == base.NIL_HANDLE || hit.limit <= hit.lo do return false
 	ax := hit.vertical ?1: 0
-	if p[ax] < hit.thumb.min[ax] || p[ax] >= hit.thumb.max[ax] { return false } // (the track and the arrows: the page's turn)
+	if p[ax] < hit.thumb.min[ax] || p[ax] >= hit.thumb.max[ax] do return false // (the track and the arrows: the page's turn)
 	gesture_take(app, t, .Thumb, .Left).thumb = Scrollbar_Drag {node = hit.node, vertical = hit.vertical, grab = p[ax] - hit.thumb.min[ax],
 		track_min = hit.rail.min[ax], travel = (hit.rail.max[ax] - hit.rail.min[ax]) - (hit.thumb.max[ax] - hit.thumb.min[ax]), lo = hit.lo, limit = hit.limit}
 	bar_over_set(app, {&t.layout, hit.node, hit.vertical, {.Thumb, true}})

@@ -56,7 +56,7 @@ SQRT1_2 :: f32(math.SQRT_TWO / 2)
 
 // Adds `src` to `dst`, mixing it to dst's channels.
 bus_sum :: proc(dst, src: ^Bus, interp: Channel_Interp) {
-	if src.silent || src.channels == 0 { return }
+	if src.silent || src.channels == 0 do return
 	dst.silent = false
 	n, m      := dst.channels, src.channels
 	add :: #force_inline proc "contextless" (d, s: []f32, k: f32 = 1) {

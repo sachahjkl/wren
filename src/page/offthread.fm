@@ -25,7 +25,6 @@ config :: #import "trame:config"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Thread_Settings :: struct {
 	parse_html: bool,
@@ -104,14 +103,14 @@ offthread_destroy :: proc(p: ^Page) {
 
 @(private)
 job_forget :: proc(j: ^Bg_Job) {
-	if j.page == nil { return }
+	if j.page == nil do return
 
 	for x, i in collections.array_to_slice(&j.page.offthread.jobs) { if x == j { collections.ordered_remove(&j.page.offthread.jobs, i); break } }
 }
 
 @(private)
 blocking_pool :: proc(p: ^Page) -> ^host.Blocking_Pool {
-	if p.loader == nil { return nil }
+	if p.loader == nil do return nil
 	return p.loader.blocking
 }
 
@@ -195,7 +194,7 @@ html_work :: proc(data: rawptr) {
 	text := j.data
 	if j.decode {
 		d, ok := html.decode_document(j.data, j.charset, j.default_encoding)
-		if !ok { return }
+		if !ok do return
 		j.out.encoding = (strings.clone(d.encoding, context.allocator) or_else "")
 		text = d.text
 	}
@@ -213,7 +212,7 @@ html_work :: proc(data: rawptr) {
 		j.out.result = html.parse_into(doc, doc.root, text, j.max_nodes)
 		if j.scripting { noscript_as_text(doc) }
 	}
-	if j.max_sheet < 0 { return }
+	if j.max_sheet < 0 do return
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.array_append(&stack, doc.root)
 
@@ -295,7 +294,7 @@ parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Doc
 // and the stylesheets that came from it go; <meta> policies of the new one apply; the sheets parsed with it are
 // registered. Takes `d.doc` and `d.sheets`. Returns the parse result.
 adopt_document :: proc(p: ^Page, d: ^Parsed_Document) -> html.Parse_Result {
-	if d.doc == nil { return d.result }
+	if d.doc == nil do return d.result
 	old := p.doc
 	// the new document takes the old one's place among the page's cleanups: freed after what was made since (the
 	// DOM state of scripts, observers...), which may point into it
@@ -383,7 +382,7 @@ css_done :: proc(data: rawptr) {
 	j := (^Css_Job)(data)
 	defer css_job_free(j)
 	p := j.page
-	if p == nil { return }
+	if p == nil do return
 	job_forget(j)
 	css_apply(p, j)
 }
@@ -400,7 +399,7 @@ css_apply :: proc(p: ^Page, j: ^Css_Job) {
 		links_check_imports(p) // (the imports this one brings have their slots already: they keep the <link> waiting)
 	} else {
 		l, still := collections.map_get(&p.link_loads, j.owner)
-		if !still || l.serial != j.serial { return } // the <link> went away or changed meanwhile
+		if !still || l.serial != j.serial do return // the <link> went away or changed meanwhile
 		s: ^style.Sheet
 		// (l.media: the attribute as it is now, it may have changed during the parse)
 		if j.sheet != nil {

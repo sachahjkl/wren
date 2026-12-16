@@ -82,7 +82,7 @@ styles_destroy :: proc(p: ^Page) {
 
 // Applies a changed configuration (preferences): the engine recompiles with the new limits and defaults.
 configure_styles :: proc(p: ^Page) {
-	if !style.engine_configure(p.engine, page_style_settings(p)) { return } // (the same settings: the styles stand)
+	if !style.engine_configure(p.engine, page_style_settings(p)) do return // (the same settings: the styles stand)
 	p.style_stale = true
 }
 
@@ -115,7 +115,7 @@ set_style_state :: proc(p: ^Page, state: style.State) {
 @(private)
 resolve_against :: proc(src, base_url: string) -> (string, bool) {
 	b, ok := url.parse_absolute(base_url, context.temp_allocator)
-	if !ok { return "", false }
+	if !ok do return "", false
 	return resolve_against_url(src, &b)
 }
 
@@ -123,7 +123,7 @@ resolve_against :: proc(src, base_url: string) -> (string, bool) {
 @(private)
 resolve_against_url :: proc(src: string, b: ^url.URL) -> (string, bool) {
 	u, ok := url.parse(src, b)
-	if !ok { return "", false }
+	if !ok do return "", false
 	return u.href, true // (the other fields are slices of it)
 }
 
@@ -145,7 +145,7 @@ start_style_fetch :: proc(p: ^Page, l: ^Style_Load, crossorigin: string, has_cro
 	p.offthread.next_serial += 1
 	l.serial = p.offthread.next_serial
 	l.task = fetch.start(p.loader, {
-			request = {url = l.url, mode = mode, credentials = cred, destination = .Style, initiator = &p.env, nonce = nonce},
+			request = {url = l.url, .mode, credentials = cred, destination = .Style, initiator = &p.env, .nonce},
 			on_event = style_event, user = l, scope = p.scope, collect = true,
 		})
 }
@@ -225,7 +225,7 @@ start_pending_imports :: proc(p: ^Page) {
 }
 
 @(private)
-style_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+style_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	l := (^Style_Load)(user)
 	p := l.page
 	switch ev.kind {
@@ -267,7 +267,7 @@ style_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			link_sheet_settled(p, l, false)
 			return
 		}
-		if parse_sheet_offthread(p, l, ev.data) { return } // registered when parsed (offthread.odin)
+		if parse_sheet_offthread(p, l, ev.data) do return // registered when parsed (offthread.odin)
 		text := decode_css(ev.data, p.settings.style.max_sheet_bytes)
 		defer memory.free_slice(text, context.allocator)
 		if l.is_import {
@@ -293,7 +293,7 @@ style_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 // Its @imports count too (CSSOM "critical subresources"): load waits for them, and is error when one failed.
 @(private)
 link_sheet_settled :: proc(p: ^Page, l: ^Style_Load, ok: bool) {
-	if l.is_import { return }
+	if l.is_import do return
 	if _, still := collections.map_get(&p.link_loads, l.owner); !still { return }
 	ok := ok
 	if ok {
@@ -318,7 +318,7 @@ link_event :: proc(p: ^Page, l: ^Style_Load, ok: bool) {
 @(private)
 links_check_imports :: proc(p: ^Page) {
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; owner := _me0.key; l := _me0.value;
-		if l.held_event != .Imports { continue }
+		if l.held_event != .Imports do continue
 		s := style.engine_sheet_of_owner(p.engine, owner)
 		if s == nil { l.held_event = .None; continue }
 		pending, failed := style.import_tree_state(p.engine, s)
@@ -338,7 +338,7 @@ import_failed :: proc(p: ^Page, l: ^Style_Load) {
 link_revealed :: proc(p: ^Page, node: base.Handle) {
 	link_preload_note(p, node)
 	l, ok := collections.map_get(&p.link_loads, node)
-	if !ok || l.held_event == .None || l.held_event == .Imports { return }
+	if !ok || l.held_event == .None || l.held_event == .Imports do return
 	ev := l.held_event
 	l.held_event = .None
 	queue_element_event(p, node, ev == .Load ?"load": "error")
@@ -357,7 +357,7 @@ styles_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
 		n   := dom.get(d, cur)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if n.name == "link" { link_preload_note(p, cur) }
 		if n.name == "link" || n.name == "style" { sheets = true }
 
@@ -371,7 +371,7 @@ styles_note_inserted :: proc(p: ^Page, node: base.Handle) {
 @(private)
 styles_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
 	n := dom.get(p.doc, el)
-	if n == nil || n.kind != .Element || n.name != "link" { return }
+	if n == nil || n.kind != .Element || n.name != "link" do return
 	if name == "rel" || name == "href" || name == "as" { link_preload_note(p, el) }
 	switch name {
 	case "rel", "href", "media", "type", "disabled", "crossorigin":
@@ -381,11 +381,11 @@ styles_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
 
 @(private)
 styles_sync_soon :: proc(p: ^Page) {
-	if p.closed || p.link_sync_timer != base.NIL_HANDLE { return }
+	if p.closed || p.link_sync_timer != base.NIL_HANDLE do return
 	p.link_sync_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			p := (^Page)(data)
 			p.link_sync_timer = base.NIL_HANDLE
-			if p.closed || p.engine == nil || p.doc == nil { return }
+			if p.closed || p.engine == nil || p.doc == nil do return
 			sync_styles(p) // (what it changed marks the rules dirty)
 		}, p, p.scope, .Arrival)
 }
@@ -393,14 +393,14 @@ styles_sync_soon :: proc(p: ^Page) {
 // Whether `node` is in the part of the document the parser's reveal has not attached yet (js_load.odin).
 @(private)
 held_by_reveal :: proc(p: ^Page, node: base.Handle) -> bool {
-	if !scripts_revealing(p) { return false }
+	if !scripts_revealing(p) do return false
 	d := p.doc
-	if dom.get(d, node) == nil { return false }
+	if dom.get(d, node) == nil do return false
 	r := dom.shadow_including_root(d, node)
-	if r == d.root { return false }
+	if r == d.root do return false
 	ps := &p.scripts.parser
 
-	for it in collections.array_to_slice(&ps.queue)[ps.next:] { if it.node == r { return true } }
+	for it in collections.array_to_slice(&ps.queue)[ps.next:] { if it.node == r do return true }
 
 	return false
 }
@@ -408,14 +408,14 @@ held_by_reveal :: proc(p: ^Page, node: base.Handle) -> bool {
 // A stylesheet's bytes as UTF-8: byte-order mark, then an @charset rule, then UTF-8 (the Content-Type charset is not
 // carried here; servers that need another encoding say so with @charset or a BOM).
 @(private)
-decode_css :: proc(data: []byte, max_bytes: int) -> []byte {
+decode_css :: proc(data: []byte, _: int) -> []byte {
 	label := ""
 	if len(data) > 10 && string(data[:9]) == `@charset "` {
 		rest := string(data[9:min(len(data), 9 + CSS_CHARSET_LABEL_MAX)])
 		if end := strings.index_byte(rest, '"'); end > 0 { label = rest[:end] }
 	}
 	d, ok := html.decode_document(data, label, "utf-8", prescan_meta = false)
-	if !ok { return nil }
+	if !ok do return nil
 	return d.text
 }
 

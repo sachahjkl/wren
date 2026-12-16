@@ -19,7 +19,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "wb:fetch"
-#import "wb:forms"
 #import "wb:html"
 #import "wb:net"
 #import "wb:page"
@@ -51,16 +50,16 @@ Cx :: struct {
 	ss:    style.Settings,
 }
 
-COMP_SIZE :: [2]int {360, 300}
+COMP_SIZE :: [360, 300]
 
 @(private = "file")
-cx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Cx)(user).face) }
+cx_font :: proc(user: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return lay.Font((^Cx)(user).face) }
 
 @(private = "file")
 cx_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Cx)(user).fonts, font.Font_Id(f), size, text) }
 
 @(private = "file")
-cx_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
+cx_metrics :: proc(_: rawptr, _: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 cx_layout :: proc(f: ^Cx) {
@@ -85,7 +84,7 @@ cx_open :: proc(f: ^Cx, src: string, real: bool = false) -> bool {
 		f.real   = true
 		ui, uok := font.load_system(&f.fonts, "Segoe UI")
 		if !uok { ui, uok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA) }
-		if !uok { return false }
+		if !uok do return false
 		page_fonts_init(&the_app.page_render.fonts, &f.fonts, ui)
 		f.ss = style.settings_default()
 	}
@@ -422,11 +421,23 @@ recording_follows_changes :: proc(t: ^testing.T) {
 	total := cx_same(t, f, "paragraphs", at)
 	c     := (collections.get(&comps, &f.l) or_else {})
 	testing.expectf(t, total >= 4 && c.chunks.count >= 4, "several chunks ({} recorded, {} chunks)", total, c.chunks.count)
+	// Recording whole chunks can request glyphs that direct drawing culls.
+	// Settle those retries before counting the recordings caused by the style change.
+	settled := false
+
+	for _ in 0..<8 {
+		font.slug_atlas_wait(&f.fonts)
+		cx_paint(f, true, at)
+		if composite_stats.recorded == 0 { settled = true; break }
+	}
+
+	testing.expect(t, settled, "paragraph chunks replay without recording before the style change")
+
 	// a paint value changes (a new style record for one paragraph, as a hover restyle gives): one chunk records again
 	p44 := dom.find_by_id(f.doc, "p44")
 
 	for &it in collections.to_slice(&f.l.items) {
-		if it.node != p44 || it.kind != .Box { continue }
+		if it.node != p44 || it.kind != .Box do continue
 		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.background_color = {1, 0.8, 0.2, 1}
@@ -453,7 +464,7 @@ recording_follows_changes :: proc(t: ^testing.T) {
 	kept, changed := 0, 0
 
 	for ch in collections.to_slice(&c.chunks) {
-		if !ch.visible || ch.immediate { continue }
+		if !ch.visible || ch.immediate do continue
 		if v, ok := collections.get(&versions, ch.sig); ok {
 			kept += 1
 			testing.expectf(t, ch.pic.version == v, "chunk [{}, {}): same content, not recorded again", ch.first, ch.end)
@@ -987,7 +998,7 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 	for &sp, si in collections.to_slice(&f.l.spaces) { if lay.space_is_plane(&sp) && f.l.boxes.data[sp.box].cs != nil && f.l.boxes.data[sp.box].cs.width.v == 90 { child, child_i = &sp, i32(si) } }
 
 	testing.expect(t, child != nil, "the child is a plane")
-	if child == nil { return }
+	if child == nil do return
 	base_mat := lay.space_plane(&f.l, child_i).mat4
 	c        := lay.Vec2 {f.l.boxes.data[child.box].abs.x + 45, f.l.boxes.data[child.box].abs.y + 45}
 
@@ -1048,9 +1059,9 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	collections.append(&l.groups, lay.Group {parent = 2, box = 2})
 	compute_floors(c, &l)
 	eq_i32 :: proc(a, b: []i32) -> bool {
-		if len(a) != len(b) { return false }
+		if len(a) != len(b) do return false
 
-		for v, i in a { if v != b[i] { return false } }
+		for v, i in a { if v != b[i] do return false }
 
 		return true
 	}
@@ -1136,7 +1147,7 @@ config_model_groups_searches_and_filters :: proc(t: ^testing.T) {
 		{name = "network.http.max_connections", kind = .Int, default = {i = 6}, bounded = true, min = 1, max = 64, description = "Connections per host."},
 		{name = "security.webauthn.testing.virtual_mode", kind = .String, default = {s = "accept"}, description = "A virtual authenticator."},
 	}
-	config.register(&p, defs[:])
+	config.register(&p, defs)
 	v: Config_View
 	defer config_view_destroy(&v)
 
@@ -1249,7 +1260,7 @@ every_preference_has_a_distinct_title :: proc(t: ^testing.T) {
 	seen := collections.map_make(string, string, 0, context.temp_allocator)
 
 	for r, i in collections.to_slice(&v.model) {
-		if r.kind != .Pref { continue }
+		if r.kind != .Pref do continue
 		title := v.labels.data[i]
 		testing.expect(t, title != "", r.name)
 		key := (strings.concatenate([]string {r.group, "\x00", title}, context.temp_allocator) or_else "")
@@ -1275,7 +1286,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	font.init(&fonts)
 	defer font.destroy(&fonts)
 	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
@@ -1286,7 +1297,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 
 	build_cfg :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, events: []platform.Event = nil) {
 		ui.build_frame(s, {
-				window_size = {1100, 800}, events = events, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				window_size = {1100, 800}, .events, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 				base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
 			}, app, proc(app: ^App) {
 				config_page(app, &app.config_view, &app.prefs)
@@ -1358,7 +1369,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.field, "CancelledDraft")
 	esc := [1]platform.Event {{kind = .Key_Press, key = .Escape}}
-	build_cfg(app, s, ui_font, esc[:])
+	build_cfg(app, s, ui_font, esc)
 	build_cfg(app, s, ui_font)
 	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "")
 	testing.expect_value(t, ui.line_edit_string(&st.field), "")
@@ -1374,16 +1385,16 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.tokens.draft, "state;fps,zoom")
 	enter := [1]platform.Event {{kind = .Key_Press, key = .Return}}
-	build_cfg(app, s, ui_font, enter[:])
+	build_cfg(app, s, ui_font, enter)
 	testing.expect_value(t, config.string_of(&app.prefs, items), "size,legacy,zoom,state,zoom")
 	testing.expect_value(t, ui.line_edit_string(&st.tokens.draft), "fps")
 	ui.line_edit_set(&st.tokens.draft, "")
 	back := [1]platform.Event {{kind = .Key_Press, key = .Backspace}}
-	build_cfg(app, s, ui_font, back[:])
+	build_cfg(app, s, ui_font, back)
 	testing.expect_value(t, st.tokens.selected, u64(5))
-	build_cfg(app, s, ui_font, back[:])
+	build_cfg(app, s, ui_font, back)
 	testing.expect_value(t, config.string_of(&app.prefs, items), "size,legacy,zoom,state")
-	build_cfg(app, s, ui_font, esc[:])
+	build_cfg(app, s, ui_font, esc)
 	build_cfg(app, s, ui_font)
 	testing.expect(t, app.config_view.list.focused || ui.focus_key() == app.config_view.list.key)
 
@@ -1395,14 +1406,14 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.tokens.draft, "gpu")
 	st.tokens.composing = true
-	build_cfg(app, s, ui_font, enter[:])
+	build_cfg(app, s, ui_font, enter)
 	testing.expect_value(t, config.string_of(&app.prefs, metrics), "")
 	collections.append_slice(&st.tokens.pending, transmute([]u8)("fps;size\r\ncpu"))
 	build_cfg(app, s, ui_font)
 	testing.expect_value(t, config.string_of(&app.prefs, metrics), "fps,cpu")
 	testing.expect_value(t, ui.line_edit_string(&st.tokens.draft), "gpu")
 	testing.expect(t, st.tokens.error_text.count > 0)
-	build_cfg(app, s, ui_font, enter[:])
+	build_cfg(app, s, ui_font, enter)
 
 	// 6. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
@@ -1466,7 +1477,7 @@ snapshot_of :: proc(urls: []string) -> string {
 		entries   := (memory.make_slice(page.Saved_Entry, 2, context.temp_allocator) or_else nil)
 		entries[0] = {id = 1, url = "https://start.example/", title = "Start", visited_ms = 5}
 		entries[1] = {id = 2, parent = 1, url = u, title = "T\tab\nbreak", scroll = {0, 120.5}, zoom = 1.25, seq = 2}
-		tabs[i]    = {url = u, entries = entries, current = 2}
+		tabs[i]    = {url = u, .entries, current = 2}
 	}
 
 	return session_serialize_tabs(tabs, 0, 1024, 1024)
@@ -1476,10 +1487,10 @@ snapshot_of :: proc(urls: []string) -> string {
 write_text :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte) text) }
 
 @(private = "file")
-never_alive :: proc(pid: u32, created: u64) -> bool { return false }
+never_alive :: proc(_: u32, _: u64) -> bool { return false }
 
 @(private = "file")
-always_alive :: proc(pid: u32, created: u64) -> bool { return true }
+always_alive :: proc(_: u32, _: u64) -> bool { return true }
 
 @(test)
 marker_round_trip_and_garbage :: proc(t: ^testing.T) {
@@ -1729,7 +1740,7 @@ backups_keep_the_newest :: proc(t: ^testing.T) {
 	for e in entries { collections.append(&names, e.name) }
 
 	testing.expect_value(t, names.count, 4)
-	has :: proc(names: []string, n: string) -> bool { for x in names { if strings.has_suffix(x, n) { return true } }; return false }
+	has :: proc(names: []string, n: string) -> bool { for x in names { if strings.has_suffix(x, n) do return true }; return false }
 	testing.expect(t, has(collections.to_slice(&names), "2026-10-06 10-00-00.txt") && has(collections.to_slice(&names), "2026-10-04 10-00-00.txt") && !has(collections.to_slice(&names), "2026-10-03 10-00-00.txt"))
 	testing.expect(t, has(collections.to_slice(&names), "prefs.txt"), "only the backups are pruned")
 }
@@ -1753,7 +1764,7 @@ crash_preferences :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.int_of(&p, "browser.session.crash_snapshot_ms"), 3000)
 	testing.expect_value(t, config.int_of(&p, "browser.session.crash_stable_ms"), 30_000)
 	testing.expect_value(t, config.int_of(&p, "browser.session.crash_backups"), 5)
-	testing.expect(t, config.set_from_string(&p, "browser.session.crash_snapshot_ms", "10", .User) != config.Set_Error.None) // too often
+	testing.expect(t, config.set_from_string(&p, "browser.session.crash_snapshot_ms", "10", .User) != .None) // too often
 	testing.expect_value(t, config.set_from_string(&p, "browser.session.crash_recovery", "false", .User), config.Set_Error.None)
 	testing.expect_value(t, config.bool_of(&p, "browser.session.crash_recovery"), false)
 }
@@ -1779,7 +1790,7 @@ date_field_display_forms :: proc(t: ^testing.T) {
 	}
 
 	testing.expect_value(t, date_field_display(.Week, "2026-W38"), "")
-	testing.expect_value(t, date_field_display(forms.Input_Type.Text, "2026-09-21"), "")
+	testing.expect_value(t, date_field_display(.Text, "2026-09-21"), "")
 }
 
 // ======== debug panel test ========
@@ -1865,7 +1876,7 @@ demos_cover_every_page :: proc(t: ^testing.T) {
 	listed := collections.map_make(string, bool, 0, context.temp_allocator)
 
 	for d in DEMOS {
-		if d.path == "" || d.perf || strings.has_prefix(d.path, "/") { continue }
+		if d.path == "" || d.perf || strings.has_prefix(d.path, "/") do continue
 		collections.set(&listed, d.path, true)
 		testing.expectf(t, os.exists((strings.concatenate([]string {"examples/site/", d.path}, context.temp_allocator) or_else "")), "{} is listed but not in examples/site", d.path)
 	}
@@ -1887,10 +1898,10 @@ demos_cover_every_page :: proc(t: ^testing.T) {
 	testing.expect(t, pages.count >= 20, "the pages of examples/site are found")
 
 	for p in collections.to_slice(&pages) {
-		if p == "index.html" { continue } // the index of them all, made from the table (demos_index.odin)
-		if strings.has_prefix(p, "firstpaint/") { continue } // the fixtures of src\tools\e2e\held_styles.odin
-		if strings.has_prefix(p, "partition/") { continue } // the fixtures of src\tools\e2e\partition.odin (a page that embeds the third party given in the query): not demos
-		if strings.has_prefix(p, "extensions/") { continue } // the fixtures of src\tools\e2e\extensions.odin (pages for content scripts): not demos
+		if p == "index.html" do continue // the index of them all, made from the table (demos_index.odin)
+		if strings.has_prefix(p, "firstpaint/") do continue // the fixtures of src\tools\e2e\held_styles.odin
+		if strings.has_prefix(p, "partition/") do continue // the fixtures of src\tools\e2e\partition.odin (a page that embeds the third party given in the query): not demos
+		if strings.has_prefix(p, "extensions/") do continue // the fixtures of src\tools\e2e\extensions.odin (pages for content scripts): not demos
 		testing.expectf(t, (collections.get(&listed, p) or_else {}), "examples/site/{} is missing from about:demos (demos.odin, DEMOS)", p)
 	}
 }
@@ -2182,7 +2193,7 @@ labels_never_hold_an_id_marker_or_a_line_break :: proc(t: ^testing.T) {
 
 @(private = "file")
 contains :: proc(s, sub: string) -> bool {
-	for i in 0..=len(s) - len(sub) { if s[i:i + len(sub)] == sub { return true } }
+	for i in 0..=len(s) - len(sub) { if s[i:i + len(sub)] == sub do return true }
 
 	return false
 }
@@ -2297,7 +2308,7 @@ group_depth_and_source_of_a_line :: proc(t: ^testing.T) {
 	d, rest := con_depth("    deeper")
 	testing.expect_value(t, d, 2)
 	testing.expect_value(t, rest, "deeper")
-	d, rest = con_depth("flat")
+	d, _ = con_depth("flat")
 	testing.expect_value(t, d, 0)
 	src := con_source("Error: x\n    at f (http://h/a/b.js:12:34)\n    at http://h/c.js:5:1")
 	testing.expect_value(t, src.file, "b.js")
@@ -2523,7 +2534,7 @@ style_values_find_their_colours :: proc(t: ^testing.T) {
 	v  := `1px solid #f00, rgba(0, 0, 255, 0.5) url("red.png") "red" blue currentcolor`
 	cs := sty_colors(v)
 	testing.expect_value(t, len(cs), 3)
-	if len(cs) != 3 { return }
+	if len(cs) != 3 do return
 	testing.expect_value(t, v[cs[0].lo:cs[0].hi], "#f00")
 	testing.expect_value(t, cs[0].style, ui.Color_Style {.Hex, true})
 	testing.expect_value(t, v[cs[1].lo:cs[1].hi], "rgba(0, 0, 255, 0.5)")
@@ -2592,9 +2603,9 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 	wnd := window_adopt_primary(app, win)
 	ok: bool
 	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok, "embedded UI font") { return }
+	if !testing.expect(t, ok, "embedded UI font") do return
 	app.lucide, ok = font.load_embedded(&app.fonts, lucide.DATA)
-	if !testing.expect(t, ok, "embedded icon font") { return }
+	if !testing.expect(t, ok, "embedded icon font") do return
 	app_ui_init(app)
 	app_interface_init(app)
 	wnd.ui.caption_font_tried = true
@@ -2603,7 +2614,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 
 	find_box :: proc(s: ^ui.State, name: string) -> ^ui.Box {
 		for _me0 in s.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
-			if b.last_build == s.build_index && b.name == name { return b }
+			if b.last_build == s.build_index && b.name == name do return b
 		}
 
 		return nil
@@ -2722,7 +2733,7 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 	font.init(&app.fonts)
 	defer font.destroy(&app.fonts)
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	app.ui_font = ui_font
 
 	theme: ui.Theme
@@ -2765,4 +2776,4 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 	}
 }
 
-@(private = "file") _odin2fm_lc_0_WIN := [2]int {1280, 800}
+@(private = "file") _odin2fm_lc_0_WIN := [1280, 800]

@@ -36,7 +36,7 @@ blocking_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	b := (^Blocking_Decoder)(d.impl)
 	sync.mutex_lock(&b.mu)
 	defer sync.mutex_unlock(&b.mu)
-	if b.pulled { return .Need_Input }
+	if b.pulled do return .Need_Input
 	b.pulled, b.inside = true, true
 	sync.cond_broadcast(&b.cv)
 	start := time.monotonic_now()
@@ -88,7 +88,7 @@ blocking_wait :: proc(b: ^Blocking_Decoder, done: ^bool, bound: time.Duration) -
 
 	for !done^ {
 		left := bound - time.monotonic_since(start)
-		if left <= 0 { return false }
+		if left <= 0 do return false
 		sync.cond_wait_with_timeout(&b.cv, &b.mu, left)
 	}
 

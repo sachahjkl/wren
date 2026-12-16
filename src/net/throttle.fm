@@ -46,7 +46,7 @@ link_random :: proc(l: ^Throttle_Link) -> f32 {
 
 // The extra time lost packets add to a piece of `bytes` bytes.
 link_loss_ms :: proc(l: ^Throttle_Link, bytes: int) -> f64 {
-	if l.loss <= 0 || bytes <= 0 { return 0 }
+	if l.loss <= 0 || bytes <= 0 do return 0
 	packets := min((bytes + THROTTLE_PACKET - 1) / THROTTLE_PACKET, THROTTLE_LOSS_MAX_PACKETS)
 	rto     := f64(max(l.latency_ms * THROTTLE_RTO_LATENCIES, THROTTLE_RTO_MIN_MS))
 	extra: f64

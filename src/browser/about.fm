@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:page"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 
 // Identity of the program. One place, so a rename touches nothing else.
 APP_NAME :: "Wren"
@@ -204,7 +203,7 @@ home_html :: proc(app: ^App) -> string {
 
 // The words a submission of the start page's search box carries (about:home?q=cats+and+dogs), decoded; ok when the address has a q.
 home_search_words :: proc(target: string) -> (words: string, ok: bool) {
-	if !strings.has_prefix(target, HOME_URL + "?") { return }
+	if !strings.has_prefix(target, HOME_URL + "?") do return
 	query := target[len(HOME_URL) + 1:]
 	if i := strings.index_byte(query, '#'); i >= 0 { query = query[:i] }
 	sp := url.params_make(context.temp_allocator)
@@ -215,7 +214,7 @@ home_search_words :: proc(target: string) -> (words: string, ok: bool) {
 // What a development build says on the built-in pages: "DEV  Development build · commit 1a2b3c4, 2026-10-20" in a
 // pill (class "dev", styled by the page); "" for the release.
 dev_badge_html :: proc(with_commit: bool = true) -> string {
-	if !IS_DEV_BUILD { return "" }
+	#if !IS_DEV_BUILD { return "" }
 	if !with_commit { return "<p class=\"dev\"><b>DEV</b>Development build: not a release</p>" }
 	date := APP_COMMIT_DATE != "" ?fmt.temp(", {}", APP_COMMIT_DATE): ""
 	return fmt.temp("<p class=\"dev\"><b>DEV</b>Development build &middot; commit {}{}</p>", app_commit(), date)
@@ -224,7 +223,7 @@ dev_badge_html :: proc(with_commit: bool = true) -> string {
 // The start page is an ordinary document, styled by the same engine as every other page. When the artistic new tab is
 // on (browser.newtab.art.*), it shows a painting instead (newtab_art_page.odin); `want_next` asks for a different one.
 show_home :: proc(app: ^App, t: ^Tab, want_next: bool = false) {
-	if art_newtab_maybe(app, t, want_next) { return }
+	if art_newtab_maybe(app, t, want_next) do return
 	nav_show_page(app, t, HOME_URL)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE

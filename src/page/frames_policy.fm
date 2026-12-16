@@ -11,7 +11,6 @@
 #import "wb:base"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 ////////////////////////////////
 // Sandbox
@@ -66,7 +65,7 @@ sandbox_parse :: proc(value: string) -> Sandbox {
 
 // The supported tokens (DOMTokenList.supports for iframe.sandbox).
 sandbox_token_supported :: proc(tok: string) -> bool {
-	for name in SANDBOX_TOKEN_NAMES { if base.ascii_equal_fold(tok, name) { return true } }
+	for name in SANDBOX_TOKEN_NAMES { if base.ascii_equal_fold(tok, name) do return true }
 
 	return false
 }
@@ -74,8 +73,8 @@ sandbox_token_supported :: proc(tok: string) -> bool {
 // A nested document's sandboxing: its container's attribute (as of the navigation) on top of what its parent document
 // already had (sandboxing only ever narrows down).
 sandbox_combine :: proc(parent, container: Sandbox) -> Sandbox {
-	if !parent.active { return container }
-	if !container.active { return parent }
+	if !parent.active do return container
+	if !container.active do return parent
 	return Sandbox {active = true, allow = parent.allow & container.allow}
 }
 
@@ -92,7 +91,7 @@ xfo_allows :: proc(values: []string, self: url.Origin, ancestors: []url.Origin) 
 	for v in values {
 		for part in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 			t := base.ascii_lower(strings.trim_space(part))
-			if t == "" { continue }
+			if t == "" do continue
 			dup := false
 
 			for o in collections.array_to_slice(&opts) { if o == t { dup = true } }
@@ -101,17 +100,17 @@ xfo_allows :: proc(values: []string, self: url.Origin, ancestors: []url.Origin) 
 		}
 	}
 
-	if opts.count == 0 { return true }
+	if opts.count == 0 do return true
 	if opts.count > 1 {
 		// conflicting values block; several invalid ones do not
-		for o in collections.array_to_slice(&opts) { if o == "deny" || o == "sameorigin" || o == "allowall" { return false } }
+		for o in collections.array_to_slice(&opts) { if o == "deny" || o == "sameorigin" || o == "allowall" do return false }
 
 		return true
 	}
 	switch opts.data[0] {
 	case "deny": return false
 	case "sameorigin":
-		for a in ancestors { if !url.same_origin(a, self) { return false } }
+		for a in ancestors { if !url.same_origin(a, self) do return false }
 	}
 	return true
 }
@@ -152,7 +151,7 @@ FEATURE_NAMES := [Feature]string {
 FEATURES_DEFAULT_ALL :: bit_set[Feature] {.Attribution_Reporting, .Browsing_Topics, .Cross_Origin_Isolated, .Gamepad, .Picture_In_Picture, .Storage_Access, .Sync_Xhr}
 
 feature_by_name :: proc(name: string) -> (Feature, bool) {
-	for n, f in FEATURE_NAMES { if n == name { return f, true } }
+	for n, f in FEATURE_NAMES { if n == name do return f, true }
 
 	return {}, false
 }
@@ -189,7 +188,7 @@ permissions_policy_destroy :: proc(pp: ^Permissions_Policy) {
 
 @(private)
 policy_has :: proc(pp: ^Permissions_Policy, f: Feature) -> ^Policy_Entry {
-	for &e in collections.array_to_slice(&pp.entries) { if e.feature == f { return &e } }
+	for &e in collections.array_to_slice(&pp.entries) { if e.feature == f do return &e }
 
 	return nil
 }
@@ -205,9 +204,9 @@ parse_allow_attribute :: proc(value: string, allowfullscreen: bool = false) -> P
 
 		for t in strings.fields_iterator(&rest) { collections.array_append(&toks, t) }
 
-		if toks.count == 0 { continue }
+		if toks.count == 0 do continue
 		f, known := feature_by_name(base.ascii_lower(toks.data[0]))
-		if !known || policy_has(&pp, f) != nil { continue }
+		if !known || policy_has(&pp, f) != nil do continue
 		e := Policy_Entry {feature = f}
 		if toks.count == 1 { e.list.src = true }
 
@@ -240,9 +239,9 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 		for member in split_top_level(v, ',') {
 			m  := strings.trim_space(member)
 			eq := strings.index_byte(m, '=')
-			if eq <= 0 { continue }
+			if eq <= 0 do continue
 			f, known := feature_by_name(base.ascii_lower(strings.trim_space(m[:eq])))
-			if !known || policy_has(&pp, f) != nil { continue }
+			if !known || policy_has(&pp, f) != nil do continue
 			val := strings.trim_space(m[eq + 1:])
 			if semi := strings.index_byte(val, ';'); semi >= 0 { val = strings.trim_space(val[:semi]) } // parameters
 			e := Policy_Entry {feature = f}
@@ -302,11 +301,11 @@ split_top_level :: proc(s: string, sep: u8) -> []string {
 // Does `list` match `origin`? `self` is the document's (or the container document's) origin, `src` the origin the
 // container's src points at.
 allowlist_matches :: proc(list: ^Allowlist, origin, self, src: url.Origin) -> bool {
-	if list.all { return true }
-	if list.self && url.same_origin(origin, self) { return true }
-	if list.src && url.same_origin(origin, src) { return true }
+	if list.all do return true
+	if list.self && url.same_origin(origin, self) do return true
+	if list.src && url.same_origin(origin, src) do return true
 
-	for o in collections.array_to_slice(&list.origins) { if url.same_origin(origin, o) { return true } }
+	for o in collections.array_to_slice(&list.origins) { if url.same_origin(origin, o) do return true }
 
 	return false
 }
@@ -326,7 +325,7 @@ inherited_disabled :: proc(parent_enabled: bit_set[Feature], parent_origin: url.
 				continue
 			}
 		}
-		if f in FEATURES_DEFAULT_ALL { continue }
+		if f in FEATURES_DEFAULT_ALL do continue
 		if !url.same_origin(origin, parent_origin) { off += { f } }
 	}
 
@@ -339,7 +338,7 @@ enabled_features :: proc(inherited_off: bit_set[Feature], declared: ^Permissions
 	on: bit_set[Feature]
 
 	for f in Feature {
-		if f in inherited_off { continue }
+		if f in inherited_off do continue
 		if declared != nil {
 			if e := policy_has(declared, f); e != nil {
 				if allowlist_matches(&e.list, origin, origin, origin) { on += { f } }

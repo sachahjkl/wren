@@ -21,7 +21,6 @@ lucide :: #import "trame:lucide"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Con_Row_Flag :: enum u8 { Header, Stack, Multi, Expanded, Collapsed, Obj, Table }
 
@@ -102,7 +101,7 @@ level_bit :: proc(k: Con_Kind) -> u32 {
 line_shape :: proc(text: string) -> (lines: int, stack: bool) {
 	lines = 1
 	nl   := strings.index_byte(text, '\n')
-	if nl < 0 { return }
+	if nl < 0 do return
 	rest := text[nl + 1:]
 	stack = true
 
@@ -112,7 +111,7 @@ line_shape :: proc(text: string) -> (lines: int, stack: bool) {
 		rest   = end < 0 ?"": rest[end + 1:]
 		lines += 1
 		if !strings.has_prefix(strings.trim_left_space(ln), "at ") { stack = false }
-		if lines >= 400 { break }
+		if lines >= 400 do break
 	}
 
 	return
@@ -121,18 +120,18 @@ line_shape :: proc(text: string) -> (lines: int, stack: bool) {
 CON_LINES_SHOWN :: 12 // lines of a plain multi-line message shown before it is unfolded
 
 @(private = "file")
-con_row_lines :: proc(r: ^Con_Row, total: int, stack: bool, expanded: bool) -> u16 {
-	if total <= 1 { return 1 }
-	if expanded { return u16(min(total, 400)) }
-	if stack { return 1 }
+con_row_lines :: proc(_: ^Con_Row, total: int, stack: bool, expanded: bool) -> u16 {
+	if total <= 1 do return 1
+	if expanded do return u16(min(total, 400))
+	if stack do return 1
 	return u16(min(total, CON_LINES_SHOWN))
 }
 
 // Whether line `i` passes the filters of the toolbar.
 @(private = "file")
-con_passes :: proc(c: ^Dev_Console, t: ^Tab, i: int, kind: Con_Kind, text: string) -> bool {
-	if level_bit(kind) & the_app.con_prefs.levels == 0 { return false }
-	if kind == .Marker { return true }
+con_passes :: proc(c: ^Dev_Console, _: ^Tab, _: int, kind: Con_Kind, text: string) -> bool {
+	if level_bit(kind) & the_app.con_prefs.levels == 0 do return false
+	if kind == .Marker do return true
 	if the_app.con_prefs.hide_network && kind == .Error && con_is_network(text) { return false }
 	if the_app.con_prefs.context_only && kind != .Input && !con_in_context(c, text) { return false }
 	if dt_filter_active(&c.filter) && !dt_filter_match(&c.filter, text) { return false }
@@ -149,12 +148,10 @@ con_add :: proc(c: ^Dev_Console, t: ^Tab, i: int, next_depth: int) {
 	abs         := con_abs(t, i)
 	// inside a folded group: nothing until a line at the group's depth or less
 	if c.skip >= 0 {
-		if depth > c.skip { return }
+		if depth > c.skip do return
 		c.skip = -1
 	}
-	if !con_passes(c, t, i, meta.kind, text) {
-		return
-	}
+	if !con_passes(c, t, i, meta.kind, text) do return
 	total, stack := line_shape(body)
 	header       := next_depth > depth
 	payload      := meta.payload
@@ -165,7 +162,7 @@ con_add :: proc(c: ^Dev_Console, t: ^Tab, i: int, next_depth: int) {
 			return
 		}
 	}
-	r := Con_Row {idx = i, abs = abs, count = 1, depth = u8(min(depth, 12)), kind = meta.kind}
+	r := Con_Row {idx = i, .abs, count = 1, depth = u8(min(depth, 12)), kind = meta.kind}
 	if header { r.flags += { .Header } }
 	if stack && total > 1 { r.flags += { .Stack } }
 	if total > 1 { r.flags += { .Multi } }
@@ -190,7 +187,7 @@ con_add :: proc(c: ^Dev_Console, t: ^Tab, i: int, next_depth: int) {
 // The depth of the line after `i` (to tell a group's header: the next line is deeper).
 @(private = "file")
 con_next_depth :: proc(t: ^Tab, i: int) -> int {
-	if i + 1 >= t.console.count { return 0 }
+	if i + 1 >= t.console.count do return 0
 	_, text := con_split(t.console.data[i + 1])
 	d, _    := con_depth(text)
 	return d
@@ -250,13 +247,13 @@ con_line_h :: proc() -> f32 { return math.round(the_app.dtm.mono_fs * 1.4) }
 
 @(private = "file")
 con_row_height :: proc(r: ^Con_Row) -> f32 {
-	if r.lines <= 1 { return the_app.dtm.row }
+	if r.lines <= 1 do return the_app.dtm.row
 	return the_app.dtm.row + f32(r.lines - 1) * con_line_h() + dt_px(2)
 }
 
 @(private = "file")
 con_selected :: proc(c: ^Dev_Console, abs: u64) -> bool {
-	if !c.has_sel { return false }
+	if !c.has_sel do return false
 	lo, hi := min(c.sel_a, c.sel_b), max(c.sel_a, c.sel_b)
 	return abs >= lo && abs <= hi
 }
@@ -268,7 +265,7 @@ con_text :: proc(t: ^Tab, c: ^Dev_Console, only_selected: bool, with_time: bool)
 	n := 0
 
 	for &r in collections.to_slice(&c.rows) {
-		if only_selected && !con_selected(c, r.abs) { continue }
+		if only_selected && !con_selected(c, r.abs) do continue
 		if n > 0 { strings.builder_write_byte(&b, '\n') }
 		if with_time && r.idx < t.conlog.meta.count { strings.builder_write_string(&b, con_time_text(t.conlog.meta.data[r.idx].at_ms)); strings.builder_write_byte(&b, ' ') }
 		_, text := con_split(t.console.data[r.idx])
@@ -566,14 +563,14 @@ console_toggle :: proc(c: ^Dev_Console, r: ^Con_Row) {
 }
 
 @(private = "file")
-console_open_source :: proc(app: ^App, t: ^Tab, src: Con_Source) {
-	if src.url == "" { return }
+console_open_source :: proc(app: ^App, _: ^Tab, src: Con_Source) {
+	if src.url == "" do return
 	open_in_new_tab(app, (strings.concatenate([]string {VIEW_SOURCE, src.url}, context.temp_allocator) or_else ""), inspected_page(app))
 }
 
 @(private = "file")
 console_keys :: proc(app: ^App, t: ^Tab, c: ^Dev_Console, n: int) {
-	if !c.list.focused || n == 0 { return }
+	if !c.list.focused || n == 0 do return
 	if ui.key_press(.C, { .Ctrl }) && c.has_sel { clip_set(con_text(t, c, true, app.con_prefs.timestamps)) }
 	if ui.key_press(.A, { .Ctrl }) { c.has_sel, c.sel_a, c.sel_b = true, c.rows.data[0].abs, c.rows.data[n - 1].abs }
 	if c.has_sel && ui.key_press(.Escape) { c.has_sel = false } // (else Escape is the drawer's: devtools_drawer_toggle)
@@ -638,8 +635,8 @@ console_row_menu_items :: proc(app: ^App, t: ^Tab, c: ^Dev_Console) {
 @(private = "file")
 row_object :: proc(t: ^Tab, c: ^Dev_Console) -> (ref: int, p: ^page.Page) {
 	for &r in collections.to_slice(&c.rows) {
-		if r.abs != c.menu_abs { continue }
-		if r.idx >= t.conlog.meta.count { return 0, nil }
+		if r.abs != c.menu_abs do continue
+		if r.idx >= t.conlog.meta.count do return 0, nil
 		ref      = con_payload_ref(t.conlog.meta.data[r.idx].payload)
 		_, text := con_split(t.console.data[r.idx])
 		_, body := con_depth(text)
@@ -653,7 +650,7 @@ row_object :: proc(t: ^Tab, c: ^Dev_Console) -> (ref: int, p: ^page.Page) {
 first_word :: proc(s: string) -> string {
 	it := s
 
-	for w in strings.fields_iterator(&it) { if len(w) >= 3 { return w } }
+	for w in strings.fields_iterator(&it) { if len(w) >= 3 do return w }
 
 	return strings.trim_space(s)
 }
@@ -661,7 +658,7 @@ first_word :: proc(s: string) -> string {
 @(private = "file")
 row_message :: proc(t: ^Tab, c: ^Dev_Console) -> string {
 	for &r in collections.to_slice(&c.rows) {
-		if r.abs != c.menu_abs { continue }
+		if r.abs != c.menu_abs do continue
 		_, text := con_split(t.console.data[r.idx])
 		_, body := con_depth(text)
 		if nl := strings.index_byte(body, '\n'); nl >= 0 { body = body[:nl] }
@@ -672,8 +669,8 @@ row_message :: proc(t: ^Tab, c: ^Dev_Console) -> string {
 }
 
 @(private = "file")
-row_has_stack :: proc(t: ^Tab, c: ^Dev_Console) -> bool {
-	for &r in collections.to_slice(&c.rows) { if r.abs == c.menu_abs { return .Stack in r.flags } }
+row_has_stack :: proc(_: ^Tab, c: ^Dev_Console) -> bool {
+	for &r in collections.to_slice(&c.rows) { if r.abs == c.menu_abs do return .Stack in r.flags }
 
 	return false
 }
@@ -681,7 +678,7 @@ row_has_stack :: proc(t: ^Tab, c: ^Dev_Console) -> bool {
 @(private = "file")
 row_stack_text :: proc(t: ^Tab, c: ^Dev_Console) -> string {
 	for &r in collections.to_slice(&c.rows) {
-		if r.abs != c.menu_abs { continue }
+		if r.abs != c.menu_abs do continue
 		_, text := con_split(t.console.data[r.idx])
 		_, body := con_depth(text)
 		return (strings.clone(body, context.temp_allocator) or_else "")
@@ -700,15 +697,15 @@ con_ctx_changed :: proc(app: ^App, c: ^Dev_Console) {
 @(private = "file")
 con_in_context :: proc(c: ^Dev_Console, text: string) -> bool {
 	_, body := con_depth(text)
-	if !strings.has_prefix(body, "[frame ") { return c.ctx == "" }
-	if c.ctx == "" { return false }
+	if !strings.has_prefix(body, "[frame ") do return c.ctx == ""
+	if c.ctx == "" do return false
 	return strings.has_prefix(body[7:], c.ctx) && strings.has_prefix(body[7 + len(c.ctx):], "] ")
 }
 
 // The page whose realm a message came from: the nested document its prefix names, else the tab's.
 console_page_of :: proc(t: ^Tab, body: string) -> ^page.Page {
-	if t.page == nil { return nil }
-	if !strings.has_prefix(body, "[frame ") { return t.page }
+	if t.page == nil do return nil
+	if !strings.has_prefix(body, "[frame ") do return t.page
 
 	for f in page.dev_frames(t.page) {
 		if strings.has_prefix(body[7:], f.href) && strings.has_prefix(body[7 + len(f.href):], "] ") { return f.page }
@@ -719,15 +716,15 @@ console_page_of :: proc(t: ^Tab, body: string) -> ^page.Page {
 
 // The page the evaluation line runs in: the selected nested document, else the tab's.
 console_target :: proc(t: ^Tab) -> ^page.Page {
-	if t.page == nil || dev().con.ctx == "" { return t.page }
+	if t.page == nil || dev().con.ctx == "" do return t.page
 
-	for f in page.dev_frames(t.page) { if f.href == dev().con.ctx { return f.page } }
+	for f in page.dev_frames(t.page) { if f.href == dev().con.ctx do return f.page }
 
 	return t.page
 }
 
 // The switches of the console, in the panel's menu and in the console's own.
-console_settings_items :: proc(app: ^App, t: ^Tab) {
+console_settings_items :: proc(app: ^App, _: ^Tab) {
 	ui.menu_heading("Console")
 	if ui.menu_item("Preserve log###dt_cs_preserve", checked = app.con_prefs.preserve, keep_open = true).clicked { dev_toggle_pref(app, "browser.devtools.console.preserve") }
 	if ui.menu_item("Show timestamps###dt_cs_time", checked = app.con_prefs.timestamps, keep_open = true).clicked { dev_toggle_pref(app, "browser.devtools.console.timestamps") }
@@ -848,14 +845,14 @@ console_clear :: proc(app: ^App, t: ^Tab) {
 con_table_paint :: proc(dc: ^draw.Context, d: ^Con_Draw, x, y0, right: f32) {
 	t       := d.table
 	ncols   := len(t.cols) + 1 + (t.has_values ?1: 0)
-	names   := (memory.make_slice(string, int(ncols), context.temp_allocator) or_else nil)
+	names   := (memory.make_slice(string, ncols, context.temp_allocator) or_else nil)
 	names[0] = "(index)"
 	k       := 1
 	if t.has_values { names[k] = "Value"; k += 1 }
 
 	for c in t.cols { names[k] = c; k += 1 }
 
-	widths := (memory.make_slice(f32, int(ncols), context.temp_allocator) or_else nil)
+	widths := (memory.make_slice(f32, ncols, context.temp_allocator) or_else nil)
 
 	for n, i in names { widths[i] = dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, n) }
 
@@ -869,7 +866,7 @@ con_table_paint :: proc(dc: ^draw.Context, d: ^Con_Draw, x, y0, right: f32) {
 		dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, cx + dt_px(6), y0, the_app.dtc.weak, n, widths[i] - dt_px(10))
 		draw.rect(dc, {{cx + widths[i] - the_app.dtm.line, y0 - d.line_h * 0.5}, {cx + widths[i], y0 + d.line_h * (f32(len(t.rows)) + 0.5)}}, with_alpha(the_app.dtc.border, 0.7))
 		cx += widths[i]
-		if cx > right { break }
+		if cx > right do break
 	}
 
 	draw.rect(dc, {{x, y0 + d.line_h * 0.5}, {min(cx, right), y0 + d.line_h * 0.5 + the_app.dtm.line}}, with_alpha(the_app.dtc.border, 0.9))
@@ -879,10 +876,10 @@ con_table_paint :: proc(dc: ^draw.Context, d: ^Con_Draw, x, y0, right: f32) {
 		y := y0 + d.line_h * f32(ri + 1)
 
 		for cell, i in row {
-			if i >= ncols { break }
+			if i >= ncols do break
 			dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, cx + dt_px(6), y, i == 0 ?the_app.dtc.weak: the_app.dtc.text, cell, widths[i] - dt_px(10))
 			cx += widths[i]
-			if cx > right { break }
+			if cx > right do break
 		}
 	}
 }
@@ -895,9 +892,9 @@ console_complete_reply :: proc(json_text: string) {
 
 	collections.clear(&e.dyn)
 	v, err := json.parse(json_text, {}, context.temp_allocator)
-	if err.kind != .None { return }
+	if err.kind != .None do return
 	arr, ok := v.(json.Array)
-	if !ok { return }
+	if !ok do return
 
 	for it in json.array_slice(&arr) { if s, sok := it.(json.String); sok { collections.append(&e.dyn, (strings.clone(string(s), context.allocator) or_else "")) } }
 }
@@ -905,7 +902,7 @@ console_complete_reply :: proc(json_text: string) {
 // Tells every tab's realm whether to describe its console arguments: on while the panel is open.
 console_arm_all :: proc(app: ^App) {
 	want := devtools_any_visible(app) && app.con_prefs.max_payload > 0 ?app.con_prefs.max_payload: 0
-	if want == app.pages.dev_console_max { return }
+	if want == app.pages.dev_console_max do return
 	app.pages.dev_console_max = want
 
 	for t in tabs_all(app) { if t.page != nil { page.dev_console_arm(t.page, want) } }

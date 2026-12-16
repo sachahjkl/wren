@@ -95,13 +95,13 @@ visits_destroy :: proc(list: ^collections.Array(Visit)) {
 
 // The address as the history keeps it, "" when it is not recorded at all.
 history_address :: proc(address: string, record_files: bool, max_bytes: int, allocator: Allocator = context.temp_allocator) -> string {
-	if len(address) == 0 || len(address) > max_bytes { return "" }
-	if strings.has_prefix(address, VIEW_SOURCE_PREFIX) { return "" }
+	if len(address) == 0 || len(address) > max_bytes do return ""
+	if strings.has_prefix(address, VIEW_SOURCE_PREFIX) do return ""
 	u, ok := url.parse_absolute(address, context.temp_allocator)
-	if !ok { return "" }
+	if !ok do return ""
 	switch u.scheme {
 	case "http", "https":
-	case "file": if !record_files { return "" }
+	case "file": if !record_files do return ""
 	case: return ""
 	}
 	if u.username != "" || u.password != "" {
@@ -109,7 +109,7 @@ history_address :: proc(address: string, record_files: bool, max_bytes: int, all
 		if r == .Ok { u = v }
 		v, r = url.set_component(u, .Password, "", context.temp_allocator)
 		if r == .Ok { u = v }
-		if u.username != "" || u.password != "" { return "" }
+		if u.username != "" || u.password != "" do return ""
 	}
 	return (strings.clone(u.href, allocator) or_else "")
 }
@@ -132,7 +132,7 @@ history_write_visit :: proc(sb: ^strings.Builder, v: Visit) {
 // The line of a visit's new title and icon.
 history_write_title :: proc(sb: ^strings.Builder, id: u64, title, icon: string) {
 	strings.builder_write_string(sb, "t\t")
-	strings.builder_write_u64(sb, u64(u64(id)))
+	strings.builder_write_u64(sb, id)
 	strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, title)
 	strings.builder_write_byte(sb, '\t')
@@ -169,27 +169,27 @@ history_parse :: proc(text: string, max_visits: int, oldest_ms: i64, max_url_byt
 			if h := strings.trim_space(line); h != HISTORY_HEADER && h != HISTORY_HEADER_V1 { return visits, 0, 0, false }
 			continue
 		}
-		if line == "" { continue }
+		if line == "" do continue
 		lines += 1
 		switch {
 		case strings.has_prefix(line, "v\t"):
 			f := (strings.split_n(line[2:], "\t", 5, context.temp_allocator) or_else nil)
-			if len(f) < 3 { continue }
+			if len(f) < 3 do continue
 			id, iok := strconv.parse_u64(f[0])
 			ms, aok := strconv.parse_i64(f[1])
 			if !iok || !aok || id == 0 || collections.map_has(&at, id) || len(f[2]) == 0 || len(f[2]) > max_url_bytes * 2 { continue }
 			next_id = max(next_id, id) // (even when it is not kept: an id is never given twice)
-			if oldest_ms > 0 && ms < oldest_ms { continue }
+			if oldest_ms > 0 && ms < oldest_ms do continue
 			u := base.field_unescape(f[2], allocator)
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok || len(u) > max_url_bytes { memory.free_string(u, allocator); continue }
 			collections.map_set(&at, id, visits.count)
-			collections.array_append(&visits, Visit {id = id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
+			collections.array_append(&visits, Visit {.id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
 		case strings.has_prefix(line, "t\t"):
 			f := (strings.split_n(line[2:], "\t", 3, context.temp_allocator) or_else nil)
-			if len(f) < 2 { continue }
+			if len(f) < 2 do continue
 			id, iok  := strconv.parse_u64(f[0])
 			i, known := collections.map_get(&at, id)
-			if !iok || !known { continue }
+			if !iok || !known do continue
 			v := &visits.data[i]
 			memory.free_string(v.title, allocator); memory.free_string(v.icon, allocator)
 			v.title = base.field_unescape(f[1], allocator)
@@ -197,7 +197,7 @@ history_parse :: proc(text: string, max_visits: int, oldest_ms: i64, max_url_byt
 		}
 	}
 
-	if first { return visits, 0, 0, false }
+	if first do return visits, 0, 0, false
 	// time order (a clock set back leaves the file's order: the ids, given in that order, break ties)
 	by_time :: proc(a, b: Visit) -> bool { return a.at_ms < b.at_ms || (a.at_ms == b.at_ms && a.id < b.id) }
 	slice.sort_by(collections.array_to_slice(&visits), by_time)
@@ -213,7 +213,7 @@ history_parse :: proc(text: string, max_visits: int, oldest_ms: i64, max_url_byt
 history_trim :: proc(visits: ^collections.Array(Visit), max_visits: int, oldest_ms: i64) -> bool {
 	n := max(visits.count - max(max_visits, 0), 0)
 	if oldest_ms > 0 { for n < visits.count && visits.data[n].at_ms < oldest_ms { n += 1 } }
-	if n == 0 { return false }
+	if n == 0 do return false
 
 	for &v in collections.array_to_slice(visits)[:n] { visit_free(&v) }
 
@@ -227,7 +227,7 @@ history_trim_target :: proc(count: int, oldest_visit_ms: i64, max_visits: int, o
 	slack      := max(max_visits / HISTORY_TRIM_SLACK_DIV, 1)
 	over_count := count > max_visits
 	over_age   := oldest_ms > 0 && count > 0 && oldest_visit_ms < oldest_ms - HISTORY_TRIM_AGE_SLACK_MS
-	if !over_count && !over_age { return count, false }
+	if !over_count && !over_age do return count, false
 	return over_count ?max(max_visits - slack, 0): max_visits, true
 }
 
@@ -245,7 +245,7 @@ history_search :: proc(visits: []Visit, query: string, allocator: Allocator = co
 	q   := (strings.to_lower(strings.trim_space(query), context.temp_allocator) or_else "")
 
 	for i := len(visits) - 1; i >= 0; i -= 1 {
-		if q != "" && !strings.contains(visit_low(&visits[i]), q) { continue }
+		if q != "" && !strings.contains(visit_low(&visits[i]), q) do continue
 		collections.array_append(&out, i)
 	}
 
@@ -283,14 +283,14 @@ history_needs_compaction :: proc(file_lines, visits: int) -> bool {
 // The profile's history
 
 history_oldest_kept :: proc(retention_days: int) -> i64 {
-	if retention_days <= 0 { return 0 }
+	if retention_days <= 0 do return 0
 	return now_ms() - i64(retention_days) * 86_400_000
 }
 
 history_init :: proc(h: ^Global_History, host_: Store_Host, limits: History_Limits) {
 	h.host = host_
 	h.save_delay_ms = limits.save_delay_ms
-	if !host_.persist || host_.dir == "" { return }
+	if !host_.persist || host_.dir == "" do return
 	h.path     = (strings.concatenate([]string {host_.dir, "/", HISTORY_FILE}, context.allocator) or_else "")
 	h.log      = strings.builder_make(0, context.allocator)
 	data, err := os.read_entire_file(h.path, context.temp_allocator)
@@ -331,14 +331,14 @@ history_changed :: proc(h: ^Global_History) {
 @(private = "file")
 history_schedule :: proc(h: ^Global_History) {
 	if h.path == "" || h.unreadable || h.saving || h.timer != base.NIL_HANDLE { return }
-	if !h.compact && h.log_lines == 0 { return }
+	if !h.compact && h.log_lines == 0 do return
 	if h.host.loop == nil { history_save(h); return }
 	history_arm(h, max(h.save_delay_ms, 1))
 }
 
 @(private = "file")
 history_arm :: proc(h: ^Global_History, delay_ms: f64) {
-	if h.host.loop == nil { return }
+	if h.host.loop == nil do return
 	h.timer = host.set_timer(h.host.loop, delay_ms, 0, proc(data: rawptr) {
 			h      := (^Global_History)(data)
 			h.timer = base.NIL_HANDLE
@@ -368,7 +368,7 @@ history_snapshot :: proc(visits: []Visit) -> (snap: []Visit, block: []u8) {
 
 	for v in visits { size += len(v.url) + len(v.title) + len(v.icon) }
 
-	block = (memory.make_slice(u8, int(size), context.allocator) or_else nil)
+	block = (memory.make_slice(u8, size, context.allocator) or_else nil)
 	snap  = (memory.make_slice(Visit, len(visits), context.allocator) or_else nil)
 	at   := 0
 	take :: proc(block: []u8, at: ^int, s: string) -> string {
@@ -402,9 +402,9 @@ history_job_free :: proc(j: ^Save_Job) {
 
 // Hands what changed to a write (one at a time): the lines of the log, or the whole history.
 history_save :: proc(h: ^Global_History) {
-	if h.path == "" || h.unreadable || h.saving { return }
+	if h.path == "" || h.unreadable || h.saving do return
 	if history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) { h.compact = true }
-	if !h.compact && h.log_lines == 0 { return }
+	if !h.compact && h.log_lines == 0 do return
 	job := (memory.new(Save_Job, context.allocator) or_else nil)
 	job.h, job.writer, job.loop = h, h.host.writer, h.host.loop
 	job.path, job.compact       = (strings.clone(h.path, context.allocator) or_else ""), h.compact
@@ -440,7 +440,7 @@ history_write_done :: proc(data: rawptr) {
 		h.compact = true // (an append may have left half a line: the whole file is written again)
 	}
 	history_job_free(j)
-	if h.timer != base.NIL_HANDLE { return }
+	if h.timer != base.NIL_HANDLE do return
 	if !ok { history_arm(h, f64(retry)); return }
 	history_schedule(h)
 }
@@ -449,7 +449,7 @@ history_write_done :: proc(data: rawptr) {
 history_shutdown :: proc(h: ^Global_History) {
 	if h.host.blocking != nil {
 		for _ in 0..<50 {
-			if !h.saving { break }
+			if !h.saving do break
 			host.blocking_settle(h.host.blocking) // (a write on its way: its completion frees what it holds)
 		}
 	}
@@ -474,9 +474,9 @@ history_shutdown :: proc(h: ^Global_History) {
 
 // Records a visit when `address` is recordable and differs from `last_visit^` (updating `last_visit^`).
 history_record_visit :: proc(h: ^Global_History, last_visit: ^string, address, title: string, limits: History_Limits) {
-	if !limits.enabled { return }
+	if !limits.enabled do return
 	a := history_address(address, limits.record_files, limits.max_url_bytes)
-	if a == "" || (last_visit != nil && a == last_visit^) { return }
+	if a == "" || (last_visit != nil && a == last_visit^) do return
 	if last_visit != nil {
 		memory.free_string(last_visit^, context.allocator)
 		last_visit^ = (strings.clone(a, context.allocator) or_else "")
@@ -496,12 +496,12 @@ history_record_visit :: proc(h: ^Global_History, last_visit: ^string, address, t
 
 // Updates the title and icon of the most recent visit matching `last_visit`.
 history_update_title :: proc(h: ^Global_History, last_visit, title: string, icon: string = "") {
-	if last_visit == "" || title == "" { return }
+	if last_visit == "" || title == "" do return
 
 	for i := h.visits.count - 1; i >= max(h.visits.count - 64, 0); i -= 1 {
 		v := &h.visits.data[i]
-		if v.url != last_visit { continue }
-		if v.title == title && v.icon == icon { return }
+		if v.url != last_visit do continue
+		if v.title == title && v.icon == icon do return
 		memory.free_string(v.title, context.allocator); memory.free_string(v.icon, context.allocator); memory.free_string(v.low, context.allocator)
 		v.title, v.icon, v.low = (strings.clone(title, context.allocator) or_else ""), (strings.clone(icon, context.allocator) or_else ""), ""
 		if h.path != "" { history_write_title(&h.log, v.id, v.title, v.icon); h.log_lines += 1 }

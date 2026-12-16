@@ -186,18 +186,18 @@ formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_nat
 	for d in defines { collections.append(&all_defs, d) }
 
 	plan := tooling.formula_build_plan({
-			pkg         = pkg,
-			out         = out,
+			.pkg,
+			.out,
 			target      = target_os,
 			collections = collections_override,
 			defines     = collections.to_slice(&all_defs),
 			test        = true,
-			link_native = link_native,
-			link_lexbor = link_lexbor,
+			.link_native,
+			.link_lexbor,
 			stack_bytes = stack ?tooling.JS_THREAD_STACK_BYTES: 0,
 		}, context.allocator)
 	actions := collections.array_make(Action, 3, context.allocator)
-	collections.append(&actions, Command {argv = plan.compile_cmd, pkg = pkg})
+	collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
 	if len(plan.link_cmd) > 0 { collections.append(&actions, Command { argv = plan.link_cmd }) }
 	run_exe := out
 	if run_dir != "" {
@@ -211,22 +211,22 @@ formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_nat
 // Compile (+ link) actions for a Formula executable or test binary.
 formula_build_actions :: proc(pkg, out: string, defines: []string = nil, release: bool = false, test: bool = false, link_native: bool = false, link_lexbor: bool = false, stack: bool = false, target_os: string = "") -> []Action {
 	plan := tooling.formula_build_plan({
-			pkg         = pkg,
-			out         = out,
-			target      = target_os,
-			defines     = defines,
-			release     = release,
-			test        = test,
-			link_native = link_native,
-			link_lexbor = link_lexbor,
+			.pkg,
+			.out,
+			target = target_os,
+			.defines,
+			.release,
+			.test,
+			.link_native,
+			.link_lexbor,
 			stack_bytes = stack ?tooling.JS_THREAD_STACK_BYTES: 0,
 		}, context.allocator)
 	actions := collections.array_make(Action, 2, context.allocator)
 	if len(plan.link_cmd) > 0 {
-		collections.append(&actions, Command {argv = plan.compile_cmd, pkg = pkg})
-		collections.append(&actions, Command {argv = plan.link_cmd, out = out})
+		collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
+		collections.append(&actions, Command {argv = plan.link_cmd, .out})
 	} else {
-		collections.append(&actions, Command {argv = plan.compile_cmd, pkg = pkg, out = out})
+		collections.append(&actions, Command {argv = plan.compile_cmd, .pkg, .out})
 	}
 	return collections.to_slice(&actions)
 }
@@ -236,7 +236,7 @@ tool_build_actions :: proc(pkg, out: string, link_native: bool = false, link_lex
 }
 
 odin_guest :: proc(pkg, out: string, flags: []string = nil) -> Action {
-	return Command {argv = join({"odin", "build", pkg}, flags, {fmt.to_string("-out:{}", out)}), pkg = pkg, out = out}
+	return Command {argv = join({"odin", "build", pkg}, flags, {fmt.to_string("-out:{}", out)}), .pkg, .out}
 }
 
 guest :: proc(pkg, out: string) -> Action { return odin_guest(pkg, out, GUEST_FLAGS) }
@@ -253,7 +253,7 @@ web_run :: proc(subject: string, env: []string = nil) -> Action {
 
 // Tests of a file of src/tools/e2e, every block of the heap on pages of its own.
 pages_run :: proc(file: string, only: []string) -> Action {
-	return Command {argv = strs(exe("build/e2e_test")), tests_of = file, only = only, env = strs("WREN_POISON_PAGES=1"), rule = .Says_Successful}
+	return Command {argv = strs(exe("build/e2e_test")), tests_of = file, .only, env = strs("WREN_POISON_PAGES=1"), rule = .Says_Successful}
 }
 
 // A scenario of src/tools/e2e, as a step. `each_test`: a step per test it declares, side by side: tests that mostly wait on processes of their own (real Wrens, their starts
@@ -268,10 +268,10 @@ e2e_step :: proc(t: ^collections.Array(Step), name, file: string, marks: Marks =
 
 		for test in collections.to_slice(&names) { if !slice.contains(flaky, test) { collections.append(&rest, (strings.clone(test, context.allocator) or_else "")) } }
 
-		collections.append(t, Step {name = name, actions = slice_of(Command {argv = strs(exe("build/e2e_test")), tests_of = path, only = collections.to_slice(&rest), rule = .Says_Successful}), marks = marks, weight = weight, needs = needs, inputs = .Tree, group = .Shell})
+		collections.append(t, Step {.name, actions = slice_of(Command {argv = strs(exe("build/e2e_test")), tests_of = path, only = collections.to_slice(&rest), rule = .Says_Successful}), .marks, .weight, .needs, inputs = .Tree, group = .Shell})
 
 		for test in flaky {
-			collections.append(t, Step {name = fmt.to_string("{} [{}]", name, test), actions = slice_of(Command {argv = strs(exe("build/e2e_test")), tests_of = path, only = strs(test), rule = .Says_Successful}), marks = marks + {.Flaky}, needs = needs, inputs = .Tree, group = .Shell})
+			collections.append(t, Step {name = fmt.to_string("{} [{}]", name, test), actions = slice_of(Command {argv = strs(exe("build/e2e_test")), tests_of = path, only = strs(test), rule = .Says_Successful}), marks = marks + {.Flaky}, .needs, inputs = .Tree, group = .Shell})
 		}
 
 		return
@@ -279,13 +279,13 @@ e2e_step :: proc(t: ^collections.Array(Step), name, file: string, marks: Marks =
 	if names, why := declared_tests(path); each_test && why == "" {
 		for test in collections.to_slice(&names) {
 			collections.append(t, Step {name = fmt.to_string("{} [{}]", name, test), actions = slice_of(Command {argv = strs(exe("build/e2e_test")), tests_of = path, only = strs(test), rule = .Says_Successful}),
-					marks = marks, weight = weight / names.count, needs = needs, inputs = .Tree, group = .Shell})
+					.marks, weight = weight / names.count, .needs, inputs = .Tree, group = .Shell})
 		}
 
 		return
 	}
 	// (a file that does not parse: the step says so when it runs)
-	collections.append(t, Step {name = name, actions = slice_of(e2e_run(file)), marks = marks, weight = weight, needs = needs, inputs = .Tree, group = .Shell})
+	collections.append(t, Step {.name, actions = slice_of(e2e_run(file)), .marks, .weight, .needs, inputs = .Tree, group = .Shell})
 }
 
 // A subject of the web tests in several steps side by side: each group of its tests in a process of its own, and the tests no group names in one more step, so that a new
@@ -307,7 +307,7 @@ web_split :: proc(t: ^collections.Array(Step), name, subject: string, groups: []
 	add :: proc(t: ^collections.Array(Step), name, subject, label: string, tests: []string, marks: Marks) {
 		run     := web_run(subject).(Command)
 		run.only = tests
-		collections.append(t, Step {name = fmt.to_string("{} [{}]", name, label), actions = slice_of(run), marks = marks, needs = COMMON_NEEDS + {.Guests, .E2E, .Test_Server}, sources = web_sources(subject)})
+		collections.append(t, Step {name = fmt.to_string("{} [{}]", name, label), actions = slice_of(run), .marks, needs = COMMON_NEEDS + {.Guests, .E2E, .Test_Server}, sources = web_sources(subject)})
 	}
 
 	// (the groups are a literal on the caller's stack: what the table keeps is cloned)
@@ -321,7 +321,7 @@ web_sources :: proc(subject: string) -> []string { return strs("src/tools/e2e/we
 
 // A subject of the web tests, as a step.
 web_step :: proc(t: ^collections.Array(Step), name, subject: string, marks: Marks = Marks {}) {
-	collections.append(t, Step {name = name, actions = slice_of(web_run(subject)), marks = marks, needs = COMMON_NEEDS + {.Guests, .E2E, .Test_Server}, sources = web_sources(subject)})
+	collections.append(t, Step {.name, actions = slice_of(web_run(subject)), .marks, needs = COMMON_NEEDS + {.Guests, .E2E, .Test_Server}, sources = web_sources(subject)})
 }
 
 slice_of :: proc(actions: ..Action) -> []Action {
@@ -331,12 +331,12 @@ slice_of :: proc(actions: ..Action) -> []Action {
 }
 
 unit :: proc(t: ^collections.Array(Step), name, pkg, out: string, defines: []string = nil, marks: Marks = Marks {}) {
-	collections.append(t, Step {name = name, actions = formula_test_actions(pkg, out, defines = defines), marks = marks, needs = COMMON_NEEDS})
+	collections.append(t, Step {.name, actions = formula_test_actions(pkg, out, defines = defines), .marks, needs = COMMON_NEEDS})
 }
 
 check_command :: proc(pkg, system: string, defines: []string = nil) -> []string {
 	return toolbox.formula_check_cmd({
-			pkg = pkg, target = system, collections = tooling.wren_collections(), defines = tooling.toolkit_defines(defines),
+			.pkg, target = system, collections = tooling.wren_collections(), defines = tooling.toolkit_defines(defines),
 		}, context.allocator)
 }
 
@@ -682,7 +682,7 @@ fuzz_step :: proc(t: ^collections.Array(Step), cfg: ^Config, needs: Products) {
 				tool_build_actions("src/tools/wrentool", exe("build/wrentool_fuzz")),
 				slice_of(Command {argv = strs(exe("build/wrentool_fuzz"), "fuzz", "-Target", "all", "-Seed", "1", "-Iterations", FUZZ_ITERATIONS, "-Seconds", FUZZ_SECONDS_PER_TARGET)}),
 			),
-			needs = needs, inputs = .Tree, limit = FUZZ_LIMIT_SECONDS * cfg.slow})
+			.needs, inputs = .Tree, limit = FUZZ_LIMIT_SECONDS * cfg.slow})
 }
 
 // The lints of the sources: what they read is the same on every system, so both tables run them.

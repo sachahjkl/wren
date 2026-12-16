@@ -4,12 +4,10 @@
 endian :: #import "std:bytes"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 CMP_BATCH_BYTES :: 1 << 20 // copied values wait in a batch of this size before they are written
@@ -112,8 +110,8 @@ compact_submit :: proc(m: ^Manager, job: ^Compact_Job, run, done: proc(data: raw
 maybe_compact :: proc(m: ^Manager, o: ^Origin) {
 	if m.dir == "" || o.alien || o.state != .Ready || o.compaction != nil || !quiescent(o) { return }
 	limit := m.settings.compact_min_bytes + i64(m.settings.compact_ratio * f64(o.data.bytes))
-	if o.file_len <= limit { return }
-	if o.compact_retry > 0 && o.file_len < o.compact_retry { return }
+	if o.file_len <= limit do return
+	if o.compact_retry > 0 && o.file_len < o.compact_retry do return
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	pa := base.process_allocator()
 	c  := (memory.new(Compaction, pa) or_else nil)
@@ -163,7 +161,7 @@ Cmp_Work :: struct {
 
 @(private)
 cmp_flush :: proc(w: ^Cmp_Work) {
-	if w.batch.data.count == 0 { return }
+	if w.batch.data.count == 0 do return
 	fr := collections.array_make(byte, w.batch.data.count + 16, context.temp_allocator)
 	frame_payload(&fr, collections.to_slice(&w.batch.data))
 	if w.good { w.good = file_write_at(w.fnew, w.off, collections.to_slice(&fr)) }
@@ -197,10 +195,10 @@ cmp_visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Inde
 		if !file_read_at(w.oldj, voff, collections.to_slice(&w.vbuf)) { w.good = false; return false }
 		val = collections.to_slice(&w.vbuf)
 	}
-	vp  := op_encode(&w.batch, Op {kind = .Put, db = w.db, store = w.store, key = key, value = val, ikeys = ikeys})
+	vp  := op_encode(&w.batch, Op {kind = .Put, db = w.db, store = w.store, .key, value = val, .ikeys})
 	rel := max(vp, 0)
 	// (key and index keys are valid for this call only: the section's record is added when the batch is written)
-	h    := Cmp_Held {vlen = vlen, rel = rel}
+	h    := Cmp_Held {.vlen, .rel}
 	h.key = (memory.make_slice(byte, len(key), context.allocator) or_else nil)
 	copy(h.key, key)
 	h.ikeys = (memory.make_slice(Index_Key, len(ikeys), context.allocator) or_else nil)
@@ -214,7 +212,7 @@ cmp_visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Inde
 	collections.append(&w.held, h)
 	if vlen > 0 {
 		collections.append(w.pairs, Pair {old = voff})
-		collections.append(&w.pend, Cmp_Pend {pair = w.pairs.count - 1, rel = rel})
+		collections.append(&w.pend, Cmp_Pend {pair = w.pairs.count - 1, .rel})
 	}
 	if w.batch.data.count >= CMP_BATCH_BYTES { cmp_flush(w) }
 	return w.good
@@ -231,19 +229,17 @@ compact_run :: proc(data: rawptr) {
 compact_copy :: proc(j: ^Compact_Job) -> bool {
 	a := base.process_allocator()
 	_ctx_0 := context; _ctx_0.allocator = a; context = _ctx_0
-	plan      := &j.c.plan
-	oldj, ok1 := file_open(j.old_jpath, false, false)
-	if !ok1 { return false }
+	plan := &j.c.plan
+	oldj := file_open(j.old_jpath, false, false) or_return
 	defer file_close(&oldj)
 	oldck, _ := file_open(j.old_ckpath, false, false)
 	defer file_close(&oldck)
 	jtmp := join2(j.new_jpath, ".tmp")
 	defer memory.free(jtmp, context.allocator)
-	fnew, ok2 := file_open(jtmp, true, true)
-	if !ok2 { return false }
+	fnew := file_open(jtmp, true, true) or_return
 	good := file_truncate(fnew, 0)
 	hdr  := file_header()
-	if good { good = file_write_at(fnew, 0, hdr[:]) }
+	if good { good = file_write_at(fnew, 0, hdr) }
 	off := i64(HEADER_SIZE)
 	; {
 		fr := collections.array_make(byte, 0, context.temp_allocator)
@@ -251,7 +247,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 		if good { good = file_write_at(fnew, off, collections.to_slice(&fr)) }
 		off += i64(fr.count)
 	}
-	w := Cmp_Work {oldj = oldj, fnew = fnew, off = off, good = good, pairs = &j.pairs}
+	w := Cmp_Work {.oldj, .fnew, .off, .good, pairs = &j.pairs}
 	w.batch.data = collections.array_make(byte, int(CMP_BATCH_BYTES), context.allocator)
 	w.held       = collections.array_make(Cmp_Held, 0, context.allocator)
 	w.pend       = collections.array_make(Cmp_Pend, 0, context.allocator)
@@ -262,7 +258,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 	sections := collections.array_make([]byte, 0, context.temp_allocator)
 
 	for part, i in collections.to_slice(&plan.parts) {
-		if !w.good { break }
+		if !w.good do break
 		cs := plan.stores.data[i]
 		w.db, w.store = cs.db, cs.store
 		sec_writer_init(&w.sw, context.temp_allocator, 4096)
@@ -308,7 +304,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 compact_done :: proc(data: rawptr) {
 	j := (^Compact_Job)(data)
 	defer compact_job_free(j)
-	if !j.life.alive { return }
+	if !j.life.alive do return
 	m, o, c := j.m, j.o, j.c
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
@@ -360,7 +356,7 @@ compaction_free :: proc(c: ^Compaction) {
 @(private)
 compaction_writes_settled :: proc(m: ^Manager, o: ^Origin) {
 	c := o.compaction
-	if c == nil || c.stage != .Settling || o.writing || o.sync_busy { return }
+	if c == nil || c.stage != .Settling || o.writing || o.sync_busy do return
 	c.stage = .Copying
 	c.tail  = o.file_len - c.snapshot_len
 	job    := compact_job_new(m, o, c)
@@ -380,7 +376,7 @@ compact_tail_run :: proc(data: rawptr) {
 	cktmp := join2(j.new_ckpath, ".tmp")
 	defer memory.free(cktmp, context.allocator)
 	fnew, ok := file_open(jtmp, true, true)
-	if !ok { return }
+	if !ok do return
 	oldj, ok1 := file_open(j.old_jpath, false, false)
 	if !ok1 { file_close(&fnew); return }
 	defer file_close(&oldj)
@@ -471,7 +467,7 @@ Remap_Task :: struct {
 
 @(private)
 remap_record :: proc(c: ^Compaction, r: ^Record) {
-	if r.gen != c.old_parity || r.voff < 0 || r.vlen == 0 { return }
+	if r.gen != c.old_parity || r.voff < 0 || r.vlen == 0 do return
 	if r.voff >= c.snapshot_len {
 		r.voff += c.new_len - c.snapshot_len
 	} else {
@@ -492,7 +488,7 @@ remap_record :: proc(c: ^Compaction, r: ^Record) {
 @(private)
 compaction_remap :: proc(m: ^Manager, o: ^Origin) {
 	c := o.compaction
-	if c == nil || c.stage != .Remap { return }
+	if c == nil || c.stage != .Remap do return
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	budget := 20000
 
@@ -548,7 +544,7 @@ remap_next_slice :: proc(m: ^Manager, o: ^Origin) {
 				life_unref(t.life)
 				memory.free(t, base.process_allocator())
 			}
-			if !t.life.alive { return }
+			if !t.life.alive do return
 			m := t.m
 			recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 			if o, ok := collections.get(&m.origins, t.key); ok { compaction_remap(m, o) }
@@ -573,7 +569,7 @@ compaction_finish :: proc(m: ^Manager, o: ^Origin) {
 @(private)
 compaction_abandon :: proc(m: ^Manager, o: ^Origin) {
 	c := o.compaction
-	if c == nil { return }
+	if c == nil do return
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	if c.stage == .Remap {
 		// finish synchronously: no posting

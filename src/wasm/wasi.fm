@@ -23,7 +23,7 @@ Wasi_Output_Proc :: proc(inst: ^Instance, fd: i32, text: []u8)
 
 wasi_output: Wasi_Output_Proc = wasi_output_stderr
 
-wasi_output_stderr :: proc(inst: ^Instance, fd: i32, text: []u8) {
+wasi_output_stderr :: proc(_: ^Instance, _: i32, text: []u8) {
 	os.write(os.stderr, text)
 }
 
@@ -65,7 +65,7 @@ wasi_sizes_none :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) ->
 	f      := frame(env, caller)
 	c, ok1 := wasi_mem(&f, a[0].i32, 4)
 	s, ok2 := wasi_mem(&f, a[1].i32, 4)
-	if !ok1 || !ok2 { return wasi_ret(a, WASI_EFAULT) }
+	if !ok1 || !ok2 do return wasi_ret(a, WASI_EFAULT)
 	wasi_put_u32(c, 0)
 	wasi_put_u32(s, 0)
 	return wasi_ret(a, WASI_ESUCCESS)
@@ -73,15 +73,15 @@ wasi_sizes_none :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) ->
 
 // args_get / environ_get (ptrs, buf): nothing to write.
 @(private)
-wasi_list_none :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ESUCCESS) }
+wasi_list_none :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ESUCCESS) }
 
 // clock_res_get(id, resolution_ptr)
 @(private)
 wasi_clock_res_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
 	f := frame(env, caller)
-	if a[0].i32 < 0 || a[0].i32 > 3 { return wasi_ret(a, WASI_EINVAL) }
+	if a[0].i32 < 0 || a[0].i32 > 3 do return wasi_ret(a, WASI_EINVAL)
 	p, ok := wasi_mem(&f, a[1].i32, 8)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
+	if !ok do return wasi_ret(a, WASI_EFAULT)
 	wasi_put_u64(p, a[0].i32 == 0 ?100: 1) // the system time is in 100 ns units, the performance counter finer
 	return wasi_ret(a, WASI_ESUCCESS)
 }
@@ -92,9 +92,9 @@ wasi_clock_time_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint
 	push_context () {
 		f  := frame(env, caller)
 		id := a[0].i32
-		if id < 0 || id > 3 { return wasi_ret(a, WASI_EINVAL) }
+		if id < 0 || id > 3 do return wasi_ret(a, WASI_EINVAL)
 		p, ok := wasi_mem(&f, a[2].i32, 8)
-		if !ok { return wasi_ret(a, WASI_EFAULT) }
+		if !ok do return wasi_ret(a, WASI_EFAULT)
 		ns: i64
 		if id == 0 {
 			ns = base.test_world.on ?i64(base.test_world_now_ms() * MS_TO_NS): i64(time.instant_now())
@@ -113,8 +113,8 @@ wasi_random_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) ->
 	f      := frame(env, caller)
 	n      := u64(u32(a[1].i32))
 	p, ok  := wasi_mem(&f, a[0].i32, n)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
-	if n > 0 && !random_fill(p[:n]) { return wasi_ret(a, WASI_EIO) }
+	if !ok do return wasi_ret(a, WASI_EFAULT)
+	if n > 0 && !random_fill(p[:n]) do return wasi_ret(a, WASI_EIO)
 	return wasi_ret(a, WASI_ESUCCESS)
 }
 
@@ -124,19 +124,19 @@ wasi_fd_write :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> T
 	context = base.process_context()
 	f      := frame(env, caller)
 	fd     := a[0].i32
-	if fd != 1 && fd != 2 { return wasi_ret(a, WASI_EBADF) }
+	if fd != 1 && fd != 2 do return wasi_ret(a, WASI_EBADF)
 	count    := u64(u32(a[2].i32))
 	iovs, ok := wasi_mem(&f, a[1].i32, count * 8)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
+	if !ok do return wasi_ret(a, WASI_EFAULT)
 	out, ok2 := wasi_mem(&f, a[3].i32, 4)
-	if !ok2 { return wasi_ret(a, WASI_EFAULT) }
+	if !ok2 do return wasi_ret(a, WASI_EFAULT)
 	total: u64
 
 	for i in 0..<count {
 		base   := u64((^u32le)(&iovs[i * 8])^)
 		n      := u64((^u32le)(&iovs[i * 8 + 4])^)
 		p, okb := span(&f, base, n)
-		if !okb { return wasi_ret(a, WASI_EFAULT) }
+		if !okb do return wasi_ret(a, WASI_EFAULT)
 		if n > 0 && wasi_output != nil { wasi_output(f.inst, fd, p[:n]) }
 		total += n
 	}
@@ -149,9 +149,9 @@ wasi_fd_write :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> T
 @(private)
 wasi_fd_read :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
 	f := frame(env, caller)
-	if a[0].i32 != 0 { return wasi_ret(a, WASI_EBADF) }
+	if a[0].i32 != 0 do return wasi_ret(a, WASI_EBADF)
 	out, ok := wasi_mem(&f, a[3].i32, 4)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
+	if !ok do return wasi_ret(a, WASI_EFAULT)
 	wasi_put_u32(out, 0)
 	return wasi_ret(a, WASI_ESUCCESS)
 }
@@ -161,9 +161,9 @@ wasi_fd_read :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Tr
 wasi_fd_fdstat_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
 	f  := frame(env, caller)
 	fd := a[0].i32
-	if fd < 0 || fd > 2 { return wasi_ret(a, WASI_EBADF) }
+	if fd < 0 || fd > 2 do return wasi_ret(a, WASI_EBADF)
 	p, ok := wasi_mem(&f, a[1].i32, 24)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
+	if !ok do return wasi_ret(a, WASI_EFAULT)
 
 	for i in 0..<24 { p[i] = 0 }
 
@@ -174,35 +174,35 @@ wasi_fd_fdstat_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint)
 
 // fd_seek(fd, offset: i64, whence, newoffset_ptr), fd_tell...: the standard streams cannot seek.
 @(private)
-wasi_fd_seek :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
+wasi_fd_seek :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap {
 	fd := a[0].i32
 	return wasi_ret(a, fd >= 0 && fd <= 2 ?WASI_ESPIPE: WASI_EBADF)
 }
 
 // fd_close(fd), fd_sync, fd_datasync, fd_fdstat_set_flags(fd, flags)...: nothing is open but the standard streams.
 @(private)
-wasi_fd_std_only :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
+wasi_fd_std_only :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap {
 	fd := a[0].i32
 	return wasi_ret(a, fd >= 0 && fd <= 2 ?WASI_ESUCCESS: WASI_EBADF)
 }
 
 // fd_prestat_get / fd_prestat_dir_name...: no preopened directory, so no file system at all.
 @(private)
-wasi_ebadf :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_EBADF) }
+wasi_ebadf :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_EBADF) }
 
 // path_* and sock_*: refused.
 @(private)
-wasi_not_capable :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ENOTCAPABLE) }
+wasi_not_capable :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ENOTCAPABLE) }
 
 @(private)
-wasi_nosys :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ENOSYS) }
+wasi_nosys :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ENOSYS) }
 
 @(private)
-wasi_success :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ESUCCESS) }
+wasi_success :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { return wasi_ret(a, WASI_ESUCCESS) }
 
 // proc_exit(code): the program asked to end. A trap is the only way out of the call; the instance stays as it is.
 @(private)
-wasi_proc_exit :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
+wasi_proc_exit :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap {
 	context = base.process_context()
 	msg    := fmt.temp("the module called exit({})", a[0].i32)
 	return trap_new(msg)
@@ -215,17 +215,17 @@ wasi_proc_exit :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> 
 // (sin, cos, pow) are the host's: the C runtime's, accurate to the last place for any argument.
 @(private) D :: Val_Kind.F64
 @(private)
-libm_sin :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.sin(a[0].f64); return nil }
+libm_sin :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.sin(a[0].f64); return nil }
 
 @(private)
-libm_cos :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.cos(a[0].f64); return nil }
+libm_cos :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.cos(a[0].f64); return nil }
 // The guest expects C pow, including signed zeros and fractional powers of negative infinity.
 #foreign _ {
 	@(private, link_name = "pow") host_pow :: proc "c" (x, y: f64) -> f64 ---
 }
 
 @(private)
-libm_pow :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = host_pow(a[0].f64, a[1].f64); return nil }
+libm_pow :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = host_pow(a[0].f64, a[1].f64); return nil }
 
 @(private)
 LIBM_IMPORTS := [3]Import {
@@ -280,5 +280,5 @@ register_wasi :: proc() -> bool {
 
 	for &im in LIBM_IMPORTS { im.realms = max(u32) }
 
-	return register(WASI_IMPORTS[:]) && register(LIBM_IMPORTS[:])
+	return register(WASI_IMPORTS) && register(LIBM_IMPORTS)
 }

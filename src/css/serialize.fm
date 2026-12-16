@@ -11,18 +11,17 @@ fmt :: #import "std:format"
 #import "std:text/utf8"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // The pseudo-elements CSS 2 wrote with one colon: serialized with two.
 @(private = "file")
-LEGACY_PSEUDO_ELEMENTS :: [4]string {"before", "after", "first-line", "first-letter"}
+LEGACY_PSEUDO_ELEMENTS :: ["before", "after", "first-line", "first-letter"]
 
 // The functional pseudo-classes and pseudo-elements whose argument is a selector list (relative for :has).
 @(private = "file")
-SELECTOR_ARGUMENT_PSEUDOS :: [11]string {"not", "is", "where", "has", "matches", "-webkit-any", "-webkit-matches", "host", "host-context", "slotted", "cue"}
+SELECTOR_ARGUMENT_PSEUDOS :: ["not", "is", "where", "has", "matches", "-webkit-any", "-webkit-matches", "host", "host-context", "slotted", "cue"]
 
 @(private = "file")
-NTH_PSEUDOS :: [6]string {"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "nth-col", "nth-last-col"}
+NTH_PSEUDOS :: ["nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "nth-col", "nth-last-col"]
 
 @(private = "file")
 in_list :: proc(name: string, list: [$N]string) -> bool {
@@ -45,10 +44,10 @@ write_ident :: proc(sb: ^strings.Builder, s: string) {
 		case (r >= 0x01 && r <= 0x1F) || r == 0x7F: write_hex_escape(sb, r)
 		case r >= '0' && r <= '9' && (i == 0 || (i == 1 && first == '-')): write_hex_escape(sb, r)
 		case i == 0 && r == '-' && len(s) == 1: strings.builder_write_string(sb, "\\-")
-		case r >= 0x80 || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'): strings.builder_write_rune(sb, rune(r))
+		case r >= 0x80 || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'): strings.builder_write_rune(sb, r)
 		case:
 			strings.builder_write_byte(sb, '\\')
-			strings.builder_write_rune(sb, rune(r))
+			strings.builder_write_rune(sb, r)
 		}
 	}
 }
@@ -63,8 +62,8 @@ write_css_string :: proc(sb: ^strings.Builder, s: string) {
 		case (r >= 0x01 && r <= 0x1F) || r == 0x7F: write_hex_escape(sb, r)
 		case r == '"' || r == '\\':
 			strings.builder_write_byte(sb, '\\')
-			strings.builder_write_rune(sb, rune(r))
-		case: strings.builder_write_rune(sb, rune(r))
+			strings.builder_write_rune(sb, r)
+		case: strings.builder_write_rune(sb, r)
 		}
 	}
 
@@ -105,8 +104,8 @@ write_selector_list :: proc(sb: ^strings.Builder, vs: []Value, relative: bool, n
 @(private = "file")
 has_nesting_selector :: proc(vs: []Value) -> bool {
 	for v in vs {
-		if is_delim(v, "&") { return true }
-		if v.kind != .Token && has_nesting_selector(v.children) { return true }
+		if is_delim(v, "&") do return true
+		if v.kind != .Token && has_nesting_selector(v.children) do return true
 	}
 
 	return false
@@ -274,7 +273,7 @@ write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
 	i := 0
 	if items.count > 1 && is_delim(items.data[0], "|") && !is_delim(items.data[1], "=") { i = 1 } // (no namespace: an attribute's own, written without)
 	op_at :: proc(items: []Value, i: int) -> bool {
-		if is_delim(items[i], "=") { return true }
+		if is_delim(items[i], "=") do return true
 		return i + 1 < len(items) && is_delim(items[i + 1], "=") && items[i].kind == .Token && items[i].tok.kind == .Delim && strings.contains("~|^$*", items[i].tok.text)
 	}
 
@@ -350,7 +349,7 @@ write_compact :: proc(sb: ^strings.Builder, input: []Value, lower: bool = false)
 // is "not all", `all and` goes before a condition, keywords and feature names are lower-cased.
 serialize_media_list :: proc(vs: []Value, allocator: Allocator = context.allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	if len(trim_values(vs)) == 0 { return "" }
+	if len(trim_values(vs)) == 0 do return ""
 
 	for item, i in split_commas(trim_values(vs), context.temp_allocator) {
 		if i > 0 { strings.builder_write_string(&sb, ", ") }

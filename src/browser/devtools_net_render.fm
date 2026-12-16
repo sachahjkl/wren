@@ -71,8 +71,8 @@ preview_render_make :: proc(app: ^App, pr: ^Preview_Render, body: []byte, base_u
 // interface thread (no thread pool), as a chrome frame does.
 @(private = "file")
 preview_render_layout :: proc(app: ^App, pr: ^Preview_Render, size: draw.Vec2, scale: f32) {
-	if pr.doc == nil || pr.engine == nil || size.x <= 0 || size.y <= 0 { return }
-	if pr.built && pr.size == size && pr.scale == scale { return }
+	if pr.doc == nil || pr.engine == nil || size.x <= 0 || size.y <= 0 do return
+	if pr.built && pr.size == size && pr.scale == scale do return
 	env := style.media_env_from(&pr.engine.settings, f64(size.x / scale), f64(size.y / scale), f64(scale))
 	env.scripting = false // the preview never runs scripts: @media (scripting: none) and <noscript> apply
 	style.engine_set_environment(pr.engine, env)
@@ -98,7 +98,7 @@ pr_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	st := l.styled != nil ? (^style.Styled)(l.styled): nil
 	bg := st != nil ?to_draw(st.canvas): the_app.dtc.bg
 	draw.rect(dc, r, bg.a > 0 ?bg: the_app.dtc.bg)
-	if !l.valid { return }
+	if !l.valid do return
 	size := draw.Vec2 {r.max.x - r.min.x, r.max.y - r.min.y}
 	draw.push_clip(dc, r)
 	// the inert preview has no frames pages: an empty paint stack makes frames_paint_content return false, so replaced
@@ -114,10 +114,10 @@ pr_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 // Makes (or refreshes) the render of `e` for the preview pane. Rebuilds when the chosen request or its byte count changed.
 @(private = "file")
 preview_render_ensure :: proc(app: ^App, pr: ^Preview_Render, e: ^Net_Entry) {
-	if pr.doc != nil && pr.bytes == e.body.count { return }
+	if pr.doc != nil && pr.bytes == e.body.count do return
 	preview_render_free(pr)
 	pr.bytes = e.body.count
-	if e.body.count == 0 { return }
+	if e.body.count == 0 do return
 	preview_render_make(app, pr, collections.to_slice(&e.body), e.url)
 }
 

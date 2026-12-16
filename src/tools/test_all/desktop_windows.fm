@@ -27,7 +27,7 @@ process_stacks_text :: proc(pid: int) -> string {
 warn_programs_running :: proc() {
 	TH32CS_SNAPPROCESS :: 2
 	snapshot := win.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-	if snapshot == win.INVALID_HANDLE_VALUE { return }
+	if snapshot == win.INVALID_HANDLE_VALUE do return
 	defer win.CloseHandle(snapshot)
 	build_dir := here("build")
 	entry     := win.PROCESSENTRY32W {dwSize = size_of(win.PROCESSENTRY32W)}
@@ -36,7 +36,7 @@ warn_programs_running :: proc() {
 		name, _ := tkbase.wstring_to_utf8(win.wstring(&entry.szExeFile[0]), -1, context.temp_allocator)
 		if !strings.has_prefix((strings.to_lower(name, context.temp_allocator) or_else ""), "wren") { continue }
 		process := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID)
-		if process == nil { continue }
+		if process == nil do continue
 		defer win.CloseHandle(process)
 		text := tooling.process_image_path(process)
 		if strings.has_prefix((strings.to_lower(text, context.temp_allocator) or_else ""), (strings.to_lower(build_dir, context.temp_allocator) or_else "")) {
@@ -50,7 +50,7 @@ fetch_emoji_when_missing :: proc() {
 	if os.exists("build/emoji/NotoColorEmoji-COLRv1.ttf") && os.exists("build/emoji/emoji-test.txt") && os.exists("build/emoji/emoji-data.txt") { return }
 	log       := fmt.temp("{}/fetch_emoji.log", LOG_DIR)
 	trame_exe := tooling.build_trame_tool(log) or { return }
-	_ = tooling.run({command = {trame_exe, "fetch_emoji", "-dest:build/emoji", "-unicode"}, log = log})
+	_ = tooling.run({command = {trame_exe, "fetch_emoji", "-dest:build/emoji", "-unicode"}, .log})
 }
 
 // The Direct3D 12 runtime (Agility SDK embedded in programs, WARP 1.0.22 and the debug layer beside test programs in build/),
@@ -60,7 +60,7 @@ fetch_d3d12_when_missing :: proc() -> bool {
 	!os.exists("build/d3d10warp.dll") || !os.exists("build/D3D12/d3d12SDKLayers.dll") {
 		log       := fmt.temp("{}/fetch_d3d12.log", here(LOG_DIR))
 		trame_exe := tooling.build_trame_tool(log) or { return false }
-		if tooling.run({ command = { trame_exe, "fetch_d3d12", "-dest:build", "-debug" }, log = log }) != 0 { return false }
+		if tooling.run({ command = { trame_exe, "fetch_d3d12", "-dest:build", "-debug" }, .log }) != 0 { return false }
 	}
 	os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
 	return true
@@ -74,7 +74,7 @@ copy_d3d12_test_dlls :: proc(dest: string) {
 		src := f[1] == "" ?fmt.temp("build/{}", f[0]): fmt.temp("build/{}/{}", f[1], f[0])
 		dir := f[1] == "" ?dest: fmt.temp("{}/{}", dest, f[1])
 		dst := fmt.temp("{}/{}", dir, f[0])
-		if !os.exists(src) || os.exists(dst) { continue }
+		if !os.exists(src) || os.exists(dst) do continue
 		_ = os.make_directory_all(dir)
 		_ = os.copy_file(src, dst)
 	}

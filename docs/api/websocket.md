@@ -40,7 +40,7 @@ Odin: `websocket.create`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebSocket_create :: proc(c: ^Call, url: string, protocols: string) -> (u64, Api_Error)`
+Host: `api_host_web_socket_create :: proc(c: ^Call, url: string, protocols: string) -> (u64, Api_Error)`
 
 ### `WebSocket_readyState`
 
@@ -50,7 +50,7 @@ WebSocketState WebSocket_readyState(WebSocket socket)
 
 Odin: `websocket.readyState`.
 
-Host: `WebSocket_readyState :: proc(c: ^Call, socket: Api_WebSocket) -> Api_WebSocketState`
+Host: `api_host_web_socket_ready_state :: proc(c: ^Call, socket: Api_WebSocket) -> Api_WebSocketState`
 
 ### `WebSocket_url`
 
@@ -60,7 +60,7 @@ string WebSocket_url(WebSocket socket)
 
 Odin: `websocket.url`.
 
-Host: `WebSocket_url :: proc(c: ^Call, socket: Api_WebSocket) -> string`
+Host: `api_host_web_socket_url :: proc(c: ^Call, socket: Api_WebSocket) -> string`
 
 ### `WebSocket_protocol`
 
@@ -70,7 +70,7 @@ string WebSocket_protocol(WebSocket socket)
 
 Odin: `websocket.protocol`.
 
-Host: `WebSocket_protocol :: proc(c: ^Call, socket: Api_WebSocket) -> string`
+Host: `api_host_web_socket_protocol :: proc(c: ^Call, socket: Api_WebSocket) -> string`
 
 ### `WebSocket_extensions`
 
@@ -80,7 +80,7 @@ string WebSocket_extensions(WebSocket socket)
 
 Odin: `websocket.extensions`.
 
-Host: `WebSocket_extensions :: proc(c: ^Call, socket: Api_WebSocket) -> string`
+Host: `api_host_web_socket_extensions :: proc(c: ^Call, socket: Api_WebSocket) -> string`
 
 ### `WebSocket_bufferedAmount`
 
@@ -90,7 +90,7 @@ i64 WebSocket_bufferedAmount(WebSocket socket)
 
 Odin: `websocket.bufferedAmount`.
 
-Host: `WebSocket_bufferedAmount :: proc(c: ^Call, socket: Api_WebSocket) -> i64`
+Host: `api_host_web_socket_buffered_amount :: proc(c: ^Call, socket: Api_WebSocket) -> i64`
 
 ### `WebSocket_binaryType`
 
@@ -102,7 +102,7 @@ i32 WebSocket_binaryType(WebSocket socket)
 
 Odin: `websocket.binaryType`.
 
-Host: `WebSocket_binaryType :: proc(c: ^Call, socket: Api_WebSocket) -> i32`
+Host: `api_host_web_socket_binary_type :: proc(c: ^Call, socket: Api_WebSocket) -> i32`
 
 ### `WebSocket_setBinaryType`
 
@@ -116,7 +116,7 @@ Odin: `websocket.setBinaryType`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebSocket_setBinaryType :: proc(c: ^Call, socket: Api_WebSocket, binary_type: i32) -> Api_Error`
+Host: `api_host_web_socket_set_binary_type :: proc(c: ^Call, socket: Api_WebSocket, binary_type: i32) -> Api_Error`
 
 ### `WebSocket_send`
 
@@ -130,7 +130,7 @@ Odin: `websocket.send`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebSocket_send :: proc(c: ^Call, socket: Api_WebSocket, text: string) -> Api_Error`
+Host: `api_host_web_socket_send :: proc(c: ^Call, socket: Api_WebSocket, text: string) -> Api_Error`
 
 ### `WebSocket_sendBuffer`
 
@@ -144,7 +144,7 @@ Odin: `websocket.sendBuffer`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebSocket_sendBuffer :: proc(c: ^Call, socket: Api_WebSocket, data: Api_Buffer) -> Api_Error`
+Host: `api_host_web_socket_send_buffer :: proc(c: ^Call, socket: Api_WebSocket, data: Api_Buffer) -> Api_Error`
 
 ### `WebSocket_close`
 
@@ -159,7 +159,7 @@ Odin: `websocket.close`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebSocket_close :: proc(c: ^Call, socket: Api_WebSocket, code: i32, reason: string) -> Api_Error`
+Host: `api_host_web_socket_close :: proc(c: ^Call, socket: Api_WebSocket, code: i32, reason: string) -> Api_Error`
 
 ### `CloseEvent_wasClean`
 
@@ -169,5 +169,5 @@ bool CloseEvent_wasClean(Event event)
 
 CloseEvent.wasClean
 
-Host: `CloseEvent_wasClean :: proc(c: ^Call, event: Api_Event) -> bool`
+Host: `api_host_close_event_was_clean :: proc(c: ^Call, event: Api_Event) -> bool`
 

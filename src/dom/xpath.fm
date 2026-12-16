@@ -7,7 +7,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // XPath 1.0 expressions over a document, what the developer tools' search finds (`//div[@id='a']/span[2]`,
 // `//*[contains(text(), 'Sale')]`, `//a/@href`): location paths with the child, descendant(-or-self), parent, self,
@@ -26,10 +25,10 @@ xpath_select :: proc(d: ^Document, ctx: base.Handle, expr: string) -> (items: []
 	p := X_Parser {src = expr}
 	x_next(&p)
 	e := x_union(&p)
-	if e == nil || p.err || p.tok.kind != .End { return nil, false }
-	cx := X_Ctx {d = d, item = {ctx == base.NIL_HANDLE ?d.root: ctx, -1}, pos = 1, size = 1}
+	if e == nil || p.err || p.tok.kind != .End do return nil, false
+	cx := X_Ctx {.d, item = {ctx == base.NIL_HANDLE ?d.root: ctx, -1}, pos = 1, size = 1}
 	v  := x_eval(&cx, e)
-	if cx.err || v.kind != .Nodes { return nil, false }
+	if cx.err || v.kind != .Nodes do return nil, false
 	return collections.to_slice(&v.nodes), true
 }
 
@@ -146,7 +145,7 @@ x_union :: proc(p: ^X_Parser) -> ^X_Expr {
 	defer p.depth -= 1
 	if p.depth > X_DEPTH_MAX { p.err = true; return nil }
 	e := x_or(p)
-	if p.tok.kind != .Pipe { return e }
+	if p.tok.kind != .Pipe do return e
 	u := x_new(.Union)
 	collections.append(&u.kids, e)
 
@@ -427,7 +426,7 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 
 			for h := it.node; h != base.NIL_HANDLE; {
 				if x_test(d, { h, -1 }, st) { collections.append(out, Xpath_Item { h, -1 }) }
-				if st.axis == .Parent { break }
+				if st.axis == .Parent do break
 				n := get(d, h)
 				h  = n == nil ?base.NIL_HANDLE: n.parent
 			}
@@ -435,7 +434,7 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 		return
 	}
 	n := get(d, it.node)
-	if n == nil { return }
+	if n == nil do return
 	add :: proc(d: ^Document, out: ^collections.Array(Xpath_Item), h: base.Handle, st: X_Step) { if x_test(d, { h, -1 }, st) { collections.append(out, Xpath_Item { h, -1 }) } }
 	switch st.axis {
 	case .Self: add(d, out, it.node, st)
@@ -451,7 +450,7 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 	case .Following_Sibling: for h := n.next; h != base.NIL_HANDLE; h = get(d, h).next { add(d, out, h, st) }
 	case .Preceding_Sibling: for h := n.prev; h != base.NIL_HANDLE; h = get(d, h).prev { add(d, out, h, st) }
 	case .Attribute:
-		if n.kind != .Element { return }
+		if n.kind != .Element do return
 
 		for a, i in n.attrs {
 			if st.test == .Any || st.test == .Node || (st.test == .Name && base.ascii_equal_fold(a.name, st.name)) { collections.append(out, Xpath_Item { it.node, i }) }
@@ -462,11 +461,11 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 @(private = "file")
 x_descend :: proc(d: ^Document, h: base.Handle, st: X_Step, out: ^collections.Array(Xpath_Item)) {
 	n := get(d, h)
-	if n == nil { return }
+	if n == nil do return
 
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := get(d, c)
-		if cn == nil { break }
+		if cn == nil do break
 		if x_test(d, { c, -1 }, st) { collections.append(out, Xpath_Item { c, -1 }) }
 		x_descend(d, c, st, out)
 		c = cn.next
@@ -476,7 +475,7 @@ x_descend :: proc(d: ^Document, h: base.Handle, st: X_Step, out: ^collections.Ar
 @(private = "file")
 x_test :: proc(d: ^Document, it: Xpath_Item, st: X_Step) -> bool {
 	n := get(d, it.node)
-	if n == nil { return false }
+	if n == nil do return false
 	switch st.test {
 	case .Node: return true
 	case .Text: return it.attr < 0 && n.kind == .Text
@@ -492,7 +491,7 @@ x_test :: proc(d: ^Document, it: Xpath_Item, st: X_Step) -> bool {
 // Document order, without the same node twice.
 @(private = "file")
 x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
-	if items.count < 2 { return }
+	if items.count < 2 do return
 	if cx.order.count == 0 {
 		cx.order = collections.map_make(base.Handle, int, 0, context.temp_allocator)
 		k       := 0
@@ -500,11 +499,11 @@ x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 			collections.set(order, h, k^)
 			k^ += 1
 			n  := get(d, h)
-			if n == nil { return }
+			if n == nil do return
 
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := get(d, c)
-				if cn == nil { break }
+				if cn == nil do break
 				walk(d, c, order, k)
 				c = cn.next
 			}
@@ -520,7 +519,7 @@ x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 	collections.clear(items)
 
 	for k, i in keyed {
-		if i > 0 && k.key == keyed[i - 1].key { continue }
+		if i > 0 && k.key == keyed[i - 1].key do continue
 		collections.append(items, k.it)
 	}
 }
@@ -528,20 +527,20 @@ x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 @(private = "file")
 x_string_of :: proc(d: ^Document, it: Xpath_Item) -> string {
 	n := get(d, it.node)
-	if n == nil { return "" }
-	if it.attr >= 0 { return n.attrs[it.attr].value }
+	if n == nil do return ""
+	if it.attr >= 0 do return n.attrs[it.attr].value
 	#partial switch n.kind {
 	case .Text, .Comment: return n.text
 	case .Element, .Document, .Fragment:
 		b := strings.builder_make(0, context.temp_allocator)
 		collect :: proc(d: ^Document, h: base.Handle, b: ^strings.Builder) {
 			n := get(d, h)
-			if n == nil { return }
+			if n == nil do return
 			if n.kind == .Text { strings.builder_write_string(b, n.text); return }
 
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := get(d, c)
-				if cn == nil { break }
+				if cn == nil do break
 				collect(d, c, b)
 				c = cn.next
 			}
@@ -618,7 +617,7 @@ x_compare :: proc(cx: ^X_Ctx, op: string, a, b: X_Value) -> bool {
 			}
 			l, r := s, other
 			if flipped { l, r = other, s }
-			if x_compare(cx, op, l, r) { return true }
+			if x_compare(cx, op, l, r) do return true
 		}
 
 		return false
@@ -631,7 +630,7 @@ x_compare :: proc(cx: ^X_Ctx, op: string, a, b: X_Value) -> bool {
 @(private = "file")
 x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	arg :: proc(cx: ^X_Ctx, e: ^X_Expr, i: int) -> X_Value {
-		if i < e.kids.count { return x_eval(cx, e.kids.data[i]) }
+		if i < e.kids.count do return x_eval(cx, e.kids.data[i])
 		v := x_nodes() // (none: the context node)
 		collections.append(&v.nodes, cx.item)
 		return v
@@ -642,10 +641,10 @@ x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 		return true
 	}
 	switch e.op {
-	case "last": if want(cx, e, 0, 0) { return { kind = .Num, n = f64(cx.size) } }
-	case "position": if want(cx, e, 0, 0) { return { kind = .Num, n = f64(cx.pos) } }
-	case "true": if want(cx, e, 0, 0) { return { kind = .Bool, b = true } }
-	case "false": if want(cx, e, 0, 0) { return { kind = .Bool, b = false } }
+	case "last": if want(cx, e, 0, 0) do return { kind = .Num, n = f64(cx.size) }
+	case "position": if want(cx, e, 0, 0) do return { kind = .Num, n = f64(cx.pos) }
+	case "true": if want(cx, e, 0, 0) do return { kind = .Bool, b = true }
+	case "false": if want(cx, e, 0, 0) do return { kind = .Bool, b = false }
 	case "not": if want(cx, e, 1, 1) { return { kind = .Bool, b = !x_bool(arg(cx, e, 0)) } }
 	case "count":
 		if want(cx, e, 1, 1) {
@@ -671,10 +670,10 @@ x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 		if want(cx, e, 0, 1) {
 			v := arg(cx, e, 0)
 			if v.kind != .Nodes { cx.err = true; return {} }
-			if v.nodes.count == 0 { return { kind = .Str } }
+			if v.nodes.count == 0 do return { kind = .Str }
 			it := v.nodes.data[0]
 			n  := get(cx.d, it.node)
-			if n == nil { return { kind = .Str } }
+			if n == nil do return { kind = .Str }
 			return {kind = .Str, s = it.attr >= 0 ?n.attrs[it.attr].name: n.name}
 		}
 	case: cx.err = true

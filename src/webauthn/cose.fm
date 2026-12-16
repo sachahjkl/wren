@@ -26,28 +26,28 @@ Auth_Data :: struct {
 
 // Parses authenticator data; every slice points into `data`.
 parse_auth_data :: proc(data: []byte) -> (a: Auth_Data, ok: bool) {
-	if len(data) < 37 { return }
+	if len(data) < 37 do return
 	a.rp_id_hash = data[:32]
 	a.flags      = data[32]
 	a.sign_count = u32(data[33]) << 24 | u32(data[34]) << 16 | u32(data[35]) << 8 | u32(data[36])
 	rest        := data[37:]
 	if a.flags & AUTH_FLAG_AT != 0 {
-		if len(rest) < 18 { return }
+		if len(rest) < 18 do return
 		a.aaguid = rest[:16]
 		n       := int(rest[16]) << 8 | int(rest[17])
-		if len(rest) < 18 + n { return }
+		if len(rest) < 18 + n do return
 		a.credential_id = rest[18:][:n]
 		rest      = rest[18 + n:]
 		r        := cbor_reader(rest)
 		key, kok := cbor_raw_item(&r)
-		if !kok { return }
+		if !kok do return
 		a.public_key = key
 		rest         = rest[r.pos:]
 	}
 	if a.flags & AUTH_FLAG_ED != 0 {
 		r        := cbor_reader(rest)
 		ext, eok := cbor_raw_item(&r)
-		if !eok { return }
+		if !eok do return
 		a.extensions = ext
 		rest         = rest[r.pos:]
 	}
@@ -63,27 +63,27 @@ Attestation_Object :: struct {
 parse_attestation_object :: proc(data: []byte) -> (o: Attestation_Object, ok: bool) {
 	r      := cbor_reader(data)
 	h, hok := cbor_head(&r)
-	if !hok || h.major != .Map || h.arg > 16 { return }
+	if !hok || h.major != .Map || h.arg > 16 do return
 	seen: bit_set[0..<3]
 
 	for _ in 0..<h.arg {
 		key, kok := cbor_text(&r)
-		if !kok { return }
+		if !kok do return
 		switch key {
 		case "fmt":
 			s, sok := cbor_text(&r)
-			if !sok { return }
+			if !sok do return
 			o.fmt = s; seen += {0}
 		case "attStmt":
 			raw, rok := cbor_raw_item(&r)
-			if !rok || len(raw) == 0 || raw[0] >> 5 != u8(Cbor_Major.Map) { return }
+			if !rok || len(raw) == 0 || raw[0] >> 5 != u8(Cbor_Major.Map) do return
 			o.att_stmt = raw; seen += {1}
 		case "authData":
 			b, bok := cbor_bytes(&r)
-			if !bok { return }
+			if !bok do return
 			o.auth_data = b; seen += {2}
 		case:
-			if !cbor_skip(&r) { return }
+			if !cbor_skip(&r) do return
 		}
 	}
 
@@ -116,43 +116,43 @@ Cose_Key :: struct {
 parse_cose_key :: proc(data: []byte) -> (k: Cose_Key, ok: bool) {
 	r      := cbor_reader(data)
 	h, hok := cbor_head(&r)
-	if !hok || h.major != .Map || h.arg > 32 { return }
+	if !hok || h.major != .Map || h.arg > 32 do return
 
 	for _ in 0..<h.arg {
 		label, lok := cbor_int(&r)
-		if !lok { return }
+		if !lok do return
 		// a label's meaning depends on the key type, which canonical order puts first (1 < 3 < -1 < -2 < -3)
 		switch label {
 		case 1:
 			v, vok := cbor_int(&r)
-			if !vok { return }
+			if !vok do return
 			k.kty = v
 		case 3:
 			v, vok := cbor_int(&r)
-			if !vok { return }
+			if !vok do return
 			k.alg, k.has_alg = v, true
 		case -1:
 			if k.kty == 3 {
 				b, bok := cbor_bytes(&r)
-				if !bok { return }
+				if !bok do return
 				k.n = b
 			} else {
 				v, vok := cbor_int(&r)
-				if !vok { return }
+				if !vok do return
 				k.crv = v
 			}
 		case -2:
 			b, bok := cbor_bytes(&r)
-			if !bok { return }
+			if !bok do return
 			if k.kty == 3 { k.e = b } else { k.x = b }
 		case -3:
 			if k.kty == 2 {
 				b, bok := cbor_bytes(&r)
-				if !bok { return }
+				if !bok do return
 				k.y = b
 			} else if !cbor_skip(&r) { return }
 		case:
-			if !cbor_skip(&r) { return }
+			if !cbor_skip(&r) do return
 		}
 	}
 
@@ -219,7 +219,7 @@ cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) ->
 		case 3: curve, size = OID_P521, 66
 		case: return nil, false
 		}
-		if len(key.x) != size || len(key.y) != size { return nil, false }
+		if len(key.x) != size || len(key.y) != size do return nil, false
 		der_tlv(&alg_der, 0x30, OID_EC_PUBLIC_KEY, curve)
 		point, _ := memory.make_slice(byte, int(2 + 2 * size), context.temp_allocator) // the BIT STRING's unused-bits byte, then 0x04 || x || y
 		point[1]  = 0x04
@@ -235,8 +235,8 @@ cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) ->
 		der_tlv(&bits, 0x03, []byte {0}, transmute([]byte) strings.to_string(&seq))
 	case 1: // OKP
 		switch key.crv {
-		case 6: if len(key.x) != 32 { return nil, false }; der_tlv(&alg_der, 0x30, OID_ED25519)
-		case 7: if len(key.x) != 57 { return nil, false }; der_tlv(&alg_der, 0x30, OID_ED448)
+		case 6: if len(key.x) != 32 do return nil, false; der_tlv(&alg_der, 0x30, OID_ED25519)
+		case 7: if len(key.x) != 57 do return nil, false; der_tlv(&alg_der, 0x30, OID_ED448)
 		case: return nil, false
 		}
 		der_tlv(&bits, 0x03, []byte {0}, key.x)
@@ -258,11 +258,11 @@ Attestation_Facts :: struct {
 
 attestation_facts :: proc(attestation_object: []byte, allocator: Allocator = context.allocator) -> (f: Attestation_Facts, ok: bool) {
 	o, ook := parse_attestation_object(attestation_object)
-	if !ook { return }
+	if !ook do return
 	a, aok := parse_auth_data(o.auth_data)
-	if !aok || a.public_key == nil { return }
+	if !aok || a.public_key == nil do return
 	k, kok := parse_cose_key(a.public_key)
-	if !kok || !k.has_alg { return }
+	if !kok || !k.has_alg do return
 	f.auth_data = o.auth_data
 	f.algorithm = k.alg
 	f.public_key, f.has_public_key = cose_to_spki(k, allocator)

@@ -36,7 +36,7 @@ entries around the current one; none for an opaque origin, current index -1).
 
 Odin: `navigation.entries`.
 
-Host: `Navigation_entries :: proc(c: ^Call) -> string`
+Host: `api_host_navigation_entries :: proc(c: ^Call) -> string`
 
 ### `Navigation_serial`
 
@@ -48,7 +48,7 @@ Changes with every change of the session history (the engine reads the entries a
 
 Odin: `navigation.serial`.
 
-Host: `Navigation_serial :: proc(c: ^Call) -> i64`
+Host: `api_host_navigation_serial :: proc(c: ^Call) -> i64`
 
 ### `Navigation_getState`
 
@@ -62,7 +62,7 @@ Odin: `navigation.getState`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_getState :: proc(c: ^Call, key: i64, id: i64) -> (string, Api_Error)`
+Host: `api_host_navigation_get_state :: proc(c: ^Call, key: i64, id: i64) -> (string, Api_Error)`
 
 ### `Navigation_updateCurrentEntry`
 
@@ -76,7 +76,7 @@ Odin: `navigation.updateCurrentEntry`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_updateCurrentEntry :: proc(c: ^Call, state: string) -> Api_Error`
+Host: `api_host_navigation_update_current_entry :: proc(c: ^Call, state: string) -> Api_Error`
 
 ### `Navigation_navigate`
 
@@ -91,7 +91,7 @@ Odin: `navigation.navigate`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_navigate :: proc(c: ^Call, url: string, state: Maybe(string), history: i32) -> Api_Error`
+Host: `api_host_navigation_navigate :: proc(c: ^Call, url: string, state: Maybe(string), history: i32) -> Api_Error`
 
 ### `Navigation_reload`
 
@@ -105,7 +105,7 @@ Odin: `navigation.reload`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_reload :: proc(c: ^Call, state: Maybe(string)) -> Api_Error`
+Host: `api_host_navigation_reload :: proc(c: ^Call, state: Maybe(string)) -> Api_Error`
 
 ### `Navigation_traverseTo`
 
@@ -119,7 +119,7 @@ Odin: `navigation.traverseTo`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_traverseTo :: proc(c: ^Call, key: i64) -> Api_Error`
+Host: `api_host_navigation_traverse_to :: proc(c: ^Call, key: i64) -> Api_Error`
 
 ### `Navigation_pending`
 
@@ -135,7 +135,7 @@ Odin: `navigation.pending`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_pending :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_navigation_pending :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `Navigation_pendingState`
 
@@ -149,7 +149,7 @@ Odin: `navigation.pendingState`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Navigation_pendingState :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_navigation_pending_state :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `Navigation_pendingSource`
 
@@ -159,7 +159,7 @@ NavigationSource Navigation_pendingSource()
 
 Odin: `navigation.pendingSource`.
 
-Host: `Navigation_pendingSource :: proc(c: ^Call) -> Api_NavigationSource`
+Host: `api_host_navigation_pending_source :: proc(c: ^Call) -> Api_NavigationSource`
 
 ### `Navigation_activation`
 
@@ -173,7 +173,7 @@ navigation the browser measured (activation null).
 
 Odin: `navigation.activation`.
 
-Host: `Navigation_activation :: proc(c: ^Call) -> string`
+Host: `api_host_navigation_activation :: proc(c: ^Call) -> string`
 
 ### `Navigation_scroll`
 
@@ -186,5 +186,5 @@ event.scroll(): a traversal puts the entry's scroll positions back, anything els
 
 Odin: `navigation.scroll`.
 
-Host: `Navigation_scroll :: proc(c: ^Call, type: i32)`
+Host: `api_host_navigation_scroll :: proc(c: ^Call, type: i32)`
 

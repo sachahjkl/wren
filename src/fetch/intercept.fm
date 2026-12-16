@@ -87,9 +87,9 @@ intercept_query :: proc(t: ^Task) -> Intercept_Query {
 @(private)
 intercept_hop :: proc(t: ^Task) -> bool {
 	l := t.loader
-	if l.interceptor.request == nil { return true }
+	if l.interceptor.request == nil do return true
 	t_scheme := t.target.scheme
-	if t_scheme != "http" && t_scheme != "https" { return true }
+	if t_scheme != "http" && t_scheme != "https" do return true
 	q := intercept_query(t)
 	r: Intercept_Result
 	l.interceptor.request(l.interceptor.user, &q, &r)

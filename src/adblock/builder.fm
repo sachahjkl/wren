@@ -6,7 +6,6 @@ mem :: #import "std:memory"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // Names that conditions of `!#if` may use. The defaults describe a uBlock-compatible content blocker that evaluates
 // procedural cosmetic filters and scriptlets itself.
@@ -14,10 +13,10 @@ Env :: struct {
 	defs: []string,
 }
 
-DEFAULT_ENV_DEFS := [9]string {
+DEFAULT_ENV_DEFS := [
 	"ext_ublock", "cap_html_filtering", "cap_user_stylesheet", "cap_ipaddress", "env_chromium", "env_mobile_false",
 	"adguard", "adguard_ext_chromium", "ext_abp_false",
-}
+]
 
 // Resolves `!#include path` of the list called `from`; the returned text must outlive the build.
 Include_Proc :: proc(user: rawptr, from, path: string) -> (id: u8, name, text: string, ok: bool)
@@ -95,7 +94,7 @@ cond_and :: proc(c: ^Cond, depth: int) -> bool {
 @(private)
 cond_not :: proc(c: ^Cond, depth: int) -> bool {
 	cond_skip(c)
-	if depth > 32 || c.pos >= len(c.s) { return false }
+	if depth > 32 || c.pos >= len(c.s) do return false
 	switch c.s[c.pos] {
 	case '!': c.pos += 1; return !cond_not(c, depth + 1)
 	case '(':
@@ -112,7 +111,7 @@ cond_not :: proc(c: ^Cond, depth: int) -> bool {
 	if st == c.pos { c.pos += 1; return false }
 	id := c.s[st:c.pos]
 
-	for d in c.defs { if d == id { return true } }
+	for d in c.defs { if d == id do return true }
 
 	return false
 }
@@ -137,7 +136,7 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 	for s, i in collections.to_slice(&b.sources) { if s.id == id { si = i; break } }
 
 	if si < 0 {
-		collections.append(&b.sources, Source_Stat {id = id, name = (strings.clone(name, b.alloc) or_else ""), text = text})
+		collections.append(&b.sources, Source_Stat {.id, name = (strings.clone(name, b.alloc) or_else ""), .text})
 		si = b.sources.count - 1
 	}
 	Frame :: struct { active, taken, parent_active: bool }
@@ -151,7 +150,7 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 		line: string
 		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
 		if len(line) > 0 && line[len(line) - 1] == '\r' { line = line[:len(line) - 1] }
-		if len(line) == 0 { continue }
+		if len(line) == 0 do continue
 		if line[0] == '!' {
 			if strings.has_prefix(line, "!#") {
 				d := line[2:]
@@ -185,7 +184,7 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 			}
 			continue
 		}
-		if !active { continue }
+		if !active do continue
 		off := u32(uintptr(raw_data(line)) - base_ptr)
 		p   := parse_line(line, id, off, b.alloc)
 		switch p.kind {
@@ -232,7 +231,7 @@ out_put :: proc(o: ^Out, s: [] $T) -> Sec {
 // Builds the open-addressed table of the grouped pairs; the lists go to `items`.
 @(private)
 build_multi :: proc(pairs: []Pair, items: ^collections.Array(Item)) -> []Slot {
-	if len(pairs) == 0 { return nil }
+	if len(pairs) == 0 do return nil
 	slice.sort_by(pairs, proc(a, b: Pair) -> bool { return a.key != b.key ?a.key < b.key: a.id < b.id })
 	groups := 0
 
@@ -242,7 +241,7 @@ build_multi :: proc(pairs: []Pair, items: ^collections.Array(Item)) -> []Slot {
 
 	for capn < groups * 2 { capn *= 2 }
 
-	tab  := (mem.make_slice(Slot, int(capn), context.allocator) or_else nil)
+	tab  := (mem.make_slice(Slot, capn, context.allocator) or_else nil)
 	mask := u32(capn - 1)
 	i    := 0
 
@@ -314,7 +313,7 @@ pattern_tokens :: proc(p: string, flags: Filter_Flags, out: ^collections.Array(T
 // Tokens of a regular expression, only when it is simple enough to be sure (no alternation, no groups).
 @(private)
 regex_tokens :: proc(p: string, icase: bool, out: ^collections.Array(Tok_Cand)) {
-	for k in 0..<len(p) { if p[k] == '|' || p[k] == '(' || p[k] == '[' || p[k] == '{' { return } }
+	for k in 0..<len(p) { if p[k] == '|' || p[k] == '(' || p[k] == '[' || p[k] == '{' do return }
 
 	n := len(p)
 	i := 0
@@ -350,7 +349,7 @@ regex_tokens :: proc(p: string, icase: bool, out: ^collections.Array(Tok_Cand)) 
 }
 
 @(private)
-BAD_TOKENS := [27]string {"http", "https", "www", "com", "net", "org", "js", "html", "php", "png", "jpg", "gif", "css", "co", "io", "de", "fr", "cdn", "static", "assets", "image", "images", "img", "ads", "ad", "api", "json"}
+BAD_TOKENS := ["http", "https", "www", "com", "net", "org", "js", "html", "php", "png", "jpg", "gif", "css", "co", "io", "de", "fr", "cdn", "static", "assets", "image", "images", "img", "ads", "ad", "api", "json"]
 
 @(private)
 Pool :: struct {
@@ -384,7 +383,7 @@ Domains :: struct {
 // Stores a domain list ([n_inc | n_exc << 16][inc...][exc...]); 0 = no list.
 @(private)
 domains_add :: proc(d: ^Domains, s: Domain_Spec) -> u32 {
-	if s.inc.count == 0 && s.exc.count == 0 { return 0 }
+	if s.inc.count == 0 && s.exc.count == 0 do return 0
 	h := u64(14695981039346656037)
 
 	for v in collections.to_slice(&s.inc) { h = (h ~ u64(v)) * 1099511628211 }
@@ -416,9 +415,9 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	keep := collections.array_make(int, b.net.count, tmp)
 
 	for d, i in collections.to_slice(&b.net) {
-		if d.bad { continue }
-		if collections.has(&bad, d.key) { continue }
-		if collections.has(&seen, d.key) { continue }
+		if d.bad do continue
+		if collections.has(&bad, d.key) do continue
+		if collections.has(&seen, d.key) do continue
 		collections.set(&seen, d.key, {})
 		collections.append(&keep, i)
 	}
@@ -435,7 +434,7 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 
 	add_filter :: proc(filters: ^collections.Array(Filter), fclass: ^collections.Array(Class), fdraft: ^collections.Array(int), pool: ^Pool, doms: ^Domains, d: ^Net_Draft, di: int, class: Class, types: Resource_Set, flags: Filter_Flags) {
 		f := Filter {
-			pat_off = pool_add(pool, d.pattern), pat_len = u16(min(len(d.pattern), 65535)), flags = flags, types = types,
+			pat_off = pool_add(pool, d.pattern), pat_len = u16(min(len(d.pattern), 65535)), .flags, .types,
 			methods = d.methods, list = d.list, src_off = domains_add(doms, d.src), to_off = domains_add(doms, d.to),
 			arg_off = d.arg == "" ?0: pool_add_z(pool, d.arg), text_off = d.text_off,
 		}
@@ -468,7 +467,7 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	freq  := collections.map_make(u32, u32, filters.count, tmp)
 
 	for f, i in collections.to_slice(&filters) {
-		if .Host_Only in f.flags || .Empty_Pattern in f.flags { continue }
+		if .Host_Only in f.flags || .Empty_Pattern in f.flags do continue
 		collections.clear(&cands)
 		pat := string_at_n(collections.to_slice(&pool.data), f.pat_off, int(f.pat_len))
 		if .Regex in f.flags { regex_tokens(pat, .Match_Case not_in f.flags, &cands) } else { pattern_tokens(pat, f.flags, &cands) }
@@ -536,11 +535,11 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	grams     := collections.array_make(u32, 32, tmp)
 	filter_grams :: proc(f: Filter, pool: []u8, out: ^collections.Array(u32)) {
 		collections.clear(out)
-		if .Empty_Pattern in f.flags { return }
+		if .Empty_Pattern in f.flags do return
 		pat := string_at_n(pool, f.pat_off, int(f.pat_len))
 		if .Regex in f.flags {
 			re, ok := regex_compile(pat, .Match_Case not_in f.flags)
-			if !ok { return }
+			if !ok do return
 			defer regex_destroy(&re)
 			add_run_grams(re.literal, out)
 			return
@@ -607,7 +606,7 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 
 		for v in collections.to_slice(&d.src.exc) { h = (h ~ u64(v)) * 1099511628211 }
 
-		if collections.has(&cos_seen, h) { continue }
+		if collections.has(&cos_seen, h) do continue
 		collections.set(&cos_seen, h, {})
 		cf := Cos_Filter {
 			sel_off = pool_add(&pool, d.selector), sel_len = u32(len(d.selector)), flags = d.flags, list = d.list,
@@ -731,7 +730,7 @@ validate_list :: proc(text: string) -> (valid, invalid: int) {
 		line: string
 		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
 		t := strings.trim_space(line)
-		if len(t) == 0 || t[0] == '!' { continue }
+		if len(t) == 0 || t[0] == '!' do continue
 		p := parse_line(t, 0, 0, alloc)
 		if p.kind == .None { if !is_comment_line(t) { invalid += 1 } } else { valid += 1 }
 		n += 1
@@ -743,7 +742,7 @@ validate_list :: proc(text: string) -> (valid, invalid: int) {
 
 // The line that starts at `offset` of a list's text (what Filter_Ref points to).
 line_at :: proc(text: string, offset: u32) -> string {
-	if int(offset) >= len(text) { return "" }
+	if int(offset) >= len(text) do return ""
 	s := text[offset:]
 	if nl := strings.index_byte(s, '\n'); nl >= 0 { s = s[:nl] }
 	return strings.trim_right_space(s)

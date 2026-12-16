@@ -2,7 +2,6 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
-#import "std:os"
 
 // The browser's default stylesheet. It is text, generated from the settings, so colors, margins and font sizes that are
 // "the browser's choice" are preferences and not constants. It follows the HTML Standard's rendering section in spirit; it
@@ -20,7 +19,7 @@ ua_stylesheet_text :: proc(s: ^Settings, allocator: Allocator = context.allocato
 
 	for {
 		i := strings.index_string(rest, "%v")
-		if i < 0 { break }
+		if i < 0 do break
 		strings.builder_write_string(&sb, rest[:i])
 		strings.builder_write_string(&sb, values[n])
 		n   += 1

@@ -28,7 +28,6 @@ lay :: #import "wb:layout"
 #import "wb:base"
 #import "std:collections"
 fm_memory :: #import "std:memory"
-#import "std:os"
 
 // The frames shown are kept for the rate window and this much more, at most this many of them.
 HUD_SHOWN_EXTRA_MS :: 1000
@@ -87,7 +86,7 @@ HUD_PREFS := [24]config.Def {
 		description = "Separator of browser.title.format's parts, besides \" — \" and \" | \"."},
 }
 
-register_hud_prefs :: proc(p: ^config.Prefs) { config.register(p, HUD_PREFS[:]) }
+register_hud_prefs :: proc(p: ^config.Prefs) { config.register(p, HUD_PREFS) }
 
 Status_Item :: enum u8 { State, Size, Origin, Requests, Cookies, Nodes, Modules, Zoom }
 Status_Metric :: enum u8 { Graph, Fps, Cpu, Gpu, Memory }
@@ -185,7 +184,7 @@ hud_settings_from_prefs :: proc(p: ^config.Prefs) -> (s: Hud_Settings) {
 	s.bad_budgets  = f32(config.float_of(p, "browser.status_bar.bad_budgets"))
 
 	for part, i in (strings.split(config.string_of(p, "browser.status_bar.graph.colors"), ",", context.temp_allocator) or_else nil) {
-		if i >= len(Hud_Series) { break }
+		if i >= len(Hud_Series) do break
 		if c, ok := parse_pref_color(part); ok { s.colors[Hud_Series(i)] = c }
 	}
 
@@ -339,11 +338,11 @@ hud_resize :: proc(app: ^App) {
 	n := max(app.hud.cfg.samples, HUD_HISTORY_MIN)
 	if len(app.hud.history.buf) == 0 {
 		ui.history_init(&app.hud.history, n, CPU_SERIES)
-		app.hud.details = (fm_memory.make_slice(Frame_Detail, int(n), context.allocator) or_else nil)
+		app.hud.details = (fm_memory.make_slice(Frame_Detail, n, context.allocator) or_else nil)
 	} else if n != ui.history_capacity(&app.hud.history) {
 		ui.history_resize(&app.hud.history, n)
 		old := app.hud.details
-		app.hud.details = (fm_memory.make_slice(Frame_Detail, int(n), context.allocator) or_else nil)
+		app.hud.details = (fm_memory.make_slice(Frame_Detail, n, context.allocator) or_else nil)
 
 		for d in old { if d.serial > 0 { app.hud.details[d.serial % u64(n)] = d } }
 
@@ -371,14 +370,14 @@ hud_wants_clock :: proc() -> bool {
 
 @(private = "file")
 hud_wants_gpu :: proc() -> bool {
-	if !the_app.hud.cfg.gpu_timing { return false }
-	if the_app.hud.cfg.bar_visible { return true }
+	if !the_app.hud.cfg.gpu_timing do return false
+	if the_app.hud.cfg.bar_visible do return true
 	return the_app.hud.cfg.title_stats && the_app.hud.cfg.title_has_gpu
 }
 
 // The style pass of the frame (after page.styles): full restyle, partial, or nothing new.
 hud_styles :: proc(p: rawptr, s: ^style.Styled) {
-	if !the_app.phase_clock.on || s == nil { return }
+	if !the_app.phase_clock.on || s == nil do return
 	h := &the_app.hud
 	defer { h.style_page, h.style_pass, h.style_serial = p, s.pass_id, s.serial }
 	if p != h.style_page { h.cur.restyle, h.cur.restyled = .None, 0; return } // another page: nothing to compare with
@@ -405,7 +404,7 @@ hud_styles :: proc(p: rawptr, s: ^style.Styled) {
 
 // The layout pass just run (prof_layout).
 hud_layout :: proc(l: ^lay.Layout) {
-	if !the_app.phase_clock.on { return }
+	if !the_app.phase_clock.on do return
 	the_app.hud.cur.lay_pass  = l.last_pass
 	the_app.hud.cur.lay_steps = l.stats
 	the_app.hud.cur.lay_pre   = {i32(l.pre_counts[0]), i32(l.pre_counts[1])}
@@ -477,7 +476,7 @@ hud_sample :: proc(app: ^App, now: f64) {
 // loop for exactly one frame (a task of the loop asks for more), which is no sample.
 @(private = "file")
 hud_arm_settle :: proc(app: ^App) {
-	if app.hud.settle != base.NIL_HANDLE { return }
+	if app.hud.settle != base.NIL_HANDLE do return
 	app.hud.settle = host.set_timer(&app.loop, app.hud.cfg.window_ms + HUD_SETTLE_EXTRA_MS, 0, hud_settle_timer, app)
 }
 
@@ -493,7 +492,7 @@ hud_settle_timer :: proc(data: rawptr) {
 		app.hud.settle = host.set_timer(&app.loop, app.hud.cfg.window_ms - idle + HUD_SETTLE_EXTRA_MS, 0, hud_settle_timer, app)
 		return
 	}
-	if !app.phase_clock.on { return } // (nothing shows the numbers)
+	if !app.phase_clock.on do return // (nothing shows the numbers)
 	h := &app.hud
 	n := hud_measure(app, now)
 	// a frame only when what the status bar, its open panel or the title shows of them changes (the memory moved a few bytes, the
@@ -503,7 +502,7 @@ hud_settle_timer :: proc(data: rawptr) {
 	// script that allocates, and it is shown anew with the next frame drawn for another reason, never one of its own)
 	same  := !h.panel_open && hud_shown(n, h.cfg.comma, warn, bad, memory = false) == hud_shown(h.nums, h.cfg.comma, warn, bad, memory = false)
 	h.nums = n
-	if same { return }
+	if same do return
 	h.changes    += 1
 	h.settle_skip = true // the frame this wakes is no sample
 	window_invalidate(active_window(app), .Status_Bar)
@@ -542,7 +541,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 
 	for i := ui.history_len(&h.history) - 1; i >= 0; i -= 1 {
 		s := ui.history_at(&h.history, i)
-		if s.t_ms < since { break }
+		if s.t_ms < since do break
 		oldest = s.t_ms
 		c     := ui.sample_total(s, CPU_SERIES)
 		collections.append(&cpu, c)
@@ -606,7 +605,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 
 // The `q` quantile (0..1) of `v` (sorted in place): the smallest value at least that share of them do not exceed.
 percentile :: proc(v: []f32, q: f32) -> f32 {
-	if len(v) == 0 { return 0 }
+	if len(v) == 0 do return 0
 	sort_f32(v)
 	return v[clamp(int(f32(len(v)) * q + 0.999) - 1, 0, len(v) - 1)]
 }
@@ -667,7 +666,7 @@ fmt_bytes :: proc(n: int, comma: bool = false) -> string {
 // 12345 -> "12 345" (thin groups: counts of nodes, cookies...).
 fmt_count :: proc(n: int) -> string {
 	s := fmt.temp("{}", n)
-	if len(s) <= 4 { return s }
+	if len(s) <= 4 do return s
 	b    := strings.builder_make(0, context.temp_allocator)
 	lead := len(s) % 3
 
@@ -705,7 +704,7 @@ title_has_stats :: proc(format: string) -> bool {
 // The title from its format: fields replaced by their values; a part (between separators) with a field that has no
 // value ("") is left out, together with the separator before it.
 title_compose :: proc(format, separator: string, values: [Title_Field]string, allocator: Allocator = context.temp_allocator) -> string {
-	seps := [3]string {separator, " — ", " | "}
+	seps := [separator, " — ", " | "]
 	Part :: struct { text: string, sep: string } // sep: the separator before the part
 	parts := collections.array_make(Part, 0, context.temp_allocator)
 	start, sep_before := 0, ""
@@ -744,9 +743,9 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 			known := false
 
 			for f in Title_Field {
-				if TITLE_FIELD_NAMES[f] != name { continue }
+				if TITLE_FIELD_NAMES[f] != name do continue
 				known = true
-				if values[f] == "" { continue part }
+				if values[f] == "" do continue part
 				strings.builder_write_string(&b, values[f])
 			}
 
@@ -755,7 +754,7 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 		}
 
 		text := strings.to_string(&b)
-		if strings.trim_space(text) == "" { continue }
+		if strings.trim_space(text) == "" do continue
 		if any { strings.builder_write_string(&out, p.sep) }
 		strings.builder_write_string(&out, text)
 		any = true
@@ -789,8 +788,8 @@ title_values :: proc(app: ^App, t: ^Tab) -> (v: [Title_Field]string) {
 // Whether the title is composed again: at once when the page (its title or address) changed, else only for
 // statistics, at most every `interval_ms`, or when they come to rest (`settling`).
 title_due :: proc(same_page: bool, stats: bool, since_ms, interval_ms: f64, settling: bool) -> bool {
-	if !same_page { return true }
-	if !stats { return false }
+	if !same_page do return true
+	if !stats do return false
 	return settling || since_ms >= interval_ms
 }
 
@@ -815,7 +814,7 @@ hud_title :: proc(app: ^App, now: f64) {
 	text      := title_compose(h.cfg.title_format, h.cfg.title_sep, title_values(app, t))
 	if text == "" { text = APP_NAME }
 	if app.private { text = fmt.temp("{} (Private)", text) } // private_browsing.odin
-	if text == w.title { return }
+	if text == w.title do return
 	fm_memory.free(w.title, context.allocator)
 	w.title = (strings.clone(text, context.allocator) or_else "")
 	if w.win != nil { platform.set_title(w.win, text) }
@@ -826,7 +825,7 @@ hud_title :: proc(app: ^App, now: f64) {
 
 // The monospace font of the status bar's numbers (Consolas, else the toolkit's embedded one), loaded when first shown.
 hud_mono :: proc(app: ^App) {
-	if app.hud.mono_tried { return }
+	if app.hud.mono_tried do return
 	app.hud.mono_tried = true
 	id, ok, _         := font.load_system_or_embedded(&app.fonts, platform.system_font_path("consola.ttf"), font.FALLBACK_MONO_DATA)
 	if ok { app.hud.mono = id; active_window(app).ui.mono_font = id }

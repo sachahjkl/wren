@@ -11,7 +11,6 @@
 // the OS, and every allocation goes through the allocator carried by the range. The interpreter and the regexp
 // compiler pass an arena so a whole compilation frees at once.
 
-#import "base:runtime"
 #import "std:collections"
 
 Char_Range :: struct {
@@ -51,7 +50,7 @@ cr_add_point :: proc(cr: ^Char_Range, v: u32) {
 // Append a half-open interval [c1, c2) without checking order. Follow with `cr_normalize` before use unless the
 // caller is appending strictly increasing, non-touching intervals (the common case for table decoders).
 cr_add_interval :: proc(cr: ^Char_Range, c1, c2: u32) {
-	if c1 >= c2 { return }
+	if c1 >= c2 do return
 	collections.append_slice(&cr.points, []u32 {c1, c2})
 }
 
@@ -83,7 +82,7 @@ cr_contains :: proc(cr: ^Char_Range, c: u32) -> bool {
 // Merge touching/overlapping intervals and drop empties, sorting first. After this the invariant holds.
 cr_normalize :: proc(cr: ^Char_Range) {
 	n := cr.points.count / 2
-	if n <= 1 { return }
+	if n <= 1 do return
 	// Insertion sort by interval start is fine for the small ranges class membership produces; the differential
 	// harness exercises large synthetic ranges too, so use a simple comparison sort on index pairs.
 	sort_intervals(cr)
@@ -187,10 +186,10 @@ cr_op_inplace :: proc(cr, other: ^Char_Range, op: Set_Op) {
 
 // Complement within [0, CODE_POINT_MAX).
 cr_invert :: proc(cr: ^Char_Range) {
-	n         := cr.points.count
-	out       := collections.array_make(u32, int(n + 2), cr.allocator)
-	start: u32 = 0
-	i         := 0
+	n   := cr.points.count
+	out := collections.array_make(u32, int(n + 2), cr.allocator)
+	start: u32
+	i := 0
 
 	for i < n {
 		lo := cr.points.data[i]

@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
-#import "std:os"
 
 ////////////////////////////////
 // examples\site\index.html: the index of every demo, made from the same table as about:demos (DEMOS, demos.odin), so
@@ -102,7 +101,7 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 		}
 
 		for d in DEMOS {
-			if d.theme != theme { continue }
+			if d.theme != theme do continue
 			href := demos_index_href(d)
 			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {

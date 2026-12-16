@@ -184,11 +184,11 @@ nested_declarations_rules :: proc(t: ^testing.T) {
 	s := parse_stylesheet(".a { --a: 1; & { --b: 1; } --c: 1; --d: 1; & { } --e: 1; @media all { --f: 1; .x { } } }", OPT)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 1)
-	if len(s.rules) != 1 { return }
+	if len(s.rules) != 1 do return
 	a := s.rules[0]
 	testing.expect_value(t, len(a.declarations), 1)
 	testing.expect_value(t, len(a.nested), 5)
-	if len(a.nested) != 5 { return }
+	if len(a.nested) != 5 do return
 	testing.expect(t, !is_nested_declarations(a.nested[0]) && is_nested_declarations(a.nested[1]) && !is_nested_declarations(a.nested[2]) && is_nested_declarations(a.nested[3]))
 	testing.expect_value(t, len(a.nested[1].declarations), 2)
 	testing.expect_value(t, a.nested[1].declarations[1].name, "--d")
@@ -202,7 +202,7 @@ nested_declarations_rules :: proc(t: ^testing.T) {
 @(private = "file")
 sel :: proc(src: string, ar: ^Arena) -> (Selector_List, bool) {
 	toks := tokenize(src, ar.alloc)
-	p    := Parser {toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
+	p    := Parser {.toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs   := parse_values(&p, .EOF, 0)
 	return parse_selector_list(trim_values(vs), ar.alloc, nil)
 }
@@ -213,7 +213,7 @@ selectors_and_specificity :: proc(t: ^testing.T) {
 	defer arena_free(ar)
 	spec :: proc(src: string, ar: ^Arena) -> Specificity {
 		l, ok := sel(src, ar)
-		if !ok { return { max(u32), 0, 0 } }
+		if !ok do return { max(u32), 0, 0 }
 		return l[0].specificity
 	}
 	testing.expect_value(t, spec("*", ar), Specificity {0, 0, 0})
@@ -296,7 +296,7 @@ mq :: proc(src: string, env: Media_Env) -> bool {
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p    := Parser {toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
+	p    := Parser {.toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs   := parse_values(&p, .EOF, 0)
 	return media_matches(parse_media_query_list(vs, ar.alloc), env)
 }
@@ -346,10 +346,10 @@ col :: proc(src: string, dark: bool = false) -> (c: Color, current: bool, ok: bo
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p    := Parser {toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
+	p    := Parser {.toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs   := parse_values(&p, .EOF, 0)
-	env := Color_Env { dark = dark, system = proc(user: rawptr, name: string, dark: bool) -> (Color, bool) {
-			if name != "canvastext" { return {}, false }
+	env := Color_Env { .dark, system = proc(user: rawptr, name: string, dark: bool) -> (Color, bool) {
+			if name != "canvastext" do return {}, false
 			return dark ?Color {1, 1, 1, 1}: Color {0, 0, 0, 1}, true
 		}}
 	cv, good := parse_color(vs, &env)
@@ -358,7 +358,7 @@ col :: proc(src: string, dark: bool = false) -> (c: Color, current: bool, ok: bo
 
 @(private = "file")
 near :: proc(a, b: Color, eps: f32 = 0.01) -> bool {
-	for i in 0..<4 { if math.absolute(a[i] - b[i]) > eps { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > eps do return false }
 
 	return true
 }
@@ -419,12 +419,12 @@ calc_px :: proc(src: string, percent_base: f64 = 200.0) -> (f64, bool) {
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p    := Parser {toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
+	p    := Parser {.toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs   := parse_values(&p, .EOF, 0)
-	if len(vs) != 1 { return 0, false }
+	if len(vs) != 1 do return 0, false
 	n := parse_calc(vs[0], ar.alloc)
-	if n == nil { return 0, false }
-	return eval_calc(n, Length_Context {font_size = 16, root_font_size = 10, vw = 1000, vh = 500, percent_base = percent_base}), true
+	if n == nil do return 0, false
+	return eval_calc(n, Length_Context {font_size = 16, root_font_size = 10, vw = 1000, vh = 500, .percent_base}), true
 }
 
 @(test)
@@ -494,7 +494,7 @@ short_decimal_matches_g :: proc(t: ^testing.T) {
 	fixed  := [14]f64 {0.1, 0.5, 1.5, 123.4, -56.7, 0.0001, 0.05, 2.25, 999999.5, 1000000.5, 3.14159, 1.000001, 99.99, 1234567.5}
 	values := collections.array_make(f64, 20100, context.allocator)
 	defer collections.destroy(&values)
-	collections.append_slice(&values, fixed[:])
+	collections.append_slice(&values, fixed)
 	seed: u64 = 12345
 
 	for _ in 0..<20000 {
@@ -508,7 +508,7 @@ short_decimal_matches_g :: proc(t: ^testing.T) {
 
 	for v in collections.to_slice(&values) {
 		a := strings.builder_make(0, context.temp_allocator)
-		if !write_short_decimal(&a, v) { continue }
+		if !write_short_decimal(&a, v) do continue
 		want := fmt.temp("{}", v)
 		testing.expectf(t, strings.to_string(&a) == want, "{}: fast {:q}, {{}} {:q}", v, strings.to_string(&a), want)
 	}

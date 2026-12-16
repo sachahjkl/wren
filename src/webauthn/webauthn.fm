@@ -16,7 +16,6 @@
 // Memory: a ceremony's options and results live in the `Ceremony` arena; `ceremony_destroy` frees all of it.
 #module webauthn
 
-#import "base:runtime"
 #import "wb:base"
 #import "std:sync"
 #import "std:collections"
@@ -56,7 +55,7 @@ Transports :: bit_set[Transport; u8]
 TRANSPORT_NAMES := [Transport]string {.USB = "usb", .NFC = "nfc", .BLE = "ble", .Smart_Card = "smart-card", .Hybrid = "hybrid", .Internal = "internal"}
 
 transport_of :: proc(name: string) -> (Transport, bool) {
-	for n, t in TRANSPORT_NAMES { if n == name { return t, true } }
+	for n, t in TRANSPORT_NAMES { if n == name do return t, true }
 
 	return .USB, false
 }
@@ -261,7 +260,7 @@ ceremony_make :: proc(kind: Ceremony_Kind) -> ^Ceremony {
 ceremony_allocator :: proc(c: ^Ceremony) -> Allocator { return base.arena_allocator(&c.arena) }
 
 ceremony_destroy :: proc(c: ^Ceremony) {
-	if c == nil { return }
+	if c == nil do return
 	if c.cancel.cleanup != nil { c.cancel.cleanup(&c.cancel) }
 	base.arena_destroy(&c.arena)
 	memory.free(c, context.allocator)

@@ -18,7 +18,6 @@ prefs_page :: #import "trame:prefs_page"
 #import "trame:render"
 #import "trame:ui"
 config :: #import "trame:config"
-#import "std:os"
 
 WINDOW_PREFS := [7]config.Def {
 	{name = "browser.window.min_drag_em", kind = .Float, default = {f = 3}, bounded = true, min = 0, max = 40, value_kind = .Length, unit = .Em,
@@ -49,18 +48,18 @@ address_bar_sizing_name :: proc(m: Address_Bar_Sizing) -> string {
 }
 
 address_bar_sizing_of :: proc(name: string) -> Address_Bar_Sizing {
-	for m in Address_Bar_Sizing { if address_bar_sizing_name(m) == name { return m } }
+	for m in Address_Bar_Sizing { if address_bar_sizing_name(m) == name do return m }
 
 	return .Centered
 }
 
-register_window_prefs :: proc(p: ^config.Prefs) { config.register(p, WINDOW_PREFS[:]) }
+register_window_prefs :: proc(p: ^config.Prefs) { config.register(p, WINDOW_PREFS) }
 
 // The size of the one surface a window shows (the size of its monitor) when browser.window.fixed_surface is on, else zero: the main window's
 // composition swap chain (render.set_fixed_surface) and the developer tools' window's (render.surface_create) are made with it, so that both are
 // resized the same way: cut, never stretched. The monitor size comes from the toolkit (platform.monitor_size), so this is neutral across systems.
 fixed_surface_size :: proc(app: ^App, w: ^platform.Window) -> [2]int {
-	if !app.wchrome.cfg.fixed_surface { return {} }
+	if !app.wchrome.cfg.fixed_surface do return {}
 	return platform.monitor_size(w)
 }
 
@@ -108,7 +107,7 @@ window_chrome_init :: proc(app: ^App) {
 }
 
 window_chrome_on_pref :: proc(app: ^App, name: string) {
-	if app.windows.count == 0 { return }
+	if app.windows.count == 0 do return
 	if !strings.has_prefix(name, "browser.address_bar.") {
 		if w := active_window(app); w.win != nil {
 			platform.set_square_corners(w.win, app.wchrome.cfg.square_corners)
@@ -136,7 +135,7 @@ window_chrome_frame :: proc(app: ^App) {
 
 toggle_fullscreen :: proc(app: ^App) {
 	wnd := active_window(app)
-	if fullscreen_shell_leave(app) { return } // F11 in a page's full screen (a video): back to the page, window as it was
+	if fullscreen_shell_leave(app) do return // F11 in a page's full screen (a video): back to the page, window as it was
 	on := !platform.is_fullscreen(wnd.win)
 	platform.set_fullscreen(wnd.win, on)
 	window_own(app).full.revealed = false
@@ -183,7 +182,7 @@ window_menu_ask :: proc(app: ^App, pos: [2]f32) {
 // (window_on_frame), and a frame made inside the build broke the one being built (windows.odin: the frame gate).
 window_chrome_after_frame :: proc(app: ^App) {
 	w := app.wchrome.menu_win
-	if w == nil || w != active_window(app).win { return }
+	if w == nil || w != active_window(app).win do return
 	app.wchrome.menu_win = nil
 	if !platform.is_closed(w) { platform.show_system_menu(w, app.wchrome.menu_at) }
 }

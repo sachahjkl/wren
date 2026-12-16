@@ -125,7 +125,7 @@ credential_json :: proc(c: ^Credential, allocator: Allocator = context.allocator
 		if ok && facts.has_public_key { json_key(&b, &rf, "publicKey"); json_b64(&b, facts.public_key) }
 		json_key(&b, &rf, "publicKeyAlgorithm")
 		buf: [24]u8
-		strings.builder_write_string(&b, (strconv.format_i64(buf[:], ok ?facts.algorithm: 0, 10) or_else ""))
+		strings.builder_write_string(&b, (strconv.format_i64(buf, ok ?facts.algorithm: 0, 10) or_else ""))
 		json_key(&b, &rf, "attestationObject"); json_b64(&b, c.attestation_object)
 	case .Get:
 		json_key(&b, &rf, "authenticatorData"); json_b64(&b, c.authenticator_data)

@@ -17,7 +17,6 @@ lay :: #import "wb:layout"
 #import "wb:tools/testhost"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file") BASE :: "http://127.0.0.1:8765/sitecompat/test.html"
 @(private = "file") VIEW_W :: 800 // the viewport of what is laid out
@@ -42,14 +41,14 @@ count_noted :: proc(pr: ^Probe, text: string) -> int {
 
 @(private = "file")
 index_noted :: proc(pr: ^Probe, text: string) -> int {
-	for l, i in collections.to_slice(&pr.section.notes) { if l == text { return i } }
+	for l, i in collections.to_slice(&pr.section.notes) { if l == text do return i }
 
 	return -1
 }
 
 @(private = "file")
 last_noted_with :: proc(pr: ^Probe, prefix: string) -> string {
-	#reverse for l in collections.to_slice(&pr.section.notes) { if strings.has_prefix(l, prefix) { return l } }
+	#reverse for l in collections.to_slice(&pr.section.notes) { if strings.has_prefix(l, prefix) do return l }
 
 	return ""
 }
@@ -186,13 +185,13 @@ layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 }
 
 @(private = "file")
-layout_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
+layout_viewport :: proc(user: rawptr, _: ^page.Page) -> page.Viewport {
 	lh := (^Layout_Host)(user)
 	return page.Viewport {width = VIEW_W, height = VIEW_H, scale = 1, scroll_x = lh.scroll[0], scroll_y = lh.scroll[1]}
 }
 
 @(private = "file")
-layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
+layout_scroll :: proc(user: rawptr, _: ^page.Page, x, y: f64, _: bool) {
 	lh         := (^Layout_Host)(user)
 	lo, hi     := lay.doc_scroll_x_range(&lh.l, VIEW_W)
 	lo_y, hi_y := lay.doc_scroll_y_range(&lh.l, VIEW_H)

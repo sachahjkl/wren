@@ -1,6 +1,5 @@
 #module style
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
@@ -19,7 +18,7 @@ custom_get :: proc(p: ^Custom_Props, name: string) -> (string, bool) {
 	for l := p; l != nil; l = l.parent {
 		if v, ok := collections.map_get(&l.values, name); ok { return v, true }
 
-		for r in l.removed { if r == name { return "", false } }
+		for r in l.removed { if r == name do return "", false }
 	}
 
 	return "", false
@@ -40,7 +39,7 @@ custom_flatten :: proc(p: ^Custom_Props, allocator: Allocator) -> collections.Ma
 
 @(private)
 custom_flatten_into :: proc(p: ^Custom_Props, out: ^collections.Map(string, string)) {
-	if p == nil { return }
+	if p == nil do return
 	custom_flatten_into(p.parent, out)
 
 	for r in p.removed { collections.map_remove(out, r) }
@@ -112,9 +111,9 @@ custom_remove :: proc(p: ^Custom_Props, name: string, a: Allocator) {
 		if p.parent != nil && custom_has(p.parent, name) { p.total += 1 } else { return }
 		had_own = true
 	}
-	if p.parent == nil || removed_index(p, name) >= 0 { return }
+	if p.parent == nil || removed_index(p, name) >= 0 do return
 	below, has := custom_get(p.parent, name)
-	if !has { return }
+	if !has do return
 	if !had_own { p.digest -= custom_pair_digest(name, below) }
 	grown := (memory.make_slice(string, len(p.removed) + 1, a) or_else nil)
 	copy(grown, p.removed)
@@ -125,7 +124,7 @@ custom_remove :: proc(p: ^Custom_Props, name: string, a: Allocator) {
 
 @(private)
 removed_index :: proc(p: ^Custom_Props, name: string) -> int {
-	for r, i in p.removed { if r == name { return i } }
+	for r, i in p.removed { if r == name do return i }
 
 	return -1
 }
@@ -139,7 +138,7 @@ unordered_remove_string :: proc(s: ^[]string, i: int) {
 // Value equality of two sets (whatever their layering): by what they hash to, each name with its value. Reading them was 4 % of cnn.com's
 // window thread: a restyle asks this of every element, for the hundreds of names of :root at the bottom of their layers.
 custom_equal :: proc(a, b: ^Custom_Props) -> bool {
-	if a == b { return true }
-	if a == nil || b == nil { return false }
+	if a == b do return true
+	if a == nil || b == nil do return false
 	return a.total == b.total && a.digest == b.digest
 }

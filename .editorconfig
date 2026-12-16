@@ -1,0 +1,5 @@
+[src/**/*.fm]
+formula_diagnostic.all.severity = error
+
+[tools/**/*.fm]
+formula_diagnostic.all.severity = error

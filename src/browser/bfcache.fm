@@ -15,7 +15,6 @@
 //     cache when the hold ends instead of closing.
 // The tab's scope owns every cached page's scope: closing the tab closes them.
 
-fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "wb:host"
@@ -24,7 +23,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Bf_Entry :: struct {
 	tab:         u64, // Tab.id
@@ -85,12 +83,12 @@ bf_entry_free :: proc(e: ^Bf_Entry, close: bool) {
 // Why the tab's page cannot be kept ("" when it can).
 bfcache_refusal :: proc(app: ^App, t: ^Tab) -> string {
 	if !app.hcfg.bf_enabled || app.hcfg.bf_max_entries == 0 { return "the back/forward cache is off" }
-	if t.kind != .Web || t.page == nil { return "not a document" }
+	if t.kind != .Web || t.page == nil do return "not a document"
 	p := t.page
-	if t.load != nil && t.load.failed != .None { return "an error page" }
-	if t.load != nil && t.load.view_source { return "a source view" }
-	if t.nav_state.no_store { return "Cache-Control: no-store" }
-	if !p.render.painted { return "never shown" }
+	if t.load != nil && t.load.failed != .None do return "an error page"
+	if t.load != nil && t.load.view_source do return "a source view"
+	if t.nav_state.no_store do return "Cache-Control: no-store"
+	if !p.render.painted do return "never shown"
 	if p.formctl != nil && p.formctl.picker != base.NIL_HANDLE { return "a picker is open" }
 	if p.formctl != nil && p.formctl.model != nil && p.formctl.model.vault_filled { return "a field filled by the Vault" } // (docs/bitwarden.md 3.3)
 	if b := page.bfcache_blockers(p); b != {} {
@@ -171,7 +169,7 @@ bfcache_take_held :: proc(app: ^App, t: ^Tab) -> bool {
 	h         := &t.hold
 	id        := h.bf_entry
 	h.bf_entry = 0
-	if id == 0 || h.page == nil || h.page.closed { return false }
+	if id == 0 || h.page == nil || h.page.closed do return false
 	e := (memory.new(Bf_Entry, context.allocator) or_else nil)
 	e^ = Bf_Entry {tab = t.id, entry = id, nav = h.nav, page = h.page, layout = h.layout, scroll = h.scroll, zoom = h.zoom,
 		url = (strings.clone(h.page.env.location.href, context.allocator) or_else ""), title = default_tab_title(h.page.env.location.href, context.allocator),
@@ -261,7 +259,7 @@ bfcache_drop_tab :: proc(app: ^App, t: ^Tab) {
 
 	for i := app.bf.entries.count - 1; i >= 0; i -= 1 {
 		e := app.bf.entries.data[i]
-		if e.tab != t.id { continue }
+		if e.tab != t.id do continue
 		collections.ordered_remove(&app.bf.entries, i)
 		bf_entry_free(e, close = false)
 	}
@@ -271,7 +269,7 @@ bfcache_drop_tab :: proc(app: ^App, t: ^Tab) {
 bfcache_forget :: proc(app: ^App, t: ^Tab, entry: u64) {
 	for i := app.bf.entries.count - 1; i >= 0; i -= 1 {
 		e := app.bf.entries.data[i]
-		if e.tab != t.id || e.entry != entry { continue }
+		if e.tab != t.id || e.entry != entry do continue
 		collections.ordered_remove(&app.bf.entries, i)
 		bf_entry_free(e, close = true)
 		app.bf.evictions += 1
@@ -284,7 +282,7 @@ tab_by_id :: proc(app: ^App, id: u64) -> ^Tab {
 
 // Whether `entry` of `t` has a page in the cache.
 bfcache_has :: proc(app: ^App, t: ^Tab, entry: u64) -> bool {
-	for e in collections.to_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry && !e.page.closed { return true } }
+	for e in collections.to_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry && !e.page.closed do return true }
 
 	return false
 }

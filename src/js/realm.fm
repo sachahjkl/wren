@@ -29,29 +29,29 @@ Eval_Status :: enum i32 {
 // How an embedder calls an export as a task (the page runs its microtask checkpoint afterwards).
 Caller :: proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result
 
-direct_call :: proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result {
+direct_call :: proc(_: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result {
 	return wasm.call_raw(inst, name, argv)
 }
 
 // Copies `data` (plus a NUL when `nul`) into the engine's memory; free with guest_free. 0 when it cannot.
 guest_copy :: proc(inst: ^wasm.Instance, data: []byte, nul: bool = true) -> u32 {
 	// wj_alloc takes an i32: what does not fit (2 GiB and more) cannot be copied in
-	if i64(len(data)) + 1 > i64(max(i32)) { return 0 }
+	if i64(len(data)) + 1 > i64(max(i32)) do return 0
 	n      := u32(len(data)) + (nul ?1: 0)
 	r, res := wasm.call_i32(inst, "wj_alloc", i32(n))
-	if res != .Ok || r == 0 { return 0 }
+	if res != .Ok || r == 0 do return 0
 	ptr := u32(r)
 	dst := wasm.guest_bytes(inst, u64(ptr), u64(n))
-	if dst == nil { return 0 }
+	if dst == nil do return 0
 	copy(dst, data)
 	if nul { dst[len(data)] = 0 }
 	return ptr
 }
 
 guest_free :: proc(inst: ^wasm.Instance, ptr: u32) {
-	if ptr == 0 { return }
-	argv := [1]u32 {ptr}
-	wasm.call_raw(inst, "wj_dealloc", argv[:])
+	if ptr == 0 do return
+	argv := [ptr]
+	wasm.call_raw(inst, "wj_dealloc", argv)
 }
 
 Start_Options :: struct {
@@ -97,26 +97,26 @@ realm_start :: proc(inst: ^wasm.Instance, o: Start_Options) -> bool {
 	argv[8] = u32(o.gc_growth_percent)
 	gb     := transmute(u64) f64(o.gc_min_growth)
 	argv[9], argv[10] = u32(gb), u32(gb >> 32)
-	if wasm.call_raw(inst, "wj_realm_start", argv[:], 1) != .Ok { return false }
+	if wasm.call_raw(inst, "wj_realm_start", argv, 1) != .Ok do return false
 	return i32(argv[0]) == 0
 }
 
 // The address in the engine's memory of its interruption flag (written to stop a slow script), 0 when none.
 interrupt_address :: proc(inst: ^wasm.Instance) -> u32 {
 	r, res := wasm.call_i32(inst, "wj_interrupt_address")
-	if res != .Ok { return 0 }
+	if res != .Ok do return 0
 	return u32(r)
 }
 
 // Compiles and runs a script (or a module) given as source.
 eval_script :: proc(inst: ^wasm.Instance, source: []byte, url: string, line: i32 = 1, flags: Eval_Flags = {}, call: Caller = direct_call, user: rawptr = nil) -> Eval_Status {
 	src := guest_copy(inst, source)
-	if src == 0 { return .Trapped }
+	if src == 0 do return .Trapped
 	defer guest_free(inst, src)
 	u := guest_copy(inst, transmute([]byte) url, false)
 	defer guest_free(inst, u)
 	argv := [6]u32 {src, u32(len(source)), u, u32(len(url)), u32(line), u32(transmute(i32) flags)}
-	if call(user, inst, "wj_eval_script", argv[:]) != .Ok { return .Trapped }
+	if call(user, inst, "wj_eval_script", argv[:]) != .Ok do return .Trapped
 	return Eval_Status(i32(argv[0]))
 }
 
@@ -124,46 +124,46 @@ eval_script :: proc(inst: ^wasm.Instance, source: []byte, url: string, line: i32
 // canonical scriptlet name first. Returns the number of rules read, -1 when the call failed.
 hook_install :: proc(inst: ^wasm.Instance, spec: []byte, call: Caller = direct_call, user: rawptr = nil) -> i32 {
 	p := guest_copy(inst, spec)
-	if p == 0 { return -1 }
+	if p == 0 do return -1
 	defer guest_free(inst, p)
 	argv := [2]u32 {p, u32(len(spec))}
-	if call(user, inst, "wj_hook_install", argv[:]) != .Ok { return -1 }
+	if call(user, inst, "wj_hook_install", argv[:]) != .Ok do return -1
 	return i32(argv[0])
 }
 
 // Runs cached bytecode.
 eval_bytecode :: proc(inst: ^wasm.Instance, code: []byte, flags: Eval_Flags = {}, call: Caller = direct_call, user: rawptr = nil) -> Eval_Status {
 	p := guest_copy(inst, code, false)
-	if p == 0 { return .Trapped }
+	if p == 0 do return .Trapped
 	defer guest_free(inst, p)
 	argv := [3]u32 {p, u32(len(code)), u32(transmute(i32) flags)}
-	if call(user, inst, "wj_eval_bytecode", argv[:]) != .Ok { return .Trapped }
+	if call(user, inst, "wj_eval_bytecode", argv[:]) != .Ok do return .Trapped
 	return Eval_Status(i32(argv[0]))
 }
 
 // Compiles only (the bytecode goes to Engine_storeBytecode). Syntax_Error is not reported.
 compile :: proc(inst: ^wasm.Instance, source: []byte, url: string, line: i32 = 1, flags: Eval_Flags = {}) -> Eval_Status {
 	src := guest_copy(inst, source)
-	if src == 0 { return .Trapped }
+	if src == 0 do return .Trapped
 	defer guest_free(inst, src)
 	u := guest_copy(inst, transmute([]byte) url, false)
 	defer guest_free(inst, u)
 	argv := [6]u32 {src, u32(len(source)), u, u32(len(url)), u32(line), u32(transmute(i32) flags)}
-	if wasm.call_raw(inst, "wj_compile", argv[:]) != .Ok { return .Trapped }
+	if wasm.call_raw(inst, "wj_compile", argv) != .Ok do return .Trapped
 	return Eval_Status(i32(argv[0]))
 }
 
 // Runs the realm's pending jobs (promise reactions, queueMicrotask): part of the microtask checkpoint.
 run_jobs :: proc(inst: ^wasm.Instance, call: Caller = direct_call, user: rawptr = nil) -> int {
 	argv := [1]u32 {}
-	if call(user, inst, "wj_run_jobs", argv[:]) != .Ok { return 0 }
+	if call(user, inst, "wj_run_jobs", argv[:]) != .Ok do return 0
 	return int(i32(argv[0]))
 }
 
 // Bytes of the realm's JavaScript heap.
 heap_bytes :: proc(inst: ^wasm.Instance) -> f64 {
 	argv := [2]u32 {}
-	if wasm.call_raw(inst, "wj_heap_bytes", argv[:], 2) != .Ok { return 0 }
+	if wasm.call_raw(inst, "wj_heap_bytes", argv, 2) != .Ok do return 0
 	return transmute(f64)(u64(argv[0]) | u64(argv[1]) << 32)
 }
 

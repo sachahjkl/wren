@@ -10,7 +10,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "wb:base"
 tk_site :: #import "trame:site"
@@ -158,7 +157,7 @@ DOCS_CHART_CSS :: `/* the WPT chart on the conformance page */
 
 // The conformance page uses two directives that only docsite can fill (git history, the expectations files).
 apply_directives :: proc(source: string) -> string {
-	if !strings.contains(source, "<!-- docsite:") { return source }
+	if !strings.contains(source, "<!-- docsite:") do return source
 	out := source
 	if strings.contains(out, "<!-- docsite:chart -->") {
 		chart := build_wpt_chart(".")

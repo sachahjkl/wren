@@ -1,12 +1,10 @@
 #module style
 
-#import "base:runtime"
 #import "wb:base"
 #import "std:strings"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What a style sheet uses that this engine drops: rules whose selectors do not parse, unknown properties, values a
 // property rejects, @supports conditions that are false. For the console, for about: diagnostics and for the
@@ -34,7 +32,7 @@ audit_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, out: ^collections.Array(
 	collect :: proc(rules: []^css.Rule, m: ^collections.Map(string, string), a: Allocator) {
 		for r in rules {
 			for d in r.declarations {
-				if r.kind != .Style || !strings.has_prefix(d.name, "--") { continue }
+				if r.kind != .Style || !strings.has_prefix(d.name, "--") do continue
 				if wide_keyword(d.value) != .None { collections.map_remove(m, d.name); continue } // guaranteed-invalid, mostly
 				collections.map_set(m, d.name, css.serialize_values(d.value, a))
 			}
@@ -84,7 +82,7 @@ audit_rule :: proc(e: ^Engine, cx: ^Cx, r: ^css.Rule, out: ^collections.Array(Au
 @(private)
 audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
 	for d in decls {
-		if strings.has_prefix(d.name, "--") { continue }
+		if strings.has_prefix(d.name, "--") do continue
 		p, sh, known := lookup_property(d.name)
 		if !known {
 			collections.array_append(out, Audit_Entry {.Unknown_Property, (strings.clone(d.name, allocator) or_else "")})
@@ -93,11 +91,10 @@ audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^
 		value := d.value
 		if contains_var(value) {
 			audit_vars.budget = e.settings.max_var_bytes
-			sub, good        := substitute(&audit_vars, value, 0)
-			if !good { continue } // depends on a property this sheet never sets: unknown here
+			sub  := substitute(&audit_vars, value, 0) or_continue // depends on a property this sheet never sets: unknown here
 			value = sub
 		}
-		if wide_keyword(value) != .None { continue }
+		if wide_keyword(value) != .None do continue
 		ok := true
 		if sh == .None {
 			ok = apply_prop(cx, p, value)

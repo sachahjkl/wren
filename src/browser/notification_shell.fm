@@ -35,7 +35,7 @@ NOTIFICATION_PREFS := [1]config.Def {
 		description = "Pages may ask to show system notifications (the Notifications API): a site asks once, after a click or a key press of yours, and the answer is kept for it. Off: every site is refused and nothing is asked."},
 }
 
-register_notification_prefs :: proc(p: ^config.Prefs) { config.register(p, NOTIFICATION_PREFS[:]) }
+register_notification_prefs :: proc(p: ^config.Prefs) { config.register(p, NOTIFICATION_PREFS) }
 
 NOTIFICATIONS_FILE :: "notifications.txt"
 @(private = "file") NOTIFICATIONS_HEADER :: "wren-notifications 1"
@@ -82,14 +82,14 @@ notification_shell_destroy :: proc(app: ^App) {
 @(private = "file")
 note_permission :: proc(user: rawptr, origin: string) -> i32 {
 	app := (^App)(user)
-	if !app.cfg.notifications_enabled || !platform.notify_supported() { return 2 }
+	if !app.cfg.notifications_enabled || !platform.notify_supported() do return 2
 	granted, known := collections.get(&app.notes.decided, origin)
-	if !known { return 0 }
+	if !known do return 0
 	return granted ?1: 2
 }
 
 @(private = "file")
-note_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Notification_Ask) {
+note_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Notification_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
 	case "": collections.append(&app.notes.asks, req)
@@ -110,11 +110,11 @@ note_decide :: proc(app: ^App, req: ^page.Notification_Ask, granted: bool) {
 @(private = "file")
 note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent: bool) -> u64 {
 	app := (^App)(user)
-	if app.headless { return 0 } // (a Wren with no window, a test's or a tool's: nothing on the user's desktop; the page sees "error")
+	if app.headless do return 0 // (a Wren with no window, a test's or a tool's: nothing on the user's desktop; the page sees "error")
 	t := tab_of_page(app, p)
-	if t == nil { return 0 }
+	if t == nil do return 0
 	w, _ := window_of_tab(app, t)
-	if w == nil || w.win == nil { return 0 }
+	if w == nil || w.win == nil do return 0
 	origin := page.page_origin(p)
 	key    := (strings.concatenate([]string {origin, "\t", tag}, context.allocator) or_else "")
 	replace: platform.Notification_Id
@@ -124,10 +124,10 @@ note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent:
 		}
 	}
 	text   := body == "" ?origin: fmt.temp("{}\n{}", origin, body)
-	id, ok := platform.notify(w.win, {title = title, body = text, silent = silent, replace = replace})
+	id, ok := platform.notify(w.win, {.title, body = text, .silent, .replace})
 	if !ok || id == 0 { memory.free(key, context.allocator); return 0 }
 	handle := u64(w.id) << 32 | u64(id)
-	collections.set(&app.notes.shown, handle, {window = w.id, id = id, key = key})
+	collections.set(&app.notes.shown, handle, {window = w.id, .id, .key})
 	return handle
 }
 
@@ -135,7 +135,7 @@ note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent:
 note_close :: proc(user: rawptr, handle: u64) {
 	app   := (^App)(user)
 	n, ok := collections.get(&app.notes.shown, handle)
-	if !ok { return }
+	if !ok do return
 	if w := window_by_id(app, n.window); w != nil && w.win != nil { platform.notify_close(w.win, n.id) }
 }
 
@@ -148,7 +148,7 @@ notification_events :: proc(app: ^App, events: []platform.Event) {
 		case .Notification_Click, .Notification_Action, .Notification_Closed:
 			handle := u64(wnd.id) << 32 | u64(e.notification.id)
 			n, ok  := collections.get(&app.notes.shown, handle)
-			if !ok { continue }
+			if !ok do continue
 			if e.kind == .Notification_Closed {
 				memory.free(n.key, context.allocator)
 				collections.remove(&app.notes.shown, handle)
@@ -169,26 +169,26 @@ notification_events :: proc(app: ^App, events: []platform.Event) {
 // A download saved while no window of Wren is the one the user is in (the toast says it otherwise): a notification of
 // the front window, whose click shows the file in its folder.
 notification_download :: proc(app: ^App, d: ^Download) {
-	if app.headless { return } // (nothing on the user's desktop for a Wren with no window)
+	if app.headless do return // (nothing on the user's desktop for a Wren with no window)
 
-	for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.active { return } }
+	for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.active do return }
 
 	w := window_front(app)
-	if w == nil || w.win == nil || !platform.notify_supported() { return }
+	if w == nil || w.win == nil || !platform.notify_supported() do return
 	id, ok := platform.notify(w.win, {title = i18n.tr("Download complete"), body = filepath.base_name(d.path)})
-	if !ok || id == 0 { return }
-	collections.set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, id = id, download = d.id})
+	if !ok || id == 0 do return
+	collections.set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, .id, download = d.id})
 }
 
 // The tab of page `id` becomes the current one of its window, which comes up with the keyboard.
 @(private = "file")
 note_bring_up :: proc(app: ^App, id: u64) {
 	p := page.page_by_id(id)
-	if p == nil { return }
+	if p == nil do return
 	t := tab_of_page(app, p)
-	if t == nil { return }
+	if t == nil do return
 	w, i := window_of_tab(app, t)
-	if w == nil { return }
+	if w == nil do return
 	w.current = i
 	window_focus(app, w, raise = true)
 	request_frames(app, 2)
@@ -225,22 +225,22 @@ notification_view :: proc(v: ^ui.View, req: ^page.Notification_Ask) {
 
 @(private = "file")
 notifications_path :: proc(app: ^App) -> string {
-	if app.profile_dir == "" { return "" }
+	if app.profile_dir == "" do return ""
 	return (strings.concatenate([]string {app.profile_dir, "/", NOTIFICATIONS_FILE}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
 notifications_load :: proc(app: ^App) {
 	path := notifications_path(app)
-	if path == "" { return }
+	if path == "" do return
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	if len(lines) == 0 || strings.trim_space(lines[0]) != NOTIFICATIONS_HEADER { return }
 
 	for line in lines[1:] {
 		origin, _, state := strings.partition(line, "\t")
-		if origin == "" || (state != "granted" && state != "denied") { continue }
+		if origin == "" || (state != "granted" && state != "denied") do continue
 		if _, known := collections.get(&app.notes.decided, origin); known { continue }
 		collections.set(&app.notes.decided, (strings.clone(origin, context.allocator) or_else ""), state == "granted")
 	}
@@ -249,7 +249,7 @@ notifications_load :: proc(app: ^App) {
 @(private = "file")
 notifications_save :: proc(app: ^App) {
 	path := notifications_path(app)
-	if path == "" || !app.cfg.persist_profile { return }
+	if path == "" || !app.cfg.persist_profile do return
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, NOTIFICATIONS_HEADER)
 	strings.builder_write_byte(&b, '\n')

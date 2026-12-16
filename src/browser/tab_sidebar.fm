@@ -35,7 +35,6 @@ lucide :: #import "trame:lucide"
 config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 #import "std:collections"
-#import "std:os"
 
 SIDEBAR_MIN_CSS :: 120 // (browser.tabs.sidebar_width's bounds)
 SIDEBAR_MAX_CSS :: 640
@@ -171,7 +170,7 @@ side_header_layout :: proc(extent, closed, bw, bh, inset, open: f32) -> (l: Side
 // The rows to build: those within `overscan` of what the view shows now (`off`, px of content above it) and of where its
 // scroll is heading (`target`, followed within two views: a long glide builds only what it passes), `rh` high each.
 side_visible_rows :: proc(off, target, view_h, rh: f32, n: int, overscan: f32) -> (first, last: int) {
-	if n <= 0 || rh <= 0 { return 0, 0 }
+	if n <= 0 || rh <= 0 do return 0, 0
 	to   := clamp(target, off - view_h * 2, off + view_h * 2)
 	lo   := min(off, to) - overscan
 	hi   := max(off, to) + view_h + overscan
@@ -229,8 +228,8 @@ titlebar_layout :: proc(win_w: f32, want: [Titlebar_Part]f32, drag_min: f32, fie
 	}
 
 	for p in TITLEBAR_HIDE_ORDER {
-		if room >= field_min { break }
-		if want[p] <= 0 { continue }
+		if room >= field_min do break
+		if want[p] <= 0 do continue
 		l.shown -= {p}
 		room    += l.w[p]
 		l.w[p]   = 0
@@ -248,7 +247,7 @@ titlebar_layout :: proc(win_w: f32, want: [Titlebar_Part]f32, drag_min: f32, fie
 		before: f32
 
 		for p in Titlebar_Part {
-			if p == .Field { break }
+			if p == .Field do break
 			before += l.w[p]
 		}
 
@@ -273,7 +272,7 @@ titlebar_row_build :: proc(l: Titlebar_Layout, h: f32, part: proc(p: Titlebar_Pa
 	bar := ui.build_box({.Window_Caption}, "###tabstrip")
 	if ui.parent(bar) {
 		for p in Titlebar_Part {
-			if p not_in l.shown { continue }
+			if p not_in l.shown do continue
 			w := ui.px(l.w[p])
 			#partial switch p {
 			case .Field: w = ui.fill()
@@ -403,7 +402,7 @@ tab_sidebar :: proc(app: ^App, pos: Tabs_Position, now: Sidebar_Now) {
 	bar := ui.build_box({}, "###sidebar")
 	if cc != nil {
 		panel := ui.frame_new(Classic_Side_Panel)
-		panel^ = {c = cc, pos = pos}
+		panel^ = {c = cc, .pos}
 		bar.custom, bar.custom_user = classic_side_panel_draw, panel
 	}
 	if ui.parent(bar) {
@@ -453,7 +452,7 @@ sidebar_header :: proc(app: ^App, pos: Tabs_Position, open, extent, closed: f32)
 		if ui.tags("icon_button") {
 			tb = ui.build_box({.Clickable, .Focusable, .Draw_Background, .Draw_Hot_Effects}, "###side_toggle")
 			d := ui.frame_new(Side_Toggle)
-			d^ = {color = ui.color("text"), left = pos == .Left, collapsed = collapsed}
+			d^ = {color = ui.color("text"), left = pos == .Left, .collapsed}
 			tb.custom, tb.custom_user = side_toggle_draw, d
 		}
 		sig := ui.signal(tb)

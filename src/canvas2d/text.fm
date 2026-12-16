@@ -4,7 +4,6 @@
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Text goes through whoever owns the fonts (the shell: DirectWrite shaping, outlines of glyphs). The context asks it for
 // a face, for the shaped glyphs of a string and for each glyph's outline, then draws the outlines as paths: so text
@@ -67,7 +66,7 @@ normalize_text :: proc(s: string, allocator: Allocator = context.temp_allocator)
 
 	for i in 0..<len(s) { if s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f' { need = true; break } }
 
-	if !need { return s }
+	if !need do return s
 	b := transmute([]u8)(strings.clone(s, allocator) or_else "")
 
 	for &ch in b { if ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { ch = ' ' } }
@@ -86,9 +85,9 @@ Laid_Out :: struct {
 @(private)
 lay_out_text :: proc(c: ^Context, text: string) -> (lo: Laid_Out, ok: bool) {
 	e := &c.text
-	if e.font == nil || e.shape == nil || e.outline == nil { return }
+	if e.font == nil || e.shape == nil || e.outline == nil do return
 	f := e.font(e.user, &c.state.font)
-	if f == 0 { return }
+	if f == 0 do return
 	size := f32(min(c.state.font.size, 100_000))
 	text := text
 	if c.opts.text_bytes > 0 && len(text) > c.opts.text_bytes { text = text[:c.opts.text_bytes] }
@@ -136,7 +135,7 @@ text_path :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, out: ^Path) {
 
 	for g in collections.to_slice(&lo.glyphs) {
 		o := e.outline(e.user, g.face, g.gid)
-		if o == nil || path_is_empty(o) { continue }
+		if o == nil || path_is_empty(o) do continue
 		// em units (y up) to user space (y down), at the glyph's pen position
 		gm := matrix_mul(c.state.ctm, matrix_mul(matrix_translate(ox + f64(g.x) * k, oy + f64(g.y)), matrix_scale(f64(lo.size) * k, -f64(lo.size))))
 		path_append(out, o, gm)
@@ -144,10 +143,10 @@ text_path :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, out: ^Path) {
 }
 
 ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_max: bool, stroke: bool) {
-	if c.bmp == nil || c.bmp.w == 0 || !all_finite(x, y) { return }
-	if has_max && (math.is_nan(max_width) || max_width <= 0) { return }
+	if c.bmp == nil || c.bmp.w == 0 || !all_finite(x, y) do return
+	if has_max && (math.is_nan(max_width) || max_width <= 0) do return
 	lo, ok := lay_out_text(c, text)
-	if !ok { return }
+	if !ok do return
 	k := 1.0
 	w := f64(lo.width)
 	if has_max && w > max_width && w > 0 { k = max_width / w; w = max_width }
@@ -163,10 +162,10 @@ ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_
 	p := Path {}
 	defer path_destroy(&p)
 	text_path(c, &lo, ox, oy, k, &p)
-	if path_is_empty(&p) { return }
+	if path_is_empty(&p) do return
 	if stroke {
 		paint, pok := make_paint(c, &c.state.stroke)
-		if !pok { return }
+		if !pok do return
 		style := current_stroke_style(c)
 		flat_clear(&c.flat)
 		path_flatten(&p, IDENTITY, c.opts.flatness, &c.flat)
@@ -178,7 +177,7 @@ ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_
 		paint_edges(c, .Nonzero, &paint)
 	} else {
 		paint, pok := make_paint(c, &c.state.fill)
-		if !pok { return }
+		if !pok do return
 		fill_path_with(c, &p, IDENTITY, .Nonzero, &paint)
 	}
 }
@@ -189,7 +188,7 @@ ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_
 @(private)
 draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 	e := &c.text
-	if e.color_glyph == nil { return }
+	if e.color_glyph == nil do return
 	fg   := c.state.fill.kind == .Solid ?c.state.fill.color: [4]f32 {0, 0, 0, 1}
 	kept := 0
 
@@ -215,7 +214,7 @@ draw_color_glyph :: proc(c: ^Context, cg: ^Color_Glyph, pen_x, pen_y: f64) {
 	tmp := (memory.new(Bitmap, context.temp_allocator) or_else nil)
 	ok: bool
 	tmp^, ok = bitmap_create(cg.w, cg.h, max(int), context.temp_allocator)
-	if !ok { return }
+	if !ok do return
 	bitmap_write_straight(tmp, cg.px, cg.w, 0, 0, cg.w, cg.h, 0, 0)
 	// A cached glyph has a stable identity: give the bitmap that uid and a fixed version so the GPU source cache keeps
 	// one texture for the glyph across frames instead of uploading it anew each time (the shell owns the pixels).
@@ -232,7 +231,7 @@ draw_color_glyph :: proc(c: ^Context, cg: ^Color_Glyph, pen_x, pen_y: f64) {
 // bounding box left is positive when the box extends to the left of the point).
 ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bool) {
 	lo, lok := lay_out_text(c, text)
-	if !lok { return }
+	if !lok do return
 	w      := f64(lo.width)
 	ox, oy := text_origin(c, 0, 0, w, lo.metrics)
 	// the glyph boxes, from their outlines
@@ -251,7 +250,7 @@ ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bo
 			}
 		}
 		o := e.outline(e.user, g.face, g.gid)
-		if o == nil { continue }
+		if o == nil do continue
 		// the curves themselves (a quadratic's control point lies outside it): flattened to 1/500 em
 		flat_clear(&c.flat)
 		path_flatten(o, IDENTITY, 0.002, &c.flat)

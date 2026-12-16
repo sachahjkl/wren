@@ -22,7 +22,7 @@ PREFS := [2]config.Def {
 		description = "Largest backtrack stack (saved choice points) one regexp match may hold. The interpreter uses an explicit stack, not native recursion, so this caps memory and depth without risking a C-stack overflow."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 // Read the exec limits from the preference registry into the plain struct the matcher takes.
 limits_from_prefs :: proc(p: ^config.Prefs) -> Exec_Limits {

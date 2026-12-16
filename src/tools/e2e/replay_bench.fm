@@ -39,7 +39,7 @@ one_load :: proc(t: ^testing.T, s: ^e2e.Session, seed: u64, prefs: []string) -> 
 	if s != nil { e2e.stop(s) }
 	base.test_world_set(seed, RECORDED_MS)
 	testserver.replay_rewind()
-	next = s != nil ?e2e.restart(s, {prefs = prefs}): e2e.start(t, {prefs = prefs})
+	next = s != nil ?e2e.restart(s, {.prefs}): e2e.start(t, {.prefs})
 	e2e.navigate(next, PAGE_URL)
 	testing.expect_value(t, e2e.eval(next, "document.body.textContent"), "recorded")
 	testing.expect_value(t, e2e.eval(next, "document.cookie"), "kept=1")
@@ -84,7 +84,7 @@ a_load_is_recorded_as_the_host_was_given_it :: proc(t: ^testing.T) {
 		data, err := os.read_entire_file(entry.fullpath, context.temp_allocator)
 		testing.expect(t, err == .None)
 		text := string(data)
-		if !strings.has_prefix(text, fmt.temp("GET {}\n", address)) { continue }
+		if !strings.has_prefix(text, fmt.temp("GET {}\n", address)) do continue
 		found = true
 		testing.expect(t, !strings.contains(text, "ontent-encoding"), "the head of the decoded body")
 		testing.expect(t, strings.contains(text, "compressible compressible"), "the body, decoded")

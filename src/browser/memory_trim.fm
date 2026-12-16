@@ -15,7 +15,6 @@
 // animation on screen is never idle. The next frame after a trim makes its layer targets again, so the price is one
 // slower frame.
 
-#import "std:sync"
 config :: #import "trame:config"
 
 // A page gone: the trim that follows, once what it started has ended, and at most this often when pages go one after the other.
@@ -27,7 +26,7 @@ MEMORY_PREFS := [1]config.Def {
 		description = "How long the browser must be idle (nothing drawn, nothing asked for) before it gives memory back to the system: the renderer's layer targets and the graphics driver's pools, the free blocks of the heaps. The next frame after that remakes its layer targets, so it is a little slower. 0 = never."},
 }
 
-register_memory_prefs :: proc(p: ^config.Prefs) { config.register(p, MEMORY_PREFS[:]) }
+register_memory_prefs :: proc(p: ^config.Prefs) { config.register(p, MEMORY_PREFS) }
 
 @(private)
 Trim_State :: struct {
@@ -52,7 +51,7 @@ memory_trim_settings :: proc(app: ^App, p: ^config.Prefs) {
 // A tab closed or a kept page went: what it held is given back shortly.
 memory_trim_soon :: proc(app: ^App) {
 	t := &app.trim_state
-	if t.idle_ms <= 0 || t.page_gone { return }
+	if t.idle_ms <= 0 || t.page_gone do return
 	t.page_gone, t.gone_at = true, shell_now_ns()
 }
 
@@ -72,7 +71,7 @@ memory_trim_wake :: proc(app: ^App, timeout: int) -> int {
 		idle := max(t.idle_ms - int(shell_elapsed_ms(t.active)), 1)
 		left  = left < 0 ?idle: min(left, idle)
 	}
-	if left < 0 { return timeout }
+	if left < 0 do return timeout
 	return timeout <= 0 ?left: min(timeout, left)
 }
 
@@ -89,7 +88,7 @@ memory_trim_tick :: proc(app: ^App) {
 		memory_trim(app)
 		return
 	}
-	if t.idle_ms <= 0 || t.done { return }
+	if t.idle_ms <= 0 || t.done do return
 	if int(shell_elapsed_ms(t.active)) >= t.idle_ms {
 		t.done = true
 		memory_trim(app)

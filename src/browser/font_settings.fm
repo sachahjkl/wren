@@ -6,7 +6,6 @@ config :: #import "trame:config"
 #import "wb:host"
 #import "wb:style"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Text rendering and shaping (toolkit:font on DirectWrite): glyph bitmaps, the atlas, color glyphs, the system fallback
@@ -23,7 +22,7 @@ FONT_PREFS := [3]config.Def {
 	{name = "font.family.fangsong", kind = .String, default = {s = "FangSong"}, description = "Font used for the generic family `fangsong`."},
 }
 
-register_font_prefs :: proc(p: ^config.Prefs) { config.register(p, FONT_PREFS[:]) }
+register_font_prefs :: proc(p: ^config.Prefs) { config.register(p, FONT_PREFS) }
 
 Font_Generics_Settings :: struct {
 	generics_loaded:  bool,
@@ -137,6 +136,6 @@ font_settings_init :: proc(app: ^App) {
 
 @(private)
 font_generics_apply :: proc(app: ^App) {
-	if !app.font_cfg.generics_loaded { return }
+	if !app.font_cfg.generics_loaded do return
 	page_fonts_set_generics(&app.page_render.fonts, app.font_cfg.emoji, app.font_cfg.math, app.font_cfg.fangsong)
 }

@@ -30,7 +30,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // How many referenced elements are copied into one serialized <svg>.
 INLINE_SVG_MAX_COPIED_REFS :: 4096
@@ -73,7 +72,7 @@ inline_svg_free :: proc(s: ^Inline_Svg, live: bool) {
 
 @(private = "file")
 inline_svg_release_request :: proc(r: ^Img_Request, transient: bool) {
-	if r == nil { return }
+	if r == nil do return
 	if transient && r.refs == 1 && r.entry != nil && r.entry.requests.count == 1 {
 		entry_unmap(r.entry)
 	}
@@ -84,14 +83,14 @@ inline_svg_release_request :: proc(r: ^Img_Request, transient: bool) {
 // carries a live animation overlay in `p.styled.overlaid`.
 @(private = "file")
 svg_has_overlay :: proc(p: ^Page, node: base.Handle) -> bool {
-	if p.styled == nil || p.styled.overlaid.count == 0 { return false }
+	if p.styled == nil || p.styled.overlaid.count == 0 do return false
 	d := p.doc
 
 	// Check ancestors (for inherited properties like color, fill, stroke, font-*, visibility).
 	for anc := node; anc != base.NIL_HANDLE; {
-		if collections.map_has(&p.styled.overlaid, anc) { return true }
+		if collections.map_has(&p.styled.overlaid, anc) do return true
 		n := dom.get(d, anc)
-		if n == nil { break }
+		if n == nil do break
 		anc = n.parent
 	}
 
@@ -105,9 +104,9 @@ svg_has_overlay :: proc(p: ^Page, node: base.Handle) -> bool {
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
-		if collections.map_has(&p.styled.overlaid, h) { return true }
+		if collections.map_has(&p.styled.overlaid, h) do return true
 		n := dom.get(d, h)
-		if n == nil || n.kind != .Element || n.name == "foreignobject" { continue }
+		if n == nil || n.kind != .Element || n.name == "foreignobject" do continue
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 			collections.array_append(&stack, ch)
@@ -164,15 +163,14 @@ inline_svgs_prune :: proc(p: ^Page) {
 // width / height attributes in CSS px (absolute lengths only: a percentage or `auto` is no natural size).
 @(private)
 svg_attr_length :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (f32, bool) {
-	v, ok := dom.get_attribute(d, h, name)
-	if !ok { return 0, false }
+	v   := dom.get_attribute(d, h, name) or_return
 	t   := strings.trim_space(v)
 	end := 0
 
 	for end < len(t) && ((t[end] >= '0' && t[end] <= '9') || t[end] == '.' || t[end] == '-' || t[end] == '+') { end += 1 }
 
 	n, nok := strconv.parse_f32(t[:end])
-	if !nok || n < 0 { return 0, false }
+	if !nok || n < 0 do return 0, false
 	k: f32
 	switch base.ascii_lower(strings.trim_space(t[end:])) {
 	case "", "px": k = 1
@@ -191,7 +189,7 @@ svg_attr_length :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (f32,
 @(private)
 svg_view_box :: proc(d: ^dom.Document, h: base.Handle) -> (vb: [4]f32, ok: bool) {
 	v, has := dom.get_attribute(d, h, "viewbox")
-	if !has { return }
+	if !has do return
 	i := 0
 
 	for pos := 0; pos < len(v); {
@@ -201,11 +199,11 @@ svg_view_box :: proc(d: ^dom.Document, h: base.Handle) -> (vb: [4]f32, ok: bool)
 
 		for pos < len(v) && v[pos] != ' ' && v[pos] != ',' && v[pos] != '\t' && v[pos] != '\n' && v[pos] != '\r' { pos += 1 }
 
-		if start == pos { break }
+		if start == pos do break
 		f := v[start:pos]
-		if i >= 4 { return {}, false }
+		if i >= 4 do return {}, false
 		n, nok := strconv.parse_f32(f)
-		if !nok { return {}, false }
+		if !nok do return {}, false
 		vb[i] = n
 		i    += 1
 	}
@@ -246,9 +244,9 @@ inline_svg_view :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: l
 
 @(private = "file")
 inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay.Svg_Parts, keep_in_flight: bool) -> Image_View {
-	if p == nil || p.closed || p.worker != nil || p.doc == nil { return {} }
+	if p == nil || p.closed || p.worker != nil || p.doc == nil do return {}
 	s := &p.settings.images
-	if !s.enabled || !s.svg_inline_enabled || !s.limits.svg.enabled { return {} }
+	if !s.enabled || !s.svg_inline_enabled || !s.limits.svg.enabled do return {}
 	images_init(p)
 	images_adopt_document(p)
 	pi := &p.images
@@ -311,10 +309,10 @@ inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts
 // there, those of the markup drawn last stand for them, so that no frame shows the <svg> empty meanwhile.
 inline_svg_pixels :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay.Svg_Parts, want_w, want_h: int, now_ms: f64, priority: i32) -> Frame_Pixels {
 	v := inline_svg_resolve(p, node, css_w, css_h, parts, keep_in_flight = true)
-	if v.state != .Ready && v.state != .Loading { return {} }
+	if v.state != .Ready && v.state != .Loading do return {}
 	rec := (collections.map_get(&p.images.svgs, Svg_Key {node, parts}) or_else {})
 	apply_tex :: proc(rec: ^Inline_Svg, fp: Frame_Pixels) -> Frame_Pixels {
-		if !rec.transient { return fp }
+		if !rec.transient do return fp
 		if rec.tex_id == 0 {
 			the_pages.image_cache.next_id += 1
 			rec.tex_id = the_pages.image_cache.next_id
@@ -340,11 +338,11 @@ inline_svg_pixels :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts:
 			return apply_tex(rec, fp)
 		}
 	}
-	if rec.shown == nil || rec.shown == rec.request { return {} }
+	if rec.shown == nil || rec.shown == rec.request do return {}
 	sv := view_of(rec.shown, 1)
-	if sv.state != .Ready { return {} }
+	if sv.state != .Ready do return {}
 	fp := frame_pixels(sv.id, now_ms, want_w, want_h, priority)
-	if !fp.ok { return {} }
+	if !fp.ok do return {}
 	return apply_tex(rec, fp)
 }
 
@@ -414,7 +412,7 @@ SVG_ATTRIBUTES := [58][2]string {
 // The mixed-case SVG name of a lower-case one (HTML §13.2.6.5 "adjust SVG" tables).
 @(private)
 svg_case :: proc(table: [][2]string, name: string) -> string {
-	for e in table { if e[0] == name { return e[1] } }
+	for e in table { if e[0] == name do return e[1] }
 
 	return name
 }
@@ -430,10 +428,10 @@ note_refs :: proc(name, value: string, refs: ^collections.Array(string)) {
 
 	for {
 		i := strings.index_string(v, "url(")
-		if i < 0 { return }
+		if i < 0 do return
 		v  = v[i + 4:]
 		j := strings.index_byte(v, ')')
-		if j < 0 { return }
+		if j < 0 do return
 		inner := strings.trim(strings.trim_space(v[:j]), "\"'")
 		if strings.has_prefix(inner, "#") { collections.array_append(refs, inner[1:]) }
 		v = v[j + 1:]
@@ -470,9 +468,9 @@ svg_kept_in_parts :: proc(name: string) -> bool {
 @(private = "file")
 inner_style :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 	i := int(base.handle_index(h))
-	if p.styled == nil || i >= p.styled.by_node.count { return "" }
+	if p.styled == nil || i >= p.styled.by_node.count do return ""
 	cs := p.styled.by_node.data[i]
-	if cs == nil { return "" }
+	if cs == nil do return ""
 	st := strings.builder_make(0, context.temp_allocator)
 	if !style.ps_has(cs.inherits, .Color) { fmt.write(&st, "color:{};", css_color(cs.color)) }
 	if !style.ps_has(cs.inherits, .Fill) { write_paint(&st, "fill", cs.svg_fill, cs.color) }
@@ -509,9 +507,9 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 		if strings.builder_len(&s.b) > s.max_bytes { s.failed = true; return }
 		it := (collections.array_pop(&stack) or_else {})
 		n  := dom.get(d, it.h)
-		if n == nil { continue }
+		if n == nil do continue
 		if it.close {
-			fmt.write(&s.b, "</{}>", svg_case(SVG_ELEMENTS[:], n.name))
+			fmt.write(&s.b, "</{}>", svg_case(SVG_ELEMENTS, n.name))
 			continue
 		}
 		switch n.kind {
@@ -527,9 +525,9 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 			if !lay.svg_drawn_container(n.name) && !svg_kept_in_parts(n.name) &&
 			(part < int(s.parts.from) || (s.parts.to != 0 && part >= int(s.parts.to))) {continue}
 		}
-		if n.name == "script" || n.name == "foreignobject" { continue }
+		if n.name == "script" || n.name == "foreignobject" do continue
 		if it.depth > s.max_depth { s.failed = true; return }
-		name := svg_case(SVG_ELEMENTS[:], n.name)
+		name := svg_case(SVG_ELEMENTS, n.name)
 		strings.builder_write_byte(&s.b, '<')
 		strings.builder_write_string(&s.b, name)
 		if it.h == top { strings.builder_write_string(&s.b, root_extra) }
@@ -550,7 +548,7 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 			if a.name == "id" { collections.map_set(&s.ids, a.value, true) }
 			note_refs(a.name, a.value, &s.refs)
 			strings.builder_write_byte(&s.b, ' ')
-			strings.builder_write_string(&s.b, svg_case(SVG_ATTRIBUTES[:], a.name))
+			strings.builder_write_string(&s.b, svg_case(SVG_ATTRIBUTES, a.name))
 			strings.builder_write_string(&s.b, "=\"")
 			base.write_escaped(&s.b, a.value, {.Quote})
 			strings.builder_write_byte(&s.b, '"')
@@ -569,7 +567,7 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 		collections.array_append(&stack, Item {h = it.h, close = true})
 		drawn := it.h == top || (it.drawn && lay.svg_drawn_container(n.name))
 
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item { h = c, drawn = drawn, depth = it.depth + 1 }) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item { h = c, .drawn, depth = it.depth + 1 }) }
 	}
 }
 
@@ -590,7 +588,7 @@ element_by_id :: proc(p: ^Page, id: string) -> base.Handle {
 		for stack.count > 0 {
 			h := (collections.array_pop(&stack) or_else {})
 			n := dom.get(p.doc, h)
-			if n == nil { continue }
+			if n == nil do continue
 			if n.kind == .Element {
 				if v, ok := dom.get_attribute(p.doc, h, "id"); ok && v != "" && !collections.map_has(&pi.svg_ids, v) { collections.map_set(&pi.svg_ids, (strings.clone(v, context.allocator) or_else ""), h) }
 			}
@@ -653,7 +651,7 @@ svg_style_sets :: proc(style_attr, name: string) -> bool {
 
 	for decl in strings.split_iterator(&rest, ";") {
 		n, _, _ := strings.partition(decl, ":")
-		if base.ascii_equal_fold(strings.trim_space(n), name) { return true }
+		if base.ascii_equal_fold(strings.trim_space(n), name) do return true
 	}
 
 	return false
@@ -661,7 +659,7 @@ svg_style_sets :: proc(style_attr, name: string) -> bool {
 
 svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay.Svg_Parts = lay.Svg_Parts {}) -> (string, bool) {
 	d     := p.doc
-	s     := Serializer {p = p, max_bytes = p.settings.images.svg_inline_max_bytes, max_depth = p.settings.images.limits.svg.max_depth, parts = parts}
+	s     := Serializer {.p, max_bytes = p.settings.images.svg_inline_max_bytes, max_depth = p.settings.images.limits.svg.max_depth, .parts}
 	s.b    = strings.builder_make(0, context.temp_allocator)
 	s.ids  = collections.map_make(string, bool, 16, context.temp_allocator)
 	s.refs = collections.array_make(string, 0, context.temp_allocator)
@@ -742,7 +740,7 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 		strings.builder_write_byte(&extra, '"')
 	}
 	write_tree(&s, node, strings.to_string(&extra), !has_vb && css_w > 0 && css_h > 0, true)
-	if s.failed { return "", false }
+	if s.failed do return "", false
 
 	// elements referenced from outside the subtree (sprite sheets, shared gradients): copied, transitively
 	body := strings.to_string(&s.b)
@@ -758,17 +756,17 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 
 		for i := 0; i < s.refs.count; i += 1 {
 			id := s.refs.data[i]
-			if collections.map_has(&s.ids, id) { continue }
+			if collections.map_has(&s.ids, id) do continue
 			collections.map_set(&s.ids, id, true)
 			h := element_by_id(p, id)
-			if h == base.NIL_HANDLE { continue }
+			if h == base.NIL_HANDLE do continue
 			copied += 1
-			if copied > INLINE_SVG_MAX_COPIED_REFS { break }
+			if copied > INLINE_SVG_MAX_COPIED_REFS do break
 			s.b = strings.builder_make(0, context.temp_allocator)
 			write_tree(&s, h, "", false, false)
-			if s.failed { return "", false }
+			if s.failed do return "", false
 			strings.builder_write_string(&out, strings.to_string(&s.b))
-			if strings.builder_len(&out) > s.max_bytes { return "", false }
+			if strings.builder_len(&out) > s.max_bytes do return "", false
 		}
 
 		strings.builder_write_string(&out, "</defs></svg>")

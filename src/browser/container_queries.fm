@@ -6,7 +6,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Container queries close a loop between style and layout (style/container.odin): after a layout, the content boxes of
 // the query containers go back to the style engine; when one changed and some @container rule or cq unit depends on it,
@@ -20,16 +19,15 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 
 	for _ in 0..<e.settings.cq_max_rounds {
 		containers := style.engine_containers(e, st)
-		if len(containers) == 0 && e.container_sizes.count == 0 { break }
+		if len(containers) == 0 && e.container_sizes.count == 0 do break
 		sizes := collections.map_make(base.Handle, [2]f32, len(containers), context.temp_allocator)
 
 		for h in containers {
-			csz, ok := lay.content_size(&t.layout, h)
-			if !ok { continue }
+			csz := lay.content_size(&t.layout, h) or_continue
 			collections.set(&sizes, h, {csz.x / scale, csz.y / scale})
 		}
 
-		if !style.engine_set_container_sizes(e, sizes) { break }
+		if !style.engine_set_container_sizes(e, sizes) do break
 		st = page.styles(t.page, size.x / scale, size.y / scale, f64(scale))
 		if layout_stale(&t.layout, t.page.doc, st, size, scale, t.image_sizes, fonts_gen) {
 			if t.view == nil {

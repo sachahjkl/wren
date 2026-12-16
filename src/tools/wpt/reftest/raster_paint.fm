@@ -6,7 +6,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Boxes: backgrounds (colours, gradients, images), box shadows, borders of every style, outlines, replaced content. As
 // src/browser/render.odin and paint_backgrounds.odin draw them.
@@ -75,7 +74,7 @@ tile_position :: #force_inline proc(t: ^Tile, q: lay.Vec2) -> (u: lay.Vec2, ok: 
 			period  := t.size[axis] + t.spacing[axis]
 			u[axis] -= math.floor(u[axis] / period) * period
 		}
-		if u[axis] < 0 || u[axis] >= t.size[axis] { return u, false }
+		if u[axis] < 0 || u[axis] >= t.size[axis] do return u, false
 	}
 
 	return u, true
@@ -89,16 +88,16 @@ tile_size :: proc(sz: style.Bg_Size, w, h, scale: f32, natural: [2]f32, c: ^Cont
 	has_ratio := nw > 0 && nh > 0
 	switch sz.kind {
 	case .Auto:
-		if !has_ratio { return { w, h } }
+		if !has_ratio do return { w, h }
 		// CSS Images 3 §5.2 default sizing: an SVG with a ratio and no size is contained in the area, one with neither fills it
 		if c != nil && c.vector && c.ratio_only {
 			k := min(w / nw, h / nh)
 			return {nw * k, nh * k}
 		}
-		if c != nil && c.vector && !c.has_size[0] && !c.has_size[1] { return { w, h } }
+		if c != nil && c.vector && !c.has_size[0] && !c.has_size[1] do return { w, h }
 		return {nw, nh}
 	case .Cover, .Contain:
-		if !has_ratio { return { w, h } }
+		if !has_ratio do return { w, h }
 		k := sz.kind == .Contain ?min(w / nw, h / nh): max(w / nw, h / nh)
 		return {nw * k, nh * k}
 	case .Length:
@@ -116,12 +115,12 @@ tile_size :: proc(sz: style.Bg_Size, w, h, scale: f32, natural: [2]f32, c: ^Cont
 @(private = "file")
 layer_tile :: proc(layer: ^style.Bg_Layer, area: lay.Rect, scale: f32, natural: [2]f32, c: ^Content = nil) -> (t: Tile, ok: bool) {
 	aw, ah := area.max.x - area.min.x, area.max.y - area.min.y
-	if aw <= 0 || ah <= 0 { return }
+	if aw <= 0 || ah <= 0 do return
 	ts     := tile_size(layer.size, aw, ah, scale, natural, c)
 	rx, ry := layer.repeat[0], layer.repeat[1]
 	if rx == .Round && ts.x > 0 { ts.x = aw / max(math.round(aw / ts.x), 1) }
 	if ry == .Round && ts.y > 0 { ts.y = ah / max(math.round(ah / ts.y), 1) }
-	if ts.x < MIN_TILE_PX || ts.y < MIN_TILE_PX { return }
+	if ts.x < MIN_TILE_PX || ts.y < MIN_TILE_PX do return
 	ox := area.min.x + style.resolve(layer.position[0], (aw - ts.x) / scale) * scale
 	oy := area.min.y + style.resolve(layer.position[1], (ah - ts.y) / scale) * scale
 	if rx == .Space {
@@ -200,7 +199,7 @@ gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradie
 
 	for s, i in rs {
 		if s.hint {
-			if stops.count == 0 || i + 1 >= len(rs) { continue }
+			if stops.count == 0 || i + 1 >= len(rs) do continue
 			prev         := &stops.data[stops.count - 1]
 			a, b         := prev.pos * line, rs[i + 1].pos
 			span         := b - a
@@ -220,7 +219,7 @@ gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradie
 gradient_color :: proc(g: ^Gradient_Paint, u: lay.Vec2) -> Pixel {
 	HINT_MID :: HALF
 	TURN :: 2 * 3.14159265358979323846
-	if len(g.stops) == 0 { return {} }
+	if len(g.stops) == 0 do return {}
 	t: f32
 	switch g.kind {
 	case .Linear: t = linalg_dot(u - g.start, g.axis)
@@ -238,13 +237,13 @@ gradient_color :: proc(g: ^Gradient_Paint, u: lay.Vec2) -> Pixel {
 		span := last - first
 		t     = first + (t - first) - math.floor((t - first) / span) * span
 	}
-	if t <= first { return g.stops[0].color }
-	if t >= last { return g.stops[len(g.stops) - 1].color }
+	if t <= first do return g.stops[0].color
+	if t >= last do return g.stops[len(g.stops) - 1].color
 
 	for i in 0..<len(g.stops) - 1 {
 		a, b := &g.stops[i], &g.stops[i + 1]
-		if t > b.pos { continue }
-		if b.pos <= a.pos { return b.color }
+		if t > b.pos do continue
+		if b.pos <= a.pos do return b.color
 		k := (t - a.pos) / (b.pos - a.pos)
 		if a.has_hint {
 			// CSS Images 4 §3.5.3: the curve that passes through (hint, 1/2)
@@ -283,7 +282,7 @@ Box_Rects :: struct {
 // `widths` and `pad`: top, right, bottom, left.
 @(private = "file")
 box_rects :: proc(border: lay.Rect, radii: Radii, widths, pad: [4]f32) -> Box_Rects {
-	b        := Box_Rects {border = border, border_radii = radii}
+	b        := Box_Rects {.border, border_radii = radii}
 	b.padding = snap_rect(lay.Rect {border.min + {widths[LEFT], widths[TOP]}, border.max - {widths[RIGHT], widths[BOTTOM]}})
 	b.content = snap_rect(lay.Rect {border.min + {widths[LEFT] + pad[LEFT], widths[TOP] + pad[TOP]}, border.max - {widths[RIGHT] + pad[RIGHT], widths[BOTTOM] + pad[BOTTOM]}})
 	b.padding_radii = inner_radii(radii, widths)
@@ -304,20 +303,20 @@ area_of :: proc(b: ^Box_Rects, a: style.Box_Area) -> (lay.Rect, Radii) {
 // One image layer in its positioning area, cut to `clip`.
 @(private = "file")
 paint_image_layer :: proc(rc: ^Raster, layer: ^style.Bg_Layer, pos_area, clip: lay.Rect, radii: Radii) {
-	shape := Shape {rect = clip, radii = radii}
+	shape := Shape {rect = clip, .radii}
 	area  := pos_area
 	// background-attachment: fixed: positioned against the viewport (only without a transform: a transform makes it scroll)
 	if layer.attachment == .Fixed && rc.plain { area = lay.rect_shift(lay.Rect { {}, { f32(rc.w), f32(rc.h) } }, -rc.offs) }
 	#partial switch layer.image.kind {
 	case .Gradient:
 		g := layer.image.grad
-		if g == nil || len(g.stops) == 0 { return }
+		if g == nil || len(g.stops) == 0 do return
 		t, ok := layer_tile(layer, area, rc.l.scale, {})
-		if !ok { return }
+		if !ok do return
 		p := Paint {kind = .Gradient, tile = t, gradient = gradient_make(g, t.size, rc.l.scale)}
 		fill(rc, &shape, &p)
 	case .Url:
-		if rc.host == nil || rc.host.css_image == nil { return }
+		if rc.host == nil || rc.host.css_image == nil do return
 		c := rc.host.css_image(rc.host.user, layer.image.url, 0, 0)
 		switch c.kind {
 		case .Nothing:
@@ -327,10 +326,10 @@ paint_image_layer :: proc(rc: ^Raster, layer: ^style.Bg_Layer, pos_area, clip: l
 			fill(rc, &shape, &p)
 		case .Pixels:
 			t, ok := layer_tile(layer, area, rc.l.scale, c.natural, &c)
-			if !ok { return }
+			if !ok do return
 			c = rc.host.css_image(rc.host.user, layer.image.url, int(math.ceiling(t.size.x)), int(math.ceiling(t.size.y)))
 			if c.kind == .Pending { rc.pending += 1; return }
-			if c.kind != .Pixels || c.width <= 0 || c.height <= 0 { return }
+			if c.kind != .Pixels || c.width <= 0 || c.height <= 0 do return
 			p := Paint {kind = .Image, tile = t, content = &c}
 			fill(rc, &shape, &p)
 		}
@@ -343,7 +342,7 @@ paint_backgrounds :: proc(rc: ^Raster, cs: ^style.Computed, b: ^Box_Rects) {
 	layers := style.background_layers(cs)
 	if cs.background_color.a > 0 && len(layers) > 0 {
 		clip, radii := area_of(b, layers[len(layers) - 1].clip)
-		shape       := Shape {rect = clip, radii = radii}
+		shape       := Shape {rect = clip, .radii}
 		p := solid(cs.background_color)
 		fill(rc, &shape, &p)
 	}
@@ -360,18 +359,18 @@ paint_backgrounds :: proc(rc: ^Raster, cs: ^style.Computed, b: ^Box_Rects) {
 @(private = "file")
 canvas_source_box :: proc(l: ^lay.Layout) -> i32 {
 	paints :: proc(cs: ^style.Computed) -> bool {
-		if cs == nil { return false }
-		if cs.background_color.a > 0 { return true }
+		if cs == nil do return false
+		if cs.background_color.a > 0 do return true
 
-		for im in cs.background_images { if im.kind != .None { return true } }
+		for im in cs.background_images { if im.kind != .None do return true }
 
 		return false
 	}
 
 	for k in 0..<len(l.canvas_items) {
 		i := l.canvas_items[k]
-		if i < 0 || int(i) >= l.items.count { continue }
-		if paints(l.items.data[i].cs) { return l.items.data[i].box }
+		if i < 0 || int(i) >= l.items.count do continue
+		if paints(l.items.data[i].cs) do return l.items.data[i].box
 	}
 
 	return lay.NONE
@@ -382,16 +381,16 @@ canvas_source_box :: proc(l: ^lay.Layout) -> i32 {
 paint_canvas_images :: proc(rc: ^Raster) {
 	l   := rc.l
 	src := canvas_source_box(l)
-	if src == lay.NONE { return }
+	if src == lay.NONE do return
 	cs        := l.boxes.data[src].cs
 	has_image := false
 
 	for im in cs.background_images { if im.kind != .None { has_image = true; break } }
 
-	if !has_image { return }
+	if !has_image do return
 	ri := l.canvas_items[0]
 	if ri < 0 { ri = l.canvas_items[1] }
-	if ri < 0 || int(ri) >= l.items.count { return }
+	if ri < 0 || int(ri) >= l.items.count do return
 	root     := &l.items.data[ri]
 	rb       := &l.boxes.data[root.box]
 	boxes    := box_rects(snap_rect(root.rect), {}, {rb.border[TOP], rb.border[RIGHT], rb.border[BOTTOM], rb.border[LEFT]}, rb.padding)
@@ -447,9 +446,9 @@ shadow_coverage :: proc(s: ^Shadow_Paint, q: lay.Vec2) -> f32 {
 @(private = "file")
 spread_radii :: proc(r: Radii, spread: f32) -> Radii {
 	one :: proc(v, spread: f32) -> f32 {
-		if spread < 0 { return max(v + spread, 0) }
-		if v <= 0 { return 0 }
-		if v >= spread { return v + spread }
+		if spread < 0 do return max(v + spread, 0)
+		if v <= 0 do return 0
+		if v >= spread do return v + spread
 		k := v / spread - 1
 		return v + spread * (1 + k * k * k)
 	}
@@ -467,17 +466,17 @@ paint_box_shadows :: proc(rc: ^Raster, cs: ^style.Computed, b: ^Box_Rects, inset
 
 	for i := len(cs.box_shadow) - 1; i >= 0; i -= 1 {
 		s := cs.box_shadow[i]
-		if s.inset != inset || s.color.a <= 0 { continue }
+		if s.inset != inset || s.color.a <= 0 do continue
 		sigma  := s.blur * BLUR_RADIUS_SIGMAS * scale
 		spread := s.spread * scale
 		off    := lay.Vec2 {s.x, s.y} * scale
-		sh     := Shadow_Paint {sigma = sigma, color = premultiply(s.color), inset = inset}
+		sh     := Shadow_Paint {.sigma, color = premultiply(s.color), .inset}
 		shape: Shape
 		if !inset {
 			r     := lay.rect_shift(b.border, off)
 			r.min -= spread
 			r.max += spread
-			if lay.rect_empty(r) { continue }
+			if lay.rect_empty(r) do continue
 			sh.rect  = r
 			sh.radii = spread_radii(b.border_radii, spread)
 			reach   := sigma * SHADOW_REACH_SIGMAS
@@ -527,13 +526,13 @@ border_pixel :: proc(b: ^Border_Paint, q: lay.Vec2) -> Pixel {
 	best: f32 = max(f32)
 
 	for i in 0..<4 {
-		if b.widths[i] <= 0 { continue }
+		if b.widths[i] <= 0 do continue
 		v := d[i] / b.widths[i]
 		if v < best { best, side = v, i }
 	}
 
-	if side < 0 { return {} }
-	if side == TOP && b.has_gap && q.x >= b.gap[0] && q.x < b.gap[1] { return {} }
+	if side < 0 do return {}
+	if side == TOP && b.has_gap && q.x >= b.gap[0] && q.x < b.gap[1] do return {}
 	st := b.styles[side]
 	c  := b.colors[side]
 	// how far across the thickness, from the outer edge: 0..1
@@ -567,18 +566,18 @@ border_pixel :: proc(b: ^Border_Paint, q: lay.Vec2) -> Pixel {
 		gap    := dot ?bw: max(bw * DASH_GAP_WIDTHS, DASH_MIN_PX)
 		length := horizontal ?b.outer.max.x - b.outer.min.x: b.outer.max.y - b.outer.min.y - b.widths[TOP] - b.widths[BOTTOM]
 		along  := horizontal ?q.x - b.outer.min.x: q.y - b.outer.min.y - b.widths[TOP]
-		if length <= 0 || along < 0 || along >= length { return {} }
+		if length <= 0 || along < 0 || along >= length do return {}
 		n := max(int((length + gap) / (seg + gap)), 1)
 		// the gaps stretch so that the pattern ends on a dash
 		g      := n > 1 ? (length - f32(n) * seg) / f32(n - 1): 0
 		period := seg + g
 		k      := int(along / period)
 		into   := along - f32(k) * period
-		if into >= seg { return {} }
+		if into >= seg do return {}
 		if dot {
 			across := (f - HALF) * bw
 			mid    := into - seg * HALF
-			if mid * mid + across * across > bw * bw * HALF * HALF { return {} }
+			if mid * mid + across * across > bw * bw * HALF * HALF do return {}
 		}
 		return premultiply(c)
 	}
@@ -588,13 +587,13 @@ border_pixel :: proc(b: ^Border_Paint, q: lay.Vec2) -> Pixel {
 // Draws the border ring of `r`, snapped, as one paint: translucent sides are not drawn twice where they meet.
 @(private = "file")
 paint_borders :: proc(rc: ^Raster, r: lay.Rect, w: [4]f32, styles: [4]style.Border_Style, colors: [4]css_.Color, radii: Radii, has_gap: bool = false, gap: [2]f32 = [2]f32 {}) {
-	bp      := Border_Paint {outer = r, radii = radii, widths = w, styles = styles, colors = colors, has_gap = has_gap, gap = gap}
+	bp      := Border_Paint {outer = r, .radii, widths = w, .styles, .colors, .has_gap, .gap}
 	bp.inner = snap_rect(lay.Rect {r.min + {w[LEFT], w[TOP]}, r.max - {w[RIGHT], w[BOTTOM]}})
 	bp.inner.max   = {max(bp.inner.max.x, bp.inner.min.x), max(bp.inner.max.y, bp.inner.min.y)}
 	bp.inner_radii = inner_radii(radii, w)
 	r0        := radii
 	bp.rounded = !radii_zero(&r0)
-	shape     := Shape {rect = r, radii = radii, hole = bp.inner, hole_radii = bp.inner_radii, has_hole = !lay.rect_empty(bp.inner)}
+	shape     := Shape {rect = r, .radii, hole = bp.inner, hole_radii = bp.inner_radii, has_hole = !lay.rect_empty(bp.inner)}
 	p         := Paint {kind = .Border, border = &bp}
 	fill(rc, &shape, &p)
 }
@@ -609,7 +608,7 @@ styles_of :: proc(cs: ^style.Computed) -> (styles: [4]style.Border_Style, colors
 @(private)
 paint_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	l := rc.l
 	b := &l.boxes.data[it.box]
 	r := it.rect
@@ -622,7 +621,7 @@ paint_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	if len(cs.box_shadow) > 0 { paint_box_shadows(rc, cs, &boxes, false) }
 	if .No_Background not_in it.flags && it.box != canvas_source_box(l) { paint_backgrounds(rc, cs, &boxes) }
 	if len(cs.box_shadow) > 0 { paint_box_shadows(rc, cs, &boxes, true) }
-	if widths == {} { return }
+	if widths == {} do return
 	styles, colors := styles_of(cs)
 	paint_borders(rc, r, widths, styles, colors, radii, legend && widths[TOP] > 0, gap)
 }
@@ -631,7 +630,7 @@ paint_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 @(private)
 paint_inline_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	l     := rc.l
 	b     := &l.boxes.data[it.box]
 	r     := snap_rect(it.rect)
@@ -654,7 +653,7 @@ paint_inline_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	if len(cs.box_shadow) > 0 { paint_box_shadows(rc, cs, &boxes, false) }
 	paint_backgrounds(rc, cs, &boxes)
 	if len(cs.box_shadow) > 0 { paint_box_shadows(rc, cs, &boxes, true) }
-	if widths == {} { return }
+	if widths == {} do return
 	styles, colors := styles_of(cs)
 	paint_borders(rc, r, widths, styles, colors, radii)
 }
@@ -664,15 +663,15 @@ paint_inline_box :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 paint_outline :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	OUTLINE_WIDTH_EPSILON :: 0.001
 	cs := it.cs
-	if cs == nil || cs.outline_width <= 0 { return }
+	if cs == nil || cs.outline_width <= 0 do return
 	st := cs.outline_style
-	if st == .None || st == .Hidden { return }
+	if st == .None || st == .Hidden do return
 	scale := rc.l.scale
 	w     := max(1, math.floor(cs.outline_width * scale + OUTLINE_WIDTH_EPSILON))
 	r     := snap_rect(it.rect)
 	grow  := cs.outline_offset * scale + w
 	o     := snap_rect(lay.Rect {r.min - grow, r.max + grow})
-	if lay.rect_empty(o) { return }
+	if lay.rect_empty(o) do return
 	radii := box_radii(cs, r.max.x - r.min.x, r.max.y - r.min.y, scale)
 	if !radii_zero(&radii) {
 		for &c in radii { if c.x > 0 && c.y > 0 { c += grow } }
@@ -688,7 +687,7 @@ paint_outline :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 fit_rect :: proc(content: lay.Rect, natural: [2]f32, cs: ^style.Computed, scale: f32) -> lay.Rect {
 	cw, ch := content.max.x - content.min.x, content.max.y - content.min.y
 	nw, nh := natural[0] * scale, natural[1] * scale
-	if nw <= 0 || nh <= 0 || cs == nil { return content }
+	if nw <= 0 || nh <= 0 || cs == nil do return content
 	w, h := cw, ch
 	switch cs.object_fit {
 	case .Fill:
@@ -707,10 +706,10 @@ fit_rect :: proc(content: lay.Rect, natural: [2]f32, cs: ^style.Computed, scale:
 
 @(private)
 paint_content :: proc(rc: ^Raster, it: ^lay.Display_Item) {
-	if rc.host == nil || rc.host.replaced == nil { return }
+	if rc.host == nil || rc.host.replaced == nil do return
 	l       := rc.l
 	content := snap_rect(it.rect)
-	if lay.rect_empty(content) { return }
+	if lay.rect_empty(content) do return
 	w, h := int(content.max.x - content.min.x), int(content.max.y - content.min.y)
 	c    := rc.host.replaced(rc.host.user, l, it, w, h)
 	// border-radius rounds the picture with the content box
@@ -724,7 +723,7 @@ paint_content :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 			radii   = inner_radii(o, {content.min.y - border.min.y, border.max.x - content.max.x, border.max.y - content.max.y, content.min.x - border.min.x})
 		}
 	}
-	shape := Shape {rect = content, radii = radii}
+	shape := Shape {rect = content, .radii}
 	switch c.kind {
 	case .Nothing:
 	case .Pending: rc.pending += 1
@@ -732,9 +731,9 @@ paint_content :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 		p := solid(stand_in_color(c.key))
 		fill(rc, &shape, &p)
 	case .Pixels:
-		if c.width <= 0 || c.height <= 0 { return }
+		if c.width <= 0 || c.height <= 0 do return
 		dst := snap_rect(fit_rect(content, c.natural, it.cs, l.scale))
-		if lay.rect_empty(dst) { return }
+		if lay.rect_empty(dst) do return
 		p := Paint {kind = .Image, tile = Tile {origin = dst.min, size = dst.max - dst.min}, content = &c}
 		fill(rc, &shape, &p)
 	}
@@ -744,7 +743,7 @@ paint_content :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 @(private)
 paint_column_rule :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	cs := it.cs
-	if cs == nil { return }
+	if cs == nil do return
 	st, c := cs.column_rule_style, cs.column_rule_color
 	r     := snap_rect(it.rect)
 	w: [4]f32

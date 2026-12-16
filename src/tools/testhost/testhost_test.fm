@@ -4,7 +4,6 @@
 #import "std:testing"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 @(private = "file") DECLARED_TESTS :: 3
@@ -12,7 +11,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 has :: proc(problems: collections.Array(string), what: string) -> bool {
-	for p in collections.to_slice(&problems) { if strings.contains(p, what) { return true } }
+	for p in collections.to_slice(&problems) { if strings.contains(p, what) do return true }
 
 	return false
 }
@@ -66,7 +65,7 @@ a_skip_holds_only_when_the_machine_says_so :: proc(t: ^testing.T) {
 	problems, skips = judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Present, "there is one" })
 	testing.expect(t, has(problems, "there is one"))
 	testing.expect_value(t, skips.count, 0)
-	problems, skips = judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Unknown, "it timed out" })
+	problems, _ = judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Unknown, "it timed out" })
 	testing.expect(t, has(problems, "it timed out"))
 	problems, skips = judge(&s, tests = DECLARED_TESTS)
 	testing.expect_value(t, problems.count, 1)

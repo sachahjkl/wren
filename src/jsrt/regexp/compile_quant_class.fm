@@ -65,7 +65,7 @@ compile_star :: proc(c: ^Compiler, body: ^Node, greedy: bool) {
 // group undefined.
 @(private)
 compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bool) {
-	if count <= 0 { return }
+	if count <= 0 do return
 	ends := collections.array_make(int, 0, c.allocator)
 	defer collections.destroy(&ends)
 
@@ -112,7 +112,7 @@ compile_class :: proc(c: ^Compiler, spec: ^Class_Spec) {
 @(private)
 build_class_range :: proc(c: ^Compiler, spec: ^Class_Spec, cr: ^uni.Char_Range, negated: bool) {
 	add_items_to_range(c, collections.to_slice(&spec.items), cr)
-	if c.err != "" { return }
+	if c.err != "" do return
 	uni.cr_normalize(cr)
 
 	// v-flag nested classes join the union; then the set operation with each right-hand operand, left to right.
@@ -126,13 +126,13 @@ build_class_range :: proc(c: ^Compiler, spec: ^Class_Spec, cr: ^uni.Char_Range, 
 
 	for sub in collections.to_slice(&spec.nested) {
 		operand(c, cr, sub, .Union)
-		if c.err != "" { return }
+		if c.err != "" do return
 	}
 
 	if spec.op != .None {
 		for sub in collections.to_slice(&spec.operands) {
 			operand(c, cr, sub, spec.op == .Intersection ? .Inter: .Sub)
-			if c.err != "" { return }
+			if c.err != "" do return
 		}
 	}
 

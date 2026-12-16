@@ -12,7 +12,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 Autofill_Role :: enum u8 {
 	None,
@@ -113,12 +112,12 @@ autofill_role :: proc(f: ^Forms, h: base.Handle) -> Autofill_Role {
 
 		for word in strings.fields_iterator(&rest) {
 			if r := autofill_token_role(base.ascii_lower(word, context.temp_allocator)); r != .None {
-				if t == .Password && r != .Card_Code { return .None }
+				if t == .Password && r != .Card_Code do return .None
 				return r
 			}
 		}
 
-		if autocomplete_tokens(f, h) != {} { return .None } // (a login's field)
+		if autocomplete_tokens(f, h) != {} do return .None // (a login's field)
 	}
 	compact := strings.builder_make(0, context.temp_allocator)
 
@@ -139,7 +138,7 @@ autofill_role :: proc(f: ^Forms, h: base.Handle) -> Autofill_Role {
 
 	for hint in NAME_HINTS {
 		if strings.contains(words, hint.word) {
-			if t == .Password && hint.role != .Card_Code { return .None }
+			if t == .Password && hint.role != .Card_Code do return .None
 			return hint.role
 		}
 	}
@@ -162,7 +161,7 @@ Autofill_Field :: struct {
 // anchor's (a card, an identity), in document order. Only fields a fill may write (enabled, editable, `visible`).
 autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawptr, h: base.Handle) -> bool = nil, user: rawptr = nil) -> []Autofill_Field {
 	want := autofill_kind(autofill_role(f, anchor))
-	if want == .None { return nil }
+	if want == .None do return nil
 	owner := form_owner(f, anchor)
 	all   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
@@ -171,7 +170,7 @@ autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawp
 	for h in collections.to_slice(&all) {
 		r := autofill_role(f, h)
 		if r == .None || autofill_kind(r) != want || form_owner(f, h) != owner { continue }
-		if !is_mutable(f, h) || (visible != nil && !visible(user, h)) { continue }
+		if !is_mutable(f, h) || (visible != nil && !visible(user, h)) do continue
 		collections.append(&out, Autofill_Field {h, r})
 	}
 
@@ -224,15 +223,15 @@ expiry_text :: proc(f: ^Forms, h: base.Handle, month, year: string, allocator: A
 // Writes `value` into a card or address field as a user edit: a text field as fill_field does; a select gets the option
 // whose value or text is `value` (case does not matter; "07" and "7" are one number). False when nothing matched.
 autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
-	if value == "" { return false }
-	if kind(f, h) != .Select { return fill_field(f, h, value) }
-	if !is_mutable(f, h) { return false }
+	if value == "" do return false
+	if kind(f, h) != .Select do return fill_field(f, h, value)
+	if !is_mutable(f, h) do return false
 	want := strings.trim_space(value)
 	n_want, want_number := strconv.parse_int(want, 10)
 	found := -1
 
 	for o, i in select_options_synced(f, h) {
-		if is_disabled(f, o) { continue }
+		if is_disabled(f, o) do continue
 		ov := strings.trim_space(option_value(f, o))
 		ot := strings.trim_space(option_text(f, o))
 		if base.ascii_equal_fold(ov, want) || base.ascii_equal_fold(ot, want) { found = i; break }
@@ -241,12 +240,12 @@ autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
 		}
 	}
 
-	if found < 0 { return false }
+	if found < 0 do return false
 	set_selected_index(f, h, found)
 	f.vault_filled = true
 	if c := control_peek(f, h); c != nil { c.vault_filled = true }
 	fire(f, h, "input", bubbles = true)
-	if element(f, h) == nil { return true } // (a listener removed it)
+	if element(f, h) == nil do return true // (a listener removed it)
 	fire(f, h, "change", bubbles = true)
 	return true
 }
@@ -257,8 +256,8 @@ one_time_code_field :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handl
 	walk_elements(f, f.doc.root, &all)
 
 	for h in collections.to_slice(&all) {
-		if kind(f, h) != .Input || !is_text_field(f, h) || !is_mutable(f, h) { continue }
-		if is_one_time_code(f, h) && (visible == nil || visible(user, h)) { return h }
+		if kind(f, h) != .Input || !is_text_field(f, h) || !is_mutable(f, h) do continue
+		if is_one_time_code(f, h) && (visible == nil || visible(user, h)) do return h
 	}
 
 	return base.NIL_HANDLE
@@ -276,10 +275,10 @@ sent_login :: proc(f: ^Forms, form: base.Handle) -> (username, password: string,
 		if new_password == base.NIL_HANDLE && .New_Password in autocomplete_tokens(f, h) && value(f, h) != "" { new_password = h }
 	}
 
-	if anchor == base.NIL_HANDLE { return "", "", false }
+	if anchor == base.NIL_HANDLE do return "", "", false
 	lf := login_fields(f, anchor)
 	pw := new_password != base.NIL_HANDLE ?new_password: lf.password
-	if pw == base.NIL_HANDLE || value(f, pw) == "" { return "", "", false }
+	if pw == base.NIL_HANDLE || value(f, pw) == "" do return "", "", false
 	if lf.username != base.NIL_HANDLE { username = value(f, lf.username) }
 	return username, value(f, pw), true
 }
@@ -302,9 +301,9 @@ typed_within :: proc(f: ^Forms, node: base.Handle) -> bool {
 	if f.typed_password == base.NIL_HANDLE || node == base.NIL_HANDLE { return false }
 
 	for cur := f.typed_password; cur != base.NIL_HANDLE; {
-		if cur == node { return true }
+		if cur == node do return true
 		n := dom.get(f.doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		cur = n.parent
 	}
 
@@ -319,11 +318,11 @@ typed_within :: proc(f: ^Forms, node: base.Handle) -> bool {
 unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 	h := f.typed_password
 	f.typed_password = base.NIL_HANDLE
-	if h == base.NIL_HANDLE { return }
+	if h == base.NIL_HANDLE do return
 	c := control_peek(f, h)
 	if c == nil || !c.user_edited || kind(f, h) != .Input || input_type(f, h) != .Password || is_one_time_code(f, h) { return }
 	password = value(f, h)
-	if password == "" { return "", "", false }
+	if password == "" do return "", "", false
 	owner := form_owner(f, h)
 	all   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, tree_root(f, h), &all)
@@ -367,7 +366,7 @@ new_password_fields :: proc(f: ^Forms, anchor: base.Handle) -> []base.Handle {
 // (a sign-up's confirmation) and it is not the current one.
 is_new_password :: proc(f: ^Forms, h: base.Handle) -> bool {
 	tokens := autocomplete_tokens(f, h)
-	if .New_Password in tokens { return true }
-	if .Current_Password in tokens { return false }
+	if .New_Password in tokens do return true
+	if .Current_Password in tokens do return false
 	return len(new_password_fields(f, h)) >= 2
 }

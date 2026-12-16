@@ -20,7 +20,6 @@
 
 fmt :: #import "std:format"
 mem :: #import "std:memory"
-#import "std:slice"
 #import "std:os"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -54,10 +53,10 @@ first_message_ms: f64 = -1
 quiet: bool
 started: time.Monotonic_Instant
 
-on_console :: proc(d: ^headless.Doc, level: page.Log_Level, text: string) {
+on_console :: proc(_: ^headless.Doc, level: page.Log_Level, text: string) {
 	if first_message_ms < 0 { first_message_ms = time.duration_milliseconds(time.monotonic_since(started)) }
 	if until_text != "" && strings.has_prefix(text, until_text) { seen_until = true }
-	if quiet { return }
+	if quiet do return
 	switch level {
 	case .Log: _ = os.write_standard_output(fmt.to_string("{}\n", text))
 	case .Warn: _ = os.write_standard_output(fmt.to_string("warn: {}\n", text))
@@ -66,7 +65,7 @@ on_console :: proc(d: ^headless.Doc, level: page.Log_Level, text: string) {
 }
 
 done :: proc(d: ^headless.Doc) -> bool {
-	if d.failed != "" { return true }
+	if d.failed != "" do return true
 	return until_text != "" ?seen_until: false
 }
 
@@ -240,6 +239,12 @@ main :: proc() {
 	headless.close(d)
 	headless.destroy(&env)
 	js.cache_stop()
+	if allocs {
+		cleanup_context := context
+		cleanup_context.allocator = tracker.backing_allocator
+		context = cleanup_context
+		_odin2fm_tracking_allocator_destroy(&tracker)
+	}
 	os.exit(status)
 }
 
@@ -285,13 +290,14 @@ _odin2fm_tracking_allocator_proc :: proc(
 	alignment: int,
 	old_memory: rawptr,
 	old_size: int,
+	location: Source_Place,
 ) -> (data: []u8, err: mem.Allocator_Error) {
 	t := (^_Odin2fm_Tracking_Allocator)(allocator_data)
 	if t == nil || t.backing_allocator.procedure == nil do return nil, .Invalid_Argument
 	cb := transmute(mem.Allocator_Proc) t.backing_allocator.procedure
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, location)
 		if err == .None && raw_data(data) != nil {
 			t.total_allocation_count += 1
 			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
@@ -305,10 +311,10 @@ _odin2fm_tracking_allocator_proc :: proc(
 				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
-		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, location)
 	case .Free_All:
 		if t.clear_on_free_all { collections.clear(&t.allocation_map) }
-		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, location)
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory != nil {
 			if _, found := collections.get(&t.allocation_map, old_memory); found {
@@ -317,13 +323,13 @@ _odin2fm_tracking_allocator_proc :: proc(
 				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
-		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, location)
 		if err == .None && raw_data(data) != nil {
 			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
 		}
 		return data, err
 	case .Query_Features, .Query_Info:
-		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, location)
 	}
 	return nil, .Mode_Not_Implemented
 }

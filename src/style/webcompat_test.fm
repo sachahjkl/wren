@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 open_doc :: proc(src: string, set: ^Settings = nil) -> ^Fixture {
-	d := fixture_load(src, {set = set})
+	d := fixture_load(src, {.set})
 	d.eng.restyle_needed = false // (the page clears it after its full pass)
 	return d
 }

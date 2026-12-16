@@ -23,7 +23,6 @@ time :: #import "std:temporal"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 Video_Key :: struct {
@@ -136,9 +135,9 @@ picture_of :: proc(f: ^media.Video_Frame) -> render.Video_Picture {
 // The texture holding the picture a <video> shows now (converted from its decoder's surface if a new one came), for a canvas
 // that draws it: no copy through the CPU.
 video_texture_for_canvas :: proc(app: ^App, p: ^page.Page, node: base.Handle) -> (tex: render.Texture, size: [2]int, ok: bool) {
-	if app == nil || p == nil { return }
+	if app == nil || p == nil do return
 	t, _, vok := video_current(app, p, node)
-	if !vok || t == nil || t.frames == 0 { return }
+	if !vok || t == nil || t.frames == 0 do return
 	return t.tex, t.size, true
 }
 
@@ -147,7 +146,7 @@ video_texture_for_canvas :: proc(app: ^App, p: ^page.Page, node: base.Handle) ->
 @(private = "file")
 video_current :: proc(app: ^App, p: ^page.Page, node: base.Handle) -> (t: ^Video_Target, view: page.Media_View, ok: bool) {
 	view, ok = page.media_view(p, node, true, screen_ahead_ns())
-	if !ok { return }
+	if !ok do return
 	if view.next_due_ns >= 0 { app.vshell.next_ns = app.vshell.next_ns < 0 ?view.next_due_ns: min(app.vshell.next_ns, view.next_due_ns) }
 	t = video_update_target(app, Video_Key {page.page_id(p), node}, &view)
 	if t != nil { t.epoch = app.vshell.epoch }
@@ -202,9 +201,9 @@ screen_ahead_ns :: proc() -> i64 {
 // Paints the <video> element `node` into `content`. Always true: the video owns its box.
 video_paint_content :: proc(dc: ^draw.Context, p: ^page.Page, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, scale: f32) -> bool {
 	app := the_app
-	if app == nil { return true }
+	if app == nil do return true
 	t, view, ok := video_current(app, p, node)
-	if !ok { return true }
+	if !ok do return true
 	// (no fill behind the picture: the bands object-fit leaves show the element's background, transparent unless the
 	// page sets one, as in other browsers)
 	if t != nil && t.frames > 0 {
@@ -233,11 +232,11 @@ video_paint_content :: proc(dc: ^draw.Context, p: ^page.Page, node: base.Handle,
 @(private = "file")
 video_paint_subtitles :: proc(dc: ^draw.Context, app: ^App, p: ^page.Page, node: base.Handle, content: draw.Rect, scale: f32) {
 	lines := page.media_subtitle_lines(p, node)
-	if len(lines) == 0 { return }
+	if len(lines) == 0 do return
 	f  := app.ui_font
 	cw := content.max.x - content.min.x
 	ch := content.max.y - content.min.y
-	if cw <= 0 || ch <= 0 { return }
+	if cw <= 0 || ch <= 0 do return
 	// a cue is sized to the box: ~5% of the height, clamped so a tiny inline video stays legible and a huge one is not shouted at
 	size   := math.round(clamp(ch * 0.055, 13 * scale, 44 * scale))
 	m      := font.metrics(&app.fonts, f, size)

@@ -5,7 +5,6 @@ tkbase :: #import "trame:base"
 #import "std:strings"
 win :: #import "std:sys/windows"
 #import "std:collections"
-#import "std:os"
 
 // Positional file access for the journals and checkpoints (Windows): a handle stays open for the life of an origin in
 // memory and is read and written at explicit offsets (OVERLAPPED offsets on a synchronous handle), so a read of one value
@@ -26,7 +25,7 @@ file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool
 	share: win.DWORD = win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE
 	disp: win.DWORD  = win.OPEN_ALWAYS if create else win.OPEN_EXISTING
 	h := win.CreateFileW(wide(path), access, share, nil, disp, win.FILE_ATTRIBUTE_NORMAL, nil)
-	if h == win.INVALID_HANDLE_VALUE { return {}, false }
+	if h == win.INVALID_HANDLE_VALUE do return {}, false
 	return File {h}, true
 }
 
@@ -37,7 +36,7 @@ file_close :: proc(f: ^File) {
 
 file_size :: proc(f: File) -> (n: i64, ok: bool) {
 	size: win.LARGE_INTEGER
-	if !win.GetFileSizeEx(f.h, &size) { return 0, false }
+	if !win.GetFileSizeEx(f.h, &size) do return 0, false
 	return i64(size), true
 }
 
@@ -102,7 +101,7 @@ dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
 	out := collections.array_make(string, 0, context.temp_allocator)
 	fd: win.WIN32_FIND_DATAW
 	h := win.FindFirstFileW(wide((strings.concatenate([]string {dir, "\\*"}, context.temp_allocator) or_else "")), &fd)
-	if h == win.INVALID_HANDLE_VALUE { return collections.to_slice(&out) }
+	if h == win.INVALID_HANDLE_VALUE do return collections.to_slice(&out)
 	defer win.FindClose(h)
 
 	for {
@@ -115,7 +114,7 @@ dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
 				collections.append(&out, name)
 			}
 		}
-		if !win.FindNextFileW(h, &fd) { break }
+		if !win.FindNextFileW(h, &fd) do break
 	}
 
 	return collections.to_slice(&out)

@@ -11,9 +11,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") SW_SIZE :: [2]int {1000, 700}
+@(private = "file") SW_SIZE :: [1000, 700]
 @(private = "file") SITE_PAGE :: "/site/sw/index.html"
 @(private = "file") FOREIGN_ORIGIN :: "http://localhost:{}"
 @(private = "file") OPAQUE_SCRIPT :: "{}/jsload/gen?code=window.opaqueRan%3D(window.opaqueRan%7C%7C0)%2B1"

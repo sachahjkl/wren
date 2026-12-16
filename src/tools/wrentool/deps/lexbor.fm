@@ -46,21 +46,21 @@ lexbor_patched :: proc(source: string) -> string {
 	text: string
 
 	for p in LEXBOR_PATCHES {
-		if !strings.has_suffix(source, p.file) { continue }
+		if !strings.has_suffix(source, p.file) do continue
 		if text == "" {
 			data, err := os.read_entire_file(source, context.temp_allocator)
-			if err != .None { return "" }
+			if err != .None do return ""
 			text, _ = strings.replace_all(string(data), "\r\n", "\n", context.temp_allocator)
 		}
-		if strings.count(text, p.old) != 1 { return "" }
+		if strings.count(text, p.old) != 1 do return ""
 		text, _ = strings.replace(text, p.old, p.new, 1, context.temp_allocator)
 	}
 
-	if text == "" { return source }
+	if text == "" do return source
 	at  := strings.index_string(source, LEXBOR_SOURCE) // (the sources' paths may be absolute)
 	out := fmt.temp("{}/patched/{}", LEXBOR_OUT, source[at + len(LEXBOR_SOURCE) + 1:])
 	_    = os.make_directory_all(filepath.parent(out))
-	if os.write_entire_file(out, transmute([]u8) text) != .None { return "" }
+	if os.write_entire_file(out, transmute([]u8) text) != .None do return ""
 	return out
 }
 
@@ -88,7 +88,7 @@ lexbor_renames :: proc(source: string) -> []string {
 }
 
 // Lexbor modules Wren never uses (Wren has its own CSS parser, selector matcher and style engine).
-LEXBOR_SKIP_MODULES :: [5]string {"/lexbor/css/", "/lexbor/selectors/", "/lexbor/style/", "/lexbor/engine/", "/lexbor/utils/"}
+LEXBOR_SKIP_MODULES :: ["/lexbor/css/", "/lexbor/selectors/", "/lexbor/style/", "/lexbor/engine/", "/lexbor/utils/"]
 
 // The C sources under `dir`, those of the other system's port and unused Lexbor modules left out.
 @(private)
@@ -130,7 +130,7 @@ build_lexbor :: proc(o: Options) -> bool {
 	objects := fmt.temp("{}/obj", LEXBOR_OUT)
 	_        = os.remove_all(objects)
 	_        = os.make_directory_all(objects)
-	if !lexbor_compile(o, objects) { return false }
+	if !lexbor_compile(o, objects) do return false
 	if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
 	tooling.say(o.log, fmt.temp("built {}\n", LEXBOR_LIB))
 	return true
@@ -176,7 +176,7 @@ build_lexbor :: proc(o: Options) -> bool {
 
 			collections.append(&cmd, fmt.temp("/Fo{}/", dir))
 			collections.append_slice(&cmd, collections.to_slice(&list))
-			if tooling.run({ command = collections.to_slice(&cmd), env = env, log = log }) != 0 { return fail(o, fmt.temp("the compile failed: read {}", log)) }
+			if tooling.run({ command = collections.to_slice(&cmd), .env, .log }) != 0 { return fail(o, fmt.temp("the compile failed: read {}", log)) }
 		}
 
 		all := collections.array_make(string, 0, context.temp_allocator)
@@ -184,7 +184,7 @@ build_lexbor :: proc(o: Options) -> bool {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
 		collections.append_slice(&cmd, []string {msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", LEXBOR_LIB)})
 		collections.append_slice(&cmd, collections.to_slice(&all))
-		if tooling.run({ command = collections.to_slice(&cmd), env = env, log = log }) != 0 { return fail(o, fmt.temp("lib failed: read {}", log)) }
+		if tooling.run({ command = collections.to_slice(&cmd), .env, .log }) != 0 { return fail(o, fmt.temp("lib failed: read {}", log)) }
 		return true
 	}
 
@@ -231,7 +231,7 @@ build_lexbor :: proc(o: Options) -> bool {
 		}
 
 		good = join(&running) && good
-		if !good { return fail(o, "the compile failed") }
+		if !good do return fail(o, "the compile failed")
 		_    = os.remove(LEXBOR_LIB)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
 		collections.append_slice(&cmd, []string {"ar", "rcs", LEXBOR_LIB})

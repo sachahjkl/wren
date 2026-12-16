@@ -1,7 +1,5 @@
 #module style
 
-#import "base:runtime"
-#import "std:reflect"
 #import "std:strings"
 #import "std:sync"
 #import "wb:css"
@@ -65,7 +63,7 @@ tables_build :: proc() {
 	}
 
 	for s in Short {
-		if s == .None { continue }
+		if s == .None do continue
 		collections.map_set(&short_by_name, dashed((proc "contextless" (_v: Short) -> string { #partial switch _v { case .None: return "None"; case .Margin: return "Margin"; case .Padding: return "Padding"; case .Border: return "Border"; case .Border_Width: return "Border_Width"; case .Border_Style: return "Border_Style"; case .Border_Color: return "Border_Color"; case .Border_Top: return "Border_Top"; case .Border_Right: return "Border_Right"; case .Border_Bottom: return "Border_Bottom"; case .Border_Left: return "Border_Left"; case .Border_Radius: return "Border_Radius"; case .Background: return "Background"; case .Font: return "Font"; case .Flex: return "Flex"; case .Flex_Flow: return "Flex_Flow"; case .Gap: return "Gap"; case .Overflow: return "Overflow"; case .Inset: return "Inset"; case .List_Style: return "List_Style"; case .Text_Decoration: return "Text_Decoration"; case .Text_Emphasis: return "Text_Emphasis"; case .Text_Stroke: return "Text_Stroke"; case .Outline: return "Outline"; case .Place_Content: return "Place_Content"; case .Place_Items: return "Place_Items"; case .Place_Self: return "Place_Self"; case .Margin_Block: return "Margin_Block"; case .Margin_Inline: return "Margin_Inline"; case .Padding_Block: return "Padding_Block"; case .Padding_Inline: return "Padding_Inline"; case .Inset_Block: return "Inset_Block"; case .Inset_Inline: return "Inset_Inline"; case .White_Space: return "White_Space"; case .Text_Wrap: return "Text_Wrap"; case .Font_Variant: return "Font_Variant"; case .Transition: return "Transition"; case .Animation: return "Animation"; case .Overscroll_Behavior: return "Overscroll_Behavior"; case .Columns: return "Columns"; case .Column_Rule: return "Column_Rule"; case .Grid_Template: return "Grid_Template"; case .Grid: return "Grid"; case .Grid_Row: return "Grid_Row"; case .Grid_Column: return "Grid_Column"; case .Grid_Area: return "Grid_Area"; case .Container: return "Container"; case .Border_Block: return "Border_Block"; case .Border_Inline: return "Border_Inline"; case .Border_Block_Width: return "Border_Block_Width"; case .Border_Block_Style: return "Border_Block_Style"; case .Border_Block_Color: return "Border_Block_Color"; case .Border_Inline_Width: return "Border_Inline_Width"; case .Border_Inline_Style: return "Border_Inline_Style"; case .Border_Inline_Color: return "Border_Inline_Color"; case .Mask: return "Mask"; case .Position_Try: return "Position_Try"; case .Animation_Range: return "Animation_Range"; case .Scroll_Timeline: return "Scroll_Timeline"; case .View_Timeline: return "View_Timeline"; }; return "" })(s)), s)
 	}
 
@@ -314,8 +312,8 @@ join_items :: proc(items: []css.Value, a: Allocator) -> []css.Value {
 @(private)
 box4 :: proc(items: []css.Value, a: Allocator) -> (out: [4][]css.Value, ok: bool) {
 	n := len(items)
-	if n < 1 || n > 4 { return {}, false }
-	sl := (memory.make_slice(css.Value, int(n), a) or_else nil)
+	if n < 1 || n > 4 do return {}, false
+	sl := (memory.make_slice(css.Value, n, a) or_else nil)
 	copy(sl, items)
 	t       := sl[0:1]
 	r, b, l := t, t, t
@@ -341,8 +339,8 @@ is_width_item :: proc(v: css.Value) -> bool {
 
 @(private)
 is_line_style_item :: proc(v: css.Value) -> bool {
-	if v.kind != .Token || v.tok.kind != .Ident { return false }
-	one   := [1]css.Value {v}
+	if v.kind != .Token || v.tok.kind != .Ident do return false
+	one   := [v]
 	_, ok := parse_enum(one[:], Border_Style)
 	return ok || base.ascii_equal_fold(v.tok.text, "auto")
 }
@@ -353,13 +351,13 @@ line_parts :: proc(items: []css.Value) -> (w, st, col: []css.Value, ok: bool) {
 	for it, i in items {
 		switch {
 		case is_width_item(it):
-			if w != nil { return }
+			if w != nil do return
 			w = items[i:i + 1]
 		case is_line_style_item(it):
-			if st != nil { return }
+			if st != nil do return
 			st = items[i:i + 1]
 		case:
-			if col != nil { return }
+			if col != nil do return
 			col = items[i:i + 1]
 		}
 	}
@@ -383,7 +381,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 	case .None: return nil, false
 	case .Margin, .Padding, .Border_Width, .Border_Style, .Border_Color, .Inset:
 		b, good := box4(items, a)
-		if !good { return nil, false }
+		if !good do return nil, false
 		props := short_longhands(s)
 
 		for p, i in props { emit(&res, p, b[i]) }
@@ -395,11 +393,11 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 
 		hs       := slash >= 0 ?items[:slash]: items
 		hb, good := box4(hs, a)
-		if !good { return nil, false }
+		if !good do return nil, false
 		vb := hb
 		if slash >= 0 {
 			vb, good = box4(items[slash + 1:], a)
-			if !good { return nil, false }
+			if !good do return nil, false
 		}
 
 		for p, i in short_longhands(.Border_Radius) {
@@ -411,9 +409,9 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		}
 
 	case .Border, .Border_Top, .Border_Right, .Border_Bottom, .Border_Left:
-		if len(items) == 0 { return nil, false }
+		if len(items) == 0 do return nil, false
 		w, st, col, good := line_parts(items)
-		if !good { return nil, false }
+		if !good do return nil, false
 		if s == .Border {
 			ws, ss, cs := [4]Prop {.Border_Top_Width, .Border_Right_Width, .Border_Bottom_Width, .Border_Left_Width}, [4]Prop {.Border_Top_Style, .Border_Right_Style, .Border_Bottom_Style, .Border_Left_Style}, [4]Prop {.Border_Top_Color, .Border_Right_Color, .Border_Bottom_Color, .Border_Left_Color}
 
@@ -426,13 +424,13 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		}
 
 	case .Outline:
-		if len(items) == 0 { return nil, false }
+		if len(items) == 0 do return nil, false
 		w, st, col, good := line_parts(items)
-		if !good { return nil, false }
+		if !good do return nil, false
 		emit(&res, .Outline_Width, or_initial(w)); emit(&res, .Outline_Style, or_initial(st)); emit(&res, .Outline_Color, or_initial(col))
 
 	case .Margin_Block, .Margin_Inline, .Padding_Block, .Padding_Inline, .Inset_Block, .Inset_Inline:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		props: [2]Prop
 		#partial switch s {
 		case .Margin_Block: props = {.Margin_Top, .Margin_Bottom}
@@ -445,20 +443,20 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		emit(&res, props[0], items[0:1]); emit(&res, props[1], items[len(items) - 1:])
 
 	case .Gap:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		emit(&res, .Row_Gap, items[0:1])
 		emit(&res, .Column_Gap, items[len(items) - 1:])
 
 	case .Border_Block_Width, .Border_Block_Style, .Border_Block_Color, .Border_Inline_Width, .Border_Inline_Style, .Border_Inline_Color:
 		// start and end (horizontal writing, left to right: block = top / bottom, inline = left / right)
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		props := short_longhands(s)
 		emit(&res, props[0], items[0:1]); emit(&res, props[1], items[len(items) - 1:])
 
 	case .Border_Block, .Border_Inline:
-		if len(items) == 0 { return nil, false }
+		if len(items) == 0 do return nil, false
 		w, st, col, good := line_parts(items)
-		if !good { return nil, false }
+		if !good do return nil, false
 		props := short_longhands(s)
 		emit(&res, props[0], or_initial(w)); emit(&res, props[1], or_initial(w))
 		emit(&res, props[2], or_initial(st)); emit(&res, props[3], or_initial(st))
@@ -471,39 +469,39 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		for it, i in items { if is_delim(it, "/") { slash = i; break } }
 
 		names := slash >= 0 ?items[:slash]: items
-		if len(names) == 0 { return nil, false }
+		if len(names) == 0 do return nil, false
 		emit(&res, .Container_Name, join_items(names, a))
 		if slash >= 0 {
-			if slash + 1 >= len(items) { return nil, false }
+			if slash + 1 >= len(items) do return nil, false
 			emit(&res, .Container_Type, join_items(items[slash + 1:], a))
 		} else {
-			emit(&res, .Container_Type, INITIAL_KW[:])
+			emit(&res, .Container_Type, INITIAL_KW)
 		}
 
 	case .Overflow:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		emit(&res, .Overflow_X, items[0:1])
 		emit(&res, .Overflow_Y, items[len(items) - 1:])
 
 	case .Place_Content:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		emit(&res, .Align_Content, items[0:1])
 		emit(&res, .Justify_Content, items[len(items) - 1:])
 	case .Place_Items:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		emit(&res, .Align_Items, items[0:1])
 		emit(&res, .Justify_Items, items[len(items) - 1:])
 	case .Place_Self:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		emit(&res, .Align_Self, items[0:1])
 		emit(&res, .Justify_Self, items[len(items) - 1:])
 
 	case .Flex_Flow:
-		if len(items) < 1 || len(items) > 2 { return nil, false }
+		if len(items) < 1 || len(items) > 2 do return nil, false
 		dir, wrap: []css.Value
 
 		for it, i in items {
-			one := [1]css.Value {it}
+			one := [it]
 			if _, ok := parse_enum(one[:], Flex_Direction); ok { dir = items[i:i + 1] } else if _, ok2 := parse_enum(one[:], Flex_Wrap); ok2 { wrap = items[i:i + 1] } else { return nil, false }
 		}
 
@@ -537,7 +535,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 			}
 		}
 
-		if grow == nil && basis == nil { return nil, false }
+		if grow == nil && basis == nil do return nil, false
 		if grow == nil { grow = one_value(a) } // flex: <basis> means 1 1 <basis>
 		if shrink == nil { shrink = one_value(a) }
 		if basis == nil { basis = zero_percent(a) } // flex: <number> means <number> 1 0%
@@ -547,12 +545,12 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		typ, pos: []css.Value
 
 		for it, i in items {
-			one := [1]css.Value {it}
+			one := [it]
 			if _, ok := parse_enum(one[:], List_Style_Position); ok { pos = items[i:i + 1]; continue }
 			if is_ident(it, "none") && typ == nil { typ = items[i:i + 1]; continue }
-			if it.kind == .Token && it.tok.kind == .Url { continue }
-			if it.kind == .Function && base.ascii_equal_fold(it.tok.text, "url") { continue }
-			if typ != nil { return nil, false }
+			if it.kind == .Token && it.tok.kind == .Url do continue
+			if it.kind == .Function && base.ascii_equal_fold(it.tok.text, "url") do continue
+			if typ != nil do return nil, false
 			typ = items[i:i + 1]
 		}
 
@@ -567,26 +565,26 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 			if it.kind == .Token && it.tok.kind == .Ident {
 				switch base.ascii_lower(it.tok.text) {
 				case "none", "underline", "overline", "line-through", "blink", "spelling-error", "grammar-error":
-					if lines_at >= 0 && lines_at != i - 1 { return nil, false }
+					if lines_at >= 0 && lines_at != i - 1 do return nil, false
 					lines_at = i
 					collections.array_append(&lines, it)
 					continue
 				case "solid", "double", "dotted", "dashed", "wavy":
-					if style != nil { return nil, false }
+					if style != nil do return nil, false
 					style = items[i:i + 1]
 					continue
 				case "from-font", "auto", "thin", "medium", "thick":
-					if thick != nil { return nil, false }
+					if thick != nil do return nil, false
 					thick = items[i:i + 1]
 					continue
 				}
 			}
 			if it.kind == .Token && (it.tok.kind == .Dimension || it.tok.kind == .Percentage || it.tok.kind == .Number) || is_calc_function(it) {
-				if thick != nil { return nil, false }
+				if thick != nil do return nil, false
 				thick = items[i:i + 1]
 				continue
 			}
-			if col != nil { return nil, false }
+			if col != nil do return nil, false
 			col = items[i:i + 1]
 		}
 
@@ -602,7 +600,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 
 		for it, i in items {
 			if is_emphasis_style_item(it) { collections.array_append(&style, it); continue }
-			if col != nil { return nil, false }
+			if col != nil do return nil, false
 			col = items[i:i + 1]
 		}
 
@@ -614,11 +612,11 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 
 		for it, i in items {
 			if is_line_width_item(it) {
-				if width != nil { return nil, false }
+				if width != nil do return nil, false
 				width = items[i:i + 1]
 				continue
 			}
-			if col != nil { return nil, false }
+			if col != nil do return nil, false
 			col = items[i:i + 1]
 		}
 
@@ -645,7 +643,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 				rest  = items[1:]
 			}
 		}
-		if len(rest) == 0 { return nil, false }
+		if len(rest) == 0 do return nil, false
 		emit(&res, .Position_Try_Order, order)
 		emit(&res, .Position_Try_Fallbacks, join_items(rest, a))
 

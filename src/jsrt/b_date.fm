@@ -28,7 +28,7 @@ this_date :: proc(ctx: ^_Pkg_Context, this: Value) -> (^Object, bool) {
 date_value :: #force_inline proc(o: ^Object) -> f64 { return o.data.(^Date_Data).t }
 
 @(private = "file")
-date_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+date_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if is_undefined(nt) {
 		return date_to_string_value(ctx, date_now(ctx.rt), .ToString, .All, true)
@@ -43,23 +43,23 @@ date_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> V
 			t = date_value(as_obj(v))
 		} else {
 			p := to_primitive(ctx, v)
-			if is_exception(p) { return EXCEPTION }
+			if is_exception(p) do return EXCEPTION
 			if p.tag == .string {
 				t = jsdate.parse(str_to_utf8(rt, as_str(p), tmp(rt)), date_tz(ctx))
 			} else {
 				d, ok := to_number(ctx, p)
-				if !ok { return EXCEPTION }
+				if !ok do return EXCEPTION
 				t = jsdate.time_clip(d)
 			}
 		}
 	case:
 		f, ok := fields_from_args(ctx, args)
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		t = jsdate.time_clip(jsdate.set_date_fields(f, true, date_tz(ctx)))
 		if math.is_nan(f[0]) { t = NAN }
 	}
 	proto, ok := proto_from_ctor(ctx, nt, .date)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := object_new_proto(ctx, proto, .date)
 	set_date(ctx.rt, o, jsdate.time_clip(t))
 	return mk_obj(o)
@@ -72,7 +72,7 @@ fields_from_args :: proc(ctx: ^_Pkg_Context, args: []Value) -> (jsdate.Fields, b
 
 	for i in 0..<min(len(args), 7) {
 		d, ok := to_number(ctx, args[i])
-		if !ok { return f, false }
+		if !ok do return f, false
 		if !is_finite_f64(d) { valid = false }
 		f[i] = math.truncate(d)
 		if i == 0 && f[0] >= 0 && f[0] <= 99 { f[0] += 1900 }
@@ -83,54 +83,54 @@ fields_from_args :: proc(ctx: ^_Pkg_Context, args: []Value) -> (jsdate.Fields, b
 }
 
 @(private = "file")
-date_utc :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if len(args) == 0 { return mk_float(NAN) }
+date_utc :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
+	if len(args) == 0 do return mk_float(NAN)
 	f, ok := fields_from_args(ctx, args)
-	if !ok { return EXCEPTION }
-	if math.is_nan(f[0]) { return mk_float(NAN) }
+	if !ok do return EXCEPTION
+	if math.is_nan(f[0]) do return mk_float(NAN)
 	return mk_number(jsdate.time_clip(jsdate.set_date_fields(f, false, date_tz(ctx))))
 }
 
 @(private = "file")
-date_parse_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_parse_fn :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	return mk_number(jsdate.parse(str_to_utf8(rt, s, tmp(rt)), date_tz(ctx)))
 }
 
 @(private = "file")
-date_now_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_now_fn :: proc(ctx: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	return mk_number(date_now(ctx.rt))
 }
 
 // getters: magic = field << 4 | is_local
 @(private = "file")
-date_get_field :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_get_field :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	f, valid := jsdate.get_date_fields(date_value(o), magic & 1 != 0, false, date_tz(ctx))
-	if !valid { return mk_float(NAN) }
+	if !valid do return mk_float(NAN)
 	field := magic >> 4
-	if field == 9 { return mk_number(f[0] - 1900) } // getYear
+	if field == 9 do return mk_number(f[0] - 1900) // getYear
 	return mk_number(f[field])
 }
 
 @(private = "file")
-date_get_time :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_get_time :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return mk_number(date_value(o))
 }
 
 @(private = "file")
-date_tz_offset :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_tz_offset :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	t := date_value(o)
-	if math.is_nan(t) { return mk_float(NAN) }
+	if math.is_nan(t) do return mk_float(NAN)
 	tz := date_tz(ctx)
-	if tz == nil { return mk_int(0) }
+	if tz == nil do return mk_int(0)
 	return mk_int(i32(tz(i64(t))))
 }
 
@@ -138,7 +138,7 @@ date_tz_offset :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 @(private = "file")
 date_set_field :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	first    := int((magic >> 8) & 0xf)
 	end      := int((magic >> 4) & 0xf)
 	is_local := magic & 1 != 0
@@ -149,13 +149,13 @@ date_set_field :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 
 	for i in 0..<n {
 		a, ok2 := to_number(ctx, args[i])
-		if !ok2 { return EXCEPTION }
+		if !ok2 do return EXCEPTION
 		if !is_finite_f64(a) { res = false }
 		f[first + i] = math.truncate(a)
 	}
 
 	// an invalid date stays untouched (the arguments are still converted, in order)
-	if !valid_before { return mk_float(NAN) }
+	if !valid_before do return mk_float(NAN)
 	d := NAN
 	if res && len(args) > 0 { d = jsdate.time_clip(jsdate.set_date_fields(f, is_local, date_tz(ctx))) }
 	set_date(ctx.rt, o, d)
@@ -163,22 +163,22 @@ date_set_field :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 }
 
 @(private = "file")
-date_set_time :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_set_time :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	d, ok2 := to_number(ctx, arg(args, 0))
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	v := jsdate.time_clip(d)
 	set_date(ctx.rt, o, v)
 	return mk_number(v)
 }
 
 @(private = "file")
-date_set_year :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_set_year :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	y, ok2 := to_number(ctx, arg(args, 0))
-	if !ok2 { return EXCEPTION }
+	if !ok2 do return EXCEPTION
 	t    := date_value(o)
 	f, _ := jsdate.get_date_fields(t, true, true, date_tz(ctx))
 	if !is_finite_f64(y) {
@@ -201,33 +201,33 @@ date_to_string_value :: proc(ctx: ^_Pkg_Context, t: f64, fmt: jsdate.Format, par
 	}
 	f, _ := jsdate.get_date_fields(t, local, false, date_tz(ctx))
 	buf: [96]u8
-	n := jsdate.format_date(buf[:], f, fmt, part)
+	n := jsdate.format_date(buf, f, fmt, part)
 	if n < 0 { return throw_range_error(ctx, "Date value is NaN") }
 	return mk_str(str_from_latin1(rt, buf[:n]))
 }
 
 // magic = fmt << 4 | part << 1 | local
 @(private = "file")
-date_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	o, ok := this_date(ctx, this)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	fmt  := jsdate.Format(magic >> 4)
 	part := jsdate.Part((magic >> 1) & 3)
 	return date_to_string_value(ctx, date_value(o), fmt, part, magic & 1 != 0)
 }
 
 @(private = "file")
-date_to_json :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_to_json :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	o := to_object(ctx, this)
-	if is_exception(o) { return EXCEPTION }
+	if is_exception(o) do return EXCEPTION
 	tv := to_primitive(ctx, o, .number)
-	if is_exception(tv) { return EXCEPTION }
-	if is_number(tv) && !is_finite_f64(as_f64(tv)) { return NULL }
+	if is_exception(tv) do return EXCEPTION
+	if is_number(tv) && !is_finite_f64(as_f64(tv)) do return NULL
 	return invoke(ctx, o, atom_from_utf8(ctx.rt, "toISOString"), {})
 }
 
 @(private = "file")
-date_to_primitive :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+date_to_primitive :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	h := arg(args, 0)

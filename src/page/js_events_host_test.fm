@@ -14,7 +14,7 @@ an_engine_event_id_goes_only_to_the_instance_that_made_it :: proc(t: ^testing.T)
 	ADDRESS :: 0x73d038
 	ev := dom.Event {type = "message", engine_id = ADDRESS, engine_realm = page_id(p), engine_owner = 1}
 	c  := Call {page = p, caller = p, owner = 1}
-	testing.expect_value(t, Event_engineId(&c, Api_Event {data = &ev}), i64(ADDRESS))
+	testing.expect_value(t, api_host_event_engine_id(&c, Api_Event {data = &ev}), i64(ADDRESS))
 	c.owner = 0
-	testing.expect_value(t, Event_engineId(&c, Api_Event {data = &ev}), i64(0))
+	testing.expect_value(t, api_host_event_engine_id(&c, Api_Event {data = &ev}), i64(0))
 }

@@ -14,7 +14,6 @@
 
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 // Said in every message of the launcher: Setup tells its own wren.com from a file of the same name by this text
 // (src/desktop/identity.odin, LAUNCHER_MARK). Keep the two equal.
@@ -72,7 +71,7 @@ target_of :: proc(self: string, allocator: Allocator = context.temp_allocator) -
 // One argument as CommandLineToArgvW (and the C runtime) read it back: quotes around what needs them, a backslash
 // doubled only where a quote follows.
 quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> string {
-	if a != "" && !strings.contains_any(a, " \t\n\v\"") { return a }
+	if a != "" && !strings.contains_any(a, " \t\n\v\"") do return a
 	sb := strings.builder_make(0, allocator)
 	strings.builder_write_byte(&sb, '"')
 	backslashes := 0

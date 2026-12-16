@@ -12,13 +12,13 @@ i18n :: #import "trame:i18n"
 // A chrome button named by its tooltip: "Back (Alt+Left); right click: history" is the button "Back", its shortcut
 // "Alt+Left", the rest its description. A name the app gave stands; the id the toolkit falls back to does not.
 chrome_tip_a11y :: proc(b: ^ui.Box, tip_text: string) {
-	if b == nil || tip_text == "" { return }
+	if b == nil || tip_text == "" do return
 	text := (strings.clone(tip_text, ui.frame_allocator()) or_else "") // (tips are often temporary strings: the tree is made at the end of the build)
 	name, shortcut := tip_name(text)
 	cur := b.a11y
 	// (a box that shows text keeps it as its name: the tip only describes it)
 	if ui.a11y_box_text(b) == "" && (cur == nil || cur.name == "" || cur.name == b.name) {
-		info := ui.A11y_Info {name = name}
+		info := ui.A11y_Info {.name}
 		if (cur == nil || cur.role == .Unknown) && .Clickable in b.flags { info.role = .Button }
 		ui.a11y_set(b, info)
 	}

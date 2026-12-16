@@ -20,7 +20,7 @@ policy_text :: proc(value: string) -> string { return fmt.temp("wbpolicy 1\n{}\t
 
 @(private = "file")
 pref_of_a_start :: proc(t: ^testing.T, exe, cwd: string) -> string {
-	p        := e2e.launch(t, {exe = exe, start = {cwd = cwd}})
+	p        := e2e.launch(t, {.exe, start = {.cwd}})
 	value, _ := api.pref_get(p.s, PREF)
 	e2e.quit(p)
 	return value

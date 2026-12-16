@@ -40,7 +40,7 @@ local_file_vt := Object_VTable {
 	},
 }
 
-lookup_LocalFile :: proc(c: ^Call, h: u64) -> ^Local_File { return (^Local_File)(object_data(c.page, h, &local_file_vt)) }
+api_host_lookup_local_file :: proc(c: ^Call, h: u64) -> ^Local_File { return (^Local_File)(object_data(c.page, h, &local_file_vt)) }
 
 @(private)
 file_clone :: proc(f: forms.File) -> forms.File {
@@ -61,7 +61,7 @@ local_file_object :: proc(p: ^Page, f: forms.File, owner: u32) -> u64 {
 // ok = false when it cannot be read (gone, a folder).
 local_file_from_path :: proc(path: string, allocator: Allocator = context.allocator) -> (f: forms.File, ok: bool) {
 	info, err := os.stat(path, context.temp_allocator)
-	if err != .None || info.type == .Directory { return }
+	if err != .None || info.type == .Directory do return
 	slash := strings.last_index_any(path, "\\/")
 	f = forms.File {
 		path = (strings.clone(path, allocator) or_else ""), name = (strings.clone(path[slash + 1:], allocator) or_else ""),
@@ -75,7 +75,7 @@ local_file_from_path :: proc(path: string, allocator: Allocator = context.alloca
 @(private)
 mime_type_for_name :: proc(name: string) -> string {
 	dot := strings.last_index_byte(name, '.')
-	if dot < 0 || dot < strings.last_index_any(name, "\\/") { return "" }
+	if dot < 0 || dot < strings.last_index_any(name, "\\/") do return ""
 	switch base.ascii_lower(name[dot + 1:]) {
 	case "txt": return "text/plain"
 	case "html", "htm": return "text/html"
@@ -111,20 +111,20 @@ mime_type_for_name :: proc(name: string) -> string {
 	return ""
 }
 
-LocalFile_name :: proc(c: ^Call, file: Api_LocalFile) -> string { return file.data.file.name }
+api_host_local_file_name :: proc(_: ^Call, file: Api_LocalFile) -> string { return file.data.file.name }
 
-LocalFile_type :: proc(c: ^Call, file: Api_LocalFile) -> string { return file.data.file.mime }
+api_host_local_file_type :: proc(_: ^Call, file: Api_LocalFile) -> string { return file.data.file.mime }
 
-LocalFile_info :: proc(c: ^Call, file: Api_LocalFile) -> Api_LocalFileInfo {
+api_host_local_file_info :: proc(_: ^Call, file: Api_LocalFile) -> Api_LocalFileInfo {
 	return {size = file.data.file.size, last_modified = file.data.file.modified_ms}
 }
 
 // Reads from the file as it was given: NotReadableError (Not_Found) when it went away or changed size (File API).
-LocalFile_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -> (i64, Api_Error) {
+api_host_local_file_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -> (i64, Api_Error) {
 	f := &file.data.file
 	if offset < 0 || offset > f.size { return 0, fail(c, .Invalid_Argument, "offset past the end of the file") }
 	want := min(i64(len(into)), f.size - offset)
-	if want <= 0 { return 0, .None }
+	if want <= 0 do return 0, .None
 	if f.data != nil {
 		copy(into[:want], f.data[offset:offset + want])
 		return want, .None
@@ -138,7 +138,7 @@ LocalFile_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -
 
 	for got < want {
 		n, rerr := os.read_at(h, into[got:want], offset + got)
-		if n <= 0 || rerr != .None { break }
+		if n <= 0 || rerr != .None do break
 		got += i64(n)
 	}
 
@@ -170,7 +170,7 @@ Drag_Store :: struct {
 	image_offset: [2]i32,
 }
 
-EFFECT_ALLOWED := [9]string {"none", "copy", "copyLink", "copyMove", "link", "linkMove", "move", "all", "uninitialized"}
+EFFECT_ALLOWED := ["none", "copy", "copyLink", "copyMove", "link", "linkMove", "move", "all", "uninitialized"]
 @(private) DROP_EFFECT_NAMES := [Drag_Op]string {.None = "none", .Copy = "copy", .Link = "link", .Move = "move"}
 
 @(private)
@@ -184,7 +184,7 @@ drag_store_vt := Object_VTable {
 	},
 }
 
-lookup_DataTransfer :: proc(c: ^Call, h: u64) -> ^Drag_Store { return store_get(c.page, h) }
+api_host_lookup_data_transfer :: proc(c: ^Call, h: u64) -> ^Drag_Store { return store_get(c.page, h) }
 
 @(private)
 store_get :: proc(p: ^Page, h: u64) -> ^Drag_Store { return (^Drag_Store)(object_data(p, h, &drag_store_vt)) }
@@ -243,8 +243,8 @@ store_get_string :: proc(st: ^Drag_Store, format: string) -> (string, bool) {
 	want_url := base.ascii_equal_fold(format, "url")
 
 	for it in collections.array_to_slice(&st.items) {
-		if it.is_file || it.type != f { continue }
-		if want_url { return uri_list_first(it.data), true }
+		if it.is_file || it.type != f do continue
+		if want_url do return uri_list_first(it.data), true
 		return it.data, true
 	}
 
@@ -271,7 +271,7 @@ uri_list_first :: proc(list: string) -> string {
 
 	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
-		if l == "" || l[0] == '#' { continue }
+		if l == "" || l[0] == '#' do continue
 		return l
 	}
 
@@ -289,47 +289,47 @@ file_count :: proc(st: ^Drag_Store) -> int {
 
 @(private)
 nth_file :: proc(st: ^Drag_Store, index: i32) -> ^forms.File {
-	k: i32 = 0
+	k: i32
 
 	for &it in collections.array_to_slice(&st.items) {
-		if !it.is_file { continue }
-		if k == index { return &it.file }
+		if !it.is_file do continue
+		if k == index do return &it.file
 		k += 1
 	}
 
 	return nil
 }
 
-DataTransfer_create :: proc(c: ^Call) -> u64 { return store_new(c.page, c.owner, .Read_Write) }
+api_host_data_transfer_create :: proc(c: ^Call) -> u64 { return store_new(c.page, c.owner, .Read_Write) }
 
-DataTransfer_get_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer) -> string { return DROP_EFFECT_NAMES[dt.data.drop_effect] }
+api_host_data_transfer_get_drop_effect :: proc(_: ^Call, dt: Api_DataTransfer) -> string { return DROP_EFFECT_NAMES[dt.data.drop_effect] }
 
-DataTransfer_set_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer, value: string) {
+api_host_data_transfer_set_drop_effect :: proc(_: ^Call, dt: Api_DataTransfer, value: string) {
 	for name, op in DROP_EFFECT_NAMES { if name == value { dt.data.drop_effect = op; return } }
 }
 
-DataTransfer_get_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer) -> string { return dt.data.effect_allowed }
+api_host_data_transfer_get_effect_allowed :: proc(_: ^Call, dt: Api_DataTransfer) -> string { return dt.data.effect_allowed }
 
-DataTransfer_set_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer, value: string) {
-	if dt.data.mode != .Read_Write { return }
+api_host_data_transfer_set_effect_allowed :: proc(_: ^Call, dt: Api_DataTransfer, value: string) {
+	if dt.data.mode != .Read_Write do return
 
 	for name in EFFECT_ALLOWED { if name == value { dt.data.effect_allowed = name; return } }
 }
 
-DataTransfer_getData :: proc(c: ^Call, dt: Api_DataTransfer, format: string) -> string {
-	if dt.data.mode == .Protected { return "" }
+api_host_data_transfer_get_data :: proc(_: ^Call, dt: Api_DataTransfer, format: string) -> string {
+	if dt.data.mode == .Protected do return ""
 	s, _ := store_get_string(dt.data, format)
 	return s
 }
 
-DataTransfer_setData :: proc(c: ^Call, dt: Api_DataTransfer, format, data: string) {
-	if dt.data.mode != .Read_Write { return }
+api_host_data_transfer_set_data :: proc(_: ^Call, dt: Api_DataTransfer, format, data: string) {
+	if dt.data.mode != .Read_Write do return
 	store_set_string(dt.data, format, data)
 }
 
-DataTransfer_clearData :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(string)) {
+api_host_data_transfer_clear_data :: proc(_: ^Call, dt: Api_DataTransfer, format: Maybe(string)) {
 	st := dt.data
-	if st.mode != .Read_Write { return }
+	if st.mode != .Read_Write do return
 	f, has := format.?
 	nf     := has ?normal_format(f): ""
 	k      := 0
@@ -343,13 +343,13 @@ DataTransfer_clearData :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(str
 	_ = collections.array_resize(&st.items, k)
 }
 
-DataTransfer_setDragImage :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x, y: i32) {
-	if dt.data.mode != .Read_Write { return }
+api_host_data_transfer_set_drag_image :: proc(_: ^Call, dt: Api_DataTransfer, image: Api_Element, x, y: i32) {
+	if dt.data.mode != .Read_Write do return
 	dt.data.image        = H(image.handle)
 	dt.data.image_offset = {x, y}
 }
 
-DataTransfer_typeList :: proc(c: ^Call, dt: Api_DataTransfer) -> string {
+api_host_data_transfer_type_list :: proc(_: ^Call, dt: Api_DataTransfer) -> string {
 	sb    := strings.builder_make(0, context.temp_allocator)
 	files := false
 
@@ -366,7 +366,7 @@ DataTransfer_typeList :: proc(c: ^Call, dt: Api_DataTransfer) -> string {
 	return strings.to_string(&sb)
 }
 
-DataTransfer_itemCount :: proc(c: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.items.count) }
+api_host_data_transfer_item_count :: proc(_: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.items.count) }
 
 @(private)
 item_at :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (^Drag_Item, Api_Error) {
@@ -374,45 +374,43 @@ item_at :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (^Drag_Item, Api_
 	return &dt.data.items.data[index], .None
 }
 
-DataTransfer_itemKind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (Api_DragItemKind, Api_Error) {
-	it, err := item_at(c, dt, index)
-	if err != .None { return .String, err }
+api_host_data_transfer_item_kind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (Api_DragItemKind, Api_Error) {
+	it := item_at(c, dt, index) or_return
 	return it.is_file ? .File: .String, .None
 }
 
-DataTransfer_itemType :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
+api_host_data_transfer_item_type :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
 	it, err := item_at(c, dt, index)
-	if err != .None { return "", err }
+	if err != .None do return "", err
 	return it.type, .None
 }
 
-DataTransfer_itemString :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
+api_host_data_transfer_item_string :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
 	it, err := item_at(c, dt, index)
-	if err != .None { return "", err }
+	if err != .None do return "", err
 	if dt.data.mode == .Protected || it.is_file { return "", fail(c, .Invalid_State, "the data is not available now") }
 	return it.data, .None
 }
 
-DataTransfer_itemFile :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
-	it, err := item_at(c, dt, index)
-	if err != .None { return 0, err }
-	if dt.data.mode == .Protected || !it.is_file { return 0, .None }
+api_host_data_transfer_item_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
+	it := item_at(c, dt, index) or_return
+	if dt.data.mode == .Protected || !it.is_file do return 0, .None
 	return local_file_object(c.page, it.file, c.owner), .None
 }
 
 // getAsFileSystemHandle(): a handle of what was dropped, read access granted (fs_api.odin); a folder is its root.
-DataTransfer_itemFsHandle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
+api_host_data_transfer_item_fs_handle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error) {
 	it, err := item_at(c, dt, index)
-	if err != .None { return "", err }
+	if err != .None do return "", err
 	if dt.data.mode == .Protected || !it.is_file || it.file.path == "" { return "", .None }
 	info, e := os.stat(it.file.path, context.temp_allocator)
-	if e != .None { return "", .None }
+	if e != .None do return "", .None
 	b := strings.builder_make(0, context.temp_allocator)
 	fs_given_handle(c.page, it.file.path, info.type == .Directory, false, &b)
 	return strings.trim_right(strings.to_string(&b), "\n"), .None
 }
 
-DataTransfer_addString :: proc(c: ^Call, dt: Api_DataTransfer, data, type: string) -> Api_Error {
+api_host_data_transfer_add_string :: proc(c: ^Call, dt: Api_DataTransfer, data, type: string) -> Api_Error {
 	st := dt.data
 	if st.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	t := base.ascii_lower(type)
@@ -423,53 +421,53 @@ DataTransfer_addString :: proc(c: ^Call, dt: Api_DataTransfer, data, type: strin
 	return .None
 }
 
-DataTransfer_addFile :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -> Api_Error {
+api_host_data_transfer_add_file :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -> Api_Error {
 	if dt.data.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	store_add_file(dt.data, file.data.file)
 	return .None
 }
 
-DataTransfer_addBytes :: proc(c: ^Call, dt: Api_DataTransfer, name, type: string, data: []u8, last_modified: f64) -> Api_Error {
+api_host_data_transfer_add_bytes :: proc(c: ^Call, dt: Api_DataTransfer, name, type: string, data: []u8, last_modified: f64) -> Api_Error {
 	if dt.data.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	p := c.page
 	if p.held + len(data) > p.settings.max_fetch_bytes { return fail(c, .Quota, "QuotaExceededError: the page's memory limit") }
-	f := forms.File {name = name, mime = type, size = i64(len(data)), data = data, modified_ms = last_modified}
+	f := forms.File {.name, mime = type, size = i64(len(data)), .data, modified_ms = last_modified}
 	store_add_file(dt.data, f) // (copies)
 	return .None
 }
 
-DataTransfer_removeItem :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> Api_Error {
+api_host_data_transfer_remove_item :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> Api_Error {
 	st := dt.data
 	if st.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
-	if index < 0 || int(index) >= st.items.count { return .None }
+	if index < 0 || int(index) >= st.items.count do return .None
 	item_destroy(&st.items.data[index])
 	collections.ordered_remove(&st.items, int(index))
 	return .None
 }
 
-DataTransfer_clearItems :: proc(c: ^Call, dt: Api_DataTransfer) -> Api_Error {
+api_host_data_transfer_clear_items :: proc(c: ^Call, dt: Api_DataTransfer) -> Api_Error {
 	if dt.data.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	store_clear(dt.data)
 	return .None
 }
 
-DataTransfer_fileCount :: proc(c: ^Call, dt: Api_DataTransfer) -> i32 {
-	if dt.data.mode == .Protected { return 0 }
+api_host_data_transfer_file_count :: proc(_: ^Call, dt: Api_DataTransfer) -> i32 {
+	if dt.data.mode == .Protected do return 0
 	return i32(file_count(dt.data))
 }
 
-DataTransfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
+api_host_data_transfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error) {
 	if dt.data.mode == .Protected { return 0, fail(c, .Invalid_Argument, "no file at this index") }
 	f := nth_file(dt.data, index)
 	if f == nil { return 0, fail(c, .Invalid_Argument, "no file at this index") }
 	return local_file_object(c.page, f^, c.owner), .None
 }
 
-DataTransfer_mode :: proc(c: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.mode) }
+api_host_data_transfer_mode :: proc(_: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.mode) }
 
-DragEvent_dataTransfer :: proc(c: ^Call, event: Api_Event) -> u64 {
+api_host_drag_event_data_transfer :: proc(c: ^Call, event: Api_Event) -> u64 {
 	e := event.data
-	if store_get(c.page, e.object) == nil { return 0 }
+	if store_get(c.page, e.object) == nil do return 0
 	switch e.type {
 	case "dragstart", "drag", "dragenter", "dragleave", "dragover", "drop", "dragend": return e.object
 	}
@@ -482,19 +480,19 @@ DragEvent_dataTransfer :: proc(c: ^Call, event: Api_Event) -> u64 {
 @(private)
 file_input :: proc(c: ^Call, h: u64) -> (^forms.Forms, bool) {
 	p := c.page
-	if p.worker != nil || p.formctl == nil { return nil, false }
+	if p.worker != nil || p.formctl == nil do return nil, false
 	f := page_forms(p)
 	if forms.input_type(f, H(h)) != .File || forms.kind(f, H(h)) != .Input { return nil, false }
 	return f, true
 }
 
-InputFiles_count :: proc(c: ^Call, input: Api_Element) -> i32 {
+api_host_input_files_count :: proc(c: ^Call, input: Api_Element) -> i32 {
 	f, ok := file_input(c, input.handle)
-	if !ok { return 0 }
+	if !ok do return 0
 	return i32(len(forms.files(f, H(input.handle))))
 }
 
-InputFiles_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_Error) {
+api_host_input_files_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_Error) {
 	f, ok := file_input(c, input.handle)
 	if !ok { return 0, fail(c, .Invalid_Argument, "not a file input") }
 	list := forms.files(f, H(input.handle))
@@ -504,7 +502,7 @@ InputFiles_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_E
 
 // input.files = dt.files (a page sets a file input's selection, as test libraries and uploaders do): no input or change
 // event, as when a script sets the attribute.
-InputFiles_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -> Api_Error {
+api_host_input_files_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -> Api_Error {
 	f, ok := file_input(c, input.handle)
 	if !ok { return fail(c, .Invalid_State, "not a file input") }
 	list := collections.array_make(forms.File, file_count(from.data), context.allocator)

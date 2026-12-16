@@ -116,9 +116,9 @@ ext_exec_end :: proc(ex: ^Ext_Exec, text: string) {
 // Ends the record when every document answered (and it is not running them now).
 @(private = "file")
 ext_exec_check :: proc(ex: ^Ext_Exec) {
-	if ex.running { return }
+	if ex.running do return
 
-	for d in collections.array_to_slice(&ex.docs) { if !d.done { return } }
+	for d in collections.array_to_slice(&ex.docs) { if !d.done do return }
 
 	ext_exec_end(ex, "")
 }
@@ -126,7 +126,7 @@ ext_exec_check :: proc(ex: ^Ext_Exec) {
 @(private = "file")
 ext_exec_doc_done :: proc(ex: ^Ext_Exec, i: int, result: string) {
 	d := &ex.docs.data[i]
-	if d.done { return }
+	if d.done do return
 	d.done = true
 	d.ctx  = 0
 	memory.free_string(d.result, context.allocator)
@@ -136,8 +136,7 @@ ext_exec_doc_done :: proc(ex: ^Ext_Exec, i: int, result: string) {
 
 // A world answered (Ext_respond): true when `reply` is a record's, which takes the answer of that world's context only.
 ext_exec_respond :: proc(context_id: u64, reply: u64, value: string) -> bool {
-	ex, ok := collections.map_get(&ext_router().execs, reply)
-	if !ok { return false }
+	ex := collections.map_get(&ext_router().execs, reply) or_return
 
 	for d, i in collections.array_to_slice(&ex.docs) {
 		if d.ctx != 0 && d.ctx == context_id {
@@ -156,19 +155,18 @@ ext_exec_respond :: proc(context_id: u64, reply: u64, value: string) -> bool {
 // A context went (ext_context_detach): the documents waiting for it answer null.
 ext_exec_context_gone :: proc(context_id: u64) {
 	r := ext_router()
-	if r.execs.count == 0 { return }
+	if r.execs.count == 0 do return
 	ids := collections.array_make(u64, 4, context.temp_allocator)
 
 	for _me0 in r.execs.entries { if _me0.state != .Occupied do continue; id := _me0.key; ex := _me0.value; for d in collections.array_to_slice(&ex.docs) { if d.ctx == context_id { collections.array_append(&ids, id); break } } }
 
 	for id in collections.array_to_slice(&ids) {
-		ex, ok := collections.map_get(&r.execs, id)
-		if !ok { continue }
+		ex := collections.map_get(&r.execs, id) or_continue
 
 		for i := 0; i < ex.docs.count; i += 1 {
-			if ex.docs.data[i].ctx != context_id { continue }
+			if ex.docs.data[i].ctx != context_id do continue
 			ext_exec_doc_done(ex, i, "null")
-			if !collections.map_has(&r.execs, id) { break } // (it ended: the record is gone)
+			if !collections.map_has(&r.execs, id) do break // (it ended: the record is gone)
 		}
 	}
 }
@@ -200,7 +198,7 @@ ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target)
 			for q in all { if ext_frame_id(q) == id { found = q; break } }
 
 			if found == nil { return nil, fmt.temp("No frame with id {} in tab with id {}", id, t.tab_id) }
-			if !ext_doc_allowed(x.reg, x.e, found) { return nil, no_access }
+			if !ext_doc_allowed(x.reg, x.e, found) do return nil, no_access
 			collections.array_append(&list, found)
 		}
 	case has_docs:
@@ -212,15 +210,15 @@ ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target)
 			for q in all { if q.ext_doc != nil && q.ext_doc.document_id == id { found = q; break } }
 
 			if found == nil { return nil, fmt.temp("No document with id {} in tab with id {}", id, t.tab_id) }
-			if !ext_doc_allowed(x.reg, x.e, found) { return nil, no_access }
+			if !ext_doc_allowed(x.reg, x.e, found) do return nil, no_access
 			collections.array_append(&list, found)
 		}
 	case all_frames:
-		if !ext_doc_allowed(x.reg, x.e, top) { return nil, no_access }
+		if !ext_doc_allowed(x.reg, x.e, top) do return nil, no_access
 
 		for q in all { if ext_doc_allowed(x.reg, x.e, q) { collections.array_append(&list, q) } }
 	case:
-		if !ext_doc_allowed(x.reg, x.e, top) { return nil, no_access }
+		if !ext_doc_allowed(x.reg, x.e, top) do return nil, no_access
 		collections.array_append(&list, top)
 	}
 	return collections.array_to_slice(&list), ""
@@ -293,9 +291,8 @@ ext_read_work :: proc(data: rawptr) {
 
 	for rel, i in j.rels {
 		entry, found := collections.map_get(&j.image.files, rel)
-		if !found || entry.size > i64(j.max) { continue }
-		bytes, err := os.read_entire_file((strings.concatenate([]string {j.image.root, "/", rel}, context.temp_allocator) or_else ""), pa)
-		if err != .None { continue }
+		if !found || entry.size > i64(j.max) do continue
+		bytes     := os.read_entire_file((strings.concatenate([]string {j.image.root, "/", rel}, context.temp_allocator) or_else ""), pa) or_continue
 		j.texts[i] = bytes
 	}
 }
@@ -319,7 +316,7 @@ ext_read_done :: proc(data: rawptr) {
 	j := (^Ext_Read_Job)(data)
 	defer ext_read_discard(data)
 	ex, ok := collections.map_get(&ext_router().execs, j.exec)
-	if !ok { return }
+	if !ok do return
 	e := extensions.registry_find(ext_registry(), ex.ext)
 	if e == nil || e.image != ex.image { ext_exec_end(ex, "!the extension was reloaded"); return }
 
@@ -338,7 +335,7 @@ ext_exec_task :: proc(data: rawptr) {
 	id     := u64(uintptr(data))
 	r      := ext_router()
 	ex, ok := collections.map_get(&r.execs, id)
-	if !ok { return }
+	if !ok do return
 	reg := ext_registry()
 	e   := extensions.registry_running(reg, extensions.SCHEME_CHROME, ex.ext)
 	if e == nil || e.image != ex.image { ext_exec_end(ex, "!the extension was reloaded"); return }
@@ -347,7 +344,7 @@ ext_exec_task :: proc(data: rawptr) {
 
 	for i := 0; i < ex.docs.count; i += 1 {
 		d := &ex.docs.data[i]
-		if d.done { continue }
+		if d.done do continue
 		p := page_by_id(d.page)
 		if p == nil || p.ext_doc == nil || p.ext_doc.document_id != d.document || !ext_doc_allowed(reg, e, p) {
 			ext_exec_doc_done(ex, i, "null")
@@ -389,7 +386,7 @@ ext_exec_in :: proc(ex: ^Ext_Exec, i: int, e: ^extensions.Extension, p: ^Page) {
 		if ex.func == "" {
 			for f in collections.array_to_slice(&ex.files) {
 				src := extensions.extension_source(e, f)
-				if src == nil || p.closed { break }
+				if src == nil || p.closed do break
 				ext_run_script(p, e, src, extensions.image_url(e.image, f), ex.world)
 			}
 
@@ -518,8 +515,8 @@ ext_registered_apply :: proc(x: ^Ext_Call, c: Ext_Scripting_Registered_Content_S
 
 		return out, ""
 	}
-	if v, ok := c.js.?; ok { out, e := check_files(x, v); if e != "" { return e }; into.js = out }
-	if v, ok := c.css.?; ok { out, e := check_files(x, v); if e != "" { return e }; into.css = out }
+	if v, ok := c.js.?; ok { out, e := check_files(x, v); if e != "" do return e; into.js = out }
+	if v, ok := c.css.?; ok { out, e := check_files(x, v); if e != "" do return e; into.css = out }
 	if v, ok := c.all_frames.?; ok { into.all_frames = v }
 	if v, ok := c.match_origin_as_fallback.?; ok { into.match_origin_as_fallback = v }
 	if v, ok := c.run_at.?; ok {
@@ -589,11 +586,11 @@ ext_scripting_update_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Upda
 @(private = "file")
 ext_filter_has :: proc(f: Maybe(Ext_Scripting_Content_Script_Filter), id: string) -> bool {
 	fv, ok := f.?
-	if !ok { return true }
+	if !ok do return true
 	ids, has := fv.ids.?
-	if !has { return true }
+	if !has do return true
 
-	for x in ids { if x == id { return true } }
+	for x in ids { if x == id do return true }
 
 	return false
 }
@@ -610,7 +607,7 @@ ext_scripting_get_registered_content_scripts :: proc(x: ^Ext_Call, a: Ext_Script
 		strings.builder_write_byte(b, ']')
 	}
 	_ra_0 := ext_registered_specs(x.e); for s in collections.array_to_slice(&_ra_0) {
-		if !ext_filter_has(a.filter, s.id) { continue }
+		if !ext_filter_has(a.filter, s.id) do continue
 		if !first { strings.builder_write_byte(&b, ',') }
 		first   = false
 		run_at := s.run_at == .Document_Start ?"document_start": (s.run_at == .Document_End ?"document_end": "document_idle")

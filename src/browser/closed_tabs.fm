@@ -28,9 +28,9 @@ closed_path :: proc(app: ^App) -> string { return profile.closed_path(app.profil
 @(private = "file")
 closed_take_session :: proc(app: ^App) {
 	data, err := os.read_entire_file(session_path(app), context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	windows, ok := session_windows_of(app, string(data))
-	if !ok { return }
+	if !ok do return
 	windows      = session_kept(windows, drop_pinned = app.session_cfg.restore_pinned)
 	tabs, worth := 0, false
 
@@ -40,12 +40,12 @@ closed_take_session :: proc(app: ^App) {
 		for st in w.tabs { worth ||= !session_tab_blank(st) }
 	}
 
-	if !worth { return }
+	if !worth do return
 	text := session_text_of(app, windows, rects = true)
 	c    := &app.closed
 	if n := c.items.count; n > 0 && c.items.data[n - 1].text == text { return } // (it went on the list in a run that ended before writing session.txt)
 	front := windows[0].tabs[windows[0].current]
-	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), tabs = tabs, address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
+	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), .tabs, address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
@@ -69,28 +69,28 @@ closed_save :: proc(app: ^App) {
 
 // A tab closing (tab_close_in), before it leaves `w`'s strip: a tab that shows nothing is not worth reopening.
 closed_tab_push :: proc(app: ^App, w: ^Browser_Window, t: ^Tab, index: int) {
-	if app.ix.closed_tabs_max <= 0 { return }
+	if app.ix.closed_tabs_max <= 0 do return
 	closed_load(app)
 	entry_capture_current(app, t)
 	st := session_tab_of(t)
-	if session_tab_blank(st) { return }
+	if session_tab_blank(st) do return
 	groups: []Session_Group
 	if gi := group_index(collections.to_slice(&w.groups), t.group); gi >= 0 { groups = session_groups_of(collections.to_slice(&w.groups)[gi:gi + 1]) }
-	text := session_text_of(app, {{tabs = {st}, groups = groups}})
-	profile.closed_append(&app.closed, {kind = .Tab, at_ms = now_ms(), index = index, tabs = 1, address = (strings.clone(st.url, context.allocator) or_else ""), title = (strings.clone(t.title, context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
+	text := session_text_of(app, {{tabs = {st}, .groups}})
+	profile.closed_append(&app.closed, {kind = .Tab, at_ms = now_ms(), .index, tabs = 1, address = (strings.clone(st.url, context.allocator) or_else ""), title = (strings.clone(t.title, context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
 // A window closing (window_close), with its tabs still in it: they come back together.
 closed_window_push :: proc(app: ^App, w: ^Browser_Window) {
-	if app.ix.closed_tabs_max <= 0 { return }
+	if app.ix.closed_tabs_max <= 0 do return
 	closed_load(app)
 	sw    := session_window_of(app, w)
 	worth := false
 
 	for st in sw.tabs { worth ||= !session_tab_blank(st) }
 
-	if !worth { return }
+	if !worth do return
 	front := sw.tabs[sw.current]
 	text  := session_text_of(app, {sw}, rects = true)
 	profile.closed_append(&app.closed, {kind = .Window, at_ms = now_ms(), tabs = len(sw.tabs), address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
@@ -103,7 +103,7 @@ closed_item_open :: proc(app: ^App, item: Closed_Item) -> bool {
 	windows, ok := session_windows_of(app, item.text)
 	if ok { windows = session_kept(windows) }
 	if !ok || len(windows) == 0 {
-		if item.address == "" { return false }
+		if item.address == "" do return false
 		open_in_new_tab(app, item.address, origin = .Replay)
 		return true
 	}
@@ -128,23 +128,22 @@ closed_item_open :: proc(app: ^App, item: Closed_Item) -> bool {
 
 // Ctrl+Shift+T: the last thing closed comes back.
 reopen_closed_tab :: proc(app: ^App) {
-	if app.rest_text != "" { return } // (windows are still to open: session_open_other_windows)
+	if app.rest_text != "" do return // (windows are still to open: session_open_other_windows)
 	closed_load(app)
 
 	for {
-		item, ok := profile.closed_pop(&app.closed)
-		if !ok { break }
+		item := profile.closed_pop(&app.closed) or_break
 		defer profile.closed_item_destroy(item)
-		if closed_item_open(app, item) { break }
+		if closed_item_open(app, item) do break
 	}
 }
 
 // The one the palette chose, the most recent of that address.
 reopen_closed_address :: proc(app: ^App, address: string) {
-	if app.rest_text != "" { return }
+	if app.rest_text != "" do return
 	closed_load(app)
 	item, ok := profile.closed_take_address(&app.closed, address)
-	if !ok { return }
+	if !ok do return
 	defer profile.closed_item_destroy(item)
 	closed_item_open(app, item)
 }

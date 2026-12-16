@@ -50,7 +50,7 @@ DataTransfer DataTransfer_create()
 
 new DataTransfer(): an empty store in read/write mode.
 
-Host: `DataTransfer_create :: proc(c: ^Call) -> u64`
+Host: `api_host_data_transfer_create :: proc(c: ^Call) -> u64`
 
 ### `DataTransfer_get_dropEffect`
 
@@ -60,7 +60,7 @@ string DataTransfer_get_dropEffect(DataTransfer dt)
 
 dataTransfer.dropEffect ("none", "copy", "link", "move")
 
-Host: `DataTransfer_get_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
+Host: `api_host_data_transfer_get_drop_effect :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
 
 ### `DataTransfer_set_dropEffect`
 
@@ -70,7 +70,7 @@ void DataTransfer_set_dropEffect(DataTransfer dt, string value)
 
 Values other than the four are ignored.
 
-Host: `DataTransfer_set_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer, value: string)`
+Host: `api_host_data_transfer_set_drop_effect :: proc(c: ^Call, dt: Api_DataTransfer, value: string)`
 
 ### `DataTransfer_get_effectAllowed`
 
@@ -80,7 +80,7 @@ string DataTransfer_get_effectAllowed(DataTransfer dt)
 
 dataTransfer.effectAllowed
 
-Host: `DataTransfer_get_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
+Host: `api_host_data_transfer_get_effect_allowed :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
 
 ### `DataTransfer_set_effectAllowed`
 
@@ -90,7 +90,7 @@ void DataTransfer_set_effectAllowed(DataTransfer dt, string value)
 
 Ignored outside read/write mode and for a value that is not one of the nine.
 
-Host: `DataTransfer_set_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer, value: string)`
+Host: `api_host_data_transfer_set_effect_allowed :: proc(c: ^Call, dt: Api_DataTransfer, value: string)`
 
 ### `DataTransfer_getData`
 
@@ -100,7 +100,7 @@ string DataTransfer_getData(DataTransfer dt, string format)
 
 getData(format): "" in protected mode or when absent ("text" is text/plain, "url" the first URL of text/uri-list).
 
-Host: `DataTransfer_getData :: proc(c: ^Call, dt: Api_DataTransfer, format: string) -> string`
+Host: `api_host_data_transfer_get_data :: proc(c: ^Call, dt: Api_DataTransfer, format: string) -> string`
 
 ### `DataTransfer_setData`
 
@@ -110,7 +110,7 @@ void DataTransfer_setData(DataTransfer dt, string format, string data)
 
 setData(format, data): ignored outside read/write mode.
 
-Host: `DataTransfer_setData :: proc(c: ^Call, dt: Api_DataTransfer, format: string, data: string)`
+Host: `api_host_data_transfer_set_data :: proc(c: ^Call, dt: Api_DataTransfer, format: string, data: string)`
 
 ### `DataTransfer_clearData`
 
@@ -120,7 +120,7 @@ void DataTransfer_clearData(DataTransfer dt, optional string format)
 
 clearData(format): every string item, or those of the format; ignored outside read/write mode.
 
-Host: `DataTransfer_clearData :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(string))`
+Host: `api_host_data_transfer_clear_data :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(string))`
 
 ### `DataTransfer_setDragImage`
 
@@ -130,7 +130,7 @@ void DataTransfer_setDragImage(DataTransfer dt, Element image, i32 x, i32 y)
 
 setDragImage(image, x, y): ignored outside read/write mode.
 
-Host: `DataTransfer_setDragImage :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x: i32, y: i32)`
+Host: `api_host_data_transfer_set_drag_image :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x: i32, y: i32)`
 
 ### `DataTransfer_typeList`
 
@@ -140,7 +140,7 @@ string DataTransfer_typeList(DataTransfer dt)
 
 The types, in order, separated by "\n" ("Files" last when there are files).
 
-Host: `DataTransfer_typeList :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
+Host: `api_host_data_transfer_type_list :: proc(c: ^Call, dt: Api_DataTransfer) -> string`
 
 ### `DataTransfer_itemCount`
 
@@ -150,7 +150,7 @@ i32 DataTransfer_itemCount(DataTransfer dt)
 
 The number of items (DataTransferItemList.length; 0 in disabled mode).
 
-Host: `DataTransfer_itemCount :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
+Host: `api_host_data_transfer_item_count :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
 
 ### `DataTransfer_itemKind`
 
@@ -162,7 +162,7 @@ An item's kind (Invalid_Argument past the end).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemKind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (Api_DragItemKind, Api_Error)`
+Host: `api_host_data_transfer_item_kind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (Api_DragItemKind, Api_Error)`
 
 ### `DataTransfer_itemType`
 
@@ -174,7 +174,7 @@ An item's type.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemType :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
+Host: `api_host_data_transfer_item_type :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
 
 ### `DataTransfer_itemString`
 
@@ -186,7 +186,7 @@ A string item's data (Invalid_State in protected mode).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemString :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
+Host: `api_host_data_transfer_item_string :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
 
 ### `DataTransfer_itemFile`
 
@@ -198,7 +198,7 @@ A file item's file (0: not a file, or protected mode).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemFile :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
+Host: `api_host_data_transfer_item_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
 
 ### `DataTransfer_addString`
 
@@ -210,7 +210,7 @@ items.add(data, type): Invalid_State outside read/write mode, Not_Supported when
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_addString :: proc(c: ^Call, dt: Api_DataTransfer, data: string, type: string) -> Api_Error`
+Host: `api_host_data_transfer_add_string :: proc(c: ^Call, dt: Api_DataTransfer, data: string, type: string) -> Api_Error`
 
 ### `DataTransfer_addFile`
 
@@ -222,7 +222,7 @@ items.add(file) for a file of the browser (a dropped or chosen one).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_addFile :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -> Api_Error`
+Host: `api_host_data_transfer_add_file :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -> Api_Error`
 
 ### `DataTransfer_addBytes`
 
@@ -234,7 +234,7 @@ items.add(file) for a File made by the page: its bytes are copied (Quota past th
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_addBytes :: proc(c: ^Call, dt: Api_DataTransfer, name: string, type: string, data: []u8, last_modified: f64) -> Api_Error`
+Host: `api_host_data_transfer_add_bytes :: proc(c: ^Call, dt: Api_DataTransfer, name: string, type: string, data: []u8, last_modified: f64) -> Api_Error`
 
 ### `DataTransfer_removeItem`
 
@@ -246,7 +246,7 @@ items.remove(index): Invalid_State outside read/write mode.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_removeItem :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> Api_Error`
+Host: `api_host_data_transfer_remove_item :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> Api_Error`
 
 ### `DataTransfer_clearItems`
 
@@ -258,7 +258,7 @@ items.clear(): Invalid_State outside read/write mode.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_clearItems :: proc(c: ^Call, dt: Api_DataTransfer) -> Api_Error`
+Host: `api_host_data_transfer_clear_items :: proc(c: ^Call, dt: Api_DataTransfer) -> Api_Error`
 
 ### `DataTransfer_fileCount`
 
@@ -268,7 +268,7 @@ i32 DataTransfer_fileCount(DataTransfer dt)
 
 The files (dataTransfer.files: none outside read/write and read-only mode).
 
-Host: `DataTransfer_fileCount :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
+Host: `api_host_data_transfer_file_count :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
 
 ### `DataTransfer_file`
 
@@ -280,7 +280,7 @@ One of them.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
+Host: `api_host_data_transfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u64, Api_Error)`
 
 ### `DataTransfer_mode`
 
@@ -290,7 +290,7 @@ i32 DataTransfer_mode(DataTransfer dt)
 
 The mode: 0 protected, 1 read/write, 2 read-only.
 
-Host: `DataTransfer_mode :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
+Host: `api_host_data_transfer_mode :: proc(c: ^Call, dt: Api_DataTransfer) -> i32`
 
 ### `LocalFile_name`
 
@@ -302,7 +302,7 @@ A file's name (no directory).
 
 Exposed to: Window, Worker.
 
-Host: `LocalFile_name :: proc(c: ^Call, file: Api_LocalFile) -> string`
+Host: `api_host_local_file_name :: proc(c: ^Call, file: Api_LocalFile) -> string`
 
 ### `LocalFile_type`
 
@@ -314,7 +314,7 @@ Its MIME type ("" when unknown).
 
 Exposed to: Window, Worker.
 
-Host: `LocalFile_type :: proc(c: ^Call, file: Api_LocalFile) -> string`
+Host: `api_host_local_file_type :: proc(c: ^Call, file: Api_LocalFile) -> string`
 
 ### `LocalFile_info`
 
@@ -326,7 +326,7 @@ Its size and time.
 
 Exposed to: Window, Worker.
 
-Host: `LocalFile_info :: proc(c: ^Call, file: Api_LocalFile) -> Api_LocalFileInfo`
+Host: `api_host_local_file_info :: proc(c: ^Call, file: Api_LocalFile) -> Api_LocalFileInfo`
 
 ### `LocalFile_read`
 
@@ -341,7 +341,7 @@ Exposed to: Window, Worker.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `LocalFile_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -> (i64, Api_Error)`
+Host: `api_host_local_file_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -> (i64, Api_Error)`
 
 ### `DataTransfer_itemFsHandle`
 
@@ -354,7 +354,7 @@ root TAB path TAB kind TAB name), "" for a string item or outside read-only and 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `DataTransfer_itemFsHandle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
+Host: `api_host_data_transfer_item_fs_handle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (string, Api_Error)`
 
 ### `DragEvent_dataTransfer`
 
@@ -364,7 +364,7 @@ DataTransfer DragEvent_dataTransfer(Event event)
 
 DragEvent.dataTransfer of an event the browser dispatches (0 for another event).
 
-Host: `DragEvent_dataTransfer :: proc(c: ^Call, event: Api_Event) -> u64`
+Host: `api_host_drag_event_data_transfer :: proc(c: ^Call, event: Api_Event) -> u64`
 
 ### `InputFiles_count`
 
@@ -374,7 +374,7 @@ i32 InputFiles_count(Element input)
 
 input.files.length (0 for an element that is not a file input).
 
-Host: `InputFiles_count :: proc(c: ^Call, input: Api_Element) -> i32`
+Host: `api_host_input_files_count :: proc(c: ^Call, input: Api_Element) -> i32`
 
 ### `InputFiles_item`
 
@@ -386,7 +386,7 @@ input.files[index]
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `InputFiles_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_Error)`
+Host: `api_host_input_files_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_Error)`
 
 ### `InputFiles_assign`
 
@@ -399,5 +399,5 @@ that is not a file input).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `InputFiles_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -> Api_Error`
+Host: `api_host_input_files_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -> Api_Error`
 

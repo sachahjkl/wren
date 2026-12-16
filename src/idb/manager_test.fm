@@ -69,7 +69,7 @@ run_jobs :: proc() -> int {
 // Runs the oldest job only (a test that wants to act between two of them).
 @(private)
 run_next_job :: proc() -> bool {
-	if jobs.count == 0 { return false }
+	if jobs.count == 0 do return false
 	j := jobs.data[0]
 	collections.ordered_remove(&jobs, 0)
 	j.work(j.data)
@@ -126,7 +126,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 		if mode == .Free { slice.fill(([^]byte)(old_memory)[:(collections.get(&s.sizes, old_memory) or_else {})], SCRIBBLED) }
 		collections.remove(&s.sizes, old_memory)
 	}
-	if s.inner.procedure == nil { return nil, .Invalid_Argument }
+	if s.inner.procedure == nil do return nil, .Invalid_Argument
 	cb       := transmute(memory.Allocator_Proc) s.inner.procedure
 	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None && raw_data(out) != nil { collections.set(&s.sizes, raw_data(out), len(out)) }
@@ -176,8 +176,7 @@ drain :: proc(h: ^Harness, c: ^Client) -> collections.Array(Event) {
 	out := collections.array_make(Event, 0, context.temp_allocator)
 
 	for {
-		ev, ok := client_pop(c)
-		if !ok { break }
+		ev := client_pop(c) or_break
 		// the data is copied to the temp allocator and the event released
 		cp     := ev
 		cp.data = (slice.clone(ev.data, context.temp_allocator) or_else nil)
@@ -202,7 +201,7 @@ kinds :: proc(evs: collections.Array(Event)) -> string {
 
 @(private)
 last_of :: proc(evs: collections.Array(Event), k: Event_Kind) -> Event {
-	#reverse for e in collections.to_slice(&evs) { if e.kind == k { return e } }
+	#reverse for e in collections.to_slice(&evs) { if e.kind == k do return e }
 
 	return {}
 }
@@ -230,7 +229,7 @@ create_store :: proc(c: ^Client, tx: u64, name: string, auto: bool = false) -> u
 	w := rq(.Create_Store)
 	w_str(&w, name); w_bytes(&w, nil); w_u8(&w, 1 if auto else 0)
 	rep, err := call(c, tx, w)
-	if err != .None { return 0 }
+	if err != .None do return 0
 	r := Reader {data = rep}
 	return u32(r_uv(&r))
 }
@@ -239,7 +238,7 @@ create_store :: proc(c: ^Client, tx: u64, name: string, auto: bool = false) -> u
 put :: proc(c: ^Client, tx: u64, store: u32, key: []byte, value: string, no_overwrite: bool = false) -> Error {
 	w := rq(.Put)
 	w_uv(&w, u64(store))
-	flags: u8 = 0
+	flags: u8
 	if no_overwrite { flags |= 1 }
 	if key != nil { flags |= 2 }
 	w_u8(&w, flags)
@@ -257,9 +256,9 @@ get :: proc(c: ^Client, tx: u64, store: u32, key: []byte) -> (value: string, fou
 	w_u8(&w, 3); w_bytes(&w, key); w_bytes(&w, key) // [key, key]
 	w_u8(&w, 0)
 	rep, e := call(c, tx, w)
-	if e != .None { return "", false, e }
+	if e != .None do return "", false, e
 	r := Reader {data = rep}
-	if r_u8(&r) == 0 { return "", false, .None }
+	if r_u8(&r) == 0 do return "", false, .None
 	r_bytes(&r)
 	return string(r_bytes(&r)), true, .None
 }

@@ -1,6 +1,5 @@
 #module frontend
 
-#import "base:runtime"
 #import "std:collections"
 
 // The compiler's data model. The front-end reproduces QuickJS-ng's single-pass parser/compiler because the
@@ -168,7 +167,7 @@ A_ECMAScript_ignore: Atom
 init_well_known_atoms :: proc "contextless" () {
 	find :: proc "contextless" (name: string) -> Atom {
 		for n, i in PREDEFINED_ATOMS {
-			if n == name { return Atom(i + 1) }
+			if n == name do return Atom(i + 1)
 		}
 
 		return JS_ATOM_NULL
@@ -587,11 +586,11 @@ Stack_Guard :: struct {
 @(require_results)
 stack_guard_here :: #force_no_inline proc(budget: uintptr) -> Stack_Guard {
 	marker: u8
-	return Stack_Guard {base = uintptr(&marker), budget = budget}
+	return Stack_Guard {base = uintptr(&marker), .budget}
 }
 
 stack_exhausted :: #force_no_inline proc(g: Stack_Guard) -> bool {
-	if g.budget == 0 { return false }
+	if g.budget == 0 do return false
 	marker: u8
 	sp   := uintptr(&marker)
 	used := g.base > sp ?g.base - sp: sp - g.base

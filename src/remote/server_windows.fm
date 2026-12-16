@@ -26,7 +26,6 @@ win :: #import "std:sys/windows"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The wait before trying again when no pipe instance could be made; and after this many failed connects, the wait between
 // them, so a loop that keeps failing does not spin (ms).
@@ -85,7 +84,7 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	if srv.running { return "the remote channel is already running" }
 	if !valid_name(name) { return "invalid name: use letters, digits, '-', '_' and '.'" }
 	// the loop is the caller's, kept until stop (rawptr: on purpose)
-	srv = {loop = (^host.Loop)(rawptr(loop)), handler = handler, on_close = on_close, user = user, max_message = max_message, max_clients = max_clients}
+	srv = {loop = (^host.Loop)(rawptr(loop)), .handler, .on_close, .user, .max_message, .max_clients}
 	srv.pipe_name = tkbase.utf8_to_wstring(pipe_path(name), base.process_allocator())
 	sddl         := (strings.concatenate([]string {"D:P(A;;GA;;;", current_user_sid(), ")"}, context.temp_allocator) or_else "")
 	if sddl == "D:P(A;;GA;;;)" || !ConvertStringSecurityDescriptorToSecurityDescriptorW(tkbase.utf8_to_wstring(sddl, context.temp_allocator), 1, &srv.sd, nil) {
@@ -210,7 +209,7 @@ accept_main :: proc(_: ^thread.Thread) {
 			c.out_event = win.CreateEventW(nil, false, false, nil)
 			conn_start(c)
 		}
-		if win.WaitForSingleObject(srv.stop_event, 0) == win.WAIT_OBJECT_0 { return }
+		if win.WaitForSingleObject(srv.stop_event, 0) == win.WAIT_OBJECT_0 do return
 		pipe = create_instance(false)
 	}
 }
@@ -254,11 +253,11 @@ client_main :: proc(t: ^thread.Thread) {
 		case win.WAIT_OBJECT_0:
 			n: win.DWORD
 			reading = false
-			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return } // the client closed
+			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return // the client closed
 			collections.append_slice(&pending, buf[:n])
-			if !take_lines(c, &pending) { return }
+			if !take_lines(c, &pending) do return
 		case win.WAIT_OBJECT_0 + 1:
-			if !flush_outbox(c) || conn_closing(c) { return }
+			if !flush_outbox(c) || conn_closing(c) do return
 		case:
 			return // the server stops
 		}
@@ -283,7 +282,7 @@ write_all :: proc(c: ^Conn, data: []byte) -> bool {
 			return false
 		}
 		n: win.DWORD
-		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return false }
+		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return false
 		rest = rest[n:]
 	}
 
@@ -304,7 +303,7 @@ current_user_sid :: proc() -> string {
 	if !win.GetTokenInformation(token, .TokenUser, &buf[0], len(buf), &size) { return "" }
 	user := (^TOKEN_USER)(&buf[0])
 	text: win.LPWSTR
-	if !ConvertSidToStringSidW(user.User.Sid, &text) { return "" }
+	if !ConvertSidToStringSidW(user.User.Sid, &text) do return ""
 	defer win.LocalFree(rawptr(text))
 	s, _ := tkbase.wstring_to_utf8(win.wstring(rawptr(text)), -1, context.temp_allocator)
 	return s
@@ -315,7 +314,7 @@ full_path :: proc(p: string) -> string {
 	w := tkbase.utf8_to_wstring(p, context.temp_allocator)
 	buf: [1024]u16
 	n := GetFullPathNameW(w, len(buf), win.LPWSTR(&buf[0]), nil)
-	if n == 0 || int(n) >= len(buf) { return p }
+	if n == 0 || int(n) >= len(buf) do return p
 	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	return err == nil ?s: p
 }

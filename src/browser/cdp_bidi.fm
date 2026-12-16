@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "wb:remote"
-#import "std:os"
 #import "std:encoding/json"
 
 cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, params: json_obj) {
@@ -72,7 +71,7 @@ cdp_bidi_context :: proc(params: json_obj) -> u64 {
 
 @(private = "file")
 cdp_bidi_tab_param :: proc(tab: u64) -> string {
-	if tab == 0 { return "" }
+	if tab == 0 do return ""
 	return fmt.temp(`,"tabId":{}`, tab)
 }
 
@@ -109,7 +108,7 @@ cdp_bidi_tree_result :: proc(app: ^App) -> string {
 	first := true
 
 	for t in tabs_all(app) {
-		if t.view != nil { continue }
+		if t.view != nil do continue
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		fmt.write(&b, `{{"context":"{}","url":{},"children":[],"userContext":"default"}}`, t.id, base.json_quote(t.url))

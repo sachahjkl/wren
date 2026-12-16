@@ -27,7 +27,6 @@ C_Tm :: struct {
 #foreign libc_tz {
 	localtime_r :: proc "c" (timep: ^i64, result: ^C_Tm) -> ^C_Tm ---
 }
-#import "std:collections"
 
 @(private) TZ_NAME_MAX_BYTES :: 64 // room for a zone's IANA name, a terminator included
 @(private) LOCALTIME_LINK_BYTES :: 512 // the target of /etc/localtime
@@ -43,7 +42,7 @@ timezone_name :: proc() -> string {
 	tz_name_done = true
 	set :: proc(raw: string) -> bool {
 		name := strings.trim_space(raw)
-		if name == "" || len(name) >= len(tz_name_cache) { return false }
+		if name == "" || len(name) >= len(tz_name_cache) do return false
 
 		for c in transmute([]u8) name {
 			if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '/' || c == '_' || c == '-' || c == '+') { return false }
@@ -74,10 +73,10 @@ timezone_name :: proc() -> string {
 // Minutes to add to local time at `time_ms` (ms since the Unix epoch) to get UTC: Date.prototype.getTimezoneOffset, with
 // the daylight saving rules of the system's time zone for that date (the C library's: TZ, then /etc/localtime).
 timezone_offset :: proc "contextless" (time_ms: f64) -> i32 {
-	if time_ms != time_ms || time_ms > 8.64e15 || time_ms < -8.64e15 { return 0 }
+	if time_ms != time_ms || time_ms > 8.64e15 || time_ms < -8.64e15 do return 0
 	secs := i64(time_ms) / 1000
 	if time_ms < 0 && i64(time_ms) % 1000 != 0 { secs -= 1 } // floor: the second the instant is in
 	local: C_Tm
-	if localtime_r(&secs, &local) == nil { return 0 }
+	if localtime_r(&secs, &local) == nil do return 0
 	return i32(-local.tm_gmtoff / 60)
 }

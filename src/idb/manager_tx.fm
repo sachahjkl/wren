@@ -2,10 +2,8 @@
 
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Connections, the open / delete handshake, transactions and the journal writer of the Manager (manager.odin).
 
@@ -64,8 +62,7 @@ answer_lists :: proc(o: ^Origin) {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 
 	for wait in collections.to_slice(&o.list_waits) {
-		c, ok := collections.get(&m.clients, wait.client_id)
-		if !ok { continue }
+		c := collections.get(&m.clients, wait.client_id) or_continue
 		w: Writer
 		encode_list(&w, o)
 		push_event(c, Event {kind = .List, req = wait.req, data = collections.to_slice(&w.data)})
@@ -100,7 +97,7 @@ conn_unref :: proc(conn: ^Connection) {
 // Closes a connection that asked to be closed once its transactions are over.
 @(private)
 conn_try_close :: proc(m: ^Manager, conn: ^Connection) {
-	if conn.closed || !conn.close_pending || conn.live_txs > 0 { return }
+	if conn.closed || !conn.close_pending || conn.live_txs > 0 do return
 	conn.closed = true
 	ds         := conn.ds
 
@@ -119,7 +116,7 @@ close_connection :: proc(c: ^Client, id: u64) -> Error {
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	conn, ok := collections.get(&m.conns, id)
-	if !ok || conn.client != c { return .Not_Found }
+	if !ok || conn.client != c do return .Not_Found
 	o, ds := conn.o, conn.ds // (conn_try_close may free it)
 	conn.close_pending = true
 	conn_try_close(m, conn)
@@ -133,7 +130,7 @@ versionchange_done :: proc(c: ^Client, id: u64) {
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	conn, ok := collections.get(&m.conns, id)
-	if !ok || conn.client != c { return }
+	if !ok || conn.client != c do return
 	ds := conn.ds
 	if req := ds.active; req != nil {
 		for x, i in collections.to_slice(&req.waiting_ack) {
@@ -147,9 +144,9 @@ versionchange_done :: proc(c: ^Client, id: u64) {
 // Open
 
 @(private)
-fail_request :: proc(o: ^Origin, ds: ^Db_State, req: ^Request, err: Error) {
+fail_request :: proc(_: ^Origin, ds: ^Db_State, req: ^Request, err: Error) {
 	kind: Event_Kind = .Open_Error if req.kind == .Open else .Delete_Error
-	push_event(req.client, Event {kind = kind, req = req.id, err = err})
+	push_event(req.client, Event {.kind, req = req.id, .err})
 	request_done(ds, req)
 }
 
@@ -183,11 +180,11 @@ start_open :: proc(o: ^Origin, ds: ^Db_State, req: ^Request) {
 }
 
 @(private)
-send_versionchange :: proc(m: ^Manager, ds: ^Db_State, req: ^Request, old, new: u64) {
+send_versionchange :: proc(_: ^Manager, ds: ^Db_State, req: ^Request, old, new: u64) {
 	req.waiting = true
 
 	for conn in collections.to_slice(&ds.conns) {
-		if conn.closed || conn.close_pending { continue }
+		if conn.closed || conn.close_pending do continue
 		push_event(conn.client, Event {kind = .Version_Change, conn = conn.id, v1 = old, v2 = new})
 		conn.refs += 1
 		collections.append(&req.waiting_ack, conn)
@@ -198,11 +195,11 @@ send_versionchange :: proc(m: ^Manager, ds: ^Db_State, req: ^Request, old, new: 
 @(private)
 check_active :: proc(o: ^Origin, ds: ^Db_State) {
 	req := ds.active
-	if req == nil { return }
+	if req == nil do return
 	m := o.m
 	// (a cancelled deletion that is being written stays: its transaction ends it)
 	if req.cancelled && req.tx == nil && !req.writing { request_done(ds, req); return }
-	if !req.waiting { return }
+	if !req.waiting do return
 
 	// connections that closed need no answer
 	for i := req.waiting_ack.count - 1; i >= 0; i -= 1 {
@@ -212,7 +209,7 @@ check_active :: proc(o: ^Origin, ds: ^Db_State) {
 		}
 	}
 
-	if req.waiting_ack.count > 0 { return }
+	if req.waiting_ack.count > 0 do return
 	if ds.conns.count > 0 {
 		if !req.blocked_sent {
 			req.blocked_sent = true
@@ -220,7 +217,7 @@ check_active :: proc(o: ^Origin, ds: ^Db_State) {
 		}
 		return
 	}
-	if req.kind == .Open && !db_resident(o, req.name) { return } // an upgrade may touch every store: they are read first
+	if req.kind == .Open && !db_resident(o, req.name) do return // an upgrade may touch every store: they are read first
 	req.waiting = false
 	switch req.kind {
 	case .Open: begin_upgrade(o, ds, req)
@@ -339,10 +336,10 @@ tx_free :: proc(tx: ^Tx) {
 
 @(private)
 tx_conflicts :: proc(a, b: ^Tx) -> bool {
-	if a.mode == .Read_Only && b.mode == .Read_Only { return false }
-	if a.mode == .Version_Change || b.mode == .Version_Change { return true }
+	if a.mode == .Read_Only && b.mode == .Read_Only do return false
+	if a.mode == .Version_Change || b.mode == .Version_Change do return true
 
-	for x in collections.to_slice(&a.scope) { for y in collections.to_slice(&b.scope) { if x == y { return true } } }
+	for x in collections.to_slice(&a.scope) { for y in collections.to_slice(&b.scope) { if x == y do return true } }
 
 	return false
 }
@@ -351,15 +348,15 @@ tx_conflicts :: proc(a, b: ^Tx) -> bool {
 @(private)
 schedule :: proc(ds: ^Db_State) {
 	for tx, i in collections.to_slice(&ds.txs) {
-		if tx.state != .Pending { continue }
+		if tx.state != .Pending do continue
 		blocked := false
 
 		for j in 0..<i {
 			if ds.txs.data[j].state != .Finished && tx_conflicts(ds.txs.data[j], tx) { blocked = true; break }
 		}
 
-		if blocked { continue }
-		if !tx_stores_ready(ds.o, tx) { continue } // (a store that is not in memory is being read)
+		if blocked do continue
+		if !tx_stores_ready(ds.o, tx) do continue // (a store that is not in memory is being read)
 		tx.state = .Active
 		push_event(tx.client, Event {kind = .Tx_Started, tx = tx.id})
 	}
@@ -372,12 +369,12 @@ begin_transaction :: proc(c: ^Client, conn_id: u64, scope: []u32, mode: Tx_Mode,
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	conn, ok := collections.get(&m.conns, conn_id)
-	if !ok || conn.client != c { return 0, false, .Not_Found }
+	if !ok || conn.client != c do return 0, false, .Not_Found
 	if conn.closed || conn.close_pending || mode == .Version_Change { return 0, false, .Invalid_State }
 	db := find_db(&conn.o.data, conn.ds.name)
-	if db == nil { return 0, false, .Not_Found }
+	if db == nil do return 0, false, .Not_Found
 
-	for s in scope { if find_store(db, s) == nil { return 0, false, .Not_Found } }
+	for s in scope { if find_store(db, s) == nil do return 0, false, .Not_Found }
 
 	tx := tx_new(m, conn, mode, scope, strict)
 	schedule(conn.ds)
@@ -388,7 +385,7 @@ begin_transaction :: proc(c: ^Client, conn_id: u64, scope: []u32, mode: Tx_Mode,
 // back and it hears Tx_Aborted(err). `err` is what the script sees as the reason.
 @(private)
 tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
-	if tx.state == .Finished { return }
+	if tx.state == .Finished do return
 	tx.state = .Finished
 	ds      := tx.ds
 	o       := ds.o
@@ -402,7 +399,7 @@ tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 	if tx.conn != nil {
 		tx.conn.live_txs -= 1
 		if tx.client != nil {
-			push_event(tx.client, Event { kind = .Tx_Complete if committed else .Tx_Aborted, tx = tx.id, err = err })
+			push_event(tx.client, Event { kind = .Tx_Complete if committed else .Tx_Aborted, tx = tx.id, .err })
 		}
 	}
 
@@ -416,7 +413,7 @@ tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 		if committed {
 			push_event(req.client, Event {kind = .Delete_Done, req = req.id, v1 = req.old_version})
 		} else {
-			push_event(req.client, Event {kind = .Delete_Error, req = req.id, err = err})
+			push_event(req.client, Event {kind = .Delete_Error, req = req.id, .err})
 		}
 		request_done(ds, req)
 	}
@@ -440,8 +437,8 @@ tx_abort :: proc(c: ^Client, id: u64, err: Error) -> Error {
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	tx, ok := collections.get(&m.txs, id)
-	if !ok || tx.client != c { return .Not_Found }
-	if tx.state == .Committing || tx.state == .Finished { return .Invalid_State }
+	if !ok || tx.client != c do return .Not_Found
+	if tx.state == .Committing || tx.state == .Finished do return .Invalid_State
 	tx_finish(m, tx, false, err)
 	return .None
 }
@@ -452,8 +449,8 @@ tx_commit :: proc(c: ^Client, id: u64) -> Error {
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	tx, ok := collections.get(&m.txs, id)
-	if !ok || tx.client != c { return .Not_Found }
-	if tx.state != .Active { return .Invalid_State }
+	if !ok || tx.client != c do return .Not_Found
+	if tx.state != .Active do return .Invalid_State
 	tx_commit_internal(m, tx)
 	return .None
 }
@@ -469,7 +466,7 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 	data := collections.array_make(byte, int(tx.redo.data.count + FRAME_HEADER + 1), context.allocator)
 	frame_payload(&data, collections.to_slice(&tx.redo.data))
 	tx.state = .Committing
-	collections.append(&o.wq, Write_Item {tx = tx, data = collections.to_slice(&data), strict = tx.strict})
+	collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
 	request_flush(m, o)
 }
 

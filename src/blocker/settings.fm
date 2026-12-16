@@ -107,8 +107,8 @@ PREFS_EXTRA := [14]config.Def {
 }
 
 register_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, PREFS_CORE[:])
-	config.register(p, PREFS_EXTRA[:])
+	config.register(p, PREFS_CORE)
+	config.register(p, PREFS_EXTRA)
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {

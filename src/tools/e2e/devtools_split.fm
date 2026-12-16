@@ -9,14 +9,13 @@ fmt :: #import "std:format"
 #import "std:math"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 // A page that does nothing by itself (its panels must not change under the comparison).
 @(private = "file") STILL_PAGE :: `<!doctype html><meta charset=utf-8><title>static</title><body style="margin:0;background:#fff"><h1>Nothing moves</h1>`
-@(private = "file") SPLIT_SIZE :: [2]int {1280, 800}
+@(private = "file") SPLIT_SIZE :: [1280, 800]
 @(private = "file") SPLIT_DPI :: 96
 // The widths of the panel in turn: wider, much wider, narrower, narrow.
-@(private = "file") PANEL_WIDTHS :: [6]int {380, 520, 440, 330, 260, 410}
+@(private = "file") PANEL_WIDTHS :: [380, 520, 440, 330, 260, 410]
 // What is compared: the panel without the bar and the page's notices, its header and its first rows.
 @(private = "file") CLIP_TOP :: 84
 @(private = "file") CLIP_HEIGHT :: 90

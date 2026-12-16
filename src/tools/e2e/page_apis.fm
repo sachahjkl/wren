@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 // How far a colour of these pages may be from what is asked of it (they have text and borders near).
 @(private = "file") TOLERANCE :: 24
@@ -18,15 +17,15 @@ fmt :: #import "std:format"
 // examples/site/dialog.html's backdrops over its white page: the UA's black at 10 %, the page's rgb(0 0 128 / 50 %); a place of the page with nothing on it.
 @(private = "file") DEFAULT_BACKDROP := e2e.Color {230, 230, 230, 255}
 @(private = "file") TINTED_BACKDROP := e2e.Color {128, 128, 191, 255}
-@(private = "file") PAGE_CORNER := [2]int {4, 4}
+@(private = "file") PAGE_CORNER := [4, 4]
 // Windows of these pages.
-@(private = "file") LAYOUT_WINDOW := [2]int {800, 500}
-@(private = "file") DEMO_WINDOW := [2]int {900, 700}
+@(private = "file") LAYOUT_WINDOW := [800, 500]
+@(private = "file") DEMO_WINDOW := [900, 700]
 // In a capture of a box of one colour: a place inside it; of the probe's track (200 px wide, half of it painted): one on each side of the half; of the menu: one in its background.
-@(private = "file") INSIDE_A_BOX := [2]int {10, 10}
-@(private = "file") TRACK_PAINTED := [2]int {50, 10}
-@(private = "file") TRACK_EMPTY := [2]int {150, 10}
-@(private = "file") MENU_BACKGROUND := [2]int {6, 30}
+@(private = "file") INSIDE_A_BOX := [10, 10]
+@(private = "file") TRACK_PAINTED := [50, 10]
+@(private = "file") TRACK_EMPTY := [150, 10]
+@(private = "file") MENU_BACKGROUND := [6, 30]
 // A flat colour of a page with nothing near it.
 @(private = "file") FLAT_TOLERANCE :: 8
 // The images of examples/site/remote/late-script.htm (more than network.max_connections_per_host).

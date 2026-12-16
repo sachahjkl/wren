@@ -30,7 +30,7 @@ parsed_destroy :: proc(p: ^Parsed) { base.arena_destroy(&p.arena) }
 
 @(private = "file")
 has_problem :: proc(p: ^Parsed, error: bool, part: string) -> bool {
-	for x in collections.to_slice(&p.problems) { if x.error == error && strings.contains(x.text, part) { return true } }
+	for x in collections.to_slice(&p.problems) { if x.error == error && strings.contains(x.text, part) do return true }
 
 	return false
 }
@@ -38,7 +38,7 @@ has_problem :: proc(p: ^Parsed, error: bool, part: string) -> bool {
 @(private = "file")
 fixture :: proc(name: string) -> string {
 	data, err := os.read_entire_file((strings.concatenate([]string {"examples/extensions/manifests/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 	return string(data)
 }
 

@@ -13,7 +13,6 @@
 // Thread-safe.
 
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 #import "std:sync"
@@ -66,7 +65,7 @@ cache: Cache
 cache_start :: proc(s: Cache_Settings) {
 	sync.mutex_lock(&cache.lock)
 	defer sync.mutex_unlock(&cache.lock)
-	if cache.started { return }
+	if cache.started do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	cache.started  = true
 	cache.settings = s
@@ -136,9 +135,9 @@ lookup :: proc(key: Key, allocator: Allocator = context.allocator) -> []byte {
 	}
 	disk := cache.disk
 	sync.mutex_unlock(&cache.lock)
-	if !disk { return nil }
+	if !disk do return nil
 	code := disk_load(key)
-	if code == nil { return nil }
+	if code == nil do return nil
 	sync.mutex_lock(&cache.lock)
 	cache.stats.disk_hits += 1
 	sync.mutex_unlock(&cache.lock)
@@ -148,7 +147,7 @@ lookup :: proc(key: Key, allocator: Allocator = context.allocator) -> []byte {
 
 // Stores bytecode (copied) in memory and, when it was not on disk already, queues it for the disk.
 store :: proc(key: Key, code: []byte) {
-	if len(code) == 0 { return }
+	if len(code) == 0 do return
 	sync.mutex_lock(&cache.lock)
 	if !cache.started { sync.mutex_unlock(&cache.lock); return }
 	cache.stats.stores += 1
@@ -167,7 +166,7 @@ memory_put :: proc(key: Key, code: []byte) {
 	sync.mutex_lock(&cache.lock)
 	defer sync.mutex_unlock(&cache.lock)
 	limit := cache.settings.memory_bytes
-	if limit <= 0 || i64(len(code)) > limit { return }
+	if limit <= 0 || i64(len(code)) > limit do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	cache.clock += 1
 	if e := collections.get_ptr(&cache.entries, key); e != nil { e.last_use = cache.clock; return }
@@ -204,7 +203,7 @@ disk_load :: proc(key: Key) -> []byte {
 	path := wasm.disk_path(&cache.files, key)
 	defer memory.free(path, base.process_allocator())
 	data, payload := wasm.disk_read(&cache.files, path, key)
-	if data == nil { return nil }
+	if data == nil do return nil
 	defer memory.free(data, base.process_allocator())
 	return (slice.clone(payload, context.temp_allocator) or_else nil)
 }

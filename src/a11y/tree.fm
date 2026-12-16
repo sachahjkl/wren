@@ -14,7 +14,6 @@
 lay :: #import "wb:layout"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 LIVE_REGION_NAME_MAX_BYTES :: 1000 // the text of a live region given as its name
 
@@ -53,15 +52,14 @@ Walk :: struct {
 // The bounds of a text node: the union of the display items that show it (its lines); ok false: none.
 @(private)
 text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
-	if !w.has_lview { return }
+	if !w.has_lview do return
 	l := w.v.layout
 	if !w.text_indexed {
 		w.text_indexed = true
 		w.text_items   = collections.map_make(base.Handle, collections.Array(int), 256, context.temp_allocator)
 
 		for i in 0..<l.items.count {
-			n, _, _, iok := lay.item_source(l, w.v.doc, i)
-			if !iok { continue }
+			n, _, _ := lay.item_source(l, w.v.doc, i) or_continue
 			if lst := collections.get_ptr(&w.text_items, n); lst != nil {
 				collections.append(lst, i)
 			} else {
@@ -72,11 +70,11 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 		}
 	}
 	items, found := collections.get(&w.text_items, h)
-	if !found { return }
+	if !found do return
 
 	for i in collections.to_slice(&items) {
 		b := lay.rect_shift(lay.item_rect(l, &w.lview, &l.items.data[i]), {w.lview.doc_scroll_x, 0}) // (lview: at no vertical scroll; document coordinates)
-		if b.max.x <= b.min.x && b.max.y <= b.min.y { continue }
+		if b.max.x <= b.min.x && b.max.y <= b.min.y do continue
 		if !ok { r = { b.min.x, b.min.y, b.max.x, b.max.y }; ok = true; continue }
 		r = {min(r[0], b.min.x), min(r[1], b.min.y), max(r[2], b.max.x), max(r[3], b.max.y)}
 	}
@@ -94,7 +92,7 @@ char_to_byte :: proc(s: string, index: int) -> int {
 	i := 0
 
 	for _, off in s {
-		if i == index { return off }
+		if i == index do return off
 		i += 1
 	}
 
@@ -122,7 +120,7 @@ byte_to_char :: proc(s: string, off: int) -> int {
 	i := 0
 
 	for _, o in s {
-		if o >= off { return i }
+		if o >= off do return i
 		i += 1
 	}
 
@@ -131,7 +129,7 @@ byte_to_char :: proc(s: string, off: int) -> int {
 
 @(private)
 walk_make :: proc(v: ^View, u: ^platform.A11y_Update, live: ^Live = nil) -> Walk {
-	w     := Walk {v = v, u = u, live = live}
+	w     := Walk {.v, .u, .live}
 	w.kids = collections.array_make(u64, 256, context.temp_allocator)
 	if v.layout != nil && v.layout.valid {
 		w.lview     = lay.view_make(v.layout, v.viewport, 0, cull = false)
@@ -152,11 +150,11 @@ build_walk :: proc(w: ^Walk) -> int {
 	v, u := w.v, w.u
 	root := v.doc.root
 	rn   := dom.get(v.doc, root)
-	if rn == nil { return 0 }
+	if rn == nil do return 0
 
 	for c := rn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(v.doc, c)
-		if cn == nil { break }
+		if cn == nil do break
 		walk(w, c, cn, {}, base.NIL_HANDLE)
 		c = cn.next
 	}
@@ -192,9 +190,9 @@ skipped_tag :: proc(name: string) -> bool {
 
 @(private)
 bounds_of :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool, fixed: bool) {
-	if !w.has_lview || h == base.NIL_HANDLE { return }
+	if !w.has_lview || h == base.NIL_HANDLE do return
 	br, found := lay.box_of_view(w.v.layout, &w.lview, h)
-	if !found { return }
+	if !found do return
 	b := br.bounds
 	// (fixed boxes move with the viewport; lview is made at no vertical scroll, and box_of_view put back the horizontal one)
 	if br.fixed { b.min.y += w.v.doc_scroll; b.max.y += w.v.doc_scroll }
@@ -204,7 +202,7 @@ bounds_of :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool, fixed: bool
 // The role an element has in the tree (Unknown: none, its nodes hang under the nearest node above).
 @(private)
 element_role :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, invisible: bool) -> Role {
-	if invisible { return .Unknown }
+	if invisible do return .Unknown
 	role := role_of(src, h, n)
 	if role == .Unknown && (is_focusable(src, h, n) || has_own_name(src, h) || live_of(src, h, .Unknown) != .Off) { role = .Generic_Container }
 	return role
@@ -247,9 +245,9 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 	case:
 		return
 	}
-	if skipped_tag(n.name) { return }
+	if skipped_tag(n.name) do return
 	gone, invisible := hidden_self(&v.src, h, n)
-	if gone { return }
+	if gone do return
 	if w.live != nil { live_saw_element(w, h, n) }
 	bounds, has_bounds, _ := bounds_of(w, h)
 	if !has_bounds { bounds = parent_bounds }
@@ -264,7 +262,7 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 		walk_children(w, h, n, bounds, has_bounds ?h: pb_src)
 		w.reuse = saved
 	}
-	if role == .Unknown { return } // (not a node: its nodes hang under the nearest node above)
+	if role == .Unknown do return // (not a node: its nodes hang under the nearest node above)
 
 	kids := (memory.make_slice(u64, int(w.kids.count - mark), context.temp_allocator) or_else nil)
 	copy(kids, collections.to_slice(&w.kids)[mark:])
@@ -283,7 +281,7 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 @(private)
 emit_text :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_src: base.Handle) -> bool {
 	t := collapse(n.text)
-	if t == "" { return false }
+	if t == "" do return false
 	// its own lines' bounds, else its parent's
 	bounds, own := text_bounds(w, h)
 	if !own { bounds = parent_bounds }
@@ -291,7 +289,7 @@ emit_text :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32,
 	if bounds != {} { platform.a11y_bounds(w.u, f64(bounds[0]), f64(bounds[1]), f64(bounds[2]), f64(bounds[3])) }
 	platform.a11y_children(w.u, nil)
 	platform.a11y_str(w.u, .Value, t)
-	if w.live != nil { live_record(w, u64(h), Rec { el = h, kind = .Text, role = .Label, own_box = own, pb_src = pb_src, bounds = bounds }, nil, index) }
+	if w.live != nil { live_record(w, u64(h), Rec { el = h, kind = .Text, role = .Label, own_box = own, .pb_src, .bounds }, nil, index) }
 	return true
 }
 
@@ -451,8 +449,8 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	if w.live != nil {
 		fixed := false
 		if has_bounds { _, _, fixed = bounds_of(w, h) }
-		if text_field { live_record(w, run_id(h), Rec { el = h, kind = .Run, role = .Text_Run, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds }, nil, run_index) }
-		live_record(w, id, Rec {el = h, kind = .Element, role = role, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds, click = .Click in actions, graft = grafted}, run_kids, index)
+		if text_field { live_record(w, run_id(h), Rec { el = h, kind = .Run, role = .Text_Run, own_box = has_bounds, .fixed, .pb_src, .bounds }, nil, run_index) }
+		live_record(w, id, Rec {el = h, kind = .Element, .role, own_box = has_bounds, .fixed, .pb_src, .bounds, click = .Click in actions, graft = grafted}, run_kids, index)
 	}
 }
 
@@ -475,7 +473,7 @@ walk_children :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, bounds: [4]f32, pb
 
 	for c := first; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
-		if cn == nil { break }
+		if cn == nil do break
 		walk(w, c, cn, bounds, pb_src)
 		c = cn.next
 	}
@@ -508,15 +506,15 @@ aria_true :: proc(src: ^Source, h: base.Handle, name: string) -> bool {
 // Disabled: the disabled attribute of a control (or of a fieldset around it, its first legend apart), aria-disabled.
 @(private)
 is_disabled :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> bool {
-	if aria_true(src, h, "aria-disabled") { return true }
+	if aria_true(src, h, "aria-disabled") do return true
 	switch n.name {
 	case "button", "input", "select", "textarea", "optgroup", "option", "fieldset":
-		if has_attr(src, h, "disabled") { return true }
+		if has_attr(src, h, "disabled") do return true
 
 		for p := n.parent; p != base.NIL_HANDLE; {
 			pn := dom.get(src.doc, p)
-			if pn == nil || pn.kind != .Element { break }
-			if pn.name == "fieldset" && has_attr(src, p, "disabled") { return true }
+			if pn == nil || pn.kind != .Element do break
+			if pn.name == "fieldset" && has_attr(src, p, "disabled") do return true
 			if pn.name == "select" && n.name == "option" && has_attr(src, p, "disabled") { return true }
 			p = pn.parent
 		}
@@ -527,7 +525,7 @@ is_disabled :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> bool {
 // What a click does something to: links, buttons, controls, summaries, options, ARIA widgets, and elements with a
 // click listener.
 @(private)
-clickable :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> bool {
+clickable :: proc(src: ^Source, h: base.Handle, _: ^dom.Node, role: Role) -> bool {
 	#partial switch role {
 	case .Link, .Button, .Check_Box, .Radio_Button, .Switch, .Tab, .Menu_Item, .Menu_Item_Check_Box, .Menu_Item_Radio,
 		.List_Box_Option, .Disclosure_Triangle, .Tree_Item, .Combo_Box, .Color_Well:
@@ -558,7 +556,7 @@ toggled_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (p
 	}
 	if n.name == "input" {
 		if src.forms != nil {
-			if forms.indeterminate(src.forms, h) { return .Mixed, true }
+			if forms.indeterminate(src.forms, h) do return .Mixed, true
 			return forms.checked(src.forms, h) ? .True: .False, true
 		}
 		return has_attr(src, h, "checked") ? .True: .False, true
@@ -581,7 +579,7 @@ selected_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 	#partial switch role {
 	case .Tab, .List_Box_Option, .Row, .Grid_Cell, .Tree_Item, .Cell, .Column_Header, .Row_Header:
 		if v, ok := attr(src, h, "aria-selected"); ok { return base.ascii_equal_fold(strings.trim_space(v), "true"), true }
-		if role == .Tab || role == .List_Box_Option { return false, true }
+		if role == .Tab || role == .List_Box_Option do return false, true
 	}
 	return false, false
 }
@@ -590,8 +588,8 @@ selected_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 expanded_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (bool, bool) {
 	if v, ok := attr(src, h, "aria-expanded"); ok {
 		t := base.ascii_lower(strings.trim_space(v))
-		if t == "true" { return true, true }
-		if t == "false" { return false, true }
+		if t == "true" do return true, true
+		if t == "false" do return false, true
 	}
 	if n.name == "summary" {
 		// the summary of a details says whether it is open
@@ -599,7 +597,7 @@ expanded_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 			return has_attr(src, n.parent, "open"), true
 		}
 	}
-	if role == .Combo_Box && n.name == "select" { return false, true }
+	if role == .Combo_Box && n.name == "select" do return false, true
 	return false, false
 }
 
@@ -609,7 +607,7 @@ level_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> int 
 		if l := parse_int(v, 0); l > 0 { return l }
 	}
 	if role == .Heading && len(n.name) == 2 && n.name[0] == 'h' && n.name[1] >= '1' && n.name[1] <= '6' { return int(n.name[1] - '0') }
-	if role == .Heading { return 2 } // (role=heading without a level: ARIA's default)
+	if role == .Heading do return 2 // (role=heading without a level: ARIA's default)
 	return 0
 }
 
@@ -620,8 +618,8 @@ position_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 	if p, pok := attr(src, h, "aria-posinset"); pok {
 		pos = parse_int(p, 0)
 		if s, sok := attr(src, h, "aria-setsize"); sok { size = parse_int(s, 0) }
-		if pos > 0 && size >= pos { return pos, size, true }
-		if pos > 0 { return pos, pos, true }
+		if pos > 0 && size >= pos do return pos, size, true
+		if pos > 0 do return pos, pos, true
 	}
 	#partial switch role {
 	case .List_Item, .List_Box_Option, .Tab, .Menu_Item, .Menu_Item_Check_Box, .Menu_Item_Radio, .Tree_Item:
@@ -629,11 +627,11 @@ position_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 		return 0, 0, false
 	}
 	pn := dom.get(src.doc, n.parent)
-	if pn == nil { return 0, 0, false }
+	if pn == nil do return 0, 0, false
 
 	for c := pn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(src.doc, c)
-		if cn == nil { break }
+		if cn == nil do break
 		if cn.kind == .Element && cn.name == n.name && role_of(src, c, cn) == role {
 			if g, _ := hidden_self(src, c, cn); !g {
 				size += 1
@@ -657,7 +655,7 @@ numbers :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 	}
 	num :: proc(s: string) -> (f64, bool) {
 		t := strings.trim_space(s)
-		if t == "" { return 0, false }
+		if t == "" do return 0, false
 		v: f64
 		neg := false
 		i   := 0
@@ -669,12 +667,12 @@ numbers :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 		for; i < len(t); i += 1 {
 			ch := t[i]
 			if ch == '.' && !dot { dot = true; continue }
-			if ch < '0' || ch > '9' { break }
+			if ch < '0' || ch > '9' do break
 			digits += 1
 			if dot { div *= 10; frac += f64(ch - '0') / div } else { int_part = int_part * 10 + f64(ch - '0') }
 		}
 
-		if digits == 0 { return 0, false }
+		if digits == 0 do return 0, false
 		v = int_part + frac
 		return neg ? - v: v, true
 	}
@@ -731,14 +729,14 @@ popup_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (platform.A11y_Pop
 		case "dialog": return .Dialog, true
 		}
 	}
-	if role == .Combo_Box { return .Listbox, true }
+	if role == .Combo_Box do return .Listbox, true
 	return .Menu, false
 }
 
 @(private)
 refs :: proc(w: ^Walk, h: base.Handle, name: string, kind: platform.A11y_Prop_Kind) {
 	v, ok := attr(&w.v.src, h, name)
-	if !ok { return }
+	if !ok do return
 	ids := collections.array_make(u64, 4, context.temp_allocator)
 
 	for id in (strings.fields(v, context.temp_allocator) or_else nil) {
@@ -760,7 +758,7 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := dom.get(d, c)
-				if cn == nil { break }
+				if cn == nil do break
 				if cn.kind == .Element {
 					switch cn.name {
 					case "thead", "tbody", "tfoot": count_rows(d, c, rows, cols)
@@ -770,7 +768,7 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 
 						for x := cn.first_child; x != base.NIL_HANDLE; {
 							xn := dom.get(d, x)
-							if xn == nil { break }
+							if xn == nil do break
 							if xn.kind == .Element && (xn.name == "td" || xn.name == "th") { k += max(parse_int(attr_of(d, x, "colspan"), 1), 1) }
 							x = xn.next
 						}
@@ -785,14 +783,14 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 		if rows > 0 { platform.a11y_int(w.u, .Row_Count, u64(rows)) }
 		if cols > 0 { platform.a11y_int(w.u, .Column_Count, u64(cols)) }
 	case .Cell, .Grid_Cell, .Column_Header, .Row_Header:
-		if n.name != "td" && n.name != "th" { return }
+		if n.name != "td" && n.name != "th" do return
 		col := 0
 		pn  := dom.get(d, n.parent)
-		if pn == nil { return }
+		if pn == nil do return
 
 		for x := pn.first_child; x != base.NIL_HANDLE && x != h; {
 			xn := dom.get(d, x)
-			if xn == nil { break }
+			if xn == nil do break
 			if xn.kind == .Element && (xn.name == "td" || xn.name == "th") { col += max(parse_int(attr_of(d, x, "colspan"), 1), 1) }
 			x = xn.next
 		}
@@ -801,7 +799,7 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 		if cs := parse_int(attr_of(d, h, "colspan"), 1); cs > 1 { platform.a11y_int(w.u, .Column_Span, u64(cs)) }
 		if rs := parse_int(attr_of(d, h, "rowspan"), 1); rs > 1 { platform.a11y_int(w.u, .Row_Span, u64(rs)) }
 	case .Row:
-		if n.name != "tr" { return }
+		if n.name != "tr" do return
 		// the index among the rows of the table (row groups in order)
 		idx   := 0
 		table := n.parent
@@ -810,7 +808,7 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 
 		for cur := dom.next_in_tree(d, table, table); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, table) {
 			cn := dom.get(d, cur)
-			if cn == nil || cn.kind != .Element || cn.name != "tr" { continue }
+			if cn == nil || cn.kind != .Element || cn.name != "tr" do continue
 			if cur == h { found = true; break }
 			idx += 1
 		}

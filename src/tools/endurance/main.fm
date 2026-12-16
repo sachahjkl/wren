@@ -142,15 +142,15 @@ Row :: collections.Map(string, string)
 
 read_csv :: proc(path: string) -> (rows: []Row, ok: bool) {
 	data, err := os.read_entire_file(path, context.allocator)
-	if err != .None { return nil, false }
+	if err != .None do return nil, false
 	lines := (strings.split_lines(string(data), context.allocator) or_else nil)
-	if len(lines) == 0 { return nil, false }
+	if len(lines) == 0 do return nil, false
 	header := (strings.split(strings.trim_right(lines[0], "\r"), ",", context.allocator) or_else nil)
 	out: collections.Array(Row)
 
 	for raw in lines[1:] {
 		line := strings.trim_right(raw, "\r")
-		if line == "" { continue }
+		if line == "" do continue
 		r := collections.map_make(string, string, 0, context.allocator)
 
 		for v, i in (strings.split(line, ",", context.allocator) or_else nil) { if i < len(header) { collections.set(&r, header[i], v) } }
@@ -193,19 +193,19 @@ Growth_Check :: struct {
 print_snapshot_growth :: proc(o: ^Options) {
 	read_snapshot :: proc(path: string) -> (lines: []string) {
 		data, err := os.read_entire_file(path, context.temp_allocator)
-		if err != .None { return nil }
+		if err != .None do return nil
 		return (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	}
 	before := read_snapshot(fmt.temp("{}/snapshot_{}.txt", o.out, o.warmup))
 	after  := read_snapshot(fmt.temp("{}/snapshot_{}.txt", o.out, o.cycles))
-	if before == nil || after == nil { return }
+	if before == nil || after == nil do return
 	Count :: struct { blocks, bytes: i64 }
 	Grew :: struct { blocks, bytes: i64, place: string }
 	old := collections.map_make(string, Count, 256, context.temp_allocator)
 
 	for l in before {
 		f := (strings.split_n(strings.trim_right(l, "\r"), "\t", 3, context.temp_allocator) or_else nil)
-		if len(f) < 3 { continue }
+		if len(f) < 3 do continue
 		a, _ := strconv.parse_i64(f[0])
 		b, _ := strconv.parse_i64(f[1])
 		collections.set(&old, f[2], {a, b})
@@ -215,19 +215,19 @@ print_snapshot_growth :: proc(o: ^Options) {
 
 	for l in after {
 		f := (strings.split_n(strings.trim_right(l, "\r"), "\t", 3, context.temp_allocator) or_else nil)
-		if len(f) < 3 { continue }
+		if len(f) < 3 do continue
 		a, _ := strconv.parse_i64(f[0])
 		b, _ := strconv.parse_i64(f[1])
 		was  := (collections.get(&old, f[2]) or_else {})
 		if a - was.blocks > 0 || b - was.bytes > GREW_MIN_BYTES { collections.append(&grew, Grew { a - was.blocks, b - was.bytes, f[2] }) }
 	}
 
-	if grew.count == 0 { return }
+	if grew.count == 0 do return
 	slice.sort_by(collections.to_slice(&grew), proc(x, y: Grew) -> bool { return x.bytes > y.bytes })
 	_ = os.write_standard_output("grew after the warm-up (blocks, bytes, place):\n")
 
 	for g, i in collections.to_slice(&grew) {
-		if i >= GREW_SHOWN { break }
+		if i >= GREW_SHOWN do break
 		_ = os.write_standard_output(fmt.to_string("  {} {} {}\n", g.blocks, g.bytes, g.place))
 	}
 }

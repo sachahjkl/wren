@@ -22,7 +22,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
-#import "std:os"
 
 ERR_PARSE :: -32700
 ERR_REQUEST :: -32600
@@ -42,7 +41,7 @@ Request :: struct {
 parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocator) -> (req: Request, code: int, message: string) {
 	req.id     = "null"
 	root, err := json.parse(line, {}, allocator)
-	if err.kind != .None { return req, ERR_PARSE, "invalid JSON" }
+	if err.kind != .None do return req, ERR_PARSE, "invalid JSON"
 	obj, is_obj := root.(json.Object)
 	if !is_obj { return req, ERR_REQUEST, "a request is a JSON object" }
 	if v, ok := json.object_get(&obj, "id"); ok { req.id = id_text(v, allocator) }
@@ -60,8 +59,8 @@ parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocato
 @(private)
 id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) -> string {
 	#partial switch x in v {
-	case json.Integer: return fmt.to_string("{}", i64(x), allocator = allocator)
-	case json.Float: return fmt.to_string("{}", f64(x), allocator = allocator)
+	case json.Integer: return fmt.to_string("{}", x, allocator = allocator)
+	case json.Float: return fmt.to_string("{}", x, allocator = allocator)
 	case json.String:
 		b := strings.builder_make(0, allocator)
 		base.write_json_string(&b, string(x))
@@ -111,13 +110,13 @@ param_int :: proc(p: json.Object, key: string, default: int = 0) -> (int, bool) 
 param_float :: proc(p: json.Object, key: string, default: f64 = 0.0) -> (f64, bool) {
 	#partial switch v in (json.object_get(&p, key) or_else nil) {
 	case json.Integer: return f64(v), true
-	case json.Float: return f64(v), true
+	case json.Float: return v, true
 	}
 	return default, false
 }
 
 param_bool :: proc(p: json.Object, key: string, default: bool = false) -> (bool, bool) {
-	if v, ok := (json.object_get(&p, key) or_else nil).(json.Boolean); ok { return bool(v), true }
+	if v, ok := (json.object_get(&p, key) or_else nil).(json.Boolean); ok { return v, true }
 	return default, false
 }
 

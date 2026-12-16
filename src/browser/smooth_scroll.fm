@@ -39,7 +39,7 @@ SCROLL_PREFS := [3]config.Def {
 		description = "Animate high-resolution wheels and touchpads too (deltas that are not whole notches). Off: they move at once, as their own stream of small steps is already smooth."},
 }
 
-register_scroll_prefs :: proc(p: ^config.Prefs) { config.register(p, SCROLL_PREFS[:]) }
+register_scroll_prefs :: proc(p: ^config.Prefs) { config.register(p, SCROLL_PREFS) }
 
 Smooth_Settings :: struct {
 	mode:    ui.Smooth_Scroll, // scrolling.smooth: as the animations (Follow), always or never
@@ -90,8 +90,8 @@ curve_start_slope :: proc(curve: ui.Scroll_Curve, k: f64) -> f64 {
 
 // Where the axis is at `now`, its speed (units per ms) and whether it is done (then pos == to exactly).
 axis_sample :: proc(a: ^Axis_Anim, now: f64) -> (pos, vel: f64, done: bool) {
-	if !a.active { return a.to, 0, true }
-	if a.dur <= 0 || now >= a.start + a.dur { return a.to, 0, true }
+	if !a.active do return a.to, 0, true
+	if a.dur <= 0 || now >= a.start + a.dur do return a.to, 0, true
 	s     := max(now - a.start, 0) / a.dur
 	p, dp := ui.scroll_curve_eval(a.curve, a.k, s)
 	return a.from + (a.to - a.from) * p, (a.to - a.from) * dp / a.dur, false
@@ -167,7 +167,7 @@ smooth_init :: proc(app: ^App) {
 		}, app)
 }
 
-smooth_shutdown :: proc(app: ^App) {}
+smooth_shutdown :: proc(_: ^App) {}
 
 smooth_destroy :: proc(s: ^Smooth_Scroll) {
 	collections.destroy(&s.anims)
@@ -197,7 +197,7 @@ smooth_of :: proc(t: ^Tab) -> ^Smooth_Scroll {
 
 @(private = "file")
 find_anim :: proc(s: ^Smooth_Scroll, node: base.Handle) -> ^Scroller_Anim {
-	for &a in collections.to_slice(&s.anims) { if a.node == node { return &a } }
+	for &a in collections.to_slice(&s.anims) { if a.node == node do return &a }
 
 	return nil
 }
@@ -212,7 +212,7 @@ scroller_state :: proc(app: ^App, t: ^Tab, node: base.Handle) -> (cur, limit: [2
 		return {t.layout.doc_scroll_x, t.scroll}, {hi, hi_y}, t.layout.valid
 	}
 	m, mok := lay.scroll_max(&t.layout, node)
-	if !mok { return }
+	if !mok do return
 	c, _ := lay.scroll_of(&t.layout, node)
 	return c, m, true
 }
@@ -246,21 +246,20 @@ smooth_pending :: proc(app: ^App, t: ^Tab, node: base.Handle) -> [2]f32 {
 // Moves a scroller to `target` (clamped to its range), animated over `dur_ms` when smooth scrolling is allowed, else at
 // once. Returns false when it cannot move (already there).
 smooth_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, target: [2]f32, dur_ms: f64) -> bool {
-	cur, limit, ok := scroller_state(app, t, node)
-	if !ok { return false }
-	lo := scroller_low(t, node)
-	to := [2]f32 {clamp(target.x, lo.x, limit.x), clamp(target.y, lo.y, limit.y)}
-	s  := smooth_of(t)
-	a  := find_anim(s, node)
+	cur, limit := scroller_state(app, t, node) or_return
+	lo         := scroller_low(t, node)
+	to         := [2]f32 {clamp(target.x, lo.x, limit.x), clamp(target.y, lo.y, limit.y)}
+	s := smooth_of(t)
+	a := find_anim(s, node)
 	request_frames(app, 2)
 	if !smooth_allowed(app) || dur_ms <= 0 {
 		if a != nil { a.axis = {} }
-		if to == cur { return false }
+		if to == cur do return false
 		scroller_set(t, node, to)
 		return true
 	}
 	if a == nil {
-		collections.append(&s.anims, Scroller_Anim {node = node, applied = cur})
+		collections.append(&s.anims, Scroller_Anim {.node, applied = cur})
 		a = &s.anims.data[s.anims.count - 1]
 	}
 	pacer := pacer_of(app)
@@ -277,7 +276,7 @@ smooth_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, target: [2]f32, 
 		} else {
 			start = now - pacer.period_ms // this frame already shows the first step
 		}
-		if f64(to[k]) == (ax.active ?ax.to: f64(cur[k])) { continue }
+		if f64(to[k]) == (ax.active ?ax.to: f64(cur[k])) do continue
 		axis_retarget(ax, pos, vel, f64(to[k]), start, dur_ms, app.smooth_cfg.curve, app.smooth_cfg.impulse)
 		moved = true
 	}
@@ -298,7 +297,7 @@ smooth_stop :: proc(t: ^Tab) {
 // Every frame, before the page is drawn: moves the animated scrollers to their place at the frame's time. True while
 // some still move (the loop draws the next frame).
 smooth_tick :: proc(app: ^App, t: ^Tab) -> bool {
-	if t == nil || t.page == nil || t.kind != .Web { return false }
+	if t == nil || t.page == nil || t.kind != .Web do return false
 	page_world_check("smooth_tick: scrollers moved in a chrome frame, or during a page thread pass")
 	s    := smooth_of(t)
 	now  := pacer_of(app).frame_ms
@@ -325,7 +324,7 @@ smooth_tick :: proc(app: ^App, t: ^Tab) -> bool {
 
 		for k in 0..<2 {
 			ax := &a.axis[k]
-			if !ax.active { continue }
+			if !ax.active do continue
 			// the range may have shrunk (a layout pass): the end follows
 			ax.to       = clamp(ax.to, f64(lo[k]), f64(limit[k]))
 			p, _, done := axis_sample(ax, now)
@@ -346,7 +345,7 @@ smooth_tick :: proc(app: ^App, t: ^Tab) -> bool {
 // A wheel event over the page: `p` relative to the page area, `d` in device px (+ = toward the end). The scroller under
 // the pointer that can still move that way (counting where it is already going) takes it, else the document.
 smooth_wheel :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2, precise: bool) {
-	if !t.layout.valid { return }
+	if !t.layout.valid do return
 	node := wheel_scroller(app, t, p, d)
 	dur  := app.smooth_cfg.wheel_ms
 	if precise && !app.smooth_cfg.precise_wheel { dur = 0 }
@@ -355,14 +354,14 @@ smooth_wheel :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2, precise: bool) {
 
 // A wheel's turn in notches, per axis. Shift turns a vertical wheel into a horizontal one, as in other browsers.
 wheel_axes :: proc(ev: platform.Event) -> draw.Vec2 {
-	if .Shift in ev.mods && ev.delta.x == 0 { return { ev.delta.y, 0 } }
+	if .Shift in ev.mods && ev.delta.x == 0 do return { ev.delta.y, 0 }
 	return ev.delta
 }
 
 // A finger's pan over the page (touch_shell.odin): at once (the content follows the finger), the scroller under `p`
 // that can move that way, else the document. Returns the scroller (NIL: the document), for the fling after it.
 touch_scroll :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> base.Handle {
-	if !t.layout.valid { return base.NIL_HANDLE }
+	if !t.layout.valid do return base.NIL_HANDLE
 	node := wheel_scroller(app, t, p, d)
 	smooth_scroll_by(app, t, node, d, 0)
 	return node
@@ -375,7 +374,7 @@ touch_scroll :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> base.Handle {
 scroller_axes_under :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (node: base.Handle, can_x, can_y, is_doc, found: bool) {
 	can_axis :: proc(app: ^App, t: ^Tab, node: base.Handle, d: draw.Vec2) -> bool {
 		_, limit, ok := scroller_state(app, t, node)
-		if !ok { return false }
+		if !ok do return false
 		pend   := smooth_pending(app, t, node)
 		lo     := scroller_low(t, node)
 		nx, ny := clamp(pend.x + d.x, lo.x, limit.x), clamp(pend.y + d.y, lo.y, limit.y)
@@ -405,7 +404,7 @@ scroller_axes_under :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (node: base.Han
 		can_y ||= y
 	}
 
-	if found { return }
+	if found do return
 	// nothing moves yet, but allow a document Y session when the page can grow taller than the view
 	_, limit, ok := scroller_state(app, t, base.NIL_HANDLE)
 	if ok && limit.y > AUTOSCROLL_MIN_RANGE { return base.NIL_HANDLE, false, true, true, true }
@@ -417,7 +416,7 @@ scroller_axes_under :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (node: base.Han
 scroll_chain_by :: proc(app: ^App, t: ^Tab, node: base.Handle, d: draw.Vec2) {
 	take :: proc(app: ^App, t: ^Tab, node: base.Handle, d: draw.Vec2) -> draw.Vec2 {
 		_, limit, ok := scroller_state(app, t, node)
-		if !ok { return d }
+		if !ok do return d
 		pend := smooth_pending(app, t, node)
 		lo   := scroller_low(t, node)
 		to   := draw.Vec2 {clamp(pend.x + d.x, lo.x, limit.x), clamp(pend.y + d.y, lo.y, limit.y)}
@@ -440,10 +439,10 @@ wheel_scroller :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> base.Handle {
 	l := &t.layout
 	v := tab_view(t, draw.rect_size(active_window(app).page_rect), t.scroll, cull = false)
 	h := lay.hit_test_view(l, v, p)
-	if h.item == lay.NONE { return base.NIL_HANDLE }
+	if h.item == lay.NONE do return base.NIL_HANDLE
 	can :: proc(app: ^App, t: ^Tab, node: base.Handle, d: draw.Vec2) -> bool {
 		_, limit, ok := scroller_state(app, t, node)
-		if !ok { return false }
+		if !ok do return false
 		pend   := smooth_pending(app, t, node)
 		lo     := scroller_low(t, node)
 		nx, ny := clamp(pend.x + d.x, lo.x, limit.x), clamp(pend.y + d.y, lo.y, limit.y)
@@ -452,9 +451,9 @@ wheel_scroller :: proc(app: ^App, t: ^Tab, p, d: draw.Vec2) -> base.Handle {
 	if b := &l.boxes.data[h.box]; l.fin.data[h.box].scroll_space != lay.NONE && can(app, t, b.node, d) { return b.node }
 
 	for s := l.items.data[h.item].space; s != lay.NONE; s = l.spaces.data[s].parent {
-		if l.spaces.data[s].kind != .Scroll { continue }
+		if l.spaces.data[s].kind != .Scroll do continue
 		node := l.boxes.data[l.spaces.data[s].box].node
-		if can(app, t, node, d) { return node }
+		if can(app, t, node, d) do return node
 	}
 
 	return base.NIL_HANDLE
@@ -480,8 +479,8 @@ scroll_document_to :: proc(app: ^App, t: ^Tab, to: [2]f32, smooth: bool) {
 // Where a scroller at `cur` showing `port` px of an axis goes to have `lo`..`hi` in view, nearest edge first; where it is
 // when that shows already (scrollIntoView's "nearest"; a fragment's inline axis).
 scroll_nearest :: proc(lo, hi, port, cur: f32) -> f32 {
-	if lo >= cur && hi <= cur + port { return cur }
-	if hi - lo > port || lo < cur { return lo }
+	if lo >= cur && hi <= cur + port do return cur
+	if hi - lo > port || lo < cur do return lo
 	return hi - port
 }
 
@@ -501,7 +500,7 @@ Bar_Hit :: struct {
 // A bar's hit from its track and thumb: its arrows and rail.
 @(private = "file")
 bar_hit :: proc(l: ^Layout, node: base.Handle, vertical: bool, track, thumb: lay.Rect, lo, limit, port: f32) -> Bar_Hit {
-	h := Bar_Hit {node = node, vertical = vertical, track = track, thumb = thumb, rail = track, lo = lo, limit = limit, port = port}
+	h := Bar_Hit {.node, .vertical, .track, .thumb, rail = track, .lo, .limit, .port}
 	if !l.settings.scrollbar_overlay { h.arrows[0], h.arrows[1], h.rail = lay.classic_parts(track, vertical) }
 	return h
 }
@@ -510,7 +509,7 @@ bar_hit :: proc(l: ^Layout, node: base.Handle, vertical: bool, track, thumb: lay
 // container's.
 scrollbar_at :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (hit: Bar_Hit, ok: bool) {
 	l := &t.layout
-	if !l.valid { return }
+	if !l.valid do return
 	size := draw.rect_size(active_window(app).page_rect)
 	port := lay.doc_port(l, size)
 	slop := l.settings.scrollbar_overlay ?l.settings.scrollbar_margin * l.scale: 0 // the margin around a thin bar takes the press too
@@ -526,17 +525,17 @@ scrollbar_at :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (hit: Bar_Hit, ok: boo
 		return bar_hit(l, base.NIL_HANDLE, false, track, thumb, lo, hi, port.x), true
 	}
 	v := tab_view(t, size, t.scroll, cull = false)
-	if v == nil { return }
+	if v == nil do return
 
 	for i := l.items.count - 1; i >= 0; i -= 1 {
 		it := &l.items.data[i]
 		if it.kind != .Scrollbar || l.spaces.data[it.space].xform != lay.NONE { continue }
 		track := lay.item_rect(l, v, it)
-		if !inside(grow(track, slop), p) { continue }
-		if it.clip != lay.NONE && !lay.clip_contains(l, v, it.clip, p) { continue }
+		if !inside(grow(track, slop), p) do continue
+		if it.clip != lay.NONE && !lay.clip_contains(l, v, it.clip, p) do continue
 		b  := &l.boxes.data[it.box]
 		ss := l.fin.data[it.box].scroll_space
-		if ss == lay.NONE { continue }
+		if ss == lay.NONE do continue
 		sp       := &l.spaces.data[ss]
 		vertical := .Vertical in it.flags
 		ax       := vertical ?1: 0
@@ -550,20 +549,20 @@ scrollbar_at :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (hit: Bar_Hit, ok: boo
 // How the bar of `node` in `l` looks now.
 bar_look :: proc(l: ^Layout, node: base.Handle, vertical: bool) -> Bar_Look {
 	o := &the_app.page_render.bar
-	if o.layout != l || o.node != node || o.vertical != vertical { return {} }
+	if o.layout != l || o.node != node || o.vertical != vertical do return {}
 	return o.look
 }
 
 bar_over_set :: proc(app: ^App, over: Bar_Over) {
-	if app.page_render.bar == over { return }
+	if app.page_render.bar == over do return
 	app.page_render.bar = over
 	request_frames(app, 2)
 }
 
 @(private = "file")
 bar_part_at :: proc(hit: Bar_Hit, p: draw.Vec2) -> Bar_Part {
-	if lay.rect_contains(hit.arrows[0], p) { return .Start }
-	if lay.rect_contains(hit.arrows[1], p) { return .End }
+	if lay.rect_contains(hit.arrows[0], p) do return .Start
+	if lay.rect_contains(hit.arrows[1], p) do return .End
 	return lay.rect_contains(hit.thumb, p) ? .Thumb: .Track
 }
 
@@ -586,16 +585,16 @@ scrollbar_press :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	wnd := active_window(app)
 	if ev.kind != .Mouse_Press || ev.button != .Left || !t.layout.valid || !draw.rect_contains(wnd.page_rect, ev.pos) { return false }
 	g := gesture_of(app)
-	if !gesture_free(g) { return false }
+	if !gesture_free(g) do return false
 	p       := ev.pos - wnd.page_rect.min
 	hit, ok := scrollbar_at(app, t, p)
 	#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {}\n", "scrollbar press", fmt.temp("[{}, {}]", p[0], p[1]), ok, "<Bar_Hit>")) }
-	if !ok { return false }
+	if !ok do return false
 	if hit.limit <= hit.lo { gesture_take(app, t, .Spent, .Left); return true } // a classic bar with nothing to scroll still takes its press
 	ax := hit.vertical ?1: 0
 
 	for r, i in hit.arrows {
-		if !lay.rect_contains(r, p) { continue }
+		if !lay.rect_contains(r, p) do continue
 		// an arrow: a line that way, again and again while it is held (smooth_tick)
 		gesture_take(app, t, .Arrow, .Left)
 		g.arrow = Arrow_Hold {over = true, node = hit.node, button = r, next_ms = pacer_of(app).frame_ms + ARROW_REPEAT_DELAY_MS}
@@ -635,7 +634,7 @@ scrollbar_thumb_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	g   := gesture_of(app)
 	#partial switch ev.kind {
 	case .Mouse_Move:
-		if !t.layout.valid { return true }
+		if !t.layout.valid do return true
 		p  := ev.pos - wnd.page_rect.min
 		dr := g.thumb
 		ax := dr.vertical ?1: 0
@@ -648,7 +647,7 @@ scrollbar_thumb_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		request_frames(app, 2)
 		return true
 	case .Mouse_Release:
-		if ev.button != .Left { return false }
+		if ev.button != .Left do return false
 		bar_let_go(app, t, ev, draw.rect_contains(wnd.page_rect, ev.pos))
 		return true
 	}
@@ -664,7 +663,7 @@ scrollbar_arrow_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		g.arrow.over = lay.rect_contains(g.arrow.button, ev.pos - wnd.page_rect.min)
 		return true
 	case .Mouse_Release:
-		if ev.button != .Left { return false }
+		if ev.button != .Left do return false
 		bar_let_go(app, t, ev, draw.rect_contains(wnd.page_rect, ev.pos))
 		return true
 	}

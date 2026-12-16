@@ -2,7 +2,6 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
-#import "std:os"
 #import "base:target"
 
 // Where a Wren listens. On Windows the named pipe \\.\pipe\wren-remote-<name>; elsewhere the Unix socket
@@ -15,7 +14,7 @@ PROTOCOL_VERSION :: 1
 
 // A name made of letters, digits, '-', '_' and '.', short enough for a pipe name. Anything else would be a path.
 valid_name :: proc(name: string) -> bool {
-	if name == "" || len(name) > 64 || name[0] == '.' { return false }
+	if name == "" || len(name) > 64 || name[0] == '.' do return false
 
 	for c in transmute([]byte) name {
 		switch c {

@@ -37,7 +37,7 @@ ntdll :: #foreign "system:ntdll.lib"
 // The first Wren of a profile: it answers on its channel once it owns the window a second start talks to.
 @(private = "file")
 first :: proc(t: ^testing.T, profile: string, address: string = "about:config") -> ^e2e.Wren_Process {
-	return e2e.launch(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {address}, start = {env = SINGLE_ON}})
+	return e2e.launch(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {address}, start = {env = SINGLE_ON}})
 }
 
 // A later start, as a person's: hidden too, no channel asked for; it ends by itself when it hands over.
@@ -46,7 +46,7 @@ later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..strin
 	args := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&args, []string {exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
 	collections.append_slice(&args, extra)
-	return e2e.program(t, collections.to_slice(&args), {env = env})
+	return e2e.program(t, collections.to_slice(&args), {.env})
 }
 
 @(private = "file")
@@ -114,8 +114,8 @@ what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
 	_     = os.make_directory_all(dir)
 	copy := fmt.temp("{}/wren.exe", dir)
 	testing.expect_value(t, os.copy_file(e2e.wren_exe(), copy), .None)
-	another    := e2e.launch(t, {exe = copy, hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
-	off        := e2e.launch(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:about"}, start = {env = SINGLE_OFF}})
+	another    := e2e.launch(t, {exe = copy, hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
+	off        := e2e.launch(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:about"}, start = {env = SINGLE_OFF}})
 	targets, _ := api.targets(a.s)
 	testing.expect_value(t, len(targets.tabs), 1)
 	e2e.quit(off)
@@ -155,14 +155,14 @@ has_a_window :: proc(pid: int) -> bool {
 			f := (^Find)(rawptr(uintptr(l)))
 			owner: win.DWORD
 			win.GetWindowThreadProcessId(h, &owner)
-			if owner != f.pid { return true }
+			if owner != f.pid do return true
 			// (a program window, of the toolkit's class: every process also has the crash package's hidden window, from the start)
 			class: [64]u16
 			n := int(win.GetClassNameW(h, win.wstring(&class[0]), len(class)))
-			if n != len(TOOLKIT_WINDOW_CLASS) { return true }
+			if n != len(TOOLKIT_WINDOW_CLASS) do return true
 			want := TOOLKIT_WINDOW_CLASS
 
-			for i in 0..<n { if class[i] != u16(want[i]) { return true } } // (ASCII: no context here to convert)
+			for i in 0..<n { if class[i] != u16(want[i]) do return true } // (ASCII: no context here to convert)
 
 			f.found = true
 			return false
@@ -206,7 +206,7 @@ a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
 	api.browser_close(a.s)
 	api.close_session(a.s)
 	// (with a channel of its own, to close it if it keeps a process: it takes the profile over, or hands its address over and ends)
-	b := e2e.launch_begin(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
+	b := e2e.launch_begin(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
 	api.connect_launched(b.s, &b.wren, e2e.PROCESS_WAIT_MS)
 	testing.expect(t, api.process_wait(&a.wren.process, e2e.PROCESS_WAIT_MS), "the first one has closed")
 	a.ended = true

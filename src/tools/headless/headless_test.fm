@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "wb:tools/tooling"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The windows scripts open: a document such a window leaves stays in its back/forward cache, and going back shows it again
 // (pageshow persisted, its script not run again) instead of loading it.
@@ -24,7 +23,7 @@ BFCACHE_TEST_MS :: 30_000
 Seen :: struct { lines: collections.Array(string) }
 
 @(private = "file")
-seen_console :: proc(d: ^Doc, level: page.Log_Level, text: string) {
+seen_console :: proc(d: ^Doc, _: page.Log_Level, text: string) {
 	s := (^Seen)(d.user)
 	collections.append(&s.lines, (strings.clone(text, context.allocator) or_else ""))
 }
@@ -58,7 +57,7 @@ popup_back_forward_cache :: proc(t: ^testing.T) {
 @(private = "file")
 back_forward_run :: proc(t: ^testing.T) {
 	e: Env
-	if !testing.expect(t, init(&e), "the page stack starts") { return }
+	if !testing.expect(t, init(&e), "the page stack starts") do return
 	defer destroy(&e)
 	// (each step starts from the page shown before it, not from a timer: a loaded machine shows them late)
 	b      := doc_url(`<script>onpageshow = () => { console.log("B shown"); setTimeout(() => history.back()); };</script>`)
@@ -69,7 +68,7 @@ back_forward_run :: proc(t: ^testing.T) {
 	d := open(&e, opener, seen_console, &seen)
 	defer close(d)
 	shown_again :: proc(d: ^Doc) -> bool {
-		for l in collections.to_slice(&(^Seen)(d.user).lines) { if strings.has_prefix(l, "A show true") { return true } }
+		for l in collections.to_slice(&(^Seen)(d.user).lines) { if strings.has_prefix(l, "A show true") do return true }
 
 		return false
 	}

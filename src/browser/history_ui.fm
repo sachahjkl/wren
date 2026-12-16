@@ -26,7 +26,6 @@ lucide :: #import "trame:lucide"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Where a label from a page's title or URL is cut by default (runes).
 SAFE_LABEL_MAX_RUNES :: 60
@@ -117,7 +116,7 @@ open_history :: proc(app: ^App, from: ^Tab, tree: bool) {
 
 // The tab's document title changed (favicon.odin tab_refresh): its entry and its last visit take it.
 history_title_seen :: proc(app: ^App, t: ^Tab) {
-	if t.kind != .Web || t.page == nil { return }
+	if t.kind != .Web || t.page == nil do return
 	cur := page.session_current(&t.session)
 	if cur != nil && cur.doc == page.page_id(t.page) {
 		page.session_set_title(&t.session, t.title)
@@ -140,7 +139,7 @@ nav_history_button :: proc(app: ^App, t: ^Tab, id, glyph, tooltip: string, enabl
 		sig = ui.button(id, icon = glyph)
 		tip(sig, tooltip)
 	}
-	if sig.box == nil { return }
+	if sig.box == nil do return
 	key       := fmt.temp("{}_menu_{:x}", id, u64(sig.box.parent.key))
 	open      := false
 	nav_press := &window_own(app).nav_press
@@ -165,7 +164,7 @@ nav_history_button :: proc(app: ^App, t: ^Tab, id, glyph, tooltip: string, enabl
 entry_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	address := (^string)(user)^
 	tex, ok := favicon_texture(the_app, address) // (drawn by the App's thread: draw_tree)
-	if !ok { return }
+	if !ok do return
 	r := b.rect
 	s := min(r.max.y - r.min.y, f32(tab_icon_px(the_app)))
 	c := draw.rect_center(r)
@@ -174,7 +173,7 @@ entry_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // A label for an entry: its title, else its address as a tab would show it.
 entry_label :: proc(e: ^page.History_Entry) -> string {
-	if e.title != "" { return e.title }
+	if e.title != "" do return e.title
 	return default_tab_title(e.url)
 }
 
@@ -193,7 +192,7 @@ safe_label :: proc(s: string, max_runes := SAFE_LABEL_MAX_RUNES) -> string {
 
 @(private = "file")
 nav_history_menu :: proc(app: ^App, t: ^Tab, key: string, dir: int) {
-	if t == nil { return }
+	if t == nil do return
 	if ui.menu(key, ui.font_size() * 22) { nav_history_items(app, t, dir) }
 }
 
@@ -205,7 +204,7 @@ nav_history_items :: proc(app: ^App, t: ^Tab, dir: int) {
 
 	for d := dir; shown < app.hcfg.menu_entries; d += dir {
 		e := page.session_peek(sh, d)
-		if e == nil { break }
+		if e == nil do break
 		shown += 1
 		sig   := ui.menu_item(fmt.temp("{}###hm_{}", safe_label(entry_label(e)), e.id), icon = lucide.GLOBE)
 		if e.icon != "" && sig.box != nil {
@@ -268,8 +267,8 @@ local_midnight :: proc(unix_ms: i64) -> i64 {
 	return unix_ms - i64(lt.hour * SECONDS_PER_HOUR + lt.minute * SECONDS_PER_MINUTE + lt.second) * MS_PER_SECOND - unix_ms % MS_PER_SECOND
 }
 
-@(private = "file") WEEKDAYS := [7]string {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
-@(private = "file") MONTHS := [12]string {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+@(private = "file") WEEKDAYS := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+@(private = "file") MONTHS := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 day_heading :: proc(lt: Local_Time, today, yesterday: int, allocator: Allocator = context.temp_allocator) -> string {
 	key  := lt.year * 10000 + lt.month * 100 + lt.day
@@ -366,7 +365,7 @@ history_page :: proc(app: ^App, t: ^Tab) {
 }
 
 @(private = "file")
-browsing_toolbar :: proc(app: ^App, t: ^Tab) {
+browsing_toolbar :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
 	res := ui.line_edit("###h_search", &app.hview.search, {placeholder = "Search history"})
@@ -519,7 +518,7 @@ row_menu_items :: proc(app: ^App, t: ^Tab) {
 // The tab's history tree
 
 @(private = "file")
-tree_toolbar :: proc(app: ^App, t: ^Tab) {
+tree_toolbar :: proc(app: ^App, _: ^Tab) {
 	em    := ui.font_size()
 	names := collections.array_make(string, 0, context.temp_allocator)
 	sel   := 0
@@ -555,7 +554,7 @@ Tree_Place :: struct { entry: ^page.History_Entry, col, row: int, parent: int }
 
 tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.temp_allocator) -> (places: []Tree_Place, rows: int, cols: int) {
 	out := collections.array_make(Tree_Place, int(sh.count), allocator)
-	if sh.root == nil { return collections.to_slice(&out), 0, 0 }
+	if sh.root == nil do return collections.to_slice(&out), 0, 0
 	next_row := 0
 	Item :: struct { e: ^page.History_Entry, col, parent: int, row: int }
 	stack := collections.array_make(Item, 0, context.temp_allocator)
@@ -567,7 +566,7 @@ tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.tem
 		row := it.row
 		if row < 0 { row = next_row; next_row += 1 }
 		idx := out.count
-		collections.append(&out, Tree_Place {entry = it.e, col = it.col, row = row, parent = it.parent})
+		collections.append(&out, Tree_Place {entry = it.e, col = it.col, .row, parent = it.parent})
 		cols = max(cols, it.col + 1)
 
 		// first child on this row; the others each on a fresh row, in their order (pushed in reverse)
@@ -589,9 +588,9 @@ tree_view :: proc(app: ^App, from: ^Tab) {
 // "host:port" of an address (a file's name for file:, the address itself otherwise).
 address_host :: proc(a: string) -> string {
 	s := a
-	if strings.has_prefix(s, "file:") { return default_tab_title(s) }
+	if strings.has_prefix(s, "file:") do return default_tab_title(s)
 	i := strings.index_string(s, "://")
-	if i < 0 { return s }
+	if i < 0 do return s
 	s = s[i + 3:]
 	if j := strings.index_any(s, "/?#"); j >= 0 { s = s[:j] }
 	if k := strings.last_index_byte(s, '@'); k >= 0 { s = s[k + 1:] }

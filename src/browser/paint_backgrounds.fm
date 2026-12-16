@@ -5,7 +5,6 @@
 turn :: #import "trame:turn"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 ////////////////////////////////
 // Backgrounds (CSS Backgrounds 3 §3) and box shadows (§7).
@@ -24,7 +23,7 @@ Bg_Boxes :: struct {
 
 // `widths` and `pad`: top, right, bottom, left (device px).
 bg_boxes :: proc(border: draw.Rect, radii: [4]f32, widths, pad: [4]f32) -> Bg_Boxes {
-	b        := Bg_Boxes {border = border, border_radii = radii}
+	b        := Bg_Boxes {.border, border_radii = radii}
 	b.padding = draw.Rect {border.min + {widths[3], widths[0]}, border.max - {widths[1], widths[2]}}
 	b.content = draw.Rect {b.padding.min + {pad[3], pad[0]}, b.padding.max - {pad[1], pad[2]}}
 	b.padding_radii = padding_radii(radii, widths)
@@ -77,7 +76,7 @@ paint_image_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer, pos_area, c
 // Whether a box paints a background-image layer the compositor cannot record (an image, which may be animated or
 // still decoding).
 background_has_url :: proc(cs: ^style.Computed) -> bool {
-	for im in cs.background_images { if im.kind == .Url { return true } }
+	for im in cs.background_images { if im.kind == .Url do return true }
 
 	return false
 }
@@ -98,14 +97,14 @@ gradient_tile_size :: proc(sz: style.Bg_Size, w, h, scale: f32) -> draw.Vec2 {
 @(private = "file")
 paint_gradient_layer :: proc(dc: ^draw.Context, layer: ^style.Bg_Layer, area, clip: draw.Rect, radii: [4]f32, scale: f32) {
 	g := layer.image.grad
-	if g == nil || len(g.stops) == 0 { return }
+	if g == nil || len(g.stops) == 0 do return
 	aw, ah := area.max.x - area.min.x, area.max.y - area.min.y
 	if aw <= 0 || ah <= 0 || clip.max.x <= clip.min.x || clip.max.y <= clip.min.y { return }
 	ts     := gradient_tile_size(layer.size, aw, ah, scale)
 	rx, ry := layer.repeat[0], layer.repeat[1]
 	if rx == .Round && ts.x > 0 { ts.x = aw / max(math.round(aw / ts.x), 1) }
 	if ry == .Round && ts.y > 0 { ts.y = ah / max(math.round(ah / ts.y), 1) }
-	if ts.x < 0.5 || ts.y < 0.5 { return }
+	if ts.x < 0.5 || ts.y < 0.5 do return
 	ox := area.min.x + style.resolve(layer.position[0], (aw - ts.x) / scale) * scale
 	oy := area.min.y + style.resolve(layer.position[1], (ah - ts.y) / scale) * scale
 	spacing: draw.Vec2
@@ -190,7 +189,7 @@ gradient_geometry :: proc(g: ^style.Gradient, size: draw.Vec2, scale: f32) -> dr
 	for s, i in rs {
 		if s.hint {
 			// a transition hint: where the two colors around it mix half and half, as a fraction of their interval
-			if stops.count == 0 || i + 1 >= len(rs) { continue }
+			if stops.count == 0 || i + 1 >= len(rs) do continue
 			prev         := &stops.data[stops.count - 1]
 			a, bpos      := prev.pos * line, rs[i + 1].pos
 			span         := bpos - a
@@ -213,8 +212,8 @@ gradient_geometry :: proc(g: ^style.Gradient, size: draw.Vec2, scale: f32) -> dr
 @(private = "file")
 spread_radius :: proc(r, spread: f32) -> f32 {
 	if spread >= 0 {
-		if r <= 0 { return 0 }
-		if r >= spread { return r + spread }
+		if r <= 0 do return 0
+		if r >= spread do return r + spread
 		k := r / spread - 1
 		return r + spread * (1 + k * k * k)
 	}
@@ -226,14 +225,14 @@ spread_radius :: proc(r, spread: f32) -> f32 {
 paint_box_shadows :: proc(dc: ^draw.Context, cs: ^style.Computed, r: draw.Rect, radii: [4]f32, pad: draw.Rect, pad_radii: [4]f32, scale: f32, inset: bool) {
 	for i := len(cs.box_shadow) - 1; i >= 0; i -= 1 {
 		s := cs.box_shadow[i]
-		if s.inset != inset || s.color.a <= 0 { continue }
+		if s.inset != inset || s.color.a <= 0 do continue
 		col    := to_draw(s.color)
 		sigma  := s.blur * 0.5 * scale // CSS: the blur radius is twice the standard deviation
 		spread := s.spread * scale
 		off    := draw.Vec2 {s.x, s.y} * scale
 		if !inset {
 			shape := draw.rect_shift(draw.rect_pad(r, spread), off)
-			if shape.max.x <= shape.min.x || shape.max.y <= shape.min.y { continue }
+			if shape.max.x <= shape.min.x || shape.max.y <= shape.min.y do continue
 			sr: [4]f32
 
 			for k in 0..<4 { sr[k] = spread_radius(radii[k], spread) }

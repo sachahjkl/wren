@@ -32,9 +32,7 @@ normalize :: proc(src: []u32, form: Normal_Form, allocator: Allocator = context.
 
 	canonical_order(collections.to_slice(&buf))
 
-	if !do_compose {
-		return collections.to_slice(&buf)
-	}
+	if !do_compose do return collections.to_slice(&buf)
 	compose(&buf)
 	return collections.to_slice(&buf)
 }
@@ -90,13 +88,13 @@ canonical_order :: proc(buf: []u32) {
 
 	for i := 1; i < n; i += 1 {
 		cc := combining_class(buf[i])
-		if cc == 0 { continue }
+		if cc == 0 do continue
 		c := buf[i]
 		j := i - 1
 
 		for j >= 0 {
 			cj := combining_class(buf[j])
-			if cj == 0 || cj <= cc { break }
+			if cj == 0 || cj <= cc do break
 			buf[j + 1] = buf[j]
 			j         -= 1
 		}
@@ -125,7 +123,7 @@ combining_class :: proc(c: u32) -> u8 {
 @(private)
 compose :: proc(buf: ^collections.Array(u32)) {
 	n := buf.count
-	if n <= 1 { return }
+	if n <= 1 do return
 	out := 1
 	// starter_pos indexes into `buf` at the current starter being considered for composition.
 	starter_pos := 0

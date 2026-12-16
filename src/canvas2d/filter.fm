@@ -6,7 +6,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The `filter` property of the context (CSS Filter Effects): a list of blur(), brightness(), contrast(), grayscale(),
 // hue-rotate(), invert(), opacity(), saturate(), sepia() and drop-shadow(), applied in order to what each drawing
@@ -26,15 +25,15 @@ Filter_Op :: struct {
 // Parses a filter list into `out`. false: not valid (nothing is appended). "none" is valid and empty.
 filter_parse :: proc(c: ^Context, text: string, out: ^collections.Array(Filter_Op)) -> bool {
 	s := strings.trim_space(text)
-	if s == "" { return false }
-	if base.ascii_equal_fold(s, "none") { return true }
+	if s == "" do return false
+	if base.ascii_equal_fold(s, "none") do return true
 	start := out.count
 	i     := 0
 
 	for i < len(s) {
 		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') { i += 1 }
 
-		if i >= len(s) { break }
+		if i >= len(s) do break
 		name_start := i
 
 		for i < len(s) && s[i] != '(' && s[i] != ' ' { i += 1 }
@@ -45,7 +44,7 @@ filter_parse :: proc(c: ^Context, text: string, out: ^collections.Array(Filter_O
 		arg_start := i + 1
 
 		for i < len(s) {
-			if s[i] == '(' { depth += 1 } else if s[i] == ')' { depth -= 1; if depth == 0 { break } }
+			if s[i] == '(' { depth += 1 } else if s[i] == ')' { depth -= 1; if depth == 0 do break }
 			i += 1
 		}
 
@@ -64,9 +63,9 @@ filter_parse :: proc(c: ^Context, text: string, out: ^collections.Array(Filter_O
 filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: bool) {
 	// <number> or <percentage> (a factor), defaulting to 1
 	factor :: proc(args: string, def: f64) -> (f64, bool) {
-		if args == "" { return def, true }
+		if args == "" do return def, true
 		v, unit, vok := parse_number_unit(args)
-		if !vok || v < 0 { return 0, false }
+		if !vok || v < 0 do return 0, false
 		switch unit {
 		case "": return v, true
 		case "%": return v / 100, true
@@ -75,13 +74,13 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 	}
 	switch name {
 	case "blur":
-		if args == "" { return Filter_Op { kind = .Blur }, true }
+		if args == "" do return Filter_Op { kind = .Blur }, true
 		v, vok := parse_length(args, c.inherit.font_size)
-		if !vok || v < 0 { return }
+		if !vok || v < 0 do return
 		return Filter_Op {kind = .Blur, amount = v}, true
 	case "brightness", "contrast", "saturate", "grayscale", "invert", "opacity", "sepia":
 		v, vok := factor(args, 1)
-		if !vok { return }
+		if !vok do return
 		kind: Filter_Kind
 		switch name {
 		case "brightness": kind = .Brightness
@@ -93,11 +92,11 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 		case "sepia": kind = .Sepia
 		}
 		if kind == .Grayscale || kind == .Invert || kind == .Opacity || kind == .Sepia { v = min(v, 1) }
-		return Filter_Op {kind = kind, amount = v}, true
+		return Filter_Op {.kind, amount = v}, true
 	case "hue-rotate":
 		if args == "" { return Filter_Op { kind = .Hue_Rotate }, true }
 		v, unit, vok := parse_number_unit(args)
-		if !vok { return }
+		if !vok do return
 		deg: f64
 		switch base.ascii_lower(unit) {
 		case "deg", "": deg = v // (a bare 0 is allowed)
@@ -129,15 +128,15 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 				collections.append(&lens, v)
 			} else if c.host.color != nil {
 				col, cok := c.host.color(c.host.user, part)
-				if !cok { return }
+				if !cok do return
 				op.color, op.has_color = col, true
 			} else { return }
 		}
 
-		if lens.count < 2 || lens.count > 3 { return }
+		if lens.count < 2 || lens.count > 3 do return
 		op.ox, op.oy = lens.data[0], lens.data[1]
 		if lens.count == 3 {
-			if lens.data[2] < 0 { return }
+			if lens.data[2] < 0 do return
 			op.amount = lens.data[2]
 		}
 		return op, true
@@ -148,11 +147,11 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 // A <length> in px, em, ... (also what letter-spacing and word-spacing take).
 parse_length :: proc(s: string, base_size: f64) -> (px: f64, ok: bool) {
 	t := strings.trim_space(s)
-	if t == "" { return }
+	if t == "" do return
 	lower        := base.ascii_lower(t)
 	v, unit, vok := parse_number_unit(lower)
-	if !vok { return }
-	if unit == "" { return v, v == 0 }
+	if !vok do return
+	if unit == "" do return v, v == 0
 	switch unit {
 	case "px": return v, true
 	case "pt": return v * 4 / 3, true
@@ -171,7 +170,7 @@ parse_length :: proc(s: string, base_size: f64) -> (px: f64, ok: bool) {
 // filter = value: ignored when it does not parse. (The page's color parser serves drop-shadow's color.)
 ctx_set_filter :: proc(c: ^Context, value: string) {
 	ops := collections.array_make(Filter_Op, 0, context.temp_allocator)
-	if !filter_parse(c, value, &ops) { return }
+	if !filter_parse(c, value, &ops) do return
 	memory.free(c.state.filter, context.allocator)
 	memory.free(c.state.filter_text, context.allocator)
 	c.state.filter      = nil
@@ -250,9 +249,9 @@ store_f :: proc(out: []u8, i: int, v: [4]f32) {
 
 @(private)
 layer_blur :: proc(layer: ^Bitmap, sigma: f64) {
-	if sigma <= 0 || layer.w == 0 || layer.h == 0 { return }
+	if sigma <= 0 || layer.w == 0 || layer.h == 0 do return
 	n     := layer.w * layer.h
-	plane := (memory.make_slice(f32, int(n), context.allocator) or_else nil)
+	plane := (memory.make_slice(f32, n, context.allocator) or_else nil)
 	defer memory.free(plane, context.allocator)
 
 	for ch in 0..<4 {
@@ -277,7 +276,7 @@ color_filter :: proc(layer: ^Bitmap, op: Filter_Op) {
 
 	for i in 0..<layer.w * layer.h {
 		px := load_px(layer, i % layer.w, i / layer.w)
-		if px.a <= 0 { continue }
+		if px.a <= 0 do continue
 		rgb := [3]f32 {px.r, px.g, px.b} / px.a // straight
 		a   := px.a
 		lum := 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]

@@ -57,14 +57,14 @@ Latency_Frame :: struct {
 
 } else {
 
-	latency_probe_polled :: proc(events: int) {}
+	latency_probe_polled :: proc(_: int) {}
 
-	latency_probe_presented :: proc(app: ^App, kind: u8 = 0) {}
+	latency_probe_presented :: proc(_: ^App, _: u8 = 0) {}
 
 	latency_probe_report :: proc() {}
 
 	latency_probe_save :: proc() -> Latency_Frame { return {} }
 
-	latency_probe_restore :: proc(v: Latency_Frame) {}
+	latency_probe_restore :: proc(_: Latency_Frame) {}
 
 }

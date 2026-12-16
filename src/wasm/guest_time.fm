@@ -33,14 +33,14 @@ guest_time :: proc() -> (ns: i64, calls: i64) { return guest_clock.ns, guest_clo
 
 @(private)
 guest_span_enter :: #force_inline proc() {
-	if !base.spans_enabled() { return }
+	if !base.spans_enabled() do return
 	if guest_span_depth == 0 { guest_span_start = base.span_now() }
 	guest_span_depth += 1
 }
 
 @(private)
 guest_span_leave :: #force_inline proc() {
-	if !base.spans_enabled() || guest_span_depth == 0 { return }
+	if !base.spans_enabled() || guest_span_depth == 0 do return
 	guest_span_depth -= 1
 	if guest_span_depth == 0 { base.span_add(.Guest, guest_span_start, guest_span_label) }
 }
@@ -48,7 +48,7 @@ guest_span_leave :: #force_inline proc() {
 @(private)
 guest_clock_enter :: #force_inline proc() {
 	c := &guest_clock
-	if !c.on { return }
+	if !c.on do return
 	if c.depth == 0 { c.start = time.monotonic_now() }
 	c.depth += 1
 }
@@ -56,7 +56,7 @@ guest_clock_enter :: #force_inline proc() {
 @(private)
 guest_clock_leave :: #force_inline proc() {
 	c := &guest_clock
-	if c.depth == 0 { return } // turned on during the call
+	if c.depth == 0 do return // turned on during the call
 	c.depth -= 1
 	if c.depth == 0 {
 		c.ns    += i64(time.monotonic_since(c.start))

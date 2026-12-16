@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 setup :: #import "trame:setup"
 i18n :: #import "trame:i18n"
-#import "std:os"
 
 ////////////////////////////////
 // What `wren --version` and `wren --help` say. They are answered before anything is set up (no profile, no window), like
@@ -13,11 +12,11 @@ i18n :: #import "trame:i18n"
 // exit code, so that they print in a terminal.
 
 // The flags that ask for the version or for the usage, anywhere in the line.
-VERSION_FLAGS :: [2]string {"--version", "-V"}
-HELP_FLAGS :: [3]string {"--help", "-h", "-?"}
+VERSION_FLAGS :: ["--version", "-V"]
+HELP_FLAGS :: ["--help", "-h", "-?"]
 
 // The first arguments that are commands of their own (`ctl` is the remote control client, main.odin).
-INFO_WORDS :: [3]string {"ctl", "help", "version"}
+INFO_WORDS :: ["ctl", "help", "version"]
 
 Cli_Info :: enum u8 { None, Version, Help }
 
@@ -34,7 +33,7 @@ cli_info_of :: proc(args: []string) -> Cli_Info {
 	for a in args {
 		for f in VERSION_FLAGS { if a == f && info == .None { info = .Version } }
 
-		for f in HELP_FLAGS { if a == f { return .Help } }
+		for f in HELP_FLAGS { if a == f do return .Help }
 	}
 
 	return info
@@ -42,7 +41,7 @@ cli_info_of :: proc(args: []string) -> Cli_Info {
 
 // `ctl`, `help` or `version` written where the browser takes it for an address (after an option): it would open https://help.
 is_info_word :: proc(s: string) -> bool {
-	for w in INFO_WORDS { if s == w { return true } }
+	for w in INFO_WORDS { if s == w do return true }
 
 	return false
 }

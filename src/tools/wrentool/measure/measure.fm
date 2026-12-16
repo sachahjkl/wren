@@ -4,7 +4,6 @@
 
 #import "std:slice"
 #import "std:memory"
-#import "std:os"
 
 // Settled: the first moment after the load event from which the window thread stays idle for SETTLED_IDLE_MS, idle meaning at most SETTLED_BUSY_SHARE of it on a processor.
 // Not zero: once their work is done cnn.com and theverge.com keep the thread 15 to 20 % busy for as long as they stay open, with frames and timers that are no part of a
@@ -34,14 +33,14 @@ settled_find :: proc(samples: []Sample, from_ms, cycles_per_ms: f64) -> (index: 
 	end := 0
 
 	for i in 0..<len(samples) {
-		if samples[i].ms < from_ms { continue }
+		if samples[i].ms < from_ms do continue
 		end = max(end, i)
 
 		for end < len(samples) && samples[end].ms - samples[i].ms < SETTLED_IDLE_MS { end += 1 }
 
-		if end == len(samples) { return 0, false }
+		if end == len(samples) do return 0, false
 		busy := f64(samples[end].cycles - samples[i].cycles) / cycles_per_ms
-		if busy > SETTLED_BUSY_SHARE * (samples[end].ms - samples[i].ms) { continue }
+		if busy > SETTLED_BUSY_SHARE * (samples[end].ms - samples[i].ms) do continue
 		// (a window can hold the last of the work within its share: settled is when that has ended)
 		index = i
 
@@ -67,18 +66,18 @@ differs :: #force_inline proc(a, b: []u8, i: int) -> bool {
 @(private)
 moving_cells :: proc(frames: []Frame, load_ms: f64, allocator: Allocator = context.temp_allocator) -> []bool {
 	cells  := len(frames[0].pixels) / 4
-	moving := (memory.make_slice(bool, int(cells), allocator) or_else nil)
+	moving := (memory.make_slice(bool, cells, allocator) or_else nil)
 	Cell :: struct { at: int, count: int, last_ms: f64 }
-	state := (memory.make_slice(Cell, int(cells), context.temp_allocator) or_else nil)
+	state := (memory.make_slice(Cell, cells, context.temp_allocator) or_else nil)
 
 	for c in 0..<cells { state[c].last_ms = frames[0].ms - VISUAL_MOVING_GAP_MS }
 
 	for f, n in frames {
 		for c in 0..<cells {
 			s := &state[c]
-			if !differs(f.pixels, frames[s.at].pixels, c * 4) { continue }
+			if !differs(f.pixels, frames[s.at].pixels, c * 4) do continue
 			s.at = n
-			if f.ms < load_ms || f.ms - s.last_ms < VISUAL_MOVING_GAP_MS { continue }
+			if f.ms < load_ms || f.ms - s.last_ms < VISUAL_MOVING_GAP_MS do continue
 			s.last_ms = f.ms
 			s.count  += 1
 			if s.count >= VISUAL_MOVING_CHANGES { moving[c] = true }
@@ -90,7 +89,7 @@ moving_cells :: proc(frames: []Frame, load_ms: f64, allocator: Allocator = conte
 
 // When the viewport was ready, and the share of its cells left out as moving. 0 without frames.
 visual_ready :: proc(frames: []Frame, load_ms: f64) -> (ms, moving_share: f64) {
-	if len(frames) == 0 { return 0, 0 }
+	if len(frames) == 0 do return 0, 0
 	moving   := moving_cells(frames, load_ms)
 	last     := frames[len(frames) - 1].pixels
 	cells    := len(last) / 4
@@ -114,7 +113,7 @@ visual_ready :: proc(frames: []Frame, load_ms: f64) -> (ms, moving_share: f64) {
 Spread :: struct { median, least, most: f64 }
 
 spread :: proc(values: []f64) -> Spread {
-	if len(values) == 0 { return {} }
+	if len(values) == 0 do return {}
 	v := (slice.clone(values, context.temp_allocator) or_else nil)
 	slice.sort(v)
 	n := len(v)
@@ -124,7 +123,7 @@ spread :: proc(values: []f64) -> Spread {
 // What two series of one binary say of the metric: the larger of the distance between their medians and of how far a run strays from its own median, in % of the
 // median. A difference smaller than this is not told from nothing by a series of this length.
 noise_floor :: proc(a, b: Spread) -> f64 {
-	if a.median <= 0 || b.median <= 0 { return 0 }
+	if a.median <= 0 || b.median <= 0 do return 0
 	strays := max(a.most - a.median, a.median - a.least, b.most - b.median, b.median - b.least)
 	return 100 * max(abs(a.median - b.median), strays) / min(a.median, b.median)
 }
@@ -135,6 +134,6 @@ Verdict :: enum { Nothing, Gain, Moved }
 // total CPU to settled does not get worse. Work moved past a mark shows here as Moved: a mark came sooner and the CPU went up.
 verdict :: proc(ready_a, ready_b, settled_a, settled_b, cpu_a, cpu_b: Spread) -> Verdict {
 	sooner := ready_b.most < ready_a.least || settled_b.most < settled_a.least
-	if !sooner { return .Nothing }
+	if !sooner do return .Nothing
 	return cpu_b.least > cpu_a.most ? .Moved: .Gain
 }

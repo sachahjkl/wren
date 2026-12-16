@@ -22,14 +22,14 @@ Pthread_Attr :: struct { _raw: [56]u8 }
 // glibc derives it from RLIMIT_STACK. 0 (every check passes) when the system cannot say.
 @(private)
 thread_stack_low :: proc() -> uintptr {
-	if stack_low != 0 { return stack_low }
+	if stack_low != 0 do return stack_low
 	stack_low_reads += 1
 	attr: Pthread_Attr
-	if pthread_getattr_np(pthread_self(), &attr) != 0 { return 0 }
+	if pthread_getattr_np(pthread_self(), &attr) != 0 do return 0
 	defer pthread_attr_destroy(&attr)
 	addr: [^]byte
 	size: uint
-	if pthread_attr_getstack(&attr, &addr, &size) != 0 { return 0 }
+	if pthread_attr_getstack(&attr, &addr, &size) != 0 do return 0
 	stack_low = uintptr(addr)
 	return stack_low
 }

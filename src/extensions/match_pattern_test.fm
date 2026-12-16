@@ -7,8 +7,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 matches :: proc(pattern, href: string) -> bool {
-	p, ok := pattern_parse(pattern)
-	if !ok { return false }
+	p      := pattern_parse(pattern) or_return
 	u, uok := url.parse(href, nil, context.temp_allocator)
 	return uok && pattern_matches(p, u)
 }

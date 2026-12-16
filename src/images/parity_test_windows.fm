@@ -21,16 +21,14 @@ builtin_decoders_match_wic :: proc(t: ^testing.T) {
 	files := 0
 
 	for dir in ([]string { "examples/site/images", "examples/site/media" }) {
-		infos, err := os.read_directory(dir, context.temp_allocator)
-		if err != .None { continue }
+		infos := os.read_directory(dir, context.temp_allocator) or_continue
 
 		for fi in infos {
-			if fi.type != .Regular { continue }
-			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
-			if rerr != .None { continue }
+			if fi.type != .Regular do continue
+			data := os.read_entire_file(fi.fullpath, context.allocator) or_continue
 			defer memory.free(data, context.allocator)
 			f := sniff_signature(data)
-			if raster_code(f) == 0 { continue }
+			if raster_code(f) == 0 do continue
 			files += 1
 			parity_one(t, fi.name, data)
 		}
@@ -63,7 +61,7 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 
 				for k in 0..<min(len(pa), len(pb)) {
 					// fully transparent pixels may keep any colour
-					if pa[k - k % 4 + 3] == 0 && pb[k - k % 4 + 3] == 0 { continue }
+					if pa[k - k % 4 + 3] == 0 && pb[k - k % 4 + 3] == 0 do continue
 					worst = max(worst, abs(int(pa[k]) - int(pb[k])))
 				}
 

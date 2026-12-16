@@ -60,7 +60,7 @@ sections_of :: proc(image: []byte, allocator: Allocator = context.temp_allocator
 		id    := rd_byte(&r)
 		size  := int(rd_leb(&r, 32))
 		if r.bad || r.pos + size > len(image) { return out, "malformed module: truncated section" }
-		collections.append(&out, Section {id = id, start = start, end = r.pos + size, body = r.pos})
+		collections.append(&out, Section {.id, .start, end = r.pos + size, body = r.pos})
 		r.pos += size
 	}
 
@@ -124,7 +124,7 @@ put_name :: proc(b: ^collections.Array(byte), s: string) {
 // names exports to remove as well (e.g. "_initialize", which a WASI reactor exposes for its constructors).
 preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = nil, opt: Options = {}, allocator: Allocator = context.allocator) -> (out: []byte, stats: Preinit_Stats, err: string) {
 	secs, serr := sections_of(image)
-	if serr != "" { return nil, stats, serr }
+	if serr != "" do return nil, stats, serr
 
 	imported_globals := 0
 	globals    := collections.array_make(Pre_Global, 0, context.temp_allocator)
@@ -139,7 +139,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 			n := int(rd_leb(&r, 32))
 
 			for _ in 0..<n {
-				if r.bad { break }
+				if r.bad do break
 				rd_name(&r); rd_name(&r)
 				switch rd_byte(&r) {
 				case 0: rd_leb(&r, 32)
@@ -162,7 +162,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 			n := int(rd_leb(&r, 32))
 
 			for _ in 0..<n {
-				if r.bad { break }
+				if r.bad do break
 				g: Pre_Global
 				g.type_at = r.pos
 				g.kind    = rd_byte(&r)
@@ -189,7 +189,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	nextra: u64
 
 	for g, i in collections.to_slice(&globals) {
-		if !g.mutable { continue }
+		if !g.mutable do continue
 		put_name(&extra, fmt.temp("{}{}", PREINIT_GLOBAL_EXPORT, i))
 		collections.append(&extra, 3)
 		put_leb(&extra, u64(imported_globals + i))
@@ -224,7 +224,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	o := opt
 	if o.max_pages == 0 { o = options_default(); o.max_call_ms = -1 }
 	inst, ierr := instance_create(collections.to_slice(&instrumented), nil, nil, o, "preinit")
-	if inst == nil { return nil, stats, ierr }
+	if inst == nil do return nil, stats, ierr
 	defer destroy(inst)
 
 	for name in init {
@@ -241,7 +241,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	values, _ := memory.make_slice(wt_val, globals.count, context.temp_allocator)
 
 	for g, i in collections.to_slice(&globals) {
-		if !g.mutable { continue }
+		if !g.mutable do continue
 		name := fmt.temp("{}{}", PREINIT_GLOBAL_EXPORT, i)
 		ext: wt_extern
 		if !wasmtime_instance_export_get(inst.wt.ctx, &inst.wt.instance, raw_data(name), uint(len(name)), &ext) || ext.kind != WT_EXTERN_GLOBAL {
@@ -256,7 +256,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	collections.append_slice(&drop, init)
 	collections.append_slice(&drop, drop_exports)
 	is_dropped :: proc(drop: []string, name: string) -> bool {
-		for d in drop { if d == name { return true } }
+		for d in drop { if d == name do return true }
 
 		return false
 	}
@@ -270,13 +270,13 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		for i < mem_size {
 			for i < mem_size && mem[i] == 0 { i += 1 }
 
-			if i >= mem_size { break }
+			if i >= mem_size do break
 			start := i
 			last  := i
 
 			for i < mem_size {
 				if mem[i] != 0 { last = i; i += 1; continue }
-				if i - last > PREINIT_MERGE_GAP { break }
+				if i - last > PREINIT_MERGE_GAP do break
 				i += 1
 			}
 
@@ -317,8 +317,8 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				switch g.kind {
 				case 0x7f: collections.append(&body, 0x41); put_sleb(&body, i64(v.of.i32))
 				case 0x7e: collections.append(&body, 0x42); put_sleb(&body, v.of.i64)
-				case 0x7d: collections.append(&body, 0x43); bits := transmute([4]u8) v.of.f32; collections.append_slice(&body, bits[:])
-				case 0x7c: collections.append(&body, 0x44); bits := transmute([8]u8) v.of.f64; collections.append_slice(&body, bits[:])
+				case 0x7d: collections.append(&body, 0x43); bits := transmute([4]u8) v.of.f32; collections.append_slice(&body, bits)
+				case 0x7c: collections.append(&body, 0x44); bits := transmute([8]u8) v.of.f64; collections.append_slice(&body, bits)
 				}
 				collections.append(&body, 0x0b)
 			}
@@ -335,7 +335,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				name := rd_name(&r)
 				rd_byte(&r)
 				rd_leb(&r, 32)
-				if is_dropped(collections.to_slice(&drop), name) { continue }
+				if is_dropped(collections.to_slice(&drop), name) do continue
 				collections.append_slice(&entries, image[at:r.pos])
 				kept += 1
 			}

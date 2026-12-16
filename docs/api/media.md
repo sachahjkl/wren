@@ -40,7 +40,7 @@ MediaQueryList MediaQueryList_create(string query)
 
 window.matchMedia(query): an invalid query is "not all" (it never matches).
 
-Host: `MediaQueryList_create :: proc(c: ^Call, query: string) -> u64`
+Host: `api_host_media_query_list_create :: proc(c: ^Call, query: string) -> u64`
 
 ### `MediaQueryList_media`
 
@@ -50,7 +50,7 @@ string MediaQueryList_media(MediaQueryList list)
 
 mql.media: the query list serialized.
 
-Host: `MediaQueryList_media :: proc(c: ^Call, list: Api_MediaQueryList) -> string`
+Host: `api_host_media_query_list_media :: proc(c: ^Call, list: Api_MediaQueryList) -> string`
 
 ### `MediaQueryList_matches`
 
@@ -60,7 +60,7 @@ bool MediaQueryList_matches(MediaQueryList list)
 
 mql.matches, as of the page's last style computation (or now when it never had one).
 
-Host: `MediaQueryList_matches :: proc(c: ^Call, list: Api_MediaQueryList) -> bool`
+Host: `api_host_media_query_list_matches :: proc(c: ^Call, list: Api_MediaQueryList) -> bool`
 
 ### `Screen_get`
 
@@ -70,5 +70,5 @@ i32 Screen_get(ScreenField field)
 
 screen.width, screen.availHeight...
 
-Host: `Screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32`
+Host: `api_host_screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32`
 

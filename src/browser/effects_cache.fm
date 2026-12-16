@@ -11,7 +11,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Kept effect results (the toolkit's layer cache, draw/layer_cache.odin), for the compositor.
@@ -131,7 +130,7 @@ fx_filters :: proc(h: u64, fs: []draw.Filter) -> u64 {
 group_anchor :: proc(e: ^Effects, g: i32) -> draw.Vec2 {
 	b := &e.l.boxes.data[e.l.groups.data[g].box]
 	// (inside a plane everything is keyed in the plane's own frame: positions there do not move with the plane)
-	if e.l.spaces.data[b.space].plane != lay.NONE { return {} }
+	if e.l.spaces.data[b.space].plane != lay.NONE do return {}
 	w := lay.space_world(e.v, b.space)
 	return {w[4] + e.page_origin.x, w[5] + e.page_origin.y}
 }
@@ -148,9 +147,9 @@ group_id :: proc(x: ^Fx_Cache, l: ^Layout, g: i32, salt: u64) -> u64 {
 // The tab whose layout is `l` (its page: image states).
 @(private = "file")
 page_of :: proc(l: ^Layout) -> ^page.Page {
-	if the_app == nil { return nil }
+	if the_app == nil do return nil
 
-	for t in tabs_all(the_app) { if &t.layout == l { return t.page } }
+	for t in tabs_all(the_app) { if &t.layout == l do return t.page }
 
 	return nil
 }
@@ -189,11 +188,11 @@ item_sig_at :: proc(e: ^Effects, x: ^Fx_Cache, c: ^Comp, idx: i32, anchor: draw.
 	switch it.kind {
 	case .Control, .Scrollbar: return h, false
 	case .Replaced:
-		if x.page == nil || c.doc == nil { return h, false }
+		if x.page == nil || c.doc == nil do return h, false
 		n := dom.get(c.doc, it.node)
-		if n == nil || n.kind != .Element || n.name != "img" { return h, false }
+		if n == nil || n.kind != .Element || n.name != "img" do return h, false
 		v := page.image_view(x.page, it.node)
-		if v.animated { return h, false }
+		if v.animated do return h, false
 		h = fx_mix(fx_mix(fx_mix(h, v.id), u64(v.state)), v.generation)
 	case .Box, .Inline_Box:
 		if the_app.page_render.bare != nil && the_app.page_render.bare(the_app.page_render.content_user, c.doc, it.node) { return h, false }
@@ -211,10 +210,10 @@ item_sig_at :: proc(e: ^Effects, x: ^Fx_Cache, c: ^Comp, idx: i32, anchor: draw.
 
 			for list in ([2][]style.Image { images[:], it.cs.background_images }) {
 				for im in list {
-					if im.kind != .Url { continue }
-					if x.page == nil { return h, false }
+					if im.kind != .Url do continue
+					if x.page == nil do return h, false
 					v := page.css_image_view(x.page, im.url)
-					if v.animated { return h, false }
+					if v.animated do return h, false
 					h = fx_mix(fx_mix(fx_mix(h, v.id), u64(v.state)), v.generation)
 				}
 			}
@@ -287,7 +286,7 @@ mask_sig_at :: proc(e: ^Effects, x: ^Fx_Cache, g: i32, anchor: draw.Vec2) -> (h:
 	b  := &l.boxes.data[l.groups.data[g].box]
 	cs := b.cs
 	h   = 0x6d61736b
-	if cs == nil { return h, true }
+	if cs == nil do return h, true
 	off   := e.v.offsets[b.space] + e.origin
 	h      = fx_rect(h, lay.Rect {b.abs, b.abs + b.size}, anchor - off)
 	h      = fx_bytes(h, &b.border, size_of(b.border))
@@ -310,9 +309,9 @@ mask_sig_at :: proc(e: ^Effects, x: ^Fx_Cache, g: i32, anchor: draw.Vec2) -> (h:
 		h   = fx_bytes(fx_mix(h, u64(len(im.url))), raw_data(im.url), len(im.url))
 		h   = fx_bytes(fx_mix(h, u64(len(im.gradient))), raw_data(im.gradient), len(im.gradient))
 		if im.kind == .Url {
-			if x.page == nil { return h, false }
+			if x.page == nil do return h, false
 			v := page.css_image_view(x.page, im.url)
-			if v.animated { return h, false }
+			if v.animated do return h, false
 			h = fx_mix(fx_mix(fx_mix(h, v.id), u64(v.state)), v.generation)
 		}
 	}
@@ -324,7 +323,7 @@ mask_sig_at :: proc(e: ^Effects, x: ^Fx_Cache, g: i32, anchor: draw.Vec2) -> (h:
 @(private = "file")
 item_drawn :: proc(e: ^Effects, it: ^lay.Display_Item, screen: lay.Rect) -> bool {
 	if e.l.spaces.data[it.space].plane == lay.NONE && lay.rect_empty(lay.rect_intersect(item_ink(e, it), screen)) { return false }
-	if it.clip >= 0 && lay.rect_empty(e.v.clips[it.clip]) { return false }
+	if it.clip >= 0 && lay.rect_empty(e.v.clips[it.clip]) do return false
 	xf := e.l.spaces.data[it.space].xform
 	return !(xf != lay.NONE && e.v.singular[it.space])
 }
@@ -334,13 +333,13 @@ item_drawn :: proc(e: ^Effects, it: ^lay.Display_Item, screen: lay.Rect) -> bool
 fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 	l         := e.l
 	n         := l.groups.count
-	x.key      = (memory.make_slice(u64, int(n), context.temp_allocator) or_else nil)
-	x.ok       = (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
-	x.anchor   = (memory.make_slice(draw.Vec2, int(n), context.temp_allocator) or_else nil)
-	x.detached = (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
-	x.cur_child = (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
-	x.segs      = (memory.make_slice(collections.Array(Fx_Seg), int(n), context.temp_allocator) or_else nil)
-	x.items     = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)
+	x.key      = (memory.make_slice(u64, n, context.temp_allocator) or_else nil)
+	x.ok       = (memory.make_slice(bool, n, context.temp_allocator) or_else nil)
+	x.anchor   = (memory.make_slice(draw.Vec2, n, context.temp_allocator) or_else nil)
+	x.detached = (memory.make_slice(bool, n, context.temp_allocator) or_else nil)
+	x.cur_child = (memory.make_slice(i32, n, context.temp_allocator) or_else nil)
+	x.segs      = (memory.make_slice(collections.Array(Fx_Seg), n, context.temp_allocator) or_else nil)
+	x.items     = (memory.make_slice(int, n, context.temp_allocator) or_else nil)
 	x.counted   = false
 	x.bds       = collections.array_make(Fx_Backdrop_Acc, 4, context.temp_allocator)
 	x.page      = page_of(l)
@@ -355,7 +354,7 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 	// Image pixel generations are keyed per image in item_sig_at and mask_sig_at so animating canvases or
 	// unrelated images do not invalidate static filtered groups across the page.
 	x.salt = salt
-	if n == 0 || !the_app.fx_settings.enabled { return }
+	if n == 0 || !the_app.fx_settings.enabled do return
 
 	for g in 0..<n {
 		x.anchor[g]    = group_anchor(e, i32(g))
@@ -380,11 +379,11 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 
 	// what each group's layer receives, in paint order
 	for &ch in collections.to_slice(&c.chunks) {
-		if !ch.visible || ch.group == lay.NONE { continue }
+		if !ch.visible || ch.group == lay.NONE do continue
 		if ch.immediate {
 			for i in ch.first..<ch.end {
 				it := &l.items.data[i]
-				if !item_drawn(e, it, screen) { continue }
+				if !item_drawn(e, it, screen) do continue
 				fx_seg_enter(x, l, it.group)
 
 				for g := it.group; g != lay.NONE; g = fx_receiver(x, l, g) {
@@ -409,7 +408,7 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 
 	// (what is not content in paint order goes into every segment of a plane: a nested group changing draws them all again)
 	for g in 0..<n {
-		if !e.groups[g].seen { continue }
+		if !e.groups[g].seen do continue
 
 		for p := fx_receiver(x, l, i32(g)); p != lay.NONE; p = l.groups.data[p].dest {
 			fx_mix_all(x, p, group_sig_at(e, c, i32(g), x.anchor[p]))
@@ -431,7 +430,7 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 @(private = "file")
 fx_receiver :: proc(x: ^Fx_Cache, l: ^Layout, g: i32) -> i32 {
 	d := l.groups.data[g].dest
-	if x.detached[g] && d != lay.NONE { return l.groups.data[d].dest }
+	if x.detached[g] && d != lay.NONE do return l.groups.data[d].dest
 	return d
 }
 
@@ -466,7 +465,7 @@ fx_seg_enter :: proc(x: ^Fx_Cache, l: ^Layout, g: i32) {
 // The key and the number of items of segment `s` of plane group `g` (the running segment is the last).
 @(private)
 fx_seg :: proc(x: ^Fx_Cache, g: i32, s: int) -> (key: u64, items: int, known: bool) {
-	if x == nil || !x.counted || int(g) >= len(x.key) { return }
+	if x == nil || !x.counted || int(g) >= len(x.key) do return
 	if s < x.segs[g].count { return x.segs[g].data[s].key, x.segs[g].data[s].items, true }
 	return x.key[g], x.items[g], true
 }
@@ -475,7 +474,7 @@ fx_seg :: proc(x: ^Fx_Cache, g: i32, s: int) -> (key: u64, items: int, known: bo
 @(private)
 fx_cache_under :: proc(e: ^Effects, ch: ^Comp_Chunk, item: i32 = -1, group: i32 = lay.NONE) {
 	x := e.fxc
-	if x == nil || x.bds.count == 0 { return }
+	if x == nil || x.bds.count == 0 do return
 	c := x.comp
 	l := e.l
 	r: lay.Rect
@@ -492,7 +491,7 @@ fx_cache_under :: proc(e: ^Effects, ch: ^Comp_Chunk, item: i32 = -1, group: i32 
 	}
 
 	for &b in collections.to_slice(&x.bds) {
-		if b.done || lay.rect_empty(lay.rect_intersect(r, b.region)) { continue }
+		if b.done || lay.rect_empty(lay.rect_intersect(r, b.region)) do continue
 		switch {
 		case group != lay.NONE:
 			b.h = fx_mix(b.h, group_sig_at(e, c, group, b.anchor))
@@ -523,7 +522,7 @@ fx_cache_layer :: proc(e: ^Effects, g: i32, fx: ^draw.Layer_Effects) {
 	under: u64
 
 	for &b in collections.to_slice(&x.bds) {
-		if b.g != g { continue }
+		if b.g != g do continue
 		if b.blend {
 			// what lies under it: its blended pixels can be kept
 			b.done = true
@@ -531,7 +530,7 @@ fx_cache_layer :: proc(e: ^Effects, g: i32, fx: ^draw.Layer_Effects) {
 			continue
 		}
 		// its backdrop is drawn first in its layer
-		if !b.ok { return }
+		if !b.ok do return
 		key = fx_mix(key, b.h)
 	}
 
@@ -560,12 +559,12 @@ fx_cache_plane :: proc(e: ^Effects, g: i32, fx: ^draw.Plane_Fx, seg: int = 0) {
 @(private)
 fx_cache_backdrop :: proc(e: ^Effects, g: i32) -> (id, key: u64, anchor: draw.Vec2) {
 	x := e.fxc
-	if x == nil { return }
+	if x == nil do return
 
 	for &b in collections.to_slice(&x.bds) {
-		if b.g != g || b.blend { continue }
+		if b.g != g || b.blend do continue
 		b.done = true
-		if !b.ok || !the_app.fx_settings.enabled { return }
+		if !b.ok || !the_app.fx_settings.enabled do return
 		return group_id(x, e.l, g, 0x6264), b.h, b.anchor
 	}
 
@@ -598,7 +597,7 @@ FX_CACHE_PREFS := [5]config.Def {
 		description = "Keep blurred text shadows (text-shadow with a blur) from frame to frame too."},
 }
 
-register_fx_cache_prefs :: proc(p: ^config.Prefs) { config.register(p, FX_CACHE_PREFS[:]) }
+register_fx_cache_prefs :: proc(p: ^config.Prefs) { config.register(p, FX_CACHE_PREFS) }
 
 @(private)
 fx_settings_from_prefs :: proc(p: ^config.Prefs) -> Fx_Settings {
@@ -618,7 +617,7 @@ fx_settings_apply :: proc(app: ^App) {
 	s  := app.fx_settings
 	hz := pacer_of(app).hz
 	if hz <= 0 { hz = 60 }
-	idle := max(int(s.idle_ms * f64(hz) / 1000), 1)
+	idle := max(int(s.idle_ms * hz / 1000), 1)
 	draw.set_layer_cache(&app.dc, s.enabled ?s.budget: 0, s.whole_px, idle)
 	render.set_filter_precision(&app.r, s.precision)
 }

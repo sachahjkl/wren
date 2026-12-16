@@ -39,7 +39,7 @@ empty data, Not_Supported when WebCodecs is off.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ImageDecoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation: bool) -> (u64, Api_Error)`
+Host: `api_host_image_decoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation: bool) -> (u64, Api_Error)`
 
 ### `ImageDecoder_isTypeSupported`
 
@@ -49,7 +49,7 @@ bool ImageDecoder_isTypeSupported(string mime)
 
 ImageDecoder.isTypeSupported(type): honest — true only for a format we decode (not SVG).
 
-Host: `ImageDecoder_isTypeSupported :: proc(c: ^Call, mime: string) -> bool`
+Host: `api_host_image_decoder_is_type_supported :: proc(c: ^Call, mime: string) -> bool`
 
 ### `ImageDecoder_type`
 
@@ -59,7 +59,7 @@ string ImageDecoder_type(ImageDecoder decoder)
 
 decoder.type.
 
-Host: `ImageDecoder_type :: proc(c: ^Call, decoder: Api_ImageDecoder) -> string`
+Host: `api_host_image_decoder_type :: proc(c: ^Call, decoder: Api_ImageDecoder) -> string`
 
 ### `ImageDecoder_complete`
 
@@ -69,7 +69,7 @@ bool ImageDecoder_complete(ImageDecoder decoder)
 
 decoder.complete: the bytes are all available (always true for a BufferSource / Blob).
 
-Host: `ImageDecoder_complete :: proc(c: ^Call, decoder: Api_ImageDecoder) -> bool`
+Host: `api_host_image_decoder_complete :: proc(c: ^Call, decoder: Api_ImageDecoder) -> bool`
 
 ### `ImageDecoder_frameCount`
 
@@ -79,7 +79,7 @@ u32 ImageDecoder_frameCount(ImageDecoder decoder)
 
 The decoded frame count (0 before a successful decode).
 
-Host: `ImageDecoder_frameCount :: proc(c: ^Call, decoder: Api_ImageDecoder) -> u32`
+Host: `api_host_image_decoder_frame_count :: proc(c: ^Call, decoder: Api_ImageDecoder) -> u32`
 
 ### `ImageDecoder_decode`
 
@@ -93,7 +93,7 @@ Invalid_State when the decoder is closed.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ImageDecoder_decode :: proc(c: ^Call, decoder: Api_ImageDecoder, frame_index: u32) -> (u64, Api_Error)`
+Host: `api_host_image_decoder_decode :: proc(c: ^Call, decoder: Api_ImageDecoder, frame_index: u32) -> (u64, Api_Error)`
 
 ### `ImageDecoder_reset`
 
@@ -103,7 +103,7 @@ void ImageDecoder_reset(ImageDecoder decoder)
 
 decoder.reset() / close().
 
-Host: `ImageDecoder_reset :: proc(c: ^Call, decoder: Api_ImageDecoder)`
+Host: `api_host_image_decoder_reset :: proc(c: ^Call, decoder: Api_ImageDecoder)`
 
 ### `ImageDecoder_close`
 
@@ -111,7 +111,7 @@ Host: `ImageDecoder_reset :: proc(c: ^Call, decoder: Api_ImageDecoder)`
 void ImageDecoder_close(ImageDecoder decoder)
 ```
 
-Host: `ImageDecoder_close :: proc(c: ^Call, decoder: Api_ImageDecoder)`
+Host: `api_host_image_decoder_close :: proc(c: ^Call, decoder: Api_ImageDecoder)`
 
 ### `ImageDecoder_tracks`
 
@@ -121,7 +121,7 @@ ImageTrackList ImageDecoder_tracks(ImageDecoder decoder)
 
 decoder.tracks: the ImageTrackList (made on first access).
 
-Host: `ImageDecoder_tracks :: proc(c: ^Call, decoder: Api_ImageDecoder) -> u64`
+Host: `api_host_image_decoder_tracks :: proc(c: ^Call, decoder: Api_ImageDecoder) -> u64`
 
 ### `ImageTrackList_length`
 
@@ -129,7 +129,7 @@ Host: `ImageDecoder_tracks :: proc(c: ^Call, decoder: Api_ImageDecoder) -> u64`
 u32 ImageTrackList_length(ImageTrackList list)
 ```
 
-Host: `ImageTrackList_length :: proc(c: ^Call, list: Api_ImageTrackList) -> u32`
+Host: `api_host_image_track_list_length :: proc(c: ^Call, list: Api_ImageTrackList) -> u32`
 
 ### `ImageTrackList_item`
 
@@ -141,7 +141,7 @@ list[index]: Not_Found past the end (one track).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ImageTrackList_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_image_track_list_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -> (u64, Api_Error)`
 
 ### `ImageTrackList_selectedIndex`
 
@@ -151,7 +151,7 @@ i32 ImageTrackList_selectedIndex(ImageTrackList list)
 
 list.selectedIndex: -1 when none / not decoded yet.
 
-Host: `ImageTrackList_selectedIndex :: proc(c: ^Call, list: Api_ImageTrackList) -> i32`
+Host: `api_host_image_track_list_selected_index :: proc(c: ^Call, list: Api_ImageTrackList) -> i32`
 
 ### `ImageTrack_animated`
 
@@ -159,7 +159,7 @@ Host: `ImageTrackList_selectedIndex :: proc(c: ^Call, list: Api_ImageTrackList) 
 bool ImageTrack_animated(ImageTrack track)
 ```
 
-Host: `ImageTrack_animated :: proc(c: ^Call, track: Api_ImageTrack) -> bool`
+Host: `api_host_image_track_animated :: proc(c: ^Call, track: Api_ImageTrack) -> bool`
 
 ### `ImageTrack_frameCount`
 
@@ -167,7 +167,7 @@ Host: `ImageTrack_animated :: proc(c: ^Call, track: Api_ImageTrack) -> bool`
 u32 ImageTrack_frameCount(ImageTrack track)
 ```
 
-Host: `ImageTrack_frameCount :: proc(c: ^Call, track: Api_ImageTrack) -> u32`
+Host: `api_host_image_track_frame_count :: proc(c: ^Call, track: Api_ImageTrack) -> u32`
 
 ### `ImageTrack_repetitionCount`
 
@@ -177,7 +177,7 @@ i32 ImageTrack_repetitionCount(ImageTrack track)
 
 track.repetitionCount: 0 play once, -1 the engine maps to Infinity (loops forever), else the repeat count.
 
-Host: `ImageTrack_repetitionCount :: proc(c: ^Call, track: Api_ImageTrack) -> i32`
+Host: `api_host_image_track_repetition_count :: proc(c: ^Call, track: Api_ImageTrack) -> i32`
 
 ### `ImageTrack_selected`
 
@@ -185,5 +185,5 @@ Host: `ImageTrack_repetitionCount :: proc(c: ^Call, track: Api_ImageTrack) -> i3
 bool ImageTrack_selected(ImageTrack track)
 ```
 
-Host: `ImageTrack_selected :: proc(c: ^Call, track: Api_ImageTrack) -> bool`
+Host: `api_host_image_track_selected :: proc(c: ^Call, track: Api_ImageTrack) -> bool`
 

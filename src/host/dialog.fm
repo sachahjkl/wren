@@ -8,11 +8,9 @@
 // The browser may end while a dialog is still open: dialogs_destroy does not wait for an answer that may never come.
 // Such a thread is let go (it frees its own record when the dialog returns; its data is not freed: the process ends).
 
-#import "std:sync"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Dialogs :: struct {
 	loop:    ^Loop,

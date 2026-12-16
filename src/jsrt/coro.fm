@@ -115,7 +115,7 @@ generator_function_call :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Value, ar
 		return EXCEPTION
 	}
 	proto, ok := proto_from_ctor(ctx, mk_obj(fo), .generator)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	set_object_proto(rt, g, proto)
 	return mk_obj(g)
 }
@@ -204,13 +204,13 @@ generator_done :: proc(ctx: ^_Pkg_Context, v: Value, magic: i32) -> (Value, bool
 
 async_function_call :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Value, args: []Value) -> Value {
 	cap, ok := new_promise_capability(ctx, mk_obj(ctx.promise_ctor))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	holder    := object_new_proto(ctx, nil, .internal)
 	co        := coro_new(ctx, .async_function, holder, fo, this, args)
 	co.resolve = cap.resolve
 	co.reject  = cap.reject
 	co.state   = .executing
-	if !async_function_resume(ctx, co) { return EXCEPTION }
+	if !async_function_resume(ctx, co) do return EXCEPTION
 	return cap.promise
 }
 
@@ -228,7 +228,7 @@ async_function_resume :: proc(ctx: ^_Pkg_Context, co: ^Coro) -> bool {
 		e := take_exception(ctx)
 		coro_complete(rt, co)
 		r := call(ctx, co.reject, UNDEFINED, {e})
-		if is_exception(r) && rt.uncatchable { return false }
+		if is_exception(r) && rt.uncatchable do return false
 		take_exception(ctx)
 	case .await:
 		v := frame_top(co.frame)
@@ -241,7 +241,7 @@ async_function_resume :: proc(ctx: ^_Pkg_Context, co: ^Coro) -> bool {
 		v := frame_top(co.frame)
 		coro_complete(rt, co)
 		r := call(ctx, co.resolve, UNDEFINED, {v})
-		if is_exception(r) && rt.uncatchable { return false }
+		if is_exception(r) && rt.uncatchable do return false
 		if is_exception(r) { take_exception(ctx) }
 	}
 	return true
@@ -251,7 +251,7 @@ async_function_resume :: proc(ctx: ^_Pkg_Context, co: ^Coro) -> bool {
 @(private = "file")
 await_value :: proc(ctx: ^_Pkg_Context, co: ^Coro, v: Value) -> bool {
 	p := promise_resolve(ctx, mk_obj(ctx.promise_ctor), v)
-	if is_exception(p) { return false }
+	if is_exception(p) do return false
 	on_ful := new_native_anon(ctx, await_settled, 1, {mk_obj(co.holder)}, 0)
 	on_rej := new_native_anon(ctx, await_settled, 1, {mk_obj(co.holder)}, 1)
 	perform_promise_then(ctx, as_obj(p), mk_obj(on_ful), mk_obj(on_rej), UNDEFINED, UNDEFINED)
@@ -259,11 +259,11 @@ await_value :: proc(ctx: ^_Pkg_Context, co: ^Coro, v: Value) -> bool {
 }
 
 @(private = "file")
-await_settled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+await_settled :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	d      := native_data(ctx)
 	holder := as_obj(d[0])
 	co, ok := holder.data.(^Coro)
-	if !ok || co.frame == nil { return UNDEFINED }
+	if !ok || co.frame == nil do return UNDEFINED
 	x := arg(args, 0)
 	if magic == 1 {
 		throw(ctx, x)
@@ -273,10 +273,10 @@ await_settled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 	}
 	switch co.kind {
 	case .async_function:
-		if !async_function_resume(ctx, co) { return EXCEPTION }
+		if !async_function_resume(ctx, co) do return EXCEPTION
 	case .async_generator:
 		async_generator_resume_next(ctx, co)
-		if ctx.rt.uncatchable { return EXCEPTION }
+		if ctx.rt.uncatchable do return EXCEPTION
 	case .generator:
 	}
 	return UNDEFINED
@@ -297,14 +297,14 @@ async_generator_function_call :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Val
 		return EXCEPTION
 	}
 	proto, ok := proto_from_ctor(ctx, mk_obj(fo), .async_generator)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	set_object_proto(rt, g, proto)
 	return mk_obj(g)
 }
 
 @(private = "file")
 async_gen_settle :: proc(ctx: ^_Pkg_Context, co: ^Coro, value: Value, is_reject: bool, done: bool) {
-	if co.queue.count == 0 { return }
+	if co.queue.count == 0 do return
 	req := co.queue.data[0]
 	collections.ordered_remove(&co.queue, 0)
 	root(ctx.rt, req.promise)
@@ -317,10 +317,10 @@ async_gen_settle :: proc(ctx: ^_Pkg_Context, co: ^Coro, value: Value, is_reject:
 }
 
 @(private = "file")
-async_gen_return_settled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+async_gen_return_settled :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	d      := native_data(ctx)
 	co, ok := as_obj(d[0]).data.(^Coro)
-	if !ok { return UNDEFINED }
+	if !ok do return UNDEFINED
 	co.state = .completed
 	async_gen_settle(ctx, co, arg(args, 0), magic == 1, true)
 	async_generator_resume_next(ctx, co)
@@ -382,13 +382,13 @@ async_generator_resume_next :: proc(ctx: ^_Pkg_Context, co: ^Coro) {
 			co.state = .executing
 			resume   = true
 		}
-		if !resume { continue }
+		if !resume do continue
 
 		for {
 			_, k := coro_resume(ctx, co.frame)
 			#partial switch k {
 			case .exception:
-				if rt.uncatchable { return }
+				if rt.uncatchable do return
 				e := take_exception(ctx)
 				coro_complete(rt, co)
 				async_gen_settle(ctx, co, e, true, true)
@@ -416,7 +416,7 @@ async_generator_resume_next :: proc(ctx: ^_Pkg_Context, co: ^Coro) {
 // AsyncGenerator.prototype.next/return/throw (magic = completion).
 async_generator_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	cap, ok := new_promise_capability(ctx, mk_obj(ctx.promise_ctor))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	co: ^Coro
 	if this.tag == .object && as_obj(this).class == .async_generator {
 		co, _ = as_obj(this).data.(^Coro)
@@ -429,7 +429,7 @@ async_generator_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 	collections.append(&co.queue, Async_Gen_Request {completion = magic, value = arg(args, 0), promise = cap.promise, resolve = cap.resolve, reject = cap.reject})
 	if co.state != .executing {
 		async_generator_resume_next(ctx, co)
-		if ctx.rt.uncatchable { return EXCEPTION }
+		if ctx.rt.uncatchable do return EXCEPTION
 	}
 	return cap.promise
 }

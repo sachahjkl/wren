@@ -6,7 +6,6 @@
 #import "wb:html"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // HTML filters (`##^`), the uBlock Origin feature that removes elements from the markup of a document's response before
 // the parser reads it (no DOM is ever built for them; the cosmetic `##` path hides elements, this one deletes them from
@@ -58,14 +57,14 @@ html_rule_destroy :: proc(r: ^Html_Rule) {
 // never applied as a `##` hide).
 html_rule_parse :: proc(selector: string) -> (r: Html_Rule, ok: bool) {
 	s := strings.trim_space(selector)
-	if s == "" { return {}, false }
+	if s == "" do return {}, false
 	if s[0] == '^' { s = s[1:] } // uBlock's element marker
 	// the tag name: letters, digits and `-`, or `*`
 	i := 0
 
 	for i < len(s) {
 		c := s[i]
-		if c == '*' || c == ':' || c == '[' { break }
+		if c == '*' || c == ':' || c == '[' do break
 		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return {}, false }
 		i += 1
 	}
@@ -104,7 +103,7 @@ html_rule_parse :: proc(selector: string) -> (r: Html_Rule, ok: bool) {
 
 @(private = "file")
 html_add_text :: proc(r: ^Html_Rule, arg: string, negate: bool) {
-	o := Html_Op {kind = .Has_Text, negate = negate}
+	o := Html_Op {kind = .Has_Text, .negate}
 	a := strings.trim(arg, "\"'")
 	if len(a) >= 2 && a[0] == '/' {
 		if last := strings.last_index_byte(a, '/'); last > 0 {
@@ -124,12 +123,12 @@ html_add_text :: proc(r: ^Html_Rule, arg: string, negate: bool) {
 @(private = "file")
 html_add_attr :: proc(r: ^Html_Rule, test: string, negate: bool) -> bool {
 	t := strings.trim_space(test)
-	if t == "" { return false }
+	if t == "" do return false
 	op, opi := "", -1
 
 	for cand in ([]string { "*=", "^=", "$=", "~=", "=" }) { if k := strings.index_string(t, cand); k >= 0 && (opi < 0 || k < opi) { op, opi = cand, k } }
 
-	o    := Html_Op {kind = .Attr, negate = negate, op = op}
+	o    := Html_Op {kind = .Attr, .negate, .op}
 	want := "" // a slice of `test` until it is cloned into the op
 	if opi < 0 {
 		o.attr = base.ascii_lower_clone(strings.trim_space(t))
@@ -149,7 +148,7 @@ html_add_not :: proc(r: ^Html_Rule, inner: string) -> bool {
 	case strings.has_prefix(inner, ":has-text(") || strings.has_prefix(inner, ":contains("):
 		open := strings.index_byte(inner, '(')
 		end  := close_paren(inner, open)
-		if end < 0 { return false }
+		if end < 0 do return false
 		html_add_text(r, strings.trim_space(inner[open + 1:end]), true)
 		return true
 	case strings.has_prefix(inner, "[") && strings.has_suffix(inner, "]"):
@@ -173,11 +172,11 @@ Html_Tag :: struct {
 }
 
 @(private = "file")
-VOID_ELEMENTS := [14]string {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+VOID_ELEMENTS := ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]
 
 @(private = "file")
 is_void_name :: proc(name: string) -> bool {
-	for v in VOID_ELEMENTS { if base.ascii_equal_fold(name, v) { return true } }
+	for v in VOID_ELEMENTS { if base.ascii_equal_fold(name, v) do return true }
 
 	return false
 }
@@ -193,10 +192,10 @@ html_element_end :: proc(text, name: string, from: int) -> int {
 
 		for {
 			k := base.ascii_index_fold(text[i:], close)
-			if k < 0 { return -1 }
+			if k < 0 do return -1
 			j := i + k + len(close)
 			g := strings.index_byte(text[j:], '>')
-			if g < 0 { return -1 }
+			if g < 0 do return -1
 			return j + g + 1
 		}
 	}
@@ -205,21 +204,21 @@ html_element_end :: proc(text, name: string, from: int) -> int {
 
 	for i < len(text) {
 		lt := strings.index_byte(text[i:], '<')
-		if lt < 0 { return -1 }
+		if lt < 0 do return -1
 		i += lt
 		if strings.has_prefix(text[i:], "<!--") {
 			e := strings.index_string(text[i:], "-->")
-			if e < 0 { return -1 }
+			if e < 0 do return -1
 			i += e + 3
 			continue
 		}
 		if i + 1 < len(text) && text[i + 1] == '/' {
 			g := strings.index_byte(text[i:], '>')
-			if g < 0 { return -1 }
+			if g < 0 do return -1
 			tag := strings.trim_space(text[i + 2:i + g])
 			if name_matches(tag, name) {
 				depth -= 1
-				if depth == 0 { return i + g + 1 }
+				if depth == 0 do return i + g + 1
 			}
 			i += g + 1
 			continue
@@ -247,17 +246,17 @@ name_matches :: proc(a, b: string) -> bool {
 // end tag.
 @(private = "file")
 html_read_tag :: proc(text: string, i: int) -> (t: Html_Tag, ok: bool) {
-	if i >= len(text) || text[i] != '<' { return {}, false }
+	if i >= len(text) || text[i] != '<' do return {}, false
 	if strings.has_prefix(text[i:], "<!") || strings.has_prefix(text[i:], "<?") || strings.has_prefix(text[i:], "</") { return {}, false }
 	j := i + 1
-	if j >= len(text) || !is_tag_start(text[j]) { return {}, false }
+	if j >= len(text) || !is_tag_start(text[j]) do return {}, false
 	ns := j
 
 	for j < len(text) && !(text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r' || text[j] == '>' || text[j] == '/') { j += 1 }
 
 	name := text[ns:j]
 	// find the `>` outside quotes
-	quote: u8 = 0
+	quote: u8
 
 	for j < len(text) {
 		c := text[j]
@@ -265,9 +264,9 @@ html_read_tag :: proc(text: string, i: int) -> (t: Html_Tag, ok: bool) {
 		j += 1
 	}
 
-	if j >= len(text) { return {}, false }
+	if j >= len(text) do return {}, false
 	attrs := text[ns + len(name):j]
-	t      = Html_Tag {name = name, attrs = attrs, open = i, content = j + 1, void = strings.has_suffix(strings.trim_space(attrs), "/") || is_void_name(name)}
+	t      = Html_Tag {.name, .attrs, open = i, content = j + 1, void = strings.has_suffix(strings.trim_space(attrs), "/") || is_void_name(name)}
 	return t, true
 }
 
@@ -281,18 +280,18 @@ html_attr :: proc(attrs, name: string) -> (value: string, has: bool) {
 
 	for {
 		k := base.ascii_index_fold(rest, name)
-		if k < 0 { return "", false }
+		if k < 0 do return "", false
 		before   := k == 0 ?u8(' '): rest[k - 1]
 		after    := rest[k + len(name):]
 		boundary := before == ' ' || before == '\t' || before == '\n' || before == '\r'
 		starts   := len(after) == 0 || after[0] == '=' || after[0] == ' ' || after[0] == '\t' || after[0] == '\n' || after[0] == '\r' || after[0] == '/' || after[0] == '>'
 		if boundary && starts {
 			trimmed := strings.trim_left_space(after)
-			if !strings.has_prefix(trimmed, "=") { return "", true } // a boolean attribute
+			if !strings.has_prefix(trimmed, "=") do return "", true // a boolean attribute
 			v := strings.trim_left_space(trimmed[1:])
 			if len(v) > 0 && (v[0] == '"' || v[0] == '\'') {
 				e := strings.index_byte(v[1:], v[0])
-				if e >= 0 { return v[1:1 + e], true }
+				if e >= 0 do return v[1:1 + e], true
 				return "", true
 			}
 			e := 0
@@ -309,7 +308,7 @@ html_attr :: proc(attrs, name: string) -> (value: string, has: bool) {
 // between the start and end tags (decoded once, only when a :has-text op needs it).
 @(private = "file")
 html_rule_matches :: proc(r: ^Html_Rule, t: ^Html_Tag, content: string) -> bool {
-	if r.tag != "*" && !base.ascii_equal_fold(r.tag, t.name) { return false }
+	if r.tag != "*" && !base.ascii_equal_fold(r.tag, t.name) do return false
 
 	for &o in collections.to_slice(&r.ops) {
 		hit := false
@@ -329,7 +328,7 @@ html_rule_matches :: proc(r: ^Html_Rule, t: ^Html_Tag, content: string) -> bool 
 			}
 		}
 		if o.negate { hit = !hit }
-		if !hit { return false }
+		if !hit do return false
 	}
 
 	return true
@@ -365,7 +364,7 @@ html_doc_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)
 @(private = "file")
 html_doc_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	f := (^Html_Doc_Filter)(user)
-	if f.through || f.hold.count == 0 { return }
+	if f.through || f.hold.count == 0 do return
 	text := string(collections.to_slice(&f.hold))
 	emit := html_apply(f, text)
 	collections.append_slice(out, transmute([]byte) emit)
@@ -398,11 +397,11 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 
 	for i < len(text) {
 		lt := strings.index_byte(text[i:], '<')
-		if lt < 0 { break }
+		if lt < 0 do break
 		i += lt
 		if strings.has_prefix(text[i:], "<!--") {
 			e := strings.index_string(text[i:], "-->")
-			if e < 0 { break }
+			if e < 0 do break
 			i += e + 3
 			continue
 		}
@@ -442,12 +441,12 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 		}
 	}
 
-	if ranges.count == 0 { return text }
+	if ranges.count == 0 do return text
 	sb := strings.builder_make(0, context.temp_allocator)
 	at := 0
 
 	for rg in collections.to_slice(&ranges) {
-		if rg.start < at { continue } // inside an already-removed range
+		if rg.start < at do continue // inside an already-removed range
 		strings.builder_write_string(&sb, text[at:rg.start])
 		at = rg.end
 	}
@@ -459,7 +458,7 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 // Builds the document body filter for a host's HTML rules, or the zero filter when there is none. `max` is the size cap;
 // `on_hit` (may be nil) is called once per element removed, with the document URL and the element's tag name.
 html_doc_filter_make :: proc(rules: []Html_Rule, max: int, doc_url: string, on_hit: proc(user: rawptr, doc_url, tag: string), user: rawptr) -> fetch.Body_Filter {
-	if len(rules) == 0 { return {} }
+	if len(rules) == 0 do return {}
 	f        := (memory.new(Html_Doc_Filter, context.allocator) or_else nil)
 	f.max     = max
 	f.doc_url = (strings.clone(doc_url, context.allocator) or_else "")

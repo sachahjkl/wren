@@ -31,7 +31,7 @@ general_category :: proc(cr: ^Char_Range, name: string) -> bool {
 		return union_categories(cr, {"Cc", "Cf", "Cs", "Co", "Cn"})
 	}
 	runs := find_named(general_category_tables, name)
-	if runs == nil { return false }
+	if runs == nil do return false
 	add_runs(cr, runs)
 	return true
 }
@@ -40,7 +40,7 @@ general_category :: proc(cr: ^Char_Range, name: string) -> bool {
 union_categories :: proc(cr: ^Char_Range, names: []string) -> bool {
 	for n in names {
 		runs := find_named(general_category_tables, n)
-		if runs == nil { return false }
+		if runs == nil do return false
 		add_runs(cr, runs)
 	}
 
@@ -51,7 +51,7 @@ union_categories :: proc(cr: ^Char_Range, names: []string) -> bool {
 // Fill `cr` with every code point having the named binary property (DerivedCoreProperties / PropList / emoji).
 binary_property :: proc(cr: ^Char_Range, name: string) -> bool {
 	runs := find_named(binary_prop_tables, name)
-	if runs == nil { return false }
+	if runs == nil do return false
 	add_runs(cr, runs)
 	return true
 }
@@ -66,7 +66,7 @@ script :: proc(cr: ^Char_Range, name: string, is_ext: bool = false) -> bool {
 		if is_ext {
 			runs = find_named(script_tables, name)
 		}
-		if runs == nil { return false }
+		if runs == nil do return false
 	}
 	add_runs(cr, runs)
 	// Script_Extensions must also include the base-script characters.
@@ -82,7 +82,7 @@ script :: proc(cr: ^Char_Range, name: string, is_ext: bool = false) -> bool {
 property :: proc(cr: ^Char_Range, name, value: string) -> bool {
 	if value == "" {
 		// Lone name: try binary property, then general category shorthand.
-		if binary_property(cr, name) { return true }
+		if binary_property(cr, name) do return true
 		cr_clear(cr)
 		return general_category(cr, name)
 	}
@@ -100,7 +100,7 @@ property :: proc(cr: ^Char_Range, name, value: string) -> bool {
 @(private)
 find_named :: proc(tables: []Named_Table, name: string) -> []Range_Run {
 	for t in tables {
-		if t.name == name { return t.runs }
+		if t.name == name do return t.runs
 	}
 
 	return nil
@@ -152,13 +152,13 @@ is_id_continue :: proc(c: u32) -> bool {
 
 // The JS lexer's identifier-start test: ID_Start plus `$` and `_`.
 js_is_ident_first :: proc(c: u32) -> bool {
-	if c == '$' || c == '_' { return true }
+	if c == '$' || c == '_' do return true
 	return is_id_start(c)
 }
 
 // The JS lexer's identifier-continue test: ID_Continue plus `$`, `_`, ZWNJ and ZWJ.
 js_is_ident_next :: proc(c: u32) -> bool {
-	if c == '$' || c == '_' || c == 0x200C || c == 0x200D { return true }
+	if c == '$' || c == '_' || c == 0x200C || c == 0x200D do return true
 	return is_id_continue(c)
 }
 
@@ -181,6 +181,6 @@ is_case_ignorable :: proc(c: u32) -> bool {
 @(private)
 run_contains_named :: proc(tables: []Named_Table, name: string, c: u32) -> bool {
 	runs := find_named(tables, name)
-	if runs == nil { return false }
+	if runs == nil do return false
 	return run_contains(runs, c)
 }

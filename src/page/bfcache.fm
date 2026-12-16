@@ -17,7 +17,6 @@
 #import "wb:host"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 Bfcache_Blocker :: enum u8 {
 	Unload_Listener, // unload / beforeunload on the Window
@@ -35,10 +34,10 @@ Bfcache_Blocker :: enum u8 {
 // contexts, ports and owed answers go with the document the extension saw the tab leave, as when it is unloaded.
 @(private = "file")
 has_content_scripts :: proc(p: ^Page) -> bool {
-	if p.worlds.count > 0 { return true }
-	if p.frames == nil { return false }
+	if p.worlds.count > 0 do return true
+	if p.frames == nil do return false
 
-	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil && !n.page.closed && has_content_scripts(n.page) { return true } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil && !n.page.closed && has_content_scripts(n.page) do return true }
 
 	return false
 }
@@ -48,8 +47,8 @@ Bfcache_Blockers :: bit_set[Bfcache_Blocker]
 // Why this page cannot go into the back/forward cache (empty: it can).
 bfcache_blockers :: proc(p: ^Page) -> Bfcache_Blockers {
 	out: Bfcache_Blockers
-	if p == nil || p.closed || p.web == nil { return { .Closed } }
-	if p.web.unloaded { return { .Unloaded } }
+	if p == nil || p.closed || p.web == nil do return { .Closed }
+	if p.web.unloaded do return { .Unloaded }
 	w := p.web
 	if w.window != 0 && (object_has_listener(p, w.window, "unload") || object_has_listener(p, w.window, "beforeunload")) { out += { .Unload_Listener } }
 	it: u32
@@ -90,12 +89,12 @@ page_frozen :: proc(p: ^Page) -> bool { return p != nil && p.web != nil && p.web
 
 // The document goes into the back/forward cache: pagehide (persisted), hidden, then frozen.
 page_freeze :: proc(p: ^Page) {
-	if p == nil || p.closed || p.web.frozen { return }
+	if p == nil || p.closed || p.web.frozen do return
 	page_login_left(p) // (before pagehide: its listeners may empty the field)
 	fire_page_transition(p, "pagehide", true)
-	if p.closed { return }
+	if p.closed do return
 	set_page_visible(p, false)
-	if p.closed { return }
+	if p.closed do return
 	w       := p.web
 	w.frozen = true
 	if w.idle_timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.idle_timer); w.idle_timer = base.NIL_HANDLE }
@@ -105,7 +104,7 @@ page_freeze :: proc(p: ^Page) {
 // Back from the back/forward cache: what came due runs (tasks first, in the order they were posted, then timers),
 // visible, then pageshow (persisted). `visible`: the tab is shown.
 page_thaw :: proc(p: ^Page, visible: bool = true) {
-	if p == nil || p.closed || !p.web.frozen { return }
+	if p == nil || p.closed || !p.web.frozen do return
 	w       := p.web
 	w.frozen = false
 	tasks   := w.frozen_tasks
@@ -124,19 +123,19 @@ page_thaw :: proc(p: ^Page, visible: bool = true) {
 	collections.array_clear(&w.frozen_timers)
 	idle_schedule(p)
 	if visible { set_page_visible(p, true) }
-	if p.closed { return }
+	if p.closed do return
 	fire_page_transition(p, "pageshow", true)
 }
 
 // pagehide / pageshow at the Window; `persisted` is PageTransitionEvent.persisted (Event_code).
 fire_page_transition :: proc(p: ^Page, type: string, persisted: bool) {
-	fire_window_event(p, dom.Event {type = type, code = persisted ?1: 0})
+	fire_window_event(p, dom.Event {.type, code = persisted ?1: 0})
 }
 
 // A document that is not kept goes: its frames' documents first, then pagehide (not persisted) and unload (HTML "unload a
 // document and its descendants"), once. While that runs it starts no navigation.
 page_unload :: proc(p: ^Page) {
-	if p == nil || p.closed || p.web.frozen || p.web.unloaded { return }
+	if p == nil || p.closed || p.web.frozen || p.web.unloaded do return
 	p.web.unloaded = true
 	page_login_left(p) // (before pagehide and unload: their listeners may empty the field)
 	if p.frames != nil {
@@ -146,12 +145,12 @@ page_unload :: proc(p: ^Page) {
 
 		for id in collections.array_to_slice(&ids) {
 			if n := navigable_by_id(id); n != nil { page_unload(n.page) }
-			if p.closed { return }
+			if p.closed do return
 		}
 	}
 	p.web.unloading += 1
 	fire_page_transition(p, "pagehide", false)
-	if p.closed { return }
+	if p.closed do return
 	fire_window_event(p, dom.Event {type = "unload"})
 	if !p.closed { p.web.unloading -= 1 }
 }
@@ -162,7 +161,7 @@ page_set_left :: proc(p: ^Page, left: bool) { p.web.left = left }
 // The document is about to be left: beforeunload (no prompt: a script's navigation has no user activation to ask with, HTML
 // "prompt to unload"). While that runs it starts no navigation.
 page_before_unload :: proc(p: ^Page) {
-	if p == nil || p.closed || p.web.frozen { return }
+	if p == nil || p.closed || p.web.frozen do return
 	p.web.unloading += 1
 	fire_window_event(p, dom.Event {type = "beforeunload", cancelable = true})
 	if !p.closed { p.web.unloading -= 1 }

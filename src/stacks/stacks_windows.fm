@@ -175,7 +175,7 @@ narrow :: proc(w: []u16) -> string {
 modules_of :: proc(pid: int) -> []Module {
 	out  := collections.array_make(Module, 0, context.temp_allocator)
 	snap := win.CreateToolhelp32Snapshot(win.TH32CS_SNAPMODULE, win.DWORD(pid))
-	if snap == win.INVALID_HANDLE_VALUE { return collections.array_to_slice(&out) }
+	if snap == win.INVALID_HANDLE_VALUE do return collections.array_to_slice(&out)
 	defer win.CloseHandle(snap)
 	e := MODULEENTRY32W {dwSize = size_of(MODULEENTRY32W)}
 
@@ -198,7 +198,7 @@ modules_of :: proc(pid: int) -> []Module {
 threads_of :: proc(pid: int) -> []Thread_Walk {
 	out  := collections.array_make(Thread_Walk, 0, context.temp_allocator)
 	snap := win.CreateToolhelp32Snapshot(win.TH32CS_SNAPTHREAD, 0)
-	if snap == win.INVALID_HANDLE_VALUE { return collections.array_to_slice(&out) }
+	if snap == win.INVALID_HANDLE_VALUE do return collections.array_to_slice(&out)
 	defer win.CloseHandle(snap)
 	e := win.THREADENTRY32 {dwSize = size_of(win.THREADENTRY32)}
 
@@ -237,7 +237,7 @@ walk_thread :: proc(process: win.HANDLE, t: ^Thread_Walk) {
 
 	for t.count < MAX_FRAMES {
 		if !StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &ctx, nil, rawptr(SymFunctionTableAccess64), rawptr(SymGetModuleBase64), nil) { break }
-		if frame.AddrPC.Offset == 0 { break }
+		if frame.AddrPC.Offset == 0 do break
 		t.frames[t.count] = frame.AddrPC.Offset
 		t.count += 1
 		// Formula x64 procedures emit frame pointers (push rbp; mov rbp, rsp) without .pdata unwind tables,
@@ -253,10 +253,10 @@ walk_thread :: proc(process: win.HANDLE, t: ^Thread_Walk) {
 				if !win.ReadProcessMemory(process, win.LPCVOID(uintptr(rbp)), &pair[0], size_of(pair), &got) || got != size_of(pair) { break }
 				next_rbp := pair[0]
 				next_rip := pair[1]
-				if next_rip == 0 { break }
+				if next_rip == 0 do break
 				t.frames[t.count] = next_rip
 				t.count += 1
-				if next_rbp <= rbp { break }
+				if next_rbp <= rbp do break
 				rsp = rbp + size_of(pair)
 				rbp = next_rbp
 			}
@@ -276,20 +276,20 @@ read_u32le :: proc(b: []u8, o: int) -> u32 { return u32(b[o]) | u32(b[o + 1]) <<
 @(private = "file")
 coff_load :: proc(m: ^Module) {
 	m.coff_loaded = true
-	if m.exe_path == "" { return }
+	if m.exe_path == "" do return
 	b, rerr := os.read_entire_file(m.exe_path, context.temp_allocator)
-	if rerr != .None { return }
-	if len(b) < 0x40 || b[0] != 'M' || b[1] != 'Z' { return }
+	if rerr != .None do return
+	if len(b) < 0x40 || b[0] != 'M' || b[1] != 'Z' do return
 	pe := int(read_u32le(b, 0x3C))
 	if pe < 0 || pe + 24 > len(b) || b[pe] != 'P' || b[pe + 1] != 'E' || b[pe + 2] != 0 || b[pe + 3] != 0 { return }
 	nsec    := int(read_u16le(b, pe + 6))
 	sym_off := int(read_u32le(b, pe + 12))
 	nsym    := int(read_u32le(b, pe + 16))
 	opt_sz  := int(read_u16le(b, pe + 20))
-	if sym_off <= 0 || nsym <= 0 || nsec <= 0 { return }
+	if sym_off <= 0 || nsym <= 0 || nsec <= 0 do return
 	sec_off := pe + 24 + opt_sz
 	str_off := sym_off + nsym * 18
-	if sec_off + nsec * 40 > len(b) || str_off + 4 > len(b) { return }
+	if sec_off + nsec * 40 > len(b) || str_off + 4 > len(b) do return
 	sec_va := (memory.make_slice(u32, nsec, context.temp_allocator) or_else nil)
 
 	for s in 0..<nsec { sec_va[s] = read_u32le(b, sec_off + s * 40 + 12) }
@@ -321,7 +321,7 @@ coff_load :: proc(m: ^Module) {
 
 				name = string(b[eo:eo + end])
 			}
-			if name != "" { collections.array_append(&syms, Coff_Sym { rva = u64(sec_va[int(sec) - 1]) + u64(val), name = name }) }
+			if name != "" { collections.array_append(&syms, Coff_Sym { rva = u64(sec_va[int(sec) - 1]) + u64(val), .name }) }
 		}
 		i += aux
 	}

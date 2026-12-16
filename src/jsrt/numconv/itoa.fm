@@ -27,9 +27,7 @@ u32toa :: proc(buf: [^]u8, n_in: u32) -> int {
 		q     -= 1
 		tmp[q] = u8(n % 10) + '0'
 		n     /= 10
-		if n == 0 {
-			break
-		}
+		if n == 0 do break
 	}
 
 	length := len(tmp) - q
@@ -39,9 +37,7 @@ u32toa :: proc(buf: [^]u8, n_in: u32) -> int {
 
 // Decimal i32. buf must hold at least 11 bytes.
 i32toa :: proc(buf: [^]u8, n: i32) -> int {
-	if n >= 0 {
-		return u32toa(buf, u32(n))
-	}
+	if n >= 0 do return u32toa(buf, u32(n))
 	buf[0] = '-'
 	return u32toa(buf[1:], u32(-i64(n))) + 1
 }
@@ -59,15 +55,13 @@ u32toa_pad :: proc(buf: [^]u8, n_in: u32, length: int) {
 // Decimal u64. buf must hold at least 20 bytes.
 u64toa :: proc(buf: [^]u8, n_in: u64) -> int {
 	n := n_in
-	if n < 0x1_0000_0000 {
-		return u32toa(buf, u32(n))
-	}
+	if n < 0x1_0000_0000 do return u32toa(buf, u32(n))
 	q  := 0
 	n1 := n / 1_000_000_000
 	n  %= 1_000_000_000
 	if n1 >= 0x1_0000_0000 {
 		n2 := u32(n1 / 1_000_000_000)
-		n1  = n1 % 1_000_000_000
+		n1 %= 1_000_000_000
 		if n2 >= 10 {
 			buf[q] = u8(n2 / 10) + '0'; q += 1
 			n2 %= 10
@@ -85,9 +79,7 @@ u64toa :: proc(buf: [^]u8, n_in: u64) -> int {
 
 // Decimal i64. buf must hold at least 21 bytes.
 i64toa :: proc(buf: [^]u8, n: i64) -> int {
-	if n >= 0 {
-		return u64toa(buf, u64(n))
-	}
+	if n >= 0 do return u64toa(buf, u64(n))
 	buf[0] = '-'
 	return u64toa(buf[1:], u64(-n)) + 1
 }
@@ -112,9 +104,7 @@ u64toa_bin :: proc(buf: [^]u8, n_in: u64, radix_bits: uint, length: int) {
 // u64 in radix 2..36. buf must hold at least 64 bytes.
 u64toa_radix :: proc(buf: [^]u8, n_in: u64, radix: int) -> int {
 	n := n_in
-	if radix == 10 {
-		return u64toa(buf, n)
-	}
+	if radix == 10 do return u64toa(buf, n)
 	if (radix & (radix - 1)) == 0 {
 		radix_bits := 31 - clz32i(u32(radix))
 		l: int
@@ -139,9 +129,7 @@ u64toa_radix :: proc(buf: [^]u8, n_in: u64, radix: int) -> int {
 		}
 		q     -= 1
 		tmp[q] = u8(digit)
-		if n == 0 {
-			break
-		}
+		if n == 0 do break
 	}
 
 	length := len(tmp) - q
@@ -151,9 +139,7 @@ u64toa_radix :: proc(buf: [^]u8, n_in: u64, radix: int) -> int {
 
 // i64 in radix 2..36. buf must hold at least 65 bytes.
 i64toa_radix :: proc(buf: [^]u8, n: i64, radix: int) -> int {
-	if n >= 0 {
-		return u64toa_radix(buf, u64(n), radix)
-	}
+	if n >= 0 do return u64toa_radix(buf, u64(n), radix)
 	buf[0] = '-'
 	return u64toa_radix(buf[1:], u64(-n), radix) + 1
 }

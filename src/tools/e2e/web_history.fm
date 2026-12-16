@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:page"
-fmt :: #import "std:format"
 #import "std:collections"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/history/a.html"
@@ -145,7 +144,7 @@ history_frozen_timers_wait_then_run :: proc(t: ^testing.T) {
 
 @(private = "file")
 said_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
-	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
+	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) do return true }
 
 	return false
 }

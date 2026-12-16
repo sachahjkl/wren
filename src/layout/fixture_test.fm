@@ -70,7 +70,7 @@ fixture_run :: proc(f: ^Fixture) {
 	text     := f.o.text.font != nil ?f.o.text: FAKE_TEXT
 	replaced := f.o.natural != nil ?Replaced_Api {user = f, intrinsic = f.o.natural}: Replaced_Api {}
 	band_h   := f.o.band_h > 0 ?f.o.band_h: FIXTURE_BAND_H
-	run(&f.l, Input {doc = f.doc, styled = f.st, settings = &f.set, text = text, replaced = replaced, viewport = f.vp, scale = 1, band_h = band_h})
+	run(&f.l, Input {doc = f.doc, styled = f.st, settings = &f.set, .text, .replaced, viewport = f.vp, scale = 1, .band_h})
 }
 
 fixture_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H, o: Fixture_Options = Fixture_Options {}) -> ^Fixture {

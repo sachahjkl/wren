@@ -8,7 +8,6 @@
 #import "std:strings"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What a page says of itself as WPT's manifest reads it (tools/manifest/sourcefile.py at the pinned commit).
 Relation :: enum u8 { Match, Mismatch }
@@ -47,7 +46,7 @@ FUZZY_NAME_PIXELS :: "totalPixels"
 
 // The elements whose content is no markup: a link written in a script or a sheet is not a link.
 @(private = "file")
-RAW_TEXT_TAGS := [4]string {"script", "style", "textarea", "title"}
+RAW_TEXT_TAGS := ["script", "style", "textarea", "title"]
 
 // The tag's name in lower case without a namespace prefix ("h:link"), from `s` just after '<'; n: its length, 0 when no
 // tag starts here.
@@ -68,7 +67,7 @@ is_space :: #force_inline proc(c: byte) -> bool { return c == ' ' || c == '\t' |
 next_attribute :: proc(s: string, i: ^int) -> (name, value: string, ok: bool) {
 	for i^ < len(s) && (is_space(s[i^]) || s[i^] == '/') { i^ += 1 }
 
-	if i^ >= len(s) { return }
+	if i^ >= len(s) do return
 	if s[i^] == '>' { i^ += 1; return }
 	start := i^
 
@@ -79,12 +78,12 @@ next_attribute :: proc(s: string, i: ^int) -> (name, value: string, ok: bool) {
 	for i^ < len(s) && is_space(s[i^]) { i^ += 1 }
 
 	ok = true
-	if i^ >= len(s) || s[i^] != '=' { return }
+	if i^ >= len(s) || s[i^] != '=' do return
 	i^ += 1
 
 	for i^ < len(s) && is_space(s[i^]) { i^ += 1 }
 
-	if i^ >= len(s) { return }
+	if i^ >= len(s) do return
 	if s[i^] == '"' || s[i^] == '\'' {
 		q      := s[i^]
 		i^     += 1
@@ -154,7 +153,7 @@ parse_range :: proc(s: string) -> (r: [2]int, ok: bool) {
 	if k := strings.index_byte(t, '-'); k >= 0 { lo, hi = t[:k], t[k + 1:] }
 	a, aok := strconv.parse_int(strings.trim_space(lo), 10)
 	b, bok := strconv.parse_int(strings.trim_space(hi), 10)
-	if !aok || !bok || a < 0 || b < a { return {}, false }
+	if !aok || !bok || a < 0 || b < a do return {}, false
 	return {a, b}, true
 }
 
@@ -168,7 +167,7 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		f.url = resolve_path(base, content[:k], allocator)
 	}
 	parts := (strings.split(value, ";", context.temp_allocator) or_else nil)
-	if len(parts) != 2 { return f, false }
+	if len(parts) != 2 do return f, false
 	have_difference, have_pixels := false, false
 	positional := collections.array_make([2]int, 2, context.temp_allocator)
 
@@ -177,14 +176,14 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		name := ""
 		if k := strings.index_byte(part, '='); k >= 0 { name, text = strings.trim_space(part[:k]), part[k + 1:] }
 		r, rok := parse_range(text)
-		if !rok { return f, false }
+		if !rok do return f, false
 		switch name {
 		case "": collections.append(&positional, r)
 		case FUZZY_NAME_DIFFERENCE:
-			if have_difference { return f, false }
+			if have_difference do return f, false
 			f.max_difference, have_difference = r, true
 		case FUZZY_NAME_PIXELS:
-			if have_pixels { return f, false }
+			if have_pixels do return f, false
 			f.total_pixels, have_pixels = r, true
 		case: return f, false
 		}
@@ -192,14 +191,14 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 
 	next := 0
 	if !have_difference { f.max_difference = positional.data[next]; next += 1 }
-	if !have_pixels { f.total_pixels = positional.data[next]; next += 1 }
+	if !have_pixels { f.total_pixels = positional.data[next] }
 	return f, true
 }
 
 @(private = "file")
 parse_viewport :: proc(content: string) -> (v: [2]int) {
 	k := strings.index_byte(content, 'x')
-	if k < 0 { return }
+	if k < 0 do return
 	w, wok := strconv.parse_int(strings.trim_space(content[:k]), 10)
 	h, hok := strconv.parse_int(strings.trim_space(content[k + 1:]), 10)
 	if wok && hok && w > 0 && h > 0 { v = { w, h } }
@@ -216,11 +215,11 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 
 	for i < len(text) {
 		k := strings.index_byte(text[i:], '<')
-		if k < 0 { break }
+		if k < 0 do break
 		i += k
 		if strings.has_prefix(text[i:], TAG_COMMENT_OPEN) {
 			e := strings.index_string(text[i:], TAG_COMMENT_CLOSE)
-			if e < 0 { break }
+			if e < 0 do break
 			i += e + len(TAG_COMMENT_CLOSE)
 			continue
 		}
@@ -231,8 +230,7 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		rel, href, meta_name, content: string
 
 		for {
-			an, av, ok := next_attribute(text, &i)
-			if !ok { break }
+			an, av := next_attribute(text, &i) or_break
 			switch (strings.to_lower(an, context.temp_allocator) or_else "") {
 			case "rel": rel = av
 			case "href": href = av
@@ -255,7 +253,7 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		}
 
 		for raw in RAW_TEXT_TAGS {
-			if lower != raw { continue }
+			if lower != raw do continue
 			closing := (strings.concatenate([]string {"</", raw}, context.temp_allocator) or_else "")
 			e       := index_fold(text[i:], closing)
 			i        = e >= 0 ?i + e: len(text)
@@ -270,10 +268,10 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 // A case-insensitive index of an ASCII needle.
 @(private = "file")
 index_fold :: proc(s, needle: string) -> int {
-	if len(needle) == 0 || len(s) < len(needle) { return -1 }
+	if len(needle) == 0 || len(s) < len(needle) do return -1
 
 	for i in 0..=len(s) - len(needle) {
-		if s[i] == '<' && strings.equal_fold(s[i:i + len(needle)], needle) { return i }
+		if s[i] == '<' && strings.equal_fold(s[i:i + len(needle)], needle) do return i
 	}
 
 	return -1
@@ -290,9 +288,9 @@ page_info_destroy :: proc(info: Page_Info, allocator: Allocator = context.alloca
 
 // The annotation that applies to the comparison with reference `ref`: its own, else the page's general one.
 fuzzy_for :: proc(info: ^Page_Info, ref: string) -> (f: Fuzzy, ok: bool) {
-	for x in info.fuzzy { if x.url == ref { return x, true } }
+	for x in info.fuzzy { if x.url == ref do return x, true }
 
-	for x in info.fuzzy { if x.url == "" { return x, true } }
+	for x in info.fuzzy { if x.url == "" do return x, true }
 
 	return {}, false
 }
@@ -311,7 +309,7 @@ base_name :: proc(path: string) -> string {
 @(private = "file")
 type_flag :: proc(name: string) -> string {
 	k := strings.last_index_byte(name, '-')
-	if k < 0 { return "" }
+	if k < 0 do return ""
 	flag := name[k + 1:]
 	if d := strings.index_byte(flag, '.'); d >= 0 { flag = flag[:d] }
 	return flag
@@ -321,7 +319,7 @@ type_flag :: proc(name: string) -> string {
 is_unmeasured_name :: proc(path: string) -> bool {
 	p := path
 	if k := strings.index_byte(p, '?'); k >= 0 { p = p[:k] }
-	if strings.contains(p, "/print/") { return true }
+	if strings.contains(p, "/print/") do return true
 	flag := type_flag(base_name(p))
 	return flag == "print" || flag == "visual"
 }
@@ -329,7 +327,7 @@ is_unmeasured_name :: proc(path: string) -> bool {
 // sourcefile.py's name_is_reference: a file in a folder named "reference", or whose name has "ref" as a word, with a
 // number or a "not" ((^|[-_])(not)?ref[0-9]*([-_]|$)). Such a file is no test, whatever links it has.
 is_reference_name :: proc(path: string) -> bool {
-	if strings.contains(path, "/reference/") { return true }
+	if strings.contains(path, "/reference/") do return true
 	WORD_REF :: "ref"
 	WORD_NOT :: "not"
 	name := base_name(path)
@@ -346,7 +344,7 @@ is_reference_name :: proc(path: string) -> bool {
 
 			for c in transmute([]byte) word[len(WORD_REF):] { if c < '0' || c > '9' { only_digits = false } }
 
-			if only_digits { return true }
+			if only_digits do return true
 		}
 		start = end + 1
 	}

@@ -6,9 +6,7 @@
 // keep one longer with `retain` (and drop it with `release`). Every entry point brackets its work
 // with host_enter/host_exit, which reset the engine's scratch memory once the outermost call returns.
 
-#import "base:runtime"
 mem :: #import "std:memory"
-#import "std:os"
 
 engine_new :: proc(allocator: Allocator = context.allocator, config := DEFAULT_CONFIG) -> ^Runtime {
 	return runtime_new(allocator, config)
@@ -37,7 +35,7 @@ stack_exhausted :: #force_inline proc "contextless" (rt: ^Runtime) -> bool {
 	return uintptr(&marker) < rt.stack_limit
 }
 
-host_exit :: proc(rt: ^Runtime, mark: int, result: Value) {
+host_exit :: proc(rt: ^Runtime, _: int, result: Value) {
 	rt.host_depth -= 1
 	if rt.host_depth == 0 {
 		temp_reset(rt, 0)
@@ -82,7 +80,7 @@ eval_bytecode :: proc(ctx: ^_Pkg_Context, bytes: []u8) -> Value {
 eval_source :: proc(ctx: ^_Pkg_Context, source: string, filename: string, kind: Compile_Kind = Compile_Kind.script) -> Value {
 	rt  := ctx.rt
 	m   := host_enter(rt)
-	req := Compile_Request {kind = kind, source = source, filename = filename}
+	req := Compile_Request {.kind, .source, .filename}
 	v   := compile(ctx, &req)
 	r   := v
 	if !is_exception(v) {

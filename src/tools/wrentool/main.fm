@@ -78,7 +78,7 @@ main :: proc() {
 	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("wrentool: cannot work in {}\n", root)); os.exit(EXIT_USAGE) }
 
 	for c in COMMANDS {
-		if c.name != os.args[1] { continue }
+		if c.name != os.args[1] do continue
 		if c.test { os.set_env(tooling.LOOPBACK_ONLY_ENV, "1") }
 		os.exit(c.run(os.args[2:]))
 	}

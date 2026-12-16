@@ -18,9 +18,9 @@ lay :: #import "wb:layout"
 // are rendered under the same layout, with the natural sizes of images besides (reftest_run.odin); those of every other
 // folder are not run.
 @(private)
-LAYOUT_FOLDERS :: [11]string {"/css/css-highlight-api/", "/shadow-dom/HighlightRegistry-", "/scroll-animations/", "/dom/events/scrolling/", "/css/css-anchor-position/", "/css/css-multicol/", "/css/css-nesting/", "/css/css-writing-modes/", "/css/cssom/", "/html/semantics/interactive-elements/the-dialog-element/", "/navigation-api/scroll-behavior/"}
+LAYOUT_FOLDERS :: ["/css/css-highlight-api/", "/shadow-dom/HighlightRegistry-", "/scroll-animations/", "/dom/events/scrolling/", "/css/css-anchor-position/", "/css/css-multicol/", "/css/css-nesting/", "/css/css-writing-modes/", "/css/cssom/", "/html/semantics/interactive-elements/the-dialog-element/", "/navigation-api/scroll-behavior/"]
 @(private)
-REFTEST_FOLDERS :: [2]string {"css/css-multicol", "css/css-writing-modes"}
+REFTEST_FOLDERS :: ["css/css-multicol", "css/css-writing-modes"]
 @(private)
 LAYOUT_VIEW_W :: 800
 @(private)
@@ -61,7 +61,7 @@ Layout_Host :: struct {
 
 @(private)
 wants_layout :: proc(path: string) -> bool {
-	for f in LAYOUT_FOLDERS { if strings.has_prefix(path, f) { return true } }
+	for f in LAYOUT_FOLDERS { if strings.has_prefix(path, f) do return true }
 
 	return false
 }
@@ -69,20 +69,20 @@ wants_layout :: proc(path: string) -> bool {
 // Whether the reference tests of a suite folder run.
 @(private)
 wants_reftests :: proc(folder: string) -> bool {
-	for f in REFTEST_FOLDERS { if f == folder { return true } }
+	for f in REFTEST_FOLDERS { if f == folder do return true }
 
-	for f in collections.to_slice(&opts.reftest_folders) { if f == folder { return true } }
+	for f in collections.to_slice(&opts.reftest_folders) { if f == folder do return true }
 
 	return false
 }
 
 @(private)
-host_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font {
+host_font :: proc(_: rawptr, families: []string, _: u16, _: bool) -> lay.Font {
 	return len(families) > 0 && strings.equal_fold(families[0], "Ahem") ?AHEM_FONT: OTHER_FONT
 }
 
 @(private)
-host_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 {
+host_width :: proc(_: rawptr, f: lay.Font, size: f32, text: string) -> f32 {
 	n := 0
 
 	for r in text { if !reftest.is_invisible_format(r) { n += 1 } }
@@ -91,7 +91,7 @@ host_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 {
 }
 
 @(private)
-host_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics {
+host_metrics :: proc(_: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics {
 	m := lay.Font_Metrics {ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = size * reftest.OTHER_ADVANCE_EM}
 	if f == AHEM_FONT { m.line_height = size }
 	return m
@@ -101,31 +101,31 @@ host_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics {
 @(private)
 host_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
 	p := (^Layout_Host)(user).page
-	if p == nil { return 0, 0, false }
+	if p == nil do return 0, 0, false
 	d := p.doc
 	n := dom.get(d, node)
 	if n != nil && n.name == "svg" { return page.inline_svg_intrinsic(p, node) }
-	if n != nil && n.name == "video" { return page.media_intrinsic(p, node) }
+	if n != nil && n.name == "video" do return page.media_intrinsic(p, node)
 	attr :: proc(d: ^dom.Document, h: base.Handle, name: string) -> bool {
 		v, ok := dom.get_attribute(d, h, name)
-		if !ok { return false }
+		if !ok do return false
 		t   := strings.trim_space(v)
 		end := 0
 
 		for end < len(t) && ((t[end] >= '0' && t[end] <= '9') || t[end] == '.') { end += 1 }
 
-		if end == 0 || (end < len(t) && t[end] == '%') { return false }
+		if end == 0 || (end < len(t) && t[end] == '%') do return false
 		number, nok := strconv.parse_f32(t[:end])
 		return nok && number >= 0
 	}
 	v := page.image_view(p, node)
 	if v.state == .Ready {
-		if v.ratio_only { return 0, 0, false }
+		if v.ratio_only do return 0, 0, false
 		return v.natural[0], v.natural[1], true
 	}
 	if v.state != .Broken || attr(d, node, "width") || attr(d, node, "height") { return 0, 0, false }
 	alt, has_alt := dom.get_attribute(d, node, "alt")
-	if has_alt && alt == "" { return 0, 0, true }
+	if has_alt && alt == "" do return 0, 0, true
 	icon := f32(p.settings.images.broken_icon_px)
 	if !has_alt { return icon + BROKEN_ICON_MARGIN, icon + BROKEN_ICON_MARGIN, true }
 	cs: ^style.Computed
@@ -137,7 +137,7 @@ host_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool)
 @(private)
 host_ratio :: proc(user: rawptr, node: base.Handle) -> f32 {
 	p := (^Layout_Host)(user).page
-	if p == nil { return 0 }
+	if p == nil do return 0
 	if n := dom.get(p.doc, node); n != nil && n.name == "svg" { return page.inline_svg_ratio(p, node) }
 	v := page.image_view(p, node)
 	return v.state == .Ready && v.ratio_only ?v.ratio: 0
@@ -177,19 +177,19 @@ host_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
 @(private)
 frame_view_size :: proc(h: ^Layout_Host, p: ^page.Page) {
 	nav := p.frames != nil ?p.frames.nav: nil
-	if nav == nil || nav.parent == nil { return }
+	if nav == nil || nav.parent == nil do return
 	l, vp := page.js_layout_now(nav.parent)
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 	s     := f32(vp.scale)
 	r, ok := lay.box_of(l, nav.element, {f32(vp.width) * s, f32(vp.height) * s}, f32(vp.scroll_y) * s)
-	if !ok || !r.visible { return }
+	if !ok || !r.visible do return
 	size := (r.content.max - r.content.min) / s
 	if size.x > 0 && size.y > 0 { h.view = { int(size.x), int(size.y) } }
 }
 
 // A document a frame of a test with a layout gets (page.Frame_Hooks.attached, child_main): laid out too, until it closes.
 @(private)
-host_frame_attached :: proc(user: rawptr, child: ^page.Page) {
+host_frame_attached :: proc(_: rawptr, child: ^page.Page) {
 	h       := host_make(view = {FRAME_VIEW_W, FRAME_VIEW_H})
 	h.page   = child
 	h.framed = true
@@ -198,7 +198,7 @@ host_frame_attached :: proc(user: rawptr, child: ^page.Page) {
 }
 
 @(private)
-host_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
+host_scroll :: proc(user: rawptr, _: ^page.Page, x, y: f64, _: bool) {
 	h      := (^Layout_Host)(user)
 	lo, hi := lay.doc_scroll_x_range(&h.l, f32(h.view[0]))
 	lo_y, hi_y := lay.doc_scroll_y_range(&h.l, f32(h.view[1]))
@@ -210,7 +210,7 @@ host_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
 @(private)
 host_attach :: proc(d: ^headless.Doc) {
 	h := (^Child_State)(d.user).layout
-	if h == nil || d.page == nil { return }
+	if h == nil || d.page == nil do return
 	h.page = d.page
 	page.set_layout_embedder(d.page, {user = h, update = host_update, viewport = host_viewport, scroll_to = host_scroll})
 }
@@ -227,7 +227,7 @@ host_make :: proc(images: bool = false, view: [2]int = [2]int {}) -> ^Layout_Hos
 
 @(private)
 host_destroy :: proc(h: ^Layout_Host) {
-	if h == nil { return }
+	if h == nil do return
 	lay.destroy(&h.l)
 	memory.free(h, context.allocator)
 }

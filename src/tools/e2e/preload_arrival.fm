@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "wb:remote/api"
 #import "wb:url"
-#import "std:os"
 
 // The script of the beginning of the document; the server's own limit, far above what a request takes.
 @(private = "file") ARRIVAL_SCRIPT :: "/jsload/gen?code=window.ran%3D1&k=arrival"

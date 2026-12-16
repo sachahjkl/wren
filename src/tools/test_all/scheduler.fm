@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "wb:tools/tooling"
@@ -110,8 +109,8 @@ Scheduler :: struct {
 }
 
 slot_of :: proc(s: ^Step) -> Slot {
-	if .Asan in s.marks { return .Asan }
-	if .Browser_Build in s.marks { return .Browser_Build }
+	if .Asan in s.marks do return .Asan
+	if .Browser_Build in s.marks do return .Browser_Build
 	return .Light in s.marks ? .Light: .Heavy
 }
 
@@ -278,7 +277,7 @@ pat_single :: proc(p: ^Pat_Parser, st: Pattern_State) -> Pat_Frag {
 	id   := pat_emit(p, st)
 	outs := collections.array_make(int, 1, context.temp_allocator)
 	collections.append(&outs, id << 1)
-	return Pat_Frag {start = id, outs = outs}
+	return Pat_Frag {start = id, .outs}
 }
 
 @(private = "file")
@@ -297,14 +296,14 @@ pat_parse_class :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 			if neg {
 				for i in 0..<4 { bits[i] = ~bits[i] }
 			}
-			return pat_single(p, Pattern_State {op = .Class, out1 = -1, out2 = -1, bits = bits}), true
+			return pat_single(p, Pattern_State {op = .Class, out1 = -1, out2 = -1, .bits}), true
 		}
 		first = false
 		if c == '\\' {
 			p.pos += 1
 			if p.pos >= len(p.src) { p.err = "trailing '\\' in class"; return {}, false }
 			esc := p.src[p.pos]; p.pos += 1
-			if pat_add_class_escape(&bits, esc) { continue }
+			if pat_add_class_escape(&bits, esc) do continue
 			if esc == 't' { esc = '\t' } else if esc == 'n' { esc = '\n' } else if esc == 'r' { esc = '\r' }
 			pat_set_bit(&bits, esc)
 			continue
@@ -334,7 +333,7 @@ pat_parse_atom :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 	case '(':
 		p.pos     += 1
 		inner, ok := pat_parse_alt(p)
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		if p.pos >= len(p.src) || p.src[p.pos] != ')' { p.err = "unclosed '('"; return {}, false }
 		p.pos += 1
 		return inner, true
@@ -358,7 +357,7 @@ pat_parse_atom :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		esc := p.src[p.pos]; p.pos += 1
 		bits: [4]u64
 		if pat_add_class_escape(&bits, esc) {
-			return pat_single(p, Pattern_State {op = .Class, out1 = -1, out2 = -1, bits = bits}), true
+			return pat_single(p, Pattern_State {op = .Class, out1 = -1, out2 = -1, .bits}), true
 		}
 		if esc == 't' { esc = '\t' } else if esc == 'n' { esc = '\n' } else if esc == 'r' { esc = '\r' }
 		return pat_single(p, Pattern_State {op = .Char, ch = esc, out1 = -1, out2 = -1}), true
@@ -371,11 +370,11 @@ pat_parse_atom :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 @(private = "file")
 pat_parse_rep :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 	f, ok := pat_parse_atom(p)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 
 	for p.pos < len(p.src) {
 		q := p.src[p.pos]
-		if q != '*' && q != '+' && q != '?' { break }
+		if q != '*' && q != '+' && q != '?' do break
 		p.pos += 1
 		switch q {
 		case '?':
@@ -387,7 +386,7 @@ pat_parse_rep :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 			pat_patch(p, collections.to_slice(&f.outs), sp)
 			outs := collections.array_make(int, 1, context.temp_allocator)
 			collections.append(&outs, (sp << 1) | 1)
-			f = Pat_Frag {start = sp, outs = outs}
+			f = Pat_Frag {start = sp, .outs}
 		case '+':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
 			pat_patch(p, collections.to_slice(&f.outs), sp)
@@ -407,9 +406,9 @@ pat_parse_seq :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 
 	for p.pos < len(p.src) {
 		c := p.src[p.pos]
-		if c == '|' || c == ')' { break }
+		if c == '|' || c == ')' do break
 		next, ok := pat_parse_rep(p)
-		if !ok { return {}, false }
+		if !ok do return {}, false
 		if !has {
 			acc, has = next, true
 		} else {
@@ -423,7 +422,7 @@ pat_parse_seq :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = -1, out2 = -1})
 		outs := collections.array_make(int, 1, context.temp_allocator)
 		collections.append(&outs, sp << 1)
-		return Pat_Frag {start = sp, outs = outs}, true
+		return Pat_Frag {start = sp, .outs}, true
 	}
 	return acc, true
 }
@@ -431,27 +430,27 @@ pat_parse_seq :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 @(private = "file")
 pat_parse_alt :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 	left, ok := pat_parse_seq(p)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 
 	for p.pos < len(p.src) && p.src[p.pos] == '|' {
 		p.pos      += 1
 		right, rok := pat_parse_seq(p)
-		if !rok { return {}, false }
+		if !rok do return {}, false
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = left.start, out2 = right.start})
 		outs := collections.array_make(int, left.outs.count + right.outs.count, context.temp_allocator)
 		collections.append_slice(&outs, collections.to_slice(&left.outs))
 		collections.append_slice(&outs, collections.to_slice(&right.outs))
-		left = Pat_Frag {start = sp, outs = outs}
+		left = Pat_Frag {start = sp, .outs}
 	}
 
 	return left, true
 }
 
 pattern_compile :: proc(src: string, allocator: Allocator = context.allocator) -> (pat: Pattern, err: string) {
-	p        := Pat_Parser {src = src, states = collections.array_make(Pattern_State, max(len(src) * 2, 8), allocator)}
+	p        := Pat_Parser {.src, states = collections.array_make(Pattern_State, max(len(src) * 2, 8), allocator)}
 	frag, ok := pat_parse_alt(&p)
-	if !ok { return {}, p.err }
-	if p.pos < len(p.src) { return {}, "unexpected ')'" }
+	if !ok do return {}, p.err
+	if p.pos < len(p.src) do return {}, "unexpected ')'"
 	m := pat_emit(&p, Pattern_State {op = .Match, out1 = -1, out2 = -1})
 	pat_patch(&p, collections.to_slice(&frag.outs), m)
 	return Pattern {states = collections.to_slice(&p.states), start = frag.start}, ""
@@ -459,14 +458,14 @@ pattern_compile :: proc(src: string, allocator: Allocator = context.allocator) -
 
 pattern_match :: proc(pat: ^Pattern, s: string) -> bool {
 	n := len(pat.states)
-	if n == 0 { return false }
+	if n == 0 do return false
 	cur  := collections.array_make(int, n, context.temp_allocator)
 	nxt  := collections.array_make(int, n, context.temp_allocator)
 	seen := (memory.make_slice(int, n, context.temp_allocator) or_else nil)
 	gen  := 0
 
 	add_state :: proc(pat: ^Pattern, list: ^collections.Array(int), seen: []int, gen: int, id, pos, slen: int) -> bool {
-		if id < 0 || seen[id] == gen { return false }
+		if id < 0 || seen[id] == gen do return false
 		seen[id] = gen
 		st      := pat.states[id]
 		#partial switch st.op {
@@ -493,7 +492,7 @@ pattern_match :: proc(pat: ^Pattern, s: string) -> bool {
 	for start := 0; start <= slen; start += 1 {
 		collections.clear(&cur)
 		gen += 1
-		if add_state(pat, &cur, seen, gen, pat.start, start, slen) { return true }
+		if add_state(pat, &cur, seen, gen, pat.start, start, slen) do return true
 
 		for pos := start; pos < slen && cur.count > 0; pos += 1 {
 			b := bytes[pos]
@@ -508,7 +507,7 @@ pattern_match :: proc(pat: ^Pattern, s: string) -> bool {
 				case .Any: hit = b != '\n'
 				case .Class: hit = pat_has_bit(&st.bits, b)
 				}
-				if hit && add_state(pat, &nxt, seen, gen, st.out1, pos + 1, slen) { return true }
+				if hit && add_state(pat, &nxt, seen, gen, st.out1, pos + 1, slen) do return true
 			}
 
 			cur, nxt = nxt, cur
@@ -591,10 +590,10 @@ changed_files :: proc(cfg: ^Config) -> []string {
 }
 
 is_chosen :: proc(s: ^Step, sel: ^Selection, cfg: ^Config, c: ^Cache) -> bool {
-	if cfg.by_group && s.group != cfg.group { return false }
-	if sel.has_only && !matches(&sel.only, s.name) { return false }
-	if sel.has_except && matches(&sel.except, s.name) { return false }
-	if cfg.failed && !collections.has(&sel.failed, s.name) { return false }
+	if cfg.by_group && s.group != cfg.group do return false
+	if sel.has_only && !matches(&sel.only, s.name) do return false
+	if sel.has_except && matches(&sel.except, s.name) do return false
+	if cfg.failed && !collections.has(&sel.failed, s.name) do return false
 	if cfg.changed {
 		inputs := step_inputs(c, s)
 		set    := collections.map_make(string, bool, len(inputs), context.temp_allocator)
@@ -621,7 +620,7 @@ choose_steps :: proc(cfg: ^Config, table: []Step, c: ^Cache, skipped_ci, skipped
 	for &s in table { if marks_allow(&s, cfg, skipped_ci, skipped_ui) { collections.append(&allowed, &s) } }
 
 	selecting := cfg.only != "" || cfg.except != "" || cfg.failed || cfg.changed || cfg.by_group
-	if !selecting { return collections.to_slice(&allowed) }
+	if !selecting do return collections.to_slice(&allowed)
 	sel    := read_selection(cfg)
 	chosen := collections.map_make(^Step, bool, 0, context.allocator)
 	queue: collections.Array(^Step)
@@ -670,7 +669,7 @@ scheduler_make :: proc(cfg: ^Config, steps: []^Step, durations: ^collections.Map
 
 	// its duration and that of the longest chain below it: what makes something others wait for starts first
 	rank_of :: proc(s: ^Scheduler, own: []f64, i: int) -> f64 {
-		if s.runs[i].rank > 0 { return s.runs[i].rank }
+		if s.runs[i].rank > 0 do return s.runs[i].rank
 		below := 0.0
 
 		for &r, j in s.runs { if r.step.needs & s.runs[i].step.makes != {} { below = max(below, rank_of(s, own, j)) } }
@@ -694,8 +693,8 @@ scheduler_make :: proc(cfg: ^Config, steps: []^Step, durations: ^collections.Map
 // is anything to do (.No_Result: seconds one time, minutes the next); else LIMIT_FACTOR times its last duration, at least
 // LIMIT_FLOOR_SECONDS: a step that hangs costs minutes instead of -StepTimeoutSec. `last` -1: no duration of a last run.
 step_limit :: proc(cfg: ^Config, st: ^Step, last: int) -> int {
-	if st.limit > 0 { return st.limit }
-	if last < 0 || .No_Result in st.marks { return cfg.step_timeout }
+	if st.limit > 0 do return st.limit
+	if last < 0 || .No_Result in st.marks do return cfg.step_timeout
 	return clamp(LIMIT_FACTOR * last, min(LIMIT_FLOOR_SECONDS, cfg.step_timeout), cfg.step_timeout)
 }
 
@@ -754,17 +753,17 @@ schedule_turn :: proc(s: ^Scheduler) {
 // A step whose makers have ended is Ready; if one of them did not pass it will not run.
 unblock :: proc(s: ^Scheduler) {
 	for &r in s.runs {
-		if r.state != .Blocked { continue }
+		if r.state != .Blocked do continue
 		ready   := true
 		blocker := ""
 
 		for &m in s.runs {
-			if m.step.makes & r.step.needs == {} { continue }
+			if m.step.makes & r.step.needs == {} do continue
 			if m.state != .Done { ready = false; break }
 			if m.status == .Fail || m.status == .Not_Run { blocker = m.step.name }
 		}
 
-		if !ready { continue }
+		if !ready do continue
 		if blocker != "" {
 			r.why = fmt.to_string("not run: {} did not pass", short_name(blocker))
 			finish(s, &r, .Not_Run)
@@ -777,7 +776,7 @@ unblock :: proc(s: ^Scheduler) {
 // The longest first: what has passed with these inputs does not take a slot, what has a slot free starts.
 admit :: proc(s: ^Scheduler) {
 	for r in s.by_rank {
-		if r.state != .Ready { continue }
+		if r.state != .Ready do continue
 		if s.cfg.use_cache && .No_Result not_in r.step.marks && r.key == "" {
 			clock := time.monotonic_now()
 			if s.cache_dirty { cache_look_again(s.cache); s.cache_dirty = false }
@@ -806,10 +805,10 @@ admit :: proc(s: ^Scheduler) {
 
 			for &o in s.runs { if &o != r && o.state != .Done && (.Alone not_in o.step.marks || o.state == .Running) { others += 1 } } // (of two, one goes first)
 
-			if others > 0 { continue }
+			if others > 0 do continue
 		}
 		slot := slot_of(r.step)
-		if s.running[slot] >= s.limits[slot] { continue }
+		if s.running[slot] >= s.limits[slot] do continue
 		s.running[slot] += 1
 		r.state = .Running
 		r.began = time.monotonic_now()
@@ -885,7 +884,7 @@ task_exec :: proc(t: ^Task_Run, command: []string, env: []string = nil, dir: str
 	} else if argv[0] == "odin" {
 		argv[0] = tooling.odin_program()
 	}
-	return tooling.run({command = argv, env = env, dir = dir, log = t.log, console = .Own})
+	return tooling.run({command = argv, .env, .dir, log = t.log, console = .Own})
 }
 
 task_say :: proc(t: ^Task_Run, format: string, args: ..any) {
@@ -910,7 +909,7 @@ advance :: proc(s: ^Scheduler, r: ^Step_Run) {
 	}
 	if r.has_process {
 		done, code := tooling.poll(&r.process)
-		if !done { return }
+		if !done do return
 		command := r.step.actions[r.action].(Command)
 		ok      := code == 0
 		if ok && command.rule == .Says_Successful { ok = log_says_successful(r.log, r.offset) }
@@ -919,7 +918,7 @@ advance :: proc(s: ^Scheduler, r: ^Step_Run) {
 		action_ended(s, r, ok)
 		return
 	}
-	if r.task == nil { return }
+	if r.task == nil do return
 	if r.task.done.load(.Acquire) {
 		thread.join(r.task.thread)
 		thread.destroy(r.task.thread)
@@ -1003,9 +1002,9 @@ action_ended :: proc(s: ^Scheduler, r: ^Step_Run, ok: bool) {
 
 log_says_successful :: proc(log: string, offset: i64) -> bool {
 	data, err := read_file_bytes(context.temp_allocator, log)
-	if err != .None || offset > i64(len(data)) { return false }
+	if err != .None || offset > i64(len(data)) do return false
 	text := string(data[offset:])
-	if strings.contains(text, NOT_FOUND) { return false }
+	if strings.contains(text, NOT_FOUND) do return false
 	return strings.contains(text, SUCCESS_MANY) || strings.contains(text, SUCCESS_ONE) || (strings.contains(text, "FAIL 0") && strings.contains(text, "TOTAL "))
 }
 

@@ -38,7 +38,7 @@ keyboard_to :: proc(k: ^Keyboard, to: Keyboard_Owner, frame: ^page.Page = nil) {
 keyboard_follow :: proc(app: ^App) {
 	k   := keyboard_of(app)
 	now := ui.focus_key()
-	if now == k.seen { return }
+	if now == k.seen do return
 	k.seen = now
 	switch {
 	case now != 0 && now == address_key(app):
@@ -108,8 +108,8 @@ keyboard_frame_closed :: proc(k: ^Keyboard, p: ^page.Page) {
 // dialog must not reach it. A view floating over the page holds them only while the focus is in it.
 page_has_keyboard :: proc(app: ^App) -> bool {
 	o := keyboard_owner(app)
-	if o != .Page && o != .Frame { return false }
-	if ui.menu_any_open() || ui.views_hold_keys(&app.views) { return false }
+	if o != .Page && o != .Frame do return false
+	if ui.menu_any_open() || ui.views_hold_keys(&app.views) do return false
 	_, _, in_view := ui.views_focus(&app.views)
 	return !in_view
 }

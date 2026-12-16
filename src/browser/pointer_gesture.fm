@@ -19,7 +19,6 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:page"
 #import "std:memory"
-#import "std:os"
 
 Pointer_Owner :: enum u8 {
 	Idle,
@@ -105,7 +104,7 @@ gesture_reset :: proc(g: ^Pointer_Gesture) {
 	if g.doc != nil { base.forget_cleanup(g.doc.scope, g.watch) }
 	memory.free(g.candidate.text, context.allocator)
 	held, clicks, last_tick := g.held, g.clicks, g.last_tick
-	g^ = {held = held, clicks = clicks, last_tick = last_tick}
+	g^ = {.held, .clicks, .last_tick}
 }
 
 // `owner` takes the pointer on tab `t`, in the place of nothing or of a spent press. No document is touched: a chrome frame may do it.
@@ -164,7 +163,7 @@ gesture_doc_closed :: proc(data: rawptr) {
 }
 
 // The window closes.
-gesture_destroy :: proc(app: ^App, own: ^Window_Own) {
+gesture_destroy :: proc(_: ^App, own: ^Window_Own) {
 	dnd_image_forget(own)
 	gesture_reset(&own.gesture)
 }
@@ -172,7 +171,7 @@ gesture_destroy :: proc(app: ^App, own: ^Window_Own) {
 // The gesture belongs to what the window shows, or it is over: a tab switch, a navigation, a tab gone. Looked at wherever a gesture acts.
 gesture_follow :: proc(app: ^App) {
 	g := gesture_of(app)
-	if gesture_free(g) { return }
+	if gesture_free(g) do return
 	if t := current_tab(app); t != g.tab || t.page != g.top || t.kind != .Web { gesture_cancel(app) }
 }
 
@@ -205,7 +204,7 @@ gesture_note :: proc(app: ^App, ev: platform.Event, inside: bool) {
 	}
 	if g.owner == .Idle || g.owner == .Autoscroll || (g.owner == .Press_Pending && g.sel.released && ev.kind == .Mouse_Move) { return }
 	up := ev.kind == .Mouse_Move && g.button not_in ev.buttons && g.owner != .Thumb
-	if !up && !(ev.kind == .Mouse_Press && ev.button == g.button) { return }
+	if !up && !(ev.kind == .Mouse_Press && ev.button == g.button) do return
 	if g.owner != .Spent { gesture_cancel(app) }
 	gesture_end(g)
 }
@@ -213,7 +212,7 @@ gesture_note :: proc(app: ^App, ev: platform.Event, inside: bool) {
 // Mouse_Release of a press the page holds: over, and what it leaves to the release (nothing for a button that is not the gesture's).
 gesture_release :: proc(app: ^App, ev: platform.Event) -> (ended: Ended_Press) {
 	g := gesture_of(app)
-	if ev.button != g.button { return }
+	if ev.button != g.button do return
 	#partial switch g.owner {
 	case .Page_Press, .Press_Pending, .Selecting, .Drag_Candidate, .Frame:
 		ended = {g.target, g.field, g.owner == .Selecting && g.sel.selected_by_drag}
@@ -226,7 +225,7 @@ gesture_release :: proc(app: ^App, ev: platform.Event) -> (ended: Ended_Press) {
 
 // A spent press: its release is nobody's.
 gesture_spent_event :: proc(g: ^Pointer_Gesture, ev: platform.Event) -> bool {
-	if ev.kind != .Mouse_Release || ev.button != g.button { return false }
+	if ev.kind != .Mouse_Release || ev.button != g.button do return false
 	gesture_end(g)
 	return true
 }

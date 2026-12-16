@@ -55,12 +55,12 @@ atom_from_u32 :: #force_inline proc "contextless" (v: u32) -> Atom { return v | 
 pa :: #force_inline proc "contextless" (p: Predef_Atom) -> Atom { return Atom(p) }
 
 atom_kind :: #force_inline proc(rt: ^Runtime, a: Atom) -> Atom_Kind {
-	if atom_is_int(a) { return .string }
+	if atom_is_int(a) do return .string
 	return rt.atoms.data[a].kind
 }
 
 atom_is_symbol :: #force_inline proc(rt: ^Runtime, a: Atom) -> bool {
-	if atom_is_int(a) { return false }
+	if atom_is_int(a) do return false
 	k := rt.atoms.data[a].kind
 	return k == .symbol || k == .global_symbol || k == .private
 }
@@ -70,16 +70,16 @@ atom_is_private :: #force_inline proc(rt: ^Runtime, a: Atom) -> bool {
 }
 
 atom_array_index :: #force_inline proc "contextless" (a: Atom) -> (u32, bool) {
-	if a & ATOM_TAG_INT != 0 { return a & ~ATOM_TAG_INT, true }
+	if a & ATOM_TAG_INT != 0 do return a & ~ATOM_TAG_INT, true
 	return 0, false
 }
 
 // Any array index (0 .. 2^32-2): an int atom, or a string atom spelling an index above ATOM_MAX_INT.
 atom_index :: proc(rt: ^Runtime, a: Atom) -> (u32, bool) {
-	if a & ATOM_TAG_INT != 0 { return a & ~ATOM_TAG_INT, true }
-	if a == ATOM_NULL || int(a) >= rt.atoms.count { return 0, false }
+	if a & ATOM_TAG_INT != 0 do return a & ~ATOM_TAG_INT, true
+	if a == ATOM_NULL || int(a) >= rt.atoms.count do return 0, false
 	e := &rt.atoms.data[a]
-	if e.kind != .string || e.str == nil || e.str.len != 10 { return 0, false }
+	if e.kind != .string || e.str == nil || e.str.len != 10 do return 0, false
 	return str_index_u32(rt, e.str, 0xfffffffe)
 }
 
@@ -109,14 +109,14 @@ atoms_init :: proc(rt: ^Runtime) {
 			sym     := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), true)
 			sym.gc  |= u8(1 << 4)
 			sym.atom = Atom(i)
-			collections.append(&rt.atoms, Atom_Entry {sym = sym, kind = .private})
+			collections.append(&rt.atoms, Atom_Entry {.sym, kind = .private})
 		} else if i >= int(Predef_Atom.A_Symbol_toPrimitive) {
 			sym     := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), false)
 			sym.gc  |= u8(1 << 4)
 			sym.atom = Atom(i)
 			rt.well_known[Well_Known(wk_index)] = sym
 			wk_index += 1
-			collections.append(&rt.atoms, Atom_Entry {sym = sym, kind = .symbol})
+			collections.append(&rt.atoms, Atom_Entry {.sym, kind = .symbol})
 		} else {
 			s: ^JS_String
 			if text == "" { s = rt.empty_string } else if len(text) == 1 { s = rt.char_strings[text[0]] } else { s = str_from_utf8(rt, text) }
@@ -170,8 +170,8 @@ atoms_sweep :: proc(rt: ^Runtime) {
 
 	for i in PREDEF_ATOM_COUNT..<rt.atoms.count {
 		e := &rt.atoms.data[i]
-		if e.kind != .string || e.str == nil { continue }
-		if cell_marked(rt, e.str) || (((e.str.gc >> 4) & 1) != 0) { continue }
+		if e.kind != .string || e.str == nil do continue
+		if cell_marked(rt, e.str) || (((e.str.gc >> 4) & 1) != 0) do continue
 		e.str = nil
 		collections.append(&rt.atom_free, Atom(i))
 		freed += 1
@@ -210,7 +210,7 @@ atom_rehash :: proc(rt: ^Runtime, size: int) {
 	mask        := u32(size - 1)
 
 	for &e, idx in collections.to_slice(&rt.atoms) {
-		if e.kind != .string || e.str == nil { continue }
+		if e.kind != .string || e.str == nil do continue
 		i := str_hash(rt, e.str) & mask
 
 		for rt.atom_hash[i] != 0 { i = (i + 1) & mask }
@@ -226,26 +226,26 @@ str_array_index :: proc(rt: ^Runtime, s: ^JS_String) -> (u32, bool) {
 
 str_index_u32 :: proc(rt: ^Runtime, s: ^JS_String, max_v: u64) -> (u32, bool) {
 	n := int(s.len)
-	if n == 0 || n > 10 { return 0, false }
+	if n == 0 || n > 10 do return 0, false
 	f  := str_flat(rt, s)
 	c0 := str_at(f, 0)
-	if c0 < '0' || c0 > '9' { return 0, false }
-	if c0 == '0' { return 0, n == 1 }
-	v: u64 = 0
+	if c0 < '0' || c0 > '9' do return 0, false
+	if c0 == '0' do return 0, n == 1
+	v: u64
 
 	for i in 0..<n {
 		c := str_at(f, i)
-		if c < '0' || c > '9' { return 0, false }
+		if c < '0' || c > '9' do return 0, false
 		v = v * 10 + u64(c - '0')
 	}
 
-	if v > max_v { return 0, false }
+	if v > max_v do return 0, false
 	return u32(v), true
 }
 
 // Intern a string as an atom (the string itself becomes the atom's text; weak: see the top of the file).
 atom_from_string :: proc(rt: ^Runtime, s: ^JS_String) -> Atom {
-	if s.atom != 0 { return s.atom }
+	if s.atom != 0 do return s.atom
 	if idx, ok := str_array_index(rt, s); ok { return atom_from_u32(idx) }
 	f    := str_flat(rt, s)
 	h    := str_hash(rt, f)
@@ -254,7 +254,7 @@ atom_from_string :: proc(rt: ^Runtime, s: ^JS_String) -> Atom {
 
 	for {
 		a := rt.atom_hash[i]
-		if a == 0 { break }
+		if a == 0 do break
 		e := &rt.atoms.data[a]
 		if e.str.hash == h && str_eq(rt, e.str, f) {
 			// cache on the probe string too: a live string that caches the atom keeps it (gc_trace)
@@ -274,7 +274,7 @@ atom_from_string :: proc(rt: ^Runtime, s: ^JS_String) -> Atom {
 // `s`, or the string of the atom with the same text when there is one: the name of a function that is also a
 // property key is then one string, not two (thousands of native functions).
 str_interned :: proc(rt: ^Runtime, s: ^JS_String) -> ^JS_String {
-	if s.atom != 0 { return s }
+	if s.atom != 0 do return s
 	f    := str_flat(rt, s)
 	h    := str_hash(rt, f)
 	mask := u32(len(rt.atom_hash) - 1)
@@ -282,9 +282,9 @@ str_interned :: proc(rt: ^Runtime, s: ^JS_String) -> ^JS_String {
 
 	for {
 		a := rt.atom_hash[i]
-		if a == 0 { return s }
+		if a == 0 do return s
 		e := &rt.atoms.data[a]
-		if e.str.hash == h && str_eq(rt, e.str, f) { return e.str }
+		if e.str.hash == h && str_eq(rt, e.str, f) do return e.str
 		i = (i + 1) & mask
 	}
 }
@@ -294,9 +294,9 @@ atom_from_utf8 :: proc(rt: ^Runtime, text: string) -> Atom {
 }
 
 atom_from_symbol :: proc(rt: ^Runtime, sym: ^Symbol) -> Atom {
-	if sym.atom != 0 { return sym.atom }
+	if sym.atom != 0 do return sym.atom
 	kind: Atom_Kind = sym.is_private ? .private: (sym.is_registered ? .global_symbol: .symbol)
-	a       := atom_slot(rt, Atom_Entry {sym = sym, kind = kind})
+	a       := atom_slot(rt, Atom_Entry {.sym, .kind})
 	sym.atom = a
 	return a
 }
@@ -306,7 +306,7 @@ atom_from_symbol :: proc(rt: ^Runtime, sym: ^Symbol) -> Atom {
 atom_to_string :: proc(rt: ^Runtime, a: Atom) -> ^JS_String {
 	if atom_is_int(a) { return str_from_u64(rt, u64(atom_int(a))) }
 	e := &rt.atoms.data[a]
-	if e.str != nil { return e.str }
+	if e.str != nil do return e.str
 	if e.sym != nil && is_string(e.sym.description) { return as_str(e.sym.description) }
 	return rt.empty_string
 }
@@ -315,13 +315,13 @@ atom_to_string :: proc(rt: ^Runtime, a: Atom) -> ^JS_String {
 atom_to_value :: proc(rt: ^Runtime, a: Atom) -> Value {
 	if atom_is_int(a) { return mk_str(str_from_u64(rt, u64(atom_int(a)))) }
 	e := &rt.atoms.data[a]
-	if e.sym != nil { return mk_sym(e.sym) }
-	if e.str == nil { return mk_str(rt.empty_string) } // ATOM_NULL (only malformed bytecode asks)
+	if e.sym != nil do return mk_sym(e.sym)
+	if e.str == nil do return mk_str(rt.empty_string) // ATOM_NULL (only malformed bytecode asks)
 	return mk_str(e.str)
 }
 
 atom_symbol :: #force_inline proc(rt: ^Runtime, a: Atom) -> ^Symbol {
-	if atom_is_int(a) { return nil }
+	if atom_is_int(a) do return nil
 	return rt.atoms.data[a].sym
 }
 
@@ -331,11 +331,11 @@ atom_utf8 :: proc(rt: ^Runtime, a: Atom) -> string {
 }
 
 str_from_u64 :: proc(rt: ^Runtime, v: u64) -> ^JS_String {
-	if v < 10 { return rt.char_strings['0' + v] }
+	if v < 10 do return rt.char_strings['0' + v]
 	// the same number made a string again and again (`t.toString() + ":true"` for each element of a list: a million strings of a
 	// load of npr.org): the last string of each slot, until the next collection (gc_mark clears them)
 	at := &rt.int_strings[v & (INT_STRINGS - 1)]
-	if at.s != nil && at.v == v { return at.s }
+	if at.s != nil && at.v == v do return at.s
 	buf: [24]u8
 	n := 0
 	x := v
@@ -347,7 +347,7 @@ str_from_u64 :: proc(rt: ^Runtime, v: u64) -> ^JS_String {
 	}
 
 	s    := str_from_latin1(rt, buf[24 - n:])
-	s.gc |= ((u8(STR_NUMBER) & 3) << 6)
+	s.gc |= ((STR_NUMBER & 3) << 6)
 	at^   = {v, s}
 	return s
 }
@@ -367,16 +367,16 @@ well_known_atom :: proc(w: Well_Known) -> Atom {
 // ToString(ToNumber(key)) reproduces (or "-0")? Returns the numeric value.
 atom_canonical_numeric :: proc(ctx: ^_Pkg_Context, a: Atom) -> (f64, bool) {
 	rt := ctx.rt
-	if atom_is_int(a) { return f64(atom_int(a)), true }
+	if atom_is_int(a) do return f64(atom_int(a)), true
 	e := &rt.atoms.data[a]
-	if e.str == nil { return 0, false }
+	if e.str == nil do return 0, false
 	s := e.str
-	if s.len == 0 { return 0, false }
+	if s.len == 0 do return 0, false
 	c0 := str_char_at(rt, s, 0)
 	if !((c0 >= '0' && c0 <= '9') || c0 == '-' || c0 == 'I' || c0 == 'N') { return 0, false }
-	if str_eq_ascii(rt, s, "-0") { return -0.0, true }
+	if str_eq_ascii(rt, s, "-0") do return -0.0, true
 	d    := string_to_number(rt, s)
 	back := number_to_string(rt, d)
-	if str_eq(rt, back, s) { return d, true }
+	if str_eq(rt, back, s) do return d, true
 	return 0, false
 }

@@ -26,7 +26,7 @@ win :: #import "std:sys/windows"
 // the test thread every millisecond: self and inclusive shares per function.
 @(test)
 bench_load :: proc(t: ^testing.T) {
-	if os.get_env("WREN_LOADBENCH", context.temp_allocator) == "" { return }
+	if os.get_env("WREN_LOADBENCH", context.temp_allocator) == "" do return
 	defer shutdown_threads()
 	// the browser's allocators, not the test runner's
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
@@ -59,12 +59,12 @@ bench_load :: proc(t: ^testing.T) {
 		set := settings_default()
 		if th := os.get_env("WREN_LOADBENCH_THREADS", context.temp_allocator); th != "" { set.threads = parse_int(th) }
 		if mb := os.get_env("WREN_LOADBENCH_MIN_BOXES", context.temp_allocator); mb != "" { set.threads_min_boxes = parse_int(mb) }
-		in_ := Input {doc = doc, styled = st, settings = &set, text = bench_text_api(), viewport = {1500, 900}, scale = 1.5, band_h = 256}
+		in_ := Input {.doc, styled = st, settings = &set, text = bench_text_api(), viewport = {1500, 900}, scale = 1.5, band_h = 256}
 
-		cold := (memory.make_slice(f64, int(rounds), context.temp_allocator) or_else nil)
-		warm := (memory.make_slice(f64, int(rounds), context.temp_allocator) or_else nil)
-		cs   := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
-		ws   := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
+		cold := (memory.make_slice(f64, rounds, context.temp_allocator) or_else nil)
+		warm := (memory.make_slice(f64, rounds, context.temp_allocator) or_else nil)
+		cs   := (memory.make_slice([5]f32, rounds, context.temp_allocator) or_else nil)
+		ws   := (memory.make_slice([5]f32, rounds, context.temp_allocator) or_else nil)
 		nb, ni: int
 
 		for r in 0..<rounds {
@@ -291,8 +291,8 @@ sampler_start :: proc() {
 	smp.th = thread.create(proc(_: ^thread.Thread) {
 			for !(^Atomic(bool))(rawptr(&smp.stop)).load(.Acquire) {
 				win.Sleep(1)
-				if smp.n >= len(smp.frames) { continue }
-				if win.SuspendThread(smp.target) == ~u32(0) { continue }
+				if smp.n >= len(smp.frames) do continue
+				if win.SuspendThread(smp.target) == ~u32(0) do continue
 				ctx: win.CONTEXT
 				ctx.ContextFlags = 0x10000B // CONTEXT_FULL (AMD64)
 				if win.GetThreadContext(smp.target, &ctx) {
@@ -359,7 +359,7 @@ sampler_report :: proc() {
 		collections.clear(&seen)
 
 		for d in 0..<int(smp.depth[i]) {
-			nm := name_of(smp.frames[i][d], ph, buf[:], &names)
+			nm := name_of(smp.frames[i][d], ph, buf, &names)
 			if d == 0 { _mk_0 := (nm); _ = collections.set(&self, _mk_0, (collections.get(&self, _mk_0) or_else {}) + (1)) }
 			if !(collections.get(&seen, nm) or_else {}) { collections.set(&seen, nm, true); _mk_1 := (nm); _ = collections.set(&incl, _mk_1, (collections.get(&incl, _mk_1) or_else {}) + (1)) }
 		}
@@ -374,7 +374,7 @@ sampler_report :: proc() {
 		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
 		_ = os.write_standard_output(fmt.temp("SAMPLE -- {} ({} samples)\n", what, total))
 
-		for r, i in collections.to_slice(&rows) { if i >= n { break }; _ = os.write_standard_output(fmt.temp("SAMPLE {:5.1f} %  {:6}  {}\n", f64(r.v) * 100 / f64(max(total, 1)), r.v, r.k)) }
+		for r, i in collections.to_slice(&rows) { if i >= n do break; _ = os.write_standard_output(fmt.temp("SAMPLE {:5.1f} %  {:6}  {}\n", f64(r.v) * 100 / f64(max(total, 1)), r.v, r.k)) }
 	}
 	top(self, 45, smp.n, "self")
 	top(incl, 70, smp.n, "inclusive")
@@ -384,12 +384,12 @@ sampler_report :: proc() {
 		total   := 0
 
 		for i in 0..<smp.n {
-			if smp.depth[i] == 0 { continue }
+			if smp.depth[i] == 0 do continue
 			ln := IMAGEHLP_LINE64 {SizeOfStruct = size_of(IMAGEHLP_LINE64)}
 			disp: u32
-			if !SymGetLineFromAddr64(ph, smp.frames[i][0], &disp, &ln) { continue }
+			if !SymGetLineFromAddr64(ph, smp.frames[i][0], &disp, &ln) do continue
 			file := string(ln.FileName)
-			if !strings.has_suffix(file, want) { continue }
+			if !strings.has_suffix(file, want) do continue
 			_mk_2 := (fmt.temp("{}:{}", want, ln.LineNumber)); _ = collections.set(&by_line, _mk_2, (collections.get(&by_line, _mk_2) or_else {}) + (1))
 			total += 1
 		}

@@ -27,7 +27,6 @@ config :: #import "trame:config"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Env :: struct {
 	using world: embed.World,
@@ -93,10 +92,10 @@ register_prefs :: proc(p: ^config.Prefs) {
 init :: proc(e: ^Env, prefs: ^config.Prefs = nil, profile_dir: string = "", blocking_threads: int = 2) -> bool {
 	if profile_dir != "" { base.remove_tree(profile_dir) }
 	return embed.world_init(&e.world, {
-			prefs = prefs,
-			blocking_threads = blocking_threads,
-			http_cache       = true,
-			storage_dir      = profile_dir,
+			.prefs,
+			.blocking_threads,
+			http_cache  = true,
+			storage_dir = profile_dir,
 		})
 }
 
@@ -116,7 +115,7 @@ console_sink :: proc(user: rawptr, level: page.Log_Level, message: string) {
 navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 	d := (^Doc)(user)
 	collections.append(&d.navigations, fmt.to_string("{} {}", int(req.kind), req.url))
-	if d.root == nil || d.page != p { return }
+	if d.root == nil || d.page != p do return
 	sh := &d.session
 	#partial switch req.kind {
 	case .Assign, .Replace:
@@ -134,20 +133,20 @@ navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 	case .Traverse:
 		// an entry of the document: popstate there; another document's: the window loads it again (no back/forward cache here)
 		e := page.session_peek(sh, req.delta)
-		if e == nil { return }
+		if e == nil do return
 		#partial switch page.history_traverse_to(p, e) {
 		case .Same_Document, .Canceled: return
 		}
-		if d.page != p || p.closed { return }
+		if d.page != p || p.closed do return
 		page.session_goto(sh, e)
-		if bfcache_start(d, e.id) { return }
+		if bfcache_start(d, e.id) do return
 		navigation_start(d, (strings.clone(e.url, context.temp_allocator) or_else ""), &p.env)
 	}
 }
 
 // window.open, a link to a new window (Embedder.open): a Doc of the root's, its initial about:blank document, then its URL.
 @(private)
-open_hook :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) -> ^page.Navigable {
+open_hook :: proc(user: rawptr, _: ^page.Page, req: page.Open_Request) -> ^page.Navigable {
 	opener := (^Doc)(user)
 	root   := opener.root != nil ?opener.root: opener
 	e      := opener.env
@@ -174,7 +173,7 @@ open_hook :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) -> ^page.
 close_hook :: proc(user: rawptr, p: ^page.Page) {
 	d    := (^Doc)(user)
 	root := d.root
-	if root == nil || d.page != p { return }
+	if root == nil || d.page != p do return
 
 	for x, i in collections.to_slice(&root.popups) {
 		if x == d { collections.ordered_remove(&root.popups, i); break }
@@ -219,13 +218,13 @@ navigation_start :: proc(d: ^Doc, url: string, initiator: ^fetch.Environment, no
 	d.loading = base.scope_make("navigation", d.scope)
 	d.task = fetch.start(&e.loader, {
 			request = {url = d.url, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = .Document,
-				initiator = d.has_initiator ? & d.initiator: nil, no_referrer = no_referrer},
+				initiator = d.has_initiator ? & d.initiator: nil, .no_referrer},
 			on_event = document_event, user = d, scope = d.loading, collect = true,
 		})
 }
 
 @(private)
-document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+document_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	d := (^Doc)(user)
 	e := d.env
 	#partial switch ev.kind {
@@ -262,7 +261,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		page.parse_document(d.page, ev.data, d.charset, document_parsed, d, d.by_type ?d.mime: "")
 	case .Failed:
 		d.task = base.NIL_HANDLE
-		if d.page != nil && d.root != nil { return } // (a window's next document did not come: it keeps the one it shows)
+		if d.page != nil && d.root != nil do return // (a window's next document did not come: it keeps the one it shows)
 		d.failed = (strings.clone(ev.detail != "" ?ev.detail: "the request failed", context.allocator) or_else "")
 	}
 }
@@ -274,7 +273,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 leave :: proc(d: ^Doc) {
 	p     := d.page
 	d.page = nil
-	if d.shown == nil { return }
+	if d.shown == nil do return
 	defer d.shown = nil
 	if d.root == nil || p == nil || p.closed || page.bfcache_blockers(p) != {} { base.scope_close(d.shown); return }
 	entry: u64
@@ -294,7 +293,7 @@ leave :: proc(d: ^Doc) {
 		}
 	}
 
-	collections.append(&d.cached, Cached_Page {entry = entry, scope = d.shown, page = p})
+	collections.append(&d.cached, Cached_Page {.entry, scope = d.shown, page = p})
 
 	for d.cached.count > BFCACHE_MAX_PAGES { s := d.cached.data[0].scope; collections.ordered_remove(&d.cached, 0); base.scope_close(s) }
 }
@@ -307,7 +306,7 @@ bfcache_start :: proc(d: ^Doc, entry: u64) -> bool {
 
 	for c in collections.to_slice(&d.cached) { if c.entry == entry && !c.page.closed { found = true } }
 
-	if !found { return false }
+	if !found do return false
 	if d.loading != nil { base.scope_close(d.loading) }
 	d.loading, d.task, d.restoring = base.scope_make("navigation", d.scope), base.NIL_HANDLE, entry
 	host.set_timer(&d.env.loop, 0, 0, proc(data: rawptr) { bfcache_restore((^Doc)(data)) }, d, d.loading)
@@ -323,7 +322,7 @@ bfcache_restore :: proc(d: ^Doc) {
 	for c, i in collections.to_slice(&d.cached) { if c.entry == d.restoring && !c.page.closed { at = i; break } }
 
 	d.restoring = 0
-	if at < 0 { return }
+	if at < 0 do return
 	c := d.cached.data[at]
 	collections.ordered_remove(&d.cached, at)
 	leave(d)
@@ -360,7 +359,7 @@ pump :: proc(d: ^Doc, ms: f64, until: proc(d: ^Doc) -> bool = nil) -> bool {
 	start := time.monotonic_now()
 
 	for {
-		if until != nil && until(d) { return true }
+		if until != nil && until(d) do return true
 		if time.duration_milliseconds(time.monotonic_since(start)) >= ms { return until != nil && until(d) }
 		wait := 5
 		wait  = min(wait, run_frames(d))
@@ -375,7 +374,7 @@ pump :: proc(d: ^Doc, ms: f64, until: proc(d: ^Doc) -> bool = nil) -> bool {
 @(private)
 run_frames :: proc(d: ^Doc) -> int {
 	p := d.page
-	if p == nil || p.closed || !page.wants_animation_frame(p) { return max(int) }
+	if p == nil || p.closed || !page.wants_animation_frame(p) do return max(int)
 	e        := d.env
 	now      := f64(host.now_ns(&e.loop)) / 1e6
 	interval := page.frame_interval_ms(e.settings.web)
@@ -388,7 +387,7 @@ run_frames :: proc(d: ^Doc) -> int {
 
 // Whether the document finished (failed, or parsed and every script ran: readyState complete).
 loaded :: proc(d: ^Doc) -> bool {
-	if d.failed != "" { return true }
+	if d.failed != "" do return true
 	if d.page == nil || !d.parsed || (d.loading != nil && d.task != base.NIL_HANDLE) { return false }
 	s := d.page.scripts
 	return s == nil || page.document_ready_state(d.page) == .Complete
@@ -396,7 +395,7 @@ loaded :: proc(d: ^Doc) -> bool {
 
 // Closes the document, the windows it opened, and frees them.
 close :: proc(d: ^Doc) {
-	if d == nil { return }
+	if d == nil do return
 
 	for d.popups.count > 0 { doc_free((collections.pop(&d.popups) or_else {})) }
 

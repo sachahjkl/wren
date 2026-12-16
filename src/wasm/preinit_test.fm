@@ -57,9 +57,9 @@ preinit_snapshot :: proc(t: ^testing.T) {
 	b, _ := call_i32(inst, "load", 16)
 	testing.expect_value(t, b & 0xffffff, 0x637a61) // "aza": the data segment, then the change made by init
 	argv := [2]u32 {}
-	testing.expect(t, call_raw(inst, "wide", argv[:], 2) == .Ok)
+	testing.expect(t, call_raw(inst, "wide", argv, 2) == .Ok)
 	testing.expect_value(t, u64(argv[0]) | u64(argv[1]) << 32, 0x123456789)
-	testing.expect(t, call_raw(inst, "f", argv[:], 2) == .Ok)
+	testing.expect(t, call_raw(inst, "f", argv, 2) == .Ok)
 	testing.expect_value(t, transmute(f64)(u64(argv[0]) | u64(argv[1]) << 32), 2.5)
 }
 

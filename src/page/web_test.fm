@@ -72,13 +72,13 @@ timer_nesting_clamp :: proc(t: ^testing.T) {
 @(private = "file")
 decode_all :: proc(label: string, chunks: [][]byte, fatal: bool = false, ignore_bom: bool = false) -> (string, bool) {
 	d, ok := decoder_make(label, fatal, ignore_bom)
-	if !ok { return "<unknown label>", false }
+	if !ok do return "<unknown label>", false
 	defer decoder_free(d)
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for c, i in chunks {
 		text, dok := decoder_decode(d, c, i + 1 < len(chunks), context.temp_allocator)
-		if !dok { return "<fatal>", false }
+		if !dok do return "<fatal>", false
 		strings.builder_write_string(&b, text)
 	}
 

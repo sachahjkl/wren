@@ -19,7 +19,6 @@ lucide :: #import "trame:lucide"
 #import "trame:ui"
 i18n :: #import "trame:i18n"
 #import "std:collections"
-#import "std:os"
 
 VIEWS_FILE :: "views.txt"
 
@@ -52,7 +51,7 @@ views_start :: proc(app: ^App) {
 	if app.cfg.persist_profile && !app.private && app.profile_dir != "" {
 		path = (strings.concatenate([]string {app.profile_dir, "/", VIEWS_FILE}, context.temp_allocator) or_else "")
 	}
-	ui.views_init(&app.views, {path = path})
+	ui.views_init(&app.views, {.path})
 	ui.views_set_windows(&app.views, view_windows_backend(app)) // views_external.odin
 	views_register(app)
 }
@@ -137,7 +136,7 @@ window_view_instance :: proc(id: int) -> string { return fmt.temp("{}", id) }
 // in, with the key it was open for. Once.
 window_view_ended :: proc(app: ^App, wv: ^Window_View, id: string) -> (code: int, key: u64, ok: bool) {
 	w := active_window(app)
-	if wv.window == 0 || wv.window != w.id { return }
+	if wv.window == 0 || wv.window != w.id do return
 	code, ok = ui.view_ended(&app.views, id, window_view_instance(w.id))
 	if ok {
 		key = wv.key
@@ -149,7 +148,7 @@ window_view_ended :: proc(app: ^App, wv: ^Window_View, id: string) -> (code: int
 // The same for a confirmation (ui.confirm_open): .None until it is answered.
 window_confirm_answer :: proc(app: ^App, wv: ^Window_View, id: string) -> ui.Confirm_Answer {
 	w := active_window(app)
-	if wv.window == 0 || wv.window != w.id { return .None }
+	if wv.window == 0 || wv.window != w.id do return .None
 	a := ui.confirm_answer(id, window_view_instance(w.id))
 	if a != .None { wv^ = {} }
 	return a
@@ -187,7 +186,7 @@ window_view_due :: proc(app: ^App, wv: ^Window_View, id: string, key: u64) -> (i
 			return
 		}
 	}
-	if key == 0 || !window_is_front(app) || w.id == 0 { return }
-	wv^ = {window = w.id, key = key}
+	if key == 0 || !window_is_front(app) || w.id == 0 do return
+	wv^ = {window = w.id, .key}
 	return window_view_instance(w.id), true
 }

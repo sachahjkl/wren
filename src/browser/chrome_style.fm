@@ -30,7 +30,6 @@ linalg :: #import "std:math"
 config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The rates of ui.anim for chrome items (halvings per second): to the selected look, and to the hovered one.
 CHROME_ANIM_SELECT_RATE :: 34
@@ -45,7 +44,7 @@ CHROME_PREFS := [3]config.Def {
 		description = "Classic style: strength of the gradients and of the difference between the current tab, the other tabs and the tab bar. 0: flat colors (the shapes and lines stay), 1: the usual look, 2: more depth."},
 }
 
-register_chrome_prefs :: proc(p: ^config.Prefs) { config.register(p, CHROME_PREFS[:]) }
+register_chrome_prefs :: proc(p: ^config.Prefs) { config.register(p, CHROME_PREFS) }
 
 Chrome_Style :: enum u8 { Modern, Classic }
 
@@ -66,7 +65,7 @@ chrome_settings_from_prefs :: proc(p: ^config.Prefs) -> Chrome_Style_Settings {
 }
 
 chrome_style_of :: proc(name: string) -> Chrome_Style {
-	for n, s in CHROME_STYLE_NAMES { if n == name { return s } }
+	for n, s in CHROME_STYLE_NAMES { if n == name do return s }
 
 	return .Modern
 }
@@ -115,7 +114,7 @@ tab_dims :: proc(m: Tab_Metrics) -> Tab_Dims {
 	turn    := 3.14159265358979323846 * 0.5 - a // the outline turns by this much at each of its four corners
 	tangent := m.r_foot * math.tan(turn * 0.5)
 	ext     := math.ceiling(tangent) + 1
-	return {run = m.h * math.tan(a), ext = ext, box_w = m.w + 2 * ext, tangent = tangent}
+	return {run = m.h * math.tan(a), .ext, box_w = m.w + 2 * ext, .tangent}
 }
 
 // How the tabs of a strip lie: `pitch` apart, each wider than that by `overlap` (the next one covers its right foot).
@@ -148,7 +147,7 @@ tab_slant :: proc(d: Tab_Dims) -> platform.Slant {
 // polyline may give it all; one between two rounded corners gives half).
 fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]f32)) {
 	n := len(pts)
-	if n == 0 { return }
+	if n == 0 do return
 	collections.append(out, pts[0])
 
 	for i in 1..<max(n - 1, 1) {
@@ -189,7 +188,7 @@ fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]
 // normal (positive: away from the region, up), closed far below by `bottom`.
 closed_offset :: proc(out: ^collections.Array([2]f32), line: [][2]f32, delta, bottom: f32) {
 	n := len(line)
-	if n == 0 { return }
+	if n == 0 do return
 
 	for i in 0..<n {
 		dir := line[min(i + 1, n - 1)] - line[max(i - 1, 0)]
@@ -224,7 +223,7 @@ tab_shape_build :: proc(s: ^Tab_Shape, m: Tab_Metrics) {
 	// the outline starts and ends where each foot's curve meets the bar's line: a flat strip out to the box's edge would end in a cut
 	corners := [6][2]f32 {{d.ext - d.tangent, h}, {d.ext, h}, {d.ext + d.run, 0}, {d.box_w - d.ext - d.run, 0}, {d.box_w - d.ext, h}, {d.box_w - d.ext + d.tangent, h}}
 	radii   := [6]f32 {0, m.r_foot, m.r_top, m.r_top, m.r_foot, 0}
-	fillet_polyline(corners[:], radii[:], &s.line)
+	fillet_polyline(corners, radii, &s.line)
 	bottom := h + 4 * m.edge // far enough that the bar's line, and everything below it, is the toolbar's to draw
 	closed_offset(&s.outer, collections.to_slice(&s.line), m.edge, bottom)
 	closed_offset(&s.mid, collections.to_slice(&s.line), 0, bottom)
@@ -249,7 +248,7 @@ Shape_Cache :: struct {
 // makes one: a frame uses at most SHAPE_CACHE_N sizes.
 tab_shape_get :: proc(cache: ^Shape_Cache, m: Tab_Metrics) -> ^Tab_Shape {
 	for i in 0..<SHAPE_CACHE_N {
-		if cache.valid[i] && cache.shapes[i].m == m { return &cache.shapes[i] }
+		if cache.valid[i] && cache.shapes[i].m == m do return &cache.shapes[i]
 	}
 
 	i         := cache.next
@@ -440,7 +439,7 @@ Title_Fade :: struct { tab: ^Classic_Tab, width: f32 }
 title_fade_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	f := (^Title_Fade)(user)
 	r := b.rect
-	if b.text_dim.x <= r.max.x - r.min.x + 0.5 { return }
+	if b.text_dim.x <= r.max.x - r.min.x + 0.5 do return
 	t    := f.tab
 	n    := max(int(f.width / 2), 4)
 	step := f.width / f32(n)
@@ -504,7 +503,7 @@ toolbar_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	if the_app.cur_gap.valid { spans = { { r.min.x, min(the_app.cur_gap.x0, r.max.x) }, { max(the_app.cur_gap.x1, r.min.x), r.max.x } } }
 
 	for sp in spans {
-		if sp[1] <= sp[0] { continue }
+		if sp[1] <= sp[0] do continue
 		draw.rect(dc, {{sp[0], r.min.y - lw}, {sp[1], r.min.y}}, c.edge_dark)
 		draw.rect(dc, {{sp[0], r.min.y}, {sp[1], r.min.y + lw}}, c.edge_light)
 	}
@@ -682,7 +681,7 @@ classic_side_tab_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		top, bot := side_hover_colors(c^)
 		vgradient(dc, inner, inner.min.y, inner.max.y, top, bot, {1, 1, 1, a}, {rad - lw, rad - lw, rad - lw, rad - lw})
 	}
-	if t.selected < 0.01 { return }
+	if t.selected < 0.01 do return
 	s      := tab_shape_get(t.c.shapes, t.m)
 	origin := side_tab_origin(r, s.d)
 	across := t.m.h

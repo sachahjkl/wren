@@ -6,7 +6,6 @@
 #import "std:text/utf8"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The regular expressions of uBlock Origin's scriptlets and of `$replace=` filters are JavaScript regular expressions, and they
 // replace text: captures, `$1` in the replacement, lazy quantifiers (`.*?`), look-ahead, back-references. The filter engine's own
@@ -48,7 +47,7 @@ Re_Match :: struct {
 }
 
 jsre_destroy :: proc(re: ^Jsre) {
-	if re == nil { return }
+	if re == nil do return
 	memory.free(re.prog, context.allocator)
 
 	for &c in re.classes { collections.destroy(&c.ranges) }
@@ -120,7 +119,7 @@ rp_cat :: proc(p: ^Rp) -> i32 {
 		if first < 0 { first = item } else { first = rp_node(p, Rn { kind = .Cat, a = first, b = item }) }
 	}
 
-	if first < 0 { return rp_node(p, Rn { kind = .Empty }) }
+	if first < 0 do return rp_node(p, Rn { kind = .Empty })
 	return first
 }
 
@@ -136,8 +135,8 @@ rp_int :: proc(p: ^Rp) -> (n: int, ok: bool) {
 @(private = "file")
 rp_quantified :: proc(p: ^Rp) -> i32 {
 	atom := rp_atom(p)
-	if p.err || !rp_more(p) { return atom }
-	lo, hi := 0, -1
+	if p.err || !rp_more(p) do return atom
+	lo, hi: int
 	switch rp_peek(p) {
 	case '*': lo, hi = 0, -1; p.pos += 1
 	case '+': lo, hi = 1, -1; p.pos += 1
@@ -158,7 +157,7 @@ rp_quantified :: proc(p: ^Rp) -> i32 {
 	}
 	greedy := true
 	if rp_more(p) && rp_peek(p) == '?' { greedy = false; p.pos += 1 }
-	return rp_node(p, Rn {kind = .Repeat, a = atom, lo = lo, hi = hi, greedy = greedy})
+	return rp_node(p, Rn {kind = .Repeat, a = atom, .lo, .hi, .greedy})
 }
 
 @(private = "file")
@@ -190,7 +189,7 @@ class_add_negated :: proc(c: ^Re_Class, e: u8) {
 		for j > 0 && tmp.ranges.data[j][0] < tmp.ranges.data[j - 1][0] { tmp.ranges.data[j], tmp.ranges.data[j - 1] = tmp.ranges.data[j - 1], tmp.ranges.data[j]; j -= 1 }
 	}
 
-	next: rune = 0
+	next: rune
 
 	for r in collections.to_slice(&tmp.ranges) {
 		if r[0] > next { class_add(c, next, r[0] - 1) }
@@ -310,8 +309,8 @@ rp_atom :: proc(p: ^Rp) -> i32 {
 		inner := rp_alt(p)
 		if !rp_more(p) || rp_peek(p) != ')' { p.err = true; return inner }
 		p.pos += 1
-		if look { return rp_node(p, Rn { kind = .Look, a = inner, neg = neg, behind = behind }) }
-		return rp_node(p, Rn {kind = .Group, a = inner, r = rune(group), capture = capture})
+		if look { return rp_node(p, Rn { kind = .Look, a = inner, .neg, .behind }) }
+		return rp_node(p, Rn {kind = .Group, a = inner, r = rune(group), .capture})
 	case '[': p.pos += 1; return rp_class(p)
 	case '.': p.pos += 1; return rp_node(p, Rn {kind = .Any})
 	case '^': p.pos += 1; return rp_node(p, Rn {kind = .Bol})
@@ -346,7 +345,7 @@ rp_atom :: proc(p: ^Rp) -> i32 {
 	}
 	r, n  := utf8.decode_rune_in_string(p.src[p.pos:])
 	p.pos += n
-	return rp_node(p, Rn {kind = .Char, r = r})
+	return rp_node(p, Rn {kind = .Char, .r})
 }
 
 @(private = "file")
@@ -385,7 +384,7 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 		collections.append(prog, Re_Inst {op = .Look_End})
 		prog.data[lp].x = i32(prog.count)
 	case .Repeat:
-		for _ in 0..<n.lo { emit_node(p, prog, n.a); if p.err { return } }
+		for _ in 0..<n.lo { emit_node(p, prog, n.a); if p.err do return }
 
 		if n.hi < 0 {
 			// L: split body, exit; body; jmp L
@@ -404,7 +403,7 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 				collections.append(prog, Re_Inst {op = .Split})
 				prog.data[splits.data[splits.count - 1]].x = i32(prog.count) // the body follows
 				emit_node(p, prog, n.a)
-				if p.err { return }
+				if p.err do return
 			}
 
 			exit := i32(prog.count)
@@ -501,7 +500,7 @@ is_word_byte :: #force_inline proc "contextless" (c: u8) -> bool {
 
 @(private = "file")
 fold :: #force_inline proc(r: rune) -> rune {
-	if r < 0x80 { return (r >= 'A' && r <= 'Z') ?r + 32: r }
+	if r < 0x80 do return (r >= 'A' && r <= 'Z') ?r + 32: r
 	return unicode.to_lower(r)
 }
 
@@ -534,7 +533,7 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 
 	for {
 		run.steps += 1
-		if run.steps > RE_MAX_STEPS { return 0, false }
+		if run.steps > RE_MAX_STEPS do return 0, false
 		ins := &re.prog[pc]
 		ok  := true
 		switch ins.op {
@@ -556,7 +555,7 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 				if class_has(&re.classes[ins.r], r, re.icase) { pos += n; pc += 1 } else { ok = false }
 			} else { ok = false }
 		case .Split:
-			collections.append(&stack, Re_Frame {pc = ins.y, pos = pos, slot = -1})
+			collections.append(&stack, Re_Frame {pc = ins.y, .pos, slot = -1})
 			pc = ins.x
 		case .Jmp: pc = ins.x
 		case .Save:
@@ -592,11 +591,11 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 		case .Match:
 			return pos, true
 		}
-		if ok { continue }
+		if ok do continue
 
 		// backtrack
 		for {
-			if stack.count == 0 { return 0, false }
+			if stack.count == 0 do return 0, false
 			fr := (collections.pop(&stack) or_else {})
 			if fr.slot >= 0 { run.caps[fr.slot] = fr.pos; continue }
 			pc, pos = fr.pc, fr.pos
@@ -607,13 +606,13 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 
 // The first match at or after `from`. `m` holds the spans.
 jsre_find :: proc(re: ^Jsre, text: string, from: int, m: ^Re_Match) -> bool {
-	run   := Re_Run {re = re, text = text}
+	run   := Re_Run {.re, .text}
 	start := from
 
 	for start <= len(text) {
 		if re.prefix != "" {
 			i := strings.index_string(text[start:], re.prefix)
-			if i < 0 { return false }
+			if i < 0 do return false
 			start += i
 		}
 
@@ -630,8 +629,8 @@ jsre_find :: proc(re: ^Jsre, text: string, from: int, m: ^Re_Match) -> bool {
 
 			return true
 		}
-		if run.steps > RE_MAX_STEPS { return false }
-		if start >= len(text) { break }
+		if run.steps > RE_MAX_STEPS do return false
+		if start >= len(text) do break
 		_, n  := utf8.decode_rune_in_string(text[start:])
 		start += max(n, 1)
 	}
@@ -684,7 +683,7 @@ jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocato
 		count += 1
 		pos    = e
 		if e == s { // an empty match moves on by a character
-			if pos >= len(text) { break }
+			if pos >= len(text) do break
 			_, n := utf8.decode_rune_in_string(text[pos:])
 			pos  += n
 		}
@@ -732,7 +731,7 @@ needle_make :: proc(pattern: string) -> Needle {
 needle_destroy :: proc(n: ^Needle) { jsre_destroy(n.re); memory.free(n.text, context.allocator); n^ = {} }
 
 needle_test :: proc(n: ^Needle, s: string) -> bool {
-	if n.any { return true }
+	if n.any do return true
 	hit := false
 	switch {
 	case n.bad: hit = false

@@ -1,6 +1,5 @@
 #module idl
 
-fmt :: #import "std:format"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
@@ -33,7 +32,7 @@ load :: proc(files: []File_Source) -> ^Api {
 }
 
 destroy :: proc(api: ^Api) {
-	if api == nil { return }
+	if api == nil do return
 	memory.destroy(&api.arena)
 	memory.free(api, context.allocator)
 }
@@ -79,7 +78,7 @@ check :: proc(api: ^Api) {
 	by_name := collections.map_make(string, ^Module, 0, context.temp_allocator)
 
 	for m in collections.to_slice(&api.modules) {
-		if m.partial { continue }
+		if m.partial do continue
 		if prev, dup := collections.get(&by_name, m.name); dup {
 			diag(api, m.pos, "module {} is declared twice (first at {}:{}); use 'partial module' to extend it", m.name, prev.file, prev.pos.line)
 			continue
@@ -92,7 +91,7 @@ check :: proc(api: ^Api) {
 	}
 
 	for m in collections.to_slice(&api.modules) {
-		if !m.partial { continue }
+		if !m.partial do continue
 		target, ok := collections.get(&by_name, m.name)
 		if !ok { diag(api, m.pos, "partial module {}: no module {} is declared", m.name, m.name); continue }
 		if len(m.attrs) > 0 { diag(api, m.attrs[0].pos, "a partial module takes the attributes of module {}", m.name) }
@@ -105,7 +104,7 @@ check :: proc(api: ^Api) {
 	// type names are global
 	for m in collections.to_slice(&api.modules) {
 		for d in collections.to_slice(&m.decls) {
-			if d.kind == .Function || d.kind == .Export { continue }
+			if d.kind == .Function || d.kind == .Export do continue
 			if _, b := builtin(d.name); b { diag(api, d.pos, "{} is a built-in type", d.name); continue }
 			if prev, dup := collections.get(&api.types, d.name); dup {
 				diag(api, d.pos, "duplicate type {} (first declared at {}:{})", d.name, prev.pos.file, prev.pos.line)
@@ -184,7 +183,7 @@ resolve :: proc(api: ^Api, t: ^Type) -> bool {
 		// Promise<T>: the handle of a promise, T documents what it settles with
 		if t.arg != nil {
 			if d.kind != .Handle || !handle_is(d, "Promise") { diag(api, t.pos, "{} takes no type argument", t.name); return false }
-			if !resolve(api, t.arg) { return false }
+			if !resolve(api, t.arg) do return false
 		}
 		t.decl = d
 		switch d.kind {
@@ -211,9 +210,6 @@ resolve :: proc(api: ^Api, t: ^Type) -> bool {
 }
 
 @(private)
-is_integer :: proc(k: Type_Kind) -> bool { return k == .I32 || k == .U32 || k == .I64 || k == .U64 }
-
-@(private)
 check_handle :: proc(api: ^Api, d: ^Decl) {
 	if d.parent != "" {
 		p, ok := collections.get(&api.types, d.parent)
@@ -228,7 +224,7 @@ check_handle :: proc(api: ^Api, d: ^Decl) {
 
 @(private)
 check_enum :: proc(api: ^Api, d: ^Decl) {
-	if !resolve(api, &d.base) { return }
+	if !resolve(api, &d.base) do return
 	if d.base.kind != .I32 && d.base.kind != .U32 { diag(api, d.base.pos, "{} {}: the base type is i32 or u32", d.kind == .Enum ?"enum": "flags", d.name); return }
 	if len(d.members) == 0 { diag(api, d.pos, "{} has no members", d.name) }
 	names  := collections.map_make(string, bool, 0, context.temp_allocator)
@@ -261,7 +257,7 @@ check_struct :: proc(api: ^Api, d: ^Decl) {
 	for &f in d.fields {
 		if (collections.get(&names, f.name) or_else {}) { diag(api, f.pos, "duplicate field {}.{}", d.name, f.name) }
 		collections.set(&names, f.name, true)
-		if !resolve(api, &f.type) { continue }
+		if !resolve(api, &f.type) do continue
 		if f.type.seq || !is_scalar(f.type.kind) {
 			diag(api, f.pos, "field {}.{}: a struct holds numbers, bools, enums, flags and handles only", d.name, f.name)
 		}
@@ -346,7 +342,7 @@ check_signature :: proc(api: ^Api, d: ^Decl) {
 	if d.result.kind == .Callback { diag(api, d.result.pos, "{}: a callback cannot be returned", d.name); ok = false }
 	if d.kind != .Function {
 		if d.raises { diag(api, d.pos, "{}: only functions raise", d.name) }
-		if d.result.kind != .Void && !is_scalar(d.result.kind) { diag(api, d.result.pos, "{}: an export returns a number, bool, enum or handle", d.name); ok = false }
+		if d.result.kind != .Void && !is_scalar(d.result.kind) { diag(api, d.result.pos, "{}: an export returns a number, bool, enum or handle", d.name) }
 
 		for a in d.attrs { diag(api, a.pos, "unknown attribute [{}] on {}", a.name, d.name) }
 
@@ -428,14 +424,14 @@ compute_abi :: proc(d: ^Decl) {
 
 // Whether a handle is (or derives from) `name`.
 handle_is :: proc(d: ^Decl, name: string) -> bool {
-	for h := d; h != nil; h = h.parent_decl { if h.name == name { return true } }
+	for h := d; h != nil; h = h.parent_decl { if h.name == name do return true }
 
 	return false
 }
 
 // The handle that validates `d`: itself, or the nearest parent with a lookup.
 handle_checker :: proc(d: ^Decl) -> ^Decl {
-	for h := d; h != nil; h = h.parent_decl { if h.lookup != "" { return h } }
+	for h := d; h != nil; h = h.parent_decl { if h.lookup != "" do return h }
 
 	return nil
 }

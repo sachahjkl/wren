@@ -6,7 +6,6 @@ xxhash :: #import "std:hash"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Fonts already decoded, for the whole process: a page that comes back, another tab of the same site, use the sfnt
 // of a WOFF / WOFF2 without unpacking it again (Brotli and the WOFF2 transforms are the costly part of a web font that
@@ -45,7 +44,7 @@ decode_cached :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: in
 	a   := base.process_allocator()
 	key := cache_key(url, data)
 	sfnt, format, err = decode(data, max_bytes, allocator)
-	if err != .None || len(sfnt) > cache_bytes { return }
+	if err != .None || len(sfnt) > cache_bytes do return
 
 	d, _     := memory.new(Decoded, a)
 	d.key     = fmt.to_string("{}", key, allocator = a)
@@ -69,7 +68,7 @@ decode_cached :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: in
 // a caller does at once, before it sends the decoding to a thread of its own. `count_miss` false: the decode_cached that
 // follows counts it.
 decoded_lookup :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: int, allocator: Allocator = context.allocator, count_miss: bool = true) -> (sfnt: []byte, format: Format, hit: bool) {
-	if cache_bytes <= 0 { return nil, .Unknown, false }
+	if cache_bytes <= 0 do return nil, .Unknown, false
 	key := cache_key(url, data)
 	sync.mutex_lock(&cache.mu)
 	defer sync.mutex_unlock(&cache.mu)

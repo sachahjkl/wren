@@ -11,7 +11,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 Link_Preload :: struct {
@@ -41,7 +40,7 @@ preload_destination :: proc(as: string) -> (fetch.Destination, bool) {
 rel_has :: proc(rel, token: string) -> bool {
 	list := rel
 
-	for t in strings.fields_iterator(&list) { if base.ascii_equal_fold(t, token) { return true } }
+	for t in strings.fields_iterator(&list) { if base.ascii_equal_fold(t, token) do return true }
 
 	return false
 }
@@ -51,8 +50,8 @@ rel_has :: proc(rel, token: string) -> bool {
 link_preload_request :: proc(u, as: string, module, has_crossorigin: bool, crossorigin: string) -> fetch.Request_Desc {
 	destination, known := preload_destination(as)
 	if module { destination, known = .Script, true }
-	if !known { return {} }
-	r := fetch.Request_Desc {url = u, mode = .No_Cors, credentials = .Include, destination = destination}
+	if !known do return {}
+	r := fetch.Request_Desc {url = u, mode = .No_Cors, credentials = .Include, .destination}
 	if destination == .Script { r.script = module ? .Module: .Classic }
 	if has_crossorigin || module || destination == .Font {
 		r.mode        = .Cors
@@ -65,7 +64,7 @@ link_preload_request :: proc(u, as: string, module, has_crossorigin: bool, cross
 @(private)
 link_preconnect :: proc(p: ^Page, rel, u: string) -> bool {
 	connect := rel_has(rel, "preconnect")
-	if !connect && !rel_has(rel, "dns-prefetch") { return false }
+	if !connect && !rel_has(rel, "dns-prefetch") do return false
 	if p.loader != nil { fetch.preconnect(p.loader, &p.env, u, !connect) }
 	return true
 }
@@ -73,25 +72,22 @@ link_preconnect :: proc(p: ^Page, rel, u: string) -> bool {
 // A <link> was inserted, revealed by the parser, or an attribute of it changed.
 @(private)
 link_preload_note :: proc(p: ^Page, el: base.Handle) {
-	if p.loader == nil || !dom.is_connected(p.doc, el) { return }
+	if p.loader == nil || !dom.is_connected(p.doc, el) do return
 	n := dom.get(p.doc, el)
-	if n == nil || n.kind != .Element || n.name != "link" { return }
+	if n == nil || n.kind != .Element || n.name != "link" do return
 	rel, _         := dom.get_attribute(p.doc, el, "rel")
 	href, has_href := dom.get_attribute(p.doc, el, "href")
-	if !has_href || href == "" { return }
+	if !has_href || href == "" do return
 	if rel_has(rel, "preconnect") || rel_has(rel, "dns-prefetch") {
 		if u, ok := url.parse(href, &p.env.location, context.temp_allocator); ok { link_preconnect(p, rel, u.href) }
 		return
 	}
 	module := rel_has(rel, "modulepreload")
-	if !module && !rel_has(rel, "preload") { return }
+	if !module && !rel_has(rel, "preload") do return
 	if old, ok := collections.map_get(&p.link_preloads, el); ok && old.href == href { return }
-	as, _ := dom.get_attribute(p.doc, el, "as")
-	destination, known := preload_destination(as)
-	if module {
-		destination, known = .Script, true
-	}
-	if !known { return } // (HTML: no fetch and no event for an `as` it does not know)
+	as, _    := dom.get_attribute(p.doc, el, "as")
+	_, known := preload_destination(as)
+	if !module && !known do return // (HTML: no fetch and no event for an `as` it does not know)
 	u, ok := url.parse(href, &p.env.location, context.temp_allocator)
 	l     := (memory.new(Link_Preload, context.allocator) or_else nil)
 	l.page, l.owner, l.href = p, el, (strings.clone(href, context.allocator) or_else "")
@@ -123,7 +119,7 @@ link_preloads_free :: proc(p: ^Page) {
 }
 
 @(private = "file")
-link_preload_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+link_preload_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	l := (^Link_Preload)(user)
 	p := l.page
 	#partial switch ev.kind {

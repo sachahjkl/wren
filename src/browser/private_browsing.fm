@@ -17,11 +17,10 @@ process :: #import "trame:process"
 config :: #import "trame:config"
 i18n :: #import "trame:i18n"
 api :: #import "wb:remote/api"
-#import "std:collections"
 #import "std:memory"
 
 // What a private Wren copies from the user's profile: how they set the browser up, not what they did with it.
-@(private = "file") PRIVATE_COPIED :: [2]string {"prefs.txt", SEARCH_ENGINES_FILE}
+@(private = "file") PRIVATE_COPIED :: ["prefs.txt", SEARCH_ENGINES_FILE]
 
 // A profile folder for a private Wren, with the user's settings copied from `user_dir` ("" when it cannot be made).
 private_profile_make :: proc(user_dir: string, allocator: Allocator = context.allocator) -> string {
@@ -54,7 +53,7 @@ private_window_open :: proc(app: ^App) {
 
 // The toolkit's "Private" mark in the toolbar of a private Wren's windows.
 private_badge :: proc(app: ^App) {
-	if !app.private { return }
+	if !app.private do return
 	em := ui.font_size()
 	ui.space(ui.CONTROL_GAP)
 	ui.push_tags("accent_text")

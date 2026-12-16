@@ -25,7 +25,7 @@ Error :: struct {
 no_error :: Error {is_error = false}
 
 make_error :: proc(msg: string, pos: Source_Pos) -> Error {
-	return Error {message = msg, pos = pos, is_error = true}
+	return Error {message = msg, .pos, is_error = true}
 }
 
 is_err :: #force_inline proc(e: Error) -> bool {

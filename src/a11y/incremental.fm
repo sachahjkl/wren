@@ -10,7 +10,6 @@ mem :: #import "std:memory"
 #import "wb:forms"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 PARENT_WALK_MAX_STEPS :: 4096 // the steps of a walk up the live tree (a cycle must not hang it)
 
@@ -166,7 +165,7 @@ live_record_controls :: #force_no_inline proc(l: ^Live, f: ^forms.Forms) {
 
 // A whole tree of `v` compared with the records (Live.hashes must be on): "" when they agree, else what differs.
 live_verify :: proc(l: ^Live, v: ^View) -> string {
-	if !l.hashed || !l.valid { return "" }
+	if !l.hashed || !l.valid do return ""
 	u: platform.A11y_Update
 	defer platform.a11y_update_destroy(&u)
 	build(v, &u)
@@ -195,8 +194,8 @@ live_verify :: proc(l: ^Live, v: ^View) -> string {
 @(private)
 node_tag :: proc(d: ^dom.Document, h: base.Handle) -> string {
 	n := dom.get(d, h)
-	if n == nil { return "gone" }
-	if n.kind == .Text { return "#text" }
+	if n == nil do return "gone"
+	if n.kind == .Text do return "#text"
 	return n.name
 }
 
@@ -246,7 +245,7 @@ mix_bytes :: proc(h: u64, b: []u8) -> u64 {
 @(private)
 control_hash :: proc(f: ^forms.Forms, h: base.Handle) -> u64 {
 	n := dom.get(f.doc, h)
-	if n == nil || n.kind != .Element { return 0 }
+	if n == nil || n.kind != .Element do return 0
 	x: u64 = 0xcbf29ce484222325
 	switch n.name {
 	case "input", "textarea", "select", "output":
@@ -264,7 +263,7 @@ control_hash :: proc(f: ^forms.Forms, h: base.Handle) -> u64 {
 		s := [3]int {c.sel_start, c.sel_end, int(c.sel_dir)}
 		x  = mix_bytes(x, ([^]u8)(&s)[:size_of(s)])
 	}
-	return mix_bytes(x, b[:])
+	return mix_bytes(x, b)
 }
 
 ////////////////////////////////
@@ -322,7 +321,7 @@ mark_table :: proc(l: ^Live, id: u64) {
 
 	for t != 0 {
 		r, ok := collections.get(&l.recs, t)
-		if !ok { return }
+		if !ok do return
 		#partial switch r.role { case .Table, .Grid, .Tree_Grid: mark_table_subtree(l, t); return }
 		t = r.parent
 	}
@@ -331,7 +330,7 @@ mark_table :: proc(l: ^Live, id: u64) {
 @(private)
 mark_table_subtree :: proc(l: ^Live, id: u64) {
 	r, ok := collections.get(&l.recs, id)
-	if !ok { return }
+	if !ok do return
 	#partial switch r.role {
 	case .Table, .Grid, .Tree_Grid, .Row, .Cell, .Grid_Cell, .Column_Header, .Row_Header: live_mark(l, id)
 	}
@@ -340,21 +339,21 @@ mark_table_subtree :: proc(l: ^Live, id: u64) {
 }
 
 @(private)
-REF_ATTRS :: [8]string {"aria-labelledby", "aria-describedby", "aria-controls", "aria-details", "aria-flowto", "aria-owns", "aria-activedescendant", "aria-errormessage"}
+REF_ATTRS :: ["aria-labelledby", "aria-describedby", "aria-controls", "aria-details", "aria-flowto", "aria-owns", "aria-activedescendant", "aria-errormessage"]
 
 // The ids element `el` (node `id`) reads.
 @(private)
 refs_register :: proc(w: ^Walk, id: u64, el: base.Handle) {
 	l := w.live
 	n := dom.get(w.v.doc, el)
-	if n == nil { return }
+	if n == nil do return
 
 	for a in n.attrs {
 		known := false
 
 		for name in REF_ATTRS { if a.name == name { known = true; break } }
 
-		if !known { continue }
+		if !known do continue
 
 		for tok in (strings.fields(a.value, context.temp_allocator) or_else nil) {
 			set := collections.get_ptr(&l.refs, tok)
@@ -370,11 +369,11 @@ refs_register :: proc(w: ^Walk, id: u64, el: base.Handle) {
 // An element met by the walk: the <label for> it is (their controls are named by them).
 @(private)
 live_saw_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node) {
-	if n.name != "label" { return }
+	if n.name != "label" do return
 	l        := w.live
 	f, has   := dom.get_attribute(w.v.doc, h, "for")
 	old, had := collections.get(&l.labels, h)
-	if has && had && old == f { return }
+	if has && had && old == f do return
 	if had {
 		mark_label_target(l, w.v.doc, old)
 		mem.free(old, context.allocator)
@@ -388,7 +387,7 @@ live_saw_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node) {
 
 @(private)
 mark_label_target :: proc(l: ^Live, d: ^dom.Document, for_id: string) {
-	if !l.patching || for_id == "" { return }
+	if !l.patching || for_id == "" do return
 	if t := dom.find_by_id(d, for_id); t != base.NIL_HANDLE { live_mark(l, u64(t)) }
 }
 
@@ -404,8 +403,8 @@ live_mark :: proc(l: ^Live, id: u64) {
 @(private)
 up :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
 	n := dom.get(d, h)
-	if n == nil { return base.NIL_HANDLE }
-	if .Is_Shadow in n.flags { return n.shadow }
+	if n == nil do return base.NIL_HANDLE
+	if .Is_Shadow in n.flags do return n.shadow
 	return n.parent
 }
 
@@ -413,7 +412,7 @@ up :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
 @(private)
 nearest :: proc(l: ^Live, d: ^dom.Document, h: base.Handle) -> u64 {
 	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) {
-		if cur == d.root { return u64(d.root) }
+		if cur == d.root do return u64(d.root)
 		if r, ok := collections.get(&l.recs, u64(cur)); ok && (r.kind == .Element || r.kind == .Root) { return u64(cur) }
 	}
 
@@ -426,9 +425,9 @@ nearest :: proc(l: ^Live, d: ^dom.Document, h: base.Handle) -> u64 {
 touch_up :: proc(l: ^Live, d: ^dom.Document, h: base.Handle) {
 	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) {
 		if collections.has(&l.recs, u64(cur)) { live_mark(l, u64(cur)) }
-		if cur == d.root { return }
+		if cur == d.root do return
 		n := dom.get(d, cur)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		if id, ok := dom.get_attribute(d, cur, "id"); ok && id != "" {
 			if set, sok := collections.get(&l.refs, id); sok { for x in collections.to_slice(&set.nodes) { live_mark(l, x) } }
 		}
@@ -457,7 +456,7 @@ add_scope :: proc(p: ^Patch, id: u64) {
 @(private)
 structural :: proc(p: ^Patch, parent: base.Handle, forced := base.NIL_HANDLE, deep: bool = false) {
 	s := nearest(p.l, p.d, parent)
-	if s == 0 { return }
+	if s == 0 do return
 	add_scope(p, s)
 	if forced != base.NIL_HANDLE { collections.set(&p.l.force, u64(forced), deep || (collections.get(&p.l.force, u64(forced)) or_else false)) }
 }
@@ -465,7 +464,7 @@ structural :: proc(p: ^Patch, parent: base.Handle, forced := base.NIL_HANDLE, de
 // Whether element `h`'s record still says what it is (present, same role).
 @(private)
 same_role :: proc(v: ^View, h: base.Handle, n: ^dom.Node, r: Rec) -> bool {
-	if n == nil || n.kind != .Element || skipped_tag(n.name) { return false }
+	if n == nil || n.kind != .Element || skipped_tag(n.name) do return false
 	gone, invisible := hidden_self(&v.src, h, n)
 	return !gone && element_role(&v.src, h, n, invisible) == r.role
 }
@@ -474,13 +473,13 @@ same_role :: proc(v: ^View, h: base.Handle, n: ^dom.Node, r: Rec) -> bool {
 live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	d := v.doc
 	entries, ok := dom.journal_since(d, l.mutations)
-	if !ok { return "mutation journal incomplete" }
+	if !ok do return "mutation journal incomplete"
 	st := v.styled
 	style_entries: []style.Journal_Entry
 	if st != nil && st.serial != l.style_serial {
 		if style.ps_has(st.animated, .Visibility) || style.ps_has(st.animated, .Display) { return "visibility or display animated" }
 		se, sok := style.journal_since(st, l.style_serial)
-		if !sok { return "style journal incomplete" }
+		if !sok do return "style journal incomplete"
 		style_entries = se
 	}
 	geometry := geometry_key(v)
@@ -512,7 +511,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	l.patching = true
 	defer l.patching = false
 	collections.clear(&l.emitted); collections.clear(&l.force); collections.clear(&l.pend); collections.clear(&l.lost)
-	p        := Patch {l = l, v = v, d = d, w = walk_make(v, out, l)}
+	p        := Patch {.l, .v, .d, w = walk_make(v, out, l)}
 	p.scopes  = collections.array_make(u64, 16, context.temp_allocator)
 	p.written = collections.map_make(u64, bool, 16, context.temp_allocator)
 	p.w.reuse = true
@@ -532,7 +531,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 			touch_up(l, d, e.parent)
 			structural(&p, e.parent)
 		case .Text:
-			if e.parent == base.NIL_HANDLE { continue }
+			if e.parent == base.NIL_HANDLE do continue
 			touch_up(l, d, e.parent)
 			structural(&p, e.parent, e.node)
 		case .Reslot:
@@ -548,7 +547,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 			}
 			touch_up(l, d, e.node)
 			n := dom.get(d, e.node)
-			if n == nil { continue }
+			if n == nil do continue
 			if r, rok := collections.get(&l.recs, u64(e.node)); rok && r.kind == .Element && same_role(v, e.node, n, r) {
 				add_scope(&p, u64(e.node))
 				collections.set(&l.force, u64(e.node), true)
@@ -559,9 +558,9 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	}
 
 	for &e in style_entries {
-		if e.level < .Box { continue } // (bounds: the geometry below)
+		if e.level < .Box do continue // (bounds: the geometry below)
 		n := dom.get(d, e.node)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		touch_up(l, d, up(d, e.node))
 		if r, rok := collections.get(&l.recs, u64(e.node)); rok && r.kind == .Element && same_role(v, e.node, n, r) { continue }
 		structural(&p, up(d, e.node), e.node)
@@ -586,9 +585,9 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	}
 	if listeners_changed {
 		for _me2 in l.recs.entries { if _me2.state != .Occupied do continue; id := _me2.key; r := _me2.value;
-			if r.kind != .Element { continue }
+			if r.kind != .Element do continue
 			n := dom.get(d, r.el)
-			if n == nil { continue }
+			if n == nil do continue
 			if (clickable(&v.src, r.el, n, r.role) && !is_disabled(&v.src, r.el, n)) != r.click { live_mark(l, id) }
 		}
 	}
@@ -597,7 +596,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 		only_fixed := geometry == l.geometry
 
 		for _me3 in l.recs.entries { if _me3.state != .Occupied do continue; id := _me3.key; r := _me3.value;
-			if only_fixed && !r.fixed { continue }
+			if only_fixed && !r.fixed do continue
 			src := base.NIL_HANDLE
 			switch r.kind {
 			case .Element, .Run: if r.own_box { src = r.el }
@@ -611,7 +610,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 				src = r.pb_src
 			case .Root:
 			}
-			if src == base.NIL_HANDLE { continue }
+			if src == base.NIL_HANDLE do continue
 			b, bok, fixed := bounds_of(&p.w, src)
 			if !bok || b != r.bounds || fixed != r.fixed { live_mark(l, r.kind == .Run ?u64(r.el): id) }
 		}
@@ -619,27 +618,27 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	if head != l.head { live_mark(l, u64(d.root)) }
 
 	for round := 0;; round += 1 {
-		if round > 8 { return "the patch did not settle" }
+		if round > 8 do return "the patch did not settle"
 		if why := run_scopes(&p); why != "" { return why }
 		seen := collections.map_make(u64, bool, l.pend.count, context.temp_allocator)
 		pend := (slice.clone(collections.to_slice(&l.pend), context.temp_allocator) or_else nil)
 		collections.clear(&l.pend)
 
 		for id in pend {
-			if (collections.get(&seen, id) or_else {}) { continue }
+			if (collections.get(&seen, id) or_else {}) do continue
 			collections.set(&seen, id, true)
 			if why := write_again(&p, id); why != "" { return why }
 			if (collections.get(&l.emitted, id) or_else {}) { collections.set(&p.written, id, true) }
 		}
 
-		if p.scopes.count == 0 && l.pend.count == 0 { break }
+		if p.scopes.count == 0 && l.pend.count == 0 do break
 	}
 
 	// the nodes no parent has any more, and everything below them
 	for l.lost.count > 0 {
 		id     := (collections.pop(&l.lost) or_else {})
 		r, rok := collections.get(&l.recs, id)
-		if !rok || id_kept(l, id, r) { continue }
+		if !rok || id_kept(l, id, r) do continue
 		collections.append_slice(&l.lost, r.kids)
 		if r.fixed { l.fixed_count -= 1 }
 		mem.free(r.kids, context.allocator)
@@ -657,11 +656,10 @@ reachable :: proc(l: ^Live, id: u64) -> bool {
 	cur := id
 
 	for _ in 0..<PARENT_WALK_MAX_STEPS {
-		r, ok := collections.get(&l.recs, cur)
-		if !ok { return false }
-		if r.kind == .Root { return true }
+		r := collections.get(&l.recs, cur) or_return
+		if r.kind == .Root do return true
 		pr, pok := collections.get(&l.recs, r.parent)
-		if !pok || !slice.contains(pr.kids, cur) { return false }
+		if !pok || !slice.contains(pr.kids, cur) do return false
 		cur = r.parent
 	}
 
@@ -736,7 +734,7 @@ labels_check :: proc(l: ^Live, d: ^dom.Document) {
 
 @(private)
 connected :: proc(d: ^dom.Document, h: base.Handle) -> bool {
-	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) { if cur == d.root { return true } }
+	for cur := h; cur != base.NIL_HANDLE; cur = up(d, cur) { if cur == d.root do return true }
 
 	return false
 }
@@ -746,8 +744,7 @@ rec_depth :: proc(l: ^Live, id: u64) -> int {
 	n := 0
 
 	for cur := id; cur != 0 && n < PARENT_WALK_MAX_STEPS; n += 1 {
-		r, ok := collections.get(&l.recs, cur)
-		if !ok { break }
+		r  := collections.get(&l.recs, cur) or_break
 		cur = r.parent
 	}
 
@@ -771,7 +768,7 @@ run_scopes :: proc(p: ^Patch) -> string {
 
 		for it in items {
 			if (collections.get(&p.written, it.id) or_else {}) { return "a node changed after it was written" }
-			if (collections.get(&l.emitted, it.id) or_else {}) { continue }
+			if (collections.get(&l.emitted, it.id) or_else {}) do continue
 			if why := walk_scope(p, it.id); why != "" { return why }
 		}
 	}
@@ -783,14 +780,14 @@ run_scopes :: proc(p: ^Patch) -> string {
 walk_scope :: proc(p: ^Patch, id: u64) -> string {
 	l, d, w := p.l, p.d, &p.w
 	r, ok   := collections.get(&l.recs, id)
-	if !ok { return "" } // (gone with a scope above it)
+	if !ok do return "" // (gone with a scope above it)
 	mark := w.kids.count
 	if r.kind == .Root {
 		rn := dom.get(d, d.root)
 
 		for c := rn.first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(d, c)
-			if cn == nil { break }
+			if cn == nil do break
 			walk(w, c, cn, {}, base.NIL_HANDLE)
 			c = cn.next
 		}
@@ -800,7 +797,7 @@ walk_scope :: proc(p: ^Patch, id: u64) -> string {
 		emit_root(w, kids)
 		return ""
 	}
-	if r.kind != .Element { return "" }
+	if r.kind != .Element do return ""
 	n := dom.get(d, r.el)
 	if !same_role(p.v, r.el, n, r) {
 		// no longer the same node: its parent's children change
@@ -810,7 +807,7 @@ walk_scope :: proc(p: ^Patch, id: u64) -> string {
 	pb: [4]f32
 	if r.pb_src != base.NIL_HANDLE {
 		b, bok, _ := bounds_of(w, r.pb_src)
-		if !bok && w.has_lview { return "a box went away" }
+		if !bok && w.has_lview do return "a box went away"
 		pb = b
 	}
 	collections.set(&l.force, id, collections.get(&l.force, id) or_else false)
@@ -826,11 +823,11 @@ walk_scope :: proc(p: ^Patch, id: u64) -> string {
 @(private)
 write_again :: proc(p: ^Patch, id: u64) -> string {
 	l, d, w := p.l, p.d, &p.w
-	if (collections.get(&l.emitted, id) or_else {}) { return "" }
+	if (collections.get(&l.emitted, id) or_else {}) do return ""
 	r, ok := collections.get(&l.recs, id)
-	if !ok { return "" }
+	if !ok do return ""
 	// (a node of a subtree taken away, not deleted yet)
-	if !reachable(l, id) { return "" }
+	if !reachable(l, id) do return ""
 	kids := (slice.clone(r.kids, context.temp_allocator) or_else nil)
 	switch r.kind {
 	case .Root:
@@ -842,7 +839,7 @@ write_again :: proc(p: ^Patch, id: u64) -> string {
 		pb: [4]f32
 		if r.pb_src != base.NIL_HANDLE {
 			b, bok, _ := bounds_of(w, r.pb_src)
-			if !bok && w.has_lview { return "a box went away" }
+			if !bok && w.has_lview do return "a box went away"
 			pb = b
 		}
 		if n == nil || n.kind != .Text || !emit_text(w, r.el, n, pb, r.pb_src) {
@@ -858,7 +855,7 @@ write_again :: proc(p: ^Patch, id: u64) -> string {
 		if r.own_box {
 			bok: bool
 			b, bok, _ = bounds_of(w, r.el)
-			if !bok { return "a box went away" }
+			if !bok do return "a box went away"
 		}
 		emit_element(w, r.el, n, r.role, kids, b, r.own_box, r.pb_src)
 	}
@@ -869,7 +866,7 @@ write_again :: proc(p: ^Patch, id: u64) -> string {
 @(private)
 focus_of :: proc(l: ^Live, v: ^View) -> u64 {
 	d := v.doc
-	if v.focus == base.NIL_HANDLE { return u64(d.root) }
+	if v.focus == base.NIL_HANDLE do return u64(d.root)
 
 	for cur := v.focus; cur != base.NIL_HANDLE; cur = up(d, cur) {
 		if r, ok := collections.get(&l.recs, u64(cur)); ok && r.kind == .Element { return u64(cur) }

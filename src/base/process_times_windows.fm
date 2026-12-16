@@ -52,8 +52,8 @@ process_threads :: proc() -> int {
 		next: win.HANDLE
 		status := pt_NtGetNextThread(self, at, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &next)
 		if at != nil { win.CloseHandle(at) }
-		if status == STATUS_NO_MORE_ENTRIES { return n }
-		if status < 0 { return -1 }
+		if status == STATUS_NO_MORE_ENTRIES do return n
+		if status < 0 do return -1
 		at = next
 		n += 1
 	}

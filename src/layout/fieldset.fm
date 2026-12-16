@@ -12,14 +12,14 @@
 @(private)
 fieldset_flags :: proc(c: ^Ctx, bi: i32, n: ^dom.Node, parent: i32) {
 	b := &c.l.boxes.data[bi]
-	if n == nil || n.kind != .Element { return }
+	if n == nil || n.kind != .Element do return
 	if n.name == "fieldset" && b.kind == .Block {
 		b.flags += {.Fieldset, .Bfc}
 		return
 	}
 	if n.name != "legend" || parent == NONE || .Fieldset not_in c.l.boxes.data[parent].flags { return }
 	if b.flags & { .Float, .Abs, .Atomic, .Block_In_Inline } != {} || b.kind == .Inline { return }
-	if c.l.boxes.data[parent].node != n.parent { return }
+	if c.l.boxes.data[parent].node != n.parent do return
 	// a candidate: the first one among the fieldset's children is the rendered legend (fieldset_legend)
 	b.flags += {.Legend}
 }
@@ -30,7 +30,7 @@ fieldset_legend :: proc(l: ^Layout, bi: i32) -> i32 {
 	if bi < 0 || int(bi) >= l.boxes.count || .Fieldset not_in l.boxes.data[bi].flags { return NONE }
 
 	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next {
-		if .Legend in l.boxes.data[ch].flags { return ch }
+		if .Legend in l.boxes.data[ch].flags do return ch
 	}
 
 	return NONE
@@ -40,7 +40,7 @@ fieldset_legend :: proc(l: ^Layout, bi: i32) -> i32 {
 // legend's border box (layout coordinates) the border is interrupted behind. ok = false: no rendered legend.
 fieldset_border :: proc(l: ^Layout, bi: i32) -> (shift: f32, gap: [2]f32, ok: bool) {
 	lg := fieldset_legend(l, bi)
-	if lg == NONE { return }
+	if lg == NONE do return
 	f, k := &l.boxes.data[bi], &l.boxes.data[lg]
 	tall := k.size.y + k.margin[0] + k.margin[2]
 	shift = max((tall - f.border[0]) * 0.5, 0)

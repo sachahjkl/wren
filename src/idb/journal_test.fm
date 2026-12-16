@@ -40,7 +40,7 @@ journal_round_trip :: proc(t: ^testing.T) {
 	redo := populate(&f, 100)
 	out  := collections.array_make(byte, 0, context.temp_allocator)
 	h    := file_header()
-	collections.append_slice(&out, h[:])
+	collections.append_slice(&out, h)
 	frame_payload(&out, collections.to_slice(&w.data))
 	frame_payload(&out, redo)
 	testing.expect(t, replace_file(path, collections.to_slice(&out), false), "written")
@@ -72,7 +72,7 @@ a_journal_cut_anywhere_loads_a_prefix :: proc(t: ^testing.T) {
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h[:])
+	collections.append_slice(&out, h)
 	ends   := collections.array_make(int, 0, context.temp_allocator)
 	states := collections.array_make(string, 0, context.temp_allocator)
 	w: Writer
@@ -135,7 +135,7 @@ a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h[:])
+	collections.append_slice(&out, h)
 	w: Writer
 	defer writer_destroy(&w)
 	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
@@ -153,7 +153,7 @@ a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 		res := load_file(path, context.allocator)
 		testing.expectf(t, res.records == 1 && res.damaged, "flip at {}: {} records", pos, res.records)
 		data_destroy(&res.data)
-		if t.failed > 0 { break }
+		if t.failed > 0 do break
 	}
 
 	// not a journal at all
@@ -175,7 +175,7 @@ append_after_a_failed_write_keeps_the_file :: proc(t: ^testing.T) {
 	os.remove(path)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h[:])
+	collections.append_slice(&out, h)
 	w: Writer
 	defer writer_destroy(&w)
 	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 3})
@@ -198,10 +198,10 @@ append_after_a_failed_write_keeps_the_file :: proc(t: ^testing.T) {
 ordered_check_all :: proc(d: ^Data) -> bool {
 	for db in collections.to_slice(&d.dbs) {
 		for s in collections.to_slice(&db.stores) {
-			if !ordered_check(&s.records) { return false }
+			if !ordered_check(&s.records) do return false
 
 			for ix in collections.to_slice(&s.indexes) {
-				if !ordered_check(&ix.entries) { return false }
+				if !ordered_check(&ix.entries) do return false
 			}
 
 			it := ordered_first(&s.records)
@@ -212,7 +212,7 @@ ordered_check_all :: proc(d: ^Data) -> bool {
 
 				for k in collections.to_slice(&r.ikeys) {
 					ix := find_index(s, k.index)
-					if ix == nil { return false }
+					if ix == nil do return false
 					if _, found := ordered_get(&ix.entries, composite_key(k.key, r.key, context.temp_allocator)); !found { return false }
 				}
 

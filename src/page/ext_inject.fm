@@ -28,7 +28,6 @@ fmt :: #import "std:format"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Ext_Point :: enum u8 { None, Start, End, Idle }
 
@@ -49,10 +48,10 @@ Ext_Doc :: struct {
 
 // The record of `p`, made on first need; it goes with the page.
 ext_doc_of :: proc(p: ^Page) -> ^Ext_Doc {
-	if p.ext_doc != nil { return p.ext_doc }
+	if p.ext_doc != nil do return p.ext_doc
 	d := (memory.new(Ext_Doc, context.allocator) or_else nil)
 	bytes: [16]u8
-	wasm.random_bytes(bytes[:])
+	wasm.random_bytes(bytes)
 	b := strings.builder_make(0, context.allocator)
 
 	for x in bytes { fmt.write(&b, "{:02X}", x) }
@@ -62,7 +61,7 @@ ext_doc_of :: proc(p: ^Page) -> ^Ext_Doc {
 	base.on_close(p.scope, proc(data: rawptr) {
 			p := (^Page)(data)
 			d := p.ext_doc
-			if d == nil { return }
+			if d == nil do return
 			p.ext_doc = nil
 			if d.idle_timer != base.NIL_HANDLE { host.clear_timer(p.loop, d.idle_timer) }
 
@@ -81,7 +80,7 @@ ext_document_id :: proc(p: ^Page) -> string { return ext_doc_of(p).document_id }
 // Whether extensions may act in this App now (cheap: every document asks at each point).
 @(private)
 ext_any_running :: proc() -> bool {
-	if the_pages == nil { return false }
+	if the_pages == nil do return false
 	reg := &the_pages.extensions
 	return reg.settings.enabled && reg.list.count > 0
 }
@@ -91,24 +90,24 @@ ext_any_running :: proc() -> bool {
 
 // The parsed document was adopted (offthread.odin): Start.
 ext_doc_adopted :: proc(p: ^Page) {
-	if !ext_any_running() || p.worker != nil || p.closed { return }
+	if !ext_any_running() || p.worker != nil || p.closed do return
 	ext_webnav_committed(p) // ext_webnavigation.odin
 	ext_doc_reach(p, .Start)
 }
 
 // The parser finished (js_load.odin): End, and Idle a little later unless the load event comes first.
 ext_doc_parsed :: proc(p: ^Page) {
-	if !ext_any_running() || p.worker != nil || p.closed { return }
+	if !ext_any_running() || p.worker != nil || p.closed do return
 	if p.ext_doc == nil || p.ext_doc.reached < .Start { ext_webnav_committed(p) } // (a document that was not adopted)
 	ext_doc_reach(p, .End)
 	ext_webnav_dom_loaded(p)
-	if p.closed { return }
+	if p.closed do return
 	d  := ext_doc_of(p)
 	ms := ext_registry().settings.idle_after_parsed_ms
 	if d.reached < .Idle && d.idle_timer == base.NIL_HANDLE {
 		d.idle_timer = host.set_timer(p.loop, f64(ms), 0, proc(data: rawptr) {
 				q := page_by_id(u64(uintptr(data)))
-				if q == nil || q.closed || q.ext_doc == nil { return }
+				if q == nil || q.closed || q.ext_doc == nil do return
 				q.ext_doc.idle_timer = base.NIL_HANDLE
 				ext_doc_reach(q, .Idle)
 			}, rawptr(uintptr(page_id(p))))
@@ -118,7 +117,7 @@ ext_doc_parsed :: proc(p: ^Page) {
 // The load event fired (ext_page_loaded): Idle.
 @(private)
 ext_doc_loaded :: proc(p: ^Page) {
-	if !ext_any_running() || p.worker != nil || p.closed { return }
+	if !ext_any_running() || p.worker != nil || p.closed do return
 	ext_doc_reach(p, .Idle)
 	ext_webnav_completed(p)
 }
@@ -130,9 +129,9 @@ ext_doc_reach :: proc(p: ^Page, to: Ext_Point) {
 	for d.reached < to && !p.closed {
 		d.reached = Ext_Point(int(d.reached) + 1)
 		ext_doc_run(p, d.reached)
-		if p.closed { return }
+		if p.closed do return
 		d = p.ext_doc
-		if d == nil { return }
+		if d == nil do return
 	}
 
 	if d != nil && d.reached >= .Idle && d.idle_timer != base.NIL_HANDLE {
@@ -147,21 +146,21 @@ ext_target_of :: proc(p: ^Page) -> (extensions.Script_Target, bool) {
 	href := p.env.location.href
 	n    := frame_navigable_of(p)
 	top  := n == nil
-	if !extensions.url_needs_fallback(href) { return { href = href, top = top }, true }
+	if !extensions.url_needs_fallback(href) do return { .href, .top }, true
 	q := p
 
 	for extensions.url_needs_fallback(q.env.location.href) {
 		m := frame_navigable_of(q)
-		if m == nil || m.parent == nil { return {}, false } // (a top document of no URL: Wren's own pages among them)
+		if m == nil || m.parent == nil do return {}, false // (a top document of no URL: Wren's own pages among them)
 		q = m.parent
 	}
 
-	return {href = q.env.location.href, top = top, fallback = true}, true
+	return {href = q.env.location.href, .top, fallback = true}, true
 }
 
 // Whether extension `e` may act on document `p` (rule 4 of section 3.11): a host grant for what it matches with.
 ext_doc_allowed :: proc(reg: ^extensions.Registry, e: ^extensions.Extension, p: ^Page) -> bool {
-	if p.closed || p.worker != nil { return false }
+	if p.closed || p.worker != nil do return false
 	t, ok := ext_target_of(p)
 	return ok && extensions.extension_host_allowed(reg, e, t.href)
 }
@@ -169,7 +168,7 @@ ext_doc_allowed :: proc(reg: ^extensions.Registry, e: ^extensions.Extension, p: 
 @(private)
 ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 	target, ok := ext_target_of(p)
-	if !ok { return }
+	if !ok do return
 	reg  := ext_registry()
 	list := collections.array_make(^extensions.Extension, reg.list.count, context.temp_allocator)
 
@@ -178,8 +177,8 @@ ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 	}
 
 	for e in collections.array_to_slice(&list) {
-		if p.closed { return }
-		if extensions.registry_find(reg, e.id) != e { continue } // (removed by what ran before)
+		if p.closed do return
+		if extensions.registry_find(reg, e.id) != e do continue // (removed by what ran before)
 		im := extensions.image_retain(e.image) // (a reload in between keeps this one alive until the end)
 		defer extensions.image_release(im)
 		found := collections.array_make(int, 4, context.temp_allocator)
@@ -191,7 +190,7 @@ ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 		extensions.scripts_matching(&e.registered.index, e.registered.list, target, &found)
 
 		for i in collections.array_to_slice(&found) {
-			if p.closed || extensions.registry_find(reg, e.id) != e { break }
+			if p.closed || extensions.registry_find(reg, e.id) != e do break
 			if i < len(e.registered.list) { ext_inject_entry(p, e, e.registered.list[i], at) }
 		}
 	}
@@ -203,7 +202,7 @@ ext_inject_entry :: proc(p: ^Page, e: ^extensions.Extension, cs: extensions.Cont
 	if at == .Start {
 		for rel in cs.css {
 			src := extensions.extension_source(e, rel)
-			if src == nil { continue }
+			if src == nil do continue
 			ext_css_add(p, e.id, ext_css_key("", rel), string(src), true)
 		}
 	}
@@ -213,10 +212,10 @@ ext_inject_entry :: proc(p: ^Page, e: ^extensions.Extension, cs: extensions.Cont
 	case .Document_End: want = .End
 	case .Document_Idle: want = .Idle
 	}
-	if want != at { return }
+	if want != at do return
 
 	for rel in cs.js {
-		if p.closed { return }
+		if p.closed do return
 		src := extensions.extension_source(e, rel)
 		if src == nil {
 			log(p, .Warn, fmt.temp("the content script {} of {} is not read yet: it did not run here", rel, e.id))
@@ -230,11 +229,11 @@ ext_inject_entry :: proc(p: ^Page, e: ^extensions.Extension, cs: extensions.Cont
 // it could not run.
 ext_run_script :: proc(p: ^Page, e: ^extensions.Extension, source: []byte, script_url: string, world: extensions.World) -> bool {
 	if world == .Main {
-		if js_realm(p) == nil { return false } // (the page's scripts are off: so is its realm)
+		if js_realm(p) == nil do return false // (the page's scripts are off: so is its realm)
 		return js_run(p, source, script_url) == .Ok
 	}
 	w := world_open(p, e)
-	if w == nil { return false }
+	if w == nil do return false
 	return world_run(p, w, source, script_url)
 }
 
@@ -248,9 +247,9 @@ ext_css_key :: proc(text, file: string) -> string {
 
 // Adds a sheet of extension `ext` to the document (`author`: the author origin, else the user origin).
 ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
-	if p.engine == nil || p.closed { return false }
+	if p.engine == nil || p.closed do return false
 	s := style.engine_add_injected_sheet(p.engine, text, author)
-	if s == nil { return false }
+	if s == nil do return false
 	d := ext_doc_of(p)
 	collections.array_append(&d.sheets, Ext_Sheet {ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
 	p.style_stale = true
@@ -260,10 +259,10 @@ ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
 // Removes the first sheet of extension `ext` added with `key` (removeCSS). False: none.
 ext_css_remove :: proc(p: ^Page, ext, key: string) -> bool {
 	d := p.ext_doc
-	if d == nil || p.engine == nil { return false }
+	if d == nil || p.engine == nil do return false
 
 	for s, i in collections.array_to_slice(&d.sheets) {
-		if s.ext != ext || s.key != key { continue }
+		if s.ext != ext || s.key != key do continue
 		style.engine_remove_sheet(p.engine, s.sheet)
 		memory.free_string(s.ext, context.allocator); memory.free_string(s.key, context.allocator)
 		collections.ordered_remove(&d.sheets, i)

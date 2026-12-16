@@ -24,7 +24,7 @@ mat_is_identity :: #force_inline proc(m: Matrix) -> bool { return m == IDENTITY 
 
 // Axis-aligned bounds of a transformed rect.
 mat_bounds :: proc(m: Matrix, r: Rect) -> Rect {
-	if mat_is_identity(m) { return r }
+	if mat_is_identity(m) do return r
 	p0 := mat_apply(m, r.min)
 	p1 := mat_apply(m, {r.max.x, r.min.y})
 	p2 := mat_apply(m, {r.min.x, r.max.y})
@@ -34,7 +34,7 @@ mat_bounds :: proc(m: Matrix, r: Rect) -> Rect {
 
 // `m` (which maps untransformed coordinates) expressed for coordinates shifted by `d`: T(d) * m * T(-d).
 mat_shifted :: proc(m: Matrix, d: Vec2) -> Matrix {
-	if d == {} { return m }
+	if d == {} do return m
 	return mat_mul(mat_translate(d), mat_mul(m, mat_translate(-d)))
 }
 
@@ -74,7 +74,7 @@ box_matrix :: proc(l: ^Layout, b: ^Box) -> Matrix {
 
 // The same for another style of the box's (a compositor's animation of it: browser/shell_shown.odin).
 box_matrix_of :: proc(l: ^Layout, b: ^Box, cs: ^style.Computed) -> Matrix {
-	if .Transformed not_in b.flags || cs == nil { return IDENTITY }
+	if .Transformed not_in b.flags || cs == nil do return IDENTITY
 	s := l.scale > 0 ?l.scale: 1
 	r := Rect {b.abs, b.abs + b.size}
 	if cs.transform_box == .Content_Box || cs.transform_box == .Fill_Box { r = content_rect(b) }
@@ -82,7 +82,7 @@ box_matrix_of :: proc(l: ^Layout, b: ^Box, cs: ^style.Computed) -> Matrix {
 	m[4] *= s
 	m[5] *= s
 
-	for v in m { if math.is_nan(v) || math.is_inf(v) { return Matrix { 0, 0, 0, 0, 0, 0 } } }
+	for v in m { if math.is_nan(v) || math.is_inf(v) do return Matrix { 0, 0, 0, 0, 0, 0 } }
 
 	return m
 }
@@ -90,7 +90,7 @@ box_matrix_of :: proc(l: ^Layout, b: ^Box, cs: ^style.Computed) -> Matrix {
 // Corner radii of a border box of size w x h (device px), reduced so adjacent ones fit (CSS Backgrounds §5.5), in draw
 // order: top-left, bottom-left, top-right, bottom-right.
 border_radii :: proc(cs: ^style.Computed, w, h, scale: f32) -> [4]f32 {
-	if cs == nil { return {} }
+	if cs == nil do return {}
 	rad :: proc(cr: style.Corner_Radius, w, h, scale: f32) -> f32 {
 		hv := style.resolve(cr.h, w / scale) * scale
 		vv := style.resolve(cr.v, h / scale) * scale
@@ -113,17 +113,17 @@ border_radii :: proc(cs: ^style.Computed, w, h, scale: f32) -> [4]f32 {
 // per corner, the larger of the two the border widths leave, so clipped content never shows outside the border's
 // inner curve.
 clip_radii :: proc(l: ^Layout, b: ^Box) -> [4]f32 {
-	if b.kind == .Inline { return {} }
+	if b.kind == .Inline do return {}
 	out := border_radii(b.cs, b.size.x, b.size.y, l.scale)
-	if out == {} { return {} }
+	if out == {} do return {}
 	bt, br, bb, bl := b.border[0], b.border[1], b.border[2], b.border[3]
 	return {max(out[0] - min(bl, bt), 0), max(out[1] - min(bl, bb), 0), max(out[2] - min(br, bt), 0), max(out[3] - min(br, bb), 0)}
 }
 
 // Is `p` inside the rounded rect (circular corners)?
 rounded_contains :: proc(r: Rect, radii: [4]f32, p: Vec2) -> bool {
-	if !rect_contains(r, p) { return false }
-	if radii == {} { return true }
+	if !rect_contains(r, p) do return false
+	if radii == {} do return true
 	corner :: proc(p, c: Vec2, rad: f32) -> bool {
 		d := p - c
 		return d.x * d.x + d.y * d.y <= rad * rad

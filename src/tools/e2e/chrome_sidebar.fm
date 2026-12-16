@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 session :: #import "trame:testkit/session"
 #import "wb:remote/api"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") TITLES := []string {"Alpha", "Bravo", "Charlie", "Delta", "Echo"}
 @(private = "file") LEFT :: "browser.tabs.position=left"

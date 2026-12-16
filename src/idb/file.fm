@@ -1,8 +1,6 @@
 #module idb
 
-filepath :: #import "std:path"
 #import "std:strings"
-#import "std:os"
 #import "base:target"
 
 // Between a directory and a file name in the paths this package builds.
@@ -14,14 +12,13 @@ SEP :: ("\\" #if target.OS == .Windows else "/")
 
 // Writes `parts` to a new file at `path` through a temporary file, flushed if asked, renamed over the old one.
 file_replace_parts :: proc(path: string, parts: [][]byte, flush: bool) -> bool {
-	tmp   := (strings.concatenate([]string {path, ".tmp"}, context.temp_allocator) or_else "")
-	f, ok := file_open(tmp, true, true)
-	if !ok { return false }
+	tmp  := (strings.concatenate([]string {path, ".tmp"}, context.temp_allocator) or_else "")
+	f    := file_open(tmp, true, true) or_return
 	good := file_truncate(f, 0)
 	off: i64
 
 	for p in parts {
-		if !good { break }
+		if !good do break
 		good = file_write_at(f, off, p)
 		off += i64(len(p))
 	}

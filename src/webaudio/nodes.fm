@@ -42,7 +42,7 @@ pcm_retain :: proc(p: ^Pcm) -> ^Pcm {
 }
 
 pcm_release :: proc(p: ^Pcm) {
-	if p == nil || intrinsics.atomic_sub(&p.refs, 1) != 1 { return }
+	if p == nil || intrinsics.atomic_sub(&p.refs, 1) != 1 do return
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	memory.free(p.samples, context.allocator)
 	memory.free(p, context.allocator)
@@ -211,7 +211,7 @@ node_set :: proc(g: ^Graph, id: i32, field: Field, value: f64) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return }
+	if n == nil do return
 	switch field {
 	case .Channel_Count: n.channel_count = clamp(int(value), 1, MAX_CHANNELS)
 	case .Channel_Mode: n.mode = Channel_Mode(clamp(i32(value), 0, 2))
@@ -243,7 +243,7 @@ node_set :: proc(g: ^Graph, id: i32, field: Field, value: f64) {
 node_get :: proc(g: ^Graph, id: i32, field: Field) -> f64 {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return 0 }
+	if n == nil do return 0
 	#partial switch field {
 	case .Reduction: if d, ok := n.data.(^Compressor_Data); ok { return f64(d.reduction) }
 	}
@@ -254,7 +254,7 @@ node_get :: proc(g: ^Graph, id: i32, field: Field) -> f64 {
 node_start :: proc(g: ^Graph, id: i32, at, offset, duration: f64) {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return }
+	if n == nil do return
 	if !finite(at) || !finite(offset) || !finite(duration) || n.sched.started { return }
 	n.sched.start, n.sched.started = max(at, f64(g.frame) / g.rate), true
 	if d, ok := n.data.(^Source_Data); ok { d.offset, d.duration = offset, duration }
@@ -263,17 +263,17 @@ node_start :: proc(g: ^Graph, id: i32, at, offset, duration: f64) {
 node_stop :: proc(g: ^Graph, id: i32, at: f64) {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return }
-	if !finite(at) { return }
+	if n == nil do return
+	if !finite(at) do return
 	n.sched.stop, n.sched.stop_set = max(at, f64(g.frame) / g.rate), true
 }
 
 node_set_buffer :: proc(g: ^Graph, id: i32, pcm: ^Pcm) {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return }
+	if n == nil do return
 	if d, ok := n.data.(^Source_Data); ok {
-		if n.sched.finished { return }
+		if n.sched.finished do return
 		pcm_release(d.pcm)
 		d.pcm = pcm_retain(pcm)
 	}
@@ -294,7 +294,7 @@ node_set_wave :: proc(g: ^Graph, id: i32, w: ^Wave) {
 // The params: by node and index, the lock taken here.
 param_of :: proc(g: ^Graph, id: i32, index: int) -> ^Param {
 	n := node_of(g, id)
-	if n == nil || index < 0 || index >= len(n.params) { return nil }
+	if n == nil || index < 0 || index >= len(n.params) do return nil
 	return &n.params[index]
 }
 
@@ -321,17 +321,17 @@ param_add_event :: proc(g: ^Graph, id: i32, index: int, kind: Event_Kind, time: 
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	p := param_of(g, id, index)
-	if p == nil { return true }
+	if p == nil do return true
 	// (the page's script checks all this; a Wasm module of the page calls here directly)
 	if !finite(time) || !finite(extra) || (kind == .Set_Curve && (extra <= 0 || len(curve) < 2)) { return true }
 	now := f64(g.frame) / g.rate
 	switch kind {
 	case .Set_Value, .Set_Target:
-		return param_insert(p, Param_Event {kind = kind, time = time, value = value, constant = extra})
+		return param_insert(p, Param_Event {.kind, .time, .value, constant = extra})
 	case .Linear_Ramp, .Exponential_Ramp:
 		return param_ramp(p, kind, value, time, now)
 	case .Set_Curve:
-		e         := Param_Event {kind = kind, time = time, duration = extra, stop = time + extra, value = len(curve) > 0 ?curve[0]: 0}
+		e         := Param_Event {.kind, .time, duration = extra, stop = time + extra, value = len(curve) > 0 ?curve[0]: 0}
 		e.curve, _ = memory.make_slice(f32, len(curve), context.allocator)
 		copy(e.curve, curve)
 		if !param_insert(p, e) { memory.free(e.curve, context.allocator); return false }
@@ -344,7 +344,7 @@ param_cancel_events :: proc(g: ^Graph, id: i32, index: int, time: f64, hold: boo
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	p := param_of(g, id, index)
-	if p == nil { return }
+	if p == nil do return
 	if hold { param_cancel_and_hold(p, time) } else { param_cancel(p, time) }
 }
 
@@ -389,7 +389,7 @@ finish :: proc(g: ^Graph, n: ^Node) {
 @(private = "file")
 scheduled_range :: proc(g: ^Graph, n: ^Node) -> (from, to: int) {
 	s := &n.sched
-	if !s.started || s.finished { return 0, 0 }
+	if !s.started || s.finished do return 0, 0
 	rate  := g.rate
 	first := f64(g.frame)
 	// (a huge time stays in the range before it becomes an integer; a time a rounding error past a frame counts as that frame)
@@ -646,9 +646,9 @@ biquad_run :: proc(g: ^Graph, n: ^Node) {
 biquad_frequency_response :: proc(g: ^Graph, id: i32, frequencies: []f32, mag, phase: []f32) {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil { return }
+	if n == nil do return
 	d, ok := n.data.(^Biquad_Data)
-	if !ok { return }
+	if !ok do return
 	nyquist := g.rate / 2
 	f       := f64(n.params[0].value) * math.pow(2, f64(n.params[1].value) / 1200)
 	c       := biquad_coefs(d.type, f, f64(n.params[2].value), f64(n.params[3].value), g.rate)
@@ -665,7 +665,7 @@ biquad_frequency_response :: proc(g: ^Graph, id: i32, frequencies: []f32, mag, p
 
 @(private = "file")
 delay_grow :: proc(d: ^Delay_Data, channels: int) {
-	if channels <= d.channels { return }
+	if channels <= d.channels do return
 	ring, _ := memory.make_slice(f32, channels * d.capacity, context.allocator)
 	copy(ring, d.ring)
 	memory.free(d.ring, context.allocator)
@@ -718,7 +718,7 @@ delay_run :: proc(g: ^Graph, n: ^Node) {
 	any      := false
 
 	for i in 0..<RENDER_QUANTUM {
-		if i > 0 && i < RENDER_QUANTUM - 1 && !delay_time.varying { continue }
+		if i > 0 && i < RENDER_QUANTUM - 1 && !delay_time.varying do continue
 		q := int(position(d, delay_time, base, i, g.rate, cycle_min, capacity)) / RENDER_QUANTUM
 		h := d.history[q % len(d.history)]
 		if h > 0 {
@@ -785,7 +785,7 @@ finite :: #force_inline proc "contextless" (x: f64) -> bool { return x == x && a
 // What can be made of these numbers: the page's script checks them, but a Wasm module of the page calls here directly.
 @(private)
 node_args_valid :: proc(kind: Kind, a, b: f64) -> bool {
-	if !finite(a) || !finite(b) { return false }
+	if !finite(a) || !finite(b) do return false
 	#partial switch kind {
 	case .Destination, .Listener, .Worklet: // (a worklet's node: worklet_node_create)
 		return false

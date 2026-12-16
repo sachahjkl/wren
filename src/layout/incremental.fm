@@ -7,7 +7,6 @@ time :: #import "std:temporal"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The change journal holds at least this many entries, whatever layout.incremental.journal_entries says.
 INC_JOURNAL_MIN_ENTRIES :: 16
@@ -134,7 +133,7 @@ inc_note_full :: proc(l: ^Layout) {
 
 // A full pass with incremental layout on: the next pass needs the mutation journal of the document.
 @(private)
-inc_after_full :: proc(l: ^Layout, input: Input) {
+inc_after_full :: proc(_: ^Layout, input: Input) {
 	if !input.doc.journal.on { dom.journal_enable(input.doc, input.settings.inc_journal) }
 	input.doc.journal.max = max(input.settings.inc_journal, INC_JOURNAL_MIN_ENTRIES)
 }
@@ -191,7 +190,7 @@ mark_anon_dirty :: proc(l: ^Layout, bi: i32) {
 hidden_now :: proc(c: ^Ctx, h: base.Handle) -> bool {
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(c.d, cur)
-		if n == nil { return true }
+		if n == nil do return true
 		if n.kind == .Element {
 			if cs := style.style_of(c.st, cur); cs == nil || cs.display == .None { return true }
 		}
@@ -204,7 +203,7 @@ hidden_now :: proc(c: ^Ctx, h: base.Handle) -> bool {
 @(private)
 live_box :: proc(l: ^Layout, h: base.Handle) -> i32 {
 	bi := box_index(l, h)
-	if bi == NONE || .Dead in l.boxes.data[bi].flags { return NONE }
+	if bi == NONE || .Dead in l.boxes.data[bi].flags do return NONE
 	return bi
 }
 
@@ -215,16 +214,16 @@ rendered_without_box :: proc(c: ^Ctx, h: base.Handle) -> bool {
 	l := c.l
 
 	for ch := dom.flat_first_child(c.d, h); ch != base.NIL_HANDLE; ch = dom.flat_next(c.d, ch) {
-		if live_box(l, ch) != NONE { return true }
+		if live_box(l, ch) != NONE do return true
 	}
 
 	// the items of the formatting contexts it would be in: that of its container, of the inline box around it, or those of
 	// the anonymous boxes of a container with blocks among its children
 	for cur := up(c, h); cur != base.NIL_HANDLE; cur = up(c, cur) {
 		bi := live_box(l, cur)
-		if bi == NONE { continue }
+		if bi == NONE do continue
 		b := &l.boxes.data[bi]
-		if b.kind == .Inline { return made_items_in(c, h, b.ifc_root) }
+		if b.kind == .Inline do return made_items_in(c, h, b.ifc_root)
 		return made_items_in(c, h, bi)
 	}
 
@@ -235,12 +234,12 @@ rendered_without_box :: proc(c: ^Ctx, h: base.Handle) -> bool {
 @(private)
 made_items_in :: proc(c: ^Ctx, h: base.Handle, bi: i32) -> bool {
 	l := c.l
-	if bi == NONE { return false }
+	if bi == NONE do return false
 	b := &l.boxes.data[bi]
 
 	for i in b.items[0]..<b.items[1] {
 		it := &l.inline_items.data[i]
-		if it.node == h { return true }
+		if it.node == h do return true
 		if it.source != base.NIL_HANDLE { if sn := dom.get(c.d, it.source); sn != nil && sn.parent == h { return true } }
 	}
 
@@ -260,7 +259,7 @@ add_target :: proc(c: ^Ctx, h: base.Handle, roots, dirty: ^collections.Array(i32
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(c.d, cur)
-		if n == nil { return true } // destroyed: its removal is in the journal too
+		if n == nil do return true // destroyed: its removal is in the journal too
 		switch n.kind {
 		case .Document: return false
 		case .Text, .Comment, .Doctype, .Fragment:
@@ -268,7 +267,7 @@ add_target :: proc(c: ^Ctx, h: base.Handle, roots, dirty: ^collections.Array(i32
 			if bi := live_box(l, cur); bi != NONE {
 				b := &l.boxes.data[bi]
 				if b.kind == .Replaced {
-					if b.first != NONE { return false } // an inline <svg> with foreign objects (foreign_object.odin)
+					if b.first != NONE do return false // an inline <svg> with foreign objects (foreign_object.odin)
 					collections.append(dirty, bi)
 					return true
 				}
@@ -401,7 +400,7 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	layout_changes := 0 // style entries that are not paint-only
 
 	for &e in style_changes {
-		if e.level < .Layout { continue } // a new record with the same layout values: re-pointed below
+		if e.level < .Layout do continue // a new record with the same layout values: re-pointed below
 		layout_changes += 1
 		bi := live_box(l, e.node)
 		if bi == NONE {
@@ -411,14 +410,14 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 				if p := parent_of(&c, e.node); p != base.NIL_HANDLE { collections.append(&containers, p) }
 				continue
 			}
-			if hidden_now(&c, e.node) { continue }
+			if hidden_now(&c, e.node) do continue
 		}
 		if e.level == .Layout && bi != NONE {
 			collections.append(&styled_dirty, bi)
 			continue
 		}
 		p := parent_of(&c, e.node)
-		if p == base.NIL_HANDLE { continue }
+		if p == base.NIL_HANDLE do continue
 		collections.set(&touched, e.node, true)
 		collections.append(&parents, p)
 	}
@@ -439,7 +438,7 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 			if p := parent_of(&c, h); p != base.NIL_HANDLE {
 				if a := touched_ancestor(&c, p, touched); a != base.NIL_HANDLE {
 					old, ab := live_box(l, h), live_box(l, a)
-					if old == NONE || (ab != NONE && box_inside(l, old, ab)) { continue }
+					if old == NONE || (ab != NONE && box_inside(l, old, ab)) do continue
 				}
 			}
 			collections.append(&list, h)
@@ -542,7 +541,7 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	}
 
 	for bi in collections.to_slice(&styled_dirty) {
-		if .Dead in l.boxes.data[bi].flags { continue }
+		if .Dead in l.boxes.data[bi].flags do continue
 		mark_anon_dirty(l, bi)
 		mark_box_flow_flags(l, bi) // a margin may have become negative
 	}
@@ -598,8 +597,8 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 @(private)
 touched_ancestor :: proc(c: ^Ctx, h: base.Handle, touched: collections.Map(base.Handle, bool)) -> base.Handle {
 	for cur := h; cur != base.NIL_HANDLE; {
-		if collections.has(&touched, cur) { return cur }
-		if dom.get(c.d, cur) == nil { return base.NIL_HANDLE }
+		if collections.has(&touched, cur) do return cur
+		if dom.get(c.d, cur) == nil do return base.NIL_HANDLE
 		cur = up(c, cur)
 	}
 
@@ -608,7 +607,7 @@ touched_ancestor :: proc(c: ^Ctx, h: base.Handle, touched: collections.Map(base.
 
 @(private)
 box_inside :: proc(l: ^Layout, x, ancestor: i32) -> bool {
-	for p := x; p != NONE; p = l.boxes.data[p].parent { if p == ancestor { return true } }
+	for p := x; p != NONE; p = l.boxes.data[p].parent { if p == ancestor do return true }
 
 	return false
 }
@@ -616,7 +615,7 @@ box_inside :: proc(l: ^Layout, x, ancestor: i32) -> bool {
 // Rebuild roots, without those inside another one (its rebuild makes them again).
 @(private)
 prune_roots :: proc(l: ^Layout, roots: collections.Array(i32)) -> collections.Array(i32) {
-	if roots.count <= 1 { return roots }
+	if roots.count <= 1 do return roots
 	is_root := collections.map_make(i32, bool, roots.count, context.temp_allocator)
 
 	for r in collections.to_slice(&roots) { collections.set(&is_root, r, true) }
@@ -625,14 +624,14 @@ prune_roots :: proc(l: ^Layout, roots: collections.Array(i32)) -> collections.Ar
 	out   := collections.array_make(i32, roots.count, context.temp_allocator)
 
 	for r in collections.to_slice(&roots) {
-		if (collections.get(&taken, r) or_else {}) { continue }
+		if (collections.get(&taken, r) or_else {}) do continue
 		covered := false
 
 		for p := l.boxes.data[r].parent; p != NONE; p = l.boxes.data[p].parent {
 			if (collections.get(&is_root, p) or_else {}) { covered = true; break }
 		}
 
-		if covered { continue }
+		if covered do continue
 		collections.set(&taken, r, true)
 		collections.append(&out, r)
 	}
@@ -650,12 +649,12 @@ removed_boxes :: proc(l: ^Layout, doc: ^dom.Document, changes: []dom.Journal_Ent
 	tops := collections.array_make(i32, 16, context.temp_allocator)
 
 	for &e in changes {
-		if e.kind != .Remove { continue }
+		if e.kind != .Remove do continue
 		if n := dom.get(doc, e.node); n != nil && n.kind != .Element { continue }
 		bi := live_box(l, e.node)
-		if bi == NONE { continue }
+		if bi == NONE do continue
 		if marks == nil { marks = (memory.make_slice(u64, (l.boxes.count + 63) / 64, context.temp_allocator) or_else nil) }
-		if marks[bi >> 6] & (u64(1) << u32(bi & 63)) != 0 { continue }
+		if marks[bi >> 6] & (u64(1) << u32(bi & 63)) != 0 do continue
 		marks[bi >> 6] |= u64(1) << u32(bi & 63)
 		collections.append(&tops, bi)
 	}
@@ -668,7 +667,7 @@ removed_boxes :: proc(l: ^Layout, doc: ^dom.Document, changes: []dom.Journal_Ent
 		}
 
 		n += subtree_size(l, bi)
-		if f32(n) > limit { break }
+		if f32(n) > limit do break
 	}
 
 	return n
@@ -701,12 +700,12 @@ remap_styles :: proc(c: ^Ctx) -> bool {
 
 	for i in 0..<l.boxes.count {
 		b := &l.boxes.data[i]
-		if .Dead in b.flags { continue }
+		if .Dead in b.flags do continue
 		old := b.cs
 		if .Root in b.flags {
 			b.cs = anon_style(c, st.initial, .Block)
 		} else if b.node == base.NIL_HANDLE {
-			if b.parent == NONE { continue }
+			if b.parent == NONE do continue
 			p := &l.boxes.data[b.parent]
 			// (an animated parent keeps its record, an overlay rewritten in place: its inherited group says that it moved, and the old one
 			// goes with the pass it was of)
@@ -715,10 +714,10 @@ remap_styles :: proc(c: ^Ctx) -> bool {
 			}
 		} else {
 			el := style.style_of(st, b.node)
-			if el == nil { return false }
+			if el == nil do return false
 			nc := el
 			if .Pseudo in b.flags { nc = pseudo_style(el, b.pseudo) }
-			if nc == nil { return false }
+			if nc == nil do return false
 			if .Foreign in b.flags {
 				moved: bool
 				b.cs, moved = foreign_restyle(l, i32(i), nc)
@@ -731,15 +730,15 @@ remap_styles :: proc(c: ^Ctx) -> bool {
 	}
 
 	for &it in collections.to_slice(&l.inline_items) {
-		if it.cs == nil { continue }
+		if it.cs == nil do continue
 		switch it.src {
 		case .Initial: it.cs = st.initial
 		case .Element, .Before, .After:
 			el := style.style_of(st, it.node)
-			if el == nil { return false }
+			if el == nil do return false
 			nc := el
 			if it.src == .Before { nc = el.before } else if it.src == .After { nc = el.after }
-			if nc == nil { return false }
+			if nc == nil do return false
 			it.cs = nc
 		}
 	}
@@ -754,7 +753,7 @@ remap_styles :: proc(c: ^Ctx) -> bool {
 remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 	l  := c.l
 	st := c.st
-	if len(changes) == 0 { return true }
+	if len(changes) == 0 do return true
 	done := collections.map_make(base.Handle, bool, len(changes), context.temp_allocator)
 	ifcs := collections.array_make(i32, 4, context.temp_allocator)
 	// the anonymous boxes inside `x` copy its inherited values: made again from its new style
@@ -763,7 +762,7 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 
 		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next {
 			k := &l.boxes.data[ch]
-			if .Dead in k.flags || .Anonymous not_in k.flags || k.cs == nil { continue }
+			if .Dead in k.flags || .Anonymous not_in k.flags || k.cs == nil do continue
 			p := &l.boxes.data[x]
 			l.boxes.data[ch].cs = anon_style(c, p.cs, k.cs.display)
 			if .Ifc in l.boxes.data[ch].flags { collections.append(ifcs, ch) }
@@ -773,16 +772,16 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 
 	for &e in changes {
 		h := e.node
-		if collections.has(&done, h) { continue }
+		if collections.has(&done, h) do continue
 		collections.set(&done, h, true)
 		bi := live_box(l, h)
 		el := style.style_of(st, h)
 		if bi == NONE {
-			if el == nil || hidden_now(c, h) { continue } // no box: nothing points at its record
+			if el == nil || hidden_now(c, h) do continue // no box: nothing points at its record
 			return false
 		}
-		if el == nil { return false }
-		if el.backdrop != nil { return false } // (its ::backdrop box is beside its own, not inside)
+		if el == nil do return false
+		if el.backdrop != nil do return false // (its ::backdrop box is beside its own, not inside)
 		collections.clear(&ifcs)
 		b   := &l.boxes.data[bi]
 		b.cs = el
@@ -800,11 +799,11 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 
 			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
-				if .Dead in k.flags { continue }
+				if .Dead in k.flags do continue
 				if .Anonymous in k.flags { collections.append(&pseudos, ch); continue }
-				if .Pseudo not_in k.flags || k.node != h { continue }
+				if .Pseudo not_in k.flags || k.node != h do continue
 				nc := pseudo_style(el, k.pseudo)
-				if nc == nil { return false }
+				if nc == nil do return false
 				k.cs = nc
 				if .Ifc in k.flags { collections.append(&ifcs, ch) }
 				anon_below(c, ch, &ifcs)
@@ -816,13 +815,13 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 
 			for i in rb.items[0]..<rb.items[1] {
 				it := &l.inline_items.data[i]
-				if it.cs == nil || it.node != h { continue }
+				if it.cs == nil || it.node != h do continue
 				switch it.src {
 				case .Initial: it.cs = st.initial
 				case .Element: it.cs = el
 				case .Before, .After:
 					nc := it.src == .Before ?el.before: el.after
-					if nc == nil { return false }
+					if nc == nil do return false
 					it.cs = nc
 				}
 			}
@@ -839,7 +838,7 @@ check_natural_sizes :: proc(c: ^Ctx) {
 
 	for i in 0..<i32(l.boxes.count) {
 		b := &l.boxes.data[i]
-		if b.kind != .Replaced || .Dead in b.flags { continue }
+		if b.kind != .Replaced || .Dead in b.flags do continue
 		inf := l.inc.info.data[i]
 		w, h, hw, hh, _ := natural_size_of(c, i)
 		if !inf.natural_ok || inf.natural != { w, h } || inf.natural_has != { hw, hh } { mark_dirty(l, i) }
@@ -863,16 +862,16 @@ check_fonts :: proc(c: ^Ctx) {
 		}
 	}
 
-	if !any { return }
+	if !any do return
 
 	for i in 0..<i32(l.boxes.count) {
 		b := &l.boxes.data[i]
-		if .Dead in b.flags { continue }
+		if .Dead in b.flags do continue
 		if b.fi >= 0 && int(b.fi) < len(changed) && changed[b.fi] { mark_dirty(l, i) }
 	}
 
 	for &it in collections.to_slice(&l.inline_items) {
-		if it.cs == nil || it.kind != .Text { continue }
+		if it.cs == nil || it.kind != .Text do continue
 		if int(it.fi) < len(changed) && changed[it.fi] && .Dead not_in l.boxes.data[it.ifc].flags { mark_dirty(l, it.ifc) }
 	}
 }
@@ -882,7 +881,7 @@ check_fonts :: proc(c: ^Ctx) {
 // style change for layout, no new font face). Empty range: measure.
 @(private)
 cached_segs :: proc(c: ^Ctx, bi: i32) -> [2]i32 {
-	if c.inc == nil || !c.inc.segs_ok { return {} }
+	if c.inc == nil || !c.inc.segs_ok do return {}
 	return c.l.inc.info.data[bi].segs
 }
 
@@ -939,7 +938,7 @@ compact_lines :: proc(l: ^Layout) {
 	collections.reserve(frags, room(l.frags.count - s.dead_frags, r))
 
 	for &b in collections.to_slice(&l.boxes) {
-		if .Dead in b.flags || b.lines[1] <= b.lines[0] { continue }
+		if .Dead in b.flags || b.lines[1] <= b.lines[0] do continue
 		l0 := i32(lines.count)
 		// a context's fragments are contiguous: one copy, the lines shifted by as much
 		fa, fb := l.lines.data[b.lines[0]].frags[0], l.lines.data[b.lines[1] - 1].frags[1]
@@ -986,7 +985,7 @@ negative_margin :: proc(m: style.Length) -> bool {
 @(private)
 mark_box_flow_flags :: proc(l: ^Layout, i: i32, sum: ^Style_Sum = nil) {
 	b := &l.boxes.data[i]
-	if .Dead in b.flags { return }
+	if .Dead in b.flags do return
 	flags: Box_Flags
 	if .Float in b.flags { flags += { .Bfc_Floats } }
 	// (the block axis of a frame may be the other one)
@@ -996,11 +995,11 @@ mark_box_flow_flags :: proc(l: ^Layout, i: i32, sum: ^Style_Sum = nil) {
 		if negative_margin(b.cs.margin[.Top]) || negative_margin(b.cs.margin[.Bottom]) { flags += { .Neg_Margins } }
 		if l.frames_on && (negative_margin(b.cs.margin[.Left]) || negative_margin(b.cs.margin[.Right])) { flags += { .Neg_Margins } }
 	}
-	if flags == {} { return }
+	if flags == {} do return
 
 	for p := b.parent; p != NONE; p = l.boxes.data[p].parent {
 		pb := &l.boxes.data[p]
-		if .Bfc in pb.flags || flags <= pb.flags { break } // the rest of the chain is marked already
+		if .Bfc in pb.flags || flags <= pb.flags do break // the rest of the chain is marked already
 		pb.flags += flags
 	}
 }

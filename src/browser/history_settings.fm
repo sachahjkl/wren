@@ -47,8 +47,8 @@ HISTORY_PREFS := [18]config.Def {
 }
 
 register_history_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, HISTORY_PREFS[:])
-	config.register(p, HISTORY_TREE_PREFS[:]) // history_tree.odin
+	config.register(p, HISTORY_PREFS)
+	config.register(p, HISTORY_TREE_PREFS) // history_tree.odin
 }
 
 History_Settings :: struct {

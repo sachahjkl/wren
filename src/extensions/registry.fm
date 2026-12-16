@@ -10,7 +10,6 @@
 //     its alarms. Removing it ends all of these.
 //   * The list (<profile>/extensions.txt) and the storage areas are written by the shell's writer (off the thread).
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
@@ -59,8 +58,8 @@ image_retain :: proc(im: ^Image) -> ^Image {
 }
 
 image_release :: proc(im: ^Image) {
-	if im == nil { return }
-	if im.refs.sub(1, .Acq_Rel) != 1 { return }
+	if im == nil do return
+	if im.refs.sub(1, .Acq_Rel) != 1 do return
 	base.arena_destroy(&im.arena)
 	memory.free(im, base.process_allocator())
 }
@@ -104,9 +103,8 @@ area_file :: proc(profile_dir, id: string, kind: Area_Kind) -> string {
 // catalogue ("en-US"); `profile_dir` is where its storage is kept ("" : none). `forced_id`: the id a packed extension
 // got at install (archive_id); "" : the manifest's key, else the folder's path.
 image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: string, forced_id: string = "") -> (r: Load_Result) {
-	pa        := base.process_allocator()
-	abs, aerr := os.absolute_path(path, context.temp_allocator)
-	if aerr != .None { abs = path }
+	pa       := base.process_allocator()
+	abs      := os.absolute_path(path, context.temp_allocator) or_else path
 	abs, _    = strings.replace_all(abs, "\\", "/", context.temp_allocator)
 	abs       = strings.trim_right(abs, "/")
 	r.path    = (strings.clone(abs, pa) or_else "")
@@ -167,7 +165,7 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 
 			for list in lists {
 				for rel in list {
-					if rel == "" || collections.has(&im.script_sources, rel) { continue }
+					if rel == "" || collections.has(&im.script_sources, rel) do continue
 					src, sok := package_read(abs, &im.files, rel, int(settings.package_max_bytes), a)
 					if !sok {
 						im.ok   = false
@@ -194,11 +192,11 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 catalogue_load :: proc(im: ^Image, default_locale, ui_language: string, s: ^Settings, a: Allocator) {
 	im.catalogue.messages = collections.map_make(string, Message, 16, a)
 	im.catalogue.fallback = collections.map_make(string, Message, 16, a)
-	if default_locale == "" { return }
+	if default_locale == "" do return
 	read :: proc(im: ^Image, locale: string, into: ^collections.Map(string, Message), s: ^Settings, a: Allocator) -> bool {
 		rel      := fmt.temp("_locales/{}/messages.json", locale)
 		data, ok := package_read(im.root, &im.files, rel, s.manifest_max_bytes, context.temp_allocator)
-		if !ok { return false }
+		if !ok do return false
 		if !catalogue_parse(string(data), into, a) { collections.append(&im.problems, Problem { false, fmt.to_string("{} is not valid JSON", rel, allocator = a) }); return false }
 		return true
 	}
@@ -384,9 +382,9 @@ action_state_destroy :: proc(a: ^Action_State) {
 }
 
 registry_find :: proc(reg: ^Registry, id: string) -> ^Extension {
-	if reg == nil { return nil }
+	if reg == nil do return nil
 
-	for e in collections.to_slice(&reg.list) { if e.id == id { return e } }
+	for e in collections.to_slice(&reg.list) { if e.id == id do return e }
 
 	return nil
 }
@@ -395,7 +393,7 @@ registry_find :: proc(reg: ^Registry, id: string) -> ^Extension {
 registry_running :: proc(reg: ^Registry, scheme, host: string) -> ^Extension {
 	if reg == nil || !reg.settings.enabled || scheme != SCHEME_CHROME || !id_valid(host) { return nil }
 	e := registry_find(reg, host)
-	if e == nil || !e.enabled || e.image == nil || !e.image.ok { return nil }
+	if e == nil || !e.enabled || e.image == nil || !e.image.ok do return nil
 	return e
 }
 
@@ -406,7 +404,7 @@ registry_changed :: proc(reg: ^Registry) { reg.generation += 1 }
 // manifest's host permissions are granted (Chrome's rule).
 registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^Extension {
 	im := r.image
-	if im == nil { return nil }
+	if im == nil do return nil
 	e     := registry_find(reg, im.id)
 	fresh := e == nil
 	if fresh {
@@ -469,7 +467,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 
 @(private)
 grant_add :: proc(e: ^Extension, source: string) {
-	for g in collections.to_slice(&e.granted) { if g == source { return } }
+	for g in collections.to_slice(&e.granted) { if g == source do return }
 
 	collections.append(&e.granted, (strings.clone(source, context.allocator) or_else ""))
 }
@@ -477,7 +475,7 @@ grant_add :: proc(e: ^Extension, source: string) {
 // Removes the extension from the registry (its record is freed: the caller stopped everything that ran for it).
 registry_remove :: proc(reg: ^Registry, id: string) -> bool {
 	for e, i in collections.to_slice(&reg.list) {
-		if e.id != id { continue }
+		if e.id != id do continue
 		collections.ordered_remove(&reg.list, i)
 		extension_free(e)
 		registry_changed(reg)
@@ -490,8 +488,7 @@ registry_remove :: proc(reg: ^Registry, id: string) -> bool {
 // Whether the extension may act on `href` (docs/extensions.md 3.11 rule 2 and 4): a granted host pattern covers it, and
 // it is not a restricted document (Wren's own pages, another extension's pages, extensions.restricted_hosts).
 extension_host_allowed :: proc(reg: ^Registry, e: ^Extension, href: string) -> bool {
-	u, ok := url.parse(href, nil, context.temp_allocator)
-	if !ok { return false }
+	u := url.parse(href, nil, context.temp_allocator) or_return
 	switch u.scheme {
 	case "http", "https", "ws", "wss", "ftp", "file":
 	case: return false
@@ -499,11 +496,11 @@ extension_host_allowed :: proc(reg: ^Registry, e: ^Extension, href: string) -> b
 	if reg.settings.restricted_hosts != "" {
 		rest := reg.settings.restricted_hosts
 
-		for h in strings.fields_iterator(&rest) { if ascii_fold_equal(h, u.host) { return false } }
+		for h in strings.fields_iterator(&rest) { if ascii_fold_equal(h, u.host) do return false }
 	}
-	if u.scheme == "file" { return false } // file URLs need the switch "allow access to file URLs" (off; not offered yet)
+	if u.scheme == "file" do return false // file URLs need the switch "allow access to file URLs" (off; not offered yet)
 
-	for p in collections.to_slice(&e.grants) { if pattern_matches(p, u) { return true } }
+	for p in collections.to_slice(&e.grants) { if pattern_matches(p, u) do return true }
 
 	return false
 }
@@ -560,7 +557,7 @@ registry_list_parse :: proc(text: string) -> []List_Entry {
 
 	for line in strings.lines_iterator(&rest) {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(f) < 7 || f[0] != "1" || !id_valid(f[1]) { continue }
+		if len(f) < 7 || f[0] != "1" || !id_valid(f[1]) do continue
 		le := List_Entry {id = f[1], path = base.field_unescape(f[4], context.temp_allocator), enabled = f[5] == "1"}
 
 		for name, k in SOURCE_NAMES { if name == f[3] { le.source = k } }
@@ -594,7 +591,7 @@ registry_add_listed :: proc(reg: ^Registry, le: List_Entry) -> ^Extension {
 
 // Asks the shell's writer to save the list.
 registry_save_list :: proc(reg: ^Registry) {
-	if reg.dir == "" || reg.write == nil { return }
+	if reg.dir == "" || reg.write == nil do return
 	reg.write(reg.write_user, fmt.temp("{}/{}", reg.dir, LIST_FILE), registry_list_text(reg), false)
 }
 
@@ -620,7 +617,7 @@ state_parse :: proc(text: string) -> []string {
 
 	for line in strings.lines_iterator(&rest) {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(f) < 3 || f[0] != "1" || f[1] != "listeners" { continue }
+		if len(f) < 3 || f[0] != "1" || f[1] != "listeners" do continue
 		out := collections.array_make(string, 8, context.temp_allocator)
 
 		for name in (strings.fields(f[2], context.temp_allocator) or_else nil) {
@@ -636,7 +633,7 @@ state_parse :: proc(text: string) -> []string {
 
 // Asks the shell's writer to save state.txt (the extension's listeners changed).
 registry_save_state :: proc(reg: ^Registry, e: ^Extension) {
-	if reg.dir == "" || reg.write == nil { return }
+	if reg.dir == "" || reg.write == nil do return
 	reg.write(reg.write_user, state_file(reg.dir, e.id), state_serialize(collections.to_slice(&e.listeners)), false)
 }
 
@@ -652,14 +649,14 @@ IDLE_MIN_INTERVAL :: 15 // seconds: a shorter interval is raised to this (Chrome
 // The state for `idle_seconds` since the last input and a detection interval (seconds). `locked`: the system says the
 // screen is locked (Wren does not know it on every system: false there).
 idle_state_of :: proc(idle_seconds: f64, interval: int, locked: bool) -> Idle_State {
-	if locked { return .Locked }
+	if locked do return .Locked
 	n := interval > 0 ?max(interval, IDLE_MIN_INTERVAL): IDLE_DEFAULT_INTERVAL
 	return idle_seconds >= f64(n) ? .Idle: .Active
 }
 
 // Asks the shell's writer to save the areas that changed (local, sync).
 registry_save_areas :: proc(reg: ^Registry, e: ^Extension) {
-	if reg.dir == "" || reg.write == nil { return }
+	if reg.dir == "" || reg.write == nil do return
 	if e.local.dirty { e.local.dirty = false; reg.write(reg.write_user, area_file(reg.dir, e.id, .Local), area_serialize(&e.local), false) }
 	if e.sync.dirty { e.sync.dirty = false; reg.write(reg.write_user, area_file(reg.dir, e.id, .Sync), area_serialize(&e.sync), false) }
 }

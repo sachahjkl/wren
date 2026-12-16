@@ -21,7 +21,6 @@
 // What is about a process itself (a launch, an exit code, a crash) goes through `process.odin`, over the channel.
 #module e2e
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:log"
 #import "std:os"
@@ -43,7 +42,6 @@ time :: #import "std:temporal"
 #import "wb:remote/api"
 #import "std:collections"
 #import "std:memory"
-#import "std:threads"
 
 // What a test may take in all before the runner stops it (a barrier's deadline comes first). A scenario of many barriers takes minutes on a
 // runner that draws on the processor (cursor.odin: 40 elements), so this is no barrier's limit: it only ends a test that hangs outside one.
@@ -54,7 +52,7 @@ TEST_LIMIT :: 5 * time.Minute
 DEFAULT_DEADLINE :: 60 * time.Second
 PAGE_GLIMPSE_MS :: 5000 // what a failed wait gives the page to say what it shows (page_glimpse)
 // The window when a test does not say.
-DEFAULT_SIZE :: [2]int {1280, 800}
+DEFAULT_SIZE :: [1280, 800]
 // 96 dots per inch: a scale of 1.
 DPI_ONE :: api.DPI_ONE
 // The folder of a test's captures and what it leaves (kept only when it fails), under the build folder.
@@ -240,7 +238,7 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	}
 	if s.app == nil { failed(s, "the browser could not start", loc) }
 	size := o.size.x > 0 ?o.size: DEFAULT_SIZE
-	set_window(s, {size = size}, loc)
+	set_window(s, {.size}, loc)
 	if o.url != "" { navigate(s, o.url, loc = loc) }
 	return s
 }
@@ -254,7 +252,7 @@ stop :: proc(s: ^Session) {
 
 @(private)
 browser_stop :: proc(s: ^Session) {
-	if s.app == nil { return }
+	if s.app == nil do return
 	context = s.ctx
 	app    := s.app
 	s.app   = nil
@@ -303,7 +301,7 @@ out_path :: proc(s: ^Session, name: string) -> string {
 // What a failure is read with: the window as it was, what the page said.
 @(private)
 keep_failure :: proc(s: ^Session) {
-	if s.app == nil { return }
+	if s.app == nil do return
 	context = s.ctx
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
@@ -368,7 +366,7 @@ unique :: proc() -> string { return base.unique_name(context.temp_allocator) }
 files_with_prefix :: proc(dir, prefix: string, suffix: string = "") -> []string {
 	found        := collections.array_make(string, 0, context.temp_allocator)
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return collections.to_slice(&found) }
+	if err != .None do return collections.to_slice(&found)
 
 	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { collections.append(&found, e.fullpath) } }
 
@@ -379,7 +377,7 @@ files_with_prefix :: proc(dir, prefix: string, suffix: string = "") -> []string 
 temp_profile :: proc(t: ^testing.T) -> string { return temp_folder(t, "profile") }
 
 // A `file:` page in `dir`, its text as given.
-file_page :: proc(dir, name, html: string, loc := #caller_location) -> string {
+file_page :: proc(dir, name, html: string, _ := #caller_location) -> string {
 	path := fmt.temp("{}/{}", dir, name)
 	_     = os.write_entire_file(path, transmute([]byte) html)
 	return file_url(path)
@@ -602,7 +600,7 @@ wait_at_rest :: proc(s: ^Session, moving_ok: bool = false, deadline: time.Durati
 
 		// (the status bar's settle arms itself again as it runs while the last frame is recent: armed, it may still draw)
 		quiet := moving_ok ?!one_shot_due(s, moving_ok): s.app.rates.frames == frames && s.app.hud.settle == base.NIL_HANDLE
-		if quiet && !frame_wanted(s, moving_ok) { return }
+		if quiet && !frame_wanted(s, moving_ok) do return
 		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed and the browser still draws, {} frames", i64(deadline), s.app.rates.frames), loc) }
 	}
 }
@@ -618,7 +616,7 @@ timers_due :: proc(s: ^Session, moving_ok: bool) -> []Due_Timer {
 	it: u32
 
 	for h, tm in base.pool_next(&l.timers, &it) {
-		if tm.deadline > horizon || (moving_ok && is_caret_site(tm.by)) { continue }
+		if tm.deadline > horizon || (moving_ok && is_caret_site(tm.by)) do continue
 		collections.append(&due, Due_Timer {h, tm.deadline})
 	}
 
@@ -656,8 +654,8 @@ frame_wanted :: proc(s: ^Session, moving_ok: bool) -> bool {
 	context = s.ctx
 
 	for w in collections.to_slice(&s.app.windows) {
-		if w.frames_requested != 0 { return true }
-		if w.causes != {} && !(moving_ok && w.causes == { .Caret }) { return true }
+		if w.frames_requested != 0 do return true
+		if w.causes != {} && !(moving_ok && w.causes == { .Caret }) do return true
 		if w.win.injected.count > 0 || ui.needs_frame(w.ui) || ui.wake_due(w.ui) { return true }
 	}
 
@@ -912,7 +910,7 @@ drag :: proc(s: ^Session, from, to: Point, d: Drag_Options = Drag_Options {}, de
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
 	answer(s, &o, browser.control_drag(s.app, &c, {
-				from = browser.control_point(s.app, from, d.space), to = browser.control_point(s.app, to, d.space), via = via,
+				from = browser.control_point(s.app, from, d.space), to = browser.control_point(s.app, to, d.space), .via,
 				steps = d.steps > 0 ?d.steps: api.DRAG_STEPS, hold = d.hold, resume = d.resume, timeout_ms = ms_of(deadline),
 			}), "drag", loc)
 }
@@ -957,7 +955,7 @@ capture :: proc(s: ^Session, shot: Shot_Options = Shot_Options {}, loc := #calle
 // The next frame to a PNG of this test's folder (what is left there stays when the test fails). A picture for whoever reads a failure,
 // checked by nothing: in a session that draws no pixels (Options.pixels) there is none.
 shot :: proc(s: ^Session, name: string, shot_options: Shot_Options = Shot_Options {}, loc := #caller_location) {
-	if !s.pixels { return }
+	if !s.pixels do return
 	context = s.ctx
 	enter(s, loc)
 	t := tab_of(s, loc)
@@ -1007,7 +1005,7 @@ targets :: proc(s: ^Session, loc := #caller_location) -> Targets {
 
 // The tab with this title.
 tab_titled :: proc(s: ^Session, title: string, loc := #caller_location) -> Tab {
-	for t in targets(s, loc).tabs { if t.title == title { return t } }
+	for t in targets(s, loc).tabs { if t.title == title do return t }
 
 	failed(s, fmt.temp("no tab is titled {:q}", title), loc); return {}
 }
@@ -1118,7 +1116,7 @@ devtools_state :: proc(s: ^Session, loc := #caller_location) -> api.Devtools_Sta
 	enter(s, loc)
 	id := browser.active_window(s.app).id
 
-	for w in browser.control_windows(s.app, back) { if w.id == id { return w.devtools } }
+	for w in browser.control_windows(s.app, back) { if w.id == id do return w.devtools }
 
 	return {}
 }

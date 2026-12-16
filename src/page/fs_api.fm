@@ -18,7 +18,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "wb:forms"
 #import "wb:host"
@@ -29,8 +28,8 @@ fmt :: #import "std:format"
 // Blocking pool for UI-thread pages (nil for workers, which run off the UI thread on their own loop, or pool-less tests).
 @(private)
 page_blocking_pool :: proc(p: ^Page) -> ^host.Blocking_Pool {
-	if p == nil || p.worker != nil { return nil }
-	if p.loader != nil && p.loader.blocking != nil { return p.loader.blocking }
+	if p == nil || p.worker != nil do return nil
+	if p.loader != nil && p.loader.blocking != nil do return p.loader.blocking
 	if p.web != nil && p.web.embedder.storage != nil && p.web.embedder.storage.blocking != nil { return p.web.embedder.storage.blocking }
 	return nil
 }
@@ -54,7 +53,7 @@ fs_error_info :: proc(e: Fs_Error, what: string, allocator: Allocator = context.
 
 @(private)
 fs_fail :: proc(c: ^Call, e: Fs_Error, what: string) -> Api_Error {
-	if e == .None { return .None }
+	if e == .None do return .None
 	code, msg := fs_error_info(e, what, context.temp_allocator)
 	return fail(c, code, msg)
 }
@@ -140,10 +139,10 @@ fs_close_detached_work :: proc(data: rawptr) {
 
 @(private = "file")
 fs_close_detached :: proc(pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
-	if id == 0 || !fs_open_exists(pages, id) { return }
+	if id == 0 || !fs_open_exists(pages, id) do return
 	pa := base.process_allocator()
 	sc := (memory.new(Fs_Scope_Close, pa) or_else nil)
-	sc^ = {pages = pages, pool = pool, id = id}
+	sc^ = {.pages, .pool, .id}
 	if pool != nil {
 		host.run_blocking(pool, fs_close_detached_work, nil, sc, fs_close_detached_work)
 	} else {
@@ -155,7 +154,7 @@ fs_close_detached :: proc(pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
 fs_register_open_cleanup :: proc(p: ^Page, pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
 	pa := base.process_allocator()
 	sc := (memory.new(Fs_Scope_Close, pa) or_else nil)
-	sc^ = {pages = pages, pool = pool, id = id}
+	sc^ = {.pages, .pool, .id}
 	base.on_close(p.scope, proc(data: rawptr) {
 			sc := (^Fs_Scope_Close)(data)
 			pa := base.process_allocator()
@@ -193,7 +192,7 @@ fs_api_job_cancel :: proc(data: rawptr) {
 @(private = "file")
 fs_api_job_work :: proc(data: rawptr) {
 	j := (^Fs_Api_Job)(data)
-	if intrinsics.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) do return
 	pa         := base.process_allocator()
 	prev_pages := the_pages
 	the_pages   = j.pages
@@ -353,7 +352,7 @@ fs_api_job_start :: proc(c: ^Call, j: ^Fs_Api_Job) -> u64 {
 ////////////////////////////////
 // Module "fs" host imports
 
-Fs_opfsRoot :: proc(c: ^Call, bucket: string) -> (u64, Api_Error) {
+api_host_fs_opfs_root :: proc(c: ^Call, bucket: string) -> (u64, Api_Error) {
 	p := c.page
 	if !p.env.secure_context { return 0, fail(c, .Security, "SecurityError: the file system needs a secure context") }
 	if p.env.origin.opaque { return 0, fail(c, .Security, "SecurityError: an opaque origin has no file system") }
@@ -374,7 +373,7 @@ Fs_opfsRoot :: proc(c: ^Call, bucket: string) -> (u64, Api_Error) {
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_getEntry :: proc(c: ^Call, root: u64, path, name: string, directory, create: bool) -> (u64, Api_Error) {
+api_host_fs_get_entry :: proc(c: ^Call, root: u64, path, name: string, directory, create: bool) -> (u64, Api_Error) {
 	pa     := base.process_allocator()
 	j      := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind  = .Get_Entry
@@ -386,7 +385,7 @@ Fs_getEntry :: proc(c: ^Call, root: u64, path, name: string, directory, create: 
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_removeEntry :: proc(c: ^Call, root: u64, path, name: string, recursive: bool) -> (u64, Api_Error) {
+api_host_fs_remove_entry :: proc(c: ^Call, root: u64, path, name: string, recursive: bool) -> (u64, Api_Error) {
 	pa     := base.process_allocator()
 	j      := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind  = .Remove_Entry
@@ -397,7 +396,7 @@ Fs_removeEntry :: proc(c: ^Call, root: u64, path, name: string, recursive: bool)
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
+api_host_fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 	pa    := base.process_allocator()
 	j     := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .List
@@ -406,16 +405,16 @@ Fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_resolve :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> (string, Api_Error) {
+api_host_fs_resolve :: proc(_: ^Call, root: u64, path: string, root2: u64, path2: string) -> (string, Api_Error) {
 	s, ok := fsh_resolve(root, path, root2, path2)
-	if !ok { return "", .Not_Found }
+	if !ok do return "", .Not_Found
 	return s, .None
 }
 
-Fs_same :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) -> bool { return fs_same(root, path, root2, path2) }
+api_host_fs_same :: proc(_: ^Call, root: u64, path: string, root2: u64, path2: string) -> bool { return fs_same(root, path, root2, path2) }
 
 // getFile(): a File of the entry as it is now (read when the page reads it; NotReadableError once it changed).
-Fs_getFile :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
+api_host_fs_get_file :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 	pa    := base.process_allocator()
 	j     := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Get_File
@@ -425,7 +424,7 @@ Fs_getFile :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 }
 
 // createWritable / createSyncAccessHandle: an open entry, closed when the realm goes if the page does not close it.
-Fs_open :: proc(c: ^Call, root: u64, path: string, keep, sync_handle: bool) -> (u64, Api_Error) {
+api_host_fs_open :: proc(c: ^Call, root: u64, path: string, keep, sync_handle: bool) -> (u64, Api_Error) {
 	pa     := base.process_allocator()
 	j      := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind  = .Open
@@ -437,34 +436,34 @@ Fs_open :: proc(c: ^Call, root: u64, path: string, keep, sync_handle: bool) -> (
 }
 
 // Synchronous FileSystemSyncAccessHandle operations (dedicated worker thread).
-Fs_write :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (i64, Api_Error) {
+api_host_fs_write :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (i64, Api_Error) {
 	n, e := fs_write(id, at, data, fs_max_bytes(c))
-	if e != .None { return 0, fs_fail(c, e, "write") }
+	if e != .None do return 0, fs_fail(c, e, "write")
 	return i64(n), .None
 }
 
-Fs_read :: proc(c: ^Call, id: u64, at: i64, into: []u8) -> (i64, Api_Error) {
+api_host_fs_read :: proc(c: ^Call, id: u64, at: i64, into: []u8) -> (i64, Api_Error) {
 	n, e := fs_read(id, at, into)
-	if e != .None { return 0, fs_fail(c, e, "read") }
+	if e != .None do return 0, fs_fail(c, e, "read")
 	return i64(n), .None
 }
 
-Fs_seek :: proc(c: ^Call, id: u64, position: i64) -> Api_Error { return fs_fail(c, fs_seek(id, position), "seek") }
+api_host_fs_seek :: proc(c: ^Call, id: u64, position: i64) -> Api_Error { return fs_fail(c, fs_seek(id, position), "seek") }
 
-Fs_truncate :: proc(c: ^Call, id: u64, size: i64) -> Api_Error { return fs_fail(c, fs_truncate(id, size, fs_max_bytes(c)), "truncate") }
+api_host_fs_truncate :: proc(c: ^Call, id: u64, size: i64) -> Api_Error { return fs_fail(c, fs_truncate(id, size, fs_max_bytes(c)), "truncate") }
 
-Fs_flush :: proc(c: ^Call, id: u64) -> Api_Error { return fs_fail(c, fs_flush(id), "flush") }
+api_host_fs_flush :: proc(c: ^Call, id: u64) -> Api_Error { return fs_fail(c, fs_flush(id), "flush") }
 
-Fs_size :: proc(c: ^Call, id: u64) -> (i64, Api_Error) {
+api_host_fs_size :: proc(c: ^Call, id: u64) -> (i64, Api_Error) {
 	n, e := fs_size(id)
-	if e != .None { return 0, fs_fail(c, e, "getSize") }
+	if e != .None do return 0, fs_fail(c, e, "getSize")
 	return n, .None
 }
 
-Fs_close :: proc(c: ^Call, id: u64, commit: bool) -> Api_Error { return fs_fail(c, fs_close(id, commit, fs_max_bytes(c)), "close") }
+api_host_fs_close :: proc(c: ^Call, id: u64, commit: bool) -> Api_Error { return fs_fail(c, fs_close(id, commit, fs_max_bytes(c)), "close") }
 
 // Asynchronous FileSystemWritableFileStream operations (off the UI thread).
-Fs_writeAsync :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error) {
+api_host_fs_write_async :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error) {
 	pa       := base.process_allocator()
 	j        := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind    = .Write
@@ -475,7 +474,7 @@ Fs_writeAsync :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_truncateAsync :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error) {
+api_host_fs_truncate_async :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error) {
 	pa       := base.process_allocator()
 	j        := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind    = .Truncate
@@ -485,7 +484,7 @@ Fs_truncateAsync :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error) {
 	return fs_api_job_start(c, j), .None
 }
 
-Fs_closeAsync :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error) {
+api_host_fs_close_async :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error) {
 	pa       := base.process_allocator()
 	j        := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind    = .Close
@@ -496,16 +495,16 @@ Fs_closeAsync :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error) {
 }
 
 // queryPermission: 0 granted, 1 prompt, 2 denied.
-Fs_permission :: proc(c: ^Call, root: u64, write: bool) -> i32 {
+api_host_fs_permission :: proc(_: ^Call, root: u64, write: bool) -> i32 {
 	r, ok := fs_root(root)
-	if !ok { return 2 }
+	if !ok do return 2
 	return i32(write ?r.write: r.read)
 }
 
 // A root as structuredClone keeps it: "o" (the realm's origin private file system; "o TAB bucket" a bucket's) or "l", the origin, the folder.
-Fs_describe :: proc(c: ^Call, root: u64) -> string {
+api_host_fs_describe :: proc(_: ^Call, root: u64) -> string {
 	r, ok := fs_root(root)
-	if !ok { return "" }
+	if !ok do return ""
 	if r.kind == .Opfs {
 		// (a storage bucket's: its name follows; storage_buckets.odin bucket_key)
 		if i := strings.index_string(r.key, "\x00bucket="); i >= 0 { return fmt.temp("o\t{}", r.key[i + 8:]) }
@@ -516,7 +515,7 @@ Fs_describe :: proc(c: ^Call, root: u64) -> string {
 
 // The root a description stands for in this realm: the realm's own origin private file system, or a folder of the
 // user's disk given to this origin (its grants of this session, else "prompt"). Pure in-memory (no disk I/O).
-Fs_restore :: proc(c: ^Call, desc: string) -> (u64, Api_Error) {
+api_host_fs_restore :: proc(c: ^Call, desc: string) -> (u64, Api_Error) {
 	if desc == "o" || strings.has_prefix(desc, "o\t") {
 		bucket := desc == "o" ?"": desc[2:]
 		p      := c.page
@@ -531,7 +530,7 @@ Fs_restore :: proc(c: ^Call, desc: string) -> (u64, Api_Error) {
 		}
 		id, e := fs_opfs_root_register(dir, key)
 		if e == .Security { return 0, fail(c, .Security, "SecurityError: this profile keeps no files (no profile folder)") }
-		if e != .None { return 0, fs_fail(c, e, "getDirectory") }
+		if e != .None do return 0, fs_fail(c, e, "getDirectory")
 		return id, .None
 	}
 	f := (strings.split(desc, "\t", context.temp_allocator) or_else nil)
@@ -629,7 +628,7 @@ fs_pick_start_job_free :: proc(j: ^Fs_Pick_Start_Job, free_req: bool) {
 @(private = "file")
 fs_pick_start_work :: proc(data: rawptr) {
 	j := (^Fs_Pick_Start_Job)(data)
-	if intrinsics.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) do return
 	pa         := base.process_allocator()
 	prev_pages := the_pages
 	the_pages   = j.pages
@@ -684,7 +683,7 @@ fs_pick_start_discard :: proc(data: rawptr) {
 // (fs_given_handle lines); AbortError when the user cancels. `types`: one line per accepted type, "description TAB
 // pattern TAB pattern...". Security without transient activation (file_system.user_activation_ms) or in a frame of
 // another origin; Not_Supported when the shell has no pickers.
-Fs_showPicker :: proc(c: ^Call, kind: i32, types: string, multiple, exclude_all: bool, suggested, start_in: string, start_root: u64, start_path, id: string, readwrite: bool) -> (u64, Api_Error) {
+api_host_fs_show_picker :: proc(c: ^Call, kind: i32, types: string, multiple, exclude_all: bool, suggested, start_in: string, start_root: u64, start_path, id: string, readwrite: bool) -> (u64, Api_Error) {
 	p := c.page
 	if p.worker != nil { return 0, fail(c, .Not_Supported, "NotSupportedError: pickers are a document's") }
 	if !p.settings.sw.fs_pickers || the_pages.fs_embedder.pick == nil { return 0, fail(c, .Not_Supported, "NotSupportedError: file pickers are disabled (file_system.pickers)") }
@@ -700,7 +699,7 @@ Fs_showPicker :: proc(c: ^Call, kind: i32, types: string, multiple, exclude_all:
 
 	for line in strings.lines_iterator(&rest) {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(f) < 2 { continue }
+		if len(f) < 2 do continue
 		pats := collections.array_make(string, 0, pa)
 
 		for x in f[1:] { if x != "" { collections.array_append(&pats, (strings.clone(x, pa) or_else "")) } }
@@ -713,7 +712,7 @@ Fs_showPicker :: proc(c: ^Call, kind: i32, types: string, multiple, exclude_all:
 	if start_root != 0 {
 		if pool := page_blocking_pool(p); pool != nil && p.web != nil && p.web.id != 0 {
 			j        := (memory.new(Fs_Pick_Start_Job, pa) or_else nil)
-			j^        = {pages = the_pages, req = req, start_root = start_root, start_path = (strings.clone(start_path, pa) or_else "")}
+			j^        = {pages = the_pages, .req, .start_root, start_path = (strings.clone(start_path, pa) or_else "")}
 			j.cleanup = base.on_close(p.scope, proc(d: rawptr) { intrinsics.atomic_store(&(^Fs_Pick_Start_Job)(d).cancelled, true) }, j)
 			j.has_cleanup = true
 			host.run_blocking(pool, fs_pick_start_work, fs_pick_start_done, j, fs_pick_start_discard)
@@ -756,7 +755,7 @@ fs_save_create_job_free :: proc(j: ^Fs_Save_Create_Job) {
 @(private = "file")
 fs_save_create_work :: proc(data: rawptr) {
 	j := (^Fs_Save_Create_Job)(data)
-	if intrinsics.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) do return
 
 	for path in j.paths {
 		if !os_exists(path) { _ = os_write_empty(path) }
@@ -773,7 +772,7 @@ fs_save_create_done :: proc(data: rawptr) {
 		base.forget_cleanup(p.scope, j.cleanup)
 		j.has_cleanup = false
 	}
-	if p == nil || p.closed || cancelled { return }
+	if p == nil || p.closed || cancelled do return
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for path in j.paths { fs_given_handle(p, path, false, j.readwrite, &b) }
@@ -796,7 +795,7 @@ fs_save_create_discard :: proc(data: rawptr) {
 fs_pick_done :: proc(req: ^Fs_Pick, paths: []string) {
 	defer fs_pick_free(req)
 	p := page_by_id(req.page)
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	if len(paths) == 0 { promise_reject(p, req.promise, i64(Api_Error.Abort), "AbortError: the user cancelled the picker"); return }
 	if req.kind == .Save {
 		if pool := page_blocking_pool(p); pool != nil {
@@ -828,7 +827,7 @@ fs_pick_done :: proc(req: ^Fs_Pick, paths: []string) {
 
 // requestPermission({mode}): granted at once when it is, denied when it was, else the user is asked
 // (file_system.write_permission: "ask", "allow" or "deny"). A promise of 0 granted / 2 denied.
-Fs_requestPermission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Error) {
+api_host_fs_request_permission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Error) {
 	p     := c.page
 	r, ok := fs_root(root)
 	if !ok { return 0, fs_fail(c, .Not_Found, "requestPermission") }
@@ -847,7 +846,7 @@ Fs_requestPermission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Erro
 		return pr, .None
 	}
 	req := (memory.new(Fs_Ask, context.allocator) or_else nil)
-	req^ = Fs_Ask {page = page_id(p), promise = pr, root = root, write = write, what = (strings.clone(r.dir, context.allocator) or_else ""), origin = (strings.clone(url.origin_serialize(p.env.origin, context.temp_allocator), context.allocator) or_else "")}
+	req^ = Fs_Ask {page = page_id(p), promise = pr, .root, .write, what = (strings.clone(r.dir, context.allocator) or_else ""), origin = (strings.clone(url.origin_serialize(p.env.origin, context.temp_allocator), context.allocator) or_else "")}
 	the_pages.fs_embedder.ask(the_pages.fs_embedder.user, p, req)
 	return pr, .None
 }

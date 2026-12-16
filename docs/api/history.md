@@ -34,7 +34,7 @@ Window Window_self()
 
 window (the same object every time).
 
-Host: `Window_self :: proc(c: ^Call) -> u64`
+Host: `api_host_window_self :: proc(c: ^Call) -> u64`
 
 ### `Document_self`
 
@@ -44,7 +44,7 @@ Node Document_self()
 
 document, as a node (target of visibilitychange, readystatechange...).
 
-Host: `Document_self :: proc(c: ^Call) -> u64`
+Host: `api_host_document_self :: proc(c: ^Call) -> u64`
 
 ### `Location_get`
 
@@ -54,7 +54,7 @@ string Location_get(URLComponent component)
 
 location.href, location.protocol...
 
-Host: `Location_get :: proc(c: ^Call, component: Api_URLComponent) -> string`
+Host: `api_host_location_get :: proc(c: ^Call, component: Api_URLComponent) -> string`
 
 ### `Location_set`
 
@@ -66,7 +66,7 @@ location.protocol = ..., location.hash = ... (href behaves like assign). Syntax 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Location_set :: proc(c: ^Call, component: Api_URLComponent, value: string) -> Api_Error`
+Host: `api_host_location_set :: proc(c: ^Call, component: Api_URLComponent, value: string) -> Api_Error`
 
 ### `Location_assign`
 
@@ -78,7 +78,7 @@ location.assign(url)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Location_assign :: proc(c: ^Call, url: string) -> Api_Error`
+Host: `api_host_location_assign :: proc(c: ^Call, url: string) -> Api_Error`
 
 ### `Location_replace`
 
@@ -90,7 +90,7 @@ location.replace(url)
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Location_replace :: proc(c: ^Call, url: string) -> Api_Error`
+Host: `api_host_location_replace :: proc(c: ^Call, url: string) -> Api_Error`
 
 ### `Location_reload`
 
@@ -100,7 +100,7 @@ void Location_reload()
 
 location.reload()
 
-Host: `Location_reload :: proc(c: ^Call)`
+Host: `api_host_location_reload :: proc(c: ^Call)`
 
 ### `History_length`
 
@@ -112,7 +112,7 @@ history.length
 
 Odin: `history.length`.
 
-Host: `History_length :: proc(c: ^Call) -> i32`
+Host: `api_host_history_length :: proc(c: ^Call) -> i32`
 
 ### `History_state`
 
@@ -126,7 +126,7 @@ Odin: `history.state`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `History_state :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_history_state :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `History_pushState`
 
@@ -141,7 +141,7 @@ Odin: `history.pushState`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `History_pushState :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -> Api_Error`
+Host: `api_host_history_push_state :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -> Api_Error`
 
 ### `History_replaceState`
 
@@ -155,7 +155,7 @@ Odin: `history.replaceState`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `History_replaceState :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -> Api_Error`
+Host: `api_host_history_replace_state :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -> Api_Error`
 
 ### `History_go`
 
@@ -167,7 +167,7 @@ history.go(delta): back() is go(-1), forward() go(1), go(0) reloads. Asynchronou
 
 Odin: `history.go`.
 
-Host: `History_go :: proc(c: ^Call, delta: i32)`
+Host: `api_host_history_go :: proc(c: ^Call, delta: i32)`
 
 ### `History_scrollRestoration`
 
@@ -179,7 +179,7 @@ history.scrollRestoration, of the current entry.
 
 Odin: `history.scrollRestoration`.
 
-Host: `History_scrollRestoration :: proc(c: ^Call) -> Api_ScrollRestoration`
+Host: `api_host_history_scroll_restoration :: proc(c: ^Call) -> Api_ScrollRestoration`
 
 ### `History_set_scrollRestoration`
 
@@ -191,5 +191,5 @@ history.scrollRestoration = mode, for the current entry (and the entries this do
 
 Odin: `history.set_scrollRestoration`.
 
-Host: `History_set_scrollRestoration :: proc(c: ^Call, mode: Api_ScrollRestoration)`
+Host: `api_host_history_set_scroll_restoration :: proc(c: ^Call, mode: Api_ScrollRestoration)`
 

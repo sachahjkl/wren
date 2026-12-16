@@ -13,7 +13,6 @@ desktop :: #import "trame:desktop"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 System_Icon :: struct {
 	tex:   render.Texture, // 0: not there (asked, or none)
@@ -27,13 +26,13 @@ System_Icons :: struct {
 
 // The texture of the icon of `path` at `px` pixels (0: not yet, or none: the caller draws its own).
 system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> render.Texture {
-	if path == "" || px <= 0 { return 0 }
+	if path == "" || px <= 0 do return 0
 	key := fmt.temp("{}@{}", desktop.file_icon_key(path, folder, context.temp_allocator), px)
 	if e, ok := collections.get(&app.sysicons.by_key, key); ok { return e.tex }
 	collections.set(&app.sysicons.by_key, (strings.clone(key, base.process_allocator()) or_else ""), {asked = true})
 	Job :: struct { app: ^App, key, path: string, folder: bool, px: int, icon: desktop.File_Icon, ok: bool }
 	j := (memory.new(Job, base.process_allocator()) or_else nil)
-	j^ = {app = app, key = (strings.clone(key, base.process_allocator()) or_else ""), path = (strings.clone(path, base.process_allocator()) or_else ""), folder = folder, px = px}
+	j^ = {.app, key = (strings.clone(key, base.process_allocator()) or_else ""), path = (strings.clone(path, base.process_allocator()) or_else ""), .folder, .px}
 	app.sysicons.jobs += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 			j := (^Job)(data)

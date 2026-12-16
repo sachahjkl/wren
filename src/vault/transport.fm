@@ -39,7 +39,7 @@ Posted :: struct {
 // Any thread. Hands an answer (owned by the loop from here on) or the end of the helper to the loop.
 transport_post :: proc(t: ^Transport, answer: ^Answer, exited: bool = false, broken: bool = false) {
 	p, _ := memory.new(Posted, base.process_allocator())
-	p^    = {t = t, answer = answer, exited = exited, broken = broken}
+	p^    = {.t, .answer, .exited, .broken}
 	host.post(t.loop, transport_posted, p)
 }
 

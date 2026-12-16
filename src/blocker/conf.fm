@@ -108,7 +108,7 @@ conf_destroy :: proc(c: ^Conf) {
 }
 
 list_by_id :: proc(c: ^Conf, id: string) -> ^List_Entry {
-	for &l in collections.to_slice(&c.lists) { if l.id == id { return &l } }
+	for &l in collections.to_slice(&c.lists) { if l.id == id do return &l }
 
 	return nil
 }
@@ -142,7 +142,7 @@ conf_load :: proc(b: ^Blocker) {
 
 conf_save :: proc(b: ^Blocker) {
 	p := conf_path(b)
-	if p == "" { return }
+	if p == "" do return
 	text := conf_text(b, true)
 	defer memory.free(text, context.allocator)
 	host.profile_write(b.writer, p, text)
@@ -228,7 +228,7 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
 		line = strings.trim_right(line, "\r")
 		if section == "my-filters" { strings.builder_write_string(&mine, line); strings.builder_write_byte(&mine, '\n'); continue }
-		if line == "" || line[0] == '#' { continue }
+		if line == "" || line[0] == '#' do continue
 		if line[0] == '[' && strings.has_suffix(line, "]") { section = line[1:len(line) - 1]; continue }
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		switch f[0] {
@@ -338,7 +338,7 @@ list_add_custom :: proc(b: ^Blocker, title, url: string) -> ^List_Entry {
 	h  := adblock.hash_str(url)
 	id := fmt.to_string("custom-{:08x}", h, allocator = context.allocator)
 	if l := list_by_id(c, id); l != nil { memory.free(id, context.allocator); l.enabled = true; return l }
-	collections.append(&c.lists, List_Entry {id = id, title = (strings.clone(title != "" ?title: url, context.allocator) or_else ""), group = (strings.clone("Custom", context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), enabled = true, custom = true})
+	collections.append(&c.lists, List_Entry {.id, title = (strings.clone(title != "" ?title: url, context.allocator) or_else ""), group = (strings.clone("Custom", context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), enabled = true, custom = true})
 	return &c.lists.data[c.lists.count - 1]
 }
 

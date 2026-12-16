@@ -1,6 +1,5 @@
 #module style
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:slice"
 #import "std:strings"
@@ -9,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // How deep a chain of @import sheets is followed when one is copied or described.
 SHEET_COPY_MAX_DEPTH :: 16
@@ -148,7 +146,7 @@ shadow_styles_destroy :: proc(e: ^Engine) {
 
 @(private)
 adopted_by_document :: proc(e: ^Engine, id: u64) -> bool {
-	for x in collections.array_to_slice(&e.shadow.doc_adopted) { if x == id { return true } }
+	for x in collections.array_to_slice(&e.shadow.doc_adopted) { if x == id do return true }
 
 	return false
 }
@@ -165,7 +163,7 @@ engine_constructed_create :: proc(e: ^Engine, text: string, media: string = "", 
 // replace() / replaceSync(), insertRule()... of a constructed sheet: its whole text. False: no such sheet.
 engine_constructed_replace :: proc(e: ^Engine, id: u64, text: string) -> bool {
 	s := engine_find_sheet(e, id)
-	if s == nil || !s.constructed { return false }
+	if s == nil || !s.constructed do return false
 	t := text
 	if len(t) > e.settings.max_sheet_bytes { t = "" }
 	cssom_list_free(s)
@@ -180,7 +178,7 @@ engine_constructed_replace :: proc(e: ^Engine, id: u64, text: string) -> bool {
 
 engine_constructed_set_disabled :: proc(e: ^Engine, id: u64, disabled: bool) {
 	s := engine_find_sheet(e, id)
-	if s == nil || !s.constructed || s.disabled == disabled { return }
+	if s == nil || !s.constructed || s.disabled == disabled do return
 	s.disabled = disabled
 	s.version += 1
 	sheet_changed(e, s)
@@ -188,14 +186,14 @@ engine_constructed_set_disabled :: proc(e: ^Engine, id: u64, disabled: bool) {
 
 engine_constructed_set_media :: proc(e: ^Engine, id: u64, media: string) {
 	s := engine_find_sheet(e, id)
-	if s == nil || !s.constructed { return }
+	if s == nil || !s.constructed do return
 	sheet_set_media(e, s, media)
 }
 
 // A new media list for a sheet in place (a constructed sheet's media, the media attribute of a loaded <link>): its rules
 // stay parsed, only whether they apply changes.
 sheet_set_media :: proc(e: ^Engine, s: ^Sheet, media: string) {
-	if s.media_text == media { return }
+	if s.media_text == media do return
 	memory.free_string(s.media_text, context.allocator)
 	s.media_text = (strings.clone(media, context.allocator) or_else "")
 	s.media      = nil
@@ -214,7 +212,7 @@ sheet_set_media :: proc(e: ^Engine, s: ^Sheet, media: string) {
 // The constructed sheet's object is gone: so is the sheet, from wherever it was adopted.
 engine_constructed_destroy :: proc(e: ^Engine, id: u64) {
 	s := engine_find_sheet(e, id)
-	if s == nil || !s.constructed { return }
+	if s == nil || !s.constructed do return
 	if adopted_by_document(e, id) {
 		for x, i in collections.array_to_slice(&e.shadow.doc_adopted) { if x == id { collections.ordered_remove(&e.shadow.doc_adopted, i); break } }
 
@@ -239,14 +237,14 @@ engine_sheet_text :: proc(e: ^Engine, id: u64) -> string {
 engine_set_adopted :: proc(e: ^Engine, root: base.Handle, ids: []u64, document: bool) {
 	sh := &e.shadow
 	if document {
-		if slice.equal(collections.array_to_slice(&sh.doc_adopted), ids) { return }
+		if slice.equal(collections.array_to_slice(&sh.doc_adopted), ids) do return
 		collections.array_clear(&sh.doc_adopted)
 		collections.append_slice(&sh.doc_adopted, ids)
 		rules_stale(e)
 		return
 	}
 	old, had := collections.map_get(&sh.adopted, root)
-	if had && slice.equal(collections.array_to_slice(&old), ids) { return }
+	if had && slice.equal(collections.array_to_slice(&old), ids) do return
 	if len(ids) == 0 {
 		if had { collections.array_destroy(&old); collections.map_remove(&sh.adopted, root) }
 	} else {
@@ -304,7 +302,7 @@ sheet_copy :: proc(e: ^Engine, s: ^Sheet, depth: int = 0) -> ^Sheet {
 	k         := 0
 
 	for r in c.sheet.rules {
-		if r.kind != .Import { continue }
+		if r.kind != .Import do continue
 		slot := Import_Slot {rule = r, requested = true}
 		if k < s.imports.count && s.imports.data[k].child != nil && depth < SHEET_COPY_MAX_DEPTH { slot.child = sheet_copy(e, s.imports.data[k].child, depth + 1) }
 		collections.array_append(&c.imports, slot)
@@ -350,7 +348,7 @@ set_compile :: proc(e: ^Engine, key: string, sheets: []^Sheet) -> ^Rule_Set {
 // The roots whose set changed are listed in `e.shadow.changed` (until the caller clears it).
 scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 	sh := &e.shadow
-	if !sh.dirty { return }
+	if !sh.dirty do return
 	sh.dirty         = false
 	sh.resolved_once = true
 	// the sheets of each shadow tree, in tree order (owners' positions in their tree)
@@ -365,7 +363,7 @@ scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 	}
 
 	for _me0 in per_root.entries { if _me0.state != .Occupied do continue; root := _me0.key; l := _me0.value;
-		if l.count < 2 { continue }
+		if l.count < 2 do continue
 		pos := collections.map_make(base.Handle, int, l.count, context.temp_allocator)
 		k   := 0
 
@@ -388,7 +386,7 @@ scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 	fresh := collections.map_make(base.Handle, ^Rule_Set, per_root.count, context.temp_allocator)
 
 	for _me2 in per_root.entries { if _me2.state != .Occupied do continue; root := _me2.key; l := _me2.value;
-		if !dom.is_shadow_root(doc, root) || l.count == 0 { continue }
+		if !dom.is_shadow_root(doc, root) || l.count == 0 do continue
 		kb := strings.builder_make(0, context.temp_allocator)
 
 		for s in collections.array_to_slice(&l) {
@@ -474,7 +472,7 @@ shadow_set_of :: proc(e: ^Engine, root: base.Handle) -> ^Rule_Set {
 @(private)
 compound_host :: proc(comp: css.Compound) -> (host_only: bool, has: bool) {
 	for s in comp.simples {
-		if s.kind != .Pseudo_Class { continue }
+		if s.kind != .Pseudo_Class do continue
 		#partial switch s.pseudo {
 		case .Host, .Host_Context: return true, true
 		case .Is, .Where, .Not:
@@ -487,13 +485,13 @@ compound_host :: proc(comp: css.Compound) -> (host_only: bool, has: bool) {
 
 @(private)
 list_has_host :: proc(list: css.Selector_List, depth: int) -> bool {
-	if depth > HOST_LIST_MAX_DEPTH { return false }
+	if depth > HOST_LIST_MAX_DEPTH do return false
 
 	for &c in list {
 		for comp in c.compounds {
 			for s in comp.simples {
 				if s.kind == .Pseudo_Class && (s.pseudo == .Host || s.pseudo == .Host_Context) { return true }
-				if s.list != nil && list_has_host(s.list^, depth + 1) { return true }
+				if s.list != nil && list_has_host(s.list^, depth + 1) do return true
 			}
 		}
 	}
@@ -504,7 +502,7 @@ list_has_host :: proc(list: css.Selector_List, depth: int) -> bool {
 @(private)
 complex_uses_host_context :: proc(c: ^css.Complex) -> bool {
 	for comp in c.compounds {
-		for s in comp.simples { if s.kind == .Pseudo_Class && s.pseudo == .Host_Context { return true } }
+		for s in comp.simples { if s.kind == .Pseudo_Class && s.pseudo == .Host_Context do return true }
 	}
 
 	return false
@@ -527,12 +525,12 @@ Elem_Ctx :: struct {
 ctx_for_root :: proc(p: ^Pass, root: base.Handle) -> Elem_Ctx {
 	doc := p.mc.doc
 	n   := dom.get(doc, root)
-	if n == nil || !(.Is_Shadow in n.flags) { return {} }
+	if n == nil || !(.Is_Shadow in n.flags) do return {}
 	if (p.ctx_cache.entries == nil) { p.ctx_cache = collections.map_make(base.Handle, Elem_Ctx, 16, context.temp_allocator) }
 	if c, ok := collections.map_get(&p.ctx_cache, root); ok { return c }
 	host  := n.shadow
 	outer := ctx_for_root(p, dom.tree_root(doc, host))
-	c     := Elem_Ctx {set = shadow_set_of(p.e, root), root = root, host = host, depth = outer.depth + 1}
+	c     := Elem_Ctx {set = shadow_set_of(p.e, root), .root, .host, depth = outer.depth + 1}
 	collections.map_set(&p.ctx_cache, root, c)
 	return c
 }
@@ -541,7 +539,7 @@ ctx_for_root :: proc(p: ^Pass, root: base.Handle) -> Elem_Ctx {
 @(private)
 node_ctx :: proc(p: ^Pass, h: base.Handle) -> Elem_Ctx {
 	doc := p.mc.doc
-	if !dom.has_shadow_trees(doc) { return {} }
+	if !dom.has_shadow_trees(doc) do return {}
 	return ctx_for_root(p, dom.tree_root(doc, h))
 }
 
@@ -549,7 +547,7 @@ node_ctx :: proc(p: ^Pass, h: base.Handle) -> Elem_Ctx {
 @(private)
 child_ctx :: proc(p: ^Pass, parent: base.Handle, pc: Elem_Ctx, child: base.Handle) -> Elem_Ctx {
 	doc := p.mc.doc
-	if !dom.has_shadow_trees(doc) { return pc }
+	if !dom.has_shadow_trees(doc) do return pc
 	pn := dom.get(doc, parent)
 	if pn != nil && pn.kind == .Element && pn.shadow != base.NIL_HANDLE { return ctx_for_root(p, pn.shadow) }
 	cn := dom.get(doc, child)
@@ -569,7 +567,7 @@ child_ctx :: proc(p: ^Pass, parent: base.Handle, pc: Elem_Ctx, child: base.Handl
 flat_parent_element :: proc(doc: ^dom.Document, h: base.Handle) -> base.Handle {
 	p := dom.flat_parent(doc, h)
 	n := dom.get(doc, p)
-	if n == nil || n.kind != .Element { return base.NIL_HANDLE }
+	if n == nil || n.kind != .Element do return base.NIL_HANDLE
 	return p
 }
 
@@ -584,18 +582,18 @@ shadow_keyframes_lookup :: proc(e: ^Engine, name: string) -> ^Keyframes_Set {
 @(private)
 export_parts :: proc(n: ^dom.Node, names: []string) -> []string {
 	v, ok := attr(n, "exportparts")
-	if !ok { return nil }
+	if !ok do return nil
 	out := collections.array_make(string, 0, context.temp_allocator)
 
 	for item in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(item)
-		if t == "" { continue }
+		if t == "" do continue
 		inner, outer := t, t
 		if c := strings.index_byte(t, ':'); c >= 0 {
 			inner = strings.trim_space(t[:c])
 			outer = strings.trim_space(t[c + 1:])
 		}
-		if inner == "" || outer == "" { continue }
+		if inner == "" || outer == "" do continue
 
 		for nm in names { if nm == inner { collections.array_append(&out, outer); break } }
 	}
@@ -626,7 +624,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 
 	for slot := n.slot; slot != base.NIL_HANDLE && n_slots < SLOT_MAX_HOPS; n_slots += 1 {
 		sn := dom.get(doc, slot)
-		if sn == nil { break }
+		if sn == nil do break
 		slot = sn.slot
 	}
 
@@ -636,9 +634,8 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 			m.featureless = el
 
 			for &ent in collections.array_to_slice(&sc.set.host_entries) {
-				if !entry_live(p, &ent) { continue }
-				k, styled := entry_list_of(ent.complex.pseudo_element)
-				if !styled { continue }
+				if !entry_live(p, &ent) do continue
+				k := entry_list_of(ent.complex.pseudo_element) or_continue
 				if matches_complex(m, el, ent.complex) { add(p, ent, k, ctx.depth + 1 + u16(n_slots)) }
 			}
 		}
@@ -650,17 +647,16 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 		sc := ctx_for_root(p, dom.tree_root(doc, slot))
 		if sc.set != nil {
 			for &ent in collections.array_to_slice(&sc.set.slotted_entries) {
-				if !entry_live(p, &ent) { continue }
-				k, styled := entry_list_of(ent.complex.then_pseudo)
-				if !styled { continue }
+				if !entry_live(p, &ent) do continue
+				k := entry_list_of(ent.complex.then_pseudo) or_continue
 				m.featureless = sc.host
-				if !matches_complex(m, slot, ent.complex) { continue }
+				if !matches_complex(m, slot, ent.complex) do continue
 				if ent.complex.slotted != nil && !matches_compound_plain(m, el, ent.complex.slotted^) { continue }
 				add(p, ent, k, ctx.depth + 1 + u16(hops))
 			}
 		}
 		sn := dom.get(doc, slot)
-		if sn == nil { break }
+		if sn == nil do break
 		slot = sn.slot
 	}
 
@@ -679,9 +675,8 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 			rs := hc.set != nil ?hc.set: &p.e.rules
 
 			for &ent in collections.array_to_slice(&rs.part_entries) {
-				if !entry_live(p, &ent) { continue }
-				k, styled := entry_list_of(ent.complex.then_pseudo)
-				if !styled { continue }
+				if !entry_live(p, &ent) do continue
+				k   := entry_list_of(ent.complex.then_pseudo) or_continue
 				all := true
 
 				for want in ent.complex.parts {
@@ -692,9 +687,9 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 					if !found { all = false; break }
 				}
 
-				if !all { continue }
+				if !all do continue
 				m.featureless = hc.host
-				if !matches_complex(m, host, ent.complex) { continue }
+				if !matches_complex(m, host, ent.complex) do continue
 				m.featureless = base.NIL_HANDLE
 				ok := true
 
@@ -704,7 +699,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 			}
 
 			if own { own = false; continue }
-			if hc.root == base.NIL_HANDLE { break }
+			if hc.root == base.NIL_HANDLE do break
 			names = export_parts(dom.get(doc, host), names)
 			host  = hc.host
 		}

@@ -37,7 +37,7 @@ forms_queries_only_read_after_the_settle :: proc(t: ^testing.T) {
 	it: u32
 
 	for h, n in base.pool_next(&p.doc.nodes, &it) {
-		if n.kind != .Element { continue }
+		if n.kind != .Element do continue
 
 		for q in style.Control_Query { _, _ = forms_style_query(p, h, q) }
 	}

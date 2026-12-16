@@ -25,7 +25,6 @@ mem :: #import "std:memory"
 #import "std:sync"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 Mse_Channel :: struct {
 	refs:  i32, // atomic
@@ -48,7 +47,7 @@ mse_handle_vt := Object_VTable {
 	},
 }
 
-lookup_MediaSourceHandle :: proc(c: ^Call, h: u64) -> ^Mse_Handle_Object { return (^Mse_Handle_Object)(object_data(c.page, h, &mse_handle_vt)) }
+api_host_lookup_media_source_handle :: proc(c: ^Call, h: u64) -> ^Mse_Handle_Object { return (^Mse_Handle_Object)(object_data(c.page, h, &mse_handle_vt)) }
 
 Mse_Op :: enum u8 { Add, Remove_Buffer, Append, Abort, Remove_Range, Change_Type, Mode, Ts_Offset, Window, Duration, End, Live, Clear_Live }
 
@@ -59,7 +58,7 @@ Mse_Op :: enum u8 { Add, Remove_Buffer, Append, Abort, Remove_Range, Change_Type
 mse_channel_retain :: proc(ch: ^Mse_Channel) { intrinsics.atomic_add(&ch.refs, 1) }
 
 mse_channel_release :: proc(ch: ^Mse_Channel) {
-	if ch == nil || intrinsics.atomic_sub(&ch.refs, 1) != 1 { return }
+	if ch == nil || intrinsics.atomic_sub(&ch.refs, 1) != 1 do return
 	link_release(ch.link)
 	mem.free_ptr(ch, context.allocator)
 }
@@ -88,7 +87,7 @@ mse_unbind :: proc(ms: ^Media_Source_Object) {
 ////////////////////////////////
 // The worker's side
 
-MediaSource_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error) {
+api_host_media_source_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error) {
 	ms := source.data
 	if c.page.worker == nil || !mse_proxy(ms) { return 0, fail(c, .Not_Supported, "MediaSource.handle is for a MediaSource of a dedicated worker.") }
 	if ms.handle_obj == 0 {
@@ -103,14 +102,14 @@ MediaSource_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error
 // A command for the page's side (in order); the worker's state already shows its effect.
 mse_command :: proc(ms: ^Media_Source_Object, op: Mse_Op, rid: u32, a: f64 = 0, b: f64 = 0, text: string = "", data: []byte = nil) {
 	p := ms.page
-	if p.worker == nil { return }
+	if p.worker == nil do return
 	ms.seq += 1
 	m      := (mem.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id = .Mse_Command, u64(uintptr(ms.remote))
 	mse_channel_retain(ms.remote) // (the message's: msg_free lets it go)
 	m.code  = i64(op) | i64(rid) << 8 | i64(ms.seq) << 40
 	m.text  = (strings.clone(text, context.allocator) or_else "")
-	f      := [2]f64 {a, b}
+	f      := [a, b]
 	m.text2 = (strings.clone(string(([^]u8)(&f)[:size_of(f)]), context.allocator) or_else "")
 	if len(data) > 0 { m.bytes = (mem.make_slice(byte, len(data), context.allocator) or_else nil); copy(m.bytes, data) }
 	m.size = len(data)
@@ -123,7 +122,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	// (the channel lives while the worker's MediaSource does, and w_ms is nil once it went: then nothing is left to tell;
 	// a message that outlives every reference cannot come, the page's side holds one while it sends)
 	ms := ch.w_ms
-	if ms == nil { return }
+	if ms == nil do return
 	r        := Mse_Reader {b = m.bytes}
 	seq      := r_u32(&r)
 	state    := MS_State(r_u8(&r))
@@ -162,7 +161,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 			if !found { ms_remove_buffer(ms, i, false) }
 		}
 	}
-	if r.bad { return }
+	if r.bad do return
 	target: u64
 	switch m.code {
 	case MSE_TARGET_SOURCE: target = ms.self
@@ -199,7 +198,7 @@ r_take :: proc(r: ^Mse_Reader, n: int) -> []byte {
 @(private) mse_tokens: collections.Array(^Mse_Channel) // taken, not adopted yet (any thread: under mse_tokens_mu)
 @(private) mse_tokens_mu: sync.Mutex
 
-MediaSourceHandle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_Error) {
+api_host_media_source_handle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_Error) {
 	o := h.data
 	if o.detached { return 0, fail(c, .Data_Clone, "DataCloneError: the MediaSourceHandle was transferred before.") }
 	o.detached = true
@@ -210,7 +209,7 @@ MediaSourceHandle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_
 	return u64(uintptr(o.ch)), .None
 }
 
-MediaSourceHandle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
+api_host_media_source_handle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
 	ch    := (^Mse_Channel)(uintptr(token))
 	found := false
 	sync.mutex_lock(&mse_tokens_mu)
@@ -239,7 +238,7 @@ mse_tokens_shutdown :: proc() {
 // The page's side
 
 // element.srcObject = handle (0: null).
-HTMLMediaElement_setSourceHandle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -> Api_Error {
+api_host_html_media_element_set_source_handle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -> Api_Error {
 	el := element.data
 	var_h: ^Mse_Handle_Object
 	if handle != 0 {
@@ -272,8 +271,8 @@ mse_attach_channel :: proc(el: ^Media_Element) {
 	mse_channel_retain(ch)
 	ch.ui_ms       = ms
 	ms.self        = object_create(p, &media_source_vt, ms, 0)
-	ms.list_all    = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { ms = ms }), 0)
-	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { ms = ms, active = true }), 0)
+	ms.list_all    = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms }), 0)
+	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms, active = true }), 0)
 	ms_attach(el, ms)
 }
 
@@ -288,7 +287,7 @@ mse_forward :: proc(p: ^Page, handle: u64, type: string) -> bool {
 	} else if sb := (^Source_Buffer_Object)(object_data(p, handle, &source_buffer_vt)); sb != nil {
 		ms, target = sb.ms, i64(sb.rid)
 	}
-	if ms == nil || !ms.remote_ui || ms.remote == nil { return false }
+	if ms == nil || !ms.remote_ui || ms.remote == nil do return false
 	b := collections.array_make(byte, 0, context.temp_allocator)
 	w_u32(&b, ms.seq)
 	collections.array_append(&b, u8(ms.state))
@@ -326,7 +325,7 @@ mse_ui_command :: proc(m: ^Worker_Msg) {
 	op  := Mse_Op(m.code & 0xFF)
 	rid := u32((m.code >> 8) & 0xFFFF_FFFF)
 	seq := u32(m.code >> 40)
-	if ms == nil { return } // no element plays it (the worker checked the state: it went meanwhile)
+	if ms == nil do return // no element plays it (the worker checked the state: it went meanwhile)
 	ms.seq = seq // (done from here on: the snapshots of the events it causes say so)
 	f: [2]f64
 	if len(m.text2) == size_of(f) { intrinsics.mem_copy(&f, raw_data(m.text2), size_of(f)) }
@@ -341,26 +340,26 @@ mse_ui_command :: proc(m: ^Worker_Msg) {
 	switch op {
 	case .Add:
 		ms.next_rid = rid // (MediaSource_addSourceBuffer gives it to the new buffer)
-		MediaSource_addSourceBuffer(&c, src, m.text)
-	case .Remove_Buffer: MediaSource_removeSourceBuffer(&c, src, b)
+		api_host_media_source_add_source_buffer(&c, src, m.text)
+	case .Remove_Buffer: api_host_media_source_remove_source_buffer(&c, src, b)
 	case .Append:
-		if SourceBuffer_appendBuffer(&c, b, m.bytes) != .None {
+		if api_host_source_buffer_append_buffer(&c, b, m.bytes) != .None {
 			// (refused here, a full buffer: the worker hears of it as a failed append)
 			mse_fire(ms.page, sb.self, "error")
 			mse_fire(ms.page, sb.self, "updateend")
 		}
-	case .Abort: SourceBuffer_abort(&c, b)
-	case .Remove_Range: SourceBuffer_remove(&c, b, f[0], f[1])
-	case .Change_Type: SourceBuffer_changeType(&c, b, m.text)
-	case .Mode: SourceBuffer_set_mode(&c, b, m.text)
-	case .Ts_Offset: SourceBuffer_set_timestampOffset(&c, b, f[0])
+	case .Abort: api_host_source_buffer_abort(&c, b)
+	case .Remove_Range: api_host_source_buffer_remove(&c, b, f[0], f[1])
+	case .Change_Type: api_host_source_buffer_change_type(&c, b, m.text)
+	case .Mode: api_host_source_buffer_set_mode(&c, b, m.text)
+	case .Ts_Offset: api_host_source_buffer_set_timestamp_offset(&c, b, f[0])
 	case .Window:
 		sb.win_start, sb.win_end = 0, math.inf_f64(1)
-		SourceBuffer_set_appendWindowEnd(&c, b, f[1])
-		SourceBuffer_set_appendWindowStart(&c, b, f[0])
-	case .Duration: MediaSource_set_duration(&c, src, f[0])
-	case .End: MediaSource_endOfStream(&c, src, m.text)
-	case .Live: MediaSource_setLiveSeekableRange(&c, src, f[0], f[1])
-	case .Clear_Live: MediaSource_clearLiveSeekableRange(&c, src)
+		api_host_source_buffer_set_append_window_end(&c, b, f[1])
+		api_host_source_buffer_set_append_window_start(&c, b, f[0])
+	case .Duration: api_host_media_source_set_duration(&c, src, f[0])
+	case .End: api_host_media_source_end_of_stream(&c, src, m.text)
+	case .Live: api_host_media_source_set_live_seekable_range(&c, src, f[0], f[1])
+	case .Clear_Live: api_host_media_source_clear_live_seekable_range(&c, src)
 	}
 }

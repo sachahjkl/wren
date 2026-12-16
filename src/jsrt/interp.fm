@@ -14,7 +14,6 @@
 // (107 -> 81 KB of Wasm, 132 -> 79 locals, fib 12 % faster). The frame itself is 3.5 KiB, the slots of the Values that calls
 // return or take by address, each with its own: Odin gives LLVM no lifetimes to share them.
 
-#import "std:reflect"
 #import "std:collections"
 #import "std:memory"
 
@@ -154,7 +153,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 						f.sp = sp
 						continue frames
 					}
-					if thrown { continue }
+					if thrown do continue
 				} else if pc < len(code) {
 					jit_record(f, Opcode(code[pc]), pc, sp)
 				}
@@ -726,7 +725,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 								break
 							}
 							if object_has_elements(p) || p.class == .proxy || p.class == .module_ns || p.class == .string || is_typed_array_class(p.class) { break }
-							if p.class == .host && host_exotic_of(rt, p) != nil { break }
+							if p.class == .host && host_exotic_of(rt, p) != nil do break
 							p = p.shape.proto
 							if p == nil { v = UNDEFINED; fast = true; break }
 						}
@@ -923,9 +922,9 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					case 0:
 						d = Prop_Desc {value = fn, flags = flags + {.writable}, has = {.value, .writable, .enumerable, .configurable}}
 					case 1:
-						d = Prop_Desc {getter = fn, setter = UNDEFINED, flags = flags, has = {.get, .enumerable, .configurable}}
+						d = Prop_Desc {getter = fn, setter = UNDEFINED, .flags, has = {.get, .enumerable, .configurable}}
 					case:
-						d = Prop_Desc {getter = UNDEFINED, setter = fn, flags = flags, has = {.set, .enumerable, .configurable}}
+						d = Prop_Desc {getter = UNDEFINED, setter = fn, .flags, has = {.set, .enumerable, .configurable}}
 					}
 					if define_own_property(ctx, as_obj(obj), a, d, true) < 0 { exc = true; break }
 					sp -= 1 + ofs
@@ -1668,7 +1667,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					pc     += 2
 					val    := locals[idx]
 					method := locals[idx + 1]
-					if is_nullish(val) || val.tag == .uninitialized { break }
+					if is_nullish(val) || val.tag == .uninitialized do break
 					f.pc = pc
 					r   := call_internal(ctx, method, val, UNDEFINED, {}, false)
 					if is_exception(r) {
@@ -1739,7 +1738,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					f.sp = sp
 					return UNDEFINED, exc ? .exception: .ret
 				}
-				if !exc { continue }
+				if !exc do continue
 			}
 
 			// --- exception unwinding ---
@@ -1755,7 +1754,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 						if v.u.cv.owner != u32(uintptr(b)) || pos < 0 || pos >= len(code) || (pos == 0 && sp < 2) {
 							continue // a marker that cannot be this frame's (malformed bytecode moved it)
 						}
-						if pos != 0 && catch_level_at(b, pos) != sp + 1 { continue } // not at its verified height
+						if pos != 0 && catch_level_at(b, pos) != sp + 1 do continue // not at its verified height
 						if pos == 0 {
 							// a for-of iterator: close it, keeping the pending exception
 							sp -= 1
@@ -1770,7 +1769,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					}
 				}
 			}
-			if caught { continue }
+			if caught do continue
 			if f.stackless != .no {
 				// uncaught in a frame this activation pushed: pop it and unwind the caller from its call site
 				f   = frame_pop(rt, f)
@@ -1785,7 +1784,7 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 }
 
 @(private = "file")
-finish :: #force_inline proc(f: ^Frame, rt: ^Runtime, v: Value, root_base: int) -> (Value, Exit_Kind) {
+finish :: #force_inline proc(_: ^Frame, rt: ^Runtime, v: Value, root_base: int) -> (Value, Exit_Kind) {
 	temp_reset(rt, root_base)
 	root(rt, v)
 	return v, .ret
@@ -1796,7 +1795,7 @@ finish :: #force_inline proc(f: ^Frame, rt: ^Runtime, v: Value, root_base: int) 
 // The setter o.a = v would call, found as put_field's own lookups find properties: nil when the walk meets anything else
 // than an accessor first (a data property, nothing, an object with a [[Set]] of its own): set_property decides then.
 script_setter :: #force_no_inline proc(v: Value, a: Atom) -> ^Object {
-	if v.tag != .object { return nil }
+	if v.tag != .object do return nil
 	p := as_obj(v)
 
 	for p != nil {
@@ -1811,16 +1810,16 @@ script_setter :: #force_no_inline proc(v: Value, a: Atom) -> ^Object {
 
 to_property_key_value :: proc(ctx: ^_Pkg_Context, v: Value) -> Value {
 	a, ok := to_property_key(ctx, v)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return atom_to_value(ctx.rt, a)
 }
 
 has_unscopable :: #force_no_inline proc(ctx: ^_Pkg_Context, obj: Value, a: Atom) -> int {
 	u := get(ctx, obj, well_known_atom(.unscopables))
-	if is_exception(u) { return -1 }
-	if u.tag != .object { return 0 }
+	if is_exception(u) do return -1
+	if u.tag != .object do return 0
 	v := get(ctx, u, a)
-	if is_exception(v) { return -1 }
+	if is_exception(v) do return -1
 	return to_boolean(v) ?1: 0
 }
 
@@ -1847,11 +1846,11 @@ BC_ARGS_IN_CELL :: u8(2)
 
 mapped_args_in_cell :: proc(b: ^Function_Bytecode) -> bool {
 	if u8((b.gc >> 6) & 3) & BC_ARGS_SEEN == 0 {
-		b.gc |= ((u8(BC_ARGS_SEEN) & 3) << 6)
+		b.gc |= ((BC_ARGS_SEEN & 3) << 6)
 		ok   := b.func_kind == .normal
 
 		for v in b.cpool {
-			if v.tag != .function_bc { continue }
+			if v.tag != .function_bc do continue
 
 			for cv in (cast(^Function_Bytecode) v.u.ptr).closure_vars { if cv.closure_type == .arg { ok = false } }
 		}
@@ -1862,7 +1861,7 @@ mapped_args_in_cell :: proc(b: ^Function_Bytecode) -> bool {
 			if int(code[pc]) >= OPCODE_COUNT || Opcode(code[pc]) == .eval || Opcode(code[pc]) == .apply_eval { ok = false }
 		}
 
-		if ok { b.gc |= ((u8(BC_ARGS_IN_CELL) & 3) << 6) }
+		if ok { b.gc |= ((BC_ARGS_IN_CELL & 3) << 6) }
 	}
 	return u8((b.gc >> 6) & 3) & BC_ARGS_IN_CELL != 0
 }
@@ -1931,12 +1930,12 @@ build_mapped_arguments :: proc(ctx: ^_Pkg_Context, f: ^Frame, mapped: int) -> Va
 
 // js_function_apply as used by OP_apply: magic 0 call, 1 construct, 2 Reflect.apply.
 function_apply :: proc(ctx: ^_Pkg_Context, fn, this_arg, array_arg: Value, magic: int) -> Value {
-	if !is_callable(fn) { return throw_not_a_function(ctx) }
+	if !is_callable(fn) do return throw_not_a_function(ctx)
 	if is_nullish(array_arg) && magic != 2 {
 		return call_internal(ctx, fn, this_arg, UNDEFINED, {}, false)
 	}
 	list, ok := build_arg_list(ctx, array_arg)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	if magic & 1 != 0 {
 		if !is_constructor(fn) { return throw_type_error(ctx, "not a constructor") }
 		return call_internal(ctx, fn, UNDEFINED, this_arg, list, true)
@@ -1952,7 +1951,7 @@ build_arg_list :: proc(ctx: ^_Pkg_Context, a: Value) -> ([]Value, bool) {
 		return nil, false
 	}
 	n, ok := length_of_array_like(ctx, a)
-	if !ok { return nil, false }
+	if !ok do return nil, false
 	if n > APPLY_MAX_ARGS {
 		throw_range_error(ctx, "too many arguments in function call")
 		return nil, false
@@ -1972,7 +1971,7 @@ build_arg_list :: proc(ctx: ^_Pkg_Context, a: Value) -> ([]Value, bool) {
 
 	for i in 0..<int(n) {
 		v := get_index(ctx, a, i64(i))
-		if is_exception(v) { return nil, false }
+		if is_exception(v) do return nil, false
 		list[i] = v
 	}
 
@@ -1993,7 +1992,7 @@ append_enumerate :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp
 		ad := &so.data.(Array_Data)
 
 		for i in 0..<int(ad.count) {
-			if create_data_index(ctx, arr, pos, ad.values[i]) < 0 { return false }
+			if create_data_index(ctx, arr, pos, ad.values[i]) < 0 do return false
 			pos += 1
 		}
 
@@ -2001,14 +2000,13 @@ append_enumerate :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp
 		return true
 	}
 	it := get_iterator(ctx, src, false)
-	if is_exception(it) { return false }
+	if is_exception(it) do return false
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) { return false }
+	if is_exception(next) do return false
 
 	for {
-		v, done, ok := iterator_step_value(ctx, it, next)
-		if !ok { return false }
-		if done { break }
+		v, done := iterator_step_value(ctx, it, next) or_return
+		if done do break
 		if create_data_index(ctx, arr, pos, v) < 0 {
 			iterator_close(ctx, it, true)
 			return false
@@ -2023,24 +2021,24 @@ append_enumerate :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp
 // A fast array iterated by the unmodified %ArrayIteratorPrototype%.next with the original
 // Array.prototype[@@iterator]: element access has no observable side effects.
 is_fast_array_iteration :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
-	if o.class != .array || !(((o.bits >> 2) & 1) != 0) { return false }
-	if o.data.(Array_Data).count != array_length_u32(o) { return false }
-	if o.shape.proto != ctx.class_proto[.array] { return false }
-	if shape_find(o.shape, well_known_atom(.iterator)) >= 0 { return false }
+	if o.class != .array || !(((o.bits >> 2) & 1) != 0) do return false
+	if o.data.(Array_Data).count != array_length_u32(o) do return false
+	if o.shape.proto != ctx.class_proto[.array] do return false
+	if shape_find(o.shape, well_known_atom(.iterator)) >= 0 do return false
 	ap := ctx.class_proto[.array]
 	i  := shape_find(ap.shape, well_known_atom(.iterator))
 	if i < 0 || ap.shape.props.data[i].kind != .data || ap.slots[i].value.u.ptr != ctx.array_proto_values { return false }
 	ip := ctx.class_proto[.array_iterator]
 	j  := shape_find(ip.shape, pa(.A_next))
-	if j < 0 || ip.shape.props.data[j].kind != .data { return false }
+	if j < 0 || ip.shape.props.data[j].kind != .data do return false
 	nv := ip.slots[j].value
-	if nv.tag != .object || as_obj(nv).class != .c_function { return false }
+	if nv.tag != .object || as_obj(nv).class != .c_function do return false
 	return as_obj(nv).data.(Native_Data).fn == array_iterator_next_native
 }
 
 // CopyDataProperties(target, source, excluded).
 copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value, setprop: bool) -> bool {
-	if source.tag != .object { return true }
+	if source.tag != .object do return true
 	rt  := ctx.rt
 	src := as_obj(source)
 	excl: ^Object = excluded.tag == .object ?as_obj(excluded): nil
@@ -2052,17 +2050,17 @@ copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value
 		for p, i in collections.to_slice(&sh.props) {
 			v: Value
 			if src.shape == sh {
-				if .enumerable not_in p.flags { continue }
+				if .enumerable not_in p.flags do continue
 				v = src.slots[i].value
 			} else {
 				e := own_enumerable(ctx, src, p.atom)
-				if e < 0 { return false }
-				if e == 0 { continue }
+				if e < 0 do return false
+				if e == 0 do continue
 				v = get(ctx, source, p.atom)
-				if is_exception(v) { return false }
+				if is_exception(v) do return false
 			}
 			if setprop {
-				if set(ctx, target, p.atom, v) < 0 { return false }
+				if set(ctx, target, p.atom, v) < 0 do return false
 			} else if slot := object_append_by_transition(rt, as_obj(target), p.atom, CWE); slot != nil {
 				slot.value = v
 			} else if create_data_property(ctx, as_obj(target), p.atom, v) < 0 {
@@ -2073,23 +2071,23 @@ copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value
 		return true
 	}
 	keys := collections.array_make(Atom, 16, tmp(rt))
-	if !own_property_keys(ctx, src, &keys) { return false }
+	if !own_property_keys(ctx, src, &keys) do return false
 
 	for k in collections.to_slice(&keys) {
 		if excl != nil {
 			r := get_own_property(ctx, excl, k, nil)
-			if r < 0 { return false }
-			if r == 1 { continue }
+			if r < 0 do return false
+			if r == 1 do continue
 		}
 		e := own_enumerable(ctx, src, k)
-		if e < 0 { return false }
-		if e == 0 { continue }
+		if e < 0 do return false
+		if e == 0 do continue
 		v := get(ctx, source, k)
-		if is_exception(v) { return false }
+		if is_exception(v) do return false
 		if setprop {
-			if set(ctx, target, k, v) < 0 { return false }
+			if set(ctx, target, k, v) < 0 do return false
 		} else {
-			if create_data_property(ctx, as_obj(target), k, v) < 0 { return false }
+			if create_data_property(ctx, as_obj(target), k, v) < 0 do return false
 		}
 	}
 
@@ -2112,29 +2110,29 @@ copy_source_is_plain :: proc(rt: ^Runtime, src: ^Object) -> bool {
 
 // SetFunctionName for an anonymous function value (only if it has no own "name").
 define_object_name :: proc(ctx: ^_Pkg_Context, v: Value, name: Atom) -> int {
-	if name == ATOM_NULL || v.tag != .object { return 0 }
+	if name == ATOM_NULL || v.tag != .object do return 0
 	o := as_obj(v)
-	if object_has_name(o) { return 0 }
+	if object_has_name(o) do return 0
 	return define_own_property(ctx, o, pa(.A_name), data_desc(mk_str(atom_to_string(ctx.rt, name)), {.configurable}), true)
 }
 
 define_object_name_computed :: proc(ctx: ^_Pkg_Context, v: Value, key: Value) -> int {
-	if v.tag != .object { return 0 }
+	if v.tag != .object do return 0
 	o := as_obj(v)
-	if object_has_name(o) { return 0 }
+	if object_has_name(o) do return 0
 	a, ok := to_property_key(ctx, key)
-	if !ok { return -1 }
+	if !ok do return -1
 	return define_own_property(ctx, o, pa(.A_name), data_desc(function_name_value(ctx, a, ""), {.configurable}), true)
 }
 
 @(private = "file")
 object_has_name :: proc(o: ^Object) -> bool {
 	i := shape_find(o.shape, pa(.A_name))
-	if i < 0 { return false }
+	if i < 0 do return false
 	p := o.shape.props.data[i]
-	if p.kind != .data { return true }
+	if p.kind != .data do return true
 	v := o.slots[i].value
-	if v.tag != .string { return true }
+	if v.tag != .string do return true
 	return as_str(v).len != 0
 }
 
@@ -2195,7 +2193,7 @@ define_class :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp: in
 				return false
 			}
 			pp := get(ctx, parent_class, pa(.A_prototype))
-			if is_exception(pp) { return false }
+			if is_exception(pp) do return false
 			if !is_null(pp) && pp.tag != .object {
 				throw_type_error(ctx, "parent prototype must be an object or null")
 				return false
@@ -2218,7 +2216,7 @@ define_class :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp: in
 	if computed {
 		if define_object_name_computed(ctx, mk_obj(ctor), stack[sp - 3]) < 0 { return false }
 	} else {
-		if define_object_name(ctx, mk_obj(ctor), name) < 0 { return false }
+		if define_object_name(ctx, mk_obj(ctor), name) < 0 do return false
 	}
 	if define_own_property(ctx, proto, pa(.A_constructor), data_desc(mk_obj(ctor), CW), true) < 0 { return false }
 	if define_own_property(ctx, ctor, pa(.A_prototype), data_desc(mk_obj(proto), {}), true) < 0 { return false }
@@ -2239,9 +2237,9 @@ private_atom :: proc(ctx: ^_Pkg_Context, name: Value) -> (Atom, bool) {
 }
 
 get_private_field :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name: Value) -> Value {
-	if obj.tag != .object { return throw_not_object(ctx) }
+	if obj.tag != .object do return throw_not_object(ctx)
 	a, ok := private_atom(ctx, name)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := as_obj(obj)
 	i := shape_find(o.shape, a)
 	if i < 0 { return throw_type_error(ctx, cat(ctx, "private class field '", atom_utf8(ctx.rt, a), "' does not exist")) }
@@ -2251,7 +2249,7 @@ get_private_field :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name: Value)
 set_private_field :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name, val: Value) -> int {
 	if obj.tag != .object { throw_not_object(ctx); return -1 }
 	a, ok := private_atom(ctx, name)
-	if !ok { return -1 }
+	if !ok do return -1
 	o := as_obj(obj)
 	i := shape_find(o.shape, a)
 	if i < 0 {
@@ -2265,7 +2263,7 @@ set_private_field :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name, val: V
 define_private_field :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name, val: Value) -> int {
 	if obj.tag != .object { throw_not_object(ctx); return -1 }
 	a, ok := private_atom(ctx, name)
-	if !ok { return -1 }
+	if !ok do return -1
 	o := as_obj(obj)
 	if !((o.bits & 1) != 0) {
 		throw_type_error(ctx, "object is not extensible")
@@ -2331,9 +2329,9 @@ private_in :: #force_no_inline proc(ctx: ^_Pkg_Context, obj, name: Value) -> int
 		throw_type_error(ctx, "invalid 'in' operand")
 		return -1
 	}
-	if name.tag == .object { return check_brand(ctx, obj, name) }
+	if name.tag == .object do return check_brand(ctx, obj, name)
 	a, ok := private_atom(ctx, name)
-	if !ok { return -1 }
+	if !ok do return -1
 	return shape_find(as_obj(obj).shape, a) >= 0 ?1: 0
 }
 
@@ -2348,7 +2346,7 @@ new_suppressed_error :: proc(ctx: ^_Pkg_Context, err, suppressed: Value) -> Valu
 }
 
 @(private = "file")
-sync_dispose_wrapper :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+sync_dispose_wrapper :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	d := native_data(ctx)
 	r := call(ctx, d[0], this, {})
 	if is_exception(r) {
@@ -2359,7 +2357,7 @@ sync_dispose_wrapper :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, mag
 }
 
 using_check :: #force_no_inline proc(ctx: ^_Pkg_Context, val: Value, hint: int) -> (Value, bool) {
-	if is_nullish(val) { return UNDEFINED, true }
+	if is_nullish(val) do return UNDEFINED, true
 	if val.tag != .object {
 		throw_type_error(ctx, "not an object")
 		return UNDEFINED, false
@@ -2368,15 +2366,15 @@ using_check :: #force_no_inline proc(ctx: ^_Pkg_Context, val: Value, hint: int) 
 	m: Value
 	if hint == 1 {
 		m = get(ctx, val, well_known_atom(.async_dispose))
-		if is_exception(m) { return UNDEFINED, false }
+		if is_exception(m) do return UNDEFINED, false
 		if is_nullish(m) {
 			m = get(ctx, val, well_known_atom(.dispose))
-			if is_exception(m) { return UNDEFINED, false }
+			if is_exception(m) do return UNDEFINED, false
 			sync_fallback = true
 		}
 	} else {
 		m = get(ctx, val, well_known_atom(.dispose))
-		if is_exception(m) { return UNDEFINED, false }
+		if is_exception(m) do return UNDEFINED, false
 	}
 	if is_nullish(m) {
 		throw_type_error(ctx, "value is not disposable")

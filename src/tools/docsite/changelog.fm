@@ -27,15 +27,14 @@ Release :: struct {
 read_releases :: proc() -> []Release {
 	dates       := changelog_dates()
 	infos, derr := os.read_directory("docs/releases", context.allocator)
-	if derr != .None { return nil }
+	if derr != .None do return nil
 	releases := collections.array_make(Release, 0, context.allocator)
 
 	for fi in infos {
 		if fi.type == .Directory || !strings.has_prefix(fi.name, "v") || !strings.has_suffix(fi.name, ".md") { continue }
-		version    := fi.name[1:len(fi.name) - 3]
-		data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
-		if rerr != .None { continue }
-		r := Release {version = version, date = collections.get(&dates, version) or_else ""}
+		version := fi.name[1:len(fi.name) - 3]
+		data    := os.read_entire_file(fi.fullpath, context.allocator) or_continue
+		r       := Release {.version, date = collections.get(&dates, version) or_else ""}
 		release_bullets(string(data), &r)
 		collections.append(&releases, r)
 	}
@@ -46,11 +45,11 @@ read_releases :: proc() -> []Release {
 
 build_changelog_page :: proc(releases: []Release) {
 	page_bytes, perr := os.read_entire_file(CHANGELOG_PAGE, context.allocator)
-	if perr != .None { return } // a checkout without the site
+	if perr != .None do return // a checkout without the site
 	page := string(page_bytes)
 	b0   := strings.index_string(page, MARK_BEGIN)
 	b1   := strings.index_string(page, MARK_END)
-	if b0 < 0 || b1 < b0 { return }
+	if b0 < 0 || b1 < b0 do return
 
 	out := strings.builder_make(0, context.allocator)
 	strings.builder_write_string(&out, page[:b0 + len(MARK_BEGIN)])
@@ -68,14 +67,14 @@ build_changelog_page :: proc(releases: []Release) {
 changelog_dates :: proc() -> collections.Map(string, string) {
 	m         := collections.map_make(string, string, 0, context.allocator)
 	data, err := os.read_entire_file("CHANGELOG.md", context.allocator)
-	if err != .None { return m }
+	if err != .None do return m
 	text := string(data)
 
 	for line in strings.lines_iterator(&text) {
-		if !strings.has_prefix(line, "## [") { continue }
+		if !strings.has_prefix(line, "## [") do continue
 		rest    := strings.trim_space(line[4:])
 		bracket := strings.index_string(rest, "] - ")
-		if bracket < 0 || len(rest) < bracket + 14 { continue }
+		if bracket < 0 || len(rest) < bracket + 14 do continue
 		date := rest[bracket + 4:bracket + 14]
 		if date[4] == '-' && date[7] == '-' { collections.set(&m, rest[:bracket], date) }
 	}
@@ -91,7 +90,7 @@ version_less :: proc(a, b: string) -> bool {
 		x, y := 0, 0
 		if i < len(pa) { x, _ = strconv.parse_int(pa[i]) }
 		if i < len(pb) { y, _ = strconv.parse_int(pb[i]) }
-		if x != y { return x < y }
+		if x != y do return x < y
 	}
 
 	return false
@@ -197,11 +196,11 @@ write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 }
 
 long_date :: proc(d: string) -> string {
-	months := [12]string {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	months := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 	y, _   := strconv.parse_int(d[0:4])
 	m, _   := strconv.parse_int(d[5:7])
 	day, _ := strconv.parse_int(d[8:10])
-	if m < 1 || m > 12 { return d }
+	if m < 1 || m > 12 do return d
 	return fmt.to_string("{} {}, {}", months[m - 1], day, y)
 }
 
@@ -245,7 +244,7 @@ write_inline :: proc(b: ^strings.Builder, s: string) {
 // A home page names the latest version between <!-- latest --> and <!-- /latest -->, and its download links are that version's files.
 stamp_latest_version :: proc(path, version: string) {
 	data, err := os.read_entire_file(path, context.allocator)
-	if err != .None { return }
+	if err != .None do return
 	emit(path, stamp_download_links(stamp(string(data), "<!-- latest -->", "<!-- /latest -->", version), version))
 }
 
@@ -261,15 +260,15 @@ stamp_download_links :: proc(page, version: string) -> string {
 
 	for {
 		at := strings.index_string(rest, DOWNLOAD_PREFIX)
-		if at < 0 { break }
+		if at < 0 do break
 		at += len(DOWNLOAD_PREFIX)
 		strings.builder_write_string(&b, rest[:at])
 		rest   = rest[at:]
 		slash := strings.index_byte(rest, '/')
-		if slash < 0 { break }
+		if slash < 0 do break
 		old  := rest[:slash]
 		file := (strings.concatenate([]string {DOWNLOAD_FILE_PREFIX, old, "-"}, context.temp_allocator) or_else "")
-		if !strings.has_prefix(rest[slash:], file) { continue } // not a file of ours: left as it is
+		if !strings.has_prefix(rest[slash:], file) do continue // not a file of ours: left as it is
 		strings.builder_write_string(&b, version)
 		strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
 		strings.builder_write_string(&b, version)
@@ -284,9 +283,9 @@ stamp_download_links :: proc(page, version: string) -> string {
 // `page` with what is between the markers `begin` and `end` replaced by `content` (unchanged without them).
 stamp :: proc(page, begin, end, content: string) -> string {
 	a := strings.index_string(page, begin)
-	if a < 0 { return page }
+	if a < 0 do return page
 	a += len(begin)
 	b := strings.index_string(page[a:], end)
-	if b < 0 { return page }
+	if b < 0 do return page
 	return (strings.concatenate([]string {page[:a], content, page[a + b:]}, context.allocator) or_else "")
 }

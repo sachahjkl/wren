@@ -49,8 +49,8 @@ path_clone :: proc(p: ^Path, allocator: Allocator = context.allocator) -> Path {
 
 // Appends `src` as it is after `m` transformed it (Path2D.addPath, the CTM applied to a Path2D being drawn).
 path_append :: proc(p: ^Path, src: ^Path, m: Matrix) {
-	if !matrix_finite(m) || src.verbs.count == 0 { return }
-	if p.limit > 0 && p.pts.count + src.pts.count > p.limit { return }
+	if !matrix_finite(m) || src.verbs.count == 0 do return
+	if p.limit > 0 && p.pts.count + src.pts.count > p.limit do return
 	// the first segment of a path that did not start with a move would join the current subpath: say so
 	if p.closed && src.verbs.count > 0 && src.verbs.data[0] != .Move { collections.append(&p.verbs, Verb.Move); collections.append(&p.pts, p.start) }
 
@@ -71,7 +71,7 @@ clamp_pt :: #force_inline proc "contextless" (p: [2]f64) -> [2]f64 { return { cl
 
 @(private)
 all_finite :: proc "contextless" (vs: ..f64) -> bool {
-	for v in vs { if !is_finite(v) { return false } }
+	for v in vs { if !is_finite(v) do return false }
 
 	return true
 }
@@ -88,7 +88,7 @@ add_move :: proc(p: ^Path, d: [2]f64) {
 // its first point. false: there is none and the caller must begin one.
 @(private)
 continue_subpath :: proc(p: ^Path) -> bool {
-	if !p.has { return false }
+	if !p.has do return false
 	if p.closed {
 		collections.append(&p.verbs, Verb.Move)
 		collections.append(&p.pts, p.start)
@@ -101,12 +101,12 @@ continue_subpath :: proc(p: ^Path) -> bool {
 full :: #force_inline proc(p: ^Path) -> bool { return p.limit > 0 && p.pts.count >= p.limit }
 
 path_move_to :: proc(p: ^Path, m: Matrix, x, y: f64) {
-	if !all_finite(x, y) || full(p) { return }
+	if !all_finite(x, y) || full(p) do return
 	add_move(p, clamp_pt(matrix_apply(m, {x, y})))
 }
 
 path_line_to :: proc(p: ^Path, m: Matrix, x, y: f64) {
-	if !all_finite(x, y) || full(p) { return }
+	if !all_finite(x, y) || full(p) do return
 	d := clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, d); return }
 	collections.append(&p.verbs, Verb.Line)
@@ -115,7 +115,7 @@ path_line_to :: proc(p: ^Path, m: Matrix, x, y: f64) {
 }
 
 path_quad_to :: proc(p: ^Path, m: Matrix, cx, cy, x, y: f64) {
-	if !all_finite(cx, cy, x, y) || full(p) { return }
+	if !all_finite(cx, cy, x, y) || full(p) do return
 	c, d := clamp_pt(matrix_apply(m, {cx, cy})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c) }
 	collections.append(&p.verbs, Verb.Quad)
@@ -124,7 +124,7 @@ path_quad_to :: proc(p: ^Path, m: Matrix, cx, cy, x, y: f64) {
 }
 
 path_cubic_to :: proc(p: ^Path, m: Matrix, c1x, c1y, c2x, c2y, x, y: f64) {
-	if !all_finite(c1x, c1y, c2x, c2y, x, y) || full(p) { return }
+	if !all_finite(c1x, c1y, c2x, c2y, x, y) || full(p) do return
 	c1, c2, d := clamp_pt(matrix_apply(m, {c1x, c1y})), clamp_pt(matrix_apply(m, {c2x, c2y})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c1) }
 	collections.append(&p.verbs, Verb.Cubic)
@@ -133,13 +133,13 @@ path_cubic_to :: proc(p: ^Path, m: Matrix, c1x, c1y, c2x, c2y, x, y: f64) {
 }
 
 path_close :: proc(p: ^Path) {
-	if !p.has || p.closed { return }
+	if !p.has || p.closed do return
 	collections.append(&p.verbs, Verb.Close)
 	p.cur, p.closed = p.start, true
 }
 
 path_rect :: proc(p: ^Path, m: Matrix, x, y, w, h: f64) {
-	if !all_finite(x, y, w, h) { return }
+	if !all_finite(x, y, w, h) do return
 	path_move_to(p, m, x, y)
 	path_line_to(p, m, x + w, y)
 	path_line_to(p, m, x + w, y + h)
@@ -152,7 +152,7 @@ path_rect :: proc(p: ^Path, m: Matrix, x, y, w, h: f64) {
 // `to_dev` maps unit-circle space to device space (center, radii, rotation and the CTM folded in).
 @(private)
 arc_segments :: proc(p: ^Path, to_dev: Matrix, a0, sweep: f64) {
-	if sweep == 0 { return }
+	if sweep == 0 do return
 	n    := max(int(math.ceiling(abs(sweep) / (3.14159265358979323846 * 0.5) - 1e-9)), 1)
 	step := sweep / f64(n)
 	k    := 4.0 / 3.0 * math.tan(step * 0.25)
@@ -174,9 +174,9 @@ arc_segments :: proc(p: ^Path, to_dev: Matrix, a0, sweep: f64) {
 // ellipse() of the specification (arc() is the circle case): the sweep is normalized as HTML says (a full turn at
 // most, in the direction asked), the path goes by a line to the start point, then along the curve.
 path_ellipse :: proc(p: ^Path, m: Matrix, x, y, rx, ry, rotation, start, end: f64, ccw: bool) -> Path_Error {
-	if !all_finite(x, y, rx, ry, rotation, start, end) { return .None }
-	if rx < 0 || ry < 0 { return .Index_Size }
-	if full(p) { return .None }
+	if !all_finite(x, y, rx, ry, rotation, start, end) do return .None
+	if rx < 0 || ry < 0 do return .Index_Size
+	if full(p) do return .None
 	TAU :: 2 * 3.14159265358979323846
 	sweep: f64
 	switch {
@@ -190,7 +190,7 @@ path_ellipse :: proc(p: ^Path, m: Matrix, x, y, rx, ry, rotation, start, end: f6
 		if sweep > 0 { sweep -= TAU }
 	}
 	to_dev := matrix_mul(m, matrix_mul(matrix_translate(x, y), matrix_mul(matrix_rotate(rotation), matrix_scale(rx, ry))))
-	if !matrix_finite(to_dev) { return .None }
+	if !matrix_finite(to_dev) do return .None
 	s := clamp_pt(matrix_apply(to_dev, {math.cos(start), math.sin(start)}))
 	if !continue_subpath(p) { add_move(p, s) } else if p.cur != s {
 		collections.append(&p.verbs, Verb.Line)
@@ -207,8 +207,8 @@ path_arc :: proc(p: ^Path, m: Matrix, x, y, r, start, end: f64, ccw: bool) -> Pa
 
 // arcTo(x1, y1, x2, y2, radius): the arc of the given radius tangent to the lines (current point, p1) and (p1, p2).
 path_arc_to :: proc(p: ^Path, m: Matrix, x1, y1, x2, y2, r: f64) -> Path_Error {
-	if !all_finite(x1, y1, x2, y2, r) { return .None }
-	if r < 0 { return .Index_Size }
+	if !all_finite(x1, y1, x2, y2, r) do return .None
+	if r < 0 do return .Index_Size
 	if !p.has { path_move_to(p, m, x1, y1) }
 	inv, ok := matrix_invert(m)
 	if !ok { path_line_to(p, m, x1, y1); return .None }
@@ -247,11 +247,11 @@ path_arc_to :: proc(p: ^Path, m: Matrix, x1, y1, x2, y2, r: f64) -> Path_Error {
 // roundRect: `radii` are the four corners (upper-left, upper-right, lower-right, lower-left), each (x, y) radii. The
 // caller has expanded the 1-4 values of the API and refused negatives.
 path_round_rect :: proc(p: ^Path, m: Matrix, x, y, w, h: f64, radii: [4][2]f64) {
-	if !all_finite(x, y, w, h) { return }
+	if !all_finite(x, y, w, h) do return
 	r := radii
 	x, y, w, h := x, y, w, h
 
-	for c in r { if !all_finite(c.x, c.y) || c.x < 0 || c.y < 0 { return } }
+	for c in r { if !all_finite(c.x, c.y) || c.x < 0 || c.y < 0 do return }
 
 	// a negative size mirrors the rectangle: it is the same shape with the corners swapped
 	if w < 0 { x += w; w = -w; r[0], r[1] = r[1], r[0]; r[3], r[2] = r[2], r[3] }
@@ -314,7 +314,7 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 	begin :: proc(out: ^Flat) { collections.append(&out.subs, Subpath { start = out.pts.count }) }
 
 	finish :: proc(out: ^Flat, closed: bool) {
-		if out.subs.count == 0 { return }
+		if out.subs.count == 0 do return
 		s := &out.subs.data[out.subs.count - 1]
 		if s.end == 0 || s.end < s.start { s.end = out.pts.count }
 		s.closed = closed

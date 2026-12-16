@@ -58,7 +58,7 @@ host_class_new_id :: proc(rt: ^Runtime) -> u32 {
 
 host_class_define :: proc(rt: ^Runtime, id: u32, hooks: Class_Hooks) -> bool {
 	i := int(id) - FIRST_HOST_CLASS
-	if i < 0 || i >= rt.host_classes.count { return false }
+	if i < 0 || i >= rt.host_classes.count do return false
 	rt.host_classes.data[i]         = hooks
 	rt.host_classes.data[i].defined = true
 	return true
@@ -66,19 +66,19 @@ host_class_define :: proc(rt: ^Runtime, id: u32, hooks: Class_Hooks) -> bool {
 
 host_class :: #force_inline proc "contextless" (rt: ^Runtime, id: u32) -> ^Class_Hooks {
 	i := int(id) - FIRST_HOST_CLASS
-	if i < 0 || i >= rt.host_classes.count { return nil }
+	if i < 0 || i >= rt.host_classes.count do return nil
 	return &rt.host_classes.data[i]
 }
 
 host_object_of :: #force_inline proc "contextless" (o: ^Object) -> ^Host_Object {
-	if o == nil || o.class != .host { return nil }
+	if o == nil || o.class != .host do return nil
 	d, _ := o.data.(^Host_Object)
 	return d
 }
 
 host_exotic_of :: proc "contextless" (rt: ^Runtime, o: ^Object) -> ^Host_Exotic {
 	d := host_object_of(o)
-	if d == nil { return nil }
+	if d == nil do return nil
 	c := host_class(rt, d.class_id)
 	return c != nil ?c.exotic: nil
 }
@@ -113,7 +113,7 @@ host_object_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, id: u32, payload: in
 // its data counts (host references) as roots, their counts not subtracted: a leak, not a value freed too early.
 host_object_set_marked :: proc(rt: ^Runtime, o: ^Object, marked: bool) {
 	d := host_object_of(o)
-	if d == nil || (d.hook_idx >= 0) == marked { return }
+	if d == nil || (d.hook_idx >= 0) == marked do return
 	if c := host_class(rt, d.class_id); c == nil || c.gc_mark == nil { return }
 	if marked {
 		d.hook_idx = rt.gc_hooked.count
@@ -138,7 +138,7 @@ hooked_remove :: proc(rt: ^Runtime, d: ^Host_Object) {
 host_object_trace :: proc(rt: ^Runtime, o: ^Object, d: ^Host_Object) {
 	c := host_class(rt, d.class_id)
 	if c != nil && c.gc_mark != nil && d.hook_idx >= 0 {
-		st := Host_Mark_State {rt = rt}
+		st := Host_Mark_State {.rt}
 		c.gc_mark(rt, o, &st)
 	}
 }
@@ -146,13 +146,13 @@ host_object_trace :: proc(rt: ^Runtime, o: ^Object, d: ^Host_Object) {
 // The counting pass over one hooked object (gc_mark_ext).
 host_class_mark :: proc(rt: ^Runtime, o: ^Object, st: ^Host_Mark_State) {
 	d := host_object_of(o)
-	if d == nil { return }
+	if d == nil do return
 	if c := host_class(rt, d.class_id); c != nil && c.gc_mark != nil { c.gc_mark(rt, o, st) }
 }
 
 // What a gc_mark callback does with each reference it reports (the C API's JS_MarkValue).
 host_mark_value :: proc(st: ^Host_Mark_State, v: Value) {
-	if !is_heap(v) { return }
+	if !is_heap(v) do return
 	c := as_cell(v)
 	if st.counting {
 		if (((c.gc >> 5) & 1) != 0) && c.ext > 0 { c.ext -= 1 }
@@ -161,7 +161,7 @@ host_mark_value :: proc(st: ^Host_Mark_State, v: Value) {
 	}
 }
 
-host_object_free :: proc(rt: ^Runtime, o: ^Object, d: ^Host_Object) {
+host_object_free :: proc(rt: ^Runtime, _: ^Object, d: ^Host_Object) {
 	if d.hook_idx >= 0 { hooked_remove(rt, d) }
 	mem_free(rt, d, HOST_PAYLOAD_OFFSET + int(d.payload))
 }

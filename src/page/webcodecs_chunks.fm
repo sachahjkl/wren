@@ -1,7 +1,6 @@
 #module page
 
 #import "std:memory"
-#import "std:os"
 
 // WebCodecs encoded chunks and audio data (api/webcodecs_codec.widl, native/js/odin/web_webcodecs_codec.odin):
 //   * EncodedVideoChunk / EncodedAudioChunk: an immutable coded sample — a type ("key" / "delta"), a timestamp and
@@ -33,14 +32,14 @@ encoded_chunk_vt := Object_VTable {
 	},
 }
 
-lookup_EncodedVideoChunk :: proc(c: ^Call, h: u64) -> ^Encoded_Chunk_Obj { return encoded_chunk_of(c.page, h, true) }
+api_host_lookup_encoded_video_chunk :: proc(c: ^Call, h: u64) -> ^Encoded_Chunk_Obj { return encoded_chunk_of(c.page, h, true) }
 
-lookup_EncodedAudioChunk :: proc(c: ^Call, h: u64) -> ^Encoded_Chunk_Obj { return encoded_chunk_of(c.page, h, false) }
+api_host_lookup_encoded_audio_chunk :: proc(c: ^Call, h: u64) -> ^Encoded_Chunk_Obj { return encoded_chunk_of(c.page, h, false) }
 
 @(private)
 encoded_chunk_of :: proc(p: ^Page, h: u64, is_video: bool) -> ^Encoded_Chunk_Obj {
 	c := (^Encoded_Chunk_Obj)(object_data(p, h, &encoded_chunk_vt))
-	if c == nil || c.is_video != is_video { return nil }
+	if c == nil || c.is_video != is_video do return nil
 	return c
 }
 
@@ -63,33 +62,33 @@ encoded_chunk_new :: proc(c: ^Call, is_video: bool, key: bool, timestamp, durati
 	return o.self, .None
 }
 
-EncodedVideoChunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
+api_host_encoded_video_chunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
 	return encoded_chunk_new(c, true, key, timestamp, duration, has_duration, data)
 }
 
-EncodedAudioChunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
+api_host_encoded_audio_chunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
 	return encoded_chunk_new(c, false, key, timestamp, duration, has_duration, data)
 }
 
-EncodedVideoChunk_type :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> bool { return chunk.data != nil && chunk.data.key } // true = "key"
+api_host_encoded_video_chunk_type :: proc(_: ^Call, chunk: Api_EncodedVideoChunk) -> bool { return chunk.data != nil && chunk.data.key } // true = "key"
 
-EncodedVideoChunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64 { return chunk.data == nil ?0: chunk.data.timestamp }
+api_host_encoded_video_chunk_timestamp :: proc(_: ^Call, chunk: Api_EncodedVideoChunk) -> i64 { return chunk.data == nil ?0: chunk.data.timestamp }
 
-EncodedVideoChunk_duration :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> i64 { return chunk.data == nil || !chunk.data.has_duration ? - 1: chunk.data.duration }
+api_host_encoded_video_chunk_duration :: proc(_: ^Call, chunk: Api_EncodedVideoChunk) -> i64 { return chunk.data == nil || !chunk.data.has_duration ? - 1: chunk.data.duration }
 
-EncodedVideoChunk_byteLength :: proc(c: ^Call, chunk: Api_EncodedVideoChunk) -> u32 { return chunk.data == nil ?0: u32(len(chunk.data.data)) }
+api_host_encoded_video_chunk_byte_length :: proc(_: ^Call, chunk: Api_EncodedVideoChunk) -> u32 { return chunk.data == nil ?0: u32(len(chunk.data.data)) }
 
-EncodedVideoChunk_copyTo :: proc(c: ^Call, chunk: Api_EncodedVideoChunk, dst: []u8) -> (i32, Api_Error) { return encoded_copy(c, chunk.data, dst) }
+api_host_encoded_video_chunk_copy_to :: proc(c: ^Call, chunk: Api_EncodedVideoChunk, dst: []u8) -> (i32, Api_Error) { return encoded_copy(c, chunk.data, dst) }
 
-EncodedAudioChunk_type :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> bool { return chunk.data != nil && chunk.data.key }
+api_host_encoded_audio_chunk_type :: proc(_: ^Call, chunk: Api_EncodedAudioChunk) -> bool { return chunk.data != nil && chunk.data.key }
 
-EncodedAudioChunk_timestamp :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64 { return chunk.data == nil ?0: chunk.data.timestamp }
+api_host_encoded_audio_chunk_timestamp :: proc(_: ^Call, chunk: Api_EncodedAudioChunk) -> i64 { return chunk.data == nil ?0: chunk.data.timestamp }
 
-EncodedAudioChunk_duration :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> i64 { return chunk.data == nil || !chunk.data.has_duration ? - 1: chunk.data.duration }
+api_host_encoded_audio_chunk_duration :: proc(_: ^Call, chunk: Api_EncodedAudioChunk) -> i64 { return chunk.data == nil || !chunk.data.has_duration ? - 1: chunk.data.duration }
 
-EncodedAudioChunk_byteLength :: proc(c: ^Call, chunk: Api_EncodedAudioChunk) -> u32 { return chunk.data == nil ?0: u32(len(chunk.data.data)) }
+api_host_encoded_audio_chunk_byte_length :: proc(_: ^Call, chunk: Api_EncodedAudioChunk) -> u32 { return chunk.data == nil ?0: u32(len(chunk.data.data)) }
 
-EncodedAudioChunk_copyTo :: proc(c: ^Call, chunk: Api_EncodedAudioChunk, dst: []u8) -> (i32, Api_Error) { return encoded_copy(c, chunk.data, dst) }
+api_host_encoded_audio_chunk_copy_to :: proc(c: ^Call, chunk: Api_EncodedAudioChunk, dst: []u8) -> (i32, Api_Error) { return encoded_copy(c, chunk.data, dst) }
 
 @(private)
 encoded_copy :: proc(c: ^Call, o: ^Encoded_Chunk_Obj, dst: []u8) -> (i32, Api_Error) {
@@ -152,14 +151,11 @@ audio_data_vt := Object_VTable {
 	},
 }
 
-lookup_AudioData :: proc(c: ^Call, h: u64) -> ^Audio_Data_Obj { return (^Audio_Data_Obj)(object_data(c.page, h, &audio_data_vt)) }
-
-@(private)
-audio_data_of :: proc(p: ^Page, h: u64) -> ^Audio_Data_Obj { return (^Audio_Data_Obj)(object_data(p, h, &audio_data_vt)) }
+api_host_lookup_audio_data :: proc(c: ^Call, h: u64) -> ^Audio_Data_Obj { return (^Audio_Data_Obj)(object_data(c.page, h, &audio_data_vt)) }
 
 @(private)
 audio_data_new :: proc(p: ^Page, owner: u32, format: Audio_Sample_Format, rate: f32, frames, channels: int, timestamp: i64, bytes: []u8) -> (u64, bool) {
-	if p.held + len(bytes) > p.settings.max_fetch_bytes { return 0, false }
+	if p.held + len(bytes) > p.settings.max_fetch_bytes do return 0, false
 	a       := (memory.new(Audio_Data_Obj, context.allocator) or_else nil)
 	a.page   = p
 	a.format = format
@@ -176,12 +172,12 @@ audio_data_new :: proc(p: ^Page, owner: u32, format: Audio_Sample_Format, rate: 
 
 @(private)
 audio_format_from_abi :: proc(v: i32) -> Audio_Sample_Format {
-	if v < 0 || v > i32(Audio_Sample_Format.F32_Planar) { return .None }
+	if v < 0 || v > i32(Audio_Sample_Format.F32_Planar) do return .None
 	return Audio_Sample_Format(v)
 }
 
 // new AudioData({format, sampleRate, numberOfFrames, numberOfChannels, timestamp, data}).
-AudioData_create :: proc(c: ^Call, format_enum: Api_AudioSampleFormat, sample_rate: f64, frames: u32, channels: u32, timestamp: i64, data: []u8) -> (u64, Api_Error) {
+api_host_audio_data_create :: proc(c: ^Call, format_enum: Api_AudioSampleFormat, sample_rate: f64, frames: u32, channels: u32, timestamp: i64, data: []u8) -> (u64, Api_Error) {
 	p := c.page
 	if !p.settings.webcodecs.enabled { return 0, fail(c, .Not_Supported, "WebCodecs is disabled.") }
 	format := audio_format_from_abi(i32(format_enum))
@@ -194,24 +190,24 @@ AudioData_create :: proc(c: ^Call, format_enum: Api_AudioSampleFormat, sample_ra
 	return h, .None
 }
 
-AudioData_format :: proc(c: ^Call, a: Api_AudioData) -> i32 { return a.data == nil || a.data.closed ? - 1: i32(a.data.format) }
+api_host_audio_data_format :: proc(_: ^Call, a: Api_AudioData) -> i32 { return a.data == nil || a.data.closed ? - 1: i32(a.data.format) }
 
-AudioData_sampleRate :: proc(c: ^Call, a: Api_AudioData) -> f64 { return a.data == nil ?0: f64(a.data.sample_rate) }
+api_host_audio_data_sample_rate :: proc(_: ^Call, a: Api_AudioData) -> f64 { return a.data == nil ?0: f64(a.data.sample_rate) }
 
-AudioData_numberOfFrames :: proc(c: ^Call, a: Api_AudioData) -> u32 { return a.data == nil || a.data.closed ?0: u32(a.data.frames) }
+api_host_audio_data_number_of_frames :: proc(_: ^Call, a: Api_AudioData) -> u32 { return a.data == nil || a.data.closed ?0: u32(a.data.frames) }
 
-AudioData_numberOfChannels :: proc(c: ^Call, a: Api_AudioData) -> u32 { return a.data == nil || a.data.closed ?0: u32(a.data.channels) }
+api_host_audio_data_number_of_channels :: proc(_: ^Call, a: Api_AudioData) -> u32 { return a.data == nil || a.data.closed ?0: u32(a.data.channels) }
 
-AudioData_timestamp :: proc(c: ^Call, a: Api_AudioData) -> i64 { return a.data == nil ?0: a.data.timestamp }
+api_host_audio_data_timestamp :: proc(_: ^Call, a: Api_AudioData) -> i64 { return a.data == nil ?0: a.data.timestamp }
 
-AudioData_duration :: proc(c: ^Call, a: Api_AudioData) -> i64 {
-	if a.data == nil || a.data.sample_rate <= 0 { return 0 }
+api_host_audio_data_duration :: proc(_: ^Call, a: Api_AudioData) -> i64 {
+	if a.data == nil || a.data.sample_rate <= 0 do return 0
 	return i64(f64(a.data.frames) * 1_000_000 / f64(a.data.sample_rate))
 }
 
 // allocationSize({planeIndex, format, frameOffset, frameCount}): the bytes copyTo needs for one plane (planar dest) or
 // the whole interleaved block, in the destination format (default: the frame's own).
-AudioData_allocationSize :: proc(c: ^Call, a: Api_AudioData, plane_index: u32, format_abi: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error) {
+api_host_audio_data_allocation_size :: proc(c: ^Call, a: Api_AudioData, plane_index: u32, format_abi: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error) {
 	ad := a.data
 	if ad == nil || ad.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the AudioData is closed.") }
 	dst_fmt := format_abi < 0 ?ad.format: audio_format_from_abi(format_abi)
@@ -230,7 +226,7 @@ AudioData_allocationSize :: proc(c: ^Call, a: Api_AudioData, plane_index: u32, f
 
 // copyTo(destination, {planeIndex, format, frameOffset, frameCount}): converts and copies samples into `dst`. Returns
 // the bytes written. Supports every pairing of the four sample types, interleaved or planar, for the chosen plane.
-AudioData_copyTo :: proc(c: ^Call, a: Api_AudioData, dst: []u8, plane_index: u32, format_abi: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error) {
+api_host_audio_data_copy_to :: proc(c: ^Call, a: Api_AudioData, dst: []u8, plane_index: u32, format_abi: i32, frame_offset: u32, frame_count: u32, has_count: bool) -> (i32, Api_Error) {
 	ad := a.data
 	if ad == nil || ad.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the AudioData is closed.") }
 	dst_fmt := format_abi < 0 ?ad.format: audio_format_from_abi(format_abi)
@@ -258,7 +254,7 @@ AudioData_copyTo :: proc(c: ^Call, a: Api_AudioData, dst: []u8, plane_index: u32
 	return i32(need), .None
 }
 
-AudioData_clone :: proc(c: ^Call, a: Api_AudioData) -> (u64, Api_Error) {
+api_host_audio_data_clone :: proc(c: ^Call, a: Api_AudioData) -> (u64, Api_Error) {
 	ad := a.data
 	if ad == nil || ad.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the AudioData is closed.") }
 	h, ok := audio_data_new(c.page, c.owner, ad.format, ad.sample_rate, ad.frames, ad.channels, ad.timestamp, ad.data)
@@ -266,9 +262,9 @@ AudioData_clone :: proc(c: ^Call, a: Api_AudioData) -> (u64, Api_Error) {
 	return h, .None
 }
 
-AudioData_close :: proc(c: ^Call, a: Api_AudioData) {
+api_host_audio_data_close :: proc(c: ^Call, a: Api_AudioData) {
 	ad := a.data
-	if ad == nil || ad.closed { return }
+	if ad == nil || ad.closed do return
 	ad.closed = true
 	if ad.data != nil { c.page.held -= len(ad.data); memory.free_slice(ad.data, context.allocator); ad.data = nil }
 }
@@ -281,7 +277,7 @@ audio_read_sample :: proc(ad: ^Audio_Data_Obj, f, ch: int) -> f32 {
 	// index of the sample in `data`
 	idx: int
 	if planar { idx = (ch * ad.frames + f) * bytes } else { idx = (f * ad.channels + ch) * bytes }
-	if idx + bytes > len(ad.data) { return 0 }
+	if idx + bytes > len(ad.data) do return 0
 	p := ad.data[idx:]
 	#partial switch ad.format {
 	case .U8, .U8_Planar: return (f32(p[0]) - 128) / 128
@@ -324,7 +320,7 @@ audio_write_sample :: proc(dst: []u8, format: Audio_Sample_Format, v: f32) {
 audio_data_from_block_f32 :: proc(p: ^Page, owner: u32, samples: []f32, frames, channels: int, rate: f32, timestamp: i64) -> (u64, bool) {
 	// store as f32 interleaved (the block's own layout), no conversion
 	bytes := frames * channels * 4
-	buf   := (memory.make_slice(u8, int(bytes), context.temp_allocator) or_else nil)
+	buf   := (memory.make_slice(u8, bytes, context.temp_allocator) or_else nil)
 
 	for i in 0..<frames * channels {
 		u := transmute(u32) samples[i]

@@ -52,7 +52,7 @@ DESKTOP_PREFS := [2]config.Def {
 
 register_desktop_shell_prefs :: proc(p: ^config.Prefs) {
 	wren_desktop.register_prefs(p)
-	config.register(p, DESKTOP_PREFS[:])
+	config.register(p, DESKTOP_PREFS)
 }
 
 Desktop_Settings :: struct {
@@ -137,7 +137,7 @@ desktop_command :: proc(app: ^App, command: setup.Command, purge: bool = false) 
 // explicit request.
 @(private = "file")
 desktop_profile_purge :: proc(app: ^App) -> cli.Exit {
-	if app.profile_dir == "" || !os.is_dir(app.profile_dir) { return .Done }
+	if app.profile_dir == "" || !os.is_dir(app.profile_dir) do return .Done
 	// (the log is open in the profile, <profile>/logs/wren.log: closed first, or Windows keeps the folder; this context's
 	// logger goes with it)
 	_ctx_0 := context; _ctx_0.logger = {}; context = _ctx_0
@@ -262,7 +262,7 @@ desktop_note_activate :: proc() { the_app.dsk.stale.store(true, .Release) }
 desktop_watch_wake :: proc(user: rawptr) {
 	context = base.process_context() // (the watcher's thread runs with the default context)
 	app    := (^App)(user)
-	if app == nil { return }
+	if app == nil do return
 	app.dsk.stale.store(true, .Release)
 	host.post(&app.loop, desktop_changed_on_loop, app)
 }
@@ -278,8 +278,8 @@ desktop_changed_on_loop :: proc(data: rawptr) {
 // After the first tab exists, before Setup's start-up: the system tells us when the integration changes (its registry
 // keys, the Start menu shortcut), so nothing reads it on a timer and the Setup dialog follows what is done to it outside
 // (Settings > Apps, another Wren). Not for the runs that must not look at the desktop (the same ones Setup leaves alone).
-desktop_watch_begin :: proc(app: ^App, profile_explicit: bool) {
-	if !desktop.supported() || app.dsk.watcher != nil { return }
+desktop_watch_begin :: proc(app: ^App, _: bool) {
+	if !desktop.supported() || app.dsk.watcher != nil do return
 	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { return } // src/e2e sets it for every test
 	// The watcher now runs for --profile and for disposable profiles too (the temporary folder): the Setup state and the
 	// menu's "installed" badge stay live in those runs as well, and the install folder is followed so an uninstall or a
@@ -290,15 +290,15 @@ desktop_watch_begin :: proc(app: ^App, profile_explicit: bool) {
 
 // Starts the watcher whatever the run (also on the scratch roots of a test).
 desktop_watch_ensure :: proc(app: ^App) {
-	if !desktop.supported() || app.dsk.watcher != nil { return }
+	if !desktop.supported() || app.dsk.watcher != nil do return
 	o := desktop_options(app)
 	app.dsk.watcher = desktop.watch_start(&o, desktop_watch_wake, app)
 }
 
 desktop_status_poll :: proc(app: ^App) {
-	if app.dsk.jobs > 0 { return }
+	if app.dsk.jobs > 0 do return
 	stale := app.dsk.stale.load(.Acquire)
-	if app.dsk.known && !stale && app.dsk.watcher != nil { return } // the system tells us: no periodic read at all
+	if app.dsk.known && !stale && app.dsk.watcher != nil do return // the system tells us: no periodic read at all
 	every := time.Duration(app.desktop_cfg.status_refresh_ms) * time.Millisecond
 	if app.dsk.known && !stale && time.monotonic_since(app.dsk.read_at) < every { return }
 	if stale { app.dsk.stale.store(false, .Release) }
@@ -321,13 +321,13 @@ desktop_checked :: proc(app: ^App) -> bool {
 
 // Ticks or unticks the box.
 desktop_toggle :: proc(app: ^App) {
-	if app.dsk.jobs > 0 { return }
+	if app.dsk.jobs > 0 do return
 	desktop_job_start(app, desktop_integrated() ? .Remove: .Install, .User)
 }
 
 // The palette's command: decides on the disk as it is now, not on what was read a moment ago.
 desktop_command_toggle :: proc(app: ^App) {
-	if app.dsk.jobs > 0 { return }
+	if app.dsk.jobs > 0 do return
 	o := desktop_options(app)
 	s := desktop.status(&o, context.temp_allocator)
 	desktop_job_start(app, s.state == .Absent ? .Install: .Remove, .User)
@@ -335,16 +335,16 @@ desktop_command_toggle :: proc(app: ^App) {
 
 // Makes the integration run this executable (the box's "Update").
 desktop_update :: proc(app: ^App) {
-	if app.dsk.jobs > 0 { return }
+	if app.dsk.jobs > 0 do return
 	desktop_job_start(app, .Install, .User)
 }
 
 // A profile that is temporary or given on the command line is a test's, a tool's, an agent's: nothing is offered or asked
 // for there (Setup, the update check).
 desktop_profile_is_disposable :: proc(app: ^App, explicit: bool) -> bool {
-	if explicit || !app.cfg.persist_profile { return true }
+	if explicit || !app.cfg.persist_profile do return true
 	tmp, err := os.temp_directory(context.temp_allocator)
-	if err != .None || tmp == "" { return false }
+	if err != .None || tmp == "" do return false
 	norm :: proc(s: string) -> string {
 		r, _ := strings.replace_all((strings.to_lower(s, context.temp_allocator) or_else ""), "\\", "/", context.temp_allocator)
 		return strings.trim_right(r, "/")

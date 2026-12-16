@@ -29,8 +29,8 @@ turn :: #import "trame:turn"
 // Drawn at LOGO_UNITS * LOGO_SUPERSAMPLE in LOGO_UNITS-unit coordinates, then scaled down.
 LOGO_SUPERSAMPLE :: 4
 LOGO_UNITS :: 512
-LOGO_FILE_SIZES :: [13]int {16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512} // the hicolor theme's <n>x<n>/apps
-LOGO_ICO_SIZES :: [7]int {16, 24, 32, 48, 64, 128, 256}
+LOGO_FILE_SIZES :: [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512] // the hicolor theme's <n>x<n>/apps
+LOGO_ICO_SIZES :: [16, 24, 32, 48, 64, 128, 256]
 // From this size an icon's picture is a PNG; below, a classic DIB.
 LOGO_ICO_PNG_FROM :: 64
 // The wing's curve, cut in lines that stray this far from it (in units).
@@ -67,7 +67,7 @@ Logo_Layer :: enum {
 
 run_logo :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Out= -Variant= -Single")
-	if !ok { return 2 }
+	if !ok do return 2
 	name := tooling.flag(f, "-Variant", "amber")
 	variant: Logo_Variant
 	found := false
@@ -110,7 +110,7 @@ run_logo :: proc(args: []string) -> int {
 	}
 
 	ico := fmt.temp("{}/{}", out, variant.name == "dev" ?"wren_dev.ico": "wren.ico")
-	if os.write_entire_file(ico, paint.ico_encode(entries[:], context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", ico)); return 1 }
+	if os.write_entire_file(ico, paint.ico_encode(entries, context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", ico)); return 1 }
 	_ = os.write_standard_output(fmt.to_string("wrote {}/<size>.png ({}), {}\n", icons, fmt.temp("[len={}]", len(LOGO_FILE_SIZES)), ico))
 	return 0
 }
@@ -168,7 +168,7 @@ draw_layer :: proc(v: Logo_Variant, detail: int, what: Logo_Layer) -> paint.Canv
 		notch_rect(&path, m, m, w, w, r, nr)
 		paint.fill(&c, path, fill, .Even_Odd)
 	}
-	if what == .Fill { return c }
+	if what == .Fill do return c
 	if what != .Bird {
 		// darker border just inside the edge (a gradient too, so it stays darker than the body everywhere)
 		edge := paint.linear({0, m}, {0, LOGO_UNITS - m}, paint.hex(v.edge_top), paint.hex(v.edge_bottom), .Repeat)
@@ -181,7 +181,7 @@ draw_layer :: proc(v: Logo_Variant, detail: int, what: Logo_Layer) -> paint.Canv
 			notch_rect(&path, m + bw + 1, m + bw + 1, w - 2 * bw - 2, w - 2 * bw - 2, r - bw, nr > 0 ?nr + bw + 1: 0)
 			paint.stroke(&c, path, {width = 2}, paint.solid(paint.hex(0xFFFFFF, 40)))
 		}
-		if what == .Edge { return c }
+		if what == .Edge do return c
 	}
 
 	// the wren, facing right, nudged left so the bird (not its bounding box) sits in the middle; drawn larger at the lower detail
@@ -276,7 +276,7 @@ fill_rect :: proc(c: ^paint.Canvas, x, y, w, h: f32, color: paint.Color) {
 // mirrored about the middle of the square, minor and major lines while they are far enough apart to read, none at all at 32 px and
 // below (there the blue and the bird say it). Clipped to the inside of the border, without antialiasing.
 draw_grid :: proc(c: ^paint.Canvas, v: Logo_Variant, size, detail: int) {
-	if size <= 32 { return }
+	if size <= 32 do return
 	g      := logo_geometry(v, detail)
 	k      := f32(size) / LOGO_UNITS
 	lo, hi := (g.m + g.bw) * k, (LOGO_UNITS - g.m - g.bw) * k
@@ -293,7 +293,7 @@ draw_grid :: proc(c: ^paint.Canvas, v: Logo_Variant, size, detail: int) {
 	if 4 * minor >= 10 {
 		for i := 0; f32(i) * minor < f32(size) / 2; i += 1 {
 			major := i % 4 == 0
-			if !major && minor < 7 { continue }
+			if !major && minor < 7 do continue
 			collections.append(&lines, Line {round_even(f32(i) * minor), major ?70: 30})
 		}
 	} else {
@@ -345,8 +345,8 @@ logo_render :: proc(v: Logo_Variant, size, detail: int) -> paint.Canvas {
 // Every size side by side, then 48/32/24/16 magnified (nearest neighbour) on a second row to check the small sizes pixel by pixel;
 // once on a dark grey (a dark taskbar) and once on a light one.
 logo_sheet :: proc(v: Logo_Variant) -> paint.Canvas {
-	SIZES     := [7]int {256, 128, 64, 48, 32, 24, 16}
-	MAGNIFIED := [4]int {48, 32, 24, 16}
+	SIZES     := [256, 128, 64, 48, 32, 24, 16]
+	MAGNIFIED := [48, 32, 24, 16]
 	GAP :: 16
 	ZOOM :: 192
 	ZOOM_CELL :: ZOOM + GAP

@@ -31,8 +31,8 @@ a_program_of_the_working_folder_never_runs_in_place_of_the_systems :: proc(t: ^t
 	built := e2e.run(t, {"odin", "build", source, "-file", fmt.temp("-out:{}", planted)})
 	testing.expectf(t, built.code == 0 && os.exists(planted), "the planted program is built: {} {}", built.out, built.err)
 
-	e2e.kill(e2e.launch(t, {profile = profile}))
-	next    := e2e.launch(t, {profile = profile, start = {cwd = trap}})
+	e2e.kill(e2e.launch(t, {.profile}))
+	next    := e2e.launch(t, {.profile, start = {cwd = trap}})
 	crashes := fmt.temp("{}/crashes", profile)
 	e2e.wait_for(t, crashes, proc(dir: string) -> bool { return len(e2e.files_with_prefix(dir, crash.UNCLEAN_PREFIX + "-", crash.REPORT_EXTENSION)) > 0 }, "the report of the session that ended without one")
 	testing.expect(t, !os.exists(marker), "the wevtutil.exe of the working folder did not run")

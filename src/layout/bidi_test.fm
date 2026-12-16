@@ -44,13 +44,13 @@ fake_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 	for v in strong { if v >= 0 { first = v; break } }
 
 	for i in 0..<len(text) {
-		if strong[i] >= 0 { break }
+		if strong[i] >= 0 do break
 		levels[i] = first >= 0 ?u8(first): base
 	}
 
 	// a neutral between two runs of different levels takes the base level (N1 / N2, roughly)
 	for i in 0..<len(text) {
-		if strong[i] >= 0 { continue }
+		if strong[i] >= 0 do continue
 		prev, next := i8(-1), i8(-1)
 
 		for j := i - 1; j >= 0; j -= 1 { if strong[j] >= 0 { prev = strong[j]; break } }
@@ -67,7 +67,7 @@ b_break :: proc(user: rawptr, text: string) -> int {
 	n := 0
 
 	for _, i in text {
-		if n == 3 { return i }
+		if n == 3 do return i
 		n += 1
 	}
 
@@ -82,7 +82,7 @@ bload :: proc(src: string, vw: f32 = FIXTURE_VP_W) -> ^Fixture {
 @(private = "file")
 lines_of :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, id))
-	if bi == NONE { return nil }
+	if bi == NONE do return nil
 	b := &f.l.boxes.data[bi]
 	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }

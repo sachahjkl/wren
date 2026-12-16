@@ -3,7 +3,6 @@
 // URLSearchParams: the application/x-www-form-urlencoded parser and serializer of the URL Standard, and the list
 // operations of the URLSearchParams interface. Pure code, no Lexbor.
 
-#import "base:runtime"
 #import "std:slice"
 #import "std:strings"
 #import "std:text/utf8"
@@ -21,7 +20,7 @@ Search_Params :: struct {
 }
 
 params_make :: proc(allocator: Allocator = context.allocator) -> Search_Params {
-	return Search_Params {list = collections.array_make(Search_Param, 0, allocator), allocator = allocator}
+	return Search_Params {list = collections.array_make(Search_Param, 0, allocator), .allocator}
 }
 
 params_destroy :: proc(sp: ^Search_Params) {
@@ -45,7 +44,7 @@ params_parse :: proc(sp: ^Search_Params, input: string) {
 	rest := input
 
 	for seq in strings.split_iterator(&rest, "&") {
-		if seq == "" { continue }
+		if seq == "" do continue
 		name, value := seq, ""
 		if eq := strings.index_byte(seq, '='); eq >= 0 { name, value = seq[:eq], seq[eq + 1:] }
 		collections.append(&sp.list, Search_Param {form_decode(name, sp.allocator), form_decode(value, sp.allocator)})
@@ -57,9 +56,6 @@ params_parse :: proc(sp: ^Search_Params, input: string) {
 form_decode :: proc(s: string, allocator: Allocator) -> string {
 	return utf8_decode(transmute([]byte) percent_decode(s, plus_as_space = true), allocator)
 }
-
-@(private)
-is_hex :: proc(c: u8) -> bool { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
 
 // The Encoding Standard's UTF-8 decoder (replacement mode, BOM kept): each maximal invalid subpart is one U+FFFD.
 utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> string {
@@ -141,7 +137,7 @@ params_delete :: proc(sp: ^Search_Params, name: string, value: string = "", matc
 }
 
 params_get :: proc(sp: Search_Params, name: string) -> (string, bool) {
-	for p in collections.to_slice(&sp.list) { if p.name == name { return p.value, true } }
+	for p in collections.to_slice(&sp.list) { if p.name == name do return p.value, true }
 
 	return "", false
 }
@@ -151,8 +147,8 @@ params_get_nth :: proc(sp: Search_Params, name: string, n: int) -> (string, bool
 	k := 0
 
 	for p in collections.to_slice(&sp.list) {
-		if p.name != name { continue }
-		if k == n { return p.value, true }
+		if p.name != name do continue
+		if k == n do return p.value, true
 		k += 1
 	}
 
@@ -168,7 +164,7 @@ params_count :: proc(sp: Search_Params, name: string) -> int {
 }
 
 params_has :: proc(sp: Search_Params, name: string, value: string = "", match_value: bool = false) -> bool {
-	for p in collections.to_slice(&sp.list) { if p.name == name && (!match_value || p.value == value) { return true } }
+	for p in collections.to_slice(&sp.list) { if p.name == name && (!match_value || p.value == value) do return true }
 
 	return false
 }
@@ -211,15 +207,15 @@ utf16_less :: proc(a, b: string) -> bool {
 	for {
 		ca, ok_a := next_unit(ua, &ia, &pend_a)
 		cb, ok_b := next_unit(ub, &ib, &pend_b)
-		if !ok_a || !ok_b { return !ok_a && ok_b }
-		if ca != cb { return ca < cb }
+		if !ok_a || !ok_b do return !ok_a && ok_b
+		if ca != cb do return ca < cb
 	}
 }
 
 @(private)
 next_unit :: proc(s: string, i: ^int, pending: ^u16) -> (u16, bool) {
 	if pending^ != 0 { u := pending^; pending^ = 0; return u, true }
-	if i^ >= len(s) { return 0, false }
+	if i^ >= len(s) do return 0, false
 	r, w := decode_rune_at(s, i^)
 	i^   += w
 	if r >= 0x10000 {

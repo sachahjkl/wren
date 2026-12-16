@@ -21,7 +21,7 @@ ui_cdp_start :: proc(app: ^App) {
 // endpoint reads the last build's tree, which is still alive here.
 ui_cdp_frame :: proc(app: ^App, w: ^Browser_Window) {
 	srv := app.ui_cdp
-	if srv == nil || srv.win != w.win { return }
+	if srv == nil || srv.win != w.win do return
 	ui_devtools.service(srv, w.ui, &app.r)
 	// (Wren makes no frame for a wake that brings no cause, windows_pass: a wait, a picture or a click's release asked of the
 	// endpoint needs builds, and the endpoint only wakes the window for them. Its own count of what it waits for.)
@@ -31,7 +31,7 @@ ui_cdp_frame :: proc(app: ^App, w: ^Browser_Window) {
 // The window it serves closes (window_close): it ends with it, before the window's State goes. Another window is not
 // taken over: a tool's endpoint names one window, and a tool that closes it is done with it.
 ui_cdp_window_closing :: proc(app: ^App, w: ^Browser_Window) {
-	if app.ui_cdp == nil || app.ui_cdp.win != w.win { return }
+	if app.ui_cdp == nil || app.ui_cdp.win != w.win do return
 	ui_devtools.stop(app.ui_cdp, w.ui)
 	app.ui_cdp = nil
 }

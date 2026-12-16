@@ -11,9 +11,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") DRAG_SIZE :: [2]int {1100, 600}
+@(private = "file") DRAG_SIZE :: [1100, 600]
 @(private = "file") SECOND_WINDOW_AT :: [2]int {DRAG_SIZE.x + 100, 0} // beside the first: a pointer over one is not over the other (headless windows have no stacking order)
 @(private = "file") DRAG_MOVES :: 10
 @(private = "file") FAR_BELOW_THE_ROW :: 300 // px: the tab leaves its row
@@ -44,7 +43,7 @@ order :: proc(s: ^e2e.Session, window: int) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for x in e2e.targets(s).tabs {
-		if x.window != window { continue }
+		if x.window != window do continue
 		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 		fmt.write(&b, x.pinned ?"[{}{}]": "{}{}", x.title, x.group != 0 ?"{g}": "")
 	}
@@ -172,7 +171,7 @@ between_windows :: proc(t: ^testing.T, style: string) {
 	; {
 		e2e.in_window(s, b)
 		e2e.wait_until(s, g, proc(s: ^e2e.Session, g: int) -> bool {
-				for x in e2e.targets(s).groups { if x.id == g && x.has_rect { return true } }
+				for x in e2e.targets(s).groups { if x.id == g && x.has_rect do return true }
 
 				return false
 			}, "the group's header in the list")

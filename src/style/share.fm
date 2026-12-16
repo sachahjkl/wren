@@ -66,10 +66,10 @@ share_destroy :: proc(t: ^Share_Table) {
 // The element's style depends on nothing of its own beyond what share_key puts in the key.
 @(private)
 share_eligible :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Computed, hinted: bool) -> bool {
-	if hinted { return false }
+	if hinted do return false
 	if p.e.forced_hidden.count > 0 && collections.map_has(&p.e.forced_hidden, h) { return false }
-	if p.fs_chain.count > 0 && collections.map_has(&p.fs_chain, h) { return false }
-	if in_top_layer(p, h) { return false } // (its ::backdrop is its own)
+	if p.fs_chain.count > 0 && collections.map_has(&p.fs_chain, h) do return false
+	if in_top_layer(p, h) do return false // (its ::backdrop is its own)
 	lv, has := attr(n, "lang")
 	if !has { lv, has = attr(n, "xml:lang") }
 	if has && strings.trim_space(lv) != (parent != nil ?parent.content_language: "") { return false }
@@ -80,12 +80,12 @@ share_eligible :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Computed
 @(private)
 share_value_ok :: proc(c: ^Computed) -> bool {
 	if c.container_type != .Normal || len(c.position_try_fallbacks) > 0 { return false }
-	if c.display == .List_Item && marker_needs_counter(c.list_style) { return false }
+	if c.display == .List_Item && marker_needs_counter(c.list_style) do return false
 
 	for x in ([3]^Computed { c, c.before, c.after }) {
-		if x == nil { continue }
+		if x == nil do continue
 
-		for part in x.content.parts { if part.kind != .Text && part.kind != .Url { return false } }
+		for part in x.content.parts { if part.kind != .Text && part.kind != .Url do return false }
 	}
 
 	return true
@@ -115,12 +115,12 @@ share_key :: proc(t: ^Share_Table, parent: ^Computed, depth: u16, lists: ^[Entry
 // The record made for the inputs of the last share_key, if any.
 @(private)
 share_find :: proc(t: ^Share_Table, inline: string) -> ^Computed {
-	if t.slots.count == 0 { return nil }
+	if t.slots.count == 0 do return nil
 	mask := t.slots.count - 1
 
 	for i := int(t.hash) & mask;; i = (i + 1) & mask {
 		sl := &t.slots.data[i]
-		if sl.style == nil { return nil }
+		if sl.style == nil do return nil
 		if sl.hash != t.hash || sl.inline != inline || int(sl.words[1] - sl.words[0]) != t.key.count { continue }
 		if words_equal(collections.array_to_slice(&t.words)[sl.words[0]:sl.words[1]], collections.array_to_slice(&t.key)) { return sl.style }
 	}
@@ -137,7 +137,7 @@ share_put :: proc(t: ^Share_Table, inline: string, c: ^Computed) {
 
 	for t.slots.data[i].style != nil { i = (i + 1) & mask }
 
-	t.slots.data[i] = Share_Slot {hash = t.hash, style = c, words = {at, u32(t.words.count)}, inline = inline}
+	t.slots.data[i] = Share_Slot {hash = t.hash, style = c, words = {at, u32(t.words.count)}, .inline}
 	t.count        += 1
 	t.last = i
 }
@@ -154,7 +154,7 @@ share_grow :: proc(t: ^Share_Table) {
 	mask   := t.slots.count - 1
 
 	for sl in collections.array_to_slice(&old) {
-		if sl.style == nil { continue }
+		if sl.style == nil do continue
 		i := int(sl.hash) & mask
 
 		for t.slots.data[i].style != nil { i = (i + 1) & mask }
@@ -167,7 +167,7 @@ share_grow :: proc(t: ^Share_Table) {
 
 @(private = "file")
 words_equal :: proc(a, b: []uintptr) -> bool {
-	for w, i in a { if w != b[i] { return false } }
+	for w, i in a { if w != b[i] do return false }
 
 	return true
 }

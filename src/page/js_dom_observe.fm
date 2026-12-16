@@ -19,7 +19,6 @@ lay :: #import "wb:layout"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 MO_CHILD_LIST :: 1
 MO_ATTRIBUTES :: 2
@@ -149,7 +148,7 @@ reg_add :: proc(obs: ^Observers, node: base.Handle, r: Mo_Registration) {
 @(private = "file")
 regs_drop :: proc(obs: ^Observers, mo: ^Mutation_Observer, node: base.Handle, only_transient: bool) -> (left: bool) {
 	regs := collections.get_ptr(&obs.on_node, node)
-	if regs == nil { return false }
+	if regs == nil do return false
 	w := 0
 
 	for r in collections.array_to_slice(regs) {
@@ -176,7 +175,7 @@ regs_drop :: proc(obs: ^Observers, mo: ^Mutation_Observer, node: base.Handle, on
 // has registrations on.
 @(private = "file")
 mo_drop_transients :: proc(p: ^Page, mo: ^Mutation_Observer) {
-	if mo.transients == 0 || p.jsdom == nil { return }
+	if mo.transients == 0 || p.jsdom == nil do return
 	obs  := &p.jsdom.observers
 	kept := 0
 
@@ -207,7 +206,7 @@ mo_clear :: proc(p: ^Page, mo: ^Mutation_Observer) {
 // The document's hook is on while some observer has registrations, or some custom element is defined.
 @(private)
 mo_hook_update :: proc(p: ^Page) {
-	if p.doc == nil || p.jsdom == nil { return }
+	if p.doc == nil || p.jsdom == nil do return
 	on := p.jsdom.observers.on_node.count > 0 || p.jsdom.ce.defined.count > 0 || p.jsdom.ce.moved_in.count > 0
 	p.doc.observer      = on ?page_mutation_hook: nil
 	p.doc.observer_user = on ?p: nil
@@ -216,7 +215,7 @@ mo_hook_update :: proc(p: ^Page) {
 @(private)
 page_mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	p := (^Page)(user)
-	if p.closed || p.jsdom == nil { return }
+	if p.closed || p.jsdom == nil do return
 	if p.jsdom.observers.on_node.count > 0 { mutation_hook(user, d, e) }
 	if p.jsdom.ce.defined.count > 0 || p.jsdom.ce.moved_in.count > 0 { ce_mutation(p, d, e) }
 	if p.formctl != nil && p.formctl.model.faces.count > 0 { face_mutation(p, d, e) }
@@ -224,12 +223,12 @@ page_mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry
 
 @(private)
 observer_of :: proc(c: ^Call, h: u64) -> ^Mutation_Observer {
-	if call_doc(c) == nil { return nil }
+	if call_doc(c) == nil do return nil
 	return (^Mutation_Observer)(object_data(c.page, h, &mo_vt))
 }
 
-MutationObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
-	if call_doc(c) == nil { return 0 }
+api_host_mutation_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
+	if call_doc(c) == nil do return 0
 	mo := (memory.new(Mutation_Observer, context.allocator) or_else nil)
 	mo.page, mo.instance, mo.notify, mo.user = c.page, c.owner, notify, u32(user)
 	h      := object_create(c.page, &mo_vt, mo, c.owner)
@@ -238,7 +237,7 @@ MutationObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	return h
 }
 
-MutationObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Node, options: u32, filter: string) -> Api_Error {
+api_host_mutation_observer_observe :: proc(c: ^Call, observer: u64, target: Api_Node, options: u32, filter: string) -> Api_Error {
 	mo := observer_of(c, observer)
 	if mo == nil { return fail(c, .Invalid_Handle, "not a MutationObserver") }
 	opts := options
@@ -260,35 +259,35 @@ MutationObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Node, opti
 	mo_drop_transients(c.page, mo)
 	if regs := collections.get_ptr(&obs.on_node, h); regs != nil {
 		for &r in collections.array_to_slice(regs) {
-			if r.mo != mo || r.transient { continue }
+			if r.mo != mo || r.transient do continue
 			filter_free(r.filter)
 			r.options, r.filter = opts, names
 			mo_hook_update(c.page)
 			return .None
 		}
 	}
-	reg_add(obs, h, Mo_Registration {mo = mo, options = opts, filter = names})
+	reg_add(obs, h, Mo_Registration {.mo, options = opts, filter = names})
 	mo_hook_update(c.page)
 	return .None
 }
 
-MutationObserver_disconnect :: proc(c: ^Call, observer: u64) {
+api_host_mutation_observer_disconnect :: proc(c: ^Call, observer: u64) {
 	mo := observer_of(c, observer)
-	if mo == nil { return }
+	if mo == nil do return
 	mo_clear(c.page, mo)
 	mo_hook_update(c.page)
 }
 
-MutationObserver_live :: proc(c: ^Call, observer: u64) -> bool {
+api_host_mutation_observer_live :: proc(c: ^Call, observer: u64) -> bool {
 	mo := observer_of(c, observer)
-	if mo == nil { return false }
-	if mo.queue.count > 0 { return true }
+	if mo == nil do return false
+	if mo.queue.count > 0 do return true
 	obs := &js_dom_state(c.page).observers
 
 	for node in collections.array_to_slice(&mo.nodes) {
-		if dom.get(c.page.doc, node) == nil { continue }
+		if dom.get(c.page.doc, node) == nil do continue
 
-		for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && !r.transient { return true } }
+		for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && !r.transient do return true }
 	}
 
 	return false
@@ -309,9 +308,9 @@ put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s)));
 // records_pack: per record, kind u8, target u64, previousSibling u64, nextSibling u64, added count u32, removed count
 // u32, the added then the removed handles (u64 each), attributeName (u32 length + UTF-8), attributeNamespace (u32 length +
 // UTF-8, empty for null), oldValue present u8, oldValue (u32 length + UTF-8). Little endian.
-MutationObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8 {
+api_host_mutation_observer_take_records :: proc(c: ^Call, observer: u64) -> []u8 {
 	mo := observer_of(c, observer)
-	if mo == nil { return nil }
+	if mo == nil do return nil
 	b := collections.array_make(u8, 64 * mo.queue.count, context.temp_allocator)
 
 	for &r in collections.array_to_slice(&mo.queue) {
@@ -333,9 +332,9 @@ MutationObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8 {
 	return collections.array_to_slice(&b)
 }
 
-MutationObserver_release :: proc(c: ^Call, observer: u64) {
+api_host_mutation_observer_release :: proc(c: ^Call, observer: u64) {
 	mo := observer_of(c, observer)
-	if mo == nil { return }
+	if mo == nil do return
 	n := min(mo.taken, mo.queue.count)
 
 	for i in 0..<n { record_free(c.page, &mo.queue.data[i], true) }
@@ -351,7 +350,7 @@ MutationObserver_release :: proc(c: ^Call, observer: u64) {
 @(private)
 mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	p := (^Page)(user)
-	if p.closed || p.jsdom == nil { return }
+	if p.closed || p.jsdom == nil do return
 	obs := &p.jsdom.observers
 	kind: u8
 	target := e.node
@@ -361,7 +360,7 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	case .Insert, .Remove: kind = 2; target = e.parent
 	case .Reslot: return // not a mutation of the node tree (dom.journal_record does not report it)
 	}
-	if target == base.NIL_HANDLE { return }
+	if target == base.NIL_HANDLE do return
 	// the interested observers (DOM "queue a mutation record"): registrations on the target, and with `subtree` on
 	// its ancestors; one record per observer, with the old value when one of its registrations asks for it
 	Interest :: struct { mo: ^Mutation_Observer, old: bool }
@@ -369,11 +368,11 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 
 	for cur := target; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if regs, ok := collections.map_get(&obs.on_node, cur); ok {
 			for &r in collections.array_to_slice(&regs) {
-				if cur != target && r.options & MO_SUBTREE == 0 { continue }
-				if !registration_wants(&r, kind, e) { continue }
+				if cur != target && r.options & MO_SUBTREE == 0 do continue
+				if !registration_wants(&r, kind, e) do continue
 				want_old := (kind == 0 && r.options & MO_ATTRIBUTE_OLD_VALUE != 0) || (kind == 1 && r.options & MO_CHARACTER_DATA_OLD_VALUE != 0)
 				found    := false
 
@@ -399,12 +398,12 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	if e.kind == .Remove {
 		for cur := e.parent; cur != base.NIL_HANDLE; {
 			n := dom.get(d, cur)
-			if n == nil { break }
+			if n == nil do break
 			if regs, ok := collections.map_get(&obs.on_node, cur); ok {
 				// (reg_add below grows the list of e.node, never this one: a detached node is no ancestor)
 				for r in collections.array_to_slice(&regs) {
-					if r.options & MO_SUBTREE == 0 { continue }
-					if transient_exists(obs, e.node, r.mo, cur) { continue }
+					if r.options & MO_SUBTREE == 0 do continue
+					if transient_exists(obs, e.node, r.mo, cur) do continue
 					f: []string
 					if len(r.filter) > 0 {
 						f = (memory.make_slice(string, len(r.filter), context.allocator) or_else nil)
@@ -422,7 +421,7 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 // Whether `node` has a transient registration of `mo` copied from the registration on `source`.
 @(private = "file")
 transient_exists :: proc(obs: ^Observers, node: base.Handle, mo: ^Mutation_Observer, source: base.Handle) -> bool {
-	for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && r.transient && r.source == source { return true } }
+	for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && r.transient && r.source == source do return true }
 
 	return false
 }
@@ -431,12 +430,12 @@ transient_exists :: proc(obs: ^Observers, node: base.Handle, mo: ^Mutation_Obser
 registration_wants :: proc(r: ^Mo_Registration, kind: u8, e: ^dom.Journal_Entry) -> bool {
 	switch kind {
 	case 0:
-		if r.options & MO_ATTRIBUTES == 0 { return false }
+		if r.options & MO_ATTRIBUTES == 0 do return false
 		if r.options & MO_ATTRIBUTE_FILTER != 0 {
 			// (DOM: a filter names attributes of no namespace)
-			if e.ns != dom.ATTR_NS_NONE { return false }
+			if e.ns != dom.ATTR_NS_NONE do return false
 
-			for f in r.filter { if f == e.name { return true } }
+			for f in r.filter { if f == e.name do return true }
 
 			return false
 		}
@@ -480,7 +479,7 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 			return
 		}
 	}
-	rec := Mo_Record {kind = kind, target = target, batch = e.batch}
+	rec := Mo_Record {.kind, .target, batch = e.batch}
 	dom.pin(d, target)
 	if kind == 2 {
 		rec.prev, rec.next = e.prev, e.next
@@ -508,7 +507,7 @@ mo_notify_later :: proc(p: ^Page, mo: ^Mutation_Observer) {
 	if r := js_realm_by_index(p, mo.instance); r != nil && !r.failed && r.inst != nil && !r.inst.dead {
 		argv := [1]u32 {mo.user}
 		p.objects.depth += 1
-		res := wasm.call_raw(r.inst, "wj_mo_queue", argv[:])
+		res := wasm.call_raw(r.inst, "wj_mo_queue", argv)
 		p.objects.depth -= 1
 		if res != .Ok { guest_failed(p, r.inst); return }
 		// a mutation outside any script (the browser's own): the checkpoint that runs the job comes with a task
@@ -523,23 +522,23 @@ mo_notify_later :: proc(p: ^Page, mo: ^Mutation_Observer) {
 
 // DOM "position of a boundary point" of (a, ao) relative to (b, bo): -1 before, 0 equal, 1 after.
 boundary_compare :: proc(d: ^dom.Document, a: base.Handle, ao: int, b: base.Handle, bo: int) -> int {
-	if a == b { return ao < bo ? - 1: ao > bo ?1: 0 }
+	if a == b do return ao < bo ? - 1: ao > bo ?1: 0
 	if dom.tree_order_compare(d, a, b) > 0 { return -boundary_compare(d, b, bo, a, ao) }
 	if dom.is_ancestor_or_self(d, a, b) {
 		child := b
 
 		for dom.get(d, child).parent != a { child = dom.get(d, child).parent }
 
-		if dom.child_index(d, child) < ao { return 1 }
+		if dom.child_index(d, child) < ao do return 1
 	}
 	return -1
 }
 
-Range_comparePoints :: proc(c: ^Call, first: Api_Node, first_offset: u32, second: Api_Node, second_offset: u32) -> i32 {
+api_host_range_compare_points :: proc(c: ^Call, first: Api_Node, first_offset: u32, second: Api_Node, second_offset: u32) -> i32 {
 	return i32(boundary_compare(c.page.doc, H(first.handle), int(first_offset), H(second.handle), int(second_offset)))
 }
 
-Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> string {
+api_host_range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> string {
 	d      := c.page.doc
 	sc, ec := H(start.handle), H(end.handle)
 	b      := strings.builder_make(0, context.temp_allocator)
@@ -559,9 +558,9 @@ Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, 
 	}
 
 	for cur := first; cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, root) {
-		if cur == ec { break }
+		if cur == ec do break
 		// past the end boundary
-		if boundary_compare(d, cur, 0, ec, int(end_offset)) >= 0 { break }
+		if boundary_compare(d, cur, 0, ec, int(end_offset)) >= 0 do break
 		if n := dom.get(d, cur); n.kind == .Text { strings.builder_write_string(&b, n.text) }
 	}
 
@@ -573,10 +572,9 @@ Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, 
 
 // DOM "clone the contents" / "extract" / delete of a range (mode 0 / 1 / 2), recursively over the partially
 // contained ancestors (depth bounded).
-Range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32, mode: i32) -> (u64, Api_Error) {
+api_host_range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32, mode: i32) -> (u64, Api_Error) {
 	if mode < 0 || mode > 2 { return 0, fail(c, .Invalid_Argument, "unknown mode") }
-	frag, err := range_contents(c, H(start.handle), int(start_offset), H(end.handle), int(end_offset), mode, 0)
-	if err != .None { return 0, err }
+	frag := range_contents(c, H(start.handle), int(start_offset), H(end.handle), int(end_offset), mode, 0) or_return
 	if mode == 2 {
 		dom.destroy_unpinned(c.page.doc, frag)
 		return 0, .None
@@ -598,7 +596,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 	d    := c.page.doc
 	frag := dom.create_fragment(d)
 	if depth > MAX_RANGE_DEPTH { return frag, fail(c, .Not_Supported, "the range is too deep") }
-	if boundary_compare(d, sc, so, ec, eo) >= 0 { return frag, .None }
+	if boundary_compare(d, sc, so, ec, eo) >= 0 do return frag, .None
 	sn := dom.get(d, sc)
 	is_cd :: proc(n: ^dom.Node) -> bool { return n != nil && (n.kind == .Text || n.kind == .Comment) }
 	if sc == ec && is_cd(sn) {
@@ -628,7 +626,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 	contained     := collections.array_make(base.Handle, 8, context.temp_allocator)
 
 	for ch := dom.get(d, ca).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if ch == first_partial || ch == last_partial { continue }
+		if ch == first_partial || ch == last_partial do continue
 		// DOM "contained": (node, 0) after the start and (node, length) before the end
 		if boundary_compare(d, ch, 0, sc, so) > 0 && boundary_compare(d, ch, node_length(d, ch), ec, eo) < 0 {
 			if dom.get(d, ch).kind == .Doctype { return frag, fail(c, .Hierarchy, "The range contains a doctype.") }
@@ -704,20 +702,20 @@ to_utf16_offset :: proc(d: ^dom.Document, pos: lay.Text_Pos) -> u32 {
 @(private)
 from_utf16_offset :: proc(d: ^dom.Document, h: base.Handle, off: u32) -> (lay.Text_Pos, bool) {
 	n := dom.get(d, h)
-	if n == nil { return {}, false }
+	if n == nil do return {}, false
 	if n.kind == .Text || n.kind == .Comment {
-		if int(off) > utf16_length(n.text) { return {}, false }
+		if int(off) > utf16_length(n.text) do return {}, false
 		return {h, utf8_index(n.text, int(off))}, true
 	}
-	if int(off) > node_length(d, h) { return {}, false }
+	if int(off) > node_length(d, h) do return {}, false
 	return {h, int(off)}, true
 }
 
-Selection_state :: proc(c: ^Call) -> Api_SelectionState {
+api_host_selection_state :: proc(c: ^Call) -> Api_SelectionState {
 	p := c.page
-	if call_doc(c) == nil { return {} }
+	if call_doc(c) == nil do return {}
 	s := selection_get(p)
-	if !s.has { return {} }
+	if !s.has do return {}
 	return Api_SelectionState {
 		anchor = u64(s.anchor.node), anchor_offset = to_utf16_offset(p.doc, s.anchor),
 		focus = u64(s.focus.node), focus_offset = to_utf16_offset(p.doc, s.focus),
@@ -725,7 +723,7 @@ Selection_state :: proc(c: ^Call) -> Api_SelectionState {
 	}
 }
 
-Selection_setRange :: proc(c: ^Call, anchor: Api_Node, anchor_offset: u32, focus: Api_Node, focus_offset: u32) -> Api_Error {
+api_host_selection_set_range :: proc(c: ^Call, anchor: Api_Node, anchor_offset: u32, focus: Api_Node, focus_offset: u32) -> Api_Error {
 	p      := c.page
 	a, ok1 := from_utf16_offset(p.doc, H(anchor.handle), anchor_offset)
 	f, ok2 := from_utf16_offset(p.doc, H(focus.handle), focus_offset)
@@ -735,10 +733,10 @@ Selection_setRange :: proc(c: ^Call, anchor: Api_Node, anchor_offset: u32, focus
 	return .None
 }
 
-Selection_clear :: proc(c: ^Call) { if call_doc(c) != nil { selection_clear(c.page) } }
+api_host_selection_clear :: proc(c: ^Call) { if call_doc(c) != nil { selection_clear(c.page) } }
 
-Selection_text :: proc(c: ^Call) -> string {
-	if call_doc(c) == nil { return "" }
+api_host_selection_text :: proc(c: ^Call) -> string {
+	if call_doc(c) == nil do return ""
 	if p := c.page; p.styled == nil { js_dom_styled(p) }
 	return selection_text(c.page)
 }

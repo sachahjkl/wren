@@ -56,7 +56,7 @@ totals: Totals
 attach :: proc(s: ^Section, p: ^page.Page) {
 	s.host = page.Test_Host {
 		user = s,
-		test_begin = test_begin, test_end = test_end, check = check, measure = measure, note = note, signal = signal, skip = skip, done = done,
+		.test_begin, .test_end, .check, .measure, .note, .signal, .skip, .done,
 	}
 	page.set_test_host(p, &s.host)
 }
@@ -114,7 +114,7 @@ done :: proc(user: rawptr) { (^Section)(user).finished = true }
 
 // A note of the page.
 noted :: proc(s: ^Section, text: string) -> bool {
-	for n in collections.to_slice(&s.notes) { if n == text { return true } }
+	for n in collections.to_slice(&s.notes) { if n == text do return true }
 
 	return false
 }

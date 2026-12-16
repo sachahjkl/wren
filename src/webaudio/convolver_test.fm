@@ -27,14 +27,14 @@ the_planned_fft_is_the_dft :: proc(t: ^testing.T) {
 		defer fft_plan_destroy(&plan)
 
 		for inverse in ([2]bool { false, true }) {
-			xr, _ := memory.make_slice(f64, int(n), context.allocator)
-			xi, _ := memory.make_slice(f64, int(n), context.allocator)
+			xr, _ := memory.make_slice(f64, n, context.allocator)
+			xi, _ := memory.make_slice(f64, n, context.allocator)
 			defer { memory.free(xr, context.allocator); memory.free(xi, context.allocator) }
 
 			for i in 0..<n { xr[i], xi[i] = f64(next(&r)), f64(next(&r)) }
 
-			re, _ := memory.make_slice(f64, int(n), context.allocator)
-			im, _ := memory.make_slice(f64, int(n), context.allocator)
+			re, _ := memory.make_slice(f64, n, context.allocator)
+			im, _ := memory.make_slice(f64, n, context.allocator)
 			defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
 			copy(re, xr)
 			copy(im, xi)

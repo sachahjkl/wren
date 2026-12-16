@@ -11,7 +11,6 @@
 //   license paddle [-apply] ...
 
 #import "std:os"
-filepath :: #import "std:path"
 #import "wb:license"
 toolbox :: #import "trame:toolbox"
 #import "base:target"
@@ -33,7 +32,7 @@ main :: proc() {
 // %USERPROFILE%\.wren-license, ~/.wren-license elsewhere ("": the toolkit's folder in the user's configuration).
 key_dir :: proc() -> string {
 	home := os.get_env(target.OS == .Windows ?"USERPROFILE": "HOME", context.temp_allocator)
-	if home == "" { return "" }
+	if home == "" do return ""
 	dir, _ := strings.join([]string {home, ".wren-license"}, "/", context.temp_allocator)
 	return dir
 }

@@ -7,7 +7,6 @@
 //
 // Public entry: compile(pattern, flags, allocator).
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:text/utf8"
 uni :: #import "../unicode"
@@ -34,7 +33,7 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	tree := memory.growing_arena_make(os.page_allocator())
 	defer memory.destroy(&tree)
 	tree_allocator := memory.allocator(&tree)
-	p := Parser {src = pattern, flags = flags, allocator = tree_allocator}
+	p := Parser {src = pattern, .flags, allocator = tree_allocator}
 	root: ^Node
 	; {
 		_ctx_0 := context; _ctx_0.allocator = tree_allocator; context = _ctx_0 // (the tree's dynamic arrays)
@@ -44,7 +43,7 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 		return {}, Error {message = p.err, pos = p.err_pos}
 	}
 
-	c       := Compiler {flags = flags, allocator = allocator}
+	c       := Compiler {.flags, .allocator}
 	c.code   = collections.array_make(u8, 0, allocator)
 	c.ranges = collections.array_make(uni.Char_Range, 0, allocator)
 	c.group_names   = collections.to_slice(&p.group_names)
@@ -88,7 +87,7 @@ c_fail :: proc(c: ^Compiler, msg: string) {
 
 @(private)
 compile_node :: proc(c: ^Compiler, n: ^Node) {
-	if n == nil { return }
+	if n == nil do return
 	switch n.kind {
 	case .Empty:
 		// nothing
@@ -212,7 +211,7 @@ compile_back_ref :: proc(c: ^Compiler, idx: int) {
 
 @(private)
 resolve_named :: proc(c: ^Compiler, name: string) -> int {
-	for n, i in c.group_names { if n == name { return c.group_indices[i] } }
+	for n, i in c.group_names { if n == name do return c.group_indices[i] }
 
 	return -1
 }

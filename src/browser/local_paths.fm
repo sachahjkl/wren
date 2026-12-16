@@ -2,7 +2,6 @@
 
 config :: #import "trame:config"
 #import "wb:fetch"
-#import "std:os"
 
 ////////////////////////////////
 // Paths of this computer as addresses: what is typed or pasted in the address bar, what is given on the command line,
@@ -16,7 +15,7 @@ LOCAL_PATH_PREFS := [1]config.Def {
 		description = "Files and folders dropped on the window open: the first in the current tab, the others in new tabs."},
 }
 
-register_local_path_prefs :: proc(p: ^config.Prefs) { config.register(p, LOCAL_PATH_PREFS[:]) }
+register_local_path_prefs :: proc(p: ^config.Prefs) { config.register(p, LOCAL_PATH_PREFS) }
 
 ////////////////////////////////
 // Dropping files and folders on the window. The toolkit's drag-and-drop (dnd_shell.odin, neutral on every backend) opens

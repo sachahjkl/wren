@@ -36,9 +36,7 @@ destroy :: proc(a: ^Int) {
 
 // Deep copy.
 clone :: proc(a: Int) -> Int {
-	if len(a.mag) == 0 {
-		return Int {}
-	}
+	if len(a.mag) == 0 do return Int {}
 	m := (memory.make_slice(Limb, len(a.mag), context.allocator) or_else nil)
 	copy(m, a.mag)
 	return Int {neg = a.neg, mag = m}
@@ -47,18 +45,14 @@ clone :: proc(a: Int) -> Int {
 // --- small constructors ---
 
 from_i64 :: proc(v: i64) -> Int {
-	if v == 0 {
-		return Int {}
-	}
+	if v == 0 do return Int {}
 	neg   := v < 0
 	u: u64 = neg ?u64(-(v + 1)) + 1: u64(v) // avoid overflow on min(i64)
-	return Int {neg = neg, mag = mag_from_u64(u)}
+	return Int {.neg, mag = mag_from_u64(u)}
 }
 
 from_u64 :: proc(v: u64) -> Int {
-	if v == 0 {
-		return Int {}
-	}
+	if v == 0 do return Int {}
 	return Int {neg = false, mag = mag_from_u64(v)}
 }
 
@@ -80,9 +74,7 @@ is_zero :: #force_inline proc(a: Int) -> bool {
 }
 
 sign :: proc(a: Int) -> int {
-	if len(a.mag) == 0 {
-		return 0
-	}
+	if len(a.mag) == 0 do return 0
 	return a.neg ? - 1: 1
 }
 
@@ -104,26 +96,22 @@ norm :: proc(neg: bool, mag: []Limb) -> Int {
 	}
 	if n != len(mag) {
 		// shrink: keep the same backing but reslice; the extra capacity is released by resizing.
-		shrunk := (memory.make_slice(Limb, int(n), context.allocator) or_else nil)
+		shrunk := (memory.make_slice(Limb, n, context.allocator) or_else nil)
 		copy(shrunk, mag[:n])
 		memory.free(mag, context.allocator)
-		return Int {neg = neg, mag = shrunk}
+		return Int {.neg, mag = shrunk}
 	}
-	return Int {neg = neg, mag = mag}
+	return Int {.neg, .mag}
 }
 
 // --- magnitude comparison (ignores sign) ---
 
 @(private)
 mag_cmp :: proc(a, b: []Limb) -> int {
-	if len(a) != len(b) {
-		return len(a) < len(b) ? - 1: 1
-	}
+	if len(a) != len(b) do return len(a) < len(b) ? - 1: 1
 
 	for i := len(a) - 1; i >= 0; i -= 1 {
-		if a[i] != b[i] {
-			return a[i] < b[i] ? - 1: 1
-		}
+		if a[i] != b[i] do return a[i] < b[i] ? - 1: 1
 	}
 
 	return 0
@@ -132,12 +120,8 @@ mag_cmp :: proc(a, b: []Limb) -> int {
 // Signed comparison: -1 if a<b, 0 if equal, 1 if a>b.
 cmp :: proc(a, b: Int) -> int {
 	sa, sb := sign(a), sign(b)
-	if sa != sb {
-		return sa < sb ? - 1: 1
-	}
-	if sa == 0 {
-		return 0
-	}
+	if sa != sb do return sa < sb ? - 1: 1
+	if sa == 0 do return 0
 	c := mag_cmp(a.mag, b.mag)
 	return sa > 0 ?c: -c
 }
@@ -157,7 +141,7 @@ mag_add :: proc(a, b: []Limb) -> []Limb {
 	}
 	lx, ly := len(x), len(y)
 	r      := (memory.make_slice(Limb, int(lx + 1), context.allocator) or_else nil)
-	carry: Dlimb = 0
+	carry: Dlimb
 
 	for i in 0..<lx {
 		s := Dlimb(x[i]) + carry
@@ -176,7 +160,7 @@ mag_add :: proc(a, b: []Limb) -> []Limb {
 @(private)
 mag_sub :: proc(a, b: []Limb) -> []Limb {
 	r := (memory.make_slice(Limb, len(a), context.allocator) or_else nil)
-	borrow: i64 = 0
+	borrow: i64
 
 	for i in 0..<len(a) {
 		d := i64(a[i]) - borrow
@@ -198,20 +182,14 @@ mag_sub :: proc(a, b: []Limb) -> []Limb {
 // --- signed add / sub ---
 
 add :: proc(a, b: Int) -> Int {
-	if is_zero(a) {
-		return clone(b)
-	}
-	if is_zero(b) {
-		return clone(a)
-	}
+	if is_zero(a) do return clone(b)
+	if is_zero(b) do return clone(a)
 	if a.neg == b.neg {
 		return norm(a.neg, mag_add(a.mag, b.mag))
 	}
 	// opposite signs: subtract smaller magnitude from larger
 	c := mag_cmp(a.mag, b.mag)
-	if c == 0 {
-		return Int {}
-	}
+	if c == 0 do return Int {}
 	if c > 0 {
 		return norm(a.neg, mag_sub(a.mag, b.mag))
 	}
@@ -242,9 +220,7 @@ abs :: proc(a: Int) -> Int {
 KARATSUBA_THRESHOLD :: 40 // limbs; below this, schoolbook is faster
 
 mul :: proc(a, b: Int) -> Int {
-	if is_zero(a) || is_zero(b) {
-		return Int {}
-	}
+	if is_zero(a) || is_zero(b) do return Int {}
 	m := mag_mul(a.mag, b.mag)
 	return norm(a.neg != b.neg, m)
 }
@@ -262,10 +238,8 @@ mag_mul_school :: proc(a, b: []Limb) -> []Limb {
 	r := (memory.make_slice(Limb, len(a) + len(b), context.allocator) or_else nil)
 
 	for j in 0..<len(b) {
-		if b[j] == 0 {
-			continue
-		}
-		carry: Dlimb = 0
+		if b[j] == 0 do continue
+		carry: Dlimb
 		bj := Dlimb(b[j])
 
 		for i in 0..<len(a) {
@@ -310,7 +284,7 @@ mag_mul_karatsuba :: proc(a, b: []Limb) -> []Limb {
 
 	// result = z0 + (z1b << (n*32)) + (z2 << (2n*32)). Size generously; norm() trims the surplus.
 	total := len(a) + len(b) + 2 * n + 4
-	r     := (memory.make_slice(Limb, int(total), context.allocator) or_else nil)
+	r     := (memory.make_slice(Limb, total, context.allocator) or_else nil)
 	add_shifted(r, z0, 0)
 	add_shifted(r, z1b, n)
 	add_shifted(r, z2, 2 * n)
@@ -344,7 +318,7 @@ mag_sub_trim :: proc(a, b: []Limb) -> []Limb {
 // r[offset_limbs:] += v (magnitude), in place. r must be large enough.
 @(private)
 add_shifted :: proc(r: []Limb, v: []Limb, offset: int) {
-	carry: Dlimb = 0
+	carry: Dlimb
 	i := 0
 
 	for i < len(v) {
@@ -369,9 +343,7 @@ add_shifted :: proc(r: []Limb, v: []Limb, offset: int) {
 
 // a << n (n >= 0): multiply magnitude by 2^n, sign preserved.
 shl :: proc(a: Int, n: uint) -> Int {
-	if is_zero(a) || n == 0 {
-		return clone(a)
-	}
+	if is_zero(a) || n == 0 do return clone(a)
 	limb_shift := int(n / LIMB_BITS)
 	bit_shift  := uint(n % LIMB_BITS)
 	src        := a.mag
@@ -381,7 +353,7 @@ shl :: proc(a: Int, n: uint) -> Int {
 			out[i + limb_shift] = src[i]
 		}
 	} else {
-		carry: Limb = 0
+		carry: Limb
 
 		for i in 0..<len(src) {
 			v := (Dlimb(src[i]) << bit_shift) | Dlimb(carry)
@@ -397,12 +369,8 @@ shl :: proc(a: Int, n: uint) -> Int {
 // a >> n (n >= 0): ECMAScript arithmetic right shift. For negatives this is floor division by 2^n
 // (two's-complement sign extension), so a >> n == floor(a / 2^n).
 shr :: proc(a: Int, n: uint) -> Int {
-	if is_zero(a) || n == 0 {
-		return clone(a)
-	}
-	if !a.neg {
-		return mag_shr(a.neg, a.mag, n)
-	}
+	if is_zero(a) || n == 0 do return clone(a)
+	if !a.neg do return mag_shr(a.neg, a.mag, n)
 	// negative: floor division. floor(-x / 2^n) = -(ceil(x / 2^n)). Detect if any shifted-out bit set.
 	lost := any_low_bits_set(a.mag, n)
 	r    := mag_shr(true, a.mag, n)
@@ -420,19 +388,17 @@ shr :: proc(a: Int, n: uint) -> Int {
 mag_shr :: proc(neg: bool, src: []Limb, n: uint) -> Int {
 	limb_shift := int(n / LIMB_BITS)
 	bit_shift  := uint(n % LIMB_BITS)
-	if limb_shift >= len(src) {
-		return Int {}
-	}
+	if limb_shift >= len(src) do return Int {}
 	out_len := len(src) - limb_shift
-	out     := (memory.make_slice(Limb, int(out_len), context.allocator) or_else nil)
+	out     := (memory.make_slice(Limb, out_len, context.allocator) or_else nil)
 	if bit_shift == 0 {
 		for i in 0..<out_len {
 			out[i] = src[i + limb_shift]
 		}
 	} else {
 		for i in 0..<out_len {
-			lo       := Dlimb(src[i + limb_shift]) >> bit_shift
-			hi: Dlimb = 0
+			lo := Dlimb(src[i + limb_shift]) >> bit_shift
+			hi: Dlimb
 			if i + limb_shift + 1 < len(src) {
 				hi = Dlimb(src[i + limb_shift + 1]) << (LIMB_BITS - bit_shift)
 			}
@@ -449,15 +415,11 @@ any_low_bits_set :: proc(mag: []Limb, n: uint) -> bool {
 	bits  := uint(n % LIMB_BITS)
 
 	for i in 0..<min(limbs, len(mag)) {
-		if mag[i] != 0 {
-			return true
-		}
+		if mag[i] != 0 do return true
 	}
 
 	if bits != 0 && limbs < len(mag) {
-		if mag[limbs] & ((Limb(1) << bits) - 1) != 0 {
-			return true
-		}
+		if mag[limbs] & ((Limb(1) << bits) - 1) != 0 do return true
 	}
 	return false
 }

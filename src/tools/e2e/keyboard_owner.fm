@@ -9,10 +9,9 @@
 fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") SIZE :: [2]int {800, 600}
-@(private = "file") SHORTER :: [2]int {800, 590} // what lets the task of busy_probe.html go
+@(private = "file") SIZE :: [800, 600]
+@(private = "file") SHORTER :: [800, 590] // what lets the task of busy_probe.html go
 @(private = "file") BUSY_PAGE :: "/site/busy_probe.html"
 @(private = "file") SITE_PAGE :: "/site/index.html"
 @(private = "file") FRAME_AT :: e2e.Point {100, 35} // the field in the frame of FRAME_PAGE

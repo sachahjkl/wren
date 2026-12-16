@@ -50,7 +50,7 @@ on_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 	c := r.c
 	switch ev.kind {
 	case .Handshake:
-		if ev.status != 101 || !net.websocket_accept(&world.client, sock) { return }
+		if ev.status != 101 || !net.websocket_accept(&world.client, sock) do return
 		if c.send != "" { net.websocket_send(&world.client, sock, transmute([]u8) c.send, false) }
 		if c.close_code != 0 && c.close_when == .Upgrade { close_now(r, sock) }
 	case .Message:
@@ -83,7 +83,7 @@ run_case :: proc(t: ^testing.T, c: ^Case) -> string {
 	limits   := LIMITS
 	limits.close_timeout_ms = c.close_timeout
 	sock := net.websocket_open(&world.client, {url = fmt.temp("{}{}{}tag={}", testenv.url("ws://127.0.0.1:8765"), c.path, strings.contains(c.path, "?") ?"&": "?", os.pid()),
-			on_event = on_event, user = r, limits = limits})
+			.on_event, user = r, .limits})
 	// every case finishes by itself (the close timeout included)
 	if !wait_until(t, c.path, r, proc(r: ^Run) -> bool { return r.done }) { net.websocket_abort(&world.client, sock); return "timeout" }
 	return strings.to_string(&r.log)

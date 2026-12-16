@@ -10,18 +10,17 @@ turn :: #import "trame:turn"
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // dom.Dispatcher.window: runs the Window's listeners of one phase for the event being dispatched.
 @(private)
 window_phase :: proc(user: rawptr, eh: base.Handle, capture: bool) -> bool {
 	p := (^Page)(user)
-	if p.closed || p.web == nil || p.web.window == 0 { return true }
+	if p.closed || p.web == nil || p.web.window == 0 do return true
 	win := p.web.window
 	o   := object_get(p, win)
-	if o == nil || o.listeners.count == 0 { return true }
+	if o == nil || o.listeners.count == 0 do return true
 	e := base.pool_get(&p.dp.events, eh)
-	if e == nil { return true }
+	if e == nil do return true
 	e.current_target = base.Handle(win)
 	snapshot        := collections.array_make(dom.Listener, 4, context.temp_allocator)
 	dom.listeners_snapshot(collections.array_to_slice(&o.listeners), e.atom, e.type, capture, false, &snapshot)
@@ -33,7 +32,7 @@ window_phase :: proc(user: rawptr, eh: base.Handle, capture: bool) -> bool {
 // secondary, 4 auxiliary), nothing otherwise.
 @(private)
 derived_buttons :: proc(e: ^dom.Event) -> u32 {
-	if e.buttons != 0 { return u32(e.buttons) }
+	if e.buttons != 0 do return u32(e.buttons)
 	#partial switch event_atom_of(e) {
 	case .mousedown, .pointerdown:
 		switch e.button {
@@ -49,7 +48,7 @@ derived_buttons :: proc(e: ^dom.Event) -> u32 {
 
 @(private)
 derived_detail :: proc(e: ^dom.Event) -> i32 {
-	if e.detail != 0 { return e.detail }
+	if e.detail != 0 do return e.detail
 	#partial switch event_atom_of(e) {
 	case .click, .mousedown, .mouseup, .auxclick, .contextmenu: return 1
 	case .dblclick: return 2
@@ -57,7 +56,7 @@ derived_detail :: proc(e: ^dom.Event) -> i32 {
 	return 0
 }
 
-Event_uiData :: proc(c: ^Call, event: Api_Event) -> Api_UiEventData {
+api_host_event_ui_data :: proc(c: ^Call, event: Api_Event) -> Api_UiEventData {
 	return ui_event_data_of(c, c.page, event.data)
 }
 
@@ -105,18 +104,18 @@ ui_event_data_of :: proc(c: ^Call, p: ^Page, e: ^dom.Event) -> Api_UiEventData {
 // The atom of an event: the one set when it was dispatched while its type is still that one's, else looked up.
 @(private)
 event_atom_of :: proc(e: ^dom.Event) -> dom.Event_Atom {
-	if e.atom != .None && dom.event_info(e.atom).name == e.type { return e.atom }
+	if e.atom != .None && dom.event_info(e.atom).name == e.type do return e.atom
 	return dom.event_atom(e.type)
 }
 
-UiEvent_key :: proc(c: ^Call, event: Api_Event) -> string {
+api_host_ui_event_key :: proc(_: ^Call, event: Api_Event) -> string {
 	e := event.data
 	if e.text != "" && dom.event_info(event_atom_of(e)).class == .Keyboard { return e.text }
 	return "Unidentified"
 }
 
 // KeyboardEvent.code of a Windows virtual-key code (UI Events KeyboardEvent code values, US layout positions).
-UiEvent_code :: proc(c: ^Call, event: Api_Event) -> string {
+api_host_ui_event_code :: proc(_: ^Call, event: Api_Event) -> string {
 	k := event.data.key
 	switch k {
 	case 'A'..='Z': return fmt.temp("Key{:c}", rune(k))

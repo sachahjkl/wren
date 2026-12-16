@@ -275,7 +275,7 @@ pattern_engine :: proc(t: ^testing.T) {
 	for c in cases {
 		re := regex_compile(c.pat, 10_000)
 		testing.expect(t, re != nil, c.pat)
-		if re == nil { continue }
+		if re == nil do continue
 		m, ok := regex_full_match(re, c.s, 1_000_000)
 		testing.expect(t, ok && m == c.want, c.pat)
 		regex_destroy(re)
@@ -810,7 +810,7 @@ values_and_parts_at_the_edges :: proc(t: ^testing.T) {
 	s.upload_max_file = 1024
 	data := (memory.make_slice(byte, 16, context.allocator) or_else nil)
 	defer memory.free(data, context.allocator)
-	list         := []Entry {{name = "f", is_file = true, file = {name = "a.txt", mime = "text/plain\r\nX-Injected: 1", data = data}}}
+	list         := []Entry {{name = "f", is_file = true, file = {name = "a.txt", mime = "text/plain\r\nX-Injected: 1", .data}}}
 	body, bok, _ := multipart(list, "BOUNDARY", s)
 	defer memory.free(body, context.allocator)
 	testing.expect(t, bok && !strings.contains(string(body), "X-Injected") && strings.contains(string(body), "Content-Type: application/octet-stream"), "a type with CR / LF is not written")

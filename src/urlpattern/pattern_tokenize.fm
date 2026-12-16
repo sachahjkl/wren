@@ -11,7 +11,6 @@
 uni :: #import "wb:jsrt/unicode"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The joiners an identifier may hold past its first code point.
 @(private = "file")
@@ -78,7 +77,7 @@ decode_points :: proc(input: string, allocator: Allocator = context.temp_allocat
 // The code-point substring [from, to) of the tokenizer's input, as a slice (no allocation).
 @(private = "file")
 cp_substr :: proc(t: ^Tokenizer, from, to: int) -> string {
-	if from < 0 || from > len(t.runes) || to < from { return "" }
+	if from < 0 || from > len(t.runes) || to < from do return ""
 	hi := min(to, len(t.runes))
 	return t.input[t.byte_offset[from]:t.byte_offset[hi]]
 }
@@ -97,7 +96,7 @@ seek :: proc(t: ^Tokenizer, index: int) {
 
 @(private = "file")
 add_token :: proc(t: ^Tokenizer, kind: Token_Kind, next_pos, value_pos, value_len: int) {
-	collections.append(&t.tokens, Token {kind = kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
+	collections.append(&t.tokens, Token {.kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
 	t.index = next_pos
 }
 
@@ -122,8 +121,8 @@ tokenizing_error :: proc(t: ^Tokenizer, next_pos, value_pos: int) {
 // `:name`, IdentifierPart (ID_Continue, $, ZWNJ, ZWJ) for the others.
 @(private)
 is_valid_name_code_point :: proc(c: rune, first: bool) -> bool {
-	if c == '$' { return true }
-	if c < 0 { return false }
+	if c == '$' do return true
+	if c < 0 do return false
 	if first { return c == '_' || uni.is_id_start(u32(c)) }
 	return c == ZWNJ || c == ZWJ || uni.is_id_continue(u32(c))
 }
@@ -153,7 +152,7 @@ tokenize :: proc(input: string, policy: Tokenize_Policy, allocator: Allocator = 
 		case c == '\\':
 			if t.index == n - 1 {
 				tokenizing_error(&t, t.next_index, t.index)
-				if !t.ok { return t.tokens, false }
+				if !t.ok do return t.tokens, false
 				continue
 			}
 			escaped := t.next_index
@@ -173,13 +172,13 @@ tokenize :: proc(input: string, policy: Tokenize_Policy, allocator: Allocator = 
 			for name_pos < n {
 				seek(&t, name_pos)
 				first := name_pos == name_start
-				if !is_valid_name_code_point(t.code_point, first) { break }
+				if !is_valid_name_code_point(t.code_point, first) do break
 				name_pos = t.next_index
 			}
 
 			if name_pos <= name_start {
 				tokenizing_error(&t, name_start, t.index)
-				if !t.ok { return t.tokens, false }
+				if !t.ok do return t.tokens, false
 				continue
 			}
 			add_token_default_len(&t, .Name, name_pos, name_start)
@@ -228,18 +227,18 @@ tokenize :: proc(input: string, policy: Tokenize_Policy, allocator: Allocator = 
 			}
 
 			if error {
-				if !t.ok { return t.tokens, false }
+				if !t.ok do return t.tokens, false
 				continue
 			}
 			if depth != 0 {
 				tokenizing_error(&t, rx_start, t.index)
-				if !t.ok { return t.tokens, false }
+				if !t.ok do return t.tokens, false
 				continue
 			}
 			rx_len := rx_pos - rx_start - 1
 			if rx_len == 0 {
 				tokenizing_error(&t, rx_start, t.index)
-				if !t.ok { return t.tokens, false }
+				if !t.ok do return t.tokens, false
 				continue
 			}
 			add_token(&t, .Regexp, rx_pos, rx_start, rx_len)
@@ -306,9 +305,9 @@ segment_wildcard_regexp :: proc(delimiter: string, allocator: Allocator = contex
 
 @(private = "file")
 pp_try_consume :: proc(p: ^Pattern_Parser, kind: Token_Kind) -> (Token, bool) {
-	if p.index >= len(p.tokens) { return {}, false }
+	if p.index >= len(p.tokens) do return {}, false
 	tok := p.tokens[p.index]
-	if tok.kind != kind { return {}, false }
+	if tok.kind != kind do return {}, false
 	p.index += 1
 	return tok, true
 }
@@ -322,7 +321,7 @@ pp_try_consume_modifier :: proc(p: ^Pattern_Parser) -> (Token, bool) {
 @(private = "file")
 pp_try_consume_regexp_or_wildcard :: proc(p: ^Pattern_Parser, had_name: bool) -> (Token, bool) {
 	if tok, ok := pp_try_consume(p, .Regexp); ok { return tok, true }
-	if !had_name { return pp_try_consume(p, .Asterisk) }
+	if !had_name do return pp_try_consume(p, .Asterisk)
 	return {}, false
 }
 
@@ -340,7 +339,7 @@ pp_consume_text :: proc(p: ^Pattern_Parser, allocator: Allocator = context.temp_
 	for {
 		tok, ok := pp_try_consume(p, .Char)
 		if !ok { tok, ok = pp_try_consume(p, .Escaped_Char) }
-		if !ok { break }
+		if !ok do break
 		strings.builder_write_string(&b, tok.value)
 	}
 
@@ -349,7 +348,7 @@ pp_consume_text :: proc(p: ^Pattern_Parser, allocator: Allocator = context.temp_
 
 @(private = "file")
 pp_duplicate_name :: proc(p: ^Pattern_Parser, name: string) -> bool {
-	for part in collections.to_slice(&p.parts) { if part.name == name { return true } }
+	for part in collections.to_slice(&p.parts) { if part.name == name do return true }
 
 	return false
 }
@@ -358,7 +357,7 @@ pp_duplicate_name :: proc(p: ^Pattern_Parser, name: string) -> bool {
 @(private = "file")
 pp_maybe_add_fixed :: proc(p: ^Pattern_Parser) {
 	s := strings.to_string(&p.pending)
-	if s == "" { return }
+	if s == "" do return
 	encoded, ok := encode_part(p.encoding, s)
 	strings.clear(&p.pending)
 	if !ok { p.ok = false; return }
@@ -383,13 +382,13 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 		return
 	}
 	pp_maybe_add_fixed(p)
-	if p.ok == false { return }
+	if !p.ok do return
 	if !has_name && !has_rx {
 		// a "{foo}?" grouping: add the prefix as a modified fixed-text part immediately
-		if prefix == "" { return }
+		if prefix == "" do return
 		encoded, ok := encode_part(p.encoding, prefix)
 		if !ok { p.ok = false; return }
-		collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, modifier = modifier})
+		collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, .modifier})
 		return
 	}
 	// convert the regexp-or-wildcard token to a regexp value and a part kind
@@ -415,7 +414,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	if nt, has := name_tok.?; has {
 		name = nt.value
 	} else if has_rx {
-		name = uint_to_string(u64(p.next_numeric), numeric_name[:])
+		name = uint_to_string(u64(p.next_numeric), numeric_name)
 		p.next_numeric += 1
 	}
 	if pp_duplicate_name(p, name) { p.ok = false; return }
@@ -424,7 +423,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	enc_suffix, ok2 := encode_part(p.encoding, suffix)
 	if !ok2 { memory.free(enc_prefix, context.allocator); p.ok = false; return }
 	collections.append(&p.parts, Part {
-			kind = kind, value = (strings.clone(rx_value, context.allocator) or_else ""), modifier = modifier,
+			.kind, value = (strings.clone(rx_value, context.allocator) or_else ""), .modifier,
 			name = (strings.clone(name, context.allocator) or_else ""), prefix = enc_prefix, suffix = enc_suffix,
 		})
 }
@@ -433,7 +432,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 // malformed pattern or a canonicalization failure (a TypeError upstream). The parts own their strings.
 parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: string, allocator: Allocator = context.allocator) -> (parts: []Part, ok: bool) {
 	toks, tok_ok := tokenize(input, .Strict, context.temp_allocator)
-	if !tok_ok { return nil, false }
+	if !tok_ok do return nil, false
 	p: Pattern_Parser
 	p.tokens       = collections.to_slice(&toks)
 	p.encoding     = encoding
@@ -474,7 +473,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 			name_tok2, has_name2 := pp_try_consume(&p, .Name)
 			rx_tok2, has_rx2     := pp_try_consume_regexp_or_wildcard(&p, has_name2)
 			suffix := pp_consume_text(&p)
-			if !pp_consume_required(&p, .Close) { break }
+			if !pp_consume_required(&p, .Close) do break
 			mod_tok2, has_mod2 := pp_try_consume_modifier(&p)
 			pp_add_part(&p, prefix,
 				has_name2 ?name_tok2: nil, has_rx2 ?rx_tok2: nil, suffix,
@@ -482,7 +481,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 			continue
 		}
 		pp_maybe_add_fixed(&p)
-		if !pp_consume_required(&p, .End) { break }
+		if !pp_consume_required(&p, .End) do break
 	}
 
 	if !p.ok {

@@ -42,7 +42,7 @@ new VideoDecoder({output, error}).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoDecoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
+Host: `api_host_video_decoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -> (u64, Api_Error)`
 
 ### `VideoDecoder_isConfigSupported`
 
@@ -52,7 +52,7 @@ bool VideoDecoder_isConfigSupported(string codec)
 
 VideoDecoder.isConfigSupported(config.codec): honest — true only when src/media can decode the codec.
 
-Host: `VideoDecoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool`
+Host: `api_host_video_decoder_is_config_supported :: proc(c: ^Call, codec: string) -> bool`
 
 ### `VideoDecoder_configure`
 
@@ -64,7 +64,7 @@ decoder.configure({codec, description, codedWidth, codedHeight}).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoDecoder_configure :: proc(c: ^Call, decoder: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -> Api_Error`
+Host: `api_host_video_decoder_configure :: proc(c: ^Call, decoder: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -> Api_Error`
 
 ### `VideoDecoder_decode`
 
@@ -76,7 +76,7 @@ decoder.decode(EncodedVideoChunk): the engine passes the chunk's fields and byte
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoDecoder_decode :: proc(c: ^Call, decoder: Api_VideoDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> Api_Error`
+Host: `api_host_video_decoder_decode :: proc(c: ^Call, decoder: Api_VideoDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> Api_Error`
 
 ### `VideoDecoder_flush`
 
@@ -88,7 +88,7 @@ decoder.flush(): drain the pipeline (the engine resolves the promise).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `VideoDecoder_flush :: proc(c: ^Call, decoder: Api_VideoDecoder) -> Api_Error`
+Host: `api_host_video_decoder_flush :: proc(c: ^Call, decoder: Api_VideoDecoder) -> Api_Error`
 
 ### `VideoDecoder_reset`
 
@@ -96,7 +96,7 @@ Host: `VideoDecoder_flush :: proc(c: ^Call, decoder: Api_VideoDecoder) -> Api_Er
 void VideoDecoder_reset(VideoDecoder decoder)
 ```
 
-Host: `VideoDecoder_reset :: proc(c: ^Call, decoder: Api_VideoDecoder)`
+Host: `api_host_video_decoder_reset :: proc(c: ^Call, decoder: Api_VideoDecoder)`
 
 ### `VideoDecoder_close`
 
@@ -104,7 +104,7 @@ Host: `VideoDecoder_reset :: proc(c: ^Call, decoder: Api_VideoDecoder)`
 void VideoDecoder_close(VideoDecoder decoder)
 ```
 
-Host: `VideoDecoder_close :: proc(c: ^Call, decoder: Api_VideoDecoder)`
+Host: `api_host_video_decoder_close :: proc(c: ^Call, decoder: Api_VideoDecoder)`
 
 ### `VideoDecoder_decodeQueueSize`
 
@@ -112,7 +112,7 @@ Host: `VideoDecoder_close :: proc(c: ^Call, decoder: Api_VideoDecoder)`
 u32 VideoDecoder_decodeQueueSize(VideoDecoder decoder)
 ```
 
-Host: `VideoDecoder_decodeQueueSize :: proc(c: ^Call, decoder: Api_VideoDecoder) -> u32`
+Host: `api_host_video_decoder_decode_queue_size :: proc(c: ^Call, decoder: Api_VideoDecoder) -> u32`
 
 ### `VideoDecoder_state`
 
@@ -122,5 +122,5 @@ i32 VideoDecoder_state(VideoDecoder decoder)
 
 0 unconfigured, 1 configured, 2 closed.
 
-Host: `VideoDecoder_state :: proc(c: ^Call, decoder: Api_VideoDecoder) -> i32`
+Host: `api_host_video_decoder_state :: proc(c: ^Call, decoder: Api_VideoDecoder) -> i32`
 

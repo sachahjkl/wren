@@ -9,7 +9,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Effects an item is drawn under: the transform of its space, the clips around it (each one pushed under the transform
@@ -51,7 +50,7 @@ EFFECTS_PREFS := [6]config.Def {
 }
 
 register_effects_prefs :: proc(p: ^config.Prefs) {
-	config.register(p, EFFECTS_PREFS[:])
+	config.register(p, EFFECTS_PREFS)
 	register_fx_cache_prefs(p)
 	register_plane_prefs(p)
 }
@@ -143,7 +142,7 @@ Open_Group :: struct {
 
 @(private)
 effects_make :: proc(l: ^Layout, v: ^lay.View, dc: ^draw.Context, origin, size: draw.Vec2) -> Effects {
-	e := Effects {l = l, v = v, dc = dc, origin = origin, page_origin = origin, screen = lay.Rect {origin, origin + size}, xform = lay.NONE, clip = -2, group = -2,
+	e := Effects {.l, .v, .dc, .origin, page_origin = origin, screen = lay.Rect {origin, origin + size}, xform = lay.NONE, clip = -2, group = -2,
 		chain = collections.array_make(i32, 8, context.temp_allocator), open = collections.array_make(Open_Group, 4, context.temp_allocator),
 		pending = collections.array_make(Pending_Plane, 4, context.temp_allocator)}
 	e.groups = plan_groups(&e)
@@ -159,7 +158,7 @@ space_affine :: proc(e: ^Effects, s: i32) -> draw.Affine {
 
 @(private)
 set_xform :: proc(e: ^Effects, xf: i32) {
-	if xf == e.xform { return }
+	if xf == e.xform do return
 	if e.xform != lay.NONE { draw.pop_transform(e.dc) }
 	e.xform = xf
 	if xf != lay.NONE { draw.push_transform(e.dc, space_affine(e, xf)) }
@@ -177,7 +176,7 @@ pop_chain_to :: proc(e: ^Effects, n: int) {
 
 @(private)
 set_clip :: proc(e: ^Effects, ci: i32) {
-	if ci == e.clip { return }
+	if ci == e.clip do return
 	want := collections.array_make(i32, 8, context.temp_allocator)
 
 	for c := ci; c != lay.NONE; c = e.l.clips.data[c].parent { collections.append(&want, c) }
@@ -215,11 +214,11 @@ set_clip :: proc(e: ^Effects, ci: i32) {
 // Puts the draw context in the state `it` is drawn in. false: nothing of it can show (empty clip, flattened space).
 @(private)
 effects_for :: proc(e: ^Effects, it: ^lay.Display_Item) -> bool {
-	if it.clip >= 0 && lay.rect_empty(e.v.clips[it.clip]) { return false }
+	if it.clip >= 0 && lay.rect_empty(e.v.clips[it.clip]) do return false
 	xf := e.l.spaces.data[it.space].xform
-	if xf != lay.NONE && e.v.singular[it.space] { return false }
+	if xf != lay.NONE && e.v.singular[it.space] do return false
 	if it.group != e.group { set_group(e, it.group) }
-	if e.hide > 0 { return false }
+	if e.hide > 0 do return false
 	set_clip(e, it.clip)
 	set_xform(e, xf)
 	ctl_plane_for(e, it)
@@ -278,7 +277,7 @@ item_ink_local :: proc(l: ^Layout, it: ^lay.Display_Item) -> lay.Rect {
 @(private)
 item_units :: proc(it: ^lay.Display_Item) -> int {
 	cs := it.cs
-	if cs == nil { return 1 }
+	if cs == nil do return 1
 	#partial switch it.kind {
 	case .Box, .Inline_Box:
 		n := 1
@@ -297,10 +296,10 @@ item_units :: proc(it: ^lay.Display_Item) -> int {
 @(private)
 group_outset :: proc(e: ^Effects, g: i32) -> [4]f32 {
 	gr := &e.l.groups.data[g]
-	if .Filter not_in gr.effects || !the_app.effects_settings.filters { return {} }
+	if .Filter not_in gr.effects || !the_app.effects_settings.filters do return {}
 	o  := lay.filter_outset(e.l.boxes.data[gr.box].cs.filter, e.l.scale)
 	sp := e.l.boxes.data[gr.box].space
-	if lay.space_plain(e.l, sp) { return o }
+	if lay.space_plain(e.l, sp) do return o
 	m   := e.v.mats[sp]
 	k   := math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
 	big := max(o[0], o[1], o[2], o[3]) * k
@@ -310,11 +309,11 @@ group_outset :: proc(e: ^Effects, g: i32) -> [4]f32 {
 @(private)
 plan_groups :: proc(e: ^Effects) -> []Group_Paint {
 	gp := (memory.make_slice(Group_Paint, e.l.groups.count, context.temp_allocator) or_else nil)
-	if len(gp) == 0 { return gp }
+	if len(gp) == 0 do return gp
 
 	for idx in e.v.visible {
 		it := &e.l.items.data[idx]
-		if it.group < 0 { continue }
+		if it.group < 0 do continue
 		ink     := item_ink(e, it, false)
 		p       := &gp[it.group]
 		p.bounds = p.seen ?lay.rect_union(p.bounds, ink): ink
@@ -325,7 +324,7 @@ plan_groups :: proc(e: ^Effects) -> []Group_Paint {
 	// children (later in the list) into their parents, with what their filters spread
 	for g := len(gp) - 1; g >= 0; g -= 1 {
 		parent := e.l.groups.data[g].dest
-		if parent == lay.NONE || !gp[g].seen { continue }
+		if parent == lay.NONE || !gp[g].seen do continue
 		o := group_outset(e, i32(g))
 		b := lay.Rect {gp[g].bounds.min - {o[0], o[1]}, gp[g].bounds.max + {o[2], o[3]}}
 		b  = group_bounds_in_dest(e, i32(g), b)
@@ -334,7 +333,7 @@ plan_groups :: proc(e: ^Effects) -> []Group_Paint {
 			// the parent receives it. (A parent with no content of its own is only there to carry the child: any bounds do.)
 			if !gp[parent].seen { gp[parent].bounds, gp[parent].seen = b, true }
 			grand := e.l.groups.data[parent].dest
-			if grand == lay.NONE { continue }
+			if grand == lay.NONE do continue
 			b        = group_bounds_in_dest(e, parent, b)
 			p       := &gp[grand]
 			p.bounds = p.seen ?lay.rect_union(p.bounds, b): b
@@ -358,7 +357,7 @@ plan_groups :: proc(e: ^Effects) -> []Group_Paint {
 filter_scale :: proc(e: ^Effects, g: ^lay.Group) -> f32 {
 	s  := e.l.scale
 	sp := e.l.boxes.data[g.box].space
-	if .Plane in g.effects || lay.space_plain(e.l, sp) { return s }
+	if .Plane in g.effects || lay.space_plain(e.l, sp) do return s
 	m := e.v.mats[sp]
 	return s * math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
 }
@@ -391,7 +390,7 @@ css_filters :: proc(ops: []style.Filter_Op, scale: f32) -> []draw.Filter {
 
 @(private)
 any_active :: proc(fs: []draw.Filter) -> bool {
-	for f in fs { if !draw.filter_is_identity(f) { return true } }
+	for f in fs { if !draw.filter_is_identity(f) do return true }
 
 	return false
 }
@@ -400,7 +399,7 @@ any_active :: proc(fs: []draw.Filter) -> bool {
 @(private)
 push_clip_path :: proc(e: ^Effects, g: ^lay.Group, box_xf: i32, off: draw.Vec2) -> bool {
 	sh := lay.clip_path_shape(e.l, g.box)
-	if sh.kind == .None { return false }
+	if sh.kind == .None do return false
 	set_xform(e, box_xf)
 	switch sh.kind {
 	case .None:
@@ -493,7 +492,7 @@ open_group :: proc(e: ^Effects, c: i32) {
 	set_xform(e, lay.NONE)
 	if layer {
 		// a masked group is kept with its mask in the result: its key covers the mask (effects_cache.odin)
-		fx := draw.Layer_Effects {alpha = alpha, filters = filters, blend = blend}
+		fx := draw.Layer_Effects {.alpha, .filters, .blend}
 		if !fx_cache_skipping(e) { fx_cache_layer(e, c, &fx) }
 		drawn := masked ?draw.push_mask(e.dc, draw.Rect {gp.bounds.min, gp.bounds.max}, fx): draw.push_effects(e.dc, draw.Rect {gp.bounds.min, gp.bounds.max}, fx)
 		if !drawn {
@@ -542,7 +541,7 @@ to_rect :: #force_inline proc(r: lay.Rect) -> draw.Rect { return draw.Rect { r.m
 
 @(private)
 set_group :: proc(e: ^Effects, g: i32) {
-	if g == e.group { return }
+	if g == e.group do return
 	// the chain of groups `g` is in, outermost first
 	want := collections.array_make(i32, 8, context.temp_allocator)
 

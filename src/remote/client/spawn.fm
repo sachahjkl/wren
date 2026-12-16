@@ -9,7 +9,6 @@
 #import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -31,7 +30,7 @@ launch :: proc(ctx: ^Context, name, profile: string, hidden: bool) -> (l: api.La
 	}
 	// --headless: no window at all (no desktop session needed); by default a window that exists and is never shown (UI Automation, the system's drag and hit test need a handle)
 	mode   := !hidden ?api.Window_Mode.Visible: flag(&ctx.o, "headless") ? .Headless: .Hidden
-	r, err := api.launch({exe = ctx.exe, name = name, profile = profile, window = mode, dpi = dpi, prefs = collections.array_to_slice(&ctx.o.prefs)})
+	r, err := api.launch({exe = ctx.exe, .name, .profile, window = mode, .dpi, prefs = collections.array_to_slice(&ctx.o.prefs)})
 	if err != "" {
 		errln(fmt.temp("wren ctl: cannot start {} ({})", ctx.exe, err))
 		return r, false
@@ -69,7 +68,7 @@ cmd_run :: proc(ctx: ^Context, args: []string) -> int {
 	lap :: proc(from: ^time.Monotonic_Instant) -> f64 { now := time.monotonic_now(); d := time.duration_milliseconds(time.monotonic_diff(from^, now)); from^ = now; return d }
 	name  := fmt.temp("run{}-{}", api.this_pid(), time.instant_to_unix_nanoseconds(time.instant_now()) / 1_000_000 % RUN_NAME_MS_MODULO)
 	l, ok := launch(ctx, name, opt(&ctx.o, "profile"), !flag(&ctx.o, "visible"))
-	if !ok { return EXIT_FAILED }
+	if !ok do return EXIT_FAILED
 	code := 0
 	defer { fc := finish_launched(ctx, &l); if code == 0 { code = fc }; if timing { errln(fmt.temp("close {:.0f} ms", lap(&t0))) } }
 	startup := ctx.s.timeout_ms > 0 ?ctx.s.timeout_ms: api.START_WAIT_MS
@@ -112,7 +111,7 @@ cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 	if name == "" { name = fmt.temp("s{}", base.unique_name(context.temp_allocator)) }
 	if !remote.valid_name(name) { return usage("start", "--name: letters, digits, '-', '_' and '.'") }
 	l, ok := launch(ctx, name, opt(&ctx.o, "profile"), !flag(&ctx.o, "visible"))
-	if !ok { return EXIT_FAILED }
+	if !ok do return EXIT_FAILED
 	if !connect_or_say(ctx, &l, ctx.s.timeout_ms > 0 ?ctx.s.timeout_ms: api.START_WAIT_MS) {
 		api.process_kill(&l.process)
 		api.process_release(&l.process)
@@ -130,7 +129,7 @@ cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 	}
 	if len(args) > 0 {
 		w, good := wait_option(ctx, "load")
-		if !good { return EXIT_USAGE }
+		if !good do return EXIT_USAGE
 		if e := api.navigate(&ctx.s, args[0], w, NO_DEADLINE); e != .None { return failed(ctx, e) }
 	}
 	api.process_detach(&l.process)
@@ -162,19 +161,19 @@ cmd_stop :: proc(ctx: ^Context, args: []string) -> int {
 	// One process, opened once and checked to be the one `start` made: it is what is waited for and, as a last resort,
 	// ended. The number alone may be another program's by now (the Wren ended long ago and the system reused it).
 	if p, opened := api.process_open(pid); opened {
-		p := p
-		defer api.process_release(&p)
-		now, readable := api.identity_of(&p)
-		if !readable || !api.same_process({ created = u64(created), image = image }, now) {
+		process := p
+		defer api.process_release(&process)
+		now, readable := api.identity_of(&process)
+		if !readable || !api.same_process({ created = u64(created), .image }, now) {
 			errln(fmt.temp("wren ctl: process {} is not the Wren that {:q} started (it ended, and the number is another program's now): left alone", pid, name))
 		} else if temp {
-			api.process_kill(&p)
+			api.process_kill(&process)
 			// (what it held is let go well before the system has done with a process killed with its graphics device: not waited for)
-			if strings.contains(profile, "wren-ctl") { api.remove_folder_of(&p, profile) }
-		} else if !api.process_wait(&p, api.CLOSE_WAIT_MS) {
+			if strings.contains(profile, "wren-ctl") { api.remove_folder_of(&process, profile) }
+		} else if !api.process_wait(&process, api.CLOSE_WAIT_MS) {
 			errln("wren ctl: Wren did not close in time: ending it")
-			api.process_kill(&p)
-			api.process_wait(&p, api.KILL_WAIT_MS)
+			api.process_kill(&process)
+			api.process_wait(&process, api.KILL_WAIT_MS)
 			code = EXIT_TIMEOUT
 		}
 	} else if temp && strings.contains(profile, "wren-ctl") {

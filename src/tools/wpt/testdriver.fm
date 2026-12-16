@@ -13,7 +13,6 @@ lay :: #import "wb:layout"
 #import "wb:tools/headless"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // test_driver's input actions (wpt/testdriver-vendor.js): the page asks with a console message "WPTDRIVER " + JSON
 // {sources: [WebDriver input sources]}, the child performs the actions once its pump returns (never inside the page's own
@@ -65,7 +64,7 @@ driver_run :: proc(d: ^headless.Doc, dr: ^Driver) {
 		collections.ordered_remove(&dr.requests, 0)
 		why := driver_perform(d, dr, req)
 		memory.free(req, context.allocator)
-		if d.page == nil || d.page.closed { continue }
+		if d.page == nil || d.page.closed do continue
 		answer := why == "" ?DRIVER_DONE: fmt.temp("__wrenTestdriverDone({:q});", why)
 		page.js_run(d.page, transmute([]byte) answer, "wpt-testdriver.js")
 	}
@@ -75,7 +74,7 @@ driver_run :: proc(d: ^headless.Doc, dr: ^Driver) {
 @(private = "file")
 driver_perform :: proc(d: ^headless.Doc, dr: ^Driver, text: string) -> (why: string) {
 	v, err := json.parse(text, allocator = context.temp_allocator)
-	if err.kind != .None { return "the request is not JSON" }
+	if err.kind != .None do return "the request is not JSON"
 	obj, _     := v.(json.Object)
 	sources, _ := (json.object_get(&obj, "sources") or_else nil).(json.Array)
 	ticks      := 0
@@ -92,9 +91,9 @@ driver_perform :: proc(d: ^headless.Doc, dr: ^Driver, text: string) -> (why: str
 			so, _      := s.(json.Object)
 			acts, _    := (json.object_get(&so, "actions") or_else nil).(json.Array)
 			acts_slice := json.array_slice(&acts)
-			if tick >= len(acts_slice) { continue }
+			if tick >= len(acts_slice) do continue
 			a, _ := acts_slice[tick].(json.Object)
-			if d.page == nil || d.page.closed { return "" } // a click that navigated: nothing left to act on
+			if d.page == nil || d.page.closed do return "" // a click that navigated: nothing left to act on
 			kind := json_str((json.object_get(&a, "type") or_else nil))
 			switch kind {
 			case "pause": pause = max(pause, json_int((json.object_get(&a, "duration") or_else nil)))
@@ -122,7 +121,7 @@ driver_perform :: proc(d: ^headless.Doc, dr: ^Driver, text: string) -> (why: str
 json_f64 :: proc(v: json.Value) -> f64 {
 	#partial switch x in v {
 	case json.Integer: return f64(x)
-	case json.Float: return f64(x)
+	case json.Float: return x
 	}
 	return 0
 }
@@ -138,14 +137,14 @@ hit :: proc(p: ^page.Page, x, y: f64) -> base.Handle {
 
 	for cur != base.NIL_HANDLE {
 		n := dom.get(p.doc, cur)
-		if n == nil || n.kind == .Element { break }
+		if n == nil || n.kind == .Element do break
 		cur = dom.flat_parent(p.doc, cur)
 	}
 
-	if cur != base.NIL_HANDLE { return cur }
+	if cur != base.NIL_HANDLE do return cur
 
 	for c := dom.get(p.doc, p.doc.root).first_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).next {
-		if dom.get(p.doc, c).kind == .Element { return c }
+		if dom.get(p.doc, c).kind == .Element do return c
 	}
 
 	return base.NIL_HANDLE
@@ -153,7 +152,7 @@ hit :: proc(p: ^page.Page, x, y: f64) -> base.Handle {
 
 @(private = "file")
 mouse_event :: proc(dr: ^Driver, type: string, button: i32 = 0, bubbles: bool = true, cancelable: bool = true, related := base.NIL_HANDLE) -> dom.Event {
-	return dom.Event {type = type, bubbles = bubbles, cancelable = cancelable, composed = true, x = dr.pointer.x, y = dr.pointer.y, button = button, mods = dr.mods, buttons = dr.buttons, related = u64(related)}
+	return dom.Event {.type, .bubbles, .cancelable, composed = true, x = dr.pointer.x, y = dr.pointer.y, .button, mods = dr.mods, buttons = dr.buttons, related = u64(related)}
 }
 
 @(private = "file")
@@ -164,7 +163,7 @@ pointer_move :: proc(p: ^page.Page, dr: ^Driver, x, y: f64) {
 		boundary(p, dr, dr.over, now)
 		dr.over = now
 	}
-	if now == base.NIL_HANDLE { return }
+	if now == base.NIL_HANDLE do return
 	proto := mouse_event(dr, "pointermove")
 	page.pointer_capture_process(p, page.MOUSE_POINTER_ID, proto)
 	if page.dispatch_event(p, page.pointer_target(p, page.MOUSE_POINTER_ID, now), proto) && !p.closed {
@@ -201,7 +200,7 @@ boundary :: proc(p: ^page.Page, dr: ^Driver, was, now: base.Handle) {
 				page.dispatch_event(p, h, mouse_event(dr, (strings.concatenate([]string {prefix, "enter"}, context.temp_allocator) or_else ""), bubbles = false, cancelable = false, related = was))
 			}
 		}
-		if p.closed { return }
+		if p.closed do return
 	}
 }
 
@@ -216,7 +215,7 @@ pointer_button :: proc(p: ^page.Page, dr: ^Driver, button: i32, down: bool) {
 	target      := hit(p, dr.pointer.x, dr.pointer.y)
 	held_before := dr.buttons
 	if down { dr.buttons |= bit } else { dr.buttons &~= bit }
-	if target == base.NIL_HANDLE { return }
+	if target == base.NIL_HANDLE do return
 	kind := down ?"pointerdown": "pointerup"
 	if (down && held_before != 0) || (!down && dr.buttons != 0) { kind = "pointermove" } // chorded buttons
 	if down { page.pointer_mouse_held(p, true) }
@@ -224,19 +223,19 @@ pointer_button :: proc(p: ^page.Page, dr: ^Driver, button: i32, down: bool) {
 	page.pointer_capture_process(p, page.MOUSE_POINTER_ID, proto)
 	to         := page.pointer_target(p, page.MOUSE_POINTER_ID, target)
 	pointer_ok := page.dispatch_event(p, to, proto)
-	if p.closed { return }
+	if p.closed do return
 	if kind == "pointerup" {
 		page.pointer_up(p, page.MOUSE_POINTER_ID, proto)
 		page.pointer_mouse_held(p, false)
 	}
 	mouse_ok := true
 	if pointer_ok { mouse_ok = page.dispatch_event(p, to, mouse_event(dr, down ?"mousedown": "mouseup", button)) }
-	if p.closed || p.formctl == nil { return }
+	if p.closed || p.formctl == nil do return
 	f := page.page_forms(p)
 	if down {
-		if button != 0 { return }
+		if button != 0 do return
 		dr.press, dr.scroll_from = target, target
-		if !mouse_ok { return }
+		if !mouse_ok do return
 		focus := base.NIL_HANDLE
 
 		for cur := target; cur != base.NIL_HANDLE; cur = forms.parent_element(f, cur) {
@@ -254,7 +253,7 @@ pointer_button :: proc(p: ^page.Page, dr: ^Driver, button: i32, down: bool) {
 	}
 
 	for a := press; a != base.NIL_HANDLE; a = dom.parent_or_host(p.doc, a) {
-		if dom.get(p.doc, a) == nil { break }
+		if dom.get(p.doc, a) == nil do break
 		if dom.is_ancestor_or_self(p.doc, a, target) {
 			forms.click(f, a, forms.Click_Info {x = dr.pointer.x, y = dr.pointer.y, mods = dr.mods, trusted = true})
 			return
@@ -269,12 +268,12 @@ pointer_button :: proc(p: ^page.Page, dr: ^Driver, button: i32, down: bool) {
 wheel :: proc(p: ^page.Page, dr: ^Driver, x, y, dx, dy: f64) {
 	dr.pointer = {x, y}
 	target    := hit(p, x, y)
-	if target == base.NIL_HANDLE { return }
+	if target == base.NIL_HANDLE do return
 	ev      := mouse_event(dr, "wheel")
 	ev.delta = {dx, dy, 0}
-	if !page.dispatch_event(p, target, ev) || p.closed { return }
+	if !page.dispatch_event(p, target, ev) || p.closed do return
 	l, vp := page.js_layout_now(p)
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 	s := f32(vp.scale)
 	if lay.scroll_wheel(l, { f32(x), f32(y) } * s, { f32(dx), f32(dy) } * s, { f32(vp.width), f32(vp.height) } * s, f32(vp.scroll_y) * s) {
 		page.scroll_events_mark(p)
@@ -288,7 +287,7 @@ wheel :: proc(p: ^page.Page, dr: ^Driver, x, y, dx, dy: f64) {
 @(private = "file")
 key_scroll :: proc(p: ^page.Page, start: base.Handle, k: forms.Key, shift: bool) {
 	l, vp := page.js_layout_now(p)
-	if l == nil || !l.valid { return }
+	if l == nil || !l.valid do return
 	s        := f32(vp.scale)
 	vertical := k != .Left && k != .Right
 	amount :: proc(k: forms.Key, shift: bool, port, cur, limit: f32) -> f32 {
@@ -307,9 +306,8 @@ key_scroll :: proc(p: ^page.Page, start: base.Handle, k: forms.Key, shift: bool)
 	view := [2]f32 {f32(vp.width), f32(vp.height)} * s
 
 	for n := start; n != base.NIL_HANDLE; n = dom.parent_or_host(p.doc, n) {
-		if dom.get(p.doc, n) == nil { break }
-		limit, ok := lay.scroll_max(l, n)
-		if !ok { continue }
+		if dom.get(p.doc, n) == nil do break
+		limit  := lay.scroll_max(l, n) or_continue
 		cur, _ := lay.scroll_of(l, n)
 		low    := lay.scroll_min(l, n)
 		port: f32
@@ -379,7 +377,7 @@ key :: proc(p: ^page.Page, dr: ^Driver, value: string, down: bool) {
 	if down { dr.mods |= k.mod } else { dr.mods &~= k.mod }
 	f      := p.formctl != nil ?page.page_forms(p): nil
 	target := f != nil && f.focus != base.NIL_HANDLE ?f.focus: p.body
-	if target == base.NIL_HANDLE { return }
+	if target == base.NIL_HANDLE do return
 	ev := dom.Event {type = down ?"keydown": "keyup", bubbles = true, cancelable = true, composed = true, key = k.code, text = k.name, mods = dr.mods}
 	if !page.dispatch_event(p, target, ev) || !down || p.closed || f == nil { return }
 	mods: forms.Mods
@@ -390,7 +388,7 @@ key :: proc(p: ^page.Page, dr: ^Driver, value: string, down: bool) {
 		forms.focus_next(f, .Shift in mods ? - 1: 1, rendered, p)
 		return
 	}
-	if k.forms_key != .None && forms.key_down(f, k.forms_key, mods) { return }
+	if k.forms_key != .None && forms.key_down(f, k.forms_key, mods) do return
 	// keyboard scrolling, never while typing in a text field (route_key of the shell)
 	text_field := f.focus != base.NIL_HANDLE && forms.is_text_field(f, f.focus)
 	#partial switch k.forms_key {
@@ -408,15 +406,15 @@ key :: proc(p: ^page.Page, dr: ^Driver, value: string, down: bool) {
 @(private = "file")
 rendered :: proc(user: rawptr, h: base.Handle) -> bool {
 	p := (^page.Page)(user)
-	if p.styled == nil { return true }
+	if p.styled == nil do return true
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		if n.kind == .Element {
 			cs := style.style_of(p.styled, cur)
-			if cs == nil || cs.display == .None { return false }
-			if cur == h && cs.visibility != .Visible { return false }
+			if cs == nil || cs.display == .None do return false
+			if cur == h && cs.visibility != .Visible do return false
 		}
 		cur = n.parent
 	}

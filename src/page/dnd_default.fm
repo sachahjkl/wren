@@ -16,14 +16,13 @@
 #import "wb:forms"
 lay :: #import "wb:layout"
 #import "std:collections"
-#import "std:os"
 
 // What `h` (the current target of a drag) would do with a drop nobody cancels, and the element that does it.
 drop_default_of :: proc(p: ^Page, h: base.Handle) -> (Drop_Default, base.Handle) {
 	if p == nil || p.doc == nil || h == base.NIL_HANDLE { return .None, base.NIL_HANDLE }
 	if p.formctl != nil {
 		f := page_forms(p)
-		if forms.is_text_field(f, h) { return .Text_Field, h }
+		if forms.is_text_field(f, h) do return .Text_Field, h
 		if forms.kind(f, h) == .Input && forms.input_type(f, h) == .File { return .File_Input, h }
 	}
 	if host := editing_host_of(p, h); host != base.NIL_HANDLE { return .Editable, host }
@@ -37,7 +36,7 @@ editing_host_of :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element {
 			if v, ok := dom.get_attribute(p.doc, cur, "contenteditable"); ok {
 				if v == "" || base.ascii_equal_fold(v, "true") || base.ascii_equal_fold(v, "plaintext-only") { host = cur } else { break }
@@ -69,11 +68,11 @@ drop_default_op :: proc(p: ^Page, s: ^Drag_Session, st: ^Drag_Store, allowed: Dr
 		if !store_has_text(st) || !forms.is_mutable(page_forms(p), el) { return .None, .None }
 		return text_drop_op(s, allowed), kind
 	case .Editable:
-		if !store_has_text(st) { return .None, .None }
+		if !store_has_text(st) do return .None, .None
 		return text_drop_op(s, allowed), kind
 	case .File_Input:
 		f := page_forms(p)
-		if file_count(st) == 0 || forms.is_disabled(f, el) { return .None, .None }
+		if file_count(st) == 0 || forms.is_disabled(f, el) do return .None, .None
 		return .Copy in allowed ? .Copy: .None, kind
 	}
 	return .None, .None
@@ -83,9 +82,9 @@ drop_default_op :: proc(p: ^Page, s: ^Drag_Session, st: ^Drag_Store, allowed: Dr
 @(private)
 text_drop_op :: proc(s: ^Drag_Session, allowed: Drag_Ops) -> Drag_Op {
 	movable := s.src_field != base.NIL_HANDLE || s.src_host != base.NIL_HANDLE
-	if movable && s.mods & dom.MOD_CTRL == 0 && .Move in allowed { return .Move }
-	if .Copy in allowed { return .Copy }
-	if .Move in allowed { return .Move }
+	if movable && s.mods & dom.MOD_CTRL == 0 && .Move in allowed do return .Move
+	if .Copy in allowed do return .Copy
+	if .Move in allowed do return .Move
 	return .None
 }
 
@@ -102,7 +101,7 @@ drag_set_source_range :: proc(p: ^Page, host: base.Handle, a, b: lay.Text_Pos) {
 // Where text would be dropped now (nil: nowhere, the caret is hidden).
 drag_set_caret :: proc(p: ^Page, caret: Maybe(Drop_Caret)) {
 	s := drag_session(p)
-	if s == nil { return }
+	if s == nil do return
 	c, ok := caret.?
 	s.caret, s.has_caret = c, ok
 }
@@ -119,7 +118,7 @@ drag_caret :: proc(p: ^Page) -> (Drop_Caret, bool) {
 @(private)
 drop_default_run :: proc(p: ^Page, s: ^Drag_Session, op: Drag_Op) -> Drag_Op {
 	st := store_get(p, s.store)
-	if st == nil { return .None }
+	if st == nil do return .None
 	kind, el := drop_default_of(p, s.current)
 	switch kind {
 	case .None: return .None
@@ -127,7 +126,7 @@ drop_default_run :: proc(p: ^Page, s: ^Drag_Session, op: Drag_Op) -> Drag_Op {
 	case .Text_Field, .Editable:
 	}
 	text, has := drop_text_of(st)
-	if !has || text == "" { return .None }
+	if !has || text == "" do return .None
 	text   = (strings.clone(text, context.temp_allocator) or_else "")
 	caret := s.caret
 	if !s.has_caret || caret.node != el {
@@ -147,21 +146,21 @@ drop_default_run :: proc(p: ^Page, s: ^Drag_Session, op: Drag_Op) -> Drag_Op {
 		} else if src_host != base.NIL_HANDLE && dom.get(p.doc, src_host) != nil {
 			caret = delete_dragged_range(p, src_host, src_range, caret)
 		}
-		if drag_session(p) != s { return op }
+		if drag_session(p) != s do return op
 	}
 	switch kind {
 	case .Text_Field:
-		if dom.get(p.doc, el) == nil { return .None }
+		if dom.get(p.doc, el) == nil do return .None
 		f  := page_forms(p)
 		at := min(caret.offset, len(forms.edit_text(f, el)))
 		forms.focus(f, el)
 		forms.set_selection(f, el, at, at)
 		before := len(forms.edit_text(f, el))
-		if !forms.edit(f, el, .Insert_From_Drop, text) { return .None }
+		if !forms.edit(f, el, .Insert_From_Drop, text) do return .None
 		inserted := len(forms.edit_text(f, el)) - before
 		forms.set_selection(f, el, at, at + inserted, .Forward)
 	case .Editable:
-		if !insert_dropped_text(p, el, caret.pos, text) { return .None }
+		if !insert_dropped_text(p, el, caret.pos, text) do return .None
 	case .None, .File_Input:
 	}
 	return op
@@ -173,7 +172,7 @@ drop_default_run :: proc(p: ^Page, s: ^Drag_Session, op: Drag_Op) -> Drag_Op {
 drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 	f := page_forms(p)
 	n := dom.get(p.doc, input)
-	if n == nil || forms.is_disabled(f, input) { return false }
+	if n == nil || forms.is_disabled(f, input) do return false
 	accept, _   := dom.get_attribute(p.doc, input, "accept")
 	_, multiple := dom.get_attribute(p.doc, input, "multiple")
 	list        := collections.array_make(forms.File, 0, context.allocator)
@@ -181,7 +180,7 @@ drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 	for it in collections.array_to_slice(&st.items) {
 		if !it.is_file || it.is_dir || !forms.accept_matches(accept, it.file.name, it.file.mime) { continue }
 		collections.array_append(&list, file_clone(it.file))
-		if !multiple { break }
+		if !multiple do break
 	}
 
 	if list.count == 0 { collections.array_destroy(&list); return false }
@@ -193,7 +192,7 @@ drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 // beforeinput (cancelable) / input around an edit of an editing host by the drag.
 @(private)
 host_input :: proc(p: ^Page, host: base.Handle, type, input_type, data: string) -> bool {
-	return dispatch_event(p, host, dom.Event {type = type, bubbles = true, cancelable = type == "beforeinput", composed = true, data = data, text = input_type})
+	return dispatch_event(p, host, dom.Event {.type, bubbles = true, cancelable = type == "beforeinput", composed = true, .data, text = input_type})
 }
 
 // The dragged range of an editing host removed ("deleteByDrag"); the drop caret moved along when it was after it in
@@ -201,10 +200,10 @@ host_input :: proc(p: ^Page, host: base.Handle, type, input_type, data: string) 
 @(private)
 delete_dragged_range :: proc(p: ^Page, host: base.Handle, r: [2]lay.Text_Pos, caret: Drop_Caret) -> Drop_Caret {
 	out := caret
-	if !host_input(p, host, "beforeinput", "deleteByDrag", "") { return out }
+	if !host_input(p, host, "beforeinput", "deleteByDrag", "") do return out
 	d    := p.doc
 	a, b := r[0], r[1]
-	if dom.get(d, a.node) == nil || dom.get(d, b.node) == nil { return out }
+	if dom.get(d, a.node) == nil || dom.get(d, b.node) == nil do return out
 	to16 :: proc(d: ^dom.Document, pos: lay.Text_Pos) -> int {
 		n := dom.get(d, pos.node)
 		if n.kind == .Text || n.kind == .Comment { return lay.utf16_offset(n.text, pos.offset) }
@@ -222,10 +221,10 @@ delete_dragged_range :: proc(p: ^Page, host: base.Handle, r: [2]lay.Text_Pos, ca
 // one between children), input, and the dropped text selected.
 @(private)
 insert_dropped_text :: proc(p: ^Page, host: base.Handle, pos: lay.Text_Pos, text: string) -> bool {
-	if !host_input(p, host, "beforeinput", "insertFromDrop", text) { return false }
+	if !host_input(p, host, "beforeinput", "insertFromDrop", text) do return false
 	d := p.doc
 	n := dom.get(d, pos.node)
-	if n == nil { return false }
+	if n == nil do return false
 	start, end: lay.Text_Pos
 	if n.kind == .Text {
 		off := clamp(pos.offset, 0, len(n.text))
@@ -237,7 +236,7 @@ insert_dropped_text :: proc(p: ^Page, host: base.Handle, pos: lay.Text_Pos, text
 
 		for i := 0; i < pos.offset && ref != base.NIL_HANDLE; i += 1 { ref = dom.get(d, ref).next }
 
-		if dom.insert_before(d, pos.node, t, ref) != .None { return false }
+		if dom.insert_before(d, pos.node, t, ref) != .None do return false
 		start, end = {t, 0}, {t, len(text)}
 	}
 	selection_set(p, start, end)

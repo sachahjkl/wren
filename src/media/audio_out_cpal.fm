@@ -34,7 +34,7 @@ Cpal_Audio :: struct {
 
 cpal_audio_open :: proc(rate: int) -> ^Audio_Output {
 	ctx: rawptr
-	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil { return nil }
+	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil do return nil
 	c    := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
 	c.ctx = ctx
 	o    := &c.out
@@ -47,7 +47,7 @@ cpal_audio_open :: proc(rate: int) -> ^Audio_Output {
 @(private)
 cpal_write :: proc(o: ^Audio_Output, samples: []f32) -> int {
 	c := (^Cpal_Audio)(o.impl)
-	if len(samples) == 0 { return 0 }
+	if len(samples) == 0 do return 0
 	return int(wm_aout_write(c.ctx, raw_data(samples), uint(len(samples))))
 }
 

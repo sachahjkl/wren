@@ -1,6 +1,5 @@
 #module adblock
 
-#import "std:bytes"
 #import "std:strings"
 
 // Matching of ABP patterns: literals, `*` (anything), `^` (a separator or the end of the URL), `|` / `||` anchors.
@@ -16,11 +15,11 @@ seg_at :: #force_inline proc "contextless" (seg, url: string, pos: int) -> (end:
 	for i in 0..<len(seg) {
 		c := seg[i]
 		if c == '^' {
-			if p >= n { return p, i == len(seg) - 1 } // the end of the URL, zero width, only as the last character
-			if !is_separator(url[p]) { return 0, false }
+			if p >= n do return p, i == len(seg) - 1 // the end of the URL, zero width, only as the last character
+			if !is_separator(url[p]) do return 0, false
 			p += 1
 		} else {
-			if p >= n || url[p] != c { return 0, false }
+			if p >= n || url[p] != c do return 0, false
 			p += 1
 		}
 	}
@@ -32,7 +31,7 @@ seg_at :: #force_inline proc "contextless" (seg, url: string, pos: int) -> (end:
 @(private)
 seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (end: int, ok: bool) {
 	n := len(url)
-	if len(seg) == 0 { return to_end ?n: from, true }
+	if len(seg) == 0 do return to_end ?n: from, true
 	start := from
 	if to_end {
 		// the segment must end at n: it can only start in the last len(seg) positions
@@ -44,10 +43,10 @@ seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (e
 		for start <= n {
 			rest := url[start:]
 			j    := strings.index_byte(rest, c)
-			if j < 0 { return 0, false }
+			if j < 0 do return 0, false
 			p    := start + j
 			e, m := seg_at(seg, url, p)
-			if m && (!to_end || e == n) { return e, true }
+			if m && (!to_end || e == n) do return e, true
 			start = p + 1
 		}
 
@@ -56,7 +55,7 @@ seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (e
 
 	for p := start; p <= n; p += 1 {
 		e, m := seg_at(seg, url, p)
-		if m && (!to_end || e == n) { return e, true }
+		if m && (!to_end || e == n) do return e, true
 	}
 
 	return 0, false
@@ -65,7 +64,7 @@ seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (e
 // Does the pattern match the URL? `hs, he`: the host part of the URL (for `||`).
 pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: string, hs, he: int) -> bool {
 	n := len(url)
-	if len(pat) == 0 { return true }
+	if len(pat) == 0 do return true
 	right     := .Right_Anchor in flags
 	pos       := 0
 	seg_start := 0
@@ -84,7 +83,7 @@ pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: stri
 		if first {
 			switch {
 			case .Host_Anchor in flags:
-				if he <= hs { return false }
+				if he <= hs do return false
 				p := hs
 
 				for {
@@ -95,7 +94,7 @@ pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: stri
 
 					for q < he && url[q] != '.' { q += 1 }
 
-					if q >= he { break }
+					if q >= he do break
 					p = q + 1
 				}
 			case .Left_Anchor in flags:
@@ -108,9 +107,9 @@ pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: stri
 		} else {
 			end, ok = seg_find(seg, url, pos, to_end)
 		}
-		if !ok { return false }
+		if !ok do return false
 		pos = end
-		if last { return true }
+		if last do return true
 		seg_start = seg_end + 1
 	}
 }

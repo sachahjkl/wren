@@ -16,7 +16,7 @@ APP_COMMAND_PREFS := [1]config.Def {
 		description = "The back and forward buttons of the mouse (and the browser keys of keyboards) go back and forward in the current tab."},
 }
 
-register_app_command_prefs :: proc(p: ^config.Prefs) { config.register(p, APP_COMMAND_PREFS[:]) }
+register_app_command_prefs :: proc(p: ^config.Prefs) { config.register(p, APP_COMMAND_PREFS) }
 
 Browser_Command :: enum u8 { None, Back, Forward, Refresh, Stop, Home }
 
@@ -49,9 +49,9 @@ app_command_run :: proc(data: rawptr) {
 	post     := (^App_Command_Post)(data)
 	app, cmd := post.app, post.cmd
 	memory.free(post, context.allocator)
-	if !app.cfg.back_forward_buttons { return }
+	if !app.cfg.back_forward_buttons do return
 	t := current_tab(app)
-	if t == nil { return }
+	if t == nil do return
 	switch cmd {
 	case .Back: go_history(app, t, -1)
 	case .Forward: go_history(app, t, +1)

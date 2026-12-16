@@ -85,7 +85,7 @@ engines_restore_builtins :: proc(se: ^Search_Engines) -> int {
 	n := 0
 
 	for b in BUILTIN_ENGINES {
-		if engines_find(se, b.id) >= 0 { continue }
+		if engines_find(se, b.id) >= 0 do continue
 		kw := b.keyword
 		if engines_keyword_owner(se, kw) >= 0 { kw = "" } // (another engine took it meanwhile)
 		collections.array_append(&se.list, engine_clone(b.id, b.name, kw, b.url))
@@ -105,16 +105,16 @@ engines_missing_builtins :: proc(se: ^Search_Engines) -> int {
 }
 
 engines_find :: proc(se: ^Search_Engines, id: string) -> int {
-	for e, i in collections.array_to_slice(&se.list) { if e.id == id { return i } }
+	for e, i in collections.array_to_slice(&se.list) { if e.id == id do return i }
 
 	return -1
 }
 
 // The engine whose keyword is `kw` (letter case aside), -1: none.
 engines_keyword_owner :: proc(se: ^Search_Engines, kw: string) -> int {
-	if kw == "" { return -1 }
+	if kw == "" do return -1
 
-	for e, i in collections.array_to_slice(&se.list) { if e.keyword != "" && strings.equal_fold(e.keyword, kw) { return i } }
+	for e, i in collections.array_to_slice(&se.list) { if e.keyword != "" && strings.equal_fold(e.keyword, kw) do return i }
 
 	return -1
 }
@@ -140,7 +140,7 @@ engine_url :: proc(e: Search_Engine, words: string) -> string {
 // The letter of the engine's badge: the first letter of its name, in capitals.
 engine_initial :: proc(e: Search_Engine) -> string {
 	for r, i in e.name {
-		if r == ' ' || r == '@' { continue }
+		if r == ' ' || r == '@' do continue
 		return (strings.to_upper(e.name[i:][:utf8.rune_size(r)], context.temp_allocator) or_else "")
 	}
 
@@ -152,10 +152,10 @@ engine_initial :: proc(e: Search_Engine) -> string {
 engines_keyword :: proc(se: ^Search_Engines, text: string) -> (engine: int, words: string, ok: bool) {
 	s  := strings.trim_space(text)
 	sp := strings.index_any(s, " \t")
-	if sp <= 0 { return -1, "", false }
+	if sp <= 0 do return -1, "", false
 	i    := engines_keyword_owner(se, s[:sp])
 	rest := strings.trim_space(s[sp:])
-	if i < 0 || rest == "" { return -1, "", false }
+	if i < 0 || rest == "" do return -1, "", false
 	return i, rest, true
 }
 
@@ -180,14 +180,14 @@ engine_error_text :: proc(e: Engine_Error) -> string {
 // What is wrong with an engine as typed; `self`: the index of the engine being edited (-1: a new one).
 engine_validate :: proc(se: ^Search_Engines, self: int, name, keyword, url: string) -> Engine_Error {
 	n, k, u := strings.trim_space(name), strings.trim_space(keyword), strings.trim_space(url)
-	if n == "" { return .No_Name }
+	if n == "" do return .No_Name
 	lu := base.ascii_lower(u)
 	if (!strings.has_prefix(lu, "https://") && !strings.has_prefix(lu, "http://")) || len(u) <= len("https://") { return .Bad_Url }
-	if !strings.contains(u, "%s") { return .No_Placeholder }
-	if strings.contains_any(k, " \t") { return .Keyword_Space }
+	if !strings.contains(u, "%s") do return .No_Placeholder
+	if strings.contains_any(k, " \t") do return .Keyword_Space
 	if o := engines_keyword_owner(se, k); o >= 0 && o != self { return .Keyword_Taken }
 
-	for e, i in collections.array_to_slice(&se.list) { if i != self && strings.equal_fold(e.name, n) { return .Name_Taken } }
+	for e, i in collections.array_to_slice(&se.list) { if i != self && strings.equal_fold(e.name, n) do return .Name_Taken }
 
 	return .None
 }
@@ -225,7 +225,7 @@ engines_add :: proc(se: ^Search_Engines, name, keyword, url: string) -> int {
 
 // Changes engine `i` (its id stays: the default stays the default).
 engines_update :: proc(se: ^Search_Engines, i: int, name, keyword, url: string) {
-	if i < 0 || i >= se.list.count { return }
+	if i < 0 || i >= se.list.count do return
 	e := &se.list.data[i]
 	n := engine_clone(e.id, strings.trim_space(name), strings.trim_space(keyword), strings.trim_space(url))
 	engine_free(e^)
@@ -234,7 +234,7 @@ engines_update :: proc(se: ^Search_Engines, i: int, name, keyword, url: string) 
 }
 
 engines_remove :: proc(se: ^Search_Engines, i: int) {
-	if i < 0 || i >= se.list.count { return }
+	if i < 0 || i >= se.list.count do return
 	engine_free(se.list.data[i])
 	collections.ordered_remove(&se.list, i)
 	se.serial += 1
@@ -243,7 +243,7 @@ engines_remove :: proc(se: ^Search_Engines, i: int) {
 // Moves engine `i` one place up (-1) or down (+1): the order of the lists that show them.
 engines_move :: proc(se: ^Search_Engines, i, dir: int) {
 	j := i + dir
-	if i < 0 || i >= se.list.count || j < 0 || j >= se.list.count { return }
+	if i < 0 || i >= se.list.count || j < 0 || j >= se.list.count do return
 	se.list.data[i], se.list.data[j] = se.list.data[j], se.list.data[i]
 	se.serial += 1
 }
@@ -281,21 +281,21 @@ engines_parse :: proc(se: ^Search_Engines, text: string) -> bool {
 			if strings.trim_space(strings.trim_prefix(line, "\xEF\xBB\xBF")) != SEARCH_ENGINES_MAGIC { return false }
 			continue
 		}
-		if strings.trim_space(line) == "" || line[0] == '#' { continue }
+		if strings.trim_space(line) == "" || line[0] == '#' do continue
 		parts := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(parts) != 4 { continue }
+		if len(parts) != 4 do continue
 		id, name := strings.trim_space(base.field_unescape(parts[0], context.temp_allocator)), strings.trim_space(base.field_unescape(parts[1], context.temp_allocator))
 		kw, url  := strings.trim_space(base.field_unescape(parts[2], context.temp_allocator)), strings.trim_space(base.field_unescape(parts[3], context.temp_allocator))
-		if id == "" || name == "" || url == "" { continue }
+		if id == "" || name == "" || url == "" do continue
 		dup := false
 
 		for p in collections.array_to_slice(&parsed) { if p.id == id { dup = true; break } }
 
-		if dup { continue }
+		if dup do continue
 		collections.array_append(&parsed, Search_Engine {id, name, kw, url})
 	}
 
-	if first { return false }
+	if first do return false
 	engines_clear(se)
 
 	for p in collections.array_to_slice(&parsed) { collections.array_append(&se.list, engine_clone(p.id, p.name, p.keyword, p.url)) }
@@ -307,7 +307,7 @@ engines_parse :: proc(se: ^Search_Engines, text: string) -> bool {
 // when the profile used it (browser.search.engine = custom). True when that made an engine of its own (to be written).
 engines_migrate :: proc(se: ^Search_Engines, legacy_engine: string, legacy_custom_url: string, has_custom_url: bool) -> bool {
 	engines_builtin(se)
-	if legacy_engine != "custom" { return false }
+	if legacy_engine != "custom" do return false
 	url := has_custom_url && strings.trim_space(legacy_custom_url) != "" ?strings.trim_space(legacy_custom_url): FALLBACK_ENGINE.url
 	collections.array_append(&se.list, engine_clone("custom", "Custom", "", url))
 	se.serial += 1
@@ -316,7 +316,7 @@ engines_migrate :: proc(se: ^Search_Engines, legacy_engine: string, legacy_custo
 
 engines_load_file :: proc(se: ^Search_Engines, path: string) -> bool {
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != .None { return false }
+	if err != .None do return false
 	return engines_parse(se, string(data))
 }
 
@@ -324,14 +324,14 @@ engines_load_file :: proc(se: ^Search_Engines, path: string) -> bool {
 // Store lifecycle
 
 engines_file_path :: proc(h: Store_Host, allocator: Allocator = context.temp_allocator) -> string {
-	if !h.persist || h.dir == "" { return "" }
+	if !h.persist || h.dir == "" do return ""
 	return (strings.concatenate([]string {h.dir, "/", SEARCH_ENGINES_FILE}, allocator) or_else "")
 }
 
 // Loads the profile's list, or the built-in engines and what a former profile chose.
 engines_init :: proc(se: ^Search_Engines, h: Store_Host, prefs: ^config.Prefs, default_id: string) {
 	path := engines_file_path(h)
-	if path != "" && engines_load_file(se, path) { return }
+	if path != "" && engines_load_file(se, path) do return
 	custom: string
 	has_custom: bool
 	if prefs != nil { custom, has_custom = config.user_text(prefs, "browser.search.custom_url") }
@@ -354,7 +354,7 @@ engines_changed :: proc(se: ^Search_Engines, h: Store_Host, prefs: ^config.Prefs
 }
 
 engines_set_default :: proc(se: ^Search_Engines, prefs: ^config.Prefs, i: int) {
-	if prefs == nil || i < 0 || i >= se.list.count { return }
+	if prefs == nil || i < 0 || i >= se.list.count do return
 	_ = config.set_from_string(prefs, "browser.search.engine", se.list.data[i].id, .User)
 }
 

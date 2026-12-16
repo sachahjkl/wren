@@ -49,7 +49,7 @@ asan_tools: Asan_Tools
 asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	a := &asan_tools
 	sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
-	if a.ready { return a }
+	if a.ready do return a
 	a.ready     = true
 	text, code := tooling.capture({VSWHERE, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"})
 	if code != 0 { tooling.say(log, fmt.temp("vswhere: {}\n", text)); a.failed = true; return a }
@@ -120,7 +120,7 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 		})
 	if run(join({ formula_program() }, plan.compile_cmd[1:], extra)) != 0 { return "" }
 	entries, err := os.read_directory(objects, context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 	link := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&link, []string {tools.link, "/nologo"})
 
@@ -130,27 +130,27 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 	collections.append_slice(&link, tools.libpaths)
 	collections.append_slice(&link, []string {tools.runtime_lib, tools.thunk_lib})
 	collections.append_slice(&link, tools.libs)
-	if run(collections.to_slice(&link)) != 0 { return "" }
+	if run(collections.to_slice(&link)) != 0 do return ""
 	return program
 }
 
 // The unit tests of one package, built and run: `t.arg` is its name.
 task_asan_package :: proc(t: ^Task_Run) -> bool {
 	tools := asan_prepare(t.log)
-	if tools.failed { return false }
-	if tools.skip { return true }
+	if tools.failed do return false
+	if tools.skip do return true
 	@(thread_local) current: ^Task_Run
 	current = t
 	run_it :: proc(command: []string) -> int { return task_exec(current, command) }
 	program := asan_build(run_it, "test", fmt.temp("src/{}", t.arg), fmt.temp("{}_asan_test", t.arg), join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}), "CONSOLE", tools)
-	if program == "" { return false }
+	if program == "" do return false
 	offset := tooling.file_size(t.log)
 	code   := task_exec(t, {program}, {ASAN_OPTIONS})
 	if code != 0 {
 		tooling.append_text(t.log, fmt.temp("(exit code {}: 0x{:08X})\n", code, u32(i32(code))))
 	}
 	data, err := read_file_bytes(context.temp_allocator, t.log)
-	if err != .None { return false }
+	if err != .None do return false
 	text := string(data[min(offset, i64(len(data))):])
 	at   := strings.index_string(text, ASAN_REPORT)
 	if at >= 0 {
@@ -172,11 +172,11 @@ asan_steps :: proc(t: ^collections.Array(Step), cfg: ^Config) {
 // -AsanBrowser, -AsanProgram, -AsanPackages: built (and for packages run) now, and the run ends here.
 asan_by_hand :: proc(cfg: ^Config) -> bool {
 	h := cfg.asan
-	if !h.browser && h.program == "" && h.packages == "" { return false }
+	if !h.browser && h.program == "" && h.packages == "" do return false
 	tools := asan_prepare("")
 	if tools.failed { os.exit(1) }
-	if tools.skip { return true }
-	run_it :: proc(command: []string) -> int { return tooling.run({ command = command }) }
+	if tools.skip do return true
+	run_it :: proc(command: []string) -> int { return tooling.run({ .command }) }
 	failed := 0
 	if h.browser {
 		// (with the tracker of the check build: its script driver runs the sessions of memcheck module and endurance tools)

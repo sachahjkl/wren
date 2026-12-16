@@ -2,7 +2,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -10,14 +9,13 @@ time :: #import "std:temporal"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/bench"
 toolbox :: #import "trame:toolbox"
-#import "std:collections"
 #import "base:target"
 
 // The packaged executable end to end, as a user unpacks it: it starts, makes a window, runs script and draws a page; WebGL on the machine's driver, its GPU process lost and restored, and gone with a killed browser. It needs a
 // display (xvfb-run on a machine without one) and a Vulkan or GL driver.
 
-SMOKE_SIZE :: [2]int {1000, 700}
-SMOKE_SECOND_SIZE :: [2]int {400, 300}
+SMOKE_SIZE :: [1000, 700]
+SMOKE_SECOND_SIZE :: [400, 300]
 SMOKE_CAPTURE_MIN_BYTES :: 1000
 SMOKE_LIMIT :: 120 * time.Second
 SMOKE_LOOK :: 100 * time.Millisecond
@@ -48,7 +46,7 @@ kill_pid :: proc(pid: int) -> bool {
 @(private)
 pid_gone :: proc(pid: int) -> bool {
 	status, err := os.read_entire_file(fmt.temp("/proc/{}/status", pid), context.temp_allocator)
-	if err != .None { return true }
+	if err != .None do return true
 
 	for line in (strings.split_lines(string(status), context.temp_allocator) or_else nil) {
 		if strings.has_prefix(line, "State:") { return strings.contains(line, "Z") || strings.contains(line, "X") }
@@ -70,7 +68,7 @@ run_smoke :: proc(args: []string) -> int {
 	_     = os.write_entire_file(page, transmute([]u8)(SMOKE_PAGE))
 
 	w: bench.Wren
-	if !bench.start(&w, { exe = exe, window = .Hidden, size = SMOKE_SIZE, url = bench.file_url(page) }) { return 1 }
+	if !bench.start(&w, { .exe, window = .Hidden, size = SMOKE_SIZE, url = bench.file_url(page) }) { return 1 }
 	defer bench.stop(&w)
 	ses := &w.session
 	if api.wait_load(ses, SMOKE_LIMIT) != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return 1 }
@@ -105,8 +103,8 @@ run_smoke :: proc(args: []string) -> int {
 
 		for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 			events = eval(ses, "gl_events.join()")
-			if strings.contains(events, "restored") { break }
-			if api.wait_frames(ses, 1) != .None { break }
+			if strings.contains(events, "restored") do break
+			if api.wait_frames(ses, 1) != .None do break
 		}
 
 		check_has(&c, "the GPU process killed: lost, then restored", "lost,restored", events)
@@ -121,7 +119,7 @@ run_smoke :: proc(args: []string) -> int {
 
 	// a Wren of its own, killed: its GPU process must not stay
 	second: bench.Wren
-	if bench.start(&second, { exe = exe, window = .Hidden, size = SMOKE_SECOND_SIZE }) {
+	if bench.start(&second, { .exe, window = .Hidden, size = SMOKE_SECOND_SIZE }) {
 		if eval(&second.session, "String(document.createElement('canvas').getContext('webgl') !== null)") == "true" {
 			st, _ := api.stats(&second.session)
 			api.process_kill(&second.launched.process)
@@ -153,7 +151,7 @@ Crash_Case :: struct { mode: string, wants: Crash_Wants }
 CRASH_CASES := []Crash_Case {{"access", .Report}, {"bounds", .Report}, {"assert", .Report}, {"overflow", .Report}, {"heap", .Report}, {"failfast", .Report}, {"overflow_thread", .Report}, {"exit", .Unclean}}
 
 // crashmodes tool dies in each way a Wren has died, and each death must leave its report (the stack, the build) or, for a death no handler sees, an "unclean exit" report at the next start. What crash reports module checks on Windows.
-run_crash_e2e :: proc(args: []string) -> int {
+run_crash_e2e :: proc(_: []string) -> int {
 	#if target.OS == .Windows {
 		_ = os.write_standard_error("on Windows: src/tools/e2e/crash_reports.fm\n")
 		return EXIT_USAGE

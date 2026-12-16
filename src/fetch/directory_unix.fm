@@ -11,7 +11,6 @@ fmt :: #import "std:format"
 #import "std:sys/posix"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // Seconds from 1601-01-01 (FILETIME's epoch) to 1970-01-01.
 @(private)
@@ -20,7 +19,7 @@ FILETIME_UNIX_OFFSET :: 11_644_473_600
 @(private)
 filetime_of :: proc(ts: posix.timespec) -> u64 {
 	s := i64(ts.tv_sec) + FILETIME_UNIX_OFFSET
-	if s < 0 { return 0 }
+	if s < 0 do return 0
 	return u64(s) * 10_000_000 + u64(ts.tv_nsec) / 100
 }
 
@@ -72,7 +71,7 @@ file_attributes :: proc(path: string) -> (File_Attributes, File_Status) {
 // The path a file or folder really is, symbolic links followed (realpath). False when it does not resolve.
 final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (string, bool) {
 	r := posix.realpath((strings.clone_to_cstring(path, context.temp_allocator) or_else nil), nil)
-	if r == nil { return "", false }
+	if r == nil do return "", false
 	defer posix.free(rawptr(r))
 	return (strings.clone(string(r), allocator) or_else ""), true
 }
@@ -82,16 +81,16 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	l.entries = collections.array_make(Dir_Entry, 0, context.allocator)
 	d        := opendir((strings.clone_to_cstring(path, context.temp_allocator) or_else nil))
-	if d == nil { return l, file_status_of(posix.errno()) }
+	if d == nil do return l, file_status_of(posix.errno())
 	defer closedir(d)
 	fd    := dirfd(d)
 	limit := max(s.max_entries, 1)
 
 	for {
 		e := readdir(d)
-		if e == nil { break }
+		if e == nil do break
 		name := string(cstring(&e.d_name[0]))
-		if name == "." || name == ".." { continue }
+		if name == "." || name == ".." do continue
 		if strings.has_prefix(name, ".") && !s.show_hidden { l.hidden += 1; continue }
 		l.found += 1
 		if l.entries.count >= limit { l.truncated = true; continue }
@@ -132,25 +131,25 @@ name_cmp :: proc(a, b: Dir_Entry) -> i32 {
 
 			for j < len(y) && digit(y[j]) { j += 1 }
 
-			if i - si != j - sj { return i - si < j - sj ? - 1: 1 }
+			if i - si != j - sj do return i - si < j - sj ? - 1: 1
 			if c := ((proc "contextless" (_a, _b: string) -> int { if _a < _b do return -1; if _a > _b do return 1; return 0 })(x[si:i], y[sj:j])); c != 0 { return i32(c) }
 			continue
 		}
 		cx, cy := base.ascii_lower_byte(x[i]), base.ascii_lower_byte(y[j])
-		if cx != cy { return cx < cy ? - 1: 1 }
+		if cx != cy do return cx < cy ? - 1: 1
 		i += 1
 		j += 1
 	}
 
-	if len(x) - i != len(y) - j { return len(x) - i < len(y) - j ? - 1: 1 }
+	if len(x) - i != len(y) - j do return len(x) - i < len(y) - j ? - 1: 1
 	return i32(((proc "contextless" (_a, _b: string) -> int { if _a < _b do return -1; if _a > _b do return 1; return 0 })(x, y)))
 }
 
 // A FILETIME (UTC) as the local date and time: "2026-10-19 14:32".
 local_time_text :: proc(ft: u64, allocator: Allocator = context.temp_allocator) -> string {
-	if ft == 0 { return "" }
+	if ft == 0 do return ""
 	t := i64(ft / 10_000_000) - FILETIME_UNIX_OFFSET
 	tm: posix.tm
-	if posix.localtime_r(&t, &tm) == nil { return "" }
+	if posix.localtime_r(&t, &tm) == nil do return ""
 	return fmt.to_string("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, allocator = allocator)
 }

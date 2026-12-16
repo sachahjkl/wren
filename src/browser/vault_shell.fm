@@ -36,7 +36,6 @@ i18n :: #import "trame:i18n"
 vault_pin :: #import "wb:vault/pin"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 VAULT_PANEL_W_EM :: f32(26)
 VAULT_PANEL_LIST_EM :: f32(22) // the most height the logins take in the panel before they scroll
@@ -160,7 +159,7 @@ vault_shell_init :: proc(app: ^App) {
 vault_helper_options :: proc(app: ^App) -> vault.Helper_Options {
 	pin, problem := vault_pin.built_in()
 	if problem != "" { pin = {} } // (vault/pin's test refuses such a file: never in a build that ships)
-	return {development = IS_DEV_BUILD, pin = pin, path = app.vault.helper_path}
+	return {development = IS_DEV_BUILD, .pin, path = app.vault.helper_path}
 }
 
 // The download of the pinned helper (vault.Hooks.download): Wren's own fetch, at most its pinned size, without cookies.
@@ -169,14 +168,14 @@ vault_helper_download :: proc(user: rawptr, url: string, size: i64) {
 	app := (^App)(user)
 	app.vault.helper_status = 0
 	task := fetch.start(&app.loader, {
-			request = {url = url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty, max_body = int(size)},
+			request = {.url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty, max_body = int(size)},
 			on_event = vault_helper_event, user = app, scope = app.process, collect = true,
 		})
 	if task == base.NIL_HANDLE { vault.vault_helper_downloaded(&app.vault.v, nil, i18n.tr("the request could not start")) }
 }
 
 @(private = "file")
-vault_helper_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+vault_helper_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	app := (^App)(user)
 	#partial switch ev.kind {
 	case .Response:
@@ -194,7 +193,7 @@ vault_helper_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 
 vault_shell_destroy :: proc(app: ^App) {
 	s := &app.vault
-	if !s.started { return }
+	if !s.started do return
 	vault_passkey_destroy(app) // (a ceremony still running: cancelled, its thread joined)
 	config.unwatch(&app.prefs, s.watch)
 	if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer) }
@@ -225,7 +224,7 @@ vault_usable :: proc(app: ^App) -> bool { return !app.remote.active || app.vault
 // The frame's input (main.odin, frame): a key or the pointer used in the browser postpones the Vault's idle lock.
 // Cheap: nothing runs while no helper does, and the first input event ends the look.
 vault_shell_activity :: proc(app: ^App, events: []platform.Event) {
-	if app.vault.v.t == nil { return }
+	if app.vault.v.t == nil do return
 
 	for e in events {
 		#partial switch e.kind {
@@ -307,13 +306,13 @@ vault_icon_opens_dialog :: proc(state: vault.State) -> bool {
 // The button, in the toolbar's end (chrome.odin address_row). Nothing while vault.enabled is off.
 vault_button :: proc(app: ^App, t: ^Tab) {
 	v := &app.vault.v
-	if v.state == .Disabled { return }
+	if v.state == .Disabled do return
 	em    := ui.font_size()
 	icon  := ui.frame_new(Vault_Icon)
 	count := vault_page_count(app, t)
 	// (locked on a login form: the dot says the fill waits for the unlock, as the address bar's chip said)
 	waits := v.state == .Locked && app.vault.role != .None
-	icon^ = {app = app, color = ui.color("text"), accent = ui.color("accent"), open = v.state == .Unlocked, count = count,
+	icon^ = {.app, color = ui.color("text"), accent = ui.color("accent"), open = v.state == .Unlocked, .count,
 		dot = v.state == .Failed || v.state == .Helper_Missing || waits}
 	icon.accent.a  = 1
 	icon.ink       = ui.color("background")
@@ -368,7 +367,7 @@ vault_page_count :: proc(app: ^App, t: ^Tab) -> int {
 	v := &app.vault.v
 	if v.state != .Unlocked || t == nil || t.kind != .Web || !vault_usable(app) { return 0 }
 	rows, state, key := vault.vault_rows(v, .Page)
-	if state != .Ready || key != t.url { return 0 }
+	if state != .Ready || key != t.url do return 0
 	return len(rows)
 }
 
@@ -426,7 +425,7 @@ vault_panel_body :: proc(app: ^App, t: ^Tab) {
 			case .Disabled, .Locating, .Logging_In, .Unlocking:
 			case .Helper_Missing:
 				// (the message says why; a release downloads its pinned helper again)
-				if !IS_DEV_BUILD {
+				#if !IS_DEV_BUILD {
 					if ui.button("###vp_retry", i18n.tr("Try again"), lucide.REFRESH_CW, { width = ui.fill() }).clicked { vault.vault_retry(v) }
 				}
 			case .Installing:
@@ -574,7 +573,7 @@ vault_glyph :: proc(app: ^App, glyph, id: string, side: f32) {
 	if ui.tags("weak") {
 		ui.next({width = ui.px(side), height = ui.px(side)})
 		d := ui.frame_new(Glyph_Draw)
-		d^ = {app = app, glyph = glyph}
+		d^ = {.app, .glyph}
 		ui.custom((strings.concatenate([]string { "###", id }, ui.frame_allocator()) or_else ""), proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				d    := (^Glyph_Draw)(user)
 				size := (b.rect.max.y - b.rect.min.y) * 0.62
@@ -611,7 +610,7 @@ vault_row_list :: proc(app: ^App, rows: []vault.Row, prefix: string, paged: bool
 					last_built = i
 					stop       = vault_row_item(app, r, prefix, i, rh, gutter)
 				}
-				if stop { break } // (a fill: the rows may change with it)
+				if stop do break // (a fill: the rows may change with it)
 			}
 		}
 	}
@@ -689,9 +688,6 @@ vault_row_item :: proc(app: ^App, r: vault.Row, prefix: string, i: int, rh, gutt
 @(private = "file")
 pid :: proc(prefix, what: string, i: int) -> string { return fmt.to_string("{}_{}_{}", prefix, what, i, allocator = ui.frame_allocator()) }
 
-@(private = "file")
-fmt_id :: proc(prefix: string, i: int) -> string { return fmt.to_string("{}_{}", prefix, i, allocator = ui.frame_allocator()) }
-
 ////////////////////////////////
 // The fill
 
@@ -701,24 +697,24 @@ fmt_id :: proc(prefix: string, i: int) -> string { return fmt.to_string("{}_{}",
 @(private = "file")
 vault_fill_clicked :: proc(app: ^App, item: string) {
 	x, ok := vault_target(app, top_only = true)
-	if !ok { return }
+	if !ok do return
 	r := vault.vault_row_find(&app.vault.v, item, .Page)
-	if r == nil { return }
+	if r == nil do return
 	vault_fill_item(app, x, item, vault_fields_for(app, x, r))
 }
 
 // Whether a field is rendered: not under display:none, itself visible (the fill writes only what the user can see).
 vault_field_shown :: proc(user: rawptr, h: base.Handle) -> bool {
 	p := (^page.Page)(user)
-	if p.styled == nil { return true }
+	if p.styled == nil do return true
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
-		if n == nil { return false }
+		if n == nil do return false
 		if n.kind == .Element {
 			cs := style.style_of(p.styled, cur)
-			if cs == nil || cs.display == .None { return false }
-			if cur == h && cs.visibility != .Visible { return false }
+			if cs == nil || cs.display == .None do return false
+			if cur == h && cs.visibility != .Visible do return false
 		}
 		cur = n.parent
 	}
@@ -731,7 +727,7 @@ vault_field_shown :: proc(user: rawptr, h: base.Handle) -> bool {
 
 vault_dialog_open :: proc(app: ^App) {
 	s := &app.vault
-	if !vault_usable(app) { return }
+	if !vault_usable(app) do return
 	// (the keyring keeps the unlock, vault.unlock.remember: it opens the Vault with no dialog; refused, the dialog opens
 	// then, vault_dialog_after_keyring)
 	if s.v.state == .Locked && vault.vault_unlock_remembered(&s.v) {
@@ -765,7 +761,7 @@ vault_dialog_close :: proc(app: ^App) {
 // The dialog that sets a PIN (the panel's "Set a PIN…"; the demo state vault.pin_set, demo_states.odin).
 vault_pin_open :: proc(app: ^App) {
 	s := &app.vault
-	if !vault_usable(app) { return }
+	if !vault_usable(app) do return
 	if s.pin.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(&s.pin); collections.reserve(&s.pin.buf, VAULT_SECRET_RESERVE) }
 	s.pin_dialog, s.focus = true, true
 	request_frames(app, 2)
@@ -863,7 +859,7 @@ vault_login_answer :: proc(app: ^App) {
 		}
 		vault_dialog_close(app)
 	}
-	if !s.dialog { return }
+	if !s.dialog do return
 	#partial switch v.state {
 	case .Unlocked, .Disabled, .Helper_Missing, .Installing:
 		vault_dialog_close(app)
@@ -1118,7 +1114,7 @@ vault_login_submit :: proc(app: ^App, login, unlock, use_pin: bool) {
 // vault_dialogs_build closes it.
 vault_pin_view :: proc(view: ^ui.View, app: ^App) {
 	s := &app.vault
-	if s.v.state != .Unlocked { return } // (locked: vault_dialogs_build closes it)
+	if s.v.state != .Unlocked do return // (locked: vault_dialogs_build closes it)
 	em := ui.font_size()
 	submit, cancel := false, false
 	// (the same frame as the login dialog: what it says scrolls when made small, its buttons stay at its foot)
@@ -1166,19 +1162,19 @@ vault_pin_view :: proc(view: ^ui.View, app: ^App) {
 @(private = "file")
 vault_insecure_options :: proc(app: ^App) -> ui.Confirm_Options {
 	s := &app.vault
-	if !s.ask_open { return {} }
+	if !s.ask_open do return {}
 	parts := collections.array_make(string, 4, context.temp_allocator)
 	if s.ask_frame { collections.append_slice(&parts, []string { i18n.tr("This form is in a frame of another site than the tab's: "), s.ask_origin, ". " }) }
 	if s.ask_insecure { collections.append_slice(&parts, []string { i18n.tr("This page is not secure: what you fill can be read on the network. "), s.ask_origin }) }
 	note := (strings.concatenate(collections.to_slice(&parts), context.temp_allocator) or_else "")
-	return {title = s.ask_frame ?i18n.tr("Fill this frame?"): i18n.tr("Fill this page?"), note = note, act = i18n.tr("Fill")}
+	return {title = s.ask_frame ?i18n.tr("Fill this frame?"): i18n.tr("Fill this page?"), .note, act = i18n.tr("Fill")}
 }
 
 @(private = "file")
 vault_insecure_answer :: proc(app: ^App) {
 	s      := &app.vault
 	answer := window_confirm_answer(app, &s.ask_view, VAULT_INSECURE_VIEW)
-	if answer == .None || !s.ask_open { return }
+	if answer == .None || !s.ask_open do return
 	switch answer {
 	case .None:
 	case .Cancelled:

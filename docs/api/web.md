@@ -64,7 +64,7 @@ Error Exception_code()
 
 The code of the last error a function raised to this module instance (0 when none did yet).
 
-Host: `Exception_code :: proc(c: ^Call) -> Api_Error`
+Host: `api_host_exception_code :: proc(c: ^Call) -> Api_Error`
 
 ### `Exception_message`
 
@@ -74,5 +74,5 @@ string Exception_message()
 
 The message of that error ("" when it has none): what a DOMException's message would say.
 
-Host: `Exception_message :: proc(c: ^Call) -> string`
+Host: `api_host_exception_message :: proc(c: ^Call) -> string`
 

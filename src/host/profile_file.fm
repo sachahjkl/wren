@@ -17,7 +17,6 @@
 //     pool could do the write.
 // One File_Writer serves the whole program: the files of the shell and of the pages are flushed together at exit.
 
-#import "base:runtime"
 #import "std:log"
 #import "std:os"
 filepath :: #import "std:path"
@@ -38,7 +37,7 @@ file_retry_ms :: proc(failures: int) -> int {
 
 	for _ in 1..<max(failures, 1) {
 		ms *= 2
-		if ms >= FILE_RETRY_LAST_MS { return FILE_RETRY_LAST_MS }
+		if ms >= FILE_RETRY_LAST_MS do return FILE_RETRY_LAST_MS
 	}
 
 	return ms
@@ -67,12 +66,12 @@ File_Writer :: struct {
 
 // Loop thread.
 file_writer_init :: proc(w: ^File_Writer, loop: ^Loop, blocking: ^Blocking_Pool, tell: File_Tell = nil, tell_user: rawptr = nil) {
-	w^ = {ready = true, loop = loop, blocking = blocking, tell = tell, tell_user = tell_user}
+	w^ = {ready = true, .loop, .blocking, .tell, .tell_user}
 }
 
 // At exit (loop thread): every file's running write finishes, what waits is written now, and later texts at once.
 file_writer_flush :: proc(w: ^File_Writer) {
-	if w == nil || !w.ready { return }
+	if w == nil || !w.ready do return
 	w.closing = true
 
 	// (by index: a task that blocking_settle runs can set up another file meanwhile)
@@ -81,7 +80,7 @@ file_writer_flush :: proc(w: ^File_Writer) {
 
 // After file_writer_flush and the blocking pool's end. A Profile_File of an owner can be destroyed after this.
 file_writer_destroy :: proc(w: ^File_Writer) {
-	if w == nil || !w.ready { return }
+	if w == nil || !w.ready do return
 
 	for _me0 in w.by_path.entries { if _me0.state != .Occupied do continue; f := _me0.value;
 		profile_file_destroy(f)
@@ -152,13 +151,13 @@ file_move :: proc(w: ^File_Writer, from, to: string, by := #caller_location) -> 
 file_append :: proc(w: ^File_Writer, path: string, data: []byte, by := #caller_location) -> bool {
 	assert_off_interface(w, by)
 	f, err := os.open(path, {.Write, .Append})
-	if err != .None { return false }
+	if err != .None do return false
 	defer os.close(f)
 	rest := data
 
 	for len(rest) > 0 {
 		n, werr := os.write(f, rest)
-		if werr != .None || n <= 0 { return false }
+		if werr != .None || n <= 0 do return false
 		rest = rest[n:]
 	}
 
@@ -167,11 +166,11 @@ file_append :: proc(w: ^File_Writer, path: string, data: []byte, by := #caller_l
 
 @(private = "file")
 put_now :: proc(path: string, data: []byte, flush, private: bool) -> bool {
-	if base.file_write_atomic(path, data, { flush = flush, private = private }) { return true }
+	if base.file_write_atomic(path, data, { .flush, .private }) do return true
 	// (a missing folder is made here, off the interface thread, so that no owner makes it on its own thread first)
 	dir := filepath.parent(path)
 	if dir == "" || dir == "." || os.exists(dir) || os.make_directory_all(dir) != .None { return false }
-	return base.file_write_atomic(path, data, {flush = flush, private = private})
+	return base.file_write_atomic(path, data, {.flush, .private})
 }
 
 @(private = "file")
@@ -196,7 +195,7 @@ Profile_File :: struct {
 
 // Sets the file up (once: a second call keeps the first path). `w` nil or not set up: every text is written at once.
 profile_file_init :: proc(f: ^Profile_File, w: ^File_Writer, path: string, flush: bool = false, private: bool = false) {
-	if f.path != "" { return }
+	if f.path != "" do return
 	f.writer, f.flush, f.private = w, flush, private
 	f.path = (strings.clone(path, context.allocator) or_else "")
 	if w != nil && w.ready { collections.append(&w.files, f) }
@@ -241,7 +240,7 @@ profile_remove :: proc(w: ^File_Writer, path: string) {
 // Whether a text of `path` given to profile_write is not on the disk yet (loop thread): its owner keeps what it holds in
 // memory meanwhile, so that nothing reads the older file.
 profile_pending :: proc(w: ^File_Writer, path: string) -> bool {
-	if w == nil || !w.ready { return false }
+	if w == nil || !w.ready do return false
 	f, ok := collections.get(&w.by_path, path)
 	return ok && (f.busy || f.waiting)
 }
@@ -263,7 +262,7 @@ profile_post :: proc(w: ^File_Writer, path, text: string) {
 	}
 	pa := base.process_allocator()
 	t  := (memory.new(Posted_Text, pa) or_else nil)
-	t^  = {w = w, path = (strings.clone(path, pa) or_else ""), text = (strings.clone(text, pa) or_else "")}
+	t^  = {.w, path = (strings.clone(path, pa) or_else ""), text = (strings.clone(text, pa) or_else "")}
 	post(w.loop, proc(data: rawptr) {
 			t  := (^Posted_Text)(data)
 			pa := base.process_allocator()
@@ -276,7 +275,7 @@ profile_post :: proc(w: ^File_Writer, path, text: string) {
 
 @(private = "file")
 profile_file_put :: proc(f: ^Profile_File, text: string, remove: bool) {
-	if f.path == "" { return }
+	if f.path == "" do return
 	memory.free(f.next, context.allocator)
 	f.next, f.remove, f.waiting = (strings.clone(text, context.allocator) or_else ""), remove, true
 	profile_file_kick(f)
@@ -314,7 +313,7 @@ file_write_discard :: proc(data: rawptr) {
 // Hands the text that waits to a write, when none runs and no retry is pending.
 @(private = "file")
 profile_file_kick :: proc(f: ^Profile_File) {
-	if !f.waiting || f.busy || f.retry != base.NIL_HANDLE { return }
+	if !f.waiting || f.busy || f.retry != base.NIL_HANDLE do return
 	text, remove := f.next, f.remove
 	f.next, f.waiting, f.remove = "", false, false
 	w       := f.writer
@@ -328,7 +327,7 @@ profile_file_kick :: proc(f: ^Profile_File) {
 		return
 	}
 	job   := (memory.new(File_Write_Job, context.allocator) or_else nil)
-	job^   = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), text = text, remove = remove, flush = f.flush, private = f.private}
+	job^   = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), .text, .remove, flush = f.flush, private = f.private}
 	f.busy = true
 	run_blocking(w.blocking, file_write_work, file_write_done, job, file_write_discard)
 }
@@ -361,12 +360,12 @@ file_write_done :: proc(data: rawptr) {
 // At exit (loop thread): the write that runs finishes, what waits is written now, and later texts are written at once.
 profile_file_flush :: proc(f: ^Profile_File) {
 	f.closing = true // (also for a file set up later: a write queued now could be dropped by the pool's end)
-	if f.path == "" { return }
+	if f.path == "" do return
 	w := f.writer
 	if f.retry != base.NIL_HANDLE { clear_timer(w.loop, f.retry); f.retry = base.NIL_HANDLE }
 
 	for _ in 0..<FILE_FLUSH_ROUNDS {
-		if !f.busy { break }
+		if !f.busy do break
 		blocking_settle(w.blocking)
 	}
 

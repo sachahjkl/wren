@@ -6,7 +6,7 @@
 @(private = "file")
 repl :: proc(pat, flags, text, with: string, max: int = 0) -> string {
 	re := jsre_compile(pat, flags)
-	if re == nil { return "<invalid>" }
+	if re == nil do return "<invalid>"
 	defer jsre_destroy(re)
 	out, _ := jsre_replace(re, text, with, max, context.temp_allocator)
 	return out
@@ -15,7 +15,7 @@ repl :: proc(pat, flags, text, with: string, max: int = 0) -> string {
 @(private = "file")
 matches :: proc(pat, flags, text: string) -> bool {
 	re := jsre_compile(pat, flags)
-	if re == nil { return false }
+	if re == nil do return false
 	defer jsre_destroy(re)
 	return jsre_test(re, text)
 }

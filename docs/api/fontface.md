@@ -22,7 +22,7 @@ The @font-face rule, in force: a number for FontFace_removeRule, -1 when there i
 
 Odin: `fontface.addRule`.
 
-Host: `FontFace_addRule :: proc(c: ^Call, rule: string) -> i32`
+Host: `api_host_font_face_add_rule :: proc(c: ^Call, rule: string) -> i32`
 
 ### `FontFace_removeRule`
 
@@ -32,7 +32,7 @@ void FontFace_removeRule(i32 id)
 
 Odin: `fontface.removeRule`.
 
-Host: `FontFace_removeRule :: proc(c: ^Call, id: i32)`
+Host: `api_host_font_face_remove_rule :: proc(c: ^Call, id: i32)`
 
 ### `FontFaceSet_loading`
 
@@ -43,7 +43,7 @@ bool FontFaceSet_loading()
 A web font the document's elements use is on its way, its styles brought up to date first (they queue what an element
 asks for): document.fonts.status is "loading".
 
-Host: `FontFaceSet_loading :: proc(c: ^Call) -> bool`
+Host: `api_host_font_face_set_loading :: proc(c: ^Call) -> bool`
 
 ### `FontFaceSet_ready`
 
@@ -53,5 +53,5 @@ Promise FontFaceSet_ready()
 
 Fulfilled once none is (document.fonts.ready): at once when none is now.
 
-Host: `FontFaceSet_ready :: proc(c: ^Call) -> u64`
+Host: `api_host_font_face_set_ready :: proc(c: ^Call) -> u64`
 

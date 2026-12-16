@@ -64,7 +64,7 @@ preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string,
 
 		for m in collections.to_slice(&e.methods) { if m == method || (m == "*" && !credentials) { method_ok = true } }
 
-		if !method_ok { continue }
+		if !method_ok do continue
 		all_headers := true
 
 		for h in unsafe_headers {
@@ -75,7 +75,7 @@ preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string,
 			if !found { all_headers = false; break }
 		}
 
-		if !all_headers { continue }
+		if !all_headers do continue
 		e.used_ms = now
 		return true
 	}
@@ -85,7 +85,7 @@ preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string,
 
 // `age_cap_s` and `max_entries` come from the settings (network.preflight.*).
 preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, credentials: bool, methods, headers: []string, max_age_s: int, now: i64, age_cap_s, max_entries: int) {
-	if max_age_s <= 0 || max_entries <= 0 { return }
+	if max_age_s <= 0 || max_entries <= 0 do return
 
 	// replace an entry for the same key
 	for i := c.entries.count - 1; i >= 0; i -= 1 {
@@ -103,7 +103,7 @@ preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, 
 	}
 
 	e := Preflight_Entry {
-		origin = (strings.clone(origin, context.allocator) or_else ""), url = (strings.clone(request_url, context.allocator) or_else ""), credentials = credentials,
+		origin = (strings.clone(origin, context.allocator) or_else ""), url = (strings.clone(request_url, context.allocator) or_else ""), .credentials,
 		expires_ms = now + i64(min(max_age_s, age_cap_s)) * 1000, used_ms = now,
 	}
 

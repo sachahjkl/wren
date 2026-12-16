@@ -33,7 +33,6 @@
 // sent, no identifier, no referrer to a third party. The images and their metadata live in the profile's temporary
 // folder and are cleared with "Clear browsing data".
 
-#import "base:runtime"
 #import "std:encoding/json"
 fmt :: #import "std:format"
 rand :: #import "std:random"
@@ -91,7 +90,7 @@ ART_PREFS := [14]config.Def {
 		description = "Longest wait between retries after repeated failures (browser.newtab.art.backoff_base_ms doubles up to here)."},
 }
 
-register_newtab_art_prefs :: proc(p: ^config.Prefs) { config.register(p, ART_PREFS[:]) }
+register_newtab_art_prefs :: proc(p: ^config.Prefs) { config.register(p, ART_PREFS) }
 
 Art_Settings :: struct {
 	enabled: bool,
@@ -324,7 +323,7 @@ art_cancel_io :: proc() {
 // window keeps running. Never touches the network itself: art_pump does, and only when the option is on and the loader
 // is not held offline.
 art_seen_new_tab :: proc(app: ^App) {
-	if !app.art.cfg.enabled { return }
+	if !app.art.cfg.enabled do return
 	app.art.last_shown_ms = f64(host.now_ns(&app.loop)) / 1e6
 	if !app.art.started {
 		app.art.started = true
@@ -338,7 +337,7 @@ art_seen_new_tab :: proc(app: ^App) {
 art_schedule_stop :: proc() {
 	app := the_app.art.app
 	if app.art.stop_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.stop_timer); app.art.stop_timer = base.NIL_HANDLE }
-	if app.art.cfg.idle_ms <= 0 { return }
+	if app.art.cfg.idle_ms <= 0 do return
 	app.art.stop_timer = host.set_timer(&app.loop, app.art.cfg.idle_ms, 0, proc(data: rawptr) {
 			the_app.art.stop_timer = base.NIL_HANDLE
 			art_stop() // inactivity: nothing downloads until the next art new tab
@@ -362,8 +361,8 @@ art_stop :: proc() {
 @(private = "file")
 art_pump :: proc() {
 	app := the_app.art.app
-	if !app.art.started || !app.art.cfg.enabled { return }
-	if app.art.scan == .Running { return } // (art_scan_done pumps)
+	if !app.art.started || !app.art.cfg.enabled do return
+	if app.art.scan == .Running do return // (art_scan_done pumps)
 	if app.art.phase == .Listing || app.art.phase == .Downloading || app.art.phase == .Validating || app.art.phase == .Encoding { return } // a request is in flight
 	if app.loader.hold { art_wait(app.art.cfg.backoff_base_ms); return } // held offline: try again shortly, make no request
 
@@ -421,7 +420,7 @@ art_wait :: proc(ms: i64) {
 art_backoff_ms :: proc() -> i64 {
 	ms := the_app.art.cfg.backoff_base_ms
 
-	for _ in 0..<the_app.art.fails { ms *= 2; if ms >= the_app.art.cfg.backoff_max_ms { return the_app.art.cfg.backoff_max_ms } }
+	for _ in 0..<the_app.art.fails { ms *= 2; if ms >= the_app.art.cfg.backoff_max_ms do return the_app.art.cfg.backoff_max_ms }
 
 	return ms
 }
@@ -472,10 +471,10 @@ art_list_next_source :: proc() {
 art_get :: proc(url: string, max_body: int, on_event: fetch.Event_Proc) {
 	the_app.art.task = fetch.start(&the_app.art.app.loader, {
 			request = {
-				url = url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty, // the browser's own request: no page, so no CORS
-				headers = {{"Accept", "application/json"}}, max_body = max_body,
+				.url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty, // the browser's own request: no page, so no CORS
+				headers = {{"Accept", "application/json"}}, .max_body,
 			},
-			on_event = on_event, scope = the_app.art.app.process, collect = true,
+			.on_event, scope = the_app.art.app.process, collect = true,
 		})
 }
 
@@ -495,8 +494,8 @@ art_cleveland_list :: proc() {
 }
 
 @(private = "file")
-art_cleveland_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil { return }
+art_cleveland_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil do return
 	the_app.art.task = base.NIL_HANDLE
 	#partial switch ev.kind {
 	case .Done:
@@ -513,16 +512,16 @@ art_cleveland_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 @(private = "file")
 art_cleveland_parse :: proc(body: []byte) -> int {
 	v, err := json.parse(body, {}, context.temp_allocator)
-	if err.kind != .None { return 0 }
+	if err.kind != .None do return 0
 	obj, is_obj := v.(json.Object)
-	if !is_obj { return 0 }
+	if !is_obj do return 0
 	data, has := (json.object_get(&obj, "data") or_else nil).(json.Array)
-	if !has { return 0 }
+	if !has do return 0
 	added := 0
 
 	for e in json.array_slice(&data) {
 		o, ok := e.(json.Object)
-		if !ok { continue }
+		if !ok do continue
 		img, size := art_cleveland_image(o)
 		if img == "" || (size > 0 && size > i64(the_app.art.cfg.max_image_bytes)) { continue } // (too big: it would only fail, and back off)
 		id := 0
@@ -537,7 +536,7 @@ art_cleveland_parse :: proc(body: []byte) -> int {
 			museum    = (strings.clone("Cleveland Museum of Art", context.allocator) or_else ""),
 			record    = art_json_str(o, "url"),
 			license   = (strings.clone("CC0", context.allocator) or_else ""),
-			size      = size,
+			.size,
 		}
 		collections.append(&the_app.art.candidates, c)
 		added += 1
@@ -549,7 +548,7 @@ art_cleveland_parse :: proc(body: []byte) -> int {
 @(private = "file")
 art_cleveland_image :: proc(o: json.Object) -> (url: string, size: i64) {
 	images_o, has := (json.object_get(&o, "images") or_else nil).(json.Object)
-	if !has { return }
+	if !has do return
 
 	// prefer the larger "print" rendition, fall back to "web" (~900 px); both are JPEG
 	for key in ([]string { "print", "web" }) {
@@ -587,10 +586,10 @@ art_cleveland_creator :: proc(o: json.Object) -> string {
 
 @(private = "file") COMMONS_API :: "https://commons.wikimedia.org/w/api.php"
 @(private = "file")
-ART_COMMONS_CATEGORIES := [2]string {
+ART_COMMONS_CATEGORIES := [
 	"Category:Google Art Project works by artist",
 	"Category:Featured pictures of paintings",
-}
+]
 
 @(private = "file")
 art_commons_list :: proc() {
@@ -603,8 +602,8 @@ art_commons_list :: proc() {
 }
 
 @(private = "file")
-art_commons_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil { return }
+art_commons_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil do return
 	the_app.art.task = base.NIL_HANDLE
 	#partial switch ev.kind {
 	case .Done:
@@ -620,29 +619,29 @@ art_commons_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 @(private = "file")
 art_commons_parse :: proc(body: []byte) -> int {
 	v, err := json.parse(body, {}, context.temp_allocator)
-	if err.kind != .None { return 0 }
+	if err.kind != .None do return 0
 	obj, is_obj := v.(json.Object)
-	if !is_obj { return 0 }
+	if !is_obj do return 0
 	query, has := (json.object_get(&obj, "query") or_else nil).(json.Object)
-	if !has { return 0 }
+	if !has do return 0
 	pages, hp := (json.object_get(&query, "pages") or_else nil).(json.Array)
-	if !hp { return 0 }
+	if !hp do return 0
 	added := 0
 
 	for e in json.array_slice(&pages) {
 		o, ok := e.(json.Object)
-		if !ok { continue }
+		if !ok do continue
 		title    := art_json_str_borrow(o, "title")
 		ii, hii  := (json.object_get(&o, "imageinfo") or_else nil).(json.Array)
 		ii_slice := json.array_slice(&ii)
-		if !hii || len(ii_slice) == 0 { continue }
+		if !hii || len(ii_slice) == 0 do continue
 		info, iok := ii_slice[0].(json.Object)
-		if !iok { continue }
+		if !iok do continue
 		mime := art_json_str_borrow(info, "mime")
-		if !strings.has_prefix(mime, "image/") { continue }
+		if !strings.has_prefix(mime, "image/") do continue
 		img := art_json_str_borrow(info, "thumburl")
 		if img == "" { img = art_json_str_borrow(info, "url") }
-		if img == "" || !art_http_url(img) { continue }
+		if img == "" || !art_http_url(img) do continue
 		meta, hmeta := (json.object_get(&info, "extmetadata") or_else nil).(json.Object)
 		license     := hmeta ?art_commons_meta(meta, "LicenseShortName"): ""
 		if !art_license_free(license, hmeta ?art_commons_meta(meta, "License"): "") { continue } // only freely licensed files
@@ -684,14 +683,14 @@ art_license_free :: proc(short, code: string) -> bool {
 	if strings.contains(s, "non-commercial") || strings.contains(s, "noncommercial") || strings.contains(s, "-nc") { return false }
 	if strings.contains(s, "no derivative") || strings.contains(s, "-nd") || strings.contains(s, "fair use") { return false }
 	if strings.contains(s, "public domain") || strings.contains(s, "pd-") || strings.contains(s, "cc0") { return true }
-	if strings.contains(s, "cc-by") || strings.contains(s, "cc by") { return true }
+	if strings.contains(s, "cc-by") || strings.contains(s, "cc by") do return true
 	return false
 }
 
 // extmetadata values may carry HTML (links, <span>); the caption shows plain text, so tags are dropped.
 @(private = "file")
 art_commons_strip_html :: proc(s: string) -> string {
-	if strings.index_byte(s, '<') < 0 { return s }
+	if strings.index_byte(s, '<') < 0 do return s
 	sb     := strings.builder_make(0, context.temp_allocator)
 	in_tag := false
 
@@ -733,8 +732,8 @@ art_download :: proc(c: Art_Candidate) {
 }
 
 @(private = "file")
-art_download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil || !the_app.art.dl_active { return }
+art_download_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil || !the_app.art.dl_active do return
 	#partial switch ev.kind {
 	case .Response:
 		// refuse early what is not an image (the max_body cap enforces size on the body side)
@@ -781,11 +780,11 @@ art_validate :: proc(data: []byte) {
 
 // The size is the shorter side's: images.reduced_size keeps the larger of the two scales, as a painting that covers a window needs.
 art_decode_options :: proc(limits: images.Limits, short_side_px: int) -> images.Decode_Options {
-	return {limits = limits, target_w = short_side_px, target_h = short_side_px, downscale_below = 1, first_frame_only = true}
+	return {.limits, target_w = short_side_px, target_h = short_side_px, downscale_below = 1, first_frame_only = true}
 }
 
 @(private = "file")
-art_validated :: proc(user: rawptr, j: ^images.Job) {
+art_validated :: proc(_: rawptr, j: ^images.Job) {
 	defer images.job_free(j)
 	the_app.art.job = 0
 	blob := the_app.art.blob
@@ -805,7 +804,7 @@ art_validated :: proc(user: rawptr, j: ^images.Job) {
 // between 1:3 and 3:1 so neither orientation is a letterbox.
 @(private = "file")
 art_dimensions_ok :: proc(w, h: int) -> bool {
-	if w < the_app.art.cfg.min_width_px || h <= 0 { return false }
+	if w < the_app.art.cfg.min_width_px || h <= 0 do return false
 	r := f64(w) / f64(h)
 	return r >= 0.33 && r <= 3.0
 }
@@ -833,7 +832,7 @@ art_encode :: proc(blob: ^images.Blob, img: ^images.Image, w, h: int) {
 	app := the_app.art.app
 	if !art_ensure_dir() { images.blob_release(blob); images.image_destroy(img); art_candidate_destroy(&app.art.dl); art_continue(); return }
 	j := (memory.new(Art_Encode_Job, context.allocator) or_else nil)
-	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, quality = app.art.cfg.jpeg_quality, c = app.art.dl, blob = blob, image = img}
+	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, quality = app.art.cfg.jpeg_quality, c = app.art.dl, .blob, image = img}
 	j.item.width, j.item.height = w, h
 	app.art.dl    = {} // ownership moved into the job
 	app.art.phase = .Encoding
@@ -844,10 +843,10 @@ art_encode :: proc(blob: ^images.Blob, img: ^images.Image, w, h: int) {
 // The JPEG to keep instead of `source`, nil when `source` is better kept as it is: it needed no reducing and is small, or the JPEG
 // would not be smaller. The result is allocated with `allocator`.
 art_reencoded :: proc(source: []byte, img: ^images.Image, quality: f32, allocator: Allocator = context.allocator) -> []byte {
-	if len(img.frames) == 0 || img.stride != img.width * 4 { return nil }
-	if !img.reduced && len(source) <= ART_KEEP_AS_IS_BYTES { return nil }
+	if len(img.frames) == 0 || img.stride != img.width * 4 do return nil
+	if !img.reduced && len(source) <= ART_KEEP_AS_IS_BYTES do return nil
 	out, ok := images.encode_rgba(img.frames[0].pixels, img.width, img.height, .Jpeg, quality, false, allocator)
-	if !ok { return nil }
+	if !ok do return nil
 	if len(out) >= len(source) { memory.free(out, allocator); return nil }
 	return out
 }
@@ -856,7 +855,7 @@ art_reencoded :: proc(source: []byte, img: ^images.Image, quality: f32, allocato
 art_encode_work :: proc(data: rawptr) {
 	j := (^Art_Encode_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
-	if !art_dir_make(j.dir) { return } // (not ok: art_encode_done drops the candidate)
+	if !art_dir_make(j.dir) do return // (not ok: art_encode_done drops the candidate)
 	kept := j.blob.bytes
 	ext  := art_ext(j.c.image_url)
 	w, h := j.item.width, j.item.height
@@ -876,8 +875,8 @@ art_encode_work :: proc(data: rawptr) {
 	}
 	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.builder_make(0, _a); _q :: proc(_bb: ^strings.Builder, _aa: Allocator, _s: string) { strings.builder_write_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.builder_write_string(_bb, "\\\""); case '\\': strings.builder_write_string(_bb, "\\\\"); case '\n': strings.builder_write_string(_bb, "\\n"); case '\r': strings.builder_write_string(_bb, "\\r"); case '\t': strings.builder_write_string(_bb, "\\t"); case: if _c < 0x20 { strings.builder_write_string(_bb, fmt.to_string("\\u{:04x}", int(_c), allocator = _aa)) } else { strings.builder_write_byte(_bb, _c) } } }; strings.builder_write_byte(_bb, '"') }; strings.builder_write_byte(&_b, '{'); _q(&_b, _a, "format"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.format); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "id"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.id); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "file"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.file); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "source"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.source); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "title"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.title); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "artist"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.artist); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "date"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.date); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "museum"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.museum); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "record"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.record); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "license"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.license); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "width"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.width); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "height"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.height); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "bytes"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.bytes); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "fetched"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.fetched); strings.builder_write_byte(&_b, '}'); return transmute([]u8) strings.to_string(&_b), json.Parse_Error {} })(j.item, context.temp_allocator) // (the image's name, not its path: the folder may move with the profile)
 	j.item.file = (strings.concatenate([]string {j.dir, "/", name}, context.allocator) or_else "")
-	if merr.kind != .None { return }
-	if !host.file_put(j.writer, j.item.file, kept) { return }
+	if merr.kind != .None do return
+	if !host.file_put(j.writer, j.item.file, kept) do return
 	j.ok = host.file_put(j.writer, art_meta_path(j.item.file), meta)
 }
 
@@ -918,7 +917,7 @@ Art_Scan_Job :: struct {
 
 @(private = "file")
 art_scan :: proc(app: ^App) {
-	if app.art.scan != .Not_Yet || !art_ensure_dir() { return }
+	if app.art.scan != .Not_Yet || !art_ensure_dir() do return
 	j := (memory.new(Art_Scan_Job, context.allocator) or_else nil)
 	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, window = app.art.cfg.window, max_bytes = app.art.cfg.max_cache_bytes}
 	app.art.scan  = .Running
@@ -930,18 +929,18 @@ art_scan :: proc(app: ^App) {
 art_scan_work :: proc(data: rawptr) {
 	j := (^Art_Scan_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
-	if !art_dir_make(j.dir) { return }
+	if !art_dir_make(j.dir) do return
 	entries, err := os.read_directory(j.dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	found := collections.array_make(^Art_Item, 0, context.temp_allocator)
 
 	for e in entries {
-		if e.type == .Directory || !strings.has_suffix(e.name, ".json") { continue }
+		if e.type == .Directory || !strings.has_suffix(e.name, ".json") do continue
 		if it := art_item_read(j.dir, e.fullpath); it != nil { collections.append(&found, it) }
 	}
 
 	slice.sort_by(collections.to_slice(&found), proc(a, b: ^Art_Item) -> bool { return a.fetched > b.fetched }) // the newest stay
-	total: i64 = 0
+	total: i64
 
 	for it in collections.to_slice(&found) {
 		if j.items.count < j.window && total + it.bytes <= j.max_bytes {
@@ -960,22 +959,22 @@ art_scan_work :: proc(data: rawptr) {
 @(private = "file")
 art_item_read :: proc(dir, path: string) -> ^Art_Item {
 	text, err := os.read_entire_file(path, context.temp_allocator)
-	if err != .None { return nil }
+	if err != .None do return nil
 	it        := (memory.new(Art_Item, context.allocator) or_else nil)
 	val, perr := json.parse(text, {}, context.temp_allocator)
 	obj, is_obj := val.(json.Object)
 	if perr.kind == .None && is_obj {
 		get_s :: proc(o: ^json.Object, k: string) -> string {
 			v, ok := json.object_get(o, k)
-			if !ok { return "" }
+			if !ok do return ""
 			s, is_s := v.(json.String)
 			return is_s ? (strings.clone(string(s), context.allocator) or_else ""): ""
 		}
 
 		get_i :: proc(o: ^json.Object, k: string) -> i64 {
 			v, ok := json.object_get(o, k)
-			if !ok { return 0 }
-			if n, is_i := v.(json.Integer); is_i { return i64(n) }
+			if !ok do return 0
+			if n, is_i := v.(json.Integer); is_i { return n }
 			if f, is_f := v.(json.Float); is_f { return i64(f) }
 			return 0
 		}
@@ -1015,7 +1014,7 @@ art_names_file :: proc(items: []^Art_Item, name: string) -> bool {
 
 	for it in items {
 		file := it.file[strings.last_index_byte(it.file, '/') + 1:]
-		if art_stem(file) == stem { return true }
+		if art_stem(file) == stem do return true
 	}
 
 	return false
@@ -1058,8 +1057,8 @@ art_dir_make :: proc(dir: string) -> bool { return os.make_directory_all(dir) ==
 
 @(private = "file")
 art_purge_over_cap :: proc() {
-	if the_app.art.dir == "" { return }
-	total: i64 = 0
+	if the_app.art.dir == "" do return
+	total: i64
 
 	for it in collections.to_slice(&the_app.art.ready) { total += it.bytes }
 
@@ -1068,11 +1067,11 @@ art_purge_over_cap :: proc() {
 		oldest := -1
 
 		for it, i in collections.to_slice(&the_app.art.ready) {
-			if the_app.art.current != nil && it.id == the_app.art.current.id { continue }
+			if the_app.art.current != nil && it.id == the_app.art.current.id do continue
 			if oldest < 0 || the_app.art.ready.data[i].fetched < the_app.art.ready.data[oldest].fetched { oldest = i }
 		}
 
-		if oldest < 0 { break }
+		if oldest < 0 do break
 		it    := the_app.art.ready.data[oldest]
 		total -= it.bytes
 		art_delete_files(it)
@@ -1084,7 +1083,7 @@ art_purge_over_cap :: proc() {
 
 @(private = "file")
 art_delete_files :: proc(it: ^Art_Item) {
-	if it.file == "" { return }
+	if it.file == "" do return
 	host.profile_remove(&the_app.writer, it.file)
 	host.profile_remove(&the_app.writer, art_meta_path(it.file))
 }
@@ -1154,12 +1153,12 @@ art_clear_cache :: proc() {
 // window (landscape for a wide window, portrait for a tall one), and it avoids the last `window` picks. The chosen one
 // becomes the current pick; art_consume replaces it once the tab has drawn.
 art_pick :: proc(landscape: bool) -> ^Art_Item {
-	if the_app.art.ready.count == 0 { return nil }
+	if the_app.art.ready.count == 0 do return nil
 	best: ^Art_Item
 	best_score := min(int)
 
 	for it in collections.to_slice(&the_app.art.ready) {
-		if art_recently_shown(it.id) { continue }
+		if art_recently_shown(it.id) do continue
 		score        := 0
 		it_landscape := it.width >= it.height
 		if it_landscape == landscape { score += 2 } // matches the window's orientation
@@ -1185,7 +1184,7 @@ art_pick :: proc(landscape: bool) -> ^Art_Item {
 
 @(private = "file")
 art_recently_shown :: proc(id: string) -> bool {
-	for s in collections.to_slice(&the_app.art.recent) { if s == id { return true } }
+	for s in collections.to_slice(&the_app.art.recent) { if s == id do return true }
 
 	return false
 }
@@ -1194,7 +1193,7 @@ art_recently_shown :: proc(id: string) -> bool {
 // fetches a replacement so the window stays full of unseen paintings. Its file stays through the next two picks (art_pick), long
 // enough for the tab to read it; a new new tab gets a different one.
 art_consume :: proc() {
-	if the_app.art.current == nil { return }
+	if the_app.art.current == nil do return
 
 	// drop the current from `ready` so the window refills with a fresh painting; keep the Art_Item alive as `current`
 	for it, i in collections.to_slice(&the_app.art.ready) {
@@ -1212,15 +1211,14 @@ art_ready :: proc() -> bool { return the_app.art.ready.count > 0 || the_app.art.
 
 @(private = "file")
 art_have_id :: proc(id: string) -> bool {
-	for it in collections.to_slice(&the_app.art.ready) { if it.id == id { return true } }
+	for it in collections.to_slice(&the_app.art.ready) { if it.id == id do return true }
 
-	if the_app.art.current != nil && the_app.art.current.id == id { return true }
-	return false
+	return the_app.art.current != nil && the_app.art.current.id == id
 }
 
 @(private = "file")
 art_in_ready :: proc(it: ^Art_Item) -> bool {
-	for r in collections.to_slice(&the_app.art.ready) { if r == it { return true } }
+	for r in collections.to_slice(&the_app.art.ready) { if r == it do return true }
 
 	return false
 }
@@ -1266,7 +1264,7 @@ art_safe_stem :: proc(id: string) -> string {
 		case 'a'..='z', 'A'..='Z', '0'..='9', '-', '_', '.': strings.builder_write_rune(&sb, rune(u32(c)))
 		case: strings.builder_write_byte(&sb, '_')
 		}
-		if strings.builder_len(&sb) >= 120 { break }
+		if strings.builder_len(&sb) >= 120 do break
 	}
 
 	return strings.to_string(&sb)

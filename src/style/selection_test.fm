@@ -7,7 +7,7 @@
 
 @(private = "file")
 close_to :: proc(a, b: css.Color) -> bool {
-	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 do return false }
 
 	return true
 }

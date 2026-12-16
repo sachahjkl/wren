@@ -131,8 +131,8 @@ drive_zstd_response :: proc(c: ^Client, collect: bool, max_body: int, raw_body: 
 	h, _ := base.pool_insert(&c.requests, Request {
 			on_event = zstd_probe_cb,
 			user     = &probe,
-			collect  = collect,
-			state    = .Active,
+			.collect,
+			state = .Active,
 		})
 	c.settings.max_body = max_body
 

@@ -15,7 +15,7 @@ user32_native :: #foreign "system:User32.lib"
 // The front window's handle.
 @(private)
 hwnd_of :: proc(s: ^e2e.Session, loc := #caller_location) -> win.HWND {
-	for w in e2e.windows(s, loc) { if w.front { return win.HWND(uintptr(w.hwnd)) } }
+	for w in e2e.windows(s, loc) { if w.front do return win.HWND(uintptr(w.hwnd)) }
 
 	return win.HWND(uintptr(e2e.windows(s, loc)[0].hwnd))
 }

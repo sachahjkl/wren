@@ -6,9 +6,8 @@
 
 #import "std:testing"
 #import "wb:e2e"
-fmt :: #import "std:format"
 
-@(private = "file") FONT_SIZE :: [2]int {800, 600}
+@(private = "file") FONT_SIZE :: [800, 600]
 @(private = "file") FONT_PAGE :: "/firstpaint/f/web-font.html"
 @(private = "file") FONT_GATE :: "font" // (web-font.html: what holds its font back, tools/testserver/gate.go)
 @(private = "file") PAGE_COLOR :: [3]u8 {0x11, 0x22, 0x33} // (its body)
@@ -25,7 +24,7 @@ a_font_on_its_way_holds_its_text_and_not_the_page :: proc(t: ^testing.T) {
 			img := e2e.capture(s)
 			c   := (img.height / 2 * img.width + img.width / 2) * 4
 
-			for want, i in PAGE_COLOR { if img.rgba[c + i] != want { return false } }
+			for want, i in PAGE_COLOR { if img.rgba[c + i] != want do return false }
 
 			return true
 		}, "the page's background on screen")

@@ -3,7 +3,6 @@
 #import "trame:font"
 lay :: #import "wb:layout"
 #import "std:memory"
-#import "std:os"
 
 // Caret positions and hit testing inside text, for selection and editing (the interaction code). A Text display item
 // is one fragment of a line: one directional run (its bidi level), shaped by the toolkit exactly as it is painted
@@ -20,7 +19,7 @@ text_item_offset :: proc(l: ^Layout, it: ^lay.Display_Item) -> int {
 	if it.kind != .Text || it.item < 0 || int(it.item) >= l.inline_items.count { return 0 }
 	src  := l.inline_items.data[it.item].text
 	a, b := uintptr(raw_data(it.text)), uintptr(raw_data(src))
-	if a < b || a > b + uintptr(len(src)) { return 0 }
+	if a < b || a > b + uintptr(len(src)) do return 0
 	return int(a - b)
 }
 
@@ -35,21 +34,21 @@ text_item_shaped :: proc(l: ^Layout, it: ^lay.Display_Item) -> (sh: font.Shaped,
 // Layout x of the caret before byte `index` of `it.text` (`len(it.text)`: after its last character, logically).
 text_item_caret_x :: proc(l: ^Layout, it: ^lay.Display_Item, index: int) -> f32 {
 	sh, ok := text_item_shaped(l, it)
-	if !ok { return it.rect.min.x }
+	if !ok do return it.rect.min.x
 	return it.rect.min.x + font.caret_x(sh, it.text, index)
 }
 
 // Byte index of `it.text` whose caret position is nearest to layout x `x`.
 text_item_hit :: proc(l: ^Layout, it: ^lay.Display_Item, x: f32) -> int {
 	sh, ok := text_item_shaped(l, it)
-	if !ok { return 0 }
+	if !ok do return 0
 	return font.hit_index(sh, it.text, x - it.rect.min.x)
 }
 
 // The clusters of a Text item (logical order; x relative to the layout), for drawing a selection run by run.
 text_item_clusters :: proc(l: ^Layout, it: ^lay.Display_Item, allocator: Allocator = context.temp_allocator) -> []font.Cluster {
 	sh, ok := text_item_shaped(l, it)
-	if !ok { return nil }
+	if !ok do return nil
 	out := (memory.make_slice(font.Cluster, len(sh.clusters), allocator) or_else nil)
 
 	for c, i in sh.clusters {

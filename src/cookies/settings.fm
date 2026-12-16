@@ -1,7 +1,6 @@
 #module cookies
 
 config :: #import "trame:config"
-#import "std:os"
 
 // Cookie policy knobs (about:config, `cookies.*`). The storage model itself (what a cookie *is*, matching, SameSite
 // semantics) is the specification's and is not configurable; limits, lifetimes and defaults are.
@@ -32,7 +31,7 @@ PREFS := [7]config.Def {
 		description = "SameSite behaviour of a cookie that does not say. lax is the modern default; none restores the old behaviour."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	return Settings {

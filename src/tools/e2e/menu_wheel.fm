@@ -10,10 +10,9 @@ fmt :: #import "std:format"
 #import "trame:ui"
 #import "wb:browser"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") PAGE :: `<!doctype html><style>body{margin:0} #big{width:4000px;height:4000px}</style><div id=big></div>`
-@(private = "file") SIZE :: [2]int {1280, 500} // lower than the main menu
+@(private = "file") SIZE :: [1280, 500] // lower than the main menu
 @(private = "file") NOTCHES :: 3
 
 @(test)

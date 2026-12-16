@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "std:collections"
-#import "std:os"
 
 // The reference of the extension namespaces (docs/api/ext): an index, then one page per namespace with its gate, its
 // types, constants, methods and events, and the support status of each member.
@@ -23,7 +22,7 @@ ext_doc_gate :: proc(permission: string, contexts: Ext_Contexts, action: bool) -
 	first := true
 
 	for k in Ext_Context_Kind {
-		if k not_in contexts { continue }
+		if k not_in contexts do continue
 		if !first { strings.builder_write_string(&b, ", ") }
 		first = false
 		strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
@@ -129,7 +128,7 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 			wl(&o, "|---|---|---|---|---|")
 
 			for it in collections.to_slice(&ns.items) {
-				if it.kind != .Method && it.kind != .Property { continue }
+				if it.kind != .Method && it.kind != .Property do continue
 				name := it.kind == .Method ?fmt.temp("`{}({})`", it.name, ext_doc_params(it.params)): fmt.temp("`{}`", it.name)
 				gate := ""
 				if it.permission != ns.permission || it.contexts != ns.contexts || it.action != ns.action { gate = ext_doc_gate(it.permission, it.contexts, it.action) }
@@ -139,12 +138,12 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 			wl(&o, "")
 
 			for it in collections.to_slice(&ns.items) {
-				if it.kind != .Method { continue }
+				if it.kind != .Method do continue
 				documented := false
 
 				for p in it.params { if p.doc != "" || ext_doc_bounds(p) != "" { documented = true } }
 
-				if !documented { continue }
+				if !documented do continue
 				wl(&o, "`{}`:", it.name)
 				wl(&o, "")
 
@@ -158,7 +157,7 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 			wl(&o, "|---|---|---|---|")
 
 			for it in collections.to_slice(&ns.items) {
-				if it.kind != .Event { continue }
+				if it.kind != .Event do continue
 				gate := ""
 				if it.permission != ns.permission || it.contexts != ns.contexts || it.action != ns.action { gate = ext_doc_gate(it.permission, it.contexts, it.action) }
 				wl(&o, "| `{}` | `{}` | {} | {} |", it.name, ext_doc_params(it.params), gate, ext_doc_one_line(it.doc))
@@ -168,7 +167,7 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 		}
 		if section(&o, ns, .Const, "Constants") {
 			for it in collections.to_slice(&ns.items) {
-				if it.kind != .Const { continue }
+				if it.kind != .Const do continue
 				wl(&o, "* `{}` = `{}` {}", it.name, it.literal, ext_doc_one_line(it.doc))
 			}
 

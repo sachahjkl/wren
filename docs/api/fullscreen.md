@@ -35,7 +35,7 @@ element.requestFullscreen(options): settled once the window is in full screen. R
 element cannot go (not connected, not an element that may, the document is not allowed by the permissions policy or
 has no recent click or key press, the tab is not shown, full screen is turned off); "fullscreenerror" is fired too.
 
-Host: `Element_requestFullscreen :: proc(c: ^Call, element: Api_Element, navigationUI: Api_FullscreenNavigation) -> u64`
+Host: `api_host_element_request_fullscreen :: proc(c: ^Call, element: Api_Element, navigationUI: Api_FullscreenNavigation) -> u64`
 
 ### `Document_exitFullscreen`
 
@@ -46,7 +46,7 @@ Promise Document_exitFullscreen()
 document.exitFullscreen(): settled once the window is back. Rejected with TypeError when the document has no
 fullscreen element.
 
-Host: `Document_exitFullscreen :: proc(c: ^Call) -> u64`
+Host: `api_host_document_exit_fullscreen :: proc(c: ^Call) -> u64`
 
 ### `Document_fullscreenElement`
 
@@ -56,7 +56,7 @@ Element Document_fullscreenElement()
 
 document.fullscreenElement: the fullscreen element, retargeted against the document; null when there is none.
 
-Host: `Document_fullscreenElement :: proc(c: ^Call) -> u64`
+Host: `api_host_document_fullscreen_element :: proc(c: ^Call) -> u64`
 
 ### `ShadowRoot_fullscreenElement`
 
@@ -66,7 +66,7 @@ Element ShadowRoot_fullscreenElement(Node root)
 
 shadowRoot.fullscreenElement: the fullscreen element retargeted against the root (null when not in its tree).
 
-Host: `ShadowRoot_fullscreenElement :: proc(c: ^Call, root: Api_Node) -> u64`
+Host: `api_host_shadow_root_fullscreen_element :: proc(c: ^Call, root: Api_Node) -> u64`
 
 ### `Document_fullscreenEnabled`
 
@@ -76,7 +76,7 @@ bool Document_fullscreenEnabled()
 
 document.fullscreenEnabled: the document may request full screen (turned on, permissions policy "fullscreen").
 
-Host: `Document_fullscreenEnabled :: proc(c: ^Call) -> bool`
+Host: `api_host_document_fullscreen_enabled :: proc(c: ^Call) -> bool`
 
 ### `Document_fullscreen`
 
@@ -86,5 +86,5 @@ bool Document_fullscreen()
 
 document.fullscreen (legacy): the document has a fullscreen element.
 
-Host: `Document_fullscreen :: proc(c: ^Call) -> bool`
+Host: `api_host_document_fullscreen :: proc(c: ^Call) -> bool`
 

@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 #import "wb:images"
 #import "std:memory"
 
-@(private = "file") ART_SIZE :: [2]int {1280, 800}
+@(private = "file") ART_SIZE :: [1280, 800]
 @(private = "file") FOLDER :: "/tmp/newtab-art"
 @(private = "file") PAINTED :: [3]u8 {200, 40, 30} // the colour of the painting kept
 @(private = "file") OTHER :: [3]u8 {0, 0, 0} // of the others
@@ -35,7 +35,7 @@ leave_painting :: proc(dir, stem: string, format: int, fetched: i64, colour: [3]
 	data, _ := images.encode_rgba(rgba, SOURCE_W, SOURCE_H, .Jpeg, SOURCE_QUALITY, false, context.temp_allocator)
 	file    := (strings.concatenate([]string {stem, ".jpg"}, context.temp_allocator) or_else "")
 	_        = os.write_entire_file((strings.concatenate([]string {dir, "/", file}, context.temp_allocator) or_else ""), data)
-	it      := browser.Art_Item {format = format, id = stem, file = file, source = "test", title = stem, width = SOURCE_W, height = SOURCE_H, bytes = i64(len(data)), fetched = fetched}
+	it      := browser.Art_Item {.format, id = stem, .file, source = "test", title = stem, width = SOURCE_W, height = SOURCE_H, bytes = i64(len(data)), .fetched}
 	meta    := fmt.temp(`{{"format":{},"id":"{}","file":"{}","source":"{}","title":"{}","width":{},"height":{},"bytes":{},"fetched":{}}}`, it.format, it.id, it.file, it.source, it.title, it.width, it.height, it.bytes, it.fetched)
 	_        = os.write_entire_file((strings.concatenate([]string {dir, "/", stem, ".json"}, context.temp_allocator) or_else ""), transmute([]u8) meta)
 }
@@ -81,7 +81,7 @@ art_the_first_new_tab_shows_what_a_session_left :: proc(t: ^testing.T) {
 	leave_painting(dir, "older", browser.ART_CACHE_FORMAT, 1, OTHER)
 	leave_painting(dir, "old_format", browser.ART_CACHE_FORMAT - 1, 3, OTHER)
 	_  = os.write_entire_file((strings.concatenate([]string {dir, "/stray.jpg"}, context.temp_allocator) or_else ""), []byte {1})
-	s := e2e.start(t, {pixels = true, size = ART_SIZE, profile = profile, prefs = {"browser.newtab.art.enabled=true", "browser.newtab.art.window=1"}})
+	s := e2e.start(t, {pixels = true, size = ART_SIZE, .profile, prefs = {"browser.newtab.art.enabled=true", "browser.newtab.art.window=1"}})
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return s.app.art.scan == .Done }, "the scan")
 	testing.expect_value(t, s.app.art.ready.count, 1)
 	testing.expect(t, in_folder(dir, "newest.jpg") && in_folder(dir, "newest.json"), "the newest stays")
@@ -94,10 +94,10 @@ art_the_first_new_tab_shows_what_a_session_left :: proc(t: ^testing.T) {
 			img := e2e.capture(s)
 			c   := (img.height / 2 * img.width + img.width / 2) * 4
 
-			for want, i in PAINTED { if abs(int(img.rgba[c + i]) - int(want)) > JPEG_SLACK { return false } }
+			for want, i in PAINTED { if abs(int(img.rgba[c + i]) - int(want)) > JPEG_SLACK do return false }
 
 			return true
 		}, "the painting in the middle of the window")
-	e2e.restart(s, {size = ART_SIZE, profile = profile}) // (the option off in this one: it looks at nothing)
+	e2e.restart(s, {size = ART_SIZE, .profile}) // (the option off in this one: it looks at nothing)
 	testing.expect(t, !in_folder(dir, "newest.jpg") && !in_folder(dir, "newest.json"), "seen, it left the disk")
 }

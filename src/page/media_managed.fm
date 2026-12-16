@@ -20,7 +20,6 @@
 #import "wb:media"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Two buffered-range boundaries this close (seconds) are the same one.
 MANAGED_RANGE_EPSILON_S :: 0.001
@@ -28,14 +27,14 @@ MANAGED_RANGE_EPSILON_S :: 0.001
 ////////////////////////////////
 // ManagedMediaSource
 
-ManagedMediaSource_streaming :: proc(c: ^Call, source: Api_MediaSource) -> bool {
+api_host_managed_media_source_streaming :: proc(_: ^Call, source: Api_MediaSource) -> bool {
 	return source.data != nil && source.data.streaming
 }
 
 // Decides whether a managed source should be streaming, from the buffered-ahead seconds, and fires the transition.
 @(private)
 ms_managed_update :: proc(ms: ^Media_Source_Object, ahead_seconds: f64) {
-	if !ms.managed || ms.state != .Open { return }
+	if !ms.managed || ms.state != .Open do return
 	st   := &ms.page.settings.media
 	low  := media.time_seconds(st.managed_low)
 	high := media.time_seconds(st.managed_high)
@@ -44,7 +43,7 @@ ms_managed_update :: proc(ms: ^Media_Source_Object, ahead_seconds: f64) {
 	case ahead_seconds < low: want = true
 	case ahead_seconds >= high: want = false
 	}
-	if want == ms.streaming { return }
+	if want == ms.streaming do return
 	ms.streaming = want
 	mse_fire(ms.page, ms.self, want ?"startstreaming": "endstreaming")
 }
@@ -66,7 +65,7 @@ ms_managed_closed :: proc(ms: ^Media_Source_Object) {
 @(private)
 sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 	p := sb.page
-	if sb.ms == nil { return }
+	if sb.ms == nil do return
 	now := sb_ranges(sb) // temp-allocated (start, end) seconds pairs
 	added, removed := ranges_diff(collections.array_to_slice(&sb.last_ranges), now)
 	// remember the new ranges for the next diff
@@ -74,8 +73,8 @@ sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 
 	for r in now { collections.array_append(&sb.last_ranges, r) }
 
-	if len(added) == 0 && len(removed) == 0 { return }
-	if !object_has_listener(p, sb.self, "bufferedchange") { return }
+	if len(added) == 0 && len(removed) == 0 do return
+	if !object_has_listener(p, sb.self, "bufferedchange") do return
 	// the two range lists ride in the event payload as their little-endian byte blobs (the engine reads them back)
 	ev := Managed_Buffered_Event {
 		handle  = sb.self,
@@ -85,7 +84,7 @@ sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 			e := (^Managed_Buffered_Event)(data)
 			defer { memory.free_string(e.added, context.allocator); memory.free_string(e.removed, context.allocator); memory.free_ptr(e, context.allocator) }
-			if pg == nil || pg.closed { return }
+			if pg == nil || pg.closed do return
 			object_dispatch(pg, e.handle, dom.Event {type = "bufferedchange", data = e.added, text = e.removed})
 		}, (proc(_alloc: Allocator, _val: Managed_Buffered_Event) -> ^Managed_Buffered_Event { _p := (memory.new(Managed_Buffered_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, ev))
 }
@@ -116,7 +115,7 @@ ranges_diff :: proc(old, now: [][2]f64) -> (added, removed: [][2]f64) {
 
 @(private)
 range_in :: proc(list: [][2]f64, v: [2]f64) -> bool {
-	for x in list { if range_close(x[0], v[0]) && range_close(x[1], v[1]) { return true } }
+	for x in list { if range_close(x[0], v[0]) && range_close(x[1], v[1]) do return true }
 
 	return false
 }

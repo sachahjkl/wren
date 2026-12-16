@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:page"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 // Who chose the address of a navigation, and what that earns it.
 //
@@ -76,7 +75,7 @@ nav_judge :: proc(origin: Nav_Origin, from: ^fetch.Environment, policy: fetch.Fi
 // The address without what it would do: of the query only the parameters that change nothing (the filter of about:sites and
 // about:cache). A name is kept as written, never decoded: `cl%65ar` is not `q`.
 nav_neutral_address :: proc(target: string) -> string {
-	name_q := [1]string {"q"}
+	name_q := ["q"]
 	names  := name_q[:]
 	// (art=next and art=on change nothing a page may ask for, and every query of about:wren acts: the query goes)
 	if is_home_address(target) || is_wren_address(target) { names = nil }

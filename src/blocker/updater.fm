@@ -11,7 +11,6 @@ i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Keeping the lists up to date: a round downloads every enabled list that is due (or all of them when asked), one at a
 // time, as low-priority requests with conditional headers (If-None-Match / If-Modified-Since: an unchanged list answers
@@ -69,9 +68,9 @@ ctx_free :: proc(c: ^Ctx) {
 // page may load: it never comes over plain http, nor from a scheme the network does not speak).
 list_redirect_target :: proc(current, location: string, allocator: Allocator = context.allocator) -> (target: string, ok: bool) {
 	base_url, bok := url.parse_absolute(current, context.temp_allocator)
-	if !bok { return "", false }
+	if !bok do return "", false
 	next, nok := url.parse(location, &base_url, context.temp_allocator)
-	if !nok || next.scheme != "https" { return "", false }
+	if !nok || next.scheme != "https" do return "", false
 	return (strings.clone(url.without_fragment(next), allocator) or_else ""), true
 }
 
@@ -126,21 +125,21 @@ updater_tick :: proc(data: rawptr) {
 
 // Starts a round. `force`: every enabled list, due or not (the dashboard's "update now").
 updater_round :: proc(b: ^Blocker, force: bool) {
-	if b.upd.running || !b.persist { return }
-	if !b.cfg.update && !force { return }
+	if b.upd.running || !b.persist do return
+	if !b.cfg.update && !force do return
 	now      := unix_ms() / 1000
 	interval := i64(b.cfg.update_hours) * 3600
 
 	for &l in collections.to_slice(&b.conf.lists) {
-		if !l.enabled || l.url == "" { continue }
+		if !l.enabled || l.url == "" do continue
 		_, _, have := file_stat(list_path(b, l.id))
 		due        := force || !have || now - l.checked >= interval
-		if !due { continue }
+		if !due do continue
 		collections.append(&b.upd.queue, (strings.clone(l.id, context.allocator) or_else ""))
 		l.state = .Queued
 	}
 
-	if b.upd.queue.count == 0 { return }
+	if b.upd.queue.count == 0 do return
 	b.upd.running = true
 	b.upd.forced  = force
 	memory.free(b.upd.status, context.allocator)
@@ -192,13 +191,13 @@ list_request :: proc(c: ^Ctx) {
 is_redirect :: proc(status: int) -> bool { return status == 301 || status == 302 || status == 303 || status == 307 || status == 308 }
 
 @(private)
-list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
+list_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 	c := (^Ctx)(user)
 	b := c.b
 	#partial switch ev.kind {
 	case .Headers:
 		l := list_by_id(&b.conf, c.id)
-		if l == nil { return }
+		if l == nil do return
 		hdr := http.parse_header_block(ev.headers, context.temp_allocator)
 		memory.free(c.next, context.allocator)
 		c.next, c.refused = "", ""
@@ -243,7 +242,7 @@ list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 				a    := base.process_allocator()
 				body := (memory.make_slice(byte, len(ev.data), a) or_else nil)
 				copy(body, ev.data)
-				collections.append(&b.upd.downloads, Download {id = (strings.clone(c.id, context.allocator) or_else ""), body = body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
+				collections.append(&b.upd.downloads, Download {id = (strings.clone(c.id, context.allocator) or_else ""), .body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
 				b.upd.pending_etag, b.upd.pending_lm = "", ""
 			case b.upd.pending_status == 304:
 			case:

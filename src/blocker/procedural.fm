@@ -8,7 +8,6 @@
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Procedural cosmetic selectors, evaluated natively on the document (not through JavaScript): a CSS selector followed by
 // operators that look at what CSS cannot see (`div:has-text(Ad):upward(2)`), the way uBlock Origin's extended selectors
@@ -47,7 +46,7 @@ Proc_Selector :: struct {
 }
 
 proc_destroy :: proc(s: ^Proc_Selector) {
-	if s == nil { return }
+	if s == nil do return
 
 	for &t in collections.to_slice(&s.tasks) {
 		memory.free(t.arg, context.allocator)
@@ -71,8 +70,8 @@ PROC_OPS := [14]struct { name: string, kind: Task_Kind } {
 // Index of the ')' that closes the '(' at `open` (quotes and nesting respected), or -1.
 @(private)
 close_paren :: proc(s: string, open: int) -> int {
-	depth    := 0
-	quote: u8 = 0
+	depth := 0
+	quote: u8
 
 	for i := open; i < len(s); i += 1 {
 		c := s[i]
@@ -81,7 +80,7 @@ close_paren :: proc(s: string, open: int) -> int {
 		case '"', '\'': quote = c
 		case '\\': i += 1
 		case '(': depth += 1
-		case ')': depth -= 1; if depth == 0 { return i }
+		case ')': depth -= 1; if depth == 0 do return i
 		}
 	}
 
@@ -91,8 +90,8 @@ close_paren :: proc(s: string, open: int) -> int {
 // Does a selector need the DOM evaluator? (`:has()` and `:not()` only when what is inside does.)
 needs_procedural :: proc(sel: string) -> bool {
 	for op in PROC_OPS {
-		if op.kind == .Has || op.kind == .Not { continue }
-		if strings.contains(sel, op.name) { return true }
+		if op.kind == .Has || op.kind == .Not do continue
+		if strings.contains(sel, op.name) do return true
 	}
 
 	for op in ([]string { ":has(", ":-abp-has(", ":not(" }) {
@@ -100,12 +99,12 @@ needs_procedural :: proc(sel: string) -> bool {
 
 		for {
 			i := strings.index_string(sel[at:], op)
-			if i < 0 { break }
+			if i < 0 do break
 			i    += at
 			open := i + len(op) - 1
 			end  := close_paren(sel, open)
-			if end < 0 { break }
-			if op == ":-abp-has(" || needs_procedural(sel[open + 1:end]) { return true }
+			if end < 0 do break
+			if op == ":-abp-has(" || needs_procedural(sel[open + 1:end]) do return true
 			at = end
 		}
 	}
@@ -127,7 +126,7 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 		matched := false
 		if text[i] == ':' {
 			for op in PROC_OPS {
-				if !strings.has_prefix(text[i:], op.name) { continue }
+				if !strings.has_prefix(text[i:], op.name) do continue
 				open := i + len(op.name) - 1
 				end  := close_paren(text, open)
 				if end < 0 { proc_destroy(s); memory.free(s, context.allocator); return nil, false }
@@ -197,15 +196,15 @@ pattern_ok :: proc(t: ^Task, value: string) -> bool {
 // `*` matches any run; otherwise a substring test.
 @(private)
 glob_match :: proc(pat, v: string) -> bool {
-	if !strings.contains_rune(pat, '*') { return strings.contains(v, pat) }
+	if !strings.contains_rune(pat, '*') do return strings.contains(v, pat)
 	parts := (strings.split(pat, "*", context.temp_allocator) or_else nil)
 	pos   := 0
 
 	for part, i in parts {
-		if part == "" { continue }
+		if part == "" do continue
 		at := strings.index_string(v[pos:], part)
-		if at < 0 { return false }
-		if i == 0 && at != 0 && pat[0] != '*' { return false }
+		if at < 0 do return false
+		if i == 0 && at != 0 && pat[0] != '*' do return false
 		pos += at + len(part)
 	}
 
@@ -223,7 +222,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 			text := t.arg
 			if !started {
 				found, ok := page.select_all(p, text, scope)
-				if !ok { return nil }
+				if !ok do return nil
 				collections.append_slice(&cur, found)
 				started = true
 			} else {
@@ -247,13 +246,13 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 		case .Matches_Css:
 			filter(p, &cur, proc(p: ^page.Page, el: base.Handle, t: ^Task) -> bool {
 					c := strings.index_byte(t.arg, ':')
-					if c < 0 { return false }
+					if c < 0 do return false
 					prop := strings.trim_space(t.arg[:c])
 					pat  := strings.trim_space(t.arg[c + 1:])
 					val  := page.computed_property(p, el, prop)
 					tt   := Task {arg = pat}
 					if len(pat) > 2 && pat[0] == '/' { tt.re = t.re } else { tt.re = nil }
-					if tt.re == nil { return glob_equal(pat, val) }
+					if tt.re == nil do return glob_equal(pat, val)
 					return pattern_ok(&tt, val)
 				}, &t)
 		case .Matches_Attr:
@@ -264,7 +263,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 					name, want := strings.trim(a, "\" "), ""
 					if eq >= 0 { name, want = strings.trim(a[:eq], "\" "), strings.trim(a[eq + 1:], "\" ") }
 					n := dom.get(p.doc, el)
-					if n == nil { return false }
+					if n == nil do return false
 
 					for at in n.attrs { if glob_equal(name, at.name) && (eq < 0 || glob_equal(want, at.value)) { return true } }
 
@@ -272,14 +271,14 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 				}, &t)
 		case .Has:
 			filter(p, &cur, proc(p: ^page.Page, el: base.Handle, t: ^Task) -> bool {
-					if t.sub != nil { return len(proc_eval(p, t.sub, el)) > 0 }
+					if t.sub != nil do return len(proc_eval(p, t.sub, el)) > 0
 					found, ok := page.select_all(p, t.arg, el)
 					return ok && len(found) > 0
 				}, &t)
 		case .Not:
 			filter(p, &cur, proc(p: ^page.Page, el: base.Handle, t: ^Task) -> bool {
 					if t.sub != nil {
-						for h in proc_eval(p, t.sub) { if h == el { return false } }
+						for h in proc_eval(p, t.sub) { if h == el do return false }
 
 						return true
 					}
@@ -309,7 +308,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 
 				for a != base.NIL_HANDLE {
 					an := dom.get(p.doc, a)
-					if an == nil { break }
+					if an == nil do break
 					if an.kind == .Element && page.element_matches(p, a, t.arg) { collections.append(&next, a); break }
 					a = an.parent
 				}
@@ -318,7 +317,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 			cur = next
 		case .Remove, .Style:
 		}
-		if cur.count == 0 && started { break }
+		if cur.count == 0 && started do break
 	}
 
 	// unique, in order
@@ -332,15 +331,15 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 
 @(private)
 glob_equal :: proc(pat, v: string) -> bool {
-	if !strings.contains_rune(pat, '*') { return pat == v }
+	if !strings.contains_rune(pat, '*') do return pat == v
 	parts := (strings.split(pat, "*", context.temp_allocator) or_else nil)
 	pos   := 0
 
 	for part, i in parts {
-		if part == "" { continue }
+		if part == "" do continue
 		at := strings.index_string(v[pos:], part)
-		if at < 0 { return false }
-		if i == 0 && at != 0 { return false }
+		if at < 0 do return false
+		if i == 0 && at != 0 do return false
 		pos += at + len(part)
 	}
 
@@ -362,7 +361,7 @@ filter :: proc(p: ^page.Page, cur: ^collections.Array(base.Handle), f: proc(p: ^
 @(private)
 relative :: proc(p: ^page.Page, el: base.Handle, text: string, out: ^collections.Array(base.Handle)) {
 	t := strings.trim_space(text)
-	if t == "" { return }
+	if t == "" do return
 	switch t[0] {
 	case '+', '~':
 		sel := strings.trim_space(t[1:])
@@ -370,10 +369,10 @@ relative :: proc(p: ^page.Page, el: base.Handle, text: string, out: ^collections
 
 		for s := n.next; s != base.NIL_HANDLE; {
 			sn := dom.get(p.doc, s)
-			if sn == nil { break }
+			if sn == nil do break
 			if sn.kind == .Element {
 				if page.element_matches(p, s, sel) { collections.append(out, s) }
-				if t[0] == '+' { break }
+				if t[0] == '+' do break
 			}
 			s = sn.next
 		}

@@ -91,9 +91,9 @@ bookmarkable :: proc(t: ^Tab) -> bool { return t != nil && t.kind == .Web && boo
 
 // The star's click and Ctrl+D: the page becomes a bookmark (if it is not one) and the dialog opens on it.
 bookmark_star :: proc(app: ^App, t: ^Tab) {
-	if !bookmarkable(t) { return }
+	if !bookmarkable(t) do return
 	id, added := bookmark_page(app, t)
-	if id == 0 { return }
+	if id == 0 do return
 	if added { announce(app, .Info, "Bookmark added") }
 	bookmark_edit_open(app, id)
 }
@@ -101,7 +101,7 @@ bookmark_star :: proc(app: ^App, t: ^Tab) {
 // Opens the dialog on the bookmark `id`.
 bookmark_edit_open :: proc(app: ^App, id: u64) {
 	i := bookmark_index(collections.to_slice(&app.bms.items), id)
-	if i < 0 { return }
+	if i < 0 do return
 	b := app.bms.items.data[i]
 	v := &app.bview
 	v.edit_open, v.edit_id, v.edit_folder, v.edit_focus = true, id, b.folder, true
@@ -143,12 +143,12 @@ star_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		// (a star is seen whole from its centre: a fan of triangles fills it)
 		for k in 0..<10 { draw.triangle(dc, { c.x, c.y + r * 0.08 }, pts[k], pts[k + 1], look.color) }
 	}
-	draw.polyline(dc, pts[:], max(math.round(1.4 * ui.scale()), 1), look.color)
+	draw.polyline(dc, pts, max(math.round(1.4 * ui.scale()), 1), look.color)
 }
 
 // The star at the end of the address bar.
 bookmark_star_chip :: proc(app: ^App, t: ^Tab) {
-	if !bookmarkable(t) { return }
+	if !bookmarkable(t) do return
 	em := ui.font_size()
 	on := bookmark_of_url(collections.to_slice(&app.bms.items), t.url) >= 0
 	s  := math.round(ui.dense(em * 1.8))
@@ -183,7 +183,7 @@ bookmarks_dialog_build :: proc(app: ^App) {
 bookmark_edit_view :: proc(view: ^ui.View, app: ^App) {
 	v := &app.bview
 	i := bookmark_index(collections.to_slice(&app.bms.items), v.edit_id)
-	if v.edit_id != 0 && i < 0 { return } // (removed meanwhile: bookmarks_dialog_build closes it)
+	if v.edit_id != 0 && i < 0 do return // (removed meanwhile: bookmarks_dialog_build closes it)
 	em := ui.font_size()
 	save, remove, cancel := false, false, false
 	ui.view_title(view, v.edit_folder ? (v.edit_id == 0 ?i18n.tr("New folder"): i18n.tr("Folder")): i18n.tr("Bookmark"))
@@ -250,7 +250,7 @@ bookmark_rows :: proc(app: ^App, query: string) -> []Bm_Row {
 		q := (strings.to_lower(query, context.temp_allocator) or_else "")
 
 		for b, i in items {
-			if b.folder { continue }
+			if b.folder do continue
 			if strings.contains((strings.to_lower(b.title, context.temp_allocator) or_else ""), q) || strings.contains((strings.to_lower(b.url, context.temp_allocator) or_else ""), q) {
 				collections.append(&out, Bm_Row {i, 0})
 			}
@@ -260,7 +260,7 @@ bookmark_rows :: proc(app: ^App, query: string) -> []Bm_Row {
 	}
 	add :: proc(app: ^App, out: ^collections.Array(Bm_Row), parent: u64, depth: int) {
 		for b, i in collections.to_slice(&app.bms.items) {
-			if b.parent != parent { continue }
+			if b.parent != parent do continue
 			collections.append(out, Bm_Row {i, depth})
 			if b.folder && (collections.get(&app.bview.open, b.id) or_else {}) { add(app, out, b.id, depth + 1) }
 		}
@@ -401,7 +401,7 @@ bookmark_menu_items :: proc(app: ^App, t: ^Tab, i: int) {
 		for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { n += 1 } }
 
 		if ui.menu_item(fmt.temp("{}###bmm_all", i18n.tr("Open all in new tabs")), disabled = !(n > 0), icon = lucide.FOLDER).clicked {
-			urls := collections.array_make(string, int(n), context.temp_allocator)
+			urls := collections.array_make(string, n, context.temp_allocator)
 
 			for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { collections.append(&urls, (strings.clone(x.url, context.temp_allocator) or_else "")) } }
 
@@ -466,7 +466,7 @@ bookmarks_export_pick :: proc(app: ^App) { bookmarks_file_job(app, true) }
 
 @(private = "file")
 bookmarks_file_job :: proc(app: ^App, export: bool) {
-	if app.bview.picking { return }
+	if app.bview.picking do return
 	app.bview.picking = true
 	j := (memory.new(File_Job, context.allocator) or_else nil)
 	j.app, j.export = app, export
@@ -497,13 +497,13 @@ bookmarks_file_job :: proc(app: ^App, export: bool) {
 				platform.dialog_result_destroy(&res)
 			}
 			j.path = path
-			if j.status != .Chosen || path == "" { return }
+			if j.status != .Chosen || path == "" do return
 			if j.export {
 				j.ok = os.write_entire_file(path, transmute([]byte) j.text) == .None
 			} else {
-				data, err := os.read_entire_file(path, context.allocator)
-				j.ok       = err == .None
-				if j.ok { j.text = string(data) }
+				contents, err := os.read_entire_file(path, context.allocator)
+				j.ok = err == .None
+				if j.ok { j.text = string(contents) }
 			}
 			memory.free_all(context.temp_allocator)
 		}, proc(data: rawptr) {
@@ -512,7 +512,7 @@ bookmarks_file_job :: proc(app: ^App, export: bool) {
 			defer { memory.free(j.test, context.allocator); memory.free(j.text, context.allocator); memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
 			app.bview.picking = false
 			request_frames(app, 2)
-			if j.status != .Chosen { return }
+			if j.status != .Chosen do return
 			if !j.ok { announce(app, .Bad, fmt.temp(j.export ?"The bookmarks could not be written to {}": "{} could not be read", j.path)); return }
 			if j.export {
 				announce(app, .Info, "Bookmarks exported", j.path)

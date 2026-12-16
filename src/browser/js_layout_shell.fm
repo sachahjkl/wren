@@ -14,7 +14,7 @@ lay :: #import "wb:layout"
 #import "std:os"
 
 // Called when a document is attached to its tab (attach_page).
-attach_js_layout :: proc(app: ^App, t: ^Tab, p: ^page.Page) {
+attach_js_layout :: proc(_: ^App, t: ^Tab, p: ^page.Page) {
 	// (a view's tab, the popup's: its document is laid out at the view's size, not the window's page area)
 	if t.view != nil { page_view_attach_js(t.view, p); return }
 	page.set_layout_embedder(p, {user = t, update = js_layout_update, viewport = js_layout_viewport, scroll_to = js_layout_scroll, repaint = js_layout_repaint, view = js_layout_view})
@@ -36,9 +36,9 @@ page_area :: proc(app: ^App) -> draw.Vec2 {
 js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	app := the_app
 	t   := (^Tab)(user)
-	if t.page != p { return nil }
+	if t.page != p do return nil
 	size := page_area(app)
-	if size.x <= 0 || size.y <= 0 { return nil }
+	if size.x <= 0 || size.y <= 0 do return nil
 	scale := page_scale(app)
 	ls    := &app.page_render.settings
 	page.set_layout_journal(p, ls.incremental ?ls.inc_journal: 0)
@@ -67,27 +67,27 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 
 // (WREN_RESTYLE_TRACE) one line per layout pass, as a script's reading (`read`) or a frame (`frame`) asked for it.
 layout_trace :: proc(who: string, l: ^lay.Layout, style_ms, layout_ms: f64) {
-	if !style.trace_restyle() { return }
+	if !style.trace_restyle() do return
 	app := the_app // (the loop's or the page thread's: the App whose layout this is)
 	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.temp("layout.incremental.verify: {}\n", l.inc.verify_report)) }
 	_ = os.write_standard_error(fmt.temp("layout pass: {} {} style {:.1f} layout {:.1f} ms, steps {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}, {} boxes, rebuilt {}, laid {}, verify failures {}: {}\n", who, enum_name(l.last_pass), style_ms, layout_ms, l.stats[0], l.stats[1], l.stats[2], l.stats[3], l.stats[4], l.boxes.count, l.inc.last_rebuilt, l.inc.last_laid, l.inc.verify_failures, l.inc.fallback))
 }
 
 @(private = "file")
-js_layout_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
+js_layout_viewport :: proc(user: rawptr, _: ^page.Page) -> page.Viewport {
 	app   := the_app
 	t     := (^Tab)(user)
 	scale := f64(page_scale(app))
 	if scale <= 0 { scale = 1 }
 	size := page_area(app)
-	return page.Viewport {width = f64(size.x) / scale, height = f64(size.y) / scale, scale = scale, scroll_x = f64(doc_scroll_vec(t).x) / scale, scroll_y = f64(t.scroll) / scale}
+	return page.Viewport {width = f64(size.x) / scale, height = f64(size.y) / scale, .scale, scroll_x = f64(doc_scroll_vec(t).x) / scale, scroll_y = f64(t.scroll) / scale}
 }
 
 @(private = "file")
 js_layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
 	app := the_app
 	t   := (^Tab)(user)
-	if t.page != p { return }
+	if t.page != p do return
 	scale      := f64(page_scale(app))
 	size       := page_area(app)
 	lo, hi     := lay.doc_scroll_x_range(&t.layout, size.x)
@@ -97,11 +97,11 @@ js_layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
 }
 
 @(private = "file")
-js_layout_repaint :: proc(user: rawptr, p: ^page.Page) { request_frames(the_app, 2) }
+js_layout_repaint :: proc(_: rawptr, _: ^page.Page) { request_frames(the_app, 2) }
 
 @(private = "file")
 js_layout_view :: proc(user: rawptr, p: ^page.Page, l: ^lay.Layout, viewport: lay.Vec2, doc_scroll: f32) -> ^lay.View {
 	t := (^Tab)(user)
-	if t == nil || t.page != p || l != &t.layout { return nil }
+	if t == nil || t.page != p || l != &t.layout do return nil
 	return tab_view(t, viewport, doc_scroll, cull = false)
 }

@@ -10,9 +10,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") WORKERS_SIZE :: [2]int {1000, 700}
+@(private = "file") WORKERS_SIZE :: [1000, 700]
 @(private = "file") WORKERS_PAGE :: "/site/workers/index.html"
 // A parent and the child it started.
 @(private = "file") PARENT_AND_CHILD :: 2

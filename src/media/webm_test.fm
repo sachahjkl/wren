@@ -11,7 +11,7 @@ parse_webm :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 	d: Webm_Demuxer
 	webm_init(&d, collector(c))
 	defer webm_destroy(&d)
-	if step <= 0 { return webm_feed(&d, data) }
+	if step <= 0 do return webm_feed(&d, data)
 
 	for i := 0; i < len(data); i += step {
 		if err := webm_feed(&d, data[i:min(i + step, len(data))]); err != .None { return err }
@@ -24,11 +24,11 @@ parse_webm :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 webm_av1_opus :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_webm(data, 0, &c), Parse_Error.None)
-	if !testing.expect_value(t, c.tracks.count, 2) { return }
+	if !testing.expect_value(t, c.tracks.count, 2) do return
 	v, a := c.tracks.data[0], c.tracks.data[1]
 	testing.expect_value(t, v.kind, Track_Kind.Video)
 	testing.expect_value(t, v.codec, Codec.AV1)
@@ -56,11 +56,11 @@ webm_av1_opus :: proc(t: ^testing.T) {
 webm_any_split :: proc(t: ^testing.T) {
 	data := fixture("clip_vp9.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip_vp9.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip_vp9.webm missing") do return
 	whole: Collected
 	defer collected_free(&whole)
 	testing.expect_value(t, parse_webm(data, 0, &whole), Parse_Error.None)
-	if !testing.expect_value(t, whole.tracks.count, 2) { return }
+	if !testing.expect_value(t, whole.tracks.count, 2) do return
 	testing.expect_value(t, whole.tracks.data[0].codec, Codec.VP9)
 	testing.expect_value(t, whole.samples.data[0].count, 96)
 
@@ -87,7 +87,7 @@ webm_any_split :: proc(t: ^testing.T) {
 webm_garbage_is_not_a_crash :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 
 	for i := 0; i < min(len(data), 2000); i += 1 {
 		bad := (memory.make_slice(u8, len(data), context.allocator) or_else nil)
@@ -106,11 +106,11 @@ webm_garbage_is_not_a_crash :: proc(t: ^testing.T) {
 webm_simpleblock_keyframe_flag_is_read :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_webm(data, 0, &c), Parse_Error.None)
-	if !testing.expect(t, c.samples.count > 0) { return }
+	if !testing.expect(t, c.samples.count > 0) do return
 	keys := 0
 
 	for s in collections.to_slice(&c.samples.data[0]) { if .Keyframe in s.flags { keys += 1 } }
@@ -132,7 +132,7 @@ webm_live_stream_unknown_sizes :: proc(t: ^testing.T) {
 	defer collected_free(&b)
 	testing.expect_value(t, parse_webm(whole, 0, &a), Parse_Error.None)
 	testing.expect_value(t, parse_webm(live, 7, &b), Parse_Error.None)
-	if !testing.expect_value(t, b.samples.count, a.samples.count) { return }
+	if !testing.expect_value(t, b.samples.count, a.samples.count) do return
 
 	for tr in 0..<a.samples.count {
 		if !testing.expect_value(t, b.samples.data[tr].count, a.samples.data[tr].count) { continue }
@@ -160,9 +160,9 @@ first_cluster :: proc(data: []u8) -> int {
 webm_mse_initialization_then_media_segments :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	cut := first_cluster(data)
-	if !testing.expect(t, cut > 0, "a Cluster") { return }
+	if !testing.expect(t, cut > 0, "a Cluster") do return
 	whole: Collected
 	defer collected_free(&whole)
 	testing.expect_value(t, parse_webm(data, 0, &whole), Parse_Error.None)
@@ -203,7 +203,7 @@ webm_vp8_and_opus_only :: proc(t: ^testing.T) {
 	op := fixture("tone_opus.webm")
 	defer memory.free(v8, context.allocator)
 	defer memory.free(op, context.allocator)
-	if !testing.expect(t, len(v8) > 0 && len(op) > 0, "fixtures missing") { return }
+	if !testing.expect(t, len(v8) > 0 && len(op) > 0, "fixtures missing") do return
 	a, b: Collected
 	defer collected_free(&a)
 	defer collected_free(&b)
@@ -330,9 +330,9 @@ webm_lacing_blockgroups_and_unknown_sizes :: proc(t: ^testing.T) {
 		c: Collected
 		defer collected_free(&c)
 		testing.expect_value(t, parse_webm(collections.to_slice(&segment), step, &c), Parse_Error.None)
-		if !testing.expect_value(t, c.tracks.count, 2) { return }
+		if !testing.expect_value(t, c.tracks.count, 2) do return
 		vs, as := c.samples.data[0], c.samples.data[1]
-		if !testing.expect_value(t, vs.count, 3) { return }
+		if !testing.expect_value(t, vs.count, 3) do return
 		testing.expect(t, .Keyframe in vs.data[0].flags, "SimpleBlock with the keyframe flag")
 		testing.expect(t, .Keyframe not_in vs.data[1].flags, "a group with a reference is not a keyframe")
 		testing.expect(t, .Keyframe in vs.data[2].flags, "a group with no reference is")
@@ -340,7 +340,7 @@ webm_lacing_blockgroups_and_unknown_sizes :: proc(t: ^testing.T) {
 		testing.expect_value(t, vs.data[1].pts, Time(1040) * 1_000_000)
 		testing.expect_value(t, vs.data[2].pts, Time(1080) * 1_000_000)
 		// 3 + 3 + 2 laced packets, each 20 ms by its TOC, one after the other
-		if !testing.expect_value(t, as.count, 8) { return }
+		if !testing.expect_value(t, as.count, 8) do return
 
 		for i in 0..<as.count { testing.expect_value(t, as.data[i].duration, Time(20_000_000)) }
 

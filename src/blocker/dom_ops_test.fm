@@ -7,7 +7,7 @@
 make_op :: proc(o: ^Dom_Ops, args: ..string) -> (op: ^Dom_Op, ok: bool) {
 	canon   := scriptlet_canonical(args[0])
 	d, good := ops_make(canon, args)
-	if !good { return nil, false }
+	if !good do return nil, false
 	collections.append(&o.ops, d)
 	return &o.ops.data[o.ops.count - 1], true
 }

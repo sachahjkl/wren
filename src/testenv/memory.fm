@@ -12,7 +12,6 @@
 //         fmt.printf("%d failure(s)\n", failures)
 //     }
 
-#import "base:runtime"
 @(require) fmt :: #import "std:format"
 #import "wb:base"
 

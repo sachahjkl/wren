@@ -23,7 +23,6 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Restore :: struct {
 	active:    bool,
@@ -73,8 +72,8 @@ tab_nav_destroy :: proc(app: ^App, t: ^Tab) {
 
 // Saves what the tab's document shows into `e` (an entry of that document).
 entry_capture :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
-	if e == nil || t.page == nil || t.kind != .Web || t.page.closed { return }
-	if e.doc != page.page_id(t.page) { return }
+	if e == nil || t.page == nil || t.kind != .Web || t.page.closed do return
+	if e.doc != page.page_id(t.page) do return
 	r := &t.nav_state.restore
 	// still being restored and not touched since: what it should show is still what was saved
 	if r.active && r.entry == e.id && r.page == rawptr(t.page) && abs(t.scroll - r.applied) <= 0.5 && abs(t.layout.doc_scroll_x - r.applied_x) <= 0.5 { return }
@@ -88,7 +87,7 @@ entry_capture :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 		ps.scroll = smooth_pending(app, t, base.NIL_HANDLE) / scale
 
 		for _me in t.layout.scroll.entries { if _me.state != .Occupied do continue; node := _me.key; off := _me.value
-			if off == {} { continue }
+			if off == {} do continue
 			pos  := smooth_pending(app, t, node)
 			path := page.element_path(t.page.doc, node)
 			if path != "" { page.persisted_add_container(ps, path, pos / scale) }
@@ -107,7 +106,7 @@ entry_capture_current :: proc(app: ^App, t: ^Tab) {
 // Embedder.leaving: the document goes to another of its entries (pushState, a fragment, popstate).
 page_entry_leaving :: proc(user: rawptr, p: ^page.Page, e: ^page.History_Entry) {
 	t := (^Tab)(user)
-	if t.page != p { return }
+	if t.page != p do return
 	entry_capture(the_app, t, e)
 }
 
@@ -118,7 +117,7 @@ page_entry_leaving :: proc(user: rawptr, p: ^page.Page, e: ^page.History_Entry) 
 // it sees).
 restore_begin :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 	restore_stop(app, t)
-	if e == nil || !app.hcfg.restore || !e.persisted.saved { return }
+	if e == nil || !app.hcfg.restore || !e.persisted.saved do return
 	r := &t.nav_state.restore
 	r.active, r.entry, r.started = true, e.id, host.now_ns(&app.loop)
 	r.page = nil
@@ -160,21 +159,21 @@ page_loaded :: proc(p: ^page.Page) -> bool {
 
 // Whether the restoration ran out of time: the scrollers then go as far as they can.
 restore_expired :: proc(now, started, load_at: i64, load_seen: bool, max_ms, after_ms: f64) -> bool {
-	if f64(now - started) / NS_PER_MS_F >= max_ms { return true }
+	if f64(now - started) / NS_PER_MS_F >= max_ms do return true
 	return load_seen && f64(now - load_at) / NS_PER_MS_F >= after_ms
 }
 
 // A scroller that needs `want` and can go up to `limit` now: where to put it, and whether that is the end of it.
 restore_step :: proc(want, limit: f32, expired: bool) -> (pos: f32, done: bool) {
-	if limit + 0.5 >= want { return want, true }
-	if expired { return max(limit, 0), true }
+	if limit + 0.5 >= want do return want, true
+	if expired do return max(limit, 0), true
 	return 0, false
 }
 
 // Each frame, after the layout of the tab's document and before it scrolls to its fragment.
 restore_tick :: proc(app: ^App, t: ^Tab, viewport: [2]f32) {
 	r := &t.nav_state.restore
-	if !r.active || t.page == nil || !t.layout.valid { return }
+	if !r.active || t.page == nil || !t.layout.valid do return
 	if r.page == nil { r.page, r.applied, r.applied_x = t.page, t.scroll, t.layout.doc_scroll_x } // the new document's first layout
 	e := page.session_current(&t.session)
 	if r.page != rawptr(t.page) || e == nil || e.id != r.entry || !e.persisted.saved { restore_stop(app, t); return }
@@ -212,7 +211,7 @@ restore_tick :: proc(app: ^App, t: ^Tab, viewport: [2]f32) {
 	all := r.doc_done
 
 	for &c, i in collections.to_slice(&ps.containers) {
-		if i >= r.done.count || r.done.data[i] { continue }
+		if i >= r.done.count || r.done.data[i] do continue
 		h         := page.element_from_path(p.doc, c.path)
 		limit, ok := lay.scroll_max(&t.layout, h)
 		if !ok {
@@ -242,7 +241,7 @@ timing_begin :: proc(t: ^Tab, from_cache: bool) {
 // its scroll position is back too).
 timing_painted :: proc(t: ^Tab) {
 	tm := &t.nav_state.timing
-	if !tm.active || t.page == nil || !t.page.render.painted { return }
+	if !tm.active || t.page == nil || !t.page.render.painted do return
 	if !tm.from_cache && t.nav_state.restore.active && !t.nav_state.restore.doc_done { return }
 	tm.active = false
 	ms       := time.duration_milliseconds(time.monotonic_since(tm.started))

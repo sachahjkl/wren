@@ -8,9 +8,8 @@ fmt :: #import "std:format"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") URLBAR_SIZE :: [2]int {1280, 800}
+@(private = "file") URLBAR_SIZE :: [1280, 800]
 @(private = "file") HISTORY_FILE :: "history.txt"
 @(private = "file") SITE_INDEX :: "/site/index.html"
 @(private = "file") GITLAB :: "gitlab.com"
@@ -71,7 +70,7 @@ urlbar_suggestions :: proc(t: ^testing.T) {
 	server  := e2e.test_server(t)
 	profile := e2e.temp_profile(t)
 	write_history(profile, server.origin)
-	s := e2e.start(t, {size = URLBAR_SIZE, profile = profile, url = "about:history"})
+	s := e2e.start(t, {size = URLBAR_SIZE, .profile, url = "about:history"})
 	e2e.shot(s, "00 start.png")
 
 	// the inline completion of an address of the test server, and Enter
@@ -111,7 +110,7 @@ urlbar_new_tab_focus_without_the_list :: proc(t: ^testing.T) {
 	server  := e2e.test_server(t)
 	profile := e2e.temp_profile(t)
 	write_history(profile, server.origin)
-	s := e2e.start(t, {size = URLBAR_SIZE, profile = profile, url = "about:history"})
+	s := e2e.start(t, {size = URLBAR_SIZE, .profile, url = "about:history"})
 
 	e2e.run_command(s, "tab.new")
 	e2e.wait_chrome_still(s)

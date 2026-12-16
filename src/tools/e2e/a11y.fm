@@ -9,9 +9,8 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "trame:platform"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") A11Y_SIZE :: [2]int {1100, 760}
+@(private = "file") A11Y_SIZE :: [1100, 760]
 @(private = "file") Role :: platform.A11y_Role
 @(private = "file") Entry :: e2e.A11y_Entry
 
@@ -24,7 +23,7 @@ find :: proc(tree: []Entry, role: Role, name: string, prefix: bool = false) -> (
 
 @(private = "file")
 named :: proc(tree: []Entry, name: string) -> (Entry, bool) {
-	for e in tree { if e.name == name { return e, true } }
+	for e in tree { if e.name == name do return e, true }
 
 	return {}, false
 }
@@ -97,7 +96,7 @@ a11y_of_the_chrome :: proc(t: ^testing.T) {
 
 	e2e.a11y_act(s, first, {action = .Click})
 	e2e.wait_until(s, first.id, proc(s: ^e2e.Session, id: u64) -> bool {
-			for e in e2e.a11y_tree(s) { if e.id == id { return .Selected in e.flags } }
+			for e in e2e.a11y_tree(s) { if e.id == id do return .Selected in e.flags }
 
 			return false
 		}, "the first tab to be selected")

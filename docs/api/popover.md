@@ -26,7 +26,7 @@ Odin: `popover.show`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Popover_show :: proc(c: ^Call, element: Api_Element, source: Api_Element) -> Api_Error`
+Host: `api_host_popover_show :: proc(c: ^Call, element: Api_Element, source: Api_Element) -> Api_Error`
 
 ### `Popover_hide`
 
@@ -40,7 +40,7 @@ Odin: `popover.hide`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Popover_hide :: proc(c: ^Call, element: Api_Element) -> Api_Error`
+Host: `api_host_popover_hide :: proc(c: ^Call, element: Api_Element) -> Api_Error`
 
 ### `Popover_toggle`
 
@@ -54,7 +54,7 @@ Odin: `popover.toggle`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Popover_toggle :: proc(c: ^Call, element: Api_Element, force: i32, source: Api_Element) -> (bool, Api_Error)`
+Host: `api_host_popover_toggle :: proc(c: ^Call, element: Api_Element, force: i32, source: Api_Element) -> (bool, Api_Error)`
 
 ### `Popover_state`
 
@@ -66,7 +66,7 @@ The popover attribute's state: 0 none, 1 auto, 2 manual, 3 hint.
 
 Odin: `popover.state`.
 
-Host: `Popover_state :: proc(c: ^Call, element: Api_Element) -> i32`
+Host: `api_host_popover_state :: proc(c: ^Call, element: Api_Element) -> i32`
 
 ### `Popover_targetOf`
 
@@ -78,5 +78,5 @@ The popover a button's popovertarget names (0: none).
 
 Odin: `popover.targetOf`.
 
-Host: `Popover_targetOf :: proc(c: ^Call, invoker: Api_Element) -> u64`
+Host: `api_host_popover_target_of :: proc(c: ^Call, invoker: Api_Element) -> u64`
 

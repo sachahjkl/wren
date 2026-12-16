@@ -30,7 +30,6 @@ lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 CURSOR_PREFS := [6]config.Def {
 	{name = "browser.cursor.page_css", kind = .Bool, default = {b = true},
@@ -47,7 +46,7 @@ CURSOR_PREFS := [6]config.Def {
 		description = "Cursors made from page images kept ready (the least recently used ones go first)."},
 }
 
-register_cursor_prefs :: proc(p: ^config.Prefs) { config.register(p, CURSOR_PREFS[:]) }
+register_cursor_prefs :: proc(p: ^config.Prefs) { config.register(p, CURSOR_PREFS) }
 
 Cursor_Settings :: struct {
 	page_css:      bool,
@@ -122,7 +121,7 @@ Page_Cursor :: struct {
 
 // The platform cursor of a CSS keyword (Auto: the arrow).
 cursor_of_keyword :: proc(k: style.Cursor) -> platform.Cursor {
-	if k == .Auto { return .Arrow }
+	if k == .Auto do return .Arrow
 	c, ok := platform.cursor_from_css(style.cursor_keyword_name(k))
 	return ok ?c: .Arrow
 }
@@ -131,7 +130,7 @@ cursor_of_keyword :: proc(k: style.Cursor) -> platform.Cursor {
 // nearest contenteditable attribute)?
 page_editable :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 	n := dom.get(d, h)
-	if n == nil || n.kind != .Element { return false }
+	if n == nil || n.kind != .Element do return false
 	switch n.name {
 	case "textarea": return true
 	case "input":
@@ -144,7 +143,7 @@ page_editable :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		cn := dom.get(d, cur)
-		if cn == nil { break }
+		if cn == nil do break
 		if cn.kind == .Element {
 			if v, ok := dom.get_attribute(d, cur, "contenteditable"); ok {
 				return v == "" || base.ascii_equal_fold(v, "true") || base.ascii_equal_fold(v, "plaintext-only")
@@ -160,9 +159,9 @@ page_editable :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 @(private = "file")
 node_within :: proc(d: ^dom.Document, h, top: base.Handle) -> bool {
 	for cur := h; cur != base.NIL_HANDLE; {
-		if cur == top { return true }
+		if cur == top do return true
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		cur = n.parent
 	}
 
@@ -182,7 +181,7 @@ line_gap_text :: proc(l: ^Layout, v: ^lay.View, d: ^dom.Document, box: ^lay.Disp
 		it := &l.items.data[i]
 		if it.kind != .Text || .Hit not_in it.flags || it.space != box.space || l.spaces.data[it.space].xform != lay.NONE { continue }
 		r := lay.item_rect(l, v, it)
-		if p.x < r.min.x || p.x >= r.max.x { continue }
+		if p.x < r.min.x || p.x >= r.max.x do continue
 		if r.max.y <= p.y && p.y - r.max.y < da {
 			if node_within(d, it.node, box.node) { above, da, ha = i32(i), p.y - r.max.y, r.max.y - r.min.y }
 		} else if r.min.y >= p.y && r.min.y - p.y < db {
@@ -203,7 +202,7 @@ on_scrollbar :: proc(l: ^Layout, v: ^lay.View, p: [2]f32) -> bool {
 		if it.kind != .Scrollbar || l.spaces.data[it.space].xform != lay.NONE { continue }
 		r := lay.item_rect(l, v, it)
 		if p.x < r.min.x || p.y < r.min.y || p.x >= r.max.x || p.y >= r.max.y { continue }
-		if it.clip != lay.NONE && !lay.clip_contains(l, v, it.clip, p) { continue }
+		if it.clip != lay.NONE && !lay.clip_contains(l, v, it.clip, p) do continue
 		return true
 	}
 
@@ -214,7 +213,7 @@ on_scrollbar :: proc(l: ^Layout, v: ^lay.View, p: [2]f32) -> bool {
 // `css`: the page's cursor property counts (browser.cursor.page_css); without it every cursor is `auto`'s.
 page_cursor_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p, viewport: [2]f32, scroll: f32, css: bool = true, view: ^lay.View = nil) -> (pc: Page_Cursor) {
 	pc.keyword = .Arrow
-	if l == nil || !l.valid || d == nil || st == nil { return }
+	if l == nil || !l.valid || d == nil || st == nil do return
 	v := view
 	local_v: lay.View
 	if v == nil {
@@ -229,16 +228,16 @@ page_cursor_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p, viewp
 		if root := dom.get(d, d.root); root != nil {
 			for c := root.first_child; c != base.NIL_HANDLE; {
 				n := dom.get(d, c)
-				if n == nil { break }
+				if n == nil do break
 				if n.kind == .Element { pc.node = c; break }
 				c = n.next
 			}
 		}
 		if pc.node != base.NIL_HANDLE { cs = style.style_of(st, pc.node) }
 	} else {
-		if on_scrollbar(l, v, p) { return } // the arrow over scroll bars, whatever the page says
+		if on_scrollbar(l, v, p) do return // the arrow over scroll bars, whatever the page says
 		it := &l.items.data[h.item]
-		if it.kind == .Scrollbar { return }
+		if it.kind == .Scrollbar do return
 		if it.kind == .Box || it.kind == .Inline_Box {
 			if gap := line_gap_text(l, v, d, it, p); gap != lay.NONE { it = &l.items.data[gap] }
 		}
@@ -246,7 +245,7 @@ page_cursor_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p, viewp
 		cs      = it.cs != nil ?it.cs: style.style_of(st, it.node)
 		is_text = it.kind == .Text
 	}
-	if cs == nil { return }
+	if cs == nil do return
 	if css && cs.cursor != .Auto {
 		pc.keyword = cursor_of_keyword(cs.cursor)
 	} else {
@@ -276,17 +275,17 @@ cache_find :: proc(v: ^Page_Cursor_View, key: u64) -> platform.Custom_Cursor {
 @(private = "file")
 cache_add :: proc(app: ^App, v: ^Page_Cursor_View, key: u64, cc: platform.Custom_Cursor) {
 	v.clock += 1
-	collections.append(&v.cache, Cursor_Cache_Entry {key = key, cc = cc, used = v.clock})
+	collections.append(&v.cache, Cursor_Cache_Entry {.key, .cc, used = v.clock})
 
 	for v.cache.count > max(app.ccfg.cache_entries, 1) {
 		oldest := -1
 
 		for e, i in collections.to_slice(&v.cache) {
-			if e.cc == v.shown.custom || e.cc == v.frozen.custom { continue }
+			if e.cc == v.shown.custom || e.cc == v.frozen.custom do continue
 			if oldest < 0 || e.used < v.cache.data[oldest].used { oldest = i }
 		}
 
-		if oldest < 0 { break }
+		if oldest < 0 do break
 		platform.custom_cursor_release(active_window(app).win, v.cache.data[oldest].cc)
 		collections.unordered_remove(&v.cache, oldest)
 	}
@@ -297,15 +296,15 @@ cache_add :: proc(app: ^App, v: ^Page_Cursor_View, key: u64, cc: platform.Custom
 @(private = "file")
 cursor_image :: proc(app: ^App, t: ^Tab, images: []style.Cursor_Image, pos: [2]f32, scale: f32) -> platform.Custom_Cursor {
 	wnd := active_window(app)
-	if !app.ccfg.images || len(images) == 0 || t.page == nil { return 0 }
+	if !app.ccfg.images || len(images) == 0 || t.page == nil do return 0
 	dppx := f32(1)
 	if t.page.engine != nil && t.page.engine.env.dppx > 0 { dppx = f32(t.page.engine.env.dppx) }
 
 	for img in images {
 		src, ok := style.cursor_image_pick(img, dppx)
-		if !ok { continue }
+		if !ok do continue
 		v := page.css_image_view(t.page, src.url)
-		if v.state != .Ready || v.id == 0 { continue }
+		if v.state != .Ready || v.id == 0 do continue
 		css := v.natural / max(src.density, 0.01)
 		if css.x <= 0 || css.y <= 0 || css.x > f32(app.ccfg.image_max_css) || css.y > f32(app.ccfg.image_max_css) { continue }
 		hot := img.has_hotspot ?img.hotspot: [2]f32 {}
@@ -318,7 +317,7 @@ cursor_image :: proc(app: ^App, t: ^Tab, images: []style.Cursor_Image, pos: [2]f
 		}
 		want := [2]int {max(int(css.x * scale + 0.5), 1), max(int(css.y * scale + 0.5), 1)}
 		fp   := page.frame_pixels(v.id, f64(host.now_ns(&app.loop)) / 1e6, want.x, want.y, IMAGE_PIXELS_PRIORITY_ON_SCREEN)
-		if !fp.ok || fp.width <= 0 || fp.height <= 0 { continue }
+		if !fp.ok || fp.width <= 0 || fp.height <= 0 do continue
 		density   := f32(fp.width) / css.x // image pixels per CSS pixel of what was decoded (an SVG's raster, a reduced decode)
 		kb: [5]u64 = {fp.texture, fp.generation, u64(transmute(u32) hot.x) << 32 | u64(transmute(u32) hot.y), u64(transmute(u32) css.x) << 32 | u64(transmute(u32) css.y), u64(fp.width) << 32 | u64(fp.height)}
 		key       := hash.fnv64a(transmute([]u8) kb[:]) | 1
@@ -330,8 +329,7 @@ cursor_image :: proc(app: ^App, t: ^Tab, images: []style.Cursor_Image, pos: [2]f
 
 			for y in 0..<fp.height { copy(pixels[y * fp.width * 4:][:fp.width * 4], fp.pixels[y * fp.stride:][:fp.width * 4]) }
 		}
-		cc, err := platform.custom_cursor_create(wnd.win, pixels, {fp.width, fp.height}, hot * density, density, key, app.ccfg.image_max_css)
-		if err != .None { continue }
+		cc := platform.custom_cursor_create(wnd.win, pixels, {fp.width, fp.height}, hot * density, density, key, app.ccfg.image_max_css) or_continue
 		cache_add(app, pv, key, cc)
 		return cc
 	}
@@ -355,7 +353,7 @@ page_window_cursor :: proc(app: ^App, t: ^Tab, pos: [2]f32) -> Window_Cursor {
 		ct, origin, area = fv.tab, fv.rect.min, draw.rect_size(fv.rect)
 	}
 	pc       := page_cursor_at(&ct.layout, ct.page.doc, ct.page.styled, pos - origin, area, ct.scroll, app.ccfg.page_css, tab_view(ct, area, ct.scroll, cull = false))
-	wc       := Window_Cursor {keyword = pc.keyword, scale = scale}
+	wc       := Window_Cursor {keyword = pc.keyword, .scale}
 	wc.custom = cursor_image(app, ct, pc.images, pos, scale)
 	// while the tab loads, the arrow is the arrow with the "working in background" sign (as Chromium does)
 	if app.ccfg.progress_loading && wc.keyword == .Arrow && wc.custom == 0 && tab_loading(t) { wc.keyword = .Progress }
@@ -377,7 +375,7 @@ page_cursor_events :: proc(app: ^App, events: []platform.Event) {
 	for ev in events {
 		#partial switch ev.kind {
 		case .Mouse_Press:
-			if ev.button != .Left || v.dragging { continue }
+			if ev.button != .Left || v.dragging do continue
 			t := page_tab(app)
 			if t == nil || !draw.rect_contains(active_window(app).page_rect, ev.pos) || hud_captures(app, ev.pos) || ui.menu_any_open() || ui.hot_key() != 0 { continue }
 			v.frozen   = page_window_cursor(app, t, ev.pos)

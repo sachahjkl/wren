@@ -27,7 +27,6 @@ time :: #import "std:temporal"
 #import "wb:tools/testhost"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") BASE :: "http://127.0.0.1:8765/jsload/test.html" // on the run's block of ports through testenv.url
 @(private = "file") HITS :: "http://127.0.0.1:8765/jsload/hits?path="
@@ -99,7 +98,7 @@ noted :: proc(pr: ^Probe, text: string) -> bool { return testhost.noted(&pr.sect
 
 @(private = "file")
 noted_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
-	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
+	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) do return true }
 
 	return false
 }
@@ -118,7 +117,7 @@ in_order :: proc(pr: ^Probe, lines: ..string) -> bool {
 
 @(private = "file")
 index_of :: proc(pr: ^Probe, text: string) -> int {
-	for n, i in collections.to_slice(&pr.section.notes) { if n == text { return i } }
+	for n, i in collections.to_slice(&pr.section.notes) { if n == text do return i }
 
 	return -1
 }
@@ -126,7 +125,7 @@ index_of :: proc(pr: ^Probe, text: string) -> int {
 // What the page's console said: only for what the console is about.
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
-	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) do return true }
 
 	return false
 }
@@ -156,7 +155,7 @@ hits :: proc(t: ^testing.T, path: string) -> int {
 				#partial switch ev.kind {
 				case .Done:
 					a.count, a.done = -1, true
-					if len(ev.data) == 0 { return }
+					if len(ev.data) == 0 do return
 					a.count = 0
 
 					for c in ev.data {
@@ -803,7 +802,7 @@ Promise.reject("loud");
 
 @(private = "file")
 has_part :: proc(pr: ^Probe, part: string) -> bool {
-	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) { return true } }
+	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) do return true }
 
 	return false
 }
@@ -1034,7 +1033,7 @@ Scan_Hits :: struct { t: ^testing.T, paths: []string }
 @(private = "file")
 scan_asked :: proc(t: ^testing.T, paths: ..string) -> bool {
 	return wait_until(t, "the requests the scanner made", Scan_Hits { t, paths }, proc(w: Scan_Hits) -> bool {
-			for p in w.paths { if hits(w.t, p) != 1 { return false } }
+			for p in w.paths { if hits(w.t, p) != 1 do return false }
 
 			return true
 		})
@@ -1067,14 +1066,14 @@ jsload_preload_scanner_asks_ahead_and_the_elements_take_the_requests :: proc(t: 
 	scan_read(pr, markup, strings.index_string(markup, "stylesheet")) // (the cut is inside a tag)
 	check(pr, scan_asked(t, preloaded, sheet, script, picture), "each request left before the document was parsed")
 	page.preload_scan_end(pr.p)
-	made, reused := fetch.speculation_counts(pr.p.speculation)
+	made, _ := fetch.speculation_counts(pr.p.speculation)
 	check(pr, made == 4, fmt.temp("four requests made ahead: {}", made))
 	page_load(pr, markup)
 	page.images_sync(pr.p)
 	wait_note(pr, "rgb(1, 2, 3)")
 	wait_note(pr, fmt.temp("image {}", SCAN_SVG_WIDTH))
 	check(pr, in_order(pr, "scanned script ran", "preloaded script ran"), "the scripts ran in their order from those requests")
-	made, reused = fetch.speculation_counts(pr.p.speculation)
+	_, reused := fetch.speculation_counts(pr.p.speculation)
 	check(pr, reused == 5, fmt.temp("the elements followed them: the preload and its script, the sheet, the other script, the image: {}", reused))
 
 	for p in ([]string { script, preloaded, sheet, picture }) {
@@ -1622,7 +1621,7 @@ window.n = 0; const go = () => requestAnimationFrame(ts => {{ log("raf " + (++n)
 		page.run_animation_frames(pr.p, f64(host.now_ns(&world.loop)) / 1e6)
 		if pr.section.notes.count > before { total += time.duration_microseconds(time.monotonic_since(start)); frames += 1 }
 		host.loop_wait(&world.loop, 0)
-		if noted(pr, last) { break }
+		if noted(pr, last) do break
 	}
 
 	log.info(fmt.temp("MEASURE requestAnimationFrame: {:.1f} us from the frame to the end of the callback ({} frames)", total / f64(max(frames, 1)), frames))
@@ -1753,7 +1752,7 @@ Promise.resolve().then(() => {
 }
 
 // A <link rel=preconnect> opens its connection, from the document's bytes or put in by a script; to what the content blocker refuses, none.
-@(private = "file") PRECONNECT_NAMES :: [2]string {"parsed.localhost", "inserted.localhost"}
+@(private = "file") PRECONNECT_NAMES :: ["parsed.localhost", "inserted.localhost"]
 @(private = "file") PRECONNECT_REFUSED :: "refused.localhost"
 @(private = "file") PLAIN_HTTP :: 0 // the test server's plain port (testenv.port)
 

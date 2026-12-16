@@ -20,7 +20,7 @@ PREFS := [2]config.Def {
 		description = "Largest source, in bytes, the front-end will parse in one call. A larger input is rejected before scanning so a single script cannot exhaust memory."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 Parse_Limits :: struct {
 	max_nesting:      int,

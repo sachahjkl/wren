@@ -5,14 +5,12 @@
 
 mem :: #import "std:memory"
 #import "base:intrinsics"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:media"
 #import "wb:webaudio"
 #import "std:collections"
-#import "std:os"
 
 Web_Audio_Graph :: struct {
 	page: ^Page,
@@ -52,7 +50,7 @@ graph_vt := Object_VTable {
 
 			// the players that send it their sound stop first
 			for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
-				if el.capture == nil || el.capture.graph != a.g { continue }
+				if el.capture == nil || el.capture.graph != a.g do continue
 				if el.player != nil { media.player_set_capture(el.player, nil, nil) }
 				mem.free_ptr(el.capture, base.process_allocator())
 				el.capture = nil
@@ -92,7 +90,7 @@ floats :: proc(b: []u8) -> []f32 { return ([^]f32)(raw_data(b))[:len(b) / size_o
 // A click or a key press: sound may start. The contexts waiting for it start.
 @(private)
 web_audio_activated :: proc(p: ^Page) {
-	if p.media == nil { return }
+	if p.media == nil do return
 
 	for a in collections.array_to_slice(&p.media.audio_graphs) {
 		if a.wants_run { webaudio.graph_resume(a.g, a.latency) }
@@ -110,17 +108,17 @@ allowed_to_start :: proc(p: ^Page) -> bool {
 
 // The tab's mute (the browser's side): the page is not told.
 web_audio_set_muted :: proc(p: ^Page, on: bool) {
-	if p.media == nil { return }
+	if p.media == nil do return
 
 	for a in collections.array_to_slice(&p.media.audio_graphs) { webaudio.graph_set_muted(a.g, on) }
 }
 
 // A context of the page gives sound now (the speaker on its tab).
 web_audio_audible :: proc(p: ^Page) -> bool {
-	if p.media == nil { return false }
+	if p.media == nil do return false
 
 	for a in collections.array_to_slice(&p.media.audio_graphs) {
-		if webaudio.graph_audible(a.g) { return true }
+		if webaudio.graph_audible(a.g) do return true
 	}
 
 	return false
@@ -140,33 +138,33 @@ graph_pump :: proc(data: rawptr) {
 	id, self := t.page_id, t.self
 	mem.free_ptr(t, base.process_allocator())
 	p := page_by_id(id)
-	if p == nil || p.closed { return }
+	if p == nil || p.closed do return
 	a := (^Web_Audio_Graph)(object_data(p, self, &graph_vt))
-	if a == nil { return }
+	if a == nil do return
 	events := webaudio.take_events(a.g, context.temp_allocator)
 	callback, user, owner := a.callback, a.user, a.owner
 
 	for e in events {
 		// (a listener may close the page or let the graph go)
-		if p.closed || object_data(p, self, &graph_vt) == nil { return }
+		if p.closed || object_data(p, self, &graph_vt) == nil do return
 		inst := instance_by_index(p, owner)
-		if inst == nil { return }
+		if inst == nil do return
 		argv := [4]u32 {user, u32(e.type), u32(e.node), u32(e.value)}
-		call_guest(p, inst, callback, argv[:])
+		call_guest(p, inst, callback, argv)
 	}
 }
 
-WebAudio_enabled :: proc(c: ^Call) -> bool { return c.page.settings.webaudio.enabled }
+api_host_web_audio_enabled :: proc(c: ^Call) -> bool { return c.page.settings.webaudio.enabled }
 
-WebAudio_fullyActive :: proc(c: ^Call) -> bool { return !c.page.closed && c.page.web != nil && !c.page.web.frozen }
+api_host_web_audio_fully_active :: proc(c: ^Call) -> bool { return !c.page.closed && c.page.web != nil && !c.page.web.frozen }
 
-WebAudio_defaultRate :: proc(c: ^Call) -> f64 { return c.page.settings.webaudio.default_rate }
+api_host_web_audio_default_rate :: proc(c: ^Call) -> f64 { return c.page.settings.webaudio.default_rate }
 
-WebAudio_maxBufferBytes :: proc(c: ^Call) -> f64 { return f64(c.page.settings.webaudio.max_buffer_bytes) }
+api_host_web_audio_max_buffer_bytes :: proc(c: ^Call) -> f64 { return f64(c.page.settings.webaudio.max_buffer_bytes) }
 
-WebAudio_create :: proc(c: ^Call, rate: f64, channels, offline_frames: u32, latency: f64, notify: u32, user: i32) -> u64 {
+api_host_web_audio_create :: proc(c: ^Call, rate: f64, channels, offline_frames: u32, latency: f64, notify: u32, user: i32) -> u64 {
 	p := c.page
-	if !p.settings.webaudio.enabled { return 0 }
+	if !p.settings.webaudio.enabled do return 0
 	// (the page's script checks all this; a Wasm module of the page calls here directly)
 	if !(rate >= webaudio.MIN_SAMPLE_RATE && rate <= webaudio.MAX_SAMPLE_RATE) || channels < 1 || channels > webaudio.MAX_CHANNELS { return 0 }
 	if webaudio.pcm_bytes(int(channels), int(offline_frames)) > p.settings.webaudio.max_buffer_bytes { return 0 }
@@ -184,25 +182,25 @@ WebAudio_create :: proc(c: ^Call, rate: f64, channels, offline_frames: u32, late
 	return a.self
 }
 
-WebAudio_resume :: proc(c: ^Call, graph: u64) {
+api_host_web_audio_resume :: proc(c: ^Call, graph: u64) {
 	a := (^Web_Audio_Graph)(object_data(c.page, graph, &graph_vt))
-	if a == nil || a.offline { return }
+	if a == nil || a.offline do return
 	a.wants_run = true
 	if allowed_to_start(c.page) { webaudio.graph_resume(a.g, a.latency) }
 }
 
-WebAudio_suspend :: proc(c: ^Call, graph: u64) -> bool {
+api_host_web_audio_suspend :: proc(c: ^Call, graph: u64) -> bool {
 	a := (^Web_Audio_Graph)(object_data(c.page, graph, &graph_vt))
-	if a == nil || a.offline { return false }
+	if a == nil || a.offline do return false
 	a.wants_run = false
-	if webaudio.graph_state(a.g) != .Running { return false }
+	if webaudio.graph_state(a.g) != .Running do return false
 	webaudio.graph_suspend(a.g)
 	return true
 }
 
-WebAudio_close :: proc(c: ^Call, graph: u64) {
+api_host_web_audio_close :: proc(c: ^Call, graph: u64) {
 	a := (^Web_Audio_Graph)(object_data(c.page, graph, &graph_vt))
-	if a == nil { return }
+	if a == nil do return
 	a.wants_run = false
 	webaudio.graph_close(a.g)
 	// (the place among the running ones is free)
@@ -213,24 +211,24 @@ WebAudio_close :: proc(c: ^Call, graph: u64) {
 	}
 }
 
-WebAudio_time :: proc(c: ^Call, graph: u64) -> f64 {
+api_host_web_audio_time :: proc(c: ^Call, graph: u64) -> f64 {
 	g := graph_of(c, graph)
 	return g != nil ?webaudio.graph_time(g): 0
 }
 
-WebAudio_queued :: proc(c: ^Call, graph: u64) -> f64 {
+api_host_web_audio_queued :: proc(c: ^Call, graph: u64) -> f64 {
 	g := graph_of(c, graph)
 	return g != nil ?f64(webaudio.graph_queued(g)) / g.rate: 0
 }
 
-WebAudio_render :: proc(c: ^Call, graph: u64, frames: u32) -> bool {
+api_host_web_audio_render :: proc(c: ^Call, graph: u64, frames: u32) -> bool {
 	g := graph_of(c, graph)
 	return g != nil && g.offline && frames > 0 && webaudio.pcm_bytes(g.channels, int(frames)) <= c.page.settings.webaudio.max_buffer_bytes && webaudio.offline_start(g, int(frames))
 }
 
-WebAudio_takeResult :: proc(c: ^Call, graph: u64) -> u64 {
+api_host_web_audio_take_result :: proc(c: ^Call, graph: u64) -> u64 {
 	g := graph_of(c, graph)
-	if g == nil { return 0 }
+	if g == nil do return 0
 	pcm := webaudio.offline_take_result(g)
 	return pcm != nil ?pcm_object(c.page, pcm, c.owner): 0
 }
@@ -249,118 +247,118 @@ pcm_object :: proc(p: ^Page, pcm: ^webaudio.Pcm, owner: u32) -> u64 {
 	return object_create(p, &pcm_vt, b, owner)
 }
 
-WebAudio_offlineSuspend :: proc(c: ^Call, graph: u64, frame: f64) -> bool {
+api_host_web_audio_offline_suspend :: proc(c: ^Call, graph: u64, frame: f64) -> bool {
 	g := graph_of(c, graph)
 	return g != nil && webaudio.offline_add_suspend(g, i64(frame))
 }
 
-WebAudio_offlineResume :: proc(c: ^Call, graph: u64) {
+api_host_web_audio_offline_resume :: proc(c: ^Call, graph: u64) {
 	if g := graph_of(c, graph); g != nil { webaudio.offline_resume(g) }
 }
 
-WebAudio_nodeCreate :: proc(c: ^Call, graph: u64, kind: i32, first, second: f64) -> i32 {
+api_host_web_audio_node_create :: proc(c: ^Call, graph: u64, kind: i32, first, second: f64) -> i32 {
 	g := graph_of(c, graph)
-	if g == nil || kind < 0 || kind > i32(max(webaudio.Kind)) { return -1 }
+	if g == nil || kind < 0 || kind > i32(max(webaudio.Kind)) do return -1
 	return webaudio.node_create(g, webaudio.Kind(kind), first, second)
 }
 
-WebAudio_nodeRelease :: proc(c: ^Call, graph: u64, node: i32) {
+api_host_web_audio_node_release :: proc(c: ^Call, graph: u64, node: i32) {
 	if g := graph_of(c, graph); g != nil { webaudio.node_release(g, node) }
 }
 
-WebAudio_connect :: proc(c: ^Call, graph: u64, from, output, to, input: i32, param: bool) -> bool {
+api_host_web_audio_connect :: proc(c: ^Call, graph: u64, from, output, to, input: i32, param: bool) -> bool {
 	g := graph_of(c, graph)
-	if g == nil || output < 0 || input < 0 { return false }
+	if g == nil || output < 0 || input < 0 do return false
 	if param { return webaudio.connect_param(g, from, int(output), to, int(input)) }
 	return webaudio.connect(g, from, int(output), to, int(input))
 }
 
-WebAudio_disconnect :: proc(c: ^Call, graph: u64, from, output, to, input: i32, param: bool) -> i32 {
+api_host_web_audio_disconnect :: proc(c: ^Call, graph: u64, from, output, to, input: i32, param: bool) -> i32 {
 	g := graph_of(c, graph)
 	return g != nil ?i32(webaudio.disconnect(g, from, int(output), to, int(input), param)): 0
 }
 
-WebAudio_nodeSet :: proc(c: ^Call, graph: u64, node, field: i32, value: f64) {
+api_host_web_audio_node_set :: proc(c: ^Call, graph: u64, node, field: i32, value: f64) {
 	g := graph_of(c, graph)
-	if g == nil || field < 0 || field > i32(max(webaudio.Field)) { return }
+	if g == nil || field < 0 || field > i32(max(webaudio.Field)) do return
 	webaudio.node_set(g, node, webaudio.Field(field), value)
 }
 
-WebAudio_nodeGet :: proc(c: ^Call, graph: u64, node, field: i32) -> f64 {
+api_host_web_audio_node_get :: proc(c: ^Call, graph: u64, node, field: i32) -> f64 {
 	g := graph_of(c, graph)
-	if g == nil || field < 0 || field > i32(max(webaudio.Field)) { return 0 }
+	if g == nil || field < 0 || field > i32(max(webaudio.Field)) do return 0
 	return webaudio.node_get(g, node, webaudio.Field(field))
 }
 
-WebAudio_start :: proc(c: ^Call, graph: u64, node: i32, at, offset, duration: f64) {
+api_host_web_audio_start :: proc(c: ^Call, graph: u64, node: i32, at, offset, duration: f64) {
 	if g := graph_of(c, graph); g != nil { webaudio.node_start(g, node, at, offset, duration) }
 }
 
-WebAudio_stop :: proc(c: ^Call, graph: u64, node: i32, at: f64) {
+api_host_web_audio_stop :: proc(c: ^Call, graph: u64, node: i32, at: f64) {
 	if g := graph_of(c, graph); g != nil { webaudio.node_stop(g, node, at) }
 }
 
-WebAudio_setBuffer :: proc(c: ^Call, graph: u64, node: i32, pcm: u64) {
+api_host_web_audio_set_buffer :: proc(c: ^Call, graph: u64, node: i32, pcm: u64) {
 	if g := graph_of(c, graph); g != nil { webaudio.node_set_buffer(g, node, pcm_of(c, pcm)) }
 }
 
-WebAudio_setConvolver :: proc(c: ^Call, graph: u64, node: i32, pcm: u64, normalize: bool) {
+api_host_web_audio_set_convolver :: proc(c: ^Call, graph: u64, node: i32, pcm: u64, normalize: bool) {
 	if g := graph_of(c, graph); g != nil { webaudio.convolver_set(g, node, pcm_of(c, pcm), normalize, c.page.settings.webaudio.max_convolver_seconds) }
 }
 
-WebAudio_setCurve :: proc(c: ^Call, graph: u64, node: i32, curve: []u8) {
+api_host_web_audio_set_curve :: proc(c: ^Call, graph: u64, node: i32, curve: []u8) {
 	if g := graph_of(c, graph); g != nil { webaudio.shaper_set_curve(g, node, floats(curve)) }
 }
 
-WebAudio_setWave :: proc(c: ^Call, graph: u64, node: i32, real, imag: []u8, normalize: bool) {
+api_host_web_audio_set_wave :: proc(c: ^Call, graph: u64, node: i32, real, imag: []u8, normalize: bool) {
 	if g := graph_of(c, graph); g != nil { webaudio.node_set_wave(g, node, webaudio.wave_new(floats(real), floats(imag), normalize)) }
 }
 
-WebAudio_paramGet :: proc(c: ^Call, graph: u64, node, index: i32) -> f64 {
+api_host_web_audio_param_get :: proc(c: ^Call, graph: u64, node, index: i32) -> f64 {
 	g := graph_of(c, graph)
 	return g != nil ?webaudio.param_get(g, node, int(index)): 0
 }
 
-WebAudio_paramSet :: proc(c: ^Call, graph: u64, node, index: i32, value: f64) -> bool {
+api_host_web_audio_param_set :: proc(c: ^Call, graph: u64, node, index: i32, value: f64) -> bool {
 	g := graph_of(c, graph)
 	return g == nil || webaudio.param_set_value(g, node, int(index), f32(value))
 }
 
-WebAudio_paramRate :: proc(c: ^Call, graph: u64, node, index: i32, a_rate: bool) {
+api_host_web_audio_param_rate :: proc(c: ^Call, graph: u64, node, index: i32, a_rate: bool) {
 	if g := graph_of(c, graph); g != nil { webaudio.param_set_rate(g, node, int(index), a_rate) }
 }
 
-WebAudio_paramEvent :: proc(c: ^Call, graph: u64, node, index, kind: i32, time, value, extra: f64, curve: []u8) -> bool {
+api_host_web_audio_param_event :: proc(c: ^Call, graph: u64, node, index, kind: i32, time, value, extra: f64, curve: []u8) -> bool {
 	g := graph_of(c, graph)
-	if g == nil || kind < 0 || kind > i32(max(webaudio.Event_Kind)) { return true }
+	if g == nil || kind < 0 || kind > i32(max(webaudio.Event_Kind)) do return true
 	return webaudio.param_add_event(g, node, int(index), webaudio.Event_Kind(kind), time, f32(value), extra, floats(curve))
 }
 
-WebAudio_paramCancel :: proc(c: ^Call, graph: u64, node, index: i32, time: f64, hold: bool) {
+api_host_web_audio_param_cancel :: proc(c: ^Call, graph: u64, node, index: i32, time: f64, hold: bool) {
 	if g := graph_of(c, graph); g != nil { webaudio.param_cancel_events(g, node, int(index), time, hold) }
 }
 
-WebAudio_biquadResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies, magnitude, phase: []u8) {
+api_host_web_audio_biquad_response :: proc(c: ^Call, graph: u64, node: i32, frequencies, magnitude, phase: []u8) {
 	g := graph_of(c, graph)
 	if g == nil || len(magnitude) < len(frequencies) || len(phase) < len(frequencies) { return }
 	webaudio.biquad_frequency_response(g, node, floats(frequencies), floats(magnitude), floats(phase))
 }
 
-WebAudio_analyserRead :: proc(c: ^Call, graph: u64, node, what: i32, values: []u8) -> i32 {
+api_host_web_audio_analyser_read :: proc(c: ^Call, graph: u64, node, what: i32, values: []u8) -> i32 {
 	g := graph_of(c, graph)
-	if g == nil || what < 0 || what > i32(max(webaudio.Analyser_Read)) { return 0 }
+	if g == nil || what < 0 || what > i32(max(webaudio.Analyser_Read)) do return 0
 	return i32(webaudio.analyser_read(g, node, webaudio.Analyser_Read(what), values))
 }
 
-WebAudio_scriptPull :: proc(c: ^Call, graph: u64, node: i32, values: []u8) {
+api_host_web_audio_script_pull :: proc(c: ^Call, graph: u64, node: i32, values: []u8) {
 	if g := graph_of(c, graph); g != nil { webaudio.script_pull(g, node, values) }
 }
 
-WebAudio_scriptPush :: proc(c: ^Call, graph: u64, node: i32, values: []u8) {
+api_host_web_audio_script_push :: proc(c: ^Call, graph: u64, node: i32, values: []u8) {
 	if g := graph_of(c, graph); g != nil { webaudio.script_push(g, node, values) }
 }
 
-WebAudio_pcmCreate :: proc(c: ^Call, channels, length: u32, rate: f64) -> u64 {
+api_host_web_audio_pcm_create :: proc(c: ^Call, channels, length: u32, rate: f64) -> u64 {
 	p := c.page
 	if channels == 0 || channels > webaudio.MAX_CHANNELS || length == 0 || !(rate >= webaudio.MIN_SAMPLE_RATE && rate <= webaudio.MAX_SAMPLE_RATE) { return 0 }
 	if webaudio.pcm_bytes(int(channels), int(length)) > p.settings.webaudio.max_buffer_bytes { return 0 }
@@ -368,7 +366,7 @@ WebAudio_pcmCreate :: proc(c: ^Call, channels, length: u32, rate: f64) -> u64 {
 }
 
 // A graph may be playing the samples (it holds a reference): they are copied before they change.
-WebAudio_pcmWrite :: proc(c: ^Call, pcm: u64, channel, start: u32, values: []u8) {
+api_host_web_audio_pcm_write :: proc(c: ^Call, pcm: u64, channel, start: u32, values: []u8) {
 	b := (^Web_Audio_Pcm)(object_data(c.page, pcm, &pcm_vt))
 	if b == nil || int(channel) >= b.pcm.channels || int(start) >= b.pcm.length { return }
 	dst := webaudio.pcm_channel(b.pcm, int(channel))[start:]
@@ -385,17 +383,17 @@ WebAudio_pcmWrite :: proc(c: ^Call, pcm: u64, channel, start: u32, values: []u8)
 	copy(dst[:n], src[:n])
 }
 
-WebAudio_pcmRead :: proc(c: ^Call, pcm: u64, channel, start: u32, values: []u8) {
+api_host_web_audio_pcm_read :: proc(c: ^Call, pcm: u64, channel, start: u32, values: []u8) {
 	b := pcm_of(c, pcm)
-	if b == nil || int(channel) >= b.channels || int(start) >= b.length { return }
+	if b == nil || int(channel) >= b.channels || int(start) >= b.length do return
 	src := webaudio.pcm_channel(b, int(channel))[start:]
 	dst := floats(values)
 	copy(dst[:min(len(dst), len(src))], src)
 }
 
-WebAudio_pcmInfo :: proc(c: ^Call, pcm: u64, which: i32) -> f64 {
+api_host_web_audio_pcm_info :: proc(c: ^Call, pcm: u64, which: i32) -> f64 {
 	b := pcm_of(c, pcm)
-	if b == nil { return 0 }
+	if b == nil do return 0
 	switch which {
 	case 0: return f64(b.channels)
 	case 1: return f64(b.length)
@@ -415,12 +413,12 @@ Decode_Job :: struct {
 	max_bytes: int,
 }
 
-WebAudio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64 {
+api_host_web_audio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64 {
 	if !(rate >= webaudio.MIN_SAMPLE_RATE && rate <= webaudio.MAX_SAMPLE_RATE) { return 0 }
 	p     := c.page
 	pr    := promise_create(p, c.owner)
 	j     := (mem.new(Decode_Job, base.process_allocator()) or_else nil)
-	j^     = Decode_Job {page_id = page_id(p), promise = pr, owner = c.owner, rate = rate, max_bytes = p.settings.webaudio.max_buffer_bytes}
+	j^     = Decode_Job {page_id = page_id(p), promise = pr, owner = c.owner, .rate, max_bytes = p.settings.webaudio.max_buffer_bytes}
 	j.data = (mem.make_slice(u8, len(data), base.process_allocator()) or_else nil)
 	copy(j.data, data)
 	work :: proc(d: rawptr) {
@@ -458,12 +456,12 @@ decode_done :: proc(j: ^Decode_Job) {
 }
 
 // createMediaElementSource: the element's player sends what it plays to the node instead of the speakers.
-WebAudio_captureElement :: proc(c: ^Call, graph: u64, node: i32, element: Api_Element) -> bool {
+api_host_web_audio_capture_element :: proc(c: ^Call, graph: u64, node: i32, element: Api_Element) -> bool {
 	p := c.page
 	a := (^Web_Audio_Graph)(object_data(p, graph, &graph_vt))
-	if a == nil || p.media == nil { return false }
+	if a == nil || p.media == nil do return false
 	el := (collections.map_get(&p.media.elements, base.Handle(element.handle)) or_else {})
-	if el == nil { return false }
+	if el == nil do return false
 	web_audio_capture(el, a, node)
 	return true
 }
@@ -499,7 +497,7 @@ media_capture_apply :: proc(el: ^Media_Element) {
 
 @(private = "file")
 worklet_realm_stop :: proc(p: ^Page, a: ^Web_Audio_Graph) {
-	if a.worklet_realm == 0 { return }
+	if a.worklet_realm == 0 do return
 	if h := (^Worker_Host)(object_data(p, a.worklet_realm, &worker_vt)); h != nil { worker_terminate(h) }
 	a.worklet_realm = 0
 }
@@ -507,29 +505,29 @@ worklet_realm_stop :: proc(p: ^Page, a: ^Web_Audio_Graph) {
 @(private = "file")
 WORKLET_SCRIPT := []byte {' '} // (what makes worker_create start at once: web_audio_worklet.js sets the realm up, modules come by messages)
 
-WebAudio_workletStart :: proc(c: ^Call, graph: u64) -> u64 {
+api_host_web_audio_worklet_start :: proc(c: ^Call, graph: u64) -> u64 {
 	p := c.page
 	a := (^Web_Audio_Graph)(object_data(p, graph, &graph_vt))
-	if a == nil || a.worklet_realm != 0 { return 0 }
+	if a == nil || a.worklet_realm != 0 do return 0
 	w := webaudio.worklet_attach(a.g, time.Duration(p.settings.webaudio.worklet_stall_ms) * time.Millisecond)
-	if w == nil { return 0 }
+	if w == nil do return 0
 	defer webaudio.worklet_release(w) // (the realm has one of its own)
 	a.worklet_realm = worker_create(p, p.env.location.href, "audioworklet", c.owner, javascript = true, image = WORKLET_SCRIPT, worklet = w)
 	return a.worklet_realm
 }
 
-WebAudio_workletStop :: proc(c: ^Call, graph: u64) {
+api_host_web_audio_worklet_stop :: proc(c: ^Call, graph: u64) {
 	a := (^Web_Audio_Graph)(object_data(c.page, graph, &graph_vt))
 	if a != nil { worklet_realm_stop(c.page, a) }
 }
 
-WebAudio_workletNode :: proc(c: ^Call, graph: u64, inputs, outputs, params, processor: i32, output_channels: []u8) -> i32 {
+api_host_web_audio_worklet_node :: proc(c: ^Call, graph: u64, inputs, outputs, params, processor: i32, output_channels: []u8) -> i32 {
 	g := graph_of(c, graph)
-	if g == nil { return -1 }
+	if g == nil do return -1
 	return webaudio.worklet_node_create(g, int(inputs), int(outputs), int(params), processor, ([^]i32)(raw_data(output_channels))[:len(output_channels) / size_of(i32)])
 }
 
-WebAudio_workletParam :: proc(c: ^Call, graph: u64, node, index: i32, default_value, min_value, max_value: f64, a_rate: bool) {
+api_host_web_audio_worklet_param :: proc(c: ^Call, graph: u64, node, index: i32, default_value, min_value, max_value: f64, a_rate: bool) {
 	if g := graph_of(c, graph); g != nil { webaudio.worklet_param_init(g, node, int(index), f32(default_value), f32(min_value), f32(max_value), a_rate) }
 }
 
@@ -539,35 +537,35 @@ realm_worklet :: proc(c: ^Call) -> ^webaudio.Worklet {
 	return g != nil ?g.worklet: nil
 }
 
-AudioWorkletRealm_sampleRate :: proc(c: ^Call) -> f64 {
+api_host_audio_worklet_realm_sample_rate :: proc(c: ^Call) -> f64 {
 	w := realm_worklet(c)
 	return w != nil ?w.rate: 0
 }
 
-AudioWorkletRealm_frame :: proc(c: ^Call) -> f64 {
+api_host_audio_worklet_realm_frame :: proc(c: ^Call) -> f64 {
 	w := realm_worklet(c)
 	return w != nil ?f64(webaudio.worklet_frame(w)): 0
 }
 
-AudioWorkletRealm_layout :: proc(c: ^Call, layout: []u8) -> i32 {
+api_host_audio_worklet_realm_layout :: proc(c: ^Call, layout: []u8) -> i32 {
 	w := realm_worklet(c)
-	if w == nil { return 0 }
+	if w == nil do return 0
 	return i32(webaudio.worklet_layout(w, ([^]i32)(raw_data(layout))[:len(layout) / size_of(i32)]))
 }
 
-AudioWorkletRealm_read :: proc(c: ^Call, at: i32, values: []u8) {
+api_host_audio_worklet_realm_read :: proc(c: ^Call, at: i32, values: []u8) {
 	if w := realm_worklet(c); w != nil { webaudio.worklet_read(w, int(at), floats(values)) }
 }
 
-AudioWorkletRealm_write :: proc(c: ^Call, at: i32, values: []u8) {
+api_host_audio_worklet_realm_write :: proc(c: ^Call, at: i32, values: []u8) {
 	if w := realm_worklet(c); w != nil { webaudio.worklet_write(w, int(at), floats(values)) }
 }
 
-AudioWorkletRealm_finish :: proc(c: ^Call, status: i32) {
+api_host_audio_worklet_realm_finish :: proc(c: ^Call, status: i32) {
 	if w := realm_worklet(c); w != nil && status >= 0 && status < i32(webaudio.Worklet_Status.None) { webaudio.worklet_finish(w, webaudio.Worklet_Status(status)) }
 }
 
-AudioWorkletRealm_dropped :: proc(c: ^Call) -> i32 {
+api_host_audio_worklet_realm_dropped :: proc(c: ^Call) -> i32 {
 	w := realm_worklet(c)
 	return w != nil ?webaudio.worklet_take_dropped(w): -1
 }
@@ -585,8 +583,8 @@ worklet_realm_poll :: proc(p: ^Page, g: ^Worker_Global) {
 	for {
 		// (the specification: the realm's microtasks run once all its processors of a quantum have, before the next quantum)
 		if webaudio.worklet_take_checkpoint(w) { microtask_checkpoint(p) }
-		if !webaudio.worklet_has_work(w) { return }
-		if realm_halted(p) { return }
+		if !webaudio.worklet_has_work(w) do return
+		if realm_halted(p) do return
 		webaudio.worklet_take(w)
 		// (draining: the checkpoint at the end of this call waits for the end of the quantum)
 		p.objects.draining = true
@@ -601,11 +599,11 @@ worklet_realm_poll :: proc(p: ^Page, g: ^Worker_Global) {
 	}
 }
 
-WebAudio_setIir :: proc(c: ^Call, graph: u64, node: i32, feedforward, feedback: []u8) {
+api_host_web_audio_set_iir :: proc(c: ^Call, graph: u64, node: i32, feedforward, feedback: []u8) {
 	if g := graph_of(c, graph); g != nil { webaudio.iir_set(g, node, ([^]f64)(raw_data(feedforward))[:len(feedforward) / size_of(f64)], ([^]f64)(raw_data(feedback))[:len(feedback) / size_of(f64)]) }
 }
 
-WebAudio_iirResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies, magnitude, phase: []u8) {
+api_host_web_audio_iir_response :: proc(c: ^Call, graph: u64, node: i32, frequencies, magnitude, phase: []u8) {
 	g := graph_of(c, graph)
 	if g == nil || len(magnitude) < len(frequencies) || len(phase) < len(frequencies) { return }
 	webaudio.iir_frequency_response(g, node, floats(frequencies), floats(magnitude), floats(phase))
@@ -613,7 +611,7 @@ WebAudio_iirResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies, magni
 
 // The nodes of the page's AudioContexts that are in their graphs (for the tests: what a collected object leaves behind).
 web_audio_live_nodes :: proc(p: ^Page) -> int {
-	if p.media == nil { return 0 }
+	if p.media == nil do return 0
 	n := 0
 
 	for a in collections.array_to_slice(&p.media.audio_graphs) { n += webaudio.live_nodes(a.g) }

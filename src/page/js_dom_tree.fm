@@ -16,7 +16,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // Helpers shared by the js_dom_*.odin files
@@ -32,10 +31,10 @@ jd_node :: #force_inline proc(d: ^dom.Document, h: base.Handle) -> ^dom.Node { r
 @(private)
 jd_document_element :: proc(d: ^dom.Document) -> base.Handle {
 	r := dom.get(d, d.root)
-	if r == nil { return base.NIL_HANDLE }
+	if r == nil do return base.NIL_HANDLE
 
 	for ch := r.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if dom.get(d, ch).kind == .Element { return ch }
+		if dom.get(d, ch).kind == .Element do return ch
 	}
 
 	return base.NIL_HANDLE
@@ -45,11 +44,11 @@ jd_document_element :: proc(d: ^dom.Document) -> base.Handle {
 @(private)
 jd_child_named :: proc(d: ^dom.Document, h: base.Handle, name: string) -> base.Handle {
 	n := dom.get(d, h)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		cn := dom.get(d, ch)
-		if cn.kind == .Element && cn.ns == .HTML && cn.name == name { return ch }
+		if cn.kind == .Element && cn.ns == .HTML && cn.name == name do return ch
 	}
 
 	return base.NIL_HANDLE
@@ -60,7 +59,7 @@ jd_child_named :: proc(d: ^dom.Document, h: base.Handle, name: string) -> base.H
 jd_body :: proc(d: ^dom.Document) -> base.Handle {
 	de := jd_document_element(d)
 	n  := jd_node(d, de)
-	if n == nil || n.name != "html" || n.ns != .HTML { return base.NIL_HANDLE }
+	if n == nil || n.name != "html" || n.ns != .HTML do return base.NIL_HANDLE
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		cn := dom.get(d, ch)
@@ -74,7 +73,7 @@ jd_body :: proc(d: ^dom.Document) -> base.Handle {
 jd_head :: proc(d: ^dom.Document) -> base.Handle {
 	de := jd_document_element(d)
 	n  := jd_node(d, de)
-	if n == nil || n.name != "html" { return base.NIL_HANDLE }
+	if n == nil || n.name != "html" do return base.NIL_HANDLE
 	return jd_child_named(d, de, "head")
 }
 
@@ -103,18 +102,18 @@ is_ascii_ws :: #force_inline proc(c: u8) -> bool { return c == ' ' || c == '\t' 
 // contain ASCII whitespace, NUL, '/', '>' ; an element name not starting with a letter is stricter).
 @(private)
 valid_element_name :: proc(name: string) -> bool {
-	if name == "" { return false }
+	if name == "" do return false
 	c := name[0]
 	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
 		for i in 1..<len(name) {
 			b := name[i]
-			if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' { return false }
+			if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' do return false
 		}
 
 		return true
 	}
 	// (not a letter first: ':', '_' or non-ASCII, then what XML's names take)
-	if c != ':' && c != '_' && c < 0x80 { return false }
+	if c != ':' && c != '_' && c < 0x80 do return false
 
 	for i in 1..<len(name) {
 		b := name[i]
@@ -126,11 +125,11 @@ valid_element_name :: proc(name: string) -> bool {
 
 @(private)
 valid_attribute_name :: proc(name: string) -> bool {
-	if name == "" { return false }
+	if name == "" do return false
 
 	for i in 0..<len(name) {
 		b := name[i]
-		if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' || b == '=' { return false }
+		if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' || b == '=' do return false
 	}
 
 	return true
@@ -139,11 +138,11 @@ valid_attribute_name :: proc(name: string) -> bool {
 // DOM "valid namespace prefix".
 @(private)
 valid_namespace_prefix :: proc(prefix: string) -> bool {
-	if prefix == "" { return false }
+	if prefix == "" do return false
 
 	for i in 0..<len(prefix) {
 		b := prefix[i]
-		if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' { return false }
+		if is_ascii_ws(b) || b == 0 || b == '/' || b == '>' do return false
 	}
 
 	return true
@@ -152,7 +151,7 @@ valid_namespace_prefix :: proc(prefix: string) -> bool {
 ////////////////////////////////
 // Node
 
-Node_nodeName :: proc(c: ^Call, node: Api_Node) -> string {
+api_host_node_node_name :: proc(c: ^Call, node: Api_Node) -> string {
 	n := node.data
 	switch n.kind {
 	case .Element: return jd_qualified_name(c.page.doc, H(node.handle), true)
@@ -166,7 +165,7 @@ Node_nodeName :: proc(c: ^Call, node: Api_Node) -> string {
 }
 
 // A document of its own (DOMParser's, createHTMLDocument's) has the URL of the page but not its <base>.
-Node_baseURI :: proc(c: ^Call, node: Api_Node) -> string {
+api_host_node_base_uri :: proc(c: ^Call, node: Api_Node) -> string {
 	p := c.page
 	h := (.As_Document in node.data.flags) ?H(node.handle): node_document(p, H(node.handle))
 	if n := dom.get(p.doc, h); n != nil && (.As_Document in n.flags) { return p.env.location.href }
@@ -184,7 +183,7 @@ document_base_url :: proc(p: ^Page) -> string {
 // next call of a script): resolve with it and let go of it.
 document_base_url_parsed :: proc(p: ^Page) -> ^url.URL {
 	bc := base_url_current(p)
-	if bc == nil { return nil }
+	if bc == nil do return nil
 	if bc.parse == .Not_Tried {
 		parsed, ok := url.parse_absolute(bc.href, base.process_allocator())
 		bc.parse    = .Not_A_Url
@@ -215,7 +214,7 @@ Base_Url_Cache :: struct {
 // registered then: the caller computes it).
 @(private)
 base_url_current :: proc(p: ^Page) -> ^Base_Url_Cache {
-	if p.closed || p.scope == nil || p.scope.closing || p.doc == nil { return nil }
+	if p.closed || p.scope == nil || p.scope.closing || p.doc == nil do return nil
 	bc       := &p.base_url
 	d        := p.doc
 	location := p.env.location.href
@@ -264,7 +263,7 @@ document_base_url_uncached :: proc(p: ^Page) -> string {
 	if head != base.NIL_HANDLE {
 		for ch := dom.get(d, head).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 			n := dom.get(d, ch)
-			if n.kind != .Element || n.name != "base" { continue }
+			if n.kind != .Element || n.name != "base" do continue
 			if href, ok := dom.get_attribute(d, ch, "href"); ok {
 				if r, rok := resolve_against(href, p.env.location.href); rok {
 					out := (strings.clone(r, context.temp_allocator) or_else "")
@@ -279,7 +278,7 @@ document_base_url_uncached :: proc(p: ^Page) -> string {
 	return p.env.location.href
 }
 
-Node_isConnected :: proc(c: ^Call, node: Api_Node) -> bool { return dom.is_connected(c.page.doc, H(node.handle)) }
+api_host_node_is_connected :: proc(c: ^Call, node: Api_Node) -> bool { return dom.is_connected(c.page.doc, H(node.handle)) }
 
 // The document the contents of the page's <template>s belong to (HTML "appropriate template contents owner document"):
 // one without browsing context or custom element registry, so what a library makes there with ownerDocument.createElement
@@ -300,8 +299,8 @@ template_owner_document :: proc(p: ^Page) -> base.Handle {
 	return f
 }
 
-Node_ownerDocument :: proc(c: ^Call, node: Api_Node) -> u64 {
-	if node.data.kind == .Document || (.As_Document in node.data.flags) { return 0 }
+api_host_node_owner_document :: proc(c: ^Call, node: Api_Node) -> u64 {
+	if node.data.kind == .Document || (.As_Document in node.data.flags) do return 0
 	return u64(node_document(c.page, H(node.handle)))
 }
 
@@ -311,50 +310,50 @@ Node_ownerDocument :: proc(c: ^Call, node: Api_Node) -> u64 {
 node_document :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 	d := p.doc
 	r := dom.shadow_including_root(d, h)
-	if r == d.root { return r }
+	if r == d.root do return r
 	n := dom.get(d, r)
-	if n == nil { return d.root }
-	if .As_Document in n.flags { return r }
+	if n == nil do return d.root
+	if .As_Document in n.flags do return r
 	if n.kind == .Fragment && (.Held in n.flags) { return template_owner_document(p) }
-	if n.doc != base.NIL_HANDLE && dom.get(d, n.doc) != nil { return n.doc }
+	if n.doc != base.NIL_HANDLE && dom.get(d, n.doc) != nil do return n.doc
 	return d.root
 }
 
-Node_parentElement :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_node_parent_element :: proc(c: ^Call, node: Api_Node) -> u64 {
 	p := node.data.parent
 	return jd_is_element(c.page.doc, p) ?u64(p): 0
 }
 
-Node_hasChildNodes :: proc(c: ^Call, node: Api_Node) -> bool { return node.data.first_child != base.NIL_HANDLE }
+api_host_node_has_child_nodes :: proc(_: ^Call, node: Api_Node) -> bool { return node.data.first_child != base.NIL_HANDLE }
 
-Node_nodeValue :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
-	if jd_is_char_data(node.data) { return node.data.text, .None }
+api_host_node_node_value :: proc(_: ^Call, node: Api_Node) -> (string, Api_Error) {
+	if jd_is_char_data(node.data) do return node.data.text, .None
 	return "", .Not_Found
 }
 
-Node_set_nodeValue :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error {
+api_host_node_set_node_value :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error {
 	if jd_is_char_data(node.data) { dom.set_data(c.page.doc, H(node.handle), value) }
 	return .None
 }
 
-Node_textContent :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
+api_host_node_text_content :: proc(c: ^Call, node: Api_Node) -> (string, Api_Error) {
 	#partial switch node.data.kind {
 	case .Document, .Doctype: return "", .Not_Found
-	case .Fragment: if .As_Document in node.data.flags { return "", .Not_Found }
+	case .Fragment: if .As_Document in node.data.flags do return "", .Not_Found
 	}
 	return dom.text_content(c.page.doc, H(node.handle)), .None
 }
 
-Node_set_textContent :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error {
+api_host_node_set_web_text_content :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error {
 	#partial switch node.data.kind {
 	case .Document, .Doctype: return .None
 	}
 	return dom_error(dom.set_text_content(c.page.doc, H(node.handle), value))
 }
 
-Node_normalize :: proc(c: ^Call, node: Api_Node) { dom.normalize(c.page.doc, H(node.handle)) }
+api_host_node_normalize :: proc(c: ^Call, node: Api_Node) { dom.normalize(c.page.doc, H(node.handle)) }
 
-Node_cloneNode :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error) {
+api_host_node_clone_node :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error) {
 	if node.data.kind == .Document { return 0, fail(c, .Not_Supported, "cloneNode: this browser has one document per page; the document cannot be cloned") }
 	if .Is_Shadow in node.data.flags { return 0, fail(c, .Not_Supported, "A shadow root cannot be cloned.") }
 	h := dom.clone_node(c.page.doc, H(node.handle), deep)
@@ -368,7 +367,7 @@ Node_cloneNode :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error)
 	return u64(h), .None
 }
 
-Document_importNodeCopy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error) {
+api_host_document_import_node_copy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error) {
 	if node.data.kind == .Document { return 0, fail(c, .Not_Supported, "importNode: this browser has one document per page; the document cannot be imported") }
 	if .Is_Shadow in node.data.flags { return 0, fail(c, .Not_Supported, "A shadow root cannot be imported.") }
 	h := dom.clone_node(c.page.doc, H(node.handle), deep)
@@ -378,19 +377,19 @@ Document_importNodeCopy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, A
 	return u64(h), .None
 }
 
-Node_isEqualNode :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
-	if other.data == nil { return false }
+api_host_node_is_equal_node :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
+	if other.data == nil do return false
 	return dom.is_equal_node(c.page.doc, H(node.handle), H(other.handle))
 }
 
-Node_isSameNode :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool { return node.handle == other.handle }
+api_host_node_is_same_node :: proc(_: ^Call, node: Api_Node, other: Api_Node) -> bool { return node.handle == other.handle }
 
-Node_compareDocumentPosition :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> u32 {
+api_host_node_compare_document_position :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> u32 {
 	return u32(dom.compare_document_position(c.page.doc, H(node.handle), H(other.handle)))
 }
 
-Node_contains :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
-	if other.data == nil { return false }
+api_host_node_contains :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
+	if other.data == nil do return false
 	return dom.contains(c.page.doc, H(node.handle), H(other.handle))
 }
 
@@ -398,7 +397,7 @@ Node_contains :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
 @(private)
 lookup_element_of :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
 	n := dom.get(d, h)
-	if n == nil { return base.NIL_HANDLE }
+	if n == nil do return base.NIL_HANDLE
 	#partial switch n.kind {
 	case .Element: return h
 	case .Document: return jd_document_element(d)
@@ -409,12 +408,12 @@ lookup_element_of :: proc(d: ^dom.Document, h: base.Handle) -> base.Handle {
 
 @(private)
 locate_namespace :: proc(d: ^dom.Document, h: base.Handle, prefix: string) -> (string, bool) {
-	if prefix == "xml" { return dom.NS_XML, true }
-	if prefix == "xmlns" { return dom.NS_XMLNS, true }
+	if prefix == "xml" do return dom.NS_XML, true
+	if prefix == "xmlns" do return dom.NS_XMLNS, true
 
 	for el := lookup_element_of(d, h); el != base.NIL_HANDLE; {
 		uri := dom.ns_uri(d, el)
-		if uri != "" && dom.ns_prefix(d, el) == prefix { return uri, true }
+		if uri != "" && dom.ns_prefix(d, el) == prefix do return uri, true
 		// its xmlns="" or xmlns:prefix="" attribute (of the XMLNS namespace)
 		if v, ok := dom.get_attribute_ns(d, el, dom.ATTR_NS_XMLNS, prefix == "" ?"xmlns": prefix); ok { return v, v != "" }
 		n := dom.get(d, el)
@@ -424,9 +423,9 @@ locate_namespace :: proc(d: ^dom.Document, h: base.Handle, prefix: string) -> (s
 	return "", false
 }
 
-Node_lookupPrefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> (string, Api_Error) {
+api_host_node_lookup_prefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> (string, Api_Error) {
 	ns, has := namespace.?
-	if !has || ns == "" { return "", .Not_Found }
+	if !has || ns == "" do return "", .Not_Found
 	d := c.page.doc
 
 	for el := lookup_element_of(d, H(node.handle)); el != base.NIL_HANDLE; {
@@ -443,27 +442,27 @@ Node_lookupPrefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) ->
 	return "", .Not_Found
 }
 
-Node_lookupNamespaceURI :: proc(c: ^Call, node: Api_Node, prefix: Maybe(string)) -> (string, Api_Error) {
+api_host_node_lookup_namespace_uri :: proc(c: ^Call, node: Api_Node, prefix: Maybe(string)) -> (string, Api_Error) {
 	p, _    := prefix.?
 	uri, ok := locate_namespace(c.page.doc, H(node.handle), p)
-	if !ok || uri == "" { return "", .Not_Found }
+	if !ok || uri == "" do return "", .Not_Found
 	return uri, .None
 }
 
-Node_isDefaultNamespace :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> bool {
+api_host_node_is_default_namespace :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> bool {
 	ns, _  := namespace.?
 	uri, _ := locate_namespace(c.page.doc, H(node.handle), "")
 	return uri == ns
 }
 
-Node_rootNode :: proc(c: ^Call, node: Api_Node) -> u64 { return u64(dom.tree_root(c.page.doc, H(node.handle))) }
+api_host_node_root_node :: proc(c: ^Call, node: Api_Node) -> u64 { return u64(dom.tree_root(c.page.doc, H(node.handle))) }
 
-Node_length :: proc(c: ^Call, node: Api_Node) -> u32 { return u32(node_length(c.page.doc, H(node.handle))) }
+api_host_node_length :: proc(c: ^Call, node: Api_Node) -> u32 { return u32(node_length(c.page.doc, H(node.handle))) }
 
 // DOM "length" of a node: UTF-16 code units of character data, else the number of children (doctype: 0).
 node_length :: proc(d: ^dom.Document, h: base.Handle) -> int {
 	n := dom.get(d, h)
-	if n == nil { return 0 }
+	if n == nil do return 0
 	#partial switch n.kind {
 	case .Text, .Comment: return base.utf16_length(n.text)
 	case .Doctype: return 0
@@ -471,18 +470,18 @@ node_length :: proc(d: ^dom.Document, h: base.Handle) -> int {
 	return dom.child_count(d, h)
 }
 
-Node_pinAll :: proc(c: ^Call, nodes: []u64) {
+api_host_node_pin_all :: proc(c: ^Call, nodes: []u64) {
 	d := jd_doc(c)
-	if d == nil { return }
+	if d == nil do return
 
 	for h in nodes { dom.pin(d, H(h)) }
 }
 
 // From the engine's collection (the wrappers and node lists it finalized): nothing runs when the call ends.
-Node_unpinAll :: proc(c: ^Call, nodes: []u64) {
+api_host_node_unpin_all :: proc(c: ^Call, nodes: []u64) {
 	c.hold_reactions = true
 	d := jd_doc(c)
-	if d == nil { return }
+	if d == nil do return
 
 	for h in nodes { dom.unpin(d, H(h)) }
 }
@@ -497,7 +496,7 @@ is_parent_kind :: #force_inline proc(n: ^dom.Node) -> bool { return n.kind == .D
 @(private)
 has_element_child :: proc(d: ^dom.Document, parent: base.Handle, except := base.NIL_HANDLE) -> bool {
 	for ch := dom.get(d, parent).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if ch != except && dom.get(d, ch).kind == .Element { return true }
+		if ch != except && dom.get(d, ch).kind == .Element do return true
 	}
 
 	return false
@@ -506,7 +505,7 @@ has_element_child :: proc(d: ^dom.Document, parent: base.Handle, except := base.
 @(private)
 has_doctype_child :: proc(d: ^dom.Document, parent: base.Handle, except := base.NIL_HANDLE) -> bool {
 	for ch := dom.get(d, parent).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if ch != except && dom.get(d, ch).kind == .Doctype { return true }
+		if ch != except && dom.get(d, ch).kind == .Doctype do return true
 	}
 
 	return false
@@ -515,7 +514,7 @@ has_doctype_child :: proc(d: ^dom.Document, parent: base.Handle, except := base.
 @(private)
 doctype_following :: proc(d: ^dom.Document, child: base.Handle) -> bool {
 	for s := dom.get(d, child).next; s != base.NIL_HANDLE; s = dom.get(d, s).next {
-		if dom.get(d, s).kind == .Doctype { return true }
+		if dom.get(d, s).kind == .Doctype do return true
 	}
 
 	return false
@@ -524,7 +523,7 @@ doctype_following :: proc(d: ^dom.Document, child: base.Handle) -> bool {
 @(private)
 element_preceding :: proc(d: ^dom.Document, child: base.Handle) -> bool {
 	for s := dom.get(d, child).prev; s != base.NIL_HANDLE; s = dom.get(d, s).prev {
-		if dom.get(d, s).kind == .Element { return true }
+		if dom.get(d, s).kind == .Element do return true
 	}
 
 	return false
@@ -552,9 +551,9 @@ check_insert :: proc(c: ^Call, parent, node, child: base.Handle, replacing: bool
 	if n.kind == .Document || (.As_Document in n.flags) { return fail(c, .Hierarchy, "Nodes of type '#document' may not be inserted inside nodes of type '#document-fragment' or elsewhere.") }
 	if n.kind == .Text && p_doc { return fail(c, .Hierarchy, "Nodes of type '#text' may not be inserted inside nodes of type '#document'.") }
 	if n.kind == .Doctype && !p_doc { return fail(c, .Hierarchy, "A doctype may only be a child of the document.") }
-	if !p_doc { return .None }
+	if !p_doc do return .None
 	except := replacing ?child: base.NIL_HANDLE
-	if replacing_all && n.kind != .Fragment { return .None }
+	if replacing_all && n.kind != .Fragment do return .None
 	#partial switch n.kind {
 	case .Fragment:
 		elements := 0
@@ -606,7 +605,7 @@ insert_node :: proc(d: ^dom.Document, parent, node, child: base.Handle) {
 		for {
 			f     := dom.get(d, node)
 			first := f.first_child
-			if first == base.NIL_HANDLE { break }
+			if first == base.NIL_HANDLE do break
 			dom.detach(d, first)
 			dom.insert_before(d, parent, first, child)
 		}
@@ -631,7 +630,7 @@ pre_insert :: proc(c: ^Call, parent, node, child: base.Handle) -> Api_Error {
 @(private)
 replace_child :: proc(c: ^Call, parent, node, child: base.Handle) -> Api_Error {
 	if err := check_insert(c, parent, node, child, true); err != .None { return err }
-	if node == child { return .None }
+	if node == child do return .None
 	d   := c.page.doc
 	ref := dom.get(d, child).next
 	if ref == node { ref = dom.get(d, node).next }
@@ -657,7 +656,7 @@ replace_all :: proc(d: ^dom.Document, parent, node: base.Handle) {
 	for {
 		p     := dom.get(d, parent)
 		first := p.first_child
-		if first == base.NIL_HANDLE { break }
+		if first == base.NIL_HANDLE do break
 		dom.detach(d, first)
 		dom.destroy_unpinned(d, first)
 	}
@@ -665,22 +664,22 @@ replace_all :: proc(d: ^dom.Document, parent, node: base.Handle) {
 	if node != base.NIL_HANDLE { insert_node(d, parent, node, base.NIL_HANDLE) }
 }
 
-Node_preInsert :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
+api_host_node_pre_insert :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
 	return pre_insert(c, H(parent.handle), H(node.handle), H(child.handle))
 }
 
-Node_moveBefore :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
+api_host_node_move_before :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
 	s        := scripts_of(c.page)
 	s.moving += 1
 	defer s.moving -= 1
 	return pre_insert(c, H(parent.handle), H(node.handle), H(child.handle))
 }
 
-Node_replaceChildChecked :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
+api_host_node_replace_child_checked :: proc(c: ^Call, parent: Api_Node, node: Api_Node, child: Api_Node) -> Api_Error {
 	return replace_child(c, H(parent.handle), H(node.handle), H(child.handle))
 }
 
-Node_preRemove :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error {
+api_host_node_pre_remove :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error {
 	if child.data.parent != H(parent.handle) { return fail(c, .Not_Found, "The node to be removed is not a child of this node.") }
 	d := c.page.doc
 	dom.detach(d, H(child.handle))
@@ -688,8 +687,8 @@ Node_preRemove :: proc(c: ^Call, parent: Api_Node, child: Api_Node) -> Api_Error
 	return .None
 }
 
-ChildNode_remove :: proc(c: ^Call, node: Api_Node) {
-	if node.data.parent == base.NIL_HANDLE { return }
+api_host_child_node_remove :: proc(c: ^Call, node: Api_Node) {
+	if node.data.parent == base.NIL_HANDLE do return
 	d := c.page.doc
 	dom.detach(d, H(node.handle))
 	dom.destroy_unpinned(d, H(node.handle))
@@ -707,16 +706,16 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 		i    += 1
 		switch kind {
 		case 0:
-			if i + 8 > len(items) { return out, false }
+			if i + 8 > len(items) do return out, false
 			h: u64
 
 			for k in 0..<8 { h |= u64(items[i + k]) << (8 * uint(k)) }
 
 			i += 8
-			if dom.get(d, H(h)) == nil { return out, false }
+			if dom.get(d, H(h)) == nil do return out, false
 			collections.array_append(&out, H(h))
 		case 1:
-			if i + 4 > len(items) { return out, false }
+			if i + 4 > len(items) do return out, false
 			n := int(u32(items[i]) | u32(items[i + 1]) << 8 | u32(items[i + 2]) << 16 | u32(items[i + 3]) << 24)
 			i += 4
 			if n > len(items) - i || !base.utf8_valid(string(items[i:i + n])) { return out, false }
@@ -735,8 +734,8 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 @(private)
 convert_nodes :: proc(c: ^Call, nodes: []base.Handle) -> (base.Handle, Api_Error) {
 	d := c.page.doc
-	if len(nodes) == 0 { return base.NIL_HANDLE, .None }
-	if len(nodes) == 1 { return nodes[0], .None }
+	if len(nodes) == 0 do return base.NIL_HANDLE, .None
+	if len(nodes) == 1 do return nodes[0], .None
 	frag := dom.create_fragment(d)
 
 	for n in nodes {
@@ -755,13 +754,13 @@ discard_unused :: proc(d: ^dom.Document, node: base.Handle) {
 	if n := dom.get(d, node); n != nil && n.parent == base.NIL_HANDLE { dom.destroy_unpinned(d, node) }
 }
 
-Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Api_Error {
+api_host_node_insert_items :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Api_Error {
 	d         := c.page.doc
 	this      := H(node.handle)
 	nodes, ok := unpack_items(d, items)
 	if !ok { return fail(c, .Type, "invalid argument list") }
 	in_nodes :: proc(nodes: []base.Handle, h: base.Handle) -> bool {
-		for x in nodes { if x == h { return true } }
+		for x in nodes { if x == h do return true }
 
 		return false
 	}
@@ -769,7 +768,7 @@ Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Ap
 	case 0, 1, 2: // prepend, append, replaceChildren
 		if !is_parent_kind(node.data) && nodes.count > 0 { return fail(c, .Hierarchy, "This node cannot have children.") }
 		one, err := convert_nodes(c, collections.array_to_slice(&nodes))
-		if err != .None { return err }
+		if err != .None do return err
 		if one == base.NIL_HANDLE {
 			if mode == 2 { replace_all(d, this, base.NIL_HANDLE) }
 			return .None
@@ -805,7 +804,7 @@ Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Ap
 			viable = next
 		}
 		one, err := convert_nodes(c, collections.array_to_slice(&nodes))
-		if err != .None { return err }
+		if err != .None do return err
 		if mode == 3 {
 			viable = viable != base.NIL_HANDLE ?dom.get(d, viable).next: dom.get(d, parent).first_child
 		}
@@ -829,27 +828,27 @@ Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Ap
 ////////////////////////////////
 // ParentNode, ChildNode, NonElementParentNode
 
-ParentNode_firstElementChild :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_parent_node_first_element_child :: proc(c: ^Call, node: Api_Node) -> u64 {
 	d := c.page.doc
 
 	for ch := node.data.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if dom.get(d, ch).kind == .Element { return u64(ch) }
+		if dom.get(d, ch).kind == .Element do return u64(ch)
 	}
 
 	return 0
 }
 
-ParentNode_lastElementChild :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_parent_node_last_element_child :: proc(c: ^Call, node: Api_Node) -> u64 {
 	d := c.page.doc
 
 	for ch := node.data.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev {
-		if dom.get(d, ch).kind == .Element { return u64(ch) }
+		if dom.get(d, ch).kind == .Element do return u64(ch)
 	}
 
 	return 0
 }
 
-ParentNode_childElementCount :: proc(c: ^Call, node: Api_Node) -> u32 {
+api_host_parent_node_child_element_count :: proc(c: ^Call, node: Api_Node) -> u32 {
 	d := c.page.doc
 	k: u32
 
@@ -860,40 +859,40 @@ ParentNode_childElementCount :: proc(c: ^Call, node: Api_Node) -> u32 {
 	return k
 }
 
-NonDocumentTypeChildNode_previousElementSibling :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_non_document_type_child_node_previous_element_sibling :: proc(c: ^Call, node: Api_Node) -> u64 {
 	d := c.page.doc
 
 	for s := node.data.prev; s != base.NIL_HANDLE; s = dom.get(d, s).prev {
-		if dom.get(d, s).kind == .Element { return u64(s) }
+		if dom.get(d, s).kind == .Element do return u64(s)
 	}
 
 	return 0
 }
 
-NonDocumentTypeChildNode_nextElementSibling :: proc(c: ^Call, node: Api_Node) -> u64 {
+api_host_non_document_type_child_node_next_element_sibling :: proc(c: ^Call, node: Api_Node) -> u64 {
 	d := c.page.doc
 
 	for s := node.data.next; s != base.NIL_HANDLE; s = dom.get(d, s).next {
-		if dom.get(d, s).kind == .Element { return u64(s) }
+		if dom.get(d, s).kind == .Element do return u64(s)
 	}
 
 	return 0
 }
 
-NonElementParentNode_getElementById :: proc(c: ^Call, node: Api_Node, id: string) -> u64 {
+api_host_non_element_parent_node_get_element_by_id :: proc(c: ^Call, node: Api_Node, id: string) -> u64 {
 	return u64(dom.find_by_id_in(c.page.doc, H(node.handle), id))
 }
 
 ////////////////////////////////
 // CharacterData, Text, DocumentType
 
-CharacterData_data :: proc(c: ^Call, node: Api_Node) -> string { return jd_is_char_data(node.data) ?node.data.text: "" }
+api_host_character_data_data :: proc(_: ^Call, node: Api_Node) -> string { return jd_is_char_data(node.data) ?node.data.text: "" }
 
-CharacterData_set_data :: proc(c: ^Call, node: Api_Node, value: string) {
+api_host_character_data_set_data :: proc(c: ^Call, node: Api_Node, value: string) {
 	if jd_is_char_data(node.data) { dom.set_data(c.page.doc, H(node.handle), value) }
 }
 
-CharacterData_length :: proc(c: ^Call, node: Api_Node) -> u32 { return jd_is_char_data(node.data) ?u32(base.utf16_length(node.data.text)): 0 }
+api_host_character_data_length :: proc(_: ^Call, node: Api_Node) -> u32 { return jd_is_char_data(node.data) ?u32(base.utf16_length(node.data.text)): 0 }
 
 // DOM "replace data": UTF-16 offsets; Index_Size past the length. One scan of the text, up to the end of the range
 // (base.utf16_range).
@@ -901,7 +900,7 @@ CharacterData_length :: proc(c: ^Call, node: Api_Node) -> u32 { return jd_is_cha
 replace_data :: proc(c: ^Call, h: base.Handle, offset, count: u32, data: string) -> Api_Error {
 	d := c.page.doc
 	n := dom.get(d, h)
-	if n == nil || !jd_is_char_data(n) { return .None }
+	if n == nil || !jd_is_char_data(n) do return .None
 	a, b, ok := base.utf16_range(n.text, int(offset), int(count))
 	if !ok { return fail(c, .Index_Size, "The offset is greater than the node's length.") }
 	out := (strings.concatenate([]string {n.text[:a], data, n.text[b:]}, context.temp_allocator) or_else "")
@@ -909,32 +908,32 @@ replace_data :: proc(c: ^Call, h: base.Handle, offset, count: u32, data: string)
 	return .None
 }
 
-CharacterData_substringData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> (string, Api_Error) {
-	if !jd_is_char_data(node.data) { return "", .None }
+api_host_character_data_substring_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> (string, Api_Error) {
+	if !jd_is_char_data(node.data) do return "", .None
 	t        := node.data.text
 	a, b, ok := base.utf16_range(t, int(offset), int(count))
 	if !ok { return "", fail(c, .Index_Size, "The offset is greater than the node's length.") }
 	return t[a:b], .None
 }
 
-CharacterData_appendData :: proc(c: ^Call, node: Api_Node, data: string) {
-	if !jd_is_char_data(node.data) { return }
+api_host_character_data_append_data :: proc(c: ^Call, node: Api_Node, data: string) {
+	if !jd_is_char_data(node.data) do return
 	dom.set_data(c.page.doc, H(node.handle), (strings.concatenate([]string {node.data.text, data}, context.temp_allocator) or_else ""))
 }
 
-CharacterData_insertData :: proc(c: ^Call, node: Api_Node, offset: u32, data: string) -> Api_Error {
+api_host_character_data_insert_data :: proc(c: ^Call, node: Api_Node, offset: u32, data: string) -> Api_Error {
 	return replace_data(c, H(node.handle), offset, 0, data)
 }
 
-CharacterData_deleteData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> Api_Error {
+api_host_character_data_delete_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> Api_Error {
 	return replace_data(c, H(node.handle), offset, count, "")
 }
 
-CharacterData_replaceData :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32, data: string) -> Api_Error {
+api_host_character_data_replace_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32, data: string) -> Api_Error {
 	return replace_data(c, H(node.handle), offset, count, data)
 }
 
-Text_splitText :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error) {
+api_host_text_split_text :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error) {
 	d := c.page.doc
 	h := H(node.handle)
 	if node.data.kind != .Text { return 0, fail(c, .Invalid_Handle, "splitText: not a Text node") }
@@ -951,7 +950,7 @@ Text_splitText :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error
 	return u64(nt), .None
 }
 
-Text_wholeText :: proc(c: ^Call, node: Api_Node) -> string {
+api_host_text_whole_text :: proc(c: ^Call, node: Api_Node) -> string {
 	d     := c.page.doc
 	h     := H(node.handle)
 	first := h
@@ -967,18 +966,18 @@ Text_wholeText :: proc(c: ^Call, node: Api_Node) -> string {
 
 @(private)
 doctype_field :: proc(n: ^dom.Node, name: string) -> string {
-	if n.kind != .Doctype { return "" }
+	if n.kind != .Doctype do return ""
 
-	for a in n.attrs { if a.name == name { return a.value } }
+	for a in n.attrs { if a.name == name do return a.value }
 
 	return ""
 }
 
-DocumentType_name :: proc(c: ^Call, node: Api_Node) -> string { return node.data.kind == .Doctype ?node.data.name: "" }
+api_host_document_type_name :: proc(_: ^Call, node: Api_Node) -> string { return node.data.kind == .Doctype ?node.data.name: "" }
 
-DocumentType_publicId :: proc(c: ^Call, node: Api_Node) -> string { return doctype_field(node.data, "publicId") }
+api_host_document_type_public_id :: proc(_: ^Call, node: Api_Node) -> string { return doctype_field(node.data, "publicId") }
 
-DocumentType_systemId :: proc(c: ^Call, node: Api_Node) -> string { return doctype_field(node.data, "systemId") }
+api_host_document_type_system_id :: proc(_: ^Call, node: Api_Node) -> string { return doctype_field(node.data, "systemId") }
 
 ////////////////////////////////
 // Document
@@ -986,9 +985,9 @@ DocumentType_systemId :: proc(c: ^Call, node: Api_Node) -> string { return docty
 @(private)
 no_document :: proc(c: ^Call) -> Api_Error { return fail(c, .Invalid_Handle, "no document in a worker") }
 
-Document_createElementChecked :: proc(c: ^Call, local_name: string) -> (u64, Api_Error) {
+api_host_document_create_element_checked :: proc(c: ^Call, local_name: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if !valid_element_name(local_name) { return 0, fail(c, .Invalid_Character, "The tag name provided is not a valid name.") }
 	if e := create_quota(c, d, len(local_name)); e != .None { return 0, e }
 	h: base.Handle
@@ -1010,9 +1009,9 @@ create_quota :: proc(c: ^Call, d: ^dom.Document, bytes: int) -> Api_Error {
 	return .None
 }
 
-Document_createElementInert :: proc(c: ^Call, local_name: string) -> (u64, Api_Error) {
+api_host_document_create_element_inert :: proc(c: ^Call, local_name: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if !valid_element_name(local_name) { return 0, fail(c, .Invalid_Character, "The tag name provided is not a valid name.") }
 	if e := create_quota(c, d, len(local_name)); e != .None { return 0, e }
 	return u64(dom.create_element(d, local_name)), .None
@@ -1039,40 +1038,39 @@ validate_and_extract :: proc(c: ^Call, namespace: Maybe(string), qualified: stri
 	return
 }
 
-Document_createElementNSChecked :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> (u64, Api_Error) {
+api_host_document_create_element_ns_checked :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
-	ns, prefix, local, err := validate_and_extract(c, namespace, qualified_name, true)
-	if err != .None { return 0, err }
+	if d == nil do return 0, no_document(c)
+	ns, prefix, local := validate_and_extract(c, namespace, qualified_name, true) or_return
 	if e := create_quota(c, d, len(qualified_name)); e != .None { return 0, e }
 	if dom.is_xml_document(dom.get(d, d.root)) { return u64(xml_create_element(d, ns, prefix, local)), .None }
 	h := dom.create_element_ns(d, local, dom.namespace_of(ns), ns, prefix)
 	// the local name as given (createElementNS lower-cases nothing); an SVG name in its own case stays the browser's
 	// lower-case form, that the bindings give its case back
-	if n := dom.get(d, h); n.name != local && !(n.ns == .SVG && svg_case(SVG_ELEMENTS[:], n.name) == local) { dom.set_name(n, local) }
+	if n := dom.get(d, h); n.name != local && !(n.ns == .SVG && svg_case(SVG_ELEMENTS, n.name) == local) { dom.set_name(n, local) }
 	return u64(h), .None
 }
 
-Document_validateAttributeNS :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> Api_Error {
+api_host_document_validate_attribute_ns :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> Api_Error {
 	_, _, _, err := validate_and_extract(c, namespace, qualified_name, false)
 	return err
 }
 
-Document_createDocumentFragment :: proc(c: ^Call) -> (u64, Api_Error) {
+api_host_document_create_document_fragment :: proc(c: ^Call) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if e := create_quota(c, d, 0); e != .None { return 0, e }
 	return u64(dom.create_fragment(d)), .None
 }
 
-Document_createComment :: proc(c: ^Call, data: string) -> (u64, Api_Error) {
+api_host_document_create_comment :: proc(c: ^Call, data: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	if e := create_quota(c, d, len(data)); e != .None { return 0, e }
 	return u64(dom.create_comment(d, data)), .None
 }
 
-Document_adoptNode :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64, Api_Error) {
+api_host_document_adopt_node :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64, Api_Error) {
 	if node.data.kind == .Document || (.As_Document in node.data.flags) { return 0, fail(c, .Not_Supported, "The node provided is a document, which may not be adopted.") }
 	if .Is_Shadow in node.data.flags { return 0, fail(c, .Hierarchy, "The node provided is a shadow root, which may not be adopted.") }
 	d := c.page.doc
@@ -1082,22 +1080,22 @@ Document_adoptNode :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64
 	return node.handle, .None
 }
 
-Document_documentURI :: proc(c: ^Call, document: Api_Node) -> string {
+api_host_document_document_uri :: proc(c: ^Call, document: Api_Node) -> string {
 	return (.Blank_Url in document.data.flags) ?"about:blank": c.page.env.location.href
 }
 
-Document_compatMode :: proc(c: ^Call) -> string {
+api_host_document_compat_mode :: proc(c: ^Call) -> string {
 	d := jd_doc(c)
 	return d != nil && d.mode == .Quirks ?"BackCompat": "CSS1Compat"
 }
 
 // The document's encoding (WHATWG name); the page decodes every document to UTF-8 (html.decode_document) and keeps
 // the encoding it decoded from (adopt_document).
-Document_characterSet :: proc(c: ^Call) -> string { return document_encoding(c.page) }
+api_host_document_character_set :: proc(c: ^Call) -> string { return document_encoding(c.page) }
 
-Document_charset :: proc(c: ^Call) -> string { return document_encoding(c.page) }
+api_host_document_charset :: proc(c: ^Call) -> string { return document_encoding(c.page) }
 
-Document_inputEncoding :: proc(c: ^Call) -> string { return document_encoding(c.page) }
+api_host_document_input_encoding :: proc(c: ^Call) -> string { return document_encoding(c.page) }
 
 @(private)
 document_encoding :: proc(p: ^Page) -> string { return p.encoding != "" ?p.encoding: "UTF-8" }
@@ -1105,21 +1103,21 @@ document_encoding :: proc(p: ^Page) -> string { return p.encoding != "" ?p.encod
 // The encoding of the document node `h` belongs to ("" = UTF-8): the page's for its own nodes; a document of its own
 // (createHTMLDocument's, DOMParser's) and the inert document of the templates are UTF-8.
 node_encoding :: proc(p: ^Page, h: base.Handle) -> string {
-	if p.encoding == "" || node_document(p, h) != p.doc.root { return "" }
+	if p.encoding == "" || node_document(p, h) != p.doc.root do return ""
 	return p.encoding
 }
 
-Document_contentType :: proc(c: ^Call) -> string {
+api_host_document_content_type :: proc(c: ^Call) -> string {
 	if d := jd_doc(c); d != nil { if t := xml_content_type(dom.get(d, d.root).xml); t != "" { return t } }
 	return "text/html"
 }
 
-Document_doctype :: proc(c: ^Call) -> u64 {
+api_host_document_doctype :: proc(c: ^Call) -> u64 {
 	d := jd_doc(c)
-	if d == nil { return 0 }
+	if d == nil do return 0
 
 	for ch := dom.get(d, d.root).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if dom.get(d, ch).kind == .Doctype { return u64(ch) }
+		if dom.get(d, ch).kind == .Doctype do return u64(ch)
 	}
 
 	return 0
@@ -1130,7 +1128,7 @@ Document_doctype :: proc(c: ^Call) -> u64 {
 title_element :: proc(d: ^dom.Document) -> base.Handle {
 	for cur := dom.next_in_tree(d, d.root, d.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
-		if n.kind == .Element && n.name == "title" && n.ns != .SVG { return cur }
+		if n.kind == .Element && n.name == "title" && n.ns != .SVG do return cur
 	}
 
 	return base.NIL_HANDLE
@@ -1151,11 +1149,11 @@ collapse_ws :: proc(s: string) -> string {
 	return strings.to_string(&b)
 }
 
-Document_title :: proc(c: ^Call) -> string {
+api_host_document_title :: proc(c: ^Call) -> string {
 	d := jd_doc(c)
-	if d == nil { return "" }
+	if d == nil do return ""
 	t := title_element(d)
-	if t == base.NIL_HANDLE { return "" }
+	if t == base.NIL_HANDLE do return ""
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for ch := dom.get(d, t).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
@@ -1165,29 +1163,29 @@ Document_title :: proc(c: ^Call) -> string {
 	return collapse_ws(strings.to_string(&b))
 }
 
-Document_set_title :: proc(c: ^Call, value: string) {
+api_host_document_set_title :: proc(c: ^Call, value: string) {
 	d := jd_doc(c)
-	if d == nil { return }
+	if d == nil do return
 	t := title_element(d)
 	if t == base.NIL_HANDLE {
 		head := jd_head(d)
-		if head == base.NIL_HANDLE { return }
+		if head == base.NIL_HANDLE do return
 		t = dom.create_element(d, "title")
 		dom.append_child(d, head, t)
 	}
 	dom.set_text_content(d, t, value)
 }
 
-Document_dir :: proc(c: ^Call) -> string {
+api_host_document_dir :: proc(c: ^Call) -> string {
 	d := jd_doc(c)
-	if d == nil { return "" }
+	if d == nil do return ""
 	v, _ := dom.get_attribute(d, jd_document_element(d), "dir")
 	return enumerated_dir(v)
 }
 
-Document_set_dir :: proc(c: ^Call, value: string) {
+api_host_document_set_dir :: proc(c: ^Call, value: string) {
 	d := jd_doc(c)
-	if d == nil { return }
+	if d == nil do return
 	if de := jd_document_element(d); de != base.NIL_HANDLE { dom.set_attribute(d, de, "dir", value) }
 }
 
@@ -1202,17 +1200,17 @@ enumerated_dir :: proc(v: string) -> string {
 	return ""
 }
 
-Document_hasFocus :: proc(c: ^Call) -> bool { return c.page.web != nil && c.page.web.visible }
+api_host_document_has_focus :: proc(c: ^Call) -> bool { return c.page.web != nil && c.page.web.visible }
 
 // The page is not told the URL of the document it was navigated from (the navigation's referrer stays with the
 // loader): "" as for a document typed in the address bar.
-Document_referrer :: proc(c: ^Call) -> string { return "" }
+api_host_document_referrer :: proc(_: ^Call) -> string { return "" }
 
-Document_lastModified :: proc(c: ^Call) -> string { return document_last_modified(c.page) }
+api_host_document_last_modified :: proc(c: ^Call) -> string { return document_last_modified(c.page) }
 
-Document_scrollingElement :: proc(c: ^Call) -> u64 {
+api_host_document_scrolling_element :: proc(c: ^Call) -> u64 {
 	d := jd_doc(c)
-	if d == nil { return 0 }
+	if d == nil do return 0
 	if d.mode == .Quirks {
 		b := jd_body(d)
 		return u64(b)
@@ -1220,9 +1218,9 @@ Document_scrollingElement :: proc(c: ^Call) -> u64 {
 	return u64(jd_document_element(d))
 }
 
-DOMImplementation_createHTMLDocument :: proc(c: ^Call, title: Maybe(string)) -> (u64, Api_Error) {
+api_host_dom_implementation_create_html_document :: proc(c: ^Call, title: Maybe(string)) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 	f := dom.create_fragment(d)
 	dom.get(d, f).flags += {.As_Document, .Blank_Url}
 	dom.append_child(d, f, dom.create_doctype(d, "html", "", ""))
@@ -1239,9 +1237,9 @@ DOMImplementation_createHTMLDocument :: proc(c: ^Call, title: Maybe(string)) -> 
 	return u64(f), .None
 }
 
-DOMImplementation_createDocumentType :: proc(c: ^Call, name: string, public_id: string, system_id: string) -> (u64, Api_Error) {
+api_host_dom_implementation_create_document_type :: proc(c: ^Call, name: string, public_id: string, system_id: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
-	if d == nil { return 0, no_document(c) }
+	if d == nil do return 0, no_document(c)
 
 	// DOM "valid doctype name": any but ASCII whitespace, NULL and '>' (the empty name too)
 	for i in 0..<len(name) {
@@ -1253,13 +1251,13 @@ DOMImplementation_createDocumentType :: proc(c: ^Call, name: string, public_id: 
 
 // The document element (0), head (1), body (2) or doctype (3) under a document node (the page's own, or one of
 // createHTMLDocument).
-Document_partOf :: proc(c: ^Call, document: Api_Node, which: i32) -> u64 {
+api_host_document_part_of :: proc(c: ^Call, document: Api_Node, which: i32) -> u64 {
 	d  := c.page.doc
 	de := base.NIL_HANDLE
 
 	for ch := document.data.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		k := dom.get(d, ch).kind
-		if which == 3 && k == .Doctype { return u64(ch) }
+		if which == 3 && k == .Doctype do return u64(ch)
 		if k == .Element && de == base.NIL_HANDLE { de = ch }
 	}
 
@@ -1267,26 +1265,26 @@ Document_partOf :: proc(c: ^Call, document: Api_Node, which: i32) -> u64 {
 	case 0: return u64(de)
 	case 1, 2:
 		n := jd_node(d, de)
-		if n == nil || n.name != "html" || n.ns != .HTML { return 0 }
+		if n == nil || n.name != "html" || n.ns != .HTML do return 0
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 			cn := dom.get(d, ch)
-			if cn.kind != .Element || cn.ns != .HTML { continue }
-			if which == 1 && cn.name == "head" { return u64(ch) }
-			if which == 2 && (cn.name == "body" || cn.name == "frameset") { return u64(ch) }
+			if cn.kind != .Element || cn.ns != .HTML do continue
+			if which == 1 && cn.name == "head" do return u64(ch)
+			if which == 2 && (cn.name == "body" || cn.name == "frameset") do return u64(ch)
 		}
 	}
 	return 0
 }
 
-Document_set_body :: proc(c: ^Call, body: Api_Element) -> Api_Error {
+api_host_document_set_body :: proc(c: ^Call, body: Api_Element) -> Api_Error {
 	d := jd_doc(c)
-	if d == nil { return no_document(c) }
+	if d == nil do return no_document(c)
 	if body.data == nil || body.data.ns != .HTML || (body.data.name != "body" && body.data.name != "frameset") {
 		return fail(c, .Hierarchy, "The new body element is not a <body> or <frameset>.")
 	}
 	old := jd_body(d)
-	if old == H(body.handle) { return .None }
+	if old == H(body.handle) do return .None
 	if old != base.NIL_HANDLE { return replace_child(c, dom.get(d, old).parent, H(body.handle), old) }
 	de := jd_document_element(d)
 	if de == base.NIL_HANDLE { return fail(c, .Hierarchy, "The document has no document element.") }

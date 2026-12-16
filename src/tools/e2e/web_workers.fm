@@ -91,21 +91,21 @@ put_cmd :: proc(tab: ^Tab, s: string) -> u32 {
 @(private = "file")
 make_worker :: proc(tab: ^Tab, slot: int, src: string) -> bool {
 	argv := [2]u32 {u32(slot), put_cmd(tab, src)}
-	page.call_export(tab.pr.p, tab.inst, "make_worker", argv[:])
+	page.call_export(tab.pr.p, tab.inst, "make_worker", argv)
 	return argv[0] == 1
 }
 
 @(private = "file")
 send :: proc(tab: ^Tab, slot: int, text: string) -> i32 {
 	argv := [2]u32 {u32(slot), put_cmd(tab, text)}
-	page.call_export(tab.pr.p, tab.inst, "send", argv[:])
+	page.call_export(tab.pr.p, tab.inst, "send", argv)
 	return i32(argv[0])
 }
 
 @(private = "file")
 call1 :: proc(tab: ^Tab, name: cstring, a: int, b: int = 0) -> i32 {
 	argv := [2]u32 {u32(a), u32(b)}
-	page.call_export(tab.pr.p, tab.inst, name, argv[:])
+	page.call_export(tab.pr.p, tab.inst, name, argv)
 	return i32(argv[0])
 }
 
@@ -134,7 +134,7 @@ forget_notes :: proc(tab: ^Tab) {
 
 @(private = "file")
 find_note :: proc(tab: ^Tab, needle: string) -> (string, bool) {
-	for n in collections.to_slice(&tab.pr.section.notes) { if strings.contains(n, needle) { return n, true } }
+	for n in collections.to_slice(&tab.pr.section.notes) { if strings.contains(n, needle) do return n, true }
 
 	return "", false
 }
@@ -163,7 +163,7 @@ started :: proc(tab: ^Tab, slot: int) -> bool {
 
 @(private = "file")
 console_has :: proc(tab: ^Tab, needle: string) -> bool {
-	for l in collections.to_slice(&tab.pr.lines) { if strings.contains(l, needle) { return true } }
+	for l in collections.to_slice(&tab.pr.lines) { if strings.contains(l, needle) do return true }
 
 	return false
 }
@@ -175,7 +175,7 @@ workers_messages :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "messages")
-	if !ok { return }
+	if !ok do return
 	check(tab.pr, make_worker(&tab, 0, WORKER), "Worker_create accepts a same-origin module")
 	_, ready := wait_message(&tab, "msg:0:ready")
 	check(tab.pr, ready, "the worker's wb_main ran on its thread and its first message reached the page")
@@ -220,7 +220,7 @@ workers_buffer_transfer :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "buffer transfer")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, 0) { shut(&tab, 1); return }
 	forget_notes(&tab)
 	held_before := tab.pr.p.held
@@ -244,7 +244,7 @@ workers_fetch :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "fetch")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, 0) { shut(&tab, 1); return }
 	forget_notes(&tab)
 	send(&tab, 0, "fetch:/status/200")
@@ -268,7 +268,7 @@ workers_timers_and_errors :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "timers and errors")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, 0) { shut(&tab, 1); return }
 	forget_notes(&tab)
 	// (a worker's loop is its own, on the real clock: only that it did not fire early can be said of it)
@@ -295,7 +295,7 @@ workers_refused_or_failing :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "refused or failing")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, 0) { shut(&tab, 1); return }
 	forget_notes(&tab)
 	check(tab.pr, !make_worker(&tab, 1, testenv.url("http://127.0.0.1:8767/site/workerstest_worker.wasm")), "a cross-origin worker is refused (SecurityError)")
@@ -320,7 +320,7 @@ workers_messages_before_the_worker_runs_and_close :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "close")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, 0) { shut(&tab, 1); return } // the worker that stays, whose round trip says when anything else would have come
 	forget_notes(&tab)
 	make_worker(&tab, 8, WORKER)
@@ -351,7 +351,7 @@ workers_terminate :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "terminate")
-	if !ok { return }
+	if !ok do return
 
 	for kind in ([2]string { "spin", "spin_hard" }) {
 		forget_notes(&tab)
@@ -389,7 +389,7 @@ workers_data_url_has_an_opaque_origin :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "data worker")
-	if !ok { return }
+	if !ok do return
 	image, err := os.read_entire_file(WORKER_GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the worker's guest")
 	b64, _   := base64.base64_encode(image, allocator = context.temp_allocator)
@@ -444,7 +444,7 @@ workers_16_in_parallel :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "16 in parallel")
-	if !ok { return }
+	if !ok do return
 
 	for i in 0..<PARALLEL { make_worker(&tab, FIRST_PARALLEL_SLOT + i, WORKER) }
 
@@ -470,7 +470,7 @@ Gap_Probe :: struct { last: time.Monotonic_Instant, worst: f64, ticks: int }
 // 16 workers computing. Measures time, so -Perf.
 @(test)
 workers_page_thread_stays_responsive_under_16 :: proc(t: ^testing.T) {
-	if base.perf_skip("the page's thread under 16 workers") { return }
+	if base.perf_skip("the page's thread under 16 workers") do return
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
@@ -478,7 +478,7 @@ workers_page_thread_stays_responsive_under_16 :: proc(t: ^testing.T) {
 	win.timeBeginPeriod(TIMER_RESOLUTION_MS) // 1 ms sleeps: these numbers measure the browser, not the OS tick
 	defer win.timeEndPeriod(TIMER_RESOLUTION_MS)
 	tab, ok := open(t, "responsive")
-	if !ok { return }
+	if !ok do return
 	if !started(&tab, SOLO_SLOT) { shut(&tab, 1); return }
 	start := time.monotonic_now()
 	send(&tab, SOLO_SLOT, fmt.temp("compute:{}", CHUNKS))
@@ -545,7 +545,7 @@ workers_closing_a_page_with_busy_workers :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	tab, ok := open(t, "closing")
-	if !ok { return }
+	if !ok do return
 
 	for i in 0..<BUSY_WORKERS { make_worker(&tab, i, WORKER) }
 

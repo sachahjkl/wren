@@ -26,7 +26,7 @@ start_on :: proc(t: ^testing.T, profile: string, prefs: ..string) -> ^e2e.Wren_P
 	all := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&all, SNAPSHOT_PREF)
 	collections.append_slice(&all, prefs)
-	return e2e.launch(t, {profile = profile, prefs = collections.to_slice(&all)})
+	return e2e.launch(t, {.profile, prefs = collections.to_slice(&all)})
 }
 
 // The addresses of its tabs, in their order.
@@ -121,7 +121,7 @@ a_wren_that_runs_is_not_a_crash :: proc(t: ^testing.T) {
 	api.new_tab(first.s, TAB_A)
 	e2e.wait_file(t, file_of(profile, SNAPSHOT_FILE), TAB_A)
 	before     := e2e.read_text(marker)
-	second     := e2e.launch(t, {profile = profile})
+	second     := e2e.launch(t, {.profile})
 	targets, _ := api.targets(second.s)
 	testing.expect_value(t, len(targets.tabs), 1)
 	testing.expect_value(t, e2e.read_text(marker), before)

@@ -8,7 +8,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "trame:draw"
 #import "trame:render"
@@ -70,7 +69,7 @@ net_media_active :: proc(app: ^App) -> bool { return app.net_media.mode != .None
 
 @(private = "file")
 net_media_remove_file :: proc(app: ^App, path: string) {
-	if path == "" { return }
+	if path == "" do return
 	if profile_pool_ready(app) {
 		p := (memory.new(string, base.process_allocator()) or_else nil)
 		p^ = (strings.clone(path, base.process_allocator()) or_else "")
@@ -126,13 +125,13 @@ net_media_safe_ext :: proc(mime, url: string) -> string {
 	name := net_name_of(url)
 	if q := strings.index_any(name, "?#"); q >= 0 { name = name[:q] }
 	dot := strings.last_index_byte(name, '.')
-	if dot < 0 { return ".bin" }
+	if dot < 0 do return ".bin"
 	raw := name[dot + 1:]
-	if len(raw) == 0 || len(raw) > 8 { return ".bin" }
+	if len(raw) == 0 || len(raw) > 8 do return ".bin"
 
 	for c in transmute([]u8) raw {
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		if !ok { return ".bin" }
+		if !ok do return ".bin"
 	}
 
 	return name[dot:]
@@ -157,7 +156,7 @@ net_media_write_done :: proc(data: rawptr) {
 	j := (^Net_Media_Write_Job)(data)
 	defer net_media_write_free(data)
 	app := j.app
-	if app == nil { return }
+	if app == nil do return
 	m := &app.net_media
 	if m.id != j.id || m.open_gen != j.gen {
 		if j.ok { net_media_remove_file(app, j.path) }
@@ -203,7 +202,7 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 	kind := sniff_container(body)
 	if kind != .Unknown {
 		video_shell_init(app)
-		ctx := Demux_Ctx {m = m}
+		ctx := Demux_Ctx {.m}
 		defer collections.destroy(&ctx.kinds)
 		sink := media.Demux_Sink {
 			user = &ctx,
@@ -222,7 +221,7 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 			},
 			sample = proc(user: rawptr, track: int, s: media.Sample) {
 				c := (^Demux_Ctx)(user)
-				if track < 0 || track >= c.kinds.count { return }
+				if track < 0 || track >= c.kinds.count do return
 				switch c.kinds.data[track] {
 				case .Video: if c.m.vs != nil { media.store_append(c.m.vs, s) }
 				case .Audio: if c.m.as != nil { media.store_append(c.m.as, s) }
@@ -381,7 +380,7 @@ slider :: proc(id: string, frac: f32, w: f32) -> (f32, bool) {
 Video_Paint :: struct { has: bool, tex: render.Texture, size: [2]int, audio_only: bool, name: string }
 
 @(private = "file")
-video_stage_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+video_stage_paint :: proc(b: ^ui.Box, _: rawptr, dc: ^draw.Context) {
 	app := the_app
 	m   := &app.net_media
 	r   := b.rect
@@ -414,7 +413,7 @@ video_stage_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	dt_icon(dc, .File_Media, {c.x, c.y - dt_px(8)}, dt_px(30), app.dtc.accent, app.dtm.sc)
 }
 
-net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
+net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 	m := &app.net_media
 	if (m.mode != .None || m.loading) && m.owner != nil && m.owner != dev() {
 		// (one media at a time: another window's developer tools play theirs)

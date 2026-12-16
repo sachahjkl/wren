@@ -1,12 +1,10 @@
 #module style
 
 #import "base:intrinsics"
-#import "base:runtime"
 fmt :: #import "std:format"
 mem :: #import "std:memory"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "wb:css"
 #import "wb:dom"
@@ -21,11 +19,11 @@ ATTR_KEY_STACK_BYTES :: 256
 
 // The environment variables env() knows (CSS Environment Variables): a window with no notch, no title bar overlay and no
 // virtual keyboard, as Chromium's on a desktop: every one is ENV_INSET_NONE and takes no indices.
-ENV_INSETS :: [14]string {
+ENV_INSETS :: [
 	"safe-area-inset-top", "safe-area-inset-right", "safe-area-inset-bottom", "safe-area-inset-left",
 	"safe-area-max-inset-top", "safe-area-max-inset-right", "safe-area-max-inset-bottom", "safe-area-max-inset-left",
 	"keyboard-inset-top", "keyboard-inset-right", "keyboard-inset-bottom", "keyboard-inset-left", "keyboard-inset-width", "keyboard-inset-height",
-}
+]
 ENV_INSET_NONE :: "0px"
 
 // The cascade (CSS Cascading Level 5, without transitions and animations): origins, !important, layers, specificity, source
@@ -41,16 +39,16 @@ Cascade_Key :: struct {
 
 @(private)
 key_ge :: proc(a, b: Cascade_Key) -> bool {
-	if a.level != b.level { return a.level > b.level }
-	if a.ctx != b.ctx { return a.ctx > b.ctx }
-	if a.layer != b.layer { return a.layer > b.layer }
+	if a.level != b.level do return a.level > b.level
+	if a.ctx != b.ctx do return a.ctx > b.ctx
+	if a.layer != b.layer do return a.layer > b.layer
 	if a.spec != b.spec { return css.specificity_less(b.spec, a.spec) }
 	return a.order >= b.order
 }
 
 @(private)
 make_key :: proc(r: ^Rule, important: bool, spec: css.Specificity, ctx: u16 = 0) -> Cascade_Key {
-	k := Cascade_Key {spec = spec, order = r.order}
+	k := Cascade_Key {.spec, order = r.order}
 	switch r.origin {
 	case .UA: k.level = important ?5: 0
 	case .User: k.level = important ?4: 1
@@ -172,9 +170,9 @@ styled_bytes :: proc(s: ^Styled) -> int {
 styled_read_begin :: proc(s: ^Styled) { s.readers += 1 }
 
 styled_read_end :: proc(s: ^Styled) {
-	if s == nil { return }
+	if s == nil do return
 	s.readers -= 1
-	if s.readers > 0 || !s.ended { return }
+	if s.readers > 0 || !s.ended do return
 	s.ended = false
 	e      := s.engine
 	if e != nil {
@@ -197,7 +195,7 @@ styled_read_on :: proc(e: ^Engine, s: ^Styled) {
 }
 
 styled_destroy :: proc(s: ^Styled) {
-	if s == nil { return }
+	if s == nil do return
 	if s.readers > 0 { styled_read_on(nil, s); return }
 	styled_read_caught_up(s)
 	collections.array_destroy(&s.dead_overlays)
@@ -243,7 +241,7 @@ record_new :: #force_inline proc(a: Allocator) -> ^Computed {
 // Like styled_destroy, but the memory is kept for the next full pass of `e` when it is not too large
 // (style.recycle_bytes): a new pass then writes into pages already mapped instead of faulting fresh ones in.
 styled_recycle :: proc(e: ^Engine, s: ^Styled) {
-	if s == nil { return }
+	if s == nil do return
 	if s.readers > 0 { styled_read_on(e, s); return }
 	// the threads' arenas go back to the engine in every case, and the slots unless they are larger than the memory kept
 	if e != nil {
@@ -283,7 +281,7 @@ styled_recycle :: proc(e: ^Engine, s: ^Styled) {
 
 // The cascaded style of `h`, without the effect of running animations and transitions.
 base_style_of :: proc(s: ^Styled, h: base.Handle) -> ^Computed {
-	if s == nil { return nil }
+	if s == nil do return nil
 	if s.overlaid.count > 0 { if b, ok := collections.map_get(&s.overlaid, h); ok { return b } }
 	return style_of(s, h)
 }
@@ -297,10 +295,10 @@ styled_touch :: proc(s: ^Styled) {
 }
 
 style_of :: proc(s: ^Styled, h: base.Handle) -> ^Computed {
-	if s == nil { return nil }
+	if s == nil do return nil
 	i := int(base.handle_index(h))
-	if i < 0 || i >= s.by_node.count { return nil }
-	if s.nodes.data[i] != h { return nil } // a recycled slot
+	if i < 0 || i >= s.by_node.count do return nil
+	if s.nodes.data[i] != h do return nil // a recycled slot
 	return s.by_node.data[i]
 }
 
@@ -314,7 +312,7 @@ styled_put :: proc(s: ^Styled, h: base.Handle, c: ^Computed) {
 
 // Room for `n` slots (never shrinks).
 styled_size :: proc(s: ^Styled, n: int) {
-	if n <= s.by_node.count { return }
+	if n <= s.by_node.count do return
 	if n > s.by_node.capacity { collections.array_reserve(&s.by_node, max(n, 2 * s.by_node.capacity)); collections.array_reserve(&s.nodes, max(n, 2 * s.nodes.capacity)) }
 	if n > s.matched.capacity { collections.array_reserve(&s.matched, max(n, 2 * s.matched.capacity)) }
 	_ = collections.array_resize(&s.by_node, n)
@@ -391,7 +389,7 @@ custom_inherited :: proc(env: ^Var_Env, name: string) -> (string, bool) {
 	if env.parent != nil && (reg == nil || reg.inherits) {
 		if v, ok := custom_get(env.parent, name); ok { return v, true }
 	}
-	if reg != nil && reg.has_initial { return reg.initial, true }
+	if reg != nil && reg.has_initial do return reg.initial, true
 	return "", false
 }
 
@@ -449,9 +447,9 @@ var_lookup :: proc(env: ^Var_Env, name: string, depth: int) -> (string, bool) {
 // The value of the environment variable `name` given `indices` integers; false: none (env() takes its fallback).
 @(private)
 env_lookup :: proc(name: string, indices: int) -> (string, bool) {
-	if indices > 0 { return "", false }
+	if indices > 0 do return "", false
 
-	for n in ENV_INSETS { if n == name { return ENV_INSET_NONE, true } }
+	for n in ENV_INSETS { if n == name do return ENV_INSET_NONE, true }
 
 	return "", false
 }
@@ -459,7 +457,7 @@ env_lookup :: proc(name: string, indices: int) -> (string, bool) {
 @(private)
 substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, bool) {
 	s := &env.engine.settings
-	if depth > s.max_var_depth { return nil, false }
+	if depth > s.max_var_depth do return nil, false
 	sa  := env.scratch.procedure != nil ?env.scratch: env.alloc
 	out := collections.array_make(css.Value, 0, sa)
 
@@ -469,7 +467,7 @@ substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, 
 		case .Block:
 			nv       := v
 			kids, ok := substitute(env, v.children, depth)
-			if !ok { return nil, false }
+			if !ok do return nil, false
 			nv.children = kids
 			collections.array_append(&out, nv)
 		case .Function:
@@ -477,7 +475,7 @@ substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, 
 			if !is_var && !base.ascii_equal_fold(v.tok.text, "env") {
 				nv       := v
 				kids, ok := substitute(env, v.children, depth)
-				if !ok { return nil, false }
+				if !ok do return nil, false
 				nv.children = kids
 				collections.array_append(&out, nv)
 				continue
@@ -495,7 +493,7 @@ substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, 
 
 			for i < len(args) {
 				if args[i].kind == .Token && args[i].tok.kind == .Number && !is_var {
-					if !args[i].tok.is_int { return nil, false }
+					if !args[i].tok.is_int do return nil, false
 					indices += 1
 				} else if !css.is_ws_value(args[i]) { break }
 				i += 1
@@ -504,7 +502,7 @@ substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, 
 			has_fallback := false
 			fallback: []css.Value
 			if i < len(args) {
-				if args[i].kind != .Token || args[i].tok.kind != .Comma { return nil, false }
+				if args[i].kind != .Token || args[i].tok.kind != .Comma do return nil, false
 				has_fallback = true
 				fallback     = args[i + 1:]
 			}
@@ -512,15 +510,15 @@ substitute :: proc(env: ^Var_Env, vs: []css.Value, depth: int) -> ([]css.Value, 
 			if is_var { text, found = var_lookup(env, name, depth) } else { text, found = env_lookup(name, indices) }
 			if found {
 				env.budget -= len(text)
-				if env.budget < 0 { return nil, false }
+				if env.budget < 0 do return nil, false
 				parsed  := var_values_of(env, text, sa)
 				sub, ok := substitute(env, parsed, depth + 1)
-				if !ok { return nil, false }
+				if !ok do return nil, false
 
 				for p in css.trim_values(sub) { collections.array_append(&out, p) }
 			} else if has_fallback {
 				sub, ok := substitute(env, css.trim_values(fallback), depth + 1)
-				if !ok { return nil, false }
+				if !ok do return nil, false
 
 				for p in sub { collections.array_append(&out, p) }
 			} else { return nil, false }
@@ -634,21 +632,21 @@ consider :: proc(p: ^Pass, cust: ^collections.Map(string, Custom_Cand), rule: ^R
 collect_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ancestors: ^Bloom, ctx: Elem_Ctx, rec: ^collections.Array(Sib_Hit)) {
 	check :: proc(p: ^Pass, el: base.Handle, list: []Entry, ancestors: ^Bloom, rec: ^collections.Array(Sib_Hit)) {
 		for &ent in list {
-			if !entry_live(p, &ent) { continue }
+			if !entry_live(p, &ent) do continue
 			slot, styled := entry_list_of(ent.complex.pseudo_element)
-			if !styled { continue }
+			if !styled do continue
 			rejected := false
 
 			for k in 0..<int(ent.n_anc) { if !bloom_has(ancestors, ent.anc[k]) { rejected = true; break } }
 
-			if rejected { continue }
+			if rejected do continue
 			matched := matches_complex(&p.mc, el, ent.complex)
 			if matched {
 				x    := ent
 				x.ctx = p.own_depth
 				collections.array_append(&p.lists[slot], x)
 			}
-			if rec != nil && (matched || ent.own || ent.above) { collections.array_append(rec, Sib_Hit { ent = &ent, slot = slot, matched = matched }) }
+			if rec != nil && (matched || ent.own || ent.above) { collections.array_append(rec, Sib_Hit { ent = &ent, .slot, .matched }) }
 		}
 	}
 
@@ -676,7 +674,7 @@ collect_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ancestors: ^Blo
 		buf: [ATTR_KEY_STACK_BYTES]u8
 
 		for a in n.attrs {
-			if !collections.map_has(&ix.attr_names, a.name) { continue }
+			if !collections.map_has(&ix.attr_names, a.name) do continue
 			key: string
 			if len(a.name) + 1 + len(a.value) <= len(buf) {
 				k     := copy(buf[:], a.name)
@@ -767,7 +765,7 @@ build_style :: proc(p: ^Pass, h: base.Handle, parent: ^Computed, entries: []Entr
 		c.custom   = parent.custom
 		c.inherits = inherited_set
 	}
-	cx := Cx {settings = &e.settings, parent = parent, initial = s.initial, c = c, alloc = a}
+	cx := Cx {settings = &e.settings, .parent, initial = s.initial, .c, alloc = a}
 	// the content language (CSS `lang`, for a face's locale forms: the `locl` feature) comes from the element's `lang`
 	// or `xml:lang`, else the parent's (inherited). Only an element that declares another one clones a string.
 	if n := dom.get(p.mc.doc, h); n != nil && n.kind == .Element {
@@ -853,7 +851,7 @@ build_style :: proc(p: ^Pass, h: base.Handle, parent: ^Computed, entries: []Entr
 	var_decls: collections.Array(^Pre_Decl)
 
 	for pr in collections.array_to_slice(&p.touched) {
-		if p.highlight != nil && !highlight_applies(pr) { continue }
+		if p.highlight != nil && !highlight_applies(pr) do continue
 		cand := p.ws[pr]
 		if cand.decl.has_var {
 			if (var_decls.data == nil) { var_decls = collections.array_make(^Pre_Decl, 0, context.temp_allocator) }
@@ -970,8 +968,8 @@ revert_candidate :: proc(entries: []Entry, inline_rule: ^Rule, pr: Prop, from: C
 			origin_of :: proc(level: u8) -> int { switch level { case 0, 5: return 0; case 1, 4: return 1 }; return 2 }
 			return origin_of(k.level) < origin_of(from.level) && k.level < from.level
 		}
-		if k.level != from.level { return k.level < from.level }
-		if k.ctx != from.ctx { return k.ctx < from.ctx }
+		if k.level != from.level do return k.level < from.level
+		if k.ctx != from.ctx do return k.ctx < from.ctx
 		return k.layer < from.layer
 	}
 
@@ -979,9 +977,9 @@ revert_candidate :: proc(entries: []Entry, inline_rule: ^Rule, pr: Prop, from: C
 		if r.cq != nil && !container_conditions_hold(r.cq, parent != nil ?parent.containers: nil, parent != nil ?parent.custom: nil) { return }
 
 		for &d in r.decls {
-			if d.prop != pr { continue }
+			if d.prop != pr do continue
 			k := make_key(r, d.important, spec, ctx)
-			if !below(k, from, whole_origin) { continue }
+			if !below(k, from, whole_origin) do continue
 			if !found^ || key_ge(k, best.key) { best^ = Cand { &d, k, r.origin, true }; found^ = true }
 		}
 	}
@@ -994,7 +992,7 @@ revert_candidate :: proc(entries: []Entry, inline_rule: ^Rule, pr: Prop, from: C
 
 @(private)
 carries_noninherited :: proc(e: ^Engine, props: ^Custom_Props) -> bool {
-	for _me0 in e.registered.entries { if _me0.state != .Occupied do continue; name := _me0.key; reg := _me0.value; if !reg.inherits && custom_has(props, name) { return true } }
+	for _me0 in e.registered.entries { if _me0.state != .Occupied do continue; name := _me0.key; reg := _me0.value; if !reg.inherits && custom_has(props, name) do return true }
 
 	return false
 }
@@ -1047,13 +1045,13 @@ derived_white_space :: proc(c: ^Computed) -> White_Space {
 // the inherited group (in `alloc`).
 derive_fields :: proc(c: ^Computed, alloc: Allocator) {
 	ws := derived_white_space(c)
-	if ws == c.white_space { return }
+	if ws == c.white_space do return
 	group_take(c, .Inherited, alloc)
 	c.white_space = ws
 }
 
 @(private)
-finish_style :: proc(cx: ^Cx, h: base.Handle) {
+finish_style :: proc(cx: ^Cx, _: base.Handle) {
 	c := cx.c
 
 	for side in Side {
@@ -1118,7 +1116,7 @@ own_custom_names :: proc(customs: []Custom_Decl, a: Allocator) {
 @(private)
 may_have_content :: proc(entries: []Entry) -> bool {
 	for ent in entries {
-		for d in ent.rule.decls { if d.prop == .Content || d.prop == .Animation_Name { return true } }
+		for d in ent.rule.decls { if d.prop == .Content || d.prop == .Animation_Name do return true }
 	}
 
 	return false
@@ -1154,11 +1152,11 @@ compute_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Compute
 	kept: [Entry_List]collections.Array(Entry)
 
 	for &l, k in p.lists {
-		if k == .Element || l.count == 0 { continue }
+		if k == .Element || l.count == 0 do continue
 		// (::placeholder: a text field's only)
-		if k == .Placeholder && n.name != "input" && n.name != "textarea" { continue }
+		if k == .Placeholder && n.name != "input" && n.name != "textarea" do continue
 		// (::backdrop: a top layer element's only; the index tries it for those alone, ::part()::backdrop for any part)
-		if k == .Backdrop && !in_top_layer(p, h) { continue }
+		if k == .Backdrop && !in_top_layer(p, h) do continue
 		kept[k] = collections.array_make(Entry, 0, context.temp_allocator)
 		collections.append_slice(&kept[k], collections.array_to_slice(&l))
 	}
@@ -1174,7 +1172,7 @@ compute_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Compute
 		// `*, ::before, ::after { --tw-…: initial }` matches every element's pseudo-elements). An animation could set it.
 		if entries.count == 0 || !may_have_content(collections.array_to_slice(&entries)) { continue }
 		pc := build_style(p, h, c, collections.array_to_slice(&entries), nil)
-		if pc.display == .None || pc.content.kind != .Items { continue }
+		if pc.display == .None || pc.content.kind != .Items do continue
 		if i == 1 { c.before = pc } else { c.after = pc }
 	}
 
@@ -1201,7 +1199,7 @@ compute_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Compute
 // A style of the highlight rules `entries`: the font of the element, which em units follow, and what they give a value.
 @(private = "file")
 highlight_style :: proc(p: ^Pass, h: base.Handle, c: ^Computed, kind: Highlight_Kind, name: string, entries: []Entry) -> Highlight_Style {
-	hs         := Highlight_Style {kind = kind, name = name}
+	hs         := Highlight_Style {.kind, .name}
 	p.highlight = &hs
 	hs.style    = build_style(p, h, c, entries, nil)
 	p.highlight = nil
@@ -1224,7 +1222,7 @@ highlight_styles :: proc(p: ^Pass, h: base.Handle, c: ^Computed, selection, othe
 		case HIGHLIGHT_NAME_GRAMMAR_ERROR: kind = .Grammar_Error
 		}
 
-		for hs in collections.array_to_slice(&out) { if hs.kind == kind && hs.name == name { continue outer } }
+		for hs in collections.array_to_slice(&out) { if hs.kind == kind && hs.name == name do continue outer }
 
 		collections.array_clear(&group)
 
@@ -1242,9 +1240,9 @@ highlight_styles :: proc(p: ^Pass, h: base.Handle, c: ^Computed, selection, othe
 // Element `h` is in the top layer: the fullscreen element, a showing popover, a modal dialog (engine_set_top_layer).
 @(private)
 in_top_layer :: proc(p: ^Pass, h: base.Handle) -> bool {
-	if h == p.mc.state.fullscreen { return true }
+	if h == p.mc.state.fullscreen do return true
 
-	for el in collections.array_to_slice(&p.e.top_layer) { if el == h { return true } }
+	for el in collections.array_to_slice(&p.e.top_layer) { if el == h do return true }
 
 	return false
 }
@@ -1252,11 +1250,11 @@ in_top_layer :: proc(p: ^Pass, h: base.Handle) -> bool {
 // The style has background, mask or cursor images of a URL (what the page's image loader looks for: Styled.image_records).
 @(private)
 has_image_layers :: proc(c: ^Computed) -> bool {
-	if c == nil { return false }
-	if len(c.cursor_images) > 0 { return true }
+	if c == nil do return false
+	if len(c.cursor_images) > 0 do return true
 
 	for list in ([2][]Image { c.background_images, c.mask_images }) {
-		for im in list { if im.kind == .Url { return true } }
+		for im in list { if im.kind == .Url do return true }
 	}
 
 	return false
@@ -1282,7 +1280,7 @@ pass_make :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, state: State) -> ^
 
 	// the rest of the top layer (showing popovers: engine_set_top_layer) likewise
 	for el in collections.array_to_slice(&e.top_layer) {
-		if dom.get(doc, el) == nil { continue }
+		if dom.get(doc, el) == nil do continue
 		if (p.fs_chain.entries == nil) { p.fs_chain = collections.map_make(base.Handle, struct {}, 0, context.allocator) }
 
 		for cur := dom.parent_or_host(doc, el); cur != base.NIL_HANDLE; cur = dom.parent_or_host(doc, cur) { collections.map_set(&p.fs_chain, cur, {}) }
@@ -1331,7 +1329,7 @@ style_subtree :: proc(p: ^Pass, root: base.Handle, parent: ^Computed, ancestors:
 	stack      := collections.array_make(Frame, 0, context.temp_allocator)
 	rc, has_rc := root_ctx.?
 	if !has_rc && shadows { rc = node_ctx(p, root) }
-	collections.array_append(&stack, Frame {h = root, parent = parent, bloom = ancestors, hidden = parent != nil && hidden_above(p, root), ctx = rc, depth = shadows ? - 1: 0})
+	collections.array_append(&stack, Frame {h = root, .parent, bloom = ancestors, hidden = parent != nil && hidden_above(p, root), ctx = rc, depth = shadows ? - 1: 0})
 
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
@@ -1340,7 +1338,7 @@ style_subtree :: proc(p: ^Pass, root: base.Handle, parent: ^Computed, ancestors:
 			continue
 		}
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		c, shared := compute_element(p, f.h, n, f.parent, &f.bloom, f.ctx, int(f.depth), p.unmarked)
 		hidden    := f.hidden || c.display == .None
 		if p.compare {
@@ -1353,7 +1351,7 @@ style_subtree :: proc(p: ^Pass, root: base.Handle, parent: ^Computed, ancestors:
 			} else {
 				p.changed = true
 				if !p.layout_changed && !layout_equal(old_base, c) { p.layout_changed = true }
-				if s.track_changes { collections.array_append(&s.changes, Style_Change { node = f.h, old = old, new = c }) }
+				if s.track_changes { collections.array_append(&s.changes, Style_Change { node = f.h, .old, new = c }) }
 				journal_add(s, f.h, max(layout_level(old, c), Change_Level.Paint)) // a new record: readers re-point
 				collections.map_remove(&s.overlaid, f.h) // the animation layer is rebuilt on top of the new style
 				if old_base != nil && old_base.display == .None && c.display != .None { collections.array_append(&s.shown, f.h) }
@@ -1370,20 +1368,20 @@ style_subtree :: proc(p: ^Pass, root: base.Handle, parent: ^Computed, ancestors:
 			s.root_line_height = used_line_height(c, s.line_height_normal)
 		}
 		if !intrinsics.atomic_load(&s.motion) && (has_transitions(c) || has_animations(c)) { intrinsics.atomic_store(&s.motion, true) } // threads of a parallel pass may race here
-		if !descend && f.h == root { break }
-		if p.counters != nil { collections.array_append(&stack, Frame { h = f.h, hidden = hidden, exit = true, c = c }) }
+		if !descend && f.h == root do break
+		if p.counters != nil { collections.array_append(&stack, Frame { h = f.h, .hidden, exit = true, .c }) }
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 		if !shadows {
 			for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev {
-				collections.array_append(&stack, Frame {h = ch, parent = c, bloom = child_bloom, hidden = hidden, depth = f.depth + 1})
+				collections.array_append(&stack, Frame {h = ch, parent = c, bloom = child_bloom, .hidden, depth = f.depth + 1})
 			}
 
 			continue
 		}
 
 		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) {
-			collections.array_append(&stack, Frame {h = ch, parent = c, bloom = child_bloom, hidden = hidden, ctx = child_ctx(p, f.h, f.ctx, ch), depth = -1})
+			collections.array_append(&stack, Frame {h = ch, parent = c, bloom = child_bloom, .hidden, ctx = child_ctx(p, f.h, f.ctx, ch), depth = -1})
 		}
 	}
 }
@@ -1454,14 +1452,14 @@ counters_post_pass :: proc(s: ^Styled, doc: ^dom.Document, max_listed: int) -> b
 		f := (collections.array_pop(&stack) or_else {})
 		if f.exit { counters_exit(&counters, doc, f.h, f.c, f.hidden, s.alloc); continue }
 		n := dom.get(doc, f.h)
-		if n == nil || n.kind != .Element { continue }
+		if n == nil || n.kind != .Element do continue
 		c := style_of(s, f.h)
-		if c == nil { continue }
+		if c == nil do continue
 		hidden := f.hidden || c.display == .None
 		counters_enter(&counters, doc, f.h, n, c, hidden, s.alloc)
-		collections.array_append(&stack, Frame {h = f.h, hidden = hidden, exit = true, c = c})
+		collections.array_append(&stack, Frame {h = f.h, .hidden, exit = true, .c})
 
-		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) { collections.array_append(&stack, Frame { h = ch, hidden = hidden }) }
+		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) { collections.array_append(&stack, Frame { h = ch, .hidden }) }
 	}
 
 	return counters.used
@@ -1552,7 +1550,7 @@ chain_delta :: proc(doc: ^dom.Document, a, b: base.Handle, out: ^collections.Map
 
 		for cur := h; cur != base.NIL_HANDLE; {
 			n := dom.get(doc, cur)
-			if n == nil || n.kind != .Element { break }
+			if n == nil || n.kind != .Element do break
 			collections.map_set(&m, cur, true)
 			cur = dom.flat_parent(doc, cur)
 		}
@@ -1599,7 +1597,7 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 		s.state = st
 		s.state.target_id = (strings.clone(st.target_id, s.alloc) or_else "")
 	}
-	if kinds == {} { return false, true }
+	if kinds == {} do return false, true
 	shadows := dom.has_shadow_trees(doc)
 	deps    := e.state_deps
 	if shadows { deps += e.shadow.state_deps }
@@ -1635,7 +1633,7 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 
 		// ... and what is above it, which the top layer frees of its stacking contexts and transforms (fullscreen_ancestor_reset)
 		for f in ([2]base.Handle { old.fullscreen, new_state.fullscreen }) {
-			if f == base.NIL_HANDLE { continue }
+			if f == base.NIL_HANDLE do continue
 
 			for cur := dom.parent_or_host(doc, f); cur != base.NIL_HANDLE; cur = dom.parent_or_host(doc, cur) {
 				if n := dom.get(doc, cur); n != nil && n.kind == .Element { collections.map_set(&changed_els, cur, true) }
@@ -1676,7 +1674,7 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 			p.mc.featureless = src.featureless
 
 			for &ent in src.entries {
-				if ent.state & kinds == {} { continue }
+				if ent.state & kinds == {} do continue
 				c    := ent.complex
 				last := len(c.compounds) - 1
 				if c.pseudo_element == .Slotted || c.pseudo_element == .Part {
@@ -1691,8 +1689,8 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 
 				for k in 0..<last {
 					ck, _ := compound_state(c.compounds[k])
-					if ck & kinds == {} { continue }
-					if !compound_could_match(&p.mc, x, c.compounds[k]) { continue }
+					if ck & kinds == {} do continue
+					if !compound_could_match(&p.mc, x, c.compounds[k]) do continue
 					sibling := false
 
 					for j in k..<last { if c.combinators[j] != .Child && c.combinators[j] != .Descendant { sibling = true } }
@@ -1735,7 +1733,7 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 		for _me2 in seeds.entries { if _me2.state != .Occupied do continue; x := _me2.key;
 
 			for a := x; a != base.NIL_HANDLE; a = flat_parent_element(doc, a) {
-				if collections.map_has(&cands, a) && a != x { break } // what is above was walked from another seed
+				if collections.map_has(&cands, a) && a != x do break // what is above was walked from another seed
 				collections.map_set(&cands, a, true)
 
 				for sib := dom.flat_prev(doc, a); sib != base.NIL_HANDLE; sib = dom.flat_prev(doc, sib) {
@@ -1745,20 +1743,20 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 		}
 
 		for &ent in collections.array_to_slice(&e.rules.state_entries) {
-			if !ent.has_state || ent.state & kinds == {} { continue }
+			if !ent.has_state || ent.state & kinds == {} do continue
 			c := ent.complex
-			if c.pseudo_element == .Slotted || c.pseudo_element == .Part { continue }
+			if c.pseudo_element == .Slotted || c.pseudo_element == .Part do continue
 			last := len(c.compounds) - 1
 
 			for k in 0..=last {
 				ck, hk := compound_state(c.compounds[k])
-				if !hk || ck & kinds == {} { continue }
+				if !hk || ck & kinds == {} do continue
 				sibling := false
 
 				for j in k..<last { if c.combinators[j] != .Child && c.combinators[j] != .Descendant { sibling = true } }
 
 				for _me3 in cands.entries { if _me3.state != .Occupied do continue; cand := _me3.key;
-					if !compound_could_match(&p.mc, cand, c.compounds[k]) { continue }
+					if !compound_could_match(&p.mc, cand, c.compounds[k]) do continue
 					if k == last {
 						if !collections.map_has(&roots, cand) { collections.map_set(&roots, cand, false) }
 						continue
@@ -1782,8 +1780,8 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 			if (collections.map_get(&roots, anc) or_else {}) { covered = true; break }
 		}
 
-		if covered { continue }
-		if shadows && !dom.in_flat_tree(doc, r) { continue } // not rendered: it has no style
+		if covered do continue
+		if shadows && !dom.in_flat_tree(doc, r) do continue // not rendered: it has no style
 
 		par := flat_parent_element(doc, r)
 		parent_style: ^Computed
@@ -1798,17 +1796,17 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 		// the root element's font size and line height are what rem and rlh mean everywhere: a change of them (html:hover,
 		// :focus-within) needs a full pass (the records replaced until then: styled_superseded)
 		root_moved :: proc(s: ^Styled, r: base.Handle, par: base.Handle) -> bool {
-			if par != base.NIL_HANDLE { return false }
+			if par != base.NIL_HANDLE do return false
 			ns := base_style_of(s, r)
 			return ns != nil && (ns.font_size != s.root_font_size || used_line_height(ns, s.line_height_normal) != s.root_line_height)
 		}
 		if deep {
 			style_subtree(p, r, parent_style, bloom, root_ctx = rctx)
-			if p.unscoped || root_moved(s, r, par) { return false, false }
+			if p.unscoped || root_moved(s, r, par) do return false, false
 			continue
 		}
 		style_subtree(p, r, parent_style, bloom, descend = false, root_ctx = rctx)
-		if p.unscoped || root_moved(s, r, par) { return false, false }
+		if p.unscoped || root_moved(s, r, par) do return false, false
 		// the element's own change may reach its descendants through inheritance
 		new_style := base_style_of(s, r)
 		if old_style != nil && new_style != nil && !inherited_equal(old_style, new_style) {
@@ -1818,7 +1816,7 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 
 			for ch := dom.flat_first_child(doc, r); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) {
 				style_subtree(p, ch, new_style, child_bloom, root_ctx = child_ctx(p, r, rctx, ch))
-				if p.unscoped { return false, false }
+				if p.unscoped do return false, false
 			}
 		}
 	}
@@ -1858,16 +1856,16 @@ roots_in_order :: proc(doc: ^dom.Document, roots: collections.Map(base.Handle, b
 
 @(private)
 strings_equal :: proc(a, b: []string) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for i in 0..<len(a) { if a[i] != b[i] { return false } }
+	for i in 0..<len(a) { if a[i] != b[i] do return false }
 
 	return true
 }
 
 @(private)
 inherited_equal :: proc(a, b: ^Computed) -> bool {
-	for pr in inherited_list { if !prop_equal(a, b, pr) { return false } }
+	for pr in inherited_list { if !prop_equal(a, b, pr) do return false }
 
 	return custom_equal(a.custom, b.custom)
 }
@@ -1875,13 +1873,13 @@ inherited_equal :: proc(a, b: ^Computed) -> bool {
 // Value equality: every field of the two styles, pointers followed (see deep_equal). Fields without pointers or
 // padding are compared as bytes. Calc trees are compared by structure. A group the two share is equal.
 computed_equal :: proc(a, b: ^Computed) -> bool {
-	if a == b { return true }
-	if a == nil || b == nil { return false }
+	if a == b do return true
+	if a == nil || b == nil do return false
 	props_init()
 
 	for g in Group {
 		ba, bb := group_base(a, g), group_base(b, g)
-		if g != .Main && ba == bb { continue }
+		if g != .Main && ba == bb do continue
 
 		for f in group_fields[g] {
 			pa, pb := rawptr(ba + f.offset), rawptr(bb + f.offset)

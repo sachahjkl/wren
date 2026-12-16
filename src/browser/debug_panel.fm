@@ -12,13 +12,12 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "wb:wasm"
 #import "std:collections"
-#import "std:memory"
 #import "std:os"
 
 DEBUG_PANEL :: "Wren"
 
 // The switches a developer flips to isolate a bug (debug-panel.md, Preferences).
-DEBUG_SWITCHES :: [7]string {
+DEBUG_SWITCHES :: [
 	"browser.status_bar.visible",
 	"browser.shell.page_thread",
 	"browser.shell.preempt",
@@ -26,7 +25,7 @@ DEBUG_SWITCHES :: [7]string {
 	"paint.effects.cache.enabled",
 	"history.bfcache.enabled",
 	"browser.paint_holding.enabled",
-}
+]
 
 // What the panel shows, made in one pass so that Print writes what the window shows. Each field is a count that Wren
 // already keeps: nothing here walks a collection or asks the system.

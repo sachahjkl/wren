@@ -65,7 +65,7 @@ def_ctor :: proc(ctx: ^_Pkg_Context, name: string, fn: Native_Proc, length: int,
 
 // The `this` of a native method as an object of `class` (TypeError otherwise).
 this_class :: proc(ctx: ^_Pkg_Context, this: Value, class: Class_ID, what: string) -> ^Object {
-	if this.tag == .object && as_obj(this).class == class { return as_obj(this) }
+	if this.tag == .object && as_obj(this).class == class do return as_obj(this)
 	throw_type_error(ctx, cat(ctx, "not a ", what))
 	return nil
 }

@@ -2,6 +2,7 @@
 
 #import "std:testing"
 #import "wb:base"
+#import "std:collections"
 #import "std:memory"
 #import "std:os"
 fmt :: #import "std:format"
@@ -38,7 +39,7 @@ block_scans_match_their_scalar_references :: proc(t: ^testing.T) {
 					s := string(buf[:n])
 
 					for from in ([5]int { 0, 1, 15, 16, 17 }) {
-						if from > n { continue }
+						if from > n do continue
 						testing.expectf(t, name_end(s, from) == name_end_scalar(s, from), "name_end {} from {}", buf[:n], from)
 						testing.expectf(t, ws_end(s, from) == ws_end_scalar(s, from), "ws_end {} from {}", buf[:n], from)
 						testing.expectf(t, comment_end(s, from) == comment_end_scalar(s, from), "comment_end {} from {}", buf[:n], from)
@@ -93,7 +94,7 @@ tokens_on_bytes :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(toks), len(want))
 
 	for w, i in want {
-		if i >= len(toks) { break }
+		if i >= len(toks) do break
 		testing.expectf(t, toks[i].kind == w.kind && toks[i].text == w.text && toks[i].pos == w.pos, "token {}: {}", i, "<Token>")
 	}
 
@@ -127,7 +128,7 @@ lines_and_raw_values_in_bytes :: proc(t: ^testing.T) {
 	s := parse_stylesheet("/* ééé */\n.a { color: red }\n/* 😀 */ .b\n{ }\n@font-face { font-family: \"x\"; unicode-range: U+0E00-0E7F, U+4??; src: local(\"ü\") }", OPT)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 3)
-	if len(s.rules) != 3 { return }
+	if len(s.rules) != 3 do return
 	testing.expect_value(t, line_of(s, s.rules[0].pos), 2)
 	testing.expect_value(t, line_of(s, s.rules[1].pos), 3)
 	ff := s.rules[2]
@@ -139,4 +140,54 @@ lines_and_raw_values_in_bytes :: proc(t: ^testing.T) {
 	// an insertRule text: its own positions
 	r, _ := parse_rule_into(s, "  .c { color: blue }", OPT)
 	testing.expect(t, r != nil && r.pos == 2, "a rule's offset in its text")
+}
+
+@(private = "file")
+name_end_scalar :: proc "contextless" (s: string, from: int) -> int {
+	i := from
+
+	for i < len(s) && is_name_byte(s[i]) { i += 1 }
+
+	return i
+}
+
+@(private = "file")
+ws_end_scalar :: proc "contextless" (s: string, from: int) -> int {
+	i := from
+
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') { i += 1 }
+
+	return i
+}
+
+@(private = "file")
+comment_end_scalar :: proc "contextless" (s: string, from: int) -> int {
+	for i := from; i < len(s); i += 1 { if s[i] == '*' && i + 1 < len(s) && s[i + 1] == '/' do return i }
+
+	return len(s)
+}
+
+@(private = "file")
+string_end_scalar :: proc "contextless" (s: string, from: int, quote: u8) -> int {
+	i := from
+
+	for i < len(s) && s[i] != quote && s[i] != '\\' && s[i] != '\n' { i += 1 }
+
+	return i
+}
+
+@(private = "file")
+control_index_scalar :: proc "contextless" (s: string) -> int {
+	for i in 0..<len(s) { if s[i] == 0 || s[i] == '\f' || s[i] == '\r' do return i }
+
+	return len(s)
+}
+
+@(private = "file")
+newline_offsets_scalar :: proc(s: string, a: Allocator) -> []u32 {
+	out := collections.array_make(u32, 64, a)
+
+	for i in 0..<len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
+
+	return collections.to_slice(&out)
 }

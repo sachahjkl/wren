@@ -17,7 +17,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Text_Track_Ready :: enum u8 { None = 0, Loading = 1, Loaded = 2, Error = 3 }
 Text_Track_Mode :: enum u8 { Disabled, Hidden, Showing }
@@ -77,7 +76,7 @@ text_cue_vt := Object_VTable {
 	// A script makes a cue, adds it and forgets it (what a player does with its subtitles): the collector then lets go of the object while the track still lists it. It stays, the track's now.
 	script_let_go = proc(p: ^Page, data: rawptr) -> bool {
 		cue := (^Text_Cue_Object)(data)
-		if cue.track == nil { return false }
+		if cue.track == nil do return false
 		cue.left_to_track = true
 		return true
 	},
@@ -94,13 +93,13 @@ text_cue_list_vt := Object_VTable {
 	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Text_Cue_List_Object)(data), context.allocator) },
 }
 
-lookup_TextTrackList :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
+api_host_lookup_text_track_list :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (^Track_List_Object)(object_data(c.page, h, &track_list_vt)) }
 
-lookup_TextTrack :: proc(c: ^Call, h: u64) -> ^Text_Track_Object { return (^Text_Track_Object)(object_data(c.page, h, &text_track_vt)) }
+api_host_lookup_text_track :: proc(c: ^Call, h: u64) -> ^Text_Track_Object { return (^Text_Track_Object)(object_data(c.page, h, &text_track_vt)) }
 
-lookup_TextTrackCue :: proc(c: ^Call, h: u64) -> ^Text_Cue_Object { return (^Text_Cue_Object)(object_data(c.page, h, &text_cue_vt)) }
+api_host_lookup_text_track_cue :: proc(c: ^Call, h: u64) -> ^Text_Cue_Object { return (^Text_Cue_Object)(object_data(c.page, h, &text_cue_vt)) }
 
-lookup_TextTrackCueList :: proc(c: ^Call, h: u64) -> ^Text_Cue_List_Object { return (^Text_Cue_List_Object)(object_data(c.page, h, &text_cue_list_vt)) }
+api_host_lookup_text_track_cue_list :: proc(c: ^Call, h: u64) -> ^Text_Cue_List_Object { return (^Text_Cue_List_Object)(object_data(c.page, h, &text_cue_list_vt)) }
 
 @(private)
 text_track_free_fields :: proc(tt: ^Text_Track_Object) {
@@ -126,25 +125,25 @@ text_track_destroy :: proc(p: ^Page, tt: ^Text_Track_Object, page_closing: bool)
 ////////////////////////////////
 // The text track list
 
-HTMLMediaElement_textTracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
+api_host_html_media_element_text_tracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
-	if el == nil || !c.page.settings.media.tracks { return 0 }
+	if el == nil || !c.page.settings.media.tracks do return 0
 	mt := media_tracks(el)
 	if mt.text_list == 0 { mt.text_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := (memory.new(Track_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object { page = c.page, tracks = mt, kind = .Text }), c.owner) }
 	return mt.text_list
 }
 
-TextTrackList_length :: proc(c: ^Call, list: Api_TextTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.text.count) }
+api_host_text_track_list_length :: proc(_: ^Call, list: Api_TextTrackList) -> u32 { return list.data == nil ?0: u32(list.data.tracks.text.count) }
 
-TextTrackList_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32) -> (u64, Api_Error) {
+api_host_text_track_list_item :: proc(_: ^Call, list: Api_TextTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.text.count { return 0, .Not_Found }
 	return list.data.tracks.text.data[index].self, .None
 }
 
-TextTrackList_getTrackById :: proc(c: ^Call, list: Api_TextTrackList, id: string) -> u64 {
-	if list.data == nil { return 0 }
+api_host_text_track_list_get_track_by_id :: proc(_: ^Call, list: Api_TextTrackList, id: string) -> u64 {
+	if list.data == nil do return 0
 
-	for t in collections.array_to_slice(&list.data.tracks.text) { if t.id == id { return t.self } }
+	for t in collections.array_to_slice(&list.data.tracks.text) { if t.id == id do return t.self }
 
 	return 0
 }
@@ -153,7 +152,7 @@ TextTrackList_getTrackById :: proc(c: ^Call, list: Api_TextTrackList, id: string
 // addTextTrack and the <track> element
 
 // element.addTextTrack(kind, label, language): a script-made text track (HTML).
-HTMLMediaElement_addTextTrack :: proc(c: ^Call, e: Api_HTMLMediaElement, kind, label, language: string) -> (u64, Api_Error) {
+api_host_html_media_element_add_text_track :: proc(c: ^Call, e: Api_HTMLMediaElement, kind, label, language: string) -> (u64, Api_Error) {
 	el := e.data
 	if el == nil || !c.page.settings.media.tracks { return 0, fail(c, .Not_Supported, "text tracks are disabled (media.tracks.enabled)") }
 	// kind is a TextTrackKind Web IDL enum: an unknown value (including a wrong case, or the "undefined"/"null"
@@ -211,11 +210,11 @@ text_track_added :: proc(el: ^Media_Element, tt: ^Text_Track_Object) {
 // A <track> element was inserted into a media element (media_note_inserted hooks here): make its text track and load it.
 @(private)
 media_track_element_added :: proc(p: ^Page, media_node, track_node: base.Handle) {
-	if !p.settings.media.tracks { return }
+	if !p.settings.media.tracks do return
 	el := media_element(p, media_node)
-	if el == nil { return }
+	if el == nil do return
 	// one TextTrack per <track>; a second insertion of the same node is ignored
-	if el.tracks != nil { for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == track_node { return } } }
+	if el.tracks != nil { for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == track_node do return } }
 	kind, _  := dom.get_attribute(p.doc, track_node, "kind")
 	label, _ := dom.get_attribute(p.doc, track_node, "label")
 	lang, _  := dom.get_attribute(p.doc, track_node, "srclang")
@@ -229,7 +228,7 @@ media_track_element_added :: proc(p: ^Page, media_node, track_node: base.Handle)
 // The src of the <track> is fetched and parsed as WebVTT.
 @(private)
 text_track_load :: proc(p: ^Page, tt: ^Text_Track_Object) {
-	if tt.track_node == base.NIL_HANDLE { return }
+	if tt.track_node == base.NIL_HANDLE do return
 	src, ok := dom.get_attribute(p.doc, tt.track_node, "src")
 	if !ok || strings.trim_space(src) == "" {
 		text_track_set_ready(p, tt, .Error)
@@ -277,7 +276,7 @@ text_track_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event
 text_track_parse :: proc(p: ^Page, tt: ^Text_Track_Object, text: string) {
 	f := media.vtt_parse(text)
 	defer media.vtt_destroy(&f)
-	if !f.ok { return }
+	if !f.ok do return
 
 	for &vc in collections.array_to_slice(&f.cues) {
 		cue        := (memory.new(Text_Cue_Object, context.allocator) or_else nil)
@@ -335,16 +334,16 @@ text_track_set_ready :: proc(p: ^Page, tt: ^Text_Track_Object, ready: Text_Track
 ////////////////////////////////
 // TextTrack members
 
-TextTrack_kind :: proc(c: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.kind }
+api_host_text_track_kind :: proc(_: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.kind }
 
-TextTrack_label :: proc(c: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.label }
+api_host_text_track_label :: proc(_: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.label }
 
-TextTrack_language :: proc(c: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.language }
+api_host_text_track_language :: proc(_: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.language }
 
-TextTrack_id :: proc(c: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.id }
+api_host_text_track_id :: proc(_: ^Call, t: Api_TextTrack) -> string { return t.data == nil ?"": t.data.id }
 
-TextTrack_mode :: proc(c: ^Call, t: Api_TextTrack) -> string {
-	if t.data == nil { return "disabled" }
+api_host_text_track_mode :: proc(_: ^Call, t: Api_TextTrack) -> string {
+	if t.data == nil do return "disabled"
 	switch t.data.mode {
 	case .Disabled: return "disabled"
 	case .Hidden: return "hidden"
@@ -353,9 +352,9 @@ TextTrack_mode :: proc(c: ^Call, t: Api_TextTrack) -> string {
 	return "disabled"
 }
 
-TextTrack_set_mode :: proc(c: ^Call, t: Api_TextTrack, value: string) {
+api_host_text_track_set_mode :: proc(c: ^Call, t: Api_TextTrack, value: string) {
 	tt := t.data
-	if tt == nil { return }
+	if tt == nil do return
 	old := tt.mode
 	switch value {
 	case "disabled": tt.mode = .Disabled
@@ -368,21 +367,21 @@ TextTrack_set_mode :: proc(c: ^Call, t: Api_TextTrack, value: string) {
 	}
 }
 
-TextTrack_cues :: proc(c: ^Call, t: Api_TextTrack) -> u64 {
+api_host_text_track_cues :: proc(c: ^Call, t: Api_TextTrack) -> u64 {
 	tt := t.data
-	if tt == nil || tt.mode == .Disabled { return 0 } // a disabled track exposes no cues (HTML)
+	if tt == nil || tt.mode == .Disabled do return 0 // a disabled track exposes no cues (HTML)
 	if tt.cue_list == 0 { tt.cue_list = object_create(c.page, &text_cue_list_vt, (proc(_alloc: Allocator, _val: Text_Cue_List_Object) -> ^Text_Cue_List_Object { _p := (memory.new(Text_Cue_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Text_Cue_List_Object { page = c.page, track = tt, active = false }), c.owner) }
 	return tt.cue_list
 }
 
-TextTrack_activeCues :: proc(c: ^Call, t: Api_TextTrack) -> u64 {
+api_host_text_track_active_cues :: proc(c: ^Call, t: Api_TextTrack) -> u64 {
 	tt := t.data
-	if tt == nil || tt.mode == .Disabled { return 0 }
+	if tt == nil || tt.mode == .Disabled do return 0
 	if tt.active_list == 0 { tt.active_list = object_create(c.page, &text_cue_list_vt, (proc(_alloc: Allocator, _val: Text_Cue_List_Object) -> ^Text_Cue_List_Object { _p := (memory.new(Text_Cue_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Text_Cue_List_Object { page = c.page, track = tt, active = true }), c.owner) }
 	return tt.active_list
 }
 
-TextTrack_addCue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error {
+api_host_text_track_add_cue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error {
 	tt, cu := t.data, cue.data
 	if tt == nil || cu == nil { return fail(c, .Invalid_State, "the text track or cue is gone") }
 	if cu.track != nil && cu.track != tt {
@@ -395,7 +394,7 @@ TextTrack_addCue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTrackCue) -> A
 	return .None
 }
 
-TextTrack_removeCue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error {
+api_host_text_track_remove_cue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTrackCue) -> Api_Error {
 	tt, cu := t.data, cue.data
 	if tt == nil || cu == nil { return fail(c, .Invalid_State, "the text track or cue is gone") }
 	if cu.track != tt { return fail(c, .Not_Found, "the cue is not in this text track") }
@@ -418,38 +417,38 @@ text_cue_remove :: proc(p: ^Page, tt: ^Text_Track_Object, cu: ^Text_Cue_Object) 
 ////////////////////////////////
 // TextTrackCue / VTTCue members
 
-TextTrackCue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -> string { return cue.data == nil ?"": cue.data.id }
+api_host_text_track_cue_id :: proc(_: ^Call, cue: Api_TextTrackCue) -> string { return cue.data == nil ?"": cue.data.id }
 
-TextTrackCue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: string) { if cue.data != nil { set_string(&cue.data.id, value) } }
+api_host_text_track_cue_set_id :: proc(_: ^Call, cue: Api_TextTrackCue, value: string) { if cue.data != nil { set_string(&cue.data.id, value) } }
 
-TextTrackCue_startTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64 { return cue.data == nil ?0: cue.data.start }
+api_host_text_track_cue_start_time :: proc(_: ^Call, cue: Api_TextTrackCue) -> f64 { return cue.data == nil ?0: cue.data.start }
 
-TextTrackCue_endTime :: proc(c: ^Call, cue: Api_TextTrackCue) -> f64 { return cue.data == nil ?0: cue.data.end }
+api_host_text_track_cue_end_time :: proc(_: ^Call, cue: Api_TextTrackCue) -> f64 { return cue.data == nil ?0: cue.data.end }
 
-TextTrackCue_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue) -> bool { return cue.data == nil ? false: cue.data.pause_on_exit }
+api_host_text_track_cue_pause_on_exit :: proc(_: ^Call, cue: Api_TextTrackCue) -> bool { return cue.data == nil ? false: cue.data.pause_on_exit }
 
-TextTrackCue_set_startTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64) {
-	if cue.data == nil || math.is_nan(value) { return }
+api_host_text_track_cue_set_start_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64) {
+	if cue.data == nil || math.is_nan(value) do return
 	cue.data.start = value
 	text_cue_touched(c.page, cue.data)
 }
 
-TextTrackCue_set_endTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64) {
-	if cue.data == nil { return }
+api_host_text_track_cue_set_end_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64) {
+	if cue.data == nil do return
 	cue.data.end = value
 	text_cue_touched(c.page, cue.data)
 }
 
-TextTrackCue_set_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue, value: bool) { if cue.data != nil { cue.data.pause_on_exit = value } }
+api_host_text_track_cue_set_pause_on_exit :: proc(_: ^Call, cue: Api_TextTrackCue, value: bool) { if cue.data != nil { cue.data.pause_on_exit = value } }
 
 // cue.track: the TextTrack it belongs to (0: none).
-TextTrackCue_track :: proc(c: ^Call, cue: Api_TextTrackCue) -> u64 { return (cue.data != nil && cue.data.track != nil) ?cue.data.track.self: 0 }
+api_host_text_track_cue_track :: proc(_: ^Call, cue: Api_TextTrackCue) -> u64 { return (cue.data != nil && cue.data.track != nil) ?cue.data.track.self: 0 }
 
 // VTTCue extras (the cue payload and the main settings): the engine reads text; the rest feed the renderer.
-VTTCue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -> string { return cue.data == nil ?"": cue.data.text }
+api_host_vtt_cue_text :: proc(_: ^Call, cue: Api_TextTrackCue) -> string { return cue.data == nil ?"": cue.data.text }
 
-VTTCue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string) {
-	if cue.data == nil { return }
+api_host_vtt_cue_set_text :: proc(_: ^Call, cue: Api_TextTrackCue, value: string) {
+	if cue.data == nil do return
 	set_string(&cue.data.text, value)
 	// a changed payload re-flattens the runs so the renderer shows the new text
 	if cue.data.has_vtt { media.vtt_cue_destroy(&cue.data.vtt) }
@@ -458,7 +457,7 @@ VTTCue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string) {
 }
 
 // new VTTCue(startTime, endTime, text): a script-made cue (native/js/odin/web_mediaobjects.odin builds the object around this handle).
-VTTCue_create :: proc(c: ^Call, start, end: f64, text: string) -> (u64, Api_Error) {
+api_host_vtt_cue_create :: proc(c: ^Call, start, end: f64, text: string) -> (u64, Api_Error) {
 	cue        := (memory.new(Text_Cue_Object, context.allocator) or_else nil)
 	cue.page    = c.page
 	cue.start   = math.is_nan(start) ?0: start
@@ -473,17 +472,17 @@ VTTCue_create :: proc(c: ^Call, start, end: f64, text: string) -> (u64, Api_Erro
 
 @(private)
 text_cue_touched :: proc(p: ^Page, cu: ^Text_Cue_Object) {
-	if cu.track == nil { return }
+	if cu.track == nil do return
 	if el := text_track_element(p, cu.track); el != nil { media_update(el) }
 }
 
 ////////////////////////////////
 // TextTrackCueList
 
-TextTrackCueList_length :: proc(c: ^Call, list: Api_TextTrackCueList) -> u32 {
+api_host_text_track_cue_list_length :: proc(_: ^Call, list: Api_TextTrackCueList) -> u32 {
 	l := list.data
-	if l == nil || l.track == nil { return 0 }
-	if !l.active { return u32(l.track.cues.count) }
+	if l == nil || l.track == nil do return 0
+	if !l.active do return u32(l.track.cues.count)
 	n := 0
 
 	for cue in collections.array_to_slice(&l.track.cues) { if cue.active { n += 1 } }
@@ -491,29 +490,29 @@ TextTrackCueList_length :: proc(c: ^Call, list: Api_TextTrackCueList) -> u32 {
 	return u32(n)
 }
 
-TextTrackCueList_item :: proc(c: ^Call, list: Api_TextTrackCueList, index: u32) -> (u64, Api_Error) {
+api_host_text_track_cue_list_item :: proc(_: ^Call, list: Api_TextTrackCueList, index: u32) -> (u64, Api_Error) {
 	l := list.data
-	if l == nil || l.track == nil { return 0, .Not_Found }
+	if l == nil || l.track == nil do return 0, .Not_Found
 	if !l.active {
-		if int(index) >= l.track.cues.count { return 0, .Not_Found }
+		if int(index) >= l.track.cues.count do return 0, .Not_Found
 		return l.track.cues.data[index].self, .None
 	}
 	i := 0
 
 	for cue in collections.array_to_slice(&l.track.cues) {
-		if !cue.active { continue }
-		if i == int(index) { return cue.self, .None }
+		if !cue.active do continue
+		if i == int(index) do return cue.self, .None
 		i += 1
 	}
 
 	return 0, .Not_Found
 }
 
-TextTrackCueList_getCueById :: proc(c: ^Call, list: Api_TextTrackCueList, id: string) -> u64 {
+api_host_text_track_cue_list_get_cue_by_id :: proc(_: ^Call, list: Api_TextTrackCueList, id: string) -> u64 {
 	l := list.data
-	if l == nil || l.track == nil || id == "" { return 0 }
+	if l == nil || l.track == nil || id == "" do return 0
 
-	for cue in collections.array_to_slice(&l.track.cues) { if cue.id == id { return cue.self } }
+	for cue in collections.array_to_slice(&l.track.cues) { if cue.id == id do return cue.self }
 
 	return 0
 }
@@ -526,15 +525,15 @@ TextTrackCueList_getCueById :: proc(c: ^Call, list: Api_TextTrackCueList, id: st
 @(private)
 media_text_cues_update :: proc(el: ^Media_Element, t: f64) -> (showing_changed: bool) {
 	p := el.page
-	if el.tracks == nil { return false }
+	if el.tracks == nil do return false
 
 	for tt in collections.array_to_slice(&el.tracks.text) {
-		if tt.mode == .Disabled { continue }
+		if tt.mode == .Disabled do continue
 		changed := false
 
 		for cue in collections.array_to_slice(&tt.cues) {
 			now_active := t >= cue.start && t < cue.end
-			if now_active == cue.active { continue }
+			if now_active == cue.active do continue
 			cue.active = now_active
 			changed    = true
 			text_cue_fire(p, cue.self, now_active ?"enter": "exit")
@@ -552,7 +551,7 @@ media_text_cues_update :: proc(el: ^Media_Element, t: f64) -> (showing_changed: 
 
 @(private)
 text_cue_fire :: proc(p: ^Page, handle: u64, type: string) {
-	if handle == 0 || p.closed || !object_has_listener(p, handle, type) { return }
+	if handle == 0 || p.closed || !object_has_listener(p, handle, type) do return
 	post_object_event(p, handle, type)
 }
 
@@ -576,26 +575,26 @@ Subtitle_Line :: struct {
 // lines on its forced breaks. Empty when subtitles are off, there is no showing track, or nothing is active. The result
 // is temp-allocated (valid for the frame).
 media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
-	if p == nil || p.media == nil || !p.settings.media.subtitles { return nil }
+	if p == nil || p.media == nil || !p.settings.media.subtitles do return nil
 	el, ok := collections.map_get(&p.media.elements, node)
-	if !ok || el.tracks == nil { return nil }
+	if !ok || el.tracks == nil do return nil
 	out   := collections.array_make(Subtitle_Line, 0, context.temp_allocator)
 	limit := p.settings.media.subtitle_lines
 
 	for tt in collections.array_to_slice(&el.tracks.text) {
-		if tt.mode != .Showing { continue }
+		if tt.mode != .Showing do continue
 
 		for cue in collections.array_to_slice(&tt.cues) {
-			if !cue.active || !cue.has_vtt { continue }
-			line     := collections.array_make(Subtitle_Run, 0, context.temp_allocator)
-			align: u8 = 0
+			if !cue.active || !cue.has_vtt do continue
+			line := collections.array_make(Subtitle_Run, 0, context.temp_allocator)
+			align: u8
 			#partial switch cue.vtt.align {
 			case .Start, .Left: align = 1
 			case .End, .Right: align = 2
 			}
 			flush := proc(out: ^collections.Array(Subtitle_Line), line: ^collections.Array(Subtitle_Run), align: u8, limit: int) {
-				if line.count == 0 || out.count >= limit { return }
-				collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), align = align})
+				if line.count == 0 || out.count >= limit do return
+				collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), .align})
 			}
 
 			for r in cue.vtt.runs {
@@ -604,7 +603,7 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 					line = collections.array_make(Subtitle_Run, 0, context.temp_allocator)
 					continue
 				}
-				if r.rt { continue } // ruby annotations are not drawn as a separate line
+				if r.rt do continue // ruby annotations are not drawn as a separate line
 				collections.array_append(&line, Subtitle_Run {text = r.text, bold = r.bold, italic = r.italic, underline = r.underline})
 			}
 
@@ -618,46 +617,46 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 // The element a text track belongs to.
 @(private)
 text_track_element :: proc(p: ^Page, tt: ^Text_Track_Object) -> ^Media_Element {
-	if p.media == nil { return nil }
+	if p.media == nil do return nil
 	el, ok := collections.map_get(&p.media.elements, tt.el_node)
-	if !ok || el.serial != tt.el_serial { return nil }
+	if !ok || el.serial != tt.el_serial do return nil
 	return el
 }
 
 ////////////////////////////////
 // HTMLTrackElement
 
-lookup_HTMLTrackElement :: proc(c: ^Call, h: u64) -> ^dom.Node {
+api_host_lookup_html_track_element :: proc(c: ^Call, h: u64) -> ^dom.Node {
 	n := dom.get(c.page.doc, H(h))
-	if n == nil || n.kind != .Element || n.name != "track" { return nil }
+	if n == nil || n.kind != .Element || n.name != "track" do return nil
 	return n
 }
 
 // The <track>'s TextTrack (track.track), made now if the element is not yet in a media element's list.
-HTMLTrackElement_track :: proc(c: ^Call, t: Api_HTMLTrackElement) -> u64 {
+api_host_html_track_element_track :: proc(c: ^Call, t: Api_HTMLTrackElement) -> u64 {
 	n := t.data
-	if n == nil { return 0 }
+	if n == nil do return 0
 	p      := c.page
 	parent := dom.get(p.doc, n.parent)
-	if parent == nil { return 0 }
+	if parent == nil do return 0
 	if _, ok := is_media_node(parent); !ok { return 0 }
 	el := media_element(p, n.parent)
-	if el == nil || el.tracks == nil { return 0 }
+	if el == nil || el.tracks == nil do return 0
 
-	for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == H(t.handle) { return tt.self } }
+	for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == H(t.handle) do return tt.self }
 
 	return 0
 }
 
-HTMLTrackElement_readyState :: proc(c: ^Call, t: Api_HTMLTrackElement) -> i32 {
+api_host_html_track_element_ready_state :: proc(c: ^Call, t: Api_HTMLTrackElement) -> i32 {
 	n := t.data
-	if n == nil { return 0 }
+	if n == nil do return 0
 	p := c.page
-	if p.media == nil { return 0 }
+	if p.media == nil do return 0
 	el, ok := collections.map_get(&p.media.elements, n.parent)
-	if !ok || el.tracks == nil { return 0 }
+	if !ok || el.tracks == nil do return 0
 
-	for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == H(t.handle) { return i32(tt.ready) } }
+	for tt in collections.array_to_slice(&el.tracks.text) { if tt.track_node == H(t.handle) do return i32(tt.ready) }
 
 	return 0
 }

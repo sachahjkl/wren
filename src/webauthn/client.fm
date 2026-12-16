@@ -38,14 +38,13 @@ is_valid_domain :: proc(host: string) -> bool {
 // HTML "is a registrable domain suffix of or is equal to" (§ document.domain): `suffix` (a domain string, canonicalized
 // by the URL host parser) against the caller's effective domain `host`.
 is_registrable_suffix_or_equal :: proc(suffix_string, host: string) -> bool {
-	suffix, ok := canonical_host(suffix_string)
-	if !ok { return false }
-	if suffix == host { return true }
-	if !is_valid_domain(suffix) || !is_valid_domain(host) { return false }
+	suffix := canonical_host(suffix_string) or_return
+	if suffix == host do return true
+	if !is_valid_domain(suffix) || !is_valid_domain(host) do return false
 	if !strings.has_suffix(host, suffix) || len(host) <= len(suffix) || host[len(host) - len(suffix) - 1] != '.' { return false }
 	// the suffix may not be a public suffix ("co.uk"), nor lie inside the host's public suffix ("github.io" for x.github.io
 	// is caught by the first test; "io" by both)
-	if url.is_public_suffix(suffix) { return false }
+	if url.is_public_suffix(suffix) do return false
 	ps := url.public_suffix(host)
 	if ps == suffix || strings.has_suffix(ps, (strings.concatenate([]string { ".", suffix }, context.temp_allocator) or_else "")) { return false }
 	return true
@@ -53,7 +52,7 @@ is_registrable_suffix_or_equal :: proc(suffix_string, host: string) -> bool {
 
 // The URL host parser's canonical form of a domain string (IDNA to ASCII, lower case). ok = false when it is not a host.
 canonical_host :: proc(s: string) -> (string, bool) {
-	if s == "" { return "", false }
+	if s == "" do return "", false
 
 	for i in 0..<len(s) {
 		switch s[i] {

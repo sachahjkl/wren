@@ -18,29 +18,29 @@ biquad_coefs :: proc(type: Biquad_Type, frequency, q, gain, rate: f64) -> Biquad
 	// the limits of the formulas: at frequency 0 and Nyquist, and at Q 0 where a Q in the denominator would be a division by 0
 	#partial switch type {
 	case .Lowpass:
-		if f >= nyquist { return { b0 = 1 } }
-		if f <= 0 { return {} }
+		if f >= nyquist do return { b0 = 1 }
+		if f <= 0 do return {}
 	case .Highpass:
-		if f >= nyquist { return {} }
-		if f <= 0 { return { b0 = 1 } }
+		if f >= nyquist do return {}
+		if f <= 0 do return { b0 = 1 }
 	case .Lowshelf:
-		if f >= nyquist { return { b0 = a * a } }
-		if f <= 0 { return { b0 = 1 } }
+		if f >= nyquist do return { b0 = a * a }
+		if f <= 0 do return { b0 = 1 }
 	case .Highshelf:
-		if f >= nyquist { return { b0 = 1 } }
-		if f <= 0 { return { b0 = a * a } }
+		if f >= nyquist do return { b0 = 1 }
+		if f <= 0 do return { b0 = a * a }
 	case .Bandpass:
-		if f <= 0 || f >= nyquist { return {} }
-		if q <= 0 { return { b0 = 1 } }
+		if f <= 0 || f >= nyquist do return {}
+		if q <= 0 do return { b0 = 1 }
 	case .Notch:
-		if f <= 0 || f >= nyquist { return { b0 = 1 } }
-		if q <= 0 { return {} }
+		if f <= 0 || f >= nyquist do return { b0 = 1 }
+		if q <= 0 do return {}
 	case .Peaking:
-		if f <= 0 || f >= nyquist { return { b0 = 1 } }
-		if q <= 0 { return { b0 = a * a } }
+		if f <= 0 || f >= nyquist do return { b0 = 1 }
+		if q <= 0 do return { b0 = a * a }
 	case .Allpass:
-		if f <= 0 || f >= nyquist { return { b0 = 1 } }
-		if q <= 0 { return { b0 = -1 } }
+		if f <= 0 || f >= nyquist do return { b0 = 1 }
+		if q <= 0 do return { b0 = -1 }
 	}
 	cw, sw   := math.cos(w), math.sin(w)
 	alpha_q  := sw / (2 * q)

@@ -41,7 +41,7 @@ side_by_side :: proc(t: ^testing.T, root: string) -> (com: string, env: []string
 a_console_command_gives_its_output_and_its_exit_code :: proc(t: ^testing.T) {
 	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
-	start    := api.Start_Options {env = env}
+	start    := api.Start_Options {.env}
 
 	help := e2e.run(t, {com, "ctl", "help"}, start)
 	testing.expect_value(t, help.code, 0)
@@ -55,14 +55,14 @@ a_console_command_gives_its_output_and_its_exit_code :: proc(t: ^testing.T) {
 
 	// `> file`, `2> file`
 	to_file := fmt.temp("{}/out.txt", root)
-	e2e.run(t, {com, "ctl", "help"}, {env = env, stdout = {file = to_file}, stderr = {file = fmt.temp("{}/none.txt", root)}})
+	e2e.run(t, {com, "ctl", "help"}, {.env, stdout = {file = to_file}, stderr = {file = fmt.temp("{}/none.txt", root)}})
 	testing.expect_value(t, e2e.read_text(to_file), help.out)
 	o, e     := fmt.temp("{}/o.txt", root), fmt.temp("{}/e.txt", root)
-	in_files := e2e.run(t, {com, "ctl", "nosuchcommand"}, {env = env, stdout = {file = o}, stderr = {file = e}})
+	in_files := e2e.run(t, {com, "ctl", "nosuchcommand"}, {.env, stdout = {file = o}, stderr = {file = e}})
 	testing.expect_value(t, in_files.code, EXIT_USAGE)
 	testing.expectf(t, e2e.read_text(o) == "" && strings.contains(e2e.read_text(e), UNKNOWN_WORDS), "the error output goes to its own file, the standard output stays empty")
 	// `2>&1`
-	merged := e2e.run(t, {com, "ctl", "nosuchcommand"}, {env = env, stdout = {pipe = true}, merged = true})
+	merged := e2e.run(t, {com, "ctl", "nosuchcommand"}, {.env, stdout = {pipe = true}, merged = true})
 	testing.expectf(t, strings.contains(merged.out, UNKNOWN_WORDS), "the error message comes through the standard output: {:q}", merged.out)
 
 	nobody := e2e.run(t, {com, "ctl", "ping", "--remote", fmt.temp("nosuchwren-{}", e2e.unique())}, start)
@@ -132,9 +132,9 @@ an_interface_start_lets_go_at_once :: proc(t: ^testing.T) {
 	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
 	name     := fmt.temp("wrencom-{}", e2e.unique())
-	started  := e2e.run(t, {com, "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_gui", root), fmt.temp("--remote={}", name), "about:blank"}, {env = env})
+	started  := e2e.run(t, {com, "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_gui", root), fmt.temp("--remote={}", name), "about:blank"}, {.env})
 	testing.expect_value(t, started.code, 0)
-	s      := api.Session {name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
+	s      := api.Session {.name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
 	who, e := api.ping(&s)
 	testing.expectf(t, e == .None, "the Wren it started answers: {}", int(e))
 	process, opened := api.process_open(who.pid)
@@ -152,8 +152,8 @@ the_launcher_dies_with_its_child :: proc(t: ^testing.T) {
 	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
 	name     := fmt.temp("wrencom-{}", e2e.unique())
-	launcher := e2e.program(t, {com, "--cli", "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_job", root), fmt.temp("--remote={}", name), "about:blank"}, {env = env})
-	s        := api.Session {name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
+	launcher := e2e.program(t, {com, "--cli", "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_job", root), fmt.temp("--remote={}", name), "about:blank"}, {.env})
+	s        := api.Session {.name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
 	who, e   := api.ping(&s)
 	testing.expectf(t, e == .None, "the Wren it started answers: {}", int(e))
 	api.close_session(&s)

@@ -24,11 +24,9 @@
 // 100 000 pixels fails with Too_Many_Pixels without allocating; a truncated or malformed one with Corrupt.
 #module images
 
-#import "base:runtime"
 #import "std:strings"
 #import "wb:base"
 #import "std:memory"
-#import "std:os"
 
 Format :: enum u8 { Unknown, Png, Jpeg, Gif, Webp, Bmp, Ico, Tiff, Avif, Heif, Svg }
 
@@ -167,7 +165,7 @@ Image :: struct {
 }
 
 image_destroy :: proc(img: ^Image) {
-	if img == nil { return }
+	if img == nil do return
 	_ctx_0 := context; _ctx_0.allocator = img.allocator; context = _ctx_0
 
 	for f in img.frames { memory.free(f.pixels, context.allocator) }
@@ -202,7 +200,7 @@ is_xml_mime :: proc(m: string) -> bool {
 // renderer has no address and does not know `:target`, so it becomes a selector of that id. Nil when nothing changes: no such
 // selector, or a fragment that would need escaping (an id of that kind is not used by sprites).
 svg_with_target :: proc(data: []byte, fragment: string, allocator: Allocator = context.allocator) -> []byte {
-	if fragment == "" { return nil }
+	if fragment == "" do return nil
 
 	for c in transmute([]byte) fragment {
 		switch c {
@@ -213,7 +211,7 @@ svg_with_target :: proc(data: []byte, fragment: string, allocator: Allocator = c
 
 	TARGET :: ":target"
 	text := string(data)
-	if !strings.contains(text, TARGET) { return nil }
+	if !strings.contains(text, TARGET) do return nil
 	out, _ := strings.replace_all(text, TARGET, (strings.concatenate([]string {`[id="`, fragment, `"]`}, context.temp_allocator) or_else ""), allocator)
 	return transmute([]byte) out
 }
@@ -222,7 +220,7 @@ svg_with_target :: proc(data: []byte, fragment: string, allocator: Allocator = c
 sniff :: proc(data: []byte, supplied: string = "", nosniff: bool = false) -> Format {
 	m := base.ascii_lower(strings.trim_space(supplied))
 	if is_xml_mime(m) { return m == "image/svg+xml" || looks_like_svg(data) ? .Svg: .Unknown }
-	if nosniff && m != "" && !strings.has_prefix(m, "image/") { return .Unknown }
+	if nosniff && m != "" && !strings.has_prefix(m, "image/") do return .Unknown
 	f := sniff_signature(data)
 	if f == .Unknown && looks_like_svg(data) { f = .Svg }
 	return f
@@ -250,14 +248,14 @@ sniff_signature :: proc(data: []byte) -> Format {
 		heif := false
 
 		for at := 8; at + 4 <= end; at += 4 {
-			if at == 12 { continue } // minor version
+			if at == 12 do continue // minor version
 			switch string(data[at:at + 4]) {
 			case "avif", "avis": return .Avif
 			case "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1": heif = true
 			}
 		}
 
-		if heif { return .Heif }
+		if heif do return .Heif
 	}
 	return .Unknown
 }
@@ -268,7 +266,7 @@ looks_like_svg :: proc(data: []byte) -> bool {
 	s  = strings.trim_prefix(s, "\xef\xbb\xbf")
 	s  = strings.trim_left_space(s)
 	// an XML declaration, comments (editors' banners) or a DOCTYPE may come first
-	if strings.has_prefix(s, "<svg") { return true }
+	if strings.has_prefix(s, "<svg") do return true
 	prolog := strings.has_prefix(s, "<?xml") || strings.has_prefix(s, "<!--") || strings.has_prefix(s, "<!DOCTYPE svg")
 	return prolog && strings.contains(s, "<svg")
 }
@@ -278,10 +276,10 @@ looks_like_svg :: proc(data: []byte) -> bool {
 
 @(private)
 check_size :: proc(w, h: int, l: Limits) -> Error {
-	if w <= 0 || h <= 0 { return .Corrupt }
-	if w > l.max_dimension || h > l.max_dimension { return .Too_Large_Dimension }
-	if i64(w) * i64(h) > l.max_pixels { return .Too_Many_Pixels }
-	if i64(w) * i64(h) * 4 > l.max_image_bytes { return .Too_Much_Memory }
+	if w <= 0 || h <= 0 do return .Corrupt
+	if w > l.max_dimension || h > l.max_dimension do return .Too_Large_Dimension
+	if i64(w) * i64(h) > l.max_pixels do return .Too_Many_Pixels
+	if i64(w) * i64(h) * 4 > l.max_image_bytes do return .Too_Much_Memory
 	return .None
 }
 
@@ -289,7 +287,7 @@ check_size :: proc(w, h: int, l: Limits) -> Error {
 reduced_size :: proc(w, h, target_w, target_h: int, below: f32) -> (int, int, bool) {
 	if target_w <= 0 || target_h <= 0 || below <= 0 || w <= 0 || h <= 0 { return w, h, false }
 	s := max(f64(target_w) / f64(w), f64(target_h) / f64(h))
-	if s >= f64(below) || s >= 1 { return w, h, false }
+	if s >= f64(below) || s >= 1 do return w, h, false
 	rw := max(int(f64(w) * s + 0.999), 1)
 	rh := max(int(f64(h) * s + 0.999), 1)
 	return rw, rh, true
@@ -399,7 +397,7 @@ composer_add :: proc(c: ^Composer, f: Raw_Frame, allocator: Allocator = context.
 	for y in y0..<y1 {
 		for x in x0..<x1 {
 			s := ((y - f.y) * f.w + (x - f.x)) * 4
-			if f.pixels[s + 3] == 0 { continue }
+			if f.pixels[s + 3] == 0 do continue
 			d := (y * c.w + x) * 4
 			copy(c.canvas[d:d + 4], f.pixels[s:s + 4])
 		}
@@ -431,7 +429,7 @@ frame_delay_ms :: proc(delay_cs: int, l: Limits) -> int {
 // Loop count of the NETSCAPE2.0 / ANIMEXTS1.0 application extension, as total plays (0 = forever). `data` is the
 // extension's data sub-blocks as WIC returns them: [size=3][1][count lo][count hi]...
 plays_from_loop_extension :: proc(data: []u8) -> (plays: int, ok: bool) {
-	if len(data) < 4 || data[0] < 3 || data[1] != 1 { return 0, false }
+	if len(data) < 4 || data[0] < 3 || data[1] != 1 do return 0, false
 	n := int(data[2]) | int(data[3]) << 8
 	return n == 0 ?0: n + 1, true // "loop n times" repeats after the first play
 }
@@ -440,17 +438,17 @@ plays_from_loop_extension :: proc(data: []u8) -> (plays: int, ok: bool) {
 // the animation ended or is still).
 animation_frame_at :: proc(img: ^Image, t_ms: f64) -> (index: int, next_ms: f64) {
 	n := len(img.frames)
-	if n <= 1 || img.duration_ms <= 0 { return 0, -1 }
+	if n <= 1 || img.duration_ms <= 0 do return 0, -1
 	t    := max(t_ms, 0)
 	d    := f64(img.duration_ms)
 	play := int(t / d)
-	if img.info.plays > 0 && play >= img.info.plays { return n - 1, -1 }
+	if img.info.plays > 0 && play >= img.info.plays do return n - 1, -1
 	at := t - f64(play) * d
 	acc: f64
 
 	for f, i in img.frames {
 		acc += f64(f.delay_ms)
-		if at < acc { return i, f64(play) * d + acc }
+		if at < acc do return i, f64(play) * d + acc
 	}
 
 	return n - 1, f64(play + 1) * d

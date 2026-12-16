@@ -1,11 +1,9 @@
 #module fetch
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
-time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:url"
 #import "std:collections"
@@ -35,7 +33,7 @@ HSTS_MAX_AGE_S :: 365 * 86_400
 // `max_entries` / `max_age_s` 0: the defaults.
 hsts_make :: proc(max_entries: int = 0, max_age_s: i64 = 0, allocator: Allocator = context.allocator) -> Hsts {
 	return Hsts {
-		hosts = collections.map_make(string, Hsts_Entry, 0, allocator), allocator = allocator,
+		hosts       = collections.map_make(string, Hsts_Entry, 0, allocator), .allocator,
 		max_entries = max_entries > 0 ?max_entries: HSTS_MAX_ENTRIES,
 		max_age_ms  = (max_age_s > 0 ?max_age_s: HSTS_MAX_AGE_S) * 1000,
 	}
@@ -92,23 +90,23 @@ hsts_note :: proc(h: ^Hsts, host: string, header: string, now: i64) -> bool {
 
 	for directive in (strings.split(header, ";", context.temp_allocator) or_else nil) {
 		d := strings.trim_space(directive)
-		if d == "" { continue }
+		if d == "" do continue
 		name, value := d, ""
 		if eq := strings.index_byte(d, '='); eq >= 0 { name, value = strings.trim_space(d[:eq]), strings.trim_space(d[eq + 1:]) }
 		switch {
 		case base.ascii_equal_fold(name, "max-age"):
-			if seen_max_age { return false } // duplicate directives make the whole header invalid
+			if seen_max_age do return false // duplicate directives make the whole header invalid
 			seen_max_age = true
 			if len(value) >= 2 && value[0] == '"' && value[len(value) - 1] == '"' { value = value[1:len(value) - 1] }
 			v, ok := strconv.parse_i64(value, 10)
-			if !ok || v < 0 { return false }
+			if !ok || v < 0 do return false
 			max_age = v
 		case base.ascii_equal_fold(name, "includesubdomains"):
 			include = true
 		}
 	}
 
-	if max_age < 0 { return false } // max-age is required
+	if max_age < 0 do return false // max-age is required
 	if max_age == 0 {
 		if k, _, _ := collections.remove_kv(&h.hosts, host); k != "" { memory.free(k, h.allocator); h.dirty = true; return true }
 		return false
@@ -131,17 +129,17 @@ looks_like_ipv4 :: proc(host: string) -> bool {
 
 // Should a plain-http request to `host` be upgraded to https?
 hsts_should_upgrade :: proc(h: ^Hsts, host: string, now: i64) -> bool {
-	if h.hosts.count == 0 { return false }
+	if h.hosts.count == 0 do return false
 	// the host itself, then each parent domain that asked for includeSubDomains
 	rest  := host
 	first := true
 
 	for rest != "" {
 		if e, ok := collections.get(&h.hosts, rest); ok {
-			if e.expires_ms > now && (first || e.include_subdomains) { return true }
+			if e.expires_ms > now && (first || e.include_subdomains) do return true
 		}
 		dot := strings.index_byte(rest, '.')
-		if dot < 0 { break }
+		if dot < 0 do break
 		rest  = rest[dot + 1:]
 		first = false
 	}
@@ -179,17 +177,17 @@ hsts_serialize :: proc(h: ^Hsts, now: i64, allocator: Allocator = context.alloca
 
 hsts_load :: proc(h: ^Hsts, path: string, now: i64) -> (loaded: int, ok: bool) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != .None { return 0, false }
+	if err != .None do return 0, false
 	text  := string(data)
 	first := true
 
 	for line in strings.lines_iterator(&text) {
-		if first { first = false; if line != HSTS_MAGIC { return 0, false }; continue }
+		if first { first = false; if line != HSTS_MAGIC do return 0, false; continue }
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		if len(f) != 3 { continue }
+		if len(f) != 3 do continue
 		exp, ok1 := strconv.parse_i64(f[1], 10)
 		inc, ok2 := strconv.parse_int(f[2], 10)
-		if !ok1 || !ok2 || exp <= now || f[0] == "" { continue }
+		if !ok1 || !ok2 || exp <= now || f[0] == "" do continue
 		// (a file written before the cap, or under a larger one, keeps no entry longer than the cap from now)
 		hsts_put(h, f[0], Hsts_Entry {min(exp, now + h.max_age_ms), inc != 0}, now)
 		loaded += 1

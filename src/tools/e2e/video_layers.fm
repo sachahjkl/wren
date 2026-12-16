@@ -8,22 +8,21 @@
 #import "std:testing"
 #import "wb:e2e"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 @(private = "file") PAGE :: "/site/remote/video-layers.htm"
-@(private = "file") WINDOW := [2]int {1000, 500}
+@(private = "file") WINDOW := [1000, 500]
 @(private = "file") CAPTURES :: 30
 // Each sampled, not every pixel: a third of each way.
 @(private = "file") SAMPLE_STEP :: 3
 // The places (x, y, w, h) that are not the video: the dialog, the bar, the corners.
 @(private = "file") STILL_REGIONS := [6][4]int {{236, 96, 250, 108}, {60, 242, 360, 26}, {41, 41, 14, 14}, {425, 41, 14, 14}, {41, 265, 14, 14}, {425, 265, 14, 14}}
-@(private = "file") CORNER := [2]int {45, 45}
-@(private = "file") DIALOG := [2]int {300, 150}
-@(private = "file") BAR := [2]int {200, 255}
+@(private = "file") CORNER := [45, 45]
+@(private = "file") DIALOG := [300, 150]
+@(private = "file") BAR := [200, 255]
 // Two places of the video.
-@(private = "file") VIDEO_A := [2]int {120, 120}
-@(private = "file") VIDEO_B := [2]int {330, 220}
+@(private = "file") VIDEO_A := [120, 120]
+@(private = "file") VIDEO_B := [330, 220]
 // The grey of the box's corner, the same on all three channels within this.
 @(private = "file") CORNER_GREY_MIN :: 200
 @(private = "file") CORNER_GREY_MAX :: 240
@@ -44,7 +43,7 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 	e2e.wait_idle(s)
 	e2e.wait_js(s, `document.getElementById("v1").currentTime > 1 && document.getElementById("v2").currentTime > 1`)
 	n     := CAPTURES
-	shots := (memory.make_slice(e2e.Image, int(n), context.temp_allocator) or_else nil)
+	shots := (memory.make_slice(e2e.Image, n, context.temp_allocator) or_else nil)
 
 	for i in 0..<n { shots[i] = e2e.capture(s, { target = .Page, has_settle = true, settle = 0 }) }
 
@@ -56,7 +55,7 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 		testing.expectf(t, c.r > CORNER_GREY_MIN && c.r < CORNER_GREY_MAX && abs(int(c.r) - int(c.g)) < GREY_WITHIN && abs(int(c.r) - int(c.b)) < GREY_WITHIN, "capture {}: the box's corner is rounded: ({},{},{},{})", i, c[0], c[1], c[2], c[3])
 		testing.expectf(t, d.r > DIALOG_RED_MIN && d.g < DIALOG_OTHER_MAX && d.b < DIALOG_OTHER_MAX, "capture {}: the dialog is above the video: ({},{},{},{})", i, d[0], d[1], d[2], d[3])
 		testing.expectf(t, b.b > BAR_BLUE_MIN && b.r < BAR_RED_MAX && b.g < BAR_GREEN_MAX, "capture {}: the bar is above the video: ({},{},{},{})", i, b[0], b[1], b[2], b[3])
-		if i == 0 { continue }
+		if i == 0 do continue
 		before := shots[i - 1]
 
 		for r in STILL_REGIONS {

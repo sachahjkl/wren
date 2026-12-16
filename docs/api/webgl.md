@@ -33,7 +33,7 @@ The preference webgl.enabled, and webgl.webgl2 for `version` 2.
 
 Odin: `webgl.enabled`.
 
-Host: `WebGL_enabled :: proc(c: ^Call, version: i32) -> bool`
+Host: `api_host_web_gl_enabled :: proc(c: ^Call, version: i32) -> bool`
 
 ### `WebGL_create`
 
@@ -47,7 +47,7 @@ WebGL_createError says why (nothing when the canvas already has a context of ano
 
 Odin: `webgl.create`.
 
-Host: `WebGL_create :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, flags: u32, notify: u32, user: i32, info: []u8) -> u64`
+Host: `api_host_web_gl_create :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, flags: u32, notify: u32, user: i32, info: []u8) -> u64`
 
 ### `WebGL_createOffscreen`
 
@@ -57,7 +57,7 @@ u64 WebGL_createOffscreen(OffscreenCanvas canvas, u32 flags, WebGLNotify notify,
 
 Odin: `webgl.createOffscreen`.
 
-Host: `WebGL_createOffscreen :: proc(c: ^Call, canvas: Api_OffscreenCanvas, flags: u32, notify: u32, user: i32, info: []u8) -> u64`
+Host: `api_host_web_gl_create_offscreen :: proc(c: ^Call, canvas: Api_OffscreenCanvas, flags: u32, notify: u32, user: i32, info: []u8) -> u64`
 
 ### `WebGL_createError`
 
@@ -67,7 +67,7 @@ string WebGL_createError()
 
 Odin: `webgl.createError`.
 
-Host: `WebGL_createError :: proc(c: ^Call) -> string`
+Host: `api_host_web_gl_create_error :: proc(c: ^Call) -> string`
 
 ### `WebGL_submit`
 
@@ -79,7 +79,7 @@ Commands; `data` is the bytes of the last one. `drew`: the canvas changed.
 
 Odin: `webgl.submit`.
 
-Host: `WebGL_submit :: proc(c: ^Call, gl: u64, commands: []u8, data: []u8, drew: bool)`
+Host: `api_host_web_gl_submit :: proc(c: ^Call, gl: u64, commands: []u8, data: []u8, drew: bool)`
 
 ### `WebGL_query`
 
@@ -92,7 +92,7 @@ context did not answer in time or is gone.
 
 Odin: `webgl.query`.
 
-Host: `WebGL_query :: proc(c: ^Call, gl: u64, request: []u8, reply: []u8) -> f64`
+Host: `api_host_web_gl_query :: proc(c: ^Call, gl: u64, request: []u8, reply: []u8) -> f64`
 
 ### `WebGL_queryText`
 
@@ -104,7 +104,7 @@ As WebGL_query, with bytes after the request (a name).
 
 Odin: `webgl.queryText`.
 
-Host: `WebGL_queryText :: proc(c: ^Call, gl: u64, request: []u8, text: []u8, reply: []u8) -> f64`
+Host: `api_host_web_gl_query_text :: proc(c: ^Call, gl: u64, request: []u8, text: []u8, reply: []u8) -> f64`
 
 ### `WebGL_upload`
 
@@ -119,7 +119,7 @@ Odin: `webgl.upload`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `WebGL_upload :: proc(c: ^Call, gl: u64, command: []u8, source: u64) -> (i32, Api_Error)`
+Host: `api_host_web_gl_upload :: proc(c: ^Call, gl: u64, command: []u8, source: u64) -> (i32, Api_Error)`
 
 ### `WebGL_width`
 
@@ -131,7 +131,7 @@ The drawing buffer's size.
 
 Odin: `webgl.width`.
 
-Host: `WebGL_width :: proc(c: ^Call, gl: u64) -> u32`
+Host: `api_host_web_gl_width :: proc(c: ^Call, gl: u64) -> u32`
 
 ### `WebGL_height`
 
@@ -141,7 +141,7 @@ u32 WebGL_height(u64 gl)
 
 Odin: `webgl.height`.
 
-Host: `WebGL_height :: proc(c: ^Call, gl: u64) -> u32`
+Host: `api_host_web_gl_height :: proc(c: ^Call, gl: u64) -> u32`
 
 ### `WebGL_snapshot`
 
@@ -153,7 +153,7 @@ What was drawn so far into the canvas's bitmap, now (toDataURL, drawImage).
 
 Odin: `webgl.snapshot`.
 
-Host: `WebGL_snapshot :: proc(c: ^Call, gl: u64)`
+Host: `api_host_web_gl_snapshot :: proc(c: ^Call, gl: u64)`
 
 ### `WebGL_commit`
 
@@ -165,7 +165,7 @@ The same, and the frame ends: the drawing buffer starts again as after a present
 
 Odin: `webgl.commit`.
 
-Host: `WebGL_commit :: proc(c: ^Call, gl: u64)`
+Host: `api_host_web_gl_commit :: proc(c: ^Call, gl: u64)`
 
 ### `WebGL_isLost`
 
@@ -175,7 +175,7 @@ bool WebGL_isLost(u64 gl)
 
 Odin: `webgl.isLost`.
 
-Host: `WebGL_isLost :: proc(c: ^Call, gl: u64) -> bool`
+Host: `api_host_web_gl_is_lost :: proc(c: ^Call, gl: u64) -> bool`
 
 ### `WebGL_lose`
 
@@ -185,7 +185,7 @@ void WebGL_lose(u64 gl)
 
 Odin: `webgl.lose`.
 
-Host: `WebGL_lose :: proc(c: ^Call, gl: u64)`
+Host: `api_host_web_gl_lose :: proc(c: ^Call, gl: u64)`
 
 ### `WebGL_restore`
 
@@ -195,5 +195,5 @@ bool WebGL_restore(u64 gl)
 
 Odin: `webgl.restore`.
 
-Host: `WebGL_restore :: proc(c: ^Call, gl: u64) -> bool`
+Host: `api_host_web_gl_restore :: proc(c: ^Call, gl: u64) -> bool`
 

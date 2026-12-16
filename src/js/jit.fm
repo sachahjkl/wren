@@ -6,7 +6,6 @@
 
 config :: #import "trame:config"
 #import "wb:wasm"
-#import "std:os"
 
 Jit_Settings :: struct {
 	enabled:        bool,
@@ -50,19 +49,19 @@ jit_settings_from_prefs :: proc(p: ^config.Prefs) -> Jit_Settings {
 
 jit_settings_default :: proc() -> Jit_Settings {
 	p := config.prefs_make(context.temp_allocator)
-	config.register(&p, JIT_PREFS[:])
+	config.register(&p, JIT_PREFS)
 	return jit_settings_from_prefs(&p)
 }
 
 // Turns the JIT of a started realm on or off (an embedder that provides Engine_jitCompile).
 jit_configure :: proc(inst: ^wasm.Instance, s: Jit_Settings) -> bool {
-	if !wasm.has_export(inst, "wj_jit_configure") { return false }
+	if !wasm.has_export(inst, "wj_jit_configure") do return false
 	flags: i32
 	if s.enabled && s.max_functions > 0 { flags |= 1 }
 	if s.step_only { flags |= 2 }
 	flags |= i32(s.off_paths & 0xff) << 8
 	argv  := [5]u32 {u32(flags), u32(i32(s.call_threshold)), u32(i32(s.max_functions)), u32(i32(s.max_bytecode_bytes)), u32(i32(s.loop_threshold))}
-	if wasm.call_raw(inst, "wj_jit_configure", argv[:]) != .Ok { return false }
+	if wasm.call_raw(inst, "wj_jit_configure", argv) != .Ok do return false
 	if s.background_threads > 0 && wasm.has_export(inst, "wj_jit_done_address") {
 		if addr, res := wasm.call_i32(inst, "wj_jit_done_address"); res == .Ok { wasm.attach_notify(inst, u32(addr)) }
 	}
@@ -74,19 +73,19 @@ jit_configure :: proc(inst: ^wasm.Instance, s: Jit_Settings) -> bool {
 jit_attach :: proc(inst: ^wasm.Instance, module: []u8, s: Jit_Settings) -> i32 {
 	if s.background_threads > 0 {
 		ticket, err := wasm.attach_start(inst, module, s.background_threads, s.max_functions)
-		if err != "" { return 0 }
+		if err != "" do return 0
 		return -ticket
 	}
 	index, err := wasm.attach_function(inst, module, s.max_functions)
-	if err != "" { return 0 }
+	if err != "" do return 0
 	return i32(index)
 }
 
 // Engine_jitPoll for an embedder.
 jit_poll :: proc(inst: ^wasm.Instance, ticket: i32) -> i32 {
 	index, pending, err := wasm.attach_poll(inst, ticket)
-	if pending { return -1 }
-	if err != "" { return 0 }
+	if pending do return -1
+	if err != "" do return 0
 	return i32(index)
 }
 
@@ -97,12 +96,12 @@ Jit_Stats :: struct {
 }
 
 jit_stats :: proc(inst: ^wasm.Instance) -> (st: Jit_Stats, ok: bool) {
-	if !wasm.has_export(inst, "wj_jit_stat") { return }
+	if !wasm.has_export(inst, "wj_jit_stat") do return
 	out := ([^]f64)(&st)
 
 	for i in 0..<size_of(Jit_Stats) / size_of(f64) {
 		argv := [2]u32 {u32(i), 0}
-		if wasm.call_raw(inst, "wj_jit_stat", argv[:], 2) != .Ok { return }
+		if wasm.call_raw(inst, "wj_jit_stat", argv, 2) != .Ok do return
 		out[i] = transmute(f64)(u64(argv[0]) | u64(argv[1]) << 32)
 	}
 

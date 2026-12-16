@@ -15,13 +15,13 @@ path_add_svg :: proc(p: ^Path, d: string) {
 
 	for {
 		svg_skip(&r, true)
-		if r.i >= len(r.s) { break }
+		if r.i >= len(r.s) do break
 		c := r.s[r.i]
 		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
-			if !svg_is_command(c) { return }
+			if !svg_is_command(c) do return
 			cmd  = c
 			r.i += 1
-			if first && cmd != 'M' && cmd != 'm' { return }
+			if first && cmd != 'M' && cmd != 'm' do return
 			first = false
 			if cmd == 'Z' || cmd == 'z' {
 				path_close(p)
@@ -50,7 +50,7 @@ path_add_svg :: proc(p: ^Path, d: string) {
 			} else {
 				n[k], ok = svg_number(&r)
 			}
-			if !ok { return }
+			if !ok do return
 		}
 
 		ox, oy := rel ?cur.x: 0.0, rel ?cur.y: 0.0
@@ -138,7 +138,7 @@ svg_number :: proc(r: ^Svg_Reader) -> (v: f64, ok: bool) {
 
 		for i < len(s) && s[i] >= '0' && s[i] <= '9' { i += 1; digits += 1 }
 	}
-	if digits == 0 { return }
+	if digits == 0 do return
 	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
 		j := i + 1
 		if j < len(s) && (s[j] == '+' || s[j] == '-') { j += 1 }
@@ -149,7 +149,7 @@ svg_number :: proc(r: ^Svg_Reader) -> (v: f64, ok: bool) {
 		}
 	}
 	v, ok = strconv.parse_f64(s[start:i])
-	if ok && !is_finite(v) { return 0, false }
+	if ok && !is_finite(v) do return 0, false
 	r.i = i
 	return
 }
@@ -159,7 +159,7 @@ svg_number :: proc(r: ^Svg_Reader) -> (v: f64, ok: bool) {
 svg_flag :: proc(r: ^Svg_Reader) -> (v: f64, ok: bool) {
 	svg_skip(r, false)
 	if r.i < len(r.s) && r.s[r.i] == ',' { r.i += 1; svg_skip(r, false) }
-	if r.i >= len(r.s) || (r.s[r.i] != '0' && r.s[r.i] != '1') { return }
+	if r.i >= len(r.s) || (r.s[r.i] != '0' && r.s[r.i] != '1') do return
 	v    = f64(r.s[r.i] - '0')
 	r.i += 1
 	return v, true
@@ -169,7 +169,7 @@ svg_flag :: proc(r: ^Svg_Reader) -> (v: f64, ok: bool) {
 @(private)
 svg_arc :: proc(p: ^Path, from: [2]f64, rx_in, ry_in, rot_deg: f64, large, sweep: bool, to: [2]f64) {
 	rx, ry := abs(rx_in), abs(ry_in)
-	if from == to { return }
+	if from == to do return
 	if rx == 0 || ry == 0 { path_line_to(p, IDENTITY, to.x, to.y); return }
 	phi      := rot_deg * 3.14159265358979323846 / 180
 	cp, sp   := math.cos(phi), math.sin(phi)

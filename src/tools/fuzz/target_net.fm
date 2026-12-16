@@ -67,7 +67,7 @@ target_csp :: proc(data: []u8) {
 	self, _ := url.origin_parse("https://example.org")
 	defer url.origin_destroy(&self)
 	// (requests that the parsed sources must match or refuse: same origin, a subdomain with a port and a path, a scheme only)
-	targets := [4]string {"https://example.org/a.js", "http://cdn.example.org:8080/img/x.png?q", "data:image/png;base64,AA", "wss://e.org/socket"}
+	targets := ["https://example.org/a.js", "http://cdn.example.org:8080/img/x.png?q", "data:image/png;base64,AA", "wss://e.org/socket"]
 
 	for href in targets {
 		u, ok := url.parse(href)

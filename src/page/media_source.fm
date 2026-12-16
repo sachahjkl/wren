@@ -30,7 +30,6 @@ mem :: #import "std:memory"
 #import "wb:media"
 #import "wb:wasm"
 #import "std:collections"
-#import "std:os"
 
 MS_State :: enum u8 { Closed, Open, Ended }
 Append_Mode :: enum u8 { Segments, Sequence }
@@ -142,11 +141,11 @@ source_buffer_list_vt := Object_VTable {
 	destroy = proc(p: ^Page, data: rawptr) { mem.free_ptr((^Source_Buffer_List_Object)(data), context.allocator) },
 }
 
-lookup_MediaSource :: proc(c: ^Call, h: u64) -> ^Media_Source_Object { return (^Media_Source_Object)(object_data(c.page, h, &media_source_vt)) }
+api_host_lookup_media_source :: proc(c: ^Call, h: u64) -> ^Media_Source_Object { return (^Media_Source_Object)(object_data(c.page, h, &media_source_vt)) }
 
-lookup_SourceBuffer :: proc(c: ^Call, h: u64) -> ^Source_Buffer_Object { return (^Source_Buffer_Object)(object_data(c.page, h, &source_buffer_vt)) }
+api_host_lookup_source_buffer :: proc(c: ^Call, h: u64) -> ^Source_Buffer_Object { return (^Source_Buffer_Object)(object_data(c.page, h, &source_buffer_vt)) }
 
-lookup_SourceBufferList :: proc(c: ^Call, h: u64) -> ^Source_Buffer_List_Object { return (^Source_Buffer_List_Object)(object_data(c.page, h, &source_buffer_list_vt)) }
+api_host_lookup_source_buffer_list :: proc(c: ^Call, h: u64) -> ^Source_Buffer_List_Object { return (^Source_Buffer_List_Object)(object_data(c.page, h, &source_buffer_list_vt)) }
 
 // Frees a MediaSource whose handle is gone. `release_children`: its source buffers and lists are released too (not when
 // the page is closing: the objects are all destroyed then).
@@ -181,7 +180,7 @@ sb_free_resources :: proc(sb: ^Source_Buffer_Object) {
 @(private)
 ms_element :: proc(ms: ^Media_Source_Object) -> ^Media_Element {
 	p := ms.page
-	if ms.el_node == base.NIL_HANDLE || p.media == nil { return nil }
+	if ms.el_node == base.NIL_HANDLE || p.media == nil do return nil
 	el, ok := collections.map_get(&p.media.elements, ms.el_node)
 	if !ok || el.serial != ms.el_serial || el.ms == nil || el.ms.ms != ms { return nil }
 	return el
@@ -196,8 +195,8 @@ Mse_Event :: struct {
 
 @(private)
 mse_fire :: proc(p: ^Page, handle: u64, type: string) {
-	if handle == 0 || p.closed { return }
-	if mse_forward(p, handle, type) { return } // the page's side of a worker's MediaSource: to the worker (mse_worker.odin)
+	if handle == 0 || p.closed do return
+	if mse_forward(p, handle, type) do return // the page's side of a worker's MediaSource: to the worker (mse_worker.odin)
 	post_object_event(p, handle, type)
 }
 
@@ -207,7 +206,7 @@ post_object_event :: proc(p: ^Page, handle: u64, type: string) {
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 			ev := (^Mse_Event)(data)
 			defer { mem.free_string(ev.type, context.allocator); mem.free_ptr(ev, context.allocator) }
-			if pg == nil || pg.closed { return }
+			if pg == nil || pg.closed do return
 			object_dispatch(pg, ev.handle, dom.Event {type = ev.type})
 		}, (proc(_alloc: Allocator, _val: Mse_Event) -> ^Mse_Event { _p := (mem.new(Mse_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Mse_Event { handle, (strings.clone(type, context.allocator) or_else "") }))
 }
@@ -215,10 +214,10 @@ post_object_event :: proc(p: ^Page, handle: u64, type: string) {
 ////////////////////////////////
 // MediaSource
 
-MediaSource_create :: proc(c: ^Call) -> (u64, Api_Error) { return media_source_make(c, false) }
+api_host_media_source_create :: proc(c: ^Call) -> (u64, Api_Error) { return media_source_make(c, false) }
 
 // new ManagedMediaSource(): a MediaSource the user agent streams when it needs data (media_managed.odin).
-ManagedMediaSource_create :: proc(c: ^Call) -> (u64, Api_Error) { return media_source_make(c, true) }
+api_host_managed_media_source_create :: proc(c: ^Call) -> (u64, Api_Error) { return media_source_make(c, true) }
 
 @(private)
 media_source_make :: proc(c: ^Call, managed: bool) -> (u64, Api_Error) {
@@ -232,16 +231,16 @@ media_source_make :: proc(c: ^Call, managed: bool) -> (u64, Api_Error) {
 	if p.worker != nil { mse_bind_worker(p, ms) } // mse_worker.odin: its element will be in the page
 	h      := object_create(p, &media_source_vt, ms, c.owner)
 	ms.self = h
-	ms.list_all    = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { ms = ms }), c.owner)
-	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { ms = ms, active = true }), c.owner)
+	ms.list_all    = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms }), c.owner)
+	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms, active = true }), c.owner)
 	return h, .None
 }
 
-MediaSource_registerObjectURL :: proc(c: ^Call, source: Api_MediaSource, url: string) -> Api_Error {
+api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSource, url: string) -> Api_Error {
 	ms := source.data
 	// a worker's MediaSource: the URL is made but names nothing (MSE: a media element of the page cannot load it, it
 	// takes the transferred handle as srcObject instead)
-	if c.page.worker != nil || ms.remote != nil { return .None }
+	if c.page.worker != nil || ms.remote != nil do return .None
 	pm := media_pm(c.page)
 	if ms.url != "" { collections.map_remove(&pm.urls, ms.url); mem.free_string(ms.url, context.allocator) }
 	ms.url = (strings.clone(url, context.allocator) or_else "")
@@ -255,22 +254,22 @@ MediaSource_registerObjectURL :: proc(c: ^Call, source: Api_MediaSource, url: st
 @(private)
 ms_keep_sync :: proc(ms: ^Media_Source_Object) {
 	p := ms.page
-	if p.closed || ms.self == 0 || ms.remote_ui { return } // (the page's side of a worker's has no script and no wrapper)
+	if p.closed || ms.self == 0 || ms.remote_ui do return // (the page's side of a worker's has no script and no wrapper)
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead || ms.owner != r.inst.index { return }
 	wanted := ms.url != "" || ms.named > 0 || ms.el_node != base.NIL_HANDLE
-	if wanted == (ms.pin != 0) { return }
+	if wanted == (ms.pin != 0) do return
 	p.objects.depth += 1
 	defer p.objects.depth -= 1
 	res: wasm.Call_Result
 	if wanted {
 		argv := [2]u32 {u32(ms.self), u32(ms.self >> 32)}
-		res   = wasm.call_raw(r.inst, "wj_host_pin", argv[:], 1)
+		res   = wasm.call_raw(r.inst, "wj_host_pin", argv, 1)
 		if res == .Ok { ms.pin = argv[0] }
 	} else {
 		argv  := [1]u32 {ms.pin}
 		ms.pin = 0
-		res    = wasm.call_raw(r.inst, "wj_host_unpin", argv[:])
+		res    = wasm.call_raw(r.inst, "wj_host_unpin", argv)
 	}
 	if res != .Ok { guest_failed(p, r.inst) }
 }
@@ -278,19 +277,19 @@ ms_keep_sync :: proc(ms: ^Media_Source_Object) {
 // An element's src attribute starts (+1) or stops (-1) naming the MediaSource `h`, which may be gone by then.
 @(private)
 ms_named_change :: proc(p: ^Page, h: u64, delta: int) {
-	if h == 0 { return }
+	if h == 0 do return
 	if ms := (^Media_Source_Object)(object_data(p, h, &media_source_vt)); ms != nil {
 		ms.named += delta
 		ms_keep_sync(ms)
 	}
 }
 
-MediaSource_revokeObjectURL :: proc(c: ^Call, url: string) {
-	if c.page.worker != nil { return }
+api_host_media_source_revoke_object_url :: proc(c: ^Call, url: string) {
+	if c.page.worker != nil do return
 	pm := c.page.media
-	if pm == nil { return }
+	if pm == nil do return
 	h, ok := collections.map_get(&pm.urls, url)
-	if !ok { return }
+	if !ok do return
 	if ms := (^Media_Source_Object)(object_data(c.page, h, &media_source_vt)); ms != nil && ms.url == url {
 		collections.map_remove(&pm.urls, ms.url)
 		mem.free_string(ms.url, context.allocator)
@@ -299,7 +298,7 @@ MediaSource_revokeObjectURL :: proc(c: ^Call, url: string) {
 	}
 }
 
-MediaSource_isTypeSupported :: proc(c: ^Call, type: string) -> bool {
+api_host_media_source_is_type_supported :: proc(c: ^Call, type: string) -> bool {
 	st := &c.page.settings.media
 	return st.enabled && st.mse_enabled && mse_type_ok(type, st^)
 }
@@ -319,11 +318,11 @@ mse_type_ok :: proc(type: string, st: media.Settings) -> bool {
 	return false
 }
 
-MediaSource_sourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -> u64 { return source.data.list_all }
+api_host_media_source_source_buffers :: proc(_: ^Call, source: Api_MediaSource) -> u64 { return source.data.list_all }
 
-MediaSource_activeSourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -> u64 { return source.data.list_active }
+api_host_media_source_active_source_buffers :: proc(_: ^Call, source: Api_MediaSource) -> u64 { return source.data.list_active }
 
-MediaSource_readyState :: proc(c: ^Call, source: Api_MediaSource) -> string {
+api_host_media_source_ready_state :: proc(_: ^Call, source: Api_MediaSource) -> string {
 	switch source.data.state {
 	case .Closed: return "closed"
 	case .Open: return "open"
@@ -332,11 +331,11 @@ MediaSource_readyState :: proc(c: ^Call, source: Api_MediaSource) -> string {
 	return "closed"
 }
 
-MediaSource_duration :: proc(c: ^Call, source: Api_MediaSource) -> f64 { return source.data.duration }
+api_host_media_source_duration :: proc(_: ^Call, source: Api_MediaSource) -> f64 { return source.data.duration }
 
 @(private)
 ms_updating :: proc(ms: ^Media_Source_Object) -> bool {
-	for sb in collections.array_to_slice(&ms.buffers) { if sb.updating { return true } }
+	for sb in collections.array_to_slice(&ms.buffers) { if sb.updating do return true }
 
 	return false
 }
@@ -344,14 +343,14 @@ ms_updating :: proc(ms: ^Media_Source_Object) -> bool {
 // A script touching a source that had ended makes it open again (the specification's "open" algorithm).
 @(private)
 ms_reopen :: proc(ms: ^Media_Source_Object) {
-	if ms.state != .Ended { return }
+	if ms.state != .Ended do return
 	ms.state = .Open
-	if mse_proxy(ms) { return } // (the page's side reopens with the command and its sourceopen comes from there)
+	if mse_proxy(ms) do return // (the page's side reopens with the command and its sourceopen comes from there)
 	mse_fire(ms.page, ms.self, "sourceopen")
 	if el := ms_element(ms); el != nil && el.player != nil { media.player_set_source_ended(el.player, false) }
 }
 
-MediaSource_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -> Api_Error {
+api_host_media_source_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -> Api_Error {
 	ms := source.data
 	if value < 0 || math.is_nan(value) { return fail(c, .Type, "The duration provided is negative or not a number.") }
 	if ms.state != .Open { return fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
@@ -370,7 +369,7 @@ ms_highest_pts :: proc(ms: ^Media_Source_Object) -> f64 {
 
 	for sb in collections.array_to_slice(&ms.buffers) {
 		for s in ([2]^media.Track_Store { sb.vstore, sb.astore }) {
-			if s == nil { continue }
+			if s == nil do continue
 			if v, ok := media.store_highest_pts(s); ok { hi = max(hi, media.time_seconds(v)) }
 		}
 	}
@@ -396,7 +395,7 @@ ms_set_duration :: proc(ms: ^Media_Source_Object, value: f64) {
 	}
 }
 
-MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -> (u64, Api_Error) {
+api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -> (u64, Api_Error) {
 	ms := source.data
 	p  := c.page
 	st := &p.settings.media
@@ -487,7 +486,7 @@ ms_remove_buffer :: proc(ms: ^Media_Source_Object, idx: int, events: bool) {
 	}
 }
 
-MediaSource_removeSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -> Api_Error {
+api_host_media_source_remove_source_buffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -> Api_Error {
 	ms, sb := source.data, buffer.data
 	idx    := -1
 
@@ -499,7 +498,7 @@ MediaSource_removeSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, buffer
 	return .None
 }
 
-MediaSource_endOfStream :: proc(c: ^Call, source: Api_MediaSource, error: string) -> Api_Error {
+api_host_media_source_end_of_stream :: proc(c: ^Call, source: Api_MediaSource, error: string) -> Api_Error {
 	ms := source.data
 	if error != "" && error != "network" && error != "decode" { return fail(c, .Type, "The provided value is not a valid enum value of type EndOfStreamError.") }
 	if ms.state != .Open { return fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
@@ -534,7 +533,7 @@ ms_end_of_stream :: proc(ms: ^Media_Source_Object, error: string) {
 	}
 }
 
-MediaSource_setLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource, start, end: f64) -> Api_Error {
+api_host_media_source_set_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource, start, end: f64) -> Api_Error {
 	ms := source.data
 	if ms.state != .Open { return fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
 	if start < 0 || start > end { return fail(c, .Type, "The start and end values are invalid.") }
@@ -543,7 +542,7 @@ MediaSource_setLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource, star
 	return .None
 }
 
-MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource) -> Api_Error {
+api_host_media_source_clear_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource) -> Api_Error {
 	if source.data.state != .Open { return fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
 	source.data.has_live = false
 	if mse_proxy(source.data) { mse_command(source.data, .Clear_Live, 0) }
@@ -554,10 +553,10 @@ MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource) ->
 // tracks are the ones the element plays).
 @(private)
 sbl_nth :: proc(l: ^Source_Buffer_List_Object, index: int) -> (sb: ^Source_Buffer_Object, count: int) {
-	if l.ms == nil { return nil, 0 }
+	if l.ms == nil do return nil, 0
 
 	for b in collections.array_to_slice(&l.ms.buffers) {
-		if l.active && !b.init_received { continue }
+		if l.active && !b.init_received do continue
 		if count == index { sb = b }
 		count += 1
 	}
@@ -565,14 +564,14 @@ sbl_nth :: proc(l: ^Source_Buffer_List_Object, index: int) -> (sb: ^Source_Buffe
 	return
 }
 
-SourceBufferList_length :: proc(c: ^Call, list: Api_SourceBufferList) -> u32 {
+api_host_source_buffer_list_length :: proc(_: ^Call, list: Api_SourceBufferList) -> u32 {
 	_, n := sbl_nth(list.data, -1)
 	return u32(n)
 }
 
-SourceBufferList_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) -> (u64, Api_Error) {
+api_host_source_buffer_list_item :: proc(_: ^Call, list: Api_SourceBufferList, index: u32) -> (u64, Api_Error) {
 	sb, _ := sbl_nth(list.data, int(index))
-	if sb == nil { return 0, .Not_Found }
+	if sb == nil do return 0, .Not_Found
 	return sb.self, .None
 }
 
@@ -583,12 +582,12 @@ SourceBufferList_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) 
 @(private)
 media_source_attach_url :: proc(el: ^Media_Element, href: string) -> bool {
 	p := el.page
-	if p.media == nil { return false }
+	if p.media == nil do return false
 	h, ok := collections.map_get(&p.media.urls, href)
 	if !ok && el.blob_href == href && el.blob_ms != 0 { h, ok = el.blob_ms, true } // (revoked since the src was set)
-	if !ok { return false }
+	if !ok do return false
 	ms := (^Media_Source_Object)(object_data(p, h, &media_source_vt))
-	if ms == nil { return false }
+	if ms == nil do return false
 	ms_attach(el, ms)
 	return true
 }
@@ -618,10 +617,10 @@ media_source_detach :: proc(el: ^Media_Element) {
 	link := el.ms
 	el.ms = nil
 	el.vstore, el.astore = nil, nil // (the source buffers own them)
-	if link == nil { return }
+	if link == nil do return
 	ms := link.ms
 	mem.free_ptr(link, context.allocator)
-	if ms == nil { return }
+	if ms == nil do return
 	ms.el_node = base.NIL_HANDLE
 	if ms.managed { ms_managed_closed(ms) }
 	if ms.state != .Closed {
@@ -681,9 +680,9 @@ media_source_seekable :: proc(el: ^Media_Element) -> [][2]f64 {
 @(private)
 ms_check_ready :: proc(ms: ^Media_Source_Object) {
 	el := ms_element(ms)
-	if el == nil || el.got_tracks || ms.buffers.count == 0 { return }
+	if el == nil || el.got_tracks || ms.buffers.count == 0 do return
 
-	for sb in collections.array_to_slice(&ms.buffers) { if !sb.init_received { return } }
+	for sb in collections.array_to_slice(&ms.buffers) { if !sb.init_received do return }
 
 	p := ms.page
 
@@ -747,9 +746,9 @@ sb_check_idle :: proc(c: ^Call, sb: ^Source_Buffer_Object) -> Api_Error {
 	return .None
 }
 
-SourceBuffer_mode :: proc(c: ^Call, b: Api_SourceBuffer) -> string { return b.data.mode == .Sequence ?"sequence": "segments" }
+api_host_source_buffer_mode :: proc(_: ^Call, b: Api_SourceBuffer) -> string { return b.data.mode == .Sequence ?"sequence": "segments" }
 
-SourceBuffer_set_mode :: proc(c: ^Call, b: Api_SourceBuffer, mode: string) -> Api_Error {
+api_host_source_buffer_set_mode :: proc(c: ^Call, b: Api_SourceBuffer, mode: string) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	m := mode == "sequence" ?Append_Mode.Sequence: Append_Mode.Segments
@@ -761,7 +760,7 @@ SourceBuffer_set_mode :: proc(c: ^Call, b: Api_SourceBuffer, mode: string) -> Ap
 	return .None
 }
 
-SourceBuffer_updating :: proc(c: ^Call, b: Api_SourceBuffer) -> bool { return b.data.updating }
+api_host_source_buffer_updating :: proc(_: ^Call, b: Api_SourceBuffer) -> bool { return b.data.updating }
 
 // The end of the latest frame the buffer holds (seconds).
 @(private)
@@ -769,7 +768,7 @@ sb_highest_end :: proc(sb: ^Source_Buffer_Object) -> f64 {
 	hi: f64
 
 	for s in ([2]^media.Track_Store { sb.vstore, sb.astore }) {
-		if s == nil { continue }
+		if s == nil do continue
 		if _, e, ok := media.store_extent(s); ok { hi = max(hi, media.time_seconds(e)) }
 	}
 
@@ -800,16 +799,16 @@ sb_ranges :: proc(sb: ^Source_Buffer_Object) -> [][2]f64 {
 	return collections.array_to_slice(&out)
 }
 
-SourceBuffer_ranges :: proc(c: ^Call, b: Api_SourceBuffer) -> ([]u8, Api_Error) {
+api_host_source_buffer_ranges :: proc(c: ^Call, b: Api_SourceBuffer) -> ([]u8, Api_Error) {
 	sb := b.data
 	if e := sb_check(c, sb); e != .None { return nil, e }
 	if mse_proxy(sb.ms) { return ranges_bytes(collections.array_to_slice(&sb.ranges)), .None } // the mirror of the page's buffer
 	return ranges_bytes(sb_ranges(sb)), .None
 }
 
-SourceBuffer_timestampOffset :: proc(c: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.ts_offset }
+api_host_source_buffer_timestamp_offset :: proc(_: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.ts_offset }
 
-SourceBuffer_set_timestampOffset :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
+api_host_source_buffer_set_timestamp_offset :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	ms_reopen(sb.ms)
@@ -818,11 +817,11 @@ SourceBuffer_set_timestampOffset :: proc(c: ^Call, b: Api_SourceBuffer, value: f
 	return .None
 }
 
-SourceBuffer_appendWindowStart :: proc(c: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.win_start }
+api_host_source_buffer_append_window_start :: proc(_: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.win_start }
 
-SourceBuffer_appendWindowEnd :: proc(c: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.win_end }
+api_host_source_buffer_append_window_end :: proc(_: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.win_end }
 
-SourceBuffer_set_appendWindowStart :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
+api_host_source_buffer_set_append_window_start :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	if math.is_nan(value) || value < 0 || value >= sb.win_end { return fail(c, .Type, "The value provided is outside the range [0, appendWindowEnd).") }
@@ -831,7 +830,7 @@ SourceBuffer_set_appendWindowStart :: proc(c: ^Call, b: Api_SourceBuffer, value:
 	return .None
 }
 
-SourceBuffer_set_appendWindowEnd :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
+api_host_source_buffer_set_append_window_end :: proc(c: ^Call, b: Api_SourceBuffer, value: f64) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	if math.is_nan(value) || value <= sb.win_start { return fail(c, .Type, "The value provided is not greater than appendWindowStart.") }
@@ -854,7 +853,7 @@ sb_make_room :: proc(sb: ^Source_Buffer_Object, need: int) -> bool {
 	used  := 0
 	if sb.vstore != nil { used += media.store_bytes(sb.vstore) }
 	if sb.astore != nil { used += media.store_bytes(sb.astore) }
-	if used + need <= limit { return true }
+	if used + need <= limit do return true
 	pos: f64
 	if el := ms_element(sb.ms); el != nil && el.player != nil { pos = media.time_seconds(media.player_time(el.player)) } else if el != nil { pos = el.position }
 	// behind the position first
@@ -862,31 +861,31 @@ sb_make_room :: proc(sb: ^Source_Buffer_Object, need: int) -> bool {
 	behind := media.seconds_time(max(pos - media.time_seconds(st.mse_behind), 0))
 
 	for s in ([2]^media.Track_Store { sb.vstore, sb.astore }) {
-		if s == nil { continue }
+		if s == nil do continue
 		used -= media.store_evict_before(s, behind, keep / 2)
 	}
 
-	if used + need <= limit { return true }
+	if used + need <= limit do return true
 	// then what is far ahead (past what the page may use)
 	ahead_from := media.seconds_time(pos) + st.mse_ahead
 
 	for s in ([2]^media.Track_Store { sb.vstore, sb.astore }) {
-		if s == nil { continue }
+		if s == nil do continue
 		used -= media.store_remove(s, ahead_from, media.Time(max(i64)))
 	}
 
-	if used + need <= limit { return true }
+	if used + need <= limit do return true
 
 	// as a last resort, anything behind the position at all
 	for s in ([2]^media.Track_Store { sb.vstore, sb.astore }) {
-		if s == nil { continue }
+		if s == nil do continue
 		used -= media.store_evict_before(s, media.seconds_time(pos), keep / 2)
 	}
 
 	return used + need <= limit
 }
 
-SourceBuffer_appendBuffer :: proc(c: ^Call, b: Api_SourceBuffer, data: []u8) -> Api_Error {
+api_host_source_buffer_append_buffer :: proc(c: ^Call, b: Api_SourceBuffer, data: []u8) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	ms_reopen(sb.ms)
@@ -906,7 +905,7 @@ SourceBuffer_appendBuffer :: proc(c: ^Call, b: Api_SourceBuffer, data: []u8) -> 
 	return .None
 }
 
-SourceBuffer_remove :: proc(c: ^Call, b: Api_SourceBuffer, start, end: f64) -> Api_Error {
+api_host_source_buffer_remove :: proc(c: ^Call, b: Api_SourceBuffer, start, end: f64) -> Api_Error {
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	d := sb.ms.duration
@@ -920,7 +919,7 @@ SourceBuffer_remove :: proc(c: ^Call, b: Api_SourceBuffer, start, end: f64) -> A
 	return .None
 }
 
-SourceBuffer_abort :: proc(c: ^Call, b: Api_SourceBuffer) -> Api_Error {
+api_host_source_buffer_abort :: proc(c: ^Call, b: Api_SourceBuffer) -> Api_Error {
 	sb := b.data
 	if e := sb_check(c, sb); e != .None { return e }
 	if sb.ms.state != .Open { return fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
@@ -948,7 +947,7 @@ SourceBuffer_abort :: proc(c: ^Call, b: Api_SourceBuffer) -> Api_Error {
 	return .None
 }
 
-SourceBuffer_changeType :: proc(c: ^Call, b: Api_SourceBuffer, type: string) -> Api_Error {
+api_host_source_buffer_change_type :: proc(c: ^Call, b: Api_SourceBuffer, type: string) -> Api_Error {
 	sb := b.data
 	st := &c.page.settings.media
 	if type == "" { return fail(c, .Type, "The type provided is empty.") }
@@ -980,9 +979,9 @@ sb_schedule :: proc(sb: ^Source_Buffer_Object) {
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 			t := (^Sb_Task)(data)
 			defer mem.free_ptr(t, context.allocator)
-			if pg == nil || pg.closed { return }
+			if pg == nil || pg.closed do return
 			sb := (^Source_Buffer_Object)(object_data(pg, t.handle, &source_buffer_vt))
-			if sb == nil || sb.op_gen != t.gen || !sb.updating { return }
+			if sb == nil || sb.op_gen != t.gen || !sb.updating do return
 			sb_run(sb)
 		}, (proc(_alloc: Allocator, _val: Sb_Task) -> ^Sb_Task { _p := (mem.new(Sb_Task, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Sb_Task { sb.self, sb.op_gen }))
 }
@@ -1038,7 +1037,7 @@ sb_sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time
 	sb := (^Source_Buffer_Object)(user)
 	p  := sb.page
 	st := p.settings.media
-	if sb.ms == nil { return }
+	if sb.ms == nil do return
 	vt, at := -1, -1
 
 	for t, i in tracks {

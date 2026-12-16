@@ -12,7 +12,6 @@ licence :: #import "trame:licence"
 #import "wb:page"
 #import "wb:wasm"
 #import "std:memory"
-#import "std:os"
 
 ////////////////////////////////
 // about:wren (About Wren) and about:licenses (the third-party licenses in full).
@@ -184,7 +183,7 @@ build_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
 settings_links :: proc(sb: ^strings.Builder) {
 	fmt.write(sb, "<p><a href=\"{}\">What's new</a>", SETTINGS_WHATS_NEW_URL)
 	// (no Updates line where Wren does not update itself: updates_other.odin)
-	if UPDATES_SELF { fmt.write(sb, " &middot; <a href=\"{}\">Updates</a>", SETTINGS_UPDATES_URL) }
+	#if UPDATES_SELF { fmt.write(sb, " &middot; <a href=\"{}\">Updates</a>", SETTINGS_UPDATES_URL) }
 	fmt.write(sb, " &middot; <a href=\"{}\">Installation</a></p>\n", SETTINGS_INSTALL_URL)
 }
 

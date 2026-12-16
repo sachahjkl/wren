@@ -7,12 +7,12 @@
 
 // --- Function.prototype ---
 
-function_proto_call :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value { return UNDEFINED }
+function_proto_call :: proc(_: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value { return UNDEFINED }
 
 @(private = "file")
-fp_call :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if !is_callable(this) { return throw_not_a_function(ctx) }
-	if len(args) == 0 { return call(ctx, this, UNDEFINED, {}) }
+fp_call :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
+	if !is_callable(this) do return throw_not_a_function(ctx)
+	if len(args) == 0 do return call(ctx, this, UNDEFINED, {})
 	return call(ctx, this, args[0], args[1:])
 }
 
@@ -22,12 +22,12 @@ fp_apply :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 }
 
 @(private = "file")
-fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
-	if !is_callable(this) { return throw_not_a_function(ctx) }
+	if !is_callable(this) do return throw_not_a_function(ctx)
 	target := as_obj(this)
 	proto  := get_prototype_of(ctx, target)
-	if is_exception(proto) { return EXCEPTION }
+	if is_exception(proto) do return EXCEPTION
 	o        := object_new_proto(ctx, proto.tag == .object ?as_obj(proto): nil, .bound_function)
 	bd       := mem_new(rt, Bound_Data)
 	bd.target = this
@@ -41,10 +41,10 @@ fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 	// length
 	len_val := 0.0
 	h       := has_own_property(ctx, target, pa(.A_length))
-	if h < 0 { return EXCEPTION }
+	if h < 0 do return EXCEPTION
 	if h == 1 {
 		lv := get(ctx, this, pa(.A_length))
-		if is_exception(lv) { return EXCEPTION }
+		if is_exception(lv) do return EXCEPTION
 		if is_number(lv) {
 			d := as_f64(lv)
 			if d == INF {
@@ -57,7 +57,7 @@ fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 	}
 	define_value(ctx, o, pa(.A_length), mk_number(len_val), {.configurable})
 	nv := get(ctx, this, pa(.A_name))
-	if is_exception(nv) { return EXCEPTION }
+	if is_exception(nv) do return EXCEPTION
 	ns := nv.tag == .string ?as_str(nv): rt.empty_string
 	sb := sb_init(rt)
 	sb_ascii(&sb, "bound ")
@@ -67,7 +67,7 @@ fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 }
 
 @(private = "file")
-fp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+fp_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag == .object {
 		o := as_obj(this)
@@ -102,14 +102,14 @@ native_fn_string :: proc(ctx: ^_Pkg_Context, o: ^Object) -> Value {
 }
 
 @(private = "file")
-fp_has_instance :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+fp_has_instance :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	r := ordinary_has_instance(ctx, this, arg(args, 0))
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
 
 @(private = "file")
-throw_type_error_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+throw_type_error_fn :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	// as QuickJS: `caller`/`arguments` of a sloppy ordinary function read as undefined
 	if this.tag == .object {
 		if fd, ok := as_obj(this).data.(Func_Data); ok && fd.bc != nil && !fd.bc.is_strict_mode && fd.bc.has_prototype {
@@ -161,48 +161,48 @@ init_function_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- Object ---
 
 @(private = "file")
-object_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+object_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	if !is_undefined(nt) && !(nt.tag == .object && as_obj(nt) == ctx.rt.native_self) {
 		return create_from_ctor(ctx, nt, .object)
 	}
 	v := arg(args, 0)
-	if is_nullish(v) { return mk_obj(new_plain_object(ctx)) }
+	if is_nullish(v) do return mk_obj(new_plain_object(ctx))
 	return to_object(ctx, v)
 }
 
 @(private = "file")
 to_obj_this :: proc(ctx: ^_Pkg_Context, v: Value) -> ^Object {
 	o := to_object(ctx, v)
-	if is_exception(o) { return nil }
+	if is_exception(o) do return nil
 	return as_obj(o)
 }
 
 @(private = "file")
-obj_get_prototype_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_get_prototype_of :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	return get_prototype_of(ctx, o)
 }
 
 @(private = "file")
-obj_set_prototype_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_set_prototype_of :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := arg(args, 0)
 	p := arg(args, 1)
 	if is_nullish(o) { return throw_type_error(ctx, "cannot convert undefined or null to object") }
 	if p.tag != .object && p.tag != .null { return throw_type_error(ctx, "prototype must be an object or null") }
-	if o.tag != .object { return o }
+	if o.tag != .object do return o
 	if set_prototype_of(ctx, as_obj(o), p.tag == .object ?as_obj(p): nil, true) < 0 { return EXCEPTION }
 	return o
 }
 
 @(private = "file")
-obj_create :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_create :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	p := arg(args, 0)
 	if p.tag != .object && p.tag != .null { return throw_type_error(ctx, "prototype must be an object or null") }
 	o     := object_new_proto(ctx, p.tag == .object ?as_obj(p): nil)
 	props := arg(args, 1)
 	if !is_undefined(props) {
-		if !define_properties(ctx, o, props) { return EXCEPTION }
+		if !define_properties(ctx, o, props) do return EXCEPTION
 	}
 	return mk_obj(o)
 }
@@ -210,9 +210,9 @@ obj_create :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 define_properties :: proc(ctx: ^_Pkg_Context, o: ^Object, props: Value) -> bool {
 	rt := ctx.rt
 	po := to_object(ctx, props)
-	if is_exception(po) { return false }
+	if is_exception(po) do return false
 	keys := collections.array_make(Atom, 8, tmp(rt))
-	if !own_property_keys(ctx, as_obj(po), &keys) { return false }
+	if !own_property_keys(ctx, as_obj(po), &keys) do return false
 	Pair :: struct {
 		a: Atom,
 		d: Prop_Desc,
@@ -221,39 +221,39 @@ define_properties :: proc(ctx: ^_Pkg_Context, o: ^Object, props: Value) -> bool 
 
 	for k in collections.to_slice(&keys) {
 		e := own_enumerable(ctx, as_obj(po), k)
-		if e < 0 { return false }
-		if e == 0 { continue }
+		if e < 0 do return false
+		if e == 0 do continue
 		dv := get(ctx, po, k)
-		if is_exception(dv) { return false }
+		if is_exception(dv) do return false
 		d: Prop_Desc
-		if !to_property_descriptor(ctx, dv, &d) { return false }
+		if !to_property_descriptor(ctx, dv, &d) do return false
 		collections.append(&descs, Pair {k, d})
 	}
 
 	for p in collections.to_slice(&descs) {
-		if define_own_property(ctx, o, p.a, p.d, true) < 0 { return false }
+		if define_own_property(ctx, o, p.a, p.d, true) < 0 do return false
 	}
 
 	return true
 }
 
 @(private = "file")
-obj_define_property :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_define_property :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := arg(args, 0)
 	if o.tag != .object { return throw_type_error(ctx, "Object.defineProperty called on non-object") }
 	a, ok := to_property_key(ctx, arg(args, 1))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	d: Prop_Desc
-	if !to_property_descriptor(ctx, arg(args, 2), &d) { return EXCEPTION }
-	if define_own_property(ctx, as_obj(o), a, d, true) < 0 { return EXCEPTION }
+	if !to_property_descriptor(ctx, arg(args, 2), &d) do return EXCEPTION
+	if define_own_property(ctx, as_obj(o), a, d, true) < 0 do return EXCEPTION
 	return o
 }
 
 @(private = "file")
-obj_define_properties :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_define_properties :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := arg(args, 0)
 	if o.tag != .object { return throw_type_error(ctx, "Object.defineProperties called on non-object") }
-	if !define_properties(ctx, as_obj(o), arg(args, 1)) { return EXCEPTION }
+	if !define_properties(ctx, as_obj(o), arg(args, 1)) do return EXCEPTION
 	return o
 }
 
@@ -264,7 +264,7 @@ get_own_property_resolved :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^P
 	r := get_own_property(ctx, o, a, d)
 	is_auto_init := ctx.rt.config.auto_init_getter
 	if r > 0 && is_auto_init != nil && desc_is_accessor(d) && d.getter.tag == .object && is_auto_init(as_obj(d.getter)) {
-		if is_exception(call(ctx, d.getter, mk_obj(o), nil)) { return -1 }
+		if is_exception(call(ctx, d.getter, mk_obj(o), nil)) do return -1
 		d^ = {}
 		return get_own_property(ctx, o, a, d)
 	}
@@ -272,15 +272,15 @@ get_own_property_resolved :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom, d: ^P
 }
 
 @(private = "file")
-obj_get_own_property_descriptor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_get_own_property_descriptor :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	a, ok := to_property_key(ctx, arg(args, 1))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	d: Prop_Desc
 	r := get_own_property_resolved(ctx, o, a, &d)
-	if r < 0 { return EXCEPTION }
-	if r == 0 { return UNDEFINED }
+	if r < 0 do return EXCEPTION
+	if r == 0 do return UNDEFINED
 	return from_property_descriptor(ctx, &d)
 }
 
@@ -294,16 +294,16 @@ is_native_define_property :: #force_inline proc "contextless" (nd: ^Native_Data)
 // false: undefined (the read throws), or the descriptor made when it has no `key` of its own (the read goes on to Object.prototype).
 descriptor_field :: proc(ctx: ^_Pkg_Context, args: []Value, key: Atom) -> (Value, bool) {
 	o := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION, false }
+	if o == nil do return EXCEPTION, false
 	a, ok := to_property_key(ctx, arg(args, 1))
-	if !ok { return EXCEPTION, false }
+	if !ok do return EXCEPTION, false
 	d: Prop_Desc
 	r := get_own_property_resolved(ctx, o, a, &d)
-	if r < 0 { return EXCEPTION, false }
-	if r == 0 { return UNDEFINED, false }
+	if r < 0 do return EXCEPTION, false
+	if r == 0 do return UNDEFINED, false
 
 	for f in DESC_FIELDS {
-		if f not_in d.has || desc_field_atom(f) != key { continue }
+		if f not_in d.has || desc_field_atom(f) != key do continue
 		switch f {
 		case .value: return d.value, true
 		case .get: return d.getter, true
@@ -322,7 +322,7 @@ descriptor_field :: proc(ctx: ^_Pkg_Context, args: []Value, key: Atom) -> (Value
 // a field of a descriptor the literal does not (ToPropertyDescriptor would read it there), and nothing was done.
 define_property_literal :: proc(ctx: ^_Pkg_Context, o, p: Value, keys: []Atom, values: []Value) -> (r: Value, ok: bool) {
 	proto := ctx.class_proto[.object]
-	if proto.shape.proto != nil || proto.shape.lazy != nil { return }
+	if proto.shape.proto != nil || proto.shape.lazy != nil do return
 
 	for f in DESC_FIELDS {
 		a     := desc_field_atom(f)
@@ -330,20 +330,20 @@ define_property_literal :: proc(ctx: ^_Pkg_Context, o, p: Value, keys: []Atom, v
 
 		for k in keys { given ||= k == a }
 
-		if !given && shape_find(proto.shape, a) >= 0 { return }
+		if !given && shape_find(proto.shape, a) >= 0 do return
 	}
 
 	if o.tag != .object { return throw_type_error(ctx, "Object.defineProperty called on non-object"), true }
 	a, key_ok := to_property_key(ctx, p)
-	if !key_ok { return EXCEPTION, true }
+	if !key_ok do return EXCEPTION, true
 	d := Prop_Desc {value = UNDEFINED, getter = UNDEFINED, setter = UNDEFINED}
 
 	for f in DESC_FIELDS {
 		fa := desc_field_atom(f)
 
 		for i := len(keys) - 1; i >= 0; i -= 1 {
-			if keys[i] != fa { continue }
-			if !desc_field_set(ctx, &d, f, values[i]) { return EXCEPTION, true }
+			if keys[i] != fa do continue
+			if !desc_field_set(ctx, &d, f, values[i]) do return EXCEPTION, true
 			break
 		}
 	}
@@ -353,20 +353,20 @@ define_property_literal :: proc(ctx: ^_Pkg_Context, o, p: Value, keys: []Atom, v
 }
 
 @(private = "file")
-obj_get_own_property_descriptors :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_get_own_property_descriptors :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	keys := collections.array_make(Atom, 8, tmp(ctx.rt))
-	if !own_property_keys(ctx, o, &keys) { return EXCEPTION }
+	if !own_property_keys(ctx, o, &keys) do return EXCEPTION
 	res := new_plain_object(ctx)
 
 	for k in collections.to_slice(&keys) {
 		d: Prop_Desc
 		r := get_own_property(ctx, o, k, &d)
-		if r < 0 { return EXCEPTION }
-		if r == 0 { continue }
+		if r < 0 do return EXCEPTION
+		if r == 0 do continue
 		dv := from_property_descriptor(ctx, &d)
-		if create_data_property(ctx, res, k, dv) < 0 { return EXCEPTION }
+		if create_data_property(ctx, res, k, dv) < 0 do return EXCEPTION
 	}
 
 	return mk_obj(res)
@@ -382,14 +382,14 @@ obj_keys_plain :: proc(ctx: ^_Pkg_Context, o: ^Object, magic: i32) -> (Value, bo
 	n     := 0
 
 	for pr in props {
-		if atom_is_int(pr.atom) { return UNDEFINED, false }
+		if atom_is_int(pr.atom) do return UNDEFINED, false
 		e := &rt.atoms.data[pr.atom]
-		if e.kind != .string { continue }
+		if e.kind != .string do continue
 		if e.str.len == 10 {
 			if _, isi := atom_index(rt, pr.atom); isi { return UNDEFINED, false }
 		}
 		if .enumerable in pr.flags {
-			if magic != 0 && pr.kind != .data { return UNDEFINED, false }
+			if magic != 0 && pr.kind != .data do return UNDEFINED, false
 			n += 1
 		}
 	}
@@ -411,33 +411,33 @@ obj_keys_plain :: proc(ctx: ^_Pkg_Context, o: ^Object, magic: i32) -> (Value, bo
 
 // Object.keys (0) / values (1) / entries (2) and getOwnPropertyNames (3) / getOwnPropertySymbols (4)
 @(private = "file")
-obj_keys :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_keys :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	o  := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	if magic <= 2 && plain_keys_object(o) {
 		if r, ok := obj_keys_plain(ctx, o, magic); ok { return r }
 	}
 	keys := collections.array_make(Atom, 16, tmp(rt))
 	filter: Keys_Filters = magic == 4 ? {.symbols}: {.strings}
-	if !own_property_keys(ctx, o, &keys, filter) { return EXCEPTION }
+	if !own_property_keys(ctx, o, &keys, filter) do return EXCEPTION
 	arr := array_new(ctx, keys.count)
 
 	for k in collections.to_slice(&keys) {
 		if magic <= 2 {
 			d: Prop_Desc
 			r := get_own_property(ctx, o, k, &d)
-			if r < 0 { return EXCEPTION }
-			if r == 0 || .enumerable not_in d.flags { continue }
+			if r < 0 do return EXCEPTION
+			if r == 0 || .enumerable not_in d.flags do continue
 		}
 		v: Value
 		switch magic {
 		case 1:
 			v = get(ctx, mk_obj(o), k)
-			if is_exception(v) { return EXCEPTION }
+			if is_exception(v) do return EXCEPTION
 		case 2:
 			x := get(ctx, mk_obj(o), k)
-			if is_exception(x) { return EXCEPTION }
+			if is_exception(x) do return EXCEPTION
 			v = mk_obj(array_from_values(ctx, {atom_to_value(rt, k), x}))
 		case:
 			v = atom_to_value(rt, k)
@@ -449,15 +449,15 @@ obj_keys :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 }
 
 @(private = "file")
-obj_assign :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_assign :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	to := to_object(ctx, arg(args, 0))
-	if is_exception(to) { return EXCEPTION }
+	if is_exception(to) do return EXCEPTION
 
 	for i in 1..<len(args) {
 		src := args[i]
-		if is_nullish(src) { continue }
+		if is_nullish(src) do continue
 		so := to_object(ctx, src)
-		if !copy_data_properties(ctx, to, so, UNDEFINED, true) { return EXCEPTION }
+		if !copy_data_properties(ctx, to, so, UNDEFINED, true) do return EXCEPTION
 	}
 
 	return to
@@ -465,9 +465,9 @@ obj_assign :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 
 // freeze (1) / seal (0) / preventExtensions (2)
 @(private = "file")
-obj_freeze :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_freeze :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	o := arg(args, 0)
-	if o.tag != .object { return o }
+	if o.tag != .object do return o
 	r: int
 	if magic == 2 {
 		r = prevent_extensions(ctx, as_obj(o))
@@ -476,51 +476,51 @@ obj_freeze :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		r = set_integrity_level(ctx, as_obj(o), magic == 1)
 		if r == 0 { return throw_type_error(ctx, "cannot change the integrity level") }
 	}
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return o
 }
 
 // isFrozen (1) / isSealed (0) / isExtensible (2)
 @(private = "file")
-obj_is_frozen :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_is_frozen :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	o := arg(args, 0)
-	if o.tag != .object { return mk_bool(magic != 2) }
+	if o.tag != .object do return mk_bool(magic != 2)
 	r: int
 	if magic == 2 { r = is_extensible(ctx, as_obj(o)) } else { r = test_integrity_level(ctx, as_obj(o), magic == 1) }
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
 
 @(private = "file")
-obj_is :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_is :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	return mk_bool(same_value(ctx, arg(args, 0), arg(args, 1)))
 }
 
 @(private = "file")
-obj_has_own :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_has_own :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	o := to_obj_this(ctx, arg(args, 0))
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	a, ok := to_property_key(ctx, arg(args, 1))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	r := get_own_property(ctx, o, a, nil)
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
 
 @(private = "file")
-obj_from_entries :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+obj_from_entries :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	iterable := arg(args, 0)
 	if is_nullish(iterable) { return throw_type_error(ctx, "not iterable") }
 	o  := new_plain_object(ctx)
 	it := get_iterator(ctx, iterable, false)
-	if is_exception(it) { return EXCEPTION }
+	if is_exception(it) do return EXCEPTION
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) { return EXCEPTION }
+	if is_exception(next) do return EXCEPTION
 
 	for {
 		v, done, ok := iterator_step_value(ctx, it, next)
-		if !ok { return EXCEPTION }
-		if done { break }
+		if !ok do return EXCEPTION
+		if done do break
 		if v.tag != .object {
 			throw_type_error(ctx, "iterator value is not an entry object")
 			iterator_close(ctx, it, true)
@@ -539,24 +539,24 @@ obj_from_entries :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 }
 
 // Object.groupBy (0) / Map.groupBy (1)
-group_by :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+group_by :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	rt    := ctx.rt
 	items := arg(args, 0)
 	cb    := arg(args, 1)
 	if is_nullish(items) { return throw_type_error(ctx, "not iterable") }
-	if !is_callable(cb) { return throw_not_a_function(ctx) }
+	if !is_callable(cb) do return throw_not_a_function(ctx)
 	res: ^Object
 	if magic == 0 { res = object_new_proto(ctx, nil) } else { res = map_new(ctx, ctx.class_proto[.jsmap], .jsmap) }
 	it := get_iterator(ctx, items, false)
-	if is_exception(it) { return EXCEPTION }
+	if is_exception(it) do return EXCEPTION
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) { return EXCEPTION }
-	k: i64 = 0
+	if is_exception(next) do return EXCEPTION
+	k: i64
 
 	for {
 		v, done, ok := iterator_step_value(ctx, it, next)
-		if !ok { return EXCEPTION }
-		if done { break }
+		if !ok do return EXCEPTION
+		if done do break
 		key := call(ctx, cb, UNDEFINED, {v, mk_i64(k)})
 		if is_exception(key) { iterator_close(ctx, it, true); return EXCEPTION }
 		group: Value
@@ -590,52 +590,52 @@ group_by :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 // --- Object.prototype ---
 
 @(private = "file")
-op_has_own_property :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_has_own_property :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	a, ok := to_property_key(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	r := get_own_property(ctx, o, a, nil)
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
 
 @(private = "file")
-op_is_prototype_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_is_prototype_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	v := arg(args, 0)
-	if v.tag != .object { return FALSE }
+	if v.tag != .object do return FALSE
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	p := as_obj(v)
 
 	for {
 		pv := get_prototype_of(ctx, p)
-		if is_exception(pv) { return EXCEPTION }
-		if pv.tag != .object { return FALSE }
+		if is_exception(pv) do return EXCEPTION
+		if pv.tag != .object do return FALSE
 		p = as_obj(pv)
-		if p == o { return TRUE }
+		if p == o do return TRUE
 	}
 }
 
 @(private = "file")
-op_property_is_enumerable :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_property_is_enumerable :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	a, ok := to_property_key(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	r := own_enumerable(ctx, o, a)
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
 
-object_to_string_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+object_to_string_fn :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	if is_undefined(this) { return new_string(ctx, "[object Undefined]") }
-	if is_null(this) { return new_string(ctx, "[object Null]") }
+	if is_null(this) do return new_string(ctx, "[object Null]")
 	ov      := to_object(ctx, this)
 	o       := as_obj(ov)
 	builtin := "Object"
 	ia      := is_array_value(ctx, ov)
-	if ia < 0 { return EXCEPTION }
+	if ia < 0 do return EXCEPTION
 	if ia == 1 {
 		builtin = "Array"
 	} else {
@@ -652,7 +652,7 @@ object_to_string_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 		}
 	}
 	tag := get(ctx, ov, well_known_atom(.to_string_tag))
-	if is_exception(tag) { return EXCEPTION }
+	if is_exception(tag) do return EXCEPTION
 	rt := ctx.rt
 	sb := sb_init(rt)
 	sb_ascii(&sb, "[object ")
@@ -662,30 +662,30 @@ object_to_string_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 }
 
 @(private = "file")
-op_to_locale_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_to_locale_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	return invoke(ctx, this, pa(.A_toString), {})
 }
 
 @(private = "file")
-op_value_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_value_of :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	return to_object(ctx, this)
 }
 
 @(private = "file")
-op_proto_get :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_proto_get :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	return get_prototype_of(ctx, o)
 }
 
 @(private = "file")
-op_proto_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+op_proto_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	if is_nullish(this) { return throw_type_error(ctx, "cannot convert undefined or null to object") }
 	p := arg(args, 0)
-	if p.tag != .object && p.tag != .null { return UNDEFINED }
-	if this.tag != .object { return UNDEFINED }
+	if p.tag != .object && p.tag != .null do return UNDEFINED
+	if this.tag != .object do return UNDEFINED
 	r := set_prototype_of(ctx, as_obj(this), p.tag == .object ?as_obj(p): nil, true)
-	if r < 0 { return EXCEPTION }
+	if r < 0 do return EXCEPTION
 	return UNDEFINED
 }
 
@@ -693,11 +693,11 @@ op_proto_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 @(private = "file")
 op_define_accessor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	fn := arg(args, 1)
 	if !is_callable(fn) { return throw_type_error(ctx, "accessor is not a function") }
 	a, ok := to_property_key(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	d: Prop_Desc
 	d.flags = {.enumerable, .configurable}
 	if magic == 0 {
@@ -707,7 +707,7 @@ op_define_accessor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		d.setter = fn
 		d.has    = {.set, .enumerable, .configurable}
 	}
-	if define_own_property(ctx, o, a, d, true) < 0 { return EXCEPTION }
+	if define_own_property(ctx, o, a, d, true) < 0 do return EXCEPTION
 	return UNDEFINED
 }
 
@@ -715,20 +715,20 @@ op_define_accessor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 @(private = "file")
 op_lookup_accessor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	o := to_obj_this(ctx, this)
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	a, ok := to_property_key(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 
 	for o != nil {
 		d: Prop_Desc
 		r := get_own_property(ctx, o, a, &d)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		if r == 1 {
-			if desc_is_accessor(&d) { return magic == 0 ?d.getter: d.setter }
+			if desc_is_accessor(&d) do return magic == 0 ?d.getter: d.setter
 			return UNDEFINED
 		}
 		pv := get_prototype_of(ctx, o)
-		if is_exception(pv) { return EXCEPTION }
+		if is_exception(pv) do return EXCEPTION
 		o = pv.tag == .object ?as_obj(pv): nil
 	}
 
@@ -778,18 +778,18 @@ init_object_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- Boolean ---
 
 @(private = "file")
-boolean_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+boolean_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	b := mk_bool(to_boolean(arg(args, 0)))
-	if is_undefined(nt) { return b }
+	if is_undefined(nt) do return b
 	proto, ok := proto_from_ctor(ctx, nt, .boolean)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o := object_new_proto(ctx, proto, .boolean)
 	set_prim(ctx.rt, o, b)
 	return mk_obj(o)
 }
 
 this_primitive :: proc(ctx: ^_Pkg_Context, this: Value, tag: Tag, class: Class_ID, what: string) -> (Value, bool) {
-	if this.tag == tag || (tag == .int && this.tag == .float) { return this, true }
+	if this.tag == tag || (tag == .int && this.tag == .float) do return this, true
 	if this.tag == .object {
 		o := as_obj(this)
 		if o.class == class {
@@ -801,10 +801,10 @@ this_primitive :: proc(ctx: ^_Pkg_Context, this: Value, tag: Tag, class: Class_I
 }
 
 @(private = "file")
-boolean_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+boolean_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	v, ok := this_primitive(ctx, this, .bool, .boolean, "boolean")
-	if !ok { return EXCEPTION }
-	if magic == 1 { return v }
+	if !ok do return EXCEPTION
+	if magic == 1 do return v
 	return atom_to_value(ctx.rt, v.u.b ?pa(.A_true): pa(.A_false))
 }
 
@@ -818,23 +818,23 @@ init_boolean_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- Symbol ---
 
 @(private = "file")
-symbol_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+symbol_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	if !is_undefined(nt) { return throw_type_error(ctx, "Symbol is not a constructor") }
 	d    := arg(args, 0)
 	desc := UNDEFINED
 	if !is_undefined(d) {
 		s := to_str(ctx, d)
-		if s == nil { return EXCEPTION }
+		if s == nil do return EXCEPTION
 		desc = mk_str(s)
 	}
 	return mk_sym(symbol_new_raw(ctx.rt, desc, false))
 }
 
 @(private = "file")
-symbol_for :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+symbol_for :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	s  := to_str(ctx, arg(args, 0))
-	if s == nil { return EXCEPTION }
+	if s == nil do return EXCEPTION
 	a := atom_from_string(rt, s)
 	if sym, ok := collections.get(&rt.symbol_registry, a); ok { return mk_sym(sym) }
 	key := s
@@ -847,19 +847,19 @@ symbol_for :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 }
 
 @(private = "file")
-symbol_key_for :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+symbol_key_for :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	v := arg(args, 0)
 	if v.tag != .symbol { return throw_type_error(ctx, "not a symbol") }
 	sym := as_sym(v)
-	if sym.is_registered { return sym.description }
+	if sym.is_registered do return sym.description
 	return UNDEFINED
 }
 
 @(private = "file")
-symbol_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+symbol_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	v, ok := this_primitive(ctx, this, .symbol, .symbol, "symbol")
-	if !ok { return EXCEPTION }
-	if magic == 1 { return v }
+	if !ok do return EXCEPTION
+	if magic == 1 do return v
 	return symbol_descriptive_string(ctx, as_sym(v))
 }
 
@@ -872,9 +872,9 @@ symbol_descriptive_string :: proc(ctx: ^_Pkg_Context, sym: ^Symbol) -> Value {
 }
 
 @(private = "file")
-symbol_description :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+symbol_description :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	v, ok := this_primitive(ctx, this, .symbol, .symbol, "symbol")
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return as_sym(v).description
 }
 
@@ -916,16 +916,16 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 		proto, ok = proto_from_ctor(ctx, newt, .error)
 	} else {
 		p := get(ctx, newt, pa(.A_prototype))
-		if is_exception(p) { return EXCEPTION }
+		if is_exception(p) do return EXCEPTION
 		if p.tag == .object {
 			proto, ok = as_obj(p), true
 		} else {
 			realm := function_realm(ctx, newt)
-			if realm == nil { return EXCEPTION }
+			if realm == nil do return EXCEPTION
 			proto, ok = realm.native_error_proto[kind], true
 		}
 	}
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o       := object_new_proto(ctx, proto, .error)
 	msg_idx := 0
 	errors  := UNDEFINED
@@ -938,16 +938,16 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 	msg := arg(args, msg_idx)
 	if !is_undefined(msg) {
 		s := to_str(ctx, msg)
-		if s == nil { return EXCEPTION }
+		if s == nil do return EXCEPTION
 		define_value(ctx, o, pa(.A_message), mk_str(s), CW)
 	}
 	opts := arg(args, msg_idx + 1)
 	if opts.tag == .object && kind != .suppressed {
 		h := has_property(ctx, as_obj(opts), pa(.A_cause))
-		if h < 0 { return EXCEPTION }
+		if h < 0 do return EXCEPTION
 		if h == 1 {
 			c := get(ctx, opts, pa(.A_cause))
-			if is_exception(c) { return EXCEPTION }
+			if is_exception(c) do return EXCEPTION
 			define_value(ctx, o, pa(.A_cause), c, CW)
 		}
 	}
@@ -958,14 +958,14 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 	if kind == .aggregate {
 		list := collections.array_make(Value, 8, tmp(rt))
 		it   := get_iterator(ctx, errors, false)
-		if is_exception(it) { return EXCEPTION }
+		if is_exception(it) do return EXCEPTION
 		next := get(ctx, it, pa(.A_next))
-		if is_exception(next) { return EXCEPTION }
+		if is_exception(next) do return EXCEPTION
 
 		for {
 			v, done, ok2 := iterator_step_value(ctx, it, next)
-			if !ok2 { return EXCEPTION }
-			if done { break }
+			if !ok2 do return EXCEPTION
+			if done do break
 			collections.append(&list, v)
 		}
 
@@ -976,19 +976,19 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 }
 
 @(private = "file")
-error_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+error_to_string :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	nv := get(ctx, this, pa(.A_name))
-	if is_exception(nv) { return EXCEPTION }
+	if is_exception(nv) do return EXCEPTION
 	name := is_undefined(nv) ?str_from_utf8(rt, "Error"): to_str(ctx, nv)
-	if name == nil { return EXCEPTION }
+	if name == nil do return EXCEPTION
 	mv := get(ctx, this, pa(.A_message))
-	if is_exception(mv) { return EXCEPTION }
+	if is_exception(mv) do return EXCEPTION
 	msg := is_undefined(mv) ?rt.empty_string: to_str(ctx, mv)
-	if msg == nil { return EXCEPTION }
-	if name.len == 0 { return mk_str(msg) }
-	if msg.len == 0 { return mk_str(name) }
+	if msg == nil do return EXCEPTION
+	if name.len == 0 do return mk_str(msg)
+	if msg.len == 0 do return mk_str(name)
 	sb := sb_init(rt)
 	sb_str(&sb, name)
 	sb_ascii(&sb, ": ")
@@ -997,7 +997,7 @@ error_to_string :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 }
 
 @(private = "file")
-error_is_error :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+error_is_error :: proc(_: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	v := arg(args, 0)
 	return mk_bool(v.tag == .object && as_obj(v).class == .error)
 }
@@ -1018,7 +1018,7 @@ init_error_builtins :: proc(ctx: ^_Pkg_Context) {
 	}
 
 	for k in Error_Kind {
-		if k == .plain { continue }
+		if k == .plain do continue
 		p := object_new_proto(ctx, ep)
 		ctx.native_error_proto[k] = p
 		length := 1
@@ -1034,7 +1034,7 @@ init_error_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- Reflect / Proxy ---
 
 @(private = "file")
-reflect_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+reflect_fn :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	t  := arg(args, 0)
 	if magic != 0 && magic != 1 && t.tag != .object { return throw_type_error(ctx, "Reflect: target is not an object") }
@@ -1046,50 +1046,50 @@ reflect_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		nt := len(args) > 2 ?args[2]: t
 		if !is_constructor(nt) { return throw_type_error(ctx, "Reflect.construct: newTarget is not a constructor") }
 		list, ok := build_arg_list(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		return construct(ctx, t, list, nt)
 	case 2: // defineProperty
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		d: Prop_Desc
-		if !to_property_descriptor(ctx, arg(args, 2), &d) { return EXCEPTION }
+		if !to_property_descriptor(ctx, arg(args, 2), &d) do return EXCEPTION
 		r := define_own_property(ctx, as_obj(t), a, d, false)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 3: // deleteProperty
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		r := delete_property(ctx, as_obj(t), a)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 4: // get
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		recv := len(args) > 2 ?args[2]: t
 		return get_property(ctx, t, a, recv)
 	case 5: // getOwnPropertyDescriptor
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		d: Prop_Desc
 		r := get_own_property_resolved(ctx, as_obj(t), a, &d)
-		if r < 0 { return EXCEPTION }
-		if r == 0 { return UNDEFINED }
+		if r < 0 do return EXCEPTION
+		if r == 0 do return UNDEFINED
 		return from_property_descriptor(ctx, &d)
 	case 6: // getPrototypeOf
 		return get_prototype_of(ctx, as_obj(t))
 	case 7: // has
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		r := has_property(ctx, as_obj(t), a)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 8: // isExtensible
 		r := is_extensible(ctx, as_obj(t))
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 9: // ownKeys
 		keys := collections.array_make(Atom, 16, tmp(rt))
-		if !own_property_keys(ctx, as_obj(t), &keys) { return EXCEPTION }
+		if !own_property_keys(ctx, as_obj(t), &keys) do return EXCEPTION
 		arr := array_new(ctx, keys.count)
 
 		for k in collections.to_slice(&keys) { array_push_fast(rt, arr, atom_to_value(rt, k)) }
@@ -1097,32 +1097,32 @@ reflect_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		return mk_obj(arr)
 	case 10: // preventExtensions
 		r := prevent_extensions(ctx, as_obj(t))
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 11: // set
 		a, ok := to_property_key(ctx, arg(args, 1))
-		if !ok { return EXCEPTION }
+		if !ok do return EXCEPTION
 		recv := len(args) > 3 ?args[3]: t
 		r    := set_property(ctx, t, a, arg(args, 2), recv, false)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	case 12: // setPrototypeOf
 		p := arg(args, 1)
 		if p.tag != .object && p.tag != .null { return throw_type_error(ctx, "prototype must be an object or null") }
 		r := set_prototype_of(ctx, as_obj(t), p.tag == .object ?as_obj(p): nil, false)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 1)
 	}
 	return UNDEFINED
 }
 
 @(private = "file")
-proxy_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+proxy_ctor :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	return proxy_create(ctx, arg(args, 0), arg(args, 1))
 }
 
 @(private = "file")
-proxy_revoke_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+proxy_revoke_fn :: proc(ctx: ^_Pkg_Context, _: Value, _: []Value, _: i32) -> Value {
 	d  := native_data(ctx)
 	h  := as_obj(d[0])
 	id := &h.data.(Internal_Data)
@@ -1137,9 +1137,9 @@ proxy_revoke_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 }
 
 @(private = "file")
-proxy_revocable :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+proxy_revocable :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value {
 	p := proxy_create(ctx, arg(args, 0), arg(args, 1))
-	if is_exception(p) { return EXCEPTION }
+	if is_exception(p) do return EXCEPTION
 	holder := internal_object(ctx, {p})
 	rv     := new_native_anon(ctx, proxy_revoke_fn, 0, {mk_obj(holder)})
 	o      := new_plain_object(ctx)

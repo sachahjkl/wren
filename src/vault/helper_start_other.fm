@@ -6,5 +6,5 @@
 // Starts the helper with its stdin and stdout on our pipes (the same without a console).
 @(private)
 helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, err: os.Error) {
-	return os.process_start({command = {path}, stdin = stdin, stdout = stdout, stderr = os.null_file})
+	return os.process_start({command = {path}, .stdin, .stdout, stderr = os.null_file})
 }

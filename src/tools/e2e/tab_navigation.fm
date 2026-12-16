@@ -9,9 +9,8 @@ fmt :: #import "std:format"
 #import "wb:browser"
 #import "wb:e2e"
 #import "wb:page"
-#import "std:os"
 
-@(private = "file") NAV_SIZE :: [2]int {1000, 700}
+@(private = "file") NAV_SIZE :: [1000, 700]
 @(private = "file") OLD_PAGE :: "/site/history/other.html"
 @(private = "file") NEXT_PAGE :: "/site/history/next.html"
 @(private = "file") NO_ANSWER :: "/firstpaint/f/next.html?delay=60000" // (the server's longest wait: this test goes first, and the request with it)
@@ -31,7 +30,7 @@ held :: proc(s: ^e2e.Session) -> bool { return tab(s).hold.state != .None }
 @(private = "file")
 expect_page_back :: proc(t: ^testing.T, s: ^e2e.Session, url: string, entries: string, loc := #caller_location) {
 	testing.expect(t, tab(s).page != nil, "the tab has its page again", loc = loc)
-	if tab(s).page == nil { return }
+	if tab(s).page == nil do return
 	testing.expect_value(t, e2e.location(s, loc = loc), url, loc = loc)
 	testing.expect_value(t, e2e.eval(s, "String(window.mark)", loc = loc), "here", loc = loc)
 	testing.expect_value(t, e2e.eval(s, "String(history.length)", loc = loc), entries, loc = loc)
@@ -109,7 +108,7 @@ a_page_left_writes_in_no_entry_of_the_next :: proc(t: ^testing.T) {
 	next := e2e.url(server, NO_ANSWER)
 	e2e.navigate_begin(s, next)
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-			for l in e2e.console(s) { if l.text == "tried" { return true } }
+			for l in e2e.console(s) { if l.text == "tried" do return true }
 
 			return false
 		}, "the held page's timer")
@@ -213,7 +212,7 @@ a_window_s_first_paint_wake_stands_beside_the_other_s :: proc(t: ^testing.T) {
 		e2e.in_window(s, b)
 		e2e.navigate_begin(s, page)
 	}
-	ids := [2]int {a, b}
+	ids := [a, b]
 	e2e.wait_until(s, ids, proc(s: ^e2e.Session, ids: [2]int) -> bool {
 			for id in ids { if browser.window_by_id(s.app, id).own.first_paint_timer == base.NIL_HANDLE { return false } }
 

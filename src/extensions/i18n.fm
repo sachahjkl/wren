@@ -8,7 +8,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 Message :: struct {
 	text:         string,
@@ -36,13 +35,13 @@ locale_candidates :: proc(lang, default_locale: string) -> []string {
 catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), allocator: Allocator = context.allocator) -> bool {
 	stripped  := json_strip_comments(text, context.temp_allocator)
 	root, err := json.parse(transmute([]u8)(stripped), {}, context.temp_allocator)
-	if err.kind != .None { return false }
+	if err.kind != .None do return false
 	obj, ok := root.(json.Object)
-	if !ok { return false }
+	if !ok do return false
 
 	for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; name := _me0.key; v := _me0.value;
 		m, mok := v.(json.Object)
-		if !mok { continue }
+		if !mok do continue
 		msg: Message
 		if t, tok := (json.object_get(&m, "message") or_else nil).(json.String); tok { msg.text = (strings.clone(t, allocator) or_else "") } else { continue }
 		if ph, pok := (json.object_get(&m, "placeholders") or_else nil).(json.Object); pok {
@@ -50,7 +49,7 @@ catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), a
 
 			for _me1 in json.object_entries(&ph) { if _me1.state != .Occupied do continue; pname := _me1.key; pv := _me1.value;
 				po, ook := pv.(json.Object)
-				if !ook { continue }
+				if !ook do continue
 				if c, cok := (json.object_get(&po, "content") or_else nil).(json.String); cok {
 					collections.set(&msg.placeholders, base.ascii_lower_clone(pname, allocator), (strings.clone(c, allocator) or_else ""))
 				}
@@ -75,7 +74,7 @@ catalogue_get :: proc(c: ^Catalogue, name: string, subs: []string, ext_id: strin
 	}
 	m, ok := collections.get(&c.messages, key)
 	if !ok { m, ok = collections.get(&c.fallback, key) }
-	if !ok { return "", false }
+	if !ok do return "", false
 	return message_expand(m, subs, allocator), true
 }
 
@@ -130,15 +129,15 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 // Replaces every `__MSG_name__` of a manifest text by its message, escaped for a JSON string (the manifest's strings are
 // where these appear). An unknown name becomes "" as in Chrome.
 manifest_localize :: proc(text: string, c: ^Catalogue, ext_id: string, allocator: Allocator = context.temp_allocator) -> string {
-	if !strings.contains(text, "__MSG_") { return text }
+	if !strings.contains(text, "__MSG_") do return text
 	b    := strings.builder_make(0, allocator)
 	rest := text
 
 	for {
 		i := strings.index_string(rest, "__MSG_")
-		if i < 0 { break }
+		if i < 0 do break
 		end := strings.index_string(rest[i + 6:], "__")
-		if end < 0 { break }
+		if end < 0 do break
 		strings.builder_write_string(&b, rest[:i])
 		name   := rest[i + 6:i + 6 + end]
 		msg, _ := catalogue_get(c, name, nil, ext_id)
@@ -185,7 +184,7 @@ json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 
 // Removes `//` and `/* */` comments outside strings (Chrome reads manifests and catalogues with them).
 json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_allocator) -> string {
-	if !strings.contains(text, "/") { return text }
+	if !strings.contains(text, "/") do return text
 	b         := strings.builder_make(len(text), allocator)
 	i         := 0
 	in_string := false
@@ -207,7 +206,7 @@ json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_al
 		}
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '*' {
 			end := strings.index_string(text[i + 2:], "*/")
-			if end < 0 { break }
+			if end < 0 do break
 			strings.builder_write_byte(&b, ' ')
 			i += end + 4
 			continue

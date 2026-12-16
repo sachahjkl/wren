@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "wb:css"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // `cursor` (CSS Basic User Interface 4 §5.1.1): a list of images, each with an optional hotspot, then a keyword.
 //   cursor: [ [ <url> | <url-set> ] [ <x> <y> ]? ]#? , <keyword>      (<url-set>: image-set() / -webkit-image-set())
@@ -45,7 +44,7 @@ cursor_keyword_name :: proc(c: Cursor) -> string {
 
 @(private)
 cursor_keyword :: proc(v: css.Value) -> (Cursor, bool) {
-	if !tok_is(v, .Ident) { return {}, false }
+	if !tok_is(v, .Ident) do return {}, false
 	id := base.ascii_lower(v.tok.text)
 	if strings.has_prefix(id, "-webkit-") {
 		switch id[8:] {
@@ -54,7 +53,7 @@ cursor_keyword :: proc(v: css.Value) -> (Cursor, bool) {
 		}
 	}
 
-	for k in Cursor { if cursor_keyword_name(k) == id { return k, true } }
+	for k in Cursor { if cursor_keyword_name(k) == id do return k, true }
 
 	return {}, false
 }
@@ -62,9 +61,9 @@ cursor_keyword :: proc(v: css.Value) -> (Cursor, bool) {
 // The resolution of an image-set() candidate (`2x`, `2dppx`, `192dpi`, `75.6dpcm`), in dppx.
 @(private)
 cursor_resolution :: proc(v: css.Value) -> (f32, bool) {
-	if !tok_is(v, .Dimension) { return 0, false }
+	if !tok_is(v, .Dimension) do return 0, false
 	n := f32(v.tok.num)
-	if n <= 0 { return 0, false }
+	if n <= 0 do return 0, false
 	switch base.ascii_lower(v.tok.text) {
 	case "x", "dppx": return n, true
 	case "dpi": return n / 96, true
@@ -86,9 +85,9 @@ cursor_type_supported :: proc(t: string) -> bool {
 
 @(private)
 cursor_url_of :: proc(v: css.Value) -> (string, bool) {
-	if tok_is(v, .Url) { return v.tok.text, true }
+	if tok_is(v, .Url) do return v.tok.text, true
 	if v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "url") || base.ascii_equal_fold(v.tok.text, "src")) {
-		for a in v.children { if tok_is(a, .String) { return a.tok.text, true } }
+		for a in v.children { if tok_is(a, .String) do return a.tok.text, true }
 	}
 	return "", false
 }
@@ -100,7 +99,7 @@ cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
 
 	for part in css.split_commas(v.children, context.temp_allocator) {
 		items := split_items(part)
-		if len(items) == 0 || len(items) > 3 { return nil, false }
+		if len(items) == 0 || len(items) > 3 do return nil, false
 		url: string
 		if tok_is(items[0], .String) {
 			url = items[0].tok.text
@@ -121,14 +120,14 @@ cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
 
 				for a in it.children { if tok_is(a, .String) { t = a.tok.text } }
 
-				if t == "" { return nil, false }
+				if t == "" do return nil, false
 				supported = cursor_type_supported(t)
 			} else {
 				return nil, false
 			}
 		}
 
-		if supported { collections.array_append(&out, Cursor_Image_Src { url = (strings.clone(url, cx.alloc) or_else ""), density = density }) }
+		if supported { collections.array_append(&out, Cursor_Image_Src { url = (strings.clone(url, cx.alloc) or_else ""), .density }) }
 	}
 
 	if out.count == 0 && len(css.split_commas(v.children, context.temp_allocator)) == 0 { return nil, false }
@@ -138,12 +137,12 @@ cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
 // Parses `cursor` into c.cursor and c.cursor_images. false: the declaration is invalid (and ignored).
 parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 	parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-	if len(parts) == 0 { return false }
+	if len(parts) == 0 do return false
 	// the last part is the keyword, alone
 	last := split_items(parts[len(parts) - 1])
-	if len(last) != 1 { return false }
+	if len(last) != 1 do return false
 	kw, ok := cursor_keyword(last[0])
-	if !ok { return false }
+	if !ok do return false
 	images := collections.array_make(Cursor_Image, len(parts) - 1, cx.alloc)
 	// url(), image-set(), or light-dark() of two of them (CSS Color 5: the branch of the element's used color scheme)
 	image_of :: proc(cx: ^Cx, v: css.Value, nested: bool = false) -> ([]Cursor_Image_Src, bool) {
@@ -152,18 +151,18 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 			srcs[0] = {url = (strings.clone(u, cx.alloc) or_else ""), density = 1}
 			return srcs, true
 		}
-		if v.kind != .Function { return nil, false }
+		if v.kind != .Function do return nil, false
 		if base.ascii_equal_fold(v.tok.text, "image-set") || base.ascii_equal_fold(v.tok.text, "-webkit-image-set") { return cursor_image_set(cx, v) }
 		if base.ascii_equal_fold(v.tok.text, "light-dark") && !nested {
 			args := css.split_commas(v.children, context.temp_allocator)
-			if len(args) != 2 { return nil, false }
+			if len(args) != 2 do return nil, false
 			branch: [2][]Cursor_Image_Src
 
 			for a, i in args {
 				it := css.trim_values(a)
-				if len(it) != 1 { return nil, false }
+				if len(it) != 1 do return nil, false
 				s, ok := image_of(cx, it[0], true)
-				if !ok { return nil, false }
+				if !ok do return nil, false
 				branch[i] = s
 			}
 
@@ -174,16 +173,15 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 
 	for part in parts[:len(parts) - 1] {
 		items := split_items(part)
-		if len(items) != 1 && len(items) != 3 { return false }
+		if len(items) != 1 && len(items) != 3 do return false
 		img: Cursor_Image
-		srcs, iok := image_of(cx, items[0])
-		if !iok { return false }
+		srcs    := image_of(cx, items[0]) or_return
 		img.srcs = srcs
 		if len(items) == 3 {
 			// <number>s, calc() included (not lengths, not percentages)
 			x, xok := number_of(items[1])
 			y, yok := number_of(items[2])
-			if !xok || !yok { return false }
+			if !xok || !yok do return false
 			img.hotspot     = {f32(x), f32(y)}
 			img.has_hotspot = true
 		}
@@ -198,7 +196,7 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 // The candidate of `img` for a screen of `dppx` device pixels per CSS pixel: the smallest density at least that large,
 // else the largest (as image-set() selection goes). ok = false: no candidate.
 cursor_image_pick :: proc(img: Cursor_Image, dppx: f32) -> (Cursor_Image_Src, bool) {
-	if len(img.srcs) == 0 { return {}, false }
+	if len(img.srcs) == 0 do return {}, false
 	best := -1
 
 	for s, i in img.srcs {

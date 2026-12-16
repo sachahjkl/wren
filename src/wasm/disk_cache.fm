@@ -8,7 +8,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 #import "std:sync"
@@ -69,8 +68,8 @@ disk_start :: proc(d: ^Disk_Cache, dir: string) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	_ = os.make_directory_all(dir)
 	path, perr := strings.join([]string {dir, DISK_KEY_FILE}, "/", context.temp_allocator)
-	if perr != .None { return false }
-	if !disk_key_load(d, path) { return false }
+	if perr != .None do return false
+	if !disk_key_load(d, path) do return false
 	d.dir    = strings.clone(dir, context.allocator) or_else ""
 	d.stop   = false
 	d.writer = host.thread_start(disk_writer_main, d, priority = .Below_Normal, name = "wren-wasm-cache")
@@ -96,8 +95,8 @@ disk_key_load :: proc(d: ^Disk_Cache, path: string) -> bool {
 		if d.warn != "" { _ = os.write_standard_error(fmt.temp("{} disabled: {} {} ({})\n", d.warn, why, path, int(err))) }
 		return false
 	}
-	if !random_fill(d.key[:]) { return fail(d, path, "no random key for") }
-	blob, ok := protect(d.key[:], context.temp_allocator)
+	if !random_fill(d.key) { return fail(d, path, "no random key for") }
+	blob, ok := protect(d.key, context.temp_allocator)
 	if !ok { return fail(d, path, "the system cannot protect") }
 	tmp := (strings.concatenate([]string {path, ".tmp"}, context.temp_allocator) or_else "")
 	if werr := os.write_entire_file(tmp, blob); werr != .None { return fail(d, tmp, "cannot write", werr) }
@@ -129,7 +128,7 @@ disk_flush :: proc(d: ^Disk_Cache) {
 		sync.mutex_lock(&d.qlock)
 		idle := d.queue.count == 0 && !d.writing
 		sync.mutex_unlock(&d.qlock)
-		if idle { return }
+		if idle do return
 		threads.sleep(DISK_FLUSH_POLL)
 	}
 }
@@ -155,12 +154,12 @@ disk_mac :: proc(d: ^Disk_Cache, key: Digest, payload: []byte) -> (Digest, bool)
 disk_read :: proc(d: ^Disk_Cache, path: string, key: Digest) -> (data, payload: []byte) {
 	err: os.Error
 	data, err = os.read_entire_file(path, base.process_allocator())
-	if err != .None { return nil, nil }
+	if err != .None do return nil, nil
 	head := len(d.magic) + size_of(Digest)
 	mac: Digest
 	ok := false
 	if len(data) > head && string(data[:len(d.magic)]) == d.magic { mac, ok = disk_mac(d, key, data[head:]) }
-	if !ok || !digest_equal(mac[:], data[len(d.magic):head]) {
+	if !ok || !digest_equal(mac, data[len(d.magic):head]) {
 		memory.free(data, base.process_allocator())
 		disk_reject(d, path)
 		return nil, nil
@@ -188,7 +187,7 @@ disk_queue :: proc(d: ^Disk_Cache, path: string, key: Digest, payload: []byte) {
 		intrinsics.atomic_add(&d.drops, 1)
 		return
 	}
-	collections.append(&d.queue, Disk_Job {path = strings.clone(path, base.process_allocator()) or_else "", key = key, payload = payload})
+	collections.append(&d.queue, Disk_Job {path = strings.clone(path, base.process_allocator()) or_else "", .key, .payload})
 	d.queued_bytes += i64(len(payload))
 	sync.cond_signal(&d.qcond)
 	sync.mutex_unlock(&d.qlock)
@@ -249,8 +248,7 @@ disk_writer_main :: proc(data: rawptr) {
 
 @(private)
 disk_write :: proc(d: ^Disk_Cache, job: Disk_Job) -> bool {
-	mac, ok := disk_mac(d, job.key, job.payload)
-	if !ok { return false }
+	mac    := disk_mac(d, job.key, job.payload) or_return
 	head   := len(d.magic) + size_of(Digest)
 	buf, _ := memory.make_slice(byte, int(head + len(job.payload)), context.allocator)
 	defer memory.free(buf, context.allocator)
@@ -258,7 +256,7 @@ disk_write :: proc(d: ^Disk_Cache, job: Disk_Job) -> bool {
 	copy(buf[len(d.magic):], mac[:])
 	copy(buf[head:], job.payload)
 	nonce: [8]u8
-	random_fill(nonce[:])
+	random_fill(nonce)
 	tmp := fmt.temp("{}.{:x}.tmp", job.path, transmute(u64) nonce)
 	if we := os.write_entire_file(tmp, buf); we != .None { _ = os.remove(tmp); return false }
 	if re := os.rename(tmp, job.path); re != .None { _ = os.remove(tmp); return false }
@@ -271,24 +269,24 @@ disk_write :: proc(d: ^Disk_Cache, job: Disk_Job) -> bool {
 disk_trim :: proc(d: ^Disk_Cache) {
 	intrinsics.atomic_add(&d.scans, 1)
 	infos, err := os.read_directory(d.dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 	entries := collections.array_make(os.File_Info, 0, context.temp_allocator)
 	total: i64
 
 	for fi in infos {
 		if strings.has_suffix(fi.name, ".tmp") && time.instant_difference(fi.modification_time, time.instant_now()) > DISK_STALE_TMP_AGE { _ = os.remove(fi.fullpath); continue }
-		if !strings.has_suffix(fi.name, d.ext) { continue }
+		if !strings.has_suffix(fi.name, d.ext) do continue
 		collections.append(&entries, fi)
 		total += fi.size
 	}
 
 	defer d.known_bytes = total
-	if total <= d.max_bytes { return }
+	if total <= d.max_bytes do return
 	floor := d.max_bytes - d.max_bytes / DISK_TRIM_ROOM
 	slice.sort_by(collections.to_slice(&entries), proc(a, b: os.File_Info) -> bool { return time.instant_difference(a.modification_time, b.modification_time) > 0 })
 
 	for fi in collections.to_slice(&entries) {
-		if total <= floor { break }
+		if total <= floor do break
 		if os.remove(fi.fullpath) == .None {
 			total -= fi.size
 			intrinsics.atomic_add(&d.evictions, 1)

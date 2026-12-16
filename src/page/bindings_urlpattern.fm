@@ -31,7 +31,7 @@ pattern_vt := Object_VTable {
 @(private)
 pattern_obj :: proc(p: ^Page, h: u64) -> ^Pattern_Object { return (^Pattern_Object)(object_data(p, h, &pattern_vt)) }
 
-lookup_URLPattern :: proc(c: ^Call, h: u64) -> ^Pattern_Object { return pattern_obj(c.page, h) }
+api_host_lookup_url_pattern :: proc(c: ^Call, h: u64) -> ^Pattern_Object { return pattern_obj(c.page, h) }
 
 @(private)
 pattern_component :: proc(api: Api_URLPatternComponent) -> urlpattern.Pattern_Component {
@@ -49,7 +49,7 @@ pattern_component :: proc(api: Api_URLPatternComponent) -> urlpattern.Pattern_Co
 }
 
 // new URLPattern(patternString, baseURL?, {ignoreCase}).
-URLPattern_createString :: proc(c: ^Call, input: string, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error) {
+api_host_url_pattern_create_string :: proc(c: ^Call, input: string, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error) {
 	p := c.page
 	if len(input) > p.settings.web.url_max_length { return 0, fail(c, .Type, "TypeError: the URLPattern is too long (url.max_length)") }
 	init, ok := urlpattern.parse_constructor_string(input)
@@ -70,7 +70,7 @@ URLPattern_createString :: proc(c: ^Call, input: string, base: string, has_base:
 }
 
 // new URLPattern(init, {ignoreCase}).
-URLPattern_createInit :: proc(c: ^Call,
+api_host_url_pattern_create_init :: proc(c: ^Call,
 	protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool,
 	hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool,
 	search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool, ignore_case: bool) -> (u64, Api_Error) {
@@ -92,13 +92,13 @@ URLPattern_createInit :: proc(c: ^Call,
 	return object_create(p, &pattern_vt, o, c.owner), .None
 }
 
-URLPattern_component :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
-	if pattern.data == nil { return "" }
+api_host_url_pattern_component :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
+	if pattern.data == nil do return ""
 	return urlpattern.pattern_component_string(&pattern.data.pat, pattern_component(component))
 }
 
-URLPattern_hasRegExpGroups :: proc(c: ^Call, pattern: Api_URLPattern) -> bool {
-	if pattern.data == nil { return false }
+api_host_url_pattern_has_reg_exp_groups :: proc(_: ^Call, pattern: Api_URLPattern) -> bool {
+	if pattern.data == nil do return false
 	return urlpattern.pattern_has_regexp_groups(&pattern.data.pat)
 }
 
@@ -106,26 +106,26 @@ URLPattern_hasRegExpGroups :: proc(c: ^Call, pattern: Api_URLPattern) -> bool {
 pattern_store_result :: proc(o: ^Pattern_Object, r: urlpattern.Pattern_Match_Result, matched: bool) -> i32 {
 	if o.has_result { urlpattern.pattern_result_destroy(&o.result) }
 	o.has_result = false
-	if !matched { return 0 }
+	if !matched do return 0
 	o.result     = r
 	o.has_result = true
 	return 1
 }
 
-URLPattern_execString :: proc(c: ^Call, pattern: Api_URLPattern, input: string, base: string, has_base: bool) -> i32 {
+api_host_url_pattern_exec_string :: proc(_: ^Call, pattern: Api_URLPattern, input: string, base: string, has_base: bool) -> i32 {
 	o := pattern.data
-	if o == nil { return 0 }
+	if o == nil do return 0
 	bopt: Maybe(string) = has_base ?base: nil
 	r, matched         := urlpattern.pattern_match_url(&o.pat, input, bopt)
 	return pattern_store_result(o, r, matched)
 }
 
-URLPattern_execInit :: proc(c: ^Call, pattern: Api_URLPattern,
+api_host_url_pattern_exec_init :: proc(_: ^Call, pattern: Api_URLPattern,
 	protocol: string, has_protocol: bool, username: string, has_username: bool, password: string, has_password: bool,
 	hostname: string, has_hostname: bool, port: string, has_port: bool, pathname: string, has_pathname: bool,
 	search: string, has_search: bool, hash: string, has_hash: bool, base: string, has_base: bool) -> i32 {
 	o := pattern.data
-	if o == nil { return 0 }
+	if o == nil do return 0
 	init: urlpattern.Pattern_Init
 	if has_protocol { init.protocol = protocol }
 	if has_username { init.username = username }
@@ -140,43 +140,43 @@ URLPattern_execInit :: proc(c: ^Call, pattern: Api_URLPattern,
 	return pattern_store_result(o, r, matched)
 }
 
-URLPattern_resultInputCount :: proc(c: ^Call, pattern: Api_URLPattern) -> i32 {
+api_host_url_pattern_result_input_count :: proc(_: ^Call, pattern: Api_URLPattern) -> i32 {
 	o := pattern.data
-	if o == nil || !o.has_result { return 0 }
+	if o == nil || !o.has_result do return 0
 	return i32(o.result.inputs.count)
 }
 
-URLPattern_resultInput :: proc(c: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error) {
+api_host_url_pattern_result_input :: proc(_: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error) {
 	o := pattern.data
 	if o == nil || !o.has_result || index < 0 || int(index) >= o.result.inputs.count { return "", .Not_Found }
 	return o.result.inputs.data[index], .None
 }
 
-URLPattern_componentInput :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
+api_host_url_pattern_component_input :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
 	o := pattern.data
-	if o == nil || !o.has_result { return "" }
+	if o == nil || !o.has_result do return ""
 	return o.result.values[pattern_component(component)]
 }
 
-URLPattern_groupCount :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> i32 {
+api_host_url_pattern_group_count :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> i32 {
 	o := pattern.data
-	if o == nil || !o.has_result { return 0 }
+	if o == nil || !o.has_result do return 0
 	return i32(len(o.result.groups[pattern_component(component)]))
 }
 
-URLPattern_groupName :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error) {
+api_host_url_pattern_group_name :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error) {
 	o := pattern.data
-	if o == nil || !o.has_result { return "", .Not_Found }
+	if o == nil || !o.has_result do return "", .Not_Found
 	caps := o.result.groups[pattern_component(component)]
-	if index < 0 || int(index) >= len(caps) { return "", .Not_Found }
+	if index < 0 || int(index) >= len(caps) do return "", .Not_Found
 	return caps[index].name, .None
 }
 
-URLPattern_groupValue :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error) {
+api_host_url_pattern_group_value :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error) {
 	o := pattern.data
-	if o == nil || !o.has_result { return "", .Not_Found }
+	if o == nil || !o.has_result do return "", .Not_Found
 	caps := o.result.groups[pattern_component(component)]
-	if index < 0 || int(index) >= len(caps) { return "", .Not_Found }
-	if !caps[index].present { return "", .Not_Found } // undefined for a group that did not participate
+	if index < 0 || int(index) >= len(caps) do return "", .Not_Found
+	if !caps[index].present do return "", .Not_Found // undefined for a group that did not participate
 	return caps[index].value, .None
 }

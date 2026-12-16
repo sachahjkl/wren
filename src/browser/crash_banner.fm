@@ -10,17 +10,16 @@ fmt :: #import "std:format"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
 i18n :: #import "trame:i18n"
-#import "std:os"
 
 // The last `n` parts of a path after an ellipsis, so that it fits the bar: "...\Wren\crashed-session 2026-10-25 13-49-23.txt"
 // (the bar's Details button and the tab.restore_crashed command know the whole path).
 path_tail :: proc(path: string, n: int) -> string {
 	cut := len(path)
-	if cut == 0 { return "" }
+	if cut == 0 do return ""
 
 	for seen := 0; cut > 0 && seen < n; seen += 1 {
 		i := strings.last_index_any(path[:cut], "\\/")
-		if i < 0 { return path }
+		if i < 0 do return path
 		cut = i
 	}
 
@@ -28,7 +27,7 @@ path_tail :: proc(path: string, n: int) -> string {
 }
 
 crash_banner :: proc(app: ^App) {
-	if app.recovery.banner == .None { return }
+	if app.recovery.banner == .None do return
 	em := ui.font_size()
 	text: string
 	switch app.recovery.banner {

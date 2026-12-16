@@ -11,7 +11,6 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 
 storage_access_shell_init :: proc(app: ^App) {
 	app.pages.storage_access_embedder = {ask = storage_access_shell_ask, user = app}
@@ -27,7 +26,7 @@ storage_access_shell_destroy :: proc(app: ^App) {
 }
 
 @(private = "file")
-storage_access_shell_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Storage_Access_Ask) {
+storage_access_shell_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Storage_Access_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
 	case "": collections.append(&app.sa_queue, req)

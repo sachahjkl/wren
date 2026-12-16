@@ -1,6 +1,5 @@
 #module frontend
 
-#import "base:runtime"
 #import "std:collections"
 #import "std:memory"
 
@@ -50,7 +49,7 @@ string_at :: #force_inline proc(s: String_Value, i: int) -> u16 {
 }
 
 string_eq_ascii :: proc(s: String_Value, a: string) -> bool {
-	if s.is_wide || len(s.latin1) != len(a) { return false }
+	if s.is_wide || len(s.latin1) != len(a) do return false
 	return string(s.latin1) == a
 }
 
@@ -102,7 +101,7 @@ utf8_decode :: proc(buf: []u8, p0: int) -> (u32, int) {
 	p := p0
 	c := u32(buf[p])
 	p += 1
-	if c < 0x80 { return c, p }
+	if c < 0x80 do return c, p
 	lower, upper: u32
 	switch c {
 	case 0xC2..=0xDF:
@@ -166,9 +165,7 @@ js_number :: proc(d: f64) -> JS_Value {
 	if d >= -2147483648.0 && d <= 2147483647.0 {
 		i := i32(d)
 		if f64(i) == d {
-			if i != 0 || (transmute(u64) d >> 63) == 0 {
-				return i
-			}
+			if i != 0 || (transmute(u64) d >> 63) == 0 do return i
 		}
 	}
 	return d

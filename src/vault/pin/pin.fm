@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "std:text/strconv"
 #import "std:strings"
 update :: #import "trame:update"
-#import "std:os"
 
 REPOSITORY :: "sachahjkl/wren-vault"
 FILE_NAME :: "vault.version"
@@ -44,11 +43,11 @@ parse :: proc(text: string) -> (p: Pin, problem: string) {
 
 	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
-		if l == "" || l[0] == '#' { continue }
+		if l == "" || l[0] == '#' do continue
 		words := (strings.fields(l, context.temp_allocator) or_else nil)
 		switch {
 		case len(words) == 2 && words[0] == "version":
-			if p.version != "" { return {}, "two version lines" }
+			if p.version != "" do return {}, "two version lines"
 			if !update.version_valid(words[1]) { return {}, fmt.temp("{:q} is not an X.Y.Z version", words[1]) }
 			p.version = words[1]
 		case len(words) == 3:
@@ -57,14 +56,14 @@ parse :: proc(text: string) -> (p: Pin, problem: string) {
 			size, ok := strconv.parse_i64(words[1], 10)
 			if !ok || size < update.MIN_BINARY || size > update.MAX_BINARY { return {}, fmt.temp("{}: {:q} is not the size of a program", words[0], words[1]) }
 			if !update.hex_digest_ok(words[2]) { return {}, fmt.temp("{}: {:q} is not a SHA-256", words[0], words[2]) }
-			p.assets[n] = {platform = words[0], size = size, sha256 = words[2]}
+			p.assets[n] = {platform = words[0], .size, sha256 = words[2]}
 			n += 1
 		case:
 			return {}, fmt.temp("{:q} is not a line of a pin", l)
 		}
 	}
 
-	if p.version == "" { return {}, "no version line" }
+	if p.version == "" do return {}, "no version line"
 	return p, ""
 }
 
@@ -84,14 +83,14 @@ text_of :: proc(p: Pin, allocator: Allocator = context.allocator) -> string {
 
 @(private)
 platform_index :: proc(platform: string) -> int {
-	for name, i in update.PLATFORMS { if name == platform { return i } }
+	for name, i in update.PLATFORMS { if name == platform do return i }
 
 	return -1
 }
 
 // The program of `platform` in the pin, if it is pinned.
 asset_of :: proc(p: Pin, platform: string) -> (a: Asset, ok: bool) {
-	for x in p.assets { if x.platform != "" && x.platform == platform { return x, true } }
+	for x in p.assets { if x.platform != "" && x.platform == platform do return x, true }
 
 	return {}, false
 }

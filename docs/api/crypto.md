@@ -33,7 +33,7 @@ Odin: `crypto.getRandomValues`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Crypto_getRandomValues :: proc(c: ^Call, destination: []u8) -> Api_Error`
+Host: `api_host_crypto_get_random_values :: proc(c: ^Call, destination: []u8) -> Api_Error`
 
 ### `Crypto_randomUUID`
 
@@ -49,7 +49,7 @@ Raises: returns an `Error` (see [web](web.md)).
 
 Has effects: call it once per result (no length query).
 
-Host: `Crypto_randomUUID :: proc(c: ^Call) -> (string, Api_Error)`
+Host: `api_host_crypto_random_uuid :: proc(c: ^Call) -> (string, Api_Error)`
 
 ### `SubtleCrypto_digest`
 
@@ -59,7 +59,7 @@ Promise<Buffer> SubtleCrypto_digest(string algorithm, bytes data)
 
 crypto.subtle.digest(algorithm, data): settles with a buffer; rejected with Not_Supported for an unknown algorithm.
 
-Host: `SubtleCrypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -> u64`
 
 ### `SubtleCrypto_digestBuffer`
 
@@ -69,7 +69,7 @@ Promise<Buffer> SubtleCrypto_digestBuffer(string algorithm, Buffer data)
 
 The same over a buffer.
 
-Host: `SubtleCrypto_digestBuffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -> u64`
+Host: `api_host_subtle_crypto_digest_buffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -> u64`
 
 ### `CryptoKey_importRaw`
 
@@ -81,7 +81,7 @@ A key from its values. `kind` "secret" (`value`: the bytes), "P-256", "P-384", "
 private value when `is_private`, and `public_value` empty or what must match it; else `value` the public value.
 0 when they are not a valid key.
 
-Host: `CryptoKey_importRaw :: proc(c: ^Call, kind: string, value: []u8, public_value: []u8, is_private: bool, extractable: bool) -> u64`
+Host: `api_host_crypto_key_import_raw :: proc(c: ^Call, kind: string, value: []u8, public_value: []u8, is_private: bool, extractable: bool) -> u64`
 
 ### `CryptoKey_importDer`
 
@@ -92,7 +92,7 @@ CryptoKeyData CryptoKey_importDer(string kind, bool pkcs8, bytes der, bool extra
 A key from a DER SubjectPublicKeyInfo (`pkcs8` false) or PrivateKeyInfo (`pkcs8` true) that must be of `kind`
 (as above, or "RSA"). 0 when it is not.
 
-Host: `CryptoKey_importDer :: proc(c: ^Call, kind: string, pkcs8: bool, der: []u8, extractable: bool) -> u64`
+Host: `api_host_crypto_key_import_der :: proc(c: ^Call, kind: string, pkcs8: bool, der: []u8, extractable: bool) -> u64`
 
 ### `CryptoKey_importRsa`
 
@@ -102,7 +102,7 @@ CryptoKeyData CryptoKey_importRsa(bytes n, bytes e, bytes d, bytes p, bytes q, b
 
 An RSA key from its integers, big-endian: a public key when `d` is empty. 0 when they are not a valid key.
 
-Host: `CryptoKey_importRsa :: proc(c: ^Call, n: []u8, e: []u8, d: []u8, p: []u8, q: []u8, dp: []u8, dq: []u8, qi: []u8, extractable: bool) -> u64`
+Host: `api_host_crypto_key_import_rsa :: proc(c: ^Call, n: []u8, e: []u8, d: []u8, p: []u8, q: []u8, dp: []u8, dq: []u8, qi: []u8, extractable: bool) -> u64`
 
 ### `CryptoKey_generate`
 
@@ -113,7 +113,7 @@ Promise<CryptoKeyData> CryptoKey_generate(string kind, i32 bits, bool extractabl
 A new key of `kind`: "secret" of `bits` random bits, "RSA" of a modulus of `bits` bits and the exponent 65537, or a
 curve (the private key of a pair). On a thread of the blocking pool; rejected when it cannot be made.
 
-Host: `CryptoKey_generate :: proc(c: ^Call, kind: string, bits: i32, extractable: bool) -> u64`
+Host: `api_host_crypto_key_generate :: proc(c: ^Call, kind: string, bits: i32, extractable: bool) -> u64`
 
 ### `CryptoKey_publicOf`
 
@@ -123,7 +123,7 @@ CryptoKeyData CryptoKey_publicOf(CryptoKeyData key)
 
 The public key of a private key, a new object.
 
-Host: `CryptoKey_publicOf :: proc(c: ^Call, key: Api_CryptoKeyData) -> u64`
+Host: `api_host_crypto_key_public_of :: proc(c: ^Call, key: Api_CryptoKeyData) -> u64`
 
 ### `CryptoKey_export`
 
@@ -137,7 +137,7 @@ a part the key does not have.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `CryptoKey_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: string) -> ([]u8, Api_Error)`
+Host: `api_host_crypto_key_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: string) -> ([]u8, Api_Error)`
 
 ### `CryptoKey_modulusBits`
 
@@ -147,7 +147,7 @@ i32 CryptoKey_modulusBits(CryptoKeyData key)
 
 The size of an RSA key's modulus in bits.
 
-Host: `CryptoKey_modulusBits :: proc(c: ^Call, key: Api_CryptoKeyData) -> i32`
+Host: `api_host_crypto_key_modulus_bits :: proc(c: ^Call, key: Api_CryptoKeyData) -> i32`
 
 ### `CryptoKey_serialize`
 
@@ -157,7 +157,7 @@ bytes CryptoKey_serialize(CryptoKeyData key)
 
 The form of a key that goes through structured serialization, whether it is extractable or not.
 
-Host: `CryptoKey_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -> []u8`
+Host: `api_host_crypto_key_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -> []u8`
 
 ### `CryptoKey_deserialize`
 
@@ -167,7 +167,7 @@ CryptoKeyData CryptoKey_deserialize(bytes data)
 
 The key of CryptoKey_serialize's bytes. 0 when they are not one.
 
-Host: `CryptoKey_deserialize :: proc(c: ^Call, data: []u8) -> u64`
+Host: `api_host_crypto_key_deserialize :: proc(c: ^Call, data: []u8) -> u64`
 
 ### `SubtleCrypto_aes`
 
@@ -178,7 +178,7 @@ Promise<Buffer> SubtleCrypto_aes(string mode, bool encrypt, CryptoKeyData key, b
 AES-GCM, AES-CBC, AES-CTR (`mode` "GCM", "CBC", "CTR"). `iv` the IV or the counter block, `aad` GCM's additional
 data, `n` GCM's tag size in bytes or CTR's counter size in bits. Every rejection here is an OperationError.
 
-Host: `SubtleCrypto_aes :: proc(c: ^Call, mode: string, encrypt: bool, key: Api_CryptoKeyData, iv: []u8, aad: []u8, n: i32, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_aes :: proc(c: ^Call, mode: string, encrypt: bool, key: Api_CryptoKeyData, iv: []u8, aad: []u8, n: i32, data: []u8) -> u64`
 
 ### `SubtleCrypto_aesKw`
 
@@ -188,7 +188,7 @@ Promise<Buffer> SubtleCrypto_aesKw(bool wrap, CryptoKeyData key, bytes data)
 
 AES-KW: RFC 3394.
 
-Host: `SubtleCrypto_aesKw :: proc(c: ^Call, wrap: bool, key: Api_CryptoKeyData, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_aes_kw :: proc(c: ^Call, wrap: bool, key: Api_CryptoKeyData, data: []u8) -> u64`
 
 ### `SubtleCrypto_rsaOaep`
 
@@ -198,7 +198,7 @@ Promise<Buffer> SubtleCrypto_rsaOaep(bool encrypt, CryptoKeyData key, string has
 
 RSA-OAEP, with MGF1 over the same hash.
 
-Host: `SubtleCrypto_rsaOaep :: proc(c: ^Call, encrypt: bool, key: Api_CryptoKeyData, hash: string, label: []u8, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_rsa_oaep :: proc(c: ^Call, encrypt: bool, key: Api_CryptoKeyData, hash: string, label: []u8, data: []u8) -> u64`
 
 ### `SubtleCrypto_sign`
 
@@ -208,7 +208,7 @@ Promise<Buffer> SubtleCrypto_sign(string scheme, CryptoKeyData key, string hash,
 
 A signature. `scheme` "HMAC", "ECDSA", "Ed25519", "PKCS1", "PSS" (`salt`: its salt size in bytes).
 
-Host: `SubtleCrypto_sign :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_sign :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, data: []u8) -> u64`
 
 ### `SubtleCrypto_verify`
 
@@ -218,7 +218,7 @@ Promise<bool> SubtleCrypto_verify(string scheme, CryptoKeyData key, string hash,
 
 Whether `signature` is one.
 
-Host: `SubtleCrypto_verify :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, signature: []u8, data: []u8) -> u64`
+Host: `api_host_subtle_crypto_verify :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, signature: []u8, data: []u8) -> u64`
 
 ### `SubtleCrypto_agree`
 
@@ -228,7 +228,7 @@ Promise<Buffer> SubtleCrypto_agree(CryptoKeyData key, CryptoKeyData peer)
 
 ECDH and X25519: the shared secret of a private key and a public key of the same curve.
 
-Host: `SubtleCrypto_agree :: proc(c: ^Call, key: Api_CryptoKeyData, peer: Api_CryptoKeyData) -> u64`
+Host: `api_host_subtle_crypto_agree :: proc(c: ^Call, key: Api_CryptoKeyData, peer: Api_CryptoKeyData) -> u64`
 
 ### `SubtleCrypto_derive`
 
@@ -238,5 +238,5 @@ Promise<Buffer> SubtleCrypto_derive(CryptoKeyData key, string hash, bytes salt, 
 
 `size` bytes of PBKDF2 (`iterations` > 0; `info` unused) or HKDF (`iterations` 0).
 
-Host: `SubtleCrypto_derive :: proc(c: ^Call, key: Api_CryptoKeyData, hash: string, salt: []u8, info: []u8, iterations: i64, size: i32) -> u64`
+Host: `api_host_subtle_crypto_derive :: proc(c: ^Call, key: Api_CryptoKeyData, hash: string, salt: []u8, info: []u8, iterations: i64, size: i32) -> u64`
 

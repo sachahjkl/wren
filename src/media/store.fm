@@ -12,7 +12,6 @@
 #import "std:sync"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Blob :: struct {
 	rc:   Atomic(i32),
@@ -29,7 +28,7 @@ blob_new :: proc(data: []u8) -> ^Blob {
 blob_ref :: proc(b: ^Blob) { if b != nil { _ = b.rc.add(1, .Acq_Rel) } }
 
 blob_unref :: proc(b: ^Blob) {
-	if b == nil { return }
+	if b == nil do return
 	if b.rc.sub(1, .Acq_Rel) == 1 {
 		memory.free(b.data, base.process_allocator())
 		memory.free(b, base.process_allocator())
@@ -91,7 +90,7 @@ store_retain :: proc(s: ^Track_Store) { if s != nil { _ = s.refs.add(1, .Acq_Rel
 
 // Drops a reference; the last one frees the store.
 store_release :: proc(s: ^Track_Store) {
-	if s == nil || s.refs.sub(1, .Acq_Rel) != 1 { return }
+	if s == nil || s.refs.sub(1, .Acq_Rel) != 1 do return
 
 	for &c in collections.to_slice(&s.frames) { coded_release(&c) }
 
@@ -122,7 +121,7 @@ store_track :: proc(s: ^Track_Store, config: u32) -> (Track, bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
 
-	for e in collections.to_slice(&s.configs) { if e.id == config { return track_clone(e.track), true } }
+	for e in collections.to_slice(&s.configs) { if e.id == config do return track_clone(e.track), true }
 
 	if s.configs.count > 0 { return track_clone(s.configs.data[s.configs.count - 1].track), true }
 	return {}, false
@@ -132,7 +131,7 @@ store_track :: proc(s: ^Track_Store, config: u32) -> (Track, bool) {
 store_latest_track :: proc(s: ^Track_Store) -> (Track, bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	if s.configs.count == 0 { return {}, false }
+	if s.configs.count == 0 do return {}, false
 	return track_clone(s.configs.data[s.configs.count - 1].track), true
 }
 
@@ -182,7 +181,7 @@ store_replace_overlap :: proc(s: ^Track_Store, pts, dts, end: Time, keyframe: bo
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
 	n := s.frames.count
-	if n == 0 { return 0 }
+	if n == 0 do return 0
 	if !(dts <= s.frames.data[n - 1].dts || (keyframe && pts < s.max_end)) { return 0 }
 	return store_remove_locked(s, pts, end)
 }
@@ -199,7 +198,7 @@ store_get_from :: proc(s: ^Track_Store, dts: Time) -> (c: Coded, ok: bool) {
 	}
 
 	i := lo
-	if i >= s.frames.count { return {}, false }
+	if i >= s.frames.count do return {}, false
 	c = s.frames.data[i]
 	blob_ref(c.blob)
 	return c, true
@@ -214,11 +213,11 @@ store_keyframe_for :: proc(s: ^Track_Store, t: Time) -> (dts: Time, ok: bool) {
 
 	for i in 0..<s.frames.count {
 		f := &s.frames.data[i]
-		if .Keyframe not_in f.flags { continue }
+		if .Keyframe not_in f.flags do continue
 		if f.pts <= t { best = i } else if best >= 0 { break } else { best = i; break }
 	}
 
-	if best < 0 { return 0, false }
+	if best < 0 do return 0, false
 	return s.frames.data[best].dts, true
 }
 
@@ -235,9 +234,9 @@ store_ranges :: proc(s: ^Track_Store, tolerance: Time, allocator: Allocator = co
 	defer sync.mutex_unlock(&s.mu)
 	// frames by presentation time (decode order differs with B-frames): collect the intervals and merge
 	n := s.frames.count
-	if n == 0 { return nil }
+	if n == 0 do return nil
 	if s.ranges_ok && s.ranges_ver == s.version && s.ranges_tol == tolerance { return (slice.clone(collections.to_slice(&s.ranges), allocator) or_else nil) }
-	iv := (memory.make_slice(Range, int(n), context.temp_allocator) or_else nil)
+	iv := (memory.make_slice(Range, n, context.temp_allocator) or_else nil)
 
 	for f, i in collections.to_slice(&s.frames) { iv[i] = Range { max(f.pts, 0), f.pts + max(f.dur, 0) } }
 
@@ -313,12 +312,12 @@ store_evict_before :: proc(s: ^Track_Store, t: Time, keep_bytes: int) -> int {
 	for i in 0..<s.frames.count {
 		f := &s.frames.data[i]
 		if .Keyframe in f.flags {
-			if f.pts + f.dur > t || f.pts > t { break }
+			if f.pts + f.dur > t || f.pts > t do break
 			limit = i
 		}
 	}
 
-	if limit == 0 { return 0 }
+	if limit == 0 do return 0
 	freed := 0
 	cut   := 0
 
@@ -333,7 +332,7 @@ store_evict_before :: proc(s: ^Track_Store, t: Time, keep_bytes: int) -> int {
 		cut = nxt
 	}
 
-	if cut == 0 { return 0 }
+	if cut == 0 do return 0
 
 	for k in 0..<cut { coded_release(&s.frames.data[k]) }
 
@@ -372,7 +371,7 @@ store_version :: proc(s: ^Track_Store) -> u64 {
 store_extent :: proc(s: ^Track_Store) -> (start, end: Time, ok: bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	if s.frames.count == 0 { return 0, 0, false }
+	if s.frames.count == 0 do return 0, 0, false
 	start, end = max(s.frames.data[0].pts, 0), 0
 
 	for f in collections.to_slice(&s.frames) {
@@ -397,7 +396,7 @@ store_highest_pts :: proc(s: ^Track_Store) -> (pts: Time, ok: bool) {
 store_buffered_ahead :: proc(s: ^Track_Store, t: Time, tolerance: Time) -> Time {
 	r := store_ranges(s, tolerance, context.temp_allocator)
 
-	for x in r { if t >= x.start - tolerance && t < x.end { return x.end - t } }
+	for x in r { if t >= x.start - tolerance && t < x.end do return x.end - t }
 
 	return 0
 }

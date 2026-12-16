@@ -7,7 +7,6 @@
 //   * every file the manifest names must be in the package (the index), and stay inside it.
 // Every string of the Manifest is allocated with the allocator given (the image's arena).
 
-#import "base:runtime"
 #import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:text/strconv"
@@ -15,7 +14,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 
 Flavour :: enum u8 { Chrome, Firefox }
@@ -82,11 +80,11 @@ Problem :: struct {
 }
 
 // The permissions Wren implements: a namespace exists for each (with its context rules). Others are warned of.
-IMPLEMENTED_PERMISSIONS := [11]string {"storage", "unlimitedStorage", "tabs", "alarms", "activeTab", "idle", "offscreen", "clipboardRead", "clipboardWrite", "scripting", "webNavigation"}
+IMPLEMENTED_PERMISSIONS := ["storage", "unlimitedStorage", "tabs", "alarms", "activeTab", "idle", "offscreen", "clipboardRead", "clipboardWrite", "scripting", "webNavigation"]
 
 // The keys Wren reads or knowingly ignores (a key of neither list is warned of).
 @(private = "file")
-KNOWN_KEYS := [38]string {
+KNOWN_KEYS := [
 	"manifest_version", "name", "short_name", "version", "version_name", "description", "author", "homepage_url", "icons",
 	"default_locale", "minimum_chrome_version", "key", "browser_specific_settings", "background", "action", "content_scripts",
 	"permissions", "optional_permissions", "host_permissions", "optional_host_permissions", "content_security_policy",
@@ -94,7 +92,7 @@ KNOWN_KEYS := [38]string {
 	// read by other browsers, ignored here (docs/extensions.md, section 1)
 	"storage", "side_panel", "sidebar_action", "update_url", "offline_enabled", "incognito", "minimum_edge_version",
 	"externally_connectable", "declarative_net_request", "devtools_page", "chrome_url_overrides", "oauth2",
-}
+]
 
 @(private = "file")
 Manifest_Parser :: struct {
@@ -122,7 +120,7 @@ mf_clone :: proc(p: ^Manifest_Parser, s: string) -> string { return (strings.clo
 @(private = "file")
 mf_string :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string = "") -> string {
 	v, ok := json.object_get(&o, key)
-	if !ok { return "" }
+	if !ok do return ""
 	s, sok := v.(json.String)
 	if !sok { mf_err(p, "{}{} must be a string", where_, key); return "" }
 	return mf_clone(p, s)
@@ -130,8 +128,7 @@ mf_string :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: stri
 
 @(private = "file")
 mf_bool :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string = "") -> bool {
-	v, ok := json.object_get(&o, key)
-	if !ok { return false }
+	v      := json.object_get(&o, key) or_return
 	b, bok := v.(json.Boolean)
 	if !bok { mf_err(p, "{}{} must be true or false", where_, key); return false }
 	return b
@@ -141,7 +138,7 @@ mf_bool :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string
 @(private = "file")
 mf_strings :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string = "") -> []string {
 	v, ok := json.object_get(&o, key)
-	if !ok { return nil }
+	if !ok do return nil
 	arr, aok := v.(json.Array)
 	if !aok { mf_err(p, "{}{} must be a list of strings", where_, key); return nil }
 	out := (memory.make_slice(string, json.array_len(&arr), p.allocator) or_else nil)
@@ -172,7 +169,7 @@ mf_patterns :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: st
 // A file the manifest names: normalised, and it must be in the package.
 @(private = "file")
 mf_file :: proc(p: ^Manifest_Parser, path, what: string) -> string {
-	if path == "" { return "" }
+	if path == "" do return ""
 	n, ok := package_path_normalize(path, context.temp_allocator)
 	if !ok || n == "" { mf_err(p, "{}: {:q} leaves the package", what, path); return "" }
 	if p.files != nil {
@@ -224,7 +221,7 @@ mf_icons :: proc(p: ^Manifest_Parser, v: json.Value, what: string) -> []Icon {
 // Parses `text` (comments allowed). `files`: the package's index, for the checks of the files named (nil: no check).
 // `problems` gets the errors and warnings (allocated with `allocator`); ok is false when an error stops the extension.
 manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry), s: ^Settings, problems: ^collections.Array(Problem), allocator: Allocator = context.allocator) -> (m: Manifest, ok: bool) {
-	p := Manifest_Parser {problems = problems, files = files, allocator = allocator}
+	p := Manifest_Parser {.problems, .files, .allocator}
 	if len(text) > s.manifest_max_bytes { mf_err(&p, "manifest.json is larger than extensions.manifest.max_bytes"); return {}, false }
 	stripped   := json_strip_comments(text, context.temp_allocator)
 	root, perr := json.parse(transmute([]u8)(stripped), {}, context.temp_allocator)
@@ -461,7 +458,7 @@ csp_refusal :: proc(policy: string) -> string {
 
 	for directive in strings.split_iterator(&rest, ";") {
 		words := (strings.fields(directive, context.temp_allocator) or_else nil)
-		if len(words) == 0 { continue }
+		if len(words) == 0 do continue
 		name := base.ascii_lower(words[0], context.temp_allocator)
 		if name != "script-src" && name != "script-src-elem" && name != "default-src" && name != "worker-src" { continue }
 
@@ -483,7 +480,7 @@ csp_refusal :: proc(policy: string) -> string {
 
 // Whether the manifest asks for `perm` (a permission of the list "permissions").
 manifest_has_permission :: proc(m: ^Manifest, perm: string) -> bool {
-	for x in m.permissions { if x == perm { return true } }
+	for x in m.permissions { if x == perm do return true }
 
 	return false
 }

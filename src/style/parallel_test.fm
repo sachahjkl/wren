@@ -223,7 +223,7 @@ parallel_pass_gives_the_sequential_result :: proc(t: ^testing.T) {
 		it: u32
 
 		for h, n in base.pool_next(&doc.nodes, &it) {
-			if n.kind != .Element { continue }
+			if n.kind != .Element do continue
 			elements += 1
 			if !computed_equal(style_of(seq, h), style_of(par, h)) { differ += 1 }
 		}

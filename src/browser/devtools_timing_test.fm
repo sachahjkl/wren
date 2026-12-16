@@ -50,7 +50,7 @@ network_timing_lanes :: proc(t: ^testing.T) {
 	first := session.get(s, "phase", session.get(s, "Stalled"))
 
 	for _ in 0..<16 {
-		if ui.focus_key_of(s.state) == first.key { break }
+		if ui.focus_key_of(s.state) == first.key do break
 		session.key(s, .Tab)
 	}
 

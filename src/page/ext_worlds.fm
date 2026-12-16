@@ -33,7 +33,6 @@ fmt :: #import "std:format"
 #import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 World :: struct {
 	ext:   string, // the extension's id (owned)
@@ -42,15 +41,15 @@ World :: struct {
 }
 
 world_find :: proc(p: ^Page, ext: string) -> ^World {
-	for w in collections.array_to_slice(&p.worlds) { if w.ext == ext { return w } }
+	for w in collections.array_to_slice(&p.worlds) { if w.ext == ext do return w }
 
 	return nil
 }
 
 world_of_inst :: proc(p: ^Page, inst: ^wasm.Instance) -> ^World {
-	if inst == nil { return nil }
+	if inst == nil do return nil
 
-	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst == inst { return w } }
+	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst == inst do return w }
 
 	return nil
 }
@@ -66,7 +65,7 @@ js_realm_of :: proc(p: ^Page, inst: ^wasm.Instance) -> ^Js_Realm {
 js_realm_by_index :: proc(p: ^Page, index: u32) -> ^Js_Realm {
 	if r := p.js; r != nil && r.inst != nil && r.inst.index == index { return r }
 
-	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst != nil && w.realm.inst.index == index { return &w.realm } }
+	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst != nil && w.realm.inst.index == index do return &w.realm }
 
 	return nil
 }
@@ -87,7 +86,7 @@ world_alive :: proc(p: ^Page, w: ^World) -> bool {
 // The world of extension `e` in `p`, made on first need (nil: no more worlds here, or the engine could not start).
 world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	if w := world_find(p, e.id); w != nil { return world_alive(p, w) ?w: nil }
-	if p.closed || p.worker != nil || p.doc == nil { return nil }
+	if p.closed || p.worker != nil || p.doc == nil do return nil
 	reg := ext_registry()
 	if reg.settings.worlds_max > 0 && p.worlds.count >= reg.settings.worlds_max {
 		log(p, .Warn, fmt.temp("the content scripts of {} do not run here: the document has extensions.worlds.max_per_document worlds already", e.id))
@@ -120,7 +119,7 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	seed: u64
 	wasm.random_bytes(([^]u8)(&seed)[:8])
 	start := js.Start_Options {
-		kind = .Window, seed = seed, max_heap_bytes = p.settings.js.max_heap_bytes, gc_threshold = p.settings.js.gc_threshold_bytes,
+		kind = .Window, .seed, max_heap_bytes = p.settings.js.max_heap_bytes, gc_threshold = p.settings.js.gc_threshold_bytes,
 		gc_growth_percent = p.settings.js.gc_heap_growth_percent, gc_min_growth = p.settings.js.gc_min_growth_bytes,
 		no_touch_handlers = !p.settings.js.touch_handlers,
 		frames   = true, // window.postMessage, window.parent and named access need the frames imports
@@ -139,30 +138,30 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 		}
 	}
 	argv := [1]u32 {}
-	wasm.call_raw(inst, "wj_load_init", argv[:], 1) // (rejections, dynamic import, eval policy: js_load_realm.odin)
+	wasm.call_raw(inst, "wj_load_init", argv, 1) // (rejections, dynamic import, eval policy: js_load_realm.odin)
 	w.x = ext_content_context_open(p, e, inst.index) // ext_router.odin
 	if js_call(p, inst, "wj_ext_install", nil) != .Ok { log(p, .Error, "the extension APIs could not be set up in a content script's world") }
-	if !world_alive(p, w) { return nil }
+	if !world_alive(p, w) do return nil
 	return w
 }
 
 // Runs a classic script in the world (the bytecode cache as the page's scripts). False: it threw or the world stopped.
 world_run :: proc(p: ^Page, w: ^World, source: []byte, url: string) -> bool {
-	if !world_alive(p, w) { return false }
+	if !world_alive(p, w) do return false
 	return js_run_in(p, &w.realm, source, url) == .Ok
 }
 
 // A trap inside a world's engine: the world stops for good, the page's scripts go on (guest_failed).
 world_trapped :: proc(p: ^Page, inst: ^wasm.Instance) {
 	w := world_of_inst(p, inst)
-	if w == nil { return }
+	if w == nil do return
 	world_lost(p, w, inst.last_error)
 	if inst.depth > 0 { wasm.trap(inst, "the JavaScript engine stopped in a nested call") }
 	inst.dead = true
 }
 
 world_lost :: proc(p: ^Page, w: ^World, why: string) {
-	if w.realm.failed { return }
+	if w.realm.failed do return
 	w.realm.failed = true
 	log(p, .Error, fmt.temp("the content scripts of extension {} were stopped in the middle of their work: they no longer run in this document. {}", w.ext, why))
 	world_detach(w)
@@ -172,7 +171,7 @@ world_lost :: proc(p: ^Page, w: ^World, why: string) {
 @(private)
 world_detach :: proc(w: ^World) {
 	x := w.x
-	if x == nil { return }
+	if x == nil do return
 	w.x = nil
 	ext_page_context_close(x.ctx_id)
 	ext_realm_free(x)
@@ -197,7 +196,7 @@ worlds_close_all :: proc(data: rawptr) {
 worlds_stop_extension :: proc(ext: string) {
 	for p in live_page_list() {
 		for w in collections.array_to_slice(&p.worlds) {
-			if w.ext != ext || w.realm.failed { continue }
+			if w.ext != ext || w.realm.failed do continue
 			w.realm.failed = true
 			world_detach(w)
 			if w.realm.inst != nil { w.realm.inst.dead = true }
@@ -215,15 +214,15 @@ worlds_deliver_message :: proc(p: ^Page, data: []byte, origin: string) {
 	collections.append_slice(&list, collections.array_to_slice(&p.worlds))
 
 	for w in collections.array_to_slice(&list) {
-		if p.closed { return }
-		if !world_alive(p, w) { continue }
+		if p.closed do return
+		if !world_alive(p, w) do continue
 		r := &w.realm
 		d := js.guest_copy(r.inst, data, false)
-		if d == 0 && len(data) > 0 { continue }
+		if d == 0 && len(data) > 0 do continue
 		o    := js.guest_copy(r.inst, transmute([]byte) origin, false)
 		prev := world_message_begin(p, r.inst)
 		argv := [8]u32 {d, u32(len(data)), o, u32(len(origin)), 0, 0, 0, 0}
-		js_call(p, r.inst, "wj_frames_message", argv[:])
+		js_call(p, r.inst, "wj_frames_message", argv)
 		world_message_end(p, prev)
 		if world_alive(p, w) {
 			js.guest_free(r.inst, d)
@@ -235,7 +234,7 @@ worlds_deliver_message :: proc(p: ^Page, data: []byte, origin: string) {
 
 // While realm `inst` fires its message event at the window, only its own listeners take it. Returns what to restore.
 world_message_begin :: proc(p: ^Page, inst: ^wasm.Instance) -> u32 {
-	if p.ext_doc == nil || p.worlds.count == 0 { return 0 }
+	if p.ext_doc == nil || p.worlds.count == 0 do return 0
 	prev := p.ext_doc.message_owner
 	p.ext_doc.message_owner = inst.index + 1
 	return prev
@@ -248,8 +247,8 @@ world_message_end :: proc(p: ^Page, prev: u32) {
 // Whether listener owner `owner` of object `h` takes event `eh` (run_object_listeners): a message event at the window
 // goes to the realm that fired it; everything else to every listener.
 world_listener_takes :: proc(p: ^Page, h: u64, eh: base.Handle, owner: u32) -> bool {
-	if p.web == nil || h != u64(p.web.window) { return true }
+	if p.web == nil || h != u64(p.web.window) do return true
 	e := base.pool_get(&p.dp.events, eh)
-	if e == nil || (e.type != "message" && e.type != "messageerror") { return true }
+	if e == nil || (e.type != "message" && e.type != "messageerror") do return true
 	return owner == p.ext_doc.message_owner - 1
 }

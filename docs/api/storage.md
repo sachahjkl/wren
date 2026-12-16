@@ -43,7 +43,7 @@ Odin: `storage.length`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_length :: proc(c: ^Call, area: Api_StorageArea) -> (i32, Api_Error)`
+Host: `api_host_storage_length :: proc(c: ^Call, area: Api_StorageArea) -> (i32, Api_Error)`
 
 ### `Storage_key`
 
@@ -57,7 +57,7 @@ Odin: `storage.key`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_key :: proc(c: ^Call, area: Api_StorageArea, index: i32) -> (string, Api_Error)`
+Host: `api_host_storage_key :: proc(c: ^Call, area: Api_StorageArea, index: i32) -> (string, Api_Error)`
 
 ### `Storage_getItem`
 
@@ -71,7 +71,7 @@ Odin: `storage.getItem`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_getItem :: proc(c: ^Call, area: Api_StorageArea, key: string) -> (string, Api_Error)`
+Host: `api_host_storage_get_item :: proc(c: ^Call, area: Api_StorageArea, key: string) -> (string, Api_Error)`
 
 ### `Storage_setItem`
 
@@ -85,7 +85,7 @@ Odin: `storage.setItem`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_setItem :: proc(c: ^Call, area: Api_StorageArea, key: string, value: string) -> Api_Error`
+Host: `api_host_storage_set_item :: proc(c: ^Call, area: Api_StorageArea, key: string, value: string) -> Api_Error`
 
 ### `Storage_removeItem`
 
@@ -99,7 +99,7 @@ Odin: `storage.removeItem`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_removeItem :: proc(c: ^Call, area: Api_StorageArea, key: string) -> Api_Error`
+Host: `api_host_storage_remove_item :: proc(c: ^Call, area: Api_StorageArea, key: string) -> Api_Error`
 
 ### `Storage_clear`
 
@@ -113,7 +113,7 @@ Odin: `storage.clear`.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Storage_clear :: proc(c: ^Call, area: Api_StorageArea) -> Api_Error`
+Host: `api_host_storage_clear :: proc(c: ^Call, area: Api_StorageArea) -> Api_Error`
 
 ### `StorageEvent_get`
 
@@ -125,7 +125,7 @@ A field of a "storage" event: Not_Found when null, Invalid_Handle for another ev
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `StorageEvent_get :: proc(c: ^Call, event: Api_Event, field: Api_StorageEventField) -> (string, Api_Error)`
+Host: `api_host_storage_event_get :: proc(c: ^Call, event: Api_Event, field: Api_StorageEventField) -> (string, Api_Error)`
 
 ### `StorageEvent_storageArea`
 
@@ -137,5 +137,5 @@ StorageEvent.storageArea
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `StorageEvent_storageArea :: proc(c: ^Call, event: Api_Event) -> (Api_StorageArea, Api_Error)`
+Host: `api_host_storage_event_storage_area :: proc(c: ^Call, event: Api_Event) -> (Api_StorageArea, Api_Error)`
 

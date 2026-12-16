@@ -17,17 +17,17 @@ time :: #import "std:temporal"
 
 // The context the generated bindings (bench_generated.odin) expect, and the implementations of bench.widl.
 Call :: struct { inst: ^wasm.Instance, message: string }
-api_begin :: #force_inline proc "contextless" (inst: ^wasm.Instance) -> Call { return Call { inst = inst } }
+api_begin :: #force_inline proc "contextless" (inst: ^wasm.Instance) -> Call { return Call { .inst } }
 
-api_scrub :: proc(s: string, allocator: Allocator = context.allocator) -> string { return s }
+api_scrub :: proc(s: string, _: Allocator = context.allocator) -> string { return s }
 
-api_end :: #force_inline proc "contextless" (c: ^Call) {}
+api_end :: #force_inline proc "contextless" (_: ^Call) {}
 
-nop :: proc(c: ^Call) {}
+nop :: proc(_: ^Call) {}
 
-touch :: proc(c: ^Call, data: []u8) -> i32 { return i32(data[0]) + i32(len(data)) }
+touch :: proc(_: ^Call, data: []u8) -> i32 { return i32(data[0]) + i32(len(data)) }
 
-touch_string :: proc(c: ^Call, text: string) -> i32 { return i32(text[0]) + i32(len(text)) }
+touch_string :: proc(_: ^Call, text: string) -> i32 { return i32(text[0]) + i32(len(text)) }
 
 Config :: struct {
 	name:     string,
@@ -73,12 +73,12 @@ timed :: proc(inst: ^wasm.Instance, name: cstring, arg: i32) -> f64 {
 	for i in 0..<len(runs) {
 		cells  := [2]u32 {u32(arg), 0}
 		t0     := time.monotonic_now()
-		res    := wasm.call_raw(inst, name, cells[:])
+		res    := wasm.call_raw(inst, name, cells)
 		runs[i] = time.duration_milliseconds(time.monotonic_since(t0))
 		if res != .Ok { _ = os.write_standard_error(fmt.to_string("{} {} {}\n", string(name), int(res), inst.last_error)); os.exit(1) }
 	}
 
-	return tooling.median(runs[:])
+	return tooling.median(runs)
 }
 
 Row :: struct { label: string, values: [2]string }
@@ -119,7 +119,7 @@ main :: proc() {
 
 	rows := collections.array_make(Row, 0, context.allocator)
 	row :: proc(rows: ^collections.Array(Row), label: string) -> int {
-		for r, i in collections.to_slice(rows) { if r.label == label { return i } }
+		for r, i in collections.to_slice(rows) { if r.label == label do return i }
 
 		collections.append(rows, Row {label = (strings.clone(label, context.allocator) or_else "")})
 		return rows.count - 1
@@ -138,7 +138,7 @@ main :: proc() {
 			starts[k] = time.duration_milliseconds(time.monotonic_since(t0))
 		}
 
-		set(&rows, "engine start + every import registered (ms)", ci, fmt.temp("{:.2f}", tooling.median(starts[:])))
+		set(&rows, "engine start + every import registered (ms)", ci, fmt.temp("{:.2f}", tooling.median(starts)))
 
 		for image, mi in collections.to_slice(&images) {
 			// first load: nothing cached (median of 3, caches emptied in between)
@@ -151,18 +151,18 @@ main :: proc() {
 				wasm.destroy(inst)
 			}
 
-			set(&rows, fmt.temp("instantiate {}: first load (ms)", names.data[mi]), ci, fmt.temp("{:.2f}", tooling.median(firsts[:])))
+			set(&rows, fmt.temp("instantiate {}: first load (ms)", names.data[mi]), ci, fmt.temp("{:.2f}", tooling.median(firsts)))
 			again: [5]f64
 
 			for k in 0..<len(again) { inst, ms := create(image); again[k] = ms; wasm.destroy(inst) }
 
-			set(&rows, fmt.temp("instantiate {}: compiled module in memory (ms)", names.data[mi]), ci, fmt.temp("{:.3f}", tooling.median(again[:])))
+			set(&rows, fmt.temp("instantiate {}: compiled module in memory (ms)", names.data[mi]), ci, fmt.temp("{:.3f}", tooling.median(again)))
 			wasm.cache_flush()
 			disk: [3]f64
 
 			for k in 0..<len(disk) { start(cfg); inst, ms := create(image); disk[k] = ms; wasm.destroy(inst) }
 
-			set(&rows, fmt.temp("instantiate {}: next start, disk cache (ms)", names.data[mi]), ci, fmt.temp("{:.2f}", tooling.median(disk[:])))
+			set(&rows, fmt.temp("instantiate {}: next start, disk cache (ms)", names.data[mi]), ci, fmt.temp("{:.2f}", tooling.median(disk)))
 		}
 
 		inst, _ := create(images.data[0])

@@ -23,7 +23,7 @@ Cbor_Head :: struct {
 	info:  u8, // additional information (25, 26, 27: float widths for major 7)
 }
 
-cbor_reader :: proc(data: []byte) -> Cbor_Reader { return { data = data } }
+cbor_reader :: proc(data: []byte) -> Cbor_Reader { return { .data } }
 
 cbor_head :: proc(r: ^Cbor_Reader) -> (h: Cbor_Head, ok: bool) {
 	if r.bad || r.pos >= len(r.data) { r.bad = true; return }
@@ -69,11 +69,10 @@ cbor_text :: proc(r: ^Cbor_Reader) -> (string, bool) {
 
 // An integer (major 0 or 1) as i64; false for anything else or a value out of range.
 cbor_int :: proc(r: ^Cbor_Reader) -> (i64, bool) {
-	h, ok := cbor_head(r)
-	if !ok { return 0, false }
+	h := cbor_head(r) or_return
 	#partial switch h.major {
-	case .Unsigned: if h.arg <= u64(max(i64)) { return i64(h.arg), true }
-	case .Negative: if h.arg <= u64(max(i64)) { return -1 - i64(h.arg), true }
+	case .Unsigned: if h.arg <= u64(max(i64)) do return i64(h.arg), true
+	case .Negative: if h.arg <= u64(max(i64)) do return -1 - i64(h.arg), true
 	}
 	r.bad = true
 	return 0, false
@@ -82,18 +81,17 @@ cbor_int :: proc(r: ^Cbor_Reader) -> (i64, bool) {
 // Skips one complete item (with everything nested in it).
 cbor_skip :: proc(r: ^Cbor_Reader, depth: int = 0) -> bool {
 	if depth > CBOR_MAX_DEPTH { r.bad = true; return false }
-	h, ok := cbor_head(r)
-	if !ok { return false }
+	h := cbor_head(r) or_return
 	switch h.major {
 	case .Unsigned, .Negative, .Simple: return true
 	case .Bytes, .Text: _, ok2 := cbor_payload(r, h); return ok2
 	case .Array:
-		for _ in 0..<h.arg { if !cbor_skip(r, depth + 1) { return false } }
+		for _ in 0..<h.arg { if !cbor_skip(r, depth + 1) do return false }
 
 		return true
 	case .Map:
 		for _ in 0..<h.arg {
-			if !cbor_skip(r, depth + 1) || !cbor_skip(r, depth + 1) { return false }
+			if !cbor_skip(r, depth + 1) || !cbor_skip(r, depth + 1) do return false
 		}
 
 		return true
@@ -105,7 +103,7 @@ cbor_skip :: proc(r: ^Cbor_Reader, depth: int = 0) -> bool {
 // The raw encoding of the next item (for keeping a sub-structure as it is).
 cbor_raw_item :: proc(r: ^Cbor_Reader) -> ([]byte, bool) {
 	start := r.pos
-	if !cbor_skip(r) { return nil, false }
+	if !cbor_skip(r) do return nil, false
 	return r.data[start:r.pos], true
 }
 

@@ -5,7 +5,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Partial rebuilds of the box tree: the content of one box is made again from the document, exactly as the full
 // build would make it, from the frame its content was given then (remembered in Box_Info: containing blocks, text
@@ -86,7 +85,7 @@ kill_contents :: proc(c: ^Ctx, bi: i32) {
 	for _me0 in abs_cbs.entries { if _me0.state != .Occupied do continue; cb := _me0.key;
 		cbb := &l.boxes.data[cb]
 		cbk := &l.cold.data[cb]
-		if .Dead in cbb.flags || cb == bi { continue }
+		if .Dead in cbb.flags || cb == bi do continue
 		prev := NONE
 
 		for a := cbb.abs_first; a != NONE; {
@@ -133,12 +132,12 @@ kill_box :: proc(c: ^Ctx, x: i32) -> i32 {
 move_last_child :: proc(l: ^Layout, p: i32, after: i32) {
 	pb := &l.boxes.data[p]
 	x  := pb.last
-	if x == NONE || x == after { return }
+	if x == NONE || x == after do return
 	prev := NONE
 
 	for ch := pb.first; ch != x; ch = l.boxes.data[ch].next { prev = ch }
 
-	if after == prev { return } // already there
+	if after == prev do return // already there
 	// unlink from the end
 	if prev == NONE { pb.first = NONE } else { l.boxes.data[prev].next = NONE }
 	pb.last = prev
@@ -174,12 +173,12 @@ Child_Plan :: struct {
 // A container whose children can be rebuilt one by one, and the mode its content is built in.
 @(private)
 child_container :: proc(l: ^Layout, p: i32) -> (Mode, bool) {
-	if p == NONE { return .None, false }
+	if p == NONE do return .None, false
 	b := &l.boxes.data[p]
 	if .Dead in b.flags || .Anonymous in b.flags || .Pseudo in b.flags || .Root in b.flags || b.node == base.NIL_HANDLE { return .None, false }
 	if int(l.cold.data[p].depth) + 2 >= l.settings.max_depth || .Flattened in b.flags { return .None, false }
 	switch b.kind {
-	case .Block: if .Ifc not_in b.flags { return .Block, true }
+	case .Block: if .Ifc not_in b.flags do return .Block, true
 	case .Flex: return .Flex, true
 		// grid: auto-placement and track sizing depend on every sibling, so its whole content is rebuilt
 	case .Grid, .Inline, .Replaced, .Table, .Row_Group, .Row, .Cell, .Caption:
@@ -191,7 +190,7 @@ child_container :: proc(l: ^Layout, p: i32) -> (Mode, bool) {
 @(private)
 simple_child_box :: proc(l: ^Layout, x: i32) -> bool {
 	b := &l.boxes.data[x]
-	if .Anonymous in b.flags || .Pseudo in b.flags { return false }
+	if .Anonymous in b.flags || .Pseudo in b.flags do return false
 	return b.flags & {.Abs, .Float, .Atomic, .Block_In_Inline, .List_Item} == {} && b.kind != .Inline
 }
 
@@ -202,7 +201,7 @@ simple_child_style :: proc(c: ^Ctx, h: base.Handle, mode: Mode) -> bool {
 	if n == nil || n.kind != .Element || n.name == "br" || n.name == "input" { return false }
 	cs := style.style_of(c.st, h)
 	if cs == nil || cs.display == .Contents || cs.display == .List_Item { return false }
-	if cs.position == .Absolute || cs.position == .Fixed { return false }
+	if cs.position == .Absolute || cs.position == .Fixed do return false
 	lv := level_of(cs.display)
 	switch mode {
 	case .Block: return lv == .Block && cs.float == .None
@@ -216,9 +215,9 @@ simple_child_style :: proc(c: ^Ctx, h: base.Handle, mode: Mode) -> bool {
 @(private)
 makes_no_box :: proc(c: ^Ctx, h: base.Handle) -> bool {
 	n := dom.get(c.d, h)
-	if n == nil || n.kind != .Element { return true }
+	if n == nil || n.kind != .Element do return true
 	cs := style.style_of(c.st, h)
-	if cs == nil || cs.display == .None { return true }
+	if cs == nil || cs.display == .None do return true
 	if n.name == "input" {
 		if t, ok := dom.get_attribute(c.d, h, "type"); ok && t == "hidden" { return true }
 	}
@@ -228,12 +227,12 @@ makes_no_box :: proc(c: ^Ctx, h: base.Handle) -> bool {
 // The element is in the document (its ancestors reach the document node).
 @(private)
 attached :: proc(c: ^Ctx, h: base.Handle) -> bool {
-	if c.flat { return dom.in_flat_tree(c.d, h) }
+	if c.flat do return dom.in_flat_tree(c.d, h)
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(c.d, cur)
-		if n == nil { return false }
-		if n.kind == .Document { return true }
+		if n == nil do return false
+		if n.kind == .Document do return true
 		cur = n.parent
 	}
 
@@ -252,11 +251,11 @@ box_before :: proc(c: ^Ctx, h: base.Handle, p: i32, planned: collections.Map(bas
 		case .Document, .Comment, .Doctype, .Fragment: continue
 		case .Text:
 			cs, _ := text_owner_cs(c, s)
-			if collapsible_ws_only(n.text, cs.white_space) || len(n.text) == 0 { continue }
+			if collapsible_ws_only(n.text, cs.white_space) || len(n.text) == 0 do continue
 			return NONE, false
 		case .Element:
-			if collections.has(&planned, s) { return PLANNED_BOX, true }
-			if makes_no_box(c, s) { continue }
+			if collections.has(&planned, s) do return PLANNED_BOX, true
+			if makes_no_box(c, s) do continue
 			x := live_box(l, s)
 			if x == NONE || l.boxes.data[x].parent != p || !simple_child_box(l, x) { return NONE, false }
 			return x, true
@@ -288,10 +287,10 @@ plan_children :: proc(c: ^Ctx, touched: []base.Handle, plans: ^collections.Array
 			pn := up(c, h)
 			// a slotted node or the top of a shadow tree: its siblings in the flat tree are not its siblings in the node
 			// tree, which the one-by-one placement reads (box_before): the container is rebuilt whole
-			if c.flat && pn != dom.get(c.d, h).parent { return false }
+			if c.flat && pn != dom.get(c.d, h).parent do return false
 			pl.new_p  = live_box(l, pn)
 			mode, ok := child_container(l, pl.new_p)
-			if !ok || !simple_child_style(c, h, mode) { return false }
+			if !ok || !simple_child_style(c, h, mode) do return false
 			collections.set(&planned, h, true)
 		}
 		collections.append(plans, pl)
@@ -299,24 +298,24 @@ plan_children :: proc(c: ^Ctx, touched: []base.Handle, plans: ^collections.Array
 
 	// a removed box must not leave inline content on its left joining what follows it
 	for &pl in collections.to_slice(plans) {
-		if pl.old == NONE || pl.old_p == pl.new_p { continue }
+		if pl.old == NONE || pl.old_p == pl.new_p do continue
 		prev := NONE
 
 		for ch := l.boxes.data[pl.old_p].first; ch != pl.old; ch = l.boxes.data[ch].next { prev = ch }
 
-		if prev != NONE && !simple_child_box(l, prev) { return false }
+		if prev != NONE && !simple_child_box(l, prev) do return false
 	}
 
 	// a new box goes after a block-level box (or first)
 	for &pl in collections.to_slice(plans) {
-		if pl.new_p == NONE { continue }
+		if pl.new_p == NONE do continue
 		if _, ok := box_before(c, pl.node, pl.new_p, planned); !ok { return false }
 	}
 
 	// a block container still has block children (else its content is inline: rebuilt whole)
 	for &pl in collections.to_slice(plans) {
 		for p in ([2]i32 { pl.old_p, pl.new_p }) {
-			if p == NONE { continue }
+			if p == NONE do continue
 			b := &l.boxes.data[p]
 			// the box's style is still the old record here (styles are re-read later): the element's current one (none:
 			// the container's element has left the document or lost its style in the same pass: it is rebuilt whole)
@@ -390,7 +389,7 @@ place_children :: proc(c: ^Ctx, plans: []Child_Plan, skip: collections.Map(i32, 
 		visit(c, &stack, f)
 		build_loop(c, &stack)
 		nb := live_box(l, pl.node)
-		if nb == NONE { continue }
+		if nb == NONE do continue
 		move_last_child(l, p, after)
 		mark_dirty(l, nb)
 	}
@@ -404,10 +403,10 @@ rebuild_contents :: proc(c: ^Ctx, bi: i32) {
 	h  := b.node
 	cs := b.cs
 	n  := dom.get(c.d, h)
-	if n == nil { return }
+	if n == nil do return
 	inf   := l.inc.info.data[bi]
 	depth := l.cold.data[bi].depth
-	g := Frame {kind = .Visit, node = h, parent = b.parent, mode = .Block, cb = inf.cb, fcb = inf.fcb, depth = depth,
+	g := Frame {kind = .Visit, node = h, parent = b.parent, mode = .Block, cb = inf.cb, fcb = inf.fcb, .depth,
 		ifc = b.ifc_root, deco = inf.deco, deco_box = inf.deco_box}
 	has_block := false
 	if b.kind == .Block || b.kind == .Cell || b.kind == .Caption {

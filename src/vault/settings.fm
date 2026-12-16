@@ -3,7 +3,6 @@
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 
 // The Vault's preferences (about:config, `vault.*`). Off by default: with vault.enabled off there is no button, no helper
 // process and no network call.
@@ -130,7 +129,7 @@ PREFS := [29]config.Def {
 		description = "For automated tests only, with a throwaway profile: remote control can use the Vault's panel. Off: the Vault refuses to work while the browser is remote-controlled."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings
@@ -208,7 +207,7 @@ server_urls :: proc(s: Settings, allocator: Allocator = context.temp_allocator) 
 	case .Self:
 	}
 	b := strings.trim_right(s.server_url, "/")
-	if b == "" { return "", "" }
+	if b == "" do return "", ""
 	return (strings.concatenate([]string {b, "/identity"}, allocator) or_else ""), (strings.concatenate([]string {b, "/api"}, allocator) or_else "")
 }
 

@@ -10,9 +10,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") HISTORY_SIZE :: [2]int {1280, 800}
+@(private = "file") HISTORY_SIZE :: [1280, 800]
 @(private = "file") LONG_PAGE :: "/site/history/long.html"
 @(private = "file") NEXT_PAGE :: "next.html"
 // The page's first part and its late one, in rows (long.html): the document is tall enough for its position only with the second.
@@ -28,7 +27,7 @@ at_address :: proc(s: ^e2e.Session, part: string) -> bool { return strings.conta
 
 @(private = "file")
 timed_line :: proc(s: ^e2e.Session) -> string {
-	for l in e2e.console(s) { if strings.contains(l.text, TIMED_LINE) { return l.text } }
+	for l in e2e.console(s) { if strings.contains(l.text, TIMED_LINE) do return l.text }
 
 	return ""
 }
@@ -36,7 +35,7 @@ timed_line :: proc(s: ^e2e.Session) -> string {
 @(private = "file")
 back_restores :: proc(t: ^testing.T, prefs: []string, persisted: string, how: string) {
 	server := e2e.test_server(t)
-	s      := e2e.start(t, {size = HISTORY_SIZE, prefs = prefs, url = e2e.url(server, LONG_PAGE)})
+	s      := e2e.start(t, {size = HISTORY_SIZE, .prefs, url = e2e.url(server, LONG_PAGE)})
 	e2e.wait_js(s, ALL_ROWS)
 	e2e.eval(s, SCROLL_AND_FILL)
 	e2e.wait_js(s, SCROLLED)

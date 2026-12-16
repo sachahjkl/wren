@@ -17,21 +17,20 @@
 config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 TAB_TREE_PREFS := [1]config.Def {
 	{name = "browser.tabs.tree", kind = .Bool, default = {b = true},
 		description = "Tabs as a tree in the sidebar: a tab a page opens (a link in a new tab, window.open) is a child of the page's tab, shown under it, indented, and a tab with children can fold them away. Off: every new tab is at the end of the list, and the list is flat."},
 }
 
-register_tab_tree_prefs :: proc(p: ^config.Prefs) { config.register(p, TAB_TREE_PREFS[:]) }
+register_tab_tree_prefs :: proc(p: ^config.Prefs) { config.register(p, TAB_TREE_PREFS) }
 
 // The index of the tab whose id is `id` (-1: none).
 @(private = "file")
 tab_index_of :: proc(tabs: []^Tab, id: u64) -> int {
-	if id == 0 { return -1 }
+	if id == 0 do return -1
 
-	for t, i in tabs { if t.id == id { return i } }
+	for t, i in tabs { if t.id == id do return i }
 
 	return -1
 }
@@ -105,26 +104,26 @@ tree_forget :: proc(tabs: []^Tab, t: ^Tab) {
 
 // A tab a page opened: under the page's tab when the tree is on (`opener`: the page's tab, nil: none).
 tab_tree_opened :: proc(app: ^App, t: ^Tab, opener: ^Tab) {
-	if opener == nil || opener == t || !app.cfg.tabs_tree { return }
+	if opener == nil || opener == t || !app.cfg.tabs_tree do return
 	w, _  := window_of_tab(app, t)
 	ow, _ := window_of_tab(app, opener)
-	if w == nil || w != ow { return }
+	if w == nil || w != ow do return
 	tabs := window_tabs(app, w)
 	cur  := window_current(app, w)
 	i    := -1
 
 	for x, k in collections.to_slice(tabs) { if x == t { i = k } }
 
-	if i < 0 { return }
+	if i < 0 do return
 	_, cur^ = tree_adopt(collections.to_slice(tabs), i, opener, cur^)
 	tabs_fix(app, w)
 }
 
 // Whether `t` has children in its window's tree (the tree on).
 tab_tree_has_children :: proc(app: ^App, t: ^Tab) -> bool {
-	if !app.cfg.tabs_tree { return false }
+	if !app.cfg.tabs_tree do return false
 	w, _ := window_of_tab(app, t)
-	if w == nil { return false }
+	if w == nil do return false
 	tabs := window_tabs(app, w)
 
 	for x, i in collections.to_slice(tabs) { if x == t { return tree_has_children(collections.to_slice(tabs), i) } }
@@ -170,9 +169,9 @@ tree_guides :: proc(depths: []int, out: []Tree_Guide) {
 // it), one of its ancestors, or none (a root). The depth is clamped to what the order allows: at most one more than the
 // tab before's; a pinned tab, another group's, or none before: a root.
 tree_parent_at_depth :: proc(tabs: []^Tab, i, depth: int) -> u64 {
-	if i <= 0 || i >= len(tabs) || depth <= 0 { return 0 }
+	if i <= 0 || i >= len(tabs) || depth <= 0 do return 0
 	prev := tabs[i - 1]
-	if prev.pinned || tabs[i].pinned || prev.group != tabs[i].group { return 0 }
+	if prev.pinned || tabs[i].pinned || prev.group != tabs[i].group do return 0
 	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	tree_depths(tabs, depths)
 	d := min(depth, depths[i - 1] + 1)
@@ -185,7 +184,7 @@ tree_parent_at_depth :: proc(tabs: []^Tab, i, depth: int) -> u64 {
 
 		for k >= 0 && tabs[k].id != parent { k -= 1 }
 
-		if k < 0 { return 0 }
+		if k < 0 do return 0
 		at = k
 	}
 

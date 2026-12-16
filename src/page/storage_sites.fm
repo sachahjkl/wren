@@ -36,7 +36,7 @@ Site_Data :: struct {
 // [a-z0-9.-]); ok false for a name that is not one of ours.
 @(private)
 key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
-	if !strings.has_suffix(name, ext) { return "", false }
+	if !strings.has_suffix(name, ext) do return "", false
 	stem := name[:len(name) - len(ext)]
 	b    := collections.array_make(byte, len(stem), context.temp_allocator)
 	hex :: proc(c: u8) -> int {
@@ -50,9 +50,9 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 
 	for i := 0; i < len(stem); i += 1 {
 		if stem[i] == '_' {
-			if i + 2 >= len(stem) { return "", false }
+			if i + 2 >= len(stem) do return "", false
 			h, l := hex(stem[i + 1]), hex(stem[i + 2])
-			if h < 0 || l < 0 { return "", false }
+			if h < 0 || l < 0 do return "", false
 			collections.array_append(&b, u8(h << 4 | l))
 			i += 2
 		} else {
@@ -74,7 +74,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 		collections.map_set(out, s.key, s)
 		return s
 	}
-	if m == nil || !m.ready { return nil }
+	if m == nil || !m.ready do return nil
 	if m.dir != "" {
 		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
 			for f in files {
@@ -90,7 +90,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 		opfs_root := (strings.concatenate([]string {m.dir, "/opfs"}, context.temp_allocator) or_else "")
 		if dirs, err := os.read_directory(opfs_root, context.temp_allocator); err == .None {
 			for d in dirs {
-				if d.type != .Directory { continue }
+				if d.type != .Directory do continue
 				if k, ok := key_of_file(d.name, ""); ok {
 					if bytes := fs_dir_bytes((strings.concatenate([]string { opfs_root, "/", d.name }, context.temp_allocator) or_else "")); bytes > 0 { s := get(&out, k); s.opfs_bytes = bytes }
 				}
@@ -105,7 +105,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if !r.uninstalling { s := get(&out, r.origin); s.service_workers += 1 } }
 
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.state != .Loaded { continue }
+		if a.state != .Loaded do continue
 		s := get(&out, a.origin)
 		switch a.kind {
 		case .Local:
@@ -150,7 +150,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 
 // Removes what the kinds name for one storage key. Open pages see empty areas; IndexedDB connections get "close".
 storage_clear_site :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) {
-	if m == nil || !m.ready { return }
+	if m == nil || !m.ready do return
 	if .Local in kinds {
 		if a, ok := collections.map_get(&m.areas, key); ok && a.kind == .Local {
 			area_clear(a)
@@ -180,7 +180,7 @@ storage_clear_site :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) 
 // The domain of a storage key's top-level site ("https://t.example^https://a.example" -> a.example; "" unpartitioned).
 storage_key_top_host :: proc(key: string) -> string {
 	i := strings.index_byte(key, '^')
-	if i < 0 { return "" }
+	if i < 0 do return ""
 	top := key[i + 1:]
 	if j := strings.index_string(top, "://"); j >= 0 { return top[j + 3:] }
 	return top
@@ -191,7 +191,7 @@ storage_key_site :: proc(key: string) -> string {
 	k := key
 	if i := strings.index_byte(k, '^'); i >= 0 { k = k[:i] }
 	u, ok := url.parse_absolute(k, context.temp_allocator)
-	if !ok { return "" }
+	if !ok do return ""
 	return site_text(url.site_of(url.origin_of(u, context.temp_allocator), context.temp_allocator))
 }
 

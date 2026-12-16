@@ -48,7 +48,7 @@ pump :: proc(loop: ^host.Loop, done: proc(s: ^Seen) -> bool, s: ^Seen) -> bool {
 
 	for time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
 		host.loop_wait(loop, PUMP_WAIT_MS)
-		if done(s) { return true }
+		if done(s) do return true
 	}
 
 	return false

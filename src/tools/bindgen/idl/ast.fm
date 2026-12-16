@@ -160,7 +160,7 @@ Api :: struct {
 }
 
 attr_find :: proc(attrs: []Attr, name: string) -> (Attr, bool) {
-	for a in attrs { if a.name == name { return a, true } }
+	for a in attrs { if a.name == name do return a, true }
 
 	return {}, false
 }

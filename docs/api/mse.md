@@ -43,7 +43,7 @@ new MediaSource(): closed until an element attaches it (in a dedicated worker to
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_create :: proc(c: ^Call) -> (u64, Api_Error)`
+Host: `api_host_media_source_create :: proc(c: ^Call) -> (u64, Api_Error)`
 
 ### `ManagedMediaSource_create`
 
@@ -55,7 +55,7 @@ new ManagedMediaSource(): a MediaSource whose user agent says when to stream (st
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `ManagedMediaSource_create :: proc(c: ^Call) -> (u64, Api_Error)`
+Host: `api_host_managed_media_source_create :: proc(c: ^Call) -> (u64, Api_Error)`
 
 ### `ManagedMediaSource_streaming`
 
@@ -65,7 +65,7 @@ bool ManagedMediaSource_streaming(MediaSource source)
 
 managedMediaSource.streaming: whether the user agent currently wants the page to append data.
 
-Host: `ManagedMediaSource_streaming :: proc(c: ^Call, source: Api_MediaSource) -> bool`
+Host: `api_host_managed_media_source_streaming :: proc(c: ^Call, source: Api_MediaSource) -> bool`
 
 ### `MediaSource_registerObjectURL`
 
@@ -78,7 +78,7 @@ that URL plays this source. Called by the engine with the URL it made. NotSuppor
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_registerObjectURL :: proc(c: ^Call, source: Api_MediaSource, url: string) -> Api_Error`
+Host: `api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSource, url: string) -> Api_Error`
 
 ### `MediaSource_handle`
 
@@ -90,7 +90,7 @@ mediaSource.handle: the same MediaSourceHandle each time (a dedicated worker's M
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error)`
+Host: `api_host_media_source_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error)`
 
 ### `MediaSourceHandle_take`
 
@@ -103,7 +103,7 @@ was transferred before or its MediaSource is attached already).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSourceHandle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_Error)`
+Host: `api_host_media_source_handle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_Error)`
 
 ### `MediaSourceHandle_adopt`
 
@@ -115,7 +115,7 @@ The receiving realm's MediaSourceHandle for a token.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSourceHandle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error)`
+Host: `api_host_media_source_handle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error)`
 
 ### `MediaSource_revokeObjectURL`
 
@@ -125,7 +125,7 @@ void MediaSource_revokeObjectURL(string url)
 
 URL.revokeObjectURL(url): the URL no longer names a Media Source (one already attached keeps playing).
 
-Host: `MediaSource_revokeObjectURL :: proc(c: ^Call, url: string)`
+Host: `api_host_media_source_revoke_object_url :: proc(c: ^Call, url: string)`
 
 ### `MediaSource_isTypeSupported`
 
@@ -135,7 +135,7 @@ bool MediaSource_isTypeSupported(string type)
 
 MediaSource.isTypeSupported(type)
 
-Host: `MediaSource_isTypeSupported :: proc(c: ^Call, type: string) -> bool`
+Host: `api_host_media_source_is_type_supported :: proc(c: ^Call, type: string) -> bool`
 
 ### `MediaSource_sourceBuffers`
 
@@ -145,7 +145,7 @@ SourceBufferList MediaSource_sourceBuffers(MediaSource source)
 
 source.sourceBuffers, activeSourceBuffers: the same object each time.
 
-Host: `MediaSource_sourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -> u64`
+Host: `api_host_media_source_source_buffers :: proc(c: ^Call, source: Api_MediaSource) -> u64`
 
 ### `MediaSource_activeSourceBuffers`
 
@@ -153,7 +153,7 @@ Host: `MediaSource_sourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -> u
 SourceBufferList MediaSource_activeSourceBuffers(MediaSource source)
 ```
 
-Host: `MediaSource_activeSourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -> u64`
+Host: `api_host_media_source_active_source_buffers :: proc(c: ^Call, source: Api_MediaSource) -> u64`
 
 ### `MediaSource_readyState`
 
@@ -163,7 +163,7 @@ string MediaSource_readyState(MediaSource source)
 
 source.readyState: "closed", "open" or "ended".
 
-Host: `MediaSource_readyState :: proc(c: ^Call, source: Api_MediaSource) -> string`
+Host: `api_host_media_source_ready_state :: proc(c: ^Call, source: Api_MediaSource) -> string`
 
 ### `MediaSource_duration`
 
@@ -171,7 +171,7 @@ Host: `MediaSource_readyState :: proc(c: ^Call, source: Api_MediaSource) -> stri
 f64 MediaSource_duration(MediaSource source)
 ```
 
-Host: `MediaSource_duration :: proc(c: ^Call, source: Api_MediaSource) -> f64`
+Host: `api_host_media_source_duration :: proc(c: ^Call, source: Api_MediaSource) -> f64`
 
 ### `MediaSource_set_duration`
 
@@ -183,7 +183,7 @@ source.duration = value: InvalidState unless open or updating buffers, Type for 
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -> Api_Error`
+Host: `api_host_media_source_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -> Api_Error`
 
 ### `MediaSource_addSourceBuffer`
 
@@ -195,7 +195,7 @@ source.addSourceBuffer(type): NotSupported, InvalidState (not open), Quota.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -> (u64, Api_Error)`
+Host: `api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -> (u64, Api_Error)`
 
 ### `MediaSource_removeSourceBuffer`
 
@@ -205,7 +205,7 @@ void MediaSource_removeSourceBuffer(MediaSource source, SourceBuffer buffer) rai
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_removeSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -> Api_Error`
+Host: `api_host_media_source_remove_source_buffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -> Api_Error`
 
 ### `MediaSource_endOfStream`
 
@@ -217,7 +217,7 @@ source.endOfStream(error): "" (none), "network" or "decode".
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_endOfStream :: proc(c: ^Call, source: Api_MediaSource, error: string) -> Api_Error`
+Host: `api_host_media_source_end_of_stream :: proc(c: ^Call, source: Api_MediaSource, error: string) -> Api_Error`
 
 ### `MediaSource_setLiveSeekableRange`
 
@@ -227,7 +227,7 @@ void MediaSource_setLiveSeekableRange(MediaSource source, f64 start, f64 end) ra
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_setLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource, start: f64, end: f64) -> Api_Error`
+Host: `api_host_media_source_set_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource, start: f64, end: f64) -> Api_Error`
 
 ### `MediaSource_clearLiveSeekableRange`
 
@@ -237,7 +237,7 @@ void MediaSource_clearLiveSeekableRange(MediaSource source) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource) -> Api_Error`
+Host: `api_host_media_source_clear_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource) -> Api_Error`
 
 ### `SourceBufferList_length`
 
@@ -245,7 +245,7 @@ Host: `MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSou
 u32 SourceBufferList_length(SourceBufferList list)
 ```
 
-Host: `SourceBufferList_length :: proc(c: ^Call, list: Api_SourceBufferList) -> u32`
+Host: `api_host_source_buffer_list_length :: proc(c: ^Call, list: Api_SourceBufferList) -> u32`
 
 ### `SourceBufferList_item`
 
@@ -257,7 +257,7 @@ list[index]: Not_Found past the end (undefined).
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBufferList_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) -> (u64, Api_Error)`
+Host: `api_host_source_buffer_list_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) -> (u64, Api_Error)`
 
 ### `SourceBuffer_mode`
 
@@ -267,7 +267,7 @@ string SourceBuffer_mode(SourceBuffer buffer)
 
 buffer.mode: "segments" or "sequence".
 
-Host: `SourceBuffer_mode :: proc(c: ^Call, buffer: Api_SourceBuffer) -> string`
+Host: `api_host_source_buffer_mode :: proc(c: ^Call, buffer: Api_SourceBuffer) -> string`
 
 ### `SourceBuffer_set_mode`
 
@@ -277,7 +277,7 @@ void SourceBuffer_set_mode(SourceBuffer buffer, string mode) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_set_mode :: proc(c: ^Call, buffer: Api_SourceBuffer, mode: string) -> Api_Error`
+Host: `api_host_source_buffer_set_mode :: proc(c: ^Call, buffer: Api_SourceBuffer, mode: string) -> Api_Error`
 
 ### `SourceBuffer_updating`
 
@@ -285,7 +285,7 @@ Host: `SourceBuffer_set_mode :: proc(c: ^Call, buffer: Api_SourceBuffer, mode: s
 bool SourceBuffer_updating(SourceBuffer buffer)
 ```
 
-Host: `SourceBuffer_updating :: proc(c: ^Call, buffer: Api_SourceBuffer) -> bool`
+Host: `api_host_source_buffer_updating :: proc(c: ^Call, buffer: Api_SourceBuffer) -> bool`
 
 ### `SourceBuffer_ranges`
 
@@ -297,7 +297,7 @@ buffer.buffered as pairs of f64 (start, end), seconds (InvalidState for a remove
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_ranges :: proc(c: ^Call, buffer: Api_SourceBuffer) -> ([]u8, Api_Error)`
+Host: `api_host_source_buffer_ranges :: proc(c: ^Call, buffer: Api_SourceBuffer) -> ([]u8, Api_Error)`
 
 ### `SourceBuffer_timestampOffset`
 
@@ -305,7 +305,7 @@ Host: `SourceBuffer_ranges :: proc(c: ^Call, buffer: Api_SourceBuffer) -> ([]u8,
 f64 SourceBuffer_timestampOffset(SourceBuffer buffer)
 ```
 
-Host: `SourceBuffer_timestampOffset :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
+Host: `api_host_source_buffer_timestamp_offset :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
 
 ### `SourceBuffer_set_timestampOffset`
 
@@ -315,7 +315,7 @@ void SourceBuffer_set_timestampOffset(SourceBuffer buffer, f64 value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_set_timestampOffset :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
+Host: `api_host_source_buffer_set_timestamp_offset :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
 
 ### `SourceBuffer_appendWindowStart`
 
@@ -323,7 +323,7 @@ Host: `SourceBuffer_set_timestampOffset :: proc(c: ^Call, buffer: Api_SourceBuff
 f64 SourceBuffer_appendWindowStart(SourceBuffer buffer)
 ```
 
-Host: `SourceBuffer_appendWindowStart :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
+Host: `api_host_source_buffer_append_window_start :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
 
 ### `SourceBuffer_set_appendWindowStart`
 
@@ -333,7 +333,7 @@ void SourceBuffer_set_appendWindowStart(SourceBuffer buffer, f64 value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_set_appendWindowStart :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
+Host: `api_host_source_buffer_set_append_window_start :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
 
 ### `SourceBuffer_appendWindowEnd`
 
@@ -341,7 +341,7 @@ Host: `SourceBuffer_set_appendWindowStart :: proc(c: ^Call, buffer: Api_SourceBu
 f64 SourceBuffer_appendWindowEnd(SourceBuffer buffer)
 ```
 
-Host: `SourceBuffer_appendWindowEnd :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
+Host: `api_host_source_buffer_append_window_end :: proc(c: ^Call, buffer: Api_SourceBuffer) -> f64`
 
 ### `SourceBuffer_set_appendWindowEnd`
 
@@ -351,7 +351,7 @@ void SourceBuffer_set_appendWindowEnd(SourceBuffer buffer, f64 value) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_set_appendWindowEnd :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
+Host: `api_host_source_buffer_set_append_window_end :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -> Api_Error`
 
 ### `SourceBuffer_appendBuffer`
 
@@ -363,7 +363,7 @@ buffer.appendBuffer(data): InvalidState while updating or removed, Quota when fu
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_appendBuffer :: proc(c: ^Call, buffer: Api_SourceBuffer, data: []u8) -> Api_Error`
+Host: `api_host_source_buffer_append_buffer :: proc(c: ^Call, buffer: Api_SourceBuffer, data: []u8) -> Api_Error`
 
 ### `SourceBuffer_abort`
 
@@ -373,7 +373,7 @@ void SourceBuffer_abort(SourceBuffer buffer) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_abort :: proc(c: ^Call, buffer: Api_SourceBuffer) -> Api_Error`
+Host: `api_host_source_buffer_abort :: proc(c: ^Call, buffer: Api_SourceBuffer) -> Api_Error`
 
 ### `SourceBuffer_changeType`
 
@@ -383,7 +383,7 @@ void SourceBuffer_changeType(SourceBuffer buffer, string type) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_changeType :: proc(c: ^Call, buffer: Api_SourceBuffer, type: string) -> Api_Error`
+Host: `api_host_source_buffer_change_type :: proc(c: ^Call, buffer: Api_SourceBuffer, type: string) -> Api_Error`
 
 ### `SourceBuffer_remove`
 
@@ -393,5 +393,5 @@ void SourceBuffer_remove(SourceBuffer buffer, f64 start, f64 end) raises
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `SourceBuffer_remove :: proc(c: ^Call, buffer: Api_SourceBuffer, start: f64, end: f64) -> Api_Error`
+Host: `api_host_source_buffer_remove :: proc(c: ^Call, buffer: Api_SourceBuffer, start: f64, end: f64) -> Api_Error`
 

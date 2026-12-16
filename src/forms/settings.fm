@@ -3,7 +3,6 @@
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 
 // Everything about form controls a user or an administrator may want to change (about:config, `forms.*`).
 
@@ -63,7 +62,7 @@ PREFS := [16]config.Def {
 		description = "Most name/value entries one form submission or FormData may hold."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings

@@ -4,7 +4,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 
 // A filter longer than this is skipped: a whole line, its network pattern, the body of a cosmetic rule.
 FILTER_LINE_MAX :: 8192
@@ -86,21 +85,21 @@ Parsed :: struct {
 // A hosts-file line (`0.0.0.0 ads.example.com`): the host, or "".
 @(private)
 hosts_line_host :: proc(line: string) -> string {
-	if len(line) < 9 { return "" }
+	if len(line) < 9 do return ""
 	i := 0
 
 	for i < len(line) && (line[i] == '.' || (line[i] >= '0' && line[i] <= '9')) { i += 1 }
 
-	if i == 0 || i >= len(line) || (line[i] != ' ' && line[i] != '\t') { return "" }
+	if i == 0 || i >= len(line) || (line[i] != ' ' && line[i] != '\t') do return ""
 	ip := line[:i]
-	if ip != "0.0.0.0" && ip != "127.0.0.1" { return "" }
+	if ip != "0.0.0.0" && ip != "127.0.0.1" do return ""
 	rest := strings.trim_space(line[i:])
 	if j := strings.index_any(rest, " \t#"); j >= 0 { rest = rest[:j] }
 	if rest == "" || rest == "localhost" || rest == "localhost.localdomain" || rest == "local" || rest == "broadcasthost" || rest == "0.0.0.0" || rest == "ip6-localhost" { return "" }
 
-	for k in 0..<len(rest) { c := rest[k]; if !(is_alnum(c) || c == '.' || c == '-' || c == '_') { return "" } }
+	for k in 0..<len(rest) { c := rest[k]; if !(is_alnum(c) || c == '.' || c == '-' || c == '_') do return "" }
 
-	if strings.index_byte(rest, '.') < 0 { return "" }
+	if strings.index_byte(rest, '.') < 0 do return ""
 	return rest
 }
 
@@ -108,16 +107,16 @@ hosts_line_host :: proc(line: string) -> string {
 parse_line :: proc(line_in: string, list: u8, text_off: u32, allocator: Allocator = context.allocator) -> (p: Parsed) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	line := strings.trim_space(line_in)
-	if len(line) == 0 || len(line) > FILTER_LINE_MAX { return }
+	if len(line) == 0 || len(line) > FILTER_LINE_MAX do return
 	switch line[0] {
 	case '!': return
 	case '[':
 		if strings.has_prefix(line, "[Adblock") || strings.has_prefix(line, "[uBlock") { return }
 	case '#':
-		if len(line) > 1 && (line[1] == ' ' || line[1] == '\t') { return } // a comment of a hosts file
+		if len(line) > 1 && (line[1] == ' ' || line[1] == '\t') do return // a comment of a hosts file
 	}
 	if h := hosts_line_host(line); h != "" {
-		d        := Net_Draft {list = list, text_off = text_off, types = DEFAULT_TYPES, class = .Block}
+		d        := Net_Draft {.list, .text_off, types = DEFAULT_TYPES, class = .Block}
 		d.pattern = base.ascii_lower(h, context.allocator)
 		d.flags   = {.Host_Anchor, .Host_Only}
 		finish_net(&d)
@@ -126,7 +125,7 @@ parse_line :: proc(line_in: string, list: u8, text_off: u32, allocator: Allocato
 	if c, ok := parse_cosmetic(line, list, text_off); ok {
 		return Parsed {kind = .Cos, cos = c}
 	}
-	d := Net_Draft {list = list, text_off = text_off}
+	d := Net_Draft {.list, .text_off}
 	if parse_network(line, &d) {
 		finish_net(&d)
 		return Parsed {kind = .Net, net = d}
@@ -139,20 +138,20 @@ parse_line :: proc(line_in: string, list: u8, text_off: u32, allocator: Allocato
 
 @(private)
 looks_like_options :: proc(o: string) -> bool {
-	if len(o) == 0 { return false }
+	if len(o) == 0 do return false
 	i := 0
 	if o[0] == '~' { i = 1 }
 	j := i
 
 	for j < len(o) && (is_alnum(o[j]) || o[j] == '_' || o[j] == '-') { j += 1 }
 
-	if j == i { return false }
+	if j == i do return false
 	return j == len(o) || o[j] == ',' || o[j] == '='
 }
 
 @(private)
 parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool = false) -> bool {
-	if s == "" { return false }
+	if s == "" do return false
 	rest := s
 
 	for len(rest) > 0 {
@@ -160,16 +159,16 @@ parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool 
 		item: string
 		if i < 0 { item, rest = rest, "" } else { item, rest = rest[:i], rest[i + 1:] }
 		item = strings.trim_space(item)
-		if item == "" { continue }
+		if item == "" do continue
 		neg := all_exc
 		if item[0] == '~' { neg = true; item = item[1:] }
-		if len(item) == 0 || item[0] == '/' { return false } // regular-expression domains: not supported
+		if len(item) == 0 || item[0] == '/' do return false // regular-expression domains: not supported
 		entity := false
 		if strings.has_suffix(item, ".*") { entity = true; item = item[:len(item) - 2] }
-		if item == "" || item == "*" { return false }
+		if item == "" || item == "*" do return false
 		buf: [256]u8
-		if len(item) > len(buf) { return false }
-		lower_into(buf[:], item)
+		if len(item) > len(buf) do return false
+		lower_into(buf, item)
 		h := entity ?hash_entity(string(buf[:len(item)])): hash_str(string(buf[:len(item)]))
 		if neg { collections.append(&spec.exc, h) } else { collections.append(&spec.inc, h) }
 	}
@@ -180,7 +179,7 @@ parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool 
 @(private)
 spec_normalize :: proc(s: ^Domain_Spec) {
 	norm :: proc(a: ^collections.Array(u32)) {
-		if a.count < 2 { return }
+		if a.count < 2 do return
 		slice.sort(collections.to_slice(a))
 		w := 1
 
@@ -211,7 +210,7 @@ abp_resource_alias :: proc(n: string) -> string {
 parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 	s := line
 	if strings.has_prefix(s, "@@") { d.flags += { .Exception }; s = s[2:] }
-	if len(s) == 0 { return false }
+	if len(s) == 0 do return false
 
 	opts   := ""
 	pat    := s
@@ -219,7 +218,7 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 
 	for dollar > 0 {
 		dollar = strings.last_index_byte(s[:dollar], '$')
-		if dollar < 0 { break }
+		if dollar < 0 do break
 		if looks_like_options(s[dollar + 1:]) { opts = s[dollar + 1:]; pat = s[:dollar]; break }
 	}
 
@@ -239,7 +238,7 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 			o: string
 			if i < 0 { o, rest = rest, "" } else { o, rest = rest[:i], rest[i + 1:] }
 			o = strings.trim_space(o)
-			if o == "" { continue }
+			if o == "" do continue
 			negated := false
 			if o[0] == '~' { negated = true; o = o[1:] }
 			name, value := o, ""
@@ -272,12 +271,12 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 				if !negated { has_csp = true; csp_arg = "font-src *" }
 			case "cname": // resolved names are not looked at: the filter applies to the request's own host
 			case "all":
-				if negated { return false }
+				if negated do return false
 				pos += ALL_TYPES; has_pos = true
 				if exception { pos += PAGE_SWITCHES }
-			case "elemhide", "ehide": if negated { return false }; pos += { .Elemhide }; has_pos = true
-			case "generichide", "ghide": if negated { return false }; pos += { .Generichide }; has_pos = true
-			case "specifichide", "shide": if negated { return false }; pos += { .Specifichide }; has_pos = true
+			case "elemhide", "ehide": if negated do return false; pos += { .Elemhide }; has_pos = true
+			case "generichide", "ghide": if negated do return false; pos += { .Generichide }; has_pos = true
+			case "specifichide", "shide": if negated do return false; pos += { .Specifichide }; has_pos = true
 			case "genericblock": // accepted, does nothing
 			case "third-party", "3p": set_party(d, !negated)
 			case "first-party", "1p": set_party(d, negated)
@@ -287,13 +286,13 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 			case "match-case": match_case = true
 			case "badfilter": d.bad = true
 			case "domain", "from":
-				if !has_value || !parse_domain_spec(value, '|', &d.src) { return false }
+				if !has_value || !parse_domain_spec(value, '|', &d.src) do return false
 			case "to":
-				if !has_value || !parse_domain_spec(value, '|', &d.to) { return false }
+				if !has_value || !parse_domain_spec(value, '|', &d.to) do return false
 			case "denyallow":
-				if !has_value || !parse_domain_spec(value, '|', &d.to, true) { return false }
+				if !has_value || !parse_domain_spec(value, '|', &d.to, true) do return false
 			case "method":
-				if !has_value { return false }
+				if !has_value do return false
 				ms: Method_Set
 				mneg: Method_Set
 
@@ -317,28 +316,28 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 
 				if ms == {} { ms = Method_Set { .Get, .Post, .Put, .Delete, .Head, .Options, .Patch, .Connect, .Trace } }
 				d.methods = ms - mneg
-				if d.methods == {} { return false }
+				if d.methods == {} do return false
 			case "redirect", "redirect-rule", "rewrite":
 				v := value
 				if name == "rewrite" {
-					if !strings.has_prefix(v, "abp-resource:") { return false }
+					if !strings.has_prefix(v, "abp-resource:") do return false
 					v = abp_resource_alias(v[len("abp-resource:"):])
 				}
 				if c := strings.last_index_byte(v, ':'); c > 0 && c + 1 < len(v) && v[c + 1] >= '0' && v[c + 1] <= '9' { v = v[:c] } // a priority
 				if name == "redirect-rule" { has_redirect_rule = true; redirect_rule = v } else { has_redirect = true; redirect_name = v }
-				if v == "" && !exception { return false }
+				if v == "" && !exception do return false
 			case "empty": has_redirect = true; redirect_name = "empty"
 			case "mp4": has_redirect = true; redirect_name = "noopmp4-1s"
 			case "removeparam", "queryprune":
 				has_removeparam = true; removeparam = value
-				if negated { return false }
+				if negated do return false
 			case "replace":
-				if negated || (!has_value && !exception) { return false }
+				if negated || (!has_value && !exception) do return false
 				has_replace = true; replace_arg = value
 			case "csp":
 				has_csp = true; csp_arg = value
 			case "header":
-				if !has_value { return false }
+				if !has_value do return false
 				has_header = true; header_arg = value
 			case: return false // unknown or unsupported (`replace=`, `cookie=`, `permissions=`...): the filter is dropped
 			}
@@ -359,12 +358,11 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 
 		for len(p) > 0 && p[len(p) - 1] == '*' { p = p[:len(p) - 1]; d.flags -= { .Right_Anchor } }
 	}
-	if len(p) > FILTER_PATTERN_MAX { return false }
+	if len(p) > FILTER_PATTERN_MAX do return false
 	if match_case { d.flags += { .Match_Case } }
 	if regex {
 		d.flags += {.Regex, .Needs_Original}
-		re, ok  := regex_compile(p, !match_case)
-		if !ok { return false }
+		re      := regex_compile(p, !match_case) or_return
 		regex_destroy(&re)
 		d.pattern = p
 	} else {
@@ -372,7 +370,7 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 		d.pattern = match_case ?p: base.ascii_lower(p, context.allocator)
 	}
 	if len(d.pattern) == 0 {
-		if opts == "" && !regex { return false }
+		if opts == "" && !regex do return false
 		d.flags += {.Empty_Pattern}
 		d.flags -= {.Host_Anchor, .Left_Anchor, .Right_Anchor}
 	}
@@ -422,10 +420,10 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 		d.class = .Block
 	}
 	types -= neg
-	if has_pos && types == {} { return false }
+	if has_pos && types == {} do return false
 	d.types = types // an exception with a page switch (or `document`) also acts on the page itself: the builder files it twice
-	if .Third_Party in d.flags && .First_Party in d.flags { return false }
-	if d.class == .Block && d.types == {} { return false }
+	if .Third_Party in d.flags && .First_Party in d.flags do return false
+	if d.class == .Block && d.types == {} do return false
 	return true
 }
 
@@ -488,18 +486,18 @@ cos_separator :: proc(rest: string) -> (sep: Cos_Sep, ok: bool) {
 }
 
 @(private)
-PROCEDURAL_OPS :: [21]string {
+PROCEDURAL_OPS :: [
 	":has-text(", ":contains(", ":-abp-contains(", ":-abp-has(", ":-abp-properties(", ":matches-css(", ":matches-css-before(", ":matches-css-after(",
 	":matches-media(", ":matches-path(", ":matches-attr(", ":matches-property(", ":min-text-length(", ":nth-ancestor(", ":upward(",
 	":xpath(", ":others(", ":watch-attr(", ":remove-attr(", ":remove-class(", ":-abp-contains (",
-}
+]
 
 // Does the selector use an operator that the style engine cannot evaluate?
 @(private)
 selector_is_procedural :: proc(sel: string) -> bool {
-	if strings.index_byte(sel, ':') < 0 { return false }
+	if strings.index_byte(sel, ':') < 0 do return false
 
-	for op in PROCEDURAL_OPS { if strings.contains(sel, op) { return true } }
+	for op in PROCEDURAL_OPS { if strings.contains(sel, op) do return true }
 
 	return false
 }
@@ -510,7 +508,7 @@ selector_is_procedural :: proc(sel: string) -> bool {
 selector_key :: proc(sel: string) -> (key: u32, ok: bool) {
 	// find the last compound: after the last combinator outside brackets, parentheses and quotes
 	depth_b, depth_p := 0, 0
-	quote: u8         = 0
+	quote: u8
 	last := 0
 
 	for i in 0..<len(sel) {
@@ -528,7 +526,7 @@ selector_key :: proc(sel: string) -> (key: u32, ok: bool) {
 	}
 
 	comp := sel[last:]
-	if strings.contains(sel, ",") { return 0, false } // a selector list: not a single compound (kept un-keyed)
+	if strings.contains(sel, ",") do return 0, false // a selector list: not a single compound (kept un-keyed)
 	// the first .class / #id of the compound outside brackets and parentheses
 	depth_b, depth_p = 0, 0
 	quote = 0
@@ -550,7 +548,7 @@ selector_key :: proc(sel: string) -> (key: u32, ok: bool) {
 
 				for j < len(comp) && (is_alnum(comp[j]) || comp[j] == '_' || comp[j] == '-' || comp[j] >= 0x80) { j += 1 }
 
-				if j == i + 1 { return 0, false }
+				if j == i + 1 do return 0, false
 				return class_key(c, comp[i + 1:j]), true
 			}
 		}
@@ -577,7 +575,7 @@ parse_cosmetic :: proc(line: string, list: u8, text_off: u32) -> (c: Cos_Draft, 
 
 	for {
 		i := strings.index_byte(line[at:], '#')
-		if i < 0 { return {}, false }
+		if i < 0 do return {}, false
 		i     += at
 		dom   := line[:i]
 		valid := true
@@ -587,15 +585,15 @@ parse_cosmetic :: proc(line: string, list: u8, text_off: u32) -> (c: Cos_Draft, 
 			if !(is_alnum(ch) || ch == '.' || ch == ',' || ch == '~' || ch == '*' || ch == '_' || ch == '-') { valid = false; break }
 		}
 
-		if !valid { return {}, false }
+		if !valid do return {}, false
 		sep, found := cos_separator(line[i:])
 		if !found { at = i + 1; continue }
 		body := strings.trim_space(line[i + sep.len:])
-		if body == "" || len(body) > FILTER_COSMETIC_BODY_MAX { return {}, false }
-		c = Cos_Draft {list = list, text_off = text_off}
+		if body == "" || len(body) > FILTER_COSMETIC_BODY_MAX do return {}, false
+		c = Cos_Draft {.list, .text_off}
 		if sep.exception { c.flags += { .Exception } }
 		if dom != "" {
-			if !parse_domain_spec(dom, ',', &c.src) { return {}, false }
+			if !parse_domain_spec(dom, ',', &c.src) do return {}, false
 			spec_normalize(&c.src)
 			if c.src.inc.count == 0 { c.flags += { .Generic } }
 		} else {
@@ -607,14 +605,14 @@ parse_cosmetic :: proc(line: string, list: u8, text_off: u32) -> (c: Cos_Draft, 
 				// AdGuard scriptlet: //scriptlet('ubo-name', 'arg'...) -> a uBO scriptlet rule
 				inner     := body[len("//scriptlet("):len(body) - 1]
 				c.selector = adguard_scriptlet(inner)
-				if c.selector == "" { return {}, false }
+				if c.selector == "" do return {}, false
 				c.flags += {.Scriptlet}
 			} else {
 				c.selector = body
 				c.flags   += {.Js_Raw}
 			}
 		case sep.style_inject:
-			if strings.index_byte(body, '{') < 0 { return {}, false } // ABP snippets: not supported
+			if strings.index_byte(body, '{') < 0 do return {}, false // ABP snippets: not supported
 			c.selector = body
 			c.flags   += {.Style_Inject}
 		case strings.has_prefix(body, "+js(") && strings.has_suffix(body, ")"):
@@ -629,7 +627,7 @@ parse_cosmetic :: proc(line: string, list: u8, text_off: u32) -> (c: Cos_Draft, 
 				c.flags   += {.Scriptlet}
 				break
 			}
-			if strings.index_any(body, "{}") >= 0 { return {}, false }
+			if strings.index_any(body, "{}") >= 0 do return {}, false
 			c.selector = body
 			if sep.procedural || selector_is_procedural(body) { c.flags += { .Procedural } }
 			if strings.contains(body, ":style(") { c.flags += { .Style } }
@@ -650,20 +648,20 @@ adguard_scriptlet :: proc(inner: string) -> string {
 
 	for len(rest) > 0 {
 		rest = strings.trim_left_space(rest)
-		if len(rest) == 0 { break }
+		if len(rest) == 0 do break
 		q := rest[0]
-		if q != '\'' && q != '"' { return "" }
+		if q != '\'' && q != '"' do return ""
 		end := 1
 
 		for end < len(rest) && rest[end] != q { if rest[end] == '\\' { end += 1 }; end += 1 }
 
-		if end >= len(rest) { return "" }
+		if end >= len(rest) do return ""
 		collections.append(&parts, rest[1:end])
 		rest = strings.trim_left_space(rest[end + 1:])
-		if len(rest) > 0 { if rest[0] != ',' { return "" }; rest = rest[1:] }
+		if len(rest) > 0 { if rest[0] != ',' do return ""; rest = rest[1:] }
 	}
 
-	if parts.count == 0 { return "" }
+	if parts.count == 0 do return ""
 	name := parts.data[0]
 
 	for pre in ([]string { "ubo-", "abp-" }) { if strings.has_prefix(name, pre) { name = name[len(pre):] } }

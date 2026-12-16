@@ -4,7 +4,6 @@ tkbase :: #import "trame:base"
 
 win :: #import "std:sys/windows"
 #import "std:memory"
-#import "std:os"
 
 // What the system counts: the threads of a process, its memory, the performance counter.
 
@@ -48,7 +47,7 @@ read_threads :: proc(pid: int) -> []Thread_Count {
 	for {
 		if read_at(p, P_PID, uint) == uint(pid) {
 			n   := int(read_at(p, P_THREADS, u32))
-			out := (memory.make_slice(Thread_Count, int(n), context.temp_allocator) or_else nil)
+			out := (memory.make_slice(Thread_Count, n, context.temp_allocator) or_else nil)
 
 			for i in 0..<n {
 				t     := P_SIZE + i * T_SIZE
@@ -58,29 +57,29 @@ read_threads :: proc(pid: int) -> []Thread_Count {
 			return out
 		}
 		next := int(read_at(p, P_NEXT, u32))
-		if next == 0 { return nil }
+		if next == 0 do return nil
 		p = p[next:]
 	}
 }
 
 thread_name :: proc(id: u64) -> string {
 	h := OpenThread(THREAD_QUERY_LIMITED, false, u32(id))
-	if h == nil { return "" }
+	if h == nil do return ""
 	defer win.CloseHandle(h)
 	text: win.wstring
-	if GetThreadDescription(h, &text) < 0 || text == nil { return "" }
+	if GetThreadDescription(h, &text) < 0 || text == nil do return ""
 	defer LocalFree(rawptr(text))
 	name, _ := tkbase.wstring_to_utf8(text, -1, context.temp_allocator)
 	return name
 }
 
 process_working_set :: proc(pid: int) -> int {
-	if pid == 0 { return 0 }
+	if pid == 0 do return 0
 	h := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, win.DWORD(pid))
-	if h == nil { return 0 }
+	if h == nil do return 0
 	defer win.CloseHandle(h)
 	mem: win.PROCESS_MEMORY_COUNTERS
-	if !win.GetProcessMemoryInfo(h, &mem, size_of(mem)) { return 0 }
+	if !win.GetProcessMemoryInfo(h, &mem, size_of(mem)) do return 0
 	return int(mem.WorkingSetSize)
 }
 

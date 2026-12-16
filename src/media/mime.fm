@@ -7,7 +7,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Container :: enum u8 { None, MP4, WebM, Audio_Only_MP3, Ogg, Wav, Flac }
 
@@ -35,7 +34,7 @@ parse_type :: proc(s: string) -> (t: Parsed_Type, ok: bool) {
 	semi    := strings.index_byte(s, ';')
 	essence := strings.trim_space(semi < 0 ?s: s[:semi])
 	slash   := strings.index_byte(essence, '/')
-	if slash <= 0 || slash == len(essence) - 1 { return {}, false }
+	if slash <= 0 || slash == len(essence) - 1 do return {}, false
 	main   := base.ascii_lower(essence[:slash])
 	sub    := base.ascii_lower(essence[slash + 1:])
 	t.video = main == "video"
@@ -61,22 +60,22 @@ parse_type :: proc(s: string) -> (t: Parsed_Type, ok: bool) {
 
 			for end < len(rest) {
 				if rest[end] == '"' { in_quote = !in_quote }
-				if rest[end] == ';' && !in_quote { break }
+				if rest[end] == ';' && !in_quote do break
 				end += 1
 			}
 
 			param := strings.trim_space(rest[:end])
 			rest   = end < len(rest) ?rest[end + 1:]: ""
 			eq    := strings.index_byte(param, '=')
-			if eq <= 0 { continue }
+			if eq <= 0 do continue
 			name  := base.ascii_lower(strings.trim_space(param[:eq]))
 			value := strings.trim_space(param[eq + 1:])
 			if len(value) >= 2 && value[0] == '"' && value[len(value) - 1] == '"' { value = value[1:len(value) - 1] }
-			if name != "codecs" { continue }
+			if name != "codecs" do continue
 
 			for part in (strings.split(value, ",", context.temp_allocator) or_else nil) {
 				c := strings.trim_space(part)
-				if c == "" { continue }
+				if c == "" do continue
 				collections.append(&t.codec_strings, (strings.clone(c, context.allocator) or_else ""))
 				codec := codec_of_string(c)
 				if codec == .None { t.unknown_codec = true } else { collections.append(&t.codecs, codec) }
@@ -122,7 +121,7 @@ codec_supported :: proc(c: Codec, s: Settings) -> bool {
 
 // Which kinds of track a type names: video/* with no codecs both, audio/* audio only, with codecs the kinds of those.
 type_tracks :: proc(t: Parsed_Type) -> (video, audio: bool) {
-	if t.codecs.count == 0 { return t.video, true }
+	if t.codecs.count == 0 do return t.video, true
 
 	for c in collections.to_slice(&t.codecs) {
 		#partial switch c {
@@ -137,25 +136,25 @@ type_tracks :: proc(t: Parsed_Type) -> (video, audio: bool) {
 // canPlayType / isTypeSupported: Probably when the container and every codec named are supported, Maybe when the container
 // is and no codec is named, No otherwise.
 type_support :: proc(type: string, s: Settings) -> Support {
-	if !s.enabled { return .No }
+	if !s.enabled do return .No
 	t, ok := parse_type(type)
-	if !ok { return .No }
+	if !ok do return .No
 	defer parsed_type_destroy(&t)
 	switch t.container {
 	case .MP4, .WebM:
 	case .None, .Audio_Only_MP3, .Ogg, .Wav, .Flac: return .No // (no demuxer for these yet)
 	}
-	if t.unknown_codec { return .No }
+	if t.unknown_codec do return .No
 
 	for c in collections.to_slice(&t.codecs) {
-		if !codec_supported(c, s) { return .No }
+		if !codec_supported(c, s) do return .No
 		// a codec in a container that cannot hold it
 		if t.container == .WebM && (c == .H264 || c == .HEVC || c == .AAC || c == .MP3) { return .No }
 		// a video codec in an audio/* type
 		if !t.video && (c == .H264 || c == .HEVC || c == .VP8 || c == .VP9 || c == .AV1) { return .No }
-		if t.container == .MP4 && (c == .VP8) { return .No }
+		if t.container == .MP4 && (c == .VP8) do return .No
 	}
 
-	if t.codecs.count == 0 { return .Maybe }
+	if t.codecs.count == 0 do return .Maybe
 	return .Probably
 }

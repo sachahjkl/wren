@@ -20,7 +20,7 @@ map_hash :: proc(rt: ^Runtime, v: Value) -> u32 {
 	case .float:
 		d := v.u.f
 		if d == math.truncate(d) && d >= -2147483648 && d <= 2147483647 { return u32(i32(d)) * 0x9E3779B1 }
-		if math.is_nan(d) { return 0x7ff80000 }
+		if math.is_nan(d) do return 0x7ff80000
 		b := transmute(u64) d
 		return u32(b ~ (b >> 32)) * 0x85EBCA6B
 	case .string:
@@ -64,11 +64,11 @@ map_rehash :: proc(rt: ^Runtime, ms: ^Map_State, count: int) {
 	for size < count * 2 + 8 { size *= 2 }
 
 	if ms.index != nil { memory.free(ms.index, rt_allocator(rt)) }
-	ms.index = (memory.make_slice(i32, int(size), rt_allocator(rt)) or_else nil)
+	ms.index = (memory.make_slice(i32, size, rt_allocator(rt)) or_else nil)
 	mask    := u32(size - 1)
 
 	for &e, i in collections.to_slice(&ms.entries) {
-		if e.deleted { continue }
+		if e.deleted do continue
 		h := map_hash(rt, e.key) & mask
 
 		for ms.index[h] != 0 { h = (h + 1) & mask }
@@ -81,7 +81,7 @@ map_rehash :: proc(rt: ^Runtime, ms: ^Map_State, count: int) {
 map_find :: proc(rt: ^Runtime, ms: ^Map_State, key: Value) -> int {
 	if ms.index == nil {
 		for &e, i in collections.to_slice(&ms.entries) {
-			if !e.deleted && map_key_eq(rt, e.key, key) { return i }
+			if !e.deleted && map_key_eq(rt, e.key, key) do return i
 		}
 
 		return -1
@@ -91,10 +91,10 @@ map_find :: proc(rt: ^Runtime, ms: ^Map_State, key: Value) -> int {
 
 	for {
 		v := ms.index[h]
-		if v == 0 { return -1 }
+		if v == 0 do return -1
 		if v > 0 {
 			e := &ms.entries.data[v - 1]
-			if !e.deleted && map_key_eq(rt, e.key, key) { return int(v - 1) }
+			if !e.deleted && map_key_eq(rt, e.key, key) do return int(v - 1)
 		}
 		h = (h + 1) & mask
 	}
@@ -104,10 +104,10 @@ map_find :: proc(rt: ^Runtime, ms: ^Map_State, key: Value) -> int {
 map_key_eq :: proc(rt: ^Runtime, a, b: Value) -> bool {
 	if is_number(a) && is_number(b) {
 		x, y := as_f64(a), as_f64(b)
-		if math.is_nan(x) { return math.is_nan(y) }
+		if math.is_nan(x) do return math.is_nan(y)
 		return x == y
 	}
-	if a.tag != b.tag { return false }
+	if a.tag != b.tag do return false
 	#partial switch a.tag {
 	case .string:
 		return str_eq(rt, as_str(a), as_str(b))
@@ -116,7 +116,7 @@ map_key_eq :: proc(rt: ^Runtime, a, b: Value) -> bool {
 		ab := as_big(a)
 		if ab.val.neg != bb.val.neg || len(ab.val.mag) != len(bb.val.mag) { return false }
 
-		for l, i in ab.val.mag { if l != bb.val.mag[i] { return false } }
+		for l, i in ab.val.mag { if l != bb.val.mag[i] do return false }
 
 		return true
 	case .bool:
@@ -160,7 +160,7 @@ map_set :: proc(rt: ^Runtime, ms: ^Map_State, key: Value, val: Value) {
 
 map_delete_index :: proc(rt: ^Runtime, ms: ^Map_State, i: int) {
 	e := &ms.entries.data[i]
-	if e.deleted { return }
+	if e.deleted do return
 	if ms.index != nil {
 		// tombstone the index slot (probe from the key's hash)
 		mask := u32(len(ms.index) - 1)
@@ -168,7 +168,7 @@ map_delete_index :: proc(rt: ^Runtime, ms: ^Map_State, i: int) {
 
 		for _ in 0..<len(ms.index) {
 			v := ms.index[h]
-			if v == 0 { break }
+			if v == 0 do break
 			if int(v) == i + 1 { ms.index[h] = -1; break }
 			h = (h + 1) & mask
 		}
@@ -227,7 +227,7 @@ gc_release_map_iters :: proc(rt: ^Runtime) {
 
 	for it in collections.to_slice(&rt.map_iters) {
 		st := it.data.(^Iter_State)
-		if st.target.tag != .object { continue } // (done: it let go of its map then)
+		if st.target.tag != .object do continue // (done: it let go of its map then)
 		if cell_marked(rt, it) {
 			rt.map_iters.data[kept] = it
 			kept += 1
@@ -246,16 +246,16 @@ gc_release_map_iters :: proc(rt: ^Runtime) {
 // --- constructors ---
 
 @(private = "file")
-can_be_held_weakly :: proc(rt: ^Runtime, v: Value) -> bool {
-	if v.tag == .object { return true }
-	if v.tag == .symbol { return !as_sym(v).is_registered }
+can_be_held_weakly :: proc(_: ^Runtime, v: Value) -> bool {
+	if v.tag == .object do return true
+	if v.tag == .symbol do return !as_sym(v).is_registered
 	return false
 }
 
 // `v` is now held weakly: an object keeps that mark (OBJ_HELD_WEAKLY, object_untouched).
 @(private = "file")
 held_weakly :: #force_inline proc "contextless" (v: Value) -> Value {
-	if v.tag == .object { as_obj(v).gc |= ((u8(OBJ_HELD_WEAKLY) & 3) << 6) }
+	if v.tag == .object { as_obj(v).gc |= ((OBJ_HELD_WEAKLY & 3) << 6) }
 	return v
 }
 
@@ -265,25 +265,25 @@ collection_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32
 	rt        := ctx.rt
 	class     := Class_ID(magic)
 	proto, ok := proto_from_ctor(ctx, nt, class)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o        := map_new(ctx, proto, class)
 	iterable := arg(args, 0)
-	if is_nullish(iterable) { return mk_obj(o) }
+	if is_nullish(iterable) do return mk_obj(o)
 	is_map := class == .jsmap || class == .weakmap
 	adder  := get(ctx, mk_obj(o), is_map ?pa(.A_set): pa(.A_add))
-	if is_exception(adder) { return EXCEPTION }
+	if is_exception(adder) do return EXCEPTION
 	if !is_callable(adder) { return throw_type_error(ctx, "adder is not a function") }
 	it := get_iterator(ctx, iterable, false)
-	if is_exception(it) { return EXCEPTION }
+	if is_exception(it) do return EXCEPTION
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) { return EXCEPTION }
+	if is_exception(next) do return EXCEPTION
 	m := temp_mark(rt)
 
 	for {
 		temp_reset(rt, m)
 		v, done, ok2 := iterator_step_value(ctx, it, next)
-		if !ok2 { return EXCEPTION }
-		if done { break }
+		if !ok2 do return EXCEPTION
+		if done do break
 		r: Value
 		if is_map {
 			if v.tag != .object {
@@ -336,12 +336,12 @@ collection_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 	class := Class_ID(magic >> 4)
 	op    := magic & 15
 	ms    := this_map(ctx, this, class)
-	if ms == nil { return EXCEPTION }
+	if ms == nil do return EXCEPTION
 	key  := arg(args, 0)
 	weak := ms.is_weak
 	switch op {
 	case MAP_GET:
-		if weak && !can_be_held_weakly(rt, key) { return UNDEFINED }
+		if weak && !can_be_held_weakly(rt, key) do return UNDEFINED
 		i := map_find(rt, ms, key)
 		return i < 0 ?UNDEFINED: ms.entries.data[i].value
 	case MAP_SET:
@@ -353,12 +353,12 @@ collection_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 		if map_find(rt, ms, key) < 0 { map_set(rt, ms, weak ?held_weakly(key): key, UNDEFINED) }
 		return this
 	case MAP_HAS:
-		if weak && !can_be_held_weakly(rt, key) { return FALSE }
+		if weak && !can_be_held_weakly(rt, key) do return FALSE
 		return mk_bool(map_find(rt, ms, key) >= 0)
 	case MAP_DELETE:
-		if weak && !can_be_held_weakly(rt, key) { return FALSE }
+		if weak && !can_be_held_weakly(rt, key) do return FALSE
 		i := map_find(rt, ms, key)
-		if i < 0 { return FALSE }
+		if i < 0 do return FALSE
 		map_delete_index(rt, ms, i)
 		return TRUE
 	case MAP_CLEAR:
@@ -372,12 +372,12 @@ collection_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 		k := key
 		if k.tag == .float && k.u.f == 0 { k = mk_int(0) }
 		i := map_find(rt, ms, k)
-		if i >= 0 { return ms.entries.data[i].value }
+		if i >= 0 do return ms.entries.data[i].value
 		v := arg(args, 1)
 		if op == MAP_GET_OR_INSERT_COMPUTED {
 			if !is_callable(v) { return throw_type_error(ctx, "callback is not a function") }
 			v = call(ctx, v, UNDEFINED, {k})
-			if is_exception(v) { return EXCEPTION }
+			if is_exception(v) do return EXCEPTION
 		}
 		map_set(rt, ms, weak ?held_weakly(k): k, v)
 		return v
@@ -389,7 +389,7 @@ collection_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 collection_for_each :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	ms := this_map(ctx, this, Class_ID(magic))
-	if ms == nil { return EXCEPTION }
+	if ms == nil do return EXCEPTION
 	cb := arg(args, 0)
 	if !is_callable(cb) { return throw_type_error(ctx, "callback is not a function") }
 	this_arg     := arg(args, 1)
@@ -400,7 +400,7 @@ collection_for_each :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 	for i := 0; i < ms.entries.count; i += 1 {
 		temp_reset(rt, m)
 		e := ms.entries.data[i]
-		if e.deleted { continue }
+		if e.deleted do continue
 		root(rt, e.key)
 		root(rt, e.value)
 		r: Value
@@ -409,7 +409,7 @@ collection_for_each :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 		} else {
 			r = call(ctx, cb, this_arg, {e.value, e.key, this})
 		}
-		if is_exception(r) { return EXCEPTION }
+		if is_exception(r) do return EXCEPTION
 	}
 
 	return UNDEFINED
@@ -417,10 +417,10 @@ collection_for_each :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 
 // keys / values / entries: magic = (class << 4) | kind (0 keys, 1 values, 2 entries)
 @(private = "file")
-collection_iter :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+collection_iter :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	class := Class_ID(magic >> 4)
 	ms    := this_map(ctx, this, class)
-	if ms == nil { return EXCEPTION }
+	if ms == nil do return EXCEPTION
 	kind: Iter_Kind
 	if class == .jsmap {
 		kinds := [3]Iter_Kind {.map_keys, .map_values, .map_entries}
@@ -436,18 +436,18 @@ collection_iter :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 }
 
 @(private = "file")
-collection_iter_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+collection_iter_next :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> Value {
 	rt  := ctx.rt
 	cls := Class_ID(magic)
 	if this.tag != .object || as_obj(this).class != cls { return throw_type_error(ctx, "incompatible iterator") }
 	st := as_obj(this).data.(^Iter_State)
-	if st.done { return iter_result(ctx, UNDEFINED, true) }
+	if st.done do return iter_result(ctx, UNDEFINED, true)
 	ms := as_obj(st.target).data.(^Map_State)
 
 	for st.index < i64(ms.entries.count) {
 		e        := ms.entries.data[st.index]
 		st.index += 1
-		if e.deleted { continue }
+		if e.deleted do continue
 		v: Value
 		#partial switch st.kind {
 		case .map_keys, .set_values:
@@ -487,9 +487,9 @@ get_set_record :: proc(ctx: ^_Pkg_Context, v: Value) -> (Set_Record, bool) {
 		return {}, false
 	}
 	rs := get(ctx, v, pa(.A_size))
-	if is_exception(rs) { return {}, false }
+	if is_exception(rs) do return {}, false
 	n, ok := to_number(ctx, rs)
-	if !ok { return {}, false }
+	if !ok do return {}, false
 	if n != n {
 		throw_type_error(ctx, "size is NaN")
 		return {}, false
@@ -500,13 +500,13 @@ get_set_record :: proc(ctx: ^_Pkg_Context, v: Value) -> (Set_Record, bool) {
 		return {}, false
 	}
 	has := get(ctx, v, pa(.A_has))
-	if is_exception(has) { return {}, false }
+	if is_exception(has) do return {}, false
 	if !is_callable(has) {
 		throw_type_error(ctx, "has is not a function")
 		return {}, false
 	}
 	keys := get(ctx, v, pa(.A_keys))
-	if is_exception(keys) { return {}, false }
+	if is_exception(keys) do return {}, false
 	if !is_callable(keys) {
 		throw_type_error(ctx, "keys is not a function")
 		return {}, false
@@ -529,24 +529,24 @@ set_copy :: proc(ctx: ^_Pkg_Context, ms: ^Map_State) -> ^Object {
 set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
 	ms := this_map(ctx, this, .set)
-	if ms == nil { return EXCEPTION }
+	if ms == nil do return EXCEPTION
 	rec, ok := get_set_record(ctx, arg(args, 0))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	iterate_keys :: proc(ctx: ^_Pkg_Context, rec: Set_Record, fn: proc(ctx: ^_Pkg_Context, k: Value, data: rawptr) -> int, data: rawptr) -> int {
 		it := call(ctx, rec.keys, rec.obj, {})
-		if is_exception(it) { return -1 }
+		if is_exception(it) do return -1
 		if it.tag != .object { throw_type_error(ctx, "keys() result is not an object"); return -1 }
 		next := get(ctx, it, pa(.A_next))
-		if is_exception(next) { return -1 }
+		if is_exception(next) do return -1
 
 		for {
 			v, done, ok := iterator_step_value(ctx, it, next)
-			if !ok { return -1 }
-			if done { return 0 }
+			if !ok do return -1
+			if done do return 0
 			r := fn(ctx, v, data)
 			if r != 0 {
 				if r > 0 {
-					if iterator_close(ctx, it, false) < 0 { return -1 }
+					if iterator_close(ctx, it, false) < 0 do return -1
 				}
 				return r
 			}
@@ -555,7 +555,7 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 
 	call_has :: proc(ctx: ^_Pkg_Context, rec: Set_Record, k: Value) -> int {
 		r := call(ctx, rec.has, rec.obj, {k})
-		if is_exception(r) { return -1 }
+		if is_exception(r) do return -1
 		return to_boolean(r) ?1: 0
 	}
 	switch magic {
@@ -583,7 +583,7 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 				}
 				return 0
 			}, &d)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_obj(res)
 	case 1:
 		res := map_new(ctx, ctx.class_proto[.set], .set)
@@ -594,9 +594,9 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 
 			for i := 0; i < ms.entries.count; i += 1 {
 				e := ms.entries.data[i]
-				if e.deleted { continue }
+				if e.deleted do continue
 				h := call_has(ctx, rec, e.key)
-				if h < 0 { return EXCEPTION }
+				if h < 0 do return EXCEPTION
 				if h == 1 { map_set(rt, rs, e.key, UNDEFINED) }
 			}
 		} else {
@@ -612,7 +612,7 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 					if map_find(ctx.rt, d.src, key) >= 0 { map_set(ctx.rt, d.res, key, UNDEFINED) }
 					return 0
 				}, &d)
-			if r < 0 { return EXCEPTION }
+			if r < 0 do return EXCEPTION
 		}
 		return mk_obj(res)
 	case 2:
@@ -621,9 +621,9 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 		if f64(ms.live) <= rec.size {
 			for i := 0; i < ms.entries.count; i += 1 {
 				e := ms.entries.data[i]
-				if e.deleted { continue }
+				if e.deleted do continue
 				h := call_has(ctx, rec, e.key)
-				if h < 0 { return EXCEPTION }
+				if h < 0 do return EXCEPTION
 				if h == 1 {
 					j := map_find(rt, rs, e.key)
 					if j >= 0 { map_delete_index(rt, rs, j) }
@@ -636,30 +636,30 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 					if j >= 0 { map_delete_index(ctx.rt, rs, j) }
 					return 0
 				}, rs)
-			if r < 0 { return EXCEPTION }
+			if r < 0 do return EXCEPTION
 		}
 		return mk_obj(res)
 	case 4:
-		if f64(ms.live) > rec.size { return FALSE }
+		if f64(ms.live) > rec.size do return FALSE
 		ms.iterators += 1
 		defer ms.iterators -= 1
 
 		for i := 0; i < ms.entries.count; i += 1 {
 			e := ms.entries.data[i]
-			if e.deleted { continue }
+			if e.deleted do continue
 			h := call_has(ctx, rec, e.key)
-			if h < 0 { return EXCEPTION }
-			if h == 0 { return FALSE }
+			if h < 0 do return EXCEPTION
+			if h == 0 do return FALSE
 		}
 
 		return TRUE
 	case 5:
-		if f64(ms.live) < rec.size { return FALSE }
+		if f64(ms.live) < rec.size do return FALSE
 		r := iterate_keys(ctx, rec, proc(ctx: ^_Pkg_Context, k: Value, data: rawptr) -> int {
 				ms := cast(^Map_State) data
 				return map_find(ctx.rt, ms, k) < 0 ?1: 0
 			}, ms)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 0)
 	case 6:
 		if f64(ms.live) <= rec.size {
@@ -668,10 +668,10 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 
 			for i := 0; i < ms.entries.count; i += 1 {
 				e := ms.entries.data[i]
-				if e.deleted { continue }
+				if e.deleted do continue
 				h := call_has(ctx, rec, e.key)
-				if h < 0 { return EXCEPTION }
-				if h == 1 { return FALSE }
+				if h < 0 do return EXCEPTION
+				if h == 1 do return FALSE
 			}
 
 			return TRUE
@@ -680,7 +680,7 @@ set_algebra :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 				ms := cast(^Map_State) data
 				return map_find(ctx.rt, ms, k) >= 0 ?1: 0
 			}, ms)
-		if r < 0 { return EXCEPTION }
+		if r < 0 do return EXCEPTION
 		return mk_bool(r == 0)
 	}
 	return UNDEFINED
@@ -757,11 +757,11 @@ init_mapset_builtins :: proc(ctx: ^_Pkg_Context) {
 // --- WeakRef / FinalizationRegistry ---
 
 @(private = "file")
-weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	t := arg(args, 0)
 	if !can_be_held_weakly(ctx.rt, t) { return throw_type_error(ctx, "WeakRef: invalid target") }
 	proto, ok := proto_from_ctor(ctx, nt, .weakref)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o       := object_new_proto(ctx, proto, .weakref)
 	d       := (memory.new(Weak_Ref_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.target = held_weakly(t)
@@ -771,18 +771,18 @@ weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -
 }
 
 @(private = "file")
-weakref_deref :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+weakref_deref :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Value {
 	o := this_class(ctx, this, .weakref, "WeakRef")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	return o.data.(^Weak_Ref_Data).target
 }
 
 @(private = "file")
-finrec_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
+finrec_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Value {
 	cb := arg(args, 0)
 	if !is_callable(cb) { return throw_type_error(ctx, "cleanup callback is not a function") }
 	proto, ok := proto_from_ctor(ctx, nt, .finrec)
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	o         := object_new_proto(ctx, proto, .finrec)
 	d         := (memory.new(Fin_Rec_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.callback = cb
@@ -794,10 +794,10 @@ finrec_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) ->
 }
 
 @(private = "file")
-finrec_register :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+finrec_register :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	rt := ctx.rt
 	o  := this_class(ctx, this, .finrec, "FinalizationRegistry")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	d     := o.data.(^Fin_Rec_Data)
 	t     := arg(args, 0)
 	held  := arg(args, 1)
@@ -805,14 +805,14 @@ finrec_register :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 	if !can_be_held_weakly(rt, t) { return throw_type_error(ctx, "register: invalid target") }
 	if same_value(ctx, t, held) { return throw_type_error(ctx, "register: target and held value must differ") }
 	if !is_undefined(token) && !can_be_held_weakly(rt, token) { return throw_type_error(ctx, "register: invalid unregister token") }
-	collections.append(&d.cells, Fin_Rec_Cell {target = held_weakly(t), held = held, token = held_weakly(token)})
+	collections.append(&d.cells, Fin_Rec_Cell {target = held_weakly(t), .held, token = held_weakly(token)})
 	return UNDEFINED
 }
 
 @(private = "file")
-finrec_unregister :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+finrec_unregister :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	o := this_class(ctx, this, .finrec, "FinalizationRegistry")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	d     := o.data.(^Fin_Rec_Data)
 	token := arg(args, 0)
 	if !can_be_held_weakly(ctx.rt, token) { return throw_type_error(ctx, "unregister: invalid token") }
@@ -831,9 +831,9 @@ finrec_unregister :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 }
 
 @(private = "file")
-finrec_cleanup_some :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
+finrec_cleanup_some :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	o := this_class(ctx, this, .finrec, "FinalizationRegistry")
-	if o == nil { return EXCEPTION }
+	if o == nil do return EXCEPTION
 	cb := arg(args, 0)
 	if !is_undefined(cb) && !is_callable(cb) { return throw_type_error(ctx, "callback is not a function") }
 	return UNDEFINED

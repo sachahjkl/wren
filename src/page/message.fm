@@ -29,9 +29,9 @@ Message_Payload :: struct {
 // page or is listed twice (DataCloneError in the platform).
 message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payload, dom.Error) {
 	for h, i in buffers {
-		if buffer_get(p, h) == nil { return {}, .Invalid_Handle }
+		if buffer_get(p, h) == nil do return {}, .Invalid_Handle
 
-		for j in 0..<i { if buffers[j] == h { return {}, .Invalid_Argument } }
+		for j in 0..<i { if buffers[j] == h do return {}, .Invalid_Argument }
 	}
 
 	a := base.process_allocator()
@@ -46,7 +46,7 @@ message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payl
 	for h, i in buffers {
 		b   := buffer_get(p, h)
 		n   := b.bytes.count
-		out := (memory.make_slice(byte, int(n), a) or_else nil)
+		out := (memory.make_slice(byte, n, a) or_else nil)
 		copy(out, collections.array_to_slice(&b.bytes))
 		collections.array_destroy(&b.bytes)
 		b.bytes      = {}
@@ -62,7 +62,7 @@ message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payl
 // `allocator`; `text` is a copy as well. Fails when the page cannot hold the bytes (its memory ceiling): the payload is
 // then left intact.
 message_deliver :: proc(p: ^Page, m: ^Message_Payload, owner: u32, allocator: Allocator = context.allocator) -> (msg: Message, ok: bool) {
-	if p.held + m.bytes > p.settings.max_fetch_bytes { return {}, false }
+	if p.held + m.bytes > p.settings.max_fetch_bytes do return {}, false
 	msg.text    = (strings.clone(m.text, allocator) or_else "")
 	msg.buffers = (memory.make_slice(u64, len(m.buffers), allocator) or_else nil)
 

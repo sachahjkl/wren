@@ -19,8 +19,8 @@ first_text_of :: proc(f: ^Fixture, id: string) -> base.Handle {
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, x)
-		if n == nil { continue }
-		if n.kind == .Text { return x }
+		if n == nil do continue
+		if n.kind == .Text do return x
 
 		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { collections.append(&stack, c) }
 	}
@@ -98,8 +98,7 @@ item_ranges :: proc(t: ^testing.T) {
 	n     := 0
 
 	for i in 0..<f.l.items.count {
-		a, b, ok := item_range(&f.l, f.doc, i, {hello, 2}, {bold, 2})
-		if !ok { continue }
+		a, b := item_range(&f.l, f.doc, i, {hello, 2}, {bold, 2}) or_continue
 		node, _, _, _ := item_source(&f.l, f.doc, i)
 		if node == hello { testing.expect_value(t, f.l.items.data[i].text[a:b], "llo ") }
 		if node == bold { testing.expect_value(t, f.l.items.data[i].text[a:b], "bo") }

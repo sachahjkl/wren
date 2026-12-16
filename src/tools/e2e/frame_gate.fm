@@ -10,17 +10,15 @@
 //     own script; and when the frame has gone on to its build, it is deferred. What holds the script is the state: it runs until the window has its new size.
 
 fmt :: #import "std:format"
-#import "std:sync"
 win :: #import "std:sys/windows"
 #import "std:testing"
 thread :: #import "std:threads"
 #import "trame:platform"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") GATE_SIZE :: [2]int {1000, 700}
-@(private = "file") RESIZED_SIZE :: [2]int {900, 620}
-@(private = "file") RESIZED_AGAIN :: [2]int {860, 600}
+@(private = "file") GATE_SIZE :: [1000, 700]
+@(private = "file") RESIZED_SIZE :: [900, 620]
+@(private = "file") RESIZED_AGAIN :: [860, 600]
 @(private = "file") DRAG_STEPS :: 8
 @(private = "file") DND_FROM :: e2e.Point {50, 30}
 @(private = "file") DND_TO :: e2e.Point {100, 150}
@@ -98,7 +96,7 @@ stand_in :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 	if msg != WM_IN_THE_POLL { return CallWindowProcW(in_poll.procedure, hwnd, msg, wparam, lparam) }
 	context = in_poll.s.test
 	g      := platform.frame_gate()
-	if in_poll.reached || g.stage != .Polling || g.kind != .Light { return 0 } // (the polls of full frames come by too)
+	if in_poll.reached || g.stage != .Polling || g.kind != .Light do return 0 // (the polls of full frames come by too)
 	in_poll.reached = true
 	in_poll.at_poll = numbers(in_poll.s)
 	call :: proc(msg: win.UINT) { CallWindowProcW(in_poll.procedure, in_poll.window, msg, 0, 0) }
@@ -139,7 +137,7 @@ window.hold = () => setTimeout(() => {{
 	h := hwnd_of(s)
 	show_unseen(h)
 	e2e.wait_frames(s)
-	in_poll = {s = s, window = h}
+	in_poll = {.s, window = h}
 	in_poll.procedure = win.WNDPROC(rawptr(uintptr(win.GetWindowLongPtrW(h, GWLP_WNDPROC))))
 	win.SetWindowLongPtrW(h, GWLP_WNDPROC, int(uintptr(rawptr(stand_in))))
 	defer win.SetWindowLongPtrW(h, GWLP_WNDPROC, int(uintptr(rawptr(in_poll.procedure))))

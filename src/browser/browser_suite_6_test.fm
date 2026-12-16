@@ -1,6 +1,5 @@
 #module browser
 
-#import "base:runtime"
 #import "std:collections"
 #import "std:math"
 #import "std:memory"
@@ -29,7 +28,7 @@ time :: #import "std:temporal"
 // tab drag test
 @(private = "file")
 row_zone :: proc(n: int, offset: f32 = 0) -> Drop_Zone {
-	return {rect = {{100, 0}, {500, 36}}, pitch = 100, n = n, offset = offset, valid = true}
+	return {rect = {{100, 0}, {500, 36}}, pitch = 100, .n, .offset, valid = true}
 }
 
 @(test)
@@ -82,7 +81,7 @@ pick_drop_finds_the_window_under_the_pointer :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, w, 1)
 	testing.expect_value(t, at, 1)
-	w, _, ok = pick_drop(origins, zones, -1, {1300, 510})
+	w, _, _ = pick_drop(origins, zones, -1, {1300, 510})
 	testing.expect_value(t, w, 2)
 	// the window being carried is skipped, even when the pointer is over its own bar
 	_, _, ok = pick_drop(origins, zones, 1, {1180, 10})
@@ -111,17 +110,17 @@ drop_slot_in_a_row_follows_pins_and_groups :: proc(t: ^testing.T) {
 
 	for _, i in ts { tabs[i] = &ts[i] }
 
-	s := drop_slot_row(tabs[:], 100, 30, false) // over the first pinned tab: after the pinned ones
+	s := drop_slot_row(tabs, 100, 30, false) // over the first pinned tab: after the pinned ones
 	testing.expect(t, s.index == 2 && s.group == 0 && !s.pinned && s.mark == 200, "a tab that is not pinned goes after the pinned ones, the mark there")
-	s = drop_slot_row(tabs[:], 100, 330, false) // between the two tabs of group 1
+	s = drop_slot_row(tabs, 100, 330, false) // between the two tabs of group 1
 	testing.expect(t, s.index == 3 && s.group == 1 && s.mark == 300, "between two tabs of a group it joins it")
-	s = drop_slot_row(tabs[:], 100, 420, false) // after group 1, before a tab in none
+	s = drop_slot_row(tabs, 100, 420, false) // after group 1, before a tab in none
 	testing.expect(t, s.index == 4 && s.group == 0, "at a group's edge it stays out")
-	s = drop_slot_row(tabs[:], 100, 640, false) // after group 2's only tab
+	s = drop_slot_row(tabs, 100, 640, false) // after group 2's only tab
 	testing.expect(t, s.index == 6 && s.group == 0, "after a group's last tab: out of it")
-	s = drop_slot_row(tabs[:], 100, 5000, false)
+	s = drop_slot_row(tabs, 100, 5000, false)
 	testing.expect(t, s.index == 7 && s.mark == 700, "beyond the last tab: at the end")
-	s = drop_slot_row(tabs[:], 100, 640, true) // a pinned tab carried over the others
+	s = drop_slot_row(tabs, 100, 640, true) // a pinned tab carried over the others
 	testing.expect(t, s.index == 2 && s.pinned && s.group == 0 && s.mark == 200, "a pinned tab goes at the end of the pinned ones")
 }
 
@@ -139,22 +138,22 @@ drop_slot_in_the_list_follows_headers_and_groups :: proc(t: ^testing.T) {
 	groups := []Tab_Group {{id = 7}, {id = 8, collapsed = true}}
 	items: collections.Array(Side_Item)
 	defer collections.destroy(&items)
-	total := side_list_layout(tabs[:], groups, 40, 30, &items)
+	total := side_list_layout(tabs, groups, 40, 30, &items)
 	// rows: tab 1 (0-40), header 7 (40-70), tab 2 (70-110), tab 3 (110-150), tab 4 (150-190), header 8 (190-220), collapsed
 	testing.expect_value(t, total, f32(220))
-	s := drop_slot_list(collections.to_slice(&items), tabs[:], groups, 10)
+	s := drop_slot_list(collections.to_slice(&items), tabs, groups, 10)
 	testing.expect(t, s.index == 1 && s.group == 0 && s.mark == 0 && !s.pinned, "the upper half of the first row: before it (after the pinned tab)")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 50)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 50)
 	testing.expect(t, s.index == 2 && s.group == 0 && s.mark == 40, "a header's upper half: before its group, out of it")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 65)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 65)
 	testing.expect(t, s.index == 2 && s.group == 7 && s.mark == 70, "its lower half: the start of the group, in it")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 140)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 140)
 	testing.expect(t, s.index == 4 && s.group == 7 && s.mark == 150, "the lower half of a group's last tab: at its end, in it")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 160)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 160)
 	testing.expect(t, s.index == 4 && s.group == 0 && s.mark == 150, "the upper half of the next tab, in no group: the same place, out of it")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 215)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 215)
 	testing.expect(t, s.index == 6 && s.group == 0 && s.mark == 220, "a collapsed group's header, lower half: after the group, out of it")
-	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 1000)
+	s = drop_slot_list(collections.to_slice(&items), tabs, groups, 1000)
 	testing.expect(t, s.index == 6 && s.mark == 220, "below the last row: at the end")
 }
 
@@ -499,7 +498,7 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	app_fonts_init(app)
 	ok: bool
 	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	app.chrome_pal = {bg = 0x182028ff, text = 0xf0f0f0ff}
 	win := platform.Window {dpi_scale = 1}
 	src := Browser_Window {win = &win, zone = row_zone(4)}
@@ -548,7 +547,7 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	defer { collections.destroy(&app.windows); app.windows = nil }
 	app.tab_drag = {active = true, system = true, tab = tab.id, source = target.id}
 	Frame :: struct { app: ^App, wnd: ^Browser_Window, source, target: ^ui.Box, accent: draw.Color, hidden: bool }
-	frame := Frame {app = app, wnd = &target}
+	frame := Frame {.app, wnd = &target}
 	ui.build_frame(s, {
 			window_size = {320, 36}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 			base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(36)}, font = app.ui_font, font_size = 15},
@@ -574,10 +573,10 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 tab_drag_reorder_detach_and_return_keeps_page :: proc(t: ^testing.T) {
 	app := test_app(t)
 	a   := platform.open_window_offscreen("bar", {800, 600})
-	if !testing.expect(t, a != nil) { return }
+	if !testing.expect(t, a != nil) do return
 	defer platform.destroy_window(a)
 	b := platform.open_window_offscreen("detached", {800, 600})
-	if !testing.expect(t, b != nil) { return }
+	if !testing.expect(t, b != nil) do return
 	defer platform.destroy_window(b)
 	src      := Browser_Window {id = 54, win = a, zone = row_zone(2)}
 	detached := Browser_Window {id = 55, win = b, zone = row_zone(1)}
@@ -659,9 +658,9 @@ tab_groups_test__ids_of :: proc(tabs: []^Tab) -> []u64 {
 
 @(private = "file")
 same :: proc(a, b: []u64) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for x, i in a { if x != b[i] { return false } }
+	for x, i in a { if x != b[i] do return false }
 
 	return true
 }
@@ -810,7 +809,7 @@ session_keeps_pins_and_groups :: proc(t: ^testing.T) {
 		{url = "https://d.test/"},
 	}
 	groups := []Session_Group {{id = 4, name = "Work\tand\nplay", color = .Green, collapsed = true}}
-	text   := session_serialize_windows([]Session_Window {{tabs = tabs, current = 2, groups = groups}}, 4096, 4096)
+	text   := session_serialize_windows([]Session_Window {{.tabs, current = 2, .groups}}, 4096, 4096)
 	ws, ok := session_parse_windows(text, 100, 4096)
 	testing.expect(t, ok)
 	testing.expect_value(t, len(ws), 1)
@@ -884,18 +883,18 @@ tabs_position_preferences :: proc(t: ^testing.T) {
 		testing.expect_value(t, tab_settings_from_prefs(&p).position, pos)
 	}
 
-	testing.expect(t, config.set_from_string(&p, "browser.tabs.position", "bottom", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.position", "bottom", .User) != .None)
 	testing.expect_value(t, tab_settings_from_prefs(&p).position, Tabs_Position.Right) // a refused value changes nothing
 
-	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "50", .User) != config.Set_Error.None)
-	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "5000", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "50", .User) != .None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "5000", .User) != .None)
 	testing.expect_value(t, config.set_from_string(&p, "browser.tabs.sidebar_width", "300", .User), config.Set_Error.None)
 	testing.expect_value(t, config.set_from_string(&p, "browser.tabs.sidebar_collapsed", "true", .User), config.Set_Error.None)
 	s = tab_settings_from_prefs(&p)
 	testing.expect_value(t, s.side_w, 300)
 	testing.expect(t, s.side_collapsed)
-	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_collapsed_width", "10", .User) != config.Set_Error.None)
-	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_row_em", "0.5", .User) != config.Set_Error.None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_collapsed_width", "10", .User) != .None)
+	testing.expect(t, config.set_from_string(&p, "browser.tabs.sidebar_row_em", "0.5", .User) != .None)
 }
 
 // The sidebar is as wide as asked, between its minimum and half of the window; icons only: its own narrow width.
@@ -1010,7 +1009,7 @@ sidebar_builds_only_the_visible_rows :: proc(t: ^testing.T) {
 	f, l = side_visible_rows(4000, 4200, 400, 40, 1000, 80) // heading down by a few rows: they are built already
 	testing.expect_value(t, f, 98)
 	testing.expect_value(t, l, 117)
-	f, l = side_visible_rows(0, 30000, 400, 40, 1000, 80) // a jump far away: not what is on the way
+	_, l = side_visible_rows(0, 30000, 400, 40, 1000, 80) // a jump far away: not what is on the way
 	testing.expect_value(t, l, 12 + 20) // (target held to two views from the offset)
 	f, l = side_visible_rows(39700, 39700, 400, 40, 1000, 80) // the end
 	testing.expect_value(t, l, 1000)
@@ -1033,12 +1032,12 @@ strip_builds_only_the_visible_tabs :: proc(t: ^testing.T) {
 	f, l = strip_visible_tabs(35000, 1000, 70, 1000, 2)
 	testing.expect_value(t, f, 498)
 	testing.expect_value(t, l, 517)
-	f, l = strip_visible_tabs(69000, 1000, 70, 1000, 2) // the end
+	_, l = strip_visible_tabs(69000, 1000, 70, 1000, 2) // the end
 	testing.expect_value(t, l, 1000)
 	f, l = strip_visible_tabs(0, 1000, 200, 3, 2) // few tabs: all
 	testing.expect_value(t, f, 0)
 	testing.expect_value(t, l, 3)
-	f, l = strip_visible_tabs(0, 1000, 70, 0, 2)
+	_, l = strip_visible_tabs(0, 1000, 70, 0, 2)
 	testing.expect_value(t, l, 0)
 }
 
@@ -1060,8 +1059,8 @@ sidebar_rows_reorder_along_y :: proc(t: ^testing.T) {
 	testing.expect_value(t, strip_offset(100, 30, rh, 400, 5, true), 100) // in view already
 	testing.expect_value(t, strip_offset(0, 5, rh, 400, 4, true), 0) // everything fits
 	// the order is the strip's: moving a row moves the tab, and the current tab goes along
-	l   := [5]int {0, 1, 2, 3, 4}
-	cur := list_move(l[:], 0, drag_slot(3 * rh, rh, 5), 0)
+	l   := [0, 1, 2, 3, 4]
+	cur := list_move(l, 0, drag_slot(3 * rh, rh, 5), 0)
 	testing.expect_value(t, l, [5]int {1, 2, 3, 0, 4})
 	testing.expect_value(t, cur, 3)
 }
@@ -1144,7 +1143,7 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 	font.init(&fonts)
 	defer font.destroy(&fonts)
 	ui_font, ok := font.load_embedded(&fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok) { return }
+	if !testing.expect(t, ok) do return
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
@@ -1182,7 +1181,7 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 	}
 
 	c := ui.chrome_regions(s)
-	if !testing.expect_value(t, c.caption.count, 1) { return }
+	if !testing.expect_value(t, c.caption.count, 1) do return
 	testing.expect_value(t, c.caption.data[0].min, [2]f32 {0, 0})
 	testing.expect_value(t, c.caption.data[0].max, [2]f32 {_odin2fm_lc_0_WIN.x, H})
 	testing.expect_value(t, c.holes.count, 7) // the icon, back, forward, reload, the field, the shield, the menu
@@ -1253,9 +1252,9 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 	wnd := window_adopt_primary(app, win)
 	ok: bool
 	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-	if !testing.expect(t, ok, "embedded UI font") { return }
+	if !testing.expect(t, ok, "embedded UI font") do return
 	app.lucide, ok = font.load_embedded(&app.fonts, lucide.DATA)
-	if !testing.expect(t, ok, "embedded icon font") { return }
+	if !testing.expect(t, ok, "embedded icon font") do return
 	app_ui_init(app)
 	app_interface_init(app)
 	wnd.ui.caption_font_tried = true
@@ -1264,7 +1263,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 
 	find_box :: proc(s: ^ui.State, name: string) -> ^ui.Box {
 		for _me0 in s.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
-			if b.last_build == s.build_index && b.name == name { return b }
+			if b.last_build == s.build_index && b.name == name do return b
 		}
 
 		return nil
@@ -1345,7 +1344,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 	}
 }
 
-@(private = "file") _odin2fm_lc_1_WIN := [2]int {1280, 800}
+@(private = "file") _odin2fm_lc_1_WIN := [1280, 800]
 
 @(private = "file") _odin2fm_lc_0_WIN := [2]f32 {1000, 600}
 
@@ -1389,20 +1388,20 @@ browser_keys :: proc(t: ^testing.T) {
 @(test)
 tab_order_moves :: proc(t: ^testing.T) {
 	test_app(t)
-	l   := [5]int {0, 1, 2, 3, 4}
-	cur := list_move(l[:], 1, 3, 1) // the current tab dragged right
+	l   := [0, 1, 2, 3, 4]
+	cur := list_move(l, 1, 3, 1) // the current tab dragged right
 	testing.expect_value(t, l, [5]int {0, 2, 3, 1, 4})
 	testing.expect_value(t, cur, 3)
-	cur = list_move(l[:], 4, 0, 1) // another tab moves in front of the current one
+	cur = list_move(l, 4, 0, 1) // another tab moves in front of the current one
 	testing.expect_value(t, l, [5]int {4, 0, 2, 3, 1})
 	testing.expect_value(t, cur, 2)
-	cur = list_move(l[:], 0, 4, 3) // a tab from before the current one goes after it
+	cur = list_move(l, 0, 4, 3) // a tab from before the current one goes after it
 	testing.expect_value(t, l, [5]int {0, 2, 3, 1, 4})
 	testing.expect_value(t, cur, 2)
-	cur = list_move(l[:], 2, 2, 2) // nowhere
+	cur = list_move(l, 2, 2, 2) // nowhere
 	testing.expect_value(t, l, [5]int {0, 2, 3, 1, 4})
 	testing.expect_value(t, cur, 2)
-	cur = list_move(l[:], 7, 0, 2) // out of range: nothing
+	cur = list_move(l, 7, 0, 2) // out of range: nothing
 	testing.expect_value(t, l, [5]int {0, 2, 3, 1, 4})
 	testing.expect_value(t, cur, 2)
 }
@@ -1519,7 +1518,7 @@ tree_rows_fold_except_toward_the_current_tab :: proc(t: ^testing.T) {
 @(test)
 tree_survives_the_session :: proc(t: ^testing.T) {
 	tabs        := []Session_Tab {{url = "https://a.example/"}, {url = "https://b.example/", parent = 1, fold = true}, {url = "https://c.example/", parent = 2}}
-	text        := session_serialize_windows({{tabs = tabs, current = 0}}, 4096, 4096)
+	text        := session_serialize_windows({{.tabs, current = 0}}, 4096, 4096)
 	back, _, ok := session_parse_tabs(text, 100, 4096)
 	testing.expect(t, ok)
 	testing.expect_value(t, len(back), 3)
@@ -1614,13 +1613,13 @@ tree_elbow_geometry_has_no_overlap_at_any_dpi :: proc(t: ^testing.T) {
 test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewport: lay.Vec2, scale: f32 = 1) {
 	ls := lay.settings_default()
 	lay.run(l, lay.Input {
-			doc = doc, styled = st, settings = &ls,
+			.doc, styled = st, settings = &ls,
 			text = lay.Text_Api {
 				font    = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
 				width   = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },
 				metrics = proc(_: rawptr, _: lay.Font, sz: f32) -> lay.Font_Metrics { return { ascent = sz * 0.8, descent = sz * 0.2, x_height = sz * 0.5 } },
 			},
-			viewport = viewport, scale = scale, band_h = 256,
+			.viewport, .scale, band_h = 256,
 		})
 }
 
@@ -1812,7 +1811,7 @@ cf_close :: proc(f: ^Caret_Fx) {
 
 @(private = "file")
 text_items :: proc(f: ^Caret_Fx, needle: string) -> ^lay.Display_Item {
-	for &it in collections.to_slice(&f.l.items) { if it.kind == .Text && strings.contains(it.text, needle) { return &it } }
+	for &it in collections.to_slice(&f.l.items) { if it.kind == .Text && strings.contains(it.text, needle) do return &it }
 
 	return nil
 }
@@ -1836,7 +1835,7 @@ caret_through_clusters :: proc(t: ^testing.T) {
 		prev := text_item_caret_x(&f.l, it, 0)
 
 		for i in 1..=len(it.text) {
-			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
+			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 do continue
 			x := text_item_caret_x(&f.l, it, i)
 			testing.expectf(t, x > prev, "caret {} not after {}", i, i - 1)
 			testing.expect_value(t, text_item_hit(&f.l, it, x), i)
@@ -1878,13 +1877,13 @@ selection_positions_through_clusters :: proc(t: ^testing.T) {
 	for needle in ([]string { "office", "\u0633" }) {
 		it := text_items(f, needle)
 		testing.expect(t, it != nil)
-		if it == nil { continue }
+		if it == nil do continue
 		node := it.node
 		if n := dom.get(f.doc, node); n != nil && n.kind != .Text { node = n.first_child }
 		y := (it.rect.min.y + it.rect.max.y) * 0.5
 
 		for i in 0..=len(it.text) {
-			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
+			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 do continue
 			x := lay.item_caret_x(&f.l, it, i, api)
 			testing.expectf(t, abs(it.rect.min.x + x - text_item_caret_x(&f.l, it, i)) < 0.01, "{:q}: layout and shell carets agree at {}", needle, i)
 			pos, ok := lay.position_at(&f.l, f.doc, f.st, {it.rect.min.x + x, y}, {600, 400}, 0, api)
@@ -2024,7 +2023,7 @@ finger_gestures_to_scrolling_and_zoom :: proc(t: ^testing.T) {
 @(test)
 every_phase_is_a_region_of_wpa :: proc(t: ^testing.T) {
 	for p in Phase {
-		if p == .None { continue }
+		if p == .None do continue
 
 		for opcode in ([]int { 1, 2 }) {
 			event := fmt.temp(`Name="{}" Opcode="{}"`, (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p), opcode)
@@ -2055,13 +2054,13 @@ INDEX_JOB_LOOK_MS :: 2
 
 @(private = "file")
 visit_list :: proc(spec: []struct { url, title: string, n: int, age_days: i64 }) -> collections.Array(Visit) {
-	out    := collections.array_make(Visit, 0, context.allocator)
-	id: u64 = 0
+	out := collections.array_make(Visit, 0, context.allocator)
+	id: u64
 
 	for s in spec {
 		for k in 0..<s.n {
 			id += 1
-			collections.append(&out, Visit {id = id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
+			collections.append(&out, Visit {.id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
 		}
 	}
 
@@ -2171,7 +2170,7 @@ urlbar_autofill :: proc(t: ^testing.T) {
 	}
 	text, address, ok := fill(&x, "git")
 	testing.expect(t, ok && text == "github.com/" && address == "https://github.com/", fmt.temp("{} {}", text, address))
-	text, address, ok = fill(&x, "Git")
+	text, _, ok = fill(&x, "Git")
 	testing.expect(t, ok && text == "Github.com/", "what was typed keeps its letters")
 	text, address, ok = fill(&x, "github.com/od")
 	testing.expect(t, ok && text == "github.com/odin-lang/" && address == "https://github.com/odin-lang/", fmt.temp("{} {}", text, address))
@@ -2369,7 +2368,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	saved_ghist, saved_hcfg, saved_ub := app.ghist, app.hcfg, app.ub
 	defer { app.ghist, app.hcfg, app.ub = saved_ghist, saved_hcfg, saved_ub }
 	app.hcfg   = {global = true, max_visits = 100_000, max_url_bytes = 8192}
-	app.ub     = {app = app}
+	app.ub     = {.app}
 	app.ub.cfg = {enabled = true, history = true, max_rows = 8, min_chars = 1}
 	uv        := urlbar_view(app)
 	app.ghist  = {}
@@ -2434,7 +2433,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 		u     := i % 12_000
 		url   := fmt.to_string("https://{}/section-{}/page-{}?q={}", hosts[u % len(hosts)], u / 97, u, u * 7, allocator = context.allocator)
 		title := fmt.to_string("Page {} of {}: article about topic {}", u, hosts[u % len(hosts)], u % 300, allocator = context.allocator)
-		collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, url = url, title = title})
+		collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, .url, .title})
 	}
 
 	x: Url_Index

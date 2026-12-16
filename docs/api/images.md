@@ -23,7 +23,7 @@ Checked by the browser on every call (`lookup_HTMLImageElement`).
 i32 HTMLImageElement_naturalWidth(HTMLImageElement image)
 ```
 
-Host: `HTMLImageElement_naturalWidth :: proc(c: ^Call, image: Api_HTMLImageElement) -> i32`
+Host: `api_host_html_image_element_natural_width :: proc(c: ^Call, image: Api_HTMLImageElement) -> i32`
 
 ### `HTMLImageElement_naturalHeight`
 
@@ -31,7 +31,7 @@ Host: `HTMLImageElement_naturalWidth :: proc(c: ^Call, image: Api_HTMLImageEleme
 i32 HTMLImageElement_naturalHeight(HTMLImageElement image)
 ```
 
-Host: `HTMLImageElement_naturalHeight :: proc(c: ^Call, image: Api_HTMLImageElement) -> i32`
+Host: `api_host_html_image_element_natural_height :: proc(c: ^Call, image: Api_HTMLImageElement) -> i32`
 
 ### `HTMLImageElement_complete`
 
@@ -39,7 +39,7 @@ Host: `HTMLImageElement_naturalHeight :: proc(c: ^Call, image: Api_HTMLImageElem
 bool HTMLImageElement_complete(HTMLImageElement image)
 ```
 
-Host: `HTMLImageElement_complete :: proc(c: ^Call, image: Api_HTMLImageElement) -> bool`
+Host: `api_host_html_image_element_complete :: proc(c: ^Call, image: Api_HTMLImageElement) -> bool`
 
 ### `HTMLImageElement_currentSrc`
 
@@ -49,7 +49,7 @@ string HTMLImageElement_currentSrc(HTMLImageElement image)
 
 The absolute URL of the chosen source ("" when none).
 
-Host: `HTMLImageElement_currentSrc :: proc(c: ^Call, image: Api_HTMLImageElement) -> string`
+Host: `api_host_html_image_element_current_src :: proc(c: ^Call, image: Api_HTMLImageElement) -> string`
 
 ### `HTMLImageElement_decode`
 
@@ -60,7 +60,7 @@ Promise HTMLImageElement_decode(HTMLImageElement image)
 image.decode(): settles (value 0) once decoded at its natural size; rejected with Encoding when it is broken or its
 source changes first.
 
-Host: `HTMLImageElement_decode :: proc(c: ^Call, image: Api_HTMLImageElement) -> u64`
+Host: `api_host_html_image_element_decode :: proc(c: ^Call, image: Api_HTMLImageElement) -> u64`
 
 ### `Image_decode`
 
@@ -72,5 +72,5 @@ Decodes an image file (PNG, JPEG, GIF, BMP, ICO, TIFF, WebP / AVIF where the cod
 threads: settles with a buffer of RGBA8 pixels (straight alpha, sRGB, rows top-down) as value and "<width>x<height>"
 as text (first frame of an animation). Rejected with Encoding (not an image, corrupt, over the limits) or Quota.
 
-Host: `Image_decode :: proc(c: ^Call, data: Api_Buffer) -> u64`
+Host: `api_host_image_decode :: proc(c: ^Call, data: Api_Buffer) -> u64`
 

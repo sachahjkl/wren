@@ -13,7 +13,7 @@ MAX_SEED_BYTES :: 256 << 10
 MAX_SEED_FILES :: 300
 
 // The folders that never hold seeds and are deep: a walk into them costs seconds.
-SKIPPED_DIRS :: [4]string {".git", "node_modules", "target", "build"}
+SKIPPED_DIRS :: [".git", "node_modules", "target", "build"]
 
 // A target's seeds: its inline ones, the ones it makes, the files of the repository it names (sorted, capped), then every
 // file of build/fuzz/<target>/corpus, uncapped: what a person put there on purpose.
@@ -37,8 +37,7 @@ load_corpus :: proc(t: ^Target) -> [][]u8 {
 	collections.append_slice(&paths, collections.to_slice(&own))
 
 	for p in collections.to_slice(&paths) {
-		data, err := os.read_entire_file(p, context.allocator)
-		if err != .None { continue }
+		data := os.read_entire_file(p, context.allocator) or_continue
 		if len(data) > MAX_SEED_BYTES { memory.free(data, context.allocator); continue }
 		collections.append(&out, data)
 	}
@@ -49,11 +48,11 @@ load_corpus :: proc(t: ^Target) -> [][]u8 {
 // The files under `dir` (recursively) whose name ends with one of `suffixes`; every file when `suffixes` is empty.
 collect :: proc(dir: string, suffixes: []string, out: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None { return }
+	if err != .None do return
 
 	walk: for e in entries {
 		if e.type == .Directory {
-			for s in SKIPPED_DIRS { if e.name == s { continue walk } }
+			for s in SKIPPED_DIRS { if e.name == s do continue walk }
 
 			collect(e.fullpath, suffixes, out)
 			continue

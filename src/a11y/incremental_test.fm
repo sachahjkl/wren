@@ -101,7 +101,7 @@ inc_update :: proc(f: ^Inc) -> bool {
 
 	for stack.count > 0 {
 		id := (collections.pop(&stack) or_else {})
-		if (collections.get(&keep, id) or_else {}) { continue }
+		if (collections.get(&keep, id) or_else {}) do continue
 		collections.set(&keep, id, true)
 		if k, ok := collections.get(&f.held, id); ok { collections.append_slice(&stack, k) }
 	}
@@ -257,12 +257,12 @@ patches_survive_many_random_changes :: proc(t: ^testing.T) {
 
 	seed: u32 = 12345
 	rnd :: proc(s: ^u32, n: int) -> int { s^ = s^ * 1103515245 + 12345; return int((s^ >> 8) % u32(max(n, 1))) }
-	attrs  := [8]string {"aria-label", "aria-hidden", "role", "title", "hidden", "aria-expanded", "aria-checked", "tabindex"}
-	values := [8]string {"x", "true", "button", "false", "list", "listitem", "none", "0"}
+	attrs  := ["aria-label", "aria-hidden", "role", "title", "hidden", "aria-expanded", "aria-checked", "tabindex"]
+	values := ["x", "true", "button", "false", "list", "listitem", "none", "0"]
 
 	for step in 0..<60 {
 		el := els.data[rnd(&seed, els.count)]
-		if dom.get(f.doc, el) == nil || !connected(f.doc, el) { continue }
+		if dom.get(f.doc, el) == nil || !connected(f.doc, el) do continue
 		switch rnd(&seed, 4) {
 		case 0: dom.set_attribute(f.doc, el, attrs[rnd(&seed, len(attrs))], values[rnd(&seed, len(values))])
 		case 1: dom.remove_attribute(f.doc, el, attrs[rnd(&seed, len(attrs))])
@@ -274,6 +274,6 @@ patches_survive_many_random_changes :: proc(t: ^testing.T) {
 			if n := dom.get(f.doc, el); n.first_child != base.NIL_HANDLE { dom.remove_child(f.doc, el, n.first_child) }
 		}
 		inc_check(t, &f, fmt.temp("step {}", step), max_nodes = 1 << 20)
-		if testing.failed(t) { break }
+		if testing.failed(t) do break
 	}
 }

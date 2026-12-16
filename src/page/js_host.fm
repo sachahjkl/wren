@@ -10,9 +10,8 @@ fmt :: #import "std:format"
 #import "wb:js"
 #import "wb:wasm"
 #import "std:collections"
-#import "std:os"
 
-Engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string) {
+api_host_engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string) {
 	switch level {
 	case .Warn: log(c.page, .Warn, text)
 	case .Error: log(c.page, .Error, text)
@@ -20,7 +19,7 @@ Engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string) {
 	}
 }
 
-Engine_reportException :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32) {
+api_host_engine_report_exception :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32) {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, "Uncaught ")
 	strings.builder_write_string(&b, message)
@@ -40,59 +39,59 @@ Engine_reportException :: proc(c: ^Call, message: string, stack: string, source:
 @(private)
 from_engine :: #force_inline proc(c: ^Call) -> bool {
 	r := c.caller.js
-	if r != nil && r.inst != nil && c.inst == r.inst { return true }
+	if r != nil && r.inst != nil && c.inst == r.inst do return true
 	// an isolated world's engine is an engine of the page too (ext_worlds.odin)
 	return c.caller.worlds.count > 0 && world_of_inst(c.caller, c.inst) != nil
 }
 
-Engine_storeBytecode :: proc(c: ^Call, code: []u8) {
+api_host_engine_store_bytecode :: proc(c: ^Call, code: []u8) {
 	r := js_realm_of(c.caller, c.inst)
-	if r == nil || !r.has_pending_key { return }
+	if r == nil || !r.has_pending_key do return
 	js.store(r.pending_key, code)
 	r.has_pending_key = false
 }
 
 // Only the realm's engine attaches code to itself; any other module of the page gets 0.
-Engine_jitCompile :: proc(c: ^Call, module: []u8) -> i32 {
-	if !from_engine(c) || !c.page.settings.js.jit.enabled { return 0 }
+api_host_engine_jit_compile :: proc(c: ^Call, module: []u8) -> i32 {
+	if !from_engine(c) || !c.page.settings.js.jit.enabled do return 0
 	return js.jit_attach(c.inst, module, c.page.settings.js.jit)
 }
 
-Engine_jitPoll :: proc(c: ^Call, ticket: i32) -> i32 {
-	if !from_engine(c) { return 0 }
+api_host_engine_jit_poll :: proc(c: ^Call, ticket: i32) -> i32 {
+	if !from_engine(c) do return 0
 	return js.jit_poll(c.inst, ticket)
 }
 
-Engine_stackMove :: proc(c: ^Call, sp: u32) -> u32 {
-	if !from_engine(c) { return 0 }
+api_host_engine_stack_move :: proc(c: ^Call, sp: u32) -> u32 {
+	if !from_engine(c) do return 0
 	return wasm.stack_pointer_move(c.inst, sp)
 }
 
-Engine_nativeStackLow :: proc(c: ^Call) -> bool { return wasm.native_stack_low(c.inst) }
+api_host_engine_native_stack_low :: proc(c: ^Call) -> bool { return wasm.native_stack_low(c.inst) }
 
 // The stages of the engine's work seen from WREN_SPANS. They do not overlap but for a collection during a compilation.
 @(private = "file", thread_local) engine_span_start: [base.Span_Kind]i64
 
-Engine_span :: proc(c: ^Call, kind: i32, begin: bool) {
+api_host_engine_span :: proc(_: ^Call, kind: i32, begin: bool) {
 	k := base.Span_Kind(kind)
 	if begin { engine_span_start[k] = base.span_now(); return }
 	base.span_add(k, engine_span_start[k], "")
 }
 
-Engine_timezoneOffset :: proc(c: ^Call, time_ms: f64) -> i32 { return js.timezone_offset(time_ms) }
+api_host_engine_timezone_offset :: proc(_: ^Call, time_ms: f64) -> i32 { return js.timezone_offset(time_ms) }
 
-Engine_timeZone :: proc(c: ^Call) -> string { return js.timezone_name() }
+api_host_engine_time_zone :: proc(_: ^Call) -> string { return js.timezone_name() }
 
 // The first language of network.accept_language (what navigator.language says too).
-Engine_locale :: proc(c: ^Call) -> string {
+api_host_engine_locale :: proc(c: ^Call) -> string {
 	l := c.page.loader.profile.settings.accept_language
 	if i := strings.index_any(l, ",;"); i >= 0 { l = l[:i] }
 	l = strings.trim_space(l)
 	return l == "" ?"en-US": l
 }
 
-Node_wrap :: proc(c: ^Call, node: Api_Node) -> u32 {
-	if !from_engine(c) { return 0 }
+api_host_node_wrap :: proc(c: ^Call, node: Api_Node) -> u32 {
+	if !from_engine(c) do return 0
 	dom.pin(c.page.doc, H(node.handle))
 	return js_node_interface(c.page, node.data)
 }
@@ -101,13 +100,13 @@ Node_wrap :: proc(c: ^Call, node: Api_Node) -> u32 {
 // call. Another module of the page gets the node unpinned, with WRAPPED_NONE.
 WRAPPED_NONE :: max(u32)
 
-Document_createElementWrapped :: proc(c: ^Call, local_name: string) -> (Api_WrappedNode, Api_Error) {
-	h, err := Document_createElementChecked(c, local_name)
+api_host_document_create_element_wrapped :: proc(c: ^Call, local_name: string) -> (Api_WrappedNode, Api_Error) {
+	h, err := api_host_document_create_element_checked(c, local_name)
 	return err == .None ?wrapped(c, h): {}, err
 }
 
-Document_createTextWrapped :: proc(c: ^Call, text: string) -> (Api_WrappedNode, Api_Error) {
-	h, err := Document_createTextNode(c, text)
+api_host_document_create_text_wrapped :: proc(c: ^Call, text: string) -> (Api_WrappedNode, Api_Error) {
+	h, err := api_host_document_create_text_node(c, text)
 	return err == .None ?wrapped(c, h): {}, err
 }
 
@@ -119,14 +118,14 @@ wrapped :: proc(c: ^Call, h: u64) -> Api_WrappedNode {
 	return {node = h, iface = js_node_interface(c.page, n)}
 }
 
-Node_unpin :: proc(c: ^Call, node: u64) {
+api_host_node_unpin :: proc(c: ^Call, node: u64) {
 	c.hold_reactions = true
 	d := call_doc(c)
-	if d == nil || !from_engine(c) { return }
+	if d == nil || !from_engine(c) do return
 	dom.unpin(d, H(node))
 }
 
-Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
+api_host_node_tree_roots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 	own := call_doc(c)
 	n   := min(len(nodes), len(roots) / 8)
 	out := ([^]u64le)(raw_data(roots))
@@ -151,7 +150,7 @@ Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 			for {
 				if r, ok := collections.map_get(&known, cur); ok { root = r; found = true; break }
 				node := dom.get(d, cur)
-				if node == nil { break }
+				if node == nil do break
 				collections.array_append(&path, cur)
 				// a shadow tree belongs to its host's tree: its wrappers live and die with the host's (shadow-including root)
 				if node.parent == base.NIL_HANDLE && (.Is_Shadow in node.flags) && node.shadow != base.NIL_HANDLE { cur = node.shadow; continue }

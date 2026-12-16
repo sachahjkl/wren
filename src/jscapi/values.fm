@@ -2,17 +2,15 @@
 
 // Values: constructors, conversions, predicates, strings, atoms, errors, the engine heap.
 
-#import "base:runtime"
 mem :: #import "std:memory"
 js :: #import "wb:jsrt"
 #import "std:collections"
-#import "std:reflect"
 
 // ---- the engine heap (js_malloc & co.): the host allocator ----
 
 JS_ALLOC_ALIGN :: 8
 
-js_malloc :: proc "c" (c: ^_Pkg_Context, size: uint) -> rawptr {
+js_malloc :: proc "c" (_: ^_Pkg_Context, size: uint) -> rawptr {
 	context = api_ctx()
 	p, _   := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
 	return p
@@ -26,19 +24,19 @@ js_calloc :: proc "c" (c: ^_Pkg_Context, count: uint, size: uint) -> rawptr {
 	return js_malloc(c, count * size)
 }
 
-js_free :: proc "c" (c: ^_Pkg_Context, ptr: rawptr) {
+js_free :: proc "c" (_: ^_Pkg_Context, ptr: rawptr) {
 	context = api_ctx()
 	if ptr != nil { mem.free((^u8)(ptr), host_allocator) }
 }
 
-js_free_rt :: proc "c" (r: ^Runtime, ptr: rawptr) {
+js_free_rt :: proc "c" (_: ^Runtime, ptr: rawptr) {
 	context = api_ctx()
 	if ptr != nil { mem.free((^u8)(ptr), host_allocator) }
 }
 
 js_realloc :: proc "c" (c: ^_Pkg_Context, ptr: rawptr, size: uint) -> rawptr {
 	context = api_ctx()
-	if ptr == nil { return js_malloc(c, size) }
+	if ptr == nil do return js_malloc(c, size)
 	if size == 0 {
 		mem.free((^u8)(ptr), host_allocator)
 		return nil
@@ -49,7 +47,7 @@ js_realloc :: proc "c" (c: ^_Pkg_Context, ptr: rawptr, size: uint) -> rawptr {
 	return raw_data(b)
 }
 
-js_realloc_rt :: proc "c" (r: ^Runtime, ptr: rawptr, size: uint) -> rawptr {
+js_realloc_rt :: proc "c" (_: ^Runtime, ptr: rawptr, size: uint) -> rawptr {
 	context = api_ctx()
 	if ptr == nil {
 		p, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
@@ -64,11 +62,12 @@ js_realloc_rt :: proc "c" (r: ^Runtime, ptr: rawptr, size: uint) -> rawptr {
 	return raw_data(b)
 }
 
-js_malloc_usable_size :: proc "c" (ptr: rawptr) -> uint { return 0 }
+js_malloc_usable_size :: proc "c" (_: rawptr) -> uint { return 0 }
 
 // ---- reference counting ----
 
-JS_DupValue :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
+JS_DupValue :: js_dup_value
+js_dup_value :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	if cell := cell_of(v); cell != nil {
 		context = api_ctx()
 		js.ext_ref(jctx(c).rt, cell)
@@ -76,11 +75,13 @@ JS_DupValue :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	return v
 }
 
-JS_FreeValue :: proc "c" (c: ^_Pkg_Context, v: JSValue) {
+JS_FreeValue :: js_free_value
+js_free_value :: proc "c" (_: ^_Pkg_Context, v: JSValue) {
 	disown(v)
 }
 
-JS_FreeValueRT :: proc "c" (r: ^Runtime, v: JSValue) {
+JS_FreeValueRT :: js_free_value_rt
+js_free_value_rt :: proc "c" (_: ^Runtime, v: JSValue) {
 	disown(v)
 }
 
@@ -98,13 +99,15 @@ atom_weak_string :: proc "contextless" (rt: ^js.Runtime, a: Atom) -> ^js.JS_Stri
 	return rt.atoms.data[a].str
 }
 
-JS_DupAtom :: proc "c" (c: ^_Pkg_Context, a: Atom) -> Atom {
+JS_DupAtom :: js_dup_atom
+js_dup_atom :: proc "c" (c: ^_Pkg_Context, a: Atom) -> Atom {
 	context = api_ctx()
 	return atom_hold(jctx(c).rt, a)
 }
 
-JS_FreeAtom :: proc "c" (c: ^_Pkg_Context, a: Atom) {
-	if c == nil { return }
+JS_FreeAtom :: js_free_atom
+js_free_atom :: proc "c" (c: ^_Pkg_Context, a: Atom) {
+	if c == nil do return
 	if s := atom_weak_string(jctx(c).rt, a); s != nil { js.ext_unref(&s.cell) }
 }
 
@@ -206,7 +209,8 @@ to_cstring :: proc(rt: ^js.Runtime, s: ^js.JS_String, cesu8: bool) -> (p: [^]u8,
 	return p, o
 }
 
-JS_ToCStringLen2 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue, cesu8: bool) -> cstring {
+JS_ToCStringLen2 :: js_to_c_string_len2
+js_to_c_string_len2 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue, cesu8: bool) -> cstring {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -221,17 +225,20 @@ JS_ToCStringLen2 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue, cesu8
 	return cstring(p)
 }
 
-JS_ToCString :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> cstring {
-	return JS_ToCStringLen2(c, nil, v, false)
+JS_ToCString :: js_to_c_string
+js_to_c_string :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> cstring {
+	return js_to_c_string_len2(c, nil, v, false)
 }
 
-JS_FreeCString :: proc "c" (c: ^_Pkg_Context, ptr: cstring) {
+JS_FreeCString :: js_free_c_string
+js_free_c_string :: proc "c" (_: ^_Pkg_Context, ptr: cstring) {
 	context = api_ctx()
 	if ptr != nil { mem.free((^u8)(rawptr(ptr)), host_allocator) }
 }
 
 // The UTF-16 view (QuickJS-ng JS_ToCStringLenUTF16): a NUL-terminated block of code units.
-JS_ToCStringLenUTF16 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue) -> [^]u16 {
+JS_ToCStringLenUTF16 :: js_to_c_string_len_utf16
+js_to_c_string_len_utf16 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue) -> [^]u16 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -253,12 +260,14 @@ JS_ToCStringLenUTF16 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue) -
 	return out
 }
 
-JS_FreeCStringUTF16 :: proc "c" (c: ^_Pkg_Context, ptr: [^]u16) {
+JS_FreeCStringUTF16 :: js_free_c_string_utf16
+js_free_c_string_utf16 :: proc "c" (_: ^_Pkg_Context, ptr: [^]u16) {
 	context = api_ctx()
 	if ptr != nil { mem.free((^u8)(rawptr(ptr)), host_allocator) }
 }
 
-JS_NewStringLen :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, len: uint) -> JSValue {
+JS_NewStringLen :: js_new_string_len
+js_new_string_len :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, len: uint) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -267,13 +276,15 @@ JS_NewStringLen :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, len: uint) -> JSValue
 	return own(ctx.rt, js.mk_str(js.str_from_utf8(ctx.rt, text)))
 }
 
-JS_NewString :: proc "c" (c: ^_Pkg_Context, str: cstring) -> JSValue {
-	if str == nil { return JS_NewStringLen(c, nil, 0) }
+JS_NewString :: js_new_string
+js_new_string :: proc "c" (c: ^_Pkg_Context, str: cstring) -> JSValue {
+	if str == nil do return js_new_string_len(c, nil, 0)
 	s := string(str)
-	return JS_NewStringLen(c, ([^]u8)(raw_data(s)), uint(len(s)))
+	return js_new_string_len(c, ([^]u8)(raw_data(s)), uint(len(s)))
 }
 
-JS_NewStringUTF16 :: proc "c" (c: ^_Pkg_Context, buf: [^]u16, len: uint) -> JSValue {
+JS_NewStringUTF16 :: js_new_string_utf16
+js_new_string_utf16 :: proc "c" (c: ^_Pkg_Context, buf: [^]u16, len: uint) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -287,15 +298,18 @@ JS_NewStringUTF16 :: proc "c" (c: ^_Pkg_Context, buf: [^]u16, len: uint) -> JSVa
 
 // ---- value constructors ----
 
-JS_NewNumber :: proc "c" (c: ^_Pkg_Context, d: f64) -> JSValue {
+JS_NewNumber :: js_new_number
+js_new_number :: proc "c" (_: ^_Pkg_Context, d: f64) -> JSValue {
 	return enc(js.mk_number(d))
 }
 
-JS_NewFloat64 :: proc "c" (c: ^_Pkg_Context, d: f64) -> JSValue {
+JS_NewFloat64 :: js_new_float64
+js_new_float64 :: proc "c" (_: ^_Pkg_Context, d: f64) -> JSValue {
 	return enc(js.mk_number(d))
 }
 
-JS_NewObject :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_NewObject :: js_new_object
+js_new_object :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -303,7 +317,8 @@ JS_NewObject :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	return own(ctx.rt, js.mk_obj(js.new_plain_object(ctx)))
 }
 
-JS_NewObjectProto :: proc "c" (c: ^_Pkg_Context, proto: JSValue) -> JSValue {
+JS_NewObjectProto :: js_new_object_proto
+js_new_object_proto :: proc "c" (c: ^_Pkg_Context, proto: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -313,7 +328,8 @@ JS_NewObjectProto :: proc "c" (c: ^_Pkg_Context, proto: JSValue) -> JSValue {
 	return own(ctx.rt, js.mk_obj(js.object_new_proto(ctx, p)))
 }
 
-JS_NewArray :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_NewArray :: js_new_array
+js_new_array :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -321,7 +337,8 @@ JS_NewArray :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	return own(ctx.rt, js.mk_obj(js.array_new(ctx)))
 }
 
-JS_NewError :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_NewError :: js_new_error
+js_new_error :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -329,7 +346,8 @@ JS_NewError :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	return own(ctx.rt, js.make_error(ctx, .plain, ""))
 }
 
-JS_NewDate :: proc "c" (c: ^_Pkg_Context, epoch_ms: f64) -> JSValue {
+JS_NewDate :: js_new_date
+js_new_date :: proc "c" (c: ^_Pkg_Context, epoch_ms: f64) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -344,7 +362,8 @@ JS_NewDate :: proc "c" (c: ^_Pkg_Context, epoch_ms: f64) -> JSValue {
 	return own(ctx.rt, js.mk_obj(o))
 }
 
-JS_NewSymbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: bool) -> JSValue {
+JS_NewSymbol :: js_new_symbol
+js_new_symbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: bool) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -364,12 +383,14 @@ JS_NewSymbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: boo
 
 // ---- conversions ----
 
-JS_ToBool :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> i32 {
+JS_ToBool :: js_to_bool
+js_to_bool :: proc "c" (_: ^_Pkg_Context, v: JSValue) -> i32 {
 	context = api_ctx()
 	return js.to_boolean(dec(v)) ?1: 0
 }
 
-JS_ToString :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
+JS_ToString :: js_to_string
+js_to_string :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -378,7 +399,8 @@ JS_ToString :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	return own(ctx.rt, r)
 }
 
-JS_ToObject :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
+JS_ToObject :: js_to_object
+js_to_object :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -386,17 +408,19 @@ JS_ToObject :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	return own(ctx.rt, js.to_object(ctx, dec(v)))
 }
 
-JS_ToNumber :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
+JS_ToNumber :: js_to_number
+js_to_number :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
 	d, ok := js.to_number(ctx, dec(v))
-	if !ok { return EXCEPTION }
+	if !ok do return EXCEPTION
 	return enc(js.mk_number(d))
 }
 
-JS_ToFloat64 :: proc "c" (c: ^_Pkg_Context, pres: ^f64, val: JSValue) -> i32 {
+JS_ToFloat64 :: js_to_float64
+js_to_float64 :: proc "c" (c: ^_Pkg_Context, pres: ^f64, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -410,7 +434,8 @@ JS_ToFloat64 :: proc "c" (c: ^_Pkg_Context, pres: ^f64, val: JSValue) -> i32 {
 	return 0
 }
 
-JS_ToInt32 :: proc "c" (c: ^_Pkg_Context, pres: ^i32, val: JSValue) -> i32 {
+JS_ToInt32 :: js_to_int32
+js_to_int32 :: proc "c" (c: ^_Pkg_Context, pres: ^i32, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -425,7 +450,8 @@ JS_ToInt32 :: proc "c" (c: ^_Pkg_Context, pres: ^i32, val: JSValue) -> i32 {
 }
 
 // JS_ToInt64: ToNumber, NaN is 0 and the result saturates.
-JS_ToInt64 :: proc "c" (c: ^_Pkg_Context, pres: ^i64, val: JSValue) -> i32 {
+JS_ToInt64 :: js_to_int64
+js_to_int64 :: proc "c" (c: ^_Pkg_Context, pres: ^i64, val: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -448,76 +474,90 @@ JS_ToInt64 :: proc "c" (c: ^_Pkg_Context, pres: ^i64, val: JSValue) -> i32 {
 
 @(private)
 class_of :: #force_inline proc "contextless" (v: JSValue) -> (js.Class_ID, bool) {
-	if tag_of(v) != TAG_OBJECT { return {}, false }
+	if tag_of(v) != TAG_OBJECT do return {}, false
 	return js.as_obj(dec(v)).class, true
 }
 
-JS_IsError :: proc "c" (v: JSValue) -> bool {
+JS_IsError :: js_is_error
+js_is_error :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .error
 }
 
-JS_IsDate :: proc "c" (v: JSValue) -> bool {
+JS_IsDate :: js_is_date
+js_is_date :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .date
 }
 
-JS_IsRegExp :: proc "c" (v: JSValue) -> bool {
+JS_IsRegExp :: js_is_reg_exp
+js_is_reg_exp :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .regexp
 }
 
-JS_IsPromise :: proc "c" (v: JSValue) -> bool {
+JS_IsPromise :: js_is_promise
+js_is_promise :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .promise
 }
 
-JS_IsProxy :: proc "c" (v: JSValue) -> bool {
+JS_IsProxy :: js_is_proxy
+js_is_proxy :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .proxy
 }
 
 // A Proxy whose revoke() ran: calling it can only fail (the browser makes that failure an error of the callback's realm).
-JS_IsRevokedProxy :: proc "c" (v: JSValue) -> bool {
-	if !JS_IsProxy(v) { return false }
+JS_IsRevokedProxy :: js_is_revoked_proxy
+js_is_revoked_proxy :: proc "c" (v: JSValue) -> bool {
+	if !js_is_proxy(v) do return false
 	pd, ok := js.as_obj(dec(v)).data.(^js.Proxy_Data)
 	return ok && pd.revoked
 }
 
-JS_IsMap :: proc "c" (v: JSValue) -> bool {
+JS_IsMap :: js_is_map
+js_is_map :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .jsmap
 }
 
-JS_IsSet :: proc "c" (v: JSValue) -> bool {
+JS_IsSet :: js_is_set
+js_is_set :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .set
 }
 
-JS_IsArray :: proc "c" (v: JSValue) -> bool {
+JS_IsArray :: js_is_array
+js_is_array :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && cl == .array
 }
 
-JS_IsArrayBuffer :: proc "c" (v: JSValue) -> bool {
+JS_IsArrayBuffer :: js_is_array_buffer
+js_is_array_buffer :: proc "c" (v: JSValue) -> bool {
 	cl, ok := class_of(v)
 	return ok && (cl == .array_buffer || cl == .shared_array_buffer)
 }
 
-JS_IsFunction :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> bool {
+JS_IsFunction :: js_is_function
+js_is_function :: proc "c" (_: ^_Pkg_Context, v: JSValue) -> bool {
 	return js.is_callable(dec(v))
 }
 
-JS_IsConstructor :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> bool {
+JS_IsConstructor :: js_is_constructor
+js_is_constructor :: proc "c" (_: ^_Pkg_Context, v: JSValue) -> bool {
 	return js.is_constructor(dec(v))
 }
 
-JS_IsStrictEqual :: proc "c" (c: ^_Pkg_Context, a: JSValue, b: JSValue) -> bool {
+JS_IsStrictEqual :: js_is_strict_equal
+js_is_strict_equal :: proc "c" (c: ^_Pkg_Context, a: JSValue, b: JSValue) -> bool {
 	context = api_ctx()
 	return js.strict_equals(jctx(c), dec(a), dec(b))
 }
 
-JS_IsInstanceOf :: proc "c" (c: ^_Pkg_Context, val: JSValue, obj: JSValue) -> i32 {
+JS_IsInstanceOf :: js_is_instance_of
+js_is_instance_of :: proc "c" (c: ^_Pkg_Context, val: JSValue, obj: JSValue) -> i32 {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -527,34 +567,39 @@ JS_IsInstanceOf :: proc "c" (c: ^_Pkg_Context, val: JSValue, obj: JSValue) -> i3
 
 // An error object that cannot be caught (an interrupt, running out of memory) is the pending exception
 // with the runtime's uncatchable flag.
-JS_IsUncatchableError :: proc "c" (val: JSValue) -> bool {
+JS_IsUncatchableError :: js_is_uncatchable_error
+js_is_uncatchable_error :: proc "c" (val: JSValue) -> bool {
 	rt := last_rt
-	if rt == nil || !rt.uncatchable { return false }
+	if rt == nil || !rt.uncatchable do return false
 	return tag_of(val) == TAG_OBJECT && rt.exception.tag == .object && rt.exception.u.ptr == dec(val).u.ptr
 }
 
 // ---- atoms ----
 
-JS_NewAtom :: proc "c" (c: ^_Pkg_Context, str: cstring) -> Atom {
+JS_NewAtom :: js_new_atom
+js_new_atom :: proc "c" (c: ^_Pkg_Context, str: cstring) -> Atom {
 	context = api_ctx()
 	rt     := jctx(c).rt
 	return atom_hold(rt, js.atom_from_utf8(rt, string(str)))
 }
 
-JS_NewAtomLen :: proc "c" (c: ^_Pkg_Context, str: [^]u8, len: uint) -> Atom {
+JS_NewAtomLen :: js_new_atom_len
+js_new_atom_len :: proc "c" (c: ^_Pkg_Context, str: [^]u8, len: uint) -> Atom {
 	context = api_ctx()
 	rt     := jctx(c).rt
 	return atom_hold(rt, js.atom_from_utf8(rt, len == 0 ?"": string(str[:len])))
 }
 
-JS_NewAtomUInt32 :: proc "c" (c: ^_Pkg_Context, n: u32) -> Atom {
+JS_NewAtomUInt32 :: js_new_atom_u_int32
+js_new_atom_u_int32 :: proc "c" (c: ^_Pkg_Context, n: u32) -> Atom {
 	context = api_ctx()
-	if n < 0x80000000 { return js.atom_from_u32(n) }
+	if n < 0x80000000 do return js.atom_from_u32(n)
 	rt := jctx(c).rt
 	return atom_hold(rt, js.atom_from_string(rt, js.str_from_u64(rt, u64(n))))
 }
 
-JS_ValueToAtom :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> Atom {
+JS_ValueToAtom :: js_value_to_atom
+js_value_to_atom :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> Atom {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -563,7 +608,8 @@ JS_ValueToAtom :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> Atom {
 	return ok ?atom_hold(ctx.rt, a): 0
 }
 
-JS_AtomToValue :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
+JS_AtomToValue :: js_atom_to_value
+js_atom_to_value :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -571,7 +617,8 @@ JS_AtomToValue :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
 	return own(ctx.rt, js.atom_to_value(ctx.rt, a))
 }
 
-JS_AtomToString :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
+JS_AtomToString :: js_atom_to_string
+js_atom_to_string :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -579,7 +626,8 @@ JS_AtomToString :: proc "c" (c: ^_Pkg_Context, a: Atom) -> JSValue {
 	return own(ctx.rt, js.mk_str(js.atom_to_string(ctx.rt, a)))
 }
 
-JS_AtomToCStringLen :: proc "c" (c: ^_Pkg_Context, plen: ^uint, a: Atom) -> cstring {
+JS_AtomToCStringLen :: js_atom_to_c_string_len
+js_atom_to_c_string_len :: proc "c" (c: ^_Pkg_Context, plen: ^uint, a: Atom) -> cstring {
 	context = api_ctx()
 	ctx    := jctx(c)
 	m      := js.host_enter(ctx.rt)
@@ -590,7 +638,8 @@ JS_AtomToCStringLen :: proc "c" (c: ^_Pkg_Context, plen: ^uint, a: Atom) -> cstr
 	return cstring(p)
 }
 
-JS_AtomGetArrayIndex :: proc "c" (c: ^_Pkg_Context, pidx: ^u32, a: Atom) -> bool {
+JS_AtomGetArrayIndex :: js_atom_get_array_index
+js_atom_get_array_index :: proc "c" (c: ^_Pkg_Context, pidx: ^u32, a: Atom) -> bool {
 	context  = api_ctx()
 	idx, ok := js.atom_index(jctx(c).rt, a)
 	if ok { pidx^ = idx }
@@ -599,19 +648,22 @@ JS_AtomGetArrayIndex :: proc "c" (c: ^_Pkg_Context, pidx: ^u32, a: Atom) -> bool
 
 // ---- exceptions ----
 
-JS_Throw :: proc "c" (c: ^_Pkg_Context, obj: JSValue) -> JSValue {
+JS_Throw :: js_throw
+js_throw :: proc "c" (c: ^_Pkg_Context, obj: JSValue) -> JSValue {
 	context = api_ctx()
 	disown(obj)
 	return enc(js.throw(jctx(c), dec(obj)))
 }
 
-JS_GetException :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_GetException :: js_get_exception
+js_get_exception :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	ctx    := jctx(c)
 	return own(ctx.rt, js.take_exception(ctx))
 }
 
-JS_HasException :: proc "c" (c: ^_Pkg_Context) -> bool {
+JS_HasException :: js_has_exception
+js_has_exception :: proc "c" (c: ^_Pkg_Context) -> bool {
 	context = api_ctx()
 	return js.has_exception(jctx(c))
 }
@@ -649,7 +701,7 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 			collections.append(&out, ch)
 			continue
 		}
-		if i >= len(fs) { break }
+		if i >= len(fs) do break
 		prec := -1
 
 		for i < len(fs) && (fs[i] == 'l' || fs[i] == 'z' || fs[i] == 'h' || fs[i] == 'j' || fs[i] == 't') { i += 1 }
@@ -662,7 +714,7 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 
 		for i < len(fs) && (fs[i] == 'l' || fs[i] == 'z' || fs[i] == 'h') { i += 1 }
 
-		if i >= len(fs) { break }
+		if i >= len(fs) do break
 		spec := fs[i]
 		i    += 1
 		switch spec {
@@ -692,7 +744,7 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 					tmp[n] = digits[v & 15]
 					n     += 1
 					v    >>= 4
-					if v == 0 { break }
+					if v == 0 do break
 				}
 
 				for k := n - 1; k >= 0; k -= 1 { collections.append(&out, tmp[k]) }
@@ -721,7 +773,7 @@ put_int :: proc(out: ^collections.Array(u8), v: i64, unsigned: bool) {
 		buf[n] = u8('0' + u % 10)
 		n     += 1
 		u     /= 10
-		if u == 0 { break }
+		if u == 0 do break
 	}
 
 	if neg { collections.append(out, '-') }
@@ -771,32 +823,38 @@ throw_formatted :: proc(c: ^_Pkg_Context, kind: js.Error_Kind, f: cstring, args:
 	return enc(js.throw_error(ctx, kind, msg))
 }
 
-JS_ThrowTypeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
+JS_ThrowTypeError :: js_throw_type_error
+js_throw_type_error :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .type, fmt, args)
 }
 
-JS_ThrowRangeError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
+JS_ThrowRangeError :: js_throw_range_error
+js_throw_range_error :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .range, fmt, args)
 }
 
-JS_ThrowReferenceError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
+JS_ThrowReferenceError :: js_throw_reference_error
+js_throw_reference_error :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .reference, fmt, args)
 }
 
-JS_ThrowSyntaxError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
+JS_ThrowSyntaxError :: js_throw_syntax_error
+js_throw_syntax_error :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .syntax, fmt, args)
 }
 
-JS_ThrowInternalError :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
+JS_ThrowInternalError :: js_throw_internal_error
+js_throw_internal_error :: proc "c" (c: ^_Pkg_Context, fmt: cstring, args: ..Error_Arg) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .internal, fmt, args)
 }
 
-JS_ThrowOutOfMemory :: proc "c" (c: ^_Pkg_Context) -> JSValue {
+JS_ThrowOutOfMemory :: js_throw_out_of_memory
+js_throw_out_of_memory :: proc "c" (c: ^_Pkg_Context) -> JSValue {
 	context = api_ctx()
 	return throw_formatted(c, .internal, "out of memory", nil)
 }

@@ -17,7 +17,7 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 
 	for {
 		vm.steps += 1
-		if vm.steps > vm.max_steps { return .Out_Of_Steps }
+		if vm.steps > vm.max_steps do return .Out_Of_Steps
 
 		op := Op(code[pc])
 		pc += 1
@@ -25,32 +25,32 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 		case .Char:
 			ch := get_u32(code, pc); pc += 4
 			c, w, ok := read_forward(vm, pos)
-			if !ok || c != ch { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok || c != ch { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			pos += w
 
 		case .Char_Fold:
 			ch := get_u32(code, pc); pc += 4
 			c, w, ok := read_forward(vm, pos)
-			if !ok { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			if u32(uni.canonicalize(c, vm.unicode_mode)) != ch {
-				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
+				if !backtrack(vm, &pc, &pos) do return .No_Match; continue
 			}
 			pos += w
 
 		case .Any:
 			c, w, ok := read_forward(vm, pos)
-			if !ok || is_line_terminator(c) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok || is_line_terminator(c) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			pos += w
 
 		case .Any_All:
 			_, w, ok := read_forward(vm, pos)
-			if !ok { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			pos += w
 
 		case .Range:
 			idx := get_u32(code, pc); pc += 4
 			c, w, ok := read_forward(vm, pos)
-			if !ok { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			cc := c
 			if .Ignore_Case in vm.re.flags {
 				cc = u32(uni.canonicalize(c, vm.unicode_mode))
@@ -59,39 +59,39 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			if !in_set && cc != c {
 				in_set = uni.cr_contains(&vm.re.ranges.data[idx], c)
 			}
-			if !in_set { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !in_set { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			pos += w
 
 		case .Range_Not:
 			idx := get_u32(code, pc); pc += 4
 			c, w, ok := read_forward(vm, pos)
-			if !ok { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
-			if uni.cr_contains(&vm.re.ranges.data[idx], c) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !ok { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
+			if uni.cr_contains(&vm.re.ranges.data[idx], c) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			pos += w
 
 		case .Line_Start:
-			if pos != 0 { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if pos != 0 { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 
 		case .Line_End:
-			if pos != vm.n { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if pos != vm.n { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 
 		case .Line_Start_M:
 			if pos != 0 {
 				prev, _ := read_back(vm, pos)
-				if !is_line_terminator(prev) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+				if !is_line_terminator(prev) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			}
 
 		case .Line_End_M:
 			if pos != vm.n {
 				c, _, _ := read_forward(vm, pos)
-				if !is_line_terminator(c) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+				if !is_line_terminator(c) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 			}
 
 		case .Word_Boundary:
-			if !at_word_boundary(vm, pos) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if !at_word_boundary(vm, pos) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 
 		case .Not_Word_Boundary:
-			if at_word_boundary(vm, pos) { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
+			if at_word_boundary(vm, pos) { if !backtrack(vm, &pc, &pos) do return .No_Match; continue }
 
 		case .Goto:
 			off := get_i32(code, pc); pc += 4
@@ -101,14 +101,14 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			// Prefer the branch at off; push fall-through as the deferred alternative.
 			off := get_i32(code, pc); pc += 4
 			target := pc + int(off)
-			if !push_backtrack(vm, pc, pos) { return .Stack_Overflow }
+			if !push_backtrack(vm, pc, pos) do return .Stack_Overflow
 			pc = target
 
 		case .Split_Next:
 			// Prefer fall-through; push the branch at off as the deferred alternative.
 			off := get_i32(code, pc); pc += 4
 			target := pc + int(off)
-			if !push_backtrack(vm, target, pos) { return .Stack_Overflow }
+			if !push_backtrack(vm, target, pos) do return .Stack_Overflow
 
 		case .Save_Start:
 			nidx := get_u16(code, pc); pc += 2
@@ -134,20 +134,20 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			last := (collections.pop(&vm.guards) or_else {})
 			if pos == last {
 				// Empty iteration: do not loop forever. Fail this path.
-				if !backtrack(vm, &pc, &pos) { return .No_Match }
+				if !backtrack(vm, &pc, &pos) do return .No_Match
 				continue
 			}
 
 		case .Back_Ref:
 			nidx := get_u16(code, pc); pc += 2
 			if !match_back_ref(vm, int(nidx), &pos, false) {
-				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
+				if !backtrack(vm, &pc, &pos) do return .No_Match; continue
 			}
 
 		case .Back_Ref_Fold:
 			nidx := get_u16(code, pc); pc += 2
 			if !match_back_ref(vm, int(nidx), &pos, true) {
-				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
+				if !backtrack(vm, &pc, &pos) do return .No_Match; continue
 			}
 
 		case .Lookahead:
@@ -157,7 +157,7 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			matched   := run_sub(vm, sub_start, pos, false)
 			pc         = pc + int(sub_len)
 			if (neg == 0) != matched {
-				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
+				if !backtrack(vm, &pc, &pos) do return .No_Match; continue
 			}
 
 		case .Lookbehind:
@@ -167,7 +167,7 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			matched   := run_sub(vm, sub_start, pos, true)
 			pc         = pc + int(sub_len)
 			if (neg == 0) != matched {
-				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
+				if !backtrack(vm, &pc, &pos) do return .No_Match; continue
 			}
 
 		case .Prev:
@@ -183,17 +183,17 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 // Push a choice point, snapshotting the captures and guard-stack length.
 @(private)
 push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
-	if vm.stack.count >= vm.max_stack { return false }
+	if vm.stack.count >= vm.max_stack do return false
 	snap := (memory.make_slice(int, len(vm.caps), vm.allocator) or_else nil)
 	copy(snap, vm.caps)
-	collections.append(&vm.stack, Backtrack {pc = pc, pos = pos, caps = snap, guard_len = vm.guards.count})
+	collections.append(&vm.stack, Backtrack {.pc, .pos, caps = snap, guard_len = vm.guards.count})
 	return true
 }
 
 // Pop the most recent choice point into (pc, pos), restoring captures and guards. Returns false if none remain.
 @(private)
 backtrack :: proc(vm: ^VM, pc: ^int, pos: ^int) -> bool {
-	if vm.stack.count == 0 { return false }
+	if vm.stack.count == 0 do return false
 	bt  := (collections.pop(&vm.stack) or_else {})
 	pc^  = bt.pc
 	pos^ = bt.pos

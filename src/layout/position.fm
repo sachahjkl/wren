@@ -17,7 +17,7 @@ offset_between :: proc(c: ^Ctx, from, to: i32) -> (Vec2, bool) {
 	cur := from
 
 	for steps := 0; steps < OFFSET_WALK_MAX_STEPS && cur != NONE; steps += 1 {
-		if cur == to { return off, true }
+		if cur == to do return off, true
 		b := &c.l.boxes.data[cur]
 		if b.kind != .Inline { off += b.pos }
 		cur = b.pos_ref
@@ -187,7 +187,7 @@ layout_abs :: proc(c: ^Ctx, ai, ref: i32, cbr: Rect) {
 		switch {
 		case it_ok && ib_ok:
 			nh := clamp_h(c, k, cbh - it - ib - mT - mB, cbh)
-			if math.absolute(nh - h) > 0.01 { set_height(c, ai, w, cbh, nh); h = nh }
+			if math.absolute(nh - h) > 0.01 { set_height(c, ai, w, cbh, nh) }
 			top = it
 		case it_ok: top = it
 		case ib_ok: top = cbh - ib - h - mT - mB

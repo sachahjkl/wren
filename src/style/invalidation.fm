@@ -7,7 +7,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // An invalidation chain with more steps than this becomes "all the next": a set that large filters little.
 INV_MAX_NEXT :: 64
@@ -69,21 +68,21 @@ keyed_free :: proc(k: ^Keyed_Reach) {
 // :is(), :where(), `&` of a parent's list, :nth-child(... of S): the element is one of the alternatives.
 @(private = "file")
 simple_alternatives :: proc(s: ^css.Simple) -> bool {
-	if s.list == nil || len(s.list^) == 0 { return false }
-	if s.kind == .Nesting { return true }
+	if s.list == nil || len(s.list^) == 0 do return false
+	if s.kind == .Nesting do return true
 	return s.kind == .Pseudo_Class && (s.pseudo == .Is || s.pseudo == .Where || s.pseudo == .Nth_Child || s.pseudo == .Nth_Last_Child)
 }
 
 // `comp` requires a key of the element: a class, an id, a type, or one in each alternative of an :is().
 @(private = "file")
 compound_keyed :: proc(comp: css.Compound, depth: int = 0) -> bool {
-	if depth > COMPOUND_KEYS_DEPTH { return false }
+	if depth > COMPOUND_KEYS_DEPTH do return false
 
 	for &s in comp.simples {
 		#partial switch s.kind {
 		case .Class, .Id, .Type: return true
 		}
-		if simple_alternatives(&s) && list_keyed(s.list^, depth) { return true }
+		if simple_alternatives(&s) && list_keyed(s.list^, depth) do return true
 	}
 
 	return false
@@ -127,7 +126,7 @@ keyed_put :: proc(ix: ^Inv_Index, k: ^Keyed_Reach, comp: css.Compound, r: Reach)
 	}
 
 	for &s in comp.simples {
-		if !simple_alternatives(&s) || !list_keyed(s.list^, 0) { continue }
+		if !simple_alternatives(&s) || !list_keyed(s.list^, 0) do continue
 
 		for &c in s.list^ { keyed_put(ix, k, c.compounds[len(c.compounds) - 1], r) }
 
@@ -182,7 +181,7 @@ reach_compose :: proc(inner, outer: Reach) -> Reach {
 @(private)
 reach_from :: proc(c: ^css.Complex, k: int) -> Reach {
 	last := len(c.compounds) - 1
-	if k >= last { return Reach { self = true } }
+	if k >= last do return Reach { self = true }
 	r: Reach
 
 	for j in k..<last {
@@ -248,7 +247,7 @@ Has_Members :: struct {
 chain_head_above :: proc(mc: ^Match_Ctx, doc: ^dom.Document, ha: ^Has_Anchor, p: base.Handle) -> bool {
 	for cur := p; cur != base.NIL_HANDLE; {
 		n := dom.get(doc, cur)
-		if n == nil { return true }
+		if n == nil do return true
 		if n.kind == .Element && matches_compound(mc, cur, ha.cx.compounds[0]) { return true }
 		cur = n.parent
 	}
@@ -398,7 +397,7 @@ inv_index :: proc(e: ^Engine) -> ^Inv_Index { return inv_index_of(e, &e.rules) }
 inv_index_of :: proc(e: ^Engine, rs: ^Rule_Set) -> ^Inv_Index {
 	ix  := &rs.inv
 	gen := rs == &e.rules ?e.rebuilds: rs.gen
-	if ix.ready && ix.rebuilds == gen && ix.keys_gen == e.key_sets.gen { return ix }
+	if ix.ready && ix.rebuilds == gen && ix.keys_gen == e.key_sets.gen do return ix
 	inv_free(ix)
 	ix.rebuilds    = gen
 	ix.ready       = true
@@ -480,7 +479,7 @@ keyless_add :: proc(ix: ^Inv_Index, r: Reach) {
 
 @(private = "file")
 analyze_list :: proc(ix: ^Inv_Index, list: ^css.Selector_List, outer: Reach, in_has: bool, depth: int) {
-	if list == nil { return }
+	if list == nil do return
 	if depth > MAX_DEPTH { ix.give_up = true; return }
 
 	for &c in list^ { analyze_complex(ix, &c, outer, in_has, depth + 1) }
@@ -527,7 +526,7 @@ nth_edge_depth :: proc(s: ^css.Simple) -> int {
 	#partial switch s.pseudo {
 	case .First_Of_Type, .Last_Of_Type: return 1
 	case .Nth_Child, .Nth_Last_Child, .Nth_Of_Type, .Nth_Last_Of_Type:
-		if s.nth_a > 0 || s.nth_b < 1 || s.nth_b > EDGE_DEPTH_MAX { return 0 }
+		if s.nth_a > 0 || s.nth_b < 1 || s.nth_b > EDGE_DEPTH_MAX do return 0
 		return s.nth_b
 	}
 	return 0
@@ -559,8 +558,8 @@ nth_of_add :: proc(ix: ^Inv_Index, list: ^css.Selector_List, back: bool, depth: 
 		return true
 	}
 
-	if ix.nth_of.count >= NTH_OF_MAX { return false }
-	of := Nth_Of {list = list, back = back, depth = depth, total = total}
+	if ix.nth_of.count >= NTH_OF_MAX do return false
+	of := Nth_Of {.list, .back, .depth, .total}
 	if list != nil {
 		of.reads = collections.map_make(string, bool, 0, context.allocator)
 		if !local_reads(list^, &of.reads, 0) {
@@ -576,22 +575,22 @@ nth_of_add :: proc(ix: ^Inv_Index, list: ^css.Selector_List, back: bool, depth: 
 // Two selector lists that say the same, simple by simple.
 @(private = "file")
 lists_equal :: proc(a, b: css.Selector_List, depth: int = 0) -> bool {
-	if len(a) != len(b) || depth > COMPOUND_KEYS_DEPTH { return false }
+	if len(a) != len(b) || depth > COMPOUND_KEYS_DEPTH do return false
 
 	for i in 0..<len(a) {
 		ca, cb := a[i], b[i]
 		if len(ca.compounds) != len(cb.compounds) || len(ca.combinators) != len(cb.combinators) || ca.relative != cb.relative || ca.pseudo_element != cb.pseudo_element || ca.slotted != nil || cb.slotted != nil { return false }
 
-		for j in 0..<len(ca.combinators) { if ca.combinators[j] != cb.combinators[j] { return false } }
+		for j in 0..<len(ca.combinators) { if ca.combinators[j] != cb.combinators[j] do return false }
 
 		for j in 0..<len(ca.compounds) {
 			sa, sb := ca.compounds[j].simples, cb.compounds[j].simples
-			if len(sa) != len(sb) { return false }
+			if len(sa) != len(sb) do return false
 
 			for k in 0..<len(sa) {
 				x, y := sa[k], sb[k]
 				if x.kind != y.kind || x.name != y.name || x.pseudo != y.pseudo || x.op != y.op || x.value != y.value || x.ci != y.ci || x.ns != y.ns || x.nth_a != y.nth_a || x.nth_b != y.nth_b || (x.list == nil) != (y.list == nil) || len(x.names) > 0 || len(y.names) > 0 { return false }
-				if x.list != nil && !lists_equal(x.list^, y.list^, depth + 1) { return false }
+				if x.list != nil && !lists_equal(x.list^, y.list^, depth + 1) do return false
 			}
 		}
 	}
@@ -609,7 +608,7 @@ nth_of_list :: proc(ix: ^Inv_Index, s: ^css.Simple, total: Reach, in_has: bool, 
 // :not() of such), with the attributes it reads in `reads`.
 @(private = "file")
 local_reads :: proc(list: css.Selector_List, reads: ^collections.Map(string, bool), depth: int) -> bool {
-	if depth > COMPOUND_KEYS_DEPTH { return false }
+	if depth > COMPOUND_KEYS_DEPTH do return false
 
 	for &c in list {
 		if len(c.compounds) != 1 || c.relative || c.pseudo_element != .None || c.slotted != nil || len(c.parts) > 0 { return false }
@@ -695,7 +694,7 @@ analyze_simple :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 				ix.collect = &feat
 				analyze_list(ix, s.list, total, true, depth)
 				ix.collect = saved
-				ha        := Has_Anchor {compound = comp, around = ix.around, reach = total, feat = feat, hops = has_hops(s.list), list = s.list != nil ?raw_data(s.list^): nil}
+				ha        := Has_Anchor {compound = comp, around = ix.around, reach = total, .feat, hops = has_hops(s.list), list = s.list != nil ?raw_data(s.list^): nil}
 				if s.list != nil && len(s.list^) == 1 && !feat.unkeyed {
 					c := &s.list^[0]
 					if len(c.compounds) > 0 && (c.leading == .Descendant || c.leading == .Child) && c.pseudo_element == .None && c.slotted == nil {
@@ -774,12 +773,12 @@ has_reads_empty :: proc(ix: ^Inv_Index) {
 // any of them has a descendant combinator or a nested selector list (:is, :not...) whose own combinators are not read here.
 @(private = "file")
 has_hops :: proc(list: ^css.Selector_List) -> int {
-	if list == nil { return -1 }
+	if list == nil do return -1
 	most := 0
 
 	for &c in list^ {
 		n := 0
-		if c.relative && c.leading == .Descendant { return -1 }
+		if c.relative && c.leading == .Descendant do return -1
 		if c.relative && c.leading == .Child { n += 1 }
 
 		for cb in c.combinators {
@@ -791,7 +790,7 @@ has_hops :: proc(list: ^css.Selector_List) -> int {
 		}
 
 		for comp in c.compounds {
-			for sp in comp.simples { if sp.list != nil || sp.kind == .Nesting { return -1 } }
+			for sp in comp.simples { if sp.list != nil || sp.kind == .Nesting do return -1 }
 		}
 
 		most = max(most, n)
@@ -848,7 +847,7 @@ key_sets_reset :: proc(ks: ^Key_Sets) {
 
 @(private = "file")
 key_sets_init :: proc(ks: ^Key_Sets) {
-	if ks.ready { return }
+	if ks.ready do return
 	_       = base.arena_init_growing(&ks.arena, KEY_SETS_BLOCK)
 	a      := base.arena_allocator(&ks.arena)
 	ks.sets = collections.array_make(Key_Set, 0, a)
@@ -867,8 +866,8 @@ key_sets_destroy :: proc(ks: ^Key_Sets) {
 
 @(private)
 key_sets_union :: proc(ks: ^Key_Sets, x, y: u32) -> u32 {
-	if x == 0 || y == 0 { return 0 } // (one of them is unrestricted)
-	if x == y { return x }
+	if x == 0 || y == 0 do return 0 // (one of them is unrestricted)
+	if x == y do return x
 	sync.mutex_lock(&ks.mu)
 	defer sync.mutex_unlock(&ks.mu)
 	pair := u64(min(x, y)) << 32 | u64(max(x, y))
@@ -884,14 +883,14 @@ key_sets_union :: proc(ks: ^Key_Sets, x, y: u32) -> u32 {
 key_set_each :: proc(ks: ^Key_Sets, n: u32, user: rawptr, each: proc(user: rawptr, k: Subject_Key)) {
 	sync.mutex_lock(&ks.mu)
 	defer sync.mutex_unlock(&ks.mu)
-	if n == 0 || int(n) > ks.sets.count { return }
+	if n == 0 || int(n) > ks.sets.count do return
 	seen  := (memory.make_slice(bool, ks.sets.count + 1, context.temp_allocator) or_else nil) // (the unions share their parts)
 	stack := collections.array_make(u32, 64, context.temp_allocator)
 	collections.array_append(&stack, n)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
-		if seen[x] { continue }
+		if seen[x] do continue
 		seen[x] = true
 		s      := ks.sets.data[x - 1]
 		if s.left == 0 { each(user, s.key); continue }
@@ -915,7 +914,7 @@ key_rank :: proc(k: Subject_Key_Kind) -> int {
 // there is none (`*`, only other pseudo-classes).
 @(private)
 subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
-	if len(c.compounds) == 0 { return 0 }
+	if len(c.compounds) == 0 do return 0
 	comp := c.compounds[len(c.compounds) - 1]
 	best: Subject_Key
 	have := false
@@ -934,15 +933,15 @@ subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
 	}
 
 	if !have {
-		if depth > COMPOUND_KEYS_DEPTH { return 0 }
+		if depth > COMPOUND_KEYS_DEPTH do return 0
 
 		for &s in comp.simples {
-			if !simple_alternatives(&s) { continue }
+			if !simple_alternatives(&s) do continue
 			set := subject_keys(ks, &s.list^[0], depth + 1)
 
 			for &alt in s.list^[1:] { set = key_sets_union(ks, set, subject_keys(ks, &alt, depth + 1)) }
 
-			if set != 0 { return set }
+			if set != 0 do return set
 		}
 
 		return 0
@@ -964,7 +963,7 @@ subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
 // they cannot say what flipped); `force` (after a full pass, which took the changes since the last restyle without telling the members) the members again.
 watch_sync :: proc(ix: ^Inv_Index, doc: ^dom.Document, force: bool = false) -> (fresh: bool) {
 	fresh = !(ix.watched == doc && ix.watched_gen == doc.journal.watch.gen)
-	if !fresh && !force { return }
+	if !fresh && !force do return
 	if fresh {
 		dom.watch_reset(doc)
 
@@ -1062,7 +1061,7 @@ members_index_make :: proc(ix: ^Inv_Index) -> (keys: Members_Index, any: bool) {
 	keys.any      = collections.array_make(^Has_Anchor, 0, context.temp_allocator)
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
-		if !ha.exact || ha.members == nil { continue }
+		if !ha.exact || ha.members == nil do continue
 		members_index_add(&keys, &ha)
 		any = true
 	}
@@ -1092,14 +1091,14 @@ members_candidates :: proc(keys: ^Members_Index, h: base.Handle, n: ^dom.Node, u
 @(private = "file")
 members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
-		if !ha.exact { continue }
+		if !ha.exact do continue
 		if ha.members == nil { ha.members = (memory.new(Has_Members, context.allocator) or_else nil) }
 		collections.map_clear(&ha.members.set); collections.array_clear(&ha.members.added); collections.array_clear(&ha.members.removed); collections.map_clear(&ha.members.held)
 		ha.members.dirty, ha.members.lost_held, ha.members.head_touched = false, false, false
 	}
 
 	keys, any := members_index_make(ix)
-	if !any { return }
+	if !any do return
 	mc: Match_Ctx
 	match_ctx_init(&mc, doc, State {}, context.temp_allocator)
 	ix.members_tested = 0
@@ -1117,14 +1116,14 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
-		if n == nil { continue }
+		if n == nil do continue
 		if n.kind == .Element { members_candidates(&keys, h, n, &scan, test) }
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
-		if !ha.exact || ha.first_mask == 0 { continue }
+		if !ha.exact || ha.first_mask == 0 do continue
 
 		for _me0 in ha.members.set.entries { if _me0.state != .Occupied do continue; x := _me0.key; if chain_head_above(&mc, doc, &ha, dom.get(doc, x).parent) { collections.map_set(&ha.members.held, x, {}) } }
 	}
@@ -1135,7 +1134,7 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 watch_prepare :: proc(e: ^Engine, doc: ^dom.Document) {
 	if e.shadow.of_root.count > 0 || dom.has_shadow_trees(doc) || !doc.journal.on { return }
 	ix := inv_index(e)
-	if ix.give_up || !ix.uses_has { return }
+	if ix.give_up || !ix.uses_has do return
 	_ = watch_sync(ix, doc, true)
 }
 
@@ -1147,7 +1146,7 @@ plain_compound :: proc(comp: css.Compound, allow_logical: bool) -> bool {
 		#partial switch sp.kind {
 		case .Type, .Id, .Class, .Attribute, .Universal:
 		case .Pseudo_Class:
-			if !allow_logical || sp.list == nil { return false }
+			if !allow_logical || sp.list == nil do return false
 			#partial switch sp.pseudo {
 			case .Not, .Is, .Where:
 				for &cx in sp.list^ {

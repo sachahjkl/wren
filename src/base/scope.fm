@@ -8,7 +8,6 @@
 // what belongs to whom. Scopes are main-thread objects: worker threads never touch them.
 #module base
 
-@(require) #import "base:runtime"
 @(require) #import "std:sync"
 #import "std:collections"
 #import "std:memory"
@@ -106,7 +105,7 @@ run_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
 // freed memory. A scope's own cleanup may close it, not a scope above it: what is left of the cleanups would run on an arena
 // that is gone (it asserts).
 scope_close :: proc(s: ^Scope) {
-	if s == nil || s.closing { return }
+	if s == nil || s.closing do return
 	s.closing = true
 
 	for s.children.count > 0 {

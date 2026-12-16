@@ -15,9 +15,8 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
-@(private = "file") SIZE :: [2]int {800, 600}
+@(private = "file") SIZE :: [800, 600]
 @(private = "file") WIDTH_PREF :: "layout.scrollbar.classic.width_px"
 @(private = "file") DOUBLE_MS_PREF :: "forms.click.double_ms"
 @(private = "file") DOUBLE_MS :: "60000" // no test is slower than this: two clicks are a series unless forgotten

@@ -45,7 +45,7 @@ Dim_Unit :: enum u8 {
 // The length unit `text` names (never Unknown).
 dim_unit_of :: proc(text: string) -> Dim_Unit {
 	buf: [5]u8 // (the longest length unit: vmin with a viewport prefix, cqmin, cqmax)
-	if len(text) == 0 || len(text) > len(buf) { return .Other }
+	if len(text) == 0 || len(text) > len(buf) do return .Other
 
 	for i in 0..<len(text) {
 		c := text[i]
@@ -110,7 +110,7 @@ buf_text :: proc(l: ^Lexer) -> string {
 @(private)
 src_text :: proc(l: ^Lexer, start, end: int) -> string {
 	s := l.src[start:end]
-	if l.keep || len(s) == 0 { return s }
+	if l.keep || len(s) == 0 do return s
 	return (strings.clone(s, l.arena) or_else "")
 }
 
@@ -205,7 +205,7 @@ would_start_number :: proc(a, b, c: rune) -> bool {
 @(private)
 consume_escape :: proc(l: ^Lexer) -> rune {
 	r := peek(l)
-	if r == -1 { return '\uFFFD' }
+	if r == -1 do return '\uFFFD'
 	if r >= 0x80 {
 		// a non-ASCII character escaped is itself: all its bytes
 		cp, w := utf8.decode_rune_in_string(l.src[l.pos:])
@@ -220,7 +220,7 @@ consume_escape :: proc(l: ^Lexer) -> rune {
 		for n < 6 && is_hex(peek(l)) { v = v * 16 + rune(base.hex_value(peek(l))); l.pos += 1; n += 1 }
 
 		if is_ws(peek(l)) { l.pos += 1 }
-		if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) { return '\uFFFD' }
+		if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) do return '\uFFFD'
 		return v
 	}
 	return r
@@ -231,7 +231,7 @@ consume_name :: proc(l: ^Lexer) -> string {
 	// most names have no escape: their bytes, found by a block scan, are the text
 	start := l.pos
 	l.pos  = name_end(l.src, l.pos)
-	if !valid_escape(peek(l), peek(l, 1)) { return src_text(l, start, l.pos) }
+	if !valid_escape(peek(l), peek(l, 1)) do return src_text(l, start, l.pos)
 	collections.clear(&l.buf)
 	collections.append_slice(&l.buf, transmute([]u8)(l.src[start:l.pos]))
 
@@ -365,7 +365,7 @@ consume_ident_like :: proc(l: ^Lexer) -> Token {
 
 			for is_ws(peek(l, i)) { i += 1 }
 
-			if peek(l, i) != '"' && peek(l, i) != '\'' { return consume_url(l) }
+			if peek(l, i) != '"' && peek(l, i) != '\'' do return consume_url(l)
 		}
 		return Token {kind = .Function, text = name}
 	}
@@ -377,10 +377,10 @@ consume_numeric :: proc(l: ^Lexer) -> Token {
 	v, is_int, signed := consume_number(l)
 	if would_start_ident(peek(l), peek(l, 1), peek(l, 2)) {
 		name := consume_name(l)
-		return Token {kind = .Dimension, num = v, is_int = is_int, has_sign = signed, text = name, unit = dim_unit_of(name)}
+		return Token {kind = .Dimension, num = v, .is_int, has_sign = signed, text = name, unit = dim_unit_of(name)}
 	}
-	if peek(l) == '%' { l.pos += 1; return Token { kind = .Percentage, num = v, is_int = is_int, has_sign = signed } }
-	return Token {kind = .Number, num = v, is_int = is_int, has_sign = signed}
+	if peek(l) == '%' { l.pos += 1; return Token { kind = .Percentage, num = v, .is_int, has_sign = signed } }
+	return Token {kind = .Number, num = v, .is_int, has_sign = signed}
 }
 
 // Skips comments (an unclosed one runs to the end).
@@ -404,7 +404,7 @@ next_token :: proc(l: ^Lexer) -> Token {
 		if is_name_char(peek(l, 1)) || valid_escape(peek(l, 1), peek(l, 2)) {
 			l.pos += 1
 			is_id := would_start_ident(peek(l), peek(l, 1), peek(l, 2))
-			return Token {kind = .Hash, is_id = is_id, text = consume_name(l)}
+			return Token {kind = .Hash, .is_id, text = consume_name(l)}
 		}
 		l.pos += 1
 		return Token {kind = .Delim, text = "#"}
@@ -418,13 +418,13 @@ next_token :: proc(l: ^Lexer) -> Token {
 	case r == ':': l.pos += 1; return Token {kind = .Colon}
 	case r == ';': l.pos += 1; return Token {kind = .Semicolon}
 	case r == '+' || r == '.':
-		if would_start_number(r, peek(l, 1), peek(l, 2)) { return consume_numeric(l) }
+		if would_start_number(r, peek(l, 1), peek(l, 2)) do return consume_numeric(l)
 		l.pos += 1
 		return Token {kind = .Delim, text = r == '+' ?"+": "."}
 	case r == '-':
-		if would_start_number(r, peek(l, 1), peek(l, 2)) { return consume_numeric(l) }
+		if would_start_number(r, peek(l, 1), peek(l, 2)) do return consume_numeric(l)
 		if peek(l, 1) == '-' && peek(l, 2) == '>' { l.pos += 3; return Token { kind = .CDC } }
-		if would_start_ident(r, peek(l, 1), peek(l, 2)) { return consume_ident_like(l) }
+		if would_start_ident(r, peek(l, 1), peek(l, 2)) do return consume_ident_like(l)
 		l.pos += 1
 		return Token {kind = .Delim, text = "-"}
 	case r == '<':
@@ -436,7 +436,7 @@ next_token :: proc(l: ^Lexer) -> Token {
 		l.pos += 1
 		return Token {kind = .Delim, text = "@"}
 	case r == '\\':
-		if valid_escape(r, peek(l, 1)) { return consume_ident_like(l) }
+		if valid_escape(r, peek(l, 1)) do return consume_ident_like(l)
 		l.pos += 1
 		return Token {kind = .Delim, text = "\\"}
 	case is_digit(r): return consume_numeric(l)
@@ -459,7 +459,7 @@ tokenize :: proc(input: string, arena: Arena_Alloc) -> []Token {
 // without escapes is a substring of it, not a copy.
 tokenize_with_source :: proc(input: string, arena: Arena_Alloc, scratch: Arena_Alloc, input_kept: bool = false) -> ([]Token, string) {
 	src, clean := preprocess(input, scratch)
-	l := Lexer {src = src, arena = arena, buf = collections.array_make(u8, 64, scratch), keep = input_kept && clean}
+	l := Lexer {.src, .arena, buf = collections.array_make(u8, 64, scratch), keep = input_kept && clean}
 	// about one token per four bytes of CSS: one allocation in the common case
 	out := collections.array_make(Token, len(input) / 4 + 16, scratch)
 
@@ -467,7 +467,7 @@ tokenize_with_source :: proc(input: string, arena: Arena_Alloc, scratch: Arena_A
 		skip_comments(&l)
 		start := l.pos
 		t     := next_token(&l)
-		if t.kind == .EOF { break }
+		if t.kind == .EOF do break
 		t.pos = u32(start)
 		collections.append(&out, t)
 	}

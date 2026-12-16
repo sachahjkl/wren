@@ -43,12 +43,6 @@ performance_destroy :: proc() {
 }
 
 @(private = "file")
-frames_now :: proc(p: ^Dev_Performance) -> []Perf_Frame {
-	if p.frozen { return collections.to_slice(&p.snap) }
-	return nil
-}
-
-@(private = "file")
 live_frame :: proc(i: int) -> Perf_Frame {
 	s := ui.history_at(&the_app.hud.history, i)
 	f := Perf_Frame {v = s.v, t_ms = s.t_ms, tag = s.tag}
@@ -229,7 +223,7 @@ perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 
 			for k in Hud_Series {
 				v := f64(f.v[k]) * 1000
-				if v <= 0 { continue }
+				if v <= 0 do continue
 				if k == .GPU {
 					fmt.write(&b, `,{{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":{:.0f},"dur":{:.0f}}}`, ts, v)
 				} else {
@@ -303,7 +297,7 @@ perf_height :: proc(f: Perf_Frame, hide: [Hud_Series]bool) -> f32 {
 
 @(private = "file")
 perf_summary :: proc(p: ^Dev_Performance, n: int) -> string {
-	if n < 2 { return "" }
+	if n < 2 do return ""
 	first, last := frame_at(p, 0), frame_at(p, n - 1)
 	span        := last.t_ms - first.t_ms
 	long        := 0
@@ -333,7 +327,7 @@ chart_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	// the grid: the budget and its multiples
 	for m in 0..<4 {
 		v := d.budget * f32(m)
-		if v > d.scale { break }
+		if v > d.scale do break
 		y := bottom - v / d.scale * h
 		draw.rect(dc, {{left, y}, {r.max.x - dt_px(6), y + the_app.dtm.line}}, with_alpha(the_app.dtc.border, m == 1 ?0.95: 0.4))
 		dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.85, left - dt_px(5), y, the_app.dtc.faint, m == 0 ?"0": fmt.temp("{:.0f}", v))
@@ -344,15 +338,15 @@ chart_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 	for f, i in d.frames {
 		x := left + f32(i) * bw
-		if x + bw > r.max.x { break }
+		if x + bw > r.max.x do break
 		y := bottom
 
 		for k in Hud_Series {
-			if d.hide[k] || k == .GPU { continue }
+			if d.hide[k] || k == .GPU do continue
 			v := f.v[k]
-			if v <= 0 { continue }
+			if v <= 0 do continue
 			hh := min(v / d.scale * h, y - top)
-			if hh <= 0 { break }
+			if hh <= 0 do break
 			draw.rect(dc, {{x, y - hh}, {x + bw - gap, y}}, d.colors[k])
 			y -= hh
 		}
@@ -403,7 +397,7 @@ frame_tip :: proc(f: Perf_Frame, colors: [Hud_Series]draw.Color) {
 
 // Under the chart: the long tasks at the left, the chosen frame at the right.
 @(private = "file")
-perf_lower :: proc(app: ^App, t: ^Tab, p: ^Dev_Performance, n: int) {
+perf_lower :: proc(app: ^App, _: ^Tab, p: ^Dev_Performance, n: int) {
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
 	if ui.row(.Start, {}, "###dt_perf_low") {
 		ui.next({width = ui.pct(0.5), height = ui.fill(), axis = .Y})

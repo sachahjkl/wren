@@ -3,7 +3,6 @@
 #import "std:strings"
 config :: #import "trame:config"
 #import "std:memory"
-#import "std:os"
 
 Options :: struct {
 	max_nodes:        int,
@@ -29,7 +28,7 @@ PREFS := [6]config.Def {
 		description = "Of those, how many images: the first of a document are the likely ones on screen; the rest wait for the page's own order, nearest the viewport first."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 options_from_prefs :: proc(p: ^config.Prefs) -> Options {
 	return Options {

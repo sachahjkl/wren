@@ -4,11 +4,9 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:strings"
 #import "std:sync"
 time :: #import "std:temporal"
-#import "std:collections"
 #import "base:target"
 #import "std:threads"
 
@@ -54,7 +52,7 @@ Process :: struct {
 // The arguments of what is started: what is not a path is left to the system's search.
 @(private)
 exe_argument :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
-	if !strings.contains_any(path, "/\\") { return path }
+	if !strings.contains_any(path, "/\\") do return path
 	full, _ := os.absolute_path(path, allocator)
 	#if target.OS == .Windows {
 		slashes, _ := strings.replace_all(full, "/", "\\", allocator)
@@ -103,7 +101,7 @@ task_killed :: proc() -> bool {
 }
 
 count_usage :: proc(p: ^Process) {
-	if task_usage == nil { return }
+	if task_usage == nil do return
 	u := usage(p)
 	task_usage.cpu_seconds += u.cpu_seconds
 	task_usage.processes   += u.processes
@@ -138,7 +136,7 @@ capture :: proc(command: []string, dir: string = "", allocator: Allocator = cont
 	name      := fmt.temp("wren_capture_{}_{}.txt", os.pid(), n)
 	temp, _   := os.temp_directory(context.temp_allocator)
 	path, _   := strings.join([]string {temp, name}, "/", context.temp_allocator)
-	code       = run({command = command, dir = dir, log = path}, limit)
+	code       = run({.command, .dir, log = path}, limit)
 	data, err := os.read_entire_file(path, allocator)
 	_ = os.remove(path)
 	if err == .None { text = string(data) }
@@ -147,7 +145,7 @@ capture :: proc(command: []string, dir: string = "", allocator: Allocator = cont
 
 append_text :: proc(path, text: string) {
 	f, err := os.open(path, os.File_Flags {.Write} + os.File_Flags {.Create} + os.File_Flags {.Append})
-	if err != .None { return }
+	if err != .None do return
 	defer os.close(f)
 	_, _ = os.write_string(f, text)
 }

@@ -60,7 +60,7 @@ COMMAND_ICONS :: [114][2]string {
 command_icon :: proc(name: string) -> string {
 	for e in COMMAND_ICONS {
 		key := e[0]
-		if key == name { return e[1] }
+		if key == name do return e[1]
 		if len(key) > 0 && key[len(key) - 1] == '.' && len(name) > len(key) && name[:len(key)] == key { return e[1] }
 	}
 

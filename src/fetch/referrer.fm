@@ -3,7 +3,6 @@
 #import "std:strings"
 #import "wb:base"
 #import "wb:url"
-#import "std:os"
 
 // Parses a Referrer-Policy header / meta value: a comma separated list; the last recognised token wins.
 parse_referrer_policy :: proc(value: string) -> Referrer_Policy {
@@ -29,8 +28,8 @@ parse_referrer_policy :: proc(value: string) -> Referrer_Policy {
 // The value of the Referer header for a request from `source` (the document URL) to `target`, or ok = false for none.
 // Referrer Policy §8.3, "determine request's referrer".
 determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max_length: int, allocator: Allocator = context.allocator) -> (value: string, ok: bool) {
-	if source.scheme != "http" && source.scheme != "https" { return "", false } // file:, about:, data:, opaque origins
-	if source.host_kind == .None { return "", false }
+	if source.scheme != "http" && source.scheme != "https" do return "", false // file:, about:, data:, opaque origins
+	if source.host_kind == .None do return "", false
 
 	// the referrer URL: no credentials, no fragment
 	stripped := strings.builder_make(0, context.temp_allocator)
@@ -60,19 +59,19 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 	case .Unsafe_Url: return pick(full, allocator)
 	case .Origin: return pick(origin_only, allocator)
 	case .No_Referrer_When_Downgrade:
-		if downgrade { return "", false }
+		if downgrade do return "", false
 		return pick(full, allocator)
 	case .Same_Origin:
-		if !same { return "", false }
+		if !same do return "", false
 		return pick(full, allocator)
 	case .Strict_Origin:
-		if downgrade { return "", false }
+		if downgrade do return "", false
 		return pick(origin_only, allocator)
 	case .Origin_When_Cross_Origin:
 		return pick(same ?full: origin_only, allocator)
 	case .Strict_Origin_When_Cross_Origin:
-		if same { return pick(full, allocator) }
-		if downgrade { return "", false }
+		if same do return pick(full, allocator)
+		if downgrade do return "", false
 		return pick(origin_only, allocator)
 	}
 	return "", false

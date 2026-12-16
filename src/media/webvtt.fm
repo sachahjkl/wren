@@ -15,7 +15,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Vtt_Align :: enum u8 { Center, Start, End, Left, Right }
 Vtt_Line_Align :: enum u8 { Start, Center, End }
@@ -113,7 +112,7 @@ vtt_parse :: proc(input: string) -> Vtt_File {
 	text, _ := strings.replace_all(src, "\r\n", "\n", context.temp_allocator)
 	text, _  = strings.replace_all(text, "\r", "\n", context.temp_allocator)
 	lines   := (strings.split(text, "\n", context.temp_allocator) or_else nil)
-	if len(lines) == 0 { return f }
+	if len(lines) == 0 do return f
 	// the signature: "WEBVTT", optionally followed by a space/tab and anything
 	sig := lines[0]
 	if !(sig == "WEBVTT" || strings.has_prefix(sig, "WEBVTT\t") || strings.has_prefix(sig, "WEBVTT ")) {
@@ -127,7 +126,7 @@ vtt_parse :: proc(input: string) -> Vtt_File {
 		// skip blank lines between blocks
 		for i < len(lines) && strings.trim_space(lines[i]) == "" { i += 1 }
 
-		if i >= len(lines) { break }
+		if i >= len(lines) do break
 		// gather the block (up to the next blank line)
 		start := i
 
@@ -142,7 +141,7 @@ vtt_parse :: proc(input: string) -> Vtt_File {
 
 @(private = "file")
 vtt_block :: proc(f: ^Vtt_File, block: []string) {
-	if len(block) == 0 { return }
+	if len(block) == 0 do return
 	first := block[0]
 	switch {
 	case first == "NOTE" || strings.has_prefix(first, "NOTE ") || strings.has_prefix(first, "NOTE\t"):
@@ -160,12 +159,12 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 		id  = first
 		idx = 1
 	}
-	if idx >= len(block) { return }
+	if idx >= len(block) do return
 	timing := block[idx]
 	start, end, settings, tok := vtt_timing(timing)
-	if !tok { return }
+	if !tok do return
 	cue := Vtt_Cue {
-		start = start, end = end,
+		.start, .end,
 		snap_to_lines = true,
 		line = f64_nan(), position = f64_nan(), size = 100, align = .Center,
 		line_align = .Start, position_align = .Auto,
@@ -184,17 +183,17 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 @(private = "file")
 vtt_timing :: proc(line: string) -> (start, end: Time, settings: string, ok: bool) {
 	arrow := strings.index_string(line, "-->")
-	if arrow < 0 { return }
+	if arrow < 0 do return
 	left   := strings.trim_space(line[:arrow])
 	right  := strings.trim_space(line[arrow + 3:])
 	s, sok := vtt_time(left)
-	if !sok { return }
+	if !sok do return
 	// the end time is the first whitespace-separated token of the right side; the rest is settings
 	sp      := strings.index_any(right, " \t")
 	end_str := right
 	if sp >= 0 { end_str = right[:sp]; settings = strings.trim_space(right[sp:]) }
 	e, eok := vtt_time(end_str)
-	if !eok { return }
+	if !eok do return
 	return s, e, settings, true
 }
 
@@ -202,31 +201,26 @@ vtt_timing :: proc(line: string) -> (start, end: Time, settings: string, ok: boo
 @(private = "file")
 vtt_time :: proc(s: string) -> (Time, bool) {
 	parts := (strings.split(s, ":", context.temp_allocator) or_else nil)
-	if len(parts) < 2 || len(parts) > 3 { return 0, false }
+	if len(parts) < 2 || len(parts) > 3 do return 0, false
 	hh, mm   := 0, 0
 	sec_frac := ""
 	if len(parts) == 3 {
-		h, hok := strconv.parse_int(parts[0])
-		if !hok { return 0, false }
-		hh         = h
-		mm_v, mok := strconv.parse_int(parts[1])
-		if !mok { return 0, false }
+		h       := strconv.parse_int(parts[0]) or_return
+		hh       = h
+		mm_v    := strconv.parse_int(parts[1]) or_return
 		mm       = mm_v
 		sec_frac = parts[2]
 	} else {
-		mm_v, mok := strconv.parse_int(parts[0])
-		if !mok { return 0, false }
+		mm_v    := strconv.parse_int(parts[0]) or_return
 		mm       = mm_v
 		sec_frac = parts[1]
 	}
 	dot := strings.index_string(sec_frac, ".")
-	if dot < 0 { return 0, false }
-	ss, sok := strconv.parse_int(sec_frac[:dot])
-	if !sok { return 0, false }
+	if dot < 0 do return 0, false
+	ss     := strconv.parse_int(sec_frac[:dot]) or_return
 	ms_str := sec_frac[dot + 1:]
-	if len(ms_str) != 3 { return 0, false }
-	ms, mmsok := strconv.parse_int(ms_str)
-	if !mmsok { return 0, false }
+	if len(ms_str) != 3 do return 0, false
+	ms    := strconv.parse_int(ms_str) or_return
 	total := f64(hh) * 3600 + f64(mm) * 60 + f64(ss) + f64(ms) / 1000
 	return seconds_time(total), true
 }
@@ -234,12 +228,12 @@ vtt_time :: proc(s: string) -> (Time, bool) {
 // The cue settings: "vertical:rl line:10 position:50% size:80% align:start region:r1".
 @(private = "file")
 vtt_cue_settings :: proc(cue: ^Vtt_Cue, settings: string) {
-	if settings == "" { return }
+	if settings == "" do return
 	al := base.process_allocator()
 
 	for tok in (strings.fields(settings, context.temp_allocator) or_else nil) {
 		colon := strings.index_string(tok, ":")
-		if colon < 0 { continue }
+		if colon < 0 do continue
 		key := tok[:colon]
 		val := tok[colon + 1:]
 		switch key {
@@ -301,7 +295,7 @@ vtt_region :: proc(f: ^Vtt_File, lines: []string) {
 
 	for tok in (strings.fields(settings, context.temp_allocator) or_else nil) {
 		colon := strings.index_string(tok, ":")
-		if colon < 0 { continue }
+		if colon < 0 do continue
 		key, val := tok[:colon], tok[colon + 1:]
 		switch key {
 		case "id": memory.free(r.id, al); r.id = (strings.clone(val, al) or_else "") // (a second id: the last one counts)
@@ -320,7 +314,7 @@ vtt_region :: proc(f: ^Vtt_File, lines: []string) {
 vtt_percent_pair :: proc(s: string) -> [2]f64 {
 	out: [2]f64
 	comma := strings.index_string(s, ",")
-	if comma < 0 { return out }
+	if comma < 0 do return out
 	a := strings.trim_suffix(s[:comma], "%")
 	b := strings.trim_suffix(s[comma + 1:], "%")
 	if n, ok := strconv.parse_f64(a); ok { out[0] = n }
@@ -350,7 +344,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 	cur       := strings.builder_make(0, context.temp_allocator)
 
 	flush := proc(runs: ^collections.Array(Vtt_Run), cur: ^strings.Builder, st: ^Vtt_Fmt) {
-		if strings.builder_len(cur) == 0 { return }
+		if strings.builder_len(cur) == 0 do return
 		al      := base.process_allocator()
 		classes := (memory.make_slice(string, st.classes.count, al) or_else nil)
 
@@ -360,9 +354,9 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 				text = (strings.clone(strings.to_string(cur), al) or_else ""),
 				bold = st.bold, italic = st.italic, underline = st.underline,
 				ruby = st.ruby, rt = st.rt,
-				classes = classes,
-				voice   = (strings.clone(st.voice, al) or_else ""),
-				lang    = (strings.clone(st.lang, al) or_else ""),
+				.classes,
+				voice = (strings.clone(st.voice, al) or_else ""),
+				lang  = (strings.clone(st.lang, al) or_else ""),
 			})
 		strings.clear(cur)
 	}
@@ -414,9 +408,9 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 // Applies one tag (its text between < and >) to the formatting state.
 @(private = "file")
 vtt_tag :: proc(tag: string, st: ^Vtt_Fmt, stack: ^collections.Array(string)) {
-	if tag == "" { return }
+	if tag == "" do return
 	// an internal timestamp <00:00:01.000> only splits runs
-	if tag[0] >= '0' && tag[0] <= '9' { return }
+	if tag[0] >= '0' && tag[0] <= '9' do return
 	if tag[0] == '/' {
 		name := tag[1:]
 		switch name {

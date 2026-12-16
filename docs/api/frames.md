@@ -24,7 +24,7 @@ u64 Frame_self()
 
 The navigable of the calling document.
 
-Host: `Frame_self :: proc(c: ^Call) -> u64`
+Host: `api_host_frame_self :: proc(c: ^Call) -> u64`
 
 ### `Frame_ofElement`
 
@@ -35,7 +35,7 @@ u64 Frame_ofElement(u64 element)
 The navigable of a frame element (<iframe>, <frame>) of the calling document; 0 when it has none (not
 connected, frames off).
 
-Host: `Frame_ofElement :: proc(c: ^Call, element: u64) -> u64`
+Host: `api_host_frame_of_element :: proc(c: ^Call, element: u64) -> u64`
 
 ### `Frame_parent`
 
@@ -45,7 +45,7 @@ u64 Frame_parent(u64 navigable)
 
 The parent navigable; 0 for a top-level one, or one that is gone.
 
-Host: `Frame_parent :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_parent :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_top`
 
@@ -55,7 +55,7 @@ u64 Frame_top(u64 navigable)
 
 The top-level navigable of its tab; 0 when it is gone.
 
-Host: `Frame_top :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_top :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_length`
 
@@ -65,7 +65,7 @@ u32 Frame_length(u64 navigable)
 
 How many child navigables its document has (window.length).
 
-Host: `Frame_length :: proc(c: ^Call, navigable: u64) -> u32`
+Host: `api_host_frame_length :: proc(c: ^Call, navigable: u64) -> u32`
 
 ### `Frame_child`
 
@@ -75,7 +75,7 @@ u64 Frame_child(u64 navigable, u32 index)
 
 Its document's index-th child navigable in tree order of their containers (window[index]); 0 when none.
 
-Host: `Frame_child :: proc(c: ^Call, navigable: u64, index: u32) -> u64`
+Host: `api_host_frame_child :: proc(c: ^Call, navigable: u64, index: u32) -> u64`
 
 ### `Frame_named`
 
@@ -85,7 +85,7 @@ u64 Frame_named(u64 navigable, string name)
 
 Its document's child navigable named `name` (window[name], reachable across origins); 0 when none.
 
-Host: `Frame_named :: proc(c: ^Call, navigable: u64, name: string) -> u64`
+Host: `api_host_frame_named :: proc(c: ^Call, navigable: u64, name: string) -> u64`
 
 ### `Frame_childNames`
 
@@ -95,7 +95,7 @@ string Frame_childNames(u64 navigable)
 
 The names of its document's child navigables, NUL separated (the WindowProxy's own property names).
 
-Host: `Frame_childNames :: proc(c: ^Call, navigable: u64) -> string`
+Host: `api_host_frame_child_names :: proc(c: ^Call, navigable: u64) -> string`
 
 ### `Frame_closed`
 
@@ -105,7 +105,7 @@ bool Frame_closed(u64 navigable)
 
 window.closed: the navigable is gone, or has no document.
 
-Host: `Frame_closed :: proc(c: ^Call, navigable: u64) -> bool`
+Host: `api_host_frame_closed :: proc(c: ^Call, navigable: u64) -> bool`
 
 ### `Frame_sameOrigin`
 
@@ -115,7 +115,7 @@ bool Frame_sameOrigin(u64 navigable)
 
 Whether its document is same origin with the calling one.
 
-Host: `Frame_sameOrigin :: proc(c: ^Call, navigable: u64) -> bool`
+Host: `api_host_frame_same_origin :: proc(c: ^Call, navigable: u64) -> bool`
 
 ### `Frame_documentOf`
 
@@ -126,7 +126,7 @@ u64 Frame_documentOf(u64 navigable)
 Its document's Document node, when the calling document may reach it (same origin); 0 otherwise.
 iframe.contentDocument, otherWindow.document.
 
-Host: `Frame_documentOf :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_document_of :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_elementOf`
 
@@ -137,7 +137,7 @@ u64 Frame_elementOf(u64 navigable)
 The frame element holding this navigable's document, when the calling document may reach it; 0 otherwise
 (window.frameElement).
 
-Host: `Frame_elementOf :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_element_of :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_ofDocument`
 
@@ -148,7 +148,7 @@ u64 Frame_ofDocument(u64 node)
 The navigable whose document holds `node`, a node the calling document may reach; 0 otherwise
 (document.defaultView of another document).
 
-Host: `Frame_ofDocument :: proc(c: ^Call, node: u64) -> u64`
+Host: `api_host_frame_of_document :: proc(c: ^Call, node: u64) -> u64`
 
 ### `Frame_target`
 
@@ -159,7 +159,7 @@ bool Frame_target(u64 node)
 The next import of the calling realm that names no node acts on the document holding `node`
 (document.createTextNode of another document). False when that document cannot be reached (gone, another origin).
 
-Host: `Frame_target :: proc(c: ^Call, node: u64) -> bool`
+Host: `api_host_frame_target :: proc(c: ^Call, node: u64) -> bool`
 
 ### `Frame_windowTarget`
 
@@ -169,7 +169,7 @@ u64 Frame_windowTarget(u64 navigable)
 
 The browser's object for the window of this navigable (a target for events), when the calling document may reach it; 0 otherwise.
 
-Host: `Frame_windowTarget :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_window_target :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_realmSelf`
 
@@ -179,7 +179,7 @@ u64 Frame_realmSelf()
 
 The realm of the calling document (a number for Frame_bridge).
 
-Host: `Frame_realmSelf :: proc(c: ^Call) -> u64`
+Host: `api_host_frame_realm_self :: proc(c: ^Call) -> u64`
 
 ### `Frame_realmOf`
 
@@ -189,7 +189,7 @@ u64 Frame_realmOf(u64 navigable)
 
 The realm of the document this navigable shows, when the calling document may reach it; 0 otherwise.
 
-Host: `Frame_realmOf :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_realm_of :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_bridge`
 
@@ -200,7 +200,7 @@ u32 Frame_bridge(u64 realm, bytes request)
 A request of the value bridge (native/js/odin/frames_bridge.odin) to another realm: the size of its reply, read
 with Frame_bridgeReply; 0 when that realm is gone or may not be reached.
 
-Host: `Frame_bridge :: proc(c: ^Call, realm: u64, request: []u8) -> u32`
+Host: `api_host_frame_bridge :: proc(c: ^Call, realm: u64, request: []u8) -> u32`
 
 ### `Frame_bridgeReply`
 
@@ -210,7 +210,7 @@ bytes Frame_bridgeReply()
 
 The reply of the last Frame_bridge.
 
-Host: `Frame_bridgeReply :: proc(c: ^Call) -> []u8`
+Host: `api_host_frame_bridge_reply :: proc(c: ^Call) -> []u8`
 
 ### `Frame_adoptNode`
 
@@ -224,7 +224,7 @@ cannot be reached.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Frame_adoptNode :: proc(c: ^Call, node: u64, into: u64) -> ([]u8, Api_Error)`
+Host: `api_host_frame_adopt_node :: proc(c: ^Call, node: u64, into: u64) -> ([]u8, Api_Error)`
 
 ### `Frame_postMessage`
 
@@ -239,7 +239,7 @@ frames.max_message_bytes.
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Frame_postMessage :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string) -> Api_Error`
+Host: `api_host_frame_post_message :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string) -> Api_Error`
 
 ### `Frame_navigate`
 
@@ -252,7 +252,7 @@ not navigate it (HTML "allowed to navigate", the sandbox; the console says why),
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Frame_navigate :: proc(c: ^Call, navigable: u64, url: string, replace: bool) -> Api_Error`
+Host: `api_host_frame_navigate :: proc(c: ^Call, navigable: u64, url: string, replace: bool) -> Api_Error`
 
 ### `Frame_open`
 
@@ -267,7 +267,7 @@ navigable. 0 when nothing was opened, and under the features noopener / noreferr
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Frame_open :: proc(c: ^Call, url: string, target: string, features: string) -> (u64, Api_Error)`
+Host: `api_host_frame_open :: proc(c: ^Call, url: string, target: string, features: string) -> (u64, Api_Error)`
 
 ### `Frame_opener`
 
@@ -278,7 +278,7 @@ u64 Frame_opener(u64 navigable)
 window.opener: the navigable whose document opened this top-level one; 0 for a frame, a window opened with
 noopener, one whose opener relationship ended (Cross-Origin-Opener-Policy, opener = null), or once the opener is gone.
 
-Host: `Frame_opener :: proc(c: ^Call, navigable: u64) -> u64`
+Host: `api_host_frame_opener :: proc(c: ^Call, navigable: u64) -> u64`
 
 ### `Frame_close`
 
@@ -289,7 +289,7 @@ void Frame_close(u64 navigable)
 window.close(): a window a script opened is closed (closed is true at once; its embedder closes it in a task). Any
 other window stays open (the console says why).
 
-Host: `Frame_close :: proc(c: ^Call, navigable: u64)`
+Host: `api_host_frame_close :: proc(c: ^Call, navigable: u64)`
 
 ### `Frame_disown`
 
@@ -299,7 +299,7 @@ void Frame_disown()
 
 window.opener = null: the calling document's window has no opener any more.
 
-Host: `Frame_disown :: proc(c: ^Call)`
+Host: `api_host_frame_disown :: proc(c: ^Call)`
 
 ### `Frame_postMessagePorts`
 
@@ -312,7 +312,7 @@ shipped as port ends (Port_ship / Port_entangle): the receiver's MessageEvent.po
 
 Raises: returns an `Error` (see [web](web.md)).
 
-Host: `Frame_postMessagePorts :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string, ports: []u64) -> Api_Error`
+Host: `api_host_frame_post_message_ports :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string, ports: []u64) -> Api_Error`
 
 ### `Window_get_name`
 
@@ -322,7 +322,7 @@ string Window_get_name()
 
 window.name: its navigable's name.
 
-Host: `Window_get_name :: proc(c: ^Call) -> string`
+Host: `api_host_window_get_name :: proc(c: ^Call) -> string`
 
 ### `Window_set_name`
 
@@ -332,5 +332,5 @@ void Window_set_name(string value)
 
 window.name = value
 
-Host: `Window_set_name :: proc(c: ^Call, value: string)`
+Host: `api_host_window_set_name :: proc(c: ^Call, value: string)`
 

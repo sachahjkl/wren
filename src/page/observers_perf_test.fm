@@ -69,7 +69,7 @@ resize_observer_direct_measure_and_serial_key :: proc(t: ^testing.T) {
 	defer lay.destroy(&l)
 	ls := lay.settings_default()
 	lay.run(&l, lay.Input {
-			doc = doc, styled = st, settings = &ls,
+			.doc, styled = st, settings = &ls,
 			text = lay.Text_Api {
 				font    = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
 				width   = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },

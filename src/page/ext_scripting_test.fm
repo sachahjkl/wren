@@ -19,7 +19,7 @@ ext_scripting_arguments_and_gate :: proc(t: ^testing.T) {
 		v, _    := json.parse(transmute([]u8)(args), {}, context.temp_allocator)
 		list, _ := v.(json.Array)
 		m       := ext_method_find(name)
-		if m == nil { return "absent" }
+		if m == nil do return "absent"
 		return m.check(list)
 	}
 	// what Bitwarden's background sends (apps/browser/src/platform/browser/browser-api.ts)
@@ -40,13 +40,13 @@ ext_scripting_arguments_and_gate :: proc(t: ^testing.T) {
 	testing.expect_value(t, decode("webNavigation.getAllFrames", `[{"tabId":3}]`), "")
 
 	im: extensions.Image
-	perms := [4]string {"scripting", "webNavigation", "storage", "tabs"}
+	perms := ["scripting", "webNavigation", "storage", "tabs"]
 	im.manifest.permissions = perms[:]
 	names :: proc(text: string) -> collections.Map(string, bool) {
 		v, _ := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
 		o, _ := v.(json.Object)
 		out  := collections.map_make(string, bool, 0, context.temp_allocator)
-		keys := [3]string {"methods", "events", "local"}
+		keys := ["methods", "events", "local"]
 
 		for key in keys {
 			list, _ := (json.object_get(&o, key) or_else nil).(json.Array)
@@ -57,12 +57,12 @@ ext_scripting_arguments_and_gate :: proc(t: ^testing.T) {
 		return out
 	}
 	bg     := names(ext_info_json(&im, .Background))
-	bg_has := [7]string {"scripting.executeScript", "scripting.insertCSS", "scripting.registerContentScripts", "tabs.sendMessage", "tabs.connect", "webNavigation.getAllFrames", "webNavigation.onCompleted"}
+	bg_has := ["scripting.executeScript", "scripting.insertCSS", "scripting.registerContentScripts", "tabs.sendMessage", "tabs.connect", "webNavigation.getAllFrames", "webNavigation.onCompleted"]
 
 	for want in bg_has { testing.expectf(t, (collections.map_get(&bg, want) or_else {}), "the background has {}", want) }
 
 	content       := names(ext_info_json(&im, .Content))
-	content_lacks := [5]string {"scripting.executeScript", "tabs.sendMessage", "tabs.connect", "webNavigation.getFrame", "webNavigation.onCommitted"}
+	content_lacks := ["scripting.executeScript", "tabs.sendMessage", "tabs.connect", "webNavigation.getFrame", "webNavigation.onCommitted"]
 
 	for not_want in content_lacks { testing.expectf(t, !(collections.map_get(&content, not_want) or_else {}), "a content script has no {}", not_want) }
 

@@ -10,10 +10,9 @@ fmt :: #import "std:format"
 win :: #import "std:sys/windows"
 #import "std:testing"
 #import "wb:e2e"
-#import "std:os"
 
 @(private = "file") RESIZE_STEPS :: [5][2]int {{1100, 760}, {900, 600}, {1270, 800}, {760, 480}, {1000, 700}} // all within the monitor's size
-@(private = "file") AT_REST :: [2]int {1000, 700}
+@(private = "file") AT_REST :: [1000, 700]
 @(private = "file") SCALE_DPI :: 96 // 100 %, whatever the monitor: at 200 % the narrow steps leave the tab no room, and it shrinks in the strip compared
 @(private = "file") HEADER_STRIP :: e2e.Rect {0, 0, 260, 44} // the window's top left: the tab, the panel's header: what a scaled surface would move
 @(private = "file") SAME_WITHIN :: 8 // a channel's difference
@@ -36,7 +35,7 @@ a_window_resized_keeps_its_surface :: proc(t: ^testing.T) {
 	steps := RESIZE_STEPS
 
 	for size in steps {
-		e2e.set_window(s, {size = size})
+		e2e.set_window(s, {.size})
 		e2e.wait_until(s, size, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).surface.size == want }, fmt.temp("the window to take the size {}", fmt.temp("[{}, {}]", size[0], size[1])))
 		now := e2e.stats(s).surface
 		expect_same_buffers(t, &now, s0.buffers, "the browser's window")

@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Dynamic rules: the matrix of the panel. A rule says what to do with the requests that a source (a site, or `*` for all)
 // makes to a destination (a host and its subdomains, or `*`) of a kind. They are evaluated before the filter lists and
@@ -57,7 +56,7 @@ dyn_key :: #force_inline proc "contextless" (src, dst: u32, t: Dyn_Type) -> u64 
 }
 
 dyn_type_from_name :: proc(s: string) -> (Dyn_Type, bool) {
-	for n, t in DYN_TYPE_NAMES { if n == s { return t, true } }
+	for n, t in DYN_TYPE_NAMES { if n == s do return t, true }
 
 	return .All, false
 }
@@ -81,7 +80,7 @@ dyn_set :: proc(d: ^Dyn_Rules, src, dst: string, t: Dyn_Type, action: Dyn_Action
 		}
 	}
 
-	if action == .Noop { return }
+	if action == .Noop do return
 	collections.append(&d.rules, Dyn_Rule {(strings.clone(src, context.allocator) or_else ""), (strings.clone(dst, context.allocator) or_else ""), t, action})
 	collections.set(&d.index, key, action)
 	dyn_rebuild_sets(d)
@@ -137,7 +136,7 @@ host_candidates :: proc(host: string, out: ^Hash_List) {
 		out.h[out.n], out.s[out.n] = adblock.hash_str(h), h
 		out.n += 1
 		d     := strings.index_byte(h, '.')
-		if d < 0 { break }
+		if d < 0 do break
 		h = h[d + 1:]
 	}
 
@@ -164,7 +163,7 @@ kind_candidates :: proc(type: adblock.Resource, third_party: bool, out: ^[5]Dyn_
 	return n
 }
 
-dyn_eval :: proc(d: ^Dyn_Rules, src_host, dst_host: string, type: adblock.Resource, third_party: bool, dest: fetch.Destination) -> (Dyn_Result, string) {
+dyn_eval :: proc(d: ^Dyn_Rules, src_host, dst_host: string, type: adblock.Resource, third_party: bool, _: fetch.Destination) -> (Dyn_Result, string) {
 	src, dst: Hash_List
 	host_candidates(src_host, &src)
 	host_candidates(dst_host, &dst)

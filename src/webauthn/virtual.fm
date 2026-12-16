@@ -92,15 +92,15 @@ virtual_credential_count :: proc() -> int {
 }
 
 @(private = "file")
-v_capabilities :: proc(pl: ^Platform) -> Capabilities {
+v_capabilities :: proc(_: ^Platform) -> Capabilities {
 	return Capabilities {user_verifying_platform = true, passkey_platform = true, extensions = {.Cred_Props, .Appid}}
 }
 
 @(private = "file")
-v_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {} // (the token's condition needs no setting up)
+v_prepare_cancel :: proc(_: ^Platform, _: ^Cancel_Token) {} // (the token's condition needs no setting up)
 
 @(private = "file")
-v_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
+v_cancel :: proc(_: ^Platform, token: ^Cancel_Token) {
 	sync.mutex_lock(&token.mu)
 	sync.cond_broadcast(&token.wake)
 	sync.mutex_unlock(&token.mu)
@@ -147,7 +147,7 @@ v_cancelled_status :: proc(token: ^Cancel_Token) -> Status {
 NOT_ALLOWED :: Status {.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed"}
 
 @(private = "file")
-v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+v_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	sync.mutex_lock(&vstate.mu)
 	mode, delay := vstate.mode, vstate.delay_ms
 	sync.mutex_unlock(&vstate.mu)
@@ -163,7 +163,7 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 	sync.mutex_lock(&vstate.mu)
 
 	for c in collections.to_slice(&vstate.creds) {
-		if c.rp_id != rq.rp_id { continue }
+		if c.rp_id != rq.rp_id do continue
 
 		for d in collections.to_slice(&o.exclude) {
 			if string(d.id) == string(c.id[:]) {
@@ -177,7 +177,7 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 
 	cred, _  := memory.new(Virtual_Credential, context.allocator)
 	key, kok := ec_generate()
-	if !kok || !random_bytes(cred.id[:]) { memory.free(cred, context.allocator); return NOT_ALLOWED }
+	if !kok || !random_bytes(cred.id) { memory.free(cred, context.allocator); return NOT_ALLOWED }
 	cred.key        = key
 	cred.rp_id      = strings.clone(rq.rp_id, context.allocator) or_else ""
 	cred.user_id, _ = memory.make_slice(byte, len(o.user_id), context.allocator)
@@ -189,18 +189,18 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 	// authenticator data: rpIdHash, flags (UP UV AT), counter 0, attested credential data with the COSE key
 	ad := strings.builder_make(160, allocator)
 	h  := sha256(transmute([]byte) rq.rp_id)
-	strings.builder_write_bytes(&ad, h[:])
+	strings.builder_write_bytes(&ad, h)
 	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
 	strings.builder_write_bytes(&ad, []byte {0, 0, 0, 0})
-	strings.builder_write_bytes(&ad, VIRTUAL_AAGUID[:])
+	strings.builder_write_bytes(&ad, VIRTUAL_AAGUID)
 	strings.builder_write_bytes(&ad, []byte {0, 16})
-	strings.builder_write_bytes(&ad, cred.id[:])
+	strings.builder_write_bytes(&ad, cred.id)
 	cbor_write_head(&ad, .Map, 5)
 	cbor_write_int(&ad, 1); cbor_write_int(&ad, 2) // kty: EC2
 	cbor_write_int(&ad, 3); cbor_write_int(&ad, COSE_ES256) // alg
 	cbor_write_int(&ad, -1); cbor_write_int(&ad, 1) // crv: P-256
-	cbor_write_int(&ad, -2); cbor_write_bytes(&ad, x[:])
-	cbor_write_int(&ad, -3); cbor_write_bytes(&ad, y[:])
+	cbor_write_int(&ad, -2); cbor_write_bytes(&ad, x)
+	cbor_write_int(&ad, -3); cbor_write_bytes(&ad, y)
 	auth_data := transmute([]byte) strings.to_string(&ad)
 
 	att := strings.builder_make(len(auth_data) + 128, allocator)
@@ -238,12 +238,12 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 }
 
 @(private = "file")
-v_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
+v_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
 	sync.mutex_lock(&vstate.mu)
 	mode, delay := vstate.mode, vstate.delay_ms
 	sync.mutex_unlock(&vstate.mu)
 	if !v_wait(rq.cancel, delay, mode == .Stuck) { return v_cancelled_status(rq.cancel) }
-	if mode != .Accept || rq.attachment == .Cross_Platform { return NOT_ALLOWED }
+	if mode != .Accept || rq.attachment == .Cross_Platform do return NOT_ALLOWED
 	o := rq.options
 
 	sync.mutex_lock(&vstate.mu)
@@ -251,7 +251,7 @@ v_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, alloc
 	chosen: ^Virtual_Credential
 
 	#reverse for c in collections.to_slice(&vstate.creds) { // the most recent first
-		if c.rp_id != rq.rp_id { continue }
+		if c.rp_id != rq.rp_id do continue
 		if o.allow.count == 0 {
 			if c.resident { chosen = c; break }
 			continue
@@ -259,15 +259,15 @@ v_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, alloc
 
 		for d in collections.to_slice(&o.allow) { if string(d.id) == string(c.id[:]) { chosen = c; break } }
 
-		if chosen != nil { break }
+		if chosen != nil do break
 	}
 
-	if chosen == nil { return NOT_ALLOWED }
+	if chosen == nil do return NOT_ALLOWED
 	chosen.counter += 1
 
 	ad := strings.builder_make(37, allocator)
 	h  := sha256(transmute([]byte) rq.rp_id)
-	strings.builder_write_bytes(&ad, h[:])
+	strings.builder_write_bytes(&ad, h)
 	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
 	n := chosen.counter
 	strings.builder_write_bytes(&ad, []byte {u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
@@ -276,7 +276,7 @@ v_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, alloc
 	msg, _    := memory.make_slice(byte, len(auth_data) + 32, context.temp_allocator)
 	copy(msg, auth_data); copy(msg[len(auth_data):], cdh[:])
 	sig, sok := ec_sign(chosen.key, msg, allocator)
-	if !sok { return NOT_ALLOWED }
+	if !sok do return NOT_ALLOWED
 
 	out.kind      = .Get
 	out.raw_id, _ = memory.make_slice(byte, 16, allocator)

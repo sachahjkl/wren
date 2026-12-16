@@ -76,7 +76,7 @@ PREFS := [19]config.Def {
 		description = "How long the virtual authenticator's user takes to answer (to test aborts and the lifetime timer)."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
+register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS) }
 
 settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> Settings {
 	s: Settings
@@ -129,7 +129,7 @@ settings_destroy :: proc(s: ^Settings) {
 }
 
 enterprise_allowed :: proc(s: ^Settings, rp_id: string) -> bool {
-	for id in s.enterprise_rp_ids { if id == rp_id { return true } }
+	for id in s.enterprise_rp_ids { if id == rp_id do return true }
 
 	return false
 }

@@ -2,7 +2,6 @@
 
 #import "std:math"
 #import "std:memory"
-#import "std:os"
 
 // imageSmoothingQuality on the CPU (the GPU path chooses its own sampler, gpu.odin gpu_filter_of). The three qualities
 // trade sharpness of a shrunk image against time:
@@ -26,7 +25,7 @@ Mip_Chain :: struct {
 // allocator at the call site), so the caller must not keep the chain past the draw.
 mip_build :: proc(src: ^Bitmap, x0, y0, x1, y1: int, max_levels: int, allocator: Allocator = context.temp_allocator) -> (m: Mip_Chain, ok: bool) {
 	w0, h0 := x1 - x0, y1 - y0
-	if w0 <= 0 || h0 <= 0 { return }
+	if w0 <= 0 || h0 <= 0 do return
 	// how many halvings reach 1x1 on the longer side (at least one level)
 	n := 1
 
@@ -34,12 +33,12 @@ mip_build :: proc(src: ^Bitmap, x0, y0, x1, y1: int, max_levels: int, allocator:
 
 	n = min(n, max(max_levels, 1))
 
-	levels := (memory.make_slice([]u8, int(n), allocator) or_else nil)
-	sizes  := (memory.make_slice([2]int, int(n), allocator) or_else nil)
+	levels := (memory.make_slice([]u8, n, allocator) or_else nil)
+	sizes  := (memory.make_slice([2]int, n, allocator) or_else nil)
 
 	// level 0: a tight copy of the rectangle so later levels read it with a simple stride
 	l0 := (memory.make_slice(u8, int(w0 * h0 * 4), allocator) or_else nil)
-	if l0 == nil { return }
+	if l0 == nil do return
 
 	for row in 0..<h0 {
 		copy(l0[row * w0 * 4:][:w0 * 4], src.pix[((y0 + row) * src.w + x0) * 4:][:w0 * 4])
@@ -53,7 +52,7 @@ mip_build :: proc(src: ^Bitmap, x0, y0, x1, y1: int, max_levels: int, allocator:
 	for i in 1..<n {
 		nw, nh := max((pw + 1) / 2, 1), max((ph + 1) / 2, 1)
 		dst    := (memory.make_slice(u8, int(nw * nh * 4), allocator) or_else nil)
-		if dst == nil { break }
+		if dst == nil do break
 		mip_downsample(prev, pw, ph, dst, nw, nh)
 		levels[i], sizes[i] = dst, {nw, nh}
 		prev, pw, ph        = dst, nw, nh
@@ -116,12 +115,12 @@ mip_sample_level :: proc "contextless" (m: ^Mip_Chain, level: int, s: ^Image_Sou
 mip_fetch :: proc "contextless" (data: []u8, lw, lh: int, s: ^Image_Source, x, y: int) -> [4]f32 {
 	x, y := x, y
 	switch s.wrap_x {
-	case .None: if x < 0 || x >= lw { return {} }
+	case .None: if x < 0 || x >= lw do return {}
 	case .Clamp: x = clamp(x, 0, lw - 1)
 	case .Repeat: x = ((x % lw) + lw) % lw
 	}
 	switch s.wrap_y {
-	case .None: if y < 0 || y >= lh { return {} }
+	case .None: if y < 0 || y >= lh do return {}
 	case .Clamp: y = clamp(y, 0, lh - 1)
 	case .Repeat: y = ((y % lh) + lh) % lh
 	}
@@ -136,7 +135,7 @@ mip_sample_trilinear :: proc "contextless" (m: ^Mip_Chain, s: ^Image_Source, u, 
 	top := len(m.levels) - 1
 	l   := clamp(lod, 0, f64(top))
 	l0  := int(math.floor(l))
-	if l0 >= top { return mip_sample_level(m, top, s, u, v) }
+	if l0 >= top do return mip_sample_level(m, top, s, u, v)
 	f := f32(l - f64(l0))
 	a := mip_sample_level(m, l0, s, u, v)
 	b := mip_sample_level(m, l0 + 1, s, u, v)

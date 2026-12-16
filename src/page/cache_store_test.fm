@@ -240,7 +240,7 @@ cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 	c := Call {page = p, owner = 0}
 
 	// Cold Cache_match (all_caches = true, simulating caches.match) must offload to blocking pool (pending initially).
-	pr_m, err_m := Cache_match(&c, "", true, "https://cache-async.example/a", "GET", "", false, false, false, false)
+	pr_m, err_m := api_host_cache_match(&c, "", true, "https://cache-async.example/a", "GET", "", false, false, false, false)
 	testing.expect_value(t, err_m, Api_Error.None)
 	r_m := cache_test_await(t, &loop, p, pr_m)
 	testing.expect(t, r_m != nil && r_m.state == .Fulfilled && r_m.value != 0)
@@ -257,7 +257,7 @@ cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 	object_release(p, pr_m)
 
 	// Warm index with cold <id>.body on disk: Cache_match (matchAll) still offloads body read to blocking pool.
-	pr_all, _ := Cache_match(&c, "v1", false, "", "GET", "", false, false, false, true)
+	pr_all, _ := api_host_cache_match(&c, "v1", false, "", "GET", "", false, false, false, true)
 	r_all     := cache_test_await(t, &loop, p, pr_all)
 	testing.expect(t, r_all != nil && r_all.state == .Fulfilled && r_all.value != 0)
 	buf_all := buffer_bytes(p, u64(r_all.value))
@@ -268,7 +268,7 @@ cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 
 	// Shutdown again to test cold Cache_keys off the UI thread.
 	cache_store_shutdown()
-	pr_k, _ := Cache_keys(&c, "v1", "", "GET", "", false, false, false)
+	pr_k, _ := api_host_cache_keys(&c, "v1", "", "GET", "", false, false, false)
 	r_k     := cache_test_await(t, &loop, p, pr_k)
 	testing.expect(t, r_k != nil && r_k.state == .Fulfilled && r_k.value != 0)
 	buf_k := buffer_bytes(p, u64(r_k.value))
@@ -281,17 +281,17 @@ cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 
 	// Cold CacheStorage_names and Cache_putEntry / Cache_deleteEntries / CacheStorage_deleteName.
 	cache_store_shutdown()
-	pr_names, _ := CacheStorage_names(&c)
+	pr_names, _ := api_host_cache_storage_names(&c)
 	r_names     := cache_test_await(t, &loop, p, pr_names)
 	testing.expect(t, r_names != nil && r_names.state == .Fulfilled && r_names.text == "v1")
 	object_release(p, pr_names)
 
-	pr_del, _ := Cache_deleteEntries(&c, "v1", "https://cache-async.example/a", "GET", "", false, false, false)
+	pr_del, _ := api_host_cache_delete_entries(&c, "v1", "https://cache-async.example/a", "GET", "", false, false, false)
 	r_del     := cache_test_await(t, &loop, p, pr_del)
 	testing.expect(t, r_del != nil && r_del.state == .Fulfilled && r_del.value == 1)
 	object_release(p, pr_del)
 
-	pr_delc, _ := CacheStorage_deleteName(&c, "v1")
+	pr_delc, _ := api_host_cache_storage_delete_name(&c, "v1")
 	r_delc     := cache_test_await(t, &loop, p, pr_delc)
 	testing.expect(t, r_delc != nil && r_delc.state == .Fulfilled && r_delc.value == 1)
 	object_release(p, pr_delc)
@@ -334,10 +334,10 @@ cache_async_page_close_cancels_inflight_cold_reads :: proc(t: ^testing.T) {
 	c := Call {page = p, owner = 0}
 
 	for _ in 0..<8 {
-		_, _ = Cache_match(&c, "v1", false, "https://cache-cancel.example/doc", "GET", "", false, false, false, false)
-		_, _ = Cache_match(&c, "v1", false, "", "GET", "", false, false, false, true)
-		_, _ = Cache_keys(&c, "v1", "", "GET", "", false, false, false)
-		_, _ = CacheStorage_names(&c)
+		_, _ = api_host_cache_match(&c, "v1", false, "https://cache-cancel.example/doc", "GET", "", false, false, false, false)
+		_, _ = api_host_cache_match(&c, "v1", false, "", "GET", "", false, false, false, true)
+		_, _ = api_host_cache_keys(&c, "v1", "", "GET", "", false, false, false)
+		_, _ = api_host_cache_storage_names(&c)
 	}
 
 	page_close(p)

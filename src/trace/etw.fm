@@ -55,7 +55,7 @@ event_metadata :: proc "contextless" (out: []u8, name: string, fields: []Field) 
 
 	for f in fields { need += len(f.name) + 1 + (f.out_type != 0 ?2: 1) }
 
-	if need > len(out) || need > int(max(u16)) { return 0 }
+	if need > len(out) || need > int(max(u16)) do return 0
 	out[0], out[1] = u8(need), u8(need >> 8)
 	out[2]         = 0
 	at     := 3 + copy(out[3:], name)
@@ -77,7 +77,7 @@ event_metadata :: proc "contextless" (out: []u8, name: string, fields: []Field) 
 // The provider's traits ("ProviderMetadata"): their size (u16, itself included) and the provider's name, nul-terminated.
 provider_traits :: proc "contextless" (out: []u8, name: string) -> int {
 	need := 2 + len(name) + 1
-	if need > len(out) { return 0 }
+	if need > len(out) do return 0
 	out[0], out[1] = u8(need), u8(need >> 8)
 	copy(out[2:], name)
 	out[need - 1] = 0
@@ -90,15 +90,15 @@ provider_guid_of :: proc(name: string) -> (guid: [16]u8) {
 	ctx: sha1.State
 	ctx = sha1.init()
 	ns := PROVIDER_GUID_NAMESPACE
-	sha1.update(&ctx, ns[:])
+	sha1.update(&ctx, ns)
 
 	for c in transmute([]u8) name {
 		unit := [2]u8 {0, c >= 'a' && c <= 'z' ?c - ('a' - 'A'): c}
-		sha1.update(&ctx, unit[:])
+		sha1.update(&ctx, unit)
 	}
 
 	digest: [sha1.DIGEST_SIZE]u8
-	_digest_0 := sha1.final(&ctx); _ = memory.bytes_copy(digest[:], _digest_0[:])
+	_digest_0 := sha1.final(&ctx); _ = memory.bytes_copy(digest, _digest_0)
 	copy(guid[:], digest[:])
 	guid[GUID_VERSION_BYTE] = guid[GUID_VERSION_BYTE] & 0x0f | GUID_VERSION_NAME_HASH
 	return

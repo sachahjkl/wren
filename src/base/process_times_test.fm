@@ -44,7 +44,7 @@ process_threads_counts_this_process_cheaply :: proc(t: ^testing.T) {
 
 	for _ in 0..<ROUNDS {
 		before, during, after = threads_held_and_joined()
-		if during - before >= HELD_THREADS && during - after >= HELD_THREADS { break }
+		if during - before >= HELD_THREADS && during - after >= HELD_THREADS do break
 	}
 
 	#if target.OS == .Windows || target.OS == .Linux {

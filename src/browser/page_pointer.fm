@@ -4,7 +4,6 @@
 #import "wb:dom"
 #import "wb:page"
 #import "std:collections"
-#import "std:os"
 
 ////////////////////////////////
 // The pointer's events for the page: mousemove / pointermove at the element under it, and mouseover / mouseout /
@@ -25,7 +24,7 @@ Pointer_Event :: struct {
 // What the pointer is over for the scripts: the element the hit test found, else the document's root element (the part of the page no box
 // covers: its canvas, a pointer-events: none overlay), as other browsers do. NIL: no document.
 hit_or_root :: proc(t: ^Tab, h: base.Handle) -> base.Handle {
-	if h == base.NIL_HANDLE && t != nil && t.page != nil { return t.page.doc_el }
+	if h == base.NIL_HANDLE && t != nil && t.page != nil do return t.page.doc_el
 	return h
 }
 
@@ -36,7 +35,7 @@ element_chain :: proc(d: ^dom.Document, h: base.Handle) -> []base.Handle {
 
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n == nil { break }
+		if n == nil do break
 		if n.kind == .Element { collections.append(&out, cur) }
 		cur = n.parent
 	}
@@ -88,25 +87,25 @@ pointer_plan :: proc(d: ^dom.Document, was, now: base.Handle) -> []Pointer_Event
 page_pointer_events :: proc(app: ^App, t: ^Tab, was, now: base.Handle, pos: [2]f32, buttons: u16 = 0, mouse_only: bool = false, coalesced: []page.Pointer_Sample = nil) {
 	wnd := active_window(app)
 	p   := t.page
-	if p == nil { return }
+	if p == nil do return
 	scale  := max(page_scale(app), 0.01)
 	cx, cy := f64((pos.x - wnd.page_rect.min.x) / scale), f64((pos.y - wnd.page_rect.min.y) / scale)
 
 	for e in pointer_plan(p.doc, was, now) {
-		if mouse_only && len(e.type) > 7 && e.type[:7] == "pointer" { continue }
+		if mouse_only && len(e.type) > 7 && e.type[:7] == "pointer" do continue
 		target := e.target
 		if e.type == "pointermove" || e.type == "mousemove" {
-			proto := dom.Event {type = e.type, bubbles = true, cancelable = true, composed = true, x = cx, y = cy, buttons = buttons}
+			proto := dom.Event {type = e.type, bubbles = true, cancelable = true, composed = true, x = cx, y = cy, .buttons}
 			if e.type == "pointermove" { page.pointer_capture_process(p, page.MOUSE_POINTER_ID, proto) }
-			if t.page != p { return }
+			if t.page != p do return
 			target = page.pointer_target(p, page.MOUSE_POINTER_ID, target)
 		}
-		ev := dom.Event {type = e.type, bubbles = e.bubbles, cancelable = e.cancelable, x = cx, y = cy, buttons = buttons}
+		ev := dom.Event {type = e.type, bubbles = e.bubbles, cancelable = e.cancelable, x = cx, y = cy, .buttons}
 		if e.type == "pointermove" && len(coalesced) > 0 {
 			page.pointer_dispatch_move(p, target, ev, coalesced)
 		} else {
 			page.dispatch_event(p, target, ev)
 		}
-		if t.page != p { return } // a handler navigated away
+		if t.page != p do return // a handler navigated away
 	}
 }

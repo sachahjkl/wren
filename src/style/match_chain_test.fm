@@ -35,21 +35,21 @@ doc_of :: proc(src: string) -> ^dom.Document {
 // The matcher before the three-state answers: every ancestor and sibling tried again for each choice below it (the reference).
 @(private = "file")
 ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> bool {
-	if !matches_compound(m, el, c.compounds[idx]) { return false }
-	if idx == 0 { return true }
+	if !matches_compound(m, el, c.compounds[idx]) do return false
+	if idx == 0 do return true
 	switch c.combinators[idx - 1] {
 	case .Child:
 		p := parent_for_match(m, el)
 		return p != base.NIL_HANDLE && ref_chain(m, p, c, idx - 1)
 	case .Descendant:
-		for p := parent_for_match(m, el); p != base.NIL_HANDLE; p = parent_for_match(m, p) { if ref_chain(m, p, c, idx - 1) { return true } }
+		for p := parent_for_match(m, el); p != base.NIL_HANDLE; p = parent_for_match(m, p) { if ref_chain(m, p, c, idx - 1) do return true }
 
 		return false
 	case .Next_Sibling:
 		p := prev_element(m, el)
 		return p != base.NIL_HANDLE && ref_chain(m, p, c, idx - 1)
 	case .Subsequent_Sibling:
-		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) { if ref_chain(m, p, c, idx - 1) { return true } }
+		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) { if ref_chain(m, p, c, idx - 1) do return true }
 
 		return false
 	}
@@ -101,10 +101,10 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 	defer dom.document_destroy(doc)
 	m: Match_Ctx
 	match_ctx_init(&m, doc, {}, context.temp_allocator)
-	SELECTORS := [13]string {
+	SELECTORS := [
 		".a .b .c", ".a > .b .c", ".a ~ .b > .c", ".b + .a .c", ".a .a .a .b", "div.a > p.b", ".c ~ .c ~ .a", ".a .b + .c ~ div",
 		":is(.a, .c) .b > :not(.a)", ".a > .a > .a", "p + p ~ .c", ".b .c + p", "div > div > div .a ~ p",
-	}
+	]
 	matched := 0
 
 	for text in SELECTORS {
@@ -260,4 +260,4 @@ styled_serials_are_new :: proc(t: ^testing.T) {
 	testing.expect(t, b > a, "increasing")
 }
 
-@(private = "file") _odin2fm_lc_0_CLASSES := [6]string {"a", "b", "c", "a b", "b c", ""}
+@(private = "file") _odin2fm_lc_0_CLASSES := ["a", "b", "c", "a b", "b c", ""]

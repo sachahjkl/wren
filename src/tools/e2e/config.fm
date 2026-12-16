@@ -8,7 +8,7 @@
 #import "std:testing"
 #import "wb:e2e"
 
-@(private = "file") CONFIG_SIZE :: [2]int {1280, 900}
+@(private = "file") CONFIG_SIZE :: [1280, 900]
 @(private = "file") CONFIG_DPI :: 100
 @(private = "file") SWITCH_PREF :: "blocker.badge.enabled"
 @(private = "file") NUMBER_PREF :: "blocker.cosmetic.max_selectors"
@@ -40,7 +40,7 @@ keys :: proc(s: ^e2e.Session, list: []string, loc := #caller_location) {
 // How many pixels of two captures of the window differ.
 @(private = "file")
 pixels_differ :: proc(a, b: e2e.Image) -> int {
-	if a.width != b.width || a.height != b.height { return a.width * a.height }
+	if a.width != b.width || a.height != b.height do return a.width * a.height
 	count, _, _ := e2e.diff_pictures(a.rgba, b.rgba, a.width, a.height, SAME_PICTURE_TOLERANCE)
 	return count
 }

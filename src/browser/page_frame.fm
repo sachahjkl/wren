@@ -13,7 +13,6 @@ fmt :: #import "std:format"
 #import "wb:css"
 lay :: #import "wb:layout"
 #import "wb:page"
-#import "std:os"
 
 Page_Prep_State :: enum u8 { None, Hold, Ready }
 
@@ -34,9 +33,9 @@ page_update :: proc(app: ^App) {
 	nav_tick(app)
 	defer nav_tick(app) // (a first paint in this phase lets the old page go before the draw)
 	t := current_tab(app)
-	if t == nil || t.kind != .Web || t.page == nil { return }
+	if t == nil || t.kind != .Web || t.page == nil do return
 	size := draw.rect_size(active_window(app).page_rect)
-	if size.x <= 0 || size.y <= 0 { return }
+	if size.x <= 0 || size.y <= 0 do return
 	page_prepare(app, t, size)
 }
 
@@ -49,7 +48,7 @@ page_viewport :: proc(t: ^Tab, size: draw.Vec2, scale: f32) -> page.Viewport {
 page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 	page_world_check("page_prepare: a chrome frame, or the page thread has the layout")
 	page_prep := &window_own(app).page_prep
-	page_prep^ = Page_Prep {frame = app.chrome_frames.frame_no, tab = t, page = t.page, size = size, scale = page_scale(app), state = .None, canvas = expected_canvas(app)}
+	page_prep^ = Page_Prep {frame = app.chrome_frames.frame_no, tab = t, page = t.page, .size, scale = page_scale(app), state = .None, canvas = expected_canvas(app)}
 	nav_arrived(app, t)
 	scale := page_prep.scale
 	// an incremental layout reads what the style passes changed (layout.incremental.*)
@@ -164,7 +163,7 @@ page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	case .Ready:
 	}
 	draw.rect(dc, rect, to_draw(p.canvas))
-	if layout_behind(&t.layout, t.page.doc) { return }
+	if layout_behind(&t.layout, t.page.doc) do return
 	draw.push_clip(dc, rect)
 	prof_begin(.Paint_Items)
 	images_paint_begin_frame(app)

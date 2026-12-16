@@ -28,7 +28,7 @@ SEEK_TEST_TARGET :: Time(3_300_000_000)
 av1_software_decoder_decodes_the_clip :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	c: Collected
 	defer collected_free(&c)
 	d0: Webm_Demuxer
@@ -38,14 +38,14 @@ av1_software_decoder_decodes_the_clip :: proc(t: ^testing.T) {
 	if !testing.expect(t, c.tracks.count >= 1 && c.tracks.data[0].codec == .AV1) { return }
 	track := c.tracks.data[0]
 	dec   := av1_soft_create(track)
-	if !testing.expect(t, dec != nil, "the decoder opens") { return }
+	if !testing.expect(t, dec != nil, "the decoder opens") do return
 	got  := 0
 	last := TIME_NONE
 	kept: Video_Frame
 	take :: proc(t: ^testing.T, dec: ^Video_Decoder, track: Track, got: ^int, last: ^Time, kept: ^Video_Frame) {
 		for {
 			f: Video_Frame
-			if dec.pull(dec, &f) != .Frame { return }
+			if dec.pull(dec, &f) != .Frame do return
 			testing.expect(t, f.width == track.width && f.height == track.height && f.format == .I420, "a 320x180 8-bit picture")
 			testing.expect(t, len(f.planes[0]) >= f.strides[0] * f.height && f.strides[0] >= f.width, "the luma plane")
 			testing.expect(t, last^ == TIME_NONE || f.pts > last^, "presentation order")
@@ -75,7 +75,7 @@ av1_software_decoder_decodes_the_clip :: proc(t: ^testing.T) {
 av1_software_asks_one_question_per_coded_frame :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	c: Collected
 	defer collected_free(&c)
 	demuxer: Webm_Demuxer
@@ -84,7 +84,7 @@ av1_software_asks_one_question_per_coded_frame :: proc(t: ^testing.T) {
 	webm_destroy(&demuxer)
 	if !testing.expect(t, c.samples.count >= 1 && c.samples.data[0].count >= QUESTION_TEST_FRAMES) { return }
 	dec := av1_soft_create(c.tracks.data[0])
-	if !testing.expect(t, dec != nil, "the decoder opens") { return }
+	if !testing.expect(t, dec != nil, "the decoder opens") do return
 	defer dec.destroy(dec)
 	a := (^Av1_Soft)(dec.impl)
 
@@ -115,7 +115,7 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0 // (what the player's threads free is theirs: the same allocator)
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
-	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
+	if !testing.expect(t, len(data) > 0, "clip.webm missing") do return
 	c: Collected
 	defer collected_free(&c)
 	demuxer: Webm_Demuxer
@@ -176,7 +176,7 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 			if stage == .Seeking && player_seek_done(p) { stage = .To_The_End }
 			_, _, ended, err := player_state(p)
 			testing.expect_value(t, err, Player_Error.None)
-			if stage == .To_The_End && ended { break }
+			if stage == .To_The_End && ended do break
 			if time.monotonic_since(start) > SEEK_TEST_ROUND_LIMIT {
 				testing.expectf(t, false, "round {}: stuck at {}: {}", round, int(stage), player_debug(p))
 				player_destroy(p) // (returns at once: the stuck thread keeps the player and the stores until it ends)

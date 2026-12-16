@@ -5,7 +5,6 @@
 
 #import "std:crypto"
 hmac :: #import "std:crypto/hmac"
-hash :: #import "std:crypto/sha256"
 sha2 :: #import "std:crypto/sha256"
 #import "wb:base"
 #import "std:memory"
@@ -21,14 +20,14 @@ sha256 :: proc(parts: ..[]byte, key: []byte = nil) -> (out: Digest, ok: bool) {
 
 		for p in parts { sha2.update(&ctx, p) }
 
-		_digest_0 := sha2.final(&ctx); _ = memory.bytes_copy(out[:], _digest_0[:])
+		_digest_0 := sha2.final(&ctx); _ = memory.bytes_copy(out, _digest_0)
 	} else {
 		ctx := hmac.init(key)
 
 		for p in parts { hmac.update(&ctx, p) }
 
 		_mac := hmac.final(&ctx)
-		_     = memory.bytes_copy(out[:], _mac[:])
+		_     = memory.bytes_copy(out, _mac)
 	}
 	return out, true
 }
@@ -43,7 +42,7 @@ random_fill :: proc(out: []byte) -> bool {
 // Constant time: the comparison of a MAC must not tell how many leading bytes matched.
 @(private)
 digest_equal :: proc(a, b: []byte) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 	d: u8
 
 	for i in 0..<len(a) { d |= a[i] ~ b[i] }

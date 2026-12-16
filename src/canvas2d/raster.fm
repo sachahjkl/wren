@@ -58,7 +58,7 @@ raster_has_edges :: proc(r: ^Raster) -> bool { return r.edges.count > 0 }
 
 @(private)
 add_edge :: proc(r: ^Raster, a, b: [2]f64) {
-	if a.y == b.y || a.x != a.x || a.y != a.y || b.x != b.x || b.y != b.y { return } // horizontal edges cross no sub-scanline
+	if a.y == b.y || a.x != a.x || a.y != a.y || b.x != b.x || b.y != b.y do return // horizontal edges cross no sub-scanline
 	if !r.any {
 		r.min_pt, r.max_pt = a, a
 		r.any = true
@@ -79,7 +79,7 @@ add_edge :: proc(r: ^Raster, a, b: [2]f64) {
 // A closed polygon.
 raster_add_polygon :: proc(r: ^Raster, pts: [][2]f64) {
 	n := len(pts)
-	if n < 2 { return }
+	if n < 2 do return
 
 	for i in 0..<n { add_edge(r, pts[i], pts[(i + 1) % n]) }
 }
@@ -100,7 +100,7 @@ raster_add_polys :: proc(r: ^Raster, polys: ^Polys) {
 
 // Pixel rectangle (half-open) a pixel-aligned bounding box of the edges covers, before clipping.
 raster_extent :: proc(r: ^Raster) -> (x0, y0, x1, y1: int, ok: bool) {
-	if !r.any { return }
+	if !r.any do return
 	f :: proc(v: f64) -> int { return int(clamp(v, -1e9, 1e9)) }
 	return f(math.floor(r.min_pt.x)), f(math.floor(r.min_pt.y)), f(math.ceiling(r.max_pt.x)), f(math.ceiling(r.max_pt.y)), true
 }
@@ -112,9 +112,9 @@ Row_Proc :: proc(user: rawptr, y, x0: int, cov: []f32)
 // Rasterizes the edges added so far, limited to the pixel rectangle [cx0, cx1) x [cy0, cy1).
 raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, samples: int, row: Row_Proc, user: rawptr) {
 	ex0, ey0, ex1, ey1, ok := raster_extent(r)
-	if !ok { return }
+	if !ok do return
 	x0, y0, x1, y1 := max(cx0, ex0), max(cy0, ey0), min(cx1, ex1), min(cy1, ey1)
-	if x0 >= x1 || y0 >= y1 { return }
+	if x0 >= x1 || y0 >= y1 do return
 	n     := clamp(samples, 1, 64)
 	width := x1 - x0
 	_      = collections.resize(&r.area, width + 2)
@@ -146,14 +146,14 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 
 			for ei in collections.to_slice(&r.active) {
 				e := &r.edges.data[ei]
-				if e.y1 <= sy { continue }
+				if e.y1 <= sy do continue
 				r.active.data[w] = ei
 				w += 1
 				collections.append(&r.xs, Crossing {x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
 			}
 
 			_ = collections.resize(&r.active, w)
-			if r.xs.count < 2 { continue }
+			if r.xs.count < 2 do continue
 			sort_crossings(collections.to_slice(&r.xs))
 			wind   := i32(0)
 			span   := 0.0
@@ -172,7 +172,7 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 			if inside { add_span(r, span, fx1, fx0, fx1, wgt, &lo, &hi) }
 		}
 
-		if hi < 0 { continue }
+		if hi < 0 do continue
 		// area + running sum of the interior deltas = coverage
 		run := f32(0)
 
@@ -213,9 +213,9 @@ sort_crossings :: proc(xs: []Crossing) {
 // Adds the span [xa, xb) (pixel units, clamped to [fx0, fx1]) to the row accumulators, relative to fx0.
 @(private)
 add_span :: proc(r: ^Raster, xa, xb, fx0, fx1: f64, wgt: f32, lo, hi: ^int) {
-	if xa != xa || xb != xb { return }
+	if xa != xa || xb != xb do return
 	a, b := clamp(xa, fx0, fx1) - fx0, clamp(xb, fx0, fx1) - fx0
-	if b <= a { return }
+	if b <= a do return
 	ia, ib  := int(a), int(b) // (a, b >= 0: truncation is floor)
 	lo^, hi^ = min(lo^, ia), max(hi^, ib)
 	if ia == ib {
@@ -231,10 +231,10 @@ add_span :: proc(r: ^Raster, xa, xb, fx0, fx1: f64, wgt: f32, lo, hi: ^int) {
 // Coverage of an axis-aligned rectangle [rx0, rx1] x [ry0, ry1] (pixel units), exact, within the pixel rectangle
 // [cx0, cx1) x [cy0, cy1): the fast path of fillRect, clearRect and the images drawn without rotation.
 raster_fill_rect :: proc(r: ^Raster, rx0, ry0, rx1, ry1: f64, cx0, cy0, cx1, cy1: int, row: Row_Proc, user: rawptr) {
-	if !(rx1 > rx0) || !(ry1 > ry0) { return }
+	if !(rx1 > rx0) || !(ry1 > ry0) do return
 	x0, y0 := max(cx0, int(clamp(math.floor(rx0), -1e9, 1e9))), max(cy0, int(clamp(math.floor(ry0), -1e9, 1e9)))
 	x1, y1 := min(cx1, int(clamp(math.ceiling(rx1), -1e9, 1e9))), min(cy1, int(clamp(math.ceiling(ry1), -1e9, 1e9)))
-	if x0 >= x1 || y0 >= y1 { return }
+	if x0 >= x1 || y0 >= y1 do return
 	_ = collections.resize(&r.cov, x1 - x0 + 2)
 
 	for x in x0..<x1 {
@@ -245,7 +245,7 @@ raster_fill_rect :: proc(r: ^Raster, rx0, ry0, rx1, ry1: f64, cx0, cy0, cx1, cy1
 
 	for y in y0..<y1 {
 		cy := f32(max(min(f64(y + 1), ry1) - max(f64(y), ry0), 0))
-		if cy <= 0 { continue }
+		if cy <= 0 do continue
 		if cy == 1 {
 			row(user, y, x0, cx)
 		} else {
