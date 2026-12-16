@@ -60,9 +60,9 @@ site_init :: proc(s: ^Site, name: string, allocator: Allocator) {
 
 begin :: #force_inline proc "contextless" (s: ^Site) {
 	#if ON {
-		#if !TRACY { if !etw_listening() { return } }
+		#if !TRACY { if !etw_listening() do return }
 		i := stack_push(&zones, s)
-		if i < 0 { return }
+		if i < 0 do return
 		#if TRACY { zones.open[i].tracy = tracy_begin(&s.tracy) }
 		#if ETW { etw_emit(&s.etw, .Start, KEYWORD_ZONES) }
 	}
@@ -70,7 +70,7 @@ begin :: #force_inline proc "contextless" (s: ^Site) {
 
 end :: #force_inline proc "contextless" (s: ^Site) {
 	#if ON {
-		if zones.n == 0 && zones.dropped == 0 { return }
+		if zones.n == 0 && zones.dropped == 0 do return
 		close_down_to(stack_closing(&zones, s))
 	}
 }

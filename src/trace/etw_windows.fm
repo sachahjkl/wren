@@ -61,24 +61,24 @@
 
 	@(private)
 	etw_start :: proc() {
-		if provider.handle != 0 { return }
+		if provider.handle != 0 do return
 		provider.guid        = provider_guid_of(PROVIDER_NAME)
-		provider.traits_size = u16(provider_traits(provider.traits[:], PROVIDER_NAME))
+		provider.traits_size = u16(provider_traits(provider.traits, PROVIDER_NAME))
 		etw_present         = etw_event(PRESENT_EVENT)
 		mark_fields        := [1]Field {{name = MARK_FIELD, in_type = IN_ANSISTRING, out_type = OUT_UTF8}}
-		etw_mark_event.size = u16(event_metadata(etw_mark_event.meta[:], MARK_EVENT, mark_fields[:]))
+		etw_mark_event.size = u16(event_metadata(etw_mark_event.meta, MARK_EVENT, mark_fields))
 		if EventRegister(&provider.guid, etw_enable_callback, nil, &provider.handle) != 0 { provider.handle = 0; return }
 		EventSetInformation(provider.handle, EVENT_PROVIDER_SET_TRAITS, &provider.traits, u32(provider.traits_size))
 	}
 
 	@(private)
-	etw_enable_callback :: proc "system" (source: ^[16]u8, is_enabled: u32, level: u8, any, all: u64, filter, ctx: rawptr) {
+	etw_enable_callback :: proc "system" (_: ^[16]u8, is_enabled: u32, level: u8, any, all: u64, _, _: rawptr) {
 		enable_update(&provider.state, is_enabled, level, any, all)
 	}
 
 	@(private)
 	etw_event :: proc(name: string) -> (e: Etw_Event) {
-		e.size = u16(event_metadata(e.meta[:], name, nil))
+		e.size = u16(event_metadata(e.meta, name, nil))
 		return
 	}
 
@@ -87,17 +87,17 @@
 
 	@(private)
 	etw_emit :: proc "contextless" (e: ^Etw_Event, opcode: Opcode, keyword: u64) {
-		if !enable_allows(&provider.state, LEVEL_VERBOSE, keyword) { return }
+		if !enable_allows(&provider.state, LEVEL_VERBOSE, keyword) do return
 		data := [2]Event_Data_Descriptor {etw_provider_data(), etw_event_data(e)}
-		etw_write(opcode, keyword, data[:])
+		etw_write(opcode, keyword, data)
 	}
 
 	@(private)
 	etw_mark :: proc "contextless" (text: string) {
-		if !enable_allows(&provider.state, LEVEL_VERBOSE, KEYWORD_MARKS) { return }
+		if !enable_allows(&provider.state, LEVEL_VERBOSE, KEYWORD_MARKS) do return
 		nul  := u8(0)
 		data := [4]Event_Data_Descriptor {etw_provider_data(), etw_event_data(&etw_mark_event), {ptr = u64(uintptr(raw_data(text))), size = u32(len(text))}, {ptr = u64(uintptr(&nul)), size = 1}}
-		etw_write(.Info, KEYWORD_MARKS, data[:])
+		etw_write(.Info, KEYWORD_MARKS, data)
 	}
 
 	@(private)
@@ -112,7 +112,7 @@
 
 	@(private)
 	etw_write :: proc "contextless" (opcode: Opcode, keyword: u64, data: []Event_Data_Descriptor) {
-		d := Event_Descriptor {channel = CHANNEL_TRACELOGGING, level = LEVEL_VERBOSE, opcode = u8(opcode), keyword = keyword}
+		d := Event_Descriptor {channel = CHANNEL_TRACELOGGING, level = LEVEL_VERBOSE, opcode = u8(opcode), .keyword}
 		EventWriteTransfer(provider.handle, &d, nil, nil, u32(len(data)), raw_data(data))
 	}
 
