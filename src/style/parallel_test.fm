@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "wb:dom"
 #import "wb:host"
-#import "std:os"
 
 @(private = "file")
 PARALLEL_CSS :: `

@@ -7,7 +7,6 @@ filepath :: #import "std:path"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(test)
 storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {

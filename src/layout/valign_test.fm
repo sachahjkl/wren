@@ -6,7 +6,6 @@
 #import "wb:html"
 #import "wb:style"
 #import "std:memory"
-fmt :: #import "std:format"
 
 // Vertical metrics as Chromium uses them, with faces of known metrics at a device scale of 1.75 (175 %): ascent,
 // descent and line gap rounded one by one (line-height: normal is their sum), the top half-leading floored, middle /
@@ -30,14 +29,14 @@ Vx :: struct {
 @(private = "file") TALL :: Font(2) // what the fallback of a non-ASCII character comes from (Segoe UI's metrics)
 
 @(private = "file")
-vx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font {
+vx_font :: proc(_: rawptr, families: []string, _: u16, _: bool) -> Font {
 	for f in families { if f == "tall" || f == "Tall" do return TALL }
 
 	return MAIN
 }
 
 @(private = "file")
-vx_width :: proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
+vx_width :: proc(_: rawptr, _: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
 
 @(private = "file")
 face_metrics :: proc(f: Font, size: f32) -> Font_Metrics {
@@ -52,11 +51,11 @@ face_metrics :: proc(f: Font, size: f32) -> Font_Metrics {
 }
 
 @(private = "file")
-vx_metrics :: proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return face_metrics(f, size) }
+vx_metrics :: proc(_: rawptr, f: Font, size: f32) -> Font_Metrics { return face_metrics(f, size) }
 
 // Text with a character past U+00FF falls back to the tall face.
 @(private = "file")
-vx_fallback :: proc(user: rawptr, f: Font, size: f32, text: string, out: []Font_Metrics) -> int {
+vx_fallback :: proc(_: rawptr, f: Font, size: f32, text: string, out: []Font_Metrics) -> int {
 	if f == TALL || len(out) == 0 do return 0
 
 	for r in text {

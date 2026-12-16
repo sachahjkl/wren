@@ -7,7 +7,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 EXT_ID :: "odlameecjipmbmbejkplpemijjgpljce"

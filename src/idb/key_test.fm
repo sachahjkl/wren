@@ -1,12 +1,10 @@
 #module idb
 
-#import "std:bytes"
 #import "std:math"
 rand :: #import "std:random"
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private)
 enc_number :: proc(v: f64) -> []byte {

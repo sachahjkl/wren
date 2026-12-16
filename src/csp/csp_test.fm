@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "wb:url"
-#import "std:os"
 
 @(private = "file")
 U :: proc(s: string) -> url.URL {

@@ -5,8 +5,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(test)
 container_query_settled_gate_and_cached_containers :: proc(t: ^testing.T) {

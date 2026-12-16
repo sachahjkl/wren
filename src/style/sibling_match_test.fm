@@ -5,8 +5,6 @@
 #import "wb:dom"
 #import "wb:html"
 #import "std:collections"
-#import "std:os"
-fmt :: #import "std:format"
 
 // Matching shared between siblings and cousins (sibling_match.odin): the lists an element gets are those a full match
 // gives it, with selectors of every kind that tell alike elements apart; and alike elements do take their matching from

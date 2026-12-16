@@ -3,8 +3,6 @@
 #import "std:testing"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
-fmt :: #import "std:format"
 
 // Compiled style attributes (inline_cache.odin) give the styles parsing the attribute gives: in a full pass where many
 // elements share a text, in partial restyles after the attribute changes, and from rules primed by CSSOM.

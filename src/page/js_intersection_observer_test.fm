@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "std:memory"
-fmt :: #import "std:format"
 
 @(test)
 test_io_margin_forms :: proc(t: ^testing.T) {

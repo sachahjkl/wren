@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 // The client side of server_test.odin: the socket connected as `wren ctl` connects it.

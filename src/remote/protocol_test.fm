@@ -4,7 +4,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "wb:base"
-#import "std:os"
 
 @(test)
 parses_a_request :: proc(t: ^testing.T) {

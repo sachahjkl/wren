@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
-#import "std:collections"
 #import "std:memory"
 
 // The built-in decoders against WIC on every PNG, JPEG, GIF, BMP, ICO and TIFF of examples/site/images and

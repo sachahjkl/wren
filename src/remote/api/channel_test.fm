@@ -2,13 +2,11 @@
 
 fmt :: #import "std:format"
 #import "base:intrinsics"
-#import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:remote"
-#import "std:os"
 
 // The waits of the test (ms): to connect, for an answer, for a name nobody listens on; and of the loop's thread.
 @(private = "file")
@@ -51,7 +49,7 @@ a_call_goes_through_the_channel_and_back :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect_value(t, remote.start(&loop, name, 4096, 4, handler, nil, nil), "")
-	ex := Exchange {name = name}
+	ex := Exchange {.name}
 	worker := host.thread_start(proc(data: rawptr) {
 			ex := (^Exchange)(data)
 			c: Conn

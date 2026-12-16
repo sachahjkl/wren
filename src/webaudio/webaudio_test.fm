@@ -751,7 +751,7 @@ a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 }
 
 @(test)
-closing_a_page_with_a_context_running_leaves_no_thread :: proc(t: ^testing.T) {
+closing_a_page_with_a_context_running_leaves_no_thread :: proc(_: ^testing.T) {
 	g := graph_new(RATE, 2, false)
 	g.thread.open = media.null_audio_open
 	graph_resume(g, 2400)

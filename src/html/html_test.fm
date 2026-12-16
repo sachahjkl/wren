@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {

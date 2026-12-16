@@ -1,12 +1,10 @@
 #module idb
 
-#import "std:bytes"
 fmt :: #import "std:format"
 rand :: #import "std:random"
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 Fixture :: struct {
 	d:        Data,

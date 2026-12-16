@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:csp"
 #import "wb:url"
-#import "std:os"
 
 @(private = "file")
 O :: proc(s: string) -> url.Origin {

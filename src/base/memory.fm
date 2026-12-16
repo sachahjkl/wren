@@ -147,7 +147,7 @@ mem_report :: proc(title: string, file: string = "") -> (problems: int) {
 		st := tracker.stats
 
 		for _me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := _me0.value;
-			if e.permanent { continue }
+			if e.permanent do continue
 			k        := Group_Key {e.loc.file, e.loc.line, e.stack}
 			g        := collections.get(&groups, k) or_else Group {loc = e.loc, stack = e.stack}
 			g.blocks += 1
@@ -208,7 +208,7 @@ mem_snapshot :: proc(file: string) {
 		sync.mutex_lock(&tracker.lock)
 
 		for _me1 in tracker.live.entries { if _me1.state != .Occupied do continue; e := _me1.value;
-			if e.permanent { continue }
+			if e.permanent do continue
 			key := fmt.to_string("{}:{} ({})", e.loc.file, e.loc.line, e.loc.procedure, allocator = context.allocator)
 			if g := collections.get_ptr(&groups, key); g != nil { g.blocks += 1; g.bytes += e.size; memory.free(key, context.allocator); continue }
 			collections.set(&groups, key, Count {1, e.size})
@@ -231,7 +231,7 @@ mem_forget_live :: proc() {
 		sync.mutex_lock(&tracker.lock)
 
 		for &_me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := &_me0.value;
-			if e.permanent { continue }
+			if e.permanent do continue
 			e.permanent = true
 			tracker.stats.live_bytes -= i64(e.size); tracker.stats.live_blocks -= 1
 			tracker.stats.permanent_bytes += i64(e.size); tracker.stats.permanent_blocks += 1

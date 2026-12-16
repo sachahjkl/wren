@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:dom"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 // `cursor`: every keyword, the image list with hotspots and image-set(), invalid declarations ignored, inheritance,

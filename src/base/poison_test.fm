@@ -3,11 +3,9 @@
 // Freed memory made loud (run with -define:WREN_POISON_MEMORY=true; test_all has a step). What ends the process (a double
 // free, a write to freed memory, a read through a poisoned pointer) is in src\tools\e2e\crash_reports.odin.
 
-@(require) #import "base:runtime"
 @(require) mem :: #import "std:memory"
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 #import "base:target"
 
 @(private = "file") POISON_TEST_BYTES :: 256

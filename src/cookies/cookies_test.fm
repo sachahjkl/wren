@@ -311,6 +311,7 @@ persistence_roundtrip :: proc(t: ^testing.T) {
 	testing.expect_value(t, cookie_header(&j2, "https://example.com/p/x"), "persist=v%41")
 	testing.expect_value(t, count(&j2), 1) // the session cookie was not persisted
 	n, ok = load(&j2, path, NOW + 4_000_000)
+	testing.expect(t, ok)
 	testing.expect_value(t, n, 0) // expired by then
 }
 

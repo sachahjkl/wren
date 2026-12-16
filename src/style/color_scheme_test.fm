@@ -8,8 +8,6 @@ config :: #import "trame:config"
 #import "wb:dom"
 #import "wb:html"
 #import "std:collections"
-#import "std:os"
-fmt :: #import "std:format"
 
 // color-scheme, the page's scheme (<meta name="color-scheme">), used schemes, system colors and light-dark() per element.
 

@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "std:memory"
-#import "std:os"
 
 // What a parsed sheet keeps: its rules, selectors, declarations and their values, not its tokens, code points or the
 // values of @media blocks read only to be parsed again. A site's 600 KB of CSS kept 42 MB; this sheet (dense selectors

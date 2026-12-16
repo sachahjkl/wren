@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:base"
 #import "std:collections"
-fmt :: #import "std:format"
 
 @(test)
 tree_ops_and_cycles :: proc(t: ^testing.T) {
@@ -106,7 +105,7 @@ xml_element_attribute_case :: proc(t: ^testing.T) {
 	_, ok = get_attribute_exact(d, x, "VIEWBOX")
 	testing.expect(t, !ok)
 	v, ok = get_attribute(d, x, "VIEWBOX") // the browser's readers ignore case
-	testing.expect(t, ok)
+	testing.expect(t, ok && v == "a")
 	remove_attribute(d, x, "viewBox")
 	testing.expect_value(t, len(get(d, x).attrs), 1)
 	testing.expect_value(t, get(d, x).attrs[0].name, "viewbox")
@@ -397,7 +396,7 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 }
 
 @(test)
-document_scope_frees_everything :: proc(t: ^testing.T) {
+document_scope_frees_everything :: proc(_: ^testing.T) {
 	scope := base.scope_make("doc")
 	d     := document_create(scope)
 

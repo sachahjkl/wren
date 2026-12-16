@@ -3,7 +3,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "wb:http"
-#import "std:os"
 
 @(private = "file")
 hdrs :: proc(block: string) -> http.Headers { return http.parse_header_block(block, context.temp_allocator) }

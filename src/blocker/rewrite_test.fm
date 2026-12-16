@@ -5,8 +5,6 @@
 #import "wb:fetch"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 run_filter :: proc(f: fetch.Body_Filter, chunks: []string) -> string {

@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:html"
 #import "wb:host"
-#import "std:os"
 
 // The restyle after a media query changed value on several threads, over a document with counters, inherited values that change
 // (a font size, em lengths below it) and an element that shows and hides: the styles must be those of a full pass.

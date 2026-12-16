@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // Multi-column layout and writing modes: where boxes show (every character 0.5 em wide), and, after a change, that an incremental
 // pass made what a full pass makes (layout.incremental.verify).

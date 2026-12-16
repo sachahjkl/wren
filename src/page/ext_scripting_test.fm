@@ -9,8 +9,6 @@
 #import "wb:extensions"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(test)
 ext_scripting_arguments_and_gate :: proc(t: ^testing.T) {

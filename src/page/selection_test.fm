@@ -45,7 +45,7 @@ selection_follows_the_dom :: proc(t: ^testing.T) {
 	// the text shrinks: offsets are clamped
 	dom.set_text_content(p.doc, b, "se")
 	s, e, ok = selection_range(p)
-	testing.expect(t, ok && e == lay.Text_Pos {b, 2}, "clamped to the new length")
+	testing.expect(t, ok && s == lay.Text_Pos {a, 2} && e == lay.Text_Pos {b, 2}, "clamped to the new length")
 	testing.expect(t, p.selection.pending, "a selectionchange is queued")
 
 	// a boundary's node leaves the document: the selection is cleared

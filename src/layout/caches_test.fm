@@ -6,8 +6,6 @@ rand :: #import "std:random"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 // What layout keeps so as not to do the same work twice (the active floats of a formatting context, the segments of a
 // context measured once per pass, the natural size of a replaced element once per pass, code points measured in one call):

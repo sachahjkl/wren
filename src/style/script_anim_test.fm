@@ -1,11 +1,9 @@
 #module style
 
-#import "base:runtime"
 #import "std:math"
 #import "std:testing"
 #import "wb:dom"
 #import "std:memory"
-fmt :: #import "std:format"
 
 @(private = "file")
 open :: proc(src: string) -> ^Fixture {
@@ -116,6 +114,7 @@ script_effects_write_values :: proc(t: ^testing.T) {
 
 	// composite order: a later effect on the same property wins
 	ok = timeline_script_put(f.tl, 3, b, "0\x1f\x1fwidth\x1f300px\x1e1\x1f\x1fwidth\x1f300px", timing(100, .Both), "", .Replace)
+	testing.expect(t, ok)
 	timeline_script_clock(f.tl, 3, {hold = 50, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 1003)
 	testing.expectf(t, near(f64(node(f, "b").width.v), 300, 0.5), "the later animation is above: {}", "<Length>")

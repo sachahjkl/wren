@@ -107,7 +107,7 @@ Zstd_Probe :: struct {
 }
 
 @(private = "file")
-zstd_probe_cb :: proc(user: rawptr, req: base.Handle, ev: ^Event) {
+zstd_probe_cb :: proc(user: rawptr, _: base.Handle, ev: ^Event) {
 	p := (^Zstd_Probe)(user)
 	switch ev.kind {
 	case .Headers:

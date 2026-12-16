@@ -27,7 +27,6 @@ fmt :: #import "std:format"
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 restyle :: proc(f: ^Fixture, state: State = {}) {
@@ -430,10 +429,11 @@ fullscreen_top_layer_frees_the_ancestors :: proc(t: ^testing.T) {
 		#o { transform: scale(2); opacity: .5 }
 	</style><div id=a><div id=b><div id=v>x</div></div></div><div id=o>y</div>`)
 	defer fixture_unload(f)
-	a, b := at(f, "a"), at(f, "b")
+	a := at(f, "a")
 	testing.expect(t, len(a.transform) == 1 && !a.z_auto && near(a.opacity, 0.5) && len(a.filter) == 1, "before: the ancestors make stacking contexts and containing blocks")
 	restyle(f, State {fullscreen = dom.find_by_id(f.doc, "v")})
-	a, b = at(f, "a"), at(f, "b")
+	a  = at(f, "a")
+	b := at(f, "b")
 	testing.expect(t, a.transform == nil && a.z_auto && near(a.opacity, 1) && a.filter == nil && a.contain == {} && a.will_change == nil, "in full screen: no transform, stacking context, opacity, filter or containment above it")
 	testing.expect(t, b.perspective == 0 && b.clip_path == nil, "... at any depth")
 	testing.expect(t, len(at(f, "o").transform) == 1 && near(at(f, "o").opacity, 0.5), "an element that is not above it keeps its style")

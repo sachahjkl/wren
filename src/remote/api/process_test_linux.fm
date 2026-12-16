@@ -3,7 +3,6 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-#import "std:sys/posix"
 #import "std:testing"
 
 @(test)

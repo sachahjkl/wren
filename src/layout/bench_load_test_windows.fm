@@ -2,11 +2,9 @@
 #module layout
 
 fmt :: #import "std:format"
-#import "base:runtime"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 #import "std:testing"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
@@ -25,7 +23,7 @@ win :: #import "std:sys/windows"
 // -debug for symbols), passes on the largest page are repeated that long under a sampling profiler that walks the stack of
 // the test thread every millisecond: self and inclusive shares per function.
 @(test)
-bench_load :: proc(t: ^testing.T) {
+bench_load :: proc(_: ^testing.T) {
 	if os.get_env("WREN_LOADBENCH", context.temp_allocator) == "" do return
 	defer shutdown_threads()
 	// the browser's allocators, not the test runner's

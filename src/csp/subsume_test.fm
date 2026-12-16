@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "wb:url"
-#import "std:os"
 
 // CSP Embedded Enforcement's subsumption (subsume.odin): is the response's enforced policy list as strict as the required policy?
 @(private = "file")

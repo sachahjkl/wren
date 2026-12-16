@@ -6,7 +6,6 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:dom"
 #import "wb:html"
-#import "std:os"
 
 // Compiled rules keep their declarations, not what validating them needed: two computed styles per rule went to the
 // engine's arena (44 MB for a site's 8000 rules). Here 2000 rules of three declarations (one a shorthand) cost 6.4 KiB each before, under 2 KiB now,

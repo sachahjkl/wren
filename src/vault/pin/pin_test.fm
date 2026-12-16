@@ -3,7 +3,6 @@
 #import "std:strings"
 #import "std:testing"
 update :: #import "trame:update"
-#import "std:os"
 
 SHA_A :: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 SHA_B :: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"

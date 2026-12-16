@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 roundtrip_opts :: proc() -> Decode_Options { return Decode_Options { limits = LIMITS_DEFAULT } }

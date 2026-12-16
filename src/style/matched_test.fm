@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 
 // What an element matched, kept (matched.odin). verify_styles compares every list with a full pass's: every test of a restyle checks them.
 

@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // 3D transforms in layout: which boxes are planes, how planes chain into 3D rendering contexts, the projection a view
 // computes for them, and hit testing and box queries through it.
@@ -137,7 +136,7 @@ preserve_3d_contexts :: proc(t: ^testing.T) {
 	root_space := pbx(f, "scene").space
 	testing.expect(t, space_is_plane(sp(f, "scene")) && scene.preserve && scene.ctx == root_space && scene.dest == NONE, "scene roots a context drawn on the page")
 	testing.expect(t, back.ctx == root_space && front.ctx == root_space && back.dest == NONE, "its children are members of it")
-	testing.expect(t, flat.ctx == root_space && flat.preserve == false, "flat is a member too; it keeps nothing 3D below it")
+	testing.expect(t, flat.ctx == root_space && !flat.preserve, "flat is a member too; it keeps nothing 3D below it")
 	testing.expect(t, inner.ctx == pbx(f, "inner").space && inner.dest == pbx(f, "flat").space, "a child of a flat plane is flattened into it")
 	// the groups: members land where their root does
 	gs := &f.l.groups.data[pbx(f, "front").group]

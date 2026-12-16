@@ -5,8 +5,6 @@
 time :: #import "std:temporal"
 #import "wb:base"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 // The video thread reaches the decoder's pull (a thread start and one push: far under this).
 @(private = "file") REACH_BOUND :: 10 * time.Second
@@ -53,7 +51,7 @@ blocking_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 }
 
 @(private = "file")
-blocking_make :: proc(user: rawptr, t: Track, prefer_gpu: bool) -> ^Video_Decoder {
+blocking_make :: proc(user: rawptr, _: Track, _: bool) -> ^Video_Decoder {
 	b := (^Blocking_Decoder)(user)
 	b.dec = Video_Decoder {
 		impl  = b,

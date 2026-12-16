@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Each atom's name is its identifier, and looking the name up gives the atom back.
 @(test)

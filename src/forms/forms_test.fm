@@ -8,7 +8,6 @@
 #import "wb:html"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 // Test fixture: a document parsed by the real HTML parser, a host that records events and submissions.

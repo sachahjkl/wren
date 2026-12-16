@@ -2,17 +2,14 @@
 
 // The bytecode cache (memory LRU, authenticated disk entries, corrupted files), per-site enabling, the time zone.
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:math"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:testenv"
 #import "wb:wasm"
-#import "std:collections"
 #import "std:memory"
 #import "std:strings"
 

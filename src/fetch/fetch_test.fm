@@ -7,7 +7,6 @@
 #import "wb:url"
 #import "std:collections"
 #import "base:target"
-fmt :: #import "std:format"
 
 @(private = "file")
 U :: proc(s: string) -> url.URL {

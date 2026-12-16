@@ -3,8 +3,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 OPT :: Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}

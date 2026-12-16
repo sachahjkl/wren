@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:html"
 #import "std:collections"
-#import "std:os"
 
 // The matching of a chain (match.odin): the three-state answers against the backtracking matcher they replace, the step budget,
 // :has() bounded by its anchor; and what the restyle keeps between passes (hints, var() texts, class words, key sets).

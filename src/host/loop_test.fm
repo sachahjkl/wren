@@ -9,7 +9,6 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 #import "base:intrinsics"
 fmt :: #import "std:format"
@@ -591,7 +590,7 @@ a_wait_on_a_virtual_clock_ends_when_the_clock_moves :: proc(t: ^testing.T) {
 
 // What the indirection costs on the way to the system's clock: the production path of every timer and of performance.now().
 @(test)
-now_ns_costs_a_test_of_a_pointer :: proc(t: ^testing.T) {
+now_ns_costs_a_test_of_a_pointer :: proc(_: ^testing.T) {
 	NOW_BENCH_CALLS :: 2_000_000
 	NOW_BENCH_ROUNDS :: 5
 	if base.perf_skip("now_ns: the cost of the loop's clock against the system's") { return }
@@ -620,7 +619,7 @@ now_ns_costs_a_test_of_a_pointer :: proc(t: ^testing.T) {
 // Posts to the loop: how many a second from several threads at once, and how long one takes from post to run when the
 // loop waits for it (the wake included). Numbers for docs/performance.md, not a check.
 @(test)
-post_rate_and_latency :: proc(t: ^testing.T) {
+post_rate_and_latency :: proc(_: ^testing.T) {
 	POST_BENCH_POSTS :: 1_000_000
 	POST_BENCH_FEW_THREADS :: 1
 	POST_BENCH_MANY_THREADS :: 4

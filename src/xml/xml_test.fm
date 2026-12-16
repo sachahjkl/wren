@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
-#import "std:os"
 
 // The document as one line: <uri|prefix|local a=v ...> ... text "t", cdata [c], comment (c), pi ?t d?, doctype !n p s!
 @(private = "file")

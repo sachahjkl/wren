@@ -2,7 +2,6 @@
 
 #import "std:strings"
 #import "std:testing"
-#import "std:os"
 
 @(private = "file")
 body_of :: proc(frame: []u8) -> string { return string(frame[FRAME_HEAD:]) }

@@ -77,6 +77,7 @@ test_ops_text :: proc(t: ^testing.T) {
 	op, ok = make_op(&o, "replace-node-text", "script", "a.b", "X")
 	testing.expect(t, ok)
 	out, changed = rewrite_text(op, "a.b axb a.b")
+	testing.expect(t, changed)
 	testing.expect_value(t, out, "X axb X")
 	// remove-node-text empties the node whose text matches
 	op, ok = make_op(&o, "rmnt", "script", "/ads?Loader/")
@@ -107,6 +108,7 @@ test_ops_click_and_storage :: proc(t: ^testing.T) {
 	testing.expect(t, ok && op.kind == .Set_Cookie)
 	testing.expect_value(t, op.path, "")
 	op, ok = make_op(&o, "set-cookie", "consent", "accepted")
+	testing.expect(t, ok && op.kind == .Set_Cookie)
 	testing.expect_value(t, op.path, "/")
 	op, ok = make_op(&o, "set-session-storage-item", "k", "true")
 	testing.expect(t, ok && op.session && op.kind == .Set_Storage)

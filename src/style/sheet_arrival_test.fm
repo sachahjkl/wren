@@ -8,7 +8,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:html"
 #import "std:collections"
-#import "std:os"
 
 // A sheet that arrives gives the styles of a full pass over all the sheets, read from nothing: an engine of its own, its rules
 // flattened in document order, compared element by element and field by field (computed_equal).

@@ -73,7 +73,7 @@
 	guard_alloc :: proc "contextless" (size: uint) -> rawptr {
 		pages := guard_pages(size)
 		block := intrinsics.atomic_add(&guard_next, (pages + 1) * GUARD_PAGE) // (and a page of nothing after it)
-		if block + pages * GUARD_PAGE >= guard_end { return nil }
+		if block + pages * GUARD_PAGE >= guard_end do return nil
 		if windows.VirtualAlloc(rawptr(uintptr(block)), pages * GUARD_PAGE, windows.MEM_COMMIT, windows.PAGE_READWRITE) == nil { return nil }
 		(^uint)(uintptr(block))^ = size
 		return rawptr(uintptr(block + GUARD_HEADER))
@@ -102,7 +102,8 @@
 
 	@(private)
 	hooked_free :: proc "system" (heap: rawptr, flags: u32, p: rawptr) -> b32 {
-		if p == nil { return true }
+		_ = flags
+		if p == nil do return true
 		if poison_pointer(p) { poison_fail("double free", p, 0) } // (the runtime read the block's start in the header of a freed block)
 		if guard_owns(p) { guard_free(p); return true }
 		size := HeapSize(heap, 0, p)
@@ -118,7 +119,7 @@
 		if old == HEAP_SIZE_INVALID { poison_fail("a resize of what the heap does not know", p, 0) }
 		if poison_in_quarantine(p) { poison_fail("a resize of a freed block", p, int(old)) }
 		moved := HeapAlloc(heap, flags, size)
-		if moved == nil { return nil }
+		if moved == nil do return nil
 		n := int(min(old, size))
 		if n > 0 { _ = memory.bytes_copy(([^]u8)(moved)[:n], ([^]u8)(p)[:n]) }
 		hooked_free(heap, 0, p)
@@ -134,12 +135,12 @@
 		pages   := guard_begin()
 
 		for d := 0; imports[d].dll != 0; d += 1 {
-			if imports[d].names == 0 { continue }
+			if imports[d].names == 0 do continue
 			names := ([^]u64)(image + uintptr(imports[d].names))
 			slots := ([^]uintptr)(image + uintptr(imports[d].slots))
 
 			for i := 0; names[i] != 0; i += 1 {
-				if names[i] & IMPORT_BY_ORDINAL != 0 { continue }
+				if names[i] & IMPORT_BY_ORDINAL != 0 do continue
 				switch string(cstring(rawptr(image + uintptr(names[i]) + IMPORT_HINT_BYTES))) {
 				case "HeapFree":
 					real_free = Heap_Free(rawptr(slots[i]))
@@ -148,11 +149,11 @@
 					real_realloc = Heap_Realloc(rawptr(slots[i]))
 					import_write(&slots[i], uintptr(rawptr(hooked_realloc)))
 				case "HeapAlloc":
-					if !pages { continue }
+					if !pages do continue
 					real_alloc = Heap_Alloc(rawptr(slots[i]))
 					import_write(&slots[i], uintptr(rawptr(hooked_alloc)))
 				case "HeapSize":
-					if !pages { continue }
+					if !pages do continue
 					real_size = Heap_Size(rawptr(slots[i]))
 					import_write(&slots[i], uintptr(rawptr(hooked_size)))
 				}
@@ -171,7 +172,7 @@
 
 		if windows.GetEnvironmentVariableW(windows.wstring(&key[0]), windows.wstring(&value[0]), GUARD_ENV_BYTES) == 0 { return false }
 		region := windows.VirtualAlloc(nil, GUARD_RESERVE, windows.MEM_RESERVE, windows.PAGE_NOACCESS)
-		if region == nil { return false }
+		if region == nil do return false
 		guard_start = uint(uintptr(region))
 		guard_next  = guard_start
 		guard_end   = guard_start + GUARD_RESERVE
@@ -190,7 +191,7 @@
 			c := info.ContextRecord^ // (unwound in a copy, as crashtrace does)
 
 			for &frame in stack {
-				if c.Rip == 0 { break }
+				if c.Rip == 0 do break
 				frame = uintptr(c.Rip)
 				image: u64
 				fn := RtlLookupFunctionEntry(c.Rip, &image, nil)
@@ -198,7 +199,7 @@
 					// (none there, on a stack: no more of it. Read blindly it faulted here, and the crash report told of this handler instead of the freed block)
 					low, high: uint
 					GetCurrentThreadStackLimits(&low, &high)
-					if c.Rbp < u64(low) || c.Rbp + 2 * size_of(u64) > u64(high) { break }
+					if c.Rbp < u64(low) || c.Rbp + 2 * size_of(u64) > u64(high) do break
 					frames := ([^]u64)(uintptr(c.Rbp))
 					c.Rip, c.Rsp, c.Rbp = frames[1], c.Rbp + 2 * size_of(u64), frames[0]
 					continue
@@ -228,12 +229,13 @@
 	// exercises both quarantine poisoning and WREN_POISON_PAGES guard pages.
 	@(private)
 	poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, memory.Allocator_Error) {
+		_, _  = data, alignment
 		heap := GetProcessHeap()
 		switch mode {
 		case .Allocate, .Allocate_Non_Zeroed:
 			n := size > 0 ?uint(size): 1
 			p := HeapAlloc(heap, 0, n)
-			if p == nil { return nil, .Out_Of_Memory }
+			if p == nil do return nil, .Out_Of_Memory
 			b := ([^]u8)(p)[:size]
 			if mode == .Allocate && size > 0 { memory.zero_slice(b) }
 			return b, .None
@@ -248,7 +250,7 @@
 			} else {
 				p = HeapReAlloc(heap, 0, old_memory, n)
 			}
-			if p == nil { return nil, .Out_Of_Memory }
+			if p == nil do return nil, .Out_Of_Memory
 			b := ([^]u8)(p)[:size]
 			if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
 			return b, .None

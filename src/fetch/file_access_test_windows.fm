@@ -4,8 +4,6 @@
 #import "std:os"
 #import "std:testing"
 #import "wb:url"
-#import "std:memory"
-fmt :: #import "std:format"
 
 // A junction: it needs no privilege (a symbolic link does).
 @(private)

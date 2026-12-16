@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
 #import "base:target"
-fmt :: #import "std:format"
 
 @(test)
 fs_names_are_checked_and_encoded :: proc(t: ^testing.T) {

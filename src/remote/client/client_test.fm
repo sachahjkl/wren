@@ -2,7 +2,6 @@
 
 #import "std:testing"
 #import "wb:remote/api"
-fmt :: #import "std:format"
 
 @(test)
 options_split_into_flags_values_and_words :: proc(t: ^testing.T) {

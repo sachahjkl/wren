@@ -76,7 +76,7 @@ POISON_BYTE :: u8(0xDD)
 		i := table_slot(p)
 
 		for q.table[i] != nil {
-			if q.table[i] == p { return false }
+			if q.table[i] == p do return false
 			i = (i + 1) & (QUARANTINE_TABLE - 1)
 		}
 
@@ -89,7 +89,7 @@ POISON_BYTE :: u8(0xDD)
 		i := table_slot(p)
 
 		for q.table[i] != p {
-			if q.table[i] == nil { return }
+			if q.table[i] == nil do return
 			i = (i + 1) & (QUARANTINE_TABLE - 1)
 		}
 
@@ -97,7 +97,7 @@ POISON_BYTE :: u8(0xDD)
 
 		for {
 			j = (j + 1) & (QUARANTINE_TABLE - 1)
-			if q.table[j] == nil { break }
+			if q.table[j] == nil do break
 			k := table_slot(q.table[j])
 			if (j - k) & (QUARANTINE_TABLE - 1) >= (j - i) & (QUARANTINE_TABLE - 1) {
 				q.table[i] = q.table[j]
@@ -116,7 +116,7 @@ POISON_BYTE :: u8(0xDD)
 		i := table_slot(p)
 
 		for q.table[i] != nil {
-			if q.table[i] == p { return true }
+			if q.table[i] == p do return true
 			i = (i + 1) & (QUARANTINE_TABLE - 1)
 		}
 
@@ -172,7 +172,7 @@ POISON_BYTE :: u8(0xDD)
 	@(private)
 	quarantined_check :: proc "contextless" (b: ^Quarantined) {
 		at := poison_written(b.ptr, b.size)
-		if at < 0 { return }
+		if at < 0 do return
 		context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()} // memcheck: inside the free of any thread, the tracker's own
 		_       = os.write_standard_error(fmt.temp("memory: at offset {} of a freed block: {:02x}\n", at, ([^]u8)(b.ptr)[at:min(at + POISON_SHOWN_BYTES, b.size)]))
 		if want_stacks() {
@@ -207,13 +207,13 @@ POISON_BYTE :: u8(0xDD)
 		n     := size / size_of(u64)
 
 		for i in 0..<n {
-			if words[i] != POISON_WORD { return i * size_of(u64) }
+			if words[i] != POISON_WORD do return i * size_of(u64)
 		}
 
 		bytes := ([^]u8)(p)
 
 		for i in n * size_of(u64)..<size {
-			if bytes[i] != POISON_BYTE { return i }
+			if bytes[i] != POISON_BYTE do return i
 		}
 
 		return -1
@@ -242,13 +242,15 @@ POISON_BYTE :: u8(0xDD)
 	Poison_Arena_Temp :: struct { arena: ^Poison_Arena, chunk, used: int, total: uint }
 
 	poison_arena_init :: proc(a: ^Poison_Arena, reserved: int = 0, loc := #caller_location) -> bool {
-		a^ = {}
+		_, _ = reserved, loc
+		a^   = {}
 		return true
 	}
 
 	poison_arena_allocator :: proc(a: ^Poison_Arena) -> Allocator { return Allocator { transmute(rawptr)(poison_arena_proc), a } }
 
 	poison_arena_free_all :: proc(a: ^Poison_Arena, loc := #caller_location) {
+		_ = loc
 		sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
 		arena_release_from(a, 0)
 		a.total_used = 0
@@ -261,12 +263,14 @@ POISON_BYTE :: u8(0xDD)
 	}
 
 	poison_arena_temp_begin :: proc(a: ^Poison_Arena, loc := #caller_location) -> Poison_Arena_Temp {
+		_ = loc
 		sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
 		n := a.chunks.count
 		return {a, n - 1, n > 0 ?a.chunks.data[n - 1].used: 0, a.total_used}
 	}
 
 	poison_arena_temp_end :: proc(t: Poison_Arena_Temp, loc := #caller_location) {
+		_  = loc
 		a := t.arena
 		sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
 		arena_release_from(a, t.chunk + 1)
@@ -278,7 +282,9 @@ POISON_BYTE :: u8(0xDD)
 		a.total_used = t.total
 	}
 
-	poison_arena_temp_ignore :: proc(t: Poison_Arena_Temp, loc := #caller_location) {}
+	poison_arena_temp_ignore :: proc(t: Poison_Arena_Temp, loc := #caller_location) {
+		_, _ = t, loc
+	}
 
 	@(private)
 	poison_chunk_allocator :: proc "contextless" () -> Allocator {
@@ -287,7 +293,7 @@ POISON_BYTE :: u8(0xDD)
 
 	@(private)
 	arena_release_from :: proc(a: ^Poison_Arena, first: int) {
-		if first >= a.chunks.count { return }
+		if first >= a.chunks.count do return
 		ha := poison_chunk_allocator()
 
 		for c in collections.to_slice(&a.chunks)[first:] {
@@ -319,8 +325,8 @@ POISON_BYTE :: u8(0xDD)
 		a.chunks.allocator = ha
 		cb        := transmute(mem.Allocator_Proc) ha.procedure
 		data, err := cb(ha.data, .Allocate_Non_Zeroed, max(ARENA_CHUNK_BYTES, size + align), align, nil, 0, {})
-		if err != .None { return nil, err }
-		collections.append(&a.chunks, Poison_Chunk {data = data})
+		if err != .None do return nil, err
+		collections.append(&a.chunks, Poison_Chunk {.data})
 		return arena_take(a, size, alignment, zero)
 	}
 

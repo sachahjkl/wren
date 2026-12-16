@@ -10,7 +10,6 @@ time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 #import "wb:host"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 // The client side of server_test.odin: the pipe opened as `wren ctl` opens it.

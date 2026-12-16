@@ -7,7 +7,6 @@ fmt :: #import "std:format"
 #import "wb:dom"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // A paint-only hover over one of alike links (they share one style record: style/share.odin) refreshes the display list
 // (refresh.odin): the hovered link's items take its new record, the others keep theirs.

@@ -1,7 +1,6 @@
 #module blocker
 
 #import "std:testing"
-#import "std:os"
 
 @(private = "file")
 repl :: proc(pat, flags, text, with: string, max: int = 0) -> string {

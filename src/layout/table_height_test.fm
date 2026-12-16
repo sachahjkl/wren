@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:testing"
 #import "wb:dom"
-fmt :: #import "std:format"
 
 // Row heights: a cell's height is a minimum, content taller than it makes its row taller (CSS 2.1 §17.5.3; a design
 // system's compact data table, `td { height: var(--_row-h) }`, with a description that wraps and a flex row of chips).

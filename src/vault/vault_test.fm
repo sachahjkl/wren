@@ -61,7 +61,7 @@ Fx :: struct {
 the_script: ^Script
 
 @(private = "file")
-fake_spawn :: proc(v: ^Vault, path: string) -> ^Transport {
+fake_spawn :: proc(v: ^Vault, _: string) -> ^Transport {
 	f, _ := memory.new(Fake, base.process_allocator())
 	f.send, f.close, f.destroy = fake_send, fake_close, fake_destroy
 	f.vault, f.loop, f.script  = v, v.loop, the_script
@@ -591,6 +591,7 @@ server_addresses_follow_the_region :: proc(t: ^testing.T) {
 	s.region      = .Self
 	identity, api = server_urls(s)
 	testing.expect_value(t, identity, "")
+	testing.expect_value(t, api, "")
 	memory.free(s.server_url, context.allocator)
 	s.server_url  = (strings.clone("https://vault.example.org/", context.allocator) or_else "")
 	identity, api = server_urls(s)
@@ -846,6 +847,7 @@ a_new_query_keeps_the_last_rows_until_its_own :: proc(t: ^testing.T) {
 	settle(x)
 	rows, state, key = vault_rows(&x.v, .Search)
 	testing.expect_value(t, state, Rows_State.Ready)
+	testing.expect_value(t, key, "git")
 	testing.expect_value(t, len(rows), 2)
 	testing.expect_value(t, rows[0].id, "2")
 }
@@ -1100,6 +1102,7 @@ a_pin_unlocks_and_too_many_wrong_ones_remove_it :: proc(t: ^testing.T) {
 	testing.expect(t, !x.v.pin)
 	testing.expect(t, !vault_unlock(&x.v, "1234", pin = true)) // (no PIN any more: the master password only)
 	bytes, err = os.read_entire_file(file, context.temp_allocator)
+	testing.expect(t, err == .None)
 	testing.expect(t, !account_parse(string(bytes)).pin)
 	testing.expect_value(t, x.script.secrets.data[x.script.secrets.count - 1], "unlock:pin")
 }

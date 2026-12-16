@@ -5,7 +5,6 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "std:text/utf8"
 #import "std:memory"
-#import "std:os"
 
 // `insert` at byte `at` of `n` ASCII letters (the letters cycle, so that blocks differ).
 @(private = "file")

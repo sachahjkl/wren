@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 urls_of :: proc(sh: ^Session_History) -> string {

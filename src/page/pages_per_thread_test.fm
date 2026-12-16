@@ -6,7 +6,6 @@ thread :: #import "std:threads"
 #import "wb:base"
 #import "wb:host"
 #import "std:collections"
-fmt :: #import "std:format"
 
 // Two Apps' pages at once, each on its own thread (docs/architecture.md, Where state lives): each thread makes its pages from
 // a document, styles them and gives them their navigables, at the same time as the other. Each sees its own live pages and

@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
-#import "std:sync"
 #import "std:testing"
 config :: #import "trame:config"
 #import "wb:base"

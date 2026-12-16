@@ -3,7 +3,6 @@
 fmt :: #import "std:format"
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 
 @(test)
 journal_records_mutations :: proc(t: ^testing.T) {

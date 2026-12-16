@@ -5,7 +5,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 // <foreignObject> of inline <svg> elements: its box in the <svg>'s coordinate space (viewBox, preserveAspectRatio, the

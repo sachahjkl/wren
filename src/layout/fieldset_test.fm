@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:testing"
 #import "wb:dom"
-fmt :: #import "std:format"
 
 // <fieldset> / <legend> (HTML §15.3.13): the rendered legend on the top border, the content below it.
 

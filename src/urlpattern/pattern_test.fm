@@ -1,7 +1,6 @@
 #module urlpattern
 
 #import "std:testing"
-#import "std:os"
 
 // The value of group `name` of `which` once `p` matched `input`; "<none>" when it did not take part, "<no match>".
 @(private = "file")

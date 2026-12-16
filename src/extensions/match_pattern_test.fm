@@ -2,8 +2,6 @@
 
 #import "std:testing"
 #import "wb:url"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 matches :: proc(pattern, href: string) -> bool {

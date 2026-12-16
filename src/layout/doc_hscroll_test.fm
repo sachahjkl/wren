@@ -162,6 +162,7 @@ doc_x_sticky :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.border.min.x, 1020) // left: 20px of what the viewport shows
 	set_doc_scroll_x(&f.l, 10)
 	r, ok = box_of(&f.l, s, f.vp, 0)
+	testing.expect(t, ok)
 	testing.expect_value(t, r.border.min.x, 100) // where it is: nothing to stick to yet
 }
 

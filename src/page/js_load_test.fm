@@ -6,7 +6,6 @@
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The text of a fetched classic script: its charset attribute's encoding when nothing else says one, the Content-Type's
 // charset before it, a byte order mark before both; ASCII as it came.

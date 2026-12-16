@@ -5,7 +5,6 @@
 #import "wb:host"
 #import "wb:url"
 #import "std:collections"
-fmt :: #import "std:format"
 
 // A document of an https origin prohibits mixed content whatever its URL: blob:, about:blank and about:srcdoc ones
 // were let through, as their URL is not https.

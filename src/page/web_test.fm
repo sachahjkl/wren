@@ -9,7 +9,6 @@
 #import "wb:url"
 #import "wb:testenv"
 #import "std:memory"
-#import "std:os"
 
 @(test)
 meta_refresh_content :: proc(t: ^testing.T) {

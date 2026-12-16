@@ -5,7 +5,6 @@
 #import "wb:dom"
 #import "wb:host"
 #import "wb:html"
-fmt :: #import "std:format"
 
 // The weights the style threads share the work by, on a page with shadow trees: each element's flat subtree (its shadow
 // tree's content in place of its children, a slot's assigned nodes in place of its fallback), against a count made by

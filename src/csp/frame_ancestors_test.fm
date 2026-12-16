@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:url"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 embeddable :: proc(policy: string, doc: string, ancestors: ..string) -> bool {

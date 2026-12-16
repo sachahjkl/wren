@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Removing keys moves the last item into the gap: the index still names each item's position, and the area's size
 // in UTF-16 units follows.

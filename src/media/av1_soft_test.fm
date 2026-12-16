@@ -1,14 +1,12 @@
 #module media
 
 #import "std:os"
-#import "std:sync"
 #import "std:testing"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-fmt :: #import "std:format"
 
 SEEK_TEST_DECODER_THREADS :: 2 // half the processors of a CI runner
 SEEK_TEST_SPINNERS_PER_CORE :: 2

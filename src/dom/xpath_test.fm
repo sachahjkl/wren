@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:base"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 // The tree of xpath_select's tests:

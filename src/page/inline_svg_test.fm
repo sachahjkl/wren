@@ -10,8 +10,6 @@ time :: #import "std:temporal"
 lay :: #import "wb:layout"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
-fmt :: #import "std:format"
 
 // The parts of an inline <svg>'s picture split at its foreign objects: each part's markup has the shapes between two of
 // them (in groups too), all of them keep what is referenced (<defs>, gradients), and the whole picture has every shape.

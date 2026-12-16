@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 @(private = "file")

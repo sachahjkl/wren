@@ -6,7 +6,6 @@
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
-fmt :: #import "std:format"
 
 @(private = "file") SHELL :: "/bin/sh"
 // What the child prints: its folder on stdout, a word on stderr.
@@ -17,7 +16,7 @@ fmt :: #import "std:format"
 run :: proc(t: ^testing.T, o: Start_Options) -> (out, err: string) {
 	p, _, why := process_start({SHELL, "-c", SCRIPT}, o)
 	testing.expectf(t, why == "", "started: {}", why)
-	if why != "" { return }
+	if why != "" do return
 	ended := process_wait(&p, WAIT_MS)
 	testing.expect(t, ended, "it ends")
 	out, err = process_output(&p)

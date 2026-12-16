@@ -8,8 +8,6 @@
 #import "wb:html"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 SAMPLE :: #load("../../examples/a11y/page.html", string)
 

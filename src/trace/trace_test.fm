@@ -8,7 +8,6 @@ rand :: #import "std:random"
 #import "std:strings"
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file") WPRP :: #load("../../tools/wren.wprp", string)
 @(private = "file") REGIONS :: #load("../../tools/wren_regions.xml", string)

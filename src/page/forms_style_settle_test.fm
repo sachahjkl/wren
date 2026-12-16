@@ -1,6 +1,5 @@
 #module page
 
-#import "base:runtime"
 #import "std:testing"
 #import "wb:base"
 #import "wb:fetch"

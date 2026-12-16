@@ -1,12 +1,9 @@
 #module style
 
-#import "base:runtime"
 #import "std:strings"
 #import "std:testing"
 #import "wb:base"
 #import "wb:css"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 OPT :: css.Parse_Options {max_nesting_depth = 64, max_rules = 1000, max_errors_kept = 10}

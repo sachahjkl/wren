@@ -5,8 +5,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 hook_once: sync.Once
@@ -358,7 +356,7 @@ test_blob_roundtrip :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_pathological :: proc(t: ^testing.T) {
+test_pathological :: proc(_: ^testing.T) {
 	e := engine_from_text("||a.com^\n/(x+x+)+y/\n*$script,domain=zz.com\n")
 	defer engine_destroy(e)
 	long := (strings.repeat("x", 5000, context.temp_allocator) or_else "")

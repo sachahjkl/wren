@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 patterns :: proc(list: ..string) -> []Pattern {

@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:testing"
 #import "wb:dom"
-fmt :: #import "std:format"
 
 // table-layout: fixed with the column widths of the first row in border-box cells (Tailwind's preflight), a table as
 // wide as its container through min-width: 100% (clockin.sacha.house's week table). Expected values measured in Edge.

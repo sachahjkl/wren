@@ -2,7 +2,6 @@
 
 #import "std:collections"
 
-#import "base:runtime"
 #import "std:testing"
 #import "wb:base"
 #import "wb:dom"
@@ -10,7 +9,6 @@
 #import "wb:host"
 #import "std:memory"
 #import "std:os"
-fmt :: #import "std:format"
 
 // A document's <style> sheets resolve their URLs (@font-face sources, url() images, @import) against its base URL, not
 // its address: a saved copy of a Google page (<base href="https://www.google.com/">) asks Google Sans at

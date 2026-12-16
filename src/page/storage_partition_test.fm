@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "wb:fetch"
 #import "wb:url"
-#import "std:os"
 
 // Two pages of different sites embedding the same third party (src/tools/e2e/partition.odin has two host names only):
 // the third party's storage keys under each, first-party, with storage access, and with partitioning off.

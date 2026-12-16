@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "wb:html"
 #import "wb:style"
 #import "std:collections"
-#import "std:os"
 
 // A threaded pass is tried this many times while another layout holds the threads.
 @(private = "file") PT_TAKE_TRIES :: 200
@@ -19,7 +18,7 @@ fmt :: #import "std:format"
 // on top of the threaded result against full passes.
 
 @(private = "file")
-pt_width :: proc(user: rawptr, fo: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
+pt_width :: proc(_: rawptr, _: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
 
 @(private = "file")
 Pt :: struct {

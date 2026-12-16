@@ -6,7 +6,6 @@
 #import "wb:css"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 // What real sheets (Tailwind v4, MDN, frameworks) rely on: selector lists with pseudo-elements of other engines,

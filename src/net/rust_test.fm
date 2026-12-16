@@ -2,8 +2,6 @@
 
 #import "std:testing"
 config :: #import "trame:config"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(test)
 rust_abi_matches :: proc(t: ^testing.T) {

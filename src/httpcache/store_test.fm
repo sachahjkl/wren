@@ -168,14 +168,6 @@ writes_done :: proc(data: rawptr) -> bool {
 }
 
 @(private = "file")
-reopen :: proc(l: ^host.Loop, c: ^Cache, s: Settings, dir: string) -> ^Cache {
-	destroy(c)
-	n := create(l, s, dir)
-	pump_until(l, is_ready_proc, n)
-	return n
-}
-
-@(private = "file")
 load_sync :: proc(t: ^testing.T, l: ^host.Loop, c: ^Cache, key: string) -> bool {
 	e := find(c, key)
 	if e == nil do return false

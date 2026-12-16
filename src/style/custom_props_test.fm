@@ -5,7 +5,6 @@ mem :: #import "std:memory"
 #import "std:strings"
 #import "std:testing"
 #import "wb:dom"
-#import "std:os"
 
 CUSTOM_TEST_LAYERS :: 8
 

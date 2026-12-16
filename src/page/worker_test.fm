@@ -11,7 +11,6 @@ time :: #import "std:temporal"
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // How long a terminated worker may take to end, thread included (generous: AddressSanitizer on a shared runner is slow).
 WORKER_STOP_DEADLINE_S :: 10

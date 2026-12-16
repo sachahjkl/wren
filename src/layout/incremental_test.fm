@@ -28,20 +28,20 @@ Ix :: struct {
 }
 
 @(private = "file")
-ix_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font {
+ix_font :: proc(user: rawptr, families: []string, _: u16, _: bool) -> Font {
 	f := (^Ix)(user)
 	if f.web_font && len(families) > 0 && families[0] == "web" do return Font(2)
 	return Font(1)
 }
 
 @(private = "file")
-ix_width :: proc(user: rawptr, fo: Font, size: f32, text: string) -> f32 {
+ix_width :: proc(_: rawptr, fo: Font, size: f32, text: string) -> f32 {
 	k: f32 = fo == 2 ?0.6: 0.5
 	return k * size * f32(rune_count(text))
 }
 
 @(private = "file")
-ix_metrics :: proc(user: rawptr, fo: Font, size: f32) -> Font_Metrics {
+ix_metrics :: proc(_: rawptr, fo: Font, size: f32) -> Font_Metrics {
 	if fo == 2 { return { ascent = 0.9 * size, descent = 0.25 * size, x_height = 0.5 * size } }
 	return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size}
 }

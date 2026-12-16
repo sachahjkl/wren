@@ -8,8 +8,6 @@ config :: #import "trame:config"
 #import "wb:fetch"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file")
 make_blocker :: proc(my_filters: string) -> (b: ^Blocker, prefs: ^config.Prefs) {

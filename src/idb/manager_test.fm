@@ -1,6 +1,5 @@
 #module idb
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
@@ -49,7 +48,7 @@ jobs: collections.Array(Job)
 clock: f64
 
 @(private)
-test_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job { work, done, data }) }
+test_submit :: proc(_: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job { work, done, data }) }
 
 @(private)
 run_jobs :: proc() -> int {
@@ -172,7 +171,7 @@ a_connection_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 
 // Everything that arrived for the client since the last call, as "kind req/conn/tx" strings.
 @(private)
-drain :: proc(h: ^Harness, c: ^Client) -> collections.Array(Event) {
+drain :: proc(_: ^Harness, c: ^Client) -> collections.Array(Event) {
 	out := collections.array_make(Event, 0, context.temp_allocator)
 
 	for {
@@ -213,9 +212,6 @@ rq :: proc(op: Request_Op) -> Writer {
 	w_u8(&w, u8(op))
 	return w
 }
-
-@(private)
-w_all :: proc(w: ^Writer) { w_u8(w, 0) } // an empty range
 
 @(private)
 call :: proc(c: ^Client, tx: u64, w: Writer) -> (reply: []byte, err: Error) {

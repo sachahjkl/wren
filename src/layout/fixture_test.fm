@@ -16,11 +16,11 @@ FIXTURE_VP_H :: 600
 FIXTURE_BAND_H :: 256
 FIXTURE_NARROW_BAND_H :: 64 // a few lines each: what crosses bands is exercised
 
-fake_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font { return Font(1) }
+fake_font :: proc(_: rawptr, _: []string, _: u16, _: bool) -> Font { return Font(1) }
 
-fake_width :: proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
+fake_width :: proc(_: rawptr, _: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(rune_count(text)) }
 
-fake_metrics :: proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
+fake_metrics :: proc(_: rawptr, _: Font, size: f32) -> Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 FAKE_TEXT :: Text_Api {font = fake_font, width = fake_width, metrics = fake_metrics}
 

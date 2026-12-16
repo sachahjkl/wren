@@ -4,7 +4,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "wb:base"
 
 // The run-copying percent_encode and percent_decode against their byte-by-byte references: every special byte at every

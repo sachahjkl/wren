@@ -3,7 +3,6 @@
 
 #import "std:testing"
 fmt :: #import "std:format"
-#import "std:os"
 
 @(test)
 test_smoke_literal :: proc(t: ^testing.T) {

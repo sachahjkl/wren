@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 node :: proc(f: ^Fixture, id: string) -> base.Handle { return dom.find_by_id(f.doc, id) }

@@ -25,7 +25,7 @@ entries_paths_stay_inside_the_drop :: proc(t: ^testing.T) {
 	test_pages(t)
 	r, ok := fs_resolve("", "sub/b.txt")
 	testing.expect(t, ok && r == "sub/b.txt")
-	r, ok = fs_resolve("sub", "./c/../d")
+	_, ok = fs_resolve("sub", "./c/../d")
 	testing.expect(t, !ok, "'..' is refused")
 	r, ok = fs_resolve("sub", "c//d/")
 	testing.expect(t, ok && r == "sub/c/d")

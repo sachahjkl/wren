@@ -5,7 +5,6 @@
 #import "wb:http"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
 #import "std:strings"
 
 @(test)

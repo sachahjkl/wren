@@ -3,7 +3,6 @@
 // The tracker of the check builds (run with -define:WREN_TRACK_MEMORY=true; a normal build checks that the process
 // allocators are the heap). Counters are compared before / after: other tests run at the same time.
 
-@(require) #import "base:runtime"
 #import "std:sync"
 #import "std:testing"
 thread :: #import "std:threads"

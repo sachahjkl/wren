@@ -541,6 +541,7 @@ font_parsing :: proc(t: ^testing.T) {
 	font_spec_destroy(&f)
 
 	f, ok = font_parse("2em serif", 8)
+	testing.expect(t, ok, "relative font size parses")
 	testing.expect_value(t, f.size, 16)
 	font_spec_destroy(&f)
 

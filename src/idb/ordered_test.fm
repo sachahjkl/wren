@@ -1,13 +1,11 @@
 #module idb
 
-#import "std:bytes"
 fmt :: #import "std:format"
 rand :: #import "std:random"
 #import "std:slice"
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(test)
 ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {

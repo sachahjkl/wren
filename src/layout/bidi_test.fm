@@ -6,7 +6,6 @@
 #import "wb:dom"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 // Bidi in inline layout with a stand-in for UAX #9 (Hebrew letters are strong right to left, Latin letters strong left
@@ -19,7 +18,7 @@ is_hebrew :: proc(r: rune) -> bool { return r >= 0x05D0 && r <= 0x05EA }
 // Levels: strong characters their own level, everything else the level of the previous strong character (the next one
 // at the start). Embedding / isolate controls are ignored: enough for these tests.
 @(private = "file")
-fake_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
+fake_bidi :: proc(_: rawptr, text: string, rtl: bool, levels: []u8) {
 	base   := u8(rtl ?1: 0)
 	strong := (memory.make_slice(i8, len(text), context.temp_allocator) or_else nil) // -1 neutral, else level
 
@@ -63,7 +62,7 @@ fake_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 
 // Thai stand-in dictionary: a break every 3 characters
 @(private = "file")
-b_break :: proc(user: rawptr, text: string) -> int {
+b_break :: proc(_: rawptr, text: string) -> int {
 	n := 0
 
 	for _, i in text {

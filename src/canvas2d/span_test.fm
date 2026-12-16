@@ -4,7 +4,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-fmt :: #import "std:format"
 
 // The vector routines of span.odin and the row-wise blur against the per-pixel code they replace: the same bytes (or,
 // for the fixed-point bilinear rows, within one unit), on widths 1 to 33 (every tail length) and at every byte offset.

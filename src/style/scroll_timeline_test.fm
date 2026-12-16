@@ -5,7 +5,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 // What a page measures, for the tests: the viewport scrolls 0..`range` in a port of `port`, a subject stands at `at`.

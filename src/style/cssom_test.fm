@@ -132,6 +132,7 @@ cssom_nested_rule_edits :: proc(t: ^testing.T) {
 	testing.expect_value(t, engine_rule_child_id(e, sh.id, style_rule, 1), nested)
 	testing.expect_value(t, engine_sheet_set_declarations(e, sh.id, nested, "color: blue;"), 1)
 	_, err = engine_rule_delete(e, sh.id, style_rule, 2)
+	testing.expect_value(t, err, Rule_Edit_Error.None)
 	testing.expect_value(t, color_of(e, doc, "b"), [4]f32 {0, 0, 1, 1})
 	testing.expect_value(t, engine_sheet_set_selector(e, sh.id, style_rule, ".y"), 1)
 	testing.expect_value(t, color_of(e, doc, "b"), [4]f32 {0, 0, 0, 1})

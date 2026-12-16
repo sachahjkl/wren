@@ -4,7 +4,6 @@
 #import "std:testing"
 #import "wb:dom"
 #import "std:memory"
-#import "std:os"
 
 // The values of CSS Text Decoration 4 as the cascade gives them: what parses, what inherits, what animates.
 @(private = "file")

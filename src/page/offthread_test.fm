@@ -1,6 +1,5 @@
 #module page
 
-#import "base:runtime"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"

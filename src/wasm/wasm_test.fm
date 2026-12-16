@@ -9,7 +9,6 @@
 fmt :: #import "std:format"
 #import "std:math"
 #import "std:os"
-filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
 #import "std:sync"
@@ -58,7 +57,7 @@ t_sum :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
 }
 
 @(private = "file")
-t_mix :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
+t_mix :: proc "c" (_: rawptr, _: Caller, a: [^]Raw, _: uint) -> Trap {
 	r       := f64(a[0].i64) + a[1].f64 + f64(a[2].f32) + f64(a[3].i32)
 	a[0]     = {}
 	a[0].f64 = r
@@ -472,7 +471,7 @@ instance_limit :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-temp_dir :: proc(t: ^testing.T, name: string) -> string {
+temp_dir :: proc(_: ^testing.T, name: string) -> string {
 	root   := base.temp_dir(context.temp_allocator)
 	dir, _ := strings.join([]string {root, fmt.temp("wren-wasm-test-{}-{}", name, i128(time.instant_now()))}, "/", context.temp_allocator)
 	_       = os.make_directory_all(dir)
@@ -861,14 +860,14 @@ refused_shipped_code_falls_back :: proc(t: ^testing.T) {
 	shipped_set(spoiled)
 	r, res = run_add(t, image)
 	s      = cache_stats()
-	testing.expectf(t, res == .Ok && s.shipped_refused == 1 && s.disk_hits == 1 && s.compiles == 0, "from the disk: {}", "<Cache_Stats>")
+	testing.expectf(t, res == .Ok && r == 42 && s.shipped_refused == 1 && s.disk_hits == 1 && s.compiles == 0, "from the disk: {}", "<Cache_Stats>")
 
 	// another configuration (a wasm.wasmtime.* preference): the blob is passed by before Wasmtime sees it
 	setup(t, "", proc(rs: ^Runtime_Settings) { rs.opt_level = .None })
 	shipped_set(good)
 	r, res = run_add(t, image)
 	s      = cache_stats()
-	testing.expectf(t, res == .Ok && s.shipped_refused == 1 && s.compiles == 1, "another configuration compiles: {}", "<Cache_Stats>")
+	testing.expectf(t, res == .Ok && r == 42 && s.shipped_refused == 1 && s.compiles == 1, "another configuration compiles: {}", "<Cache_Stats>")
 
 	// the code of another image never runs, and that is no refusal: any other module of the runtime comes this way
 	setup(t, "")
@@ -883,7 +882,7 @@ refused_shipped_code_falls_back :: proc(t: ^testing.T) {
 	testing.expect(t, read_ahead(image), "compiled ahead")
 	r, res = run_add(t, image)
 	s      = cache_stats()
-	testing.expectf(t, res == .Ok && s.compiles == 1 && s.memory_hits == 1, "one compile, ahead of the instance: {}", "<Cache_Stats>")
+	testing.expectf(t, res == .Ok && r == 42 && s.compiles == 1 && s.memory_hits == 1, "one compile, ahead of the instance: {}", "<Cache_Stats>")
 	runtime_destroy()
 }
 

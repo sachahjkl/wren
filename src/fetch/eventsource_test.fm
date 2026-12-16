@@ -3,7 +3,6 @@
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 feed_all :: proc(p: ^Sse_Parser, chunks: ..string) -> (events: collections.Array(Sse_Event), ok: bool) {

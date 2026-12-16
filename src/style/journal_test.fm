@@ -4,7 +4,6 @@
 #import "wb:base"
 #import "wb:dom"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 JOURNAL_ENTRIES :: 1024

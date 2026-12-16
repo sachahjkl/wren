@@ -4,7 +4,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "wb:base"
-#import "std:collections"
 
 @(test)
 file_retry_grows_to_its_last :: proc(t: ^testing.T) {

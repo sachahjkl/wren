@@ -3,7 +3,6 @@
 #import "std:strings"
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 fmt :: #import "std:format"
 
 @(private = "file") PREFIXES := []string {"wren-dev-", LINK_PREFIX}

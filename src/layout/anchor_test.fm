@@ -6,7 +6,6 @@
 #import "wb:style"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 // CSS Anchor Positioning: where boxes end up (every character 0.5 em wide), and, after each change, that an incremental pass
@@ -519,11 +518,11 @@ end_margins_where_axes_end :: proc(t: ^testing.T) {
 	lo, hi = range(f, "vlr")
 	testing.expect_value(t, lo, Vec2 {0, 0})
 	testing.expect_value(t, hi, Vec2 {350, 0})
-	lo, hi = range(f, "vup")
+	lo, _ = range(f, "vup")
 	testing.expect_value(t, lo, Vec2 {0, -450})
-	lo, hi = range(f, "rtl")
+	lo, _ = range(f, "rtl")
 	testing.expect_value(t, lo, Vec2 {-350, 0})
-	lo, hi = range(f, "ltr")
+	_, hi = range(f, "ltr")
 	testing.expect_value(t, hi, Vec2 {350, 450})
 }
 
