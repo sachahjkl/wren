@@ -1,7 +1,6 @@
 #module page
 
 #import "std:os"
-#import "std:sys/windows"
 
 @(private)
 fs_file_truncate :: proc(f: ^os.File, size: i64) -> bool {
