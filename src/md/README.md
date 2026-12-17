@@ -44,6 +44,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   boundary. The resize band belongs to the window outside the visible menu. Escape dismisses one
   level at a time. A blinking caret must not restart status bar layout.
   Check the status width after layout, while its change can still schedule the next frame.
+  Aim cursor tests inside a rendered fragment. When a link wraps, the centre of its bounding rectangle can hit the paragraph.
   Each browser thread needs the same stack as the main thread for Wasm calls.
   A paint signature depends on the fields of a space key and a colour, never on structure padding.
   A refresh can construct equal values in different storage. Reuse their pictures and effects.

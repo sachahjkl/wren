@@ -33,10 +33,10 @@ fmt :: #import "std:format"
 	@(private = "file") DRAWN_SOURCE :: "system"
 }
 
-// The pointer over element `id`, at this fraction of its box; the page has what it asked for (its images) and the frames have seen it.
+// The bounding rectangle of a wrapped link can include the gap between lines. Aim inside its first fragment.
 @(private = "file")
 over :: proc(s: ^e2e.Session, id: string, fx: f64 = 0.5, fy: f64 = 0.5, loc := #caller_location) -> e2e.Cursor_Shown {
-	b := e2e.eval(s, fmt.temp(`(() => {{ const e = document.getElementById({:q}); e.scrollIntoView({{block: "center"}}); const r = e.getBoundingClientRect(); return (r.left + r.width * {}) + "," + (r.top + r.height * {}); }})()`, id, fx, fy), loc = loc)
+	b := e2e.eval(s, fmt.temp(`(() => {{ const e = document.getElementById({:q}); e.scrollIntoView({{block: "center"}}); const r = e.getClientRects()[0]; return (r.left + r.width * {}) + "," + (r.top + r.height * {}); }})()`, id, fx, fy), loc = loc)
 	e2e.wait_frames(s, loc = loc)
 	comma := strings.index_byte(b, ',')
 	x, _  := strconv.parse_f64(b[:comma])
