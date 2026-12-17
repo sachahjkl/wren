@@ -523,7 +523,10 @@ address_destroy :: proc(w: ^Browser_Window) {
 // A navigation of the tab: what was typed and left in its field goes with the next build, even for the same address (Enter on "example.com" at https://example.com/).
 address_let_go :: proc(app: ^App, t: ^Tab) {
 	w, i := window_of_tab(app, t)
-	if w != nil && window_current(app, w)^ == i { w.own.address_text.tab = 0 }
+	if w == nil do return
+	// A catalogue refresh must not retry an earlier Enter over this navigation.
+	if urlbar_commit_pending(w, t) { urlbar_close(&w.own.urlbar) }
+	if window_current(app, w)^ == i { w.own.address_text.tab = 0 }
 }
 
 // What a command, a menu or the page asks of the chrome's next build, in the window concerned: the part of the chrome that can do it takes it when it is built.

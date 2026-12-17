@@ -651,7 +651,9 @@ op_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 	case .Wait:
 		ok := false
 		switch op.wait {
-		case .Load: ok = tab_loaded(app, t)
+		case .Load:
+			// Enter can still be resolving the target. The old document stays loaded for event subscribers.
+			ok = !urlbar_commit_pending(active_window(app), t) && tab_loaded(app, t)
 		case .Idle, .Stable:
 			good := op.wait == .Idle ?tab_idle(app, t): tab_stable(app, t)
 			if !good { op.quiet_at = 0 } else if op.quiet_at == 0 { op.quiet_at = now }

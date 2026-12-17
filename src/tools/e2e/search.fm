@@ -3,9 +3,12 @@
 // The search engines (search_engines.odin), against the test server (the engines' addresses point at it: nothing leaves the machine).
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:strings"
 #import "std:testing"
+#import "wb:browser"
 #import "wb:e2e"
+#import "wb:host"
 
 @(private = "file") SEARCH_PAGE :: "/site/about.html"
 @(private = "file") ENGINES_FILE :: "search_engines.txt"
@@ -42,6 +45,98 @@ with_two_engines :: proc(t: ^testing.T, page: string, loc := #caller_location) -
 	s = e2e.start(t, {.profile}, loc)
 	e2e.pref_set(s, "browser.search.engine", "two")
 	return
+}
+
+@(private = "file")
+drain_address_requests :: proc(t: ^testing.T, app: ^browser.App) {
+	for _ in 0..<512 {
+		if app.ub.job == nil && app.ub.queue.count == 0 do return
+		browser.urlbar_tick(app)
+		host.blocking_settle(&app.blocking)
+	}
+	testing.expect(t, false, "address work did not finish")
+}
+
+@(private = "file")
+address_answer_ready :: proc(t: ^testing.T, app: ^browser.App, window: ^browser.Browser_Window) -> bool {
+	for _ in 0..<512 {
+		browser.urlbar_tick(app)
+		host.blocking_flush(&app.blocking)
+		if app.ub.job != nil && app.ub.job.request != nil && app.ub.job.request == window.own.urlbar.pending {
+			return testing.expect(t, app.ub.job.target != "", "the old address has a navigation target")
+		}
+		host.loop_drain(&app.loop)
+	}
+	return testing.expect(t, false, "the address worker did not answer")
+}
+
+@(test)
+a_later_navigation_supersedes_a_pending_address :: proc(t: ^testing.T) {
+	s := e2e.start(t)
+	context = s.ctx
+	app := s.app
+	window := browser.active_window(app)
+	tab := browser.current_tab(app)
+	view := &window.own.urlbar
+	memory.free(view.typed, context.allocator)
+	view.typed = strings.clone("about:history", context.allocator) or_else ""
+	browser.urlbar_submit(app, window, .None, commit = true)
+	if !address_answer_ready(t, app, window) do return
+	// The navigation changes the catalogue before the loop receives the old answer.
+	testing.expect(t, browser.navigate(app, tab, "about:config", origin = .User))
+	host.loop_drain(&app.loop)
+	drain_address_requests(t, app)
+	testing.expect_value(t, tab.url, "about:config")
+	testing.expect(t, view.pending == nil, "the old request is gone")
+}
+
+@(test)
+closing_a_window_detaches_its_address_request :: proc(t: ^testing.T) {
+	s := e2e.start(t)
+	context = s.ctx
+	app := s.app
+	Stage :: enum { Queued, Posted, Retried }
+	for stage in [Stage.Queued, Stage.Posted, Stage.Retried] {
+		window := memory.new(browser.Browser_Window, context.allocator) or { testing.expect(t, false); return }
+		window.own.urlbar.typed = strings.clone("about:history", context.allocator) or_else ""
+		browser.urlbar_submit(app, window, .None, commit = true)
+		request := window.own.urlbar.pending
+		if stage != .Queued { address_answer_ready(t, app, window) }
+		if stage == .Retried {
+			browser.urlbar_tabs_changed(app)
+			host.loop_drain(&app.loop)
+			testing.expect(t, app.ub.job == nil && app.ub.queue.count == 1 && app.ub.queue.data[0] == request, "the queue took back the stale request")
+		}
+		browser.urlbar_view_destroy(&window.own.urlbar)
+		memory.free(window, context.allocator)
+		testing.expect(t, request != nil && request.window == nil, "only the queue or job owns the request")
+		drain_address_requests(t, app)
+	}
+}
+
+// Step only the control channel. The worker cannot publish between the wait and its first check.
+@(test)
+load_wait_distinguishes_suggestions_from_navigation :: proc(t: ^testing.T) {
+	s := e2e.start(t)
+	context = s.ctx
+	app := s.app
+	window := browser.active_window(app)
+	tab := browser.current_tab(app)
+	testing.expect(t, browser.navigate(app, tab, "about:config", origin = .User))
+	for commit in [false, true] {
+		browser.urlbar_submit(app, window, .None, commit = commit)
+		testing.expect(t, window.own.urlbar.pending != nil, "the address request is queued")
+		outcome: browser.Control_Outcome
+		defer browser.control_outcome_free(&outcome)
+		call := browser.control_call(&outcome)
+		_ = browser.control_wait(app, &call, tab, .Load)
+		browser.remote_tick(app)
+		testing.expect(t, outcome.done == !commit, "only Enter holds the load wait")
+		testing.expect(t, browser.tab_loaded(app, tab), "the document stays loaded for event subscribers")
+		browser.urlbar_close(&window.own.urlbar)
+		browser.remote_tick(app)
+		testing.expectf(t, outcome.done && outcome.code == 0, "cancellation releases the wait: done={} code={} {}", outcome.done, outcome.code, outcome.message)
+	}
 }
 
 // The list of the profile: words go to the default, a keyword first to its engine, an id the list lacks to its first engine; Ctrl+Down in

@@ -105,6 +105,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Track the request before the popup opens so the first top sites can open it.
   Keep Ctrl+Down and Ctrl+Up on the pending request until the worker identifies the keyword engine.
   If Enter follows, apply the engine change before opening the search row. Cancelling the request discards both actions.
+  A load wait for that tab must not accept the previous document while Enter awaits the worker.
+  Suggestions alone never delay this wait. Only document state drives load events, so cancellation emits no event.
+  A later accepted navigation in the same tab supersedes Enter, even if the worker has already posted its answer.
+  The view borrows the request. Cancellation severs both links. The queue or job retains ownership until it releases the request.
   Prepare an address deletion on the worker. Replace the history only if its revision still matches.
   At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.

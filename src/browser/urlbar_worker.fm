@@ -75,6 +75,11 @@ urlbar_version :: proc(app: ^App) -> Urlbar_Version {
 
 urlbar_tabs_changed :: proc(app: ^App) { app.ub.tab_revision += 1 }
 
+urlbar_commit_pending :: proc(window: ^Browser_Window, tab: ^Tab) -> bool {
+	request := window.own.urlbar.pending
+	return request != nil && request.commit && request.tab == tab.id
+}
+
 urlbar_cancel :: proc(view: ^Urlbar_View) {
 	if view.pending != nil {
 		view.pending.window = nil
