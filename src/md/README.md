@@ -95,6 +95,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep preference effects outside the build.** The registry changes immediately. The browser applies
   blocker changes after the overlays because they can release requests or start timers. Headless tools
   apply them immediately. Schedule the profile write after the overlays, or immediately outside a build.
+- **Size developer tools for the current split.** Trame reports the previous layout. Use a fixed stack width
+  or a fixed zone width for vertically arranged stacks. A horizontal stack cannot count its later siblings
+  during the build. Leave its flexible width to layout.
 - **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
   Keep the live history, bookmarks and tabs on the loop. Give the worker a complete snapshot before it builds or searches.
   The worker ranks top sites in one pass. The interface receives only the rows it can show.

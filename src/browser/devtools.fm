@@ -481,7 +481,27 @@ devtools_view :: proc(v: ^ui.View, bw: ^Browser_Window) {
 		}
 		return
 	}
-	devtools_panel(app, t, {width = ui.fill(), height = ui.fill()}, fill = ui.view_room(v))
+	room := ui.view_room(v)
+	if v.presentation == .Panel && (v.place.edge == .Left || v.place.edge == .Right) {
+		room.x = dev_panel_width(ui.parent_box(), room.x)
+	}
+	devtools_panel(app, t, {width = ui.fill(), height = ui.fill()}, fill = room)
+}
+
+// The first stack cannot see later siblings while a horizontal zone is being built.
+// Pixel sizes already include the display scale. Leave borders and flexible shares to layout.
+@(private = "file")
+dev_panel_width :: proc(body: ^ui.Box, previous: f32) -> f32 {
+	stack := body.parent
+	if stack == nil || .Draw_Border in body.flags || .Draw_Border in stack.flags do return previous
+	width := stack.pref[.X]
+	if width.kind != .Pixels {
+		zone := stack.parent
+		if zone == nil || .Draw_Border in zone.flags || zone.layout_axis != .Y do return previous
+		width = zone.pref[.X]
+	}
+	if width.kind != .Pixels do return previous
+	return max(0, width.value - stack.bar_room.x - body.bar_room.x)
 }
 
 // The title of the developer tools' window of `bw`: its current tab's.
