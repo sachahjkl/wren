@@ -1,10 +1,12 @@
 #module e2e_scenarios
 
-// CSS Text Decoration 3 and 4, and the highlight pseudo-elements of CSS Pseudo 4, by their pixels. The glyphs are Roboto's, from the repository (examples/site/fonts).
+// CSS Text Decoration 3 and 4, and the highlight pseudo-elements of CSS Pseudo 4, by their pixels.
 
 fmt :: #import "std:format"
+#import "std:os"
 #import "std:strings"
 #import "std:testing"
+#import "trame:font"
 #import "wb:e2e"
 #import "wb:style"
 
@@ -106,9 +108,9 @@ row_gaps_in :: proc(img: e2e.Image, box: e2e.Rect, hue: Hue = Hue.Red) -> (gaps:
 
 // A page of `body`, its font ready.
 @(private = "file")
-open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: string = "", prefs: []string = nil, loc := #caller_location) -> ^e2e.Session {
+open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: string = "", prefs: []string = nil, folder: string = "", loc := #caller_location) -> ^e2e.Session {
 	s   := e2e.start(t, {pixels = true, .size, dpi = e2e.DPI_ONE, .prefs}, loc)
-	dir := e2e.temp_folder(t)
+	dir := folder == "" ?e2e.temp_folder(t): folder
 	e2e.copy_file(fmt.temp("{}/examples/site/fonts/roboto.ttf", e2e.repo_root()), fmt.temp("{}/roboto.ttf", dir))
 	url := e2e.file_page(dir, "deco.html", (strings.concatenate([]string {DECO_STYLE, body}, context.temp_allocator) or_else ""))
 	e2e.navigate(s, (strings.concatenate([]string {url, url_tail}, context.temp_allocator) or_else ""))
@@ -342,16 +344,21 @@ ends_of_a_line_are_as_it_says :: proc(t: ^testing.T) {
 
 @(test)
 emphasis_marks_go_where_they_say :: proc(t: ^testing.T) {
+	// Roboto lacks U+25E6. A system fallback can leave only pale pixels at this size.
+	folder := e2e.temp_folder(t)
+	path := fmt.temp("{}/PaperMono.ttf", folder)
+	testing.expect(t, os.write_entire_file(path, font.FALLBACK_MONO_DATA) == .None, "write Paper Mono")
 	s := open_page(t, `<style>
+  @font-face { font-family: Marks; src: url(PaperMono.ttf); }
   body { line-height: 100px; }
   #over { text-emphasis: filled circle #f00; }
   #under { text-emphasis: filled circle #f00; text-emphasis-position: under right; }
   #shorthand { -webkit-text-emphasis: "x" #f00; }
   #skipped { text-emphasis: dot #f00; }
   #vertical { writing-mode: vertical-rl; height: 200px; line-height: 100px; text-emphasis: filled sesame #f00; }
-  #left { writing-mode: vertical-rl; height: 200px; line-height: 100px; text-emphasis: open dot #f00; text-emphasis-position: over left; }
+  #left { font-family: Marks; writing-mode: vertical-rl; height: 200px; line-height: 100px; text-emphasis: open dot #f00; text-emphasis-position: over left; }
   </style><p id=over>abc</p><p id=under>abc</p><p id=shorthand>abc</p><p id=skipped>a. b</p><p id=rtl style="direction: rtl; width: 300px; text-emphasis: dot #f00">abc</p>
-  <div style="display: flex"><div id=vertical>abc</div><div id=left>abc</div></div>`, {900, 900})
+  <div style="display: flex"><div id=vertical>abc</div><div id=left>abc</div></div>`, {900, 900}, folder = folder)
 	img  := e2e.capture(s)
 	box  := window_of(s, "#over")
 	over := ink_in(img, box)

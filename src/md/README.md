@@ -11,6 +11,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## Subtleties
 
+- **Measure emphasis placement with a known glyph.** Roboto lacks U+25E6. A system font can render the open dot
+  too lightly for the pixel test. Use Trame's embedded Paper Mono for the left column only.
+
 - **Report shutdown waits without a stack reader.** Each joined thread has one owner. Keep its caller location
   with the thread so simultaneous joins cannot overwrite each other. Copy names and the current step under their
   respective locks. Write the wait sites directly to standard error on forced exit because the logger can lag.
