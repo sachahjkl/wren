@@ -77,6 +77,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep file permission replies in order.** If the file store is busy, the first answer waits for the next frame.
   The page receives the result after the store records the permission.
 - **Load palette history during window setup.** The first frame can register palette sources without opening the history file.
+- **Prepare address suggestions outside the build.** The address field queues history work for its window.
+  Run it before the next build, where it can read the clock, update the index and match visits.
+  Discard requests when the field closes or switches tabs. Keep large index builds on the worker pool.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.
   If the user changes it again while the worker runs, the worker applies the latest value before it releases the player.
 - **Admit blocking work on the worker.** The submitter publishes an owned job without taking the pool lock.

@@ -216,6 +216,7 @@ app_interface_end :: proc(app: ^App) {
 // The App and what its stages made, the newest stage first. The tabs still in App.tab_ids (a harness's: app_stop frees the
 // browser's) go first, out of the strips first, as app_stop does them.
 app_free :: proc(app: ^App) {
+	shell_actions_destroy(app)
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
 		left := collections.array_make(^Tab, app.tab_ids.count, context.temp_allocator)

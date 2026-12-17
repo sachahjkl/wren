@@ -164,7 +164,7 @@ Page_Snapshot :: struct {
 	used:       u64, // chrome_frames.frame_no when last captured or shown (least recently used go first)
 }
 
-Shell_Action_Kind :: enum u8 { Command, Navigate, Reload, Stop, History, Entry, Close_Tab, Tear_Off, Prefs }
+Shell_Action_Kind :: enum u8 { Command, Navigate, Reload, Stop, History, Entry, Close_Tab, Tear_Off, Prefs, Urlbar }
 
 // Something the chrome asked of pages during a chrome frame, done at the end of the page phase, or what a build asked of the list of tabs,
 // done before the next frame of its window (shell_after_build).
@@ -181,6 +181,7 @@ Shell_Action :: struct {
 	from:   ^page.Page, // navigate: the document that asked; used only if a tab still shows it when the action runs
 	at:     draw.Vec2, // tear off: where the pointer was (client pixels)
 	window: int, // done in a frame of this window (shell_after_build; 0: of any)
+	urlbar: Urlbar_Action,
 }
 
 Shell_Frames :: struct {
@@ -233,9 +234,8 @@ shell_frames_destroy :: proc(app: ^App) {
 	host.set_parallel_wait_hook(nil, nil, 0)
 	shell_snapshots_clear(app)
 
-	for a in collections.to_slice(&app.chrome_frames.actions) { memory.free(a.text, context.allocator) }
-
-	collections.destroy(&app.chrome_frames.actions); collections.destroy(&app.chrome_frames.deferred); collections.destroy(&app.chrome_frames.boxes); collections.destroy(&app.chrome_frames.outer); collections.destroy(&app.chrome_frames.snaps)
+	shell_actions_destroy(app)
+	collections.destroy(&app.chrome_frames.deferred); collections.destroy(&app.chrome_frames.boxes); collections.destroy(&app.chrome_frames.outer); collections.destroy(&app.chrome_frames.snaps)
 	app.chrome_frames = {}
 }
 
@@ -779,8 +779,16 @@ shell_deferred_buttons_or_keys :: proc(app: ^App) -> bool {
 shell_after_build :: proc(app: ^App, a: Shell_Action) {
 	a       := a
 	a.window = app.active.id
-	_ = collections.append(&app.chrome_frames.actions, a)
+	if collections.append(&app.chrome_frames.actions, a) != .None {
+		memory.free(a.text, context.allocator)
+		return
+	}
 	request_frames(app, 2)
+}
+
+shell_actions_destroy :: proc(app: ^App) {
+	for action in collections.to_slice(&app.chrome_frames.actions) { memory.free(action.text, context.allocator) }
+	collections.destroy(&app.chrome_frames.actions)
 }
 
 // What waits is done (never under a guest: at the start of a frame and at the end of its page phase), but what another window asked, which waits for that window's frame.
@@ -819,6 +827,10 @@ shell_tab_by_id :: proc(app: ^App, id: u64) -> (^Tab, int) {
 @(private = "file")
 shell_run_action :: proc(app: ^App, a: Shell_Action) {
 	if a.kind == .Prefs { prefs_flush_deferred(app); return }
+	if a.kind == .Urlbar {
+		if a.window == active_window(app).id { urlbar_run_action(app, a.urlbar, a.text) }
+		return
+	}
 	t, _ := shell_tab_by_id(app, a.tab)
 	if t == nil && a.kind != .Command do return // closed meanwhile
 	switch a.kind {
@@ -842,7 +854,7 @@ shell_run_action :: proc(app: ^App, a: Shell_Action) {
 		if a.flag { tab_close_by_user(app, t) } else { tab_close_tab(app, t) }
 	case .Tear_Off:
 		tab_drag_begin(app, t, a.at)
-	case .Prefs:
+	case .Prefs, .Urlbar:
 	}
 }
 
