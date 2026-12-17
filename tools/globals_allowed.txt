@@ -12,7 +12,7 @@ base/memory.fm process_logger_value process  # process logger installed once for
 base/memory.fm process_logger_on process  # atomic flag: process_logger_value is installed
 base/memory.fm tracker process  # process-wide memory tracker for check builds and tests (locked)
 base/memory.fm permanent_marker const  # sentinel data address for permanent_allocator
-base/memory_queue_linux.fm memory_queue process  # all threads publish to the process memory tracker
+base/memory_queue.fm memory_queue process  # all threads publish to the process memory tracker
 base/memory_test.fm mem_test_lock test
 base/poison.fm quarantine process  # process-wide freed-block quarantine for poison builds (locked)
 base/poison.fm quarantine_limit process  # process-wide quarantine byte budget
