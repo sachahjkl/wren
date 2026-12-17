@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 @(test)
 sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 	for size in ([]int { 1, 2, 31, 32, 33, 34, 65, 100 }) {
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb  := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&sb, "<div id=p>")
 
 		for i in 0..<size {

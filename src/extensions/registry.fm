@@ -413,7 +413,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 		e.path    = (strings.clone(r.path, context.allocator) or_else "")
 		e.source  = r.source
 		e.enabled = true
-		_ = collections.append(&reg.list, e)
+		_         = collections.append(&reg.list, e)
 	}
 	first := e.image == nil // its first image since the browser started (a listed one, or a fresh install)
 	image_release(e.image)
@@ -544,7 +544,7 @@ registry_list_text :: proc(reg: ^Registry, allocator: Allocator = context.temp_a
 	for e in collections.to_slice(&reg.list) {
 		flavour := e.image != nil ?FLAVOUR_NAMES[e.image.manifest.flavour]: FLAVOUR_NAMES[.Chrome]
 		grants  := (strings.join(collections.to_slice(&e.granted), " ", context.temp_allocator) or_else "")
-		_, _ = fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ?1: 0, base.field_escaped(grants))
+		_, _     = fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ?1: 0, base.field_escaped(grants))
 	}
 
 	return strings.to_string(&b)

@@ -172,7 +172,7 @@ apply_directives :: proc(source: string) -> string {
 
 // The site's top bar, with "Docs" marked current here. Kept in step with site/*.html by hand (the brief owns those).
 write_header :: proc(b: ^strings.Builder, current: string) {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, "<header class=\"top\">\n<div class=\"wrap\">\n")
 	_, _ = ws(b, "<a class=\"brand\" href=\"/\"><img src=\"/img/logo-64.png\" alt=\"\" width=\"30\" height=\"30\">Wren</a>\n")
 	_, _ = ws(b, "<input class=\"menu-check\" type=\"checkbox\" id=\"menu\">\n")
@@ -206,7 +206,7 @@ write_header :: proc(b: ^strings.Builder, current: string) {
 
 // `classic` is the address of the page's classic presentation.
 write_footer :: proc(b: ^strings.Builder, classic: string) {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, "<footer class=\"site-foot\">\n<div class=\"wrap\">\n")
 	_, _ = ws(b, "<p class=\"foot-line\">Wren · Web browser · by ")
 	_, _ = ws(b, "<span class=\"maker\"><img src=\"/img/froment-software-64.png\" alt=\"\" width=\"16\" height=\"16\"><a href=\"https://froment.software\">Froment Software</a></span></p>\n")

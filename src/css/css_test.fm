@@ -493,7 +493,7 @@ short_decimal_matches_g :: proc(t: ^testing.T) {
 	fixed  := [14]f64 {0.1, 0.5, 1.5, 123.4, -56.7, 0.0001, 0.05, 2.25, 999999.5, 1000000.5, 3.14159, 1.000001, 99.99, 1234567.5}
 	values := collections.array_make(f64, 20100, context.allocator)
 	defer collections.destroy(&values)
-	_ = collections.append_slice(&values, fixed)
+	_         = collections.append_slice(&values, fixed)
 	seed: u64 = 12345
 
 	for _ in 0..<20000 {

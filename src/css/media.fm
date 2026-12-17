@@ -157,7 +157,7 @@ parse_media_condition :: proc(cond: []Value, a: Arena_Alloc) -> (c: Media_Condit
 		// an in-parens group is one Block / Function value
 		inner, good := parse_media_in_parens(vs[i:i + 1], a)
 		if !good do return {}, false
-		_ = collections.append(&kids, inner)
+		_  = collections.append(&kids, inner)
 		i += 1
 
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }

@@ -95,7 +95,7 @@ Urlbar_Row :: struct {
 	kind:   Urlbar_Row_Kind,
 	tab_id: u64,
 	url, title, icon: string,
-	fill:   bool, // History: the inline completion's address (always the first row)
+	fill: bool, // History: the inline completion's address (always the first row)
 }
 
 // What of the address bar a window has of its own: its list of suggestions (Window_Own.urlbar).
@@ -105,28 +105,28 @@ Urlbar_View :: struct {
 	rows:      collections.Array(Urlbar_Row),
 	sel:       int, // the chosen row (0: the first, what Enter does as typed)
 	fill_text: string, // owned: the field's text with the inline completion ("" = none)
-	fill_address:  string, // owned: what the completion opens
-	requested: Urlbar_Version,
-	pending: ^Urlbar_Request,
-	wants_rows: bool,
-	tab_id:        u64, // the tab the list was opened for
-	focused:       bool, // the address field had the keyboard last frame
-	just_focused:  bool, // ... and did not have it the frame before
-	click_selects: bool, // a click gave it the keyboard: all selected while the button is held still
-	engine_pick:   int, // the engine the search rows use this time (Ctrl+Up / Down), index + 1; 0: what the text says
+	fill_address:   string, // owned: what the completion opens
+	requested:      Urlbar_Version,
+	pending:        ^Urlbar_Request,
+	wants_rows:     bool,
+	tab_id:         u64, // the tab the list was opened for
+	focused:        bool, // the address field had the keyboard last frame
+	just_focused:   bool, // ... and did not have it the frame before
+	click_selects:  bool, // a click gave it the keyboard: all selected while the button is held still
+	engine_pick:    int, // the engine the search rows use this time (Ctrl+Up / Down), index + 1; 0: what the text says
 	keyword_engine: int, // worker match, index + 1
-	zero:      bool, // the list is the one of an address bar that got the keyboard: the pages visited, whatever the field shows
-	idle:      bool, // ... and no row is chosen yet (Enter does what the field says; the first Down / Up chooses one)
-	key_focus: bool, // the keyboard was put there (a new tab, Ctrl+L, Tab): no list until a click or a letter
+	zero:       bool, // the list is the one of an address bar that got the keyboard: the pages visited, whatever the field shows
+	idle:       bool, // ... and no row is chosen yet (Enter does what the field says; the first Down / Up chooses one)
+	key_focus:  bool, // the keyboard was put there (a new tab, Ctrl+L, Tab): no list until a click or a letter
 	generation: u64,
 }
 
 Urlbar :: struct {
 	cfg: Urlbar_Settings,
-	tab_revision: u64,
+	tab_revision:     u64,
 	catalog, capture: ^Urlbar_Catalog,
-	job: ^Urlbar_Job,
-	queue: collections.Array(^Urlbar_Request),
+	job:      ^Urlbar_Job,
+	queue:    collections.Array(^Urlbar_Request),
 	stopping: bool,
 }
 
@@ -150,14 +150,14 @@ urlbar_view_destroy :: proc(uv: ^Urlbar_View) {
 
 urlbar_close :: proc(uv: ^Urlbar_View) {
 	urlbar_cancel(uv)
-	uv.wants_rows = false
+	uv.wants_rows  = false
 	uv.generation += 1
-	uv.open = false
+	uv.open        = false
 	urlbar_rows_clear(uv)
 	uv.sel         = 0
 	uv.engine_pick = 0
 	uv.keyword_engine = 0
-	uv.zero, uv.idle = false, false
+	uv.zero, uv.idle  = false, false
 	set_owned(&uv.fill_text, ""); set_owned(&uv.fill_address, "")
 }
 
@@ -173,7 +173,7 @@ set_owned :: proc(s: ^string, v: string) {
 @(private)
 field_show :: proc(f: ^ui.Line_Edit, text: string, mark := -1) {
 	collections.clear(&f.buf)
-	_ = collections.append_slice(&f.buf, transmute([]u8)(text))
+	_        = collections.append_slice(&f.buf, transmute([]u8)(text))
 	f.cursor = f.buf.count
 	f.mark   = mark >= 0 ?min(mark, f.buf.count): f.cursor
 }
@@ -215,6 +215,7 @@ urlbar_cycle_engine :: proc(app: ^App, window: ^Browser_Window, steps: int) -> b
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -225,32 +226,32 @@ Fill_Mode :: enum u8 { None, New, Keep }
 
 Urlbar_Action :: struct {
 	generation, tab: u64,
-	fill: Fill_Mode,
-	row: int,
+	fill:   Fill_Mode,
+	row:    int,
 	commit: bool,
 }
 
 @(private = "file")
 urlbar_queue :: proc(app: ^App, fill: Fill_Mode = .None, row: int = -1, commit: bool = false) {
-	view := urlbar_view(app)
-	tab := current_tab(app)
-	action := Urlbar_Action {generation = view.generation, tab = tab.id if tab != nil else 0, .fill, .row, .commit}
+	view    := urlbar_view(app)
+	tab     := current_tab(app)
+	action  := Urlbar_Action { generation = view.generation, tab = tab.id if tab != nil else 0, .fill, .row, .commit }
 	address := ""
 	if row >= 0 {
-		selected := view.rows.data[row]
-		address = strings.clone(selected.url, context.allocator) or { return }
+		selected   := view.rows.data[row]
+		address     = strings.clone(selected.url, context.allocator) or { return }
 		action.fill = .None if selected.fill else .Keep
 	} else {
 		view.wants_rows = true
-		view.requested = urlbar_version(app)
+		view.requested  = urlbar_version(app)
 		urlbar_cancel(view)
 	}
 	shell_after_build(app, {kind = .Urlbar, urlbar = action, text = address})
 }
 
 urlbar_run_action :: proc(app: ^App, action: Urlbar_Action, address: string) {
-	view := urlbar_view(app)
-	tab := current_tab(app)
+	view   := urlbar_view(app)
+	tab    := current_tab(app)
 	tab_id := tab.id if tab != nil else 0
 	if view.generation != action.generation || tab_id != action.tab || !view.focused do return
 	urlbar_submit(app, active_window(app), action.fill, commit = action.commit, remove = address, row = action.row)
@@ -357,8 +358,8 @@ urlbar_keys :: proc(app: ^App, t: ^Tab) {
 	}
 	if !uv.idle && (uv.open || uv.pending != nil) {
 		steps := 0
-		if ui.key_press(.Down, {.Ctrl}) { steps = 1 }
-		else if ui.key_press(.Up, {.Ctrl}) { steps = -1 }
+		if ui.key_press(.Down, { .Ctrl }) { steps = 1 }
+		else if ui.key_press(.Up, { .Ctrl }) { steps = -1 }
 		if steps != 0 {
 			if uv.open {
 				urlbar_cycle_engine(app, wnd, steps)

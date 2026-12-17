@@ -560,7 +560,7 @@ Font_Preload :: struct {
 	th:       ^host.Thread,
 	fonts:    ^font.State,
 	generics: collections.Array(string),
-	ui_font, icons:  font.Font_Id,
+	ui_font, icons: font.Font_Id,
 	mono: font.Font_Id,
 	ui_ok, icons_ok: bool,
 }
@@ -570,7 +570,7 @@ load_ui_fonts :: proc(fp: ^Font_Preload) {
 	fp.ui_font, fp.ui_ok = font.load_system(fp.fonts, "Segoe UI")
 	if !fp.ui_ok { fp.ui_font, fp.ui_ok = font.load_embedded(fp.fonts, font.FALLBACK_UI_DATA) }
 	fp.icons, fp.icons_ok = font.load_embedded(fp.fonts, lucide.DATA) // (Wren's one icon set: the chrome's, the menus', the pages')
-	fp.mono, _, _ = font.load_system_or_embedded(fp.fonts, platform.system_font_path("consola.ttf"), font.FALLBACK_MONO_DATA)
+	fp.mono, _, _         = font.load_system_or_embedded(fp.fonts, platform.system_font_path("consola.ttf"), font.FALLBACK_MONO_DATA)
 }
 
 fonts_preload_start :: proc(app: ^App) -> ^Font_Preload {

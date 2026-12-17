@@ -161,7 +161,7 @@ build_lexbor :: proc(o: Options) -> bool {
 
 		for f in c_sources(LEXBOR_SHIMS) { _ = collections.append(&shims, f) }
 
-		_ = collections.set(&groups, "shim", shims)
+		_  = collections.set(&groups, "shim", shims)
 		i := 0
 
 		for _me0 in groups.entries { if _me0.state != .Occupied do continue; source_dir := _me0.key; list := _me0.value;
@@ -169,8 +169,8 @@ build_lexbor :: proc(o: Options) -> bool {
 			i   += 1
 			_    = os.make_directory_all(dir)
 			cmd := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.append(&cmd, msvc_tool(env, "cl.exe"))
-			_ = collections.append_slice(&cmd, flags)
+			_    = collections.append(&cmd, msvc_tool(env, "cl.exe"))
+			_    = collections.append_slice(&cmd, flags)
 
 			for d in lexbor_renames(fmt.temp("{}/", source_dir)) { _ = collections.append(&cmd, fmt.temp("/D{}", d)) }
 
@@ -182,8 +182,8 @@ build_lexbor :: proc(o: Options) -> bool {
 		all := collections.array_make(string, 0, context.temp_allocator)
 		files_under(objects, &all)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string {msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", LEXBOR_LIB)})
-		_ = collections.append_slice(&cmd, collections.to_slice(&all))
+		_    = collections.append_slice(&cmd, []string {msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", LEXBOR_LIB)})
+		_    = collections.append_slice(&cmd, collections.to_slice(&all))
 		if tooling.run({ command = collections.to_slice(&cmd), .env, .log }) != 0 { return fail(o, fmt.temp("lib failed: read {}", log)) }
 		return true
 	}
@@ -196,8 +196,8 @@ build_lexbor :: proc(o: Options) -> bool {
 		if cc == "" { cc = "cc" }
 		flags   := []string {"-c", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG", "-fPIC", "-w", "-DLEXBOR_STATIC", fmt.temp("-I{}", LEXBOR_SOURCE), fmt.temp("-I{}/lexbor/ports/posix", LEXBOR_SOURCE)}
 		sources := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&sources, c_sources(fmt.temp("{}/lexbor", LEXBOR_SOURCE)))
-		_ = collections.append_slice(&sources, c_sources(LEXBOR_SHIMS))
+		_        = collections.append_slice(&sources, c_sources(fmt.temp("{}/lexbor", LEXBOR_SOURCE)))
+		_        = collections.append_slice(&sources, c_sources(LEXBOR_SHIMS))
 		running := collections.array_make(tooling.Process, 0, context.temp_allocator)
 		good    := true
 		join :: proc(running: ^collections.Array(tooling.Process)) -> bool {
@@ -214,16 +214,16 @@ build_lexbor :: proc(o: Options) -> bool {
 			// (same file names in several folders: an object is named after its path)
 			named, _ := strings.replace_all(f, "/", "_", context.temp_allocator)
 			obj      := fmt.temp("{}/{}.o", objects, named)
-			_ = collections.append(&object_list, obj)
-			src := lexbor_patched(f)
+			_         = collections.append(&object_list, obj)
+			src      := lexbor_patched(f)
 			if src == "" { return fail(o, fmt.temp("a patch of {} does not apply (LEXBOR_PATCHES)", f)) }
 			cmd := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.append(&cmd, cc)
-			_ = collections.append_slice(&cmd, flags)
+			_    = collections.append(&cmd, cc)
+			_    = collections.append_slice(&cmd, flags)
 
 			for d in lexbor_renames(f) { _ = collections.append(&cmd, fmt.temp("-D{}", d)) }
 
-			_ = collections.append_slice(&cmd, []string {src, "-o", obj})
+			_       = collections.append_slice(&cmd, []string {src, "-o", obj})
 			p, why := tooling.spawn({command = collections.to_slice(&cmd), log = o.log})
 			if why != "" { return fail(o, fmt.temp("{} cannot start: {}", cc, why)) }
 			_ = collections.append(&running, p)
@@ -234,8 +234,8 @@ build_lexbor :: proc(o: Options) -> bool {
 		if !good do return fail(o, "the compile failed")
 		_    = os.remove(LEXBOR_LIB)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string {"ar", "rcs", LEXBOR_LIB})
-		_ = collections.append_slice(&cmd, collections.to_slice(&object_list))
+		_    = collections.append_slice(&cmd, []string {"ar", "rcs", LEXBOR_LIB})
+		_    = collections.append_slice(&cmd, collections.to_slice(&object_list))
 		return tooling.run({command = collections.to_slice(&cmd), log = o.log}) == 0
 	}
 

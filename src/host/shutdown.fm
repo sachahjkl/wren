@@ -50,16 +50,16 @@ Shutdown :: struct {
 	step:       [96]u8,
 	step_len:   int,
 	step_start: time.Monotonic_Instant,
-	log_path:    string,
-	log:         strings.Builder,
-	warn_ms:     int,
-	force_ms:    int,
-	watchdog:    ^Thread,
-	tick:        time.Duration,
-	reports:     Atomic(int), // atomic: what the watchdog has written so far
-	wake:        sync.Sema, // the teardown is over: the watchdog stops at once
-	done:        [160]Step_Time, // the steps that ended, in order (the slowest are named when the teardown was slow)
-	done_count:  int,
+	log_path:   string,
+	log:        strings.Builder,
+	warn_ms:    int,
+	force_ms:   int,
+	watchdog:   ^Thread,
+	tick:       time.Duration,
+	reports:    Atomic(int), // atomic: what the watchdog has written so far
+	wake:       sync.Sema, // the teardown is over: the watchdog stops at once
+	done:       [160]Step_Time, // the steps that ended, in order (the slowest are named when the teardown was slow)
+	done_count: int,
 	// phase(): the phases of a start and an end on stderr, with WREN_PHASES
 	phases_on, phases_looked: bool,
 	phase_name: string,
@@ -96,9 +96,9 @@ shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms :
 	sd.stop.store(false, .Release)
 	sd.start      = time.monotonic_now()
 	sd.step_start = sd.start
-	sd.step_len = 0
-	sd.log_path = (strings.clone(log_path, context.allocator) or_else "")
-	sd.log      = strings.builder_make(0, context.allocator)
+	sd.step_len   = 0
+	sd.log_path   = (strings.clone(log_path, context.allocator) or_else "")
+	sd.log        = strings.builder_make(0, context.allocator)
 	sd.warn_ms, sd.force_ms, sd.tick = warn_ms, force_ms, tick
 	// The process is ending and wants to be gone: it runs above normal priority from here on, so that every thread it has to wake
 	// (the ones it joins, the pipe's, the decoders', the compositor's helpers) is not made to queue behind other programs' busy
@@ -153,11 +153,11 @@ shutdown_end :: proc() {
 			for j := i; j > 0 && sd.done[order.data[j]].ms > sd.done[order.data[j - 1]].ms; j -= 1 { order.data[j], order.data[j - 1] = order.data[j - 1], order.data[j] }
 		}
 
-		b := strings.builder_make(0, context.temp_allocator)
+		b   := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&b, "shutdown: {:.2f} s in all; slowest steps:", elapsed / 1000)
 
 		for i in 0..<min(3, order.count) {
-			d := &sd.done[order.data[i]]
+			d   := &sd.done[order.data[i]]
 			_, _ = fmt.write(&b, "{} {:q} {:.0f} ms", i > 0 ?",": "", string(d.name[:d.len]), d.ms)
 		}
 
@@ -184,8 +184,8 @@ shutdown_line :: proc(line: string, level: log.Level = log.Level.Warning) {
 	log.log(level, line)
 	if sd.log_path == "" do return
 	_, _ = strings.builder_write_string(&sd.log, line)
-	_ = strings.builder_write_byte(&sd.log, '\n')
-	_ = os.write_entire_file(sd.log_path, transmute([]byte) strings.to_string(&sd.log))
+	_    = strings.builder_write_byte(&sd.log, '\n')
+	_    = os.write_entire_file(sd.log_path, transmute([]byte) strings.to_string(&sd.log))
 }
 
 @(private = "file")
@@ -199,18 +199,20 @@ shutdown_watchdog :: proc(_: rawptr) {
 		next_report = elapsed + time.Second
 		sync.mutex_lock(&sd.mu)
 		step_name := sd.step
-		step_len := sd.step_len
-		in_step := time.duration_seconds(time.monotonic_since(sd.step_start))
+		step_len  := sd.step_len
+		in_step   := time.duration_seconds(time.monotonic_since(sd.step_start))
 		sync.mutex_unlock(&sd.mu)
-		step := string(step_name[:step_len])
+		step    := string(step_name[:step_len])
 		threads := thread_statuses(context.temp_allocator)
-		waits := strings.builder_make(0, context.temp_allocator)
+		waits   := strings.builder_make(0, context.temp_allocator)
+
 		for thread in threads {
 			by := thread.joined_by
 			if by.line == 0 do continue
 			_, _ = fmt.write(&waits, "; waiting for thread {:q} in thread_join called by {} at {}:{}", thread.name, by.procedure, by.file, by.line)
 		}
-		b := strings.builder_make(0, context.temp_allocator)
+
+		b   := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&b, "shutdown: {:.1f} s since the window closed; step {:q} for {:.1f} s", time.duration_seconds(elapsed), step, in_step)
 		_, _ = strings.builder_write_string(&b, strings.to_string(&waits))
 		_, _ = fmt.write(&b, "{}", "; threads still running:")

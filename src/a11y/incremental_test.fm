@@ -97,7 +97,7 @@ inc_update :: proc(f: ^Inc) -> bool {
 	// what the root no longer reaches goes
 	keep  := collections.map_make(u64, bool, f.held.count, context.temp_allocator)
 	stack := collections.array_make(u64, 0, context.temp_allocator)
-	_ = collections.append(&stack, u.root)
+	_      = collections.append(&stack, u.root)
 
 	for stack.count > 0 {
 		id := (collections.pop(&stack) or_else {})

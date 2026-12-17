@@ -148,7 +148,7 @@ parse_margin :: proc(text: string) -> (sides: [4]Io_Length, canonical: string, o
 
 	for s, i in got {
 		if i > 0 { _ = strings.builder_write_byte(&b, ' ') }
-		v := s.v == 0 ?0: s.v // -0 serializes as 0
+		v   := s.v == 0 ?0: s.v // -0 serializes as 0
 		_, _ = fmt.write(&b, "{}{}", v, s.pct ?"%": "px")
 	}
 
@@ -186,7 +186,7 @@ api_host_intersection_observer_create :: proc(c: ^Call, notify: u32, user: i32, 
 	}
 	h      := object_create(c.page, &io_vt, io, c.owner)
 	io.self = h
-	_ = collections.array_append(&c.page.web.observers.intersection, io)
+	_       = collections.array_append(&c.page.web.observers.intersection, io)
 	return h
 }
 
@@ -366,7 +366,7 @@ io_update :: proc(p: ^Page, f: ^Obs_Frame, io: ^Intersection_Observer, time: f64
 		if intersecting { rec.flags |= 1; rec.intersect = io_rect_values(inter) }
 		if rendered || io.root == base.NIL_HANDLE { rec.flags |= 4; rec.root = io_rect_values(root) }
 		dom.pin(d, t.node)
-		_ = collections.array_append(&io.queue, rec)
+		_      = collections.array_append(&io.queue, rec)
 		queued = true
 	}
 

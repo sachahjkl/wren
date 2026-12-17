@@ -313,7 +313,7 @@ parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 	t.name      = name
 	t.can_block = true
 	t.includes  = collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&t.includes, []string {"sta.js", "assert.js"})
+	_     = collections.append_slice(&t.includes, []string {"sta.js", "assert.js"})
 	opts := collections.array_make(string, 0, context.temp_allocator)
 	if desc, ok := extract_desc(buf); ok {
 		collections.clear(&opts)
@@ -782,7 +782,7 @@ main :: proc() {
 		errors_out = abs_of(jit.enabled ?OUT_DIR + "/" + JIT_ERRORS_FILE: OUT_DIR + "/" + ERRORS_FILE)
 		if !update { known_path = abs_of(KNOWN_FAILURES) }
 		if update { stride = 1 } else if quick && stride == 1 { stride = QUICK_STRIDE }
-		_ = collections.append(&confs, "test262.conf")
+		_         = collections.append(&confs, "test262.conf")
 		force_all = true
 		if os.change_directory(RUN_DIR) != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot work in {}\n", RUN_DIR)); os.exit(2) }
 	}
@@ -865,7 +865,7 @@ main :: proc() {
 	for r in shared.results {
 		runs    += r.runs
 		skipped += r.skipped
-		_ = collections.append_slice(&all, collections.to_slice(&r.failures))
+		_        = collections.append_slice(&all, collections.to_slice(&r.failures))
 	}
 
 	slice.sort_by(collections.to_slice(&all), proc(a, b: Failure) -> bool {
@@ -879,7 +879,7 @@ main :: proc() {
 
 		for f in collections.to_slice(&all) {
 			msg, _ := strings.replace_all(f.message, "\n", " ", context.temp_allocator)
-			_, _ = fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ?"strict mode: ": "", msg)
+			_, _    = fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ?"strict mode: ": "", msg)
 		}
 
 		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.to_string(&b))); err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", errors_out)) }

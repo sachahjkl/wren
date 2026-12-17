@@ -46,10 +46,10 @@ storage_access_shell_build :: proc(app: ^App) {
 		Effect :: struct { app: ^App, request: ^page.Storage_Access_Ask, granted: bool }
 		if effect := memory.new(Effect, ui.frame_effect_allocator()) or_else nil; effect != nil {
 			effect^ = {app, app.sa_queue.data[0], code == int(Permission_Answer.Allow)}
-			next = 1
+			next    = 1
 			ui.frame_effect(&app.sa_queue, effect, proc(data: rawptr) {
 					effect := (^Effect)(data)
-					queue := &effect.app.sa_queue
+					queue  := &effect.app.sa_queue
 					if queue.count == 0 || queue.data[0] != effect.request do return
 					collections.ordered_remove(queue, 0)
 					page.storage_access_done(effect.request, effect.granted)

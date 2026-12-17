@@ -85,7 +85,7 @@ command_line :: proc(args: []string) -> string {
 	for a, i in args {
 		if i > 0 { _ = strings.builder_write_byte(&line, ' ') }
 		program, _ := strings.replace_all(a, "/", `\`, context.temp_allocator)
-		_, _ = strings.builder_write_string(&line, quote_arg(i == 0 ?program: a))
+		_, _        = strings.builder_write_string(&line, quote_arg(i == 0 ?program: a))
 	}
 
 	return strings.to_string(&line)

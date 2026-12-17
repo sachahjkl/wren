@@ -25,9 +25,9 @@ history_addresses_recorded :: proc(t: ^testing.T) {
 history_file_round_trip :: proc(t: ^testing.T) {
 	visits := collections.Array(Visit) {}
 	defer visits_destroy(&visits)
-	_ = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A\ttab\nline \\ end", context.allocator) or_else "")})
-	_ = collections.array_append(&visits, Visit {id = 2, at_ms = 2000, url = (strings.clone("https://b/", context.allocator) or_else ""), title = (strings.clone("", context.allocator) or_else "")})
-	_ = collections.array_append(&visits, Visit {id = 5, at_ms = 3000, url = (strings.clone("https://c/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
+	_     = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A\ttab\nline \\ end", context.allocator) or_else "")})
+	_     = collections.array_append(&visits, Visit {id = 2, at_ms = 2000, url = (strings.clone("https://b/", context.allocator) or_else ""), title = (strings.clone("", context.allocator) or_else "")})
+	_     = collections.array_append(&visits, Visit {id = 5, at_ms = 3000, url = (strings.clone("https://c/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
 	text := history_serialize(collections.array_to_slice(&visits))
 	got, next, lines, ok := history_parse(text, 100, 0, 1024)
 	defer visits_destroy(&got)
@@ -64,8 +64,8 @@ history_file_round_trip :: proc(t: ^testing.T) {
 history_log_lines :: proc(t: ^testing.T) {
 	visits := collections.Array(Visit) {}
 	defer visits_destroy(&visits)
-	_ = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
-	sb := strings.builder_make(0, context.temp_allocator)
+	_    = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, history_serialize(collections.array_to_slice(&visits)))
 	history_write_visit(&sb, Visit {id = 2, at_ms = 2000, url = "https://b/", title = ""})
 	history_write_title(&sb, 2, "B\tnew", "https://b/icon.png")
@@ -88,8 +88,8 @@ history_log_lines :: proc(t: ^testing.T) {
 
 @(test)
 history_keeps_visits_after_a_queued_deletion :: proc(t: ^testing.T) {
-	_ = os.make_directory_all("build/tmp")
-	path := strings.concatenate([]string {"build/tmp/history_", base.unique_name(context.temp_allocator)}, context.allocator) or { return }
+	_        = os.make_directory_all("build/tmp")
+	path    := strings.concatenate([]string { "build/tmp/history_", base.unique_name(context.temp_allocator) }, context.allocator) or { return }
 	history := Global_History {.path, saving = true, log = strings.builder_make(0, context.allocator)}
 	defer history_shutdown(&history)
 	defer _ = os.remove(path)
@@ -98,7 +98,7 @@ history_keeps_visits_after_a_queued_deletion :: proc(t: ^testing.T) {
 	history_address_removed(&history, history_serialize(nil, context.allocator))
 	history_write_visit(&history.log, {id = 2, at_ms = 2000, url = "https://kept.example/"})
 	history.log_lines += 1
-	history.saving = false
+	history.saving     = false
 	history_schedule(&history)
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if !testing.expect(t, err == .None) do return

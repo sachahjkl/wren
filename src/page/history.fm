@@ -121,7 +121,7 @@ session_active_child :: proc(e: ^History_Entry) -> ^History_Entry {
 session_find :: proc(sh: ^Session_History, id: u64) -> ^History_Entry {
 	if sh == nil || sh.root == nil do return nil
 	stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, sh.root)
+	_      = collections.array_append(&stack, sh.root)
 
 	for stack.count > 0 {
 		e := (collections.array_pop(&stack) or_else {})
@@ -181,8 +181,8 @@ rebuild :: proc(sh: ^Session_History) {
 	window := session_window(sh)
 	start  := 0
 	if chain.count > window { start = min(chain.count - window, ci) }
-	end := min(chain.count, start + window)
-	_ = collections.append_slice(&sh.entries, collections.array_to_slice(&chain)[start:end])
+	end     := min(chain.count, start + window)
+	_        = collections.append_slice(&sh.entries, collections.array_to_slice(&chain)[start:end])
 	sh.index = ci - start
 }
 
@@ -202,7 +202,7 @@ session_push :: proc(sh: ^Session_History, url: string, doc: u64, state: string 
 	sh.next_nav_id += 1
 	e^ = History_Entry {id = sh.next_id, nav_id = sh.next_nav_id, url = (strings.clone(url, context.allocator) or_else ""), state = (strings.clone(state, context.allocator) or_else ""), .has_state, .doc, .parent, created_ms = now_unix_ms()}
 	if sh.current != nil { e.scroll_manual = sh.current.scroll_manual && doc != 0 && doc == sh.current.doc } // (same document: the mode carries over, as in HTML)
-	_ = collections.array_append(&parent.children, e)
+	_         = collections.array_append(&parent.children, e)
 	sh.count += 1
 	visit(sh, e)
 	prune(sh)
@@ -297,12 +297,12 @@ session_forget :: proc(sh: ^Session_History, e: ^History_Entry, allocator: Alloc
 
 	ids   := collections.array_make(u64, 16, allocator)
 	stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, e)
+	_      = collections.array_append(&stack, e)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
-		_ = collections.array_append(&ids, x.id)
-		_ = collections.append_slice(&stack, collections.array_to_slice(&x.children))
+		_  = collections.array_append(&ids, x.id)
+		_  = collections.append_slice(&stack, collections.array_to_slice(&x.children))
 	}
 
 	parent := e.parent
@@ -328,7 +328,7 @@ detach :: proc(sh: ^Session_History, e: ^History_Entry) {
 
 	for c, k in collections.array_to_slice(&e.children) {
 		c.parent = parent
-		_ = collections.insert(&parent.children, at + k, c)
+		_        = collections.insert(&parent.children, at + k, c)
 	}
 
 	collections.array_clear(&e.children)
@@ -345,11 +345,11 @@ prune :: proc(sh: ^Session_History) {
 	for sh.count > limit {
 		victim: ^History_Entry
 		stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
-		_ = collections.array_append(&stack, sh.root)
+		_      = collections.array_append(&stack, sh.root)
 
 		for stack.count > 0 {
 			e := (collections.array_pop(&stack) or_else {})
-			_ = collections.append_slice(&stack, collections.array_to_slice(&e.children))
+			_  = collections.append_slice(&stack, collections.array_to_slice(&e.children))
 			if e == sh.root || e.children.count > 0 || e == sh.current || session_on_active_path(sh, e) { continue }
 			if victim == nil || e.seq < victim.seq { victim = e }
 		}
@@ -426,9 +426,9 @@ session_load :: proc(sh: ^Session_History, saved: []Saved_Entry, current: u64, w
 		e.persisted.saved  = s.scroll != {} || s.zoom != 0
 		e.persisted.scroll = s.scroll
 		e.persisted.zoom   = s.zoom
-		_ = collections.array_append(&parent.children, e)
-		_ = collections.map_set(&by_id, s.id, e)
-		sh.count  += 1
+		_         = collections.array_append(&parent.children, e)
+		_         = collections.map_set(&by_id, s.id, e)
+		sh.count += 1
 		sh.next_id = max(sh.next_id, s.id)
 		sh.seq     = max(sh.seq, s.seq)
 		last       = e

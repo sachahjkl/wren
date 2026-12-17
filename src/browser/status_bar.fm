@@ -396,7 +396,7 @@ status_left :: proc(app: ^App, t: ^Tab, avail: f32) {
 		c.key, c.valid, c.state_at = key, true, state_at
 	}
 	items := collections.array_make(Status_Left_Item, c.items.count + 1, context.temp_allocator)
-	_ = collections.append_slice(&items, collections.to_slice(&c.items))
+	_      = collections.append_slice(&items, collections.to_slice(&c.items))
 	if c.state_at >= 0 {
 		if st := page_state(t); st.text != "" {
 			_ = collections.insert(&items, c.state_at, Status_Left_Item {kind = .State, text = st.text, id = "###sb_state", tone = st.tone, tip = st.detail != st.text ?st.detail: "", priority = 100})

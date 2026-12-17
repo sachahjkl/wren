@@ -287,7 +287,7 @@ listener_copy :: proc(d: ^Document, h: base.Handle, l: Listener, owner: u32) {
 	c.type  = event_type_string(l.atom, l.type)
 	c.owner = owner
 	list   := node_listeners_ptr(d, h, true)
-	_ = collections.append(list, c)
+	_       = collections.append(list, c)
 	if c.id >= d.next_listener { d.next_listener = c.id + 1 }
 	listener_counted(d, c, 1)
 }
@@ -307,7 +307,7 @@ raw_append :: proc(d: ^Document, parent, child: base.Handle) {
 is_equal_node :: proc(d: ^Document, a, b: base.Handle) -> bool {
 	Pair :: struct { x, y: base.Handle }
 	stack := collections.array_make(Pair, 0, context.temp_allocator)
-	_ = collections.append(&stack, Pair {a, b})
+	_      = collections.append(&stack, Pair {a, b})
 
 	for stack.count > 0 {
 		top  := (collections.pop(&stack) or_else {})
@@ -330,7 +330,7 @@ is_equal_node :: proc(d: ^Document, a, b: base.Handle) -> bool {
 		cx, cy := x.first_child, y.first_child
 
 		for cx != base.NIL_HANDLE && cy != base.NIL_HANDLE {
-			_ = collections.append(&stack, Pair {cx, cy})
+			_      = collections.append(&stack, Pair {cx, cy})
 			cx, cy = get(d, cx).next, get(d, cy).next
 		}
 
@@ -394,7 +394,7 @@ normalize :: proc(d: ^Document, h: base.Handle) {
 		if len(n.text) == 0 { detach(d, t); destroy_unpinned(d, t); continue }
 		// the data of the contiguous Text siblings after it joins it, they leave
 		if nx := n.next; nx != base.NIL_HANDLE && get(d, nx).kind == .Text {
-			b := strings.builder_make(0, context.temp_allocator)
+			b   := strings.builder_make(0, context.temp_allocator)
 			_, _ = strings.builder_write_string(&b, n.text)
 
 			for s := nx; s != base.NIL_HANDLE && get(d, s).kind == .Text; s = get(d, s).next { _, _ = strings.builder_write_string(&b, get(d, s).text) }

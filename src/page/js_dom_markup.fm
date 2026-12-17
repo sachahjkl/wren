@@ -86,7 +86,7 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		if s.template {
 			if s.close { _, _ = strings.builder_write_string(b, "</template>"); continue }
 			info := dom.shadow_info(d, s.h)
-			_, _ = strings.builder_write_string(b, info != nil && info.mode == .Closed ?`<template shadowrootmode="closed"`: `<template shadowrootmode="open"`)
+			_, _  = strings.builder_write_string(b, info != nil && info.mode == .Closed ?`<template shadowrootmode="closed"`: `<template shadowrootmode="open"`)
 			if info != nil && info.delegates_focus { _, _ = strings.builder_write_string(b, ` shadowrootdelegatesfocus=""`) }
 			if info != nil && info.serializable { _, _ = strings.builder_write_string(b, ` shadowrootserializable=""`) }
 			if info != nil && info.slot_assignment == .Manual { _, _ = strings.builder_write_string(b, ` shadowrootslotassignment="manual"`) }
@@ -99,16 +99,16 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		if s.close {
 			_, _ = strings.builder_write_string(b, "</")
 			_, _ = strings.builder_write_string(b, serialized_tag(d, s.h, n))
-			_ = strings.builder_write_byte(b, '>')
+			_    = strings.builder_write_byte(b, '>')
 			continue
 		}
 		switch n.kind {
 		case .Element:
-			_ = strings.builder_write_byte(b, '<')
+			_    = strings.builder_write_byte(b, '<')
 			_, _ = strings.builder_write_string(b, serialized_tag(d, s.h, n))
 
 			for a in n.attrs {
-				_ = strings.builder_write_byte(b, ' ')
+				_    = strings.builder_write_byte(b, ' ')
 				_, _ = strings.builder_write_string(b, jd_attr_name(n, a.name))
 				_, _ = strings.builder_write_string(b, "=\"")
 				base.write_escaped(b, a.value, {.Quote, .Nbsp})
@@ -129,7 +129,7 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		case .Doctype:
 			_, _ = strings.builder_write_string(b, "<!DOCTYPE ")
 			_, _ = strings.builder_write_string(b, n.name)
-			_ = strings.builder_write_byte(b, '>')
+			_    = strings.builder_write_byte(b, '>')
 		case .Document, .Fragment:
 			push_children(d, &stack, s.h)
 		}

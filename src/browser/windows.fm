@@ -599,7 +599,7 @@ window_adopt_primary :: proc(app: ^App, w: ^platform.Window) -> ^Browser_Window 
 	bw := (memory.new(Browser_Window, context.allocator) or_else nil)
 	bw.id, bw.win, bw.primary, bw.ui = window_ids.add(1) + 1, w, true, (memory.new(ui.State, context.allocator) or_else nil)
 	bw.opened = time.monotonic_now()
-	_ = collections.append(&app.windows, bw)
+	_         = collections.append(&app.windows, bw)
 	app.made += {.Window} // app_make.odin: app_free ends the windows
 	w.user    = bw
 	app.front = bw
@@ -900,7 +900,7 @@ tab_list_take :: proc(tabs: ^collections.Array(^Tab), current, index: int) -> in
 // one when `select`, else the one that was current stays so.
 tab_list_put :: proc(tabs: ^collections.Array(^Tab), current, at: int, t: ^Tab, select: bool) -> (new_current, place: int) {
 	place = at < 0 ?tabs.count: min(at, tabs.count)
-	_ = collections.insert(tabs, place, t)
+	_     = collections.insert(tabs, place, t)
 	if select || tabs.count == 1 do return place, place
 	return place <= current ?current + 1: current, place
 }

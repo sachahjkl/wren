@@ -642,7 +642,7 @@ widl_scalar_ok :: proc(c: Conv, t: idl.Type) -> bool {
 @(private)
 map_import :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, setter: bool) -> (ref: Glue_Ref, note: string, ok: bool) {
 	owners := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&owners, it.name)
+	_       = collections.append(&owners, it.name)
 	if mb.from_mixin != "" { _ = collections.append(&owners, mb.from_mixin) }
 	names := collections.array_make(string, 0, context.temp_allocator)
 
@@ -677,7 +677,7 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 	switch {
 	case setter:
 		c, i := conv_of(g, mb.type)
-		_ = collections.append(&args, Glue_Arg {c, i, mb.type, nil})
+		_     = collections.append(&args, Glue_Arg {c, i, mb.type, nil})
 	case mb.kind == .Attribute:
 		result, result_iface = conv_of(g, mb.type)
 		result_nullable      = webidl.resolve(g.m, mb.type).nullable
@@ -685,7 +685,7 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 		for a in mb.args {
 			if a.variadic do return {}, "it is variadic"
 			c, i := conv_of(g, a.type)
-			_ = collections.append(&args, Glue_Arg {c, i, a.type, a})
+			_     = collections.append(&args, Glue_Arg {c, i, a.type, a})
 		}
 
 		result, result_iface = conv_of(g, mb.type)

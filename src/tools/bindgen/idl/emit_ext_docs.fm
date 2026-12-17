@@ -16,16 +16,16 @@ ext_doc_type :: proc(t: Ext_Type) -> string {
 
 @(private)
 ext_doc_gate :: proc(permission: string, contexts: Ext_Contexts, action: bool) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&b, permission != "" ?fmt.temp("permission `{}`", permission): "no permission")
-	_, _ = strings.builder_write_string(&b, "; contexts: ")
+	b     := strings.builder_make(0, context.temp_allocator)
+	_, _   = strings.builder_write_string(&b, permission != "" ?fmt.temp("permission `{}`", permission): "no permission")
+	_, _   = strings.builder_write_string(&b, "; contexts: ")
 	first := true
 
 	for k in Ext_Context_Kind {
 		if k not_in contexts do continue
 		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		_, _ = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
+		_, _  = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
 	}
 
 	if action { _, _ = strings.builder_write_string(&b, "; the manifest has an `action`") }
@@ -40,7 +40,7 @@ ext_doc_params :: proc(params: []Ext_Param) -> string {
 		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
 		if p.optional { _, _ = strings.builder_write_string(&b, "optional ") }
 		_, _ = strings.builder_write_string(&b, p.type.seq ?fmt.temp("{}[]", p.type.name): p.type.name)
-		_ = strings.builder_write_byte(&b, ' ')
+		_    = strings.builder_write_byte(&b, ' ')
 		_, _ = strings.builder_write_string(&b, p.name)
 	}
 

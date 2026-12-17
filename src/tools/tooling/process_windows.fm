@@ -71,7 +71,7 @@ Platform_Process :: struct {
 // As the C runtime reads a command line back: quotes when there is a space, a tab or a quote; a backslash doubled only before a quote.
 quote_argument :: proc(b: ^strings.Builder, a: string) {
 	if a != "" && !strings.contains_any(a, " \t\"") { _, _ = strings.builder_write_string(b, a); return }
-	_ = strings.builder_write_byte(b, '"')
+	_        = strings.builder_write_byte(b, '"')
 	slashes := 0
 
 	for i := 0; i < len(a); i += 1 {
@@ -109,8 +109,8 @@ environment_block :: proc(add: []string) -> [^]u16 {
 
 	for e in toolbox.env_with(nil, ..add) {
 		w := tkbase.utf8_to_utf16(e, context.temp_allocator)
-		_ = collections.append_slice(&b, w)
-		_ = collections.append(&b, 0)
+		_  = collections.append_slice(&b, w)
+		_  = collections.append(&b, 0)
 	}
 
 	_ = collections.append(&b, 0)

@@ -28,10 +28,10 @@ Pick_Job :: struct {
 }
 
 Ask_State :: struct {
-	queue: collections.Array(^page.Fs_Ask),
-	view:  Window_View, // the prompt of the head of the queue (views.odin)
+	queue:    collections.Array(^page.Fs_Ask),
+	view:     Window_View, // the prompt of the head of the queue (views.odin)
 	answered: bool,
-	granted: bool,
+	granted:  bool,
 }
 
 fs_shell_init :: proc(app: ^App) {
@@ -139,12 +139,12 @@ fs_shell_build :: proc(app: ^App) {
 	if code, key, ok := window_view_ended(app, &q.view, FS_VIEW); ok && q.queue.count > 0 && key == u64(uintptr(q.queue.data[0])) {
 		// (Escape, the close cross, a click outside: blocked)
 		q.answered = true
-		q.granted = code == int(Permission_Answer.Allow)
+		q.granted  = code == int(Permission_Answer.Allow)
 	}
 	if q.answered {
 		request_frames(app, 2)
 		ui.frame_effect(&app.ask_state, app, proc(data: rawptr) {
-				app := (^App)(data)
+				app   := (^App)(data)
 				queue := &app.ask_state
 				if !queue.answered || queue.queue.count == 0 do return
 				if !page.fs_ask_try_done(queue.queue.data[0], queue.granted) do return

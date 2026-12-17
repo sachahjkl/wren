@@ -56,7 +56,7 @@ ABOUT_PAGES_STYLE :: `
 `
 
 about_pages_html :: proc() -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Built-in pages</title>\n<style>")
 	_, _ = strings.builder_write_string(&sb, ABOUT_PAGES_STYLE)
 	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")

@@ -52,9 +52,9 @@ Net_Detail :: struct {
 
 detail_json_clear :: proc(d: ^Net_Detail) {
 	old_view := d.json_view
-	dispose := &old_view
+	dispose  := &old_view
 	if ui.frame_effects_deferred() {
-		dispose = memory.new(ui.JSON_Inspector, ui.frame_effect_allocator()) or { return }
+		dispose  = memory.new(ui.JSON_Inspector, ui.frame_effect_allocator()) or { return }
 		dispose^ = old_view
 	}
 	d.json_view = {}
@@ -260,7 +260,7 @@ wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 		}
 
 		if cut <= 0 { cut = 1 }
-		_ = collections.append(&out, rest[:cut])
+		_    = collections.append(&out, rest[:cut])
 		rest = rest[cut:]
 	}
 
@@ -271,7 +271,7 @@ wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 add_pair :: proc(items: ^collections.Array(Item), name, value: string, maxw: f32, section: int) {
 	lines := wrap_value(value, 0, the_app.dtm.mono_fs, maxw)
 	h     := max(the_app.dtm.row, f32(len(lines)) * math.round(the_app.dtm.mono_fs * 1.35) + dt_px(3))
-	_ = collections.append(items, Item {kind = .Pair, .name, .value, .lines, .h, .section})
+	_      = collections.append(items, Item {kind = .Pair, .name, .value, .lines, .h, .section})
 }
 
 @(private = "file")
@@ -748,15 +748,15 @@ preview_value :: proc(doc: ^ui.JSON_Document, at: int, brief: bool = false, copy
 	switch node.kind {
 	case .Object:
 		if brief do return node.count == 0 ?"{}": "{…}"
-		b := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&b, '{')
+		b     := strings.builder_make(0, context.temp_allocator)
+		_      = strings.builder_write_byte(&b, '{')
 		child := at + 1
 
 		for i in 0..<node.count {
 			if i >= 6 || strings.builder_len(&b) > 60 { _, _ = strings.builder_write_string(&b, ", …"); break }
 			if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
-			key := ui.json_label(doc.tape.nodes.data[child].text)
-			_, _ = fmt.write(&b, "{}: {}", key, preview_value(doc, child + 1, brief = true))
+			key  := ui.json_label(doc.tape.nodes.data[child].text)
+			_, _  = fmt.write(&b, "{}: {}", key, preview_value(doc, child + 1, brief = true))
 			child = int(doc.tape.nodes.data[child + 1].next_index)
 		}
 

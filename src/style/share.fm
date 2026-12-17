@@ -130,8 +130,8 @@ share_find :: proc(t: ^Share_Table, inline: string) -> ^Computed {
 @(private)
 share_put :: proc(t: ^Share_Table, inline: string, c: ^Computed) {
 	if (t.count + 1) * SHARE_LOAD_DEN > t.slots.count * SHARE_LOAD_NUM { share_grow(t) }
-	at := u32(t.words.count)
-	_ = collections.append_slice(&t.words, collections.array_to_slice(&t.key))
+	at   := u32(t.words.count)
+	_     = collections.append_slice(&t.words, collections.array_to_slice(&t.key))
 	mask := t.slots.count - 1
 	i    := int(t.hash) & mask
 

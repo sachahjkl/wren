@@ -60,9 +60,9 @@ menu_of :: proc(pid: int) -> win.HWND {
 rounds_with_the_tabs :: proc(t: ^testing.T, position: string) {
 	profile := e2e.temp_profile(t)
 	p       := e2e.launch(t, {hidden = true, dpi = e2e.DPI_ONE, .profile, prefs = {"window.system_title=false", fmt.temp("browser.tabs.position={}", position)}})
-	_, _ = api.set_window(p.s, {size = WINDOW})
-	who, _ := api.ping(p.s)
-	_ = api.wait_frames(p.s)
+	_, _     = api.set_window(p.s, {size = WINDOW})
+	who, _  := api.ping(p.s)
+	_        = api.wait_frames(p.s)
 	list, _ := api.windows(p.s)
 	hwnd    := win.HWND(uintptr(list[0].hwnd))
 

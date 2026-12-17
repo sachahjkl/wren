@@ -57,9 +57,9 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 		}
 	}
 
-	_ = collections.append_slice(&g.groups, collections.to_slice(&heads))
-	_ = collections.append_slice(&g.groups, collections.to_slice(&bodies))
-	_ = collections.append_slice(&g.groups, collections.to_slice(&foots))
+	_     = collections.append_slice(&g.groups, collections.to_slice(&heads))
+	_     = collections.append_slice(&g.groups, collections.to_slice(&bodies))
+	_     = collections.append_slice(&g.groups, collections.to_slice(&foots))
 	busy := collections.array_make(i32, 0, context.temp_allocator) // per column: first row index that is free again
 
 	for grp in collections.to_slice(&g.groups) {
@@ -70,7 +70,7 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 		}
 
 		end := i32(g.rows.count)
-		_ = collections.append(&g.group_end, end)
+		_    = collections.append(&g.group_end, end)
 
 		for ri in first_row..<end {
 			col: i32

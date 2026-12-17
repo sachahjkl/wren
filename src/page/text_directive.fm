@@ -138,7 +138,7 @@ text_directive_apply :: proc(p: ^Page) -> (first: lay.Text_Pos, found: bool) {
 		d      := directive_parse(piece[len(TEXT_PREFIX):]) or_continue
 		lo, hi := directive_find(text, d) or_continue
 		last   := flat.at.data[hi - 1]
-		_ = collections.array_append(&ranges, [2]lay.Text_Pos {flat.at.data[lo], {last.node, last.offset + 1}})
+		_       = collections.array_append(&ranges, [2]lay.Text_Pos {flat.at.data[lo], {last.node, last.offset + 1}})
 	}
 
 	marks_set(p, .Target_Text, collections.array_to_slice(&ranges))

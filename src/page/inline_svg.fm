@@ -59,7 +59,7 @@ Inline_Svg :: struct {
 @(private)
 inline_svg_free :: proc(s: ^Inline_Svg, live: bool) {
 	if s.tex_id != 0 && the_pages.image_cache.ready {
-		_ = collections.array_append(&the_pages.image_cache.evicted, s.tex_id)
+		_        = collections.array_append(&the_pages.image_cache.evicted, s.tex_id)
 		s.tex_id = 0
 	}
 	if live {
@@ -256,7 +256,7 @@ inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts
 	if !found {
 		rec      = (memory.new(Inline_Svg, context.allocator) or_else nil)
 		rec.node = node
-		_ = collections.map_set(&pi.svgs, key, rec)
+		_        = collections.map_set(&pi.svgs, key, rec)
 	}
 	style_serial   := p.styled != nil ?p.styled.serial: 0
 	restyle_serial := p.styled != nil ?p.styled.restyle_serial: 0
@@ -364,7 +364,7 @@ inline_request :: proc(p: ^Page, hv: u64, markup: string) -> ^Img_Request {
 	}
 	if e, ok := collections.map_get(&the_pages.image_cache.entries, key); ok && e.state != .Broken {
 		r.entry = e
-		_ = collections.array_append(&e.requests, r)
+		_       = collections.array_append(&e.requests, r)
 		r.state = e.state == .Ready ? .Ready: .Probing
 		return r
 	}
@@ -498,8 +498,8 @@ inner_style :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_size: bool, split: bool) {
 	d := s.p.doc
 	Item :: struct { h: base.Handle, close: bool, drawn: bool, depth: int } // drawn: its parent draws its children
-	stack := collections.array_make(Item, 32, context.temp_allocator)
-	_ = collections.array_append(&stack, Item {h = top})
+	stack  := collections.array_make(Item, 32, context.temp_allocator)
+	_       = collections.array_append(&stack, Item {h = top})
 	splits := split && s.parts != {}
 	part   := 0 // foreign objects passed
 
@@ -528,8 +528,8 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 		if n.name == "script" || n.name == "foreignobject" do continue
 		if it.depth > s.max_depth { s.failed = true; return }
 		name := svg_case(SVG_ELEMENTS, n.name)
-		_ = strings.builder_write_byte(&s.b, '<')
-		_, _ = strings.builder_write_string(&s.b, name)
+		_     = strings.builder_write_byte(&s.b, '<')
+		_, _  = strings.builder_write_string(&s.b, name)
 		if it.h == top { _, _ = strings.builder_write_string(&s.b, root_extra) }
 		css         := it.h == top ?"": inner_style(s.p, it.h, n.name)
 		wrote_style := false
@@ -547,7 +547,7 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 			if it.h == top && root_extra != "" && (a.name == "style" || (skip_size && (a.name == "width" || a.name == "height"))) { continue }
 			if a.name == "id" { _ = collections.map_set(&s.ids, a.value, true) }
 			note_refs(a.name, a.value, &s.refs)
-			_ = strings.builder_write_byte(&s.b, ' ')
+			_    = strings.builder_write_byte(&s.b, ' ')
 			_, _ = strings.builder_write_string(&s.b, svg_case(SVG_ATTRIBUTES, a.name))
 			_, _ = strings.builder_write_string(&s.b, "=\"")
 			base.write_escaped(&s.b, a.value, {.Quote})
@@ -563,8 +563,8 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 			_, _ = strings.builder_write_string(&s.b, "/>")
 			continue
 		}
-		_ = strings.builder_write_byte(&s.b, '>')
-		_ = collections.array_append(&stack, Item {h = it.h, close = true})
+		_      = strings.builder_write_byte(&s.b, '>')
+		_      = collections.array_append(&stack, Item {h = it.h, close = true})
 		drawn := it.h == top || (it.drawn && lay.svg_drawn_container(n.name))
 
 		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { _ = collections.array_append(&stack, Item { h = c, .drawn, depth = it.depth + 1 }) }
@@ -665,8 +665,8 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 	s.refs = collections.array_make(string, 0, context.temp_allocator)
 
 	// what the page around it contributes, as a style on the root (computed values: the cascade already ran)
-	extra := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&extra, ` xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
+	extra     := strings.builder_make(0, context.temp_allocator)
+	_, _       = strings.builder_write_string(&extra, ` xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
 	_, has_vb := svg_view_box(d, node)
 	if !has_vb && css_w > 0 && css_h > 0 { _, _ = fmt.write(&extra, ` width="{:.3f}" height="{:.3f}"`, css_w, css_h) }
 	st := strings.builder_make(0, context.temp_allocator)
@@ -751,13 +751,13 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 		out := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&out, head)
 		if self_closing { _ = strings.builder_write_byte(&out, '>') }
-		_, _ = strings.builder_write_string(&out, "<defs>")
+		_, _    = strings.builder_write_string(&out, "<defs>")
 		copied := 0
 
 		for i := 0; i < s.refs.count; i += 1 {
 			id := s.refs.data[i]
 			if collections.map_has(&s.ids, id) do continue
-			_ = collections.map_set(&s.ids, id, true)
+			_  = collections.map_set(&s.ids, id, true)
 			h := element_by_id(p, id)
 			if h == base.NIL_HANDLE do continue
 			copied += 1

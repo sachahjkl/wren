@@ -614,7 +614,7 @@ ws_push :: proc(m: ^Ws_Manager, r: Raw) {
 		raw_free(&r)
 		return
 	}
-	_ = collections.append(&m.events, r)
+	_     = collections.append(&m.events, r)
 	post := !m.drain_pending
 	m.drain_pending = true
 	sync.mutex_unlock(&m.mu)

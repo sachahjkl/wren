@@ -81,7 +81,7 @@ syn_runs :: proc(line: string, lang: Syn_Lang, _: bool = false) -> []Dt_Run {
 		if s.start > pos { _ = collections.append(&out, Dt_Run { line[pos:s.start], the_app.dtc.text }) }
 		a := max(s.start, pos)
 		if s.end > a {
-			_ = collections.append(&out, Dt_Run {line[a:s.end], syn_color(syn_class_of(s.class, lang))})
+			_   = collections.append(&out, Dt_Run {line[a:s.end], syn_color(syn_class_of(s.class, lang))})
 			pos = s.end
 		}
 	}

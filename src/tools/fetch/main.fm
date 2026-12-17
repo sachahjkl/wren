@@ -118,7 +118,7 @@ main :: proc() {
 					},
 					.on_event, user = s, collect = opts.collect, .scope,
 				})
-			_ = collections.append(&handles, h)
+			_        = collections.append(&handles, h)
 			pending += 1
 		}
 	}

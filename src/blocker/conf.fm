@@ -178,8 +178,8 @@ clean :: proc(s: string) -> string {
 // The configuration as text. `with_state`: also what the updater learned (etags, dates, counts) and the totals; an
 // export for another machine leaves it out.
 conf_text :: proc(b: ^Blocker, with_state: bool) -> string {
-	c  := &b.conf
-	sb := strings.builder_make(0, context.allocator)
+	c   := &b.conf
+	sb  := strings.builder_make(0, context.allocator)
 	_, _ = strings.builder_write_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
 	_, _ = strings.builder_write_string(&sb, "[lists]\n")
 

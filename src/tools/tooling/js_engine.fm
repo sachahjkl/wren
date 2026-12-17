@@ -85,8 +85,8 @@ glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^col
 		is_src := strings.has_suffix(e.name, ".odin") && !strings.has_suffix(e.name, "_test.odin") ||
 		strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm")
 		if e.type == .Directory || !is_src do continue
-		path := (strings.clone(e.fullpath, context.temp_allocator) or_else "")
-		_ = collections.append(out, path)
+		path    := (strings.clone(e.fullpath, context.temp_allocator) or_else "")
+		_        = collections.append(out, path)
 		data, _ := os.read_entire_file(path, context.temp_allocator)
 
 		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
@@ -132,9 +132,9 @@ js_stamp :: proc(o: Js_Options) -> string {
 
 	for f in collections.to_slice(&files) {
 		name, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
-		_, _ = strings.builder_write_string(&all, name)
+		_, _     = strings.builder_write_string(&all, name)
 		data, _ := os.read_entire_file(f, context.temp_allocator)
-		_, _ = strings.builder_write_bytes(&all, data)
+		_, _     = strings.builder_write_bytes(&all, data)
 	}
 
 	_, _ = fmt.write(&all, "{}|{}|{}|{}", o.test262, o.odin_opt, fmt.temp("[len={}]", len(o.odin_flags)), o.names)
@@ -219,7 +219,7 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	if run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { say(o.log, "the odin build of native/js/odin failed\n"); return false }
 
 	link := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&link, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
+	_     = collections.append_slice(&link, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
 	if !o.names { _ = collections.append(&link, "--strip-debug") }
 	_ = collections.append_slice(&link, []string {object, "-o", raw})
 	if run({ command = collections.to_slice(&link), log = o.log }) != 0 { say(o.log, "wasm-ld failed\n"); return false }
@@ -229,12 +229,12 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	// (in <out>: the test image of test262 is built beside the browser's engine, at the same time)
 	exe  := build_jsengine_tool(o) or_return
 	snap := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&snap, []string {exe, "snapshot", raw, final})
+	_     = collections.append_slice(&snap, []string {exe, "snapshot", raw, final})
 	if !o.names && !o.test262 { _ = collections.append(&snap, "-strip-names") }
 	if run({ command = collections.to_slice(&snap), log = o.log }) != 0 { say(o.log, "the pre-initialization of the engine failed\n"); return false }
 	if !o.test262 {
 		pack_cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&pack_cmd, []string {exe, "pack", final, packed})
+		_         = collections.append_slice(&pack_cmd, []string {exe, "pack", final, packed})
 		if o.odin_opt == "minimal" { _ = collections.append(&pack_cmd, "-fast") }
 		if run({ command = collections.to_slice(&pack_cmd), log = o.log }) != 0 { say(o.log, "compressing the engine image failed\n"); return false }
 		if run({ command = { exe, "precompile", final, code, "-packed", packed }, log = o.log }) != 0 { say(o.log, "the engine's machine code could not be made\n"); return false }

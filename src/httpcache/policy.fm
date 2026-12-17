@@ -368,7 +368,7 @@ vary_value :: proc(req: http.Headers, name: string, allocator: Allocator = conte
 		for part in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 			if n > 0 { _ = strings.builder_write_byte(&sb, ',') }
 			_, _ = strings.builder_write_string(&sb, strings.trim_space(part))
-			n += 1
+			n   += 1
 		}
 	}
 

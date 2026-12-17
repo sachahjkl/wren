@@ -155,9 +155,9 @@ add_visit :: proc(x: ^Url_Index, v: Visit) {
 url_index_build :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64) {
 	url_index_clear(x)
 	x.now_ms = now_ms
-	_ = collections.reserve(&x.entries, len(visits) / 2 + 16)
-	_ = collections.reserve(&x.by_url, len(visits) / 2 + 16)
-	_ = collections.reserve(&x.vis, len(visits))
+	_        = collections.reserve(&x.entries, len(visits) / 2 + 16)
+	_        = collections.reserve(&x.by_url, len(visits) / 2 + 16)
+	_        = collections.reserve(&x.vis, len(visits))
 
 	for v in visits { add_visit(x, v) }
 

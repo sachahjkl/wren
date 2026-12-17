@@ -123,7 +123,7 @@ frame_free :: proc(frame: []u8) {
 // Appends `s` as a JSON string (UTF-8 kept as it is; control characters escaped).
 json_string :: proc(b: ^collections.Array(u8), s: string) {
 	hex := "0123456789abcdef"
-	_ = collections.append(b, '"')
+	_    = collections.append(b, '"')
 
 	for i in 0..<len(s) {
 		c := s[i]

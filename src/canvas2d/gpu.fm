@@ -475,8 +475,8 @@ gpu_make_inst :: proc(g: ^Gpu, gm: ^Gpu_Geom, paint: u32, op: u8, alpha: f32, un
 	nb   := u32(gm.bands)
 	if gm.blob != nil {
 		base = u32(g.heap.count)
-		_ = collections.append_slice(&g.heap, gm.blob.heap)
-		nb = u32(gm.blob.bands)
+		_    = collections.append_slice(&g.heap, gm.blob.heap)
+		nb   = u32(gm.blob.bands)
 	}
 	return Gpu_Inst {
 		.box, geom = gm.geom, geom2 = gm.geom2, inv = gm.inv,
@@ -568,35 +568,35 @@ gpu_draw :: proc(c: ^Context, geoms: []Gpu_Geom, paint: u32, src: i32, _: bool =
 		gpu_add_draw(g, inst, 0, src, 0, lbox)
 	}
 
-	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = layer})
+	_    = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = layer})
 	cur := layer
 	if filtered {
 		for op in st.filter {
 			switch op.kind {
 			case .Blur:
 				nl := g.next_layer; g.next_layer += 1
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = nl, id2 = cur, sigma = f32(op.amount * scale)})
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = nl, id2 = cur, sigma = f32(op.amount * scale)})
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			case .Drop_Shadow:
 				// the blurred alpha, tinted and moved, under the shape
 				bl := g.next_layer; g.next_layer += 1
 				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = bl, id2 = cur, sigma = f32(op.amount * scale)})
 				nl := g.next_layer; g.next_layer += 1
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = nl, box = lbox})
+				_       = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = nl, box = lbox})
 				ox, oy := int(math.round(op.ox * scale)), int(math.round(op.oy * scale))
 				gpu_layer_image(g, bl, lbox, {i32(ox), i32(oy)}, premultiply(op.color), true, 0, 0, lbox, 0)
 				gpu_layer_image(g, cur, lbox, {}, {}, false, 0, 0, lbox, 0)
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = nl})
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = bl})
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = nl})
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = bl})
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			case .Brightness, .Contrast, .Grayscale, .Hue_Rotate, .Invert, .Opacity, .Saturate, .Sepia:
 				nl := g.next_layer; g.next_layer += 1
 				cm := Gpu_Cmd {kind = .Layer_Fx, fx = .Matrix, id = nl, id2 = cur}
 				cm.color_matrix = filter_matrix(op)
-				_ = collections.append(&g.cmds, cm)
-				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_   = collections.append(&g.cmds, cm)
+				_   = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			}
 		}

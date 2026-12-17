@@ -60,7 +60,7 @@ zip_make :: proc(entries: []Test_Entry) -> []byte {
 	}
 
 	cd_at := u32(out.count)
-	_ = collections.append_slice(&out, collections.to_slice(&central))
+	_      = collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(entries))); put16(&out, u16(len(entries)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
 	return collections.to_slice(&out)
@@ -91,7 +91,7 @@ crx_make :: proc(key: []byte, zip: []byte) -> []byte {
 	header := collections.array_make(byte, 0, context.temp_allocator)
 	pb_put_bytes(&header, 2, collections.to_slice(&proof))
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	_ = collections.append_slice(&out, transmute([]byte) string("Cr24"))
+	_    = collections.append_slice(&out, transmute([]byte) string("Cr24"))
 	put32(&out, 3)
 	put32(&out, u32(header.count))
 	_ = collections.append_slice(&out, collections.to_slice(&header))

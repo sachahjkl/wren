@@ -156,7 +156,7 @@ load :: proc(sources: []Source) -> ^Model {
 		pe, has_pe := exposed_attr(d.attrs)
 
 		for mb in collections.to_slice(&d.members) {
-			_ = collections.append(&it.members, mb)
+			_       = collections.append(&it.members, mb)
 			e, has := exposed_attr(mb.attrs)
 			if !has && has_pe && d.partial { e, has = pe, true }
 			if has { _ = collections.set(&it.member_exposed, mb, e) }
@@ -181,7 +181,7 @@ load :: proc(sources: []Source) -> ^Model {
 				c := (memory.new(Member, context.allocator) or_else nil)
 				c^ = mb^
 				c.from_mixin = mx.name
-				_ = collections.append(&it.members, c)
+				_       = collections.append(&it.members, c)
 				e, has := exposed_attr(mb.attrs)
 				if !has && has_pe { e, has = pe, true }
 				if !has && has_me { e, has = me, true }
@@ -214,7 +214,7 @@ load :: proc(sources: []Source) -> ^Model {
 
 	number :: proc(m: ^Model, it: ^Interface) {
 		it.index = m.ordered.count
-		_ = collections.append(&m.ordered, it)
+		_        = collections.append(&m.ordered, it)
 		slice.sort_by(collections.to_slice(&it.children), proc(a, b: ^Interface) -> bool { return a.name < b.name })
 
 		for c in collections.to_slice(&it.children) { number(m, c) }

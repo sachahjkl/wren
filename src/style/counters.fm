@@ -245,7 +245,7 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 				if skip > 0 { skip -= 1; continue }
 				if !first { _, _ = strings.builder_write_string(&sb, p.sep) }
 				first = false
-				_, _ = strings.builder_write_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
+				_, _  = strings.builder_write_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
 			}
 		case .Open_Quote, .Close_Quote, .No_Open_Quote, .No_Close_Quote:
 			depth := st != nil ?st.quote_depth: 0
@@ -432,7 +432,7 @@ alphabetic :: proc(sb: ^strings.Builder, v: i64, symbols: []string) -> bool {
 
 	for x > 0 {
 		x -= 1
-		_ = collections.array_append(&parts, symbols[x % n])
+		_  = collections.array_append(&parts, symbols[x % n])
 		x /= n
 	}
 

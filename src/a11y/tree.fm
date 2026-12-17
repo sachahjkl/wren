@@ -64,8 +64,8 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 				_ = collections.append(lst, i)
 			} else {
 				d := collections.array_make(int, 2, context.temp_allocator)
-				_ = collections.append(&d, i)
-				_ = collections.set(&w.text_items, n, d)
+				_  = collections.append(&d, i)
+				_  = collections.set(&w.text_items, n, d)
 			}
 		}
 	}
@@ -237,7 +237,7 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 	#partial switch n.kind {
 	case .Text:
 		if emit_text(w, h, n, parent_bounds, pb_src) {
-			_ = collections.append(&w.kids, u64(h))
+			_        = collections.append(&w.kids, u64(h))
 			w.nodes += 1
 		}
 		return
@@ -273,7 +273,7 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 		if h == v.focus || dom.contains(v.doc, h, v.focus) { w.focus_node = u64(h) }
 	}
 	emit_element(w, h, n, role, kids, bounds, has_bounds, pb_src)
-	_ = collections.append(&w.kids, u64(h))
+	_        = collections.append(&w.kids, u64(h))
 	w.nodes += 1
 }
 

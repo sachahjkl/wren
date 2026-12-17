@@ -147,7 +147,7 @@ file_url_from_path :: proc(path: string, directory: bool = false, allocator: All
 		_, _ = strings.builder_write_string(&sb, "file:") // the host follows: file://host/share/...
 	} else {
 		_, _ = strings.builder_write_string(&sb, "file:///")
-		s = strings.trim_left(s, "/")
+		s    = strings.trim_left(s, "/")
 	}
 	url.percent_encode(&sb, s, url.UNRESERVED + "/:")
 	drive_only := len(s) == 2 && s[1] == ':'
@@ -165,7 +165,7 @@ listing_href :: proc(name: string, folder: bool, allocator: Allocator = context.
 
 // The URL a folder URL without its final '/' is redirected to: the same with it (query and fragment kept).
 directory_redirect_href :: proc(scheme, host, path, query, fragment: string, has_query, has_fragment: bool, allocator: Allocator = context.allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, scheme)
 	_, _ = strings.builder_write_string(&sb, "://")
 	_, _ = strings.builder_write_string(&sb, host)
@@ -347,7 +347,7 @@ listing_header :: proc(sb: ^strings.Builder, label: string, col: Listing_Sort, s
 	// a click on the current column flips the order; another column opens ascending (size and dates: largest, newest first)
 	desc := on ?!descending: (col == .Size || col == .Modified)
 	cls  := numeric ? (on ?" class=\"num on\"": " class=\"num\""): (on ?" class=\"on\"": "")
-	_, _ = fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ?"desc": "asc", label)
+	_, _  = fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ?"desc": "asc", label)
 	if on { _, _ = strings.builder_write_string(sb, descending ?" \u25BE": " \u25B4") }
 	_, _ = strings.builder_write_string(sb, "</a></th>")
 }

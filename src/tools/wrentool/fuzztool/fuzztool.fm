@@ -93,7 +93,7 @@ run :: proc(args: []string) -> int {
 build_worker :: proc(asan, speed: bool) -> (worker: string, ok: bool) {
 	worker = (strings.concatenate([]string {asan ?WORKER_ASAN: WORKER, tooling.EXE_SUFFIX}, context.allocator) or_else "")
 	defs  := collections.array_make(string, 4, context.temp_allocator)
-	_ = collections.append_slice(&defs, []string {"DEBUG=true", "WREN_TRACK_MEMORY=true"})
+	_      = collections.append_slice(&defs, []string {"DEBUG=true", "WREN_TRACK_MEMORY=true"})
 	if !asan { _ = collections.append(&defs, "WREN_POISON_MEMORY=true") }
 	lflags    := asan ? []string {"-fsanitize=address"}: nil
 	stamp_key := fmt.temp("fuzz|asan={}|speed={}", asan, speed)

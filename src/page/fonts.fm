@@ -183,8 +183,8 @@ fonts_sync :: proc(p: ^Page) {
 		}
 
 		f.sources = collections.array_to_slice(&srcs)
-		_ = collections.map_set(&p.fonts.faces, f.key, f)
-		_ = collections.array_append(&p.fonts.queue, f)
+		_         = collections.map_set(&p.fonts.faces, f.key, f)
+		_         = collections.array_append(&p.fonts.queue, f)
 	}
 
 	fonts_pump(p)

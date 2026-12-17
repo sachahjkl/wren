@@ -126,7 +126,7 @@ work_leave :: proc(l: ^Loop, s: Work_Scope) {
 origin_number :: proc(l: ^Loop, origin: string) -> u32 {
 	if n, known := collections.get(&l.origins, origin); known { return n }
 	n := u32(l.origins.count + 1)
-	_ = collections.set(&l.origins, (strings.clone(origin, base.process_allocator()) or_else ""), n)
+	_  = collections.set(&l.origins, (strings.clone(origin, base.process_allocator()) or_else ""), n)
 	base.span_add(.Origin, base.span_now(), origin, copy_label = true, work = {origin = n})
 	return n
 }
@@ -186,7 +186,7 @@ timer_entry_less :: #force_inline proc "contextless" (a, b: Timer_Entry) -> bool
 
 @(private = "file")
 timer_queue_push :: proc(q: ^collections.Array(Timer_Entry), e: Timer_Entry) {
-	_ = collections.append(q, e)
+	_  = collections.append(q, e)
 	i := q.count - 1
 
 	for i > 0 {

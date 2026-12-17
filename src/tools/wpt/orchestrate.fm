@@ -82,7 +82,7 @@ checkout_patterns :: proc(allocator: Allocator = context.temp_allocator) -> (pat
 	suites, good := read_suites(SUITES_FILE)
 	if !good do return nil, false
 	out := collections.array_make(string, 0, allocator)
-	_ = collections.append_slice(&out, SHARED_PATTERNS)
+	_    = collections.append_slice(&out, SHARED_PATTERNS)
 
 	for s in collections.to_slice(&suites) { _ = collections.append(&out, fmt.to_string("/{}/", s.folder, allocator = allocator)) }
 
@@ -100,7 +100,7 @@ tree_hashes :: proc(dir: string, out: ^collections.Array(string), prefix: int) {
 		if e.type == .Directory { tree_hashes(e.fullpath, out, prefix); continue }
 		digest := toolbox.sha256_file(e.fullpath) or_else "unreadable"
 		rel, _ := strings.replace_all(e.fullpath[prefix:], "\\", "/", context.temp_allocator)
-		_ = collections.append(out, fmt.to_string("{}  {}", digest, rel))
+		_       = collections.append(out, fmt.to_string("{}  {}", digest, rel))
 		memory.free_all(context.temp_allocator)
 	}
 }
@@ -116,7 +116,7 @@ checkout_hashes :: proc() -> []string {
 
 @(private = "file")
 write_manifest :: proc(lines: []string) -> bool {
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = fmt.write(&b, "# web-platform-tests {}: SHA-256 of every file fetched by build/wpt -fetch\n", WPT_COMMIT)
 
 	for l in lines { _, _ = fmt.write(&b, "{}\n", l) }
@@ -138,8 +138,8 @@ ensure_checkout :: proc() -> bool {
 	}
 	git :: proc(args: ..string) -> bool {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string {"git", "-C", CHECKOUT_DIR})
-		_ = collections.append_slice(&cmd, args)
+		_    = collections.append_slice(&cmd, []string {"git", "-C", CHECKOUT_DIR})
+		_    = collections.append_slice(&cmd, args)
 		return tooling.run({command = collections.to_slice(&cmd), env = {fmt.temp("GIT_CEILING_DIRECTORIES={}", abs_path(OUT_DIR))}}) == 0
 	}
 	if !os.exists(fmt.temp("{}/.git", CHECKOUT_DIR)) {
@@ -332,7 +332,7 @@ edge_main :: proc() -> int {
 			if !done do continue
 			_ = collections.set(&results, r.test.path, edge_result(r.test.path, r.dom))
 			tooling.release(&r.process)
-			_ = collections.append_slice(&pending, []string {r.profile, r.dom})
+			_       = collections.append_slice(&pending, []string {r.profile, r.dom})
 			r.alive = false
 		}
 
@@ -370,7 +370,7 @@ edge_main :: proc() -> int {
 	for _me0 in results.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&names, k) }
 
 	slice.sort(collections.to_slice(&names))
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = fmt.write(&b, "{}\n", "# web-platform-tests in Edge (build/wpt -edge): the reference of the table")
 
 	for k in collections.to_slice(&names) { _, _ = fmt.write(&b, "{}\n", (collections.get(&results, k) or_else {})) }
@@ -406,7 +406,7 @@ edge_result :: proc(path, dom: string) -> string {
 					else if fv, is_float := st_val.(json.Float); is_float { rstatus = int(fv) }
 				}
 				if rstatus >= 0 && rstatus < len(HARNESS_STATUSES) {
-					_, _ = fmt.write(&b, "{}: {}", path, HARNESS_STATUSES[rstatus])
+					_, _  = fmt.write(&b, "{}: {}", path, HARNESS_STATUSES[rstatus])
 					subs := collections.array_make(Sub, 0, context.temp_allocator)
 					if tv, has_t := json.object_get(&obj, "tests"); has_t {
 						if arr, is_arr := tv.(json.Array); is_arr {
@@ -430,7 +430,7 @@ edge_result :: proc(path, dom: string) -> string {
 					for t, i in tests_slice {
 						if i > 0 && tests_slice[i - 1].name == t.name do continue
 						status := t.status >= 0 && t.status < len(SUBTEST_STATUSES) ?SUBTEST_STATUSES[t.status]: "FAIL"
-						_, _ = fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
+						_, _    = fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
 					}
 
 					return strings.to_string(&b)

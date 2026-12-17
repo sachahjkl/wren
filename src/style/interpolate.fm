@@ -491,7 +491,7 @@ interp_transforms :: proc(a_in, b_in: []Transform_Op, t: f64, ctx: ^Interp_Ctx) 
 			mix.from = clone_ops(ra, ctx.alloc)
 			mix.to   = clone_ops(rb, ctx.alloc)
 			mix.t    = f32(t)
-			_ = collections.array_append(&out, Transform_Op {kind = .Mix, .mix})
+			_        = collections.array_append(&out, Transform_Op {kind = .Mix, .mix})
 		} else if ops_are_3d(ra) || ops_are_3d(rb) {
 			da, oka := decompose4(ops_matrix4(ra, 0, 0))
 			db, okb := decompose4(ops_matrix4(rb, 0, 0))
@@ -500,7 +500,7 @@ interp_transforms :: proc(a_in, b_in: []Transform_Op, t: f64, ctx: ^Interp_Ctx) 
 			if m4_is_2d(m, 0) { _ = collections.array_append(&out, Transform_Op { kind = .Matrix, v = m4_flatten(m) }) } else { _ = collections.array_append(&out, Transform_Op { kind = .Matrix3D, m3 = m }) }
 		} else {
 			m := recompose(decomposed_lerp(decompose(ops_matrix(ra, 0, 0)), decompose(ops_matrix(rb, 0, 0)), f32(t)))
-			_ = collections.array_append(&out, Transform_Op {kind = .Matrix, v = m})
+			_  = collections.array_append(&out, Transform_Op {kind = .Matrix, v = m})
 		}
 	}
 	return collections.array_to_slice(&out), true

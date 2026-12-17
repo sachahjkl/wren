@@ -177,7 +177,7 @@ fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]
 
 		for k in 0..=steps {
 			ang := a1 + delta * f32(k) / f32(steps)
-			_ = collections.append(out, [2]f32 {c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
+			_    = collections.append(out, [2]f32 {c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
 		}
 	}
 
@@ -194,7 +194,7 @@ closed_offset :: proc(out: ^collections.Array([2]f32), line: [][2]f32, delta, bo
 		dir := line[min(i + 1, n - 1)] - line[max(i - 1, 0)]
 		l   := (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(dir)
 		nrm := l > 1e-6 ? [2]f32 {dir.y, -dir.x} / l: [2]f32 {0, -1}
-		_ = collections.append(out, line[i] + nrm * delta)
+		_    = collections.append(out, line[i] + nrm * delta)
 	}
 
 	_ = collections.append(out, [2]f32 {line[n - 1].x, bottom})

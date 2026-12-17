@@ -19,7 +19,7 @@ parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context
 
 	for s in (strings.fields(spec, context.temp_allocator) or_else nil) {
 		name := (strings.to_lower(strings.trim_suffix(s, "="), context.temp_allocator) or_else "")
-		_ = collections.set(&known, name, strings.has_suffix(s, "="))
+		_     = collections.set(&known, name, strings.has_suffix(s, "="))
 	}
 
 	rest := collections.array_make(string, 0, context.allocator)

@@ -27,7 +27,7 @@ Seen :: struct {
 @(private = "file")
 on_line :: proc(user: rawptr, conn: u64, line: []byte) {
 	s := (^Seen)(user)
-	_ = collections.array_append(&s.lines, (strings.clone(string(line), context.allocator) or_else ""))
+	_  = collections.array_append(&s.lines, (strings.clone(string(line), context.allocator) or_else ""))
 	if s.reply { send(conn, `{"id":1,"result":{"ok":true}}`) }
 }
 

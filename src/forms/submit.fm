@@ -261,7 +261,7 @@ text_plain :: proc(list: []Entry, allocator: Allocator = context.allocator, char
 
 	for e in list {
 		_, _ = strings.builder_write_string(&sb, in_charset(crlf(e.name), charset))
-		_ = strings.builder_write_byte(&sb, '=')
+		_    = strings.builder_write_byte(&sb, '=')
 		_, _ = strings.builder_write_string(&sb, in_charset(pair_value(e), charset))
 		_, _ = strings.builder_write_string(&sb, "\r\n")
 	}
@@ -340,18 +340,18 @@ multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_
 			_, _ = strings.builder_write_string(&sb, mime_header_value(e.file.mime))
 		}
 		_, _ = strings.builder_write_string(&sb, "\r\n\r\n")
-		_ = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
+		_    = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
 		if e.is_file {
 			if e.file.data != nil {
 				// in-memory files (FormData blobs) obey the per-file limit as files on disk do
 				if len(e.file.data) > s.upload_max_file { collections.destroy(&out); return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", e.file.name, allocator = context.allocator) }
-				_ = collections.append_slice(&out, e.file.data)
+				_      = collections.append_slice(&out, e.file.data)
 				total += len(e.file.data)
 			} else if e.file.path != "" {
 				data, rok, msg := read(e.file.path, s.upload_max_file, user)
 				if !rok { collections.destroy(&out); return nil, false, msg }
 				total += len(data)
-				_ = collections.append_slice(&out, data)
+				_      = collections.append_slice(&out, data)
 				memory.free(data, context.allocator)
 			}
 			if total > s.upload_max_total {
@@ -368,7 +368,7 @@ multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_
 	_, _ = strings.builder_write_string(&sb, "--")
 	_, _ = strings.builder_write_string(&sb, boundary)
 	_, _ = strings.builder_write_string(&sb, "--\r\n")
-	_ = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
+	_    = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
 	return collections.to_slice(&out), true, ""
 }
 

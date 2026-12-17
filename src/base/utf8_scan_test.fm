@@ -66,8 +66,8 @@ write_escaped_scalar :: proc(b: ^strings.Builder, s: string, also: Escapes = {})
 		case 0xC2: if .Nbsp in also && i + 1 < len(s) && s[i + 1] == 0xA0 { rep, width = "&nbsp;", 2 }
 		}
 		if rep == "" do continue
-		_, _ = strings.builder_write_string(b, s[start:i])
-		_, _ = strings.builder_write_string(b, rep)
+		_, _  = strings.builder_write_string(b, s[start:i])
+		_, _  = strings.builder_write_string(b, rep)
 		i    += width - 1
 		start = i + 1
 	}

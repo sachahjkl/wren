@@ -230,14 +230,14 @@ ix_of :: proc(m: ^Marker, h: base.Handle) -> ^Inv_Index {
 @(private = "file")
 ixs_for :: proc(m: ^Marker, h: base.Handle) -> []^Inv_Index {
 	out := collections.array_make(^Inv_Index, 2, context.temp_allocator)
-	_ = collections.array_append(&out, ix_of(m, h))
+	_    = collections.array_append(&out, ix_of(m, h))
 	if !m.shadows do return collections.array_to_slice(&out)
 	n := dom.get(m.doc, h)
 	if n == nil do return collections.array_to_slice(&out)
 	if n.kind == .Element && n.shadow != base.NIL_HANDLE { _ = collections.array_append(&out, inv_index_of(m.e, ctx_for_root(m.p, n.shadow).set)) }
 
 	for s, hops := n.slot, 0; s != base.NIL_HANDLE && hops < 256; hops += 1 {
-		_ = collections.array_append(&out, ix_of(m, s))
+		_   = collections.array_append(&out, ix_of(m, s))
 		sn := dom.get(m.doc, s)
 		if sn == nil do break
 		s = sn.slot
@@ -250,7 +250,7 @@ ixs_for :: proc(m: ^Marker, h: base.Handle) -> []^Inv_Index {
 @(private = "file")
 ixs_for_children :: proc(m: ^Marker, p, child: base.Handle) -> []^Inv_Index {
 	out := collections.array_make(^Inv_Index, 2, context.temp_allocator)
-	_ = collections.array_append(&out, ix_of(m, child))
+	_    = collections.array_append(&out, ix_of(m, child))
 	if !m.shadows do return collections.array_to_slice(&out)
 	if n := dom.get(m.doc, p); n != nil && n.kind == .Element && n.shadow != base.NIL_HANDLE {
 		_ = collections.array_append(&out, inv_index_of(m.e, ctx_for_root(m.p, n.shadow).set))
@@ -655,9 +655,9 @@ along :: proc(m: ^Marker, p: base.Handle, k: ^Keyed_Reach, depth: int, back: boo
 	moved   := -1 // the first element of the zone whose index may differ
 
 	for x, kept := from, 0; x != base.NIL_HANDLE; x = next(m, x, back) {
-		c := of == nil || of_matches(m, of, x, typ)
-		_ = collections.array_append(&zone, x)
-		_ = collections.array_append(&counted, c)
+		c    := of == nil || of_matches(m, of, x, typ)
+		_     = collections.array_append(&zone, x)
+		_     = collections.array_append(&counted, c)
 		came := collections.map_has(&m.came, x) || x == flipped
 		if moved < 0 && (x == flipped || (c && came)) { moved = zone.count - 1 }
 		if !c || came do continue
@@ -812,7 +812,7 @@ children_removed :: proc(m: ^Marker, en: ^dom.Journal_Entry, gone: ^dom.Node) {
 	if ix := ix_of(m, first != base.NIL_HANDLE ?first: p); ix.uses_has {
 		if is_element_node(m.doc, p) { has_invalidate(m, p, true, Has_Change { kind = .Tree, .mask, known = mask & dom.WATCH_KNOWN != 0 && mask_gen == m.doc.journal.watch.gen }, from_hop = 1) }
 		if key := (Walk_Key { p, ix, 3 }); ix.has_sibling && !collections.map_has(&m.emptied, key) {
-			_ = collections.map_set(&m.emptied, key, true)
+			_  = collections.map_set(&m.emptied, key, true)
 			pn = dom.get(m.doc, p)
 
 			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(m.doc, ch).next {
@@ -910,7 +910,7 @@ dom_has_shadows :: proc(e: ^Engine) -> bool { return e.shadow.of_root.count > 0 
 @(private = "file")
 legend_in :: proc(doc: ^dom.Document, h: base.Handle) -> bool {
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	_ = collections.array_append(&stack, h)
+	_      = collections.array_append(&stack, h)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -950,9 +950,9 @@ is_listed_control :: proc(name: string) -> bool {
 // False: a radio button or a control owned through a form attribute is in `root` (group_control): the caller does a full pass.
 @(private = "file")
 scope_controls :: proc(m: ^Marker, root, parent: base.Handle) -> bool {
-	doc   := m.doc
-	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	_ = collections.array_append(&stack, root)
+	doc    := m.doc
+	stack  := collections.array_make(base.Handle, 16, context.temp_allocator)
+	_       = collections.array_append(&stack, root)
 	listed := false
 
 	for stack.count > 0 {
@@ -1009,7 +1009,7 @@ groups_in_document :: proc(s: ^Styled, doc: ^dom.Document) -> bool {
 @(private = "file")
 subtree_feeds :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle) -> bool {
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	_ = collections.array_append(&stack, h)
+	_      = collections.array_append(&stack, h)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -1352,7 +1352,7 @@ trace_marks :: proc(m: ^Marker, work: int, entries: []dom.Journal_Entry) {
 		if mark_bits(m.marks, h)^ & M_SUB == 0 do continue
 		size  := 0
 		stack := collections.array_make(base.Handle, 32, context.temp_allocator)
-		_ = collections.array_append(&stack, h)
+		_      = collections.array_append(&stack, h)
 
 		for stack.count > 0 {
 			x    := (collections.array_pop(&stack) or_else {})
@@ -1603,7 +1603,7 @@ walk :: proc(w: ^Walker, start: []Frame) {
 subtree_over :: proc(doc: ^dom.Document, h: base.Handle, limit: int) -> bool {
 	n     := 0
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, h)
+	_      = collections.array_append(&stack, h)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -1823,7 +1823,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	for h in collections.array_to_slice(&m.removed) {
 		// a full pass would not have them: drop their records (and their animations, see timeline_restyled_dom)
 		stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-		_ = collections.array_append(&stack, h)
+		_      = collections.array_append(&stack, h)
 
 		for stack.count > 0 {
 			x := (collections.array_pop(&stack) or_else {})
@@ -1860,7 +1860,7 @@ restyle_dom :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thre
 	for h in collections.array_to_slice(&m.left) {
 		if dom.get(doc, h) == nil || dom.in_flat_tree(doc, h) do continue
 		stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-		_ = collections.array_append(&stack, h)
+		_      = collections.array_append(&stack, h)
 
 		for stack.count > 0 {
 			x := (collections.array_pop(&stack) or_else {})
@@ -2106,7 +2106,7 @@ dom_touches_sheets :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, owners: [
 			if is_sheet_el(n) || is_sheet_el(dom.get(doc, en.parent)) do return true
 			if n.kind == .Element && n.first_child != base.NIL_HANDLE {
 				stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-				_ = collections.array_append(&stack, en.node)
+				_      = collections.array_append(&stack, en.node)
 
 				for stack.count > 0 {
 					x  := (collections.array_pop(&stack) or_else {})
@@ -2149,7 +2149,7 @@ verify_styles :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, allocator: All
 	full := compute_styles(e, doc, s.state)
 	defer styled_destroy(full)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, doc.root)
+	_      = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -2314,7 +2314,7 @@ members_prepare :: proc(m: ^Marker, entries: []dom.Journal_Entry) {
 			Candidates :: struct { m: ^Marker, watched: u64 }
 			c     := Candidates {m, dom.subtree_watch(doc, en.node)}
 			stack := collections.array_make(base.Handle, 32, context.temp_allocator)
-			_ = collections.array_append(&stack, en.node)
+			_      = collections.array_append(&stack, en.node)
 
 			for stack.count > 0 {
 				x  := (collections.array_pop(&stack) or_else {})
@@ -2436,7 +2436,7 @@ has_flip :: proc(m: ^Marker, ha: ^Has_Anchor, a: base.Handle) -> bool {
 	key := Flip_Key {ha, a}
 	if r, ok := collections.map_get(&m.flips, key); ok { return r }
 	r := has_flip_scan(m, ha, a)
-	_ = collections.map_set(&m.flips, key, r)
+	_  = collections.map_set(&m.flips, key, r)
 	return r
 }
 

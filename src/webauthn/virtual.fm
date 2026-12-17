@@ -187,10 +187,10 @@ v_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, all
 	if !pok { ec_destroy(&cred.key); memory.free(cred.rp_id, context.allocator); memory.free(cred.user_id, context.allocator); memory.free(cred, context.allocator); return NOT_ALLOWED }
 
 	// authenticator data: rpIdHash, flags (UP UV AT), counter 0, attested credential data with the COSE key
-	ad := strings.builder_make(160, allocator)
-	h  := sha256(transmute([]byte) rq.rp_id)
+	ad  := strings.builder_make(160, allocator)
+	h   := sha256(transmute([]byte) rq.rp_id)
 	_, _ = strings.builder_write_bytes(&ad, h)
-	_ = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
+	_    = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
 	_, _ = strings.builder_write_bytes(&ad, []byte {0, 0, 0, 0})
 	_, _ = strings.builder_write_bytes(&ad, VIRTUAL_AAGUID)
 	_, _ = strings.builder_write_bytes(&ad, []byte {0, 16})
@@ -265,11 +265,11 @@ v_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, alloca
 	if chosen == nil do return NOT_ALLOWED
 	chosen.counter += 1
 
-	ad := strings.builder_make(37, allocator)
-	h  := sha256(transmute([]byte) rq.rp_id)
+	ad  := strings.builder_make(37, allocator)
+	h   := sha256(transmute([]byte) rq.rp_id)
 	_, _ = strings.builder_write_bytes(&ad, h)
-	_ = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
-	n := chosen.counter
+	_    = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
+	n   := chosen.counter
 	_, _ = strings.builder_write_bytes(&ad, []byte {u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
 	auth_data := transmute([]byte) strings.to_string(&ad)
 	cdh       := sha256(rq.client_data_json)

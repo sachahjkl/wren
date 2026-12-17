@@ -2156,7 +2156,7 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 				// loose: decode partial
 				if out.count + cl - 1 > max_len do return read, out.count, true
 				x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ?chunk[2] << 6: 0)
-				_ = collections.append(out, u8(x >> 16))
+				_  = collections.append(out, u8(x >> 16))
 				if cl > 2 { _ = collections.append(out, u8(x >> 8)) }
 			}
 			return n, out.count, true
@@ -2186,7 +2186,7 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 			}
 			if out.count + cl - 1 > max_len do return read, out.count, true
 			x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ?chunk[2] << 6: 0)
-			_ = collections.append(out, u8(x >> 16))
+			_  = collections.append(out, u8(x >> 16))
 			if cl > 2 { _ = collections.append(out, u8(x >> 8)) }
 			return n, out.count, true
 		}
@@ -2199,8 +2199,8 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 		i        += 1
 		if cl == 4 {
 			if out.count + 3 > max_len do return read, out.count, true
-			x := chunk[0] << 18 | chunk[1] << 12 | chunk[2] << 6 | chunk[3]
-			_ = collections.append_slice(out, []u8 {u8(x >> 16), u8(x >> 8), u8(x)})
+			x   := chunk[0] << 18 | chunk[1] << 12 | chunk[2] << 6 | chunk[3]
+			_    = collections.append_slice(out, []u8 {u8(x >> 16), u8(x >> 8), u8(x)})
 			cl   = 0
 			read = i
 			if out.count == max_len do return read, out.count, true
@@ -2294,7 +2294,7 @@ u8_from_hex :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 		for i := 0; i + 1 < n && out.count < max_len; i += 2 {
 			a, b := hx(str_at(s, i)), hx(str_at(s, i + 1))
 			if a < 0 || b < 0 { good = false; break }
-			_ = collections.append(&out, u8(a << 4 | b))
+			_    = collections.append(&out, u8(a << 4 | b))
 			read = i + 2
 		}
 	}

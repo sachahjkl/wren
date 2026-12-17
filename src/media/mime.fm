@@ -76,7 +76,7 @@ parse_type :: proc(s: string) -> (t: Parsed_Type, ok: bool) {
 			for part in (strings.split(value, ",", context.temp_allocator) or_else nil) {
 				c := strings.trim_space(part)
 				if c == "" do continue
-				_ = collections.append(&t.codec_strings, (strings.clone(c, context.allocator) or_else ""))
+				_      = collections.append(&t.codec_strings, (strings.clone(c, context.allocator) or_else ""))
 				codec := codec_of_string(c)
 				if codec == .None { t.unknown_codec = true } else { _ = collections.append(&t.codecs, codec) }
 			}

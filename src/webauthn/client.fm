@@ -80,13 +80,13 @@ resolve_rp_id :: proc(caller: Caller, requested: string, has_requested: bool, al
 // §5.8.1.2 "JSON-compatible serialization of client data": the exact bytes the authenticator signs the hash of.
 //   {"type":...,"challenge":...,"origin":...,"crossOrigin":true|false[,"topOrigin":...]}
 client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller, allocator: Allocator = context.allocator) -> []byte {
-	b := strings.builder_make(128 + len(challenge) * 2, allocator)
+	b   := strings.builder_make(128 + len(challenge) * 2, allocator)
 	_, _ = strings.builder_write_string(&b, `{"type":`)
 	ccd_string(&b, kind == .Create ?"webauthn.create": "webauthn.get")
 	_, _ = strings.builder_write_string(&b, `,"challenge":`)
-	_ = strings.builder_write_byte(&b, '"')
+	_    = strings.builder_write_byte(&b, '"')
 	base64url_write(&b, challenge) // the alphabet needs no escaping
-	_ = strings.builder_write_byte(&b, '"')
+	_    = strings.builder_write_byte(&b, '"')
 	_, _ = strings.builder_write_string(&b, `,"origin":`)
 	ccd_string(&b, caller.origin)
 	_, _ = strings.builder_write_string(&b, caller.cross_origin ?`,"crossOrigin":true`: `,"crossOrigin":false`)
@@ -103,7 +103,7 @@ client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller,
 @(private)
 ccd_string :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
-	_ = strings.builder_write_byte(b, '"')
+	_    = strings.builder_write_byte(b, '"')
 
 	for i in 0..<len(s) {
 		c := s[i]

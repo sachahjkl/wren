@@ -92,15 +92,15 @@ bfcache_refusal :: proc(app: ^App, t: ^Tab) -> string {
 	if p.formctl != nil && p.formctl.picker != base.NIL_HANDLE { return "a picker is open" }
 	if p.formctl != nil && p.formctl.model != nil && p.formctl.model.vault_filled { return "a field filled by the Vault" } // (docs/bitwarden.md 3.3)
 	if b := page.bfcache_blockers(p); b != {} {
-		sb := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&sb, '{')
+		sb    := strings.builder_make(0, context.temp_allocator)
+		_      = strings.builder_write_byte(&sb, '{')
 		first := true
 
 		for x in page.Bfcache_Blocker {
 			if x in b {
 				if !first { _, _ = strings.builder_write_string(&sb, ", ") }
 				first = false
-				_, _ = strings.builder_write_string(&sb, enum_name(x))
+				_, _  = strings.builder_write_string(&sb, enum_name(x))
 			}
 		}
 
@@ -198,7 +198,7 @@ bf_store :: proc(app: ^App, e: ^Bf_Entry) {
 	}
 
 	e.bytes = bf_estimate(app, e)
-	_ = collections.append(&app.bf.entries, e)
+	_       = collections.append(&app.bf.entries, e)
 	app.bf.stores += 1
 	bfcache_evict(app)
 }

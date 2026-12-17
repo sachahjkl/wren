@@ -30,7 +30,7 @@ ext_tab_of_page :: proc(p: ^Page) -> (i64, bool) {
 ext_tab_documents :: proc(top: ^Page) -> []^Page {
 	out   := collections.array_make(^Page, 4, context.temp_allocator)
 	stack := collections.array_make(^Page, 4, context.temp_allocator)
-	_ = collections.array_append(&stack, top)
+	_      = collections.array_append(&stack, top)
 
 	for stack.count > 0 {
 		q := (collections.array_pop(&stack) or_else {})
@@ -94,8 +94,8 @@ ext_web_navigation_get_frame :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_Fra
 ext_web_navigation_get_all_frames :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_All_Frames_Args) {
 	top := ext_tab_top_page(a.details.tab_id)
 	if top == nil { ext_fail(x, fmt.temp("No tab with id: {}.", a.details.tab_id)); return }
-	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	b     := strings.builder_make(0, context.temp_allocator)
+	_      = strings.builder_write_byte(&b, '[')
 	first := true
 
 	for q in ext_tab_documents(top) {
@@ -132,7 +132,7 @@ ext_webnav_emit :: proc(p: ^Page, event: string, committed: bool) {
 		}
 		if !ok do return
 		parent, parent_frame := ext_parent_frame(p)
-		b := strings.builder_make(0, context.temp_allocator)
+		b   := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&b, `[{{"tabId":{},"frameId":{},"parentFrameId":{},"url":{},"timeStamp":{:.3f},"processId":0,"documentId":{}`, tab, ext_frame_id(p), parent_frame, extensions.json_quote(p.env.location.href), f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6, extensions.json_quote(ext_document_id(p)))
 		if parent != nil { _, _ = fmt.write(&b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
 		_, _ = fmt.write(&b, `,"documentLifecycle":"active","frameType":{}`, parent == nil ?`"outermost_frame"`: `"sub_frame"`)

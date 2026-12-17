@@ -40,7 +40,7 @@ fx_make :: proc(src: string, doc_url: string = "http://example.test/dir/page.htm
 			dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool {
 				x     := (^Fixture)(user)
 				id, _ := dom.get_attribute(x.doc, target, "id")
-				_ = collections.append(&x.events, (strings.concatenate([]string {ev.type, "@", id}, context.allocator) or_else ""))
+				_      = collections.append(&x.events, (strings.concatenate([]string {ev.type, "@", id}, context.allocator) or_else ""))
 				return !(ev.cancelable && (collections.get(&x.cancel, ev.type) or_else {}))
 			},
 			document_url      = proc(user: rawptr) -> string { return (^Fixture)(user).url },
@@ -364,9 +364,9 @@ entry_list_and_urlencoded :: proc(t: ^testing.T) {
 multipart_bytes :: proc(t: ^testing.T) {
 	list := collections.array_make(Entry, 0, context.allocator)
 	defer entries_destroy(&list)
-	_ = collections.append(&list, Entry {name = (strings.clone("a\"b\nc", context.allocator) or_else ""), value = (strings.clone("x\ny", context.allocator) or_else "")})
-	_ = collections.append(&list, Entry {name = (strings.clone("f", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("n\"a.txt", context.allocator) or_else ""), mime = (strings.clone("text/plain", context.allocator) or_else ""), data = transmute([]byte)(strings.clone("DATA", context.allocator) or_else "")}})
-	_ = collections.append(&list, Entry {name = (strings.clone("empty", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
+	_  = collections.append(&list, Entry {name = (strings.clone("a\"b\nc", context.allocator) or_else ""), value = (strings.clone("x\ny", context.allocator) or_else "")})
+	_  = collections.append(&list, Entry {name = (strings.clone("f", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("n\"a.txt", context.allocator) or_else ""), mime = (strings.clone("text/plain", context.allocator) or_else ""), data = transmute([]byte)(strings.clone("DATA", context.allocator) or_else "")}})
+	_  = collections.append(&list, Entry {name = (strings.clone("empty", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
 	s := settings_default()
 	defer settings_destroy(&s)
 	body, ok, _ := multipart(collections.to_slice(&list), "BOUND", s)

@@ -239,16 +239,16 @@ Cancel_Token :: struct {
 
 // One ceremony: everything it allocates, so that the end is a single free.
 Ceremony :: struct {
-	arena:    base.Arena,
+	arena:     base.Arena,
 	allocator: Allocator,
-	kind:     Ceremony_Kind,
-	creation: Creation_Options,
-	request:  Request_Options,
-	make:     Make_Request,
-	get:      Get_Request,
-	cancel:   Cancel_Token,
-	result:   Credential,
-	status:   Status,
+	kind:      Ceremony_Kind,
+	creation:  Creation_Options,
+	request:   Request_Options,
+	make:      Make_Request,
+	get:       Get_Request,
+	cancel:    Cancel_Token,
+	result:    Credential,
+	status:    Status,
 }
 
 ceremony_make :: proc(kind: Ceremony_Kind, allocator: Allocator = context.allocator) -> ^Ceremony {

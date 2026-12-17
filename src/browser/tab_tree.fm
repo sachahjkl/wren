@@ -59,7 +59,7 @@ tree_depths :: proc(tabs: []^Tab, out: []int) {
 	for t, i in tabs {
 		if t.parent == 0 { collections.clear(&path) } else { for path.count > 0 && path.data[path.count - 1] != t.parent { (collections.pop(&path) or_else {}) } }
 		out[i] = path.count
-		_ = collections.append(&path, t.id)
+		_      = collections.append(&path, t.id)
 	}
 }
 

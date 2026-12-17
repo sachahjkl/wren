@@ -19,10 +19,10 @@ psl_rules: collections.Map(string, Rule)
 // Build the table before any caller can read it, including a frame and a request worker.
 @(private, init)
 psl_init :: proc "contextless" () {
-	context = base.process_context()
+	context  = base.process_context()
 	scratch := memory.growing_arena_make(os.page_allocator())
 	defer memory.destroy(&scratch)
-	context = Context {allocator = base.permanent_allocator(), temp_allocator = memory.allocator(&scratch)}
+	context   = Context {allocator = base.permanent_allocator(), temp_allocator = memory.allocator(&scratch)}
 	psl_rules = collections.map_make(string, Rule, 16384, context.allocator)
 	data     := PSL_DATA
 

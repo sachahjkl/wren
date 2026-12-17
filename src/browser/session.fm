@@ -138,12 +138,12 @@ session_serialize_tabs :: proc(tabs: []Session_Tab, current: int, max_url_bytes,
 session_serialize_windows :: proc(windows: []Session_Window, max_url_bytes, max_state_bytes: int, allocator: Allocator = context.temp_allocator, rects: bool = false) -> string {
 	sb    := strings.builder_make(0, allocator)
 	multi := len(windows) > 1 || rects
-	_, _ = strings.builder_write_string(&sb, multi ?SESSION_HEADER_V3: SESSION_HEADER)
-	_ = strings.builder_write_byte(&sb, '\n')
+	_, _   = strings.builder_write_string(&sb, multi ?SESSION_HEADER_V3: SESSION_HEADER)
+	_      = strings.builder_write_byte(&sb, '\n')
 
 	for w in windows {
 		if multi {
-			r := w.has_rect ?w.rect: {}
+			r   := w.has_rect ?w.rect: {}
 			_, _ = fmt.write(&sb, "window {} {} {} {} {}\n", r[0], r[1], r[2], r[3], w.maximized ?1: 0)
 		}
 		session_write_tabs(&sb, w.tabs, w.current, max_url_bytes, max_state_bytes, w.groups)
@@ -172,10 +172,10 @@ session_write_tabs :: proc(sb: ^strings.Builder, tabs: []Session_Tab, current: i
 	}
 
 	for i in collections.to_slice(&kept) {
-		t := tabs[i]
+		t   := tabs[i]
 		_, _ = strings.builder_write_string(sb, "tab ")
 		_, _ = strings.builder_write_string(sb, t.url)
-		_ = strings.builder_write_byte(sb, '\n')
+		_    = strings.builder_write_byte(sb, '\n')
 		if t.pinned { _, _ = strings.builder_write_string(sb, "pin\n") }
 		if t.group != 0 { _, _ = fmt.write(sb, "group {}\n", t.group) }
 		if t.parent > 0 {
@@ -282,7 +282,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 
 				if good && v[2] > 0 && v[3] > 0 { w.has_rect, w.rect, w.maximized = true, { v[0], v[1], v[2], v[3] }, v[4] == 1 }
 			}
-			_ = collections.append(&wins, w)
+			_        = collections.append(&wins, w)
 			skipping = false
 		case strings.has_prefix(line, "current "):
 			if drop_window do continue
@@ -296,7 +296,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 			if u == "" || len(u) > max_url_bytes || total >= max_tabs do continue
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok { continue }
 			flush(&out, &entries, allocator)
-			_ = collections.append(&out, Session_Tab {url = (strings.clone(u, allocator) or_else "")})
+			_        = collections.append(&out, Session_Tab {url = (strings.clone(u, allocator) or_else "")})
 			total   += 1
 			skipping = false
 		case strings.has_prefix(line, "tgroup\t"):
@@ -596,8 +596,8 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 				if x.name == g.name && x.color == g.color { _ = collections.set(&ids, g.id, x.id); continue outer }
 			}
 		}
-		_ = collections.set(&ids, g.id, next)
-		_ = collections.append(&wnd.groups, Tab_Group {id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
+		_     = collections.set(&ids, g.id, next)
+		_     = collections.append(&wnd.groups, Tab_Group {id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
 		next += 1
 	}
 
@@ -605,7 +605,7 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 
 	for st in tabs {
 		t := tab_new(app)
-		_ = collections.append(&made, t)
+		_  = collections.append(&made, t)
 		if st.parent > 0 && st.parent < made.count { t.parent = made.data[st.parent - 1].id } // (tab_tree.odin; repaired by tabs_fix)
 		t.fold   = st.fold
 		t.pinned = st.pinned

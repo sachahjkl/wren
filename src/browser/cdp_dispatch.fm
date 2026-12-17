@@ -93,11 +93,11 @@ cdp_to_wren :: proc(_: ^App, method: string, params: json.Object) -> (wmethod, w
 	switch method {
 	case "Page.navigate":
 		url, _ := remote.param_string(params, "url")
-		_, _ = fmt.write(&b, `{{"url":{},"wait":"load"{}}}`, base.json_quote(url), cdp_tab_param(tab))
+		_, _    = fmt.write(&b, `{{"url":{},"wait":"load"{}}}`, base.json_quote(url), cdp_tab_param(tab))
 		return "Page.navigate", strings.to_string(&b), .Passthrough, true
 	case "Page.reload":
 		ignore, _ := remote.param_bool(params, "ignoreCache")
-		_, _ = fmt.write(&b, `{{"ignoreCache":{},"wait":"load"{}}}`, ignore, cdp_tab_param(tab))
+		_, _       = fmt.write(&b, `{{"ignoreCache":{},"wait":"load"{}}}`, ignore, cdp_tab_param(tab))
 		return "Page.reload", strings.to_string(&b), .Passthrough, true
 	case "Page.navigateToHistoryEntry":
 		return "", "", .Empty, false // not offered
@@ -116,7 +116,7 @@ cdp_to_wren :: proc(_: ^App, method: string, params: json.Object) -> (wmethod, w
 			expr     = fmt.temp("({}).call(globalThis)", decl)
 		}
 		awaitp, _ := remote.param_bool(params, "awaitPromise")
-		_, _ = fmt.write(&b, `{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_tab_param(tab))
+		_, _       = fmt.write(&b, `{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_tab_param(tab))
 		return "Runtime.evaluate", strings.to_string(&b), .Passthrough, true
 	case "DOM.getDocument":
 		return "DOM.getOuterHTML", fmt.temp(`{{"selector":"html"{}}}`, cdp_tab_param(tab)), .Passthrough, true
@@ -143,7 +143,7 @@ cdp_to_wren :: proc(_: ^App, method: string, params: json.Object) -> (wmethod, w
 		w, _ := remote.param_int(params, "width")
 		h, _ := remote.param_int(params, "height")
 		scale, has_scale := remote.param_float(params, "deviceScaleFactor")
-		bb := strings.builder_make(0, context.temp_allocator)
+		bb  := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&bb, `{{"width":{},"height":{}`, w, h)
 		if has_scale && scale > 0 { _, _ = fmt.write(&bb, `,"dpi":{}`, int(scale * 96 + 0.5)) }
 		_, _ = strings.builder_write_string(&bb, "}")
@@ -171,7 +171,7 @@ cdp_run :: proc(app: ^App, cl: ^Cdp_Client, id_text, cdp_method, wmethod, wparam
 		}
 	}
 	c := Call {conn = cl.conn, id = cdp_wid_text(wid), method = wmethod, params = params_obj}
-	_ = collections.set(&cl.pending, wid, Cdp_Pending {.kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), .bidi})
+	_  = collections.set(&cl.pending, wid, Cdp_Pending {.kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), .bidi})
 	if !remote_reads_only(wmethod) { request_frames(app, 2) }
 	rep := remote_dispatch(app, &c)
 	if rep.deferred do return // an op will answer through remote_send -> cdp_deliver
@@ -271,11 +271,11 @@ cdp_send_error :: proc(cl: ^Cdp_Client, id_text: string, code: int, message: str
 	b := strings.builder_make(0, context.temp_allocator)
 	if bidi {
 		_, _ = fmt.write(&b, `{{"type":"error","id":{},"error":"unknown error","message":`, id_text)
-		_ = base.write_json_string(&b, message)
+		_    = base.write_json_string(&b, message)
 		_, _ = strings.builder_write_string(&b, "}")
 	} else {
 		_, _ = fmt.write(&b, `{{"id":{},"error":{{"code":{},"message":`, id_text, code)
-		_ = base.write_json_string(&b, message)
+		_    = base.write_json_string(&b, message)
 		_, _ = strings.builder_write_string(&b, "}}")
 	}
 	cdp_frame_text(cl, strings.to_string(&b))

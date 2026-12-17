@@ -63,7 +63,7 @@ chrome_sidebar_opens_and_closes_through_the_widths_between :: proc(t: ^testing.T
 		session.frame(w.s)
 		now := sidebar_width(w)
 		testing.expectf(t, now <= last + WIDTH_SLACK, "it only narrows while it closes: {} after {}", now, last)
-		_ = collections.set(&between, now, true)
+		_    = collections.set(&between, now, true)
 		last = now
 	}
 

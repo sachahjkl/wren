@@ -297,7 +297,7 @@ tcp_start_client :: proc(sock: win.SOCKET) {
 	sync.mutex_lock(&t_srv.mu)
 	t_srv.next_id += 1
 	c.id = t_srv.next_id
-	_ = collections.array_append(&t_srv.conns, c)
+	_    = collections.array_append(&t_srv.conns, c)
 	sync.mutex_unlock(&t_srv.mu)
 	intrinsics.atomic_add(&t_srv.active, 1)
 	c.thread      = thread.create(tcp_client_main)

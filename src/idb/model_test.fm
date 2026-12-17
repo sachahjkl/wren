@@ -274,7 +274,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 	for i in 0..<200 {
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0 do continue
 		ik := int(rand.next_bounded_u64(_odin2fm_rng, u64(13)))
-		_ = collections.append(&recs, Rec {i, ik})
+		_   = collections.append(&recs, Rec {i, ik})
 		exec_put(&f.x, sid, num_key(f64(i)), nil, []Index_Key {{iid, num_key(f64(ik))}}, false)
 	}
 

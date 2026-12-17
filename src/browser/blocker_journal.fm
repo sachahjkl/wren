@@ -64,7 +64,7 @@ journal_work :: proc(data: rawptr) {
 		if job.outcome > 0 && int(e.outcome) + 1 != job.outcome do continue
 		if job.resource > 0 && int(e.type) + 1 != job.resource do continue
 		if q != "" && !journal_contains(e.url, q) && !journal_contains(e.rule, q) && !journal_contains(e.doc, q) { continue }
-		_ = collections.append(&indices, k)
+		_      = collections.append(&indices, k)
 		bytes += len(e.rule)
 		if indices.count == limit do break
 	}

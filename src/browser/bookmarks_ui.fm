@@ -86,9 +86,9 @@ open_bookmarks_page :: proc(app: ^App) {
 bookmark_open :: proc(app: ^App, t: ^Tab, address: string, new_tab: bool) {
 	Effect :: struct { app: ^App, tab: u64, address: string, new_tab: bool }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(address, allocator) or { return }
-	effect^ = {app, t != nil ?t.id: 0, owned, new_tab || t == nil}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(address, allocator) or { return }
+	effect^    = {app, t != nil ?t.id: 0, owned, new_tab || t == nil}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
 			if effect.new_tab {
@@ -102,15 +102,18 @@ bookmark_open :: proc(app: ^App, t: ^Tab, address: string, new_tab: bool) {
 bookmark_open_folder :: proc(app: ^App, folder: u64, count: int) {
 	Effect :: struct { app: ^App, urls: collections.Array(string) }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	effect^ = {app, collections.array_make(string, count, allocator)}
+	effect    := memory.new(Effect, allocator) or { return }
+	effect^    = {app, collections.array_make(string, count, allocator)}
+
 	for b in collections.to_slice(&app.bms.items) {
 		if b.parent != folder || b.folder do continue
 		address := strings.clone(b.url, allocator) or { return }
 		if collections.append(&effect.urls, address) != .None do return
 	}
+
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
+
 			for address in collections.to_slice(&effect.urls) { tab_open(effect.app, address, origin = .User) }
 		})
 }

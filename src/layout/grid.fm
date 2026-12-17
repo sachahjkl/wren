@@ -207,7 +207,7 @@ grid_axis_setup :: proc(_: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 			if t.kind != .Repeat {
 				if i32(ax.fns.count) >= lim do break outer
 				grid_add_names(ax, t.names_before, line)
-				_ = collections.append(&ax.fns, t)
+				_     = collections.append(&ax.fns, t)
 				line += 1
 				continue
 			}
@@ -224,7 +224,7 @@ grid_axis_setup :: proc(_: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 					}
 					u := &t.tracks[ii]
 					grid_add_names(ax, u.names_before, line)
-					_ = collections.append(&ax.fns, u)
+					_     = collections.append(&ax.fns, u)
 					line += 1
 				}
 
@@ -626,7 +626,7 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 		p = min(p, lim_p - span)
 		lines[i][P], def[i][P] = {p, p + span}, true
 		mark(&occ, lines[i], P, S)
-		_ = collections.set(&cursors, s0, p + span)
+		_    = collections.set(&cursors, s0, p + span)
 		p_hi = max(p_hi, p + span)
 	}
 
@@ -733,7 +733,7 @@ grid_build_subs :: proc(c: ^Ctx, g: ^Grid) {
 		sub := grid_build(c, g.items[i].box, grid_reps(c, g.items[i].box, {-1, -1}, true), g, i32(i))
 		it  := &g.items[i]
 		it.sub, it.axes = sub, sub.subgrid
-		_ = collections.set(&gp.subs, it.box, sub)
+		_     = collections.set(&gp.subs, it.box, sub)
 		k     = &c.l.boxes.data[it.box]
 		edge := [2][2]f32 {{grid_edge(c, k, .Left), grid_edge(c, k, .Right)}, {grid_edge(c, k, .Top), grid_edge(c, k, .Bottom)}}
 
@@ -937,10 +937,10 @@ grid_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 // Lays out grid container `bi` (content width `cw`, definite content height `ch_def` or -1). Returns the content height.
 @(private)
 layout_grid :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
-	b  := &c.l.boxes.data[bi]
-	cs := b.cs
-	g  := grid_prepare(c, bi, {cw, ch_def}, false)
-	_ = collections.set(&grid_pass(c).last, bi, g)
+	b      := &c.l.boxes.data[bi]
+	cs     := b.cs
+	g      := grid_prepare(c, bi, {cw, ch_def}, false)
+	_       = collections.set(&grid_pass(c).last, bi, g)
 	b       = &c.l.boxes.data[bi]
 	cx, cy := content_x(b), content_y(b)
 

@@ -142,7 +142,7 @@ ranges_by_weight :: proc(weights: []int, threads: int) -> [][2]int {
 	for x, i in weights {
 		acc += x
 		if acc * wanted >= weight * (ranges.count + 1) || i == len(weights) - 1 {
-			_ = collections.array_append(&ranges, [2]int {start, i + 1})
+			_     = collections.array_append(&ranges, [2]int {start, i + 1})
 			start = i + 1
 		}
 	}

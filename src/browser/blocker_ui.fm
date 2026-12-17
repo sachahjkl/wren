@@ -684,12 +684,12 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 blocker_panel_flags :: proc(app: ^App, site: string, flag: blocker.Site_Flag, enabled: bool, opposite: Maybe(blocker.Site_Flag) = nil) {
 	Effect :: struct { app: ^App, site: string, flag: blocker.Site_Flag, enabled: bool, opposite: Maybe(blocker.Site_Flag) }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(site, allocator) or { return }
-	effect^ = {app, owned, flag, enabled, opposite}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(site, allocator) or { return }
+	effect^    = {app, owned, flag, enabled, opposite}
 	ui.frame_effect(&app.bl.b, effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			b := &effect.app.bl.b
+			b      := &effect.app.bl.b
 			blocker.site_toggle(b, effect.site, effect.flag, effect.enabled)
 			if opposite, ok := effect.opposite.?; ok { blocker.site_toggle(b, effect.site, opposite, !effect.enabled) }
 			blocker_apply_site(effect.app, nil)

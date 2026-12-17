@@ -57,7 +57,7 @@ css_anim_object :: proc(p: ^Page, info: style.Css_Anim_Info) -> u64 {
 	a.rate     = 1
 	a.ready, a.finished = .Resolved, .Pending
 	a.self = object_create(p, &web_animation_vt, a, 0)
-	_ = collections.map_set(&w.css, info.serial, a.self)
+	_      = collections.map_set(&w.css, info.serial, a.self)
 	return a.self
 }
 

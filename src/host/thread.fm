@@ -14,14 +14,14 @@
 #import "std:os"
 
 Thread :: struct {
-	native:   Native_Thread,
-	fn:       Task_Proc,
-	data:     rawptr,
-	ctx:      Context,
-	done:     Atomic(bool), // atomic: the procedure has returned
-	priority: Thread_Priority,
-	name:     [48]u8,
-	name_len: int,
+	native:    Native_Thread,
+	fn:        Task_Proc,
+	data:      rawptr,
+	ctx:       Context,
+	done:      Atomic(bool), // atomic: the procedure has returned
+	priority:  Thread_Priority,
+	name:      [48]u8,
+	name_len:  int,
 	joined_by: Source_Place, // live_mu protects this until forget_thread removes the thread.
 }
 
@@ -35,9 +35,9 @@ thread_name :: proc(t: ^Thread) -> string { return string(t.name[:t.name_len]) }
 
 @(private)
 Thread_Status :: struct {
-	name: string,
+	name:      string,
 	joined_by: Source_Place,
-	running: bool,
+	running:   bool,
 }
 
 @(private)
@@ -46,11 +46,11 @@ thread_statuses :: proc(allocator: Allocator) -> []Thread_Status {
 	out := collections.array_make(Thread_Status, 0, allocator)
 
 	for t in collections.to_slice(&live) {
-		n := thread_name(t)
+		n       := thread_name(t)
 		running := !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown")
 		if !running && t.joined_by.line == 0 do continue
 		name := strings.clone(n == "" ?"(unnamed)": n, allocator) or_else ""
-		_ = collections.append(&out, Thread_Status {name, t.joined_by, running})
+		_     = collections.append(&out, Thread_Status {name, t.joined_by, running})
 	}
 
 	sync.mutex_unlock(&live_mu)

@@ -325,7 +325,7 @@ write_calc :: proc(sb: ^strings.Builder, n: ^css.Calc) {
 		// min(), max(), clamp() and the other functions: their CSS name and arguments
 		name, args, count := css.calc_function_of(n)
 		_, _ = strings.builder_write_string(sb, name)
-		_ = strings.builder_write_byte(sb, '(')
+		_    = strings.builder_write_byte(sb, '(')
 		if n.op == .Round {
 			switch n.strategy {
 			case .Nearest:

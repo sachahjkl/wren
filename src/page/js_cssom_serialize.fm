@@ -59,7 +59,7 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 	case .Layer_Statement:
 		_, _ = strings.builder_write_string(sb, "@layer ")
 		_, _ = strings.builder_write_string(sb, (strings.join(r.layer_names, ", ", context.temp_allocator) or_else ""))
-		_ = strings.builder_write_byte(sb, ';')
+		_    = strings.builder_write_byte(sb, ';')
 	case .Import:
 		_, _ = strings.builder_write_string(sb, "@import ")
 		css.write_css_url(sb, r.url)
@@ -95,7 +95,7 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 		case: _, _ = strings.builder_write_string(sb, "@page"); if len(css.trim_values(r.prelude)) > 0 { _ = strings.builder_write_byte(sb, ' '); css.write_compact(sb, r.prelude) }
 		}
 		inner := strings.builder_make(0, context.temp_allocator)
-		_, _ = strings.builder_write_string(&inner, r.kind == .Font_Face || r.kind == .Property ?descriptors_text(r.declarations): rule_declarations_text(p, r.declarations))
+		_, _   = strings.builder_write_string(&inner, r.kind == .Font_Face || r.kind == .Property ?descriptors_text(r.declarations): rule_declarations_text(p, r.declarations))
 
 		for n in r.nested { // a page's margin rules
 			if strings.builder_len(&inner) > 0 { _ = strings.builder_write_byte(&inner, ' ') }
@@ -151,7 +151,7 @@ write_declarations_block :: proc(sb: ^strings.Builder, decls: string) {
 // A new line, indented, with `text`: its own lines as they are (CSSOM §6.4: the rule's cssText after two spaces).
 @(private = "file")
 write_inner_line :: proc(sb: ^strings.Builder, text: string) {
-	_ = strings.builder_write_byte(sb, '\n')
+	_    = strings.builder_write_byte(sb, '\n')
 	_, _ = strings.builder_write_string(sb, CSSOM_RULE_INDENT)
 	_, _ = strings.builder_write_string(sb, text)
 }
@@ -176,7 +176,7 @@ descriptors_text :: proc(decls: []css.Declaration) -> string {
 		_, _ = strings.builder_write_string(&sb, d.name)
 		_, _ = strings.builder_write_string(&sb, ": ")
 		_, _ = strings.builder_write_string(&sb, d.raw != "" ?d.raw: css_text_of(d.value))
-		_ = strings.builder_write_byte(&sb, ';')
+		_    = strings.builder_write_byte(&sb, ';')
 	}
 
 	return strings.to_string(&sb)
@@ -192,6 +192,6 @@ write_key_text :: proc(sb: ^strings.Builder, offsets: []f32) {
 	for o, i in offsets {
 		if i > 0 { _, _ = strings.builder_write_string(sb, ", ") }
 		_, _ = strings.builder_write_string(sb, css_num(f32(math.round(f64(o) * PERCENT * KEY_TEXT_SCALE) / KEY_TEXT_SCALE)))
-		_ = strings.builder_write_byte(sb, '%')
+		_    = strings.builder_write_byte(sb, '%')
 	}
 }

@@ -411,9 +411,9 @@ resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 				no_change = true
 			}
 		case opcode_number(.goto), opcode_number(.ret_), opcode_number(.return_undef), opcode_number(.throw_), opcode_number(.throw_error), opcode_number(.ret):
-			line := -1
-			col  := -1
-			_ = collections.append_slice(&bc_out, bc_buf[pos:pos + l])
+			line    := -1
+			col     := -1
+			_        = collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 			p       := skip_dead_code(s, bc_buf, bc_len, pos + l, &line, &col)
 			pos_next = p
 			if line >= 0 && p < bc_len {
@@ -1309,8 +1309,8 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			if op == opcode_number(.goto) {
 				pos_next = skip_dead_code(s, bc_buf, bc_len, pos_next, &line_num, &col_num)
 			}
-			ls := &label_slots[label]
-			_ = collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 1, .label})
+			ls      := &label_slots[label]
+			_        = collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 1, .label})
 			jp      := &s.jump_slots.data[s.jump_slots.count - 1]
 			emitted := false
 			if ls.addr == -1 {

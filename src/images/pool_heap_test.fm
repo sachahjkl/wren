@@ -96,8 +96,8 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 	}
 
 	on_done :: proc(user: rawptr, j: ^Job) {
-		c := (^Ctx)(user)
-		_ = collections.append(&c.delivered, j.tag)
+		c   := (^Ctx)(user)
+		_    = collections.append(&c.delivered, j.tag)
 		tag := j.tag
 		job_free(j)
 		if tag == 1 {
@@ -132,8 +132,8 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 		j.port  = pid
 		j.state = .Finished
 		ids[i]  = j.id
-		_ = collections.set(&d.live, j.id, j)
-		_ = collections.append(&p.done, j)
+		_       = collections.set(&d.live, j.id, j)
+		_       = collections.append(&p.done, j)
 	}
 
 	p.posted = true

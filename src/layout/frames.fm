@@ -518,7 +518,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 
 			for k in b.lines[0]..<b.lines[1] {
 				ln := &l.lines.data[k]
-				_ = collections.append(&l.frame_lines, ln.y)
+				_   = collections.append(&l.frame_lines, ln.y)
 				ly := ln.y
 				switch own {
 				case .Horizontal_Tb:
@@ -528,7 +528,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 
 				for fk in ln.frags[0]..<ln.frags[1] {
 					fr := &l.frags.data[fk]
-					_ = collections.append(&l.frame_frags, Frame_Saved_Frag {fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
+					_   = collections.append(&l.frame_frags, Frame_Saved_Frag {fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
 					frag_to_physical(fr, b.size.x, b.size.y, own)
 				}
 			}

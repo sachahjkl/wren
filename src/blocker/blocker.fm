@@ -206,7 +206,7 @@ prefs_changed :: proc(user: rawptr, _: string, _: ^config.Prefs) {
 }
 
 apply_prefs :: proc(b: ^Blocker) {
-	old := b.cfg
+	old  := b.cfg
 	b.cfg = settings_from_prefs(b.prefs)
 	if !b.cfg.enabled { boot_hold_end(b) }
 	page.the_pages.embedder.collapse_blocked = b.cfg.collapse

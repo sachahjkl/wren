@@ -85,14 +85,14 @@ fetch_update :: proc(f: ^Fetch, ev: Fetch_Update) {
 			break
 		}
 		p.held += len(ev.data)
-		_ = collections.append_slice(&f.body, ev.data)
+		_       = collections.append_slice(&f.body, ev.data)
 		fetch_tell_body(p, f)
 		return
 	case .Done:
 		f.state, f.task = 2, base.NIL_HANDLE
 		if len(ev.data) > 0 && f.body.count == 0 && f.usable {
 			p.held += len(ev.data)
-			_ = collections.append_slice(&f.body, ev.data)
+			_       = collections.append_slice(&f.body, ev.data)
 		}
 	case .Failed:
 		f.state, f.task = 3, base.NIL_HANDLE

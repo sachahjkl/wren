@@ -508,7 +508,7 @@ advance :: proc(tl: ^Timeline, wall_ms: f64) {
 push_event :: proc(tl: ^Timeline, kind: Anim_Event_Kind, node: base.Handle, name: string, elapsed: f64) {
 	if tl.events.count >= max(tl.engine.settings.anim_max_events, 1) { tl.dropped_events += 1; return }
 	nm := (strings.clone(name, base.arena_allocator(&tl.event_arena)) or_else "")
-	_ = collections.array_append(&tl.events, Anim_Event {.kind, .node, name = nm, .elapsed})
+	_   = collections.array_append(&tl.events, Anim_Event {.kind, .node, name = nm, .elapsed})
 }
 
 // The events queued since the last `timeline_clear_events`, in the order they happened.
@@ -855,7 +855,7 @@ sync_runs :: proc(tl: ^Timeline, ea: ^Element_Anim, c: ^Computed) {
 			if math.is_inf(spec.iterations) { spec.iterations = 1 }
 		}
 		r.spec = spec
-		_ = collections.array_append(&next, r)
+		_      = collections.array_append(&next, r)
 	}
 
 	for old, k in collections.array_to_slice(&ea.runs) {
@@ -1600,7 +1600,7 @@ sort_order :: proc(tl: ^Timeline, doc: ^dom.Document) {
 
 			for p := n.prev; p != base.NIL_HANDLE; p = dom.get(doc, p).prev { k += 1 }
 
-			_ = collections.array_append(&path, k)
+			_   = collections.array_append(&path, k)
 			cur = n.parent
 		}
 
@@ -1626,7 +1626,7 @@ overlay_for :: proc(tl: ^Timeline, s: ^Styled, h: base.Handle) -> ^Overlay {
 		ov = (mem.new(Overlay, context.allocator) or_else nil)
 		small_arena_init(&ov.arena)
 		ov.sig = structure_sig(base_style_of(s, h))
-		_ = collections.map_set(&tl.overlays, h, ov)
+		_      = collections.map_set(&tl.overlays, h, ov)
 	}
 	if ov.tick != tl.tick {
 		small_arena_free_all(&ov.arena)
@@ -1715,7 +1715,7 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 	for h in overlay_handles(tl) {
 		ov := (collections.map_get(&tl.overlays, h) or_else {})
 		if ov.tick != tl.tick {
-			_ = collections.array_append(&stale, h)
+			_        = collections.array_append(&stale, h)
 			crossed := ov.sig != structure_sig(style_of(s, h))
 			if crossed { layout = true }
 			journal_add(s, h, crossed ? .Box: max(level, Change_Level.Paint)) // back to its cascaded record

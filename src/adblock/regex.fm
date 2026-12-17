@@ -454,11 +454,11 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Alt:
 		// split L1, L2; L1: a; jmp end; L2: b; end:
 		split := prog.count
-		_ = collections.append(prog, Inst {op = .Split})
+		_      = collections.append(prog, Inst {op = .Split})
 		prog.data[split].x = i32(prog.count)
 		if !emit(p, prog, nd.a) do return false
 		jmp := prog.count
-		_ = collections.append(prog, Inst {op = .Jmp})
+		_    = collections.append(prog, Inst {op = .Jmp})
 		prog.data[split].y = i32(prog.count)
 		if !emit(p, prog, nd.b) do return false
 		prog.data[jmp].x = i32(prog.count)
@@ -474,7 +474,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		if nd.max < 0 {
 			// L: split body, end; body; jmp L
 			l := prog.count
-			_ = collections.append(prog, Inst {op = .Split})
+			_  = collections.append(prog, Inst {op = .Split})
 			prog.data[l].x = i32(prog.count)
 			if !emit(p, prog, child) do return false
 			_ = collections.append(prog, Inst {op = .Jmp, x = i32(l)})
@@ -485,7 +485,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 
 			for _ in nd.min..<nd.max {
 				s := prog.count
-				_ = collections.append(prog, Inst {op = .Split})
+				_  = collections.append(prog, Inst {op = .Split})
 				prog.data[s].x = i32(prog.count)
 				_ = collections.append(&splits, s)
 				if !emit(p, prog, child) do return false
@@ -496,7 +496,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Look:
 		// Look: x = sub-program start (right after), y = next pc after the sub-program
 		l := prog.count
-		_ = collections.append(prog, Inst {op = .Look, neg = nd.neg})
+		_  = collections.append(prog, Inst {op = .Look, neg = nd.neg})
 		prog.data[l].x = i32(prog.count)
 		child         := nd.a
 		saved         := p.nodes.data[child].next

@@ -225,7 +225,7 @@ gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear:
 			if t == 0 do return
 			e = (mem.new(Source_Entry, context.allocator) or_else nil)
 			e.tex, e.w, e.h, e.uid = t, b.w, b.h, b.uid
-			_ = collections.set(&cg.sources, b.uid, e)
+			_         = collections.set(&cg.sources, b.uid, e)
 			cg.bytes += b.w * b.h * 4 * 4 / 3
 			fresh     = true
 		}

@@ -208,8 +208,8 @@ checkpoint_plan :: proc(d: ^Data, journal_len: i64, allocator: Allocator) -> (pl
 			sec.off, sec.len = rel, part.len // (relative to the end of the directory until the head is made)
 			w_str(&dir, db.name); w_uv(&dir, u64(s.id))
 			w_uv(&dir, u64(sec.off)); w_uv(&dir, u64(sec.len)); w_uv(&dir, u64(sec.count)); w_uv(&dir, u64(max(s.bytes, 0)))
-			_ = collections.append(&plan.parts, part)
-			_ = collections.append(&plan.stores, Ck_Store {db = db.name, store = s.id, rev = s.rev, section = sec})
+			_    = collections.append(&plan.parts, part)
+			_    = collections.append(&plan.stores, Ck_Store {db = db.name, store = s.id, rev = s.rev, section = sec})
 			rel += part.len
 		}
 	}
@@ -325,7 +325,7 @@ ck_read_directory :: proc(f: File, journal_size: i64, allocator: Allocator) -> (
 
 	for _ in 0..<nd {
 		name := r_str(&r)
-		_ = collections.append(&dir.next_ids, Ck_Next {db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r)), index = u32(r_uv(&r))})
+		_     = collections.append(&dir.next_ids, Ck_Next {db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r)), index = u32(r_uv(&r))})
 	}
 
 	ns_u := r_uv(&r)
@@ -452,7 +452,7 @@ ck_read_section :: proc(src: Ck_Src, sec: Section, user: rawptr, visit: proc(use
 				kl, _  := endian.get_u32(collections.to_slice(&buf)[p + 4:], .Little)
 				p      += 8
 				if int(kl) > buf.count - p do return false
-				_ = collections.append(&ikeys, Index_Key {idx, collections.to_slice(&buf)[p:][:kl]})
+				_  = collections.append(&ikeys, Index_Key {idx, collections.to_slice(&buf)[p:][:kl]})
 				p += int(kl)
 			}
 
@@ -497,8 +497,8 @@ ck_load_store :: proc(d: ^Data, s: ^Store, f: File) -> bool {
 				_ = collections.append(&r.ikeys, Index_Key {k.index, kk})
 			}
 		}
-		_ = collections.append(&c.keys, r.key)
-		_ = collections.append(&c.vals, rawptr(r))
+		_        = collections.append(&c.keys, r.key)
+		_        = collections.append(&c.vals, rawptr(r))
 		c.bytes += record_cost(r)
 		return true
 	}

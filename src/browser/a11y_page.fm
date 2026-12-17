@@ -186,8 +186,8 @@ page_a11y_frame :: proc(app: ^App) {
 // The documents from the page down to the frame document that has the keyboard (the page alone when none does).
 @(private = "file")
 focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
-	out := collections.array_make(^page.Page, 4, context.temp_allocator)
-	_ = collections.append(&out, top)
+	out    := collections.array_make(^page.Page, 4, context.temp_allocator)
+	_       = collections.append(&out, top)
 	target := keyboard_of(app).frame
 	if target == nil || target == top do return collections.to_slice(&out)
 	find :: proc(p, target: ^page.Page, out: ^collections.Array(^page.Page)) -> bool {

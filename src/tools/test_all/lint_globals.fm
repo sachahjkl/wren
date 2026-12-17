@@ -78,7 +78,7 @@ top_level :: proc(found: ^collections.Array(Global), a: ^parser.Ast, head: u32, 
 			name := ast_tok_text(a, n.token)
 			if name == "" do continue
 			local := (n.flags & parser.NODE_FLAG_THREAD_LOCAL) != 0
-			_ = collections.append(found, Global {(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
+			_      = collections.append(found, Global {(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
 		case .Decl_Proc:
 			if n.c == parser.NO_NODE do continue
 			owner := ast_tok_text(a, n.token)
@@ -263,9 +263,9 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 	out    := strings.builder_make(0, context.allocator)
 
 	for f in collections.to_slice(&found) {
-		g := f.g
-		k := global_key(f.dir, g.file, g.name)
-		_ = collections.set(&seen, k, true)
+		g      := f.g
+		k      := global_key(f.dir, g.file, g.name)
+		_       = collections.set(&seen, k, true)
 		c, has := collections.get(&known, k)
 		class  := has ?c.class: "NEW"
 		if !collections.has(&counts, f.dir) { _ = collections.set(&counts, f.dir, collections.map_make(string, int, 0, context.allocator)) }
@@ -274,23 +274,23 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 		if list { _, _ = fmt.write(&out, "{:<44} {:<34} {}\n", fmt.temp("{}/{}", f.dir, g.file), g.name, class) }
 		switch {
 		case !has:
-			_, _ = fmt.write(&out, "error: src\\{}\\{}: a new global '{}'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", f.dir, g.file, g.name)
+			_, _  = fmt.write(&out, "error: src\\{}\\{}: a new global '{}'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", f.dir, g.file, g.name)
 			fail += 1
 		case !class_known(c.class):
-			_, _ = fmt.write(&out, "error: tools\\globals_allowed.txt gives '{}' the class '{}': it is one of const, process, thread, test\n", k, c.class)
+			_, _  = fmt.write(&out, "error: tools\\globals_allowed.txt gives '{}' the class '{}': it is one of const, process, thread, test\n", k, c.class)
 			fail += 1
 		case g.thread_local && c.class != "thread":
-			_, _ = fmt.write(&out, "error: src\\{}\\{}: '{}' is @(thread_local): its class is thread, not {}\n", f.dir, g.file, g.name, c.class)
+			_, _  = fmt.write(&out, "error: src\\{}\\{}: '{}' is @(thread_local): its class is thread, not {}\n", f.dir, g.file, g.name, c.class)
 			fail += 1
 		case !g.thread_local && c.class == "thread":
-			_, _ = fmt.write(&out, "error: src\\{}\\{}: '{}' is of the class thread and is not @(thread_local): every thread would share it\n", f.dir, g.file, g.name)
+			_, _  = fmt.write(&out, "error: src\\{}\\{}: '{}' is of the class thread and is not @(thread_local): every thread would share it\n", f.dir, g.file, g.name)
 			fail += 1
 		}
 	}
 
 	for _me0 in known.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		if !collections.has(&seen, k) {
-			_, _ = fmt.write(&out, "error: tools\\globals_allowed.txt names '{}', which is no longer a global: take it out of the list\n", k)
+			_, _  = fmt.write(&out, "error: tools\\globals_allowed.txt names '{}', which is no longer a global: take it out of the list\n", k)
 			fail += 1
 		}
 	}

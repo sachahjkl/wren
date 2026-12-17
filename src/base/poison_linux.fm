@@ -72,7 +72,7 @@
 	@(private)
 	poison_heap_allocator :: proc "contextless" () -> Allocator {
 		#if QUEUE_MEMORY { return Allocator { transmute(rawptr)(tracked_heap_proc), nil } }
-		return Allocator { transmute(rawptr)(poison_heap_proc), nil }
+		return Allocator {transmute(rawptr)(poison_heap_proc), nil}
 	}
 
 } // when POISON_MEMORY

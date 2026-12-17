@@ -76,9 +76,9 @@ Global_History :: struct {
 	timer:      base.Handle, // the next write (after the delay, or after a failure)
 	health:     host.Write_Health,
 	host:       Store_Host, // copied by value so timers and write jobs stay decoupled from App
-	save_delay_ms: f64,
+	save_delay_ms:    f64,
 	prepared_compact: string,
-	prepared_lines: int,
+	prepared_lines:   int,
 }
 
 visit_free :: proc(v: ^Visit) {
@@ -120,9 +120,9 @@ history_address :: proc(address: string, record_files: bool, max_bytes: int, all
 history_write_visit :: proc(sb: ^strings.Builder, v: Visit) {
 	_, _ = strings.builder_write_string(sb, "v\t")
 	_, _ = strings.builder_write_u64(sb, u64(u64(v.id)))
-	_ = strings.builder_write_byte(sb, '\t')
+	_    = strings.builder_write_byte(sb, '\t')
 	_, _ = strings.builder_write_i64(sb, i64(i64(v.at_ms)))
-	_ = strings.builder_write_byte(sb, '\t')
+	_    = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.url)
 	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.title)
@@ -135,7 +135,7 @@ history_write_visit :: proc(sb: ^strings.Builder, v: Visit) {
 history_write_title :: proc(sb: ^strings.Builder, id: u64, title, icon: string) {
 	_, _ = strings.builder_write_string(sb, "t\t")
 	_, _ = strings.builder_write_u64(sb, id)
-	_ = strings.builder_write_byte(sb, '\t')
+	_    = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, title)
 	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, icon)
@@ -144,9 +144,9 @@ history_write_title :: proc(sb: ^strings.Builder, id: u64, title, icon: string) 
 
 // The whole file of `visits` (a compaction).
 history_serialize :: proc(visits: []Visit, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, HISTORY_HEADER)
-	_ = strings.builder_write_byte(&sb, '\n')
+	_    = strings.builder_write_byte(&sb, '\n')
 
 	for v in visits { history_write_visit(&sb, v) }
 
@@ -392,8 +392,8 @@ history_write_work :: proc(data: rawptr) {
 	if j.compact {
 		text := j.text if j.text != "" else history_serialize(j.snapshot)
 		if strings.builder_len(&j.tail) > 0 {
-			joined := strings.concatenate([]string {text, strings.to_string(&j.tail)}, context.temp_allocator) or { return }
-			text = joined
+			joined := strings.concatenate([]string { text, strings.to_string(&j.tail) }, context.temp_allocator) or { return }
+			text    = joined
 		}
 		j.ok = host.file_put(j.writer, j.path, transmute([]byte) text, flush = true)
 		return
@@ -422,7 +422,7 @@ history_save :: proc(h: ^Global_History) {
 		if h.prepared_compact != "" {
 			job.text, h.prepared_compact = h.prepared_compact, ""
 			job.tail, h.log = h.log, {}
-			job.lines = h.prepared_lines + h.log_lines
+			job.lines       = h.prepared_lines + h.log_lines
 		} else {
 			job.snapshot, job.block = history_snapshot(collections.array_to_slice(&h.visits))
 		}
@@ -474,15 +474,15 @@ history_shutdown :: proc(h: ^Global_History) {
 		Save :: struct { history: ^Global_History, ok: bool }
 		save := Save {history = h}
 		started := host.thread_call(proc(data: rawptr) {
-			save := (^Save)(data)
-			h := save.history
-			if !h.compact && !history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
-				save.ok = host.file_append(h.host.writer, h.path, transmute([]byte) strings.to_string(&h.log))
-				if save.ok do return
-			}
-			text := history_serialize(collections.to_slice(&h.visits))
-			save.ok = host.file_put(h.host.writer, h.path, transmute([]byte) text, flush = true)
-		}, &save, "wren-history-end")
+				save := (^Save)(data)
+				h    := save.history
+				if !h.compact && !history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
+					save.ok = host.file_append(h.host.writer, h.path, transmute([]byte) strings.to_string(&h.log))
+					if save.ok do return
+				}
+				text   := history_serialize(collections.to_slice(&h.visits))
+				save.ok = host.file_put(h.host.writer, h.path, transmute([]byte) text, flush = true)
+			}, &save, "wren-history-end")
 		host.file_write_report(h.host.writer, &h.health, h.path, started && save.ok, tell = false)
 	}
 	visits_destroy(&h.visits)
@@ -504,7 +504,7 @@ history_record_visit :: proc(h: ^Global_History, last_visit: ^string, address, t
 	h.save_delay_ms = limits.save_delay_ms
 	h.next_id      += 1
 	v := Visit {id = h.next_id, at_ms = now_ms(), url = (strings.clone(a, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")}
-	_ = collections.array_append(&h.visits, v)
+	_  = collections.array_append(&h.visits, v)
 	if h.path != "" { history_write_visit(&h.log, v); h.log_lines += 1 }
 	// (what the limits remove is not logged: the reader applies them too)
 	oldest := history_oldest_kept(limits.retention_days)

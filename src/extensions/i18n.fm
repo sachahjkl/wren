@@ -93,7 +93,7 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 				continue
 			}
 			if c == '$' && i + 1 < len(s) && s[i + 1] == '$' { _ = strings.builder_write_byte(b, '$'); i += 2; continue }
-			_ = strings.builder_write_byte(b, c)
+			_  = strings.builder_write_byte(b, c)
 			i += 1
 		}
 	}
@@ -119,7 +119,7 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 				continue
 			}
 		}
-		_ = strings.builder_write_byte(&b, s[i])
+		_  = strings.builder_write_byte(&b, s[i])
 		i += 1
 	}
 
@@ -138,7 +138,7 @@ manifest_localize :: proc(text: string, c: ^Catalogue, ext_id: string, allocator
 		if i < 0 do break
 		end := strings.index_string(rest[i + 6:], "__")
 		if end < 0 do break
-		_, _ = strings.builder_write_string(&b, rest[:i])
+		_, _    = strings.builder_write_string(&b, rest[:i])
 		name   := rest[i + 6:i + 6 + end]
 		msg, _ := catalogue_get(c, name, nil, ext_id)
 		json_escape_into(&b, msg)
@@ -164,8 +164,8 @@ json_escape_into :: proc(b: ^strings.Builder, s: string) {
 		case:
 			if c < 0x20 {
 				_, _ = strings.builder_write_string(b, "\\u00")
-				_ = strings.builder_write_byte(b, HEX[c >> 4])
-				_ = strings.builder_write_byte(b, HEX[c & 15])
+				_    = strings.builder_write_byte(b, HEX[c >> 4])
+				_    = strings.builder_write_byte(b, HEX[c & 15])
 			} else {
 				_ = strings.builder_write_byte(b, c)
 			}
@@ -176,7 +176,7 @@ json_escape_into :: proc(b: ^strings.Builder, s: string) {
 // A JSON string literal of `s` (quotes included).
 json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
-	_ = strings.builder_write_byte(&b, '"')
+	_  = strings.builder_write_byte(&b, '"')
 	json_escape_into(&b, s)
 	_ = strings.builder_write_byte(&b, '"')
 	return strings.to_string(&b)
@@ -207,11 +207,11 @@ json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_al
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '*' {
 			end := strings.index_string(text[i + 2:], "*/")
 			if end < 0 do break
-			_ = strings.builder_write_byte(&b, ' ')
+			_  = strings.builder_write_byte(&b, ' ')
 			i += end + 4
 			continue
 		}
-		_ = strings.builder_write_byte(&b, c)
+		_  = strings.builder_write_byte(&b, c)
 		i += 1
 	}
 

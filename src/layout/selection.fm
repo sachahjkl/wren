@@ -349,7 +349,7 @@ item_offset_from_start :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_
 
 	for _, i in it.text { _ = collections.append(&bounds, i) }
 
-	_ = collections.append(&bounds, len(it.text))
+	_       = collections.append(&bounds, len(it.text))
 	lo, hi := 0, bounds.count - 1
 	if x >= item_prefix_width(l, it, len(it.text), api) do return len(it.text)
 
@@ -744,7 +744,7 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 	if top == base.NIL_HANDLE { top = d.root }
 	Step :: struct { h: base.Handle, exit: bool }
 	stack := collections.array_make(Step, 64, context.temp_allocator)
-	_ = collections.append(&stack, Step {h = top})
+	_      = collections.append(&stack, Step {h = top})
 
 	for stack.count > 0 {
 		s := (collections.pop(&stack) or_else {})
@@ -1035,19 +1035,19 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 			escape_into(&sb, n.text[clamp(lo, 0, len(n.text)):clamp(hi, 0, len(n.text))], false)
 		case .Element:
 			if n.name == "script" || n.name == "style" || n.name == "template" do continue
-			_ = strings.builder_write_byte(&sb, '<')
+			_    = strings.builder_write_byte(&sb, '<')
 			_, _ = strings.builder_write_string(&sb, n.name)
 
 			for a in n.attrs {
 				if strings.has_prefix(a.name, "on") do continue
-				_ = strings.builder_write_byte(&sb, ' ')
+				_    = strings.builder_write_byte(&sb, ' ')
 				_, _ = strings.builder_write_string(&sb, a.name)
 				_, _ = strings.builder_write_string(&sb, "=\"")
 				escape_into(&sb, a.value, true)
 				_ = strings.builder_write_byte(&sb, '"')
 			}
 
-			_ = strings.builder_write_byte(&sb, '>')
+			_     = strings.builder_write_byte(&sb, '>')
 			void := false
 
 			for v in VOID_ELEMENTS { if v == n.name { void = true } }

@@ -63,7 +63,7 @@ net_profiles_text :: proc() -> string {
 	for p, i in collections.to_slice(&the_app.net_custom) {
 		name, _ := strings.replace_all(p.name, "|", " ", context.temp_allocator)
 		name, _  = strings.replace_all(name, ";", " ", context.temp_allocator)
-		_, _ = fmt.write(&b, "{}{}|{}|{:g}|{:g}|{:g}|{:g}", i > 0 ?";": "", p.id, name, p.down_kbps, p.up_kbps, p.latency_ms, p.loss_pct)
+		_, _     = fmt.write(&b, "{}{}|{}|{:g}|{:g}|{:g}|{:g}", i > 0 ?";": "", p.id, name, p.down_kbps, p.up_kbps, p.latency_ms, p.loss_pct)
 	}
 
 	return strings.to_string(&b)
@@ -188,7 +188,7 @@ net_prof_edit_save :: proc(app: ^App, t: ^Tab, e: ^Net_Prof_Edit) -> bool {
 		id   := e.orig_id
 		if id == "" {
 			// a new id from the name that no profile has
-			sb := strings.builder_make(0, context.temp_allocator)
+			sb  := strings.builder_make(0, context.temp_allocator)
 			_, _ = strings.builder_write_string(&sb, "c_")
 
 			for r in base.ascii_lower(name) { _, _ = strings.builder_write_rune(&sb, rune(u32((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ?r: '_'))) }

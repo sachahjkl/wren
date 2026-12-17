@@ -42,8 +42,8 @@ decompose_rec :: proc(buf: ^collections.Array(u32), c: u32, is_compat: bool) {
 	// Hangul: algorithmic full canonical decomposition.
 	if c >= HANGUL_SBASE && c < HANGUL_SBASE + HANGUL_SCOUNT {
 		s := c - HANGUL_SBASE
-		_ = collections.append(buf, u32(HANGUL_LBASE + s / HANGUL_NCOUNT))
-		_ = collections.append(buf, u32(HANGUL_VBASE + (s % HANGUL_NCOUNT) / HANGUL_TCOUNT))
+		_  = collections.append(buf, u32(HANGUL_LBASE + s / HANGUL_NCOUNT))
+		_  = collections.append(buf, u32(HANGUL_VBASE + (s % HANGUL_NCOUNT) / HANGUL_TCOUNT))
 		t := s % HANGUL_TCOUNT
 		if t != 0 { _ = collections.append(buf, u32(HANGUL_TBASE + t)) }
 		return

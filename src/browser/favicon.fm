@@ -171,8 +171,8 @@ Favicon :: struct {
 	nav:     rawptr, // the navigation (scope) that asked for it: a Failed icon is asked for again by another one
 	px:      int, // the size it was decoded for (the largest of the windows' scales then)
 	resize_pending: bool,
-	blob:    ^images.Blob, // its bytes (small: browser.tabs.icon_max_bytes), decoded again when a window's scale grows past `px`
-	origin:  string, // owned: the site whose icon it is, stored in the profile once it decodes ("": not stored)
+	blob:   ^images.Blob, // its bytes (small: browser.tabs.icon_max_bytes), decoded again when a window's scale grows past `px`
+	origin: string, // owned: the site whose icon it is, stored in the profile once it decodes ("": not stored)
 }
 
 Favicons :: struct {
@@ -186,7 +186,7 @@ Favicons :: struct {
 	timer:     base.Handle, // the title refresh's deadline
 	spin:      base.Handle, // the spinner's next turn
 	resize_timer: base.Handle,
-	resizes: collections.Array(string), // owned cache keys
+	resizes:      collections.Array(string), // owned cache keys
 }
 
 favicons_init :: proc(app: ^App) {
@@ -199,7 +199,9 @@ favicons_destroy :: proc(app: ^App) {
 	if app.favs.timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.favs.timer) }
 	if app.favs.spin != base.NIL_HANDLE { host.clear_timer(&app.loop, app.favs.spin) }
 	if app.favs.resize_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.favs.resize_timer) }
+
 	for address in collections.to_slice(&app.favs.resizes) { memory.free(address, context.allocator) }
+
 	collections.destroy(&app.favs.resizes)
 	favicon_cache_destroy(app) // (first: a disk job that ends now can still make an entry)
 	if app.favs.port != 0 { images.port_close(app.favs.port) } // jobs not delivered are freed by the image threads
@@ -236,7 +238,7 @@ favicon_entry_make :: proc(app: ^App, address: string) -> ^Favicon {
 	e.app  = app
 	e.url  = (strings.clone(address, context.allocator) or_else "")
 	e.used = app.favs.frame
-	_ = collections.set(&app.favs.entries, e.url, e)
+	_      = collections.set(&app.favs.entries, e.url, e)
 	return e
 }
 
@@ -377,7 +379,7 @@ icon_links :: proc(p: ^page.Page) -> []Icon_Link {
 				href, _  := dom.get_attribute(d, c, "href")
 				sizes, _ := dom.get_attribute(d, c, "sizes")
 				ty, _    := dom.get_attribute(d, c, "type")
-				_ = collections.append(&out, Icon_Link {strings.trim_space(href), sizes, ty})
+				_         = collections.append(&out, Icon_Link {strings.trim_space(href), sizes, ty})
 			}
 		}
 		c = n.next
@@ -410,13 +412,15 @@ icon_url_of :: proc(app: ^App, t: ^Tab, want: int) -> string {
 tab_refresh_after_build :: proc(app: ^App) {
 	window := active_window(app)
 	ui.frame_effect(&window.own, app, proc(data: rawptr) {
-			app := (^App)(data)
-			window := active_window(app)
-			pixels := tab_icon_px(app)
+			app     := (^App)(data)
+			window  := active_window(app)
+			pixels  := tab_icon_px(app)
 			changed := false
+
 			for tab in collections.to_slice(&window.tabs) {
 				if tab_refresh(app, tab, pixels) { changed = true }
 			}
+
 			if changed { window_request(app, window, 1) }
 		})
 }
@@ -529,10 +533,11 @@ favicon_resize_request :: proc(app: ^App, icon: ^Favicon) {
 
 @(private = "file")
 favicon_resizes_run :: proc(data: rawptr) {
-	app := (^App)(data)
+	app  := (^App)(data)
 	favs := &app.favs
 	favs.resize_timer = base.NIL_HANDLE
 	host.quiet_note(&app.loop)
+
 	for address in collections.to_slice(&favs.resizes) {
 		icon := collections.get(&favs.entries, address) or_else nil
 		memory.free(address, context.allocator)
@@ -542,6 +547,7 @@ favicon_resizes_run :: proc(data: rawptr) {
 			favicon_decode(app, icon, favs.decode_px)
 		}
 	}
+
 	collections.clear(&favs.resizes)
 }
 

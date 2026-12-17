@@ -54,6 +54,7 @@ drain_address_requests :: proc(t: ^testing.T, app: ^browser.App) {
 		browser.urlbar_tick(app)
 		host.blocking_settle(&app.blocking)
 	}
+
 	testing.expect(t, false, "address work did not finish")
 }
 
@@ -67,17 +68,18 @@ address_answer_ready :: proc(t: ^testing.T, app: ^browser.App, window: ^browser.
 		}
 		host.loop_drain(&app.loop)
 	}
+
 	return testing.expect(t, false, "the address worker did not answer")
 }
 
 @(test)
 a_later_navigation_supersedes_a_pending_address :: proc(t: ^testing.T) {
-	s := e2e.start(t)
+	s      := e2e.start(t)
 	context = s.ctx
-	app := s.app
+	app    := s.app
 	window := browser.active_window(app)
-	tab := browser.current_tab(app)
-	view := &window.own.urlbar
+	tab    := browser.current_tab(app)
+	view   := &window.own.urlbar
 	memory.free(view.typed, context.allocator)
 	view.typed = strings.clone("about:history", context.allocator) or_else ""
 	browser.urlbar_submit(app, window, .None, commit = true)
@@ -92,10 +94,11 @@ a_later_navigation_supersedes_a_pending_address :: proc(t: ^testing.T) {
 
 @(test)
 closing_a_window_detaches_its_address_request :: proc(t: ^testing.T) {
-	s := e2e.start(t)
+	s      := e2e.start(t)
 	context = s.ctx
-	app := s.app
+	app    := s.app
 	Stage :: enum { Queued, Posted, Retried }
+
 	for stage in [Stage.Queued, Stage.Posted, Stage.Retried] {
 		window := memory.new(browser.Browser_Window, context.allocator) or { testing.expect(t, false); return }
 		window.own.urlbar.typed = strings.clone("about:history", context.allocator) or_else ""
@@ -117,19 +120,20 @@ closing_a_window_detaches_its_address_request :: proc(t: ^testing.T) {
 // Step only the control channel. The worker cannot publish between the wait and its first check.
 @(test)
 load_wait_distinguishes_suggestions_from_navigation :: proc(t: ^testing.T) {
-	s := e2e.start(t)
+	s      := e2e.start(t)
 	context = s.ctx
-	app := s.app
+	app    := s.app
 	window := browser.active_window(app)
-	tab := browser.current_tab(app)
+	tab    := browser.current_tab(app)
 	testing.expect(t, browser.navigate(app, tab, "about:config", origin = .User))
+
 	for commit in [false, true] {
 		browser.urlbar_submit(app, window, .None, commit = commit)
 		testing.expect(t, window.own.urlbar.pending != nil, "the address request is queued")
 		outcome: browser.Control_Outcome
 		defer browser.control_outcome_free(&outcome)
 		call := browser.control_call(&outcome)
-		_ = browser.control_wait(app, &call, tab, .Load)
+		_     = browser.control_wait(app, &call, tab, .Load)
 		browser.remote_tick(app)
 		testing.expect(t, outcome.done == !commit, "only Enter holds the load wait")
 		testing.expect(t, browser.tab_loaded(app, tab), "the document stays loaded for event subscribers")

@@ -38,7 +38,7 @@ a_block_that_grows_moves_and_its_old_place_is_poison :: proc(t: ^testing.T) {
 	_     = collections.resize(&list, int(POISON_TEST_BYTES))
 	defer collections.destroy(&list)
 	old := list.data
-	_ = collections.append(&list, 1)
+	_    = collections.append(&list, 1)
 	testing.expect(t, list.data != old)
 	testing.expect(t, all_poison(old, POISON_TEST_BYTES))
 }

@@ -125,15 +125,15 @@ Start :: struct {
 
 // A Wren that answers. What it could not do is said on standard error.
 start :: proc(w: ^Wren, o: Start) -> bool {
-	env := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&env, QUIET_ENV)
-	_ = collections.append_slice(&env, o.env)
+	env   := collections.array_make(string, 0, context.temp_allocator)
+	_      = collections.append_slice(&env, QUIET_ENV)
+	_      = collections.append_slice(&env, o.env)
 	extra := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&extra, o.extra)
+	_      = collections.append_slice(&extra, o.extra)
 	if o.url != "" { _ = collections.append(&extra, o.url) }
 	// (the engine's compiled code shared on the disk, as a test's: a throwaway profile would compile it at each start, for half a minute under load)
 	cwd, _ := os.working_directory(context.temp_allocator)
-	_ = collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ?"": fmt.temp("{}/{}", cwd, WASM_CACHE)))
+	_       = collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ?"": fmt.temp("{}/{}", cwd, WASM_CACHE)))
 	opt := api.Launch_Options {exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.to_slice(&extra), no_address = o.url != "" || o.no_url,
 		start = {env = collections.to_slice(&env), stderr = {file = o.stderr}}}
 	why: string

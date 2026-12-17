@@ -57,7 +57,7 @@ rule_blocks_nesting_bounded :: proc(t: ^testing.T) {
 	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, " }") }
 
 	_, _ = strings.builder_write_string(&sb, " .after { }")
-	s := parse_stylesheet(strings.to_string(&sb), opt)
+	s   := parse_stylesheet(strings.to_string(&sb), opt)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, s.errors.count > 0, "the depth limit was reported")
 	testing.expect(t, len(s.rules) == 2 && s.rules[1].selector_text == ".after", "what follows the deep block is read")

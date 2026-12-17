@@ -73,8 +73,8 @@ nested_worker_request :: proc(p: ^Page, src, name: string, owner: u32, javascrip
 	n := (memory.new(Nested_Worker, context.allocator) or_else nil)
 	n.link, n.owner = l, owner
 	n.self = object_create(p, &nested_worker_vt, n, owner)
-	_ = collections.array_append(&g.children, n)
-	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
+	_      = collections.array_append(&g.children, n)
+	m     := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id    = .Child_Create, nested_id(n)
 	m.text, m.text2 = (strings.clone(u.href, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else "")
 	m.code = (javascript ?1: 0) | (module ?2: 0) | (image != nil ?4: 0)

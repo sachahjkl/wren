@@ -118,7 +118,7 @@ sibling_match_gives_the_full_match :: proc(t: ^testing.T) {
 
 	for h in collections.array_to_slice(&spans)[:6] {
 		c := style_of(st, h)
-		_ = collections.array_append(&color_of, c.color.b == 1 ?'b': c.color.r == 1 ?'r': '-')
+		_  = collections.array_append(&color_of, c.color.b == 1 ?'b': c.color.r == 1 ?'r': '-')
 	}
 
 	testing.expect_value(t, string(collections.array_to_slice(&color_of)), "br----")

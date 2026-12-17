@@ -29,7 +29,7 @@ fmt :: #import "std:format"
 noscript_as_text :: proc(d: ^dom.Document) {
 	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, d.root)
+	_      = collections.array_append(&stack, d.root)
 
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})

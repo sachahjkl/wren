@@ -269,7 +269,7 @@ synthetic_header :: proc() -> collections.Array(u8) {
 	v    := cat(uint_element(0xB0, 64), uint_element(0xBA, 48))
 	a    := cat(element(0xB5, []u8 {0x40, 0xE7, 0x70, 0, 0, 0, 0, 0}), uint_element(0x9F, 2))
 	head: collections.Array(u8)
-	_ = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
+	_       = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
 	t1     := cat(uint_element(0xD7, 1), uint_element(0x83, 1), element(0x86, transmute([]u8) string("V_VP9")), element(0xE0, collections.to_slice(&v)))
 	t2     := cat(uint_element(0xD7, 2), uint_element(0x83, 2), element(0x86, transmute([]u8) string("A_OPUS")), element(0x63A2, collections.to_slice(&head)), element(0xE1, collections.to_slice(&a)))
 	tracks := cat(element(0xAE, collections.to_slice(&t1)), element(0xAE, collections.to_slice(&t2)))

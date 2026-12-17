@@ -232,7 +232,7 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 		if method != 0 && method != 8 do return nil, .Unsupported
 		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
 		if (collections.get(&seen, lower) or_else {}) do return nil, .Bad_Entry // the same file twice (case-insensitive for Windows): which one wins is ambiguous
-		_ = collections.set(&seen, lower, true)
+		_      = collections.set(&seen, lower, true)
 		total += i64(size)
 		if total > s.package_max_bytes do return nil, .Too_Large
 		_ = collections.append(&out, Zip_Entry {.name, .method, .crc, packed = int(packed), size = int(size), local = int(local)})

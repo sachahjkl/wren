@@ -81,17 +81,17 @@ cdp_bidi_evaluate_result :: proc(wren_result: json_obj) -> string {
 	inner, _ := (json.object_get(&wren_result, "result") or_else nil).(json_obj)
 	kind, _  := remote.param_string(inner, "type")
 	b        := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&b, `{"type":"success","result":`)
+	_, _      = strings.builder_write_string(&b, `{"type":"success","result":`)
 	switch kind {
 	case "string":
 		v, _ := remote.param_string(inner, "value")
-		_, _ = fmt.write(&b, `{{"type":"string","value":{}}}`, base.json_quote(v))
+		_, _  = fmt.write(&b, `{{"type":"string","value":{}}}`, base.json_quote(v))
 	case "number":
 		v, _ := remote.param_float(inner, "value")
-		_, _ = fmt.write(&b, `{{"type":"number","value":{}}}`, v)
+		_, _  = fmt.write(&b, `{{"type":"number","value":{}}}`, v)
 	case "boolean":
 		v, _ := remote.param_bool(inner, "value")
-		_, _ = fmt.write(&b, `{{"type":"boolean","value":{}}}`, v)
+		_, _  = fmt.write(&b, `{{"type":"boolean","value":{}}}`, v)
 	case "undefined", "":
 		_, _ = strings.builder_write_string(&b, `{"type":"undefined"}`)
 	case:
@@ -103,15 +103,15 @@ cdp_bidi_evaluate_result :: proc(wren_result: json_obj) -> string {
 
 // browsingContext.getTree: one context per top-level tab.
 cdp_bidi_tree_result :: proc(app: ^App) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&b, `{"contexts":[`)
+	b     := strings.builder_make(0, context.temp_allocator)
+	_, _   = strings.builder_write_string(&b, `{"contexts":[`)
 	first := true
 
 	for t in tabs_all(app) {
 		if t.view != nil do continue
 		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		_, _ = fmt.write(&b, `{{"context":"{}","url":{},"children":[],"userContext":"default"}}`, t.id, base.json_quote(t.url))
+		_, _  = fmt.write(&b, `{{"context":"{}","url":{},"children":[],"userContext":"default"}}`, t.id, base.json_quote(t.url))
 	}
 
 	_, _ = strings.builder_write_string(&b, "]}")
@@ -130,7 +130,7 @@ cdp_bidi_event :: proc(cl: ^Cdp_Client, wren_name: string, tab: u64, url: string
 
 @(private = "file")
 cdp_bidi_emit :: proc(cl: ^Cdp_Client, method, params: string) {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, `{{"type":"event","method":{},"params":{}}}`, base.json_quote(method), params)
 	cdp_frame_text(cl, strings.to_string(&b))
 }

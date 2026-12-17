@@ -71,12 +71,12 @@ console_eval_row :: proc(app: ^App, t: ^Tab, row_h: f32) {
 			c.open = false
 			Effect :: struct { app: ^App, tab: u64, document: u32, source: string }
 			allocator := ui.frame_effect_allocator()
-			effect := memory.new(Effect, allocator) or { return }
-			owned := strings.clone(source, allocator) or { return }
-			effect^ = {app, t.id, t.page.tag, owned}
+			effect    := memory.new(Effect, allocator) or { return }
+			owned     := strings.clone(source, allocator) or { return }
+			effect^    = {app, t.id, t.page.tag, owned}
 			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 					effect := (^Effect)(data)
-					tab := tab_find(effect.app, effect.tab)
+					tab    := tab_find(effect.app, effect.tab)
 					if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 					tab.conlog.evaluating = true
 					page.js_console_eval(console_target(tab), effect.source)
@@ -115,7 +115,7 @@ console_update_after_build :: proc(app: ^App, tab: ^Tab, console: ^Con_Eval, for
 	effect^ = {app, tab.id, tab.page.tag, console, force}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 			console_eval_update(effect.console, effect.force)
 			request_frames(effect.app, 1)

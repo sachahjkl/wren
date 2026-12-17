@@ -233,7 +233,7 @@ api_host_mutation_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u
 	mo.page, mo.instance, mo.notify, mo.user = c.page, c.owner, notify, u32(user)
 	h      := object_create(c.page, &mo_vt, mo, c.owner)
 	mo.self = h
-	_ = collections.array_append(&js_dom_state(c.page).observers.list, mo)
+	_       = collections.array_append(&js_dom_state(c.page).observers.list, mo)
 	return h
 }
 

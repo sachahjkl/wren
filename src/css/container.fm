@@ -68,7 +68,7 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 
 		if i >= len(vs) do break
 		k := cq_in_parens(vs[i:i + 1], a) or_return
-		_ = collections.append(&kids, k)
+		_  = collections.append(&kids, k)
 		i += 1
 
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }

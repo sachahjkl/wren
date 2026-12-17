@@ -99,7 +99,7 @@ process_logger :: proc "contextless" () -> (Logger, bool) {
 }
 
 process_allocator :: #force_inline proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator {transmute(rawptr) tracker_proc, &tracker} }
+	#if TRACK_MEMORY { return Allocator { transmute(rawptr) tracker_proc, &tracker } }
 	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() }
 	return os.heap_allocator()
 }
@@ -107,7 +107,7 @@ process_allocator :: #force_inline proc "contextless" () -> Allocator {
 // For data kept until the process ends on purpose (built once, never replaced): never reported as a leak. Frees are
 // allowed (a table rebuilt by a test), the block is then forgotten like any other.
 permanent_allocator :: proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator {transmute(rawptr) tracker_proc, &permanent_marker} }
+	#if TRACK_MEMORY { return Allocator { transmute(rawptr) tracker_proc, &permanent_marker } }
 	return process_allocator()
 }
 
@@ -156,7 +156,7 @@ mem_report :: proc(title: string, file: string = "") -> (problems: int) {
 			g        := collections.get(&groups, k) or_else Group {loc = e.loc, stack = e.stack}
 			g.blocks += 1
 			g.bytes  += e.size
-			_ = collections.set(&groups, k, g)
+			_         = collections.set(&groups, k, g)
 		}
 
 		bad, _ := slice.clone(collections.to_slice(&tracker.bad), context.allocator)
@@ -191,7 +191,7 @@ mem_report :: proc(title: string, file: string = "") -> (problems: int) {
 		} else if path := os.get_env("WREN_MEMTRACK_REPORT", context.temp_allocator); path != "" {
 			if fd, err := os.open(path, os.File_Flags { .Write } | os.File_Flags { .Create } | os.File_Flags { .Append }); err == .None {
 				_, _ = os.write_string(fd, text)
-				_ = os.close(fd)
+				_    = os.close(fd)
 			}
 		}
 		return int(st.live_blocks + st.bad_frees)

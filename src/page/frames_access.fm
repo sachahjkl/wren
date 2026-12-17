@@ -262,12 +262,12 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 	put :: proc(b: ^collections.Array(u8), v: u64) {
 		x     := u64le(v)
 		bytes := transmute([8]u8) x
-		_ = collections.append_slice(b, bytes)
+		_      = collections.append_slice(b, bytes)
 	}
 	Copy :: struct { from, parent: base.Handle }
-	stack := collections.array_make(Copy, 0, context.temp_allocator)
-	moved := collections.array_make(Copy, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, Copy {node, base.NIL_HANDLE})
+	stack  := collections.array_make(Copy, 0, context.temp_allocator)
+	moved  := collections.array_make(Copy, 0, context.temp_allocator)
+	_       = collections.array_append(&stack, Copy {node, base.NIL_HANDLE})
 	sd, dd := src.doc, dst.doc
 
 	for stack.count > 0 {
@@ -328,7 +328,7 @@ move_custom_element :: proc(src, dst: ^Page, from, to: base.Handle) {
 	collections.map_remove(&sc.state, from)
 	collections.map_remove(&sc.moved_in, from)
 	dc := &js_dom_state(dst).ce
-	_ = collections.map_set(&dc.state, to, CE_STATE_CUSTOM)
+	_   = collections.map_set(&dc.state, to, CE_STATE_CUSTOM)
 	if owner != page_id(dst) { _ = collections.map_set(&dc.moved_in, to, owner) }
 	_ = collections.map_set(&dst.doc.ce_custom, to, true)
 	mo_hook_update(dst)

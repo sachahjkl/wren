@@ -330,9 +330,9 @@ client_create :: proc(m: ^Manager, origin: string, wake: proc(c: ^Client), user:
 	c.wake, c.user = wake, user
 	c.queue        = collections.array_make(Event, 0, context.allocator)
 	c.conns        = collections.array_make(^Connection, 0, context.allocator)
-	_ = collections.set(&m.clients, c.id, c)
-	o         := origin_get(m, origin)
-	o.clients += 1
+	_  = collections.set(&m.clients, c.id, c)
+	o := origin_get(m, origin)
+	o.clients   += 1
 	o.idle_since = 0
 	return c
 }
@@ -439,7 +439,7 @@ push_event :: proc(c: ^Client, ev: Event) {
 
 // <profile>/idb/<key with every byte outside [a-z0-9.-] as _XX>: the files of the origin are this, a generation and an extension.
 origin_stem :: proc(m: ^Manager, key: string) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, m.dir)
 	_, _ = strings.builder_write_string(&b, "/idb/")
 	base.write_file_stem(&b, key)
@@ -568,7 +568,7 @@ db_state :: proc(o: ^Origin, name: string) -> ^Db_State {
 	ds     := (memory.new(Db_State, context.allocator) or_else nil)
 	ds.o    = o
 	ds.name = (strings.clone(name, context.allocator) or_else "")
-	_ = collections.set(&o.dbs, ds.name, ds)
+	_       = collections.set(&o.dbs, ds.name, ds)
 	return ds
 }
 
@@ -641,7 +641,7 @@ open_database :: proc(c: ^Client, name: string, version: u64, has_version: bool)
 	req.client = c
 	req.name   = (strings.clone(name, context.allocator) or_else "")
 	req.version, req.has_version = version, has_version
-	_ = collections.append(&ds.queue, req)
+	_   = collections.append(&ds.queue, req)
 	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id
@@ -659,7 +659,7 @@ delete_database :: proc(c: ^Client, name: string) -> u64 {
 	req.kind   = .Delete
 	req.client = c
 	req.name   = (strings.clone(name, context.allocator) or_else "")
-	_ = collections.append(&ds.queue, req)
+	_   = collections.append(&ds.queue, req)
 	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id

@@ -160,9 +160,9 @@ short_sentence :: proc(s: string) -> string {
 
 write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 	id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
-	_, _ = strings.builder_write_string(b, latest ?"      <article class=\"release latest\" id=\"v": "      <article class=\"release\" id=\"v")
-	_, _ = strings.builder_write_string(b, id)
-	_, _ = strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
+	_, _   = strings.builder_write_string(b, latest ?"      <article class=\"release latest\" id=\"v": "      <article class=\"release\" id=\"v")
+	_, _   = strings.builder_write_string(b, id)
+	_, _   = strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
 	if r.date != "" {
 		_, _ = strings.builder_write_string(b, "          <p class=\"release-date\"><time datetime=\"")
 		_, _ = strings.builder_write_string(b, r.date)
@@ -261,8 +261,8 @@ stamp_download_links :: proc(page, version: string) -> string {
 	for {
 		at := strings.index_string(rest, DOWNLOAD_PREFIX)
 		if at < 0 do break
-		at += len(DOWNLOAD_PREFIX)
-		_, _ = strings.builder_write_string(&b, rest[:at])
+		at    += len(DOWNLOAD_PREFIX)
+		_, _   = strings.builder_write_string(&b, rest[:at])
 		rest   = rest[at:]
 		slash := strings.index_byte(rest, '/')
 		if slash < 0 do break
@@ -272,7 +272,7 @@ stamp_download_links :: proc(page, version: string) -> string {
 		_, _ = strings.builder_write_string(&b, version)
 		_, _ = strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
 		_, _ = strings.builder_write_string(&b, version)
-		_ = strings.builder_write_byte(&b, '-')
+		_    = strings.builder_write_byte(&b, '-')
 		rest = rest[slash + len(file):]
 	}
 

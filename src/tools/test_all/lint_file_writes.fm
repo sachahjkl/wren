@@ -54,8 +54,8 @@ code_of_line :: proc(line: string, allocator: Allocator = context.temp_allocator
 			}
 
 			i += 1
-			_ = strings.builder_write_byte(&b, c)
-			_ = strings.builder_write_byte(&b, c)
+			_  = strings.builder_write_byte(&b, c)
+			_  = strings.builder_write_byte(&b, c)
 		case:
 			_ = strings.builder_write_byte(&b, c)
 		}

@@ -162,7 +162,7 @@ context_menu_keyboard_after_build :: proc(app: ^App, tab: ^Tab) {
 	effect^ = {app, tab.id, tab.page.tag}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab != nil && tab.page != nil && tab.page.tag == effect.tag {
 				page_context_menu_keyboard(effect.app, tab)
 			}
@@ -371,31 +371,31 @@ Context_Edit :: enum { Cut, Copy, Paste, Selection }
 context_edit_after_build :: proc(app: ^App, tab: ^Tab, field: base.Handle, kind: Context_Edit, text: string = "") {
 	Effect :: struct { app: ^App, tab: u64, tag: u32, field: base.Handle, kind: Context_Edit, text: string }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(text, allocator) or { return }
-	effect^ = {app, tab.id, tab.page.tag, field, kind, owned}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(text, allocator) or { return }
+	effect^    = {app, tab.id, tab.page.tag, field, kind, owned}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.tag do return
 			if effect.kind == .Selection { copy_selection(effect.app, tab); return }
 			document := tab.page
-			field := effect.field
+			field    := effect.field
 			if document.formctl == nil || dom.get(document.doc, field) == nil do return
 			form := page.page_forms(document)
 			if effect.kind != .Copy && !forms.is_mutable(form, field) do return
 			if effect.kind != .Paste && forms.kind(form, field) == .Input && forms.input_type(form, field) == .Password do return
 			switch effect.kind {
 			case .Cut:
-				if page.dispatch_event(document, field, {type = "cut", bubbles = true, cancelable = true}) {
+				if page.dispatch_event(document, field, { type = "cut", bubbles = true, cancelable = true }) {
 					if copied := forms.cut(form, field); copied != "" { clip_set(copied) }
 				}
 			case .Copy:
-				if page.dispatch_event(document, field, {type = "copy", bubbles = true, cancelable = true}) {
+				if page.dispatch_event(document, field, { type = "copy", bubbles = true, cancelable = true }) {
 					if copied := forms.copy_text(form, field); copied != "" { clip_set(copied) }
 				}
 			case .Paste:
-				if page.dispatch_event(document, field, {type = "paste", bubbles = true, cancelable = true, data = effect.text}) {
+				if page.dispatch_event(document, field, { type = "paste", bubbles = true, cancelable = true, data = effect.text }) {
 					forms.paste(form, field, effect.text)
 				}
 			case .Selection:
@@ -407,12 +407,12 @@ context_edit_after_build :: proc(app: ^App, tab: ^Tab, field: base.Handle, kind:
 context_open_after_build :: proc(app: ^App, tab: ^Tab, address: string, kind: Context_Open) {
 	Effect :: struct { app: ^App, tab: u64, tag: u32, address: string, kind: Context_Open }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	copied := strings.clone(address, allocator) or { return }
-	effect^ = {app, tab.id, tab.page.tag, copied, kind}
+	effect    := memory.new(Effect, allocator) or { return }
+	copied    := strings.clone(address, allocator) or { return }
+	effect^    = {app, tab.id, tab.page.tag, copied, kind}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.tag do return
 			switch effect.kind {
 			case .Link: navigate(effect.app, tab, effect.address, tab.page, user_activation = true)
@@ -543,18 +543,18 @@ follow_link :: proc(app: ^App, t: ^Tab, href: string, link: base.Handle) {
 // `origin` and `from` as in navigate: the default is a document's choice, which gets no privilege (nav_trust.odin).
 open_in_new_tab :: proc(app: ^App, address: string, from: ^page.Page = nil, origin: Nav_Origin = Nav_Origin.Page) {
 	Effect :: struct { app: ^App, address: string, from: u64, origin: Nav_Origin }
-	local := Effect {app, address, page.page_id(from) if from != nil else 0, origin}
+	local  := Effect { app, address, page.page_id(from) if from != nil else 0, origin }
 	effect := &local
 	if ui.frame_effects_deferred() {
-		allocator := ui.frame_effect_allocator()
-		effect = memory.new(Effect, allocator) or { return }
-		owned := strings.clone(address, allocator) or { return }
-		effect^ = local
+		allocator     := ui.frame_effect_allocator()
+		effect         = memory.new(Effect, allocator) or { return }
+		owned         := strings.clone(address, allocator) or { return }
+		effect^        = local
 		effect.address = owned
 	}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			from := page.page_by_id(effect.from)
+			from   := page.page_by_id(effect.from)
 			if effect.from != 0 && from == nil do return
 			keep := strings.clone(effect.address, context.temp_allocator) or { return }
 			tab_open(effect.app, keep, from, effect.origin)

@@ -292,9 +292,9 @@ DEMOS := [100]Demo {
 Demos_Source :: enum u8 { Preference, Package, Repository, Server }
 
 Demo_Files :: struct {
-	local_base: string,
-	local_source: Demos_Source,
-	performance_base: string,
+	local_base:        string,
+	local_source:      Demos_Source,
+	performance_base:  string,
 	performance_pages: collections.Map(string, bool),
 }
 
@@ -304,21 +304,22 @@ demos_prepare :: proc(app: ^App) {
 	if executable_folder == "" do return
 
 	allocator := base.process_allocator()
-	files := &app.demo_files
+	files     := &app.demo_files
 	package_folder := jpath(executable_folder, "demos")
-	repository := repository_of(executable_folder)
+	repository     := repository_of(executable_folder)
 	if is_file(jpath(package_folder, "index.html")) {
-		files.local_base = file_url_of_dir(package_folder, allocator)
+		files.local_base   = file_url_of_dir(package_folder, allocator)
 		files.local_source = .Package
 	} else if repository != "" {
-		files.local_base = file_url_of_dir(jpath(repository, "examples", "site"), allocator)
+		files.local_base   = file_url_of_dir(jpath(repository, "examples", "site"), allocator)
 		files.local_source = .Repository
 	}
 
 	if repository == "" do return
-	performance_folder := jpath(repository, "build", "perf")
+	performance_folder    := jpath(repository, "build", "perf")
 	files.performance_base = file_url_of_dir(performance_folder, allocator)
 	files.performance_pages.allocator = allocator
+
 	for demo in DEMOS {
 		if !demo.perf || demo.path == "" do continue
 		if is_file(jpath(performance_folder, demo.path)) {
@@ -328,7 +329,7 @@ demos_prepare :: proc(app: ^App) {
 }
 
 demos_release :: proc(app: ^App) {
-	files := &app.demo_files
+	files     := &app.demo_files
 	allocator := base.process_allocator()
 	memory.free(files.local_base, allocator)
 	memory.free(files.performance_base, allocator)
@@ -470,10 +471,10 @@ demos_html :: proc(app: ^App) -> string {
 	base_url, source := demos_base(app)
 	server := demos_server(app)
 	sb     := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
-	_, _ = strings.builder_write_string(&sb, DEMOS_STYLE)
-	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
-	_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
+	_, _    = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
+	_, _    = strings.builder_write_string(&sb, DEMOS_STYLE)
+	_, _    = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
+	_, _    = strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, server, {.Quote})
 	_, _ = strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
 	base.write_escaped(&sb, base_url, {.Quote})
@@ -496,7 +497,7 @@ demos_html :: proc(app: ^App) -> string {
 		for d in DEMOS {
 			if d.theme != theme do continue
 			href := demo_href(app, d, base_url)
-			_, _ = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
+			_, _  = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
 				_, _ = strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})

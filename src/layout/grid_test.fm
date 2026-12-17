@@ -396,7 +396,7 @@ grid_hostile :: proc(t: ^testing.T) {
 		testing.expect(t, g_rect(f, "c").min.x >= 0, "clamped lines still lay out")
 	}
 	; {
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb  := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
 
 		for i in 0..<100_000 {
@@ -404,8 +404,8 @@ grid_hostile :: proc(t: ^testing.T) {
 		}
 
 		_, _ = strings.builder_write_string(&sb, "</div></body>")
-		t0 := time.monotonic_now()
-		f  := fixture_load(strings.to_string(&sb))
+		t0  := time.monotonic_now()
+		f   := fixture_load(strings.to_string(&sb))
 		defer g_unload(f)
 		ms := time.duration_milliseconds(time.monotonic_since(t0))
 		// 10000 rows of 2px; the last item ends the last row (of a page less its classic scroll bar)
@@ -416,13 +416,13 @@ grid_hostile :: proc(t: ^testing.T) {
 	; {
 		set := settings_default()
 		set.grid_max_items = 1000
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb  := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
 
 		for _ in 0..<1500 { _, _ = strings.builder_write_string(&sb, "<i></i>") }
 
 		_, _ = strings.builder_write_string(&sb, `<i id=over></i></div></body>`)
-		f := fixture_load(strings.to_string(&sb), o = {set = &set})
+		f   := fixture_load(strings.to_string(&sb), o = {set = &set})
 		defer g_unload(f)
 		expect_box(t, f, "over", 0, 0, 0, 0) // past layout.grid.max_items: no box
 	}
@@ -461,7 +461,7 @@ grid_subgrid :: proc(t: ^testing.T) {
 grid_vs_flex_timing :: proc(t: ^testing.T) {
 	if base.perf_skip("grid_vs_flex_timing: the layout time of 10000 items, grid against flex") { return }
 	make_page :: proc(container: string) -> string {
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb  := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
 		_, _ = strings.builder_write_string(&sb, container)
 		_, _ = strings.builder_write_string(&sb, `">`)

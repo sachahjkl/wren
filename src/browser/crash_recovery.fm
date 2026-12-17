@@ -241,23 +241,23 @@ marker_process_alive :: proc(pid: u32, created: u64) -> bool {
 Recovery_Banner :: enum u8 { None, Closed, Twice }
 
 Recovery :: struct {
-	active:     bool, // this process keeps the marker and the snapshot
-	closing:    bool,
-	kind:       Start_Kind,
-	banner:     Recovery_Banner, // the bar under the toolbar (crash_banner.odin)
-	restored:   int, // tabs opened again
-	prev:       Run_Marker, // the run that ended
-	self:       Run_Marker,
-	dir:        string, // the profile folder (owned)
-	text:       string, // the snapshot waiting for the tabs to open (owned)
-	backup:     string, // the file the tabs of a twice-crashed session are in (owned)
+	active:      bool, // this process keeps the marker and the snapshot
+	closing:     bool,
+	kind:        Start_Kind,
+	banner:      Recovery_Banner, // the bar under the toolbar (crash_banner.odin)
+	restored:    int, // tabs opened again
+	prev:        Run_Marker, // the run that ended
+	self:        Run_Marker,
+	dir:         string, // the profile folder (owned)
+	text:        string, // the snapshot waiting for the tabs to open (owned)
+	backup:      string, // the file the tabs of a twice-crashed session are in (owned)
 	backup_read: ^Backup_Read,
-	last:       string, // what recovery.txt holds (owned)
-	report:     string, // the crash report the session before this one left, "" none (crash_report_begin; owned)
-	dirty:      bool,
-	inflight:   bool, // a write of the snapshot is out
-	marking:    bool, // the write of the stable marker is out
-	snap_timer: base.Handle,
+	last:        string, // what recovery.txt holds (owned)
+	report:      string, // the crash report the session before this one left, "" none (crash_report_begin; owned)
+	dirty:       bool,
+	inflight:    bool, // a write of the snapshot is out
+	marking:     bool, // the write of the stable marker is out
+	snap_timer:  base.Handle,
 	stable_timer: base.Handle,
 	// the other files of the session and the profile's stores, written by profile_save (profile_writes.odin): kept with
 	// the snapshot, whose changes (recovery_touch) also say when session.txt must be made again
@@ -466,10 +466,10 @@ recovery_end :: proc(app: ^App) {
 	for _ in 0..<50 { if !app.recovery.inflight && !app.recovery.marking do break; host.blocking_settle(&app.blocking) }
 
 	if !host.thread_call(proc(data: rawptr) {
-		dir := (^string)(data)^
-		_ = host.file_drop(nil, profile_file(dir, MARKER_FILE))
-		_ = host.file_drop(nil, profile_file(dir, SNAPSHOT_FILE))
-	}, &app.recovery.dir, "wren-recovery-end") {
+			dir := (^string)(data)^
+			_    = host.file_drop(nil, profile_file(dir, MARKER_FILE))
+			_    = host.file_drop(nil, profile_file(dir, SNAPSHOT_FILE))
+		}, &app.recovery.dir, "wren-recovery-end") {
 		log.error("cannot start the recovery cleanup worker")
 	}
 	app.recovery.active = false
@@ -510,7 +510,7 @@ recovery_show_details :: proc(app: ^App) {
 recovery_restore_backup :: proc(app: ^App) {
 	if app.recovery.backup == "" || app.recovery.backup_read != nil || app.recovery.closing do return
 	allocator := base.process_allocator()
-	job := memory.new(Backup_Read, allocator) or { return }
+	job       := memory.new(Backup_Read, allocator) or { return }
 	job.app, job.window = app, active_window(app).id
 	job.path = strings.clone(app.recovery.backup, allocator) or {
 		memory.free(job, allocator)
@@ -522,8 +522,8 @@ recovery_restore_backup :: proc(app: ^App) {
 
 @(private)
 Backup_Read :: struct {
-	app: ^App,
-	window: int,
+	app:        ^App,
+	window:     int,
 	path, text: string,
 }
 

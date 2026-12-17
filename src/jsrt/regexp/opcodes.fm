@@ -62,7 +62,7 @@ emit_u32 :: proc(c: ^Compiler, v: u32) {
 @(private)
 emit_jump_placeholder :: proc(c: ^Compiler) -> int {
 	pos := c.code.count
-	_ = collections.append_slice(&c.code, []u8 {0, 0, 0, 0})
+	_    = collections.append_slice(&c.code, []u8 {0, 0, 0, 0})
 	return pos
 }
 

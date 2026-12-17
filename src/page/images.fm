@@ -650,9 +650,9 @@ page_request :: proc(p: ^Page, abs: string, mode: fetch.Mode, cred: fetch.Creden
 		return r
 	}
 	if e, ok := collections.map_get(&the_pages.image_cache.entries, key); ok && can_share(p, e) {
-		r.entry = e
-		_ = collections.array_append(&e.requests, r)
-		r.shared         = true
+		r.entry  = e
+		_        = collections.array_append(&e.requests, r)
+		r.shared = true
 		p.images.shared += 1
 		r.state = e.state == .Ready ? .Ready: (e.state == .Broken ? .Broken: .Probing)
 		return r
@@ -753,12 +753,12 @@ entry_start :: proc(p: ^Page, r: ^Img_Request, data: []byte) {
 	the_pages.image_cache.settings = p.settings.images
 	the_pages.image_cache.limit    = p.settings.images.cache_max_bytes
 	if old, ok := collections.map_get(&the_pages.image_cache.entries, e.key); ok { entry_unmap(old); if old.requests.count == 0 { entry_destroy(old) } }
-	_ = collections.map_set(&the_pages.image_cache.entries, e.key, e)
-	_ = collections.map_set(&the_pages.image_cache.by_id, e.id, e)
+	_        = collections.map_set(&the_pages.image_cache.entries, e.key, e)
+	_        = collections.map_set(&the_pages.image_cache.by_id, e.id, e)
 	e.in_map = true
-	_ = collections.array_append(&e.requests, r)
-	r.entry = e
-	r.state = .Probing
+	_        = collections.array_append(&e.requests, r)
+	r.entry  = e
+	r.state  = .Probing
 	entry_account(e)
 	e.probe = images.submit(the_pages.image_cache.port, images.job_make(.Probe, e.blob, decode_options(&the_pages.image_cache.settings, e), IMAGE_PRIORITY_WAITED_ON, e))
 	if e.probe == 0 {
@@ -1150,10 +1150,10 @@ selection_signature :: proc(p: ^Page, el: ^Img_Element, env: css.Media_Env) -> s
 		found := false
 
 		for name in names {
-			v, ok := dom.get_attribute(d, h, name)
-			_, _ = strings.builder_write_string(b, ok ?"1": "0")
-			_, _ = strings.builder_write_string(b, v)
-			_ = strings.builder_write_byte(b, 0)
+			v, ok  := dom.get_attribute(d, h, name)
+			_, _    = strings.builder_write_string(b, ok ?"1": "0")
+			_, _    = strings.builder_write_string(b, v)
+			_       = strings.builder_write_byte(b, 0)
 			found ||= ok && name != "src" && name != "crossorigin" && name != "loading" && name != "type"
 		}
 
@@ -1164,7 +1164,7 @@ selection_signature :: proc(p: ^Page, el: ^Img_Element, env: css.Media_Env) -> s
 	if parent := dom.get(d, n.parent); parent != nil && parent.kind == .Element && parent.name == "picture" {
 		for c := parent.first_child; c != base.NIL_HANDLE && c != el.node; c = dom.get(d, c).next {
 			if cn := dom.get(d, c); cn.kind == .Element && cn.name == "source" {
-				_, _ = strings.builder_write_string(&b, "|s")
+				_, _         = strings.builder_write_string(&b, "|s")
 				responsive ||= add(&b, d, c, []string {"srcset", "sizes", "media", "type"})
 			}
 		}
@@ -1686,7 +1686,7 @@ svg_raster_done :: proc(e: ^Cache_Entry, j: ^images.Job) {
 		return
 	}
 	the_pages.image_cache.next_id += 1
-	_ = collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = j.image.width, h = j.image.height, image = j.image, last_shown = the_pages.image_cache.epoch})
+	_       = collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = j.image.width, h = j.image.height, image = j.image, last_shown = the_pages.image_cache.epoch})
 	j.image = nil
 	keep   := max(the_pages.image_cache.settings.svg_max_rasters, 1)
 
@@ -1891,7 +1891,7 @@ images_drain_evicted :: proc(out: ^collections.Array(u64)) {
 Image_Stats :: struct { entries, bytes, limit: int, decoder: images.Decoder_Stats, started, shared, elements, requests: int }
 
 images_stats :: proc(p: ^Page) -> Image_Stats {
-	s := images_page_stats(p)
+	s        := images_page_stats(p)
 	s.decoder = images.decoder_stats()
 	return s
 }

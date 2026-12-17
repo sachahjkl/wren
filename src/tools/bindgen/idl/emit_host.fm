@@ -102,13 +102,13 @@ host_result_type :: proc(t: Type) -> string {
 
 // The prototype the host must implement, e.g. "URL_get :: proc(c: ^Call, url: Api_URL, component: Api_URLComponent) -> (string, Api_Error)".
 host_prototype :: proc(cfg: Host_Config, d: ^Decl) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "{} :: proc(c: ^{}", host_procedure_name(cfg, d.host_name), cfg.call_type)
 
 	for p in d.params { _, _ = fmt.write(&b, ", {}: {}", p.name, host_param_type(p)) }
 
 	_, _ = strings.builder_write_string(&b, ")")
-	r := host_result_type(d.result)
+	r   := host_result_type(d.result)
 	switch {
 	case r == "" && d.raises: _, _ = fmt.write(&b, " -> {}Error", PREFIX)
 	case r == "":
@@ -392,15 +392,15 @@ emit_compact_import_table :: proc(api: ^Api, o: ^Out) {
 		mi, mok := collections.get(&mod_idx, d.module.name)
 		if !mok {
 			mi = mods.count
-			_ = collections.set(&mod_idx, d.module.name, mi)
-			_ = collections.append(&mods, d.module.name)
+			_  = collections.set(&mod_idx, d.module.name, mi)
+			_  = collections.append(&mods, d.module.name)
 		}
 		sig     := abi_sig_code(d.abi)
 		si, sok := collections.get(&sig_idx, sig)
 		if !sok {
 			si = sigs.count
-			_ = collections.set(&sig_idx, sig, si)
-			_ = collections.append(&sigs, sig)
+			_  = collections.set(&sig_idx, sig, si)
+			_  = collections.append(&sigs, sig)
 		}
 		realms: u32
 		if .Window in d.exposed { realms |= 1 }
@@ -410,8 +410,8 @@ emit_compact_import_table :: proc(api: ^Api, o: ^Out) {
 		for name in d.imports {
 			off := strings.builder_len(&names_buf)
 			_, _ = strings.builder_write_string(&names_buf, name)
-			_ = strings.builder_write_byte(&names_buf, 0)
-			_ = collections.append(&entries, Entry {.fn, name_off = off, mod_i = mi, .realms, sig_i = si})
+			_    = strings.builder_write_byte(&names_buf, 0)
+			_    = collections.append(&entries, Entry {.fn, name_off = off, mod_i = mi, .realms, sig_i = si})
 		}
 	}
 
@@ -1107,11 +1107,11 @@ digest_desc :: proc(d: ^Decl) -> string {
 		t := p.type
 		switch {
 		case t.seq:
-			el := mem_size(Type {kind = t.kind, decl = t.decl})
-			_ = strings.builder_write_byte(&b, u8('0' + el))
+			el   := mem_size(Type {kind = t.kind, decl = t.decl})
+			_     = strings.builder_write_byte(&b, u8('0' + el))
 			slot += 2
 		case t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes:
-			_ = strings.builder_write_byte(&b, p.optional ?'o': 's')
+			_     = strings.builder_write_byte(&b, p.optional ?'o': 's')
 			slot += 2
 		case t.kind == .Struct:
 			for k in 0..<len(t.decl.fields) {
@@ -1120,7 +1120,7 @@ digest_desc :: proc(d: ^Decl) -> string {
 
 			slot += len(t.decl.fields)
 		case:
-			_ = strings.builder_write_byte(&b, abi_char(d.abi.params.data[slot]))
+			_     = strings.builder_write_byte(&b, abi_char(d.abi.params.data[slot]))
 			slot += 1
 		}
 	}
@@ -1298,7 +1298,7 @@ emit_trampoline :: proc(cfg: Host_Config, o: ^Out, d: ^Decl, id: u32) {
 
 	// 4. the call + 5. the result
 	args := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&args, "&t.c")
+	_, _  = strings.builder_write_string(&args, "&t.c")
 
 	for _, i in d.params { _, _ = fmt.write(&args, ", _p{}", i) }
 

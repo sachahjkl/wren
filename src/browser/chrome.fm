@@ -276,9 +276,9 @@ navigate_address_after_build :: proc(app: ^App, tab: ^Tab, text: string, focus_p
 navigate_target_after_build :: proc(app: ^App, tab: ^Tab, target: string, focus_page: bool = false, origin: Nav_Origin = .User) {
 	Effect :: struct { app: ^App, tab: u64, target: string, focus_page: bool, origin: Nav_Origin }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(target, allocator) or { return }
-	effect^ = {app, 0, owned, focus_page, origin}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(target, allocator) or { return }
+	effect^    = {app, 0, owned, focus_page, origin}
 	if tab != nil { effect.tab = tab.id }
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)

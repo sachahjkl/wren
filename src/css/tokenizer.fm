@@ -117,7 +117,7 @@ src_text :: proc(l: ^Lexer, start, end: int) -> string {
 @(private)
 buf_rune :: proc(l: ^Lexer, r: rune) {
 	b, n := utf8.encode_rune(r)
-	_ = collections.append_slice(&l.buf, b[:n])
+	_     = collections.append_slice(&l.buf, b[:n])
 }
 
 // One-character delimiters of ASCII as slices of this table: no allocation per <delim-token>.
@@ -143,13 +143,13 @@ preprocess :: proc(input: string, allocator: Arena_Alloc) -> (out: string, clean
 			if i < len(input) && input[i] == '\n' { i += 1 }
 			_ = collections.append(&b, '\n')
 		case c == '\f':
-			_ = collections.append(&b, '\n')
+			_  = collections.append(&b, '\n')
 			i += 1
 		case c == 0:
-			_ = collections.append_slice(&b, transmute([]u8)("\uFFFD"))
+			_  = collections.append_slice(&b, transmute([]u8)("\uFFFD"))
 			i += 1
 		case c < 0x80:
-			_ = collections.append(&b, c)
+			_  = collections.append(&b, c)
 			i += 1
 		case:
 			// (the decoder is strict, as base.utf8_valid: a sequence it takes is copied as it is)
@@ -297,7 +297,7 @@ consume_string :: proc(l: ^Lexer, ending: rune) -> Token {
 	}
 	// a backslash: the text goes through the buffer from here
 	collections.clear(&l.buf)
-	_ = collections.append_slice(&l.buf, transmute([]u8)(l.src[start:end]))
+	_     = collections.append_slice(&l.buf, transmute([]u8)(l.src[start:end]))
 	l.pos = end
 
 	for {
@@ -469,7 +469,7 @@ tokenize_with_source :: proc(input: string, arena: Arena_Alloc, scratch: Arena_A
 		t     := next_token(&l)
 		if t.kind == .EOF do break
 		t.pos = u32(start)
-		_ = collections.append(&out, t)
+		_     = collections.append(&out, t)
 	}
 
 	return collections.to_slice(&out), l.src

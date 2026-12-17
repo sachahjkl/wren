@@ -292,9 +292,9 @@ jsweb_webaudio_autoplay :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "gesture", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event { type = "mousedown", bubbles = true, cancelable = true }); return "" })
-	_ = collections.set(&actions, "collect", proc(pr: ^Probe) -> string { js.collect(pr.p.js.inst); return "" })
-	_ = collections.set(&actions, "count", proc(pr: ^Probe) -> string { return fmt.temp("{}", page.web_audio_live_nodes(pr.p)) })
+	_        = collections.set(&actions, "gesture", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event { type = "mousedown", bubbles = true, cancelable = true }); return "" })
+	_        = collections.set(&actions, "collect", proc(pr: ^Probe) -> string { js.collect(pr.p.js.inst); return "" })
+	_        = collections.set(&actions, "count", proc(pr: ^Probe) -> string { return fmt.temp("{}", page.web_audio_live_nodes(pr.p)) })
 	world.settings.js.slow_script_ms = SLOW_SCRIPT_MS
 	script(t, "webaudio_autoplay", tests = 1, actions = actions)
 }
@@ -317,7 +317,7 @@ jsweb_webgl_api :: proc(t: ^testing.T) {
 	defer section_end()
 	webgl_settings()
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "frame", proc(pr: ^Probe) -> string { page.images_sync(pr.p); page.canvas_frame(pr.p); return "" })
+	_        = collections.set(&actions, "frame", proc(pr: ^Probe) -> string { page.images_sync(pr.p); page.canvas_frame(pr.p); return "" })
 	script(t, "webgl", tests = 23, actions = actions)
 }
 
@@ -342,7 +342,7 @@ jsweb_perf_timeline :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "click", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event { type = "click", bubbles = true, cancelable = true }); return "" })
+	_        = collections.set(&actions, "click", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event { type = "click", bubbles = true, cancelable = true }); return "" })
 	script(t, "perf_timeline", tests = 7, actions = actions)
 }
 
@@ -450,7 +450,7 @@ jsweb_idb_pages :: proc(t: ^testing.T) {
 	// clear site data while a connection is open
 	c       := open(t, "idb_clear")
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "clear", proc(pr: ^Probe) -> string { page.idb_clear_origin(&world.storage, page.storage_origin_key(pr.p)); return "" })
+	_        = collections.set(&actions, "clear", proc(pr: ^Probe) -> string { page.idb_clear_origin(&world.storage, page.storage_origin_key(pr.p)); return "" })
 	wait_script(c, actions)
 	close(c, tests = 1)
 }
@@ -505,9 +505,9 @@ jsweb_history :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "asked_assign", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Assign", "/jsweb/other") })
-	_ = collections.set(&actions, "asked_replace", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Replace", "/jsweb/replaced") })
-	_ = collections.set(&actions, "asked_reload", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Reload", "") })
+	_        = collections.set(&actions, "asked_assign", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Assign", "/jsweb/other") })
+	_        = collections.set(&actions, "asked_replace", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Replace", "/jsweb/replaced") })
+	_        = collections.set(&actions, "asked_reload", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Reload", "") })
 	// (two in one task: the later one takes the place of the earlier, as in the browsers)
 	_ = collections.set(&actions, "asked_last_only", proc(pr: ^Probe) -> string {
 			_ = navigation_asked(pr, "Replace", "/jsweb/last")
@@ -524,8 +524,8 @@ jsweb_media_queries :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_ = collections.set(&actions, "wide", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_WIDE, VIEW_H, 1); return "" })
-	_ = collections.set(&actions, "narrow", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_NARROW, VIEW_H, 1); return "" })
+	_        = collections.set(&actions, "wide", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_WIDE, VIEW_H, 1); return "" })
+	_        = collections.set(&actions, "narrow", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_NARROW, VIEW_H, 1); return "" })
 	script(t, "media", tests = 1, actions = actions)
 }
 

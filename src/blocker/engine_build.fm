@@ -144,7 +144,7 @@ rule_text :: proc(_: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 		collections.clear(&e.texts)
 	}
 	owned := (strings.clone(text, context.allocator) or_else "")
-	_ = collections.set(&e.texts, fid, owned)
+	_      = collections.set(&e.texts, fid, owned)
 	return owned
 }
 
@@ -271,7 +271,7 @@ text_hash :: proc "contextless" (data: []byte) -> u64 {
 // The lists' line read from their files (a list in force that is not there yet is an empty text).
 @(private)
 key_from_files :: proc(j: ^Job) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, key_head(j))
 
 	for l in j.lists {
@@ -423,7 +423,7 @@ job_compile :: proc(j: ^Job) {
 	bodies := collections.array_make([]byte, 0, context.temp_allocator)
 	adblock.builder_add(&builder, BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT)
 	made_of := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&made_of, key_head(j))
+	_, _     = strings.builder_write_string(&made_of, key_head(j))
 
 	for &l in j.lists {
 		text: string

@@ -70,7 +70,7 @@ is_import_text :: proc(r: string) -> bool { return len(r) >= 7 && base.ascii_equ
 cssom_list :: proc(e: ^Engine, s: ^Sheet) -> ^Cssom_List {
 	if s.cssom != nil do return s.cssom
 	l := (memory.new(Cssom_List, context.allocator) or_else nil)
-	_ = collections.append_slice(&l.rules, s.sheet.rules)
+	_  = collections.append_slice(&l.rules, s.sheet.rules)
 
 	for t in css.stylesheet_rule_texts(s.sheet, context.temp_allocator) { _ = collections.array_append(&l.texts, (strings.clone(t, context.allocator) or_else "")) }
 
@@ -203,8 +203,8 @@ engine_sheet_insert_rule :: proc(e: ^Engine, id: u64, text: string, index: int) 
 	if err := placement_error(collections.array_to_slice(&l.rules), r.kind, index); err != .None { return err }
 	if r.kind == .Import do return .Import
 	at_end := index == l.rules.count
-	_ = collections.insert(&l.rules, index, r)
-	_ = collections.insert(&l.texts, index, (strings.clone(t, context.allocator) or_else ""))
+	_       = collections.insert(&l.rules, index, r)
+	_       = collections.insert(&l.texts, index, (strings.clone(t, context.allocator) or_else ""))
 	rule_number(e, r)
 	s.sheet.rules = collections.array_to_slice(&l.rules)
 	if !rule_arrived(e, s, r, at_end) { rules_changed(e, s) }

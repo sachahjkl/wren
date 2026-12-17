@@ -142,7 +142,7 @@ listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Liste
 
 	if max_live > 0 && live >= max_live do return 0, .Quota
 	l := Listener {.id, type = event_type_string(atom, type), .atom, .callback, .user, .owner, .capture, .once, .passive, .work}
-	_ = collections.append(list, l)
+	_  = collections.append(list, l)
 	if d != nil { listener_counted(d, l, 1) }
 	return id, .None
 }
@@ -208,7 +208,7 @@ listeners_snapshot :: proc(list: []Listener, atom: Event_Atom, type: string, cap
 		if l.removed || !type_matches(l.atom, l.type, atom, type) || (!any_phase && l.capture != capture) { continue }
 		snap     := l
 		snap.type = ""
-		_ = collections.append(out, snap)
+		_         = collections.append(out, snap)
 	}
 }
 
@@ -334,7 +334,7 @@ remove_listener :: proc(d: ^Document, target: base.Handle, id: Listener_Id) -> E
 erase_listeners :: proc(d: ^Document, root: base.Handle) {
 	if d.node_listeners.count == 0 do return
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.append(&stack, root)
+	_      = collections.append(&stack, root)
 
 	for stack.count > 0 {
 		h := (collections.pop(&stack) or_else {})
@@ -423,7 +423,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 			cur_root        := prev_root // the root of cur_target's tree
 			anc_cur, anc_parent: base.Handle // the pair `anc` was computed for
 			anc := false
-			_ = collections.append(&path, Path_Entry {node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
+			_    = collections.append(&path, Path_Entry {node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
 			slottable      := get(d, target).slot != base.NIL_HANDLE
 			slot_in_closed := false
 			parent, is_win := get_parent(d, target, composed, to_window_ok, target)
@@ -473,7 +473,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 					break
 				} else {
 					cur_root = parent_root
-					_ = collections.append(&path, Path_Entry {node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
+					_        = collections.append(&path, Path_Entry {node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				}
 				slot_in_closed  = false
 				prev, prev_root = parent, parent_root

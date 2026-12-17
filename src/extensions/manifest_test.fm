@@ -159,8 +159,8 @@ test_manifest_limits :: proc(t: ^testing.T) {
 test_manifest_files :: proc(t: ^testing.T) {
 	s     := settings_default()
 	files := collections.map_make(string, File_Entry, 4, context.temp_allocator)
-	_ = collections.set(&files, "background.js", {size = 10})
-	_ = collections.set(&files, "popup.html", {size = 10})
+	_      = collections.set(&files, "background.js", {size = 10})
+	_      = collections.set(&files, "popup.html", {size = 10})
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)

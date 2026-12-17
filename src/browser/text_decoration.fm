@@ -270,7 +270,7 @@ deco_stroke :: proc(dc: ^draw.Context, lo, hi, line_lo, line_hi, origin, at: f32
 		for a := lo;; a += step {
 			along  := min(a, hi)
 			across := at + t * 0.5 + deco_wave(along - origin, t)
-			_ = collections.append(&points, column ?draw.Vec2 {across, along}: draw.Vec2 {along, across})
+			_       = collections.append(&points, column ?draw.Vec2 {across, along}: draw.Vec2 {along, across})
 			if a >= hi do break
 		}
 
@@ -456,7 +456,7 @@ deco_without_spaces :: proc(tp: ^Text_Paint, pieces: [][2]f32) -> [][2]f32 {
 		r, n := utf8.decode_rune_in_string(text[i:])
 		if style.is_spacer(r) {
 			a, b := lay.item_caret_x(tp.l, tp.it, i, api), lay.item_caret_x(tp.l, tp.it, i + n, api)
-			_ = collections.append(&gaps, [2]f32 {at + min(a, b), at + max(a, b)})
+			_     = collections.append(&gaps, [2]f32 {at + min(a, b), at + max(a, b)})
 		}
 		i += n
 	}

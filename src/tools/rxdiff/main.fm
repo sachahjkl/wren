@@ -363,13 +363,13 @@ random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
 		if skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// Odin-only mode: exercise the crash-triggering group+quantifier too.
 			_, _ = strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
-			q := []string {"*", "+", "?", "*?", "+?"}
+			q   := []string {"*", "+", "?", "*?", "+?"}
 			_, _ = strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 			continue
 		}
 		_, _ = strings.builder_write_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
 		if rand.next_u32(&_odin2fm_default_rng) % 4 == 0 {
-			q := []string {"*", "+", "?", "*?", "+?"}
+			q   := []string {"*", "+", "?", "*?", "+?"}
 			_, _ = strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 		}
 	}
@@ -497,8 +497,8 @@ utf16_of :: proc(s: string, allocator: Allocator = context.allocator) -> []u16 {
 			_ = collections.append(&out, u16(c))
 		} else {
 			c -= 0x10000
-			_ = collections.append(&out, u16(0xD800 + (c >> 10)))
-			_ = collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
+			_  = collections.append(&out, u16(0xD800 + (c >> 10)))
+			_  = collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
 		}
 	}
 

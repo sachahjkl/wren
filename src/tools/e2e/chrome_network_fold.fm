@@ -26,8 +26,8 @@ session :: #import "trame:testkit/session"
 @(private = "file")
 fold_world :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^Chrome_World {
 	all := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&all, []string {"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
-	_ = collections.append_slice(&all, prefs)
+	_    = collections.append_slice(&all, []string {"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
+	_    = collections.append_slice(&all, prefs)
 	w   := chrome_start(t, {size = FOLD_WINDOW, prefs = collections.to_slice(&all)}, loc)
 	why := browser.control_devtools(w.app, "network", "right")
 	testing.expectf(t, why == "", "docked at the right: {}", why, loc = loc)

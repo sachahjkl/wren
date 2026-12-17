@@ -27,8 +27,8 @@ toolkit_defines :: proc(defines: []string, toolkit: string = "") -> []string {
 	path := os.absolute_path(root, context.temp_allocator) or_else root
 	path  = strings.replace_all(path, "\\", "/", context.temp_allocator) or_else path
 	out  := collections.array_make(string, len(defines) + 1, context.temp_allocator)
-	_ = collections.append_slice(&out, defines)
-	_ = collections.append(&out, fmt.temp("WREN_TOOLKIT={}", path))
+	_     = collections.append_slice(&out, defines)
+	_     = collections.append(&out, fmt.temp("WREN_TOOLKIT={}", path))
 	return collections.to_slice(&out)
 }
 
@@ -58,9 +58,9 @@ WREN_WINDOWS_EXTRA_LIBS :: [
 wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.temp_allocator) -> [][2]string {
 	tk  := toolkit_root(toolkit)
 	out := collections.array_make([2]string, 3, allocator)
-	_ = collections.append(&out, [2]string {"wb", "src"})
-	_ = collections.append(&out, [2]string {"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
-	_ = collections.append(&out, [2]string {"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
+	_    = collections.append(&out, [2]string {"wb", "src"})
+	_    = collections.append(&out, [2]string {"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
+	_    = collections.append(&out, [2]string {"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
 	return collections.to_slice(&out)
 }
 
@@ -220,7 +220,7 @@ formula_split_extra_flags :: proc(extra: string, allocator: Allocator = context.
 		tok := tokens[i]
 		if (tok == "--define" || tok == "-D") && i + 1 < len(tokens) {
 			i += 1
-			_ = collections.append(&defs, (strings.clone(tokens[i], allocator) or_else ""))
+			_  = collections.append(&defs, (strings.clone(tokens[i], allocator) or_else ""))
 		} else if strings.has_prefix(tok, "--define=") || strings.has_prefix(tok, "-define:") {
 			_ = collections.append(&defs, (strings.clone(toolbox.strip_define_prefix(tok), allocator) or_else ""))
 		} else if tok == "--release" || tok == "-o:speed" {

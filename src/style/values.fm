@@ -457,7 +457,7 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 			if it.kind != .Token || it.tok.kind != .Ident do return nil, false
 			if n > 0 { _ = strings.builder_write_byte(&sb, ' ') }
 			_, _ = strings.builder_write_string(&sb, it.tok.text)
-			n += 1
+			n   += 1
 		}
 
 		name := strings.to_string(&sb)

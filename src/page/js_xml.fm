@@ -49,7 +49,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 		if it.close {
 			_, _ = strings.builder_write_string(&b, "</")
 			_, _ = strings.builder_write_string(&b, jd_qualified_name(d, it.h, false))
-			_ = strings.builder_write_byte(&b, '>')
+			_    = strings.builder_write_byte(&b, '>')
 			if marks.count > 0 { _ = collections.array_resize(&prefixes, (collections.array_pop(&marks) or_else {})) }
 			continue
 		}
@@ -67,7 +67,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			if n.xml == .Processing_Instruction {
 				_, _ = strings.builder_write_string(&b, "<?")
 				_, _ = strings.builder_write_string(&b, n.name)
-				_ = strings.builder_write_byte(&b, ' ')
+				_    = strings.builder_write_byte(&b, ' ')
 				_, _ = strings.builder_write_string(&b, n.text)
 				_, _ = strings.builder_write_string(&b, "?>")
 				continue
@@ -77,8 +77,8 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			_, _ = strings.builder_write_string(&b, "-->")
 			continue
 		case .Doctype:
-			_, _ = strings.builder_write_string(&b, "<!DOCTYPE ")
-			_, _ = strings.builder_write_string(&b, n.name)
+			_, _      = strings.builder_write_string(&b, "<!DOCTYPE ")
+			_, _      = strings.builder_write_string(&b, n.name)
 			pub, sys := "", ""
 
 			for a in n.attrs {
@@ -89,14 +89,14 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			if pub != "" {
 				_, _ = strings.builder_write_string(&b, " PUBLIC \"")
 				_, _ = strings.builder_write_string(&b, pub)
-				_ = strings.builder_write_byte(&b, '"')
+				_    = strings.builder_write_byte(&b, '"')
 			} else if sys != "" {
 				_, _ = strings.builder_write_string(&b, " SYSTEM")
 			}
 			if sys != "" {
 				_, _ = strings.builder_write_string(&b, " \"")
 				_, _ = strings.builder_write_string(&b, sys)
-				_ = strings.builder_write_byte(&b, '"')
+				_    = strings.builder_write_byte(&b, '"')
 			}
 			_ = strings.builder_write_byte(&b, '>')
 			continue
@@ -109,9 +109,9 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 		uri    := dom.ns_uri(d, it.h)
 		prefix := dom.ns_prefix(d, it.h)
 		qname  := jd_qualified_name(d, it.h, false)
-		_ = collections.array_append(&marks, prefixes.count)
-		_ = strings.builder_write_byte(&b, '<')
-		_, _ = strings.builder_write_string(&b, qname)
+		_       = collections.array_append(&marks, prefixes.count)
+		_       = strings.builder_write_byte(&b, '<')
+		_, _    = strings.builder_write_string(&b, qname)
 		// the element's own namespace
 		has_xmlns := false
 
@@ -150,7 +150,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 							_, _ = strings.builder_write_string(&b, ap)
 							_, _ = strings.builder_write_string(&b, "=\"")
 							_, _ = strings.builder_write_string(&b, u)
-							_ = strings.builder_write_byte(&b, '"')
+							_    = strings.builder_write_byte(&b, '"')
 						}
 						_ = collections.array_append(&prefixes, [2]string {ap, u})
 					}
@@ -160,7 +160,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 
 		for a in n.attrs {
 			if strings.has_prefix(a.name, "xmlns:") { _ = collections.array_append(&prefixes, [2]string { a.name[6:], a.value }) }
-			_ = strings.builder_write_byte(&b, ' ')
+			_    = strings.builder_write_byte(&b, ' ')
 			_, _ = strings.builder_write_string(&b, jd_attr_name(n, a.name))
 			_, _ = strings.builder_write_string(&b, "=\"")
 			base.write_escaped(&b, a.value, {.Quote})
@@ -178,20 +178,20 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 
 				if void {
 					_, _ = strings.builder_write_string(&b, " />")
-					_ = collections.array_resize(&prefixes, (collections.array_pop(&marks) or_else {}))
+					_    = collections.array_resize(&prefixes, (collections.array_pop(&marks) or_else {}))
 					continue
 				}
 				_, _ = strings.builder_write_string(&b, "></")
 				_, _ = strings.builder_write_string(&b, qname)
-				_ = strings.builder_write_byte(&b, '>')
+				_    = strings.builder_write_byte(&b, '>')
 			} else {
 				_, _ = strings.builder_write_string(&b, "/>")
 			}
 			_ = collections.array_resize(&prefixes, (collections.array_pop(&marks) or_else {}))
 			continue
 		}
-		_ = strings.builder_write_byte(&b, '>')
-		_ = collections.array_append(&stack, Item {h = it.h, close = true})
+		_     = strings.builder_write_byte(&b, '>')
+		_     = collections.array_append(&stack, Item {h = it.h, close = true})
 		kids := collections.array_make(base.Handle, 8, context.temp_allocator)
 
 		for c := first; c != base.NIL_HANDLE; c = dom.get(d, c).next { _ = collections.array_append(&kids, c) }

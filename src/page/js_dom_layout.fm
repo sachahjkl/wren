@@ -714,7 +714,7 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 		if n.kind == .Text { target = n.parent }
 		if n.kind == .Element || n.kind == .Text {
 			if !(collections.map_has(&seen, target)) {
-				_ = collections.map_set(&seen, target, true)
+				_      = collections.map_set(&seen, target, true)
 				r, ok := lay.box_of_view(l, view, target)
 				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { _ = collections.array_append(&out, g.client) }
 			}

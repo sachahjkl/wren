@@ -52,6 +52,7 @@ wait_site_clear :: proc(s: ^e2e.Session) {
 @(private = "file")
 page_info_clear_button :: proc(s: ^e2e.Session) -> (e2e.Point, bool) {
 	window := s.app.active
+
 	for slot in window.ui.boxes.entries {
 		if slot.state != .Occupied do continue
 		box := slot.value
@@ -59,6 +60,7 @@ page_info_clear_button :: proc(s: ^e2e.Session) -> (e2e.Point, bool) {
 		rectangle := box.rect
 		return {f64(rectangle.min.x + rectangle.max.x) / 2, f64(rectangle.min.y + rectangle.max.y) / 2}, true
 	}
+
 	return {}, false
 }
 

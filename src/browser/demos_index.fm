@@ -75,7 +75,7 @@ demos_index_href :: proc(d: Demo, allocator: Allocator = context.temp_allocator)
 
 // The whole page; the same bytes for the same table (no date, no version).
 demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<!-- Made from the DEMOS table of src/browser/demos.odin (demos_index.odin): edit the table, not this file. -->\n")
 	_, _ = strings.builder_write_string(&sb, "<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Wren demos and tests</title>\n<style>")
 	_, _ = strings.builder_write_string(&sb, DEMOS_INDEX_STYLE)
@@ -103,7 +103,7 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 		for d in DEMOS {
 			if d.theme != theme do continue
 			href := demos_index_href(d)
-			_, _ = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
+			_, _  = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
 				_, _ = strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})

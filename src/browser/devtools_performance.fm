@@ -212,14 +212,14 @@ perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 	j.tl, app.remote.tl = app.remote.tl, {}
 	n := count_frames(p)
 	if n > 0 {
-		b := strings.builder_make(0, context.allocator)
+		b   := strings.builder_make(0, context.allocator)
 		_, _ = strings.builder_write_string(&b, `{"displayTimeUnit":"ms","traceEvents":[{"name":"process_name","ph":"M","pid":1,"args":{"name":"Wren"}},{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"Frames (CPU)"}},{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`)
 
 		for i in 0..<n {
-			f  := frame_at(p, i)
-			ts := f.t_ms * 1000
+			f   := frame_at(p, i)
+			ts  := f.t_ms * 1000
 			_, _ = fmt.write(&b, `,{{"name":"Frame","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f},"args":{{"frame":{},"serial":{}}}}}`, ts, f64(cpu_total(f)) * 1000, i, f.tag)
-			at := ts
+			at  := ts
 
 			for k in Hud_Series {
 				v := f64(f.v[k]) * 1000
@@ -228,12 +228,12 @@ perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 					_, _ = fmt.write(&b, `,{{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":{:.0f},"dur":{:.0f}}}`, ts, v)
 				} else {
 					_, _ = fmt.write(&b, `,{{"name":"{}","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f}}}`, perf_names[k], at, v)
-					at += v
+					at  += v
 				}
 			}
 		}
 
-		_, _ = strings.builder_write_string(&b, "]}")
+		_, _    = strings.builder_write_string(&b, "]}")
 		j.trace = strings.to_string(&b)
 	}
 	// the folder, the pictures and trace.json are written by the blocking pool: a slow disk never holds the interface

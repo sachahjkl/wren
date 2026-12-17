@@ -134,7 +134,7 @@ sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, publ
 		path := fmt.temp("{}/{}", dir, update.manifest_name(platform, "", context.temp_allocator))
 		if os.write_entire_file(path, bytes) != .None || os.write_entire_file(fmt.temp("{}.sig", path), transmute([]u8)(fmt.temp("{}\n", sig))) != .None { return fmt.temp("cannot write {}", path) }
 		_, _ = fmt.write(&sums, "{}  {}\n", m.sha256, name)
-		_ = os.write_standard_output(fmt.to_string("{}: {}, {} bytes, sha256 {}, signed\n", path, name, m.size, m.sha256))
+		_    = os.write_standard_output(fmt.to_string("{}: {}, {} bytes, sha256 {}, signed\n", path, name, m.size, m.sha256))
 	}
 
 	if os.write_entire_file(fmt.temp("{}/{}", dir, SUMS_FILE), transmute([]u8)(strings.to_string(&sums))) != .None { return fmt.temp("cannot write {}", SUMS_FILE) }

@@ -210,20 +210,20 @@ is_void :: proc(name: string) -> bool {
 // "<a href="x" class="y">" with the places of the attributes in it.
 @(private = "file")
 open_tag :: proc(n: ^dom.Node, spans: ^collections.Array(El_Span)) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "<{}", n.name)
 
 	for a in n.attrs {
-		_ = strings.builder_write_byte(&b, ' ')
-		sp := El_Span {name_a = strings.builder_len(&b)}
-		_, _ = strings.builder_write_string(&b, a.name)
+		_         = strings.builder_write_byte(&b, ' ')
+		sp       := El_Span {name_a = strings.builder_len(&b)}
+		_, _      = strings.builder_write_string(&b, a.name)
 		sp.name_b = strings.builder_len(&b)
 		if a.value != "" {
-			_, _ = strings.builder_write_string(&b, "=\"")
+			_, _     = strings.builder_write_string(&b, "=\"")
 			sp.val_a = strings.builder_len(&b)
-			_, _ = strings.builder_write_string(&b, a.value)
+			_, _     = strings.builder_write_string(&b, a.value)
 			sp.val_b = strings.builder_len(&b)
-			_ = strings.builder_write_byte(&b, '"')
+			_        = strings.builder_write_byte(&b, '"')
 		} else {
 			sp.val_a, sp.val_b = -1, -1
 		}
@@ -344,7 +344,7 @@ flatten :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, depth: int) 
 @(private = "file")
 clone_spans :: proc(s: []El_Span) -> collections.Array(El_Span) {
 	out := collections.array_make(El_Span, len(s), context.allocator)
-	_ = collections.append_slice(&out, s)
+	_    = collections.append_slice(&out, s)
 	return out
 }
 
@@ -395,7 +395,7 @@ elements_select :: proc(t: ^Tab, target: base.Handle) {
 	for cur := dom.get(p.doc, h).parent; cur != base.NIL_HANDLE; {
 		cn := dom.get(p.doc, cur)
 		if cn == nil do break
-		_ = collections.set(&e.expanded, cur, true)
+		_   = collections.set(&e.expanded, cur, true)
 		cur = cn.parent
 	}
 
@@ -515,7 +515,7 @@ elements_panel :: proc(app: ^App, t: ^Tab) {
 				effect^ = {app, e, t.id, t.page.tag}
 				ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 						effect := (^Effect)(data)
-						tab := tab_find(effect.app, effect.tab)
+						tab    := tab_find(effect.app, effect.tab)
 						if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 						styles_refresh(effect.app, tab, effect.elements)
 						request_frames(effect.app, 2)
@@ -971,7 +971,7 @@ elements_menu_items :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		effect^ = {app, t.id, t.page.tag, h}
 		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 				effect := (^Effect)(data)
-				tab := tab_find(effect.app, effect.tab)
+				tab    := tab_find(effect.app, effect.tab)
 				if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 				if page.dev_store_node(tab.page, effect.node) {
 					announce(effect.app, .Info, "Stored as a global variable: see the Console")
@@ -1033,7 +1033,7 @@ css_selector_of :: proc(p: ^page.Page, h: base.Handle) -> string {
 
 			if same > 1 { part = fmt.temp("{}:nth-of-type({})", part, idx) }
 		}
-		_ = collections.append(&parts, part)
+		_   = collections.append(&parts, part)
 		cur = n.parent
 		if pn := dom.get(d, cur); pn != nil && pn.kind != .Element { break }
 	}
@@ -1058,8 +1058,8 @@ xpath_of :: proc(p: ^page.Page, h: base.Handle, full: bool) -> string {
 		if n == nil || n.kind != .Element do break
 		if !full {
 			if id, ok := dom.get_attribute(d, cur, "id"); ok && id != "" {
-				_ = collections.append(&parts, fmt.temp("*[@id=\"{}\"]", id))
-				b := strings.builder_make(0, context.temp_allocator)
+				_    = collections.append(&parts, fmt.temp("*[@id=\"{}\"]", id))
+				b   := strings.builder_make(0, context.temp_allocator)
 				_, _ = strings.builder_write_string(&b, "//")
 
 				for i := parts.count - 1; i >= 0; i -= 1 { _, _ = strings.builder_write_string(&b, parts.data[i]); if i > 0 { _ = strings.builder_write_byte(&b, '/') } }
@@ -1078,12 +1078,12 @@ xpath_of :: proc(p: ^page.Page, h: base.Handle, full: bool) -> string {
 				s = sn.next
 			}
 		}
-		_ = collections.append(&parts, same > 1 || full ?fmt.temp("{}[{}]", n.name, max(idx, 1)): n.name)
+		_   = collections.append(&parts, same > 1 || full ?fmt.temp("{}[{}]", n.name, max(idx, 1)): n.name)
 		cur = n.parent
 	}
 
 	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '/')
+	_  = strings.builder_write_byte(&b, '/')
 
 	for i := parts.count - 1; i >= 0; i -= 1 { _ = strings.builder_write_byte(&b, '/'); _, _ = strings.builder_write_string(&b, parts.data[i]) }
 
@@ -1144,8 +1144,8 @@ run_search :: proc(t: ^Tab, e: ^Dev_Elements, jump: bool) {
 	picked     := collections.map_make(base.Handle, bool, 64, context.temp_allocator)
 	if sel, ok := page.select_all(t.page, q); ok { for h in sel { _ = collections.set(&picked, h, true) } }
 	if items, ok := dom.xpath_select(d, base.NIL_HANDLE, q); ok { for it in items { _ = collections.set(&picked, it.node, true) } }
-	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.append(&stack, d.root)
+	stack  := collections.array_make(base.Handle, 0, context.temp_allocator)
+	_       = collections.append(&stack, d.root)
 	budget := DEV_ELEMENTS_SEARCH_VISITS
 
 	for stack.count > 0 && budget > 0 && e.found.count < DEV_ELEMENTS_SEARCH_MATCHES {
@@ -1254,7 +1254,7 @@ crumbs_make :: proc(p: ^page.Page, e: ^Dev_Elements) {
 	for cur := e.selected; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
 		if n == nil || n.kind == .Document do break
-		_ = collections.append(&chain, cur)
+		_   = collections.append(&chain, cur)
 		cur = n.parent
 	}
 
@@ -1262,7 +1262,7 @@ crumbs_make :: proc(p: ^page.Page, e: ^Dev_Elements) {
 		n := dom.get(p.doc, chain.data[i])
 		label: string
 		if n.kind == .Element {
-			b := strings.builder_make(0, context.temp_allocator)
+			b   := strings.builder_make(0, context.temp_allocator)
 			_, _ = strings.builder_write_string(&b, n.name)
 			if id, ok := dom.get_attribute(p.doc, chain.data[i], "id"); ok && id != "" { _, _ = fmt.write(&b, "#{}", dev_line(id, 24)) }
 			if cls, ok := dom.get_attribute(p.doc, chain.data[i], "class"); ok {
@@ -1397,7 +1397,7 @@ px_of :: proc(p: ^page.Page, h: base.Handle, name: string) -> f32 {
 css_label :: proc(p: ^page.Page, h: base.Handle) -> string {
 	n := dom.get(p.doc, h)
 	if n == nil do return ""
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, n.name)
 	if id, ok := dom.get_attribute(p.doc, h, "id"); ok && id != "" { _, _ = fmt.write(&b, "#{}", dev_line(id, 30)) }
 	if cls, ok := dom.get_attribute(p.doc, h, "class"); ok { for c in (strings.fields(cls, context.temp_allocator) or_else nil) { _, _ = fmt.write(&b, ".{}", dev_line(c, 24)) } }

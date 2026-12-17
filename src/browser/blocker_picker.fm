@@ -163,7 +163,7 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 		if cn == nil || cn.kind != .Element || cn.name == "html" || cn.name == "body" { break }
 		cid := attr(d, cur, "id")
 		if css_ident_ok(cid) { _ = collections.insert(&segs, 0, fmt.temp("#{}", cid)); break }
-		_ = collections.insert(&segs, 0, fmt.temp("{}:nth-of-type({})", cn.name, nth_of_type(d, cur, cn.name)))
+		_   = collections.insert(&segs, 0, fmt.temp("{}:nth-of-type({})", cn.name, nth_of_type(d, cur, cn.name)))
 		cur = cn.parent
 	}
 

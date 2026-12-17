@@ -439,12 +439,12 @@ win_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, a
 	if o.ext.cred_protect != .None && v >= 2 {
 		cp, _ := memory.new(WEBAUTHN_CRED_PROTECT_EXTENSION_IN, a)
 		cp^    = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ?1: 0}
-		_ = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
+		_      = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
 	}
 	if o.ext.has_cred_blob && v >= 3 {
 		cb, _ := memory.new(WEBAUTHN_CRED_BLOB_EXTENSION, a)
 		cb^    = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
-		_ = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
+		_      = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
 	}
 	if o.ext.min_pin_length && v >= 3 { _ = collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t }) }
 	opt.Extensions = {DWORD(exts.count), exts.data}

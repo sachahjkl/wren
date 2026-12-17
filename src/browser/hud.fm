@@ -282,13 +282,13 @@ Hud :: struct {
 	style_page: rawptr,
 	style_pass, style_serial: u64,
 	last_frame_ms: f64,
-	nums:        Hud_Numbers,
+	nums: Hud_Numbers,
 	decoder_stats: images.Decoder_Stats,
-	settle:      base.Handle, // wake to bring the numbers to rest after the last frame (a host loop timer)
-	settle_skip: bool, // the frames of that wake are not samples
-	panel_open:  bool,
-	shown:       collections.Array(Shown_Sample), // frames that reached the screen, oldest first (hud_displayed)
-	mono:        font.Font_Id,
+	settle:        base.Handle, // wake to bring the numbers to rest after the last frame (a host loop timer)
+	settle_skip:   bool, // the frames of that wake are not samples
+	panel_open:    bool,
+	shown:         collections.Array(Shown_Sample), // frames that reached the screen, oldest first (hud_displayed)
+	mono: font.Font_Id,
 }
 
 HUD_HISTORY_MIN :: 512 // samples kept at least: frames per second are counted on them
@@ -301,7 +301,7 @@ hud_displayed :: proc(d: render.Displayed_Frame) {
 	lat: f32 = -1
 	if i64(d.input) != 0 && i64(d.shown) > i64(d.input) { lat = f32(f64(i64(d.shown) - i64(d.input)) / 1e6) }
 	now := ui.now_ms()
-	_ = collections.append(&the_app.hud.shown, Shown_Sample {t_ms = now, latency_ms = lat, missed = d.missed})
+	_    = collections.append(&the_app.hud.shown, Shown_Sample {t_ms = now, latency_ms = lat, missed = d.missed})
 	// keep the rate window (and a bound)
 	keep_from := 0
 
@@ -545,7 +545,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 		if s.t_ms < since do break
 		oldest = s.t_ms
 		c     := ui.sample_total(s, CPU_SERIES)
-		_ = collections.append(&cpu, c)
+		_      = collections.append(&cpu, c)
 		n.cpu_mean += c
 		n.cpu_max   = max(n.cpu_max, c)
 		if budget > 0 && c > budget { n.over += 1 }
@@ -739,7 +739,7 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 			if open < 0 { _, _ = strings.builder_write_string(&b, s); break }
 			close := strings.index_byte(s[open:], '}')
 			if close < 0 { _, _ = strings.builder_write_string(&b, s); break }
-			_, _ = strings.builder_write_string(&b, s[:open])
+			_, _   = strings.builder_write_string(&b, s[:open])
 			name  := s[open + 1:open + close]
 			known := false
 
@@ -758,7 +758,7 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 		if strings.trim_space(text) == "" do continue
 		if any { _, _ = strings.builder_write_string(&out, p.sep) }
 		_, _ = strings.builder_write_string(&out, text)
-		any = true
+		any  = true
 	}
 
 	return strings.to_string(&out)

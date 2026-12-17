@@ -262,7 +262,7 @@ store_add_dir :: proc(st: ^Drag_Store, path: string) {
 	slash := strings.last_index_any(strings.trim_right(path, "\\/"), "\\/")
 	name  := strings.trim_right(path, "\\/")[slash + 1:]
 	f     := forms.File {path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), mime = (strings.clone("", context.allocator) or_else "")}
-	_ = collections.array_append(&st.items, Drag_Item {is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
+	_      = collections.array_append(&st.items, Drag_Item {is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
 }
 
 // The first URL of a text/uri-list ("" when none).

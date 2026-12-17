@@ -21,7 +21,7 @@ ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {
 		k := fmt.temp("k{:04}", int(rand.next_bounded_u64(_odin2fm_rng, u64(2500))))
 		v := (memory.new(int, context.temp_allocator) or_else nil)
 		v^ = i
-		_ = collections.append(&vals, v)
+		_  = collections.append(&vals, v)
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 {
 			old, found := ordered_delete(&o, transmute([]byte) k)
 			_, had     := collections.get(&ref, k)

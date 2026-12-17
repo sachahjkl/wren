@@ -401,7 +401,7 @@ assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 			l := collections.array_make(base.Handle, len(now), context.allocator)
 
 			for x, i in now {
-				_ = collections.append(&l, x)
+				_   = collections.append(&l, x)
 				xn := get(d, x)
 				xn.slot, xn.slot_pos = s, u32(i)
 			}
@@ -494,7 +494,7 @@ shadow_removed :: proc(d: ^Document, h, old_parent: base.Handle) {
 			// the removed slots lose their assigned nodes: they are in the cached list, not in the new one
 			if !info.slots_valid { _ = shadow_slots(d, root) }
 			keep := collections.array_make(base.Handle, info.slots.count, context.temp_allocator)
-			_ = collections.append_slice(&keep, collections.to_slice(&info.slots))
+			_     = collections.append_slice(&keep, collections.to_slice(&info.slots))
 			info.slots_valid = false
 			fresh := shadow_slots(d, root)
 
@@ -735,8 +735,8 @@ custom_state_set :: proc(d: ^Document, h: base.Handle, name: string, on: bool) -
 	if on == custom_state_has(d, h, name) do return false
 	if on {
 		l := (collections.get(&d.custom_states, h) or_else {})
-		_ = collections.append(&l, (strings.clone(name, context.allocator) or_else ""))
-		_ = collections.set(&d.custom_states, h, l)
+		_  = collections.append(&l, (strings.clone(name, context.allocator) or_else ""))
+		_  = collections.set(&d.custom_states, h, l)
 	} else {
 		l := (collections.get(&d.custom_states, h) or_else {})
 

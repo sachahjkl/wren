@@ -80,7 +80,7 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 	o  := v.(json.Object)
 	id := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	op := (strings.clone((json.object_get(&o, "op") or_else nil).(json.String), context.allocator) or_else "") // (kept in ops until the end: also the key of `used`)
-	_ = collections.append(&f.script.ops, op)
+	_   = collections.append(&f.script.ops, op)
 
 	for key in ([]string { "password", "code", "pin", "client_secret" }) {
 		if _, has := json.object_get(&o, key); has { _ = collections.append(&f.script.secrets, (strings.concatenate([]string { op, ":", key }, context.allocator) or_else "")) }
@@ -105,14 +105,14 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 		for n in json.array_slice(&list) { _ = collections.append(&ids, string(n.(json.String))) }
 
 		rp, _ := (json.object_get(&o, "rp_id") or_else nil).(json.String)
-		_ = collections.append(&f.script.notes, (strings.concatenate([]string {"passkeys=", string(rp), ":", (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
+		_      = collections.append(&f.script.notes, (strings.concatenate([]string {"passkeys=", string(rp), ":", (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	if op == "passkey_assert" {
 		parts := collections.array_make(string, 4, context.temp_allocator)
 
 		for key in ([]string { "item", "credential_id", "rp_id", "client_data_hash" }) {
 			s, _ := (json.object_get(&o, key) or_else nil).(json.String)
-			_ = collections.append(&parts, string(s))
+			_     = collections.append(&parts, string(s))
 		}
 
 		_ = collections.append(&f.script.notes, (strings.concatenate([]string {"assert=", (strings.join(collections.to_slice(&parts), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
@@ -126,8 +126,8 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 	}
 	list, found := collections.get(&f.script.answers, op)
 	if !found || list.count == 0 do return
-	n, _ := collections.get(&f.script.used, op)
-	_ = collections.set(&f.script.used, op, n + 1)
+	n, _   := collections.get(&f.script.used, op)
+	_       = collections.set(&f.script.used, op, n + 1)
 	fields := list.data[min(n, list.count - 1)]
 	switch fields {
 	case "": return
@@ -1414,14 +1414,14 @@ the_items_set_is_apart_from_the_search :: proc(t: ^testing.T) {
 // Rows of one search page, with the helper's count: `n` rows named from `first`.
 @(private = "file")
 page_rows :: proc(first, n, total: int) -> string {
-	b := strings.builder_make(allocator = context.temp_allocator)
+	b   := strings.builder_make(allocator = context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, `"ok":true,"total":`)
 	_, _ = strings.builder_write_string(&b, fmt.temp("{}", total))
 	_, _ = strings.builder_write_string(&b, `,"rows":[`)
 
 	for i in 0..<n {
 		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
-		id := fmt.temp("{}", first + i)
+		id  := fmt.temp("{}", first + i)
 		_, _ = strings.builder_write_string(&b, (strings.concatenate([]string {`{"id":"`, id, `","kind":"login","name":"Item `, id, `","username":"u","uri":""}`}, context.temp_allocator) or_else ""))
 	}
 

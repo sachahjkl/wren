@@ -176,7 +176,7 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 	payload := (strings.join(block[idx + 1:], "\n", context.temp_allocator) or_else "")
 	cue.raw  = (strings.clone(payload, al) or_else "")
 	cue.runs = vtt_payload(payload)
-	_ = collections.append(&f.cues, cue)
+	_        = collections.append(&f.cues, cue)
 }
 
 // "00:00:01.000 --> 00:00:04.000 settings...": the two times and the trailing settings string.
@@ -369,7 +369,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 		switch c {
 		case '\n':
 			flush(&runs, &cur, &fmt_state)
-			_ = collections.append(&runs, Vtt_Run {newline = true})
+			_  = collections.append(&runs, Vtt_Run {newline = true})
 			i += 1
 		case '&':
 			semi := strings.index_string(payload[i:], ";")
@@ -378,7 +378,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 				repl := vtt_entity(ent)
 				if repl != "" { _, _ = strings.builder_write_string(&cur, repl); i += semi + 1; continue }
 			}
-			_ = strings.builder_write_byte(&cur, c)
+			_  = strings.builder_write_byte(&cur, c)
 			i += 1
 		case '<':
 			end := strings.index_string(payload[i:], ">")
@@ -388,7 +388,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 			flush(&runs, &cur, &fmt_state)
 			vtt_tag(tag, &fmt_state, &stack)
 		case:
-			_ = strings.builder_write_byte(&cur, c)
+			_  = strings.builder_write_byte(&cur, c)
 			i += 1
 		}
 	}
@@ -442,7 +442,7 @@ vtt_tag :: proc(tag: string, st: ^Vtt_Fmt, stack: ^collections.Array(string)) {
 	case "c":
 		cls   := classes
 		cls, _ = strings.replace_all(cls, ".", " ", context.temp_allocator)
-		_ = collections.append(&st.classes, (strings.clone(strings.trim_space(cls), al) or_else ""))
+		_      = collections.append(&st.classes, (strings.clone(strings.trim_space(cls), al) or_else ""))
 	case "v":
 		memory.free(st.voice, al); st.voice = (strings.clone(rest, al) or_else "")
 	case "lang":

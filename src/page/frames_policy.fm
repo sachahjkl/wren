@@ -289,7 +289,7 @@ split_top_level :: proc(s: string, sep: u8) -> []string {
 		case c == '(': depth += 1
 		case c == ')': depth = max(depth - 1, 0)
 		case c == sep && depth == 0:
-			_ = collections.array_append(&out, s[start:i])
+			_     = collections.array_append(&out, s[start:i])
 			start = i + 1
 		}
 	}

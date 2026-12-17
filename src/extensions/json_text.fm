@@ -38,13 +38,13 @@ json_write :: proc(b: ^strings.Builder, v: json.Value, depth: int = 0) {
 
 		_ = strings.builder_write_byte(b, ']')
 	case json.Object:
-		_ = strings.builder_write_byte(b, '{')
+		_  = strings.builder_write_byte(b, '{')
 		i := 0
 
 		for _me0 in json.object_entries(&x) { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value;
 			if i > 0 { _ = strings.builder_write_byte(b, ',') }
 			i += 1
-			_ = strings.builder_write_byte(b, '"')
+			_  = strings.builder_write_byte(b, '"')
 			json_escape_into(b, k)
 			_, _ = strings.builder_write_string(b, "\":")
 			json_write(b, e, depth + 1)

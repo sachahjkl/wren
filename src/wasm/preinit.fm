@@ -60,7 +60,7 @@ sections_of :: proc(image: []byte, allocator: Allocator = context.temp_allocator
 		id    := rd_byte(&r)
 		size  := int(rd_leb(&r, 32))
 		if r.bad || r.pos + size > len(image) { return out, "malformed module: truncated section" }
-		_ = collections.append(&out, Section {.id, .start, end = r.pos + size, body = r.pos})
+		_      = collections.append(&out, Section {.id, .start, end = r.pos + size, body = r.pos})
 		r.pos += size
 	}
 
@@ -171,7 +171,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				g.init[0] = r.pos
 				skip_const_expr(&r)
 				g.init[1] = r.pos
-				_ = collections.append(&globals, g)
+				_         = collections.append(&globals, g)
 			}
 		case 7: export_sec = si
 		}
@@ -217,7 +217,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		_ = collections.append_slice(&instrumented, image[:insert_at])
 		put_section(&instrumented, 7, collections.to_slice(&body))
 		skip_to := export_sec >= 0 ?secs.data[export_sec].end: insert_at
-		_ = collections.append_slice(&instrumented, image[skip_to:])
+		_        = collections.append_slice(&instrumented, image[skip_to:])
 	}
 
 	// 2. run the initialization
@@ -253,8 +253,8 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 
 	// 3. write the result
 	drop := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&drop, init)
-	_ = collections.append_slice(&drop, drop_exports)
+	_     = collections.append_slice(&drop, init)
+	_     = collections.append_slice(&drop, drop_exports)
 	is_dropped :: proc(drop: []string, name: string) -> bool {
 		for d in drop { if d == name do return true }
 
@@ -285,7 +285,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	}
 
 	res := collections.array_make(byte, int(len(image) + mem_size / 2), allocator)
-	_ = collections.append_slice(&res, image[:8])
+	_    = collections.append_slice(&res, image[:8])
 	old_data_count := -1
 
 	for s in collections.to_slice(&secs) {
@@ -311,8 +311,8 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 					_ = collections.append_slice(&body, image[g.type_at:g.init[1]]) // type, mutability and initializer as they were
 					continue
 				}
-				_ = collections.append(&body, g.kind)
-				_ = collections.append(&body, 1)
+				_  = collections.append(&body, g.kind)
+				_  = collections.append(&body, 1)
 				v := values[i]
 				switch g.kind {
 				case 0x7f: _ = collections.append(&body, 0x41); put_sleb(&body, i64(v.of.i32))
@@ -336,7 +336,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				rd_byte(&r)
 				rd_leb(&r, 32)
 				if is_dropped(collections.to_slice(&drop), name) do continue
-				_ = collections.append_slice(&entries, image[at:r.pos])
+				_     = collections.append_slice(&entries, image[at:r.pos])
 				kept += 1
 			}
 
@@ -364,9 +364,9 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 					_ = collections.append(&body, 1); put_leb(&body, 0)
 				case 1: // passive: unchanged
 					sz := int(rd_leb(&r, 32))
-					_ = collections.append(&body, 1)
+					_   = collections.append(&body, 1)
 					put_leb(&body, u64(sz))
-					_ = collections.append_slice(&body, image[r.pos:r.pos + sz])
+					_      = collections.append_slice(&body, image[r.pos:r.pos + sz])
 					r.pos += sz
 				case 2: // active with an explicit memory index
 					if rd_leb(&r, 32) != 0 { return nil, stats, "pre-initialization: a data segment targets another memory" }

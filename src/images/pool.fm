@@ -510,7 +510,7 @@ submit :: proc(id: Port_Id, j: ^Job) -> Job_Id {
 	d.seq += 1
 	j.seq, j.port, j.state = d.seq, id, .Queued
 	j.id = Job_Id(d.seq)
-	_ = collections.set(&d.live, j.id, j)
+	_    = collections.set(&d.live, j.id, j)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	queue_push(d, j)
 	// every thread is busy (or ended while idle): one more, up to the configured number
@@ -603,7 +603,7 @@ decoder_thread :: proc(data: rawptr) {
 		if d.stopping || ended { d.threads_live -= 1; sync.mutex_unlock(&d.mu); return }
 		j      := queue_pop(d)
 		j.state = .Running
-		_ = collections.append(&d.running, j)
+		_       = collections.append(&d.running, j)
 		sync.mutex_unlock(&d.mu)
 
 		if g := decode_gate.load(.Acquire); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) } // (tests: a job held while it runs)
@@ -629,7 +629,7 @@ decoder_thread :: proc(data: rawptr) {
 			job_free(j)
 		} else {
 			j.state = .Finished
-			_ = collections.append(&p.done, j)
+			_       = collections.append(&p.done, j)
 			if !p.posted {
 				p.posted = true
 				host.post(p.loop, port_drain, rawptr(uintptr(j.port)), .Arrival)

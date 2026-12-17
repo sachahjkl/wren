@@ -116,7 +116,7 @@ vstack_alloc_slow :: proc(rt: ^Runtime, n: int) -> (mem: [^]Value, seg: int, top
 	for {
 		if rt.vstack_cur >= rt.vstack.count {
 			size := max(vsegment_size(rt.vstack.count), n)
-			_ = collections.append(&rt.vstack, Value_Segment {data = (memory.make_slice(Value, size, rt.allocator) or_else nil)})
+			_     = collections.append(&rt.vstack, Value_Segment {data = (memory.make_slice(Value, size, rt.allocator) or_else nil)})
 		}
 		s := &rt.vstack.data[rt.vstack_cur]
 		if s.top + n <= len(s.data) {

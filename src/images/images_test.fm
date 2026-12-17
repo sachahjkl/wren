@@ -256,8 +256,8 @@ decoding_threads :: proc(t: ^testing.T) {
 	defer { for j in collections.to_slice(&st.done) { job_free(j) }; collections.destroy(&st.done); collections.destroy(&st.order) }
 	port := port_open(&loop, proc(user: rawptr, j: ^Job) {
 			s := (^Pool_Test)(user)
-			_ = collections.append(&s.done, j)
-			_ = collections.append(&s.order, j.tag)
+			_  = collections.append(&s.done, j)
+			_  = collections.append(&s.order, j.tag)
 		}, rawptr(&st))
 	testing.expect(t, port != 0, "port")
 	blob := blob_make(read(t, "anim.gif"))

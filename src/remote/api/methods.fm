@@ -48,7 +48,7 @@ Params :: struct {
 params :: proc(loc: Source_Place) -> Params {
 	p  := Params {.loc}
 	p.b = strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&p.b, '{')
+	_   = strings.builder_write_byte(&p.b, '{')
 	return p
 }
 
@@ -88,7 +88,7 @@ request :: proc(s: ^Session, method: string, p: ^Params) -> (json.Object, Error)
 	}
 	if s.window != 0 { p_int(p, "windowId", s.window) }
 	if s.idle_ms != 0 { p_int(p, "idleMs", s.idle_ms) }
-	_ = strings.builder_write_byte(&p.b, '}')
+	_     = strings.builder_write_byte(&p.b, '}')
 	o, e := call_raw(s, method, strings.to_string(&p.b), limit)
 	if e != .None { call_failed(s, e, method, p.loc) }
 	return o, e

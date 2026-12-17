@@ -299,6 +299,7 @@ ext_watch :: proc(app: ^App) {
 			app.ext.last_input_ns = host.now_ns(&app.loop)
 		}
 	}
+
 	ui.frame_effect(&app.ext, app, proc(data: rawptr) { ext_watch_windows((^App)(data)) })
 }
 

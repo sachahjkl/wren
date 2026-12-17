@@ -124,7 +124,7 @@ collect :: proc(sources: []string) -> []idl.File_Source {
 		data, err := os.read_entire_file(p, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		_ = collections.append(&files, idl.File_Source {.name, text = string(data)})
+		_        = collections.append(&files, idl.File_Source {.name, text = string(data)})
 	}
 
 	return collections.to_slice(&files)
@@ -231,7 +231,7 @@ load_webidl_model :: proc() -> ^webidl.Model {
 		data, rerr := os.read_entire_file(p, context.allocator)
 		if rerr != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		_ = collections.append(&sources, webidl.Source {.name, text = string(data)})
+		_        = collections.append(&sources, webidl.Source {.name, text = string(data)})
 	}
 
 	return webidl.load(collections.to_slice(&sources))
@@ -277,7 +277,7 @@ scan_raw_impls :: proc(dir: string) -> []string {
 
 					if e > s {
 						in_wj := strings.contains(fi.fullpath, "\\wj\\") || strings.contains(fi.fullpath, "/wj/")
-						_ = collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string {in_wj ?"wj.": "", rest[s:e]}, context.allocator) or_else ""))
+						_      = collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string {in_wj ?"wj.": "", rest[s:e]}, context.allocator) or_else ""))
 					}
 				}
 				text = text[j:]
@@ -316,8 +316,8 @@ scan_used_dicts :: proc(dir: string) -> []string {
 					if strings.has_suffix(name, "_from") { name = name[:len(name) - 5] } else if strings.has_suffix(name, "_free") { name = name[:len(name) - 5] }
 					if len(name) > 0 && !collections.has(seen, name) {
 						c := (strings.clone(name, context.allocator) or_else "")
-						_ = collections.set(seen, c, true)
-						_ = collections.append(out, c)
+						_  = collections.set(seen, c, true)
+						_  = collections.append(out, c)
 					}
 				}
 				text = text[j:]

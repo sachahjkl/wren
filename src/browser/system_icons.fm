@@ -17,7 +17,7 @@ desktop :: #import "trame:desktop"
 System_Icons :: struct {
 	by_path: collections.Map(string, render.Texture),
 	by_key:  collections.Map(string, render.Texture),
-	jobs:   int, // out on the blocking pool
+	jobs:    int, // out on the blocking pool
 }
 
 // The texture of the icon of `path` at `px` pixels (0: not yet, or none: the caller draws its own).
@@ -25,16 +25,16 @@ system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> rend
 	if path == "" || px <= 0 || !profile_pool_ready(app) do return 0
 	lookup := fmt.temp("{}@{}:{}", folder, px, path)
 	if texture, found := collections.get(&app.sysicons.by_path, lookup); found { return texture }
-	allocator := base.process_allocator()
+	allocator    := base.process_allocator()
 	owned_lookup := strings.clone(lookup, allocator) or { return 0 }
 	if collections.set(&app.sysicons.by_path, owned_lookup, 0) != .None {
 		memory.free(owned_lookup, allocator)
 		return 0
 	}
 	Job :: struct { app: ^App, lookup, key, path: string, folder: bool, px: int, icon: desktop.File_Icon, ok: bool }
-	job := memory.new(Job, allocator) or { return 0 }
+	job        := memory.new(Job, allocator) or { return 0 }
 	owned_path := strings.clone(path, allocator) or { memory.free(job, allocator); return 0 }
-	job^ = {.app, lookup = owned_lookup, path = owned_path, .folder, .px}
+	job^        = {.app, lookup = owned_lookup, path = owned_path, .folder, .px}
 	discard :: proc(data: rawptr) {
 		job := (^Job)(data)
 		job.app.sysicons.jobs -= 1
@@ -45,8 +45,8 @@ system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> rend
 	}
 	app.sysicons.jobs += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-			j := (^Job)(data)
-			key := desktop.file_icon_key(j.path, j.folder, context.temp_allocator)
+			j    := (^Job)(data)
+			key  := desktop.file_icon_key(j.path, j.folder, context.temp_allocator)
 			j.key = strings.clone(fmt.temp("{}@{}", key, j.px), base.process_allocator()) or_else ""
 			j.icon, j.ok = desktop.file_icon(j.path, j.folder, j.px, allocator = base.process_allocator())
 		}, proc(data: rawptr) {
@@ -82,9 +82,11 @@ system_icons_destroy :: proc(app: ^App) {
 	}
 
 	collections.destroy(&app.sysicons.by_key)
+
 	for slot in app.sysicons.by_path.entries {
 		if slot.state == .Occupied { memory.free(slot.key, base.process_allocator()) }
 	}
+
 	collections.destroy(&app.sysicons.by_path)
 	app.sysicons = {}
 }

@@ -248,7 +248,7 @@ store_ranges :: proc(s: ^Track_Store, tolerance: Time, allocator: Allocator = co
 		if r.start <= cur.end + tolerance {
 			cur.end = max(cur.end, r.end)
 		} else {
-			_ = collections.append(&out, cur)
+			_   = collections.append(&out, cur)
 			cur = r
 		}
 	}

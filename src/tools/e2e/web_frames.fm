@@ -63,7 +63,7 @@ console_says :: proc(pr: ^Probe, part: string) -> bool {
 // A document served by the test server: `body` as HTML, `headers` as "Name: value".
 @(private = "file")
 doc :: proc(origin: string, body: string, headers: ..string) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, testenv.url((strings.concatenate([]string {origin, "/frames/doc?body="}, context.temp_allocator) or_else "")))
 	_, _ = strings.builder_write_string(&sb, enc(body))
 

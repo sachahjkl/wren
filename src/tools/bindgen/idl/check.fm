@@ -83,7 +83,7 @@ check :: proc(api: ^Api) {
 			diag(api, m.pos, "module {} is declared twice (first at {}:{}); use 'partial module' to extend it", m.name, prev.file, prev.pos.line)
 			continue
 		}
-		_ = collections.set(&by_name, m.name, m)
+		_         = collections.set(&by_name, m.name, m)
 		m.exposed = {.Window}
 		if a, ok := attr_find(m.attrs, "Exposed"); ok { m.exposed = realms_of(api, a) }
 
@@ -244,7 +244,7 @@ check_enum :: proc(api: ^Api, d: ^Decl) {
 		if !m.has_value { m.value = next }
 		if m.value < lo || m.value > hi { diag(api, m.pos, "{}.{} = {} does not fit in {}", d.name, m.name, m.value, d.base.name) }
 		if other, dup := collections.get(&values, m.value); dup { diag(api, m.pos, "{}.{} has the value of {}.{} ({})", d.name, m.name, d.name, other, m.value) }
-		_ = collections.set(&values, m.value, m.name)
+		_    = collections.set(&values, m.value, m.name)
 		next = m.value + 1
 	}
 }
@@ -415,7 +415,7 @@ compute_abi :: proc(d: ^Decl) {
 		_ = collections.append(&a.results, Abi_Kind.P)
 	case r.kind == .Struct || d.raises:
 		a.ret_ptr = true
-		_ = collections.append(&a.params, Abi_Kind.P)
+		_         = collections.append(&a.params, Abi_Kind.P)
 		if d.raises { a.status = true; _ = collections.append(&a.results, Abi_Kind.I32) }
 	case:
 		_ = collections.append(&a.results, abi_of_scalar(r))

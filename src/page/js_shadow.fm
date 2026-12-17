@@ -109,7 +109,7 @@ api_host_shadow_fire_slot_changes :: proc(c: ^Call) {
 @(private = "file")
 fire_slot_changes :: proc(p: ^Page, slots: []base.Handle) {
 	list := collections.array_make(base.Handle, len(slots), context.temp_allocator)
-	_ = collections.append_slice(&list, slots)
+	_     = collections.append_slice(&list, slots)
 
 	for slot in collections.array_to_slice(&list) {
 		if dom.get(p.doc, slot) != nil { dispatch_event(p, slot, dom.Event { type = "slotchange", bubbles = true }) }
@@ -123,8 +123,8 @@ shadow_signal_slots :: proc(p: ^Page) -> bool {
 	s := &p.jsdom.shadow
 	if s.signal.count == 0 && s.deferred.count == 0 do return false
 	list := collections.array_make(base.Handle, s.deferred.count + s.signal.count, context.temp_allocator)
-	_ = collections.append_slice(&list, collections.array_to_slice(&s.deferred))
-	_ = collections.append_slice(&list, collections.array_to_slice(&s.signal))
+	_     = collections.append_slice(&list, collections.array_to_slice(&s.deferred))
+	_     = collections.append_slice(&list, collections.array_to_slice(&s.signal))
 	collections.array_clear(&s.deferred)
 	collections.array_clear(&s.signal)
 	s.slot_deferred = false
@@ -425,7 +425,7 @@ api_host_element_attach_internals :: proc(c: ^Call, element: Api_Element) -> (u6
 	it.element = h
 	dom.pin(p.doc, h)
 	obj := object_create(p, &internals_vt, it, c.owner)
-	_ = collections.map_set(&s.internals, h, obj)
+	_    = collections.map_set(&s.internals, h, obj)
 	return obj
 }
 

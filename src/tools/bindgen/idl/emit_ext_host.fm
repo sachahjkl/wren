@@ -113,15 +113,15 @@ ext_json_type_name :: proc(t: Ext_Type) -> string {
 
 // "tabs.update(optional integer tabId, object updateProperties)": the signature the messages show.
 ext_signature :: proc(it: ^Ext_Item) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, ext_qname(it))
-	_ = strings.builder_write_byte(&b, '(')
+	_    = strings.builder_write_byte(&b, '(')
 
 	for p, i in it.params {
 		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
 		if p.optional { _, _ = strings.builder_write_string(&b, "optional ") }
 		_, _ = strings.builder_write_string(&b, ext_json_type_name(p.type))
-		_ = strings.builder_write_byte(&b, ' ')
+		_    = strings.builder_write_byte(&b, ' ')
 		_, _ = strings.builder_write_string(&b, p.name)
 	}
 
@@ -130,16 +130,16 @@ ext_signature :: proc(it: ^Ext_Item) -> string {
 }
 
 ext_contexts_literal :: proc(c: Ext_Contexts) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '{')
+	b     := strings.builder_make(0, context.temp_allocator)
+	_      = strings.builder_write_byte(&b, '{')
 	first := true
 
 	for k in Ext_Context_Kind {
 		if k not_in c do continue
 		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		_ = strings.builder_write_byte(&b, '.')
-		_, _ = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
+		_     = strings.builder_write_byte(&b, '.')
+		_, _  = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
 	}
 
 	_ = strings.builder_write_byte(&b, '}')
@@ -149,15 +149,15 @@ ext_contexts_literal :: proc(c: Ext_Contexts) -> string {
 ext_kinds_literal :: proc(k: Ext_Json_Kinds) -> string {
 	names := [Ext_Json_Kind]string {.Null = "Null", .Bool = "Bool", .Number = "Number", .String = "String", .Array = "Array", .Object = "Object"}
 	b     := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '{')
+	_      = strings.builder_write_byte(&b, '{')
 	first := true
 
 	for x in Ext_Json_Kind {
 		if x not_in k do continue
 		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		_ = strings.builder_write_byte(&b, '.')
-		_, _ = strings.builder_write_string(&b, names[x])
+		_     = strings.builder_write_byte(&b, '.')
+		_, _  = strings.builder_write_string(&b, names[x])
 	}
 
 	_ = strings.builder_write_byte(&b, '}')
@@ -188,7 +188,7 @@ ext_constants_json :: proc(ns: ^Ext_Namespace) -> string {
 	for it in collections.to_slice(&ns.items) {
 		if it.kind != .Const && it.kind != .Enum do continue
 		_, _ = strings.builder_write_string(&b, n == 0 ?"{": ",")
-		n += 1
+		n   += 1
 		_, _ = fmt.write(&b, "{:q}:", it.name)
 		if it.kind == .Const { _, _ = strings.builder_write_string(&b, it.literal); continue }
 		_ = strings.builder_write_byte(&b, '{')

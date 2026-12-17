@@ -159,7 +159,7 @@ live_record_controls :: #force_no_inline proc(l: ^Live, f: ^forms.Forms) {
 		if e.state != .Occupied do continue
 		h  := e.key
 		hv := control_hash(f, h)
-		_ = collections.set(&l.controls, h, hv)
+		_   = collections.set(&l.controls, h, hv)
 	}
 }
 
@@ -358,7 +358,7 @@ refs_register :: proc(w: ^Walk, id: u64, el: base.Handle) {
 		for tok in (strings.fields(a.value, context.temp_allocator) or_else nil) {
 			set := collections.get_ptr(&l.refs, tok)
 			if set == nil {
-				_ = collections.set(&l.refs, (strings.clone(tok, context.allocator) or_else ""), Ref_Set {target = dom.find_by_id(w.v.doc, tok)})
+				_   = collections.set(&l.refs, (strings.clone(tok, context.allocator) or_else ""), Ref_Set {target = dom.find_by_id(w.v.doc, tok)})
 				set = collections.get_ptr(&l.refs, tok)
 			}
 			if !slice.contains(collections.to_slice(&set.nodes), id) { _ = collections.append(&set.nodes, id) }

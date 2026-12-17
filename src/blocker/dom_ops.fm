@@ -254,7 +254,7 @@ join_nested :: proc(parts: []string) -> []string {
 	for p, i in parts {
 		if strings.builder_len(&cur) > 0 { _ = strings.builder_write_byte(&cur, ',') }
 		_, _ = strings.builder_write_string(&cur, p)
-		s := strings.to_string(&cur)
+		s   := strings.to_string(&cur)
 		if strings.count(s, "[") == strings.count(s, "]") && strings.count(s, "(") == strings.count(s, ")") && strings.count(s, "\"") % 2 == 0 {
 			_ = collections.append(&out, (strings.clone(s, context.allocator) or_else ""))
 			strings.clear(&cur)
@@ -481,7 +481,7 @@ schedule_click :: proc(p: ^page.Page, hs: ^Doc_Hooks, o: ^Dom_Ops, i: int, el: b
 	ctx       := (memory.new(Click_Ctx, context.allocator) or_else nil)
 	ctx.hs, ctx.op, ctx.el = hs, i, el
 	ctx.timer = host.set_timer(p.loop, f64(max(op.delay_ms, 1)), 0, click_fire, ctx)
-	_ = collections.append(&o.clicks, ctx)
+	_         = collections.append(&o.clicks, ctx)
 }
 
 @(private = "file")

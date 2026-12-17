@@ -9,19 +9,19 @@ process :: #import "trame:process"
 
 @(private)
 Profile_Folder :: struct {
-	app: ^App,
+	app:      ^App,
 	override: string,
 	private_mode: bool,
-	logger: Logger,
-	has_log: bool,
-	move_failed: string,
+	logger:       Logger,
+	has_log:      bool,
+	move_failed:  string,
 }
 
 @(private)
 startup_folder :: proc(data: rawptr) {
-	load := (^Profile_Folder)(data)
-	app := load.app
-	portable := portable_profile_dir() if load.override == "" else ""
+	load        := (^Profile_Folder)(data)
+	app         := load.app
+	portable    := portable_profile_dir() if load.override == "" else ""
 	app.portable = portable != ""
 	switch {
 	case load.override != "": app.profile_dir = strings.clone(load.override, context.allocator) or { return }
@@ -34,7 +34,7 @@ startup_folder :: proc(data: rawptr) {
 		dir := private_profile_make(app.profile_dir)
 		memory.free(app.profile_dir, context.allocator)
 		app.profile_dir = dir
-		app.private = dir != ""
+		app.private     = dir != ""
 	} else {
 		_ = os.make_directory_all(app.profile_dir)
 	}
@@ -43,20 +43,20 @@ startup_folder :: proc(data: rawptr) {
 @(private)
 startup_preferences :: proc(app: ^App, policy: string) -> bool {
 	Load :: struct {
-		app: ^App,
+		app:    ^App,
 		policy: string,
 	}
 	load := Load {app, policy}
 	return host.thread_call(proc(data: rawptr) {
-		load := (^Load)(data)
-		app := load.app
-		_, _, prefs := profile_paths(app)
-		config.load_file(&app.prefs, prefs, .User)
-		policy := load.policy
-		if policy == "" { policy = default_policy_file(process.executable_path(context.temp_allocator)) }
-		if policy != "" { config.load_file(&app.prefs, policy, .Policy) }
-		app_paths_prepare(app)
-	}, &load, "wren-startup-preferences")
+			load        := (^Load)(data)
+			app         := load.app
+			_, _, prefs := profile_paths(app)
+			config.load_file(&app.prefs, prefs, .User)
+			policy := load.policy
+			if policy == "" { policy = default_policy_file(process.executable_path(context.temp_allocator)) }
+			if policy != "" { config.load_file(&app.prefs, policy, .Policy) }
+			app_paths_prepare(app)
+		}, &load, "wren-startup-preferences")
 }
 
 @(private)
@@ -67,8 +67,8 @@ startup_profile_state :: proc(app: ^App, owns_profile: bool) -> bool {
 	}
 	load := Load {app, owns_profile}
 	return host.thread_call(proc(data: rawptr) {
-		load := (^Load)(data)
-		recovery_start(load.app, load.owns_profile)
-		views_prepare(load.app)
-	}, &load, "wren-startup-profile")
+			load := (^Load)(data)
+			recovery_start(load.app, load.owns_profile)
+			views_prepare(load.app)
+		}, &load, "wren-startup-profile")
 }

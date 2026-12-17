@@ -46,7 +46,7 @@ write_ident :: proc(sb: ^strings.Builder, s: string) {
 		case i == 0 && r == '-' && len(s) == 1: _, _ = strings.builder_write_string(sb, "\\-")
 		case r >= 0x80 || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'): _, _ = strings.builder_write_rune(sb, r)
 		case:
-			_ = strings.builder_write_byte(sb, '\\')
+			_    = strings.builder_write_byte(sb, '\\')
 			_, _ = strings.builder_write_rune(sb, r)
 		}
 	}
@@ -61,7 +61,7 @@ write_css_string :: proc(sb: ^strings.Builder, s: string) {
 		case r == 0: _, _ = strings.builder_write_rune(sb, rune(utf8.RUNE_ERROR))
 		case (r >= 0x01 && r <= 0x1F) || r == 0x7F: write_hex_escape(sb, r)
 		case r == '"' || r == '\\':
-			_ = strings.builder_write_byte(sb, '\\')
+			_    = strings.builder_write_byte(sb, '\\')
 			_, _ = strings.builder_write_rune(sb, r)
 		case: _, _ = strings.builder_write_rune(sb, r)
 		}
@@ -214,7 +214,7 @@ write_simple :: proc(sb: ^strings.Builder, vs: []Value, ns: ^Namespaces) -> int 
 		name    := vs[colons]
 		lname   := base.ascii_lower(name.tok.text)
 		element := colons == 2 || (name.kind == .Token && in_list(lname, LEGACY_PSEUDO_ELEMENTS))
-		_, _ = strings.builder_write_string(sb, element ?"::": ":")
+		_, _     = strings.builder_write_string(sb, element ?"::": ":")
 		write_ident(sb, lname)
 		if name.kind == .Function {
 			_ = strings.builder_write_byte(sb, '(')
@@ -265,7 +265,7 @@ write_nth :: proc(sb: ^strings.Builder, a, b: int) {
 // [ns|name op "value" flag]
 @(private = "file")
 write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
-	_ = strings.builder_write_byte(sb, '[')
+	_      = strings.builder_write_byte(sb, '[')
 	items := collections.array_make(Value, 0, context.temp_allocator)
 
 	for v in children { if !is_ws_value(v) { _ = collections.append(&items, v) } }
@@ -285,7 +285,7 @@ write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
 
 	if i < items.count {
 		if !is_delim(items.data[i], "=") { write_token(sb, items.data[i].tok); i += 1 }
-		_ = strings.builder_write_byte(sb, '=')
+		_  = strings.builder_write_byte(sb, '=')
 		i += 1
 		if i < items.count && items.data[i].kind == .Token && (items.data[i].tok.kind == .Ident || items.data[i].tok.kind == .String) {
 			write_css_string(sb, items.data[i].tok.text)

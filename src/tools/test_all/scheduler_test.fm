@@ -319,7 +319,7 @@ every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
 	cfg  := Config {perf = true} // (the steps of -Perf too)
 	seen := collections.map_make(string, bool, 0, context.allocator)
-	_ = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
+	_     = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
 
 	for s in build_table(&cfg) {
 		for a in s.actions {

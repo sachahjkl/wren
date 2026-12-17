@@ -506,9 +506,9 @@ read_changelog :: proc(t: ^Tool) -> (c: Changelog, ok: bool) {
 			continue
 		}
 		if strings.has_prefix(l, "- ") {
-			e := Entry {line = i + 1, .type}
-			_ = collections.append(&e.lines, l[2:])
-			_ = collections.append(&c.entries, e)
+			e      := Entry {line = i + 1, .type}
+			_       = collections.append(&e.lines, l[2:])
+			_       = collections.append(&c.entries, e)
 			current = c.entries.count - 1
 			continue
 		}
@@ -695,9 +695,9 @@ new_fragment_file :: proc(t: ^Tool, type: string, lines: []string, at: time.Inst
 	for k := 2; os.exists(path); k += 1 { path = join_path(dir, fmt.to_string("{}-{}.md", stem, k)) }
 
 	content := collections.array_make(string, 0, context.allocator)
-	_ = collections.append_slice(&content, []string {(strings.concatenate([]string {"type: ", type}, context.allocator) or_else ""), ""})
-	_ = collections.append_slice(&content, lines)
-	_ = os.write_entire_file(path, transmute([]u8)((strings.concatenate([]string {(strings.join(collections.to_slice(&content), nl, context.allocator) or_else ""), nl}, context.allocator) or_else "")))
+	_        = collections.append_slice(&content, []string {(strings.concatenate([]string {"type: ", type}, context.allocator) or_else ""), ""})
+	_        = collections.append_slice(&content, lines)
+	_        = os.write_entire_file(path, transmute([]u8)((strings.concatenate([]string {(strings.join(collections.to_slice(&content), nl, context.allocator) or_else ""), nl}, context.allocator) or_else "")))
 	return path
 }
 
@@ -796,10 +796,10 @@ command_migrate :: proc(t: ^Tool, default_type, types: string, has_default: bool
 	for e, k in collections.to_slice(&c.entries) { new_fragment_file(t, e.type, collections.to_slice(&e.lines), time.instant_add(now, -time.Duration(k) * time.Second), e.lines.data[0], c.nl) }
 
 	kept := collections.array_make(string, 0, context.allocator)
-	_ = collections.append_slice(&kept, c.lines[:c.unreleased + 1])
-	_ = collections.append(&kept, "")
+	_     = collections.append_slice(&kept, c.lines[:c.unreleased + 1])
+	_     = collections.append(&kept, "")
 	if c.unreleased_end < len(c.lines) { _ = collections.append_slice(&kept, c.lines[c.unreleased_end:]) }
-	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join(collections.to_slice(&kept), c.nl, context.allocator) or_else "")))
+	_    = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join(collections.to_slice(&kept), c.nl, context.allocator) or_else "")))
 	_, _ = fmt.write(t.out, "{} entries of {} are fragments in {}/ now\n", c.entries.count, UNRELEASED, FRAGMENT_DIR)
 
 	for type in TYPE_NAMES {
@@ -931,9 +931,9 @@ command_assemble :: proc(t: ^Tool, version, date, default_type, out_path: string
 	day := date != "" ?date: date_of(now_local())
 	if !is_iso_date(day) { return die(t, "-Date is yyyy-MM-dd (got '{}')", day) }
 	released := collections.array_make(string, 0, context.allocator)
-	_ = collections.append_slice(&released, []string {fmt.to_string("## [{}] - {}", version, day), ""})
-	_ = collections.append_slice(&released, collections.to_slice(&body))
-	_ = collections.append(&released, "")
+	_         = collections.append_slice(&released, []string {fmt.to_string("## [{}] - {}", version, day), ""})
+	_         = collections.append_slice(&released, collections.to_slice(&body))
+	_         = collections.append(&released, "")
 	// the link references are written anew below, from the headings
 	content := c.lines[:c.link_start]
 	before, after: []string
@@ -956,7 +956,7 @@ command_assemble :: proc(t: ^Tool, version, date, default_type, out_path: string
 
 	links := link_lines(versions_of(all), t.repo)
 	if links.count > 0 { all = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string { all, { "" }, collections.to_slice(&links) }, context.allocator) }
-	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join((proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string { all, { "" } }, context.allocator), c.nl, context.allocator) or_else "")))
+	_    = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join((proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string { all, { "" } }, context.allocator), c.nl, context.allocator) or_else "")))
 	_, _ = fmt.write(t.out, "{}: section {} ({} entries)\n", CHANGELOG_FILE, version, items.count)
 	write_source_version(t, version)
 

@@ -139,7 +139,7 @@ disk_path :: proc(d: ^Disk_Cache, key: Digest) -> string {
 
 	for b in key { _, _ = fmt.write(&hex, "{:02x}", b) }
 
-	_, _ = strings.builder_write_string(&hex, d.ext)
+	_, _  = strings.builder_write_string(&hex, d.ext)
 	p, _ := strings.join([]string {d.dir, strings.to_string(&hex)}, "/", base.process_allocator())
 	return p
 }
@@ -276,7 +276,7 @@ disk_trim :: proc(d: ^Disk_Cache) {
 	for fi in infos {
 		if strings.has_suffix(fi.name, ".tmp") && time.instant_difference(fi.modification_time, time.instant_now()) > DISK_STALE_TMP_AGE { _ = os.remove(fi.fullpath); continue }
 		if !strings.has_suffix(fi.name, d.ext) do continue
-		_ = collections.append(&entries, fi)
+		_      = collections.append(&entries, fi)
 		total += fi.size
 	}
 

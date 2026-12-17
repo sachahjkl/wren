@@ -41,10 +41,10 @@ webauthn_shell_init :: proc(app: ^App) {
 	_ = ui.chores()
 	webauthn.pin_wake_set(proc "contextless" (user: rawptr) {
 			context = base.process_context()
-			app := (^App)(user)
+			app    := (^App)(user)
 			if app == nil do return
 			allocator := base.process_allocator()
-			prompts := memory.new(Key_Prompts, allocator) or { return }
+			prompts   := memory.new(Key_Prompts, allocator) or { return }
 			prompts^ = {
 				.app, pin = webauthn.pin_question(allocator),
 				choose = webauthn.choose_question(allocator), touch = webauthn.touch_question(allocator),
@@ -86,7 +86,7 @@ webauthn_chip :: proc(app: ^App, t: ^Tab) {
 			effect^ = {app, t.id, t.page.tag, promise}
 			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 					effect := (^Effect)(data)
-					tab := tab_find(effect.app, effect.tab)
+					tab    := tab_find(effect.app, effect.tab)
 					if tab != nil && tab.page != nil && tab.page.tag == effect.tag {
 						page.webauthn_cancel(tab.page, effect.promise)
 					}
@@ -99,9 +99,9 @@ webauthn_chip :: proc(app: ^App, t: ^Tab) {
 // touch. Each is open while a ceremony waits for it, one at a time: the account is chosen after the key's touch, the
 // touch waits after the PIN.
 Key_Pin_Dialog :: struct {
-	prompts:       ^Key_Prompts,
-	pending:       ^Key_Answer,
-	answered_pin:  u64,
+	prompts:         ^Key_Prompts,
+	pending:         ^Key_Answer,
+	answered_pin:    u64,
 	answered_choose: u64,
 	number:        u64, // the PIN question it shows (0: none)
 	field:         ui.Line_Edit,
@@ -137,7 +137,7 @@ webauthn_prompts_free :: proc(data: rawptr) {
 @(private = "file")
 webauthn_prompts_received :: proc(data: rawptr) {
 	prompts := (^Key_Prompts)(data)
-	app := prompts.app
+	app     := prompts.app
 	if the_app != app { webauthn_prompts_free(prompts); return }
 	webauthn_prompts_free(app.key_pin.prompts)
 	app.key_pin.prompts = prompts
@@ -227,7 +227,7 @@ webauthn_pin_build :: proc(app: ^App) {
 key_pin_view :: proc(v: ^ui.View, app: ^App) {
 	d := &app.key_pin
 	if d.prompts == nil || d.number == 0 do return
-	q := d.prompts.pin
+	q  := d.prompts.pin
 	em := ui.font_size()
 	submit, cancel := false, false
 	ui.next({width = ui.fill(), height = ui.fill()})

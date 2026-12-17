@@ -538,7 +538,7 @@ art_cleveland_parse :: proc(body: []byte) -> int {
 			license   = (strings.clone("CC0", context.allocator) or_else ""),
 			.size,
 		}
-		_ = collections.append(&the_app.art.candidates, c)
+		_      = collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 
@@ -660,7 +660,7 @@ art_commons_parse :: proc(body: []byte) -> int {
 			record    = (strings.concatenate([]string {"https://commons.wikimedia.org/wiki/", url.percent_encoded(title, url.UNRESERVED)}, context.allocator) or_else ""),
 			license   = (strings.clone(license == "" ?"Public domain": license, context.allocator) or_else ""),
 		}
-		_ = collections.append(&the_app.art.candidates, c)
+		_      = collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 
@@ -895,7 +895,7 @@ art_encode_done :: proc(data: rawptr) {
 	}
 	it := (memory.new(Art_Item, context.allocator) or_else nil)
 	it^ = j.item
-	_ = collections.append(&app.art.ready, it)
+	_   = collections.append(&app.art.ready, it)
 	art_fill_waiting(app) // an art new tab that showed no painting yet shows this one
 	request_frames(app, 1)
 	art_continue()
@@ -945,7 +945,7 @@ art_scan_work :: proc(data: rawptr) {
 	for it in collections.to_slice(&found) {
 		if j.items.count < j.window && total + it.bytes <= j.max_bytes {
 			total += it.bytes
-			_ = collections.append(&j.items, it)
+			_      = collections.append(&j.items, it)
 		} else {
 			art_item_destroy(it)
 			memory.free(it, context.allocator)

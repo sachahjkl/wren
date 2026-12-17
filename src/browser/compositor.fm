@@ -135,7 +135,7 @@ comp_of :: proc(l: ^Layout) -> ^Comp {
 	if c, ok := collections.get(&comps, l); ok { return c }
 	c        := (memory.new(Comp, context.allocator) or_else nil)
 	c.pass_ms = -1e18
-	_ = collections.set(&comps, l, c)
+	_         = collections.set(&comps, l, c)
 	return c
 }
 
@@ -508,8 +508,8 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 	for &ch, i in collections.to_slice(&c.chunks) {
 		if ch.immediate || !ch.recorded do continue
 		list := collections.get(&old, ch.sig) or_else collections.array_make(int, 0, context.temp_allocator)
-		_ = collections.append(&list, i)
-		_ = collections.set(&old, ch.sig, list)
+		_     = collections.append(&list, i)
+		_     = collections.set(&old, ch.sig, list)
 	}
 
 	keys := collections.map_make(lay.Space_Key, i32, l.spaces.count, context.temp_allocator)
@@ -554,7 +554,7 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 	for &oc in collections.to_slice(&c.chunks) {
 		if oc.pic != nil {
 			draw.picture_release(oc.pic)
-			_ = collections.append(&c.pool, oc.pic)
+			_      = collections.append(&c.pool, oc.pic)
 			oc.pic = nil
 		}
 		collections.destroy(&oc.slots); collections.destroy(&oc.bounds); collections.destroy(&oc.clips)
@@ -979,7 +979,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 				if v.singular[b.space] || !lay.space_stuck(l, b.space) do continue
 				o := fo(&e, b.space)
 				r := lay.mat_bounds(lay.mat_mul(lay.Matrix {1, 0, 0, 1, o.x, o.y}, lay.space_world(v, b.space)), b.r)
-				_ = collections.append(&comp_stuck, draw.Rect {r.min, r.max})
+				_  = collections.append(&comp_stuck, draw.Rect {r.min, r.max})
 			}
 		}
 	}

@@ -216,19 +216,19 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 	s := test_settings()
 	defer settings_destroy(&s)
 	Start :: struct {
-		loop: ^host.Loop,
+		loop:     ^host.Loop,
 		settings: Settings,
-		dir: string,
-		cache: ^Cache,
+		dir:      string,
+		cache:    ^Cache,
 		blocking_calls: int,
 	}
 	start := Start {loop = &l, settings = s, .dir}
 	interface_thread := host.thread_start(proc(data: rawptr) {
-		start := (^Start)(data)
-		tkbase.interface_thread_mark()
-		start.cache = create(start.loop, start.settings, start.dir)
-		start.blocking_calls = tkbase.blocking_count_here()
-	}, &start)
+			start := (^Start)(data)
+			tkbase.interface_thread_mark()
+			start.cache = create(start.loop, start.settings, start.dir)
+			start.blocking_calls = tkbase.blocking_count_here()
+		}, &start)
 	testing.expect(t, interface_thread != nil)
 	if interface_thread == nil do return
 	host.thread_join(interface_thread)
@@ -244,7 +244,7 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 	destroy(c)
 	testing.expect(t, os.exists((strings.concatenate([]string {dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")))
 	// Closing before the loop receives the index must drop waiters and keep the previous snapshot.
-	c = create(&l, s, dir)
+	c       = create(&l, s, dir)
 	called := false
 	when_ready(c, proc(user: rawptr, _: bool) { (^bool)(user)^ = true }, &called)
 	destroy(c)

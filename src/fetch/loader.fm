@@ -874,7 +874,7 @@ on_response_headers :: proc(t: ^Task, ev: ^net.Event) {
 		if v, ok := http.get_header(raw, "content-length"); ok {
 			if n, nok := strconv.parse_int(strings.trim_space(v), 10); nok && n > 0 {
 				limit := t.max_body > 0 ?t.max_body: l.net.settings.max_body
-				_ = collections.reserve(&t.collected, min(n, limit))
+				_      = collections.reserve(&t.collected, min(n, limit))
 			}
 		}
 	}

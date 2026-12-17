@@ -235,7 +235,7 @@ sw_save :: proc(dir: string) {
 
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) {
 		if r.dir != dir || r.active == nil || r.uninstalling do continue
-		v := r.active
+		v   := r.active
 		_, _ = fmt.write(&b, "2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", r.id, r.origin, r.scope, v.script, r.via_cache, r.last_check, r.preload ?"1": "0", base.field_escaped(r.preload_header), v.id, v.module ?"1": "0")
 	}
 
@@ -997,7 +997,7 @@ sw_client_line :: proc(b: ^strings.Builder, pg: ^Page, focused_now: bool = false
 	if strings.builder_len(b) > 0 { _ = strings.builder_write_byte(b, '\n') }
 	nested  := pg.frames != nil && pg.frames.nav != nil && pg.frames.nav.parent != nil
 	focused := focused_now || (pg.web.visible && !nested) // (a shown top-level document: the shell shows one tab)
-	_, _ = fmt.write(b, "{}\t{}\twindow\t{}\t{}\t{}", pg.web.id, pg.env.location.href, nested ?"nested": "top-level", pg.web.visible ?"visible": "hidden", focused ?1: 0)
+	_, _     = fmt.write(b, "{}\t{}\twindow\t{}\t{}\t{}", pg.web.id, pg.env.location.href, nested ?"nested": "top-level", pg.web.visible ?"visible": "hidden", focused ?1: 0)
 }
 
 @(private)
@@ -1115,7 +1115,7 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 		sw_answer(v.id, request, true, strings.to_string(&b))
 	case .Update:
 		v.pending = max(v.pending - 1, 0)
-		_ = collections.array_append(&r.job_requests, v.id << 32 | (request & 0xFFFF_FFFF))
+		_         = collections.array_append(&r.job_requests, v.id << 32 | (request & 0xFFFF_FFFF))
 		v.pending += 1
 		sw_update(r, r.script, r.module, nil, force_network = true)
 	case .Unregister:
@@ -1129,7 +1129,7 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 @(private)
 sw_wait_document :: proc(v: ^Sw_Version, request, after: u64, u: string) {
 	timeout := the_pages.sw_registry.settings != nil ?the_pages.sw_registry.settings.sw.fetch_timeout_ms: 30_000
-	_ = collections.array_append(&the_pages.sw_registry.opens, Sw_Open {version = v.id, .request, .after, url = (strings.clone(u, context.allocator) or_else ""), deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(timeout) * time.Millisecond)})
+	_        = collections.array_append(&the_pages.sw_registry.opens, Sw_Open {version = v.id, .request, .after, url = (strings.clone(u, context.allocator) or_else ""), deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(timeout) * time.Millisecond)})
 	if the_pages.sw_registry.open_timer == base.NIL_HANDLE { the_pages.sw_registry.open_timer = host.set_timer(the_pages.sw_registry.loop, 50, 50, sw_opens_poll, nil) }
 }
 
@@ -1250,8 +1250,8 @@ sw_intercept :: proc(t: ^fetch.Task) -> bool {
 	id := the_pages.sw_registry.next_fetch
 	f  := (memory.new(Sw_Fetch, context.allocator) or_else nil)
 	f.loader, f.task, f.id, f.version = t.loader, t.self, id, v.id
-	f.loop = v.host_page.loop
-	_ = collections.map_set(&the_pages.sw_registry.fetches, id, f)
+	f.loop   = v.host_page.loop
+	_        = collections.map_set(&the_pages.sw_registry.fetches, id, f)
 	timeout := v.host_page.settings.sw.fetch_timeout_ms
 	f.timer  = host.set_timer(f.loop, f64(timeout), 0, sw_fetch_timeout, rawptr(uintptr(id)))
 	m       := sw_event(.Fetch, id)

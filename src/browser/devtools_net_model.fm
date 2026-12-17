@@ -695,7 +695,7 @@ net_sort :: proc(rows: []int, entries: []Net_Entry, col: Net_Col, descending: bo
 
 net_shell_quote :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '\'')
+	_  = strings.builder_write_byte(&b, '\'')
 
 	for c in transmute([]u8) s {
 		if c == '\'' { _, _ = strings.builder_write_string(&b, "'\\''") } else { _ = strings.builder_write_byte(&b, c) }
@@ -723,7 +723,7 @@ net_curl :: proc(e: ^Net_Entry, windows: bool = false) -> string {
 		r, _  = strings.replace_all(r, "%", "%%", context.temp_allocator)
 		return (strings.concatenate([]string {"\"", r, "\""}, context.temp_allocator) or_else "")
 	}
-	nl := windows ?" ^\n  ": " \\\n  "
+	nl  := windows ?" ^\n  ": " \\\n  "
 	_, _ = fmt.write(&b, "curl {}", q(e.url, windows))
 	if e.method != "GET" && e.method != "HEAD" && len(e.req_body) == 0 { _, _ = fmt.write(&b, " -X {}", e.method) }
 	if e.method == "HEAD" { _, _ = strings.builder_write_string(&b, " -I") }
@@ -744,7 +744,7 @@ net_fetch_code :: proc(e: ^Net_Entry) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	js :: proc(s: string) -> string {
 		r := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&r, '"')
+		_  = strings.builder_write_byte(&r, '"')
 
 		for c in transmute([]u8) s {
 			switch c {
@@ -761,19 +761,19 @@ net_fetch_code :: proc(e: ^Net_Entry) -> string {
 		return strings.to_string(&r)
 	}
 	_, _ = fmt.write(&b, "fetch({}, {{\n  \"method\": {}", js(e.url), js(e.method))
-	hs := net_header_pairs(e.req_headers)
-	n  := 0
+	hs  := net_header_pairs(e.req_headers)
+	n   := 0
 
 	for h in hs { if !net_skip_header(h[0]) { n += 1 } }
 
 	if n > 0 {
 		_, _ = strings.builder_write_string(&b, ",\n  \"headers\": {")
-		i := 0
+		i   := 0
 
 		for h in hs {
 			if net_skip_header(h[0]) do continue
 			_, _ = fmt.write(&b, "{}\n    {}: {}", i > 0 ?",": "", js(h[0]), js(h[1]))
-			i += 1
+			i   += 1
 		}
 
 		_, _ = strings.builder_write_string(&b, "\n  }")
@@ -799,12 +799,12 @@ net_powershell :: proc(e: ^Net_Entry) -> string {
 
 	if n > 0 {
 		_, _ = strings.builder_write_string(&b, " `\n  -Headers @{")
-		i := 0
+		i   := 0
 
 		for h in hs {
 			if net_skip_header(h[0]) do continue
 			_, _ = fmt.write(&b, "{}\n    {} = {}", i > 0 ?";": "", ps(h[0]), ps(h[1]))
-			i += 1
+			i   += 1
 		}
 
 		_, _ = strings.builder_write_string(&b, "\n  }")

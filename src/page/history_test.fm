@@ -137,7 +137,7 @@ history_joint_steps :: proc(t: ^testing.T) {
 	testing.expect_value(t, view(&sh), "a a#top *a#top")
 	// a frame gone: its steps no longer count
 	g := navigable_new()
-	_ = collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = g.id, entry = 9, from = 8})
+	_  = collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = g.id, entry = 9, from = 8})
 	testing.expect_value(t, view(&sh), "a a#top *a#top a#top")
 	navigable_free(g)
 	testing.expect_value(t, view(&sh), "a a#top *a#top")

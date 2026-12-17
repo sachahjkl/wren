@@ -120,11 +120,11 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 		c := s[i]
 		switch {
 		case c == '\r':
-			_ = strings.builder_write_byte(&b, attribute ?' ': '\n')
+			_  = strings.builder_write_byte(&b, attribute ?' ': '\n')
 			i += 1
 			if i < len(s) && s[i] == '\n' { i += 1 }
 		case attribute && (c == '\t' || c == '\n'):
-			_ = strings.builder_write_byte(&b, ' ')
+			_  = strings.builder_write_byte(&b, ' ')
 			i += 1
 		case c == '&':
 			end := strings.index_byte(s[i:], ';')
@@ -152,7 +152,7 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 					if !ok && p.xhtml_dtd {
 						if r, known := xhtml_entity(ref); known {
 							_, _ = strings.builder_write_rune(&b, r)
-							i += end + 1
+							i   += end + 1
 							continue
 						}
 					}
@@ -163,7 +163,7 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 			}
 			i += end + 1
 		case:
-			_ = strings.builder_write_byte(&b, c)
+			_  = strings.builder_write_byte(&b, c)
 			i += 1
 		}
 	}

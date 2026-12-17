@@ -281,12 +281,12 @@ gpu_process_hung_is_killed_and_the_page_goes_on :: proc(t: ^testing.T) {
 a_killed_browser_takes_its_gpu_process_along :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
 	p   := e2e.launch(t, {prefs = {fmt.temp(HANG_PREF, HANG_MS), fmt.temp(RESTARTS_PREF, RESTARTS)}})
-	_ = api.navigate(p.s, e2e.file_page(dir, "gl.html", GL_PAGE))
+	_    = api.navigate(p.s, e2e.file_page(dir, "gl.html", GL_PAGE))
 	if has, _ := api.eval(p.s, "String(window.has)"); has != "true" {
 		machine_has_no_adapter(t)
 		return
 	}
-	_, _ = api.eval(p.s, "green(a.gl)")
+	_, _     = api.eval(p.s, "green(a.gl)")
 	st, _   := api.stats(p.s)
 	gpu     := process_handle(st.gpu_process_id)
 	browser := process_handle(st.pid)

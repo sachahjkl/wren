@@ -54,7 +54,7 @@ Instance_Message :: struct {
 // dropped: it cannot be one). The executable path is the identity, handled by the toolkit, not part of this.
 @(private = "file")
 encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_allocator) -> []byte {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, "v1\n")
 	_, _ = strings.builder_write_string(&sb, m.setup ?"setup=1\n": "setup=0\n")
 	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { _, _ = strings.builder_write_string(&sb, "token="); _, _ = strings.builder_write_string(&sb, m.token); _, _ = strings.builder_write_string(&sb, "\n") }

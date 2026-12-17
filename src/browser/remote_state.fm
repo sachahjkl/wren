@@ -349,7 +349,7 @@ control_checkpoint_save :: proc(app: ^App, name: string) -> (x: api.Checkpoint, 
 control_checkpoints :: proc(allocator: Allocator = context.temp_allocator) -> []api.Checkpoint {
 	r    := &the_app.remote
 	list := collections.array_make(api.Checkpoint, r.checkpoints.count + 1, allocator)
-	_ = collections.append(&list, api.Checkpoint {name = CHECKPOINT_INITIAL})
+	_     = collections.append(&list, api.Checkpoint {name = CHECKPOINT_INITIAL})
 
 	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; cp := _me0.value; _ = collections.append(&list, checkpoint_info(cp)) }
 

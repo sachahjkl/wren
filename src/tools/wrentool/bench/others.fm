@@ -133,7 +133,7 @@ bench_webgl :: proc(o: ^Options) -> int {
 	exe, has := program(o, WREN_EXE)
 	if !has do return 1
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&prefs, o.prefs)
+	_      = collections.append_slice(&prefs, o.prefs)
 	if tooling.flag_has(o.flags, "-Software") { _ = collections.append(&prefs, "webgl.force_software=true") }
 	r    := report_begin("webgl", "run", "cold_context_ms", "demo_fps", "fps", "script_ms_frame", "first_context_ms", "get_error_us", "read_pixel_ms", "read_canvas_ms", "upload_ms", "buffer_ms", "link_ms", "browser_mb", "gpu_mb")
 	runs := o.runs > 0 ?o.runs: WEBGL_RUNS
@@ -251,7 +251,7 @@ bench_sidebar :: proc(o: ^Options) -> int {
 			page := file_url(fmt.temp("{}/p.html", dir))
 			_     = os.write_entire_file(fmt.temp("{}/p.html", dir), transmute([]u8)("<!doctype html><title>p</title>p"))
 			b    := strings.builder_make(0, context.temp_allocator)
-			_, _ = strings.builder_write_string(&b, "wren-session 2\ncurrent 0\n")
+			_, _  = strings.builder_write_string(&b, "wren-session 2\ncurrent 0\n")
 
 			for g in 1..=(n + SIDEBAR_GROUP_EVERY - 1) / SIDEBAR_GROUP_EVERY { _, _ = fmt.write(&b, "tgroup\t{}\tblue\t0\tGroup {}\n", g, g) }
 
@@ -403,9 +403,9 @@ bench_cadence :: proc(o: ^Options) -> int {
 	for s in CADENCE_SCENARIOS {
 		if !chosen(o, s.name) do continue
 		prefs := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&prefs, s.prefs)
-		_ = collections.append(&prefs, "browser.frame.variable_refresh=on")
-		_ = collections.append_slice(&prefs, o.prefs)
+		_      = collections.append_slice(&prefs, s.prefs)
+		_      = collections.append(&prefs, "browser.frame.variable_refresh=on")
+		_      = collections.append_slice(&prefs, o.prefs)
 		w: Wren
 		if !start(&w, { .exe, window = .Hidden, size = CADENCE_SIZE, dpi = CADENCE_DPI, prefs = collections.to_slice(&prefs), url = file_url(page) }) { return 1 }
 		defer stop(&w)

@@ -203,7 +203,7 @@ watch_bit :: proc(d: ^Document, kind: Feature, name: string) -> u64 {
 	if b, ok := collections.get(m, name); ok { return b }
 	n := w.tags.count + w.attrs.count + w.ids.count + w.classes.count
 	b := u64(1) << u32(n % WATCH_BITS) // (past them, bits are shared: a false hit costs a look; all on the last one, as they were, any subtree held every feature past the 62nd)
-	_ = collections.set(m, (strings.clone(name, context.allocator) or_else ""), b)
+	_  = collections.set(m, (strings.clone(name, context.allocator) or_else ""), b)
 	return b
 }
 
@@ -215,7 +215,7 @@ subtree_watch :: proc(d: ^Document, root: base.Handle) -> (bits: u64) {
 	bits = WATCH_KNOWN
 	if w.tags.count + w.attrs.count + w.ids.count + w.classes.count == 0 do return
 	stack := collections.array_make(base.Handle, 32, context.temp_allocator)
-	_ = collections.append(&stack, root)
+	_      = collections.append(&stack, root)
 
 	for stack.count > 0 {
 		h := (collections.pop(&stack) or_else {})

@@ -656,7 +656,7 @@ net_media_extension_is_sanitized :: proc(t: ^testing.T) {
 			app_free(app)
 		}
 		entry := Net_Entry {id = 42, mime = "audio/mpeg", url = "http://evil.example/a.mp3"}
-		_ = collections.append_slice(&entry.body, transmute([]byte) string("not mp4 or webm"))
+		_      = collections.append_slice(&entry.body, transmute([]byte) string("not mp4 or webm"))
 		defer collections.destroy(&entry.body)
 		net_media_open(app, &entry)
 		testing.expect_value(t, app.net_media.mode, Media_Mode.None)

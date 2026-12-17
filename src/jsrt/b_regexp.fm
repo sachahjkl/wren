@@ -717,10 +717,10 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Va
 			repl: ^JS_String
 			if functional {
 				fargs := collections.array_make(Value, len(caps) + 4, tmp(rt))
-				_ = collections.append(&fargs, mk_str(matched))
-				_ = collections.append_slice(&fargs, caps)
-				_ = collections.append(&fargs, mk_int(i32(position)))
-				_ = collections.append(&fargs, mk_str(s))
+				_      = collections.append(&fargs, mk_str(matched))
+				_      = collections.append_slice(&fargs, caps)
+				_      = collections.append(&fargs, mk_int(i32(position)))
+				_      = collections.append(&fargs, mk_str(s))
 				if !is_undefined(named) { _ = collections.append(&fargs, named) }
 				rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 				if is_exception(rv) { sb_destroy(&sb); return EXCEPTION }
@@ -768,10 +768,10 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Va
 		repl: ^JS_String
 		if functional {
 			fargs := collections.array_make(Value, int(ncap + 4), tmp(rt))
-			_ = collections.append(&fargs, mk_str(matched))
-			_ = collections.append_slice(&fargs, caps)
-			_ = collections.append(&fargs, mk_int(i32(position)))
-			_ = collections.append(&fargs, mk_str(s))
+			_      = collections.append(&fargs, mk_str(matched))
+			_      = collections.append_slice(&fargs, caps)
+			_      = collections.append(&fargs, mk_int(i32(position)))
+			_      = collections.append(&fargs, mk_str(s))
 			if !is_undefined(named) { _ = collections.append(&fargs, named) }
 			rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 			if is_exception(rv) { sb_destroy(&sb); return EXCEPTION }

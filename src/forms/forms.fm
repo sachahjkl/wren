@@ -350,7 +350,7 @@ control_of :: proc(f: ^Forms, h: base.Handle) -> ^Control {
 	c     := (memory.new(Control, context.allocator) or_else nil)
 	c.node = h
 	c.kind = kind_of(n)
-	_ = collections.set(&f.controls, h, c)
+	_      = collections.set(&f.controls, h, c)
 	return c
 }
 

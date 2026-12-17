@@ -142,7 +142,7 @@ favicon_disk_prune :: proc(files: []Favicon_Disk_File, max_bytes, now_ms: i64, d
 	for f in files {
 		if !strings.has_suffix(f.name, FAVICON_FILE_EXT) do continue // (a temporary file of a write: its own)
 		if !favicon_disk_fresh(f.modified_ms, now_ms, days) { _ = collections.append(&out, f.name); continue }
-		_ = collections.append(&kept, f)
+		_      = collections.append(&kept, f)
 		total += f.size
 	}
 
@@ -153,7 +153,7 @@ favicon_disk_prune :: proc(files: []Favicon_Disk_File, max_bytes, now_ms: i64, d
 
 	for f in collections.to_slice(&kept) {
 		if total <= max_bytes do break
-		_ = collections.append(&out, f.name)
+		_      = collections.append(&out, f.name)
 		total -= f.size
 	}
 
@@ -194,11 +194,11 @@ favicon_of_url :: proc(app: ^App, address: string, hint: string = "") -> (tex: r
 	}
 	if !ui.frame_effects_deferred() do return
 	Effect :: struct { app: ^App, origin, hint: string }
-	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
+	allocator   := ui.frame_effect_allocator()
+	effect      := memory.new(Effect, allocator) or { return }
 	origin_copy := strings.clone(origin, allocator) or { return }
-	hint_copy := strings.clone(hint, allocator) or { return }
-	effect^ = {app, origin_copy, hint_copy}
+	hint_copy   := strings.clone(hint, allocator) or { return }
+	effect^      = {app, origin_copy, hint_copy}
 	ui.frame_effect(&app.favs, effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
 			favicon_of_origin(effect.app, effect.origin, effect.hint)
@@ -259,7 +259,7 @@ favicon_site_seen :: proc(app: ^App, origin: string, e: ^Favicon) {
 	if s == nil {
 		s        = (memory.new(Favicon_Site, context.allocator) or_else nil)
 		s.origin = (strings.clone(origin, context.allocator) or_else "")
-		_ = collections.set(&app.favs.sites, s.origin, s)
+		_        = collections.set(&app.favs.sites, s.origin, s)
 	}
 	if s.icon != e.url {
 		memory.free(s.icon, context.allocator)

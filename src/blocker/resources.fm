@@ -161,33 +161,33 @@ generated :: proc(name: string, kind: Resource_Kind, w, h: int) -> []byte {
 make_png :: proc(w, h: int) -> []byte {
 	raw := (memory.make_slice(byte, h * (1 + w * 4), context.temp_allocator) or_else nil) // each row: filter 0 + RGBA zeros
 	out := collections.array_make(byte, 0, context.allocator)
-	_ = collections.append_slice(&out, []byte {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	_    = collections.append_slice(&out, []byte {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
 	chunk :: proc(out: ^collections.Array(byte), kind: string, data: []byte) {
-		n := u32(len(data))
-		_ = collections.append_slice(out, []byte {byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
+		n     := u32(len(data))
+		_      = collections.append_slice(out, []byte {byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
 		start := out.count
-		_ = collections.append_slice(out, transmute([]u8)(kind))
-		_ = collections.append_slice(out, data)
-		crc := hash.crc32(collections.to_slice(out)[start:])
-		_ = collections.append_slice(out, []byte {byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
+		_      = collections.append_slice(out, transmute([]u8)(kind))
+		_      = collections.append_slice(out, data)
+		crc   := hash.crc32(collections.to_slice(out)[start:])
+		_      = collections.append_slice(out, []byte {byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
 	}
 	ihdr := []byte {byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w), byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, 6, 0, 0, 0}
 	chunk(&out, "IHDR", ihdr)
-	z := collections.array_make(byte, 0, context.temp_allocator)
-	_ = collections.append_slice(&z, []byte {0x78, 0x01})
+	z    := collections.array_make(byte, 0, context.temp_allocator)
+	_     = collections.append_slice(&z, []byte {0x78, 0x01})
 	rest := raw
 
 	for len(rest) > 0 || z.count == 2 {
 		n := min(len(rest), 65535)
 		final: byte = n == len(rest) ?1: 0
-		_ = collections.append_slice(&z, []byte {final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
-		_ = collections.append_slice(&z, rest[:n])
+		_    = collections.append_slice(&z, []byte {final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
+		_    = collections.append_slice(&z, rest[:n])
 		rest = rest[n:]
 		if final == 1 do break
 	}
 
 	a := hash.adler32(raw)
-	_ = collections.append_slice(&z, []byte {byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
+	_  = collections.append_slice(&z, []byte {byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
 	chunk(&out, "IDAT", collections.to_slice(&z))
 	chunk(&out, "IEND", nil)
 	return collections.to_slice(&out)
@@ -223,8 +223,8 @@ make_empty_mp4 :: proc() -> []byte {
 	copy(moov[4:8], "moov")
 	copy(moov[8:], mvhd)
 	out := collections.array_make(byte, len(ftyp) + len(moov), context.allocator)
-	_ = collections.append_slice(&out, ftyp)
-	_ = collections.append_slice(&out, moov)
+	_    = collections.append_slice(&out, ftyp)
+	_    = collections.append_slice(&out, moov)
 	return collections.to_slice(&out)
 }
 

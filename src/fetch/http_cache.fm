@@ -151,7 +151,7 @@ vary_block :: proc(resp: http.Headers, req: http.Headers) -> string {
 	sb       := strings.builder_make(0, context.temp_allocator)
 
 	for n in names {
-		v := httpcache.vary_value(req, n) or_continue
+		v   := httpcache.vary_value(req, n) or_continue
 		_, _ = fmt.write(&sb, "{}: {}\r\n", n, v)
 	}
 

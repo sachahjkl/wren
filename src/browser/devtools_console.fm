@@ -270,7 +270,7 @@ con_text :: proc(t: ^Tab, c: ^Dev_Console, only_selected: bool, with_time: bool)
 		if with_time && r.idx < t.conlog.meta.count { _, _ = strings.builder_write_string(&b, con_time_text(t.conlog.meta.data[r.idx].at_ms)); _ = strings.builder_write_byte(&b, ' ') }
 		_, text := con_split(t.console.data[r.idx])
 		_, body := con_depth(text)
-		_, _ = strings.builder_write_string(&b, body)
+		_, _     = strings.builder_write_string(&b, body)
 		if r.count > 1 { _, _ = fmt.write(&b, " (x{})", r.count) }
 		n += 1
 	}
@@ -567,12 +567,12 @@ console_open_source :: proc(app: ^App, tab: ^Tab, src: Con_Source) {
 	if src.url == "" || tab == nil || tab.page == nil do return
 	Effect :: struct { app: ^App, tab: u64, document: u32, address: string }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	address := strings.concatenate([]string {VIEW_SOURCE, src.url}, allocator) or { return }
-	effect^ = {app, tab.id, tab.page.tag, address}
+	effect    := memory.new(Effect, allocator) or { return }
+	address   := strings.concatenate([]string { VIEW_SOURCE, src.url }, allocator) or { return }
+	effect^    = {app, tab.id, tab.page.tag, address}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 			open_in_new_tab(effect.app, effect.address, tab.page)
 		})
@@ -647,7 +647,7 @@ console_object_effect :: proc(app: ^App, tab: ^Tab, target: ^page.Page, ref: int
 	effect^ = {app, tab.id, page.page_id(target), tab.page.tag, ref, store}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 			target := page.page_by_id(effect.target)
 			if target == nil do return

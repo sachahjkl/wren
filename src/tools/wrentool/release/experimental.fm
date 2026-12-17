@@ -105,9 +105,9 @@ run_experimental :: proc(args: []string) -> int {
 		_ = os.write_standard_output(fmt.to_string("wrentool build release ({}-{})\n", version, label))
 		if !builder.browser(o) { return fail("wrentool build release failed") }
 		base.remove_tree(DIST)
-		_ = os.set_env("WREN_VERSION_LABEL", label)
+		_     = os.set_env("WREN_VERSION_LABEL", label)
 		code := run_package({})
-		_ = os.unset_env("WREN_VERSION_LABEL")
+		_     = os.unset_env("WREN_VERSION_LABEL")
 		if code != 0 do return code
 	}
 	exe := fmt.temp("{}/{}.exe", DIST, name)
@@ -218,8 +218,8 @@ experimental_notes :: proc(f: tooling.Flags, version, label, name, commit: strin
 		if strings.has_prefix(line, "### ") { section = strings.trim_space(line[len("### "):]); continue }
 		if section == "" || !strings.has_prefix(line, "- ") do continue
 		list := (collections.get(&titles, section) or_else {})
-		_ = collections.append(&list, entry_title(line[len("- "):]))
-		_ = collections.set(&titles, section, list)
+		_     = collections.append(&list, entry_title(line[len("- "):]))
+		_     = collections.set(&titles, section, list)
 	}
 
 	known := KNOWN_LIMITS

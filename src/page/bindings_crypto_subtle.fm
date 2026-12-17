@@ -301,7 +301,7 @@ der_read_bits :: proc(d: ^[]byte) -> (value: []byte, ok: bool) {
 
 @(private = "file")
 der_put :: proc(out: ^collections.Array(byte), tag: u8, content: []byte) {
-	_ = collections.array_append(out, tag)
+	_  = collections.array_append(out, tag)
 	n := len(content)
 	switch {
 	case n < 0x80: _ = collections.array_append(out, u8(n))
@@ -317,8 +317,8 @@ der_put_int :: proc(out: ^collections.Array(byte), value: []byte) {
 	v := trim_zeros(value)
 	if len(v) == 0 || v[0] & 0x80 != 0 {
 		tmp := collections.array_make(byte, len(v) + 1, context.temp_allocator)
-		_ = collections.array_append(&tmp, 0)
-		_ = collections.append_slice(&tmp, v)
+		_    = collections.array_append(&tmp, 0)
+		_    = collections.append_slice(&tmp, v)
 		der_put(out, DER_INTEGER, collections.array_to_slice(&tmp))
 		return
 	}
@@ -328,8 +328,8 @@ der_put_int :: proc(out: ^collections.Array(byte), value: []byte) {
 @(private = "file")
 der_put_bits :: proc(out: ^collections.Array(byte), value: []byte) {
 	tmp := collections.array_make(byte, len(value) + 1, context.temp_allocator)
-	_ = collections.array_append(&tmp, 0)
-	_ = collections.append_slice(&tmp, value)
+	_    = collections.array_append(&tmp, 0)
+	_    = collections.append_slice(&tmp, value)
 	der_put(out, DER_BIT_STRING, collections.array_to_slice(&tmp))
 }
 
@@ -585,11 +585,11 @@ api_host_crypto_key_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: strin
 api_host_crypto_key_serialize :: proc(_: ^Call, key: Api_CryptoKeyData) -> []u8 {
 	k   := key.data
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	_ = collections.append_slice(&out, []byte {u8(k.kind), k.is_private ?1: 0, k.extractable ?1: 0})
+	_    = collections.append_slice(&out, []byte {u8(k.kind), k.is_private ?1: 0, k.extractable ?1: 0})
 	put :: proc(out: ^collections.Array(byte), v: []byte) {
 		n := u32(len(v))
-		_ = collections.append_slice(out, []byte {u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
-		_ = collections.append_slice(out, v)
+		_  = collections.append_slice(out, []byte {u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
+		_  = collections.append_slice(out, v)
 	}
 	if k.kind == .RSA {
 		parts := rsa_parts_of(k)

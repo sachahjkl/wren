@@ -122,7 +122,7 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 	entries, err := os.read_directory(objects, context.temp_allocator)
 	if err != .None do return ""
 	link := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&link, []string {tools.link, "/nologo"})
+	_     = collections.append_slice(&link, []string {tools.link, "/nologo"})
 
 	for e in entries { if strings.has_suffix(e.name, ".obj") { _ = collections.append(&link, e.fullpath) } }
 
@@ -190,7 +190,7 @@ asan_by_hand :: proc(cfg: ^Config) -> bool {
 	if h.packages != "" {
 		for pkg in (strings.split(h.packages, ",", context.allocator) or_else nil) {
 			flags := collections.array_make(string, 0, context.allocator)
-			_ = collections.append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
+			_      = collections.append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
 			if h.names != "" { _ = collections.append_slice(&flags, []string { "--define", fmt.to_string("ODIN_TEST_NAMES={}", h.names) }) }
 			built := asan_build(run_it, "test", fmt.temp("src/{}", pkg), fmt.temp("{}_asan_test", pkg), collections.to_slice(&flags), "CONSOLE", tools)
 			if built == "" || tooling.run({ command = { built }, env = { ASAN_OPTIONS } }) != 0 { failed += 1; _ = os.write_standard_output(fmt.to_string("FAIL unit tests of {} under AddressSanitizer\n", pkg)) } else { _ = os.write_standard_output(fmt.to_string("PASS unit tests of {} under AddressSanitizer\n", pkg)) }

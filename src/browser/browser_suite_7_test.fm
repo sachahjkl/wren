@@ -335,7 +335,7 @@ vault_pin_unlock_closes_dialog_without_password_prompt :: proc(t: ^testing.T) {
 	defer fixture.remove_tree(profile)
 	vdir := (strings.concatenate([]string {profile, "/vault"}, context.temp_allocator) or_else "")
 	fixture.folder(vdir)
-	_     = os.write_entire_file((strings.concatenate([]string {vdir, "/", vault.ACCOUNT_FILE}, context.temp_allocator) or_else ""), transmute([]byte) vault.account_text({email = "me@example.com", identity = vault.US_IDENTITY_URL, pin = true}))
+	_ = os.write_entire_file((strings.concatenate([]string {vdir, "/", vault.ACCOUNT_FILE}, context.temp_allocator) or_else ""), transmute([]byte) vault.account_text({email = "me@example.com", identity = vault.US_IDENTITY_URL, pin = true}))
 
 	exe, _ := os.executable_path(context.temp_allocator)
 	app.cfg.persist_profile = true

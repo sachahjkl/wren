@@ -102,7 +102,7 @@ emit_reflect_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, ki
 		hi  = (strings.clone(odin_num(hi), context.allocator) or_else ""),
 	}
 	ref_idx := i32(g.reflects.count)
-	_ = collections.append(&g.reflects, d)
+	_        = collections.append(&g.reflects, d)
 	if !setter_only {
 		getter = Glue_Ref {magic = ref_idx, magic_kind = 2}
 	}
@@ -243,7 +243,7 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 			a     := args[0]
 			rt    := webidl.resolve(g.m, a.t)
 			flags := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.append(&flags, "wj.STR_VIEW")
+			_      = collections.append(&flags, "wj.STR_VIEW")
 			if rt.nullable { _ = collections.append(&flags, "wj.STR_NULLABLE") }
 			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") { _ = collections.append(&flags, "wj.STR_NULL_EMPTY") }
 			fl := (strings.join(collections.to_slice(&flags), " | ", context.temp_allocator) or_else "")
@@ -405,7 +405,7 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 		case .String, .Usv:
 			// an argument (held by the caller) read by the import before the call returns
 			flags := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.append(&flags, "wj.STR_VIEW")
+			_      = collections.append(&flags, "wj.STR_VIEW")
 			if rt.nullable { _ = collections.append(&flags, "wj.STR_NULLABLE") }
 			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") || (a.a != nil && webidl.attr_has(a.a.attrs, "LegacyNullToEmptyString")) { _ = collections.append(&flags, "wj.STR_NULL_EMPTY") }
 			if optional && def.kind == .None { _ = collections.append(&flags, "wj.STR_OPTIONAL") }
@@ -973,8 +973,8 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 		bits := transmute(u64) v
 		if k, ok := collections.get(idx, bits); ok { return k }
 		k := i32(vals.count)
-		_ = collections.append(vals, v)
-		_ = collections.set(idx, bits, k)
+		_  = collections.append(vals, v)
+		_  = collections.set(idx, bits, k)
 		return k
 	}
 
@@ -985,7 +985,7 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 		member_offsets[i] = flat_idx
 		count := 0
 		add_m :: proc(buf: ^strings.Builder, flat: ^int, n: ^int, text: string) {
-			_, _ = fmt.write(buf, "\t{},\n", text)
+			_, _   = fmt.write(buf, "\t{},\n", text)
 			flat^ += 1
 			n^    += 1
 		}
@@ -996,7 +996,7 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 			if mb.kind == .Operation && mb.name == "" do continue
 			if mb.kind == .Constructor || mb.kind == .Iterable || mb.kind == .Async_Iterable || mb.kind == .Maplike || mb.kind == .Setlike { continue }
 			if (collections.get(&names_done, key) or_else {}) do continue
-			_ = collections.set(&names_done, key, true)
+			_      = collections.set(&names_done, key, true)
 			flags := glue_member_flags(g, it, mb, mi)
 			switch mb.kind {
 			case .Const:
@@ -1012,7 +1012,7 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 				g_magic := mi.fn_magic
 				s_magic := mi.set_magic
 				mb_str  := strings.builder_make(0, context.temp_allocator)
-				_, _ = fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
+				_, _     = fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
 				if flags != "0" { _, _ = fmt.write(&mb_str, ", flags = {}", flags) }
 				if so != 0 { _, _ = fmt.write(&mb_str, ", length = {}", so) }
 				if mi.fn_kind != 0 {
@@ -1040,7 +1040,7 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 				kind   := mb.static_ ?"wj.M_STATIC_METHOD": "wj.M_METHOD"
 				op_len := op_length(it, mb)
 				mb_str := strings.builder_make(0, context.temp_allocator)
-				_, _ = fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
+				_, _    = fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
 				if flags != "0" { _, _ = fmt.write(&mb_str, ", flags = {}", flags) }
 				if op_len != 0 { _, _ = fmt.write(&mb_str, ", length = {}", op_len) }
 				if mi.fn_kind != 0 {

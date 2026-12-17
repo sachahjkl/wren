@@ -333,7 +333,7 @@ rp_atom :: proc(p: ^Rp) -> i32 {
 			cl: Re_Class
 			class_escape(&cl, e + ('a' - 'A'))
 			cl.neg = true
-			_ = collections.append(&p.classes, cl)
+			_      = collections.append(&p.classes, cl)
 			return rp_node(p, Rn {kind = .Class, r = rune(p.classes.count - 1)})
 		case '1'..='9':
 			n, _ := rp_int(p)
@@ -369,17 +369,17 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 		if n.capture { _ = collections.append(prog, Re_Inst { op = .Save, x = i32(n.r) * 2 + 1 }) }
 	case .Alt:
 		sp := prog.count
-		_ = collections.append(prog, Re_Inst {op = .Split})
+		_   = collections.append(prog, Re_Inst {op = .Split})
 		prog.data[sp].x = i32(prog.count)
 		emit_node(p, prog, n.a)
 		jp := prog.count
-		_ = collections.append(prog, Re_Inst {op = .Jmp})
+		_   = collections.append(prog, Re_Inst {op = .Jmp})
 		prog.data[sp].y = i32(prog.count)
 		emit_node(p, prog, n.b)
 		prog.data[jp].x = i32(prog.count)
 	case .Look:
 		lp := prog.count
-		_ = collections.append(prog, Re_Inst {op = .Look, neg = n.neg, behind = n.behind})
+		_   = collections.append(prog, Re_Inst {op = .Look, neg = n.neg, behind = n.behind})
 		emit_node(p, prog, n.a)
 		_ = collections.append(prog, Re_Inst {op = .Look_End})
 		prog.data[lp].x = i32(prog.count)
@@ -388,11 +388,11 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 
 		if n.hi < 0 {
 			// L: split body, exit; body; jmp L
-			l := prog.count
-			_ = collections.append(prog, Re_Inst {op = .Split})
+			l    := prog.count
+			_     = collections.append(prog, Re_Inst {op = .Split})
 			body := i32(prog.count)
 			emit_node(p, prog, n.a)
-			_ = collections.append(prog, Re_Inst {op = .Jmp, x = i32(l)})
+			_     = collections.append(prog, Re_Inst {op = .Jmp, x = i32(l)})
 			exit := i32(prog.count)
 			if n.greedy { prog.data[l].x, prog.data[l].y = body, exit } else { prog.data[l].x, prog.data[l].y = exit, body }
 		} else {
@@ -555,7 +555,7 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 				if class_has(&re.classes[ins.r], r, re.icase) { pos += n; pc += 1 } else { ok = false }
 			} else { ok = false }
 		case .Split:
-			_ = collections.append(&stack, Re_Frame {pc = ins.y, .pos, slot = -1})
+			_  = collections.append(&stack, Re_Frame {pc = ins.y, .pos, slot = -1})
 			pc = ins.x
 		case .Jmp: pc = ins.x
 		case .Save:
@@ -655,8 +655,8 @@ jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocato
 
 	for count < limit && pos <= len(text) && jsre_find(re, text, pos, &m) {
 		s, e := m.span[0][0], m.span[0][1]
-		_, _ = strings.builder_write_string(&sb, text[last:s])
-		i := 0
+		_, _  = strings.builder_write_string(&sb, text[last:s])
+		i    := 0
 
 		for i < len(repl) {
 			c := repl[i]

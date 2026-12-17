@@ -251,7 +251,7 @@ ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
 	s := style.engine_add_injected_sheet(p.engine, text, author)
 	if s == nil do return false
 	d := ext_doc_of(p)
-	_ = collections.array_append(&d.sheets, Ext_Sheet {ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
+	_  = collections.array_append(&d.sheets, Ext_Sheet {ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
 	p.style_stale = true
 	return true
 }

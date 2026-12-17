@@ -215,7 +215,7 @@ attr_value_matches :: proc(has: bool, v: string, s: css.Simple) -> bool {
 @(private)
 fill_siblings :: proc(m: ^Match_Ctx, parent: base.Handle) {
 	if (collections.map_get(&m.filled, parent) or_else {}) do return
-	_ = collections.map_set(&m.filled, parent, true)
+	_   = collections.map_set(&m.filled, parent, true)
 	pn := node_of(m, parent)
 	if pn == nil do return
 	total := 0
@@ -869,7 +869,7 @@ matches_has_scan :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_
 @(private)
 has_in_subtree :: proc(m: ^Match_Ctx, anchor, root: base.Handle, c: ^css.Complex) -> bool {
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, root)
+	_      = collections.array_append(&stack, root)
 
 	for stack.count > 0 {
 		cur   := (collections.array_pop(&stack) or_else {})

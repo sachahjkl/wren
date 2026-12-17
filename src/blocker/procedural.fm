@@ -172,7 +172,7 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 		// operators with no selector before them apply to every element
 		if s.tasks.count == 0 && !s.remove && s.style == "" { proc_destroy(s); memory.free(s, context.allocator); return nil, false }
 		inject := Task {kind = .Css, arg = (strings.clone("*", context.allocator) or_else "")}
-		_ = collections.insert(&s.tasks, 0, inject)
+		_       = collections.insert(&s.tasks, 0, inject)
 	}
 	return s, true
 }
@@ -223,7 +223,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 			if !started {
 				found, ok := page.select_all(p, text, scope)
 				if !ok do return nil
-				_ = collections.append_slice(&cur, found)
+				_       = collections.append_slice(&cur, found)
 				started = true
 			} else {
 				next := collections.array_make(base.Handle, 0, context.temp_allocator)

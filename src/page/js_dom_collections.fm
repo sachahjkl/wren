@@ -640,9 +640,9 @@ api_host_collection_names :: proc(c: ^Call, collection: u64) -> string {
 	b    := strings.builder_make(0, context.temp_allocator)
 	add :: proc(b: ^strings.Builder, seen: ^collections.Map(string, bool), s: string) {
 		if s == "" || collections.map_has(seen, s) do return
-		_ = collections.map_set(seen, s, true)
+		_    = collections.map_set(seen, s, true)
 		_, _ = strings.builder_write_string(b, s)
-		_ = strings.builder_write_byte(b, 0)
+		_    = strings.builder_write_byte(b, 0)
 	}
 
 	for h in collections.array_to_slice(&col.items) {
@@ -799,7 +799,7 @@ api_host_token_list_supports :: proc(c: ^Call, _: Api_Element, attr: string, tok
 // data-* name of a camel-cased dataset name: "fooBar" -> "data-foo-bar".
 @(private)
 dataset_attr :: proc(name: string) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, "data-")
 
 	for i in 0..<len(name) {
@@ -846,7 +846,7 @@ api_host_dataset_names :: proc(_: ^Call, element: Api_Element) -> string {
 
 		for i := 0; i < len(rest); i += 1 {
 			if rest[i] == '-' && i + 1 < len(rest) && rest[i + 1] >= 'a' && rest[i + 1] <= 'z' {
-				_ = strings.builder_write_byte(&b, rest[i + 1] - 32)
+				_  = strings.builder_write_byte(&b, rest[i + 1] - 32)
 				i += 1
 				continue
 			}

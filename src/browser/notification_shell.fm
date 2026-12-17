@@ -127,7 +127,7 @@ note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent:
 	id, ok := platform.notify(w.win, {.title, body = text, .silent, .replace})
 	if !ok || id == 0 { memory.free(key, context.allocator); return 0 }
 	handle := u64(w.id) << 32 | u64(id)
-	_ = collections.set(&app.notes.shown, handle, {window = w.id, .id, .key})
+	_       = collections.set(&app.notes.shown, handle, {window = w.id, .id, .key})
 	return handle
 }
 
@@ -196,16 +196,16 @@ note_bring_up :: proc(app: ^App, id: u64) {
 
 // Each frame of each window: the answer to the first request waiting is decided, then the prompt shows the next one.
 notification_shell_build :: proc(app: ^App) {
-	s := &app.notes
+	s    := &app.notes
 	next := 0
 	if code, key, ok := window_view_ended(app, &s.ask_view, NOTIFICATION_VIEW); ok && s.asks.count > 0 && key == u64(uintptr(s.asks.data[0])) {
 		Effect :: struct { app: ^App, request: ^page.Notification_Ask, granted: bool }
 		if effect := memory.new(Effect, ui.frame_effect_allocator()) or_else nil; effect != nil {
 			effect^ = {app, s.asks.data[0], code == int(Permission_Answer.Allow)}
-			next = 1
+			next    = 1
 			ui.frame_effect(&app.notes, effect, proc(data: rawptr) {
 					effect := (^Effect)(data)
-					asks := &effect.app.notes.asks
+					asks   := &effect.app.notes.asks
 					if asks.count == 0 || asks.data[0] != effect.request do return
 					collections.ordered_remove(asks, 0)
 					note_decide(effect.app, effect.request, effect.granted)
@@ -259,9 +259,9 @@ notifications_load :: proc(app: ^App) {
 notifications_save :: proc(app: ^App) {
 	path := notifications_path(app)
 	if path == "" || !app.cfg.persist_profile do return
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, NOTIFICATIONS_HEADER)
-	_ = strings.builder_write_byte(&b, '\n')
+	_    = strings.builder_write_byte(&b, '\n')
 
 	for _me0 in app.notes.decided.entries { if _me0.state != .Occupied do continue; origin := _me0.key; granted := _me0.value; _, _ = fmt.write(&b, "{}\t{}\n", origin, granted ?"granted": "denied") }
 

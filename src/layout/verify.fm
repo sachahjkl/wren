@@ -26,7 +26,7 @@ Cmp :: struct {
 fail :: proc(m: ^Cmp, format: string, args: ..any) {
 	if m.bad do return
 	m.bad = true
-	_, _ = fmt.write(&m.sb, format, ..args)
+	_, _  = fmt.write(&m.sb, format, ..args)
 }
 
 @(private = "file")

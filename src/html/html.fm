@@ -196,7 +196,7 @@ b_open :: proc "c" (user: rawptr, tag: [^]u8, tag_len: uint, attrs: [^]Shim_Attr
 	}
 
 	dom.append_child(d, b.stack.data[b.stack.count - 1], el)
-	_ = collections.append(&b.stack, el)
+	_        = collections.append(&b.stack, el)
 	b.count += 1
 }
 
@@ -259,9 +259,9 @@ parse_fragment :: proc(d: ^dom.Document, context_tag: string, context_ns: dom.Na
 	fragment = dom.create_fragment(d)
 	b       := Builder {doc = d, .max_nodes, shadow_ok = declarative_shadow, ctx = context}
 	defer collections.destroy(&b.stack)
-	_ = collections.append(&b.stack, fragment)
-	sink       := SINK2
-	ns: i32     = context_ns == .SVG ?1: context_ns == .MathML ?2: 0
+	_       = collections.append(&b.stack, fragment)
+	sink   := SINK2
+	ns: i32 = context_ns == .SVG ?1: context_ns == .MathML ?2: 0
 	quirks: i32 = mode == .Quirks ?1: mode == .Limited_Quirks ?2: 0
 	tag        := context_tag != "" ?context_tag: "body"
 	status     := wb_html_parse_fragment(raw_data(data), uint(len(data)), raw_data(tag), uint(len(tag)), ns, quirks, &sink, &b)

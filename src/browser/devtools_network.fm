@@ -194,7 +194,7 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 			w += max(extra, 0)
 		}
 		if x + w > avail + 1 && v.layout.count > 1 && c.col != .Name do continue
-		_ = collections.append(&v.layout, Net_Col_Pos {c.col, x, w})
+		_  = collections.append(&v.layout, Net_Col_Pos {c.col, x, w})
 		x += w
 	}
 
@@ -910,7 +910,7 @@ net_summary :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 	b := strings.builder_make(0, context.temp_allocator)
 	if shown != total { _, _ = fmt.write(&b, "{} / {} requests", shown, total) } else { _, _ = fmt.write(&b, "{} requests", total) }
-	_, _ = fmt.write(&b, "   |   {} transferred   |   {} resources", dt_size_text(t.net.bytes), dt_size_text(res_bytes))
+	_, _   = fmt.write(&b, "   |   {} transferred   |   {} resources", dt_size_text(t.net.bytes), dt_size_text(res_bytes))
 	d     := ui.frame_new(Sum_Draw)
 	d.text = dt_frame_str(strings.to_string(&b))
 	if t.page != nil && t.page.scripts != nil && t.net.t0_ms > 0 {
@@ -991,7 +991,7 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		effect^ = {app, t.id, e.id, t.page.tag}
 		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 				effect := (^Effect)(data)
-				tab := tab_find(effect.app, effect.tab)
+				tab    := tab_find(effect.app, effect.tab)
 				if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 				entry := net_entry_of(&tab.net, effect.entry)
 				if entry == nil do return

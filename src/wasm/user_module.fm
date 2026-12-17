@@ -117,8 +117,8 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 				if body.bad do break
 				name := rd_name(&body)
 				kind := rd_byte(&body)
-				_ = collections.append(&indexes, u32(rd_leb(&body, 32)))
-				_ = collections.append(&names, strings.clone(name, context.allocator) or_else "")
+				_     = collections.append(&indexes, u32(rd_leb(&body, 32)))
+				_     = collections.append(&names, strings.clone(name, context.allocator) or_else "")
 				if extern_kind_name(kind) == "" { body.bad = true }
 				_ = collections.append(&exports, Export_Entry {name, extern_kind_name(kind)})
 			}
@@ -127,7 +127,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 	}
 
 	ib := strings.builder_make(allocator = context.allocator)
-	_ = strings.builder_write_byte(&ib, '[')
+	_   = strings.builder_write_byte(&ib, '[')
 
 	for imp, i in collections.to_slice(&imports) {
 		if i > 0 { _ = strings.builder_write_byte(&ib, ',') }
@@ -137,12 +137,12 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 		_, _ = strings.builder_write_string(&ib, base.json_quote(imp.name))
 		_, _ = strings.builder_write_string(&ib, `,"kind":`)
 		_, _ = strings.builder_write_string(&ib, base.json_quote(imp.kind))
-		_ = strings.builder_write_byte(&ib, '}')
+		_    = strings.builder_write_byte(&ib, '}')
 	}
 
-	_ = strings.builder_write_byte(&ib, ']')
+	_   = strings.builder_write_byte(&ib, ']')
 	eb := strings.builder_make(allocator = context.allocator)
-	_ = strings.builder_write_byte(&eb, '[')
+	_   = strings.builder_write_byte(&eb, '[')
 
 	for exp, i in collections.to_slice(&exports) {
 		if i > 0 { _ = strings.builder_write_byte(&eb, ',') }
@@ -150,10 +150,10 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 		_, _ = strings.builder_write_string(&eb, base.json_quote(exp.name))
 		_, _ = strings.builder_write_string(&eb, `,"kind":`)
 		_, _ = strings.builder_write_string(&eb, base.json_quote(exp.kind))
-		_ = strings.builder_write_byte(&eb, '}')
+		_    = strings.builder_write_byte(&eb, '}')
 	}
 
-	_ = strings.builder_write_byte(&eb, ']')
+	_         = strings.builder_write_byte(&eb, ']')
 	m.imports = strings.to_string(&ib)
 	m.exports = strings.to_string(&eb)
 	return ""

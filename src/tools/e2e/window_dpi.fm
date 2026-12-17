@@ -28,7 +28,7 @@ fmt :: #import "std:format"
 // A tall page whose paragraphs say where they are, a media query on the resolution, and the count of its changes.
 @(private = "file")
 dpi_page :: proc() -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, "<!doctype html><title>dpi</title><style>body{margin:0} #m{position:fixed;right:10px;top:10px;width:60px;height:30px;background:red} @media (min-resolution: 1.4dppx){#m{background:green}}</style><div id=m></div>")
 
 	for i in 1..=PARAGRAPHS { _, _ = fmt.write(&b, "<p id=p{} style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i, i) }

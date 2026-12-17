@@ -197,7 +197,7 @@ a_tab_drag_carries_its_id_in_its_own_type :: proc(t: ^testing.T) {
 	defer collections.destroy(&d.custom)
 	_, ok := tab_drag_id_of(&d)
 	testing.expect(t, !ok, "no entry: no tab")
-	_ = collections.append_slice(&d.custom, []platform.Drag_Entry {platform.Drag_Entry {"text/x-other", "12"}, platform.Drag_Entry {TAB_MIME, tab_drag_payload(4242)}})
+	_        = collections.append_slice(&d.custom, []platform.Drag_Entry {platform.Drag_Entry {"text/x-other", "12"}, platform.Drag_Entry {TAB_MIME, tab_drag_payload(4242)}})
 	id, ok2 := tab_drag_id_of(&d)
 	testing.expect(t, ok2 && id == 4242, "the tab's id from its type, other entries aside")
 	d.custom.data[1].data = "not a number"
@@ -543,7 +543,7 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	defer collections.destroy(&target.tabs)
 	tab      := tab_new_bare(app, &target)
 	tab.title = "Wren"
-	_ = collections.append(&app.windows, &target)
+	_         = collections.append(&app.windows, &target)
 	defer { collections.destroy(&app.windows); app.windows = nil }
 	app.tab_drag = {active = true, system = true, tab = tab.id, source = target.id}
 	Frame :: struct { app: ^App, wnd: ^Browser_Window, source, target: ^ui.Box, accent: draw.Color, hidden: bool }
@@ -580,7 +580,7 @@ tab_drag_reorder_detach_and_return_keeps_page :: proc(t: ^testing.T) {
 	defer platform.destroy_window(b)
 	src      := Browser_Window {id = 54, win = a, zone = row_zone(2)}
 	detached := Browser_Window {id = 55, win = b, zone = row_zone(1)}
-	_ = collections.append_slice(&app.windows, []^Browser_Window {&src, &detached})
+	_         = collections.append_slice(&app.windows, []^Browser_Window {&src, &detached})
 	app.active, app.front = &src, &src
 	defer {
 		app.active, app.front = nil, nil
@@ -692,7 +692,7 @@ groups_without_tabs_go :: proc(t: ^testing.T) {
 	test_app(t)
 	groups: collections.Array(Tab_Group)
 	defer tab_groups_destroy(&groups)
-	_ = collections.append_slice(&groups, []Tab_Group {Tab_Group {id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group {id = 2, name = clone_for_test("gone")}})
+	_     = collections.append_slice(&groups, []Tab_Group {Tab_Group {id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group {id = 2, name = clone_for_test("gone")}})
 	tabs := make_tabs({{false, 1}, {false, 9}})
 	tab_groups_prune(tabs, &groups)
 	testing.expect_value(t, groups.count, 1)
@@ -1627,7 +1627,7 @@ test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewp
 tab_view_cache_hits_and_invalidates :: proc(t: ^testing.T) {
 	app := test_app(t)
 	tab := tab_new_bare(app, active_window(app), "https://example.test/")
-	_ = collections.append(&active_window(app).tabs, tab)
+	_    = collections.append(&active_window(app).tabs, tab)
 	defer layout_destroy(&tab.layout)
 
 	doc := dom.document_create(nil)
@@ -1705,7 +1705,7 @@ tab_view_cache_cleans_up_on_bfcache_take_and_restore :: proc(t: ^testing.T) {
 	app.hcfg    = {bf_enabled = true, bf_max_entries = 4, bf_max_bytes = 64 << 20, bf_timeout_ms = 60_000}
 
 	tab := tab_new(app)
-	_ = collections.append(&active_window(app).tabs, tab)
+	_    = collections.append(&active_window(app).tabs, tab)
 	defer {
 		collections.clear(&active_window(app).tabs)
 		tab_free(app, tab)
@@ -2060,7 +2060,7 @@ visit_list :: proc(spec: []struct { url, title: string, n: int, age_days: i64 })
 	for s in spec {
 		for k in 0..<s.n {
 			id += 1
-			_ = collections.append(&out, Visit {.id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
+			_   = collections.append(&out, Visit {.id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
 		}
 	}
 
@@ -2250,6 +2250,7 @@ urlbar_test_drain :: proc(t: ^testing.T, app: ^App) {
 		host.blocking_settle(&app.blocking)
 		if app.ub.job == nil && app.ub.queue.count == 0 && app.ub.capture == nil do return
 	}
+
 	testing.expect(t, false, "address work did not finish")
 }
 
@@ -2270,7 +2271,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	app_pools_init(app, 1)
 	sync.mutex_lock(&globals_lock) // (the history, its settings and the bar are globals)
 	defer sync.mutex_unlock(&globals_lock)
-	app.hcfg = {global = true, max_visits = 1000, max_url_bytes = 8192, save_delay_ms = 1}
+	app.hcfg   = {global = true, max_visits = 1000, max_url_bytes = 8192, save_delay_ms = 1}
 	app.ub     = {}
 	app.ub.cfg = {enabled = true, history = true, tabs = true, search = true, autofill = true, max_rows = 8, max_tab_rows = 3, min_chars = 1}
 	uv        := urlbar_view(app)
@@ -2381,17 +2382,19 @@ urlbar_large_snapshot_and_stale_results :: proc(t: ^testing.T) {
 	defer memory.free(app.ghist.prepared_compact, context.allocator)
 	defer urlbar_destroy(app)
 	app.hcfg.global = true
-	app.ub.cfg = {enabled = true, history = true, top_sites = true, max_rows = 8, min_chars = 1}
-	window := active_window(app)
+	app.ub.cfg      = {enabled = true, history = true, top_sites = true, max_rows = 8, min_chars = 1}
+	window         := active_window(app)
 	view := &window.own.urlbar
 	view.zero, view.idle = true, true
 
 	count :: 24_000
 	clock := now_ms()
+
 	for i in 0..<count {
 		_ = collections.append(&app.ghist.visits, {id = u64(i + 1), at_ms = clock,
 				url = fmt.to_string("https://site{}.example/", i % 6000, allocator = context.allocator)})
 	}
+
 	app.ghist.serial = 1
 
 	urlbar_submit(app, window, .None)
@@ -2469,7 +2472,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 		u     := i % 12_000
 		url   := fmt.to_string("https://{}/section-{}/page-{}?q={}", hosts[u % len(hosts)], u / 97, u, u * 7, allocator = context.allocator)
 		title := fmt.to_string("Page {} of {}: article about topic {}", u, hosts[u % len(hosts)], u % 300, allocator = context.allocator)
-		_ = collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, .url, .title})
+		_      = collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, .url, .title})
 	}
 
 	x: Url_Index
@@ -2504,7 +2507,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 	// browsing at the history's limit: each visit trims the oldest one; the sync walks, builds nothing
 	memory.free(visits.data[0].url, context.allocator); memory.free(visits.data[0].title, context.allocator)
 	collections.ordered_remove(&visits, 0)
-	_ = collections.append(&visits, Visit {id = 60_000, at_ms = NOW, url = (strings.clone("https://github.com/new", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
+	_  = collections.append(&visits, Visit {id = 60_000, at_ms = NOW, url = (strings.clone("https://github.com/new", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
 	s := time.monotonic_now()
 	url_index_sync(&x, collections.to_slice(&visits), 2, NOW)
 	sync_ms := time.duration_milliseconds(time.monotonic_since(s))

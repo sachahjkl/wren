@@ -126,7 +126,7 @@ write_hide_rule :: proc(sb: ^strings.Builder, e: ^adblock.Engine, id: u32) -> (p
 	switch {
 	case .Style_Inject in v.flags:
 		_, _ = strings.builder_write_string(sb, v.selector)
-		_ = strings.builder_write_byte(sb, '\n')
+		_    = strings.builder_write_byte(sb, '\n')
 	case .Procedural in v.flags || .Remove in v.flags:
 		return true
 	case .Style in v.flags:
@@ -135,8 +135,8 @@ write_hide_rule :: proc(sb: ^strings.Builder, e: ^adblock.Engine, id: u32) -> (p
 		base_sel := v.selector[:i]
 		decls    := v.selector[i + len(":style("):]
 		decls     = strings.trim_suffix(decls, ")")
-		_, _ = strings.builder_write_string(sb, base_sel)
-		_ = strings.builder_write_byte(sb, '{')
+		_, _      = strings.builder_write_string(sb, base_sel)
+		_         = strings.builder_write_byte(sb, '{')
 
 		for d in (strings.split(decls, ";", context.temp_allocator) or_else nil) {
 			t := strings.trim_space(d)
@@ -480,7 +480,7 @@ hook_realm_started :: proc(user: rawptr, p: ^page.Page) {
 			js := (memory.make_slice(string, len(r), context.temp_allocator) or_else nil)
 			copy(js, r)
 			js[0] = canon
-			_ = collections.append(&js_rules, js)
+			_     = collections.append(&js_rules, js)
 		}
 	}
 
@@ -534,6 +534,6 @@ trace :: proc(format: string, args: ..any) {
 	if f, err := os.open(path, { .Write, .Create, .Append }, os.Permissions_Default_File); err == .None {
 		_, _ = os.write_string(f, fmt.temp(format, ..args))
 		_, _ = os.write_string(f, "\n")
-		_ = os.close(f)
+		_    = os.close(f)
 	}
 }

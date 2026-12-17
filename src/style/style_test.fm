@@ -273,13 +273,13 @@ custom_properties :: proc(t: ^testing.T) {
 @(test)
 var_expansion_is_bounded :: proc(t: ^testing.T) {
 	// each level doubles the size of the previous one: 2^40 without a limit
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
 
 	for i in 1..=40 { _, _ = fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
 
 	_, _ = strings.builder_write_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
-	f := fixture_load(strings.to_string(&sb))
+	f   := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "a").color, GREEN), "the document is still styled")
 }
@@ -288,7 +288,7 @@ var_expansion_is_bounded :: proc(t: ^testing.T) {
 // element, not part of the pass (each element kept ~100x the text: 200 elements of an 8 KB value were ~0.6 GB).
 @(test)
 var_substitution_memory_is_per_element :: proc(t: ^testing.T) {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<style>:root { --a: ")
 
 	for _ in 0..<2_000 { _, _ = strings.builder_write_string(&sb, "a b ") }
@@ -298,7 +298,7 @@ var_substitution_memory_is_per_element :: proc(t: ^testing.T) {
 	for _ in 0..<200 { _, _ = strings.builder_write_string(&sb, "<div class=d></div>") }
 
 	_, _ = strings.builder_write_string(&sb, "<p id=p></p></body>")
-	f := fixture_load(strings.to_string(&sb))
+	f   := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "p").background_color, GREEN), "the document is styled")
 	testing.expectf(t, base.arena_committed(&f.st.arena) < 4 << 20, "{} bytes kept by the pass", base.arena_committed(&f.st.arena))
@@ -690,14 +690,14 @@ settings_change_behaviour :: proc(t: ^testing.T) {
 
 @(test)
 hostile_stylesheets :: proc(t: ^testing.T) {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<style>")
 
 	for i in 0..<50_000 { _, _ = fmt.write(&sb, ".c{} {{ color: red }} ", i) }
 
 	_, _ = strings.builder_write_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
 	_, _ = strings.builder_write_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
-	s := settings_default()
+	s   := settings_default()
 	s.max_rules_total        = 1000
 	s.max_selector_compounds = 8
 	f := fixture_load(strings.to_string(&sb), {set = &s})
@@ -745,7 +745,7 @@ partial_restyle_matches_a_full_pass :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ids    := []string {"c1", "t1", "p1", "b1", "n1", "u1", "l1", "l2", "l3", "d1", "i1", "a1", "x1", "bx1", "p2", "i2", "ti1", "u2", "bt1", "frag"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	_ = collections.array_append(&states, State {})
+	_       = collections.array_append(&states, State {})
 
 	for id in ids { _ = collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
 
@@ -806,7 +806,7 @@ restyle_state_has :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ids    := []string {"c1", "p1", "a1", "c2", "a2", "b2", "l1", "l2", "l3", "r1", "ce1", "lb1", "w1", "i1", "s1", "h1", "hb1", "o1", "ob1"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	_ = collections.array_append(&states, State {})
+	_       = collections.array_append(&states, State {})
 
 	for id in ids { _ = collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
 
@@ -900,13 +900,13 @@ imports_are_bounded :: proc(t: ^testing.T) {
 // above: text quadratic in the depth); a counter list longer than style.counters.max_ops is invalid.
 @(test)
 counters_are_bounded :: proc(t: ^testing.T) {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
 
 	for _ in 0..<300 { _, _ = strings.builder_write_string(&sb, "<div>") }
 
 	_, _ = strings.builder_write_string(&sb, "<div id=deep></div>")
-	s := settings_default()
+	s   := settings_default()
 	s.counters_max_listed = 50
 	s.counters_max_ops    = 3
 	f := fixture_load(strings.to_string(&sb), {set = &s})

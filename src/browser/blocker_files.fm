@@ -36,9 +36,9 @@ Job :: struct {
 file_dialog :: proc(app: ^App, save: bool, suggested: string, kind: int) {
 	Effect :: struct { app: ^App, save: bool, suggested: string, kind: int }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	name := strings.clone(suggested, allocator) or { return }
-	effect^ = {app, save, name, kind}
+	effect    := memory.new(Effect, allocator) or { return }
+	name      := strings.clone(suggested, allocator) or { return }
+	effect^    = {app, save, name, kind}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
 			blocker_file_dialog_start(effect.app, effect.save, effect.suggested, effect.kind)

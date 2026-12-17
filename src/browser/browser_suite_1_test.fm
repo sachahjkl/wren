@@ -363,8 +363,8 @@ composited_pages :: proc(t: ^testing.T) {
 	again := cx_same(t, f, "scrolled", 30)
 	testing.expectf(t, again == 0, "scrolling records nothing ({})", again)
 	// a container scrolls: one slot changes
-	sc := dom.find_by_id(f.doc, "sc")
-	_ = collections.set(&f.l.scroll, sc, [2]f32 {0, 23})
+	sc    := dom.find_by_id(f.doc, "sc")
+	_      = collections.set(&f.l.scroll, sc, [2]f32 {0, 23})
 	moved := cx_same(t, f, "container scrolled")
 	testing.expectf(t, moved == 0, "scrolling a container records nothing ({})", moved)
 	// the document scrolls across: as down, only the replay matrix changes
@@ -407,13 +407,13 @@ transforms_move_slots :: proc(t: ^testing.T) {
 
 @(private = "file")
 recording_follows_changes :: proc(t: ^testing.T) {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
 
 	for i in 0..<60 { _, _ = fmt.write(&sb, `<p id="p{}">Paragraph {} with a little text.</p>`, i, i) }
 
 	_, _ = strings.builder_write_string(&sb, `</body></html>`)
-	f := (memory.new(Cx, context.allocator) or_else nil)
+	f   := (memory.new(Cx, context.allocator) or_else nil)
 	defer memory.free(f, context.allocator)
 	if !cx_open(f, strings.to_string(&sb)) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
@@ -1090,13 +1090,13 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	h1 := base.handle_make(1, 1)
 	h2 := base.handle_make(2, 1)
 	h3 := base.handle_make(3, 1)
-	_ = collections.append(&l.items, lay.Display_Item {node = h1})
-	_ = collections.append(&l.items, lay.Display_Item {node = base.NIL_HANDLE})
-	_ = collections.append(&l.items, lay.Display_Item {node = h2})
-	_ = collections.append(&l.items, lay.Display_Item {node = h1})
-	_ = collections.append(&l.items, lay.Display_Item {node = h3})
-	_ = collections.append(&l.items, lay.Display_Item {node = h1})
-	_ = collections.append(&l.items, lay.Display_Item {node = h3})
+	_   = collections.append(&l.items, lay.Display_Item {node = h1})
+	_   = collections.append(&l.items, lay.Display_Item {node = base.NIL_HANDLE})
+	_   = collections.append(&l.items, lay.Display_Item {node = h2})
+	_   = collections.append(&l.items, lay.Display_Item {node = h1})
+	_   = collections.append(&l.items, lay.Display_Item {node = h3})
+	_   = collections.append(&l.items, lay.Display_Item {node = h1})
+	_   = collections.append(&l.items, lay.Display_Item {node = h3})
 	node_items_make(c, &l)
 	testing.expect(t, c.node_items_ok)
 	testing.expect_value(t, c.node_item_ranges.count, 3)
@@ -1572,7 +1572,7 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 	}
 
 	// the tab count, an address, the entries of a tab
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, SESSION_HEADER)
 	_, _ = strings.builder_write_string(&sb, "\ncurrent 99999999999999999999\n")
 
@@ -1588,11 +1588,11 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 		}
 	}
 
-	_, _ = strings.builder_write_string(&sb, "tab https://long.example/")
-	_, _ = strings.builder_write_string(&sb, (strings.repeat("x", 5000, context.temp_allocator) or_else ""))
-	_, _ = strings.builder_write_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
-	_, _ = strings.builder_write_string(&sb, (strings.repeat("y", 5000, context.temp_allocator) or_else ""))
-	_, _ = strings.builder_write_string(&sb, "\t\t\t\n")
+	_, _  = strings.builder_write_string(&sb, "tab https://long.example/")
+	_, _  = strings.builder_write_string(&sb, (strings.repeat("x", 5000, context.temp_allocator) or_else ""))
+	_, _  = strings.builder_write_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
+	_, _  = strings.builder_write_string(&sb, (strings.repeat("y", 5000, context.temp_allocator) or_else ""))
+	_, _  = strings.builder_write_string(&sb, "\t\t\t\n")
 	trap := strings.to_string(&sb)
 	tabs, cur, ok := session_parse_tabs(trap, 100, 1024, context.temp_allocator, 50)
 	testing.expect(t, ok)
@@ -1635,7 +1635,7 @@ two_crashes_in_a_row :: proc(t: ^testing.T) {
 
 @(private = "file")
 check_two_crashes :: proc(data: rawptr) {
-	t := (^testing.T)(data)
+	t   := (^testing.T)(data)
 	dir := scratch("twice")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1702,7 +1702,7 @@ live_instance_is_not_a_crash :: proc(t: ^testing.T) {
 
 @(private = "file")
 check_live_instance :: proc(data: rawptr) {
-	t := (^testing.T)(data)
+	t   := (^testing.T)(data)
 	dir := scratch("live")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1741,7 +1741,7 @@ backups_keep_the_newest :: proc(t: ^testing.T) {
 
 @(private = "file")
 check_backups :: proc(data: rawptr) {
-	t := (^testing.T)(data)
+	t   := (^testing.T)(data)
 	dir := scratch("backups")
 	defer base.remove_tree(dir)
 
@@ -2140,7 +2140,7 @@ devtools_go_with_their_tab_to_a_window_without_them :: proc(t: ^testing.T) {
 console_line_numbers_do_not_move_when_old_lines_go :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab {console_added = 10}
-	_ = collections.append_slice(&tab.console, []string {"a", "b", "c"}) // lines 7, 8, 9
+	_    = collections.append_slice(&tab.console, []string {"a", "b", "c"}) // lines 7, 8, 9
 	defer collections.destroy(&tab.console)
 	testing.expect_value(t, con_abs(&tab, 0), 7)
 	testing.expect_value(t, con_abs(&tab, 2), 9)
@@ -2487,7 +2487,7 @@ har_export_is_json :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab {}
 	defer net_log_destroy(&tab.net)
-	_ = collections.append(&tab.net.entries, Net_Entry {method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("http://x/a?q=\"1\"", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), res_headers = (strings.clone("A: b\r\nC: d", context.allocator) or_else ""), req_headers = (strings.clone("H: v", context.allocator) or_else ""), mime = (strings.clone("text/html", context.allocator) or_else ""), bytes = 5, transfer = 7})
+	_       = collections.append(&tab.net.entries, Net_Entry {method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("http://x/a?q=\"1\"", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), res_headers = (strings.clone("A: b\r\nC: d", context.allocator) or_else ""), req_headers = (strings.clone("H: v", context.allocator) or_else ""), mime = (strings.clone("text/html", context.allocator) or_else ""), bytes = 5, transfer = 7})
 	har    := net_har(&tab)
 	v, err := json.parse(har, {}, context.temp_allocator)
 	testing.expect(t, err.kind == .None, har)

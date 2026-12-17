@@ -99,14 +99,14 @@ ext_exec_end :: proc(ex: ^Ext_Exec, text: string) {
 	answer := text
 	if answer == "" && ex.kind == .Script {
 		b := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&b, '[')
+		_  = strings.builder_write_byte(&b, '[')
 
 		for d, i in collections.array_to_slice(&ex.docs) {
 			if i > 0 { _ = strings.builder_write_byte(&b, ',') }
 			_, _ = fmt.write(&b, `{{"documentId":{},"frameId":{},"result":{}}}`, extensions.json_quote(d.document), d.frame, d.result != "" ?d.result: "null")
 		}
 
-		_ = strings.builder_write_byte(&b, ']')
+		_      = strings.builder_write_byte(&b, ']')
 		answer = strings.to_string(&b)
 	}
 	ext_answer(ex.to, answer)
@@ -428,11 +428,11 @@ ext_scripting_execute_script :: proc(x: ^Ext_Call, a: Ext_Scripting_Execute_Scri
 	args := "[]"
 	if list, has := inj.args.?; has {
 		b := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&b, '[')
+		_  = strings.builder_write_byte(&b, '[')
 
 		for v, i in list { if i > 0 { _ = strings.builder_write_byte(&b, ',') }; _, _ = strings.builder_write_string(&b, extensions.json_text(v)) }
 
-		_ = strings.builder_write_byte(&b, ']')
+		_    = strings.builder_write_byte(&b, ']')
 		args = strings.to_string(&b)
 	}
 	world := inj.world.? or_else "ISOLATED"
@@ -596,8 +596,8 @@ ext_filter_has :: proc(f: Maybe(Ext_Scripting_Content_Script_Filter), id: string
 }
 
 ext_scripting_get_registered_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Get_Registered_Content_Scripts_Args) {
-	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	b     := strings.builder_make(0, context.temp_allocator)
+	_      = strings.builder_write_byte(&b, '[')
 	first := true
 	list :: proc(b: ^strings.Builder, key: string, items: []string) {
 		_, _ = fmt.write(b, `,"{}":[`, key)
@@ -611,7 +611,7 @@ ext_scripting_get_registered_content_scripts :: proc(x: ^Ext_Call, a: Ext_Script
 		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first   = false
 		run_at := s.run_at == .Document_Start ?"document_start": (s.run_at == .Document_End ?"document_end": "document_idle")
-		_, _ = fmt.write(&b, `{{"id":{},"allFrames":{},"matchOriginAsFallback":{},"runAt":"{}","world":"{}","persistAcrossSessions":{}`, extensions.json_quote(s.id), jbool_text(s.all_frames), jbool_text(s.match_origin_as_fallback), run_at, s.world == .Main ?"MAIN": "ISOLATED", jbool_text(s.persist))
+		_, _    = fmt.write(&b, `{{"id":{},"allFrames":{},"matchOriginAsFallback":{},"runAt":"{}","world":"{}","persistAcrossSessions":{}`, extensions.json_quote(s.id), jbool_text(s.all_frames), jbool_text(s.match_origin_as_fallback), run_at, s.world == .Main ?"MAIN": "ISOLATED", jbool_text(s.persist))
 		list(&b, "matches", s.matches)
 		if len(s.exclude_matches) > 0 { list(&b, "excludeMatches", s.exclude_matches) }
 		if len(s.js) > 0 { list(&b, "js", s.js) }

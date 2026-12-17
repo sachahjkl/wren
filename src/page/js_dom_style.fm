@@ -244,7 +244,7 @@ block_value :: proc(block: []Style_Decl, name: string) -> (value: string, import
 		if v == "" do return "", false
 		if i > 0 && im != imp do return "", false
 		imp = im
-		_ = collections.array_append(&vals, v)
+		_   = collections.array_append(&vals, v)
 	}
 
 	// four sides: the shortest form (margin: 1px 2px)
@@ -919,7 +919,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		// a matrix that does something in 3D is a matrix3d() (CSS Transforms 2 §serialization of the computed value)
 		m4 := style.ops_matrix4(cs.transform, bw, bh)
 		if !style.m4_is_2d(m4, 0) {
-			b := strings.builder_make(0, context.temp_allocator)
+			b   := strings.builder_make(0, context.temp_allocator)
 			_, _ = strings.builder_write_string(&b, "matrix3d(")
 
 			for v, i in m4 {
@@ -1030,8 +1030,8 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 		if w := get(cs, used, "font-weight"); w != "400" { _ = collections.array_append(&parts, w) }
 		size := get(cs, used, "font-size")
 		lh   := get(cs, used, "line-height")
-		_ = collections.array_append(&parts, lh == "normal" ?size: (strings.concatenate([]string {size, " / ", lh}, context.temp_allocator) or_else ""))
-		_ = collections.array_append(&parts, get(cs, used, "font-family"))
+		_     = collections.array_append(&parts, lh == "normal" ?size: (strings.concatenate([]string {size, " / ", lh}, context.temp_allocator) or_else ""))
+		_     = collections.array_append(&parts, get(cs, used, "font-family"))
 		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "mask-image": // (no shorthand, but no case above: the first layer, as the background's)
 		if len(cs.mask_images) > 0 {
@@ -1112,8 +1112,8 @@ absolute_css_urls :: proc(p: ^Page, value: string) -> string {
 		end := strings.index_byte(rest, '"')
 		if end < 0 do break
 		abs, ok := css_url_absolute(p, rest[:end])
-		_, _ = strings.builder_write_string(&b, ok ?abs: rest[:end])
-		rest = rest[end:]
+		_, _     = strings.builder_write_string(&b, ok ?abs: rest[:end])
+		rest     = rest[end:]
 	}
 
 	_, _ = strings.builder_write_string(&b, rest)

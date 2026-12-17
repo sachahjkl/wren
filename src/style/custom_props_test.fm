@@ -66,7 +66,7 @@ custom_properties_digest :: proc(t: ^testing.T) {
 custom_properties_layers :: proc(t: ^testing.T) {
 	VARS :: 300
 	DEPTH :: 40
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, "<style>:root{")
 
 	for i in 0..<VARS { _, _ = fmt.write(&b, "--v{}: {}px;", i, i) }

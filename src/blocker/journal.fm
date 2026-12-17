@@ -91,9 +91,9 @@ journal_resize :: proc(j: ^Journal, cap: int) {
 	for i in 0..<drop { log_entry_free(&ordered.data[i]) }
 
 	collections.clear(&j.entries)
-	_ = collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
-	j.start    = 0
-	j.cap      = max(cap, 1)
+	_       = collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
+	j.start = 0
+	j.cap   = max(cap, 1)
 	j.retained = min(j.retained, j.cap)
 	j.version += 1
 }

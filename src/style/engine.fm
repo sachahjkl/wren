@@ -451,7 +451,7 @@ register_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, origin: Origin, owner
 	_ = collections.array_append(&e.sheets, s)
 	if origin != .UA && scope == base.NIL_HANDLE && !constructed && depth == 0 {
 		e.dirty = true
-		_ = collections.array_append(&e.arrived, s)
+		_       = collections.array_append(&e.arrived, s)
 	} else {
 		sheet_changed(e, s)
 	}

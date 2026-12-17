@@ -185,7 +185,7 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 		if len(row) == 0 do return {}, false
 		if cols >= 0 && len(row) != cols do return {}, false
 		cols = len(row)
-		_ = collections.array_append(&rows, row)
+		_    = collections.array_append(&rows, row)
 	}
 
 	if rows.count == 0 do return {}, false

@@ -51,7 +51,7 @@ TRACY_PROGRAMS :: ["tracy-profiler.exe", "tracy-capture.exe", "tracy-csvexport.e
 		env     := msvc_environment()
 		// /Z7: its debug information goes into the program's PDB (the profilers and crash reports name its functions)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string {msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
+		_    = collections.append_slice(&cmd, []string {msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
 
 		for d in defines { _ = collections.append(&cmd, fmt.temp("/D{}", d)) }
 

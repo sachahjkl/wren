@@ -24,8 +24,8 @@ fmt :: #import "std:format"
 @(private = "file")
 start_on :: proc(t: ^testing.T, profile: string, prefs: ..string) -> ^e2e.Wren_Process {
 	all := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&all, SNAPSHOT_PREF)
-	_ = collections.append_slice(&all, prefs)
+	_    = collections.append(&all, SNAPSHOT_PREF)
+	_    = collections.append_slice(&all, prefs)
 	return e2e.launch(t, {.profile, prefs = collections.to_slice(&all)})
 }
 
@@ -118,7 +118,7 @@ a_wren_that_runs_is_not_a_crash :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	marker  := file_of(profile, MARKER_FILE)
 	first   := start_on(t, profile)
-	_, _ = api.new_tab(first.s, TAB_A)
+	_, _     = api.new_tab(first.s, TAB_A)
 	e2e.wait_file(t, file_of(profile, SNAPSHOT_FILE), TAB_A)
 	before     := e2e.read_text(marker)
 	second     := e2e.launch(t, {.profile})

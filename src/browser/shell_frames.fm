@@ -249,7 +249,7 @@ shell_nested :: proc() -> bool { return the_app.chrome_frames.nested }
 shell_frame_begin :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	// (a copy: a chrome frame polls again, which overwrites the window's list)
 	all := shell_deferred_take(app)
-	_ = collections.append_slice(&all, events)
+	_    = collections.append_slice(&all, events)
 	evs := collections.to_slice(&all)
 	shell_keep_outer(evs)
 	app.chrome_frames.outer_busy_input = false
@@ -788,6 +788,7 @@ shell_after_build :: proc(app: ^App, a: Shell_Action) {
 
 shell_actions_destroy :: proc(app: ^App) {
 	for action in collections.to_slice(&app.chrome_frames.actions) { memory.free(action.text, context.allocator) }
+
 	collections.destroy(&app.chrome_frames.actions)
 }
 

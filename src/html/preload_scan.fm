@@ -134,7 +134,7 @@ named_reference :: proc(name: string) -> (byte, bool) {
 decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 	first := strings.index_byte(raw, '&')
 	if first < 0 do return raw, true
-	b := strings.builder_make(len(raw), context.temp_allocator)
+	b   := strings.builder_make(len(raw), context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, raw[:first])
 
 	for i := first; i < len(raw); {
@@ -153,7 +153,7 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 			code, parsed := strconv.parse_uint(raw[start:j], hex ?16: 10)
 			if !parsed || code == 0 || code > SCAN_MAX_CODE_POINT do return "", false
 			enc, n := utf8.encode_rune(rune(code))
-			_, _ = strings.builder_write_string(&b, string(enc[:n]))
+			_, _    = strings.builder_write_string(&b, string(enc[:n]))
 			if j < len(raw) && raw[j] == ';' { j += 1 }
 			i = j
 			continue
@@ -248,7 +248,7 @@ read_tag :: proc(data: []byte, at: int, attrs: ^collections.Array(Scan_Attr)) ->
 
 			if !dup {
 				v, ok := decode_value(value)
-				_ = collections.append(attrs, Scan_Attr {name = lower, value = v, bad = !ok})
+				_      = collections.append(attrs, Scan_Attr {name = lower, value = v, bad = !ok})
 			}
 		}
 	}

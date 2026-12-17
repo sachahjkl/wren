@@ -415,8 +415,8 @@ video_stage_paint :: proc(b: ^ui.Box, _: rawptr, dc: ^draw.Context) {
 
 @(private = "file")
 net_media_sample :: proc(app: ^App) {
-	m := &app.net_media
-	pos := position_s(m)
+	m      := &app.net_media
+	pos    := position_s(m)
 	m.pos_s = pos
 	switch m.mode {
 	case .Player:
@@ -447,7 +447,7 @@ net_media_action :: proc(app: ^App, action: Net_Media_Action, value: f64 = 0) {
 	}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			m := &effect.app.net_media
+			m      := &effect.app.net_media
 			if m.open_gen != effect.generation do return
 			effect.apply(m, effect.value)
 			request_frames(effect.app, 1)
@@ -466,11 +466,11 @@ net_media_preview :: proc(app: ^App, tab: ^Tab, e: ^Net_Entry) {
 		Effect :: struct { app: ^App, tab, entry: u64 }
 		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
 		effect^ = {app, tab.id, e.id}
-		m.seen = true
+		m.seen  = true
 		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 				effect := (^Effect)(data)
-				app := effect.app
-				tab := tab_find(app, effect.tab)
+				app    := effect.app
+				tab    := tab_find(app, effect.tab)
 				if tab == nil do return
 				entry := net_entry_of(&tab.net, effect.entry)
 				if entry == nil do return

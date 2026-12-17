@@ -20,11 +20,11 @@ api_host_engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string)
 }
 
 api_host_engine_report_exception :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32) {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, "Uncaught ")
 	_, _ = strings.builder_write_string(&b, message)
 	if stack != "" {
-		_ = strings.builder_write_byte(&b, '\n')
+		_    = strings.builder_write_byte(&b, '\n')
 		_, _ = strings.builder_write_string(&b, strings.trim_right_space(stack))
 	} else if source != "" {
 		_, _ = fmt.write(&b, "\n    at {}:{}:{}", source, line, column)

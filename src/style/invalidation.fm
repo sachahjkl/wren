@@ -872,9 +872,9 @@ key_sets_union :: proc(ks: ^Key_Sets, x, y: u32) -> u32 {
 	defer sync.mutex_unlock(&ks.mu)
 	pair := u64(min(x, y)) << 32 | u64(max(x, y))
 	if n, ok := collections.map_get(&ks.unions, pair); ok { return n }
-	_ = collections.array_append(&ks.sets, Key_Set {left = x, right = y})
+	_  = collections.array_append(&ks.sets, Key_Set {left = x, right = y})
 	n := u32(ks.sets.count)
-	_ = collections.map_set(&ks.unions, pair, n)
+	_  = collections.map_set(&ks.unions, pair, n)
 	return n
 }
 
@@ -886,7 +886,7 @@ key_set_each :: proc(ks: ^Key_Sets, n: u32, user: rawptr, each: proc(user: rawpt
 	if n == 0 || int(n) > ks.sets.count do return
 	seen  := (memory.make_slice(bool, ks.sets.count + 1, context.temp_allocator) or_else nil) // (the unions share their parts)
 	stack := collections.array_make(u32, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, n)
+	_      = collections.array_append(&stack, n)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -951,9 +951,9 @@ subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
 	key_sets_init(ks)
 	if n, ok := collections.map_get(&ks.single[best.kind], best.name); ok { return n }
 	name := (strings.clone(best.name, base.arena_allocator(&ks.arena)) or_else "")
-	_ = collections.array_append(&ks.sets, Key_Set {key = {best.kind, name}})
-	n := u32(ks.sets.count)
-	_ = collections.map_set(&ks.single[best.kind], name, n)
+	_     = collections.array_append(&ks.sets, Key_Set {key = {best.kind, name}})
+	n    := u32(ks.sets.count)
+	_     = collections.map_set(&ks.single[best.kind], name, n)
 	return n
 }
 
@@ -1111,7 +1111,7 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 		for ha in list { if matches_compound(s.mc, h, ha.arg) { _ = collections.map_set(&ha.members.set, h, {}) } }
 	}
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, doc.root)
+	_      = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})

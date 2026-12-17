@@ -208,16 +208,16 @@ App :: struct {
 
 	// What the shell's subsystems keep for the App, the file that owns each named beside it (docs/architecture.md, Where state lives: what
 	// is one App's is not a global, so that several Apps can live in one process)
-	cmds:      Command_Registry, // commands.odin: the commands of the menu, the palette and the shortcuts
-	ghist:     Global_History, // global_history.odin: the profile's history
-	bms:       Bookmarks, // bookmarks.odin: the profile's bookmarks
-	confirm:   Pending_Confirm, // confirm_shell.odin: the question before an act not taken back
-	sysicons:  System_Icons, // system_icons.odin: the system's icons of files, as textures
-	favs:      Favicons, // favicon.odin: the tabs' icons
-	bf:        Bfcache, // bfcache.odin: the back/forward cache of the tabs
-	dls:       Downloads, // download.odin: the profile's downloads
+	cmds:     Command_Registry, // commands.odin: the commands of the menu, the palette and the shortcuts
+	ghist:    Global_History, // global_history.odin: the profile's history
+	bms:      Bookmarks, // bookmarks.odin: the profile's bookmarks
+	confirm:  Pending_Confirm, // confirm_shell.odin: the question before an act not taken back
+	sysicons: System_Icons, // system_icons.odin: the system's icons of files, as textures
+	favs:     Favicons, // favicon.odin: the tabs' icons
+	bf:       Bfcache, // bfcache.odin: the back/forward cache of the tabs
+	dls:      Downloads, // download.odin: the profile's downloads
 	system_downloads: string,
-	sengines:  Search_Engines, // search_engines.odin: the profile's search engines
+	sengines:         Search_Engines, // search_engines.odin: the profile's search engines
 	hcfg:      History_Settings, // history_settings.odin
 	updates:   prefs_page.Updates, // updates.odin: the toolkit's updater (nil where Wren does not update itself)
 	changelog: prefs_page.Changelog, // settings_page.odin: CHANGELOG.md, the settings' What's new page
@@ -253,7 +253,7 @@ App :: struct {
 	font_cfg:       Font_Generics_Settings, // font_settings.odin
 	devtools_cfg:   Devtools_Settings, // devtools.odin
 	dev_property_names: []string,
-	net_prefs:      Net_Prefs, // devtools_net_model.odin
+	net_prefs:     Net_Prefs, // devtools_net_model.odin
 	vfast:         Video_Fast, // video_fast_path.odin: what each video drew in the last page frame
 	emoji_applied: string, // font_settings.odin: what the font state has: a path (heap), EMOJI_BUILTIN, or "" for none
 	prefs_apply_counts: [Pref_Group]int, // prefs_apply.odin: how many times each subsystem was configured again
@@ -343,7 +343,7 @@ the_app: ^App
 
 clip_get :: proc() -> string { return platform.get_clipboard(active_window(the_app).win, context.temp_allocator) }
 
-clip_set :: proc(text: string) { _ = platform.clipboard_set_later(active_window(the_app).win, {.text}) }
+clip_set :: proc(text: string) { _ = platform.clipboard_set_later(active_window(the_app).win, { .text }) }
 
 current_tab :: proc(app: ^App) -> ^Tab {
 	w := active_window(app)
@@ -381,7 +381,7 @@ tab_open_new_after_build :: proc(app: ^App, group: u64 = 0) {
 	effect^ = {app, group}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_open_new(effect.app)
+			tab    := tab_open_new(effect.app)
 			if effect.group != 0 { tab_group_add(effect.app, tab, effect.group) }
 		})
 }
@@ -1052,7 +1052,7 @@ start_scripts :: proc(app: ^App, load: ^Doc_Load) {
 		slot     := (memory.new(Script_Slot, context.allocator) or_else nil)
 		slot.load = load
 		slot.url  = (strings.clone(resolved.href, context.allocator) or_else "")
-		_ = collections.append(&load.slots, slot)
+		_         = collections.append(&load.slots, slot)
 		fetch.start(&app.loader, {
 				request = {url = resolved.href, mode = .Cors, credentials = .Same_Origin, destination = .Script, initiator = &p.env, .nonce},
 				on_event = script_event, user = slot, scope = t.nav, collect = true,
@@ -1828,6 +1828,7 @@ main :: proc() {
 	host.shutdown_stacks_program = process.executable_path(base.permanent_allocator()) // (`wren ctl stacks`: a teardown that hangs says where)
 
 	#if base.QUEUE_MEMORY { base.memory_queue_start() }
+
 	for app_turn(app) {}
 
 	app_stop(app, process_ends = true)
@@ -1860,8 +1861,8 @@ Start_Cleanups :: bit_set[Start_Cleanup; u8]
 profile_dir_remove_if_private :: proc(app: ^App) {
 	if !app.private do return
 	if !host.thread_call(proc(data: rawptr) {
-		_ = base.remove_tree((^string)(data)^)
-	}, &app.profile_dir, "wren-private-end") { log.error("cannot start the private profile cleanup worker") }
+			_ = base.remove_tree((^string)(data)^)
+		}, &app.profile_dir, "wren-private-end") {log.error("cannot start the private profile cleanup worker")}
 }
 
 // Tears down partially initialized subsystems when app_start fails early, so neither app, the_app, nor background
@@ -1969,7 +1970,7 @@ app_start :: proc(args: []string) -> ^App {
 	cdp_port, cdp_have_port, cdp_address, a9 := cdp_extract_args(collections.to_slice(&a8)) // --remote-debugging-port[=N] / --remote-debugging-address (cdp.odin)
 	app_prefs_begin(app)
 	rest, arg_errors := config.apply_args(&app.prefs, collections.to_slice(&a9), context.temp_allocator) // (read before the first frame)
-	folder := Profile_Folder {.app, override = profile_override, .private_mode}
+	folder  := Profile_Folder {.app, override = profile_override, .private_mode}
 	started := host.thread_call(startup_folder, &folder, "wren-profile-folder")
 	if folder.has_log { ctx := context; ctx.logger = folder.logger; context = ctx }
 	if folder.move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", folder.move_failed)) }

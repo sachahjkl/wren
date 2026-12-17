@@ -241,7 +241,7 @@ split_rules :: proc(text: string, allocator: Allocator = context.temp_allocator)
 				#partial switch tok.kind {
 				case .Open_Curly:
 					in_body = true
-					_ = collections.append(&closers, Token_Kind.Close_Curly)
+					_       = collections.append(&closers, Token_Kind.Close_Curly)
 				case .Open_Paren, .Function:
 					_ = collections.append(&closers, Token_Kind.Close_Paren)
 				case .Open_Square:
@@ -498,7 +498,7 @@ parse_qualified_rule :: proc(p: ^Parser, parent: ^Rule) -> ^Rule {
 		if t.kind == .Close_Curly && (parent != nil || p.block_depth > 0) do break
 		// build values for the prelude (functions and blocks nest)
 		vs := parse_one_value(p)
-		_ = collections.append(&prelude, vs)
+		_   = collections.append(&prelude, vs)
 	}
 
 	// EOF before a block: a parse error, the rule is dropped
@@ -1032,8 +1032,8 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 			case ident && base.ascii_equal_fold(v.tok.text, "to"): _ = collections.append(&offs, 1); _ = collections.append(&ranges, "")
 			case ident && keyframe_range_name(v.tok.text) && range == "": range = v.tok.text
 			case v.kind == .Token && v.tok.kind == .Percentage && (range != "" || v.tok.num >= 0 && v.tok.num <= 100):
-				_ = collections.append(&offs, f32(v.tok.num / 100))
-				_ = collections.append(&ranges, range)
+				_     = collections.append(&offs, f32(v.tok.num / 100))
+				_     = collections.append(&ranges, range)
 				range = ""
 			case: valid = false
 			}
@@ -1041,7 +1041,7 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 
 		if !valid || offs.count == 0 || range != "" do continue
 		decls, _ := parse_block_contents(p, blk.children, nil)
-		_ = collections.append(&out, Keyframe {collections.to_slice(&offs), collections.to_slice(&ranges), decls})
+		_         = collections.append(&out, Keyframe {collections.to_slice(&offs), collections.to_slice(&ranges), decls})
 	}
 
 	return collections.to_slice(&out)

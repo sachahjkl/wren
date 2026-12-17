@@ -201,9 +201,9 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	symbols := fmt.temp("{}/symbols/{}-{}.map", DIST, name, fp)
 	_        = os.copy_file(map_file, symbols)
 	files   := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&files, exe)
+	_        = collections.append(&files, exe)
 	to_sign := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&to_sign, exe)
+	_        = collections.append(&to_sign, exe)
 	extras_dir := fmt.temp("{}/{}-extras", DIST, name)
 	if extras {
 		status := package_extras(extras_dir, version)
@@ -221,9 +221,9 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 
 	for z in collections.to_slice(&files) {
 		sha, _ := toolbox.sha256_file(z)
-		_, _ = fmt.write(&sums, "{}  {}\n", sha, filepath.base_name(z))
-		fi, _ := os.stat(z, context.temp_allocator)
-		_      = os.write_standard_output(fmt.to_string("packaged {} ({} MB)\n", z, fi.size / BYTES_PER_MB))
+		_, _    = fmt.write(&sums, "{}  {}\n", sha, filepath.base_name(z))
+		fi, _  := os.stat(z, context.temp_allocator)
+		_       = os.write_standard_output(fmt.to_string("packaged {} ({} MB)\n", z, fi.size / BYTES_PER_MB))
 	}
 
 	_ = os.write_entire_file(fmt.temp("{}/SHA256SUMS.txt", DIST), transmute([]u8)(strings.to_string(&sums)))
@@ -319,7 +319,7 @@ sign_files :: proc(files: []string) -> bool {
 
 	for file in files {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string {signtool, "sign", "/fd", "SHA256"})
+		_    = collections.append_slice(&cmd, []string {signtool, "sign", "/fd", "SHA256"})
 		if pfx != "" {
 			if !os.exists(pfx) { _ = os.write_standard_error(fmt.to_string("sign: SIGN_PFX points to nothing: {}\n", pfx)); return false }
 			_ = collections.append_slice(&cmd, []string {"/f", pfx, "/p", env("SIGN_PFX_PASSWORD")}) // (the only place that sees it)
@@ -331,7 +331,7 @@ sign_files :: proc(files: []string) -> bool {
 		if tooling.run({ command = collections.to_slice(&cmd) }) != 0 { _ = os.write_standard_error(fmt.to_string("sign: signtool failed on {}\n", file)); return false }
 		// /pa checks the chain of trust; a test certificate has none: /pa is then left to what verify says of the content, the exit code of /all
 		verify := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&verify, []string {signtool, "verify", "/pa", "/all", file})
+		_       = collections.append_slice(&verify, []string {signtool, "verify", "/pa", "/all", file})
 		text, code := tooling.capture(collections.to_slice(&verify), allocator = context.temp_allocator)
 		if env("SIGN_TEST") == "1" {
 			if strings.contains(text, "SignTool Error: No signature found") || strings.contains(text, "does not match") { _ = os.write_standard_error(fmt.to_string("sign: {} has no good signature: {}\n", file, text)); return false }
@@ -541,7 +541,7 @@ run_notes :: proc(args: []string) -> int {
 	subjects, log_code := tooling.capture({"git", "log", "--first-parent", "--reverse", "--format=%s", range_}, allocator = context.temp_allocator)
 	if log_code != 0 do return fail("git log", range_, "failed")
 	history := strings.builder_make(0, context.temp_allocator)
-	_, _ = fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
+	_, _     = fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
 
 	for s in (strings.split_lines(subjects, context.temp_allocator) or_else nil) {
 		line := strings.trim_right(s, "\r")

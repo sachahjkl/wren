@@ -108,7 +108,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 				if again ?!matches_complex(&p.mc, h, hit.ent.complex): !hit.matched do continue
 				x    := hit.ent^
 				x.ctx = p.own_depth
-				_ = collections.array_append(&p.lists[hit.slot], x)
+				_     = collections.array_append(&p.lists[hit.slot], x)
 			}
 
 			lv.class = k.class

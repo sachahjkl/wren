@@ -731,7 +731,7 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 
 	// the options to try, in the order of position-try-order
 	opts := collections.array_make(i32, 8, context.temp_allocator)
-	_ = collections.append(&opts, -1)
+	_     = collections.append(&opts, -1)
 
 	for &o, i in base.position_try_fallbacks {
 		if i >= style.TRY_OPTIONS_MAX do break
@@ -901,8 +901,8 @@ anchored_space :: proc(l: ^Layout, x: i32, t: []^Anchored) {
 		b.space = at.space
 		b.clip  = l.clips.data[at.clip].parent
 	}
-	pb := &l.spaces.data[b.space]
-	_ = collections.append(&l.spaces, Space {kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
+	pb     := &l.spaces.data[b.space]
+	_       = collections.append(&l.spaces, Space {kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
 	b.space = i32(l.spaces.count - 1)
 }
 

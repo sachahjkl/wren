@@ -939,7 +939,7 @@ paint_text_field :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: 
 	sc.x = max(sc.x, 0)
 	sc.y = max(sc.y, 0)
 	if multiline || (ellipsis && !focused) { sc.x = 0 } // (an ellipsis shows the start)
-	_ = collections.set(&fv.scroll, node, sc)
+	_      = collections.set(&fv.scroll, node, sc)
 	origin = multiline ? {content.min.x, content.min.y - sc.y}: {content.min.x - sc.x + line_shift(app, ft, pt), origin.y}
 
 	draw.push_clip(dc, clip)
@@ -1035,7 +1035,7 @@ select_rows :: proc(f: ^forms.Forms, sel: base.Handle) -> []Row {
 		case .Option: _ = collections.append(&rows, Row {option = ch, label = forms.option_label(f, ch)})
 		case .Optgroup:
 			lbl, _ := forms.attr(cn, "label")
-			_ = collections.append(&rows, Row {label = lbl})
+			_       = collections.append(&rows, Row {label = lbl})
 
 			for g := cn.first_child; g != base.NIL_HANDLE; g = dom.get(f.doc, g).next {
 				if forms.kind(f, g) == .Option { _ = collections.append(&rows, Row { option = g, label = forms.option_label(f, g), indent = true }) }
@@ -1459,7 +1459,7 @@ ensure_list_scroll :: proc(fv: ^Forms_View, f: ^forms.Forms, h: base.Handle) {
 	first   := int(sc.y)
 	if sel < first { first = sel } else if sel >= first + visible { first = sel - visible + 1 }
 	sc.y = f32(first)
-	_ = collections.set(&fv.scroll, h, sc)
+	_    = collections.set(&fv.scroll, h, sc)
 }
 
 ////////////////////////////////
@@ -2064,12 +2064,12 @@ Color_Effect :: enum { Dismiss, Revert, Commit, Apply }
 forms_color_popover_after_build :: proc(app: ^App, kind: Color_Effect, value: string = "") {
 	Effect :: struct { app: ^App, page_id: u64, input: base.Handle, kind: Color_Effect, value: string }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(value, allocator) or { return }
-	popover := &forms_view(app).color_pop
-	effect^ = {app, popover.page_id, popover.input, kind, owned}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(value, allocator) or { return }
+	popover   := &forms_view(app).color_pop
+	effect^    = {app, popover.page_id, popover.input, kind, owned}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
-			effect := (^Effect)(data)
+			effect  := (^Effect)(data)
 			popover := &forms_view(effect.app).color_pop
 			if !popover.open || popover.page_id != effect.page_id || popover.input != effect.input do return
 			switch effect.kind {

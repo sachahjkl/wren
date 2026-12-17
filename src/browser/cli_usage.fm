@@ -51,7 +51,7 @@ cli_version_text :: proc() -> string {
 }
 
 cli_usage_text :: proc() -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&sb, "{} {}\n\n", APP_NAME, version_long())
 	_, _ = fmt.write(&sb, "{}\n", i18n.tr("Usage"))
 	row :: proc(sb: ^strings.Builder, what, why: string) { _, _ = fmt.write(sb, "  {:<34} {}\n", what, why) }

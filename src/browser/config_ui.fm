@@ -153,7 +153,7 @@ config_view_destroy :: proc(v: ^Config_View) {
 row_for :: proc(v: ^Config_View, name: string) -> ^Row_State {
 	if r, ok := collections.get(&v.rows, name); ok { return r }
 	r := (memory.new(Row_State, context.allocator) or_else nil)
-	_ = collections.set(&v.rows, (strings.clone(name, context.allocator) or_else ""), r)
+	_  = collections.set(&v.rows, (strings.clone(name, context.allocator) or_else ""), r)
 	return r
 }
 
@@ -185,7 +185,7 @@ range_text :: proc(d: config.Def) -> string {
 facts_line :: proc(_: ^config.Prefs, _: config.Ref, e: ^config.Entry) -> string {
 	d     := e.def
 	parts := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
+	_      = collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
 	if d.bounded { _ = collections.append(&parts, range_text(d)) }
 	if len(d.choices) > 0 { _ = collections.append(&parts, (strings.concatenate([]string { i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "") }, context.temp_allocator) or_else "")) }
 	// a size or a time takes its unit's suffixes ("4 MiB", "1.5 s"): say so, with examples
@@ -279,10 +279,10 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			group  = it.cat
 			folded = !filtering && (collections.get(&v.collapsed, group) or_else {})
 			header = v.model.count
-			_ = collections.append(&v.model, Config_Row {kind = .Header, name = group, .group})
-			_ = collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
-			_ = collections.append(&v.labels, config_category_title(group, context.allocator))
-			_ = collections.append(&v.selectable, true)
+			_      = collections.append(&v.model, Config_Row {kind = .Header, name = group, .group})
+			_      = collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
+			_      = collections.append(&v.labels, config_category_title(group, context.allocator))
+			_      = collections.append(&v.selectable, true)
 		}
 		if header >= 0 && it.index >= 0 { v.model.data[header].count += 1 }
 		if folded do continue
@@ -310,10 +310,10 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			if st.expanded { id = cfg_hash(id, "\x00open") }
 			if st.tokens.overflow || st.tokens.error_text.count > 0 { id = cfg_hash(id, "\x00token-error") }
 		}
-		_ = collections.append(&v.ids, id)
+		_       = collections.append(&v.ids, id)
 		shared := (collections.get(&same, (strings.concatenate([]string {it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
-		_ = collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
-		_ = collections.append(&v.selectable, true)
+		_       = collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
+		_       = collections.append(&v.selectable, true)
 	}
 }
 

@@ -465,8 +465,8 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 		// an incremental pass: only what its block layout will lay out again
 		if c.inc != nil && x.old_cw == pred[i] do continue
 		slot[i] = i32(roots.count)
-		_ = collections.append(&roots, i32(i))
-		_ = collections.append(&results, Pre_Result {pcw = pred[x.parent], cw = pred[i], chunk = NONE})
+		_       = collections.append(&roots, i32(i))
+		_       = collections.append(&results, Pre_Result {pcw = pred[x.parent], cw = pred[i], chunk = NONE})
 	}
 
 	if roots.count == 0 || roots.count < l.settings.threads_min_contexts { return nil, nil }
@@ -551,8 +551,8 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		r.frags = {i32(ch.frags.count), i32(ch.frags.count + len(out))}
 		r.lines = {i32(ch.lines.count), i32(ch.lines.count + len(lines))}
 		r.segs  = {i32(s0), i32(ch.segs.count)}
-		_ = collections.append_slice(&ch.frags, out)
-		_ = collections.append_slice(&ch.lines, lines)
+		_       = collections.append_slice(&ch.frags, out)
+		_       = collections.append_slice(&ch.lines, lines)
 		r.h, r.empty, r.chunk = h, empty, i32(k)
 		model_restore(&l.boxes.data[bi], saved)
 		if len(lines) > 0 {
@@ -639,7 +639,7 @@ pre_adopt :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx) -> (h: f32, empty: b
 	// its lines and fragments join the layout's (the threads never read those)
 	l  := c.l
 	fb := i32(l.frags.count) // the lines' fragments count from the context's first
-	_ = collections.append_slice(&l.frags, collections.to_slice(&ch.frags)[r.frags[0]:r.frags[1]])
+	_   = collections.append_slice(&l.frags, collections.to_slice(&ch.frags)[r.frags[0]:r.frags[1]])
 	l0 := i32(l.lines.count)
 
 	for ln in collections.to_slice(&ch.lines)[r.lines[0]:r.lines[1]] {
@@ -830,8 +830,8 @@ dl_chunk :: proc(data: rawptr, k: int) {
 	n    := len(sh.walk)
 	part := sh.walk[k * n / sh.chunks:(k + 1) * n / sh.chunks]
 	// about one background and two lines' worth of items per box
-	_ = collections.reserve(&ch.items3, len(part) + 16)
-	_ = collections.reserve(&ch.items5, 2 * len(part) + 16)
+	_         = collections.reserve(&ch.items3, len(part) + 16)
+	_         = collections.reserve(&ch.items5, 2 * len(part) + 16)
 	wc.dl_out = &ch.items3
 	sub      := Paint_Ctx {c = &wc, outlines = &ch.outlines3, scrollers = &ch.scrollers3}
 

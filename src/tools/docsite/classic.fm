@@ -89,7 +89,7 @@ build_classic_page :: proc(cp: Classic_Page, page: string) -> bool {
 	title := between(src, "<title>", "</title>")
 
 	if cp.sections != "" {
-		sb := strings.builder_make(0, context.allocator)
+		sb  := strings.builder_make(0, context.allocator)
 		_, _ = strings.builder_write_string(&sb, "\n<h1>")
 		_, _ = strings.builder_write_string(&sb, cp.title)
 		_, _ = strings.builder_write_string(&sb, "</h1>\n")
@@ -126,9 +126,9 @@ classic_doc_page :: proc(p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) -> strin
 	tk_site.write_docs_toc(&toc, collections.to_slice(&body.headings))
 	h1_end := strings.index_string(body.html, "</h1>")
 	h1_end  = h1_end < 0 ?0: h1_end + len("</h1>")
-	_, _ = ws(&content, body.html[:h1_end])
-	_, _ = ws(&content, strings.to_string(&toc))
-	_, _ = ws(&content, body.html[h1_end:])
+	_, _    = ws(&content, body.html[:h1_end])
+	_, _    = ws(&content, strings.to_string(&toc))
+	_, _    = ws(&content, body.html[h1_end:])
 	tk_site.write_docs_prev_next(&content, &docs, p)
 	tk_site.write_docs_edit_link(&content, &docs, p)
 	side := strings.builder_make(0, context.allocator)
@@ -136,7 +136,7 @@ classic_doc_page :: proc(p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) -> strin
 
 	title := strings.builder_make(0, context.temp_allocator)
 	base.write_escaped(&title, p.title)
-	_, _ = ws(&title, " · Wren docs")
+	_, _  = ws(&title, " · Wren docs")
 	desc := strings.builder_make(0, context.temp_allocator)
 	base.write_escaped(&desc, tk_site.docs_description(&docs, body.plain, p.title), {.Quote})
 
@@ -172,12 +172,12 @@ build_classic_home :: proc(releases: []Release) {
 }
 
 write_news :: proc(b: ^strings.Builder, releases: []Release) {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, "\n")
 
 	for r in releases[:min(len(releases), NEWS_COUNT)] {
 		id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
-		_, _ = ws(b, "      <div class=\"item\">\n        ")
+		_, _   = ws(b, "      <div class=\"item\">\n        ")
 		if r.date != "" {
 			_, _ = ws(b, "<time class=\"date\" datetime=\"")
 			_, _ = ws(b, r.date)
@@ -200,7 +200,7 @@ write_news :: proc(b: ^strings.Builder, releases: []Release) {
 // `title` and `description` are HTML already. `robots`, `referrer`: what the modern page says of itself ("": nothing), kept here: a
 // page whose address gives a licence stays out of the indexes and of the Referer.
 write_classic_head :: proc(b: ^strings.Builder, title, description: string, robots: string = "", referrer: string = "") {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, CLASSIC_NOTE)
 	_, _ = ws(b, "\n<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
 	_, _ = ws(b, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>")
@@ -216,7 +216,7 @@ write_classic_head :: proc(b: ^strings.Builder, title, description: string, robo
 
 // The skip link, the page's box, the masthead and the nav line, `current` marked.
 write_classic_top :: proc(b: ^strings.Builder, current: string) {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, "<a class=\"skip\" href=\"#main\">Skip to content</a>\n<div class=\"page\">\n<header class=\"masthead\">\n")
 	_, _ = ws(b, "<img src=\"/../img/logo-64.png\" alt=\"\" width=\"48\" height=\"48\">\n<a class=\"name\" href=\"/\">Wren</a>\n<span class=\"tagline\">")
 	_, _ = ws(b, TAGLINE)
@@ -238,7 +238,7 @@ write_classic_top :: proc(b: ^strings.Builder, current: string) {
 
 // The footer, with `modern` the same page in the modern site, and the end of the page's box.
 write_classic_foot :: proc(b: ^strings.Builder, modern: string) {
-	ws := strings.builder_write_string
+	ws  := strings.builder_write_string
 	_, _ = ws(b, "<footer class=\"foot\">\nWren is made by <a href=\"https://froment.software\">Froment Software</a>. ")
 	_, _ = ws(b, "Wren User License: one payment of 29&nbsp;&euro;, personal and perpetual, two years of updates from 1.0.\n")
 
@@ -309,7 +309,7 @@ classic_paths :: proc(html: string) -> string {
 			continue scan
 		}
 
-		_ = strings.builder_write_byte(&b, html[i])
+		_  = strings.builder_write_byte(&b, html[i])
 		i += 1
 	}
 

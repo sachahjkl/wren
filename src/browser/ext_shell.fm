@@ -214,7 +214,7 @@ ext_load_done :: proc(data: rawptr) {
 		p := (memory.new(extensions.Load_Result, context.allocator) or_else nil)
 		p^ = r^
 		r^ = {}
-		_ = collections.append(&app.ext.pending, p)
+		_  = collections.append(&app.ext.pending, p)
 		ext_notice(app, "")
 	case .Reload:
 		if r.image == nil { ext_notice(app, (strings.concatenate([]string { "The extension could not be reloaded: ", r.error }, context.temp_allocator) or_else "")); return }

@@ -185,7 +185,7 @@ palette_table_destroy :: proc(pt: ^Palette_Table) {
 // Windows share one palette history file. Open it before the first frame.
 palette_open_memory :: proc(app: ^App, window: ^Browser_Window) {
 	path := ""
-	if app.cfg.persist_profile && !app.private { path = (strings.concatenate([]string {app.profile_dir, "/palette_choices.txt"}, context.temp_allocator) or_else "") }
+	if app.cfg.persist_profile && !app.private { path = (strings.concatenate([]string { app.profile_dir, "/palette_choices.txt" }, context.temp_allocator) or_else "") }
 	ui.palette_memory_open(&window.own.palette.pal, window.ui, path)
 }
 
@@ -250,12 +250,13 @@ palette_versions :: proc(app: ^App, wp: ^Window_Palette) {
 palette_run_after_build :: proc(wp: ^Window_Palette, choice: ui.Palette_Choice) {
 	Effect :: struct { palette: ^Window_Palette, choice: ui.Palette_Choice }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	effect^ = {wp, choice}
-	effect.choice.id = strings.clone(choice.id, allocator) or { return }
+	effect    := memory.new(Effect, allocator) or { return }
+	effect^    = {wp, choice}
+	effect.choice.id    = strings.clone(choice.id, allocator) or { return }
 	effect.choice.query = ""
 	if len(choice.arguments) > 0 {
 		effect.choice.arguments = memory.make_slice(string, len(choice.arguments), allocator) or { return }
+
 		for argument, index in choice.arguments {
 			effect.choice.arguments[index] = strings.clone(argument, allocator) or { return }
 		}
@@ -495,7 +496,7 @@ settings_lines :: proc(app: ^App, job: ^Palette_Job) {
 		group, known := collections.get(&groups, category)
 		if !known {
 			group = palette_job_text(job, fmt.temp(i18n.tr("Settings · {}"), i18n.tr(config_category_title(category))))
-			_ = collections.set(&groups, category, group)
+			_     = collections.set(&groups, category, group)
 		}
 		palette_line_add(job, {
 				id = d.name, title = i18n.tr(config_title(d, category)), .detail, .group, tags = d.tags,

@@ -147,7 +147,7 @@ visit_foreign :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	if bi >= i32(c.l.boxes.count) || c.l.boxes.data[bi].node != f.node do return
 	c.l.boxes.data[bi].flags += {.Foreign}
 	fo.box = bi
-	_ = collections.append(&c.l.foreign_objects, fo)
+	_      = collections.append(&c.l.foreign_objects, fo)
 }
 
 // What SVG makes of foreign object `h` of the <svg> box `svg`. false: it draws nothing (no size, hidden by an

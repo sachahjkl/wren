@@ -198,7 +198,7 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				if block_level(src, c) { t = (strings.concatenate([]string { " ", t, " " }, context.temp_allocator) or_else "") }
 			}
 			_, _ = strings.builder_write_string(&b, t)
-			c = cn.next
+			c    = cn.next
 		}
 
 		if s := collapse(strings.to_string(&b)); s != "" { return s, false }

@@ -130,9 +130,9 @@ storage_dir :: proc(m: ^Storage_Manager) -> string {
 // <profile>/storage/<origin with every byte outside [a-z0-9.-] as _XX>.wls
 @(private)
 area_path :: proc(m: ^Storage_Manager, origin: string) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, storage_dir(m))
-	_ = strings.builder_write_byte(&b, '/')
+	_    = strings.builder_write_byte(&b, '/')
 	base.write_file_stem(&b, origin)
 	_, _ = strings.builder_write_string(&b, ".wls")
 	return strings.to_string(&b)
@@ -199,9 +199,9 @@ area_put :: proc(a: ^Storage_Area, key, value: string) {
 		it.value = (strings.clone(value, context.allocator) or_else "")
 		return
 	}
-	k := (strings.clone(key, context.allocator) or_else "")
-	_ = collections.array_append(&a.items, Storage_Item {k, (strings.clone(value, context.allocator) or_else "")})
-	_ = collections.map_set(&a.index, k, a.items.count - 1)
+	k      := (strings.clone(key, context.allocator) or_else "")
+	_       = collections.array_append(&a.items, Storage_Item {k, (strings.clone(value, context.allocator) or_else "")})
+	_       = collections.map_set(&a.index, k, a.items.count - 1)
 	a.used += utf16_length(key) + utf16_length(value)
 }
 
@@ -299,7 +299,7 @@ area_new :: proc(m: ^Storage_Manager, id, origin: string, kind: Storage_Kind) ->
 	a := (memory.new(Storage_Area, context.allocator) or_else nil)
 	a.id, a.origin, a.kind = (strings.clone(id, context.allocator) or_else ""), (strings.clone(origin, context.allocator) or_else ""), kind
 	a.index = collections.map_make(string, int, 0, context.allocator)
-	_ = collections.map_set(&m.areas, a.id, a)
+	_       = collections.map_set(&m.areas, a.id, a)
 	return a
 }
 

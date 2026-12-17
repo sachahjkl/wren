@@ -75,7 +75,7 @@ api_host_element_attribute_names :: proc(_: ^Call, element: Api_Element) -> stri
 
 	for a in element.data.attrs {
 		_, _ = strings.builder_write_string(&b, jd_attr_name(element.data, a.name))
-		_ = strings.builder_write_byte(&b, 0)
+		_    = strings.builder_write_byte(&b, 0)
 	}
 
 	return strings.to_string(&b)

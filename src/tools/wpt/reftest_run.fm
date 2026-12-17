@@ -113,7 +113,7 @@ page_info :: proc(path: string) -> ^reftest.Page_Info {
 	if err != .None do return nil
 	info := (memory.new(reftest.Page_Info, context.allocator) or_else nil)
 	info^ = reftest.scan_page(string(data), path)
-	_ = collections.set(&ref_run.infos, (strings.clone(path, context.allocator) or_else ""), info)
+	_     = collections.set(&ref_run.infos, (strings.clone(path, context.allocator) or_else ""), info)
 	return info
 }
 
@@ -220,11 +220,11 @@ raster_css_image :: proc(user: rawptr, url: string, w, h: int) -> reftest.Conten
 // What -dump writes beside the pictures, to tell a layout's fault from a rasteriser's: the display list, one item a line.
 @(private = "file")
 display_list_text :: proc(l: ^lay.Layout) -> string {
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = fmt.write(&b, "canvas ({:.1f},{:.1f})\n", l.canvas[0], l.canvas[1])
 
 	for &it, i in collections.to_slice(&l.items) {
-		fi := lay.item_font(l, &it)
+		fi  := lay.item_font(l, &it)
 		_, _ = fmt.write(&b, "{} {} rect ({:.1f},{:.1f} {:.1f},{:.1f}) baseline {:.1f} space {} clip {} group {} box {} font {} text {:q}\n", i, int(it.kind), it.rect.min.x, it.rect.min.y, it.rect.max.x, it.rect.max.y, it.baseline, it.space, it.clip, it.group, it.box, fi != nil ?fi.size: 0, it.text)
 	}
 
@@ -470,11 +470,11 @@ reftests_child_begin :: proc(env: ^headless.Env) {
 reftest_one :: proc(out: os.File, path: string, limit_ms: f64) {
 	t0 := time.monotonic_now()
 	status, message := run_reftest(path, limit_ms)
-	ms := int(time.duration_milliseconds(time.monotonic_since(t0)))
-	b  := strings.builder_make(0, context.temp_allocator)
+	ms  := int(time.duration_milliseconds(time.monotonic_since(t0)))
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(message))
 	_, _ = fmt.write(&b, "{}\n", "E")
 	_, _ = os.write_string(out, strings.to_string(&b))
-	_ = os.flush(out)
+	_    = os.flush(out)
 	memory.free_all(context.temp_allocator)
 }

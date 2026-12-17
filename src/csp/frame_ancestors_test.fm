@@ -13,7 +13,7 @@ embeddable :: proc(policy: string, doc: string, ancestors: ..string) -> bool {
 
 	for a in ancestors {
 		u, _ := url.parse_absolute(a, context.temp_allocator)
-		_ = collections.append(&o, url.origin_of(u, context.temp_allocator))
+		_     = collections.append(&o, url.origin_of(u, context.temp_allocator))
 	}
 
 	du, _ := url.parse_absolute(doc, context.temp_allocator)

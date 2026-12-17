@@ -59,7 +59,7 @@ ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> 
 elements_of :: proc(doc: ^dom.Document) -> []base.Handle {
 	out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, doc.root)
+	_      = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -125,7 +125,7 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 // A chain of descendant compounds on a deep element costs the depth times the compounds, and the step budget stops the rest.
 @(test)
 chain_steps_are_bounded :: proc(t: ^testing.T) {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, `<div class=top>`)
 
 	for _ in 0..<DEEP { _, _ = strings.builder_write_string(&sb, `<div class=x>`) }

@@ -57,7 +57,7 @@ fewer_checks_than_declared_fail :: proc(t: ^testing.T) {
 @(test)
 a_skip_holds_only_when_the_machine_says_so :: proc(t: ^testing.T) {
 	skip_list := collections.array_make(Skip, 0, context.temp_allocator)
-	_ = collections.append(&skip_list, Skip {reason = .WebglAdapter, why = "null"})
+	_  = collections.append(&skip_list, Skip {reason = .WebglAdapter, why = "null"})
 	s := Section {skipped = true, finished = true, skips = skip_list}
 	problems, skips := judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Absent, "none" })
 	testing.expect_value(t, problems.count, 0)

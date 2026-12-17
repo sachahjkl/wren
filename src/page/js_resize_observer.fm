@@ -78,7 +78,7 @@ api_host_resize_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u64
 	ro.page, ro.instance, ro.notify, ro.user = c.page, c.owner, notify, u32(user)
 	h      := object_create(c.page, &ro_vt, ro, c.owner)
 	ro.self = h
-	_ = collections.array_append(&c.page.web.observers.resize, ro)
+	_       = collections.array_append(&c.page.web.observers.resize, ro)
 	return h
 }
 

@@ -58,7 +58,7 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 @(private = "file")
 generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 	b := strings.builder_make(allocator = context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '^')
+	_  = strings.builder_write_byte(&b, '^')
 
 	for part in parts {
 		if part.kind == .Fixed_Text {
@@ -83,13 +83,13 @@ generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 			if repeated {
 				_, _ = strings.builder_write_string(&b, "((?:")
 				_, _ = strings.builder_write_string(&b, value)
-				_ = strings.builder_write_byte(&b, ')')
+				_    = strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 				_ = strings.builder_write_byte(&b, ')')
 			} else {
-				_ = strings.builder_write_byte(&b, '(')
+				_    = strings.builder_write_byte(&b, '(')
 				_, _ = strings.builder_write_string(&b, value)
-				_ = strings.builder_write_byte(&b, ')')
+				_    = strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 			}
 			continue
@@ -97,9 +97,9 @@ generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 		_, _ = strings.builder_write_string(&b, "(?:")
 		escape_regexp_string(&b, part.prefix)
 		if !repeated {
-			_ = strings.builder_write_byte(&b, '(')
+			_    = strings.builder_write_byte(&b, '(')
 			_, _ = strings.builder_write_string(&b, value)
-			_ = strings.builder_write_byte(&b, ')')
+			_    = strings.builder_write_byte(&b, ')')
 			escape_regexp_string(&b, part.suffix)
 			_ = strings.builder_write_byte(&b, ')')
 			write_modifier(&b, part.modifier)

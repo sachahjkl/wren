@@ -1261,7 +1261,7 @@ close_helper :: proc(v: ^Vault) {
 	v.unlocking_remembered = false
 	if v.t == nil do return
 	v.t.close(v.t)
-	_ = collections.append(&v.closed, v.t)
+	_   = collections.append(&v.closed, v.t)
 	v.t = nil
 }
 
@@ -1304,7 +1304,7 @@ send :: proc(v: ^Vault, r: ^Request, op: Op) -> ^Pending {
 	to, _ := memory.new(Timeout, context.allocator)
 	to^    = {.v, .id}
 	timer := host.set_timer(v.loop, f64(v.settings.timeout_ms), 0, request_timed_out, to)
-	_ = collections.append(&v.pending, Pending {.id, .op, .timer, timeout = to})
+	_      = collections.append(&v.pending, Pending {.id, .op, .timer, timeout = to})
 	return &v.pending.data[v.pending.count - 1]
 }
 
@@ -2068,7 +2068,7 @@ never_text :: proc(hosts: []string, allocator: Allocator = context.temp_allocato
 
 	for h in hosts {
 		_, _ = strings.builder_write_string(&b, h)
-		_ = strings.builder_write_byte(&b, '\n')
+		_    = strings.builder_write_byte(&b, '\n')
 	}
 
 	return strings.to_string(&b)

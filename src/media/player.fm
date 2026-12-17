@@ -76,13 +76,13 @@ Player :: struct {
 	cv:   sync.Cond,
 	quit: bool,
 	// control (set by the owner)
-	want_play:    bool,
-	rate:         f64,
-	gain:         f32,
-	muted:        bool,
-	host_muted:   Atomic(bool), // the application silences it: the element's own volume and muted are kept
+	want_play:  bool,
+	rate:       f64,
+	gain:       f32,
+	muted:      bool,
+	host_muted: Atomic(bool), // the application silences it: the element's own volume and muted are kept
 	host_mute_requested: Atomic(bool),
-	host_mute_pending: Atomic(bool),
+	host_mute_pending:   Atomic(bool),
 	capture:      proc(user: rawptr, samples: []f32, rate: int), // what plays goes here too, and the speakers get nothing (MediaElementAudioSourceNode)
 	capture_user: rawptr,
 	seek_gen:     u32, // bumps with every seek
@@ -276,7 +276,7 @@ player_set_host_muted :: proc(p: ^Player, on: bool) {
 	defer sync.mutex_unlock(&p.mu)
 	p.host_muted.store(on, .Release)
 	out := p.out
-	g := p.muted || on || p.capture != nil ?0: p.gain
+	g   := p.muted || on || p.capture != nil ?0: p.gain
 	if out != nil { out.set_gain(out, g * g) }
 }
 
@@ -299,6 +299,7 @@ player_host_mute_rejected :: proc(p: ^Player) {
 player_apply_host_mute :: proc(data: rawptr) {
 	p := (^Player)(data)
 	defer player_release(p)
+
 	for {
 		on := p.host_mute_requested.load(.Seq_Cst)
 		player_set_host_muted(p, on)
@@ -692,7 +693,7 @@ video_thread :: proc(p: ^Player) {
 			if dropping {
 				dropping = false
 				if has_held {
-					_ = collections.append(&p.queue, held)
+					_        = collections.append(&p.queue, held)
 					has_held = false
 				}
 				p.v_done_gen = gen
@@ -887,7 +888,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 	// the device is opened at the stream's rate, the first time and when the rate changes
 	if p.out == nil || p.a_rate != b.rate {
 		sync.mutex_lock(&p.mu)
-		old := p.out
+		old  := p.out
 		p.out = nil
 		sync.mutex_unlock(&p.mu)
 		if old != nil { old.stop(old); old.destroy(old) }

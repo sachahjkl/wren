@@ -656,7 +656,7 @@ adguard_scriptlet :: proc(inner: string) -> string {
 		for end < len(rest) && rest[end] != q { if rest[end] == '\\' { end += 1 }; end += 1 }
 
 		if end >= len(rest) do return ""
-		_ = collections.append(&parts, rest[1:end])
+		_    = collections.append(&parts, rest[1:end])
 		rest = strings.trim_left_space(rest[end + 1:])
 		if len(rest) > 0 { if rest[0] != ',' do return ""; rest = rest[1:] }
 	}

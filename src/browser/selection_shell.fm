@@ -790,7 +790,7 @@ Text_Part :: struct {
 selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Text_Part {
 	if len(overlays) == 0 do return nil
 	cuts := collections.array_make(int, len(overlays) * 2 + 2, context.temp_allocator)
-	_ = collections.append_slice(&cuts, []int {0, len(tp.it.text)})
+	_     = collections.append_slice(&cuts, []int {0, len(tp.it.text)})
 
 	for o in overlays { _ = collections.append_slice(&cuts, []int { o.a, o.b }) }
 

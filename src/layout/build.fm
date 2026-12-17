@@ -820,7 +820,7 @@ text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_lett
 		}
 		prev_letter^ = unicode.is_letter(r) || unicode.is_digit(r) || r == '\''
 		buf, n      := utf8.encode_rune(out)
-		_, _ = strings.builder_write_bytes(&sb, buf[:n])
+		_, _         = strings.builder_write_bytes(&sb, buf[:n])
 	}
 
 	return strings.to_string(&sb)
@@ -951,7 +951,7 @@ list_ordinal :: proc(c: ^Ctx, h: base.Handle) -> i32 {
 	if v, has := dom.get_attribute(c.d, h, "value"); has { ctr.next = i32(parse_int(v, int(ctr.next))) }
 	ord      := ctr.next
 	ctr.next += ctr.step
-	_ = collections.set(&c.counters, parent, ctr)
+	_         = collections.set(&c.counters, parent, ctr)
 	return ord
 }
 

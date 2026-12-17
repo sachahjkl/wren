@@ -82,9 +82,9 @@ conn_new :: proc(m: ^Manager, c: ^Client, o: ^Origin, ds: ^Db_State, version: u6
 	conn.id    = m.next_id
 	conn.client, conn.o, conn.ds, conn.version = c, o, ds, version
 	conn.refs = 1
-	_ = collections.append(&ds.conns, conn)
-	_ = collections.append(&c.conns, conn)
-	_ = collections.set(&m.conns, conn.id, conn)
+	_         = collections.append(&ds.conns, conn)
+	_         = collections.append(&c.conns, conn)
+	_         = collections.set(&m.conns, conn.id, conn)
 	return conn
 }
 
@@ -466,7 +466,7 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 	data := collections.array_make(byte, int(tx.redo.data.count + FRAME_HEADER + 1), context.allocator)
 	frame_payload(&data, collections.to_slice(&tx.redo.data))
 	tx.state = .Committing
-	_ = collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
+	_        = collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
 	request_flush(m, o)
 }
 

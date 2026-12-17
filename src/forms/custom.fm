@@ -16,7 +16,7 @@ face_add :: proc(f: ^Forms, h: base.Handle) {
 	c := control_of(f, h)
 	if c == nil || c.kind == .Custom do return
 	c.kind = .Custom
-	_ = collections.append(&f.faces, h)
+	_      = collections.append(&f.faces, h)
 	face_sync_one(f, c)
 }
 

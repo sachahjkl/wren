@@ -75,8 +75,8 @@ atom_to_idx :: proc(w: ^Writer, atom: Atom) -> u32 {
 		return v
 	}
 	v := u32(w.idx_to_atom.count) + u32(w.first_atom)
-	_ = collections.append(&w.idx_to_atom, atom)
-	_ = collections.set(&w.atom_to_idx, atom, v)
+	_  = collections.append(&w.idx_to_atom, atom)
+	_  = collections.set(&w.atom_to_idx, atom, v)
 	return v
 }
 
@@ -237,9 +237,9 @@ write_bytecode :: proc(w: ^Writer, code: []u8) {
 		case .atom, .atom_u8, .atom_u16, .atom_label_u8, .atom_label_u16:
 			a := get_u32(code, pos + 1)
 			v := atom_to_idx(w, Atom(a))
-			_ = collections.append(&w.buf, code[pos])
-			_ = collections.append_slice(&w.buf, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
-			_ = collections.append_slice(&w.buf, code[pos + 5:pos + size])
+			_  = collections.append(&w.buf, code[pos])
+			_  = collections.append_slice(&w.buf, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+			_  = collections.append_slice(&w.buf, code[pos + 5:pos + size])
 		case:
 			_ = collections.append_slice(&w.buf, code[pos:pos + size])
 		}
@@ -413,7 +413,7 @@ finish_object :: proc(w: ^Writer) -> []u8 {
 				leb(&head, a >> 6)
 			}
 		} else {
-			_ = collections.append(&head, u8(JS_ATOM_TYPE_STRING))
+			_  = collections.append(&head, u8(JS_ATOM_TYPE_STRING))
 			s := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
 			if s.is_wide {
 				leb(&head, (u32(len(s.units)) << 1) | 1)

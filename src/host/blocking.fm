@@ -56,6 +56,7 @@ blocking_init :: proc(p: ^Blocking_Pool, loop: ^Loop, workers: int = 4) {
 	for i in 0..<workers {
 		if t := thread_start(blocking_worker, p, name = fmt.temp("wren-blocking-{}", i)); t != nil { _ = collections.append(&p.threads, t) }
 	}
+
 	if workers > 0 && p.threads.count == 0 { intrinsics.atomic_store(&p.incoming, blocking_closed()) }
 }
 
@@ -63,9 +64,9 @@ blocking_init :: proc(p: ^Blocking_Pool, loop: ^Loop, workers: int = 4) {
 // `discard` is (on this thread), so that what they hold is freed.
 blocking_destroy :: proc(p: ^Blocking_Pool) {
 	sync.mutex_lock(&p.mu)
-	incoming := intrinsics.atomic_exchange(&p.incoming, blocking_closed())
-	waiting := p.waiting
-	p.waiting = nil
+	incoming  := intrinsics.atomic_exchange(&p.incoming, blocking_closed())
+	waiting   := p.waiting
+	p.waiting  = nil
 	p.stopping = true
 	sync.cond_broadcast(&p.cond)
 	sync.cond_broadcast(&p.idle)
@@ -124,12 +125,14 @@ run_blocking :: proc(p: ^Blocking_Pool, work, done: Task_Proc, data: rawptr, dis
 	}
 	submission.job = {work, done, discard, data}
 	head := intrinsics.atomic_load(&p.incoming)
+
 	for head != blocking_closed() {
-		submission.next = head
+		submission.next      = head
 		previous, published := intrinsics.atomic_compare_exchange_strong(&p.incoming, head, submission)
 		if published do return
 		head = previous
 	}
+
 	memory.free(submission, allocator)
 	if discard != nil { discard(data) }
 }
@@ -138,11 +141,13 @@ run_blocking :: proc(p: ^Blocking_Pool, work, done: Task_Proc, data: rawptr, dis
 @(private = "file")
 blocking_reverse :: proc(head: ^Blocking_Submission) -> ^Blocking_Submission {
 	ordered: ^Blocking_Submission
+
 	for node := head; node != nil; {
-		next := node.next
-		node.next = ordered
+		next         := node.next
+		node.next     = ordered
 		ordered, node = node, next
 	}
+
 	return ordered
 }
 
@@ -177,8 +182,8 @@ blocking_worker :: proc(data: rawptr) {
 		}
 
 		if p.stopping { sync.mutex_unlock(&p.mu); return }
-		node := p.waiting
-		p.waiting = node.next
+		node      := p.waiting
+		p.waiting  = node.next
 		p.running += 1
 		if !p.watching || p.waiting != nil { sync.cond_signal(&p.cond) }
 		sync.mutex_unlock(&p.mu)

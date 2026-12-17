@@ -65,8 +65,8 @@ decode_points :: proc(input: string, allocator: Allocator = context.temp_allocat
 	for i < len(input) {
 		r, w := utf8.decode_rune_in_string(input[i:])
 		if w == 0 { w = 1 }
-		_ = collections.append(&rs, r)
-		_ = collections.append(&off, i)
+		_  = collections.append(&rs, r)
+		_  = collections.append(&off, i)
 		i += w
 	}
 
@@ -96,7 +96,7 @@ seek :: proc(t: ^Tokenizer, index: int) {
 
 @(private = "file")
 add_token :: proc(t: ^Tokenizer, kind: Token_Kind, next_pos, value_pos, value_len: int) {
-	_ = collections.append(&t.tokens, Token {.kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
+	_       = collections.append(&t.tokens, Token {.kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
 	t.index = next_pos
 }
 
@@ -296,7 +296,7 @@ FULL_WILDCARD_REGEXP :: ".*"
 // §2.1.5 "generate a segment wildcard regexp".
 @(private)
 segment_wildcard_regexp :: proc(delimiter: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.builder_make(allocator = allocator)
+	b   := strings.builder_make(allocator = allocator)
 	_, _ = strings.builder_write_string(&b, "[^")
 	escape_regexp_string(&b, delimiter)
 	_, _ = strings.builder_write_string(&b, "]+?")
@@ -449,7 +449,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		if has_name || has_rx {
 			prefix := has_char ?char_tok.value: ""
 			if prefix != "" && prefix != p.prefix_cp {
-				_, _ = strings.builder_write_string(&p.pending, prefix)
+				_, _   = strings.builder_write_string(&p.pending, prefix)
 				prefix = ""
 			}
 			pp_maybe_add_fixed(&p)

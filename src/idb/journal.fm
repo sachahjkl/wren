@@ -234,7 +234,7 @@ join2 :: proc(a, b: string) -> string {
 snapshot_file :: proc(d: ^Data, allocator: Allocator) -> []byte {
 	out := collections.array_make(byte, 4096, allocator)
 	h   := file_header()
-	_ = collections.append_slice(&out, h)
+	_    = collections.append_slice(&out, h)
 	Ctx :: struct { out: ^collections.Array(byte) }
 	c := Ctx {&out}
 	snapshot_ops(d, SNAPSHOT_RECORD_BYTES, proc(user: rawptr, payload: []byte) {
@@ -248,10 +248,10 @@ snapshot_file :: proc(d: ^Data, allocator: Allocator) -> []byte {
 
 // `<stem>.widb` (generation 0) or `<stem>~N.widb`; the checkpoint's likewise with `.widx`.
 generation_name :: proc(stem: string, gen: u32, ext: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.builder_make(0, allocator)
+	b   := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&b, stem)
 	if gen > 0 {
-		_ = strings.builder_write_byte(&b, '~')
+		_    = strings.builder_write_byte(&b, '~')
 		_, _ = strings.builder_write_u64(&b, u64(u64(u64(gen))))
 	}
 	_, _ = strings.builder_write_string(&b, ext)

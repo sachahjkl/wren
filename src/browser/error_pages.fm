@@ -132,7 +132,7 @@ p { font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
 
 // The error page's document.
 error_page_html :: proc(e: Error_Text, address, title: string) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&sb, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}</style></head>", escape_html(title), ERROR_PAGE_CSS)
 	_, _ = fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1><p>{}</p>", e.kind == .Tls ?"tls": "", e.kind == .Tls ?"!": e.kind == .File_Missing ?"?": ":(", escape_html(e.headline), escape_html(e.explain))
 	if e.advice != "" { _, _ = fmt.write(&sb, "<p class=\"advice\">{}</p>", escape_html(e.advice)) }

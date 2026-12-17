@@ -102,17 +102,17 @@ compile_keyframes_into :: proc(e: ^Engine, refs: []Keyframes_Ref, out: ^collecti
 				for b, k in collections.array_to_slice(&blocks) { if b.offset == off && b.range == range { found = k; break } }
 
 				if found < 0 {
-					_ = collections.array_append(&blocks, Keyframe_Block {offset = off, .range})
+					_     = collections.array_append(&blocks, Keyframe_Block {offset = off, .range})
 					found = blocks.count - 1
 				}
 				b      := &blocks.data[found]
 				merged := collections.array_make(Pre_Decl, 0, e.alloc)
-				_ = collections.append_slice(&merged, b.decls)
-				_ = collections.append_slice(&merged, collections.array_to_slice(&decls))
+				_       = collections.append_slice(&merged, b.decls)
+				_       = collections.append_slice(&merged, collections.array_to_slice(&decls))
 				b.decls = collections.array_to_slice(&merged)
 				if len(customs) > 0 {
 					mc := collections.array_make(Custom_Decl, 0, e.alloc)
-					_ = collections.append_slice(&mc, b.customs)
+					_   = collections.append_slice(&mc, b.customs)
 
 					for cd in customs { if !cd.important { _ = collections.array_append(&mc, cd) } }
 

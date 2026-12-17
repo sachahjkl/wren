@@ -156,7 +156,7 @@ child_start :: proc(q: ^Run_Queue, c: ^Child, with_tests: bool) -> bool {
 	c.log         = fmt.to_string("{}/log_{}.txt", q.logs, c.index)
 	_    = os.write_entire_file(c.out, transmute([]u8)(""))
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&cmd, []string {opts.self, "-child", c.out, "-server", opts.server, "-timeout", fmt.temp("{}", opts.timeout_ms), "-idle", fmt.temp("{}", opts.idle_ms), "-root", opts.root})
+	_    = collections.append_slice(&cmd, []string {opts.self, "-child", c.out, "-server", opts.server, "-timeout", fmt.temp("{}", opts.timeout_ms), "-idle", fmt.temp("{}", opts.idle_ms), "-root", opts.root})
 	if opts.dump != "" { _ = collections.append_slice(&cmd, []string { "-dump", opts.dump }) }
 	if opts.dump_all { _ = collections.append(&cmd, "-dump-all") }
 	_ = collections.append_slice(&cmd, collections.to_slice(&opts.prefs_args))
@@ -212,7 +212,7 @@ child_read :: proc(q: ^Run_Queue, c: ^Child) {
 
 // A result: kept, counted, and the test is no longer the child's.
 record :: proc(q: ^Run_Queue, c: ^Child, r: ^Result) {
-	_ = collections.set(&q.results, r.path, r)
+	_       = collections.set(&q.results, r.path, r)
 	q.done += 1
 	if t, found := collections.get(&q.tests, r.path); found {
 		if e, has := collections.get(q.expected, r.path); has && regressions_of(t, r, e) > 0 { q.regressed += 1 }
@@ -257,7 +257,7 @@ child_feed :: proc(q: ^Run_Queue, c: ^Child) {
 			child_close_feed(c)
 			return
 		}
-		_ = collections.append(&c.handed, t)
+		_        = collections.append(&c.handed, t)
 		c.given += 1
 	}
 

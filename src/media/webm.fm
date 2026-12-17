@@ -185,9 +185,9 @@ webm_feed :: proc(d: ^Webm_Demuxer, data: []u8) -> Parse_Error {
 			d.skip_left -= n
 			if d.skip_left == 0 { d.state = .Header; webm_check_group_end(d) }
 		case .Collect:
-			want := int(d.size) - d.buf.count
-			n    := min(len(rest), want)
-			_ = collections.append_slice(&d.buf, rest[:n])
+			want  := int(d.size) - d.buf.count
+			n     := min(len(rest), want)
+			_      = collections.append_slice(&d.buf, rest[:n])
 			rest   = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.size) {
@@ -566,7 +566,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 
 		for s in sizes {
 			if s < 0 || p + s > len(body) do return
-			_ = collections.append(&frames, body[p:p + s])
+			_  = collections.append(&frames, body[p:p + s])
 			p += s
 		}
 	}

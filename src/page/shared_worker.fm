@@ -255,9 +255,9 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 	conn := (memory.new(Shared_Conn, context.allocator) or_else nil)
 	conn.worker, conn.page = s, id
 	conn.self = object_create(p, &shared_worker_vt, conn, c.owner)
-	_ = collections.array_append(&s.conns, conn)
-	a       := port_pair(p)
-	conn.end = a
+	_         = collections.array_append(&s.conns, conn)
+	a        := port_pair(p)
+	conn.end  = a
 	if mismatch {
 		port_close_end(a + 1) // the document's port stays disentangled
 		log(p, .Error, fmt.temp("SharedWorker: {} ({:q}) already runs as a {} worker", pu.href, name, s.module ?"module": "classic"))

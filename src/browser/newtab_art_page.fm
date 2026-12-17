@@ -163,11 +163,11 @@ art_page_html :: proc(app: ^App, it: ^Art_Item, landscape: bool) -> string {
 	sb       := strings.builder_make(0, context.temp_allocator)
 	fit      := art_fit_mode(it, landscape)
 	style, _ := strings.replace_all(ART_STYLE, "$FIT$", fit, context.temp_allocator)
-	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
-	_, _ = strings.builder_write_string(&sb, i18n.tr("New tab"))
-	_, _ = strings.builder_write_string(&sb, "</title>\n<style>")
-	_, _ = strings.builder_write_string(&sb, style)
-	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n")
+	_, _      = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
+	_, _      = strings.builder_write_string(&sb, i18n.tr("New tab"))
+	_, _      = strings.builder_write_string(&sb, "</title>\n<style>")
+	_, _      = strings.builder_write_string(&sb, style)
+	_, _      = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n")
 
 	if it == nil {
 		_, _ = strings.builder_write_string(&sb, "<div class=\"art-empty\"></div>\n")
@@ -195,9 +195,9 @@ art_page_html :: proc(app: ^App, it: ^Art_Item, landscape: bool) -> string {
 	// the caption and the buttons
 	_, _ = strings.builder_write_string(&sb, "<div class=\"art-caption\">\n")
 	if app.art.cfg.show_caption {
-		_, _ = strings.builder_write_string(&sb, "<div class=\"art-text\">\n")
+		_, _   = strings.builder_write_string(&sb, "<div class=\"art-text\">\n")
 		title := it != nil && it.title != "" ?it.title: (it == nil && app.art.fails == 0 ?i18n.tr("Loading a painting\u2026"): i18n.tr("A painting"))
-		_, _ = fmt.write(&sb, "<p class=\"art-title\">{}</p>\n", base.escaped(title, {.Quote, .Apos}))
+		_, _   = fmt.write(&sb, "<p class=\"art-title\">{}</p>\n", base.escaped(title, {.Quote, .Apos}))
 		art_write_meta(&sb, it)
 		if it != nil && it.license != "" { _, _ = fmt.write(&sb, "<p class=\"art-license\">{}</p>\n", base.escaped(it.license, { .Quote, .Apos })) }
 		_, _ = strings.builder_write_string(&sb, "</div>\n")
@@ -242,7 +242,7 @@ art_write_meta :: proc(sb: ^strings.Builder, it: ^Art_Item) {
 		if the_app.art.fails > 0 { _, _ = fmt.write(sb, "<p class=\"art-meta\">{}</p>\n", i18n.tr("No painting could be loaded yet. Trying again.")) }
 		return
 	}
-	_, _ = strings.builder_write_string(sb, "<p class=\"art-meta\">")
+	_, _   = strings.builder_write_string(sb, "<p class=\"art-meta\">")
 	parts := collections.array_make(string, 0, context.temp_allocator)
 	if it.artist != "" { _ = collections.append(&parts, base.escaped(it.artist, { .Quote, .Apos })) }
 	if it.date != "" { _ = collections.append(&parts, base.escaped(it.date, { .Quote, .Apos })) }

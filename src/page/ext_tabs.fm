@@ -247,7 +247,7 @@ ext_tabs_remove :: proc(x: ^Ext_Call, a: Ext_Tabs_Remove_Args) {
 	}
 
 	t := ext_task_for(x, .Tab_Remove)
-	_ = collections.append_slice(&t.tabs, collections.array_to_slice(&ids))
+	_  = collections.append_slice(&t.tabs, collections.array_to_slice(&ids))
 	ext_task_start(t)
 }
 
@@ -371,9 +371,9 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 		return false
 	}
 	if v, has := f.incognito.?; has && v { ext_ok(x, "[]"); return }
-	tabs := ext_tabs_list()
-	b    := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	tabs  := ext_tabs_list()
+	b     := strings.builder_make(0, context.temp_allocator)
+	_      = strings.builder_write_byte(&b, '[')
 	first := true
 
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
@@ -395,7 +395,7 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 		!texts(f.document_origins, origin) {continue}
 		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		_, _ = fmt.write(&b, `{{"contextType":{},"contextId":{},"tabId":{},"windowId":{},"frameId":{},"incognito":false`, extensions.json_quote(type_name), extensions.json_quote(context_id), tab_id, window_id, frame)
+		_, _  = fmt.write(&b, `{{"contextType":{},"contextId":{},"tabId":{},"windowId":{},"frameId":{},"incognito":false`, extensions.json_quote(type_name), extensions.json_quote(context_id), tab_id, window_id, frame)
 		if c.kind != .Background {
 			_, _ = fmt.write(&b, `,"documentId":{},"documentUrl":{},"documentOrigin":{}`, extensions.json_quote(context_id), extensions.json_quote(c.url), extensions.json_quote(origin))
 		}
@@ -429,7 +429,7 @@ ext_listening :: proc(event: string) -> []^extensions.Extension {
 ext_tab_event_created :: proc(t: Ext_Tab_Info) {
 	for e in ext_listening("tabs.onCreated") {
 		b := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&b, '[')
+		_  = strings.builder_write_byte(&b, '[')
 		ext_tab_json_of(&b, ext_registry(), e, t)
 		_ = strings.builder_write_byte(&b, ']')
 		ext_emit(e.id, "tabs.onCreated", strings.to_string(&b))
@@ -439,7 +439,7 @@ ext_tab_event_created :: proc(t: Ext_Tab_Info) {
 // A tab started loading (`loading`, with its new URL) or finished (`!loading`).
 ext_tab_event_updated :: proc(t: Ext_Tab_Info, loading: bool) {
 	for e in ext_listening("tabs.onUpdated") {
-		b := strings.builder_make(0, context.temp_allocator)
+		b   := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&b, `[{},{{"status":{}`, t.id, loading ?`"loading"`: `"complete"`)
 		if loading && ext_may_see_of(ext_registry(), e, t.url) { _, _ = fmt.write(&b, `,"url":{}`, extensions.json_quote(t.url)) }
 		_, _ = strings.builder_write_string(&b, "},")
@@ -478,7 +478,7 @@ ext_tab_event_removed :: proc(tab, window: i64, window_closing: bool) {
 ext_window_event_created :: proc(w: Ext_Window_Info) {
 	for e in ext_listening("windows.onCreated") {
 		b := strings.builder_make(0, context.temp_allocator)
-		_ = strings.builder_write_byte(&b, '[')
+		_  = strings.builder_write_byte(&b, '[')
 		ext_window_json_of(&b, ext_registry(), e, w, false)
 		_ = strings.builder_write_byte(&b, ']')
 		ext_emit(e.id, "windows.onCreated", strings.to_string(&b))

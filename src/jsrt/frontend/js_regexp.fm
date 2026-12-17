@@ -182,7 +182,7 @@ cr_regexp_canonicalize :: proc(cr: ^Cr, is_unicode: bool, a: Allocator) {
 	for i := 0; i < inter.points.count; i += 2 {
 		for c := inter.points.data[i]; c < inter.points.data[i + 1]; c += 1 {
 			d := lre_canonicalize(c, is_unicode)
-			_ = collections.append_slice(&res.points, []u32 {d, d + 1})
+			_  = collections.append_slice(&res.points, []u32 {d, d + 1})
 		}
 	}
 
@@ -475,7 +475,7 @@ re_emit_goto :: proc(s: ^Re_Parser, op: REOP, val: u32) -> int {
 @(private = "file")
 re_emit_goto_u8 :: proc(s: ^Re_Parser, op: REOP, arg: u32, val: u32) -> int {
 	re_emit_op(s, op)
-	_ = collections.append(&s.byte_code, u8(arg))
+	_    = collections.append(&s.byte_code, u8(arg))
 	pos := s.byte_code.count
 	re_put_u32(s, val - u32(pos + 4))
 	return pos
@@ -1866,7 +1866,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			}
 		} else {
 			p += 1
-			_ = collections.append_slice(&s.group_names, []u8 {0, 0})
+			_  = collections.append_slice(&s.group_names, []u8 {0, 0})
 			if parse_capture(s, &p, &last_atom_start, &last_capture_count, is_backward_dir) { return true }
 		}
 	case '\\':
@@ -2294,7 +2294,7 @@ lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: S
 	s.byte_code.data[3] = u8(register_count)
 	put_u32_at(collections.to_slice(&s.byte_code), 4, u32(s.byte_code.count - RE_HEADER_LEN))
 	if s.group_names.count > (s.capture_count - 1) * LRE_GROUP_NAME_TRAILER_LEN {
-		_ = collections.append_slice(&s.byte_code, collections.to_slice(&s.group_names))
+		_      = collections.append_slice(&s.byte_code, collections.to_slice(&s.group_names))
 		flags := int(get_u16(collections.to_slice(&s.byte_code), 0)) | LRE_FLAG_NAMED_GROUPS
 		s.byte_code.data[0] = u8(flags)
 		s.byte_code.data[1] = u8(flags >> 8)

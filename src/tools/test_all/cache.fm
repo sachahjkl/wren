@@ -150,7 +150,7 @@ is_output :: proc(rel: string) -> bool {
 intern :: proc(c: ^Cache, s: string) -> string {
 	if owned, ok := collections.get(&c.names, s); ok { return owned }
 	owned := (strings.clone(s, context.allocator) or_else "")
-	_ = collections.set(&c.names, owned, owned)
+	_      = collections.set(&c.names, owned, owned)
 	return owned
 }
 
@@ -298,7 +298,7 @@ scan_source :: proc(text: string) -> (f: Source_Facts) {
 				for r in DATA_PATH_ROOTS {
 					if len(value) > len(r) && strings.has_prefix(value, r) && (value[len(r)] == '/' || value[len(r)] == '\\') {
 						stop := strings.index_any(value, DATA_PATH_STOP)
-						_ = collections.append(&f.data, stop >= 0 ?value[:stop]: value)
+						_     = collections.append(&f.data, stop >= 0 ?value[:stop]: value)
 						break
 					}
 				}
@@ -358,9 +358,9 @@ add_path_or_dir :: proc(c: ^Cache, n: ^Package_Node, target: string) {
 	if os.exists(full) && !os.is_dir(full) {
 		if fi, err := os.stat(full, context.temp_allocator); err == .None {
 			owned := intern(c, target)
-			_ = collections.set(&c.stamps, owned, {fi.modification_time, fi.size})
-			_ = collections.set(&c.outside, owned, true)
-			_ = collections.append(&n.files, owned)
+			_      = collections.set(&c.stamps, owned, {fi.modification_time, fi.size})
+			_      = collections.set(&c.outside, owned, true)
+			_      = collections.append(&n.files, owned)
 		}
 		return
 	}
@@ -375,7 +375,7 @@ add_path_or_dir :: proc(c: ^Cache, n: ^Package_Node, target: string) {
 node_of :: proc(c: ^Cache, dir: string) -> ^Package_Node {
 	if n, ok := collections.get(&c.nodes, dir); ok { return n }
 	n := (memory.new(Package_Node, context.allocator) or_else nil)
-	_ = collections.set(&c.nodes, intern(c, dir), n)
+	_  = collections.set(&c.nodes, intern(c, dir), n)
 	entries, err := os.read_directory(full_path(c, dir), context.temp_allocator)
 	if err != .None do return n
 
@@ -505,7 +505,7 @@ step_inputs :: proc(c: ^Cache, s: ^Step, allocator: Allocator = context.temp_all
 		files = collections.to_slice(&list)
 	case .Packages:
 		pkgs := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&pkgs, s.packages)
+		_     = collections.append_slice(&pkgs, s.packages)
 
 		for a in s.actions { if cmd, is_command := a.(Command); is_command && cmd.pkg != "" { _ = collections.append(&pkgs, cmd.pkg) } }
 
@@ -515,9 +515,9 @@ step_inputs :: proc(c: ^Cache, s: ^Step, allocator: Allocator = context.temp_all
 			files = tree_files(c, false, false, allocator)
 		} else {
 			both := collections.array_make(string, len(code) + len(own) + c.stamps.count / 2, allocator)
-			_ = collections.append_slice(&both, code)
-			_ = collections.append_slice(&both, own)
-			_ = collections.append_slice(&both, data_files(c))
+			_     = collections.append_slice(&both, code)
+			_     = collections.append_slice(&both, own)
+			_     = collections.append_slice(&both, data_files(c))
 			slice.sort(collections.to_slice(&both))
 			files = slice.unique(collections.to_slice(&both))
 			return files
@@ -563,7 +563,7 @@ step_text :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> st
 			argv_s := strings.join(v.argv, "\x1f", context.temp_allocator) or_else ""
 			env_s  := strings.join(v.env, "\x1f", context.temp_allocator) or_else ""
 			only_s := strings.join(v.only, "\x1f", context.temp_allocator) or_else ""
-			_, _ = fmt.write(&b, "[{}] | [{}] | {} | {} | {} | [{}]\n", argv_s, env_s, v.dir, v.tests_of, v.also, only_s)
+			_, _    = fmt.write(&b, "[{}] | [{}] | {} | {} | {} | [{}]\n", argv_s, env_s, v.dir, v.tests_of, v.also, only_s)
 		case Task:
 			_, _ = fmt.write(&b, "task {} {}\n", v.name, v.arg)
 		}
@@ -575,7 +575,7 @@ step_text :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> st
 step_key :: proc(c: ^Cache, s: ^Step) -> string {
 	files := step_inputs(c, s)
 	b     := strings.builder_make(0, context.temp_allocator)
-	_, _ = fmt.write(&b, "{}\n{}\n{}", c.prefix, s.name, step_text(s))
+	_, _   = fmt.write(&b, "{}\n{}\n{}", c.prefix, s.name, step_text(s))
 
 	for f in files { _, _ = fmt.write(&b, "\n{} {}", f, hash_file(c, f)) }
 
@@ -585,7 +585,7 @@ step_key :: proc(c: ^Cache, s: ^Step) -> string {
 // What a step wrote that a later step uses: a result stands only while they are what the step left (going back to sources of two changes ago finds the result, but the program on the disk is another's).
 step_outputs :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, 0, allocator)
-	_ = collections.append_slice(&out, s.outs)
+	_    = collections.append_slice(&out, s.outs)
 
 	for a in s.actions { if cmd, ok := a.(Command); ok && cmd.out != "" { _ = collections.append(&out, cmd.out) } }
 
@@ -620,7 +620,7 @@ result_of :: proc(c: ^Cache, key: string, _: ^Step) -> (r: Cached_Result, found:
 }
 
 result_save :: proc(c: ^Cache, key: string, s: ^Step, seconds, checks: int) {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "PASS\n{}\n{}\n{}\n", seconds, checks, now_stamp())
 
 	for o in step_outputs(s) { _, _ = fmt.write(&b, "{}\n", file_id(c, o)) }

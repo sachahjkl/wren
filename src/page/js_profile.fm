@@ -100,7 +100,7 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 		if len(f) >= 3 && f[0] != "samples" {
 			s, _ := strconv.parse_int(f[0])
 			i, _ := strconv.parse_int(f[1])
-			_ = collections.array_append(&rows, Row {s, i, (strings.join(f[2:], "\t", context.temp_allocator) or_else "")})
+			_     = collections.array_append(&rows, Row {s, i, (strings.join(f[2:], "\t", context.temp_allocator) or_else "")})
 		} else if len(f) >= 3 { header = line }
 	}
 
@@ -117,7 +117,7 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 
 	for row in collections.array_to_slice(&rows) { total += row.self }
 
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&sb, "the page's functions (samples every few interrupt checks of the interpreter: calls and loop iterations; {} samples)\n{}\n", total, header)
 	slice.sort_by(collections.array_to_slice(&rows), proc(a, b: Row) -> bool { return a.self > b.self })
 	_, _ = fmt.write(&sb, "\n-- most samples of their own (%, frame)\n")
@@ -132,7 +132,7 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 	slice.sort_by(collections.array_to_slice(&notes), proc(a, b: Row) -> bool { return a.self > b.self })
 	_, _ = fmt.write(&sb, "\n-- what the JIT refused and left (count, what)\n")
 	if st, ok := js.jit_stats(inst); ok {
-		a := wasm.attach_stats()
+		a   := wasm.attach_stats()
 		_, _ = fmt.write(&sb, "{:.0f} translated, {:.0f} refused, {:.0f} KiB of modules for {:.0f} KiB of bytecode, {:.0f} entries, {:.0f} deopts; the process: Cranelift {:.0f} ms, link {:.0f} ms\n", st.compiled, st.refused, st.module_bytes / BYTES_PER_KIB, st.bytecode_bytes / BYTES_PER_KIB, st.entries, st.exits_deopt, f64(a.compile_ns) / NS_PER_MS, f64(a.link_ns) / NS_PER_MS)
 	}
 

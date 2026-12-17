@@ -14,7 +14,7 @@ Work_Seen :: struct {
 @(private = "file")
 see_work :: proc(data: rawptr) {
 	s := (^Work_Seen)(data)
-	_ = collections.append(&s.seen, s.l.work)
+	_  = collections.append(&s.seen, s.l.work)
 }
 
 @(test)

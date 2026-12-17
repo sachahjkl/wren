@@ -106,7 +106,7 @@ webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 	if (webauthn_docs.entries == nil) { webauthn_docs = collections.map_make(u64, ^Webauthn_Doc, 0, base.process_allocator()) }
 	d        := (memory.new(Webauthn_Doc, base.process_allocator()) or_else nil)
 	d.page_id = id
-	_ = collections.map_set(&webauthn_docs, id, d)
+	_         = collections.map_set(&webauthn_docs, id, d)
 	d.cleanup = base.on_close(p.scope, webauthn_doc_closed, d)
 	return d
 }
@@ -704,7 +704,7 @@ capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator
 	on := j.has_platform
 	Entry :: struct { key: string, value: bool }
 	entries := collections.array_make(Entry, 0, context.temp_allocator)
-	_ = collections.append_slice(&entries, []Entry {Entry {"conditionalCreate", false}, Entry {"conditionalGet", on && j.caps.conditional_get}, Entry {"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry {"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry {"relatedOrigins", false}, Entry {"signalAllAcceptedCredentials", false}, Entry {"signalCurrentUserDetails", false}, Entry {"signalUnknownCredential", false}, Entry {"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
+	_        = collections.append_slice(&entries, []Entry {Entry {"conditionalCreate", false}, Entry {"conditionalGet", on && j.caps.conditional_get}, Entry {"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry {"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry {"relatedOrigins", false}, Entry {"signalAllAcceptedCredentials", false}, Entry {"signalCurrentUserDetails", false}, Entry {"signalUnknownCredential", false}, Entry {"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
 	if on {
 		for x in webauthn.Platform_Extension {
 			if x in j.caps.extensions { _ = collections.array_append(&entries, Entry { (strings.concatenate([]string { "extension:", webauthn.EXTENSION_NAMES[x] }, context.temp_allocator) or_else ""), true }) }
@@ -717,7 +717,7 @@ capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator
 	}
 
 	b := strings.builder_make(0, allocator)
-	_ = strings.builder_write_byte(&b, '{')
+	_  = strings.builder_write_byte(&b, '{')
 
 	for e, i in collections.array_to_slice(&entries) {
 		if i > 0 { _ = strings.builder_write_byte(&b, ',') }

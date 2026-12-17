@@ -44,8 +44,8 @@ first :: proc(t: ^testing.T, profile: string, address: string = "about:config") 
 @(private = "file")
 later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..string) -> ^e2e.Program {
 	args := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&args, []string {exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
-	_ = collections.append_slice(&args, extra)
+	_     = collections.append_slice(&args, []string {exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
+	_     = collections.append_slice(&args, extra)
 	return e2e.program(t, collections.to_slice(&args), {.env})
 }
 
@@ -73,8 +73,8 @@ keeps_its_own :: proc(t: ^testing.T, p: ^e2e.Program, profile, what: string, loc
 a_second_start_hands_its_addresses_over_and_ends_with_code_0 :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
-	_ = api.wait_load(a.s)
-	b := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren", "about:about")
+	_        = api.wait_load(a.s)
+	b       := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren", "about:about")
 	testing.expect_value(t, e2e.program_wait(b), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool {
 			targets, _ := api.targets(s)
@@ -88,7 +88,7 @@ a_second_start_hands_its_addresses_over_and_ends_with_code_0 :: proc(t: ^testing
 a_start_with_no_address_brings_the_window_forward :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
-	_, _ = api.set_window(a.s, {state = "minimized"})
+	_, _     = api.set_window(a.s, {state = "minimized"})
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { b, _ := api.window_bounds(s); return b.state == "minimized" }, "the window to be minimized")
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON)), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { b, _ := api.window_bounds(s); return b.state != "minimized" }, "the first window to be restored")
@@ -127,7 +127,7 @@ what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
 a_first_wren_that_does_not_answer_does_not_hold_the_second :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
-	_ = api.wait_load(a.s)
+	_        = api.wait_load(a.s)
 	NtSuspendProcess(a.wren.process.handle)
 	began := time.monotonic_now()
 	b     := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
@@ -177,7 +177,7 @@ a_link_opens_as_a_tab_of_the_wren_that_runs :: proc(t: ^testing.T) {
 	page    := e2e.url(e2e.test_server(t), "/site/index.html")
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
-	_ = api.wait_load(a.s)
+	_        = api.wait_load(a.s)
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", (strings.concatenate([]string {"wren-", page}, context.temp_allocator) or_else ""))), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { targets, _ := api.targets(s); return len(targets.tabs) == 2 }, "the link's tab")
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", "wren-file:///c:/windows/win.ini")), wren_desktop.LINK_REFUSED_EXIT)
@@ -191,7 +191,7 @@ a_link_opens_as_a_tab_of_the_wren_that_runs :: proc(t: ^testing.T) {
 @(test)
 a_link_starts_a_wren_on_its_tab :: proc(t: ^testing.T) {
 	a := e2e.launch(t, {hidden = true, profile = e2e.temp_profile(t), single_instance = true, no_address = true, extra = {"--open-url", "wren-about:wren"}, start = {env = SINGLE_ON}})
-	_ = api.wait_load(a.s)
+	_  = api.wait_load(a.s)
 	testing.expect_value(t, tabs_of(a), "about:wren")
 	e2e.quit(a)
 }
@@ -201,13 +201,13 @@ a_link_starts_a_wren_on_its_tab :: proc(t: ^testing.T) {
 a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
-	_ = api.wait_load(a.s)
+	_        = api.wait_load(a.s)
 	// (told to close, not waited for: the second start comes right behind)
 	_ = api.browser_close(a.s)
 	api.close_session(a.s)
 	// (with a channel of its own, to close it if it keeps a process: it takes the profile over, or hands its address over and ends)
 	b := e2e.launch_begin(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
-	_ = api.connect_launched(b.s, &b.wren, e2e.PROCESS_WAIT_MS)
+	_  = api.connect_launched(b.s, &b.wren, e2e.PROCESS_WAIT_MS)
 	testing.expect(t, api.process_wait(&a.wren.process, e2e.PROCESS_WAIT_MS), "the first one has closed")
 	a.ended = true
 	testing.expect_value(t, e2e.quit(b), 0)

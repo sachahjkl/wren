@@ -32,7 +32,7 @@ user32 :: #foreign "system:User32.lib"
 
 @(private = "file")
 dpi_page :: proc(threshold: f64) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "<!doctype html><title>dpi</title><style>body{{margin:0}}</style>")
 
 	for i in 1..=PARAGRAPHS { _, _ = fmt.write(&b, "<p style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i) }

@@ -658,7 +658,7 @@ CALC_MAX_TREE_DEPTH :: 512
 calc_depth_ok :: proc(root: ^Calc) -> bool {
 	Item :: struct { n: ^Calc, d: int }
 	stack := collections.array_make(Item, 32, context.temp_allocator)
-	_ = collections.append(&stack, Item {root, 1})
+	_      = collections.append(&stack, Item {root, 1})
 
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
@@ -969,7 +969,7 @@ write_values :: proc(sb: ^strings.Builder, vs: []Value) {
 		case .Token: write_token(sb, v.tok)
 		case .Function:
 			_, _ = strings.builder_write_string(sb, v.tok.text)
-			_ = strings.builder_write_byte(sb, '(')
+			_    = strings.builder_write_byte(sb, '(')
 			write_values(sb, v.children)
 			_ = strings.builder_write_byte(sb, ')')
 		case .Block:

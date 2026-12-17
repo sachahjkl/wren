@@ -680,8 +680,8 @@ tl_json_str :: proc(b: ^strings.Builder, s: string) {
 		case:
 			if ch < 0x20 {
 				_, _ = strings.builder_write_string(b, `\u00`)
-				_ = strings.builder_write_byte(b, HEX[ch >> 4])
-				_ = strings.builder_write_byte(b, HEX[ch & 0xf])
+				_    = strings.builder_write_byte(b, HEX[ch >> 4])
+				_    = strings.builder_write_byte(b, HEX[ch & 0xf])
 			} else {
 				_ = strings.builder_write_byte(b, ch)
 			}
@@ -699,7 +699,7 @@ tl_json_rect :: proc(b: ^strings.Builder, r: [4]f64) {
 @(private = "file")
 tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string {
 	b := strings.builder_make(0, allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	_  = strings.builder_write_byte(&b, '[')
 	put_str :: proc(b: ^strings.Builder, k, v: string, omit_empty: bool) {
 		if omit_empty && v == "" do return
 		_, _ = strings.builder_write_string(b, `,"`)

@@ -146,7 +146,7 @@ load_read :: proc(text: string) -> Load {
 		if len(cols) < COLUMNS_MIN do continue
 		start, _ := strconv.parse_f64(cols[0])
 		ms, _    := strconv.parse_f64(cols[1])
-		_ = collections.append(&rows, Row {start, ms, cols[2], cols})
+		_         = collections.append(&rows, Row {start, ms, cols[2], cols})
 		if cols[3] == "Mark" && (cols[4] == MARK_LOAD || thread == "") { thread = cols[2] } // (the window thread says the load)
 	}
 
@@ -226,7 +226,7 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 
 		emit(&out, collections.to_slice(&stack), at, sp.start)
 		at = max(at, sp.start)
-		_ = collections.append(&stack, sp)
+		_  = collections.append(&stack, sp)
 	}
 
 	for stack.count > 0 {
@@ -283,9 +283,9 @@ report_of :: proc(l: Load) -> (r: Report) {
 		add := within(l, from, settled, s.start, s.end)
 		if add.settled == 0 do continue
 		r.busy = sums_add(r.busy, add)
-		_ = collections.set(&r.by_owner, s.owner, sums_add((collections.get(&r.by_owner, s.owner) or_else {}), add))
-		k := Key {s.owner, s.task}
-		_ = collections.set(&r.by_task, k, sums_add((collections.get(&r.by_task, k) or_else {}), add))
+		_      = collections.set(&r.by_owner, s.owner, sums_add((collections.get(&r.by_owner, s.owner) or_else {}), add))
+		k     := Key {s.owner, s.task}
+		_      = collections.set(&r.by_task, k, sums_add((collections.get(&r.by_task, k) or_else {}), add))
 		if s.phase != "" { _ = collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), add)) }
 	}
 

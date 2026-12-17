@@ -30,7 +30,7 @@ parse_disjunction :: proc(p: ^Parser) -> ^Node {
 	if p.err != "" do return nil
 	if p_peek_byte(p) != '|' do return first
 	alt := new_node(p, .Alt)
-	_ = collections.append(&alt.children, first)
+	_    = collections.append(&alt.children, first)
 
 	for p_eat(p, '|') {
 		n := parse_alternative(p)
@@ -115,7 +115,7 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 	q.min    = min
 	q.max    = max
 	q.greedy = !p_eat(p, '?')
-	_ = collections.append(&q.children, atom)
+	_        = collections.append(&q.children, atom)
 	return q
 }
 
@@ -223,7 +223,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			if !p_eat(p, ')') { return p_fail(p, "unterminated lookahead") }
 			la    := new_node(p, .Lookahead)
 			la.neg = c == '!'
-			_ = collections.append(&la.children, child)
+			_      = collections.append(&la.children, child)
 			return la
 		case '<':
 			p.pos += 1
@@ -235,7 +235,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 				if !p_eat(p, ')') { return p_fail(p, "unterminated lookbehind") }
 				lb    := new_node(p, .Lookbehind)
 				lb.neg = c2 == '!'
-				_ = collections.append(&lb.children, child)
+				_      = collections.append(&lb.children, child)
 				return lb
 			}
 			// Named capturing group (?<name> ... )

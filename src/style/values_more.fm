@@ -488,7 +488,7 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		s.color = c
 		// WebKit sorts the stops by position; an insertion keeps the order of equal ones
 		i := stops.count
-		_ = collections.array_append(&stops, s)
+		_  = collections.array_append(&stops, s)
 
 		for i > 0 && stops.data[i - 1].at > s.at { stops.data[i] = stops.data[i - 1]; i -= 1 }
 

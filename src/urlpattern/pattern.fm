@@ -266,19 +266,19 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 		if needs_grouping { _ = strings.builder_write_byte(&b, '{') }
 		escape_pattern_string(&b, part.prefix)
 		if custom_name {
-			_ = strings.builder_write_byte(&b, ':')
+			_    = strings.builder_write_byte(&b, ':')
 			_, _ = strings.builder_write_string(&b, part.name)
 		}
 		switch part.kind {
 		case .Regexp:
-			_ = strings.builder_write_byte(&b, '(')
+			_    = strings.builder_write_byte(&b, '(')
 			_, _ = strings.builder_write_string(&b, part.value)
-			_ = strings.builder_write_byte(&b, ')')
+			_    = strings.builder_write_byte(&b, ')')
 		case .Segment_Wildcard:
 			if !custom_name {
-				_ = strings.builder_write_byte(&b, '(')
+				_    = strings.builder_write_byte(&b, '(')
 				_, _ = strings.builder_write_string(&b, segment_wildcard_regexp(delimiter))
-				_ = strings.builder_write_byte(&b, ')')
+				_    = strings.builder_write_byte(&b, ')')
 			}
 		case .Full_Wildcard:
 			star := false
@@ -288,9 +288,9 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 			if star {
 				_ = strings.builder_write_byte(&b, '*')
 			} else {
-				_ = strings.builder_write_byte(&b, '(')
+				_    = strings.builder_write_byte(&b, '(')
 				_, _ = strings.builder_write_string(&b, FULL_WILDCARD_REGEXP)
-				_ = strings.builder_write_byte(&b, ')')
+				_    = strings.builder_write_byte(&b, ')')
 			}
 		case .Fixed_Text:
 		}

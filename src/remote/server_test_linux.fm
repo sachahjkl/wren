@@ -130,7 +130,7 @@ tcp_server_round_trip_and_close :: proc(t: ^testing.T) {
 	}
 	on_data :: proc(user: rawptr, conn: u64, data: []byte) {
 		s := (^State)(user)
-		_ = collections.array_append(&s.got, (strings.clone(string(data), context.allocator) or_else ""))
+		_  = collections.array_append(&s.got, (strings.clone(string(data), context.allocator) or_else ""))
 		if s.echo { tcp_send(conn, data) }
 		if s.close_after { tcp_close_client(conn) }
 	}

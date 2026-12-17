@@ -72,9 +72,9 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 
 	query := url[q + 1:frag]
 	sb    := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&sb, url[:q])
-	kept := 0
-	rest := query
+	_, _   = strings.builder_write_string(&sb, url[:q])
+	kept  := 0
+	rest  := query
 
 	for len(rest) > 0 {
 		amp := strings.index_byte(rest, '&')
@@ -96,8 +96,8 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 		}
 
 		if remove { changed = true; continue }
-		_ = strings.builder_write_byte(&sb, kept == 0 ?'?': '&')
-		_, _ = strings.builder_write_string(&sb, param)
+		_     = strings.builder_write_byte(&sb, kept == 0 ?'?': '&')
+		_, _  = strings.builder_write_string(&sb, param)
 		kept += 1
 	}
 

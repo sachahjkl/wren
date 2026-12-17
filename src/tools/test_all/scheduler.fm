@@ -139,7 +139,7 @@ log_path_of :: proc(name: string) -> string {
 		if good {
 			if gap { _ = strings.builder_write_byte(&b, '_') }
 			gap = false
-			_ = strings.builder_write_byte(&b, c)
+			_   = strings.builder_write_byte(&b, c)
 		} else {
 			gap = strings.builder_len(&b) > 0
 		}
@@ -260,7 +260,7 @@ pat_add_class_escape :: proc(bits: ^[4]u64, c: u8) -> bool {
 @(private = "file")
 pat_emit :: proc(p: ^Pat_Parser, st: Pattern_State) -> int {
 	id := p.states.count
-	_ = collections.append(&p.states, st)
+	_   = collections.append(&p.states, st)
 	return id
 }
 
@@ -276,7 +276,7 @@ pat_patch :: proc(p: ^Pat_Parser, outs: []int, target: int) {
 pat_single :: proc(p: ^Pat_Parser, st: Pattern_State) -> Pat_Frag {
 	id   := pat_emit(p, st)
 	outs := collections.array_make(int, 1, context.temp_allocator)
-	_ = collections.append(&outs, id << 1)
+	_     = collections.append(&outs, id << 1)
 	return Pat_Frag {start = id, .outs}
 }
 
@@ -378,20 +378,20 @@ pat_parse_rep :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		p.pos += 1
 		switch q {
 		case '?':
-			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
-			_ = collections.append(&f.outs, (sp << 1) | 1)
+			sp     := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
+			_       = collections.append(&f.outs, (sp << 1) | 1)
 			f.start = sp
 		case '*':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
 			pat_patch(p, collections.to_slice(&f.outs), sp)
 			outs := collections.array_make(int, 1, context.temp_allocator)
-			_ = collections.append(&outs, (sp << 1) | 1)
-			f = Pat_Frag {start = sp, .outs}
+			_     = collections.append(&outs, (sp << 1) | 1)
+			f     = Pat_Frag {start = sp, .outs}
 		case '+':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
 			pat_patch(p, collections.to_slice(&f.outs), sp)
-			outs := collections.array_make(int, 1, context.temp_allocator)
-			_ = collections.append(&outs, (sp << 1) | 1)
+			outs  := collections.array_make(int, 1, context.temp_allocator)
+			_      = collections.append(&outs, (sp << 1) | 1)
 			f.outs = outs
 		}
 	}
@@ -421,7 +421,7 @@ pat_parse_seq :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		// Empty sequence matches zero characters via a pass-through split to the same next state.
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = -1, out2 = -1})
 		outs := collections.array_make(int, 1, context.temp_allocator)
-		_ = collections.append(&outs, sp << 1)
+		_     = collections.append(&outs, sp << 1)
 		return Pat_Frag {start = sp, .outs}, true
 	}
 	return acc, true
@@ -438,9 +438,9 @@ pat_parse_alt :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		if !rok do return {}, false
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = left.start, out2 = right.start})
 		outs := collections.array_make(int, left.outs.count + right.outs.count, context.temp_allocator)
-		_ = collections.append_slice(&outs, collections.to_slice(&left.outs))
-		_ = collections.append_slice(&outs, collections.to_slice(&right.outs))
-		left = Pat_Frag {start = sp, .outs}
+		_     = collections.append_slice(&outs, collections.to_slice(&left.outs))
+		_     = collections.append_slice(&outs, collections.to_slice(&right.outs))
+		left  = Pat_Frag {start = sp, .outs}
 	}
 
 	return left, true
@@ -720,7 +720,7 @@ progress_text :: proc(s: ^Scheduler) -> string {
 	for &r in s.runs { if r.state == .Running || r.state == .Dumping { _ = collections.append(&running, &r) } }
 
 	slice.sort_by(collections.to_slice(&running), proc(a, b: ^Step_Run) -> bool { return time.monotonic_diff(a.began, b.began) > 0 })
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "running at {:.0f} s, {} of {} steps done:", time.duration_seconds(time.monotonic_since(s.began)), len(s.runs) - s.left, len(s.runs))
 
 	for r, i in collections.to_slice(&running) {

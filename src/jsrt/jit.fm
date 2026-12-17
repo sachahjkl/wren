@@ -1050,7 +1050,7 @@ jit_site_of :: proc(jl: ^Jit_Loop, pc: int, add: bool) -> ^Jit_Site {
 	if (jl.sites.data == nil) { jl.sites = collections.array_make(^Jit_Site, int(JIT_SITES_FIRST), a) }
 	site   := (memory.new(Jit_Site, a) or_else nil)
 	site.pc = pc
-	_ = collections.insert(&jl.sites, lo, site)
+	_       = collections.insert(&jl.sites, lo, site)
 	return site
 }
 
@@ -1716,7 +1716,7 @@ j_i32 :: proc(c: ^Jc, v: i32) {
 
 @(private = "file")
 j_f64 :: proc(c: ^Jc, v: f64) {
-	_ = collections.append(&c.out, W_F64_CONST)
+	_     = collections.append(&c.out, W_F64_CONST)
 	bits := transmute(u64) v
 
 	for i in 0..<8 { _ = collections.append(&c.out, u8(bits >> (8 * uint(i)))) }

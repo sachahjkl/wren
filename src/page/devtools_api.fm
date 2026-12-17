@@ -287,7 +287,7 @@ dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
 
 		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil do break; i += 1; s = sn.prev }
 
-		_ = collections.insert(&path, 0, i)
+		_   = collections.insert(&path, 0, i)
 		cur = n.parent
 	}
 

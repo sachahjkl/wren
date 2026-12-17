@@ -18,8 +18,8 @@ process_stacks_text :: proc(pid: int) -> string {
 	for e in entries {
 		if e.type != .Directory do continue
 		status := os.read_entire_file(fmt.temp("{}/status", e.fullpath), context.temp_allocator) or_continue // A thread can exit during the snapshot.
-		_, _ = fmt.write(&out, "thread {}\n", e.name)
-		rest := string(status)
+		_, _    = fmt.write(&out, "thread {}\n", e.name)
+		rest   := string(status)
 
 		for line in strings.lines_iterator(&rest) {
 			if strings.has_prefix(line, "Name:") || strings.has_prefix(line, "State:") { _, _ = fmt.write(&out, "{}\n", line) }

@@ -180,7 +180,7 @@ str_flatten :: proc(rt: ^Runtime, s: ^JS_String) {
 	stack := collections.array_make(^JS_String, 32, rt.allocator)
 	defer collections.destroy(&stack)
 	pos := 0
-	_ = collections.append(&stack, s)
+	_    = collections.append(&stack, s)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
@@ -442,7 +442,7 @@ str_to_utf8 :: proc(rt: ^Runtime, s: ^JS_String, allocator: Allocator, wtf8: boo
 			_ = collections.append(&out, u8(c))
 		} else {
 			b, w := utf8.encode_rune(rune(c))
-			_ = collections.append_slice(&out, b[:w])
+			_     = collections.append_slice(&out, b[:w])
 		}
 	}
 

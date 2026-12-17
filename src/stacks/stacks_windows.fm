@@ -350,7 +350,7 @@ coff_lookup :: proc(m: ^Module, rva: u64) -> (name: string, disp: u64, ok: bool)
 // offset, which wrentool symbolize and wrentool crash-symbolize read.
 @(private = "file")
 write_frame :: proc(b: ^strings.Builder, process: win.HANDLE, symbols: bool, mods: []Module, i: int, pc: u64) {
-	_, _ = fmt.write(b, "  #{:02d} ", i)
+	_, _     = fmt.write(b, "  #{:02d} ", i)
 	mod_idx := -1
 
 	for m, mi in mods {

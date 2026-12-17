@@ -224,13 +224,13 @@ lint_prefs :: proc(log: string = "") -> bool {
 		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		found, forbidden, ok := prefs_file_scan(e.fullpath, string(data), &parse_buf)
 		if !ok {
-			_, _ = fmt.write(&out, "{}: failed to parse\n", e.fullpath)
+			_, _  = fmt.write(&out, "{}: failed to parse\n", e.fullpath)
 			hits += 1
 			continue
 		}
 
 		for name in forbidden {
-			_, _ = fmt.write(&out, "{}: obsolete dispatcher {} must not reappear (use per-prefix config.bind)\n", e.fullpath, name)
+			_, _  = fmt.write(&out, "{}: obsolete dispatcher {} must not reappear (use per-prefix config.bind)\n", e.fullpath, name)
 			hits += 1
 		}
 
@@ -239,14 +239,14 @@ lint_prefs :: proc(log: string = "") -> bool {
 				used[idx] += 1
 				continue
 			}
-			_, _ = fmt.write(&out, "{}:{}: {} calls config.{} outside a *_settings_from_prefs reader (bind a typed Settings struct via config.bind)\n", e.fullpath, h.line, h.proc_name, h.call)
+			_, _  = fmt.write(&out, "{}:{}: {} calls config.{} outside a *_settings_from_prefs reader (bind a typed Settings struct via config.bind)\n", e.fullpath, h.line, h.proc_name, h.call)
 			hits += 1
 		}
 	}
 
 	for a, i in PREFS_READ_ALLOWED {
 		if used[i] == 0 {
-			_, _ = fmt.write(&out, "lint_prefs: stale allowlist entry {}:{} ({})\n", a.file, a.proc_, a.reason)
+			_, _  = fmt.write(&out, "lint_prefs: stale allowlist entry {}:{} ({})\n", a.file, a.proc_, a.reason)
 			hits += 1
 		}
 	}

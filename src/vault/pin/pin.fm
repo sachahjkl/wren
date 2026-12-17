@@ -69,7 +69,7 @@ parse :: proc(text: string) -> (p: Pin, problem: string) {
 
 // The pin's text, as `wrentool vault pin` writes it.
 text_of :: proc(p: Pin, allocator: Allocator = context.allocator) -> string {
-	b := strings.builder_make(allocator = allocator)
+	b   := strings.builder_make(allocator = allocator)
 	_, _ = fmt.writeln(&b, "# wren-vault, the Vault's helper, that this Wren runs and ships (src/md/features/vault-helper-delivery.md).")
 	_, _ = fmt.writeln(&b, "# Written by `wrentool vault pin <version>` from the signed manifests of the release: do not edit by hand.")
 	_, _ = fmt.writeln(&b, "version {}", p.version)

@@ -10,7 +10,7 @@ trace :: proc(src: string) -> (string, Result) {
 	b    := strings.builder_make(allocator = context.temp_allocator)
 	sink := Sink {user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []Attribute) {
-		b := (^strings.Builder)(u)
+		b   := (^strings.Builder)(u)
 		_, _ = fmt.write(b, "<{}|{}|{}", uri, prefix, local)
 
 		for a in attrs { _, _ = fmt.write(b, " {}|{}|{}={}", a.uri, a.prefix, a.local, a.value) }

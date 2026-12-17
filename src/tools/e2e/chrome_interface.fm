@@ -270,7 +270,7 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	// a download of this session that failed: the button shows, its row has a menu
 	d := (memory.new(browser.Download, context.allocator) or_else nil)
 	d^ = {app = w.app, id = ROW_ID, url = (strings.clone(ROW_URL, context.allocator) or_else ""), name = (strings.clone(ROW_NAME, context.allocator) or_else ""), state = .Failed}
-	_ = collections.append(&w.app.dls.list, d)
+	_  = collections.append(&w.app.dls.list, d)
 	testing.cleanup(t, proc(p: rawptr) { browser.downloads_shutdown((^browser.App)(p)) }, w.app) // (before chrome_end)
 	session.frames(w.s, 2)
 

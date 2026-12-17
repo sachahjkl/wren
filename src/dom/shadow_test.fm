@@ -181,7 +181,7 @@ shadow_event_path :: proc(t: ^testing.T) {
 	dp.invoke = proc(user: rawptr, l: Listener, eh: base.Handle) -> bool {
 		c := (^Ctx)(user)
 		e := base.pool_get(&c.dp.events, eh)
-		_ = collections.append(&c.seen, Seen {e.current_target, e.target, e.phase, len(composed_path(c.dp, eh))})
+		_  = collections.append(&c.seen, Seen {e.current_target, e.target, e.phase, len(composed_path(c.dp, eh))})
 		return true
 	}
 

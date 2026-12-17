@@ -231,7 +231,7 @@ multicol_inline_content :: proc(t: ^testing.T) {
 	for &it in collections.to_slice(&f.l.items) {
 		if it.kind == .Text {
 			sp := &f.l.spaces.data[it.space]
-			_ = collections.append(&xs, rect_shift(it.rect, sp.kind == .Column ?sp.data.column.shift: {}))
+			_   = collections.append(&xs, rect_shift(it.rect, sp.kind == .Column ?sp.data.column.shift: {}))
 		}
 	}
 

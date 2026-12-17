@@ -25,7 +25,7 @@ unescape_braces :: proc(format: string) -> string {
 
 	for i := 0; i < len(format); i += 1 {
 		c := format[i]
-		_ = strings.builder_write_byte(&b, c)
+		_  = strings.builder_write_byte(&b, c)
 		if i + 1 < len(format) && ((c == '{' && format[i + 1] == '{') || (c == '}' && format[i + 1] == '}')) {
 			i += 1
 		}

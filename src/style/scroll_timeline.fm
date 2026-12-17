@@ -302,7 +302,7 @@ expand_animation_range :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bo
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.append_slice(&res, []Longhand {Longhand {.Animation_Range_Start, comma_join(starts, a)}, Longhand {.Animation_Range_End, comma_join(ends, a)}})
+	_    = collections.append_slice(&res, []Longhand {Longhand {.Animation_Range_Start, comma_join(starts, a)}, Longhand {.Animation_Range_End, comma_join(ends, a)}})
 	return collections.array_to_slice(&res), true
 }
 
@@ -321,7 +321,7 @@ expand_scroll_timeline :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bo
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.append_slice(&res, []Longhand {Longhand {.Scroll_Timeline_Name, comma_join(names, a)}, Longhand {.Scroll_Timeline_Axis, comma_join(axes, a)}})
+	_    = collections.append_slice(&res, []Longhand {Longhand {.Scroll_Timeline_Name, comma_join(names, a)}, Longhand {.Scroll_Timeline_Axis, comma_join(axes, a)}})
 	return collections.array_to_slice(&res), true
 }
 
@@ -353,7 +353,7 @@ expand_view_timeline :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.append_slice(&res, []Longhand {Longhand {.View_Timeline_Name, comma_join(names, a)}, Longhand {.View_Timeline_Axis, comma_join(axes, a)}, Longhand {.View_Timeline_Inset, comma_join(insets, a)}})
+	_    = collections.append_slice(&res, []Longhand {Longhand {.View_Timeline_Name, comma_join(names, a)}, Longhand {.View_Timeline_Axis, comma_join(axes, a)}, Longhand {.View_Timeline_Inset, comma_join(insets, a)}})
 	return collections.array_to_slice(&res), true
 }
 
@@ -419,14 +419,14 @@ timeline_prop_text :: proc(c: ^Computed, name: string, length_text: proc(l: Leng
 		for s, i in c.scroll_timeline_name {
 			axis  := list_at(c.scroll_timeline_axis, i, Timeline_Axis.Block)
 			label := s == "" ?"none": s
-			_ = collections.array_append(&parts, axis == .Block ?label: (strings.concatenate([]string {label, " ", AXIS_NAMES[axis]}, context.temp_allocator) or_else ""))
+			_      = collections.array_append(&parts, axis == .Block ?label: (strings.concatenate([]string {label, " ", AXIS_NAMES[axis]}, context.temp_allocator) or_else ""))
 		}
 	case "view-timeline":
 		for s, i in c.view_timeline_name {
 			axis  := list_at(c.view_timeline_axis, i, Timeline_Axis.Block)
 			inset := list_at(c.view_timeline_inset, i, AUTO_INSET)
 			one   := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.array_append(&one, s == "" ?"none": s)
+			_      = collections.array_append(&one, s == "" ?"none": s)
 			if axis != .Block { _ = collections.array_append(&one, AXIS_NAMES[axis]) }
 			if inset != AUTO_INSET { _ = collections.array_append(&one, inset_pair_text(inset, length_text)) }
 			_ = collections.array_append(&parts, (strings.join(collections.array_to_slice(&one), " ", context.temp_allocator) or_else ""))
@@ -436,7 +436,7 @@ timeline_prop_text :: proc(c: ^Computed, name: string, length_text: proc(l: Leng
 			end  := list_at(c.animation_range_end, i, Anim_Range {})
 			a, b := range_text_of(r, 0, length_text), range_text_of(end, 100, length_text)
 			same := end == Anim_Range {} || (r.name != .Normal && a == b) // (the end the start alone stands for)
-			_ = collections.array_append(&parts, same ?a: (strings.concatenate([]string {a, " ", b}, context.temp_allocator) or_else ""))
+			_     = collections.array_append(&parts, same ?a: (strings.concatenate([]string {a, " ", b}, context.temp_allocator) or_else ""))
 		}
 	case "animation-name": for s in c.animation_name { _ = collections.array_append(&parts, s == "" ?"none": s) }
 	}
@@ -560,7 +560,7 @@ scope_lists :: proc(s: ^Styled, h: base.Handle, name: string) -> bool {
 @(private = "file")
 declared_under :: proc(s: ^Styled, doc: ^dom.Document, scope, root: base.Handle, name: string) -> (src: Timeline_Source, ok: bool) {
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, scope)
+	_      = collections.array_append(&stack, scope)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -593,7 +593,7 @@ named_timeline :: proc(s: ^Styled, doc: ^dom.Document, h, root: base.Handle, nam
 
 	if g, known := collections.map_get(global, name); known { return g.src, g.ok }
 	src, ok = declared_under(s, doc, doc.root, root, name)
-	_ = collections.map_set(global, name, {src, ok})
+	_       = collections.map_set(global, name, {src, ok})
 	return
 }
 

@@ -461,15 +461,15 @@ Storage_Edit :: enum { Set, Rename, Remove, Clear }
 @(private = "file")
 storage_edit_effect :: proc(app: ^App, tab: ^Tab, session: bool, action: Storage_Edit, key, value, old_key: string = "") {
 	Effect :: struct { app: ^App, tab: u64, document: u32, session: bool, action: Storage_Edit, key, value, old_key: string }
-	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned_key := strings.clone(key, allocator) or { return }
+	allocator   := ui.frame_effect_allocator()
+	effect      := memory.new(Effect, allocator) or { return }
+	owned_key   := strings.clone(key, allocator) or { return }
 	owned_value := strings.clone(value, allocator) or { return }
-	owned_old := strings.clone(old_key, allocator) or { return }
-	effect^ = {app, tab.id, tab.page.tag, session, action, owned_key, owned_value, owned_old}
+	owned_old   := strings.clone(old_key, allocator) or { return }
+	effect^      = {app, tab.id, tab.page.tag, session, action, owned_key, owned_value, owned_old}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 			switch effect.action {
 			case .Set: page.dev_storage_set(tab.page, effect.session, effect.key, effect.value)

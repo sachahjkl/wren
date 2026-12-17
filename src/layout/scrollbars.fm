@@ -131,7 +131,7 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 		if !may_remove { need += had }
 		if need == had do continue
 		if need == {} { collections.remove(&l.bars, b.node) } else { _ = collections.set(&l.bars, b.node, need) }
-		_ = collections.append(&l.bar_dirty, i32(bi))
+		_       = collections.append(&l.bar_dirty, i32(bi))
 		changed = true
 	}
 

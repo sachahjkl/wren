@@ -251,8 +251,8 @@ func_id :: proc(s: ^User_Store, f: wt_func) -> i32 {
 	ty := wasmtime_func_type(s.ctx, &f)
 	defer wasm_functype_delete(ty)
 	id := i32(s.funcs.count)
-	_ = collections.append(&s.funcs, User_Func {func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
-	_ = collections.set(&s.func_ids, f.private, id)
+	_   = collections.append(&s.funcs, User_Func {func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
+	_   = collections.set(&s.func_ids, f.private, id)
 	return id
 }
 
@@ -694,7 +694,7 @@ user_module_link_info :: proc(m: ^User_Module, allocator: Allocator = context.al
 	}
 
 	b := strings.builder_make(allocator = allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	_  = strings.builder_write_byte(&b, '[')
 
 	for e, i in entries {
 		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
@@ -797,7 +797,7 @@ user_instance_exports :: proc(s: ^User_Store, id: i32, m: ^User_Module, allocato
 	}
 
 	b := strings.builder_make(allocator = allocator)
-	_ = strings.builder_write_byte(&b, '[')
+	_  = strings.builder_write_byte(&b, '[')
 
 	for e, i in collections.to_slice(&entries) {
 		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
@@ -809,7 +809,7 @@ user_instance_exports :: proc(s: ^User_Store, id: i32, m: ^User_Module, allocato
 		_, _ = strings.builder_write_i64(&b, e.id)
 		_, _ = strings.builder_write_string(&b, `,"index":`)
 		_, _ = strings.builder_write_i64(&b, e.index)
-		_ = strings.builder_write_byte(&b, '}')
+		_    = strings.builder_write_byte(&b, '}')
 	}
 
 	_ = strings.builder_write_byte(&b, ']')
@@ -833,9 +833,9 @@ table_id :: proc(list: ^collections.Array(wt_table), item: wt_table) -> i32 {
 global_id :: proc(s: ^User_Store, item: wt_global) -> i32 {
 	key := global_key(item)
 	if id, ok := collections.get(&s.global_ids, key); ok { return id }
-	_ = collections.append(&s.globals, item)
+	_   = collections.append(&s.globals, item)
 	id := i32(s.globals.count - 1)
-	_ = collections.set(&s.global_ids, key, id)
+	_   = collections.set(&s.global_ids, key, id)
 	return id
 }
 

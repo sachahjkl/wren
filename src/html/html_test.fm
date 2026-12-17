@@ -27,7 +27,7 @@ dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 			for a in n.attrs { _, _ = fmt.write(sb, " {}={:q}", a.name, a.value) }
 
 			_, _ = strings.builder_write_string(sb, ">")
-			_ = collections.append(&stack, Item {it.h, true})
+			_    = collections.append(&stack, Item {it.h, true})
 		case .Text: _, _ = strings.builder_write_string(sb, n.text)
 		case .Comment: _, _ = fmt.write(sb, "<!--{}-->", n.text)
 		case .Document, .Doctype, .Fragment:
@@ -132,7 +132,7 @@ very_deep_nesting_is_safe :: proc(t: ^testing.T) {
 
 	for _ in 0..<50_000 { _, _ = strings.builder_write_string(&sb, "<b>") }
 
-	_, _ = strings.builder_write_string(&sb, "deep")
+	_, _  = strings.builder_write_string(&sb, "deep")
 	_, r := parse(d, strings.to_string(&sb))
 	testing.expect(t, r.ok)
 	testing.expect(t, d.nodes.count > 1000)

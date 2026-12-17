@@ -704,7 +704,7 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 			v    := (collections.get(&sizes, e.size) or_else {})
 			v[0] += 1
 			v[1] += i64(e.size)
-			_ = collections.set(&sizes, e.size, v)
+			_     = collections.set(&sizes, e.size, v)
 		}
 
 		mem_HeapUnlock(heaps[i])
@@ -819,7 +819,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		name: [win.MAX_PATH]u16
 		length  := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
 		text, _ := tkbase.utf16_to_utf8(name[:length], context.temp_allocator)
-		_, _ = fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
+		_, _     = fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}
 
 	for r, i in collections.to_slice(&list) {

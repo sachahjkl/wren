@@ -87,8 +87,8 @@ ext_offscreen_create_document :: proc(x: ^Ext_Call, a: Ext_Offscreen_Create_Docu
 	rec.lifetime     = clipboard_only ?f64(x.reg.settings.offscreen_max_ms): 0
 	_ = collections.array_append(&rec.waiting, x.to)
 	if (r.offscreen.entries == nil) { r.offscreen = collections.map_make(string, ^Ext_Offscreen, 0, context.allocator) }
-	_ = collections.map_set(&r.offscreen, rec.ext, rec)
-	rec.timer  = host.set_timer(r.loop, EXT_OFFSCREEN_LOAD_MS, 0, ext_offscreen_timer, rawptr(uintptr(rec.serial)))
+	_         = collections.map_set(&r.offscreen, rec.ext, rec)
+	rec.timer = host.set_timer(r.loop, EXT_OFFSCREEN_LOAD_MS, 0, ext_offscreen_timer, rawptr(uintptr(rec.serial)))
 	x.answered = true // (once its document loaded: ext_page_loaded)
 	ext_task_post(.Offscreen_Open, x.e.id, rec.url) // ext_tabs.odin: the shell makes the page from a task of its own
 }

@@ -95,7 +95,7 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 	for v in collections.to_slice(&vals) {
 		if sh.relayout {
 			if v.record != nil {
-				_ = collections.append(&sh.records, Shown_Record {v.record, v.record^})
+				_         = collections.append(&sh.records, Shown_Record {v.record, v.record^})
 				v.record^ = v.cs^
 			}
 			continue
@@ -104,7 +104,7 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 		if bi == lay.NONE || .Foreign in l.boxes.data[bi].flags do continue
 		records := style.compositor_record_props(v.props)
 		if !style.ps_empty(records) && v.record != nil {
-			_ = collections.append(&sh.records, Shown_Record {v.record, v.record^})
+			_         = collections.append(&sh.records, Shown_Record {v.record, v.record^})
 			v.record^ = v.cs^
 			shell_shown_radii(&sh, l, bi)
 		}
@@ -119,7 +119,7 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 		if style.ps_has(v.props, .Opacity) {
 			for &g, i in collections.to_slice(&l.groups) {
 				if g.box != bi || .Opacity not_in g.effects do continue
-				_ = collections.append(&sh.alphas, Shown_Alpha {i32(i), g.alpha})
+				_       = collections.append(&sh.alphas, Shown_Alpha {i32(i), g.alpha})
 				g.alpha = max(v.cs.opacity, 0)
 			}
 		}
@@ -129,8 +129,8 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 	if app.chrome_frames.pending_tab == t.id {
 		for b in collections.to_slice(&app.chrome_frames.boxes) {
 			off, had := collections.get(&l.scroll, b.node)
-			_ = collections.append(&sh.scrolls, Shown_Scroll {b.node, off, had})
-			_ = collections.set(&l.scroll, b.node, b.to)
+			_         = collections.append(&sh.scrolls, Shown_Scroll {b.node, off, had})
+			_         = collections.set(&l.scroll, b.node, b.to)
 		}
 	}
 	// Space transforms, group alphas, and scroll offsets were patched in place for this chrome frame.
@@ -170,7 +170,7 @@ shell_shown_layout :: proc(app: ^App, t: ^Tab, sh: ^Shown, size: draw.Vec2) -> ^
 shell_shown_radii :: proc(sh: ^Shown, l: ^lay.Layout, bi: i32) {
 	for &cl, i in collections.to_slice(&l.clips) {
 		if cl.box != bi do continue
-		_ = collections.append(&sh.radii, Shown_Radii {i32(i), cl.radii})
+		_        = collections.append(&sh.radii, Shown_Radii {i32(i), cl.radii})
 		cl.radii = lay.clip_radii(l, &l.boxes.data[bi])
 	}
 }
@@ -234,7 +234,7 @@ shell_shown_offsets :: proc(app: ^App, t: ^Tab) -> []style.Shown_Offset {
 	out   := collections.array_make(style.Shown_Offset, app.chrome_frames.boxes.count + 1, context.temp_allocator)
 	if app.chrome_frames.pending_scroll != {} {
 		doc := shell_shown_scroll(t)
-		_ = collections.append(&out, style.Shown_Offset {base.NIL_HANDLE, {f64(doc.x) / scale, f64(doc.y) / scale}})
+		_    = collections.append(&out, style.Shown_Offset {base.NIL_HANDLE, {f64(doc.x) / scale, f64(doc.y) / scale}})
 	}
 
 	for b in collections.to_slice(&app.chrome_frames.boxes) { _ = collections.append(&out, style.Shown_Offset { b.node, { f64(b.to.x) / scale, f64(b.to.y) / scale } }) }

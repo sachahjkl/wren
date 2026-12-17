@@ -1422,7 +1422,7 @@ jsload_twenty_external_scripts :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, `<!doctype html><head>`)
 	_, _ = strings.builder_write_string(&sb, PRELUDE)
 
@@ -1432,7 +1432,7 @@ jsload_twenty_external_scripts :: proc(t: ^testing.T) {
 	}
 
 	_, _ = strings.builder_write_string(&sb, `<script>document.addEventListener("DOMContentLoaded", () => log("dcl20"))</script></head><body></body>`)
-	pr := load(t, "20 scripts", strings.to_string(&sb))
+	pr  := load(t, "20 scripts", strings.to_string(&sb))
 	check(pr, wait_note(pr, "dcl20"), "20 scripts: DOMContentLoaded")
 	timing := page.scripts_timing(pr.p)
 	log.info(fmt.temp("MEASURE 20 external scripts: DOMContentLoaded {:.1f} ms after the document was parsed (scripts {})", timing.dcl_ms - timing.started_ms, timing.scripts_run))
@@ -1483,14 +1483,14 @@ jsload_large_inline_scripts_compile_ahead :: proc(t: ^testing.T) {
 	jobs, hits := page.compile_stats().jobs, js.cache_stats().memory_hits
 	sb         := strings.builder_make(0, context.temp_allocator)
 	// (the first script leaves a compile thread the time to take it: not taken at its turn, a script is compiled here, as it should be)
-	_, _ = fmt.write(&sb, `<!doctype html><head><script>{{ const end = performance.now() + {}; while (performance.now() < end); }} wrenTest.note("first")</script><script>`, COMPILE_TAKES_IT_MS)
+	_, _   = fmt.write(&sb, `<!doctype html><head><script>{{ const end = performance.now() + {}; while (performance.now() < end); }} wrenTest.note("first")</script><script>`, COMPILE_TAKES_IT_MS)
 	lines := OFFTHREAD_MIN_BYTES / 16
 
 	for i in 0..<lines { _, _ = fmt.write(&sb, "var v{} = {};\n", i, i) }
 
 	_, _ = fmt.write(&sb, `wrenTest.note("inline ran " + (v3 + 1) + " " + new Error("x").stack.includes(":{}:"));`, lines + 1)
 	_, _ = strings.builder_write_string(&sb, `</script><script>wrenTest.note("done")</script></head>`)
-	pr := load(t, "a large inline script", strings.to_string(&sb))
+	pr  := load(t, "a large inline script", strings.to_string(&sb))
 	check(pr, wait_note(pr, "done"), "the page ran")
 	check(pr, page.compile_stats().jobs - jobs == 1, "it went to a compile thread")
 	check(pr, js.cache_stats().memory_hits - hits == 1, "and ran from that bytecode")

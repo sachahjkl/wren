@@ -219,7 +219,7 @@ Probe :: struct {
 @(private = "file")
 console :: proc(user: rawptr, _: page.Log_Level, message: string) {
 	pr := (^Probe)(user)
-	_ = collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
+	_   = collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
 	if strings.has_prefix(message, UNCAUGHT) { _ = collections.append(&pr.uncaught, (strings.clone(message, context.allocator) or_else "")) }
 }
 

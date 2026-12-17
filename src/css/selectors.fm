@@ -345,7 +345,7 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 				for i < len(vs) && !is_ws_value(vs[i]) { // only user-action pseudo-classes may follow
 					s2, _, n2, g2 := parse_simple(vs[i:], a, parent, ns)
 					if !g2 || s2.kind != .Pseudo_Class do return {}, false
-					_ = collections.append(&simples, s2)
+					_  = collections.append(&simples, s2)
 					i += n2
 				}
 
@@ -363,7 +363,7 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 			_ = collections.append(&combs, pending.? if pending != nil else .Descendant)
 		}
 		pending = nil
-		_ = collections.append(&compounds, Compound {collections.to_slice(&simples)})
+		_       = collections.append(&compounds, Compound {collections.to_slice(&simples)})
 	}
 
 	if pending != nil && pending.? != .Descendant do return {}, false // a dangling combinator

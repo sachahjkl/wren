@@ -423,7 +423,7 @@ frame_create :: proc(p: ^Page, el: base.Handle) {
 	n.kind    = kind
 	if v, ok := dom.get_attribute(p.doc, el, "name"); ok { n.name = (strings.clone(v, context.allocator) or_else "") }
 	n.path = (strings.clone(element_path(p.doc, el), context.allocator) or_else "")
-	_ = collections.array_append(&f.children, n)
+	_      = collections.array_append(&f.children, n)
 	f.order_version = 0
 	frame_snapshot_container(n)
 	// the initial about:blank document, made at once: contentWindow exists as soon as the element is connected
@@ -789,7 +789,7 @@ frame_embedding_allowed :: proc(n: ^Navigable, final: url.URL, headers: http.Hea
 	ancestors := collections.array_make(url.Origin, 0, context.temp_allocator)
 
 	for cur := p; cur != nil; {
-		_ = collections.array_append(&ancestors, cur.env.origin)
+		_   = collections.array_append(&ancestors, cur.env.origin)
 		cur = cur.frames != nil && cur.frames.nav != nil ?cur.frames.nav.parent: nil
 	}
 

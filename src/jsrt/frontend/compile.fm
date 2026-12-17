@@ -313,7 +313,7 @@ bigint_to_decimal :: proc(v: Big_Int, allocator: Allocator) -> string {
 
 		for k in 0..<9 {
 			if n == 0 && rem == 0 && k > 0 do break
-			_ = collections.append(&digits, u8('0' + rem % 10))
+			_    = collections.append(&digits, u8('0' + rem % 10))
 			rem /= 10
 		}
 	}

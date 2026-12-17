@@ -373,7 +373,7 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 			gp := &e.groups[g]
 			o  := group_outset(e, i32(g))
 			r  := lay.Rect {gp.bounds.min - {o[0], o[1]}, gp.bounds.max + {o[2], o[3]}}
-			_ = collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
+			_   = collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
 		}
 	}
 

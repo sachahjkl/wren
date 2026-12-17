@@ -375,8 +375,8 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 		return true
 	}
 	from_dp.invoke = proc(user: rawptr, l: Listener, event: base.Handle) -> bool {
-		x := (^Moved_Trace)(user)
-		_ = collections.append(&x.by_from, l.callback)
+		x     := (^Moved_Trace)(user)
+		_      = collections.append(&x.by_from, l.callback)
 		moved := create_element(x.to, "n")
 		append_child(x.to, x.to.root, moved)
 

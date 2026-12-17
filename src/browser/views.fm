@@ -48,7 +48,7 @@ Permission_Answer :: enum u8 { Block, Allow }
 @(private)
 views_prepare :: proc(app: ^App) {
 	if !app.cfg.persist_profile || app.private || app.profile_dir == "" do return
-	path := strings.concatenate([]string {app.profile_dir, "/", VIEWS_FILE}, context.temp_allocator) or { return }
+	path := strings.concatenate([]string { app.profile_dir, "/", VIEWS_FILE }, context.temp_allocator) or { return }
 	ui.views_init(&app.views, {.path})
 }
 

@@ -549,13 +549,13 @@ fs_given_handle :: proc(p: ^Page, disk_path: string, directory: bool, write: boo
 	if directory {
 		root := fs_local_root(origin, clean, .Granted, write ? .Granted: .Prompt)
 		name := clean[strings.last_index_byte(clean, '/') + 1:]
-		_, _ = fmt.write(b, "{}\t\td\t{}\n", root, name)
+		_, _  = fmt.write(b, "{}\t\td\t{}\n", root, name)
 		return
 	}
 	slash     := strings.last_index_byte(clean, '/')
 	dir, name := clean[:max(slash, 0)], clean[slash + 1:]
 	root      := fs_local_root(origin, dir, .Granted, write ? .Granted: .Prompt)
-	_, _ = fmt.write(b, "{}\t{}\tf\t{}\n", root, name, name)
+	_, _       = fmt.write(b, "{}\t{}\tf\t{}\n", root, name, name)
 }
 
 ////////////////////////////////

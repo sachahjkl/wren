@@ -280,7 +280,7 @@ parse_families :: proc(toks: []string) -> (out: []string, ok: bool) {
 
 				if strings.builder_len(&cur) > 0 { _ = strings.builder_write_byte(&cur, ' ') }
 				_, _ = strings.builder_write_string(&cur, t[i:j])
-				i = j
+				i    = j
 			}
 		}
 		// a space between two words of an unquoted name is written when the next word comes
@@ -311,9 +311,9 @@ serialize_font :: proc(f: ^Font_Spec) -> string {
 		generic := fam == "serif" || fam == "sans-serif" || fam == "monospace" || fam == "cursive" || fam == "fantasy" || fam == "system-ui"
 		simple  := !strings.contains_any(fam, " \"',")
 		if generic || simple { _, _ = strings.builder_write_string(&b, fam) } else {
-			_ = strings.builder_write_byte(&b, '"')
+			_    = strings.builder_write_byte(&b, '"')
 			_, _ = strings.builder_write_string(&b, fam)
-			_ = strings.builder_write_byte(&b, '"')
+			_    = strings.builder_write_byte(&b, '"')
 		}
 	}
 

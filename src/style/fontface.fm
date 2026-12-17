@@ -126,7 +126,7 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 	}
 
 	if !have_family || !have_src do return {}, false
-	sb := strings.builder_make(0, a)
+	sb  := strings.builder_make(0, a)
 	_, _ = fmt.write(&sb, "{}|{}-{}|{}|{:g}-{:g}", f.family, f.weight[0], f.weight[1], (proc "contextless" (_v: Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(f.style), f.stretch[0], f.stretch[1])
 
 	for s in f.sources { _, _ = fmt.write(&sb, "|{}{}", s.url, s.name) }

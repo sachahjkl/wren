@@ -208,7 +208,7 @@ is_connected :: proc(f: ^Forms, h: base.Handle) -> bool { return dom.get(f.doc, 
 find_id_in_tree :: proc(f: ^Forms, root: base.Handle, id: string) -> base.Handle {
 	if id == "" do return base.NIL_HANDLE
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.append(&stack, root)
+	_      = collections.append(&stack, root)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
@@ -350,7 +350,7 @@ will_validate :: proc(f: ^Forms, h: base.Handle) -> bool { return !is_barred(f, 
 @(private)
 walk_elements :: proc(f: ^Forms, root: base.Handle, out: ^collections.Array(base.Handle)) {
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.append(&stack, root)
+	_      = collections.append(&stack, root)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
@@ -460,7 +460,7 @@ build_radio_cache :: proc(f: ^Forms) {
 		key := Radio_Key {form_owner(f, h), name}
 		if _, ok := collections.get(&f.radio_cache, key); !ok {
 			key.name = (strings.clone(name, context.allocator) or_else "")
-			_ = collections.set(&f.radio_cache, key, collections.array_make(base.Handle, 0, context.allocator))
+			_        = collections.set(&f.radio_cache, key, collections.array_make(base.Handle, 0, context.allocator))
 		}
 		_ = collections.append(collections.get_ptr(&f.radio_cache, key), h)
 	}

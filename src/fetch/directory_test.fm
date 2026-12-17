@@ -179,8 +179,8 @@ folder_listing :: proc(t: ^testing.T) {
 		// (Windows refuses '<' and '>' in names; other file systems reached by a share do not)
 		w    := []u16 {'<', 'i', '>', 0}
 		fake := Dir_Listing {entries = collections.array_make(Dir_Entry, 0, context.temp_allocator)}
-		_ = collections.append(&fake.entries, Dir_Entry {name = "<i>.txt", wide = w})
-		h := directory_listing_html(abs, &fake, .Name, false, context.temp_allocator)
+		_     = collections.append(&fake.entries, Dir_Entry {name = "<i>.txt", wide = w})
+		h    := directory_listing_html(abs, &fake, .Name, false, context.temp_allocator)
 		testing.expect(t, strings.contains(h, `&lt;i&gt;.txt`) && strings.contains(h, `href="%3Ci%3E.txt"`) && !strings.contains(h, "<i>"), "no markup from a file name")
 	}
 	testing.expect(t, strings.contains(html, `href="../"`), "a parent link")

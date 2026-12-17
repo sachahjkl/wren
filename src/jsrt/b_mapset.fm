@@ -135,7 +135,7 @@ map_set :: proc(rt: ^Runtime, ms: ^Map_State, key: Value, val: Value) {
 		ms.entries.data[i].value = val
 		return
 	}
-	_ = collections.append(&ms.entries, Map_Entry {key = k, value = val})
+	_        = collections.append(&ms.entries, Map_Entry {key = k, value = val})
 	ms.live += 1
 	if ms.entries.count > MAP_LINEAR_MAX_ENTRIES {
 		if ms.index == nil || ms.entries.count * 2 > len(ms.index) {
@@ -765,7 +765,7 @@ weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Va
 	d       := (memory.new(Weak_Ref_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.target = held_weakly(t)
 	o.data   = d
-	_ = collections.append(&ctx.rt.weak_list, o)
+	_        = collections.append(&ctx.rt.weak_list, o)
 	return mk_obj(o)
 }
 

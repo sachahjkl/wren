@@ -42,7 +42,7 @@ storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context
 				k, ok := key_of_file(f.name, ".wls")
 				if !ok || (collections.map_get(&seen, k) or_else {}) || f.size <= i64(len(EMPTY_LOCAL_IMAGE)) { continue }
 				data := os.read_entire_file(area_path(m, k), allocator) or_continue
-				_ = collections.array_append(&out, Storage_Image {(strings.clone(k, allocator) or_else ""), data})
+				_     = collections.array_append(&out, Storage_Image {(strings.clone(k, allocator) or_else ""), data})
 			}
 		}
 	}

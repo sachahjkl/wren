@@ -14,58 +14,58 @@ URLBAR_MAX_ROWS :: 30
 Urlbar_Version :: struct { history, bookmarks, tabs, engines: u64, day: i64 }
 
 Urlbar_Source :: struct {
-	kind: Urlbar_Row_Kind,
-	id: u64,
+	kind:  Urlbar_Row_Kind,
+	id:    u64,
 	at_ms: i64,
-	url, title, icon: string,
+	url, title, icon:       string,
 	lower_url, lower_title: string,
 }
 Urlbar_Batch :: struct {
-	next: ^Urlbar_Batch,
-	count: int,
+	next:    ^Urlbar_Batch,
+	count:   int,
 	records: [URLBAR_CAPTURE_BATCH]Urlbar_Source,
 }
 
 // The loop owns the capture until it submits it. The worker owns the index and query cursor.
 Urlbar_Catalog :: struct {
-	version: Urlbar_Version,
-	arena: memory.Growing_Arena,
+	version:     Urlbar_Version,
+	arena:       memory.Growing_Arena,
 	first, last: ^Urlbar_Batch,
 	history_at, bookmark_at, tab_at, window_at, engine_at: int,
 	visits: collections.Array(Visit),
 	tabs, bookmarks: collections.Array(^Urlbar_Source),
-	engines: Search_Engines,
-	engine_ids: collections.Map(string, int),
+	engines:         Search_Engines,
+	engine_ids:      collections.Map(string, int),
 	index: Url_Index,
-	top: collections.Array(int),
+	top:   collections.Array(int),
 }
 
 Urlbar_Request :: struct {
 	window: ^Browser_Window, // loop only; cleared before the window is freed
-	tab: u64,
+	tab:    u64,
 	typed, shown, remove, fill_address, default_engine: string,
 	fill: Fill_Mode,
 	selection, row: int,
-	zero, history: bool,
+	zero, history:  bool,
 	// Loop only. Opposite keys still select the search row even when their sum is zero.
 	engine_steps: Maybe(int),
-	commit: bool,
+	commit:       bool,
 	cfg: Urlbar_Settings,
 }
 
 Urlbar_Job :: struct {
-	app: ^App, // loop only
+	app:   ^App, // loop only
 	build: bool,
 	catalog, retire: ^Urlbar_Catalog,
-	request: ^Urlbar_Request,
-	rows: [URLBAR_MAX_ROWS]Urlbar_Row,
+	request:         ^Urlbar_Request,
+	rows:  [URLBAR_MAX_ROWS]Urlbar_Row,
 	count: int,
 	keyword_engine: int,
 	fill_text, fill_address, target: string,
 	result: memory.Growing_Arena,
 	history_allocator: Allocator,
-	replacement: collections.Array(Visit),
-	compact_text: string,
+	replacement:       collections.Array(Visit),
+	compact_text:      string,
 	removed, persist_history: bool,
 }
 
@@ -83,7 +83,7 @@ urlbar_commit_pending :: proc(window: ^Browser_Window, tab: ^Tab) -> bool {
 urlbar_cancel :: proc(view: ^Urlbar_View) {
 	if view.pending != nil {
 		view.pending.window = nil
-		view.pending = nil
+		view.pending        = nil
 	}
 }
 
@@ -93,6 +93,7 @@ urlbar_rows_clear :: proc(view: ^Urlbar_View) {
 		memory.free(row.title, context.allocator)
 		memory.free(row.icon, context.allocator)
 	}
+
 	collections.clear(&view.rows)
 }
 
@@ -108,11 +109,12 @@ urlbar_request_free :: proc(request: ^Urlbar_Request) {
 }
 
 urlbar_submit :: proc(app: ^App, window: ^Browser_Window, fill: Fill_Mode, commit: bool = false, remove: string = "", row: int = -1) {
-	bar := &app.ub
+	bar  := &app.ub
 	view := &window.own.urlbar
 	if bar.stopping || !bar.cfg.enabled || !profile_pool_ready(app) do return
 	urlbar_cancel(view)
 	kept := 0
+
 	for queued in collections.to_slice(&bar.queue) {
 		if queued.window == nil && queued.remove == "" {
 			urlbar_request_free(queued)
@@ -121,27 +123,28 @@ urlbar_submit :: proc(app: ^App, window: ^Browser_Window, fill: Fill_Mode, commi
 			kept += 1
 		}
 	}
+
 	_ = collections.resize(&bar.queue, kept)
 	if kept >= URLBAR_MAX_PENDING do return
 	allocator := base.process_allocator()
-	request := memory.new(Urlbar_Request, allocator) or { return }
-	queued := false
+	request   := memory.new(Urlbar_Request, allocator) or { return }
+	queued    := false
 	defer { if !queued { urlbar_request_free(request) } }
 	tab := window_current_tab(app, window)
 	request.window = window
-	request.tab = tab.id if tab != nil else 0
-	request.shown = strings.clone(tab.url if tab != nil else "", allocator) or { return }
-	request.typed = strings.clone(view.typed, allocator) or { return }
+	request.tab    = tab.id if tab != nil else 0
+	request.shown  = strings.clone(tab.url if tab != nil else "", allocator) or { return }
+	request.typed  = strings.clone(view.typed, allocator) or { return }
 	request.remove = strings.clone(remove, allocator) or { return }
-	request.fill_address = strings.clone(view.fill_address, allocator) or { return }
+	request.fill_address   = strings.clone(view.fill_address, allocator) or { return }
 	request.default_engine = strings.clone(app.ix.search_engine, allocator) or { return }
 	request.fill, request.commit, request.row, request.selection = fill, commit, row, view.sel
-	request.zero = view.zero
-	request.cfg = bar.cfg
+	request.zero    = view.zero
+	request.cfg     = bar.cfg
 	request.history = bar.cfg.history && app.hcfg.global
 	if collections.append(&bar.queue, request) != .None do return
-	queued = true
-	view.pending = request
+	queued         = true
+	view.pending   = request
 	view.requested = urlbar_version(app)
 	view.wants_rows = true
 	request_frames(app, 1)
@@ -179,11 +182,11 @@ urlbar_capture_add :: proc(catalog: ^Urlbar_Catalog, source: Urlbar_Source) -> b
 		if catalog.last == nil { catalog.first = batch } else { catalog.last.next = batch }
 		catalog.last = batch
 	}
-	record := source
-	record.url = strings.clone(source.url, allocator) or { return false }
+	record      := source
+	record.url   = strings.clone(source.url, allocator) or { return false }
 	record.title = strings.clone(source.title, allocator) or { return false }
-	record.icon = strings.clone(source.icon, allocator) or { return false }
-	last := catalog.last
+	record.icon  = strings.clone(source.icon, allocator) or { return false }
+	last        := catalog.last
 	last.records[last.count] = record
 	last.count += 1
 	return true
@@ -193,20 +196,21 @@ urlbar_capture_add :: proc(catalog: ^Urlbar_Catalog, source: Urlbar_Source) -> b
 urlbar_capture_step :: proc(app: ^App, catalog: ^Urlbar_Catalog) -> (complete: bool, ok: bool) {
 	front := window_front(app)
 	if front == nil { front = &app.bare }
+
 	for _ in 0..<URLBAR_CAPTURE_BATCH {
 		switch {
 		case catalog.history_at < app.ghist.visits.count:
 			v := app.ghist.visits.data[catalog.history_at]
 			catalog.history_at += 1
-			if !urlbar_capture_add(catalog, {.History, v.id, v.at_ms, v.url, v.title, v.icon}) do return false, false
+			if !urlbar_capture_add(catalog, { .History, v.id, v.at_ms, v.url, v.title, v.icon }) do return false, false
 		case catalog.bookmark_at < app.bms.items.count:
 			b := app.bms.items.data[catalog.bookmark_at]
 			catalog.bookmark_at += 1
-			if !b.folder && !skipped_address(b.url) && !urlbar_capture_add(catalog, {.Bookmark, b.id, 0, b.url, b.title}) do return false, false
+			if !b.folder && !skipped_address(b.url) && !urlbar_capture_add(catalog, { .Bookmark, b.id, 0, b.url, b.title }) do return false, false
 		case catalog.engine_at < app.sengines.list.count:
 			engine := app.sengines.list.data[catalog.engine_at]
 			catalog.engine_at += 1
-			if !urlbar_capture_add(catalog, {kind = .Search, url = engine.url, title = engine.id, icon = engine.keyword}) do return false, false
+			if !urlbar_capture_add(catalog, { kind = .Search, url = engine.url, title = engine.id, icon = engine.keyword }) do return false, false
 		case catalog.window_at <= app.windows.count:
 			window := front
 			if catalog.window_at > 0 {
@@ -215,16 +219,17 @@ urlbar_capture_step :: proc(app: ^App, catalog: ^Urlbar_Catalog) -> (complete: b
 			}
 			if catalog.tab_at >= window.tabs.count {
 				catalog.window_at += 1
-				catalog.tab_at = 0
+				catalog.tab_at     = 0
 				continue
 			}
 			tab := window.tabs.data[catalog.tab_at]
 			catalog.tab_at += 1
-			if !skipped_address(tab.url) && !urlbar_capture_add(catalog, {.Tab, tab.id, 0, tab.url, tab.title}) do return false, false
+			if !skipped_address(tab.url) && !urlbar_capture_add(catalog, { .Tab, tab.id, 0, tab.url, tab.title }) do return false, false
 		case:
 			return true, true
 		}
 	}
+
 	return false, true
 }
 
@@ -240,10 +245,10 @@ urlbar_tick :: proc(app: ^App) {
 	if bar.catalog == nil || bar.catalog.version != version {
 		if bar.job != nil && bar.job.build && bar.job.catalog.version == version do return
 		if bar.capture == nil {
-			catalog := memory.new(Urlbar_Catalog, base.process_allocator()) or { return }
+			catalog        := memory.new(Urlbar_Catalog, base.process_allocator()) or { return }
 			catalog.version = version
-			catalog.arena = memory.growing_arena_make(base.process_allocator())
-			bar.capture = catalog
+			catalog.arena   = memory.growing_arena_make(base.process_allocator())
+			bar.capture     = catalog
 		}
 		done, ok := urlbar_capture_step(app, bar.capture)
 		if !ok {
@@ -258,6 +263,7 @@ urlbar_tick :: proc(app: ^App) {
 		return
 	}
 	if bar.job != nil do return
+
 	for bar.queue.count > 0 {
 		request := bar.queue.data[0]
 		collections.ordered_remove(&bar.queue, 0)
@@ -275,7 +281,7 @@ urlbar_job_start :: proc(app: ^App, catalog: ^Urlbar_Catalog, request: ^Urlbar_R
 	job := memory.new(Urlbar_Job, base.process_allocator()) or { return false }
 	job.app, job.catalog, job.request, job.build = app, catalog, request, build
 	job.history_allocator = context.allocator
-	job.persist_history = app.ghist.path != "" && !app.ghist.unreadable
+	job.persist_history   = app.ghist.path != "" && !app.ghist.unreadable
 	job.result = memory.growing_arena_make(base.process_allocator())
 	app.ub.job = job
 	host.run_blocking(&app.blocking, urlbar_job_work, urlbar_job_done, job, urlbar_job_refused)
@@ -300,6 +306,7 @@ urlbar_job_work :: proc(data: rawptr) {
 @(private = "file")
 urlbar_catalog_build :: proc(catalog: ^Urlbar_Catalog) {
 	allocator := memory.allocator(&catalog.arena)
+
 	for batch := catalog.first; batch != nil; batch = batch.next {
 		for &source in batch.records[:batch.count] {
 			switch source.kind {
@@ -307,23 +314,27 @@ urlbar_catalog_build :: proc(catalog: ^Urlbar_Catalog) {
 				_ = collections.append(&catalog.visits, {id = source.id, at_ms = source.at_ms, url = source.url, title = source.title, icon = source.icon})
 			case .Search:
 				number := catalog.engines.list.count
-				_ = collections.append(&catalog.engines.list, {id = source.title, url = source.url, keyword = source.icon})
+				_       = collections.append(&catalog.engines.list, {id = source.title, url = source.url, keyword = source.icon})
 				if _, exists := collections.get(&catalog.engine_ids, source.title); !exists {
 					_ = collections.set(&catalog.engine_ids, source.title, number)
 				}
 			case .Tab, .Bookmark:
-				source.lower_url = strings.to_lower(source.url, allocator) or_else ""
+				source.lower_url   = strings.to_lower(source.url, allocator) or_else ""
 				source.lower_title = strings.to_lower(source.title, allocator) or_else ""
 				_ = collections.append(&catalog.tabs if source.kind == .Tab else &catalog.bookmarks, &source)
 			case .Go:
 			}
 		}
 	}
+
 	url_index_build(&catalog.index, collections.to_slice(&catalog.visits), catalog.version.history, now_ms())
+
 	for entry, index in collections.to_slice(&catalog.index.entries) {
 		if skipped_address(entry.url) do continue
 		at := catalog.top.count
+
 		for at > 0 && entry.frecency > catalog.index.entries.data[catalog.top.data[at - 1]].frecency { at -= 1 }
+
 		if at > URLBAR_MAX_ROWS do continue
 		_ = collections.insert(&catalog.top, at, index)
 		if catalog.top.count > URLBAR_MAX_ROWS + 1 { _ = collections.pop(&catalog.top) or_else 0 }
@@ -350,22 +361,24 @@ urlbar_history_row :: proc(entry: Url_Entry, fill: bool = false) -> Urlbar_Row {
 @(private = "file")
 urlbar_search :: proc(job: ^Urlbar_Job) {
 	request := job.request
-	cfg := request.cfg
+	cfg     := request.cfg
 	catalog := job.catalog
-	index := &catalog.index
-	query := strings.trim_space(request.typed) if !request.zero else ""
-	limit := clamp(cfg.max_rows, 1, URLBAR_MAX_ROWS)
+	index   := &catalog.index
+	query   := strings.trim_space(request.typed) if !request.zero else ""
+	limit   := clamp(cfg.max_rows, 1, URLBAR_MAX_ROWS)
 	if query == "" {
 		if !cfg.top_sites || !request.history do return
+
 		for entry in collections.to_slice(&catalog.top) {
 			if job.count >= limit do break
 			item := index.entries.data[entry]
 			if item.url != request.shown { urlbar_result_add(job, urlbar_history_row(item)) }
 		}
+
 		return
 	}
 	target, search := address_target_in(&catalog.engines, request.default_engine, query)
-	job.target = strings.clone(target, memory.allocator(&job.result)) or_else ""
+	job.target      = strings.clone(target, memory.allocator(&job.result)) or_else ""
 	if len(query) < cfg.min_chars do return
 	if chosen, ok := search.?; ok && chosen.words != query { job.keyword_engine = chosen.engine + 1 }
 	matches: []Url_Match
@@ -384,32 +397,37 @@ urlbar_search :: proc(job: ^Urlbar_Job) {
 		job.fill_address = request.fill_address
 	}
 	if fill_entry >= 0 { urlbar_result_add(job, urlbar_history_row(index.entries.data[fill_entry], fill = true)) }
-	else { urlbar_result_add(job, {kind = .Search if search != nil else .Go, url = job.target if search == nil else ""}) }
+	else { urlbar_result_add(job, { kind = .Search if search != nil else .Go, url = job.target if search == nil else "" }) }
 
 	extra_search := search == nil && cfg.search
-	room := limit - (1 if extra_search else 0)
-	terms := strings.fields(strings.to_lower(query, context.temp_allocator) or_else "", context.temp_allocator) or_else nil
+	room         := limit - (1 if extra_search else 0)
+	terms        := strings.fields(strings.to_lower(query, context.temp_allocator) or_else "", context.temp_allocator) or_else nil
 	if cfg.tabs { urlbar_source_matches(job, .Tab, terms, min(room, job.count + cfg.max_tab_rows)) }
 	if cfg.bookmarks { urlbar_source_matches(job, .Bookmark, terms, min(room, job.count + cfg.max_bookmark_rows)) }
+
 	for match in matches {
 		if job.count >= room do break
 		item := index.entries.data[match.entry]
 		if match.entry != fill_entry && !skipped_address(item.url) { urlbar_result_add(job, urlbar_history_row(item)) }
 	}
-	if extra_search && job.count < limit { urlbar_result_add(job, {kind = .Search}) }
+
+	if extra_search && job.count < limit { urlbar_result_add(job, { kind = .Search }) }
 }
 
 @(private = "file")
 urlbar_source_matches :: proc(job: ^Urlbar_Job, kind: Urlbar_Row_Kind, terms: []string, limit: int) {
 	source := &job.catalog.tabs if kind == .Tab else &job.catalog.bookmarks
+
 	for item in collections.to_slice(source) {
 		if job.count >= limit do break
 		if kind == .Tab && item.id == job.request.tab do continue
 		matched := true
+
 		for term in terms {
 			if !strings.contains(item.lower_url, term) && !strings.contains(item.lower_title, term) { matched = false; break }
 		}
-		if matched { urlbar_result_add(job, {.kind, tab_id = item.id, url = item.url, title = item.title}) }
+
+		if matched { urlbar_result_add(job, { .kind, tab_id = item.id, url = item.url, title = item.title }) }
 	}
 }
 
@@ -417,20 +435,22 @@ urlbar_source_matches :: proc(job: ^Urlbar_Job, kind: Urlbar_Row_Kind, terms: []
 urlbar_delete_prepare :: proc(job: ^Urlbar_Job) {
 	profile_context := context
 	profile_context.allocator = job.history_allocator
-	context = profile_context
+	context         = profile_context
 	job.replacement = collections.array_make(Visit, job.catalog.visits.count, context.allocator)
 	found := false
+
 	for source in collections.to_slice(&job.catalog.visits) {
 		if source.url == job.request.remove { found = true; continue }
 		visit := Visit {id = source.id, at_ms = source.at_ms}
-		kept := false
+		kept  := false
 		defer { if !kept { visit_free(&visit) } }
-		visit.url = strings.clone(source.url, context.allocator) or { return }
+		visit.url   = strings.clone(source.url, context.allocator) or { return }
 		visit.title = strings.clone(source.title, context.allocator) or { return }
-		visit.icon = strings.clone(source.icon, context.allocator) or { return }
+		visit.icon  = strings.clone(source.icon, context.allocator) or { return }
 		if collections.append(&job.replacement, visit) != .None do return
 		kept = true
 	}
+
 	if found && job.persist_history {
 		job.compact_text = history_serialize(collections.to_slice(&job.replacement), context.allocator)
 	}
@@ -472,9 +492,9 @@ urlbar_request_detach :: proc(request: ^Urlbar_Request) -> ^Browser_Window {
 
 @(private = "file")
 urlbar_job_done :: proc(data: rawptr) {
-	job := (^Urlbar_Job)(data)
-	app := job.app
-	bar := &app.ub
+	job    := (^Urlbar_Job)(data)
+	app    := job.app
+	bar    := &app.ub
 	bar.job = nil
 	if job.build {
 		if !bar.stopping && job.catalog.version == urlbar_version(app) {
@@ -495,15 +515,15 @@ urlbar_job_done :: proc(data: rawptr) {
 
 @(private = "file")
 urlbar_deliver :: proc(job: ^Urlbar_Job) {
-	app := job.app
+	app     := job.app
 	request := job.request
-	window := request.window
+	window  := request.window
 	current := urlbar_version(app)
 	if !app.ub.stopping {
 		stale := job.catalog.version != current
 		if request.remove != "" { stale = job.catalog.version.history != current.history }
 		if stale && app.ub.queue.count < URLBAR_MAX_PENDING && (request.remove != "" || window != nil) &&
-			collections.append(&app.ub.queue, request) == .None do return
+		collections.append(&app.ub.queue, request) == .None do return
 		if !stale && request.remove != "" && job.removed {
 			job.replacement, app.ghist.visits = app.ghist.visits, job.replacement
 			global_history_address_removed(app, job.compact_text)
@@ -533,23 +553,25 @@ urlbar_deliver :: proc(job: ^Urlbar_Job) {
 @(private = "file")
 urlbar_publish :: proc(job: ^Urlbar_Job, window: ^Browser_Window, tab: ^Tab) {
 	request := job.request
-	view := &window.own.urlbar
+	view    := &window.own.urlbar
 	view.keyword_engine = job.keyword_engine
 	urlbar_rows_clear(view)
+
 	for row in job.rows[:job.count] {
 		if row.kind == .Tab && tab_find(job.app, row.tab_id) == nil do continue
-		result := row
-		result.url = strings.clone(row.url, context.allocator) or_else ""
+		result      := row
+		result.url   = strings.clone(row.url, context.allocator) or_else ""
 		result.title = strings.clone(row.title, context.allocator) or_else ""
-		result.icon = strings.clone(row.icon, context.allocator) or_else ""
+		result.icon  = strings.clone(row.icon, context.allocator) or_else ""
 		if collections.append(&view.rows, result) != .None {
 			memory.free(result.url, context.allocator)
 			memory.free(result.title, context.allocator)
 			memory.free(result.icon, context.allocator)
 		}
 	}
+
 	view.open = view.rows.count > 0
-	view.sel = 0
+	view.sel  = 0
 	if request.fill != .Keep || job.fill_address == "" {
 		set_owned(&view.fill_text, job.fill_text)
 		set_owned(&view.fill_address, job.fill_address)
@@ -580,12 +602,12 @@ urlbar_publish :: proc(job: ^Urlbar_Job, window: ^Browser_Window, tab: ^Tab) {
 
 @(private = "file")
 Urlbar_Shutdown_Delete :: struct {
-	visits: collections.Array(Visit),
+	visits:    collections.Array(Visit),
 	addresses: [URLBAR_MAX_PENDING + 1]string,
-	count: int,
+	count:     int,
 	allocator: Allocator,
-	text: string,
-	changed: bool,
+	text:      string,
+	changed:   bool,
 }
 
 @(private = "file")
@@ -594,12 +616,15 @@ urlbar_shutdown_delete :: proc(data: rawptr) {
 	worker_context := context
 	worker_context.allocator = job.allocator
 	context = worker_context
-	kept := 0
+	kept   := 0
+
 	for &visit in collections.to_slice(&job.visits) {
 		remove := false
+
 		for address in job.addresses[:job.count] {
 			if visit.url == address { remove = true; break }
 		}
+
 		if remove {
 			visit_free(&visit)
 			continue
@@ -607,29 +632,32 @@ urlbar_shutdown_delete :: proc(data: rawptr) {
 		job.visits.data[kept] = visit
 		kept += 1
 	}
-	job.changed = kept != job.visits.count
+
+	job.changed      = kept != job.visits.count
 	job.visits.count = kept
 	if job.changed { job.text = history_serialize(collections.to_slice(&job.visits), job.allocator) }
 }
 
 urlbar_destroy :: proc(app: ^App) {
-	bar := &app.ub
+	bar         := &app.ub
 	bar.stopping = true
-	deletion := Urlbar_Shutdown_Delete {allocator = context.allocator}
+	deletion    := Urlbar_Shutdown_Delete {allocator = context.allocator}
 	if bar.job != nil && bar.job.request != nil && bar.job.request.remove != "" {
 		deletion.addresses[0] = strings.clone(bar.job.request.remove, base.process_allocator()) or_else ""
 		if deletion.addresses[0] != "" { deletion.count = 1 }
 	}
 	if bar.job != nil { host.blocking_settle(&app.blocking) }
+
 	for request in collections.to_slice(&bar.queue) {
 		if request.remove != "" {
 			deletion.addresses[deletion.count] = request.remove
 			deletion.count += 1
-			request.remove = ""
+			request.remove  = ""
 		}
 		urlbar_request_detach(request)
 		urlbar_request_free(request)
 	}
+
 	collections.destroy(&bar.queue)
 	if deletion.count != 0 {
 		deletion.visits, app.ghist.visits = app.ghist.visits, {}
@@ -638,6 +666,7 @@ urlbar_destroy :: proc(app: ^App) {
 		host.blocking_flush(&app.blocking)
 		app.ghist.visits = deletion.visits
 		if deletion.changed { global_history_address_removed(app, deletion.text) }
+
 		for address in deletion.addresses[:deletion.count] { memory.free(address, base.process_allocator()) }
 	}
 	urlbar_catalog_retire(app, bar.capture)

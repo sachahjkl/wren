@@ -23,9 +23,9 @@ fmt :: #import "std:format"
 
 @(private = "file")
 scripted :: proc(t: ^testing.T, prefs: []string) -> ^e2e.Wren_Process {
-	all := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&all, SCRIPTS_TO_COMPILE_THREADS)
-	_ = collections.append_slice(&all, prefs)
+	all  := collections.array_make(string, 0, context.temp_allocator)
+	_     = collections.append_slice(&all, SCRIPTS_TO_COMPILE_THREADS)
+	_     = collections.append_slice(&all, prefs)
 	p    := e2e.launch(t, {profile = e2e.temp_profile(t), prefs = collections.to_slice(&all), start = {env = NO_SHARED_CACHE}})
 	dir  := e2e.temp_folder(t)
 	page := fmt.temp("{}/page.html", dir)

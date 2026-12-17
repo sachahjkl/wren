@@ -80,8 +80,8 @@ ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
 	v      := sw_version_new(r, r.script, m.background_module)
 	v.image = (memory.make_slice(byte, len(im.background_source), context.allocator) or_else nil)
 	copy(v.image, im.background_source)
-	_ = collections.array_append(&v.csp, (strings.clone(im.page_csp, context.allocator) or_else ""))
-	v.ext        = extensions.image_retain(im)
+	_     = collections.array_append(&v.csp, (strings.clone(im.page_csp, context.allocator) or_else ""))
+	v.ext = extensions.image_retain(im)
 	v.ext_limits = ext_limits(ext_registry())
 	v.state      = .Activated
 	r.active     = v
@@ -90,7 +90,7 @@ ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
 	b.reg, b.version = r, v
 	c       := ext_context_new(e.id, .Background, 0, r.script)
 	b.ctx_id = c.id
-	_ = collections.map_set(&ext_router().backgrounds, b.ext, b)
+	_        = collections.map_set(&ext_router().backgrounds, b.ext, b)
 	// the listeners its script added when it last ran (state.txt): at the browser's start the background is known
 	// without running; an event starts it only when it listens to it (runtime.onStartup among them)
 	known := startup && e.listeners_known

@@ -114,9 +114,9 @@ dl_status :: proc(d: ^Download) -> string {
 		if !download_file_present(d) do return "Deleted or moved"
 		parts := collections.array_make(string, 0, context.temp_allocator)
 		if h := dl_host(d.url); h != "" { _ = collections.append(&parts, h) }
-		_ = collections.append(&parts, timefmt.size(d.size))
+		_   = collections.append(&parts, timefmt.size(d.size))
 		lt := local_time(d.done_ms)
-		_ = collections.append(&parts, fmt.temp("{:02d}:{:02d}", lt.hour, lt.minute))
+		_   = collections.append(&parts, fmt.temp("{:02d}:{:02d}", lt.hour, lt.minute))
 		return (strings.join(collections.to_slice(&parts), " \u00b7 ", context.temp_allocator) or_else "")
 	case .Failed: return d.error != "" ?safe_label(d.error, 90): "Failed"
 	case .Cancelled: return "Cancelled"
@@ -421,8 +421,8 @@ dl_defer_action :: proc(app: ^App, download: ^Download, action: Dl_Row_Act) {
 	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
 	effect^ = {app, download.id, action}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
-			effect := (^Effect)(data)
-			app := effect.app
+			effect   := (^Effect)(data)
+			app      := effect.app
 			download := dl_by_id(app, effect.id)
 			if download == nil do return
 			switch effect.action {
@@ -446,9 +446,9 @@ dl_menu_row :: proc(app: ^App) -> ^Download {
 
 @(private)
 Download_Handlers_Job :: struct {
-	app: ^App,
-	id: u64,
-	path: string,
+	app:      ^App,
+	id:       u64,
+	path:     string,
 	handlers: []desktop.Handler,
 }
 
@@ -457,15 +457,15 @@ downloads_handlers_request :: proc(app: ^App, download: ^Download) {
 	list := &app.dls
 	if list.handlers_for == download.id || (list.handlers_pending != nil && list.handlers_pending.id == download.id) do return
 	allocator := base.process_allocator()
-	job := memory.new(Download_Handlers_Job, allocator) or { return }
-	job^ = {app, download.id}
+	job       := memory.new(Download_Handlers_Job, allocator) or { return }
+	job^       = {app, download.id}
 	job.path = strings.clone(download.path, allocator) or {
 		memory.free(job, allocator)
 		return
 	}
 	list.handlers_pending = job
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-			job := (^Download_Handlers_Job)(data)
+			job         := (^Download_Handlers_Job)(data)
 			job.handlers = desktop.handlers_for_file(job.path, base.process_allocator())
 		}, downloads_handlers_done, job, downloads_handlers_discard)
 }
@@ -494,7 +494,7 @@ downloads_handlers_discard :: proc(data: rawptr) {
 downloads_handlers_end :: proc(app: ^App) {
 	host.discard_posted(&app.loop, downloads_handlers_done, downloads_handlers_discard)
 	desktop.handlers_destroy(app.dls.handlers, base.process_allocator())
-	app.dls.handlers = nil
+	app.dls.handlers     = nil
 	app.dls.handlers_for = 0
 }
 

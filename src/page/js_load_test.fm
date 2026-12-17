@@ -26,7 +26,7 @@ classic_script_decoding :: proc(t: ^testing.T) {
 
 	text :: proc(p: ^Page, bytes: string, header, attribute: string) -> string {
 		f := Script_Fetch {charset = header}
-		_ = collections.append_slice(&f.bytes, transmute([]byte) bytes)
+		_  = collections.append_slice(&f.bytes, transmute([]byte) bytes)
 		defer collections.array_destroy(&f.bytes)
 		sc := Page_Script {charset = attribute}
 		script_decode(p, &sc, &f)

@@ -59,7 +59,7 @@ run_waterfall :: proc(args: []string) -> int {
 	limit  := time.Duration(tooling.flag_int(f, "-LimitMs", WATERFALL_LIMIT_MS)) * time.Millisecond
 	linger := time.Duration(tooling.flag_int(f, "-AfterMs", WATERFALL_AFTER_MS)) * time.Millisecond
 	prefs  := collections.array_make(string, 0, context.allocator)
-	_ = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	_       = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
 
 	for p in tooling.flag_list(f, "-Pref") { if p != "" { _ = collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
 
@@ -133,7 +133,7 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 		}
 		if scheme := strings.index_string(q.url, "://"); scheme >= 0 {
 			path := strings.index_byte(q.url[scheme + 3:], '/')
-			_ = collections.set(&hosts, path < 0 ?q.url: q.url[:scheme + 3 + path], true)
+			_     = collections.set(&hosts, path < 0 ?q.url: q.url[:scheme + 3 + path], true)
 		}
 		r.queued    += q.queued
 		r.max_queued = max(r.max_queued, q.queued)
@@ -162,7 +162,7 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 
 @(private = "file")
 waterfall_write :: proc(path: string, n: ^api.Network) {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "{}\n", "start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl")
 
 	for q in n.requests {

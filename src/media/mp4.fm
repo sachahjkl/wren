@@ -157,9 +157,9 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 			d.pos  += n
 			if d.pos >= d.box_end { d.state = .Header; d.hdr_len = 0 }
 		case .Collect:
-			want := int(d.box_end - d.box_start) - d.buf.count
-			n    := min(len(rest), want)
-			_ = collections.append_slice(&d.buf, rest[:n])
+			want  := int(d.box_end - d.box_start) - d.buf.count
+			n     := min(len(rest), want)
+			_      = collections.append_slice(&d.buf, rest[:n])
 			rest   = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.box_end - d.box_start) {
@@ -603,7 +603,7 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 				pre  := be16(data, 2)
 				rate := be32(data, 4)
 				head := collections.array_make(u8, 19 + len(data), heap)
-				_ = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
+				_     = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
 				put_le16(&head, pre)
 				put_le32(&head, rate)
 				put_le16(&head, be16(data, 8)) // output gain (big-endian in dOps, little-endian in OpusHead)
@@ -811,7 +811,7 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 			p.pts = time_from_ticks(dts + cts_off - t.edit_shift, ts) + t.edit_delay
 			p.dur = time_from_ticks(dur, ts)
 			if p.pts + p.dur <= 0 { p.flags += { .Pre_Roll } }
-			_ = collections.append(&d.pending, p)
+			_       = collections.append(&d.pending, p)
 			off    += u64(size)
 			dts    += dur
 			sample += 1

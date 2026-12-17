@@ -99,7 +99,7 @@ splice_candidates :: proc(l: ^Layout, st: ^style.Styled, roots: []i32) -> collec
 		inf := &l.inc.info.data[r]
 		if inf.items_gen != l.inc.dl_gen || !inline_only(l, st, r) do continue
 		ext, any := lines_extent(l, r)
-		_ = collections.set(&out, r, Splice_Root {box = r, before = ext, .any})
+		_         = collections.set(&out, r, Splice_Root {box = r, before = ext, .any})
 	}
 
 	return out
@@ -114,11 +114,11 @@ snap_children :: proc(c: ^Ctx, bi: i32) {
 	pass.snapped[bi] = true
 	l := c.l
 	b := &l.boxes.data[bi]
-	_ = collections.append(&pass.snap, snap_of(l, bi))
+	_  = collections.append(&pass.snap, snap_of(l, bi))
 
 	for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next {
 		k := &l.boxes.data[ch]
-		_ = collections.append(&pass.snap, snap_of(l, ch))
+		_  = collections.append(&pass.snap, snap_of(l, ch))
 		if k.kind == .Row_Group || k.kind == .Inline {
 			for g := k.first; g != NONE; g = l.boxes.data[g].next { _ = collections.append(&pass.snap, snap_of(l, g)) }
 		}
@@ -385,7 +385,7 @@ try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root
 		l.inc.info.data[r] = saved
 		l.inc.info.data[r].items_gen = gen
 		collections.clear(&fresh)
-		_ = collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
+		_      = collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
 		_      = collections.resize(&l.items, start)
 		r_old := l.inc.info.data[r].items
 		if !replace_items(l, r, collections.to_slice(&fresh)) { bands_kept = false }

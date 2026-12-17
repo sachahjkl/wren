@@ -86,7 +86,7 @@ bench_passes :: proc(t: ^testing.T) {
 	spans := collections.array_make(base.Handle, 0, context.temp_allocator)
 	; {
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-		_ = collections.append(&stack, doc.root)
+		_      = collections.append(&stack, doc.root)
 
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})

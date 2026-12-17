@@ -104,7 +104,7 @@ Manifest_Parser :: struct {
 
 @(private = "file")
 mf_err :: proc(p: ^Manifest_Parser, format: string, args: ..any) {
-	_ = collections.append(p.problems, Problem {error = true, text = fmt.to_string(format, ..args, allocator = p.allocator)})
+	_        = collections.append(p.problems, Problem {error = true, text = fmt.to_string(format, ..args, allocator = p.allocator)})
 	p.failed = true
 }
 

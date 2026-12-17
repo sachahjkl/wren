@@ -31,7 +31,7 @@ ELEMENT_ROWS :: 40
 
 @(private = "file")
 document_markup :: proc() -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, `<!doctype html><head>`)
 	_, _ = strings.builder_write_string(&sb, BASE_SHEET)
 

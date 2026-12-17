@@ -28,7 +28,7 @@ percent_encode :: proc(sb: ^strings.Builder, s: string, keep: string, space_plus
 	for i in 0..<len(s) {
 		c := s[i]
 		if kept[c] do continue
-		_, _ = strings.builder_write_string(sb, s[start:i])
+		_, _  = strings.builder_write_string(sb, s[start:i])
 		start = i + 1
 		if c == ' ' && space_plus {
 			_ = strings.builder_write_byte(sb, '+')
@@ -69,13 +69,13 @@ percent_decode :: proc(s: string, plus_as_space: bool = false, allocator: Alloca
 		_ = collections.append_slice(&out, transmute([]u8)(s[start:i]))
 		switch {
 		case s[i] == '+':
-			_ = collections.append(&out, ' ')
+			_  = collections.append(&out, ' ')
 			i += 1
 		case i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
-			_ = collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
+			_  = collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
 			i += 3
 		case:
-			_ = collections.append(&out, '%')
+			_  = collections.append(&out, '%')
 			i += 1
 		}
 		start = i

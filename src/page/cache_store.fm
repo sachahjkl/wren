@@ -129,8 +129,8 @@ id_bucket_add :: proc(m: ^collections.Map(string, collections.Array(u64)), key: 
 		return
 	}
 	list := collections.array_make(u64, 2, context.allocator)
-	_ = collections.array_append(&list, id)
-	_ = collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), list)
+	_     = collections.array_append(&list, id)
+	_     = collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), list)
 }
 
 @(private = "file")
@@ -155,7 +155,7 @@ id_bucket_remove :: proc(m: ^collections.Map(string, collections.Array(u64)), ke
 @(private = "file")
 named_index_add :: proc(c: ^Named_Cache, idx: int) {
 	e := &c.entries.data[idx]
-	_ = collections.map_set(&c.by_id, e.id, idx)
+	_  = collections.map_set(&c.by_id, e.id, idx)
 	id_bucket_add(&c.by_url, cache_url_key(e.url, false), e.id)
 	id_bucket_add(&c.by_base_url, cache_url_key(e.url, true), e.id)
 }
@@ -189,7 +189,7 @@ named_remove_indices :: proc(c: ^Named_Cache, indices: []int) {
 		if write_at != read_at {
 			c.entries.data[write_at] = c.entries.data[read_at]
 		}
-		_ = collections.map_set(&c.by_id, c.entries.data[write_at].id, write_at)
+		_         = collections.map_set(&c.by_id, c.entries.data[write_at].id, write_at)
 		write_at += 1
 	}
 
@@ -502,7 +502,7 @@ cache_store_shutdown :: proc() {
 @(private)
 cache_origin_dir :: proc(profile_dir, origin: string, allocator: Allocator = context.allocator) -> string {
 	if profile_dir == "" do return ""
-	b := strings.builder_make(0, allocator)
+	b   := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&b, profile_dir)
 	_, _ = strings.builder_write_string(&b, "/caches/")
 	base.write_file_stem(&b, origin)
@@ -515,8 +515,8 @@ CACHE_MAGIC_1 :: "WCS1"
 @(private)
 wcs_put_str :: proc(b: ^collections.Array(byte), s: string) {
 	n := u32(len(s))
-	_ = collections.append_slice(b, []byte {u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
-	_ = collections.append_slice(b, transmute([]byte) s)
+	_  = collections.append_slice(b, []byte {u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
+	_  = collections.append_slice(b, transmute([]byte) s)
 }
 
 @(private)
@@ -550,7 +550,7 @@ wcs_get_str :: proc(r: ^Wcs_Reader) -> string {
 // The index of an origin's caches as bytes (pure: tests).
 cache_index_serialize :: proc(oc: ^Origin_Caches, allocator: Allocator = context.allocator) -> []byte {
 	b := collections.array_make(byte, 0, allocator)
-	_ = collections.append_slice(&b, transmute([]byte) string(CACHE_MAGIC))
+	_  = collections.append_slice(&b, transmute([]byte) string(CACHE_MAGIC))
 	wcs_put_u64(&b, oc.next)
 	wcs_put_u64(&b, u64(oc.caches.count))
 
@@ -704,7 +704,7 @@ header_combined :: proc(lines: string, name: string, allocator: Allocator = cont
 		if colon <= 0 || !base.ascii_equal_fold(strings.trim_space(l[:colon]), name) { continue }
 		if n > 0 { _, _ = strings.builder_write_string(&b, ", ") }
 		_, _ = strings.builder_write_string(&b, strings.trim_space(l[colon + 1:]))
-		n += 1
+		n   += 1
 	}
 
 	return strings.to_string(&b)
@@ -722,8 +722,8 @@ cache_open :: proc(dir, origin, name: string) {
 	if find_cache_fast(oc, name) == nil {
 		c     := (memory.new(Named_Cache, context.allocator) or_else nil)
 		c.name = (strings.clone(name, context.allocator) or_else "")
-		_ = collections.array_append(&oc.caches, c)
-		_ = collections.map_set(&oc.by_name, c.name, c)
+		_      = collections.array_append(&oc.caches, c)
+		_      = collections.map_set(&oc.by_name, c.name, c)
 		flush_sync = !cache_writer_mark_dirty_locked(store, oc)
 	}
 	_ctx_1 := context; _ctx_1.allocator = prev_alloc; context = _ctx_1
@@ -764,8 +764,10 @@ cache_delete :: proc(dir, origin, name: string, all: bool) -> bool {
 		cache_context := context
 		cache_context.allocator = cache_alloc()
 		context = cache_context
+
 		for index := end - 1; index >= first; index -= 1 {
 			cache := oc.caches.data[index]
+
 			for entry in collections.array_to_slice(&cache.entries) {
 				oc.bytes -= entry.size
 				if oc.dir != "" {
@@ -773,6 +775,7 @@ cache_delete :: proc(dir, origin, name: string, all: bool) -> bool {
 					if !cache_writer_push_locked(store, op, false) { _ = collections.array_append(&sync_ops, op) }
 				}
 			}
+
 			collections.map_remove(&oc.by_name, cache.name)
 			collections.ordered_remove(&oc.caches, index)
 			named_free(cache)
@@ -902,8 +905,8 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 	if c == nil {
 		c      = (memory.new(Named_Cache, context.allocator) or_else nil)
 		c.name = (strings.clone(name, context.allocator) or_else "")
-		_ = collections.array_append(&oc.caches, c)
-		_ = collections.map_set(&oc.by_name, c.name, c)
+		_      = collections.array_append(&oc.caches, c)
+		_      = collections.map_set(&oc.by_name, c.name, c)
 	}
 
 	url_key         := cache_url_key(e.url, false)
@@ -914,7 +917,7 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 			idx := collections.map_get(&c.by_id, id) or_continue
 			if cache_entry_matches(&c.entries.data[idx], e.url, "GET", {}, e.req_headers) {
 				freed += c.entries.data[idx].size
-				_ = collections.array_append(&matched_indices, idx)
+				_      = collections.array_append(&matched_indices, idx)
 			}
 		}
 	}
@@ -1072,15 +1075,17 @@ cache_clear_key :: proc(dir, key: string) {
 
 // Includes live caches whose first write has not reached disk.
 cache_keys :: proc(dir: string) -> []string {
-	out := collections.array_make(string, 0, context.temp_allocator)
+	out    := collections.array_make(string, 0, context.temp_allocator)
 	prefix := strings.concatenate([]string {dir, "\x00"}, context.temp_allocator) or_else ""
-	store := &the_pages.cache_store
+	store  := &the_pages.cache_store
 	sync.mutex_lock(&store.mu)
+
 	for slot in store.origins.entries {
 		if slot.state != .Occupied || !strings.has_prefix(slot.key, prefix) || slot.value.caches.count == 0 do continue
 		key := strings.clone(slot.value.origin, context.temp_allocator) or_continue
-		_ = collections.array_append(&out, key)
+		_    = collections.array_append(&out, key)
 	}
+
 	sync.mutex_unlock(&store.mu)
 	if dir == "" do return collections.array_to_slice(&out)
 	if dirs, err := os.read_directory((strings.concatenate([]string { dir, "/caches" }, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {

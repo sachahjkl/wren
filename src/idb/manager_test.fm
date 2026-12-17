@@ -179,7 +179,7 @@ drain :: proc(_: ^Harness, c: ^Client) -> collections.Array(Event) {
 		// the data is copied to the temp allocator and the event released
 		cp     := ev
 		cp.data = (slice.clone(ev.data, context.temp_allocator) or_else nil)
-		_ = collections.append(&out, cp)
+		_       = collections.append(&out, cp)
 		event_free(c, &ev)
 	}
 
@@ -524,8 +524,8 @@ a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	// test thread had opened in between, and that test found its file gone, or crashed)
 	file_close(&o.vsrc.files[o.jgen & 1])
 	o.jfile = {}
-	_ = os.remove(path)
-	_ = os.make_directory(path)
+	_       = os.remove(path)
+	_       = os.make_directory(path)
 	defer base.remove_tree(path)
 	tx_commit(c, w)
 	evs := drain(&h, c)

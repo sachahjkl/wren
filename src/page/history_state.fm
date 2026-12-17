@@ -88,7 +88,7 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 			if sn := dom.get(d, s); sn != nil && sn.kind == .Element { i += 1 }
 		}
 
-		_ = collections.array_append(&idx, i)
+		_   = collections.array_append(&idx, i)
 		cur = cn.parent
 	}
 
@@ -188,7 +188,7 @@ persisted_capture_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 		if c.kind != .Option && autocomplete_off(f, h) do continue
 		path := element_path(d, h)
 		if path == "" do continue
-		_ = collections.array_append(&ps.controls, Persisted_Control {path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), .what, value = (strings.clone(value, context.allocator) or_else ""), .on})
+		_      = collections.array_append(&ps.controls, Persisted_Control {path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), .what, value = (strings.clone(value, context.allocator) or_else ""), .on})
 		count += 1
 	}
 

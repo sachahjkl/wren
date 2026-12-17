@@ -117,7 +117,7 @@ emit_u32 :: proc(s: ^Parse_State, v: u32) { _ = collections.append_slice(&s.cur_
 
 emit_source_loc_at :: proc(s: ^Parse_State, line_num, col_num: int) {
 	bc := &s.cur_func.byte_code
-	_ = collections.append(bc, u8(OP_source_loc))
+	_   = collections.append(bc, u8(OP_source_loc))
 	v := u32(line_num); _ = collections.append_slice(bc, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 	w := u32(col_num); _ = collections.append_slice(bc, []u8 {u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
 }
@@ -337,7 +337,7 @@ push_scope :: proc(s: ^Parse_State) -> int {
 	if s.cur_func != nil {
 		fd    := s.cur_func
 		scope := fd.scopes.count
-		_ = collections.append(&fd.scopes, Var_Scope {parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
+		_      = collections.append(&fd.scopes, Var_Scope {parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
 		emit_op(s, OP_enter_scope)
 		emit_u16(s, u16(scope))
 		fd.scope_level = scope

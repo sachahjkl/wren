@@ -99,7 +99,7 @@ bookmark_within :: proc(items: []Bookmark, id, ancestor: u64) -> bool {
 // Adds a bookmark or a folder at the end of `parent`. Returns its id.
 bookmark_add :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, parent: u64, title, url: string, folder: bool, added_ms: i64) -> u64 {
 	next_id^ += 1
-	_ = collections.array_append(items, Bookmark {id = next_id^, .parent, .folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), .added_ms})
+	_         = collections.array_append(items, Bookmark {id = next_id^, .parent, .folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), .added_ms})
 	return next_id^
 }
 
@@ -140,7 +140,7 @@ bookmark_move_into :: proc(items: ^collections.Array(Bookmark), id, parent: u64)
 	b := items.data[i]
 	collections.ordered_remove(items, i)
 	b.parent = parent
-	_ = collections.array_append(items, b)
+	_        = collections.array_append(items, b)
 	return true
 }
 
@@ -185,7 +185,7 @@ bookmark_shift :: proc(items: ^collections.Array(Bookmark), id: u64, delta: int)
 
 // The file of `items` (every browser reads it).
 bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file.\n     It will be read and overwritten.\n     DO NOT EDIT! -->\n")
 	_, _ = strings.builder_write_string(&sb, "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n")
 	write_folder :: proc(sb: ^strings.Builder, items: []Bookmark, parent: u64, depth: int, toolbar: u64) {

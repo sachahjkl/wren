@@ -76,10 +76,10 @@ preview_kind_of :: proc(e: ^Net_Entry) -> Pv_Kind {
 
 preview_release :: proc(app: ^App, pv: ^Preview_State) {
 	Release :: struct { app: ^App, preview: Preview_State }
-	local := Release {app, pv^}
+	local   := Release {app, pv^}
 	release := &local
 	if ui.frame_effects_deferred() {
-		release = memory.new(Release, ui.frame_effect_allocator()) or { return }
+		release  = memory.new(Release, ui.frame_effect_allocator()) or { return }
 		release^ = local
 	}
 	pv^ = {}
@@ -116,7 +116,7 @@ preview_ready :: proc(app: ^App, tab: ^Tab, detail: ^Net_Detail, entry: ^Net_Ent
 	effect^ = {app, detail, tab.id, entry.id, kind}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil do return
 			entry := net_entry_of(&tab.net, effect.entry)
 			if entry == nil || effect.detail.cache_key[0] != entry.id do return
@@ -525,7 +525,7 @@ font_info_lines :: proc(pv: ^Preview_State) -> []string {
 // A one-line summary of a variable font's axes: "Variable: wght 100..900 (400), wdth 75..125 (100)".
 @(private = "file")
 font_axes_line :: proc(axes: []font.Axis) -> string {
-	b := strings.builder_make(0, ui.frame_allocator())
+	b   := strings.builder_make(0, ui.frame_allocator())
 	_, _ = strings.builder_write_string(&b, "Variable: ")
 
 	for a, i in axes {
@@ -580,7 +580,7 @@ font_select_after_build :: proc(app: ^App, tab: ^Tab, preview: ^Preview_State, e
 	effect^ = {app, preview, tab.id, entry, index}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || effect.preview.id != effect.entry do return
 			entry := net_entry_of(&tab.net, effect.entry)
 			if entry == nil do return
@@ -637,7 +637,7 @@ rd_flush :: proc(c: ^Rd_Ctx) { c.cur = nil }
 
 @(private = "file")
 rd_block :: proc(c: ^Rd_Ctx, kind: Rd_Kind, level: int = 0) -> ^Rd_Block {
-	_ = collections.append(&c.h.blocks, Rd_Block {.kind, .level, indent = c.indent})
+	_     = collections.append(&c.h.blocks, Rd_Block {.kind, .level, indent = c.indent})
 	c.cur = &c.h.blocks.data[c.h.blocks.count - 1]
 	return c.cur
 }
@@ -659,9 +659,9 @@ rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
 		if t == "" do return
 	}
 	if c.cur == nil { rd_block(c, .Text) }
-	own := (strings.clone(t, context.allocator) or_else "")
-	_ = collections.append(&c.cur.text, own)
-	_ = collections.append(&c.cur.runs, Rd_Run {text = own, style = c.style})
+	own      := (strings.clone(t, context.allocator) or_else "")
+	_         = collections.append(&c.cur.text, own)
+	_         = collections.append(&c.cur.runs, Rd_Run {text = own, style = c.style})
 	c.budget -= len(t)
 }
 
@@ -795,8 +795,8 @@ rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 		flush :: proc(h: ^Html_Reader, b: ^Rd_Block, cur: ^collections.Array(Rd_Run), x0, lh: f32, y: ^f32, offs: ^collections.Array(f32), bullet: bool) {
 			runs := (memory.make_slice(Rd_Run, cur.count, context.allocator) or_else nil)
 			copy(runs, collections.to_slice(cur))
-			_ = collections.append(&h.lines, Rd_Line {.runs, kind = b.kind, level = b.level, indent = bullet ?1: 0, h = lh, x = x0})
-			_ = collections.append(offs, y^)
+			_   = collections.append(&h.lines, Rd_Line {.runs, kind = b.kind, level = b.level, indent = bullet ?1: 0, h = lh, x = x0})
+			_   = collections.append(offs, y^)
 			y^ += lh
 			collections.clear(cur)
 		}
@@ -826,7 +826,7 @@ rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 					word   = strings.trim_left(word, " ")
 					ww     = ui.text_width(id, size, word)
 				}
-				_ = collections.append(&cur, Rd_Run {text = word, style = r.style})
+				_       = collections.append(&cur, Rd_Run {text = word, style = r.style})
 				line_w += ww
 			}
 		}
@@ -837,7 +837,7 @@ rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 		if b.kind == .Heading { y += dt_px(3) }
 	}
 
-	_ = collections.append(&h.offs, y)
+	_        = collections.append(&h.offs, y)
 	h.wrap_w = w
 }
 

@@ -311,7 +311,7 @@ api_host_custom_elements_create :: proc(c: ^Call, name: string) -> (u64, Api_Err
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
 	h  := dom.create_element_ns(d, name, .HTML)
 	ce := &js_dom_state(c.page).ce
-	_ = collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
+	_   = collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
 	dom.custom_element_set_defined(d, h, true)
 	ce_became_custom(c.page, ce, h)
 	return u64(h)

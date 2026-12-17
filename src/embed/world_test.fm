@@ -126,7 +126,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		}
 		on_console :: proc(user: rawptr, level: page.Log_Level, message: string) {
 			cap := (^Log_Capture)(user)
-			_ = collections.append(&cap.lines, (strings.clone(message, context.allocator) or_else ""))
+			_    = collections.append(&cap.lines, (strings.clone(message, context.allocator) or_else ""))
 		}
 
 		w := world_make({blocking_threads = 1})

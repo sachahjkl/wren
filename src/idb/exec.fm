@@ -135,7 +135,7 @@ exec_delete_range :: proc(x: ^Exec, store_id: u32, r: Range) -> Error {
 	doomed := collections.array_make([]byte, 0, context.temp_allocator)
 	scan(src, r, false, -1, proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool {
 			list := (^collections.Array([]byte))(user)
-			_ = collections.append(list, pk)
+			_     = collections.append(list, pk)
 			return true
 		}, &doomed)
 

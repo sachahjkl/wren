@@ -147,7 +147,7 @@ page_head :: proc(sb: ^strings.Builder, title: string, p: ui.Palette) {
 @(private = "file")
 licence_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
 	_, _ = strings.builder_write_string(sb, "<h2>License</h2>\n")
-	s := d.state
+	s   := d.state
 	if s.registered {
 		_, _ = strings.builder_write_string(sb, "<p class=\"status\"><b>Registered to ")
 		esc(sb, s.licence.name)

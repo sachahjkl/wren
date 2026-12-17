@@ -217,7 +217,7 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 	el.vtrack, el.atrack = -1, -1
 	el.created_ms        = page_now_ms(p)
 	el.muted = media_has_attr(p.doc, node, "muted")
-	_ = collections.map_set(&pm.elements, node, el)
+	_        = collections.map_set(&pm.elements, node, el)
 
 	// the <track> children the parser made (media_note_inserted only hears of the ones a script inserts)
 	for c := n.first_child; c != base.NIL_HANDLE; {
@@ -285,7 +285,7 @@ media_document_adopted :: proc(p: ^Page) {
 	pm.doc = p.doc
 	if !p.settings.media.enabled do return
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
-	_ = collections.array_append(&stack, p.doc.root)
+	_      = collections.array_append(&stack, p.doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -319,7 +319,7 @@ media_note_inserted :: proc(p: ^Page, node: base.Handle) {
 		return
 	}
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	_ = collections.array_append(&stack, node)
+	_      = collections.array_append(&stack, node)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -650,7 +650,7 @@ media_feed :: proc(el: ^Media_Element, data: []byte) {
 			media.mp4_init(el.mp4, sink, lim)
 		}
 	}
-	el.downloaded += len(data)
+	el.downloaded         += len(data)
 	err: media.Parse_Error = if el.is_webm { media.webm_feed(el.webm, data) } else { media.mp4_feed(el.mp4, data) }
 	if err != .None {
 		if el.task != base.NIL_HANDLE { fetch.cancel(p.loader, el.task); el.task = base.NIL_HANDLE }

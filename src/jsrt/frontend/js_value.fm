@@ -85,7 +85,7 @@ sb_init :: proc(b: ^String_Buffer, allocator: Allocator) {
 sb_putc :: proc(b: ^String_Buffer, c: u32) {
 	if c >= 0x10000 {
 		c1 := c - 0x10000
-		_ = collections.append_slice(&b.units, []u16 {u16(0xD800 + (c1 >> 10)), u16(0xDC00 + (c1 & 0x3FF))})
+		_   = collections.append_slice(&b.units, []u16 {u16(0xD800 + (c1 >> 10)), u16(0xDC00 + (c1 & 0x3FF))})
 	} else {
 		_ = collections.append(&b.units, u16(c))
 	}

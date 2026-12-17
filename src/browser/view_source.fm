@@ -36,11 +36,11 @@ span :: proc(sb: ^strings.Builder, class, s: string, colors: bool) {
 
 // The markup of the source page: a light HTML tokenizer (tags with their attributes, comments, doctype; text as is).
 source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
-	sb := strings.builder_make(len(src) * 2 + 1024, context.temp_allocator)
+	sb  := strings.builder_make(len(src) * 2 + 1024, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<!doctype html><meta charset=utf-8>")
 	_, _ = strings.builder_write_string(&sb, SOURCE_STYLE)
 	_, _ = strings.builder_write_string(&sb, "<pre>")
-	i := 0
+	i   := 0
 
 	for i < len(src) {
 		c := src[i]

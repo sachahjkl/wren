@@ -277,14 +277,14 @@ sty_word :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && 
 styles_keywords_after_build :: proc(tab: ^Tab, styles: ^Dev_Styles, property: string) {
 	if tab.page == nil do return
 	Effect :: struct { app: ^App, tab: u64, document: u32, styles: ^Dev_Styles, property: string }
-	app := the_app
+	app       := the_app
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return }
-	owned := strings.clone(property, allocator) or { return }
-	effect^ = {app, tab.id, tab.page.tag, styles, owned}
+	effect    := memory.new(Effect, allocator) or { return }
+	owned     := strings.clone(property, allocator) or { return }
+	effect^    = {app, tab.id, tab.page.tag, styles, owned}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
 			styles_keywords(tab, effect.styles, effect.property)
 			request_frames(effect.app, 1)

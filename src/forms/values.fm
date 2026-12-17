@@ -199,7 +199,7 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 		for part in strings.split_iterator(&parts, ",") {
 			if !first { _ = strings.builder_write_byte(&sb, ',') }
 			first = false
-			_, _ = strings.builder_write_string(&sb, trim_ascii_ws(part))
+			_, _  = strings.builder_write_string(&sb, trim_ascii_ws(part))
 		}
 
 		return strings.to_string(&sb)
@@ -590,7 +590,7 @@ option_value :: proc(f: ^Forms, o: base.Handle) -> string {
 option_text :: proc(f: ^Forms, o: base.Handle) -> string {
 	sb    := strings.builder_make(0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	_ = collections.append(&stack, o)
+	_      = collections.append(&stack, o)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})

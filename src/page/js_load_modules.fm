@@ -149,8 +149,8 @@ module_fetch :: proc(p: ^Page, key: string, type: Api_ModuleType, cors: Cors_Set
 	e.type  = type
 	e.cors  = cors
 	e.state = .Fetching
-	_ = collections.map_set(&ms.entries, e.key, e)
-	cred := cors == .Use_Credentials ?fetch.Credentials.Include: fetch.Credentials.Same_Origin
+	_       = collections.map_set(&ms.entries, e.key, e)
+	cred   := cors == .Use_Credentials ?fetch.Credentials.Include: fetch.Credentials.Same_Origin
 	if p.worker != nil {
 		// a worker's requests run on the interface thread (worker.odin): a record of the realm, relayed
 		h, f    := base.pool_insert(&p.fetches, Fetch {page = p, instance = max(u32), module = e})
@@ -194,7 +194,7 @@ module_arrived :: proc(p: ^Page, e: ^Module_Entry, source: []byte, failure: stri
 		e.state = .Failed
 		log(p, .Error, fmt.temp("module {}: {}", e.key, e.error))
 	} else {
-		_ = collections.append_slice(&e.source, source)
+		_       = collections.append_slice(&e.source, source)
 		e.state = .Fetched
 		if !compile_module_offthread(p, e) { module_prepare(p, e) }
 	}
@@ -256,8 +256,8 @@ js_worker_module_start :: proc(p: ^Page, root_url: string, source: []byte) {
 	e.key   = (strings.clone(root_url, context.allocator) or_else "")
 	e.cors  = .Anonymous
 	e.state = .Fetched
-	_ = collections.append_slice(&e.source, source)
-	_ = collections.map_set(&ms.entries, e.key, e)
+	_       = collections.append_slice(&e.source, source)
+	_       = collections.map_set(&ms.entries, e.key, e)
 	module_prepare(p, e)
 	g     := (memory.new(Module_Graph, context.allocator) or_else nil)
 	g.root = (strings.clone(root_url, context.allocator) or_else "")
@@ -378,8 +378,8 @@ module_graph_for_script :: proc(p: ^Page, sc: ^Page_Script, src: string, source:
 		e.key   = (strings.clone(g.root, context.allocator) or_else "")
 		e.cors  = cors
 		e.state = .Fetched
-		_ = collections.append_slice(&e.source, source)
-		_ = collections.map_set(&ms.entries, e.key, e)
+		_       = collections.append_slice(&e.source, source)
+		_       = collections.map_set(&ms.entries, e.key, e)
 		module_prepare(p, e)
 	}
 	_ = collections.array_append(&ms.graphs, g)
@@ -405,15 +405,15 @@ module_graph_failed :: proc(g: ^Module_Graph) -> bool { return g.state == .Faile
 // Where a graph stands: every module reachable from its root compiled, or one failed.
 @(private)
 graph_state :: proc(ms: ^Module_State, root: string) -> (Module_Graph_State, string) {
-	seen  := collections.map_make(string, bool, 16, context.temp_allocator)
-	stack := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.array_append(&stack, root)
+	seen    := collections.map_make(string, bool, 16, context.temp_allocator)
+	stack   := collections.array_make(string, 0, context.temp_allocator)
+	_        = collections.array_append(&stack, root)
 	pending := false
 
 	for stack.count > 0 {
 		k := (collections.array_pop(&stack) or_else {})
 		if (collections.map_get(&seen, k) or_else {}) do continue
-		_ = collections.map_set(&seen, k, true)
+		_  = collections.map_set(&seen, k, true)
 		e := (collections.map_get(&ms.entries, k) or_else {})
 		if e == nil do return .Failed, k
 		switch e.state {
@@ -631,7 +631,7 @@ import_map_register :: proc(p: ^Page, text: string, base_url: string) {
 			for sc, i in collections.array_to_slice(&ms.scopes) { if sc.prefix == pu.href { idx = i; break } }
 
 			if idx < 0 {
-				_ = collections.array_append(&ms.scopes, Import_Map_Scope {prefix = (strings.clone(pu.href, context.allocator) or_else "")})
+				_   = collections.array_append(&ms.scopes, Import_Map_Scope {prefix = (strings.clone(pu.href, context.allocator) or_else "")})
 				idx = ms.scopes.count - 1
 			}
 			specifier_map_merge(p, &ms.scopes.data[idx].imports, mo, &b)

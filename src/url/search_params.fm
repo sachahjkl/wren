@@ -93,7 +93,7 @@ utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> stri
 
 		if !ok { _, _ = strings.builder_write_rune(&out, rune(0xFFFD)); i = j; continue }
 		_, _ = strings.builder_write_rune(&out, cp)
-		i = j
+		i    = j
 	}
 
 	return strings.to_string(&out)

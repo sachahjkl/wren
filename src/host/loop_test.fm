@@ -241,11 +241,13 @@ blocking_jobs_run_off_thread_and_complete_on_loop :: proc(t: ^testing.T) {
 @(private = "file")
 wait_for_posts :: proc(loop: ^Loop, counter: ^Counter, expected: int) -> bool {
 	start := time.monotonic_now()
+
 	for counter.n < expected {
 		remaining := 10 * time.Second - time.monotonic_since(start)
 		if remaining <= 0 do return false
 		loop_wait(loop, int((remaining + time.Millisecond - 1) / time.Millisecond))
 	}
+
 	return true
 }
 
@@ -259,7 +261,7 @@ blocking_jobs_submit_while_admission_is_busy :: proc(t: ^testing.T) {
 	defer blocking_destroy(&pool)
 
 	Probe :: struct {
-		pool: ^Blocking_Pool,
+		pool:      ^Blocking_Pool,
 		submitted: Counter,
 		completed: int,
 	}

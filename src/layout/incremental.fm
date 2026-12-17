@@ -677,7 +677,7 @@ removed_boxes :: proc(l: ^Layout, doc: ^dom.Document, changes: []dom.Journal_Ent
 subtree_size :: proc(l: ^Layout, bi: i32) -> int {
 	n     := 0
 	stack := collections.array_make(i32, 32, context.temp_allocator)
-	_ = collections.append(&stack, bi)
+	_      = collections.append(&stack, bi)
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
@@ -773,7 +773,7 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 	for &e in changes {
 		h := e.node
 		if collections.has(&done, h) do continue
-		_ = collections.set(&done, h, true)
+		_   = collections.set(&done, h, true)
 		bi := live_box(l, h)
 		el := style.style_of(st, h)
 		if bi == NONE {
@@ -792,7 +792,7 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 		// its generated boxes: children of its box, or of the anonymous blocks wrapping its inline content (an inline
 		// ::before beside block children)
 		pseudos := collections.array_make(i32, 8, context.temp_allocator)
-		_ = collections.append(&pseudos, bi)
+		_        = collections.append(&pseudos, bi)
 
 		for pseudos.count > 0 {
 			x := (collections.pop(&pseudos) or_else {})
@@ -895,8 +895,8 @@ keep_segs :: proc(c: ^Ctx, bi: i32, segs: []Seg) {
 	s   := &c.l.inc
 	inf := &s.info.data[bi]
 	s.dead_segs += int(inf.segs[1] - inf.segs[0])
-	n := i32(s.segs.count)
-	_ = collections.append_slice(&s.segs, segs)
+	n       := i32(s.segs.count)
+	_        = collections.append_slice(&s.segs, segs)
 	inf.segs = {n, n + i32(len(segs))}
 }
 
@@ -917,8 +917,8 @@ compact_lines :: proc(l: ^Layout) {
 
 		for &inf, i in collections.to_slice(&s.info) {
 			if .Dead in l.boxes.data[i].flags || inf.segs[1] <= inf.segs[0] { inf.segs = {}; continue }
-			n := i32(segs.count)
-			_ = collections.append_slice(&segs, collections.to_slice(&s.segs)[inf.segs[0]:inf.segs[1]])
+			n       := i32(segs.count)
+			_        = collections.append_slice(&segs, collections.to_slice(&s.segs)[inf.segs[0]:inf.segs[1]])
 			inf.segs = {n, i32(segs.count)}
 		}
 
@@ -943,12 +943,12 @@ compact_lines :: proc(l: ^Layout) {
 		// a context's fragments are contiguous: one copy, the lines shifted by as much
 		fa, fb := l.lines.data[b.lines[0]].frags[0], l.lines.data[b.lines[1] - 1].frags[1]
 		d      := i32(frags.count) - fa
-		_ = collections.append_slice(frags, collections.to_slice(&l.frags)[fa:fb])
+		_       = collections.append_slice(frags, collections.to_slice(&l.frags)[fa:fb])
 
 		for li in b.lines[0]..<b.lines[1] {
 			ln       := l.lines.data[li]
 			ln.frags += d
-			_ = collections.append(lines, ln)
+			_         = collections.append(lines, ln)
 		}
 
 		b.lines = {l0, i32(lines.count)}

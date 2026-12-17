@@ -169,7 +169,7 @@ cr_op :: proc(dst, a, b: ^Char_Range, op: Set_Op) {
 		case .Sub: is_in = in_a && !in_b
 		}
 		if is_in != in_out {
-			_ = collections.append(&dst.points, v)
+			_      = collections.append(&dst.points, v)
 			in_out = is_in
 		}
 	}

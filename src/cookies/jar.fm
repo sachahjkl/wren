@@ -42,7 +42,7 @@ jar_destroy :: proc(j: ^Jar) {
 add :: proc(j: ^Jar, c: Cookie) {
 	n     := c
 	n.site = site_of(n.domain)
-	_ = collections.append(&j.cookies, n)
+	_      = collections.append(&j.cookies, n)
 	if v := collections.get_ptr(&j.per_site, n.site); v != nil {
 		v^ += 1
 	} else {
@@ -319,7 +319,7 @@ delete_matching :: proc(j: ^Jar, domain: string) -> int {
 
 // Live cookies that apply to `host` (path, Secure and SameSite aside): what "this site has N cookies" means to a user.
 count_for_host :: proc(j: ^Jar, host: string, now: i64 = now_ms()) -> int {
-	n   := 0
+	n := 0
 
 	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms != 0 && c.expires_ms <= now do continue
@@ -437,8 +437,8 @@ escape :: proc(s: string, allocator: Allocator = context.temp_allocator) -> stri
 serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocator) -> string {
 	nowv := now == 0 ?now_ms(): now
 	sb   := strings.builder_make(0, allocator)
-	_, _ = strings.builder_write_string(&sb, MAGIC)
-	_ = strings.builder_write_byte(&sb, '\n')
+	_, _  = strings.builder_write_string(&sb, MAGIC)
+	_     = strings.builder_write_byte(&sb, '\n')
 
 	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms == 0 || c.expires_ms <= nowv do continue // session and expired cookies are not persisted

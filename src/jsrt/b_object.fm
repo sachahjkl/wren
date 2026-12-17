@@ -840,7 +840,7 @@ symbol_for :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value
 	sym := symbol_new_raw(rt, mk_str(key), false)
 	sym.is_registered = true
 	sym.gc |= u8(1 << 4)
-	_ = collections.set(&rt.symbol_registry, a, sym)
+	_       = collections.set(&rt.symbol_registry, a, sym)
 	return mk_sym(sym)
 }
 

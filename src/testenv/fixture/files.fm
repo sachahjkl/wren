@@ -17,10 +17,10 @@ Folder :: struct { path: string, create, clear: bool }
 folder :: proc(path: string, create: bool = true, clear: bool = false) {
 	job := Folder {.path, .create, .clear}
 	run(proc(data: rawptr) {
-		job := (^Folder)(data)
-		if job.clear { _ = base.remove_tree(job.path) }
-		if job.create && os.make_directory_all(job.path) != .None { panic("cannot create the fixture folder") }
-	}, &job)
+			job := (^Folder)(data)
+			if job.clear { _ = base.remove_tree(job.path) }
+			if job.create && os.make_directory_all(job.path) != .None { panic("cannot create the fixture folder") }
+		}, &job)
 }
 
 remove_tree :: proc(path: string) { folder(path, create = false, clear = true) }
@@ -31,10 +31,10 @@ File_Read :: struct { path: string, text: string }
 read_text :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
 	job := File_Read {.path}
 	run(proc(data: rawptr) {
-		job := (^File_Read)(data)
-		bytes, _ := base.file_read_all(job.path, os.heap_allocator())
-		job.text = string(bytes)
-	}, &job)
+			job      := (^File_Read)(data)
+			bytes, _ := base.file_read_all(job.path, os.heap_allocator())
+			job.text  = string(bytes)
+		}, &job)
 	defer memory.free(job.text, os.heap_allocator())
 	return strings.clone(job.text, allocator) or_else ""
 }

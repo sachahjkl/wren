@@ -123,7 +123,7 @@ node :: proc(k: Node_Kind) -> ^Node {
 @(private)
 new_class :: proc(p: ^Parser) -> ^Class {
 	c := (memory.new(Class, context.allocator) or_else nil)
-	_ = collections.append(&p.re.classes, c)
+	_  = collections.append(&p.re.classes, c)
 	return c
 }
 
@@ -142,11 +142,11 @@ parse_alt :: proc(p: ^Parser, depth: int) -> ^Node {
 	first := parse_concat(p, depth)
 	if peek(p) != '|' do return first
 	alt := node(.Alt)
-	_ = collections.append(&alt.children, first)
+	_    = collections.append(&alt.children, first)
 
 	for p.ok && peek(p) == '|' {
 		p.i += 1
-		_ = collections.append(&alt.children, parse_concat(p, depth))
+		_    = collections.append(&alt.children, parse_concat(p, depth))
 	}
 
 	return alt
@@ -162,7 +162,7 @@ parse_concat :: proc(p: ^Parser, depth: int) -> ^Node {
 		atom := parse_atom(p, depth)
 		if !p.ok do break
 		atom = parse_quantifier(p, atom)
-		_ = collections.append(&cat.children, atom)
+		_    = collections.append(&cat.children, atom)
 	}
 
 	return cat
@@ -413,16 +413,16 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 		p.i   += 1
 		it, _ := pred_escape(c)
 		cls   := new_class(p)
-		_ = collections.append(&cls.items, it)
-		n    := node(.Class)
-		n.cls = cls
+		_      = collections.append(&cls.items, it)
+		n     := node(.Class)
+		n.cls  = cls
 		return n
 	case 'p', 'P':
 		p.i    += 1
 		it, ok := parse_property(p, c == 'P')
 		if !ok do return fail(p)
-		cls := new_class(p)
-		_ = collections.append(&cls.items, it)
+		cls  := new_class(p)
+		_     = collections.append(&cls.items, it)
 		n    := node(.Class)
 		n.cls = cls
 		return n
@@ -550,7 +550,7 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		for c, i in collections.to_slice(&n.children) {
 			if i < n.children.count - 1 {
 				split := re.insts.count
-				_ = collections.append(&re.insts, Inst {op = .Split})
+				_      = collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[split].x = re.insts.count
 				if !emit(re, c, limit) do return false
 				_ = collections.append(&jumps, re.insts.count)
@@ -576,7 +576,7 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		if n.max < 0 {
 			// L1: split L2, L3; L2: e; jmp L1; L3:
 			l1 := re.insts.count
-			_ = collections.append(&re.insts, Inst {op = .Split})
+			_   = collections.append(&re.insts, Inst {op = .Split})
 			re.insts.data[l1].x = re.insts.count
 			if !emit(re, e, limit) do return false
 			_ = collections.append(&re.insts, Inst {op = .Jmp, x = l1})
@@ -587,7 +587,7 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 
 			for _ in n.min..<n.max {
 				s := re.insts.count
-				_ = collections.append(&re.insts, Inst {op = .Split})
+				_  = collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[s].x = re.insts.count
 				_ = collections.append(&splits, s)
 				if !emit(re, e, limit) do return false

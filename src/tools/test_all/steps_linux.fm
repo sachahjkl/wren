@@ -41,8 +41,8 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		pkg      := fmt.to_string("src/{}", p)
 		out      := fmt.to_string("build/linux/{}{}", name, suffix)
 		all_defs := collections.array_make(string, len(defines) + 2, context.allocator)
-		_ = collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
-		_ = collections.append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
+		_         = collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
+		_         = collections.append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
 
 		for d in defines { _ = collections.append(&all_defs, d) }
 
@@ -55,7 +55,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 				defines     = collections.to_slice(&all_defs),
 			}, context.allocator)
 		actions := collections.array_make(Action, 3, context.allocator)
-		_ = collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
+		_        = collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
 		if len(plan.link_cmd) > 0 { _ = collections.append(&actions, Command { argv = plan.link_cmd }) }
 		_ = collections.append(&actions, Command {argv = strs(out), rule = .Says_Successful})
 		_ = collections.append(t, Step {name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})

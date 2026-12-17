@@ -248,9 +248,9 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 		_ = collections.append_slice(b, body)
 	}
 	module := collections.array_make(u8, 0, allocator)
-	_ = collections.reserve(&module, len(image) + full_code.count - (code_at[1] - code_at[0]) + 256)
-	_ = collections.append_slice(&module, image[:8])
-	r = Reader {b = image, pos = 8}
+	_       = collections.reserve(&module, len(image) + full_code.count - (code_at[1] - code_at[0]) + 256)
+	_       = collections.append_slice(&module, image[:8])
+	r       = Reader {b = image, pos = 8}
 
 	for r.pos < len(image) {
 		start := r.pos

@@ -117,7 +117,7 @@ html_add_text :: proc(r: ^Html_Rule, arg: string, negate: bool) {
 		}
 	}
 	o.text = (strings.clone(a, context.allocator) or_else "")
-	_ = collections.append(&r.ops, o)
+	_      = collections.append(&r.ops, o)
 }
 
 @(private = "file")
@@ -138,7 +138,7 @@ html_add_attr :: proc(r: ^Html_Rule, test: string, negate: bool) -> bool {
 	}
 	if o.attr == "" { memory.free(o.attr, context.allocator); return false }
 	o.want = (strings.clone(want, context.allocator) or_else "")
-	_ = collections.append(&r.ops, o)
+	_      = collections.append(&r.ops, o)
 	return true
 }
 
@@ -356,7 +356,7 @@ html_doc_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)
 	_ = collections.append_slice(&f.hold, chunk)
 	if f.hold.count > f.max {
 		f.through = true
-		_ = collections.append_slice(out, collections.to_slice(&f.hold))
+		_         = collections.append_slice(out, collections.to_slice(&f.hold))
 		collections.clear(&f.hold)
 	}
 }
@@ -367,7 +367,7 @@ html_doc_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	if f.through || f.hold.count == 0 do return
 	text := string(collections.to_slice(&f.hold))
 	emit := html_apply(f, text)
-	_ = collections.append_slice(out, transmute([]byte) emit)
+	_     = collections.append_slice(out, transmute([]byte) emit)
 	collections.clear(&f.hold)
 }
 
@@ -448,7 +448,7 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 	for rg in collections.to_slice(&ranges) {
 		if rg.start < at do continue // inside an already-removed range
 		_, _ = strings.builder_write_string(&sb, text[at:rg.start])
-		at = rg.end
+		at   = rg.end
 	}
 
 	_, _ = strings.builder_write_string(&sb, text[at:])

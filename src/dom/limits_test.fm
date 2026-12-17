@@ -44,7 +44,7 @@ unmute_reports_a_batch_in_order :: proc(t: ^testing.T) {
 			user = &log,
 			inserted = proc(user: rawptr, d: ^Document, node: base.Handle) {
 				l := (^Hook_Log)(user)
-				_ = collections.append(&l.seen, node)
+				_  = collections.append(&l.seen, node)
 				if node == l.trigger {
 					hooks_mute(d)
 					append_child(d, l.parent, l.extra)

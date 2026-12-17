@@ -70,7 +70,7 @@ main :: proc() {
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".txt") do continue
 		data := os.read_entire_file(fi.fullpath, context.allocator) or_continue
-		_ = collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
+		_     = collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
 		total_bytes += len(data)
 		id += 1
 	}
@@ -151,7 +151,7 @@ main :: proc() {
 				_ = collections.append(&items, Item {blocked_urls.data[rnd(&rng) % u64(blocked_urls.count)], src, ty})
 			} else if rnd(&rng) % 100 < 50 {
 				host := CDNS[rnd(&rng) % u64(len(CDNS))]
-				_ = collections.append(&items, Item {(strings.concatenate([]string {"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
+				_     = collections.append(&items, Item {(strings.concatenate([]string {"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			} else {
 				_ = collections.append(&items, Item {(strings.concatenate([]string {"https://", site, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			}

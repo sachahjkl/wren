@@ -130,7 +130,7 @@ profile_thread :: proc(p: ^Profile) {
 		dt      := f64(now - last_time) / TICKS_PER_SECOND
 		tree    := f64(cpu - last_cpu) / TICKS_PER_SECOND / dt
 		machine := f64((kernel - last_kernel) + (user - last_user) - (idle - last_idle)) / TICKS_PER_SECOND / dt
-		_, _ = fmt.write(&p.timeline, "{:.3f}\t{:.3f}\t{:.3f}\t{}\n", f64(now - p.began) / TICKS_PER_SECOND, tree, machine, running)
+		_, _     = fmt.write(&p.timeline, "{:.3f}\t{:.3f}\t{:.3f}\t{}\n", f64(now - p.began) / TICKS_PER_SECOND, tree, machine, running)
 		last_cpu, last_time, last_idle, last_kernel, last_user = cpu, now, idle, kernel, user
 	}
 }
@@ -144,8 +144,8 @@ profile_begin :: proc() -> ^Profile {
 	h, mi, s := time.clock(t)
 	p.base    = fmt.to_string("{}/{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}", PROFILE_DIR, y, int(mo), d, h, mi, s)
 	_         = os.make_directory_all(PROFILE_DIR)
-	_, _ = strings.builder_write_string(&p.timeline, "t\ttree_cores\tmachine_cores\tprocesses\n")
-	p.thread = thread.create_and_start_with_poly_data(p, profile_thread, context)
+	_, _      = strings.builder_write_string(&p.timeline, "t\ttree_cores\tmachine_cores\tprocesses\n")
+	p.thread  = thread.create_and_start_with_poly_data(p, profile_thread, context)
 	return p
 }
 
@@ -159,7 +159,7 @@ profile_spawn :: proc(p: ^Profile, r: ^Step_Run, argv: []string, c: Command) -> 
 profile_end :: proc(p: ^Profile) {
 	p.stop.store(true, .Release)
 	thread.join(p.thread)
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = strings.builder_write_string(&b, "pid\tname\tstart\twall\tcpu\tcmd\n")
 	now := file_time_now()
 
@@ -167,7 +167,7 @@ profile_end :: proc(p: ^Profile) {
 		create, exit, cpu := times_of(s.handle)
 		end        := exit == 0 ?now: exit
 		command, _ := strings.replace_all(s.command, "\t", " ", context.allocator)
-		_, _ = fmt.write(&b, "{}\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\n", s.pid, s.name, f64(create - p.began) / TICKS_PER_SECOND, f64(end - create) / TICKS_PER_SECOND, f64(cpu) / TICKS_PER_SECOND, command)
+		_, _        = fmt.write(&b, "{}\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\n", s.pid, s.name, f64(create - p.began) / TICKS_PER_SECOND, f64(end - create) / TICKS_PER_SECOND, f64(cpu) / TICKS_PER_SECOND, command)
 		win.CloseHandle(s.handle)
 	}
 
@@ -233,8 +233,8 @@ programs_of :: proc(rows: []Row) -> []Program {
 
 	for r in rows {
 		list := (collections.get(&by, r.name) or_else {})
-		_ = collections.append(&list, r)
-		_ = collections.set(&by, r.name, list)
+		_     = collections.append(&list, r)
+		_     = collections.set(&by, r.name, list)
 	}
 
 	out := collections.array_make(Program, 0, context.temp_allocator)

@@ -339,7 +339,7 @@ wt_trap_text :: proc(t: wt_trap, allocator: Allocator = context.allocator) -> st
 	wasm_trap_message(t, &msg)
 	text := trim_nul(msg.data[:msg.size])
 	b    := strings.builder_make(allocator = allocator)
-	_, _ = strings.builder_write_string(&b, text)
+	_, _  = strings.builder_write_string(&b, text)
 	if !strings.contains(text, "wasm backtrace") {
 		frames: wt_ptr_vec
 		wasm_trap_trace(t, &frames)
@@ -511,7 +511,7 @@ tidy_error :: proc(text: string) -> string {
 		r := strings.trim_space(raw)
 		if r == "" do continue
 		if !first { _, _ = strings.builder_write_string(&b, ": ") }
-		_, _ = strings.builder_write_string(&b, r)
+		_, _  = strings.builder_write_string(&b, r)
 		first = false
 	}
 
@@ -709,7 +709,7 @@ wt_call_indirect :: proc(inst: ^Instance, table_index: u32, buf: []u32, argc: in
 	if !found {
 		_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 		sig = wt_sig_of(s.ctx, &f)
-		_ = collections.set(&s.indirect, key, sig)
+		_   = collections.set(&s.indirect, key, sig)
 	}
 	return wt_call(inst, &f, &sig, buf, argc)
 }

@@ -144,7 +144,7 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 		if !ok do return
 		m := (memory.new(Module, context.allocator) or_else nil)
 		m^ = Module {.name, .doc, .pos, .attrs, decls = collections.array_make(^Decl, 0, context.allocator), .partial, .file}
-		_ = collections.append(&api.modules, m)
+		_  = collections.append(&api.modules, m)
 		if !expect_punct(&p, "{") do return
 
 		for !is_punct(&p, "}") && p.tok.kind != .EOF && !p.failed { parse_item(&p, m) }

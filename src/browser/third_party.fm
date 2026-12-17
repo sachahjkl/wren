@@ -73,7 +73,7 @@ LICENSE_TEXTS := [14]License_Text {
 // All license texts embedded in this build (includes the Direct3D 12 Agility SDK terms in Windows builds that embed D3D12Core.dll.zlib).
 license_texts :: proc(allocator: Allocator = context.temp_allocator) -> []License_Text {
 	out := collections.array_make(License_Text, len(LICENSE_TEXTS) + 1, allocator)
-	_ = collections.append_slice(&out, LICENSE_TEXTS)
+	_    = collections.append_slice(&out, LICENSE_TEXTS)
 	#if len(AGILITY_SDK_LICENSE) > 0 {
 		_ = collections.append(&out, License_Text {"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
 	}
@@ -140,7 +140,7 @@ plain :: proc(s: string) -> string {
 			end   := close >= 0 ?strings.index_byte(s[i + close:], ')'): -1
 			if close > 0 && end > 0 {
 				_, _ = strings.builder_write_string(&out, s[i + 1:i + close])
-				i += close + end + 1
+				i   += close + end + 1
 			} else { _ = strings.builder_write_byte(&out, '['); i += 1 }
 		case:
 			_ = strings.builder_write_byte(&out, s[i]); i += 1

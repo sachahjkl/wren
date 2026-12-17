@@ -92,6 +92,7 @@ main :: proc() {
 	failed := 0
 
 	#if base.QUEUE_MEMORY { base.memory_queue_start() }
+
 	for entry in to_run {
 		memory.free_all(context.temp_allocator)
 		_ = os.write_standard_output(fmt.temp("[RUN] {}\n", entry.name))

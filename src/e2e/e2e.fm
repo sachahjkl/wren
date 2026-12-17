@@ -153,9 +153,9 @@ Session :: struct {
 set_environment :: proc "contextless" () {
 	context = base.process_context()
 	stacks_command()
-	_ = os.set_env("WREN_DESKTOP_INTEGRATION", "off")
-	_ = os.set_env("WREN_AUDIO_OUTPUT", "null")
-	_ = os.set_env("WREN_SINGLE_INSTANCE", "off")
+	_     = os.set_env("WREN_DESKTOP_INTEGRATION", "off")
+	_     = os.set_env("WREN_AUDIO_OUTPUT", "null")
+	_     = os.set_env("WREN_SINGLE_INSTANCE", "off")
 	root := repo_root()
 	// (a test's relative paths, and the test server's files, are the repository's)
 	_ = os.change_directory(root)
@@ -218,7 +218,7 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	if !o.own_thread { testing.cleanup(t, proc(p: rawptr) { end_of_test((^Session)(p)) }, s) }
 
 	args := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
+	_     = collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
 	if o.dpi > 0 { _ = collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
 	// (nothing of the machine's or the internet's in a test: the content blocker's lists stay where they are; no GPU process a test
 	// does not ask for, which every page's first paint would start ahead)

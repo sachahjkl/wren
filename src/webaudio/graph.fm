@@ -176,7 +176,7 @@ add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
 		g.nodes.data[n.id] = n
 	} else {
 		n.id = i32(g.nodes.count)
-		_ = collections.append(&g.nodes, n)
+		_    = collections.append(&g.nodes, n)
 	}
 	n.inputs, _  = memory.make_slice(Input, inputs, context.allocator)
 	n.outputs, _ = memory.make_slice(Bus, outputs, context.allocator)
@@ -397,14 +397,14 @@ order_graph :: proc(g: ^Graph) {
 		walking: for root in collections.to_slice(&g.nodes) {
 			if root == nil || root.mark != MARK_NONE do continue
 			collections.clear(&g.walk)
-			_ = collections.append(&g.walk, Walk_Step {root, 0})
+			_         = collections.append(&g.walk, Walk_Step {root, 0})
 			root.mark = MARK_OPEN
 
 			for g.walk.count > 0 {
 				top := &g.walk.data[g.walk.count - 1]
 				if top.next >= top.node.deps.count {
 					top.node.mark = MARK_DONE
-					_ = collections.append(&g.order, top.node)
+					_    = collections.append(&g.order, top.node)
 					_, _ = collections.pop(&g.walk)
 					continue
 				}
@@ -412,7 +412,7 @@ order_graph :: proc(g: ^Graph) {
 				top.next += 1
 				if dep.mark == MARK_NONE {
 					dep.mark = MARK_OPEN
-					_ = collections.append(&g.walk, Walk_Step {dep, 0})
+					_        = collections.append(&g.walk, Walk_Step {dep, 0})
 				} else if dep.mark == MARK_OPEN {
 					// a cycle: from `dep` to the top of the walk
 					first := 0

@@ -112,7 +112,7 @@ fold :: proc(s: string, exact: bool) -> (out: string, back: []i32) {
 
 	for r, i in s {
 		buf, n := utf8.encode_rune(unicode.to_lower(r))
-		_, _ = strings.builder_write_bytes(&sb, buf[:n])
+		_, _    = strings.builder_write_bytes(&sb, buf[:n])
 
 		for _ in 0..<n { _ = collections.append(&m, i32(i)) }
 	}
@@ -162,7 +162,7 @@ find_update :: proc(app: ^App, t: ^Tab) {
 		e, eok := lay.flat_to_pos(ft, b, end = true)
 		if !sok || !eok do continue
 		idx := fs.matches.count
-		_ = collections.append(&fs.matches, Find_Match {s, e})
+		_    = collections.append(&fs.matches, Find_Match {s, e})
 
 		// its parts per text node, for the painter
 		for r in ft.runs {

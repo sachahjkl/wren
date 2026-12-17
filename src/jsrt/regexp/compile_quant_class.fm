@@ -102,7 +102,7 @@ compile_class :: proc(c: ^Compiler, spec: ^Class_Spec) {
 	}
 
 	idx := c.ranges.count
-	_ = collections.append(&c.ranges, cr)
+	_    = collections.append(&c.ranges, cr)
 	emit_op(c, .Range) // negation already folded into the range contents
 	emit_u32(c, u32(idx))
 }

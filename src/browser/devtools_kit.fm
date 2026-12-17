@@ -469,7 +469,7 @@ dt_filter_prepare :: proc(f: ^Dt_Filter) -> u64 {
 	for term in strings.fields_iterator(&it) {
 		neg := len(term) > 1 && term[0] == '-'
 		t   := neg ?term[1:]: term
-		_ = collections.append(&f.terms, Dt_Term {text = (strings.clone(t, context.allocator) or_else ""), .neg})
+		_    = collections.append(&f.terms, Dt_Term {text = (strings.clone(t, context.allocator) or_else ""), .neg})
 	}
 
 	return ser

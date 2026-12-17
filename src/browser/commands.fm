@@ -99,13 +99,13 @@ command_run :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
 	if ui.frame_effects_deferred() && !c.chrome_only {
 		Effect :: struct { app: ^App, tab: u64, command_id: string }
 		allocator := ui.frame_effect_allocator()
-		effect := memory.new(Effect, allocator) or { return false }
-		id := strings.clone(c.id, allocator) or { return false }
-		effect^ = {app, t.id if t != nil else 0, id}
+		effect    := memory.new(Effect, allocator) or { return false }
+		id        := strings.clone(c.id, allocator) or { return false }
+		effect^    = { app, t.id if t != nil else 0, id }
 		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 				effect := (^Effect)(data)
-				app := effect.app
-				tab := tab_find(app, effect.tab)
+				app    := effect.app
+				tab    := tab_find(app, effect.tab)
 				if effect.tab != 0 && tab == nil do return
 				cmd := command(app, effect.command_id)
 				if cmd != nil && cmd.run != nil && command_enabled(app, tab, cmd) {
@@ -249,10 +249,10 @@ Command_Def :: struct {
 // Registers a command: its name is new, its icon comes from command_icons.odin.
 command_add :: proc(r: ^Command_Registry, c: Command) {
 	assert(!collections.has(&r.index, c.id), "commands: duplicate name")
-	_ = collections.set(&r.index, c.id, r.list.count)
+	_      = collections.set(&r.index, c.id, r.list.count)
 	c     := c
 	c.icon = command_icon(c.id)
-	_ = collections.append(&r.list, c)
+	_      = collections.append(&r.list, c)
 }
 
 @(private)

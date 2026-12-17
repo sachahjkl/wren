@@ -199,7 +199,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	dir := (strings.concatenate([]string {"build/test_storage_profile_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "") // (its run under AddressSanitizer may be going on beside it)
-	_ = testenv.remove_tree(dir)
+	_    = testenv.remove_tree(dir)
 	defer _ = testenv.remove_tree(dir)
 
 	m := (memory.new(Storage_Manager, context.allocator) or_else nil)

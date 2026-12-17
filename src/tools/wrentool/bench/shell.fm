@@ -174,7 +174,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 		if n.kind == "resize" { for k < frames.count && frames.data[k].width != n.width { k += 1 } }
 		if k >= frames.count do continue
 		ms := ms_of(frames.data[k].presented - n.at, freq)
-		_ = collections.append(&all, ms)
+		_   = collections.append(&all, ms)
 
 		for name_, i in KINDS { if name_ == n.kind { _ = collections.append(&by_kind[i], ms) } }
 	}

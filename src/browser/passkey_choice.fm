@@ -32,9 +32,9 @@ Passkey_Choice :: struct {
 	rp_id:        string, // owned
 	hash:         string, // owned: base64url SHA-256 of the clientDataJSON the passkey signs
 	rows:         collections.Array(vault.Passkey_Row), // owned: Choosing, the Vault's passkeys of the site
-	sel:    int, // the row Up, Down and Enter act on (the last one: the platform)
-	picked: Maybe(int), // the row the person chose in the view's last build (the last one: the platform)
-	view:   Window_View, // where the question is shown (views.odin)
+	sel:     int, // the row Up, Down and Enter act on (the last one: the platform)
+	picked:  Maybe(int), // the row the person chose in the view's last build (the last one: the platform)
+	view:    Window_View, // where the question is shown (views.odin)
 	answers: collections.Array(Choice_Answer),
 	answer_timer: base.Handle,
 }
@@ -65,7 +65,7 @@ Choice_Answer :: struct { page_id, ticket: u64, how: Choice_End }
 @(private = "file")
 passkey_choice_end_later :: proc(app: ^App, how: Choice_End) {
 	c := &app.passkey_choice
-	_ = collections.append(&c.answers, {c.page_id, c.ticket, how})
+	_  = collections.append(&c.answers, {c.page_id, c.ticket, how})
 	if c.answer_timer == base.NIL_HANDLE {
 		c.answer_timer = host.set_timer(&app.loop, 0, 0, passkey_choice_answers, app)
 	}
@@ -73,10 +73,11 @@ passkey_choice_end_later :: proc(app: ^App, how: Choice_End) {
 
 @(private = "file")
 passkey_choice_answers :: proc(data: rawptr) {
-	c := &(^App)(data).passkey_choice
+	c       := &(^App)(data).passkey_choice
 	answers := c.answers
 	c.answers, c.answer_timer = {}, base.NIL_HANDLE
 	defer collections.destroy(&answers)
+
 	for answer in collections.to_slice(&answers) {
 		switch answer.how {
 		case .Platform: page.webauthn_provider_platform(answer.page_id, answer.ticket)

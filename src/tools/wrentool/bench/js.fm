@@ -146,9 +146,9 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 	profile := scratch("edge")
 	defer base.remove_tree(profile)
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&cmd, edge_exe())
-	_ = collections.append_slice(&cmd, EDGE_ARGS)
-	_ = collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
+	_    = collections.append(&cmd, edge_exe())
+	_    = collections.append_slice(&cmd, EDGE_ARGS)
+	_    = collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
 	text, finished := run_text(collections.to_slice(&cmd))
 	if !finished do return "", false
 	start := strings.index_string(text, EDGE_RESULTS_OPEN)
@@ -256,7 +256,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	}
 
 	columns := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&columns, "benchmark")
+	_        = collections.append(&columns, "benchmark")
 
 	for e in Engine { if e in engines { _ = collections.append(&columns, ENGINE_LABELS[e]) } }
 
@@ -292,7 +292,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 @(private = "file")
 octane_row :: proc(r: ^Report, name: string, engines: bit_set[Engine], v: [Engine]f64) {
 	cells := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&cells, name)
+	_      = collections.append(&cells, name)
 
 	for e in Engine { if e in engines { _ = collections.append(&cells, figure(v[e], 0)) } }
 
@@ -317,19 +317,19 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 	case .Native:
 		script := fmt.temp("{}/native_{}.js", OUT_DIR, b.name)
 		text   := strings.builder_make(0, context.temp_allocator)
-		_, _ = strings.builder_write_string(&text, NATIVE_PRELUDE)
+		_, _    = strings.builder_write_string(&text, NATIVE_PRELUDE)
 		write_octane_file(&text, "base.js")
 
 		for file in b.files { write_octane_file(&text, file) }
 
 		_, _ = strings.builder_write_string(&text, OCTANE_RUNNER)
-		_ = os.write_entire_file(script, transmute([]u8)(strings.to_string(&text)))
+		_    = os.write_entire_file(script, transmute([]u8)(strings.to_string(&text)))
 		printed, _ := run_text({tools.qjs, "--script", script})
 		score, has  = last_score(printed)
 		return printed, score, has
 	case .Edge:
 		tags := strings.builder_make(0, context.temp_allocator)
-		_, _ = fmt.write(&tags, `<script src="octane/base.js"></script>`)
+		_, _  = fmt.write(&tags, `<script src="octane/base.js"></script>`)
 
 		for file in b.files { _, _ = fmt.write(&tags, "\n<script src=\"octane/{}\"></script>", file) }
 
@@ -345,8 +345,8 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 @(private = "file")
 write_octane_file :: proc(b: ^strings.Builder, file: string) {
 	data, _ := os.read_entire_file(fmt.temp("{}/{}", tooling.OCTANE_DIR, file), context.temp_allocator)
-	_, _ = strings.builder_write_string(b, string(data))
-	_ = strings.builder_write_byte(b, '\n')
+	_, _     = strings.builder_write_string(b, string(data))
+	_        = strings.builder_write_byte(b, '\n')
 }
 
 @(private = "file")
@@ -381,11 +381,11 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 			text: string
 			if e == .Wasm {
 				cmd := collections.array_make(string, 0, context.temp_allocator)
-				_ = collections.append_slice(&cmd, []string {jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
+				_    = collections.append_slice(&cmd, []string {jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
 
 				for p in o.prefs { _ = collections.append_slice(&cmd, []string { "--pref", p }) }
 
-				_ = collections.append(&cmd, file_url(DOM_PAGE))
+				_       = collections.append(&cmd, file_url(DOM_PAGE))
 				text, _ = run_text(collections.to_slice(&cmd))
 			} else {
 				text, _ = edge_dump(DOM_PAGE)
@@ -398,8 +398,8 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 				if !slice_has(collections.to_slice(&order), fields[1]) { _ = collections.append(&order, fields[1]) }
 				cases := &values[e]
 				list  := (collections.get(cases, fields[1]) or_else {})
-				_ = collections.append(&list, fields[2])
-				_ = collections.set(cases, fields[1], list)
+				_      = collections.append(&list, fields[2])
+				_      = collections.set(cases, fields[1], list)
 			}
 		}
 	}

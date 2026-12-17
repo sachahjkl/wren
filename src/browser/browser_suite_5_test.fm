@@ -395,7 +395,7 @@ session_damaged_files :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(urls), 1)
 	testing.expect_value(t, cur, 0)
 	// the tab count is capped
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "wren-session 1\n")
 
 	for _ in 0..<50 { _, _ = strings.builder_write_string(&sb, "tab https://a/\n") }

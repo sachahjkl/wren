@@ -61,7 +61,7 @@ kind_name :: proc(k: platform.Event_Kind) -> string {
 
 @(private = "file")
 event_json :: proc(b: ^strings.Builder, re: Rec_Event) {
-	e := re.ev
+	e   := re.ev
 	_, _ = fmt.write(b, `{{"t":{:.2f},"kind":"{}"`, re.t_ms, kind_name(e.kind))
 	switch e.kind {
 	case .Mouse_Move: _, _ = fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
@@ -74,7 +74,7 @@ event_json :: proc(b: ^strings.Builder, re: Rec_Event) {
 	}
 	if e.mods != {} {
 		mods := (.Ctrl in e.mods ?1: 0) | (.Shift in e.mods ?2: 0) | (.Alt in e.mods ?4: 0)
-		_, _ = fmt.write(b, `,"mods":{}`, mods)
+		_, _  = fmt.write(b, `,"mods":{}`, mods)
 	}
 	_ = strings.builder_write_byte(b, '}')
 }
@@ -133,7 +133,7 @@ m_record :: proc(app: ^App, c: ^Call) -> Reply {
 	case "stop":
 		events := control_record_stop()
 		b      := strings.builder_make(0, context.temp_allocator)
-		_, _ = fmt.write(&b, `{{"recording":false,"count":{},"events":[`, len(events))
+		_, _    = fmt.write(&b, `{{"recording":false,"count":{},"events":[`, len(events))
 
 		for ev, i in events {
 			if i > 0 { _ = strings.builder_write_byte(&b, ',') }
@@ -190,9 +190,9 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 	if t == nil || t.page == nil do return ""
 	html := page.serialize_html(t.page.doc, t.page.doc.root, false)
 	if err := os.write_entire_file((strings.concatenate([]string { prefix, ".html" }, context.temp_allocator) or_else ""), transmute([]byte) html); err != .None { return "cannot write the .html" }
-	s := f64(page_scale(app))
-	b := strings.builder_make(0, context.temp_allocator)
-	_, _ = fmt.write(&b, `{{"url":{},"title":{},"width":{},"height":{},"scale":{:.3f},"scroll":{:.1f},"elements":[`, base.json_quote(t.url), base.json_quote(t.title), int(wnd.page_rect.max.x - wnd.page_rect.min.x), int(wnd.page_rect.max.y - wnd.page_rect.min.y), s, f64(t.scroll) / s)
+	s     := f64(page_scale(app))
+	b     := strings.builder_make(0, context.temp_allocator)
+	_, _   = fmt.write(&b, `{{"url":{},"title":{},"width":{},"height":{},"scale":{:.3f},"scroll":{:.1f},"elements":[`, base.json_quote(t.url), base.json_quote(t.title), int(wnd.page_rect.max.x - wnd.page_rect.min.x), int(wnd.page_rect.max.y - wnd.page_rect.min.y), s, f64(t.scroll) / s)
 	hs, _ := page.query_all(t.page, "*", 5000)
 	first := true
 
@@ -203,7 +203,7 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 		id, _ := dom.get_attribute(t.page.doc, h, "id")
 		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		_, _ = fmt.write(&b, `{{"tag":{},"id":{},"x":{:.1f},"y":{:.1f},"w":{:.1f},"h":{:.1f}}}`, base.json_quote(n.name), base.json_quote(id), f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s, f64(r[1] - wnd.page_rect.min.y + t.scroll) / s, f64(r[2]) / s, f64(r[3]) / s)
+		_, _  = fmt.write(&b, `{{"tag":{},"id":{},"x":{:.1f},"y":{:.1f},"w":{:.1f},"h":{:.1f}}}`, base.json_quote(n.name), base.json_quote(id), f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s, f64(r[1] - wnd.page_rect.min.y + t.scroll) / s, f64(r[2]) / s, f64(r[3]) / s)
 	}
 
 	_, _ = strings.builder_write_string(&b, "]}\n")

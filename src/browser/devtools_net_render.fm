@@ -140,7 +140,7 @@ preview_html_rendered :: proc(app: ^App, tab: ^Tab, d: ^Net_Detail, e: ^Net_Entr
 				effect^ = {app, d, tab.id, e.id, size, scale}
 				ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 						effect := (^Effect)(data)
-						tab := tab_find(effect.app, effect.tab)
+						tab    := tab_find(effect.app, effect.tab)
 						if tab == nil || effect.detail.pv.id != effect.entry do return
 						entry := net_entry_of(&tab.net, effect.entry)
 						if entry == nil do return

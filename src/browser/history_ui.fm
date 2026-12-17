@@ -327,10 +327,10 @@ history_model :: proc(app: ^App, query: string) {
 			key := lt.year * 10000 + lt.month * 100 + lt.day
 			if key != last_day {
 				last_day = key
-				_ = collections.append(&v.rows, History_Row {kind = .Day, day = (strings.clone(day_heading(lt, today, yesterday), context.allocator) or_else "")})
-				_ = collections.append(&v.ids, u64(key) | 1 << 63)
-				_ = collections.append(&v.labels, "")
-				_ = collections.append(&v.selectable, false)
+				_        = collections.append(&v.rows, History_Row {kind = .Day, day = (strings.clone(day_heading(lt, today, yesterday), context.allocator) or_else "")})
+				_        = collections.append(&v.ids, u64(key) | 1 << 63)
+				_        = collections.append(&v.labels, "")
+				_        = collections.append(&v.selectable, false)
 			}
 		}
 		_ = collections.append(&v.rows, History_Row {kind = .Visit, visit = i})
@@ -580,7 +580,7 @@ tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.tem
 		row := it.row
 		if row < 0 { row = next_row; next_row += 1 }
 		idx := out.count
-		_ = collections.append(&out, Tree_Place {entry = it.e, col = it.col, .row, parent = it.parent})
+		_    = collections.append(&out, Tree_Place {entry = it.e, col = it.col, .row, parent = it.parent})
 		cols = max(cols, it.col + 1)
 
 		// first child on this row; the others each on a fresh row, in their order (pushed in reverse)

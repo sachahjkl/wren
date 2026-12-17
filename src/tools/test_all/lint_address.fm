@@ -88,7 +88,7 @@ lint_address :: proc(log: string = "") -> bool {
 			data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 
 			for name in address_writers(e.fullpath, string(data), &parse_buf) {
-				_, _ = fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
+				_, _  = fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
 				hits += 1
 			}
 		}

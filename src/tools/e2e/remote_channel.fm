@@ -95,7 +95,7 @@ without_the_flag_there_is_no_channel_and_no_cost :: proc(t: ^testing.T) {
 
 	if base.perf_skip("idle Wren: CPU time and frames drawn") do return
 	p := e2e.launch(t, {hidden = true})
-	_ = api.wait_quiet(p.s)
+	_  = api.wait_quiet(p.s)
 	// settled: no frame for a while, whatever a first second still had to do
 	before, _ := api.stats(p.s)
 
@@ -295,11 +295,11 @@ a_preference_of_the_command_line_decides_for_the_run :: proc(t: ^testing.T) {
 	s.on_failure = stop
 	got, _       = api.pref_set(s, LINE_PX, "44", override = true)
 	testing.expect_value(t, got, "44")
-	_, _ = api.reset(s)
+	_, _   = api.reset(s)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, "33")
-	_, _ = api.pref_set(s, LINE_PX, "55", override = true)
-	_, _ = api.pref_reset(s, LINE_PX)
+	_, _   = api.pref_set(s, LINE_PX, "55", override = true)
+	_, _   = api.pref_reset(s, LINE_PX)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, "33")
 	testing.expect_value(t, e2e.quit(p), 0)
@@ -320,7 +320,7 @@ two_wrens_have_their_own_names_and_a_taken_name_is_an_error :: proc(t: ^testing.
 	said := strings.builder_make(0, context.temp_allocator)
 	e2e.wait_for(t, Look { &third.wren.process, &said }, proc(l: Look) -> bool {
 			_, err := api.process_output(l.p)
-			_, _ = strings.builder_write_string(l.text, err)
+			_, _    = strings.builder_write_string(l.text, err)
 			return strings.contains(strings.to_string(l.text), "taken")
 		}, "the error of a name taken")
 	again, _ := api.ping(first.s)

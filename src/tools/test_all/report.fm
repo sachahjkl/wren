@@ -231,7 +231,7 @@ write_step_files :: proc(s: ^Scheduler) {
 	slice.sort_by(sorted, proc(a, b: ^Step_Run) -> bool { return a.step.name < b.step.name })
 	tsv    := strings.builder_make(0, context.temp_allocator)
 	failed := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&tsv, "status\tseconds\tcpu_seconds\tprocesses\tchecks\tname\n")
+	_, _    = strings.builder_write_string(&tsv, "status\tseconds\tcpu_seconds\tprocesses\tchecks\tname\n")
 
 	for r in sorted {
 		_, _ = fmt.write(&tsv, "{}\t{}\t{:.1f}\t{}\t{}\t{}\n", status_word(r.status), int(r.seconds), r.cpu, r.processes, r.checks, r.step.name)
@@ -249,7 +249,7 @@ slowest_steps :: proc(s: ^Scheduler) {
 	for &r in s.runs { if r.seconds > 0 { _ = collections.append(&ran, &r) } }
 
 	slice.sort_by(collections.to_slice(&ran), proc(a, b: ^Step_Run) -> bool { return a.seconds > b.seconds })
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = strings.builder_write_string(&b, "slowest steps (seconds of wall clock, of CPU; with -Jobs n they overlap):\n")
 
 	for r, i in collections.to_slice(&ran) {

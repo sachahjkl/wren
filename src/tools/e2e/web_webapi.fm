@@ -48,7 +48,7 @@ Embedding :: struct {
 @(private = "file")
 navigate_hook :: proc(user: rawptr, _: ^page.Page, req: page.Navigate_Request) {
 	e := (^Embedding)(user)
-	_ = collections.append(&e.navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url, allocator = base.process_context().temp_allocator))
+	_  = collections.append(&e.navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url, allocator = base.process_context().temp_allocator))
 }
 
 // A page running the guest (its first check). When that fails it is closed already.

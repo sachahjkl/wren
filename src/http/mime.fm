@@ -89,7 +89,7 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 				c := p[i]
 				if c == '\\' && i + 1 < len(p) { _ = strings.builder_write_byte(&sb, p[i + 1]); i += 2; continue }
 				if c == '"' { i += 1; break }
-				_ = strings.builder_write_byte(&sb, c)
+				_  = strings.builder_write_byte(&sb, c)
 				i += 1
 			}
 

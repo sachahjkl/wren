@@ -66,14 +66,14 @@ add_packet :: proc(c: ^Collector, packet: []u8, pts: i64) {
 	s.pts   = media.Time(pts)
 	s.dts   = s.pts
 	s.flags = {.Keyframe}
-	_ = collections.append(&c.samples, s)
+	_       = collections.append(&c.samples, s)
 }
 
 @(private = "file")
 set_track :: proc(c: ^Collector, codec: media.Codec, rate, channels: int, config: []u8 = nil, delay: media.Time = 0) {
 	t: media.Track
 	t.kind, t.codec, t.sample_rate, t.channels, t.timescale, t.config, t.codec_delay = .Audio, codec, rate, channels, 1_000_000, config, delay
-	_ = collections.append(&c.tracks, media.track_clone(t))
+	_       = collections.append(&c.tracks, media.track_clone(t))
 	c.track = 0
 }
 
@@ -413,7 +413,7 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 		for v, i in lacing {
 			run += int(v)
 			if v == 255 && i < len(lacing) - 1 do continue
-			_ = collections.append_slice(&packet, body[off:off + run])
+			_         = collections.append_slice(&packet, body[off:off + run])
 			off      += run
 			complete := v != 255
 			run       = 0

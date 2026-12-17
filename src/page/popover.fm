@@ -112,8 +112,8 @@ popover_restyle :: proc(p: ^Page) {
 		return
 	}
 	top := collections.array_make(base.Handle, s.showing.count + s.modals.count, context.temp_allocator)
-	_ = collections.append_slice(&top, collections.array_to_slice(&s.showing))
-	_ = collections.append_slice(&top, collections.array_to_slice(&s.modals))
+	_    = collections.append_slice(&top, collections.array_to_slice(&s.showing))
+	_    = collections.append_slice(&top, collections.array_to_slice(&s.modals))
 	style.engine_set_top_layer(p.engine, collections.array_to_slice(&top))
 }
 
@@ -243,7 +243,7 @@ popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 	f := p.formctl
 	if f == nil do return
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	_ = collections.array_append(&stack, el)
+	_      = collections.array_append(&stack, el)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})

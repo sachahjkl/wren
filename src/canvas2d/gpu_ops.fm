@@ -341,9 +341,9 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 		gpu_flush_readers(g)
 		x0, y0 := int(math.floor(sx)) - 1, int(math.floor(sy)) - 1
 		x1, y1 := int(math.ceiling(sx + sw)) + 1, int(math.ceiling(sy + sh)) + 1
-		_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
-		si   = GPU_SRC_SNAPSHOT
-		size = {g.w, g.h}
+		_       = collections.append(&g.cmds, Gpu_Cmd {kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
+		si      = GPU_SRC_SNAPSHOT
+		size    = {g.w, g.h}
 	} else {
 		var_si, var_lin, var_size, sok := gpu_source_index(g, src)
 		if !sok do return
@@ -383,8 +383,8 @@ gpu_put_pixels :: proc(c: ^Context, pix: []u8, x, y, w, h: int) {
 	// a block that is the whole canvas replaces everything: earlier work is moot
 	if x == 0 && y == 0 && w == g.w && h == g.h { gpu_discard_pending(g) }
 	off := g.pixels.count
-	_ = collections.append_slice(&g.pixels, pix[:w * h * 4])
-	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
+	_    = collections.append_slice(&g.pixels, pix[:w * h * 4])
+	_    = collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
 	if g.pixels.count > GPU_PENDING_PIXELS_MAX_BYTES { gpu_flush(g) }
 }
 

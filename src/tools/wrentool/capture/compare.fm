@@ -96,9 +96,9 @@ run_compare :: proc(args: []string) -> int {
 	if c.language == "" { c.language = COMPARE_LANGUAGE }
 
 	summary := strings.builder_make(0, context.allocator)
-	_, _ = fmt.write(&summary, "name\turl\tdiff_pct\twren_size\tedge_size\tjs_errors\ttop_js_errors\n")
-	groups := collections.map_make(string, Js_Group, 0, context.allocator)
-	failed := 0
+	_, _     = fmt.write(&summary, "name\turl\tdiff_pct\twren_size\tedge_size\tjs_errors\ttop_js_errors\n")
+	groups  := collections.map_make(string, Js_Group, 0, context.allocator)
+	failed  := 0
 
 	for url in collections.to_slice(&urls) {
 		name     := compare_slug(url)
@@ -110,8 +110,8 @@ run_compare :: proc(args: []string) -> int {
 		errors, why := compare_wren_shot(&w, &c, url, wren_png)
 		if why == "" && !compare_edge_shot(&c, url, edge_png) { why = "Edge wrote no capture" }
 		if why != "" {
-			_ = os.write_standard_output(fmt.to_string("{:<60} failed: {}\n", url, why))
-			_, _ = fmt.write(&summary, "{}\t{}\t\t\t\t\t{}\n", name, url, why)
+			_       = os.write_standard_output(fmt.to_string("{:<60} failed: {}\n", url, why))
+			_, _    = fmt.write(&summary, "{}\t{}\t\t\t\t\t{}\n", name, url, why)
 			failed += 1
 			memory.free_all(context.temp_allocator)
 			continue
@@ -163,8 +163,8 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 	profile := bench.scratch("compare-edge")
 	defer base.remove_tree(profile)
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&cmd, bench.edge_exe())
-	_ = collections.append_slice(&cmd, bench.EDGE_ARGS)
+	_    = collections.append(&cmd, bench.edge_exe())
+	_    = collections.append_slice(&cmd, bench.EDGE_ARGS)
 	language, _, _ := strings.partition(c.language, ",")
 	// (with its scroll bars: classic ones, which take room, as Wren's do by default: layout.scrollbar.overlay)
 	_ = collections.append_slice(&cmd, []string {fmt.temp("--user-data-dir={}", profile), "--force-device-scale-factor=1", fmt.temp("--window-size={},{}", c.width, c.height), fmt.temp("--lang={}", language), fmt.temp("--accept-lang={}", c.language)})
@@ -174,9 +174,9 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 	if c.js {
 		_ = collections.append(&cmd, fmt.temp("--virtual-time-budget={}", c.wait_ms))
 	} else {
-		_ = os.make_directory_all(fmt.temp("{}/Default", profile))
-		_ = os.write_entire_file(fmt.temp("{}/Default/Preferences", profile), transmute([]u8)(COMPARE_NO_SCRIPT_PREFERENCES))
-		_ = collections.append_slice(&cmd, []string {fmt.temp("--user-agent={}", c.user_agent), COMPARE_NO_HINTS})
+		_      = os.make_directory_all(fmt.temp("{}/Default", profile))
+		_      = os.write_entire_file(fmt.temp("{}/Default/Preferences", profile), transmute([]u8)(COMPARE_NO_SCRIPT_PREFERENCES))
+		_      = collections.append_slice(&cmd, []string {fmt.temp("--user-agent={}", c.user_agent), COMPARE_NO_HINTS})
 		passes = 2
 	}
 
@@ -185,9 +185,9 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 
 		for _ in 0..<COMPARE_EDGE_ATTEMPTS {
 			full := collections.array_make(string, 0, context.temp_allocator)
-			_ = collections.append_slice(&full, collections.to_slice(&cmd))
-			_ = collections.append_slice(&full, []string {fmt.temp("--screenshot={}", target), url})
-			_, _ = bench.run_text(collections.to_slice(&full), COMPARE_EDGE_LIMIT)
+			_     = collections.append_slice(&full, collections.to_slice(&cmd))
+			_     = collections.append_slice(&full, []string {fmt.temp("--screenshot={}", target), url})
+			_, _  = bench.run_text(collections.to_slice(&full), COMPARE_EDGE_LIMIT)
 			if os.exists(target) do break
 		}
 	}
@@ -229,12 +229,12 @@ compare_js_groups :: proc(errors: []api.Console_Line, all: ^collections.Map(stri
 	list := collections.array_make(Js_Group, 0, context.temp_allocator)
 
 	for _me0 in mine.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value;
-		_ = collections.append(&list, Js_Group {.key, errors = n})
+		_         = collections.append(&list, Js_Group {.key, errors = n})
 		g, known := collections.get(all, key)
 		if !known { g.key = (strings.clone(key, context.allocator) or_else "") }
 		g.errors += n
 		g.sites  += 1
-		_ = collections.set(all, g.key, g)
+		_         = collections.set(all, g.key, g)
 	}
 
 	slice.sort_by(collections.to_slice(&list), proc(a, b: Js_Group) -> bool { return a.errors > b.errors })

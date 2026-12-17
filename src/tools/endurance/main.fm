@@ -69,9 +69,9 @@ usage :: proc() -> ! {
 
 // The script of a session: {o} is the test server's origin.
 session_script :: proc(o: ^Options, origin: string) -> string {
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
 	_, _ = fmt.write(&b, "{}\n", "load\nstats start")
-	k := 0
+	k   := 0
 
 	for c in 1..=o.cycles {
 		for _ in 0..<o.tabs {
@@ -79,11 +79,11 @@ session_script :: proc(o: ^Options, origin: string) -> string {
 			second := PAGES[(k + SECOND_PAGE_AFTER) % len(PAGES)]
 			third  := PAGES[(k + THIRD_PAGE_AFTER) % len(PAGES)]
 			k      += 1
-			_, _ = fmt.write(&b, "open {}/site/{}\nload\n", origin, first)
-			_, _ = fmt.write(&b, "go {}/site/{}\nload\n", origin, second)
-			_, _ = fmt.write(&b, "go {}/site/{}\nload\nframes {}\n", origin, third, FRAMES_AFTER_LOAD)
-			_, _ = fmt.write(&b, "{}\n", "command nav.back\nload") // the back/forward cache
-			_, _ = fmt.write(&b, "command nav.forward\nload\nframes {}\n", FRAMES_AFTER_LOAD)
+			_, _    = fmt.write(&b, "open {}/site/{}\nload\n", origin, first)
+			_, _    = fmt.write(&b, "go {}/site/{}\nload\n", origin, second)
+			_, _    = fmt.write(&b, "go {}/site/{}\nload\nframes {}\n", origin, third, FRAMES_AFTER_LOAD)
+			_, _    = fmt.write(&b, "{}\n", "command nav.back\nload") // the back/forward cache
+			_, _    = fmt.write(&b, "command nav.forward\nload\nframes {}\n", FRAMES_AFTER_LOAD)
 		}
 
 		for _ in 0..<o.tabs { _, _ = fmt.write(&b, "{}\n", "command tab.close") }
@@ -208,7 +208,7 @@ print_snapshot_growth :: proc(o: ^Options) {
 		if len(f) < 3 do continue
 		a, _ := strconv.parse_i64(f[0])
 		b, _ := strconv.parse_i64(f[1])
-		_ = collections.set(&old, f[2], {a, b})
+		_     = collections.set(&old, f[2], {a, b})
 	}
 
 	grew := collections.array_make(Grew, 0, context.temp_allocator)
@@ -239,11 +239,11 @@ write_svg :: proc(o: ^Options, rows: []Row) {
 	W, H         := f64(SVG_WIDTH), f64(SVG_HEIGHT)
 	left, bottom := f64(SVG_PAD_LEFT), f64(SVG_PAD_BOTTOM)
 	plot         := W - left - SVG_PAD_RIGHT
-	b := strings.builder_make(0, context.allocator)
-	_, _ = fmt.write(&b, "<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' font-family='Segoe UI' font-size='12'><rect width='100%' height='100%' fill='white'/>", SVG_WIDTH, SVG_HEIGHT)
-	_, _ = fmt.write(&b, "<line x1='{}' y1='{}' x2='{}' y2='{}' stroke='#888'/><text x='{}' y='{}'>cycle 1</text><text x='{}' y='{}'>cycle {}</text>", SVG_PAD_LEFT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_WIDTH - SVG_PAD_RIGHT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_PAD_LEFT, SVG_HEIGHT - 8, SVG_WIDTH - 70, SVG_HEIGHT - 8, len(rows))
-	x_warm := left + plot * f64(o.warmup) / f64(max(1, len(rows) - 1))
-	_, _ = fmt.write(&b, "<line x1='{:.1f}' y1='10' x2='{:.1f}' y2='{}' stroke='#bbb' stroke-dasharray='4'/><text x='{:.1f}' y='22' fill='#888'>warm-up</text>", x_warm, x_warm, SVG_HEIGHT - SVG_PAD_BOTTOM, x_warm + 4)
+	b       := strings.builder_make(0, context.allocator)
+	_, _     = fmt.write(&b, "<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' font-family='Segoe UI' font-size='12'><rect width='100%' height='100%' fill='white'/>", SVG_WIDTH, SVG_HEIGHT)
+	_, _     = fmt.write(&b, "<line x1='{}' y1='{}' x2='{}' y2='{}' stroke='#888'/><text x='{}' y='{}'>cycle 1</text><text x='{}' y='{}'>cycle {}</text>", SVG_PAD_LEFT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_WIDTH - SVG_PAD_RIGHT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_PAD_LEFT, SVG_HEIGHT - 8, SVG_WIDTH - 70, SVG_HEIGHT - 8, len(rows))
+	x_warm  := left + plot * f64(o.warmup) / f64(max(1, len(rows) - 1))
+	_, _     = fmt.write(&b, "<line x1='{:.1f}' y1='10' x2='{:.1f}' y2='{}' stroke='#bbb' stroke-dasharray='4'/><text x='{:.1f}' y='22' fill='#888'>warm-up</text>", x_warm, x_warm, SVG_HEIGHT - SVG_PAD_BOTTOM, x_warm + 4)
 	label_y := 40
 
 	for s in SERIES {
@@ -252,11 +252,11 @@ write_svg :: proc(o: ^Options, rows: []Row) {
 		for r in rows { v := value(r, s.column); lowest = min(lowest, v); most = max(most, v) }
 
 		span := max(most - lowest, max(1, most * SVG_RANGE_MIN_SHARE))
-		_, _ = fmt.write(&b, "<polyline fill='none' stroke='{}' stroke-width='2' points='", s.color)
+		_, _  = fmt.write(&b, "<polyline fill='none' stroke='{}' stroke-width='2' points='", s.color)
 
 		for r, i in rows {
-			x := left + plot * f64(i) / f64(max(1, len(rows) - 1))
-			y := (H - bottom - 10) - (H - bottom - SVG_PAD_TOP) * (value(r, s.column) - lowest) / span
+			x   := left + plot * f64(i) / f64(max(1, len(rows) - 1))
+			y   := (H - bottom - 10) - (H - bottom - SVG_PAD_TOP) * (value(r, s.column) - lowest) / span
 			_, _ = fmt.write(&b, "{:.1f},{:.1f} ", x, y)
 		}
 
@@ -270,7 +270,7 @@ write_svg :: proc(o: ^Options, rows: []Row) {
 	}
 
 	_, _ = strings.builder_write_string(&b, "</svg>")
-	_ = os.write_entire_file(fmt.temp("{}/endurance.svg", o.out), transmute([]u8)(strings.to_string(&b)))
+	_    = os.write_entire_file(fmt.temp("{}/endurance.svg", o.out), transmute([]u8)(strings.to_string(&b)))
 }
 
 main :: proc() {

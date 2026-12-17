@@ -113,7 +113,7 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 
 	ns := (memory.new(Ext_Namespace, context.allocator) or_else nil)
 	ns^ = Ext_Namespace {name = strings.to_string(&b), .doc, .pos, .attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
-	_ = collections.append(&p.api.namespaces, ns)
+	_   = collections.append(&p.api.namespaces, ns)
 	if !expect_punct(p, "{") do return
 
 	for !is_punct(p, "}") && p.tok.kind != .EOF && !p.failed { parse_ext_item(p, ns) }
@@ -153,7 +153,7 @@ parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
 
 	for !is_punct(p, ")") && !p.failed {
 		par := parse_ext_param(p) or_break
-		_ = collections.append(&out, par)
+		_    = collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
@@ -295,7 +295,7 @@ ext_ada :: proc(s: string, allocator: Allocator = context.allocator) -> string {
 	for i in 0..<len(snake) {
 		c := snake[i]
 		if c == '_' { _ = strings.builder_write_byte(&b, '_'); up = true; continue }
-		_ = strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ?c - 32: c)
+		_  = strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ?c - 32: c)
 		up = false
 	}
 

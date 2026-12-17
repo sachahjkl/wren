@@ -33,8 +33,8 @@ process_allocators :: proc(t: ^testing.T) {
 	s0 := mem_stats()
 	testing.expect(t, s0.tracked)
 	place := Source_Place {file = "allocation.fm", line = 23}
-	p, _ := memory.new(int, a, place)
-	s1   := mem_stats()
+	p, _  := memory.new(int, a, place)
+	s1    := mem_stats()
 	testing.expect_value(t, s1.live_blocks - s0.live_blocks, 1)
 	testing.expect_value(t, s1.live_bytes - s0.live_bytes, size_of(int))
 	sync.mutex_lock(&tracker.lock)
@@ -68,16 +68,16 @@ process_allocators :: proc(t: ^testing.T) {
 memory_queue_diagnostics :: proc(t: ^testing.T) {
 	#if QUEUE_MEMORY {
 		sync.mutex_lock(&mem_test_lock); defer sync.mutex_unlock(&mem_test_lock)
-		allocator := process_allocator()
-		callback := transmute(memory.Allocator_Proc) allocator.procedure
-		place := Source_Place {file = "resize.fm", line = 37}
+		allocator   := process_allocator()
+		callback    := transmute(memory.Allocator_Proc) allocator.procedure
+		place       := Source_Place {file = "resize.fm", line = 37}
 		_, features := callback(allocator.data, .Query_Features, 0, 0, nil, 0, place)
 		testing.expect(t, features == .None)
-		before := mem_stats()
+		before   := mem_stats()
 		previous := poison_quarantine_limit(0)
 		defer { _ = poison_quarantine_limit(previous) }
 		block, _ := memory.allocate_bytes(32 * 1024 * 1024, 8, allocator)
-		address := raw_data(block)
+		address  := raw_data(block)
 		memory.free(block, allocator)
 		_, pending := callback(allocator.data, .Resize, 16, 8, address, len(block), place)
 		testing.expect(t, pending == .Invalid_Pointer)
@@ -126,7 +126,7 @@ threads_share_the_tracker :: proc(t: ^testing.T) {
 
 				for k in 0..<500 {
 					v, _ := memory.new(int, context.allocator)
-					_ = collections.append(list, rawptr(v))
+					_     = collections.append(list, rawptr(v))
 					if k % 2 == 1 {
 						if popped, ok := collections.pop(list); ok {
 							memory.free((^int)(popped), context.allocator)

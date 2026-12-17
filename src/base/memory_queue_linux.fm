@@ -12,27 +12,27 @@
 
 #if QUEUE_MEMORY {
 	@(private) Memory_Event :: struct {
-		next: ^Memory_Event,
+		next:         ^Memory_Event,
 		old, current: rawptr,
-		released, size: int,
+		released, size:     int,
 		tracked, permanent: bool,
-		invalid_resize: bool,
+		invalid_resize:     bool,
 		location: Source_Place,
 	}
 
 	// Links never change after publication. A claim stays visible after eviction from quarantine.
 	@(private) Address_State :: struct {
-		next: ^Address_State,
-		address: rawptr,
+		next:     ^Address_State,
+		address:  rawptr,
 		released: Atomic(bool),
 	}
 
 	@(private) Memory_Queue :: struct {
-		incoming: ^Memory_Event,
-		addresses: [QUARANTINE_TABLE]^Address_State,
-		worker: ^threads.Thread,
-		idle: sync.Cond,
-		stopping: bool,
+		incoming:    ^Memory_Event,
+		addresses:   [QUARANTINE_TABLE]^Address_State,
+		worker:      ^threads.Thread,
+		idle:        sync.Cond,
+		stopping:    bool,
 		double_free: rawptr,
 	}
 	@(private) memory_queue: Memory_Queue
@@ -40,14 +40,17 @@
 	@(private)
 	address_state :: proc(address: rawptr) -> ^Address_State {
 		bucket := &memory_queue.addresses[table_slot(address)]
+
 		for {
 			head := intrinsics.atomic_load(bucket)
+
 			for state := head; state != nil; state = state.next {
 				if state.address == address do return state
 			}
+
 			state := (^Address_State)(__libc_malloc(size_of(Address_State)))
 			if state == nil { panic("cannot record a memory address") }
-			state^ = Address_State {next = head, .address}
+			state^        = Address_State {next = head, .address}
 			_, published := intrinsics.atomic_compare_exchange_strong(bucket, head, state)
 			if published do return state
 			__libc_free(state)
@@ -60,15 +63,15 @@
 		if address == nil do return 0
 		digits: [16]u8
 		text, _ := strconv.format_uint(digits, uint(uintptr(address)), 16)
-		count := copy(buffer, transmute([]u8)string("memory: fatal: double free: 0x"))
-		count += copy(buffer[count:], transmute([]u8)text)
-		return count + copy(buffer[count:], transmute([]u8)string(" (block of 0 bytes)\n"))
+		count   := copy(buffer, transmute([]u8) string("memory: fatal: double free: 0x"))
+		count   += copy(buffer[count:], transmute([]u8) text)
+		return count + copy(buffer[count:], transmute([]u8) string(" (block of 0 bytes)\n"))
 	}
 
 	memory_queue_start :: proc() {
 		assert(memory_queue.worker == nil)
 		memory_queue.stopping = false
-		memory_queue.worker = threads.create_and_start_with_data(nil, memory_consume, name = "wren-memory")
+		memory_queue.worker   = threads.create_and_start_with_data(nil, memory_consume, name = "wren-memory")
 		if memory_queue.worker == nil { panic("cannot start the memory diagnostics worker") }
 	}
 
@@ -86,11 +89,14 @@
 	memory_consume :: proc(_: rawptr) {
 		// Only the consumer waits. A producer must not make a futex wake syscall during a frame.
 		DIAGNOSTIC_POLL :: 4 * temporal.Millisecond
+
 		for {
 			sync.mutex_lock(&tracker.lock)
+
 			for !memory_queue.stopping && intrinsics.atomic_load(&memory_queue.incoming) == nil {
 				_ = sync.cond_wait_with_timeout(&memory_queue.idle, &tracker.lock, DIAGNOSTIC_POLL)
 			}
+
 			memory_drain()
 			stop := memory_queue.stopping
 			sync.mutex_unlock(&tracker.lock)
@@ -110,7 +116,7 @@
 					intrinsics.atomic_store(&memory_queue.double_free, old_memory)
 					intrinsics.trap()
 				}
-				if data != nil { memory_publish({old = old_memory, invalid_resize = true, .location}) }
+				if data != nil { memory_publish({ old = old_memory, invalid_resize = true, .location }) }
 				return nil, .Invalid_Pointer
 			}
 		}
@@ -123,7 +129,7 @@
 				return nil, .Out_Of_Memory
 			}
 			address_state(current).released.store(false, .Release)
-			copied := old != nil ? min(old_size, size): 0
+			copied := old != nil ?min(old_size, size): 0
 			if copied > 0 { _ = memory.bytes_copy(([^]byte)(current)[:copied], ([^]byte)(old_memory)[:copied]) }
 			if mode == .Allocate || mode == .Resize { memory.zero_slice(([^]byte)(current)[copied:size]) }
 			if data == nil && old == nil do return ([^]byte)(current)[:size]
@@ -138,7 +144,7 @@
 
 		event := Memory_Event {.current, .size, tracked = data != nil, permanent = data == &permanent_marker, .location}
 		if old != nil {
-			event.old = old_memory
+			event.old      = old_memory
 			event.released = int(malloc_usable_size(old_memory))
 			poison_fill(old_memory, event.released)
 		}
@@ -152,7 +158,8 @@
 		event := (^Memory_Event)(__libc_malloc(size_of(Memory_Event)))
 		if event == nil { panic("cannot record a memory event") }
 		event^ = record
-		head := intrinsics.atomic_load(&memory_queue.incoming)
+		head  := intrinsics.atomic_load(&memory_queue.incoming)
+
 		for {
 			event.next = head
 			previous, published := intrinsics.atomic_compare_exchange_strong(&memory_queue.incoming, head, event)
@@ -165,17 +172,19 @@
 	@(private)
 	memory_drain :: proc "contextless" () {
 		context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-		head := intrinsics.atomic_exchange(&memory_queue.incoming, nil)
+		head   := intrinsics.atomic_exchange(&memory_queue.incoming, nil)
 		first: ^Memory_Event
+
 		for head != nil {
-			next := head.next
+			next     := head.next
 			head.next = first
-			first = head
-			head = next
+			first     = head
+			head      = next
 		}
+
 		for first != nil {
 			event := first
-			first = event.next
+			first  = event.next
 			if event.invalid_resize {
 				_ = collections.append(&tracker.bad, Bad_Free {event.old, event.location, {}})
 				tracker.stats.bad_frees += 1

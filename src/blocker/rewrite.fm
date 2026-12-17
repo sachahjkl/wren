@@ -201,7 +201,7 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 					urlp = props // a bare pattern is the URL's (a /regex/ may hold colons and spaces)
 				}
 				r.url = needle_make(urlp)
-				_ = collections.append(&h.replace, r)
+				_     = collections.append(&h.replace, r)
 			case "xml-prune":
 				if a(args, 1) == "" do continue
 				_ = collections.append(&h.xml, Xml_Rule {selector = (strings.clone(a(args, 1), context.allocator) or_else ""), check = (strings.clone(a(args, 2), context.allocator) or_else ""), url = needle_make(url_part(a(args, 3)))})
@@ -457,7 +457,7 @@ xml_scan :: proc(text: string) -> []Xml_El {
 			for sp < len(inner) && inner[sp] != ' ' && inner[sp] != '\t' && inner[sp] != '\n' && inner[sp] != '\r' { sp += 1 }
 
 			el := Xml_El {name = inner[:sp], attrs = inner[sp:], start = i, end = j + 1, parent = stack.count > 0 ?stack.data[stack.count - 1]: -1}
-			_ = collections.append(&els, el)
+			_   = collections.append(&els, el)
 			if !self_closing { _ = collections.append(&stack, els.count - 1) }
 			i = j + 1
 		}
@@ -603,7 +603,7 @@ xml_prune_text :: proc(text: string, rules: []^Xml_Rule) -> (out: string, change
 	for el, i in els {
 		if !drop[i] || el.start < at do continue
 		_, _ = strings.builder_write_string(&sb, text[at:el.start])
-		at = max(el.end, el.start)
+		at   = max(el.end, el.start)
 	}
 
 	_, _ = strings.builder_write_string(&sb, text[at:])
@@ -634,7 +634,7 @@ buf_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	_ = collections.append_slice(&f.hold, chunk)
 	if f.hold.count > REWRITE_MAX_BODY {
 		f.through = true
-		_ = collections.append_slice(out, collections.to_slice(&f.hold))
+		_         = collections.append_slice(out, collections.to_slice(&f.hold))
 		collections.clear(&f.hold)
 	}
 }
@@ -794,7 +794,7 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 		if state == 0 { from = after; continue }
 		if state == 2 {
 			if final do break
-			_ = collections.append_slice(out, buf[emitted:at])
+			_       = collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from    = len(buf) + 1
 			break
@@ -802,7 +802,7 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 		end, complete := literal_end(buf, start)
 		if !complete {
 			if final do break
-			_ = collections.append_slice(out, buf[emitted:at])
+			_       = collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from    = len(buf) + 1
 			break
@@ -816,8 +816,8 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 
 	// nothing more is pending: everything but the last few bytes (a name cut by the chunk) goes out
 	if from <= len(buf) {
-		safe := final ?len(buf): max(emitted, len(buf) - f.hold)
-		_ = collections.append_slice(out, buf[emitted:safe])
+		safe   := final ?len(buf): max(emitted, len(buf) - f.hold)
+		_       = collections.append_slice(out, buf[emitted:safe])
 		emitted = safe
 	}
 	n := copy(collections.to_slice(&f.pending), buf[emitted:])
@@ -827,7 +827,7 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 @(private = "file")
 html_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	f := (^Html_Filter)(user)
-	_ = collections.append_slice(&f.pending, chunk)
+	_  = collections.append_slice(&f.pending, chunk)
 	html_scan(f, out, false)
 }
 

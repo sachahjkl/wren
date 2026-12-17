@@ -55,7 +55,7 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 			if i + 2 >= len(stem) do return "", false
 			h, l := hex(stem[i + 1]), hex(stem[i + 2])
 			if h < 0 || l < 0 do return "", false
-			_ = collections.array_append(&b, u8(h << 4 | l))
+			_  = collections.array_append(&b, u8(h << 4 | l))
 			i += 2
 		} else {
 			_ = collections.array_append(&b, stem[i])
@@ -67,12 +67,12 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 
 @(private = "file")
 storage_site_slot :: proc(out: ^collections.Map(string, ^Site_Data), key: string) -> ^Site_Data {
-		if s, ok := collections.map_get(out, key); ok { return s }
-		s    := (memory.new(Site_Data, context.temp_allocator) or_else nil)
-		s.key = (strings.clone(key, context.temp_allocator) or_else "")
-		s.local_keys, s.idb_dbs = -1, -1
-		_ = collections.map_set(out, s.key, s)
-		return s
+	if s, ok := collections.map_get(out, key); ok { return s }
+	s    := (memory.new(Site_Data, context.temp_allocator) or_else nil)
+	s.key = (strings.clone(key, context.temp_allocator) or_else "")
+	s.local_keys, s.idb_dbs = -1, -1
+	_ = collections.map_set(out, s.key, s)
+	return s
 }
 
 // Reads the disk-backed inventory on a worker bound to the profile's Pages.
@@ -105,6 +105,7 @@ storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator) -> []Site_
 		}
 
 	}
+
 	for key in cache_keys(m.dir) {
 		bytes, count := cache_site_usage(m.dir, key)
 		if count == 0 do continue
@@ -123,12 +124,14 @@ storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator) -> []Site_
 		}
 	}
 	list := collections.array_make(Site_Data, out.count, allocator)
+
 	for slot in out.entries {
 		if slot.state != .Occupied do continue
-		site := slot.value^
+		site    := slot.value^
 		site.key = strings.clone(site.key, allocator) or_continue
 		if collections.append(&list, site) != .None { memory.free(site.key, allocator) }
 	}
+
 	return collections.to_slice(&list)
 }
 
@@ -136,12 +139,14 @@ storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator) -> []Site_
 storage_sites_merge :: proc(m: ^Storage_Manager, disk: []Site_Data, allocator: Allocator = context.temp_allocator) -> []Site_Data {
 	if m == nil || !m.ready do return nil
 	out := collections.map_make(string, ^Site_Data, len(disk), context.temp_allocator)
+
 	for site in disk {
-		slot := storage_site_slot(&out, site.key)
-		key := slot.key
-		slot^ = site
+		slot    := storage_site_slot(&out, site.key)
+		key     := slot.key
+		slot^    = site
 		slot.key = key
 	}
+
 	// the service worker registrations (service_worker.odin), per storage key
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if !r.uninstalling { s := storage_site_slot(&out, r.origin); s.service_workers += 1 } }
 

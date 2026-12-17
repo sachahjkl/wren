@@ -98,8 +98,8 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 			_ = collections.append(&st.indexes, ix)
 		}
 
-		_ = collections.append(&pdb.stores, st)
-		_ = collections.append(&pd.dbs, pdb)
+		_     = collections.append(&pdb.stores, st)
+		_     = collections.append(&pd.dbs, pdb)
 		from := j.ck_len
 		loaded_section := false
 		if j.has_section {
@@ -402,9 +402,9 @@ flush_now :: proc(m: ^Manager, o: ^Origin) {
 
 	for taken < o.wq.count && (taken == 0 || buf.count < m.settings.write_batch_bytes) {
 		item := o.wq.data[taken]
-		_ = collections.append(&offs, base_off + i64(buf.count))
-		_ = collections.append_slice(&buf, item.data)
-		_ = collections.append(&items, item.tx)
+		_     = collections.append(&offs, base_off + i64(buf.count))
+		_     = collections.append_slice(&buf, item.data)
+		_     = collections.append(&items, item.tx)
 		if item.strict || m.settings.durability == .Strict { strict = true }
 		memory.free(item.data, context.allocator)
 		taken += 1

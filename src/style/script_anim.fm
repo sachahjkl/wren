@@ -110,7 +110,7 @@ effect_state :: proc(t: Effect_Timing, local: f64, has_local: bool, backwards: b
 	} else {
 		st.active_time / t.duration
 	}
-	overall += t.iteration_start
+	overall    += t.iteration_start
 	simple: f64 = if math.is_inf(overall) { math.mod(t.iteration_start, 1) } else { overall - math.floor(overall) }
 	if simple == 0 && (st.phase == .Active || st.phase == .After) && st.active_time == active && t.iterations != 0 { simple = 1 }
 	switch {
@@ -418,7 +418,7 @@ timeline_progress_put :: proc(tl: ^Timeline, id: u64, view: bool, none: bool, so
 	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil {
 		st = (memory.new(Script_Timeline, context.allocator) or_else nil)
-		_ = collections.map_set(&tl.progress_timelines, id, st)
+		_  = collections.map_set(&tl.progress_timelines, id, st)
 	}
 	st^ = {src = {.view, .source, .subject, .axis, .inset}, .none}
 }

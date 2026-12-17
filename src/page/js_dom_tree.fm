@@ -719,7 +719,7 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 			n := int(u32(items[i]) | u32(items[i + 1]) << 8 | u32(items[i + 2]) << 16 | u32(items[i + 3]) << 24)
 			i += 4
 			if n > len(items) - i || !base.utf8_valid(string(items[i:i + n])) { return out, false }
-			_ = collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
+			_  = collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
 			i += n
 		case:
 			return out, false

@@ -372,8 +372,8 @@ str_normalize :: proc(rt: ^Runtime, s: ^JS_String, form: ucd.Normal_Form) -> ^JS
 
 	for i := 0; i < n; {
 		cp, w := str_code_point_at(f, i)
-		_ = collections.append(&cps, cp)
-		i += w
+		_      = collections.append(&cps, cp)
+		i     += w
 	}
 
 	out := ucd.normalize(collections.to_slice(&cps), form, tmp(rt))

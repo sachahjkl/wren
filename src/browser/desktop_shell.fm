@@ -211,10 +211,10 @@ desktop_job_start :: proc(app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Rea
 @(private = "file")
 desktop_job_after_build :: proc(app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Reason) {
 	Effect :: struct { app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Reason }
-	local := Effect {app, kind, reason}
+	local  := Effect {app, kind, reason}
 	effect := &local
 	if ui.frame_effects_deferred() {
-		effect = memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect  = memory.new(Effect, ui.frame_effect_allocator()) or { return }
 		effect^ = local
 	}
 	ui.frame_effect(&app.dsk, effect, proc(data: rawptr) {

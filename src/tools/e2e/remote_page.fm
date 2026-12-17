@@ -56,7 +56,7 @@ js :: proc(s: ^api.Session, expression: string, await: bool = false) -> string {
 @(private = "file")
 hooked_wren :: proc(t: ^testing.T, page: string) -> (^e2e.Wren_Process, string) {
 	p := e2e.launch(t)
-	_ = api.navigate(p.s, page)
+	_  = api.navigate(p.s, page)
 	js(p.s, HOOK)
 	js(p.s, "1+1")
 	return p, js(p.s, "window.pre")

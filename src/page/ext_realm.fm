@@ -148,7 +148,7 @@ ext_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		promise_resolve(p, pr, 0, m.text)
 	case:
 		if x.limits.events_max > 0 && x.events.count >= x.limits.events_max do return
-		_ = collections.array_append(&x.events, m.text)
+		_      = collections.array_append(&x.events, m.text)
 		m.text = ""
 		ext_realm_pump(p, x)
 	}

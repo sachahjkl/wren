@@ -314,7 +314,7 @@ tree_model_build :: proc(m: ^Tree_Model, sh: ^page.Session_History) {
 		for d := page.session_active_child(cur); d != nil; d = page.session_active_child(d) { _ = collections.set(&path, d, true) }
 	}
 	cur := page.session_current(sh)
-	_ = collections.reserve(&m.nodes, len(places))
+	_    = collections.reserve(&m.nodes, len(places))
 
 	for p, i in places {
 		_ = collections.append(&m.nodes, Tree_Node {entry = p.entry, id = p.entry.id, col = i32(p.col), row = i32(p.row), parent = i32(p.parent), on_path = collections.has(&path, p.entry), current = p.entry == cur})
@@ -1117,11 +1117,13 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 			effect^ = {app, t.id, e.id}
 			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 					effect := (^Effect)(data)
-					tab := tab_find(effect.app, effect.tab)
+					tab    := tab_find(effect.app, effect.tab)
 					if tab == nil do return
 					entry := page.session_find(&tab.session, effect.entry)
 					if entry == nil do return
+
 					for id in page.session_forget(&tab.session, entry) { bfcache_forget(effect.app, tab, id) }
+
 					sync_history(effect.app, tab)
 				})
 		}

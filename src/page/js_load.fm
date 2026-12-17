@@ -447,11 +447,11 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 		// the script's text comes with it: the end tag is after its descendants (an SVG script's markup may hold other
 		// SVG scripts, prepared at their own end tags: before it, innermost first)
 		inside := collections.array_make(base.Handle, 4, context.temp_allocator)
-		_ = collections.array_append(&inside, it.node)
+		_       = collections.array_append(&inside, it.node)
 
 		for ps.next < end && slice.contains(collections.array_to_slice(&inside), ps.queue.data[ps.next].parent) {
 			reveal_node(p, ps.queue.data[ps.next])
-			_ = collections.array_append(&inside, ps.queue.data[ps.next].node)
+			_        = collections.array_append(&inside, ps.queue.data[ps.next].node)
 			ps.next += 1
 		}
 
@@ -460,7 +460,7 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 		// (in the order of their end tags: the subtree after its children, children in order)
 		Visit :: struct { node: base.Handle, done: bool }
 		order := collections.array_make(Visit, inside.count, context.temp_allocator)
-		_ = collections.array_append(&order, Visit {node = it.node})
+		_      = collections.array_append(&order, Visit {node = it.node})
 
 		for order.count > 0 {
 			v := (collections.array_pop(&order) or_else {})
@@ -583,8 +583,8 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	// that does not start now (no text yet, a type that is no script's) is prepared again as a script's own would be, and
 	// is force-async then
 	flags -= {.Parser_Inserted}
-	_ = collections.map_set(&s.flags, el, flags)
-	n := dom.get(d, el)
+	_      = collections.map_set(&s.flags, el, flags)
+	n     := dom.get(d, el)
 	if n == nil do return
 	if the_pages.embedder.before_script != nil { the_pages.embedder.before_script(the_pages.embedder.user, p, el); if n = dom.get(d, el); n == nil { return } }
 	src, has_src := script_src(d, el)
@@ -639,7 +639,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 			log(p, .Error, "<script type=importmap src>: external import maps are not supported by HTML")
 			return
 		}
-		_ = collections.append_slice(&sc.source, transmute([]byte) text)
+		_        = collections.append_slice(&sc.source, transmute([]byte) text)
 		sc.state = .Ready
 		script_execute(p, sc)
 		return
@@ -671,7 +671,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	} else {
 		sc.url = (strings.clone(p.env.location.href, context.allocator) or_else "")
 		if kind == .Classic {
-			_ = collections.append_slice(&sc.source, transmute([]byte) text)
+			_        = collections.append_slice(&sc.source, transmute([]byte) text)
 			sc.state = .Ready
 		} else {
 			sc.state = .Fetching
@@ -773,7 +773,7 @@ script_decode :: proc(p: ^Page, sc: ^Page_Script, f: ^Script_Fetch) {
 		return
 	}
 	d, ok := html.decode_document(b, f.charset, fallback, context.temp_allocator, prescan_meta = false)
-	_ = collections.append_slice(&sc.source, (ok ?d.text: b))
+	_      = collections.append_slice(&sc.source, (ok ?d.text: b))
 }
 
 @(private)
@@ -1152,7 +1152,7 @@ script_fetch_start :: proc(p: ^Page, u: string, cors: Cors_Setting, nonce: strin
 	f.state = .Fetching
 	f.parser_inserted = parser_inserted
 	f.span_start      = base.span_now()
-	_ = collections.array_append(&s.fetches, f)
+	_     = collections.array_append(&s.fetches, f)
 	mode := cors == .No_Cors ?fetch.Mode.No_Cors: fetch.Mode.Cors
 	cred := cors == .Anonymous ?fetch.Credentials.Same_Origin: fetch.Credentials.Include
 	f.task = fetch.start(p.loader, {
@@ -1197,8 +1197,8 @@ script_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 			f.state = .Failed
 			log(p, .Error, fmt.temp("script {}: {}", f.url, f.error))
 		} else {
-			_ = collections.append_slice(&f.bytes, ev.data)
-			f.state        = .Ready
+			_       = collections.append_slice(&f.bytes, ev.data)
+			f.state = .Ready
 			f.span_arrived = base.span_now()
 			compile_offthread(p, f)
 		}

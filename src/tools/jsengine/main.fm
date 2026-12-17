@@ -54,7 +54,7 @@ engine_console :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _:
 	text, ok := guest_string(&f, a[1], a[2])
 	if !ok { return wasm.trap_bounds(&f, "js.Engine_console", "text") }
 	_, _ = strings.builder_write_string(&console_out, text)
-	_ = strings.builder_write_byte(&console_out, '\n')
+	_    = strings.builder_write_byte(&console_out, '\n')
 	if !quiet {
 		level  := a[0].i32
 		prefix := level == 2 ?"warn: ": level == 3 ?"error: ": ""
@@ -1202,8 +1202,8 @@ cmd_startup :: proc(args: []string) {
 	if !ok0 { os.exit(1) }
 	first  := time.duration_milliseconds(time.monotonic_since(first_t0))
 	realms := collections.array_make(Realm, 0, context.temp_allocator)
-	_ = collections.append(&realms, r0)
-	times      := collections.array_make(f64, 0, context.temp_allocator)
+	_       = collections.append(&realms, r0)
+	times  := collections.array_make(f64, 0, context.temp_allocator)
 	inst_times := collections.array_make(f64, 0, context.temp_allocator)
 	before     := int(base.process_memory().private)
 

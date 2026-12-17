@@ -57,7 +57,7 @@ api_host_lookup_media_query_list :: proc(c: ^Call, h: u64) -> ^Media_Query_List 
 media_page :: proc(p: ^Page) -> ^Media_Page {
 	if mp, ok := collections.map_get(&media_pages, p); ok { return mp }
 	mp := (memory.new(Media_Page, context.allocator) or_else nil)
-	_ = collections.map_set(&media_pages, p, mp)
+	_   = collections.map_set(&media_pages, p, mp)
 	cleanup :: proc(data: rawptr) {
 		pg := (^Page)(data)
 		if mp, ok := collections.map_get(&media_pages, pg); ok {
@@ -151,7 +151,7 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 		}
 	}
 
-	_ = collections.array_append(&parts, query[start:])
+	_  = collections.array_append(&parts, query[start:])
 	b := strings.builder_make(0, context.allocator)
 
 	for part, k in collections.array_to_slice(&parts) {
@@ -168,7 +168,7 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 			last := strings.builder_len(&b) > 0 ?b.buffer[b.length - 1]: ' '
 			if space && last != '(' && last != ' ' && r != ')' && r != ':' { _ = strings.builder_write_byte(&b, ' ') }
 			space = false
-			_, _ = strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ?r + 32: r))
+			_, _  = strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ?r + 32: r))
 			if r == ':' { space = true }
 		}
 	}
@@ -193,7 +193,7 @@ api_host_media_query_list_create :: proc(c: ^Call, query: string) -> u64 {
 	m.matches = mql_eval(m, media_env(p))
 	m.self    = object_create(p, &mql_vt, m, c.owner)
 	mp       := media_page(p)
-	_ = collections.array_append(&mp.lists, m.self)
+	_         = collections.array_append(&mp.lists, m.self)
 	return m.self
 }
 

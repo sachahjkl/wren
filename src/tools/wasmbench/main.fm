@@ -96,7 +96,7 @@ main :: proc() {
 	}
 	// a large synthetic module: compile time dominates its first load
 	; {
-		b := strings.builder_make(0, context.allocator)
+		b   := strings.builder_make(0, context.allocator)
 		_, _ = strings.builder_write_string(&b, "(module (memory (export \"memory\") 1)\n")
 
 		for i in 0..<3000 {
@@ -107,7 +107,7 @@ main :: proc() {
 			_, _ = strings.builder_write_string(&b, " local.get 2 i32.const 4 i32.and if (result i32) local.get 2 else local.get 0 i32.load end)\n")
 		}
 
-		_, _ = strings.builder_write_string(&b, ")")
+		_, _      = strings.builder_write_string(&b, ")")
 		bin, err := wasm.wat_to_wasm(strings.to_string(&b))
 		if err != "" { _ = os.write_standard_error(fmt.to_string("{}\n", err)); os.exit(1) }
 		_ = collections.append(&images, bin)

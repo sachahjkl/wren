@@ -241,7 +241,7 @@ element_timing_consider :: proc(p: ^Page, t: ^Page_Timeline, node: base.Handle, 
 	identifier, has := dom.get_attribute(p.doc, node, "elementtiming")
 	if !has do return
 	if (t.et_seen.entries == nil) { t.et_seen = collections.map_make(base.Handle, bool, 0, context.allocator) }
-	_ = collections.map_set(&t.et_seen, node, true)
+	_        = collections.map_set(&t.et_seen, node, true)
 	id_attr := ""
 	if v, ok := dom.get_attribute(p.doc, node, "id"); ok { id_attr = v }
 	name := c.is_image ?c.url: "text"

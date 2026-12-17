@@ -149,7 +149,7 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 	tc  := (collections.get(&text_clip_caches, l) or_else {})
 	if tc == nil {
 		tc = (memory.new(Text_Clip_Cache, context.allocator) or_else nil)
-		_ = collections.set(&text_clip_caches, l, tc)
+		_  = collections.set(&text_clip_caches, l, tc)
 	}
 	if tc.key != key {
 		for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }

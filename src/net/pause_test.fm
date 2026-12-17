@@ -11,8 +11,8 @@ Heard :: struct { kinds: collections.Array(Event_Kind), bytes: int }
 
 @(private = "file")
 heard :: proc(user: rawptr, _: base.Handle, ev: ^Event) {
-	h := (^Heard)(user)
-	_ = collections.append(&h.kinds, ev.kind)
+	h       := (^Heard)(user)
+	_        = collections.append(&h.kinds, ev.kind)
 	h.bytes += len(ev.data)
 }
 

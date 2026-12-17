@@ -59,8 +59,8 @@ xml_create_element :: proc(d: ^dom.Document, uri, prefix, local: string) -> base
 xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> (xml.Result, bool) {
 	b      := Xml_Build {.d, .limit}
 	b.stack = collections.array_make(base.Handle, 64, context.temp_allocator)
-	_ = collections.array_append(&b.stack, f)
-	sink := xml.Sink {user = &b}
+	_       = collections.array_append(&b.stack, f)
+	sink   := xml.Sink {user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []xml.Attribute) {
 		b := (^Xml_Build)(u)
 		if b.over do return

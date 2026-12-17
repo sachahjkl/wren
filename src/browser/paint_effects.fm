@@ -380,7 +380,7 @@ css_filters :: proc(ops: []style.Filter_Op, scale: f32) -> []draw.Filter {
 		case .Sepia: _ = collections.append(&out, draw.filter_sepia(f.v))
 		case .Drop_Shadow:
 			sh := f.shadow
-			_ = collections.append(&out, draw.filter_drop_shadow(draw.Vec2 {sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
+			_   = collections.append(&out, draw.filter_drop_shadow(draw.Vec2 {sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
 		case .Url:
 		}
 	}
@@ -445,7 +445,7 @@ open_group :: proc(e: ^Effects, c: i32) {
 		if !open_plane(e, c, &og, gp.bounds) {
 			og.hidden = true
 			e.hide   += 1
-			_ = collections.append(&e.open, og)
+			_         = collections.append(&e.open, og)
 			return
 		}
 	}

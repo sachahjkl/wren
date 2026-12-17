@@ -106,7 +106,7 @@ run_sweep :: proc(args: []string) -> int {
 	_        = os.make_directory_all(out) // (before abs: on Linux it asks the system, for what exists)
 	r.out, _ = os.absolute_path(out, context.allocator)
 	prefs   := collections.array_make(string, 0, context.allocator)
-	_ = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	_        = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
 
 	for p in tooling.flag_list(f, "-Pref") { if p != "" { _ = collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
 
@@ -373,7 +373,7 @@ sweep_measure :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 		for l in lines {
 			if l.level != "error" do continue
 			v.js_errors += 1
-			_, _ = fmt.write(&said, "{}\n", l.text)
+			_, _         = fmt.write(&said, "{}\n", l.text)
 		}
 
 		if v.js_errors > 0 { _ = os.write_entire_file(fmt.temp("{}/{}.errors.txt", r.out, v.slug), transmute([]byte) strings.to_string(&said)) }
@@ -449,8 +449,8 @@ sweep_alarms :: proc(path: string) -> string {
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		for word in SWEEP_ALARMS {
 			if !strings.contains(line, word) do continue
-			_, _ = strings.builder_write_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
-			_, _ = strings.builder_write_string(&b, " | ")
+			_, _   = strings.builder_write_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
+			_, _   = strings.builder_write_string(&b, " | ")
 			count += 1
 			break
 		}

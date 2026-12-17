@@ -240,7 +240,7 @@ styles_refresh :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 	ikey     := uintptr(e.selected) | (1 << 62)
 	blk      := Sty_Block {kind = .Inline, selector = dup("element.style"), key = ikey}
 	blk.decls = block_from_decls(s, ikey, inl)
-	_ = collections.append(&s.blocks, blk)
+	_         = collections.append(&s.blocks, blk)
 
 	// the rules
 	for r in page.dev_matched_rules(p, e.selected, show_ua) {
@@ -251,7 +251,7 @@ styles_refresh :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		b.source = r.origin == .UA ?dup(src): dup(fmt.temp("{}:{}", src, r.line))
 		b.url    = dup(r.url)
 		b.decls  = block_from_decls(s, key, r.decls)
-		_ = collections.append(&s.blocks, b)
+		_        = collections.append(&s.blocks, b)
 	}
 
 	// what it inherits
@@ -266,7 +266,7 @@ styles_refresh :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		section_added := false
 		add_section :: proc(s: ^Dev_Styles, p: ^page.Page, h: base.Handle) {
 			label := css_label_for(p, h)
-			_ = collections.append(&s.blocks, Sty_Block {kind = .Section, selector = dup(fmt.temp("Inherited from {}", label)), inherited = true})
+			_      = collections.append(&s.blocks, Sty_Block {kind = .Section, selector = dup(fmt.temp("Inherited from {}", label)), inherited = true})
 		}
 		inh_inline := collections.array_make(style.Dev_Decl, 0, context.temp_allocator)
 
@@ -310,12 +310,12 @@ styles_refresh :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 }
 
 styles_refresh_needed :: proc(app: ^App, tab: ^Tab, elements: ^Dev_Elements) -> bool {
-	side := &elements.side
+	side     := &elements.side
 	document := tab.page
 	if document == nil || document.closed || elements.selected == base.NIL_HANDLE { return side.key_h != base.NIL_HANDLE }
 	pass := document.engine.rebuilds if document.engine != nil else 0
 	return side.key_h != elements.selected || side.key_page != rawptr(document) ||
-		side.key_mut != document.doc.mutations || side.key_rev != side.rev || side.key_pass != pass || side.key_fs != app.dtm.row
+	side.key_mut != document.doc.mutations || side.key_rev != side.rev || side.key_pass != pass || side.key_fs != app.dtm.row
 }
 
 // A declaration of an inherited or weaker rule is struck when another of the element's own wins: important ones first, then
@@ -352,7 +352,7 @@ mark_overrides :: proc(s: ^Dev_Styles) {
 css_label_for :: proc(p: ^page.Page, h: base.Handle) -> string {
 	n := dom.get(p.doc, h)
 	if n == nil do return ""
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, n.name)
 	if id, ok := dom.get_attribute(p.doc, h, "id"); ok && id != "" { _, _ = fmt.write(&b, "#{}", dev_line(id, 30)) }
 	if cls, ok := dom.get_attribute(p.doc, h, "class"); ok { for c in (strings.fields(cls, context.temp_allocator) or_else nil) { _, _ = fmt.write(&b, ".{}", dev_line(c, 24)) } }
@@ -639,8 +639,8 @@ styles_view :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 @(private = "file")
 styles_all_text :: proc(s: ^Dev_Styles, bi: int) -> string {
 	if bi < 0 || bi >= s.blocks.count do return ""
-	b  := &s.blocks.data[bi]
-	sb := strings.builder_make(0, context.temp_allocator)
+	b   := &s.blocks.data[bi]
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&sb, "{} {{\n", b.selector)
 
 	for d in collections.to_slice(&b.decls) { _, _ = fmt.write(&sb, "  {}{}: {}{};\n", d.enabled ?"": "/* ", d.name, d.value, d.enabled ?"": " */") }

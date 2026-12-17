@@ -147,7 +147,7 @@ x_union :: proc(p: ^X_Parser) -> ^X_Expr {
 	e := x_or(p)
 	if p.tok.kind != .Pipe do return e
 	u := x_new(.Union)
-	_ = collections.append(&u.kids, e)
+	_  = collections.append(&u.kids, e)
 
 	for p.tok.kind == .Pipe && !p.err {
 		x_next(p)
@@ -164,8 +164,8 @@ x_or :: proc(p: ^X_Parser) -> ^X_Expr {
 	for x_is_word(p, "or") && !p.err {
 		x_next(p)
 		o := x_new(.Or)
-		_ = collections.append_slice(&o.kids, []^X_Expr {e, x_and(p)})
-		e = o
+		_  = collections.append_slice(&o.kids, []^X_Expr {e, x_and(p)})
+		e  = o
 	}
 
 	return e
@@ -178,8 +178,8 @@ x_and :: proc(p: ^X_Parser) -> ^X_Expr {
 	for x_is_word(p, "and") && !p.err {
 		x_next(p)
 		o := x_new(.And)
-		_ = collections.append_slice(&o.kids, []^X_Expr {e, x_cmp(p)})
-		e = o
+		_  = collections.append_slice(&o.kids, []^X_Expr {e, x_cmp(p)})
+		e  = o
 	}
 
 	return e
@@ -205,7 +205,7 @@ x_unary :: proc(p: ^X_Parser) -> ^X_Expr {
 	if p.tok.kind == .Op && p.tok.text == "-" {
 		x_next(p)
 		n := x_new(.Neg)
-		_ = collections.append(&n.kids, x_unary(p))
+		_  = collections.append(&n.kids, x_unary(p))
 		return n
 	}
 	return x_primary(p)
@@ -381,7 +381,7 @@ x_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 @(private = "file")
 x_path_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	cur := x_nodes()
-	_ = collections.append(&cur.nodes, e.absolute ?Xpath_Item {cx.d.root, -1}: cx.item)
+	_    = collections.append(&cur.nodes, e.absolute ?Xpath_Item {cx.d.root, -1}: cx.item)
 
 	for &st in collections.to_slice(&e.steps) {
 		next := x_nodes()
@@ -496,7 +496,7 @@ x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 		cx.order = collections.map_make(base.Handle, int, 0, context.temp_allocator)
 		k       := 0
 		walk :: proc(d: ^Document, h: base.Handle, order: ^collections.Map(base.Handle, int), k: ^int) {
-			_ = collections.set(order, h, k^)
+			_   = collections.set(order, h, k^)
 			k^ += 1
 			n  := get(d, h)
 			if n == nil do return
@@ -632,7 +632,7 @@ x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	arg :: proc(cx: ^X_Ctx, e: ^X_Expr, i: int) -> X_Value {
 		if i < e.kids.count do return x_eval(cx, e.kids.data[i])
 		v := x_nodes() // (none: the context node)
-		_ = collections.append(&v.nodes, cx.item)
+		_  = collections.append(&v.nodes, cx.item)
 		return v
 	}
 

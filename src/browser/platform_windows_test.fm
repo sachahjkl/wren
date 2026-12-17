@@ -145,7 +145,7 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int =
 	pass := frac <= bad_frac && d.mean <= mean
 	if !pass {
 		dir := "build/tmp"
-		_ = os.make_directory(dir)
+		_    = os.make_directory(dir)
 		write_png(fmt.temp("{}/canvas_gpu_{}_sw.png", dir, name), sw, w, h)
 		write_png(fmt.temp("{}/canvas_gpu_{}_gpu.png", dir, name), gpu, w, h)
 		df := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
@@ -544,7 +544,7 @@ test_text_engine :: proc() -> canvas2d.Text_Engine {
 			x: f32
 
 			for r in text {
-				_ = collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
+				_  = collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.65
 			}
 
@@ -609,7 +609,7 @@ snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
 
 @(private = "file")
 check_held_snapshot :: proc(data: rawptr) {
-	t := (^testing.T)(data)
+	t   := (^testing.T)(data)
 	dir := (strings.concatenate([]string {os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_held"}, context.temp_allocator) or_else "")
 	base.remove_tree(dir)
 	_ = os.make_directory_all(dir)
@@ -653,10 +653,10 @@ a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
 	Reader :: struct { app: ^App, path: string, file: win.HANDLE }
 	reader := Reader {.app, path = marker, file = win.INVALID_HANDLE_VALUE}
 	fixture.run(proc(data: rawptr) {
-		reader := (^Reader)(data)
-		if !recovery_mark(reader.app.recovery.dir, reader.app.recovery.self) do return
-		reader.file = win.CreateFileW(tkbase.utf8_to_wstring(reader.path, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
-	}, &reader)
+			reader := (^Reader)(data)
+			if !recovery_mark(reader.app.recovery.dir, reader.app.recovery.self) do return
+			reader.file = win.CreateFileW(tkbase.utf8_to_wstring(reader.path, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+		}, &reader)
 	if !testing.expect(t, reader.file != win.INVALID_HANDLE_VALUE, "open the recovery marker") do return
 	recovery_stable(app)
 	host.blocking_settle(&app.blocking)

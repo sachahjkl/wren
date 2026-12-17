@@ -162,13 +162,13 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 
 		if allowed do continue
 		unlisted += 1
-		_, _ = fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
+		_, _      = fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
 	}
 
 	for e in entries {
 		if e.used do continue
 		stale += 1
-		_, _ = fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
+		_, _   = fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
 	}
 
 	_, _ = fmt.write(&out, "Unicode case calls: {} ({} not in the list); entries of the list that match nothing: {}\n", len(uses), unlisted, stale)

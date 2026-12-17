@@ -80,7 +80,7 @@ element_sheet_object :: proc(c: ^Call, s: ^style.Sheet) -> u64 {
 	cs := (memory.new(Css_Sheet, context.allocator) or_else nil)
 	cs.id, cs.owner = s.id, s.owner
 	h := object_create(p, &css_sheet_vt, cs, c.owner)
-	_ = collections.map_set(&st.by_sheet, s.id, h)
+	_  = collections.map_set(&st.by_sheet, s.id, h)
 	return h
 }
 

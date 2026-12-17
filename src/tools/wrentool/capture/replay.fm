@@ -335,8 +335,8 @@ replay_run :: proc(f: tooling.Flags) -> int {
 	_   = os.make_directory_all(out_dir)
 	ca := fmt.to_string("{}/testca.pem", out_dir)
 	if os.write_entire_file(ca, transmute([]u8) testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("cannot write {}\n", ca)); return 1 }
-	table := strings.builder_make(0, context.allocator)
-	_, _ = fmt.write(&table, "{}\n", REPLAY_HEADER)
+	table   := strings.builder_make(0, context.allocator)
+	_, _     = fmt.write(&table, "{}\n", REPLAY_HEADER)
 	_        = os.write_standard_output(fmt.to_string("{}\n", REPLAY_HEADER))
 	summary := strings.builder_make(0, context.allocator)
 	lists_ready := false
@@ -350,7 +350,7 @@ replay_run :: proc(f: tooling.Flags) -> int {
 		port, why := testserver.replay_start(abs_folder)
 		if port == 0 { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 		common := collections.array_make(string, 0, context.allocator)
-		_ = collections.append_slice(&common, []string {fmt.to_string("network.hosts=*=127.0.0.1:{}", port), fmt.to_string("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false", "network.proxy.mode=none", "blocker.update.enabled=false", "blocker.welcome_toast=false"})
+		_       = collections.append_slice(&common, []string {fmt.to_string("network.hosts=*=127.0.0.1:{}", port), fmt.to_string("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false", "network.proxy.mode=none", "blocker.update.enabled=false", "blocker.welcome_toast=false"})
 
 		for p in tooling.flag_list(f, "-Pref") { _ = collections.append(&common, p) }
 
@@ -367,8 +367,8 @@ replay_run :: proc(f: tooling.Flags) -> int {
 				at    := (i + max(run, 0)) % len(arms)
 				arm   := arms[at]
 				prefs := collections.array_make(string, 0, context.temp_allocator)
-				_ = collections.append_slice(&prefs, collections.to_slice(&common))
-				_ = collections.append_slice(&prefs, arm.prefs)
+				_      = collections.append_slice(&prefs, collections.to_slice(&common))
+				_      = collections.append_slice(&prefs, arm.prefs)
 				l, loaded := replay_watched(arm, out_dir, url, world, collections.to_slice(&prefs), rate, spec, tooling.flag_has(f, "-Loaded"), second)
 				if !loaded { _ = os.write_standard_error(fmt.to_string("{} {} run {}: no load\n", spec, arm.name, run)); continue }
 				if frames { replay_frames(&l, arm.exe, out_dir, url, world, collections.to_slice(&prefs), arm.lists, second) }
@@ -376,7 +376,7 @@ replay_run :: proc(f: tooling.Flags) -> int {
 				_     = os.write_standard_output(fmt.to_string("{}\n", line))
 				if run >= 0 {
 					_, _ = fmt.write(&table, "{}\n", line)
-					_ = collections.append(&results[at], l)
+					_    = collections.append(&results[at], l)
 				}
 				memory.free_all(context.temp_allocator)
 			}
@@ -494,7 +494,7 @@ read_frames :: proc(file: string) -> []measure.Frame {
 		bytes := int(size.x) * int(size.y) * 4
 		at    += HEAD
 		if at + bytes > len(data) do break
-		_ = collections.append(&out, measure.Frame {ms, data[at:at + bytes]})
+		_   = collections.append(&out, measure.Frame {ms, data[at:at + bytes]})
 		at += bytes
 	}
 
@@ -510,20 +510,20 @@ replay_summary :: proc(b: ^strings.Builder, site: string, arms: []Replay_Arm, re
 
 		return measure.spread(v)
 	}
-	_, _ = fmt.write(b, "{} (median, range; floor: % of the median, measure.noise_floor between the first two arms)\n", site)
+	_, _     = fmt.write(b, "{} (median, range; floor: % of the median, measure.noise_floor between the first two arms)\n", site)
 	metrics := REPLAY_METRICS
 
 	for m in metrics {
 		_, _ = fmt.write(b, "  {:<15}", m.name)
 
 		for arm, i in arms {
-			s := of(collections.to_slice(&results[i]), m)
+			s   := of(collections.to_slice(&results[i]), m)
 			_, _ = fmt.write(b, "  {} {:.0f} ({:.0f}-{:.0f})", arm.name, s.median, s.least, s.most)
 		}
 
 		if len(arms) >= 2 {
 			a, c := of(collections.to_slice(&results[0]), m), of(collections.to_slice(&results[1]), m)
-			_, _ = fmt.write(b, "  medians {:+.1f} %  floor {:.1f} %", a.median > 0 ?100 * (c.median - a.median) / a.median: 0, measure.noise_floor(a, c))
+			_, _  = fmt.write(b, "  medians {:+.1f} %  floor {:.1f} %", a.median > 0 ?100 * (c.median - a.median) / a.median: 0, measure.noise_floor(a, c))
 		}
 		_, _ = fmt.write(b, "\n")
 	}
@@ -531,7 +531,7 @@ replay_summary :: proc(b: ^strings.Builder, site: string, arms: []Replay_Arm, re
 	if len(arms) >= 2 {
 		a, c := collections.to_slice(&results[0]), collections.to_slice(&results[1])
 		v    := measure.verdict(of(a, metrics[0]), of(c, metrics[0]), of(a, metrics[1]), of(c, metrics[1]), of(a, metrics[2]), of(c, metrics[2]))
-		_, _ = fmt.write(b, "  {} against {}: {}\n", arms[1].name, arms[0].name, int(v))
+		_, _  = fmt.write(b, "  {} against {}: {}\n", arms[1].name, arms[0].name, int(v))
 	}
 }
 

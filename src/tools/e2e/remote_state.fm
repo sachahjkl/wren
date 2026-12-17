@@ -30,14 +30,14 @@ refused :: proc(s: ^api.Session, call: proc(s: ^api.Session) -> api.Error) -> (a
 
 @(private = "file")
 dirty :: proc(s: ^api.Session, url, second: string) {
-	_ = api.navigate(s, url)
+	_    = api.navigate(s, url)
 	_, _ = api.eval(s, `document.cookie = "reset_cookie=1; path=/"; localStorage.setItem("reset_key", "kept?"); sessionStorage.setItem("reset_session", "kept?"); console.log("a line for the console"); "set"`)
 	_, _ = api.new_tab(s, second, wait = .Load)
-	_ = api.run_command(s, "page.zoom_in")
+	_    = api.run_command(s, "page.zoom_in")
 	_, _ = api.pref_set(s, LINE_PX, "77")
 	_, _ = api.pref_set(s, SCALE, "1.25")
 	_, _ = api.set_window(s, {size = SMALL_WINDOW})
-	_ = api.open_devtools(s, "console")
+	_    = api.open_devtools(s, "console")
 }
 
 // `p` a Wren at rest: the test of reset, on whichever program runs it.
@@ -83,7 +83,7 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	for q in net.requests { testing.expectf(t, !strings.contains(q.url, "fixture") && !strings.contains(q.url, "layout-sized"), "the network log holds nothing of the page before: {}", q.url) }
 
 	// what a page sees: the same origin as before holds nothing
-	_ = api.navigate(s, url)
+	_        = api.navigate(s, url)
 	seen, _ := api.eval(s, `JSON.stringify([document.cookie, localStorage.getItem("reset_key"), sessionStorage.getItem("reset_session")])`)
 	testing.expect_value(t, seen, `["",null,null]`)
 
@@ -95,11 +95,11 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	testing.expectf(t, got == "77" && w2.width == SMALL_WINDOW.x && r.closed_tabs == 2 && r.cookies >= 1, "keep prefs,window: they stay, tabs and data go: {}, {}, closed={} cookies={}", got, w2.width, r.closed_tabs, r.cookies)
 	e2, why := refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.reset(s, keep = "nonsense"); return e })
 	testing.expectf(t, e2 != .None && strings.contains(why, "keep"), "keep nonsense is refused: {}, {:q}", int(e2), why)
-	_, _ = api.pref_reset_all(s)
+	_, _   = api.pref_reset_all(s)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, line_px)
-	_, _ = api.pref_set(s, LINE_PX, "61")
-	_, _ = api.pref_reset(s, LINE_PX)
+	_, _   = api.pref_set(s, LINE_PX, "61")
+	_, _   = api.pref_reset(s, LINE_PX)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, line_px)
 	_, _ = api.reset(s)
@@ -107,13 +107,13 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 
 // Save, change everything, restore.
 checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server: ^e2e.Server) {
-	s   := p.s
-	url := e2e.url(server, FIXTURE)
-	_ = api.navigate(s, url)
-	_, _ = api.eval(s, `document.cookie = "cp_session=A; path=/"; document.cookie = "cp_long=B; path=/; max-age=3600"; localStorage.setItem("cp_key", "one"); "set"`)
-	_, _ = api.new_tab(s, e2e.url(server, LAYOUT_PAGE), wait = .Load)
-	_, _ = api.pref_set(s, LINE_PX, "51")
-	_ = api.run_command(s, "page.zoom_in")
+	s        := p.s
+	url      := e2e.url(server, FIXTURE)
+	_         = api.navigate(s, url)
+	_, _      = api.eval(s, `document.cookie = "cp_session=A; path=/"; document.cookie = "cp_long=B; path=/; max-age=3600"; localStorage.setItem("cp_key", "one"); "set"`)
+	_, _      = api.new_tab(s, e2e.url(server, LAYOUT_PAGE), wait = .Load)
+	_, _      = api.pref_set(s, LINE_PX, "51")
+	_         = api.run_command(s, "page.zoom_in")
 	saved, _ := api.checkpoint_save(s, "one")
 	testing.expectf(t, saved.tabs == 2 && saved.cookies == 2 && saved.storage_origins == 1, "it says what it holds: tabs={} cookies={} origins={}", saved.tabs, saved.cookies, saved.storage_origins)
 	list, _ := api.checkpoint_list(s)
@@ -124,11 +124,11 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	testing.expect(t, listed, "it is listed")
 
 	_, _ = api.reset(s)
-	_ = api.navigate(s, url)
+	_    = api.navigate(s, url)
 	_, _ = api.eval(s, `document.cookie = "cp_session=changed; path=/"; document.cookie = "cp_other=C; path=/"; localStorage.setItem("cp_key", "two"); localStorage.setItem("cp_new", "n"); "set"`)
 	_, _ = api.pref_set(s, LINE_PX, "90")
 
-	_, _ = api.checkpoint_restore(s, "one")
+	_, _        = api.checkpoint_restore(s, "one")
 	targets, _ := api.targets(s)
 	testing.expect_value(t, len(targets.tabs), 2)
 	if len(targets.tabs) == 2 {
@@ -143,7 +143,7 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	d, _ := api.window_bounds(s)
 	testing.expectf(t, d.page_scale > d.ui_scale, "the zoom of the tab: page {}, interface {}", d.page_scale, d.ui_scale)
 
-	_ = api.checkpoint_delete(s, "one")
+	_       = api.checkpoint_delete(s, "one")
 	e, why := refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.checkpoint_restore(s, "one"); return e })
 	testing.expectf(t, e != .None && strings.contains(why, "no checkpoint"), "deleted, it is gone: {}, {:q}", int(e), why)
 	e, why = refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.checkpoint_save(s, "bad name"); return e })

@@ -38,7 +38,7 @@ js_new_function_def :: proc(s: ^Parse_State, parent: ^Func_Def, is_eval, is_func
 	fd.vars   = collections.array_make(Var_Def, 0, a) // (the tables start empty: append_small gives the first two entries room)
 	fd.args   = collections.array_make(Var_Def, 0, a)
 	fd.scopes = collections.array_make(Var_Scope, 4, a)
-	_ = collections.append(&fd.scopes, Var_Scope {parent = -1, first = -1, using_label_catch = -1, using_label_end = -1})
+	_         = collections.append(&fd.scopes, Var_Scope {parent = -1, first = -1, using_label_catch = -1, using_label_end = -1})
 	fd.scope_level = 0
 	fd.scope_first = -1
 	fd.body_scope  = -1

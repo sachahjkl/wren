@@ -116,8 +116,8 @@ ext_page_html :: proc(app: ^App) -> string {
 
 	// the install prompts: what the extension may do, in plain words
 	for p in collections.to_slice(&app.ext.pending) {
-		im := p.image
-		m  := &im.manifest
+		im  := p.image
+		m   := &im.manifest
 		_, _ = fmt.write(&sb, "<div class=\"card prompt\"><h3>Add {}?<span class=\"v\">{}</span></h3>", escape_html(m.name), escape_html(m.version))
 		_, _ = strings.builder_write_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
 
@@ -128,7 +128,7 @@ ext_page_html :: proc(app: ^App) -> string {
 		for perm in m.permissions {
 			w := ext_permission_words(perm)
 			if (collections.get(&seen, w) or_else {}) do continue
-			_ = collections.set(&seen, w, true)
+			_    = collections.set(&seen, w, true)
 			_, _ = fmt.write(&sb, "<li>{}</li>", escape_html(w))
 		}
 
@@ -149,9 +149,9 @@ ext_page_html :: proc(app: ^App) -> string {
 		im      := e.image
 		name    := im != nil ?im.manifest.name: e.id
 		version := im != nil ?im.manifest.version: ""
-		_, _ = fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ?"": " off", escape_html(name), escape_html(version))
+		_, _     = fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ?"": " off", escape_html(name), escape_html(version))
 		if im != nil && im.manifest.description != "" { _, _ = fmt.write(&sb, "<p class=\"meta\">{}</p>", escape_html(im.manifest.description)) }
-		_, _ = fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ?extensions.FLAVOUR_NAMES[im.manifest.flavour]: "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
+		_, _     = fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ?extensions.FLAVOUR_NAMES[im.manifest.flavour]: "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
 		state   := !e.enabled ?"Disabled": (e.loading ?"Loading": "Enabled")
 		bg_text := ""
 		if exists, running, starts := page.ext_bg_state(e.id); exists {

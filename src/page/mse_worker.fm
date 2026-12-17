@@ -137,7 +137,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		updating, mode, init := r_u8(&r) != 0, Append_Mode(r_u8(&r)), r_u8(&r) != 0
 		ts := r_f64(&r)
 		nr := int(r_u32(&r))
-		_ = collections.array_append(&seen, rid)
+		_   = collections.array_append(&seen, rid)
 		sb: ^Source_Buffer_Object
 
 		for x in collections.array_to_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
@@ -340,7 +340,7 @@ mse_ui_command :: proc(m: ^Worker_Msg) {
 	switch op {
 	case .Add:
 		ms.next_rid = rid // (MediaSource_addSourceBuffer gives it to the new buffer)
-		_, _ = api_host_media_source_add_source_buffer(&c, src, m.text)
+		_, _        = api_host_media_source_add_source_buffer(&c, src, m.text)
 	case .Remove_Buffer: _ = api_host_media_source_remove_source_buffer(&c, src, b)
 	case .Append:
 		if api_host_source_buffer_append_buffer(&c, b, m.bytes) != .None {

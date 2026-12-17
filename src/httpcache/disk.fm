@@ -67,14 +67,14 @@ Op :: struct {
 }
 
 Disk :: struct {
-	cache:         ^Cache,
-	loop:          ^host.Loop,
-	id:            u64,
-	dir:           string,
-	failed:        bool, // loop thread: startup fell back to memory
+	cache:  ^Cache,
+	loop:   ^host.Loop,
+	id:     u64,
+	dir:    string,
+	failed: bool, // loop thread: startup fell back to memory
 	discard_index: bool, // loop thread: a clear supersedes the pending index
-	mu:            sync.Mutex,
-	cond:          sync.Cond,
+	mu:   sync.Mutex,
+	cond: sync.Cond,
 	// the writer's and the readers' queues, taken from wq[wq_head] and rq[rq_head] on (op_queue_pop)
 	wq, rq: collections.Array(^Op),
 	wq_head, rq_head: int,
@@ -106,6 +106,7 @@ disk_open :: proc(c: ^Cache, dir: string) -> ^Disk {
 	d.done    = collections.array_make(^Op, 0, a)
 	d.readers = collections.array_make(^host.Thread, 0, a)
 	d.next_serial = 1
+
 	for _ in 0..<max(c.settings.read_threads, 1) {
 		if t := host.thread_start(reader_main, d, priority = .Below_Normal, name = "wren-httpcache-reader"); t != nil { _ = collections.append(&d.readers, t) }
 	}
@@ -115,7 +116,7 @@ disk_open :: proc(c: ^Cache, dir: string) -> ^Disk {
 	if live.entries == nil { live = collections.map_make(u64, ^Disk, 0, a) }
 	_ = collections.set(&live, d.id, d)
 	sync.mutex_unlock(&live_mu)
-	op := (memory.new(Op, a) or_else nil)
+	op     := (memory.new(Op, a) or_else nil)
 	op.kind = .Load_Index
 	push_write(d, op)
 	d.writer = host.thread_start(writer_main, d, priority = .Below_Normal, name = "wren-httpcache-writer")
@@ -329,7 +330,7 @@ encode_index :: proc(op: ^Op, allocator: Allocator = context.temp_allocator) -> 
 @(private)
 push_done :: proc(d: ^Disk, op: ^Op) {
 	sync.mutex_lock(&d.cmu)
-	_ = collections.append(&d.done, op)
+	_     = collections.append(&d.done, op)
 	post := !d.drain_pending
 	d.drain_pending = true
 	sync.mutex_unlock(&d.cmu)
@@ -404,7 +405,7 @@ read_done :: proc(c: ^Cache, op: ^Op) {
 
 @(private)
 index_loaded :: proc(c: ^Cache, op: ^Op) {
-	d := c.disk
+	d       := c.disk
 	d.failed = !op.ok
 	d.next_serial = max(d.next_serial, op.next_serial)
 	if d.failed || d.discard_index {
@@ -769,7 +770,7 @@ decode_index :: proc(bytes: []byte, op: ^Op) -> bool {
 		if r.bad do return false
 		rec.key = (strings.clone(k, heap()) or_else "")
 		rec.url = (strings.clone(u, heap()) or_else "")
-		_ = collections.append(&op.records, rec)
+		_       = collections.append(&op.records, rec)
 	}
 
 	return r.at == len(body)

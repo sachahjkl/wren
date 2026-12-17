@@ -149,7 +149,7 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 				if e.y1 <= sy do continue
 				r.active.data[w] = ei
 				w += 1
-				_ = collections.append(&r.xs, Crossing {x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
+				_  = collections.append(&r.xs, Crossing {x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
 			}
 
 			_ = collections.resize(&r.active, w)

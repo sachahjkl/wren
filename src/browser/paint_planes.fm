@@ -179,7 +179,7 @@ plane_visible_polygon :: proc(m: style.Matrix4, r: lay.Rect, screen: lay.Rect) -
 			if fa >= 0 { _ = collections.append(&out, a) }
 			if (fa >= 0) != (fb >= 0) {
 				t := fa / (fa - fb)
-				_ = collections.append(&out, Plane_Vert {a.p + (b.p - a.p) * t, {a.h[0] + (b.h[0] - a.h[0]) * t, a.h[1] + (b.h[1] - a.h[1]) * t, a.h[2] + (b.h[2] - a.h[2]) * t}})
+				_  = collections.append(&out, Plane_Vert {a.p + (b.p - a.p) * t, {a.h[0] + (b.h[0] - a.h[0]) * t, a.h[1] + (b.h[1] - a.h[1]) * t, a.h[2] + (b.h[2] - a.h[2]) * t}})
 			}
 		}
 

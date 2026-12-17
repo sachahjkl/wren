@@ -80,7 +80,7 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	w2, _ := fs_open(root, f, true, false)
 	_, eq := fs_write(w2, -1, (memory.make_slice(byte, 100, context.temp_allocator) or_else nil), 50)
 	testing.expect_value(t, eq, Fs_Error.Quota)
-	_ = fs_close(w2, false, 50)
+	_         = fs_close(w2, false, 50)
 	again, _ := os.read_entire_file(disk, context.temp_allocator)
 	testing.expect_value(t, string(again), "abcdef")
 

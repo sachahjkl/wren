@@ -1095,9 +1095,9 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 drag_path :: proc(op: ^Remote_Op) -> [][2]f32 {
 	pts := collections.array_make([2]f32, 0, context.temp_allocator)
-	_ = collections.append(&pts, op.pos)
-	_ = collections.append_slice(&pts, collections.to_slice(&op.via))
-	_ = collections.append(&pts, op.to)
+	_    = collections.append(&pts, op.pos)
+	_    = collections.append_slice(&pts, collections.to_slice(&op.via))
+	_    = collections.append(&pts, op.to)
 	return collections.to_slice(&pts)
 }
 

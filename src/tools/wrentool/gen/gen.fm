@@ -69,7 +69,7 @@ NCLX_P3 := []u8 {0, 12, 0, 13}
 
 @(private) ffmpeg :: proc(args: ..[]string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&cmd, FFMPEG_QUIET)
+	_    = collections.append_slice(&cmd, FFMPEG_QUIET)
 
 	for a in args { _ = collections.append_slice(&cmd, a) }
 
@@ -78,8 +78,8 @@ NCLX_P3 := []u8 {0, 12, 0, 13}
 
 @(private) magick :: proc(args: ..string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&cmd, "magick")
-	_ = collections.append_slice(&cmd, args)
+	_    = collections.append(&cmd, "magick")
+	_    = collections.append_slice(&cmd, args)
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
@@ -230,7 +230,7 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 	}
 
 	slice.sort_by(collections.to_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ?a.name < b.name: a.version < b.version })
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, RUST_CRATES_HEAD)
 
 	for l in collections.to_slice(&lines) { _, _ = fmt.write(&b, "{}\n", l.text) }
@@ -278,8 +278,8 @@ tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 	}
 	if stale && !tooling.formula_build_exe({ pkg = dir, out = exe }) do return 1
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append(&cmd, exe)
-	_ = collections.append_slice(&cmd, args)
+	_    = collections.append(&cmd, exe)
+	_    = collections.append_slice(&cmd, args)
 	return tooling.run({command = collections.to_slice(&cmd)})
 }
 
@@ -302,8 +302,8 @@ run_docs :: proc(args: []string) -> int {
 	exe := "build/docsite" + tooling.EXE_SUFFIX
 	if tooling.flag_has(f, "-NoBuild") {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append(&cmd, exe)
-		_ = collections.append_slice(&cmd, collections.to_slice(&pass))
+		_    = collections.append(&cmd, exe)
+		_    = collections.append_slice(&cmd, collections.to_slice(&pass))
 		return tooling.run({command = collections.to_slice(&cmd)})
 	}
 	return tool_run("src/tools/docsite", exe, {"src/base", "ext/trame/src/site"}, collections.to_slice(&pass)) // (its pages are the toolkit's site package)
@@ -425,7 +425,7 @@ run_i18n :: proc(args: []string) -> int {
 
 	if tooling.flag_has(f, "-Missing") { _ = os.write_standard_output(fmt.to_string("{} interface texts bypass tr\n", missing)); return 0 }
 	if path := tooling.flag(f, "-Json"); path != "" {
-		b := strings.builder_make(0, context.temp_allocator)
+		b   := strings.builder_make(0, context.temp_allocator)
 		_, _ = strings.builder_write_string(&b, "[\n")
 
 		for t, i in collections.to_slice(&found) {
@@ -433,8 +433,8 @@ run_i18n :: proc(args: []string) -> int {
 		}
 
 		_, _ = strings.builder_write_string(&b, "\n]\n")
-		_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
-		_ = os.write_standard_output(fmt.to_string("wrote {} ({} texts)\n", path, found.count))
+		_    = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
+		_    = os.write_standard_output(fmt.to_string("wrote {} ({} texts)\n", path, found.count))
 		return 0
 	}
 	last := ""
@@ -509,8 +509,8 @@ run_portability :: proc(args: []string) -> int {
 
 		status := code == 0 ?"ok": own > 0 ?"own": total > 0 ?"deps": "fail"
 		_       = os.write_standard_output(fmt.to_string("{:<48} {:<5} own {}, total {}\n", p, status, own, total))
-		_, _ = fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
-		count += 1
+		_, _    = fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
+		count  += 1
 		if code == 0 { passed += 1 } else { failed += 1 }
 	}
 

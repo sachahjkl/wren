@@ -62,7 +62,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			prev, hidden = t.group, false
 			fold_depth   = -1
 			if gi := group_index(groups, t.group); gi >= 0 {
-				_ = collections.append(out, Side_Item {.Header, gi, y, hh, 0})
+				_      = collections.append(out, Side_Item {.Header, gi, y, hh, 0})
 				y     += hh
 				hidden = groups[gi].collapsed
 			}
@@ -72,7 +72,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			if depths[i] > fold_depth do continue
 			fold_depth = -1
 		}
-		_ = collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
+		_  = collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
 		y += rh
 		if tree && t.fold && !(collections.get(&open_chain, t.id) or_else {}) && tree_has_children(tabs, i) { fold_depth = depths[i] }
 	}

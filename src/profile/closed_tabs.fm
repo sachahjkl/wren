@@ -65,9 +65,9 @@ closed_item_destroy :: proc(item: Closed_Item) {
 
 // (pure: closed_tabs_test.odin)
 closed_serialize :: proc(items: []Closed_Item, max_url_bytes: int, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb  := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&sb, CLOSED_HEADER)
-	_ = strings.builder_write_byte(&sb, '\n')
+	_    = strings.builder_write_byte(&sb, '\n')
 
 	for it in items {
 		if len(it.address) > max_url_bytes do continue
@@ -75,7 +75,7 @@ closed_serialize :: proc(items: []Closed_Item, max_url_bytes: int, allocator: Al
 		base.field_escape(&sb, it.address)
 		_ = strings.builder_write_byte(&sb, '\t')
 		base.field_escape(&sb, it.title)
-		_ = strings.builder_write_byte(&sb, '\n')
+		_    = strings.builder_write_byte(&sb, '\n')
 		_, _ = strings.builder_write_string(&sb, it.text)
 		if !strings.has_suffix(it.text, "\n") { _ = strings.builder_write_byte(&sb, '\n') }
 	}

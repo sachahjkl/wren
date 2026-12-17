@@ -377,7 +377,7 @@ var_values_of :: proc(env: ^Var_Env, text: string, sa: Allocator) -> []css.Value
 	}
 	a  := base.arena_allocator(&vp.arena)
 	vs := css.parse_component_values(text, parse_options(s), a)
-	_ = collections.map_set(&vp.by_text, (strings.clone(text, a) or_else ""), vs)
+	_   = collections.map_set(&vp.by_text, (strings.clone(text, a) or_else ""), vs)
 	return vs
 }
 
@@ -405,7 +405,7 @@ var_lookup :: proc(env: ^Var_Env, name: string, depth: int) -> (string, bool) {
 			case 1, 3: return "", false
 			case 2: return (collections.map_get(&env.resolved, name) or_else {}), true
 		}
-		_ = collections.map_set(&env.state, name, 1)
+		_    = collections.map_set(&env.state, name, 1)
 		reg := registered(env.engine, name)
 		text: string
 		ok: bool
@@ -644,7 +644,7 @@ collect_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ancestors: ^Blo
 			if matched {
 				x    := ent
 				x.ctx = p.own_depth
-				_ = collections.array_append(&p.lists[slot], x)
+				_     = collections.array_append(&p.lists[slot], x)
 			}
 			if rec != nil && (matched || ent.own || ent.above) { _ = collections.array_append(rec, Sib_Hit { ent = &ent, .slot, .matched }) }
 		}
@@ -1158,7 +1158,7 @@ compute_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Compute
 		// (::backdrop: a top layer element's only; the index tries it for those alone, ::part()::backdrop for any part)
 		if k == .Backdrop && !in_top_layer(p, h) do continue
 		kept[k] = collections.array_make(Entry, 0, context.temp_allocator)
-		_ = collections.append_slice(&kept[k], collections.array_to_slice(&l))
+		_       = collections.append_slice(&kept[k], collections.array_to_slice(&l))
 	}
 
 	before_entries, after_entries := kept[.Before], kept[.After]
@@ -1551,7 +1551,7 @@ chain_delta :: proc(doc: ^dom.Document, a, b: base.Handle, out: ^collections.Map
 		for cur := h; cur != base.NIL_HANDLE; {
 			n := dom.get(doc, cur)
 			if n == nil || n.kind != .Element do break
-			_ = collections.map_set(&m, cur, true)
+			_   = collections.map_set(&m, cur, true)
 			cur = dom.flat_parent(doc, cur)
 		}
 
@@ -1659,10 +1659,10 @@ restyle_state :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, new_state: Sta
 		if !shadows { _ = collections.array_append(&out, State_Source { collections.array_to_slice(&p.e.rules.state_entries), base.NIL_HANDLE }); return collections.array_to_slice(&out) }
 		ctx := node_ctx(p, x)
 		rs  := ctx.set != nil ?ctx.set: &p.e.rules
-		_ = collections.array_append(&out, State_Source {collections.array_to_slice(&rs.state_entries), ctx.host})
+		_    = collections.array_append(&out, State_Source {collections.array_to_slice(&rs.state_entries), ctx.host})
 		if n := dom.get(p.mc.doc, x); n != nil && n.shadow != base.NIL_HANDLE {
 			sc := ctx_for_root(p, n.shadow)
-			_ = collections.array_append(&out, State_Source {collections.array_to_slice(&sc.set.state_entries), x})
+			_   = collections.array_append(&out, State_Source {collections.array_to_slice(&sc.set.state_entries), x})
 		}
 		return collections.array_to_slice(&out)
 	}

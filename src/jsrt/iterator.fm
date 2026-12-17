@@ -314,7 +314,7 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 	}
 
 	if last_enum < 0 do return true
-	_ = collections.reserve(&st.keys, n_enum)
+	_     = collections.reserve(&st.keys, n_enum)
 	seen := collections.array_make(Atom, 16, tmp(rt))
 	i    := 0
 

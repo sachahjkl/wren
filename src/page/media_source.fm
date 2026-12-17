@@ -244,7 +244,7 @@ api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSou
 	pm := media_pm(c.page)
 	if ms.url != "" { collections.map_remove(&pm.urls, ms.url); mem.free_string(ms.url, context.allocator) }
 	ms.url = (strings.clone(url, context.allocator) or_else "")
-	_ = collections.map_set(&pm.urls, ms.url, ms.self)
+	_      = collections.map_set(&pm.urls, ms.url, ms.self)
 	ms_keep_sync(ms)
 	return .None
 }
@@ -415,7 +415,7 @@ api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSourc
 	sb.want_video, sb.want_audio = media.type_tracks(pt)
 	h      := object_create(p, &source_buffer_vt, sb, c.owner)
 	sb.self = h
-	_ = collections.array_append(&ms.buffers, sb)
+	_       = collections.array_append(&ms.buffers, sb)
 	if mse_proxy(ms) {
 		// a worker's: the page's side makes the real one (its addsourcebuffer comes back from there)
 		ms.next_rid += 1

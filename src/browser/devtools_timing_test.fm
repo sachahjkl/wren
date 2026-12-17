@@ -19,9 +19,9 @@ network_timing_lanes :: proc(t: ^testing.T) {
 	wnd.own.devtools.font_pt = 12
 	font.init(&app.fonts)
 	defer font.destroy(&app.fonts)
-	app.ui_font, _ = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	app.ui_font, _  = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
 	app.hud.mono, _ = font.load_embedded(&app.fonts, font.FALLBACK_MONO_DATA)
-	app.lucide, _ = font.load_embedded(&app.fonts, ui.ICON_FONT_DATA)
+	app.lucide, _   = font.load_embedded(&app.fonts, ui.ICON_FONT_DATA)
 	view := Timing_View {entry = {id = 7, ms = 100, has_timing = true,
 			timing = {started = 0, dns_start = 10, dns_end = 10.001, connect_start = 5, connect_end = 40,
 				sending = 40, sent = 40, response = 90, done = 100}}}

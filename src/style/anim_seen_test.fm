@@ -35,8 +35,8 @@ open_seen :: proc(src: string, fake: ^Seen_Fake, unseen_tick_ms := UNSEEN_TICK_M
 			begin = proc(user: rawptr) { (^Seen_Fake)(user).begun += 1 },
 			seen = proc(user: rawptr, node: base.Handle, moves_boxes: bool) -> bool {
 				fk := (^Seen_Fake)(user)
-				_ = collections.array_append(&fk.asked, node)
-				_ = collections.array_append(&fk.boxes, moves_boxes)
+				_   = collections.array_append(&fk.asked, node)
+				_   = collections.array_append(&fk.boxes, moves_boxes)
 				return fk.seen
 			}})
 	return f

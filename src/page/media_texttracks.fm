@@ -203,7 +203,7 @@ is_text_track_kind :: proc(k: string) -> bool {
 @(private)
 text_track_added :: proc(el: ^Media_Element, tt: ^Text_Track_Object) {
 	mt := media_tracks(el)
-	_ = collections.array_append(&mt.text, tt)
+	_   = collections.array_append(&mt.text, tt)
 	if mt.text_list != 0 { track_fire(el.page, mt.text_list, "addtrack") }
 }
 
@@ -389,7 +389,7 @@ api_host_text_track_add_cue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTra
 		text_cue_remove(c.page, cu.track, cu)
 	}
 	cu.track = tt
-	_ = collections.array_append(&tt.cues, cu)
+	_        = collections.array_append(&tt.cues, cu)
 	if el := text_track_element(c.page, tt); el != nil { media_update(el) }
 	return .None
 }

@@ -28,13 +28,13 @@ LINUX_DEFAULT_FEATURES :: "text"
 @(private)
 native_inputs :: proc(toolkit: string) -> []string {
 	inputs := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&inputs, []string {"native/Cargo.toml", "native/Cargo.lock"})
+	_       = collections.append_slice(&inputs, []string {"native/Cargo.toml", "native/Cargo.lock"})
 	crates := []string {"crypto", "media", "net", "wasmtime_capi", "webgl", "wren_native", "text", "a11y"}
 
 	for name in crates {
 		dir := fmt.temp("native/{}", name)
 		if name == "text" || name == "a11y" { dir = fmt.temp("{}/{}", toolkit, dir) }
-		_ = collections.append(&inputs, fmt.temp("{}/Cargo.toml", dir))
+		_       = collections.append(&inputs, fmt.temp("{}/Cargo.toml", dir))
 		script := fmt.temp("{}/build.rs", dir)
 		if os.exists(script) { _ = collections.append(&inputs, script) }
 		files_under(fmt.temp("{}/src", dir), &inputs)
@@ -46,8 +46,8 @@ native_inputs :: proc(toolkit: string) -> []string {
 @(private)
 native_stamp :: proc(profile, features: string, inputs: []string) -> string {
 	files := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&files, inputs)
-	_ = collections.append_slice(&files, []string {CARGO_CONFIG, NATIVE_THIS})
+	_      = collections.append_slice(&files, inputs)
+	_      = collections.append_slice(&files, []string {CARGO_CONFIG, NATIVE_THIS})
 	return stamp_of(fmt.temp("profile={} features={}\n", profile, features), collections.to_slice(&files))
 }
 
@@ -105,7 +105,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		}
 		path, _ := os.lookup_env("PATH", context.temp_allocator)
 		env     := collections.array_make(string, 0, context.temp_allocator)
-		_ = collections.append_slice(&env, msvc_environment())
+		_        = collections.append_slice(&env, msvc_environment())
 
 		for e, i in collections.to_slice(&env) { if strings.has_prefix((strings.to_upper(e, context.temp_allocator) or_else ""), "PATH=") { path = e[len("PATH="):]; collections.unordered_remove(&env, i); break } }
 

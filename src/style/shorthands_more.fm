@@ -114,13 +114,13 @@ expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	}
 	if i >= len(vs) do return nil, false
 	family := vs[i:]
-	_ = collections.array_append(&res, Longhand {.Font_Style, or_initial(style)})
-	_ = collections.array_append(&res, Longhand {.Font_Variant_Caps, or_initial(variant)})
-	_ = collections.array_append(&res, Longhand {.Font_Weight, or_initial(weight)})
-	_ = collections.array_append(&res, Longhand {.Font_Stretch, or_initial(stretch)})
-	_ = collections.array_append(&res, Longhand {.Font_Size, size})
-	_ = collections.array_append(&res, Longhand {.Line_Height, or_initial(line)})
-	_ = collections.array_append(&res, Longhand {.Font_Family, family})
+	_       = collections.array_append(&res, Longhand {.Font_Style, or_initial(style)})
+	_       = collections.array_append(&res, Longhand {.Font_Variant_Caps, or_initial(variant)})
+	_       = collections.array_append(&res, Longhand {.Font_Weight, or_initial(weight)})
+	_       = collections.array_append(&res, Longhand {.Font_Stretch, or_initial(stretch)})
+	_       = collections.array_append(&res, Longhand {.Font_Size, size})
+	_       = collections.array_append(&res, Longhand {.Line_Height, or_initial(line)})
+	_       = collections.array_append(&res, Longhand {.Font_Family, family})
 
 	for p in FONT_RESETS { _ = collections.array_append(&res, Longhand { p, INITIAL_KW[:] }) }
 
@@ -232,14 +232,14 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.array_append(&res, Longhand {.Background_Color, or_initial(color)})
-	_ = collections.array_append(&res, Longhand {.Background_Image, comma_join(images, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Repeat, comma_join(repeats, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Position, comma_join(positions, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Size, comma_join(sizes, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Origin, comma_join(origins, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Clip, comma_join(clips, a)})
-	_ = collections.array_append(&res, Longhand {.Background_Attachment, comma_join(attachments, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Color, or_initial(color)})
+	_    = collections.array_append(&res, Longhand {.Background_Image, comma_join(images, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Repeat, comma_join(repeats, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Position, comma_join(positions, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Size, comma_join(sizes, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Origin, comma_join(origins, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Clip, comma_join(clips, a)})
+	_    = collections.array_append(&res, Longhand {.Background_Attachment, comma_join(attachments, a)})
 	return collections.array_to_slice(&res), true
 }
 
@@ -425,11 +425,11 @@ expand_grid_template :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, b
 	for i < len(row_items) {
 		if is_line_names(row_items[i]) { _ = collections.array_append(&rows, row_items[i]); i += 1; continue }
 		if !tok_is(row_items[i], .String) do return nil, false
-		_ = collections.array_append(&areas, row_items[i])
+		_  = collections.array_append(&areas, row_items[i])
 		i += 1
 		if i < len(row_items) && !is_line_names(row_items[i]) && !tok_is(row_items[i], .String) {
 			if row_items[i].kind == .Function && base.ascii_equal_fold(row_items[i].tok.text, "repeat") { return nil, false }
-			_ = collections.array_append(&rows, row_items[i])
+			_  = collections.array_append(&rows, row_items[i])
 			i += 1
 		} else {
 			_ = collections.array_append(&rows, ident_v("auto"))
@@ -549,7 +549,7 @@ expand_transition :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.append_slice(&res, []Longhand {Longhand {.Transition_Property, comma_join(props, a)}, Longhand {.Transition_Duration, comma_join(durs, a)}, Longhand {.Transition_Timing_Function, comma_join(eases, a)}, Longhand {.Transition_Delay, comma_join(delays, a)}, Longhand {.Transition_Behavior, comma_join(behs, a)}})
+	_    = collections.append_slice(&res, []Longhand {Longhand {.Transition_Property, comma_join(props, a)}, Longhand {.Transition_Duration, comma_join(durs, a)}, Longhand {.Transition_Timing_Function, comma_join(eases, a)}, Longhand {.Transition_Delay, comma_join(delays, a)}, Longhand {.Transition_Behavior, comma_join(behs, a)}})
 	return collections.array_to_slice(&res), true
 }
 

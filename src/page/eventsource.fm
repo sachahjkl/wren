@@ -138,7 +138,7 @@ eventsource_alive :: proc(p: ^Page, self: u64, es: ^Event_Source) -> bool { retu
 eventsource_connect :: proc(es: ^Event_Source) {
 	p       := es.page
 	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
-	_ = collections.array_append(&headers, fetch.Header_Pair {"Accept", "text/event-stream"})
+	_        = collections.array_append(&headers, fetch.Header_Pair {"Accept", "text/event-stream"})
 	// The cache mode is no-store. Our stack has no HTTP cache, so the header only matters to intermediaries; it is not
 	// CORS-safelisted, and the specification adds it below the CORS check: sent same-origin only, so that a
 	// cross-origin stream does not need a preflight the server never expected.
@@ -300,7 +300,7 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 
 @(private)
 status_text :: proc(n: int) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_i64(&sb, i64(i64(n)))
 	return strings.to_string(&sb)
 }

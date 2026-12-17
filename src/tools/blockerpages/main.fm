@@ -136,8 +136,8 @@ main :: proc() {
 			for mode in 0..<2 {
 				m := (mode + r) % 2 // alternate which one goes first
 				s := measure(url, profile, m == 1, timeout, settle)
-				_ = collections.append(&results[m], s)
-				_ = os.write_standard_error(fmt.to_string("{} {} run {}: interactive {:.0f} ms, complete {:.0f} ms, {} requests ({} blocked), {:.2f} MB{}\n", url, m == 1 ?"on ": "off", r, s.interactive_ms, s.complete_ms, s.requests, s.blocked, f64(s.bytes) / 1e6, s.failed != "" ?fmt.temp(" [{}]", s.failed): ""))
+				_  = collections.append(&results[m], s)
+				_  = os.write_standard_error(fmt.to_string("{} {} run {}: interactive {:.0f} ms, complete {:.0f} ms, {} requests ({} blocked), {:.2f} MB{}\n", url, m == 1 ?"on ": "off", r, s.interactive_ms, s.complete_ms, s.requests, s.blocked, f64(s.bytes) / 1e6, s.failed != "" ?fmt.temp(" [{}]", s.failed): ""))
 			}
 		}
 
@@ -149,7 +149,7 @@ main :: proc() {
 
 				return tooling.median(collections.to_slice(&v))
 			}
-			l := collections.to_slice(&results[m])
+			l   := collections.to_slice(&results[m])
 			_, _ = fmt.write(&out, "| {} | {} | {:.0f} | {:.0f} | {:.0f} | {:.0f} | {:.2f} | {:.0f} | {:.0f} | {:.0f} | {:.0f} |\n", url, m == 1 ?"on": "off", col(l, proc(s: Sample) -> f64 { return s.interactive_ms }), col(l, proc(s: Sample) -> f64 { return s.complete_ms }), col(l, proc(s: Sample) -> f64 { return f64(s.requests) }), col(l, proc(s: Sample) -> f64 { return f64(s.blocked) }), col(l, proc(s: Sample) -> f64 { return f64(s.bytes) / 1e6 }), col(l, proc(s: Sample) -> f64 { return f64(s.nodes) }), col(l, proc(s: Sample) -> f64 { return s.cpu_ms }), col(l, proc(s: Sample) -> f64 { return s.mem_mb }), col(l, proc(s: Sample) -> f64 { return f64(s.scripts) }))
 		}
 	}

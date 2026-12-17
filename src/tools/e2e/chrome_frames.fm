@@ -59,8 +59,8 @@ write_page :: proc(s: ^e2e.Session, html: string, loc := #caller_location) {
 @(private = "file")
 while_held :: proc(s: ^e2e.Session, steps: []e2e.Busy_Step, hold := HOLD_MUTATES, loc := #caller_location) -> []e2e.Image {
 	all := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
-	_ = collections.append_slice(&all, steps)
-	_ = collections.append(&all, e2e.busy_resize(SHORTER))
+	_    = collections.append_slice(&all, steps)
+	_    = collections.append(&all, e2e.busy_resize(SHORTER))
 	e2e.eval(s, hold, loc = loc)
 	e2e.while_busy(s, collections.to_slice(&all), loc)
 	e2e.wait_js(s, "window.released === true", loc = loc)

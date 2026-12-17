@@ -427,7 +427,7 @@ shape_finalize :: proc(rt: ^Runtime, sh: ^Shape) {
 shape_root_for :: proc(rt: ^Runtime, proto: ^Object) -> ^Shape {
 	if sh, ok := collections.get(&rt.shape_root, proto); ok { return sh }
 	sh := shape_new(rt, proto)
-	_ = collections.set(&rt.shape_root, proto, sh)
+	_   = collections.set(&rt.shape_root, proto, sh)
 	return sh
 }
 
@@ -522,8 +522,8 @@ shape_lookup :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 @(private = "file")
 shape_clone_dict :: proc(rt: ^Runtime, src: ^Shape) -> ^Shape {
 	sh := shape_new(rt, src.proto)
-	_ = collections.reserve(&sh.props, src.props.count + 1)
-	_ = collections.append_slice(&sh.props, collections.to_slice(&src.props))
+	_   = collections.reserve(&sh.props, src.props.count + 1)
+	_   = collections.append_slice(&sh.props, collections.to_slice(&src.props))
 	sh.is_dict = true
 	shape_build_hash(rt, sh)
 	return sh
@@ -671,12 +671,12 @@ shape_transition :: #force_inline proc(rt: ^Runtime, sh: ^Shape, a: Atom, flags:
 shape_transition_new :: proc(rt: ^Runtime, sh: ^Shape, a: Atom, flags: Prop_Flags, kind: Prop_Kind) -> ^Shape {
 	if sh.props.count >= SHAPE_SHARED_MAX {
 		next := shape_clone_dict(rt, sh)
-		_ = collections.append(&next.props, Shape_Prop {a, flags, kind})
+		_     = collections.append(&next.props, Shape_Prop {a, flags, kind})
 		shape_build_hash(rt, next)
 		return next
 	}
 	next := shape_extend(rt, sh, Shape_Prop {a, flags, kind})
-	_ = collections.append(&sh.transitions, Transition {atom = a, .flags, .kind, to = next})
+	_     = collections.append(&sh.transitions, Transition {atom = a, .flags, .kind, to = next})
 	shape_hash_transitions(rt, sh)
 	return next
 }

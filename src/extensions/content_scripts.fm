@@ -36,7 +36,7 @@ script_index_build :: proc(ix: ^Script_Index, list: []Content_Script, allocator:
 			key := base.ascii_lower_clone(p.host, allocator)
 			bucket := collections.get_ptr(&ix.by_host, key); found := bucket != nil
 			if !found {
-				_ = collections.set(&ix.by_host, key, collections.array_make(int, 2, allocator))
+				_      = collections.set(&ix.by_host, key, collections.array_make(int, 2, allocator))
 				bucket = collections.get_ptr(&ix.by_host, key)
 			}
 			if bucket.count == 0 || bucket^.data[bucket.count - 1] != i { _ = collections.append(bucket, i) }

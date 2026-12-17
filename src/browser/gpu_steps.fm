@@ -62,8 +62,8 @@ gpu_steps_frame :: proc(app: ^App) {
 
 // The per-step profile of a recorded frame, when it arrives (a few frames late): matched by its timed submit.
 gpu_steps_attach :: proc(app: ^App, frames: []Frame_Rec) {
-	cs := draw.layer_cache_stats(&app.dc) // the frame just recorded
-	_ = collections.append(&app.gpu_kept, [3]i32 {i32(cs.hits), i32(cs.misses), i32(cs.stored)})
+	cs    := draw.layer_cache_stats(&app.dc) // the frame just recorded
+	_      = collections.append(&app.gpu_kept, [3]i32 {i32(cs.hits), i32(cs.misses), i32(cs.stored)})
 	p, ok := render.gpu_profile(&app.r)
 	if !ok do return
 
@@ -113,7 +113,7 @@ gpu_steps_slowest :: proc(app: ^App, p: render.Gpu_Profile) {
 		e.ms += f64(s.ms)
 		e.n  += 1
 		e.rec = s
-		_ = collections.set(&app.gpu_slow, s.batch, e)
+		_     = collections.set(&app.gpu_slow, s.batch, e)
 	}
 }
 
@@ -183,22 +183,22 @@ gpu_steps_slowest :: proc(app: ^App, p: render.Gpu_Profile) {
 // The panel's section: the last profile read back (a line per step, run or not: the panel keeps its size), and the
 // kept effect results.
 panel_gpu_steps :: proc(out: ^collections.Array(Stat_Line), src: ^Panel_Source) {
-	c := src.comma
-	_ = collections.append(out, Stat_Line {id = "gpusteps", label = "GPU STEPS, LAST FRAME MS", heading = true})
+	c        := src.comma
+	_         = collections.append(out, Stat_Line {id = "gpusteps", label = "GPU STEPS, LAST FRAME MS", heading = true})
 	measured := src.gpu_timing && src.gpu_have
 	state    := !src.gpu_timing ?"not measured": !src.gpu_have ?STAT_NONE: "measured"
-	_ = collections.append(out, Stat_Line {id = "gs_none", label = "Steps", value = state, mono = false})
-	p := src.gpu_last
+	_         = collections.append(out, Stat_Line {id = "gs_none", label = "Steps", value = state, mono = false})
+	p        := src.gpu_last
 
 	for k in render.Gpu_Step {
 		s     := p.steps[k]
 		ran   := measured && s.count > 0
 		label := ran ?fmt.temp("{} ({})", GPU_STEP_NAMES[k], s.count): GPU_STEP_NAMES[k]
-		_ = collections.append(out, Stat_Line {id = fmt.temp("gs_{}", int(k)), .label, value = ran ?fmt_ms(s.ms, c): STAT_NONE, mono = true})
+		_      = collections.append(out, Stat_Line {id = fmt.temp("gs_{}", int(k)), .label, value = ran ?fmt_ms(s.ms, c): STAT_NONE, mono = true})
 	}
 
-	_ = collections.append(out, Stat_Line {id = "gs_targets", label = "Targets bound", value = measured ?fmt.temp("{}", p.target_changes): STAT_NONE, mono = true})
+	_   = collections.append(out, Stat_Line {id = "gs_targets", label = "Targets bound", value = measured ?fmt.temp("{}", p.target_changes): STAT_NONE, mono = true})
 	cs := src.gpu_cache
-	_ = collections.append(out, Stat_Line {id = "gs_kept", label = "Kept effects", value = fmt.temp("{}, {}", cs.entries, fmt_bytes(cs.bytes, c)), mono = true})
-	_ = collections.append(out, Stat_Line {id = "gs_hits", label = "Reused / redrawn", value = fmt.temp("{} / {}", cs.hits, cs.misses), mono = true})
+	_   = collections.append(out, Stat_Line {id = "gs_kept", label = "Kept effects", value = fmt.temp("{}, {}", cs.entries, fmt_bytes(cs.bytes, c)), mono = true})
+	_   = collections.append(out, Stat_Line {id = "gs_hits", label = "Reused / redrawn", value = fmt.temp("{} / {}", cs.hits, cs.misses), mono = true})
 }

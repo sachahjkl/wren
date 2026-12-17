@@ -319,7 +319,7 @@ get_regex :: proc(e: ^Engine, fid: u32) -> ^Regex {
 	re, ok := regex_compile(pattern_of(e, f), .Match_Case not_in f.flags)
 	if !ok { _ = collections.set(&e.regex, fid, nil); return nil }
 	p := (mem.new_clone(re, e.allocator) or_else nil)
-	_ = collections.set(&e.regex, fid, p)
+	_  = collections.set(&e.regex, fid, p)
 	return p
 }
 

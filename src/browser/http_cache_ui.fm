@@ -163,19 +163,19 @@ stat_box :: proc(sb: ^strings.Builder, value, label: string) {
 }
 
 cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>HTTP cache</title>\n<style>")
 	_, _ = strings.builder_write_string(&sb, CACHE_PAGE_STYLE)
 	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>HTTP cache</h1>\n")
-	c := app.profile.cache
+	c   := app.profile.cache
 	if c == nil {
 		_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">There is no HTTP cache in this browser.</p></div></body></html>")
 		return strings.to_string(&sb)
 	}
 	s      := httpcache.summary(c)
 	where_ := s.directory != "" ?fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)): "in memory only"
-	_, _ = fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ?"": "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ?"<b>The cache was cleared.</b>": "")
-	_, _ = strings.builder_write_string(&sb, "<div class=\"stats\">")
+	_, _    = fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ?"": "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ?"<b>The cache was cleared.</b>": "")
+	_, _    = strings.builder_write_string(&sb, "<div class=\"stats\">")
 	stat_box(&sb, fmt.temp("{}", s.entries), "entries")
 	stat_box(&sb, timefmt.size(s.disk_bytes), fmt.temp("on disk (of {})", timefmt.size(c.settings.disk_max_bytes)))
 	stat_box(&sb, timefmt.size(s.resident_bytes), fmt.temp("in memory, {} entries (of {})", s.resident, timefmt.size(c.settings.memory_max_bytes)))
@@ -208,7 +208,7 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 		used    := time.instant_from_unix_seconds(i64(e.last_used_ms / 1000))
 		dt      := time.plain_date_time_from_instant_utc(used)
 		where_e := e.resident ? (e.disk == .Stored ?"memory + disk": (e.disk == .Writing ?"memory, writing": "memory")): "disk"
-		_, _ = fmt.write(&sb, "<tr><td class=\"url\">{}<div class=\"part\">{}</div></td><td>{}</td><td>{}</td><td class=\"{}\">{}</td><td>{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d} UTC</td><td>{}</td></tr>\n", escape_html(e.url), escape_html(part), e.status, timefmt.size(e.body_size), fresh ?"fresh": "stale", fresh ?timefmt.duration(f64(e.fresh_until - now) * 1000): "stale", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute, dt.time.second, where_e)
+		_, _     = fmt.write(&sb, "<tr><td class=\"url\">{}<div class=\"part\">{}</div></td><td>{}</td><td>{}</td><td class=\"{}\">{}</td><td>{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d} UTC</td><td>{}</td></tr>\n", escape_html(e.url), escape_html(part), e.status, timefmt.size(e.body_size), fresh ?"fresh": "stale", fresh ?timefmt.duration(f64(e.fresh_until - now) * 1000): "stale", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute, dt.time.second, where_e)
 	}
 
 	_, _ = strings.builder_write_string(&sb, "</table>\n")

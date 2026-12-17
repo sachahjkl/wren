@@ -299,7 +299,7 @@ draw_grid :: proc(c: ^paint.Canvas, v: Logo_Variant, size, detail: int) {
 	} else {
 		// 48: a coarse grid of four cells across
 		step := (hi - lo) / 4
-		_ = collections.append_slice(&lines, []Line {Line {0, 60}, Line {round_even(step), 60}})
+		_     = collections.append_slice(&lines, []Line {Line {0, 60}, Line {round_even(step), 60}})
 	}
 	middle := size / 2
 

@@ -349,11 +349,11 @@ source_version :: proc() -> string {
 version_label :: proc(label: string) -> string {
 	if label == "" do return ""
 	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '-')
+	_  = strings.builder_write_byte(&b, '-')
 
 	for c in transmute([]u8) label {
 		good := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
-		_ = strings.builder_write_byte(&b, good ?c: '-')
+		_     = strings.builder_write_byte(&b, good ?c: '-')
 	}
 
 	return strings.to_string(&b)

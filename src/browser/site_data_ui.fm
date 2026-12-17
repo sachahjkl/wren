@@ -52,9 +52,9 @@ clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
 
 @(private = "file")
 site_storage_kinds :: proc(kinds: Clear_Kinds) -> (storage_kinds: page.Site_Kinds) {
-	if .Local in kinds { storage_kinds += {.Local} }
-	if .Session in kinds { storage_kinds += {.Session} }
-	if .Indexed_Db in kinds { storage_kinds += {.Indexed_Db} }
+	if .Local in kinds { storage_kinds += { .Local } }
+	if .Session in kinds { storage_kinds += { .Session } }
+	if .Indexed_Db in kinds { storage_kinds += { .Indexed_Db } }
 	return
 }
 
@@ -180,7 +180,7 @@ sites_rows :: proc(app: ^App, snapshot: []page.Site_Data) -> []Site_Row {
 		if r, ok := collections.get(rows, host); ok { return r }
 		r     := (memory.new(Site_Row, context.temp_allocator) or_else nil)
 		r.host = (strings.clone(host, context.temp_allocator) or_else "")
-		_ = collections.set(rows, r.host, r)
+		_      = collections.set(rows, r.host, r)
 		return r
 	}
 
@@ -218,11 +218,11 @@ sites_rows :: proc(app: ^App, snapshot: []page.Site_Data) -> []Site_Row {
 }
 
 sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site_Data) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
-	_, _ = fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>", escape_html(i18n.tr("Site data")))
-	_, _ = strings.builder_write_string(&sb, SITES_STYLE)
-	_, _ = fmt.write(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>{}</h1>\n", escape_html(i18n.tr("Site data")))
-	_, _ = fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it.")), notice != "" ?fmt.temp("<b>{}</b>", escape_html(notice)): "")
+	sb   := strings.builder_make(0, context.temp_allocator)
+	_, _  = fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>", escape_html(i18n.tr("Site data")))
+	_, _  = strings.builder_write_string(&sb, SITES_STYLE)
+	_, _  = fmt.write(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>{}</h1>\n", escape_html(i18n.tr("Site data")))
+	_, _  = fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it.")), notice != "" ?fmt.temp("<b>{}</b>", escape_html(notice)): "")
 	rows := sites_rows(app, snapshot)
 	local, session, idb, cache: i64
 	n_cookies := 0
@@ -239,16 +239,16 @@ sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site
 	stat(&sb, sd_size(idb), i18n.tr("IndexedDB"))
 	stat(&sb, fmt.temp("{}", n_cookies), i18n.tr("cookies"))
 	stat(&sb, sd_size(cache), i18n.tr("HTTP cache"))
-	_, _ = strings.builder_write_string(&sb, "</div>\n")
-	_, _ = fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{}\"><button type=\"submit\">{}</button><a class=\"clear\" href=\"{}?clear=*&amp;type=all\">{}</a></form>\n", SITES_URL, escape_html(filter), escape_html(i18n.tr("Filter by site")), escape_html(i18n.tr("Filter")), SITES_URL, escape_html(i18n.tr("Clear everything")))
-	_, _ = fmt.write(&sb, "<table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th></th></tr>\n", escape_html(i18n.tr("Site")), escape_html(i18n.tr("Local storage")), escape_html(i18n.tr("Session storage")), escape_html(i18n.tr("IndexedDB")), escape_html(i18n.tr("Cookies")), escape_html(i18n.tr("HTTP cache")))
+	_, _    = strings.builder_write_string(&sb, "</div>\n")
+	_, _    = fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{}\"><button type=\"submit\">{}</button><a class=\"clear\" href=\"{}?clear=*&amp;type=all\">{}</a></form>\n", SITES_URL, escape_html(filter), escape_html(i18n.tr("Filter by site")), escape_html(i18n.tr("Filter")), SITES_URL, escape_html(i18n.tr("Clear everything")))
+	_, _    = fmt.write(&sb, "<table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th></th></tr>\n", escape_html(i18n.tr("Site")), escape_html(i18n.tr("Local storage")), escape_html(i18n.tr("Session storage")), escape_html(i18n.tr("IndexedDB")), escape_html(i18n.tr("Cookies")), escape_html(i18n.tr("HTTP cache")))
 	needle := (strings.to_lower(filter, context.temp_allocator) or_else "")
 	shown  := 0
 
 	for r in rows {
 		if needle != "" && !strings.contains(r.host, needle) do continue
 		shown += 1
-		_, _ = fmt.write(&sb, "<tr><td class=\"site\">{}</td>", escape_html(r.host))
+		_, _   = fmt.write(&sb, "<tr><td class=\"site\">{}</td>", escape_html(r.host))
 		sd_cell(&sb, r.local, r.local_keys > 0 ?fmt.temp("{} keys", r.local_keys): "", r.host, "local")
 		sd_cell(&sb, r.session, r.session_keys > 0 ?fmt.temp("{} keys", r.session_keys): "", r.host, "session")
 		sd_cell(&sb, r.idb, "", r.host, "idb")
@@ -269,7 +269,7 @@ sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site
 show_sites_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	query := ""
 	if i := strings.index_byte(target, '?'); i >= 0 { query = target[i + 1:] }
-	filter := sd_param(query, "q")
+	filter     := sd_param(query, "q")
 	clear_host := sd_param(query, "clear")
 	kinds: Clear_Kinds
 	shown := target
@@ -317,32 +317,32 @@ clear_site_request :: proc(app: ^App, t: ^Tab, name: string) {
 SITE_REQUEST_LIMIT :: 32
 
 Site_Requests :: struct {
-	active: ^Site_Request,
-	queue: collections.Array(^Site_Request),
+	active:  ^Site_Request,
+	queue:   collections.Array(^Site_Request),
 	closing: bool,
 }
 
 @(private)
 Site_Request :: struct {
-	app: ^App,
-	arena: memory.Growing_Arena,
-	tab: u64,
+	app:      ^App,
+	arena:    memory.Growing_Arena,
+	tab:      u64,
 	document: u32,
 	origin, filter: string,
-	notice: string,
-	kinds: Clear_Kinds,
+	notice:         string,
+	kinds:     Clear_Kinds,
 	show_page: bool,
-	disk: []page.Site_Data,
-	keys: []string,
+	disk:      []page.Site_Data,
+	keys:      []string,
 }
 
 @(private)
 site_request_enqueue :: proc(app: ^App, tab: ^Tab, origin, filter: string, kinds: Clear_Kinds, show_page: bool) -> bool {
 	queue := &app.site_requests
 	if queue.closing || queue.queue.count >= SITE_REQUEST_LIMIT || !profile_pool_ready(app) do return false
-	request := memory.new(Site_Request, base.process_allocator()) or { return false }
+	request      := memory.new(Site_Request, base.process_allocator()) or { return false }
 	request.arena = memory.growing_arena_make(os.page_allocator())
-	allocator := memory.allocator(&request.arena)
+	allocator    := memory.allocator(&request.arena)
 	request.app, request.tab = app, tab.id
 	if tab.page != nil { request.document = tab.page.tag }
 	request.kinds, request.show_page = kinds, show_page
@@ -410,20 +410,24 @@ site_request_read :: proc(data: rawptr) {
 
 @(private = "file")
 site_request_read_done :: proc(data: rawptr) {
-	request := (^Site_Request)(data)
-	app := request.app
+	request  := (^Site_Request)(data)
+	app      := request.app
 	snapshot := page.storage_sites_merge(&app.storage, request.disk)
 	storage_kinds := site_storage_kinds(request.kinds)
 	if storage_kinds != {} {
 		site := registrable_or_host(request.origin)
 		keys := collections.array_make(string, 0, memory.allocator(&request.arena))
+
 		for row in snapshot {
 			if !site_matches(request.origin, site, row.key) do continue
 			key := strings.clone(row.key, keys.allocator) or { site_request_refused(request); return }
 			if collections.append(&keys, key) != .None { site_request_refused(request); return }
 		}
+
 		request.keys = collections.to_slice(&keys)
+
 		for key in request.keys { page.storage_clear_live(&app.storage, key, storage_kinds) }
+
 		if .Indexed_Db in storage_kinds && len(request.keys) > 0 {
 			host.run_blocking(&app.blocking, site_request_clear_disk, site_request_clear_done, request, site_request_refused)
 			return
@@ -437,14 +441,15 @@ site_request_clear_disk :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
 	page.bind(&request.app.pages)
 	defer page.bind(nil)
+
 	for key in request.keys { page.storage_clear_disk(&request.app.storage, key) }
 }
 
 @(private = "file")
 site_request_clear_done :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
-	app := request.app
-	notice := ""
+	app     := request.app
+	notice  := ""
 	if request.kinds != {} {
 		if .Indexed_Db in request.kinds {
 			for key in request.keys { page.storage_clear_registrations(key) }
@@ -456,7 +461,7 @@ site_request_clear_done :: proc(data: rawptr) {
 		if request.show_page {
 			// A disk snapshot taken before deletion cannot be used for the rows that deletion changed.
 			if request.kinds != {} {
-				allocator := memory.allocator(&request.arena)
+				allocator     := memory.allocator(&request.arena)
 				request.notice = strings.clone(notice, allocator) or_else ""
 				host.run_blocking(&app.blocking, site_request_read, site_request_display, request, site_request_refused)
 				return
@@ -476,7 +481,7 @@ site_request_clear_done :: proc(data: rawptr) {
 site_request_display :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
 	if tab := site_request_tab(request); tab != nil {
-		app := request.app
+		app      := request.app
 		snapshot := page.storage_sites_merge(&app.storage, request.disk)
 		page.load_html(tab.page, transmute([]byte) sites_page_html(app, request.filter, request.notice, snapshot))
 		set_status(tab, request.notice)
@@ -486,9 +491,12 @@ site_request_display :: proc(data: rawptr) {
 }
 
 site_requests_stop :: proc(app: ^App) {
-	queue := &app.site_requests
+	queue        := &app.site_requests
 	queue.closing = true
+
 	for queue.active != nil { host.blocking_settle(&app.blocking) }
+
 	for request in collections.to_slice(&queue.queue) { site_request_free(request) }
+
 	collections.destroy(&queue.queue)
 }

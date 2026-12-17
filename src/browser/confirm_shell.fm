@@ -83,7 +83,7 @@ download_delete_asked :: proc(app: ^App, d: ^Download) {
 	c := confirm_ask(app, .Download_File, fmt.temp(i18n.tr("Delete {}?"), filepath.base_name(d.path)),
 		i18n.tr("The file is deleted from the disk, not put in the trash."), i18n.tr("Delete"))
 	c.id = d.id
-	_ = collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
+	_    = collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
 }
 
 // The visits between two times deleted (`what`: the range's words, "the last hour").
@@ -107,7 +107,7 @@ confirm_build :: proc(app: ^App) {
 		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
 		effect^ = {app, c.serial, answer}
 		ui.frame_effect(c, effect, proc(data: rawptr) {
-				effect := (^Effect)(data)
+				effect  := (^Effect)(data)
 				confirm := &effect.app.confirm
 				if confirm.open && confirm.serial == effect.serial {
 					confirm_act(effect.app, confirm, effect.answer)

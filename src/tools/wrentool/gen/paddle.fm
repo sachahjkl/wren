@@ -86,7 +86,7 @@ paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Valu
 	defer _ = os.remove(headers)
 	_    = os.chmod(headers, {.Read_User, .Write_User})
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.append_slice(&cmd, []string {"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
+	_    = collections.append_slice(&cmd, []string {"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
 	if body != "" { _ = collections.append_slice(&cmd, []string { "--data", body }) }
 	_ = collections.append(&cmd, fmt.temp("{}{}", base, path))
 	text, code := tooling.capture(collections.to_slice(&cmd), allocator = context.temp_allocator)
@@ -111,7 +111,7 @@ json_str :: proc(v: json.Value, key: string) -> string { o := json_obj(v); s, _ 
 @(private = "file")
 quote :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	_ = strings.builder_write_byte(&b, '"')
+	_  = strings.builder_write_byte(&b, '"')
 
 	for i in 0..<len(s) {
 		c := s[i]

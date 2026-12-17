@@ -183,7 +183,7 @@ idb_client_for :: proc(p: ^Page, ip: ^Idb_Page, bucket: string) -> ^idb.Client {
 	if h == nil do return nil
 	if (ip.buckets.entries == nil) { ip.buckets = collections.map_make(string, ^idb.Client, 0, base.process_allocator()) }
 	c := idb.client_create(&h.m, bucket_key(ip.key, bucket), idb_wake, ip)
-	_ = collections.map_set(&ip.buckets, (strings.clone(bucket, base.process_allocator()) or_else ""), c)
+	_  = collections.map_set(&ip.buckets, (strings.clone(bucket, base.process_allocator()) or_else ""), c)
 	return c
 }
 

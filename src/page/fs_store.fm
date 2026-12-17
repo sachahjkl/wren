@@ -154,7 +154,7 @@ fs_decode_name :: proc(enc: string, allocator: Allocator = context.allocator) ->
 			if i + 2 >= len(enc) { collections.array_destroy(&b); return "", false }
 			h, l := hexv(enc[i + 1]), hexv(enc[i + 2])
 			if h < 0 || l < 0 { collections.array_destroy(&b); return "", false }
-			_ = collections.array_append(&b, u8(h << 4 | l))
+			_  = collections.array_append(&b, u8(h << 4 | l))
 			i += 2
 			continue
 		}
@@ -173,7 +173,7 @@ fs_decode_name :: proc(enc: string, allocator: Allocator = context.allocator) ->
 @(private)
 opfs_dir :: proc(profile_dir, key: string, allocator: Allocator = context.allocator) -> string {
 	if profile_dir == "" do return ""
-	b := strings.builder_make(0, allocator)
+	b   := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&b, profile_dir)
 	_, _ = strings.builder_write_string(&b, "/opfs/")
 	base.write_file_stem(&b, key)
@@ -297,14 +297,14 @@ fs_set_permission_locked :: proc(id: u64, write: bool, state: Fs_Permission) {
 
 // The disk path of an entry of root `r` (the names checked: Invalid_Name for one that is not valid).
 fs_disk_path :: proc(r: Fs_Root, path: string, allocator: Allocator = context.temp_allocator) -> (string, Fs_Error) {
-	b := strings.builder_make(0, allocator)
-	_, _ = strings.builder_write_string(&b, r.dir)
+	b    := strings.builder_make(0, allocator)
+	_, _  = strings.builder_write_string(&b, r.dir)
 	rest := path
 
 	for name in strings.split_iterator(&rest, "/") {
 		if name == "" do continue
 		if !fs_name_valid(name) || (r.kind == .Local && !fs_disk_name_valid(name)) { return "", .Invalid_Name }
-		_ = strings.builder_write_byte(&b, '/')
+		_    = strings.builder_write_byte(&b, '/')
 		_, _ = strings.builder_write_string(&b, r.kind == .Opfs ?fs_encode_name(name, context.temp_allocator): name)
 	}
 
@@ -324,13 +324,13 @@ fs_stat_entry :: proc(r: Fs_Root, rel_path, disk_path: string) -> (os.File_Info,
 fs_disk_path_safe :: proc(r: Fs_Root, path: string, allocator: Allocator = context.temp_allocator) -> (full: string, err: Fs_Error) {
 	full = fs_disk_path(r, path, allocator) or_return
 	if r.kind != .Local do return full
-	b := strings.builder_make(0, context.temp_allocator)
-	_, _ = strings.builder_write_string(&b, r.dir)
+	b    := strings.builder_make(0, context.temp_allocator)
+	_, _  = strings.builder_write_string(&b, r.dir)
 	rest := path
 
 	for name in strings.split_iterator(&rest, "/") {
 		if name == "" do continue
-		_ = strings.builder_write_byte(&b, '/')
+		_    = strings.builder_write_byte(&b, '/')
 		_, _ = strings.builder_write_string(&b, name)
 		if fs_is_symlink(strings.to_string(&b)) do return "", .Security
 	}
@@ -663,7 +663,7 @@ fs_unlock :: proc(root: u64, path: string, exclusive: bool) {
 fs_open_close_resources :: proc(o: ^Fs_Open, remove_temp: bool = true) {
 	pa := fs_alloc()
 	if o.file.kind != .Closed {
-		_ = os.close(o.file)
+		_      = os.close(o.file)
 		o.file = {}
 	}
 	if o.temp != "" {
@@ -822,7 +822,7 @@ fs_close :: proc(id: u64, commit: bool, max_bytes: i64) -> Fs_Error {
 			}
 		}
 		if err == .None {
-			_ = os.close(o.file)
+			_      = os.close(o.file)
 			o.file = {}
 			if os.rename(o.temp, o.target) != .None {
 				err = .Io

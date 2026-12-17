@@ -129,7 +129,7 @@ function_names :: proc(image: []byte, secs: []Section, allocator: Allocator = co
 				for _ in 0..<n {
 					if r.bad do break
 					index := u32(rd_leb(&r, 32))
-					_ = collections.set(&names, index, rd_name(&r))
+					_      = collections.set(&names, index, rd_name(&r))
 				}
 			}
 			r.pos = end
@@ -173,8 +173,8 @@ imported_functions :: proc(image: []byte, secs: []Section) -> (count: u32, poll:
 @(private = "file")
 poll_code :: proc(word: u32, function: u32, allocator: Allocator = context.temp_allocator) -> []byte {
 	b := collections.array_make(byte, 0, allocator)
-	_ = collections.append_slice(&b, []byte {OP_I32_CONST, 0})
-	_ = collections.append_slice(&b, []byte {OP_I32_LOAD, LOAD_ALIGN_WORD})
+	_  = collections.append_slice(&b, []byte {OP_I32_CONST, 0})
+	_  = collections.append_slice(&b, []byte {OP_I32_LOAD, LOAD_ALIGN_WORD})
 	put_leb(&b, u64(word))
 	_ = collections.append_slice(&b, []byte {OP_IF, BLOCK_VOID, OP_CALL})
 	put_leb(&b, u64(function))
@@ -206,7 +206,7 @@ poll_instrument :: proc(image: []byte, word: u32, exempt: []string, allocator: A
 	poll_bytes := poll_code(word, u32(poll))
 
 	res := collections.array_make(byte, len(image) + len(image) / 8, allocator)
-	_ = collections.append_slice(&res, image[:WASM_HEADER_BYTES])
+	_    = collections.append_slice(&res, image[:WASM_HEADER_BYTES])
 
 	for s in collections.to_slice(&secs) {
 		if s.id != SECTION_CODE {
@@ -234,8 +234,8 @@ poll_instrument :: proc(image: []byte, word: u32, exempt: []string, allocator: A
 				head        := next_loop(&w) or_break
 				stats.loops += 1
 				if exempted { stats.exempt += 1; continue }
-				_ = collections.append_slice(&fn, code[done:head])
-				_ = collections.append_slice(&fn, poll_bytes)
+				_    = collections.append_slice(&fn, code[done:head])
+				_    = collections.append_slice(&fn, poll_bytes)
 				done = head
 				stats.polled += 1
 			}

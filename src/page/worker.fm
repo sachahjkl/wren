@@ -359,7 +359,7 @@ worker_host_new :: proc(p: ^Page, u: url.URL, name: string, javascript, module: 
 		for pol in collections.array_to_slice(&creator.policies.policies) { _ = collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
 	}
 	h.relays = collections.map_make(u64, ^Relay, 0, context.allocator)
-	_ = collections.array_append(&p.workers.hosts, h)
+	_        = collections.array_append(&p.workers.hosts, h)
 	return h
 }
 
@@ -730,7 +730,7 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 
 	for h in transfer {
 		bytes, _ := buffer_detach(p, h)
-		_ = collections.array_append(&m.buffers, bytes)
+		_         = collections.array_append(&m.buffers, bytes)
 	}
 
 	if len(ports) > 0 { m.ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil); copy(m.ports, ports) }
@@ -758,9 +758,9 @@ deliver_message :: proc(p: ^Page, target: u64, m: ^Worker_Msg, owner: u32) {
 	collections.array_clear(&m.buffers) // moved
 	first    := len(handles) > 0 ?handles[0]: 0
 	listened := object_has_listener(p, target, "message")
-	_ = collections.array_append(&p.workers.deliveries, Delivery {.first, buffers = handles, ports = m.ports})
-	ports  := m.ports
-	m.ports = nil // moved: the engine binds them (MessageEvent_portEnds), else they are closed below
+	_         = collections.array_append(&p.workers.deliveries, Delivery {.first, buffers = handles, ports = m.ports})
+	ports    := m.ports
+	m.ports   = nil // moved: the engine binds them (MessageEvent_portEnds), else they are closed below
 	object_dispatch(p, target, dom.Event {type = "message", data = m.text, object = first, code = i64(len(handles))})
 
 	for d, i in collections.array_to_slice(&p.workers.deliveries) {
@@ -1017,8 +1017,8 @@ worker_release_held :: proc(p: ^Page) {
 	if g.held.count == 0 do return
 	sync.mutex_lock(&g.link.mu)
 	rest := collections.array_make(^Worker_Msg, g.held.count + g.link.to_worker.count, context.allocator)
-	_ = collections.append_slice(&rest, collections.array_to_slice(&g.held))
-	_ = collections.append_slice(&rest, collections.array_to_slice(&g.link.to_worker))
+	_     = collections.append_slice(&rest, collections.array_to_slice(&g.held))
+	_     = collections.append_slice(&rest, collections.array_to_slice(&g.link.to_worker))
 	collections.array_destroy(&g.link.to_worker)
 	g.link.to_worker = rest
 	sync.mutex_unlock(&g.link.mu)

@@ -169,7 +169,7 @@ judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify
 			if s.begun == 0 { _ = collections.append(&problems, "it ran no test") }
 			if s.begun != tests || s.ended != tests {
 				open := s.test_open != "" ?fmt.temp("; still open: {:q}", s.test_open): ""
-				_ = collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
+				_     = collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
 			}
 		}
 		if s.checks < min_checks { _ = collections.append(&problems, fmt.temp("it declares {} checks at least: {}", min_checks, s.checks)) }

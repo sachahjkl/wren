@@ -141,7 +141,7 @@ sse_char :: proc(p: ^Sse_Parser, r: rune, out: ^collections.Array(Sse_Event), al
 		_ = collections.append(&p.line, u8(r))
 	} else {
 		bytes, n := utf8.encode_rune(r)
-		_ = collections.append_slice(&p.line, bytes[:n])
+		_         = collections.append_slice(&p.line, bytes[:n])
 	}
 	return true
 }

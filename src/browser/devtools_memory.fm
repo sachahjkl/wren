@@ -149,10 +149,10 @@ memory_panel :: proc(app: ^App, t: ^Tab) {
 memory_panel_effect :: proc(app: ^App, tab: ^Tab, collect: bool) {
 	Effect :: struct { app: ^App, memory: ^Dev_Memory, tab: u64, document: u32, collect: bool }
 	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
-	effect^ = {app, &dev().mem, tab.id if tab != nil else 0, tab.page.tag if tab != nil && tab.page != nil else 0, collect}
+	effect^ = { app, &dev().mem, tab.id if tab != nil else 0, tab.page.tag if tab != nil && tab.page != nil else 0, collect }
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
-			tab := tab_find(effect.app, effect.tab)
+			tab    := tab_find(effect.app, effect.tab)
 			if effect.tab != 0 && tab == nil do return
 			if effect.document != 0 && (tab.page == nil || tab.page.tag != effect.document) do return
 			samples := &effect.memory.samples

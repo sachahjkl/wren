@@ -256,7 +256,7 @@ svg_hostile :: proc(t: ^testing.T) {
 	_, _, e1 := svg_decode(lol)
 	testing.expect_value(t, e1, Error.Too_Complex)
 	// quadratic blow-up: one large entity referenced many times
-	qb := strings.builder_make(0, context.temp_allocator)
+	qb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&qb, `<!DOCTYPE svg [<!ENTITY x "`)
 
 	for _ in 0..<20_000 { _ = strings.builder_write_byte(&qb, 'x') }
@@ -265,7 +265,7 @@ svg_hostile :: proc(t: ^testing.T) {
 
 	for _ in 0..<5_000 { _, _ = strings.builder_write_string(&qb, "&x;") }
 
-	_, _ = strings.builder_write_string(&qb, `</desc></svg>`)
+	_, _      = strings.builder_write_string(&qb, `</desc></svg>`)
 	_, _, e2 := svg_decode(strings.to_string(&qb))
 	testing.expect_value(t, e2, Error.Too_Complex)
 	// legitimate entities (Illustrator's namespaces) still work
@@ -274,7 +274,7 @@ svg_hostile :: proc(t: ^testing.T) {
 	defer image_destroy(aimg)
 	testing.expect(t, e3 == .None && aimg != nil && px(aimg, 0, 1, 1) == RED, "entities within bounds")
 	// exponential <use>: 10 levels of 10 references = 10^10 shapes from a few hundred bytes
-	ub := strings.builder_make(0, context.temp_allocator)
+	ub  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&ub, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><defs><rect id="u0" width="1" height="1"/>`)
 
 	for i in 1..=10 {
@@ -290,14 +290,14 @@ svg_hostile :: proc(t: ^testing.T) {
 	_, _, e4 := svg_decode(strings.to_string(&ub))
 	testing.expect_value(t, e4, Error.Too_Complex)
 	// extreme depth: refused before any recursion
-	db := strings.builder_make(0, context.temp_allocator)
+	db  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&db, `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">`)
 
 	for _ in 0..<100_000 { _, _ = strings.builder_write_string(&db, "<g>") }
 
 	for _ in 0..<100_000 { _, _ = strings.builder_write_string(&db, "</g>") }
 
-	_, _ = strings.builder_write_string(&db, `</svg>`)
+	_, _      = strings.builder_write_string(&db, `</svg>`)
 	_, _, e5 := svg_decode(strings.to_string(&db))
 	testing.expect_value(t, e5, Error.Too_Complex)
 	// external references are never loaded (and do not stop the rest from drawing); data: images are
@@ -325,12 +325,12 @@ svg_hostile :: proc(t: ^testing.T) {
 	// too many nodes
 	few := LIMITS_DEFAULT
 	few.svg.max_nodes = 50
-	nb := strings.builder_make(0, context.temp_allocator)
+	nb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&nb, `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">`)
 
 	for _ in 0..<100 { _, _ = strings.builder_write_string(&nb, `<rect width="1" height="1"/>`) }
 
-	_, _ = strings.builder_write_string(&nb, `</svg>`)
+	_, _       = strings.builder_write_string(&nb, `</svg>`)
 	_, _, e12 := svg_decode(strings.to_string(&nb), limits = few)
 	testing.expect_value(t, e12, Error.Too_Complex)
 	// SVG disabled

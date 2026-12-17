@@ -270,7 +270,7 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	_ = collections.append_slice(&out, src[:moov])
 	body: collections.Array(u8)
 	defer collections.destroy(&body)
-	_ = collections.append_slice(&body, var_children.data[0]) // mvhd
+	_   = collections.append_slice(&body, var_children.data[0]) // mvhd
 	mv := (memory.make_slice(u8, len(mvex), context.allocator) or_else nil)
 	defer memory.free(mv, context.allocator)
 	copy(mv, mvex)

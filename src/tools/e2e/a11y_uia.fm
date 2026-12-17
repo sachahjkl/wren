@@ -116,11 +116,11 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 
 	// a page that changes: its tree follows, node by node, each patch compared with a whole tree (accessibility.page.verify)
 	root := e2e.repo_root()
-	_ = api.navigate(p.s, e2e.file_url(fmt.temp("{}/examples/a11y/dynamic.html", root)))
+	_     = api.navigate(p.s, e2e.file_url(fmt.temp("{}/examples/a11y/dynamic.html", root)))
 	uia.drop(wait_element(&r, .Document, "Accessibility updates"))
 	uia.drop(wait_element(&r, .Button, "Inside frame"))
 	s0, _ := api.stats(p.s)
-	_, _ = api.eval(p.s, "var b = document.createElement('button'); b.id = 'later'; b.textContent = 'Added later'; document.getElementById('host').appendChild(b); 'ok'")
+	_, _   = api.eval(p.s, "var b = document.createElement('button'); b.id = 'later'; b.textContent = 'Added later'; document.getElementById('host').appendChild(b); 'ok'")
 	uia.drop(wait_element(&r, .Button, "Added later"))
 	_, _ = api.eval(p.s, "document.getElementById('later').remove(); 'ok'")
 	wait_gone(&r, .Button, "Added later")
@@ -131,9 +131,9 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	testing.expect(t, s1.a11y.page_frames >= 1, "the frame's document is in the page's tree")
 
 	// at rest: nothing of the page is built or sent while nothing changes
-	_ = api.wait_frames(p.s, REST_FRAMES)
+	_      = api.wait_frames(p.s, REST_FRAMES)
 	r0, _ := api.stats(p.s)
-	_ = api.wait_frames(p.s, REST_FRAMES)
+	_      = api.wait_frames(p.s, REST_FRAMES)
 	r1, _ := api.stats(p.s)
 	testing.expectf(t, r1.a11y.page_sends == r0.a11y.page_sends && r1.a11y.page_builds == r0.a11y.page_builds && r1.a11y.page_patches == r0.a11y.page_patches, "nothing built or sent at rest: sends {} -> {}, builds {} -> {}, patches {} -> {}", r0.a11y.page_sends, r1.a11y.page_sends, r0.a11y.page_builds, r1.a11y.page_builds, r0.a11y.page_patches, r1.a11y.page_patches)
 
@@ -141,8 +141,8 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	inner := wait_element(&r, .Button, "Inside frame")
 	testing.expect(t, uia.invoke(inner), "invoke a button of the frame")
 	uia.drop(inner)
-	_ = api.wait_js(p.s, "window.__msgs.includes('inner-click')")
-	_, _ = api.eval(p.s, "var f = document.getElementById('field'); f.focus(); f.setSelectionRange(0, 5); 'ok'")
+	_      = api.wait_js(p.s, "window.__msgs.includes('inner-click')")
+	_, _   = api.eval(p.s, "var f = document.getElementById('field'); f.focus(); f.setSelectionRange(0, 5); 'ok'")
 	field := wait_element(&r, .Edit, "Field")
 	sel   := ""
 	end    = time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
@@ -157,8 +157,8 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	_ = api.wait_js(p.s, fmt.temp("(f => f.selectionStart == {} && f.selectionEnd == {})(document.getElementById('field'))", SELECT_FROM, SELECT_TO))
 
 	// a second window: each window shows its own page to the screen readers
-	_ = api.run_command(p.s, "window.new")
-	_ = api.wait_frames(p.s)
+	_       = api.run_command(p.s, "window.new")
+	_       = api.wait_frames(p.s)
 	wins, _ = api.windows(p.s)
 	testing.expect_value(t, len(wins), 2)
 	second := wins[0].id != first.id ?wins[0]: wins[1]

@@ -71,9 +71,9 @@ ext_icon_texture :: proc(app: ^App, address: string) -> (render.Texture, bool) {
 	if ic := (collections.get(&tb.icons, address) or_else {}); ic != nil { return ic.tex, ic.state == .Ready }
 	Effect :: struct { app: ^App, address: string }
 	allocator := ui.frame_effect_allocator()
-	effect := memory.new(Effect, allocator) or { return 0, false }
-	owned := strings.clone(address, allocator) or { return 0, false }
-	effect^ = {app, owned}
+	effect    := memory.new(Effect, allocator) or { return 0, false }
+	owned     := strings.clone(address, allocator) or { return 0, false }
+	effect^    = {app, owned}
 	ui.frame_effect(tb, effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
 			ext_icon_load(effect.app, effect.address)
@@ -88,7 +88,7 @@ ext_icon_load :: proc(app: ^App, address: string) {
 	ic    := (memory.new(Ext_Icon, context.allocator) or_else nil)
 	ic.app = app
 	ic.url = (strings.clone(address, context.allocator) or_else "")
-	_ = collections.set(&tb.icons, ic.url, ic)
+	_      = collections.set(&tb.icons, ic.url, ic)
 	// (no initiator: the browser itself asks, which the scheme lets read any file of the extension)
 	ic.task = fetch.start(&app.loader, {
 			request = {url = address, mode = .No_Cors, credentials = .Omit, redirect = .Error, destination = .Image, max_body = EXT_ICON_MAX_BYTES},
@@ -227,13 +227,13 @@ ext_button :: proc(app: ^App, t: ^Tab, e: ^extensions.Extension) {
 	if ep := app.ext.popup; ep != nil && ep.ext == e.id { ext_popup_build(app, b.rect) } // ext_popup.odin: its panel, under the button
 	if sig.clicked && e.action.enabled {
 		Effect :: struct { app: ^App, id, popup: string, tab: u64 }
-		allocator := ui.frame_effect_allocator()
-		effect := memory.new(Effect, allocator) or { return }
-		id := strings.clone(e.id, allocator) or { return }
+		allocator  := ui.frame_effect_allocator()
+		effect     := memory.new(Effect, allocator) or { return }
+		id         := strings.clone(e.id, allocator) or { return }
 		popup_copy := strings.clone(popup, allocator) or { return }
-		effect^ = {app, id, popup_copy, tab_id}
+		effect^     = {app, id, popup_copy, tab_id}
 		ui.frame_effect(&app.ext, effect, proc(data: rawptr) {
-				effect := (^Effect)(data)
+				effect    := (^Effect)(data)
 				extension := extensions.registry_find(ext_reg(effect.app), effect.id)
 				if extension == nil || !extension.enabled || !extension.action.enabled do return
 				if effect.popup != "" {

@@ -374,7 +374,7 @@ js_new_symbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: bo
 		key := js.atom_from_utf8(rt, text)
 		if s, ok := collections.get(&rt.symbol_registry, key); ok { return own(rt, js.mk_sym(s)) }
 		sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)
-		_ = collections.set(&rt.symbol_registry, key, sym)
+		_    = collections.set(&rt.symbol_registry, key, sym)
 		return own(rt, js.mk_sym(sym))
 	}
 	sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)

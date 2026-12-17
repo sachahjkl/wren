@@ -203,7 +203,7 @@ sheet_set_media :: proc(e: ^Engine, s: ^Sheet, media: string) {
 	if s.indexed && s.order_first == s.order_last && s.origin == .Author && !s.constructed && s.scope == base.NIL_HANDLE {
 		s.indexed = false
 		e.dirty   = true
-		_ = collections.array_append(&e.arrived, s)
+		_         = collections.array_append(&e.arrived, s)
 		return
 	}
 	sheet_changed(e, s)
@@ -305,7 +305,7 @@ sheet_copy :: proc(e: ^Engine, s: ^Sheet, depth: int = 0) -> ^Sheet {
 		if r.kind != .Import do continue
 		slot := Import_Slot {rule = r, requested = true}
 		if k < s.imports.count && s.imports.data[k].child != nil && depth < SHEET_COPY_MAX_DEPTH { slot.child = sheet_copy(e, s.imports.data[k].child, depth + 1) }
-		_ = collections.array_append(&c.imports, slot)
+		_  = collections.array_append(&c.imports, slot)
 		k += 1
 	}
 
@@ -331,7 +331,7 @@ set_compile :: proc(e: ^Engine, key: string, sheets: []^Sheet) -> ^Rule_Set {
 
 	for s in sheets {
 		c := sheet_copy(e, s)
-		_ = collections.array_append(&rs.copies, c)
+		_  = collections.array_append(&rs.copies, c)
 		copy_media :: proc(c: ^Sheet, opt: css.Parse_Options, a: Allocator, depth: int) {
 			if c.media_text != "" { c.media = css.parse_media_query_list(css.parse_component_values(c.media_text, opt, context.temp_allocator), a) }
 			if depth < SHEET_COPY_MAX_DEPTH { for &slot in collections.array_to_slice(&c.imports) { if slot.child != nil { copy_media(slot.child, opt, a, depth + 1) } } }
@@ -403,7 +403,7 @@ scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 		}
 		if !ok {
 			rs = set_compile(e, key, collections.array_to_slice(&l))
-			_ = collections.map_set(&sh.sets, rs.key, rs)
+			_  = collections.map_set(&sh.sets, rs.key, rs)
 		}
 		_ = collections.map_set(&fresh, root, rs)
 	}
@@ -531,7 +531,7 @@ ctx_for_root :: proc(p: ^Pass, root: base.Handle) -> Elem_Ctx {
 	host  := n.shadow
 	outer := ctx_for_root(p, dom.tree_root(doc, host))
 	c     := Elem_Ctx {set = shadow_set_of(p.e, root), .root, .host, depth = outer.depth + 1}
-	_ = collections.map_set(&p.ctx_cache, root, c)
+	_      = collections.map_set(&p.ctx_cache, root, c)
 	return c
 }
 
@@ -556,7 +556,7 @@ child_ctx :: proc(p: ^Pass, parent: base.Handle, pc: Elem_Ctx, child: base.Handl
 		if (p.host_ctx.entries == nil) { p.host_ctx = collections.map_make(base.Handle, Elem_Ctx, 16, context.temp_allocator) }
 		if c, ok := collections.map_get(&p.host_ctx, cn.parent); ok { return c }
 		c := node_ctx(p, cn.parent)
-		_ = collections.map_set(&p.host_ctx, cn.parent, c)
+		_  = collections.map_set(&p.host_ctx, cn.parent, c)
 		return c
 	}
 	return pc
@@ -615,7 +615,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 	add :: proc(p: ^Pass, ent: Entry, k: Entry_List, depth: u16) {
 		x    := ent
 		x.ctx = depth
-		_ = collections.array_append(&p.lists[k], x)
+		_     = collections.array_append(&p.lists[k], x)
 	}
 	// The contexts' order (CSS Scoping §3.2: shadow-including tree order of the trees, earlier wins for normal
 	// declarations, later for important ones) for one element: the trees of its host chain (::part), its own tree,

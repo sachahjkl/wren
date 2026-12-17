@@ -24,7 +24,7 @@ OFFTHREAD_QUIET_ROUNDS :: 50
 dump_tree :: proc(d: ^dom.Document) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	walk :: proc(sb: ^strings.Builder, d: ^dom.Document, h: base.Handle, depth: int) {
-		n := dom.get(d, h)
+		n   := dom.get(d, h)
 		_, _ = fmt.write(sb, "{} {} {} {:q} [", depth, int(n.kind), n.name, n.text)
 
 		for a in n.attrs { _, _ = fmt.write(sb, "{}={:q} ", a.name, a.value) }
@@ -73,7 +73,7 @@ body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: rgb(20 30 40 / 90
 
 @(private = "file")
 big_html :: proc() -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "<!doctype html><html><head><meta charset=utf-8><title>t</title><style>")
 
 	for i in 0..<400 { _, _ = fmt.write(&sb, ".c{} {{ color: #{:06x}; padding: {}px }}\n", i, i * 2654435761 & 0xFFFFFF, i % 9) }

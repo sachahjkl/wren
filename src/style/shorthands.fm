@@ -567,7 +567,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 				case "none", "underline", "overline", "line-through", "blink", "spelling-error", "grammar-error":
 					if lines_at >= 0 && lines_at != i - 1 do return nil, false
 					lines_at = i
-					_ = collections.array_append(&lines, it)
+					_        = collections.array_append(&lines, it)
 					continue
 				case "solid", "double", "dotted", "dashed", "wavy":
 					if style != nil do return nil, false

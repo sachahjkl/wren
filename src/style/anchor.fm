@@ -105,7 +105,7 @@ try_rule_add :: proc(e: ^Engine, r: ^css.Rule, layer: u32) {
 
 // A rule's cssText: the declarations it may have, in the order written.
 try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&sb, "@position-try ")
 	_, _ = strings.builder_write_string(&sb, r.name)
 	_, _ = strings.builder_write_string(&sb, " { ")
@@ -723,8 +723,8 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 		}
 		if v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "anchor") || base.ascii_equal_fold(v.tok.text, "anchor-size")) {
 			parts := css.split_commas(v.children, context.temp_allocator)
-			_, _ = strings.builder_write_string(sb, base.ascii_lower(v.tok.text))
-			_ = strings.builder_write_byte(sb, '(')
+			_, _   = strings.builder_write_string(sb, base.ascii_lower(v.tok.text))
+			_      = strings.builder_write_byte(sb, '(')
 			if len(parts) > 0 {
 				items := split_items(parts[0])
 
@@ -742,7 +742,7 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 			}
 			if len(parts) > 1 {
 				_, _ = strings.builder_write_string(sb, ", ")
-				f := css.trim_values(parts[1])
+				f   := css.trim_values(parts[1])
 				if len(f) == 1 && f[0].kind == .Token && f[0].tok.kind == .Number && f[0].tok.num == 0 { _, _ = strings.builder_write_string(sb, "0px") } else { write_canonical(sb, f) }
 			}
 			_ = strings.builder_write_byte(sb, ')')
@@ -750,7 +750,7 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 		}
 		if v.kind == .Function {
 			_, _ = strings.builder_write_string(sb, css.serialize_values({css.Value {kind = .Token, tok = {kind = .Ident, text = v.tok.text}}}, context.temp_allocator))
-			_ = strings.builder_write_byte(sb, '(')
+			_    = strings.builder_write_byte(sb, '(')
 			write_canonical(sb, css.trim_values(v.children))
 			_ = strings.builder_write_byte(sb, ')')
 			continue

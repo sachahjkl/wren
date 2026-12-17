@@ -578,7 +578,7 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 		st.tex, st.w, st.h, st.premultiplied, st.mips = tex, bmp.w, bmp.h, premultiplied, mips
 		st.bytes = mips ?bmp.w * bmp.h * 4 * 4 / 3: bmp.w * bmp.h * 4
 		the_app.images_shell.bytes += st.bytes
-		_ = collections.set(&the_app.images_shell.textures, v.id, st)
+		_     = collections.set(&the_app.images_shell.textures, v.id, st)
 		fresh = true
 	}
 	if fresh || st.generation != bmp.version {

@@ -47,7 +47,7 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 	if !os.is_dir(root) do return .Not_Found
 	total: i64
 	stack := collections.array_make(string, 16, context.temp_allocator)
-	_ = collections.append(&stack, "")
+	_      = collections.append(&stack, "")
 
 	for stack.count > 0 {
 		rel        := (collections.pop(&stack) or_else {})

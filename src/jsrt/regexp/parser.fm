@@ -174,9 +174,9 @@ prescan_groups :: proc(p: ^Parser) {
 					for j < len(src) && src[j] != '>' { j += 1 }
 
 					name := (strings.clone(src[start:j], p.allocator) or_else "")
-					_ = collections.append(&p.group_names, name)
-					_ = collections.append(&p.group_indices, idx)
-					i = j
+					_     = collections.append(&p.group_names, name)
+					_     = collections.append(&p.group_indices, idx)
+					i     = j
 				} else {
 					i += 1
 				}

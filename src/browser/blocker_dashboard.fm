@@ -368,9 +368,9 @@ tab_lists :: proc(app: ^App, _: ^Tab) {
 					if l.custom && ui.button((strings.concatenate([]string { "###", fmt.temp("lx_{}", l.id) }, ui.frame_allocator()) or_else ""), i18n.tr("Remove"), lucide.TRASH_2, { intent = .Danger, width = ui.px(em * 6) }).clicked {
 						Effect :: struct { blocker: ^blocker.Blocker, id: string }
 						allocator := ui.frame_effect_allocator()
-						effect := memory.new(Effect, allocator) or { return }
-						id := strings.clone(l.id, allocator) or { return }
-						effect^ = {b, id}
+						effect    := memory.new(Effect, allocator) or { return }
+						id        := strings.clone(l.id, allocator) or { return }
+						effect^    = {b, id}
 						ui.frame_effect(b, effect, proc(data: rawptr) {
 								effect := (^Effect)(data)
 								blocker.list_remove(effect.blocker, effect.id)
@@ -615,9 +615,9 @@ tab_whitelist :: proc(app: ^App, _: ^Tab) {
 			if ui.button("wl_btn", i18n.tr("Add"), lucide.PLUS, { intent = .Success, width = ui.px(em * 5) }).clicked || (res.committed && host != "") {
 				Effect :: struct { blocker: ^blocker.Blocker, host: string }
 				allocator := ui.frame_effect_allocator()
-				effect := memory.new(Effect, allocator) or { return }
-				copied := strings.clone(host, allocator) or { return }
-				effect^ = {b, copied}
+				effect    := memory.new(Effect, allocator) or { return }
+				copied    := strings.clone(host, allocator) or { return }
+				effect^    = {b, copied}
 				ui.frame_effect(b, effect, proc(data: rawptr) {
 						effect := (^Effect)(data)
 						blocker.site_toggle(effect.blocker, effect.host, .Off, true)
@@ -810,9 +810,9 @@ journal_menu_items :: proc(app: ^App, _: ^Tab) {
 	if ui.menu_item(i18n.tr("Open the document"), disabled = e.doc == "", icon = lucide.EXTERNAL_LINK).clicked {
 		Effect :: struct { app: ^App, address: string }
 		allocator := ui.frame_effect_allocator()
-		effect := memory.new(Effect, allocator) or { return }
-		address := strings.clone(e.doc, allocator) or { return }
-		effect^ = {app, address}
+		effect    := memory.new(Effect, allocator) or { return }
+		address   := strings.clone(e.doc, allocator) or { return }
+		effect^    = {app, address}
 		ui.frame_effect(b, effect, proc(data: rawptr) {
 				effect := (^Effect)(data)
 				tab_open(effect.app, effect.address, origin = .Replay)
@@ -821,12 +821,12 @@ journal_menu_items :: proc(app: ^App, _: ^Tab) {
 }
 
 dash_add_filter :: proc(app: ^App, line: string) {
-	b  := &app.bl.b
-	sb := strings.builder_make(0, context.allocator)
+	b   := &app.bl.b
+	sb  := strings.builder_make(0, context.allocator)
 	_, _ = strings.builder_write_string(&sb, b.conf.my_filters)
 	if b.conf.my_filters != "" && !strings.has_suffix(b.conf.my_filters, "\n") { _ = strings.builder_write_byte(&sb, '\n') }
 	_, _ = strings.builder_write_string(&sb, line)
-	_ = strings.builder_write_byte(&sb, '\n')
+	_    = strings.builder_write_byte(&sb, '\n')
 	memory.free(b.conf.my_filters, context.allocator)
 	b.conf.my_filters  = strings.to_string(&sb)
 	app.dash.my_loaded = false

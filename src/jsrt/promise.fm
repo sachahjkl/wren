@@ -8,8 +8,8 @@ enqueue_job :: proc(ctx: ^_Pkg_Context, fn: proc(ctx: ^_Pkg_Context, args: []Val
 	rt    := ctx.rt
 	j     := Job {.ctx, kind = .native, .fn}
 	j.args = collections.array_make(Value, len(args), rt.allocator)
-	_ = collections.append_slice(&j.args, args)
-	_ = collections.append(&rt.jobs, j)
+	_      = collections.append_slice(&j.args, args)
+	_      = collections.append(&rt.jobs, j)
 }
 
 // Run one pending job. Returns 1 if a job ran, 0 if the queue is empty, -1 if the job threw (the

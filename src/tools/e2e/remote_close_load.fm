@@ -52,8 +52,8 @@ load_stop :: proc(load: ^Load) {
 
 @(private = "file")
 playing :: proc(t: ^testing.T, url, profile: string) -> ^e2e.Wren_Process {
-	p := e2e.launch(t, {hidden = true, .profile})
-	_ = api.navigate(p.s, url)
+	p    := e2e.launch(t, {hidden = true, .profile})
+	_     = api.navigate(p.s, url)
 	stop := p.s.on_failure
 	p.s.on_failure = nil
 	_ = api.wait_js(p.s, PLAYING, PLAY_LIMIT)

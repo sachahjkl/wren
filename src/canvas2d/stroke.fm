@@ -138,7 +138,7 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 
 		for i in 0..<n {
 			a := 2 * 3.14159265358979323846 * f64(i) / f64(n)
-			_ = collections.append(&s.scratch, c + [2]f64 {math.cos(a), math.sin(a)} * s.hw)
+			_  = collections.append(&s.scratch, c + [2]f64 {math.cos(a), math.sin(a)} * s.hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))
@@ -230,12 +230,12 @@ stroke_join :: proc(s: ^Stroker, v: [2]f64, d0, d1: [2]f64) {
 		for sweep < -3.14159265358979323846 { sweep += 2 * 3.14159265358979323846 }
 
 		collections.clear(&s.scratch)
-		_ = collections.append(&s.scratch, v)
+		_  = collections.append(&s.scratch, v)
 		k := max(int(math.ceiling(abs(sweep) / s.step)), 1)
 
 		for i in 0..=k {
 			ang := a0 + sweep * f64(i) / f64(k)
-			_ = collections.append(&s.scratch, v + [2]f64 {math.cos(ang), math.sin(ang)} * hw)
+			_    = collections.append(&s.scratch, v + [2]f64 {math.cos(ang), math.sin(ang)} * hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))
@@ -258,7 +258,7 @@ stroke_cap :: proc(s: ^Stroker, e: [2]f64, out: [2]f64) {
 
 		for i in 0..=k {
 			t := 3.14159265358979323846 * f64(i) / f64(k)
-			_ = collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
+			_  = collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))

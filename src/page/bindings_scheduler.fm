@@ -127,7 +127,7 @@ sched_page_of :: proc(t: ^Sched_Task) -> ^Page { return t.page }
 sched_enqueue :: proc(p: ^Page, s: ^Scheduler, t: ^Sched_Task) {
 	if t.queued do return
 	t.queued = true
-	_ = collections.array_append(&s.queues[int(t.priority)], t.id)
+	_        = collections.array_append(&s.queues[int(t.priority)], t.id)
 	sched_arm_drain(p, s)
 }
 

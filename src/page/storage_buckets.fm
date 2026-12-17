@@ -130,7 +130,7 @@ bucket_open :: proc(m: ^Storage_Manager, origin, name: string, persisted: bool, 
 		return x^, false
 	}
 	x := Bucket_Info { origin = (strings.clone(origin, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), .persisted, durability = (strings.clone(durability if durability != "" else "relaxed", context.allocator) or_else ""), .expires }
-	_ = collections.array_append(&the_pages.buckets_state.list, x)
+	_  = collections.array_append(&the_pages.buckets_state.list, x)
 	buckets_save(m)
 	return x, true
 }
@@ -145,7 +145,7 @@ bucket_names :: proc(m: ^Storage_Manager, origin: string) -> []string {
 	sync.mutex_lock(&the_pages.buckets_mu); defer sync.mutex_unlock(&the_pages.buckets_mu)
 	buckets_load(m)
 	out := collections.array_make(string, 0, context.temp_allocator)
-	_ = collections.array_append(&out, "default")
+	_    = collections.array_append(&out, "default")
 
 	for x in collections.array_to_slice(&the_pages.buckets_state.list) { if x.origin == origin { _ = collections.array_append(&out, x.name) } }
 

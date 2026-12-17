@@ -190,7 +190,7 @@ type_text :: proc(t: Type) -> string {
 }
 
 idl_signature :: proc(d: ^Decl) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&b, "{} {}(", type_text(d.result), d.name)
 
 	for p, i in d.params {

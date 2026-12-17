@@ -236,7 +236,7 @@ import_arrives :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot) -> bool {
 
 	if !top.indexed || !slot.placed || top.order_first == top.order_last { return false } // (a media that does not match: its numbers are of an earlier rebuild)
 	e.dirty = true
-	_ = collections.array_append(&e.arrived_imports, slot)
+	_       = collections.array_append(&e.arrived_imports, slot)
 	return true
 }
 
@@ -332,8 +332,8 @@ entries_move :: proc(from, to: ^collections.Map(string, collections.Array(Entry)
 		if gone.count == 0 do continue
 		key := own_key ? (strings.clone(k, context.allocator) or_else ""): k
 		dst := collections.array_make(Entry, gone.count, context.allocator)
-		_ = collections.append_slice(&dst, collections.array_to_slice(&gone))
-		_ = collections.map_set(to, key, dst)
+		_    = collections.append_slice(&dst, collections.array_to_slice(&gone))
+		_    = collections.map_set(to, key, dst)
 	}
 }
 

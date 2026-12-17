@@ -285,14 +285,14 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	_ = collections.array_append(&res, Longhand {.Mask_Image, comma_join(images, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Mode, comma_join(modes, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Repeat, comma_join(repeats, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Position, comma_join(positions, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Size, comma_join(sizes, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Origin, comma_join(origins, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Clip, comma_join(clips, a)})
-	_ = collections.array_append(&res, Longhand {.Mask_Composite, comma_join(composites, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Image, comma_join(images, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Mode, comma_join(modes, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Repeat, comma_join(repeats, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Position, comma_join(positions, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Size, comma_join(sizes, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Origin, comma_join(origins, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Clip, comma_join(clips, a)})
+	_    = collections.array_append(&res, Longhand {.Mask_Composite, comma_join(composites, a)})
 	return collections.array_to_slice(&res), true
 }
 

@@ -377,7 +377,7 @@ history :: proc(f: ^Forms, h: base.Handle, undo: bool) -> bool {
 	if c == nil || from.count == 0 do return false
 	step    := (collections.pop(from) or_else {})
 	a, b, _ := selection(f, h)
-	_ = collections.append(to, Undo_Step {text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
+	_        = collections.append(to, Undo_Step {text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
 	set_edit_text(f, h, step.text)
 	set_selection(f, h, step.sel_start, step.sel_end)
 	memory.free(step.text, context.allocator)
