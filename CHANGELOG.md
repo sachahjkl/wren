@@ -10,6 +10,24 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-17
+
+### Fixed
+- **Crash recovery and passkeys.** Dismissing the recovery bar cancels a pending restore. The Vault checks passkey support in the background.
+- **Linux memory checks.** The browser now tracks allocations and poisons freed memory without waiting for diagnostic locks during rendering. It detects repeated frees and invalid resizes even after quarantine eviction.
+- **Address bar navigation.** A load wait after Enter now waits for the selected address instead of returning the previous page while suggestions load.
+A later navigation in the same tab cancels the pending address.
+- **Docked developer tools.** The panel uses its new width on the first frame after docking or moving the splitter.
+- **Shutdown diagnostics.** If Wren forces an exit while waiting for threads, standard error names each thread and the procedure, file and line that started the wait.
+- **Search engine shortcuts.** The address bar keeps Ctrl+Down and Ctrl+Up while suggestions load, even if you press Enter immediately.
+- **Browser crashes during redraw.** Changing preferences, resizing developer tools or the sidebar, and viewing active downloads no longer stop the browser during a frame.
+- **Remote control.** The status bar shows the remote channel without checking its socket directory during the interface build.
+- **Address suggestions.** Large histories no longer block the interface while Wren prepares suggestions or removes an address.
+- **Profile startup and shutdown.** Workers load preferences, saved layouts, crash reports, downloads and demo paths. They open the HTTP cache and save the final session and history. If Wren cannot create a private profile, it stops instead of opening the regular profile.
+- **Browsing history.** Opening `about:history` no longer trips the interface's clock guard.
+- **Address bar suggestions.** Focusing or editing the address bar no longer runs history work during the interface build.
+- **Site data.** The browser stays responsive while it lists or clears site data. Going back to the site data page does not repeat a clear.
+
 ## [0.17.3] - 2026-12-17
 
 ### Changed
@@ -1843,7 +1861,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.3...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.4...HEAD
+[0.17.4]: https://github.com/sachahjkl/wren/compare/v0.17.3...v0.17.4
 [0.17.3]: https://github.com/sachahjkl/wren/compare/v0.17.2...v0.17.3
 [0.17.2]: https://github.com/sachahjkl/wren/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/sachahjkl/wren/compare/v0.17.0...v0.17.1
