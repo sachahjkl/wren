@@ -75,7 +75,7 @@ license_texts :: proc(allocator: Allocator = context.temp_allocator) -> []Licens
 	out := collections.array_make(License_Text, len(LICENSE_TEXTS) + 1, allocator)
 	_ = collections.append_slice(&out, LICENSE_TEXTS)
 	#if len(AGILITY_SDK_LICENSE) > 0 {
-		collections.append(&out, License_Text {"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
+		_ = collections.append(&out, License_Text {"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
 	}
 	return collections.to_slice(&out)
 }

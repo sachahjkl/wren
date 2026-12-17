@@ -53,8 +53,8 @@ engine_console :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _:
 	f        := wasm.frame(env, caller)
 	text, ok := guest_string(&f, a[1], a[2])
 	if !ok { return wasm.trap_bounds(&f, "js.Engine_console", "text") }
-	strings.builder_write_string(&console_out, text)
-	strings.builder_write_byte(&console_out, '\n')
+	_, _ = strings.builder_write_string(&console_out, text)
+	_ = strings.builder_write_byte(&console_out, '\n')
 	if !quiet {
 		level  := a[0].i32
 		prefix := level == 2 ?"warn: ": level == 3 ?"error: ": ""
@@ -84,7 +84,7 @@ engine_store :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: u
 	code, ok := guest_string(&f, a[0], a[1])
 	if !ok { return wasm.trap_bounds(&f, "js.Engine_storeBytecode", "code") }
 	collections.clear(&stored_bytecode)
-	collections.append_slice(&stored_bytecode, transmute([]byte) code)
+	_ = collections.append_slice(&stored_bytecode, transmute([]byte) code)
 	return nil
 }
 
@@ -240,7 +240,7 @@ setup :: proc() {
 	if !wasm.runtime_init() { _ = os.write_standard_error("jsengine: the Wasm engine could not start\n"); os.exit(1) }
 	if !wasm.register_wasi() { _ = os.write_standard_error("jsengine: WASI registration failed\n"); os.exit(1) }
 	if !wasm.register(IMPORTS) { _ = os.write_standard_error("jsengine: import registration failed\n"); os.exit(1) }
-	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if !quiet { os.write(fd == 1 ?os.stdout: os.stderr, text) } }
+	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if !quiet { _, _ = os.write(fd == 1 ?os.stdout: os.stderr, text) } }
 }
 
 Realm :: struct {
@@ -472,13 +472,13 @@ cmd_lazy :: proc(args: []string) {
 	}
 	b := strings.builder_make(0, context.allocator)
 
-	for i in 0..<LAZY_FUNCTIONS { fmt.write(&b, "function f{}(a) {{ return a + {}; }}\n", i, i) }
+	for i in 0..<LAZY_FUNCTIONS { _, _ = fmt.write(&b, "function f{}(a) {{ return a + {}; }}\n", i, i) }
 
-	strings.builder_write_string(&b, "function outer() {\n")
+	_, _ = strings.builder_write_string(&b, "function outer() {\n")
 
-	for i in 0..<LAZY_NESTED { fmt.write(&b, "function in{}() {{ return {}; }}\n", i, i) }
+	for i in 0..<LAZY_NESTED { _, _ = fmt.write(&b, "function in{}() {{ return {}; }}\n", i, i) }
 
-	strings.builder_write_string(&b, "return in3(); }\nvar got = f3(1);")
+	_, _ = strings.builder_write_string(&b, "return in3(); }\nvar got = f3(1);")
 	// (each step is a script: its own top-level function, a head and a body)
 	step(r, &failed, strings.to_string(&b), 1 + LAZY_FUNCTIONS + 1, 1 + 1)
 	step(r, &failed, "if (got !== 4 || f3(2) !== 5) throw 0", 1, 1)
@@ -528,7 +528,7 @@ cmd_hung :: proc(args: []string) {
 		strings.clear(&console_out)
 		if js.eval_script(r.inst, transmute([]byte) string("console.log(HUNG_CASES.map(c => c[0]).join('\\n'))"), "hung") != .Ok { _ = os.write_standard_error("hung: no HUNG_CASES\n"); os.exit(1) }
 
-		for name in (strings.split_lines(strings.trim_space(strings.to_string(&console_out)), context.temp_allocator) or_else nil) { collections.append(&names, (strings.clone(name, context.allocator) or_else "")) }
+		for name in (strings.split_lines(strings.trim_space(strings.to_string(&console_out)), context.temp_allocator) or_else nil) { _ = collections.append(&names, (strings.clone(name, context.allocator) or_else "")) }
 
 		wasm.destroy(r.inst)
 	}
@@ -627,7 +627,7 @@ jit_trace_lines :: proc(inst: ^wasm.Instance) -> []string {
 	lines := collections.array_make(string, 0, context.temp_allocator)
 
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
-		if strings.contains(line, "\tjit: ") { collections.append(&lines, (strings.clone(line, context.temp_allocator) or_else "")) }
+		if strings.contains(line, "\tjit: ") { _ = collections.append(&lines, (strings.clone(line, context.temp_allocator) or_else "")) }
 	}
 
 	return collections.to_slice(&lines)
@@ -688,7 +688,7 @@ print_jit_stats :: proc(inst: ^wasm.Instance) {
 
 	for op in 0..<256 {
 		n, res := wasm.call_i32(inst, "wj_jit_step_count", i32(op))
-		if res == .Ok && n != 0 { collections.append(&ops, Op_Count { op, u32(n) }) }
+		if res == .Ok && n != 0 { _ = collections.append(&ops, Op_Count { op, u32(n) }) }
 	}
 
 	slice.sort_by(collections.to_slice(&ops), proc(a, b: Op_Count) -> bool { return a.n > b.n })
@@ -696,7 +696,7 @@ print_jit_stats :: proc(inst: ^wasm.Instance) {
 
 	for o, i in collections.to_slice(&ops) {
 		if i >= 16 do break
-		fmt.write(&b, " {}:{}", o.op, o.n)
+		_, _ = fmt.write(&b, " {}:{}", o.op, o.n)
 	}
 
 	_ = os.write_standard_error(fmt.to_string("jit: steps by opcode:{}\n", strings.to_string(&b)))
@@ -924,7 +924,7 @@ parse_common :: proc(args: []string) -> (c: Common) {
 		case "-image": i += 1; c.image = args[i]
 		case "-code": i += 1; wasm.shipped_set(read_file(args[i]))
 		case "-raw": c.raw = true
-		case "-e": i += 1; collections.append(&c.evals, args[i])
+		case "-e": i += 1; _ = collections.append(&c.evals, args[i])
 		case "-iterations": i += 1; c.iterations = max(1, tooling.parse_digits(args[i]))
 		case "-n": i += 1; c.count = max(1, tooling.parse_digits(args[i]))
 		case "-q": quiet = true
@@ -939,7 +939,7 @@ parse_common :: proc(args: []string) -> (c: Common) {
 		case "-jit-stats": jit_stats_wanted = true
 		case "-jit-trace": jit_trace_wanted = true
 		case "--pref": i += 1
-		case: collections.append(&c.rest, a)
+		case: _ = collections.append(&c.rest, a)
 		}
 	}
 
@@ -970,7 +970,7 @@ cmd_verify :: proc(args: []string) {
 		strings.clear(&console_out)
 		st := js.eval_script(r.inst, src, path)
 		js.run_jobs(r.inst)
-		if st == .Trapped { strings.builder_write_string(&console_out, fmt.temp("TRAP {}\n", r.inst.last_error)) }
+		if st == .Trapped { _, _ = strings.builder_write_string(&console_out, fmt.temp("TRAP {}\n", r.inst.last_error)) }
 		out = (strings.clone(strings.to_string(&console_out), context.temp_allocator) or_else "")
 		print_jit_stats(r.inst)
 		wasm.destroy(r.inst)
@@ -1060,8 +1060,8 @@ octane_realm :: proc(image: []byte, raw: bool, dir, name: string, prelude: strin
 	r = realm_new(image, raw, kind = .Worker) or_return
 	r.inst.budget = -1 // (with wasm.wasmtime.fuel, a file of several MB runs past any budget a page has)
 	files        := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&files, tooling.OCTANE_HARNESS)
-	collections.append_slice(&files, b.files)
+	_ = collections.append(&files, tooling.OCTANE_HARNESS)
+	_ = collections.append_slice(&files, b.files)
 
 	for script in ([]string { BENCH_PRELUDE, prelude }) {
 		if js.eval_script(r.inst, transmute([]byte) script, "prelude.js") != .Ok { _ = os.write_standard_error(fmt.to_string("{} {}\n", "jsengine: the prelude failed:", r.inst.last_error)); return r, false }
@@ -1082,7 +1082,7 @@ cmd_bench :: proc(args: []string) {
 	if len(names) == 0 {
 		defaults := collections.array_make(string, 0, context.temp_allocator)
 
-		for b in tooling.OCTANE_SUITE[:BENCH_DEFAULT_COUNT] { collections.append(&defaults, b.name) }
+		for b in tooling.OCTANE_SUITE[:BENCH_DEFAULT_COUNT] { _ = collections.append(&defaults, b.name) }
 
 		names = collections.to_slice(&defaults)
 	}
@@ -1101,8 +1101,8 @@ cmd_bench :: proc(args: []string) {
 			if r.inst == nil { os.exit(1) }
 			if !ok {
 				// (a benchmark whose files fail shows "error", as one that fails while it runs)
-				collections.append(&scores, -1)
-				collections.append(&times, 0)
+				_ = collections.append(&scores, -1)
+				_ = collections.append(&times, 0)
 				wasm.destroy(r.inst)
 				continue
 			}
@@ -1119,8 +1119,8 @@ cmd_bench :: proc(args: []string) {
 				if strings.has_prefix(line, "ERROR ") { _ = os.write_standard_error(fmt.to_string("{}\n", line)) }
 			}
 
-			collections.append(&scores, score)
-			collections.append(&times, ms)
+			_ = collections.append(&scores, score)
+			_ = collections.append(&times, ms)
 			print_jit_stats(r.inst)
 			wasm.destroy(r.inst)
 		}
@@ -1202,7 +1202,7 @@ cmd_startup :: proc(args: []string) {
 	if !ok0 { os.exit(1) }
 	first  := time.duration_milliseconds(time.monotonic_since(first_t0))
 	realms := collections.array_make(Realm, 0, context.temp_allocator)
-	collections.append(&realms, r0)
+	_ = collections.append(&realms, r0)
 	times      := collections.array_make(f64, 0, context.temp_allocator)
 	inst_times := collections.array_make(f64, 0, context.temp_allocator)
 	before     := int(base.process_memory().private)
@@ -1213,14 +1213,14 @@ cmd_startup :: proc(args: []string) {
 		opt       := wasm.options_default()
 		opt.polled = true
 		probe, _  := wasm.instance_create(image, nil, nil, opt, "probe")
-		collections.append(&inst_times, time.duration_milliseconds(time.monotonic_since(t0)))
+		_ = collections.append(&inst_times, time.duration_milliseconds(time.monotonic_since(t0)))
 		wasm.destroy(probe)
 		t0     = time.monotonic_now()
 		r, ok := realm_new(image, c.raw)
 		if !ok { os.exit(1) }
-		collections.append(&times, time.duration_milliseconds(time.monotonic_since(t0)))
+		_ = collections.append(&times, time.duration_milliseconds(time.monotonic_since(t0)))
 		js.eval_script(r.inst, transmute([]byte) string("var x = [1,2,3].map(v => v * 2); x.length"), "probe.js")
-		collections.append(&realms, r)
+		_ = collections.append(&realms, r)
 	}
 
 	after := int(base.process_memory().private)
