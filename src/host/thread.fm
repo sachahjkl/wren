@@ -22,6 +22,7 @@ Thread :: struct {
 	priority: Thread_Priority,
 	name:     [48]u8,
 	name_len: int,
+	joined_by: Source_Place, // live_mu protects this until forget_thread removes the thread.
 }
 
 // Every thread started and not joined yet (shutdown.odin lists the ones still running when the teardown waits).
@@ -32,14 +33,24 @@ live: collections.Array(^Thread)
 
 thread_name :: proc(t: ^Thread) -> string { return string(t.name[:t.name_len]) }
 
-// The names of the threads whose procedure has not returned.
-threads_running :: proc(allocator: Allocator = context.allocator) -> []string {
-	out := collections.array_make(string, 0, allocator)
+@(private)
+Thread_Status :: struct {
+	name: string,
+	joined_by: Source_Place,
+	running: bool,
+}
+
+@(private)
+thread_statuses :: proc(allocator: Allocator) -> []Thread_Status {
 	sync.mutex_lock(&live_mu)
+	out := collections.array_make(Thread_Status, 0, allocator)
 
 	for t in collections.to_slice(&live) {
 		n := thread_name(t)
-		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { _ = collections.append(&out, (strings.clone(n == "" ?"(unnamed)": n, allocator) or_else "")) }
+		running := !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown")
+		if !running && t.joined_by.line == 0 do continue
+		name := strings.clone(n == "" ?"(unnamed)": n, allocator) or_else ""
+		_ = collections.append(&out, Thread_Status {name, t.joined_by, running})
 	}
 
 	sync.mutex_unlock(&live_mu)
@@ -122,15 +133,14 @@ processor_count :: proc() -> int { return max(native_processor_count(), 1) }
 thread_finished :: proc(t: ^Thread) -> bool { return t == nil || t.done.load(.Acquire) }
 
 // Waits for the thread to end and frees it.
-thread_join :: proc(t: ^Thread) {
+thread_join :: proc(t: ^Thread, by := #caller_location) {
 	if t == nil do return
-	shutdown_joining(thread_name(t) == "" ?"(unnamed)": thread_name(t))
+	shutdown_joining(t, by)
 	// What the caller waits for runs at least as urgently as the caller: a background thread (below normal) starves while every
 	// core is busy (Windows lifts a starved thread for two time slices every few seconds), so joining the disk cache's writer
 	// took ten seconds on a loaded machine. The caller sleeps meanwhile: the boost takes nothing from it.
 	if !thread_finished(t) && t.priority != .Normal { native_thread_boost(t) }
 	native_thread_wait(t)
-	shutdown_joining("")
 	forget_thread(t)
 	native_thread_close(t)
 	memory.free(t, context.allocator)

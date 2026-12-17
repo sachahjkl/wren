@@ -11,6 +11,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## Subtleties
 
+- **Report shutdown waits without a stack reader.** Each joined thread has one owner. Keep its caller location
+  with the thread so simultaneous joins cannot overwrite each other. Copy names and the current step under their
+  respective locks. Write the wait sites directly to standard error on forced exit because the logger can lag.
+
 - **Keep host names separate from guest names.** Bindgen gives mixed-case Formula host procedures an
   `api_host_` name. The WIDL import names and JavaScript properties keep their spelling. Use a WIDL
   `Host` attribute when two guest names map to the same Formula name.

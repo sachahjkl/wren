@@ -50,8 +50,6 @@ Shutdown :: struct {
 	step:       [96]u8,
 	step_len:   int,
 	step_start: time.Monotonic_Instant,
-	joining:    [64]u8, // the thread the teardown is waiting for in thread_join ("" = none)
-	joining_len: int,
 	log_path:    string,
 	log:         strings.Builder,
 	warn_ms:     int,
@@ -98,7 +96,7 @@ shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms :
 	sd.stop.store(false, .Release)
 	sd.start      = time.monotonic_now()
 	sd.step_start = sd.start
-	sd.step_len, sd.joining_len = 0, 0
+	sd.step_len = 0
 	sd.log_path = (strings.clone(log_path, context.allocator) or_else "")
 	sd.log      = strings.builder_make(0, context.allocator)
 	sd.warn_ms, sd.force_ms, sd.tick = warn_ms, force_ms, tick
@@ -173,13 +171,12 @@ shutdown_end :: proc() {
 // What the watchdog has reported of this teardown (a test waits for it).
 shutdown_reports :: proc() -> int { return sd.reports.load(.Acquire) }
 
-// thread_join is waiting for `name` ("" when it is done).
+// A join can start before shutdown. Its caller stays valid until the thread leaves the live list.
 @(private)
-shutdown_joining :: proc(name: string) {
-	if !sd.active do return
-	sync.mutex_lock(&sd.mu)
-	sd.joining_len = fixed_copy(sd.joining, name)
-	sync.mutex_unlock(&sd.mu)
+shutdown_joining :: proc(t: ^Thread, by: Source_Place) {
+	sync.mutex_lock(&live_mu)
+	t.joined_by = by
+	sync.mutex_unlock(&live_mu)
 }
 
 @(private = "file")
@@ -201,28 +198,38 @@ shutdown_watchdog :: proc(_: rawptr) {
 		if elapsed < next_report || sd.stop.load(.Acquire) do continue
 		next_report = elapsed + time.Second
 		sync.mutex_lock(&sd.mu)
-		step    := string(sd.step[:sd.step_len])
-		joining := string(sd.joining[:sd.joining_len])
+		step_name := sd.step
+		step_len := sd.step_len
 		in_step := time.duration_seconds(time.monotonic_since(sd.step_start))
 		sync.mutex_unlock(&sd.mu)
+		step := string(step_name[:step_len])
+		threads := thread_statuses(context.temp_allocator)
+		waits := strings.builder_make(0, context.temp_allocator)
+		for thread in threads {
+			by := thread.joined_by
+			if by.line == 0 do continue
+			_, _ = fmt.write(&waits, "; waiting for thread {:q} in thread_join called by {} at {}:{}", thread.name, by.procedure, by.file, by.line)
+		}
 		b := strings.builder_make(0, context.temp_allocator)
 		_, _ = fmt.write(&b, "shutdown: {:.1f} s since the window closed; step {:q} for {:.1f} s", time.duration_seconds(elapsed), step, in_step)
-		if joining != "" { _, _ = fmt.write(&b, "; waiting for thread {:q}", joining) }
+		_, _ = strings.builder_write_string(&b, strings.to_string(&waits))
 		_, _ = fmt.write(&b, "{}", "; threads still running:")
 
-		for name in threads_running(context.temp_allocator) { _, _ = fmt.write(&b, " {}", name) }
+		for thread in threads { if thread.running { _, _ = fmt.write(&b, " {}", thread.name) } }
 
 		shutdown_line(strings.to_string(&b))
 		_ = sd.reports.add(1, .Acq_Rel)
 		if sd.force_ms > 0 && int(time.duration_milliseconds(elapsed)) >= sd.force_ms {
-			if shutdown_stacks_program != "" && sd.log_path != "" {
-				stacks_path := (strings.concatenate([]string {sd.log_path, SHUTDOWN_STACKS_SUFFIX}, context.temp_allocator) or_else "")
-				shutdown_line(fmt.temp("shutdown: what the threads are doing: {}", stacks_path))
-				shutdown_read_stacks(shutdown_stacks_program, stacks_path, SHUTDOWN_STACKS_WAIT_MS)
-				// (in the program's log too, not only in the file: a test's profile goes with the test, what it leaves is its log)
-				if data, err := os.read_entire_file(stacks_path, context.temp_allocator); err == .None { log.warn(fmt.temp("shutdown: the threads' stacks:\n{}", string(data))) } else { shutdown_line("shutdown: the stacks were not read in time") }
+			#if target.OS == .Windows {
+				if shutdown_stacks_program != "" && sd.log_path != "" {
+					stacks_path := (strings.concatenate([]string {sd.log_path, SHUTDOWN_STACKS_SUFFIX}, context.temp_allocator) or_else "")
+					shutdown_line(fmt.temp("shutdown: what the threads are doing: {}", stacks_path))
+					shutdown_read_stacks(shutdown_stacks_program, stacks_path, SHUTDOWN_STACKS_WAIT_MS)
+					// (in the program's log too, not only in the file: a test's profile goes with the test, what it leaves is its log)
+					if data, err := os.read_entire_file(stacks_path, context.temp_allocator); err == .None { log.warn(fmt.temp("shutdown: the threads' stacks:\n{}", string(data))) } else { shutdown_line("shutdown: the stacks were not read in time") }
+				}
 			}
-			last := fmt.temp("shutdown: still in step {:q} after {} ms: ending the process (the profile was saved before the teardown)", step, sd.force_ms)
+			last := fmt.temp("shutdown: still in step {:q} after {} ms{}: ending the process (the profile was saved before the teardown)", step, sd.force_ms, strings.to_string(&waits))
 			shutdown_line(last, .Error)
 			// (on standard error at once too: the logger may write later, on another thread, and the process ends now)
 			_ = os.write_standard_error(fmt.temp("{}\n", last))
