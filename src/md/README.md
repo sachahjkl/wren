@@ -94,7 +94,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   download speeds and file check intervals use the wall time sampled before the build.
 - **Keep preference effects outside the build.** The registry changes immediately. The browser applies
   blocker changes after the overlays because they can release requests or start timers. Headless tools
-  apply them immediately. The loop checks the user version after all windows to schedule one profile write.
+  apply them immediately. Schedule the profile write after the overlays, or immediately outside a build.
 - **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
   Keep the live history, bookmarks and tabs on the loop. Give the worker a complete snapshot before it builds or searches.
   The worker ranks top sites in one pass. The interface receives only the rows it can show.

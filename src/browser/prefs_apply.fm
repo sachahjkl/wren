@@ -9,6 +9,7 @@
 #import "std:strings"
 config :: #import "trame:config"
 prefs_page :: #import "trame:prefs_page"
+#import "trame:ui"
 #import "wb:base"
 #import "wb:cookies"
 #import "wb:fetch"
@@ -247,6 +248,10 @@ prefs_bind_runtime :: proc(app: ^App) {
 			app := (^App)(user)
 			if !shell_defer_pref(app, .Touch) { touch_devices_apply(app) }
 			request_frames(app, 3)
+		}, app)
+
+	config.watch(p, "", proc(user: rawptr, _: string, _: ^config.Prefs) {
+			ui.frame_effect(user, user, proc(data: rawptr) { profile_prefs_sync((^App)(data)) })
 		}, app)
 }
 
