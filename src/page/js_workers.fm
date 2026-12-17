@@ -123,10 +123,10 @@ api_host_worker_global_scope_import_script :: proc(c: ^Call, u: string) -> (stri
 	// '1' first when the script's errors are muted (HTML "fetch a classic worker-imported script": an opaque response,
 	// of another origin without CORS), else '0'; then the final URL, a NUL, the source
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&sb, opaque ?'1': '0')
-	strings.builder_write_string(&sb, final_url)
-	strings.builder_write_byte(&sb, 0)
-	strings.builder_write_string(&sb, string(body))
+	_ = strings.builder_write_byte(&sb, opaque ?'1': '0')
+	_, _ = strings.builder_write_string(&sb, final_url)
+	_ = strings.builder_write_byte(&sb, 0)
+	_, _ = strings.builder_write_string(&sb, string(body))
 	return strings.to_string(&sb), .None
 }
 
@@ -218,7 +218,7 @@ worker_fetch_wait :: proc(p: ^Page, h: base.Handle, limit_ms: i64) -> (res: Sync
 		rest := collections.array_make(^Worker_Msg, l.to_worker.count, context.allocator)
 
 		for m in collections.array_to_slice(&l.to_worker) {
-			if m.kind == .Fetch_Event && m.id == u64(h) { collections.array_append(&mine, m); l.worker_bytes -= m.size } else { collections.array_append(&rest, m) }
+			if m.kind == .Fetch_Event && m.id == u64(h) { _ = collections.array_append(&mine, m); l.worker_bytes -= m.size } else { _ = collections.array_append(&rest, m) }
 		}
 
 		collections.array_destroy(&l.to_worker)

@@ -77,7 +77,7 @@ engine_clone :: proc(id, name, keyword, url: string) -> Search_Engine {
 engines_builtin :: proc(se: ^Search_Engines) {
 	engines_clear(se)
 
-	for b in BUILTIN_ENGINES { collections.array_append(&se.list, engine_clone(b.id, b.name, b.keyword, b.url)) }
+	for b in BUILTIN_ENGINES { _ = collections.array_append(&se.list, engine_clone(b.id, b.name, b.keyword, b.url)) }
 }
 
 // The built-in engines the list lacks (by id), put back at the end. How many.
@@ -88,7 +88,7 @@ engines_restore_builtins :: proc(se: ^Search_Engines) -> int {
 		if engines_find(se, b.id) >= 0 do continue
 		kw := b.keyword
 		if engines_keyword_owner(se, kw) >= 0 { kw = "" } // (another engine took it meanwhile)
-		collections.array_append(&se.list, engine_clone(b.id, b.name, kw, b.url))
+		_ = collections.array_append(&se.list, engine_clone(b.id, b.name, kw, b.url))
 		n += 1
 	}
 
@@ -199,8 +199,8 @@ engine_new_id :: proc(se: ^Search_Engines, name: string) -> string {
 
 	for c in transmute([]u8) base.ascii_lower(name) {
 		switch {
-		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'): strings.builder_write_byte(&sb, c)
-		case strings.builder_len(&sb) > 0 && sb.buffer[sb.length - 1] != '-': strings.builder_write_byte(&sb, '-')
+		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'): _ = strings.builder_write_byte(&sb, c)
+		case strings.builder_len(&sb) > 0 && sb.buffer[sb.length - 1] != '-': _ = strings.builder_write_byte(&sb, '-')
 		}
 	}
 
@@ -218,7 +218,7 @@ engine_new_id :: proc(se: ^Search_Engines, name: string) -> string {
 // Adds an engine (checked with engine_validate first); returns its index.
 engines_add :: proc(se: ^Search_Engines, name, keyword, url: string) -> int {
 	n := strings.trim_space(name)
-	collections.array_append(&se.list, engine_clone(engine_new_id(se, n), n, strings.trim_space(keyword), strings.trim_space(url)))
+	_ = collections.array_append(&se.list, engine_clone(engine_new_id(se, n), n, strings.trim_space(keyword), strings.trim_space(url)))
 	se.serial += 1
 	return se.list.count - 1
 }
@@ -254,14 +254,14 @@ engines_move :: proc(se: ^Search_Engines, i, dir: int) {
 // The file's text: the magic line, then "id <TAB> name <TAB> keyword <TAB> address" per engine, in order (temp).
 engines_serialize :: proc(se: ^Search_Engines) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, SEARCH_ENGINES_MAGIC)
-	strings.builder_write_string(&sb, "\n# id\tname\tkeyword\taddress (%s: the words searched)\n")
+	_, _ = strings.builder_write_string(&sb, SEARCH_ENGINES_MAGIC)
+	_, _ = strings.builder_write_string(&sb, "\n# id\tname\tkeyword\taddress (%s: the words searched)\n")
 
 	for e in collections.array_to_slice(&se.list) {
-		base.field_escape(&sb, e.id); strings.builder_write_byte(&sb, '\t')
-		base.field_escape(&sb, e.name); strings.builder_write_byte(&sb, '\t')
-		base.field_escape(&sb, e.keyword); strings.builder_write_byte(&sb, '\t')
-		base.field_escape(&sb, e.url); strings.builder_write_byte(&sb, '\n')
+		base.field_escape(&sb, e.id); _ = strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.name); _ = strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.keyword); _ = strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.url); _ = strings.builder_write_byte(&sb, '\n')
 	}
 
 	return strings.to_string(&sb)
@@ -292,13 +292,13 @@ engines_parse :: proc(se: ^Search_Engines, text: string) -> bool {
 		for p in collections.array_to_slice(&parsed) { if p.id == id { dup = true; break } }
 
 		if dup do continue
-		collections.array_append(&parsed, Search_Engine {id, name, kw, url})
+		_ = collections.array_append(&parsed, Search_Engine {id, name, kw, url})
 	}
 
 	if first do return false
 	engines_clear(se)
 
-	for p in collections.array_to_slice(&parsed) { collections.array_append(&se.list, engine_clone(p.id, p.name, p.keyword, p.url)) }
+	for p in collections.array_to_slice(&parsed) { _ = collections.array_append(&se.list, engine_clone(p.id, p.name, p.keyword, p.url)) }
 
 	return true
 }
@@ -309,7 +309,7 @@ engines_migrate :: proc(se: ^Search_Engines, legacy_engine: string, legacy_custo
 	engines_builtin(se)
 	if legacy_engine != "custom" do return false
 	url := has_custom_url && strings.trim_space(legacy_custom_url) != "" ?strings.trim_space(legacy_custom_url): FALLBACK_ENGINE.url
-	collections.array_append(&se.list, engine_clone("custom", "Custom", "", url))
+	_ = collections.array_append(&se.list, engine_clone("custom", "Custom", "", url))
 	se.serial += 1
 	return true
 }

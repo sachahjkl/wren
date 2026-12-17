@@ -257,7 +257,7 @@ guest_failed :: proc(p: ^Page, inst: ^wasm.Instance) {
 }
 
 queue_microtask :: proc(p: ^Page, m: Microtask) {
-	collections.array_append(&p.objects.microtasks, m)
+	_ = collections.array_append(&p.objects.microtasks, m)
 	if p.route_busy > 0 { p.checkpoint_owed = true }
 }
 

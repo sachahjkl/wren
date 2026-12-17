@@ -50,7 +50,7 @@ engine_set_container_sizes :: proc(e: ^Engine, sizes: collections.Map(base.Handl
 
 	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; h := _me0.key; s := _me0.value;
 		old, ok := collections.map_get(&e.container_sizes, h)
-		if !ok || abs(old.x - s.x) > 0.01 || abs(old.y - s.y) > 0.01 { collections.array_append(&changed, h) }
+		if !ok || abs(old.x - s.x) > 0.01 || abs(old.y - s.y) > 0.01 { _ = collections.array_append(&changed, h) }
 	}
 
 	gone := false
@@ -60,7 +60,7 @@ engine_set_container_sizes :: proc(e: ^Engine, sizes: collections.Map(base.Handl
 	if changed.count == 0 && !gone do return false
 	collections.map_clear(&e.container_sizes)
 
-	for _me2 in sizes.entries { if _me2.state != .Occupied do continue; h := _me2.key; s := _me2.value; collections.map_set(&e.container_sizes, h, s) }
+	for _me2 in sizes.entries { if _me2.state != .Occupied do continue; h := _me2.key; s := _me2.value; _ = collections.map_set(&e.container_sizes, h, s) }
 
 	if !e.container_dependent do return false
 	e.cq_settled_layout = nil
@@ -70,7 +70,7 @@ engine_set_container_sizes :: proc(e: ^Engine, sizes: collections.Map(base.Handl
 		return true
 	}
 
-	for h in collections.array_to_slice(&changed) { if !slice.contains(collections.array_to_slice(&e.container_pending), h) { collections.array_append(&e.container_pending, h) } }
+	for h in collections.array_to_slice(&changed) { if !slice.contains(collections.array_to_slice(&e.container_pending), h) { _ = collections.array_append(&e.container_pending, h) } }
 
 	return true
 }
@@ -89,7 +89,7 @@ restyle_containers :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> (chang
 	shadows := dom.has_shadow_trees(doc)
 	pending := collections.map_make(base.Handle, bool, e.container_pending.count, context.temp_allocator)
 
-	for h in collections.array_to_slice(&e.container_pending) { if !cq_size_settled(e, doc, s, h) { collections.map_set(&pending, h, true) } }
+	for h in collections.array_to_slice(&e.container_pending) { if !cq_size_settled(e, doc, s, h) { _ = collections.map_set(&pending, h, true) } }
 
 	collections.array_clear(&e.container_pending)
 	if pending.count == 0 do return false, true
@@ -207,7 +207,7 @@ engine_containers :: proc(e: ^Engine, s: ^Styled) -> []base.Handle {
 	collections.array_clear(&e.cq_containers)
 
 	for c, i in collections.array_to_slice(&s.by_node) {
-		if c != nil && c.container_type != .Normal && c.display != .None { collections.array_append(&e.cq_containers, s.nodes.data[i]) }
+		if c != nil && c.container_type != .Normal && c.display != .None { _ = collections.array_append(&e.cq_containers, s.nodes.data[i]) }
 	}
 
 	e.cq_containers_styled = rawptr(s)
@@ -219,7 +219,7 @@ engine_containers :: proc(e: ^Engine, s: ^Styled) -> []base.Handle {
 styled_containers :: proc(s: ^Styled, allocator: Allocator = context.temp_allocator) -> []base.Handle {
 	out := collections.array_make(base.Handle, 0, allocator)
 
-	for c, i in collections.array_to_slice(&s.by_node) { if c != nil && c.container_type != .Normal && c.display != .None { collections.array_append(&out, s.nodes.data[i]) } }
+	for c, i in collections.array_to_slice(&s.by_node) { if c != nil && c.container_type != .Normal && c.display != .None { _ = collections.array_append(&out, s.nodes.data[i]) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -415,8 +415,8 @@ normalize_ws :: proc(s: string) -> string {
 
 	for ch in strings.trim_space(s) {
 		if ch == ' ' || ch == '\t' || ch == '\n' { space = true; continue }
-		if space { strings.builder_write_byte(&sb, ' '); space = false }
-		strings.builder_write_rune(&sb, ch)
+		if space { _ = strings.builder_write_byte(&sb, ' '); space = false }
+		_, _ = strings.builder_write_rune(&sb, ch)
 	}
 
 	return strings.to_string(&sb)

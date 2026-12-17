@@ -13,16 +13,16 @@
 preorder :: proc(l: ^Layout) -> []i32 {
 	out   := collections.array_make(i32, l.boxes.count, context.temp_allocator)
 	stack := collections.array_make(i32, 256, context.temp_allocator)
-	collections.append(&stack, 0)
+	_ = collections.append(&stack, 0)
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
-		collections.append(&out, x)
+		_ = collections.append(&out, x)
 		b := &l.boxes.data[x]
 		// children in reverse so the first is visited first
 		n := stack.count
 
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 		for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 	}
@@ -357,8 +357,8 @@ finish :: proc(c: ^Ctx) {
 
 	// spaces, clips, groups
 	collections.clear(&l.spaces); collections.clear(&l.planes); collections.clear(&l.clips); collections.clear(&l.groups)
-	collections.append(&l.spaces, Space {kind = .Document, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
-	collections.append(&l.spaces, Space {kind = .Fixed, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
+	_ = collections.append(&l.spaces, Space {kind = .Document, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
+	_ = collections.append(&l.spaces, Space {kind = .Fixed, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
 	nan      := math.nan_f32()
 	isolate  := isolated_contexts(l)
 	anchored := anchored_by_box(l)
@@ -384,7 +384,7 @@ finish :: proc(c: ^Ctx) {
 		if .Effects in b.flags { fx += box_effects(b.cs) }
 		if .Plane in b.flags { fx += { .Plane } }
 		if fx != {} {
-			collections.append(&l.groups, Group {parent = b.group, box = x, alpha = max(b.cs.opacity, 0), effects = fx, space = NONE, dest = b.group})
+			_ = collections.append(&l.groups, Group {parent = b.group, box = x, alpha = max(b.cs.opacity, 0), effects = fx, space = NONE, dest = b.group})
 			b.group = i32(l.groups.count - 1)
 		}
 		if .Sticky in b.flags && b.kind != .Inline {
@@ -409,7 +409,7 @@ finish :: proc(c: ^Ctx) {
 				ins[i] = ok ?v: nan
 			}
 
-			collections.append(&l.spaces, Space {
+			_ = collections.append(&l.spaces, Space {
 					kind = .Sticky, parent = b.space, box = x, clip = b.clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
 					data = {sticky = {port = border_rect(b), limit = lim, inset = ins, .frame}},
 				})
@@ -423,7 +423,7 @@ finish :: proc(c: ^Ctx) {
 				data = {transform = {mat = box_matrix(l, b), plane_data = NONE}},
 			}
 			if .Plane in b.flags { plane_space(l, &sp, si, b) }
-			collections.append(&l.spaces, sp)
+			_ = collections.append(&l.spaces, sp)
 			b       = &l.boxes.data[x]
 			b.space = si
 			if .Plane in b.flags && b.group != NONE && .Plane in l.groups.data[b.group].effects { plane_group(l, b.group, si) }
@@ -431,7 +431,7 @@ finish :: proc(c: ^Ctx) {
 		bf := &l.fin.data[x]
 		bf.content_space, bf.content_clip = b.space, b.clip
 		if .Clips in b.flags && .Propagated not_in b.flags && b.kind != .Inline {
-			collections.append(&l.clips, Clip {parent = b.clip, space = b.space, box = x, rect = padding_rect(b), radii = clip_radii(l, b)})
+			_ = collections.append(&l.clips, Clip {parent = b.clip, space = b.space, box = x, rect = padding_rect(b), radii = clip_radii(l, b)})
 			bf.content_clip = i32(l.clips.count - 1)
 		}
 		bf.scroll_space = NONE
@@ -439,13 +439,13 @@ finish :: proc(c: ^Ctx) {
 			port   := padding_rect(b)
 			mn, ms := scroll_limits(b, bf.overflow, port)
 			if ms.x > BAR_MIN_OVERFLOW || ms.y > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW {
-				collections.append(&l.spaces, Space {
+				_ = collections.append(&l.spaces, Space {
 						kind = .Scroll, parent = b.space, box = x, clip = bf.content_clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
 						data = {scroll = {.port, max_scroll = ms, min_scroll = mn}},
 					})
 				bf.content_space = i32(l.spaces.count - 1)
 				bf.scroll_space  = bf.content_space
-				if off, ok := collections.get(&l.scroll, b.node); ok { collections.set(&l.scroll, b.node, { clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y) }) }
+				if off, ok := collections.get(&l.scroll, b.node); ok { _ = collections.set(&l.scroll, b.node, { clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y) }) }
 			}
 		}
 		if .Multicol in b.fx { flow_spaces(l, x); b = &l.boxes.data[x] }
@@ -465,7 +465,7 @@ finish :: proc(c: ^Ctx) {
 		if i < l.node_box.count {
 			if bi := l.node_box.data[i]; bi != NONE && l.boxes.data[bi].node == node && l.fin.data[bi].scroll_space != NONE { keep = true }
 		}
-		if !keep { collections.append(&gone, node) }
+		if !keep { _ = collections.append(&gone, node) }
 	}
 
 	for node in collections.to_slice(&gone) { collections.remove(&l.scroll, node) }

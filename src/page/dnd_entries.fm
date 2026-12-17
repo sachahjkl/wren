@@ -136,7 +136,7 @@ fs_resolve :: proc(base, path: string, allocator: Allocator = context.temp_alloc
 	if !strings.has_prefix(path, "/") && base != "" {
 		rest := base
 
-		for part in strings.split_iterator(&rest, "/") { collections.array_append(&parts, part) }
+		for part in strings.split_iterator(&rest, "/") { _ = collections.array_append(&parts, part) }
 	}
 	rest := path
 
@@ -146,7 +146,7 @@ fs_resolve :: proc(base, path: string, allocator: Allocator = context.temp_alloc
 		case "..": return "", false
 		}
 		if strings.contains_any(part, "\\:*?\"<>|") do return "", false
-		collections.array_append(&parts, part)
+		_ = collections.array_append(&parts, part)
 	}
 
 	return (strings.join(collections.array_to_slice(&parts), "/", allocator) or_else ""), true
@@ -219,7 +219,7 @@ fs_job_work :: proc(data: rawptr) {
 		if rerr != .None do break
 		j.found = true
 
-		for fi in infos { collections.array_append(&j.names, Fs_Listed { name = (strings.clone(fi.name, context.allocator) or_else ""), is_dir = fi.type == .Directory }) }
+		for fi in infos { _ = collections.array_append(&j.names, Fs_Listed { name = (strings.clone(fi.name, context.allocator) or_else ""), is_dir = fi.type == .Directory }) }
 	}
 	memory.free_all(context.temp_allocator)
 }
@@ -297,7 +297,7 @@ fs_reader_batch :: proc(p: ^Page, r: ^Fs_Reader, pr: u64) {
 		n      := r.names.data[r.next]
 		r.next += 1
 		rel    := r.dir.rel == "" ?n.name: (strings.concatenate([]string {r.dir.rel, "/", n.name}, context.temp_allocator) or_else "")
-		collections.array_append(&r.batch, fs_entry_new(p, r.owner, r.dir.root, rel, r.dir.fs, n.is_dir))
+		_ = collections.array_append(&r.batch, fs_entry_new(p, r.owner, r.dir.root, rel, r.dir.fs, n.is_dir))
 	}
 
 	promise_resolve(p, pr, i64(r.batch.count))

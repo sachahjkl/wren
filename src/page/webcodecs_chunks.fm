@@ -275,8 +275,7 @@ audio_read_sample :: proc(ad: ^Audio_Data_Obj, f, ch: int) -> f32 {
 	bytes  := audio_format_bytes(ad.format)
 	planar := audio_format_planar(ad.format)
 	// index of the sample in `data`
-	idx: int
-	if planar { idx = (ch * ad.frames + f) * bytes } else { idx = (f * ad.channels + ch) * bytes }
+	idx: int = if planar { (ch * ad.frames + f) * bytes } else { (f * ad.channels + ch) * bytes }
 	if idx + bytes > len(ad.data) do return 0
 	p := ad.data[idx:]
 	#partial switch ad.format {

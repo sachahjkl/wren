@@ -95,8 +95,8 @@ pass_segs_wanted :: proc(c: ^Ctx, bi: i32, now: bool) -> bool {
 pass_segs_keep :: proc(c: ^Ctx, bi: i32, segs: []Seg, bidi, kept: bool) {
 	sc := c.seg_cache
 	n  := i32(sc.segs.count)
-	collections.append_slice(&sc.segs, segs)
-	collections.set(&sc.of, bi, Seg_Entry {items = c.l.boxes.data[bi].items, segs = {n, i32(sc.segs.count)}, .bidi, .kept})
+	_ = collections.append_slice(&sc.segs, segs)
+	_ = collections.set(&sc.of, bi, Seg_Entry {items = c.l.boxes.data[bi].items, segs = {n, i32(sc.segs.count)}, .bidi, .kept})
 }
 
 // The width of the edge of an inline box a cached segment is (Open, Close), as next_seg finds it at percentage base `cw`.
@@ -421,7 +421,7 @@ start_line :: proc(lb: ^Line_Builder) {
 	// inline boxes still open continue on this line, without their start edge
 	for &o in collections.to_slice(&lb.open) {
 		o.frag = i32(lb.frags.count)
-		collections.append(&lb.frags, Frag {kind = .Box, box = o.box, fi = lb.c.l.boxes.data[o.box].fi, x = lb.pen, item = -1})
+		_ = collections.append(&lb.frags, Frag {kind = .Box, box = o.box, fi = lb.c.l.boxes.data[o.box].fi, x = lb.pen, item = -1})
 	}
 }
 
@@ -442,7 +442,7 @@ emit_text :: proc(lb: ^Line_Builder, item: i32, start, end: i32, w: f32, nsp: i3
 			return
 		}
 	}
-	collections.append(&lb.frags, Frag {kind = .Text, .item, box = it.box, fi = it.fi, x = lb.pen, .w, text = piece, spaces = lb.spaces, .nsp, .level})
+	_ = collections.append(&lb.frags, Frag {kind = .Text, .item, box = it.box, fi = it.fi, x = lb.pen, .w, text = piece, spaces = lb.spaces, .nsp, .level})
 	lb.pen += w
 }
 
@@ -494,8 +494,8 @@ place_seg :: proc(lb: ^Line_Builder, s: Seg) {
 	case .Open:
 		it := &c.l.inline_items.data[s.item]
 		ib := &c.l.boxes.data[it.box]
-		collections.append(&lb.open, Open_Box {it.box, i32(lb.frags.count)})
-		collections.append(&lb.frags, Frag {kind = .Box, flags = {.Left_Edge}, box = it.box, fi = ib.fi, x = lb.pen + ib.margin[3], spaces = lb.spaces, item = -1})
+		_ = collections.append(&lb.open, Open_Box {it.box, i32(lb.frags.count)})
+		_ = collections.append(&lb.frags, Frag {kind = .Box, flags = {.Left_Edge}, box = it.box, fi = ib.fi, x = lb.pen + ib.margin[3], spaces = lb.spaces, item = -1})
 		lb.pen += s.w
 		if s.w != 0 || ib.border[0] + ib.border[2] + ib.padding[0] + ib.padding[2] > 0 { lb.content = true }
 	case .Close:
@@ -513,7 +513,7 @@ place_seg :: proc(lb: ^Line_Builder, s: Seg) {
 	case .Atomic:
 		it := &c.l.inline_items.data[s.item]
 		k  := &c.l.boxes.data[it.box]
-		collections.append(&lb.frags, Frag {kind = .Atomic, box = it.box, x = lb.pen + k.margin[3], w = k.size.x, spaces = lb.spaces, item = s.item})
+		_ = collections.append(&lb.frags, Frag {kind = .Atomic, box = it.box, x = lb.pen + k.margin[3], w = k.size.x, spaces = lb.spaces, item = s.item})
 		lb.pen += s.w
 		lb.empty, lb.content   = false, true
 		lb.trail_w, lb.trail_n = 0, 0
@@ -829,7 +829,7 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 			g  := pg
 			if va.kind == .Top || va.kind == .Bottom {
 				g = i32(lb.groups.count)
-				collections.append(&lb.groups, Align_Group {min = math.F32_MAX, max = -math.F32_MAX, top = va.kind == .Top})
+				_ = collections.append(&lb.groups, Align_Group {min = math.F32_MAX, max = -math.F32_MAX, top = va.kind == .Top})
 				ps = 0
 			}
 			shift := va_inline(c, va, ps, &c.l.fonts.data[pfi], fi)
@@ -867,7 +867,7 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 			va := k.cs.vertical_align
 			if va.kind == .Top || va.kind == .Bottom {
 				g = i32(lb.groups.count)
-				collections.append(&lb.groups, Align_Group {min = math.F32_MAX, max = -math.F32_MAX, top = va.kind == .Top})
+				_ = collections.append(&lb.groups, Align_Group {min = math.F32_MAX, max = -math.F32_MAX, top = va.kind == .Top})
 				ps = 0
 			}
 			own_lh    := k.fi >= 0 ?c.l.fonts.data[k.fi].line_h: mh
@@ -966,8 +966,8 @@ finish_line :: proc(lb: ^Line_Builder, forced, last: bool) {
 	}
 
 	first_frag := i32(lb.out.count)
-	collections.append_slice(&lb.out, collections.to_slice(&lb.frags))
-	collections.append(&lb.lines, Line {y = line_top, h = line_h, baseline = base_y, frags = {first_frag, i32(lb.out.count)}, left = lb.left, width = avail})
+	_ = collections.append_slice(&lb.out, collections.to_slice(&lb.frags))
+	_ = collections.append(&lb.lines, Line {y = line_top, h = line_h, baseline = base_y, frags = {first_frag, i32(lb.out.count)}, left = lb.left, width = avail})
 
 	for &p in collections.to_slice(&lb.pending_abs) {
 		k := &c.l.cold.data[p.box]
@@ -1031,13 +1031,13 @@ apply_ellipsis :: proc(lb: ^Line_Builder, right, baseline: f32) {
 	kept := collections.array_make(Frag, lb.frags.count, context.temp_allocator)
 
 	for f, i in collections.to_slice(&lb.frags) {
-		if i < cut_at || f.kind == .Box { collections.append(&kept, f) }
+		if i < cut_at || f.kind == .Box { _ = collections.append(&kept, f) }
 	}
 
 	collections.clear(&lb.frags)
-	collections.append_slice(&lb.frags, collections.to_slice(&kept))
+	_ = collections.append_slice(&lb.frags, collections.to_slice(&kept))
 	fi := &c.l.fonts.data[efi]
-	collections.append(&lb.frags, Frag {kind = .Ellipsis, box = NONE, item = -1, fi = efi, x = pen, w = ew, text = "\u2026", .baseline, y = baseline - fi.ascent, h = fi.ascent + fi.descent})
+	_ = collections.append(&lb.frags, Frag {kind = .Ellipsis, box = NONE, item = -1, fi = efi, x = pen, w = ew, text = "\u2026", .baseline, y = baseline - fi.ascent, h = fi.ascent + fi.descent})
 }
 
 @(private)
@@ -1069,7 +1069,7 @@ line_float :: proc(lb: ^Line_Builder, k: i32) {
 			return
 		}
 	}
-	collections.append(&lb.pending_floats, k)
+	_ = collections.append(&lb.pending_floats, k)
 }
 
 // Width an atomic inline takes on the line (margin box) after laying it out.
@@ -1173,7 +1173,7 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 			pending_abs = collections.array_make(Pending_Abs, 2, context.temp_allocator), groups = collections.array_make(Align_Group, 2, context.temp_allocator),
 			segs = collections.array_make(Seg, 64, context.temp_allocator),
 		}
-		collections.append(&c.lb_bufs, nb)
+		_ = collections.append(&c.lb_bufs, nb)
 	}
 	bufs       := c.lb_bufs.data[c.lb_depth]
 	c.lb_depth += 1
@@ -1227,25 +1227,25 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 		} else {
 			s, ok = next_seg(&it)
 			if !ok do break
-			if recording || storing { collections.append(&bufs.segs, s) }
+			if recording || storing { _ = collections.append(&bufs.segs, s) }
 		}
 		switch s.kind {
 		case .Text, .Space, .Tab, .Open, .Close:
-			collections.append(&lb.unit, s)
+			_ = collections.append(&lb.unit, s)
 			if s.brk { commit_unit(&lb, true) }
 		case .Atomic:
 			if s.brk { commit_unit(&lb, true) }
 			k   := c.l.inline_items.data[s.item].box
 			s2  := s
 			s2.w = layout_atomic(c, k, cw, ch)
-			collections.append(&lb.unit, s2)
+			_ = collections.append(&lb.unit, s2)
 			if s.brk { commit_unit(&lb, true) }
 		case .Float:
 			line_float(&lb, c.l.inline_items.data[s.item].box)
 		case .Abs:
 			// (what comes before it is on the line first: a word that wraps takes the static position with it)
 			commit_unit(&lb, false)
-			collections.append(&lb.pending_abs, Pending_Abs {c.l.inline_items.data[s.item].box, lb.pen})
+			_ = collections.append(&lb.pending_abs, Pending_Abs {c.l.inline_items.data[s.item].box, lb.pen})
 		case .Break:
 			commit_unit(&lb, false)
 			lb.content  = true
@@ -1264,15 +1264,15 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 	if !lb.empty || lb.content || lb.pending_abs.count > 0 || lb.pending_floats.count > 0 { finish_line(&lb, true, true) }
 	if recording {
 		// a layout thread hands them back: kept by the UI thread if the result is taken (pre_adopt)
-		if c.segs_out != nil { collections.append_slice(c.segs_out, collections.to_slice(&bufs.segs)) } else { keep_segs(c, bi, collections.to_slice(&bufs.segs)) }
+		if c.segs_out != nil { _ = collections.append_slice(c.segs_out, collections.to_slice(&bufs.segs)) } else { keep_segs(c, bi, collections.to_slice(&bufs.segs)) }
 	}
 	if storing { pass_segs_keep(c, bi, collections.to_slice(&bufs.segs), lb.bidi != nil, recording) }
 	if from_pass && !pass_entry.kept && c.inc != nil && !probe {
 		// measured in this pass by its intrinsic widths: kept for later passes as a layout would have
 		r := pass_entry.segs
 		pass_entry.kept = true
-		collections.set(&c.seg_cache.of, bi, pass_entry)
-		if c.segs_out != nil { collections.append_slice(c.segs_out, collections.to_slice(&c.seg_cache.segs)[r[0]:r[1]]) } else { keep_segs(c, bi, collections.to_slice(&c.seg_cache.segs)[r[0]:r[1]]) }
+		_ = collections.set(&c.seg_cache.of, bi, pass_entry)
+		if c.segs_out != nil { _ = collections.append_slice(c.segs_out, collections.to_slice(&c.seg_cache.segs)[r[0]:r[1]]) } else { keep_segs(c, bi, collections.to_slice(&c.seg_cache.segs)[r[0]:r[1]]) }
 	}
 	h = lb.y
 	if blocks && lb.block_margin != 0 && lb.block_end == lb.y && lb.lines.count == lb.lines_at_block {
@@ -1287,13 +1287,13 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 @(private)
 ifc_publish :: proc(c: ^Ctx, bi: i32, out: []Frag, lines: []Line) {
 	base := i32(c.l.frags.count)
-	collections.append_slice(&c.l.frags, out)
+	_ = collections.append_slice(&c.l.frags, out)
 	l0 := i32(c.l.lines.count)
 
 	for ln in lines {
 		ln2       := ln
 		ln2.frags += base
-		collections.append(&c.l.lines, ln2)
+		_ = collections.append(&c.l.lines, ln2)
 	}
 
 	ifc_settle(c, bi, {l0, i32(c.l.lines.count)})
@@ -1436,7 +1436,7 @@ ifc_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 			ok: bool
 			s, ok = next_seg(&it)
 			if !ok do break
-			if store { collections.append(&measured, s) }
+			if store { _ = collections.append(&measured, s) }
 		}
 		switch s.kind {
 		case .Text, .Open, .Close:

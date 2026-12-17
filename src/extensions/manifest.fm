@@ -104,13 +104,13 @@ Manifest_Parser :: struct {
 
 @(private = "file")
 mf_err :: proc(p: ^Manifest_Parser, format: string, args: ..any) {
-	collections.append(p.problems, Problem {error = true, text = fmt.to_string(format, ..args, allocator = p.allocator)})
+	_ = collections.append(p.problems, Problem {error = true, text = fmt.to_string(format, ..args, allocator = p.allocator)})
 	p.failed = true
 }
 
 @(private = "file")
 mf_warn :: proc(p: ^Manifest_Parser, format: string, args: ..any) {
-	collections.append(p.problems, Problem {error = false, text = fmt.to_string(format, ..args, allocator = p.allocator)})
+	_ = collections.append(p.problems, Problem {error = false, text = fmt.to_string(format, ..args, allocator = p.allocator)})
 }
 
 @(private = "file")
@@ -160,7 +160,7 @@ mf_patterns :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: st
 	for s in list {
 		pat, ok := pattern_parse(s)
 		if !ok { mf_warn(p, "{}{}: {:q} is not a match pattern; it is left out", where_, key, s); continue }
-		collections.append(&out, pat)
+		_ = collections.append(&out, pat)
 	}
 
 	return collections.to_slice(&out)
@@ -191,7 +191,7 @@ mf_icons :: proc(p: ^Manifest_Parser, v: json.Value, what: string) -> []Icon {
 	out := collections.array_make(Icon, 4, p.allocator)
 	#partial switch x in v {
 	case json.String:
-		collections.append(&out, Icon {size = 0, path = mf_file(p, x, what)})
+		_ = collections.append(&out, Icon {size = 0, path = mf_file(p, x, what)})
 	case json.Object:
 		for _me0 in json.object_entries(&x) { if _me0.state != .Occupied do continue; size_text := _me0.key; pv := _me0.value;
 			ps, ok := pv.(json.String)
@@ -201,7 +201,7 @@ mf_icons :: proc(p: ^Manifest_Parser, v: json.Value, what: string) -> []Icon {
 			// (an icon that is absent does not stop the extension: Chrome shows a letter for it)
 			// Normalize into temp memory, then clone into p.allocator so the path outlives JSON parsing.
 			if np, okp := package_path_normalize(ps, context.temp_allocator); okp && (p.files == nil || collections.has(p.files, np)) {
-				collections.append(&out, Icon {size = n, path = mf_clone(p, np)})
+				_ = collections.append(&out, Icon {size = n, path = mf_clone(p, np)})
 			} else {
 				mf_warn(p, "{}: {:q} is not in the package", what, ps)
 			}
@@ -342,7 +342,7 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 				case "", "ISOLATED": cs.world = .Isolated
 				case: mf_err(&p, "{}world must be ISOLATED or MAIN", w)
 				}
-				collections.append(&list, cs)
+				_ = collections.append(&list, cs)
 			}
 
 			m.content_scripts = collections.to_slice(&list)
@@ -397,7 +397,7 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 
 				for &res in r.resources { res = strings.trim_prefix(res, "/") }
 
-				collections.append(&list, r)
+				_ = collections.append(&list, r)
 			}
 
 			m.web_accessible = collections.to_slice(&list)
@@ -425,7 +425,7 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 					case: mf_err(&p, "commands.{}.suggested_key must be a string or an object", name)
 					}
 				}
-				collections.append(&list, c)
+				_ = collections.append(&list, c)
 			}
 
 			m.commands = collections.to_slice(&list)

@@ -282,7 +282,7 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 	if v.vis_buf.allocator.procedure == nil { v.vis_buf.allocator = alloc }
 	collections.clear(&v.vis_buf)
 	if l.items.count > 0 && v.vis_buf.capacity == 0 {
-		collections.reserve(&v.vis_buf, min(l.items.count, 1024))
+		_ = collections.reserve(&v.vis_buf, min(l.items.count, 1024))
 	}
 	screen := Rect {{0, 0}, v.viewport}
 	// filters spread what items paint: bands are searched that much further (each item then by its own groups' reach)
@@ -317,7 +317,7 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 
 			for idx in collections.to_slice(&l.band_items)[l.band_start.data[g]:l.band_start.data[g + 1]] {
 				r := l.items.data[idx].rect
-				if l.items.data[idx].kind == .Box && len(l.items.data[idx].cs.box_shadow) > 0 { collections.append(&v.vis_buf, idx); continue }
+				if l.items.data[idx].kind == .Box && len(l.items.data[idx].cs.box_shadow) > 0 { _ = collections.append(&v.vis_buf, idx); continue }
 				// filters (blur, drop shadows) of the groups around it spread what it paints
 				if group := l.items.data[idx].group; group != NONE && l.groups.data[group].reach > 0 { r = Rect { r.min - l.groups.data[group].reach, r.max + l.groups.data[group].reach } }
 				if r.max.y < local.min.y || r.min.y > local.max.y || r.max.x < local.min.x || r.min.x > local.max.x {
@@ -325,7 +325,7 @@ view_cull :: proc(v: ^View, l: ^Layout, allocator: Allocator = {}) {
 					// text shadows and italic overhang reach a little outside the item
 					if r.max.y + 8 < local.min.y || r.min.y - 8 > local.max.y do continue
 				}
-				collections.append(&v.vis_buf, idx)
+				_ = collections.append(&v.vis_buf, idx)
 			}
 		}
 	}
@@ -550,7 +550,7 @@ scroll_wheel_view :: proc(l: ^Layout, v: ^View, p: Vec2, delta: Vec2) -> bool {
 		cur  := scroll_offset_of(l, sp)
 		next := Vec2 {clamp(cur.x + delta.x, sc.min_scroll.x, sc.max_scroll.x), clamp(cur.y + delta.y, sc.min_scroll.y, sc.max_scroll.y)}
 		if math.absolute(next.x - cur.x) < 0.01 && math.absolute(next.y - cur.y) < 0.01 { return false }
-		collections.set(&l.scroll, node, next)
+		_ = collections.set(&l.scroll, node, next)
 		if l.anchor_scroll { l.anchor_stale = true }
 		return true
 	}
@@ -596,7 +596,7 @@ set_scroll :: proc(l: ^Layout, node: base.Handle, off: Vec2) -> (Vec2, bool) {
 	sc := &l.spaces.data[l.fin.data[bi].scroll_space].data.scroll
 	v  := Vec2 {clamp(off.x, sc.min_scroll.x, sc.max_scroll.x), clamp(off.y, sc.min_scroll.y, sc.max_scroll.y)}
 	if l.anchor_scroll && (collections.get(&l.scroll, node) or_else {}) != v { l.anchor_stale = true }
-	collections.set(&l.scroll, node, v)
+	_ = collections.set(&l.scroll, node, v)
 	return v, true
 }
 
@@ -880,15 +880,15 @@ box_client_rects :: proc(l: ^Layout, v: ^View, node: base.Handle, out: ^collecti
 			for fi in ln.frags[0]..<ln.frags[1] {
 				f := &l.frags.data[fi]
 				if f.kind != .Box || f.box != bi do continue
-				collections.append(&own, Rect {b.abs + {f.x, f.y}, b.abs + {f.x + f.w, f.y + f.h}})
+				_ = collections.append(&own, Rect {b.abs + {f.x, f.y}, b.abs + {f.x + f.w, f.y + f.h}})
 			}
 		}
 	}
-	if own.count == 0 { collections.append(&own, border_rect(b)) }
+	if own.count == 0 { _ = collections.append(&own, border_rect(b)) }
 	flow := l.frames_on && l.spaces.data[b.space].kind == .Flow
 
 	for r in collections.to_slice(&own) {
-		if flow { flow_rects(l, l.spaces.data[b.space].box, r, out) } else { collections.append(out, r) }
+		if flow { flow_rects(l, l.spaces.data[b.space].box, r, out) } else { _ = collections.append(out, r) }
 	}
 
 	for &r in collections.to_slice(out) { r = rect_shift(r, off) }

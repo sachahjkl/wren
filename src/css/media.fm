@@ -79,7 +79,7 @@ parse_media_query_list :: proc(list: []Value, a: Arena_Alloc) -> Media_Query_Lis
 
 	for item in split_commas(vs, a) {
 		q, ok := parse_media_query(trim_values(item), a)
-		if ok { collections.append(&out, q) } else { collections.append(&out, Media_Query { negated = true, type = .All }) } // invalid: "not all"
+		if ok { _ = collections.append(&out, q) } else { _ = collections.append(&out, Media_Query { negated = true, type = .All }) } // invalid: "not all"
 	}
 
 	return collections.to_slice(&out)
@@ -157,7 +157,7 @@ parse_media_condition :: proc(cond: []Value, a: Arena_Alloc) -> (c: Media_Condit
 		// an in-parens group is one Block / Function value
 		inner, good := parse_media_in_parens(vs[i:i + 1], a)
 		if !good do return {}, false
-		collections.append(&kids, inner)
+		_ = collections.append(&kids, inner)
 		i += 1
 
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
@@ -286,7 +286,7 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 	// (feature) | (feature: value) | range forms
 	toks := collections.array_make(Value, 0, context.temp_allocator)
 
-	for v in inner { if !is_ws_value(v) { collections.append(&toks, v) } }
+	for v in inner { if !is_ws_value(v) { _ = collections.append(&toks, v) } }
 
 	if toks.count == 0 do return {}, false
 
@@ -342,7 +342,7 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 	op_text :: proc(toks: []Value, from, to: int) -> string {
 		sb := strings.builder_make(0, context.temp_allocator)
 
-		for k in from..<to { strings.builder_write_string(&sb, toks[k].tok.text) }
+		for k in from..<to { _, _ = strings.builder_write_string(&sb, toks[k].tok.text) }
 
 		return strings.to_string(&sb)
 	}

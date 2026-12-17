@@ -101,8 +101,8 @@ ext_json_type_name :: proc(t: Ext_Type) -> string {
 		b := strings.builder_make(0, context.temp_allocator)
 
 		for m, i in t.item.members {
-			if i > 0 { strings.builder_write_string(&b, " or ") }
-			strings.builder_write_string(&b, ext_json_type_name(m))
+			if i > 0 { _, _ = strings.builder_write_string(&b, " or ") }
+			_, _ = strings.builder_write_string(&b, ext_json_type_name(m))
 		}
 
 		return strings.to_string(&b)
@@ -114,53 +114,53 @@ ext_json_type_name :: proc(t: Ext_Type) -> string {
 // "tabs.update(optional integer tabId, object updateProperties)": the signature the messages show.
 ext_signature :: proc(it: ^Ext_Item) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, ext_qname(it))
-	strings.builder_write_byte(&b, '(')
+	_, _ = strings.builder_write_string(&b, ext_qname(it))
+	_ = strings.builder_write_byte(&b, '(')
 
 	for p, i in it.params {
-		if i > 0 { strings.builder_write_string(&b, ", ") }
-		if p.optional { strings.builder_write_string(&b, "optional ") }
-		strings.builder_write_string(&b, ext_json_type_name(p.type))
-		strings.builder_write_byte(&b, ' ')
-		strings.builder_write_string(&b, p.name)
+		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+		if p.optional { _, _ = strings.builder_write_string(&b, "optional ") }
+		_, _ = strings.builder_write_string(&b, ext_json_type_name(p.type))
+		_ = strings.builder_write_byte(&b, ' ')
+		_, _ = strings.builder_write_string(&b, p.name)
 	}
 
-	strings.builder_write_byte(&b, ')')
+	_ = strings.builder_write_byte(&b, ')')
 	return strings.to_string(&b)
 }
 
 ext_contexts_literal :: proc(c: Ext_Contexts) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '{')
+	_ = strings.builder_write_byte(&b, '{')
 	first := true
 
 	for k in Ext_Context_Kind {
 		if k not_in c do continue
-		if !first { strings.builder_write_string(&b, ", ") }
+		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		strings.builder_write_byte(&b, '.')
-		strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
+		_ = strings.builder_write_byte(&b, '.')
+		_, _ = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
 	}
 
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 
 ext_kinds_literal :: proc(k: Ext_Json_Kinds) -> string {
 	names := [Ext_Json_Kind]string {.Null = "Null", .Bool = "Bool", .Number = "Number", .String = "String", .Array = "Array", .Object = "Object"}
 	b     := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '{')
+	_ = strings.builder_write_byte(&b, '{')
 	first := true
 
 	for x in Ext_Json_Kind {
 		if x not_in k do continue
-		if !first { strings.builder_write_string(&b, ", ") }
+		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		strings.builder_write_byte(&b, '.')
-		strings.builder_write_string(&b, names[x])
+		_ = strings.builder_write_byte(&b, '.')
+		_, _ = strings.builder_write_string(&b, names[x])
 	}
 
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 
@@ -171,9 +171,9 @@ ext_enum_key :: proc(v: string) -> string {
 	for i in 0..<len(v) {
 		c := v[i]
 		switch {
-		case c >= 'a' && c <= 'z': strings.builder_write_byte(&b, c - 32)
-		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'): strings.builder_write_byte(&b, c)
-		case: strings.builder_write_byte(&b, '_')
+		case c >= 'a' && c <= 'z': _ = strings.builder_write_byte(&b, c - 32)
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'): _ = strings.builder_write_byte(&b, c)
+		case: _ = strings.builder_write_byte(&b, '_')
 		}
 	}
 
@@ -187,22 +187,22 @@ ext_constants_json :: proc(ns: ^Ext_Namespace) -> string {
 
 	for it in collections.to_slice(&ns.items) {
 		if it.kind != .Const && it.kind != .Enum do continue
-		strings.builder_write_string(&b, n == 0 ?"{": ",")
+		_, _ = strings.builder_write_string(&b, n == 0 ?"{": ",")
 		n += 1
-		fmt.write(&b, "{:q}:", it.name)
-		if it.kind == .Const { strings.builder_write_string(&b, it.literal); continue }
-		strings.builder_write_byte(&b, '{')
+		_, _ = fmt.write(&b, "{:q}:", it.name)
+		if it.kind == .Const { _, _ = strings.builder_write_string(&b, it.literal); continue }
+		_ = strings.builder_write_byte(&b, '{')
 
 		for v, i in it.values {
-			if i > 0 { strings.builder_write_byte(&b, ',') }
-			fmt.write(&b, "{:q}:{:q}", ext_enum_key(v), v)
+			if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+			_, _ = fmt.write(&b, "{:q}:{:q}", ext_enum_key(v), v)
 		}
 
-		strings.builder_write_byte(&b, '}')
+		_ = strings.builder_write_byte(&b, '}')
 	}
 
 	if n == 0 do return ""
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 
@@ -213,9 +213,9 @@ ext_members :: proc(api: ^Api, kind: Ext_Item_Kind, local: bool) -> []^Ext_Item 
 	for ns in collections.to_slice(&api.namespaces) {
 		for it in collections.to_slice(&ns.items) {
 			switch {
-			case kind == .Event && it.kind == .Event: collections.append(&out, it)
-			case kind == .Method && local && (it.kind == .Method || it.kind == .Property) && it.local: collections.append(&out, it)
-			case kind == .Method && !local && it.kind == .Method && !it.local: collections.append(&out, it)
+			case kind == .Event && it.kind == .Event: _ = collections.append(&out, it)
+			case kind == .Method && local && (it.kind == .Method || it.kind == .Property) && it.local: _ = collections.append(&out, it)
+			case kind == .Method && !local && it.kind == .Method && !it.local: _ = collections.append(&out, it)
 			}
 		}
 	}
@@ -297,7 +297,7 @@ ext_write_method :: proc(o: ^Out, it: ^Ext_Item, written_args: ^collections.Map(
 		return
 	}
 	if !(collections.get(written_args, it.odin_name) or_else {}) {
-		collections.set(written_args, it.odin_name, true)
+		_ = collections.set(written_args, it.odin_name, true)
 		wl(o, "{} :: struct {{", it.odin_name)
 
 		for p in it.params { wl(o, "\t{}: {},", ext_odin_field(p.name), ext_odin_decl_type(p)) }

@@ -88,7 +88,7 @@ Parse_Options :: struct {
 // Keeps a parse problem found outside the sheet's own parse (a rule a script inserts) with the sheet's others.
 stylesheet_add_error :: proc(s: ^Stylesheet, msg: string, opt: Parse_Options) {
 	if msg == "" do return
-	if s.errors.count < opt.max_errors_kept { collections.append(&s.errors, (strings.clone(msg, s.errors.allocator) or_else "")) } else { s.errors_dropped += 1 }
+	if s.errors.count < opt.max_errors_kept { _ = collections.append(&s.errors, (strings.clone(msg, s.errors.allocator) or_else "")) } else { s.errors_dropped += 1 }
 }
 
 stylesheet_destroy :: proc(s: ^Stylesheet) {
@@ -141,7 +141,7 @@ keep_values :: proc(p: ^Parser, vs: []Value) -> []Value {
 perr :: proc(p: ^Parser, msg: string) {
 	if p.first_error != nil && p.first_error^ == "" { p.first_error^ = (strings.clone(msg, context.temp_allocator) or_else "") }
 	if p.errors.count < p.opt.max_errors_kept {
-		collections.append(p.errors, (strings.clone(msg, p.errors.allocator) or_else ""))
+		_ = collections.append(p.errors, (strings.clone(msg, p.errors.allocator) or_else ""))
 	} else if p.dropped != nil {
 		p.dropped^ += 1
 	}
@@ -224,41 +224,41 @@ split_rules :: proc(text: string, allocator: Allocator = context.temp_allocator)
 
 		for {
 			if tok.kind == .EOF {
-				if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
+				if r := strings.trim_space(src[start:l.pos]); r != "" { _ = collections.append(&out, r) }
 				return out
 			}
 			if closers.count == 0 {
 				if is_at && tok.kind == .Semicolon {
-					if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
+					if r := strings.trim_space(src[start:l.pos]); r != "" { _ = collections.append(&out, r) }
 					break
 				}
 				if is_at && tok.kind == .Close_Curly {
 					// stray } terminates an at-rule prelude without consuming }, matching parse_at_rule
-					if r := strings.trim_space(src[start:tok_start]); r != "" { collections.append(&out, r) }
+					if r := strings.trim_space(src[start:tok_start]); r != "" { _ = collections.append(&out, r) }
 					l.pos = tok_start
 					break
 				}
 				#partial switch tok.kind {
 				case .Open_Curly:
 					in_body = true
-					collections.append(&closers, Token_Kind.Close_Curly)
+					_ = collections.append(&closers, Token_Kind.Close_Curly)
 				case .Open_Paren, .Function:
-					collections.append(&closers, Token_Kind.Close_Paren)
+					_ = collections.append(&closers, Token_Kind.Close_Paren)
 				case .Open_Square:
-					collections.append(&closers, Token_Kind.Close_Square)
+					_ = collections.append(&closers, Token_Kind.Close_Square)
 				}
 			} else {
 				if tok.kind == closers.data[closers.count - 1] {
 					(collections.pop(&closers) or_else {})
 					if closers.count == 0 && in_body {
-						if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
+						if r := strings.trim_space(src[start:l.pos]); r != "" { _ = collections.append(&out, r) }
 						break
 					}
 				} else {
 					#partial switch tok.kind {
-					case .Open_Curly: collections.append(&closers, Token_Kind.Close_Curly)
-					case .Open_Paren, .Function: collections.append(&closers, Token_Kind.Close_Paren)
-					case .Open_Square: collections.append(&closers, Token_Kind.Close_Square)
+					case .Open_Curly: _ = collections.append(&closers, Token_Kind.Close_Curly)
+					case .Open_Paren, .Function: _ = collections.append(&closers, Token_Kind.Close_Paren)
+					case .Open_Square: _ = collections.append(&closers, Token_Kind.Close_Square)
 					}
 				}
 			}
@@ -367,7 +367,7 @@ parse_values :: proc(p: ^Parser, stop: Token_Kind, depth: int) -> []Value {
 				v.children = parse_values(p, closing_for(t.kind), depth + 1)
 				if p.pos < len(p.toks) && p.toks[p.pos].kind == closing_for(t.kind) { p.pos += 1 }
 			}
-			collections.append(&out, v)
+			_ = collections.append(&out, v)
 		case .Function:
 			v := Value {kind = .Function, tok = t}
 			if depth >= p.opt.max_nesting_depth {
@@ -377,9 +377,9 @@ parse_values :: proc(p: ^Parser, stop: Token_Kind, depth: int) -> []Value {
 				v.children = parse_values(p, .Close_Paren, depth + 1)
 				if p.pos < len(p.toks) && p.toks[p.pos].kind == .Close_Paren { p.pos += 1 }
 			}
-			collections.append(&out, v)
+			_ = collections.append(&out, v)
 		case:
-			collections.append(&out, Value {kind = .Token, tok = t})
+			_ = collections.append(&out, Value {kind = .Token, tok = t})
 		}
 	}
 
@@ -448,13 +448,13 @@ parse_rule_list :: proc(p: ^Parser, top_level: bool) -> []^Rule {
 		if t.kind == .At_Keyword {
 			p.pos += 1
 			if r := parse_at_rule(p, t.text); r != nil {
-				collections.append(&rules, r)
-				if top_level && p.spans != nil { collections.append(p.spans, [2]u32 { t.pos, rule_end_offset(p, start_tok) }) }
+				_ = collections.append(&rules, r)
+				if top_level && p.spans != nil { _ = collections.append(p.spans, [2]u32 { t.pos, rule_end_offset(p, start_tok) }) }
 				if r.kind != .Import && r.kind != .Namespace && r.kind != .Layer_Statement { p.ns_open = false }
 			}
 		} else if r := parse_outer_rule(p); r != nil {
-			collections.append(&rules, r)
-			if top_level && p.spans != nil { collections.append(p.spans, [2]u32 { t.pos, rule_end_offset(p, start_tok) }) }
+			_ = collections.append(&rules, r)
+			if top_level && p.spans != nil { _ = collections.append(p.spans, [2]u32 { t.pos, rule_end_offset(p, start_tok) }) }
 			p.ns_open = false
 		}
 	}
@@ -498,7 +498,7 @@ parse_qualified_rule :: proc(p: ^Parser, parent: ^Rule) -> ^Rule {
 		if t.kind == .Close_Curly && (parent != nil || p.block_depth > 0) do break
 		// build values for the prelude (functions and blocks nest)
 		vs := parse_one_value(p)
-		collections.append(&prelude, vs)
+		_ = collections.append(&prelude, vs)
 	}
 
 	// EOF before a block: a parse error, the rule is dropped
@@ -586,7 +586,7 @@ parse_block_contents :: proc(p: ^Parser, body: []Value, owner: ^Rule) -> ([]Decl
 	run     := -1 // the declarations of `decls` from here on came after a nested rule (-1: no rule yet, they are the block's)
 	flush :: proc(p: ^Parser, owner: ^Rule, decls: ^collections.Array(Declaration), run: int, nested: ^collections.Array(^Rule)) {
 		if run < 0 || run >= decls.count do return
-		if r := nested_declarations(p, owner, collections.to_slice(decls)[run:]); r != nil { collections.append(nested, r) }
+		if r := nested_declarations(p, owner, collections.to_slice(decls)[run:]); r != nil { _ = collections.append(nested, r) }
 		_ = collections.resize(decls, run)
 	}
 	i := 0
@@ -617,10 +617,10 @@ parse_block_contents :: proc(p: ^Parser, body: []Value, owner: ^Rule) -> ([]Decl
 				flush(p, owner, &decls, run, &nested)
 				run = decls.count
 			}
-			collections.append(&nested, r)
+			_ = collections.append(&nested, r)
 			continue
 		}
-		if d, ok := parse_declaration(p, item); ok { collections.append(&decls, d) }
+		if d, ok := parse_declaration(p, item); ok { _ = collections.append(&decls, d) }
 	}
 
 	if nesting { flush(p, owner, &decls, run, &nested) }
@@ -766,7 +766,7 @@ parse_at_rule :: proc(p: ^Parser, name: string) -> ^Rule {
 			return build_at_rule(p, name, prelude, blk, nil)
 		}
 		if t.kind == .Close_Curly do break
-		collections.append(&gathered, parse_one_value(p))
+		_ = collections.append(&gathered, parse_one_value(p))
 	}
 
 	// EOF ends the rule
@@ -852,13 +852,13 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 			names := collections.array_make(string, 0, p.a)
 			cur   := strings.builder_make(0, p.a)
 			flush :: proc(names: ^collections.Array(string), cur: ^strings.Builder, a: Arena_Alloc) {
-				if strings.builder_len(cur) > 0 { collections.append(names, (strings.clone(strings.to_string(cur), a) or_else "")); strings.clear(cur) }
+				if strings.builder_len(cur) > 0 { _ = collections.append(names, (strings.clone(strings.to_string(cur), a) or_else "")); strings.clear(cur) }
 			}
 
 			for v in prelude {
 				if v.kind == .Token && v.tok.kind == .Comma { flush(&names, &cur, p.a); continue }
-				if v.kind == .Token && v.tok.kind == .Ident { strings.builder_write_string(&cur, v.tok.text) }
-				if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.builder_write_byte(&cur, '.') }
+				if v.kind == .Token && v.tok.kind == .Ident { _, _ = strings.builder_write_string(&cur, v.tok.text) }
+				if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { _ = strings.builder_write_byte(&cur, '.') }
 			}
 
 			flush(&names, &cur, p.a)
@@ -896,7 +896,7 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 		// @namespace <prefix>? [<string> | <url>]; (CSS Namespaces §2), before every rule but @charset and @import
 		items := collections.array_make(Value, 0, context.temp_allocator)
 
-		for v in prelude { if !is_ws_value(v) { collections.append(&items, v) } }
+		for v in prelude { if !is_ws_value(v) { _ = collections.append(&items, v) } }
 
 		url: string
 		has_url := false
@@ -912,7 +912,7 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 		if items.count == 2 { r.name = (strings.clone(items.data[0].tok.text, p.a) or_else "") } else { r.name = "" }
 		if p.ns != nil {
 			if items.count == 2 {
-				collections.append(&p.ns.prefixes, Ns_Prefix {r.name, r.url})
+				_ = collections.append(&p.ns.prefixes, Ns_Prefix {r.name, r.url})
 			} else {
 				p.ns.has_default, p.ns.default_url = true, r.url
 			}
@@ -997,8 +997,8 @@ layer_name_of :: proc(vs: []Value, a: Arena_Alloc) -> string {
 	sb := strings.builder_make(0, a)
 
 	for v in vs {
-		if v.kind == .Token && v.tok.kind == .Ident { strings.builder_write_string(&sb, v.tok.text) }
-		if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.builder_write_byte(&sb, '.') }
+		if v.kind == .Token && v.tok.kind == .Ident { _, _ = strings.builder_write_string(&sb, v.tok.text) }
+		if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { _ = strings.builder_write_byte(&sb, '.') }
 	}
 
 	return strings.to_string(&sb)
@@ -1028,12 +1028,12 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 			switch {
 			case v.kind == .Token && v.tok.kind == .Comma:
 			case v.kind == .Token && v.tok.kind == .Whitespace:
-			case ident && base.ascii_equal_fold(v.tok.text, "from"): collections.append(&offs, 0); collections.append(&ranges, "")
-			case ident && base.ascii_equal_fold(v.tok.text, "to"): collections.append(&offs, 1); collections.append(&ranges, "")
+			case ident && base.ascii_equal_fold(v.tok.text, "from"): _ = collections.append(&offs, 0); _ = collections.append(&ranges, "")
+			case ident && base.ascii_equal_fold(v.tok.text, "to"): _ = collections.append(&offs, 1); _ = collections.append(&ranges, "")
 			case ident && keyframe_range_name(v.tok.text) && range == "": range = v.tok.text
 			case v.kind == .Token && v.tok.kind == .Percentage && (range != "" || v.tok.num >= 0 && v.tok.num <= 100):
-				collections.append(&offs, f32(v.tok.num / 100))
-				collections.append(&ranges, range)
+				_ = collections.append(&offs, f32(v.tok.num / 100))
+				_ = collections.append(&ranges, range)
 				range = ""
 			case: valid = false
 			}
@@ -1041,7 +1041,7 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 
 		if !valid || offs.count == 0 || range != "" do continue
 		decls, _ := parse_block_contents(p, blk.children, nil)
-		collections.append(&out, Keyframe {collections.to_slice(&offs), collections.to_slice(&ranges), decls})
+		_ = collections.append(&out, Keyframe {collections.to_slice(&offs), collections.to_slice(&ranges), decls})
 	}
 
 	return collections.to_slice(&out)

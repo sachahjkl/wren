@@ -44,7 +44,7 @@ file_types_of :: proc(list: string) -> []string {
 	for e in exts {
 		n := tk.normalize_extension(e)
 		if n == "" || strings.contains_any(n, "\\/:*?\"<>|") do continue
-		collections.append(&norm, n)
+		_ = collections.append(&norm, n)
 	}
 
 	return collections.to_slice(&norm)

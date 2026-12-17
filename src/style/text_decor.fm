@@ -307,8 +307,8 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 
 		for w in words {
 			if !has(items, w) do continue
-			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
-			strings.builder_write_string(&b, w)
+			if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ' ') }
+			_, _ = strings.builder_write_string(&b, w)
 		}
 
 		return strings.to_string(&b)
@@ -342,9 +342,9 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 text_decoration_canonical :: proc(line, color, line_style, thickness: string, alloc: Allocator) -> string {
 	initial :: proc(v, kw: string) -> bool { return v == "initial" || base.ascii_equal_fold(v, kw) }
 	parts := collections.array_make(string, 4, context.temp_allocator)
-	if !initial(line, "none") { collections.array_append(&parts, line) }
-	if !initial(thickness, "auto") { collections.array_append(&parts, thickness) }
-	if !initial(line_style, "solid") { collections.array_append(&parts, line_style) }
-	if !initial(color, "currentcolor") { collections.array_append(&parts, color) }
+	if !initial(line, "none") { _ = collections.array_append(&parts, line) }
+	if !initial(thickness, "auto") { _ = collections.array_append(&parts, thickness) }
+	if !initial(line_style, "solid") { _ = collections.array_append(&parts, line_style) }
+	if !initial(color, "currentcolor") { _ = collections.array_append(&parts, color) }
 	return parts.count == 0 ?"none": (strings.join(collections.array_to_slice(&parts), " ", alloc) or_else "")
 }

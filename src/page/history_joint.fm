@@ -80,7 +80,7 @@ joint_keep_frame :: proc(n: ^Navigable) {
 
 	if !needed { needed = joint_holds_kept(sh, &n.session) }
 	if !needed do return
-	collections.array_append(&sh.kept, Kept_Frame {nav = n.id, doc = p.web.id, path = (strings.clone(n.path, context.allocator) or_else ""), session = n.session})
+	_ = collections.array_append(&sh.kept, Kept_Frame {nav = n.id, doc = p.web.id, path = (strings.clone(n.path, context.allocator) or_else ""), session = n.session})
 	n.session = {}
 }
 
@@ -196,14 +196,14 @@ joint_positions :: proc(sh: ^Session_History) -> (list: []Joint_Pos, current: in
 
 	for e, i in collections.array_to_slice(&sh.entries) {
 		if e == sh.current { current = out.count }
-		collections.array_append(&out, Joint_Pos {top = i, step = -1})
+		_ = collections.array_append(&out, Joint_Pos {top = i, step = -1})
 		k := 0 // (its steps so far, gone or not: frame_at counts them all)
 
 		for s, j in collections.array_to_slice(&sh.steps) {
 			if s.top != e.id do continue
 			k += 1
 			if !joint_nav_counts(sh, s.nav) do continue
-			collections.array_append(&out, Joint_Pos {top = i, step = j})
+			_ = collections.array_append(&out, Joint_Pos {top = i, step = j})
 			if e == sh.current && k <= sh.frame_at { current = out.count - 1 }
 		}
 	}
@@ -313,7 +313,7 @@ joint_note_push :: proc(n: ^Navigable, entry, from: u64) {
 	joint_drop_ahead(sh)
 	if session_cut_ahead(sh) { post_page_task(top, proc(pg: ^Page, _: rawptr) { if pg != nil { navigation_sync(pg) } }, nil) }
 	joint_compact(sh)
-	collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = n.id, .entry, .from})
+	_ = collections.array_append(&sh.steps, Joint_Step {top = sh.current.id, nav = n.id, .entry, .from})
 	sh.frame_at += 1
 	sh.serial   += 1
 	notify_history_changed(top)
@@ -371,7 +371,7 @@ joint_plan :: proc(p: ^Page, delta: int) -> (plan: Joint_Plan, ok: bool) {
 
 		for x in collections.array_to_slice(&plan.shown) { if x.nav == nav do continue outer }
 
-		collections.array_append(&plan.shown, Joint_Shown {nav, joint_entry_at(sh, list, at, nav)})
+		_ = collections.array_append(&plan.shown, Joint_Shown {nav, joint_entry_at(sh, list, at, nav)})
 	}
 
 	return plan, true
@@ -440,7 +440,7 @@ joint_show_position :: proc(p: ^Page) {
 
 		for x in collections.array_to_slice(&navs) { if x == nav do continue outer }
 
-		collections.array_append(&navs, nav)
+		_ = collections.array_append(&navs, nav)
 	}
 
 	for nav in collections.array_to_slice(&navs) { joint_show(nav, joint_entry_at(sh, list, cur, nav)) }

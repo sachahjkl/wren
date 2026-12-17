@@ -519,7 +519,7 @@ pointer_events_order :: proc(t: ^testing.T) {
 		for e in plan {
 			id, _ := dom.get_attribute(doc, e.target, "id")
 			if id == "" { id = dom.get(doc, e.target).name }
-			strings.builder_write_string(&sb, e.type); strings.builder_write_byte(&sb, '@'); strings.builder_write_string(&sb, id); strings.builder_write_byte(&sb, ' ')
+			_, _ = strings.builder_write_string(&sb, e.type); _ = strings.builder_write_byte(&sb, '@'); _, _ = strings.builder_write_string(&sb, id); _ = strings.builder_write_byte(&sb, ' ')
 		}
 
 		return strings.trim_space(strings.to_string(&sb))
@@ -723,10 +723,10 @@ registry_well_formed :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.index.count, r.list.count) // no name twice (commands_build also asserts it)
 	seen := collections.map_make(ui.Chord, string, 0, context.temp_allocator)
 
-	for s in RESERVED_SHORTCUTS { collections.set(&seen, s, "(reserved)") }
+	for s in RESERVED_SHORTCUTS { _ = collections.set(&seen, s, "(reserved)") }
 
 	// (Ctrl+K and Ctrl+Shift+P are the toolkit's palette's, in every program: the registry has no line for them)
-	for s in ui.palette_command().keys { collections.set(&seen, s, "the command palette") }
+	for s in ui.palette_command().keys { _ = collections.set(&seen, s, "the command palette") }
 
 	for c in collections.to_slice(&r.list) {
 		testing.expectf(t, c.id != "" && c.label != "" && c.group != "" && c.run != nil, "command {:q} incomplete", c.id)
@@ -736,7 +736,7 @@ registry_well_formed :: proc(t: ^testing.T) {
 			if s.key == .None do continue
 			other, dup := collections.get(&seen, s)
 			testing.expectf(t, !dup, "{} of {} is also {}", ui.chord_text(s), c.id, other)
-			collections.set(&seen, s, c.id)
+			_ = collections.set(&seen, s, c.id)
 		}
 	}
 
@@ -869,7 +869,7 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	for it, i in items {
 		if i > 0 && items[i - 1].group == it.group do continue
 		testing.expectf(t, !(collections.get(&seen, it.group) or_else {}), "the group {:q} is split", it.group)
-		collections.set(&seen, it.group, true)
+		_ = collections.set(&seen, it.group, true)
 	}
 }
 
@@ -984,7 +984,7 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 	// All tracked non-web cascades (including evicted ones) are unloaded on page_fonts_destroy
 	kept := collections.array_make(font.Font_Id, pf.shared_cascades.count, context.temp_allocator)
 
-	for _me1 in pf.shared_cascades.entries { if _me1.state != .Occupied do continue; cid := _me1.key; collections.append(&kept, cid) }
+	for _me1 in pf.shared_cascades.entries { if _me1.state != .Occupied do continue; cid := _me1.key; _ = collections.append(&kept, cid) }
 
 	page_fonts_destroy(&pf)
 	testing.expect(t, !font.valid(fs, first_id), "first_id unloaded on page_fonts_destroy")
@@ -1073,7 +1073,7 @@ every_definition_is_valid :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(d.name, "."), d.name)
 		testing.expect(t, d.description != "", d.name)
 		testing.expect(t, !(collections.get(&seen, d.name) or_else {}), d.name)
-		collections.set(&seen, d.name, true)
+		_ = collections.set(&seen, d.name, true)
 
 		// the default must be accepted by the preference's own validation
 		text   := config.default_string(&p, config.ref_of(&p, d.name))
@@ -1164,8 +1164,8 @@ prefs_are_written_when_the_user_layer_changed :: proc(t: ^testing.T) {
 	register_all_prefs(&app.prefs)
 	_     = os.make_directory_all("build/tmp")
 	path := fmt.temp("build/tmp/prefs_written_{}.txt", os.pid())
-	os.remove(path)
-	defer os.remove(path)
+	_ = os.remove(path)
+	defer _ = os.remove(path)
 	defer profile_writes_destroy(&app.recovery.writes)
 
 	profile_prefs_save(app, path) // (no blocking pool: written on this thread)
@@ -1177,7 +1177,7 @@ prefs_are_written_when_the_user_layer_changed :: proc(t: ^testing.T) {
 	testing.expect(t, err == .None, "the change is written")
 	testing.expect(t, strings.contains(string(data), "browser.profile.autosave_interval_ms\t5000\n"), "with the user's value")
 
-	os.remove(path)
+	_ = os.remove(path)
 	profile_prefs_save(app, path)
 	testing.expect(t, !os.exists(path), "no change since: not written again")
 }

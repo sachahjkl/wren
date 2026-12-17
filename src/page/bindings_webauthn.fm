@@ -106,7 +106,7 @@ webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 	if (webauthn_docs.entries == nil) { webauthn_docs = collections.map_make(u64, ^Webauthn_Doc, 0, base.process_allocator()) }
 	d        := (memory.new(Webauthn_Doc, base.process_allocator()) or_else nil)
 	d.page_id = id
-	collections.map_set(&webauthn_docs, id, d)
+	_ = collections.map_set(&webauthn_docs, id, d)
 	d.cleanup = base.on_close(p.scope, webauthn_doc_closed, d)
 	return d
 }
@@ -179,16 +179,17 @@ popup_has_gesture :: proc(p: ^Page) -> bool {
 }
 
 // For the shell: the ceremony the page is waiting for, if any.
-webauthn_pending :: proc(p: ^Page) -> (pending: bool, create: bool, rp_id: string) {
+webauthn_pending :: proc(p: ^Page, promise: ^u64 = nil) -> (pending: bool, create: bool, rp_id: string) {
 	d := webauthn_doc(p)
 	if d == nil || d.active == nil do return false, false, ""
+	if promise != nil { promise^ = d.active.promise }
 	return true, d.active.c.kind == .Create, d.active.rp_id
 }
 
 // For the shell: the user cancelled from the browser's interface (NotAllowedError for the page).
-webauthn_cancel :: proc(p: ^Page) {
+webauthn_cancel :: proc(p: ^Page, promise: u64) {
 	d := webauthn_doc(p)
-	if d == nil || d.active == nil do return
+	if d == nil || d.active == nil || d.active.promise != promise do return
 	webauthn_cancel_op(p, d.active, .Not_Allowed)
 }
 
@@ -368,8 +369,7 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 	cer := webauthn.ceremony_make(kind)
 	if cer == nil { reject_later(p, pr, i64(Api_Error.Not_Allowed), "NotAllowedError: out of memory"); return pr }
 	caller := webauthn.caller_of(p.env.origin, p.env.secure_context, webauthn.ceremony_allocator(cer))
-	st: webauthn.Status
-	if kind == .Create { st = webauthn.prepare_create(cer, options, caller, &p.settings.authn) } else { st = webauthn.prepare_get(cer, options, caller, &p.settings.authn) }
+	st: webauthn.Status = if kind == .Create { webauthn.prepare_create(cer, options, caller, &p.settings.authn) } else { webauthn.prepare_get(cer, options, caller, &p.settings.authn) }
 	if st.error == .None {
 		window, ok := webauthn_user_gate(p, pr)
 		if !ok { webauthn.ceremony_destroy(cer); return pr }
@@ -432,7 +432,7 @@ webauthn_platform_run :: proc(p: ^Page, op: ^Webauthn_Op) {
 		webauthn_settle(p, op, webauthn.fail(.Not_Supported, "NotSupportedError: " + webauthn.NO_PLATFORM_REASON))
 		return
 	}
-	collections.array_append(&the_pages.webauthn_ops, op)
+	_ = collections.array_append(&the_pages.webauthn_ops, op)
 	op.thread = host.thread_start(proc(data: rawptr) {
 			op := (^Webauthn_Op)(data)
 			webauthn.run(op.c, op.platform)
@@ -704,10 +704,10 @@ capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator
 	on := j.has_platform
 	Entry :: struct { key: string, value: bool }
 	entries := collections.array_make(Entry, 0, context.temp_allocator)
-	collections.append_slice(&entries, []Entry {Entry {"conditionalCreate", false}, Entry {"conditionalGet", on && j.caps.conditional_get}, Entry {"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry {"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry {"relatedOrigins", false}, Entry {"signalAllAcceptedCredentials", false}, Entry {"signalCurrentUserDetails", false}, Entry {"signalUnknownCredential", false}, Entry {"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
+	_ = collections.append_slice(&entries, []Entry {Entry {"conditionalCreate", false}, Entry {"conditionalGet", on && j.caps.conditional_get}, Entry {"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry {"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry {"relatedOrigins", false}, Entry {"signalAllAcceptedCredentials", false}, Entry {"signalCurrentUserDetails", false}, Entry {"signalUnknownCredential", false}, Entry {"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
 	if on {
 		for x in webauthn.Platform_Extension {
-			if x in j.caps.extensions { collections.array_append(&entries, Entry { (strings.concatenate([]string { "extension:", webauthn.EXTENSION_NAMES[x] }, context.temp_allocator) or_else ""), true }) }
+			if x in j.caps.extensions { _ = collections.array_append(&entries, Entry { (strings.concatenate([]string { "extension:", webauthn.EXTENSION_NAMES[x] }, context.temp_allocator) or_else ""), true }) }
 		}
 	}
 
@@ -717,15 +717,15 @@ capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator
 	}
 
 	b := strings.builder_make(0, allocator)
-	strings.builder_write_byte(&b, '{')
+	_ = strings.builder_write_byte(&b, '{')
 
 	for e, i in collections.array_to_slice(&entries) {
-		if i > 0 { strings.builder_write_byte(&b, ',') }
-		strings.builder_write_byte(&b, '"'); strings.builder_write_string(&b, e.key); strings.builder_write_string(&b, `":`)
-		strings.builder_write_string(&b, e.value ?"true": "false")
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_ = strings.builder_write_byte(&b, '"'); _, _ = strings.builder_write_string(&b, e.key); _, _ = strings.builder_write_string(&b, `":`)
+		_, _ = strings.builder_write_string(&b, e.value ?"true": "false")
 	}
 
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 

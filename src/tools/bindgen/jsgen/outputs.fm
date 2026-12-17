@@ -15,13 +15,13 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 	wl(&b, "")
 	names := collections.array_make(string, 0, context.temp_allocator)
 
-	for it in collections.to_slice(&g.included) { collections.append(&names, it.name) }
+	for it in collections.to_slice(&g.included) { _ = collections.append(&names, it.name) }
 
-	for n in NODE_INTERFACES { if !slice.contains(collections.to_slice(&names), n) { collections.append(&names, n) } }
+	for n in NODE_INTERFACES { if !slice.contains(collections.to_slice(&names), n) { _ = collections.append(&names, n) } }
 
-	for e in HTML_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { collections.append(&names, e[1]) } }
+	for e in HTML_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { _ = collections.append(&names, e[1]) } }
 
-	for e in SVG_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { collections.append(&names, e[1]) } }
+	for e in SVG_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { _ = collections.append(&names, e[1]) } }
 
 	slice.sort(collections.to_slice(&names))
 
@@ -57,7 +57,7 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 emit_name_switch :: proc(b: ^strings.Builder, elements: [][2]string, none: string) {
 	firsts := collections.array_make(u8, 0, context.temp_allocator)
 
-	for e in elements { if !slice.contains(collections.to_slice(&firsts), e[0][0]) { collections.append(&firsts, e[0][0]) } }
+	for e in elements { if !slice.contains(collections.to_slice(&firsts), e[0][0]) { _ = collections.append(&firsts, e[0][0]) } }
 
 	wl(b, "\tif len(name) == 0 {{ return JS_IFACE_{} }}", none)
 	wl(b, "\tswitch name[0] {")
@@ -116,7 +116,7 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 		total_m    += t
 		total_impl += n
 		if (collections.get(&g.supported, it.name) or_else {}) { exposed_n += 1 }
-		collections.append(&rows, Row {it.name, it.file, n, t, (collections.get(&g.supported, it.name) or_else {})})
+		_ = collections.append(&rows, Row {it.name, it.file, n, t, (collections.get(&g.supported, it.name) or_else {})})
 	}
 
 	wl(&b, "| | count |")
@@ -138,12 +138,12 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 		s.total  += r.total
 		s.ifaces += 1
 		if r.exposed { s.exposed += 1 }
-		collections.set(&specs, f, s)
+		_ = collections.set(&specs, f, s)
 	}
 
 	files := collections.array_make(string, 0, context.temp_allocator)
 
-	for _me0 in specs.entries { if _me0.state != .Occupied do continue; f := _me0.key; collections.append(&files, f) }
+	for _me0 in specs.entries { if _me0.state != .Occupied do continue; f := _me0.key; _ = collections.append(&files, f) }
 
 	slice.sort(collections.to_slice(&files))
 	wl(&b, "## By specification")
@@ -191,8 +191,8 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 
 	for it in collections.to_slice(&g.included) {
 		if (collections.get(&g.supported, it.name) or_else {}) do continue
-		if strings.builder_len(&line) > 0 { strings.builder_write_string(&line, ", ") }
-		strings.builder_write_string(&line, it.name)
+		if strings.builder_len(&line) > 0 { _, _ = strings.builder_write_string(&line, ", ") }
+		_, _ = strings.builder_write_string(&line, it.name)
 	}
 
 	wl(&b, "{}", strings.to_string(&line))

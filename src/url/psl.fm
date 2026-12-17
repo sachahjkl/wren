@@ -1,9 +1,10 @@
 #module url
 
 #import "std:strings"
-#import "std:sync"
 #import "wb:base"
 #import "std:collections"
+#import "std:memory"
+#import "std:os"
 
 // The Public Suffix List (https://publicsuffix.org, MPL-2.0), embedded. Refresh: wrentool gen psl.
 @(private)
@@ -14,13 +15,14 @@ Rule :: enum u8 { Normal = 1, Wildcard, Exception }
 
 @(private)
 psl_rules: collections.Map(string, Rule)
-@(private)
-psl_once: sync.Once
-
 // Rules are keyed by their ASCII (punycode) form without the leading "*." or "!".
-@(private)
-psl_init :: proc() {
-	_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0 // built once, kept until the process ends
+// Build the table before any caller can read it, including a frame and a request worker.
+@(private, init)
+psl_init :: proc "contextless" () {
+	context = base.process_context()
+	scratch := memory.growing_arena_make(os.page_allocator())
+	defer memory.destroy(&scratch)
+	context = Context {allocator = base.permanent_allocator(), temp_allocator = memory.allocator(&scratch)}
 	psl_rules = collections.map_make(string, Rule, 16384, context.allocator)
 	data     := PSL_DATA
 
@@ -36,7 +38,7 @@ psl_init :: proc() {
 		}
 		key := to_ascii_host(l)
 		if key == "" do continue
-		collections.set(&psl_rules, key, kind)
+		_ = collections.set(&psl_rules, key, kind)
 	}
 }
 
@@ -59,7 +61,6 @@ to_ascii_host :: proc(s: string) -> string {
 
 // Number of labels of the public suffix of `host` (an ASCII, lower-case domain), per the PSL algorithm.
 public_suffix_labels :: proc(host: string) -> int {
-	sync.once_do(&psl_once, psl_init)
 	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
 	n      := len(labels)
 	best   := 1 // the implicit "*" rule
@@ -116,7 +117,6 @@ is_public_suffix :: proc(host: string) -> bool {
 
 // `public_suffix_labels` without allocating: the request path of the content blocker calls it for every request.
 public_suffix_labels_fast :: proc(host: string) -> int {
-	sync.once_do(&psl_once, psl_init)
 	best  := 1
 	count := 0
 	prev  := ""

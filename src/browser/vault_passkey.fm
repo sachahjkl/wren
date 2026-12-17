@@ -11,11 +11,13 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 i18n :: #import "trame:i18n"
+#import "trame:ui"
 #import "wb:page"
 #import "wb:url"
 #import "wb:vault"
 #import "wb:webauthn"
 #import "std:memory"
+#import "std:strings"
 #import "std:threads"
 
 @(private)
@@ -23,17 +25,32 @@ Vault_Passkey_Op :: struct {
 	app:      ^App,
 	c:        ^webauthn.Ceremony,
 	platform: ^webauthn.Platform,
-	thread:   ^host.Thread,
-	done:     Atomic(bool), // atomic: worker finished (or failed to start)
+	settings: webauthn.Settings,
+	options, origin: string,
+	window: rawptr,
+	references: Atomic(int),
+	done:       Atomic(bool),
+	cancel_pending: bool,
+	cancelled:      Atomic(bool),
+}
+
+@(private)
+vault_passkey_release :: proc(op: ^Vault_Passkey_Op) {
+	if op.references.sub(1, .Acq_Rel) == 1 {
+		webauthn.ceremony_destroy(op.c)
+		allocator := base.process_allocator()
+		memory.free(op.options, allocator)
+		memory.free(op.origin, allocator)
+		memory.free(op, allocator)
+	}
 }
 
 // Why a passkey cannot open the Vault on this computer ("": it can). Bitwarden's passkeys open the keys with the PRF
 // extension: Wren's platform must pass it to the authenticator (Windows' webauthn.dll from version 6; on Linux libfido2,
 // as hmac-secret).
-vault_passkey_unsupported :: proc(app: ^App) -> string {
-	pl := webauthn.platform_for(&app.page_settings.authn)
+vault_passkey_unsupported :: proc(pl: ^webauthn.Platform, prf: bool) -> string {
 	if pl == nil do return webauthn.NO_PLATFORM_REASON
-	if .Prf not_in pl.capabilities(pl).extensions {
+	if !prf {
 		// (Windows passes the PRF's salts to the authenticator from version 6 of its Web Authentication API: a system
 		// with an older one cannot give the secret that opens the keys, whatever the passkey. Say which one was found.)
 		if pl.name == "Windows" {
@@ -44,92 +61,188 @@ vault_passkey_unsupported :: proc(app: ^App) -> string {
 	return ""
 }
 
+@(private)
+Vault_Passkey_Probe :: struct {
+	app: ^App,
+	purpose: vault.Passkey_Purpose,
+	settings: webauthn.Settings,
+	platform: ^webauthn.Platform,
+	prf: bool,
+}
+
+vault_passkey_begin :: proc(app: ^App, purpose: vault.Passkey_Purpose) {
+	s := &app.vault
+	if s.passkey_probe != nil do return
+	probe := memory.new(Vault_Passkey_Probe, base.process_allocator()) or {
+		vault.vault_say(&s.v, "Out of memory.")
+		return
+	}
+	probe^ = {app, purpose, settings = app.page_settings.authn}
+	probe.settings.enterprise_rp_ids = nil
+	s.passkey_probe = probe
+	host.run_blocking(&app.blocking, vault_passkey_probe_work, vault_passkey_probe_done, probe, vault_passkey_probe_discard)
+	if s.passkey_probe == nil { vault.vault_say(&s.v, "The passkey request could not start.") }
+}
+
+@(private = "file")
+vault_passkey_probe_work :: proc(data: rawptr) {
+	probe := (^Vault_Passkey_Probe)(data)
+	probe.platform = webauthn.platform_for(&probe.settings)
+	if probe.platform != nil { probe.prf = .Prf in probe.platform.capabilities(probe.platform).extensions }
+}
+
+@(private = "file")
+vault_passkey_probe_discard :: proc(data: rawptr) {
+	probe := (^Vault_Passkey_Probe)(data)
+	s := &probe.app.vault
+	if s.passkey_probe == probe { s.passkey_probe = nil }
+	memory.free(probe, base.process_allocator())
+}
+
+@(private = "file")
+vault_passkey_probe_done :: proc(data: rawptr) {
+	probe := (^Vault_Passkey_Probe)(data)
+	defer vault_passkey_probe_discard(probe)
+	app := probe.app
+	s := &app.vault
+	if !s.started || !s.dialog || s.passkey_probe != probe || !vault_usable(app) do return
+	if why := vault_passkey_unsupported(probe.platform, probe.prf); why != "" {
+		vault.vault_say(&s.v, why)
+		return
+	}
+	if vault.vault_passkey_begin(&s.v, probe.purpose, url_host(vault.web_vault_url(s.v.settings))) {
+		s.passkey_platform = probe.platform
+	}
+}
+
+vault_passkey_discard_posted :: proc(app: ^App) {
+	host.discard_posted(&app.loop, vault_passkey_probe_done, vault_passkey_probe_discard)
+}
+
 // Each frame: a ceremony the Vault waits for starts (once).
 vault_passkey_frame :: proc(app: ^App) {
 	s := &app.vault
-	if s.passkey_op != nil do return
+	if op := (^Vault_Passkey_Op)(s.passkey_op); op != nil {
+		if op.done.load(.Acquire) { vault_passkey_deliver(app, op) }
+		else if op.cancel_pending { vault_passkey_cancel(app) }
+		return
+	}
 	v := &s.v
 	options, _, ok := vault.vault_passkey_take(v)
 	if !ok do return
-	origin_text := vault.web_vault_url(v.settings)
-	u, parsed   := url.parse(origin_text, allocator = context.temp_allocator)
-	if origin_text == "" || !parsed {
-		vault.vault_passkey_failed(v, "The web vault's address is not known: set vault.server.url.")
-		return
-	}
-	cer := webauthn.ceremony_make(.Get)
-	if cer == nil { vault.vault_passkey_failed(v, "Out of memory."); return }
-	caller := webauthn.caller_of(url.origin_of(u, webauthn.ceremony_allocator(cer)), true, webauthn.ceremony_allocator(cer))
-	st     := webauthn.prepare_get(cer, options, caller, &app.page_settings.authn)
-	if st.error != .None {
-		vault.vault_passkey_failed(v, st.message)
-		webauthn.ceremony_destroy(cer)
-		return
-	}
-	// (the system's dialog belongs to the window the person is in)
-	cer.get.window = rawptr(uintptr(window_native_handle(active_window(app).win)))
-	pl := webauthn.platform_for(&app.page_settings.authn)
+	defer memory.free(options, context.allocator)
+	pl := s.passkey_platform
+	s.passkey_platform = nil
 	if pl == nil {
-		vault.vault_passkey_failed(v, vault_passkey_unsupported(app))
-		webauthn.ceremony_destroy(cer)
+		vault.vault_passkey_failed(v, webauthn.NO_PLATFORM_REASON)
 		return
 	}
-	op := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
-	op^ = {.app, c = cer, platform = pl}
-	s.passkey_op = op
-	op.thread = host.thread_start(proc(data: rawptr) {
-			op := (^Vault_Passkey_Op)(data)
-			webauthn.run(op.c, op.platform)
-			op.done.store(true, .Release)
-			host.post(&op.app.loop, passkey_finished, op.app)
-		}, op, name = "wren-vault-passkey")
-	if op.thread == nil {
-		op.c.status = webauthn.fail(.Not_Allowed, "The passkey request could not start.")
-		op.done.store(true, .Release)
-		host.post(&app.loop, passkey_finished, app)
+	allocator := base.process_allocator()
+	op := memory.new(Vault_Passkey_Op, allocator) or {
+		vault.vault_passkey_failed(v, "Out of memory.")
+		return
 	}
+	op.references.store(1, .Relaxed)
+	op.app, op.platform, op.settings = app, pl, app.page_settings.authn
+	op.settings.enterprise_rp_ids = nil
+	op.window = rawptr(uintptr(window_native_handle(active_window(app).win)))
+	op.c = webauthn.ceremony_make(.Get, allocator)
+	origin := vault.web_vault_url(v.settings)
+	op.options = strings.clone(options, allocator) or_else ""
+	op.origin = strings.clone(origin, allocator) or_else ""
+	if op.c == nil || op.options == "" || (origin != "" && op.origin == "") {
+		vault_passkey_release(op)
+		vault.vault_passkey_failed(v, "Out of memory.")
+		return
+	}
+	_ = op.references.add(1, .Relaxed)
+	s.passkey_op = op
+	if !ui.task(active_window(app).ui, vault_passkey_work, passkey_finished, op, vault_passkey_discard) {
+		s.passkey_op = nil
+		vault_passkey_release(op)
+		vault.vault_passkey_failed(v, "The passkey request could not start.")
+	}
+}
+
+@(private = "file")
+vault_passkey_work :: proc(data: rawptr) {
+	op := (^Vault_Passkey_Op)(data)
+	defer op.done.store(true, .Release)
+	if op.cancelled.load(.Acquire) {
+		op.c.status = webauthn.fail(.Abort, "The passkey request was cancelled.")
+		return
+	}
+	parsed_origin, valid := url.parse(op.origin, allocator = context.temp_allocator)
+	if op.origin == "" || !valid {
+		op.c.status = webauthn.fail(.Security, "The web vault's address is not known: set vault.server.url.")
+		return
+	}
+	allocator := webauthn.ceremony_allocator(op.c)
+	caller := webauthn.caller_of(url.origin_of(parsed_origin, allocator), true, allocator)
+	op.c.status = webauthn.prepare_get(op.c, op.options, caller, &op.settings, op.window)
+	if op.c.status.error == .None { webauthn.run(op.c, op.platform) }
+}
+
+@(private = "file")
+vault_passkey_discard :: proc(data: rawptr) {
+	op := (^Vault_Passkey_Op)(data)
+	if !op.done.load(.Acquire) {
+		op.c.status = webauthn.fail(.Abort, "The passkey request was discarded.")
+		op.done.store(true, .Release)
+	}
+	vault_passkey_release(op)
 }
 
 // The dialog closed or the browser stops while the ceremony runs: the authenticator is told, the thread ends.
 vault_passkey_cancel :: proc(app: ^App) {
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil do return
-	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
+	if op == nil || op.done.load(.Acquire) do return
+	op.cancelled.store(true, .Release)
+	_ = op.references.add(1, .Relaxed)
+	op.cancel_pending = !ui.chore_submit(proc(data: rawptr) {
+			op := (^Vault_Passkey_Op)(data)
+			webauthn.cancel(op.platform, &op.c.cancel, .Abort)
+			vault_passkey_release(op)
+		}, op)
+	if op.cancel_pending {
+		vault_passkey_release(op)
+		request_frames(app, 2)
+	}
 }
 
-// At exit: dismiss open security-key prompts, cancel a running ceremony, and wait within the grace period before the
-// loop goes. A stuck authenticator call that ignores cancellation is left to process exit (matching page.webauthn_shutdown).
+// The task retains the operation if the authenticator outlives the shutdown grace period.
 vault_passkey_destroy :: proc(app: ^App) {
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
 	if op == nil do return
+	app.vault.passkey_op = nil
+	op.app = nil
+	op.cancelled.store(true, .Release)
 	webauthn.pin_dismiss()
 	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
 	grace_ms := app.page_settings.authn.cancel_grace_ms
 	deadline := time.monotonic_now()
 
-	for !host.thread_finished(op.thread) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
+	for !op.done.load(.Acquire) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
 		threads.sleep(page.WEBAUTHN_SHUTDOWN_POLL)
 	}
-
-	app.vault.passkey_op = nil
-	if !host.thread_finished(op.thread) do return
-	host.thread_join(op.thread)
-	webauthn.ceremony_destroy(op.c)
-	memory.free(op, base.process_allocator())
+	vault_passkey_release(op)
 }
 
 @(private = "file")
-passkey_finished :: proc(data: rawptr) {
-	app := (^App)(data)
-	if app == nil || !app.vault.started do return
-	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil || !op.done.load(.Acquire) do return
-	host.thread_join(op.thread)
-	defer {
-		webauthn.ceremony_destroy(op.c)
-		if app.vault.passkey_op == op { app.vault.passkey_op = nil }
-		memory.free(op, base.process_allocator())
-	}
+passkey_finished :: proc(data: rawptr, _: u64) {
+	op := (^Vault_Passkey_Op)(data)
+	defer vault_passkey_release(op)
+	app := op.app
+	if app == nil || app.vault.passkey_op != op do return
+	vault_passkey_deliver(app, op)
+}
+
+@(private = "file")
+vault_passkey_deliver :: proc(app: ^App, op: ^Vault_Passkey_Op) {
+	app.vault.passkey_op = nil
+	op.app = nil
+	defer vault_passkey_release(op)
+	if !app.vault.started || op.cancelled.load(.Acquire) do return
 	v  := &app.vault.v
 	st := op.c.status
 	if st.error != .None {

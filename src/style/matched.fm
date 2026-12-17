@@ -134,7 +134,7 @@ matched_take :: proc(p: ^Pass, h: base.Handle, ctx: Elem_Ctx) -> bool {
 		collections.array_clear(&list)
 		n := int(l.counts[k])
 
-		for r in l.rules[at:at + n] { collections.array_append(&list, Entry { rule = r.rule, complex = r.complex, ctx = p.own_depth }) }
+		for r in l.rules[at:at + n] { _ = collections.array_append(&list, Entry { rule = r.rule, complex = r.complex, ctx = p.own_depth }) }
 
 		at += n
 	}
@@ -164,7 +164,7 @@ matched_intern :: proc(st: ^Matched_Store, lists: ^[Entry_List]collections.Array
 	// (a list of the store is written whole before the lock that hands it out is let go, and never changes: read without it)
 	if l, ok := collections.map_get(local, hash); ok && matched_equal(l, lists) { return l }
 	l := matched_intern_locked(st, lists, hash, total)
-	if l != nil { collections.map_set(local, hash, l) }
+	if l != nil { _ = collections.map_set(local, hash, l) }
 	return l
 }
 

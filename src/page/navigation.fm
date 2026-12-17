@@ -322,9 +322,9 @@ api_host_navigation_entries :: proc(c: ^Call) -> string {
 	p         := c.page
 	list, cur := nav_entries(p)
 	b         := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{}\n", cur)
+	_, _ = fmt.write(&b, "{}\n", cur)
 
-	for e in list { fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ?1: 0, e.url) }
+	for e in list { _, _ = fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ?1: 0, e.url) }
 
 	return strings.to_string(&b)
 }

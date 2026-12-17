@@ -36,7 +36,7 @@ element_chain :: proc(d: ^dom.Document, h: base.Handle) -> []base.Handle {
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
 		if n == nil do break
-		if n.kind == .Element { collections.append(&out, cur) }
+		if n.kind == .Element { _ = collections.append(&out, cur) }
 		cur = n.parent
 	}
 
@@ -56,27 +56,27 @@ pointer_plan :: proc(d: ^dom.Document, was, now: base.Handle) -> []Pointer_Event
 	left, entered := old_chain[:len(old_chain) - shared], new_chain[:len(new_chain) - shared]
 	if was != now || len(left) > 0 || len(entered) > 0 {
 		if len(old_chain) > 0 {
-			collections.append(&plan, Pointer_Event {"pointerout", old_chain[0], true, true})
+			_ = collections.append(&plan, Pointer_Event {"pointerout", old_chain[0], true, true})
 
-			for h in left { collections.append(&plan, Pointer_Event { "pointerleave", h, false, false }) }
+			for h in left { _ = collections.append(&plan, Pointer_Event { "pointerleave", h, false, false }) }
 
-			collections.append(&plan, Pointer_Event {"mouseout", old_chain[0], true, true})
+			_ = collections.append(&plan, Pointer_Event {"mouseout", old_chain[0], true, true})
 
-			for h in left { collections.append(&plan, Pointer_Event { "mouseleave", h, false, false }) }
+			for h in left { _ = collections.append(&plan, Pointer_Event { "mouseleave", h, false, false }) }
 		}
 		if len(new_chain) > 0 {
-			collections.append(&plan, Pointer_Event {"pointerover", new_chain[0], true, true})
+			_ = collections.append(&plan, Pointer_Event {"pointerover", new_chain[0], true, true})
 
-			#reverse for h in entered { collections.append(&plan, Pointer_Event { "pointerenter", h, false, false }) }
+			#reverse for h in entered { _ = collections.append(&plan, Pointer_Event { "pointerenter", h, false, false }) }
 
-			collections.append(&plan, Pointer_Event {"mouseover", new_chain[0], true, true})
+			_ = collections.append(&plan, Pointer_Event {"mouseover", new_chain[0], true, true})
 
-			#reverse for h in entered { collections.append(&plan, Pointer_Event { "mouseenter", h, false, false }) }
+			#reverse for h in entered { _ = collections.append(&plan, Pointer_Event { "mouseenter", h, false, false }) }
 		}
 	}
 	if len(new_chain) > 0 {
-		collections.append(&plan, Pointer_Event {"pointermove", new_chain[0], true, true})
-		collections.append(&plan, Pointer_Event {"mousemove", new_chain[0], true, true})
+		_ = collections.append(&plan, Pointer_Event {"pointermove", new_chain[0], true, true})
+		_ = collections.append(&plan, Pointer_Event {"mousemove", new_chain[0], true, true})
 	}
 	return collections.to_slice(&plan)
 }

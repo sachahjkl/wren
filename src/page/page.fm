@@ -360,7 +360,7 @@ apply_meta :: proc(p: ^Page) {
 	// iterative walk over the <head>/<body> for <meta> elements
 	stack: collections.Array(base.Handle)
 	defer collections.array_destroy(&stack)
-	collections.array_append(&stack, p.doc.root)
+	_ = collections.array_append(&stack, p.doc.root)
 	script_seen := false
 
 	for stack.count > 0 {
@@ -386,7 +386,7 @@ apply_meta :: proc(p: ^Page) {
 			}
 		}
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { collections.array_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { _ = collections.array_append(&stack, ch) }
 	}
 }
 
@@ -478,7 +478,7 @@ instantiate :: proc(p: ^Page, image: []byte, name: string, opt: wasm.Options, fi
 	inst, err = wasm.instance_create(image, p, p.scope, opt, name, filter)
 	if inst == nil do return nil, false, err
 	inst.index = u32(p.instances.count)
-	collections.array_append(&p.instances, inst)
+	_ = collections.array_append(&p.instances, inst)
 	if wasm.has_export(inst, "wb_main") {
 		p.objects.depth += 1
 		res := wasm.call_raw(inst, "wb_main")

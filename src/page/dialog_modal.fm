@@ -81,11 +81,11 @@ dialog_open :: proc(p: ^Page, h: base.Handle, modal: bool) {
 	forms.changed(page_forms(p), h)
 	open_dialogs_add(s, h)
 	if modal {
-		collections.array_append(&s.modals, h)
+		_ = collections.array_append(&s.modals, h)
 		popover_restyle(p)
 		forms_repaint(p)
 	}
-	if p.formctl.model.focus != base.NIL_HANDLE { collections.map_set(&s.focus_back, h, p.formctl.model.focus) }
+	if p.formctl.model.focus != base.NIL_HANDLE { _ = collections.map_set(&s.focus_back, h, p.formctl.model.focus) }
 	dialog_focus(p, h, modal)
 }
 
@@ -295,7 +295,7 @@ element_queue_toggle :: proc(p: ^Page, h: base.Handle, old_open, new_open: bool)
 		if q.element == h { entry.old_open = q.old_open; q = entry; found = true }
 	}
 
-	if !found { collections.array_append(&s.element_toggles, entry) }
+	if !found { _ = collections.array_append(&s.element_toggles, entry) }
 	t := (memory.new(Toggle_Task, context.allocator) or_else nil)
 	t^ = {element = h, seq = entry.seq}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
@@ -373,7 +373,7 @@ open_dialogs_prune :: proc(p: ^Page, s: ^Popover_State) {
 open_dialogs_add :: proc(s: ^Popover_State, h: base.Handle) {
 	for d in collections.array_to_slice(&s.open_dialogs) { if d == h do return }
 
-	collections.array_append(&s.open_dialogs, h)
+	_ = collections.array_append(&s.open_dialogs, h)
 }
 
 // HTML's dialog attribute change and insertion steps: a dialog in the document given its open attribute another way than

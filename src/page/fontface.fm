@@ -18,7 +18,7 @@ api_host_font_face_add_rule :: proc(c: ^Call, rule: string) -> i32 {
 		}
 	}
 
-	collections.array_append(&p.font_face_sheets, s)
+	_ = collections.array_append(&p.font_face_sheets, s)
 	return i32(p.font_face_sheets.count - 1)
 }
 
@@ -44,6 +44,6 @@ api_host_font_face_set_loading :: proc(c: ^Call) -> bool { return fonts_on_their
 // Fulfilled by fonts_pump once the last of them has loaded or failed.
 api_host_font_face_set_ready :: proc(c: ^Call) -> u64 {
 	pr := promise_create(c.page, c.owner)
-	if fonts_on_their_way(c.page) { collections.array_append(&c.page.fonts.waiting, pr) } else { promise_resolve(c.page, pr, 0) }
+	if fonts_on_their_way(c.page) { _ = collections.array_append(&c.page.fonts.waiting, pr) } else { promise_resolve(c.page, pr, 0) }
 	return pr
 }

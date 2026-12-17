@@ -177,19 +177,19 @@ driver_parse :: proc(lines: []string, i: ^int, times: int) {
 				n, _ := strconv.parse_int(rest)
 				driver_parse(lines, i, n)
 				continue
-			case "open": collections.append(&driver.steps, Step {kind = .Open, arg = rest})
-			case "go": collections.append(&driver.steps, Step {kind = .Go, arg = rest})
-			case "command": collections.append(&driver.steps, Step {kind = .Command, arg = rest})
-			case "palette": collections.append(&driver.steps, Step {kind = .Palette, arg = rest})
-			case "load": collections.append(&driver.steps, Step {kind = .Load})
-			case "wait": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Wait, .n})
-			case "frames": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Frames, .n})
-			case "stats": collections.append(&driver.steps, Step {kind = .Stats, arg = rest})
-			case "snapshot": collections.append(&driver.steps, Step {kind = .Snapshot, arg = rest})
-			case "vmmap": collections.append(&driver.steps, Step {kind = .Vmmap, arg = rest})
-			case "trim": collections.append(&driver.steps, Step {kind = .Trim})
-			case "idle": n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step {kind = .Idle, .n})
-			case "quit": collections.append(&driver.steps, Step {kind = .Quit})
+			case "open": _ = collections.append(&driver.steps, Step {kind = .Open, arg = rest})
+			case "go": _ = collections.append(&driver.steps, Step {kind = .Go, arg = rest})
+			case "command": _ = collections.append(&driver.steps, Step {kind = .Command, arg = rest})
+			case "palette": _ = collections.append(&driver.steps, Step {kind = .Palette, arg = rest})
+			case "load": _ = collections.append(&driver.steps, Step {kind = .Load})
+			case "wait": n, _ := strconv.parse_int(rest); _ = collections.append(&driver.steps, Step {kind = .Wait, .n})
+			case "frames": n, _ := strconv.parse_int(rest); _ = collections.append(&driver.steps, Step {kind = .Frames, .n})
+			case "stats": _ = collections.append(&driver.steps, Step {kind = .Stats, arg = rest})
+			case "snapshot": _ = collections.append(&driver.steps, Step {kind = .Snapshot, arg = rest})
+			case "vmmap": _ = collections.append(&driver.steps, Step {kind = .Vmmap, arg = rest})
+			case "trim": _ = collections.append(&driver.steps, Step {kind = .Trim})
+			case "idle": n, _ := strconv.parse_int(rest); _ = collections.append(&driver.steps, Step {kind = .Idle, .n})
+			case "quit": _ = collections.append(&driver.steps, Step {kind = .Quit})
 			}
 			if word == "end" {
 				if rep == max(times, 1) - 1 do return
@@ -280,7 +280,7 @@ driver_stats :: proc(app: ^App, label: string) {
 
 @(private = "file")
 driver_destroy :: proc() {
-	if driver.has_stats { os.close(driver.stats) }
+	if driver.has_stats { _ = os.close(driver.stats) }
 	collections.destroy(&driver.steps)
 	memory.free(driver.text, context.allocator)
 	driver = {}

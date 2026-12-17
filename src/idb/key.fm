@@ -40,9 +40,9 @@ put_double :: proc(b: ^Key_Builder, tag: byte, v: f64) {
 	if x == 0 { x = 0 } // -0
 	u := transmute(u64) x
 	u  = (~u) if u >> 63 != 0 else (u | 1 << 63)
-	collections.append(&b.data, tag)
+	_ = collections.append(&b.data, tag)
 
-	for i := 7; i >= 0; i -= 1 { collections.append(&b.data, byte(u >> (uint(i) * 8))) }
+	for i := 7; i >= 0; i -= 1 { _ = collections.append(&b.data, byte(u >> (uint(i) * 8))) }
 }
 
 // False for NaN (not a key).
@@ -59,17 +59,17 @@ key_put_date :: proc(b: ^Key_Builder, v: f64) -> bool {
 }
 
 key_put_units :: proc(b: ^Key_Builder, units: []u16) {
-	collections.append(&b.data, KEY_STRING)
+	_ = collections.append(&b.data, KEY_STRING)
 
 	for u in units {
 		switch u {
-		case 0xFFFE: collections.append_slice(&b.data, []byte {0xFF, 0xFF, 0x01})
-		case 0xFFFF: collections.append_slice(&b.data, []byte {0xFF, 0xFF, 0x02})
-		case: v := u + 1; collections.append_slice(&b.data, []byte {byte(v >> 8), byte(v)})
+		case 0xFFFE: _ = collections.append_slice(&b.data, []byte {0xFF, 0xFF, 0x01})
+		case 0xFFFF: _ = collections.append_slice(&b.data, []byte {0xFF, 0xFF, 0x02})
+		case: v := u + 1; _ = collections.append_slice(&b.data, []byte {byte(v >> 8), byte(v)})
 		}
 	}
 
-	collections.append_slice(&b.data, []byte {0, 0})
+	_ = collections.append_slice(&b.data, []byte {0, 0})
 }
 
 // A string given as UTF-8 (its code points become UTF-16 units).
@@ -81,9 +81,9 @@ key_put_string :: proc(b: ^Key_Builder, s: string) {
 			v  := u32(r) - 0x10000
 			hi := u16(0xD800 + (v >> 10))
 			lo := u16(0xDC00 + (v & 0x3FF))
-			collections.append_slice(&units, []u16 {hi, lo})
+			_ = collections.append_slice(&units, []u16 {hi, lo})
 		} else {
-			collections.append(&units, u16(r))
+			_ = collections.append(&units, u16(r))
 		}
 	}
 
@@ -91,19 +91,19 @@ key_put_string :: proc(b: ^Key_Builder, s: string) {
 }
 
 key_put_binary :: proc(b: ^Key_Builder, data: []byte) {
-	collections.append(&b.data, KEY_BINARY)
+	_ = collections.append(&b.data, KEY_BINARY)
 
 	for c in data {
-		collections.append(&b.data, c)
-		if c == 0 { collections.append(&b.data, 0xFF) }
+		_ = collections.append(&b.data, c)
+		if c == 0 { _ = collections.append(&b.data, 0xFF) }
 	}
 
-	collections.append(&b.data, 0)
+	_ = collections.append(&b.data, 0)
 }
 
-key_begin_array :: proc(b: ^Key_Builder) { collections.append(&b.data, KEY_ARRAY) }
+key_begin_array :: proc(b: ^Key_Builder) { _ = collections.append(&b.data, KEY_ARRAY) }
 
-key_end_array :: proc(b: ^Key_Builder) { collections.append(&b.data, 0) }
+key_end_array :: proc(b: ^Key_Builder) { _ = collections.append(&b.data, 0) }
 
 // The length of the key starting at data[0], or 0 when it is not a well-formed key (nesting `depth` deep).
 @(private)
@@ -249,9 +249,9 @@ decode_one :: proc(data: []byte, allocator: Allocator) -> (k: Key, n: int) {
 
 		for i + 1 < n {
 			a, c := data[i], data[i + 1]
-			if a == 0xFF && c == 0xFF { collections.append(&out, 0xFFFE if data[i + 2] == 1 else 0xFFFF); i += 3; continue }
+			if a == 0xFF && c == 0xFF { _ = collections.append(&out, 0xFFFE if data[i + 2] == 1 else 0xFFFF); i += 3; continue }
 			if a == 0 && c == 0 do break
-			collections.append(&out, (u16(a) << 8 | u16(c)) - 1)
+			_ = collections.append(&out, (u16(a) << 8 | u16(c)) - 1)
 			i += 2
 		}
 
@@ -262,7 +262,7 @@ decode_one :: proc(data: []byte, allocator: Allocator) -> (k: Key, n: int) {
 		i     := 1
 
 		for i < n - 1 {
-			collections.append(&out, data[i])
+			_ = collections.append(&out, data[i])
 			i += 2 if data[i] == 0 else 1
 		}
 
@@ -274,7 +274,7 @@ decode_one :: proc(data: []byte, allocator: Allocator) -> (k: Key, n: int) {
 
 		for data[i] != 0 {
 			item, m := decode_one(data[i:], allocator)
-			collections.append(&items, item)
+			_ = collections.append(&items, item)
 			i += m
 		}
 
@@ -308,7 +308,7 @@ key_string_text :: proc(k: Key, allocator: Allocator = context.allocator) -> str
 			i += 1
 		}
 		buf, n := utf8.encode_rune(r)
-		collections.append_slice(&out, buf[:n])
+		_ = collections.append_slice(&out, buf[:n])
 	}
 
 	return string(collections.to_slice(&out))

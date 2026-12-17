@@ -33,6 +33,7 @@ i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "wb:style"
 #import "wb:vault"
+#import "wb:webauthn"
 vault_pin :: #import "wb:vault/pin"
 #import "std:collections"
 #import "std:memory"
@@ -57,6 +58,8 @@ Vault_Shell :: struct {
 	reveal:         bool, // the dialogs' secret fields show their text (the eye of the field; off again when the dialog closes)
 	remember_2fa:   bool, // the second step's "Remember me": the server lets this device skip it next time
 	passkey_op:     rawptr, // a passkey ceremony running on its thread (vault_passkey.odin)
+	passkey_probe:  ^Vault_Passkey_Probe,
+	passkey_platform: ^webauthn.Platform,
 	email:     ui.Line_Edit,
 	password:  ui.Line_Edit, // secret: the master password, or the PIN of an unlock
 	code:      ui.Line_Edit, // secret: a second step's code
@@ -737,7 +740,7 @@ vault_dialog_open :: proc(app: ^App) {
 	fields := vault_fields(s)
 
 	for f in fields {
-		if f.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(f); collections.reserve(&f.buf, VAULT_SECRET_RESERVE) }
+		if f.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(f); _ = collections.reserve(&f.buf, VAULT_SECRET_RESERVE) }
 	}
 
 	if s.v.email != "" && ui.line_edit_string(&s.email) == "" { ui.line_edit_set(&s.email, s.v.email) }
@@ -751,6 +754,7 @@ vault_dialog_open :: proc(app: ^App) {
 @(private = "file")
 vault_dialog_close :: proc(app: ^App) {
 	s := &app.vault
+	s.passkey_probe, s.passkey_platform = nil, nil
 	ui.line_edit_wipe(&s.password)
 	ui.line_edit_wipe(&s.code)
 	ui.line_edit_wipe(&s.client_secret)
@@ -762,7 +766,7 @@ vault_dialog_close :: proc(app: ^App) {
 vault_pin_open :: proc(app: ^App) {
 	s := &app.vault
 	if !vault_usable(app) do return
-	if s.pin.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(&s.pin); collections.reserve(&s.pin.buf, VAULT_SECRET_RESERVE) }
+	if s.pin.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(&s.pin); _ = collections.reserve(&s.pin.buf, VAULT_SECRET_RESERVE) }
 	s.pin_dialog, s.focus = true, true
 	request_frames(app, 2)
 }
@@ -982,7 +986,7 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 						if ui.row(.Center, {}, "###vd_unlock_ways") {
 							if v.passkey && !busy {
 								if ui.button("###vd_unlock_passkey", i18n.tr("Unlock with a passkey"), lucide.KEY_ROUND, { width = ui.fill() }).clicked {
-									if why := vault_passkey_unsupported(app); why != "" { vault.vault_say(v, why) } else { vault.vault_passkey_begin(v, .Unlock, url_host(vault.web_vault_url(v.settings))) }
+									vault_passkey_begin(app, .Unlock)
 								}
 								if v.pin { ui.space(ui.CONTROL_GAP) }
 							}
@@ -1024,7 +1028,7 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 						ui.next({width = ui.fill(), height = ui.children_sum()})
 						if ui.row(.Start, {}, "###vd_other_ways") {
 							if ui.button("###vd_passkey", i18n.tr("Log in with a passkey"), lucide.KEY_ROUND, { width = ui.fill() }).clicked {
-								if why := vault_passkey_unsupported(app); why != "" { vault.vault_say(v, why) } else { vault.vault_passkey_begin(v, .Login, url_host(vault.web_vault_url(v.settings))) }
+								vault_passkey_begin(app, .Login)
 							}
 							ui.space(ui.CONTROL_GAP)
 							if ui.button("###vd_device", i18n.tr("Log in with a device"), lucide.SMARTPHONE, { width = ui.fill() }).clicked {
@@ -1164,8 +1168,8 @@ vault_insecure_options :: proc(app: ^App) -> ui.Confirm_Options {
 	s := &app.vault
 	if !s.ask_open do return {}
 	parts := collections.array_make(string, 4, context.temp_allocator)
-	if s.ask_frame { collections.append_slice(&parts, []string { i18n.tr("This form is in a frame of another site than the tab's: "), s.ask_origin, ". " }) }
-	if s.ask_insecure { collections.append_slice(&parts, []string { i18n.tr("This page is not secure: what you fill can be read on the network. "), s.ask_origin }) }
+	if s.ask_frame { _ = collections.append_slice(&parts, []string { i18n.tr("This form is in a frame of another site than the tab's: "), s.ask_origin, ". " }) }
+	if s.ask_insecure { _ = collections.append_slice(&parts, []string { i18n.tr("This page is not secure: what you fill can be read on the network. "), s.ask_origin }) }
 	note := (strings.concatenate(collections.to_slice(&parts), context.temp_allocator) or_else "")
 	return {title = s.ask_frame ?i18n.tr("Fill this frame?"): i18n.tr("Fill this page?"), .note, act = i18n.tr("Fill")}
 }

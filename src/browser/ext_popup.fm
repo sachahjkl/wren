@@ -303,13 +303,13 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 	marks := (slice.clone(collections.to_slice(&fv.consumed), context.temp_allocator) or_else nil)
 	defer {
 		collections.clear(&fv.consumed)
-		collections.append_slice(&fv.consumed, marks)
+		_ = collections.append_slice(&fv.consumed, marks)
 	}
 	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 
 	for ev, index in events {
 		ep = app.ext.popup
-		if ep == nil { collections.append(&out, ev); continue }
+		if ep == nil { _ = collections.append(&out, ev); continue }
 		g        := gesture_of(app)
 		captured := g.owner == .Frame && ext_popup_owns(ep, g.frame)
 		rect     := ep.fit.shown ?ep.view.rect: draw.Rect {}
@@ -319,10 +319,10 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 		switch route {
 		case .Pass:
 			if ev.kind == .Mouse_Move { ext_popup_hover_leave(app, ep) }
-			collections.append(&out, ev)
+			_ = collections.append(&out, ev)
 		case .Close:
 			ext_popup_close(app)
-			collections.append(&out, ev)
+			_ = collections.append(&out, ev)
 		case .Close_Take:
 			ext_popup_close(app)
 		case .Take:

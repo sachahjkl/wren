@@ -140,8 +140,8 @@ strip_content_encoding_headers :: proc(header_block: string, allocator: Allocato
 				continue
 			}
 		}
-		strings.builder_write_string(&sb, line)
-		if has_nl { strings.builder_write_byte(&sb, '\n') }
+		_, _ = strings.builder_write_string(&sb, line)
+		if has_nl { _ = strings.builder_write_byte(&sb, '\n') }
 	}
 
 	return strings.to_string(&sb)

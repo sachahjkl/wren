@@ -117,7 +117,7 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 	css := strings.builder_make(0, context.temp_allocator)
 	flush :: proc(s: ^Proc_Selector, css: ^strings.Builder) {
 		t := strings.trim_space(strings.to_string(css))
-		if t != "" { collections.append(&s.tasks, Task { kind = .Css, arg = (strings.clone(t, context.allocator) or_else "") }) }
+		if t != "" { _ = collections.append(&s.tasks, Task { kind = .Css, arg = (strings.clone(t, context.allocator) or_else "") }) }
 		strings.clear(css)
 	}
 	i := 0
@@ -158,13 +158,13 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 						}
 					}
 				}
-				if op.kind != .Remove && op.kind != .Style { collections.append(&s.tasks, t) } else { memory.free(t.arg, context.allocator) }
+				if op.kind != .Remove && op.kind != .Style { _ = collections.append(&s.tasks, t) } else { memory.free(t.arg, context.allocator) }
 				i       = end + 1
 				matched = true
 				break
 			}
 		}
-		if !matched { strings.builder_write_byte(&css, text[i]); i += 1 }
+		if !matched { _ = strings.builder_write_byte(&css, text[i]); i += 1 }
 	}
 
 	flush(s, &css)
@@ -172,7 +172,7 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 		// operators with no selector before them apply to every element
 		if s.tasks.count == 0 && !s.remove && s.style == "" { proc_destroy(s); memory.free(s, context.allocator); return nil, false }
 		inject := Task {kind = .Css, arg = (strings.clone("*", context.allocator) or_else "")}
-		collections.insert(&s.tasks, 0, inject)
+		_ = collections.insert(&s.tasks, 0, inject)
 	}
 	return s, true
 }
@@ -223,7 +223,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 			if !started {
 				found, ok := page.select_all(p, text, scope)
 				if !ok do return nil
-				collections.append_slice(&cur, found)
+				_ = collections.append_slice(&cur, found)
 				started = true
 			} else {
 				next := collections.array_make(base.Handle, 0, context.temp_allocator)
@@ -296,7 +296,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 					a = n.parent
 				}
 
-				if a != base.NIL_HANDLE { if an := dom.get(p.doc, a); an != nil && an.kind == .Element { collections.append(&next, a) } }
+				if a != base.NIL_HANDLE { if an := dom.get(p.doc, a); an != nil && an.kind == .Element { _ = collections.append(&next, a) } }
 			}
 
 			cur = next
@@ -309,7 +309,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 				for a != base.NIL_HANDLE {
 					an := dom.get(p.doc, a)
 					if an == nil do break
-					if an.kind == .Element && page.element_matches(p, a, t.arg) { collections.append(&next, a); break }
+					if an.kind == .Element && page.element_matches(p, a, t.arg) { _ = collections.append(&next, a); break }
 					a = an.parent
 				}
 			}
@@ -324,7 +324,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 	seen := collections.map_make(base.Handle, struct {}, cur.count, context.temp_allocator)
 	out  := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for h in collections.to_slice(&cur) { if !collections.has(&seen, h) { collections.set(&seen, h, {}); collections.append(&out, h) } }
+	for h in collections.to_slice(&cur) { if !collections.has(&seen, h) { _ = collections.set(&seen, h, {}); _ = collections.append(&out, h) } }
 
 	return collections.to_slice(&out)
 }
@@ -371,17 +371,17 @@ relative :: proc(p: ^page.Page, el: base.Handle, text: string, out: ^collections
 			sn := dom.get(p.doc, s)
 			if sn == nil do break
 			if sn.kind == .Element {
-				if page.element_matches(p, s, sel) { collections.append(out, s) }
+				if page.element_matches(p, s, sel) { _ = collections.append(out, s) }
 				if t[0] == '+' do break
 			}
 			s = sn.next
 		}
 	case '>':
 		found, ok := page.select_all(p, (strings.concatenate([]string {":scope ", t}, context.temp_allocator) or_else ""), el)
-		if ok { collections.append_slice(out, found) }
+		if ok { _ = collections.append_slice(out, found) }
 	case:
 		found, ok := page.select_all(p, t, el)
-		if ok { collections.append_slice(out, found) }
+		if ok { _ = collections.append_slice(out, found) }
 	}
 }
 

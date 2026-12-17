@@ -92,7 +92,7 @@ note_permission :: proc(user: rawptr, origin: string) -> i32 {
 note_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Notification_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
-	case "": collections.append(&app.notes.asks, req)
+	case "": _ = collections.append(&app.notes.asks, req)
 	case "cancel": note_decide(app, req, false)
 	case: note_decide(app, req, true)
 	}
@@ -102,7 +102,7 @@ note_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Notification_Ask) {
 // Keeps the answer for the origin and tells the page.
 @(private = "file")
 note_decide :: proc(app: ^App, req: ^page.Notification_Ask, granted: bool) {
-	if _, known := collections.get(&app.notes.decided, req.origin); !known { collections.set(&app.notes.decided, (strings.clone(req.origin, context.allocator) or_else ""), granted) } else { collections.set(&app.notes.decided, req.origin, granted) }
+	if _, known := collections.get(&app.notes.decided, req.origin); !known { _ = collections.set(&app.notes.decided, (strings.clone(req.origin, context.allocator) or_else ""), granted) } else { _ = collections.set(&app.notes.decided, req.origin, granted) }
 	notifications_save(app)
 	page.notification_ask_done(req, granted)
 }
@@ -127,7 +127,7 @@ note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent:
 	id, ok := platform.notify(w.win, {.title, body = text, .silent, .replace})
 	if !ok || id == 0 { memory.free(key, context.allocator); return 0 }
 	handle := u64(w.id) << 32 | u64(id)
-	collections.set(&app.notes.shown, handle, {window = w.id, .id, .key})
+	_ = collections.set(&app.notes.shown, handle, {window = w.id, .id, .key})
 	return handle
 }
 
@@ -177,7 +177,7 @@ notification_download :: proc(app: ^App, d: ^Download) {
 	if w == nil || w.win == nil || !platform.notify_supported() do return
 	id, ok := platform.notify(w.win, {title = i18n.tr("Download complete"), body = filepath.base_name(d.path)})
 	if !ok || id == 0 do return
-	collections.set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, .id, download = d.id})
+	_ = collections.set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, .id, download = d.id})
 }
 
 // The tab of page `id` becomes the current one of its window, which comes up with the keyboard.
@@ -197,14 +197,23 @@ note_bring_up :: proc(app: ^App, id: u64) {
 // Each frame of each window: the answer to the first request waiting is decided, then the prompt shows the next one.
 notification_shell_build :: proc(app: ^App) {
 	s := &app.notes
+	next := 0
 	if code, key, ok := window_view_ended(app, &s.ask_view, NOTIFICATION_VIEW); ok && s.asks.count > 0 && key == u64(uintptr(s.asks.data[0])) {
-		req := s.asks.data[0]
-		collections.ordered_remove(&s.asks, 0)
-		// (Escape, the close cross, a click outside: blocked)
-		note_decide(app, req, code == int(Permission_Answer.Allow))
-		request_frames(app, 2)
+		Effect :: struct { app: ^App, request: ^page.Notification_Ask, granted: bool }
+		if effect := memory.new(Effect, ui.frame_effect_allocator()) or_else nil; effect != nil {
+			effect^ = {app, s.asks.data[0], code == int(Permission_Answer.Allow)}
+			next = 1
+			ui.frame_effect(&app.notes, effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					asks := &effect.app.notes.asks
+					if asks.count == 0 || asks.data[0] != effect.request do return
+					collections.ordered_remove(asks, 0)
+					note_decide(effect.app, effect.request, effect.granted)
+					request_frames(effect.app, 2)
+				})
+		}
 	}
-	head: ^page.Notification_Ask = s.asks.count > 0 ?s.asks.data[0]: nil
+	head: ^page.Notification_Ask = s.asks.count > next ?s.asks.data[next]: nil
 	window_view_follow(app, &s.ask_view, NOTIFICATION_VIEW, head, u64(uintptr(head)))
 }
 
@@ -242,7 +251,7 @@ notifications_load :: proc(app: ^App) {
 		origin, _, state := strings.partition(line, "\t")
 		if origin == "" || (state != "granted" && state != "denied") do continue
 		if _, known := collections.get(&app.notes.decided, origin); known { continue }
-		collections.set(&app.notes.decided, (strings.clone(origin, context.allocator) or_else ""), state == "granted")
+		_ = collections.set(&app.notes.decided, (strings.clone(origin, context.allocator) or_else ""), state == "granted")
 	}
 }
 
@@ -251,10 +260,10 @@ notifications_save :: proc(app: ^App) {
 	path := notifications_path(app)
 	if path == "" || !app.cfg.persist_profile do return
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, NOTIFICATIONS_HEADER)
-	strings.builder_write_byte(&b, '\n')
+	_, _ = strings.builder_write_string(&b, NOTIFICATIONS_HEADER)
+	_ = strings.builder_write_byte(&b, '\n')
 
-	for _me0 in app.notes.decided.entries { if _me0.state != .Occupied do continue; origin := _me0.key; granted := _me0.value; fmt.write(&b, "{}\t{}\n", origin, granted ?"granted": "denied") }
+	for _me0 in app.notes.decided.entries { if _me0.state != .Occupied do continue; origin := _me0.key; granted := _me0.value; _, _ = fmt.write(&b, "{}\t{}\n", origin, granted ?"granted": "denied") }
 
 	host.profile_write(&app.writer, path, strings.to_string(&b))
 }

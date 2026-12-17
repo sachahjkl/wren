@@ -203,7 +203,7 @@ is_text_track_kind :: proc(k: string) -> bool {
 @(private)
 text_track_added :: proc(el: ^Media_Element, tt: ^Text_Track_Object) {
 	mt := media_tracks(el)
-	collections.array_append(&mt.text, tt)
+	_ = collections.array_append(&mt.text, tt)
 	if mt.text_list != 0 { track_fire(el.page, mt.text_list, "addtrack") }
 }
 
@@ -260,7 +260,7 @@ text_track_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event
 			text_track_set_ready(p, tt, .Error)
 		}
 	case .Data:
-		collections.append_slice(&tt.buf, ev.data)
+		_ = collections.append_slice(&tt.buf, ev.data)
 	case .Done:
 		tt.fetch_task = base.NIL_HANDLE
 		text_track_parse(p, tt, string(collections.array_to_slice(&tt.buf)))
@@ -289,7 +289,7 @@ text_track_parse :: proc(p: ^Page, tt: ^Text_Track_Object, text: string) {
 		cue.vtt     = media_vtt_cue_clone(vc) // owns its own copy; f is destroyed here
 		cue.has_vtt = true
 		cue.self    = object_create(p, &text_cue_vt, cue, media_tracks_owner(p))
-		collections.array_append(&tt.cues, cue)
+		_ = collections.array_append(&tt.cues, cue)
 	}
 }
 
@@ -389,7 +389,7 @@ api_host_text_track_add_cue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTra
 		text_cue_remove(c.page, cu.track, cu)
 	}
 	cu.track = tt
-	collections.array_append(&tt.cues, cu)
+	_ = collections.array_append(&tt.cues, cu)
 	if el := text_track_element(c.page, tt); el != nil { media_update(el) }
 	return .None
 }
@@ -594,7 +594,7 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 			}
 			flush := proc(out: ^collections.Array(Subtitle_Line), line: ^collections.Array(Subtitle_Run), align: u8, limit: int) {
 				if line.count == 0 || out.count >= limit do return
-				collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), .align})
+				_ = collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), .align})
 			}
 
 			for r in cue.vtt.runs {
@@ -604,7 +604,7 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 					continue
 				}
 				if r.rt do continue // ruby annotations are not drawn as a separate line
-				collections.array_append(&line, Subtitle_Run {text = r.text, bold = r.bold, italic = r.italic, underline = r.underline})
+				_ = collections.array_append(&line, Subtitle_Run {text = r.text, bold = r.bold, italic = r.italic, underline = r.underline})
 			}
 
 			flush(&out, &line, align, limit)

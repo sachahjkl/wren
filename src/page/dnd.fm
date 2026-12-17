@@ -133,7 +133,7 @@ api_host_local_file_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, int
 	if serr != .None || info.size != f.size { return 0, fail(c, .Not_Found, "NotReadableError: the file changed or was removed since it was given to the page") }
 	h, oerr := os.open(f.path)
 	if oerr != .None { return 0, fail(c, .Not_Found, "NotReadableError: the file cannot be opened") }
-	defer os.close(h)
+	defer _ = os.close(h)
 	got: i64
 
 	for got < want {
@@ -234,7 +234,7 @@ store_set_string :: proc(st: ^Drag_Store, format, data: string) {
 		}
 	}
 
-	collections.array_append(&st.items, Drag_Item {type = (strings.clone(f, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
+	_ = collections.array_append(&st.items, Drag_Item {type = (strings.clone(f, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
 }
 
 @(private)
@@ -253,7 +253,7 @@ store_get_string :: proc(st: ^Drag_Store, format: string) -> (string, bool) {
 
 @(private)
 store_add_file :: proc(st: ^Drag_Store, f: forms.File) {
-	collections.array_append(&st.items, Drag_Item {is_file = true, type = (strings.clone(f.mime, context.allocator) or_else ""), file = file_clone(f)})
+	_ = collections.array_append(&st.items, Drag_Item {is_file = true, type = (strings.clone(f.mime, context.allocator) or_else ""), file = file_clone(f)})
 }
 
 // A dropped folder: a file item with no type and no bytes, its path kept for the Entries API.
@@ -262,7 +262,7 @@ store_add_dir :: proc(st: ^Drag_Store, path: string) {
 	slash := strings.last_index_any(strings.trim_right(path, "\\/"), "\\/")
 	name  := strings.trim_right(path, "\\/")[slash + 1:]
 	f     := forms.File {path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), mime = (strings.clone("", context.allocator) or_else "")}
-	collections.array_append(&st.items, Drag_Item {is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
+	_ = collections.array_append(&st.items, Drag_Item {is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
 }
 
 // The first URL of a text/uri-list ("" when none).
@@ -355,13 +355,13 @@ api_host_data_transfer_type_list :: proc(_: ^Call, dt: Api_DataTransfer) -> stri
 
 	for it in collections.array_to_slice(&dt.data.items) {
 		if it.is_file { files = true; continue }
-		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, '\n') }
-		strings.builder_write_string(&sb, it.type)
+		if strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, '\n') }
+		_, _ = strings.builder_write_string(&sb, it.type)
 	}
 
 	if files {
-		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, '\n') }
-		strings.builder_write_string(&sb, "Files")
+		if strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, '\n') }
+		_, _ = strings.builder_write_string(&sb, "Files")
 	}
 	return strings.to_string(&sb)
 }
@@ -417,7 +417,7 @@ api_host_data_transfer_add_string :: proc(c: ^Call, dt: Api_DataTransfer, data, 
 
 	for it in collections.array_to_slice(&st.items) { if !it.is_file && it.type == t { return fail(c, .Not_Supported, "an item of this type exists already") } }
 
-	collections.array_append(&st.items, Drag_Item {type = (strings.clone(t, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
+	_ = collections.array_append(&st.items, Drag_Item {type = (strings.clone(t, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
 	return .None
 }
 
@@ -507,7 +507,7 @@ api_host_input_files_assign :: proc(c: ^Call, input: Api_Element, from: Api_Data
 	if !ok { return fail(c, .Invalid_State, "not a file input") }
 	list := collections.array_make(forms.File, file_count(from.data), context.allocator)
 
-	for it in collections.array_to_slice(&from.data.items) { if it.is_file { collections.array_append(&list, file_clone(it.file)) } }
+	for it in collections.array_to_slice(&from.data.items) { if it.is_file { _ = collections.array_append(&list, file_clone(it.file)) } }
 
 	forms.set_files_quiet(f, H(input.handle), collections.array_to_slice(&list))
 	collections.array_destroy(&list)

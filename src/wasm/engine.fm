@@ -339,7 +339,7 @@ wt_trap_text :: proc(t: wt_trap, allocator: Allocator = context.allocator) -> st
 	wasm_trap_message(t, &msg)
 	text := trim_nul(msg.data[:msg.size])
 	b    := strings.builder_make(allocator = allocator)
-	strings.builder_write_string(&b, text)
+	_, _ = strings.builder_write_string(&b, text)
 	if !strings.contains(text, "wasm backtrace") {
 		frames: wt_ptr_vec
 		wasm_trap_trace(t, &frames)
@@ -348,9 +348,9 @@ wt_trap_text :: proc(t: wt_trap, allocator: Allocator = context.allocator) -> st
 			f    := wt_frame(frames.data[i])
 			name := wasmtime_frame_func_name(f)
 			if name != nil && name.size > 0 {
-				fmt.write(&b, "\n    at {} (wasm-function[{}]:0x{:x})", string(name.data[:name.size]), wasm_frame_func_index(f), wasm_frame_module_offset(f))
+				_, _ = fmt.write(&b, "\n    at {} (wasm-function[{}]:0x{:x})", string(name.data[:name.size]), wasm_frame_func_index(f), wasm_frame_module_offset(f))
 			} else {
-				fmt.write(&b, "\n    at wasm-function[{}]:0x{:x}", wasm_frame_func_index(f), wasm_frame_module_offset(f))
+				_, _ = fmt.write(&b, "\n    at wasm-function[{}]:0x{:x}", wasm_frame_func_index(f), wasm_frame_module_offset(f))
 			}
 		}
 
@@ -510,8 +510,8 @@ tidy_error :: proc(text: string) -> string {
 	for raw in reasons {
 		r := strings.trim_space(raw)
 		if r == "" do continue
-		if !first { strings.builder_write_string(&b, ": ") }
-		strings.builder_write_string(&b, r)
+		if !first { _, _ = strings.builder_write_string(&b, ": ") }
+		_, _ = strings.builder_write_string(&b, r)
 		first = false
 	}
 
@@ -528,10 +528,10 @@ tidy_error :: proc(text: string) -> string {
 			offset := strings.trim_space(l[colon + 1:dash])
 			fn     := l[dash + 3:]
 			if bang := strings.index_byte(fn, '!'); bang >= 0 && strings.has_prefix(fn, "<unknown>") { fn = fn[bang + 1:] }
-			fmt.write(&b, "\n    at {} ({})", fn, offset)
+			_, _ = fmt.write(&b, "\n    at {} ({})", fn, offset)
 		} else {
-			strings.builder_write_string(&b, "\n    ")
-			strings.builder_write_string(&b, l)
+			_, _ = strings.builder_write_string(&b, "\n    ")
+			_, _ = strings.builder_write_string(&b, l)
 		}
 	}
 
@@ -669,7 +669,7 @@ wt_export :: proc(inst: ^Instance, name: cstring) -> ^Wt_Export {
 		x.func    = ext.of.func
 		x.sig     = wt_sig_of(s.ctx, &x.func)
 	}
-	collections.set(&s.exports, strings.clone(key, context.allocator) or_else "", x)
+	_ = collections.set(&s.exports, strings.clone(key, context.allocator) or_else "", x)
 	return collections.get_ptr(&s.exports, key)
 }
 
@@ -709,7 +709,7 @@ wt_call_indirect :: proc(inst: ^Instance, table_index: u32, buf: []u32, argc: in
 	if !found {
 		_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 		sig = wt_sig_of(s.ctx, &f)
-		collections.set(&s.indirect, key, sig)
+		_ = collections.set(&s.indirect, key, sig)
 	}
 	return wt_call(inst, &f, &sig, buf, argc)
 }

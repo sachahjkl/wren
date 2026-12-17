@@ -105,7 +105,7 @@ compile_offthread :: proc(p: ^Page, f: ^Script_Fetch) {
 	job.ui_loop = p.loop
 	f.compiling = true
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_append(&the_pages.compiler.queue, job)
+	_ = collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 }
@@ -136,9 +136,9 @@ compile_inline_ahead :: proc(p: ^Page, el: base.Handle) {
 	job.url     = clone_heap(u)
 	job.key     = key
 	job.ui_loop = p.loop
-	collections.array_append(&p.scripts.ahead, job)
+	_ = collections.array_append(&p.scripts.ahead, job)
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_append(&the_pages.compiler.queue, job)
+	_ = collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 }
@@ -199,7 +199,7 @@ compile_module_offthread :: proc(p: ^Page, e: ^Module_Entry) -> bool {
 	job.ui_loop = p.loop
 	e.compiling = true
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_append(&the_pages.compiler.queue, job)
+	_ = collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 	return true
@@ -217,7 +217,7 @@ compile_service_start :: proc(p: ^Page, n: int) -> bool {
 	for the_pages.compiler.threads.count < n {
 		t := host.thread_start(compile_main, the_pages, the_pages.compiler.stack, .Below_Normal, "wren-js-compile")
 		if t == nil do break
-		collections.array_append(&the_pages.compiler.threads, t)
+		_ = collections.array_append(&the_pages.compiler.threads, t)
 	}
 
 	return the_pages.compiler.threads.count > 0

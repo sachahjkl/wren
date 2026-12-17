@@ -170,7 +170,7 @@ native_frame :: proc "c" (user: rawptr, _, w, h, delay_ms: u32) -> [^]u8 {
 	px, err := memory.make_slice(u8, int(size), context.allocator)
 	if err != .None { nf.failed = true; return nil }
 	nf.bytes += size
-	collections.append(&nf.frames, Frame {pixels = px, delay_ms = int(delay_ms)})
+	_ = collections.append(&nf.frames, Frame {pixels = px, delay_ms = int(delay_ms)})
 	return raw_data(px)
 }
 

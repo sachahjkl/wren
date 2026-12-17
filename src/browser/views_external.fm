@@ -98,7 +98,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	vw.state.mono_font      = owner.ui.mono_font
 	// (ui.init selected it: the State in use stays the owner's)
 	ui.use(owner.ui)
-	collections.append(&app.view_windows, vw)
+	_ = collections.append(&app.view_windows, vw)
 	return &vw.state, w, vw
 }
 
@@ -218,7 +218,7 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 	w      := vw.win
 	events := collections.array_make(platform.Event, w.events.count, context.temp_allocator)
 
-	for e in collections.to_slice(&w.events) { collections.append(&events, e) }
+	for e in collections.to_slice(&w.events) { _ = collections.append(&events, e) }
 
 	collections.clear(&w.events)
 	asked_close := platform.is_closed(w)

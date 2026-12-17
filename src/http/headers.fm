@@ -38,7 +38,7 @@ headers_clone :: proc(h: Headers, allocator: Allocator = context.allocator) -> H
 }
 
 append_header :: proc(h: ^Headers, name, value: string) {
-	collections.append(&h.list, Header {(strings.clone(name, h.allocator) or_else ""), (strings.clone(value, h.allocator) or_else "")})
+	_ = collections.append(&h.list, Header {(strings.clone(name, h.allocator) or_else ""), (strings.clone(value, h.allocator) or_else "")})
 }
 
 // Replaces every header called `name` by a single one.
@@ -93,7 +93,7 @@ get_header :: proc(h: Headers, name: string, allocator: Allocator = context.temp
 get_all :: proc(h: Headers, name: string, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, 0, allocator)
 
-	for e in collections.to_slice(&h.list) { if base.ascii_equal_fold(e.name, name) { collections.append(&out, e.value) } }
+	for e in collections.to_slice(&h.list) { if base.ascii_equal_fold(e.name, name) { _ = collections.append(&out, e.value) } }
 
 	return collections.to_slice(&out)
 }
@@ -265,7 +265,7 @@ unsafe_request_header_names :: proc(h: Headers, allocator: Allocator = context.t
 
 		for o in collections.to_slice(&out) { if o == lname { dup = true; break } }
 
-		if !dup { collections.append(&out, lname) }
+		if !dup { _ = collections.append(&out, lname) }
 	}
 
 	// byte-lexicographic order, as the specification requires

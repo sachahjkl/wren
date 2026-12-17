@@ -55,7 +55,7 @@ host_profile_wrap :: proc(im: ^Import, env: rawptr) -> (Host_Fn, rawptr) {
 	if !host_profile_enabled() && !base.spans_enabled() do return im.fn, env
 	t, _ := memory.new(Timed, context.allocator)
 	t.module, t.name, t.fn, t.env = im.module, im.name, im.fn, env
-	collections.append(&timed, t)
+	_ = collections.append(&timed, t)
 	return host_timed, rawptr(t)
 }
 
@@ -93,12 +93,12 @@ host_profile_write :: proc() {
 
 	for t in sorted { total_self += t.self_ns }
 
-	fmt.writeln(&sb, "host functions: {:.0f} ms of own time in {} imports", f64(total_self) / 1e6, len(sorted))
-	fmt.writeln(&sb, "{:>10} {:>10} {:>9} {:>9} {:>9}  {}", "self ms", "total ms", "calls", "us/call", "max ms", "import")
+	_, _ = fmt.writeln(&sb, "host functions: {:.0f} ms of own time in {} imports", f64(total_self) / 1e6, len(sorted))
+	_, _ = fmt.writeln(&sb, "{:>10} {:>10} {:>9} {:>9} {:>9}  {}", "self ms", "total ms", "calls", "us/call", "max ms", "import")
 
 	for t, i in sorted {
 		if i >= 60 || t.calls == 0 do break
-		fmt.writeln(&sb, "{:>10.1f} {:>10.1f} {:>9} {:>9.2f} {:>9.2f}  {}.{}", f64(t.self_ns) / 1e6, f64(t.total_ns) / 1e6, t.calls, f64(t.self_ns) / 1e3 / f64(t.calls), f64(t.max_ns) / 1e6, t.module, t.name)
+		_, _ = fmt.writeln(&sb, "{:>10.1f} {:>10.1f} {:>9} {:>9.2f} {:>9.2f}  {}.{}", f64(t.self_ns) / 1e6, f64(t.total_ns) / 1e6, t.calls, f64(t.self_ns) / 1e3 / f64(t.calls), f64(t.max_ns) / 1e6, t.module, t.name)
 	}
 
 	_ = os.write_entire_file(host_profile_path, transmute([]byte) strings.to_string(&sb))

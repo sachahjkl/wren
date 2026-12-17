@@ -239,6 +239,59 @@ blocking_jobs_run_off_thread_and_complete_on_loop :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+blocking_jobs_submit_while_admission_is_busy :: proc(t: ^testing.T) {
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 1)
+	defer blocking_destroy(&pool)
+
+	Probe :: struct {
+		pool: ^Blocking_Pool,
+		submitted: sync.Sema,
+		completed: int,
+	}
+	probe := Probe {pool = &pool}
+	sync.mutex_lock(&pool.mu)
+	producer := thread_start(proc(data: rawptr) {
+			probe := (^Probe)(data)
+			run_blocking(probe.pool, proc(_: rawptr) {}, proc(data: rawptr) { (^Probe)(data).completed += 1 }, probe)
+			sync.sema_post(&probe.submitted)
+		}, &probe)
+	submitted := producer != nil && sync.sema_wait_with_timeout(&probe.submitted, 10 * time.Second)
+	sync.mutex_unlock(&pool.mu)
+	thread_join(producer)
+	testing.expect(t, submitted, "submission does not wait for the worker lock")
+	blocking_settle(&pool)
+	testing.expect_value(t, probe.completed, 1)
+}
+
+@(test)
+blocking_jobs_hand_over_admission_before_work :: proc(t: ^testing.T) {
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 2)
+	defer blocking_destroy(&pool)
+
+	Probe :: struct { started, release: sync.Sema }
+	probe: Probe
+	work :: proc(data: rawptr) {
+		probe := (^Probe)(data)
+		sync.sema_post(&probe.started)
+		sync.sema_wait(&probe.release)
+	}
+	run_blocking(&pool, work, nil, &probe)
+	first := sync.sema_wait_with_timeout(&probe.started, 10 * time.Second)
+	run_blocking(&pool, work, nil, &probe)
+	second := sync.sema_wait_with_timeout(&probe.started, 10 * time.Second)
+	sync.sema_post(&probe.release, 2)
+	testing.expect(t, first && second, "a second worker admits work before the first one finishes")
+}
+
 // The loop says whom the callbacks that drew something worked for: the browser's (counted), each page once; quiet ones not.
 @(test)
 ran_take_names_whom_the_callbacks_worked_for :: proc(t: ^testing.T) {
@@ -284,6 +337,9 @@ blocking_jobs_never_started_are_discarded :: proc(t: ^testing.T) {
 	blocking_destroy(&pool)
 	loop_drain(&l)
 	testing.expect_value(t, j.discarded, 3)
+	testing.expect_value(t, j.done, 0)
+	run_blocking(&pool, proc(data: rawptr) { (^Job)(data).done += 1 }, nil, &j, proc(data: rawptr) { (^Job)(data).discarded += 1 })
+	testing.expect_value(t, j.discarded, 4)
 	testing.expect_value(t, j.done, 0)
 }
 

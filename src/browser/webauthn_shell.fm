@@ -6,6 +6,7 @@
 // NotAllowedError, as when the dialog is dismissed). A page's get asks the Vault first (passkey_choice.odin).
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:strings"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
@@ -37,30 +38,39 @@ webauthn_shell_init :: proc(app: ^App) {
 	}
 	// a security key's PIN, touch or account prompt opens on the ceremony's thread: wake the UI loop with the
 	// process-safe App pointer (thread-local the_app is nil on worker threads)
+	_ = ui.chores()
 	webauthn.pin_wake_set(proc "contextless" (user: rawptr) {
 			context = base.process_context()
-			app    := (^App)(user)
+			app := (^App)(user)
 			if app == nil do return
-			host.post(&app.loop, proc(data: rawptr) {
-					app := (^App)(data)
-					if app != nil && the_app == app { request_frames(app, 2) }
-				}, app)
+			allocator := base.process_allocator()
+			prompts := memory.new(Key_Prompts, allocator) or { return }
+			prompts^ = {
+				.app, pin = webauthn.pin_question(allocator),
+				choose = webauthn.choose_question(allocator), touch = webauthn.touch_question(allocator),
+			}
+			host.post(&app.loop, webauthn_prompts_received, prompts)
 		}, app)
 }
 
 webauthn_shell_destroy :: proc(app: ^App) {
 	app.pages.webauthn_embedder = {}
-	passkey_choice_reset(app)
+	passkey_choice_destroy(app)
 	webauthn.pin_dismiss() // (a ceremony that waits for a PIN or account stops waiting)
 	ui.line_edit_wipe(&app.key_pin.field)
 	page.webauthn_shutdown(app.page_settings.authn.cancel_grace_ms) // cancels what still waits and joins its threads, before the loop goes
 	webauthn.pin_wake_set(nil, nil)
+	host.discard_posted(&app.loop, webauthn_prompts_received, webauthn_prompts_free)
+	webauthn_prompts_free(app.key_pin.prompts)
+	webauthn_answer_free(app.key_pin.pending)
+	app.key_pin.prompts, app.key_pin.pending = nil, nil
 }
 
 // The address bar's chip while the current page waits for a passkey dialog.
-webauthn_chip :: proc(_: ^App, t: ^Tab) {
+webauthn_chip :: proc(app: ^App, t: ^Tab) {
 	if t == nil || t.page == nil do return
-	pending, create, rp_id := page.webauthn_pending(t.page)
+	promise: u64
+	pending, create, rp_id := page.webauthn_pending(t.page, &promise)
 	if !pending do return
 	em := ui.font_size()
 	ui.space(ui.TOOL_GAP)
@@ -70,7 +80,18 @@ webauthn_chip :: proc(_: ^App, t: ^Tab) {
 		b     := ui.button("webauthn_chip", label)
 		what  := create ?"create a passkey for": "sign in with a passkey of"
 		tip(b, fmt.temp("This page asked to {} {}. Follow the passkey prompt, or click here to cancel the request.", what, rp_id))
-		if b.clicked { page.webauthn_cancel(t.page) }
+		if b.clicked {
+			Effect :: struct { app: ^App, tab: u64, tag: u32, promise: u64 }
+			effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+			effect^ = {app, t.id, t.page.tag, promise}
+			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					tab := tab_find(effect.app, effect.tab)
+					if tab != nil && tab.page != nil && tab.page.tag == effect.tag {
+						page.webauthn_cancel(tab.page, effect.promise)
+					}
+				})
+		}
 	}
 }
 
@@ -78,6 +99,10 @@ webauthn_chip :: proc(_: ^App, t: ^Tab) {
 // touch. Each is open while a ceremony waits for it, one at a time: the account is chosen after the key's touch, the
 // touch waits after the PIN.
 Key_Pin_Dialog :: struct {
+	prompts:       ^Key_Prompts,
+	pending:       ^Key_Answer,
+	answered_pin:  u64,
+	answered_choose: u64,
 	number:        u64, // the PIN question it shows (0: none)
 	field:         ui.Line_Edit,
 	reveal:        bool,
@@ -90,6 +115,74 @@ Key_Pin_Dialog :: struct {
 	touch_cancelled: u64, // the wait the person gave up: its view stays closed until its ceremony ends it
 }
 
+@(private = "file")
+Key_Prompts :: struct {
+	app:    ^App,
+	pin:    webauthn.Pin_Question,
+	choose: webauthn.Choose_Question,
+	touch:  webauthn.Touch_Question,
+}
+
+@(private = "file")
+webauthn_prompts_free :: proc(data: rawptr) {
+	prompts := (^Key_Prompts)(data)
+	if prompts == nil do return
+	allocator := base.process_allocator()
+	webauthn.pin_question_destroy(&prompts.pin, allocator)
+	webauthn.choose_question_destroy(&prompts.choose, allocator)
+	webauthn.touch_question_destroy(&prompts.touch, allocator)
+	memory.free(prompts, allocator)
+}
+
+@(private = "file")
+webauthn_prompts_received :: proc(data: rawptr) {
+	prompts := (^Key_Prompts)(data)
+	app := prompts.app
+	if the_app != app { webauthn_prompts_free(prompts); return }
+	webauthn_prompts_free(app.key_pin.prompts)
+	app.key_pin.prompts = prompts
+	request_frames(app, 2)
+}
+
+@(private = "file")
+Key_Answer_Kind :: enum { Pin, Choose, Touch }
+
+@(private = "file")
+Key_Answer :: struct {
+	kind:   Key_Answer_Kind,
+	number: u64,
+	code:   int,
+	pin:    [webauthn.PIN_MAX]u8,
+	length: int,
+}
+
+@(private = "file")
+webauthn_answer_free :: proc(answer: ^Key_Answer) {
+	if answer == nil do return
+	memory.zero_explicit(raw_data(answer.pin[:]), len(answer.pin))
+	memory.free(answer, base.process_allocator())
+}
+
+@(private = "file")
+webauthn_answer_send :: proc(data: rawptr) {
+	answer := (^Key_Answer)(data)
+	defer webauthn_answer_free(answer)
+	switch answer.kind {
+	case .Pin: webauthn.pin_answer(answer.number, string(answer.pin[:answer.length]), answer.length > 0)
+	case .Choose: webauthn.choose_answer(answer.number, max(answer.code, 0), answer.code >= 0)
+	case .Touch: webauthn.touch_cancel(answer.number)
+	}
+}
+
+@(private = "file")
+webauthn_answer_queue :: proc(dialog: ^Key_Pin_Dialog, kind: Key_Answer_Kind, number: u64, code: int, pin := "") {
+	webauthn_answer_free(dialog.pending)
+	answer := memory.new(Key_Answer, base.process_allocator()) or { dialog.pending = nil; return }
+	answer^ = {.kind, .number, .code}
+	if len(pin) <= len(answer.pin) { answer.length = copy(answer.pin[:], transmute([]u8)(pin)) }
+	dialog.pending = answer
+}
+
 // Each frame of each window: the answers to the key's questions, then the view of the question open.
 webauthn_pin_build :: proc(app: ^App) {
 	// (the Vault's passkeys or the platform: asked before a platform ceremony starts, so never with its PIN or touch)
@@ -97,35 +190,34 @@ webauthn_pin_build :: proc(app: ^App) {
 	d := &app.key_pin
 	if code, number, ok := window_view_ended(app, &d.pin_view, KEY_PIN_VIEW); ok {
 		// (OK with a PIN typed; anything else refuses: Cancel, Escape, the close cross)
-		if code != ui.VIEW_CANCELLED && strings.trim_space(ui.line_edit_string(&d.field)) != "" {
-			webauthn.pin_answer(number, ui.line_edit_string(&d.field), true)
-		} else {
-			webauthn.pin_answer(number, "", false)
-		}
+		pin := ui.line_edit_string(&d.field)
+		webauthn_answer_queue(d, .Pin, number, code, code != ui.VIEW_CANCELLED && strings.trim_space(pin) != "" ?pin: "")
 		ui.line_edit_wipe(&d.field)
+		d.answered_pin = number
 	}
 	if code, number, ok := window_view_ended(app, &d.choose_view, KEY_CHOOSE_VIEW); ok {
-		if code >= 0 { webauthn.choose_answer(number, code, true) } else { webauthn.choose_answer(number, 0, false) }
+		webauthn_answer_queue(d, .Choose, number, code)
+		d.answered_choose = number
 	}
 	if _, number, ok := window_view_ended(app, &d.touch_view, KEY_TOUCH_VIEW); ok {
-		webauthn.touch_cancel(number)
+		webauthn_answer_queue(d, .Touch, number, 0)
 		d.touch_cancelled = number
 	}
-	q := webauthn.pin_question()
-	defer webauthn.pin_question_destroy(&q)
-	if q.number != d.number {
+	if d.pending != nil {
+		if ui.chore_submit(webauthn_answer_send, d.pending) { d.pending = nil }
+		else { request_frames(app, 2) }
+	}
+	if d.prompts == nil do return
+	pin_key := d.prompts.pin.number
+	if pin_key == d.answered_pin { pin_key = 0 }
+	if pin_key != d.number {
 		// (a new question, or the old one over: what was typed for another goes)
 		ui.line_edit_wipe(&d.field)
-		d.number, d.reveal, d.focus = q.number, false, true
+		d.number, d.reveal, d.focus = pin_key, false, true
 	}
-	cq := webauthn.choose_question()
-	defer webauthn.choose_question_destroy(&cq)
-	if cq.number != d.choose_number { d.choose_number, d.choose_sel = cq.number, 0 }
-	tq := webauthn.touch_question()
-	defer webauthn.touch_question_destroy(&tq)
-	pin_key       := q.number
-	choose_key    := pin_key == 0 ?cq.number: 0
-	touch_key: u64 = pin_key == 0 && choose_key == 0 && tq.number != d.touch_cancelled ?tq.number: 0
+	choose_key := pin_key == 0 && d.prompts.choose.number != d.answered_choose ?d.prompts.choose.number: 0
+	if choose_key != d.choose_number { d.choose_number, d.choose_sel = choose_key, 0 }
+	touch_key := pin_key == 0 && choose_key == 0 && d.prompts.touch.number != d.touch_cancelled ?d.prompts.touch.number: 0
 	window_view_follow(app, &d.pin_view, KEY_PIN_VIEW, app, pin_key)
 	window_view_follow(app, &d.choose_view, KEY_CHOOSE_VIEW, app, choose_key)
 	window_view_follow(app, &d.touch_view, KEY_TOUCH_VIEW, app, touch_key)
@@ -134,9 +226,8 @@ webauthn_pin_build :: proc(app: ^App) {
 // The key's PIN (views.odin): OK ends it with the PIN typed, in its field.
 key_pin_view :: proc(v: ^ui.View, app: ^App) {
 	d := &app.key_pin
-	q := webauthn.pin_question()
-	defer webauthn.pin_question_destroy(&q)
-	if q.number == 0 do return // (over: webauthn_pin_build closes it)
+	if d.prompts == nil || d.number == 0 do return
+	q := d.prompts.pin
 	em := ui.font_size()
 	submit, cancel := false, false
 	ui.next({width = ui.fill(), height = ui.fill()})
@@ -177,9 +268,8 @@ key_pin_view :: proc(v: ^ui.View, app: ^App) {
 // gets NotAllowedError).
 key_choose_view :: proc(v: ^ui.View, app: ^App) {
 	d := &app.key_pin
-	q := webauthn.choose_question()
-	defer webauthn.choose_question_destroy(&q)
-	if q.number == 0 do return // (over: webauthn_pin_build closes it)
+	if d.prompts == nil || d.choose_number == 0 do return
+	q := d.prompts.choose
 	n := len(q.accounts)
 	d.choose_sel = clamp(d.choose_sel, 0, max(n - 1, 0))
 	em     := ui.font_size()
@@ -217,10 +307,10 @@ key_choose_view :: proc(v: ^ui.View, app: ^App) {
 
 // While the key waits for the person's touch (after its PIN, or at once): what to do, and a Cancel that stops the
 // ceremony.
-key_touch_view :: proc(v: ^ui.View, _: ^App) {
-	q := webauthn.touch_question()
-	defer webauthn.touch_question_destroy(&q)
-	if q.number == 0 do return // (over: webauthn_pin_build closes it)
+key_touch_view :: proc(v: ^ui.View, app: ^App) {
+	if app.key_pin.prompts == nil do return
+	q := app.key_pin.prompts.touch
+	if q.number == 0 do return
 	em := ui.font_size()
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###kt_scroll") {

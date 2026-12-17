@@ -143,10 +143,10 @@ gpu_device_changed :: proc(g: ^Gpu, gen: u64) {
 		// the contents come back from the bitmap when it holds them, else the canvas starts empty
 		bmp := g.ctx.bmp
 		if g.mirror_ok && bmp != nil && len(bmp.pix) == g.w * g.h * 4 {
-			collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {0, 0, i32(g.w), i32(g.h)}, pix = g.pixels.count})
-			collections.append_slice(&g.pixels, bmp.pix)
+			_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {0, 0, i32(g.w), i32(g.h)}, pix = g.pixels.count})
+			_ = collections.append_slice(&g.pixels, bmp.pix)
 		} else {
-			collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
+			_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
 		}
 	}
 }
@@ -182,7 +182,7 @@ gpu_reset :: proc(g: ^Gpu) {
 	gpu_begin(g)
 	gpu_drop_pending(g)
 	g.clip_epoch += 1
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
 	g.mirror_ok = false
 }
 
@@ -210,27 +210,27 @@ gpu_source_index :: proc(g: ^Gpu, src: Gpu_Source) -> (idx: i32, linear: bool, s
 
 		for r in collections.to_slice(&src.canvas.readers) { if r == g { found = true; break } }
 
-		if !found { collections.append(&src.canvas.readers, g); collections.append(&g.reads_from, src.canvas) }
+		if !found { _ = collections.append(&src.canvas.readers, g); _ = collections.append(&g.reads_from, src.canvas) }
 	}
 	if src.kind == .Video { g.flush_now = true }
-	collections.append(&g.sources, s)
-	collections.append(&g.source_tex, tex)
-	collections.append(&g.source_lin, lin)
-	collections.append(&g.source_size, size2)
+	_ = collections.append(&g.sources, s)
+	_ = collections.append(&g.source_tex, tex)
+	_ = collections.append(&g.source_lin, lin)
+	_ = collections.append(&g.source_size, size2)
 	return i32(g.sources.count - 1), lin, size2, true
 }
 
 @(private)
 gpu_paint_add :: proc(g: ^Gpu, p: Gpu_Paint) -> u32 {
 	if n := g.paints.count; n > 0 && g.paints.data[n - 1] == p { return u32(n - 1) }
-	collections.append(&g.paints, p)
+	_ = collections.append(&g.paints, p)
 	return u32(g.paints.count - 1)
 }
 
 // Appends an instance to the draw that is open when it has the same state, else opens a new one.
 @(private)
 gpu_add_draw :: proc(g: ^Gpu, inst: Gpu_Inst, op: u8, source: i32, clip: i32, scissor: [4]i32) {
-	collections.append(&g.insts, inst)
+	_ = collections.append(&g.insts, inst)
 	g.stats.insts += 1
 	if n := g.cmds.count; n > 0 {
 		c := &g.cmds.data[n - 1]
@@ -239,7 +239,7 @@ gpu_add_draw :: proc(g: ^Gpu, inst: Gpu_Inst, op: u8, source: i32, clip: i32, sc
 			return
 		}
 	}
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Draw, .op, .source, .clip, box = scissor, first = g.insts.count - 1, count = 1})
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Draw, .op, .source, .clip, box = scissor, first = g.insts.count - 1, count = 1})
 }
 
 @(private)
@@ -382,8 +382,8 @@ gpu_stops_add :: proc(g: ^Gpu, gr: ^Gradient) -> (first, n: u32) {
 	first = u32(g.stops.count)
 
 	for s in collections.to_slice(&gr.stops) {
-		collections.append(&g.stops, s.color)
-		collections.append(&g.stops, [4]f32 {f32(s.offset), 0, 0, 0})
+		_ = collections.append(&g.stops, s.color)
+		_ = collections.append(&g.stops, [4]f32 {f32(s.offset), 0, 0, 0})
 	}
 
 	return first, n
@@ -475,7 +475,7 @@ gpu_make_inst :: proc(g: ^Gpu, gm: ^Gpu_Geom, paint: u32, op: u8, alpha: f32, un
 	nb   := u32(gm.bands)
 	if gm.blob != nil {
 		base = u32(g.heap.count)
-		collections.append_slice(&g.heap, gm.blob.heap)
+		_ = collections.append_slice(&g.heap, gm.blob.heap)
 		nb = u32(gm.blob.bands)
 	}
 	return Gpu_Inst {
@@ -558,7 +558,7 @@ gpu_draw :: proc(c: ^Context, geoms: []Gpu_Geom, paint: u32, src: i32, _: bool =
 	layer        := g.next_layer
 	g.next_layer += 1
 	g.stats.layers += 1
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = layer, box = lbox})
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = layer, box = lbox})
 
 	for &gm in geoms {
 		b := [4]f64 {max(gm.box[0] - 1, f64(lx0)), max(gm.box[1] - 1, f64(ly0)), min(gm.box[2] + 1, f64(lx1)), min(gm.box[3] + 1, f64(ly1))}
@@ -568,35 +568,35 @@ gpu_draw :: proc(c: ^Context, geoms: []Gpu_Geom, paint: u32, src: i32, _: bool =
 		gpu_add_draw(g, inst, 0, src, 0, lbox)
 	}
 
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = layer})
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = layer})
 	cur := layer
 	if filtered {
 		for op in st.filter {
 			switch op.kind {
 			case .Blur:
 				nl := g.next_layer; g.next_layer += 1
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = nl, id2 = cur, sigma = f32(op.amount * scale)})
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = nl, id2 = cur, sigma = f32(op.amount * scale)})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			case .Drop_Shadow:
 				// the blurred alpha, tinted and moved, under the shape
 				bl := g.next_layer; g.next_layer += 1
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = bl, id2 = cur, sigma = f32(op.amount * scale)})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = bl, id2 = cur, sigma = f32(op.amount * scale)})
 				nl := g.next_layer; g.next_layer += 1
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = nl, box = lbox})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Begin, id = nl, box = lbox})
 				ox, oy := int(math.round(op.ox * scale)), int(math.round(op.oy * scale))
 				gpu_layer_image(g, bl, lbox, {i32(ox), i32(oy)}, premultiply(op.color), true, 0, 0, lbox, 0)
 				gpu_layer_image(g, cur, lbox, {}, {}, false, 0, 0, lbox, 0)
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = nl})
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = bl})
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_End, id = nl})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = bl})
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			case .Brightness, .Contrast, .Grayscale, .Hue_Rotate, .Invert, .Opacity, .Saturate, .Sepia:
 				nl := g.next_layer; g.next_layer += 1
 				cm := Gpu_Cmd {kind = .Layer_Fx, fx = .Matrix, id = nl, id2 = cur}
 				cm.color_matrix = filter_matrix(op)
-				collections.append(&g.cmds, cm)
-				collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+				_ = collections.append(&g.cmds, cm)
+				_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 				cur = nl
 			}
 		}
@@ -604,12 +604,12 @@ gpu_draw :: proc(c: ^Context, geoms: []Gpu_Geom, paint: u32, src: i32, _: bool =
 	cbox := [4]i32 {i32(d.bx0), i32(d.by0), i32(d.bx1), i32(d.by1)}
 	if shadow {
 		sg := g.next_layer; g.next_layer += 1
-		collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = sg, id2 = cur, sigma = f32(max(st.shadow.blur, 0) * 0.5)})
+		_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Fx, fx = .Blur, id = sg, id2 = cur, sigma = f32(max(st.shadow.blur, 0) * 0.5)})
 		gpu_layer_image(g, sg, lbox, {i32(sx), i32(sy)}, premultiply(st.shadow.color), true, u8(d.op), d.clip_id, cbox, d.unbounded ?1: 0)
-		collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = sg})
+		_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = sg})
 	}
 	gpu_layer_image(g, cur, lbox, {}, {}, false, u8(d.op), d.clip_id, cbox, d.unbounded ?1: 0)
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Layer_Free, id = cur})
 	gpu_check_limits(g)
 }
 

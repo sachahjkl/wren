@@ -33,7 +33,7 @@ hit_node :: proc(c: ^Ctx, bi: i32) -> base.Handle {
 @(private)
 push_item :: proc(c: ^Ctx, it: Display_Item) {
 	if c.l.frames_on && c.l.spaces.data[it.space].kind == .Flow { push_flow_item(c, it); return }
-	if c.dl_out != nil { collections.append(c.dl_out, it) } else { collections.append(&c.l.items, it) }
+	if c.dl_out != nil { _ = collections.append(c.dl_out, it) } else { _ = collections.append(&c.l.items, it) }
 }
 
 @(private)
@@ -52,7 +52,7 @@ emit_box :: proc(p: ^Paint_Ctx, bi: i32) {
 	if .Root in b.flags do return
 	if b.kind == .Inline do return
 	if .Hidden in b.flags {
-		if .Scroll in b.flags && has_bars(c.l, bi) { collections.append(p.scrollers, bi) }
+		if .Scroll in b.flags && has_bars(c.l, bi) { _ = collections.append(p.scrollers, bi) }
 		return
 	}
 	cs     := b.cs
@@ -73,8 +73,8 @@ emit_box :: proc(p: ^Paint_Ctx, bi: i32) {
 		push_item(c, it)
 	}
 	if .Multicol in b.fx { emit_column_rules(c, bi) }
-	if cs.outline_width > 0 { collections.append(p.outlines, bi) }
-	if has_bars(c.l, bi) { collections.append(p.scrollers, bi) }
+	if cs.outline_width > 0 { _ = collections.append(p.outlines, bi) }
+	if has_bars(c.l, bi) { _ = collections.append(p.scrollers, bi) }
 }
 
 // A box that scrolls, or has a gutter for its classic bars (overflow: scroll draws its bar with nothing to scroll).
@@ -153,7 +153,7 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 				if .Right_Edge in f.flags { it.flags += { .Right_Edge } }
 				if .Vertical in f.flags { it.flags += { .Vertical } }
 				push_item(c, it)
-				if ib.cs.outline_width > 0 && .Left_Edge in f.flags { collections.append(p.outlines, f.box) }
+				if ib.cs.outline_width > 0 && .Left_Edge in f.flags { _ = collections.append(p.outlines, f.box) }
 			case .Atomic:
 				k         := &c.l.boxes.data[f.box]
 				enclosing := NONE
@@ -178,7 +178,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	push_children :: proc(c: ^Ctx, stack: ^collections.Array(i32), x: i32) {
 		n := stack.count
 
-		for ch := c.l.boxes.data[x].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(stack, ch) }
+		for ch := c.l.boxes.data[x].first; ch != NONE; ch = c.l.boxes.data[ch].next { _ = collections.append(stack, ch) }
 
 		for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 	}
@@ -235,7 +235,7 @@ emit_own_lines :: proc(p: ^Paint_Ctx, x: i32) {
 		emit_lines(p, x, NONE)
 		inf := &c.l.inc.info.data[x]
 		inf.items, inf.items_gen = {start, i32(out.count)}, c.l.inc.dl_gen
-		if c.dl_fix != nil { collections.append(c.dl_fix, x) }
+		if c.dl_fix != nil { _ = collections.append(c.dl_fix, x) }
 	}
 }
 
@@ -272,7 +272,7 @@ paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 		dpos  := collections.array_make(Z_Entry, 0, context.temp_allocator)
 		stack := collections.array_make(i32, 32, context.temp_allocator)
 
-		for ch := c.l.boxes.data[bi].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
+		for ch := c.l.boxes.data[bi].first; ch != NONE; ch = c.l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 		slice.reverse(collections.to_slice(&stack))
 
@@ -281,13 +281,13 @@ paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 			b := &c.l.boxes.data[x]
 			if .Stacking in b.flags {
 				z := b.cs.z_auto ?0: b.cs.z_index
-				if z < 0 { collections.append(&dneg, Z_Entry { x, z }) } else if z == 0 { collections.append(&dzero, x) } else { collections.append(&dpos, Z_Entry { x, z }) }
+				if z < 0 { _ = collections.append(&dneg, Z_Entry { x, z }) } else if z == 0 { _ = collections.append(&dzero, x) } else { _ = collections.append(&dpos, Z_Entry { x, z }) }
 				continue
 			}
-			if .Positioned in b.flags { collections.append(&dzero, x) }
+			if .Positioned in b.flags { _ = collections.append(&dzero, x) }
 			n := stack.count
 
-			for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
+			for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 			slice.reverse(collections.to_slice(&stack)[n:])
 		}
@@ -299,7 +299,7 @@ paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 			kept.key     = dl_walks_key(c.l)
 			kept.walk_ok = false
 			collections.clear(&kept.neg); collections.clear(&kept.zero); collections.clear(&kept.pos)
-			collections.append_slice(&kept.neg, neg); collections.append_slice(&kept.zero, zero); collections.append_slice(&kept.pos, pos)
+			_ = collections.append_slice(&kept.neg, neg); _ = collections.append_slice(&kept.zero, zero); _ = collections.append_slice(&kept.pos, pos)
 		}
 	}
 

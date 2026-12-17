@@ -179,7 +179,7 @@ set_clip :: proc(e: ^Effects, ci: i32) {
 	if ci == e.clip do return
 	want := collections.array_make(i32, 8, context.temp_allocator)
 
-	for c := ci; c != lay.NONE; c = e.l.clips.data[c].parent { collections.append(&want, c) }
+	for c := ci; c != lay.NONE; c = e.l.clips.data[c].parent { _ = collections.append(&want, c) }
 
 	for i, j := 0, want.count - 1; i < j; i, j = i + 1, j - 1 { want.data[i], want.data[j] = want.data[j], want.data[i] }
 
@@ -205,7 +205,7 @@ set_clip :: proc(e: ^Effects, ci: i32) {
 		set_xform(e, e.l.spaces.data[cl.space].xform)
 		r := draw.rect_shift(to_rect(cl.rect), e.v.offsets[cl.space] + e.origin)
 		if cl.radii == {} { draw.push_clip(e.dc, r) } else { draw.push_clip_rounded(e.dc, r, cl.radii) }
-		collections.append(&e.chain, c)
+		_ = collections.append(&e.chain, c)
 	}
 
 	e.clip = ci
@@ -369,18 +369,18 @@ css_filters :: proc(ops: []style.Filter_Op, scale: f32) -> []draw.Filter {
 
 	for f in ops {
 		switch f.kind {
-		case .Blur: collections.append(&out, draw.filter_blur(f.v * scale))
-		case .Brightness: collections.append(&out, draw.filter_brightness(f.v))
-		case .Contrast: collections.append(&out, draw.filter_contrast(f.v))
-		case .Grayscale: collections.append(&out, draw.filter_grayscale(f.v))
-		case .Hue_Rotate: collections.append(&out, draw.filter_hue_rotate(turn.from_radians(f.v)))
-		case .Invert: collections.append(&out, draw.filter_invert(f.v))
-		case .Opacity: collections.append(&out, draw.filter_opacity(f.v))
-		case .Saturate: collections.append(&out, draw.filter_saturate(f.v))
-		case .Sepia: collections.append(&out, draw.filter_sepia(f.v))
+		case .Blur: _ = collections.append(&out, draw.filter_blur(f.v * scale))
+		case .Brightness: _ = collections.append(&out, draw.filter_brightness(f.v))
+		case .Contrast: _ = collections.append(&out, draw.filter_contrast(f.v))
+		case .Grayscale: _ = collections.append(&out, draw.filter_grayscale(f.v))
+		case .Hue_Rotate: _ = collections.append(&out, draw.filter_hue_rotate(turn.from_radians(f.v)))
+		case .Invert: _ = collections.append(&out, draw.filter_invert(f.v))
+		case .Opacity: _ = collections.append(&out, draw.filter_opacity(f.v))
+		case .Saturate: _ = collections.append(&out, draw.filter_saturate(f.v))
+		case .Sepia: _ = collections.append(&out, draw.filter_sepia(f.v))
 		case .Drop_Shadow:
 			sh := f.shadow
-			collections.append(&out, draw.filter_drop_shadow(draw.Vec2 {sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
+			_ = collections.append(&out, draw.filter_drop_shadow(draw.Vec2 {sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
 		case .Url:
 		}
 	}
@@ -445,7 +445,7 @@ open_group :: proc(e: ^Effects, c: i32) {
 		if !open_plane(e, c, &og, gp.bounds) {
 			og.hidden = true
 			e.hide   += 1
-			collections.append(&e.open, og)
+			_ = collections.append(&e.open, og)
 			return
 		}
 	}
@@ -509,7 +509,7 @@ open_group :: proc(e: ^Effects, c: i32) {
 		set_xform(e, box_xf)
 		draw.backdrop_draw(e.dc, bd, bd_rect, bd_radii)
 	}
-	collections.append(&e.open, og)
+	_ = collections.append(&e.open, og)
 }
 
 @(private)
@@ -545,7 +545,7 @@ set_group :: proc(e: ^Effects, g: i32) {
 	// the chain of groups `g` is in, outermost first
 	want := collections.array_make(i32, 8, context.temp_allocator)
 
-	for c := g; c != lay.NONE; c = e.l.groups.data[c].parent { collections.append(&want, c) }
+	for c := g; c != lay.NONE; c = e.l.groups.data[c].parent { _ = collections.append(&want, c) }
 
 	for i, j := 0, want.count - 1; i < j; i, j = i + 1, j - 1 { want.data[i], want.data[j] = want.data[j], want.data[i] }
 

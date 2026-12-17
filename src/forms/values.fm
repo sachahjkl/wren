@@ -38,7 +38,7 @@ strip_newlines :: proc(s: string) -> string {
 	if strings.index_any(s, "\r\n") < 0 do return s
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for i in 0..<len(s) { if s[i] != '\r' && s[i] != '\n' { strings.builder_write_byte(&sb, s[i]) } }
+	for i in 0..<len(s) { if s[i] != '\r' && s[i] != '\n' { _ = strings.builder_write_byte(&sb, s[i]) } }
 
 	return strings.to_string(&sb)
 }
@@ -63,8 +63,8 @@ collapse_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) ->
 
 	for i in 0..<len(s) {
 		if is_ascii_ws(s[i]) { pending = strings.builder_len(&sb) > 0; continue }
-		if pending { strings.builder_write_byte(&sb, ' '); pending = false }
-		strings.builder_write_byte(&sb, s[i])
+		if pending { _ = strings.builder_write_byte(&sb, ' '); pending = false }
+		_ = strings.builder_write_byte(&sb, s[i])
 	}
 
 	return strings.to_string(&sb)
@@ -77,11 +77,11 @@ normalize_newlines :: proc(s: string, allocator: Allocator = context.temp_alloca
 
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
-			strings.builder_write_byte(&sb, '\n')
+			_ = strings.builder_write_byte(&sb, '\n')
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 			continue
 		}
-		strings.builder_write_byte(&sb, s[i])
+		_ = strings.builder_write_byte(&sb, s[i])
 	}
 
 	return strings.to_string(&sb)
@@ -197,9 +197,9 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 		first := true
 
 		for part in strings.split_iterator(&parts, ",") {
-			if !first { strings.builder_write_byte(&sb, ',') }
+			if !first { _ = strings.builder_write_byte(&sb, ',') }
 			first = false
-			strings.builder_write_string(&sb, trim_ascii_ws(part))
+			_, _ = strings.builder_write_string(&sb, trim_ascii_ws(part))
 		}
 
 		return strings.to_string(&sb)
@@ -247,7 +247,7 @@ child_text :: proc(f: ^Forms, h: base.Handle) -> string {
 
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		cn := dom.get(f.doc, ch)
-		if cn.kind == .Text { strings.builder_write_string(&sb, cn.text) }
+		if cn.kind == .Text { _, _ = strings.builder_write_string(&sb, cn.text) }
 	}
 
 	return strings.to_string(&sb)
@@ -590,16 +590,16 @@ option_value :: proc(f: ^Forms, o: base.Handle) -> string {
 option_text :: proc(f: ^Forms, o: base.Handle) -> string {
 	sb    := strings.builder_make(0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.append(&stack, o)
+	_ = collections.append(&stack, o)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
 		n   := dom.get(f.doc, cur)
 		if n == nil do continue
-		if n.kind == .Text { strings.builder_write_string(&sb, n.text); continue }
+		if n.kind == .Text { _, _ = strings.builder_write_string(&sb, n.text); continue }
 		if n.kind == .Element && (n.name == "script") && cur != o do continue
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { _ = collections.append(&stack, ch) }
 	}
 
 	return collapse_ws(strings.to_string(&sb))
@@ -835,7 +835,7 @@ set_files_quiet :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	keep := min(len(list), f.settings.upload_max_files)
 
 	for i in 0..<len(list) {
-		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
+		if i < keep { _ = collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
 
 	changed(f, h)
@@ -858,7 +858,7 @@ set_files :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	collections.clear(&c.files)
 
 	for i in 0..<len(list) {
-		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
+		if i < keep { _ = collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
 
 	c.user_validity = true

@@ -72,11 +72,11 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 			if content, ok := collections.map_get(&d.templates, h); ok && dom.get(d, content) != nil { src = content }
 		}
 
-		for ch := dom.get(d, src).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(stack, Step { h = ch }) }
+		for ch := dom.get(d, src).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.array_append(stack, Step { h = ch }) }
 	}
-	if outer { collections.array_append(&stack, Step { .h }) } else {
+	if outer { _ = collections.array_append(&stack, Step { .h }) } else {
 		push_children(d, &stack, h)
-		if n := dom.get(d, h); n != nil && n.kind == .Element && wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step { h = n.shadow, template = true }) }
+		if n := dom.get(d, h); n != nil && n.kind == .Element && wants_shadow(d, shadow, n.shadow) { _ = collections.array_append(&stack, Step { h = n.shadow, template = true }) }
 	}
 
 	for stack.count > 0 {
@@ -84,52 +84,52 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		n := dom.get(d, s.h)
 		if n == nil do continue
 		if s.template {
-			if s.close { strings.builder_write_string(b, "</template>"); continue }
+			if s.close { _, _ = strings.builder_write_string(b, "</template>"); continue }
 			info := dom.shadow_info(d, s.h)
-			strings.builder_write_string(b, info != nil && info.mode == .Closed ?`<template shadowrootmode="closed"`: `<template shadowrootmode="open"`)
-			if info != nil && info.delegates_focus { strings.builder_write_string(b, ` shadowrootdelegatesfocus=""`) }
-			if info != nil && info.serializable { strings.builder_write_string(b, ` shadowrootserializable=""`) }
-			if info != nil && info.slot_assignment == .Manual { strings.builder_write_string(b, ` shadowrootslotassignment="manual"`) }
-			if info != nil && info.clonable { strings.builder_write_string(b, ` shadowrootclonable=""`) }
-			strings.builder_write_byte(b, '>')
-			collections.array_append(&stack, Step {h = s.h, close = true, template = true})
+			_, _ = strings.builder_write_string(b, info != nil && info.mode == .Closed ?`<template shadowrootmode="closed"`: `<template shadowrootmode="open"`)
+			if info != nil && info.delegates_focus { _, _ = strings.builder_write_string(b, ` shadowrootdelegatesfocus=""`) }
+			if info != nil && info.serializable { _, _ = strings.builder_write_string(b, ` shadowrootserializable=""`) }
+			if info != nil && info.slot_assignment == .Manual { _, _ = strings.builder_write_string(b, ` shadowrootslotassignment="manual"`) }
+			if info != nil && info.clonable { _, _ = strings.builder_write_string(b, ` shadowrootclonable=""`) }
+			_ = strings.builder_write_byte(b, '>')
+			_ = collections.array_append(&stack, Step {h = s.h, close = true, template = true})
 			push_children(d, &stack, s.h)
 			continue
 		}
 		if s.close {
-			strings.builder_write_string(b, "</")
-			strings.builder_write_string(b, serialized_tag(d, s.h, n))
-			strings.builder_write_byte(b, '>')
+			_, _ = strings.builder_write_string(b, "</")
+			_, _ = strings.builder_write_string(b, serialized_tag(d, s.h, n))
+			_ = strings.builder_write_byte(b, '>')
 			continue
 		}
 		switch n.kind {
 		case .Element:
-			strings.builder_write_byte(b, '<')
-			strings.builder_write_string(b, serialized_tag(d, s.h, n))
+			_ = strings.builder_write_byte(b, '<')
+			_, _ = strings.builder_write_string(b, serialized_tag(d, s.h, n))
 
 			for a in n.attrs {
-				strings.builder_write_byte(b, ' ')
-				strings.builder_write_string(b, jd_attr_name(n, a.name))
-				strings.builder_write_string(b, "=\"")
+				_ = strings.builder_write_byte(b, ' ')
+				_, _ = strings.builder_write_string(b, jd_attr_name(n, a.name))
+				_, _ = strings.builder_write_string(b, "=\"")
 				base.write_escaped(b, a.value, {.Quote, .Nbsp})
-				strings.builder_write_byte(b, '"')
+				_ = strings.builder_write_byte(b, '"')
 			}
 
-			strings.builder_write_byte(b, '>')
+			_ = strings.builder_write_byte(b, '>')
 			if is_void_element(n) do continue
-			collections.array_append(&stack, Step {h = s.h, close = true})
+			_ = collections.array_append(&stack, Step {h = s.h, close = true})
 			push_children(d, &stack, s.h)
-			if wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step { h = n.shadow, template = true }) } // before the children
+			if wants_shadow(d, shadow, n.shadow) { _ = collections.array_append(&stack, Step { h = n.shadow, template = true }) } // before the children
 		case .Text:
-			if is_raw_text_parent(dom.get(d, n.parent)) { strings.builder_write_string(b, n.text) } else { base.write_escaped(b, n.text, { .Nbsp }) }
+			if is_raw_text_parent(dom.get(d, n.parent)) { _, _ = strings.builder_write_string(b, n.text) } else { base.write_escaped(b, n.text, { .Nbsp }) }
 		case .Comment:
-			strings.builder_write_string(b, "<!--")
-			strings.builder_write_string(b, n.text)
-			strings.builder_write_string(b, "-->")
+			_, _ = strings.builder_write_string(b, "<!--")
+			_, _ = strings.builder_write_string(b, n.text)
+			_, _ = strings.builder_write_string(b, "-->")
 		case .Doctype:
-			strings.builder_write_string(b, "<!DOCTYPE ")
-			strings.builder_write_string(b, n.name)
-			strings.builder_write_byte(b, '>')
+			_, _ = strings.builder_write_string(b, "<!DOCTYPE ")
+			_, _ = strings.builder_write_string(b, n.name)
+			_ = strings.builder_write_byte(b, '>')
 		case .Document, .Fragment:
 			push_children(d, &stack, s.h)
 		}

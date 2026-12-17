@@ -280,7 +280,7 @@ vault_apply_item :: proc(f: ^forms.Forms, p: ^page.Page, anchor: base.Handle, va
 		case .Street:
 			parts := collections.array_make(string, 3, context.temp_allocator)
 
-			for a in ([]string { v[.Address1], v[.Address2], v[.Address3] }) { if a != "" { collections.append(&parts, a) } }
+			for a in ([]string { v[.Address1], v[.Address2], v[.Address3] }) { if a != "" { _ = collections.append(&parts, a) } }
 
 			text = (strings.join(collections.to_slice(&parts), ", ", context.temp_allocator) or_else "")
 		case .Address1: text = v[.Address1]
@@ -317,7 +317,7 @@ vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds
 	app := (^App)(user)
 	s   := &app.vault
 	if !vault_usable(app) do return
-	clip_set(value)
+	platform.set_clipboard(active_window(app).win, value)
 	s.clip_hash, s.clip_len = vault_hash(value), len(value)
 	if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer); s.clip_timer = base.NIL_HANDLE }
 	secs := s.v.settings.clear_seconds
@@ -344,7 +344,7 @@ vault_clip_due :: proc(data: rawptr) {
 	s   := &app.vault
 	s.clip_timer = base.NIL_HANDLE
 	held        := clip_get()
-	if vault_clip_still_ours(held, s.clip_hash, s.clip_len) { clip_set("") }
+	if vault_clip_still_ours(held, s.clip_hash, s.clip_len) { platform.set_clipboard(active_window(app).win, "") }
 	if len(held) > 0 { mem.zero_explicit(raw_data(held), len(held)) } // (a temporary copy of what may be a password)
 	s.clip_hash, s.clip_len = 0, 0
 }
@@ -513,7 +513,7 @@ dropdown_rows :: proc(app: ^App, x: Vault_Target) -> (rows: []vault.Row, locked,
 	if s.role != .One_Time_Code { return all, false, generate, len(all) > 0 || generate }
 	kept := collections.array_make(vault.Row, len(all), context.temp_allocator)
 
-	for r in all { if r.has_totp { collections.append(&kept, r) } }
+	for r in all { if r.has_totp { _ = collections.append(&kept, r) } }
 
 	return collections.to_slice(&kept), false, false, kept.count > 0
 }

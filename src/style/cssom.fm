@@ -70,9 +70,9 @@ is_import_text :: proc(r: string) -> bool { return len(r) >= 7 && base.ascii_equ
 cssom_list :: proc(e: ^Engine, s: ^Sheet) -> ^Cssom_List {
 	if s.cssom != nil do return s.cssom
 	l := (memory.new(Cssom_List, context.allocator) or_else nil)
-	collections.append_slice(&l.rules, s.sheet.rules)
+	_ = collections.append_slice(&l.rules, s.sheet.rules)
 
-	for t in css.stylesheet_rule_texts(s.sheet, context.temp_allocator) { collections.array_append(&l.texts, (strings.clone(t, context.allocator) or_else "")) }
+	for t in css.stylesheet_rule_texts(s.sheet, context.temp_allocator) { _ = collections.array_append(&l.texts, (strings.clone(t, context.allocator) or_else "")) }
 
 	for r in collections.array_to_slice(&l.rules) { rule_number(e, r) }
 
@@ -129,14 +129,14 @@ rule_place :: proc(l: ^Cssom_List, rule_id: u32) -> (Rule_Place, bool) {
 	if rule_id == 0 do return {}, false
 	stack := collections.array_make(Rule_Place, 0, context.temp_allocator)
 
-	for r, i in collections.array_to_slice(&l.rules) { collections.array_append(&stack, Rule_Place { r, i, nil }) }
+	for r, i in collections.array_to_slice(&l.rules) { _ = collections.array_append(&stack, Rule_Place { r, i, nil }) }
 
 	for stack.count > 0 {
 		at := (collections.array_pop(&stack) or_else {})
 		if at.rule.id == rule_id do return at, true
 		nest := at.rule.kind == .Style ?at.rule: at.nest
 
-		for k in css.rule_children(at.rule) { if k.id != 0 { collections.array_append(&stack, Rule_Place { k, at.top, nest }) } }
+		for k in css.rule_children(at.rule) { if k.id != 0 { _ = collections.array_append(&stack, Rule_Place { k, at.top, nest }) } }
 	}
 
 	return {}, false
@@ -203,8 +203,8 @@ engine_sheet_insert_rule :: proc(e: ^Engine, id: u64, text: string, index: int) 
 	if err := placement_error(collections.array_to_slice(&l.rules), r.kind, index); err != .None { return err }
 	if r.kind == .Import do return .Import
 	at_end := index == l.rules.count
-	collections.insert(&l.rules, index, r)
-	collections.insert(&l.texts, index, (strings.clone(t, context.allocator) or_else ""))
+	_ = collections.insert(&l.rules, index, r)
+	_ = collections.insert(&l.texts, index, (strings.clone(t, context.allocator) or_else ""))
 	rule_number(e, r)
 	s.sheet.rules = collections.array_to_slice(&l.rules)
 	if !rule_arrived(e, s, r, at_end) { rules_changed(e, s) }
@@ -408,9 +408,9 @@ engine_tree_sheets :: proc(e: ^Engine, doc: ^dom.Document, root: base.Handle, ba
 		if n.kind != .Element do continue
 		switch n.name {
 		case "style":
-			if s := engine_style_element_sheet(e, doc, h, base_url); s != nil { collections.array_append(&out, s.id) }
+			if s := engine_style_element_sheet(e, doc, h, base_url); s != nil { _ = collections.array_append(&out, s.id) }
 		case "link":
-			if s := engine_sheet_of_owner(e, h); s != nil && s.from_link { collections.array_append(&out, s.id) }
+			if s := engine_sheet_of_owner(e, h); s != nil && s.from_link { _ = collections.array_append(&out, s.id) }
 		}
 	}
 

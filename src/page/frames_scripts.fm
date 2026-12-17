@@ -67,8 +67,8 @@ api_host_frame_child_names :: proc(_: ^Call, navigable: u64) -> string {
 
 	for k, i in frames_document_tree_children(n.page) {
 		if k.name == "" do continue
-		if i > 0 && strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, 0) }
-		strings.builder_write_string(&sb, k.name)
+		if i > 0 && strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, 0) }
+		_, _ = strings.builder_write_string(&sb, k.name)
 	}
 
 	return strings.to_string(&sb)

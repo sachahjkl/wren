@@ -239,7 +239,7 @@ manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submi
 	m.life    = (memory.new(Life, base.process_allocator()) or_else nil)
 	m.life.refs.store(1, .Release)
 	m.life.alive = true
-	if m.dir != "" { os.make_directory_all(join_path(m.dir, "idb")) }
+	if m.dir != "" { _ = os.make_directory_all(join_path(m.dir, "idb")) }
 }
 
 @(private)
@@ -277,7 +277,7 @@ manager_loaded_keys :: proc(m: ^Manager, allocator: Allocator) -> []string {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	out := collections.array_make(string, m.origins.count, allocator)
 
-	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&out, (strings.clone(k, allocator) or_else "")) }
+	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&out, (strings.clone(k, allocator) or_else "")) }
 
 	return collections.to_slice(&out)
 }
@@ -330,7 +330,7 @@ client_create :: proc(m: ^Manager, origin: string, wake: proc(c: ^Client), user:
 	c.wake, c.user = wake, user
 	c.queue        = collections.array_make(Event, 0, context.allocator)
 	c.conns        = collections.array_make(^Connection, 0, context.allocator)
-	collections.set(&m.clients, c.id, c)
+	_ = collections.set(&m.clients, c.id, c)
 	o         := origin_get(m, origin)
 	o.clients += 1
 	o.idle_since = 0
@@ -427,7 +427,7 @@ push_event :: proc(c: ^Client, ev: Event) {
 		return
 	}
 	_ctx_0 := context; _ctx_0.allocator = c.m.allocator; context = _ctx_0
-	collections.append(&c.queue, ev)
+	_ = collections.append(&c.queue, ev)
 	if !c.wake_pending {
 		c.wake_pending = true
 		if c.wake != nil { c.wake(c) }
@@ -440,8 +440,8 @@ push_event :: proc(c: ^Client, ev: Event) {
 // <profile>/idb/<key with every byte outside [a-z0-9.-] as _XX>: the files of the origin are this, a generation and an extension.
 origin_stem :: proc(m: ^Manager, key: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, m.dir)
-	strings.builder_write_string(&b, "/idb/")
+	_, _ = strings.builder_write_string(&b, m.dir)
+	_, _ = strings.builder_write_string(&b, "/idb/")
 	base.write_file_stem(&b, key)
 	return strings.to_string(&b)
 }
@@ -471,7 +471,7 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 	o.dbs = collections.map_make(string, ^Db_State, 0, context.allocator)
 	o.wq  = collections.array_make(Write_Item, 0, context.allocator)
 	o.list_waits = collections.array_make(List_Wait, 0, context.allocator)
-	collections.set(&m.origins, o.key, o)
+	_ = collections.set(&m.origins, o.key, o)
 	if m.dir == "" {
 		data_init(&o.data, m.allocator)
 		o.data.cache_limit = m.settings.value_cache_bytes
@@ -568,7 +568,7 @@ db_state :: proc(o: ^Origin, name: string) -> ^Db_State {
 	ds     := (memory.new(Db_State, context.allocator) or_else nil)
 	ds.o    = o
 	ds.name = (strings.clone(name, context.allocator) or_else "")
-	collections.set(&o.dbs, ds.name, ds)
+	_ = collections.set(&o.dbs, ds.name, ds)
 	return ds
 }
 
@@ -612,7 +612,7 @@ manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 				maybe_checkpoint(m, o, true) // (written in the background: the origin goes at a later tick)
 				continue
 			}
-			collections.append(&doomed, k)
+			_ = collections.append(&doomed, k)
 		}
 	}
 
@@ -641,7 +641,7 @@ open_database :: proc(c: ^Client, name: string, version: u64, has_version: bool)
 	req.client = c
 	req.name   = (strings.clone(name, context.allocator) or_else "")
 	req.version, req.has_version = version, has_version
-	collections.append(&ds.queue, req)
+	_ = collections.append(&ds.queue, req)
 	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id
@@ -659,7 +659,7 @@ delete_database :: proc(c: ^Client, name: string) -> u64 {
 	req.kind   = .Delete
 	req.client = c
 	req.name   = (strings.clone(name, context.allocator) or_else "")
-	collections.append(&ds.queue, req)
+	_ = collections.append(&ds.queue, req)
 	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id
@@ -679,7 +679,7 @@ list_databases :: proc(c: ^Client) -> u64 {
 		encode_list(&w, o)
 		push_event(c, Event {kind = .List, req = id, data = collections.to_slice(&w.data)})
 	} else {
-		collections.append(&o.list_waits, List_Wait {c.id, id})
+		_ = collections.append(&o.list_waits, List_Wait {c.id, id})
 	}
 	return id
 }

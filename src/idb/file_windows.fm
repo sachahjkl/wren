@@ -111,7 +111,7 @@ dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
 			for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
 
 			if name, err := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
-				collections.append(&out, name)
+				_ = collections.append(&out, name)
 			}
 		}
 		if !win.FindNextFileW(h, &fd) do break

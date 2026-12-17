@@ -48,7 +48,7 @@ record_event :: proc(r: ^Request, ev: ^Event) {
 		// (a redirect is followed from its head: the request is cancelled and comes to no end)
 		if ev.status >= REDIRECT_FIRST && ev.status <= REDIRECT_LAST { record_write(r, nil) }
 	case .Data:
-		if !r.collect { collections.append_slice(&r.recorded_body, ev.data) }
+		if !r.collect { _ = collections.append_slice(&r.recorded_body, ev.data) }
 	case .Done:
 		record_write(r, r.collect ?collections.to_slice(&r.body): collections.to_slice(&r.recorded_body))
 	}

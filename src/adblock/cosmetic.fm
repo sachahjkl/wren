@@ -114,7 +114,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 
 			for s in collections.to_slice(&specific) { if s == id { dup = true; break } }
 
-			if !dup && domain_list_ok(e, e.cos[id].src_off, hs) { collections.append(&specific, id) }
+			if !dup && domain_list_ok(e, e.cos[id].src_off, hs) { _ = collections.append(&specific, id) }
 			if v & LAST_BIT != 0 do break
 			i += 1
 		}
@@ -125,7 +125,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 		f := &e.cos[id]
 		if .Scriptlet in f.flags && f.sel_len == 0 { c.no_scriptlets = true; return }
 		if .Html in f.flags && f.sel_len == 0 { c.no_html = true; return }
-		collections.append(&c.excepted, f.sel_hash)
+		_ = collections.append(&c.excepted, f.sel_hash)
 	}
 
 	for id in collections.to_slice(&specific) { if .Exception in e.cos[id].flags { note_exception(e, &c, id) } }
@@ -154,7 +154,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 		if .Scriptlet in f.flags && c.no_scriptlets do continue
 		if .Html in f.flags && c.no_html do continue
 		if hiding(f) && !c.specific_hide do continue
-		collections.append(&c.active, id)
+		_ = collections.append(&c.active, id)
 	}
 
 	if e.hdr.cos_generic != NO_LIST {
@@ -172,7 +172,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 				case .Js_Raw in f.flags: ok = !c.no_scriptlets
 				case: ok = c.generic_hide
 				}
-				if ok { collections.append(&c.active, id) }
+				if ok { _ = collections.append(&c.active, id) }
 			}
 			if v & LAST_BIT != 0 do break
 			i += 1
@@ -193,7 +193,7 @@ cosmetic_keyed :: proc(e: ^Engine, c: ^Cosmetic, key: u32, out: ^collections.Arr
 		v  := e.cos_items[i].id
 		id := v & ~LAST_BIT
 		f  := &e.cos[id]
-		if (f.src_off == 0 || domain_list_ok(e, f.src_off, hs)) && !is_excepted(c, f.sel_hash) { collections.append(out, id) }
+		if (f.src_off == 0 || domain_list_ok(e, f.src_off, hs)) && !is_excepted(c, f.sel_hash) { _ = collections.append(out, id) }
 		if v & LAST_BIT != 0 do break
 		i += 1
 	}

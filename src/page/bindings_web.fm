@@ -39,7 +39,7 @@ Fetch_Update :: struct {
 serialize_headers :: proc(list: []http.Header, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
 
-	for h in list { strings.builder_write_string(&sb, h.name); strings.builder_write_string(&sb, ": "); strings.builder_write_string(&sb, h.value); strings.builder_write_string(&sb, "\r\n") }
+	for h in list { _, _ = strings.builder_write_string(&sb, h.name); _, _ = strings.builder_write_string(&sb, ": "); _, _ = strings.builder_write_string(&sb, h.value); _, _ = strings.builder_write_string(&sb, "\r\n") }
 
 	return strings.to_string(&sb)
 }
@@ -85,14 +85,14 @@ fetch_update :: proc(f: ^Fetch, ev: Fetch_Update) {
 			break
 		}
 		p.held += len(ev.data)
-		collections.append_slice(&f.body, ev.data)
+		_ = collections.append_slice(&f.body, ev.data)
 		fetch_tell_body(p, f)
 		return
 	case .Done:
 		f.state, f.task = 2, base.NIL_HANDLE
 		if len(ev.data) > 0 && f.body.count == 0 && f.usable {
 			p.held += len(ev.data)
-			collections.append_slice(&f.body, ev.data)
+			_ = collections.append_slice(&f.body, ev.data)
 		}
 	case .Failed:
 		f.state, f.task = 3, base.NIL_HANDLE
@@ -137,8 +137,8 @@ parse_header_lines :: proc(s: string, out: ^collections.Array(fetch.Header_Pair)
 		l := strings.trim_right(line, "\r")
 		if l == "" do continue
 		colon := strings.index_byte(l, ':')
-		if colon <= 0 { collections.array_append(out, fetch.Header_Pair { l, "" }); continue } // an invalid pair: fetch.start rejects it
-		collections.array_append(out, fetch.Header_Pair {strings.trim_space(l[:colon]), strings.trim_space(l[colon + 1:])})
+		if colon <= 0 { _ = collections.array_append(out, fetch.Header_Pair { l, "" }); continue } // an invalid pair: fetch.start rejects it
+		_ = collections.array_append(out, fetch.Header_Pair {strings.trim_space(l[:colon]), strings.trim_space(l[colon + 1:])})
 	}
 }
 
@@ -192,7 +192,7 @@ isomorphic_encode :: proc(s: string) -> string {
 
 	for r in s {
 		if r > 0xFF do return s
-		collections.array_append(&out, byte(r))
+		_ = collections.array_append(&out, byte(r))
 	}
 
 	return string(collections.array_to_slice(&out))

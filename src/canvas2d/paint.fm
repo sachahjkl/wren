@@ -70,7 +70,7 @@ gradient_add_stop :: proc(g: ^Gradient, offset: f64, color: [4]f32) {
 
 	for i > 0 && g.stops.data[i - 1].offset > offset { i -= 1 }
 
-	collections.insert(&g.stops, i, Color_Stop {offset, color})
+	_ = collections.insert(&g.stops, i, Color_Stop {offset, color})
 }
 
 // The straight color at position t (not clamped: before the first stop and after the last, the end colors).

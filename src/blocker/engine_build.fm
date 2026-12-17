@@ -144,7 +144,7 @@ rule_text :: proc(_: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 		collections.clear(&e.texts)
 	}
 	owned := (strings.clone(text, context.allocator) or_else "")
-	collections.set(&e.texts, fid, owned)
+	_ = collections.set(&e.texts, fid, owned)
 	return owned
 }
 
@@ -250,7 +250,7 @@ key_head :: proc(j: ^Job) -> string {
 
 @(private)
 key_digest :: proc(sb: ^strings.Builder, id: string, text: []byte) {
-	fmt.write(sb, "{}:{}:{:x}|", id, len(text), text_hash(text))
+	_, _ = fmt.write(sb, "{}:{}:{:x}|", id, len(text), text_hash(text))
 }
 
 // Whether a file still holds the text an index was made from: 8 bytes a step (22 MB in a few ms), not a defence against anyone.
@@ -272,7 +272,7 @@ text_hash :: proc "contextless" (data: []byte) -> u64 {
 @(private)
 key_from_files :: proc(j: ^Job) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, key_head(j))
+	_, _ = strings.builder_write_string(&sb, key_head(j))
 
 	for l in j.lists {
 		if l.lid == 0 do continue
@@ -291,7 +291,7 @@ key_stamps :: proc(j: ^Job) -> string {
 		if l.lid == 0 do continue
 		size, mtime, ok := file_stat(l.path)
 		if !ok { size, mtime = -1, 0 }
-		fmt.write(&sb, "{}:{}:{}|", l.id, size, mtime)
+		_, _ = fmt.write(&sb, "{}:{}:{}|", l.id, size, mtime)
 	}
 
 	return strings.to_string(&sb)
@@ -332,7 +332,7 @@ start_job :: proc(b: ^Blocker, downloads: []Download, kind: Job_Kind) {
 		b.upd.rebuild_pending = true
 
 		// downloads that arrive while a job runs wait for the next one
-		for d in downloads { collections.append(&b.upd.held, d) }
+		for d in downloads { _ = collections.append(&b.upd.held, d) }
 
 		return
 	}
@@ -349,8 +349,8 @@ start_job :: proc(b: ^Blocker, downloads: []Download, kind: Job_Kind) {
 	j.user       = b
 	lists       := collections.array_make(Job_List, b.conf.lists.count, base.process_allocator())
 	all_downloads := collections.array_make(Download, 0, context.temp_allocator)
-	collections.append_slice(&all_downloads, collections.to_slice(&b.upd.held))
-	collections.append_slice(&all_downloads, downloads)
+	_ = collections.append_slice(&all_downloads, collections.to_slice(&b.upd.held))
+	_ = collections.append_slice(&all_downloads, downloads)
 	collections.clear(&b.upd.held)
 
 	for &l in collections.to_slice(&b.conf.lists) {
@@ -366,7 +366,7 @@ start_job :: proc(b: ^Blocker, downloads: []Download, kind: Job_Kind) {
 		}
 
 		if !l.enabled && jl.new_body == nil { memory.free(jl.id, base.process_allocator()); memory.free(jl.name, base.process_allocator()); memory.free(jl.path, base.process_allocator()); continue }
-		collections.append(&lists, jl)
+		_ = collections.append(&lists, jl)
 		if kind == .Rebuild { l.state = .Compiling }
 	}
 
@@ -423,7 +423,7 @@ job_compile :: proc(j: ^Job) {
 	bodies := collections.array_make([]byte, 0, context.temp_allocator)
 	adblock.builder_add(&builder, BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT)
 	made_of := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&made_of, key_head(j))
+	_, _ = strings.builder_write_string(&made_of, key_head(j))
 
 	for &l in j.lists {
 		text: string
@@ -439,7 +439,7 @@ job_compile :: proc(j: ^Job) {
 		}
 		enabled := l.lid != 0
 		if text == "" && enabled && j.persist {
-			if data, ok := read_text(l.path, context.allocator); ok { collections.append(&bodies, data); text = string(data) }
+			if data, ok := read_text(l.path, context.allocator); ok { _ = collections.append(&bodies, data); text = string(data) }
 		}
 		l.size = len(text)
 		if enabled { key_digest(&made_of, l.id, transmute([]byte) text) }
@@ -457,7 +457,7 @@ job_compile :: proc(j: ^Job) {
 		// the lists' text in the order the index knows it (the builder's own order)
 		all := strings.builder_make(0, context.temp_allocator)
 
-		for s in adblock.builder_sources(&builder) { strings.builder_write_string(&all, s.text) }
+		for s in adblock.builder_sources(&builder) { _, _ = strings.builder_write_string(&all, s.text) }
 
 		if host.file_put(j.writer, src_path, transmute([]byte) strings.to_string(&all)) && host.file_put(j.writer, (strings.concatenate([]string { cache, "/", CACHE_PREFIX, gen, ".bin" }, context.temp_allocator) or_else ""), blob) {
 			j.src_path = (strings.clone(src_path, base.process_allocator()) or_else "")

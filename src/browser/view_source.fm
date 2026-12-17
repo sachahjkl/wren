@@ -29,17 +29,17 @@ pre { margin: 0; padding: 8px 12px; font: 13px/1.45 Consolas, "Cascadia Mono", m
 @(private = "file")
 span :: proc(sb: ^strings.Builder, class, s: string, colors: bool) {
 	if s == "" do return
-	if colors { strings.builder_write_string(sb, `<span class="`); strings.builder_write_string(sb, class); strings.builder_write_string(sb, `">`) }
+	if colors { _, _ = strings.builder_write_string(sb, `<span class="`); _, _ = strings.builder_write_string(sb, class); _, _ = strings.builder_write_string(sb, `">`) }
 	base.write_escaped(sb, s)
-	if colors { strings.builder_write_string(sb, "</span>") }
+	if colors { _, _ = strings.builder_write_string(sb, "</span>") }
 }
 
 // The markup of the source page: a light HTML tokenizer (tags with their attributes, comments, doctype; text as is).
 source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
 	sb := strings.builder_make(len(src) * 2 + 1024, context.temp_allocator)
-	strings.builder_write_string(&sb, "<!doctype html><meta charset=utf-8>")
-	strings.builder_write_string(&sb, SOURCE_STYLE)
-	strings.builder_write_string(&sb, "<pre>")
+	_, _ = strings.builder_write_string(&sb, "<!doctype html><meta charset=utf-8>")
+	_, _ = strings.builder_write_string(&sb, SOURCE_STYLE)
+	_, _ = strings.builder_write_string(&sb, "<pre>")
 	i := 0
 
 	for i < len(src) {
@@ -111,7 +111,7 @@ source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
 	}
 
 	if truncated { span(&sb, "x", "\n[the rest of the source is not shown]", true) }
-	strings.builder_write_string(&sb, "</pre>")
+	_, _ = strings.builder_write_string(&sb, "</pre>")
 	return strings.to_string(&sb)
 }
 

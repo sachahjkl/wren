@@ -22,7 +22,7 @@ api_host_blob_url_register :: proc(c: ^Call, url: string, type: string, data: []
 				memory.free_ptr(list, context.allocator)
 			}, p.blob_urls)
 	}
-	collections.array_append(p.blob_urls, (strings.clone(url, context.allocator) or_else ""))
+	_ = collections.array_append(p.blob_urls, (strings.clone(url, context.allocator) or_else ""))
 }
 
 api_host_blob_url_revoke :: proc(c: ^Call, url: string) {

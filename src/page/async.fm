@@ -186,7 +186,7 @@ api_host_promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, use
 	pr.handled = true
 	r         := Reaction {c.owner, callback, u32(user)}
 	if pr.state == .Pending {
-		collections.append(&pr.reactions, r)
+		_ = collections.append(&pr.reactions, r)
 	} else {
 		queue_microtask(c.page, Microtask {instance = r.instance, callback = r.callback, user = r.user, promise = promise.handle, state = i32(pr.state)})
 	}
@@ -240,7 +240,7 @@ api_host_promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
 			return target
 		}
 		pr.handled = true
-		collections.append(&p.host_reactions, Host_Reaction {h, sh})
+		_ = collections.append(&p.host_reactions, Host_Reaction {h, sh})
 	}
 
 	host_reactions_run(p)

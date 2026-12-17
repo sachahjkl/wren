@@ -160,7 +160,7 @@ api_host_offscreen_canvas_take_for_transfer :: proc(c: ^Call, canvas: Api_Offscr
 	b.placeholder  = nil // (its reference goes with the token)
 	sync.mutex_lock(&offscreen_tokens_mu)
 	if offscreen_tokens.allocator.procedure == nil { offscreen_tokens.allocator = base.process_allocator() }
-	collections.array_append(&offscreen_tokens, t)
+	_ = collections.array_append(&offscreen_tokens, t)
 	sync.mutex_unlock(&offscreen_tokens_mu)
 	b.owner   = nil
 	o.backing = nil

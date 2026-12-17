@@ -173,10 +173,10 @@ parse_cose_key :: proc(data: []byte) -> (k: Cose_Key, ok: bool) {
 @(private)
 der_len :: proc(b: ^strings.Builder, n: int) {
 	switch {
-	case n < 0x80: strings.builder_write_byte(b, u8(n))
-	case n <= 0xff: strings.builder_write_byte(b, 0x81); strings.builder_write_byte(b, u8(n))
-	case n <= 0xffff: strings.builder_write_byte(b, 0x82); strings.builder_write_byte(b, u8(n >> 8)); strings.builder_write_byte(b, u8(n))
-	case: strings.builder_write_byte(b, 0x83); strings.builder_write_byte(b, u8(n >> 16)); strings.builder_write_byte(b, u8(n >> 8)); strings.builder_write_byte(b, u8(n))
+	case n < 0x80: _ = strings.builder_write_byte(b, u8(n))
+	case n <= 0xff: _ = strings.builder_write_byte(b, 0x81); _ = strings.builder_write_byte(b, u8(n))
+	case n <= 0xffff: _ = strings.builder_write_byte(b, 0x82); _ = strings.builder_write_byte(b, u8(n >> 8)); _ = strings.builder_write_byte(b, u8(n))
+	case: _ = strings.builder_write_byte(b, 0x83); _ = strings.builder_write_byte(b, u8(n >> 16)); _ = strings.builder_write_byte(b, u8(n >> 8)); _ = strings.builder_write_byte(b, u8(n))
 	}
 }
 
@@ -186,10 +186,10 @@ der_tlv :: proc(b: ^strings.Builder, tag: u8, parts: ..[]byte) {
 
 	for p in parts { n += len(p) }
 
-	strings.builder_write_byte(b, tag)
+	_ = strings.builder_write_byte(b, tag)
 	der_len(b, n)
 
-	for p in parts { strings.builder_write_bytes(b, p) }
+	for p in parts { _, _ = strings.builder_write_bytes(b, p) }
 }
 
 // A positive INTEGER from big-endian bytes: leading zeros dropped, a zero byte added when the high bit is set.

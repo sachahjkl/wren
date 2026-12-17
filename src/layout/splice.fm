@@ -99,7 +99,7 @@ splice_candidates :: proc(l: ^Layout, st: ^style.Styled, roots: []i32) -> collec
 		inf := &l.inc.info.data[r]
 		if inf.items_gen != l.inc.dl_gen || !inline_only(l, st, r) do continue
 		ext, any := lines_extent(l, r)
-		collections.set(&out, r, Splice_Root {box = r, before = ext, .any})
+		_ = collections.set(&out, r, Splice_Root {box = r, before = ext, .any})
 	}
 
 	return out
@@ -114,17 +114,17 @@ snap_children :: proc(c: ^Ctx, bi: i32) {
 	pass.snapped[bi] = true
 	l := c.l
 	b := &l.boxes.data[bi]
-	collections.append(&pass.snap, snap_of(l, bi))
+	_ = collections.append(&pass.snap, snap_of(l, bi))
 
 	for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next {
 		k := &l.boxes.data[ch]
-		collections.append(&pass.snap, snap_of(l, ch))
+		_ = collections.append(&pass.snap, snap_of(l, ch))
 		if k.kind == .Row_Group || k.kind == .Inline {
-			for g := k.first; g != NONE; g = l.boxes.data[g].next { collections.append(&pass.snap, snap_of(l, g)) }
+			for g := k.first; g != NONE; g = l.boxes.data[g].next { _ = collections.append(&pass.snap, snap_of(l, g)) }
 		}
 	}
 
-	for a := b.abs_first; a != NONE; a = l.cold.data[a].abs_next { collections.append(&pass.snap, snap_of(l, a)) }
+	for a := b.abs_first; a != NONE; a = l.cold.data[a].abs_next { _ = collections.append(&pass.snap, snap_of(l, a)) }
 }
 
 // Coordinates, clips, spaces and groups of the inline boxes of context `p` (all plain: see inline_only).
@@ -133,7 +133,7 @@ finish_inline :: proc(l: ^Layout, p: i32) {
 	pb    := &l.boxes.data[p]
 	stack := collections.array_make(i32, 16, context.temp_allocator)
 
-	for ch := pb.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+	for ch := pb.first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 	for stack.count > 0 {
 		x    := (collections.pop(&stack) or_else {})
@@ -150,7 +150,7 @@ finish_inline :: proc(l: ^Layout, p: i32) {
 		bf.scroll_space = NONE
 		bf.layer        = NONE
 
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 	}
 }
 
@@ -299,7 +299,7 @@ splice_deco_items :: proc(l: ^Layout, r_old: [2]i32, r_new: [2]i32) {
 
 	for i in r_new[0]..<r_new[1] {
 		it := &l.items.data[i]
-		if it.kind == .Text && it.deco != {} && it.deco_box > 0 { collections.insert(&l.deco_items, at, i); at += 1 }
+		if it.kind == .Text && it.deco != {} && it.deco_box > 0 { _ = collections.insert(&l.deco_items, at, i); at += 1 }
 	}
 }
 
@@ -340,7 +340,7 @@ try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root
 	// nothing outside the contexts moved
 	inside := collections.map_make(i32, bool, 16, context.temp_allocator)
 
-	for r in roots { collections.set(&inside, r, true) }
+	for r in roots { _ = collections.set(&inside, r, true) }
 
 	in_root :: proc(l: ^Layout, x: i32, inside: collections.Map(i32, bool)) -> bool {
 		for p := l.boxes.data[x].parent; p != NONE; p = l.boxes.data[p].parent { if (collections.get(&inside, p) or_else {}) do return true }
@@ -385,7 +385,7 @@ try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root
 		l.inc.info.data[r] = saved
 		l.inc.info.data[r].items_gen = gen
 		collections.clear(&fresh)
-		collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
+		_ = collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
 		_      = collections.resize(&l.items, start)
 		r_old := l.inc.info.data[r].items
 		if !replace_items(l, r, collections.to_slice(&fresh)) { bands_kept = false }

@@ -37,13 +37,13 @@ downloads_survive_a_restart :: proc(t: ^testing.T) {
 	_    = os.make_directory_all(dir)
 	app.profile_dir = dir
 	path := (strings.concatenate([]string {dir, "/", DOWNLOADS_FILE}, context.temp_allocator) or_else "")
-	defer os.remove(path)
+	defer _ = os.remove(path)
 
 	add :: proc(app: ^App, state: Download_State, name, url: string) {
 		d := (memory.new(Download, context.allocator) or_else nil)
 		d.app, d.state, d.started_ms, d.done_ms, d.size = app, state, 1000, 2000, 4096
 		d.url, d.path, d.name, d.error = (strings.clone(url, context.allocator) or_else ""), (strings.clone("C:\\Users\\x\\Downloads\\a b.zip", context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else ""), (strings.clone(state == .Failed ?"connection reset": "", context.allocator) or_else "")
-		collections.append(&app.dls.list, d)
+		_ = collections.append(&app.dls.list, d)
 	}
 	add(app, .Done, "a\tb.zip", "https://example.org/a\nb.zip")
 	add(app, .Failed, "broken.bin", "https://example.org/broken.bin")
@@ -148,9 +148,9 @@ download_unique_names :: proc(t: ^testing.T) {
 		d.app, d.id, d.total = app, app.dls.ids, i64(len(body))
 		d.name = (strings.clone(name, context.allocator) or_else "")
 		d.dir  = (strings.clone(dir, context.allocator) or_else "")
-		collections.append(&app.dls.list, d)
+		_ = collections.append(&app.dls.list, d)
 		download_open_start(app, d)
-		collections.append_slice(&d.pending, transmute([]byte) body)
+		_ = collections.append_slice(&d.pending, transmute([]byte) body)
 		d.received = i64(len(body))
 		download_to(d, .Flushing)
 		download_advance(d)
@@ -308,7 +308,7 @@ download_names_random :: proc(t: ^testing.T) {
 	for _ in 0..<30000 {
 		sb := strings.builder_make(0, context.temp_allocator)
 
-		for _ in 0..<int(next(&seed) % 40) { strings.builder_write_string(&sb, pieces[next(&seed) % u64(len(pieces))]) }
+		for _ in 0..<int(next(&seed) % 40) { _, _ = strings.builder_write_string(&sb, pieces[next(&seed) % u64(len(pieces))]) }
 
 		name      := strings.to_string(&sb)
 		max_bytes := maxes[next(&seed) % u64(len(maxes))]
@@ -369,13 +369,13 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	d.app, d.id, d.total = app, app.dls.ids, 11
 	d.name = (strings.clone("hello.bin", context.allocator) or_else "")
 	d.dir  = (strings.clone(dir, context.allocator) or_else "")
-	collections.append(&app.dls.list, d)
+	_ = collections.append(&app.dls.list, d)
 
 	download_open_start(app, d)
 	testing.expect(t, .Open in d.out, "temp open must run on the blocking pool, not synchronously on the UI thread")
 	testing.expect(t, d.handle.kind == .Closed, "handle must not be opened synchronously on the UI thread")
 	payload := transmute([]byte) string("hello world")
-	collections.append_slice(&d.pending, payload)
+	_ = collections.append_slice(&d.pending, payload)
 	d.received = i64(len(payload))
 	download_to(d, .Flushing)
 	download_advance(d)
@@ -396,7 +396,7 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	d2.app, d2.id, d2.total = app, app.dls.ids, -1
 	d2.name = (strings.clone("cancelled.bin", context.allocator) or_else "")
 	d2.dir  = (strings.clone(dir, context.allocator) or_else "")
-	collections.append(&app.dls.list, d2)
+	_ = collections.append(&app.dls.list, d2)
 
 	download_open_start(app, d2)
 	download_cancel(d2)
@@ -413,7 +413,7 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	d3.app, d3.id, d3.total = app, app.dls.ids, -1
 	d3.name = (strings.clone("fail.bin", context.allocator) or_else "")
 	d3.dir  = (strings.clone((strings.concatenate([]string {dir, "/no_such_subdir/nested"}, context.temp_allocator) or_else ""), context.allocator) or_else "")
-	collections.append(&app.dls.list, d3)
+	_ = collections.append(&app.dls.list, d3)
 
 	download_open_start(app, d3)
 	host.blocking_settle(&app.blocking)
@@ -1205,7 +1205,7 @@ forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
 		r   := (^Rec)(user)
 		ty  := dom.event_type(&r.p.dp, event)
 		val := forms.value(page.page_forms(r.p), r.el)
-		collections.append(&r.log, fmt.to_string("{}:{}", ty, val, allocator = context.allocator))
+		_ = collections.append(&r.log, fmt.to_string("{}:{}", ty, val, allocator = context.allocator))
 		return true
 	}
 	p.dp.user = rawptr(&rec)

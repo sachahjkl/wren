@@ -119,7 +119,7 @@ conf_defaults :: proc(c: ^Conf) {
 	if (c.sites.entries == nil) { c.sites = collections.map_make(string, Site_Flags, 0, context.allocator) }
 
 	for ce in CATALOG {
-		if list_by_id(c, ce.id) == nil { collections.append(&c.lists, entry_from_catalog(ce)) }
+		if list_by_id(c, ce.id) == nil { _ = collections.append(&c.lists, entry_from_catalog(ce)) }
 	}
 }
 
@@ -154,8 +154,8 @@ flags_text :: proc(f: Site_Flags) -> string {
 
 	for fl in Site_Flag {
 		if fl in f {
-			if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ',') }
-			strings.builder_write_string(&sb, SITE_FLAG_NAMES[fl])
+			if strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, ',') }
+			_, _ = strings.builder_write_string(&sb, SITE_FLAG_NAMES[fl])
 		}
 	}
 
@@ -180,30 +180,30 @@ clean :: proc(s: string) -> string {
 conf_text :: proc(b: ^Blocker, with_state: bool) -> string {
 	c  := &b.conf
 	sb := strings.builder_make(0, context.allocator)
-	strings.builder_write_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
-	strings.builder_write_string(&sb, "[lists]\n")
+	_, _ = strings.builder_write_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
+	_, _ = strings.builder_write_string(&sb, "[lists]\n")
 
 	for l in collections.to_slice(&c.lists) {
-		fmt.write(&sb, "list\t{}\t{}\t{}\t{}\t{}", l.id, l.enabled ?1: 0, l.custom ?1: 0, clean(l.title), clean(l.url))
-		if with_state { fmt.write(&sb, "\t{}\t{}\t{}\t{}\t{}\t{}\t{}", clean(l.etag), clean(l.last_modified), l.updated, l.checked, l.rules, l.invalid, l.size) }
-		strings.builder_write_byte(&sb, '\n')
+		_, _ = fmt.write(&sb, "list\t{}\t{}\t{}\t{}\t{}", l.id, l.enabled ?1: 0, l.custom ?1: 0, clean(l.title), clean(l.url))
+		if with_state { _, _ = fmt.write(&sb, "\t{}\t{}\t{}\t{}\t{}\t{}\t{}", clean(l.etag), clean(l.last_modified), l.updated, l.checked, l.rules, l.invalid, l.size) }
+		_ = strings.builder_write_byte(&sb, '\n')
 	}
 
-	strings.builder_write_string(&sb, "[sites]\n")
+	_, _ = strings.builder_write_string(&sb, "[sites]\n")
 
-	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value; if f != {} { fmt.write(&sb, "site\t{}\t{}\n", h, flags_text(f)) } }
+	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value; if f != {} { _, _ = fmt.write(&sb, "site\t{}\t{}\n", h, flags_text(f)) } }
 
-	strings.builder_write_string(&sb, "[rules]\n")
+	_, _ = strings.builder_write_string(&sb, "[rules]\n")
 
-	for r in dyn_sorted(&b.dyn) { fmt.write(&sb, "rule\t{}\t{}\t{}\t{}\n", r.src, r.dst, DYN_TYPE_NAMES[r.type], r.action == .Block ?"block": "allow") }
+	for r in dyn_sorted(&b.dyn) { _, _ = fmt.write(&sb, "rule\t{}\t{}\t{}\t{}\n", r.src, r.dst, DYN_TYPE_NAMES[r.type], r.action == .Block ?"block": "allow") }
 
 	if with_state {
-		strings.builder_write_string(&sb, "[state]\n")
-		fmt.write(&sb, "first_run\t{}\ntotals\t{}\t{}\t{}\t{}\t{}\t{}\n", c.first_run ?1: 0, b.totals.blocked, b.totals.allowed, b.totals.redirected, b.totals.rewritten, b.totals.pages, b.totals.since)
+		_, _ = strings.builder_write_string(&sb, "[state]\n")
+		_, _ = fmt.write(&sb, "first_run\t{}\ntotals\t{}\t{}\t{}\t{}\t{}\t{}\n", c.first_run ?1: 0, b.totals.blocked, b.totals.allowed, b.totals.redirected, b.totals.rewritten, b.totals.pages, b.totals.since)
 	}
-	strings.builder_write_string(&sb, "[my-filters]\n")
-	strings.builder_write_string(&sb, c.my_filters)
-	if !strings.has_suffix(c.my_filters, "\n") && c.my_filters != "" { strings.builder_write_byte(&sb, '\n') }
+	_, _ = strings.builder_write_string(&sb, "[my-filters]\n")
+	_, _ = strings.builder_write_string(&sb, c.my_filters)
+	if !strings.has_suffix(c.my_filters, "\n") && c.my_filters != "" { _ = strings.builder_write_byte(&sb, '\n') }
 	return strings.to_string(&sb)
 }
 
@@ -227,7 +227,7 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 		line: string
 		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
 		line = strings.trim_right(line, "\r")
-		if section == "my-filters" { strings.builder_write_string(&mine, line); strings.builder_write_byte(&mine, '\n'); continue }
+		if section == "my-filters" { _, _ = strings.builder_write_string(&mine, line); _ = strings.builder_write_byte(&mine, '\n'); continue }
 		if line == "" || line[0] == '#' do continue
 		if line[0] == '[' && strings.has_suffix(line, "]") { section = line[1:len(line) - 1]; continue }
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
@@ -238,7 +238,7 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 			l  := list_by_id(c, id)
 			if l == nil {
 				if f[3] != "1" { ignored += 1; continue } // a catalog list this version does not know
-				collections.append(&c.lists, List_Entry {id = (strings.clone(id, context.allocator) or_else ""), custom = true, group = (strings.clone("Custom", context.allocator) or_else "")})
+				_ = collections.append(&c.lists, List_Entry {id = (strings.clone(id, context.allocator) or_else ""), custom = true, group = (strings.clone("Custom", context.allocator) or_else "")})
 				l = &c.lists.data[c.lists.count - 1]
 			}
 			l.enabled = f[2] == "1"
@@ -246,7 +246,7 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 				memory.free(l.title, context.allocator); l.title = (strings.clone(f[4], context.allocator) or_else "")
 				memory.free(l.url, context.allocator); l.url = (strings.clone(f[5], context.allocator) or_else "")
 			}
-			collections.set(&seen_lists, l.id, true)
+			_ = collections.set(&seen_lists, l.id, true)
 			if len(f) >= 13 {
 				memory.free(l.etag, context.allocator); l.etag = (strings.clone(f[6], context.allocator) or_else "")
 				memory.free(l.last_modified, context.allocator); l.last_modified = (strings.clone(f[7], context.allocator) or_else "")
@@ -312,9 +312,9 @@ site_set_flags :: proc(b: ^Blocker, host: string, flags: Site_Flags) {
 			collections.remove(&c.sites, h)
 		}
 	} else if _, ok := collections.get(&c.sites, h); ok {
-		collections.set(&c.sites, h, flags)
+		_ = collections.set(&c.sites, h, flags)
 	} else {
-		collections.set(&c.sites, (strings.clone(h, context.allocator) or_else ""), flags)
+		_ = collections.set(&c.sites, (strings.clone(h, context.allocator) or_else ""), flags)
 	}
 	b.conf_ver += 1
 }
@@ -338,7 +338,7 @@ list_add_custom :: proc(b: ^Blocker, title, url: string) -> ^List_Entry {
 	h  := adblock.hash_str(url)
 	id := fmt.to_string("custom-{:08x}", h, allocator = context.allocator)
 	if l := list_by_id(c, id); l != nil { memory.free(id, context.allocator); l.enabled = true; return l }
-	collections.append(&c.lists, List_Entry {.id, title = (strings.clone(title != "" ?title: url, context.allocator) or_else ""), group = (strings.clone("Custom", context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), enabled = true, custom = true})
+	_ = collections.append(&c.lists, List_Entry {.id, title = (strings.clone(title != "" ?title: url, context.allocator) or_else ""), group = (strings.clone("Custom", context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), enabled = true, custom = true})
 	return &c.lists.data[c.lists.count - 1]
 }
 

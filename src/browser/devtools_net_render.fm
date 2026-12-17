@@ -123,11 +123,9 @@ preview_render_ensure :: proc(app: ^App, pr: ^Preview_Render, e: ^Net_Entry) {
 
 // The Rendered view of an HTML response: the isolated document laid out at the pane's width and painted like a page,
 // scrolled by the wheel. Called from preview_html when the Rendered chip is on.
-preview_html_rendered :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
+preview_html_rendered :: proc(app: ^App, tab: ^Tab, d: ^Net_Detail, e: ^Net_Entry) {
 	pr := &d.pv.render
-	preview_render_ensure(app, pr, e)
 	if pr.err != "" { dt_empty("###dt_phr_err", .File_Doc, "No render", pr.err); return }
-	if pr.doc == nil { dt_empty("###dt_phr_none", .File_Doc, "Nothing to render", "An HTML body appears here once the request is done."); return }
 	// a scroll region of its own: the page's display list is clipped to it and scrolled by pr.scroll
 	ui.next({width = ui.fill(), height = ui.fill()})
 	box := ui.build_box({.Clip, .Clickable, .Scroll_Self, .Focusable}, "###dt_phr_view")
@@ -136,7 +134,24 @@ preview_html_rendered :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	size  := draw.Vec2 {box.size.x, box.size.y}
 	scale := app.dtm.sc
 	if size.x > 0 && size.y > 0 {
-		preview_render_layout(app, pr, size, scale)
+		if tab != nil && (pr.doc == nil || !pr.built || pr.size != size || pr.scale != scale || pr.bytes != e.body.count) {
+			Effect :: struct { app: ^App, detail: ^Net_Detail, tab, entry: u64, size: draw.Vec2, scale: f32 }
+			if effect := memory.new(Effect, ui.frame_effect_allocator()) or_else nil; effect != nil {
+				effect^ = {app, d, tab.id, e.id, size, scale}
+				ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+						effect := (^Effect)(data)
+						tab := tab_find(effect.app, effect.tab)
+						if tab == nil || effect.detail.pv.id != effect.entry do return
+						entry := net_entry_of(&tab.net, effect.entry)
+						if entry == nil do return
+						preview := &effect.detail.pv.render
+						preview_render_ensure(effect.app, preview, entry)
+						preview_render_layout(effect.app, preview, effect.size, effect.scale)
+						request_frames(effect.app, 2)
+					})
+			}
+			return
+		}
 		// the wheel scrolls it; the scroll is clamped to the document's extent (what layout found) minus the pane
 		if sig.scrolled != {} {
 			pr.scroll -= sig.scrolled.y
@@ -148,6 +163,7 @@ preview_html_rendered :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		lo, hi     := lay.doc_scroll_x_range(&pr.layout, size.x)
 		lay.set_doc_scroll_x(&pr.layout, clamp(pr.layout.doc_scroll_x, lo, hi))
 	}
+	if pr.doc == nil do return
 	pd := ui.frame_new(Pr_Draw)
 	pd.pr, pd.doc, pd.layout, pd.scroll = pr, pr.doc, &pr.layout, pr.scroll
 	box.custom, box.custom_user         = pr_paint, pd

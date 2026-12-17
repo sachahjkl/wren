@@ -116,35 +116,35 @@ history_address :: proc(address: string, record_files: bool, max_bytes: int, all
 
 // The line of a visit.
 history_write_visit :: proc(sb: ^strings.Builder, v: Visit) {
-	strings.builder_write_string(sb, "v\t")
-	strings.builder_write_u64(sb, u64(u64(v.id)))
-	strings.builder_write_byte(sb, '\t')
-	strings.builder_write_i64(sb, i64(i64(v.at_ms)))
-	strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_string(sb, "v\t")
+	_, _ = strings.builder_write_u64(sb, u64(u64(v.id)))
+	_ = strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_i64(sb, i64(i64(v.at_ms)))
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.url)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.title)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.icon)
-	strings.builder_write_byte(sb, '\n')
+	_ = strings.builder_write_byte(sb, '\n')
 }
 
 // The line of a visit's new title and icon.
 history_write_title :: proc(sb: ^strings.Builder, id: u64, title, icon: string) {
-	strings.builder_write_string(sb, "t\t")
-	strings.builder_write_u64(sb, id)
-	strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_string(sb, "t\t")
+	_, _ = strings.builder_write_u64(sb, id)
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, title)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, icon)
-	strings.builder_write_byte(sb, '\n')
+	_ = strings.builder_write_byte(sb, '\n')
 }
 
 // The whole file of `visits` (a compaction).
 history_serialize :: proc(visits: []Visit, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, HISTORY_HEADER)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, HISTORY_HEADER)
+	_ = strings.builder_write_byte(&sb, '\n')
 
 	for v in visits { history_write_visit(&sb, v) }
 
@@ -182,8 +182,8 @@ history_parse :: proc(text: string, max_visits: int, oldest_ms: i64, max_url_byt
 			if oldest_ms > 0 && ms < oldest_ms do continue
 			u := base.field_unescape(f[2], allocator)
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok || len(u) > max_url_bytes { memory.free_string(u, allocator); continue }
-			collections.map_set(&at, id, visits.count)
-			collections.array_append(&visits, Visit {.id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
+			_ = collections.map_set(&at, id, visits.count)
+			_ = collections.array_append(&visits, Visit {.id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
 		case strings.has_prefix(line, "t\t"):
 			f := (strings.split_n(line[2:], "\t", 3, context.temp_allocator) or_else nil)
 			if len(f) < 2 do continue
@@ -246,7 +246,7 @@ history_search :: proc(visits: []Visit, query: string, allocator: Allocator = co
 
 	for i := len(visits) - 1; i >= 0; i -= 1 {
 		if q != "" && !strings.contains(visit_low(&visits[i]), q) do continue
-		collections.array_append(&out, i)
+		_ = collections.array_append(&out, i)
 	}
 
 	return collections.array_to_slice(&out)
@@ -258,7 +258,7 @@ history_delete :: proc(visits: ^collections.Array(Visit), ids: []u64, from_ms: i
 	if ids != nil {
 		gone_ids = collections.map_make(u64, bool, len(ids), context.temp_allocator)
 
-		for id in ids { collections.map_set(&gone_ids, id, true) }
+		for id in ids { _ = collections.map_set(&gone_ids, id, true) }
 	}
 	k    := 0
 	gone := 0
@@ -328,7 +328,6 @@ history_changed :: proc(h: ^Global_History) {
 }
 
 // A write in `max(save_delay_ms, 1)`, unless one is planned or out (its end plans the next).
-@(private = "file")
 history_schedule :: proc(h: ^Global_History) {
 	if h.path == "" || h.unreadable || h.saving || h.timer != base.NIL_HANDLE { return }
 	if !h.compact && h.log_lines == 0 do return
@@ -484,7 +483,7 @@ history_record_visit :: proc(h: ^Global_History, last_visit: ^string, address, t
 	h.save_delay_ms = limits.save_delay_ms
 	h.next_id      += 1
 	v := Visit {id = h.next_id, at_ms = now_ms(), url = (strings.clone(a, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")}
-	collections.array_append(&h.visits, v)
+	_ = collections.array_append(&h.visits, v)
 	if h.path != "" { history_write_visit(&h.log, v); h.log_lines += 1 }
 	// (what the limits remove is not logged: the reader applies them too)
 	oldest := history_oldest_kept(limits.retention_days)
@@ -512,7 +511,14 @@ history_update_title :: proc(h: ^Global_History, last_visit, title: string, icon
 
 // Deleted visits leave the disk too: the next write is the whole history.
 history_remove :: proc(h: ^Global_History, ids: []u64) {
-	if history_delete(&h.visits, ids) > 0 { h.compact = true; history_changed(h) }
+	if history_remove_in_memory(h, ids) { history_schedule(h) }
+}
+
+history_remove_in_memory :: proc(h: ^Global_History, ids: []u64) -> bool {
+	if history_delete(&h.visits, ids) == 0 do return false
+	h.compact = true
+	h.serial += 1
+	return true
 }
 
 history_remove_range :: proc(h: ^Global_History, from_ms, to_ms: i64) {

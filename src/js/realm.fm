@@ -176,7 +176,7 @@ image_version :: proc(image: []byte, allocator: Allocator = context.allocator) -
 	b    := strings.builder_make(0, allocator)
 	hex  := "0123456789abcdef"
 
-	for x in d { strings.builder_write_byte(&b, hex[x >> 4]); strings.builder_write_byte(&b, hex[x & 15]) }
+	for x in d { _ = strings.builder_write_byte(&b, hex[x >> 4]); _ = strings.builder_write_byte(&b, hex[x & 15]) }
 
 	return strings.to_string(&b)
 }

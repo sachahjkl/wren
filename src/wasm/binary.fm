@@ -138,7 +138,7 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 				if body.bad do break
 				module := rd_name(&body)
 				name   := rd_name(&body)
-				if module == "env" { collections.append(&env, name) }
+				if module == "env" { _ = collections.append(&env, name) }
 				kind := rd_byte(&body)
 				switch kind {
 				case 0: rd_leb(&body, 32)
@@ -166,7 +166,7 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 				name  := rd_name(&body)
 				kind  := rd_byte(&body)
 				index := rd_leb(&body, 32)
-				collections.append(&exports, name)
+				_ = collections.append(&exports, name)
 				if kind == 1 && index == 0 && table_name == "" { table_name = name }
 				if kind == 2 && index == 0 && mem_name == "" { mem_name = name }
 			}
@@ -206,7 +206,7 @@ put_leb :: proc(b: ^collections.Array(byte), v: u64) {
 	for {
 		c  := u8(v & 0x7f)
 		v >>= 7
-		if v != 0 { collections.append(b, c | 0x80) } else { collections.append(b, c); break }
+		if v != 0 { _ = collections.append(b, c | 0x80) } else { _ = collections.append(b, c); break }
 	}
 }
 
@@ -236,13 +236,13 @@ unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) 
 			has_init := body.pos + 1 < len(body.b) && body.b[body.pos] == 0x40 && body.b[body.pos + 1] == 0x00
 			if has_init { body.pos += 2 }
 			rd_reftype(&body)
-			collections.append_slice(&nb, body.b[t0:body.pos])
+			_ = collections.append_slice(&nb, body.b[t0:body.pos])
 			flags     := rd_byte(&body)
 			wide      := flags & 0x04 != 0
 			bits: uint = wide ?64: 32
 			mn        := rd_leb(&body, bits)
 			if flags & 0x01 != 0 { rd_leb(&body, bits); changed = true }
-			collections.append(&nb, flags &~ 0x01)
+			_ = collections.append(&nb, flags &~ 0x01)
 			put_leb(&nb, mn)
 			if has_init { return nil, "tables with an initializer expression are not handled" }
 			if body.bad { return nil, "malformed module: table section" }
@@ -250,13 +250,13 @@ unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) 
 
 		if !changed do return image, ""
 		b := strings.builder_make(len(image), allocator)
-		strings.builder_write_bytes(&b, image[:start])
+		_, _ = strings.builder_write_bytes(&b, image[:start])
 		sec := collections.array_make(byte, 0, context.temp_allocator)
-		collections.append(&sec, 4)
+		_ = collections.append(&sec, 4)
 		put_leb(&sec, u64(nb.count))
-		collections.append_slice(&sec, collections.to_slice(&nb))
-		strings.builder_write_bytes(&b, collections.to_slice(&sec))
-		strings.builder_write_bytes(&b, image[end:])
+		_ = collections.append_slice(&sec, collections.to_slice(&nb))
+		_, _ = strings.builder_write_bytes(&b, collections.to_slice(&sec))
+		_, _ = strings.builder_write_bytes(&b, image[end:])
 		return transmute([]byte) strings.to_string(&b), ""
 	}
 
@@ -270,9 +270,9 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 	extra: u64
 	add :: proc(b: ^collections.Array(byte), name: string, kind: u8) {
 		put_leb(b, u64(len(name)))
-		collections.append_slice(b, transmute([]byte) name)
-		collections.append(b, kind)
-		collections.append(b, 0) // index 0
+		_ = collections.append_slice(b, transmute([]byte) name)
+		_ = collections.append(b, kind)
+		_ = collections.append(b, 0) // index 0
 	}
 	if info.add_memory { add(&entries, info.memory_export, 2); extra += 1 }
 	if info.add_table { add(&entries, info.table_export, 1); extra += 1 }
@@ -285,21 +285,21 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 		r := Reader {b = image, pos = info.export_start + 1}
 		rd_leb(&r, 32)
 		rd_leb(&r, 32)
-		collections.append_slice(&body, image[r.pos:info.export_end])
+		_ = collections.append_slice(&body, image[r.pos:info.export_end])
 		before, after = info.export_start, info.export_end
 	} else {
 		before, after = info.insert_at, info.insert_at
 	}
-	collections.append_slice(&body, collections.to_slice(&entries))
+	_ = collections.append_slice(&body, collections.to_slice(&entries))
 	section := collections.array_make(byte, 0, context.temp_allocator)
-	collections.append(&section, 7)
+	_ = collections.append(&section, 7)
 	put_leb(&section, u64(body.count))
-	collections.append_slice(&section, collections.to_slice(&body))
+	_ = collections.append_slice(&section, collections.to_slice(&body))
 
 	b := strings.builder_make(len(image) + section.count, allocator)
-	strings.builder_write_bytes(&b, image[:before])
-	strings.builder_write_bytes(&b, collections.to_slice(&section))
-	strings.builder_write_bytes(&b, image[after:])
+	_, _ = strings.builder_write_bytes(&b, image[:before])
+	_, _ = strings.builder_write_bytes(&b, collections.to_slice(&section))
+	_, _ = strings.builder_write_bytes(&b, image[after:])
 	return transmute([]byte) strings.to_string(&b), true
 }
 
@@ -335,11 +335,11 @@ strip_name_section :: proc(image: []byte, allocator: Allocator = context.allocat
 
 	if !found do return image, false, ""
 	res := collections.array_make(byte, len(image), allocator)
-	collections.append_slice(&res, image[:8])
+	_ = collections.append_slice(&res, image[:8])
 
 	for s in collections.to_slice(&secs) {
 		if is_name_custom_section(image, s) do continue
-		collections.append_slice(&res, image[s.start:s.end])
+		_ = collections.append_slice(&res, image[s.start:s.end])
 	}
 
 	return collections.to_slice(&res), true, ""

@@ -61,8 +61,8 @@ sa_activate :: proc(p: ^Page) {
 @(private)
 sa_decide :: proc(site, top: string, granted: bool) {
 	key := sa_key(site, top)
-	if _, known := collections.map_get(&the_pages.sa_decisions, key); known { collections.map_set(&the_pages.sa_decisions, key, granted); return }
-	collections.map_set(&the_pages.sa_decisions, (strings.clone(key, context.allocator) or_else ""), granted)
+	if _, known := collections.map_get(&the_pages.sa_decisions, key); known { _ = collections.map_set(&the_pages.sa_decisions, key, granted); return }
+	_ = collections.map_set(&the_pages.sa_decisions, (strings.clone(key, context.allocator) or_else ""), granted)
 }
 
 api_host_document_has_storage_access :: proc(c: ^Call) -> u64 {
@@ -132,7 +132,7 @@ storage_access_forget :: proc(site: string) {
 
 	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		a, _, b := strings.partition(k, "\t")
-		if a == site || b == site { collections.array_append(&gone, k) }
+		if a == site || b == site { _ = collections.array_append(&gone, k) }
 	}
 
 	for k in collections.array_to_slice(&gone) { key, _, _ := collections.remove_kv(&the_pages.sa_decisions, k); memory.free_string(key, context.allocator) }

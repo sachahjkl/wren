@@ -259,7 +259,7 @@ smooth_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, target: [2]f32, 
 		return true
 	}
 	if a == nil {
-		collections.append(&s.anims, Scroller_Anim {.node, applied = cur})
+		_ = collections.append(&s.anims, Scroller_Anim {.node, applied = cur})
 		a = &s.anims.data[s.anims.count - 1]
 	}
 	pacer := pacer_of(app)
@@ -387,13 +387,13 @@ scroller_axes_under :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (node: base.Han
 	// one the session starts from, the axes are those of all of them
 	chain := collections.array_make(base.Handle, 4, context.temp_allocator)
 	if h.item != lay.NONE {
-		if l.fin.data[h.box].scroll_space != lay.NONE { collections.append(&chain, l.boxes.data[h.box].node) }
+		if l.fin.data[h.box].scroll_space != lay.NONE { _ = collections.append(&chain, l.boxes.data[h.box].node) }
 
 		for s := l.items.data[h.item].space; s != lay.NONE; s = l.spaces.data[s].parent {
-			if l.spaces.data[s].kind == .Scroll { collections.append(&chain, l.boxes.data[l.spaces.data[s].box].node) }
+			if l.spaces.data[s].kind == .Scroll { _ = collections.append(&chain, l.boxes.data[l.spaces.data[s].box].node) }
 		}
 	}
-	collections.append(&chain, base.NIL_HANDLE) // the document
+	_ = collections.append(&chain, base.NIL_HANDLE) // the document
 	node, is_doc = base.NIL_HANDLE, true
 
 	for n, i in collections.to_slice(&chain) {

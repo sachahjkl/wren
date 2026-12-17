@@ -130,15 +130,15 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 		}
 		if !may_remove { need += had }
 		if need == had do continue
-		if need == {} { collections.remove(&l.bars, b.node) } else { collections.set(&l.bars, b.node, need) }
-		collections.append(&l.bar_dirty, i32(bi))
+		if need == {} { collections.remove(&l.bars, b.node) } else { _ = collections.set(&l.bars, b.node, need) }
+		_ = collections.append(&l.bar_dirty, i32(bi))
 		changed = true
 	}
 
 	// those of elements that no longer have a box are forgotten
 	gone := collections.array_make(base.Handle, 4, context.temp_allocator)
 
-	for _me0 in l.bars.entries { if _me0.state != .Occupied do continue; node := _me0.key; if live_box(l, node) == NONE { collections.append(&gone, node) } }
+	for _me0 in l.bars.entries { if _me0.state != .Occupied do continue; node := _me0.key; if live_box(l, node) == NONE { _ = collections.append(&gone, node) } }
 
 	for node in collections.to_slice(&gone) { collections.remove(&l.bars, node) }
 

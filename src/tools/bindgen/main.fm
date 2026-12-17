@@ -112,9 +112,9 @@ collect :: proc(sources: []string) -> []idl.File_Source {
 			infos, err := os.read_directory(s, context.allocator)
 			if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", s)); os.exit(1) }
 
-			for fi in infos { if strings.has_suffix(fi.name, ".widl") { collections.append(&paths, strings.join([]string { s, fi.name }, "/", context.allocator) or_else "") } }
+			for fi in infos { if strings.has_suffix(fi.name, ".widl") { _ = collections.append(&paths, strings.join([]string { s, fi.name }, "/", context.allocator) or_else "") } }
 		} else {
-			collections.append(&paths, s)
+			_ = collections.append(&paths, s)
 		}
 	}
 
@@ -124,7 +124,7 @@ collect :: proc(sources: []string) -> []idl.File_Source {
 		data, err := os.read_entire_file(p, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&files, idl.File_Source {.name, text = string(data)})
+		_ = collections.append(&files, idl.File_Source {.name, text = string(data)})
 	}
 
 	return collections.to_slice(&files)
@@ -148,7 +148,7 @@ run :: proc(t: Target) -> ^idl.Api {
 			if m.partial do continue
 			file := fmt.temp("{}/{}.odin", idl.guest_package_of(t.guest, m.name), m.name)
 			emit(strings.join([]string {t.guest_dir, file}, "/", context.allocator) or_else "", idl.emit_guest_module(api, t.guest, m))
-			collections.set(&keep, file, true)
+			_ = collections.set(&keep, file, true)
 		}
 
 		prune_packages(t.guest_dir, keep)
@@ -158,7 +158,7 @@ run :: proc(t: Target) -> ^idl.Api {
 
 		for m in collections.to_slice(&api.modules) {
 			if m.partial do continue
-			strings.builder_write_string(&b, idl.emit_guest_module(api, t.guest, m))
+			_, _ = strings.builder_write_string(&b, idl.emit_guest_module(api, t.guest, m))
 		}
 
 		emit(t.guest_file, strings.to_string(&b))
@@ -168,7 +168,7 @@ run :: proc(t: Target) -> ^idl.Api {
 
 		for f in idl.emit_docs(api, t.host, t.guest) {
 			emit(strings.join([]string {t.docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
-			collections.set(&keep, f.name, true)
+			_ = collections.set(&keep, f.name, true)
 		}
 
 		prune(t.docs_dir, ".md", keep)
@@ -186,7 +186,7 @@ run :: proc(t: Target) -> ^idl.Api {
 
 		for f in idl.emit_ext_docs(api) {
 			emit(strings.join([]string {t.ext_docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
-			collections.set(&keep, f.name, true)
+			_ = collections.set(&keep, f.name, true)
 		}
 
 		prune(t.ext_docs_dir, ".md", keep)
@@ -223,7 +223,7 @@ load_webidl_model :: proc() -> ^webidl.Model {
 	if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", WEBREF_DIR)); os.exit(1) }
 	paths := collections.array_make(string, 0, context.allocator)
 
-	for fi in infos { if strings.has_suffix(fi.name, ".idl") { collections.append(&paths, strings.join([]string { WEBREF_DIR, fi.name }, "/", context.allocator) or_else "") } }
+	for fi in infos { if strings.has_suffix(fi.name, ".idl") { _ = collections.append(&paths, strings.join([]string { WEBREF_DIR, fi.name }, "/", context.allocator) or_else "") } }
 
 	slice.sort(collections.to_slice(&paths))
 
@@ -231,7 +231,7 @@ load_webidl_model :: proc() -> ^webidl.Model {
 		data, rerr := os.read_entire_file(p, context.allocator)
 		if rerr != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&sources, webidl.Source {.name, text = string(data)})
+		_ = collections.append(&sources, webidl.Source {.name, text = string(data)})
 	}
 
 	return webidl.load(collections.to_slice(&sources))
@@ -263,7 +263,7 @@ scan_raw_impls :: proc(dir: string) -> []string {
 				for j < len(text) && text[j] != '"' { j += 1 }
 
 				name := text[:j]
-				if !collections.has(seen, name) { collections.set(seen, (strings.clone(name, context.allocator) or_else ""), true); collections.append(out, (strings.clone(name, context.allocator) or_else "")) }
+				if !collections.has(seen, name) { _ = collections.set(seen, (strings.clone(name, context.allocator) or_else ""), true); _ = collections.append(out, (strings.clone(name, context.allocator) or_else "")) }
 				// the identifier the symbol is declared with: the name before the next ::, on this line or the next
 				rest := text[j:]
 				if k := strings.index_string(rest, "::"); k > 0 {
@@ -277,7 +277,7 @@ scan_raw_impls :: proc(dir: string) -> []string {
 
 					if e > s {
 						in_wj := strings.contains(fi.fullpath, "\\wj\\") || strings.contains(fi.fullpath, "/wj/")
-						collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string {in_wj ?"wj.": "", rest[s:e]}, context.allocator) or_else ""))
+						_ = collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string {in_wj ?"wj.": "", rest[s:e]}, context.allocator) or_else ""))
 					}
 				}
 				text = text[j:]
@@ -316,8 +316,8 @@ scan_used_dicts :: proc(dir: string) -> []string {
 					if strings.has_suffix(name, "_from") { name = name[:len(name) - 5] } else if strings.has_suffix(name, "_free") { name = name[:len(name) - 5] }
 					if len(name) > 0 && !collections.has(seen, name) {
 						c := (strings.clone(name, context.allocator) or_else "")
-						collections.set(seen, c, true)
-						collections.append(out, c)
+						_ = collections.set(seen, c, true)
+						_ = collections.append(out, c)
 					}
 				}
 				text = text[j:]
@@ -357,7 +357,7 @@ prune_packages :: proc(root: string, keep: collections.Map(string, bool)) {
 		in_dir := collections.map_make(string, bool, 0, context.temp_allocator)
 		prefix := fmt.temp("{}/", fi.name)
 
-		for _me0 in keep.entries { if _me0.state != .Occupied do continue; k := _me0.key; if strings.has_prefix(k, prefix) { collections.set(&in_dir, k[len(prefix):], true) } }
+		for _me0 in keep.entries { if _me0.state != .Occupied do continue; k := _me0.key; if strings.has_prefix(k, prefix) { _ = collections.set(&in_dir, k[len(prefix):], true) } }
 
 		prune(fi.fullpath, ".odin", in_dir)
 		if check_only do continue

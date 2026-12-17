@@ -142,7 +142,7 @@ listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Liste
 
 	if max_live > 0 && live >= max_live do return 0, .Quota
 	l := Listener {.id, type = event_type_string(atom, type), .atom, .callback, .user, .owner, .capture, .once, .passive, .work}
-	collections.append(list, l)
+	_ = collections.append(list, l)
 	if d != nil { listener_counted(d, l, 1) }
 	return id, .None
 }
@@ -208,7 +208,7 @@ listeners_snapshot :: proc(list: []Listener, atom: Event_Atom, type: string, cap
 		if l.removed || !type_matches(l.atom, l.type, atom, type) || (!any_phase && l.capture != capture) { continue }
 		snap     := l
 		snap.type = ""
-		collections.append(out, snap)
+		_ = collections.append(out, snap)
 	}
 }
 
@@ -268,7 +268,7 @@ listener_counted :: proc(d: ^Document, l: Listener, delta: int) {
 	}
 	if delta > 0 {
 		if v := collections.get_ptr(&d.listened_others, l.type); v != nil { v^ += delta; return }
-		collections.set(&d.listened_others, (strings.clone(l.type, context.allocator) or_else ""), delta)
+		_ = collections.set(&d.listened_others, (strings.clone(l.type, context.allocator) or_else ""), delta)
 		return
 	}
 	if v := collections.get_ptr(&d.listened_others, l.type); v != nil {
@@ -301,7 +301,7 @@ node_listeners_ptr :: proc(d: ^Document, h: base.Handle, create: bool) -> ^colle
 	if p := collections.get_ptr(&d.node_listeners, h); p != nil { return p }
 	if !create do return nil
 	if n := get(d, h); n != nil { n.flags += { .Has_Listeners } }
-	collections.set(&d.node_listeners, h, {})
+	_ = collections.set(&d.node_listeners, h, {})
 	return collections.get_ptr(&d.node_listeners, h)
 }
 
@@ -334,7 +334,7 @@ remove_listener :: proc(d: ^Document, target: base.Handle, id: Listener_Id) -> E
 erase_listeners :: proc(d: ^Document, root: base.Handle) {
 	if d.node_listeners.count == 0 do return
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.append(&stack, root)
+	_ = collections.append(&stack, root)
 
 	for stack.count > 0 {
 		h := (collections.pop(&stack) or_else {})
@@ -344,9 +344,9 @@ erase_listeners :: proc(d: ^Document, root: base.Handle) {
 			listeners_erase(list, d)
 			listeners_compact(list)
 		}
-		if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.append(&stack, n.shadow) }
+		if n.kind == .Element && n.shadow != base.NIL_HANDLE { _ = collections.append(&stack, n.shadow) }
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { collections.append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { _ = collections.append(&stack, ch) }
 	}
 }
 
@@ -423,7 +423,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 			cur_root        := prev_root // the root of cur_target's tree
 			anc_cur, anc_parent: base.Handle // the pair `anc` was computed for
 			anc := false
-			collections.append(&path, Path_Entry {node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
+			_ = collections.append(&path, Path_Entry {node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
 			slottable      := get(d, target).slot != base.NIL_HANDLE
 			slot_in_closed := false
 			parent, is_win := get_parent(d, target, composed, to_window_ok, target)
@@ -452,7 +452,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 
 						rel = u64(r)
 					}
-					collections.append(&path, Path_Entry {window = true, related = rel, slot_in_closed_tree = slot_in_closed})
+					_ = collections.append(&path, Path_Entry {window = true, related = rel, slot_in_closed_tree = slot_in_closed})
 					break
 				}
 				in_cur_tree := true // cur_target's root is a shadow-including inclusive ancestor of parent
@@ -468,12 +468,12 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 				}
 				in_shadow := shadows && is_shadow_root(d, parent_root)
 				if in_cur_tree {
-					collections.append(&path, Path_Entry {node = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
+					_ = collections.append(&path, Path_Entry {node = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				} else if u64(parent) == rel {
 					break
 				} else {
 					cur_root = parent_root
-					collections.append(&path, Path_Entry {node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
+					_ = collections.append(&path, Path_Entry {node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				}
 				slot_in_closed  = false
 				prev, prev_root = parent, parent_root
@@ -646,21 +646,21 @@ composed_path :: proc(dp: ^Dispatcher, eh: base.Handle, allocator: Allocator = c
 
 	for index := cur_index - 1; index >= 0; index -= 1 {
 		if path[index].root_of_closed_tree { level += 1 }
-		if level <= max_level { collections.append(&before, inv(path[index])) }
+		if level <= max_level { _ = collections.append(&before, inv(path[index])) }
 		if path[index].slot_in_closed_tree {
 			level -= 1
 			if level < max_level { max_level = level }
 		}
 	}
 
-	for i := before.count - 1; i >= 0; i -= 1 { collections.append(&out, before.data[i]) }
+	for i := before.count - 1; i >= 0; i -= 1 { _ = collections.append(&out, before.data[i]) }
 
-	collections.append(&out, inv(path[cur_index]))
+	_ = collections.append(&out, inv(path[cur_index]))
 	level, max_level = hidden, hidden
 
 	for index in cur_index + 1..<len(path) {
 		if path[index].slot_in_closed_tree { level += 1 }
-		if level <= max_level { collections.append(&out, inv(path[index])) }
+		if level <= max_level { _ = collections.append(&out, inv(path[index])) }
 		if path[index].root_of_closed_tree {
 			level -= 1
 			if level < max_level { max_level = level }

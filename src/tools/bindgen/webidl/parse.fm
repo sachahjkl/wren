@@ -177,17 +177,17 @@ lex :: proc(_, src: string, _: ^collections.Array(Diag)) -> collections.Array(To
 
 			for j < n && src[j] != '"' { j += 1 }
 
-			collections.append(&toks, Tok {.String, src[i + 1:j], line})
+			_ = collections.append(&toks, Tok {.String, src[i + 1:j], line})
 			i = j + 1
 		case c == '.' && i + 2 < n && src[i + 1] == '.' && src[i + 2] == '.':
-			collections.append(&toks, Tok {.Ellipsis, "...", line})
+			_ = collections.append(&toks, Tok {.Ellipsis, "...", line})
 			i += 3
 		case (c >= '0' && c <= '9') || (c == '-' && i + 1 < n && ((src[i + 1] >= '0' && src[i + 1] <= '9') || src[i + 1] == 'I' || src[i + 1] == '.')) || (c == '.' && i + 1 < n && src[i + 1] >= '0' && src[i + 1] <= '9'):
 			j := i + 1
 			if c == '-' && strings.has_prefix(src[j:], "Infinity") { j += 8 } else {
 				for j < n && (is_ident_char(src[j]) || src[j] == '.' || ((src[j] == '-' || src[j] == '+') && (src[j - 1] == 'e' || src[j - 1] == 'E'))) { j += 1 }
 			}
-			collections.append(&toks, Tok {.Number, src[i:j], line})
+			_ = collections.append(&toks, Tok {.Number, src[i:j], line})
 			i = j
 		case is_ident_start(c):
 			j := i + 1
@@ -195,15 +195,15 @@ lex :: proc(_, src: string, _: ^collections.Array(Diag)) -> collections.Array(To
 			// CSSOM's dashed property attributes (margin-top) are identifiers too
 			for j < n && (is_ident_char(src[j]) || (src[j] == '-' && j + 1 < n && is_ident_start(src[j + 1]))) { j += 1 }
 
-			collections.append(&toks, Tok {.Ident, src[i:j], line})
+			_ = collections.append(&toks, Tok {.Ident, src[i:j], line})
 			i = j
 		case:
-			collections.append(&toks, Tok {.Punct, src[i:i + 1], line})
+			_ = collections.append(&toks, Tok {.Punct, src[i:i + 1], line})
 			i += 1
 		}
 	}
 
-	collections.append(&toks, Tok {.EOF, "", line})
+	_ = collections.append(&toks, Tok {.EOF, "", line})
 	return toks
 }
 
@@ -231,7 +231,7 @@ accept :: proc(p: ^Parser, text: string) -> bool {
 @(private)
 fail :: proc(p: ^Parser, msg: string) {
 	if !p.failed {
-		collections.append(p.diags, Diag {Pos {p.file, peek(p).line}, fmt.to_string("{} (at {:q})", msg, peek(p).text)})
+		_ = collections.append(p.diags, Diag {Pos {p.file, peek(p).line}, fmt.to_string("{} (at {:q})", msg, peek(p).text)})
 	}
 	p.failed = true
 }
@@ -278,7 +278,7 @@ parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 
 				for !is_(p, ")") && !p.failed {
 					t := next(p)
-					collections.append(&l, t.text)
+					_ = collections.append(&l, t.text)
 					accept(p, ",")
 				}
 
@@ -298,7 +298,7 @@ parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 			a.args     = parse_args(p)
 			a.has_args = true
 		}
-		collections.append(&out, a)
+		_ = collections.append(&out, a)
 		if accept(p, "]") do break
 		expect(p, ",")
 	}
@@ -318,7 +318,7 @@ parse_single_type :: proc(p: ^Parser) -> ^Type {
 		members := collections.array_make(^Type, 0, context.allocator)
 
 		for !p.failed {
-			collections.append(&members, parse_type(p))
+			_ = collections.append(&members, parse_type(p))
 			if accept(p, ")") do break
 			expect(p, "or")
 		}
@@ -400,7 +400,7 @@ parse_args :: proc(p: ^Parser) -> []^Argument {
 		if accept(p, "...") { a.variadic = true }
 		a.name = name_of(p)
 		if accept(p, "=") { a.default = parse_default(p) }
-		collections.append(&out, a)
+		_ = collections.append(&out, a)
 		if !accept(p, ",") do break
 	}
 
@@ -460,7 +460,7 @@ parse_definition :: proc(p: ^Parser) {
 
 		for !is_(p, "}") && !p.failed {
 			t := next(p)
-			collections.append(&vals, t.text)
+			_ = collections.append(&vals, t.text)
 			if !accept(p, ",") do break
 		}
 
@@ -480,7 +480,7 @@ parse_definition :: proc(p: ^Parser) {
 		d.parent = ident(p)
 		expect(p, ";")
 	}
-	if !p.failed { collections.append(p.defs, d) }
+	if !p.failed { _ = collections.append(p.defs, d) }
 }
 
 @(private)
@@ -496,12 +496,12 @@ parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 		m.name = name_of(p)
 		if accept(p, "=") { m.default = parse_default(p) }
 		expect(p, ";")
-		collections.append(&list, m)
+		_ = collections.append(&list, m)
 	}
 
 	expect(p, "}")
 	expect(p, ";")
-	collections.set(p.dict_members, d, list)
+	_ = collections.set(p.dict_members, d, list)
 }
 
 @(private)
@@ -510,7 +510,7 @@ parse_body :: proc(p: ^Parser, d: ^Definition) {
 
 	for !is_(p, "}") && !p.failed {
 		m := parse_member(p)
-		if m != nil { collections.append(&d.members, m) }
+		if m != nil { _ = collections.append(&d.members, m) }
 	}
 
 	expect(p, "}")

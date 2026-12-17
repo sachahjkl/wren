@@ -78,7 +78,7 @@ api_host_resize_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u64
 	ro.page, ro.instance, ro.notify, ro.user = c.page, c.owner, notify, u32(user)
 	h      := object_create(c.page, &ro_vt, ro, c.owner)
 	ro.self = h
-	collections.array_append(&c.page.web.observers.resize, ro)
+	_ = collections.array_append(&c.page.web.observers.resize, ro)
 	return h
 }
 
@@ -99,7 +99,7 @@ api_host_resize_observer_observe :: proc(c: ^Call, observer: u64, target: Api_El
 	}
 
 	if !dom.pin(c.page.doc, h) { return fail(c, .Invalid_Handle, "not a live Element") }
-	collections.array_append(&ro.targets, Ro_Target {node = h, box = b})
+	_ = collections.array_append(&ro.targets, Ro_Target {node = h, box = b})
 	c.page.web.observers.ro_target_serial      += 1
 	c.page.web.ro_active, c.page.web.ro_pending = true, true
 	return .None
@@ -217,7 +217,7 @@ resize_observers_update :: proc(p: ^Page) {
 		delivered = false
 		handles  := collections.array_make(u64, w.observers.resize.count, context.temp_allocator)
 
-		for ro in collections.array_to_slice(&w.observers.resize) { collections.array_append(&handles, ro.self) }
+		for ro in collections.array_to_slice(&w.observers.resize) { _ = collections.array_append(&handles, ro.self) }
 
 		for h in collections.array_to_slice(&handles) {
 			ro := (^Resize_Observer)(object_data(p, h, &ro_vt))

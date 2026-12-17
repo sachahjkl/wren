@@ -64,8 +64,8 @@ flat_text_of :: proc(p: ^Page) -> (f: Flat_Text) {
 				if f.text.count == 0 || f.text.data[f.text.count - 1] == ' ' do continue
 				c = ' '
 			} else if c >= 'A' && c <= 'Z' { c += 'a' - 'A' }
-			collections.array_append(&f.text, c)
-			collections.array_append(&f.at, lay.Text_Pos {cur, i})
+			_ = collections.array_append(&f.text, c)
+			_ = collections.array_append(&f.at, lay.Text_Pos {cur, i})
 		}
 	}
 
@@ -79,9 +79,9 @@ flat_needle :: proc(s: string) -> string {
 
 	for c in transmute([]u8) strings.trim_space(s) {
 		switch {
-		case c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f': if b.length > 0 && b.buffer[b.length - 1] != ' ' { strings.builder_write_byte(&b, ' ') }
-		case c >= 'A' && c <= 'Z': strings.builder_write_byte(&b, c + 'a' - 'A')
-		case: strings.builder_write_byte(&b, c)
+		case c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f': if b.length > 0 && b.buffer[b.length - 1] != ' ' { _ = strings.builder_write_byte(&b, ' ') }
+		case c >= 'A' && c <= 'Z': _ = strings.builder_write_byte(&b, c + 'a' - 'A')
+		case: _ = strings.builder_write_byte(&b, c)
 		}
 	}
 
@@ -138,7 +138,7 @@ text_directive_apply :: proc(p: ^Page) -> (first: lay.Text_Pos, found: bool) {
 		d      := directive_parse(piece[len(TEXT_PREFIX):]) or_continue
 		lo, hi := directive_find(text, d) or_continue
 		last   := flat.at.data[hi - 1]
-		collections.array_append(&ranges, [2]lay.Text_Pos {flat.at.data[lo], {last.node, last.offset + 1}})
+		_ = collections.array_append(&ranges, [2]lay.Text_Pos {flat.at.data[lo], {last.node, last.offset + 1}})
 	}
 
 	marks_set(p, .Target_Text, collections.array_to_slice(&ranges))

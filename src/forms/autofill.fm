@@ -126,12 +126,12 @@ autofill_role :: proc(f: ^Forms, h: base.Handle) -> Autofill_Role {
 
 		for c in transmute([]u8) v {
 			switch c {
-			case 'a'..='z', '0'..='9': strings.builder_write_byte(&compact, c)
-			case 'A'..='Z': strings.builder_write_byte(&compact, c + 32)
+			case 'a'..='z', '0'..='9': _ = strings.builder_write_byte(&compact, c)
+			case 'A'..='Z': _ = strings.builder_write_byte(&compact, c + 32)
 			}
 		}
 
-		strings.builder_write_byte(&compact, ' ')
+		_ = strings.builder_write_byte(&compact, ' ')
 	}
 
 	words := strings.to_string(&compact)
@@ -171,7 +171,7 @@ autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawp
 		r := autofill_role(f, h)
 		if r == .None || autofill_kind(r) != want || form_owner(f, h) != owner { continue }
 		if !is_mutable(f, h) || (visible != nil && !visible(user, h)) do continue
-		collections.append(&out, Autofill_Field {h, r})
+		_ = collections.append(&out, Autofill_Field {h, r})
 	}
 
 	return collections.to_slice(&out)
@@ -356,7 +356,7 @@ new_password_fields :: proc(f: ^Forms, anchor: base.Handle) -> []base.Handle {
 	for h in collections.to_slice(&all) {
 		if kind(f, h) != .Input || input_type(f, h) != .Password || form_owner(f, h) != owner || !is_mutable(f, h) { continue }
 		if .Current_Password in autocomplete_tokens(f, h) || is_one_time_code(f, h) { continue }
-		collections.append(&out, h)
+		_ = collections.append(&out, h)
 	}
 
 	return collections.to_slice(&out)

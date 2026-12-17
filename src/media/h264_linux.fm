@@ -244,7 +244,7 @@ openh264_create :: proc(track: Track) -> ^Video_Decoder {
 	o.vt     = vt
 	o.track  = track_clone(track)
 	o.prefix = collections.array_make(u8, 64, base.process_allocator())
-	collections.append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator)) // (copied: the prefix is the decoder's own)
+	_ = collections.append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator)) // (copied: the prefix is the decoder's own)
 	o.scratch = collections.array_make(u8, 4096, base.process_allocator())
 	param := SDecodingParam {
 		uiTargetDqLayer = 0xff,

@@ -159,9 +159,9 @@ link_send :: proc(l: ^Worker_Link, to_worker: bool, m: ^Worker_Msg, limited: boo
 	if limited && pending^ + m.size > l.max_pending { sync.mutex_unlock(&l.mu); return false }
 	pending^ += m.size
 	if to_worker {
-		collections.array_append(&l.to_worker, m)
+		_ = collections.array_append(&l.to_worker, m)
 	} else {
-		collections.array_append(&l.to_page, m)
+		_ = collections.array_append(&l.to_page, m)
 		if !l.page_wake { l.page_wake, post = true, true; link_retain(l) }
 	}
 	sync.mutex_unlock(&l.mu)
@@ -305,7 +305,7 @@ worker_create :: proc(p: ^Page, src: string, name: string, owner: u32, javascrip
 		h.env.embedder_policy, h.env.cross_origin_isolated, h.env.agent_cluster = p.env.embedder_policy, p.env.cross_origin_isolated, p.env.agent_cluster
 		h.env.on_violation, h.env.violation_user = worker_csp_violation, h
 
-		for pol in collections.array_to_slice(&p.env.policies.policies) { collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
+		for pol in collections.array_to_slice(&p.env.policies.policies) { _ = collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
 	}
 	if shared != nil { h.storage_key = (strings.clone(shared.key, context.allocator) or_else "") } // (a shared worker's realm: its documents' storage key)
 	if sw != nil { h.storage_key = (strings.clone(sw.reg.origin, context.allocator) or_else "") } // (a service worker's: its registration's storage key)
@@ -356,10 +356,10 @@ worker_host_new :: proc(p: ^Page, u: url.URL, name: string, javascript, module: 
 	}
 	if u.scheme == "data" {
 		// a data: worker has an opaque origin and inherits the policies of its creator
-		for pol in collections.array_to_slice(&creator.policies.policies) { collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
+		for pol in collections.array_to_slice(&creator.policies.policies) { _ = collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
 	}
 	h.relays = collections.map_make(u64, ^Relay, 0, context.allocator)
-	collections.array_append(&p.workers.hosts, h)
+	_ = collections.array_append(&p.workers.hosts, h)
 	return h
 }
 
@@ -650,7 +650,7 @@ relay_start :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 	r := (memory.new(Relay, context.allocator) or_else nil)
 	r.host, r.id = h, m.id
 	r.internal   = u32(m.code) & FETCH_OPTION_CLASSIC_SCRIPT != 0
-	collections.map_set(&h.relays, m.id, r)
+	_ = collections.map_set(&h.relays, m.id, r)
 	r.task = fetch.start(h.page.loader, {
 			request = guest_request(m.text, m.text2, m.text3, m.bytes, u32(m.code), &h.env),
 			on_event = relay_event, user = r, scope = h.page.scope, collect = false,
@@ -730,7 +730,7 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 
 	for h in transfer {
 		bytes, _ := buffer_detach(p, h)
-		collections.array_append(&m.buffers, bytes)
+		_ = collections.array_append(&m.buffers, bytes)
 	}
 
 	if len(ports) > 0 { m.ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil); copy(m.ports, ports) }
@@ -758,7 +758,7 @@ deliver_message :: proc(p: ^Page, target: u64, m: ^Worker_Msg, owner: u32) {
 	collections.array_clear(&m.buffers) // moved
 	first    := len(handles) > 0 ?handles[0]: 0
 	listened := object_has_listener(p, target, "message")
-	collections.array_append(&p.workers.deliveries, Delivery {.first, buffers = handles, ports = m.ports})
+	_ = collections.array_append(&p.workers.deliveries, Delivery {.first, buffers = handles, ports = m.ports})
 	ports  := m.ports
 	m.ports = nil // moved: the engine binds them (MessageEvent_portEnds), else they are closed below
 	object_dispatch(p, target, dom.Event {type = "message", data = m.text, object = first, code = i64(len(handles))})
@@ -984,7 +984,7 @@ worker_run_inbox :: proc(g: ^Worker_Global) {
 	for m, i in collections.array_to_slice(&g.inbox) {
 		if g.waiting && (m.kind == .Message || m.kind == .Connect) {
 			// HTML: a module worker's port message queue is enabled once its graph ran
-			collections.array_append(&g.held, m)
+			_ = collections.array_append(&g.held, m)
 			g.inbox.data[i] = nil
 			continue
 		}
@@ -1017,8 +1017,8 @@ worker_release_held :: proc(p: ^Page) {
 	if g.held.count == 0 do return
 	sync.mutex_lock(&g.link.mu)
 	rest := collections.array_make(^Worker_Msg, g.held.count + g.link.to_worker.count, context.allocator)
-	collections.append_slice(&rest, collections.array_to_slice(&g.held))
-	collections.append_slice(&rest, collections.array_to_slice(&g.link.to_worker))
+	_ = collections.append_slice(&rest, collections.array_to_slice(&g.held))
+	_ = collections.append_slice(&rest, collections.array_to_slice(&g.link.to_worker))
 	collections.array_destroy(&g.link.to_worker)
 	g.link.to_worker = rest
 	sync.mutex_unlock(&g.link.mu)

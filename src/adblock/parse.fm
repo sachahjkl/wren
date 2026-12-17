@@ -170,7 +170,7 @@ parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool 
 		if len(item) > len(buf) do return false
 		lower_into(buf, item)
 		h := entity ?hash_entity(string(buf[:len(item)])): hash_str(string(buf[:len(item)]))
-		if neg { collections.append(&spec.exc, h) } else { collections.append(&spec.inc, h) }
+		if neg { _ = collections.append(&spec.exc, h) } else { _ = collections.append(&spec.inc, h) }
 	}
 
 	return spec.inc.count + spec.exc.count > 0
@@ -656,7 +656,7 @@ adguard_scriptlet :: proc(inner: string) -> string {
 		for end < len(rest) && rest[end] != q { if rest[end] == '\\' { end += 1 }; end += 1 }
 
 		if end >= len(rest) do return ""
-		collections.append(&parts, rest[1:end])
+		_ = collections.append(&parts, rest[1:end])
 		rest = strings.trim_left_space(rest[end + 1:])
 		if len(rest) > 0 { if rest[0] != ',' do return ""; rest = rest[1:] }
 	}
@@ -668,9 +668,9 @@ adguard_scriptlet :: proc(inner: string) -> string {
 
 	name = strings.trim_suffix(name, ".js")
 	sb  := strings.builder_make(0, context.allocator)
-	strings.builder_write_string(&sb, name)
+	_, _ = strings.builder_write_string(&sb, name)
 
-	for a in collections.to_slice(&parts)[1:] { strings.builder_write_string(&sb, ", "); strings.builder_write_string(&sb, a) }
+	for a in collections.to_slice(&parts)[1:] { _, _ = strings.builder_write_string(&sb, ", "); _, _ = strings.builder_write_string(&sb, a) }
 
 	return strings.to_string(&sb)
 }

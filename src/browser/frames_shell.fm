@@ -67,7 +67,7 @@ frames_attached :: proc(_: rawptr, child: ^page.Page) {
 	fv.tab.view = fv
 	fv.tab.scope = child.scope
 	fv.scale     = 1
-	collections.set(&the_app.frame_views, child, fv)
+	_ = collections.set(&the_app.frame_views, child, fv)
 	base.on_close(child.scope, frame_view_closed, child)
 	page_view_attach_js(fv, child)
 	request_frames(the_app, 2)
@@ -155,7 +155,7 @@ frames_prepare :: proc(app: ^App, t: ^Tab, viewport: draw.Vec2, scale: f32) {
 // The document whose layout is being painted (page_paint sets the tab's; frames push theirs).
 frames_paint_begin :: proc(p: ^page.Page) {
 	collections.clear(&the_app.paint_stack)
-	collections.append(&the_app.paint_stack, p)
+	_ = collections.append(&the_app.paint_stack, p)
 }
 
 // Empties the paint stack: for a paint that has no live page under it (an inert document rendered on its own, such as the

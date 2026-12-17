@@ -85,7 +85,7 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 			if en.name == "class" { class_bits_drop(e, en.node) }
 		case .Insert:
 			collections.array_clear(&stack)
-			collections.array_append(&stack, en.node)
+			_ = collections.array_append(&stack, en.node)
 
 			for stack.count > 0 {
 				h := (collections.array_pop(&stack) or_else {})
@@ -93,7 +93,7 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 				if n == nil do continue
 				class_bits_drop(e, h)
 
-				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 			}
 		}
 	}

@@ -214,7 +214,7 @@ html_work :: proc(data: rawptr) {
 	}
 	if j.max_sheet < 0 do return
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.array_append(&stack, doc.root)
+	_ = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -223,12 +223,12 @@ html_work :: proc(data: rawptr) {
 			src := dom.text_content(doc, h, context.temp_allocator)
 			if len(src) >= j.style_min && len(src) <= j.max_sheet {
 				media, _ := dom.get_attribute(doc, h, "media")
-				collections.array_append(&j.out.sheets, Parsed_Sheet {h, (strings.clone(media, context.allocator) or_else ""), css.parse_stylesheet(src, j.css_opt)})
+				_ = collections.array_append(&j.out.sheets, Parsed_Sheet {h, (strings.clone(media, context.allocator) or_else ""), css.parse_stylesheet(src, j.css_opt)})
 			}
 			continue
 		}
 
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { _ = collections.array_append(&stack, c) }
 	}
 }
 
@@ -280,7 +280,7 @@ parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Doc
 	ts := &p.settings.threads
 	if pool := blocking_pool(p); pool != nil && ts.parse_html && len(data) >= ts.parse_html_min_bytes {
 		j.out.offthread = true
-		collections.array_append(&p.offthread.jobs, &j.job)
+		_ = collections.array_append(&p.offthread.jobs, &j.job)
 		host.run_blocking(pool, html_work, html_done, j)
 		return
 	}
@@ -434,7 +434,7 @@ parse_sheet_offthread :: proc(p: ^Page, l: ^Style_Load, body: []byte) -> bool {
 	j.is_import, j.owner, j.serial = l.is_import, l.owner, l.serial
 	j.media, j.url     = (strings.clone(l.media, context.allocator) or_else ""), (strings.clone(l.url, context.allocator) or_else "")
 	j.sheet_id, j.slot = l.sheet_id, l.slot
-	collections.array_append(&p.offthread.jobs, &j.job)
+	_ = collections.array_append(&p.offthread.jobs, &j.job)
 	host.run_blocking(pool, css_work, css_done, j)
 	return true
 }

@@ -153,7 +153,7 @@ config_view_destroy :: proc(v: ^Config_View) {
 row_for :: proc(v: ^Config_View, name: string) -> ^Row_State {
 	if r, ok := collections.get(&v.rows, name); ok { return r }
 	r := (memory.new(Row_State, context.allocator) or_else nil)
-	collections.set(&v.rows, (strings.clone(name, context.allocator) or_else ""), r)
+	_ = collections.set(&v.rows, (strings.clone(name, context.allocator) or_else ""), r)
 	return r
 }
 
@@ -185,15 +185,15 @@ range_text :: proc(d: config.Def) -> string {
 facts_line :: proc(_: ^config.Prefs, _: config.Ref, e: ^config.Entry) -> string {
 	d     := e.def
 	parts := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
-	if d.bounded { collections.append(&parts, range_text(d)) }
-	if len(d.choices) > 0 { collections.append(&parts, (strings.concatenate([]string { i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "") }, context.temp_allocator) or_else "")) }
+	_ = collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
+	if d.bounded { _ = collections.append(&parts, range_text(d)) }
+	if len(d.choices) > 0 { _ = collections.append(&parts, (strings.concatenate([]string { i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "") }, context.temp_allocator) or_else "")) }
 	// a size or a time takes its unit's suffixes ("4 MiB", "1.5 s"): say so, with examples
-	if config.is_measure(d.value_kind) && config.value_hint(d) != "" { collections.append(&parts, config.value_hint(d)) }
-	if d.restart { collections.append(&parts, i18n.tr("takes effect at the next start")) }
+	if config.is_measure(d.value_kind) && config.value_hint(d) != "" { _ = collections.append(&parts, config.value_hint(d)) }
+	if d.restart { _ = collections.append(&parts, i18n.tr("takes effect at the next start")) }
 	switch e.source {
-	case .Command_Line: collections.append(&parts, i18n.tr("set on the command line for this run"))
-	case .Policy: collections.append(&parts, i18n.tr("locked by a policy"))
+	case .Command_Line: _ = collections.append(&parts, i18n.tr("set on the command line for this run"))
+	case .Policy: _ = collections.append(&parts, i18n.tr("locked by a policy"))
 	case .Default, .User:
 	}
 	return (strings.join(collections.to_slice(&parts), "  \u00b7  ", context.temp_allocator) or_else "")
@@ -238,10 +238,10 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 	Item :: struct { cat, name: string, index: int } // index -1: the desktop row, -2: the search engines' row
 	items := collections.array_make(Item, prefs.entries.count + 2, context.temp_allocator)
 
-	for e, i in collections.to_slice(&prefs.entries) { collections.append(&items, Item { config_category(e.def.name), e.def.name, i }) }
+	for e, i in collections.to_slice(&prefs.entries) { _ = collections.append(&items, Item { config_category(e.def.name), e.def.name, i }) }
 
-	if with_desktop { collections.append(&items, Item { "browser", "", -1 }) } // (first of its category)
-	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { collections.append(&items, Item { config_category(SEARCH_ENGINE_PREF), "", -2 }) }
+	if with_desktop { _ = collections.append(&items, Item { "browser", "", -1 }) } // (first of its category)
+	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { _ = collections.append(&items, Item { config_category(SEARCH_ENGINE_PREF), "", -2 }) }
 	slice.sort_by(collections.to_slice(&items), proc(a, b: Item) -> bool { return a.cat != b.cat ?a.cat < b.cat: a.name < b.name })
 
 	// titles two preferences of a category share once their unit word is dropped: those keep it
@@ -257,7 +257,7 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 	folded    := false
 
 	for it in collections.to_slice(&items) {
-		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { collections.append(&v.cats, Config_Cat { name = it.cat }) }
+		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { _ = collections.append(&v.cats, Config_Cat { name = it.cat }) }
 		c := &v.cats.data[v.cats.count - 1]
 		r := config.Ref(it.index)
 		def: config.Def
@@ -279,30 +279,30 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			group  = it.cat
 			folded = !filtering && (collections.get(&v.collapsed, group) or_else {})
 			header = v.model.count
-			collections.append(&v.model, Config_Row {kind = .Header, name = group, .group})
-			collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
-			collections.append(&v.labels, config_category_title(group, context.allocator))
-			collections.append(&v.selectable, true)
+			_ = collections.append(&v.model, Config_Row {kind = .Header, name = group, .group})
+			_ = collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
+			_ = collections.append(&v.labels, config_category_title(group, context.allocator))
+			_ = collections.append(&v.selectable, true)
 		}
 		if header >= 0 && it.index >= 0 { v.model.data[header].count += 1 }
 		if folded do continue
 		if it.index == -2 {
 			v.engines_row = v.model.count
-			collections.append(&v.model, Config_Row {kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
-			collections.append(&v.ids, 0) // config_page: from the list and the editor's state, at every frame
-			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
-			collections.append(&v.selectable, true)
+			_ = collections.append(&v.model, Config_Row {kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
+			_ = collections.append(&v.ids, 0) // config_page: from the list and the editor's state, at every frame
+			_ = collections.append(&v.labels, config_title(def, it.cat, context.allocator))
+			_ = collections.append(&v.selectable, true)
 			continue
 		}
 		if it.index < 0 {
 			v.desktop_row = v.model.count
-			collections.append(&v.model, Config_Row {kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
-			collections.append(&v.ids, 0) // config_page: from the row's note, at every frame
-			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
-			collections.append(&v.selectable, true)
+			_ = collections.append(&v.model, Config_Row {kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
+			_ = collections.append(&v.ids, 0) // config_page: from the row's note, at every frame
+			_ = collections.append(&v.labels, config_title(def, it.cat, context.allocator))
+			_ = collections.append(&v.selectable, true)
 			continue
 		}
-		collections.append(&v.model, Config_Row {kind = .Pref, ref = r, name = it.name, group = it.cat})
+		_ = collections.append(&v.model, Config_Row {kind = .Pref, ref = r, name = it.name, group = it.cat})
 		// what changes the row's height: its flags (source), an error shown under it, its details
 		id := cfg_hash(CFG_HASH_SEED, it.name) ~ (u64(config.entry(prefs, r).source) << 56)
 		if st, ok := collections.get(&v.rows, it.name); ok {
@@ -310,10 +310,10 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			if st.expanded { id = cfg_hash(id, "\x00open") }
 			if st.tokens.overflow || st.tokens.error_text.count > 0 { id = cfg_hash(id, "\x00token-error") }
 		}
-		collections.append(&v.ids, id)
+		_ = collections.append(&v.ids, id)
 		shared := (collections.get(&same, (strings.concatenate([]string {it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
-		collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
-		collections.append(&v.selectable, true)
+		_ = collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
+		_ = collections.append(&v.selectable, true)
 	}
 }
 
@@ -588,7 +588,7 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 toggle_group :: proc(v: ^Config_View, group: string, fold: bool) {
 	if fold == (collections.get(&v.collapsed, group) or_else {}) do return
 	if fold {
-		collections.set(&v.collapsed, (strings.clone(group, context.allocator) or_else ""), true)
+		_ = collections.set(&v.collapsed, (strings.clone(group, context.allocator) or_else ""), true)
 	} else if k, _, ok := collections.remove_kv(&v.collapsed, group); ok {
 		memory.free(k, context.allocator)
 	}
@@ -929,7 +929,7 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 
 		for part in strings.split_iterator(&rest, ",") {
 			text := strings.trim_space(part)
-			if text != "" { collections.append(&st.token_items, ui.Token_Item { u64(st.token_items.count + 1), text }) }
+			if text != "" { _ = collections.append(&st.token_items, ui.Token_Item { u64(st.token_items.count + 1), text }) }
 		}
 	}
 	st.editor = ui.key_from_string(ui.key_from_string(ui.parent_box().key, id), "###draft")
@@ -952,11 +952,11 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 	parts := collections.array_make(string, len(items) + len(result.candidates), context.temp_allocator)
 
 	for item in items {
-		if item.id != result.remove { collections.append(&parts, item.text) }
+		if item.id != result.remove { _ = collections.append(&parts, item.text) }
 	}
 
 	for candidate in result.candidates {
-		if candidate.reason == "" { collections.append(&parts, candidate.text) }
+		if candidate.reason == "" { _ = collections.append(&parts, candidate.text) }
 	}
 
 	if result.remove == 0 && parts.count == len(items) do return

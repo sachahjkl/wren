@@ -152,15 +152,15 @@ Session :: struct {
 set_environment :: proc "contextless" () {
 	context = base.process_context()
 	stacks_command()
-	os.set_env("WREN_DESKTOP_INTEGRATION", "off")
-	os.set_env("WREN_AUDIO_OUTPUT", "null")
-	os.set_env("WREN_SINGLE_INSTANCE", "off")
+	_ = os.set_env("WREN_DESKTOP_INTEGRATION", "off")
+	_ = os.set_env("WREN_AUDIO_OUTPUT", "null")
+	_ = os.set_env("WREN_SINGLE_INSTANCE", "off")
 	root := repo_root()
 	// (a test's relative paths, and the test server's files, are the repository's)
 	_ = os.change_directory(root)
 	if v, _ := os.lookup_env("WREN_NO_TEST_CACHE", context.temp_allocator); v != "1" {
 		if c, _ := os.lookup_env("WREN_TEST_WASM_CACHE", context.temp_allocator); c == "" {
-			os.set_env("WREN_TEST_WASM_CACHE", fmt.temp("{}/build/wasm_cache", root))
+			_ = os.set_env("WREN_TEST_WASM_CACHE", fmt.temp("{}/build/wasm_cache", root))
 		}
 	}
 	ensure_stack()
@@ -218,16 +218,16 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	if !o.own_thread { testing.cleanup(t, proc(p: rawptr) { end_of_test((^Session)(p)) }, s) }
 
 	args := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
-	if o.dpi > 0 { collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
+	_ = collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
+	if o.dpi > 0 { _ = collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
 	// (nothing of the machine's or the internet's in a test: the content blocker's lists stay where they are; no GPU process a test
 	// does not ask for, which every page's first paint would start ahead)
 	// (the dark version of the theme whatever the system says: the pictures and colours the scenarios check are its)
-	collections.append_slice(&args, []string {"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
+	_ = collections.append_slice(&args, []string {"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
 
-	for p in o.prefs { collections.append_slice(&args, []string { "--pref", p }) }
+	for p in o.prefs { _ = collections.append_slice(&args, []string { "--pref", p }) }
 
-	if !o.no_address { collections.append(&args, "about:blank") }
+	if !o.no_address { _ = collections.append(&args, "about:blank") }
 	; {
 		context = s.ctx
 		browser.headless_software  = o.software
@@ -315,7 +315,7 @@ keep_failure :: proc(s: ^Session) {
 		lines := browser.control_console(t)
 		b     := strings.builder_make(0, context.temp_allocator)
 
-		for l in lines { fmt.write(&b, "{}: {}\n", l.level, l.text) }
+		for l in lines { _, _ = fmt.write(&b, "{}: {}\n", l.level, l.text) }
 
 		_ = os.write_entire_file(fmt.temp("{}/{}", s.out, FAILURE_CONSOLE), transmute([]byte) strings.to_string(&b))
 	}
@@ -368,7 +368,7 @@ files_with_prefix :: proc(dir, prefix: string, suffix: string = "") -> []string 
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None do return collections.to_slice(&found)
 
-	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { collections.append(&found, e.fullpath) } }
+	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { _ = collections.append(&found, e.fullpath) } }
 
 	return collections.to_slice(&found)
 }
@@ -617,7 +617,7 @@ timers_due :: proc(s: ^Session, moving_ok: bool) -> []Due_Timer {
 
 	for h, tm in base.pool_next(&l.timers, &it) {
 		if tm.deadline > horizon || (moving_ok && is_caret_site(tm.by)) do continue
-		collections.append(&due, Due_Timer {h, tm.deadline})
+		_ = collections.append(&due, Due_Timer {h, tm.deadline})
 	}
 
 	return collections.to_slice(&due)

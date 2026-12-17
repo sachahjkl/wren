@@ -66,7 +66,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 						d[i] = Dev_Decl {name = decl.name, value = css.serialize_values(decl.value, allocator), important = decl.important}
 					}
 
-					collections.array_append(out, Dev_Rule {rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
+					_ = collections.array_append(out, Dev_Rule {rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
 							line = s.sheet != nil ?css.line_of(s.sheet, r.pos): 0, url = s.base_url, owner = s.owner, .media, .layer, decls = d})
 				}
 				if len(r.nested) > 0 { visit(e, m, out, s, r.nested, el, media, layer, order, allocator) }
@@ -181,9 +181,9 @@ dev_property_names :: proc(allocator: Allocator = context.temp_allocator) -> []s
 	tables_init()
 	out := collections.array_make(string, len(Prop) + short_by_name.count, allocator)
 
-	for p in Prop { collections.array_append(&out, prop_names[p]) }
+	for p in Prop { _ = collections.array_append(&out, prop_names[p]) }
 
-	for _me0 in short_by_name.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_append(&out, name) }
+	for _me0 in short_by_name.entries { if _me0.state != .Occupied do continue; name := _me0.key; _ = collections.array_append(&out, name) }
 
 	slice.sort(collections.array_to_slice(&out))
 	return collections.array_to_slice(&out)

@@ -65,7 +65,7 @@ process_send :: proc(t: ^Transport, frame: []u8) {
 		frame_free(frame)
 		return
 	}
-	collections.append(&p.queue, frame)
+	_ = collections.append(&p.queue, frame)
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
 }

@@ -601,7 +601,7 @@ biquad_run :: proc(g: ^Graph, n: ^Node) {
 	o        := &n.outputs[0]
 	channels := in_mix.channels
 
-	for d.state.count < channels { collections.append(&d.state, [4]f64 {}) }
+	for d.state.count < channels { _ = collections.append(&d.state, [4]f64 {}) }
 
 	bus_prepare(o, channels)
 	o.silent = false

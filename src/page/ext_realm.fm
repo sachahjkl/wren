@@ -127,7 +127,7 @@ ext_realm_pump :: proc(p: ^Page, x: ^Ext_Realm) {
 ext_realm_push :: proc(p: ^Page, x: ^Ext_Realm, text: string) -> bool {
 	if x == nil do return false
 	if x.limits.events_max > 0 && x.events.count >= x.limits.events_max { return false }
-	collections.array_append(&x.events, (strings.clone(text, context.allocator) or_else ""))
+	_ = collections.array_append(&x.events, (strings.clone(text, context.allocator) or_else ""))
 	ext_realm_wake(p, x)
 	return true
 }
@@ -148,7 +148,7 @@ ext_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		promise_resolve(p, pr, 0, m.text)
 	case:
 		if x.limits.events_max > 0 && x.events.count >= x.limits.events_max do return
-		collections.array_append(&x.events, m.text)
+		_ = collections.array_append(&x.events, m.text)
 		m.text = ""
 		ext_realm_pump(p, x)
 	}
@@ -212,7 +212,7 @@ api_host_ext_call :: proc(c: ^Call, method: string, args: string) -> u64 {
 			return pr
 		}
 		x.next_call += 1
-		collections.map_set(&x.calls, x.next_call, pr)
+		_ = collections.map_set(&x.calls, x.next_call, pr)
 		ext_worker_send(p, EXT_OP_CALL, x.next_call, method, args)
 		return pr
 	}
@@ -293,7 +293,7 @@ ext_string_list :: proc(text: string) -> []string {
 	v, err := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
 	if err.kind != .None do return nil
 	if arr, ok := v.(json.Array); ok {
-		for e in json.array_slice(&arr) { if s, sok := e.(json.String); sok { collections.array_append(&out, s) } else { collections.array_append(&out, extensions.json_text(e)) } }
+		for e in json.array_slice(&arr) { if s, sok := e.(json.String); sok { _ = collections.array_append(&out, s) } else { _ = collections.array_append(&out, extensions.json_text(e)) } }
 	}
 	return collections.array_to_slice(&out)
 }

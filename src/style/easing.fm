@@ -97,9 +97,9 @@ parse_linear_points :: proc(cx: ^Cx, args: [][]css.Value) -> (Easing, bool) {
 		}
 
 		if !have_out do return {}, false
-		if n_in == 0 { collections.array_append(&raw, Raw { .output }) }
+		if n_in == 0 { _ = collections.array_append(&raw, Raw { .output }) }
 
-		for k in 0..<n_in { collections.array_append(&raw, Raw { .output, input = inputs[k], has_input = true }) }
+		for k in 0..<n_in { _ = collections.array_append(&raw, Raw { .output, input = inputs[k], has_input = true }) }
 	}
 
 	if raw.count < 2 do return {}, false

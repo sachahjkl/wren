@@ -25,7 +25,7 @@ unescape_braces :: proc(format: string) -> string {
 
 	for i := 0; i < len(format); i += 1 {
 		c := format[i]
-		strings.builder_write_byte(&b, c)
+		_ = strings.builder_write_byte(&b, c)
 		if i + 1 < len(format) && ((c == '{' && format[i + 1] == '{') || (c == '}' && format[i + 1] == '}')) {
 			i += 1
 		}
@@ -35,15 +35,15 @@ unescape_braces :: proc(format: string) -> string {
 }
 
 w :: proc(o: ^Out, format: string, args: ..any) {
-	if len(args) == 0 { strings.builder_write_string(&o.b, unescape_braces(format)) } else { fmt.write(&o.b, format, ..args) }
+	if len(args) == 0 { _, _ = strings.builder_write_string(&o.b, unescape_braces(format)) } else { _, _ = fmt.write(&o.b, format, ..args) }
 }
 
 wl :: proc(o: ^Out, format: string, args: ..any) {
-	if len(args) == 0 { strings.builder_write_string(&o.b, unescape_braces(format)) } else { fmt.write(&o.b, format, ..args) }
-	strings.builder_write_byte(&o.b, '\n')
+	if len(args) == 0 { _, _ = strings.builder_write_string(&o.b, unescape_braces(format)) } else { _, _ = fmt.write(&o.b, format, ..args) }
+	_ = strings.builder_write_byte(&o.b, '\n')
 }
 
-ws :: proc(o: ^Out, s: string) { strings.builder_write_string(&o.b, s) }
+ws :: proc(o: ^Out, s: string) { _, _ = strings.builder_write_string(&o.b, s) }
 
 out_text :: proc(o: ^Out) -> string { return strings.to_string(&o.b) }
 

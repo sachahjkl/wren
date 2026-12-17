@@ -713,13 +713,13 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 
 			i += 8
 			if dom.get(d, H(h)) == nil do return out, false
-			collections.array_append(&out, H(h))
+			_ = collections.array_append(&out, H(h))
 		case 1:
 			if i + 4 > len(items) do return out, false
 			n := int(u32(items[i]) | u32(items[i + 1]) << 8 | u32(items[i + 2]) << 16 | u32(items[i + 3]) << 24)
 			i += 4
 			if n > len(items) - i || !base.utf8_valid(string(items[i:i + n])) { return out, false }
-			collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
+			_ = collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
 			i += n
 		case:
 			return out, false
@@ -959,7 +959,7 @@ api_host_text_whole_text :: proc(c: ^Call, node: Api_Node) -> string {
 
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { strings.builder_write_string(&b, dom.get(d, s).text) }
+	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { _, _ = strings.builder_write_string(&b, dom.get(d, s).text) }
 
 	return strings.to_string(&b)
 }
@@ -1142,8 +1142,8 @@ collapse_ws :: proc(s: string) -> string {
 
 	for i in 0..<len(s) {
 		if is_ascii_ws(s[i]) { pending = strings.builder_len(&b) > 0; continue }
-		if pending { strings.builder_write_byte(&b, ' '); pending = false }
-		strings.builder_write_byte(&b, s[i])
+		if pending { _ = strings.builder_write_byte(&b, ' '); pending = false }
+		_ = strings.builder_write_byte(&b, s[i])
 	}
 
 	return strings.to_string(&b)
@@ -1157,7 +1157,7 @@ api_host_document_title :: proc(c: ^Call) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for ch := dom.get(d, t).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if n := dom.get(d, ch); n.kind == .Text { strings.builder_write_string(&b, n.text) }
+		if n := dom.get(d, ch); n.kind == .Text { _, _ = strings.builder_write_string(&b, n.text) }
 	}
 
 	return collapse_ws(strings.to_string(&b))

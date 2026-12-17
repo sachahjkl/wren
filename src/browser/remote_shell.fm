@@ -162,7 +162,7 @@ extract_remote :: proc(args: []string) -> (requested: bool, name: string, rest: 
 		switch {
 		case a == "--remote": requested = true
 		case strings.has_prefix(a, "--remote="): requested, name = true, a[len("--remote="):]
-		case: collections.append(&rest, a)
+		case: _ = collections.append(&rest, a)
 		}
 	}
 
@@ -280,7 +280,7 @@ remote_handle :: proc(_: rawptr, conn: u64, line: []byte) {
 	// a chrome frame made while a page script holds the thread (shell_frames.odin) runs the loop too: nothing of a page may be
 	// touched from there (a script run in a realm that is running, a tab closed under its own task), so the request waits for the
 	// frame of the interface proper
-	if shell_nested() { collections.append(&app.remote.queued, Remote_Queued { conn, (strings.clone(string(line), context.allocator) or_else "") }); return }
+	if shell_nested() { _ = collections.append(&app.remote.queued, Remote_Queued { conn, (strings.clone(string(line), context.allocator) or_else "") }); return }
 	remote_run_line(app, conn, line)
 }
 
@@ -336,7 +336,7 @@ op_new :: proc(app: ^App, c: ^Call, kind: Remote_Op_Kind, timeout_ms: int, what:
 	op.window   = active_window(app).id
 	ms         := timeout_ms > 0 ?timeout_ms: app.remote.cfg.timeout_ms
 	op.deadline = host.now_ns(&app.loop) + i64(ms) * NS_PER_MS
-	collections.append(&app.remote.ops, op)
+	_ = collections.append(&app.remote.ops, op)
 	return op
 }
 
@@ -459,7 +459,7 @@ remote_loaded_events :: proc(app: ^App) {
 		now := tab_loaded(app, t)
 		was := (collections.get(&r.loaded, t.id) or_else {})
 		if now != was {
-			collections.set(&r.loaded, t.id, now)
+			_ = collections.set(&r.loaded, t.id, now)
 			if now { remote_event("Page.loadEventFired", fmt.temp(`{{"tabId":{},"url":{}}}`, t.id, base.json_quote(t.url))) }
 		}
 	}

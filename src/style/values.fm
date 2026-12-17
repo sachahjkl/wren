@@ -150,7 +150,7 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 split_items :: proc(input: []css.Value, allocator: Allocator = context.temp_allocator) -> []css.Value {
 	out := collections.array_make(css.Value, 0, allocator)
 
-	for v in input { if !css.is_ws_value(v) { collections.array_append(&out, v) } }
+	for v in input { if !css.is_ws_value(v) { _ = collections.array_append(&out, v) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -363,7 +363,7 @@ parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 		}
 		l, ok := parse_svg_length(cx, {item}, {.Percent})
 		if !ok do return nil, false
-		collections.array_append(&out, l)
+		_ = collections.array_append(&out, l)
 		expect_val = false
 	}
 
@@ -445,7 +445,7 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 		items := css.trim_values(part)
 		if len(items) == 0 do return nil, false
 		if len(items) == 1 && items[0].kind == .Token && items[0].tok.kind == .String {
-			collections.array_append(&out, (strings.clone(items[0].tok.text, cx.alloc) or_else ""))
+			_ = collections.array_append(&out, (strings.clone(items[0].tok.text, cx.alloc) or_else ""))
 			continue
 		}
 		sb      := strings.builder_make(0, context.temp_allocator)
@@ -455,8 +455,8 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 		for it in items {
 			if css.is_ws_value(it) do continue
 			if it.kind != .Token || it.tok.kind != .Ident do return nil, false
-			if n > 0 { strings.builder_write_byte(&sb, ' ') }
-			strings.builder_write_string(&sb, it.tok.text)
+			if n > 0 { _ = strings.builder_write_byte(&sb, ' ') }
+			_, _ = strings.builder_write_string(&sb, it.tok.text)
 			n += 1
 		}
 
@@ -465,7 +465,7 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 		case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong":
 			generic = true
 		}
-		collections.array_append(&out, generic ?base.ascii_lower_clone(name, cx.alloc): (strings.clone(name, cx.alloc) or_else ""))
+		_ = collections.array_append(&out, generic ?base.ascii_lower_clone(name, cx.alloc): (strings.clone(name, cx.alloc) or_else ""))
 	}
 
 	if out.count == 0 do return nil, false
@@ -508,7 +508,7 @@ parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Sha
 
 		if nums < 2 do return nil, false
 		s.x, s.y, s.blur, s.spread = lens[0], lens[1], max(lens[2], 0), lens[3]
-		collections.array_append(&out, s)
+		_ = collections.array_append(&out, s)
 	}
 
 	return collections.array_to_slice(&out), true

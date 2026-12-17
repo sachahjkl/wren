@@ -140,8 +140,7 @@ winhttp_ws_send :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket, buf: []byte,
 		if k > 0 { n = k }
 	}
 	last := n == rest
-	t: Web_Socket_Buffer_Type
-	if s.cur_binary { t = last ? .Binary_Message: .Binary_Fragment } else { t = last ? .Utf8_Message: .Utf8_Fragment }
+	t: Web_Socket_Buffer_Type = if s.cur_binary { last ? .Binary_Message: .Binary_Fragment } else { last ? .Utf8_Message: .Utf8_Fragment }
 	ptr: rawptr = n > 0 ? & buf[s.send_off]: nil
 	s.sending   = true
 	s.send_len  = n

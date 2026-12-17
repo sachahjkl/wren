@@ -256,8 +256,8 @@ tab_register :: proc(b: ^Blocker, id: u64, scope: ^base.Scope) {
 	t.id, t.scope = id, scope
 	t.hosts       = collections.map_make(string, ^Host_Row, 0, context.allocator)
 	t.started_ms  = now_ms()
-	collections.set(&b.tabs, id, t)
-	collections.set(&b.tab_scopes, scope, t)
+	_ = collections.set(&b.tabs, id, t)
+	_ = collections.set(&b.tab_scopes, scope, t)
 	base.on_close(scope, tab_scope_closed, t)
 }
 
@@ -330,8 +330,8 @@ document_begin_hook :: proc(user: rawptr, env: ^fetch.Environment, scope: ^base.
 			b.totals.pages += 1
 		}
 	}
-	collections.set(&b.docs, env, d)
-	collections.set(&b.doc_scopes, scope, d)
+	_ = collections.set(&b.docs, env, d)
+	_ = collections.set(&b.doc_scopes, scope, d)
 	doc_refresh(b, d)
 	b.last_env = nil
 	if d.top { touch(b) }
@@ -567,7 +567,7 @@ record :: proc(b: ^Blocker, tab: ^Tab_State, q: ^fetch.Intercept_Query, req: ^ad
 		case outcome == .Rewritten: tab.rewritten += 1; tab.allowed += 1
 		case: tab.allowed += 1
 		}
-		if counted && tab.points.count < b.cfg.graph_points { collections.append(&tab.points, u32(max(now_ms() - tab.started_ms, 0))) }
+		if counted && tab.points.count < b.cfg.graph_points { _ = collections.append(&tab.points, u32(max(now_ms() - tab.started_ms, 0))) }
 		tab.version += 1
 	}
 	if b.journal.armed || b.cfg.log_always {
@@ -629,8 +629,8 @@ hosts_count :: proc(b: ^Blocker, tab: ^Tab_State, req: ^adblock.Request, blocked
 		row      = (memory.new(Host_Row, context.allocator) or_else nil)
 		row.host = (strings.clone(req.host, context.allocator) or_else "")
 		row.third_party = req.third_party
-		collections.set(&tab.hosts, row.host, row)
-		collections.append(&tab.order, row)
+		_ = collections.set(&tab.hosts, row.host, row)
+		_ = collections.append(&tab.order, row)
 	}
 	c := &row.cells[req.type]
 	if blocked { c.blocked += 1 } else { c.allowed += 1 }

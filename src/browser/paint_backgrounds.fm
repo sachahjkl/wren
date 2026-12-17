@@ -197,7 +197,7 @@ gradient_geometry :: proc(g: ^style.Gradient, size: draw.Vec2, scale: f32) -> dr
 			prev.hint     = span > 0 ?clamp((s.pos - a) / span, 0, 1): 0.5
 			continue
 		}
-		collections.append(&stops, draw.Gradient_Stop {color = to_draw(s.color), pos = s.pos / line})
+		_ = collections.append(&stops, draw.Gradient_Stop {color = to_draw(s.color), pos = s.pos / line})
 	}
 
 	out.stops = collections.to_slice(&stops)

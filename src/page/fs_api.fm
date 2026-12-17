@@ -549,13 +549,13 @@ fs_given_handle :: proc(p: ^Page, disk_path: string, directory: bool, write: boo
 	if directory {
 		root := fs_local_root(origin, clean, .Granted, write ? .Granted: .Prompt)
 		name := clean[strings.last_index_byte(clean, '/') + 1:]
-		fmt.write(b, "{}\t\td\t{}\n", root, name)
+		_, _ = fmt.write(b, "{}\t\td\t{}\n", root, name)
 		return
 	}
 	slash     := strings.last_index_byte(clean, '/')
 	dir, name := clean[:max(slash, 0)], clean[slash + 1:]
 	root      := fs_local_root(origin, dir, .Granted, write ? .Granted: .Prompt)
-	fmt.write(b, "{}\t{}\tf\t{}\n", root, name, name)
+	_, _ = fmt.write(b, "{}\t{}\tf\t{}\n", root, name, name)
 }
 
 ////////////////////////////////
@@ -702,9 +702,9 @@ api_host_fs_show_picker :: proc(c: ^Call, kind: i32, types: string, multiple, ex
 		if len(f) < 2 do continue
 		pats := collections.array_make(string, 0, pa)
 
-		for x in f[1:] { if x != "" { collections.array_append(&pats, (strings.clone(x, pa) or_else "")) } }
+		for x in f[1:] { if x != "" { _ = collections.array_append(&pats, (strings.clone(x, pa) or_else "")) } }
 
-		collections.array_append(&req.filters, Fs_Pick_Filter {name = (strings.clone(f[0], pa) or_else ""), patterns = collections.array_to_slice(&pats)})
+		_ = collections.array_append(&req.filters, Fs_Pick_Filter {name = (strings.clone(f[0], pa) or_else ""), patterns = collections.array_to_slice(&pats)})
 	}
 
 	req.promise = promise_create(p, c.owner)
@@ -852,8 +852,20 @@ api_host_fs_request_permission :: proc(c: ^Call, root: u64, write: bool) -> (u64
 }
 
 fs_ask_done :: proc(req: ^Fs_Ask, granted: bool) {
-	defer { memory.free_string(req.what, context.allocator); memory.free_string(req.origin, context.allocator); memory.free_ptr(req, context.allocator) }
 	fs_set_permission(req.root, req.write, granted ? .Granted: .Denied)
+	fs_ask_resolve(req, granted)
+}
+
+// False leaves the request with the caller for a later frame.
+fs_ask_try_done :: proc(req: ^Fs_Ask, granted: bool) -> bool {
+	if !fs_try_set_permission(req.root, req.write, granted ? .Granted: .Denied) do return false
+	fs_ask_resolve(req, granted)
+	return true
+}
+
+@(private = "file")
+fs_ask_resolve :: proc(req: ^Fs_Ask, granted: bool) {
+	defer { memory.free_string(req.what, context.allocator); memory.free_string(req.origin, context.allocator); memory.free_ptr(req, context.allocator) }
 	if p := page_by_id(req.page); p != nil && !p.closed { promise_resolve(p, req.promise, granted ?0: 2) }
 }
 

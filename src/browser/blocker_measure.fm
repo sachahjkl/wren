@@ -78,7 +78,7 @@ load_measure_write :: proc(data: rawptr) {
 	on   := app.bl.started && app.bl.b.cfg.enabled
 	line := fmt.temp("{}\t{}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{:.0f}\t{:.1f}\n", m.url, on ?"on": "off", m.paint_ms, m.done_ms, var_t.net.entries.count, blocked, var_t.net.bytes, var_t.page.doc.nodes.count, cpu_ms() - m.cpu0, f64(mem.resident) / 1e6)
 	if f, err := os.open(app.lm_report_path, { .Write, .Create, .Append }, os.Permissions_Default_File); err == .None {
-		os.write_string(f, line)
-		os.close(f)
+		_, _ = os.write_string(f, line)
+		_ = os.close(f)
 	}
 }

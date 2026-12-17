@@ -31,7 +31,7 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 			if parts.count == 0 do return "", false
 			(collections.pop(&parts) or_else {})
 		case:
-			collections.append(&parts, seg)
+			_ = collections.append(&parts, seg)
 		}
 	}
 
@@ -47,7 +47,7 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 	if !os.is_dir(root) do return .Not_Found
 	total: i64
 	stack := collections.array_make(string, 16, context.temp_allocator)
-	collections.append(&stack, "")
+	_ = collections.append(&stack, "")
 
 	for stack.count > 0 {
 		rel        := (collections.pop(&stack) or_else {})
@@ -63,12 +63,12 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 			case .Directory:
 				// (a folder Chrome writes into an unpacked extension: not part of it)
 				if rel == "" && name == "_metadata" do continue
-				collections.append(&stack, child)
+				_ = collections.append(&stack, child)
 			case .Regular:
 				if files.count >= s.package_max_files do return .Too_Many_Files
 				total += fi.size
 				if total > s.package_max_bytes do return .Too_Large
-				collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry {size = fi.size})
+				_ = collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry {size = fi.size})
 			}
 		}
 	}

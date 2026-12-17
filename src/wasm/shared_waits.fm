@@ -26,32 +26,32 @@
 wait_wrapper_body :: proc(b: ^collections.Array(u8), wide: bool, memarg: []u8) {
 	body := collections.array_make(u8, 64, context.allocator)
 	slice :: proc(b: ^collections.Array(u8)) {
-		collections.append(b, 0x42)
+		_ = collections.append(b, 0x42)
 		put_sleb(b, WAIT_SLICE_NS)
 	}
-	collections.append_slice(&body, []u8 {1, 2, 0x7f}) // two i32 locals: r (3), later (4)
-	collections.append_slice(&body, []u8 {0x03, 0x7f}) // loop (result i32)
-	collections.append_slice(&body, []u8 {0x20, 0, 0x20, 1})
+	_ = collections.append_slice(&body, []u8 {1, 2, 0x7f}) // two i32 locals: r (3), later (4)
+	_ = collections.append_slice(&body, []u8 {0x03, 0x7f}) // loop (result i32)
+	_ = collections.append_slice(&body, []u8 {0x20, 0, 0x20, 1})
 	slice(&body)
-	collections.append_slice(&body, []u8 {0x20, 2, 0x20, 2})
+	_ = collections.append_slice(&body, []u8 {0x20, 2, 0x20, 2})
 	slice(&body)
-	collections.append_slice(&body, []u8 {0x56, 0x1b}) // i64.trame_u select
-	collections.append_slice(&body, []u8 {0xfe, wide ?2: 1})
-	collections.append_slice(&body, memarg)
-	collections.append_slice(&body, []u8 {0x21, 3}) // local.set r
-	collections.append_slice(&body, []u8 {0x20, 3, 0x41, 2, 0x46, 0x20, 2}) // r == 2
+	_ = collections.append_slice(&body, []u8 {0x56, 0x1b}) // i64.trame_u select
+	_ = collections.append_slice(&body, []u8 {0xfe, wide ?2: 1})
+	_ = collections.append_slice(&body, memarg)
+	_ = collections.append_slice(&body, []u8 {0x21, 3}) // local.set r
+	_ = collections.append_slice(&body, []u8 {0x20, 3, 0x41, 2, 0x46, 0x20, 2}) // r == 2
 	slice(&body)
-	collections.append_slice(&body, []u8 {0x56, 0x71}) // i64.trame_u i32.and
-	collections.append_slice(&body, []u8 {0x04, 0x40}) // if
-	collections.append_slice(&body, []u8 {0x20, 2, 0x42, 0, 0x59}) // timeout >= 0
-	collections.append_slice(&body, []u8 {0x04, 0x40, 0x20, 2})
+	_ = collections.append_slice(&body, []u8 {0x56, 0x71}) // i64.trame_u i32.and
+	_ = collections.append_slice(&body, []u8 {0x04, 0x40}) // if
+	_ = collections.append_slice(&body, []u8 {0x20, 2, 0x42, 0, 0x59}) // timeout >= 0
+	_ = collections.append_slice(&body, []u8 {0x04, 0x40, 0x20, 2})
 	slice(&body)
-	collections.append_slice(&body, []u8 {0x7d, 0x21, 2, 0x0b}) // timeout -= SLICE
-	collections.append_slice(&body, []u8 {0x41, 1, 0x21, 4, 0x0c, 1, 0x0b}) // later = 1; br loop
-	collections.append_slice(&body, []u8 {0x41, 0, 0x20, 3, 0x20, 3, 0x41, 1, 0x46, 0x20, 4, 0x71, 0x1b})
-	collections.append_slice(&body, []u8 {0x0b, 0x0b}) // end loop, end function
+	_ = collections.append_slice(&body, []u8 {0x7d, 0x21, 2, 0x0b}) // timeout -= SLICE
+	_ = collections.append_slice(&body, []u8 {0x41, 1, 0x21, 4, 0x0c, 1, 0x0b}) // later = 1; br loop
+	_ = collections.append_slice(&body, []u8 {0x41, 0, 0x20, 3, 0x20, 3, 0x41, 1, 0x46, 0x20, 4, 0x71, 0x1b})
+	_ = collections.append_slice(&body, []u8 {0x0b, 0x0b}) // end loop, end function
 	put_leb(b, u64(body.count))
-	collections.append_slice(b, collections.to_slice(&body))
+	_ = collections.append_slice(b, collections.to_slice(&body))
 }
 
 @(private = "file")
@@ -62,10 +62,10 @@ put_sleb :: proc(b: ^collections.Array(u8), v: i64) {
 		x  := u8(v & 0x7f)
 		v >>= 7
 		if (v == 0 && x & 0x40 == 0) || (v == -1 && x & 0x40 != 0) {
-			collections.append(b, x)
+			_ = collections.append(b, x)
 			return
 		}
-		collections.append(b, x | 0x80)
+		_ = collections.append(b, x | 0x80)
 	}
 }
 
@@ -198,11 +198,11 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 				k, seen := collections.get(&wrapper_of, key)
 				if !seen {
 					k = wrappers.count
-					collections.set(&wrapper_of, key, k)
-					collections.append(&wrappers, Wrapper {wide, memarg})
+					_ = collections.set(&wrapper_of, key, k)
+					_ = collections.append(&wrappers, Wrapper {wide, memarg})
 				}
-				collections.append_slice(&out, fn[copied:at])
-				collections.append(&out, 0x10)
+				_ = collections.append_slice(&out, fn[copied:at])
+				_ = collections.append(&out, 0x10)
 				put_leb(&out, u64(first_wrapper + k))
 				copied = lr.pos
 			} else if !skip_op(&lr, op) {
@@ -213,11 +213,11 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 		if lr.pos != len(fn) do return nil
 		if copied == 0 {
 			put_leb(&new_code, u64(size))
-			collections.append_slice(&new_code, fn)
+			_ = collections.append_slice(&new_code, fn)
 		} else {
-			collections.append_slice(&out, fn[copied:])
+			_ = collections.append_slice(&out, fn[copied:])
 			put_leb(&new_code, u64(out.count))
-			collections.append_slice(&new_code, collections.to_slice(&out))
+			_ = collections.append_slice(&new_code, collections.to_slice(&out))
 		}
 	}
 
@@ -226,30 +226,30 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 	// (the two types come last, whatever the section has)
 	new_types := collections.array_make(u8, 0, context.allocator)
 	put_leb(&new_types, type_count + 2)
-	collections.append_slice(&new_types, image[types.pos:type_at[1]])
-	collections.append_slice(&new_types, []u8 {0x60, 3, 0x7f, 0x7f, 0x7e, 1, 0x7f})
-	collections.append_slice(&new_types, []u8 {0x60, 3, 0x7f, 0x7e, 0x7e, 1, 0x7f})
+	_ = collections.append_slice(&new_types, image[types.pos:type_at[1]])
+	_ = collections.append_slice(&new_types, []u8 {0x60, 3, 0x7f, 0x7f, 0x7e, 1, 0x7f})
+	_ = collections.append_slice(&new_types, []u8 {0x60, 3, 0x7f, 0x7e, 0x7e, 1, 0x7f})
 
 	new_funcs := collections.array_make(u8, 0, context.allocator)
 	put_leb(&new_funcs, func_count + u64(wrappers.count))
-	collections.append_slice(&new_funcs, image[funcs.pos:func_at[1]])
+	_ = collections.append_slice(&new_funcs, image[funcs.pos:func_at[1]])
 
 	for w in collections.to_slice(&wrappers) { put_leb(&new_funcs, type_count + (w.wide ?1: 0)) }
 
 	full_code := collections.array_make(u8, new_code.count + 128, context.allocator)
 	put_leb(&full_code, nfuncs + u64(wrappers.count))
-	collections.append_slice(&full_code, collections.to_slice(&new_code))
+	_ = collections.append_slice(&full_code, collections.to_slice(&new_code))
 
 	for w in collections.to_slice(&wrappers) { wait_wrapper_body(&full_code, w.wide, w.memarg) }
 
 	section :: proc(b: ^collections.Array(u8), id: u8, body: []u8) {
-		collections.append(b, id)
+		_ = collections.append(b, id)
 		put_leb(b, u64(len(body)))
-		collections.append_slice(b, body)
+		_ = collections.append_slice(b, body)
 	}
 	module := collections.array_make(u8, 0, allocator)
-	collections.reserve(&module, len(image) + full_code.count - (code_at[1] - code_at[0]) + 256)
-	collections.append_slice(&module, image[:8])
+	_ = collections.reserve(&module, len(image) + full_code.count - (code_at[1] - code_at[0]) + 256)
+	_ = collections.append_slice(&module, image[:8])
 	r = Reader {b = image, pos = 8}
 
 	for r.pos < len(image) {
@@ -260,7 +260,7 @@ translate_shared_waits :: proc(image: []byte, allocator: Allocator) -> []byte {
 		case 1: section(&module, 1, collections.to_slice(&new_types))
 		case 3: section(&module, 3, collections.to_slice(&new_funcs))
 		case 10: section(&module, 10, collections.to_slice(&full_code))
-		case: collections.append_slice(&module, image[start:r.pos + size])
+		case: _ = collections.append_slice(&module, image[start:r.pos + size])
 		}
 		r.pos += size
 	}

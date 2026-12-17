@@ -149,7 +149,7 @@ module_fetch :: proc(p: ^Page, key: string, type: Api_ModuleType, cors: Cors_Set
 	e.type  = type
 	e.cors  = cors
 	e.state = .Fetching
-	collections.map_set(&ms.entries, e.key, e)
+	_ = collections.map_set(&ms.entries, e.key, e)
 	cred := cors == .Use_Credentials ?fetch.Credentials.Include: fetch.Credentials.Same_Origin
 	if p.worker != nil {
 		// a worker's requests run on the interface thread (worker.odin): a record of the realm, relayed
@@ -194,7 +194,7 @@ module_arrived :: proc(p: ^Page, e: ^Module_Entry, source: []byte, failure: stri
 		e.state = .Failed
 		log(p, .Error, fmt.temp("module {}: {}", e.key, e.error))
 	} else {
-		collections.append_slice(&e.source, source)
+		_ = collections.append_slice(&e.source, source)
 		e.state = .Fetched
 		if !compile_module_offthread(p, e) { module_prepare(p, e) }
 	}
@@ -256,13 +256,13 @@ js_worker_module_start :: proc(p: ^Page, root_url: string, source: []byte) {
 	e.key   = (strings.clone(root_url, context.allocator) or_else "")
 	e.cors  = .Anonymous
 	e.state = .Fetched
-	collections.append_slice(&e.source, source)
-	collections.map_set(&ms.entries, e.key, e)
+	_ = collections.append_slice(&e.source, source)
+	_ = collections.map_set(&ms.entries, e.key, e)
 	module_prepare(p, e)
 	g     := (memory.new(Module_Graph, context.allocator) or_else nil)
 	g.root = (strings.clone(root_url, context.allocator) or_else "")
 	g.worker_root = true
-	collections.array_append(&ms.graphs, g)
+	_ = collections.array_append(&ms.graphs, g)
 	modules_check(p)
 }
 
@@ -339,7 +339,7 @@ api_host_module_request :: proc(c: ^Call, module_url: string, specifier: string,
 	resolved, msg, ok := module_resolve(p, specifier, module_url)
 	if !ok do return fail(c, .Type, msg)
 	if module_type_clash(p, resolved, type) { return fail(c, .Type, MODULE_TYPE_CLASH) }
-	collections.array_append(&e.deps, (strings.clone(resolved, context.allocator) or_else ""))
+	_ = collections.array_append(&e.deps, (strings.clone(resolved, context.allocator) or_else ""))
 	if module_fetch(p, resolved, type, e.cors) == nil { return fail(c, .Quota, "too many modules (javascript.modules.max_count)") }
 	return .None
 }
@@ -378,11 +378,11 @@ module_graph_for_script :: proc(p: ^Page, sc: ^Page_Script, src: string, source:
 		e.key   = (strings.clone(g.root, context.allocator) or_else "")
 		e.cors  = cors
 		e.state = .Fetched
-		collections.append_slice(&e.source, source)
-		collections.map_set(&ms.entries, e.key, e)
+		_ = collections.append_slice(&e.source, source)
+		_ = collections.map_set(&ms.entries, e.key, e)
 		module_prepare(p, e)
 	}
-	collections.array_append(&ms.graphs, g)
+	_ = collections.array_append(&ms.graphs, g)
 	modules_check(p)
 	return g
 }
@@ -407,19 +407,19 @@ module_graph_failed :: proc(g: ^Module_Graph) -> bool { return g.state == .Faile
 graph_state :: proc(ms: ^Module_State, root: string) -> (Module_Graph_State, string) {
 	seen  := collections.map_make(string, bool, 16, context.temp_allocator)
 	stack := collections.array_make(string, 0, context.temp_allocator)
-	collections.array_append(&stack, root)
+	_ = collections.array_append(&stack, root)
 	pending := false
 
 	for stack.count > 0 {
 		k := (collections.array_pop(&stack) or_else {})
 		if (collections.map_get(&seen, k) or_else {}) do continue
-		collections.map_set(&seen, k, true)
+		_ = collections.map_set(&seen, k, true)
 		e := (collections.map_get(&ms.entries, k) or_else {})
 		if e == nil do return .Failed, k
 		switch e.state {
 		case .Failed: return .Failed, k
 		case .Fetching, .Fetched: pending = true
-		case .Prepared: for d in collections.array_to_slice(&e.deps) { collections.array_append(&stack, d) }
+		case .Prepared: for d in collections.array_to_slice(&e.deps) { _ = collections.array_append(&stack, d) }
 		}
 	}
 
@@ -505,7 +505,7 @@ api_host_module_import :: proc(c: ^Call, id: i32, specifier: string, base_url: s
 	} else if module_fetch(p, resolved, type, .Anonymous) == nil {
 		g.state, g.error = .Failed, (strings.clone("too many modules", context.allocator) or_else "")
 	}
-	collections.array_append(&ms.graphs, g)
+	_ = collections.array_append(&ms.graphs, g)
 	// settled from a task of its own: the engine is in the middle of import()
 	post_page_task(p, proc(pg: ^Page, data: rawptr) { if pg != nil && !pg.closed { modules_check(pg) } }, nil, .Arrival)
 	return .None
@@ -631,7 +631,7 @@ import_map_register :: proc(p: ^Page, text: string, base_url: string) {
 			for sc, i in collections.array_to_slice(&ms.scopes) { if sc.prefix == pu.href { idx = i; break } }
 
 			if idx < 0 {
-				collections.array_append(&ms.scopes, Import_Map_Scope {prefix = (strings.clone(pu.href, context.allocator) or_else "")})
+				_ = collections.array_append(&ms.scopes, Import_Map_Scope {prefix = (strings.clone(pu.href, context.allocator) or_else "")})
 				idx = ms.scopes.count - 1
 			}
 			specifier_map_merge(p, &ms.scopes.data[idx].imports, mo, &b)
@@ -667,7 +667,7 @@ specifier_map_merge :: proc(p: ^Page, into: ^collections.Array(Import_Map_Entry)
 		} else {
 			entry.value = (strings.clone(au.href, context.allocator) or_else "")
 		}
-		collections.array_append(into, entry)
+		_ = collections.array_append(into, entry)
 	}
 
 	// longest keys first ("descending order of code units": a longer prefix is tried before a shorter one)

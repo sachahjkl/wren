@@ -615,7 +615,7 @@ cred_attestation_object :: proc(cred: rawptr, authdata: []byte, allocator: Alloc
 	cbor_write_text(&b, "fmt"); cbor_write_text(&b, fmt)
 	cbor_write_text(&b, "attStmt")
 	if len(attstmt) > 0 {
-		strings.builder_write_bytes(&b, attstmt) // already a CBOR map
+		_, _ = strings.builder_write_bytes(&b, attstmt) // already a CBOR map
 	} else {
 		cbor_write_head(&b, .Map, 0) // empty attStmt (fmt "none")
 	}

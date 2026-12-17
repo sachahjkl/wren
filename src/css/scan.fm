@@ -152,7 +152,7 @@ newline_offsets :: proc(s: string, a: Allocator) -> []u32 {
 		}
 		stop := min(i + 16, n)
 
-		for; i < stop; i += 1 { if p[i] == '\n' { collections.append(&out, u32(i)) } }
+		for; i < stop; i += 1 { if p[i] == '\n' { _ = collections.append(&out, u32(i)) } }
 	}
 
 	return collections.to_slice(&out)

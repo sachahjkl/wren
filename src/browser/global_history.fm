@@ -3,6 +3,7 @@
 // Browser bridge for the global browsing history store (src/profile/global_history.odin).
 
 #import "wb:profile"
+#import "trame:ui"
 
 HISTORY_HEADER :: profile.HISTORY_HEADER
 HISTORY_HEADER_V1 :: profile.HISTORY_HEADER_V1
@@ -69,6 +70,7 @@ global_history_save :: proc(app: ^App) {
 
 // At exit, after profile_files_flush: what is not written yet is written now, on this thread.
 global_history_shutdown :: proc(app: ^App) {
+	ui.frame_effects_cancel(&app.ghist)
 	if app.ghist.path != "" { history_ensure_host(app) }
 	profile.history_shutdown(&app.ghist)
 }
@@ -88,7 +90,9 @@ global_history_title :: proc(app: ^App, t: ^Tab, title: string, icon: string = "
 // Deleted visits leave the disk too: the next write is the whole history.
 global_history_remove :: proc(app: ^App, ids: []u64) {
 	history_ensure_host(app)
-	profile.history_remove(&app.ghist, ids)
+	if profile.history_remove_in_memory(&app.ghist, ids) {
+		ui.frame_effect(&app.ghist, &app.ghist, proc(data: rawptr) { profile.history_schedule((^profile.Global_History)(data)) })
+	}
 }
 
 global_history_remove_range :: proc(app: ^App, from_ms, to_ms: i64) {

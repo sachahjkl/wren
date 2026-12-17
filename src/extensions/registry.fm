@@ -136,7 +136,7 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 	if forced_id != "" && id_valid(forced_id) {
 		id = (strings.clone(forced_id, a) or_else "")
 	} else if probe.key != "" {
-		if kid, kok := id_from_key(probe.key, a); kok { id = kid } else { collections.append(&im.problems, Problem { false, (strings.clone("key is not base64: the id comes from the folder", a) or_else "") }) }
+		if kid, kok := id_from_key(probe.key, a); kok { id = kid } else { _ = collections.append(&im.problems, Problem { false, (strings.clone("key is not base64: the id comes from the folder", a) or_else "") }) }
 	}
 	if id == "" { id = id_from_path(abs, a) }
 	im.id       = id
@@ -172,7 +172,7 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 						r.error = fmt.to_string("the content script {:q} cannot be read", rel, allocator = pa)
 						break read_all
 					}
-					collections.set(&im.script_sources, rel, src)
+					_ = collections.set(&im.script_sources, rel, src)
 				}
 			}
 		}
@@ -197,18 +197,18 @@ catalogue_load :: proc(im: ^Image, default_locale, ui_language: string, s: ^Sett
 		rel      := fmt.temp("_locales/{}/messages.json", locale)
 		data, ok := package_read(im.root, &im.files, rel, s.manifest_max_bytes, context.temp_allocator)
 		if !ok do return false
-		if !catalogue_parse(string(data), into, a) { collections.append(&im.problems, Problem { false, fmt.to_string("{} is not valid JSON", rel, allocator = a) }); return false }
+		if !catalogue_parse(string(data), into, a) { _ = collections.append(&im.problems, Problem { false, fmt.to_string("{} is not valid JSON", rel, allocator = a) }); return false }
 		return true
 	}
 	if !read(im, default_locale, &im.catalogue.fallback, s, a) {
-		collections.append(&im.problems, Problem {true, fmt.to_string("default_locale is {:q} but _locales/{}/messages.json is missing", default_locale, default_locale, allocator = a)})
+		_ = collections.append(&im.problems, Problem {true, fmt.to_string("default_locale is {:q} but _locales/{}/messages.json is missing", default_locale, default_locale, allocator = a)})
 	}
 
 	for loc in locale_candidates(ui_language, default_locale) {
 		if loc == default_locale {
 			im.catalogue.locale = (strings.clone(loc, a) or_else "")
 
-			for _me0 in im.catalogue.fallback.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.set(&im.catalogue.messages, k, v) }
+			for _me0 in im.catalogue.fallback.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.set(&im.catalogue.messages, k, v) }
 
 			break
 		}
@@ -280,10 +280,10 @@ extension_source_put :: proc(e: ^Extension, rel: string, text: []byte) {
 	pa := base.process_allocator()
 	if old, has := collections.get(&e.sources, rel); has {
 		memory.free(old, pa)
-		collections.set(&e.sources, rel, text)
+		_ = collections.set(&e.sources, rel, text)
 		return
 	}
-	collections.set(&e.sources, (strings.clone(rel, pa) or_else ""), text)
+	_ = collections.set(&e.sources, (strings.clone(rel, pa) or_else ""), text)
 }
 
 @(private)
@@ -359,7 +359,7 @@ listeners_clear :: proc(e: ^Extension) {
 listeners_set :: proc(e: ^Extension, names: []string) {
 	listeners_clear(e)
 
-	for n in names { collections.append(&e.listeners, (strings.clone(n, context.allocator) or_else "")) }
+	for n in names { _ = collections.append(&e.listeners, (strings.clone(n, context.allocator) or_else "")) }
 
 	e.listeners_known = true
 }
@@ -413,7 +413,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 		e.path    = (strings.clone(r.path, context.allocator) or_else "")
 		e.source  = r.source
 		e.enabled = true
-		collections.append(&reg.list, e)
+		_ = collections.append(&reg.list, e)
 	}
 	first := e.image == nil // its first image since the browser started (a listed one, or a fresh install)
 	image_release(e.image)
@@ -425,7 +425,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 		m := &im.manifest
 		if fresh || !e.granted_known {
 			if grant_hosts {
-				for p in m.host_permissions { collections.append(&e.granted, (strings.clone(p.source, context.allocator) or_else "")) }
+				for p in m.host_permissions { _ = collections.append(&e.granted, (strings.clone(p.source, context.allocator) or_else "")) }
 
 				for cs in m.content_scripts { for p in cs.matches { grant_add(e, p.source) } }
 			}
@@ -469,7 +469,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 grant_add :: proc(e: ^Extension, source: string) {
 	for g in collections.to_slice(&e.granted) { if g == source do return }
 
-	collections.append(&e.granted, (strings.clone(source, context.allocator) or_else ""))
+	_ = collections.append(&e.granted, (strings.clone(source, context.allocator) or_else ""))
 }
 
 // Removes the extension from the registry (its record is freed: the caller stopped everything that ran for it).
@@ -509,7 +509,7 @@ extension_host_allowed :: proc(reg: ^Registry, e: ^Extension, href: string) -> b
 grants_compile :: proc(e: ^Extension) {
 	collections.clear(&e.grants)
 
-	for g in collections.to_slice(&e.granted) { if p, ok := pattern_parse(g); ok { collections.append(&e.grants, p) } }
+	for g in collections.to_slice(&e.granted) { if p, ok := pattern_parse(g); ok { _ = collections.append(&e.grants, p) } }
 }
 
 // Grants or withdraws one host pattern (about:extensions' switch). The caller saves the list.
@@ -544,7 +544,7 @@ registry_list_text :: proc(reg: ^Registry, allocator: Allocator = context.temp_a
 	for e in collections.to_slice(&reg.list) {
 		flavour := e.image != nil ?FLAVOUR_NAMES[e.image.manifest.flavour]: FLAVOUR_NAMES[.Chrome]
 		grants  := (strings.join(collections.to_slice(&e.granted), " ", context.temp_allocator) or_else "")
-		fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ?1: 0, base.field_escaped(grants))
+		_, _ = fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ?1: 0, base.field_escaped(grants))
 	}
 
 	return strings.to_string(&b)
@@ -564,7 +564,7 @@ registry_list_parse :: proc(text: string) -> []List_Entry {
 
 		grants    := base.field_unescape(f[6], context.temp_allocator)
 		le.granted = (strings.fields(grants, context.temp_allocator) or_else nil)
-		collections.append(&out, le)
+		_ = collections.append(&out, le)
 	}
 
 	return collections.to_slice(&out)
@@ -580,11 +580,11 @@ registry_add_listed :: proc(reg: ^Registry, le: List_Entry) -> ^Extension {
 	e.enabled = le.enabled
 	e.loading = true
 
-	for g in le.granted { collections.append(&e.granted, (strings.clone(g, context.allocator) or_else "")) }
+	for g in le.granted { _ = collections.append(&e.granted, (strings.clone(g, context.allocator) or_else "")) }
 
 	grants_compile(e)
 	e.granted_known = true
-	collections.append(&reg.list, e)
+	_ = collections.append(&reg.list, e)
 	registry_changed(reg)
 	return e
 }
@@ -622,7 +622,7 @@ state_parse :: proc(text: string) -> []string {
 
 		for name in (strings.fields(f[2], context.temp_allocator) or_else nil) {
 			// (an event name is a dotted identifier: anything else in the file is not ours)
-			if len(name) <= 128 && strings.contains_rune(name, '.') { collections.append(&out, name) }
+			if len(name) <= 128 && strings.contains_rune(name, '.') { _ = collections.append(&out, name) }
 		}
 
 		return collections.to_slice(&out)

@@ -19,7 +19,7 @@ Audit_Entry :: struct {
 
 // Appends what `sheet` uses and the engine does not take. Every rule is visited, whatever its conditions.
 audit_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
-	for msg in collections.array_to_slice(&sheet.errors) { collections.array_append(out, Audit_Entry { .Parse, (strings.clone(msg, allocator) or_else "") }) }
+	for msg in collections.array_to_slice(&sheet.errors) { _ = collections.array_append(out, Audit_Entry { .Parse, (strings.clone(msg, allocator) or_else "") }) }
 
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
@@ -34,7 +34,7 @@ audit_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, out: ^collections.Array(
 			for d in r.declarations {
 				if r.kind != .Style || !strings.has_prefix(d.name, "--") do continue
 				if wide_keyword(d.value) != .None { collections.map_remove(m, d.name); continue } // guaranteed-invalid, mostly
-				collections.map_set(m, d.name, css.serialize_values(d.value, a))
+				_ = collections.map_set(m, d.name, css.serialize_values(d.value, a))
 			}
 
 			collect(r.nested, m, a)
@@ -65,7 +65,7 @@ audit_rule :: proc(e: ^Engine, cx: ^Cx, r: ^css.Rule, out: ^collections.Array(Au
 		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
 	case .Supports:
 		if !supports_condition(e, r.supports) {
-			collections.array_append(out, Audit_Entry {.Supports_False, (strings.concatenate([]string {"@supports ", css.serialize_values(r.supports, context.temp_allocator)}, allocator) or_else "")})
+			_ = collections.array_append(out, Audit_Entry {.Supports_False, (strings.concatenate([]string {"@supports ", css.serialize_values(r.supports, context.temp_allocator)}, allocator) or_else "")})
 		}
 
 		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
@@ -73,7 +73,7 @@ audit_rule :: proc(e: ^Engine, cx: ^Cx, r: ^css.Rule, out: ^collections.Array(Au
 		for k in r.keyframes { audit_declarations(e, cx, k.declarations, out, allocator) }
 	case .Import:
 		if len(r.supports) > 0 && !supports_condition(e, r.supports) {
-			collections.array_append(out, Audit_Entry {.Supports_False, (strings.concatenate([]string {"@import supports(", css.serialize_values(r.supports, context.temp_allocator), ")"}, allocator) or_else "")})
+			_ = collections.array_append(out, Audit_Entry {.Supports_False, (strings.concatenate([]string {"@import supports(", css.serialize_values(r.supports, context.temp_allocator), ")"}, allocator) or_else "")})
 		}
 	case .Font_Face, .Layer_Statement, .Namespace, .Page, .Margin, .Property, .Position_Try, .Unknown:
 	}
@@ -85,7 +85,7 @@ audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^
 		if strings.has_prefix(d.name, "--") do continue
 		p, sh, known := lookup_property(d.name)
 		if !known {
-			collections.array_append(out, Audit_Entry {.Unknown_Property, (strings.clone(d.name, allocator) or_else "")})
+			_ = collections.array_append(out, Audit_Entry {.Unknown_Property, (strings.clone(d.name, allocator) or_else "")})
 			continue
 		}
 		value := d.value
@@ -106,7 +106,7 @@ audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^
 		if !ok {
 			text := css.serialize_values(d.value, context.temp_allocator)
 			if value_ptr(value) != value_ptr(d.value) { text = (strings.concatenate([]string { text, "  =>  ", css.serialize_values(value, context.temp_allocator) }, context.temp_allocator) or_else "") }
-			collections.array_append(out, Audit_Entry {.Invalid_Value, (strings.concatenate([]string {d.name, ": ", text}, allocator) or_else "")})
+			_ = collections.array_append(out, Audit_Entry {.Invalid_Value, (strings.concatenate([]string {d.name, ": ", text}, allocator) or_else "")})
 		}
 	}
 }

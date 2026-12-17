@@ -155,7 +155,7 @@ acceptable :: proc(ac: ^A, a, q: i32, name: string) -> bool {
 	// the containing blocks of q, up from q
 	chain := collections.array_make(i32, 16, context.temp_allocator)
 
-	for x := q; x != NONE; x = containing_or_parent(l, x) { collections.append(&chain, x) }
+	for x := q; x != NONE; x = containing_or_parent(l, x) { _ = collections.append(&chain, x) }
 
 	// a containing block of q is not an anchor for it: it is not finished when q is laid out
 	if slice.contains(collections.to_slice(&chain)[1:], a) do return false
@@ -417,7 +417,7 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 			buf: [3]style.Try_Tactic
 			n := style.try_tactics_physical(t, l.boxes.data[l.cold.data[q].cb].wm, &buf)
 
-			for k in 0..<n { collections.append(&list, buf[k]) }
+			for k in 0..<n { _ = collections.append(&list, buf[k]) }
 		}
 
 		// (self-alignment values are named by flow or side already: they move by the tactics as written)
@@ -636,7 +636,7 @@ anchor_clipped :: proc(ac: ^A, a, q: i32) -> bool {
 	if l.boxes.data[a].cs.visibility != .Visible do return true
 	in_q := collections.array_make(i32, 16, context.temp_allocator)
 
-	for x := containing_or_parent(l, q); x != NONE; x = containing_or_parent(l, x) { collections.append(&in_q, x) }
+	for x := containing_or_parent(l, q); x != NONE; x = containing_or_parent(l, x) { _ = collections.append(&in_q, x) }
 
 	r := border_rect(&l.boxes.data[a])
 
@@ -731,11 +731,11 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 
 	// the options to try, in the order of position-try-order
 	opts := collections.array_make(i32, 8, context.temp_allocator)
-	collections.append(&opts, -1)
+	_ = collections.append(&opts, -1)
 
 	for &o, i in base.position_try_fallbacks {
 		if i >= style.TRY_OPTIONS_MAX do break
-		if !o.missing { collections.append(&opts, i32(i)) }
+		if !o.missing { _ = collections.append(&opts, i32(i)) }
 	}
 
 	preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
@@ -756,7 +756,7 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 		sorted_opts  := collections.array_make(i32, opts.count, context.temp_allocator)
 		sorted_preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
 
-		for e, i in list { collections.append(&sorted_opts, opts.data[e.i]); sorted_preps[i] = preps[e.i] }
+		for e, i in list { _ = collections.append(&sorted_opts, opts.data[e.i]); sorted_preps[i] = preps[e.i] }
 
 		opts, preps = sorted_opts, sorted_preps
 	}
@@ -788,7 +788,7 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 	}
 	if laid != chosen { try_layout(ac, q, base, &preps[chosen]) }
 	p := &preps[chosen]
-	if fit { collections.set(&l.anchor_chosen, key, Anchor_Last { option = opts.data[chosen], .sig }) } else { collections.remove(&l.anchor_chosen, key) }
+	if fit { _ = collections.set(&l.anchor_chosen, key, Anchor_Last { option = opts.data[chosen], .sig }) } else { collections.remove(&l.anchor_chosen, key) }
 
 	shift  := shift_of(ac, q, p)
 	e      := Anchored {box = q, anchor = p.anchor, follow = p.follow, .shift, rect = p.imcb, .ref}
@@ -821,7 +821,7 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 		if p.anchor != NONE && scroll_apart(l, p.anchor, q) { l.anchor_scroll = true }
 	}
 	ac.entry[q] = i32(l.anchored.count)
-	collections.append(&l.anchored, e)
+	_ = collections.append(&l.anchored, e)
 }
 
 // Lays out the boxes that wait for their anchors. Everything else is laid out; `abs` is brought up to date for what they read.
@@ -852,8 +852,8 @@ anchored_pass :: proc(c: ^Ctx) {
 		for name in l.boxes.data[x].cs.anchor_name {
 			list := (collections.get(&ac.names, name) or_else {})
 			if (list.data == nil) { list = collections.array_make(i32, 4, context.temp_allocator) }
-			collections.append(&list, x)
-			collections.set(&ac.names, name, list)
+			_ = collections.append(&list, x)
+			_ = collections.set(&ac.names, name, list)
 		}
 	}
 
@@ -902,7 +902,7 @@ anchored_space :: proc(l: ^Layout, x: i32, t: []^Anchored) {
 		b.clip  = l.clips.data[at.clip].parent
 	}
 	pb := &l.spaces.data[b.space]
-	collections.append(&l.spaces, Space {kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
+	_ = collections.append(&l.spaces, Space {kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
 	b.space = i32(l.spaces.count - 1)
 }
 
@@ -948,13 +948,13 @@ anchored_drop_hidden :: proc(l: ^Layout) {
 
 	for &e in collections.to_slice(&l.anchored) {
 		if !e.hidden do continue
-		collections.append(&stack, e.box)
+		_ = collections.append(&stack, e.box)
 
 		for stack.count > 0 {
 			x      := (collections.pop(&stack) or_else {})
 			gone[x] = true
 
-			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 		}
 	}
 
@@ -993,15 +993,15 @@ anchored_commit :: proc(l: ^Layout) {
 	if !l.anchor_uses && l.anchor_last.count == 0 do return
 	live := collections.map_make(Anchor_Key, bool, l.anchored.count, context.temp_allocator)
 
-	for &e in collections.to_slice(&l.anchored) { collections.set(&live, anchored_key(&l.boxes.data[e.box]), true) }
+	for &e in collections.to_slice(&l.anchored) { _ = collections.set(&live, anchored_key(&l.boxes.data[e.box]), true) }
 
 	gone := collections.array_make(Anchor_Key, 4, context.temp_allocator)
 
-	for _me0 in l.anchor_last.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.has(&live, k) { collections.append(&gone, k) } }
+	for _me0 in l.anchor_last.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.has(&live, k) { _ = collections.append(&gone, k) } }
 
 	for k in collections.to_slice(&gone) { collections.remove(&l.anchor_last, k) }
 
-	for _me1 in l.anchor_chosen.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.set(&l.anchor_last, k, v) }
+	for _me1 in l.anchor_chosen.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; _ = collections.set(&l.anchor_last, k, v) }
 }
 
 @(private = "file")

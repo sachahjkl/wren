@@ -258,7 +258,7 @@ set_owned :: proc(s: ^string, v: string) {
 @(private = "file")
 field_show :: proc(f: ^ui.Line_Edit, text: string, mark := -1) {
 	collections.clear(&f.buf)
-	collections.append_slice(&f.buf, transmute([]u8)(text))
+	_ = collections.append_slice(&f.buf, transmute([]u8)(text))
 	f.cursor = f.buf.count
 	f.mark   = mark >= 0 ?min(mark, f.buf.count): f.cursor
 }
@@ -347,8 +347,8 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 		if i, ok := collections.get(&app.ub.idx.by_url, uv.fill_address); ok { fill_entry = i } else if len(matches) > 0 && matches[0].prefix { fill_entry = matches[0].entry }
 	}
 	searching := is_search_text(app, q)
-	if fill_entry >= 0 { collections.append(&uv.rows, Urlbar_Row { kind = .History, entry = fill_entry, fill = true }) }
-	else { collections.append(&uv.rows, Urlbar_Row { kind = searching ? .Search: .Go }) }
+	if fill_entry >= 0 { _ = collections.append(&uv.rows, Urlbar_Row { kind = .History, entry = fill_entry, fill = true }) }
+	else { _ = collections.append(&uv.rows, Urlbar_Row { kind = searching ? .Search: .Go }) }
 	extra_search := !searching && app.ub.cfg.search
 	room         := max_rows - (extra_search ?1: 0)
 
@@ -367,7 +367,7 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 			for term in terms { if !strings.contains(lt, term) && !strings.contains(lu, term) { all = false; break } }
 
 			if !all do continue
-			collections.append(&uv.rows, Urlbar_Row {kind = .Tab, tab_id = x.id})
+			_ = collections.append(&uv.rows, Urlbar_Row {kind = .Tab, tab_id = x.id})
 			n += 1
 		}
 	}
@@ -384,7 +384,7 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 			for term in terms { if !strings.contains(lt, term) && !strings.contains(lu, term) { all = false; break } }
 
 			if !all do continue
-			collections.append(&uv.rows, Urlbar_Row {kind = .Bookmark, tab_id = b.id})
+			_ = collections.append(&uv.rows, Urlbar_Row {kind = .Bookmark, tab_id = b.id})
 			n += 1
 		}
 	}
@@ -394,10 +394,10 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 		if uv.rows.count >= room do break
 		e := &app.ub.idx.entries.data[m.entry]
 		if m.entry == fill_entry || skipped_address(e.url) do continue
-		if !urlbar_has_address(app, uv, e.url) { collections.append(&uv.rows, Urlbar_Row { kind = .History, entry = m.entry }) }
+		if !urlbar_has_address(app, uv, e.url) { _ = collections.append(&uv.rows, Urlbar_Row { kind = .History, entry = m.entry }) }
 	}
 
-	if extra_search { collections.append(&uv.rows, Urlbar_Row { kind = .Search }) }
+	if extra_search { _ = collections.append(&uv.rows, Urlbar_Row { kind = .Search }) }
 	uv.open = true
 }
 
@@ -434,7 +434,7 @@ urlbar_top_sites :: proc(uv: ^Urlbar_View, n: int, shown: string) {
 		}
 
 		if best < 0 do break
-		collections.append(&uv.rows, Urlbar_Row {kind = .History, entry = best})
+		_ = collections.append(&uv.rows, Urlbar_Row {kind = .History, entry = best})
 	}
 }
 
@@ -481,11 +481,11 @@ urlbar_remove_row :: proc(app: ^App, i: int) {
 	address := (strings.clone(e.url, context.temp_allocator) or_else "")
 	ids     := collections.array_make(u64, 0, context.temp_allocator)
 
-	for v in collections.to_slice(&app.ghist.visits) { if v.url == address { collections.append(&ids, v.id) } }
+	for v in collections.to_slice(&app.ghist.visits) { if v.url == address { _ = collections.append(&ids, v.id) } }
 
 	if ids.count > 0 {
 		global_history_remove(app, collections.to_slice(&ids))
-		global_history_save(app) // at once (history.global.save_delay_ms is for the browsing)
+		ui.frame_effect(&app.ghist, app, proc(data: rawptr) { global_history_save((^App)(data)) })
 	}
 	url_index_forget(&app.ub.idx, address)
 	was_sel := uv.sel
@@ -511,11 +511,10 @@ urlbar_open :: proc(app: ^App, t: ^Tab, i: int, new_tab: bool) -> bool {
 	}
 	urlbar_close(uv)
 	if new_tab || t == nil {
-		tab_open(app, address, origin = .User)
+		navigate_target_after_build(app, nil, address)
 		ui.set_focus(0)
 	} else {
-		navigate(app, t, address, origin = .User)
-		forms_focus_from_chrome(app, t, 1) // the page has the keyboard after a navigation from the address bar
+		navigate_target_after_build(app, t, address, focus_page = true)
 	}
 	return true
 }
@@ -558,7 +557,7 @@ urlbar_keys :: proc(app: ^App, t: ^Tab) {
 	if ui.key_press(.Return, { .Alt }) || ui.key_press(.Return, { .Ctrl }) {
 		if uv.idle || !urlbar_open(app, t, uv.sel, true) {
 			text := (strings.clone(strings.trim_space(ui.line_edit_string(&wnd.address)), context.temp_allocator) or_else "")
-			if text != "" { urlbar_close(uv); tab_open(app, address_or_search(app, text), origin = .User); ui.set_focus(0) }
+			if text != "" { urlbar_close(uv); navigate_address_after_build(app, nil, text); ui.set_focus(0) }
 		}
 		return
 	}
@@ -698,7 +697,7 @@ url_match_ranges :: proc(text: string, terms: []string, allocator: Allocator = c
 
 	for term in terms {
 		if term == "" do continue
-		if i := strings.index_string(low, term); i >= 0 { collections.append(&out, ui.Fuzzy_Range { i, i + len(term) }) }
+		if i := strings.index_string(low, term); i >= 0 { _ = collections.append(&out, ui.Fuzzy_Range { i, i + len(term) }) }
 	}
 
 	return collections.to_slice(&out)
@@ -858,7 +857,6 @@ urlbar_search_with :: proc(app: ^App, t: ^Tab, engine: int) {
 	_, words      := urlbar_search_of(app, uv)
 	address       := (strings.clone(search_url(app, words, engine), context.temp_allocator) or_else "")
 	urlbar_close(uv)
-	if t == nil { ui.set_focus(0); tab_open(app, address, origin = .User); return }
-	navigate(app, t, address, origin = .User)
-	forms_focus_from_chrome(app, t, 1)
+	if t == nil { ui.set_focus(0) }
+	navigate_target_after_build(app, t, address, focus_page = true)
 }

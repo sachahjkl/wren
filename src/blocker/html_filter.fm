@@ -111,13 +111,13 @@ html_add_text :: proc(r: ^Html_Rule, arg: string, negate: bool) {
 				o.re       = re
 				o.re_src   = (strings.clone(a[1:last], context.allocator) or_else "")
 				o.re_flags = (strings.clone(a[last + 1:], context.allocator) or_else "")
-				collections.append(&r.ops, o)
+				_ = collections.append(&r.ops, o)
 				return
 			}
 		}
 	}
 	o.text = (strings.clone(a, context.allocator) or_else "")
-	collections.append(&r.ops, o)
+	_ = collections.append(&r.ops, o)
 }
 
 @(private = "file")
@@ -138,7 +138,7 @@ html_add_attr :: proc(r: ^Html_Rule, test: string, negate: bool) -> bool {
 	}
 	if o.attr == "" { memory.free(o.attr, context.allocator); return false }
 	o.want = (strings.clone(want, context.allocator) or_else "")
-	collections.append(&r.ops, o)
+	_ = collections.append(&r.ops, o)
 	return true
 }
 
@@ -352,11 +352,11 @@ Html_Doc_Filter :: struct {
 @(private = "file")
 html_doc_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	f := (^Html_Doc_Filter)(user)
-	if f.through { collections.append_slice(out, chunk); return }
-	collections.append_slice(&f.hold, chunk)
+	if f.through { _ = collections.append_slice(out, chunk); return }
+	_ = collections.append_slice(&f.hold, chunk)
 	if f.hold.count > f.max {
 		f.through = true
-		collections.append_slice(out, collections.to_slice(&f.hold))
+		_ = collections.append_slice(out, collections.to_slice(&f.hold))
 		collections.clear(&f.hold)
 	}
 }
@@ -367,7 +367,7 @@ html_doc_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	if f.through || f.hold.count == 0 do return
 	text := string(collections.to_slice(&f.hold))
 	emit := html_apply(f, text)
-	collections.append_slice(out, transmute([]byte) emit)
+	_ = collections.append_slice(out, transmute([]byte) emit)
 	collections.clear(&f.hold)
 }
 
@@ -433,7 +433,7 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 		for &r in collections.to_slice(&f.rules) { if html_rule_matches(&r, &t, content) { matched = true; break } }
 
 		if matched {
-			collections.append(&ranges, Range {t.open, end})
+			_ = collections.append(&ranges, Range {t.open, end})
 			if f.on_hit != nil { f.on_hit(f.user, f.doc_url, t.name) }
 			i = end
 		} else {
@@ -447,11 +447,11 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 
 	for rg in collections.to_slice(&ranges) {
 		if rg.start < at do continue // inside an already-removed range
-		strings.builder_write_string(&sb, text[at:rg.start])
+		_, _ = strings.builder_write_string(&sb, text[at:rg.start])
 		at = rg.end
 	}
 
-	strings.builder_write_string(&sb, text[at:])
+	_, _ = strings.builder_write_string(&sb, text[at:])
 	return strings.to_string(&sb)
 }
 
@@ -465,7 +465,7 @@ html_doc_filter_make :: proc(rules: []Html_Rule, max: int, doc_url: string, on_h
 	f.on_hit  = on_hit
 	f.user    = user
 
-	for r in rules { collections.append(&f.rules, html_rule_clone(r)) }
+	for r in rules { _ = collections.append(&f.rules, html_rule_clone(r)) }
 
 	return fetch.Body_Filter {user = f, push = html_doc_push, finish = html_doc_finish, destroy = html_doc_destroy}
 }
@@ -484,7 +484,7 @@ html_rule_clone :: proc(r: Html_Rule) -> Html_Rule {
 			no.re_flags = (strings.clone(o.re_flags, context.allocator) or_else "")
 			no.re       = jsre_compile(no.re_src, no.re_flags)
 		}
-		collections.append(&c.ops, no)
+		_ = collections.append(&c.ops, no)
 	}
 
 	return c

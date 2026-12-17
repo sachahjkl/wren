@@ -104,14 +104,14 @@ ce_queue :: proc(p: ^Page, ce: ^Custom_Elements, r: Ce_Reaction) {
 		owner := ce_reacting_page(p, ce, r.element)
 		if owner == nil || owner.jsdom == nil || !dom.pin(p.doc, r.element) do return
 		if r.form != base.NIL_HANDLE { dom.pin(p.doc, r.form) }
-		collections.array_append(&owner.jsdom.ce.queue, r)
+		_ = collections.array_append(&owner.jsdom.ce.queue, r)
 		if owner.objects.depth == 0 { host_post_checkpoint(owner) }
 		return
 	}
 	d := ce_doc_of(p, r.element)
 	if d == nil || !dom.pin(d, r.element) do return
 	if r.form != base.NIL_HANDLE { dom.pin(d, r.form) }
-	collections.array_append(&ce.queue, r)
+	_ = collections.array_append(&ce.queue, r)
 }
 
 // The reactions an insertion or a removal causes, for every element of the subtree.
@@ -232,7 +232,7 @@ api_end :: #force_inline proc(c: ^Call) {
 
 api_host_custom_elements_define :: proc(c: ^Call, name: string, form_associated: bool) {
 	ce := &js_dom_state(c.page).ce
-	if !(collections.map_has(&ce.defined, name)) { collections.map_set(&ce.defined, (strings.clone(name, context.allocator) or_else ""), form_associated) }
+	if !(collections.map_has(&ce.defined, name)) { _ = collections.map_set(&ce.defined, (strings.clone(name, context.allocator) or_else ""), form_associated) }
 	mo_hook_update(c.page)
 }
 
@@ -311,7 +311,7 @@ api_host_custom_elements_create :: proc(c: ^Call, name: string) -> (u64, Api_Err
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
 	h  := dom.create_element_ns(d, name, .HTML)
 	ce := &js_dom_state(c.page).ce
-	collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
+	_ = collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
 	dom.custom_element_set_defined(d, h, true)
 	ce_became_custom(c.page, ce, h)
 	return u64(h), .None
@@ -320,7 +320,7 @@ api_host_custom_elements_create :: proc(c: ^Call, name: string) -> (u64, Api_Err
 api_host_element_set_custom_state :: proc(c: ^Call, element: Api_Element, state: u32) {
 	ce := &js_dom_state(c.page).ce
 	h  := H(element.handle)
-	if state == 0 { collections.map_remove(&ce.state, h) } else { collections.map_set(&ce.state, h, u8(state)) }
+	if state == 0 { collections.map_remove(&ce.state, h) } else { _ = collections.map_set(&ce.state, h, u8(state)) }
 	dom.custom_element_set_defined(c.page.doc, h, state == u32(CE_STATE_CUSTOM))
 	if state == u32(CE_STATE_CUSTOM) { ce_became_custom(c.page, ce, h) }
 }

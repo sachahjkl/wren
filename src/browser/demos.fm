@@ -436,68 +436,68 @@ demos_html :: proc(app: ^App) -> string {
 	base_url, source := demos_base(app)
 	server := demos_server(app)
 	sb     := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
-	strings.builder_write_string(&sb, DEMOS_STYLE)
-	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
-	strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
+	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
+	_, _ = strings.builder_write_string(&sb, DEMOS_STYLE)
+	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
+	_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, server, {.Quote})
-	strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
+	_, _ = strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
 	base.write_escaped(&sb, base_url, {.Quote})
 	switch source {
-	case .Preference: strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
-	case .Package: strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
-	case .Repository: strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
-	case .Server: strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
+	case .Preference: _, _ = strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
+	case .Package: _, _ = strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
+	case .Repository: _, _ = strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
+	case .Server: _, _ = strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
 	}
-	strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
+	_, _ = strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
 
 	for theme in Demo_Theme {
-		strings.builder_write_string(&sb, "<h2>")
-		strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
-		strings.builder_write_string(&sb, "</h2>\n")
+		_, _ = strings.builder_write_string(&sb, "<h2>")
+		_, _ = strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
+		_, _ = strings.builder_write_string(&sb, "</h2>\n")
 		if theme == .E2e {
-			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
+			_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
 
 		for d in DEMOS {
 			if d.theme != theme do continue
 			href := demo_href(app, d, base_url)
-			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
+			_, _ = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
-				strings.builder_write_string(&sb, "<a href=\"")
+				_, _ = strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "\">")
+				_, _ = strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.builder_write_string(&sb, "</a>")
+				_, _ = strings.builder_write_string(&sb, "</a>")
 			} else {
-				strings.builder_write_string(&sb, "<span class=\"off\">")
+				_, _ = strings.builder_write_string(&sb, "<span class=\"off\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.builder_write_string(&sb, "</span>")
+				_, _ = strings.builder_write_string(&sb, "</span>")
 			}
-			if d.server { strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
-			if d.tool != "" { fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
-			strings.builder_write_string(&sb, "</h3><p>")
-			strings.builder_write_string(&sb, d.about) // (our own HTML)
-			strings.builder_write_string(&sb, "</p>")
+			if d.server { _, _ = strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
+			if d.tool != "" { _, _ = fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
+			_, _ = strings.builder_write_string(&sb, "</h3><p>")
+			_, _ = strings.builder_write_string(&sb, d.about) // (our own HTML)
+			_, _ = strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
-				strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "\">")
+				_, _ = strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.path, {.Quote})
-				strings.builder_write_string(&sb, "</a></p>")
+				_, _ = strings.builder_write_string(&sb, "</a></p>")
 			case d.perf && href == "":
-				strings.builder_write_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
 			case href != "":
-				strings.builder_write_string(&sb, "<p class=\"where\">")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "</p>")
+				_, _ = strings.builder_write_string(&sb, "</p>")
 			}
-			strings.builder_write_string(&sb, "</div>\n")
+			_, _ = strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
 
-	fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
+	_, _ = fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
 	return strings.to_string(&sb)
 }
 

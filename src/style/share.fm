@@ -95,12 +95,12 @@ share_value_ok :: proc(c: ^Computed) -> bool {
 @(private)
 share_key :: proc(t: ^Share_Table, parent: ^Computed, depth: u16, lists: ^[Entry_List]collections.Array(Entry), inline: string) {
 	collections.array_clear(&t.key)
-	collections.append_slice(&t.key, []uintptr {uintptr(rawptr(parent)), uintptr(depth)})
+	_ = collections.append_slice(&t.key, []uintptr {uintptr(rawptr(parent)), uintptr(depth)})
 
-	for &l in lists { collections.array_append(&t.key, uintptr(l.count)) }
+	for &l in lists { _ = collections.array_append(&t.key, uintptr(l.count)) }
 
 	for &l in lists {
-		for &ent in collections.array_to_slice(&l) { collections.append_slice(&t.key, []uintptr { uintptr(rawptr(ent.rule)), uintptr(rawptr(ent.complex)), uintptr(ent.ctx) }) }
+		for &ent in collections.array_to_slice(&l) { _ = collections.append_slice(&t.key, []uintptr { uintptr(rawptr(ent.rule)), uintptr(rawptr(ent.complex)), uintptr(ent.ctx) }) }
 	}
 
 	h := SHARE_HASH_SEED
@@ -131,7 +131,7 @@ share_find :: proc(t: ^Share_Table, inline: string) -> ^Computed {
 share_put :: proc(t: ^Share_Table, inline: string, c: ^Computed) {
 	if (t.count + 1) * SHARE_LOAD_DEN > t.slots.count * SHARE_LOAD_NUM { share_grow(t) }
 	at := u32(t.words.count)
-	collections.append_slice(&t.words, collections.array_to_slice(&t.key))
+	_ = collections.append_slice(&t.words, collections.array_to_slice(&t.key))
 	mask := t.slots.count - 1
 	i    := int(t.hash) & mask
 

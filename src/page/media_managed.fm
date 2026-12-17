@@ -71,7 +71,7 @@ sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 	// remember the new ranges for the next diff
 	collections.array_clear(&sb.last_ranges)
 
-	for r in now { collections.array_append(&sb.last_ranges, r) }
+	for r in now { _ = collections.array_append(&sb.last_ranges, r) }
 
 	if len(added) == 0 && len(removed) == 0 do return
 	if !object_has_listener(p, sb.self, "bufferedchange") do return
@@ -104,9 +104,9 @@ ranges_diff :: proc(old, now: [][2]f64) -> (added, removed: [][2]f64) {
 	a := collections.array_make([2]f64, 0, context.temp_allocator)
 	r := collections.array_make([2]f64, 0, context.temp_allocator)
 
-	for n in now { if !range_in(old, n) { collections.array_append(&a, n) } }
+	for n in now { if !range_in(old, n) { _ = collections.array_append(&a, n) } }
 
-	for o in old { if !range_in(now, o) { collections.array_append(&r, o) } }
+	for o in old { if !range_in(now, o) { _ = collections.array_append(&r, o) } }
 
 	slice.sort_by(collections.array_to_slice(&a), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
 	slice.sort_by(collections.array_to_slice(&r), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })

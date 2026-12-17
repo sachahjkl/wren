@@ -261,7 +261,7 @@ offline_add_suspend :: proc(g: ^Graph, frame: i64) -> bool {
 		if s > f { at = i; break }
 	}
 
-	collections.insert(&t.suspends, at, f)
+	_ = collections.insert(&t.suspends, at, f)
 	return true
 }
 

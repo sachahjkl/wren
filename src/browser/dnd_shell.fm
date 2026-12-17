@@ -314,12 +314,12 @@ hand_off :: proc(app: ^App, t: ^Tab) {
 	data: platform.Drag_Data
 	defer { collections.destroy(&data.files); collections.destroy(&data.custom) }
 
-	for f in pl.files { collections.append(&data.files, f) }
+	for f in pl.files { _ = collections.append(&data.files, f) }
 
 	data.text, data.html, data.url = pl.text, pl.html, pl.url
 	if data.url != "" && data.text == "" { data.text = data.url }
 
-	for e in pl.custom { collections.append(&data.custom, platform.Drag_Entry { e.mime, e.data }) }
+	for e in pl.custom { _ = collections.append(&data.custom, platform.Drag_Entry { e.mime, e.data }) }
 
 	if platform.drag_data_empty(data) || allowed == {} { end_page_drag(app, t, .None); return }
 	// the remote control's drag goes on through the window's own drop target; a window nobody sees (driven by it)

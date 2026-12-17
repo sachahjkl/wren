@@ -21,7 +21,7 @@ check_frame_ancestors :: proc(l: ^Policy_List, self: url.Origin, ancestors: []ur
 		for a in ancestors {
 			if ancestor_allowed(d, self, a) do continue
 			ser := url.origin_serialize(a, context.temp_allocator)
-			collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = ser, enforced = p.disposition == .Enforce})
+			_ = collections.append(&v.violations, Violation {directive = name, original = p.raw, blocked = ser, enforced = p.disposition == .Enforce})
 			if p.disposition == .Enforce { v.allowed = false }
 			break
 		}

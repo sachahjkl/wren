@@ -129,7 +129,7 @@ transposed :: proc(c: ^Ctx, cs: ^style.Computed, wm: style.Writing_Mode) -> ^sty
 	s.max_width, s.max_height = cs.max_height, cs.max_width
 	s.overflow_x, s.overflow_y = cs.overflow_y, cs.overflow_x
 	if cs.aspect_ratio > 0 { s.aspect_ratio = 1 / cs.aspect_ratio }
-	collections.set(&c.frame_cs, key, s)
+	_ = collections.set(&c.frame_cs, key, s)
 	return s
 }
 
@@ -465,7 +465,7 @@ frames_anchored_to_physical :: proc(c: ^Ctx, q: i32) {
 	frame_box_to_physical(c, q)
 	stack := collections.array_make(i32, 16, context.temp_allocator)
 
-	for ch := l.boxes.data[q].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+	for ch := l.boxes.data[q].first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 	slice.reverse(collections.to_slice(&stack))
 
@@ -475,7 +475,7 @@ frames_anchored_to_physical :: proc(c: ^Ctx, q: i32) {
 		frame_box_to_physical(c, x)
 		n := stack.count
 
-		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 		slice.reverse(collections.to_slice(&stack)[n:])
 	}
@@ -491,7 +491,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 		own := b.wm
 		if !is_vert(f) && !is_vert(own) do return
 		if is_vert(f) || .List_Item in b.flags {
-			collections.append(&l.frame_saved, Frame_Saved {x, b.pos, b.size, b.margin, b.border, b.padding, l.cold.data[x].marker_pos})
+			_ = collections.append(&l.frame_saved, Frame_Saved {x, b.pos, b.size, b.margin, b.border, b.padding, l.cold.data[x].marker_pos})
 		}
 		if is_vert(f) {
 			log_pos, log_size := b.pos, b.size
@@ -518,7 +518,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 
 			for k in b.lines[0]..<b.lines[1] {
 				ln := &l.lines.data[k]
-				collections.append(&l.frame_lines, ln.y)
+				_ = collections.append(&l.frame_lines, ln.y)
 				ly := ln.y
 				switch own {
 				case .Horizontal_Tb:
@@ -528,14 +528,14 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 
 				for fk in ln.frags[0]..<ln.frags[1] {
 					fr := &l.frags.data[fk]
-					collections.append(&l.frame_frags, Frame_Saved_Frag {fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
+					_ = collections.append(&l.frame_frags, Frame_Saved_Frag {fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
 					frag_to_physical(fr, b.size.x, b.size.y, own)
 				}
 			}
 
 			rec.lines[1] = i32(l.frame_lines.count)
 			rec.frags[1] = i32(l.frame_frags.count)
-			collections.append(&l.frame_ifcs, rec)
+			_ = collections.append(&l.frame_ifcs, rec)
 		}
 	}
 }

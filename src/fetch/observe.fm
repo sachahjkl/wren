@@ -72,7 +72,7 @@ observer_add :: proc(l: ^Loader, o: Observer) {
 	if o.event == nil do return
 	// (the process's allocator: a page's timeline observes a loader for the process's life, and not for a test's)
 	if (l.observers.data == nil) { l.observers = collections.array_make(Observer, 2, base.process_allocator()) }
-	collections.append(&l.observers, o)
+	_ = collections.append(&l.observers, o)
 }
 
 observer_remove :: proc(l: ^Loader, user: rawptr) {

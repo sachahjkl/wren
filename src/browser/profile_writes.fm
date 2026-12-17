@@ -152,7 +152,7 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 	if hs.dirty {
 		job.hsts, job.has_hsts = fetch.hsts_make(), true
 
-		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; collections.set(&job.hsts.hosts, (strings.clone(_me.key, job.hsts.allocator) or_else ""), _me.value) }
+		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; _ = collections.set(&job.hsts.hosts, (strings.clone(_me.key, job.hsts.allocator) or_else ""), _me.value) }
 
 		hs.dirty = false
 	}
@@ -172,7 +172,7 @@ stores_work :: proc(data: rawptr) {
 		// a jar of the copied cookies, only for cookies.serialize to read them (it reads nothing else of it)
 		tmp: cookies.Jar
 		tmp.cookies = collections.array_make(cookies.Cookie, len(j.jar), context.allocator)
-		collections.append_slice(&tmp.cookies, j.jar)
+		_ = collections.append_slice(&tmp.cookies, j.jar)
 		j.cookies_ok = host.file_put(&j.app.writer, j.cookie_path, transmute([]byte) cookies.serialize(&tmp, j.now_ms, context.temp_allocator))
 		collections.destroy(&tmp.cookies)
 	}

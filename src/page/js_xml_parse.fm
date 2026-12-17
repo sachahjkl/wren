@@ -59,7 +59,7 @@ xml_create_element :: proc(d: ^dom.Document, uri, prefix, local: string) -> base
 xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> (xml.Result, bool) {
 	b      := Xml_Build {.d, .limit}
 	b.stack = collections.array_make(base.Handle, 64, context.temp_allocator)
-	collections.array_append(&b.stack, f)
+	_ = collections.array_append(&b.stack, f)
 	sink := xml.Sink {user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []xml.Attribute) {
 		b := (^Xml_Build)(u)
@@ -71,7 +71,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 			dom.set_attribute_ns(b.d, h, dom.attr_ns_of(b.d, a.uri), name, a.value)
 		}
 
-		if build_add(b, h) { collections.array_append(&b.stack, h) } else { collections.array_append(&b.stack, base.NIL_HANDLE) }
+		if build_add(b, h) { _ = collections.array_append(&b.stack, h) } else { _ = collections.array_append(&b.stack, base.NIL_HANDLE) }
 	}
 	sink.end_element = proc(u: rawptr) {
 		b := (^Xml_Build)(u)

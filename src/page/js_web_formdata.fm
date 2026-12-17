@@ -34,9 +34,9 @@ api_host_form_data_set_blob :: proc(c: ^Call, data: Api_FormData, name: string, 
 	if !ok { return fail(c, .Quota, "QuotaExceededError: page memory limit") }
 	if at < 0 {
 		if too_many(c.page, fd) { fd_entry_destroy(c.page, fd, &e); return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
-		collections.array_append(&fd.entries, e)
+		_ = collections.array_append(&fd.entries, e)
 	} else {
-		collections.insert(&fd.entries, at, e)
+		_ = collections.insert(&fd.entries, at, e)
 	}
 	return .None
 }

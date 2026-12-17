@@ -68,7 +68,7 @@ journal_add :: proc(j: ^Journal, e: Log_Entry) {
 	c := e
 	c.url, c.doc, c.rule = (strings.clone(e.url, context.allocator) or_else ""), (strings.clone(e.doc, context.allocator) or_else ""), (strings.clone(e.rule, context.allocator) or_else "")
 	if j.entries.count < j.cap {
-		collections.append(&j.entries, c)
+		_ = collections.append(&j.entries, c)
 	} else {
 		slot := &j.entries.data[j.start]
 		log_entry_free(slot)
@@ -84,14 +84,14 @@ journal_resize :: proc(j: ^Journal, cap: int) {
 	// compact into chronological order, then drop the oldest beyond the new capacity
 	ordered := collections.array_make(Log_Entry, j.entries.count, context.temp_allocator)
 
-	for i in 0..<j.entries.count { collections.append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
+	for i in 0..<j.entries.count { _ = collections.append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
 
 	drop := max(ordered.count - max(cap, 1), 0)
 
 	for i in 0..<drop { log_entry_free(&ordered.data[i]) }
 
 	collections.clear(&j.entries)
-	collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
+	_ = collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
 	j.start    = 0
 	j.cap      = max(cap, 1)
 	j.retained = min(j.retained, j.cap)
@@ -123,7 +123,7 @@ journal_merge :: proc(history, batch: ^Journal) {
 		for i in 0..<journal_len(ring) {
 			e := journal_get(ring, i)
 			if base_id + u64(i) < first { log_entry_free(e) }
-			else { collections.append(&merged, e^) }
+			else { _ = collections.append(&merged, e^) }
 		}
 
 		collections.destroy(&ring.entries)

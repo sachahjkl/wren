@@ -229,7 +229,7 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 			one := items[i:i + 1]
 			#partial switch it.kind {
 			case .Function:
-				if css.is_math_function(it.tok.text) { collections.array_append(in_size ? & size: &pos, it); continue }
+				if css.is_math_function(it.tok.text) { _ = collections.array_append(in_size ? & size: &pos, it); continue }
 				if image != nil do return nil, false
 				image = one
 			case .Token:
@@ -237,15 +237,15 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 				case .Url:
 					if image != nil do return nil, false
 					image = one
-				case .Dimension, .Percentage, .Number: collections.array_append(in_size ? & size: &pos, it)
+				case .Dimension, .Percentage, .Number: _ = collections.array_append(in_size ? & size: &pos, it)
 				case .Ident:
 					id := base.ascii_lower(it.tok.text)
 					switch id {
 					case "none":
 						if image != nil do return nil, false
 						image = one
-					case "repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round": collections.array_append(&repeat, it)
-					case "border-box", "padding-box", "content-box", "fill-box", "stroke-box", "view-box", "no-clip", "border", "padding", "content": collections.array_append(&boxes, it)
+					case "repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round": _ = collections.array_append(&repeat, it)
+					case "border-box", "padding-box", "content-box", "fill-box", "stroke-box", "view-box", "no-clip", "border", "padding", "content": _ = collections.array_append(&boxes, it)
 					case "add", "subtract", "intersect", "exclude":
 						if composite != nil do return nil, false
 						composite = one
@@ -254,10 +254,10 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 						mode = one
 					case "left", "right", "top", "bottom", "center":
 						if in_size do return nil, false
-						collections.array_append(&pos, it)
+						_ = collections.array_append(&pos, it)
 					case "auto", "cover", "contain":
 						if !in_size do return nil, false
-						collections.array_append(&size, it)
+						_ = collections.array_append(&size, it)
 					case: return nil, false
 					}
 				case: return nil, false
@@ -285,14 +285,14 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	}
 
 	res := collections.array_make(Longhand, 0, a)
-	collections.array_append(&res, Longhand {.Mask_Image, comma_join(images, a)})
-	collections.array_append(&res, Longhand {.Mask_Mode, comma_join(modes, a)})
-	collections.array_append(&res, Longhand {.Mask_Repeat, comma_join(repeats, a)})
-	collections.array_append(&res, Longhand {.Mask_Position, comma_join(positions, a)})
-	collections.array_append(&res, Longhand {.Mask_Size, comma_join(sizes, a)})
-	collections.array_append(&res, Longhand {.Mask_Origin, comma_join(origins, a)})
-	collections.array_append(&res, Longhand {.Mask_Clip, comma_join(clips, a)})
-	collections.array_append(&res, Longhand {.Mask_Composite, comma_join(composites, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Image, comma_join(images, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Mode, comma_join(modes, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Repeat, comma_join(repeats, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Position, comma_join(positions, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Size, comma_join(sizes, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Origin, comma_join(origins, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Clip, comma_join(clips, a)})
+	_ = collections.array_append(&res, Longhand {.Mask_Composite, comma_join(composites, a)})
 	return collections.array_to_slice(&res), true
 }
 
@@ -300,23 +300,23 @@ expand_mask :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 @(private)
 mask_names :: proc() {
 	for name in ([9]string { "mask", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip", "mask-composite" }) {
-		collections.map_set(&alias_by_name, (strings.concatenate([]string {"-webkit-", name}, context.allocator) or_else ""), name)
+		_ = collections.map_set(&alias_by_name, (strings.concatenate([]string {"-webkit-", name}, context.allocator) or_else ""), name)
 	}
 
-	collections.map_set(&alias_by_name, "-webkit-mask-source-type", "mask-mode")
+	_ = collections.map_set(&alias_by_name, "-webkit-mask-source-type", "mask-mode")
 	collections.map_remove(&prop_by_name, prop_names[.Text_Fill_Color])
 	prop_names[.Text_Fill_Color] = "-webkit-text-fill-color"
-	collections.map_set(&prop_by_name, "-webkit-text-fill-color", .Text_Fill_Color)
+	_ = collections.map_set(&prop_by_name, "-webkit-text-fill-color", .Text_Fill_Color)
 
 	for name in ([4]string { "text-emphasis", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position" }) {
-		collections.map_set(&alias_by_name, (strings.concatenate([]string {"-webkit-", name}, context.allocator) or_else ""), name)
+		_ = collections.map_set(&alias_by_name, (strings.concatenate([]string {"-webkit-", name}, context.allocator) or_else ""), name)
 	}
 
 	collections.map_remove(&prop_by_name, prop_names[.Text_Stroke_Width])
 	collections.map_remove(&prop_by_name, prop_names[.Text_Stroke_Color])
 	prop_names[.Text_Stroke_Width], prop_names[.Text_Stroke_Color] = "-webkit-text-stroke-width", "-webkit-text-stroke-color"
-	collections.map_set(&prop_by_name, "-webkit-text-stroke-width", Prop.Text_Stroke_Width)
-	collections.map_set(&prop_by_name, "-webkit-text-stroke-color", Prop.Text_Stroke_Color)
+	_ = collections.map_set(&prop_by_name, "-webkit-text-stroke-width", Prop.Text_Stroke_Width)
+	_ = collections.map_set(&prop_by_name, "-webkit-text-stroke-color", Prop.Text_Stroke_Color)
 	collections.map_remove(&short_by_name, "text-stroke")
-	collections.map_set(&short_by_name, "-webkit-text-stroke", .Text_Stroke)
+	_ = collections.map_set(&short_by_name, "-webkit-text-stroke", .Text_Stroke)
 }

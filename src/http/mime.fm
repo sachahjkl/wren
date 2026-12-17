@@ -29,7 +29,7 @@ mime_clone :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
 	c       := Mime {type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else ""), .allocator}
 	c.params = collections.array_make(Mime_Param, m.params.count, allocator)
 
-	for p in collections.to_slice(&m.params) { collections.append(&c.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }
+	for p in collections.to_slice(&m.params) { _ = collections.append(&c.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }
 
 	return c
 }
@@ -87,9 +87,9 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 
 			for i < len(p) {
 				c := p[i]
-				if c == '\\' && i + 1 < len(p) { strings.builder_write_byte(&sb, p[i + 1]); i += 2; continue }
+				if c == '\\' && i + 1 < len(p) { _ = strings.builder_write_byte(&sb, p[i + 1]); i += 2; continue }
 				if c == '"' { i += 1; break }
-				strings.builder_write_byte(&sb, c)
+				_ = strings.builder_write_byte(&sb, c)
 				i += 1
 			}
 
@@ -115,7 +115,7 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 		for e in collections.to_slice(&m.params) { if e.name == lname { dup = true; break } }
 
 		if dup do continue
-		collections.append(&m.params, Mime_Param {(strings.clone(lname, allocator) or_else ""), (strings.clone(value, allocator) or_else "")})
+		_ = collections.append(&m.params, Mime_Param {(strings.clone(lname, allocator) or_else ""), (strings.clone(value, allocator) or_else "")})
 	}
 
 	return m, true
@@ -142,7 +142,7 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 				previous = (strings.clone(essence, context.temp_allocator) or_else "")
 				charset  = has ? (strings.clone(cs, context.temp_allocator) or_else ""): ""
 			case !has && charset != "":
-				collections.append(&m.params, Mime_Param {(strings.clone("charset", allocator) or_else ""), (strings.clone(charset, allocator) or_else "")})
+				_ = collections.append(&m.params, Mime_Param {(strings.clone("charset", allocator) or_else ""), (strings.clone(charset, allocator) or_else "")})
 			case has:
 				charset = (strings.clone(cs, context.temp_allocator) or_else "")
 			}
@@ -157,7 +157,7 @@ clone_mime :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
 	r       := Mime {.allocator, type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else "")}
 	r.params = collections.array_make(Mime_Param, 0, allocator)
 
-	for p in collections.to_slice(&m.params) { collections.append(&r.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }
+	for p in collections.to_slice(&m.params) { _ = collections.append(&r.params, Mime_Param { (strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "") }) }
 
 	return r
 }

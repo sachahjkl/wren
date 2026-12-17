@@ -56,7 +56,7 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 	frontier := collections.array_make(Par_Frame, 0, context.temp_allocator)
 	root     := dom.get(doc, doc.root)
 
-	for c := root.first_child; c != base.NIL_HANDLE; c = dom.get(doc, c).next { collections.array_append(&frontier, Par_Frame { c, nil, {}, {} }) }
+	for c := root.first_child; c != base.NIL_HANDLE; c = dom.get(doc, c).next { _ = collections.array_append(&frontier, Par_Frame { c, nil, {}, {} }) }
 
 	// How many elements each subtree holds: a page is rarely a balanced tree (one container holds most of it), so what the
 	// threads share out is chosen by that weight, not by how deep the tree has been opened.
@@ -76,14 +76,14 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 		for f in collections.array_to_slice(&frontier) {
 			n := dom.get(doc, f.h)
 			if n == nil || n.kind != .Element do continue
-			if round > 0 && int(sizes[base.handle_index(f.h)]) <= limit { collections.array_append(&next, f); continue }
+			if round > 0 && int(sizes[base.handle_index(f.h)]) <= limit { _ = collections.array_append(&next, f); continue }
 			opened = true
 			style_subtree(main, f.h, f.parent, f.bloom, descend = false, root_ctx = f.ctx)
 			c := s.by_node.data[int(base.handle_index(f.h))]
 			child_bloom := f.bloom
 			bloom_add_element(&child_bloom, n)
 
-			for ch := dom.flat_first_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) { collections.array_append(&next, Par_Frame { ch, c, child_bloom, child_ctx(main, f.h, f.ctx, ch) }) }
+			for ch := dom.flat_first_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) { _ = collections.array_append(&next, Par_Frame { ch, c, child_bloom, child_ctx(main, f.h, f.ctx, ch) }) }
 		}
 
 		frontier = next
@@ -119,7 +119,7 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 		}, &job)
 
 	for i in 0..<tasks {
-		collections.array_append(&s.thread_arenas, job.arenas[i])
+		_ = collections.array_append(&s.thread_arenas, job.arenas[i])
 		counter_shows += job.passes[i].counter_shows
 		counter_ops   += job.passes[i].counter_ops
 		pass_destroy(job.passes[i])
@@ -142,7 +142,7 @@ ranges_by_weight :: proc(weights: []int, threads: int) -> [][2]int {
 	for x, i in weights {
 		acc += x
 		if acc * wanted >= weight * (ranges.count + 1) || i == len(weights) - 1 {
-			collections.array_append(&ranges, [2]int {start, i + 1})
+			_ = collections.array_append(&ranges, [2]int {start, i + 1})
 			start = i + 1
 		}
 	}
@@ -169,7 +169,7 @@ flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 			size[i] = 1
 			first  := shadows ?dom.flat_first_child(doc, h): nd.first_child
 			if first != base.NIL_HANDLE {
-				collections.array_append(&open, Open {h, i32(i)})
+				_ = collections.array_append(&open, Open {h, i32(i)})
 				h = first
 				continue
 			}
@@ -214,7 +214,7 @@ thread_arena_give :: proc(e: ^Engine, a: ^base.Arena) {
 	#if base.POISON_MEMORY { base.arena_free_all(a) } // (what the pass held is over now, not when a thread takes it)
 	if e == nil || !base.arena_one_block(a) || e.spare_arena_bytes + base.arena_committed(a) > e.settings.recycle_bytes { thread_arena_free(a); return }
 	e.spare_arena_bytes += base.arena_committed(a)
-	collections.array_append(&e.spare_arenas, a)
+	_ = collections.array_append(&e.spare_arenas, a)
 }
 
 // On the style thread, before its task: what the arena held in an earlier pass goes (not zeroed: style_arena_allocator).

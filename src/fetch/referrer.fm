@@ -33,12 +33,12 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 
 	// the referrer URL: no credentials, no fragment
 	stripped := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&stripped, source.scheme)
-	strings.builder_write_string(&stripped, "://")
-	strings.builder_write_string(&stripped, source.host)
-	if source.port >= 0 { strings.builder_write_byte(&stripped, ':'); strings.builder_write_i64(&stripped, i64(i64(source.port))) }
-	strings.builder_write_string(&stripped, source.path)
-	if source.has_query { strings.builder_write_byte(&stripped, '?'); strings.builder_write_string(&stripped, source.query) }
+	_, _ = strings.builder_write_string(&stripped, source.scheme)
+	_, _ = strings.builder_write_string(&stripped, "://")
+	_, _ = strings.builder_write_string(&stripped, source.host)
+	if source.port >= 0 { _ = strings.builder_write_byte(&stripped, ':'); _, _ = strings.builder_write_i64(&stripped, i64(i64(source.port))) }
+	_, _ = strings.builder_write_string(&stripped, source.path)
+	if source.has_query { _ = strings.builder_write_byte(&stripped, '?'); _, _ = strings.builder_write_string(&stripped, source.query) }
 	full := strings.to_string(&stripped)
 
 	origin_only := (strings.concatenate([]string {source.scheme, "://", source.host, source.port >= 0 ?":": "",
@@ -80,6 +80,6 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 @(private)
 port_to_string :: proc(p: int) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_i64(&sb, i64(i64(p)))
+	_, _ = strings.builder_write_i64(&sb, i64(i64(p)))
 	return strings.to_string(&sb)
 }

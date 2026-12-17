@@ -275,7 +275,7 @@ cache_find :: proc(v: ^Page_Cursor_View, key: u64) -> platform.Custom_Cursor {
 @(private = "file")
 cache_add :: proc(app: ^App, v: ^Page_Cursor_View, key: u64, cc: platform.Custom_Cursor) {
 	v.clock += 1
-	collections.append(&v.cache, Cursor_Cache_Entry {.key, .cc, used = v.clock})
+	_ = collections.append(&v.cache, Cursor_Cache_Entry {.key, .cc, used = v.clock})
 
 	for v.cache.count > max(app.ccfg.cache_entries, 1) {
 		oldest := -1

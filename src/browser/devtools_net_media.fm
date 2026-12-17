@@ -211,7 +211,7 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 				c.duration = duration
 
 				for t in tracks {
-					collections.append(&c.kinds, t.kind)
+					_ = collections.append(&c.kinds, t.kind)
 					switch t.kind {
 					case .Video: if c.m.vs == nil { c.m.vs = media.store_create(); media.store_set_config(c.m.vs, 1, media.track_clone(t)); c.m.video = true; c.m.w, c.m.h = t.display_width > 0 ?t.display_width: t.width, t.display_height > 0 ?t.display_height: t.height }
 					case .Audio: if c.m.as == nil { c.m.as = media.store_create(); media.store_set_config(c.m.as, 1, media.track_clone(t)); c.m.audio = true }
@@ -413,7 +413,48 @@ video_stage_paint :: proc(b: ^ui.Box, _: rawptr, dc: ^draw.Context) {
 	dt_icon(dc, .File_Media, {c.x, c.y - dt_px(8)}, dt_px(30), app.dtc.accent, app.dtm.sc)
 }
 
-net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
+@(private = "file")
+net_media_sample :: proc(app: ^App) {
+	m := &app.net_media
+	pos := position_s(m)
+	m.pos_s = pos
+	switch m.mode {
+	case .Player:
+		_, _, ended, player_error := media.player_state(m.player)
+		if ended && m.playing { m.playing, m.ended = false, true }
+		if player_error != .None && m.err == "" {
+			m.err = strings.clone(fmt.temp("The decoder stopped ({}).", enum_name(player_error)), context.allocator) or_else ""
+			request_frames(app, 1)
+		}
+	case .System:
+		if m.playing && m.duration > 0 && pos >= m.duration - 0.05 { m.playing, m.ended = false, true }
+	case .None:
+	}
+}
+
+@(private = "file")
+Net_Media_Action :: enum { Play, Seek, Volume }
+
+@(private = "file")
+net_media_action :: proc(app: ^App, action: Net_Media_Action, value: f64 = 0) {
+	Effect :: struct { app: ^App, generation: u64, apply: proc(m: ^Net_Media, value: f64), value: f64 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, app.net_media.open_gen, nil, value}
+	switch action {
+	case .Play: effect.apply = proc(m: ^Net_Media, _: f64) { set_playing(m, !m.playing) }
+	case .Seek: effect.apply = seek_to
+	case .Volume: effect.apply = proc(m: ^Net_Media, _: f64) { apply_volume(m) }
+	}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			m := &effect.app.net_media
+			if m.open_gen != effect.generation do return
+			effect.apply(m, effect.value)
+			request_frames(effect.app, 1)
+		})
+}
+
+net_media_preview :: proc(app: ^App, tab: ^Tab, e: ^Net_Entry) {
 	m := &app.net_media
 	if (m.mode != .None || m.loading) && m.owner != nil && m.owner != dev() {
 		// (one media at a time: another window's developer tools play theirs)
@@ -421,8 +462,25 @@ net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 		return
 	}
 	if m.id != e.id || m.owner != dev() {
-		net_media_release(app)
-		net_media_open(app, e)
+		if tab == nil do return
+		Effect :: struct { app: ^App, tab, entry: u64 }
+		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect^ = {app, tab.id, e.id}
+		m.seen = true
+		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				app := effect.app
+				tab := tab_find(app, effect.tab)
+				if tab == nil do return
+				entry := net_entry_of(&tab.net, effect.entry)
+				if entry == nil do return
+				net_media_release(app)
+				net_media_open(app, entry)
+				app.net_media.owner = dev()
+				request_frames(app, 2)
+			})
+		dt_empty("###dt_pm_load", .File_Media, "Opening media", "")
+		return
 	}
 	m.owner = dev()
 	m.seen  = true
@@ -434,28 +492,19 @@ net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 		dt_empty("###dt_pm_err", .File_Media, "No player for this media", m.err != "" ?m.err: "Press the request's address in a tab to play it.")
 		return
 	}
-	pos := position_s(m)
-	// the end, as the player or the system says it
-	switch m.mode {
-	case .Player:
-		_, _, ended, perr := media.player_state(m.player)
-		if ended && m.playing { m.playing, m.ended = false, true }
-		if perr != .None && m.err == "" { m.err = (strings.clone(fmt.temp("The decoder stopped ({}).", enum_name(perr)), context.allocator) or_else "") }
-	case .System:
-		if m.playing && m.duration > 0 && pos >= m.duration - 0.05 { m.playing, m.ended = false, true }
-	case .None:
-	}
+	pos := m.pos_s
+	ui.frame_effect(window_own(app), app, proc(data: rawptr) { net_media_sample((^App)(data)) })
 	if m.playing { app_invalidate(app, .Media) }
 	if dt_bar("###dt_pm_bar", app.dtm.bar) {
 		dt_gap(4)
-		if dt_btn("###dt_pm_play", m.playing ? .Pause: .Play, tooltip = m.playing ?"Pause": "Play", shortcut = "Space").clicked { set_playing(m, !m.playing) }
+		if dt_btn("###dt_pm_play", m.playing ? .Pause: .Play, tooltip = m.playing ?"Pause": "Play", shortcut = "Space").clicked { net_media_action(app, .Play) }
 		ui.next({width = ui.px(dt_px(88)), height = ui.pct(1)})
 		ui.custom("###dt_pm_time", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(6), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^)
 			}, (memory.new_clone(dt_frame_str(fmt.temp("{} / {}", time_text(pos), time_text(m.duration))), ui.frame_allocator()) or_else nil))
-		if f, changed := slider("###dt_pm_seek", m.duration > 0 ?f32(pos / m.duration): 0, 0); changed && m.duration > 0 { seek_to(m, f64(f) * m.duration) }
-		if dt_btn("###dt_pm_mute", m.muted || m.volume == 0 ? .Block: .Eye, tooltip = m.muted ?"Unmute": "Mute", on = m.muted).clicked { m.muted = !m.muted; apply_volume(m) }
-		if f, changed := slider("###dt_pm_vol", m.muted ?0: m.volume, dt_px(70)); changed { m.volume, m.muted = f, false; apply_volume(m) }
+		if f, changed := slider("###dt_pm_seek", m.duration > 0 ?f32(pos / m.duration): 0, 0); changed && m.duration > 0 { net_media_action(app, .Seek, f64(f) * m.duration) }
+		if dt_btn("###dt_pm_mute", m.muted || m.volume == 0 ? .Block: .Eye, tooltip = m.muted ?"Unmute": "Mute", on = m.muted).clicked { m.muted = !m.muted; net_media_action(app, .Volume) }
+		if f, changed := slider("###dt_pm_vol", m.muted ?0: m.volume, dt_px(70)); changed { m.volume, m.muted = f, false; net_media_action(app, .Volume) }
 		dt_gap(6)
 	}
 	if m.err != "" {
@@ -469,8 +518,8 @@ net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 	stage       := ui.build_box({.Clip, .Clickable}, "###dt_pm_stage")
 	sig         := ui.signal(stage)
 	stage.custom = video_stage_paint
-	if sig.clicked { set_playing(m, !m.playing) }
-	if ui.key_press(.Space) && ui.focus_key() == stage.key { set_playing(m, !m.playing) }
+	if sig.clicked { net_media_action(app, .Play) }
+	if ui.key_press(.Space) && ui.focus_key() == stage.key { net_media_action(app, .Play) }
 	info := fmt.temp("{}{}{}, {}", m.video ?fmt.temp("{} \u00d7 {} video", m.w, m.h): "", m.video && m.audio ?" + ": "", m.audio ?"audio": "", dt_size_text(i64(e.body.count)))
 	_     = info
 }
@@ -479,6 +528,8 @@ net_media_preview :: proc(app: ^App, _: ^Net_Detail, e: ^Net_Entry) {
 // the request is no longer chosen).
 net_media_frame_end :: proc(app: ^App) {
 	if (app.net_media.mode == .None && !app.net_media.loading) || app.net_media.owner != dev() { return } // (another window's panel builds its own frames)
-	if !app.net_media.seen { net_media_release(app) }
+	if !app.net_media.seen {
+		ui.frame_effect(window_own(app), app, proc(data: rawptr) { net_media_release((^App)(data)) })
+	}
 	app.net_media.seen = false
 }

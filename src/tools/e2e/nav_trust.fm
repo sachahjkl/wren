@@ -42,6 +42,26 @@ press_f5 :: proc(s: ^e2e.Session, loc := #caller_location) {
 	e2e.wait_load(s, loc = loc)
 }
 
+@(private = "file")
+wait_site_clear :: proc(s: ^e2e.Session) {
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
+			return e2e.eval(s, "String(!!document.querySelector('.intro b'))") == "true"
+		}, "the browser's site-data clear to finish")
+}
+
+@(private = "file")
+page_info_clear_button :: proc(s: ^e2e.Session) -> (e2e.Point, bool) {
+	window := s.app.active
+	for slot in window.ui.boxes.entries {
+		if slot.state != .Occupied do continue
+		box := slot.value
+		if box.last_build + 1 < window.ui.build_index || box.text != "Clear site data" do continue
+		rectangle := box.rect
+		return {f64(rectangle.min.x + rectangle.max.x) / 2, f64(rectangle.min.y + rectangle.max.y) / 2}, true
+	}
+	return {}, false
+}
+
 @(test)
 nav_trust_end_to_end :: proc(t: ^testing.T) {
 	secret := fmt.temp("{}/secret.html", e2e.temp_folder(t))
@@ -87,23 +107,37 @@ nav_trust_end_to_end :: proc(t: ^testing.T) {
 	e2e.navigate(s, page)
 	store(s, "again")
 	e2e.navigate(s, CLEAR_ALL)
+	wait_site_clear(s)
 	e2e.navigate(s, page)
 	testing.expect_value(t, stored(s), "null") // typed, about:sites?clear=... clears the data
 
 	// the page of the browser acts through its own links
 	store(s, "link")
 	e2e.navigate(s, SITES)
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
+			return e2e.eval(s, "String(!!document.querySelector('a.clear'))") == "true"
+		}, "the browser's site-data inventory")
 	e2e.click(s, "a.clear")
-	e2e.wait_load(s)
+	wait_site_clear(s)
 	e2e.navigate(s, page)
 	testing.expect_value(t, stored(s), "null") // about:sites' own Clear all link clears the data
 
 	// going back to an entry that was typed with a clear does not clear again
 	store(s, "history")
 	e2e.navigate(s, CLEAR_ALL)
+	wait_site_clear(s)
 	e2e.navigate(s, page)
 	store(s, "after")
 	e2e.go_back(s)
 	e2e.go_forward(s)
 	testing.expect_value(t, stored(s), "after") // Back to the typed clear and Forward again do not clear a second time
+
+	e2e.run_command(s, "page.info")
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
+			_, found := page_info_clear_button(s)
+			return found
+		}, "the Clear site data button in Page information")
+	button, found := page_info_clear_button(s)
+	if found { e2e.click_at(s, button, space = .Window) }
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return stored(s) == "null" }, "the page's site data to be cleared")
 }

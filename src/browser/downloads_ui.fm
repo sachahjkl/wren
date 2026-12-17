@@ -71,7 +71,7 @@ open_downloads :: proc(app: ^App) {
 ////////////////////////////////
 // What a row says
 
-@(private = "file")
+@(private)
 dl_by_id :: proc(app: ^App, id: u64) -> ^Download {
 	for d in collections.to_slice(&app.dls.list) { if d.id == id do return d }
 
@@ -113,10 +113,10 @@ dl_status :: proc(d: ^Download) -> string {
 	case .Done:
 		if !download_file_present(d) do return "Deleted or moved"
 		parts := collections.array_make(string, 0, context.temp_allocator)
-		if h := dl_host(d.url); h != "" { collections.append(&parts, h) }
-		collections.append(&parts, timefmt.size(d.size))
+		if h := dl_host(d.url); h != "" { _ = collections.append(&parts, h) }
+		_ = collections.append(&parts, timefmt.size(d.size))
 		lt := local_time(d.done_ms)
-		collections.append(&parts, fmt.temp("{:02d}:{:02d}", lt.hour, lt.minute))
+		_ = collections.append(&parts, fmt.temp("{:02d}:{:02d}", lt.hour, lt.minute))
 		return (strings.join(collections.to_slice(&parts), " \u00b7 ", context.temp_allocator) or_else "")
 	case .Failed: return d.error != "" ?safe_label(d.error, 90): "Failed"
 	case .Cancelled: return "Cancelled"
@@ -291,7 +291,7 @@ dl_bar :: proc(app: ^App, d: ^Download, height: f32) {
 ////////////////////////////////
 // A row
 
-Dl_Row_Act :: enum u8 { None, Open, Reveal, Cancel, Retry, Remove, Menu }
+Dl_Row_Act :: enum u8 { None, Open, Reveal, Cancel, Retry, Remove, Delete, Menu }
 
 // One download. `w` < 0: the width of the parent. `compact`: the drop-down's row. The action asked for, if any.
 @(private = "file")
@@ -402,11 +402,6 @@ dl_folder_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 dl_do :: proc(app: ^App, d: ^Download, act: Dl_Row_Act, at: draw.Rect, menu_key: string, nested: bool) {
 	switch act {
 	case .None:
-	case .Open: download_open_file(d)
-	case .Reveal: download_reveal(d)
-	case .Cancel: download_cancel(d)
-	case .Retry: download_retry(app, d)
-	case .Remove: download_remove(app, d)
 	case .Menu:
 		app.dview.menu_id = d.id
 		switch {
@@ -415,7 +410,31 @@ dl_do :: proc(app: ^App, d: ^Download, act: Dl_Row_Act, at: draw.Rect, menu_key:
 		case at.min == at.max: ui.menu_open(menu_key, at.min)
 		case: ui.menu_open(menu_key, at)
 		}
+	case:
+		dl_defer_action(app, d, act)
 	}
+}
+
+@(private = "file")
+dl_defer_action :: proc(app: ^App, download: ^Download, action: Dl_Row_Act) {
+	Effect :: struct { app: ^App, id: u64, action: Dl_Row_Act }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, download.id, action}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			app := effect.app
+			download := dl_by_id(app, effect.id)
+			if download == nil do return
+			switch effect.action {
+			case .Open: download_open_file(download)
+			case .Reveal: download_reveal(download)
+			case .Cancel: download_cancel(download)
+			case .Retry: download_retry(app, download)
+			case .Remove: download_remove(app, download)
+			case .Delete: download_delete_asked(app, download)
+			case .None, .Menu:
+			}
+		})
 }
 
 // The finished row the menu is about (nil: gone, the menu is not built and closes).
@@ -425,19 +444,68 @@ dl_menu_row :: proc(app: ^App) -> ^Download {
 	return d if d != nil && download_finished(d) else nil
 }
 
+@(private)
+Download_Handlers_Job :: struct {
+	app: ^App,
+	id: u64,
+	path: string,
+	handlers: []desktop.Handler,
+}
+
+@(private = "file")
+downloads_handlers_request :: proc(app: ^App, download: ^Download) {
+	list := &app.dls
+	if list.handlers_for == download.id || (list.handlers_pending != nil && list.handlers_pending.id == download.id) do return
+	allocator := base.process_allocator()
+	job := memory.new(Download_Handlers_Job, allocator) or { return }
+	job^ = {app, download.id}
+	job.path = strings.clone(download.path, allocator) or {
+		memory.free(job, allocator)
+		return
+	}
+	list.handlers_pending = job
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+			job := (^Download_Handlers_Job)(data)
+			job.handlers = desktop.handlers_for_file(job.path, base.process_allocator())
+		}, downloads_handlers_done, job, downloads_handlers_discard)
+}
+
+@(private = "file")
+downloads_handlers_done :: proc(data: rawptr) {
+	job := (^Download_Handlers_Job)(data)
+	defer downloads_handlers_discard(job)
+	list := &job.app.dls
+	if list.handlers_pending != job || list.closing do return
+	desktop.handlers_destroy(list.handlers, base.process_allocator())
+	list.handlers_for, list.handlers, job.handlers = job.id, job.handlers, nil
+	request_frames(job.app, 2)
+}
+
+@(private = "file")
+downloads_handlers_discard :: proc(data: rawptr) {
+	job := (^Download_Handlers_Job)(data)
+	if job.app.dls.handlers_pending == job { job.app.dls.handlers_pending = nil }
+	allocator := base.process_allocator()
+	desktop.handlers_destroy(job.handlers, allocator)
+	memory.free(job.path, allocator)
+	memory.free(job, allocator)
+}
+
+downloads_handlers_end :: proc(app: ^App) {
+	host.discard_posted(&app.loop, downloads_handlers_done, downloads_handlers_discard)
+	desktop.handlers_destroy(app.dls.handlers, base.process_allocator())
+	app.dls.handlers = nil
+	app.dls.handlers_for = 0
+}
+
 // The menu of a finished row (choosing an item closes it).
 @(private = "file")
 dl_menu_items :: proc(app: ^App, d: ^Download) {
 	present := download_file_present(d)
-	if ui.menu_item("Open", disabled = !present, icon = lucide.EXTERNAL_LINK).clicked { download_open_file(d); return }
+	if ui.menu_item("Open", disabled = !present, icon = lucide.EXTERNAL_LINK).clicked { dl_defer_action(app, d, .Open); return }
 	if present {
-		// the applications the system knows for the file's type, the default first (trame desktop.open_with)
-		if app.dls.handlers_for != d.id {
-			desktop.handlers_destroy(app.dls.handlers, base.process_allocator())
-			app.dls.handlers     = desktop.handlers_for_file(d.path, base.process_allocator())
-			app.dls.handlers_for = d.id
-		}
-		if len(app.dls.handlers) > 0 {
+		downloads_handlers_request(app, d)
+		if app.dls.handlers_for == d.id && len(app.dls.handlers) > 0 {
 			if ui.menu_submenu(fmt.temp("Open with###dlw_{}", d.id), icon = lucide.EXTERNAL_LINK) {
 				for h, i in app.dls.handlers {
 					label := h.default ?fmt.temp("{} (default)###dlh_{}", h.name, i): fmt.temp("{}###dlh_{}", h.name, i)
@@ -450,12 +518,12 @@ dl_menu_items :: proc(app: ^App, d: ^Download) {
 			}
 		}
 	}
-	if ui.menu_item("Show in folder", disabled = d.path == "", icon = lucide.FOLDER_OPEN).clicked { download_reveal(d); return }
+	if ui.menu_item("Show in folder", disabled = d.path == "", icon = lucide.FOLDER_OPEN).clicked { dl_defer_action(app, d, .Reveal); return }
 	if ui.menu_item("Copy download link", icon = lucide.COPY).clicked { clip_set(d.url); return }
-	if ui.menu_item("Download again", disabled = d.url == "", icon = lucide.DOWNLOAD).clicked { download_retry(app, d); return }
+	if ui.menu_item("Download again", disabled = d.url == "", icon = lucide.DOWNLOAD).clicked { dl_defer_action(app, d, .Retry); return }
 	ui.menu_separator()
-	if ui.menu_item("Delete the file\u2026", disabled = !present, icon = lucide.TRASH_2).clicked { download_delete_asked(app, d); return } // confirm_shell.odin
-	if ui.menu_item("Remove from the list", icon = lucide.TRASH_2).clicked { download_remove(app, d); return }
+	if ui.menu_item("Delete the file\u2026", disabled = !present, icon = lucide.TRASH_2).clicked { dl_defer_action(app, d, .Delete); return } // confirm_shell.odin
+	if ui.menu_item("Remove from the list", icon = lucide.TRASH_2).clicked { dl_defer_action(app, d, .Remove); return }
 }
 
 ////////////////////////////////
@@ -481,7 +549,13 @@ downloads_page :: proc(app: ^App, _: ^Tab) {
 				if res.box != nil { app.dview.search_key = res.box.key }
 				if app.dview.focus_search && res.box != nil { app.dview.focus_search = false; ui.set_focus(res.box.key); ui.line_edit_select_all(&app.dview.search) }
 				ui.space(ui.CONTROL_GAP)
-				if ui.button("###dl_clear", "Clear the list", lucide.TRASH_2, { intent = .Danger, tip = "Takes the finished downloads off the list; the files stay where they are", width = ui.px(em * 8.5) }).clicked { download_clear_finished(app); downloads_mark_seen(app) }
+				if ui.button("###dl_clear", "Clear the list", lucide.TRASH_2, { intent = .Danger, tip = "Takes the finished downloads off the list; the files stay where they are", width = ui.px(em * 8.5) }).clicked {
+					ui.frame_effect(window_own(app), app, proc(data: rawptr) {
+							app := (^App)(data)
+							download_clear_finished(app)
+							downloads_mark_seen(app)
+						})
+				}
 				ui.space(ui.CONTROL_GAP)
 				if ui.button("###dl_folder", "Open the folder", lucide.FOLDER_OPEN, { intent = .Info, width = ui.px(em * 9.5) }).clicked { platform_open_dir(download_dir(app)) }
 				ui.spacer(ui.fill())
@@ -508,7 +582,9 @@ downloads_page :: proc(app: ^App, _: ^Tab) {
 					ui.next({width = ui.fill(), height = ui.pct(1)})
 					ui.label(fmt.temp("Saved in {}###dl_dir", safe_label(download_dir(app), 120)))
 				}
-				if ui.button("###dl_pick", "Change\u2026", lucide.FOLDER_SEARCH, { intent = .Primary, tip = "Choose the folder the downloads go to (browser.download.directory)", width = ui.px(em * 7.5) }).clicked { download_pick_folder(app) }
+				if ui.button("###dl_pick", "Change\u2026", lucide.FOLDER_SEARCH, { intent = .Primary, tip = "Choose the folder the downloads go to (browser.download.directory)", width = ui.px(em * 7.5) }).clicked {
+					ui.frame_effect(window_own(app), app, proc(data: rawptr) { download_pick_folder((^App)(data)) })
+				}
 				if app.dls.cfg.dir != "" {
 					ui.space(ui.CONTROL_GAP)
 					if ui.button("###dl_default", "Default", lucide.ROTATE_CCW, { tip = "Back to the Downloads folder of Windows", width = ui.px(em * 7.5) }).clicked { download_folder_default(app) }
@@ -773,7 +849,11 @@ downloads_panel_body :: proc(app: ^App) {
 		ui.space(ui.CARD_PAD)
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.label("Downloads###dlp_title")
-		if ui.button("###dlp_all", "Show all", lucide.LIST, { intent = .Primary, width = ui.px(em * 8) }).clicked { ui.menu_close(); open_downloads(app); return }
+		if ui.button("###dlp_all", "Show all", lucide.LIST, { intent = .Primary, width = ui.px(em * 8) }).clicked {
+			ui.menu_close()
+			ui.frame_effect(window_own(app), app, proc(data: rawptr) { open_downloads((^App)(data)) })
+			return
+		}
 		ui.space(ui.CARD_PAD)
 	}
 	ui.hline(ui.px(w))

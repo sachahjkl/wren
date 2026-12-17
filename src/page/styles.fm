@@ -186,7 +186,7 @@ sync_styles :: proc(p: ^Page) {
 		l.page, l.owner, l.url = p, k.owner, abs
 		l.href, l.media        = (strings.clone(k.href, context.allocator) or_else ""), (strings.clone(k.media, context.allocator) or_else "")
 		l.scope = k.scope
-		collections.map_set(&p.link_loads, k.owner, l)
+		_ = collections.map_set(&p.link_loads, k.owner, l)
 		if !ok {
 			// kept (failed) so that the next reading does not report it again; its error event once
 			log(p, .Warn, fmt.temp("stylesheet: invalid URL {:q}", k.href))
@@ -219,7 +219,7 @@ start_pending_imports :: proc(p: ^Page) {
 		l := (memory.new(Style_Load, context.allocator) or_else nil)
 		l.page, l.url, l.is_import, l.sheet_id, l.slot = p, abs, true, pi.sheet_id, pi.slot
 		l.parser = p.render.collecting // imports found before the first paint (of the document's own sheets) block it
-		collections.array_append(&p.import_loads, l)
+		_ = collections.array_append(&p.import_loads, l)
 		start_style_fetch(p, l, "", false, "")
 	}
 }
@@ -351,7 +351,7 @@ link_revealed :: proc(p: ^Page, node: base.Handle) {
 styles_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	d     := p.doc
 	stack := collections.array_make(base.Handle, 8, context.temp_allocator)
-	collections.array_append(&stack, node)
+	_ = collections.array_append(&stack, node)
 	sheets := false
 
 	for stack.count > 0 {
@@ -361,7 +361,7 @@ styles_note_inserted :: proc(p: ^Page, node: base.Handle) {
 		if n.name == "link" { link_preload_note(p, cur) }
 		if n.name == "link" || n.name == "style" { sheets = true }
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { collections.array_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { _ = collections.array_append(&stack, ch) }
 	}
 
 	if sheets { styles_sync_soon(p) }
@@ -451,7 +451,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 		if e.settings.inc_enabled {
 			owners := collections.array_make(base.Handle, p.link_loads.count, context.temp_allocator)
 
-			for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.array_append(&owners, o) }
+			for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; o := _me0.key; _ = collections.array_append(&owners, o) }
 
 			if style.dom_touches_sheets(e, p.doc, p.styled, collections.array_to_slice(&owners)) {
 				sync_styles(p)
@@ -570,7 +570,7 @@ styles_stats_text :: proc() -> string {
 styles_stats_why :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for v in the_pages.styles_stats.why { if v.n > 0 { fmt.write(&sb, "  full pass x {}, {:.0f} ms: {}\n", v.n, f64(v.ns) / 1e6, v.why) } }
+	for v in the_pages.styles_stats.why { if v.n > 0 { _, _ = fmt.write(&sb, "  full pass x {}, {:.0f} ms: {}\n", v.n, f64(v.ns) / 1e6, v.why) } }
 
 	return strings.to_string(&sb)
 }

@@ -177,7 +177,7 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 	js_profile_begin(p, inst) // (WREN_WASM_PROFILE: js_profile.odin)
 	if js_on_realm != nil { js_on_realm(p, inst) }
 	inst.index = u32(p.instances.count)
-	collections.array_append(&p.instances, inst)
+	_ = collections.array_append(&p.instances, inst)
 	r.inst = inst
 
 	seed: u64

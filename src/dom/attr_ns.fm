@@ -21,7 +21,7 @@ ATTR_NS_FIXED :: ["", NS_XLINK, NS_XML, NS_XMLNS]
 // The index of namespace `uri` in `d` ("" = null), added when new.
 attr_ns_of :: proc(d: ^Document, uri: string) -> Attr_Ns {
 	if ns, ok := attr_ns_find(d, uri); ok { return ns }
-	collections.append(&d.attr_namespaces, (strings.clone(uri, context.allocator) or_else ""))
+	_ = collections.append(&d.attr_namespaces, (strings.clone(uri, context.allocator) or_else ""))
 	return Attr_Ns(len(ATTR_NS_FIXED) + d.attr_namespaces.count - 1)
 }
 

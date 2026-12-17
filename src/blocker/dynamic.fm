@@ -73,7 +73,7 @@ dyn_set :: proc(d: ^Dyn_Rules, src, dst: string, t: Dyn_Type, action: Dyn_Action
 				memory.free(r.src, context.allocator); memory.free(r.dst, context.allocator)
 				collections.ordered_remove(&d.rules, i)
 				collections.remove(&d.index, key)
-			} else { r.action = action; collections.set(&d.index, key, action) }
+			} else { r.action = action; _ = collections.set(&d.index, key, action) }
 			dyn_rebuild_sets(d)
 			d.version += 1
 			return
@@ -81,8 +81,8 @@ dyn_set :: proc(d: ^Dyn_Rules, src, dst: string, t: Dyn_Type, action: Dyn_Action
 	}
 
 	if action == .Noop do return
-	collections.append(&d.rules, Dyn_Rule {(strings.clone(src, context.allocator) or_else ""), (strings.clone(dst, context.allocator) or_else ""), t, action})
-	collections.set(&d.index, key, action)
+	_ = collections.append(&d.rules, Dyn_Rule {(strings.clone(src, context.allocator) or_else ""), (strings.clone(dst, context.allocator) or_else ""), t, action})
+	_ = collections.set(&d.index, key, action)
 	dyn_rebuild_sets(d)
 	d.version += 1
 }

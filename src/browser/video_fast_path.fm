@@ -87,7 +87,7 @@ video_fast_path_record :: proc(app: ^App, p: ^page.Page, node: base.Handle, tex:
 	t := current_tab(app)
 	if t == nil || t.page != p do return
 	wnd := active_window(app)
-	collections.append(&app.vfast.records, Video_Fast_Record {
+	_ = collections.append(&app.vfast.records, Video_Fast_Record {
 			tab = t.id, page = page.page_id(p), .node, .tex, .dst,
 			page_rect = wnd.page_rect, scroll = doc_scroll_vec(t), frame = app.chrome_frames.frame_no, .filter, .eligible,
 		})

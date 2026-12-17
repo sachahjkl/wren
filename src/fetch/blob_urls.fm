@@ -51,10 +51,10 @@ blob_url_register :: proc(href, mime: string, bytes: []byte, origin: url.Origin)
 	key := blob_key(href)
 	if old, ok := collections.get(&blob_store.urls, key); ok {
 		blob_release(old)
-		collections.set(&blob_store.urls, key, b)
+		_ = collections.set(&blob_store.urls, key, b)
 		return
 	}
-	collections.set(&blob_store.urls, (strings.clone(key, context.allocator) or_else ""), b)
+	_ = collections.set(&blob_store.urls, (strings.clone(key, context.allocator) or_else ""), b)
 }
 
 blob_url_revoke :: proc(href: string) {

@@ -74,7 +74,7 @@ timeline_frame :: proc(app: ^App) {
 				f.pixels, f.w, f.h = small, w, h
 			}
 			f.skipped, tl.missed = tl.missed, 0
-			collections.append(&tl.frames, f)
+			_ = collections.append(&tl.frames, f)
 			tl.asked = false
 		case .Pending:
 			tl.missed += 1 // the GPU has not finished the copy: this frame is not recorded
@@ -170,9 +170,9 @@ timeline_write_frames :: proc(tl: ^Timeline, file: string) -> (why: string) {
 
 	for &f in collections.to_slice(&tl.frames) {
 		size := [2]i32 {i32(f.w), i32(f.h)}
-		collections.append_slice(&b, ([^]u8)(&f.ms)[:size_of(f.ms)])
-		collections.append_slice(&b, ([^]u8)(&size)[:size_of(size)])
-		collections.append_slice(&b, f.pixels)
+		_ = collections.append_slice(&b, ([^]u8)(&f.ms)[:size_of(f.ms)])
+		_ = collections.append_slice(&b, ([^]u8)(&size)[:size_of(size)])
+		_ = collections.append_slice(&b, f.pixels)
 	}
 
 	if err := os.write_entire_file(file, collections.to_slice(&b)); err != .None { return fmt.temp("cannot write {}", file) }
@@ -202,7 +202,7 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 	}
 
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"dir":{},"frames":[`, base.json_quote(dir))
+	_, _ = fmt.write(&b, `{{"dir":{},"frames":[`, base.json_quote(dir))
 	flagged, chrome := 0, 0
 
 	for f, i in frames {
@@ -210,14 +210,14 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 		if png, ok := images.encode_rgba(f.pixels, f.w, f.h, .Png, 0, false); ok { _ = os.write_entire_file(file, png); mem.free(png, context.allocator) }
 		if aba[i] { flagged += 1 }
 		if f.nested { chrome += 1 }
-		if i > 0 { strings.builder_write_byte(&b, ',') }
-		fmt.write(&b, `{{"i":{},"n":{},"ms":{:.1f},"kind":"{}","scroll":{:.0f},"hold":{},"loading":{},"skipped":{},"diff":{},"aba":{}}}`, i, f.n, f.ms, f.nested ?"chrome": "full", f.scroll, f.hold, f.loading, f.skipped, diff[i], aba[i])
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_, _ = fmt.write(&b, `{{"i":{},"n":{},"ms":{:.1f},"kind":"{}","scroll":{:.0f},"hold":{},"loading":{},"skipped":{},"diff":{},"aba":{}}}`, i, f.n, f.ms, f.nested ?"chrome": "full", f.scroll, f.hold, f.loading, f.skipped, diff[i], aba[i])
 	}
 
 	// the contact sheet: the frames that changed (all of them with `all`), in order, a red frame on an A-B-A and an orange one on a chrome frame
 	shown := collections.array_make(int, 0, context.temp_allocator)
 
-	for i in 0..<n { if all || i == 0 || diff[i] > thr || aba[i] { collections.append(&shown, i) } }
+	for i in 0..<n { if all || i == 0 || diff[i] > thr || aba[i] { _ = collections.append(&shown, i) } }
 
 	if shown.count > 120 && !all { _ = collections.resize(&shown, 120) }
 	rows   := (shown.count + cols - 1) / cols
@@ -254,14 +254,14 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 	if png, ok := images.encode_rgba(sheet, sw, sh, .Png, 0, false); ok { _ = os.write_entire_file(sheet_path, png); mem.free(png, context.allocator) }
 	shown_list := strings.builder_make(0, context.temp_allocator)
 
-	for k, slot in collections.to_slice(&shown) { if slot > 0 { strings.builder_write_byte(&shown_list, ',') }; fmt.write(&shown_list, "{}", k) }
+	for k, slot in collections.to_slice(&shown) { if slot > 0 { _ = strings.builder_write_byte(&shown_list, ',') }; _, _ = fmt.write(&shown_list, "{}", k) }
 
-	fmt.write(&b, `],"count":{},"chrome":{},"aba":{},"sheet":{},"sheetFrames":[{}],"cols":{},"width":{},"height":{}}}`, n, chrome, flagged, base.json_quote(sheet_path), strings.to_string(&shown_list), cols, w, h)
+	_, _ = fmt.write(&b, `],"count":{},"chrome":{},"aba":{},"sheet":{},"sheetFrames":[{}],"cols":{},"width":{},"height":{}}}`, n, chrome, flagged, base.json_quote(sheet_path), strings.to_string(&shown_list), cols, w, h)
 	if err := os.write_entire_file(fmt.temp("{}/timeline.json", dir), transmute([]byte) strings.to_string(&b)); err != .None { return "", "cannot write timeline.json" }
 	page := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&page, TIMELINE_VIEWER_HEAD)
-	strings.builder_write_string(&page, strings.to_string(&b))
-	strings.builder_write_string(&page, TIMELINE_VIEWER_TAIL)
+	_, _ = strings.builder_write_string(&page, TIMELINE_VIEWER_HEAD)
+	_, _ = strings.builder_write_string(&page, strings.to_string(&b))
+	_, _ = strings.builder_write_string(&page, TIMELINE_VIEWER_TAIL)
 	_ = os.write_entire_file(fmt.temp("{}/index.html", dir), transmute([]byte) strings.to_string(&page))
 	return strings.to_string(&b), ""
 }

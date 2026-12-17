@@ -266,7 +266,7 @@ parse_pref_color :: proc(text: string) -> (css.Color, bool) {
 	toks  := css.tokenize(text, arena)
 	vals  := collections.array_make(css.Value, 0, arena)
 
-	for t in toks { collections.array_append(&vals, css.Value { kind = .Token, tok = t }) }
+	for t in toks { _ = collections.array_append(&vals, css.Value { kind = .Token, tok = t }) }
 
 	if cv, ok := css.parse_color(collections.array_to_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba, true }
 	if len(text) > 0 && (strings.contains(text, "(")) {
@@ -384,7 +384,7 @@ page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Han
 		if n == nil || n.kind != .Element || n.name != dom.META_NAME || !meta_in_tree(doc, n) { continue }
 		// in tree order (a page has one or two)
 		i := in_tree.count
-		collections.array_append(&in_tree, h)
+		_ = collections.array_append(&in_tree, h)
 
 		for; i > 0 && dom.tree_order_compare(doc, in_tree.data[i], in_tree.data[i - 1]) < 0; i -= 1 { in_tree.data[i], in_tree.data[i - 1] = in_tree.data[i - 1], in_tree.data[i] }
 	}
@@ -394,7 +394,7 @@ page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Han
 		name, has_name := attr(n, "name")
 		if !has_name || !base.ascii_equal_fold(strings.trim(name, " \t\n\r\f"), "color-scheme") { continue }
 		content := attr(n, "content") or_continue
-		if metas != nil { collections.array_append(metas, h) }
+		if metas != nil { _ = collections.array_append(metas, h) }
 		if !found {
 			vals := css.parse_component_values(content, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 			if pv, ok := parse_color_scheme(vals); ok { v, found = pv, true }
@@ -431,7 +431,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 			n := dom.get(doc, en.node)
 			if n == nil || n.kind != .Element do continue
 			stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-			collections.array_append(&stack, en.node)
+			_ = collections.array_append(&stack, en.node)
 
 			for stack.count > 0 {
 				x  := (collections.array_pop(&stack) or_else {})
@@ -439,7 +439,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 				if xn == nil || xn.kind != .Element do continue
 				if xn.name == "meta" { suspect = true; break check }
 
-				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 			}
 		case .Remove:
 			removal = true

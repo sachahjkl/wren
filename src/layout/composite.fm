@@ -86,7 +86,7 @@ build_chunks :: proc(l: ^Layout, out: ^collections.Array(Chunk), s: Chunk_Settin
 		}
 
 		c.end = j
-		collections.append(out, c)
+		_ = collections.append(out, c)
 		i = j
 	}
 }

@@ -85,7 +85,7 @@ api_host_scheduler_post :: proc(c: ^Call, callback: u32, user: i32, priority: Ap
 	t.user     = u32(user)
 	t.priority = sched_priority(priority)
 	t.delay_h  = base.NIL_HANDLE
-	collections.array_append(&s.tasks, t)
+	_ = collections.array_append(&s.tasks, t)
 	if delay_ms > 0 {
 		t.delay_h = host.set_timer(p.loop, min(delay_ms, 1e12), 0, sched_delay_fired, t, p.scope)
 	} else {
@@ -127,7 +127,7 @@ sched_page_of :: proc(t: ^Sched_Task) -> ^Page { return t.page }
 sched_enqueue :: proc(p: ^Page, s: ^Scheduler, t: ^Sched_Task) {
 	if t.queued do return
 	t.queued = true
-	collections.array_append(&s.queues[int(t.priority)], t.id)
+	_ = collections.array_append(&s.queues[int(t.priority)], t.id)
 	sched_arm_drain(p, s)
 }
 
@@ -197,7 +197,7 @@ api_host_scheduler_set_priority :: proc(c: ^Call, id: u64, priority: Api_TaskPri
 
 		for q, k in collections.array_to_slice(old) { if q == id { collections.ordered_remove(old, k); break } }
 
-		collections.array_append(&s.queues[int(np)], id)
+		_ = collections.array_append(&s.queues[int(np)], id)
 	}
 	t.priority = np
 	return .None

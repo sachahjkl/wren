@@ -48,7 +48,7 @@ perf_add :: proc(p: ^Page, e: Perf_Entry) {
 
 	for i > 0 && w.perf.data[i - 1].start > e.start { i -= 1 }
 
-	collections.insert(&w.perf, i, Perf_Entry {name = (strings.clone(e.name, context.allocator) or_else ""), kind = e.kind, start = e.start, duration = e.duration})
+	_ = collections.insert(&w.perf, i, Perf_Entry {name = (strings.clone(e.name, context.allocator) or_else ""), kind = e.kind, start = e.start, duration = e.duration})
 }
 
 // The most recent mark called `name`.

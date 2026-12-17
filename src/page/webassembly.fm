@@ -347,7 +347,7 @@ api_host_web_assembly_func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 
 	cres := (fm_memory.make_slice(u64, int(fn.nresults), context.temp_allocator) or_else nil)
 	if f := wasm.user_func_call(s, func, cargs, cres); f != .None { return -i32(f) }
 	collections.array_clear(&s.call_results)
-	collections.append_slice(&s.call_results, cres)
+	_ = collections.append_slice(&s.call_results, cres)
 	return 0
 }
 

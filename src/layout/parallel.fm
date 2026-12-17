@@ -288,7 +288,7 @@ pre_widths :: proc(c: ^Ctx, pred: []f32, boxes: []Pre_Box, ifcs: ^collections.Ar
 	for i in 1..<l.boxes.count {
 		pred[i] = -1
 		x      := &boxes[i]
-		if ifcs != nil && x.simple { collections.append(ifcs, i32(i)) }
+		if ifcs != nil && x.simple { _ = collections.append(ifcs, i32(i)) }
 		if !x.follows do continue
 		// parents come first, except after partial rebuilds (new boxes go at the end): not known then
 		p := x.parent
@@ -465,8 +465,8 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 		// an incremental pass: only what its block layout will lay out again
 		if c.inc != nil && x.old_cw == pred[i] do continue
 		slot[i] = i32(roots.count)
-		collections.append(&roots, i32(i))
-		collections.append(&results, Pre_Result {pcw = pred[x.parent], cw = pred[i], chunk = NONE})
+		_ = collections.append(&roots, i32(i))
+		_ = collections.append(&results, Pre_Result {pcw = pred[x.parent], cw = pred[i], chunk = NONE})
 	}
 
 	if roots.count == 0 || roots.count < l.settings.threads_min_contexts { return nil, nil }
@@ -481,7 +481,7 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 		for ri in k * n / pre.chunks..<(k + 1) * n / pre.chunks { results.data[ri].part = i32(k) }
 	}
 
-	for l.pre_chunks.count < pre.chunks { collections.append(&l.pre_chunks, Pre_Chunk {}) }
+	for l.pre_chunks.count < pre.chunks { _ = collections.append(&l.pre_chunks, Pre_Chunk {}) }
 
 	l.pre_counts[0] = roots.count
 	ok = true
@@ -520,8 +520,8 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		want += int(b.items[1] - b.items[0])
 	}
 
-	collections.reserve(&ch.frags, want + want / 4 + 16)
-	collections.reserve(&ch.lines, want / 2 + 16)
+	_ = collections.reserve(&ch.frags, want + want / 4 + 16)
+	_ = collections.reserve(&ch.lines, want / 2 + 16)
 
 	for ri in k * n / pre.chunks..<(k + 1) * n / pre.chunks {
 		bi := pre.roots[ri]
@@ -541,7 +541,7 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 				s: Box_Model_Save
 				ib := &l.boxes.data[it.box]
 				model_save(&s, ib, it.box)
-				collections.append(&inl, s)
+				_ = collections.append(&inl, s)
 				if ib.abs_first != NONE { r.inline_abs = true }
 			}
 		}
@@ -551,8 +551,8 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		r.frags = {i32(ch.frags.count), i32(ch.frags.count + len(out))}
 		r.lines = {i32(ch.lines.count), i32(ch.lines.count + len(lines))}
 		r.segs  = {i32(s0), i32(ch.segs.count)}
-		collections.append_slice(&ch.frags, out)
-		collections.append_slice(&ch.lines, lines)
+		_ = collections.append_slice(&ch.frags, out)
+		_ = collections.append_slice(&ch.lines, lines)
 		r.h, r.empty, r.chunk = h, empty, i32(k)
 		model_restore(&l.boxes.data[bi], saved)
 		if len(lines) > 0 {
@@ -567,7 +567,7 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 			ib := &l.boxes.data[s.box]
 			used: Box_Model_Save
 			model_save(&used, ib, s.box)
-			collections.append(&ch.models, used)
+			_ = collections.append(&ch.models, used)
 			model_restore(ib, s)
 			ib.tmp_al = -3 - i32(j) // scratch: its entry
 		}
@@ -639,13 +639,13 @@ pre_adopt :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx) -> (h: f32, empty: b
 	// its lines and fragments join the layout's (the threads never read those)
 	l  := c.l
 	fb := i32(l.frags.count) // the lines' fragments count from the context's first
-	collections.append_slice(&l.frags, collections.to_slice(&ch.frags)[r.frags[0]:r.frags[1]])
+	_ = collections.append_slice(&l.frags, collections.to_slice(&ch.frags)[r.frags[0]:r.frags[1]])
 	l0 := i32(l.lines.count)
 
 	for ln in collections.to_slice(&ch.lines)[r.lines[0]:r.lines[1]] {
 		ln2       := ln
 		ln2.frags += fb
-		collections.append(&l.lines, ln2)
+		_ = collections.append(&l.lines, ln2)
 	}
 
 	glines := [2]i32 {l0, i32(l.lines.count)}
@@ -728,7 +728,7 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 		push :: proc(l: ^Layout, stack: ^collections.Array(i32), x: i32) {
 			n := stack.count
 
-			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(stack, ch) }
+			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(stack, ch) }
 
 			for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 		}
@@ -738,15 +738,15 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 			x := (collections.pop(&stack) or_else {})
 			b := &l.boxes.data[x]
 			if hoisted(b) || .Atomic in b.flags do continue
-			if .Float in b.flags { collections.append(&dfloats, x); continue }
-			collections.append(&dwalk, x)
+			if .Float in b.flags { _ = collections.append(&dfloats, x); continue }
+			_ = collections.append(&dwalk, x)
 			push(l, &stack, x)
 		}
 
 		walk, floats = collections.to_slice(&dwalk), collections.to_slice(&dfloats)
 		if kept != nil {
 			collections.clear(&kept.walk); collections.clear(&kept.floats)
-			collections.append_slice(&kept.walk, walk); collections.append_slice(&kept.floats, floats)
+			_ = collections.append_slice(&kept.walk, walk); _ = collections.append_slice(&kept.floats, floats)
 			kept.walk_ok = true
 		}
 	}
@@ -759,7 +759,7 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 	sh       := Dl_Share {.c, walk = walk[:]}
 	sh.chunks = clamp(len(walk) / 512, 1, host.thread_pool_size(pool) * 8)
 
-	for l.pre_chunks.count < sh.chunks { collections.append(&l.pre_chunks, Pre_Chunk {}) }
+	for l.pre_chunks.count < sh.chunks { _ = collections.append(&l.pre_chunks, Pre_Chunk {}) }
 
 	host.parallel_for(pool, sh.chunks, dl_chunk, &sh)
 	l.dl_shares += sh.chunks
@@ -798,12 +798,12 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 
 	for x in collections.to_slice(&mid_fix) { l.inc.info.data[x].items += i32(mid_at) }
 
-	for k in 0..<sh.chunks { collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines3)); collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers3)) }
+	for k in 0..<sh.chunks { _ = collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines3)); _ = collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers3)) }
 
-	collections.append_slice(p.outlines, collections.to_slice(&mid_outlines))
-	collections.append_slice(p.scrollers, collections.to_slice(&mid_scrollers))
+	_ = collections.append_slice(p.outlines, collections.to_slice(&mid_outlines))
+	_ = collections.append_slice(p.scrollers, collections.to_slice(&mid_scrollers))
 
-	for k in 0..<sh.chunks { collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines5)); collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers5)) }
+	for k in 0..<sh.chunks { _ = collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines5)); _ = collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers5)) }
 
 	return true
 }
@@ -830,8 +830,8 @@ dl_chunk :: proc(data: rawptr, k: int) {
 	n    := len(sh.walk)
 	part := sh.walk[k * n / sh.chunks:(k + 1) * n / sh.chunks]
 	// about one background and two lines' worth of items per box
-	collections.reserve(&ch.items3, len(part) + 16)
-	collections.reserve(&ch.items5, 2 * len(part) + 16)
+	_ = collections.reserve(&ch.items3, len(part) + 16)
+	_ = collections.reserve(&ch.items5, 2 * len(part) + 16)
 	wc.dl_out = &ch.items3
 	sub      := Paint_Ctx {c = &wc, outlines = &ch.outlines3, scrollers = &ch.scrollers3}
 

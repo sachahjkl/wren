@@ -70,9 +70,9 @@ add_edge :: proc(r: ^Raster, a, b: [2]f64) {
 	}
 
 	if a.y < b.y {
-		collections.append(&r.edges, Edge {x0 = a.x, y0 = a.y, y1 = b.y, dxdy = (b.x - a.x) / (b.y - a.y), dir = 1})
+		_ = collections.append(&r.edges, Edge {x0 = a.x, y0 = a.y, y1 = b.y, dxdy = (b.x - a.x) / (b.y - a.y), dir = 1})
 	} else {
-		collections.append(&r.edges, Edge {x0 = b.x, y0 = b.y, y1 = a.y, dxdy = (a.x - b.x) / (a.y - b.y), dir = -1})
+		_ = collections.append(&r.edges, Edge {x0 = b.x, y0 = b.y, y1 = a.y, dxdy = (a.x - b.x) / (a.y - b.y), dir = -1})
 	}
 }
 
@@ -136,7 +136,7 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 			sy := f64(y) + (f64(k) + 0.5) / f64(n)
 
 			for next < r.edges.count && r.edges.data[next].y0 <= sy {
-				if r.edges.data[next].y1 > sy { collections.append(&r.active, next) }
+				if r.edges.data[next].y1 > sy { _ = collections.append(&r.active, next) }
 				next += 1
 			}
 
@@ -149,7 +149,7 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 				if e.y1 <= sy do continue
 				r.active.data[w] = ei
 				w += 1
-				collections.append(&r.xs, Crossing {x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
+				_ = collections.append(&r.xs, Crossing {x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
 			}
 
 			_ = collections.resize(&r.active, w)

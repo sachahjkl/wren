@@ -152,7 +152,7 @@ ext_context_by_id :: proc(id: u64) -> ^Ext_Context {
 ext_context_new :: proc(ext: string, kind: Ext_Kind, page: u64, u: string) -> ^Ext_Context {
 	c := (memory.new(Ext_Context, context.allocator) or_else nil)
 	c^ = {id = ext_next_id(), ext = (strings.clone(ext, context.allocator) or_else ""), .kind, .page, url = (strings.clone(u, context.allocator) or_else "")}
-	collections.map_set(&ext_router().contexts, c.id, c)
+	_ = collections.map_set(&ext_router().contexts, c.id, c)
 	return c
 }
 
@@ -246,9 +246,9 @@ ext_context_detach :: proc(c: ^Ext_Context) {
 	gone := collections.array_make(u64, 4, context.temp_allocator)
 
 	for _me0 in r.ports.entries { if _me0.state != .Occupied do continue; id := _me0.key; port := _me0.value;
-		if port.opener == c.id { collections.array_append(&gone, id); continue }
+		if port.opener == c.id { _ = collections.array_append(&gone, id); continue }
 
-		for o in collections.array_to_slice(&port.others) { if o == c.id { collections.array_append(&gone, id); break } }
+		for o in collections.array_to_slice(&port.others) { if o == c.id { _ = collections.array_append(&gone, id); break } }
 	}
 
 	for id in collections.array_to_slice(&gone) { ext_port_end_gone(id, c.id) }
@@ -257,12 +257,12 @@ ext_context_detach :: proc(c: ^Ext_Context) {
 	done := collections.array_make(u64, 4, context.temp_allocator)
 
 	for _me1 in r.replies.entries { if _me1.state != .Occupied do continue; id := _me1.key; rep := _me1.value;
-		if rep.to.ctx_id == c.id { collections.array_append(&done, id); continue }
+		if rep.to.ctx_id == c.id { _ = collections.array_append(&done, id); continue }
 
 		for t, i in collections.array_to_slice(&rep.targets) {
 			if t == c.id {
 				collections.unordered_remove(&rep.targets, i)
-				if rep.targets.count == 0 { ext_answer(rep.to, ""); collections.array_append(&done, id) }
+				if rep.targets.count == 0 { ext_answer(rep.to, ""); _ = collections.array_append(&done, id) }
 				break
 			}
 		}
@@ -322,7 +322,7 @@ ext_emit :: proc(ext: string, event: string, args_json: string) {
 	text    := fmt.temp(`{{"t":"event","e":{},"a":{}}}`, extensions.json_quote(event), args_json)
 	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 
-	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && ext_listens(c, event) { collections.array_append(&targets, c) } }
+	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && ext_listens(c, event) { _ = collections.array_append(&targets, c) } }
 
 	for c in collections.array_to_slice(&targets) { ext_deliver(c, text) }
 }
@@ -331,31 +331,31 @@ ext_emit :: proc(ext: string, event: string, args_json: string) {
 // frame and its document.
 ext_sender_json :: proc(c: ^Ext_Context) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, `{"id":`)
-	strings.builder_write_string(&b, extensions.json_quote(c.ext))
-	strings.builder_write_string(&b, `,"url":`)
-	strings.builder_write_string(&b, extensions.json_quote(c.url))
+	_, _ = strings.builder_write_string(&b, `{"id":`)
+	_, _ = strings.builder_write_string(&b, extensions.json_quote(c.ext))
+	_, _ = strings.builder_write_string(&b, `,"url":`)
+	_, _ = strings.builder_write_string(&b, extensions.json_quote(c.url))
 	if c.kind != .Content {
-		strings.builder_write_string(&b, `,"origin":`)
-		strings.builder_write_string(&b, extensions.json_quote((strings.concatenate([]string {extensions.SCHEME_CHROME, "://", c.ext}, context.temp_allocator) or_else "")))
-		strings.builder_write_byte(&b, '}')
+		_, _ = strings.builder_write_string(&b, `,"origin":`)
+		_, _ = strings.builder_write_string(&b, extensions.json_quote((strings.concatenate([]string {extensions.SCHEME_CHROME, "://", c.ext}, context.temp_allocator) or_else "")))
+		_ = strings.builder_write_byte(&b, '}')
 		return strings.to_string(&b)
 	}
-	strings.builder_write_string(&b, `,"origin":`)
-	strings.builder_write_string(&b, extensions.json_quote(c.origin))
-	fmt.write(&b, `,"frameId":{}`, c.frame)
-	strings.builder_write_string(&b, `,"documentId":`)
-	strings.builder_write_string(&b, extensions.json_quote(c.document))
+	_, _ = strings.builder_write_string(&b, `,"origin":`)
+	_, _ = strings.builder_write_string(&b, extensions.json_quote(c.origin))
+	_, _ = fmt.write(&b, `,"frameId":{}`, c.frame)
+	_, _ = strings.builder_write_string(&b, `,"documentId":`)
+	_, _ = strings.builder_write_string(&b, extensions.json_quote(c.document))
 	reg := ext_registry()
 	if e := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext); e != nil {
 		for t in ext_tabs_list() {
 			if t.page != c.top_page do continue
-			strings.builder_write_string(&b, `,"tab":`)
+			_, _ = strings.builder_write_string(&b, `,"tab":`)
 			ext_tab_json_of(&b, reg, e, t)
 			break
 		}
 	}
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 
@@ -373,7 +373,7 @@ ext_listen :: proc(context_id: u64, event: string, on: bool) {
 	c := ext_context_by_id(context_id)
 	if c == nil do return
 	if on {
-		if !collections.map_has(&c.listening, event) { collections.map_set(&c.listening, (strings.clone(event, context.allocator) or_else ""), true) }
+		if !collections.map_has(&c.listening, event) { _ = collections.map_set(&c.listening, (strings.clone(event, context.allocator) or_else ""), true) }
 	} else if collections.map_has(&c.listening, event) {
 		k, _, _ := collections.remove_kv(&c.listening, event)
 		memory.free_string(k, context.allocator)
@@ -388,7 +388,7 @@ ext_send_message :: proc(from: ^Ext_Context, message: string, to: Ext_Target) {
 
 	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != from.ext || c.id == from.id || c.kind == .Content do continue
-		if ext_listens(c, "runtime.onMessage") { collections.array_append(&targets, c) }
+		if ext_listens(c, "runtime.onMessage") { _ = collections.array_append(&targets, c) }
 	}
 
 	ext_send_to(from, collections.array_to_slice(&targets), message, to)
@@ -414,7 +414,7 @@ ext_tab_targets :: proc(from: ^Ext_Context, tab, frame: i64, document: string, e
 		// (a document without a URL of its own is granted through its origin, as its scripts were)
 		href := extensions.url_needs_fallback(c.url) ? (strings.concatenate([]string {c.origin, "/"}, context.temp_allocator) or_else ""): c.url
 		if !extensions.extension_host_allowed(reg, e, href) do continue
-		if ext_listens(c, event) { collections.array_append(out, c) }
+		if ext_listens(c, event) { _ = collections.array_append(out, c) }
 	}
 
 	return true
@@ -437,7 +437,7 @@ ext_send_to :: proc(from: ^Ext_Context, targets: []^Ext_Context, message: string
 	rep.to = to
 	text  := fmt.temp(`{{"t":"event","e":"runtime.onMessage","a":[{},{}],"r":{}}}`, message, ext_sender_json(from), rep.id)
 
-	for c in targets { if ext_deliver(c, text) { collections.array_append(&rep.targets, c.id) } }
+	for c in targets { if ext_deliver(c, text) { _ = collections.array_append(&rep.targets, c.id) } }
 
 	if rep.targets.count == 0 {
 		collections.array_destroy(&rep.targets)
@@ -445,7 +445,7 @@ ext_send_to :: proc(from: ^Ext_Context, targets: []^Ext_Context, message: string
 		ext_answer(to, "!Could not establish connection. Receiving end does not exist.")
 		return
 	}
-	collections.map_set(&r.replies, rep.id, rep)
+	_ = collections.map_set(&r.replies, rep.id, rep)
 }
 
 // The answer of `context_id` to message `reply`: the first answer goes to the sender; when every receiver said it has
@@ -483,7 +483,7 @@ ext_connect :: proc(context_id: u64, port: u64, name: string) {
 
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != from.ext || c.id == from.id || c.kind == .Content do continue
-		if ext_listens(c, "runtime.onConnect") { collections.array_append(&targets, c) }
+		if ext_listens(c, "runtime.onConnect") { _ = collections.array_append(&targets, c) }
 	}
 
 	ext_connect_to(from, port, name, collections.array_to_slice(&targets))
@@ -513,10 +513,10 @@ ext_connect_to :: proc(from: ^Ext_Context, port: u64, name: string, targets: []^
 	}
 	pt := (memory.new(Ext_Port, context.allocator) or_else nil)
 	pt.id, pt.ext, pt.opener = port, (strings.clone(from.ext, context.allocator) or_else ""), from.id
-	collections.map_set(&r.ports, port, pt)
+	_ = collections.map_set(&r.ports, port, pt)
 	text := fmt.temp(`{{"t":"connect","p":{},"n":{},"s":{}}}`, port, extensions.json_quote(name), ext_sender_json(from))
 
-	for c in targets { if ext_deliver(c, text) { collections.array_append(&pt.others, c.id) } }
+	for c in targets { if ext_deliver(c, text) { _ = collections.array_append(&pt.others, c.id) } }
 
 	if pt.others.count == 0 { ext_port_end_gone(port, 0) } else { ext_bg_port_touch(from.ext) }
 }

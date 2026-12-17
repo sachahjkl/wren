@@ -179,7 +179,7 @@ drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 
 	for it in collections.array_to_slice(&st.items) {
 		if !it.is_file || it.is_dir || !forms.accept_matches(accept, it.file.name, it.file.mime) { continue }
-		collections.array_append(&list, file_clone(it.file))
+		_ = collections.array_append(&list, file_clone(it.file))
 		if !multiple do break
 	}
 

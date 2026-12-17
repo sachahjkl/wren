@@ -39,12 +39,12 @@ table_rows :: proc(d: ^dom.Document, table: base.Handle) -> collections.Array(ba
 	for pass in 0..<3 {
 		for ch := dom.get(d, table).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 			cn := dom.get(d, ch)
-			if pass == 1 && html_named(cn, "tr") { collections.array_append(&out, ch); continue }
+			if pass == 1 && html_named(cn, "tr") { _ = collections.array_append(&out, ch); continue }
 			want := pass == 0 ?html_named(cn, "thead"): pass == 2 ?html_named(cn, "tfoot"): html_named(cn, "tbody")
 			if !want do continue
 
 			for r := cn.first_child; r != base.NIL_HANDLE; r = dom.get(d, r).next {
-				if html_named(dom.get(d, r), "tr") { collections.array_append(&out, r) }
+				if html_named(dom.get(d, r), "tr") { _ = collections.array_append(&out, r) }
 			}
 		}
 	}
@@ -59,7 +59,7 @@ children_named :: proc(d: ^dom.Document, h: base.Handle, cells: bool) -> collect
 
 	for ch := dom.get(d, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		cn := dom.get(d, ch)
-		if cells ? (html_named(cn, "td") || html_named(cn, "th")): html_named(cn, "tr") { collections.array_append(&out, ch) }
+		if cells ? (html_named(cn, "td") || html_named(cn, "th")): html_named(cn, "tr") { _ = collections.array_append(&out, ch) }
 	}
 
 	return out
@@ -283,7 +283,7 @@ child_text_content :: proc(d: ^dom.Document, h: base.Handle) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for ch := dom.get(d, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if n := dom.get(d, ch); n.kind == .Text { strings.builder_write_string(&b, n.text) }
+		if n := dom.get(d, ch); n.kind == .Text { _, _ = strings.builder_write_string(&b, n.text) }
 	}
 
 	return strings.to_string(&b)

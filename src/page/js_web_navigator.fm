@@ -38,8 +38,8 @@ api_host_navigator_get :: proc(c: ^Call, field: Api_NavigatorField) -> string {
 			tag := strings.trim_space(part)
 			if semi := strings.index_byte(tag, ';'); semi >= 0 { tag = strings.trim_space(tag[:semi]) }
 			if tag == "" || tag == "*" do continue
-			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ',') }
-			strings.builder_write_string(&b, tag)
+			if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ',') }
+			_, _ = strings.builder_write_string(&b, tag)
 		}
 
 		if strings.builder_len(&b) == 0 do return "en-US"
@@ -98,7 +98,7 @@ api_host_beacon_send :: proc(c: ^Call, target: string, data: Maybe([]u8), conten
 	b.env.on_violation   = nil
 	b.env.violation_user = nil
 	pairs := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
-	if content_type != "" { collections.array_append(&pairs, fetch.Header_Pair { "Content-Type", content_type }) }
+	if content_type != "" { _ = collections.array_append(&pairs, fetch.Header_Pair { "Content-Type", content_type }) }
 	// Beacon: a no-cors POST with credentials, whose response nobody reads (the loader collects it)
 	fetch.start(p.loader, {
 			request = fetch.Request_Desc {

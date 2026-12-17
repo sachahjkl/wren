@@ -51,7 +51,7 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 		case .Key_Press:
 			take = page_has_keyboard(app) && image_document_key(app, p, ev)
 		}
-		if take { request_frames(app, 2) } else { collections.append(&out, ev) }
+		if take { request_frames(app, 2) } else { _ = collections.append(&out, ev) }
 	}
 
 	return collections.to_slice(&out)

@@ -54,7 +54,7 @@ encode_part :: proc(enc: Encoding, value: string) -> (string, bool) {
 
 		for r in value {
 			if !(is_hex(u8(r)) || r == '[' || r == ']' || r == ':') { strings.destroy(&b); return "", false }
-			strings.builder_write_rune(&b, r >= 'A' && r <= 'Z' ?r + 32: r)
+			_, _ = strings.builder_write_rune(&b, r >= 'A' && r <= 'Z' ?r + 32: r)
 		}
 
 		return strings.to_string(&b), true
@@ -115,7 +115,7 @@ hostname_state :: proc(value: string) -> (host: string, ok: bool) {
 		case ':': if !in_brackets do return "", false
 		case: if !in_brackets && forbidden_domain_byte(c) do return "", false
 		}
-		strings.builder_write_byte(&b, c)
+		_ = strings.builder_write_byte(&b, c)
 	}
 
 	return strings.to_string(&b), true

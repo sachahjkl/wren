@@ -328,7 +328,7 @@ grid_distribute :: proc(c: ^Ctx, g: ^Grid, axis: int, group: []i32, ph: Grid_Pha
 			x.inc = 0
 			if !x.aff do continue
 			naff += 1
-			if !x.touched { x.touched = true; x.planned = 0; collections.append(&touched, t) }
+			if !x.touched { x.touched = true; x.planned = 0; _ = collections.append(&touched, t) }
 		}
 
 		if naff == 0 do continue
@@ -460,8 +460,8 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 
 		for t in a..<e { if tr[t].max_k == .Flex { flex = true; break } }
 
-		if flex { collections.append(&flexy, i32(i)); continue }
-		if e - a > 1 { collections.append(&multi, Spanning { e - a, i32(i) }); continue }
+		if flex { _ = collections.append(&flexy, i32(i)); continue }
+		if e - a > 1 { _ = collections.append(&multi, Spanning { e - a, i32(i) }); continue }
 		t := &tr[a]
 		switch t.min_k {
 		case .Fixed:
@@ -490,7 +490,7 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 			j := i
 			collections.clear(&group)
 
-			for j < multi.count && multi.data[j].span == multi.data[i].span { collections.append(&group, multi.data[j].item); j += 1 }
+			for j < multi.count && multi.data[j].span == multi.data[i].span { _ = collections.append(&group, multi.data[j].item); j += 1 }
 
 			for ph in Grid_Phase {
 				grid_distribute(c, g, axis, collections.to_slice(&group), ph, cons, false)

@@ -92,7 +92,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 			}
 			part.type, part.ident = .Ident, (strings.clone(s, a) or_else "")
 		}
-		collections.array_append(&out, part)
+		_ = collections.array_append(&out, part)
 	}
 
 	return false, collections.array_to_slice(&out), true
@@ -138,7 +138,7 @@ register_property :: proc(e: ^Engine, r: ^css.Rule) {
 	}
 	if (e.registered.entries == nil) { e.registered = collections.map_make(string, ^Registered_Prop, 0, context.allocator) }
 	if old := collections.map_get(&e.registered, reg.name) or_else nil; old != nil && !old.inherits { e.registered_noninherited -= 1 }
-	collections.map_set(&e.registered, reg.name, reg)
+	_ = collections.map_set(&e.registered, reg.name, reg)
 	if !inherits { e.registered_noninherited += 1 }
 }
 
@@ -177,7 +177,7 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 	case .One:
 		if part.type == .Transform_List {
 			if _, ok := parse_transform_list(cx, vs); !ok { return false }
-			strings.builder_write_string(sb, css.serialize_values(vs, context.temp_allocator))
+			_, _ = strings.builder_write_string(sb, css.serialize_values(vs, context.temp_allocator))
 			return true
 		}
 		items := split_items(vs)
@@ -187,7 +187,7 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 		if len(items) == 0 do return false
 
 		for it, i in items {
-			if i > 0 { strings.builder_write_byte(sb, ' ') }
+			if i > 0 { _ = strings.builder_write_byte(sb, ' ') }
 			if !syntax_one(cx, part, it, sb) do return false
 		}
 
@@ -196,7 +196,7 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 		for item, i in css.split_commas(vs, context.temp_allocator) {
 			parts := split_items(css.trim_values(item))
 			if len(parts) != 1 do return false
-			if i > 0 { strings.builder_write_string(sb, ", ") }
+			if i > 0 { _, _ = strings.builder_write_string(sb, ", ") }
 			if !syntax_one(cx, part, parts[0], sb) do return false
 		}
 
@@ -207,8 +207,8 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 
 @(private)
 write_num :: proc(sb: ^strings.Builder, n: f64, unit: string) {
-	if n == math.floor(n) && abs(n) < 1e15 { fmt.write(sb, "{}", i64(n)) } else { fmt.write(sb, "{:.6g}", n) }
-	strings.builder_write_string(sb, unit)
+	if n == math.floor(n) && abs(n) < 1e15 { _, _ = fmt.write(sb, "{}", i64(n)) } else { _, _ = fmt.write(sb, "{:.6g}", n) }
+	_, _ = strings.builder_write_string(sb, unit)
 }
 
 // One component value against one syntax component; its computed text goes to `sb`.
@@ -218,20 +218,20 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 	switch part.type {
 	case .Ident:
 		if v.kind != .Token || v.tok.kind != .Ident || v.tok.text != part.ident { return false }
-		strings.builder_write_string(sb, part.ident)
+		_, _ = strings.builder_write_string(sb, part.ident)
 	case .Custom_Ident:
 		if v.kind != .Token || v.tok.kind != .Ident do return false
 		switch base.ascii_lower(v.tok.text) {
 		case "initial", "inherit", "unset", "revert", "revert-layer", "default": return false
 		}
-		strings.builder_write_string(sb, v.tok.text)
+		_, _ = strings.builder_write_string(sb, v.tok.text)
 	case .String:
 		if v.kind != .Token || v.tok.kind != .String do return false
-		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
+		_, _ = strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Url:
 		is_url := (v.kind == .Token && v.tok.kind == .Url) || (v.kind == .Function && base.ascii_equal_fold(v.tok.text, "url"))
 		if !is_url do return false
-		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
+		_, _ = strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Number, .Integer:
 		n, ok := css.parse_number(one)
 		if !ok || math.is_nan(n) || math.is_inf(n) do return false
@@ -256,15 +256,15 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		case .Percent: write_num(sb, f64(l.v), "%")
 		case .Calc:
 			// px and percent leaves only now: written back as calc()
-			strings.builder_write_string(sb, "calc(")
+			_, _ = strings.builder_write_string(sb, "calc(")
 			write_calc(sb, l.calc)
-			strings.builder_write_byte(sb, ')')
+			_ = strings.builder_write_byte(sb, ')')
 		case: return false
 		}
 	case .Color:
 		cv, ok := css.parse_color(one, &cx.cenv)
 		if !ok do return false
-		if cv.kind == .Current_Color { strings.builder_write_string(sb, "currentcolor"); return true }
+		if cv.kind == .Current_Color { _, _ = strings.builder_write_string(sb, "currentcolor"); return true }
 		write_color(sb, cv.rgba)
 	case .Angle:
 		rad, ok := parse_angle(v, false)
@@ -286,11 +286,11 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		write_num(sb, v.tok.num * f, "dppx")
 	case .Image:
 		if _, ok := parse_image(cx, one); !ok { return false }
-		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
+		_, _ = strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Transform_Function:
 		if v.kind != .Function do return false
 		if _, ok := parse_transform_function(cx, v); !ok { return false }
-		strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
+		_, _ = strings.builder_write_string(sb, css.serialize_values(one, context.temp_allocator))
 	case .Transform_List:
 		return false // handled as a whole in syntax_match
 	}
@@ -299,19 +299,19 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 
 write_color :: proc(sb: ^strings.Builder, c: css.Color) {
 	ch :: proc(x: f32) -> f64 { return math.round(f64(clamp(x, 0, 1)) * 255 * 1000) / 1000 }
-	strings.builder_write_string(sb, "rgb(")
+	_, _ = strings.builder_write_string(sb, "rgb(")
 	write_num(sb, ch(c.r), " "); write_num(sb, ch(c.g), " "); write_num(sb, ch(c.b), "")
-	if c.a < 1 { strings.builder_write_string(sb, " / "); write_num(sb, math.round(f64(c.a) * 10000) / 10000, "") }
-	strings.builder_write_byte(sb, ')')
+	if c.a < 1 { _, _ = strings.builder_write_string(sb, " / "); write_num(sb, math.round(f64(c.a) * 10000) / 10000, "") }
+	_ = strings.builder_write_byte(sb, ')')
 }
 
 @(private)
 write_calc :: proc(sb: ^strings.Builder, n: ^css.Calc) {
-	if n == nil { strings.builder_write_byte(sb, '0'); return }
+	if n == nil { _ = strings.builder_write_byte(sb, '0'); return }
 	bin :: proc(sb: ^strings.Builder, n: ^css.Calc, op: string) {
-		strings.builder_write_byte(sb, '(')
-		write_calc(sb, n.a); strings.builder_write_string(sb, op); write_calc(sb, n.b)
-		strings.builder_write_byte(sb, ')')
+		_ = strings.builder_write_byte(sb, '(')
+		write_calc(sb, n.a); _, _ = strings.builder_write_string(sb, op); write_calc(sb, n.b)
+		_ = strings.builder_write_byte(sb, ')')
 	}
 	#partial switch n.op {
 	case .Number: write_num(sb, n.num, "")
@@ -320,26 +320,26 @@ write_calc :: proc(sb: ^strings.Builder, n: ^css.Calc) {
 	case .Sub: bin(sb, n, " - ")
 	case .Mul: bin(sb, n, " * ")
 	case .Div: bin(sb, n, " / ")
-	case .Neg: strings.builder_write_string(sb, "(-1 * "); write_calc(sb, n.a); strings.builder_write_byte(sb, ')')
+	case .Neg: _, _ = strings.builder_write_string(sb, "(-1 * "); write_calc(sb, n.a); _ = strings.builder_write_byte(sb, ')')
 	case:
 		// min(), max(), clamp() and the other functions: their CSS name and arguments
 		name, args, count := css.calc_function_of(n)
-		strings.builder_write_string(sb, name)
-		strings.builder_write_byte(sb, '(')
+		_, _ = strings.builder_write_string(sb, name)
+		_ = strings.builder_write_byte(sb, '(')
 		if n.op == .Round {
 			switch n.strategy {
 			case .Nearest:
-			case .Up: strings.builder_write_string(sb, "up, ")
-			case .Down: strings.builder_write_string(sb, "down, ")
-			case .To_Zero: strings.builder_write_string(sb, "to-zero, ")
+			case .Up: _, _ = strings.builder_write_string(sb, "up, ")
+			case .Down: _, _ = strings.builder_write_string(sb, "down, ")
+			case .To_Zero: _, _ = strings.builder_write_string(sb, "to-zero, ")
 			}
 		}
 
 		for arg, i in args[:count] {
-			if i > 0 { strings.builder_write_string(sb, ", ") }
+			if i > 0 { _, _ = strings.builder_write_string(sb, ", ") }
 			write_calc(sb, arg)
 		}
 
-		strings.builder_write_byte(sb, ')')
+		_ = strings.builder_write_byte(sb, ')')
 	}
 }

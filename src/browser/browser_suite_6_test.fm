@@ -197,7 +197,7 @@ a_tab_drag_carries_its_id_in_its_own_type :: proc(t: ^testing.T) {
 	defer collections.destroy(&d.custom)
 	_, ok := tab_drag_id_of(&d)
 	testing.expect(t, !ok, "no entry: no tab")
-	collections.append_slice(&d.custom, []platform.Drag_Entry {platform.Drag_Entry {"text/x-other", "12"}, platform.Drag_Entry {TAB_MIME, tab_drag_payload(4242)}})
+	_ = collections.append_slice(&d.custom, []platform.Drag_Entry {platform.Drag_Entry {"text/x-other", "12"}, platform.Drag_Entry {TAB_MIME, tab_drag_payload(4242)}})
 	id, ok2 := tab_drag_id_of(&d)
 	testing.expect(t, ok2 && id == 4242, "the tab's id from its type, other entries aside")
 	d.custom.data[1].data = "not a number"
@@ -216,7 +216,7 @@ a_drop_on_a_window_bar_takes_the_slot_from_its_own_position :: proc(t: ^testing.
 	w: Browser_Window
 	defer collections.destroy(&w.tabs)
 
-	for _, i in ts { collections.append(&w.tabs, &ts[i]) }
+	for _, i in ts { _ = collections.append(&w.tabs, &ts[i]) }
 
 	w.zone = row_zone(3)
 	carried: Tab
@@ -307,7 +307,7 @@ wayland_carry_paintable_and_frame_guards :: proc(t: ^testing.T) {
 	tab_drag_carry_frame(nil)
 	tab_drag_carry_frame(app)
 	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
-	collections.append(&app.windows, &w)
+	_ = collections.append(&app.windows, &w)
 	defer {
 		app.active = nil
 		app.front  = nil
@@ -340,7 +340,7 @@ wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
 	carried_tab := tab_new_bare(app, &made, url = "https://three.example/")
 
 	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
-	collections.append_slice(&app.windows, []^Browser_Window {&src, &made})
+	_ = collections.append_slice(&app.windows, []^Browser_Window {&src, &made})
 	app.active = &src
 	app.front  = &src
 	defer {
@@ -384,7 +384,7 @@ wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
 		collections.destroy(&app.chrome_frames.actions)
 		app.chrome_frames.actions = nil
 	}
-	collections.append_slice(&app.chrome_frames.actions, []Shell_Action {Shell_Action {kind = .Tear_Off, tab = carried_tab.id}, Shell_Action {kind = .Reload, tab = carried_tab.id, text = (strings.clone("keep", context.allocator) or_else "")}})
+	_ = collections.append_slice(&app.chrome_frames.actions, []Shell_Action {Shell_Action {kind = .Tear_Off, tab = carried_tab.id}, Shell_Action {kind = .Reload, tab = carried_tab.id, text = (strings.clone("keep", context.allocator) or_else "")}})
 	tab_drag_end(app)
 	testing.expect(t, !app.tab_drag.active)
 	testing.expect_value(t, app.chrome_frames.actions.count, 1)
@@ -411,7 +411,7 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 	tab_new_bare(app, &other, url = "https://other.example/")
 
 	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
-	collections.append_slice(&app.windows, []^Browser_Window {&src, &made, &other})
+	_ = collections.append_slice(&app.windows, []^Browser_Window {&src, &made, &other})
 	app.active = &src
 	app.front  = &src
 	defer {
@@ -464,7 +464,7 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 		// Drop carried tab onto other's page area (outside tab bar).
 		d1: platform.Drag_Data
 		defer collections.destroy(&d1.custom)
-		collections.append(&d1.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
+		_ = collections.append(&d1.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
 		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {340, 200}, &d1))
 		testing.expect(t, platform.drop_inject(off_other, .Drop, {340, 200}))
 		evs1 := platform.poll_events(off_other, false)
@@ -478,7 +478,7 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 		// Drop carried tab onto other's tab bar.
 		d2: platform.Drag_Data
 		defer collections.destroy(&d2.custom)
-		collections.append(&d2.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
+		_ = collections.append(&d2.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
 		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {120, 10}, &d2))
 		testing.expect(t, platform.drop_inject(off_other, .Drop, {120, 10}))
 		evs2 := platform.poll_events(off_other, false)
@@ -543,7 +543,7 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	defer collections.destroy(&target.tabs)
 	tab      := tab_new_bare(app, &target)
 	tab.title = "Wren"
-	collections.append(&app.windows, &target)
+	_ = collections.append(&app.windows, &target)
 	defer { collections.destroy(&app.windows); app.windows = nil }
 	app.tab_drag = {active = true, system = true, tab = tab.id, source = target.id}
 	Frame :: struct { app: ^App, wnd: ^Browser_Window, source, target: ^ui.Box, accent: draw.Color, hidden: bool }
@@ -580,7 +580,7 @@ tab_drag_reorder_detach_and_return_keeps_page :: proc(t: ^testing.T) {
 	defer platform.destroy_window(b)
 	src      := Browser_Window {id = 54, win = a, zone = row_zone(2)}
 	detached := Browser_Window {id = 55, win = b, zone = row_zone(1)}
-	collections.append_slice(&app.windows, []^Browser_Window {&src, &detached})
+	_ = collections.append_slice(&app.windows, []^Browser_Window {&src, &detached})
 	app.active, app.front = &src, &src
 	defer {
 		app.active, app.front = nil, nil
@@ -692,7 +692,7 @@ groups_without_tabs_go :: proc(t: ^testing.T) {
 	test_app(t)
 	groups: collections.Array(Tab_Group)
 	defer tab_groups_destroy(&groups)
-	collections.append_slice(&groups, []Tab_Group {Tab_Group {id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group {id = 2, name = clone_for_test("gone")}})
+	_ = collections.append_slice(&groups, []Tab_Group {Tab_Group {id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group {id = 2, name = clone_for_test("gone")}})
 	tabs := make_tabs({{false, 1}, {false, 9}})
 	tab_groups_prune(tabs, &groups)
 	testing.expect_value(t, groups.count, 1)
@@ -1627,7 +1627,7 @@ test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewp
 tab_view_cache_hits_and_invalidates :: proc(t: ^testing.T) {
 	app := test_app(t)
 	tab := tab_new_bare(app, active_window(app), "https://example.test/")
-	collections.append(&active_window(app).tabs, tab)
+	_ = collections.append(&active_window(app).tabs, tab)
 	defer layout_destroy(&tab.layout)
 
 	doc := dom.document_create(nil)
@@ -1705,7 +1705,7 @@ tab_view_cache_cleans_up_on_bfcache_take_and_restore :: proc(t: ^testing.T) {
 	app.hcfg    = {bf_enabled = true, bf_max_entries = 4, bf_max_bytes = 64 << 20, bf_timeout_ms = 60_000}
 
 	tab := tab_new(app)
-	collections.append(&active_window(app).tabs, tab)
+	_ = collections.append(&active_window(app).tabs, tab)
 	defer {
 		collections.clear(&active_window(app).tabs)
 		tab_free(app, tab)
@@ -2060,7 +2060,7 @@ visit_list :: proc(spec: []struct { url, title: string, n: int, age_days: i64 })
 	for s in spec {
 		for k in 0..<s.n {
 			id += 1
-			collections.append(&out, Visit {.id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
+			_ = collections.append(&out, Visit {.id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
 		}
 	}
 
@@ -2204,7 +2204,7 @@ urlbar_index_sync :: proc(t: ^testing.T) {
 	defer url_index_destroy(&x)
 	url_index_sync(&x, collections.to_slice(&visits), 1, NOW)
 	testing.expect_value(t, x.rebuilds, 1)
-	collections.append(&visits, Visit {id = 100, at_ms = NOW, url = (strings.clone("https://c.example/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
+	_ = collections.append(&visits, Visit {id = 100, at_ms = NOW, url = (strings.clone("https://c.example/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
 	url_index_sync(&x, collections.to_slice(&visits), 2, NOW)
 	testing.expect_value(t, x.rebuilds, 1)
 	testing.expect_value(t, x.entries.count, 3)
@@ -2235,7 +2235,7 @@ urlbar_index_sync :: proc(t: ^testing.T) {
 	testing.expect_value(t, x.rebuilds, 1)
 	testing.expect_value(t, x.vis.count, visits.count)
 	// visited again later: back
-	collections.append(&visits, Visit {id = 200, at_ms = NOW, url = (strings.clone("https://a.example/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
+	_ = collections.append(&visits, Visit {id = 200, at_ms = NOW, url = (strings.clone("https://a.example/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
 	url_index_sync(&x, collections.to_slice(&visits), 7, NOW)
 	testing.expect_value(t, len(url_index_query(&x, "a.example", 5)), 1)
 	// the day after, when the field gets the keyboard: the weights are computed again
@@ -2267,7 +2267,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	app.ghist = {path = (strings.clone(path, context.allocator) or_else "")}
 	add :: proc(app: ^App, url, title: string, at: i64) {
 		app.ghist.next_id += 1
-		collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = at, url = (strings.clone(url, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")})
+		_ = collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = at, url = (strings.clone(url, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")})
 	}
 	add(app, "https://github.com/", "GitHub", now - 3000)
 	add(app, "https://github.com/", "GitHub", now - 2000)
@@ -2291,7 +2291,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	testing.expect(t, active_window(app).address.mark == 3 && active_window(app).address.cursor == len("github.com/"), "the completed part is selected")
 	kinds := collections.array_make(Urlbar_Row_Kind, 0, context.temp_allocator)
 
-	for r in collections.to_slice(&uv.rows) { collections.append(&kinds, r.kind) }
+	for r in collections.to_slice(&uv.rows) { _ = collections.append(&kinds, r.kind) }
 
 	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "{}", fmt.temp("[len={}]", kinds.count))
 
@@ -2352,7 +2352,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err == .None, "the history file was written")
 	testing.expect(t, strings.contains(string(data), "https://github.com/") && !strings.contains(string(data), "gitlab"), "the profile's history has no gitlab")
-	os.remove(path)
+	_ = os.remove(path)
 }
 
 // A large history is indexed on a thread from a copy: no history rows meanwhile, then the rows; what changed in the
@@ -2376,7 +2376,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 
 	for i in 0..<URLBAR_THREAD_VISITS + 100 {
 		app.ghist.next_id += 1
-		collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.to_string("https://site{}.example/", i % 1000, allocator = context.allocator), title = fmt.to_string("Site {}", i % 1000, allocator = context.allocator)})
+		_ = collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.to_string("https://site{}.example/", i % 1000, allocator = context.allocator), title = fmt.to_string("Site {}", i % 1000, allocator = context.allocator)})
 	}
 
 	app.ghist.serial = 1
@@ -2395,7 +2395,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	ids := []u64 {app.ghist.visits.data[0].id}
 	history_delete(&app.ghist.visits, ids)
 	app.ghist.next_id += 1
-	collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now, url = (strings.clone("https://site12-new.example/", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
+	_ = collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now, url = (strings.clone("https://site12-new.example/", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
 	app.ghist.serial = 2
 	start := time.monotonic_now()
 
@@ -2405,7 +2405,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	urlbar_refresh(app, .None)
 	urls := collections.array_make(string, 0, context.temp_allocator)
 
-	for r in collections.to_slice(&uv.rows) { if r.kind == .History { collections.append(&urls, app.ub.idx.entries.data[r.entry].url) } }
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { _ = collections.append(&urls, app.ub.idx.entries.data[r.entry].url) } }
 
 	testing.expectf(t, urls.count >= 2, "history rows: {}", fmt.temp("[len={}]", urls.count))
 	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1) // appended during the build: there
@@ -2433,7 +2433,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 		u     := i % 12_000
 		url   := fmt.to_string("https://{}/section-{}/page-{}?q={}", hosts[u % len(hosts)], u / 97, u, u * 7, allocator = context.allocator)
 		title := fmt.to_string("Page {} of {}: article about topic {}", u, hosts[u % len(hosts)], u % 300, allocator = context.allocator)
-		collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, .url, .title})
+		_ = collections.append(&visits, Visit {id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, .url, .title})
 	}
 
 	x: Url_Index
@@ -2456,7 +2456,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 			m         := url_index_query(&x, typed[:i], 12)
 			_, _, _, _ = url_autofill(&x, typed[:i], m)
 			ms        := time.duration_milliseconds(time.monotonic_since(s))
-			if round > 0 { worst = max(worst, ms); total += ms; n += 1; collections.append(&samples, ms) }
+			if round > 0 { worst = max(worst, ms); total += ms; n += 1; _ = collections.append(&samples, ms) }
 			memory.free_all(context.temp_allocator)
 		}
 	}
@@ -2468,7 +2468,7 @@ urlbar_speed :: proc(t: ^testing.T) {
 	// browsing at the history's limit: each visit trims the oldest one; the sync walks, builds nothing
 	memory.free(visits.data[0].url, context.allocator); memory.free(visits.data[0].title, context.allocator)
 	collections.ordered_remove(&visits, 0)
-	collections.append(&visits, Visit {id = 60_000, at_ms = NOW, url = (strings.clone("https://github.com/new", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
+	_ = collections.append(&visits, Visit {id = 60_000, at_ms = NOW, url = (strings.clone("https://github.com/new", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
 	s := time.monotonic_now()
 	url_index_sync(&x, collections.to_slice(&visits), 2, NOW)
 	sync_ms := time.duration_milliseconds(time.monotonic_since(s))

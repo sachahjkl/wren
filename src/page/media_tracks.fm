@@ -138,7 +138,7 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 			e.enabled  = i == atrack
 			e.index    = i
 			e.self     = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_append(&mt.audio, e)
+			_ = collections.array_append(&mt.audio, e)
 			if mt.audio_list != 0 { track_fire(p, mt.audio_list, "addtrack") }
 		case .Video:
 			e         := (memory.new(Track_Entry, context.allocator) or_else nil)
@@ -149,7 +149,7 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 			e.enabled  = i == vtrack
 			e.index    = i
 			e.self     = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_append(&mt.video, e)
+			_ = collections.array_append(&mt.video, e)
 			if mt.video_list != 0 { track_fire(p, mt.video_list, "addtrack") }
 		}
 	}

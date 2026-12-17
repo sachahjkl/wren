@@ -41,12 +41,12 @@ updates_check_now :: proc(app: ^App) {
 		tab_open(app, "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest", origin = .User)
 		return
 	}
-	update.check_now(app.updates.updater)
+	_ = prefs_page.update_check(app.updates.updater)
 }
 
 // The command "Install the update": the version on offer, when there is one.
 updates_install_now :: proc(app: ^App) {
-	if app.updates.updater != nil { update.install_now(app.updates.updater) }
+	if app.updates.updater != nil { _ = prefs_page.update_install(app.updates.updater) }
 }
 
 updates_on_offer :: proc(app: ^App) -> bool {

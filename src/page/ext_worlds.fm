@@ -107,13 +107,13 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	}
 	inst.lenient = true
 	inst.index   = u32(p.instances.count)
-	collections.array_append(&p.instances, inst)
+	_ = collections.array_append(&p.instances, inst)
 	w    := (memory.new(World, context.allocator) or_else nil)
 	w.ext = (strings.clone(e.id, context.allocator) or_else "")
 	w.realm.inst = inst
 	// the records go before the page's own cleanup (registered first, it runs last) and before the instances they name
 	if p.worlds.count == 0 { base.on_close(p.scope, worlds_close_all, p) }
-	collections.array_append(&p.worlds, w)
+	_ = collections.array_append(&p.worlds, w)
 	ext_doc_of(p) // (the message filter lives there: world_message_begin)
 
 	seed: u64
@@ -211,7 +211,7 @@ worlds_stop_extension :: proc(ext: string) {
 // it and fires its own MessageEvent. Ports stay with the page's realm. The source is null in a world.
 worlds_deliver_message :: proc(p: ^Page, data: []byte, origin: string) {
 	list := collections.array_make(^World, p.worlds.count, context.temp_allocator)
-	collections.append_slice(&list, collections.array_to_slice(&p.worlds))
+	_ = collections.append_slice(&list, collections.array_to_slice(&p.worlds))
 
 	for w in collections.array_to_slice(&list) {
 		if p.closed do return

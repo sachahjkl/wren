@@ -145,7 +145,7 @@ direction_of :: proc(f: ^Forms, h: base.Handle) -> string {
 
 @(private)
 append_string_entry :: proc(list: ^collections.Array(Entry), name, value: string) {
-	collections.append(list, Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
+	_ = collections.append(list, Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 }
 
 // Constructs the entry list of `form`. ok = false when the form is already constructing one (re-entrancy from a
@@ -194,9 +194,9 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 		case k == .Input && t == .File:
 			fl := files(f, field)
 			if len(fl) == 0 {
-				collections.append(&list, Entry {name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
+				_ = collections.append(&list, Entry {name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
 			} else {
-				for x in fl { collections.append(&list, Entry { name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = file_clone(x) }) }
+				for x in fl { _ = collections.append(&list, Entry { name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = file_clone(x) }) }
 			}
 		case k == .Input && t == .Hidden && base.ascii_equal_fold(name, "_charset_"):
 			append_string_entry(&list, name, charset)
@@ -227,12 +227,12 @@ crlf :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string
 	for i := 0; i < len(s); i += 1 {
 		c := s[i]
 		if c == '\r' {
-			strings.builder_write_string(&sb, "\r\n")
+			_, _ = strings.builder_write_string(&sb, "\r\n")
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 		} else if c == '\n' {
-			strings.builder_write_string(&sb, "\r\n")
+			_, _ = strings.builder_write_string(&sb, "\r\n")
 		} else {
-			strings.builder_write_byte(&sb, c)
+			_ = strings.builder_write_byte(&sb, c)
 		}
 	}
 
@@ -247,9 +247,9 @@ urlencode :: proc(list: []Entry, allocator: Allocator = context.allocator, chars
 	sb := strings.builder_make(0, allocator)
 
 	for e, i in list {
-		if i > 0 { strings.builder_write_byte(&sb, '&') }
+		if i > 0 { _ = strings.builder_write_byte(&sb, '&') }
 		url.percent_encode(&sb, in_charset(crlf(e.name), charset), url.FORM_KEEP, space_plus = true)
-		strings.builder_write_byte(&sb, '=')
+		_ = strings.builder_write_byte(&sb, '=')
 		url.percent_encode(&sb, in_charset(pair_value(e), charset), url.FORM_KEEP, space_plus = true)
 	}
 
@@ -260,10 +260,10 @@ text_plain :: proc(list: []Entry, allocator: Allocator = context.allocator, char
 	sb := strings.builder_make(0, allocator)
 
 	for e in list {
-		strings.builder_write_string(&sb, in_charset(crlf(e.name), charset))
-		strings.builder_write_byte(&sb, '=')
-		strings.builder_write_string(&sb, in_charset(pair_value(e), charset))
-		strings.builder_write_string(&sb, "\r\n")
+		_, _ = strings.builder_write_string(&sb, in_charset(crlf(e.name), charset))
+		_ = strings.builder_write_byte(&sb, '=')
+		_, _ = strings.builder_write_string(&sb, in_charset(pair_value(e), charset))
+		_, _ = strings.builder_write_string(&sb, "\r\n")
 	}
 
 	return strings.to_string(&sb)
@@ -286,10 +286,10 @@ make_boundary :: proc(allocator: Allocator = context.allocator) -> string {
 multipart_escape :: proc(sb: ^strings.Builder, s: string) {
 	for i in 0..<len(s) {
 		switch s[i] {
-		case '\n': strings.builder_write_string(sb, "%0A")
-		case '\r': strings.builder_write_string(sb, "%0D")
-		case '"': strings.builder_write_string(sb, "%22")
-		case: strings.builder_write_byte(sb, s[i])
+		case '\n': _, _ = strings.builder_write_string(sb, "%0A")
+		case '\r': _, _ = strings.builder_write_string(sb, "%0D")
+		case '"': _, _ = strings.builder_write_string(sb, "%22")
+		case: _ = strings.builder_write_byte(sb, s[i])
 		}
 	}
 }
@@ -328,30 +328,30 @@ multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_
 
 	for e in list {
 		strings.clear(&sb)
-		strings.builder_write_string(&sb, "--")
-		strings.builder_write_string(&sb, boundary)
-		strings.builder_write_string(&sb, "\r\nContent-Disposition: form-data; name=\"")
+		_, _ = strings.builder_write_string(&sb, "--")
+		_, _ = strings.builder_write_string(&sb, boundary)
+		_, _ = strings.builder_write_string(&sb, "\r\nContent-Disposition: form-data; name=\"")
 		multipart_escape(&sb, in_charset(crlf(e.name), charset))
-		strings.builder_write_byte(&sb, '"')
+		_ = strings.builder_write_byte(&sb, '"')
 		if e.is_file {
-			strings.builder_write_string(&sb, "; filename=\"")
+			_, _ = strings.builder_write_string(&sb, "; filename=\"")
 			multipart_escape(&sb, in_charset(e.file.name, charset))
-			strings.builder_write_string(&sb, "\"\r\nContent-Type: ")
-			strings.builder_write_string(&sb, mime_header_value(e.file.mime))
+			_, _ = strings.builder_write_string(&sb, "\"\r\nContent-Type: ")
+			_, _ = strings.builder_write_string(&sb, mime_header_value(e.file.mime))
 		}
-		strings.builder_write_string(&sb, "\r\n\r\n")
-		collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
+		_, _ = strings.builder_write_string(&sb, "\r\n\r\n")
+		_ = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
 		if e.is_file {
 			if e.file.data != nil {
 				// in-memory files (FormData blobs) obey the per-file limit as files on disk do
 				if len(e.file.data) > s.upload_max_file { collections.destroy(&out); return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", e.file.name, allocator = context.allocator) }
-				collections.append_slice(&out, e.file.data)
+				_ = collections.append_slice(&out, e.file.data)
 				total += len(e.file.data)
 			} else if e.file.path != "" {
 				data, rok, msg := read(e.file.path, s.upload_max_file, user)
 				if !rok { collections.destroy(&out); return nil, false, msg }
 				total += len(data)
-				collections.append_slice(&out, data)
+				_ = collections.append_slice(&out, data)
 				memory.free(data, context.allocator)
 			}
 			if total > s.upload_max_total {
@@ -359,16 +359,16 @@ multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_
 				return nil, false, fmt.to_string("the files of this form exceed forms.upload.max_total_bytes", allocator = context.allocator)
 			}
 		} else {
-			collections.append_slice(&out, transmute([]byte) in_charset(crlf(e.value), charset))
+			_ = collections.append_slice(&out, transmute([]byte) in_charset(crlf(e.value), charset))
 		}
-		collections.append_slice(&out, []byte {'\r', '\n'})
+		_ = collections.append_slice(&out, []byte {'\r', '\n'})
 	}
 
 	strings.clear(&sb)
-	strings.builder_write_string(&sb, "--")
-	strings.builder_write_string(&sb, boundary)
-	strings.builder_write_string(&sb, "--\r\n")
-	collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
+	_, _ = strings.builder_write_string(&sb, "--")
+	_, _ = strings.builder_write_string(&sb, boundary)
+	_, _ = strings.builder_write_string(&sb, "--\r\n")
+	_ = collections.append_slice(&out, transmute([]byte) strings.to_string(&sb))
 	return collections.to_slice(&out), true, ""
 }
 
@@ -419,7 +419,7 @@ interactively_validate :: proc(f: ^Forms, form: base.Handle) -> bool {
 
 	invalid := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for e in form_submittables(f, form) { if is_invalid_candidate(f, e) { collections.append(&invalid, e) } }
+	for e in form_submittables(f, form) { if is_invalid_candidate(f, e) { _ = collections.append(&invalid, e) } }
 
 	changed_widely(f)
 	if invalid.count == 0 do return true

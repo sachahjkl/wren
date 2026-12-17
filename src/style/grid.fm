@@ -24,7 +24,7 @@ parse_line_names :: proc(cx: ^Cx, v: css.Value) -> ([]string, bool) {
 		if css.is_ws_value(it) do continue
 		if !tok_is(it, .Ident) do return nil, false
 		switch ident_lower(it) { case "span", "auto": return nil, false }
-		collections.array_append(&out, (strings.clone(it.tok.text, cx.alloc) or_else ""))
+		_ = collections.array_append(&out, (strings.clone(it.tok.text, cx.alloc) or_else ""))
 	}
 
 	return collections.array_to_slice(&out), true
@@ -122,7 +122,7 @@ parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tr
 		}
 		t.names_before = pending
 		pending        = nil
-		collections.array_append(&out, t)
+		_ = collections.array_append(&out, t)
 	}
 
 	if auto_repeats > 1 || out.count == 0 do return nil, nil, false
@@ -147,7 +147,7 @@ parse_grid_template :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Template, bool) {
 			if !is_line_names(it) do return {}, false
 			n, ok := parse_line_names(cx, it)
 			if !ok do return {}, false
-			collections.array_append(&names, Grid_Track {names_before = n})
+			_ = collections.array_append(&names, Grid_Track {names_before = n})
 		}
 
 		g.tracks = collections.array_to_slice(&names)
@@ -185,7 +185,7 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 		if len(row) == 0 do return {}, false
 		if cols >= 0 && len(row) != cols do return {}, false
 		cols = len(row)
-		collections.array_append(&rows, row)
+		_ = collections.array_append(&rows, row)
 	}
 
 	if rows.count == 0 do return {}, false
@@ -213,8 +213,8 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 
 			for y in i..<i + h { for x in j..<j + w { if ga.cells[y * cols + x] != name do return {}, false } }
 
-			collections.map_set(&seen, name, areas.count)
-			collections.array_append(&areas, Grid_Area {.name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
+			_ = collections.map_set(&seen, name, areas.count)
+			_ = collections.array_append(&areas, Grid_Area {.name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
 		}
 	}
 
@@ -244,7 +244,7 @@ areas_row :: proc(s: string) -> []string {
 		if ch == '.' {
 			for i < len(s) && s[i] == '.' { i += 1 }
 
-			collections.array_append(&out, "")
+			_ = collections.array_append(&out, "")
 			continue
 		}
 		start := i
@@ -256,7 +256,7 @@ areas_row :: proc(s: string) -> []string {
 			i += 1
 		}
 
-		collections.array_append(&out, s[start:i])
+		_ = collections.array_append(&out, s[start:i])
 	}
 
 	return collections.array_to_slice(&out)

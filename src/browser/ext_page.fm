@@ -68,7 +68,7 @@ EXT_KEEP :: url.UNRESERVED
 
 @(private = "file")
 ext_link :: proc(sb: ^strings.Builder, query, label, class: string) {
-	fmt.write(sb, `<a class="btn {}" href="{}?{}">{}</a>`, class, EXTENSIONS_URL, query, escape_html(label))
+	_, _ = fmt.write(sb, `<a class="btn {}" href="{}?{}">{}</a>`, class, EXTENSIONS_URL, query, escape_html(label))
 }
 
 // What a permission lets an extension do, in plain words (the install prompt).
@@ -104,75 +104,75 @@ ext_hosts_words :: proc(p: extensions.Pattern) -> string {
 ext_page_html :: proc(app: ^App) -> string {
 	reg := ext_reg(app)
 	sb  := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Extensions</title>\n<style>{}</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>Extensions</h1>\n", EXT_PAGE_STYLE)
-	strings.builder_write_string(&sb, "<p class=\"intro\">Browser extensions (Manifest V3, Chrome builds). Load an unpacked extension from its folder (the one that holds its <code>manifest.json</code>), or install a <code>.zip</code> or <code>.crx</code> package.</p>\n")
-	if !reg.settings.enabled { strings.builder_write_string(&sb, "<p class=\"notice\">Extensions are off (<code>extensions.enabled</code> in about:config).</p>\n") }
-	if app.ext.notice != "" { fmt.write(&sb, "<p class=\"notice\">{}</p>\n", escape_html(app.ext.notice)) }
-	if app.ext.loading > 0 { strings.builder_write_string(&sb, "<p class=\"notice\">Loading…</p>\n") }
-	fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"text\" name=\"path\" placeholder=\"Folder of an unpacked extension, or a .zip or .crx file\"><button type=\"submit\">Load</button>", EXTENSIONS_URL)
+	_, _ = fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Extensions</title>\n<style>{}</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>Extensions</h1>\n", EXT_PAGE_STYLE)
+	_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Browser extensions (Manifest V3, Chrome builds). Load an unpacked extension from its folder (the one that holds its <code>manifest.json</code>), or install a <code>.zip</code> or <code>.crx</code> package.</p>\n")
+	if !reg.settings.enabled { _, _ = strings.builder_write_string(&sb, "<p class=\"notice\">Extensions are off (<code>extensions.enabled</code> in about:config).</p>\n") }
+	if app.ext.notice != "" { _, _ = fmt.write(&sb, "<p class=\"notice\">{}</p>\n", escape_html(app.ext.notice)) }
+	if app.ext.loading > 0 { _, _ = strings.builder_write_string(&sb, "<p class=\"notice\">Loading…</p>\n") }
+	_, _ = fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"text\" name=\"path\" placeholder=\"Folder of an unpacked extension, or a .zip or .crx file\"><button type=\"submit\">Load</button>", EXTENSIONS_URL)
 	ext_link(&sb, "load=pick", "Load unpacked…", "")
 	ext_link(&sb, "load=file", "Install from file…", "")
-	strings.builder_write_string(&sb, "</form>\n")
+	_, _ = strings.builder_write_string(&sb, "</form>\n")
 
 	// the install prompts: what the extension may do, in plain words
 	for p in collections.to_slice(&app.ext.pending) {
 		im := p.image
 		m  := &im.manifest
-		fmt.write(&sb, "<div class=\"card prompt\"><h3>Add {}?<span class=\"v\">{}</span></h3>", escape_html(m.name), escape_html(m.version))
-		strings.builder_write_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
+		_, _ = fmt.write(&sb, "<div class=\"card prompt\"><h3>Add {}?<span class=\"v\">{}</span></h3>", escape_html(m.name), escape_html(m.version))
+		_, _ = strings.builder_write_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
 
-		for h in m.host_permissions { fmt.write(&sb, "<li>{}</li>", escape_html(ext_hosts_words(h))) }
+		for h in m.host_permissions { _, _ = fmt.write(&sb, "<li>{}</li>", escape_html(ext_hosts_words(h))) }
 
 		seen := collections.map_make(string, bool, 8, context.temp_allocator)
 
 		for perm in m.permissions {
 			w := ext_permission_words(perm)
 			if (collections.get(&seen, w) or_else {}) do continue
-			collections.set(&seen, w, true)
-			fmt.write(&sb, "<li>{}</li>", escape_html(w))
+			_ = collections.set(&seen, w, true)
+			_, _ = fmt.write(&sb, "<li>{}</li>", escape_html(w))
 		}
 
-		strings.builder_write_string(&sb, "</ul>")
-		fmt.write(&sb, "<p class=\"meta\">From {}</p>", escape_html(p.path))
+		_, _ = strings.builder_write_string(&sb, "</ul>")
+		_, _ = fmt.write(&sb, "<p class=\"meta\">From {}</p>", escape_html(p.path))
 
-		for pr in collections.to_slice(&im.problems) { if !pr.error { fmt.write(&sb, "<p class=\"warn\">{}</p>", escape_html(pr.text)) } }
+		for pr in collections.to_slice(&im.problems) { if !pr.error { _, _ = fmt.write(&sb, "<p class=\"warn\">{}</p>", escape_html(pr.text)) } }
 
-		strings.builder_write_string(&sb, "<div class=\"acts\">")
+		_, _ = strings.builder_write_string(&sb, "<div class=\"acts\">")
 		ext_link(&sb, fmt.temp("accept={}", im.id), "Add extension", "good")
 		ext_link(&sb, fmt.temp("cancel={}", im.id), "Cancel", "")
-		strings.builder_write_string(&sb, "</div></div>\n")
+		_, _ = strings.builder_write_string(&sb, "</div></div>\n")
 	}
 
-	if reg.list.count == 0 && app.ext.pending.count == 0 { strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
+	if reg.list.count == 0 && app.ext.pending.count == 0 { _, _ = strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
 
 	for e in collections.to_slice(&reg.list) {
 		im      := e.image
 		name    := im != nil ?im.manifest.name: e.id
 		version := im != nil ?im.manifest.version: ""
-		fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ?"": " off", escape_html(name), escape_html(version))
-		if im != nil && im.manifest.description != "" { fmt.write(&sb, "<p class=\"meta\">{}</p>", escape_html(im.manifest.description)) }
-		fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ?extensions.FLAVOUR_NAMES[im.manifest.flavour]: "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
+		_, _ = fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ?"": " off", escape_html(name), escape_html(version))
+		if im != nil && im.manifest.description != "" { _, _ = fmt.write(&sb, "<p class=\"meta\">{}</p>", escape_html(im.manifest.description)) }
+		_, _ = fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ?extensions.FLAVOUR_NAMES[im.manifest.flavour]: "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
 		state   := !e.enabled ?"Disabled": (e.loading ?"Loading": "Enabled")
 		bg_text := ""
 		if exists, running, starts := page.ext_bg_state(e.id); exists {
 			bg_text = fmt.temp(" · background: {}, started {} time(s)", running ?"running": "stopped", starts)
 		}
-		fmt.write(&sb, "<p class=\"meta\">{}{}</p>", state, bg_text)
-		if e.error != "" { fmt.write(&sb, "<p class=\"err\">{}</p>", escape_html(e.error)) }
-		if im != nil { for pr in collections.to_slice(&im.problems) { fmt.write(&sb, "<p class=\"{}\">{}</p>", pr.error ?"err": "warn", escape_html(pr.text)) } }
+		_, _ = fmt.write(&sb, "<p class=\"meta\">{}{}</p>", state, bg_text)
+		if e.error != "" { _, _ = fmt.write(&sb, "<p class=\"err\">{}</p>", escape_html(e.error)) }
+		if im != nil { for pr in collections.to_slice(&im.problems) { _, _ = fmt.write(&sb, "<p class=\"{}\">{}</p>", pr.error ?"err": "warn", escape_html(pr.text)) } }
 		if e.unknown_calls.count > 0 {
 			names := collections.array_make(string, e.unknown_calls.count, context.temp_allocator)
 
-			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; collections.append(&names, _me.key) }
+			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; _ = collections.append(&names, _me.key) }
 
-			fmt.write(&sb, "<p class=\"warn\">It called methods Wren does not have yet: {}</p>", escape_html((strings.join(collections.to_slice(&names), ", ", context.temp_allocator) or_else "")))
+			_, _ = fmt.write(&sb, "<p class=\"warn\">It called methods Wren does not have yet: {}</p>", escape_html((strings.join(collections.to_slice(&names), ", ", context.temp_allocator) or_else "")))
 		}
 		// host permissions: granted ones can be withdrawn, the manifest's others granted again
 		if im != nil && (e.granted.count > 0 || len(im.manifest.host_permissions) > 0) {
-			strings.builder_write_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
+			_, _ = strings.builder_write_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
 
 			for g in collections.to_slice(&e.granted) {
-				fmt.write(&sb, "<li><code>{}</code><a href=\"{}?revoke={}&amp;host={}\">withdraw</a></li>", escape_html(g), EXTENSIONS_URL, e.id, url.percent_encoded(g, EXT_KEEP))
+				_, _ = fmt.write(&sb, "<li><code>{}</code><a href=\"{}?revoke={}&amp;host={}\">withdraw</a></li>", escape_html(g), EXTENSIONS_URL, e.id, url.percent_encoded(g, EXT_KEEP))
 			}
 
 			for h in im.manifest.host_permissions {
@@ -181,19 +181,19 @@ ext_page_html :: proc(app: ^App) -> string {
 				for g in collections.to_slice(&e.granted) { if g == h.source { granted = true } }
 
 				if granted do continue
-				fmt.write(&sb, "<li class=\"off\"><code>{}</code><a href=\"{}?grant={}&amp;host={}\">grant</a></li>", escape_html(h.source), EXTENSIONS_URL, e.id, url.percent_encoded(h.source, EXT_KEEP))
+				_, _ = fmt.write(&sb, "<li class=\"off\"><code>{}</code><a href=\"{}?grant={}&amp;host={}\">grant</a></li>", escape_html(h.source), EXTENSIONS_URL, e.id, url.percent_encoded(h.source, EXT_KEEP))
 			}
 
-			strings.builder_write_string(&sb, "</ul>")
+			_, _ = strings.builder_write_string(&sb, "</ul>")
 		}
-		strings.builder_write_string(&sb, "<div class=\"acts\">")
+		_, _ = strings.builder_write_string(&sb, "<div class=\"acts\">")
 		if e.enabled { ext_link(&sb, fmt.temp("disable={}", e.id), "Disable", "") } else { ext_link(&sb, fmt.temp("enable={}", e.id), "Enable", "good") }
 		ext_link(&sb, fmt.temp("reload={}", e.id), "Reload", "")
 		ext_link(&sb, fmt.temp("remove={}", e.id), "Remove", "bad")
-		strings.builder_write_string(&sb, "</div></div>\n")
+		_, _ = strings.builder_write_string(&sb, "</div></div>\n")
 	}
 
-	strings.builder_write_string(&sb, "<p class=\"meta\">Limits are preferences in about:config: <code>extensions.*</code>.</p>\n</div>\n</body>\n</html>\n")
+	_, _ = strings.builder_write_string(&sb, "<p class=\"meta\">Limits are preferences in about:config: <code>extensions.*</code>.</p>\n</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }
 
@@ -243,7 +243,7 @@ ext_page_show :: proc(app: ^App, t: ^Tab) {
 ext_page_refresh :: proc(app: ^App) {
 	ids := collections.array_make(u64, 2, context.temp_allocator)
 
-	for t in tabs_all(app) { if is_extensions_address(t.url) { collections.append(&ids, t.id) } }
+	for t in tabs_all(app) { if is_extensions_address(t.url) { _ = collections.append(&ids, t.id) } }
 
 	for id in collections.to_slice(&ids) { if t := tab_find(app, id); t != nil { navigate(app, t, EXTENSIONS_URL, record = false, origin = .User) } }
 }

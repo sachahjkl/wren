@@ -229,6 +229,7 @@ App :: struct {
 	tab_drag:  Tab_Drag, // tab_drag.odin: the tab being dragged
 	tab_drop_span: [2]time.Monotonic_Instant, // tab_drag.odin: when the last tab's drag of the system ran (its queued Drop_* events)
 	closed:        Closed_Tabs, // closed_tabs.odin: what was closed, to reopen
+	site_requests: Site_Requests,
 	session_last:  string, // session.odin: the session written last (nothing is written when it did not change)
 	rest_text:     string, // session.odin: a session whose windows from rest_from on are still to open
 	rest_from:     int,
@@ -249,6 +250,7 @@ App :: struct {
 	desktop_cfg:    Desktop_Settings, // desktop_shell.odin
 	font_cfg:       Font_Generics_Settings, // font_settings.odin
 	devtools_cfg:   Devtools_Settings, // devtools.odin
+	dev_property_names: []string,
 	net_prefs:      Net_Prefs, // devtools_net_model.odin
 	vfast:         Video_Fast, // video_fast_path.odin: what each video drew in the last page frame
 	emoji_applied: string, // font_settings.odin: what the font state has: a path (heap), EMOJI_BUILTIN, or "" for none
@@ -281,6 +283,7 @@ App :: struct {
 	frame_views:     collections.Map(^page.Page, ^Page_View), // frames_shell.odin: the views of the frames (iframes) of the pages
 	paint_stack:     collections.Array(^page.Page), // frames_shell.odin: the documents being painted, innermost last
 	os_anim:         Os_Anim, // os_settings.odin
+	frame_wall_ms:   i64,
 	look_watch:      Look_Watch, // appearance_windows.odin: the system's colours, read and watched
 	con_prefs:       Con_Prefs, // devtools_console_log.odin
 	tcfg:       Tree_Settings, // history_tree.odin
@@ -338,7 +341,7 @@ the_app: ^App
 
 clip_get :: proc() -> string { return platform.get_clipboard(active_window(the_app).win, context.temp_allocator) }
 
-clip_set :: proc(text: string) { platform.set_clipboard(active_window(the_app).win, text) }
+clip_set :: proc(text: string) { _ = platform.clipboard_set_later(active_window(the_app).win, {.text}) }
 
 current_tab :: proc(app: ^App) -> ^Tab {
 	w := active_window(app)
@@ -370,6 +373,17 @@ tab_open_new :: proc(app: ^App) -> ^Tab {
 	return t
 }
 
+tab_open_new_after_build :: proc(app: ^App, group: u64 = 0) {
+	Effect :: struct { app: ^App, group: u64 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, group}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_open_new(effect.app)
+			if effect.group != 0 { tab_group_add(effect.app, tab, effect.group) }
+		})
+}
+
 // The tab of a frame or a page view: not in the strip nor in tab_ids, its id from the frames' own range (frames_shell.odin).
 tab_alloc_frame :: proc(id: u64) -> ^Tab {
 	t := (memory.new(Tab, context.allocator) or_else nil)
@@ -392,9 +406,9 @@ tab_alloc :: proc() -> ^Tab {
 // and, given a window, the end of its strip (nil: no strip, as an offscreen document). tab_new and every harness that
 // makes tabs come through here, so an invariant of the App's tabs is kept in one place.
 tab_adopt :: proc(app: ^App, w: ^Browser_Window, t: ^Tab) {
-	if w != nil { collections.append(&w.tabs, t) }
+	if w != nil { _ = collections.append(&w.tabs, t) }
 	if (app.tab_ids.entries == nil) { app.tab_ids = collections.map_make(u64, ^Tab, 0, context.allocator) }
-	collections.set(&app.tab_ids, t.id, t)
+	_ = collections.set(&app.tab_ids, t.id, t)
 }
 
 // The tab leaves the map of ids (first: what its scope's closing ends looks its tab up and finds none).
@@ -652,7 +666,7 @@ sync_history :: proc(app: ^App, t: ^Tab) {
 	collections.clear(&t.history)
 	tops, cur := page.joint_view(&t.session)
 
-	for e in tops { collections.append(&t.history, (strings.clone(e.url, context.allocator) or_else "")) }
+	for e in tops { _ = collections.append(&t.history, (strings.clone(e.url, context.allocator) or_else "")) }
 
 	t.hist = cur
 	recovery_touch(app) // (every change of a tab's history: a navigation, back, forward, a redirect)
@@ -1028,7 +1042,7 @@ start_scripts :: proc(app: ^App, load: ^Doc_Load) {
 		slot     := (memory.new(Script_Slot, context.allocator) or_else nil)
 		slot.load = load
 		slot.url  = (strings.clone(resolved.href, context.allocator) or_else "")
-		collections.append(&load.slots, slot)
+		_ = collections.append(&load.slots, slot)
 		fetch.start(&app.loader, {
 				request = {url = resolved.href, mode = .Cors, credentials = .Same_Origin, destination = .Script, initiator = &p.env, .nonce},
 				on_event = script_event, user = slot, scope = t.nav, collect = true,
@@ -1043,7 +1057,7 @@ script_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	load := slot.load
 	#partial switch ev.kind {
 	case .Done:
-		collections.append_slice(&slot.bytes, ev.data)
+		_ = collections.append_slice(&slot.bytes, ev.data)
 		slot.state = .Ready
 	case .Failed:
 		tab_log(load.tab, .Error, fmt.temp("module {}: {}", slot.url, ev.detail))
@@ -1165,7 +1179,10 @@ page_column :: proc(app: ^App, t: ^Tab, elem_fs: bool, base_pref: [ui.Axis]ui.Si
 	}
 }
 
-build_ui :: proc(app: ^App) { session_lazy_load(app) // session.odin: a restored tab loads when it is first shown
+build_ui :: proc(app: ^App) {
+	if tab := current_tab(app); tab != nil && tab.lazy {
+		ui.frame_effect(app, app, proc(data: rawptr) { session_lazy_load((^App)(data)) })
+	}
 	palette_frame(app) // palette.odin: the command palette's keys and choice, before the chrome's shortcuts
 	chrome_shortcuts(app)
 	ext_watch(app) // ext_window_api.odin: the extensions' view of the windows, tabs and input changes
@@ -1273,7 +1290,7 @@ page_move_flush :: proc(app: ^App, t: ^Tab, last_move: platform.Event, moves: []
 				delta_ms := time.duration_milliseconds(time.monotonic_diff(m.stamp, last_move.stamp))
 				if delta_ms >= 0 { ts = max(now_ms - delta_ms, 0) }
 			}
-			collections.append(&samples, page.Pointer_Sample {
+			_ = collections.append(&samples, page.Pointer_Sample {
 					x       = f64((m.pos.x - wnd.page_rect.min.x) / scale),
 					y       = f64((m.pos.y - wnd.page_rect.min.y) / scale),
 					mods    = dom_mods(m.mods),
@@ -1347,7 +1364,7 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 		#partial switch ev.kind {
 		case .Mouse_Move:
 			last_move, have_move = ev, true // hit test once after the loop, but retain every move sample for getCoalescedEvents()
-			collections.append(&moves, ev)
+			_ = collections.append(&moves, ev)
 			selection_pointer_move(app, t, ev.pos)
 		case .Scroll:
 			if inside && .Ctrl in ev.mods {
@@ -1490,6 +1507,7 @@ chrome_palette :: proc(app: ^App) -> ui.Palette {
 // The chrome's theme shown (ui.theme_show: applied when the choice, the system's light or dark or the blend space
 // changed), and the base style of its boxes: every frame, full or chrome only.
 chrome_frame_style :: proc(app: ^App) -> ui.Style {
+	app.frame_wall_ms = cookies.now_ms()
 	wnd := active_window(app)
 	// (the user's themes, read again when their file changed: theme_show compares the theme's colours too, and shows them)
 	_ = prefs_page.themes_file_poll(&app.themes_file, wnd.ui)
@@ -1761,7 +1779,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 extract_switch :: proc(args: []string, flag: string) -> (found: bool, rest: collections.Array(string)) {
 	rest = collections.array_make(string, 0, context.temp_allocator)
 
-	for a in args { if a == flag { found = true } else { collections.append(&rest, a) } }
+	for a in args { if a == flag { found = true } else { _ = collections.append(&rest, a) } }
 
 	return
 }
@@ -1772,7 +1790,7 @@ extract_flag :: proc(args: []string, flag: string) -> (value: string, rest: coll
 
 	for i := 0; i < len(args); i += 1 {
 		if args[i] == flag && i + 1 < len(args) { value = args[i + 1]; i += 1; continue }
-		collections.append(&rest, args[i])
+		_ = collections.append(&rest, args[i])
 	}
 
 	return
@@ -2151,6 +2169,7 @@ app_start :: proc(args: []string) -> ^App {
 	setup_startup(app, profile_override != "", setup_requested) // setup.odin: a copy that is not the installed one is offered Setup; --setup opens it
 	updates_start(app) // updates.odin: the toolkit's updater, waiting (it checks by itself only in the installed copy, with update.auto on)
 	whats_new_after_update(app) // settings_page.odin: the first start of a new version says so, and opens What's new on a click
+	closed_load(app)
 	host.phase("first windows")
 	app.last_tick = time.monotonic_now()
 	window_invalidate(active_window(app), .Chrome)
@@ -2197,6 +2216,13 @@ app_stop :: proc(app: ^App, process_ends: bool = false) {
 	host.shutdown_step("desktop_shell_shutdown")
 	desktop_shell_shutdown(app) // desktop_shell.odin: a job still out finishes
 	host.shutdown_step("shell_frames_destroy")
+	site_requests_stop(app)
+	ui.frame_effects_cancel(app)
+	ui.frame_effects_cancel(&app.recovery)
+	ui.frame_effects_cancel(&app.bl.b)
+	ui.frame_effects_cancel(&app.notes)
+	ui.frame_effects_cancel(&app.ext)
+	ui.frame_effects_cancel(&app.pages)
 	shell_frames_destroy(app) // (no chrome frame from here on: the pages' last scripts run unpreempted)
 	fullscreen_shell_destroy(app) // (the pages closing below do not restore a window that is going away)
 	sw_shell_destroy(app)

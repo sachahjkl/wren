@@ -68,7 +68,7 @@ bfcache_shutdown :: proc(app: ^App) {
 // One more page (or traversal) for why (app.bf.reasons).
 @(private = "file")
 bf_count :: proc(app: ^App, why: string) {
-	if collections.has(&app.bf.reasons, why) { _mk_0 := (why); _ = collections.set(&app.bf.reasons, _mk_0, (collections.get(&app.bf.reasons, _mk_0) or_else {}) + (1)) } else { collections.set(&app.bf.reasons, (strings.clone(why, context.allocator) or_else ""), 1) }
+	if collections.has(&app.bf.reasons, why) { _mk_0 := (why); _ = collections.set(&app.bf.reasons, _mk_0, (collections.get(&app.bf.reasons, _mk_0) or_else {}) + (1)) } else { _ = collections.set(&app.bf.reasons, (strings.clone(why, context.allocator) or_else ""), 1) }
 }
 
 @(private = "file")
@@ -93,18 +93,18 @@ bfcache_refusal :: proc(app: ^App, t: ^Tab) -> string {
 	if p.formctl != nil && p.formctl.model != nil && p.formctl.model.vault_filled { return "a field filled by the Vault" } // (docs/bitwarden.md 3.3)
 	if b := page.bfcache_blockers(p); b != {} {
 		sb := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&sb, '{')
+		_ = strings.builder_write_byte(&sb, '{')
 		first := true
 
 		for x in page.Bfcache_Blocker {
 			if x in b {
-				if !first { strings.builder_write_string(&sb, ", ") }
+				if !first { _, _ = strings.builder_write_string(&sb, ", ") }
 				first = false
-				strings.builder_write_string(&sb, enum_name(x))
+				_, _ = strings.builder_write_string(&sb, enum_name(x))
 			}
 		}
 
-		strings.builder_write_byte(&sb, '}')
+		_ = strings.builder_write_byte(&sb, '}')
 		return strings.to_string(&sb)
 	}
 	return ""
@@ -198,7 +198,7 @@ bf_store :: proc(app: ^App, e: ^Bf_Entry) {
 	}
 
 	e.bytes = bf_estimate(app, e)
-	collections.append(&app.bf.entries, e)
+	_ = collections.append(&app.bf.entries, e)
 	app.bf.stores += 1
 	bfcache_evict(app)
 }

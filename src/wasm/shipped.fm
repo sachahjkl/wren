@@ -334,7 +334,7 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 			if sh_offset > u64(len(elf)) || sh_size > u64(len(elf)) - sh_offset { return nil, false }
 			if sh_offset + sh_size > kept_max_end { kept_max_end = sh_offset + sh_size }
 		}
-		collections.append(&kept, i)
+		_ = collections.append(&kept, i)
 	}
 
 	if dropped == 0 || drop_min_off < kept_max_end || drop_min_off > u64(len(elf)) { return nil, false }

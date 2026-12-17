@@ -61,7 +61,7 @@ user_cluster_new :: proc() -> u64 {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
 	shared_tokens.next += 1
-	collections.set(&shared_tokens.clusters, shared_tokens.next, 1)
+	_ = collections.set(&shared_tokens.clusters, shared_tokens.next, 1)
 	return shared_tokens.next
 }
 
@@ -80,14 +80,14 @@ user_cluster_release :: proc(id: u64) {
 		n, ok := collections.get(&shared_tokens.clusters, id)
 		if !ok do return
 		if n > 1 {
-			collections.set(&shared_tokens.clusters, id, n - 1)
+			_ = collections.set(&shared_tokens.clusters, id, n - 1)
 			return
 		}
 		collections.remove(&shared_tokens.clusters, id)
 
 		for _me0 in shared_tokens.tokens.entries { if _me0.state != .Occupied do continue; token := _me0.key; t := _me0.value;
 			if t.cluster != id do continue
-			collections.append(&gone, t)
+			_ = collections.append(&gone, t)
 			collections.remove(&shared_tokens.tokens, token)
 		}
 
@@ -117,7 +117,7 @@ token_new :: proc(t: Shared_Token) -> u64 {
 		if token != 0 && !collections.has(&shared_tokens.tokens, token) do break
 	}
 
-	collections.set(&shared_tokens.tokens, token, t)
+	_ = collections.set(&shared_tokens.tokens, token, t)
 	return token
 }
 
@@ -164,7 +164,7 @@ shared_memory_wrap :: proc(handle: rawptr, byte_length: int) -> ^Shared_Memory {
 // Takes one reference of `m`.
 @(private = "file")
 store_add_shared :: proc(s: ^User_Store, m: ^Shared_Memory) -> i32 {
-	collections.append(&s.shared, User_Shared {memory = m, uses = 1})
+	_ = collections.append(&s.shared, User_Shared {memory = m, uses = 1})
 	return USER_SHARED_BASE + i32(s.shared.count - 1)
 }
 

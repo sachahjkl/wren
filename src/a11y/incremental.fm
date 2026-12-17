@@ -159,7 +159,7 @@ live_record_controls :: #force_no_inline proc(l: ^Live, f: ^forms.Forms) {
 		if e.state != .Occupied do continue
 		h  := e.key
 		hv := control_hash(f, h)
-		collections.set(&l.controls, h, hv)
+		_ = collections.set(&l.controls, h, hv)
 	}
 }
 
@@ -280,21 +280,21 @@ live_record :: proc(w: ^Walk, id: u64, r: Rec, kids: []u64, index: int) {
 		rec.parent = old.parent
 		changed    = !slice.equal(old.kids, kids)
 		if changed && l.patching {
-			for k in old.kids { if !slice.contains(kids, k) { collections.append(&l.lost, k) } }
+			for k in old.kids { if !slice.contains(kids, k) { _ = collections.append(&l.lost, k) } }
 		}
 		if old.fixed { l.fixed_count -= 1 }
 		mem.free(old.kids, context.allocator)
 	}
 	if rec.fixed { l.fixed_count += 1 }
-	if r.role == .Iframe { collections.set(&l.iframes, id, true) }
+	if r.role == .Iframe { _ = collections.set(&l.iframes, id, true) }
 	if len(kids) > 0 { rec.kids = (slice.clone(kids, context.allocator) or_else nil) }
 	if l.hashes && index >= 0 { rec.hash = platform.a11y_node_hash(w.u, index) }
 
 	for k in kids { if kr := collections.get_ptr(&l.recs, k); kr != nil { kr.parent = id } }
 
-	collections.set(&l.recs, id, rec)
+	_ = collections.set(&l.recs, id, rec)
 	if !l.patching { if r.kind == .Element { refs_register(w, id, r.el) }; return }
-	collections.set(&l.emitted, id, true)
+	_ = collections.set(&l.emitted, id, true)
 	if r.kind == .Element { refs_register(w, id, r.el) }
 	if changed && len(kids) > 0 {
 		// what counts its siblings (list items "3 of 7") or its place (rows, cells) is written again
@@ -358,10 +358,10 @@ refs_register :: proc(w: ^Walk, id: u64, el: base.Handle) {
 		for tok in (strings.fields(a.value, context.temp_allocator) or_else nil) {
 			set := collections.get_ptr(&l.refs, tok)
 			if set == nil {
-				collections.set(&l.refs, (strings.clone(tok, context.allocator) or_else ""), Ref_Set {target = dom.find_by_id(w.v.doc, tok)})
+				_ = collections.set(&l.refs, (strings.clone(tok, context.allocator) or_else ""), Ref_Set {target = dom.find_by_id(w.v.doc, tok)})
 				set = collections.get_ptr(&l.refs, tok)
 			}
-			if !slice.contains(collections.to_slice(&set.nodes), id) { collections.append(&set.nodes, id) }
+			if !slice.contains(collections.to_slice(&set.nodes), id) { _ = collections.append(&set.nodes, id) }
 		}
 	}
 }
@@ -380,7 +380,7 @@ live_saw_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node) {
 		collections.remove(&l.labels, h)
 	}
 	if has {
-		collections.set(&l.labels, h, (strings.clone(f, context.allocator) or_else ""))
+		_ = collections.set(&l.labels, h, (strings.clone(f, context.allocator) or_else ""))
 		mark_label_target(l, w.v.doc, f)
 	}
 }
@@ -393,7 +393,7 @@ mark_label_target :: proc(l: ^Live, d: ^dom.Document, for_id: string) {
 
 @(private)
 live_mark :: proc(l: ^Live, id: u64) {
-	if l.patching { collections.append(&l.pend, id) }
+	if l.patching { _ = collections.append(&l.pend, id) }
 }
 
 ////////////////////////////////
@@ -449,7 +449,7 @@ Patch :: struct {
 
 @(private)
 add_scope :: proc(p: ^Patch, id: u64) {
-	if id != 0 { collections.append(&p.scopes, id); collections.set(&p.l.force, id, collections.get(&p.l.force, id) or_else false) }
+	if id != 0 { _ = collections.append(&p.scopes, id); _ = collections.set(&p.l.force, id, collections.get(&p.l.force, id) or_else false) }
 }
 
 // A structural change under DOM node `parent`: the nearest node above is walked again, `forced` with it.
@@ -458,7 +458,7 @@ structural :: proc(p: ^Patch, parent: base.Handle, forced := base.NIL_HANDLE, de
 	s := nearest(p.l, p.d, parent)
 	if s == 0 do return
 	add_scope(p, s)
-	if forced != base.NIL_HANDLE { collections.set(&p.l.force, u64(forced), deep || (collections.get(&p.l.force, u64(forced)) or_else false)) }
+	if forced != base.NIL_HANDLE { _ = collections.set(&p.l.force, u64(forced), deep || (collections.get(&p.l.force, u64(forced)) or_else false)) }
 }
 
 // Whether element `h`'s record still says what it is (present, same role).
@@ -493,10 +493,10 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 
 		for _me0 in l.iframes.entries { if _me0.state != .Occupied do continue; id := _me0.key;
 			r, rok := collections.get(&l.recs, id)
-			if !rok || r.role != .Iframe { collections.append(&stale, id); continue }
+			if !rok || r.role != .Iframe { _ = collections.append(&stale, id); continue }
 			now := false
 			if v.frame_tree != nil { _, now = v.frame_tree(v.frame_user, r.el) }
-			if now != r.graft { collections.append(&frames_changed, id) }
+			if now != r.graft { _ = collections.append(&frames_changed, id) }
 		}
 
 		for id in collections.to_slice(&stale) { collections.remove(&l.iframes, id) }
@@ -550,7 +550,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 			if n == nil do continue
 			if r, rok := collections.get(&l.recs, u64(e.node)); rok && r.kind == .Element && same_role(v, e.node, n, r) {
 				add_scope(&p, u64(e.node))
-				collections.set(&l.force, u64(e.node), true)
+				_ = collections.set(&l.force, u64(e.node), true)
 			} else {
 				structural(&p, up(d, e.node), e.node, deep = true)
 			}
@@ -570,16 +570,16 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 	if forms_changed {
 		keys := collections.array_make(base.Handle, v.forms.controls.count, context.temp_allocator)
 
-		for _me in v.forms.controls.entries { if _me.state != .Occupied do continue; collections.append(&keys, _me.key) }
+		for _me in v.forms.controls.entries { if _me.state != .Occupied do continue; _ = collections.append(&keys, _me.key) }
 
 		for h in collections.to_slice(&keys) {
 			hv := control_hash(v.forms, h)
 			if old, had := collections.get(&l.controls, h); had && old == hv { continue }
-			collections.set(&l.controls, h, hv)
+			_ = collections.set(&l.controls, h, hv)
 			touch_up(l, d, h)
 		}
 
-		for _me1 in l.controls.entries { if _me1.state != .Occupied do continue; h := _me1.key; if dom.get(d, h) == nil { collections.append(&keys, h) } }
+		for _me1 in l.controls.entries { if _me1.state != .Occupied do continue; h := _me1.key; if dom.get(d, h) == nil { _ = collections.append(&keys, h) } }
 
 		for h in collections.to_slice(&keys) { if dom.get(d, h) == nil { collections.remove(&l.controls, h) } }
 	}
@@ -626,9 +626,9 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 
 		for id in pend {
 			if (collections.get(&seen, id) or_else {}) do continue
-			collections.set(&seen, id, true)
+			_ = collections.set(&seen, id, true)
 			if why := write_again(&p, id); why != "" { return why }
-			if (collections.get(&l.emitted, id) or_else {}) { collections.set(&p.written, id, true) }
+			if (collections.get(&l.emitted, id) or_else {}) { _ = collections.set(&p.written, id, true) }
 		}
 
 		if p.scopes.count == 0 && l.pend.count == 0 do break
@@ -639,7 +639,7 @@ live_patch :: proc(l: ^Live, v: ^View, out: ^platform.A11y_Update) -> string {
 		id     := (collections.pop(&l.lost) or_else {})
 		r, rok := collections.get(&l.recs, id)
 		if !rok || id_kept(l, id, r) do continue
-		collections.append_slice(&l.lost, r.kids)
+		_ = collections.append_slice(&l.lost, r.kids)
 		if r.fixed { l.fixed_count -= 1 }
 		mem.free(r.kids, context.allocator)
 		collections.remove(&l.recs, id)
@@ -699,7 +699,7 @@ refs_check :: proc(l: ^Live, d: ^dom.Document) {
 		for x in collections.to_slice(&set.nodes) { if collections.has(&l.recs, x) { set.nodes.data[k] = x; k += 1 } }
 
 		_ = collections.resize(&set.nodes, k)
-		if k == 0 { collections.append(&empty, key) }
+		if k == 0 { _ = collections.append(&empty, key) }
 	}
 
 	for key in collections.to_slice(&empty) {
@@ -718,7 +718,7 @@ labels_check :: proc(l: ^Live, d: ^dom.Document) {
 		now, has := dom.get_attribute(d, h, "for")
 		if dom.get(d, h) == nil || !connected(d, h) || !has || now != f {
 			mark_label_target(l, d, f)
-			collections.append(&gone, h)
+			_ = collections.append(&gone, h)
 		}
 	}
 
@@ -727,7 +727,7 @@ labels_check :: proc(l: ^Live, d: ^dom.Document) {
 		collections.remove(&l.labels, h)
 		// (one still in the document is met again by a walk, or here: its new target named)
 		if dom.get(d, h) != nil && connected(d, h) {
-			if f, ok := dom.get_attribute(d, h, "for"); ok { mark_label_target(l, d, f); collections.set(&l.labels, h, (strings.clone(f, context.allocator) or_else "")) }
+			if f, ok := dom.get_attribute(d, h, "for"); ok { mark_label_target(l, d, f); _ = collections.set(&l.labels, h, (strings.clone(f, context.allocator) or_else "")) }
 		}
 	}
 }
@@ -810,7 +810,7 @@ walk_scope :: proc(p: ^Patch, id: u64) -> string {
 		if !bok && w.has_lview do return "a box went away"
 		pb = b
 	}
-	collections.set(&l.force, id, collections.get(&l.force, id) or_else false)
+	_ = collections.set(&l.force, id, collections.get(&l.force, id) or_else false)
 	walk(w, r.el, n, pb, r.pb_src)
 	got  := collections.to_slice(&w.kids)[mark:]
 	same := len(got) == 1 && got[0] == id

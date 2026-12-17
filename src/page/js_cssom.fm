@@ -73,14 +73,14 @@ element_sheet_object :: proc(c: ^Call, s: ^style.Sheet) -> u64 {
 	if st.by_sheet.count > 2 * p.engine.sheets.count + CSSOM_SHEET_WRAPPERS_SLACK {
 		gone := collections.array_make(u64, 0, context.temp_allocator)
 
-		for _me0 in st.by_sheet.entries { if _me0.state != .Occupied do continue; id := _me0.key; h := _me0.value; if style.engine_find_sheet(p.engine, id) == nil { collections.array_append(&gone, h) } }
+		for _me0 in st.by_sheet.entries { if _me0.state != .Occupied do continue; id := _me0.key; h := _me0.value; if style.engine_find_sheet(p.engine, id) == nil { _ = collections.array_append(&gone, h) } }
 
 		for h in collections.array_to_slice(&gone) { object_release(p, h) } // (its destroy forgets it)
 	}
 	cs := (memory.new(Css_Sheet, context.allocator) or_else nil)
 	cs.id, cs.owner = s.id, s.owner
 	h := object_create(p, &css_sheet_vt, cs, c.owner)
-	collections.map_set(&st.by_sheet, s.id, h)
+	_ = collections.map_set(&st.by_sheet, s.id, h)
 	return h
 }
 
@@ -132,7 +132,7 @@ tree_sheet_list :: proc(c: ^Call, root: Api_Node) -> []u64 {
 	collections.array_clear(&st.list)
 
 	for id in ids {
-		if s := style.engine_find_sheet(p.engine, id); s != nil { collections.array_append(&st.list, element_sheet_object(c, s)) }
+		if s := style.engine_find_sheet(p.engine, id); s != nil { _ = collections.array_append(&st.list, element_sheet_object(c, s)) }
 	}
 
 	st.list_root = r
@@ -216,7 +216,7 @@ api_host_css_style_sheet_replace_text :: proc(c: ^Call, sheet: u64, text: string
 
 	for r in collections.array_to_slice(&rules) {
 		if style.is_import_text(r) do continue // replace() and replaceSync() ignore @import (CSSOM §6.1.2)
-		collections.array_append(&kept, r)
+		_ = collections.array_append(&kept, r)
 	}
 
 	style.engine_constructed_replace(c.page.engine, s.id, (strings.join(collections.array_to_slice(&kept), "\n", context.temp_allocator) or_else ""))

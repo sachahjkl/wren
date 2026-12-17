@@ -47,8 +47,8 @@ collapse :: proc(s: string, allocator: Allocator = context.temp_allocator) -> st
 			space = strings.builder_len(&b) > 0
 			continue
 		}
-		if space { strings.builder_write_byte(&b, ' '); space = false }
-		strings.builder_write_rune(&b, rune(u32(r)))
+		if space { _ = strings.builder_write_byte(&b, ' '); space = false }
+		_, _ = strings.builder_write_rune(&b, rune(u32(r)))
 	}
 
 	return strings.to_string(&b)
@@ -143,7 +143,7 @@ name_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (name: string, from
 text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, referenced: bool, visited: ^collections.Map(base.Handle, bool)) -> (string, bool) {
 	n := dom.get(src.doc, h)
 	if n == nil || (collections.get(visited, h) or_else {}) do return "", false
-	collections.set(visited, h, true)
+	_ = collections.set(visited, h, true)
 	if n.kind == .Text do return n.text, false
 	if n.kind != .Element do return "", false
 	// A: hidden, unless reached through a reference
@@ -161,8 +161,8 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, visited)
 				t     = collapse(t)
 				if t == "" do continue
-				if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
-				strings.builder_write_string(&b, t)
+				if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ' ') }
+				_, _ = strings.builder_write_string(&b, t)
 			}
 
 			if s := strings.to_string(&b); s != "" { return s, false }
@@ -197,7 +197,7 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				t, _ = text_alternative(src, c, role_of(src, c, cn), true, referenced, visited)
 				if block_level(src, c) { t = (strings.concatenate([]string { " ", t, " " }, context.temp_allocator) or_else "") }
 			}
-			strings.builder_write_string(&b, t)
+			_, _ = strings.builder_write_string(&b, t)
 			c = cn.next
 		}
 
@@ -293,8 +293,8 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 		t, _ := text_alternative(src, l, .Label, true, false, visited)
 		t     = collapse(t)
 		if t == "" do return
-		if strings.builder_len(b) > 0 { strings.builder_write_byte(b, ' ') }
-		strings.builder_write_string(b, t)
+		if strings.builder_len(b) > 0 { _ = strings.builder_write_byte(b, ' ') }
+		_, _ = strings.builder_write_string(b, t)
 	}
 	if id, ok := attr(src, h, "id"); ok && id != "" {
 		for cur := dom.next_in_tree(src.doc, src.doc.root, src.doc.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(src.doc, cur, src.doc.root) {
@@ -331,8 +331,8 @@ description_of :: proc(src: ^Source, h: base.Handle, name_from_title: bool) -> s
 			t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, &visited)
 			t     = collapse(t)
 			if t == "" do continue
-			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
-			strings.builder_write_string(&b, t)
+			if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ' ') }
+			_, _ = strings.builder_write_string(&b, t)
 		}
 
 		if s := strings.to_string(&b); s != "" { return s }

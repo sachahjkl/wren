@@ -52,14 +52,14 @@ cli_version_text :: proc() -> string {
 
 cli_usage_text :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&sb, "{} {}\n\n", APP_NAME, version_long())
-	fmt.write(&sb, "{}\n", i18n.tr("Usage"))
-	row :: proc(sb: ^strings.Builder, what, why: string) { fmt.write(sb, "  {:<34} {}\n", what, why) }
+	_, _ = fmt.write(&sb, "{} {}\n\n", APP_NAME, version_long())
+	_, _ = fmt.write(&sb, "{}\n", i18n.tr("Usage"))
+	row :: proc(sb: ^strings.Builder, what, why: string) { _, _ = fmt.write(sb, "  {:<34} {}\n", what, why) }
 	row(&sb, "wren [options] [address ...]", i18n.tr("opens the addresses (a tab of the Wren that runs, else a window)"))
 	row(&sb, "wren ctl <command> [options]", i18n.tr("drives a running Wren (wren ctl help lists the commands)"))
 	row(&sb, "wren version", i18n.tr("prints the version (also --version, -V)"))
 	row(&sb, "wren help", i18n.tr("prints this text (also --help, -h, -?)"))
-	fmt.write(&sb, "\n{}\n", i18n.tr("Options"))
+	_, _ = fmt.write(&sb, "\n{}\n", i18n.tr("Options"))
 	row(&sb, "--new-window", i18n.tr("a window of its own, not a tab of the Wren that runs"))
 	row(&sb, "--no-single-instance", i18n.tr("never hands the addresses to a Wren that runs"))
 	row(&sb, "--private", i18n.tr("private browsing: a profile of its own with a copy of your settings, gone at the end"))
@@ -72,12 +72,12 @@ cli_usage_text :: proc() -> string {
 	row(&sb, "--headless", i18n.tr("no window at all (it renders all the same); runs without a desktop session"))
 	row(&sb, "--remote-debugging-port[=N]", i18n.tr("CDP / WebDriver BiDi on 127.0.0.1 (Puppeteer, Playwright; see docs/cdp.md)"))
 	// (the install's command line is every program's: the toolkit's words)
-	fmt.write(&sb, "\n{}\n", i18n.tr("Installation"))
+	_, _ = fmt.write(&sb, "\n{}\n", i18n.tr("Installation"))
 
 	for o in setup.COMMAND_OPTIONS { row(&sb, fmt.temp("--{}", o.name), o.help) }
 
 	row(&sb, "--uninstall --purge", i18n.tr("also deletes the profile (settings, history, cookies, session)"))
-	fmt.write(&sb, "\n{}\n", i18n.tr("A file or a host named ctl, help or version is written ./ctl, ./help, ./version."))
+	_, _ = fmt.write(&sb, "\n{}\n", i18n.tr("A file or a host named ctl, help or version is written ./ctl, ./help, ./version."))
 	return strings.to_string(&sb)
 }
 

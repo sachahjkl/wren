@@ -73,13 +73,13 @@ area_set :: proc(a: ^Area, keys: []string, values: []string) -> ([]Area_Change, 
 		v := values[i]
 		if old, had := collections.get(&a.items, k); had {
 			if old == v do continue
-			collections.append(&changes, Area_Change {key = (strings.clone(k, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), new = (strings.clone(v, context.temp_allocator) or_else ""), had = true, has = true})
+			_ = collections.append(&changes, Area_Change {key = (strings.clone(k, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), new = (strings.clone(v, context.temp_allocator) or_else ""), had = true, has = true})
 			a.bytes -= item_size(k, old)
 			memory.free(old, context.allocator)
-			collections.set(&a.items, k, (strings.clone(v, context.allocator) or_else ""))
+			_ = collections.set(&a.items, k, (strings.clone(v, context.allocator) or_else ""))
 		} else {
-			collections.append(&changes, Area_Change {key = (strings.clone(k, context.temp_allocator) or_else ""), new = (strings.clone(v, context.temp_allocator) or_else ""), has = true})
-			collections.set(&a.items, (strings.clone(k, context.allocator) or_else ""), (strings.clone(v, context.allocator) or_else ""))
+			_ = collections.append(&changes, Area_Change {key = (strings.clone(k, context.temp_allocator) or_else ""), new = (strings.clone(v, context.temp_allocator) or_else ""), has = true})
+			_ = collections.set(&a.items, (strings.clone(k, context.allocator) or_else ""), (strings.clone(v, context.allocator) or_else ""))
 		}
 		a.bytes += item_size(k, v)
 	}
@@ -94,7 +94,7 @@ area_remove :: proc(a: ^Area, keys: []string) -> []Area_Change {
 	for k in keys {
 		if !collections.has(&a.items, k) do continue
 		key, old, _ := collections.remove_kv(&a.items, k)
-		collections.append(&changes, Area_Change {key = (strings.clone(key, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), had = true})
+		_ = collections.append(&changes, Area_Change {key = (strings.clone(key, context.temp_allocator) or_else ""), old = (strings.clone(old, context.temp_allocator) or_else ""), had = true})
 		a.bytes -= item_size(key, old)
 		memory.free(key, context.allocator)
 		memory.free(old, context.allocator)
@@ -107,7 +107,7 @@ area_remove :: proc(a: ^Area, keys: []string) -> []Area_Change {
 area_clear :: proc(a: ^Area) -> []Area_Change {
 	keys := collections.array_make(string, a.items.count, context.temp_allocator)
 
-	for _me0 in a.items.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
+	for _me0 in a.items.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
 
 	return area_remove(a, collections.to_slice(&keys))
 }
@@ -127,16 +127,16 @@ area_bytes_of :: proc(a: ^Area, keys: []string) -> int {
 area_serialize :: proc(a: ^Area, allocator: Allocator = context.temp_allocator) -> string {
 	keys := collections.array_make(string, a.items.count, context.temp_allocator)
 
-	for _me0 in a.items.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&keys, k) }
+	for _me0 in a.items.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&keys, k) }
 
 	slice.sort(collections.to_slice(&keys))
 	b := strings.builder_make(0, allocator)
 
 	for k in collections.to_slice(&keys) {
-		strings.builder_write_string(&b, json_quote(k))
-		strings.builder_write_byte(&b, '\t')
-		strings.builder_write_string(&b, (collections.get(&a.items, k) or_else {}))
-		strings.builder_write_byte(&b, '\n')
+		_, _ = strings.builder_write_string(&b, json_quote(k))
+		_ = strings.builder_write_byte(&b, '\t')
+		_, _ = strings.builder_write_string(&b, (collections.get(&a.items, k) or_else {}))
+		_ = strings.builder_write_byte(&b, '\n')
 	}
 
 	return strings.to_string(&b)
@@ -158,9 +158,9 @@ area_load :: proc(a: ^Area, text: string) {
 		if old, had := collections.get(&a.items, k); had {
 			a.bytes -= item_size(k, old)
 			memory.free(old, context.allocator)
-			collections.set(&a.items, k, (strings.clone(v, context.allocator) or_else ""))
+			_ = collections.set(&a.items, k, (strings.clone(v, context.allocator) or_else ""))
 		} else {
-			collections.set(&a.items, (strings.clone(k, context.allocator) or_else ""), (strings.clone(v, context.allocator) or_else ""))
+			_ = collections.set(&a.items, (strings.clone(k, context.allocator) or_else ""), (strings.clone(v, context.allocator) or_else ""))
 		}
 		a.bytes += item_size(k, v)
 	}

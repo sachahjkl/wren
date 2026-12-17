@@ -63,7 +63,7 @@ persisted_clear :: proc(ps: ^Persisted_State) {
 }
 
 persisted_add_container :: proc(ps: ^Persisted_State, path: string, pos: [2]f32) {
-	collections.array_append(&ps.containers, Persisted_Scroll {path = (strings.clone(path, context.allocator) or_else ""), .pos})
+	_ = collections.array_append(&ps.containers, Persisted_Scroll {path = (strings.clone(path, context.allocator) or_else ""), .pos})
 }
 
 ////////////////////////////////
@@ -88,13 +88,13 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 			if sn := dom.get(d, s); sn != nil && sn.kind == .Element { i += 1 }
 		}
 
-		collections.array_append(&idx, i)
+		_ = collections.array_append(&idx, i)
 		cur = cn.parent
 	}
 
 	sb := strings.builder_make(0, allocator)
 
-	for k := idx.count - 1; k >= 0; k -= 1 { fmt.write(&sb, "/{}", idx.data[k]) }
+	for k := idx.count - 1; k >= 0; k -= 1 { _, _ = fmt.write(&sb, "/{}", idx.data[k]) }
 
 	return strings.to_string(&sb)
 }
@@ -188,7 +188,7 @@ persisted_capture_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 		if c.kind != .Option && autocomplete_off(f, h) do continue
 		path := element_path(d, h)
 		if path == "" do continue
-		collections.array_append(&ps.controls, Persisted_Control {path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), .what, value = (strings.clone(value, context.allocator) or_else ""), .on})
+		_ = collections.array_append(&ps.controls, Persisted_Control {path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), .what, value = (strings.clone(value, context.allocator) or_else ""), .on})
 		count += 1
 	}
 

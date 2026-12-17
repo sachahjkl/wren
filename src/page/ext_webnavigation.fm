@@ -30,17 +30,17 @@ ext_tab_of_page :: proc(p: ^Page) -> (i64, bool) {
 ext_tab_documents :: proc(top: ^Page) -> []^Page {
 	out   := collections.array_make(^Page, 4, context.temp_allocator)
 	stack := collections.array_make(^Page, 4, context.temp_allocator)
-	collections.array_append(&stack, top)
+	_ = collections.array_append(&stack, top)
 
 	for stack.count > 0 {
 		q := (collections.array_pop(&stack) or_else {})
 		if q == nil || q.closed do continue
-		collections.array_append(&out, q)
+		_ = collections.array_append(&out, q)
 		if q.frames == nil do continue
 
 		// (pushed in reverse: popped in tree order)
 		for i := q.frames.children.count - 1; i >= 0; i -= 1 {
-			if c := q.frames.children.data[i].page; c != nil { collections.array_append(&stack, c) }
+			if c := q.frames.children.data[i].page; c != nil { _ = collections.array_append(&stack, c) }
 		}
 	}
 
@@ -65,9 +65,9 @@ ext_parent_frame :: proc(p: ^Page) -> (^Page, i64) {
 @(private)
 ext_frame_json :: proc(b: ^strings.Builder, p: ^Page) {
 	parent, parent_frame := ext_parent_frame(p)
-	fmt.write(b, `{{"errorOccurred":false,"url":{},"frameId":{},"parentFrameId":{},"processId":0,"documentId":{}`, extensions.json_quote(p.env.location.href), ext_frame_id(p), parent_frame, extensions.json_quote(ext_document_id(p)))
-	if parent != nil { fmt.write(b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
-	fmt.write(b, `,"documentLifecycle":"active","frameType":{}}}`, parent == nil ?`"outermost_frame"`: `"sub_frame"`)
+	_, _ = fmt.write(b, `{{"errorOccurred":false,"url":{},"frameId":{},"parentFrameId":{},"processId":0,"documentId":{}`, extensions.json_quote(p.env.location.href), ext_frame_id(p), parent_frame, extensions.json_quote(ext_document_id(p)))
+	if parent != nil { _, _ = fmt.write(b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
+	_, _ = fmt.write(b, `,"documentLifecycle":"active","frameType":{}}}`, parent == nil ?`"outermost_frame"`: `"sub_frame"`)
 }
 
 ext_web_navigation_get_frame :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_Frame_Args) {
@@ -95,17 +95,17 @@ ext_web_navigation_get_all_frames :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Ge
 	top := ext_tab_top_page(a.details.tab_id)
 	if top == nil { ext_fail(x, fmt.temp("No tab with id: {}.", a.details.tab_id)); return }
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 	first := true
 
 	for q in ext_tab_documents(top) {
 		if !ext_may_see(x, q.env.location.href) do continue
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
 		ext_frame_json(&b, q)
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
 
@@ -133,11 +133,11 @@ ext_webnav_emit :: proc(p: ^Page, event: string, committed: bool) {
 		if !ok do return
 		parent, parent_frame := ext_parent_frame(p)
 		b := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&b, `[{{"tabId":{},"frameId":{},"parentFrameId":{},"url":{},"timeStamp":{:.3f},"processId":0,"documentId":{}`, tab, ext_frame_id(p), parent_frame, extensions.json_quote(p.env.location.href), f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6, extensions.json_quote(ext_document_id(p)))
-		if parent != nil { fmt.write(&b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
-		fmt.write(&b, `,"documentLifecycle":"active","frameType":{}`, parent == nil ?`"outermost_frame"`: `"sub_frame"`)
-		if committed { strings.builder_write_string(&b, `,"transitionType":"link","transitionQualifiers":[]`) }
-		strings.builder_write_string(&b, "}]")
+		_, _ = fmt.write(&b, `[{{"tabId":{},"frameId":{},"parentFrameId":{},"url":{},"timeStamp":{:.3f},"processId":0,"documentId":{}`, tab, ext_frame_id(p), parent_frame, extensions.json_quote(p.env.location.href), f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6, extensions.json_quote(ext_document_id(p)))
+		if parent != nil { _, _ = fmt.write(&b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
+		_, _ = fmt.write(&b, `,"documentLifecycle":"active","frameType":{}`, parent == nil ?`"outermost_frame"`: `"sub_frame"`)
+		if committed { _, _ = strings.builder_write_string(&b, `,"transitionType":"link","transitionQualifiers":[]`) }
+		_, _ = strings.builder_write_string(&b, "}]")
 		ext_emit(e.id, event, strings.to_string(&b))
 	}
 }

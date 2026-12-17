@@ -225,7 +225,7 @@ named_append :: proc(d: ^Document, list: ^collections.Array(base.Handle), h: bas
 
 		_ = collections.resize(list, kept)
 	}
-	collections.append(list, h)
+	_ = collections.append(list, h)
 }
 
 // The attribute Element Timing looks for (page/timeline_lcp.odin).
@@ -243,7 +243,7 @@ timed_add :: proc(d: ^Document, h: base.Handle) {
 
 		_ = collections.resize(&d.timed, kept)
 	}
-	collections.append(&d.timed, h)
+	_ = collections.append(&d.timed, h)
 }
 
 Ns_Extra :: struct {
@@ -449,7 +449,7 @@ create_element_ns :: proc(d: ^Document, tag: string, ns: Namespace, uri: string 
 	n   := get(d, h)
 	n.ns = ns
 	if (ns == .Other && uri != "") || prefix != "" {
-		collections.set(&d.ns_extra, h, Ns_Extra {uri = ns == .Other ?heap_str(uri): "", prefix = heap_str(prefix)})
+		_ = collections.set(&d.ns_extra, h, Ns_Extra {uri = ns == .Other ?heap_str(uri): "", prefix = heap_str(prefix)})
 	}
 	return h
 }
@@ -472,7 +472,7 @@ template_content :: proc(d: ^Document, template: base.Handle) -> base.Handle {
 	if c, ok := collections.get(&d.templates, template); ok && get(d, c) != nil { return c }
 	c := create_fragment(d)
 	get(d, c).flags += {.Held}
-	collections.set(&d.templates, template, c)
+	_ = collections.set(&d.templates, template, c)
 	return c
 }
 
@@ -523,7 +523,7 @@ set_node_document :: proc(d: ^Document, h, doc: base.Handle) {
 		for cur := top; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, top) {
 			n    := get(d, cur)
 			n.doc = doc
-			if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.append(&shadows, n.shadow) }
+			if n.kind == .Element && n.shadow != base.NIL_HANDLE { _ = collections.append(&shadows, n.shadow) }
 		}
 	}
 }
@@ -648,7 +648,7 @@ destroy_node :: proc(d: ^Document, h: base.Handle, n: ^Node, more: ^collections.
 @(private = "file")
 more_push :: proc(more: ^collections.Array(base.Handle), h: base.Handle) {
 	if more.allocator.procedure == nil { more^ = collections.array_make(base.Handle, 0, context.temp_allocator) }
-	collections.append(more, h)
+	_ = collections.append(more, h)
 }
 
 ////////////////////////////////
@@ -932,7 +932,7 @@ text_content :: proc(d: ^Document, h: base.Handle, allocator: Allocator = contex
 
 	// the tree's own links give the order: no stack to allocate, whatever the depth or width
 	for cur := h; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, h) {
-		if c := get(d, cur); c != nil && c.kind == .Text { strings.builder_write_string(&sb, c.text) }
+		if c := get(d, cur); c != nil && c.kind == .Text { _, _ = strings.builder_write_string(&sb, c.text) }
 	}
 
 	return strings.to_string(&sb)

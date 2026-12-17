@@ -137,7 +137,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		updating, mode, init := r_u8(&r) != 0, Append_Mode(r_u8(&r)), r_u8(&r) != 0
 		ts := r_f64(&r)
 		nr := int(r_u32(&r))
-		collections.array_append(&seen, rid)
+		_ = collections.array_append(&seen, rid)
 		sb: ^Source_Buffer_Object
 
 		for x in collections.array_to_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
@@ -145,7 +145,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		if sb == nil { for _ in 0..<nr { r_f64(&r); r_f64(&r) }; continue }
 		collections.array_clear(&sb.ranges)
 
-		for _ in 0..<nr { s := r_f64(&r); e := r_f64(&r); collections.array_append(&sb.ranges, [2]f64 { s, e }) }
+		for _ in 0..<nr { s := r_f64(&r); e := r_f64(&r); _ = collections.array_append(&sb.ranges, [2]f64 { s, e }) }
 
 		sb.init_received = init
 		if synced { sb.updating, sb.mode, sb.ts_offset = updating, mode, ts }
@@ -204,7 +204,7 @@ api_host_media_source_handle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) ->
 	o.detached = true
 	mse_channel_retain(o.ch)
 	sync.mutex_lock(&mse_tokens_mu)
-	collections.array_append(&mse_tokens, o.ch)
+	_ = collections.array_append(&mse_tokens, o.ch)
 	sync.mutex_unlock(&mse_tokens_mu)
 	return u64(uintptr(o.ch)), .None
 }
@@ -290,13 +290,13 @@ mse_forward :: proc(p: ^Page, handle: u64, type: string) -> bool {
 	if ms == nil || !ms.remote_ui || ms.remote == nil do return false
 	b := collections.array_make(byte, 0, context.temp_allocator)
 	w_u32(&b, ms.seq)
-	collections.array_append(&b, u8(ms.state))
+	_ = collections.array_append(&b, u8(ms.state))
 	w_f64(&b, ms.duration)
 	w_u32(&b, u32(ms.buffers.count))
 
 	for sb in collections.array_to_slice(&ms.buffers) {
 		w_u32(&b, sb.rid)
-		collections.append_slice(&b, []byte {u8(sb.updating), u8(sb.mode), u8(sb.init_received)})
+		_ = collections.append_slice(&b, []byte {u8(sb.updating), u8(sb.mode), u8(sb.init_received)})
 		w_f64(&b, sb.ts_offset)
 		rs := sb_ranges(sb)
 		w_u32(&b, u32(len(rs)))
@@ -314,9 +314,9 @@ mse_forward :: proc(p: ^Page, handle: u64, type: string) -> bool {
 	return true
 }
 
-@(private) w_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := v; collections.append_slice(b, ([^]u8)(&x)[:4]) }
+@(private) w_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := v; _ = collections.append_slice(b, ([^]u8)(&x)[:4]) }
 
-@(private) w_f64 :: proc(b: ^collections.Array(byte), v: f64) { x := v; collections.append_slice(b, ([^]u8)(&x)[:8]) }
+@(private) w_f64 :: proc(b: ^collections.Array(byte), v: f64) { x := v; _ = collections.append_slice(b, ([^]u8)(&x)[:8]) }
 
 // A command of the worker (interface thread, from the worker's link).
 mse_ui_command :: proc(m: ^Worker_Msg) {
@@ -340,26 +340,26 @@ mse_ui_command :: proc(m: ^Worker_Msg) {
 	switch op {
 	case .Add:
 		ms.next_rid = rid // (MediaSource_addSourceBuffer gives it to the new buffer)
-		api_host_media_source_add_source_buffer(&c, src, m.text)
-	case .Remove_Buffer: api_host_media_source_remove_source_buffer(&c, src, b)
+		_, _ = api_host_media_source_add_source_buffer(&c, src, m.text)
+	case .Remove_Buffer: _ = api_host_media_source_remove_source_buffer(&c, src, b)
 	case .Append:
 		if api_host_source_buffer_append_buffer(&c, b, m.bytes) != .None {
 			// (refused here, a full buffer: the worker hears of it as a failed append)
 			mse_fire(ms.page, sb.self, "error")
 			mse_fire(ms.page, sb.self, "updateend")
 		}
-	case .Abort: api_host_source_buffer_abort(&c, b)
-	case .Remove_Range: api_host_source_buffer_remove(&c, b, f[0], f[1])
-	case .Change_Type: api_host_source_buffer_change_type(&c, b, m.text)
-	case .Mode: api_host_source_buffer_set_mode(&c, b, m.text)
-	case .Ts_Offset: api_host_source_buffer_set_timestamp_offset(&c, b, f[0])
+	case .Abort: _ = api_host_source_buffer_abort(&c, b)
+	case .Remove_Range: _ = api_host_source_buffer_remove(&c, b, f[0], f[1])
+	case .Change_Type: _ = api_host_source_buffer_change_type(&c, b, m.text)
+	case .Mode: _ = api_host_source_buffer_set_mode(&c, b, m.text)
+	case .Ts_Offset: _ = api_host_source_buffer_set_timestamp_offset(&c, b, f[0])
 	case .Window:
 		sb.win_start, sb.win_end = 0, math.inf_f64(1)
-		api_host_source_buffer_set_append_window_end(&c, b, f[1])
-		api_host_source_buffer_set_append_window_start(&c, b, f[0])
-	case .Duration: api_host_media_source_set_duration(&c, src, f[0])
-	case .End: api_host_media_source_end_of_stream(&c, src, m.text)
-	case .Live: api_host_media_source_set_live_seekable_range(&c, src, f[0], f[1])
-	case .Clear_Live: api_host_media_source_clear_live_seekable_range(&c, src)
+		_ = api_host_source_buffer_set_append_window_end(&c, b, f[1])
+		_ = api_host_source_buffer_set_append_window_start(&c, b, f[0])
+	case .Duration: _ = api_host_media_source_set_duration(&c, src, f[0])
+	case .End: _ = api_host_media_source_end_of_stream(&c, src, m.text)
+	case .Live: _ = api_host_media_source_set_live_seekable_range(&c, src, f[0], f[1])
+	case .Clear_Live: _ = api_host_media_source_clear_live_seekable_range(&c, src)
 	}
 }

@@ -302,11 +302,11 @@ origin_serialize :: proc(o: Origin, allocator: Allocator = context.allocator) ->
 	if o.opaque { return (strings.clone("null", allocator) or_else "") }
 	if o.port >= 0 && o.port != default_port(o.scheme) {
 		b := strings.builder_make(allocator = allocator)
-		strings.builder_write_string(&b, o.scheme)
-		strings.builder_write_string(&b, "://")
-		strings.builder_write_string(&b, o.host)
-		strings.builder_write_byte(&b, ':')
-		strings.builder_write_i64(&b, i64(o.port))
+		_, _ = strings.builder_write_string(&b, o.scheme)
+		_, _ = strings.builder_write_string(&b, "://")
+		_, _ = strings.builder_write_string(&b, o.host)
+		_ = strings.builder_write_byte(&b, ':')
+		_, _ = strings.builder_write_i64(&b, i64(o.port))
 		return strings.to_string(&b)
 	}
 	return (strings.concatenate([]string {o.scheme, "://", o.host}, allocator) or_else "")

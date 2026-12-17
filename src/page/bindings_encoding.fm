@@ -178,7 +178,7 @@ decode_into :: proc(c: ^Call, d: ^Text_Decoder, input: []byte, stream: bool) -> 
 	}
 	defer wb_free_enc(out)
 	if int(n) > int(max(i32)) || p.held + int(n) > p.settings.max_fetch_bytes { return "", fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	collections.append_slice(&d.output, out[:n])
+	_ = collections.append_slice(&d.output, out[:n])
 	p.held += int(n)
 	return string(collections.array_to_slice(&d.output)), .None
 }

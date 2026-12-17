@@ -152,7 +152,7 @@ fail_call :: proc(s: ^User_Store, e: wt_error, t: wt_trap) -> User_Failure {
 		for i in 0..<int(wasmtime_exnref_field_count(s.ctx, &exn)) {
 			v: wt_val
 			if fe := wasmtime_exnref_field(s.ctx, &exn, uint(i), &v); fe != nil { return fail_error(s, .Trap, fe) }
-			collections.append(&s.call_results, i < len(sig) ?cell_of_val(s, sig[i], &v): 0)
+			_ = collections.append(&s.call_results, i < len(sig) ?cell_of_val(s, sig[i], &v): 0)
 			wasmtime_val_unroot(&v)
 		}
 
@@ -211,11 +211,11 @@ sig_of_functype :: proc(t: wt_functype, allocator: Allocator = context.allocator
 	b      := strings.builder_make(allocator = allocator)
 	ps, rs := wasm_functype_params(t), wasm_functype_results(t)
 
-	for i in 0..<int(ps.size) { strings.builder_write_byte(&b, letter_of(wt_valtype(ps.data[i]))) }
+	for i in 0..<int(ps.size) { _ = strings.builder_write_byte(&b, letter_of(wt_valtype(ps.data[i]))) }
 
-	strings.builder_write_byte(&b, ':')
+	_ = strings.builder_write_byte(&b, ':')
 
-	for i in 0..<int(rs.size) { strings.builder_write_byte(&b, letter_of(wt_valtype(rs.data[i]))) }
+	for i in 0..<int(rs.size) { _ = strings.builder_write_byte(&b, letter_of(wt_valtype(rs.data[i]))) }
 
 	return strings.to_string(&b)
 }
@@ -251,8 +251,8 @@ func_id :: proc(s: ^User_Store, f: wt_func) -> i32 {
 	ty := wasmtime_func_type(s.ctx, &f)
 	defer wasm_functype_delete(ty)
 	id := i32(s.funcs.count)
-	collections.append(&s.funcs, User_Func {func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
-	collections.set(&s.func_ids, f.private, id)
+	_ = collections.append(&s.funcs, User_Func {func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
+	_ = collections.set(&s.func_ids, f.private, id)
 	return id
 }
 
@@ -272,10 +272,10 @@ user_extern_finalizer :: proc "c" (data: rawptr) {
 	prev, _ := collections.get(&s.extern_counts, x.id)
 	n       := prev - 1
 	if n > 0 {
-		collections.set(&s.extern_counts, x.id, n)
+		_ = collections.set(&s.extern_counts, x.id, n)
 	} else {
 		collections.remove(&s.extern_counts, x.id)
-		collections.append(&s.extern_released, x.id)
+		_ = collections.append(&s.extern_released, x.id)
 	}
 	memory.free(x, base.process_allocator())
 }
@@ -342,7 +342,7 @@ user_memory_new :: proc(s: ^User_Store, initial, maximum: i64) -> (id: i32, f: U
 	defer wasm_memorytype_delete(ty)
 	m: wt_memory
 	if e := wasmtime_memory_new(s.ctx, ty, &m); e != nil { return 0, fail_error(s, .Range, e) }
-	collections.append(&s.memories, m)
+	_ = collections.append(&s.memories, m)
 	return i32(s.memories.count - 1), .None
 }
 
@@ -404,7 +404,7 @@ user_table_new :: proc(s: ^User_Store, letter: u8, initial, maximum: i64, init: 
 	defer if letter == 'e' { wasmtime_val_unroot(&v) }
 	t: wt_table
 	if e := wasmtime_table_new(s.ctx, ty, &v, &t); e != nil { return 0, fail_error(s, .Range, e) }
-	collections.append(&s.tables, t)
+	_ = collections.append(&s.tables, t)
 	return i32(s.tables.count - 1), .None
 }
 
@@ -562,7 +562,7 @@ user_tag_new :: proc(s: ^User_Store, sig: string) -> (id: i32, f: User_Failure) 
 	defer wasm_tagtype_delete(tt)
 	t: wt_tag
 	if e := wasmtime_tag_new(s.ctx, tt, &t); e != nil { return 0, fail_error(s, .Type, e) }
-	collections.append(&s.tags, t)
+	_ = collections.append(&s.tags, t)
 	return i32(s.tags.count - 1), .None
 }
 
@@ -610,7 +610,7 @@ user_func_import :: proc(s: ^User_Store, slot: i32, sig: string) -> (id: i32, f:
 	defer wasm_functype_delete(ty)
 	im, _ := memory.new(User_Import, context.allocator)
 	im.store, im.slot = s, slot
-	collections.append(&s.imports, im)
+	_ = collections.append(&s.imports, im)
 	fn: wt_func
 	wasmtime_func_new(s.ctx, ty, user_import_callback, im, nil, &fn)
 	id     = func_id(s, fn)
@@ -694,24 +694,24 @@ user_module_link_info :: proc(m: ^User_Module, allocator: Allocator = context.al
 	}
 
 	b := strings.builder_make(allocator = allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 
 	for e, i in entries {
-		if i > 0 { strings.builder_write_byte(&b, ',') }
-		strings.builder_write_string(&b, `{"module":`)
-		strings.builder_write_string(&b, base.json_quote(e.module))
-		strings.builder_write_string(&b, `,"name":`)
-		strings.builder_write_string(&b, base.json_quote(e.name))
-		strings.builder_write_string(&b, `,"kind":`)
-		strings.builder_write_string(&b, base.json_quote(e.kind))
-		strings.builder_write_string(&b, `,"sig":`)
-		strings.builder_write_string(&b, base.json_quote(e.sig))
-		strings.builder_write_string(&b, `,"value":`)
-		strings.builder_write_string(&b, base.json_quote(e.value))
-		strings.builder_write_string(&b, e.mutable ?`,"mutable":true}`: `,"mutable":false}`)
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_, _ = strings.builder_write_string(&b, `{"module":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.module))
+		_, _ = strings.builder_write_string(&b, `,"name":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.name))
+		_, _ = strings.builder_write_string(&b, `,"kind":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.kind))
+		_, _ = strings.builder_write_string(&b, `,"sig":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.sig))
+		_, _ = strings.builder_write_string(&b, `,"value":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.value))
+		_, _ = strings.builder_write_string(&b, e.mutable ?`,"mutable":true}`: `,"mutable":false}`)
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 
@@ -753,15 +753,15 @@ user_instance_new :: proc(s: ^User_Store, m: ^User_Module, externs: []u32) -> (i
 		if wasmtime_context_take_exception(s.ctx, &exn) { wasmtime_exnref_unroot(&exn) }
 		return 0, fail_error(s, .Link, e)
 	}
-	collections.append(&s.instances, inst)
+	_ = collections.append(&s.instances, inst)
 	// (an export that is a function it imported must be that function: Wasmtime gives another handle of it)
 	funcs := collections.array_make(i32, 0, context.allocator)
 
 	for i in 0..<len(externs) {
-		if wasm_externtype_kind(wasm_importtype_type(wt_importtype(vec.data[i]))) == WT_EXTERN_FUNC { collections.append(&funcs, i32(externs[i])) }
+		if wasm_externtype_kind(wasm_importtype_type(wt_importtype(vec.data[i]))) == WT_EXTERN_FUNC { _ = collections.append(&funcs, i32(externs[i])) }
 	}
 
-	collections.append(&s.instance_funcs, funcs)
+	_ = collections.append(&s.instance_funcs, funcs)
 	return i32(s.instances.count - 1), .None
 }
 
@@ -793,26 +793,26 @@ user_instance_exports :: proc(s: ^User_Store, id: i32, m: ^User_Module, allocato
 		case WT_EXTERN_TAG: e.kind, e.id = "tag", i64(table_id(&s.tags, ext.of.tag))
 		case: e.kind = "other"
 		}
-		collections.append(&entries, e)
+		_ = collections.append(&entries, e)
 	}
 
 	b := strings.builder_make(allocator = allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 
 	for e, i in collections.to_slice(&entries) {
-		if i > 0 { strings.builder_write_byte(&b, ',') }
-		strings.builder_write_string(&b, `{"name":`)
-		strings.builder_write_string(&b, base.json_quote(e.name))
-		strings.builder_write_string(&b, `,"kind":`)
-		strings.builder_write_string(&b, base.json_quote(e.kind))
-		strings.builder_write_string(&b, `,"id":`)
-		strings.builder_write_i64(&b, e.id)
-		strings.builder_write_string(&b, `,"index":`)
-		strings.builder_write_i64(&b, e.index)
-		strings.builder_write_byte(&b, '}')
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_, _ = strings.builder_write_string(&b, `{"name":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.name))
+		_, _ = strings.builder_write_string(&b, `,"kind":`)
+		_, _ = strings.builder_write_string(&b, base.json_quote(e.kind))
+		_, _ = strings.builder_write_string(&b, `,"id":`)
+		_, _ = strings.builder_write_i64(&b, e.id)
+		_, _ = strings.builder_write_string(&b, `,"index":`)
+		_, _ = strings.builder_write_i64(&b, e.index)
+		_ = strings.builder_write_byte(&b, '}')
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 
@@ -824,7 +824,7 @@ table_id :: proc(list: ^collections.Array(wt_table), item: wt_table) -> i32 {
 		if x.store_id == item.store_id && x.private1 == item.private1 && x.private2 == item.private2 { return i32(i) }
 	}
 
-	collections.append(list, item)
+	_ = collections.append(list, item)
 	return i32(list.count - 1)
 }
 
@@ -833,9 +833,9 @@ table_id :: proc(list: ^collections.Array(wt_table), item: wt_table) -> i32 {
 global_id :: proc(s: ^User_Store, item: wt_global) -> i32 {
 	key := global_key(item)
 	if id, ok := collections.get(&s.global_ids, key); ok { return id }
-	collections.append(&s.globals, item)
+	_ = collections.append(&s.globals, item)
 	id := i32(s.globals.count - 1)
-	collections.set(&s.global_ids, key, id)
+	_ = collections.set(&s.global_ids, key, id)
 	return id
 }
 

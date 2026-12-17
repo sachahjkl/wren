@@ -135,11 +135,11 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 	first := strings.index_byte(raw, '&')
 	if first < 0 do return raw, true
 	b := strings.builder_make(len(raw), context.temp_allocator)
-	strings.builder_write_string(&b, raw[:first])
+	_, _ = strings.builder_write_string(&b, raw[:first])
 
 	for i := first; i < len(raw); {
 		c := raw[i]
-		if c != '&' { strings.builder_write_byte(&b, c); i += 1; continue }
+		if c != '&' { _ = strings.builder_write_byte(&b, c); i += 1; continue }
 		j := i + 1
 		if j < len(raw) && raw[j] == '#' {
 			j   += 1
@@ -149,11 +149,11 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 
 			for j < len(raw) && (hex ?is_hex(raw[j]): (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
 
-			if j == start { strings.builder_write_byte(&b, '&'); i += 1; continue }
+			if j == start { _ = strings.builder_write_byte(&b, '&'); i += 1; continue }
 			code, parsed := strconv.parse_uint(raw[start:j], hex ?16: 10)
 			if !parsed || code == 0 || code > SCAN_MAX_CODE_POINT do return "", false
 			enc, n := utf8.encode_rune(rune(code))
-			strings.builder_write_string(&b, string(enc[:n]))
+			_, _ = strings.builder_write_string(&b, string(enc[:n]))
 			if j < len(raw) && raw[j] == ';' { j += 1 }
 			i = j
 			continue
@@ -163,19 +163,19 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 
 		name := raw[i + 1:j]
 		semi := j < len(raw) && raw[j] == ';'
-		if name == "" { strings.builder_write_byte(&b, '&'); i += 1; continue }
+		if name == "" { _ = strings.builder_write_byte(&b, '&'); i += 1; continue }
 		if semi {
 			r, known := named_reference(name)
 			if !known do return "", false
-			strings.builder_write_byte(&b, r)
+			_ = strings.builder_write_byte(&b, r)
 			i = j + 1
 			continue
 		}
 		// no `;`: before `=` it is text (`&copy=1`), and so is an alphanumeric run longer than any such name; a run that equals one
 		// is the reference, and only the markup's are decoded here
-		if j < len(raw) && raw[j] == '=' { strings.builder_write_string(&b, raw[i:j]); i = j; continue }
-		if r, known := named_reference(name); known && name != "apos" { strings.builder_write_byte(&b, r); i = j; continue }
-		if len(name) > SCAN_LEGACY_NAME_MAX { strings.builder_write_string(&b, raw[i:j]); i = j; continue }
+		if j < len(raw) && raw[j] == '=' { _, _ = strings.builder_write_string(&b, raw[i:j]); i = j; continue }
+		if r, known := named_reference(name); known && name != "apos" { _ = strings.builder_write_byte(&b, r); i = j; continue }
+		if len(name) > SCAN_LEGACY_NAME_MAX { _, _ = strings.builder_write_string(&b, raw[i:j]); i = j; continue }
 		return "", false
 	}
 
@@ -248,7 +248,7 @@ read_tag :: proc(data: []byte, at: int, attrs: ^collections.Array(Scan_Attr)) ->
 
 			if !dup {
 				v, ok := decode_value(value)
-				collections.append(attrs, Scan_Attr {name = lower, value = v, bad = !ok})
+				_ = collections.append(attrs, Scan_Attr {name = lower, value = v, bad = !ok})
 			}
 		}
 	}

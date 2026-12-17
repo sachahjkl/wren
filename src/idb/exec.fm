@@ -36,7 +36,7 @@ emit :: proc(x: ^Exec, op: Op) -> Error {
 		if s := find_store(x.db, o.store); s != nil {
 			if cur, found := ordered_get(&s.records, o.key); found {
 				rec := (^Record)(cur)
-				if rec.value != nil { collections.append(x.values, Value_Ref { store = o.store, key = (slice.clone(o.key, x.d.allocator) or_else nil), ptr = raw_data(rec.value), rel = vp, len = rec.vlen }) }
+				if rec.value != nil { _ = collections.append(x.values, Value_Ref { store = o.store, key = (slice.clone(o.key, x.d.allocator) or_else nil), ptr = raw_data(rec.value), rel = vp, len = rec.vlen }) }
 			}
 		}
 	}
@@ -135,7 +135,7 @@ exec_delete_range :: proc(x: ^Exec, store_id: u32, r: Range) -> Error {
 	doomed := collections.array_make([]byte, 0, context.temp_allocator)
 	scan(src, r, false, -1, proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool {
 			list := (^collections.Array([]byte))(user)
-			collections.append(list, pk)
+			_ = collections.append(list, pk)
 			return true
 		}, &doomed)
 
@@ -354,11 +354,10 @@ cursor_step :: proc(s: Source, q: Cursor_Request) -> (hit: Cursor_Hit, found: bo
 		// continue(key) / continuePrimaryKey: no earlier than the target (the first step only)
 		if ok && i == 0 && q.has_target {
 			if forward {
-				tp: Pos
-				if q.has_target_pk {
-					tp = ordered_seek(o, composite_key(q.target, q.target_pk, context.temp_allocator))
+				tp: Pos = if q.has_target_pk {
+					ordered_seek(o, composite_key(q.target, q.target_pk, context.temp_allocator))
 				} else {
-					tp = seek_from_key(s, q.target)
+					seek_from_key(s, q.target)
 				}
 				if less_pos(p, tp) { p, ok = tp, pos_valid(o, tp) }
 			} else {

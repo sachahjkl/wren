@@ -13,7 +13,6 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "wb:css"
 #import "wb:page"
-#import "wb:style"
 #import "std:collections"
 #import "std:memory"
 
@@ -122,7 +121,7 @@ sty_color_add :: proc(out: ^collections.Array(Sty_Color), value: string, lo, hi:
 	if !ok || cv.kind != .Rgba do return
 	_, st, known := ui.color_parse(text)
 	if !known { st = { .Hex, false } } // (a name, hwb(), lab()...: written back as hex, as Chrome does)
-	collections.append(out, Sty_Color {lo, hi, cv.rgba, st})
+	_ = collections.append(out, Sty_Color {lo, hi, cv.rgba, st})
 }
 
 // The colour a value is, when all of it is one (the Computed view's swatch).
@@ -151,7 +150,7 @@ sty_swatch_x :: proc(value: string, ci: int) -> f32 {
 	from := 0
 
 	for c, i in sty_colors(value) {
-		at += dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
+		at += ui.text_width(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
 		if i == ci do break
 		at  += sty_swatch_w() + dt_px(STY_SWATCH_GAP)
 		from = c.lo
@@ -167,7 +166,7 @@ sty_swatch_at :: proc(value: string, x: f32) -> int {
 	from := 0
 
 	for c, i in sty_colors(value) {
-		at += dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
+		at += ui.text_width(the_app.dtm.mono, the_app.dtm.mono_fs, value[from:c.lo])
 		if x >= at && x < at + sw do return i
 		at  += sw + dt_px(STY_SWATCH_GAP)
 		from = c.lo
@@ -254,15 +253,18 @@ styles_suggestions :: proc(t: ^Tab, s: ^Dev_Styles, value: bool) -> (out: []stri
 	list := collections.array_make(string, 0, context.temp_allocator)
 	if value {
 		prop := base.ascii_lower(strings.trim_space(ui.line_edit_string(&s.field_n)))
-		styles_keywords(t, s, prop)
+		if prop != s.kw_prop {
+			styles_keywords_after_build(t, s, prop)
+			return nil, lo, hi
+		}
 
-		for k in collections.to_slice(&s.kw) { if strings.has_prefix(k, q) && k != q { collections.append(&list, k) } }
+		for k in collections.to_slice(&s.kw) { if strings.has_prefix(k, q) && k != q { _ = collections.append(&list, k) } }
 	} else {
-		names := style.dev_property_names()
+		names := the_app.dev_property_names
 
-		for n in names { if strings.has_prefix(n, q) && n != q { collections.append(&list, n) } }
+		for n in names { if strings.has_prefix(n, q) && n != q { _ = collections.append(&list, n) } }
 
-		for n in names { if !strings.has_prefix(n, q) && strings.contains(n, q) { collections.append(&list, n) } }
+		for n in names { if !strings.has_prefix(n, q) && strings.contains(n, q) { _ = collections.append(&list, n) } }
 	}
 	if list.count > STY_SUGGEST_MAX { _ = collections.resize(&list, STY_SUGGEST_MAX) }
 	return collections.to_slice(&list), lo, hi
@@ -270,6 +272,24 @@ styles_suggestions :: proc(t: ^Tab, s: ^Dev_Styles, value: bool) -> (out: []stri
 
 @(private = "file")
 sty_word :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' }
+
+@(private = "file")
+styles_keywords_after_build :: proc(tab: ^Tab, styles: ^Dev_Styles, property: string) {
+	if tab.page == nil do return
+	Effect :: struct { app: ^App, tab: u64, document: u32, styles: ^Dev_Styles, property: string }
+	app := the_app
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned := strings.clone(property, allocator) or { return }
+	effect^ = {app, tab.id, tab.page.tag, styles, owned}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
+			styles_keywords(tab, effect.styles, effect.property)
+			request_frames(effect.app, 1)
+		})
+}
 
 // The keywords the engine takes for `prop` (made again for another property).
 @(private = "file")
@@ -280,9 +300,9 @@ styles_keywords :: proc(t: ^Tab, s: ^Dev_Styles, prop: string) {
 	collections.clear(&s.kw)
 	if t.page == nil do return
 
-	for k in STY_KEYWORDS { if page.dev_supports(t.page, prop, k) { collections.append(&s.kw, k) } }
+	for k in STY_KEYWORDS { if page.dev_supports(t.page, prop, k) { _ = collections.append(&s.kw, k) } }
 
-	for n in css.NAMED_COLORS { if page.dev_supports(t.page, prop, n.name) { collections.append(&s.kw, n.name) } }
+	for n in css.NAMED_COLORS { if page.dev_supports(t.page, prop, n.name) { _ = collections.append(&s.kw, n.name) } }
 }
 
 // The list under a field being edited (`box`, its line_edit's): Up / Down choose, Enter or Tab take the choice (the caller

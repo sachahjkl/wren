@@ -317,9 +317,9 @@ get_regex :: proc(e: ^Engine, fid: u32) -> ^Regex {
 	if r, ok := collections.get(&e.regex, fid); ok { return r }
 	f      := &e.filters[fid]
 	re, ok := regex_compile(pattern_of(e, f), .Match_Case not_in f.flags)
-	if !ok { collections.set(&e.regex, fid, nil); return nil }
+	if !ok { _ = collections.set(&e.regex, fid, nil); return nil }
 	p := (mem.new_clone(re, e.allocator) or_else nil)
-	collections.set(&e.regex, fid, p)
+	_ = collections.set(&e.regex, fid, p)
 	return p
 }
 
@@ -410,7 +410,7 @@ try_candidate :: proc(e: ^Engine, c: ^Ctx, it: Item, skip_pattern: bool, res: ^S
 		if a != "" && a != o.arg do return false
 	}
 	if !check_filter(e, c, fid, skip_pattern) do return false
-	if o.collect != nil { collections.append(o.collect, fid); return false }
+	if o.collect != nil { _ = collections.append(o.collect, fid); return false }
 	if res.any == NO_FILTER { res.any = fid }
 	if .Important in f.flags { res.important = fid; return true }
 	return o.stop_first

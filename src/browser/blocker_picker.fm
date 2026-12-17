@@ -119,11 +119,11 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 	add :: proc(s: string) {
 		for c in collections.to_slice(&the_app.pick.cands) { if c == s do return }
 
-		collections.append(&the_app.pick.cands, (strings.clone(s, context.allocator) or_else ""))
+		_ = collections.append(&the_app.pick.cands, (strings.clone(s, context.allocator) or_else ""))
 	}
 	classes := collections.array_make(string, 0, context.temp_allocator)
 
-	for c in (strings.fields(attr(d, h, "class"), context.temp_allocator) or_else nil) { if css_ident_ok(c) && len(c) < 40 { collections.append(&classes, c) } }
+	for c in (strings.fields(attr(d, h, "class"), context.temp_allocator) or_else nil) { if css_ident_ok(c) && len(c) < 40 { _ = collections.append(&classes, c) } }
 
 	id := attr(d, h, "id")
 	if classes.count > 0 {
@@ -132,7 +132,7 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 		if classes.count > 1 {
 			sb := strings.builder_make(0, context.temp_allocator)
 
-			for c in collections.to_slice(&classes) { strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, c) }
+			for c in collections.to_slice(&classes) { _ = strings.builder_write_byte(&sb, '.'); _, _ = strings.builder_write_string(&sb, c) }
 
 			add(strings.to_string(&sb))
 			add(fmt.temp("{}{}", tag, strings.to_string(&sb)))
@@ -162,18 +162,18 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 		cn := dom.get(d, cur)
 		if cn == nil || cn.kind != .Element || cn.name == "html" || cn.name == "body" { break }
 		cid := attr(d, cur, "id")
-		if css_ident_ok(cid) { collections.insert(&segs, 0, fmt.temp("#{}", cid)); break }
-		collections.insert(&segs, 0, fmt.temp("{}:nth-of-type({})", cn.name, nth_of_type(d, cur, cn.name)))
+		if css_ident_ok(cid) { _ = collections.insert(&segs, 0, fmt.temp("#{}", cid)); break }
+		_ = collections.insert(&segs, 0, fmt.temp("{}:nth-of-type({})", cn.name, nth_of_type(d, cur, cn.name)))
 		cur = cn.parent
 	}
 
-	for s, i in collections.to_slice(&segs) { if i > 0 { strings.builder_write_string(&path, " > ") }; strings.builder_write_string(&path, s) }
+	for s, i in collections.to_slice(&segs) { if i > 0 { _, _ = strings.builder_write_string(&path, " > ") }; _, _ = strings.builder_write_string(&path, s) }
 
 	if segs.count > 0 { add(strings.to_string(&path)) }
 	// most specific last: order by what each matches (fewest last)
 	counts := collections.array_make(int, 0, context.temp_allocator)
 
-	for c in collections.to_slice(&the_app.pick.cands) { f, ok := page.select_all(p, c); collections.append(&counts, ok ?len(f): 1 << 30) }
+	for c in collections.to_slice(&the_app.pick.cands) { f, ok := page.select_all(p, c); _ = collections.append(&counts, ok ?len(f): 1 << 30) }
 
 	for i in 1..<the_app.pick.cands.count {
 		j := i
@@ -223,7 +223,7 @@ picker_matches :: proc(p: ^page.Page) {
 	if sel == "" do return
 	f, ok := page.select_all(p, sel)
 	the_app.pick.valid = ok
-	if ok { for h in f { if the_app.pick.matches.count < 80 { collections.append(&the_app.pick.matches, h) } } }
+	if ok { for h in f { if the_app.pick.matches.count < 80 { _ = collections.append(&the_app.pick.matches, h) } } }
 }
 
 @(private = "file")

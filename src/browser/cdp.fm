@@ -92,7 +92,7 @@ cdp_extract_args :: proc(args: []string) -> (port: int, have_port: bool, address
 		case strings.has_prefix(a, "--remote-debugging-address="):
 			address = a[len("--remote-debugging-address="):] // only loopback is honoured (see cdp_start)
 		case:
-			collections.append(&rest, a)
+			_ = collections.append(&rest, a)
 		}
 	}
 
@@ -194,7 +194,7 @@ cdp_append_inbuf :: proc(cl: ^Cdp_Client, data: []byte) -> bool {
 		collections.clear(&cl.inbuf)
 		return false
 	}
-	collections.append_slice(&cl.inbuf, data)
+	_ = collections.append_slice(&cl.inbuf, data)
 	return true
 }
 
@@ -210,7 +210,7 @@ cdp_handle :: proc(_: rawptr, tcp_id: u64, data: []byte) {
 		cl.tcp_id  = tcp_id
 		cl.conn    = tcp_id | CDP_CONN_TAG
 		cl.pending = collections.map_make(u64, Cdp_Pending, 0, context.allocator)
-		collections.set(&c.clients, tcp_id, cl)
+		_ = collections.set(&c.clients, tcp_id, cl)
 	}
 	if !cdp_append_inbuf(cl, data) {
 		if cl.upgraded {
@@ -265,7 +265,7 @@ cdp_try_handshake :: proc(app: ^App, cl: ^Cdp_Client) {
 		cl.upgraded = true
 		cl.flavor   = .Cdp
 		// a CDP client gets Wren's events (translated): it joins the subscription list, as Remote.subscribe does
-		if app != nil { collections.append(&app.remote.subs, cl.conn) }
+		if app != nil { _ = collections.append(&app.remote.subs, cl.conn) }
 		// keep any frame bytes after the handshake; cdp_drain will drain them immediately
 		collections.remove_range(&cl.inbuf, 0, h.header_end)
 		return
@@ -387,7 +387,7 @@ cdp_drain_frames :: proc(app: ^App, cl: ^Cdp_Client) -> u16 {
 				collections.clear(&cl.frag_buf)
 				if f.opcode == .Text {
 					if len(f.payload) > CDP_MAX_INBUF { cdp_fail_ws(cl, 1009); return 1009 }
-					collections.append_slice(&cl.frag_buf, f.payload)
+					_ = collections.append_slice(&cl.frag_buf, f.payload)
 				}
 			}
 		case .Continuation:
@@ -397,7 +397,7 @@ cdp_drain_frames :: proc(app: ^App, cl: ^Cdp_Client) -> u16 {
 					cdp_fail_ws(cl, 1009)
 					return 1009
 				}
-				collections.append_slice(&cl.frag_buf, f.payload)
+				_ = collections.append_slice(&cl.frag_buf, f.payload)
 			}
 			if f.fin {
 				op := cl.frag_op

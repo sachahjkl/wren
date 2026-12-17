@@ -97,15 +97,15 @@ marks_set :: proc(p: ^Page, kind: style.Highlight_Kind, ranges: [][2]lay.Text_Po
 	marks_remove(h, kind)
 	if len(ranges) > 0 {
 		m := Page_Highlight {.kind, name = (strings.clone("", context.allocator) or_else ""), order = h.list.count}
-		collections.append_slice(&m.ranges, ranges)
-		collections.array_append(&h.list, m)
+		_ = collections.append_slice(&m.ranges, ranges)
+		_ = collections.array_append(&h.list, m)
 	}
 	h.serial += 1
 }
 
 api_host_highlights_add :: proc(c: ^Call, name: string, priority: i32) {
 	h := highlights_of(c.page)
-	collections.array_append(&h.list, Page_Highlight {name = (strings.clone(name, context.allocator) or_else ""), .priority, order = h.list.count})
+	_ = collections.array_append(&h.list, Page_Highlight {name = (strings.clone(name, context.allocator) or_else ""), .priority, order = h.list.count})
 	h.sorted  = false
 	h.serial += 1
 }
@@ -117,7 +117,7 @@ api_host_highlights_add_range :: proc(c: ^Call, start: Api_Node, start_offset: u
 	a, ok1 := from_utf16_offset(p.doc, H(start.handle), start_offset)
 	b, ok2 := from_utf16_offset(p.doc, H(end.handle), end_offset)
 	if !ok1 || !ok2 do return
-	collections.array_append(&h.list.data[h.list.count - 1].ranges, [2]lay.Text_Pos {a, b})
+	_ = collections.array_append(&h.list.data[h.list.count - 1].ranges, [2]lay.Text_Pos {a, b})
 	h.serial += 1
 }
 
@@ -138,8 +138,8 @@ spans_add :: proc(p: ^Page, h: ^Page_Highlights, index: int, a, b: lay.Text_Pos)
 		hi := cur == b.node ?min(b.offset, len(n.text)): len(n.text)
 		if lay.pos_compare(d, { cur, hi }, a) <= 0 || lo >= hi do continue
 		list := (collections.map_get(&h.spans, cur) or_else {})
-		collections.array_append(&list, Highlight_Span {lo, hi, index})
-		collections.map_set(&h.spans, cur, list)
+		_ = collections.array_append(&list, Highlight_Span {lo, hi, index})
+		_ = collections.map_set(&h.spans, cur, list)
 	}
 }
 

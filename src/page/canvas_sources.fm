@@ -177,7 +177,7 @@ canvas_cached_image :: proc(p: ^Page, px: Canvas_Pixels) -> ^Cached_Image {
 
 	im := (memory.new(Cached_Image, context.allocator) or_else nil)
 	im.generation, im.bmp, im.used = px.generation, bmp, cp.tick
-	collections.map_set(&cp.images, px.id, im)
+	_ = collections.map_set(&cp.images, px.id, im)
 	cp.image_bytes += len(bmp.pix)
 	return im
 }

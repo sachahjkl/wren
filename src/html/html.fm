@@ -128,7 +128,7 @@ b_declarative_shadow :: proc "c" (user: rawptr, attrs: [^]Shim_Attr, n_attrs: ui
 	if host == base.NIL_HANDLE || dom.shadow_root_of(b.doc, host) != base.NIL_HANDLE { return false }
 	root, err := dom.attach_shadow(b.doc, host, init)
 	if err != .None do return false
-	collections.append(&b.stack, root) // what the template's close pops
+	_ = collections.append(&b.stack, root) // what the template's close pops
 	b.dsd_pending = true
 	b.count      += 1
 	return true
@@ -143,11 +143,11 @@ b_template_begin :: proc "c" (user: rawptr) {
 	if b.dsd_pending {
 		// a declarative shadow root: its contents go into the root itself
 		b.dsd_pending = false
-		collections.append(&b.stack, tpl)
+		_ = collections.append(&b.stack, tpl)
 		return
 	}
-	if b.truncated || tpl == base.NIL_HANDLE { collections.append(&b.stack, base.NIL_HANDLE); return }
-	collections.append(&b.stack, dom.template_content(b.doc, tpl))
+	if b.truncated || tpl == base.NIL_HANDLE { _ = collections.append(&b.stack, base.NIL_HANDLE); return }
+	_ = collections.append(&b.stack, dom.template_content(b.doc, tpl))
 }
 
 @(private)
@@ -184,7 +184,7 @@ b_open :: proc "c" (user: rawptr, tag: [^]u8, tag_len: uint, attrs: [^]Shim_Attr
 	// keep the stack balanced even when truncated: close callbacks always pop
 	if b.truncated || b.count >= b.max_nodes {
 		b.truncated = true
-		collections.append(&b.stack, base.NIL_HANDLE)
+		_ = collections.append(&b.stack, base.NIL_HANDLE)
 		return
 	}
 	d  := b.doc
@@ -196,7 +196,7 @@ b_open :: proc "c" (user: rawptr, tag: [^]u8, tag_len: uint, attrs: [^]Shim_Attr
 	}
 
 	dom.append_child(d, b.stack.data[b.stack.count - 1], el)
-	collections.append(&b.stack, el)
+	_ = collections.append(&b.stack, el)
 	b.count += 1
 }
 
@@ -240,7 +240,7 @@ Parse_Result :: struct {
 parse_into :: proc(d: ^dom.Document, parent: base.Handle, data: []byte, max_nodes: int, declarative_shadow: bool = true) -> Parse_Result {
 	b := Builder {doc = d, .max_nodes, shadow_ok = declarative_shadow, ctx = context}
 	defer collections.destroy(&b.stack)
-	collections.append(&b.stack, parent)
+	_ = collections.append(&b.stack, parent)
 	// the document's mutation hooks see parser-made nodes (scripts of a fragment never run: page/js_load.odin)
 	d.parser_inserting += 1
 	defer d.parser_inserting -= 1
@@ -259,7 +259,7 @@ parse_fragment :: proc(d: ^dom.Document, context_tag: string, context_ns: dom.Na
 	fragment = dom.create_fragment(d)
 	b       := Builder {doc = d, .max_nodes, shadow_ok = declarative_shadow, ctx = context}
 	defer collections.destroy(&b.stack)
-	collections.append(&b.stack, fragment)
+	_ = collections.append(&b.stack, fragment)
 	sink       := SINK2
 	ns: i32     = context_ns == .SVG ?1: context_ns == .MathML ?2: 0
 	quirks: i32 = mode == .Quirks ?1: mode == .Limited_Quirks ?2: 0
@@ -282,7 +282,7 @@ wasm_scripts :: proc(d: ^dom.Document, script_type: string, allocator: Allocator
 	out := collections.array_make(base.Handle, 0, allocator)
 	stack: collections.Array(base.Handle)
 	defer collections.destroy(&stack)
-	collections.append(&stack, d.root)
+	_ = collections.append(&stack, d.root)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
@@ -290,10 +290,10 @@ wasm_scripts :: proc(d: ^dom.Document, script_type: string, allocator: Allocator
 		if n == nil do continue
 		if n.kind == .Element && n.name == "script" {
 			ty, _ := dom.get_attribute(d, cur, "type")
-			if base.ascii_equal_fold(strings.trim_space(ty), script_type) { collections.append(&out, cur) }
+			if base.ascii_equal_fold(strings.trim_space(ty), script_type) { _ = collections.append(&out, cur) }
 		}
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.append(&stack, ch) }
 	}
 
 	return collections.to_slice(&out)

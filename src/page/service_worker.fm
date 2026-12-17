@@ -221,7 +221,7 @@ sw_registry_load :: proc(dir: string, writer: ^host.File_Writer) {
 		r.counted = true
 		the_pages.sw_registry.active += 1
 		the_pages.sw_registry.next    = max(the_pages.sw_registry.next, r.id, vid)
-		collections.array_append(&the_pages.sw_registry.regs, r)
+		_ = collections.array_append(&the_pages.sw_registry.regs, r)
 	}
 
 	// (a version from before versions were stored: an id now; its script is fetched when it starts)
@@ -236,7 +236,7 @@ sw_save :: proc(dir: string) {
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) {
 		if r.dir != dir || r.active == nil || r.uninstalling do continue
 		v := r.active
-		fmt.write(&b, "2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", r.id, r.origin, r.scope, v.script, r.via_cache, r.last_check, r.preload ?"1": "0", base.field_escaped(r.preload_header), v.id, v.module ?"1": "0")
+		_, _ = fmt.write(&b, "2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", r.id, r.origin, r.scope, v.script, r.via_cache, r.last_check, r.preload ?"1": "0", base.field_escaped(r.preload_header), v.id, v.module ?"1": "0")
 	}
 
 	host.profile_write(the_pages.sw_registry.writer, sw_file(dir), strings.to_string(&b))
@@ -478,7 +478,7 @@ sw_idle_fire :: proc(data: rawptr) {
 sw_send :: proc(v: ^Sw_Version, m: ^Worker_Msg) {
 	if v.worker == nil && !sw_version_start(v) { msg_free(m); return }
 	sw_touch(v)
-	if !v.running { collections.array_append(&v.queue, m); return }
+	if !v.running { _ = collections.array_append(&v.queue, m); return }
 	link_send(v.worker.link, true, m)
 }
 
@@ -494,11 +494,11 @@ sw_event :: proc(kind: Sw_Event_Kind, id: u64 = 0) -> ^Worker_Msg {
 sw_reg_info :: proc(r: ^Sw_Registration, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
 	vid :: proc(v: ^Sw_Version) -> u64 { return v != nil ?v.id: 0 }
-	fmt.write(&b, "{}\n{}\n{}\n{}\n{}\n{}\n{}", r.scope, r.via_cache, vid(r.installing), vid(r.waiting), vid(r.active), r.preload ?1: 0, base.field_escaped(r.preload_header))
+	_, _ = fmt.write(&b, "{}\n{}\n{}\n{}\n{}\n{}\n{}", r.scope, r.via_cache, vid(r.installing), vid(r.waiting), vid(r.active), r.preload ?1: 0, base.field_escaped(r.preload_header))
 
 	// then a line per version: id TAB state TAB script (what a service worker's realm reads ServiceWorker_info from)
 	for v in ([3]^Sw_Version { r.installing, r.waiting, r.active }) {
-		if v != nil { fmt.write(&b, "\n{}\t{}\t{}", v.id, SW_STATE_NAMES[v.state], v.script) }
+		if v != nil { _, _ = fmt.write(&b, "\n{}\t{}\t{}", v.id, SW_STATE_NAMES[v.state], v.script) }
 	}
 
 	return strings.to_string(&b)
@@ -604,7 +604,7 @@ sw_unregister :: proc(r: ^Sw_Registration) {
 sw_clear_key :: proc(key: string) {
 	gone := collections.array_make(^Sw_Registration, 0, context.temp_allocator)
 
-	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if r.origin == key && !r.uninstalling { collections.array_append(&gone, r) } }
+	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if r.origin == key && !r.uninstalling { _ = collections.array_append(&gone, r) } }
 
 	for r in collections.array_to_slice(&gone) { sw_unregister(r) }
 }
@@ -639,7 +639,7 @@ sw_remove :: proc(r: ^Sw_Registration) {
 // new version that installs. `waiter`: a register() / update() promise.
 @(private)
 sw_update :: proc(r: ^Sw_Registration, script: string, module: bool, waiter: Maybe(Sw_Waiter), force_network: bool = false) {
-	if w, ok := waiter.?; ok { collections.array_append(&r.registering, w) }
+	if w, ok := waiter.?; ok { _ = collections.array_append(&r.registering, w) }
 	if r.job != base.NIL_HANDLE do return // a check in flight answers them all
 	if the_pages.sw_registry.loader == nil { sw_reject_registering(r, "the service worker's script cannot be fetched now"); return }
 	if script != r.script { memory.free_string(r.script, context.allocator); r.script = (strings.clone(script, context.allocator) or_else "") }
@@ -675,8 +675,8 @@ sw_job_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		r.job_status = res.status
 
 		for h in collections.array_to_slice(&res.headers.list) {
-			if base.ascii_equal_fold(h.name, "content-security-policy") { collections.array_append(&r.job_csp, (strings.clone(h.value, context.allocator) or_else "")) }
-			if base.ascii_equal_fold(h.name, "content-security-policy-report-only") { collections.array_append(&r.job_csp, (strings.concatenate([]string { "\x00", h.value }, context.allocator) or_else "")) }
+			if base.ascii_equal_fold(h.name, "content-security-policy") { _ = collections.array_append(&r.job_csp, (strings.clone(h.value, context.allocator) or_else "")) }
+			if base.ascii_equal_fold(h.name, "content-security-policy-report-only") { _ = collections.array_append(&r.job_csp, (strings.concatenate([]string { "\x00", h.value }, context.allocator) or_else "")) }
 			if base.ascii_equal_fold(h.name, "service-worker-allowed") && !sw_scope_allowed(r, h.value) {
 				memory.free_string(r.job_error, context.allocator)
 				r.job_error = fmt.to_string("SecurityError: the scope {} is not allowed by Service-Worker-Allowed: {}", r.scope, h.value, allocator = context.allocator)
@@ -742,7 +742,7 @@ sw_job_done :: proc(r: ^Sw_Registration, body: []byte) {
 	v.image = (memory.make_slice(byte, len(body), context.allocator) or_else nil)
 	copy(v.image, body)
 
-	for s in collections.array_to_slice(&r.job_csp) { collections.array_append(&v.csp, (strings.clone(s, context.allocator) or_else "")) }
+	for s in collections.array_to_slice(&r.job_csp) { _ = collections.array_append(&v.csp, (strings.clone(s, context.allocator) or_else "")) }
 
 	v.state      = .Parsed
 	r.installing = v
@@ -880,7 +880,7 @@ sw_claim :: proc(r: ^Sw_Registration) {
 	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; id := _me0.key; pg := _me0.value;
 		if pg.closed || sw_is_host(pg) || sw_match(pg.env.location.href, storage_origin_key(pg), true) != r { continue }
 		if pg.web.id > r.after_page || (collections.map_get(&r.claimed, id) or_else {}) { continue }
-		collections.map_set(&r.claimed, id, true)
+		_ = collections.map_set(&r.claimed, id, true)
 		sw_notify_page(pg, 0, nil)
 	}
 }
@@ -893,7 +893,7 @@ sw_try_activate :: proc(r: ^Sw_Registration) {
 	if r.active != nil && !w.skip_waiting && sw_has_clients(r) do return
 	old        := r.active
 	controlled := collections.array_make(^Page, 0, context.temp_allocator)
-	if old != nil { for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; pg := _me0.value; if !pg.closed && sw_controller(pg) == r { collections.array_append(&controlled, pg) } } }
+	if old != nil { for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; pg := _me0.value; if !pg.closed && sw_controller(pg) == r { _ = collections.array_append(&controlled, pg) } } }
 	r.waiting = nil
 	r.active  = w
 	if old != nil { sw_redundant(old) }
@@ -956,8 +956,8 @@ sw_queue_message :: proc(pg: ^Page, version: u64, data: []byte) {
 	for i in 0..<8 { msg[i] = u8(version >> (8 * uint(i))) }
 
 	copy(msg[8:], data)
-	collections.array_append(&q, msg)
-	collections.map_set(&the_pages.sw_registry.inbox, pg.web.id, q)
+	_ = collections.array_append(&q, msg)
+	_ = collections.map_set(&the_pages.sw_registry.inbox, pg.web.id, q)
 	sw_notify_page(pg, 1, nil)
 }
 
@@ -994,10 +994,10 @@ sw_answer :: proc(version, request: u64, ok: bool, text: string) {
 // A client of the registration as a service worker reads it: id TAB url TAB type TAB frameType TAB visibility TAB focused.
 @(private)
 sw_client_line :: proc(b: ^strings.Builder, pg: ^Page, focused_now: bool = false) {
-	if strings.builder_len(b) > 0 { strings.builder_write_byte(b, '\n') }
+	if strings.builder_len(b) > 0 { _ = strings.builder_write_byte(b, '\n') }
 	nested  := pg.frames != nil && pg.frames.nav != nil && pg.frames.nav.parent != nil
 	focused := focused_now || (pg.web.visible && !nested) // (a shown top-level document: the shell shows one tab)
-	fmt.write(b, "{}\t{}\twindow\t{}\t{}\t{}", pg.web.id, pg.env.location.href, nested ?"nested": "top-level", pg.web.visible ?"visible": "hidden", focused ?1: 0)
+	_, _ = fmt.write(b, "{}\t{}\twindow\t{}\t{}\t{}", pg.web.id, pg.env.location.href, nested ?"nested": "top-level", pg.web.visible ?"visible": "hidden", focused ?1: 0)
 }
 
 @(private)
@@ -1047,7 +1047,7 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 				// (a document in the back/forward cache is not a client: it is not fully active)
 				if pg.closed || pg.worker != nil || pg.web.frozen || sw_is_host(pg) || storage_origin_key(pg) != r.origin { continue }
 				if !uncontrolled && sw_controller(pg) != r do continue
-				collections.array_append(&ids, id)
+				_ = collections.array_append(&ids, id)
 			}
 
 			// most recently created first (the order of focus is not known here)
@@ -1065,16 +1065,16 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 
 				for h in collections.array_to_slice(&pg.workers.hosts) {
 					if !h.javascript || h.terminated || h.state != .Running || h.sw != nil || h.shared != nil { continue }
-					if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, '\n') }
-					fmt.write(&b, "{}\t{}\tworker\tnone\thidden\t0", h.client_id, h.url)
+					if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, '\n') }
+					_, _ = fmt.write(&b, "{}\t{}\tworker\tnone\thidden\t0", h.client_id, h.url)
 				}
 			}
 		}
 		if (type == "sharedworker" || type == "all") && uncontrolled {
 			for s in collections.array_to_slice(&the_pages.shared_workers) {
 				if s.gone || s.worker == nil || s.key != r.origin do continue
-				if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, '\n') }
-				fmt.write(&b, "{}\t{}\tsharedworker\tnone\thidden\t0", s.worker.client_id, s.url)
+				if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, '\n') }
+				_, _ = fmt.write(&b, "{}\t{}\tsharedworker\tnone\thidden\t0", s.worker.client_id, s.url)
 			}
 		}
 		sw_answer(v.id, request, true, strings.to_string(&b))
@@ -1115,7 +1115,7 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 		sw_answer(v.id, request, true, strings.to_string(&b))
 	case .Update:
 		v.pending = max(v.pending - 1, 0)
-		collections.array_append(&r.job_requests, v.id << 32 | (request & 0xFFFF_FFFF))
+		_ = collections.array_append(&r.job_requests, v.id << 32 | (request & 0xFFFF_FFFF))
 		v.pending += 1
 		sw_update(r, r.script, r.module, nil, force_network = true)
 	case .Unregister:
@@ -1129,7 +1129,7 @@ sw_request :: proc(v: ^Sw_Version, request: u64, op: Sw_Request_Op, text, extra:
 @(private)
 sw_wait_document :: proc(v: ^Sw_Version, request, after: u64, u: string) {
 	timeout := the_pages.sw_registry.settings != nil ?the_pages.sw_registry.settings.sw.fetch_timeout_ms: 30_000
-	collections.array_append(&the_pages.sw_registry.opens, Sw_Open {version = v.id, .request, .after, url = (strings.clone(u, context.allocator) or_else ""), deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(timeout) * time.Millisecond)})
+	_ = collections.array_append(&the_pages.sw_registry.opens, Sw_Open {version = v.id, .request, .after, url = (strings.clone(u, context.allocator) or_else ""), deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(timeout) * time.Millisecond)})
 	if the_pages.sw_registry.open_timer == base.NIL_HANDLE { the_pages.sw_registry.open_timer = host.set_timer(the_pages.sw_registry.loop, 50, 50, sw_opens_poll, nil) }
 }
 
@@ -1189,7 +1189,7 @@ sw_preload_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Done:
 		f.preload   = base.NIL_HANDLE
 		f.pre_state = 2
-		collections.append_slice(&f.pre_body, ev.data)
+		_ = collections.append_slice(&f.pre_body, ev.data)
 		sw_preload_settle(f)
 	case .Failed:
 		f.preload   = base.NIL_HANDLE
@@ -1251,14 +1251,14 @@ sw_intercept :: proc(t: ^fetch.Task) -> bool {
 	f  := (memory.new(Sw_Fetch, context.allocator) or_else nil)
 	f.loader, f.task, f.id, f.version = t.loader, t.self, id, v.id
 	f.loop = v.host_page.loop
-	collections.map_set(&the_pages.sw_registry.fetches, id, f)
+	_ = collections.map_set(&the_pages.sw_registry.fetches, id, f)
 	timeout := v.host_page.settings.sw.fetch_timeout_ms
 	f.timer  = host.set_timer(f.loop, f64(timeout), 0, sw_fetch_timeout, rawptr(uintptr(id)))
 	m       := sw_event(.Fetch, id)
 	m.text, m.text2 = (strings.clone(t.target.href, context.allocator) or_else ""), (strings.clone(t.method, context.allocator) or_else "")
 	hb := strings.builder_make(0, context.allocator)
 
-	for e in collections.array_to_slice(&t.headers.list) { fmt.write(&hb, "{}: {}\r\n", e.name, e.value) }
+	for e in collections.array_to_slice(&t.headers.list) { _, _ = fmt.write(&hb, "{}: {}\r\n", e.name, e.value) }
 
 	m.text3 = strings.to_string(&hb)
 	if len(t.body) > 0 { m.bytes = (memory.make_slice(byte, len(t.body), context.allocator) or_else nil); copy(m.bytes, t.body) }
@@ -1268,9 +1268,9 @@ sw_intercept :: proc(t: ^fetch.Task) -> bool {
 		// navigation preload: the network request starts now, the worker may use it
 		pairs := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 
-		for e in collections.array_to_slice(&t.headers.list) { collections.array_append(&pairs, fetch.Header_Pair { e.name, e.value }) }
+		for e in collections.array_to_slice(&t.headers.list) { _ = collections.array_append(&pairs, fetch.Header_Pair { e.name, e.value }) }
 
-		collections.array_append(&pairs, fetch.Header_Pair {"Service-Worker-Navigation-Preload", r.preload_header})
+		_ = collections.array_append(&pairs, fetch.Header_Pair {"Service-Worker-Navigation-Preload", r.preload_header})
 		f.pre_state = 1
 		f.preload = fetch.start(t.loader, {
 				request = {url = t.target.href, method = "GET", headers = collections.array_to_slice(&pairs), mode = .Navigate, credentials = .Include,
@@ -1362,7 +1362,7 @@ api_host_service_worker_register :: proc(c: ^Call, script: string, scope: Maybe(
 		if sm := p.web.embedder.storage; sm != nil && sm.ready { dir = sm.dir }
 		r.dir = (strings.clone(dir, context.allocator) or_else "")
 		r.preload_header = (strings.clone("true", context.allocator) or_else "")
-		collections.array_append(&the_pages.sw_registry.regs, r)
+		_ = collections.array_append(&the_pages.sw_registry.regs, r)
 	}
 	if r.via_cache != via_cache { memory.free_string(r.via_cache, context.allocator); r.via_cache = (strings.clone(via_cache, context.allocator) or_else "") }
 	if r.uninstalling { r.uninstalling = false; sw_save(r.dir) } // registered again before it went
@@ -1384,7 +1384,7 @@ api_host_service_worker_ready :: proc(c: ^Call) -> u64 {
 		return pr
 	}
 	if r := sw_match(p.env.location.href, storage_origin_key(p), true); r != nil { promise_resolve(p, pr, i64(r.id)); return pr }
-	collections.array_append(&the_pages.sw_registry.ready, Sw_Waiter {page_id(p), pr})
+	_ = collections.array_append(&the_pages.sw_registry.ready, Sw_Waiter {page_id(p), pr})
 	return pr
 }
 
@@ -1406,8 +1406,8 @@ api_host_service_worker_registration_ids :: proc(c: ^Call) -> string {
 
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) {
 		if r.origin != origin || r.uninstalling do continue
-		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, '\n') }
-		fmt.write(&b, "{}", r.id)
+		if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, '\n') }
+		_, _ = fmt.write(&b, "{}", r.id)
 	}
 
 	return strings.to_string(&b)
@@ -1546,7 +1546,7 @@ api_host_service_worker_take_message :: proc(c: ^Call) -> ([]byte, Api_Error) {
 	if !ok || q.count == 0 { return nil, fail(c, .Not_Found, "no message") }
 	m := q.data[0]
 	collections.ordered_remove(&q, 0)
-	if q.count == 0 { collections.array_destroy(&q); collections.map_remove(&the_pages.sw_registry.inbox, id) } else { collections.map_set(&the_pages.sw_registry.inbox, id, q) }
+	if q.count == 0 { collections.array_destroy(&q); collections.map_remove(&the_pages.sw_registry.inbox, id) } else { _ = collections.map_set(&the_pages.sw_registry.inbox, id, q) }
 	out := (memory.make_slice(byte, len(m), context.temp_allocator) or_else nil)
 	copy(out, m)
 	memory.free_slice(m, context.allocator)
@@ -1576,7 +1576,7 @@ sw_client_message :: proc(p: ^Page, m: ^Worker_Msg) {
 	for i in 0..<8 { data[i] = u8(m.id >> (8 * uint(i))) }
 
 	copy(data[8:], m.bytes)
-	collections.array_append(&g.client_inbox, data)
+	_ = collections.array_append(&g.client_inbox, data)
 	if r := js_realm(p); r != nil {
 		argv := [1]u32 {1}
 		js_call(p, r.inst, "wj_sw_container_event", argv)
@@ -1637,7 +1637,7 @@ sw_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	g := p.worker
 	if Sw_Event_Kind(m.code) == .Ext { ext_worker_event(p, m); return } // an extension's event or answer (ext_realm.odin; frees m)
 	if Sw_Event_Kind(m.code) == .Registration { memory.free_string(g.sw.info, context.allocator); g.sw.info = m.text; m.text = "" }
-	collections.array_append(&g.sw.events, m)
+	_ = collections.array_append(&g.sw.events, m)
 	if r := js_realm(p); r != nil { js_call(p, r.inst, "wj_sw_event", nil) }
 }
 

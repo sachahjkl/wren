@@ -59,13 +59,13 @@ gates_reset :: proc(e: ^Engine) {
 @(private)
 gate_add :: proc(e: ^Engine, list: css.Media_Query_List, parent: u32) -> u32 {
 	if e.gates.count == 0 {
-		collections.array_append(&e.gates, Media_Gate {}) // (0 stands for no gate)
-		collections.array_append(&e.gate_on, true)
-		collections.array_append(&e.gate_touched, false)
+		_ = collections.array_append(&e.gates, Media_Gate {}) // (0 stands for no gate)
+		_ = collections.array_append(&e.gate_on, true)
+		_ = collections.array_append(&e.gate_touched, false)
 	}
-	collections.array_append(&e.gates, Media_Gate {.list, .parent})
-	collections.array_append(&e.gate_on, css.media_matches(list, e.env) && (parent == 0 || e.gate_on.data[parent]))
-	collections.array_append(&e.gate_touched, false)
+	_ = collections.array_append(&e.gates, Media_Gate {.list, .parent})
+	_ = collections.array_append(&e.gate_on, css.media_matches(list, e.env) && (parent == 0 || e.gate_on.data[parent]))
+	_ = collections.array_append(&e.gate_touched, false)
 	return u32(e.gates.count - 1)
 }
 
@@ -115,7 +115,7 @@ restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Th
 	p.gate_probe = touched
 	root        := dom.get(doc, doc.root)
 
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame { h = c }) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { _ = collections.array_append(&stack, Frame { h = c }) }
 
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
@@ -126,17 +126,17 @@ restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Th
 
 		for l in p.lists { if l.count > 0 { hit = true; break } }
 
-		if hit { collections.array_append(&hits, f.h) }
+		if hit { _ = collections.array_append(&hits, f.h) }
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 		if !shadows {
-			for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame { h = ch, bloom = child_bloom }) }
+			for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { _ = collections.array_append(&stack, Frame { h = ch, bloom = child_bloom }) }
 
 			continue
 		}
 
 		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) {
-			collections.array_append(&stack, Frame {h = ch, bloom = child_bloom, ctx = child_ctx(p, f.h, f.ctx, ch)})
+			_ = collections.array_append(&stack, Frame {h = ch, bloom = child_bloom, ctx = child_ctx(p, f.h, f.ctx, ch)})
 		}
 	}
 

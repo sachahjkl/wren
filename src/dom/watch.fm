@@ -17,7 +17,7 @@ Version_Watch :: struct {
 child_watch :: proc(d: ^Document, parent: base.Handle) {
 	w := (collections.get(&d.child_versions, parent) or_else {})
 	w.watchers += 1
-	collections.set(&d.child_versions, parent, w)
+	_ = collections.set(&d.child_versions, parent, w)
 }
 
 child_unwatch :: proc(d: ^Document, parent: base.Handle) {
@@ -41,7 +41,7 @@ child_changed :: #force_inline proc(d: ^Document, parent: base.Handle) {
 attr_watch :: proc(d: ^Document, name: string) {
 	w := (collections.get(&d.attr_versions, name) or_else {})
 	w.watchers += 1
-	collections.set(&d.attr_versions, name, w)
+	_ = collections.set(&d.attr_versions, name, w)
 }
 
 attr_unwatch :: proc(d: ^Document, name: string) {

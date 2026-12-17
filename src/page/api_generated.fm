@@ -849,6 +849,7 @@ Api_URLPatternComponent :: enum i32 {
 }
 
 // The status of a function that raises: 0, or what went wrong. Promise rejections use the same codes.
+@(error)
 Api_Error :: enum i32 {
 	None = 0,
 	Invalid_Handle = -1,

@@ -147,7 +147,7 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 					i += 1
 				}
 			}
-			strings.builder_write_rune(&b, rune(u))
+			_, _ = strings.builder_write_rune(&b, rune(u))
 		}
 
 		return clean_name(strings.to_string(&b))
@@ -155,7 +155,7 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 	// Macintosh Roman and the rest: treat high bytes as Latin-1 code points.
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for c in raw { strings.builder_write_rune(&b, rune(u32(rune(c)))) }
+	for c in raw { _, _ = strings.builder_write_rune(&b, rune(u32(rune(c)))) }
 
 	return clean_name(strings.to_string(&b))
 }
@@ -172,7 +172,7 @@ clean_name :: proc(s: string) -> string {
 	if !has_bad do return t
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for c in t { if c >= 0x20 || c == '\t' { strings.builder_write_rune(&b, rune(u32(c))) } }
+	for c in t { if c >= 0x20 || c == '\t' { _, _ = strings.builder_write_rune(&b, rune(u32(c))) } }
 
 	return strings.trim_space(strings.to_string(&b))
 }

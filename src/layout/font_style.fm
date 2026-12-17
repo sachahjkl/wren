@@ -32,7 +32,7 @@ font_sig :: #force_inline proc(cs: ^style.Computed) -> Font_Sig {
 font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: []Font_Feature, vars: []Font_Variation) {
 	out := collections.array_make(Font_Feature, 8, context.temp_allocator)
 	add :: proc(out: ^collections.Array(Font_Feature), tag: string, v: u32 = 1) {
-		collections.append(out, Font_Feature {{tag[0], tag[1], tag[2], tag[3]}, v})
+		_ = collections.append(out, Font_Feature {{tag[0], tag[1], tag[2], tag[3]}, v})
 	}
 	// text-rendering: optimizeSpeed asks for speed over quality: a browser turns kerning and optional ligatures off,
 	// unless font-kerning / font-variant-ligatures ask for them back below (both lists go to the shaper in order)
@@ -84,7 +84,7 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	case .Super: add(&out, "sups")
 	}
 
-	for f in cs.font_feature_settings { collections.append(&out, Font_Feature { f.tag, f.value }) }
+	for f in cs.font_feature_settings { _ = collections.append(&out, Font_Feature { f.tag, f.value }) }
 
 	if out.count > 0 {
 		feats = (memory.make_slice(Font_Feature, out.count, a) or_else nil)

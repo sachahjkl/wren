@@ -71,6 +71,11 @@ show_bookmarks :: proc(app: ^App, t: ^Tab, address: string) {
 
 // Ctrl+Shift+O, the menu: about:bookmarks in a new tab (or the tab already showing it).
 open_bookmarks :: proc(app: ^App) {
+	ui.frame_effect(window_own(app), app, proc(data: rawptr) { open_bookmarks_page((^App)(data)) })
+}
+
+@(private = "file")
+open_bookmarks_page :: proc(app: ^App) {
 	for x in tabs_all(app) {
 		if x.kind == .Bookmarks { tab_reveal(app, x); return }
 	}
@@ -79,8 +84,35 @@ open_bookmarks :: proc(app: ^App) {
 }
 
 bookmark_open :: proc(app: ^App, t: ^Tab, address: string, new_tab: bool) {
-	a := (strings.clone(address, context.temp_allocator) or_else "")
-	if new_tab || t == nil { tab_open(app, a, origin = .User) } else { navigate(app, t, a, origin = .User) }
+	Effect :: struct { app: ^App, tab: u64, address: string, new_tab: bool }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned := strings.clone(address, allocator) or { return }
+	effect^ = {app, t != nil ?t.id: 0, owned, new_tab || t == nil}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			if effect.new_tab {
+				tab_open(effect.app, effect.address, origin = .User)
+			} else if tab := tab_find(effect.app, effect.tab); tab != nil {
+				navigate(effect.app, tab, effect.address, origin = .User)
+			}
+		})
+}
+
+bookmark_open_folder :: proc(app: ^App, folder: u64, count: int) {
+	Effect :: struct { app: ^App, urls: collections.Array(string) }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	effect^ = {app, collections.array_make(string, count, allocator)}
+	for b in collections.to_slice(&app.bms.items) {
+		if b.parent != folder || b.folder do continue
+		address := strings.clone(b.url, allocator) or { return }
+		if collections.append(&effect.urls, address) != .None do return
+	}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			for address in collections.to_slice(&effect.urls) { tab_open(effect.app, address, origin = .User) }
+		})
 }
 
 ////////////////////////////////
@@ -162,7 +194,15 @@ bookmark_star_chip :: proc(app: ^App, t: ^Tab) {
 		ui.a11y_set(b, {role = .Button, name = on ?i18n.tr("Edit this bookmark"): i18n.tr("Bookmark this page"), toggled = on ?platform.A11y_Toggled.True: platform.A11y_Toggled.False})
 		sig := ui.signal(b)
 		tip(sig, on ?i18n.tr("Edit this bookmark (Ctrl+D)"): i18n.tr("Bookmark this page (Ctrl+D)"))
-		if sig.clicked { bookmark_star(app, t) }
+		if sig.clicked {
+			Effect :: struct { app: ^App, tab: u64 }
+			effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+			effect^ = {app, t.id}
+			ui.frame_effect(&app.bms, effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					if tab := tab_find(effect.app, effect.tab); tab != nil { bookmark_star(effect.app, tab) }
+				})
+		}
 	}
 }
 
@@ -252,7 +292,7 @@ bookmark_rows :: proc(app: ^App, query: string) -> []Bm_Row {
 		for b, i in items {
 			if b.folder do continue
 			if strings.contains((strings.to_lower(b.title, context.temp_allocator) or_else ""), q) || strings.contains((strings.to_lower(b.url, context.temp_allocator) or_else ""), q) {
-				collections.append(&out, Bm_Row {i, 0})
+				_ = collections.append(&out, Bm_Row {i, 0})
 			}
 		}
 
@@ -261,7 +301,7 @@ bookmark_rows :: proc(app: ^App, query: string) -> []Bm_Row {
 	add :: proc(app: ^App, out: ^collections.Array(Bm_Row), parent: u64, depth: int) {
 		for b, i in collections.to_slice(&app.bms.items) {
 			if b.parent != parent do continue
-			collections.append(out, Bm_Row {i, depth})
+			_ = collections.append(out, Bm_Row {i, depth})
 			if b.folder && (collections.get(&app.bview.open, b.id) or_else {}) { add(app, out, b.id, depth + 1) }
 		}
 	}
@@ -365,7 +405,7 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 				ui.space(ui.PAGE_MARGIN)
 			}
 			if row.clicked {
-				if b.folder { collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})); request_frames(app, 2) } else { open_at, new_tab = r.index, .Ctrl in row.mods }
+				if b.folder { _ = collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})); request_frames(app, 2) } else { open_at, new_tab = r.index, .Ctrl in row.mods }
 			}
 			if row.middle_clicked && !b.folder { open_at, new_tab = r.index, true }
 			if row.right_clicked { v.menu_id = b.id; ui.menu_open(menu_key, ui.mouse_pos()) } // (typing finds an item, a folder of Move to)
@@ -383,7 +423,7 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 	// Enter on the active row
 	if v.list.activated && v.list.sel >= 0 && v.list.sel < len(rows) {
 		b := app.bms.items.data[rows[v.list.sel].index]
-		if b.folder { collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})) } else { open_at = rows[v.list.sel].index }
+		if b.folder { _ = collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})) } else { open_at = rows[v.list.sel].index }
 	}
 	if v.list.focused && ui.key_press(.Delete) && v.list.sel >= 0 && v.list.sel < len(rows) {
 		bookmark_remove_asked(app, app.bms.items.data[rows[v.list.sel].index].id)
@@ -401,12 +441,7 @@ bookmark_menu_items :: proc(app: ^App, t: ^Tab, i: int) {
 		for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { n += 1 } }
 
 		if ui.menu_item(fmt.temp("{}###bmm_all", i18n.tr("Open all in new tabs")), disabled = !(n > 0), icon = lucide.FOLDER).clicked {
-			urls := collections.array_make(string, n, context.temp_allocator)
-
-			for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { collections.append(&urls, (strings.clone(x.url, context.temp_allocator) or_else "")) } }
-
-			for u in collections.to_slice(&urls) { tab_open(app, u, origin = .User) }
-
+			bookmark_open_folder(app, b.id, n)
 			return
 		}
 		if ui.menu_item(i18n.tr("Rename…"), icon = lucide.PENCIL).clicked { bookmark_edit_open(app, b.id); return }
@@ -459,10 +494,14 @@ File_Job :: struct {
 @(private = "file") HTML_FILTERS := []platform.File_Filter {{name = "Bookmarks (HTML)", patterns = {"*.html", "*.htm"}}}
 
 // Import: a bookmark file chosen in the system's dialog, read on the blocking pool, merged into the bookmarks.
-bookmarks_import_pick :: proc(app: ^App) { bookmarks_file_job(app, false) }
+bookmarks_import_pick :: proc(app: ^App) {
+	ui.frame_effect(window_own(app), app, proc(data: rawptr) { bookmarks_file_job((^App)(data), false) })
+}
 
 // Export: every bookmark, written to a file chosen in the system's dialog.
-bookmarks_export_pick :: proc(app: ^App) { bookmarks_file_job(app, true) }
+bookmarks_export_pick :: proc(app: ^App) {
+	ui.frame_effect(window_own(app), app, proc(data: rawptr) { bookmarks_file_job((^App)(data), true) })
+}
 
 @(private = "file")
 bookmarks_file_job :: proc(app: ^App, export: bool) {

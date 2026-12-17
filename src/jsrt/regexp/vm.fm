@@ -128,7 +128,7 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			}
 
 		case .Push_Char_Pos:
-			collections.append(&vm.guards, pos)
+			_ = collections.append(&vm.guards, pos)
 
 		case .Check_Advance:
 			last := (collections.pop(&vm.guards) or_else {})
@@ -186,7 +186,7 @@ push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
 	if vm.stack.count >= vm.max_stack do return false
 	snap := (memory.make_slice(int, len(vm.caps), vm.allocator) or_else nil)
 	copy(snap, vm.caps)
-	collections.append(&vm.stack, Backtrack {.pc, .pos, caps = snap, guard_len = vm.guards.count})
+	_ = collections.append(&vm.stack, Backtrack {.pc, .pos, caps = snap, guard_len = vm.guards.count})
 	return true
 }
 

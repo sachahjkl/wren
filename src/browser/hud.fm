@@ -20,6 +20,7 @@ fmt :: #import "std:format"
 #import "trame:platform"
 #import "trame:render"
 #import "trame:ui"
+#import "wb:images"
 config :: #import "trame:config"
 #import "wb:host"
 lay :: #import "wb:layout"
@@ -160,13 +161,13 @@ hud_settings_from_prefs :: proc(p: ^config.Prefs) -> (s: Hud_Settings) {
 	s.bar_visible = config.bool_of(p, "browser.status_bar.visible")
 
 	for name in (strings.split(config.string_of(p, "browser.status_bar.items"), ",", context.temp_allocator) or_else nil) {
-		if item, ok := status_item(strings.trim_space(name)); ok { collections.append(&s.items, item) }
+		if item, ok := status_item(strings.trim_space(name)); ok { _ = collections.append(&s.items, item) }
 	}
 
 	for it in collections.to_slice(&s.items) { s.item_set += { it } }
 
 	for name in (strings.split(config.string_of(p, "browser.status_bar.metrics"), ",", context.temp_allocator) or_else nil) {
-		if metric, ok := status_metric(strings.trim_space(name)); ok { collections.append(&s.metrics, metric) }
+		if metric, ok := status_metric(strings.trim_space(name)); ok { _ = collections.append(&s.metrics, metric) }
 	}
 
 	s.link_preview = config.bool_of(p, "browser.status_bar.link_preview")
@@ -282,12 +283,12 @@ Hud :: struct {
 	style_pass, style_serial: u64,
 	last_frame_ms: f64,
 	nums:        Hud_Numbers,
+	decoder_stats: images.Decoder_Stats,
 	settle:      base.Handle, // wake to bring the numbers to rest after the last frame (a host loop timer)
 	settle_skip: bool, // the frames of that wake are not samples
 	panel_open:  bool,
 	shown:       collections.Array(Shown_Sample), // frames that reached the screen, oldest first (hud_displayed)
 	mono:        font.Font_Id,
-	mono_tried:  bool,
 }
 
 HUD_HISTORY_MIN :: 512 // samples kept at least: frames per second are counted on them
@@ -300,7 +301,7 @@ hud_displayed :: proc(d: render.Displayed_Frame) {
 	lat: f32 = -1
 	if i64(d.input) != 0 && i64(d.shown) > i64(d.input) { lat = f32(f64(i64(d.shown) - i64(d.input)) / 1e6) }
 	now := ui.now_ms()
-	collections.append(&the_app.hud.shown, Shown_Sample {t_ms = now, latency_ms = lat, missed = d.missed})
+	_ = collections.append(&the_app.hud.shown, Shown_Sample {t_ms = now, latency_ms = lat, missed = d.missed})
 	// keep the rate window (and a bound)
 	keep_from := 0
 
@@ -544,7 +545,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 		if s.t_ms < since do break
 		oldest = s.t_ms
 		c     := ui.sample_total(s, CPU_SERIES)
-		collections.append(&cpu, c)
+		_ = collections.append(&cpu, c)
 		n.cpu_mean += c
 		n.cpu_max   = max(n.cpu_max, c)
 		if budget > 0 && c > budget { n.over += 1 }
@@ -552,7 +553,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 		for k in Hud_Series { n.series[k] += s.v[k] }
 
 		if g := s.v[Hud_Series.GPU]; g > 0 {
-			collections.append(&gpu, g)
+			_ = collections.append(&gpu, g)
 			n.gpu_mean += g; n.gpu_max = max(n.gpu_max, g); n.gpu_n += 1
 			if budget > 0 && g > budget { n.gpu_over += 1 }
 		}
@@ -588,7 +589,7 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 		sh       := h.shown.data[i]
 		n.shown  += 1
 		n.missed += int(sh.missed)
-		if sh.latency_ms >= 0 { collections.append(&lat, sh.latency_ms); n.lat_mean += sh.latency_ms; n.lat_max = max(n.lat_max, sh.latency_ms) }
+		if sh.latency_ms >= 0 { _ = collections.append(&lat, sh.latency_ms); n.lat_mean += sh.latency_ms; n.lat_max = max(n.lat_max, sh.latency_ms) }
 	}
 
 	if n.lat_n = lat.count; n.lat_n > 0 {
@@ -671,8 +672,8 @@ fmt_count :: proc(n: int) -> string {
 	lead := len(s) % 3
 
 	for i in 0..<len(s) {
-		if i > 0 && (i - lead) % 3 == 0 && s[i - 1] != '-' { strings.builder_write_byte(&b, ' ') }
-		strings.builder_write_byte(&b, s[i])
+		if i > 0 && (i - lead) % 3 == 0 && s[i - 1] != '-' { _ = strings.builder_write_byte(&b, ' ') }
+		_ = strings.builder_write_byte(&b, s[i])
 	}
 
 	return strings.to_string(&b)
@@ -713,7 +714,7 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 	scan: for i < len(format) {
 		for s in seps {
 			if s != "" && strings.has_prefix(format[i:], s) {
-				collections.append(&parts, Part {format[start:i], sep_before})
+				_ = collections.append(&parts, Part {format[start:i], sep_before})
 				sep_before = s
 				i         += len(s)
 				start      = i
@@ -724,7 +725,7 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 		i += 1
 	}
 
-	collections.append(&parts, Part {format[start:], sep_before})
+	_ = collections.append(&parts, Part {format[start:], sep_before})
 
 	out := strings.builder_make(0, allocator)
 	any := false
@@ -735,10 +736,10 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 
 		for len(s) > 0 {
 			open := strings.index_byte(s, '{')
-			if open < 0 { strings.builder_write_string(&b, s); break }
+			if open < 0 { _, _ = strings.builder_write_string(&b, s); break }
 			close := strings.index_byte(s[open:], '}')
-			if close < 0 { strings.builder_write_string(&b, s); break }
-			strings.builder_write_string(&b, s[:open])
+			if close < 0 { _, _ = strings.builder_write_string(&b, s); break }
+			_, _ = strings.builder_write_string(&b, s[:open])
 			name  := s[open + 1:open + close]
 			known := false
 
@@ -746,17 +747,17 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 				if TITLE_FIELD_NAMES[f] != name do continue
 				known = true
 				if values[f] == "" do continue part
-				strings.builder_write_string(&b, values[f])
+				_, _ = strings.builder_write_string(&b, values[f])
 			}
 
-			if !known { strings.builder_write_string(&b, s[open:open + close + 1]) }
+			if !known { _, _ = strings.builder_write_string(&b, s[open:open + close + 1]) }
 			s = s[open + close + 1:]
 		}
 
 		text := strings.to_string(&b)
 		if strings.trim_space(text) == "" do continue
-		if any { strings.builder_write_string(&out, p.sep) }
-		strings.builder_write_string(&out, text)
+		if any { _, _ = strings.builder_write_string(&out, p.sep) }
+		_, _ = strings.builder_write_string(&out, text)
 		any = true
 	}
 
@@ -823,10 +824,7 @@ hud_title :: proc(app: ^App, now: f64) {
 ////////////////////////////////
 // Monospace digits
 
-// The monospace font of the status bar's numbers (Consolas, else the toolkit's embedded one), loaded when first shown.
+// The font preload worker already loaded the monospace face used by the status bar's numbers.
 hud_mono :: proc(app: ^App) {
-	if app.hud.mono_tried do return
-	app.hud.mono_tried = true
-	id, ok, _         := font.load_system_or_embedded(&app.fonts, platform.system_font_path("consola.ttf"), font.FALLBACK_MONO_DATA)
-	if ok { app.hud.mono = id; active_window(app).ui.mono_font = id }
+	if state := ui.current_state(); state != nil && app.hud.mono != 0 { state.mono_font = app.hud.mono }
 }

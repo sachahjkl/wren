@@ -48,6 +48,7 @@ Ext_Toolbar :: struct {
 
 ext_toolbar_destroy :: proc(app: ^App) {
 	tb := &app.ext.toolbar
+	ui.frame_effects_cancel(tb)
 	if tb.port != 0 { images.port_close(tb.port) }
 
 	for _me0 in tb.icons.entries { if _me0.state != .Occupied do continue; ic := _me0.value;
@@ -68,16 +69,31 @@ ext_toolbar_destroy :: proc(app: ^App) {
 ext_icon_texture :: proc(app: ^App, address: string) -> (render.Texture, bool) {
 	tb := &app.ext.toolbar
 	if ic := (collections.get(&tb.icons, address) or_else {}); ic != nil { return ic.tex, ic.state == .Ready }
+	Effect :: struct { app: ^App, address: string }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return 0, false }
+	owned := strings.clone(address, allocator) or { return 0, false }
+	effect^ = {app, owned}
+	ui.frame_effect(tb, effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			ext_icon_load(effect.app, effect.address)
+		})
+	return 0, false
+}
+
+@(private = "file")
+ext_icon_load :: proc(app: ^App, address: string) {
+	tb := &app.ext.toolbar
+	if _, exists := collections.get(&tb.icons, address); exists do return
 	ic    := (memory.new(Ext_Icon, context.allocator) or_else nil)
 	ic.app = app
 	ic.url = (strings.clone(address, context.allocator) or_else "")
-	collections.set(&tb.icons, ic.url, ic)
+	_ = collections.set(&tb.icons, ic.url, ic)
 	// (no initiator: the browser itself asks, which the scheme lets read any file of the extension)
 	ic.task = fetch.start(&app.loader, {
 			request = {url = address, mode = .No_Cors, credentials = .Omit, redirect = .Error, destination = .Image, max_body = EXT_ICON_MAX_BYTES},
 			on_event = ext_icon_event, user = ic, collect = true,
 		})
-	return 0, false
 }
 
 @(private = "file")
@@ -210,12 +226,22 @@ ext_button :: proc(app: ^App, t: ^Tab, e: ^extensions.Extension) {
 	tip(sig, title != "" ?title: e.image.manifest.name)
 	if ep := app.ext.popup; ep != nil && ep.ext == e.id { ext_popup_build(app, b.rect) } // ext_popup.odin: its panel, under the button
 	if sig.clicked && e.action.enabled {
-		if popup != "" {
-			ext_open_popup(app, e, popup)
-		} else {
-			// action.onClicked with the tab (its URL only when the extension may see it: page side decides on calls; here the id)
-			page.ext_emit(e.id, "action.onClicked", fmt.temp(`[{{"id":{}}}]`, tab_id))
-		}
+		Effect :: struct { app: ^App, id, popup: string, tab: u64 }
+		allocator := ui.frame_effect_allocator()
+		effect := memory.new(Effect, allocator) or { return }
+		id := strings.clone(e.id, allocator) or { return }
+		popup_copy := strings.clone(popup, allocator) or { return }
+		effect^ = {app, id, popup_copy, tab_id}
+		ui.frame_effect(&app.ext, effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				extension := extensions.registry_find(ext_reg(effect.app), effect.id)
+				if extension == nil || !extension.enabled || !extension.action.enabled do return
+				if effect.popup != "" {
+					ext_open_popup(effect.app, extension, effect.popup)
+				} else {
+					page.ext_emit(effect.id, "action.onClicked", fmt.temp(`[{{"id":{}}}]`, effect.tab))
+				}
+			})
 	}
 }
 

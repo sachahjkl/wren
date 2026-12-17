@@ -445,10 +445,10 @@ art_sources_list :: proc() -> []string {
 
 	for part in (strings.split(s, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
-		if t == "cleveland" || t == "commons" { collections.append(&out, t) }
+		if t == "cleveland" || t == "commons" { _ = collections.append(&out, t) }
 	}
 
-	if out.count == 0 { collections.append(&out, "cleveland") }
+	if out.count == 0 { _ = collections.append(&out, "cleveland") }
 	return collections.to_slice(&out)
 }
 
@@ -538,7 +538,7 @@ art_cleveland_parse :: proc(body: []byte) -> int {
 			license   = (strings.clone("CC0", context.allocator) or_else ""),
 			.size,
 		}
-		collections.append(&the_app.art.candidates, c)
+		_ = collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 
@@ -660,7 +660,7 @@ art_commons_parse :: proc(body: []byte) -> int {
 			record    = (strings.concatenate([]string {"https://commons.wikimedia.org/wiki/", url.percent_encoded(title, url.UNRESERVED)}, context.allocator) or_else ""),
 			license   = (strings.clone(license == "" ?"Public domain": license, context.allocator) or_else ""),
 		}
-		collections.append(&the_app.art.candidates, c)
+		_ = collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 
@@ -698,7 +698,7 @@ art_commons_strip_html :: proc(s: string) -> string {
 		switch c {
 		case '<': in_tag = true
 		case '>': in_tag = false
-		case: if !in_tag { strings.builder_write_rune(&sb, rune(u32(c))) }
+		case: if !in_tag { _, _ = strings.builder_write_rune(&sb, rune(u32(c))) }
 		}
 	}
 
@@ -873,7 +873,7 @@ art_encode_work :: proc(data: rawptr) {
 		format = ART_CACHE_FORMAT, id = c.id, file = name, source = c.source, title = c.title, artist = c.artist, date = c.date, museum = c.museum, record = c.record,
 		license = c.license, width = w, height = h, bytes = i64(len(kept)), fetched = fetched_s,
 	}
-	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.builder_make(0, _a); _q :: proc(_bb: ^strings.Builder, _aa: Allocator, _s: string) { strings.builder_write_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.builder_write_string(_bb, "\\\""); case '\\': strings.builder_write_string(_bb, "\\\\"); case '\n': strings.builder_write_string(_bb, "\\n"); case '\r': strings.builder_write_string(_bb, "\\r"); case '\t': strings.builder_write_string(_bb, "\\t"); case: if _c < 0x20 { strings.builder_write_string(_bb, fmt.to_string("\\u{:04x}", int(_c), allocator = _aa)) } else { strings.builder_write_byte(_bb, _c) } } }; strings.builder_write_byte(_bb, '"') }; strings.builder_write_byte(&_b, '{'); _q(&_b, _a, "format"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.format); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "id"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.id); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "file"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.file); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "source"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.source); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "title"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.title); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "artist"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.artist); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "date"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.date); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "museum"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.museum); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "record"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.record); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "license"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.license); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "width"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.width); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "height"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.height); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "bytes"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.bytes); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "fetched"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.fetched); strings.builder_write_byte(&_b, '}'); return transmute([]u8) strings.to_string(&_b), json.Parse_Error {} })(j.item, context.temp_allocator) // (the image's name, not its path: the folder may move with the profile)
+	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.builder_make(0, _a); _q :: proc(_bb: ^strings.Builder, _aa: Allocator, _s: string) { _ = strings.builder_write_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': _, _ = strings.builder_write_string(_bb, "\\\""); case '\\': _, _ = strings.builder_write_string(_bb, "\\\\"); case '\n': _, _ = strings.builder_write_string(_bb, "\\n"); case '\r': _, _ = strings.builder_write_string(_bb, "\\r"); case '\t': _, _ = strings.builder_write_string(_bb, "\\t"); case: if _c < 0x20 { _, _ = strings.builder_write_string(_bb, fmt.to_string("\\u{:04x}", int(_c), allocator = _aa)) } else { _ = strings.builder_write_byte(_bb, _c) } } }; _ = strings.builder_write_byte(_bb, '"') }; _ = strings.builder_write_byte(&_b, '{'); _q(&_b, _a, "format"); _ = strings.builder_write_byte(&_b, ':'); _, _ = fmt.write(&_b, "{}", _val.format); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "id"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.id); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "file"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.file); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "source"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.source); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "title"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.title); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "artist"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.artist); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "date"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.date); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "museum"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.museum); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "record"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.record); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "license"); _ = strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.license); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "width"); _ = strings.builder_write_byte(&_b, ':'); _, _ = fmt.write(&_b, "{}", _val.width); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "height"); _ = strings.builder_write_byte(&_b, ':'); _, _ = fmt.write(&_b, "{}", _val.height); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "bytes"); _ = strings.builder_write_byte(&_b, ':'); _, _ = fmt.write(&_b, "{}", _val.bytes); _ = strings.builder_write_byte(&_b, ','); _q(&_b, _a, "fetched"); _ = strings.builder_write_byte(&_b, ':'); _, _ = fmt.write(&_b, "{}", _val.fetched); _ = strings.builder_write_byte(&_b, '}'); return transmute([]u8) strings.to_string(&_b), json.Parse_Error {} })(j.item, context.temp_allocator) // (the image's name, not its path: the folder may move with the profile)
 	j.item.file = (strings.concatenate([]string {j.dir, "/", name}, context.allocator) or_else "")
 	if merr.kind != .None do return
 	if !host.file_put(j.writer, j.item.file, kept) do return
@@ -895,7 +895,7 @@ art_encode_done :: proc(data: rawptr) {
 	}
 	it := (memory.new(Art_Item, context.allocator) or_else nil)
 	it^ = j.item
-	collections.append(&app.art.ready, it)
+	_ = collections.append(&app.art.ready, it)
 	art_fill_waiting(app) // an art new tab that showed no painting yet shows this one
 	request_frames(app, 1)
 	art_continue()
@@ -936,7 +936,7 @@ art_scan_work :: proc(data: rawptr) {
 
 	for e in entries {
 		if e.type == .Directory || !strings.has_suffix(e.name, ".json") do continue
-		if it := art_item_read(j.dir, e.fullpath); it != nil { collections.append(&found, it) }
+		if it := art_item_read(j.dir, e.fullpath); it != nil { _ = collections.append(&found, it) }
 	}
 
 	slice.sort_by(collections.to_slice(&found), proc(a, b: ^Art_Item) -> bool { return a.fetched > b.fetched }) // the newest stay
@@ -945,7 +945,7 @@ art_scan_work :: proc(data: rawptr) {
 	for it in collections.to_slice(&found) {
 		if j.items.count < j.window && total + it.bytes <= j.max_bytes {
 			total += it.bytes
-			collections.append(&j.items, it)
+			_ = collections.append(&j.items, it)
 		} else {
 			art_item_destroy(it)
 			memory.free(it, context.allocator)
@@ -1029,7 +1029,7 @@ art_scan_done :: proc(data: rawptr) {
 	app.art.scan  = .Done
 
 	for it in collections.to_slice(&j.items) {
-		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.free(it, context.allocator) } else { collections.append(&app.art.ready, it) }
+		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.free(it, context.allocator) } else { _ = collections.append(&app.art.ready, it) }
 	}
 
 	has_items := j.items.count > 0 && j.gen == app.art.gen
@@ -1133,7 +1133,7 @@ art_clear_cache :: proc() {
 		host.run_blocking(&the_app.blocking, proc(data: rawptr) {
 				j := (^Art_Sweep)(data)
 				if entries, rerr := os.read_directory(j.dir, context.temp_allocator); rerr == .None {
-					for e in entries { if e.type != .Directory { collections.append(&j.files, (strings.clone(e.fullpath, context.allocator) or_else "")) } }
+					for e in entries { if e.type != .Directory { _ = collections.append(&j.files, (strings.clone(e.fullpath, context.allocator) or_else "")) } }
 				}
 				memory.free_all(context.temp_allocator)
 			}, proc(data: rawptr) {
@@ -1169,7 +1169,7 @@ art_pick :: proc(landscape: bool) -> ^Art_Item {
 		for it in collections.to_slice(&the_app.art.ready) { if best == nil || it.fetched < best.fetched { best = it } }
 	}
 	// remember the pick so it does not repeat at once; cap the ring at the window size
-	collections.append(&the_app.art.recent, (strings.clone(best.id, context.allocator) or_else ""))
+	_ = collections.append(&the_app.art.recent, (strings.clone(best.id, context.allocator) or_else ""))
 
 	for the_app.art.recent.count > max(the_app.art.cfg.window, 1) { memory.free(the_app.art.recent.data[0], context.allocator); collections.ordered_remove(&the_app.art.recent, 0) }
 
@@ -1261,8 +1261,8 @@ art_safe_stem :: proc(id: string) -> string {
 
 	for c in id {
 		switch c {
-		case 'a'..='z', 'A'..='Z', '0'..='9', '-', '_', '.': strings.builder_write_rune(&sb, rune(u32(c)))
-		case: strings.builder_write_byte(&sb, '_')
+		case 'a'..='z', 'A'..='Z', '0'..='9', '-', '_', '.': _, _ = strings.builder_write_rune(&sb, rune(u32(c)))
+		case: _ = strings.builder_write_byte(&sb, '_')
 		}
 		if strings.builder_len(&sb) >= 120 do break
 	}

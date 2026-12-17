@@ -392,7 +392,7 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		positions := collections.array_make(Length, 0, context.temp_allocator)
 
 		for it in items {
-			if p, ok := stop_position(cx, it, angular); ok { collections.array_append(&positions, p); continue }
+			if p, ok := stop_position(cx, it, angular); ok { _ = collections.array_append(&positions, p); continue }
 			o     := single(it)
 			c, ok := parse_color(cx, o)
 			if !ok || have_col do return nil, false
@@ -402,17 +402,17 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		if !have_col {
 			// a color hint: one position, between two color stops
 			if positions.count != 1 || stops.count == 0 || stops.data[stops.count - 1].hint { return nil, false }
-			collections.array_append(&stops, Color_Stop {pos = positions.data[0], hint = true})
+			_ = collections.array_append(&stops, Color_Stop {pos = positions.data[0], hint = true})
 			continue
 		}
 		if positions.count > 2 do return nil, false
-		if positions.count == 0 { collections.array_append(&stops, Color_Stop { color = col, pos = auto_length }) }
+		if positions.count == 0 { _ = collections.array_append(&stops, Color_Stop { color = col, pos = auto_length }) }
 
-		for p in collections.array_to_slice(&positions) { collections.array_append(&stops, Color_Stop { color = col, pos = p }) }
+		for p in collections.array_to_slice(&positions) { _ = collections.array_append(&stops, Color_Stop { color = col, pos = p }) }
 	}
 
 	if stops.count == 0 || stops.data[stops.count - 1].hint do return nil, false
-	if stops.count == 1 { collections.array_append(&stops, stops.data[0]) } // one stop paints a solid color
+	if stops.count == 1 { _ = collections.array_append(&stops, stops.data[0]) } // one stop paints a solid color
 	g.stops = collections.array_to_slice(&stops)
 	return g, true
 }
@@ -488,7 +488,7 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		s.color = c
 		// WebKit sorts the stops by position; an insertion keeps the order of equal ones
 		i := stops.count
-		collections.array_append(&stops, s)
+		_ = collections.array_append(&stops, s)
 
 		for i > 0 && stops.data[i - 1].at > s.at { stops.data[i] = stops.data[i - 1]; i -= 1 }
 
@@ -498,9 +498,9 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	switch stops.count {
 	case 0:
 		// no stop paints nothing
-		collections.append_slice(&stops, []Webkit_Stop {Webkit_Stop {0, {}}, Webkit_Stop {1, {}}})
+		_ = collections.append_slice(&stops, []Webkit_Stop {Webkit_Stop {0, {}}, Webkit_Stop {1, {}}})
 	case 1:
-		collections.array_append(&stops, stops.data[0])
+		_ = collections.array_append(&stops, stops.data[0])
 	}
 	out := (memory.make_slice(Color_Stop, stops.count, cx.alloc) or_else nil)
 
@@ -803,14 +803,14 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 		switch it.kind {
 		case .Token:
 			#partial switch it.tok.kind {
-			case .String: collections.array_append(&parts, Content_Part {kind = .Text, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
-			case .Url: collections.array_append(&parts, Content_Part {kind = .Url, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
+			case .String: _ = collections.array_append(&parts, Content_Part {kind = .Text, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
+			case .Url: _ = collections.array_append(&parts, Content_Part {kind = .Url, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
 			case .Ident:
 				switch base.ascii_lower(it.tok.text) {
-				case "open-quote": collections.array_append(&parts, Content_Part {kind = .Open_Quote})
-				case "close-quote": collections.array_append(&parts, Content_Part {kind = .Close_Quote})
-				case "no-open-quote": collections.array_append(&parts, Content_Part {kind = .No_Open_Quote})
-				case "no-close-quote": collections.array_append(&parts, Content_Part {kind = .No_Close_Quote})
+				case "open-quote": _ = collections.array_append(&parts, Content_Part {kind = .Open_Quote})
+				case "close-quote": _ = collections.array_append(&parts, Content_Part {kind = .Close_Quote})
+				case "no-open-quote": _ = collections.array_append(&parts, Content_Part {kind = .No_Open_Quote})
+				case "no-close-quote": _ = collections.array_append(&parts, Content_Part {kind = .No_Close_Quote})
 				case: return {}, false
 				}
 			case .Delim:
@@ -830,7 +830,7 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 					fb := split_items(args[1])
 					if len(fb) == 1 && tok_is(fb[0], .String) { part.sep = (strings.clone(fb[0].tok.text, cx.alloc) or_else "") }
 				}
-				collections.array_append(&parts, part)
+				_ = collections.array_append(&parts, part)
 			case "counter":
 				if len(args) < 1 || len(args) > 2 do return {}, false
 				name := split_items(args[0])
@@ -841,7 +841,7 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 					if !ok do return {}, false
 					part.style = st
 				}
-				collections.array_append(&parts, part)
+				_ = collections.array_append(&parts, part)
 			case "counters":
 				if len(args) < 2 || len(args) > 3 do return {}, false
 				name := split_items(args[0])
@@ -853,9 +853,9 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 					if !ok do return {}, false
 					part.style = st
 				}
-				collections.array_append(&parts, part)
+				_ = collections.array_append(&parts, part)
 			case "url":
-				for a in it.children { if tok_is(a, .String) { collections.array_append(&parts, Content_Part { kind = .Url, text = (strings.clone(a.tok.text, cx.alloc) or_else "") }); break } }
+				for a in it.children { if tok_is(a, .String) { _ = collections.array_append(&parts, Content_Part { kind = .Url, text = (strings.clone(a.tok.text, cx.alloc) or_else "") }); break } }
 			case: return {}, false
 			}
 		case .Block: return {}, false
@@ -937,7 +937,7 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 			op.has_value = true
 			i += 1
 		}
-		collections.array_append(&out, op)
+		_ = collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
 		if out.count > cx.settings.counters_max_ops do return nil, false
 	}
@@ -956,7 +956,7 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 	out := collections.array_make(Filter_Op, 0, cx.alloc)
 
 	for it in items {
-		if tok_is(it, .Url) { collections.array_append(&out, Filter_Op { kind = .Url, url = (strings.clone(it.tok.text, cx.alloc) or_else "") }); continue }
+		if tok_is(it, .Url) { _ = collections.array_append(&out, Filter_Op { kind = .Url, url = (strings.clone(it.tok.text, cx.alloc) or_else "") }); continue }
 		if it.kind != .Function do return nil, false
 		name := base.ascii_lower(it.tok.text)
 		args := split_items(it.children)
@@ -1008,7 +1008,7 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 			}
 		case: return nil, false
 		}
-		collections.array_append(&out, op)
+		_ = collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
 		if out.count > cx.settings.counters_max_ops do return nil, false
 	}
@@ -1164,7 +1164,7 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 				x, ok1 := length_of(cx, xy[0], {.Percent, .Negative})
 				y, ok2 := length_of(cx, xy[1], {.Percent, .Negative})
 				if !ok1 || !ok2 do return {}, false
-				collections.array_append(&pts, [2]Length {x, y})
+				_ = collections.array_append(&pts, [2]Length {x, y})
 			}
 
 			if pts.count < 1 do return {}, false

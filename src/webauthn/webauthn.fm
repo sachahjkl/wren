@@ -240,6 +240,7 @@ Cancel_Token :: struct {
 // One ceremony: everything it allocates, so that the end is a single free.
 Ceremony :: struct {
 	arena:    base.Arena,
+	allocator: Allocator,
 	kind:     Ceremony_Kind,
 	creation: Creation_Options,
 	request:  Request_Options,
@@ -250,10 +251,10 @@ Ceremony :: struct {
 	status:   Status,
 }
 
-ceremony_make :: proc(kind: Ceremony_Kind) -> ^Ceremony {
-	c, _  := memory.new(Ceremony, context.allocator)
-	c.kind = kind
-	if !base.arena_init_growing(&c.arena) { memory.free(c, context.allocator); return nil }
+ceremony_make :: proc(kind: Ceremony_Kind, allocator: Allocator = context.allocator) -> ^Ceremony {
+	c := memory.new(Ceremony, allocator) or { return nil }
+	c.kind, c.allocator = kind, allocator
+	if !base.arena_init_growing(&c.arena) { memory.free(c, allocator); return nil }
 	return c
 }
 
@@ -263,5 +264,5 @@ ceremony_destroy :: proc(c: ^Ceremony) {
 	if c == nil do return
 	if c.cancel.cleanup != nil { c.cancel.cleanup(&c.cancel) }
 	base.arena_destroy(&c.arena)
-	memory.free(c, context.allocator)
+	memory.free(c, c.allocator)
 }

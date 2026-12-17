@@ -319,7 +319,7 @@ scripts_start :: proc(p: ^Page) {
 	order := collections.array_make(Reveal_Item, int(d.nodes.count), context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for ch := dom.get(d, d.root).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
+	for ch := dom.get(d, d.root).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.array_append(&stack, ch) }
 
 	first := -1
 
@@ -334,9 +334,9 @@ scripts_start :: proc(p: ^Page) {
 			scripts_preload(p, cur)
 			compile_inline_ahead(p, cur)
 		}
-		collections.array_append(&order, Reveal_Item {cur, n.parent})
+		_ = collections.array_append(&order, Reveal_Item {cur, n.parent})
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.array_append(&stack, ch) }
 	}
 
 	// what is there already: its event handler attributes
@@ -447,11 +447,11 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 		// the script's text comes with it: the end tag is after its descendants (an SVG script's markup may hold other
 		// SVG scripts, prepared at their own end tags: before it, innermost first)
 		inside := collections.array_make(base.Handle, 4, context.temp_allocator)
-		collections.array_append(&inside, it.node)
+		_ = collections.array_append(&inside, it.node)
 
 		for ps.next < end && slice.contains(collections.array_to_slice(&inside), ps.queue.data[ps.next].parent) {
 			reveal_node(p, ps.queue.data[ps.next])
-			collections.array_append(&inside, ps.queue.data[ps.next].node)
+			_ = collections.array_append(&inside, ps.queue.data[ps.next].node)
 			ps.next += 1
 		}
 
@@ -460,7 +460,7 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 		// (in the order of their end tags: the subtree after its children, children in order)
 		Visit :: struct { node: base.Handle, done: bool }
 		order := collections.array_make(Visit, inside.count, context.temp_allocator)
-		collections.array_append(&order, Visit {node = it.node})
+		_ = collections.array_append(&order, Visit {node = it.node})
 
 		for order.count > 0 {
 			v := (collections.array_pop(&order) or_else {})
@@ -473,9 +473,9 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 				if p.closed do return
 				continue
 			}
-			collections.array_append(&order, Visit {node = v.node, done = true})
+			_ = collections.array_append(&order, Visit {node = v.node, done = true})
 
-			for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&order, Visit { node = c }) }
+			for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { _ = collections.array_append(&order, Visit { node = c }) }
 		}
 	}
 
@@ -560,7 +560,7 @@ script_text :: proc(d: ^dom.Document, el: base.Handle, allocator: Allocator = co
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
 		if cn == nil do break
-		if cn.kind == .Text { strings.builder_write_string(&sb, cn.text) }
+		if cn.kind == .Text { _, _ = strings.builder_write_string(&sb, cn.text) }
 		c = cn.next
 	}
 
@@ -583,7 +583,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	// that does not start now (no text yet, a type that is no script's) is prepared again as a script's own would be, and
 	// is force-async then
 	flags -= {.Parser_Inserted}
-	collections.map_set(&s.flags, el, flags)
+	_ = collections.map_set(&s.flags, el, flags)
 	n := dom.get(d, el)
 	if n == nil do return
 	if the_pages.embedder.before_script != nil { the_pages.embedder.before_script(the_pages.embedder.user, p, el); if n = dom.get(d, el); n == nil { return } }
@@ -593,7 +593,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	if !parser_inserted && !dom.is_connected(d, el) do return
 	kind, ok := script_kind_of(d, el)
 	if !ok do return
-	collections.map_set(&s.flags, el, flags + {.Already_Started} + (parser_inserted ? {.Parser_Inserted}: {}))
+	_ = collections.map_set(&s.flags, el, flags + {.Already_Started} + (parser_inserted ? {.Parser_Inserted}: {}))
 	if !js_enabled(p) do return
 	_, nomodule := dom.get_attribute(d, el, "nomodule")
 	if nomodule && kind == .Classic do return
@@ -627,7 +627,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	_, sc.async_    = dom.get_attribute(d, el, "async")
 	_, sc.defer_    = dom.get_attribute(d, el, "defer")
 	is_force_async := !parser_inserted && force_async(flags)
-	collections.array_append(&s.scripts, sc)
+	_ = collections.array_append(&s.scripts, sc)
 
 	if kind == .Import_Map {
 		// an inline import map is registered when it "executes" (at once); an external one is an error
@@ -639,7 +639,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 			log(p, .Error, "<script type=importmap src>: external import maps are not supported by HTML")
 			return
 		}
-		collections.append_slice(&sc.source, transmute([]byte) text)
+		_ = collections.append_slice(&sc.source, transmute([]byte) text)
 		sc.state = .Ready
 		script_execute(p, sc)
 		return
@@ -671,7 +671,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	} else {
 		sc.url = (strings.clone(p.env.location.href, context.allocator) or_else "")
 		if kind == .Classic {
-			collections.append_slice(&sc.source, transmute([]byte) text)
+			_ = collections.append_slice(&sc.source, transmute([]byte) text)
 			sc.state = .Ready
 		} else {
 			sc.state = .Fetching
@@ -685,14 +685,14 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 		if !sc.async_ && !is_force_async {
 			switch {
 			case parser_inserted && (kind == .Module || sc.defer_):
-				collections.array_append(&s.deferred, sc)
+				_ = collections.array_append(&s.deferred, sc)
 			case parser_inserted && kind == .Classic:
 				ps.pending = sc
 			case:
-				collections.array_append(&s.in_order, sc)
+				_ = collections.array_append(&s.in_order, sc)
 			}
 		} else {
-			collections.array_append(&s.asap, sc)
+			_ = collections.array_append(&s.asap, sc)
 		}
 		return
 	}
@@ -769,11 +769,11 @@ script_decode :: proc(p: ^Page, sc: ^Page_Script, f: ^Script_Fetch) {
 		for c in b { if c >= 0x80 { as_is = false; break } }
 	}
 	if !marked && as_is {
-		collections.append_slice(&sc.source, b)
+		_ = collections.append_slice(&sc.source, b)
 		return
 	}
 	d, ok := html.decode_document(b, f.charset, fallback, context.temp_allocator, prescan_meta = false)
-	collections.append_slice(&sc.source, (ok ?d.text: b))
+	_ = collections.append_slice(&sc.source, (ok ?d.text: b))
 }
 
 @(private)
@@ -1152,7 +1152,7 @@ script_fetch_start :: proc(p: ^Page, u: string, cors: Cors_Setting, nonce: strin
 	f.state = .Fetching
 	f.parser_inserted = parser_inserted
 	f.span_start      = base.span_now()
-	collections.array_append(&s.fetches, f)
+	_ = collections.array_append(&s.fetches, f)
 	mode := cors == .No_Cors ?fetch.Mode.No_Cors: fetch.Mode.Cors
 	cred := cors == .Anonymous ?fetch.Credentials.Same_Origin: fetch.Credentials.Include
 	f.task = fetch.start(p.loader, {
@@ -1197,7 +1197,7 @@ script_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 			f.state = .Failed
 			log(p, .Error, fmt.temp("script {}: {}", f.url, f.error))
 		} else {
-			collections.append_slice(&f.bytes, ev.data)
+			_ = collections.append_slice(&f.bytes, ev.data)
 			f.state        = .Ready
 			f.span_arrived = base.span_now()
 			compile_offthread(p, f)
@@ -1388,11 +1388,11 @@ hook_inserted :: proc(user: rawptr, d: ^dom.Document, node: base.Handle) {
 
 	for cur := node; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, node) {
 		c := dom.get(d, cur)
-		if _, ok := is_frame_container(c); ok { collections.array_append(&found, cur); continue }
-		if is_script_element(c) && (d.shadow_roots.count == 0 || dom.containing_shadow_root(d, cur) == own_tree) { collections.array_append(&found, cur) }
+		if _, ok := is_frame_container(c); ok { _ = collections.array_append(&found, cur); continue }
+		if is_script_element(c) && (d.shadow_roots.count == 0 || dom.containing_shadow_root(d, cur) == own_tree) { _ = collections.array_append(&found, cur) }
 		if c != nil && c.kind == .Element && c.name == "link" && connected && !p.render.painted && s.write_depth == 0 {
 			// one a script inserts before the first paint does not block it (render_blocking.odin; document.write's markup goes through the parser: its links are the parser's)
-			collections.map_set(&s.inserted_links, cur, true)
+			_ = collections.map_set(&s.inserted_links, cur, true)
 		}
 	}
 

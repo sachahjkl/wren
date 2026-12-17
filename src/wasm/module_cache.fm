@@ -254,7 +254,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 		return nil, ""
 	}
 	inf, _ := memory.new(Inflight_Compile, context.allocator)
-	collections.set(&cache.inflight, key, inf)
+	_ = collections.set(&cache.inflight, key, inf)
 	sync.mutex_unlock(&cache.lock)
 
 	finished := false
@@ -351,7 +351,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	ensure_pre(c)
 	if cache.max_bytes > 0 {
 		c.in_map = true
-		collections.set(&cache.entries, key, c)
+		_ = collections.set(&cache.entries, key, c)
 		cache.total += c.code_bytes + MODULE_BYTES
 		evict_memory()
 	}

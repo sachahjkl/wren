@@ -168,7 +168,7 @@ forms_plan_navigation :: proc(user: rawptr, s: ^forms.Submission) {
 		forms.submission_destroy(pf.pending.data[i].s)
 		collections.ordered_remove(&pf.pending, i)
 	}
-	collections.array_append(&pf.pending, Planned_Navigation {.s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
+	_ = collections.array_append(&pf.pending, Planned_Navigation {.s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
 	forms_navigation_soon(p)
 }
 
@@ -205,7 +205,7 @@ forms_navigation_soon :: proc(p: ^Page) {
 					pf = p.formctl
 					if planned_for(pf, e.s.target) >= 0 { forms.submission_destroy(e.s); continue } // the event's listener submitted again there: that one goes
 					e.announced = true
-					collections.insert(&pf.pending, waiting, e)
+					_ = collections.insert(&pf.pending, waiting, e)
 				}
 				// (a frame of the tab: neither the tab's concern nor its embedder's)
 				s      := e.s
@@ -667,13 +667,13 @@ api_host_element_set_form_value :: proc(c: ^Call, element: Api_Element, kind: u3
 	switch kind {
 	case FACE_VALUE_NULL:
 	case FACE_VALUE_STRING:
-		collections.array_append(&list, forms.Entry {name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
+		_ = collections.array_append(&list, forms.Entry {name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	case FACE_VALUE_ENTRIES, FACE_VALUE_FILE:
 		fd := formdata_get(c.page, entries)
 		if fd == nil do break
 
 		for e in collections.array_to_slice(&fd.entries) {
-			collections.array_append(&list, forms.entry_clone(e))
+			_ = collections.array_append(&list, forms.entry_clone(e))
 			if kind == FACE_VALUE_FILE do break
 		}
 	}

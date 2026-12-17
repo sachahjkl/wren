@@ -186,14 +186,14 @@ format_date :: proc(s: string, with_day: bool) -> (string, bool) {
 	month := MONTHS_ABBR[m - 1]
 	if !with_day {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&b, month); strings.builder_write_byte(&b, ' '); strings.builder_write_i64(&b, i64(i64(y)))
+		_, _ = strings.builder_write_string(&b, month); _ = strings.builder_write_byte(&b, ' '); _, _ = strings.builder_write_i64(&b, i64(i64(y)))
 		return strings.to_string(&b), true
 	}
 	d, ok3 := num(parts[2])
 	if !ok3 || d < 1 || d > 31 do return "", false
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_i64(&b, i64(i64(d))); strings.builder_write_byte(&b, ' ')
-	strings.builder_write_string(&b, month); strings.builder_write_byte(&b, ' '); strings.builder_write_i64(&b, i64(i64(y)))
+	_, _ = strings.builder_write_i64(&b, i64(i64(d))); _ = strings.builder_write_byte(&b, ' ')
+	_, _ = strings.builder_write_string(&b, month); _ = strings.builder_write_byte(&b, ' '); _, _ = strings.builder_write_i64(&b, i64(i64(y)))
 	return strings.to_string(&b), true
 }
 
@@ -206,14 +206,14 @@ format_time :: proc(s: string) -> (string, bool) {
 	m, ok2 := num(hm[1])
 	if !ok1 || !ok2 || h > 23 || m > 59 do return "", false
 	b := strings.builder_make(0, context.temp_allocator)
-	write2 :: proc(b: ^strings.Builder, n: int) { if n < 10 { strings.builder_write_byte(b, '0') }; strings.builder_write_i64(b, i64(i64(n))) }
-	write2(&b, h); strings.builder_write_byte(&b, ':'); write2(&b, m)
+	write2 :: proc(b: ^strings.Builder, n: int) { if n < 10 { _ = strings.builder_write_byte(b, '0') }; _, _ = strings.builder_write_i64(b, i64(i64(n))) }
+	write2(&b, h); _ = strings.builder_write_byte(&b, ':'); write2(&b, m)
 	if len(hm) == 3 {
 		sec := hm[2]
 		if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
 		sv, ok3 := num(sec)
 		if !ok3 || sv > 59 do return "", false
-		strings.builder_write_byte(&b, ':'); write2(&b, sv)
+		_ = strings.builder_write_byte(&b, ':'); write2(&b, sv)
 	}
 	return strings.to_string(&b), true
 }
@@ -285,7 +285,7 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 	if !rok { return false, "cannot read the downloaded file" }
 	defer memory.free(data, context.allocator)
 	if !base.file_write_atomic(to, data, { flush = true }) { return false, fmt.temp("cannot write {}", to) }
-	os.remove(from)
+	_ = os.remove(from)
 	return true, ""
 }
 

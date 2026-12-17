@@ -55,13 +55,13 @@ Instance_Message :: struct {
 @(private = "file")
 encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_allocator) -> []byte {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, "v1\n")
-	strings.builder_write_string(&sb, m.setup ?"setup=1\n": "setup=0\n")
-	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { strings.builder_write_string(&sb, "token="); strings.builder_write_string(&sb, m.token); strings.builder_write_string(&sb, "\n") }
+	_, _ = strings.builder_write_string(&sb, "v1\n")
+	_, _ = strings.builder_write_string(&sb, m.setup ?"setup=1\n": "setup=0\n")
+	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { _, _ = strings.builder_write_string(&sb, "token="); _, _ = strings.builder_write_string(&sb, m.token); _, _ = strings.builder_write_string(&sb, "\n") }
 
 	for a in m.addresses {
 		if a == "" || strings.contains_any(a, "\r\n\x00") do continue
-		strings.builder_write_string(&sb, "addr="); strings.builder_write_string(&sb, a); strings.builder_write_string(&sb, "\n")
+		_, _ = strings.builder_write_string(&sb, "addr="); _, _ = strings.builder_write_string(&sb, a); _, _ = strings.builder_write_string(&sb, "\n")
 	}
 
 	return transmute([]byte) strings.to_string(&sb)
@@ -80,7 +80,7 @@ decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocat
 		switch {
 		case l == "setup=1": m.setup = true
 		case l == "setup=0":
-		case strings.has_prefix(l, "addr="): collections.append(&addresses, l[len("addr="):])
+		case strings.has_prefix(l, "addr="): _ = collections.append(&addresses, l[len("addr="):])
 		case strings.has_prefix(l, "token="): m.token = l[len("token="):]
 		case l == "":
 		case: return {}, false
@@ -147,7 +147,7 @@ instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: boo
 	exe       := process.executable_path()
 	addresses := collections.array_make(string, 0, context.temp_allocator)
 
-	for a in rest { if s := command_line_address(a); s != "" { collections.append(&addresses, s) } }
+	for a in rest { if s := command_line_address(a); s != "" { _ = collections.append(&addresses, s) } }
 
 	// (the launcher's activation token: the first Wren comes forward with it, which a compositor honours)
 	message        := encode_message({.setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
@@ -231,10 +231,10 @@ instance_accept :: proc(app: ^App, m: Instance_Message) {
 
 	for a, i in m.addresses {
 		if i >= 64 do break // (a message from a program that means harm is not a way to open a thousand tabs)
-		collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
+		_ = collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
 	}
 
-	collections.append(&inst.accepted, d)
+	_ = collections.append(&inst.accepted, d)
 	host.post(&app.loop, proc(data: rawptr) { instance_open_accepted((^App)(data), false) }, app)
 }
 

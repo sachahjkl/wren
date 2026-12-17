@@ -123,11 +123,10 @@ panner_gains :: proc(d: ^Panner_Data, lst, n: ^Node, i: int, channels: int) -> (
 	// equal-power
 	az := clamp(azimuth, -180, 180)
 	if az < -90 { az = -180 - az } else if az > 90 { az = 180 - az }
-	x: f64
-	if channels == 1 {
-		x = (az + 90) / 180
+	x: f64 = if channels == 1 {
+		(az + 90) / 180
 	} else {
-		x = az <= 0 ? (az + 90) / 90: az / 90
+		az <= 0 ? (az + 90) / 90: az / 90
 	}
 	azimuth = az
 	gl, gr  = math.cos(x * 3.14159265358979323846 / 2), math.sin(x * 3.14159265358979323846 / 2)
@@ -1067,8 +1066,8 @@ iir_run :: proc(n: ^Node) {
 	channels := in_mix.channels
 
 	for d.x.count < channels * IIR_HISTORY {
-		collections.append(&d.x, 0)
-		collections.append(&d.y, 0)
+		_ = collections.append(&d.x, 0)
+		_ = collections.append(&d.y, 0)
 	}
 
 	bus_prepare(o, channels)

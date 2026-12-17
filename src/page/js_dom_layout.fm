@@ -598,7 +598,7 @@ api_host_document_or_shadow_root_elements_from_point_packed :: proc(c: ^Call, ro
 
 		for entry in collections.array_to_slice(&out) { if entry == t { seen = true; break } }
 
-		if !seen { collections.array_append(&out, t) }
+		if !seen { _ = collections.array_append(&out, t) }
 	}
 
 	if de := jd_document_element(d); de != base.NIL_HANDLE {
@@ -606,7 +606,7 @@ api_host_document_or_shadow_root_elements_from_point_packed :: proc(c: ^Call, ro
 
 		for entry in collections.array_to_slice(&out) { if entry == de { seen = true; break } }
 
-		if !seen { collections.array_append(&out, de) }
+		if !seen { _ = collections.array_append(&out, de) }
 	}
 	return pack_handles(collections.array_to_slice(&out))
 }
@@ -714,9 +714,9 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 		if n.kind == .Text { target = n.parent }
 		if n.kind == .Element || n.kind == .Text {
 			if !(collections.map_has(&seen, target)) {
-				collections.map_set(&seen, target, true)
+				_ = collections.map_set(&seen, target, true)
 				r, ok := lay.box_of_view(l, view, target)
-				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { collections.array_append(&out, g.client) }
+				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { _ = collections.array_append(&out, g.client) }
 			}
 		}
 		if cur == last do break

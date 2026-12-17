@@ -167,7 +167,7 @@ checkpoint_take :: proc(app: ^App, name: string, with_tabs, with_data: bool) -> 
 		for t, i in collections.to_slice(&wnd.tabs) {
 			if t.view != nil do continue
 			if i == wnd.current { c.current = list.count }
-			collections.append(&list, Checkpoint_Tab {url = (strings.clone(t.url, context.allocator) or_else ""), zoom = t.zoom > 0 ?t.zoom: 1})
+			_ = collections.append(&list, Checkpoint_Tab {url = (strings.clone(t.url, context.allocator) or_else ""), zoom = t.zoom > 0 ?t.zoom: 1})
 		}
 
 		c.tabs = collections.to_slice(&list)
@@ -300,7 +300,7 @@ control_reset :: proc(app: ^App, keep: Keep, address: string = "") -> (tab: ^Tab
 	if .Window not_in keep && r.baseline != nil { sum.window_restored = window_restore(app, r.baseline.window) }
 	collections.clear(&r.loaded)
 
-	for t in tabs_all(app) { collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
+	for t in tabs_all(app) { _ = collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
 
 	request_frames(app, 3)
 	if tab != nil { sum.tab = int(tab.id) }
@@ -341,7 +341,7 @@ control_checkpoint_save :: proc(app: ^App, name: string) -> (x: api.Checkpoint, 
 		collections.remove(&r.checkpoints, name) // (the key is the old checkpoint's own name)
 		checkpoint_free(old)
 	}
-	collections.set(&r.checkpoints, cp.name, cp)
+	_ = collections.set(&r.checkpoints, cp.name, cp)
 	return checkpoint_info(cp), ""
 }
 
@@ -349,9 +349,9 @@ control_checkpoint_save :: proc(app: ^App, name: string) -> (x: api.Checkpoint, 
 control_checkpoints :: proc(allocator: Allocator = context.temp_allocator) -> []api.Checkpoint {
 	r    := &the_app.remote
 	list := collections.array_make(api.Checkpoint, r.checkpoints.count + 1, allocator)
-	collections.append(&list, api.Checkpoint {name = CHECKPOINT_INITIAL})
+	_ = collections.append(&list, api.Checkpoint {name = CHECKPOINT_INITIAL})
 
-	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; cp := _me0.value; collections.append(&list, checkpoint_info(cp)) }
+	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; cp := _me0.value; _ = collections.append(&list, checkpoint_info(cp)) }
 
 	slice.sort_by(collections.to_slice(&list)[1:], proc(a, b: api.Checkpoint) -> bool { return a.name < b.name })
 	return collections.to_slice(&list)
@@ -439,7 +439,7 @@ control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: 
 	r := &app.remote
 	collections.clear(&r.loaded)
 
-	for t in tabs_all(app) { collections.set(&r.loaded, t.id, false) }
+	for t in tabs_all(app) { _ = collections.set(&r.loaded, t.id, false) }
 
 	request_frames(app, 3)
 	sum.tabs = len(cp.tabs)

@@ -80,7 +80,7 @@ ports_page_closed :: proc(p: ^Page) {
 	if the_pages.router.ends.count == 0 do return
 	dead := collections.array_make(u64, 0, context.temp_allocator)
 
-	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.page == id { collections.array_append(&dead, k) } }
+	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.page == id { _ = collections.array_append(&dead, k) } }
 
 	for k in collections.array_to_slice(&dead) { port_close_locked(k) }
 }
@@ -92,7 +92,7 @@ ports_link_closed :: proc(l: ^Worker_Link) {
 	if the_pages.router.ends.count == 0 do return
 	dead := collections.array_make(u64, 0, context.temp_allocator)
 
-	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.link == l { collections.array_append(&dead, k) } }
+	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.link == l { _ = collections.array_append(&dead, k) } }
 
 	for k in collections.array_to_slice(&dead) { port_close_locked(k) }
 }
@@ -193,8 +193,8 @@ port_pair :: proc(p: ^Page) -> u64 {
 	the_pages.router.next += 2
 	a.id, b.id     = the_pages.router.next - 1, the_pages.router.next
 	a.peer, b.peer = b.id, a.id
-	collections.map_set(&the_pages.router.ends, a.id, a)
-	collections.map_set(&the_pages.router.ends, b.id, b)
+	_ = collections.map_set(&the_pages.router.ends, a.id, a)
+	_ = collections.map_set(&the_pages.router.ends, b.id, b)
 	return a.id
 }
 
@@ -240,7 +240,7 @@ api_host_port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_
 	m := Port_Msg {data = (memory.make_slice(byte, len(data), context.allocator) or_else nil), ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil)}
 	copy(m.data, data)
 	copy(m.ports, ports)
-	collections.array_append(&pe.queue, m)
+	_ = collections.array_append(&pe.queue, m)
 	port_wake_locked(pe)
 	return .None
 }

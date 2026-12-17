@@ -176,7 +176,7 @@ add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
 		g.nodes.data[n.id] = n
 	} else {
 		n.id = i32(g.nodes.count)
-		collections.append(&g.nodes, n)
+		_ = collections.append(&g.nodes, n)
 	}
 	n.inputs, _  = memory.make_slice(Input, inputs, context.allocator)
 	n.outputs, _ = memory.make_slice(Bus, outputs, context.allocator)
@@ -213,7 +213,7 @@ node_remove :: proc(n: ^Node) {
 	}
 
 	g.nodes.data[n.id] = nil
-	collections.append(&g.free_ids, n.id)
+	_ = collections.append(&g.free_ids, n.id)
 	g.order_dirty = true
 	node_destroy(n)
 }
@@ -287,8 +287,8 @@ connect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int) -> bool 
 
 	for c in collections.to_slice(&b.inputs[input].conns) { if c.node == a && c.output == output do return true }
 
-	collections.append(&b.inputs[input].conns, Conn {a, output})
-	collections.append(&a.outs, Out_Edge {b, input, -1, output})
+	_ = collections.append(&b.inputs[input].conns, Conn {a, output})
+	_ = collections.append(&a.outs, Out_Edge {b, input, -1, output})
 	g.order_dirty = true
 	return true
 }
@@ -301,8 +301,8 @@ connect_param :: proc(g: ^Graph, from: i32, output: int, to: i32, param: int) ->
 
 	for c in collections.to_slice(&b.params[param].inputs) { if c.node == a && c.output == output do return true }
 
-	collections.append(&b.params[param].inputs, Conn {a, output})
-	collections.append(&a.outs, Out_Edge {b, 0, param, output})
+	_ = collections.append(&b.params[param].inputs, Conn {a, output})
+	_ = collections.append(&a.outs, Out_Edge {b, 0, param, output})
 	g.order_dirty = true
 	return true
 }
@@ -340,7 +340,7 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 
 // An event for the page (the lock held).
 post_event :: proc(g: ^Graph, type: Event_Type, node, value: i32) {
-	collections.append(&g.events, Event {type, node, value})
+	_ = collections.append(&g.events, Event {type, node, value})
 	if !g.notified && g.notify != nil {
 		g.notified = true
 		g.notify(g.notify_user)
@@ -371,12 +371,12 @@ Walk_Step :: struct { node: ^Node, next: int }
 gather_deps :: proc(n: ^Node) {
 	collections.clear(&n.deps)
 	if !n.in_cycle {
-		for &in_put in n.inputs { for c in collections.to_slice(&in_put.conns) { collections.append(&n.deps, c.node) } }
+		for &in_put in n.inputs { for c in collections.to_slice(&in_put.conns) { _ = collections.append(&n.deps, c.node) } }
 	}
 
-	for &p in n.params { for c in collections.to_slice(&p.inputs) { collections.append(&n.deps, c.node) } }
+	for &p in n.params { for c in collections.to_slice(&p.inputs) { _ = collections.append(&n.deps, c.node) } }
 
-	if n.kind == .Panner { collections.append(&n.deps, n.g.listener) }
+	if n.kind == .Panner { _ = collections.append(&n.deps, n.g.listener) }
 }
 
 // Orders the nodes so that each comes after what feeds it, every node included: a source with nowhere to go still
@@ -397,14 +397,14 @@ order_graph :: proc(g: ^Graph) {
 		walking: for root in collections.to_slice(&g.nodes) {
 			if root == nil || root.mark != MARK_NONE do continue
 			collections.clear(&g.walk)
-			collections.append(&g.walk, Walk_Step {root, 0})
+			_ = collections.append(&g.walk, Walk_Step {root, 0})
 			root.mark = MARK_OPEN
 
 			for g.walk.count > 0 {
 				top := &g.walk.data[g.walk.count - 1]
 				if top.next >= top.node.deps.count {
 					top.node.mark = MARK_DONE
-					collections.append(&g.order, top.node)
+					_ = collections.append(&g.order, top.node)
 					_, _ = collections.pop(&g.walk)
 					continue
 				}
@@ -412,7 +412,7 @@ order_graph :: proc(g: ^Graph) {
 				top.next += 1
 				if dep.mark == MARK_NONE {
 					dep.mark = MARK_OPEN
-					collections.append(&g.walk, Walk_Step {dep, 0})
+					_ = collections.append(&g.walk, Walk_Step {dep, 0})
 				} else if dep.mark == MARK_OPEN {
 					// a cycle: from `dep` to the top of the walk
 					first := 0
@@ -437,7 +437,7 @@ order_graph :: proc(g: ^Graph) {
 
 	collections.clear(&g.delayed)
 
-	for n in collections.to_slice(&g.nodes) { if n != nil && n.in_cycle { collections.append(&g.delayed, n) } }
+	for n in collections.to_slice(&g.nodes) { if n != nil && n.in_cycle { _ = collections.append(&g.delayed, n) } }
 
 	g.order_dirty = false
 }

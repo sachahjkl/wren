@@ -120,7 +120,7 @@ fonts_ready :: proc(p: ^Page) -> []^Web_Font { return collections.array_to_slice
 fonts_all :: proc(p: ^Page, allocator: Allocator = context.temp_allocator) -> []^Web_Font {
 	out := collections.array_make(^Web_Font, 0, allocator)
 
-	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value; collections.array_append(&out, f) }
+	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value; _ = collections.array_append(&out, f) }
 
 	return collections.array_to_slice(&out)
 }
@@ -148,9 +148,9 @@ fonts_sync :: proc(p: ^Page) {
 		seen := collections.map_make(rawptr, bool, 0, context.temp_allocator) // font-family lists are shared by inheritance
 		note :: proc(c: ^style.Computed, used: ^collections.Map(string, bool), seen: ^collections.Map(rawptr, bool)) {
 			if c == nil || len(c.font_family) == 0 || collections.map_has(seen, raw_data(c.font_family)) { return }
-			collections.map_set(seen, raw_data(c.font_family), true)
+			_ = collections.map_set(seen, raw_data(c.font_family), true)
 
-			for fam in c.font_family { collections.map_set(used, base.ascii_lower(fam), true) }
+			for fam in c.font_family { _ = collections.map_set(used, base.ascii_lower(fam), true) }
 		}
 		if changes, ok := style.journal_since(p.styled, since); ok && !rebuilt && since != 0 && pass == p.styled.pass_id {
 			for ch in changes { note(style.style_of(p.styled, ch.node), &used, &seen) }
@@ -179,12 +179,12 @@ fonts_sync :: proc(p: ^Page) {
 			ok: bool
 			if ff.base_url != "" { abs, ok = resolve_against(src.url, ff.base_url) } else { abs, ok = resolve_in_document(p, src.url) }
 			if !ok { log(p, .Warn, fmt.temp("@font-face {:q}: invalid URL {:q}", ff.family, src.url)); continue }
-			collections.array_append(&srcs, Web_Font_Source {url = abs, format = src.format, supported = src.supported})
+			_ = collections.array_append(&srcs, Web_Font_Source {url = abs, format = src.format, supported = src.supported})
 		}
 
 		f.sources = collections.array_to_slice(&srcs)
-		collections.map_set(&p.fonts.faces, f.key, f)
-		collections.array_append(&p.fonts.queue, f)
+		_ = collections.map_set(&p.fonts.faces, f.key, f)
+		_ = collections.array_append(&p.fonts.queue, f)
 	}
 
 	fonts_pump(p)
@@ -332,7 +332,7 @@ font_decoded :: proc(p: ^Page, f: ^Web_Font, sfnt: []byte, format: webfont.Forma
 		return
 	}
 	f.data, f.format, f.state = sfnt, format, .Ready
-	collections.array_append(&p.fonts.ready, f)
+	_ = collections.array_append(&p.fonts.ready, f)
 	p.fonts.generation += 1
 	p.fonts.loading    -= 1
 	fonts_pump(p)
@@ -370,7 +370,7 @@ fonts_blocking_families :: proc(p: ^Page, allocator: Allocator = context.temp_al
 
 		for o in collections.array_to_slice(&out) { if o == name { dup = true; break } }
 
-		if !dup { collections.array_append(&out, name) }
+		if !dup { _ = collections.array_append(&out, name) }
 	}
 
 	return collections.array_to_slice(&out), next_ms

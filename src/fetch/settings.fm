@@ -136,7 +136,7 @@ parse_port_list :: proc(text: string) -> []int {
 	for part in (strings.split(text, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
 		if t == "" do continue
-		if n, ok := strconv.parse_int(t, 10); ok && n >= 1 && n <= 65535 { collections.append(&out, n) }
+		if n, ok := strconv.parse_int(t, 10); ok && n >= 1 && n <= 65535 { _ = collections.append(&out, n) }
 	}
 
 	return collections.to_slice(&out)

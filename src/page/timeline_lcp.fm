@@ -241,7 +241,7 @@ element_timing_consider :: proc(p: ^Page, t: ^Page_Timeline, node: base.Handle, 
 	identifier, has := dom.get_attribute(p.doc, node, "elementtiming")
 	if !has do return
 	if (t.et_seen.entries == nil) { t.et_seen = collections.map_make(base.Handle, bool, 0, context.allocator) }
-	collections.map_set(&t.et_seen, node, true)
+	_ = collections.map_set(&t.et_seen, node, true)
 	id_attr := ""
 	if v, ok := dom.get_attribute(p.doc, node, "id"); ok { id_attr = v }
 	name := c.is_image ?c.url: "text"
@@ -390,7 +390,7 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		if !have_impact { impact_union = region; have_impact = true } else { impact_union = rect_union4(impact_union, region) }
 		move := max(abs(dx), abs(dy))
 		if move > max_move { max_move = move }
-		collections.array_append(&sources, Tl_Source {.node, prev = was_view, cur = view_rect})
+		_ = collections.array_append(&sources, Tl_Source {.node, prev = was_view, cur = view_rect})
 	}
 
 	lb.prev, lb.cur = lb.cur, lb.prev

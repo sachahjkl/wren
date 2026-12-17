@@ -103,7 +103,7 @@ split_list :: proc(s: string, sep: string) -> []string {
 
 	for part in (strings.split(s, sep, context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
-		if t != "" { collections.append(&out, (strings.clone(t, context.allocator) or_else "")) }
+		if t != "" { _ = collections.append(&out, (strings.clone(t, context.allocator) or_else "")) }
 	}
 
 	return collections.to_slice(&out)
@@ -222,10 +222,10 @@ ops_make :: proc(canon: string, a: []string) -> (op: Dom_Op, ok: bool) {
 		sb := strings.builder_make(0, context.temp_allocator)
 
 		for n, i in op.names {
-			if i > 0 { strings.builder_write_byte(&sb, ',') }
-			strings.builder_write_string(&sb, op.kind == .Remove_Attr ?"[": ".")
-			strings.builder_write_string(&sb, n)
-			if op.kind == .Remove_Attr { strings.builder_write_byte(&sb, ']') }
+			if i > 0 { _ = strings.builder_write_byte(&sb, ',') }
+			_, _ = strings.builder_write_string(&sb, op.kind == .Remove_Attr ?"[": ".")
+			_, _ = strings.builder_write_string(&sb, n)
+			if op.kind == .Remove_Attr { _ = strings.builder_write_byte(&sb, ']') }
 		}
 
 		memory.free(op.selector, context.allocator)
@@ -252,17 +252,17 @@ join_nested :: proc(parts: []string) -> []string {
 	cur := strings.builder_make(0, context.temp_allocator)
 
 	for p, i in parts {
-		if strings.builder_len(&cur) > 0 { strings.builder_write_byte(&cur, ',') }
-		strings.builder_write_string(&cur, p)
+		if strings.builder_len(&cur) > 0 { _ = strings.builder_write_byte(&cur, ',') }
+		_, _ = strings.builder_write_string(&cur, p)
 		s := strings.to_string(&cur)
 		if strings.count(s, "[") == strings.count(s, "]") && strings.count(s, "(") == strings.count(s, ")") && strings.count(s, "\"") % 2 == 0 {
-			collections.append(&out, (strings.clone(s, context.allocator) or_else ""))
+			_ = collections.append(&out, (strings.clone(s, context.allocator) or_else ""))
 			strings.clear(&cur)
 		}
 		_ = i
 	}
 
-	if strings.builder_len(&cur) > 0 { collections.append(&out, (strings.clone(strings.to_string(&cur), context.allocator) or_else "")) }
+	if strings.builder_len(&cur) > 0 { _ = collections.append(&out, (strings.clone(strings.to_string(&cur), context.allocator) or_else "")) }
 
 	for p in parts { memory.free(p, context.allocator) }
 
@@ -344,8 +344,8 @@ apply_attr_op :: proc(p: ^page.Page, op: ^Dom_Op, el: base.Handle) {
 			for name in op.names { if name == tok { drop = true; changed = true } }
 
 			if drop do continue
-			if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ' ') }
-			strings.builder_write_string(&sb, tok)
+			if strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, ' ') }
+			_, _ = strings.builder_write_string(&sb, tok)
 		}
 
 		if changed { dom.set_attribute(doc, el, "class", strings.to_string(&sb)) }
@@ -481,7 +481,7 @@ schedule_click :: proc(p: ^page.Page, hs: ^Doc_Hooks, o: ^Dom_Ops, i: int, el: b
 	ctx       := (memory.new(Click_Ctx, context.allocator) or_else nil)
 	ctx.hs, ctx.op, ctx.el = hs, i, el
 	ctx.timer = host.set_timer(p.loop, f64(max(op.delay_ms, 1)), 0, click_fire, ctx)
-	collections.append(&o.clicks, ctx)
+	_ = collections.append(&o.clicks, ctx)
 }
 
 @(private = "file")
@@ -640,9 +640,9 @@ ops_run :: proc(_: ^Blocker, hs: ^Doc_Hooks, p: ^page.Page) {
 
 	for &e in entries {
 		switch e.kind {
-		case .Insert: collections.append(&roots, e.node)
-		case .Text: if e.parent != base.NIL_HANDLE { collections.append(&text_parents, e.parent) }
-		case .Attribute: collections.append(&attrs, Attr_Event {e.node, (strings.clone(e.name, context.temp_allocator) or_else "")})
+		case .Insert: _ = collections.append(&roots, e.node)
+		case .Text: if e.parent != base.NIL_HANDLE { _ = collections.append(&text_parents, e.parent) }
+		case .Attribute: _ = collections.append(&attrs, Attr_Event {e.node, (strings.clone(e.name, context.temp_allocator) or_else "")})
 		case .Remove, .Reslot:
 		}
 	}

@@ -117,7 +117,7 @@ animations_after_tick :: proc(p: ^Page) {
 	tl  := p.anim.timeline
 	evs := style.timeline_events(tl)
 	if len(evs) > 0 {
-		for e in evs { collections.append(&p.anim.pending, Pending_Anim_Event { kind = e.kind, node = e.node, name = (strings.clone(e.name, context.allocator) or_else ""), elapsed = e.elapsed }) }
+		for e in evs { _ = collections.append(&p.anim.pending, Pending_Anim_Event { kind = e.kind, node = e.node, name = (strings.clone(e.name, context.allocator) or_else ""), elapsed = e.elapsed }) }
 
 		style.timeline_clear_events(tl)
 		if p.anim.flush_timer == base.NIL_HANDLE {

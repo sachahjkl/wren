@@ -91,10 +91,10 @@ interaction_settings_from_prefs :: proc(p: ^config.Prefs) -> Interaction_Setting
 
 	for part in strings.split_iterator(&rest, ",") {
 		v := parse_percent(strings.trim_space(part))
-		if v > 0 { collections.append(&s.zoom_levels, clamp(v / 100, s.zoom_min, s.zoom_max)) }
+		if v > 0 { _ = collections.append(&s.zoom_levels, clamp(v / 100, s.zoom_min, s.zoom_max)) }
 	}
 
-	if s.zoom_levels.count == 0 { collections.append(&s.zoom_levels, 1) }
+	if s.zoom_levels.count == 0 { _ = collections.append(&s.zoom_levels, 1) }
 
 	// sorted, without duplicates
 	for i in 1..<s.zoom_levels.count {

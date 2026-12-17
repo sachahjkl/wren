@@ -170,7 +170,7 @@ memory_put :: proc(key: Key, code: []byte) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	cache.clock += 1
 	if e := collections.get_ptr(&cache.entries, key); e != nil { e.last_use = cache.clock; return }
-	collections.set(&cache.entries, key, Entry {code = (slice.clone(code, context.allocator) or_else nil), last_use = cache.clock})
+	_ = collections.set(&cache.entries, key, Entry {code = (slice.clone(code, context.allocator) or_else nil), last_use = cache.clock})
 	cache.total += i64(len(code))
 
 	for cache.total > limit {

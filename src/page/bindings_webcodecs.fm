@@ -417,7 +417,7 @@ api_host_video_frame_take_for_transfer :: proc(c: ^Call, f: Api_VideoFrame) -> u
 	f.data.closed = true
 	// the pixels are no longer charged to the source page: account them to no page while in flight
 	if !c.page.closed { c.page.held -= len(moved.pix) }
-	collections.array_append(&frame_transfers.items, Frame_Transfer {token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
+	_ = collections.array_append(&frame_transfers.items, Frame_Transfer {token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
 	return tok
 }
 

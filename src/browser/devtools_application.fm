@@ -66,13 +66,13 @@ rows_of :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) -> (rows: []App_Row, ok
 		items, good := page.dev_storage_items(t.page, a.area == .Session)
 		if !good { return nil, false, "This page may not use web storage (an opaque origin, or it is turned off in about:config)." }
 
-		for it in items { collections.append(&out, App_Row { key = it.key, value = it.value, size = len(it.key) + len(it.value) }) }
+		for it in items { _ = collections.append(&out, App_Row { key = it.key, value = it.value, size = len(it.key) + len(it.value) }) }
 	case .Cookies:
 		for c in cookies.all(&app.profile.jar) {
 			if host == "" || !(c.domain == host || strings.has_suffix(host, (strings.concatenate([]string { ".", c.domain }, context.temp_allocator) or_else ""))) { continue }
 			ss := "None"
 			#partial switch c.same_site { case .Lax: ss = "Lax"; case .Strict: ss = "Strict" }
-			collections.append(&out, App_Row {key = c.name, value = c.value, domain = c.domain, path = c.path, expires = c.expires_ms, size = len(c.name) + len(c.value),
+			_ = collections.append(&out, App_Row {key = c.name, value = c.value, domain = c.domain, path = c.path, expires = c.expires_ms, size = len(c.name) + len(c.value),
 					http_only = c.http_only, secure = c.secure, session = c.expires_ms == 0, same_site = ss})
 		}
 	}
@@ -194,7 +194,7 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 
 	for r, i in rows {
 		if dt_filter_active(&a.filter) && !dt_filter_match(&a.filter, r.key) && !dt_filter_match(&a.filter, r.value) { continue }
-		collections.append(&vis, i)
+		_ = collections.append(&vis, i)
 	}
 
 	cookie_cols := a.area == .Cookies
@@ -312,9 +312,9 @@ cell_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		cells[4] = d.r.session ?"Session": dt_frame_str(expiry_text(d.r.expires))
 		cells[5] = dt_frame_str(fmt.temp("{}", d.r.size))
 		flags   := strings.builder_make(0, context.temp_allocator)
-		if d.r.http_only { strings.builder_write_string(&flags, "HttpOnly ") }
-		if d.r.secure { strings.builder_write_string(&flags, "Secure ") }
-		if d.r.same_site != "None" { strings.builder_write_string(&flags, d.r.same_site) }
+		if d.r.http_only { _, _ = strings.builder_write_string(&flags, "HttpOnly ") }
+		if d.r.secure { _, _ = strings.builder_write_string(&flags, "Secure ") }
+		if d.r.same_site != "None" { _, _ = strings.builder_write_string(&flags, d.r.same_site) }
 		cells[6] = dt_frame_str(strings.trim_space(strings.to_string(&flags)))
 	}
 
@@ -414,12 +414,11 @@ commit_app_edit :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, r: App_Row) {
 	case .Local, .Session:
 		sess := a.area == .Session
 		if a.edit_new {
-			if text != "" { page.dev_storage_set(t.page, sess, text, ""); memory.free(a.sel, context.allocator); a.sel = (strings.clone(text, context.allocator) or_else ""); a.has_sel = true; a.editing = true; a.edit_new = false; a.edit_col = 1; memory.free(a.edit_key, context.allocator); a.edit_key = (strings.clone(text, context.allocator) or_else ""); ui.line_edit_clear(&a.field); a.focus_set = true; a.edit_age = 0 }
+			if text != "" { storage_edit_effect(app, t, sess, .Set, text); memory.free(a.sel, context.allocator); a.sel = (strings.clone(text, context.allocator) or_else ""); a.has_sel = true; a.editing = true; a.edit_new = false; a.edit_col = 1; memory.free(a.edit_key, context.allocator); a.edit_key = (strings.clone(text, context.allocator) or_else ""); ui.line_edit_clear(&a.field); a.focus_set = true; a.edit_age = 0 }
 			return
 		}
-		if a.edit_col == 1 { page.dev_storage_set(t.page, sess, r.key, text) } else if text != "" && text != r.key {
-			page.dev_storage_set(t.page, sess, text, r.value)
-			page.dev_storage_remove(t.page, sess, r.key)
+		if a.edit_col == 1 { storage_edit_effect(app, t, sess, .Set, r.key, text) } else if text != "" && text != r.key {
+			storage_edit_effect(app, t, sess, .Rename, text, r.value, r.key)
 			memory.free(a.sel, context.allocator); a.sel = (strings.clone(text, context.allocator) or_else "")
 		}
 	case .Cookies:
@@ -436,7 +435,7 @@ delete_selected :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, rows: []App_Row
 delete_by_key :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, _, name, domain, path: string) {
 	if t.page == nil do return
 	switch a.area {
-	case .Local, .Session: page.dev_storage_remove(t.page, a.area == .Session, name)
+	case .Local, .Session: storage_edit_effect(app, t, a.area == .Session, .Remove, name)
 	case .Cookies: cookies.remove(&app.profile.jar, name, domain, path)
 	}
 	a.has_sel = false
@@ -447,11 +446,40 @@ delete_by_key :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, _, name, domain, 
 clear_area :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 	if t.page == nil do return
 	switch a.area {
-	case .Local, .Session: page.dev_storage_clear(t.page, a.area == .Session)
+	case .Local, .Session: storage_edit_effect(app, t, a.area == .Session, .Clear)
 	case .Cookies:
 		host := t.page.env.location.host
 		cookies.delete_for_host(&app.profile.jar, host)
 	}
 	a.has_sel = false
 	app_invalidate(app, .Chrome)
+}
+
+@(private = "file")
+Storage_Edit :: enum { Set, Rename, Remove, Clear }
+
+@(private = "file")
+storage_edit_effect :: proc(app: ^App, tab: ^Tab, session: bool, action: Storage_Edit, key, value, old_key: string = "") {
+	Effect :: struct { app: ^App, tab: u64, document: u32, session: bool, action: Storage_Edit, key, value, old_key: string }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned_key := strings.clone(key, allocator) or { return }
+	owned_value := strings.clone(value, allocator) or { return }
+	owned_old := strings.clone(old_key, allocator) or { return }
+	effect^ = {app, tab.id, tab.page.tag, session, action, owned_key, owned_value, owned_old}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
+			switch effect.action {
+			case .Set: page.dev_storage_set(tab.page, effect.session, effect.key, effect.value)
+			case .Rename:
+				if page.dev_storage_set(tab.page, effect.session, effect.key, effect.value) {
+					page.dev_storage_remove(tab.page, effect.session, effect.old_key)
+				}
+			case .Remove: page.dev_storage_remove(tab.page, effect.session, effect.key)
+			case .Clear: page.dev_storage_clear(tab.page, effect.session)
+			}
+			app_invalidate(effect.app, .Chrome)
+		})
 }

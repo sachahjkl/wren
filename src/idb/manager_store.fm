@@ -73,7 +73,7 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 	job.ck_len, job.size_to = o.ck_len, o.file_len
 	job.defs = collections.array_make(Index_Def, 0, pa)
 
-	for ix in collections.to_slice(&s.indexes) { collections.append(&job.defs, Index_Def { ix.id, ix.unique, ix.multi }) }
+	for ix in collections.to_slice(&s.indexes) { _ = collections.append(&job.defs, Index_Def { ix.id, ix.unique, ix.multi }) }
 
 	run :: proc(data: rawptr) {
 		j := (^Store_Job)(data)
@@ -95,11 +95,11 @@ store_load_start :: proc(o: ^Origin, db: ^Database, s: ^Store) {
 			ix := (memory.new(Index, context.allocator) or_else nil)
 			ix.id, ix.unique, ix.multi = def.id, def.unique, def.multi
 			ordered_init(&ix.entries, a)
-			collections.append(&st.indexes, ix)
+			_ = collections.append(&st.indexes, ix)
 		}
 
-		collections.append(&pdb.stores, st)
-		collections.append(&pd.dbs, pdb)
+		_ = collections.append(&pdb.stores, st)
+		_ = collections.append(&pd.dbs, pdb)
 		from := j.ck_len
 		loaded_section := false
 		if j.has_section {
@@ -294,7 +294,7 @@ evict_stores :: proc(m: ^Manager, o: ^Origin, now: f64) {
 
 				if ds.conns.count > 0 && ds.active != nil { used = true }
 			}
-			if !used { collections.append(&cands, Cand { db, s }) }
+			if !used { _ = collections.append(&cands, Cand { db, s }) }
 		}
 	}
 
@@ -397,14 +397,14 @@ flush_now :: proc(m: ^Manager, o: ^Origin) {
 	items    := collections.array_make(^Tx, 0, pa)
 	offs     := collections.array_make(i64, 0, pa)
 	base_off := o.file_len
-	if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h) }
+	if o.file_len == 0 { h := file_header(); _ = collections.append_slice(&buf, h) }
 	taken := 0
 
 	for taken < o.wq.count && (taken == 0 || buf.count < m.settings.write_batch_bytes) {
 		item := o.wq.data[taken]
-		collections.append(&offs, base_off + i64(buf.count))
-		collections.append_slice(&buf, item.data)
-		collections.append(&items, item.tx)
+		_ = collections.append(&offs, base_off + i64(buf.count))
+		_ = collections.append_slice(&buf, item.data)
+		_ = collections.append(&items, item.tx)
 		if item.strict || m.settings.durability == .Strict { strict = true }
 		memory.free(item.data, context.allocator)
 		taken += 1
@@ -641,12 +641,12 @@ origin_shutdown :: proc(m: ^Manager, o: ^Origin) {
 		offs         := collections.array_make(i64, 0, context.temp_allocator)
 		buf      := collections.array_make(byte, 0, context.temp_allocator)
 		base_off := o.file_len
-		if o.file_len == 0 { h := file_header(); collections.append_slice(&buf, h) }
+		if o.file_len == 0 { h := file_header(); _ = collections.append_slice(&buf, h) }
 
 		for it in collections.to_slice(&o.wq) {
-			collections.append(&offs, base_off + i64(buf.count))
-			collections.append_slice(&buf, it.data)
-			collections.append(&items, it.tx)
+			_ = collections.append(&offs, base_off + i64(buf.count))
+			_ = collections.append_slice(&buf, it.data)
+			_ = collections.append(&items, it.tx)
 			memory.free(it.data, context.allocator)
 		}
 

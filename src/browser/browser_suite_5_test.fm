@@ -86,7 +86,7 @@ an_op_waiting_in_another_tab_is_left_alone :: proc(t: ^testing.T) {
 	r.active = true
 	op      := (memory.new(Remote_Op, context.allocator) or_else nil)
 	op.kind, op.eval_id, op.tab = .Eval, 12, 1
-	collections.append(&r.ops, op)
+	_ = collections.append(&r.ops, op)
 	defer { collections.destroy(&r.ops); memory.free(op, context.allocator) }
 	testing.expect(t, remote_take_console(answer_line(12, `"forged by tab 2"`), 2))
 	testing.expect_value(t, r.ops.count, 1) // still waiting for its own tab's answer
@@ -396,9 +396,9 @@ session_damaged_files :: proc(t: ^testing.T) {
 	testing.expect_value(t, cur, 0)
 	// the tab count is capped
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "wren-session 1\n")
+	_, _ = strings.builder_write_string(&sb, "wren-session 1\n")
 
-	for _ in 0..<50 { strings.builder_write_string(&sb, "tab https://a/\n") }
+	for _ in 0..<50 { _, _ = strings.builder_write_string(&sb, "tab https://a/\n") }
 
 	urls, _, _ = session_parse(strings.to_string(&sb), 10, 1024)
 	testing.expect_value(t, len(urls), 10)
@@ -422,7 +422,7 @@ settings_pages_name_registered_preferences :: proc(t: ^testing.T) {
 
 	for pg in SETTINGS_PAGES {
 		testing.expect(t, !(collections.get(&pages, pg.category) or_else {}), pg.category)
-		collections.set(&pages, pg.category, true)
+		_ = collections.set(&pages, pg.category, true)
 
 		for name in pg.names {
 			// (registered on Windows alone: elsewhere Slug is the only text renderer, and Wren does not update itself
@@ -433,7 +433,7 @@ settings_pages_name_registered_preferences :: proc(t: ^testing.T) {
 			_, ok := collections.get(&p.index, name)
 			testing.expectf(t, ok, "about:settings lists {}, which is not registered", name)
 			if other, twice := collections.get(&named, name); twice { testing.expectf(t, false, "{} is on {:q} and {:q}", name, other, pg.category) }
-			collections.set(&named, name, pg.category)
+			_ = collections.set(&named, name, pg.category)
 		}
 	}
 }
@@ -570,7 +570,7 @@ simulate :: proc(c: ui.Scroll_Curve, start, step, limit: f64, notches: int, gap_
 			pos         = clamp(p, 0, limit)
 			if done { a.active = false }
 		}
-		collections.append(&positions, pos)
+		_ = collections.append(&positions, pos)
 	}
 
 	return positions, a.to

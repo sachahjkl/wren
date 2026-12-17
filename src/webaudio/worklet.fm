@@ -130,7 +130,7 @@ worklet_data_destroy :: proc(g: ^Graph, d: ^Worklet_Data) {
 	if w := g.worklet; w != nil {
 		sync.mutex_lock(&w.mu)
 		if !w.dead {
-			collections.append(&w.dropped, d.processor)
+			_ = collections.append(&w.dropped, d.processor)
 			if w.wake != nil { w.wake(w.wake_user) }
 		}
 		sync.mutex_unlock(&w.mu)

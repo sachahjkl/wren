@@ -153,7 +153,7 @@ web_init :: proc(p: ^Page, live: bool = true) {
 	w.origin_unix_ms = base.test_world.on ?base.test_world_now_ms(): f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6
 	w.session        = &w.own_session
 	session_push(w.session, p.env.location.href, w.id, max_entries = p.settings.web.history_max_entries)
-	if live { collections.map_set(&live_pages, w.id, p) }
+	if live { _ = collections.map_set(&live_pages, w.id, p) }
 }
 
 // Runs before the objects and the DOM are freed: every web API releases what it holds outside the object registry.
@@ -204,7 +204,7 @@ page_by_id :: proc(id: u64) -> ^Page {
 live_page_list :: proc(allocator: Allocator = context.temp_allocator) -> []^Page {
 	out := collections.array_make(^Page, live_pages.count, allocator)
 
-	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; p := _me0.value; if !p.closed { collections.array_append(&out, p) } }
+	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; p := _me0.value; if !p.closed { _ = collections.array_append(&out, p) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -323,7 +323,7 @@ run_page_task :: proc(data: rawptr) {
 	t := (^Page_Task)(data)
 	p := page_by_id(t.id)
 	if p != nil && p.web.frozen {
-		collections.array_append(&p.web.frozen_tasks, rawptr(t)) // runs when the page is shown again (page_thaw)
+		_ = collections.array_append(&p.web.frozen_tasks, rawptr(t)) // runs when the page is shown again (page_thaw)
 		return
 	}
 	defer memory.free_ptr(t, context.allocator)
@@ -334,7 +334,7 @@ run_page_task :: proc(data: rawptr) {
 // Event details
 
 @(private)
-push_event_detail :: proc(p: ^Page, d: Event_Detail) { collections.array_append(&p.web.event_details, d) }
+push_event_detail :: proc(p: ^Page, d: Event_Detail) { _ = collections.array_append(&p.web.event_details, d) }
 
 @(private)
 pop_event_detail :: proc(p: ^Page) { if p.web.event_details.count > 0 { (collections.array_pop(&p.web.event_details) or_else {}) } }

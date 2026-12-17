@@ -30,6 +30,7 @@ prefs_page :: #import "trame:prefs_page"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:style"
 config :: #import "trame:config"
 #import "wb:host"
 i18n :: #import "trame:i18n"
@@ -162,6 +163,7 @@ dev :: proc() -> ^Devtools {
 @(private = "file") dev_none: Devtools
 
 devtools_init :: proc(app: ^App) {
+	app.dev_property_names = style.dev_property_names(context.allocator)
 	devtools_view_init(app, dev(), true)
 	if app.cfg.show_console && !dev().visible { dev().visible, dev().panel = true, .Console } // browser.console.visible: the older way to ask for it
 	config.bind(&app.prefs, "browser.devtools.console.", &app.con_prefs, console_settings_from_prefs)
@@ -238,6 +240,8 @@ devtools_view_destroy :: proc(app: ^App) {
 // The end of the browser: the front window's developer tools (the others' went with windows_shutdown_begin), then what the process
 // keeps for them.
 devtools_destroy :: proc(app: ^App) {
+	memory.free(app.dev_property_names, context.allocator)
+	app.dev_property_names = nil
 	devtools_view_destroy(app)
 	net_media_release(app)
 	net_profiles_destroy()
@@ -608,7 +612,7 @@ devtools_events :: proc(app: ^App, events: []platform.Event, s: ^ui.State) -> []
 				}
 			}
 		}
-		if take { taken = true } else { collections.append(&out, e) }
+		if take { taken = true } else { _ = collections.append(&out, e) }
 	}
 
 	return taken ?collections.to_slice(&out): events

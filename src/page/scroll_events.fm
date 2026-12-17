@@ -44,7 +44,7 @@ scroll_events_mark :: proc(p: ^Page) { p.web.scroll_pending = true }
 @(private)
 scroll_events_moved :: proc(p: ^Page, node: base.Handle) {
 	se := scroll_events_state(p)
-	if !slice.contains(collections.array_to_slice(&se.moved), node) { collections.array_append(&se.moved, node) }
+	if !slice.contains(collections.array_to_slice(&se.moved), node) { _ = collections.array_append(&se.moved, node) }
 	scroll_events_mark(p)
 }
 
@@ -91,14 +91,14 @@ run_scroll_steps :: proc(p: ^Page) {
 	moved_doc := false
 
 	for node in collections.array_to_slice(&se.moved) {
-		if node == base.NIL_HANDLE { moved_doc = true } else { collections.array_append(&targets, node) }
+		if node == base.NIL_HANDLE { moved_doc = true } else { _ = collections.array_append(&targets, node) }
 	}
 
 	collections.array_clear(&se.moved)
 
 	for _me in l.scroll.entries { if _me.state != .Occupied do continue; node := _me.key; off := _me.value
 		before := collections.map_get(&se.elements, node) or_else [2]f32 {}
-		if before != off && !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&targets, node) }
+		if before != off && !slice.contains(collections.array_to_slice(&targets), node) { _ = collections.array_append(&targets, node) }
 	}
 
 	// containers scrolled back to 0 that the layout no longer lists
@@ -106,14 +106,14 @@ run_scroll_steps :: proc(p: ^Page) {
 
 	for _me0 in se.elements.entries { if _me0.state != .Occupied do continue; node := _me0.key; before := _me0.value;
 		if !collections.map_has(&l.scroll, node) {
-			collections.array_append(&gone, node)
-			if before != {} && !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&targets, node) }
+			_ = collections.array_append(&gone, node)
+			if before != {} && !slice.contains(collections.array_to_slice(&targets), node) { _ = collections.array_append(&targets, node) }
 		}
 	}
 
 	for node in collections.array_to_slice(&gone) { collections.map_remove(&se.elements, node) }
 
-	for _me in l.scroll.entries { if _me.state != .Occupied do continue; collections.map_set(&se.elements, _me.key, _me.value) }
+	for _me in l.scroll.entries { if _me.state != .Occupied do continue; _ = collections.map_set(&se.elements, _me.key, _me.value) }
 
 	doc_scrolled        := moved_doc || (se.doc_known && (se.doc[0] != vp.scroll_x || se.doc[1] != vp.scroll_y))
 	se.doc, se.doc_known = {vp.scroll_x, vp.scroll_y}, true
@@ -130,12 +130,12 @@ run_scroll_steps :: proc(p: ^Page) {
 	ended := collections.array_make(base.Handle, 4, context.temp_allocator)
 
 	for node in collections.array_to_slice(&se.moving) {
-		if !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&ended, node) }
+		if !slice.contains(collections.array_to_slice(&targets), node) { _ = collections.array_append(&ended, node) }
 	}
 
 	doc_ended := se.doc_moving && !doc_scrolled
 	collections.array_clear(&se.moving)
-	collections.append_slice(&se.moving, collections.array_to_slice(&targets))
+	_ = collections.append_slice(&se.moving, collections.array_to_slice(&targets))
 	se.doc_moving = doc_scrolled
 	if targets.count > 0 || doc_scrolled { scroll_events_mark(p) } // the frame that tells whether they stopped
 

@@ -57,11 +57,11 @@ ordered_bulk_load :: proc(o: ^Ordered, keys: [][]byte, vals: []rawptr, take: boo
 		for j in 0..<n {
 			k := keys[i + j]
 			if !o.borrow && !take { c := (memory.make_slice(byte, len(k), context.allocator) or_else nil); copy(c, k); k = c }
-			collections.append(&b.keys, k)
-			collections.append(&b.vals, vals[i + j])
+			_ = collections.append(&b.keys, k)
+			_ = collections.append(&b.vals, vals[i + j])
 		}
 
-		collections.append(&o.blocks, b)
+		_ = collections.append(&o.blocks, b)
 	}
 
 	o.count += len(keys)
@@ -148,7 +148,7 @@ ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, repl
 		b     := (memory.new(Block, context.allocator) or_else nil)
 		b.keys = collections.array_make([]byte, 0, context.allocator)
 		b.vals = collections.array_make(rawptr, 0, context.allocator)
-		collections.append(&o.blocks, b)
+		_ = collections.append(&o.blocks, b)
 		p = Pos {0, 0}
 	} else if p.block == o.blocks.count {
 		p = Pos {o.blocks.count - 1, o.blocks.data[o.blocks.count - 1].keys.count} // past every key: the end of the last block
@@ -165,19 +165,19 @@ ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, repl
 		owned = (memory.make_slice(byte, len(key), context.allocator) or_else nil)
 		copy(owned, key)
 	}
-	collections.insert(&b.keys, p.index, owned)
-	collections.insert(&b.vals, p.index, val)
+	_ = collections.insert(&b.keys, p.index, owned)
+	_ = collections.insert(&b.vals, p.index, val)
 	o.count += 1
 	if b.keys.count > BLOCK_MAX {
 		half   := b.keys.count / 2
 		nb     := (memory.new(Block, context.allocator) or_else nil)
 		nb.keys = collections.array_make([]byte, int(BLOCK_MAX), context.allocator)
 		nb.vals = collections.array_make(rawptr, int(BLOCK_MAX), context.allocator)
-		collections.append_slice(&nb.keys, collections.to_slice(&b.keys)[half:])
-		collections.append_slice(&nb.vals, collections.to_slice(&b.vals)[half:])
+		_ = collections.append_slice(&nb.keys, collections.to_slice(&b.keys)[half:])
+		_ = collections.append_slice(&nb.vals, collections.to_slice(&b.vals)[half:])
 		_ = collections.resize(&b.keys, half)
 		_ = collections.resize(&b.vals, half)
-		collections.insert(&o.blocks, p.block + 1, nb)
+		_ = collections.insert(&o.blocks, p.block + 1, nb)
 	}
 	return nil, false
 }

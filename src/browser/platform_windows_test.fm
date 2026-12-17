@@ -144,7 +144,7 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int =
 	pass := frac <= bad_frac && d.mean <= mean
 	if !pass {
 		dir := "build/tmp"
-		os.make_directory(dir)
+		_ = os.make_directory(dir)
 		write_png(fmt.temp("{}/canvas_gpu_{}_sw.png", dir, name), sw, w, h)
 		write_png(fmt.temp("{}/canvas_gpu_{}_gpu.png", dir, name), gpu, w, h)
 		df := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
@@ -543,7 +543,7 @@ test_text_engine :: proc() -> canvas2d.Text_Engine {
 			x: f32
 
 			for r in text {
-				collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
+				_ = collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.65
 			}
 
@@ -901,7 +901,7 @@ wheel_step_follows_windows :: proc(t: ^testing.T) {
 fake_list :: proc(app: ^App, urls: ..string) -> collections.Array(^Tab) {
 	l := collections.array_make(^Tab, 0, context.allocator)
 
-	for u in urls { collections.append(&l, tab_new_bare(app, nil, u)) }
+	for u in urls { _ = collections.append(&l, tab_new_bare(app, nil, u)) }
 
 	return l
 }
@@ -967,7 +967,7 @@ two_windows :: proc(t: ^testing.T) -> (app: ^App, a, b: ^Browser_Window) {
 	app        = test_app(t)
 	a, b       = (memory.new(Browser_Window, context.allocator) or_else nil), (memory.new(Browser_Window, context.allocator) or_else nil)
 	a.id, b.id = 1, 2
-	collections.append_slice(&app.windows, []^Browser_Window {a, b})
+	_ = collections.append_slice(&app.windows, []^Browser_Window {a, b})
 	return
 }
 

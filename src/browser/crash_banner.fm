@@ -57,9 +57,16 @@ crash_banner :: proc(app: ^App) {
 	// (after the row is built: these open and close tabs)
 	switch {
 	case do_primary:
-		if app.recovery.banner == .Twice { recovery_restore_backup(app) } else { recovery_start_fresh(app) }
-	case do_details: recovery_show_details(app)
-	case close: app.recovery.banner = .None
+		if app.recovery.banner == .Twice {
+			recovery_restore_backup(app)
+		} else {
+			ui.frame_effect(&app.recovery, app, proc(data: rawptr) { recovery_start_fresh((^App)(data)) })
+		}
+	case do_details:
+		ui.frame_effect(&app.recovery, app, proc(data: rawptr) { recovery_show_details((^App)(data)) })
+	case close:
+		ui.frame_effects_cancel(&app.recovery)
+		app.recovery.banner, app.recovery.backup_read = .None, nil
 	}
 	if do_primary || do_details || close { request_frames(app, 3) }
 }

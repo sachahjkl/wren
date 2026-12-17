@@ -46,7 +46,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 	open_chain := collections.map_make(u64, bool, 8, context.temp_allocator)
 	if tree && current >= 0 && current < len(tabs) {
 		for id := tabs[current].parent; id != 0; {
-			collections.set(&open_chain, id, true)
+			_ = collections.set(&open_chain, id, true)
 			next: u64
 
 			for u in tabs { if u.id == id { next = u.parent; break } }
@@ -62,7 +62,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			prev, hidden = t.group, false
 			fold_depth   = -1
 			if gi := group_index(groups, t.group); gi >= 0 {
-				collections.append(out, Side_Item {.Header, gi, y, hh, 0})
+				_ = collections.append(out, Side_Item {.Header, gi, y, hh, 0})
 				y     += hh
 				hidden = groups[gi].collapsed
 			}
@@ -72,7 +72,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			if depths[i] > fold_depth do continue
 			fold_depth = -1
 		}
-		collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
+		_ = collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
 		y += rh
 		if tree && t.fold && !(collections.get(&open_chain, t.id) or_else {}) && tree_has_children(tabs, i) { fold_depth = depths[i] }
 	}
@@ -329,11 +329,10 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 tabs_frame :: proc(app: ^App) {
 	wnd := active_window(app)
 	tab_sound_frame(app) // tab_sound.odin
+	tab_refresh_after_build(app)
 	any_turning := false
-	icon_px     := tab_icon_px(app)
 
 	for t in collections.to_slice(&wnd.tabs) {
-		tab_refresh(app, t, icon_px)
 		any_turning ||= tab_busy(t) && spinner_turning(app, t)
 		// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
 	}
@@ -373,9 +372,9 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, _, extent: f32, _: ^Classic_
 		ui.spacer(ui.px(content), exact = true)
 		order := collections.array_make(int, np, context.temp_allocator)
 
-		for k in 0..<np { if k != dragged { collections.append(&order, k) } }
+		for k in 0..<np { if k != dragged { _ = collections.append(&order, k) } }
 
-		if dragged >= 0 { collections.append(&order, dragged) } // (drawn over the others)
+		if dragged >= 0 { _ = collections.append(&order, dragged) } // (drawn over the others)
 
 		for k in collections.to_slice(&order) {
 			t    := wnd.tabs.data[k]
