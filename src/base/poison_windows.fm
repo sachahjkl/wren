@@ -238,22 +238,21 @@
 			if p == nil do return nil, .Out_Of_Memory
 			b := ([^]u8)(p)[:size]
 			if mode == .Allocate && size > 0 { memory.zero_slice(b) }
-			return b, .None
+			return b
 		case .Free:
 			if old_memory != nil { _ = HeapFree(heap, 0, old_memory) }
-			return nil, .None
+			return nil
 		case .Resize, .Resize_Non_Zeroed:
 			n := size > 0 ?uint(size): 1
-			p: rawptr
-			if old_memory == nil {
-				p = HeapAlloc(heap, 0, n)
+			p: rawptr = if old_memory == nil {
+				HeapAlloc(heap, 0, n)
 			} else {
-				p = HeapReAlloc(heap, 0, old_memory, n)
+				HeapReAlloc(heap, 0, old_memory, n)
 			}
 			if p == nil do return nil, .Out_Of_Memory
 			b := ([^]u8)(p)[:size]
 			if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
-			return b, .None
+			return b
 		case .Free_All, .Query_Features, .Query_Info:
 			return nil, .Mode_Not_Implemented
 		}
