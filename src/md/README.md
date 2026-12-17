@@ -91,6 +91,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   The worker ranks top sites in one pass. The interface receives only the rows it can show.
   A request belongs to one field and tab. A newer request, a closed window or a replaced source invalidates its result.
   Track the request before the popup opens so the first top sites can open it.
+  Keep Ctrl+Down and Ctrl+Up on the pending request until the worker identifies the keyword engine.
+  If Enter follows, apply the engine change before opening the search row. Cancelling the request discards both actions.
   Prepare an address deletion on the worker. Replace the history only if its revision still matches.
   At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.

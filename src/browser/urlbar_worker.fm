@@ -46,7 +46,10 @@ Urlbar_Request :: struct {
 	typed, shown, remove, fill_address, default_engine: string,
 	fill: Fill_Mode,
 	selection, row: int,
-	zero, commit, history: bool,
+	zero, history: bool,
+	// Loop only. Opposite keys still select the search row even when their sum is zero.
+	engine_steps: Maybe(int),
+	commit: bool,
 	cfg: Urlbar_Settings,
 }
 
@@ -550,12 +553,17 @@ urlbar_publish :: proc(job: ^Urlbar_Job, window: ^Browser_Window, tab: ^Tab) {
 		field_show(&window.address, view.fill_text, len(view.typed))
 	}
 	if request.fill == .Keep && view.open && !view.idle { urlbar_choose_in(job.app, window, request.selection) }
+	search_selected := false
+	if steps, ok := request.engine_steps.?; ok {
+		search_selected = urlbar_cycle_engine(job.app, window, steps)
+	}
 	if request.commit && tab != nil {
 		previous := job.app.active
 		window_activate(job.app, window)
 		defer window_activate(job.app, previous)
 		target := job.fill_address
 		if target == "" { target = job.target }
+		if search_selected { target = row_address_in(job.app, view, view.rows.data[view.sel]) }
 		urlbar_close(view)
 		if target != "" {
 			navigate(job.app, tab, target, origin = .User)

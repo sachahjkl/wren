@@ -201,17 +201,21 @@ urlbar_search_of :: proc(app: ^App, uv: ^Urlbar_View) -> (engine: int, words: st
 }
 
 // Ctrl+Down / Ctrl+Up: the next or previous engine for the search rows, the search row chosen.
-@(private = "file")
-urlbar_cycle_engine :: proc(app: ^App, dir: int) {
-	uv := urlbar_view(app)
+@(private)
+urlbar_cycle_engine :: proc(app: ^App, window: ^Browser_Window, steps: int) -> bool {
+	uv := &window.own.urlbar
 	n  := app.sengines.list.count
-	if n == 0 do return
+	if n == 0 do return false
 	cur, _        := urlbar_search_of(app, uv)
-	uv.engine_pick = (cur + dir + n) % n + 1
+	uv.engine_pick = (cur + steps % n + n) % n + 1
 
-	for r, i in collections.to_slice(&uv.rows) { if r.kind == .Search { urlbar_choose(app, i); break } }
-
-	request_frames(app, 2)
+	for r, i in collections.to_slice(&uv.rows) {
+		if r.kind == .Search {
+			urlbar_choose_in(app, window, i)
+			return true
+		}
+	}
+	return false
 }
 
 ////////////////////////////////
@@ -258,7 +262,7 @@ row_address :: proc(app: ^App, r: Urlbar_Row) -> string {
 	return row_address_in(app, urlbar_view(app), r)
 }
 
-@(private = "file")
+@(private)
 row_address_in :: proc(app: ^App, uv: ^Urlbar_View, r: Urlbar_Row) -> string {
 	switch r.kind {
 	case .Go: return r.url
@@ -351,6 +355,21 @@ urlbar_keys :: proc(app: ^App, t: ^Tab) {
 		}
 		return
 	}
+	if !uv.idle && (uv.open || uv.pending != nil) {
+		steps := 0
+		if ui.key_press(.Down, {.Ctrl}) { steps = 1 }
+		else if ui.key_press(.Up, {.Ctrl}) { steps = -1 }
+		if steps != 0 {
+			if uv.open {
+				urlbar_cycle_engine(app, wnd, steps)
+				request_frames(app, 2)
+			} else {
+				prior, _ := uv.pending.engine_steps.?
+				uv.pending.engine_steps = prior + steps
+			}
+			return
+		}
+	}
 	if !uv.open {
 		if uv.wants_rows && ui.key_press(.Escape) {
 			urlbar_close(uv)
@@ -379,8 +398,6 @@ urlbar_keys :: proc(app: ^App, t: ^Tab) {
 		return
 	}
 	switch {
-	case ui.key_press(.Down, {.Ctrl}): urlbar_cycle_engine(app, 1)
-	case ui.key_press(.Up, {.Ctrl}): urlbar_cycle_engine(app, -1)
 	case ui.key_press(.Down), ui.key_press(.Tab): urlbar_choose(app, min(uv.sel + 1, n - 1))
 	case ui.key_press(.Up), ui.key_press(.Tab, {.Shift}): urlbar_choose(app, max(uv.sel - 1, 0))
 	case ui.key_press(.Page_Down): urlbar_choose(app, n - 1)
@@ -418,6 +435,10 @@ urlbar_edited :: proc(app: ^App, t: ^Tab, res: ui.Edit_Result) -> (handled: bool
 		uv.idle = uv.zero
 		urlbar_queue(app, grew ? .New: .None, commit = res.committed && t != nil)
 		if res.committed && t != nil do return true
+	}
+	if res.committed && t != nil && uv.pending != nil && uv.pending.engine_steps != nil {
+		uv.pending.commit = true
+		return true
 	}
 	if res.committed && t != nil && uv.open && !uv.idle {
 		// the inline completion was kept (Right / End) or is still selected: it is what Enter opens
