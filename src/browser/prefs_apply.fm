@@ -248,11 +248,6 @@ prefs_bind_runtime :: proc(app: ^App) {
 			if !shell_defer_pref(app, .Touch) { touch_devices_apply(app) }
 			request_frames(app, 3)
 		}, app)
-
-	// Any user-layer change schedules a background write of prefs.txt (O(1) user_version comparison).
-	config.watch(p, "", proc(user: rawptr, name: string, p: ^config.Prefs) {
-			profile_prefs_sync((^App)(user))
-		}, app)
 }
 
 // The network client's settings again (limits and timeouts at once; its queues are looked at again).

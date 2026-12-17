@@ -178,7 +178,7 @@ unix_ms :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 // Creates the blocker, loads its configuration and the compiled index (or the built-in base list while the real one is
 // compiled), and installs it on the loader. `profile_dir` is the profile folder ("" keeps everything in memory).
-start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch.Loader, prefs: ^config.Prefs, profile_dir: string, writer: ^host.File_Writer = nil) {
+start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch.Loader, prefs: ^config.Prefs, profile_dir: string, writer: ^host.File_Writer = nil, on_prefs: proc(user: rawptr, name: string, p: ^config.Prefs) = prefs_changed) {
 	b.loop, b.client, b.prefs, b.loader, b.writer = loop, client, prefs, loader, writer
 	b.cfg        = settings_from_prefs(prefs)
 	b.tabs       = collections.map_make(u64, ^Tab_State, 0, context.allocator)
@@ -191,7 +191,7 @@ start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch
 	conf_load(b)
 	journal_init(&b.journal, b.cfg.log_capacity)
 	the_blocker = b
-	b.watch     = config.watch(prefs, "blocker.", prefs_changed, b)
+	b.watch     = config.watch(prefs, "blocker.", on_prefs, b)
 	engine_boot(b)
 	install_page_hooks(b) // page_hooks.odin
 	loader.interceptor = fetch.Interceptor {
@@ -201,10 +201,13 @@ start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch
 }
 
 @(private)
-prefs_changed :: proc(user: rawptr, _: string, p: ^config.Prefs) {
-	b    := (^Blocker)(user)
-	old  := b.cfg
-	b.cfg = settings_from_prefs(p)
+prefs_changed :: proc(user: rawptr, _: string, _: ^config.Prefs) {
+	apply_prefs((^Blocker)(user))
+}
+
+apply_prefs :: proc(b: ^Blocker) {
+	old := b.cfg
+	b.cfg = settings_from_prefs(b.prefs)
 	if !b.cfg.enabled { boot_hold_end(b) }
 	page.the_pages.embedder.collapse_blocked = b.cfg.collapse
 	if b.cfg.log_capacity != old.log_capacity { journal_resize(&b.journal, b.cfg.log_capacity) }

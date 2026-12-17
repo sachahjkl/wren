@@ -2199,7 +2199,7 @@ app_turn :: proc(app: ^App) -> bool {
 	end_signal_check(app) // end_signal_<os>.odin: SIGTERM, SIGINT, SIGHUP close the browser as its last window would
 	urlbar_tick(app)
 	if !windows_pass(app) do return false // windows.odin: a frame for each window that has a cause, then of its views' windows (views_external.odin)
-	profile_prefs_sync(app) // catches resets, imports, and locked-layer user edits whose user_version bumped outside apply_prefs
+	profile_prefs_sync(app) // Save all user edits after the windows finish their builds.
 	memcheck_drive(app) // memcheck.odin: the check build's script, if any
 	memory_trim_tick(app) // memory_trim.odin
 	remote_after_frame(app) // remote_shell.odin: the waits of remote commands

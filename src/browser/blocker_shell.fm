@@ -1,5 +1,7 @@
 #module browser
 
+#import "trame:config"
+#import "trame:ui"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:blocker"
@@ -23,12 +25,16 @@ blocker_start :: proc(app: ^App) {
 	if app.bl.started do return
 	app.bl.started    = true
 	app.bl.b.on_event = blocker_event
-	blocker.start(&app.bl.b, &app.loop, &app.client, &app.loader, &app.prefs, app.cfg.persist_profile ?app.profile_dir: "", &app.writer)
+	blocker.start(&app.bl.b, &app.loop, &app.client, &app.loader, &app.prefs, app.cfg.persist_profile ?app.profile_dir: "", &app.writer,
+		on_prefs = proc(user: rawptr, _: string, _: ^config.Prefs) {
+			ui.frame_effect(user, user, proc(data: rawptr) { blocker.apply_prefs((^blocker.Blocker)(data)) })
+		})
 }
 
 blocker_stop :: proc(app: ^App) {
 	if !app.bl.started do return
 	dash_destroy()
+	ui.frame_effects_cancel(&app.bl.b)
 	blocker.shutdown(&app.bl.b, &app.loader)
 	app.bl.started = false
 }

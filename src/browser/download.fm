@@ -1052,7 +1052,7 @@ download_clear_finished :: proc(app: ^App) {
 // DOWNLOAD_EXISTS_CHECK_MS per download) run on the blocking pool (downloads_check_files).
 download_file_present :: proc(d: ^Download) -> bool {
 	if d.state != .Done || d.path == "" do return false
-	if dl_now_ms() - d.checked_ms > DOWNLOAD_EXISTS_CHECK_MS { downloads_check_files(d.app) }
+	if d.app.frame_wall_ms - d.checked_ms > DOWNLOAD_EXISTS_CHECK_MS { downloads_check_files(d.app) }
 	return !d.missing
 }
 
@@ -1073,7 +1073,7 @@ Exists_Job :: struct {
 @(private = "file")
 downloads_check_files :: proc(app: ^App) {
 	if app.dls.checking || !profile_pool_ready(app) do return
-	now := dl_now_ms()
+	now := app.frame_wall_ms
 	allocator := base.process_allocator()
 	checks := collections.array_make(Exists_Check, 0, allocator)
 	for d in collections.to_slice(&app.dls.list) {
@@ -1183,7 +1183,7 @@ downloads_progress :: proc(app: ^App) -> (active: int, frac: f32, known: bool, s
 		active += 1
 		// (past Receiving everything is here: the bar is full)
 		if d.state == .Receiving && d.total <= 0 { known = false } else { got += d.state == .Receiving ?d.received: max(d.total, d.received); of += max(d.total, d.received) }
-		if d.state == .Receiving && dl_now_ms() - d.sample_ms < DOWNLOAD_STALLED_MS { speed += d.speed }
+		if d.state == .Receiving && app.frame_wall_ms - d.sample_ms < DOWNLOAD_STALLED_MS { speed += d.speed }
 	}
 
 	if active > 0 && known && of > 0 { frac = clamp(f32(f64(got) / f64(of)), 0, 1) }

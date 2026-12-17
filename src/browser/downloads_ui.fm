@@ -92,7 +92,7 @@ dl_host :: proc(url: string) -> string {
 
 @(private = "file")
 dl_speed_of :: proc(d: ^Download) -> f64 {
-	if d.state != .Receiving || dl_now_ms() - d.sample_ms > DOWNLOAD_STALLED_MS { return 0 } // (nothing came for a while: stalled)
+	if d.state != .Receiving || d.app.frame_wall_ms - d.sample_ms > DOWNLOAD_STALLED_MS { return 0 } // (nothing came for a while: stalled)
 	return d.speed
 }
 
@@ -649,7 +649,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 	}
 
 	// then the finished ones, by day
-	now := dl_now_ms()
+	now := app.frame_wall_ms
 	tl  := local_time(now)
 	yl  := local_time(local_midnight(now) - 1000)
 	today, yesterday := tl.year * 10000 + tl.month * 100 + tl.day, yl.year * 10000 + yl.month * 100 + yl.day

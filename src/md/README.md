@@ -90,7 +90,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   At shutdown, finish the previous cookie and HSTS write before handing over the final snapshot.
   Remove recovery files only after the final writes finish. A worker can borrow state exclusively outside the event loop.
 - **Load palette history during window setup.** The first frame can register palette sources without opening the history file.
-- **Use the frame clock in history views.** Date headings, delete ranges and tree tooltips use the wall time sampled before the build.
+- **Use the frame clock in history and download views.** Date headings, delete ranges, tree tooltips,
+  download speeds and file check intervals use the wall time sampled before the build.
+- **Keep preference effects outside the build.** The registry changes immediately. The browser applies
+  blocker changes after the overlays because they can release requests or start timers. Headless tools
+  apply them immediately. The loop checks the user version after all windows to schedule one profile write.
 - **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
   Keep the live history, bookmarks and tabs on the loop. Give the worker a complete snapshot before it builds or searches.
   The worker ranks top sites in one pass. The interface receives only the rows it can show.
