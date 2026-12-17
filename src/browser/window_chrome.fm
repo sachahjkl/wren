@@ -11,6 +11,7 @@
 // Full screen (F11): no frame, no title bar, no tabs nor address bar; they slide down over the page while the pointer
 // is at the top edge of the screen (browser.window.fullscreen_reveal), and go when it leaves them.
 
+#import "std:collections"
 #import "std:strings"
 #import "trame:draw"
 #import "trame:platform"
@@ -94,12 +95,16 @@ Window_Full :: struct {
 }
 
 Window_Chrome :: struct {
-	cfg:         Window_Settings,
-	icon:        render.Texture,
-	icon_px:     int, // size of `icon` (0: none made yet)
-	icon_failed: int, // a size the exe's icon could not be loaded at
-	menu_win:    ^platform.Window, // the system menu the icon asked for, opened once that window's frame is over (window_chrome_after_frame)
-	menu_at:     [2]f32,
+	cfg:      Window_Settings,
+	icons:    collections.Map(int, Window_Icon),
+	menu_win: ^platform.Window, // the system menu the icon asked for, opened once that window's frame is over (window_chrome_after_frame)
+	menu_at:  [2]f32,
+}
+
+Window_Icon :: struct {
+	texture:    render.Texture,
+	generation: u64,
+	missing:    bool,
 }
 
 window_chrome_init :: proc(app: ^App) {
@@ -117,7 +122,11 @@ window_chrome_on_pref :: proc(app: ^App, name: string) {
 }
 
 window_chrome_destroy :: proc(app: ^App) {
-	if .Renderer in app.made && app.wchrome.icon_px > 0 { render.destroy_texture(&app.r, app.wchrome.icon) }
+	for entry in app.wchrome.icons.entries {
+		if entry.state == .Occupied && entry.value.texture != 0 { render.destroy_texture(&app.r, entry.value.texture) }
+	}
+
+	collections.destroy(&app.wchrome.icons)
 	app.wchrome = {}
 }
 
@@ -131,6 +140,42 @@ window_chrome_frame :: proc(app: ^App) {
 	// a right click on the free space of the title bar opens the toolbar's menu (toolbar_menu.odin), not the system's;
 	// the system's is an item of it. (A flag of the window: set on each, every frame, wherever the window was made.)
 	platform.set_caption_menu_app(wnd.win, true)
+	window_icon_prepare(app)
+}
+
+// Both chrome passes run here on the renderer's thread, before entering the nonblocking build.
+window_icon_prepare :: proc(app: ^App, load_icon: proc(int, Allocator) -> ([]u8, bool) = platform.app_icon_rgba) {
+	if !(.Renderer in app.made) do return
+	px := tab_icon_px(app)
+	if px <= 0 do return
+	icons := &app.wchrome.icons
+	icon  := collections.get_ptr(icons, px)
+	if icon == nil {
+		if collections.set(icons, px, Window_Icon {}) != .None do return
+		icon = collections.get_ptr(icons, px)
+	}
+	if icon.missing do return
+	r := &app.r
+	if render.device_lost(r) && !render.resting(r) && !render.recover(r) do return
+	if icon.texture != 0 && icon.generation == r.device_generation do return
+	pixels, loaded := load_icon(px, context.temp_allocator)
+	if !loaded {
+		if icon.texture == 0 { icon.missing = true }
+		return
+	}
+	if render.texture_size(r, icon.texture) == {} {
+		render.destroy_texture(r, icon.texture)
+		icon.texture = render.create_texture_rgba(r, px, px, mips = false)
+	}
+	if icon.texture == 0 do return
+	render.update_texture_rgba(r, icon.texture, 0, 0, px, px, pixels)
+	icon.generation = r.device_generation
+}
+
+app_icon_texture :: proc(app: ^App, px: int) -> render.Texture {
+	if render.device_lost(&app.r) && !render.resting(&app.r) do return 0
+	icon, _ := collections.get(&app.wchrome.icons, px)
+	return icon.generation == app.r.device_generation ?icon.texture: 0
 }
 
 toggle_fullscreen :: proc(app: ^App) {
@@ -148,20 +193,9 @@ Icon_Draw :: struct { tex: render.Texture, ok: bool }
 
 // The exe's icon: the window title (version, build, statistics) in its tooltip; a click opens the system menu.
 app_icon :: proc(app: ^App, size: f32) {
-	px := int(size)
-	// (headless unit tests build chrome without initialising App.r; guard GPU uploads on .Renderer)
-	if .Renderer in app.made && px != app.wchrome.icon_px && px != app.wchrome.icon_failed {
-		if app.wchrome.icon_px > 0 { render.destroy_texture(&app.r, app.wchrome.icon); app.wchrome.icon_px = 0 }
-		if pixels, ok := platform.app_icon_rgba(px, context.temp_allocator); ok {
-			app.wchrome.icon = render.create_texture_rgba(&app.r, px, px, mips = false)
-			render.update_texture_rgba(&app.r, app.wchrome.icon, 0, 0, px, px, pixels)
-			app.wchrome.icon_px = px
-		} else {
-			app.wchrome.icon_failed = px
-		}
-	}
-	d := ui.frame_new(Icon_Draw)
-	d^ = {app.wchrome.icon, app.wchrome.icon_px == px}
+	texture := app_icon_texture(app, int(size))
+	d       := ui.frame_new(Icon_Draw)
+	d^       = {texture, texture != 0}
 	ui.next({width = ui.px(size), height = ui.px(size)})
 	b := ui.custom("###app_icon", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			d := (^Icon_Draw)(user)

@@ -160,7 +160,7 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 		lead: f32
 		if integrated {
 			ui.spacer(ui.px(math.round(10 * dpi)))
-			app_icon(app, math.round(16 * dpi))
+			app_icon(app, f32(tab_icon_px(app)))
 			ui.spacer(ui.px(math.round(6 * dpi)))
 			lead = math.round(32 * dpi)
 		} else {
@@ -758,7 +758,9 @@ tab_icon_of :: proc(app: ^App, t: ^Tab, size: f32, ink: draw.Color = draw.Color 
 	switch {
 	case t.kind == .Config || t.kind == .Settings || t.kind == .Blocker || t.kind == .Downloads || t.kind == .Bookmarks: d.kind = .Gear
 	case t.load != nil && t.load.failed != .None: d.kind = .Globe // an error page is not the browser's own page
-	case t.page != nil && t.page.env.location.scheme == "about": d.kind = app.wchrome.icon_px > 0 ? .App: .Globe; d.tex = app.wchrome.icon
+	case t.page != nil && t.page.env.location.scheme == "about":
+		d.tex  = app_icon_texture(app, tab_icon_px(app))
+		d.kind = d.tex != 0 ? .App: .Globe
 	case t.page != nil && t.page.env.location.scheme == "file": d.kind = .File
 	case t.icon.url != "":
 		if tex, ok := favicon_texture(app, t.icon.url); ok { d.kind, d.tex = .Favicon, tex }

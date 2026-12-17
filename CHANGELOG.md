@@ -13,6 +13,7 @@ Semantic Versioning, since a patch version can add or remove features.
 ## [0.17.4] - 2026-12-17
 
 ### Fixed
+- **Windows startup.** Wren prepares the title bar icon before building the interface, so Direct3D texture creation no longer stops the browser.
 - **Memory diagnostics:** Checking freed memory at shutdown no longer races with eviction from the quarantine.
 - **Windows memory diagnostics:** The browser can render with memory tracking and freed-memory checks enabled.
 - **Crash recovery and passkeys.** Dismissing the recovery bar cancels a pending restore. The Vault checks passkey support in the background.

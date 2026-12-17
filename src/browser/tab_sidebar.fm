@@ -334,7 +334,7 @@ sidebar_titlebar :: proc(app: ^App, t: ^Tab) {
 			switch p {
 			case .Lead:
 				ui.spacer(ui.px(math.round(10 * dpi)))
-				app_icon(app, math.round(16 * dpi))
+				app_icon(app, f32(tab_icon_px(app)))
 				ui.spacer(ui.px(math.round(6 * dpi)))
 			case .Back: nav_back_button(app, t)
 			case .Forward: nav_forward_button(app, t)

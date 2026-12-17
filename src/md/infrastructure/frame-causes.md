@@ -5,6 +5,12 @@ that scope after it returns. Keep event collection and layout feedback outside t
 pass adds instance and channel notices. A shell refresh or a test frame must not deliver them again.
 Detached windows build the current view tree with their own state and input.
 
+Prepare the Windows title icon before either chrome build. Browser windows share the renderer's
+textures, with one icon per pixel size. A new graphics device keeps the handles but loses the
+pixels, so upload them again before the build can use them. The build only reads the prepared icon.
+Decoded favicons and extension icons upload from loop completions. Network previews upload from
+frame effects after the build callbacks. Page images and snapshots use the renderer's drawing phase.
+
 `src/browser/windows.odin` tracks why a window needs a frame with `Frame_Cause` and `Frame_Causes` instead of numeric frame counts (`request_frames(app, n)`) and a separate `Frame_Errand` bit set.
 
 ## Problem

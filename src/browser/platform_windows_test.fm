@@ -23,6 +23,51 @@ thread :: #import "std:threads"
 time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 
+@(test)
+window_icon_reuses_textures_and_uploads_after_device_loss :: proc(t: ^testing.T) {
+	app := test_app(t)
+	page_render_test_lock()
+	defer page_render_test_unlock()
+	if !render.init_offscreen(&app.r, { 32, 32 }, software = true) {
+		testing.fail_now(t, render.init_failure_text(&app.r))
+	}
+	defer render.destroy(&app.r)
+	app.made += {.Renderer}
+	defer app.made -= { .Renderer }
+	defer window_chrome_destroy(app)
+
+	load_icon :: proc(px: int, allocator: Allocator) -> ([]u8, bool) {
+		pixels, err := memory.make_slice(u8, px * px * 4, allocator)
+		return pixels, err == .None
+	}
+	app.cfg.ui_scale = 1
+	window_icon_prepare(app, load_icon)
+	icon := app_icon_texture(app, 16)
+	testing.expect_value(t, render.texture_size(&app.r, icon), [2]int {16, 16})
+	stamp := render.texture_version(&app.r, icon)
+
+	app.cfg.ui_scale = 2
+	window_icon_prepare(app, load_icon)
+	larger := app_icon_texture(app, 32)
+	testing.expect_value(t, render.texture_size(&app.r, larger), [2]int {32, 32})
+	app.cfg.ui_scale = 1
+	window_icon_prepare(app, load_icon)
+	testing.expect_value(t, app_icon_texture(app, 16), icon)
+	testing.expect_value(t, render.texture_version(&app.r, icon), stamp)
+
+	generation := app.r.device_generation
+	render.simulate_device_loss(&app.r)
+	testing.expect_value(t, app_icon_texture(app, 16), render.Texture(0))
+	window_icon_prepare(app, load_icon)
+	testing.expect(t, app.r.device_generation != generation, "the device recovered before the build")
+	testing.expect_value(t, app_icon_texture(app, 16), icon)
+	testing.expect(t, render.texture_version(&app.r, icon) > stamp, "the recovered texture received new pixels")
+
+	window_chrome_destroy(app)
+	testing.expect_value(t, render.texture_size(&app.r, icon), [2]int {})
+	testing.expect_value(t, render.texture_size(&app.r, larger), [2]int {})
+}
+
 // ======== canvas_gpu_test_windows section ========
 // The GPU canvas against the software rasterizer (the reference): the same drawing calls on a software context and on a GPU
 // one, on an offscreen renderer (WARP), compared pixel by pixel. Antialiasing differs a little (the GPU takes 16 samples on
