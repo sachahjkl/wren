@@ -113,7 +113,7 @@ echo :: proc(r: Result) -> collections.Map(string, string) {
 	v, err := json.parse(r.body, allocator = context.temp_allocator)
 	if err.kind != .None do return out
 	if obj, ok := v.(json.Object); ok {
-		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if s, is_str := val.(json.String); is_str { collections.set(&out, k, string(s)) } }
+		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if s, is_str := val.(json.String); is_str { _ = collections.set(&out, k, string(s)) } }
 	}
 	return out
 }

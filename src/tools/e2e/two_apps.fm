@@ -104,7 +104,7 @@ app_run :: proc(data: rawptr) {
 	page    := e2e.capture(s, {target = .Page}) // (its current tab: the second)
 	r.centre = e2e.pixel(page, page.width / 2, page.height / 2)
 
-	for tab in e2e.targets(s).tabs { collections.append(&r.tabs, (strings.clone(tab.title, context.allocator) or_else "")) }
+	for tab in e2e.targets(s).tabs { _ = collections.append(&r.tabs, (strings.clone(tab.title, context.allocator) or_else "")) }
 
 	r.met = r.met && meet(m, 4) // both looked: each stops its own
 	e2e.stop(s)

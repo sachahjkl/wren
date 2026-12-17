@@ -64,12 +64,12 @@ console_says :: proc(pr: ^Probe, part: string) -> bool {
 @(private = "file")
 doc :: proc(origin: string, body: string, headers: ..string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, testenv.url((strings.concatenate([]string {origin, "/frames/doc?body="}, context.temp_allocator) or_else "")))
-	strings.builder_write_string(&sb, enc(body))
+	_, _ = strings.builder_write_string(&sb, testenv.url((strings.concatenate([]string {origin, "/frames/doc?body="}, context.temp_allocator) or_else "")))
+	_, _ = strings.builder_write_string(&sb, enc(body))
 
 	for h in headers {
-		strings.builder_write_string(&sb, "&h=")
-		strings.builder_write_string(&sb, enc(h))
+		_, _ = strings.builder_write_string(&sb, "&h=")
+		_, _ = strings.builder_write_string(&sb, enc(h))
 	}
 
 	return strings.to_string(&sb)
@@ -116,9 +116,9 @@ fill :: proc(t: string, args: ..string) -> string {
 
 	for {
 		i := strings.index_string(rest, "%s")
-		if i < 0 || k >= len(args) { strings.builder_write_string(&sb, rest); break }
-		strings.builder_write_string(&sb, rest[:i])
-		strings.builder_write_string(&sb, args[k])
+		if i < 0 || k >= len(args) { _, _ = strings.builder_write_string(&sb, rest); break }
+		_, _ = strings.builder_write_string(&sb, rest[:i])
+		_, _ = strings.builder_write_string(&sb, args[k])
 		k   += 1
 		rest = rest[i + 2:]
 	}

@@ -33,13 +33,13 @@ write_history :: proc(profile, origin: string) {
 	}
 	now := i64(time.instant_to_unix_nanoseconds(time.instant_now())) / i64(time.Millisecond)
 	b   := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "wren-history 2\n")
+	_, _ = strings.builder_write_string(&b, "wren-history 2\n")
 	id := 0
 
 	for k in known {
 		for _ in 0..<k.visits {
 			id += 1
-			fmt.write(&b, "v\t{}\t{}\t{}\t{}\t\n", id, now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS), k.url, k.title)
+			_, _ = fmt.write(&b, "v\t{}\t{}\t{}\t{}\t\n", id, now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS), k.url, k.title)
 		}
 	}
 

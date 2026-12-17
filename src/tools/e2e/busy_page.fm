@@ -65,8 +65,8 @@ fmt :: #import "std:format"
 @(private = "file")
 open :: proc(t: ^testing.T, extra: []string = nil, loc := #caller_location) -> ^e2e.Session {
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, []string {fmt.temp("browser.selection.background={}", HIGHLIGHT), fmt.temp("browser.selection.inactive_background={}", HIGHLIGHT)})
-	collections.append_slice(&prefs, extra)
+	_ = collections.append_slice(&prefs, []string {fmt.temp("browser.selection.background={}", HIGHLIGHT), fmt.temp("browser.selection.inactive_background={}", HIGHLIGHT)})
+	_ = collections.append_slice(&prefs, extra)
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, pixels = true, prefs = collections.to_slice(&prefs), url = e2e.file_url(fmt.temp("{}/examples/site/busy_probe.html", e2e.repo_root()))}, loc)
 	e2e.wait_idle(s)
 	e2e.eval(s, "for (const e of document.querySelectorAll('.moving')) e.style.animation = 'none'; 1") // (two pictures of the page are alike)
@@ -80,8 +80,8 @@ while_held :: proc(s: ^e2e.Session, short: ^bool, steps: []e2e.Busy_Step, hold: 
 	short^ = !short^
 	size  := short^?SHORTER: SIZE
 	all   := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
-	collections.append_slice(&all, steps)
-	collections.append(&all, e2e.busy_resize(size))
+	_ = collections.append_slice(&all, steps)
+	_ = collections.append(&all, e2e.busy_resize(size))
 	e2e.wait_frames(s, loc = loc) // (what the page last painted is what it is now: what the chrome frames paint again)
 	e2e.eval(s, hold, loc = loc)
 	e2e.while_busy(s, collections.to_slice(&all), loc)
@@ -418,7 +418,7 @@ caret_blinks :: proc(t: ^testing.T, hold: string) {
 	steps := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
 
 	for i in 0..<CARET_SHOTS {
-		collections.append_slice(&steps, []e2e.Busy_Step {e2e.busy_clock(f64(i * CARET_BLINK_MS + CARET_BLINK_MS / 2)), e2e.busy_capture()})
+		_ = collections.append_slice(&steps, []e2e.Busy_Step {e2e.busy_clock(f64(i * CARET_BLINK_MS + CARET_BLINK_MS / 2)), e2e.busy_capture()})
 	}
 
 	shots := while_held(s, &short, collections.to_slice(&steps), hold)

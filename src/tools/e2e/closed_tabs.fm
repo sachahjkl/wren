@@ -23,8 +23,8 @@ strip :: proc(s: ^e2e.Session) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for x, i in e2e.targets(s).tabs {
-		if i > 0 { strings.builder_write_byte(&sb, ' ') }
-		strings.builder_write_string(&sb, x.pinned ?fmt.temp("[{}]", x.title): x.title)
+		if i > 0 { _ = strings.builder_write_byte(&sb, ' ') }
+		_, _ = strings.builder_write_string(&sb, x.pinned ?fmt.temp("[{}]", x.title): x.title)
 	}
 
 	return strings.to_string(&sb)

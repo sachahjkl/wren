@@ -232,14 +232,14 @@ VAULT_FILES := ["manifest.json", "background.js", "offscreen.html", "offscreen.j
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
 	endian.put_u16(x, v, .Little)
-	collections.append_slice(b, x)
+	_ = collections.append_slice(b, x)
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
 	endian.put_u32(x, v, .Little)
-	collections.append_slice(b, x)
+	_ = collections.append_slice(b, x)
 }
 
 // The fixture's files as a zip (stored entries), or as a CRX3 whose header names `crx_key` as its public key.
@@ -255,33 +255,33 @@ pack_vault :: proc(crx_key: string = "") -> []byte {
 		local := u32(out.count)
 		put32(&out, 0x04034b50); put16(&out, 20); put16(&out, 0); put16(&out, 0); put16(&out, 0); put16(&out, 0)
 		put32(&out, crc); put32(&out, u32(len(data))); put32(&out, u32(len(data))); put16(&out, u16(len(name))); put16(&out, 0)
-		collections.append_slice(&out, transmute([]byte) name)
-		collections.append_slice(&out, data)
+		_ = collections.append_slice(&out, transmute([]byte) name)
+		_ = collections.append_slice(&out, data)
 		put32(&central, 0x02014b50); put16(&central, 20); put16(&central, 20); put16(&central, 0); put16(&central, 0)
 		put16(&central, 0); put16(&central, 0); put32(&central, crc); put32(&central, u32(len(data))); put32(&central, u32(len(data)))
 		put16(&central, u16(len(name))); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, 0); put32(&central, local)
-		collections.append_slice(&central, transmute([]byte) name)
+		_ = collections.append_slice(&central, transmute([]byte) name)
 	}
 
 	cd_at := u32(out.count)
-	collections.append_slice(&out, collections.to_slice(&central))
+	_ = collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(VAULT_FILES))); put16(&out, u16(len(VAULT_FILES)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
 	if crx_key == "" do return collections.to_slice(&out)
 	// CrxFileHeader { 2: AsymmetricKeyProof { 1: public_key } } (protobuf; lengths below 128: one byte each)
 	proof := collections.array_make(byte, 64, context.temp_allocator)
-	collections.append_slice(&proof, []byte {0x0A, byte(len(crx_key))})
-	collections.append_slice(&proof, transmute([]byte) crx_key)
+	_ = collections.append_slice(&proof, []byte {0x0A, byte(len(crx_key))})
+	_ = collections.append_slice(&proof, transmute([]byte) crx_key)
 	header := collections.array_make(byte, 64, context.temp_allocator)
-	collections.append_slice(&header, []byte {0x12, byte(proof.count)})
-	collections.append_slice(&header, collections.to_slice(&proof))
+	_ = collections.append_slice(&header, []byte {0x12, byte(proof.count)})
+	_ = collections.append_slice(&header, collections.to_slice(&proof))
 	crx := collections.array_make(byte, out.count + 64, context.temp_allocator)
-	collections.append_slice(&crx, transmute([]byte) string("Cr24"))
+	_ = collections.append_slice(&crx, transmute([]byte) string("Cr24"))
 	put32(&crx, 3)
 	put32(&crx, u32(header.count))
-	collections.append_slice(&crx, collections.to_slice(&header))
-	collections.append_slice(&crx, collections.to_slice(&out))
+	_ = collections.append_slice(&crx, collections.to_slice(&header))
+	_ = collections.append_slice(&crx, collections.to_slice(&out))
 	return collections.to_slice(&crx)
 }
 

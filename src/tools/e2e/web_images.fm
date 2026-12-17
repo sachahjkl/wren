@@ -483,9 +483,9 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 	serve(t)
 	no_cache_yet()
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "<!doctype html><body>")
+	_, _ = strings.builder_write_string(&b, "<!doctype html><body>")
 
-	for i in 0..<MANY { fmt.write(&b, `<img id=g{} src="/images/gen?w={}&h={}&seed={}">`, i, MANY_PX, MANY_PX, i) }
+	for i in 0..<MANY { _, _ = fmt.write(&b, `<img id=g{} src="/images/gen?w={}&h={}&seed={}">`, i, MANY_PX, MANY_PX, i) }
 
 	pr      := open_page(t, "images: many", strings.to_string(&b), testenv.url(ORIGIN + "/site/many.html"))
 	before  := images.decoder_stats()

@@ -96,7 +96,7 @@ setup_writes_the_launcher_with_the_path_entry_and_takes_it_away :: proc(t: ^test
 	testing.expect_value(t, e2e.read_text(com), e2e.read_text(e2e.build_path("wren", ".com")))
 	r = command(t, exe, profile, "--status", true, start)
 	testing.expectf(t, r.code == 0 && strings.contains(r.out, "on the PATH: yes"), "the status says it is on the PATH: {}, {}", r.code, r.out)
-	os.remove(com)
+	_ = os.remove(com)
 	command(t, exe, profile, "--install", true, start)
 	testing.expect(t, os.exists(com), "installing again puts it back")
 	command(t, exe, profile, "--install", false, start)
@@ -140,7 +140,7 @@ an_interface_start_lets_go_at_once :: proc(t: ^testing.T) {
 	process, opened := api.process_open(who.pid)
 	testing.expect(t, opened)
 	defer api.process_release(&process)
-	api.quit(&s)
+	_, _ = api.quit(&s)
 	testing.expect(t, api.process_wait(&process, e2e.PROCESS_WAIT_MS), "quit: it has closed")
 	api.close_session(&s)
 }

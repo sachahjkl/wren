@@ -100,7 +100,7 @@ storage_dir :: proc() -> string { return fmt.temp("{}/{}", STORAGE_ROOT, os.pid(
 // The profile's stores for a page's embedder.
 storage_world :: proc() -> ^page.Storage_Manager {
 	if !embed.world_has_storage(&world) {
-		testenv.remove_tree(storage_dir()) // (a process of the same number, long gone, may have been killed before its end)
+		_ = testenv.remove_tree(storage_dir()) // (a process of the same number, long gone, may have been killed before its end)
 		embed.world_enable_storage(&world, storage_dir())
 	}
 	return embed.world_storage(&world)
@@ -219,8 +219,8 @@ Probe :: struct {
 @(private = "file")
 console :: proc(user: rawptr, _: page.Log_Level, message: string) {
 	pr := (^Probe)(user)
-	collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
-	if strings.has_prefix(message, UNCAUGHT) { collections.append(&pr.uncaught, (strings.clone(message, context.allocator) or_else "")) }
+	_ = collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
+	if strings.has_prefix(message, UNCAUGHT) { _ = collections.append(&pr.uncaught, (strings.clone(message, context.allocator) or_else "")) }
 }
 
 // A page connected to its test (`wrenTest`), not loaded yet: `page.set_embedder` and the like go here. `name` is the section's.
@@ -306,7 +306,7 @@ zz_the_process_ends_with_nothing_left :: proc(t: ^testing.T) {
 	if broken != "" { testing.expectf(t, false, "{} ran out of time: the world was not undone, its leaks are not counted", broken); return }
 	had_storage := embed.world_has_storage(&world)
 	embed.world_destroy(&world)
-	if had_storage { testenv.remove_tree(storage_dir()) }
+	if had_storage { _ = testenv.remove_tree(storage_dir()) }
 	world_level = .None
 	testing.expect_value(t, testenv.mem_check("the web tests"), 0)
 	all := testhost.totals

@@ -37,7 +37,7 @@ load_start :: proc(load: ^Load) {
 			})
 		th.data = load
 		thread.start(th)
-		collections.append(&load.threads, th)
+		_ = collections.append(&load.threads, th)
 	}
 }
 
@@ -53,10 +53,10 @@ load_stop :: proc(load: ^Load) {
 @(private = "file")
 playing :: proc(t: ^testing.T, url, profile: string) -> ^e2e.Wren_Process {
 	p := e2e.launch(t, {hidden = true, .profile})
-	api.navigate(p.s, url)
+	_ = api.navigate(p.s, url)
 	stop := p.s.on_failure
 	p.s.on_failure = nil
-	api.wait_js(p.s, PLAYING, PLAY_LIMIT)
+	_ = api.wait_js(p.s, PLAYING, PLAY_LIMIT)
 	p.s.on_failure = stop
 	return p
 }

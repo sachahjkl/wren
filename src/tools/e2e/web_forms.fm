@@ -48,7 +48,7 @@ Form :: struct {
 }
 
 @(private = "file")
-keep_submission :: proc(user: rawptr, _: ^page.Page, s: ^forms.Submission) { collections.append(&(^Form)(user).submissions, s) }
+keep_submission :: proc(user: rawptr, _: ^page.Page, s: ^forms.Submission) { _ = collections.append(&(^Form)(user).submissions, s) }
 
 // The page, its form focused, the guest running (two checks). When it cannot go on, nothing is left of it.
 @(private = "file")
@@ -129,7 +129,7 @@ perform :: proc(fm: ^Form, s: ^forms.Submission) -> string {
 		ok, msg := forms.encode_submission(s, world.settings.forms)
 		testing.expectf(fm.t, ok, "encode failed: {}", msg)
 		if !ok do return ""
-		collections.append(&headers, fetch.Header_Pair {"Content-Type", s.content_type})
+		_ = collections.append(&headers, fetch.Header_Pair {"Content-Type", s.content_type})
 	}
 	fetch.start(&world.loader, {
 			request = {url = s.url, method = s.method == .Post ?"POST": "GET", headers = collections.to_slice(&headers), body = s.body,

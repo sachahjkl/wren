@@ -185,7 +185,7 @@ chrome_themes_paint_from_their_palettes :: proc(t: ^testing.T) {
 		colour := [3]u8 {c[0], c[1], c[2]}
 		other, twice := collections.get(&seen, colour)
 		testing.expectf(t, !twice, "{} draws as {} does: {}", name, other, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
-		collections.set(&seen, colour, name)
+		_ = collections.set(&seen, colour, name)
 		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "{}, its window's colour: {}", name, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
 	}
 }
@@ -270,7 +270,7 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	// a download of this session that failed: the button shows, its row has a menu
 	d := (memory.new(browser.Download, context.allocator) or_else nil)
 	d^ = {app = w.app, id = ROW_ID, url = (strings.clone(ROW_URL, context.allocator) or_else ""), name = (strings.clone(ROW_NAME, context.allocator) or_else ""), state = .Failed}
-	collections.append(&w.app.dls.list, d)
+	_ = collections.append(&w.app.dls.list, d)
 	testing.cleanup(t, proc(p: rawptr) { browser.downloads_shutdown((^browser.App)(p)) }, w.app) // (before chrome_end)
 	session.frames(w.s, 2)
 

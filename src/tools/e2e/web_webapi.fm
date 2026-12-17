@@ -48,7 +48,7 @@ Embedding :: struct {
 @(private = "file")
 navigate_hook :: proc(user: rawptr, _: ^page.Page, req: page.Navigate_Request) {
 	e := (^Embedding)(user)
-	collections.append(&e.navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url, allocator = base.process_context().temp_allocator))
+	_ = collections.append(&e.navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url, allocator = base.process_context().temp_allocator))
 }
 
 // A page running the guest (its first check). When that fails it is closed already.
@@ -221,7 +221,7 @@ webapi_encoding_crypto_url_performance :: proc(t: ^testing.T) {
 	page.digest(.SHA256, zeros, d)
 	hex := strings.builder_make(0, context.temp_allocator)
 
-	for v in d[:SHA256_BYTES] { fmt.write(&hex, "{:02x}", v) }
+	for v in d[:SHA256_BYTES] { _, _ = fmt.write(&hex, "{:02x}", v) }
 
 	check(pr, attr(p, "data-sha256-big") == strings.to_string(&hex), "SHA-256 of 1 MiB computed on a worker thread")
 	check(pr, attr(p, "data-badalg") == "rejected", "an unknown digest algorithm is rejected with NotSupportedError")

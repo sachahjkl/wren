@@ -62,7 +62,7 @@ attach :: proc(s: ^Section, p: ^page.Page) {
 }
 
 @(private = "file")
-fail :: proc(s: ^Section, text: string) { collections.append(&s.failures, text) }
+fail :: proc(s: ^Section, text: string) { _ = collections.append(&s.failures, text) }
 
 @(private = "file")
 test_begin :: proc(user: rawptr, name: string) {
@@ -92,21 +92,21 @@ check :: proc(user: rawptr, passed: bool, what: string) {
 measure :: proc(user: rawptr, name: string, value: f64) {
 	s := (^Section)(user)
 	s.checks_open += 1
-	collections.append(&s.measures, fmt.to_string("{} {}", name, value))
+	_ = collections.append(&s.measures, fmt.to_string("{} {}", name, value))
 }
 
 @(private = "file")
-note :: proc(user: rawptr, text: string) { collections.append(&(^Section)(user).notes, (strings.clone(text, context.allocator) or_else "")) }
+note :: proc(user: rawptr, text: string) { _ = collections.append(&(^Section)(user).notes, (strings.clone(text, context.allocator) or_else "")) }
 
 @(private = "file")
-signal :: proc(user: rawptr, name: string) { collections.append(&(^Section)(user).signals, (strings.clone(name, context.allocator) or_else "")) }
+signal :: proc(user: rawptr, name: string) { _ = collections.append(&(^Section)(user).signals, (strings.clone(name, context.allocator) or_else "")) }
 
 @(private = "file")
 skip :: proc(user: rawptr, reason: page.Test_Skip_Reason, why: string) {
 	s := (^Section)(user)
 	s.checks_open += 1
 	if s.test_open == "" { s.skipped = true }
-	collections.append(&s.skips, Skip {reason, (strings.clone(s.test_open, context.allocator) or_else ""), (strings.clone(why, context.allocator) or_else "")})
+	_ = collections.append(&s.skips, Skip {reason, (strings.clone(s.test_open, context.allocator) or_else ""), (strings.clone(why, context.allocator) or_else "")})
 }
 
 @(private = "file")
@@ -158,23 +158,23 @@ judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify
 		}
 		place := x.test != "" ?x.test: "the whole section"
 		if verdicts[i].? == .Absent {
-			collections.append(&true_skips, fmt.temp("SKIP [{}] {}: {} ({}): {}", s.name, place, int(x.reason), details[i], x.why))
+			_ = collections.append(&true_skips, fmt.temp("SKIP [{}] {}: {} ({}): {}", s.name, place, int(x.reason), details[i], x.why))
 		} else {
-			collections.append(&problems, fmt.temp("{} said it cannot run: {} ({}), but that is not what this machine says: {}", place, int(x.reason), x.why, details[i]))
+			_ = collections.append(&problems, fmt.temp("{} said it cannot run: {} ({}), but that is not what this machine says: {}", place, int(x.reason), x.why, details[i]))
 		}
 	}
 
 	if !s.skipped {
 		if tests >= 0 {
-			if s.begun == 0 { collections.append(&problems, "it ran no test") }
+			if s.begun == 0 { _ = collections.append(&problems, "it ran no test") }
 			if s.begun != tests || s.ended != tests {
 				open := s.test_open != "" ?fmt.temp("; still open: {:q}", s.test_open): ""
-				collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
+				_ = collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
 			}
 		}
-		if s.checks < min_checks { collections.append(&problems, fmt.temp("it declares {} checks at least: {}", min_checks, s.checks)) }
+		if s.checks < min_checks { _ = collections.append(&problems, fmt.temp("it declares {} checks at least: {}", min_checks, s.checks)) }
 	}
-	if !s.finished { collections.append(&problems, "it ended early: the script never said it was done") }
+	if !s.finished { _ = collections.append(&problems, "it ended early: the script never said it was done") }
 	return
 }
 
