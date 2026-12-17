@@ -1827,6 +1827,7 @@ main :: proc() {
 	if app == nil { _ctx_1 := context; _ctx_1.logger = {}; context = _ctx_1; program_log_close(); os.exit(1) }
 	host.shutdown_stacks_program = process.executable_path(base.permanent_allocator()) // (`wren ctl stacks`: a teardown that hangs says where)
 
+	#if base.QUEUE_MEMORY { base.memory_queue_start() }
 	for app_turn(app) {}
 
 	app_stop(app, process_ends = true)
@@ -2409,6 +2410,9 @@ app_stop :: proc(app: ^App, process_ends: bool = false) {
 	memory.free(relaunch, base.process_allocator()) // (before the leak report of the check build)
 	host.shutdown_step("shutdown_end")
 	host.shutdown_end()
-	if process_ends { memcheck_exit(profile_dir) } // memcheck.odin: the leak report of the check build (a program that goes on after this reports once it has let go of its own: src/e2e)
+	if process_ends {
+		#if base.QUEUE_MEMORY { base.memory_queue_stop() }
+		memcheck_exit(profile_dir)
+	}
 	host.phase("exit")
 }

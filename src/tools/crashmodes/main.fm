@@ -66,6 +66,14 @@ die :: proc(mode: string) {
 		p := (memory.new(int, context.allocator) or_else nil)
 		memory.free(p, context.allocator)
 		_ = intrinsics.volatile_load(p)
+	case "double_free_evicted":
+		#if base.QUEUE_MEMORY {
+			_ = base.poison_quarantine_limit(0)
+			block, _ := memory.allocate_bytes(32 * 1024 * 1024, 8, context.allocator)
+			memory.free(block, context.allocator)
+			_ = base.mem_stats()
+			memory.free(block, context.allocator)
+		}
 	case "double_free":
 		p := (memory.new(int, context.allocator) or_else nil)
 		memory.free(p, context.allocator)
@@ -83,7 +91,9 @@ die :: proc(mode: string) {
 main :: proc() {
 	context = base.process_context()
 	if len(os.args) < 3 { os.exit(2) }
-	crash.install({program = "crashmodes", version = "1.0", report_dir = os.args[2], minidump = true})
+	tail: crash.Source
+	#if base.QUEUE_MEMORY { tail = {base.memory_crash_text, nil} }
+	crash.install({program = "crashmodes", version = "1.0", report_dir = os.args[2], minidump = true, log_tail = tail})
 	crash.begin_session()
 	die(os.args[1])
 }

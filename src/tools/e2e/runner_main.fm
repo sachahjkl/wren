@@ -91,6 +91,7 @@ main :: proc() {
 	passed := 0
 	failed := 0
 
+	#if base.QUEUE_MEMORY { base.memory_queue_start() }
 	for entry in to_run {
 		memory.free_all(context.temp_allocator)
 		_ = os.write_standard_output(fmt.temp("[RUN] {}\n", entry.name))
@@ -108,6 +109,7 @@ main :: proc() {
 		memory.free_all(base.process_context().temp_allocator)
 	}
 
+	#if base.QUEUE_MEMORY { base.memory_queue_stop() }
 	_ = os.write_standard_output(fmt.temp("PASS {} FAIL {} TOTAL {}\n", passed, failed, passed + failed))
 	os.exit(failed == 0 ?0: 1)
 }

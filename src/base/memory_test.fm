@@ -32,10 +32,15 @@ process_allocators :: proc(t: ^testing.T) {
 	a  := process_allocator()
 	s0 := mem_stats()
 	testing.expect(t, s0.tracked)
-	p, _ := memory.new(int, a)
+	place := Source_Place {file = "allocation.fm", line = 23}
+	p, _ := memory.new(int, a, place)
 	s1   := mem_stats()
 	testing.expect_value(t, s1.live_blocks - s0.live_blocks, 1)
 	testing.expect_value(t, s1.live_bytes - s0.live_bytes, size_of(int))
+	sync.mutex_lock(&tracker.lock)
+	entry, found := collections.get(&tracker.live, rawptr(p))
+	sync.mutex_unlock(&tracker.lock)
+	testing.expect(t, found && entry.loc.file == place.file && entry.loc.line == place.line)
 	// a resize follows the block
 	buf := collections.array_make(u8, 16, a)
 
@@ -57,6 +62,39 @@ process_allocators :: proc(t: ^testing.T) {
 	testing.expect_value(t, mem_stats().bad_frees - s0.bad_frees, 1)
 	sync.mutex_lock(&tracker.lock); defer sync.mutex_unlock(&tracker.lock)
 	collections.clear(&tracker.bad); tracker.stats.bad_frees = s0.bad_frees
+}
+
+@(test)
+memory_queue_diagnostics :: proc(t: ^testing.T) {
+	#if QUEUE_MEMORY {
+		sync.mutex_lock(&mem_test_lock); defer sync.mutex_unlock(&mem_test_lock)
+		allocator := process_allocator()
+		callback := transmute(memory.Allocator_Proc) allocator.procedure
+		place := Source_Place {file = "resize.fm", line = 37}
+		_, features := callback(allocator.data, .Query_Features, 0, 0, nil, 0, place)
+		testing.expect(t, features == .None)
+		before := mem_stats()
+		previous := poison_quarantine_limit(0)
+		defer { _ = poison_quarantine_limit(previous) }
+		block, _ := memory.allocate_bytes(32 * 1024 * 1024, 8, allocator)
+		address := raw_data(block)
+		memory.free(block, allocator)
+		_, pending := callback(allocator.data, .Resize, 16, 8, address, len(block), place)
+		testing.expect(t, pending == .Invalid_Pointer)
+		memory_queue_start()
+		memory_queue_stop()
+		testing.expect(t, memory_queue.worker == nil && memory_queue.incoming == nil)
+		testing.expect(t, !poison_in_quarantine(address))
+		_, evicted := callback(allocator.data, .Resize_Non_Zeroed, 16, 8, address, len(block), place)
+		testing.expect(t, evicted == .Invalid_Pointer)
+		after := mem_stats()
+		testing.expect_value(t, after.bad_frees - before.bad_frees, 2)
+		testing.expect_value(t, after.live_blocks, before.live_blocks)
+		sync.mutex_lock(&tracker.lock)
+		collections.clear(&tracker.bad)
+		tracker.stats.bad_frees = before.bad_frees
+		sync.mutex_unlock(&tracker.lock)
+	}
 }
 
 @(test)

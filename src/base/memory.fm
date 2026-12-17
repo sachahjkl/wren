@@ -35,6 +35,7 @@ fmt :: #import "std:format"
 }
 
 TRACK_MEMORY :: #config(WREN_TRACK_MEMORY, false)
+QUEUE_MEMORY :: TRACK_MEMORY && POISON_MEMORY && target.OS == .Linux
 
 @(private) heap_alloc :: #force_inline proc "contextless" () -> Allocator { return os.heap_allocator() }
 
@@ -66,9 +67,7 @@ ensure_temp_allocator :: #force_inline proc() -> Context {
 
 // The context of code that has none of its own: the process heap, or the tracker of a check build, and the process's log.
 process_context :: #force_inline proc "contextless" () -> Context {
-	c := Context {allocator = os.heap_allocator(), temp_allocator = default_temp_allocator()}
-	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { c.allocator = poison_heap_allocator() }
-	#if TRACK_MEMORY { c.allocator = Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker } }
+	c := Context {allocator = process_allocator(), temp_allocator = default_temp_allocator()}
 	#if POISON_MEMORY { c.temp_allocator = poison_temp_allocator() }
 	if process_logger_on.load(.Acquire) { c.logger = process_logger_value }
 	return c
@@ -100,13 +99,16 @@ process_logger :: proc "contextless" () -> (Logger, bool) {
 }
 
 process_allocator :: #force_inline proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker } } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator {transmute(rawptr) tracker_proc, &tracker} }
+	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() }
+	return os.heap_allocator()
 }
 
 // For data kept until the process ends on purpose (built once, never replaced): never reported as a leak. Frees are
 // allowed (a table rebuilt by a test), the block is then forgotten like any other.
 permanent_allocator :: proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &permanent_marker } } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator {transmute(rawptr) tracker_proc, &permanent_marker} }
+	return process_allocator()
 }
 
 Mem_Stats :: struct {
@@ -125,6 +127,7 @@ Mem_Stats :: struct {
 mem_stats :: proc "contextless" () -> (s: Mem_Stats) {
 	#if TRACK_MEMORY {
 		sync.mutex_lock(&tracker.lock)
+		#if QUEUE_MEMORY { memory_drain() }
 		s = tracker.stats
 		sync.mutex_unlock(&tracker.lock)
 		s.tracked = true
@@ -137,13 +140,14 @@ mem_stats :: proc "contextless" () -> (s: Mem_Stats) {
 // frees: 0 means clean. Call it after everything was shut down (threads joined, pages closed, caches stopped). A normal
 // build reports nothing and returns 0.
 mem_report :: proc(title: string, file: string = "") -> (problems: int) {
-	#if POISON_MEMORY { poison_check() }
+	#if POISON_MEMORY && !QUEUE_MEMORY { poison_check() }
 	#if TRACK_MEMORY {
 		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
 		Group :: struct { loc: Source_Place, stack: Stack, blocks: int, bytes: int }
 		groups: collections.Map(Group_Key, Group)
 		defer collections.destroy(&groups)
 		sync.mutex_lock(&tracker.lock)
+		#if QUEUE_MEMORY { memory_drain(); poison_check() }
 		st := tracker.stats
 
 		for _me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := _me0.value;
@@ -206,6 +210,7 @@ mem_snapshot :: proc(file: string) {
 		groups: collections.Map(string, Count)
 		defer { for _me0 in groups.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }; collections.destroy(&groups) }
 		sync.mutex_lock(&tracker.lock)
+		#if QUEUE_MEMORY { memory_drain() }
 
 		for _me1 in tracker.live.entries { if _me1.state != .Occupied do continue; e := _me1.value;
 			if e.permanent do continue
@@ -229,6 +234,7 @@ mem_snapshot :: proc(file: string) {
 mem_forget_live :: proc() {
 	#if TRACK_MEMORY {
 		sync.mutex_lock(&tracker.lock)
+		#if QUEUE_MEMORY { memory_drain() }
 
 		for &_me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := &_me0.value;
 			if e.permanent do continue
@@ -277,8 +283,14 @@ mem_forget_live :: proc() {
 @(private) tracker: Tracker
 @(private) permanent_marker: u8 // the data pointer of permanent_allocator(): same tracker, blocks marked permanent
 
+#if QUEUE_MEMORY {
+	@(private) tracker_proc :: tracked_heap_proc
+} else {
+	@(private) tracker_proc :: tracker_direct
+}
+
 @(private)
-tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
+tracker_direct :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
 	meta_heap := os.heap_allocator()
 	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) {
 		heap := poison_heap_allocator()

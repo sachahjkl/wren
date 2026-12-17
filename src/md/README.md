@@ -113,6 +113,23 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.
   If the user changes it again while the worker runs, the worker applies the latest value before it releases the player.
+- **Keep memory diagnostics out of frame callbacks.** In the Linux check build, publish allocations,
+  resizes and frees in one order across threads. Claim the old address before touching its data or heap
+  metadata. Keep release marks outside the heap blocks until the allocator returns the address again.
+  The queue and quarantine both lose entries, so neither can reject a stale resize synchronously.
+  A double free publishes the address to the crash handler before trapping. Writing to stderr in the
+  allocator can block the frame. A stale resize returns Invalid_Pointer and queues one bad free.
+  Poison old bytes before returning. Only the consumer
+  admits them to quarantine, so the heap cannot reuse an address before the tracker sees its release.
+  Drain published records under the tracker lock before reading counters or taking a snapshot.
+  Diagnostic records use the underlying heap to avoid tracking the tracker itself. The browser and the
+  scenario runner own the worker for their run. Join it after the producers stop. Other callers drain
+  their events when they read a snapshot or report.
+
+- **Keep arena ownership explicit.** A growing arena has one user at a time. A worker can hand it to the
+  interface after finishing its work. A poisoned arena must detect overlapping use instead of waiting for
+  another thread. Waiting hides an ownership error in the normal build and makes frame callbacks blocking.
+
 - **Admit blocking work on the worker.** The submitter publishes an owned job without taking the pool lock.
   Workers reverse each published batch so they take jobs in publication order. The batch needs no second allocation.
   Close admission before discarding jobs that have not started. A rejected job takes the same disposal path.
