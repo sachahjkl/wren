@@ -25,9 +25,9 @@ history_addresses_recorded :: proc(t: ^testing.T) {
 history_file_round_trip :: proc(t: ^testing.T) {
 	visits := collections.Array(Visit) {}
 	defer visits_destroy(&visits)
-	collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A\ttab\nline \\ end", context.allocator) or_else "")})
-	collections.array_append(&visits, Visit {id = 2, at_ms = 2000, url = (strings.clone("https://b/", context.allocator) or_else ""), title = (strings.clone("", context.allocator) or_else "")})
-	collections.array_append(&visits, Visit {id = 5, at_ms = 3000, url = (strings.clone("https://c/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
+	_ = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A\ttab\nline \\ end", context.allocator) or_else "")})
+	_ = collections.array_append(&visits, Visit {id = 2, at_ms = 2000, url = (strings.clone("https://b/", context.allocator) or_else ""), title = (strings.clone("", context.allocator) or_else "")})
+	_ = collections.array_append(&visits, Visit {id = 5, at_ms = 3000, url = (strings.clone("https://c/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
 	text := history_serialize(collections.array_to_slice(&visits))
 	got, next, lines, ok := history_parse(text, 100, 0, 1024)
 	defer visits_destroy(&got)
@@ -64,9 +64,9 @@ history_file_round_trip :: proc(t: ^testing.T) {
 history_log_lines :: proc(t: ^testing.T) {
 	visits := collections.Array(Visit) {}
 	defer visits_destroy(&visits)
-	collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
+	_ = collections.array_append(&visits, Visit {id = 1, at_ms = 1000, url = (strings.clone("https://a/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, history_serialize(collections.array_to_slice(&visits)))
+	_, _ = strings.builder_write_string(&sb, history_serialize(collections.array_to_slice(&visits)))
 	history_write_visit(&sb, Visit {id = 2, at_ms = 2000, url = "https://b/", title = ""})
 	history_write_title(&sb, 2, "B\tnew", "https://b/icon.png")
 	history_write_title(&sb, 9, "unknown", "") // (a visit the limits removed: skipped)
@@ -114,7 +114,7 @@ history_compaction_and_trim_rules :: proc(t: ^testing.T) {
 history_search_keeps_lower_case :: proc(t: ^testing.T) {
 	visits := collections.Array(Visit) {}
 	defer visits_destroy(&visits)
-	collections.array_append(&visits, Visit {id = 1, at_ms = 1, url = (strings.clone("https://Example.org/", context.allocator) or_else ""), title = (strings.clone("Ünïcode Title", context.allocator) or_else "")})
+	_ = collections.array_append(&visits, Visit {id = 1, at_ms = 1, url = (strings.clone("https://Example.org/", context.allocator) or_else ""), title = (strings.clone("Ünïcode Title", context.allocator) or_else "")})
 	testing.expect_value(t, visits.data[0].low, "")
 	testing.expect_value(t, len(history_search(collections.array_to_slice(&visits), "example")), 1)
 	testing.expect(t, visits.data[0].low != "")
@@ -128,7 +128,7 @@ history_search_and_delete :: proc(t: ^testing.T) {
 	defer visits_destroy(&visits)
 
 	for i in 0..<6 {
-		collections.array_append(&visits, Visit {id = u64(i + 1), at_ms = i64(i) * 1000, url = (strings.clone(i % 2 == 0 ?"https://even.example/": "https://odd.example/", context.allocator) or_else ""), title = (strings.clone(i == 3 ?"Special Title": "", context.allocator) or_else "")})
+		_ = collections.array_append(&visits, Visit {id = u64(i + 1), at_ms = i64(i) * 1000, url = (strings.clone(i % 2 == 0 ?"https://even.example/": "https://odd.example/", context.allocator) or_else ""), title = (strings.clone(i == 3 ?"Special Title": "", context.allocator) or_else "")})
 	}
 
 	all := history_search(collections.array_to_slice(&visits), "")

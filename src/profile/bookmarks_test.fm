@@ -149,7 +149,7 @@ bookmarks_move_to_a_place :: proc(t: ^testing.T) {
 	order :: proc(items: []Bookmark, parent: u64) -> []u64 {
 		out := collections.array_make(u64, 0, context.temp_allocator)
 
-		for x in items { if x.parent == parent { collections.array_append(&out, x.id) } }
+		for x in items { if x.parent == parent { _ = collections.array_append(&out, x.id) } }
 
 		return collections.array_to_slice(&out)
 	}
