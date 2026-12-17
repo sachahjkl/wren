@@ -86,6 +86,28 @@ history_log_lines :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+history_keeps_visits_after_a_queued_deletion :: proc(t: ^testing.T) {
+	_ = os.make_directory_all("build/tmp")
+	path := strings.concatenate([]string {"build/tmp/history_", base.unique_name(context.temp_allocator)}, context.allocator) or { return }
+	history := Global_History {.path, saving = true, log = strings.builder_make(0, context.allocator)}
+	defer history_shutdown(&history)
+	defer _ = os.remove(path)
+	history_write_visit(&history.log, {id = 1, at_ms = 1000, url = "https://deleted.example/"})
+	history.log_lines = 1
+	history_address_removed(&history, history_serialize(nil, context.allocator))
+	history_write_visit(&history.log, {id = 2, at_ms = 2000, url = "https://kept.example/"})
+	history.log_lines += 1
+	history.saving = false
+	history_schedule(&history)
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if !testing.expect(t, err == .None) do return
+	visits, _, lines, ok := history_parse(string(data), 100, 0, 1024)
+	defer visits_destroy(&visits)
+	testing.expect(t, ok && lines == 1 && history.file_lines == 1)
+	if testing.expect_value(t, visits.count, 1) { testing.expect_value(t, visits.data[0].url, "https://kept.example/") }
+}
+
 // When the whole file is written again, and how far the limits cut at once.
 @(test)
 history_compaction_and_trim_rules :: proc(t: ^testing.T) {

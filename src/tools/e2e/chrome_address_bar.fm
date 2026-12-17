@@ -25,6 +25,7 @@ session :: #import "trame:testkit/session"
 // The history the bar reads, as a profile's would give it.
 @(private = "file")
 known_history :: proc(t: ^testing.T, w: ^Chrome_World) {
+	browser.app_pools_init(w.app, 1)
 	w.app.hcfg = browser.history_settings_from_prefs(&w.app.prefs)
 	now       := i64(time.instant_to_unix_nanoseconds(time.instant_now())) / i64(time.Millisecond)
 	id: u64

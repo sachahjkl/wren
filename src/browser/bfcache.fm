@@ -323,6 +323,7 @@ bfcache_restore :: proc(app: ^App, t: ^Tab, entry: ^page.History_Entry) -> bool 
 	t.fragment_done  = true // (it is where it was)
 	memory.free(t.url, context.allocator); t.url = e.url
 	memory.free(t.title, context.allocator); t.title = e.title
+	urlbar_tabs_changed(app)
 	e.url, e.title = "", ""
 	e.layout       = {}
 	tab_icon_destroy(&t.icon)

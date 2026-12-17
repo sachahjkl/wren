@@ -451,7 +451,12 @@ tab_refresh :: proc(app: ^App, t: ^Tab, icon_px: int) -> (changed: bool) {
 	title := ""
 	if el != base.NIL_HANDLE { title = collapse_title(dom.text_content(p.doc, el)) }
 	if title == "" { title = default_tab_title(t.url) }
-	if title != t.title { memory.free(t.title, context.allocator); t.title = (strings.clone(title, context.allocator) or_else ""); changed = true }
+	if title != t.title {
+		memory.free(t.title, context.allocator)
+		t.title = strings.clone(title, context.allocator) or_else ""
+		urlbar_tabs_changed(app)
+		changed = true
+	}
 
 	icon := app.favs.cfg.favicons ?icon_url_of(app, t, icon_px): ""
 	if icon != t.icon.url {

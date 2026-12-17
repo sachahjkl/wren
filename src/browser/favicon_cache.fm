@@ -176,14 +176,15 @@ favicon_candidate :: proc(origin, hint: string, i: int, fallback_ico: bool, allo
 // The one way to an icon
 
 // The icon of the page at `address`: the one its last visit declared when it is in memory, else its site's.
-favicon_of_url :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: bool) {
+favicon_of_url :: proc(app: ^App, address: string, hint: string = "") -> (tex: render.Texture, ok: bool) {
 	if !app.favs.cfg.favicons || address == "" do return
-	hint := ""
-	if k, found := collections.get(&app.ub.idx.by_url, address); found && k < app.ub.idx.entries.count {
-		hint = app.ub.idx.entries.data[k].icon
-		if hint != "" {
-			if tex, ok = favicon_texture(app, hint); ok { return }
-		}
+	hint := hint
+	if hint == "" && app.ub.catalog != nil {
+		index := &app.ub.catalog.index
+		if at, found := collections.get(&index.by_url, address); found { hint = index.entries.data[at].icon }
+	}
+	if hint != "" {
+		if tex, ok = favicon_texture(app, hint); ok { return }
 	}
 	origin := favicon_origin(address, context.temp_allocator)
 	if origin == "" do return

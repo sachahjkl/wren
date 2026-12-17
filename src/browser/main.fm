@@ -409,12 +409,14 @@ tab_adopt :: proc(app: ^App, w: ^Browser_Window, t: ^Tab) {
 	if w != nil { _ = collections.append(&w.tabs, t) }
 	if (app.tab_ids.entries == nil) { app.tab_ids = collections.map_make(u64, ^Tab, 0, context.allocator) }
 	_ = collections.set(&app.tab_ids, t.id, t)
+	urlbar_tabs_changed(app)
 }
 
 // The tab leaves the map of ids (first: what its scope's closing ends looks its tab up and finds none).
 @(private = "file")
 tab_forget :: proc(app: ^App, t: ^Tab) {
 	collections.remove(&app.tab_ids, t.id)
+	urlbar_tabs_changed(app)
 	if app.tab_ids.count == 0 { collections.destroy(&app.tab_ids); app.tab_ids = {} } // (made again by the next tab: nothing left over at the end)
 }
 
@@ -573,6 +575,7 @@ navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, us
 	}
 	if verdict.refuse != "" { nav_refused(t, from, target, verdict.refuse); return false }
 	accepted = true // (from here on the early returns of the built-in pages are acceptances)
+	defer urlbar_tabs_changed(app)
 	address_let_go(app, t)
 	target = verdict.address
 	cache_prof_leave(t) // (profile build: what the page cost, http_cache_ui.odin)
@@ -720,6 +723,7 @@ go_entry :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 same_document_url :: proc(app: ^App, t: ^Tab, address: string) {
 	memory.free(t.url, context.allocator)
 	t.url = (strings.clone(address, context.allocator) or_else "")
+	urlbar_tabs_changed(app)
 	recovery_touch(app)
 }
 
@@ -779,6 +783,7 @@ page_open_window :: proc(_: rawptr, _: ^page.Page, req: page.Open_Request) -> ^p
 	if page.open_is_blank(req.url) {
 		memory.free(t.url, context.allocator)
 		t.url = (strings.clone(req.url, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 	} else {
 		navigate(app, t, req.url, req.source) // (a noreferrer window still sends the Referer: the shell's navigations have no such option)
 	}
@@ -876,6 +881,7 @@ show_error_page :: proc(app: ^App, load: ^Doc_Load, e: Error_Text) {
 	memory.free(t.title, context.allocator)
 	t.title = (strings.clone(title, context.allocator) or_else "")
 	set_status(t, e.headline)
+	urlbar_tabs_changed(app)
 	tab_log(t, .Error, fmt.temp("{}: {}", e.headline, e.detail))
 }
 
@@ -924,6 +930,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		shown := load.view_source ? (strings.concatenate([]string {VIEW_SOURCE, r.url}, context.temp_allocator) or_else ""): r.url
 		memory.free(t.url, context.allocator)
 		t.url = (strings.clone(shown, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 		// an image is shown by a document the browser writes once the image is in (download.odin show_image_document)
 		if load.action == .Image && !load.view_source {
 			nav_to(app, t, .Responded)
@@ -1007,6 +1014,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, d: ^page.Parsed_Document) {
 	if title := collapse_title(html.title(p.doc)); title != "" {
 		memory.free(t.title, context.allocator)
 		t.title = (strings.clone(title, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 	}
 	recovery_touch(app) // (the document is there: its title and, a moment later, where it is scrolled)
 	set_status(t, fmt.temp("HTTP {}{}, {} bytes ({}), {} nodes", load.status, cache_status_suffix(load.from_cache), load.bytes, d.encoding, r.nodes))
@@ -2185,6 +2193,7 @@ app_start :: proc(args: []string) -> ^App {
 // false: it has been told to end (app_stop next).
 app_turn :: proc(app: ^App) -> bool {
 	end_signal_check(app) // end_signal_<os>.odin: SIGTERM, SIGINT, SIGHUP close the browser as its last window would
+	urlbar_tick(app)
 	if !windows_pass(app) do return false // windows.odin: a frame for each window that has a cause, then of its views' windows (views_external.odin)
 	profile_prefs_sync(app) // catches resets, imports, and locked-layer user edits whose user_version bumped outside apply_prefs
 	memcheck_drive(app) // memcheck.odin: the check build's script, if any

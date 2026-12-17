@@ -185,6 +185,7 @@ group_next_color :: proc(groups: []Tab_Group) -> Group_Color {
 
 // After anything that moved tabs or changed what they are in: the rule, the groups, the current tab not hidden, a frame.
 tabs_fix :: proc(app: ^App, w: ^Browser_Window) {
+	urlbar_tabs_changed(app)
 	tabs := window_tabs(app, w)
 	cur  := window_current(app, w)
 	cur^  = tabs_normalize(collections.to_slice(tabs), cur^)

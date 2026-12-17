@@ -100,3 +100,8 @@ global_history_remove_range :: proc(app: ^App, from_ms, to_ms: i64) {
 	profile.history_remove_range(&app.ghist, from_ms, to_ms)
 	closed_forget_range(app, from_ms, to_ms) // closed_tabs.odin: what was closed then holds those pages too
 }
+
+global_history_address_removed :: proc(app: ^App, text: string) {
+	history_ensure_host(app)
+	profile.history_address_removed(&app.ghist, text)
+}

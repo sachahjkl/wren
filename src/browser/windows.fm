@@ -191,6 +191,7 @@ window_focus :: proc(app: ^App, w: ^Browser_Window, raise: bool = false) {
 // window: forms_shell.odin).
 window_set_front :: proc(app: ^App, w: ^Browser_Window) {
 	if app.front == w do return
+	urlbar_tabs_changed(app)
 	if app.front != nil && slice.contains(collections.to_slice(&app.windows), app.front) { window_invalidate(app.front, .Chrome) }
 	app.front = w
 	if w != nil { window_invalidate(w, .Chrome) }
@@ -811,6 +812,7 @@ windows_pass :: proc(app: ^App) -> bool {
 	if !any_cause {
 		timeout := view_windows_timeout(app, wake)
 		if t := host.next_timeout_ms(&app.loop); t >= 0 && (timeout <= 0 || t < timeout) { timeout = max(t, 1) }
+		if app.ub.cfg.enabled && app.ub.capture != nil { timeout = 1 }
 		prof_begin(.Idle)
 		platform.wait_event(order[0].win, memcheck_wake(memory_trim_wake(app, timeout)))
 		prof_end(.Idle)

@@ -347,5 +347,6 @@ show_wren_page :: proc(app: ^App, t: ^Tab, address: string) {
 	}
 	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone(strings.has_prefix(shown, LICENSES_URL) ?"Licenses": "About Wren", context.allocator) or_else "")
+	urlbar_tabs_changed(app)
 	set_status(t, shown)
 }

@@ -2243,6 +2243,22 @@ urlbar_index_sync :: proc(t: ^testing.T) {
 	testing.expect_value(t, x.rebuilds, 2)
 }
 
+@(private = "file")
+urlbar_test_drain :: proc(t: ^testing.T, app: ^App) {
+	for _ in 0..<512 {
+		urlbar_tick(app)
+		host.blocking_settle(&app.blocking)
+		if app.ub.job == nil && app.ub.queue.count == 0 && app.ub.capture == nil do return
+	}
+	testing.expect(t, false, "address work did not finish")
+}
+
+@(private = "file")
+urlbar_test_refresh :: proc(t: ^testing.T, app: ^App, fill: Fill_Mode) {
+	urlbar_submit(app, active_window(app), fill)
+	urlbar_test_drain(t, app)
+}
+
 // The list: the typed row first (or the completion), the history after it, a search when the text looked like an
 // address; data: and javascript: never; the cross removes every visit of the address, in the profile too, and the list
 // stays with the next row chosen.
@@ -2254,9 +2270,7 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	app_pools_init(app, 1)
 	sync.mutex_lock(&globals_lock) // (the history, its settings and the bar are globals)
 	defer sync.mutex_unlock(&globals_lock)
-	saved_ghist, saved_hcfg, saved_ub := app.ghist, app.hcfg, app.ub
-	defer { app.ghist, app.hcfg, app.ub = saved_ghist, saved_hcfg, saved_ub }
-	app.hcfg   = {global = true, max_visits = 1000, max_url_bytes = 8192, save_delay_ms = 1}
+	app.hcfg = {global = true, max_visits = 1000, max_url_bytes = 8192, save_delay_ms = 1}
 	app.ub     = {}
 	app.ub.cfg = {enabled = true, history = true, tabs = true, search = true, autofill = true, max_rows = 8, max_tab_rows = 3, min_chars = 1}
 	uv        := urlbar_view(app)
@@ -2278,14 +2292,14 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	defer {
 		visits_destroy(&app.ghist.visits)
 		memory.free(app.ghist.path, context.allocator)
-		url_index_destroy(&app.ub.idx)
-		collections.destroy(&uv.rows); memory.free(uv.typed, context.allocator); memory.free(uv.fill_text, context.allocator); memory.free(uv.fill_address, context.allocator)
+		memory.free(app.ghist.prepared_compact, context.allocator)
+		urlbar_destroy(app)
 		collections.destroy(&active_window(app).address.buf)
 	}
 
 	// "git" typed: completed to github.com/, the completion's row first, gitlab and gitea after it, a search last
 	uv.typed = (strings.clone("git", context.allocator) or_else "")
-	urlbar_refresh(app, .New)
+	urlbar_test_refresh(t, app, .New)
 	testing.expect(t, uv.open, "open")
 	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/")
 	testing.expect(t, active_window(app).address.mark == 3 && active_window(app).address.cursor == len("github.com/"), "the completed part is selected")
@@ -2295,27 +2309,27 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 
 	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "{}", fmt.temp("[len={}]", kinds.count))
 
-	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(app.ub.idx.entries.data[r.entry].url, "data:"), "no data:") } }
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(r.url, "data:"), "no data:") } }
 
 	// words: the typed row first ("Search")
 	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("gitea notes", context.allocator) or_else "")
-	urlbar_refresh(app, .New)
+	urlbar_test_refresh(t, app, .New)
 	testing.expect(t, uv.rows.count == 2 && uv.rows.data[0].kind == .Search && uv.rows.data[1].kind == .History, "a search, then the page")
 	// an address: Go first, a search last
 	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("gitlab.co", context.allocator) or_else "")
-	urlbar_refresh(app, .None)
+	urlbar_test_refresh(t, app, .None)
 	testing.expect(t, uv.rows.count == 3 && uv.rows.data[0].kind == .Go && uv.rows.data[1].kind == .History && uv.rows.data[2].kind == .Search, "go, the page, search")
 
 	// the field got the keyboard with an address in it: the pages visited most and most lately, none chosen
 	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("https://example.org/", context.allocator) or_else "")
 	app.ub.cfg.top_sites = true
 	uv.zero, uv.idle     = true, true
-	urlbar_refresh(app, .None)
+	urlbar_test_refresh(t, app, .None)
 	testing.expect(t, uv.open && uv.rows.count == 3, "the pages of the history, no typed row")
 
 	for r in collections.to_slice(&uv.rows) { testing.expect(t, r.kind == .History, "history rows only") }
 
-	testing.expect_value(t, app.ub.idx.entries.data[uv.rows.data[0].entry].url, "https://github.com/") // (visited twice)
+	testing.expect_value(t, uv.rows.data[0].url, "https://github.com/") // (visited twice)
 	urlbar_choose(app, 1)
 	testing.expect(t, uv.sel == 0 && uv.idle, "nothing chosen until a key does")
 	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/")
@@ -2324,22 +2338,24 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 
 	// the cross on gitlab's row (chosen with Down): removed from the history, the next row chosen, the text kept
 	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("git", context.allocator) or_else "")
-	urlbar_refresh(app, .None) // (no completion: Backspace removed it)
+	urlbar_test_refresh(t, app, .None) // (no completion: Backspace removed it)
 	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/") // (the field is the app's: left as it was)
 	at := -1
 
-	for r, i in collections.to_slice(&uv.rows) { if r.kind == .History && app.ub.idx.entries.data[r.entry].url == "https://gitlab.com/" { at = i } }
+	for r, i in collections.to_slice(&uv.rows) { if r.kind == .History && r.url == "https://gitlab.com/" { at = i } }
 
 	testing.expect(t, at > 0, "gitlab is listed")
 	urlbar_choose(app, at)
 	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "https://gitlab.com/")
 	n := uv.rows.count
-	urlbar_remove_row(app, at)
+	if at < 0 do return
+	urlbar_submit(app, active_window(app), .Keep, remove = uv.rows.data[at].url, row = at)
+	urlbar_test_drain(t, app)
 	testing.expect(t, uv.open, "the list stays open")
 	testing.expect_value(t, uv.rows.count, n - 1)
 	testing.expect_value(t, uv.typed, "git")
 
-	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, app.ub.idx.entries.data[r.entry].url != "https://gitlab.com/", "gone from the list") } }
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, r.url != "https://gitlab.com/", "gone from the list") } }
 
 	for v in collections.to_slice(&app.ghist.visits) { testing.expect(t, v.url != "https://gitlab.com/", "gone from the history") }
 
@@ -2355,67 +2371,87 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	_ = os.remove(path)
 }
 
-// A large history is indexed on a thread from a copy: no history rows meanwhile, then the rows; what changed in the
-// history during the build is caught up; the bar closing during a build waits for it and frees everything.
 @(test)
-urlbar_thread_build :: proc(t: ^testing.T) {
+urlbar_large_snapshot_and_stale_results :: proc(t: ^testing.T) {
 	app := app_make()
-	defer app_free(app) // (its pool and its loop, after what the test defers below)
+	defer app_free(app)
 	app_loop_init(app)
 	app_pools_init(app, 1)
-	sync.mutex_lock(&globals_lock) // (the history, its settings and the bar are globals)
-	defer sync.mutex_unlock(&globals_lock)
-	saved_ghist, saved_hcfg, saved_ub := app.ghist, app.hcfg, app.ub
-	defer { app.ghist, app.hcfg, app.ub = saved_ghist, saved_hcfg, saved_ub }
-	app.hcfg   = {global = true, max_visits = 100_000, max_url_bytes = 8192}
-	app.ub     = {.app}
-	app.ub.cfg = {enabled = true, history = true, max_rows = 8, min_chars = 1}
-	uv        := urlbar_view(app)
-	app.ghist  = {}
-	now       := i64(i128(time.instant_now()) / 1_000_000)
+	defer visits_destroy(&app.ghist.visits)
+	defer memory.free(app.ghist.prepared_compact, context.allocator)
+	defer urlbar_destroy(app)
+	app.hcfg.global = true
+	app.ub.cfg = {enabled = true, history = true, top_sites = true, max_rows = 8, min_chars = 1}
+	window := active_window(app)
+	view := &window.own.urlbar
+	view.zero, view.idle = true, true
 
-	for i in 0..<URLBAR_THREAD_VISITS + 100 {
-		app.ghist.next_id += 1
-		_ = collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.to_string("https://site{}.example/", i % 1000, allocator = context.allocator), title = fmt.to_string("Site {}", i % 1000, allocator = context.allocator)})
+	count :: 24_000
+	clock := now_ms()
+	for i in 0..<count {
+		_ = collections.append(&app.ghist.visits, {id = u64(i + 1), at_ms = clock,
+				url = fmt.to_string("https://site{}.example/", i % 6000, allocator = context.allocator)})
 	}
-
 	app.ghist.serial = 1
-	defer {
-		visits_destroy(&app.ghist.visits)
-		collections.destroy(&uv.rows); memory.free(uv.typed, context.allocator); memory.free(uv.fill_text, context.allocator); memory.free(uv.fill_address, context.allocator)
-		collections.destroy(&active_window(app).address.buf)
-	}
-	uv.typed = (strings.clone("site12", context.allocator) or_else "")
-	urlbar_refresh(app, .None)
-	testing.expect(t, app.ub.job.state.load(.Acquire) != .Idle, "a build on the pool")
 
-	for r in collections.to_slice(&uv.rows) { testing.expect(t, r.kind != .History, "no history rows before the index is built") }
+	urlbar_submit(app, window, .None)
+	urlbar_tick(app)
+	testing.expect(t, !view.open && app.ub.job == nil, "the loop captured one batch and published no rows")
+	testing.expect_value(t, app.ub.capture.history_at, URLBAR_CAPTURE_BATCH)
+	// Restart a partial capture on source change.
+	_ = collections.append(&app.ghist.visits, {id = count + 1, at_ms = clock, url = strings.clone("https://latest.example/", context.allocator) or_else ""})
+	app.ghist.serial += 1
+	urlbar_tick(app)
+	testing.expect_value(t, app.ub.capture.history_at, URLBAR_CAPTURE_BATCH)
+	urlbar_test_drain(t, app)
+	testing.expect(t, view.open && view.rows.count == 8, "first top sites open a closed popup")
+	testing.expect_value(t, app.ub.catalog.visits.count, count + 1)
 
-	// meanwhile: a visit deleted, one appended
-	ids := []u64 {app.ghist.visits.data[0].id}
-	history_delete(&app.ghist.visits, ids)
-	app.ghist.next_id += 1
-	_ = collections.append(&app.ghist.visits, Visit {id = app.ghist.next_id, at_ms = now, url = (strings.clone("https://site12-new.example/", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
-	app.ghist.serial = 2
-	start := time.monotonic_now()
+	view.zero, view.idle = false, false
+	set_owned(&view.typed, "site12")
+	urlbar_submit(app, window, .None)
+	urlbar_tick(app)
+	host.blocking_flush(&app.blocking)
+	// The first answer is queued, but the loop has not delivered it.
+	set_owned(&view.typed, "latest")
+	urlbar_submit(app, window, .None)
+	host.loop_drain(&app.loop)
+	testing.expect(t, view.pending != nil, "the old answer did not replace the new request")
+	testing.expect(t, view.rows.count == 8 && view.rows.data[0].kind == .History, "the older answer did not replace the top sites")
+	urlbar_test_drain(t, app)
+	testing.expect_value(t, view.rows.count, 2)
+	testing.expect_value(t, view.rows.data[1].url, "https://latest.example/")
 
-	for app.ub.job.state.load(.Acquire) != .Idle && time.duration_seconds(time.monotonic_since(start)) < INDEX_JOB_DEADLINE_S { host.loop_wait(&app.loop, INDEX_JOB_LOOK_MS) }
+	closing := memory.new(Browser_Window, context.allocator) or { return }
+	set_owned(&closing.own.urlbar.typed, "site12")
+	urlbar_submit(app, closing, .None)
+	urlbar_tick(app)
+	host.blocking_flush(&app.blocking)
+	request := closing.own.urlbar.pending
+	testing.expect(t, request != nil, "the answer is waiting for the loop")
+	urlbar_view_destroy(&closing.own.urlbar)
+	memory.free(closing, context.allocator)
+	if request != nil { testing.expect(t, request.window == nil, "closing detached the worker's answer") }
+	host.loop_drain(&app.loop)
+	testing.expect(t, view.rows.count == 2 && view.rows.data[1].url == "https://latest.example/", "the closed window did not publish to the remaining window")
 
-	testing.expect(t, app.ub.job.state.load(.Acquire) == .Idle, "the build came back")
-	urlbar_refresh(app, .None)
-	urls := collections.array_make(string, 0, context.temp_allocator)
+	urlbar_submit(app, window, .Keep, remove = "https://site0.example/")
+	urlbar_tick(app)
+	host.blocking_flush(&app.blocking)
+	_ = collections.append(&app.ghist.visits, {id = count + 2, at_ms = clock, url = strings.clone("https://concurrent.example/", context.allocator) or_else ""})
+	app.ghist.serial += 1
+	host.loop_drain(&app.loop)
+	testing.expect(t, app.ghist.visits.count == count + 2, "a deletion prepared from an old snapshot did not overwrite a new visit")
+	urlbar_test_drain(t, app)
+	testing.expect_value(t, app.ghist.visits.count, count - 2)
+	testing.expect_value(t, app.ghist.visits.data[app.ghist.visits.count - 1].url, "https://concurrent.example/")
 
-	for r in collections.to_slice(&uv.rows) { if r.kind == .History { _ = collections.append(&urls, app.ub.idx.entries.data[r.entry].url) } }
-
-	testing.expectf(t, urls.count >= 2, "history rows: {}", fmt.temp("[len={}]", urls.count))
-	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1) // appended during the build: there
-	testing.expect_value(t, app.ub.idx.vis.count, app.ghist.visits.count)
-
-	// a build running when the bar goes: waited for, freed (the tracking allocator reports a leak otherwise)
-	app.ub.idx.now_ms = 0 // a day old: the next focus builds again
-	testing.expect(t, !urlbar_index_ready(app, age = true), "a new build started")
+	urlbar_submit(app, window, .Keep, remove = "https://site1.example/")
+	urlbar_tick(app)
+	host.blocking_flush(&app.blocking)
+	urlbar_submit(app, window, .Keep, remove = "https://site2.example/")
 	urlbar_destroy(app)
-	testing.expect(t, app.ub.job.state.load(.Acquire) == .Idle && app.ub.idx.serial == 0, "destroyed")
+	testing.expect_value(t, app.ghist.visits.count, count - 10)
 }
 
 // 50 000 visits of 12 000 addresses: a query per letter typed stays under 2 ms (an optimized build; the test build is

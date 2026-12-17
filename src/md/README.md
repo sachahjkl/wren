@@ -77,9 +77,14 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep file permission replies in order.** If the file store is busy, the first answer waits for the next frame.
   The page receives the result after the store records the permission.
 - **Load palette history during window setup.** The first frame can register palette sources without opening the history file.
-- **Prepare address suggestions outside the build.** The address field queues history work for its window.
-  Run it before the next build, where it can read the clock, update the index and match visits.
-  Discard requests when the field closes or switches tabs. Keep large index builds on the worker pool.
+- **Use the frame clock in history views.** Date headings, delete ranges and tree tooltips use the wall time sampled before the build.
+- **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
+  Keep the live history, bookmarks and tabs on the loop. Give the worker a complete snapshot before it builds or searches.
+  The worker ranks top sites in one pass. The interface receives only the rows it can show.
+  A request belongs to one field and tab. A newer request, a closed window or a replaced source invalidates its result.
+  Track the request before the popup opens so the first top sites can open it.
+  Prepare an address deletion on the worker. Replace the history only if its revision still matches.
+  At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.
   If the user changes it again while the worker runs, the worker applies the latest value before it releases the player.
 - **Admit blocking work on the worker.** The submitter publishes an owned job without taking the pool lock.

@@ -22,7 +22,6 @@ fmt :: #import "std:format"
 #import "std:memory"
 #import "std:math"
 #import "std:strings"
-time :: #import "std:temporal"
 #import "trame:draw"
 #import "trame:font"
 #import "trame:platform"
@@ -592,9 +591,6 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 }
 
 @(private = "file")
-now_unix_ms_tree :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
-
-@(private = "file")
 Minimap_Draw :: struct {
 	layout: Tree_Layout,
 	k:      f32, // minimap pixels per world unit
@@ -1162,7 +1158,7 @@ tree_tooltip :: proc(app: ^App, t: ^Tab, m: ^Tree_Model, now: f64) {
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.5))})
 			ui.label(fmt.temp("{}###h_tt_url", safe_label(e.url, 140)))
 			at    := e.visited_ms != 0 ?e.visited_ms: e.created_ms
-			nowl  := now_unix_ms_tree()
+			nowl  := app.frame_wall_ms
 			tl    := local_time(nowl)
 			yl    := local_time(local_midnight(nowl) - 1000)
 			lt    := local_time(at)

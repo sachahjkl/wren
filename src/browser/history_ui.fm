@@ -299,9 +299,6 @@ day_heading :: proc(lt: Local_Time, today, yesterday: int, allocator: Allocator 
 // about:history
 
 @(private = "file")
-now_unix_ms :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
-
-@(private = "file")
 history_model :: proc(app: ^App, query: string) {
 	v := &app.hview
 	if v.model_valid && v.model_serial == app.ghist.serial && v.model_query == query { return }
@@ -311,7 +308,7 @@ history_model :: proc(app: ^App, query: string) {
 	v.model_query = (strings.clone(query, context.allocator) or_else "")
 	collections.clear(&v.rows); collections.clear(&v.ids); collections.clear(&v.labels); collections.clear(&v.selectable)
 	strings.clear(&v.text)
-	now := now_unix_ms()
+	now := app.frame_wall_ms
 	tl  := local_time(now)
 	yl  := local_time(local_midnight(now) - 1000)
 	today, yesterday := tl.year * 10000 + tl.month * 100 + tl.day, yl.year * 10000 + yl.month * 100 + yl.day
@@ -367,6 +364,7 @@ history_page :: proc(app: ^App, t: ^Tab) {
 					// the address says which part is shown (a reload keeps it)
 					a := app.hview.mode == 1 ?HISTORY_URL + "#tree": HISTORY_URL
 					memory.free(t.url, context.allocator); t.url = (strings.clone(a, context.allocator) or_else "")
+					urlbar_tabs_changed(app)
 					page.session_replace(&t.session, a, set_state = false)
 					sync_history(app, t)
 				}
@@ -394,7 +392,7 @@ browsing_toolbar :: proc(app: ^App, _: ^Tab) {
 	key := fmt.temp("h_delete_menu_{:x}", u64(b.box.parent.key))
 	if b.clicked { ui.menu_open(key, b.box.rect, b.box.key) }
 	if ui.menu(key) {
-		now := now_unix_ms()
+		now := app.frame_wall_ms
 		// (confirm_shell.odin: asked first, with how many visits go)
 		if ui.menu_item("The last hour\u2026", icon = lucide.CALENDAR_CLOCK).clicked { history_delete_asked(app, now - 3_600_000, max(i64), "the last hour") }
 		if ui.menu_item("Today\u2026", icon = lucide.CALENDAR_CLOCK).clicked { history_delete_asked(app, local_midnight(now), max(i64), "today") }

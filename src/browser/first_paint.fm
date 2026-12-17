@@ -204,6 +204,7 @@ hold_step :: proc(app: ^App, t: ^Tab, ev: Hold_Event, target: string = "") {
 		t.url = (strings.clone(t.page.env.location.href, context.allocator) or_else "")
 		memory.free(t.title, context.allocator)
 		t.title = default_tab_title(t.url, context.allocator)
+		urlbar_tabs_changed(app)
 		tab_icon_destroy(&t.icon) // the title and icon are read again from the page
 		nav_to(app, t, .Painted)
 	case .Tab_Gone:

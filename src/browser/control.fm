@@ -547,7 +547,7 @@ control_urlbar :: proc(app: ^App, allocator: Allocator = context.temp_allocator)
 
 	for r, i in collections.to_slice(&uv.rows) {
 		#partial switch r.kind {
-		case .History: rows[i].url = (strings.clone(app.ub.idx.entries.data[r.entry].url, allocator) or_else "")
+		case .History, .Bookmark: rows[i].url = strings.clone(r.url, allocator) or_else ""
 		case .Tab: if x := tab_by_id(app, r.tab_id); x != nil { rows[i].url = (strings.clone(x.url, allocator) or_else "") }
 		}
 		outer := ui.key_from_string(list, fmt.temp("###ubo_{}", i))

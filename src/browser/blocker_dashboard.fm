@@ -193,6 +193,7 @@ blocker_page :: proc(app: ^App, t: ^Tab) {
 				if ui.tabs("###bd_tabs", labels, nil, &app.dash.tab) {
 					a := fmt.temp("about:blocker#{}", DASH_NAMES[Dash_Tab(app.dash.tab)])
 					memory.free(t.url, context.allocator); t.url = (strings.clone(a, context.allocator) or_else "")
+					urlbar_tabs_changed(app)
 				}
 			}
 			ui.next({width = ui.fill(), height = ui.fill()})

@@ -17,6 +17,7 @@ lucide :: #import "trame:lucide"
 session :: #import "trame:testkit/session"
 #import "trame:ui"
 #import "wb:browser"
+#import "wb:host"
 config :: #import "trame:config"
 #import "wb:remote/api"
 #import "std:memory"
@@ -49,6 +50,12 @@ chrome_frame :: proc(user: rawptr) {
 	wnd    := w.wnd
 	events := platform.poll_events(wnd.win, false)
 	browser.shell_actions_run(app)
+	if .Pools in app.made {
+		browser.urlbar_tick(app)
+		host.blocking_settle(&app.blocking)
+		browser.urlbar_tick(app)
+		host.blocking_settle(&app.blocking)
+	}
 	events = browser.chrome_zoom_events(app, events)
 	if len(events) > 0 { browser.request_frames(app, 2) }
 	size  := draw.Vec2 {f32(wnd.win.size.x), f32(wnd.win.size.y)}
