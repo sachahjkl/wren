@@ -105,21 +105,21 @@ js_is_live_code :: proc(s: ^Parse_State) -> bool {
 // append to a per-function table that most functions leave empty or short: the first room is for two entries, not the
 // eight a dynamic array starts with.
 append_small :: #force_inline proc(a: ^collections.Array($T), v: T) {
-	if a.capacity == 0 { collections.reserve(a, 2) }
-	collections.append(a, v)
+	if a.capacity == 0 { _ = collections.reserve(a, 2) }
+	_ = collections.append(a, v)
 }
 
-emit_u8 :: proc(s: ^Parse_State, v: u8) { collections.append(&s.cur_func.byte_code, v) }
+emit_u8 :: proc(s: ^Parse_State, v: u8) { _ = collections.append(&s.cur_func.byte_code, v) }
 
-emit_u16 :: proc(s: ^Parse_State, v: u16) { collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8) }) }
+emit_u16 :: proc(s: ^Parse_State, v: u16) { _ = collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8) }) }
 
-emit_u32 :: proc(s: ^Parse_State, v: u32) { collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
+emit_u32 :: proc(s: ^Parse_State, v: u32) { _ = collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
 
 emit_source_loc_at :: proc(s: ^Parse_State, line_num, col_num: int) {
 	bc := &s.cur_func.byte_code
-	collections.append(bc, u8(OP_source_loc))
-	v := u32(line_num); collections.append_slice(bc, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
-	w := u32(col_num); collections.append_slice(bc, []u8 {u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
+	_ = collections.append(bc, u8(OP_source_loc))
+	v := u32(line_num); _ = collections.append_slice(bc, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	w := u32(col_num); _ = collections.append_slice(bc, []u8 {u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
 }
 
 emit_source_loc :: proc(s: ^Parse_State) {
@@ -129,7 +129,7 @@ emit_source_loc :: proc(s: ^Parse_State) {
 emit_op :: proc(s: ^Parse_State, op: int) {
 	fd := s.cur_func
 	fd.last_opcode_pos = fd.byte_code.count
-	collections.append(&fd.byte_code, u8(op))
+	_ = collections.append(&fd.byte_code, u8(op))
 }
 
 emit_atom :: proc(s: ^Parse_State, name: Atom) { emit_u32(s, u32(name)) }
@@ -229,7 +229,7 @@ var_index_update :: proc(fd: ^Func_Def) -> ^Name_Index {
 		vd := &fd.vars.data[ix.upto]
 		if vd.scope_level != 0 do continue
 		if collections.has(&ix.names, vd.var_name) { ix.mixed = true }
-		collections.set(&ix.names, vd.var_name, i32(ix.upto))
+		_ = collections.set(&ix.names, vd.var_name, i32(ix.upto))
 	}
 
 	return ix
@@ -296,7 +296,7 @@ find_global_var :: proc(fd: ^Func_Def, name: Atom) -> ^Global_Var {
 
 		for; ix.upto < fd.global_vars.count; ix.upto += 1 {
 			n := fd.global_vars.data[ix.upto].var_name
-			if !collections.has(&ix.names, n) { collections.set(&ix.names, n, i32(ix.upto)) }
+			if !collections.has(&ix.names, n) { _ = collections.set(&ix.names, n, i32(ix.upto)) }
 		}
 
 		if i, ok := collections.get(&ix.names, name); ok { return &fd.global_vars.data[i] }
@@ -337,7 +337,7 @@ push_scope :: proc(s: ^Parse_State) -> int {
 	if s.cur_func != nil {
 		fd    := s.cur_func
 		scope := fd.scopes.count
-		collections.append(&fd.scopes, Var_Scope {parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
+		_ = collections.append(&fd.scopes, Var_Scope {parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
 		emit_op(s, OP_enter_scope)
 		emit_u16(s, u16(scope))
 		fd.scope_level = scope

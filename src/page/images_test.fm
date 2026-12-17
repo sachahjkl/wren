@@ -69,7 +69,7 @@ the_last_request_of_an_entry_out_of_the_index_frees_it :: proc(t: ^testing.T) {
 	test_pages(t)
 	e := (memory.new(Cache_Entry, context.allocator) or_else nil)
 	r: Img_Request
-	collections.array_append(&e.requests, &r)
+	_ = collections.array_append(&e.requests, &r)
 	was := the_pages.image_cache.evicted.count
 	entry_release(e, &r)
 	testing.expect_value(t, the_pages.image_cache.evicted.count, was + 1)

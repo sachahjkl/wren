@@ -35,16 +35,16 @@ collector :: proc(c: ^Collected) -> Demux_Sink {
 
 			collections.clear(&c.tracks)
 
-			for t in tracks { collections.append(&c.tracks, track_clone(t)) }
+			for t in tracks { _ = collections.append(&c.tracks, track_clone(t)) }
 
-			for c.samples.count < len(tracks) { collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
+			for c.samples.count < len(tracks) { _ = collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
 		},
 		sample = proc(user: rawptr, track: int, s: Sample) {
 			c := (^Collected)(user)
 
-			for c.samples.count <= track { collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
+			for c.samples.count <= track { _ = collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
 
-			collections.append(&c.samples.data[track], s)
+			_ = collections.append(&c.samples.data[track], s)
 		},
 	}
 }
@@ -233,7 +233,7 @@ mp4_garbage_is_an_error_not_a_crash :: proc(t: ^testing.T) {
 // ---- trex defaults when the mvex comes before the traks (DASH segmenters), sizes from the trex ----
 
 @(private = "file")
-put_be32 :: proc(b: ^collections.Array(u8), v: u32) { collections.append_slice(b, []u8 { u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v) }) }
+put_be32 :: proc(b: ^collections.Array(u8), v: u32) { _ = collections.append_slice(b, []u8 { u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v) }) }
 
 @(private = "file")
 box_end :: proc(d: []u8, pos: int) -> int {
@@ -261,16 +261,16 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 
 	for p := moov + 8; p < moov_end; p = box_end(src, p) {
 		e := box_end(src, p)
-		if string(src[p + 4:p + 8]) == "mvex" { mvex = src[p:e] } else { collections.append(&var_children, src[p:e]) }
+		if string(src[p + 4:p + 8]) == "mvex" { mvex = src[p:e] } else { _ = collections.append(&var_children, src[p:e]) }
 	}
 
 	if !testing.expect(t, len(mvex) > 0 && var_children.count > 1, "mvex and the other children") { return }
 	out: collections.Array(u8)
 	defer collections.destroy(&out)
-	collections.append_slice(&out, src[:moov])
+	_ = collections.append_slice(&out, src[:moov])
 	body: collections.Array(u8)
 	defer collections.destroy(&body)
-	collections.append_slice(&body, var_children.data[0]) // mvhd
+	_ = collections.append_slice(&body, var_children.data[0]) // mvhd
 	mv := (memory.make_slice(u8, len(mvex), context.allocator) or_else nil)
 	defer memory.free(mv, context.allocator)
 	copy(mv, mvex)
@@ -282,26 +282,26 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 		mv[p + 24], mv[p + 25], mv[p + 26], mv[p + 27] = 0, 0, 0, 6 // default_sample_size 6
 	}
 
-	collections.append_slice(&body, mv)
+	_ = collections.append_slice(&body, mv)
 
-	for c in collections.to_slice(&var_children)[1:] { collections.append_slice(&body, c) }
+	for c in collections.to_slice(&var_children)[1:] { _ = collections.append_slice(&body, c) }
 
 	put_be32(&out, u32(8 + body.count))
-	collections.append_slice(&out, []u8 {'m', 'o', 'o', 'v'})
-	collections.append_slice(&out, collections.to_slice(&body))
+	_ = collections.append_slice(&out, []u8 {'m', 'o', 'o', 'v'})
+	_ = collections.append_slice(&out, collections.to_slice(&body))
 	// a fragment of the audio track alone: tfhd with default-base-is-moof only, a trun with a data offset only
 	moof: collections.Array(u8)
 	defer collections.destroy(&moof)
-	put_be32(&moof, 84); collections.append_slice(&moof, []u8 {'m', 'o', 'o', 'f'})
-	put_be32(&moof, 16); collections.append_slice(&moof, []u8 {'m', 'f', 'h', 'd'}); put_be32(&moof, 0); put_be32(&moof, 1)
-	put_be32(&moof, 60); collections.append_slice(&moof, []u8 {'t', 'r', 'a', 'f'})
-	put_be32(&moof, 16); collections.append_slice(&moof, []u8 {'t', 'f', 'h', 'd'}); put_be32(&moof, 0x020000); put_be32(&moof, 2)
-	put_be32(&moof, 16); collections.append_slice(&moof, []u8 {'t', 'f', 'd', 't'}); put_be32(&moof, 0); put_be32(&moof, 0)
-	put_be32(&moof, 20); collections.append_slice(&moof, []u8 {'t', 'r', 'u', 'n'}); put_be32(&moof, 1); put_be32(&moof, 3); put_be32(&moof, 92)
-	collections.append_slice(&out, collections.to_slice(&moof))
-	put_be32(&out, 8 + 18); collections.append_slice(&out, []u8 {'m', 'd', 'a', 't'})
+	put_be32(&moof, 84); _ = collections.append_slice(&moof, []u8 {'m', 'o', 'o', 'f'})
+	put_be32(&moof, 16); _ = collections.append_slice(&moof, []u8 {'m', 'f', 'h', 'd'}); put_be32(&moof, 0); put_be32(&moof, 1)
+	put_be32(&moof, 60); _ = collections.append_slice(&moof, []u8 {'t', 'r', 'a', 'f'})
+	put_be32(&moof, 16); _ = collections.append_slice(&moof, []u8 {'t', 'f', 'h', 'd'}); put_be32(&moof, 0x020000); put_be32(&moof, 2)
+	put_be32(&moof, 16); _ = collections.append_slice(&moof, []u8 {'t', 'f', 'd', 't'}); put_be32(&moof, 0); put_be32(&moof, 0)
+	put_be32(&moof, 20); _ = collections.append_slice(&moof, []u8 {'t', 'r', 'u', 'n'}); put_be32(&moof, 1); put_be32(&moof, 3); put_be32(&moof, 92)
+	_ = collections.append_slice(&out, collections.to_slice(&moof))
+	put_be32(&out, 8 + 18); _ = collections.append_slice(&out, []u8 {'m', 'd', 'a', 't'})
 
-	for i in 0..<18 { collections.append(&out, u8(i)) }
+	for i in 0..<18 { _ = collections.append(&out, u8(i)) }
 
 	c: Collected
 	defer collected_free(&c)

@@ -251,7 +251,7 @@ example.com##.x:style(display: none !important)
 	defer cosmetic_destroy(&c)
 	sels := collections.array_make(string, 0, context.temp_allocator)
 
-	for id in collections.to_slice(&c.active) { collections.append(&sels, cosmetic_filter(e, id).selector) }
+	for id in collections.to_slice(&c.active) { _ = collections.append(&sels, cosmetic_filter(e, id).selector) }
 
 	has :: proc(l: collections.Array(string), s: string) -> bool { for x in collections.to_slice(&l) { if x == s do return true }; return false }
 	testing.expect(t, has(sels, "#sidebar-ad"))

@@ -29,7 +29,7 @@ cache_realm :: proc(c: ^Call) -> (dir, origin: string, err: Api_Error) {
 	origin = realm_storage_key(p)
 	if origin == "" { origin = url.origin_serialize(p.env.origin, context.temp_allocator) }
 	if sm := p.web.embedder.storage; sm != nil && sm.ready { dir = sm.dir }
-	return dir, origin, .None
+	return dir, origin
 }
 
 ////////////////////////////////
@@ -241,12 +241,12 @@ api_host_cache_storage_open_name :: proc(c: ^Call, name: string) -> (u64, Api_Er
 		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Open_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	cache_open(dir, origin, name)
 	pr := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, 0)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_storage_has_name :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
@@ -256,12 +256,12 @@ api_host_cache_storage_has_name :: proc(c: ^Call, name: string) -> (u64, Api_Err
 		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Has_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	has := cache_has(dir, origin, name)
 	pr  := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, has ?1: 0)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_storage_delete_name :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
@@ -271,12 +271,12 @@ api_host_cache_storage_delete_name :: proc(c: ^Call, name: string) -> (u64, Api_
 		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Delete_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	deleted := cache_delete_named(dir, origin, name)
 	pr      := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, deleted ?1: 0)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_storage_names :: proc(c: ^Call) -> (u64, Api_Error) {
@@ -286,12 +286,12 @@ api_host_cache_storage_names :: proc(c: ^Call) -> (u64, Api_Error) {
 		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Names
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	names := cache_names(dir, origin)
 	pr    := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, 0, names)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_match :: proc(c: ^Call, cache: string, all_caches: bool, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary, multiple: bool) -> (u64, Api_Error) {
@@ -310,21 +310,21 @@ api_host_cache_match :: proc(c: ^Call, cache: string, all_caches: bool, u, metho
 		j.all_caches, j.multiple       = all_caches, multiple
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 
 	pr := promise_create(c.page, c.owner)
 	if !found {
 		promise_resolve(c.page, pr, 0)
-		return pr, .None
+		return pr
 	}
 	buf := buffer_adopt(c.page, packed, c.owner)
 	if buf == 0 {
 		promise_reject(c.page, pr, i64(Api_Error.Quota), "QuotaExceededError: page memory limit")
-		return pr, .None
+		return pr
 	}
 	promise_resolve_object(c.page, pr, buf)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_keys :: proc(c: ^Call, cache, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary: bool) -> (u64, Api_Error) {
@@ -342,21 +342,21 @@ api_host_cache_keys :: proc(c: ^Call, cache, u, method, request_headers: string,
 		j.cache         = (strings.clone(cache, pa) or_else "")
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 
 	pr := promise_create(c.page, c.owner)
 	if !found {
 		promise_resolve(c.page, pr, 0)
-		return pr, .None
+		return pr
 	}
 	buf := buffer_adopt(c.page, packed, c.owner)
 	if buf == 0 {
 		promise_reject(c.page, pr, i64(Api_Error.Quota), "QuotaExceededError: page memory limit")
-		return pr, .None
+		return pr
 	}
 	promise_resolve_object(c.page, pr, buf)
-	return pr, .None
+	return pr
 }
 
 api_host_cache_put_entry :: proc(c: ^Call, cache, u, request_headers: string, status: i32, status_text, response_url, headers: string, body: []byte) -> (u64, Api_Error) {
@@ -372,7 +372,7 @@ api_host_cache_put_entry :: proc(c: ^Call, cache, u, request_headers: string, st
 		j.status_text, j.response_url, j.headers = (strings.clone(status_text, pa) or_else ""), (strings.clone(response_url, pa) or_else ""), (strings.clone(headers, pa) or_else "")
 		if len(body) > 0 { j.body = (slice.clone(body, pa) or_else nil) }
 		j.max_bytes = c.page.settings.sw.cache_max_bytes
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	e  := Cached_Response {url = u, req_headers = request_headers, status = int(status), .status_text, .response_url, .headers}
 	pr := promise_create(c.page, c.owner)
@@ -384,7 +384,7 @@ api_host_cache_put_entry :: proc(c: ^Call, cache, u, request_headers: string, st
 	case .Quota:
 		promise_reject(c.page, pr, i64(Api_Error.Quota), "QuotaExceededError: caches.max_bytes_per_origin")
 	}
-	return pr, .None
+	return pr
 }
 
 api_host_cache_delete_entries :: proc(c: ^Call, cache, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary: bool) -> (u64, Api_Error) {
@@ -398,10 +398,10 @@ api_host_cache_delete_entries :: proc(c: ^Call, cache, u, method, request_header
 		j.cache         = (strings.clone(cache, pa) or_else "")
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
-		return cache_api_job_submit(c, pool, j), .None
+		return cache_api_job_submit(c, pool, j)
 	}
 	deleted := cache_delete_entries(dir, origin, cache, u, method, q, request_headers)
 	pr      := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, deleted ?1: 0)
-	return pr, .None
+	return pr
 }

@@ -169,7 +169,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 
 		// images decode: natural sizes for every <img>
 		for h := d.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d.doc, h, d.doc.root) {
-			if n := dom.get(d.doc, h); n.kind == .Element && n.name == "img" { collections.set(&d.sizes, h, { f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(200)))), f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(120)))) }) }
+			if n := dom.get(d.doc, h); n.kind == .Element && n.name == "img" { _ = collections.set(&d.sizes, h, { f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(200)))), f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(120)))) }) }
 		}
 
 		demo_frame(d, dir)
@@ -183,7 +183,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 				switch n.name {
 				case "html", "head", "body", "style", "link", "script", "meta", "title", "template": continue
 				}
-				collections.append(&out, h)
+				_ = collections.append(&out, h)
 			}
 
 			return out
@@ -193,11 +193,11 @@ inc_demo_pages :: proc(t: ^testing.T) {
 		defer { for c in collections.to_slice(&classes) { memory.free(c, context.allocator) }; collections.destroy(&classes) }
 		_ra_0 := elements(d); for h in collections.to_slice(&_ra_0) {
 			if c, ok := dom.get_attribute(d.doc, h, "class"); ok {
-				for tok in (strings.fields(c, context.temp_allocator) or_else nil) { collections.append(&classes, (strings.clone(tok, context.allocator) or_else "")) }
+				for tok in (strings.fields(c, context.temp_allocator) or_else nil) { _ = collections.append(&classes, (strings.clone(tok, context.allocator) or_else "")) }
 			}
 		}
 
-		collections.append(&classes, (strings.clone("", context.allocator) or_else ""))
+		_ = collections.append(&classes, (strings.clone("", context.allocator) or_else ""))
 		styles := ["", "display:none", "width:40%", "font-size:22px", "padding:7px 3px", "position:relative;top:3px",
 			"float:left;width:90px", "display:inline-block", "display:flex", "display:grid;grid-template-columns:1fr 2fr",
 			"overflow:hidden;height:40px", "margin-top:-12px", "opacity:0.5", "transform:rotate(3deg)", "position:absolute;left:5px"]
@@ -376,26 +376,26 @@ ol { counter-reset: n } ol:hover { counter-reset: n 3 } li { counter-increment: 
 dump_html :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 	n := dom.get(d, h)
 	switch n.kind {
-	case .Text: strings.builder_write_string(sb, n.text)
+	case .Text: _, _ = strings.builder_write_string(sb, n.text)
 	case .Element:
-		fmt.write(sb, "<{}", n.name)
+		_, _ = fmt.write(sb, "<{}", n.name)
 
-		for a in n.attrs { fmt.write(sb, " {}=\"{}\"", a.name, a.value) }
+		for a in n.attrs { _, _ = fmt.write(sb, " {}=\"{}\"", a.name, a.value) }
 
-		strings.builder_write_string(sb, ">")
+		_, _ = strings.builder_write_string(sb, ">")
 		if n.shadow != base.NIL_HANDLE {
-			strings.builder_write_string(sb, "<template shadowrootmode=open>")
+			_, _ = strings.builder_write_string(sb, "<template shadowrootmode=open>")
 
 			for ch := dom.get(d, n.shadow).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
 
-			strings.builder_write_string(sb, "</template>")
+			_, _ = strings.builder_write_string(sb, "</template>")
 		}
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
 
-		fmt.write(sb, "</{}>", n.name)
+		_, _ = fmt.write(sb, "</{}>", n.name)
 	case .Document, .Fragment:
-		strings.builder_write_string(sb, "<!doctype html>")
+		_, _ = strings.builder_write_string(sb, "<!doctype html>")
 
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
 	case .Comment, .Doctype:

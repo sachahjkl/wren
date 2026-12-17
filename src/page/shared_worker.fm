@@ -95,7 +95,7 @@ shared_start :: proc(p: ^Page, href, name, key: string, module: bool, image: []b
 		return nil
 	}
 	s.host_page, s.worker = hp, h
-	collections.array_append(&the_pages.shared_workers, s)
+	_ = collections.array_append(&the_pages.shared_workers, s)
 	return s
 }
 
@@ -114,7 +114,7 @@ shared_destroy :: proc(s: ^Shared_Worker) {
 	s.gone = true
 	gone  := collections.array_make(Shared_Conn, s.conns.count, context.temp_allocator)
 
-	for c in collections.array_to_slice(&s.conns) { c.worker = nil; collections.array_append(&gone, c^) }
+	for c in collections.array_to_slice(&s.conns) { c.worker = nil; _ = collections.array_append(&gone, c^) }
 
 	collections.array_clear(&s.conns)
 
@@ -251,11 +251,11 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 
 	for o in collections.array_to_slice(&s.owners) { if o == id { known = true; break } }
 
-	if !known { collections.array_append(&s.owners, id) }
+	if !known { _ = collections.array_append(&s.owners, id) }
 	conn := (memory.new(Shared_Conn, context.allocator) or_else nil)
 	conn.worker, conn.page = s, id
 	conn.self = object_create(p, &shared_worker_vt, conn, c.owner)
-	collections.array_append(&s.conns, conn)
+	_ = collections.array_append(&s.conns, conn)
 	a       := port_pair(p)
 	conn.end = a
 	if mismatch {
@@ -269,7 +269,7 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 		m.ports[0] = a + 1
 		link_send(s.worker.link, true, m)
 	}
-	return conn.self, .None
+	return conn.self
 }
 
 api_host_shared_worker_port_end :: proc(c: ^Call, w: u64) -> u64 {
@@ -291,7 +291,7 @@ shared_connect_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	memory.free_slice(m.ports, context.allocator)
 	m.ports = nil
 	if !g.shared || g.closing { port_close_end(end); return }
-	collections.array_append(&g.connects, end)
+	_ = collections.array_append(&g.connects, end)
 	if r := js_realm(p); r != nil {
 		js_call(p, r.inst, "wj_shared_connect", nil)
 		js_after_task(p, r, "connect")
@@ -316,5 +316,5 @@ api_host_shared_worker_global_scope_close :: proc(c: ^Call) -> Api_Error {
 api_host_shared_worker_global_scope_name :: proc(c: ^Call) -> (string, Api_Error) {
 	p := c.page
 	if p.worker == nil || !p.worker.shared { return "", fail(c, .Invalid_Argument, "not in a shared worker") }
-	return p.worker.name, .None
+	return p.worker.name
 }

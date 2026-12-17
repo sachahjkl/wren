@@ -253,7 +253,7 @@ spawn_thread :: proc(d: ^Decoder) {
 	reap_threads(d)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	if t := host.thread_start(decoder_thread, d, d.stack_bytes, .Below_Normal, "wren-image-decode"); t != nil {
-		collections.append(&d.threads, t)
+		_ = collections.append(&d.threads, t)
 		d.threads_live += 1
 	}
 }
@@ -272,6 +272,15 @@ decoder_stats :: proc() -> Decoder_Stats {
 	sync.mutex_lock(&dec.mu)
 	defer sync.mutex_unlock(&dec.mu)
 	return dec.stats
+}
+
+// Keep the caller's last complete sample while the decoder is busy.
+decoder_stats_refresh :: proc(sample: ^Decoder_Stats) {
+	d := dec
+	if d == nil { sample^ = {}; return }
+	if !sync.mutex_try_lock(&d.mu) do return
+	sample^ = d.stats
+	sync.mutex_unlock(&d.mu)
 }
 
 // While held, the decoding threads take no job (they finish the one they run): what is queued meanwhile is then
@@ -398,7 +407,7 @@ queue_sift_down :: proc(d: ^Decoder, idx: int) {
 @(private)
 queue_push :: proc(d: ^Decoder, j: ^Job) {
 	j.heap_idx = i32(d.queue.count)
-	collections.append(&d.queue, j)
+	_ = collections.append(&d.queue, j)
 	queue_sift_up(d, d.queue.count - 1)
 }
 
@@ -501,7 +510,7 @@ submit :: proc(id: Port_Id, j: ^Job) -> Job_Id {
 	d.seq += 1
 	j.seq, j.port, j.state = d.seq, id, .Queued
 	j.id = Job_Id(d.seq)
-	collections.set(&d.live, j.id, j)
+	_ = collections.set(&d.live, j.id, j)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	queue_push(d, j)
 	// every thread is busy (or ended while idle): one more, up to the configured number
@@ -594,7 +603,7 @@ decoder_thread :: proc(data: rawptr) {
 		if d.stopping || ended { d.threads_live -= 1; sync.mutex_unlock(&d.mu); return }
 		j      := queue_pop(d)
 		j.state = .Running
-		collections.append(&d.running, j)
+		_ = collections.append(&d.running, j)
 		sync.mutex_unlock(&d.mu)
 
 		if g := decode_gate.load(.Acquire); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) } // (tests: a job held while it runs)
@@ -620,7 +629,7 @@ decoder_thread :: proc(data: rawptr) {
 			job_free(j)
 		} else {
 			j.state = .Finished
-			collections.append(&p.done, j)
+			_ = collections.append(&p.done, j)
 			if !p.posted {
 				p.posted = true
 				host.post(p.loop, port_drain, rawptr(uintptr(j.port)), .Arrival)
@@ -706,20 +715,20 @@ port_drain :: proc(data: rawptr) {
 		p.done, batch = batch, p.done
 		collections.clear(&ds.ids)
 		collections.clear(&ds.cancelled)
-		collections.reserve(&ds.ids, batch.count)
-		collections.reserve(&ds.cancelled, batch.count)
+		_ = collections.reserve(&ds.ids, batch.count)
+		_ = collections.reserve(&ds.cancelled, batch.count)
 
 		for j in collections.to_slice(&batch) {
 			j.state = .Delivered
 			collections.remove(&d.live, j.id) // the receiver's now
-			collections.append(&ds.ids, j.id)
-			collections.append(&ds.cancelled, false)
+			_ = collections.append(&ds.ids, j.id)
+			_ = collections.append(&ds.cancelled, false)
 		}
 
 		ds.closed.store(false, .Release)
 		// Unregistered under d.mu before loop re-entry or return on every exit path.
 		_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
-		collections.append(&d.drains, (^Drain_State)(rawptr(&ds)))
+		_ = collections.append(&d.drains, (^Drain_State)(rawptr(&ds)))
 		registered = true
 		fn, user  := p.on_done, p.user
 		sync.mutex_unlock(&d.mu)

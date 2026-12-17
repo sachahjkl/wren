@@ -60,7 +60,7 @@ shadow_doc_attached :: proc(p: ^Page) {
 		for x in collections.array_to_slice(&s.signal) { if x == slot do return }
 
 		if !dom.pin(d, slot) do return
-		collections.array_append(&s.signal, slot)
+		_ = collections.array_append(&s.signal, slot)
 		if s.signal.count > 1 do return // the job is queued already
 		// a job of the engine (in order with the promise reactions and mutation records queued around it), else the
 		// microtask checkpoint
@@ -87,7 +87,7 @@ api_host_shadow_fire_slot_changes :: proc(c: ^Call) {
 				// the slots signalled so far fire after those observers; a slot signalled by their callbacks again
 				// is a new signal (another job, another slotchange)
 				s.slot_deferred = true
-				collections.append_slice(&s.deferred, collections.array_to_slice(&s.signal))
+				_ = collections.append_slice(&s.deferred, collections.array_to_slice(&s.signal))
 				collections.array_clear(&s.signal)
 				p.objects.depth += 1
 				res := wasm.call_raw(r.inst, "wj_slot_queue", nil)
@@ -109,7 +109,7 @@ api_host_shadow_fire_slot_changes :: proc(c: ^Call) {
 @(private = "file")
 fire_slot_changes :: proc(p: ^Page, slots: []base.Handle) {
 	list := collections.array_make(base.Handle, len(slots), context.temp_allocator)
-	collections.append_slice(&list, slots)
+	_ = collections.append_slice(&list, slots)
 
 	for slot in collections.array_to_slice(&list) {
 		if dom.get(p.doc, slot) != nil { dispatch_event(p, slot, dom.Event { type = "slotchange", bubbles = true }) }
@@ -123,8 +123,8 @@ shadow_signal_slots :: proc(p: ^Page) -> bool {
 	s := &p.jsdom.shadow
 	if s.signal.count == 0 && s.deferred.count == 0 do return false
 	list := collections.array_make(base.Handle, s.deferred.count + s.signal.count, context.temp_allocator)
-	collections.append_slice(&list, collections.array_to_slice(&s.deferred))
-	collections.append_slice(&list, collections.array_to_slice(&s.signal))
+	_ = collections.append_slice(&list, collections.array_to_slice(&s.deferred))
+	_ = collections.append_slice(&list, collections.array_to_slice(&s.signal))
 	collections.array_clear(&s.deferred)
 	collections.array_clear(&s.signal)
 	s.slot_deferred = false
@@ -158,7 +158,7 @@ api_host_element_attach_shadow_init :: proc(c: ^Call, element: Api_Element, mode
 	}
 	// DOM attachShadow: "available to element internals" for a custom element (or one that may become one)
 	if info := dom.shadow_info(d, root); info != nil { info.available_to_internals = dom.is_valid_custom_element_name(n.name) }
-	return u64(root), .None
+	return u64(root)
 }
 
 api_host_custom_elements_disable :: proc(c: ^Call, name: string, shadow: bool, internals: bool) {
@@ -166,8 +166,8 @@ api_host_custom_elements_disable :: proc(c: ^Call, name: string, shadow: bool, i
 	bits := u8(0)
 	if shadow { bits |= 1 }
 	if internals { bits |= 2 }
-	if collections.map_has(&s.disabled, name) { collections.map_set(&s.disabled, name, bits); return }
-	if bits != 0 { collections.map_set(&s.disabled, (strings.clone(name, context.allocator) or_else ""), bits) }
+	if collections.map_has(&s.disabled, name) { _ = collections.map_set(&s.disabled, name, bits); return }
+	if bits != 0 { _ = collections.map_set(&s.disabled, (strings.clone(name, context.allocator) or_else ""), bits) }
 }
 
 @(private)
@@ -268,7 +268,7 @@ api_host_document_parse_html_unsafe_node :: proc(c: ^Call, markup: string) -> (u
 		dom.destroy_unpinned(d, f)
 		return 0, fail(c, .Syntax, "the markup could not be parsed")
 	}
-	return u64(f), .None
+	return u64(f)
 }
 
 api_host_node_root_node_composed :: proc(c: ^Call, node: Api_Node, composed: bool) -> u64 {
@@ -326,7 +326,7 @@ api_host_document_shadow_including_by_name :: proc(c: ^Call, name: string) -> []
 	out := collections.array_make(base.Handle, 0, context.temp_allocator)
 
 	for h := d.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d, h, d.root) {
-		if n := dom.get(d, h); n.kind == .Element && n.name == name { collections.array_append(&out, h) }
+		if n := dom.get(d, h); n.kind == .Element && n.name == name { _ = collections.array_append(&out, h) }
 	}
 
 	return pack_handles(collections.array_to_slice(&out))
@@ -339,7 +339,7 @@ api_host_node_shadow_including_elements :: proc(c: ^Call, root: Api_Node) -> []u
 	r   := H(root.handle)
 
 	for h := r; h != base.NIL_HANDLE; h = dom.next_shadow_including(d, h, r) {
-		if n := dom.get(d, h); n.kind == .Element { collections.array_append(&out, h) }
+		if n := dom.get(d, h); n.kind == .Element { _ = collections.array_append(&out, h) }
 	}
 
 	return pack_handles(collections.array_to_slice(&out))
@@ -425,8 +425,8 @@ api_host_element_attach_internals :: proc(c: ^Call, element: Api_Element) -> (u6
 	it.element = h
 	dom.pin(p.doc, h)
 	obj := object_create(p, &internals_vt, it, c.owner)
-	collections.map_set(&s.internals, h, obj)
-	return obj, .None
+	_ = collections.map_set(&s.internals, h, obj)
+	return obj
 }
 
 api_host_element_internals_shadow_root_of :: proc(c: ^Call, internals: u64) -> u64 {
@@ -462,7 +462,7 @@ api_host_custom_states_clear :: proc(c: ^Call, internals: u64) {
 	d    := c.page.doc
 	list := collections.array_make(string, 0, context.temp_allocator)
 
-	for s in dom.custom_states(d, it.element) { collections.array_append(&list, (strings.clone(s, context.temp_allocator) or_else "")) }
+	for s in dom.custom_states(d, it.element) { _ = collections.array_append(&list, (strings.clone(s, context.temp_allocator) or_else "")) }
 
 	for s in collections.array_to_slice(&list) { dom.custom_state_set(d, it.element, s, false) }
 }
@@ -472,7 +472,7 @@ api_host_custom_states_list :: proc(c: ^Call, internals: u64) -> string {
 	if it == nil do return ""
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for s in dom.custom_states(c.page.doc, it.element) { strings.builder_write_string(&b, s); strings.builder_write_byte(&b, 0) }
+	for s in dom.custom_states(c.page.doc, it.element) { _, _ = strings.builder_write_string(&b, s); _ = strings.builder_write_byte(&b, 0) }
 
 	return strings.to_string(&b)
 }

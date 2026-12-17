@@ -14,18 +14,18 @@
 // getContext("bitmaprenderer") on an element <canvas>. One context per canvas (shared slot with the 2D context):
 // asking for bitmaprenderer after a 2D context, or vice versa, returns null (the specification forbids mixing).
 api_host_html_canvas_element_bitmap_renderer :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool) -> (u64, Api_Error) {
-	if !c.page.settings.canvas.enabled || c.page.worker != nil do return 0, .None
+	if !c.page.settings.canvas.enabled || c.page.worker != nil do return 0
 	b := canvas_element_backing(c.page, base.Handle(canvas.handle), true)
-	if b == nil do return 0, .None
+	if b == nil do return 0
 	if b.placeholder != nil { return 0, fail(c, .Invalid_State, "The canvas has transferred its control to an OffscreenCanvas.") }
 	canvas_sync(b)
-	return canvas_make_bitmap_renderer(c, b, alpha), .None
+	return canvas_make_bitmap_renderer(c, b, alpha)
 }
 
 api_host_offscreen_canvas_bitmap_renderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, alpha: bool) -> (u64, Api_Error) {
 	b := canvas.data.backing
-	if b == nil || !c.page.settings.canvas.enabled do return 0, .None
-	return canvas_make_bitmap_renderer(c, b, alpha), .None
+	if b == nil || !c.page.settings.canvas.enabled do return 0
+	return canvas_make_bitmap_renderer(c, b, alpha)
 }
 
 // Makes (or returns) the single presentation context of a backing as an ImageBitmapRenderingContext. 0 when a 2D

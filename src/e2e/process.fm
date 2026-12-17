@@ -88,13 +88,13 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 	exe := o.exe != "" ?o.exe: wren_exe()
 	#if target.OS == .Windows {
 		if v, _ := os.lookup_env("WREN_TEST_WARP_DLL", context.temp_allocator); v == "" {
-			if warp := build_path("d3d10warp", ".dll"); os.exists(warp) { os.set_env("WREN_TEST_WARP_DLL", warp) }
+			if warp := build_path("d3d10warp", ".dll"); os.exists(warp) { _ = os.set_env("WREN_TEST_WARP_DLL", warp) }
 		}
 	}
 	// (nothing of the internet's in a test: the content blocker's lists stay where they are; no GPU process a test does not ask for)
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
-	collections.append_slice(&prefs, o.prefs)
+	_ = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
+	_ = collections.append_slice(&prefs, o.prefs)
 	l, err := api.launch({.exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, start = o.start}, context.allocator)
 	p.wren  = l
 	if err != "" { stop_test(t, (strings.concatenate([]string { "the program could not start: ", err }, context.temp_allocator) or_else ""), loc) }
@@ -160,8 +160,8 @@ program :: proc(t: ^testing.T, args: []string, o: api.Start_Options = api.Start_
 // What it has printed so far.
 program_output :: proc(p: ^Program) -> (out, err: string) {
 	o, e := api.process_output(&p.process)
-	strings.builder_write_string(&p.out, o)
-	strings.builder_write_string(&p.err, e)
+	_, _ = strings.builder_write_string(&p.out, o)
+	_, _ = strings.builder_write_string(&p.err, e)
 	return strings.to_string(&p.out), strings.to_string(&p.err)
 }
 

@@ -114,10 +114,10 @@ zstd_probe_cb :: proc(user: rawptr, _: base.Handle, ev: ^Event) {
 		p.headers = strings.clone(ev.headers, context.temp_allocator) or_else ""
 	case .Data:
 		p.data_events += 1
-		collections.append_slice(&p.body, ev.data)
+		_ = collections.append_slice(&p.body, ev.data)
 	case .Done:
 		p.done = true
-		if len(ev.data) > 0 { collections.append_slice(&p.body, ev.data) }
+		if len(ev.data) > 0 { _ = collections.append_slice(&p.body, ev.data) }
 	case .Failed:
 		p.failed = true
 		p.error  = ev.error

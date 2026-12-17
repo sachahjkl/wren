@@ -374,7 +374,7 @@ js_new_symbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: bo
 		key := js.atom_from_utf8(rt, text)
 		if s, ok := collections.get(&rt.symbol_registry, key); ok { return own(rt, js.mk_sym(s)) }
 		sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)
-		collections.set(&rt.symbol_registry, key, sym)
+		_ = collections.set(&rt.symbol_registry, key, sym)
 		return own(rt, js.mk_sym(sym))
 	}
 	sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)
@@ -698,7 +698,7 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 		ch := fs[i]
 		i  += 1
 		if ch != '%' {
-			collections.append(&out, ch)
+			_ = collections.append(&out, ch)
 			continue
 		}
 		if i >= len(fs) do break
@@ -718,19 +718,19 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 		spec := fs[i]
 		i    += 1
 		switch spec {
-		case '%': collections.append(&out, '%')
+		case '%': _ = collections.append(&out, '%')
 		case 's':
 			if ai < len(args) {
 				s := any_string(args[ai])
 				if prec >= 0 && prec < len(s) { s = s[:prec] }
-				collections.append_slice(&out, transmute([]u8) s)
+				_ = collections.append_slice(&out, transmute([]u8) s)
 			}
 			ai += 1
 		case 'd', 'i', 'u':
 			if ai < len(args) { put_int(&out, any_int64(args[ai]), spec == 'u') }
 			ai += 1
 		case 'c':
-			if ai < len(args) { collections.append(&out, u8(any_int(args[ai]))) }
+			if ai < len(args) { _ = collections.append(&out, u8(any_int(args[ai]))) }
 			ai += 1
 		case 'x', 'X':
 			if ai < len(args) {
@@ -747,11 +747,11 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 					if v == 0 do break
 				}
 
-				for k := n - 1; k >= 0; k -= 1 { collections.append(&out, tmp[k]) }
+				for k := n - 1; k >= 0; k -= 1 { _ = collections.append(&out, tmp[k]) }
 			}
 			ai += 1
 		case:
-			collections.append_slice(&out, []u8 {'%', spec})
+			_ = collections.append_slice(&out, []u8 {'%', spec})
 		}
 	}
 
@@ -776,9 +776,9 @@ put_int :: proc(out: ^collections.Array(u8), v: i64, unsigned: bool) {
 		if u == 0 do break
 	}
 
-	if neg { collections.append(out, '-') }
+	if neg { _ = collections.append(out, '-') }
 
-	for k := n - 1; k >= 0; k -= 1 { collections.append(out, buf[k]) }
+	for k := n - 1; k >= 0; k -= 1 { _ = collections.append(out, buf[k]) }
 }
 
 @(private)

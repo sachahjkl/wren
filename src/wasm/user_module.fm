@@ -90,7 +90,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 		case 0:
 			name := rd_name(&body)
 			if !body.bad {
-				collections.append(&sections, User_Section {strings.clone(name, context.allocator) or_else "", transmute([]byte)(strings.clone(string(body.b[body.pos:]), context.allocator) or_else "")})
+				_ = collections.append(&sections, User_Section {strings.clone(name, context.allocator) or_else "", transmute([]byte)(strings.clone(string(body.b[body.pos:]), context.allocator) or_else "")})
 			}
 		case 2:
 			n := rd_leb(&body, 32)
@@ -108,7 +108,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 				case 4: rd_byte(&body); rd_leb(&body, 32)
 				case: body.bad = true
 				}
-				collections.append(&imports, Import_Entry {module, name, extern_kind_name(kind)})
+				_ = collections.append(&imports, Import_Entry {module, name, extern_kind_name(kind)})
 			}
 		case 7:
 			n := rd_leb(&body, 32)
@@ -117,43 +117,43 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 				if body.bad do break
 				name := rd_name(&body)
 				kind := rd_byte(&body)
-				collections.append(&indexes, u32(rd_leb(&body, 32)))
-				collections.append(&names, strings.clone(name, context.allocator) or_else "")
+				_ = collections.append(&indexes, u32(rd_leb(&body, 32)))
+				_ = collections.append(&names, strings.clone(name, context.allocator) or_else "")
 				if extern_kind_name(kind) == "" { body.bad = true }
-				collections.append(&exports, Export_Entry {name, extern_kind_name(kind)})
+				_ = collections.append(&exports, Export_Entry {name, extern_kind_name(kind)})
 			}
 		}
 		if body.bad { return "the module has a section this browser cannot read" }
 	}
 
 	ib := strings.builder_make(allocator = context.allocator)
-	strings.builder_write_byte(&ib, '[')
+	_ = strings.builder_write_byte(&ib, '[')
 
 	for imp, i in collections.to_slice(&imports) {
-		if i > 0 { strings.builder_write_byte(&ib, ',') }
-		strings.builder_write_string(&ib, `{"module":`)
-		strings.builder_write_string(&ib, base.json_quote(imp.module))
-		strings.builder_write_string(&ib, `,"name":`)
-		strings.builder_write_string(&ib, base.json_quote(imp.name))
-		strings.builder_write_string(&ib, `,"kind":`)
-		strings.builder_write_string(&ib, base.json_quote(imp.kind))
-		strings.builder_write_byte(&ib, '}')
+		if i > 0 { _ = strings.builder_write_byte(&ib, ',') }
+		_, _ = strings.builder_write_string(&ib, `{"module":`)
+		_, _ = strings.builder_write_string(&ib, base.json_quote(imp.module))
+		_, _ = strings.builder_write_string(&ib, `,"name":`)
+		_, _ = strings.builder_write_string(&ib, base.json_quote(imp.name))
+		_, _ = strings.builder_write_string(&ib, `,"kind":`)
+		_, _ = strings.builder_write_string(&ib, base.json_quote(imp.kind))
+		_ = strings.builder_write_byte(&ib, '}')
 	}
 
-	strings.builder_write_byte(&ib, ']')
+	_ = strings.builder_write_byte(&ib, ']')
 	eb := strings.builder_make(allocator = context.allocator)
-	strings.builder_write_byte(&eb, '[')
+	_ = strings.builder_write_byte(&eb, '[')
 
 	for exp, i in collections.to_slice(&exports) {
-		if i > 0 { strings.builder_write_byte(&eb, ',') }
-		strings.builder_write_string(&eb, `{"name":`)
-		strings.builder_write_string(&eb, base.json_quote(exp.name))
-		strings.builder_write_string(&eb, `,"kind":`)
-		strings.builder_write_string(&eb, base.json_quote(exp.kind))
-		strings.builder_write_byte(&eb, '}')
+		if i > 0 { _ = strings.builder_write_byte(&eb, ',') }
+		_, _ = strings.builder_write_string(&eb, `{"name":`)
+		_, _ = strings.builder_write_string(&eb, base.json_quote(exp.name))
+		_, _ = strings.builder_write_string(&eb, `,"kind":`)
+		_, _ = strings.builder_write_string(&eb, base.json_quote(exp.kind))
+		_ = strings.builder_write_byte(&eb, '}')
 	}
 
-	strings.builder_write_byte(&eb, ']')
+	_ = strings.builder_write_byte(&eb, ']')
 	m.imports = strings.to_string(&ib)
 	m.exports = strings.to_string(&eb)
 	return ""

@@ -25,8 +25,8 @@ order :: proc(w: ^Chrome_World) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for x, i in collections.to_slice(&w.wnd.tabs) {
-		if i > 0 { strings.builder_write_byte(&b, ' ') }
-		fmt.write(&b, x.pinned ?"[{}]": "{}", x.title)
+		if i > 0 { _ = strings.builder_write_byte(&b, ' ') }
+		_, _ = fmt.write(&b, x.pinned ?"[{}]": "{}", x.title)
 	}
 
 	return strings.to_string(&b)
@@ -63,7 +63,7 @@ chrome_sidebar_opens_and_closes_through_the_widths_between :: proc(t: ^testing.T
 		session.frame(w.s)
 		now := sidebar_width(w)
 		testing.expectf(t, now <= last + WIDTH_SLACK, "it only narrows while it closes: {} after {}", now, last)
-		collections.set(&between, now, true)
+		_ = collections.set(&between, now, true)
 		last = now
 	}
 

@@ -71,7 +71,7 @@ collect_dicts :: proc(g: ^Gen) -> []string {
 		if (collections.get(seen, name) or_else {}) do return
 		d, ok := collections.get(&g.m.dictionaries, name)
 		if !ok do return
-		collections.set(seen, name, true)
+		_ = collections.set(seen, name, true)
 		if d.parent != "" { visit(g, d.parent, seen, order) }
 
 		for mb in collections.to_slice(&d.members) {
@@ -79,7 +79,7 @@ collect_dicts :: proc(g: ^Gen) -> []string {
 			if k == .Dict { visit(g, n, seen, order) }
 		}
 
-		collections.append(order, name)
+		_ = collections.append(order, name)
 	}
 	if len(g.used_dicts) > 0 {
 		for name in g.used_dicts { visit(g, name, &seen, &order) }

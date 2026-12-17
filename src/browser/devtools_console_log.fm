@@ -154,7 +154,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 	case .Warn: prefix, kind = "warn: ", .Warn
 	case .Error: prefix, kind = "error: ", .Error
 	}
-	collections.append(&t.console, fmt.to_string("{}{}", prefix, message, allocator = context.allocator))
+	_ = collections.append(&t.console, fmt.to_string("{}{}", prefix, message, allocator = context.allocator))
 	t.console_added += 1
 	if kind == .Log {
 		if strings.has_prefix(message, "> ") { kind = .Input } else if t.conlog.evaluating { kind = .Result }
@@ -162,7 +162,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 	con_sync_meta(t) // (lines dropped behind our back)
 	m := &t.conlog
 
-	for m.meta.count < t.console.count - 1 { collections.append(&m.meta, Con_Meta { kind = .Log }); m.counts[.Log] += 1 }
+	for m.meta.count < t.console.count - 1 { _ = collections.append(&m.meta, Con_Meta { kind = .Log }); m.counts[.Log] += 1 }
 
 	payload := ""
 	if m.pending_payload != "" { payload, m.pending_payload = m.pending_payload, "" }
@@ -173,7 +173,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 		case "result": kind = .Result
 		}
 	}
-	collections.append(&m.meta, Con_Meta {at_ms = local_time_ms(), .kind, .payload})
+	_ = collections.append(&m.meta, Con_Meta {at_ms = local_time_ms(), .kind, .payload})
 	m.counts[kind] += 1
 	con_trim(t)
 	devtools_request_showing(the_app, t, .Console)

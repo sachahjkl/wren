@@ -105,7 +105,7 @@ regex_compile :: proc(pattern: string, max_program: int) -> ^Regex {
 	root := parse_alt(&p, 0)
 	if !p.ok || p.i != len(p.src) { regex_destroy(re); return nil }
 	if !emit(re, root, max_program) { regex_destroy(re); return nil }
-	collections.append(&re.insts, Inst {op = .Match})
+	_ = collections.append(&re.insts, Inst {op = .Match})
 	return re
 }
 
@@ -123,7 +123,7 @@ node :: proc(k: Node_Kind) -> ^Node {
 @(private)
 new_class :: proc(p: ^Parser) -> ^Class {
 	c := (memory.new(Class, context.allocator) or_else nil)
-	collections.append(&p.re.classes, c)
+	_ = collections.append(&p.re.classes, c)
 	return c
 }
 
@@ -142,11 +142,11 @@ parse_alt :: proc(p: ^Parser, depth: int) -> ^Node {
 	first := parse_concat(p, depth)
 	if peek(p) != '|' do return first
 	alt := node(.Alt)
-	collections.append(&alt.children, first)
+	_ = collections.append(&alt.children, first)
 
 	for p.ok && peek(p) == '|' {
 		p.i += 1
-		collections.append(&alt.children, parse_concat(p, depth))
+		_ = collections.append(&alt.children, parse_concat(p, depth))
 	}
 
 	return alt
@@ -162,7 +162,7 @@ parse_concat :: proc(p: ^Parser, depth: int) -> ^Node {
 		atom := parse_atom(p, depth)
 		if !p.ok do break
 		atom = parse_quantifier(p, atom)
-		collections.append(&cat.children, atom)
+		_ = collections.append(&cat.children, atom)
 	}
 
 	return cat
@@ -212,7 +212,7 @@ parse_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 	if peek(p) == '*' || peek(p) == '+' || peek(p) == '?' || peek(p) == '{' { return fail(p) }
 	r := node(.Repeat)
 	r.min, r.max = lo, hi
-	collections.append(&r.children, atom)
+	_ = collections.append(&r.children, atom)
 	return r
 }
 
@@ -413,7 +413,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 		p.i   += 1
 		it, _ := pred_escape(c)
 		cls   := new_class(p)
-		collections.append(&cls.items, it)
+		_ = collections.append(&cls.items, it)
 		n    := node(.Class)
 		n.cls = cls
 		return n
@@ -422,7 +422,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 		it, ok := parse_property(p, c == 'P')
 		if !ok do return fail(p)
 		cls := new_class(p)
-		collections.append(&cls.items, it)
+		_ = collections.append(&cls.items, it)
 		n    := node(.Class)
 		n.cls = cls
 		return n
@@ -464,7 +464,7 @@ class_operand :: proc(p: ^Parser, depth: int) -> (item: Class_Item, ok: bool) {
 				ch: rune
 				if peek(p) == '\\' { p.i += 1; r, ok2 := char_escape(p, true); if !ok2 do return {}, false; ch = r } else { ch = peek(p); p.i += 1 }
 				if peek(p) != '|' && peek(p) != '}' do return {}, false // a string of several characters
-				collections.append(&nested.items, Class_Item {lo = ch, hi = ch})
+				_ = collections.append(&nested.items, Class_Item {lo = ch, hi = ch})
 			}
 
 			p.i += 1
@@ -520,7 +520,7 @@ parse_class :: proc(p: ^Parser, depth: int) -> ^Class {
 		}
 		it, ok := class_operand(p, depth)
 		if !ok { p.ok = false; break }
-		collections.append(&cls.items, it)
+		_ = collections.append(&cls.items, it)
 	}
 
 	return cls
@@ -534,13 +534,13 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 	if re.insts.count > limit do return false
 	switch n.kind {
 	case .Empty:
-	case .Char: collections.append(&re.insts, Inst {op = .Char, r = n.r})
-	case .Any: collections.append(&re.insts, Inst {op = .Any})
-	case .Class: collections.append(&re.insts, Inst {op = .Class, cls = n.cls})
-	case .Begin: collections.append(&re.insts, Inst {op = .Begin})
-	case .End: collections.append(&re.insts, Inst {op = .End})
-	case .Word_B: collections.append(&re.insts, Inst {op = .Word_B})
-	case .Not_Word_B: collections.append(&re.insts, Inst {op = .Not_Word_B})
+	case .Char: _ = collections.append(&re.insts, Inst {op = .Char, r = n.r})
+	case .Any: _ = collections.append(&re.insts, Inst {op = .Any})
+	case .Class: _ = collections.append(&re.insts, Inst {op = .Class, cls = n.cls})
+	case .Begin: _ = collections.append(&re.insts, Inst {op = .Begin})
+	case .End: _ = collections.append(&re.insts, Inst {op = .End})
+	case .Word_B: _ = collections.append(&re.insts, Inst {op = .Word_B})
+	case .Not_Word_B: _ = collections.append(&re.insts, Inst {op = .Not_Word_B})
 	case .Concat:
 		for c in collections.to_slice(&n.children) { if !emit(re, c, limit) do return false }
 	case .Alt:
@@ -550,11 +550,11 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		for c, i in collections.to_slice(&n.children) {
 			if i < n.children.count - 1 {
 				split := re.insts.count
-				collections.append(&re.insts, Inst {op = .Split})
+				_ = collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[split].x = re.insts.count
 				if !emit(re, c, limit) do return false
-				collections.append(&jumps, re.insts.count)
-				collections.append(&re.insts, Inst {op = .Jmp})
+				_ = collections.append(&jumps, re.insts.count)
+				_ = collections.append(&re.insts, Inst {op = .Jmp})
 				re.insts.data[split].y = re.insts.count
 			} else {
 				if !emit(re, c, limit) do return false
@@ -576,10 +576,10 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		if n.max < 0 {
 			// L1: split L2, L3; L2: e; jmp L1; L3:
 			l1 := re.insts.count
-			collections.append(&re.insts, Inst {op = .Split})
+			_ = collections.append(&re.insts, Inst {op = .Split})
 			re.insts.data[l1].x = re.insts.count
 			if !emit(re, e, limit) do return false
-			collections.append(&re.insts, Inst {op = .Jmp, x = l1})
+			_ = collections.append(&re.insts, Inst {op = .Jmp, x = l1})
 			re.insts.data[l1].y = re.insts.count
 		} else {
 			// (e(e(e)?)?)?: every optional copy can skip to the end
@@ -587,9 +587,9 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 
 			for _ in n.min..<n.max {
 				s := re.insts.count
-				collections.append(&re.insts, Inst {op = .Split})
+				_ = collections.append(&re.insts, Inst {op = .Split})
 				re.insts.data[s].x = re.insts.count
-				collections.append(&splits, s)
+				_ = collections.append(&splits, s)
 				if !emit(re, e, limit) do return false
 			}
 
@@ -684,14 +684,14 @@ list_has :: proc(l: ^Thread_List, pc: int) -> bool {
 @(private)
 list_add :: proc(l: ^Thread_List, pc: int) {
 	l.sparse[pc] = l.dense.count
-	collections.append(&l.dense, pc)
+	_ = collections.append(&l.dense, pc)
 }
 
 // Follows the epsilon transitions from `pc` at position `pos` (prev / next characters for the assertions).
 @(private)
 add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bool, prev, next: rune, stack: ^collections.Array(int)) {
 	collections.clear(stack)
-	collections.append(stack, start)
+	_ = collections.append(stack, start)
 
 	for stack.count > 0 {
 		pc := (collections.pop(stack) or_else {})
@@ -699,14 +699,14 @@ add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bo
 		list_add(l, pc)
 		in_ := re.insts.data[pc]
 		#partial switch in_.op {
-		case .Jmp: collections.append(stack, in_.x)
-		case .Split: collections.append(stack, in_.y); collections.append(stack, in_.x)
-		case .Begin: if at_start { collections.append(stack, pc + 1) }
-		case .End: if at_end { collections.append(stack, pc + 1) }
+		case .Jmp: _ = collections.append(stack, in_.x)
+		case .Split: _ = collections.append(stack, in_.y); _ = collections.append(stack, in_.x)
+		case .Begin: if at_start { _ = collections.append(stack, pc + 1) }
+		case .End: if at_end { _ = collections.append(stack, pc + 1) }
 		case .Word_B, .Not_Word_B:
 			a := !at_start && is_word_char(prev)
 			b := !at_end && is_word_char(next)
-			if (a != b) == (in_.op == .Word_B) { collections.append(stack, pc + 1) }
+			if (a != b) == (in_.op == .Word_B) { _ = collections.append(stack, pc + 1) }
 		}
 	}
 }

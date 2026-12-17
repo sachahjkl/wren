@@ -172,7 +172,7 @@ parse_selector_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List,
 		c, good := parse_complex(trim_values(item), a, parent, parent != nil, ns)
 		if !good do return nil, false
 		if parent != nil { c = with_implicit_nesting(c, a, parent) }
-		collections.append(&out, c)
+		_ = collections.append(&out, c)
 	}
 
 	if out.count == 0 do return nil, false
@@ -189,7 +189,7 @@ parse_inner_selector_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector
 	for item in items {
 		c, good := parse_complex(trim_values(item), a, parent, false, ns)
 		if !good do return nil, false
-		collections.append(&out, c)
+		_ = collections.append(&out, c)
 	}
 
 	if out.count == 0 do return nil, false
@@ -240,7 +240,7 @@ parse_forgiving_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List
 	out   := array_make_exact(a, Complex, len(items))
 
 	for item in items {
-		if c, good := parse_complex(trim_values(item), a, parent, relative, ns); good { collections.append(&out, c) }
+		if c, good := parse_complex(trim_values(item), a, parent, relative, ns); good { _ = collections.append(&out, c) }
 	}
 
 	return collections.to_slice(&out)
@@ -335,7 +335,7 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 							continue
 						}
 						if s2.kind != .Pseudo_Class || c.then_pseudo != .None || pe == .Slotted { return {}, false }
-						collections.append(&state, s2)
+						_ = collections.append(&state, s2)
 					}
 
 					c.part_state = collections.to_slice(&state)
@@ -345,25 +345,25 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 				for i < len(vs) && !is_ws_value(vs[i]) { // only user-action pseudo-classes may follow
 					s2, _, n2, g2 := parse_simple(vs[i:], a, parent, ns)
 					if !g2 || s2.kind != .Pseudo_Class do return {}, false
-					collections.append(&simples, s2)
+					_ = collections.append(&simples, s2)
 					i += n2
 				}
 
 				break
 			}
-			collections.append(&simples, s)
+			_ = collections.append(&simples, s)
 		}
 
 		if simples.count == 0 && c.pseudo_element == .None do return {}, false
 		// a default namespace holds for a compound without a type selector too (CSS Namespaces §3: `.c` is `*.c`)
 		if m := default_ns(ns); m != .Any && (simples.count == 0 || simples.data[0].kind != .Type && simples.data[0].kind != .Universal) {
-			collections.insert(&simples, 0, Simple {kind = .Universal, ns = m})
+			_ = collections.insert(&simples, 0, Simple {kind = .Universal, ns = m})
 		}
 		if compounds.count > 0 {
-			collections.append(&combs, pending.? if pending != nil else .Descendant)
+			_ = collections.append(&combs, pending.? if pending != nil else .Descendant)
 		}
 		pending = nil
-		collections.append(&compounds, Compound {collections.to_slice(&simples)})
+		_ = collections.append(&compounds, Compound {collections.to_slice(&simples)})
 	}
 
 	if pending != nil && pending.? != .Descendant do return {}, false // a dangling combinator
@@ -460,7 +460,7 @@ parse_simple :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, ns: ^N
 						for pv in vs[2].children {
 							if is_ws_value(pv) do continue
 							if pv.kind != .Token || pv.tok.kind != .Ident do return {}, .None, 0, false
-							collections.append(&names, (strings.clone(pv.tok.text, a) or_else ""))
+							_ = collections.append(&names, (strings.clone(pv.tok.text, a) or_else ""))
 						}
 
 						if names.count == 0 do return {}, .None, 0, false
@@ -630,7 +630,7 @@ parse_functional_pseudo :: proc(f: Value, a: Arena_Alloc, parent: ^Selector_List
 		for item in items {
 			c, good := parse_complex(trim_values(item), a, parent, true, ns)
 			if !good do return {}, false
-			collections.append(&out, c)
+			_ = collections.append(&out, c)
 		}
 
 		s.pseudo = .Has
@@ -706,15 +706,15 @@ parse_nth :: proc(vs: []Value) -> (a, b: int, ok: bool) {
 		t := v.tok
 		#partial switch t.kind {
 		case .Whitespace:
-		case .Ident: strings.builder_write_string(&sb, t.text)
+		case .Ident: _, _ = strings.builder_write_string(&sb, t.text)
 		case .Number:
-			if t.is_int { if t.has_sign && t.num >= 0 { strings.builder_write_byte(&sb, '+') }; fmt.write(&sb, "{}", nth_clamp(t.num)) } else { return 0, 0, false }
+			if t.is_int { if t.has_sign && t.num >= 0 { _ = strings.builder_write_byte(&sb, '+') }; _, _ = fmt.write(&sb, "{}", nth_clamp(t.num)) } else { return 0, 0, false }
 		case .Dimension:
 			if !t.is_int do return 0, 0, false
-			if t.has_sign && t.num >= 0 { strings.builder_write_byte(&sb, '+') }
-			fmt.write(&sb, "{}{}", nth_clamp(t.num), t.text)
+			if t.has_sign && t.num >= 0 { _ = strings.builder_write_byte(&sb, '+') }
+			_, _ = fmt.write(&sb, "{}{}", nth_clamp(t.num), t.text)
 		case .Delim:
-			if t.text == "+" || t.text == "-" { strings.builder_write_string(&sb, t.text) } else { return 0, 0, false }
+			if t.text == "+" || t.text == "-" { _, _ = strings.builder_write_string(&sb, t.text) } else { return 0, 0, false }
 		case: return 0, 0, false
 		}
 	}
@@ -750,7 +750,7 @@ parse_nth :: proc(vs: []Value) -> (a, b: int, ok: bool) {
 parse_attribute :: proc(vs: []Value, a: Arena_Alloc) -> (s: Simple, ok: bool) {
 	all := collections.array_make(Value, 0, context.temp_allocator)
 
-	for v in vs { if !is_ws_value(v) { collections.append(&all, v) } }
+	for v in vs { if !is_ws_value(v) { _ = collections.append(&all, v) } }
 
 	// a namespace prefix: `*|` (any namespace) and `|` (none) name the attributes as stored (a prefix in their name)
 	items := collections.to_slice(&all)

@@ -48,7 +48,7 @@ jobs: collections.Array(Job)
 clock: f64
 
 @(private)
-test_submit :: proc(_: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job { work, done, data }) }
+test_submit :: proc(_: rawptr, work, done: proc(data: rawptr), data: rawptr) { _ = collections.append(&jobs, Job { work, done, data }) }
 
 @(private)
 run_jobs :: proc() -> int {
@@ -128,7 +128,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 	if s.inner.procedure == nil do return nil, .Invalid_Argument
 	cb       := transmute(memory.Allocator_Proc) s.inner.procedure
 	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size, loc)
-	if err == .None && raw_data(out) != nil { collections.set(&s.sizes, raw_data(out), len(out)) }
+	if err == .None && raw_data(out) != nil { _ = collections.set(&s.sizes, raw_data(out), len(out)) }
 	return out, err
 }
 
@@ -179,7 +179,7 @@ drain :: proc(_: ^Harness, c: ^Client) -> collections.Array(Event) {
 		// the data is copied to the temp allocator and the event released
 		cp     := ev
 		cp.data = (slice.clone(ev.data, context.temp_allocator) or_else nil)
-		collections.append(&out, cp)
+		_ = collections.append(&out, cp)
 		event_free(c, &ev)
 	}
 
@@ -191,8 +191,8 @@ kinds :: proc(evs: collections.Array(Event)) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for e, i in collections.to_slice(&evs) {
-		if i > 0 { strings.builder_write_byte(&b, ' ') }
-		strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind)))
+		if i > 0 { _ = strings.builder_write_byte(&b, ' ') }
+		_, _ = strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind)))
 	}
 
 	return strings.to_string(&b)
@@ -273,7 +273,7 @@ open_and_upgrade :: proc(h: ^Harness, c: ^Client, name: string, version: u64, ha
 		if upgrade != nil { upgrade(c, up.tx) }
 		tx_commit(c, up.tx)
 		run_jobs()
-		_ra_0 := drain(h, c); for e in collections.to_slice(&_ra_0) { collections.append(&evs, e) }
+		_ra_0 := drain(h, c); for e in collections.to_slice(&_ra_0) { _ = collections.append(&evs, e) }
 	}
 	return last_of(evs, .Open_Done).conn, evs
 }
@@ -444,7 +444,7 @@ transactions_start_in_creation_order :: proc(t: ^testing.T) {
 	other   := txn(c, conn, {sb}, .Read_Write)
 	both    := txn(c, conn, {sa, sb}, .Read_Only)
 	started := collections.array_make(u64, 0, context.temp_allocator)
-	collect :: proc(started: ^collections.Array(u64), evs: collections.Array(Event)) { for e in collections.to_slice(&evs) { if e.kind == .Tx_Started { collections.append(started, e.tx) } } }
+	collect :: proc(started: ^collections.Array(u64), evs: collections.Array(Event)) { for e in collections.to_slice(&evs) { if e.kind == .Tx_Started { _ = collections.append(started, e.tx) } } }
 	collect(&started, drain(&h, c))
 	// w1 and the transaction on the other store start; w2 waits for w1, r1 for w2, both for other and w2
 	testing.expect_value(t, started.count, 2)
@@ -524,8 +524,8 @@ a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	// test thread had opened in between, and that test found its file gone, or crashed)
 	file_close(&o.vsrc.files[o.jgen & 1])
 	o.jfile = {}
-	os.remove(path)
-	os.make_directory(path)
+	_ = os.remove(path)
+	_ = os.make_directory(path)
 	defer base.remove_tree(path)
 	tx_commit(c, w)
 	evs := drain(&h, c)

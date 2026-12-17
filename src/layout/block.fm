@@ -64,7 +64,7 @@ bfc_make :: proc() -> Bfc {
 // Adds a float placed at `y`, its top (never above last_top).
 @(private)
 bfc_add :: proc(bfc: ^Bfc, f: Float_Box) {
-	collections.append(&bfc.floats, f)
+	_ = collections.append(&bfc.floats, f)
 	if f.r.min.y > bfc.last_top {
 		bfc.last_top = f.r.min.y
 		n := 0
@@ -75,7 +75,7 @@ bfc_add :: proc(bfc: ^Bfc, f: Float_Box) {
 
 		_ = collections.resize(&bfc.live, n)
 	}
-	if f.r.max.y > bfc.last_top { collections.append(&bfc.live, i32(bfc.floats.count - 1)) }
+	if f.r.max.y > bfc.last_top { _ = collections.append(&bfc.live, i32(bfc.floats.count - 1)) }
 	bfc.bottom = max(bfc.bottom, f.r.max.y)
 	if f.left { bfc.bottom_l = max(bfc.bottom_l, f.r.max.y) } else { bfc.bottom_r = max(bfc.bottom_r, f.r.max.y) }
 }
@@ -487,7 +487,7 @@ layout_contents :: proc(c: ^Ctx, bi: i32, w, cb_h_in, forced_h: f32, fc_in: ^Flo
 	// (its content moves to this layout's: no longer laid out as for the second entry)
 	if valid && independent && (.Cache_Flow not_in b.state) && bc.cache_in != key && .Frame_Root not_in b.fx {
 		b.state += {.Alt_Ok}
-		collections.set(&c.l.alt_cache, bi, Alt_Cache {alt_in = bc.cache_in, alt_h = bc.cache_h})
+		_ = collections.set(&c.l.alt_cache, bi, Alt_Cache {alt_in = bc.cache_in, alt_h = bc.cache_h})
 	} else if !valid || !independent || .Frame_Root in b.fx {
 		b.state -= {.Alt_Ok}
 	}

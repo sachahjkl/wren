@@ -67,23 +67,23 @@ custom_properties_layers :: proc(t: ^testing.T) {
 	VARS :: 300
 	DEPTH :: 40
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "<style>:root{")
+	_, _ = strings.builder_write_string(&b, "<style>:root{")
 
-	for i in 0..<VARS { fmt.write(&b, "--v{}: {}px;", i, i) }
+	for i in 0..<VARS { _, _ = fmt.write(&b, "--v{}: {}px;", i, i) }
 
-	strings.builder_write_string(&b, "} div { --depth: attr-less; } .bad { --v7: var(--nope); } .back { --v7: 77px; }")
-	strings.builder_write_string(&b, " @property --solo { syntax: '<length>'; inherits: false; initial-value: 0px; } .solo { --solo: 5px; }")
+	_, _ = strings.builder_write_string(&b, "} div { --depth: attr-less; } .bad { --v7: var(--nope); } .back { --v7: 77px; }")
+	_, _ = strings.builder_write_string(&b, " @property --solo { syntax: '<length>'; inherits: false; initial-value: 0px; } .solo { --solo: 5px; }")
 
-	for i in 0..<DEPTH { fmt.write(&b, " .l{} {{ --depth: {} }}", i, i) }
+	for i in 0..<DEPTH { _, _ = fmt.write(&b, " .l{} {{ --depth: {} }}", i, i) }
 
-	strings.builder_write_string(&b, "</style>")
+	_, _ = strings.builder_write_string(&b, "</style>")
 
 	for i in 0..<DEPTH {
 		cls := i == 10 ?"bad": i == 20 ?"back": i == 30 ?"solo": ""
-		fmt.write(&b, "<div id=d{} class='l{} {}'>", i, i, cls)
+		_, _ = fmt.write(&b, "<div id=d{} class='l{} {}'>", i, i, cls)
 	}
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&b, "</div>") }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&b, "</div>") }
 
 	for max_layers in ([]int { 8, 0 }) {
 		s := settings_default()

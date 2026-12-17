@@ -465,7 +465,7 @@ sidebar_header :: proc(app: ^App, pos: Tabs_Position, open, extent, closed: f32)
 		ui.next({fixed_x = at.x, fixed_y = at.y, width = ui.px(bw), height = ui.px(bh), radius = em * CHROME_BUTTON_RADIUS})
 		sig := ui.button("###newtab", icon = lucide.PLUS)
 		tip(sig, i18n.tr("New tab (Ctrl+T)"))
-		if sig.clicked { tab_open_new(app) }
+		if sig.clicked { tab_open_new_after_build(app) }
 	}
 	ui.next({width = ui.fill(), height = ui.px(l.h), axis = .Y})
 	hdr := ui.build_box({}, "###side_head")

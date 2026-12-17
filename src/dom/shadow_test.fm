@@ -18,7 +18,7 @@ el :: proc(d: ^Document, parent: base.Handle, tag: string, attrs: ..[2]string) -
 flat_children :: proc(d: ^Document, h: base.Handle) -> []base.Handle {
 	out := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for c := flat_first_child(d, h); c != base.NIL_HANDLE; c = flat_next(d, c) { collections.append(&out, c) }
+	for c := flat_first_child(d, h); c != base.NIL_HANDLE; c = flat_next(d, c) { _ = collections.append(&out, c) }
 
 	// the same list backwards
 	k := out.count
@@ -82,7 +82,7 @@ shadow_slots_named_and_flat_tree :: proc(t: ^testing.T) {
 	root, _ := attach_shadow(d, host, {mode = .Open})
 	changed := collections.array_make(base.Handle, 0, context.temp_allocator)
 	d.slot_user    = &changed
-	d.slot_changed = proc(user: rawptr, d: ^Document, s: base.Handle) { collections.append((^collections.Array(base.Handle))(user), s) }
+	d.slot_changed = proc(user: rawptr, d: ^Document, s: base.Handle) { _ = collections.append((^collections.Array(base.Handle))(user), s) }
 
 	header   := el(d, root, "header")
 	sa       := el(d, header, "slot", {"name", "a"})
@@ -181,7 +181,7 @@ shadow_event_path :: proc(t: ^testing.T) {
 	dp.invoke = proc(user: rawptr, l: Listener, eh: base.Handle) -> bool {
 		c := (^Ctx)(user)
 		e := base.pool_get(&c.dp.events, eh)
-		collections.append(&c.seen, Seen {e.current_target, e.target, e.phase, len(composed_path(c.dp, eh))})
+		_ = collections.append(&c.seen, Seen {e.current_target, e.target, e.phase, len(composed_path(c.dp, eh))})
 		return true
 	}
 
@@ -210,7 +210,7 @@ shadow_event_path :: proc(t: ^testing.T) {
 	testing.expect_value(t, final, light)
 	nodes := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for s in collections.to_slice(&ctx.seen) { collections.append(&nodes, s.node) }
+	for s in collections.to_slice(&ctx.seen) { _ = collections.append(&nodes, s.node) }
 
 	want := [6]base.Handle {light, slot, wrap, root, host, d.root}
 	testing.expect_value(t, nodes.count, len(want))
@@ -227,7 +227,7 @@ shadow_clone_and_shadow_including_order :: proc(t: ^testing.T) {
 	s       := el(d, root, "slot")
 	order   := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for cur := d.root; cur != base.NIL_HANDLE; cur = next_shadow_including(d, cur, d.root) { collections.append(&order, cur) }
+	for cur := d.root; cur != base.NIL_HANDLE; cur = next_shadow_including(d, cur, d.root) { _ = collections.append(&order, cur) }
 
 	want := [5]base.Handle {d.root, host, root, s, a}
 	testing.expect_value(t, order.count, len(want))

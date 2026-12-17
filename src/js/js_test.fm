@@ -16,7 +16,7 @@ time :: #import "std:temporal"
 @(test)
 cache_memory_and_disk :: proc(t: ^testing.T) {
 	dir := strings.join([]string {base.temp_dir(context.temp_allocator), fmt.temp("wren-js-cache-test-{}", i128(time.instant_now()))}, "/", context.temp_allocator) or_else ""
-	defer testenv.remove_tree(dir)
+	defer _ = testenv.remove_tree(dir)
 	cache_start({memory_bytes = 64, disk = true, disk_max_bytes = 1 << 20, min_source_bytes = 4, profile_dir = dir})
 	k1 := key_of("v1", 0, "https://a.example/x.js", transmute([]byte) string("let x = 1"))
 	k2 := key_of("v1", 0, "https://a.example/y.js", transmute([]byte) string("let x = 1"))

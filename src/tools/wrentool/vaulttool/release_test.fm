@@ -148,7 +148,7 @@ the_bundle_is_the_program_its_licence_and_its_source :: proc(t: ^testing.T) {
 	names := collections.array_make(string, 0, context.temp_allocator)
 
 	for f in files {
-		collections.append(&names, f.name)
+		_ = collections.append(&names, f.name)
 		testing.expect(t, strings.has_prefix(f.from, "build/vault/pinned/0.5.0/"))
 	}
 

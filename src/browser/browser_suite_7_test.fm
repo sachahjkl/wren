@@ -11,6 +11,7 @@
 #import "trame:platform"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:testenv/fixture"
 #import "wb:host"
 #import "wb:page"
 #import "wb:url"
@@ -33,8 +34,8 @@ user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
 	defer page.settings_destroy(&app.page_settings)
 
 	dir := (strings.concatenate([]string {"build/tmp/user_css_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 	css_path := (strings.concatenate([]string {dir, "/user.css"}, context.temp_allocator) or_else "")
 	css_text := "p { color: rgb(11, 22, 33); }"
 	testing.expect(t, os.write_entire_file(css_path, transmute([]byte) css_text) == .None)
@@ -331,9 +332,9 @@ vault_pin_unlock_closes_dialog_without_password_prompt :: proc(t: ^testing.T) {
 
 	profile := (strings.concatenate([]string {base.temp_dir(context.temp_allocator), "/wren-vault-shell-pin-", base.unique_name(context.temp_allocator)}, context.allocator) or_else "")
 	defer memory.free(profile, context.allocator)
-	defer base.remove_tree(profile)
+	defer fixture.remove_tree(profile)
 	vdir := (strings.concatenate([]string {profile, "/vault"}, context.temp_allocator) or_else "")
-	_     = os.make_directory_all(vdir)
+	fixture.folder(vdir)
 	_     = os.write_entire_file((strings.concatenate([]string {vdir, "/", vault.ACCOUNT_FILE}, context.temp_allocator) or_else ""), transmute([]byte) vault.account_text({email = "me@example.com", identity = vault.US_IDENTITY_URL, pin = true}))
 
 	exe, _ := os.executable_path(context.temp_allocator)
@@ -492,15 +493,18 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 	c1  := webauthn.ceremony_make(.Get)
 	op1 := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
 	op1^ = {.app, c = c1}
+	op1.references.store(2, .Relaxed)
 	app.vault.passkey_op = op1
-	op1.thread = host.thread_start(proc(data: rawptr) {
+	thread1 := host.thread_start(proc(data: rawptr) {
 			op       := (^Vault_Passkey_Op)(data)
 			accounts := [2]webauthn.Choose_Account {{name = "a@example.com"}, {name = "b@example.com"}}
 			_, _      = webauthn.choose_ask(&op.c.cancel, "vault.bitwarden.com", accounts)
 			op.done.store(true, .Release)
+			vault_passkey_release(op)
 		}, op1, name = "test-vault-dismiss")
 	testing.expect(t, gate_wait(prompt_open), "prompt opened")
 	vault_passkey_destroy(app)
+	host.thread_join(thread1)
 	testing.expect(t, app.vault.passkey_op == nil, "passkey_op cleared after prompt dismissal")
 
 	// 3. Worker ignores cancel: vault_passkey_destroy returns after cancel_grace_ms instead of hanging.
@@ -515,12 +519,13 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 	c2  := webauthn.ceremony_make(.Get)
 	op2 := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
 	op2^ = {.app, c = c2}
+	op2.references.store(2, .Relaxed)
 	app.vault.passkey_op = op2
 	// Keep the ceremony's cancel unused and wait on stuck.release to simulate an unresponsive authenticator.
 	Stuck_Arg :: struct { op: ^Vault_Passkey_Op, s: ^Stuck }
 	arg := (memory.new(Stuck_Arg, context.allocator) or_else nil)
 	arg^ = {op2, stuck}
-	op2.thread = host.thread_start(proc(data: rawptr) {
+	thread2 := host.thread_start(proc(data: rawptr) {
 			a := (^Stuck_Arg)(data)
 			sync.mutex_lock(&a.s.entered.mu)
 			a.s.entered.ready = true
@@ -528,6 +533,7 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 			sync.mutex_unlock(&a.s.entered.mu)
 			sync.sema_wait(&a.s.release)
 			a.op.done.store(true, .Release)
+			vault_passkey_release(a.op)
 			memory.free(a, context.allocator)
 		}, arg, name = "test-vault-stuck")
 	testing.expect(t, gate_wait(&stuck.entered), "stuck worker running")
@@ -540,9 +546,7 @@ webauthn_shell_wake_and_vault_passkey_destroy :: proc(t: ^testing.T) {
 
 	// Release and clean up the simulated stuck op so the test leaks zero memory.
 	sync.sema_post(&stuck.release)
-	host.thread_join(op2.thread)
-	webauthn.ceremony_destroy(op2.c)
-	memory.free(op2, base.process_allocator())
+	host.thread_join(thread2)
 }
 
 // Closing the window bound to app.licence must retarget both state and owner to a surviving window, and clear them
@@ -584,7 +588,7 @@ tab_drag_cancels_on_capture_loss_deactivate_escape_and_single_detach_no_op :: pr
 	t1 := tab_new_bare(app, &w, url = "https://example.com/")
 
 	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
-	collections.append(&app.windows, &w)
+	_ = collections.append(&app.windows, &w)
 	app.active = &w
 	defer {
 		app.active = nil

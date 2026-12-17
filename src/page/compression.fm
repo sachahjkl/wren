@@ -45,7 +45,7 @@ api_host_compression_create :: proc(c: ^Call, format: Api_CompressionFormat, dec
 		flate.deflater_init(&zs.deflater, f)
 	}
 	zs.out = collections.array_make(u8, 0, context.allocator)
-	return object_create(c.page, &zip_vt, zs, c.owner), .None
+	return object_create(c.page, &zip_vt, zs, c.owner)
 }
 
 @(private)
@@ -68,7 +68,7 @@ api_host_compression_push :: proc(c: ^Call, compressor: Api_Compressor, input: [
 	} else {
 		flate.deflate_push(&zs.deflater, input, &zs.out)
 	}
-	return collections.array_to_slice(&zs.out), .None
+	return collections.array_to_slice(&zs.out)
 }
 
 api_host_compression_finish :: proc(c: ^Call, compressor: Api_Compressor) -> ([]u8, Api_Error) {
@@ -79,7 +79,7 @@ api_host_compression_finish :: proc(c: ^Call, compressor: Api_Compressor) -> ([]
 	} else {
 		flate.deflate_finish(&zs.deflater, &zs.out)
 	}
-	return collections.array_to_slice(&zs.out), .None
+	return collections.array_to_slice(&zs.out)
 }
 
 api_host_compression_output :: proc(_: ^Call, compressor: Api_Compressor) -> []u8 { return collections.array_to_slice(&compressor.data.out) }

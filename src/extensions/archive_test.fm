@@ -24,14 +24,14 @@ Test_Entry :: struct {
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
 	endian.put_u16(x, v, .Little)
-	collections.append_slice(b, x)
+	_ = collections.append_slice(b, x)
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
 	endian.put_u32(x, v, .Little)
-	collections.append_slice(b, x)
+	_ = collections.append_slice(b, x)
 }
 
 @(private = "file")
@@ -50,17 +50,17 @@ zip_make :: proc(entries: []Test_Entry) -> []byte {
 		local := u32(out.count)
 		put32(&out, 0x04034b50); put16(&out, 20); put16(&out, 0); put16(&out, method); put16(&out, 0); put16(&out, 0)
 		put32(&out, crc); put32(&out, u32(len(body))); put32(&out, u32(len(raw))); put16(&out, u16(len(e.name))); put16(&out, 0)
-		collections.append_slice(&out, transmute([]byte) e.name)
-		collections.append_slice(&out, body)
+		_ = collections.append_slice(&out, transmute([]byte) e.name)
+		_ = collections.append_slice(&out, body)
 		put32(&central, 0x02014b50); put16(&central, 0x031E); put16(&central, 20); put16(&central, 0); put16(&central, method)
 		put16(&central, 0); put16(&central, 0); put32(&central, crc); put32(&central, u32(len(body))); put32(&central, u32(len(raw)))
 		put16(&central, u16(len(e.name))); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, e.mode << 16); put32(&central, local)
-		collections.append_slice(&central, transmute([]byte) e.name)
+		_ = collections.append_slice(&central, transmute([]byte) e.name)
 	}
 
 	cd_at := u32(out.count)
-	collections.append_slice(&out, collections.to_slice(&central))
+	_ = collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(entries))); put16(&out, u16(len(entries)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
 	return collections.to_slice(&out)
@@ -70,16 +70,16 @@ zip_make :: proc(entries: []Test_Entry) -> []byte {
 pb_put_varint :: proc(b: ^collections.Array(byte), v: u64) {
 	x := v
 
-	for x >= 0x80 { collections.append(b, byte(x & 0x7F) | 0x80); x >>= 7 }
+	for x >= 0x80 { _ = collections.append(b, byte(x & 0x7F) | 0x80); x >>= 7 }
 
-	collections.append(b, byte(x))
+	_ = collections.append(b, byte(x))
 }
 
 @(private = "file")
 pb_put_bytes :: proc(b: ^collections.Array(byte), field: u64, data: []byte) {
 	pb_put_varint(b, field << 3 | 2)
 	pb_put_varint(b, u64(len(data)))
-	collections.append_slice(b, data)
+	_ = collections.append_slice(b, data)
 }
 
 // A CRX3 file: its header names `key` as an RSA public key (and its crx_id), then the zip.
@@ -91,11 +91,11 @@ crx_make :: proc(key: []byte, zip: []byte) -> []byte {
 	header := collections.array_make(byte, 0, context.temp_allocator)
 	pb_put_bytes(&header, 2, collections.to_slice(&proof))
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	collections.append_slice(&out, transmute([]byte) string("Cr24"))
+	_ = collections.append_slice(&out, transmute([]byte) string("Cr24"))
 	put32(&out, 3)
 	put32(&out, u32(header.count))
-	collections.append_slice(&out, collections.to_slice(&header))
-	collections.append_slice(&out, zip)
+	_ = collections.append_slice(&out, collections.to_slice(&header))
+	_ = collections.append_slice(&out, zip)
 	return collections.to_slice(&out)
 }
 

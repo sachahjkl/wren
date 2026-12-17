@@ -146,9 +146,9 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 	profile := scratch("edge")
 	defer base.remove_tree(profile)
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&cmd, edge_exe())
-	collections.append_slice(&cmd, EDGE_ARGS)
-	collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
+	_ = collections.append(&cmd, edge_exe())
+	_ = collections.append_slice(&cmd, EDGE_ARGS)
+	_ = collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
 	text, finished := run_text(collections.to_slice(&cmd))
 	if !finished do return "", false
 	start := strings.index_string(text, EDGE_RESULTS_OPEN)
@@ -196,7 +196,7 @@ numbers_in :: proc(line: string) -> []f64 {
 
 		for j < len(line) && (line[j] >= '0' && line[j] <= '9' || line[j] == '.') { j += 1 }
 
-		if v, ok := strconv.parse_f64(line[i:j]); ok { collections.append(&out, v) }
+		if v, ok := strconv.parse_f64(line[i:j]); ok { _ = collections.append(&out, v) }
 		i = j
 	}
 
@@ -219,10 +219,10 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	for name in tooling.flag_list(o.flags, "-Benchmarks", nil) {
 		b, found := tooling.octane_benchmark(name)
 		if !found { _ = os.write_standard_error(fmt.to_string("no Octane benchmark {}\n", name)); return EXIT_USAGE }
-		collections.append(&suite, b)
+		_ = collections.append(&suite, b)
 	}
 
-	if suite.count == 0 { collections.append_slice(&suite, tooling.OCTANE_SUITE) }
+	if suite.count == 0 { _ = collections.append_slice(&suite, tooling.OCTANE_SUITE) }
 	if !tooling.octane_fetch(tooling.OCTANE_DIR, nil) do return 1
 	tools: Octane_Tools
 	if .Wasm in engines {
@@ -248,7 +248,7 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 			for _ in 0..<o.runs {
 				out, score, has := octane_once(e, b, tools)
 				tooling.append_text(log, fmt.temp("{} {} {}\n", ENGINE_NAMES[e], b.name, flat(out)))
-				if has { collections.append(&scores[e][i], score) }
+				if has { _ = collections.append(&scores[e][i], score) }
 			}
 
 			_ = os.write_standard_output(fmt.to_string("{:<6} {:<14} {}\n", ENGINE_NAMES[e], b.name, fmt.temp("[len={}]", len(collections.to_slice(&scores[e][i])))))
@@ -256,12 +256,12 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	}
 
 	columns := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&columns, "benchmark")
+	_ = collections.append(&columns, "benchmark")
 
-	for e in Engine { if e in engines { collections.append(&columns, ENGINE_LABELS[e]) } }
+	for e in Engine { if e in engines { _ = collections.append(&columns, ENGINE_LABELS[e]) } }
 
-	if engines >= { .Wasm, .Native } { collections.append(&columns, "Wasm / native") }
-	if engines >= { .Wasm, .Edge } { collections.append(&columns, "Wasm / Edge") }
+	if engines >= { .Wasm, .Native } { _ = collections.append(&columns, "Wasm / native") }
+	if engines >= { .Wasm, .Edge } { _ = collections.append(&columns, "Wasm / Edge") }
 	r := report_begin("js_octane", ..collections.to_slice(&columns))
 	medians: [Engine][]f64
 
@@ -292,12 +292,12 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 @(private = "file")
 octane_row :: proc(r: ^Report, name: string, engines: bit_set[Engine], v: [Engine]f64) {
 	cells := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&cells, name)
+	_ = collections.append(&cells, name)
 
-	for e in Engine { if e in engines { collections.append(&cells, figure(v[e], 0)) } }
+	for e in Engine { if e in engines { _ = collections.append(&cells, figure(v[e], 0)) } }
 
-	if engines >= { .Wasm, .Native } { collections.append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
-	if engines >= { .Wasm, .Edge } { collections.append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
+	if engines >= { .Wasm, .Native } { _ = collections.append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
+	if engines >= { .Wasm, .Edge } { _ = collections.append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
 	report_row_strings(r, collections.to_slice(&cells))
 }
 
@@ -317,21 +317,21 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 	case .Native:
 		script := fmt.temp("{}/native_{}.js", OUT_DIR, b.name)
 		text   := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&text, NATIVE_PRELUDE)
+		_, _ = strings.builder_write_string(&text, NATIVE_PRELUDE)
 		write_octane_file(&text, "base.js")
 
 		for file in b.files { write_octane_file(&text, file) }
 
-		strings.builder_write_string(&text, OCTANE_RUNNER)
+		_, _ = strings.builder_write_string(&text, OCTANE_RUNNER)
 		_ = os.write_entire_file(script, transmute([]u8)(strings.to_string(&text)))
 		printed, _ := run_text({tools.qjs, "--script", script})
 		score, has  = last_score(printed)
 		return printed, score, has
 	case .Edge:
 		tags := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&tags, `<script src="octane/base.js"></script>`)
+		_, _ = fmt.write(&tags, `<script src="octane/base.js"></script>`)
 
-		for file in b.files { fmt.write(&tags, "\n<script src=\"octane/{}\"></script>", file) }
+		for file in b.files { _, _ = fmt.write(&tags, "\n<script src=\"octane/{}\"></script>", file) }
 
 		page := fmt.temp("{}/edge_{}.html", OUT_DIR, b.name)
 		_     = os.write_entire_file(page, transmute([]u8)(fmt.temp(EDGE_OCTANE_PAGE, b.name, strings.to_string(&tags), OCTANE_RUNNER)))
@@ -345,8 +345,8 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 @(private = "file")
 write_octane_file :: proc(b: ^strings.Builder, file: string) {
 	data, _ := os.read_entire_file(fmt.temp("{}/{}", tooling.OCTANE_DIR, file), context.temp_allocator)
-	strings.builder_write_string(b, string(data))
-	strings.builder_write_byte(b, '\n')
+	_, _ = strings.builder_write_string(b, string(data))
+	_ = strings.builder_write_byte(b, '\n')
 }
 
 @(private = "file")
@@ -381,11 +381,11 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 			text: string
 			if e == .Wasm {
 				cmd := collections.array_make(string, 0, context.temp_allocator)
-				collections.append_slice(&cmd, []string {jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
+				_ = collections.append_slice(&cmd, []string {jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
 
-				for p in o.prefs { collections.append_slice(&cmd, []string { "--pref", p }) }
+				for p in o.prefs { _ = collections.append_slice(&cmd, []string { "--pref", p }) }
 
-				collections.append(&cmd, file_url(DOM_PAGE))
+				_ = collections.append(&cmd, file_url(DOM_PAGE))
 				text, _ = run_text(collections.to_slice(&cmd))
 			} else {
 				text, _ = edge_dump(DOM_PAGE)
@@ -395,11 +395,11 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 			for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 				fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
 				if len(fields) < 3 || fields[0] != "CASE" do continue
-				if !slice_has(collections.to_slice(&order), fields[1]) { collections.append(&order, fields[1]) }
+				if !slice_has(collections.to_slice(&order), fields[1]) { _ = collections.append(&order, fields[1]) }
 				cases := &values[e]
 				list  := (collections.get(cases, fields[1]) or_else {})
-				collections.append(&list, fields[2])
-				collections.set(cases, fields[1], list)
+				_ = collections.append(&list, fields[2])
+				_ = collections.set(cases, fields[1], list)
 			}
 		}
 	}
@@ -433,7 +433,7 @@ slice_has :: proc(list: []string, s: string) -> bool {
 dom_cell :: proc(answers: collections.Array(string)) -> (text: string, ns: f64) {
 	numbers := collections.array_make(f64, 0, context.temp_allocator)
 
-	for a in collections.to_slice(&answers) { if v, ok := strconv.parse_f64(a); ok { collections.append(&numbers, v) } }
+	for a in collections.to_slice(&answers) { if v, ok := strconv.parse_f64(a); ok { _ = collections.append(&numbers, v) } }
 
 	if numbers.count > 0 {
 		ns = median(collections.to_slice(&numbers))

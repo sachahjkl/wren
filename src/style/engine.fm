@@ -446,12 +446,12 @@ register_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, origin: Origin, owner
 	}
 	s.imports = collections.array_make(Import_Slot, 0, context.allocator)
 
-	for r in s.sheet.rules { if r.kind == .Import { collections.array_append(&s.imports, Import_Slot { rule = r }) } }
+	for r in s.sheet.rules { if r.kind == .Import { _ = collections.array_append(&s.imports, Import_Slot { rule = r }) } }
 
-	collections.array_append(&e.sheets, s)
+	_ = collections.array_append(&e.sheets, s)
 	if origin != .UA && scope == base.NIL_HANDLE && !constructed && depth == 0 {
 		e.dirty = true
-		collections.array_append(&e.arrived, s)
+		_ = collections.array_append(&e.arrived, s)
 	} else {
 		sheet_changed(e, s)
 	}
@@ -502,12 +502,12 @@ engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 	if hidden {
 		if (e.forced_hidden.entries == nil) { e.forced_hidden = collections.map_make(base.Handle, struct {}, 0, context.allocator) }
 		if collections.map_has(&e.forced_hidden, h) do return
-		collections.map_set(&e.forced_hidden, h, {})
+		_ = collections.map_set(&e.forced_hidden, h, {})
 	} else {
 		if !collections.map_has(&e.forced_hidden, h) do return
 		collections.map_remove(&e.forced_hidden, h)
 	}
-	collections.array_append(&e.hidden_changed, h)
+	_ = collections.array_append(&e.hidden_changed, h)
 }
 
 // The top layer besides the fullscreen element (HTML: the showing popovers, in the order shown): their ancestors lose
@@ -517,7 +517,7 @@ engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 engine_set_top_layer :: proc(e: ^Engine, elements: []base.Handle) {
 	if slice.equal(collections.array_to_slice(&e.top_layer), elements) do return
 	collections.array_clear(&e.top_layer)
-	collections.append_slice(&e.top_layer, elements)
+	_ = collections.append_slice(&e.top_layer, elements)
 	e.restyle_needed, e.restyle_why = true, "the top layer changed"
 }
 
@@ -528,11 +528,11 @@ engine_control_changed :: proc(e: ^Engine, h: base.Handle) {
 		e.restyle_needed, e.restyle_why = true, "a form control changed what its style reads"
 		return
 	}
-	if !slice.contains(collections.array_to_slice(&e.controls_changed), h) { collections.array_append(&e.controls_changed, h) }
+	if !slice.contains(collections.array_to_slice(&e.controls_changed), h) { _ = collections.array_append(&e.controls_changed, h) }
 }
 
 engine_clear_hidden :: proc(e: ^Engine) {
-	for _me0 in e.forced_hidden.entries { if _me0.state != .Occupied do continue; h := _me0.key; collections.array_append(&e.hidden_changed, h) }
+	for _me0 in e.forced_hidden.entries { if _me0.state != .Occupied do continue; h := _me0.key; _ = collections.array_append(&e.hidden_changed, h) }
 
 	collections.map_clear(&e.forced_hidden)
 }
@@ -600,7 +600,7 @@ engine_take_pending_imports :: proc(e: ^Engine, allocator: Allocator = context.t
 			if slot.requested || s.depth >= e.settings.max_import_depth || used^ >= e.settings.max_imports { continue }
 			slot.requested = true
 			used^         += 1
-			collections.array_append(out, Pending_Import {s.id, i, slot.rule.url, s.base_url})
+			_ = collections.array_append(out, Pending_Import {s.id, i, slot.rule.url, s.base_url})
 		}
 	}
 
@@ -649,7 +649,7 @@ pending_imports :: proc(e: ^Engine, s: ^Sheet, allocator: Allocator = context.te
 	out := collections.array_make(^Import_Slot, 0, allocator)
 	if s.depth >= e.settings.max_import_depth { return collections.array_to_slice(&out) }
 
-	for &slot in collections.array_to_slice(&s.imports) { if !slot.requested && slot.child == nil { collections.array_append(&out, &slot) } }
+	for &slot in collections.array_to_slice(&s.imports) { if !slot.requested && slot.child == nil { _ = collections.array_append(&out, &slot) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -690,7 +690,7 @@ resolve_import :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot, sheet: ^c
 	s.base_url = (strings.clone(base_url, context.allocator) or_else "")
 	s.imports  = collections.array_make(Import_Slot, 0, context.allocator)
 
-	for r in s.sheet.rules { if r.kind == .Import { collections.array_append(&s.imports, Import_Slot { rule = r }) } }
+	for r in s.sheet.rules { if r.kind == .Import { _ = collections.array_append(&s.imports, Import_Slot { rule = r }) } }
 
 	slot.child = s
 	if import_arrives(e, parent, slot) do return true
@@ -710,7 +710,7 @@ layer_rank :: proc(e: ^Engine, path: string) -> u32 {
 
 	for n, i in collections.array_to_slice(&rs.layers) { if n == path do return u32(i) }
 
-	collections.array_append(&rs.layers, (strings.clone(path, e.alloc) or_else ""))
+	_ = collections.array_append(&rs.layers, (strings.clone(path, e.alloc) or_else ""))
 	return u32(rs.layers.count - 1)
 }
 
@@ -790,7 +790,7 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 	for d in decls {
 		if !(st.viewport_units || e.viewport_units) || !(st.container_units || e.container_units) { note_relative_units(d.value, st) }
 		if strings.has_prefix(d.name, "--") {
-			collections.array_append(&cus, Custom_Decl {name = d.name, value = d.value, important = d.important, wide = wide_keyword(d.value)})
+			_ = collections.array_append(&cus, Custom_Decl {name = d.name, value = d.value, important = d.important, wide = wide_keyword(d.value)})
 			continue
 		}
 		p, sh, known := lookup_property(d.name)
@@ -799,20 +799,20 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 		hv      := contains_var(d.value)
 		if sh == .None {
 			if hv {
-				collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, has_var = true, .logical})
+				_ = collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, has_var = true, .logical})
 				continue
 			}
 			wide, spec := compiled(&probe, p, d.value) or_continue
-			collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, .logical, .wide, .spec})
+			_ = collections.array_append(&res, Pre_Decl {prop = p, value = d.value, important = d.important, .logical, .wide, .spec})
 			continue
 		}
 		if wide := wide_keyword(d.value); wide != .None {
-			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, value = d.value, important = d.important, .logical, .wide }) }
+			for lp in short_longhands(sh) { _ = collections.array_append(&res, Pre_Decl { prop = lp, value = d.value, important = d.important, .logical, .wide }) }
 
 			continue
 		}
 		if hv {
-			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl { prop = lp, short = sh, value = d.value, important = d.important, has_var = true, .logical }) }
+			for lp in short_longhands(sh) { _ = collections.array_append(&res, Pre_Decl { prop = lp, short = sh, value = d.value, important = d.important, has_var = true, .logical }) }
 
 			continue
 		}
@@ -823,7 +823,7 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 		for l in longs {
 			wide, spec, good := compiled(&probe, l.prop, l.vals)
 			if !good { all_valid = false; break }
-			collections.array_append(&res, Pre_Decl {prop = l.prop, value = l.vals, important = d.important, .logical, .wide, .spec})
+			_ = collections.array_append(&res, Pre_Decl {prop = l.prop, value = l.vals, important = d.important, .logical, .wide, .spec})
 		}
 
 		if !all_valid { _ = collections.array_resize(&res, first) }
@@ -849,7 +849,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 	ent.own, ent.above = selector_deps(ent.complex)
 	if ent.state != {} {
 		rs.state_deps += ent.state
-		collections.array_append(&rs.state_entries, ent)
+		_ = collections.array_append(&rs.state_entries, ent)
 		if uses_has { rs.state_uses_has = true }
 	}
 	c    := ent.complex
@@ -858,11 +858,11 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 	// shadow-tree rules apart (scope.odin): ::slotted() for slotted elements, ::part() for parts of hosts in this
 	// tree, :host in the subject for the host; they are matched where those elements are styled
 	#partial switch c.pseudo_element {
-	case .Slotted: collections.array_append(&rs.slotted_entries, ent); e.fresh_other ||= e.fresh_on; return
-	case .Part: collections.array_append(&rs.part_entries, ent); e.fresh_other ||= e.fresh_on; return
+	case .Slotted: _ = collections.array_append(&rs.slotted_entries, ent); e.fresh_other ||= e.fresh_on; return
+	case .Part: _ = collections.array_append(&rs.part_entries, ent); e.fresh_other ||= e.fresh_on; return
 	}
 	if host_only, has_host := compound_host(last); has_host {
-		collections.array_append(&rs.host_entries, ent)
+		_ = collections.array_append(&rs.host_entries, ent)
 		e.fresh_other ||= e.fresh_on
 		if host_only do return
 	}
@@ -873,7 +873,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 @(private = "file")
 into :: proc(ix: ^Index, ent: Entry, comp: css.Compound) {
 	// (the UA's `::backdrop` and Tailwind's `*, ::before, ::after, ::backdrop` would be tried for every element)
-	if ent.complex.pseudo_element == .Backdrop { collections.array_append(&ix.backdrop, ent); return }
+	if ent.complex.pseudo_element == .Backdrop { _ = collections.array_append(&ix.backdrop, ent); return }
 	if fill(ix, ent, comp) do return
 
 	// a compound of an :is() of such goes to the list of each alternative: an element with two of them gets the entry twice, which changes
@@ -887,16 +887,16 @@ into :: proc(ix: ^Index, ent: Entry, comp: css.Compound) {
 		return
 	}
 
-	collections.array_append(&ix.universal, ent)
+	_ = collections.array_append(&ix.universal, ent)
 }
 
 @(private = "file")
 add :: proc(m: ^collections.Map(string, collections.Array(Entry)), key: string, ent: Entry, own_key: bool = false) {
 	list, ok := collections.map_get(m, key)
-	if !ok && own_key { collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), {}) } // the key is a temporary: the map keeps its own copy
+	if !ok && own_key { _ = collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), {}) } // the key is a temporary: the map keeps its own copy
 	if !ok { list = collections.array_make(Entry, int(KEY_ENTRIES_RESERVE), context.allocator) }
-	collections.array_append(&list, ent)
-	collections.map_set(m, key, list)
+	_ = collections.array_append(&list, ent)
+	_ = collections.map_set(m, key, list)
 }
 
 // Into the list of what the compound requires of an element, the rarest first. False: it requires nothing that has a list.
@@ -923,10 +923,10 @@ fill :: proc(ix: ^Index, ent: Entry, comp: css.Compound) -> bool {
 	case var_class != "": add(&ix.by_class, var_class, ent)
 	case var_attr != nil:
 		add(&ix.by_attr, (strings.concatenate([]string {var_attr.name, "\x00", var_attr.value}, context.temp_allocator) or_else ""), ent, own_key = true)
-		collections.map_set(&ix.attr_names, var_attr.name, true)
+		_ = collections.map_set(&ix.attr_names, var_attr.name, true)
 	case var_tag != "": add(&ix.by_tag, var_tag, ent)
 	case var_attr_name != nil: add(&ix.by_attr_name, var_attr_name.name, ent)
-	case root: collections.array_append(&ix.root, ent)
+	case root: _ = collections.array_append(&ix.root, ent)
 	case: return false
 	}
 	return true
@@ -1001,7 +1001,7 @@ flatten_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 		if r.container == nil do return
 		e.container_dependent = true
 		if r.container.cond != nil {
-			if e.cur == &e.rules { collections.array_append(&e.container_conds, r.container.cond) } else { e.container_conds_lost = true }
+			if e.cur == &e.rules { _ = collections.array_append(&e.container_conds, r.container.cond) } else { e.container_conds_lost = true }
 		}
 		cond  := (memory.new(Cq_Cond, e.alloc) or_else nil)
 		cond^  = Cq_Cond {query = r.container, next = lc.cq}
@@ -1016,10 +1016,10 @@ flatten_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 		}
 		// @font-face and @property apply from the document only (as in Blink and CSS Properties and Values: a shadow
 		// tree's are ignored); @keyframes of a shadow tree go to its rule set
-	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; collections.array_append(&e.font_faces, Font_Face_Ref { rule = r, base_url = e.cur_base_url, .origin, order = e.cur.order }) }
+	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; _ = collections.array_append(&e.font_faces, Font_Face_Ref { rule = r, base_url = e.cur_base_url, .origin, order = e.cur.order }) }
 	case .Keyframes:
 		e.cur.order += 1
-		collections.array_append(e.cur == &e.rules ? & e.keyframes: &e.cur.kf_refs, Keyframes_Ref {rule = r, layer = lc.rank, order = e.cur.order, .origin})
+		_ = collections.array_append(e.cur == &e.rules ? & e.keyframes: &e.cur.kf_refs, Keyframes_Ref {rule = r, layer = lc.rank, order = e.cur.order, .origin})
 	case .Property: if e.cur == &e.rules { register_property(e, r) }
 	case .Position_Try: try_rule_add(e, r, lc.rank)
 	case .Import, .Namespace, .Page, .Margin, .Unknown:
@@ -1038,7 +1038,7 @@ Media_Seen :: struct {
 @(private)
 media_note :: proc(e: ^Engine, list: css.Media_Query_List) -> bool {
 	m := css.media_matches(list, e.env)
-	if e.cur == &e.rules { collections.array_append(&e.media_seen, Media_Seen { .list, matched = m }) }
+	if e.cur == &e.rules { _ = collections.array_append(&e.media_seen, Media_Seen { .list, matched = m }) }
 	return m
 }
 

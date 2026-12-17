@@ -117,7 +117,7 @@ src_text :: proc(l: ^Lexer, start, end: int) -> string {
 @(private)
 buf_rune :: proc(l: ^Lexer, r: rune) {
 	b, n := utf8.encode_rune(r)
-	collections.append_slice(&l.buf, b[:n])
+	_ = collections.append_slice(&l.buf, b[:n])
 }
 
 // One-character delimiters of ASCII as slices of this table: no allocation per <delim-token>.
@@ -141,20 +141,20 @@ preprocess :: proc(input: string, allocator: Arena_Alloc) -> (out: string, clean
 		case c == '\r':
 			i += 1
 			if i < len(input) && input[i] == '\n' { i += 1 }
-			collections.append(&b, '\n')
+			_ = collections.append(&b, '\n')
 		case c == '\f':
-			collections.append(&b, '\n')
+			_ = collections.append(&b, '\n')
 			i += 1
 		case c == 0:
-			collections.append_slice(&b, transmute([]u8)("\uFFFD"))
+			_ = collections.append_slice(&b, transmute([]u8)("\uFFFD"))
 			i += 1
 		case c < 0x80:
-			collections.append(&b, c)
+			_ = collections.append(&b, c)
 			i += 1
 		case:
 			// (the decoder is strict, as base.utf8_valid: a sequence it takes is copied as it is)
 			r, w := utf8.decode_rune_in_string(input[i:])
-			if r == utf8.RUNE_ERROR && w == 1 { collections.append_slice(&b, transmute([]u8)("\uFFFD")) } else { collections.append_slice(&b, transmute([]u8)(input[i:i + w])) }
+			if r == utf8.RUNE_ERROR && w == 1 { _ = collections.append_slice(&b, transmute([]u8)("\uFFFD")) } else { _ = collections.append_slice(&b, transmute([]u8)(input[i:i + w])) }
 			i += w
 		}
 	}
@@ -233,12 +233,12 @@ consume_name :: proc(l: ^Lexer) -> string {
 	l.pos  = name_end(l.src, l.pos)
 	if !valid_escape(peek(l), peek(l, 1)) do return src_text(l, start, l.pos)
 	collections.clear(&l.buf)
-	collections.append_slice(&l.buf, transmute([]u8)(l.src[start:l.pos]))
+	_ = collections.append_slice(&l.buf, transmute([]u8)(l.src[start:l.pos]))
 
 	for {
 		r := peek(l)
 		switch {
-		case is_name_char(r): collections.append(&l.buf, u8(r)); l.pos += 1
+		case is_name_char(r): _ = collections.append(&l.buf, u8(r)); l.pos += 1
 		case valid_escape(r, peek(l, 1)): l.pos += 1; buf_rune(l, consume_escape(l))
 		case: return buf_text(l)
 		}
@@ -297,7 +297,7 @@ consume_string :: proc(l: ^Lexer, ending: rune) -> Token {
 	}
 	// a backslash: the text goes through the buffer from here
 	collections.clear(&l.buf)
-	collections.append_slice(&l.buf, transmute([]u8)(l.src[start:end]))
+	_ = collections.append_slice(&l.buf, transmute([]u8)(l.src[start:end]))
 	l.pos = end
 
 	for {
@@ -312,7 +312,7 @@ consume_string :: proc(l: ^Lexer, ending: rune) -> Token {
 			if n == '\n' { l.pos += 2; continue } // an escaped newline continues the string
 			l.pos += 1
 			buf_rune(l, consume_escape(l))
-		case: collections.append(&l.buf, u8(r)); l.pos += 1
+		case: _ = collections.append(&l.buf, u8(r)); l.pos += 1
 		}
 	}
 }
@@ -349,7 +349,7 @@ consume_url :: proc(l: ^Lexer) -> Token {
 			return Token {kind = .Bad_Url}
 		case r == '\\':
 			if valid_escape(r, peek(l, 1)) { l.pos += 1; buf_rune(l, consume_escape(l)) } else { consume_bad_url_remnants(l); return Token { kind = .Bad_Url } }
-		case: collections.append(&l.buf, u8(r)); l.pos += 1
+		case: _ = collections.append(&l.buf, u8(r)); l.pos += 1
 		}
 	}
 }
@@ -469,7 +469,7 @@ tokenize_with_source :: proc(input: string, arena: Arena_Alloc, scratch: Arena_A
 		t     := next_token(&l)
 		if t.kind == .EOF do break
 		t.pos = u32(start)
-		collections.append(&out, t)
+		_ = collections.append(&out, t)
 	}
 
 	return collections.to_slice(&out), l.src

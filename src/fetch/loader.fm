@@ -60,7 +60,7 @@ loader_destroy :: proc(l: ^Loader) {
 	it: u32
 	handles := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for h, _ in base.pool_next(&l.tasks, &it) { collections.append(&handles, h) }
+	for h, _ in base.pool_next(&l.tasks, &it) { _ = collections.append(&handles, h) }
 
 	for h in collections.to_slice(&handles) { release(l, h) }
 
@@ -198,7 +198,7 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	tp.obs_id   = l.next_obs
 	if tp.early_error == .None { tp.follows = spec_claim(l, d) }
 	if tp.follows != nil {
-		collections.append(&tp.follows.followers, h)
+		_ = collections.append(&tp.follows.followers, h)
 		tp.obs_done = true // (the row is the one of the request made ahead)
 	} else if observing(l) {
 		init_url := r.initiator != nil ?r.initiator.location.href: ""
@@ -225,7 +225,7 @@ kick :: proc(data: rawptr) {
 		return
 	}
 	if k.l.hold && (t.target.scheme == "http" || t.target.scheme == "https") {
-		collections.append(&k.l.held, k.h)
+		_ = collections.append(&k.l.held, k.h)
 		return
 	}
 	run_hop(t)
@@ -664,10 +664,10 @@ join_headers :: proc(h: http.Headers) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for e, i in collections.to_slice(&h.list) {
-		if i > 0 { strings.builder_write_string(&sb, "\r\n") }
-		strings.builder_write_string(&sb, e.name)
-		strings.builder_write_string(&sb, ": ")
-		strings.builder_write_string(&sb, e.value)
+		if i > 0 { _, _ = strings.builder_write_string(&sb, "\r\n") }
+		_, _ = strings.builder_write_string(&sb, e.name)
+		_, _ = strings.builder_write_string(&sb, ": ")
+		_, _ = strings.builder_write_string(&sb, e.value)
 	}
 
 	return strings.to_string(&sb)
@@ -801,7 +801,7 @@ main_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 		data := ev.data
 		if t.filter.push != nil { collections.clear(&t.filtered); t.filter.push(t.filter.user, data, &t.filtered); data = collections.to_slice(&t.filtered) }
 		if t.collect {
-			collections.append_slice(&t.collected, data)
+			_ = collections.append_slice(&t.collected, data)
 			if t.peek && t.on_event != nil {
 				// (not a piece of a body for the observers: they get the whole of it on Done)
 				out := Event {kind = .Data, data = collections.to_slice(&t.collected)}
@@ -836,7 +836,7 @@ filter_finish :: proc(t: ^Task) {
 	collections.clear(&t.filtered)
 	t.filter.finish(t.filter.user, &t.filtered)
 	if t.filtered.count == 0 do return
-	if t.collect { collections.append_slice(&t.collected, collections.to_slice(&t.filtered)) } else {
+	if t.collect { _ = collections.append_slice(&t.collected, collections.to_slice(&t.filtered)) } else {
 		out := Event {kind = .Data, data = collections.to_slice(&t.filtered)}
 		deliver(t, &out)
 	}
@@ -874,7 +874,7 @@ on_response_headers :: proc(t: ^Task, ev: ^net.Event) {
 		if v, ok := http.get_header(raw, "content-length"); ok {
 			if n, nok := strconv.parse_int(strings.trim_space(v), 10); nok && n > 0 {
 				limit := t.max_body > 0 ?t.max_body: l.net.settings.max_body
-				collections.reserve(&t.collected, min(n, limit))
+				_ = collections.reserve(&t.collected, min(n, limit))
 			}
 		}
 	}
@@ -1081,7 +1081,7 @@ synthetic :: proc(t: ^Task, status: int, mime: string, body: []byte, with_length
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil do return
 	if cur.collect {
-		collections.append_slice(&cur.collected, body)
+		_ = collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
 		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)
@@ -1290,12 +1290,11 @@ content_security_check :: proc(t: ^Task) -> bool {
 	}
 	kind, applies := csp_kind(t.destination)
 	if !applies do return true
-	v: csp.Verdict
-	if t.destination == .Script && t.script != .Wasm {
+	v: csp.Verdict = if t.destination == .Script && t.script != .Wasm {
 		// JavaScript: 'strict-dynamic' and nonces as CSP 3 applies them to script elements (csp/script.odin)
-		v = csp.check_script_request(&env.policies, t.target, env.origin, t.redirected, t.nonce, t.parser_inserted)
+		csp.check_script_request(&env.policies, t.target, env.origin, t.redirected, t.nonce, t.parser_inserted)
 	} else {
-		v = csp.check_request(&env.policies, kind, t.target, env.origin, t.redirected, t.nonce)
+		csp.check_request(&env.policies, kind, t.target, env.origin, t.redirected, t.nonce)
 	}
 	if !t.speculative { for viol in collections.to_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } } }
 	if !v.allowed {

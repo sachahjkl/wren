@@ -59,7 +59,7 @@ xml_create_element :: proc(d: ^dom.Document, uri, prefix, local: string) -> base
 xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> (xml.Result, bool) {
 	b      := Xml_Build {.d, .limit}
 	b.stack = collections.array_make(base.Handle, 64, context.temp_allocator)
-	collections.array_append(&b.stack, f)
+	_ = collections.array_append(&b.stack, f)
 	sink := xml.Sink {user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []xml.Attribute) {
 		b := (^Xml_Build)(u)
@@ -71,7 +71,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 			dom.set_attribute_ns(b.d, h, dom.attr_ns_of(b.d, a.uri), name, a.value)
 		}
 
-		if build_add(b, h) { collections.array_append(&b.stack, h) } else { collections.array_append(&b.stack, base.NIL_HANDLE) }
+		if build_add(b, h) { _ = collections.array_append(&b.stack, h) } else { _ = collections.array_append(&b.stack, base.NIL_HANDLE) }
 	}
 	sink.end_element = proc(u: rawptr) {
 		b := (^Xml_Build)(u)
@@ -145,7 +145,7 @@ api_host_dom_parser_parse_xml_node :: proc(c: ^Call, text: string, type: string)
 		dom.destroy_unpinned(d, f)
 		return 0, fail(c, .Quota, "the document has more nodes than dom.max_fragment_nodes")
 	}
-	return u64(f), .None
+	return u64(f)
 }
 
 // XHR "set a document response": as DOMParser's, but XML that is not well-formed has no document, not a <parsererror> one.
@@ -162,7 +162,7 @@ api_host_document_parse_response :: proc(c: ^Call, text: string, type: string) -
 	well_formed, fits := xml_fill(d, f, text, c.page.settings.dom.max_fragment_nodes, c.page.env.location.href)
 	if !fits || !well_formed { dom.destroy_unpinned(d, f) }
 	if !fits { return 0, fail(c, .Quota, "the document has more nodes than dom.max_fragment_nodes") }
-	return well_formed ?u64(f): 0, .None
+	return well_formed ?u64(f): 0
 }
 
 // `text` parsed as XML under `parent` (a document node): its nodes, or, when it is not well-formed, a <parsererror>
@@ -203,7 +203,7 @@ api_host_document_create_processing_instruction :: proc(c: ^Call, target: string
 	n     := dom.get(d, h)
 	n.xml  = .Processing_Instruction
 	n.name = (strings.clone(target, context.allocator) or_else "")
-	return u64(h), .None
+	return u64(h)
 }
 
 // A CDATA section of an XML document: a Text node of the CDATA kind (DOM: its data is text everywhere), of `document`.
@@ -215,7 +215,7 @@ api_host_document_create_cdata_section :: proc(c: ^Call, document: Api_Node, dat
 	h := dom.create_text(d, data)
 	dom.get(d, h).xml = .CDATA
 	if .As_Document in document.data.flags { dom.set_node_document(d, h, H(document.handle)) }
-	return u64(h), .None
+	return u64(h)
 }
 
 // XML's Name production: a letter, ':', '_' or a non-ASCII character first, then those, digits, '-' and '.' (non-ASCII
@@ -241,7 +241,7 @@ api_host_processing_instruction_target :: proc(_: ^Call, node: Api_Node) -> stri
 
 // document.contentType of an XML document (the type DOMParser was given); Not_Found for the others (HTML ones).
 api_host_document_xml_content_type :: proc(_: ^Call, document: Api_Node) -> (string, Api_Error) {
-	if t := xml_content_type(document.data.xml); t != "" { return t, .None }
+	if t := xml_content_type(document.data.xml); t != "" { return t }
 	return "", .Not_Found
 }
 
@@ -264,10 +264,10 @@ api_host_document_create_xml_element :: proc(c: ^Call, document: Api_Node, names
 	if !with_namespace {
 		if !valid_element_name(qualified_name) { return 0, fail(c, .Invalid_Character, "The tag name provided is not a valid name.") }
 		xhtml := document.data.xml == .Document_XHTML || document.data.xml == .Created_XHTML
-		return u64(xml_create_element(d, xhtml ?dom.NS_HTML: "", "", qualified_name)), .None
+		return u64(xml_create_element(d, xhtml ?dom.NS_HTML: "", "", qualified_name))
 	}
 	ns, prefix, local := validate_and_extract(c, namespace, qualified_name, true) or_return
-	return u64(xml_create_element(d, ns, prefix, local)), .None
+	return u64(xml_create_element(d, ns, prefix, local))
 }
 
 // DOMImplementation.createDocument(namespace, qualifiedName, doctype): a new XMLDocument (a Fragment with as_document).
@@ -299,5 +299,5 @@ api_host_dom_implementation_create_document :: proc(c: ^Call, namespace: Maybe(s
 		dom.append_child(d, f, dt)
 	}
 	if qualified_name != "" { dom.append_child(d, f, xml_create_element(d, ns, prefix, local)) }
-	return u64(f), .None
+	return u64(f)
 }

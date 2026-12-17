@@ -177,6 +177,7 @@ Desktop_Shell :: struct {
 }
 
 desktop_shell_destroy :: proc() {
+	ui.frame_effects_cancel(&the_app.dsk)
 	desktop.watch_stop(the_app.dsk.watcher)
 	desktop.status_destroy(&the_app.dsk.status)
 	memory.free(the_app.dsk.failure, context.allocator)
@@ -205,6 +206,21 @@ desktop_job_start :: proc(app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Rea
 	app.dsk.jobs += 1
 	if kind != .Read { app.dsk.writes += 1 }
 	host.run_blocking(&app.blocking, desktop_job_work, desktop_job_done, job)
+}
+
+@(private = "file")
+desktop_job_after_build :: proc(app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Reason) {
+	Effect :: struct { app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Reason }
+	local := Effect {app, kind, reason}
+	effect := &local
+	if ui.frame_effects_deferred() {
+		effect = memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect^ = local
+	}
+	ui.frame_effect(&app.dsk, effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			if effect.app.dsk.jobs == 0 { desktop_job_start(effect.app, effect.kind, effect.reason) }
+		})
 }
 
 @(private = "file")
@@ -302,7 +318,7 @@ desktop_status_poll :: proc(app: ^App) {
 	every := time.Duration(app.desktop_cfg.status_refresh_ms) * time.Millisecond
 	if app.dsk.known && !stale && time.monotonic_since(app.dsk.read_at) < every { return }
 	if stale { app.dsk.stale.store(false, .Release) }
-	desktop_job_start(app, .Read, .Refresh)
+	desktop_job_after_build(app, .Read, .Refresh)
 }
 
 desktop_integrated :: proc() -> bool { return the_app.dsk.known && the_app.dsk.status.state != .Absent }
@@ -322,7 +338,7 @@ desktop_checked :: proc(app: ^App) -> bool {
 // Ticks or unticks the box.
 desktop_toggle :: proc(app: ^App) {
 	if app.dsk.jobs > 0 do return
-	desktop_job_start(app, desktop_integrated() ? .Remove: .Install, .User)
+	desktop_job_after_build(app, desktop_integrated() ? .Remove: .Install, .User)
 }
 
 // The palette's command: decides on the disk as it is now, not on what was read a moment ago.
@@ -336,7 +352,7 @@ desktop_command_toggle :: proc(app: ^App) {
 // Makes the integration run this executable (the box's "Update").
 desktop_update :: proc(app: ^App) {
 	if app.dsk.jobs > 0 do return
-	desktop_job_start(app, .Install, .User)
+	desktop_job_after_build(app, .Install, .User)
 }
 
 // A profile that is temporary or given on the command line is a test's, a tool's, an agent's: nothing is offered or asked

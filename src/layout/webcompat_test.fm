@@ -244,8 +244,8 @@ letter_spacing_on_spaces_does_not_overlap_adjacent_runs :: proc(t: ^testing.T) {
 
 			for it in collections.to_slice(&l.items) {
 				if it.kind != .Text do continue
-				collections.append(&xs, it.rect.min.x)
-				collections.append(&ws, it.rect.max.x - it.rect.min.x)
+				_ = collections.append(&xs, it.rect.min.x)
+				_ = collections.append(&ws, it.rect.max.x - it.rect.min.x)
 			}
 
 			testing.expectf(t, xs.count == 3, "expected 3 text items (::before, mid, ::after), got {}", xs.count)

@@ -70,5 +70,5 @@ capture :: proc(s: ^Session, o: Shot_Options = Shot_Options {}, loc := #caller_l
 		call_failed(s, .Bad_Answer, "capture", loc)
 		return {}, .Bad_Answer
 	}
-	return decoded, .None
+	return decoded
 }

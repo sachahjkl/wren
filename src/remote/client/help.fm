@@ -81,13 +81,13 @@ help_main :: proc(args: []string) -> int {
 		return EXIT_USAGE
 	}
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "wren ctl <command> [options]: drives a running Wren (docs/remote.md)\n\n")
+	_, _ = strings.builder_write_string(&b, "wren ctl <command> [options]: drives a running Wren (docs/remote.md)\n\n")
 
-	for e in HELP { fmt.write(&b, "  {:<9} {}\n", e.name, first_sentence(e.text)) }
+	for e in HELP { _, _ = fmt.write(&b, "  {:<9} {}\n", e.name, first_sentence(e.text)) }
 
-	strings.builder_write_string(&b, "\n")
-	strings.builder_write_string(&b, GLOBAL_HELP)
-	strings.builder_write_string(&b, "\n`wren ctl help <command>` gives a command's usage.\n")
+	_, _ = strings.builder_write_string(&b, "\n")
+	_, _ = strings.builder_write_string(&b, GLOBAL_HELP)
+	_, _ = strings.builder_write_string(&b, "\n`wren ctl help <command>` gives a command's usage.\n")
 	outln(strings.to_string(&b))
 	return 0
 }

@@ -187,7 +187,7 @@ webm_feed :: proc(d: ^Webm_Demuxer, data: []u8) -> Parse_Error {
 		case .Collect:
 			want := int(d.size) - d.buf.count
 			n    := min(len(rest), want)
-			collections.append_slice(&d.buf, rest[:n])
+			_ = collections.append_slice(&d.buf, rest[:n])
 			rest   = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.size) {
@@ -344,7 +344,7 @@ webm_tracks :: proc(d: ^Webm_Demuxer, b: []u8) {
 		if EBML_ID(id) == .Track_Entry {
 			t: Webm_Track
 			t.info.timescale = 1_000_000_000
-			if webm_track_entry(d, b[pos + n:][:size], &t) { collections.append(&d.tracks, t) } else { track_destroy(&t.info) }
+			if webm_track_entry(d, b[pos + n:][:size], &t) { _ = collections.append(&d.tracks, t) } else { track_destroy(&t.info) }
 		}
 		pos += n + int(size)
 	}
@@ -516,7 +516,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 	frames: collections.Array([]u8)
 	defer collections.destroy(&frames)
 	if lacing == 0 {
-		collections.append(&frames, body)
+		_ = collections.append(&frames, body)
 	} else {
 		if len(body) < 1 do return
 		count := int(body[0]) + 1
@@ -566,7 +566,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 
 		for s in sizes {
 			if s < 0 || p + s > len(body) do return
-			collections.append(&frames, body[p:p + s])
+			_ = collections.append(&frames, body[p:p + s])
 			p += s
 		}
 	}

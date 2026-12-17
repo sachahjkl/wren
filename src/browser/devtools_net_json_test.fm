@@ -12,7 +12,7 @@ time :: #import "std:temporal"
 network_preview_json_uses_the_selected_body :: proc(t: ^testing.T) {
 	app := test_app(t)
 	wnd: Browser_Window
-	collections.append(&app.windows, &wnd)
+	_ = collections.append(&app.windows, &wnd)
 	defer collections.destroy(&app.windows)
 	app.active = &wnd
 	font.init(&app.fonts)
@@ -34,7 +34,7 @@ network_preview_json_uses_the_selected_body :: proc(t: ^testing.T) {
 	v.detail.tab = 2
 	e := Net_Entry {id = 1, mime = "application/json"}
 	defer collections.destroy(&e.body)
-	collections.append_slice(&e.body, transmute([]byte) `{"x":[1],/*ok*/"n":9007199254740993,}`)
+	_ = collections.append_slice(&e.body, transmute([]byte) `{"x":[1],/*ok*/"n":9007199254740993,}`)
 	frame :: proc(app: ^App, s: ^ui.State, v: ^Dev_Network, e: ^Net_Entry) {
 		Panel :: struct { app: ^App, view: ^Dev_Network, entry: ^Net_Entry }
 		ui.build_frame(s, {

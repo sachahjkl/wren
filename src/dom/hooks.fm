@@ -92,13 +92,13 @@ hooks_free :: proc(d: ^Document) {
 @(private)
 notify_inserted :: proc(d: ^Document, node: base.Handle) {
 	if d.hooks.inserted == nil do return
-	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Inserted, .node }); return }
+	if d.hooks.muted > 0 { _ = collections.append(&d.hooks.queued, Hook_Event { kind = .Inserted, .node }); return }
 	d.hooks.inserted(d.hooks.user, d, node)
 }
 
 @(private)
 notify_attribute :: proc(d: ^Document, element: base.Handle, name: string, change: Attr_Change) {
 	if d.hooks.attribute == nil do return
-	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event { kind = .Attribute, node = element, name = heap_str(name), .change }); return }
+	if d.hooks.muted > 0 { _ = collections.append(&d.hooks.queued, Hook_Event { kind = .Attribute, node = element, name = heap_str(name), .change }); return }
 	d.hooks.attribute(d.hooks.user, d, element, name, change)
 }

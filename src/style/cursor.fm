@@ -127,7 +127,7 @@ cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
 			}
 		}
 
-		if supported { collections.array_append(&out, Cursor_Image_Src { url = (strings.clone(url, cx.alloc) or_else ""), .density }) }
+		if supported { _ = collections.array_append(&out, Cursor_Image_Src { url = (strings.clone(url, cx.alloc) or_else ""), .density }) }
 	}
 
 	if out.count == 0 && len(css.split_commas(v.children, context.temp_allocator)) == 0 { return nil, false }
@@ -185,7 +185,7 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 			img.hotspot     = {f32(x), f32(y)}
 			img.has_hotspot = true
 		}
-		collections.array_append(&images, img)
+		_ = collections.array_append(&images, img)
 	}
 
 	c.cursor        = kw
@@ -215,33 +215,33 @@ cursor_image_pick :: proc(img: Cursor_Image, dppx: f32) -> (Cursor_Image_Src, bo
 cursor_css_text :: proc(c: ^Computed, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
 	num :: proc(b: ^strings.Builder, v: f32) {
-		if v == f32(int(v)) { fmt.write(b, "{}", int(v)) } else { fmt.write(b, "{}", v) }
+		if v == f32(int(v)) { _, _ = fmt.write(b, "{}", int(v)) } else { _, _ = fmt.write(b, "{}", v) }
 	}
 
 	for img in c.cursor_images {
 		if len(img.srcs) == 1 && img.srcs[0].density == 1 {
-			fmt.write(&b, "url(\"{}\")", img.srcs[0].url)
+			_, _ = fmt.write(&b, "url(\"{}\")", img.srcs[0].url)
 		} else {
-			strings.builder_write_string(&b, "image-set(")
+			_, _ = strings.builder_write_string(&b, "image-set(")
 
 			for s, i in img.srcs {
-				if i > 0 { strings.builder_write_string(&b, ", ") }
-				fmt.write(&b, "url(\"{}\") ", s.url)
+				if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+				_, _ = fmt.write(&b, "url(\"{}\") ", s.url)
 				num(&b, s.density)
-				strings.builder_write_string(&b, "x")
+				_, _ = strings.builder_write_string(&b, "x")
 			}
 
-			strings.builder_write_string(&b, ")")
+			_, _ = strings.builder_write_string(&b, ")")
 		}
 		if img.has_hotspot {
-			strings.builder_write_string(&b, " ")
+			_, _ = strings.builder_write_string(&b, " ")
 			num(&b, img.hotspot.x)
-			strings.builder_write_string(&b, " ")
+			_, _ = strings.builder_write_string(&b, " ")
 			num(&b, img.hotspot.y)
 		}
-		strings.builder_write_string(&b, ", ")
+		_, _ = strings.builder_write_string(&b, ", ")
 	}
 
-	strings.builder_write_string(&b, cursor_keyword_name(c.cursor))
+	_, _ = strings.builder_write_string(&b, cursor_keyword_name(c.cursor))
 	return strings.to_string(&b)
 }

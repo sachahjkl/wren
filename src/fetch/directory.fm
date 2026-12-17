@@ -55,7 +55,7 @@ file_settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = contex
 		n := strings.trim_space(part)
 		// a bare file name: an index never climbs out of its folder
 		if n == "" || strings.contains_any(n, "/\\:") || n == "." || n == ".." { continue }
-		collections.append(&names, (strings.clone(n, allocator) or_else ""))
+		_ = collections.append(&names, (strings.clone(n, allocator) or_else ""))
 	}
 
 	s.index_names = collections.to_slice(&names)
@@ -144,14 +144,14 @@ file_url_from_path :: proc(path: string, directory: bool = false, allocator: All
 	}
 	sb := strings.builder_make(0, allocator)
 	if strings.has_prefix(s, "//") {
-		strings.builder_write_string(&sb, "file:") // the host follows: file://host/share/...
+		_, _ = strings.builder_write_string(&sb, "file:") // the host follows: file://host/share/...
 	} else {
-		strings.builder_write_string(&sb, "file:///")
+		_, _ = strings.builder_write_string(&sb, "file:///")
 		s = strings.trim_left(s, "/")
 	}
 	url.percent_encode(&sb, s, url.UNRESERVED + "/:")
 	drive_only := len(s) == 2 && s[1] == ':'
-	if (directory || drive_only) && !strings.has_suffix(strings.to_string(&sb), "/") { strings.builder_write_byte(&sb, '/') }
+	if (directory || drive_only) && !strings.has_suffix(strings.to_string(&sb), "/") { _ = strings.builder_write_byte(&sb, '/') }
 	return strings.to_string(&sb)
 }
 
@@ -159,20 +159,20 @@ file_url_from_path :: proc(path: string, directory: bool = false, allocator: All
 listing_href :: proc(name: string, folder: bool, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
 	url.percent_encode(&sb, name, url.UNRESERVED) // one segment: a name with '#', '?', '%', ':' or spaces stays in the folder
-	if folder { strings.builder_write_byte(&sb, '/') }
+	if folder { _ = strings.builder_write_byte(&sb, '/') }
 	return strings.to_string(&sb)
 }
 
 // The URL a folder URL without its final '/' is redirected to: the same with it (query and fragment kept).
 directory_redirect_href :: proc(scheme, host, path, query, fragment: string, has_query, has_fragment: bool, allocator: Allocator = context.allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, scheme)
-	strings.builder_write_string(&sb, "://")
-	strings.builder_write_string(&sb, host)
-	strings.builder_write_string(&sb, path)
-	if !strings.has_suffix(path, "/") { strings.builder_write_byte(&sb, '/') }
-	if has_query { strings.builder_write_byte(&sb, '?'); strings.builder_write_string(&sb, query) }
-	if has_fragment { strings.builder_write_byte(&sb, '#'); strings.builder_write_string(&sb, fragment) }
+	_, _ = strings.builder_write_string(&sb, scheme)
+	_, _ = strings.builder_write_string(&sb, "://")
+	_, _ = strings.builder_write_string(&sb, host)
+	_, _ = strings.builder_write_string(&sb, path)
+	if !strings.has_suffix(path, "/") { _ = strings.builder_write_byte(&sb, '/') }
+	if has_query { _ = strings.builder_write_byte(&sb, '?'); _, _ = strings.builder_write_string(&sb, query) }
+	if has_fragment { _ = strings.builder_write_byte(&sb, '#'); _, _ = strings.builder_write_string(&sb, fragment) }
 	return strings.to_string(&sb)
 }
 
@@ -183,7 +183,7 @@ path_is_root :: proc(path: string) -> bool {
 	if strings.has_prefix(p, `\\`) || strings.has_prefix(p, "//") {
 		parts := 0
 
-		for part in (proc(_a: Allocator, _s: string, _seps: []string) -> []string { _out := collections.array_make(string, 0, _a); _start := 0; _i := 0; for _i < len(_s) { _m := 0; for _sep in _seps { if len(_sep) > 0 && strings.has_prefix(_s[_i:], _sep) { _m = len(_sep); break } }; if _m > 0 { collections.append(&_out, _s[_start:_i]); _i += _m; _start = _i } else { _i += 1 } }; collections.append(&_out, _s[_start:]); return collections.to_slice(&_out) })(context.temp_allocator, p[2:], []string { "\\", "/" }) { if part != "" { parts += 1 } }
+		for part in (proc(_a: Allocator, _s: string, _seps: []string) -> []string { _out := collections.array_make(string, 0, _a); _start := 0; _i := 0; for _i < len(_s) { _m := 0; for _sep in _seps { if len(_sep) > 0 && strings.has_prefix(_s[_i:], _sep) { _m = len(_sep); break } }; if _m > 0 { _ = collections.append(&_out, _s[_start:_i]); _i += _m; _start = _i } else { _i += 1 } }; _ = collections.append(&_out, _s[_start:]); return collections.to_slice(&_out) })(context.temp_allocator, p[2:], []string { "\\", "/" }) { if part != "" { parts += 1 } }
 
 		return parts <= 2
 	}
@@ -302,12 +302,12 @@ sort_listing :: proc(l: ^Dir_Listing, sort: Listing_Sort, descending, folders_fi
 html_text :: proc(sb: ^strings.Builder, s: string) {
 	for i in 0..<len(s) {
 		switch s[i] {
-		case '&': strings.builder_write_string(sb, "&amp;")
-		case '<': strings.builder_write_string(sb, "&lt;")
-		case '>': strings.builder_write_string(sb, "&gt;")
-		case '"': strings.builder_write_string(sb, "&quot;")
-		case '\'': strings.builder_write_string(sb, "&#39;")
-		case: strings.builder_write_byte(sb, s[i])
+		case '&': _, _ = strings.builder_write_string(sb, "&amp;")
+		case '<': _, _ = strings.builder_write_string(sb, "&lt;")
+		case '>': _, _ = strings.builder_write_string(sb, "&gt;")
+		case '"': _, _ = strings.builder_write_string(sb, "&quot;")
+		case '\'': _, _ = strings.builder_write_string(sb, "&#39;")
+		case: _ = strings.builder_write_byte(sb, s[i])
 		}
 	}
 }
@@ -347,9 +347,9 @@ listing_header :: proc(sb: ^strings.Builder, label: string, col: Listing_Sort, s
 	// a click on the current column flips the order; another column opens ascending (size and dates: largest, newest first)
 	desc := on ?!descending: (col == .Size || col == .Modified)
 	cls  := numeric ? (on ?" class=\"num on\"": " class=\"num\""): (on ?" class=\"on\"": "")
-	fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ?"desc": "asc", label)
-	if on { strings.builder_write_string(sb, descending ?" \u25BE": " \u25B4") }
-	strings.builder_write_string(sb, "</a></th>")
+	_, _ = fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ?"desc": "asc", label)
+	if on { _, _ = strings.builder_write_string(sb, descending ?" \u25BE": " \u25B4") }
+	_, _ = strings.builder_write_string(sb, "</a></th>")
 }
 
 // The page shown for a folder without an index file. `path` is the folder's (with its final separator); the links of
@@ -358,59 +358,59 @@ directory_listing_html :: proc(path: string, l: ^Dir_Listing, sort: Listing_Sort
 	sb    := strings.builder_make(0, allocator)
 	shown := path
 	if !strings.has_suffix(shown, FILE_SEP_STR) { shown = (strings.concatenate([]string { shown, FILE_SEP_STR }, context.temp_allocator) or_else "") }
-	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Index of ")
+	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Index of ")
 	html_text(&sb, shown)
-	strings.builder_write_string(&sb, "</title>\n<style>")
-	strings.builder_write_string(&sb, LISTING_STYLE)
-	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"wrap\">\n<h1>Index of ")
+	_, _ = strings.builder_write_string(&sb, "</title>\n<style>")
+	_, _ = strings.builder_write_string(&sb, LISTING_STYLE)
+	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"wrap\">\n<h1>Index of ")
 	html_text(&sb, shown)
-	strings.builder_write_string(&sb, "</h1>\n")
+	_, _ = strings.builder_write_string(&sb, "</h1>\n")
 	folders, files := 0, 0
 
 	for e in collections.to_slice(&l.entries) { if e.folder { folders += 1 } else { files += 1 } }
 
-	fmt.write(&sb, "<p class=\"sub\">{} folder{}, {} file{}", folders, folders == 1 ?"": "s", files, files == 1 ?"": "s")
-	if l.hidden > 0 { fmt.write(&sb, " &middot; {} hidden item{} not shown", l.hidden, l.hidden == 1 ?"": "s") }
-	strings.builder_write_string(&sb, "</p>\n")
-	if !path_is_root(path) { strings.builder_write_string(&sb, "<p class=\"up\"><a href=\"../\">\u2191 Parent folder</a></p>\n") }
-	strings.builder_write_string(&sb, "<table>\n<thead><tr>")
+	_, _ = fmt.write(&sb, "<p class=\"sub\">{} folder{}, {} file{}", folders, folders == 1 ?"": "s", files, files == 1 ?"": "s")
+	if l.hidden > 0 { _, _ = fmt.write(&sb, " &middot; {} hidden item{} not shown", l.hidden, l.hidden == 1 ?"": "s") }
+	_, _ = strings.builder_write_string(&sb, "</p>\n")
+	if !path_is_root(path) { _, _ = strings.builder_write_string(&sb, "<p class=\"up\"><a href=\"../\">\u2191 Parent folder</a></p>\n") }
+	_, _ = strings.builder_write_string(&sb, "<table>\n<thead><tr>")
 	listing_header(&sb, "Name", .Name, sort, descending, false)
 	listing_header(&sb, "Size", .Size, sort, descending, true)
 	listing_header(&sb, "Date modified", .Modified, sort, descending, false)
 	listing_header(&sb, "Type", .Type, sort, descending, false)
-	strings.builder_write_string(&sb, "</tr></thead>\n<tbody>\n")
+	_, _ = strings.builder_write_string(&sb, "</tr></thead>\n<tbody>\n")
 
 	for e in collections.to_slice(&l.entries) {
-		strings.builder_write_string(&sb, "<tr><td class=\"name\"><a")
-		if e.folder { strings.builder_write_string(&sb, " class=\"dir\"") }
-		strings.builder_write_string(&sb, " href=\"")
+		_, _ = strings.builder_write_string(&sb, "<tr><td class=\"name\"><a")
+		if e.folder { _, _ = strings.builder_write_string(&sb, " class=\"dir\"") }
+		_, _ = strings.builder_write_string(&sb, " href=\"")
 		html_text(&sb, listing_href(e.name, e.folder))
-		strings.builder_write_string(&sb, "\"><span class=\"icon\">")
-		strings.builder_write_string(&sb, e.folder ?"\U0001F4C1": "\U0001F4C4")
-		strings.builder_write_string(&sb, "</span>")
+		_, _ = strings.builder_write_string(&sb, "\"><span class=\"icon\">")
+		_, _ = strings.builder_write_string(&sb, e.folder ?"\U0001F4C1": "\U0001F4C4")
+		_, _ = strings.builder_write_string(&sb, "</span>")
 		html_text(&sb, e.name)
-		if e.folder { strings.builder_write_byte(&sb, '/') }
-		strings.builder_write_string(&sb, "</a>")
-		if e.link { strings.builder_write_string(&sb, " <span class=\"link\">(link)</span>") }
-		strings.builder_write_string(&sb, "</td><td class=\"num\">")
-		if !e.folder { strings.builder_write_string(&sb, timefmt.size(e.size)) }
-		strings.builder_write_string(&sb, "</td><td class=\"date\">")
-		strings.builder_write_string(&sb, local_time_text(e.modified))
-		strings.builder_write_string(&sb, "</td><td class=\"date\">")
+		if e.folder { _ = strings.builder_write_byte(&sb, '/') }
+		_, _ = strings.builder_write_string(&sb, "</a>")
+		if e.link { _, _ = strings.builder_write_string(&sb, " <span class=\"link\">(link)</span>") }
+		_, _ = strings.builder_write_string(&sb, "</td><td class=\"num\">")
+		if !e.folder { _, _ = strings.builder_write_string(&sb, timefmt.size(e.size)) }
+		_, _ = strings.builder_write_string(&sb, "</td><td class=\"date\">")
+		_, _ = strings.builder_write_string(&sb, local_time_text(e.modified))
+		_, _ = strings.builder_write_string(&sb, "</td><td class=\"date\">")
 		if e.folder {
-			strings.builder_write_string(&sb, "Folder")
+			_, _ = strings.builder_write_string(&sb, "Folder")
 		} else if ext := extension_of(e.name); ext != "" {
 			html_text(&sb, (strings.to_upper(ext, context.temp_allocator) or_else ""))
 		}
-		strings.builder_write_string(&sb, "</td></tr>\n")
+		_, _ = strings.builder_write_string(&sb, "</td></tr>\n")
 	}
 
-	strings.builder_write_string(&sb, "</tbody>\n</table>\n")
-	if l.entries.count == 0 { strings.builder_write_string(&sb, "<p class=\"empty\">This folder is empty.</p>\n") }
+	_, _ = strings.builder_write_string(&sb, "</tbody>\n</table>\n")
+	if l.entries.count == 0 { _, _ = strings.builder_write_string(&sb, "<p class=\"empty\">This folder is empty.</p>\n") }
 	if l.truncated {
-		fmt.write(&sb, "<p class=\"note\">Showing {} of {} entries (file.directory.max_entries in about:config).</p>\n", l.entries.count, l.found)
+		_, _ = fmt.write(&sb, "<p class=\"note\">Showing {} of {} entries (file.directory.max_entries in about:config).</p>\n", l.entries.count, l.found)
 	}
-	if l.hidden > 0 { strings.builder_write_string(&sb, "<p class=\"foot\">Hidden and system items are left out (file.directory.show_hidden in about:config).</p>\n") }
-	strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
+	if l.hidden > 0 { _, _ = strings.builder_write_string(&sb, "<p class=\"foot\">Hidden and system items are left out (file.directory.show_hidden in about:config).</p>\n") }
+	_, _ = strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }

@@ -17,6 +17,8 @@
 #import "trame:render"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:host"
+#import "wb:testenv/fixture"
 #import "wb:dom"
 #import "wb:fetch"
 #import "wb:html"
@@ -362,7 +364,7 @@ composited_pages :: proc(t: ^testing.T) {
 	testing.expectf(t, again == 0, "scrolling records nothing ({})", again)
 	// a container scrolls: one slot changes
 	sc := dom.find_by_id(f.doc, "sc")
-	collections.set(&f.l.scroll, sc, [2]f32 {0, 23})
+	_ = collections.set(&f.l.scroll, sc, [2]f32 {0, 23})
 	moved := cx_same(t, f, "container scrolled")
 	testing.expectf(t, moved == 0, "scrolling a container records nothing ({})", moved)
 	// the document scrolls across: as down, only the replay matrix changes
@@ -406,11 +408,11 @@ transforms_move_slots :: proc(t: ^testing.T) {
 @(private = "file")
 recording_follows_changes :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
+	_, _ = strings.builder_write_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
 
-	for i in 0..<60 { fmt.write(&sb, `<p id="p{}">Paragraph {} with a little text.</p>`, i, i) }
+	for i in 0..<60 { _, _ = fmt.write(&sb, `<p id="p{}">Paragraph {} with a little text.</p>`, i, i) }
 
-	strings.builder_write_string(&sb, `</body></html>`)
+	_, _ = strings.builder_write_string(&sb, `</body></html>`)
 	f := (memory.new(Cx, context.allocator) or_else nil)
 	defer memory.free(f, context.allocator)
 	if !cx_open(f, strings.to_string(&sb)) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
@@ -452,7 +454,7 @@ recording_follows_changes :: proc(t: ^testing.T) {
 	// pictures by content, before
 	versions := collections.map_make(u64, u64, c.chunks.count, context.temp_allocator)
 
-	for ch in collections.to_slice(&c.chunks) { if ch.recorded && ch.pic != nil { collections.set(&versions, ch.sig, ch.pic.version) } }
+	for ch in collections.to_slice(&c.chunks) { if ch.recorded && ch.pic != nil { _ = collections.set(&versions, ch.sig, ch.pic.version) } }
 
 	dom.set_text_content(f.doc, dom.find_by_id(f.doc, "p40"), "Paragraph forty, longer now: it wraps onto a second line because it holds much more text than before.")
 	old := f.st
@@ -591,7 +593,7 @@ planes_tilt_is_a_matrix_only :: proc(t: ^testing.T) {
 
 		// the same frame with nothing kept: drawn again, the same pixels (at the scale the plane has while it moves: at rest it
 		// would be rasterized sharper)
-		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.set(&plane_mem, k, Plane_Mem { scale = v.scale, mat = 0, ms = v.ms }) }
+		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.set(&plane_mem, k, Plane_Mem { scale = v.scale, mat = 0, ms = v.ms }) }
 
 		draw.set_layer_cache(&f.dc, 0)
 		again := cx_paint(&f, true)
@@ -1044,19 +1046,19 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	c := comp_of(&l)
 
 	// Clip tree: 0 -> 1 -> 2, plus independent root clip 3.
-	collections.append(&l.clips, lay.Clip {parent = lay.NONE})
-	collections.append(&l.clips, lay.Clip {parent = 0})
-	collections.append(&l.clips, lay.Clip {parent = 1})
-	collections.append(&l.clips, lay.Clip {parent = lay.NONE})
-	collections.append(&l.boxes, lay.Box {clip = 0})
-	collections.append(&l.boxes, lay.Box {clip = 1})
-	collections.append(&l.boxes, lay.Box {clip = 2})
-	collections.append(&l.boxes, lay.Box {clip = 3})
+	_ = collections.append(&l.clips, lay.Clip {parent = lay.NONE})
+	_ = collections.append(&l.clips, lay.Clip {parent = 0})
+	_ = collections.append(&l.clips, lay.Clip {parent = 1})
+	_ = collections.append(&l.clips, lay.Clip {parent = lay.NONE})
+	_ = collections.append(&l.boxes, lay.Box {clip = 0})
+	_ = collections.append(&l.boxes, lay.Box {clip = 1})
+	_ = collections.append(&l.boxes, lay.Box {clip = 2})
+	_ = collections.append(&l.boxes, lay.Box {clip = 3})
 	// Group 0: [0]; Group 1 extends 0: [0, 1]; Group 2 breaks prefix on 1: [0, 1, 3]; Group 3 breaks prefix on 2: [0, 1, 3, 0, 1, 2].
-	collections.append(&l.groups, lay.Group {parent = lay.NONE, box = 0})
-	collections.append(&l.groups, lay.Group {parent = 0, box = 1})
-	collections.append(&l.groups, lay.Group {parent = 1, box = 3})
-	collections.append(&l.groups, lay.Group {parent = 2, box = 2})
+	_ = collections.append(&l.groups, lay.Group {parent = lay.NONE, box = 0})
+	_ = collections.append(&l.groups, lay.Group {parent = 0, box = 1})
+	_ = collections.append(&l.groups, lay.Group {parent = 1, box = 3})
+	_ = collections.append(&l.groups, lay.Group {parent = 2, box = 2})
 	compute_floors(c, &l)
 	eq_i32 :: proc(a, b: []i32) -> bool {
 		if len(a) != len(b) do return false
@@ -1088,13 +1090,13 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	h1 := base.handle_make(1, 1)
 	h2 := base.handle_make(2, 1)
 	h3 := base.handle_make(3, 1)
-	collections.append(&l.items, lay.Display_Item {node = h1})
-	collections.append(&l.items, lay.Display_Item {node = base.NIL_HANDLE})
-	collections.append(&l.items, lay.Display_Item {node = h2})
-	collections.append(&l.items, lay.Display_Item {node = h1})
-	collections.append(&l.items, lay.Display_Item {node = h3})
-	collections.append(&l.items, lay.Display_Item {node = h1})
-	collections.append(&l.items, lay.Display_Item {node = h3})
+	_ = collections.append(&l.items, lay.Display_Item {node = h1})
+	_ = collections.append(&l.items, lay.Display_Item {node = base.NIL_HANDLE})
+	_ = collections.append(&l.items, lay.Display_Item {node = h2})
+	_ = collections.append(&l.items, lay.Display_Item {node = h1})
+	_ = collections.append(&l.items, lay.Display_Item {node = h3})
+	_ = collections.append(&l.items, lay.Display_Item {node = h1})
+	_ = collections.append(&l.items, lay.Display_Item {node = h3})
 	node_items_make(c, &l)
 	testing.expect(t, c.node_items_ok)
 	testing.expect_value(t, c.node_item_ranges.count, 3)
@@ -1123,12 +1125,12 @@ kinds :: proc(v: ^Config_View) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for r, i in collections.to_slice(&v.model) {
-		if i > 0 { strings.builder_write_byte(&sb, ' ') }
+		if i > 0 { _ = strings.builder_write_byte(&sb, ' ') }
 		switch r.kind {
-		case .Header: strings.builder_write_string(&sb, "#"); strings.builder_write_string(&sb, r.group)
-		case .Pref: strings.builder_write_string(&sb, r.name)
-		case .Desktop: strings.builder_write_string(&sb, "desktop")
-		case .Engines: strings.builder_write_string(&sb, "engines")
+		case .Header: _, _ = strings.builder_write_string(&sb, "#"); _, _ = strings.builder_write_string(&sb, r.group)
+		case .Pref: _, _ = strings.builder_write_string(&sb, r.name)
+		case .Desktop: _, _ = strings.builder_write_string(&sb, "desktop")
+		case .Engines: _, _ = strings.builder_write_string(&sb, "engines")
 		}
 	}
 
@@ -1267,7 +1269,7 @@ every_preference_has_a_distinct_title :: proc(t: ^testing.T) {
 		if other, dup := collections.get(&seen, key); dup {
 			testing.expectf(t, false, "{} and {} both read {:q}", other, r.name, title)
 		}
-		collections.set(&seen, key, r.name)
+		_ = collections.set(&seen, key, r.name)
 	}
 }
 
@@ -1408,7 +1410,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	st.tokens.composing = true
 	build_cfg(app, s, ui_font, enter)
 	testing.expect_value(t, config.string_of(&app.prefs, metrics), "")
-	collections.append_slice(&st.tokens.pending, transmute([]u8)("fps;size\r\ncpu"))
+	_ = collections.append_slice(&st.tokens.pending, transmute([]u8)("fps;size\r\ncpu"))
 	build_cfg(app, s, ui_font)
 	testing.expect_value(t, config.string_of(&app.prefs, metrics), "fps,cpu")
 	testing.expect_value(t, ui.line_edit_string(&st.tokens.draft), "gpu")
@@ -1417,16 +1419,17 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 
 	// 6. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
-	_    = os.make_directory_all("build/tmp")
 	dir := (strings.concatenate([]string {"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 	prefs_path := (strings.concatenate([]string {dir, "/prefs.txt"}, context.temp_allocator) or_else "")
+	app_pools_init(app, 1)
 	profile_prefs_save(app, prefs_path)
+	host.blocking_settle(&app.blocking)
 
 	reloaded := config.prefs_make()
 	defer config.prefs_destroy(&reloaded)
-	config.load_file(&reloaded, prefs_path, .User)
+	config.load_text(&reloaded, fixture.read_text(prefs_path), .User, prefs_path)
 	register_all_prefs(&reloaded)
 	testing.expect_value(t, config.string_of(&reloaded, "network.user_agent"), "Mozilla/5.0 PersistedWren/9.9")
 	testing.expect_value(t, config.string_of(&reloaded, items), "size,legacy,zoom,state")
@@ -1570,26 +1573,26 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 
 	// the tab count, an address, the entries of a tab
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, SESSION_HEADER)
-	strings.builder_write_string(&sb, "\ncurrent 99999999999999999999\n")
+	_, _ = strings.builder_write_string(&sb, SESSION_HEADER)
+	_, _ = strings.builder_write_string(&sb, "\ncurrent 99999999999999999999\n")
 
 	for i in 0..<500 {
-		strings.builder_write_string(&sb, "tab https://t.example/")
-		strings.builder_write_i64(&sb, i64(i64(i)))
-		strings.builder_write_string(&sb, "\n")
+		_, _ = strings.builder_write_string(&sb, "tab https://t.example/")
+		_, _ = strings.builder_write_i64(&sb, i64(i64(i)))
+		_, _ = strings.builder_write_string(&sb, "\n")
 
 		for j in 0..<200 {
-			strings.builder_write_string(&sb, "e\t")
-			strings.builder_write_i64(&sb, i64(i64(j + 1)))
-			strings.builder_write_string(&sb, "\t0\t1\t0\t0\t0\t0\t0\t1\thttps://t.example/e\t\t\t\n") // (a parent of 0: all of them top level)
+			_, _ = strings.builder_write_string(&sb, "e\t")
+			_, _ = strings.builder_write_i64(&sb, i64(i64(j + 1)))
+			_, _ = strings.builder_write_string(&sb, "\t0\t1\t0\t0\t0\t0\t0\t1\thttps://t.example/e\t\t\t\n") // (a parent of 0: all of them top level)
 		}
 	}
 
-	strings.builder_write_string(&sb, "tab https://long.example/")
-	strings.builder_write_string(&sb, (strings.repeat("x", 5000, context.temp_allocator) or_else ""))
-	strings.builder_write_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
-	strings.builder_write_string(&sb, (strings.repeat("y", 5000, context.temp_allocator) or_else ""))
-	strings.builder_write_string(&sb, "\t\t\t\n")
+	_, _ = strings.builder_write_string(&sb, "tab https://long.example/")
+	_, _ = strings.builder_write_string(&sb, (strings.repeat("x", 5000, context.temp_allocator) or_else ""))
+	_, _ = strings.builder_write_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
+	_, _ = strings.builder_write_string(&sb, (strings.repeat("y", 5000, context.temp_allocator) or_else ""))
+	_, _ = strings.builder_write_string(&sb, "\t\t\t\n")
 	trap := strings.to_string(&sb)
 	tabs, cur, ok := session_parse_tabs(trap, 100, 1024, context.temp_allocator, 50)
 	testing.expect(t, ok)
@@ -1627,7 +1630,12 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 // The three starts of the loop that must not happen: a crash, a start that restores it and crashes before it is stable, and the start after.
 @(test)
 two_crashes_in_a_row :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_two_crashes, t)
+}
+
+@(private = "file")
+check_two_crashes :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("twice")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1689,7 +1697,12 @@ saved_path :: proc(dir: string) -> string {
 // A marker of a Wren that runs is not a crash, and what it is writing is left alone; the single instance mutex outranks the process check.
 @(test)
 live_instance_is_not_a_crash :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_live_instance, t)
+}
+
+@(private = "file")
+check_live_instance :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("live")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1723,7 +1736,12 @@ live_instance_is_not_a_crash :: proc(t: ^testing.T) {
 
 @(test)
 backups_keep_the_newest :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_backups, t)
+}
+
+@(private = "file")
+check_backups :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("backups")
 	defer base.remove_tree(dir)
 
@@ -1737,7 +1755,7 @@ backups_keep_the_newest :: proc(t: ^testing.T) {
 	entries, _ := os.read_directory(dir, context.temp_allocator)
 	names      := collections.array_make(string, 0, context.temp_allocator)
 
-	for e in entries { collections.append(&names, e.name) }
+	for e in entries { _ = collections.append(&names, e.name) }
 
 	testing.expect_value(t, names.count, 4)
 	has :: proc(names: []string, n: string) -> bool { for x in names { if strings.has_suffix(x, n) do return true }; return false }
@@ -1877,7 +1895,7 @@ demos_cover_every_page :: proc(t: ^testing.T) {
 
 	for d in DEMOS {
 		if d.path == "" || d.perf || strings.has_prefix(d.path, "/") do continue
-		collections.set(&listed, d.path, true)
+		_ = collections.set(&listed, d.path, true)
 		testing.expectf(t, os.exists((strings.concatenate([]string {"examples/site/", d.path}, context.temp_allocator) or_else "")), "{} is listed but not in examples/site", d.path)
 	}
 
@@ -1890,7 +1908,7 @@ demos_cover_every_page :: proc(t: ^testing.T) {
 			if fi.type == .Directory {
 				walk((strings.concatenate([]string {dir, "/", fi.name}, context.temp_allocator) or_else ""), sub, pages)
 			} else if strings.has_suffix(fi.name, ".html") {
-				collections.append(pages, sub)
+				_ = collections.append(pages, sub)
 			}
 		}
 	}
@@ -2122,7 +2140,7 @@ devtools_go_with_their_tab_to_a_window_without_them :: proc(t: ^testing.T) {
 console_line_numbers_do_not_move_when_old_lines_go :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab {console_added = 10}
-	collections.append_slice(&tab.console, []string {"a", "b", "c"}) // lines 7, 8, 9
+	_ = collections.append_slice(&tab.console, []string {"a", "b", "c"}) // lines 7, 8, 9
 	defer collections.destroy(&tab.console)
 	testing.expect_value(t, con_abs(&tab, 0), 7)
 	testing.expect_value(t, con_abs(&tab, 2), 9)
@@ -2135,7 +2153,7 @@ console_rows_never_outlive_the_lines_they_index :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app.con_prefs.levels = max(u32)
 	say :: proc(tab: ^Tab, text: string) {
-		collections.append(&tab.console, (strings.clone(text, context.allocator) or_else ""))
+		_ = collections.append(&tab.console, (strings.clone(text, context.allocator) or_else ""))
 		tab.console_added += 1
 	}
 
@@ -2336,7 +2354,7 @@ payload_runs_substitute_and_preview :: proc(t: ^testing.T) {
 	runs := con_payload_runs(root, 200)
 	b    := strings.builder_make(0, context.temp_allocator)
 
-	for r in runs { strings.builder_write_string(&b, r.text) }
+	for r in runs { _, _ = strings.builder_write_string(&b, r.text) }
 
 	testing.expect_value(t, strings.to_string(&b), "Ada is 36")
 	root, ok = con_payload_parse(`{"l":"log","a":[{"t":"o","c":"Object","m":2,"p":[["a",{"t":"n","v":"1"}],["b",{"t":"o","c":"Array","m":3}]]}]}`)
@@ -2344,7 +2362,7 @@ payload_runs_substitute_and_preview :: proc(t: ^testing.T) {
 	runs = con_payload_runs(root, 200)
 	b    = strings.builder_make(0, context.temp_allocator)
 
-	for r in runs { strings.builder_write_string(&b, r.text) }
+	for r in runs { _, _ = strings.builder_write_string(&b, r.text) }
 
 	testing.expect_value(t, strings.to_string(&b), "{a: 1, b: (3) […]}")
 }
@@ -2452,7 +2470,7 @@ syntax_runs_cover_the_whole_line :: proc(t: ^testing.T) {
 		runs := syn_runs(line, lang)
 		b    := strings.builder_make(0, context.temp_allocator)
 
-		for r in runs { strings.builder_write_string(&b, r.text) }
+		for r in runs { _, _ = strings.builder_write_string(&b, r.text) }
 
 		testing.expect_value(t, strings.to_string(&b), line)
 	}
@@ -2469,7 +2487,7 @@ har_export_is_json :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab {}
 	defer net_log_destroy(&tab.net)
-	collections.append(&tab.net.entries, Net_Entry {method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("http://x/a?q=\"1\"", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), res_headers = (strings.clone("A: b\r\nC: d", context.allocator) or_else ""), req_headers = (strings.clone("H: v", context.allocator) or_else ""), mime = (strings.clone("text/html", context.allocator) or_else ""), bytes = 5, transfer = 7})
+	_ = collections.append(&tab.net.entries, Net_Entry {method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("http://x/a?q=\"1\"", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), res_headers = (strings.clone("A: b\r\nC: d", context.allocator) or_else ""), req_headers = (strings.clone("H: v", context.allocator) or_else ""), mime = (strings.clone("text/html", context.allocator) or_else ""), bytes = 5, transfer = 7})
 	har    := net_har(&tab)
 	v, err := json.parse(har, {}, context.temp_allocator)
 	testing.expect(t, err.kind == .None, har)
@@ -2727,7 +2745,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T) {
 	app := test_app(t)
 	wnd: Browser_Window
-	collections.append(&app.windows, &wnd)
+	_ = collections.append(&app.windows, &wnd)
 	defer collections.destroy(&app.windows)
 	app.active = &wnd
 	font.init(&app.fonts)
@@ -2765,9 +2783,9 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 	// The Styles checkbox check mark emits two crisp vector segments in `dtc.accent_text`.
 	dc: draw.Context
 	defer draw.destroy(&dc)
-	collections.append(&dc.clips, draw.Clip {rect = {{0, 0}, {100, 100}}})
-	collections.append(&dc.alphas, 1)
-	collections.append(&dc.xforms, draw.Transform {m = {a = 1, d = 1}, simple = true})
+	_ = collections.append(&dc.clips, draw.Clip {rect = {{0, 0}, {100, 100}}})
+	_ = collections.append(&dc.alphas, 1)
+	_ = collections.append(&dc.xforms, draw.Transform {m = {a = 1, d = 1}, simple = true})
 	sty_draw_check(&dc, {{0, 0}, {12, 12}}, app.dtc.accent_text)
 	testing.expect_value(t, dc.insts.count, 2)
 

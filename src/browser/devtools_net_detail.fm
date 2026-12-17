@@ -51,8 +51,15 @@ Net_Detail :: struct {
 }
 
 detail_json_clear :: proc(d: ^Net_Detail) {
-	ui.json_inspector_destroy(&d.json_view)
+	old_view := d.json_view
+	dispose := &old_view
+	if ui.frame_effects_deferred() {
+		dispose = memory.new(ui.JSON_Inspector, ui.frame_effect_allocator()) or { return }
+		dispose^ = old_view
+	}
+	d.json_view = {}
 	d.json_host, d.json_menu = nil, 0
+	ui.frame_effect(nil, dispose, proc(data: rawptr) { ui.json_inspector_destroy((^ui.JSON_Inspector)(data)) })
 }
 
 net_detail_destroy :: proc(app: ^App, d: ^Net_Detail) {
@@ -91,7 +98,7 @@ detail_tabs :: proc(e: ^Net_Entry) -> []int {
 
 // `foldable`: beside the table, where the bar ends with the fold button (devtools_network.odin net_side_split); fold:
 // it was clicked.
-net_detail_panel :: proc(app: ^App, _: ^Tab, v: ^Dev_Network, e: ^Net_Entry, foldable: bool = false) -> (fold: bool) {
+net_detail_panel :: proc(app: ^App, tab: ^Tab, v: ^Dev_Network, e: ^Net_Entry, foldable: bool = false) -> (fold: bool) {
 	d := &v.detail
 	if d.pv.id != e.id && d.pv.id != 0 { preview_release(app, &d.pv) }
 	// the caches are of one request and one body
@@ -132,8 +139,8 @@ net_detail_panel :: proc(app: ^App, _: ^Tab, v: ^Dev_Network, e: ^Net_Entry, fol
 		switch d.tab {
 		case 0: detail_headers(app, d, e)
 		case 1: detail_payload(app, d, e)
-		case 2: detail_preview(app, d, e)
-		case 3: detail_response(app, d, e)
+		case 2: detail_preview(app, tab, d, e)
+		case 3: detail_response(app, tab, d, e)
 		case 4: detail_timing(app, d, e)
 		case 5: detail_cookies(app, d, e)
 		case 6: detail_messages(app, d, e)
@@ -173,17 +180,17 @@ response_text :: proc(d: ^Net_Detail, e: ^Net_Entry) {
 		}
 	}
 	if !d.shown_owned { d.shown = text }
-	collections.append(&d.starts, 0)
+	_ = collections.append(&d.starts, 0)
 
-	for i in 0..<len(d.shown) { if d.shown[i] == '\n' { collections.append(&d.starts, i + 1) } }
+	for i in 0..<len(d.shown) { if d.shown[i] == '\n' { _ = collections.append(&d.starts, i + 1) } }
 
-	collections.append(&d.starts, len(d.shown) + 1)
+	_ = collections.append(&d.starts, len(d.shown) + 1)
 }
 
 // A text tab of the detail strip: the name, an accent line under the chosen one.
 @(private = "file")
 sub_tab :: proc(id, label: string, on: bool) -> ui.Signal {
-	w := dt_w(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(18)
+	w := ui.text_width(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(18)
 	ui.next({width = ui.px(math.round(w)), height = ui.pct(1), cursor = .Arrow})
 	b   := ui.build_box({.Clickable, .Focusable}, id)
 	sig := ui.signal(b)
@@ -229,11 +236,11 @@ Item :: struct {
 @(private = "file")
 wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 	out := collections.array_make(string, 2, context.temp_allocator)
-	if maxw < dt_px(40) || dt_w(the_app.dtm.mono, size, s) <= maxw { collections.append(&out, s); return collections.to_slice(&out) }
+	if maxw < dt_px(40) || ui.text_width(the_app.dtm.mono, size, s) <= maxw { _ = collections.append(&out, s); return collections.to_slice(&out) }
 	rest := s
 
 	for len(rest) > 0 && out.count < 200 {
-		if dt_w(the_app.dtm.mono, size, rest) <= maxw { collections.append(&out, rest); break }
+		if ui.text_width(the_app.dtm.mono, size, rest) <= maxw { _ = collections.append(&out, rest); break }
 		// the longest prefix that fits
 		lo, hi := 1, len(rest)
 
@@ -242,7 +249,7 @@ wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 
 			for mid < len(rest) && (rest[mid] & 0xC0) == 0x80 { mid += 1 }
 
-			if dt_w(the_app.dtm.mono, size, rest[:mid]) <= maxw { lo = mid } else { hi = mid - 1 }
+			if ui.text_width(the_app.dtm.mono, size, rest[:mid]) <= maxw { lo = mid } else { hi = mid - 1 }
 		}
 
 		cut := lo
@@ -253,7 +260,7 @@ wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 		}
 
 		if cut <= 0 { cut = 1 }
-		collections.append(&out, rest[:cut])
+		_ = collections.append(&out, rest[:cut])
 		rest = rest[cut:]
 	}
 
@@ -264,12 +271,12 @@ wrap_value :: proc(s: string, _: int, size, maxw: f32) -> []string {
 add_pair :: proc(items: ^collections.Array(Item), name, value: string, maxw: f32, section: int) {
 	lines := wrap_value(value, 0, the_app.dtm.mono_fs, maxw)
 	h     := max(the_app.dtm.row, f32(len(lines)) * math.round(the_app.dtm.mono_fs * 1.35) + dt_px(3))
-	collections.append(items, Item {kind = .Pair, .name, .value, .lines, .h, .section})
+	_ = collections.append(items, Item {kind = .Pair, .name, .value, .lines, .h, .section})
 }
 
 @(private = "file")
 add_section :: proc(items: ^collections.Array(Item), title: string, count: int, section: int, open: bool) {
-	collections.append(items, Item {kind = .Section, name = title, .count, h = the_app.dtm.row + dt_px(2), .section, .open})
+	_ = collections.append(items, Item {kind = .Section, name = title, .count, h = the_app.dtm.row + dt_px(2), .section, .open})
 }
 
 @(private = "file")
@@ -399,14 +406,14 @@ detail_headers :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	res := net_header_pairs(e.res_headers)
 	add_section(&items, "Response Headers", len(res), 1, !d.collapsed[1])
 	if !d.collapsed[1] {
-		if len(res) == 0 { collections.append(&items, Item { kind = .Note, name = e.failed ?"The request failed before an answer.": "No response headers (yet).", h = app.dtm.row }) }
+		if len(res) == 0 { _ = collections.append(&items, Item { kind = .Note, name = e.failed ?"The request failed before an answer.": "No response headers (yet).", h = app.dtm.row }) }
 
 		for h in res { add_pair(&items, h[0], h[1], maxw, 1) }
 	}
 	req := net_header_pairs(e.req_headers)
 	add_section(&items, "Request Headers", len(req), 2, !d.collapsed[2])
 	if !d.collapsed[2] {
-		if len(req) == 0 { collections.append(&items, Item { kind = .Note, name = "No request headers recorded.", h = app.dtm.row }) }
+		if len(req) == 0 { _ = collections.append(&items, Item { kind = .Note, name = "No request headers recorded.", h = app.dtm.row }) }
 
 		for h in req { add_pair(&items, h[0], h[1], maxw, 2) }
 	}
@@ -458,12 +465,12 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		p := strings.trim_space(part)
 		if p == "" do continue
 		eq := strings.index_byte(p, '=')
-		if eq < 0 { collections.append(&sent, [2]string { p, "" }) } else { collections.append(&sent, [2]string { p[:eq], p[eq + 1:] }) }
+		if eq < 0 { _ = collections.append(&sent, [2]string { p, "" }) } else { _ = collections.append(&sent, [2]string { p[:eq], p[eq + 1:] }) }
 	}
 
 	add_section(&items, "Request Cookies", sent.count, 0, !d.collapsed[0])
 	if !d.collapsed[0] {
-		if sent.count == 0 { collections.append(&items, Item { kind = .Note, name = "This request had no cookies.", h = app.dtm.row }) }
+		if sent.count == 0 { _ = collections.append(&items, Item { kind = .Note, name = "This request had no cookies.", h = app.dtm.row }) }
 
 		for c in collections.to_slice(&sent) { add_pair(&items, c[0], c[1], maxw, 0) }
 	}
@@ -477,12 +484,12 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		eq        := strings.index_byte(first, '=')
 		name, val := first, ""
 		if eq >= 0 { name, val = first[:eq], first[eq + 1:] }
-		collections.append(&got, [2]string {name, attrs == "" ?val: fmt.temp("{}    ({})", val, attrs)})
+		_ = collections.append(&got, [2]string {name, attrs == "" ?val: fmt.temp("{}    ({})", val, attrs)})
 	}
 
 	add_section(&items, "Response Cookies", got.count, 1, !d.collapsed[1])
 	if !d.collapsed[1] {
-		if got.count == 0 { collections.append(&items, Item { kind = .Note, name = "The response set no cookies.", h = app.dtm.row }) }
+		if got.count == 0 { _ = collections.append(&items, Item { kind = .Note, name = "The response set no cookies.", h = app.dtm.row }) }
 
 		for c in collections.to_slice(&got) { add_pair(&items, c[0], c[1], maxw, 1) }
 	}
@@ -550,7 +557,7 @@ detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	tm    := e.timing
 	if !e.has_timing {
 		add_section(&items, "Timing", -1, 0, true)
-		collections.append(&items, Item {kind = .Note, name = e.cache == .Hit || e.cache == .Stale ?"Served from the HTTP cache: nothing was sent.": "No phase timing for this request (it did not use the network).", h = app.dtm.row})
+		_ = collections.append(&items, Item {kind = .Note, name = e.cache == .Hit || e.cache == .Stale ?"Served from the HTTP cache: nothing was sent.": "No phase timing for this request (it did not use the network).", h = app.dtm.row})
 		if e.ms >= 0 { add_total(&items, e.ms, phase_color(5)) }
 		items_list(app, d, &d.hdr, "###dt_nd_tm", collections.to_slice(&items), dt_px(172))
 		return
@@ -571,10 +578,10 @@ detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	wait_from := tm.sent >= 0 ?tm.sent: max(tm.sending, st)
 	if tm.response >= wait_from { add_phase(&items, "Waiting for server response", tm.response - wait_from, wait_from, tm.response, span, phase_color(4)) }
 	if tm.done >= tm.response && tm.response >= 0 { add_phase(&items, "Content Download", tm.done - tm.response, tm.response, tm.done, span, phase_color(5)) }
-	collections.append(&items, Item {kind = .Gap, h = dt_px(6)})
+	_ = collections.append(&items, Item {kind = .Gap, h = dt_px(6)})
 	add_total(&items, total, with_alpha(app.dtc.accent, 0.9))
 	if e.protocol != "" || e.remote != "" {
-		collections.append(&items, Item {kind = .Gap, h = dt_px(6)})
+		_ = collections.append(&items, Item {kind = .Gap, h = dt_px(6)})
 		add_pair(&items, "Protocol", e.protocol, dt_px(300), 3)
 		if e.remote != "" { add_pair(&items, "Server", e.remote, dt_px(300), 3) }
 	}
@@ -590,14 +597,14 @@ phase_duration :: proc(ms: f32) -> string {
 
 @(private = "file")
 add_total :: proc(items: ^collections.Array(Item), ms: f32, col: draw.Color) {
-	collections.append(items, Item {kind = .Total, name = "Total", value = phase_duration(ms),
+	_ = collections.append(items, Item {kind = .Total, name = "Total", value = phase_duration(ms),
 			to = i64(f64(ms) * 1_000_000), color = col, h = the_app.dtm.row + dt_px(2)})
 }
 
 @(private = "file")
 add_phase :: proc(items: ^collections.Array(Item), name: string, ms, from, to, span: f32, col: draw.Color) {
 	// Convert the clock once to nanoseconds. Never widen a zero duration into a selectable interval.
-	collections.append(items, Item {kind = .Phase, .name, value = phase_duration(ms),
+	_ = collections.append(items, Item {kind = .Phase, .name, value = phase_duration(ms),
 			from = i64(f64(from) * 1_000_000), to = i64(f64(to) * 1_000_000), span = i64(f64(span) * 1_000_000),
 			color = col, h = the_app.dtm.row + dt_px(2)})
 }
@@ -630,8 +637,8 @@ line_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 }
 
 @(private = "file")
-detail_response :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	if e.body.count > 0 && preview_kind_of(e) == .Image { response_image(app, d, e); return }
+detail_response :: proc(app: ^App, tab: ^Tab, d: ^Net_Detail, e: ^Net_Entry) {
+	if e.body.count > 0 && preview_kind_of(e) == .Image { response_image(app, tab, d, e); return }
 	if e.body.count == 0 {
 		why  := "The response has no body."
 		hint := "A body appears here once the request is done."
@@ -674,7 +681,7 @@ response_info :: proc(e: ^Net_Entry, d: ^Net_Detail) -> string {
 text_view :: proc(d: ^Net_Detail, l: ^Dt_List, id: string, lang: Syn_Lang) {
 	n      := max(d.starts.count - 1, 0)
 	digits := len(fmt.temp("{}", max(n, 1)))
-	gutter := dt_px(14) + f32(digits) * dt_w(the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, "0")
+	gutter := dt_px(14) + f32(digits) * ui.text_width(the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, "0")
 	if rows, ok := dt_list(id, l, n, the_app.dtm.row, nil, ui.fill(), ui.fill()); ok {
 		for k in rows.first..<rows.last {
 			a, b := d.starts.data[k], d.starts.data[k + 1] - 1
@@ -716,8 +723,8 @@ hex_view :: proc(d: ^Net_Detail, e: ^Net_Entry) {
 				sb := strings.builder_make(0, context.temp_allocator)
 
 				for byte, i in h.bytes {
-					fmt.write(&sb, "{:02x} ", byte)
-					if i == 7 { strings.builder_write_byte(&sb, ' ') }
+					_, _ = fmt.write(&sb, "{:02x} ", byte)
+					if i == 7 { _ = strings.builder_write_byte(&sb, ' ') }
 				}
 
 				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.text, strings.to_string(&sb))
@@ -742,18 +749,18 @@ preview_value :: proc(doc: ^ui.JSON_Document, at: int, brief: bool = false, copy
 	case .Object:
 		if brief do return node.count == 0 ?"{}": "{…}"
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&b, '{')
+		_ = strings.builder_write_byte(&b, '{')
 		child := at + 1
 
 		for i in 0..<node.count {
-			if i >= 6 || strings.builder_len(&b) > 60 { strings.builder_write_string(&b, ", …"); break }
-			if i > 0 { strings.builder_write_string(&b, ", ") }
+			if i >= 6 || strings.builder_len(&b) > 60 { _, _ = strings.builder_write_string(&b, ", …"); break }
+			if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
 			key := ui.json_label(doc.tape.nodes.data[child].text)
-			fmt.write(&b, "{}: {}", key, preview_value(doc, child + 1, brief = true))
+			_, _ = fmt.write(&b, "{}: {}", key, preview_value(doc, child + 1, brief = true))
 			child = int(doc.tape.nodes.data[child + 1].next_index)
 		}
 
-		strings.builder_write_byte(&b, '}')
+		_ = strings.builder_write_byte(&b, '}')
 		return strings.to_string(&b)
 	case .Array: return fmt.temp("Array({})", node.count)
 	case .String:
@@ -819,8 +826,19 @@ preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
 	v := &d.json_view
 	s := ui.current_state()
 	if d.json_host != s {
-		d.json_host = s
-		ui.json_load(s, v, string(collections.to_slice(&e.body)), {allow_comments = true, allow_trailing_commas = true})
+		Effect :: struct { detail: ^Net_Detail, state: ^ui.State, key: [3]u64, body: string }
+		allocator := ui.frame_effect_allocator()
+		if effect := memory.new(Effect, allocator) or_else nil; effect != nil {
+			effect^ = {d, s, d.cache_key, strings.clone(string(collections.to_slice(&e.body)), allocator) or_else ""}
+			ui.frame_effect(window_own(the_app), effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					if effect.detail.cache_key != effect.key do return
+					effect.detail.json_host = effect.state
+					ui.json_load(effect.state, &effect.detail.json_view, effect.body, {allow_comments = true, allow_trailing_commas = true})
+				})
+		}
+		dt_empty("###dt_json_loading", .File_Doc, "Loading JSON…", "")
+		return true
 	}
 	if v.loading { dt_empty("###dt_json_loading", .File_Doc, "Loading JSON…", ""); return true }
 	doc := v.document
@@ -828,7 +846,14 @@ preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
 	_ = ui.json_path(v, "JSON path")
 	ui.next({width = ui.fill(), height = ui.fill()})
 	_ = ui.inspector("###dt_nd_json", &v.view, &doc.order, {build_label = preview_label, label_data = v})
-	ui.json_apply(s, v)
+	Apply :: struct { detail: ^Net_Detail, state: ^ui.State, key: [3]u64 }
+	if apply := memory.new(Apply, ui.frame_effect_allocator()) or_else nil; apply != nil {
+		apply^ = {d, s, d.cache_key}
+		ui.frame_effect(window_own(the_app), apply, proc(data: rawptr) {
+				apply := (^Apply)(data)
+				if apply.detail.cache_key == apply.key { ui.json_apply(apply.state, &apply.detail.json_view) }
+			})
+	}
 	menu_key := fmt.temp("###dt_nd_jmenu_{}_{}", e.id, e.body.count)
 	if v.tree.menu >= 0 && v.tree.menu < doc.order.objects.count {
 		d.json_menu = int(doc.order.objects.data[v.tree.menu])
@@ -842,10 +867,10 @@ preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
 }
 
 @(private = "file")
-detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	if net_preview(app, d, e) do return
+detail_preview :: proc(app: ^App, tab: ^Tab, d: ^Net_Detail, e: ^Net_Entry) {
+	if net_preview(app, tab, d, e) do return
 	if e.body.count == 0 && e.type != .Img {
-		detail_response(app, d, e)
+		detail_response(app, tab, d, e)
 		return
 	}
 	switch {
@@ -855,7 +880,7 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		preview_image(app, d, e)
 	case d.binary: hex_view(d, e)
 	case:
-		detail_response(app, d, e)
+		detail_response(app, tab, d, e)
 	}
 }
 
@@ -967,7 +992,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		if dt_btn("###dt_nm_copy", .Copy, tooltip = "Copy the messages shown", enabled = e.msgs.count > 0).clicked {
 			b := strings.builder_make(0, context.temp_allocator)
 
-			for i in collections.to_slice(&d.msg_rows) { strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); strings.builder_write_byte(&b, '\n') }
+			for i in collections.to_slice(&d.msg_rows) { _, _ = strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); _ = strings.builder_write_byte(&b, '\n') }
 
 			clip_set(strings.to_string(&b))
 		}
@@ -1010,7 +1035,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 			if d.msg_mode == 1 && !m.out do continue
 			if d.msg_mode == 2 && m.out do continue
 			if active && !dt_filter_match(&d.msg_filter, m.text) && !dt_filter_match(&d.msg_filter, m.name) { continue }
-			collections.append(&d.msg_rows, i)
+			_ = collections.append(&d.msg_rows, i)
 		}
 	}
 	n := d.msg_rows.count
@@ -1081,7 +1106,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		if ui.menu_item("Copy all messages shown###dt_nm_ca", icon = lucide.COPY).clicked {
 			b := strings.builder_make(0, context.temp_allocator)
 
-			for i in collections.to_slice(&d.msg_rows) { strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); strings.builder_write_byte(&b, '\n') }
+			for i in collections.to_slice(&d.msg_rows) { _, _ = strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); _ = strings.builder_write_byte(&b, '\n') }
 
 			clip_set(strings.to_string(&b))
 		}

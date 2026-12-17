@@ -193,7 +193,7 @@ tests_of_a_file_are_read_from_its_declarations :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
 	root := fmt.temp("{}/cache_test_tests_{}", TEMP_DIR, os.pid())
 	_     = os.make_directory_all(root)
-	defer os.remove_all(root)
+	defer _ = os.remove_all(root)
 	path := fmt.temp("{}/subject.fm", root)
 	_     = os.write_entire_file(path, transmute([]u8)("#+private file\n#module p\n\n#import \"std:testing\"\n\n// @(test)\n// commented_out :: proc(t: ^testing.T) {}\n\n@(test)\nfirst :: proc(t: ^testing.T) {}\n\nhelper :: proc() {}\n\n@(test, private)\nsecond :: proc(t: ^testing.T) { s := `@(test)\nin_a_string :: proc`; _ = s }\n"))
 	names, why := declared_tests(path)
@@ -211,7 +211,7 @@ the_globals_are_the_mutable_declarations_of_the_top_level :: proc(t: ^testing.T)
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
 	root := fmt.temp("{}/lint_test_{}", TEMP_DIR, os.pid())
 	_     = os.make_directory_all(root)
-	defer os.remove_all(root)
+	defer _ = os.remove_all(root)
 	_ = os.write_entire_file(fmt.temp("{}/a.fm", root), transmute([]u8)("#module p\nCONSTANT :: 1\nglobal := 2\nmany, more: int\n@(private)\nmarked: bool\nfunction :: proc() { inside := 1; _ = inside }\n#if true {\n\tin_when: int\n}\nText := `{`\nafter_text: int\n@(thread_local)\nper_thread: int\n@(private = \"file\", thread_local)\nalso_per_thread: int\n"))
 	_ = os.write_entire_file(fmt.temp("{}/b_test.fm", root), transmute([]u8)("#module p\nof_a_test: int\n"))
 	names: collections.Array(string)
@@ -219,8 +219,8 @@ the_globals_are_the_mutable_declarations_of_the_top_level :: proc(t: ^testing.T)
 	thread_names: collections.Array(string)
 
 	for g in find_globals(root) {
-		if g.test { collections.append(&test_names, g.name) } else { collections.append(&names, g.name) }
-		if g.thread_local { collections.append(&thread_names, g.name) }
+		if g.test { _ = collections.append(&test_names, g.name) } else { _ = collections.append(&names, g.name) }
+		if g.thread_local { _ = collections.append(&thread_names, g.name) }
 	}
 
 	want := []string {"global", "many", "more", "marked", "in_when", "Text", "after_text", "per_thread", "also_per_thread"} // (a `#if` block's too)
@@ -239,13 +239,13 @@ the_code_a_test_file_runs_at_every_start_is_found :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
 	root := fmt.temp("{}/lint_inits_test_{}", TEMP_DIR, os.pid())
 	_     = os.make_directory_all(fmt.temp("{}/sub", root))
-	defer os.remove_all(root)
+	defer _ = os.remove_all(root)
 	_ = os.write_entire_file(fmt.temp("{}/sub/a_test.fm", root), transmute([]u8)("#module p\n@(init)\nfirst :: proc \"contextless\" () {}\n@(private = \"file\", init)\nsecond :: proc \"contextless\" () {}\n@fini\nthird :: proc \"contextless\" () {}\ncalled := make_it()\nnested := Thing{f = g(1)}\n#if true {\n\tin_when := h()\n}\nCONSTANT :: 3\ndata := [2]int{1, 2}\nlater := proc() { make_it() }\ntyped: int\n@(test)\nits_test :: proc(t: ^testing.T) { inside := make_it(); _ = inside }\n"))
 	_ = os.write_entire_file(fmt.temp("{}/b.fm", root), transmute([]u8)("#module p\n@(init)\nof_the_product :: proc \"contextless\" () {}\nalso := make_it()\n"))
 	names: collections.Array(string)
 
 	for f in find_test_inits({ root }) {
-		collections.append(&names, f.name)
+		_ = collections.append(&names, f.name)
 		if f.name == "called" { testing.expect_value(t, f.line, 8) }
 	}
 
@@ -282,7 +282,7 @@ a_unicode_case_call_passes_only_listed :: proc(t: ^testing.T) {
 	_     = os.make_directory_all(fmt.temp("{}/src/page", root))
 	_     = os.make_directory_all(fmt.temp("{}/src/tools/x", root))
 	_     = os.make_directory_all(fmt.temp("{}/tools", root))
-	defer os.remove_all(root)
+	defer _ = os.remove_all(root)
 	_     = os.write_entire_file(fmt.temp("{}/src/page/a.fm", root), transmute([]u8)("#module page\n// strings.to_lower: a comment\nis_div :: proc(s: string) -> bool { return  strings.equal_fold(s,\"d iv\") }\n"))
 	_     = os.write_entire_file(fmt.temp("{}/src/tools/x/x.fm", root), transmute([]u8)("#module x\nlow :: proc(s: string) -> string { return strings.to_lower(s) }\n"))
 	uses := find_unicode_case(root, {"src"}, {"src/tools"})

@@ -48,7 +48,7 @@ perf_add :: proc(p: ^Page, e: Perf_Entry) {
 
 	for i > 0 && w.perf.data[i - 1].start > e.start { i -= 1 }
 
-	collections.insert(&w.perf, i, Perf_Entry {name = (strings.clone(e.name, context.allocator) or_else ""), kind = e.kind, start = e.start, duration = e.duration})
+	_ = collections.insert(&w.perf, i, Perf_Entry {name = (strings.clone(e.name, context.allocator) or_else ""), kind = e.kind, start = e.start, duration = e.duration})
 }
 
 // The most recent mark called `name`.
@@ -144,13 +144,13 @@ api_host_performance_entry_duration :: proc(c: ^Call, name: string, entry_type: 
 api_host_performance_entry_name :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (string, Api_Error) {
 	e := perf_find(c.page, name, i32(entry_type), index)
 	if e == nil do return "", .Not_Found
-	return e.name, .None
+	return e.name
 }
 
 api_host_performance_entry_type :: proc(c: ^Call, name: string, entry_type: Api_PerformanceEntryType, index: i32) -> (Api_PerformanceEntryType, Api_Error) {
 	e := perf_find(c.page, name, i32(entry_type), index)
 	if e == nil do return .Any, .Not_Found
-	return e.kind == .Mark ? .Mark: .Measure, .None
+	return e.kind == .Mark ? .Mark: .Measure
 }
 
 api_host_performance_clear_marks :: proc(c: ^Call, name: string) { perf_clear(c.page, name, .Mark) }

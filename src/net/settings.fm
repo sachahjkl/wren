@@ -179,10 +179,10 @@ hosts_lines :: proc(pref: string, allocator: Allocator = context.allocator) -> s
 		for item in (strings.split(pair, ",", context.temp_allocator) or_else nil) {
 			eq := strings.index_byte(item, '=')
 			if eq <= 0 do continue
-			strings.builder_write_string(&b, item[:eq])
-			strings.builder_write_byte(&b, ' ')
-			strings.builder_write_string(&b, item[eq + 1:])
-			strings.builder_write_byte(&b, '\n')
+			_, _ = strings.builder_write_string(&b, item[:eq])
+			_ = strings.builder_write_byte(&b, ' ')
+			_, _ = strings.builder_write_string(&b, item[eq + 1:])
+			_ = strings.builder_write_byte(&b, '\n')
 		}
 	}
 

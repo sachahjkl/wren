@@ -11,12 +11,14 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "std:collections"
+#import "std:memory"
 
 storage_access_shell_init :: proc(app: ^App) {
 	app.pages.storage_access_embedder = {ask = storage_access_shell_ask, user = app}
 }
 
 storage_access_shell_destroy :: proc(app: ^App) {
+	ui.frame_effects_cancel(&app.sa_queue)
 	app.pages.storage_access_embedder = {}
 
 	for r in collections.to_slice(&app.sa_queue) { page.storage_access_done(r, false) }
@@ -29,7 +31,7 @@ storage_access_shell_destroy :: proc(app: ^App) {
 storage_access_shell_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Storage_Access_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
-	case "": collections.append(&app.sa_queue, req)
+	case "": _ = collections.append(&app.sa_queue, req)
 	case "cancel": page.storage_access_done(req, false)
 	case: page.storage_access_done(req, true)
 	}
@@ -39,14 +41,23 @@ storage_access_shell_ask :: proc(user: rawptr, _: ^page.Page, req: ^page.Storage
 // Each frame of each window: the answer to the first request waiting goes to its frame, then the prompt shows the next
 // one.
 storage_access_shell_build :: proc(app: ^App) {
+	next := 0
 	if code, key, ok := window_view_ended(app, &app.sa_view, STORAGE_ACCESS_VIEW); ok && app.sa_queue.count > 0 && key == u64(uintptr(app.sa_queue.data[0])) {
-		req := app.sa_queue.data[0]
-		collections.ordered_remove(&app.sa_queue, 0)
-		// (Escape, the close cross, a click outside: blocked)
-		page.storage_access_done(req, code == int(Permission_Answer.Allow))
-		request_frames(app, 2)
+		Effect :: struct { app: ^App, request: ^page.Storage_Access_Ask, granted: bool }
+		if effect := memory.new(Effect, ui.frame_effect_allocator()) or_else nil; effect != nil {
+			effect^ = {app, app.sa_queue.data[0], code == int(Permission_Answer.Allow)}
+			next = 1
+			ui.frame_effect(&app.sa_queue, effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					queue := &effect.app.sa_queue
+					if queue.count == 0 || queue.data[0] != effect.request do return
+					collections.ordered_remove(queue, 0)
+					page.storage_access_done(effect.request, effect.granted)
+					request_frames(effect.app, 2)
+				})
+		}
 	}
-	head: ^page.Storage_Access_Ask = app.sa_queue.count > 0 ?app.sa_queue.data[0]: nil
+	head: ^page.Storage_Access_Ask = app.sa_queue.count > next ?app.sa_queue.data[next]: nil
 	window_view_follow(app, &app.sa_view, STORAGE_ACCESS_VIEW, head, u64(uintptr(head)))
 }
 

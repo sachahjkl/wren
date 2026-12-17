@@ -216,6 +216,7 @@ App :: struct {
 	favs:      Favicons, // favicon.odin: the tabs' icons
 	bf:        Bfcache, // bfcache.odin: the back/forward cache of the tabs
 	dls:       Downloads, // download.odin: the profile's downloads
+	system_downloads: string,
 	sengines:  Search_Engines, // search_engines.odin: the profile's search engines
 	hcfg:      History_Settings, // history_settings.odin
 	updates:   prefs_page.Updates, // updates.odin: the toolkit's updater (nil where Wren does not update itself)
@@ -229,6 +230,7 @@ App :: struct {
 	tab_drag:  Tab_Drag, // tab_drag.odin: the tab being dragged
 	tab_drop_span: [2]time.Monotonic_Instant, // tab_drag.odin: when the last tab's drag of the system ran (its queued Drop_* events)
 	closed:        Closed_Tabs, // closed_tabs.odin: what was closed, to reopen
+	site_requests: Site_Requests,
 	session_last:  string, // session.odin: the session written last (nothing is written when it did not change)
 	rest_text:     string, // session.odin: a session whose windows from rest_from on are still to open
 	rest_from:     int,
@@ -245,10 +247,12 @@ App :: struct {
 	smooth_cfg:     Smooth_Settings, // smooth_scroll.odin
 	session_cfg:    Session_Settings, // session.odin
 	demos_cfg:      Demos_Settings, // demos.odin
+	demo_files:     Demo_Files,
 	license_cfg:    License_Settings, // license_shell.odin
 	desktop_cfg:    Desktop_Settings, // desktop_shell.odin
 	font_cfg:       Font_Generics_Settings, // font_settings.odin
 	devtools_cfg:   Devtools_Settings, // devtools.odin
+	dev_property_names: []string,
 	net_prefs:      Net_Prefs, // devtools_net_model.odin
 	vfast:         Video_Fast, // video_fast_path.odin: what each video drew in the last page frame
 	emoji_applied: string, // font_settings.odin: what the font state has: a path (heap), EMOJI_BUILTIN, or "" for none
@@ -281,6 +285,7 @@ App :: struct {
 	frame_views:     collections.Map(^page.Page, ^Page_View), // frames_shell.odin: the views of the frames (iframes) of the pages
 	paint_stack:     collections.Array(^page.Page), // frames_shell.odin: the documents being painted, innermost last
 	os_anim:         Os_Anim, // os_settings.odin
+	frame_wall_ms:   i64,
 	look_watch:      Look_Watch, // appearance_windows.odin: the system's colours, read and watched
 	con_prefs:       Con_Prefs, // devtools_console_log.odin
 	tcfg:       Tree_Settings, // history_tree.odin
@@ -338,7 +343,7 @@ the_app: ^App
 
 clip_get :: proc() -> string { return platform.get_clipboard(active_window(the_app).win, context.temp_allocator) }
 
-clip_set :: proc(text: string) { platform.set_clipboard(active_window(the_app).win, text) }
+clip_set :: proc(text: string) { _ = platform.clipboard_set_later(active_window(the_app).win, {.text}) }
 
 current_tab :: proc(app: ^App) -> ^Tab {
 	w := active_window(app)
@@ -370,6 +375,17 @@ tab_open_new :: proc(app: ^App) -> ^Tab {
 	return t
 }
 
+tab_open_new_after_build :: proc(app: ^App, group: u64 = 0) {
+	Effect :: struct { app: ^App, group: u64 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, group}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_open_new(effect.app)
+			if effect.group != 0 { tab_group_add(effect.app, tab, effect.group) }
+		})
+}
+
 // The tab of a frame or a page view: not in the strip nor in tab_ids, its id from the frames' own range (frames_shell.odin).
 tab_alloc_frame :: proc(id: u64) -> ^Tab {
 	t := (memory.new(Tab, context.allocator) or_else nil)
@@ -392,15 +408,17 @@ tab_alloc :: proc() -> ^Tab {
 // and, given a window, the end of its strip (nil: no strip, as an offscreen document). tab_new and every harness that
 // makes tabs come through here, so an invariant of the App's tabs is kept in one place.
 tab_adopt :: proc(app: ^App, w: ^Browser_Window, t: ^Tab) {
-	if w != nil { collections.append(&w.tabs, t) }
+	if w != nil { _ = collections.append(&w.tabs, t) }
 	if (app.tab_ids.entries == nil) { app.tab_ids = collections.map_make(u64, ^Tab, 0, context.allocator) }
-	collections.set(&app.tab_ids, t.id, t)
+	_ = collections.set(&app.tab_ids, t.id, t)
+	urlbar_tabs_changed(app)
 }
 
 // The tab leaves the map of ids (first: what its scope's closing ends looks its tab up and finds none).
 @(private = "file")
 tab_forget :: proc(app: ^App, t: ^Tab) {
 	collections.remove(&app.tab_ids, t.id)
+	urlbar_tabs_changed(app)
 	if app.tab_ids.count == 0 { collections.destroy(&app.tab_ids); app.tab_ids = {} } // (made again by the next tab: nothing left over at the end)
 }
 
@@ -559,6 +577,7 @@ navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, us
 	}
 	if verdict.refuse != "" { nav_refused(t, from, target, verdict.refuse); return false }
 	accepted = true // (from here on the early returns of the built-in pages are acceptances)
+	defer urlbar_tabs_changed(app)
 	address_let_go(app, t)
 	target = verdict.address
 	cache_prof_leave(t) // (profile build: what the page cost, http_cache_ui.odin)
@@ -652,7 +671,7 @@ sync_history :: proc(app: ^App, t: ^Tab) {
 	collections.clear(&t.history)
 	tops, cur := page.joint_view(&t.session)
 
-	for e in tops { collections.append(&t.history, (strings.clone(e.url, context.allocator) or_else "")) }
+	for e in tops { _ = collections.append(&t.history, (strings.clone(e.url, context.allocator) or_else "")) }
 
 	t.hist = cur
 	recovery_touch(app) // (every change of a tab's history: a navigation, back, forward, a redirect)
@@ -706,6 +725,7 @@ go_entry :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 same_document_url :: proc(app: ^App, t: ^Tab, address: string) {
 	memory.free(t.url, context.allocator)
 	t.url = (strings.clone(address, context.allocator) or_else "")
+	urlbar_tabs_changed(app)
 	recovery_touch(app)
 }
 
@@ -765,6 +785,7 @@ page_open_window :: proc(_: rawptr, _: ^page.Page, req: page.Open_Request) -> ^p
 	if page.open_is_blank(req.url) {
 		memory.free(t.url, context.allocator)
 		t.url = (strings.clone(req.url, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 	} else {
 		navigate(app, t, req.url, req.source) // (a noreferrer window still sends the Referer: the shell's navigations have no such option)
 	}
@@ -862,6 +883,7 @@ show_error_page :: proc(app: ^App, load: ^Doc_Load, e: Error_Text) {
 	memory.free(t.title, context.allocator)
 	t.title = (strings.clone(title, context.allocator) or_else "")
 	set_status(t, e.headline)
+	urlbar_tabs_changed(app)
 	tab_log(t, .Error, fmt.temp("{}: {}", e.headline, e.detail))
 }
 
@@ -910,6 +932,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		shown := load.view_source ? (strings.concatenate([]string {VIEW_SOURCE, r.url}, context.temp_allocator) or_else ""): r.url
 		memory.free(t.url, context.allocator)
 		t.url = (strings.clone(shown, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 		// an image is shown by a document the browser writes once the image is in (download.odin show_image_document)
 		if load.action == .Image && !load.view_source {
 			nav_to(app, t, .Responded)
@@ -993,6 +1016,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, d: ^page.Parsed_Document) {
 	if title := collapse_title(html.title(p.doc)); title != "" {
 		memory.free(t.title, context.allocator)
 		t.title = (strings.clone(title, context.allocator) or_else "")
+		urlbar_tabs_changed(app)
 	}
 	recovery_touch(app) // (the document is there: its title and, a moment later, where it is scrolled)
 	set_status(t, fmt.temp("HTTP {}{}, {} bytes ({}), {} nodes", load.status, cache_status_suffix(load.from_cache), load.bytes, d.encoding, r.nodes))
@@ -1028,7 +1052,7 @@ start_scripts :: proc(app: ^App, load: ^Doc_Load) {
 		slot     := (memory.new(Script_Slot, context.allocator) or_else nil)
 		slot.load = load
 		slot.url  = (strings.clone(resolved.href, context.allocator) or_else "")
-		collections.append(&load.slots, slot)
+		_ = collections.append(&load.slots, slot)
 		fetch.start(&app.loader, {
 				request = {url = resolved.href, mode = .Cors, credentials = .Same_Origin, destination = .Script, initiator = &p.env, .nonce},
 				on_event = script_event, user = slot, scope = t.nav, collect = true,
@@ -1043,7 +1067,7 @@ script_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 	load := slot.load
 	#partial switch ev.kind {
 	case .Done:
-		collections.append_slice(&slot.bytes, ev.data)
+		_ = collections.append_slice(&slot.bytes, ev.data)
 		slot.state = .Ready
 	case .Failed:
 		tab_log(load.tab, .Error, fmt.temp("module {}: {}", slot.url, ev.detail))
@@ -1165,7 +1189,10 @@ page_column :: proc(app: ^App, t: ^Tab, elem_fs: bool, base_pref: [ui.Axis]ui.Si
 	}
 }
 
-build_ui :: proc(app: ^App) { session_lazy_load(app) // session.odin: a restored tab loads when it is first shown
+build_ui :: proc(app: ^App) {
+	if tab := current_tab(app); tab != nil && tab.lazy {
+		ui.frame_effect(app, app, proc(data: rawptr) { session_lazy_load((^App)(data)) })
+	}
 	palette_frame(app) // palette.odin: the command palette's keys and choice, before the chrome's shortcuts
 	chrome_shortcuts(app)
 	ext_watch(app) // ext_window_api.odin: the extensions' view of the windows, tabs and input changes
@@ -1273,7 +1300,7 @@ page_move_flush :: proc(app: ^App, t: ^Tab, last_move: platform.Event, moves: []
 				delta_ms := time.duration_milliseconds(time.monotonic_diff(m.stamp, last_move.stamp))
 				if delta_ms >= 0 { ts = max(now_ms - delta_ms, 0) }
 			}
-			collections.append(&samples, page.Pointer_Sample {
+			_ = collections.append(&samples, page.Pointer_Sample {
 					x       = f64((m.pos.x - wnd.page_rect.min.x) / scale),
 					y       = f64((m.pos.y - wnd.page_rect.min.y) / scale),
 					mods    = dom_mods(m.mods),
@@ -1347,7 +1374,7 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 		#partial switch ev.kind {
 		case .Mouse_Move:
 			last_move, have_move = ev, true // hit test once after the loop, but retain every move sample for getCoalescedEvents()
-			collections.append(&moves, ev)
+			_ = collections.append(&moves, ev)
 			selection_pointer_move(app, t, ev.pos)
 		case .Scroll:
 			if inside && .Ctrl in ev.mods {
@@ -1445,10 +1472,13 @@ profile_load :: proc(app: ^App) {
 // (at exit) everything is written before it returns.
 profile_save :: proc(app: ^App, force: bool = false) {
 	c, h, pf := profile_paths(app)
-	if force { profile_files_flush(app) } // (first: what follows is written on this thread, after what waited)
 	profile_prefs_save(app, pf) // profile_writes.odin (when the user's layer changed)
 	session_save(app, force) // session.odin (when it changed)
 	profile_stores_save(app, c, h, force) // the cookies and the HSTS hosts
+	if force {
+		if profile_pool_ready(app) { host.blocking_settle(&app.blocking) }
+		host.file_writer_flush(&app.writer)
+	}
 }
 
 autosave :: proc(data: rawptr) {
@@ -1490,6 +1520,7 @@ chrome_palette :: proc(app: ^App) -> ui.Palette {
 // The chrome's theme shown (ui.theme_show: applied when the choice, the system's light or dark or the blend space
 // changed), and the base style of its boxes: every frame, full or chrome only.
 chrome_frame_style :: proc(app: ^App) -> ui.Style {
+	app.frame_wall_ms = cookies.now_ms()
 	wnd := active_window(app)
 	// (the user's themes, read again when their file changed: theme_show compares the theme's colours too, and shows them)
 	_ = prefs_page.themes_file_poll(&app.themes_file, wnd.ui)
@@ -1761,7 +1792,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 extract_switch :: proc(args: []string, flag: string) -> (found: bool, rest: collections.Array(string)) {
 	rest = collections.array_make(string, 0, context.temp_allocator)
 
-	for a in args { if a == flag { found = true } else { collections.append(&rest, a) } }
+	for a in args { if a == flag { found = true } else { _ = collections.append(&rest, a) } }
 
 	return
 }
@@ -1772,7 +1803,7 @@ extract_flag :: proc(args: []string, flag: string) -> (value: string, rest: coll
 
 	for i := 0; i < len(args); i += 1 {
 		if args[i] == flag && i + 1 < len(args) { value = args[i + 1]; i += 1; continue }
-		collections.append(&rest, args[i])
+		_ = collections.append(&rest, args[i])
 	}
 
 	return
@@ -1813,7 +1844,7 @@ headless_software: bool // (read once, by the app_start of this thread)
 
 @(private = "file")
 Start_Cleanup :: enum u8 {
-	Recovery,
+	Profile_State,
 	Appearance,
 	Net_Client,
 	Dialogs_And_Loader,
@@ -1826,7 +1857,10 @@ Start_Cleanups :: bit_set[Start_Cleanup; u8]
 
 @(private = "file")
 profile_dir_remove_if_private :: proc(app: ^App) {
-	if app.private { base.remove_tree(app.profile_dir) }
+	if !app.private do return
+	if !host.thread_call(proc(data: rawptr) {
+		_ = base.remove_tree((^string)(data)^)
+	}, &app.profile_dir, "wren-private-end") { log.error("cannot start the private profile cleanup worker") }
 }
 
 // Tears down partially initialized subsystems when app_start fails early, so neither app, the_app, nor background
@@ -1889,7 +1923,10 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 		config_view_destroy(&app.config_view)
 		session_destroy(app)
 	}
-	if .Recovery in done { recovery_destroy() }
+	if .Profile_State in done {
+		views_end(app)
+		recovery_destroy()
+	}
 	if .Renderer_Only in done { render.destroy(&app.r) }
 	if .Dialogs_And_Loader in done { page.settings_destroy(&app.page_settings) }
 	profile_dir_remove_if_private(app)
@@ -1931,36 +1968,25 @@ app_start :: proc(args: []string) -> ^App {
 	cdp_port, cdp_have_port, cdp_address, a9 := cdp_extract_args(collections.to_slice(&a8)) // --remote-debugging-port[=N] / --remote-debugging-address (cdp.odin)
 	app_prefs_begin(app)
 	rest, arg_errors := config.apply_args(&app.prefs, collections.to_slice(&a9), context.temp_allocator) // (read before the first frame)
-	portable_dir     := profile_override == "" ?portable_profile_dir(): "" // a copy with wren.portable beside it keeps its profile beside it (setup.odin)
-	app.portable      = portable_dir != ""
-	move_failed      := ""
-	switch {
-	case profile_override != "": app.profile_dir = (strings.clone(profile_override, context.allocator) or_else "")
-	case app.portable: app.profile_dir = (strings.clone(portable_dir, context.allocator) or_else "")
-	case: app.profile_dir, move_failed = profile_folder_move(context.allocator) // profile_folder.odin
+	folder := Profile_Folder {.app, override = profile_override, .private_mode}
+	started := host.thread_call(startup_folder, &folder, "wren-profile-folder")
+	if folder.has_log { ctx := context; ctx.logger = folder.logger; context = ctx }
+	if folder.move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", folder.move_failed)) }
+	memory.free(folder.move_failed, context.allocator)
+	if !started || app.profile_dir == "" {
+		start_error_report("cannot prepare the browser profile", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
 	}
-	// program_log.odin: <profile>/logs/wren.log, the user's profile even for a private Wren (its own goes at its end)
-	logger, has_log := program_log_install(app.profile_dir)
-	if has_log { _ctx_0 := context; _ctx_0.logger = logger; context = _ctx_0 }
-	if move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", move_failed)) }
-	memory.free(move_failed, context.allocator)
-	if private_mode {
-		// a profile of its own in the temporary folder, with the user's settings copied in (private_browsing.odin)
-		if dir := private_profile_make(app.profile_dir); dir != "" {
-			memory.free(app.profile_dir, context.allocator)
-			app.profile_dir = dir
-			app.private     = true
-			no_single       = true
-		}
-	}
-	_ = os.make_directory_all(app.profile_dir)
+	if app.private { no_single = true }
 	net.user_agent_product = "Wren/" + APP_VERSION
-	crash_report_install(app, logger.data) // crash_report.odin: a crash leaves its report and a minidump in <profile>/crashes, with the log's last lines
+	crash_report_install(app, folder.logger.data)
 	end_signal_install(app) // (after the crash handler: these signals end the browser cleanly, its session saved)
-	_, _, prefs_file := profile_paths(app)
-	config.load_file(&app.prefs, prefs_file, .User)
-	if policy_file == "" { policy_file = default_policy_file(process.executable_path(context.temp_allocator)) } // beside the program, not in the working directory (policy_file.odin)
-	if policy_file != "" { config.load_file(&app.prefs, policy_file, .Policy) }
+	if !startup_preferences(app, policy_file) {
+		start_error_report("cannot start the preferences worker", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
+	}
 	app_prefs_register(app) // (and a private Wren's own values)
 	app_settings_read(app)
 	prof_mark(.Prefs)
@@ -1975,8 +2001,12 @@ app_start :: proc(args: []string) -> ^App {
 	host.phase("instance_early")
 	instance_early(app, collections.to_slice(&rest), setup_requested, new_window || no_single, remote_asked || headless_mode || hidden_mode || cdp_have_port) // (a driven window is its own: it never hands its addresses to the user's Wren)   // instance_shell.odin: a second start hands over to the first and ends here
 	desktop_early_init() // the windows' AppUserModelID, before the first one exists
-	recovery_start(app) // crash_recovery.odin: how the last run ended, and this run's marker
-	done += {.Recovery}
+	if !startup_profile_state(app, instance_owns_profile()) {
+		start_error_report("cannot start the profile worker", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
+	}
+	done += {.Profile_State}
 
 	// Start-up order: the renderer's start-up is by far the longest step, and most of it is the graphics device (the
 	// driver's first load in the process). The device is made on a thread of its own from here (render.preload_device:
@@ -2151,6 +2181,7 @@ app_start :: proc(args: []string) -> ^App {
 	setup_startup(app, profile_override != "", setup_requested) // setup.odin: a copy that is not the installed one is offered Setup; --setup opens it
 	updates_start(app) // updates.odin: the toolkit's updater, waiting (it checks by itself only in the installed copy, with update.auto on)
 	whats_new_after_update(app) // settings_page.odin: the first start of a new version says so, and opens What's new on a click
+	closed_load(app)
 	host.phase("first windows")
 	app.last_tick = time.monotonic_now()
 	window_invalidate(active_window(app), .Chrome)
@@ -2166,6 +2197,7 @@ app_start :: proc(args: []string) -> ^App {
 // false: it has been told to end (app_stop next).
 app_turn :: proc(app: ^App) -> bool {
 	end_signal_check(app) // end_signal_<os>.odin: SIGTERM, SIGINT, SIGHUP close the browser as its last window would
+	urlbar_tick(app)
 	if !windows_pass(app) do return false // windows.odin: a frame for each window that has a cause, then of its views' windows (views_external.odin)
 	profile_prefs_sync(app) // catches resets, imports, and locked-layer user edits whose user_version bumped outside apply_prefs
 	memcheck_drive(app) // memcheck.odin: the check build's script, if any
@@ -2197,6 +2229,13 @@ app_stop :: proc(app: ^App, process_ends: bool = false) {
 	host.shutdown_step("desktop_shell_shutdown")
 	desktop_shell_shutdown(app) // desktop_shell.odin: a job still out finishes
 	host.shutdown_step("shell_frames_destroy")
+	site_requests_stop(app)
+	ui.frame_effects_cancel(app)
+	ui.frame_effects_cancel(&app.recovery)
+	ui.frame_effects_cancel(&app.bl.b)
+	ui.frame_effects_cancel(&app.notes)
+	ui.frame_effects_cancel(&app.ext)
+	ui.frame_effects_cancel(&app.pages)
 	shell_frames_destroy(app) // (no chrome frame from here on: the pages' last scripts run unpreempted)
 	fullscreen_shell_destroy(app) // (the pages closing below do not restore a window that is going away)
 	sw_shell_destroy(app)

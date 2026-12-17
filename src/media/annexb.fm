@@ -25,8 +25,8 @@ avcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 			pos += 2
 			if pos + l > len(config) do return collections.to_slice(&out)
 			sc := START_CODE
-			collections.append_slice(&out, sc)
-			collections.append_slice(&out, config[pos:pos + l])
+			_ = collections.append_slice(&out, sc)
+			_ = collections.append_slice(&out, config[pos:pos + l])
 			pos += l
 		}
 	}
@@ -52,8 +52,8 @@ hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 			pos += 2
 			if pos + l > len(config) do return collections.to_slice(&out)
 			sc := START_CODE
-			collections.append_slice(&out, sc)
-			collections.append_slice(&out, config[pos:pos + l])
+			_ = collections.append_slice(&out, sc)
+			_ = collections.append_slice(&out, config[pos:pos + l])
 			pos += l
 		}
 	}
@@ -65,7 +65,7 @@ hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 // when given (keyframes). false: a length runs past the sample (corrupt).
 length_to_annexb :: proc(sample: []u8, nal_len: int, prefix: []u8, out: ^collections.Array(u8)) -> bool {
 	if nal_len < 1 || nal_len > 4 do return false
-	if len(prefix) > 0 { collections.append_slice(out, prefix) }
+	if len(prefix) > 0 { _ = collections.append_slice(out, prefix) }
 	pos := 0
 
 	for pos + nal_len <= len(sample) {
@@ -76,8 +76,8 @@ length_to_annexb :: proc(sample: []u8, nal_len: int, prefix: []u8, out: ^collect
 		pos += nal_len
 		if l < 0 || pos + l > len(sample) do return false
 		sc := START_CODE
-		collections.append_slice(out, sc)
-		collections.append_slice(out, sample[pos:pos + l])
+		_ = collections.append_slice(out, sc)
+		_ = collections.append_slice(out, sample[pos:pos + l])
 		pos += l
 	}
 

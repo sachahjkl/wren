@@ -162,10 +162,10 @@ ctor_decode :: proc(input: string, allocator: Allocator = context.temp_allocator
 	for i < len(input) {
 		r, w := utf8.decode_rune_in_string(input[i:])
 		if w == 0 { w = 1 }
-		collections.append(&rs, r); collections.append(&off, i); i += w
+		_ = collections.append(&rs, r); _ = collections.append(&off, i); i += w
 	}
 
-	collections.append(&off, len(input))
+	_ = collections.append(&off, len(input))
 	return collections.to_slice(&rs), collections.to_slice(&off)
 }
 

@@ -96,6 +96,25 @@ command_run :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
 	if c == nil || c.run == nil || !command_enabled(app, t, c) do return false
 	// during a chrome frame (shell_frames.odin) once the page holding the thread is done, but what acts on the chrome alone
 	if shell_nested() && !c.chrome_only { shell_defer({ kind = .Command, tab = t != nil ?t.id: 0, text = (strings.clone(c.id, context.allocator) or_else "") }); return true }
+	if ui.frame_effects_deferred() && !c.chrome_only {
+		Effect :: struct { app: ^App, tab: u64, command_id: string }
+		allocator := ui.frame_effect_allocator()
+		effect := memory.new(Effect, allocator) or { return false }
+		id := strings.clone(c.id, allocator) or { return false }
+		effect^ = {app, t.id if t != nil else 0, id}
+		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				app := effect.app
+				tab := tab_find(app, effect.tab)
+				if effect.tab != 0 && tab == nil do return
+				cmd := command(app, effect.command_id)
+				if cmd != nil && cmd.run != nil && command_enabled(app, tab, cmd) {
+					cmd.run(app, tab, cmd)
+					request_frames(app, 2)
+				}
+			})
+		return true
+	}
 	c.run(app, t, c)
 	request_frames(app, 2)
 	return true
@@ -119,14 +138,14 @@ command_id_part :: proc(name: string, allocator: Allocator = context.allocator) 
 
 	outer: for r in name {
 		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-': strings.builder_write_rune(&b, rune(u32(r)))
-		case r >= 'A' && r <= 'Z': strings.builder_write_rune(&b, rune(u32(r + ('a' - 'A'))))
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-': _, _ = strings.builder_write_rune(&b, rune(u32(r)))
+		case r >= 'A' && r <= 'Z': _, _ = strings.builder_write_rune(&b, rune(u32(r + ('a' - 'A'))))
 		case:
 			folds := FOLDS
 
-			for f in folds { if strings.contains_rune(f.from, r) { strings.builder_write_byte(&b, f.to); continue outer } }
+			for f in folds { if strings.contains_rune(f.from, r) { _ = strings.builder_write_byte(&b, f.to); continue outer } }
 
-			strings.builder_write_byte(&b, '_')
+			_ = strings.builder_write_byte(&b, '_')
 		}
 	}
 
@@ -230,10 +249,10 @@ Command_Def :: struct {
 // Registers a command: its name is new, its icon comes from command_icons.odin.
 command_add :: proc(r: ^Command_Registry, c: Command) {
 	assert(!collections.has(&r.index, c.id), "commands: duplicate name")
-	collections.set(&r.index, c.id, r.list.count)
+	_ = collections.set(&r.index, c.id, r.list.count)
 	c     := c
 	c.icon = command_icon(c.id)
-	collections.append(&r.list, c)
+	_ = collections.append(&r.list, c)
 }
 
 @(private)
@@ -668,7 +687,7 @@ site_list :: proc(v: string, allocator: Allocator = context.temp_allocator) -> [
 		i    := strings.index_any(rest, ", \t;")
 		item := strings.trim_space(i < 0 ?rest: rest[:i])
 		rest  = i < 0 ?"": rest[i + 1:]
-		if item != "" { collections.append(&out, base.ascii_lower_clone(item, allocator)) }
+		if item != "" { _ = collections.append(&out, base.ascii_lower_clone(item, allocator)) }
 	}
 
 	return collections.to_slice(&out)
@@ -695,10 +714,10 @@ site_list_edit :: proc(list, host: string, add: bool, allocator: Allocator = con
 
 	for s in site_list(list) {
 		if s == host { found = true; if !add do continue }
-		collections.append(&items, s)
+		_ = collections.append(&items, s)
 	}
 
-	if add && !found { collections.append(&items, host) }
+	if add && !found { _ = collections.append(&items, host) }
 	return (strings.join(collections.to_slice(&items), ", ", allocator) or_else "")
 }
 

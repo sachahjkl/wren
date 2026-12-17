@@ -349,7 +349,7 @@ vary_names :: proc(resp: http.Headers, allocator: Allocator = context.temp_alloc
 
 			for o in collections.to_slice(&out) { if o == l { dup = true; break } }
 
-			if !dup { collections.append(&out, l) }
+			if !dup { _ = collections.append(&out, l) }
 		}
 	}
 
@@ -366,8 +366,8 @@ vary_value :: proc(req: http.Headers, name: string, allocator: Allocator = conte
 
 	for v in vals {
 		for part in (strings.split(v, ",", context.temp_allocator) or_else nil) {
-			if n > 0 { strings.builder_write_byte(&sb, ',') }
-			strings.builder_write_string(&sb, strings.trim_space(part))
+			if n > 0 { _ = strings.builder_write_byte(&sb, ',') }
+			_, _ = strings.builder_write_string(&sb, strings.trim_space(part))
 			n += 1
 		}
 	}

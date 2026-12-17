@@ -63,7 +63,7 @@ id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) ->
 	case json.Float: return fmt.to_string("{}", x, allocator = allocator)
 	case json.String:
 		b := strings.builder_make(0, allocator)
-		base.write_json_string(&b, string(x))
+		_ = base.write_json_string(&b, string(x))
 		return strings.to_string(&b)
 	}
 	return "null"
@@ -80,10 +80,10 @@ response_ok :: proc(id, result: string, allocator: Allocator = context.temp_allo
 // `data`: JSON text or "".
 response_error :: proc(id: string, code: int, message: string, data: string = "", allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
-	fmt.write(&b, `{{"id":{},"error":{{"code":{},"message":`, id, code)
-	base.write_json_string(&b, message)
-	if data != "" { strings.builder_write_string(&b, `,"data":`); strings.builder_write_string(&b, data) }
-	strings.builder_write_string(&b, "}}")
+	_, _ = fmt.write(&b, `{{"id":{},"error":{{"code":{},"message":`, id, code)
+	_ = base.write_json_string(&b, message)
+	if data != "" { _, _ = strings.builder_write_string(&b, `,"data":`); _, _ = strings.builder_write_string(&b, data) }
+	_, _ = strings.builder_write_string(&b, "}}")
 	return strings.to_string(&b)
 }
 

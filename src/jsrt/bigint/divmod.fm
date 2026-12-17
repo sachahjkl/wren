@@ -172,11 +172,10 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 	} else {
 		for i in 0..<n {
 			lo := Dlimb(un[i]) >> shift
-			hi: Dlimb
-			if i + 1 < n {
-				hi = Dlimb(un[i + 1]) << (LIMB_BITS - shift)
+			hi: Dlimb = if i + 1 < n {
+				Dlimb(un[i + 1]) << (LIMB_BITS - shift)
 			} else {
-				hi = Dlimb(un[n]) << (LIMB_BITS - shift)
+				Dlimb(un[n]) << (LIMB_BITS - shift)
 			}
 			rr[i] = Limb(lo | hi)
 		}

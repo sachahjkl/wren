@@ -14,44 +14,61 @@ desktop :: #import "trame:desktop"
 #import "std:collections"
 #import "std:memory"
 
-System_Icon :: struct {
-	tex:   render.Texture, // 0: not there (asked, or none)
-	asked: bool,
-}
-
 System_Icons :: struct {
-	by_key: collections.Map(string, System_Icon), // "<desktop.file_icon_key>@<px>" (keys owned)
+	by_path: collections.Map(string, render.Texture),
+	by_key:  collections.Map(string, render.Texture),
 	jobs:   int, // out on the blocking pool
 }
 
 // The texture of the icon of `path` at `px` pixels (0: not yet, or none: the caller draws its own).
 system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> render.Texture {
-	if path == "" || px <= 0 do return 0
-	key := fmt.temp("{}@{}", desktop.file_icon_key(path, folder, context.temp_allocator), px)
-	if e, ok := collections.get(&app.sysicons.by_key, key); ok { return e.tex }
-	collections.set(&app.sysicons.by_key, (strings.clone(key, base.process_allocator()) or_else ""), {asked = true})
-	Job :: struct { app: ^App, key, path: string, folder: bool, px: int, icon: desktop.File_Icon, ok: bool }
-	j := (memory.new(Job, base.process_allocator()) or_else nil)
-	j^ = {.app, key = (strings.clone(key, base.process_allocator()) or_else ""), path = (strings.clone(path, base.process_allocator()) or_else ""), .folder, .px}
+	if path == "" || px <= 0 || !profile_pool_ready(app) do return 0
+	lookup := fmt.temp("{}@{}:{}", folder, px, path)
+	if texture, found := collections.get(&app.sysicons.by_path, lookup); found { return texture }
+	allocator := base.process_allocator()
+	owned_lookup := strings.clone(lookup, allocator) or { return 0 }
+	if collections.set(&app.sysicons.by_path, owned_lookup, 0) != .None {
+		memory.free(owned_lookup, allocator)
+		return 0
+	}
+	Job :: struct { app: ^App, lookup, key, path: string, folder: bool, px: int, icon: desktop.File_Icon, ok: bool }
+	job := memory.new(Job, allocator) or { return 0 }
+	owned_path := strings.clone(path, allocator) or { memory.free(job, allocator); return 0 }
+	job^ = {.app, lookup = owned_lookup, path = owned_path, .folder, .px}
+	discard :: proc(data: rawptr) {
+		job := (^Job)(data)
+		job.app.sysicons.jobs -= 1
+		desktop.file_icon_destroy(&job.icon, base.process_allocator())
+		memory.free(job.key, base.process_allocator())
+		memory.free(job.path, base.process_allocator())
+		memory.free(job, base.process_allocator())
+	}
 	app.sysicons.jobs += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 			j := (^Job)(data)
+			key := desktop.file_icon_key(j.path, j.folder, context.temp_allocator)
+			j.key = strings.clone(fmt.temp("{}@{}", key, j.px), base.process_allocator()) or_else ""
 			j.icon, j.ok = desktop.file_icon(j.path, j.folder, j.px, allocator = base.process_allocator())
-			memory.free_all(context.temp_allocator)
 		}, proc(data: rawptr) {
 			j   := (^Job)(data)
 			app := j.app
-			app.sysicons.jobs -= 1
-			if j.ok && j.icon.size.x > 0 && j.icon.size.y > 0 && len(j.icon.rgba) >= j.icon.size.x * j.icon.size.y * 4 {
-				tex := render.create_texture_rgba(&app.r, j.icon.size.x, j.icon.size.y)
-				render.update_texture_rgba(&app.r, tex, 0, 0, j.icon.size.x, j.icon.size.y, j.icon.rgba)
-				if e := collections.get_ptr(&app.sysicons.by_key, j.key); e != nil { e.tex = tex } else { render.destroy_texture(&app.r, tex) }
-				request_frames(app, 2)
+			defer discard(j)
+			entry := collections.get_ptr(&app.sysicons.by_path, j.lookup)
+			if entry == nil || j.key == "" do return
+			if cached, found := collections.get(&app.sysicons.by_key, j.key); found {
+				entry^ = cached
+			} else if j.ok && j.icon.size.x > 0 && j.icon.size.y > 0 && len(j.icon.rgba) >= j.icon.size.x * j.icon.size.y * 4 {
+				texture := render.create_texture_rgba(&app.r, j.icon.size.x, j.icon.size.y)
+				if collections.set(&app.sysicons.by_key, j.key, texture) != .None {
+					render.destroy_texture(&app.r, texture)
+					return
+				}
+				j.key = ""
+				render.update_texture_rgba(&app.r, texture, 0, 0, j.icon.size.x, j.icon.size.y, j.icon.rgba)
+				entry^ = texture
 			}
-			desktop.file_icon_destroy(&j.icon, base.process_allocator())
-			memory.free(j.key, base.process_allocator()); memory.free(j.path, base.process_allocator())
-			memory.free(j, base.process_allocator())
-		}, j)
+			if entry^ != 0 { request_frames(app, 2) }
+		}, job, discard)
 	return 0
 }
 
@@ -60,10 +77,14 @@ system_icons_destroy :: proc(app: ^App) {
 	for app.sysicons.jobs > 0 { host.blocking_settle(&app.blocking) }
 
 	for _me0 in app.sysicons.by_key.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value;
-		if e.tex != 0 { render.destroy_texture(&app.r, e.tex) }
+		if e != 0 { render.destroy_texture(&app.r, e) }
 		memory.free(k, base.process_allocator())
 	}
 
 	collections.destroy(&app.sysicons.by_key)
+	for slot in app.sysicons.by_path.entries {
+		if slot.state == .Occupied { memory.free(slot.key, base.process_allocator()) }
+	}
+	collections.destroy(&app.sysicons.by_path)
 	app.sysicons = {}
 }

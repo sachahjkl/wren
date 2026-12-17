@@ -93,7 +93,7 @@ selector_list :: proc(p: ^Page, text: string) -> (list: css.Selector_List, ok: b
 		if !good do return nil, false
 		out := collections.array_make(css.Complex, len(l), a)
 
-		for cx in l { if cx.pseudo_element == .None { collections.array_append(&out, cx) } }
+		for cx in l { if cx.pseudo_element == .None { _ = collections.array_append(&out, cx) } }
 
 		return collections.array_to_slice(&out), true
 	}
@@ -113,7 +113,7 @@ selector_list :: proc(p: ^Page, text: string) -> (list: css.Selector_List, ok: b
 		base.arena_destroy(&s.selectors.data[oldest].arena)
 		s.selectors.data[oldest] = e
 	} else {
-		collections.array_append(&s.selectors, e)
+		_ = collections.array_append(&s.selectors, e)
 	}
 	return l, true
 }
@@ -148,7 +148,7 @@ select_in :: proc(p: ^Page, root: base.Handle, list: css.Selector_List, first: b
 		for cur in dom.ids_all(d, id) {
 			if cur == root || !dom.is_ancestor_or_self(d, root, cur) do continue
 			if style.matches_list(&m, cur, list) {
-				collections.array_append(&out, cur)
+				_ = collections.array_append(&out, cur)
 				if first do break
 			}
 		}
@@ -160,7 +160,7 @@ select_in :: proc(p: ^Page, root: base.Handle, list: css.Selector_List, first: b
 		n := dom.get(d, cur)
 		if n.kind != .Element do continue
 		if style.matches_list(&m, cur, list) {
-			collections.array_append(&out, cur)
+			_ = collections.array_append(&out, cur)
 			if first do break
 		}
 	}
@@ -185,14 +185,14 @@ api_host_parent_node_query_selector :: proc(c: ^Call, node: Api_Node, selectors:
 	list, ok := selector_list(c.page, selectors)
 	if !ok { return 0, fail(c, .Syntax, SYNTAX_SELECTOR) }
 	r := select_in(c.page, H(node.handle), list, true)
-	return r.count > 0 ?u64(r.data[0]): 0, .None
+	return r.count > 0 ?u64(r.data[0]): 0
 }
 
 api_host_parent_node_query_selector_all_packed :: proc(c: ^Call, node: Api_Node, selectors: string) -> ([]u8, Api_Error) {
 	list, ok := selector_list(c.page, selectors)
 	if !ok { return nil, fail(c, .Syntax, SYNTAX_SELECTOR) }
 	r := select_in(c.page, H(node.handle), list, false)
-	return pack_handles(collections.array_to_slice(&r)), .None
+	return pack_handles(collections.array_to_slice(&r))
 }
 
 // Handles as 8 little-endian bytes each (temp memory).
@@ -213,7 +213,7 @@ api_host_element_matches :: proc(c: ^Call, element: Api_Element, selectors: stri
 	list, ok := selector_list(c.page, selectors)
 	if !ok { return false, fail(c, .Syntax, SYNTAX_SELECTOR) }
 	m := script_match_ctx(c.page, H(element.handle), H(element.handle))
-	return style.matches_list(&m, H(element.handle), list), .None
+	return style.matches_list(&m, H(element.handle), list)
 }
 
 api_host_element_webkit_matches_selector :: proc(c: ^Call, element: Api_Element, selectors: string) -> (bool, Api_Error) {
@@ -229,11 +229,11 @@ api_host_element_closest :: proc(c: ^Call, element: Api_Element, selectors: stri
 	for cur := H(element.handle); cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
 		if n == nil || n.kind != .Element do break
-		if style.matches_list(&m, cur, list) do return u64(cur), .None
+		if style.matches_list(&m, cur, list) do return u64(cur)
 		cur = n.parent
 	}
 
-	return 0, .None
+	return 0
 }
 
 ////////////////////////////////
@@ -323,7 +323,7 @@ name_walk :: proc(p: ^Page, col: ^Dom_Collection) {
 	d := p.doc
 
 	for cur := dom.next_in_tree(d, col.root, col.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, col.root) {
-		if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_append(&col.items, cur) }
+		if collection_accepts(p, col, cur, dom.get(d, cur)) { _ = collections.array_append(&col.items, cur) }
 	}
 }
 
@@ -354,7 +354,7 @@ split_tokens :: proc(s: string, allocator: Allocator = context.temp_allocator) -
 
 			for x in collections.array_to_slice(&out) { if x == t { dup = true; break } }
 
-			if !dup { collections.array_append(&out, t) }
+			if !dup { _ = collections.array_append(&out, t) }
 		}
 		i = j
 	}
@@ -398,7 +398,7 @@ api_host_collection_create :: proc(c: ^Call, root: Api_Node, kind: i32, arg: str
 		if col.watch_children { dom.child_watch(d, col.root) }
 		if col.watch_name != "" { dom.attr_watch(d, col.watch_name) }
 	}
-	return object_create(c.page, &collection_vt, col, c.owner), .None
+	return object_create(c.page, &collection_vt, col, c.owner)
 }
 
 // Whether the collection's list is still what a walk would find. A collection made for another document than the
@@ -523,10 +523,10 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 	if root == nil do return
 	switch col.kind {
 	case .Child_Nodes:
-		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { collections.array_append(&col.items, ch) }
+		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { _ = collections.array_append(&col.items, ch) }
 	case .Children, .Row_Cells, .Table_Bodies:
 		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-			if collection_accepts(p, col, ch, dom.get(d, ch)) { collections.array_append(&col.items, ch) }
+			if collection_accepts(p, col, ch, dom.get(d, ch)) { _ = collections.array_append(&col.items, ch) }
 		}
 	case .Table_Rows:
 		// the table's rows: in thead, then direct and in tbody children, then in tfoot (HTML §4.9.1)
@@ -536,11 +536,11 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 				if cn.kind != .Element do continue
 				sect := cn.name
 				want := pass == 0 ?sect == "thead": pass == 2 ?sect == "tfoot": sect == "tbody"
-				if pass == 1 && sect == "tr" { collections.array_append(&col.items, ch); continue }
+				if pass == 1 && sect == "tr" { _ = collections.array_append(&col.items, ch); continue }
 				if !want do continue
 
 				for r := cn.first_child; r != base.NIL_HANDLE; r = dom.get(d, r).next {
-					if rn := dom.get(d, r); rn.kind == .Element && rn.name == "tr" { collections.array_append(&col.items, r) }
+					if rn := dom.get(d, r); rn.kind == .Element && rn.name == "tr" { _ = collections.array_append(&col.items, r) }
 				}
 			}
 		}
@@ -549,13 +549,13 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 			collections.array_clear(&col.items)
 
 			for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-				if rn := dom.get(d, ch); rn.kind == .Element && rn.name == "tr" { collections.array_append(&col.items, ch) }
+				if rn := dom.get(d, ch); rn.kind == .Element && rn.name == "tr" { _ = collections.array_append(&col.items, ch) }
 			}
 		}
 	case .Selected_Options:
 		f := page_forms(p)
 
-		for o in forms.select_options_synced(f, col.root) { if forms.option_selected(f, o) { collections.array_append(&col.items, o) } }
+		for o in forms.select_options_synced(f, col.root) { if forms.option_selected(f, o) { _ = collections.array_append(&col.items, o) } }
 	case .Labels:
 		// the label elements of the control's tree whose labeled control it is
 		f   := page_forms(p)
@@ -563,14 +563,14 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 
 		for cur := dom.next_in_tree(d, top, top); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, top) {
 			n := dom.get(d, cur)
-			if n.kind == .Element && n.ns == .HTML && n.name == "label" && forms.labeled_control(f, cur) == col.root { collections.array_append(&col.items, cur) }
+			if n.kind == .Element && n.ns == .HTML && n.name == "label" && forms.labeled_control(f, cur) == col.root { _ = collections.array_append(&col.items, cur) }
 		}
 	case .Name:
 		if col.root == d.root && !name_filter_holds(p, col.arg) do return
 		name_walk(p, col)
 	case .Tag_Name, .Tag_Name_NS, .Class_Names, .Forms, .Images, .Links, .Scripts, .Embeds, .Anchors, .All, .Options, .Form_Elements, .Fieldset_Elements, .Map_Areas:
 		for cur := dom.next_in_tree(d, col.root, col.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, col.root) {
-			if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_append(&col.items, cur) }
+			if collection_accepts(p, col, cur, dom.get(d, cur)) { _ = collections.array_append(&col.items, cur) }
 		}
 	}
 }
@@ -640,9 +640,9 @@ api_host_collection_names :: proc(c: ^Call, collection: u64) -> string {
 	b    := strings.builder_make(0, context.temp_allocator)
 	add :: proc(b: ^strings.Builder, seen: ^collections.Map(string, bool), s: string) {
 		if s == "" || collections.map_has(seen, s) do return
-		collections.map_set(seen, s, true)
-		strings.builder_write_string(b, s)
-		strings.builder_write_byte(b, 0)
+		_ = collections.map_set(seen, s, true)
+		_, _ = strings.builder_write_string(b, s)
+		_ = strings.builder_write_byte(b, 0)
 	}
 
 	for h in collections.array_to_slice(&col.items) {
@@ -688,7 +688,7 @@ api_host_token_list_length :: proc(c: ^Call, element: Api_Element, attr: string)
 api_host_token_list_item :: proc(c: ^Call, element: Api_Element, attr: string, index: u32) -> (string, Api_Error) {
 	set := token_set(c, element, attr)
 	if int(index) >= set.count do return "", .Not_Found
-	return set.data[index], .None
+	return set.data[index]
 }
 
 api_host_token_list_contains :: proc(c: ^Call, element: Api_Element, attr: string, token: string) -> bool {
@@ -717,7 +717,7 @@ api_host_token_list_add :: proc(c: ^Call, element: Api_Element, attr: string, to
 
 		for x in collections.array_to_slice(&set) { if x == t { found = true; break } }
 
-		if !found { collections.array_append(&set, t) }
+		if !found { _ = collections.array_append(&set, t) }
 	}
 
 	return token_update(c, element, attr, collections.array_to_slice(&set))
@@ -743,13 +743,13 @@ api_host_token_list_toggle :: proc(c: ^Call, element: Api_Element, attr: string,
 
 	for x, i in collections.array_to_slice(&set) {
 		if x != token do continue
-		if force == 1 do return true, .None
+		if force == 1 do return true
 		collections.ordered_remove(&set, i)
 		return false, token_update(c, element, attr, collections.array_to_slice(&set))
 	}
 
-	if force == 0 do return false, .None
-	collections.array_append(&set, token)
+	if force == 0 do return false
+	_ = collections.array_append(&set, token)
 	return true, token_update(c, element, attr, collections.array_to_slice(&set))
 }
 
@@ -763,17 +763,17 @@ api_host_token_list_replace :: proc(c: ^Call, element: Api_Element, attr: string
 
 	for x, i in collections.array_to_slice(&set) { if x == token { at = i; break } }
 
-	if at < 0 do return false, .None
+	if at < 0 do return false
 	// the new token takes the place of the first of the two; the other occurrence goes
 	out    := collections.array_make(string, set.count, context.temp_allocator)
 	placed := false
 
 	for x in collections.array_to_slice(&set) {
 		if x == token || x == new_token {
-			if !placed { collections.array_append(&out, new_token); placed = true }
+			if !placed { _ = collections.array_append(&out, new_token); placed = true }
 			continue
 		}
-		collections.array_append(&out, x)
+		_ = collections.array_append(&out, x)
 	}
 
 	return true, token_update(c, element, attr, collections.array_to_slice(&out))
@@ -784,13 +784,13 @@ api_host_token_list_replace :: proc(c: ^Call, element: Api_Element, attr: string
 SUPPORTED_REL :: ["alternate", "author", "bookmark", "external", "help", "icon", "license", "modulepreload", "next", "nofollow", "noopener", "noreferrer", "opener", "preconnect", "prefetch", "preload", "prev", "search", "stylesheet", "tag", "dns-prefetch", "manifest"]
 
 api_host_token_list_supports :: proc(c: ^Call, _: Api_Element, attr: string, token: string) -> (bool, Api_Error) {
-	if attr == "sandbox" { return sandbox_token_supported(token), .None } // iframe.sandbox (frames_policy.odin)
+	if attr == "sandbox" do return sandbox_token_supported(token) // iframe.sandbox (frames_policy.odin)
 	if attr != "rel" { return false, fail(c, .Type, "DOMTokenList has no supported tokens.") }
 	l := base.ascii_lower(token)
 
-	for s in SUPPORTED_REL { if s == l do return true, .None }
+	for s in SUPPORTED_REL { if s == l do return true }
 
-	return false, .None
+	return false
 }
 
 ////////////////////////////////
@@ -800,11 +800,11 @@ api_host_token_list_supports :: proc(c: ^Call, _: Api_Element, attr: string, tok
 @(private)
 dataset_attr :: proc(name: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "data-")
+	_, _ = strings.builder_write_string(&b, "data-")
 
 	for i in 0..<len(name) {
 		ch := name[i]
-		if ch >= 'A' && ch <= 'Z' { strings.builder_write_byte(&b, '-'); strings.builder_write_byte(&b, ch + 32) } else { strings.builder_write_byte(&b, ch) }
+		if ch >= 'A' && ch <= 'Z' { _ = strings.builder_write_byte(&b, '-'); _ = strings.builder_write_byte(&b, ch + 32) } else { _ = strings.builder_write_byte(&b, ch) }
 	}
 
 	return strings.to_string(&b)
@@ -813,7 +813,7 @@ dataset_attr :: proc(name: string) -> string {
 api_host_dataset_get :: proc(_: ^Call, element: Api_Element, name: string) -> (string, Api_Error) {
 	v, ok := attr_of(element.data, dataset_attr(name))
 	if !ok do return "", .Not_Found
-	return v, .None
+	return v
 }
 
 api_host_dataset_set :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error {
@@ -846,14 +846,14 @@ api_host_dataset_names :: proc(_: ^Call, element: Api_Element) -> string {
 
 		for i := 0; i < len(rest); i += 1 {
 			if rest[i] == '-' && i + 1 < len(rest) && rest[i + 1] >= 'a' && rest[i + 1] <= 'z' {
-				strings.builder_write_byte(&b, rest[i + 1] - 32)
+				_ = strings.builder_write_byte(&b, rest[i + 1] - 32)
 				i += 1
 				continue
 			}
-			strings.builder_write_byte(&b, rest[i])
+			_ = strings.builder_write_byte(&b, rest[i])
 		}
 
-		strings.builder_write_byte(&b, 0)
+		_ = strings.builder_write_byte(&b, 0)
 	}
 
 	return strings.to_string(&b)

@@ -117,7 +117,7 @@ json_strings :: proc(s: string) -> collections.Map(string, string) {
 	v, err := json.parse(s, allocator = context.temp_allocator)
 	if err.kind != .None do return out
 	if obj, ok := v.(json.Object); ok {
-		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if str, is_ := val.(json.String); is_ { collections.set(&out, k, string(str)) } }
+		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if str, is_ := val.(json.String); is_ { _ = collections.set(&out, k, string(str)) } }
 	}
 	return out
 }

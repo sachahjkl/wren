@@ -93,7 +93,7 @@ foreign_object_paint_order :: proc(t: ^testing.T) {
 	inner_at, rest_at := -1, -1
 
 	for it, i in collections.to_slice(&f.l.items) {
-		if it.kind == .Replaced && it.box == sv { collections.append(&parts, it.parts) }
+		if it.kind == .Replaced && it.box == sv { _ = collections.append(&parts, it.parts) }
 		if it.kind == .Replaced && it.box == sv && it.parts.from == 1 { rest_at = i }
 		if it.box == bx(f, "in") && inner_at < 0 { inner_at = i }
 		if it.kind == .Replaced && it.box == bx(f, "plain") { testing.expect(t, it.parts == {}, "no foreign object: the whole picture") }

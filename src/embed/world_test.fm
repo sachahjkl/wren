@@ -126,7 +126,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		}
 		on_console :: proc(user: rawptr, level: page.Log_Level, message: string) {
 			cap := (^Log_Capture)(user)
-			collections.append(&cap.lines, (strings.clone(message, context.allocator) or_else ""))
+			_ = collections.append(&cap.lines, (strings.clone(message, context.allocator) or_else ""))
 		}
 
 		w := world_make({blocking_threads = 1})
@@ -165,8 +165,8 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 	// 3. Upgrade network_only -> pages + lazy storage + reset/clear settings.
 	; {
 		storage_dir := fmt.temp("build/embed_test_storage_{}", os.pid())
-		testenv.remove_tree(storage_dir)
-		defer testenv.remove_tree(storage_dir)
+		_ = testenv.remove_tree(storage_dir)
+		defer _ = testenv.remove_tree(storage_dir)
 
 		w: World
 		testing.expect(t, world_init(&w, {network_only = true, blocking_threads = 1}), "network_only world_init succeeds")

@@ -27,12 +27,12 @@ Seen :: struct {
 @(private = "file")
 on_line :: proc(user: rawptr, conn: u64, line: []byte) {
 	s := (^Seen)(user)
-	collections.array_append(&s.lines, (strings.clone(string(line), context.allocator) or_else ""))
+	_ = collections.array_append(&s.lines, (strings.clone(string(line), context.allocator) or_else ""))
 	if s.reply { send(conn, `{"id":1,"result":{"ok":true}}`) }
 }
 
 @(private = "file")
-on_gone :: proc(user: rawptr, conn: u64) { collections.array_append(&(^Seen)(user).closed, conn) }
+on_gone :: proc(user: rawptr, conn: u64) { _ = collections.array_append(&(^Seen)(user).closed, conn) }
 
 @(private = "file")
 seen_destroy :: proc(s: ^Seen) {

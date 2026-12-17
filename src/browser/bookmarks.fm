@@ -3,6 +3,7 @@
 // Browser bridge for the bookmarks store (src/profile/bookmarks.odin).
 
 #import "wb:profile"
+#import "trame:ui"
 
 BOOKMARKS_FILE :: profile.BOOKMARKS_FILE
 BOOKMARKS_SAVE_DELAY_MS :: profile.BOOKMARKS_SAVE_DELAY_MS
@@ -34,11 +35,15 @@ bookmarks_init :: proc(app: ^App) {
 }
 
 bookmarks_changed :: proc(app: ^App) {
-	bookmarks_ensure_host(app)
-	profile.bookmarks_changed(&app.bms)
+	ui.frame_effect(&app.bms, app, proc(data: rawptr) {
+			app := (^App)(data)
+			bookmarks_ensure_host(app)
+			profile.bookmarks_changed(&app.bms)
+		})
 }
 
 bookmarks_shutdown :: proc(app: ^App) {
+	ui.frame_effects_cancel(&app.bms)
 	profile.bookmarks_shutdown(&app.bms)
 }
 

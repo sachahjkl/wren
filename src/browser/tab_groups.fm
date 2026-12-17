@@ -18,6 +18,7 @@
 // changes what they are in; groups left without tabs go (tab_groups_prune).
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:strings"
 #import "trame:draw"
 lucide :: #import "trame:lucide"
@@ -109,17 +110,17 @@ tabs_normalize :: proc(tabs: []^Tab, current: int) -> int {
 	cur: ^Tab = current >= 0 && current < len(tabs) ?tabs[current]: nil
 	out      := collections.array_make(^Tab, len(tabs), context.temp_allocator)
 
-	for t in tabs { if t.pinned { collections.append(&out, t) } }
+	for t in tabs { if t.pinned { _ = collections.append(&out, t) } }
 
 	placed := collections.map_make(u64, bool, 8, context.temp_allocator)
 
 	for t, i in tabs {
 		if t.pinned do continue
-		if t.group == 0 { collections.append(&out, t); continue }
+		if t.group == 0 { _ = collections.append(&out, t); continue }
 		if collections.has(&placed, t.group) do continue
-		collections.set(&placed, t.group, true)
+		_ = collections.set(&placed, t.group, true)
 
-		for u in tabs[i:] { if !u.pinned && u.group == t.group { collections.append(&out, u) } }
+		for u in tabs[i:] { if !u.pinned && u.group == t.group { _ = collections.append(&out, u) } }
 	}
 
 	copy(tabs, collections.to_slice(&out))
@@ -184,6 +185,7 @@ group_next_color :: proc(groups: []Tab_Group) -> Group_Color {
 
 // After anything that moved tabs or changed what they are in: the rule, the groups, the current tab not hidden, a frame.
 tabs_fix :: proc(app: ^App, w: ^Browser_Window) {
+	urlbar_tabs_changed(app)
 	tabs := window_tabs(app, w)
 	cur  := window_current(app, w)
 	cur^  = tabs_normalize(collections.to_slice(tabs), cur^)
@@ -224,7 +226,7 @@ tab_group_new :: proc(app: ^App, t: ^Tab, name: string = "") -> u64 {
 
 	for g in collections.to_slice(&w.groups) { id = max(id, g.id + 1) }
 
-	collections.append(&w.groups, Tab_Group {.id, name = group_name_clone(app, name), color = group_next_color(collections.to_slice(&w.groups))})
+	_ = collections.append(&w.groups, Tab_Group {.id, name = group_name_clone(app, name), color = group_next_color(collections.to_slice(&w.groups))})
 	tab_group_add(app, t, id)
 	return id
 }
@@ -347,7 +349,7 @@ window_select :: proc(app: ^App, w: ^Browser_Window, i: int) {
 tab_menu_group_items :: proc(app: ^App, t: ^Tab) {
 	w, _ := window_of_tab(app, t)
 	if w == nil do return
-	if ui.menu_item(t.muted ?i18n.tr("Unmute tab"): i18n.tr("Mute tab"), icon = t.muted ?lucide.VOLUME_2: command_icon("tab.mute")).clicked { tab_set_muted(app, t, !t.muted) } // tab_sound.odin
+	if ui.menu_item(t.muted ?i18n.tr("Unmute tab"): i18n.tr("Mute tab"), icon = t.muted ?lucide.VOLUME_2: command_icon("tab.mute")).clicked { tab_mute_after_build(app, t) }
 	if ui.menu_item(t.pinned ?i18n.tr("Unpin tab"): i18n.tr("Pin tab"), icon = t.pinned ?lucide.PIN_OFF: command_icon("tab.pin")).clicked { tab_set_pinned(app, t, !t.pinned); ui.menu_close(); return }
 	if ui.menu_item(i18n.tr("Add tab to a new group"), icon = command_icon("tab.group_new")).clicked { _ = tab_group_new(app, t); ui.menu_close(); return }
 	others := 0
@@ -380,11 +382,21 @@ group_menu_items :: proc(app: ^App, id: u64) {
 	}
 	ui.menu_separator()
 	if ui.menu_item(i18n.tr("New tab in group"), icon = lucide.PLUS).clicked {
-		nt := tab_open_new(app)
-		tab_group_add(app, nt, id)
+		tab_open_new_after_build(app, id)
 		ui.menu_close()
 		return
 	}
 	if ui.menu_item(i18n.tr("Ungroup"), icon = lucide.LAYERS_2).clicked { group_ungroup(app, w, id); ui.menu_close(); return }
-	if ui.menu_item(i18n.tr("Close group"), icon = lucide.X).clicked { group_close(app, w, id); ui.menu_close(); return }
+	if ui.menu_item(i18n.tr("Close group"), icon = lucide.X).clicked {
+		ui.menu_close()
+		Effect :: struct { app: ^App, window: int, group: u64 }
+		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect^ = {app, w.id, id}
+		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				if window := window_by_id(effect.app, effect.window); window != nil {
+					group_close(effect.app, window, effect.group)
+				}
+			})
+	}
 }

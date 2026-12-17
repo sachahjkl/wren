@@ -91,7 +91,7 @@ Remote_Op :: struct {
 Remote :: struct {
 	active:      bool,
 	started:     bool, // the server was started (stop must undo it)
-	name:        string, // owned
+	path:        string, // owned; the tooltip cannot resolve a socket path during the build
 	error:       string, // why it did not start (owned)
 	cfg:         remote.Settings,
 	ops:         collections.Array(^Remote_Op),
@@ -162,7 +162,7 @@ extract_remote :: proc(args: []string) -> (requested: bool, name: string, rest: 
 		switch {
 		case a == "--remote": requested = true
 		case strings.has_prefix(a, "--remote="): requested, name = true, a[len("--remote="):]
-		case: collections.append(&rest, a)
+		case: _ = collections.append(&rest, a)
 		}
 	}
 
@@ -189,7 +189,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 		return
 	}
 	r.active, r.started = true, true
-	r.name  = (strings.clone(name, context.allocator) or_else "")
+	r.path  = remote.pipe_path(name, context.allocator)
 	r.timer = base.NIL_HANDLE
 	// (a failed write is told by the writer, and tried again)
 	host.profile_write(&app.writer, remote.info_path(app.profile_dir), remote.info_text(app.profile_dir, name, APP_VERSION))
@@ -222,7 +222,7 @@ remote_stop :: proc(app: ^App) {
 	collections.destroy(&r.ops)
 	collections.destroy(&r.subs)
 	collections.destroy(&r.loaded)
-	memory.free(r.name, context.allocator); memory.free(r.error, context.allocator); memory.free(r.sync_text, context.allocator)
+	memory.free(r.path, context.allocator); memory.free(r.error, context.allocator); memory.free(r.sync_text, context.allocator)
 	memory.free(r.stash_text, context.allocator)
 	remote_recording_destroy(&r.rec)
 	busy_input_destroy(&r.busy)
@@ -236,7 +236,7 @@ remote_indicator :: proc() -> bool { return the_app.remote.started && the_app.re
 remote_indicator_text :: proc() -> string { return i18n.tr("remote") }
 
 remote_indicator_tip :: proc() -> string {
-	return fmt.temp(i18n.tr("Remote control is listening ({}): `wren ctl` can drive this window"), remote.pipe_path(the_app.remote.name))
+	return fmt.temp(i18n.tr("Remote control is listening ({}): `wren ctl` can drive this window"), the_app.remote.path)
 }
 
 @(private = "file")
@@ -280,7 +280,7 @@ remote_handle :: proc(_: rawptr, conn: u64, line: []byte) {
 	// a chrome frame made while a page script holds the thread (shell_frames.odin) runs the loop too: nothing of a page may be
 	// touched from there (a script run in a realm that is running, a tab closed under its own task), so the request waits for the
 	// frame of the interface proper
-	if shell_nested() { collections.append(&app.remote.queued, Remote_Queued { conn, (strings.clone(string(line), context.allocator) or_else "") }); return }
+	if shell_nested() { _ = collections.append(&app.remote.queued, Remote_Queued { conn, (strings.clone(string(line), context.allocator) or_else "") }); return }
 	remote_run_line(app, conn, line)
 }
 
@@ -336,7 +336,7 @@ op_new :: proc(app: ^App, c: ^Call, kind: Remote_Op_Kind, timeout_ms: int, what:
 	op.window   = active_window(app).id
 	ms         := timeout_ms > 0 ?timeout_ms: app.remote.cfg.timeout_ms
 	op.deadline = host.now_ns(&app.loop) + i64(ms) * NS_PER_MS
-	collections.append(&app.remote.ops, op)
+	_ = collections.append(&app.remote.ops, op)
 	return op
 }
 
@@ -459,7 +459,7 @@ remote_loaded_events :: proc(app: ^App) {
 		now := tab_loaded(app, t)
 		was := (collections.get(&r.loaded, t.id) or_else {})
 		if now != was {
-			collections.set(&r.loaded, t.id, now)
+			_ = collections.set(&r.loaded, t.id, now)
 			if now { remote_event("Page.loadEventFired", fmt.temp(`{{"tabId":{},"url":{}}}`, t.id, base.json_quote(t.url))) }
 		}
 	}

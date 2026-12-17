@@ -125,7 +125,7 @@ performance_panel :: proc(app: ^App, t: ^Tab) {
 		cols := hud_series_colors()
 
 		for k in Hud_Series {
-			ui.next({width = ui.px(math.round(dt_w(app.dtm.ui_font, app.dtm.fs, perf_names[k]) + dt_px(24))), height = ui.px(app.dtm.btn - dt_px(4)), cursor = .Arrow})
+			ui.next({width = ui.px(math.round(ui.text_width(app.dtm.ui_font, app.dtm.fs, perf_names[k]) + dt_px(24))), height = ui.px(app.dtm.btn - dt_px(4)), cursor = .Arrow})
 			cb  := ui.build_box({.Clickable}, fmt.temp("###dt_pl{}", int(k)))
 			sig := ui.signal(cb)
 			ld  := ui.frame_new(Legend_Draw)
@@ -213,27 +213,27 @@ perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 	n := count_frames(p)
 	if n > 0 {
 		b := strings.builder_make(0, context.allocator)
-		strings.builder_write_string(&b, `{"displayTimeUnit":"ms","traceEvents":[{"name":"process_name","ph":"M","pid":1,"args":{"name":"Wren"}},{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"Frames (CPU)"}},{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`)
+		_, _ = strings.builder_write_string(&b, `{"displayTimeUnit":"ms","traceEvents":[{"name":"process_name","ph":"M","pid":1,"args":{"name":"Wren"}},{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"Frames (CPU)"}},{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`)
 
 		for i in 0..<n {
 			f  := frame_at(p, i)
 			ts := f.t_ms * 1000
-			fmt.write(&b, `,{{"name":"Frame","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f},"args":{{"frame":{},"serial":{}}}}}`, ts, f64(cpu_total(f)) * 1000, i, f.tag)
+			_, _ = fmt.write(&b, `,{{"name":"Frame","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f},"args":{{"frame":{},"serial":{}}}}}`, ts, f64(cpu_total(f)) * 1000, i, f.tag)
 			at := ts
 
 			for k in Hud_Series {
 				v := f64(f.v[k]) * 1000
 				if v <= 0 do continue
 				if k == .GPU {
-					fmt.write(&b, `,{{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":{:.0f},"dur":{:.0f}}}`, ts, v)
+					_, _ = fmt.write(&b, `,{{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":{:.0f},"dur":{:.0f}}}`, ts, v)
 				} else {
-					fmt.write(&b, `,{{"name":"{}","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f}}}`, perf_names[k], at, v)
+					_, _ = fmt.write(&b, `,{{"name":"{}","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f}}}`, perf_names[k], at, v)
 					at += v
 				}
 			}
 		}
 
-		strings.builder_write_string(&b, "]}")
+		_, _ = strings.builder_write_string(&b, "]}")
 		j.trace = strings.to_string(&b)
 	}
 	// the folder, the pictures and trace.json are written by the blocking pool: a slow disk never holds the interface
@@ -281,7 +281,7 @@ toggle_record :: proc(p: ^Dev_Performance) {
 	n := ui.history_len(&the_app.hud.history)
 	collections.clear(&p.snap)
 
-	for i in 0..<n { collections.append(&p.snap, live_frame(i)) }
+	for i in 0..<n { _ = collections.append(&p.snap, live_frame(i)) }
 
 	p.frozen = true
 }
@@ -411,7 +411,7 @@ perf_lower :: proc(app: ^App, _: ^Tab, p: ^Dev_Performance, n: int) {
 			}
 			idx := collections.array_make(int, 32, context.temp_allocator)
 
-			for i := n - 1; i >= 0 && idx.count < 400; i -= 1 { if cpu_total(frame_at(p, i)) >= 8 { collections.append(&idx, i) } }
+			for i := n - 1; i >= 0 && idx.count < 400; i -= 1 { if cpu_total(frame_at(p, i)) >= 8 { _ = collections.append(&idx, i) } }
 
 			// the slowest first
 			for a in 1..<idx.count {
@@ -490,7 +490,7 @@ frame_detail :: proc(p: ^Dev_Performance, n: int) {
 	}
 	f     := frame_at(p, p.sel)
 	lines := collections.array_make([2]string, 24, context.temp_allocator)
-	add :: proc(l: ^collections.Array([2]string), k, v: string) { collections.append(l, [2]string { dt_frame_str(k), dt_frame_str(v) }) }
+	add :: proc(l: ^collections.Array([2]string), k, v: string) { _ = collections.append(l, [2]string { dt_frame_str(k), dt_frame_str(v) }) }
 	add(&lines, "Frame", fmt.temp("#{}", f.tag))
 
 	for k in Hud_Series { add(&lines, perf_names[k], fmt.temp("{:.2f} ms", f.v[k])) }

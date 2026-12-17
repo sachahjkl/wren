@@ -17,8 +17,8 @@ cache_index_round_trip :: proc(t: ^testing.T) {
 	oc    := Origin_Caches {next = 7}
 	c     := (memory.new(Named_Cache, context.allocator) or_else nil)
 	c.name = (strings.clone("v1", context.allocator) or_else "")
-	collections.array_append(&c.entries, Cached_Response {id = 3, url = (strings.clone("https://a.example/x", context.allocator) or_else ""), method = (strings.clone("GET", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), headers = (strings.clone("content-type: text/plain\r\n", context.allocator) or_else ""), req_headers = (strings.clone("accept: */*\r\n", context.allocator) or_else ""), size = 5})
-	collections.array_append(&oc.caches, c)
+	_ = collections.array_append(&c.entries, Cached_Response {id = 3, url = (strings.clone("https://a.example/x", context.allocator) or_else ""), method = (strings.clone("GET", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), headers = (strings.clone("content-type: text/plain\r\n", context.allocator) or_else ""), req_headers = (strings.clone("accept: */*\r\n", context.allocator) or_else ""), size = 5})
+	_ = collections.array_append(&oc.caches, c)
 	data := cache_index_serialize(&oc, context.temp_allocator)
 	back: Origin_Caches
 	testing.expect(t, cache_index_parse(&back, data))

@@ -135,7 +135,7 @@ updater_round :: proc(b: ^Blocker, force: bool) {
 		_, _, have := file_stat(list_path(b, l.id))
 		due        := force || !have || now - l.checked >= interval
 		if !due do continue
-		collections.append(&b.upd.queue, (strings.clone(l.id, context.allocator) or_else ""))
+		_ = collections.append(&b.upd.queue, (strings.clone(l.id, context.allocator) or_else ""))
 		l.state = .Queued
 	}
 
@@ -160,10 +160,10 @@ updater_next :: proc(b: ^Blocker) {
 		l.state     = .Downloading
 		_, _, have := file_stat(list_path(b, l.id))
 		sb         := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&sb, "Accept: text/plain, */*;q=0.5")
+		_, _ = strings.builder_write_string(&sb, "Accept: text/plain, */*;q=0.5")
 		if have {
-			if l.etag != "" { fmt.write(&sb, "\r\nIf-None-Match: {}", l.etag) }
-			if l.last_modified != "" { fmt.write(&sb, "\r\nIf-Modified-Since: {}", l.last_modified) }
+			if l.etag != "" { _, _ = fmt.write(&sb, "\r\nIf-None-Match: {}", l.etag) }
+			if l.last_modified != "" { _, _ = fmt.write(&sb, "\r\nIf-Modified-Since: {}", l.last_modified) }
 		}
 		c        := (memory.new(Ctx, context.allocator) or_else nil)
 		c.b, c.id = b, (strings.clone(id, context.allocator) or_else "")
@@ -242,7 +242,7 @@ list_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 				a    := base.process_allocator()
 				body := (memory.make_slice(byte, len(ev.data), a) or_else nil)
 				copy(body, ev.data)
-				collections.append(&b.upd.downloads, Download {id = (strings.clone(c.id, context.allocator) or_else ""), .body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
+				_ = collections.append(&b.upd.downloads, Download {id = (strings.clone(c.id, context.allocator) or_else ""), .body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
 				b.upd.pending_etag, b.upd.pending_lm = "", ""
 			case b.upd.pending_status == 304:
 			case:

@@ -103,8 +103,7 @@ focus_next :: proc(f: ^Forms, dir: int, visible: proc(user: rawptr, h: base.Hand
 
 	for h, i in order { if h == f.focus { idx = i; break } }
 
-	next: int
-	if idx < 0 { next = dir > 0 ?0: len(order) - 1 } else { next = idx + dir }
+	next: int = if idx < 0 { dir > 0 ?0: len(order) - 1 } else { idx + dir }
 	if next < 0 || next >= len(order) do return false
 
 	// radio groups are one tab stop: skip unchecked members of a group that has a checked one
@@ -526,7 +525,7 @@ choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, to
 	before   := collections.array_make(bool, 0, context.temp_allocator)
 	opts     := select_options_synced(f, sel)
 
-	for o in opts { collections.append(&before, control_of(f, o).selected) }
+	for o in opts { _ = collections.append(&before, control_of(f, o).selected) }
 
 	if multiple && toggle {
 		set_option_selected(f, opt, !option_selected(f, opt))

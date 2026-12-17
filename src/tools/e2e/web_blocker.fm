@@ -522,7 +522,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	begin(t)
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
-	defer os.remove_all(PROFILE)
+	defer _ = os.remove_all(PROFILE)
 	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte) string(FAKE_LIST))
 	; {
 		first: Setup
@@ -583,7 +583,7 @@ blocker_a_changed_list_is_compiled_again :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
-	defer os.remove_all(PROFILE)
+	defer _ = os.remove_all(PROFILE)
 	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte) string(FAKE_LIST))
 	; {
 		first: Setup

@@ -112,8 +112,8 @@ popover_restyle :: proc(p: ^Page) {
 		return
 	}
 	top := collections.array_make(base.Handle, s.showing.count + s.modals.count, context.temp_allocator)
-	collections.append_slice(&top, collections.array_to_slice(&s.showing))
-	collections.append_slice(&top, collections.array_to_slice(&s.modals))
+	_ = collections.append_slice(&top, collections.array_to_slice(&s.showing))
+	_ = collections.append_slice(&top, collections.array_to_slice(&s.modals))
 	style.engine_set_top_layer(p.engine, collections.array_to_slice(&top))
 }
 
@@ -128,7 +128,7 @@ popover_stack :: proc(p: ^Page, s: ^Popover_State) -> collections.Array(base.Han
 
 	for h in collections.array_to_slice(&s.showing) {
 		k := popover_kind(dom.get(p.doc, h))
-		if k == .Auto || k == .Hint { collections.array_append(&out, h) }
+		if k == .Auto || k == .Hint { _ = collections.array_append(&out, h) }
 	}
 
 	return out
@@ -177,7 +177,7 @@ popover_hide_until :: proc(p: ^Page, endpoint: base.Handle, focus_back, fire_eve
 
 			if !found do return
 		}
-		popover_hide(p, top, focus_back, fire_events)
+		_, _ = popover_hide(p, top, focus_back, fire_events)
 		if popover_showing(p, top) do return // a listener showed it again: stop
 	}
 }
@@ -190,7 +190,7 @@ popover_queue_toggle :: proc(p: ^Page, el: base.Handle, old_open, new_open: bool
 		if t.el == el { t.new_open = new_open; t.source = source; return } // coalesced: the first oldState stays
 	}
 
-	collections.array_append(&s.toggles, Popover_Toggle {.el, .old_open, .new_open, .source})
+	_ = collections.array_append(&s.toggles, Popover_Toggle {.el, .old_open, .new_open, .source})
 	if s.timer != base.NIL_HANDLE do return
 	s.timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			p := (^Page)(data)
@@ -228,9 +228,9 @@ popover_show :: proc(p: ^Page, el, invoker: base.Handle) -> (Api_Error, string) 
 		if popover_kind(dom.get(p.doc, el)) != kind { return .Invalid_State, "The popover attribute changed while the popover was shown." }
 		if ok, err, msg = popover_check(p, el, false); !ok { return err, msg }
 	}
-	collections.array_append(&s.showing, el)
-	if invoker != base.NIL_HANDLE { collections.map_set(&s.invokers, el, invoker); collections.map_set(&p.doc.implicit_anchors, el, invoker) }
-	if f := p.formctl; f != nil && f.model.focus != base.NIL_HANDLE { collections.map_set(&s.focus_back, el, f.model.focus) }
+	_ = collections.array_append(&s.showing, el)
+	if invoker != base.NIL_HANDLE { _ = collections.map_set(&s.invokers, el, invoker); _ = collections.map_set(&p.doc.implicit_anchors, el, invoker) }
+	if f := p.formctl; f != nil && f.model.focus != base.NIL_HANDLE { _ = collections.map_set(&s.focus_back, el, f.model.focus) }
 	popover_restyle(p)
 	popover_focus_first(p, el)
 	popover_queue_toggle(p, el, false, true, invoker)
@@ -243,7 +243,7 @@ popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 	f := p.formctl
 	if f == nil do return
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	collections.array_append(&stack, el)
+	_ = collections.array_append(&stack, el)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -253,7 +253,7 @@ popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 			if forms.focus(f.model, h) do return
 		}
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { collections.array_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { _ = collections.array_append(&stack, ch) }
 	}
 }
 
@@ -322,9 +322,9 @@ popover_invoke :: proc(p: ^Page, invoker: base.Handle) {
 	action, _ := node_attr(n, "popovertargetaction")
 	showing   := popover_showing(p, target)
 	switch {
-	case base.ascii_equal_fold(action, "show"): if !showing { popover_show(p, target, invoker) }
-	case base.ascii_equal_fold(action, "hide"): if showing { popover_hide(p, target) }
-	case: if showing { popover_hide(p, target) } else { popover_show(p, target, invoker) }
+	case base.ascii_equal_fold(action, "show"): if !showing { _, _ = popover_show(p, target, invoker) }
+	case base.ascii_equal_fold(action, "hide"): if showing { _, _ = popover_hide(p, target) }
+	case: if showing { _, _ = popover_hide(p, target) } else { _, _ = popover_show(p, target, invoker) }
 	}
 }
 
@@ -352,7 +352,7 @@ popover_close_request :: proc(p: ^Page) -> bool {
 	if s == nil || s.showing.count == 0 do return false
 	stack := popover_stack(p, s)
 	if stack.count == 0 do return false
-	popover_hide(p, stack.data[stack.count - 1])
+	_, _ = popover_hide(p, stack.data[stack.count - 1])
 	return true
 }
 

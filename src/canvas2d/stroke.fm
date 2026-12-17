@@ -69,7 +69,7 @@ polys_stroke :: proc(flat: ^Flat, ctm: Matrix, style: ^Stroke_Style, tol: f64, o
 		for i in sp.start..<sp.end {
 			q := matrix_apply(inv, flat.pts.data[i])
 			if user.count > 0 && dist2(user.data[user.count - 1], q) <= 1e-18 do continue // zero-length segments carry no direction
-			collections.append(&user, q)
+			_ = collections.append(&user, q)
 		}
 
 		closed := sp.closed
@@ -121,11 +121,11 @@ emit_poly :: proc(s: ^Stroker, pts: [][2]f64) {
 	if area == 0 do return
 	n := len(pts)
 	if area > 0 {
-		for i in 0..<n { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
+		for i in 0..<n { _ = collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	} else {
-		for i := n - 1; i >= 0; i -= 1 { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
+		for i := n - 1; i >= 0; i -= 1 { _ = collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	}
-	collections.append(&s.out.ends, s.out.pts.count)
+	_ = collections.append(&s.out.ends, s.out.pts.count)
 }
 
 @(private)
@@ -138,7 +138,7 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 
 		for i in 0..<n {
 			a := 2 * 3.14159265358979323846 * f64(i) / f64(n)
-			collections.append(&s.scratch, c + [2]f64 {math.cos(a), math.sin(a)} * s.hw)
+			_ = collections.append(&s.scratch, c + [2]f64 {math.cos(a), math.sin(a)} * s.hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))
@@ -154,7 +154,7 @@ stroke_polyline :: proc(s: ^Stroker, input: [][2]f64, closed: bool) {
 	// (a dash that ends on a vertex repeats it: a zero-length segment has no direction)
 	pts := collections.array_make([2]f64, len(input), context.temp_allocator)
 
-	for q in input { if pts.count == 0 || dist2(pts.data[pts.count - 1], q) > 1e-18 { collections.append(&pts, q) } }
+	for q in input { if pts.count == 0 || dist2(pts.data[pts.count - 1], q) > 1e-18 { _ = collections.append(&pts, q) } }
 
 	n := pts.count
 	if n < 2 do return
@@ -230,12 +230,12 @@ stroke_join :: proc(s: ^Stroker, v: [2]f64, d0, d1: [2]f64) {
 		for sweep < -3.14159265358979323846 { sweep += 2 * 3.14159265358979323846 }
 
 		collections.clear(&s.scratch)
-		collections.append(&s.scratch, v)
+		_ = collections.append(&s.scratch, v)
 		k := max(int(math.ceiling(abs(sweep) / s.step)), 1)
 
 		for i in 0..=k {
 			ang := a0 + sweep * f64(i) / f64(k)
-			collections.append(&s.scratch, v + [2]f64 {math.cos(ang), math.sin(ang)} * hw)
+			_ = collections.append(&s.scratch, v + [2]f64 {math.cos(ang), math.sin(ang)} * hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))
@@ -258,7 +258,7 @@ stroke_cap :: proc(s: ^Stroker, e: [2]f64, out: [2]f64) {
 
 		for i in 0..=k {
 			t := 3.14159265358979323846 * f64(i) / f64(k)
-			collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
+			_ = collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
 		}
 
 		emit_poly(s, collections.to_slice(&s.scratch))
@@ -293,7 +293,7 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 
 	left := pattern[idx] - phase // what remains of the current dash or gap
 	on   := idx % 2 == 0
-	if on { collections.append(pieces, pts[0]) }
+	if on { _ = collections.append(pieces, pts[0]) }
 	toggles := 0
 
 	for i in 0..<segs {
@@ -306,8 +306,8 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 		for seg - pos > left {
 			pos += left
 			// a dash ends here, or a gap does and the next dash starts: the point belongs to a piece either way
-			collections.append(pieces, a + dir * pos)
-			if on { collections.append(ends, pieces.count) }
+			_ = collections.append(pieces, a + dir * pos)
+			if on { _ = collections.append(ends, pieces.count) }
 			on       = !on
 			idx      = (idx + 1) % len(pattern)
 			left     = pattern[idx]
@@ -316,12 +316,12 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 		}
 
 		left -= seg - pos
-		if on { collections.append(pieces, b) }
+		if on { _ = collections.append(pieces, b) }
 	}
 
 	if on {
 		last := ends.count > 0 ?ends.data[ends.count - 1]: 0
-		if pieces.count > last { collections.append(ends, pieces.count) }
+		if pieces.count > last { _ = collections.append(ends, pieces.count) }
 	}
 	return true
 }

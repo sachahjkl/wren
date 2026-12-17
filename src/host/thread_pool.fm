@@ -45,7 +45,7 @@ thread_pool_make :: proc(threads: int, stack_bytes: int = 0, name: string = "wre
 	for _ in 0..<max(threads, 0) {
 		t := thread_start(pool_thread, p, stack_bytes, name = name)
 		if t == nil do break
-		collections.append(&p.threads, t)
+		_ = collections.append(&p.threads, t)
 	}
 
 	return p

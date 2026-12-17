@@ -160,7 +160,7 @@ color_pref :: proc(p: ^config.Prefs, name: string, fallback: css.Color) -> css.C
 	toks := css.tokenize(text, context.temp_allocator)
 	vals := collections.array_make(css.Value, 0, context.temp_allocator)
 
-	for t in toks { collections.append(&vals, css.Value { kind = .Token, tok = t }) }
+	for t in toks { _ = collections.append(&vals, css.Value { kind = .Token, tok = t }) }
 
 	if cv, ok := css.parse_color(collections.to_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba }
 	return fallback

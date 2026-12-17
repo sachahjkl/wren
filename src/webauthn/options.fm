@@ -91,7 +91,7 @@ as_string :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> string {
 @(private)
 number_text :: proc(p: ^Opt_Parser, f: f64) -> string {
 	b := strings.builder_make(allocator = p.allocator)
-	if f == math.truncate(f) && abs(f) < 1e15 { strings.builder_write_i64(&b, i64(f)) } else { fmt.write(&b, "{}", f) }
+	if f == math.truncate(f) && abs(f) < 1e15 { _, _ = strings.builder_write_i64(&b, i64(f)) } else { _, _ = fmt.write(&b, "{}", f) }
 	return strings.to_string(&b)
 }
 
@@ -182,7 +182,7 @@ parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint
 
 		for x in collections.to_slice(out) { if x == h { dup = true } }
 
-		if !dup { collections.append(out, h) }
+		if !dup { _ = collections.append(out, h) }
 	}
 }
 
@@ -207,7 +207,7 @@ parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^co
 			}
 		}
 		if p.status.error != .None do return
-		if type == "public-key" { collections.append(out, desc) } // descriptors of unknown credential types are ignored
+		if type == "public-key" { _ = collections.append(out, desc) } // descriptors of unknown credential types are ignored
 	}
 }
 
@@ -242,7 +242,7 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 			for _me0 in json.object_entries(&bo) { if _me0.state != .Occupied do continue; key := _me0.key; val := _me0.value;
 				id, idok := base64url_decode(key, p.allocator)
 				if !idok { p_fail(p, .Syntax, "SyntaxError: a prf.evalByCredential key is not base64url"); return }
-				collections.append(&ext.prf_by_credential, Prf_By_Credential {credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
+				_ = collections.append(&ext.prf_by_credential, Prf_By_Credential {credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
 			}
 		}
 	}
@@ -306,10 +306,10 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 			tv, tok := req_member(&p, pp, "type", "PublicKeyCredentialParameters")
 			if !aok || !tok do break
 			alg := to_long(as_number(&p, av, "alg"))
-			if as_string(&p, tv, "type") == "public-key" { collections.append(&out.algorithms, alg) }
+			if as_string(&p, tv, "type") == "public-key" { _ = collections.append(&out.algorithms, alg) }
 		}
 
-		if p.status.error == .None && json.array_len(&params) == 0 { collections.append_slice(&out.algorithms, []i32 { COSE_ES256, COSE_RS256 }) } // step 10
+		if p.status.error == .None && json.array_len(&params) == 0 { _ = collections.append_slice(&out.algorithms, []i32 { COSE_ES256, COSE_RS256 }) } // step 10
 		if p.status.error == .None && out.algorithms.count == 0 { p_fail(&p, .Not_Supported, "NotSupportedError: no supported pubKeyCredParams type") }
 	}
 	if v, ok := member(o, "timeout"); ok { out.timeout_ms, out.has_timeout = to_ulong(as_number(&p, v, "timeout")), true }
@@ -344,7 +344,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 	}
 	out.attestation_formats = collections.array_make(string, 0, allocator)
 	if v, ok := member(o, "attestationFormats"); ok {
-		_ra_0 := as_array(&p, v, "attestationFormats"); for item in json.array_slice(&_ra_0) { collections.append(&out.attestation_formats, as_string(&p, item, "attestationFormats")) }
+		_ra_0 := as_array(&p, v, "attestationFormats"); for item in json.array_slice(&_ra_0) { _ = collections.append(&out.attestation_formats, as_string(&p, item, "attestationFormats")) }
 	}
 	parse_extensions(&p, o, .Create, &out.ext)
 	if p.status.error != .None do return p.status

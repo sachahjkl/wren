@@ -29,7 +29,7 @@ populate :: proc(f: ^Fixture, n: int) -> (redo: []byte) {
 @(test)
 journal_round_trip :: proc(t: ^testing.T) {
 	path := temp_path("round_trip.widb")
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
@@ -40,7 +40,7 @@ journal_round_trip :: proc(t: ^testing.T) {
 	redo := populate(&f, 100)
 	out  := collections.array_make(byte, 0, context.temp_allocator)
 	h    := file_header()
-	collections.append_slice(&out, h)
+	_ = collections.append_slice(&out, h)
 	frame_payload(&out, collections.to_slice(&w.data))
 	frame_payload(&out, redo)
 	testing.expect(t, replace_file(path, collections.to_slice(&out), false), "written")
@@ -65,31 +65,31 @@ journal_round_trip :: proc(t: ^testing.T) {
 @(test)
 a_journal_cut_anywhere_loads_a_prefix :: proc(t: ^testing.T) {
 	path := temp_path("cut.widb")
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	// three committed transactions, then every possible truncation of the file
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h)
+	_ = collections.append_slice(&out, h)
 	ends   := collections.array_make(int, 0, context.temp_allocator)
 	states := collections.array_make(string, 0, context.temp_allocator)
 	w: Writer
 	defer writer_destroy(&w)
 	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
 	frame_payload(&out, collections.to_slice(&w.data))
-	collections.append(&ends, out.count); collections.append(&states, "")
+	_ = collections.append(&ends, out.count); _ = collections.append(&states, "")
 	redo := populate(&f, 10)
 	frame_payload(&out, redo)
-	collections.append(&ends, out.count)
+	_ = collections.append(&ends, out.count)
 
 	for round in 0..<2 {
 		fixture_begin(&f, "db")
 		s := f.x.db.stores.data[0]
 		exec_put(&f.x, s.id, nil, transmute([]byte) fmt.temp("more {}", round), nil, false)
 		frame_payload(&out, (slice.clone(collections.to_slice(&f.redo.data), context.temp_allocator) or_else nil))
-		collections.append(&ends, out.count)
+		_ = collections.append(&ends, out.count)
 	}
 
 	// expected state after each complete record, by loading the exact prefix
@@ -129,13 +129,13 @@ a_journal_cut_anywhere_loads_a_prefix :: proc(t: ^testing.T) {
 @(test)
 a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 	path := temp_path("flip.widb")
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h)
+	_ = collections.append_slice(&out, h)
 	w: Writer
 	defer writer_destroy(&w)
 	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
@@ -162,7 +162,7 @@ a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 	testing.expect(t, res.alien, "alien file")
 	data_destroy(&res.data)
 	// a missing file is an empty origin
-	os.remove(path)
+	_ = os.remove(path)
 	res = load_file(path, context.allocator)
 	testing.expect(t, res.records == 0 && !res.alien && res.good_len == 0, "missing is empty")
 	data_destroy(&res.data)
@@ -171,11 +171,11 @@ a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 @(test)
 append_after_a_failed_write_keeps_the_file :: proc(t: ^testing.T) {
 	path := temp_path("append.widb")
-	defer os.remove(path)
-	os.remove(path)
+	defer _ = os.remove(path)
+	_ = os.remove(path)
 	out := collections.array_make(byte, 0, context.temp_allocator)
 	h   := file_header()
-	collections.append_slice(&out, h)
+	_ = collections.append_slice(&out, h)
 	w: Writer
 	defer writer_destroy(&w)
 	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 3})

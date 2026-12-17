@@ -56,7 +56,7 @@ third_party_list_of_the_repository :: proc(t: ^testing.T) {
 
 	for tp in list {
 		testing.expectf(t, tp.name != "" && tp.license != "", "a row without a name or a license: {}", "<Third_Party>")
-		collections.set(&seen, tp.name, tp)
+		_ = collections.set(&seen, tp.name, tp)
 	}
 
 	for name in ([]string { "trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc" }) {
@@ -95,14 +95,14 @@ every_shipped_license_text_is_shown :: proc(t: ^testing.T) {
 		for lt in license_texts() { if lt.text == string(data) { found = true } }
 
 		testing.expectf(t, found, "native/js/licenses/{} is not in LICENSE_TEXTS (third_party.odin)", fi.name)
-		collections.set(&shipped, fi.name, true)
+		_ = collections.set(&shipped, fi.name, true)
 	}
 
 	ids := collections.map_make(string, bool, 0, context.temp_allocator)
 
 	for lt in license_texts() {
 		testing.expectf(t, !collections.has(&ids, lt.id) && strings.trim_space(lt.text) != "", "license text {:q}: empty, or its id is used twice", lt.id)
-		collections.set(&ids, lt.id, true)
+		_ = collections.set(&ids, lt.id, true)
 	}
 
 	testing.expect(t, collections.has(&ids, "slug") && collections.has(&ids, "wren") && collections.has(&ids, "wasmtime"), "Slug (credit required), Wren and Wasmtime texts are shown")
@@ -559,7 +559,7 @@ cdp_origin_guard_allows_loopback_ipv4_ipv6_and_blocks_rebinding :: proc(t: ^test
 		cl := Cdp_Client {tcp_id = 1}
 		defer collections.destroy(&cl.inbuf)
 		defer collections.destroy(&cl.frag_buf)
-		collections.append_slice(&cl.inbuf, transmute([]byte) req)
+		_ = collections.append_slice(&cl.inbuf, transmute([]byte) req)
 		cdp_try_handshake(nil, &cl)
 		testing.expect(t, !cl.upgraded, "rejected HTTP route must not upgrade")
 		testing.expect_value(t, cl.inbuf.count, 0)
@@ -586,7 +586,7 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		cl := Cdp_Client {upgraded = true}
 		defer collections.destroy(&cl.inbuf)
 		defer collections.destroy(&cl.frag_buf)
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte) string("stray")))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte) string("stray")))
 		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
 		testing.expect_value(t, cl.inbuf.count, 0)
 	}
@@ -596,8 +596,8 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		cl := Cdp_Client {upgraded = true}
 		defer collections.destroy(&cl.inbuf)
 		defer collections.destroy(&cl.frag_buf)
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte) string(`{"id":1,`)))
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Text, transmute([]byte) string(`{}`)))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte) string(`{"id":1,`)))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Text, transmute([]byte) string(`{}`)))
 		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
 		testing.expect(t, !cl.frag_active)
 	}
@@ -607,7 +607,7 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		cl := Cdp_Client {upgraded = true}
 		defer collections.destroy(&cl.inbuf)
 		defer collections.destroy(&cl.frag_buf)
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Ping, transmute([]byte) string("hi")))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Ping, transmute([]byte) string("hi")))
 		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
 	}
 
@@ -616,10 +616,10 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		cl := Cdp_Client {upgraded = true}
 		defer collections.destroy(&cl.inbuf)
 		defer collections.destroy(&cl.frag_buf)
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte) string(`{"id":1,"method":"Target.`)))
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Pong, nil))
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Continuation, transmute([]byte) string(`setAutoAttach",`)))
-		collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte) string(`"params":{"autoAttach":true}}`)))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Text, transmute([]byte) string(`{"id":1,"method":"Target.`)))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Pong, nil))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(false, .Continuation, transmute([]byte) string(`setAutoAttach",`)))
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte) string(`"params":{"autoAttach":true}}`)))
 		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(0))
 		testing.expect(t, cl.auto_attach, "reassembled fragmented CDP message was dispatched")
 		testing.expect(t, !cl.frag_active)
@@ -656,7 +656,7 @@ net_media_extension_is_sanitized :: proc(t: ^testing.T) {
 			app_free(app)
 		}
 		entry := Net_Entry {id = 42, mime = "audio/mpeg", url = "http://evil.example/a.mp3"}
-		collections.append_slice(&entry.body, transmute([]byte) string("not mp4 or webm"))
+		_ = collections.append_slice(&entry.body, transmute([]byte) string("not mp4 or webm"))
 		defer collections.destroy(&entry.body)
 		net_media_open(app, &entry)
 		testing.expect_value(t, app.net_media.mode, Media_Mode.None)

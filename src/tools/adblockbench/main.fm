@@ -70,7 +70,7 @@ main :: proc() {
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".txt") do continue
 		data := os.read_entire_file(fi.fullpath, context.allocator) or_continue
-		collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
+		_ = collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
 		total_bytes += len(data)
 		id += 1
 	}
@@ -123,7 +123,7 @@ main :: proc() {
 
 			for r in adblock.Resource { if adblock.resource_name(r) == f[0] { ty = r } }
 
-			collections.append(&items, Item {f[2], f[1], ty})
+			_ = collections.append(&items, Item {f[2], f[1], ty})
 		}
 	} else {
 		blocked_urls := collections.array_make(string, 0, context.allocator)
@@ -138,7 +138,7 @@ main :: proc() {
 					end        = end < 0 ?len(line): end + 2
 					host_path := line[2:end]
 					if host_path == "" || strings.contains_rune(host_path, '"') do continue
-					collections.append(&blocked_urls, (strings.concatenate([]string {"https://", host_path, strings.contains(host_path, "/") ?"": PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""))
+					_ = collections.append(&blocked_urls, (strings.concatenate([]string {"https://", host_path, strings.contains(host_path, "/") ?"": PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""))
 				}
 			}
 		}
@@ -148,12 +148,12 @@ main :: proc() {
 			ty   := TYPES[rnd(&rng) % u64(len(TYPES))]
 			src  := (strings.concatenate([]string {"https://", site, "/article/", fmt.temp("{}", rnd(&rng) % 1000)}, context.allocator) or_else "")
 			if rnd(&rng) % 100 < 25 && blocked_urls.count > 0 {
-				collections.append(&items, Item {blocked_urls.data[rnd(&rng) % u64(blocked_urls.count)], src, ty})
+				_ = collections.append(&items, Item {blocked_urls.data[rnd(&rng) % u64(blocked_urls.count)], src, ty})
 			} else if rnd(&rng) % 100 < 50 {
 				host := CDNS[rnd(&rng) % u64(len(CDNS))]
-				collections.append(&items, Item {(strings.concatenate([]string {"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
+				_ = collections.append(&items, Item {(strings.concatenate([]string {"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			} else {
-				collections.append(&items, Item {(strings.concatenate([]string {"https://", site, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
+				_ = collections.append(&items, Item {(strings.concatenate([]string {"https://", site, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			}
 		}
 	}

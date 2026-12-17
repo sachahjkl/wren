@@ -157,7 +157,7 @@ idb_arm_timer :: proc(h: ^Idb_Host) {
 // The page's client, made on first use. Error: Security when the page may not use IndexedDB.
 @(private)
 idb_page_of :: proc(p: ^Page) -> (^Idb_Page, Api_Error) {
-	if ip := p.web.idb; ip != nil && ip.client != nil { return ip, .None }
+	if ip := p.web.idb; ip != nil && ip.client != nil { return ip }
 	if !p.settings.idb.enabled || p.env.origin.opaque { return nil, Api_Error(WEB_ERR_SECURITY) }
 	h := idb_host_of(p)
 	if h == nil do return nil, Api_Error(WEB_ERR_SECURITY)
@@ -170,7 +170,7 @@ idb_page_of :: proc(p: ^Page) -> (^Idb_Page, Api_Error) {
 	memory.free_string(ip.key, context.allocator)
 	ip.key = (strings.clone(key, base.process_allocator()) or_else "")
 	idb_arm(h)
-	return ip, .None
+	return ip
 }
 
 // The realm's client for a bucket ("": the origin's own), made when first used.
@@ -183,7 +183,7 @@ idb_client_for :: proc(p: ^Page, ip: ^Idb_Page, bucket: string) -> ^idb.Client {
 	if h == nil do return nil
 	if (ip.buckets.entries == nil) { ip.buckets = collections.map_make(string, ^idb.Client, 0, base.process_allocator()) }
 	c := idb.client_create(&h.m, bucket_key(ip.key, bucket), idb_wake, ip)
-	collections.map_set(&ip.buckets, (strings.clone(bucket, base.process_allocator()) or_else ""), c)
+	_ = collections.map_set(&ip.buckets, (strings.clone(bucket, base.process_allocator()) or_else ""), c)
 	return c
 }
 
@@ -191,9 +191,9 @@ idb_client_for :: proc(p: ^Page, ip: ^Idb_Page, bucket: string) -> ^idb.Client {
 @(private)
 idb_clients :: proc(ip: ^Idb_Page) -> []^idb.Client {
 	out := collections.array_make(^idb.Client, 0, context.temp_allocator)
-	if ip.client != nil { collections.array_append(&out, ip.client) }
+	if ip.client != nil { _ = collections.array_append(&out, ip.client) }
 
-	for _me0 in ip.buckets.entries { if _me0.state != .Occupied do continue; c := _me0.value; collections.array_append(&out, c) }
+	for _me0 in ip.buckets.entries { if _me0.state != .Occupied do continue; c := _me0.value; _ = collections.array_append(&out, c) }
 
 	return collections.array_to_slice(&out)
 }
@@ -298,9 +298,14 @@ idb_page_closed :: proc(p: ^Page) {
 // Site data: everything IndexedDB keeps for an origin (serialized origin, as storage_origin_key makes it) is removed.
 idb_clear_origin :: proc(sm: ^Storage_Manager, origin: string) {
 	if sm == nil || !sm.ready do return
-	if sm.idb != nil {
-		idb.manager_clear_origin(&sm.idb.m, origin)
-	} else if sm.dir != "" {
+	sync.mutex_lock(&sm.idb_mu)
+	if h := sm.idb; h != nil {
+		sync.mutex_unlock(&sm.idb_mu)
+		idb.manager_clear_origin(&h.m, origin)
+		return
+	}
+	defer sync.mutex_unlock(&sm.idb_mu)
+	if sm.dir != "" {
 		// not in use: only the file goes
 		m: idb.Manager
 		idb.manager_init(&m, idb.settings_default(), sm.dir, nil, nil, nil, base.process_allocator())
@@ -320,7 +325,7 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 	ip, err := idb_page_of(p)
 	if ip == nil do return nil, err
 	cl := ip.client
-	if op & IDB_OP_AGAIN != 0 { return collections.array_to_slice(&ip.last), .None }
+	if op & IDB_OP_AGAIN != 0 { return collections.array_to_slice(&ip.last) }
 	r      := idb.Reader {data = args}
 	out    := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 	status := idb.Error.None
@@ -374,11 +379,11 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
 		payload := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 		status   = idb.tx_exec(idb_pick(idb.tx_client(cl.m, id), cl), id, args[r.pos:], &payload)
-		if status == .None { collections.append_slice(&out.data, collections.array_to_slice(&payload.data)) }
+		if status == .None { _ = collections.append_slice(&out.data, collections.array_to_slice(&payload.data)) }
 	case IDB_OP_TASK:
 		idb.client_post_task(cl, idb.r_uv(&r))
 	case IDB_OP_EVENT:
-		collections.append_slice(&out.data, ip.event)
+		_ = collections.append_slice(&out.data, ip.event)
 	case IDB_OP_CLEANUP:
 		ip.cleanup_needed = true
 	case IDB_OP_ESTIMATE:
@@ -442,7 +447,7 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 	out.data.data[0] = u8(status)
 	_ = collections.array_resize(&ip.last, out.data.count)
 	copy(collections.array_to_slice(&ip.last), collections.array_to_slice(&out.data))
-	return collections.array_to_slice(&out.data), .None
+	return collections.array_to_slice(&out.data)
 }
 
 // Whether IndexedDB has something in flight for the page (see idb.client_busy).

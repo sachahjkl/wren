@@ -207,8 +207,8 @@ finish_match :: proc(p: ^Url_Pattern, mi: Match_Inputs, input: string, base: May
 	}
 
 	r.inputs = collections.array_make(string, 0, allocator)
-	if input != "" { collections.append(&r.inputs, (strings.clone(input, allocator) or_else "")) }
-	if b, has := base.?; has { collections.append(&r.inputs, (strings.clone(b, allocator) or_else "")) }
+	if input != "" { _ = collections.append(&r.inputs, (strings.clone(input, allocator) or_else "")) }
+	if b, has := base.?; has { _ = collections.append(&r.inputs, (strings.clone(b, allocator) or_else "")) }
 
 	for which in Pattern_Component {
 		r.values[which] = (strings.clone(mi.values[which], allocator) or_else "")
@@ -232,9 +232,9 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 			if part.modifier == .None {
 				escape_pattern_string(&b, part.value)
 			} else {
-				strings.builder_write_byte(&b, '{')
+				_ = strings.builder_write_byte(&b, '{')
 				escape_pattern_string(&b, part.value)
-				strings.builder_write_byte(&b, '}')
+				_ = strings.builder_write_byte(&b, '}')
 				write_modifier(&b, part.modifier)
 			}
 			continue
@@ -263,22 +263,22 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 				if prefix_cp != "" && last == _pf { needs_grouping = true }
 			}
 		}
-		if needs_grouping { strings.builder_write_byte(&b, '{') }
+		if needs_grouping { _ = strings.builder_write_byte(&b, '{') }
 		escape_pattern_string(&b, part.prefix)
 		if custom_name {
-			strings.builder_write_byte(&b, ':')
-			strings.builder_write_string(&b, part.name)
+			_ = strings.builder_write_byte(&b, ':')
+			_, _ = strings.builder_write_string(&b, part.name)
 		}
 		switch part.kind {
 		case .Regexp:
-			strings.builder_write_byte(&b, '(')
-			strings.builder_write_string(&b, part.value)
-			strings.builder_write_byte(&b, ')')
+			_ = strings.builder_write_byte(&b, '(')
+			_, _ = strings.builder_write_string(&b, part.value)
+			_ = strings.builder_write_byte(&b, ')')
 		case .Segment_Wildcard:
 			if !custom_name {
-				strings.builder_write_byte(&b, '(')
-				strings.builder_write_string(&b, segment_wildcard_regexp(delimiter))
-				strings.builder_write_byte(&b, ')')
+				_ = strings.builder_write_byte(&b, '(')
+				_, _ = strings.builder_write_string(&b, segment_wildcard_regexp(delimiter))
+				_ = strings.builder_write_byte(&b, ')')
 			}
 		case .Full_Wildcard:
 			star := false
@@ -286,21 +286,21 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 				if pp, has := prev.?; !has || pp.kind == .Fixed_Text || pp.modifier != .None || needs_grouping || part.prefix != "" { star = true }
 			}
 			if star {
-				strings.builder_write_byte(&b, '*')
+				_ = strings.builder_write_byte(&b, '*')
 			} else {
-				strings.builder_write_byte(&b, '(')
-				strings.builder_write_string(&b, FULL_WILDCARD_REGEXP)
-				strings.builder_write_byte(&b, ')')
+				_ = strings.builder_write_byte(&b, '(')
+				_, _ = strings.builder_write_string(&b, FULL_WILDCARD_REGEXP)
+				_ = strings.builder_write_byte(&b, ')')
 			}
 		case .Fixed_Text:
 		}
 		if part.kind == .Segment_Wildcard && custom_name && part.suffix != "" {
 			first: rune; for _r in part.suffix { first = _r; break }
 
-			if is_valid_name_code_point(first, false) { strings.builder_write_byte(&b, '\\') }
+			if is_valid_name_code_point(first, false) { _ = strings.builder_write_byte(&b, '\\') }
 		}
 		escape_pattern_string(&b, part.suffix)
-		if needs_grouping { strings.builder_write_byte(&b, '}') }
+		if needs_grouping { _ = strings.builder_write_byte(&b, '}') }
 		write_modifier(&b, part.modifier)
 	}
 
@@ -310,9 +310,9 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 @(private)
 write_modifier :: proc(b: ^strings.Builder, m: Part_Modifier) {
 	switch m {
-	case .Zero_Or_More: strings.builder_write_byte(b, '*')
-	case .Optional: strings.builder_write_byte(b, '?')
-	case .One_Or_More: strings.builder_write_byte(b, '+')
+	case .Zero_Or_More: _ = strings.builder_write_byte(b, '*')
+	case .Optional: _ = strings.builder_write_byte(b, '?')
+	case .One_Or_More: _ = strings.builder_write_byte(b, '+')
 	case .None:
 	}
 }
@@ -322,9 +322,9 @@ escape_pattern_string :: proc(b: ^strings.Builder, input: string) {
 	for i in 0..<len(input) {
 		c := input[i]
 		switch c {
-		case '+', '*', '?', ':', '{', '}', '(', ')', '\\': strings.builder_write_byte(b, '\\')
+		case '+', '*', '?', ':', '{', '}', '(', ')', '\\': _ = strings.builder_write_byte(b, '\\')
 		}
-		strings.builder_write_byte(b, c)
+		_ = strings.builder_write_byte(b, c)
 	}
 }
 

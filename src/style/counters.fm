@@ -48,7 +48,7 @@ instantiate :: proc(st: ^Counter_State, name: string, value: i64, scope: base.Ha
 		st.stack.data[k].value, st.stack.data[k].reversed = value, reversed
 		return k
 	}
-	collections.array_append(&st.stack, Counter_Instance {.name, .value, .scope, .reversed})
+	_ = collections.array_append(&st.stack, Counter_Instance {.name, .value, .scope, .reversed})
 	return st.stack.count - 1
 }
 
@@ -65,7 +65,7 @@ owned_list_items :: proc(doc: ^dom.Document, ol: base.Handle) -> i64 {
 	n: i64
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for ch := dom.get(doc, ol).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+	for ch := dom.get(doc, ol).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 
 	for stack.count > 0 {
 		h  := (collections.array_pop(&stack) or_else {})
@@ -76,7 +76,7 @@ owned_list_items :: proc(doc: ^dom.Document, ol: base.Handle) -> i64 {
 		case "ol", "ul", "menu", "dir": continue
 		}
 
-		for ch := nd.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+		for ch := nd.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 	}
 
 	return n
@@ -210,26 +210,26 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 	sb    := strings.builder_make(0, tmp)
 	flush :: proc(sb: ^strings.Builder, items: ^collections.Array(Content_Item), alloc: Allocator) {
 		if strings.builder_len(sb) == 0 do return
-		collections.array_append(items, Content_Item {kind = .Text, text = (strings.clone(strings.to_string(sb), alloc) or_else "")})
+		_ = collections.array_append(items, Content_Item {kind = .Text, text = (strings.clone(strings.to_string(sb), alloc) or_else "")})
 		strings.clear(sb)
 	}
 
 	for p in ct.parts {
 		switch p.kind {
-		case .Text: strings.builder_write_string(&sb, p.text)
+		case .Text: _, _ = strings.builder_write_string(&sb, p.text)
 		case .Attr:
 			n := dom.get(doc, h)
-			if v, ok := attr(n, p.text); ok { strings.builder_write_string(&sb, v) } else { strings.builder_write_string(&sb, p.sep) }
+			if v, ok := attr(n, p.text); ok { _, _ = strings.builder_write_string(&sb, v) } else { _, _ = strings.builder_write_string(&sb, p.sep) }
 		case .Url:
 			flush(&sb, &items, tmp)
-			collections.array_append(&items, Content_Item {kind = .Url, text = p.text})
+			_ = collections.array_append(&items, Content_Item {kind = .Url, text = p.text})
 		case .Counter, .Counters:
-			if st == nil { strings.builder_write_string(&sb, format_counter(0, p.style, context.temp_allocator)); continue }
+			if st == nil { _, _ = strings.builder_write_string(&sb, format_counter(0, p.style, context.temp_allocator)); continue }
 			st.used = true
 			k      := innermost(st, p.text)
 			if k < 0 { k = instantiate(st, p.text, 0, h, false) }
 			if p.kind == .Counter {
-				strings.builder_write_string(&sb, format_counter(st.stack.data[k].value, p.style, context.temp_allocator))
+				_, _ = strings.builder_write_string(&sb, format_counter(st.stack.data[k].value, p.style, context.temp_allocator))
 				continue
 			}
 			// the innermost max_listed instances only: on a deep tree every level's counters() lists every level
@@ -243,9 +243,9 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 			for inst in collections.array_to_slice(&st.stack) {
 				if inst.name != p.text do continue
 				if skip > 0 { skip -= 1; continue }
-				if !first { strings.builder_write_string(&sb, p.sep) }
+				if !first { _, _ = strings.builder_write_string(&sb, p.sep) }
 				first = false
-				strings.builder_write_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
+				_, _ = strings.builder_write_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
 			}
 		case .Open_Quote, .Close_Quote, .No_Open_Quote, .No_Close_Quote:
 			depth := st != nil ?st.quote_depth: 0
@@ -253,13 +253,13 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 			pairs := quote_pairs(doc, h, owner.quotes)
 			switch p.kind {
 			case .Open_Quote:
-				if len(pairs) > 0 { strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][0]) }
+				if len(pairs) > 0 { _, _ = strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][0]) }
 				depth += 1
 			case .No_Open_Quote: depth += 1
 			case .Close_Quote:
 				if depth > 0 {
 					depth -= 1
-					if len(pairs) > 0 { strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][1]) }
+					if len(pairs) > 0 { _, _ = strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][1]) }
 				}
 			case .No_Close_Quote: if depth > 0 { depth -= 1 }
 			case .Text, .Attr, .Url, .Counter, .Counters:
@@ -412,7 +412,7 @@ Additive :: struct { weight: i64, sym: string }
 
 @(private)
 numeric :: proc(sb: ^strings.Builder, v: i64, digits: []string) {
-	if v < 0 { strings.builder_write_byte(sb, '-') }
+	if v < 0 { _ = strings.builder_write_byte(sb, '-') }
 	x := v < 0 ? - v: v
 	buf: [24]int
 	n := 0
@@ -420,7 +420,7 @@ numeric :: proc(sb: ^strings.Builder, v: i64, digits: []string) {
 
 	for x > 0 { buf[n] = int(x % i64(len(digits))); x /= i64(len(digits)); n += 1 }
 
-	for i := n - 1; i >= 0; i -= 1 { strings.builder_write_string(sb, digits[buf[i]]) }
+	for i := n - 1; i >= 0; i -= 1 { _, _ = strings.builder_write_string(sb, digits[buf[i]]) }
 }
 
 @(private)
@@ -432,11 +432,11 @@ alphabetic :: proc(sb: ^strings.Builder, v: i64, symbols: []string) -> bool {
 
 	for x > 0 {
 		x -= 1
-		collections.array_append(&parts, symbols[x % n])
+		_ = collections.array_append(&parts, symbols[x % n])
 		x /= n
 	}
 
-	for i := parts.count - 1; i >= 0; i -= 1 { strings.builder_write_string(sb, parts.data[i]) }
+	for i := parts.count - 1; i >= 0; i -= 1 { _, _ = strings.builder_write_string(sb, parts.data[i]) }
 
 	return true
 }
@@ -447,7 +447,7 @@ additive :: proc(sb: ^strings.Builder, v: i64, table: []Additive, hi: i64) -> bo
 	x := v
 
 	for t in table {
-		for x >= t.weight { strings.builder_write_string(sb, t.sym); x -= t.weight }
+		for x >= t.weight { _, _ = strings.builder_write_string(sb, t.sym); x -= t.weight }
 	}
 
 	return x == 0
@@ -459,7 +459,7 @@ cjk_informal :: proc(sb: ^strings.Builder, v: i64, style: Counter_Style) -> bool
 	if v < 0 || v > 9999 do return false
 	japanese := style == .Japanese_Informal
 	zero     := japanese ?"〇": "零"
-	if v == 0 { strings.builder_write_string(sb, zero); return true }
+	if v == 0 { _, _ = strings.builder_write_string(sb, zero); return true }
 	units := ["", "十", "百", "千"]
 	d     := [4]i64 {v % 10, v / 10 % 10, v / 100 % 10, v / 1000 % 10}
 	top   := 3
@@ -470,11 +470,11 @@ cjk_informal :: proc(sb: ^strings.Builder, v: i64, style: Counter_Style) -> bool
 
 	for i := top; i >= 0; i -= 1 {
 		if d[i] == 0 { if !japanese && i > 0 { pending_zero = true }; continue }
-		if pending_zero { strings.builder_write_string(sb, zero); pending_zero = false }
+		if pending_zero { _, _ = strings.builder_write_string(sb, zero); pending_zero = false }
 		// 10..19 are written 十X, not 一十X; Japanese drops the 一 before every unit
 		skip_one := d[i] == 1 && i > 0 && (japanese || (i == 1 && i == top))
-		if !skip_one { strings.builder_write_string(sb, DIGITS_CJK[d[i]]) }
-		strings.builder_write_string(sb, units[i])
+		if !skip_one { _, _ = strings.builder_write_string(sb, DIGITS_CJK[d[i]]) }
+		_, _ = strings.builder_write_string(sb, units[i])
 	}
 
 	return true
@@ -485,34 +485,34 @@ format_counter :: proc(v: i64, s: List_Marker_Style, allocator: Allocator = cont
 	sb := strings.builder_make(0, allocator)
 	switch s.style {
 	case .None: return ""
-	case .String: strings.builder_write_string(&sb, s.text)
-	case .Disc: strings.builder_write_string(&sb, "\u2022")
-	case .Circle: strings.builder_write_string(&sb, "\u25e6")
-	case .Square: strings.builder_write_string(&sb, "\u25aa")
-	case .Disclosure_Open: strings.builder_write_string(&sb, "\u25be")
-	case .Disclosure_Closed: strings.builder_write_string(&sb, "\u25b8")
-	case .Decimal: strings.builder_write_i64(&sb, v)
+	case .String: _, _ = strings.builder_write_string(&sb, s.text)
+	case .Disc: _, _ = strings.builder_write_string(&sb, "\u2022")
+	case .Circle: _, _ = strings.builder_write_string(&sb, "\u25e6")
+	case .Square: _, _ = strings.builder_write_string(&sb, "\u25aa")
+	case .Disclosure_Open: _, _ = strings.builder_write_string(&sb, "\u25be")
+	case .Disclosure_Closed: _, _ = strings.builder_write_string(&sb, "\u25b8")
+	case .Decimal: _, _ = strings.builder_write_i64(&sb, v)
 	case .Decimal_Leading_Zero:
-		if v < 0 { strings.builder_write_byte(&sb, '-') }
+		if v < 0 { _ = strings.builder_write_byte(&sb, '-') }
 		x := v < 0 ? - v: v
-		if x < 10 { strings.builder_write_byte(&sb, '0') }
-		strings.builder_write_i64(&sb, x)
-	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER, 3999) { strings.builder_write_i64(&sb, v) }
-	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER, 3999) { strings.builder_write_i64(&sb, v) }
-	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER, 9999) { strings.builder_write_i64(&sb, v) }
-	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER, 9999) { strings.builder_write_i64(&sb, v) }
-	case .Georgian: if !additive(&sb, v, GEORGIAN, 19999) { strings.builder_write_i64(&sb, v) }
-	case .Hebrew: if !additive(&sb, v, HEBREW, 10999) { strings.builder_write_i64(&sb, v) }
+		if x < 10 { _ = strings.builder_write_byte(&sb, '0') }
+		_, _ = strings.builder_write_i64(&sb, x)
+	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER, 3999) { _, _ = strings.builder_write_i64(&sb, v) }
+	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER, 3999) { _, _ = strings.builder_write_i64(&sb, v) }
+	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER, 9999) { _, _ = strings.builder_write_i64(&sb, v) }
+	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER, 9999) { _, _ = strings.builder_write_i64(&sb, v) }
+	case .Georgian: if !additive(&sb, v, GEORGIAN, 19999) { _, _ = strings.builder_write_i64(&sb, v) }
+	case .Hebrew: if !additive(&sb, v, HEBREW, 10999) { _, _ = strings.builder_write_i64(&sb, v) }
 	case .Lower_Alpha, .Upper_Alpha:
-		if v < 1 { strings.builder_write_i64(&sb, v); break }
+		if v < 1 { _, _ = strings.builder_write_i64(&sb, v); break }
 		letters := collections.array_make(u8, 0, context.temp_allocator)
 		x       := v
 		base_ch := u8(s.style == .Lower_Alpha ?'a': 'A')
 
-		for x > 0 { x -= 1; collections.array_append(&letters, base_ch + u8(x % 26)); x /= 26 }
+		for x > 0 { x -= 1; _ = collections.array_append(&letters, base_ch + u8(x % 26)); x /= 26 }
 
-		for i := letters.count - 1; i >= 0; i -= 1 { strings.builder_write_byte(&sb, letters.data[i]) }
-	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK) { strings.builder_write_i64(&sb, v) }
+		for i := letters.count - 1; i >= 0; i -= 1 { _ = strings.builder_write_byte(&sb, letters.data[i]) }
+	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK) { _, _ = strings.builder_write_i64(&sb, v) }
 	case .Hiragana: if !alphabetic(&sb, v, ALPHA_HIRAGANA) { numeric(&sb, v, DIGITS_CJK) }
 	case .Katakana: if !alphabetic(&sb, v, ALPHA_KATAKANA) { numeric(&sb, v, DIGITS_CJK) }
 	case .Hiragana_Iroha: if !alphabetic(&sb, v, ALPHA_HIRAGANA_IROHA) { numeric(&sb, v, DIGITS_CJK) }
@@ -642,9 +642,9 @@ box_feeds_counters :: proc(c: ^Computed) -> bool {
 subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old, c: ^Computed) -> bool {
 	contained := collections.map_make(string, bool, 0, context.temp_allocator)
 
-	for op in c.counter_reset { collections.map_set(&contained, op.name, true) }
+	for op in c.counter_reset { _ = collections.map_set(&contained, op.name, true) }
 
-	for op in old.counter_reset { collections.map_set(&contained, op.name, true) }
+	for op in old.counter_reset { _ = collections.map_set(&contained, op.name, true) }
 
 	escapes :: proc(x: ^Computed, contained: collections.Map(string, bool), root: bool) -> bool {
 		if displays_counters(x) do return true
@@ -666,7 +666,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 	if escapes(old, contained, true) || escapes(c, contained, true) do return true
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for ch := dom.get(doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+	for ch := dom.get(doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -674,7 +674,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 		if n == nil || n.kind != .Element do continue
 		if cs := base_style_of(s, x); cs != nil && escapes(cs, contained, false) { return true }
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 	}
 
 	// the root's resets are scoped to its parent: they reach its following siblings with their subtrees, and the
@@ -708,7 +708,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 		}
 		names := collections.map_make(string, bool, contained.count, context.temp_allocator)
 
-		for _me0 in contained.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_set(&names, k, true) }
+		for _me0 in contained.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.map_set(&names, k, true) }
 
 		for sib := root.next; sib != base.NIL_HANDLE && names.count > 0; sib = dom.get(doc, sib).next {
 			sn := dom.get(doc, sib)
@@ -723,7 +723,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 			if uses(cs, names) do return true
 			collections.array_clear(&stack)
 
-			for ch := sn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+			for ch := sn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 
 			for stack.count > 0 {
 				x := (collections.array_pop(&stack) or_else {})
@@ -733,7 +733,7 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 				if xs == nil || xs.display == .None do continue
 				if uses(xs, names) do return true
 
-				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 			}
 		}
 	}

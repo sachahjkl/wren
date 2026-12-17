@@ -105,7 +105,7 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 	for d in collections.to_slice(&api.functions) { total += len(d.imports) }
 
 	wl(&idx, "{} imports in {} functions.", total, api.functions.count)
-	collections.append(&files, Doc_File {"README.md", out_text(&idx)})
+	_ = collections.append(&files, Doc_File {"README.md", out_text(&idx)})
 
 	for m in collections.to_slice(&api.modules) {
 		if m.partial do continue
@@ -153,7 +153,7 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 			wl(&o, "")
 		}
 
-		collections.append(&files, Doc_File {fmt.to_string("{}.md", m.name), out_text(&o)})
+		_ = collections.append(&files, Doc_File {fmt.to_string("{}.md", m.name), out_text(&o)})
 	}
 
 	return collections.to_slice(&files)
@@ -164,8 +164,8 @@ backticks :: proc(list: []string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for s, i in list {
-		if i > 0 { strings.builder_write_string(&b, ", ") }
-		fmt.write(&b, "`{}`", s)
+		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+		_, _ = fmt.write(&b, "`{}`", s)
 	}
 
 	return strings.to_string(&b)
@@ -191,18 +191,18 @@ type_text :: proc(t: Type) -> string {
 
 idl_signature :: proc(d: ^Decl) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{} {}(", type_text(d.result), d.name)
+	_, _ = fmt.write(&b, "{} {}(", type_text(d.result), d.name)
 
 	for p, i in d.params {
-		if i > 0 { strings.builder_write_string(&b, ", ") }
-		if p.optional { strings.builder_write_string(&b, "optional ") }
-		if p.out { strings.builder_write_string(&b, "out ") }
-		fmt.write(&b, "{} {}", type_text(p.type), p.name)
-		if p.default != "" { fmt.write(&b, " = {}", p.default) }
+		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+		if p.optional { _, _ = strings.builder_write_string(&b, "optional ") }
+		if p.out { _, _ = strings.builder_write_string(&b, "out ") }
+		_, _ = fmt.write(&b, "{} {}", type_text(p.type), p.name)
+		if p.default != "" { _, _ = fmt.write(&b, " = {}", p.default) }
 	}
 
-	strings.builder_write_string(&b, ")")
-	if d.raises { strings.builder_write_string(&b, " raises") }
+	_, _ = strings.builder_write_string(&b, ")")
+	if d.raises { _, _ = strings.builder_write_string(&b, " raises") }
 	return strings.to_string(&b)
 }
 

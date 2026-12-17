@@ -88,7 +88,7 @@ Rp :: struct {
 }
 
 @(private = "file")
-rp_node :: proc(p: ^Rp, n: Rn) -> i32 { collections.append(&p.nodes, n); return i32(p.nodes.count - 1) }
+rp_node :: proc(p: ^Rp, n: Rn) -> i32 { _ = collections.append(&p.nodes, n); return i32(p.nodes.count - 1) }
 
 @(private = "file")
 rp_more :: proc(p: ^Rp) -> bool { return p.pos < len(p.src) }
@@ -161,7 +161,7 @@ rp_quantified :: proc(p: ^Rp) -> i32 {
 }
 
 @(private = "file")
-class_add :: proc(c: ^Re_Class, lo, hi: rune) { collections.append(&c.ranges, [2]rune { lo, hi }) }
+class_add :: proc(c: ^Re_Class, lo, hi: rune) { _ = collections.append(&c.ranges, [2]rune { lo, hi }) }
 
 @(private = "file")
 class_escape :: proc(c: ^Re_Class, e: u8) -> bool {
@@ -271,7 +271,7 @@ rp_class :: proc(p: ^Rp) -> i32 {
 		class_add(&c, lo, hi)
 	}
 
-	collections.append(&p.classes, c)
+	_ = collections.append(&p.classes, c)
 	return rp_node(p, Rn {kind = .Class, r = rune(p.classes.count - 1)})
 }
 
@@ -326,14 +326,14 @@ rp_atom :: proc(p: ^Rp) -> i32 {
 			p.pos += 1
 			cl: Re_Class
 			class_escape(&cl, e)
-			collections.append(&p.classes, cl)
+			_ = collections.append(&p.classes, cl)
 			return rp_node(p, Rn {kind = .Class, r = rune(p.classes.count - 1)})
 		case 'D', 'W', 'S':
 			p.pos += 1
 			cl: Re_Class
 			class_escape(&cl, e + ('a' - 'A'))
 			cl.neg = true
-			collections.append(&p.classes, cl)
+			_ = collections.append(&p.classes, cl)
 			return rp_node(p, Rn {kind = .Class, r = rune(p.classes.count - 1)})
 		case '1'..='9':
 			n, _ := rp_int(p)
@@ -354,34 +354,34 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 	n := p.nodes.data[ni]
 	switch n.kind {
 	case .Empty:
-	case .Char: collections.append(prog, Re_Inst {op = .Char, r = n.r})
-	case .Any: collections.append(prog, Re_Inst {op = .Any})
-	case .Class: collections.append(prog, Re_Inst {op = .Class, r = n.r})
-	case .Bol: collections.append(prog, Re_Inst {op = .Bol})
-	case .Eol: collections.append(prog, Re_Inst {op = .Eol})
-	case .Word_B: collections.append(prog, Re_Inst {op = .Word_B})
-	case .Not_Word_B: collections.append(prog, Re_Inst {op = .Not_Word_B})
-	case .Back: collections.append(prog, Re_Inst {op = .Back, x = i32(n.r)})
+	case .Char: _ = collections.append(prog, Re_Inst {op = .Char, r = n.r})
+	case .Any: _ = collections.append(prog, Re_Inst {op = .Any})
+	case .Class: _ = collections.append(prog, Re_Inst {op = .Class, r = n.r})
+	case .Bol: _ = collections.append(prog, Re_Inst {op = .Bol})
+	case .Eol: _ = collections.append(prog, Re_Inst {op = .Eol})
+	case .Word_B: _ = collections.append(prog, Re_Inst {op = .Word_B})
+	case .Not_Word_B: _ = collections.append(prog, Re_Inst {op = .Not_Word_B})
+	case .Back: _ = collections.append(prog, Re_Inst {op = .Back, x = i32(n.r)})
 	case .Cat: emit_node(p, prog, n.a); emit_node(p, prog, n.b)
 	case .Group:
-		if n.capture { collections.append(prog, Re_Inst { op = .Save, x = i32(n.r) * 2 }) }
+		if n.capture { _ = collections.append(prog, Re_Inst { op = .Save, x = i32(n.r) * 2 }) }
 		emit_node(p, prog, n.a)
-		if n.capture { collections.append(prog, Re_Inst { op = .Save, x = i32(n.r) * 2 + 1 }) }
+		if n.capture { _ = collections.append(prog, Re_Inst { op = .Save, x = i32(n.r) * 2 + 1 }) }
 	case .Alt:
 		sp := prog.count
-		collections.append(prog, Re_Inst {op = .Split})
+		_ = collections.append(prog, Re_Inst {op = .Split})
 		prog.data[sp].x = i32(prog.count)
 		emit_node(p, prog, n.a)
 		jp := prog.count
-		collections.append(prog, Re_Inst {op = .Jmp})
+		_ = collections.append(prog, Re_Inst {op = .Jmp})
 		prog.data[sp].y = i32(prog.count)
 		emit_node(p, prog, n.b)
 		prog.data[jp].x = i32(prog.count)
 	case .Look:
 		lp := prog.count
-		collections.append(prog, Re_Inst {op = .Look, neg = n.neg, behind = n.behind})
+		_ = collections.append(prog, Re_Inst {op = .Look, neg = n.neg, behind = n.behind})
 		emit_node(p, prog, n.a)
-		collections.append(prog, Re_Inst {op = .Look_End})
+		_ = collections.append(prog, Re_Inst {op = .Look_End})
 		prog.data[lp].x = i32(prog.count)
 	case .Repeat:
 		for _ in 0..<n.lo { emit_node(p, prog, n.a); if p.err do return }
@@ -389,18 +389,18 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 		if n.hi < 0 {
 			// L: split body, exit; body; jmp L
 			l := prog.count
-			collections.append(prog, Re_Inst {op = .Split})
+			_ = collections.append(prog, Re_Inst {op = .Split})
 			body := i32(prog.count)
 			emit_node(p, prog, n.a)
-			collections.append(prog, Re_Inst {op = .Jmp, x = i32(l)})
+			_ = collections.append(prog, Re_Inst {op = .Jmp, x = i32(l)})
 			exit := i32(prog.count)
 			if n.greedy { prog.data[l].x, prog.data[l].y = body, exit } else { prog.data[l].x, prog.data[l].y = exit, body }
 		} else {
 			splits := collections.array_make(int, 0, context.temp_allocator)
 
 			for _ in 0..<n.hi - n.lo {
-				collections.append(&splits, prog.count)
-				collections.append(prog, Re_Inst {op = .Split})
+				_ = collections.append(&splits, prog.count)
+				_ = collections.append(prog, Re_Inst {op = .Split})
 				prog.data[splits.data[splits.count - 1]].x = i32(prog.count) // the body follows
 				emit_node(p, prog, n.a)
 				if p.err do return
@@ -438,7 +438,7 @@ jsre_compile :: proc(pattern, flags: string) -> ^Jsre {
 	}
 	prog := collections.array_make(Re_Inst, 0, context.allocator)
 	emit_node(&p, &prog, root)
-	collections.append(&prog, Re_Inst {op = .Match})
+	_ = collections.append(&prog, Re_Inst {op = .Match})
 	if p.err {
 		collections.destroy(&prog)
 
@@ -466,7 +466,7 @@ jsre_compile :: proc(pattern, flags: string) -> ^Jsre {
 		sb := strings.builder_make(0, context.allocator)
 
 		for ins in re.prog {
-			if ins.op == .Char { strings.builder_write_rune(&sb, rune(u32(ins.r))) } else if ins.op == .Save { continue } else { break }
+			if ins.op == .Char { _, _ = strings.builder_write_rune(&sb, rune(u32(ins.r))) } else if ins.op == .Save { continue } else { break }
 		}
 
 		re.prefix = strings.to_string(&sb)
@@ -555,11 +555,11 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 				if class_has(&re.classes[ins.r], r, re.icase) { pos += n; pc += 1 } else { ok = false }
 			} else { ok = false }
 		case .Split:
-			collections.append(&stack, Re_Frame {pc = ins.y, .pos, slot = -1})
+			_ = collections.append(&stack, Re_Frame {pc = ins.y, .pos, slot = -1})
 			pc = ins.x
 		case .Jmp: pc = ins.x
 		case .Save:
-			collections.append(&stack, Re_Frame {pc = 0, pos = run.caps[ins.x], slot = ins.x})
+			_ = collections.append(&stack, Re_Frame {pc = 0, pos = run.caps[ins.x], slot = ins.x})
 			run.caps[ins.x] = pos
 			pc += 1
 		case .Bol:
@@ -655,27 +655,27 @@ jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocato
 
 	for count < limit && pos <= len(text) && jsre_find(re, text, pos, &m) {
 		s, e := m.span[0][0], m.span[0][1]
-		strings.builder_write_string(&sb, text[last:s])
+		_, _ = strings.builder_write_string(&sb, text[last:s])
 		i := 0
 
 		for i < len(repl) {
 			c := repl[i]
-			if c != '$' || i + 1 >= len(repl) { strings.builder_write_byte(&sb, c); i += 1; continue }
+			if c != '$' || i + 1 >= len(repl) { _ = strings.builder_write_byte(&sb, c); i += 1; continue }
 			d := repl[i + 1]
 			switch {
-			case d == '$': strings.builder_write_byte(&sb, '$'); i += 2
-			case d == '&': strings.builder_write_string(&sb, text[s:e]); i += 2
-			case d == '`': strings.builder_write_string(&sb, text[:s]); i += 2
-			case d == '\'': strings.builder_write_string(&sb, text[e:]); i += 2
+			case d == '$': _ = strings.builder_write_byte(&sb, '$'); i += 2
+			case d == '&': _, _ = strings.builder_write_string(&sb, text[s:e]); i += 2
+			case d == '`': _, _ = strings.builder_write_string(&sb, text[:s]); i += 2
+			case d == '\'': _, _ = strings.builder_write_string(&sb, text[e:]); i += 2
 			case d >= '0' && d <= '9':
 				g    := int(d - '0')
 				used := 2
 				if i + 2 < len(repl) && repl[i + 2] >= '0' && repl[i + 2] <= '9' && g * 10 + int(repl[i + 2] - '0') < m.n { g = g * 10 + int(repl[i + 2] - '0'); used = 3 }
 				if g >= 1 && g < m.n {
-					if m.span[g][0] >= 0 { strings.builder_write_string(&sb, text[m.span[g][0]:m.span[g][1]]) }
+					if m.span[g][0] >= 0 { _, _ = strings.builder_write_string(&sb, text[m.span[g][0]:m.span[g][1]]) }
 					i += used
-				} else { strings.builder_write_byte(&sb, '$'); i += 1 }
-			case: strings.builder_write_byte(&sb, '$'); i += 1
+				} else { _ = strings.builder_write_byte(&sb, '$'); i += 1 }
+			case: _ = strings.builder_write_byte(&sb, '$'); i += 1
 			}
 		}
 
@@ -689,7 +689,7 @@ jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocato
 		}
 	}
 
-	strings.builder_write_string(&sb, text[last:])
+	_, _ = strings.builder_write_string(&sb, text[last:])
 	return strings.to_string(&sb), count
 }
 
@@ -749,8 +749,8 @@ pattern_regex :: proc(pattern: string, extra_flags: string = "g") -> ^Jsre {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for c in transmute([]u8) pattern {
-		if strings.contains_rune(".*+?^${}()|[]\\/", rune(c)) { strings.builder_write_byte(&sb, '\\') }
-		strings.builder_write_byte(&sb, c)
+		if strings.contains_rune(".*+?^${}()|[]\\/", rune(c)) { _ = strings.builder_write_byte(&sb, '\\') }
+		_ = strings.builder_write_byte(&sb, c)
 	}
 
 	return jsre_compile(strings.to_string(&sb), extra_flags)

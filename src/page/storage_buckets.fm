@@ -51,11 +51,11 @@ buckets_load :: proc(m: ^Storage_Manager) {
 			for ch in f[4] { if ch >= '0' && ch <= '9' { exp = exp * 10 + f64(ch - '0') } }
 
 			if f[4] == "-1" { exp = -1 }
-			collections.array_append(&s.list, Bucket_Info {origin = (strings.clone(f[0], context.allocator) or_else ""), name = (strings.clone(f[1], context.allocator) or_else ""), persisted = f[2] == "1", durability = (strings.clone(f[3], context.allocator) or_else ""), expires = exp})
+			_ = collections.array_append(&s.list, Bucket_Info {origin = (strings.clone(f[0], context.allocator) or_else ""), name = (strings.clone(f[1], context.allocator) or_else ""), persisted = f[2] == "1", durability = (strings.clone(f[3], context.allocator) or_else ""), expires = exp})
 		}
 	}
 	if data, err := os.read_entire_file(persisted_path(m), context.temp_allocator); err == .None {
-		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) { if line != "" { collections.map_set(&s.persisted, (strings.clone(line, context.allocator) or_else ""), true) } }
+		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) { if line != "" { _ = collections.map_set(&s.persisted, (strings.clone(line, context.allocator) or_else ""), true) } }
 	}
 }
 
@@ -65,14 +65,14 @@ buckets_save :: proc(m: ^Storage_Manager) {
 	s := &the_pages.buckets_state
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for x in collections.array_to_slice(&s.list) { strings.builder_write_string(&b, x.origin); strings.builder_write_byte(&b, '\t'); strings.builder_write_string(&b, x.name); strings.builder_write_byte(&b, '\t')
-		strings.builder_write_string(&b, "1" if x.persisted else "0"); strings.builder_write_byte(&b, '\t'); strings.builder_write_string(&b, x.durability); strings.builder_write_byte(&b, '\t')
-		strings.builder_write_string(&b, int_text(i64(x.expires)) if x.expires >= 0 else "-1"); strings.builder_write_byte(&b, '\n') }
+	for x in collections.array_to_slice(&s.list) { _, _ = strings.builder_write_string(&b, x.origin); _ = strings.builder_write_byte(&b, '\t'); _, _ = strings.builder_write_string(&b, x.name); _ = strings.builder_write_byte(&b, '\t')
+		_, _ = strings.builder_write_string(&b, "1" if x.persisted else "0"); _ = strings.builder_write_byte(&b, '\t'); _, _ = strings.builder_write_string(&b, x.durability); _ = strings.builder_write_byte(&b, '\t')
+		_, _ = strings.builder_write_string(&b, int_text(i64(x.expires)) if x.expires >= 0 else "-1"); _ = strings.builder_write_byte(&b, '\n') }
 
 	host.profile_post(m.writer, buckets_path(m), strings.to_string(&b)) // (any thread: under buckets_mu)
 	p := strings.builder_make(0, context.temp_allocator)
 
-	for _me0 in s.persisted.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if v { strings.builder_write_string(&p, k); strings.builder_write_byte(&p, '\n') } }
+	for _me0 in s.persisted.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if v { _, _ = strings.builder_write_string(&p, k); _ = strings.builder_write_byte(&p, '\n') } }
 
 	host.profile_post(m.writer, persisted_path(m), strings.to_string(&p))
 }
@@ -130,7 +130,7 @@ bucket_open :: proc(m: ^Storage_Manager, origin, name: string, persisted: bool, 
 		return x^, false
 	}
 	x := Bucket_Info { origin = (strings.clone(origin, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), .persisted, durability = (strings.clone(durability if durability != "" else "relaxed", context.allocator) or_else ""), .expires }
-	collections.array_append(&the_pages.buckets_state.list, x)
+	_ = collections.array_append(&the_pages.buckets_state.list, x)
 	buckets_save(m)
 	return x, true
 }
@@ -145,9 +145,9 @@ bucket_names :: proc(m: ^Storage_Manager, origin: string) -> []string {
 	sync.mutex_lock(&the_pages.buckets_mu); defer sync.mutex_unlock(&the_pages.buckets_mu)
 	buckets_load(m)
 	out := collections.array_make(string, 0, context.temp_allocator)
-	collections.array_append(&out, "default")
+	_ = collections.array_append(&out, "default")
 
-	for x in collections.array_to_slice(&the_pages.buckets_state.list) { if x.origin == origin { collections.array_append(&out, x.name) } }
+	for x in collections.array_to_slice(&the_pages.buckets_state.list) { if x.origin == origin { _ = collections.array_append(&out, x.name) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -185,7 +185,7 @@ storage_persisted :: proc(m: ^Storage_Manager, key: string, bucket: string, requ
 		return false
 	}
 	if request && !(collections.map_get(&the_pages.buckets_state.persisted, key) or_else {}) {
-		if collections.map_has(&the_pages.buckets_state.persisted, key) { collections.map_set(&the_pages.buckets_state.persisted, key, true) } else { collections.map_set(&the_pages.buckets_state.persisted, (strings.clone(key, context.allocator) or_else ""), true) }
+		if collections.map_has(&the_pages.buckets_state.persisted, key) { _ = collections.map_set(&the_pages.buckets_state.persisted, key, true) } else { _ = collections.map_set(&the_pages.buckets_state.persisted, (strings.clone(key, context.allocator) or_else ""), true) }
 		buckets_save(m)
 	}
 	return (collections.map_get(&the_pages.buckets_state.persisted, key) or_else {})

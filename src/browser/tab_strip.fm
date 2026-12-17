@@ -232,11 +232,10 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 			}
 		}
 		tab_sound_frame(app) // tab_sound.odin
+		tab_refresh_after_build(app)
 		any_turning := false
-		icon_px     := tab_icon_px(app)
 
 		for t in collections.to_slice(&wnd.tabs) {
-			tab_refresh(app, t, icon_px)
 			any_turning ||= tab_busy(t) && spinner_turning(app, t)
 			// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
 		}
@@ -268,7 +267,7 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 			}
 		}
 		tip(add, i18n.tr("New tab (Ctrl+T)"))
-		if add.clicked { tab_open_new(app) }
+		if add.clicked { tab_open_new_after_build(app) }
 		ui.spacer(ui.fill()) // drags the window
 		if integrated { _, _ = ui.window_buttons() }
 	}

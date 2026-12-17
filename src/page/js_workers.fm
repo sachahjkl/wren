@@ -39,7 +39,7 @@ api_host_worker_create_script :: proc(c: ^Call, u: string, name: string, type: A
 	}
 	h := worker_create(p, u, name, c.owner, javascript = true, module = type == .Module)
 	if h == 0 { return 0, fail(c, .Not_Allowed, "the worker was refused (see the console)") }
-	return h, .None
+	return h
 }
 
 api_host_worker_create_script_bytes :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, script: []u8) -> (u64, Api_Error) {
@@ -49,7 +49,7 @@ api_host_worker_create_script_bytes :: proc(c: ^Call, u: string, name: string, t
 	image := len(script) > 0 ?script: []u8 {' '}
 	h     := worker_create(p, u, name, c.owner, javascript = true, module = type == .Module, image = image)
 	if h == 0 { return 0, fail(c, .Not_Allowed, "the worker was refused (see the console)") }
-	return h, .None
+	return h
 }
 
 api_host_worker_post_serialized :: proc(c: ^Call, worker: u64, data: []u8) -> Api_Error {
@@ -123,11 +123,11 @@ api_host_worker_global_scope_import_script :: proc(c: ^Call, u: string) -> (stri
 	// '1' first when the script's errors are muted (HTML "fetch a classic worker-imported script": an opaque response,
 	// of another origin without CORS), else '0'; then the final URL, a NUL, the source
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&sb, opaque ?'1': '0')
-	strings.builder_write_string(&sb, final_url)
-	strings.builder_write_byte(&sb, 0)
-	strings.builder_write_string(&sb, string(body))
-	return strings.to_string(&sb), .None
+	_ = strings.builder_write_byte(&sb, opaque ?'1': '0')
+	_, _ = strings.builder_write_string(&sb, final_url)
+	_ = strings.builder_write_byte(&sb, 0)
+	_, _ = strings.builder_write_string(&sb, string(body))
+	return strings.to_string(&sb)
 }
 
 // A request of the worker waited for synchronously: its final URL and body (temporary) and whether the response is
@@ -218,7 +218,7 @@ worker_fetch_wait :: proc(p: ^Page, h: base.Handle, limit_ms: i64) -> (res: Sync
 		rest := collections.array_make(^Worker_Msg, l.to_worker.count, context.allocator)
 
 		for m in collections.array_to_slice(&l.to_worker) {
-			if m.kind == .Fetch_Event && m.id == u64(h) { collections.array_append(&mine, m); l.worker_bytes -= m.size } else { collections.array_append(&rest, m) }
+			if m.kind == .Fetch_Event && m.id == u64(h) { _ = collections.array_append(&mine, m); l.worker_bytes -= m.size } else { _ = collections.array_append(&rest, m) }
 		}
 
 		collections.array_destroy(&l.to_worker)
@@ -287,5 +287,5 @@ api_host_fetch_sync :: proc(c: ^Call, u: string, method: string, headers: string
 		if res == .Timed_Out { return 0, fail(c, .Timeout, fmt.temp("TimeoutError: {}", why)) }
 		return 0, fail(c, .Network, fmt.temp("NetworkError: {}", why))
 	}
-	return u64(h), .None
+	return u64(h)
 }

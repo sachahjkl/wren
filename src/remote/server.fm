@@ -108,7 +108,7 @@ send :: proc(id: u64, line: string) -> bool {
 		out := (memory.make_slice(byte, len(line) + 1, base.process_allocator()) or_else nil)
 		copy(out, line)
 		out[len(line)] = '\n'
-		collections.array_append(&c.outbox, out)
+		_ = collections.array_append(&c.outbox, out)
 		signal(c.out_event)
 		return true
 	}
@@ -132,7 +132,7 @@ client_ids :: proc(allocator: Allocator = context.temp_allocator) -> []u64 {
 	defer sync.mutex_unlock(&srv.mu)
 	ids := collections.array_make(u64, 0, allocator)
 
-	for c in collections.array_to_slice(&srv.conns) { if !c.done { collections.array_append(&ids, c.id) } }
+	for c in collections.array_to_slice(&srv.conns) { if !c.done { _ = collections.array_append(&ids, c.id) } }
 
 	return collections.array_to_slice(&ids)
 }
@@ -166,7 +166,7 @@ conn_start :: proc(c: ^Conn) {
 	sync.mutex_lock(&srv.mu)
 	srv.next_id += 1
 	c.id         = srv.next_id
-	collections.array_append(&srv.conns, c)
+	_ = collections.array_append(&srv.conns, c)
 	sync.mutex_unlock(&srv.mu)
 	intrinsics.atomic_add(&srv.active, 1)
 	c.thread      = thread.create(client_main)
@@ -211,7 +211,7 @@ take_lines :: proc(c: ^Conn, pending: ^collections.Array(byte)) -> bool {
 			l := (memory.make_slice(byte, len(line), base.process_allocator()) or_else nil)
 			copy(l, line)
 			sync.mutex_lock(&srv.mu)
-			collections.array_append(&c.inbox, l)
+			_ = collections.array_append(&c.inbox, l)
 			sync.mutex_unlock(&srv.mu)
 			got = true
 		}

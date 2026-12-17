@@ -19,9 +19,9 @@
 // entries cost a loop over plain structs per frame, and nothing is drawn at rest.
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:math"
 #import "std:strings"
-time :: #import "std:temporal"
 #import "trame:draw"
 #import "trame:font"
 #import "trame:platform"
@@ -264,7 +264,7 @@ tree_cull :: proc(nodes: []Tree_Node, l: Tree_Layout, lo, hi: [2]f32, out: ^coll
 	for nd, i in nodes {
 		p := tree_node_pos(l, nd.col, nd.row)
 		if p.x > hi.x || p.y > hi.y || p.x + n.x < lo.x || p.y + n.y < lo.y do continue
-		collections.append(out, i32(i))
+		_ = collections.append(out, i32(i))
 	}
 }
 
@@ -309,15 +309,15 @@ tree_model_build :: proc(m: ^Tree_Model, sh: ^page.Session_History) {
 	m.rows, m.cols, m.current = rows, cols, -1
 	path := collections.map_make(^page.History_Entry, bool, 64, context.temp_allocator)
 	if cur := page.session_current(sh); cur != nil {
-		for a := cur; a != nil; a = a.parent { collections.set(&path, a, true) }
+		for a := cur; a != nil; a = a.parent { _ = collections.set(&path, a, true) }
 
-		for d := page.session_active_child(cur); d != nil; d = page.session_active_child(d) { collections.set(&path, d, true) }
+		for d := page.session_active_child(cur); d != nil; d = page.session_active_child(d) { _ = collections.set(&path, d, true) }
 	}
 	cur := page.session_current(sh)
-	collections.reserve(&m.nodes, len(places))
+	_ = collections.reserve(&m.nodes, len(places))
 
 	for p, i in places {
-		collections.append(&m.nodes, Tree_Node {entry = p.entry, id = p.entry.id, col = i32(p.col), row = i32(p.row), parent = i32(p.parent), on_path = collections.has(&path, p.entry), current = p.entry == cur})
+		_ = collections.append(&m.nodes, Tree_Node {entry = p.entry, id = p.entry.id, col = i32(p.col), row = i32(p.row), parent = i32(p.parent), on_path = collections.has(&path, p.entry), current = p.entry == cur})
 		if p.entry == cur { m.current = i32(i) }
 	}
 }
@@ -409,7 +409,7 @@ history_tree_events :: proc(app: ^App, events: []platform.Event) -> []platform.E
 				}
 			}
 		}
-		if take { collections.append(&app.tview.pending, e) } else { collections.append(&out, e) }
+		if take { _ = collections.append(&app.tview.pending, e) } else { _ = collections.append(&out, e) }
 	}
 
 	return collections.to_slice(&out)
@@ -591,9 +591,6 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 }
 
 @(private = "file")
-now_unix_ms_tree :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
-
-@(private = "file")
 Minimap_Draw :: struct {
 	layout: Tree_Layout,
 	k:      f32, // minimap pixels per world unit
@@ -658,7 +655,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 	m := &app.tview.model
 	tree_model_update(m, t)
 	if !app.tview.layout_ok { app.tview.layout, app.tview.layout_from, app.tview.layout_t, app.tview.layout_ok = app.tcfg.layout, app.tcfg.layout, 1, true }
-	anims := os_animations_enabled(app) && app.tcfg.transition_ms > 0
+	anims := os_animations_cached(app) && app.tcfg.transition_ms > 0
 
 	if m.nodes.count == 0 {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
@@ -704,7 +701,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 
 	// the camera of this tab: kept from earlier in the session, else the current entry centered (the whole tree when it fits)
 	if size.x > 1 && size.y > 1 && (!app.tview.cam_ok || app.tview.cam_tab != t.id) {
-		if app.tview.cam_ok { collections.set(&app.tview.cams, app.tview.cam_tab, { app.tview.going ?app.tview.go_to: app.tview.cam, l }) }
+		if app.tview.cam_ok { _ = collections.set(&app.tview.cams, app.tview.cam_tab, { app.tview.going ?app.tview.go_to: app.tview.cam, l }) }
 		app.tview.going, app.tview.gliding, app.tview.drag = false, false, {}
 		if sc, ok := collections.get(&app.tview.cams, t.id); ok && sc.layout == l {
 			app.tview.cam = sc.cam
@@ -797,10 +794,10 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 						if dr.button == .Left {
 							app.tview.drag = {}
 							tab_reveal(app, t)
-							go_entry(app, t, e)
+							shell_after_build(app, {kind = .Entry, tab = t.id, entry = e.id})
 							return
 						}
-						open_in_new_tab(app, e.url, origin = .Replay)
+						navigate_target_after_build(app, nil, e.url, origin = .Replay)
 						app.tview.drag = {}
 						return
 					}
@@ -842,7 +839,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 			app.tview.revealed = n.id
 		}
 		if app.tview.layout_t >= 1 && !app.tview.going { app.tview.cam = cam_clamp(app.tview.cam, extent, app.tcfg.zoom_min, app.tcfg.zoom_max) }
-		collections.set(&app.tview.cams, t.id, {tree_target(), l})
+		_ = collections.set(&app.tview.cams, t.id, {tree_target(), l})
 	}
 
 	// hover: the node under the pointer, its tooltip after a rest
@@ -1093,7 +1090,7 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 	m     := &app.tview.model
 	em    := ui.font_size()
 	size  := draw.rect_size(app.tview.view_rect)
-	anims := os_animations_enabled(app) && app.tcfg.transition_ms > 0
+	anims := os_animations_cached(app) && app.tcfg.transition_ms > 0
 	now   := active_window(app).ui.frame_ms
 	l     := app.tview.layout
 	if app.tview.menu_entry != 0 {
@@ -1103,10 +1100,10 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 		if ui.menu_item("Go to this page", disabled = e == page.session_current(&t.session), icon = lucide.EXTERNAL_LINK).clicked {
 			ui.menu_close()
 			tab_reveal(app, t)
-			go_entry(app, t, e)
+			shell_after_build(app, {kind = .Entry, tab = t.id, entry = e.id})
 			return
 		}
-		if ui.menu_item("Open in a new tab", "Middle click", icon = lucide.EXTERNAL_LINK).clicked { ui.menu_close(); open_in_new_tab(app, address, origin = .Replay); return }
+		if ui.menu_item("Open in a new tab", "Middle click", icon = lucide.EXTERNAL_LINK).clicked { ui.menu_close(); navigate_target_after_build(app, nil, address, origin = .Replay); return }
 		if ui.menu_item("Copy address", icon = lucide.COPY).clicked { clip_set(address); ui.menu_close() }
 		ui.menu_separator()
 		holds_current := false
@@ -1114,12 +1111,19 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 		for a := page.session_current(&t.session); a != nil; a = a.parent { if a == e { holds_current = true } }
 
 		if ui.menu_item("Forget this branch", disabled = holds_current, icon = lucide.TRASH_2).clicked {
-			ids := page.session_forget(&t.session, e)
-
-			for id in ids { bfcache_forget(app, t, id) }
-
-			sync_history(app, t)
 			ui.menu_close()
+			Effect :: struct { app: ^App, tab, entry: u64 }
+			effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+			effect^ = {app, t.id, e.id}
+			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					tab := tab_find(effect.app, effect.tab)
+					if tab == nil do return
+					entry := page.session_find(&tab.session, effect.entry)
+					if entry == nil do return
+					for id in page.session_forget(&tab.session, entry) { bfcache_forget(effect.app, tab, id) }
+					sync_history(effect.app, tab)
+				})
 		}
 		return
 	}
@@ -1154,7 +1158,7 @@ tree_tooltip :: proc(app: ^App, t: ^Tab, m: ^Tree_Model, now: f64) {
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.5))})
 			ui.label(fmt.temp("{}###h_tt_url", safe_label(e.url, 140)))
 			at    := e.visited_ms != 0 ?e.visited_ms: e.created_ms
-			nowl  := now_unix_ms_tree()
+			nowl  := app.frame_wall_ms
 			tl    := local_time(nowl)
 			yl    := local_time(local_midnight(nowl) - 1000)
 			lt    := local_time(at)

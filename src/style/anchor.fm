@@ -93,22 +93,22 @@ try_rule_add :: proc(e: ^Engine, r: ^css.Rule, layer: u32) {
 	decls, _ := compile_declarations(e, r.declarations, e.alloc)
 	kept     := collections.array_make(Pre_Decl, len(decls), e.alloc)
 
-	for d in decls { if try_allowed(d.prop) && !d.important { collections.array_append(&kept, d) } }
+	for d in decls { if try_allowed(d.prop) && !d.important { _ = collections.array_append(&kept, d) } }
 
 	rs := e.cur
 	if old, had := collections.map_get(&rs.try_rules, r.name); had && old.layer > layer { return }
 	t := (memory.new(Try_Rule, e.alloc) or_else nil)
 	t^ = Try_Rule {decls = collections.array_to_slice(&kept), .layer}
 	if (rs.try_rules.entries == nil) { rs.try_rules = collections.map_make(string, ^Try_Rule, 0, context.allocator) }
-	collections.map_set(&rs.try_rules, (strings.clone(r.name, e.alloc) or_else ""), t)
+	_ = collections.map_set(&rs.try_rules, (strings.clone(r.name, e.alloc) or_else ""), t)
 }
 
 // A rule's cssText: the declarations it may have, in the order written.
 try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "@position-try ")
-	strings.builder_write_string(&sb, r.name)
-	strings.builder_write_string(&sb, " { ")
+	_, _ = strings.builder_write_string(&sb, "@position-try ")
+	_, _ = strings.builder_write_string(&sb, r.name)
+	_, _ = strings.builder_write_string(&sb, " { ")
 
 	for &d in r.declarations {
 		one      := [d]
@@ -118,13 +118,13 @@ try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
 		for x in decls { if !try_allowed(x.prop) { allowed = false } }
 
 		if !allowed || d.important do continue
-		strings.builder_write_string(&sb, d.name)
-		strings.builder_write_string(&sb, ": ")
-		strings.builder_write_string(&sb, strings.trim_space(css.serialize_values(d.value, context.temp_allocator)))
-		strings.builder_write_string(&sb, "; ")
+		_, _ = strings.builder_write_string(&sb, d.name)
+		_, _ = strings.builder_write_string(&sb, ": ")
+		_, _ = strings.builder_write_string(&sb, strings.trim_space(css.serialize_values(d.value, context.temp_allocator)))
+		_, _ = strings.builder_write_string(&sb, "; ")
 	}
 
-	strings.builder_write_byte(&sb, '}')
+	_ = strings.builder_write_byte(&sb, '}')
 	return strings.to_string(&sb)
 }
 
@@ -662,15 +662,15 @@ area_text :: proc(p: Position_Area) -> string {
 option_text :: proc(o: Try_Option) -> string {
 	if o.area.a != .None do return area_text(o.area)
 	parts := collections.array_make(string, 4, context.temp_allocator)
-	if o.name != "" { collections.array_append(&parts, o.name) }
+	if o.name != "" { _ = collections.array_append(&parts, o.name) }
 
 	for i in 0..<int(o.n_tactics) {
 		switch o.tactics[i] {
-		case .Flip_Block: collections.array_append(&parts, "flip-block")
-		case .Flip_Inline: collections.array_append(&parts, "flip-inline")
-		case .Flip_Start: collections.array_append(&parts, "flip-start")
-		case .Flip_X: collections.array_append(&parts, "flip-x")
-		case .Flip_Y: collections.array_append(&parts, "flip-y")
+		case .Flip_Block: _ = collections.array_append(&parts, "flip-block")
+		case .Flip_Inline: _ = collections.array_append(&parts, "flip-inline")
+		case .Flip_Start: _ = collections.array_append(&parts, "flip-start")
+		case .Flip_X: _ = collections.array_append(&parts, "flip-x")
+		case .Flip_Y: _ = collections.array_append(&parts, "flip-y")
 		}
 	}
 
@@ -723,8 +723,8 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 		}
 		if v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "anchor") || base.ascii_equal_fold(v.tok.text, "anchor-size")) {
 			parts := css.split_commas(v.children, context.temp_allocator)
-			strings.builder_write_string(sb, base.ascii_lower(v.tok.text))
-			strings.builder_write_byte(sb, '(')
+			_, _ = strings.builder_write_string(sb, base.ascii_lower(v.tok.text))
+			_ = strings.builder_write_byte(sb, '(')
 			if len(parts) > 0 {
 				items := split_items(parts[0])
 
@@ -735,27 +735,27 @@ write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 
 				for it in items {
 					if _, named := dashed_ident(it); named { continue }
-					if !first || len(items) > 1 { strings.builder_write_byte(sb, ' ') }
+					if !first || len(items) > 1 { _ = strings.builder_write_byte(sb, ' ') }
 					write_canonical(sb, {it})
 					first = false
 				}
 			}
 			if len(parts) > 1 {
-				strings.builder_write_string(sb, ", ")
+				_, _ = strings.builder_write_string(sb, ", ")
 				f := css.trim_values(parts[1])
-				if len(f) == 1 && f[0].kind == .Token && f[0].tok.kind == .Number && f[0].tok.num == 0 { strings.builder_write_string(sb, "0px") } else { write_canonical(sb, f) }
+				if len(f) == 1 && f[0].kind == .Token && f[0].tok.kind == .Number && f[0].tok.num == 0 { _, _ = strings.builder_write_string(sb, "0px") } else { write_canonical(sb, f) }
 			}
-			strings.builder_write_byte(sb, ')')
+			_ = strings.builder_write_byte(sb, ')')
 			continue
 		}
 		if v.kind == .Function {
-			strings.builder_write_string(sb, css.serialize_values({css.Value {kind = .Token, tok = {kind = .Ident, text = v.tok.text}}}, context.temp_allocator))
-			strings.builder_write_byte(sb, '(')
+			_, _ = strings.builder_write_string(sb, css.serialize_values({css.Value {kind = .Token, tok = {kind = .Ident, text = v.tok.text}}}, context.temp_allocator))
+			_ = strings.builder_write_byte(sb, '(')
 			write_canonical(sb, css.trim_values(v.children))
-			strings.builder_write_byte(sb, ')')
+			_ = strings.builder_write_byte(sb, ')')
 			continue
 		}
-		strings.builder_write_string(sb, css.serialize_values({v}, context.temp_allocator))
+		_, _ = strings.builder_write_string(sb, css.serialize_values({v}, context.temp_allocator))
 	}
 }
 
@@ -823,9 +823,9 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 	case "position-visibility":
 		if c.position_visibility == {} do return "always"
 		parts := collections.array_make(string, 3, context.temp_allocator)
-		if .Anchor_Valid in c.position_visibility { collections.array_append(&parts, "anchor-valid") }
-		if .Anchor_Visible in c.position_visibility { collections.array_append(&parts, "anchor-visible") }
-		if .No_Overflow in c.position_visibility { collections.array_append(&parts, "no-overflow") }
+		if .Anchor_Valid in c.position_visibility { _ = collections.array_append(&parts, "anchor-valid") }
+		if .Anchor_Visible in c.position_visibility { _ = collections.array_append(&parts, "anchor-visible") }
+		if .No_Overflow in c.position_visibility { _ = collections.array_append(&parts, "no-overflow") }
 		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	}
 	return ""

@@ -397,13 +397,13 @@ grid_hostile :: proc(t: ^testing.T) {
 	}
 	; {
 		sb := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
+		_, _ = strings.builder_write_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
 
 		for i in 0..<100_000 {
-			if i == 99_999 { strings.builder_write_string(&sb, `<i id=last></i>`) } else { strings.builder_write_string(&sb, "<i></i>") }
+			if i == 99_999 { _, _ = strings.builder_write_string(&sb, `<i id=last></i>`) } else { _, _ = strings.builder_write_string(&sb, "<i></i>") }
 		}
 
-		strings.builder_write_string(&sb, "</div></body>")
+		_, _ = strings.builder_write_string(&sb, "</div></body>")
 		t0 := time.monotonic_now()
 		f  := fixture_load(strings.to_string(&sb))
 		defer g_unload(f)
@@ -417,11 +417,11 @@ grid_hostile :: proc(t: ^testing.T) {
 		set := settings_default()
 		set.grid_max_items = 1000
 		sb := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
+		_, _ = strings.builder_write_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
 
-		for _ in 0..<1500 { strings.builder_write_string(&sb, "<i></i>") }
+		for _ in 0..<1500 { _, _ = strings.builder_write_string(&sb, "<i></i>") }
 
-		strings.builder_write_string(&sb, `<i id=over></i></div></body>`)
+		_, _ = strings.builder_write_string(&sb, `<i id=over></i></div></body>`)
 		f := fixture_load(strings.to_string(&sb), o = {set = &set})
 		defer g_unload(f)
 		expect_box(t, f, "over", 0, 0, 0, 0) // past layout.grid.max_items: no box
@@ -462,13 +462,13 @@ grid_vs_flex_timing :: proc(t: ^testing.T) {
 	if base.perf_skip("grid_vs_flex_timing: the layout time of 10000 items, grid against flex") { return }
 	make_page :: proc(container: string) -> string {
 		sb := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
-		strings.builder_write_string(&sb, container)
-		strings.builder_write_string(&sb, `">`)
+		_, _ = strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
+		_, _ = strings.builder_write_string(&sb, container)
+		_, _ = strings.builder_write_string(&sb, `">`)
 
-		for i in 0..<10_000 { fmt.write(&sb, "<div>item {} text</div>", i) }
+		for i in 0..<10_000 { _, _ = fmt.write(&sb, "<div>item {} text</div>", i) }
 
-		strings.builder_write_string(&sb, "</div></body>")
+		_, _ = strings.builder_write_string(&sb, "</div></body>")
 		return strings.to_string(&sb)
 	}
 	grid := fixture_load(make_page("display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px"))

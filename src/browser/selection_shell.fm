@@ -718,7 +718,7 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 						o.color, o.has_color = to_draw(style.settings_color(&the_app.page_settings.style, .Mark_Text, it.cs.used_scheme)), true
 						o.background         = to_draw(style.settings_color(&the_app.page_settings.style, .Mark, it.cs.used_scheme))
 					}
-					collections.append(&out, o)
+					_ = collections.append(&out, o)
 				}
 			}
 		}
@@ -728,7 +728,7 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 			if (out.data == nil) { out = collections.array_make(Text_Overlay, 1, context.temp_allocator) }
 			o := selection_paint_of(it.node)
 			o.a, o.b, o.rect, o.selection = a, b, selection_rect(tp, idx, a, b), true
-			collections.append(&out, o)
+			_ = collections.append(&out, o)
 		}
 	}
 
@@ -790,9 +790,9 @@ Text_Part :: struct {
 selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Text_Part {
 	if len(overlays) == 0 do return nil
 	cuts := collections.array_make(int, len(overlays) * 2 + 2, context.temp_allocator)
-	collections.append_slice(&cuts, []int {0, len(tp.it.text)})
+	_ = collections.append_slice(&cuts, []int {0, len(tp.it.text)})
 
-	for o in overlays { collections.append_slice(&cuts, []int { o.a, o.b }) }
+	for o in overlays { _ = collections.append_slice(&cuts, []int { o.a, o.b }) }
 
 	slice.sort(collections.to_slice(&cuts))
 	parts    := collections.array_make(Text_Part, cuts.count, context.temp_allocator)
@@ -829,7 +829,7 @@ selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Tex
 			if hp.has_stroke_width { p.ink.width = hp.stroke_width * tp.l.scale }
 		}
 
-		collections.append(&parts, p)
+		_ = collections.append(&parts, p)
 	}
 
 	return collections.to_slice(&parts)

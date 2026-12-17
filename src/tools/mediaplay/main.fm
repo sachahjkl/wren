@@ -55,7 +55,7 @@ main :: proc() {
 		tracks = proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 			s := (^Source)(user)
 
-			for t in tracks { collections.append(&s.tracks, media.track_clone(t)); collections.append(&s.samples, collections.array_make(media.Sample, 0, context.allocator)) }
+			for t in tracks { _ = collections.append(&s.tracks, media.track_clone(t)); _ = collections.append(&s.samples, collections.array_make(media.Sample, 0, context.allocator)) }
 
 			_ = os.write_standard_output(fmt.to_string("tracks: {}, duration {:.3f} s\n", len(tracks), media.time_seconds(duration)))
 
@@ -64,7 +64,7 @@ main :: proc() {
 			}
 		},
 		sample = proc(user: rawptr, track: int, s: media.Sample) {
-			collections.append(&(^Source)(user).samples.data[track], s)
+			_ = collections.append(&(^Source)(user).samples.data[track], s)
 		},
 	}
 	if strings.has_suffix(path, ".webm") || strings.has_suffix(path, ".mkv") {

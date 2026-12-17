@@ -13,6 +13,7 @@ turn :: #import "trame:turn"
 #import "wb:blocker"
 i18n :: #import "trame:i18n"
 #import "std:collections"
+#import "std:memory"
 
 // The graph of a page's blocked requests: the bars it draws, and the shortest span they cover.
 BLOCKER_GRAPH_BINS :: 48
@@ -299,7 +300,7 @@ blocker_button :: proc(app: ^App, t: ^Tab) {
 	state, count, _ := blocker_shield(app, t)
 	if !app.bl.b.conf.first_run && state != .Off {
 		app.bl.b.conf.first_run = true
-		blocker.conf_save(&app.bl.b)
+		dash_config_save(&app.bl.b)
 		if app.bl.b.cfg.welcome_toast { announce(app, .Info, i18n.tr("Content blocker is on: click the shield for its panel"), in_window = true) }
 	}
 	blocker_theme()
@@ -434,7 +435,7 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 	}
 	rows := collections.array_make(^blocker.Host_Row, 0, context.temp_allocator)
 
-	for r in collections.to_slice(&ts.order) { collections.append(&rows, r) }
+	for r in collections.to_slice(&ts.order) { _ = collections.append(&rows, r) }
 
 	slice.sort_by(collections.to_slice(&rows), proc(a, b: ^blocker.Host_Row) -> bool {
 			if a.third_party != b.third_party do return a.third_party
@@ -502,7 +503,7 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 // A rule changed: the engine's decisions for the page change, the page is loaded again to apply them.
 blocker_rules_changed :: proc(app: ^App, _: ^Tab) {
 	app.bl.b.dyn.version += 1
-	blocker.conf_save(&app.bl.b)
+	dash_config_save(&app.bl.b)
 	blocker.touch(&app.bl.b)
 	app.bl.b.conf_ver    += 1
 	app.bl.reload_pending = true
@@ -511,7 +512,7 @@ blocker_rules_changed :: proc(app: ^App, _: ^Tab) {
 blocker_panel :: proc(app: ^App, t: ^Tab, key: string, state: Shield_State) {
 	// (the deferred end of ui.menu closes the popup at the end of the if statement: the whole panel is built inside it)
 	if ui.menu(key, ui.font_size() * PANEL_W_EM) { panel_body(app, t, state); return }
-	if app.bl.reload_pending && t != nil { app.bl.reload_pending = false; reload(app, t) }
+	if app.bl.reload_pending && t != nil { app.bl.reload_pending = false; blocker_defer_reload(app, t) }
 }
 
 @(private = "file")
@@ -536,7 +537,10 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 		ui.pop_tags()
 		psig := ui.signal(pb)
 		tip(psig, has_host ? (enabled_site ?i18n.tr("Turn the blocker off for this site (the page reloads)"): i18n.tr("Turn the blocker on for this site (the page reloads)")): i18n.tr("Not applicable to this page"))
-		if psig.clicked && has_host { blocker_set_site_enabled(app, t, host, !enabled_site); ui.menu_close() }
+		if psig.clicked && has_host {
+			blocker_panel_flags(app, blocker_site_key(host), .Off, enabled_site)
+			ui.menu_close()
+		}
 		ui.space(ui.ICON_GAP)
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		if ui.column(.Center) {
@@ -601,9 +605,13 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 			ui.spacer(ui.px(em * 0.6))
 			half := (w - em * 1.2) * 0.5
 			ui.next({width = ui.px(half), height = ui.pct(1)})
-			if ui.toggle("###sw_cos", i18n.tr("Element hiding"), &cosmetic) { blocker.site_toggle(&app.bl.b, site_key, .No_Cosmetic, !cosmetic); blocker_apply_site(app, t) }
+			if ui.toggle("###sw_cos", i18n.tr("Element hiding"), &cosmetic) {
+				blocker_panel_flags(app, site_key, .No_Cosmetic, !cosmetic)
+			}
 			ui.next({width = ui.px(half), height = ui.pct(1)})
-			if ui.toggle("###sw_scr", i18n.tr("Scriptlets"), &scriptlets) { blocker.site_toggle(&app.bl.b, site_key, .No_Scriptlets, !scriptlets); blocker_apply_site(app, t) }
+			if ui.toggle("###sw_scr", i18n.tr("Scriptlets"), &scriptlets) {
+				blocker_panel_flags(app, site_key, .No_Scriptlets, !scriptlets)
+			}
 		}
 		ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 1.75))})
 		if ui.row(.Center) {
@@ -611,21 +619,19 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 			third := (w - em * 1.2) * 0.5
 			ui.next({width = ui.px(third), height = ui.pct(1)})
 			if ui.toggle("###sw_fnt", i18n.tr("Block remote fonts"), &fonts) {
-				blocker.site_toggle(&app.bl.b, site_key, .Block_Fonts, fonts)
-				blocker.site_toggle(&app.bl.b, site_key, .Allow_Fonts, !fonts)
-				blocker_apply_site(app, t)
+				blocker_panel_flags(app, site_key, .Block_Fonts, fonts, blocker.Site_Flag.Allow_Fonts)
 			}
 			ui.next({width = ui.px(third), height = ui.pct(1)})
-			if ui.toggle("###sw_med", i18n.tr("Block large media"), &media) { blocker.site_toggle(&app.bl.b, site_key, .Block_Media, media); blocker_apply_site(app, t) }
+			if ui.toggle("###sw_med", i18n.tr("Block large media"), &media) {
+				blocker_panel_flags(app, site_key, .Block_Media, media)
+			}
 		}
 		ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 1.75))})
 		if ui.row(.Center) {
 			ui.spacer(ui.px(em * 0.6))
 			ui.next({width = ui.px((w - em * 1.2) * 0.5), height = ui.pct(1)})
 			if ui.toggle("###sw_hard", i18n.tr("Hard mode"), &hard) {
-				blocker.site_toggle(&app.bl.b, site_key, .Hard, hard)
-				blocker.site_toggle(&app.bl.b, site_key, .Soft, !hard)
-				blocker_apply_site(app, t)
+				blocker_panel_flags(app, site_key, .Hard, hard, blocker.Site_Flag.Soft)
 			}
 		}
 		ui.hline(ui.px(w))
@@ -657,17 +663,50 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 			if ui.button("###tl_pick", i18n.tr("Pick element"), lucide.SHIELD, { intent = .Danger, tip = i18n.tr("Aim at an element of the page and block it"), width = ui.fill() }).clicked { blocker_picker_begin(app, t); ui.menu_close() }
 		}
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("###tl_log", i18n.tr("Log"), lucide.SCROLL_TEXT, { intent = .Info, tip = i18n.tr("The request log"), width = ui.fill() }).clicked { blocker_open_dashboard(app, "journal"); ui.menu_close() }
+		if ui.button("###tl_log", i18n.tr("Log"), lucide.SCROLL_TEXT, { intent = .Info, tip = i18n.tr("The request log"), width = ui.fill() }).clicked {
+			ui.frame_effect(&app.bl.b, app, proc(data: rawptr) { blocker_open_dashboard((^App)(data), "journal") })
+			ui.menu_close()
+		}
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("###tl_dash", i18n.tr("Dashboard"), lucide.LAYOUT_GRID, { intent = .Info, tip = i18n.tr("Lists, rules, filters, statistics"), width = ui.fill() }).clicked { blocker_open_dashboard(app); ui.menu_close() }
+		if ui.button("###tl_dash", i18n.tr("Dashboard"), lucide.LAYOUT_GRID, { intent = .Info, tip = i18n.tr("Lists, rules, filters, statistics"), width = ui.fill() }).clicked {
+			ui.frame_effect(&app.bl.b, app, proc(data: rawptr) { blocker_open_dashboard((^App)(data)) })
+			ui.menu_close()
+		}
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("###tl_reload", i18n.tr("Reload"), lucide.REFRESH_CW, { tip = i18n.tr("Load the page again"), width = ui.fill() }).clicked { if t != nil { reload(app, t) }; ui.menu_close() }
+		if ui.button("###tl_reload", i18n.tr("Reload"), lucide.REFRESH_CW, { tip = i18n.tr("Load the page again"), width = ui.fill() }).clicked { if t != nil { blocker_defer_reload(app, t) }; ui.menu_close() }
 		ui.spacer(ui.px(em * 0.6))
 	}
 	ui.spacer(ui.px(em * 0.5))
 }
 
 // Switches that change what the document does: the page loads again so that they apply from its first byte.
+@(private = "file")
+blocker_panel_flags :: proc(app: ^App, site: string, flag: blocker.Site_Flag, enabled: bool, opposite: Maybe(blocker.Site_Flag) = nil) {
+	Effect :: struct { app: ^App, site: string, flag: blocker.Site_Flag, enabled: bool, opposite: Maybe(blocker.Site_Flag) }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned := strings.clone(site, allocator) or { return }
+	effect^ = {app, owned, flag, enabled, opposite}
+	ui.frame_effect(&app.bl.b, effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			b := &effect.app.bl.b
+			blocker.site_toggle(b, effect.site, effect.flag, effect.enabled)
+			if opposite, ok := effect.opposite.?; ok { blocker.site_toggle(b, effect.site, opposite, !effect.enabled) }
+			blocker_apply_site(effect.app, nil)
+		})
+}
+
+@(private = "file")
+blocker_defer_reload :: proc(app: ^App, tab: ^Tab) {
+	Effect :: struct { app: ^App, tab: u64 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, tab.id}
+	ui.frame_effect(&app.bl.b, effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			if tab := tab_find(effect.app, effect.tab); tab != nil { reload(effect.app, tab) }
+		})
+}
+
 blocker_apply_site :: proc(app: ^App, _: ^Tab) {
 	app.bl.reload_pending = true
 }

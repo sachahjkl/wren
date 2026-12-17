@@ -369,7 +369,7 @@ set_group :: proc(rc: ^Raster, g: i32) {
 	if rc.open.count > 0 ?rc.open.data[rc.open.count - 1].g == g: g == lay.NONE { return }
 	want := collections.array_make(i32, 8, context.temp_allocator)
 
-	for x := g; x != lay.NONE; x = rc.l.groups.data[x].parent { collections.append(&want, x) }
+	for x := g; x != lay.NONE; x = rc.l.groups.data[x].parent { _ = collections.append(&want, x) }
 
 	keep := 0
 
@@ -378,7 +378,7 @@ set_group :: proc(rc: ^Raster, g: i32) {
 	for rc.open.count > keep { pop_group(rc) }
 
 	for i := want.count - 1 - keep; i >= 0; i -= 1 {
-		collections.append(&rc.open, Open_Group {want.data[i], surface_make(rc.w, rc.h)})
+		_ = collections.append(&rc.open, Open_Group {want.data[i], surface_make(rc.w, rc.h)})
 	}
 
 	rc.target = rc.open.count > 0 ? & rc.open.data[rc.open.count - 1].surface: &rc.root

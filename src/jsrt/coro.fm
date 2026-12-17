@@ -426,7 +426,7 @@ async_generator_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 		call(ctx, cap.reject, UNDEFINED, {e})
 		return cap.promise
 	}
-	collections.append(&co.queue, Async_Gen_Request {completion = magic, value = arg(args, 0), promise = cap.promise, resolve = cap.resolve, reject = cap.reject})
+	_ = collections.append(&co.queue, Async_Gen_Request {completion = magic, value = arg(args, 0), promise = cap.promise, resolve = cap.resolve, reject = cap.reject})
 	if co.state != .executing {
 		async_generator_resume_next(ctx, co)
 		if ctx.rt.uncatchable do return EXCEPTION

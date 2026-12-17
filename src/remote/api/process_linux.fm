@@ -201,13 +201,13 @@ environment_with :: proc(over: []string) -> [^]cstring {
 
 			for e in over { if name_of(e) == name_of(entry) { replaced = true; break } }
 
-			if !replaced { collections.array_append(&out, env[i]) }
+			if !replaced { _ = collections.array_append(&out, env[i]) }
 		}
 	}
 
-	for e in over { if !strings.has_suffix(e, "=") { collections.array_append(&out, (strings.clone_to_cstring(e, context.temp_allocator) or_else nil)) } }
+	for e in over { if !strings.has_suffix(e, "=") { _ = collections.array_append(&out, (strings.clone_to_cstring(e, context.temp_allocator) or_else nil)) } }
 
-	collections.array_append(&out, nil)
+	_ = collections.array_append(&out, nil)
 	return out.data
 }
 
@@ -256,7 +256,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 		for {
 			n := posix.read(fd, &chunk[0], len(chunk))
 			if n <= 0 do break // nothing more now (EAGAIN), or the end
-			strings.builder_write_bytes(&b, chunk[:n])
+			_, _ = strings.builder_write_bytes(&b, chunk[:n])
 		}
 
 		return strings.to_string(&b)

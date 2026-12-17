@@ -58,7 +58,7 @@ syn_class_of :: proc(c: syntax.Class, lang: Syn_Lang) -> Syn_Class {
 syn_runs :: proc(line: string, lang: Syn_Lang, _: bool = false) -> []Dt_Run {
 	out := collections.array_make(Dt_Run, 16, context.temp_allocator)
 	if lang == .Plain || line == "" {
-		if line != "" { collections.append(&out, Dt_Run { line, the_app.dtc.text }) }
+		if line != "" { _ = collections.append(&out, Dt_Run { line, the_app.dtc.text }) }
 		return collections.to_slice(&out)
 	}
 	name: string
@@ -70,7 +70,7 @@ syn_runs :: proc(line: string, lang: Syn_Lang, _: bool = false) -> []Dt_Run {
 	}
 	l, ok := syntax.language(name)
 	if !ok {
-		collections.append(&out, Dt_Run {line, the_app.dtc.text})
+		_ = collections.append(&out, Dt_Run {line, the_app.dtc.text})
 		return collections.to_slice(&out)
 	}
 	sp := collections.array_make(syntax.Span, 16, context.temp_allocator)
@@ -78,15 +78,15 @@ syn_runs :: proc(line: string, lang: Syn_Lang, _: bool = false) -> []Dt_Run {
 	pos := 0
 
 	for s in collections.to_slice(&sp) {
-		if s.start > pos { collections.append(&out, Dt_Run { line[pos:s.start], the_app.dtc.text }) }
+		if s.start > pos { _ = collections.append(&out, Dt_Run { line[pos:s.start], the_app.dtc.text }) }
 		a := max(s.start, pos)
 		if s.end > a {
-			collections.append(&out, Dt_Run {line[a:s.end], syn_color(syn_class_of(s.class, lang))})
+			_ = collections.append(&out, Dt_Run {line[a:s.end], syn_color(syn_class_of(s.class, lang))})
 			pos = s.end
 		}
 	}
 
-	if pos < len(line) { collections.append(&out, Dt_Run { line[pos:], the_app.dtc.text }) }
+	if pos < len(line) { _ = collections.append(&out, Dt_Run { line[pos:], the_app.dtc.text }) }
 	return collections.to_slice(&out)
 }
 

@@ -89,7 +89,7 @@ shell_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Shell_Scenario) 
 @(private)
 shell_interact :: proc(w: ^Wren, notes: ^collections.Array(Shell_Note)) -> (first: i64) {
 	ses := &w.session
-	note :: proc(notes: ^collections.Array(Shell_Note), kind: string, width: int = 0) { collections.append(notes, Shell_Note { qpc_now(), kind, width }) }
+	note :: proc(notes: ^collections.Array(Shell_Note), kind: string, width: int = 0) { _ = collections.append(notes, Shell_Note { qpc_now(), kind, width }) }
 	b, _ := api.window_bounds(ses)
 	width, height := b.width, b.height
 	first  = qpc_now()
@@ -158,7 +158,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 		presented, _ := strconv.parse_i64(f[1])
 		w, _         := strconv.parse_int(f[3])
 		kind, _      := strconv.parse_int(f[5])
-		collections.append(&frames, Frame {polled, presented, w, kind})
+		_ = collections.append(&frames, Frame {polled, presented, w, kind})
 	}
 
 	ms_of :: proc(ticks: i64, freq: f64) -> f64 { return f64(ticks) * 1000 / freq }
@@ -174,9 +174,9 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 		if n.kind == "resize" { for k < frames.count && frames.data[k].width != n.width { k += 1 } }
 		if k >= frames.count do continue
 		ms := ms_of(frames.data[k].presented - n.at, freq)
-		collections.append(&all, ms)
+		_ = collections.append(&all, ms)
 
-		for name_, i in KINDS { if name_ == n.kind { collections.append(&by_kind[i], ms) } }
+		for name_, i in KINDS { if name_ == n.kind { _ = collections.append(&by_kind[i], ms) } }
 	}
 
 	last := notes[len(notes) - 1].at

@@ -49,7 +49,7 @@ collect_inputs :: proc(dir: string, recursive: bool, suffixes: []string, out: ^c
 		}
 
 		for s in suffixes {
-			if strings.has_suffix(e.name, s) { collections.append(out, (strings.clone(e.fullpath, context.temp_allocator) or_else "")); break }
+			if strings.has_suffix(e.name, s) { _ = collections.append(out, (strings.clone(e.fullpath, context.temp_allocator) or_else "")); break }
 		}
 	}
 }
@@ -77,7 +77,7 @@ glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^col
 	clean  := filepath.normalize(dir, context.temp_allocator)
 	key, _ := strings.replace_all(clean, "\\", "/", context.temp_allocator)
 	if collections.has(seen, key) do return
-	collections.set(seen, key, true)
+	_ = collections.set(seen, key, true)
 	entries, err := os.read_directory(key, context.temp_allocator)
 	if err != .None do return
 
@@ -86,7 +86,7 @@ glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^col
 		strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm")
 		if e.type == .Directory || !is_src do continue
 		path := (strings.clone(e.fullpath, context.temp_allocator) or_else "")
-		collections.append(out, path)
+		_ = collections.append(out, path)
 		data, _ := os.read_entire_file(path, context.temp_allocator)
 
 		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
@@ -104,7 +104,7 @@ glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^col
 			if loaded, ok := quoted_after(l, "#load_directory("); ok {
 				collect_inputs(fmt.temp("{}/{}", key, loaded), false, {""}, out)
 			} else if loaded, ok = quoted_after(l, "#load("); ok {
-				collections.append(out, fmt.temp("{}/{}", key, loaded))
+				_ = collections.append(out, fmt.temp("{}/{}", key, loaded))
 			}
 		}
 	}
@@ -126,18 +126,18 @@ js_stamp :: proc(o: Js_Options) -> string {
 		_ = collections.resize(&files, kept)
 	}
 
-	collections.append(&files, THIS_FILE)
+	_ = collections.append(&files, THIS_FILE)
 	slice.sort(collections.to_slice(&files))
 	all := strings.builder_make(0, context.temp_allocator)
 
 	for f in collections.to_slice(&files) {
 		name, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
-		strings.builder_write_string(&all, name)
+		_, _ = strings.builder_write_string(&all, name)
 		data, _ := os.read_entire_file(f, context.temp_allocator)
-		strings.builder_write_bytes(&all, data)
+		_, _ = strings.builder_write_bytes(&all, data)
 	}
 
-	fmt.write(&all, "{}|{}|{}|{}", o.test262, o.odin_opt, fmt.temp("[len={}]", len(o.odin_flags)), o.names)
+	_, _ = fmt.write(&all, "{}|{}|{}|{}", o.test262, o.odin_opt, fmt.temp("[len={}]", len(o.odin_flags)), o.names)
 	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))
 }
 
@@ -211,17 +211,17 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	cmd    := collections.array_make(string, 0, context.temp_allocator)
 	// -target-features:simd128: core:simd's #simd[16]u8 becomes Wasm SIMD128 (the engine's scans of strings, jsrt string_scan.odin), not
 	// the scalar code LLVM makes of it without the feature. Wasmtime always has SIMD on (wasm/settings.odin).
-	collections.append_slice(&cmd, []string {odin_program(), "build", "native/js/odin", "-build-mode:obj", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.temp("-o:{}", o.odin_opt)})
-	collections.append_slice(&cmd, o.odin_flags)
-	collections.append_slice(&cmd, []string {"-collection:wb=native/js/odin_deps", "-collection:toolkit=native/js/odin_deps", "-define:JSCAPI_EXPORT=true"})
-	if o.test262 { collections.append(&cmd, "-define:WREN_TEST262=true") }
-	collections.append(&cmd, fmt.temp("-out:{}", object))
+	_ = collections.append_slice(&cmd, []string {odin_program(), "build", "native/js/odin", "-build-mode:obj", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.temp("-o:{}", o.odin_opt)})
+	_ = collections.append_slice(&cmd, o.odin_flags)
+	_ = collections.append_slice(&cmd, []string {"-collection:wb=native/js/odin_deps", "-collection:toolkit=native/js/odin_deps", "-define:JSCAPI_EXPORT=true"})
+	if o.test262 { _ = collections.append(&cmd, "-define:WREN_TEST262=true") }
+	_ = collections.append(&cmd, fmt.temp("-out:{}", object))
 	if run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { say(o.log, "the odin build of native/js/odin failed\n"); return false }
 
 	link := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&link, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
-	if !o.names { collections.append(&link, "--strip-debug") }
-	collections.append_slice(&link, []string {object, "-o", raw})
+	_ = collections.append_slice(&link, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
+	if !o.names { _ = collections.append(&link, "--strip-debug") }
+	_ = collections.append_slice(&link, []string {object, "-o", raw})
 	if run({ command = collections.to_slice(&link), log = o.log }) != 0 { say(o.log, "wasm-ld failed\n"); return false }
 	if o.no_snapshot do return true
 
@@ -229,13 +229,13 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	// (in <out>: the test image of test262 is built beside the browser's engine, at the same time)
 	exe  := build_jsengine_tool(o) or_return
 	snap := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&snap, []string {exe, "snapshot", raw, final})
-	if !o.names && !o.test262 { collections.append(&snap, "-strip-names") }
+	_ = collections.append_slice(&snap, []string {exe, "snapshot", raw, final})
+	if !o.names && !o.test262 { _ = collections.append(&snap, "-strip-names") }
 	if run({ command = collections.to_slice(&snap), log = o.log }) != 0 { say(o.log, "the pre-initialization of the engine failed\n"); return false }
 	if !o.test262 {
 		pack_cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&pack_cmd, []string {exe, "pack", final, packed})
-		if o.odin_opt == "minimal" { collections.append(&pack_cmd, "-fast") }
+		_ = collections.append_slice(&pack_cmd, []string {exe, "pack", final, packed})
+		if o.odin_opt == "minimal" { _ = collections.append(&pack_cmd, "-fast") }
 		if run({ command = collections.to_slice(&pack_cmd), log = o.log }) != 0 { say(o.log, "compressing the engine image failed\n"); return false }
 		if run({ command = { exe, "precompile", final, code, "-packed", packed }, log = o.log }) != 0 { say(o.log, "the engine's machine code could not be made\n"); return false }
 	}

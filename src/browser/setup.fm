@@ -99,18 +99,10 @@ setup_open :: proc(app: ^App) {
 	request_frames(app, 3)
 }
 
-// Each frame of each window, in its build: the modal opened when asked, its marks once the renderer exists, the work it
+// Each frame of each window, in its build: the modal opened when asked, the work it
 // collects, what its events leave beyond install.choice (which the toolkit keeps).
 setup_build :: proc(app: ^App) {
 	if app.install.prefs == nil do return // (setup_startup did not run: a test's App)
-	if .Renderer in app.made {
-		// (the 256 px picture: the window's icon, a title bar's 16 to 24 px drawn at 4 em, was blurred)
-		// (Install.logo is the program's to make and free: install_end frees the vendor's mark alone)
-		if app.install.logo == nil {
-			if l, ok := setup.logo_make(&app.r, APP_LOGO_PNG); ok { app.install.logo = l }
-		}
-		_ = prefs_page.install_vendor_mark(&app.install, &app.r, FROMENT_LOGO_PNG) // (once: later calls do nothing)
-	}
 	if app.stp.asked && window_is_front(app) {
 		app.stp.asked = false
 		setup_follow_prefs(app) // (the boxes start as the preferences say now: Install's options share their array)
@@ -177,6 +169,11 @@ portable_profile_dir :: proc() -> string {
 setup_startup :: proc(app: ^App, profile_explicit: bool, force: bool) {
 	if !desktop.supported() do return
 	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer) // (install_follow says there when the desktop refuses general.menu or general.autostart)
+	if .Renderer in app.made {
+		// The large logo stays sharp in the dialog.
+		if logo, ok := setup.logo_make(&app.r, APP_LOGO_PNG); ok { app.install.logo = logo }
+		_ = prefs_page.install_vendor_mark(&app.install, &app.r, FROMENT_LOGO_PNG)
+	}
 	offer := app.desktop_cfg.on_first_run
 	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { offer = false } // src/e2e sets it for every test
 	if desktop_profile_is_disposable(app, profile_explicit) || app.portable || force { offer = false }

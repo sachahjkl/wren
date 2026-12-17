@@ -30,16 +30,16 @@ script_index_build :: proc(ix: ^Script_Index, list: []Content_Script, allocator:
 
 		for p in cs.matches {
 			if p.all_urls || p.any_host {
-				if !in_any { collections.append(&ix.any, i); in_any = true }
+				if !in_any { _ = collections.append(&ix.any, i); in_any = true }
 				continue
 			}
 			key := base.ascii_lower_clone(p.host, allocator)
 			bucket := collections.get_ptr(&ix.by_host, key); found := bucket != nil
 			if !found {
-				collections.set(&ix.by_host, key, collections.array_make(int, 2, allocator))
+				_ = collections.set(&ix.by_host, key, collections.array_make(int, 2, allocator))
 				bucket = collections.get_ptr(&ix.by_host, key)
 			}
-			if bucket.count == 0 || bucket^.data[bucket.count - 1] != i { collections.append(bucket, i) }
+			if bucket.count == 0 || bucket^.data[bucket.count - 1] != i { _ = collections.append(bucket, i) }
 		}
 	}
 }
@@ -57,12 +57,12 @@ scripts_matching :: proc(ix: ^Script_Index, list: []Content_Script, target: Scri
 	u, ok := url.parse(target.href, nil, context.temp_allocator)
 	if !ok do return
 	candidates := collections.array_make(int, 8, context.temp_allocator)
-	collections.append_slice(&candidates, collections.to_slice(&ix.any))
+	_ = collections.append_slice(&candidates, collections.to_slice(&ix.any))
 	// the host, then each parent domain: "a.b.example.com", "b.example.com", "example.com", "com"
 	host := base.ascii_lower(u.host, context.temp_allocator)
 
 	for host != "" {
-		if bucket, found := collections.get(&ix.by_host, host); found { collections.append_slice(&candidates, collections.to_slice(&bucket)) }
+		if bucket, found := collections.get(&ix.by_host, host); found { _ = collections.append_slice(&candidates, collections.to_slice(&bucket)) }
 		dot := strings.index_byte(host, '.')
 		if dot < 0 do break
 		host = host[dot + 1:]
@@ -80,7 +80,7 @@ scripts_matching :: proc(ix: ^Script_Index, list: []Content_Script, target: Scri
 	for i in collections.to_slice(&candidates) {
 		if i == last do continue
 		last = i
-		if script_runs_in(list[i], u, target) { collections.append(out, i) }
+		if script_runs_in(list[i], u, target) { _ = collections.append(out, i) }
 	}
 }
 
@@ -202,7 +202,7 @@ registered_patterns :: proc(list: []string, a: Allocator) -> []Pattern {
 
 	for s in list {
 		// (the pattern's strings are slices of its source: the source lives in the arena with it)
-		if p, ok := pattern_parse((strings.clone(s, a) or_else "")); ok { collections.append(&out, p) }
+		if p, ok := pattern_parse((strings.clone(s, a) or_else "")); ok { _ = collections.append(&out, p) }
 	}
 
 	return collections.to_slice(&out)

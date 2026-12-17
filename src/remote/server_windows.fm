@@ -254,7 +254,7 @@ client_main :: proc(t: ^thread.Thread) {
 			n: win.DWORD
 			reading = false
 			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return // the client closed
-			collections.append_slice(&pending, buf[:n])
+			_ = collections.append_slice(&pending, buf[:n])
 			if !take_lines(c, &pending) do return
 		case win.WAIT_OBJECT_0 + 1:
 			if !flush_outbox(c) || conn_closing(c) do return

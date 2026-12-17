@@ -53,13 +53,13 @@ kill_contents :: proc(c: ^Ctx, bi: i32) {
 	stack   := collections.array_make(i32, 32, context.temp_allocator)
 	abs_cbs := collections.map_make(i32, bool, 4, context.temp_allocator)
 
-	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		b := &l.boxes.data[x]
 
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 		b.flags += {.Dead}
 		b.inc    = {}
@@ -69,7 +69,7 @@ kill_contents :: proc(c: ^Ctx, bi: i32) {
 			i := int(base.handle_index(b.node))
 			if i < l.node_box.count && l.node_box.data[i] == x { l.node_box.data[i] = NONE }
 		}
-		if cb := l.cold.data[x].cb; .Abs in b.flags && cb != NONE { collections.set(&abs_cbs, cb, true) }
+		if cb := l.cold.data[x].cb; .Abs in b.flags && cb != NONE { _ = collections.set(&abs_cbs, cb, true) }
 		kill_items(c, x)
 	}
 
@@ -291,9 +291,9 @@ plan_children :: proc(c: ^Ctx, touched: []base.Handle, plans: ^collections.Array
 			pl.new_p  = live_box(l, pn)
 			mode, ok := child_container(l, pl.new_p)
 			if !ok || !simple_child_style(c, h, mode) do return false
-			collections.set(&planned, h, true)
+			_ = collections.set(&planned, h, true)
 		}
-		collections.append(plans, pl)
+		_ = collections.append(plans, pl)
 	}
 
 	// a removed box must not leave inline content on its left joining what follows it
@@ -359,7 +359,7 @@ place_children :: proc(c: ^Ctx, plans: []Child_Plan, skip: collections.Map(i32, 
 	order := collections.array_make(int, len(plans), context.temp_allocator)
 
 	for &pl, i in plans {
-		if pl.new_p != NONE && .Dead not_in l.boxes.data[pl.new_p].flags && !(collections.get(&skip, pl.new_p) or_else {}) { collections.append(&order, i) }
+		if pl.new_p != NONE && .Dead not_in l.boxes.data[pl.new_p].flags && !(collections.get(&skip, pl.new_p) or_else {}) { _ = collections.append(&order, i) }
 	}
 
 	pos := (memory.make_slice(int, len(plans), context.temp_allocator) or_else nil)

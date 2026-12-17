@@ -29,7 +29,7 @@ Recorder :: struct {
 
 @(private = "file")
 rec_begin :: proc(r: ^Recorder, s: ^Site) {
-	if stack_push(&r.z, s) >= 0 { collections.array_append(&r.open, s) }
+	if stack_push(&r.z, s) >= 0 { _ = collections.array_append(&r.open, s) }
 }
 
 @(private = "file")

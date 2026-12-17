@@ -74,9 +74,9 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	re.group_names   = collections.array_make(string, p.group_names.count, allocator)
 	re.group_indices = collections.array_make(int, p.group_indices.count, allocator)
 
-	for name in collections.to_slice(&p.group_names) { collections.append(&re.group_names, (strings.clone(name, allocator) or_else "")) }
+	for name in collections.to_slice(&p.group_names) { _ = collections.append(&re.group_names, (strings.clone(name, allocator) or_else "")) }
 
-	collections.append_slice(&re.group_indices, collections.to_slice(&p.group_indices))
+	_ = collections.append_slice(&re.group_indices, collections.to_slice(&p.group_indices))
 	return
 }
 
@@ -156,7 +156,7 @@ compile_alt :: proc(c: ^Compiler, n: ^Node) {
 			split_at := emit_jump_placeholder(c)
 			compile_node(c, child)
 			emit_op(c, .Goto)
-			collections.append(&end_jumps, emit_jump_placeholder(c))
+			_ = collections.append(&end_jumps, emit_jump_placeholder(c))
 			// The deferred branch (off) is the code that follows: the next alternative.
 			patch_jump_to_here(c, split_at)
 		} else {

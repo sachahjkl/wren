@@ -59,9 +59,9 @@ timeline_css_animations :: proc(tl: ^Timeline, node: base.Handle) -> []Css_Anim_
 	if ea == nil do return nil
 	out := collections.array_make(Css_Anim_Info, ea.transitions.count + ea.runs.count, context.temp_allocator)
 
-	for tr in collections.array_to_slice(&ea.transitions) { collections.array_append(&out, transition_info(tl, ea, tr)) }
+	for tr in collections.array_to_slice(&ea.transitions) { _ = collections.array_append(&out, transition_info(tl, ea, tr)) }
 
-	for r in collections.array_to_slice(&ea.runs) { if r.set == nil { collections.array_append(&out, run_info(tl, ea, r)) } }
+	for r in collections.array_to_slice(&ea.runs) { if r.set == nil { _ = collections.array_append(&out, run_info(tl, ea, r)) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -74,7 +74,7 @@ timeline_css_nodes :: proc(tl: ^Timeline) -> []base.Handle {
 	if tl == nil do return nil
 	out := collections.array_make(base.Handle, tl.elements.count, context.temp_allocator)
 
-	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; ea := _me0.value; if ea.transitions.count > 0 || ea.runs.count > 0 { collections.array_append(&out, h) } }
+	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; ea := _me0.value; if ea.transitions.count > 0 || ea.runs.count > 0 { _ = collections.array_append(&out, h) } }
 
 	return collections.array_to_slice(&out)
 }

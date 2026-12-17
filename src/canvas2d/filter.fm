@@ -53,7 +53,7 @@ filter_parse :: proc(c: ^Context, text: string, out: ^collections.Array(Filter_O
 		i      += 1
 		op, ok := filter_function(c, name, args)
 		if !ok { _ = collections.resize(out, start); return false }
-		collections.append(out, op)
+		_ = collections.append(out, op)
 	}
 
 	return out.count > start
@@ -114,7 +114,7 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 
 		for k in 0..=len(args) {
 			if k == len(args) || (depth == 0 && (args[k] == ' ' || args[k] == '\t')) {
-				if k > cur { collections.append(&parts, args[cur:k]) }
+				if k > cur { _ = collections.append(&parts, args[cur:k]) }
 				cur = k + 1
 			} else if args[k] == '(' { depth += 1 } else if args[k] == ')' { depth -= 1 }
 		}
@@ -125,7 +125,7 @@ filter_function :: proc(c: ^Context, name, args: string) -> (op: Filter_Op, ok: 
 
 		for part in collections.to_slice(&parts) {
 			if v, lok := parse_length(part, c.inherit.font_size); lok && (part[0] == '-' || part[0] == '.' || part[0] == '+' || (part[0] >= '0' && part[0] <= '9')) {
-				collections.append(&lens, v)
+				_ = collections.append(&lens, v)
 			} else if c.host.color != nil {
 				col, cok := c.host.color(c.host.user, part)
 				if !cok do return

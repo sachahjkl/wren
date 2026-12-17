@@ -96,7 +96,7 @@ xfo_allows :: proc(values: []string, self: url.Origin, ancestors: []url.Origin) 
 
 			for o in collections.array_to_slice(&opts) { if o == t { dup = true } }
 
-			if !dup { collections.array_append(&opts, t) }
+			if !dup { _ = collections.array_append(&opts, t) }
 		}
 	}
 
@@ -202,7 +202,7 @@ parse_allow_attribute :: proc(value: string, allowfullscreen: bool = false) -> P
 		toks := collections.array_make(string, 0, context.temp_allocator)
 		rest := directive
 
-		for t in strings.fields_iterator(&rest) { collections.array_append(&toks, t) }
+		for t in strings.fields_iterator(&rest) { _ = collections.array_append(&toks, t) }
 
 		if toks.count == 0 do continue
 		f, known := feature_by_name(base.ascii_lower(toks.data[0]))
@@ -217,15 +217,15 @@ parse_allow_attribute :: proc(value: string, allowfullscreen: bool = false) -> P
 			case "'src'": e.list.src = true
 			case "'none'":
 			case:
-				if o, ok := url.origin_parse(strings.trim_right(t, "/")); ok && !o.opaque { collections.array_append(&e.list.origins, o) }
+				if o, ok := url.origin_parse(strings.trim_right(t, "/")); ok && !o.opaque { _ = collections.array_append(&e.list.origins, o) }
 			}
 		}
 
-		collections.array_append(&pp.entries, e)
+		_ = collections.array_append(&pp.entries, e)
 	}
 
 	if allowfullscreen && policy_has(&pp, .Fullscreen) == nil {
-		collections.array_append(&pp.entries, Policy_Entry {feature = .Fullscreen, list = {all = true}})
+		_ = collections.array_append(&pp.entries, Policy_Entry {feature = .Fullscreen, list = {all = true}})
 	}
 	return pp
 }
@@ -251,7 +251,7 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 				list  := collections.array_make(string, 0, context.temp_allocator)
 				rest  := inner
 
-				for t in strings.fields_iterator(&rest) { collections.array_append(&list, t) }
+				for t in strings.fields_iterator(&rest) { _ = collections.array_append(&list, t) }
 
 				items = collections.array_to_slice(&list)
 			} else {
@@ -264,11 +264,11 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 				case it == "self": e.list.self = true
 				case it == "src": e.list.src = true
 				case len(it) >= 2 && it[0] == '"' && it[len(it) - 1] == '"':
-					if o, ok := url.origin_parse(strings.trim_right(it[1:len(it) - 1], "/")); ok && !o.opaque { collections.array_append(&e.list.origins, o) }
+					if o, ok := url.origin_parse(strings.trim_right(it[1:len(it) - 1], "/")); ok && !o.opaque { _ = collections.array_append(&e.list.origins, o) }
 				}
 			}
 
-			collections.array_append(&pp.entries, e)
+			_ = collections.array_append(&pp.entries, e)
 		}
 	}
 
@@ -289,12 +289,12 @@ split_top_level :: proc(s: string, sep: u8) -> []string {
 		case c == '(': depth += 1
 		case c == ')': depth = max(depth - 1, 0)
 		case c == sep && depth == 0:
-			collections.array_append(&out, s[start:i])
+			_ = collections.array_append(&out, s[start:i])
 			start = i + 1
 		}
 	}
 
-	collections.array_append(&out, s[start:])
+	_ = collections.array_append(&out, s[start:])
 	return collections.array_to_slice(&out)
 }
 

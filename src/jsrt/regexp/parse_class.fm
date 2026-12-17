@@ -35,7 +35,7 @@ parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
 			p.pos  += 2
 			right  := parse_class_body_until_op(p)
 			if p.err != "" do return nil
-			collections.append(&spec.operands, right)
+			_ = collections.append(&spec.operands, right)
 			continue
 		}
 		if spec.op != .None { p_fail(p, "a set operator expected in the class"); return nil }
@@ -77,7 +77,7 @@ parse_class_member_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 	if .Unicode_Sets in p.flags && p_peek_byte(p) == '[' {
 		p.pos += 1
 		sub   := parse_class_body(p)
-		if p.err == "" { collections.append(&spec.nested, sub) }
+		if p.err == "" { _ = collections.append(&spec.nested, sub) }
 		return
 	}
 	parse_class_atom_into(p, spec)
@@ -166,12 +166,12 @@ is_class_set_reserved_punctuator :: proc(b: u8) -> bool {
 
 @(private)
 append_char :: proc(spec: ^Class_Spec, r: rune) {
-	collections.append(&spec.items, Class_Item {kind = .Char, lo = r, hi = r})
+	_ = collections.append(&spec.items, Class_Item {kind = .Char, lo = r, hi = r})
 }
 
 @(private)
 append_range :: proc(spec: ^Class_Spec, lo, hi: rune) {
-	collections.append(&spec.items, Class_Item {kind = .Range, .lo, .hi})
+	_ = collections.append(&spec.items, Class_Item {kind = .Range, .lo, .hi})
 }
 
 @(private)
@@ -185,7 +185,7 @@ append_class_escape :: proc(spec: ^Class_Spec, e: u8) {
 	case 's': item.kind = .Space
 	case 'S': item.kind = .Not_Space
 	}
-	collections.append(&spec.items, item)
+	_ = collections.append(&spec.items, item)
 }
 
 @(private)
@@ -199,7 +199,7 @@ append_prop :: proc(p: ^Parser, spec: ^Class_Spec, negated: bool) {
 	body        := p.src[start:p.pos]
 	p.pos       += 1
 	name, value := split_prop(body)
-	collections.append(&spec.items, Class_Item {
+	_ = collections.append(&spec.items, Class_Item {
 			kind       = negated ? .Not_Prop: .Prop,
 			prop_name  = name,
 			prop_value = value,

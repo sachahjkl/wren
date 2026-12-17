@@ -167,7 +167,7 @@ attach_start :: proc(inst: ^Instance, code: []byte, threads: int, max_functions:
 		// (below the interface thread, level with other programs: host.Thread_Priority)
 		t := thread.create_and_start(attach_worker)
 		if t == nil do break
-		collections.append(&attach_pool.threads, t)
+		_ = collections.append(&attach_pool.threads, t)
 	}
 
 	if attach_pool.threads.count == 0 do return 0, "no compile thread"
@@ -184,8 +184,8 @@ attach_start :: proc(inst: ^Instance, code: []byte, threads: int, max_functions:
 	job.ticket  = attach_pool.next
 	job.code, _ = memory.make_slice(byte, len(code), context.allocator)
 	copy(job.code, code)
-	collections.set(&attach_pool.jobs, job.ticket, job)
-	collections.append(&attach_pool.queue, job)
+	_ = collections.set(&attach_pool.jobs, job.ticket, job)
+	_ = collections.append(&attach_pool.queue, job)
 	inst.wt.attach_pending += 1
 	sync.cond_signal(&attach_pool.cond)
 	return job.ticket, ""
@@ -235,7 +235,7 @@ attach_forget :: proc(inst: ^Instance) {
 		} else {
 			job.inst = nil // the worker frees it when done
 		}
-		collections.append(&gone, t)
+		_ = collections.append(&gone, t)
 	}
 
 	for t in collections.to_slice(&gone) { collections.remove(&attach_pool.jobs, t) }
@@ -336,7 +336,7 @@ detach_function :: proc(inst: ^Instance, index: u32) {
 	v := wt_val {kind = WT_FUNCREF}
 	if e := wasmtime_table_set(s.ctx, &s.table, u64(index), &v); e != nil { wasmtime_error_delete(e); return }
 	_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
-	collections.append(&s.free_slots, index)
+	_ = collections.append(&s.free_slots, index)
 }
 
 @(private)

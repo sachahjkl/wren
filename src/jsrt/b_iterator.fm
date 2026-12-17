@@ -320,7 +320,7 @@ helper_next :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32) -> 
 					break body
 				}
 				if windows && i64(st.buf.count) == st.count { collections.ordered_remove(&st.buf, 0) }
-				collections.append(&st.buf, v)
+				_ = collections.append(&st.buf, v)
 				if i64(st.buf.count) == st.count {
 					ret = mk_obj(array_from_values(ctx, collections.to_slice(&st.buf)))
 					if !windows { collections.clear(&st.buf) }
@@ -575,7 +575,7 @@ iter_to_array :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, _: i32) -> Va
 		v, d, ok := iterator_step_value(ctx, this, next)
 		if !ok do return EXCEPTION
 		if d do break
-		collections.append(&vals, v)
+		_ = collections.append(&vals, v)
 	}
 
 	return mk_obj(array_from_values(ctx, collections.to_slice(&vals)))

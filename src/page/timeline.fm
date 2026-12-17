@@ -402,7 +402,7 @@ timeline_observe :: proc(_: rawptr, ev: ^fetch.Observed) {
 		p := page_of_environment(ev.initiator)
 		if p == nil || p.closed || p.settings.timeline.resource_entries == 0 do return
 		if (the_pages.tl_pending.entries == nil) { the_pages.tl_pending = collections.map_make(u64, Pending_Resource, 0, base.process_allocator()) }
-		collections.map_set(&the_pages.tl_pending, ev.id, Pending_Resource {page_id = page_id(p), url = (strings.clone(ev.url, base.process_allocator()) or_else ""), initiator = initiator_type(ev.destination), start_ms = page_now_ms(p)})
+		_ = collections.map_set(&the_pages.tl_pending, ev.id, Pending_Resource {page_id = page_id(p), url = (strings.clone(ev.url, base.process_allocator()) or_else ""), initiator = initiator_type(ev.destination), start_ms = page_now_ms(p)})
 	case .Response:
 		pr := collections.get_ptr(&the_pages.tl_pending, ev.id)
 		if pr == nil do return
@@ -469,7 +469,7 @@ timeline_add :: proc(p: ^Page, kind: Tl_Kind, e: Tl_Entry) {
 	ne         := e
 	ne.seq      = b.next_seq
 	b.next_seq += 1
-	collections.array_append(&b.entries, ne)
+	_ = collections.array_append(&b.entries, ne)
 	timeline_announce(p, kind)
 }
 
@@ -655,84 +655,84 @@ api_host_performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntry
 		// (a worker has no navigation: Navigation Timing is a document's)
 		if from_seq > 0 || p.worker != nil do return "[]"
 		nav, has_nav = nav_entry(p), true
-		collections.array_append(&list, nav)
+		_ = collections.array_append(&list, nav)
 	} else if t := tl_of(p, false); t != nil {
-		for e in collections.array_to_slice(&t.bufs[kind].entries) { if e.seq >= from_seq { collections.array_append(&list, e) } }
+		for e in collections.array_to_slice(&t.bufs[kind].entries) { if e.seq >= from_seq { _ = collections.array_append(&list, e) } }
 	}
 	return tl_entries_to_json(collections.array_to_slice(&list), context.temp_allocator)
 }
 
 @(private = "file")
 tl_json_str :: proc(b: ^strings.Builder, s: string) {
-	strings.builder_write_byte(b, '"')
+	_ = strings.builder_write_byte(b, '"')
 	HEX :: "0123456789abcdef"
 
 	for i in 0..<len(s) {
 		ch := s[i]
 		switch ch {
-		case '"': strings.builder_write_string(b, `\"`)
-		case '\\': strings.builder_write_string(b, `\\`)
-		case '\b': strings.builder_write_string(b, `\b`)
-		case '\f': strings.builder_write_string(b, `\f`)
-		case '\n': strings.builder_write_string(b, `\n`)
-		case '\r': strings.builder_write_string(b, `\r`)
-		case '\t': strings.builder_write_string(b, `\t`)
+		case '"': _, _ = strings.builder_write_string(b, `\"`)
+		case '\\': _, _ = strings.builder_write_string(b, `\\`)
+		case '\b': _, _ = strings.builder_write_string(b, `\b`)
+		case '\f': _, _ = strings.builder_write_string(b, `\f`)
+		case '\n': _, _ = strings.builder_write_string(b, `\n`)
+		case '\r': _, _ = strings.builder_write_string(b, `\r`)
+		case '\t': _, _ = strings.builder_write_string(b, `\t`)
 		case:
 			if ch < 0x20 {
-				strings.builder_write_string(b, `\u00`)
-				strings.builder_write_byte(b, HEX[ch >> 4])
-				strings.builder_write_byte(b, HEX[ch & 0xf])
+				_, _ = strings.builder_write_string(b, `\u00`)
+				_ = strings.builder_write_byte(b, HEX[ch >> 4])
+				_ = strings.builder_write_byte(b, HEX[ch & 0xf])
 			} else {
-				strings.builder_write_byte(b, ch)
+				_ = strings.builder_write_byte(b, ch)
 			}
 		}
 	}
 
-	strings.builder_write_byte(b, '"')
+	_ = strings.builder_write_byte(b, '"')
 }
 
 @(private = "file")
 tl_json_rect :: proc(b: ^strings.Builder, r: [4]f64) {
-	fmt.write(b, "[{},{},{},{}]", r[0], r[1], r[2], r[3])
+	_, _ = fmt.write(b, "[{},{},{},{}]", r[0], r[1], r[2], r[3])
 }
 
 @(private = "file")
 tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string {
 	b := strings.builder_make(0, allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 	put_str :: proc(b: ^strings.Builder, k, v: string, omit_empty: bool) {
 		if omit_empty && v == "" do return
-		strings.builder_write_string(b, `,"`)
-		strings.builder_write_string(b, k)
-		strings.builder_write_string(b, `":`)
+		_, _ = strings.builder_write_string(b, `,"`)
+		_, _ = strings.builder_write_string(b, k)
+		_, _ = strings.builder_write_string(b, `":`)
 		tl_json_str(b, v)
 	}
 
 	put_f64 :: proc(b: ^strings.Builder, k: string, v: f64, omit_zero: bool) {
 		if omit_zero && v == 0 do return
-		fmt.write(b, `,"{}":{}`, k, v)
+		_, _ = fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_int :: proc(b: ^strings.Builder, k: string, v: int, omit_zero: bool) {
 		if omit_zero && v == 0 do return
-		fmt.write(b, `,"{}":{}`, k, v)
+		_, _ = fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_i64 :: proc(b: ^strings.Builder, k: string, v: i64, omit_zero: bool) {
 		if omit_zero && v == 0 do return
-		fmt.write(b, `,"{}":{}`, k, v)
+		_, _ = fmt.write(b, `,"{}":{}`, k, v)
 	}
 
 	put_bool :: proc(b: ^strings.Builder, k: string, v: bool) {
 		if !v do return
-		fmt.write(b, `,"{}":true`, k)
+		_, _ = fmt.write(b, `,"{}":true`, k)
 	}
 
 	for e, idx in entries {
-		if idx > 0 { strings.builder_write_byte(&b, ',') }
-		fmt.write(&b, `{{"seq":{},"name":`, e.seq)
+		if idx > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_, _ = fmt.write(&b, `{{"seq":{},"name":`, e.seq)
 		tl_json_str(&b, e.name)
-		fmt.write(&b, `,"startTime":{},"duration":{}`, e.start, e.duration)
+		_, _ = fmt.write(&b, `,"startTime":{},"duration":{}`, e.start, e.duration)
 		put_str(&b, "initiatorType", e.initiator, true)
 		put_str(&b, "nextHopProtocol", e.protocol, true)
 		put_str(&b, "contentType", e.content_type, true)
@@ -771,25 +771,25 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_int(&b, "naturalWidth", e.natural_w, true)
 		put_int(&b, "naturalHeight", e.natural_h, true)
 		if e.intersect_rect != {} {
-			strings.builder_write_string(&b, `,"intersectRect":`)
+			_, _ = strings.builder_write_string(&b, `,"intersectRect":`)
 			tl_json_rect(&b, e.intersect_rect)
 		}
 		put_f64(&b, "value", e.value, true)
 		put_bool(&b, "hadRecentInput", e.had_input)
 		put_f64(&b, "lastInputTime", e.last_input_ms, true)
 		if len(e.sources) > 0 {
-			strings.builder_write_string(&b, `,"sources":[`)
+			_, _ = strings.builder_write_string(&b, `,"sources":[`)
 
 			for s, si in e.sources {
-				if si > 0 { strings.builder_write_byte(&b, ',') }
-				strings.builder_write_string(&b, `{"previousRect":`)
+				if si > 0 { _ = strings.builder_write_byte(&b, ',') }
+				_, _ = strings.builder_write_string(&b, `{"previousRect":`)
 				tl_json_rect(&b, s.prev)
-				strings.builder_write_string(&b, `,"currentRect":`)
+				_, _ = strings.builder_write_string(&b, `,"currentRect":`)
 				tl_json_rect(&b, s.cur)
-				strings.builder_write_byte(&b, '}')
+				_ = strings.builder_write_byte(&b, '}')
 			}
 
-			strings.builder_write_byte(&b, ']')
+			_ = strings.builder_write_byte(&b, ']')
 		}
 		put_f64(&b, "renderStart", e.render_start, true)
 		put_f64(&b, "styleAndLayoutStart", e.style_layout_start, true)
@@ -798,17 +798,17 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_f64(&b, "blockingDuration", e.blocking_duration, true)
 		put_f64(&b, "firstUIEventTimestamp", e.first_ui_event, true)
 		if len(e.scripts) > 0 {
-			strings.builder_write_string(&b, `,"scripts":[`)
+			_, _ = strings.builder_write_string(&b, `,"scripts":[`)
 
 			for sc, sci in e.scripts {
-				if sci > 0 { strings.builder_write_byte(&b, ',') }
-				strings.builder_write_string(&b, `{"invokerType":`)
+				if sci > 0 { _ = strings.builder_write_byte(&b, ',') }
+				_, _ = strings.builder_write_string(&b, `{"invokerType":`)
 				tl_json_str(&b, sc.invoker_type)
-				strings.builder_write_string(&b, `,"invoker":`)
+				_, _ = strings.builder_write_string(&b, `,"invoker":`)
 				tl_json_str(&b, sc.invoker)
-				strings.builder_write_string(&b, `,"name":`)
+				_, _ = strings.builder_write_string(&b, `,"name":`)
 				tl_json_str(&b, sc.name)
-				fmt.write(&b, `,"startTime":{},"duration":{}`, sc.start, sc.duration)
+				_, _ = fmt.write(&b, `,"startTime":{},"duration":{}`, sc.start, sc.duration)
 				put_f64(&b, "executionStart", sc.execution_start, true)
 				put_str(&b, "sourceURL", sc.source_url, true)
 				put_str(&b, "sourceFunctionName", sc.source_function, true)
@@ -818,12 +818,12 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 				put_f64(&b, "forcedStyleDuration", sc.forced_style, true)
 				put_f64(&b, "forcedLayoutDuration", sc.forced_layout, true)
 				put_f64(&b, "pauseDuration", sc.pause_duration, true)
-				strings.builder_write_string(&b, `,"windowAttribution":`)
+				_, _ = strings.builder_write_string(&b, `,"windowAttribution":`)
 				tl_json_str(&b, sc.window_attribution)
-				strings.builder_write_byte(&b, '}')
+				_ = strings.builder_write_byte(&b, '}')
 			}
 
-			strings.builder_write_byte(&b, ']')
+			_ = strings.builder_write_byte(&b, ']')
 		}
 		put_str(&b, "invokerType", e.invoker_type, true)
 		put_str(&b, "invoker", e.invoker, true)
@@ -837,10 +837,10 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_f64(&b, "forcedLayoutDuration", e.forced_layout, true)
 		put_f64(&b, "pauseDuration", e.pause_duration, true)
 		put_str(&b, "windowAttribution", e.window_attribution, true)
-		strings.builder_write_byte(&b, '}')
+		_ = strings.builder_write_byte(&b, '}')
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 

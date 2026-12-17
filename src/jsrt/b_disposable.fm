@@ -29,7 +29,7 @@ stack_data :: proc(ctx: ^_Pkg_Context, this: Value, class: Class_ID, check_dispo
 
 @(private = "file")
 stack_add :: proc(ds: ^Disposable_Data, value, method: Value, hint: int) {
-	collections.append_slice(&ds.stack, []Value {value, method, mk_int(i32(hint))})
+	_ = collections.append_slice(&ds.stack, []Value {value, method, mk_int(i32(hint))})
 }
 
 @(private = "file")

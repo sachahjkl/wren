@@ -80,7 +80,7 @@ ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
 	v      := sw_version_new(r, r.script, m.background_module)
 	v.image = (memory.make_slice(byte, len(im.background_source), context.allocator) or_else nil)
 	copy(v.image, im.background_source)
-	collections.array_append(&v.csp, (strings.clone(im.page_csp, context.allocator) or_else ""))
+	_ = collections.array_append(&v.csp, (strings.clone(im.page_csp, context.allocator) or_else ""))
 	v.ext        = extensions.image_retain(im)
 	v.ext_limits = ext_limits(ext_registry())
 	v.state      = .Activated
@@ -90,12 +90,12 @@ ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
 	b.reg, b.version = r, v
 	c       := ext_context_new(e.id, .Background, 0, r.script)
 	b.ctx_id = c.id
-	collections.map_set(&ext_router().backgrounds, b.ext, b)
+	_ = collections.map_set(&ext_router().backgrounds, b.ext, b)
 	// the listeners its script added when it last ran (state.txt): at the browser's start the background is known
 	// without running; an event starts it only when it listens to it (runtime.onStartup among them)
 	known := startup && e.listeners_known
 	if known {
-		for l in collections.array_to_slice(&e.listeners) { if !collections.map_has(&c.listening, l) { collections.map_set(&c.listening, (strings.clone(l, context.allocator) or_else ""), true) } }
+		for l in collections.array_to_slice(&e.listeners) { if !collections.map_has(&c.listening, l) { _ = collections.map_set(&c.listening, (strings.clone(l, context.allocator) or_else ""), true) } }
 
 		b.ever_ran = true
 		b.saved    = true
@@ -114,7 +114,7 @@ ext_bg_save_listeners :: proc(b: ^Ext_Background) {
 	if c == nil || e == nil do return
 	names := collections.array_make(string, c.listening.count, context.temp_allocator)
 
-	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_append(&names, k) }
+	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.array_append(&names, k) }
 
 	if b.saved && e.listeners_known && extensions.state_serialize(collections.array_to_slice(&names)) == extensions.state_serialize(collections.array_to_slice(&e.listeners)) { return }
 	b.saved = true
@@ -175,7 +175,7 @@ ext_bg_send :: proc(b: ^Ext_Background, m: ^Worker_Msg) -> bool {
 	if !v.running {
 		limit := ext_registry().settings.events_max_queued
 		if limit > 0 && v.queue.count >= limit { msg_free(m); return false }
-		collections.array_append(&v.queue, m)
+		_ = collections.array_append(&v.queue, m)
 		return true
 	}
 	link_send(v.worker.link, true, m)

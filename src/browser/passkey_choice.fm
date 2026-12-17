@@ -21,7 +21,6 @@ i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "wb:vault"
 #import "std:collections"
-#import "std:memory"
 
 Passkey_Choice_State :: enum u8 { None, Asking, Choosing, Signing }
 
@@ -36,6 +35,8 @@ Passkey_Choice :: struct {
 	sel:    int, // the row Up, Down and Enter act on (the last one: the platform)
 	picked: Maybe(int), // the row the person chose in the view's last build (the last one: the platform)
 	view:   Window_View, // where the question is shown (views.odin)
+	answers: collections.Array(Choice_Answer),
+	answer_timer: base.Handle,
 }
 
 // Webauthn_Embedder.provider: true when the Vault is asked for the site's passkeys (the page's request is the shell's
@@ -56,22 +57,40 @@ passkey_choice_offer :: proc(app: ^App, rq: ^page.Webauthn_Provider_Request) -> 
 @(private = "file")
 Choice_End :: enum u8 { Platform, Refuse }
 
+@(private)
+Choice_Answer :: struct { page_id, ticket: u64, how: Choice_End }
+
 // Tells the page in a loop task of its own: the build (a click) and a lock inside it (the Vault's callbacks) must not
 // run the page's code in the middle of a frame.
 @(private = "file")
 passkey_choice_end_later :: proc(app: ^App, how: Choice_End) {
 	c := &app.passkey_choice
-	J :: struct { page_id, ticket: u64, how: Choice_End }
-	j := (memory.new(J, base.process_allocator()) or_else nil)
-	j^ = {c.page_id, c.ticket, how}
-	host.post(&app.loop, proc(data: rawptr) {
-			j := (^J)(data)
-			defer memory.free(j, base.process_allocator())
-			switch j.how {
-			case .Platform: page.webauthn_provider_platform(j.page_id, j.ticket)
-			case .Refuse: page.webauthn_provider_refuse(j.page_id, j.ticket)
-			}
-		}, j)
+	_ = collections.append(&c.answers, {c.page_id, c.ticket, how})
+	if c.answer_timer == base.NIL_HANDLE {
+		c.answer_timer = host.set_timer(&app.loop, 0, 0, passkey_choice_answers, app)
+	}
+}
+
+@(private = "file")
+passkey_choice_answers :: proc(data: rawptr) {
+	c := &(^App)(data).passkey_choice
+	answers := c.answers
+	c.answers, c.answer_timer = {}, base.NIL_HANDLE
+	defer collections.destroy(&answers)
+	for answer in collections.to_slice(&answers) {
+		switch answer.how {
+		case .Platform: page.webauthn_provider_platform(answer.page_id, answer.ticket)
+		case .Refuse: page.webauthn_provider_refuse(answer.page_id, answer.ticket)
+		}
+	}
+}
+
+passkey_choice_destroy :: proc(app: ^App) {
+	passkey_choice_reset(app)
+	c := &app.passkey_choice
+	if c.answer_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, c.answer_timer) }
+	collections.destroy(&c.answers)
+	c.answer_timer = base.NIL_HANDLE
 }
 
 // The question ends: the Vault's request on its way is forgotten, the rows go.
@@ -101,7 +120,7 @@ passkey_rows_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 	c.rows = collections.array_make(vault.Passkey_Row, len(a.rows), base.process_allocator())
 
 	for r in a.rows {
-		collections.append(&c.rows, vault.Passkey_Row {
+		_ = collections.append(&c.rows, vault.Passkey_Row {
 				item = (strings.clone(r.item, base.process_allocator()) or_else ""), name = (strings.clone(r.name, base.process_allocator()) or_else ""),
 				username      = (strings.clone(r.username, base.process_allocator()) or_else ""),
 				credential_id = (strings.clone(r.credential_id, base.process_allocator()) or_else ""),

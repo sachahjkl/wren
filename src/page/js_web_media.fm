@@ -57,7 +57,7 @@ api_host_lookup_media_query_list :: proc(c: ^Call, h: u64) -> ^Media_Query_List 
 media_page :: proc(p: ^Page) -> ^Media_Page {
 	if mp, ok := collections.map_get(&media_pages, p); ok { return mp }
 	mp := (memory.new(Media_Page, context.allocator) or_else nil)
-	collections.map_set(&media_pages, p, mp)
+	_ = collections.map_set(&media_pages, p, mp)
 	cleanup :: proc(data: rawptr) {
 		pg := (^Page)(data)
 		if mp, ok := collections.map_get(&media_pages, pg); ok {
@@ -147,18 +147,18 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 		switch query[i] {
 		case '(': depth += 1
 		case ')': depth = max(depth - 1, 0)
-		case ',': if depth == 0 { collections.array_append(&parts, query[start:i]); start = i + 1 }
+		case ',': if depth == 0 { _ = collections.array_append(&parts, query[start:i]); start = i + 1 }
 		}
 	}
 
-	collections.array_append(&parts, query[start:])
+	_ = collections.array_append(&parts, query[start:])
 	b := strings.builder_make(0, context.allocator)
 
 	for part, k in collections.array_to_slice(&parts) {
-		if k > 0 { strings.builder_write_string(&b, ", ") }
+		if k > 0 { _, _ = strings.builder_write_string(&b, ", ") }
 		// the parser's mark of an invalid query: "not all" with no condition
 		if k < len(list) && list[k].negated && list[k].type == .All && list[k].condition == nil {
-			strings.builder_write_string(&b, "not all")
+			_, _ = strings.builder_write_string(&b, "not all")
 			continue
 		}
 		space := false
@@ -166,9 +166,9 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 		for r in strings.trim_space(part) {
 			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' { space = true; continue }
 			last := strings.builder_len(&b) > 0 ?b.buffer[b.length - 1]: ' '
-			if space && last != '(' && last != ' ' && r != ')' && r != ':' { strings.builder_write_byte(&b, ' ') }
+			if space && last != '(' && last != ' ' && r != ')' && r != ':' { _ = strings.builder_write_byte(&b, ' ') }
 			space = false
-			strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ?r + 32: r))
+			_, _ = strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ?r + 32: r))
 			if r == ':' { space = true }
 		}
 	}
@@ -193,7 +193,7 @@ api_host_media_query_list_create :: proc(c: ^Call, query: string) -> u64 {
 	m.matches = mql_eval(m, media_env(p))
 	m.self    = object_create(p, &mql_vt, m, c.owner)
 	mp       := media_page(p)
-	collections.array_append(&mp.lists, m.self)
+	_ = collections.array_append(&mp.lists, m.self)
 	return m.self
 }
 

@@ -149,7 +149,7 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 	tc  := (collections.get(&text_clip_caches, l) or_else {})
 	if tc == nil {
 		tc = (memory.new(Text_Clip_Cache, context.allocator) or_else nil)
-		collections.set(&text_clip_caches, l, tc)
+		_ = collections.set(&text_clip_caches, l, tc)
 	}
 	if tc.key != key {
 		for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
@@ -164,11 +164,11 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 		if ti.kind != .Text do continue
 
 		for p := ti.box; p != lay.NONE; p = l.boxes.data[p].parent {
-			if p == it.box { collections.append(&list, i32(j)); break }
+			if p == it.box { _ = collections.append(&list, i32(j)); break }
 		}
 	}
 
-	collections.set(&tc.boxes, it.box, list)
+	_ = collections.set(&tc.boxes, it.box, list)
 	return collections.to_slice(&list)
 }
 

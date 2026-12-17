@@ -193,7 +193,7 @@ boundary :: proc(p: ^page.Page, dr: ^Driver, was, now: base.Handle) {
 
 			for cur := now; cur != base.NIL_HANDLE && !contains(d, cur, was); cur = dom.parent_or_host(d, cur) {
 				if n := dom.get(d, cur); n == nil || n.kind != .Element { break }
-				collections.append(&entered, cur)
+				_ = collections.append(&entered, cur)
 			}
 
 			#reverse for h in collections.to_slice(&entered) {

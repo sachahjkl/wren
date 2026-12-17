@@ -29,15 +29,15 @@ fmt :: #import "std:format"
 noscript_as_text :: proc(d: ^dom.Document) {
 	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.array_append(&stack, d.root)
+	_ = collections.array_append(&stack, d.root)
 
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
 		n   := dom.get(d, cur)
 		if n == nil do continue
-		if n.kind == .Element && n.name == "noscript" { collections.array_append(&found, cur); continue }
+		if n.kind == .Element && n.name == "noscript" { _ = collections.array_append(&found, cur); continue }
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.array_append(&stack, ch) }
 	}
 
 	for el in collections.array_to_slice(&found) {
@@ -62,7 +62,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 	items := collections.array_make(Reveal_Item, 0, context.temp_allocator)
 	tops  := collections.array_make(Reveal_Item, 0, context.temp_allocator) // (node in tmp, parent in the page)
 	if whole_document {
-		for ch := dom.get(tmp, tmp.root).first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&tops, Reveal_Item { ch, target }) }
+		for ch := dom.get(tmp, tmp.root).first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { _ = collections.array_append(&tops, Reveal_Item { ch, target }) }
 	} else {
 		thead := dom.find_first_by_tag(tmp, "head")
 		tbody := dom.find_first_by_tag(tmp, "body")
@@ -72,7 +72,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 			if pn == nil do continue
 			dest := part == tbody && body_target != base.NIL_HANDLE ?body_target: target
 
-			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&tops, Reveal_Item { ch, dest }) }
+			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { _ = collections.array_append(&tops, Reveal_Item { ch, dest }) }
 		}
 	}
 	// copy each top-level subtree, in document order: (copy, its parent in the page)
@@ -80,7 +80,7 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 	stack := collections.array_make(Copy, 0, context.temp_allocator)
 	d     := p.doc
 
-	for i := tops.count - 1; i >= 0; i -= 1 { collections.array_append(&stack, Copy { tops.data[i].node, tops.data[i].parent }) }
+	for i := tops.count - 1; i >= 0; i -= 1 { _ = collections.array_append(&stack, Copy { tops.data[i].node, tops.data[i].parent }) }
 
 	for stack.count > 0 {
 		c := (collections.array_pop(&stack) or_else {})
@@ -106,13 +106,13 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 			h = dom.create_doctype(d, n.name, public_id, system_id)
 		case .Document, .Fragment: continue
 		}
-		collections.array_append(&items, Reveal_Item {h, c.parent})
+		_ = collections.array_append(&items, Reveal_Item {h, c.parent})
 		// children pushed in reverse: popped in order
 		kids := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&kids, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { _ = collections.array_append(&kids, ch) }
 
-		#reverse for k in collections.array_to_slice(&kids) { collections.array_append(&stack, Copy { k, h }) }
+		#reverse for k in collections.array_to_slice(&kids) { _ = collections.array_append(&stack, Copy { k, h }) }
 	}
 
 	return collections.array_to_slice(&items)
@@ -171,7 +171,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 	// spliced at the insertion point (after what the script wrote before, which may wait behind a written external
 	// script), then revealed now (a nested reveal: its scripts run before write returns, writing in turn)
 	at := max(ps.insert, ps.next)
-	(proc(_arr: ^collections.Array(Reveal_Item), _idx: int, _src: []Reveal_Item) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(&ps.queue, at, items)
+	(proc(_arr: ^collections.Array(Reveal_Item), _idx: int, _src: []Reveal_Item) { for _item, _k in _src { _ = collections.insert(_arr, _idx + _k, _item) } })(&ps.queue, at, items)
 	queued        := ps.queue.count
 	saved_stop    := ps.stop
 	ps.stop        = at + len(items)
@@ -245,7 +245,7 @@ document_close :: proc(p: ^Page) {
 // The document becomes `markup` (a javascript: URL's string result).
 document_replace :: proc(p: ^Page, markup: string) {
 	if !document_open(p) do return
-	document_write(p, markup)
+	_ = document_write(p, markup)
 	if p.closed do return
 	document_close(p)
 }

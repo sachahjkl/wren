@@ -60,10 +60,10 @@ octane_fetch :: proc(dir: string, names: []string, log: string = "") -> bool {
 	}
 
 	wanted := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&wanted, OCTANE_HARNESS)
+	_ = collections.append(&wanted, OCTANE_HARNESS)
 
 	for b in OCTANE_SUITE {
-		if len(names) == 0 || slice.contains(names, b.name) { collections.append_slice(&wanted, b.files) }
+		if len(names) == 0 || slice.contains(names, b.name) { _ = collections.append_slice(&wanted, b.files) }
 	}
 
 	for f in OCTANE_FILES {

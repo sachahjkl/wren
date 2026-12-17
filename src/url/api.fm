@@ -40,15 +40,15 @@ component :: proc(u: URL, c: Component, allocator: Allocator = context.allocator
 		if u.host_kind == .None { return (strings.clone("", allocator) or_else "") }
 		if u.port < 0 { return (strings.clone(u.host, allocator) or_else "") }
 		b := strings.builder_make(allocator = allocator)
-		strings.builder_write_string(&b, u.host)
-		strings.builder_write_byte(&b, ':')
-		strings.builder_write_i64(&b, i64(u.port))
+		_, _ = strings.builder_write_string(&b, u.host)
+		_ = strings.builder_write_byte(&b, ':')
+		_, _ = strings.builder_write_i64(&b, i64(u.port))
 		return strings.to_string(&b)
 	case .Hostname: return (strings.clone(u.host, allocator) or_else "")
 	case .Port:
 		if u.port < 0 { return (strings.clone("", allocator) or_else "") }
 		b := strings.builder_make(allocator = allocator)
-		strings.builder_write_i64(&b, i64(u.port))
+		_, _ = strings.builder_write_i64(&b, i64(u.port))
 		return strings.to_string(&b)
 	case .Pathname: return (strings.clone(u.path, allocator) or_else "")
 	case .Search:

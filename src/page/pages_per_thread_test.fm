@@ -103,9 +103,9 @@ two_apps_pages_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 	defer collections.map_destroy(&navs)
 
 	for s in ([2]^Side { &a, &b }) {
-		for id in s.page_ids { collections.map_set(&seen, id, true) }
+		for id in s.page_ids { _ = collections.map_set(&seen, id, true) }
 
-		for id in s.nav_ids { collections.map_set(&navs, id, true) }
+		for id in s.nav_ids { _ = collections.map_set(&navs, id, true) }
 	}
 
 	testing.expectf(t, seen.count == 2 * SIDE_PAGES && navs.count == 2 * SIDE_PAGES, "every id is unique in the process: {} pages, {} navigables", seen.count, navs.count)

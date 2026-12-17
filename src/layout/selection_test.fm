@@ -12,7 +12,7 @@
 first_text_of :: proc(f: ^Fixture, id: string) -> base.Handle {
 	h     := dom.find_by_id(f.doc, id)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.append(&stack, h)
+	_ = collections.append(&stack, h)
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
@@ -20,7 +20,7 @@ first_text_of :: proc(f: ^Fixture, id: string) -> base.Handle {
 		if n == nil do continue
 		if n.kind == .Text do return x
 
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { collections.append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { _ = collections.append(&stack, c) }
 	}
 
 	return base.NIL_HANDLE

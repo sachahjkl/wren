@@ -298,7 +298,7 @@ api_host_web_gl_query_text :: proc(c: ^Call, ctx: u64, request: []u8, text: []u8
 
 api_host_web_gl_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -> (i32, Api_Error) {
 	gl := state_of(c, ctx)
-	if gl == nil do return 0, .None
+	if gl == nil do return 0
 	p := c.page
 	if len(command) < SOURCE_HEADER_WORDS * WORD { return 0, fail(c, .Invalid_Argument, "texImage2D: a bad command") }
 	head := (memory.make_slice(u8, int(len(command) + WORD), context.temp_allocator) or_else nil)
@@ -312,7 +312,7 @@ api_host_web_gl_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -
 		if n := dom.get(p.doc, base.Handle(source)); n != nil && n.kind == .Element && n.name == "img" {
 			px := canvas_image_pixels(p, base.Handle(source))
 			switch px.status {
-			case .Pending, .Broken: return 1, .None
+			case .Pending, .Broken: return 1
 			case .Ready:
 			}
 			if px.opaque { return 0, fail(c, .Security, "The image is cross-origin and has no CORS approval: it cannot be a texture.") }
@@ -333,18 +333,18 @@ api_host_web_gl_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -
 		defer canvas_source_done(&src)
 		switch src.status {
 		case .Ok:
-		case .Pending, .Broken, .Empty: return 1, .None
+		case .Pending, .Broken, .Empty: return 1
 		case .Bad: return 0, fail(c, .Type, "texImage2D: the source is not an image")
 		}
 		if src.tainted { return 0, fail(c, .Security, "The source is cross-origin and has no CORS approval: it cannot be a texture.") }
 		if src.video != base.NIL_HANDLE {
 			// (a picture only on the GPU cannot be read here: nothing is uploaded)
 			tight, vw, vh, _, vok := capture_video_rgba(p, src.video)
-			if !vok do return 1, .None
+			if !vok do return 1
 			pixels, w, h = tight, vw, vh
 		} else {
 			bm := canvas_source_bitmap(&src)
-			if bm == nil || len(bm.pix) == 0 do return 1, .None
+			if bm == nil || len(bm.pix) == 0 do return 1
 			pixels, w, h, premultiplied = bm.pix, bm.w, bm.h, true
 		}
 	}
@@ -353,7 +353,7 @@ api_host_web_gl_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -
 	words[SOURCE_SIZE_WORD + 2] = premultiplied ?1: 0
 	words[SOURCE_HEADER_WORDS]  = i32(len(pixels))
 	webgl.wg_submit(gl.handle, raw_data(head), uint(len(head)), raw_data(pixels), uint(len(pixels)))
-	return 0, .None
+	return 0
 }
 
 api_host_web_gl_width :: proc(c: ^Call, ctx: u64) -> u32 {

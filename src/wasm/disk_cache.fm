@@ -137,9 +137,9 @@ disk_flush :: proc(d: ^Disk_Cache) {
 disk_path :: proc(d: ^Disk_Cache, key: Digest) -> string {
 	hex := strings.builder_make(allocator = context.temp_allocator)
 
-	for b in key { fmt.write(&hex, "{:02x}", b) }
+	for b in key { _, _ = fmt.write(&hex, "{:02x}", b) }
 
-	strings.builder_write_string(&hex, d.ext)
+	_, _ = strings.builder_write_string(&hex, d.ext)
 	p, _ := strings.join([]string {d.dir, strings.to_string(&hex)}, "/", base.process_allocator())
 	return p
 }
@@ -187,7 +187,7 @@ disk_queue :: proc(d: ^Disk_Cache, path: string, key: Digest, payload: []byte) {
 		intrinsics.atomic_add(&d.drops, 1)
 		return
 	}
-	collections.append(&d.queue, Disk_Job {path = strings.clone(path, base.process_allocator()) or_else "", .key, .payload})
+	_ = collections.append(&d.queue, Disk_Job {path = strings.clone(path, base.process_allocator()) or_else "", .key, .payload})
 	d.queued_bytes += i64(len(payload))
 	sync.cond_signal(&d.qcond)
 	sync.mutex_unlock(&d.qlock)
@@ -276,7 +276,7 @@ disk_trim :: proc(d: ^Disk_Cache) {
 	for fi in infos {
 		if strings.has_suffix(fi.name, ".tmp") && time.instant_difference(fi.modification_time, time.instant_now()) > DISK_STALE_TMP_AGE { _ = os.remove(fi.fullpath); continue }
 		if !strings.has_suffix(fi.name, d.ext) do continue
-		collections.append(&entries, fi)
+		_ = collections.append(&entries, fi)
 		total += fi.size
 	}
 

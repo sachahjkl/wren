@@ -346,7 +346,7 @@ sampler_report :: proc() {
 		disp: u64
 		n := fmt.temp("?{:x}", addr)
 		if SymFromAddr(ph, addr, &disp, info) { n = (strings.clone(string(cstring(&info.Name[0])), context.temp_allocator) or_else "") }
-		collections.set(names, addr, n)
+		_ = collections.set(names, addr, n)
 		return n
 	}
 	self := collections.map_make(string, int, 256, context.temp_allocator)
@@ -359,7 +359,7 @@ sampler_report :: proc() {
 		for d in 0..<int(smp.depth[i]) {
 			nm := name_of(smp.frames[i][d], ph, buf, &names)
 			if d == 0 { _mk_0 := (nm); _ = collections.set(&self, _mk_0, (collections.get(&self, _mk_0) or_else {}) + (1)) }
-			if !(collections.get(&seen, nm) or_else {}) { collections.set(&seen, nm, true); _mk_1 := (nm); _ = collections.set(&incl, _mk_1, (collections.get(&incl, _mk_1) or_else {}) + (1)) }
+			if !(collections.get(&seen, nm) or_else {}) { _ = collections.set(&seen, nm, true); _mk_1 := (nm); _ = collections.set(&incl, _mk_1, (collections.get(&incl, _mk_1) or_else {}) + (1)) }
 		}
 	}
 
@@ -367,7 +367,7 @@ sampler_report :: proc() {
 	top :: proc(m: collections.Map(string, int), n, total: int, what: string) {
 		rows := collections.array_make(Row, 0, context.temp_allocator)
 
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row { k, v }) }
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.append(&rows, Row { k, v }) }
 
 		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
 		_ = os.write_standard_output(fmt.temp("SAMPLE -- {} ({} samples)\n", what, total))

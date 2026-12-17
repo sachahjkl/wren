@@ -214,7 +214,7 @@ tcp_send :: proc(id: u64, data: []byte) -> bool {
 		if c.id != id || c.done do continue
 		out := (memory.make_slice(byte, len(data), base.process_allocator()) or_else nil)
 		copy(out, data)
-		collections.array_append(&c.outbox, out)
+		_ = collections.array_append(&c.outbox, out)
 		if c.wake != nil { win.SetEvent(c.wake) }
 		return true
 	}
@@ -235,7 +235,7 @@ tcp_client_ids :: proc(allocator: Allocator = context.temp_allocator) -> []u64 {
 	defer sync.mutex_unlock(&t_srv.mu)
 	ids := collections.array_make(u64, 0, allocator)
 
-	for c in collections.array_to_slice(&t_srv.conns) { if !c.done { collections.array_append(&ids, c.id) } }
+	for c in collections.array_to_slice(&t_srv.conns) { if !c.done { _ = collections.array_append(&ids, c.id) } }
 
 	return collections.array_to_slice(&ids)
 }
@@ -297,7 +297,7 @@ tcp_start_client :: proc(sock: win.SOCKET) {
 	sync.mutex_lock(&t_srv.mu)
 	t_srv.next_id += 1
 	c.id = t_srv.next_id
-	collections.array_append(&t_srv.conns, c)
+	_ = collections.array_append(&t_srv.conns, c)
 	sync.mutex_unlock(&t_srv.mu)
 	intrinsics.atomic_add(&t_srv.active, 1)
 	c.thread      = thread.create(tcp_client_main)
@@ -338,7 +338,7 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 					l := (memory.make_slice(byte, int(n), base.process_allocator()) or_else nil)
 					copy(l, buf[:n])
 					sync.mutex_lock(&t_srv.mu)
-					collections.array_append(&c.inbox, l)
+					_ = collections.array_append(&c.inbox, l)
 					sync.mutex_unlock(&t_srv.mu)
 					tcp_notify()
 					continue

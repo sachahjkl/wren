@@ -63,7 +63,7 @@ chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Ev
 				}
 			}
 		}
-		if take { taken = true } else { collections.append(&out, e) }
+		if take { taken = true } else { _ = collections.append(&out, e) }
 	}
 
 	return taken ?collections.to_slice(&out): events

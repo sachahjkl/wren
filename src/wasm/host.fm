@@ -170,7 +170,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 			ok = false
 			continue
 		}
-		collections.set(&seen, key, true)
+		_ = collections.set(&seen, key, true)
 		if prev, found := collections.get(&registry_index, key); found {
 			if prev.fn == im.fn do continue
 			_  = os.write_standard_error(fmt.temp("wasm: {}.{} is registered twice with different functions\n", im.module, im.name))
@@ -182,7 +182,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 			ok = false
 			continue
 		}
-		collections.append(&fresh, &im)
+		_ = collections.append(&fresh, &im)
 	}
 
 	if !ok do return false
@@ -194,8 +194,8 @@ register_unlocked :: proc(imports: []Import) -> bool {
 			params = clone_kinds(src.params), results = clone_kinds(src.results),
 			wide_params = clone_kinds(src.wide_params), wide_results = clone_kinds(src.wide_results),
 		}
-		collections.append(&registry, im)
-		collections.set(&registry_index, import_key(im.module, im.name, base.process_allocator()), im)
+		_ = collections.append(&registry, im)
+		_ = collections.set(&registry_index, import_key(im.module, im.name, base.process_allocator()), im)
 		if wt.engine != nil { ok &&= define_import(wt.linker, im, false) }
 		if wt.polled_linker != nil { ok &&= define_import(wt.polled_linker, im, false) }
 	}

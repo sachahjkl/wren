@@ -42,7 +42,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			if start >= end do continue
 			text := src[start:end]
 			if any_of(text, writes) && any_of(text, names) {
-				collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
+				_ = collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
 			}
 		case .Decl_Const:
 			if n.b == parser.NO_NODE || a.nodes[n.b].kind != .Expr_Proc_Lit do continue
@@ -53,7 +53,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			if start >= end do continue
 			text := src[start:end]
 			if any_of(text, writes) && any_of(text, names) {
-				collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
+				_ = collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
 			}
 		}
 	}
@@ -69,7 +69,7 @@ address_writers :: proc(_, src: string, parse_buf: ^[]u8 = nil) -> []string {
 	} else {
 		a, parsed = parse_formula_temp(src)
 	}
-	if !parsed { collections.append(&found, "(it does not parse)"); return collections.to_slice(&found) }
+	if !parsed { _ = collections.append(&found, "(it does not parse)"); return collections.to_slice(&found) }
 	scan_address_decls(&a, a.nodes[a.root].a, src, &found)
 	return collections.to_slice(&found)
 }
@@ -81,14 +81,14 @@ lint_address :: proc(log: string = "") -> bool {
 
 	for dir in ADDRESS_LINT_DIRS {
 		entries, err := os.read_directory(dir, context.temp_allocator)
-		if err != .None { fmt.write(&out, "{} cannot be read\n", dir); hits += 1; continue }
+		if err != .None { _, _ = fmt.write(&out, "{} cannot be read\n", dir); hits += 1; continue }
 
 		for e in entries {
 			if e.type == .Directory || !strings.has_suffix(e.name, ".fm") do continue
 			data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 
 			for name in address_writers(e.fullpath, string(data), &parse_buf) {
-				fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
+				_, _ = fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
 				hits += 1
 			}
 		}

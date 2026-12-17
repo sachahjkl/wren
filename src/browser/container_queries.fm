@@ -24,7 +24,7 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 
 		for h in containers {
 			csz := lay.content_size(&t.layout, h) or_continue
-			collections.set(&sizes, h, {csz.x / scale, csz.y / scale})
+			_ = collections.set(&sizes, h, {csz.x / scale, csz.y / scale})
 		}
 
 		if !style.engine_set_container_sizes(e, sizes) do break

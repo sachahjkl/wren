@@ -223,7 +223,7 @@ websockets_destroy :: proc(c: ^Client) {
 	handles := collections.array_make(base.Handle, 0, context.temp_allocator)
 	it: u32
 
-	for h, _ in base.pool_next(&m.sockets, &it) { collections.append(&handles, h) }
+	for h, _ in base.pool_next(&m.sockets, &it) { _ = collections.append(&handles, h) }
 
 	for h in collections.to_slice(&handles) { ws_release(m, h) }
 
@@ -290,7 +290,7 @@ websocket_open :: proc(c: ^Client, d: Ws_Desc) -> base.Handle {
 	_      = m.live_jobs.add(1, .Acq_Rel)
 	sp.job = job
 	sp.host_key = (strings.concatenate([]string {u.host, ":", base.itoa(url.effective_port(u))}, heap()) or_else "")
-	collections.append(&m.waiting, h)
+	_ = collections.append(&m.waiting, h)
 	ws_pump(m)
 	return h
 }
@@ -424,7 +424,7 @@ ws_pump :: proc(m: ^Ws_Manager) {
 @(private)
 ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 	s.state = .Connecting
-	if n, ok := collections.get(&m.connecting, s.host_key); ok { collections.set(&m.connecting, s.host_key, n + 1) } else { collections.set(&m.connecting, (strings.clone(s.host_key, heap()) or_else ""), 1) }
+	if n, ok := collections.get(&m.connecting, s.host_key); ok { _ = collections.set(&m.connecting, s.host_key, n + 1) } else { _ = collections.set(&m.connecting, (strings.clone(s.host_key, heap()) or_else ""), 1) }
 	s.counted = true
 	if s.limits.handshake_timeout_ms > 0 {
 		s.timer_data = (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := (memory.new(Ws_Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner { m, h })
@@ -474,7 +474,7 @@ ws_leave_connecting :: proc(m: ^Ws_Manager, s: ^Socket) {
 		k, _, _ := collections.remove_kv(&m.connecting, s.host_key)
 		memory.free(k, heap())
 	} else {
-		collections.set(&m.connecting, s.host_key, n - 1)
+		_ = collections.set(&m.connecting, s.host_key, n - 1)
 	}
 }
 
@@ -614,7 +614,7 @@ ws_push :: proc(m: ^Ws_Manager, r: Raw) {
 		raw_free(&r)
 		return
 	}
-	collections.append(&m.events, r)
+	_ = collections.append(&m.events, r)
 	post := !m.drain_pending
 	m.drain_pending = true
 	sync.mutex_unlock(&m.mu)
@@ -679,7 +679,7 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 			ws_fail(m, h, s, WS_ERROR_PROTOCOL); return
 		}
 		if s.msg.count + n > s.limits.max_message { ws_fail(m, h, s, WS_ERROR_MESSAGE_TOO_BIG); return }
-		collections.append_slice(&s.msg, r.data)
+		_ = collections.append_slice(&s.msg, r.data)
 		if r.btype == .Binary_Fragment || r.btype == .Utf8_Fragment do return
 		if !binary && !utf8.is_valid_string(string(collections.to_slice(&s.msg))) { ws_fail(m, h, s, WS_ERROR_INVALID_UTF8); return }
 		ev := Ws_Event {kind = .Message, sock = h, data = collections.to_slice(&s.msg), .binary}

@@ -113,7 +113,7 @@ page_info :: proc(path: string) -> ^reftest.Page_Info {
 	if err != .None do return nil
 	info := (memory.new(reftest.Page_Info, context.allocator) or_else nil)
 	info^ = reftest.scan_page(string(data), path)
-	collections.set(&ref_run.infos, (strings.clone(path, context.allocator) or_else ""), info)
+	_ = collections.set(&ref_run.infos, (strings.clone(path, context.allocator) or_else ""), info)
 	return info
 }
 
@@ -221,11 +221,11 @@ raster_css_image :: proc(user: rawptr, url: string, w, h: int) -> reftest.Conten
 @(private = "file")
 display_list_text :: proc(l: ^lay.Layout) -> string {
 	b := strings.builder_make(0, context.allocator)
-	fmt.write(&b, "canvas ({:.1f},{:.1f})\n", l.canvas[0], l.canvas[1])
+	_, _ = fmt.write(&b, "canvas ({:.1f},{:.1f})\n", l.canvas[0], l.canvas[1])
 
 	for &it, i in collections.to_slice(&l.items) {
 		fi := lay.item_font(l, &it)
-		fmt.write(&b, "{} {} rect ({:.1f},{:.1f} {:.1f},{:.1f}) baseline {:.1f} space {} clip {} group {} box {} font {} text {:q}\n", i, int(it.kind), it.rect.min.x, it.rect.min.y, it.rect.max.x, it.rect.max.y, it.baseline, it.space, it.clip, it.group, it.box, fi != nil ?fi.size: 0, it.text)
+		_, _ = fmt.write(&b, "{} {} rect ({:.1f},{:.1f} {:.1f},{:.1f}) baseline {:.1f} space {} clip {} group {} box {} font {} text {:q}\n", i, int(it.kind), it.rect.min.x, it.rect.min.y, it.rect.max.x, it.rect.max.y, it.baseline, it.space, it.clip, it.group, it.box, fi != nil ?fi.size: 0, it.text)
 	}
 
 	return strings.to_string(&b)
@@ -332,7 +332,7 @@ picture_of :: proc(path: string) -> (pic: ^Cached, status, message: string) {
 	}
 	c := (memory.new(Cached, context.allocator) or_else nil)
 	c.key, c.image, c.items, c.used = (strings.clone(key, context.allocator) or_else ""), img, items, r.clock
-	collections.append(&r.cache, c)
+	_ = collections.append(&r.cache, c)
 	return c, "", ""
 }
 
@@ -374,7 +374,7 @@ check_page :: proc(path: string, depth: int) -> (ok: bool, status, message: stri
 		for p in collections.to_slice(&ref_run.compared) { if p == pair { seen = true; break } }
 
 		if seen { memory.free(pair, context.allocator); continue }
-		collections.append(&ref_run.compared, pair)
+		_ = collections.append(&ref_run.compared, pair)
 		if link.relation == .Match {
 			has_match = true
 			if matched do continue // (one is enough)
@@ -415,8 +415,8 @@ dump_pair :: proc(test_path: string, k: ^Kept_Pair) {
 
 	for c in transmute([]byte) strings.trim_left(test_path, "/") {
 		switch c {
-		case '/', '\\', ':', '?', '*', '"', '<', '>', '|': strings.builder_write_byte(&name, '_')
-		case: strings.builder_write_byte(&name, c)
+		case '/', '\\', ':', '?', '*', '"', '<', '>', '|': _ = strings.builder_write_byte(&name, '_')
+		case: _ = strings.builder_write_byte(&name, c)
 		}
 	}
 
@@ -472,9 +472,9 @@ reftest_one :: proc(out: os.File, path: string, limit_ms: f64) {
 	status, message := run_reftest(path, limit_ms)
 	ms := int(time.duration_milliseconds(time.monotonic_since(t0)))
 	b  := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(message))
-	fmt.write(&b, "{}\n", "E")
-	os.write_string(out, strings.to_string(&b))
-	os.flush(out)
+	_, _ = fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(message))
+	_, _ = fmt.write(&b, "{}\n", "E")
+	_, _ = os.write_string(out, strings.to_string(&b))
+	_ = os.flush(out)
 	memory.free_all(context.temp_allocator)
 }

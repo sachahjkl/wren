@@ -465,7 +465,7 @@ array_truncate :: proc(ctx: ^_Pkg_Context, o: ^Object, old_len, new_len: u32) ->
 	keys := collections.array_make(u32, 16, tmp(ctx.rt))
 
 	for p in collections.to_slice(&o.shape.props) {
-		if idx, isi := atom_index(ctx.rt, p.atom); isi && idx >= new_len { collections.append(&keys, idx) }
+		if idx, isi := atom_index(ctx.rt, p.atom); isi && idx >= new_len { _ = collections.append(&keys, idx) }
 	}
 
 	sort_u32_desc(collections.to_slice(&keys))
@@ -590,7 +590,7 @@ has_property :: proc(ctx: ^_Pkg_Context, o_in: ^Object, a: Atom) -> int {
 				return valid ?1: 0
 			}
 		}
-		get_own_property(ctx, o, a, nil) or_return
+		if result := get_own_property(ctx, o, a, nil); result != 0 do return result
 		o = o.shape.proto
 	}
 
@@ -1126,7 +1126,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 			ad := o.data.(Array_Data)
 
 			for i in 0..<ad.count {
-				if ad.values[i].tag != .uninitialized { collections.append(out, atom_from_u32(i)) }
+				if ad.values[i].tag != .uninitialized { _ = collections.append(out, atom_from_u32(i)) }
 			}
 		} else if o.class == .string {
 			if pd, ok := o.data.(^Prim_Data); ok && is_string(pd.v) { n = as_str(pd.v).len }
@@ -1136,13 +1136,13 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 			return module_ns_own_keys(ctx, o, out, filter)
 		}
 
-		for i in 0..<n { collections.append(out, atom_from_u32(i)) }
+		for i in 0..<n { _ = collections.append(out, atom_from_u32(i)) }
 
 		// integer keys stored in the shape (slow arrays, ordinary objects), sorted
 		start := out.count
 
 		for p in collections.to_slice(&o.shape.props) {
-			if atom_is_int(p.atom) { collections.append(out, p.atom) }
+			if atom_is_int(p.atom) { _ = collections.append(out, p.atom) }
 		}
 
 		if out.count - start > 1 {
@@ -1153,7 +1153,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 
 		for p in collections.to_slice(&o.shape.props) {
 			if !atom_is_int(p.atom) {
-				if _, isi := atom_index(rt, p.atom); isi { collections.append(out, p.atom) }
+				if _, isi := atom_index(rt, p.atom); isi { _ = collections.append(out, p.atom) }
 			}
 		}
 
@@ -1172,7 +1172,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 
 		for p in collections.to_slice(&o.shape.props) {
 			if !atom_is_int(p.atom) && !atom_is_symbol(rt, p.atom) {
-				if _, isi := atom_index(rt, p.atom); !isi { collections.append(out, p.atom) }
+				if _, isi := atom_index(rt, p.atom); !isi { _ = collections.append(out, p.atom) }
 			}
 		}
 	}
@@ -1181,9 +1181,9 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 			if atom_is_int(p.atom) do continue
 			k := rt.atoms.data[p.atom].kind
 			if k == .private {
-				if .private_ in filter { collections.append(out, p.atom) }
+				if .private_ in filter { _ = collections.append(out, p.atom) }
 			} else if k != .string && .symbols in filter {
-				collections.append(out, p.atom)
+				_ = collections.append(out, p.atom)
 			}
 		}
 	}
@@ -1392,11 +1392,10 @@ set_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> int
 			g := get_own_property(ctx, o, k, &cur)
 			if g < 0 do return -1
 			if g == 0 do continue
-			d: Prop_Desc
-			if desc_is_accessor(&cur) {
-				d = Prop_Desc {has = {.configurable}}
+			d: Prop_Desc = if desc_is_accessor(&cur) {
+				Prop_Desc {has = {.configurable}}
 			} else {
-				d = Prop_Desc {has = {.configurable, .writable}}
+				Prop_Desc {has = {.configurable, .writable}}
 			}
 			if define_own_property(ctx, o, k, d, true) < 0 do return -1
 		}

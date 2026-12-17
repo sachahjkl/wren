@@ -176,7 +176,7 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 	payload := (strings.join(block[idx + 1:], "\n", context.temp_allocator) or_else "")
 	cue.raw  = (strings.clone(payload, al) or_else "")
 	cue.runs = vtt_payload(payload)
-	collections.append(&f.cues, cue)
+	_ = collections.append(&f.cues, cue)
 }
 
 // "00:00:01.000 --> 00:00:04.000 settings...": the two times and the trailing settings string.
@@ -307,7 +307,7 @@ vtt_region :: proc(f: ^Vtt_File, lines: []string) {
 		}
 	}
 
-	collections.append(&f.regions, r)
+	_ = collections.append(&f.regions, r)
 }
 
 @(private = "file")
@@ -350,7 +350,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 
 		for c, i in collections.to_slice(&st.classes) { classes[i] = (strings.clone(c, al) or_else "") }
 
-		collections.append(runs, Vtt_Run {
+		_ = collections.append(runs, Vtt_Run {
 				text = (strings.clone(strings.to_string(cur), al) or_else ""),
 				bold = st.bold, italic = st.italic, underline = st.underline,
 				ruby = st.ruby, rt = st.rt,
@@ -369,26 +369,26 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 		switch c {
 		case '\n':
 			flush(&runs, &cur, &fmt_state)
-			collections.append(&runs, Vtt_Run {newline = true})
+			_ = collections.append(&runs, Vtt_Run {newline = true})
 			i += 1
 		case '&':
 			semi := strings.index_string(payload[i:], ";")
 			if semi > 0 && semi <= 10 {
 				ent  := payload[i + 1:i + semi]
 				repl := vtt_entity(ent)
-				if repl != "" { strings.builder_write_string(&cur, repl); i += semi + 1; continue }
+				if repl != "" { _, _ = strings.builder_write_string(&cur, repl); i += semi + 1; continue }
 			}
-			strings.builder_write_byte(&cur, c)
+			_ = strings.builder_write_byte(&cur, c)
 			i += 1
 		case '<':
 			end := strings.index_string(payload[i:], ">")
-			if end < 0 { strings.builder_write_byte(&cur, c); i += 1; continue }
+			if end < 0 { _ = strings.builder_write_byte(&cur, c); i += 1; continue }
 			tag := payload[i + 1:i + end]
 			i   += end + 1
 			flush(&runs, &cur, &fmt_state)
 			vtt_tag(tag, &fmt_state, &stack)
 		case:
-			strings.builder_write_byte(&cur, c)
+			_ = strings.builder_write_byte(&cur, c)
 			i += 1
 		}
 	}
@@ -442,13 +442,13 @@ vtt_tag :: proc(tag: string, st: ^Vtt_Fmt, stack: ^collections.Array(string)) {
 	case "c":
 		cls   := classes
 		cls, _ = strings.replace_all(cls, ".", " ", context.temp_allocator)
-		collections.append(&st.classes, (strings.clone(strings.trim_space(cls), al) or_else ""))
+		_ = collections.append(&st.classes, (strings.clone(strings.trim_space(cls), al) or_else ""))
 	case "v":
 		memory.free(st.voice, al); st.voice = (strings.clone(rest, al) or_else "")
 	case "lang":
 		memory.free(st.lang, al); st.lang = (strings.clone(rest, al) or_else "")
 	}
-	collections.append(stack, name)
+	_ = collections.append(stack, name)
 }
 
 @(private = "file")

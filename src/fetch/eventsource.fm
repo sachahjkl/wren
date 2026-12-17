@@ -138,10 +138,10 @@ sse_char :: proc(p: ^Sse_Parser, r: rune, out: ^collections.Array(Sse_Event), al
 	p.last_cr = false
 	if p.line.count + 4 > p.max_bytes do return false
 	if r < 0x80 {
-		collections.append(&p.line, u8(r))
+		_ = collections.append(&p.line, u8(r))
 	} else {
 		bytes, n := utf8.encode_rune(r)
-		collections.append_slice(&p.line, bytes[:n])
+		_ = collections.append_slice(&p.line, bytes[:n])
 	}
 	return true
 }
@@ -160,15 +160,15 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 	switch field {
 	case "event":
 		collections.clear(&p.event_type)
-		collections.append_slice(&p.event_type, transmute([]u8)(value))
+		_ = collections.append_slice(&p.event_type, transmute([]u8)(value))
 	case "data":
 		if p.data.count + len(value) + 1 > p.max_bytes do return false
-		collections.append_slice(&p.data, transmute([]u8)(value))
-		collections.append(&p.data, '\n')
+		_ = collections.append_slice(&p.data, transmute([]u8)(value))
+		_ = collections.append(&p.data, '\n')
 	case "id":
 		if strings.index_byte(value, 0) < 0 {
 			collections.clear(&p.id_buffer)
-			collections.append_slice(&p.id_buffer, transmute([]u8)(value))
+			_ = collections.append_slice(&p.id_buffer, transmute([]u8)(value))
 		}
 	case "retry":
 		if value == "" do break
@@ -195,7 +195,7 @@ sse_dispatch :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocat
 	if p.data.count == 0 do return
 	data := string(collections.to_slice(&p.data)[:p.data.count - 1]) // the last LF
 	type := p.event_type.count > 0 ?string(collections.to_slice(&p.event_type)): "message"
-	collections.append(out, Sse_Event {
+	_ = collections.append(out, Sse_Event {
 			type = (strings.clone(type, allocator) or_else ""), data = (strings.clone(data, allocator) or_else ""),
 			last_event_id = (strings.clone(p.last_event_id, allocator) or_else ""),
 		})

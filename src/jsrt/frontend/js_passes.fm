@@ -413,7 +413,7 @@ resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 		case opcode_number(.goto), opcode_number(.ret_), opcode_number(.return_undef), opcode_number(.throw_), opcode_number(.throw_error), opcode_number(.ret):
 			line := -1
 			col  := -1
-			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
+			_ = collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 			p       := skip_dead_code(s, bc_buf, bc_len, pos + l, &line, &col)
 			pos_next = p
 			if line >= 0 && p < bc_len {
@@ -550,7 +550,7 @@ resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			no_change = true
 		}
 		if no_change {
-			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
+			_ = collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 		}
 	}
 
@@ -577,7 +577,7 @@ add_pc2line_info :: proc(s: ^Func_Def, size_limit: int, pc: int, line_num, col_n
 	if s.source_loc_slots.count >= size_limit do return
 	if pc < s.line_number_last_pc do return
 	if line_num == s.line_number_last && col_num == s.col_number_last do return
-	collections.append(&s.source_loc_slots, Source_Loc_Slot {.pc, .line_num, .col_num})
+	_ = collections.append(&s.source_loc_slots, Source_Loc_Slot {.pc, .line_num, .col_num})
 	s.line_number_last_pc = pc
 	s.line_number_last    = line_num
 	s.col_number_last     = col_num
@@ -591,9 +591,9 @@ put_leb128 :: proc(b: ^collections.Array(u8), v0: u32) {
 		a  := v & 0x7f
 		v >>= 7
 		if v != 0 {
-			collections.append(b, u8(a | 0x80))
+			_ = collections.append(b, u8(a | 0x80))
 		} else {
-			collections.append(b, u8(a))
+			_ = collections.append(b, u8(a))
 			break
 		}
 	}
@@ -622,9 +622,9 @@ compute_pc2line_info :: proc(s: ^Func_Def, has_slots: bool) {
 		diff_col  := col_num - last_col_num
 		if diff_line == 0 && diff_col == 0 do continue
 		if diff_line >= PC2LINE_BASE && diff_line < PC2LINE_BASE + PC2LINE_RANGE && diff_pc <= PC2LINE_DIFF_PC_MAX {
-			collections.append(&s.pc2line, u8((diff_line - PC2LINE_BASE) + diff_pc * PC2LINE_RANGE + PC2LINE_OP_FIRST))
+			_ = collections.append(&s.pc2line, u8((diff_line - PC2LINE_BASE) + diff_pc * PC2LINE_RANGE + PC2LINE_OP_FIRST))
 		} else {
-			collections.append(&s.pc2line, 0)
+			_ = collections.append(&s.pc2line, 0)
 			put_leb128(&s.pc2line, u32(diff_pc))
 			put_sleb128(&s.pc2line, diff_line)
 		}
@@ -903,7 +903,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			label    = find_jump_target(s, label, &op1)
 			ls      := &label_slots[label]
 			pc2(s, sl_size, &bc_out, line_num, col_num)
-			collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 5, .label})
+			_ = collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 5, .label})
 			out_u8(&bc_out, op)
 			out_u32(&bc_out, atom)
 			out_u32(&bc_out, u32(i32(ls.addr - bc_out.count)))
@@ -1310,7 +1310,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 				pos_next = skip_dead_code(s, bc_buf, bc_len, pos_next, &line_num, &col_num)
 			}
 			ls := &label_slots[label]
-			collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 1, .label})
+			_ = collections.append(&s.jump_slots, Jump_Slot {.op, size = 4, pos = bc_out.count + 1, .label})
 			jp      := &s.jump_slots.data[s.jump_slots.count - 1]
 			emitted := false
 			if ls.addr == -1 {
@@ -1355,7 +1355,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			}
 		} else if next == .no_change {
 			pc2(s, sl_size, &bc_out, line_num, col_num)
-			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
+			_ = collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 		}
 	}
 
@@ -1457,7 +1457,7 @@ compute_stack_size :: proc(fd: ^Func_Def, allocator: Allocator) -> (int, bool) {
 		}
 		stack_level_tab[pos] = u16(stack_len)
 		catch_pos_tab[pos]   = i32(catch_pos)
-		collections.append(pc_stack, pos)
+		_ = collections.append(pc_stack, pos)
 		return true
 	}
 
@@ -1602,7 +1602,7 @@ js_create_function :: proc(ps: ^Pass_State, fd: ^Func_Def) -> ^Function_Bytecode
 		}
 	}
 
-	if fd.closure_var.capacity == 0 { collections.reserve(&fd.closure_var, 2) }
+	if fd.closure_var.capacity == 0 { _ = collections.reserve(&fd.closure_var, 2) }
 
 	if fd.has_eval_call {
 		add_eval_variables(fd)

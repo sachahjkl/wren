@@ -37,7 +37,7 @@ api_host_broadcast_open :: proc(c: ^Call, name: string) -> u64 {
 	e.id      = the_pages.router.next | BROADCAST_TAG
 	e.channel = key
 	if p.worker != nil { e.link = p.worker.link } else { e.page = page_id(p) }
-	collections.map_set(&the_pages.router.ends, e.id, e)
+	_ = collections.map_set(&the_pages.router.ends, e.id, e)
 	return e.id
 }
 
@@ -56,7 +56,7 @@ api_host_broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error {
 		if id == end || other.channel != e.channel || (other.page == 0 && other.link == nil) { continue }
 		m := Port_Msg {data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
 		copy(m.data, data)
-		collections.array_append(&other.queue, m)
+		_ = collections.array_append(&other.queue, m)
 		port_wake_locked(other)
 	}
 

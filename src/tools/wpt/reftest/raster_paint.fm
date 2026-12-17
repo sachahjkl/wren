@@ -207,7 +207,7 @@ gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradie
 			prev.hint     = span > 0 ?clamp((s.pos - a) / span, 0, 1): HALF
 			continue
 		}
-		collections.append(&stops, Stop {pos = s.pos / line, color = premultiply(s.color)})
+		_ = collections.append(&stops, Stop {pos = s.pos / line, color = premultiply(s.color)})
 	}
 
 	out.stops = collections.to_slice(&stops)

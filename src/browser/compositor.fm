@@ -135,7 +135,7 @@ comp_of :: proc(l: ^Layout) -> ^Comp {
 	if c, ok := collections.get(&comps, l); ok { return c }
 	c        := (memory.new(Comp, context.allocator) or_else nil)
 	c.pass_ms = -1e18
-	collections.set(&comps, l, c)
+	_ = collections.set(&comps, l, c)
 	return c
 }
 
@@ -332,7 +332,7 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 	h = hash_of(h, cs.image_rendering)
 	h = hash_of(h, cs.list_style_type)
 	h = hash_string(mix(h, u64(cs.list_style.style)), cs.list_style.text)
-	if cache != nil { collections.set(cache, cs, h) }
+	if cache != nil { _ = collections.set(cache, cs, h) }
 	return h
 }
 ////////////////////////////////
@@ -342,7 +342,7 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 clip_chain :: proc(l: ^Layout, ci: i32, out: ^collections.Array(i32)) {
 	collections.clear(out)
 
-	for c := ci; c != lay.NONE; c = l.clips.data[c].parent { collections.append(out, c) }
+	for c := ci; c != lay.NONE; c = l.clips.data[c].parent { _ = collections.append(out, c) }
 
 	for i, j := 0, out.count - 1; i < j; i, j = i + 1, j - 1 { out.data[i], out.data[j] = out.data[j], out.data[i] }
 }
@@ -388,7 +388,7 @@ compute_floors :: proc(c: ^Comp, l: ^Layout) {
 				copy(collections.to_slice(&c.floor_clips)[base_len:], collections.to_slice(&c.floor_clips)[ps:pe])
 			}
 		}
-		collections.append_slice(&c.floor_clips, collections.to_slice(&want))
+		_ = collections.append_slice(&c.floor_clips, collections.to_slice(&want))
 	}
 
 	c.floor_start.data[ng] = i32(c.floor_clips.count)
@@ -508,13 +508,13 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 	for &ch, i in collections.to_slice(&c.chunks) {
 		if ch.immediate || !ch.recorded do continue
 		list := collections.get(&old, ch.sig) or_else collections.array_make(int, 0, context.temp_allocator)
-		collections.append(&list, i)
-		collections.set(&old, ch.sig, list)
+		_ = collections.append(&list, i)
+		_ = collections.set(&old, ch.sig, list)
 	}
 
 	keys := collections.map_make(lay.Space_Key, i32, l.spaces.count, context.temp_allocator)
 
-	for s in 0..<l.spaces.count { collections.set(&keys, lay.space_key(l, i32(s)), i32(s)) }
+	for s in 0..<l.spaces.count { _ = collections.set(&keys, lay.space_key(l, i32(s)), i32(s)) }
 
 	used := (memory.make_slice(bool, c.chunks.count, context.temp_allocator) or_else nil)
 	next := collections.array_make(Comp_Chunk, fresh.count, context.allocator)
@@ -548,13 +548,13 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 			}
 		}
 		chunk_extent(c, l, &nc, &chain)
-		collections.append(&next, nc)
+		_ = collections.append(&next, nc)
 	}
 
 	for &oc in collections.to_slice(&c.chunks) {
 		if oc.pic != nil {
 			draw.picture_release(oc.pic)
-			collections.append(&c.pool, oc.pic)
+			_ = collections.append(&c.pool, oc.pic)
 			oc.pic = nil
 		}
 		collections.destroy(&oc.slots); collections.destroy(&oc.bounds); collections.destroy(&oc.clips)
@@ -600,7 +600,7 @@ chunk_extent :: proc(c: ^Comp, l: ^Layout, ch: ^Comp_Chunk, chain: ^collections.
 			if b.space == it.space { b.r = lay.rect_union(b.r, r); found = true; break }
 		}
 
-		if !found { collections.append(&ch.bounds, Space_Bounds { space = it.space, .r }) }
+		if !found { _ = collections.append(&ch.bounds, Space_Bounds { space = it.space, .r }) }
 		if ch.immediate do continue
 
 		for ci in local_clips(c, l, it, chain) {
@@ -608,7 +608,7 @@ chunk_extent :: proc(c: ^Comp, l: ^Layout, ch: ^Comp_Chunk, chain: ^collections.
 
 			for x in collections.to_slice(&ch.clips) { if x == ci { seen = true; break } }
 
-			if !seen { collections.append(&ch.clips, ci) }
+			if !seen { _ = collections.append(&ch.clips, ci) }
 		}
 	}
 }
@@ -624,7 +624,7 @@ node_items_make :: proc(c: ^Comp, l: ^Layout) {
 		if r := collections.get_ptr(&c.node_item_ranges, it.node); r != nil {
 			r[1] += 1
 		} else {
-			collections.set(&c.node_item_ranges, it.node, {0, 1})
+			_ = collections.set(&c.node_item_ranges, it.node, {0, 1})
 		}
 	}
 
@@ -759,7 +759,7 @@ slot_of :: proc(r: ^Recorder, s: i32) -> u32 {
 	draw.push_transform(r.dc, slot_matrix(r.v, r.ch.root, s))
 	k := draw.current_slot(r.dc)
 	draw.pop_transform(r.dc)
-	collections.append(&r.ch.slots, Slot_Bind {space = s, key = lay.space_key(r.l, s), slot = k})
+	_ = collections.append(&r.ch.slots, Slot_Bind {space = s, key = lay.space_key(r.l, s), slot = k})
 	return k
 }
 
@@ -794,7 +794,7 @@ record_chunk :: proc(c: ^Comp, l: ^Layout, dc: ^draw.Context, d: ^dom.Document, 
 			enter(&r, cl.space)
 			rect := draw.Rect {cl.rect.min, cl.rect.max}
 			if cl.radii == {} { draw.push_clip(dc, rect) } else { draw.push_clip_rounded(dc, rect, cl.radii) }
-			collections.append(&r.chain, ci)
+			_ = collections.append(&r.chain, ci)
 		}
 
 		enter(&r, it.space)
@@ -943,7 +943,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 				off := v.offsets[it.space] + e.origin
 				paint_item(l, dc, d, v, it, draw.Rect {it.rect.min + off, it.rect.max + off}, off, e.origin)
 				composite_stats.immediate_items += 1
-				if lay.space_stuck(l, it.space) { ink := item_ink(&e, it); collections.append(&comp_stuck, draw.Rect { ink.min, ink.max }) }
+				if lay.space_stuck(l, it.space) { ink := item_ink(&e, it); _ = collections.append(&comp_stuck, draw.Rect { ink.min, ink.max }) }
 			}
 
 			continue
@@ -979,7 +979,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 				if v.singular[b.space] || !lay.space_stuck(l, b.space) do continue
 				o := fo(&e, b.space)
 				r := lay.mat_bounds(lay.mat_mul(lay.Matrix {1, 0, 0, 1, o.x, o.y}, lay.space_world(v, b.space)), b.r)
-				collections.append(&comp_stuck, draw.Rect {r.min, r.max})
+				_ = collections.append(&comp_stuck, draw.Rect {r.min, r.max})
 			}
 		}
 	}

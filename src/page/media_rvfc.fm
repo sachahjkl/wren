@@ -41,7 +41,7 @@ api_host_html_video_element_request_video_frame_callback :: proc(c: ^Call, e: Ap
 	if el == nil || !el.is_video do return 0
 	if el.rvfc.count >= el.page.settings.media.max_video_frame_callbacks do return 0
 	el.rvfc_next_id += 1
-	collections.array_append(&el.rvfc, Rvfc_Callback {id = el.rvfc_next_id, instance = c.owner, .callback, .user})
+	_ = collections.array_append(&el.rvfc, Rvfc_Callback {id = el.rvfc_next_id, instance = c.owner, .callback, .user})
 	// a registered callback wants the shell to keep drawing this video even if nothing else changed: the player's own
 	// present path drives it, but the element is kept busy so a headless embedder does not settle too early
 	el.viewed_ms = page_now_ms(el.page)

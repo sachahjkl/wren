@@ -94,7 +94,7 @@ dev_listeners :: proc(p: ^Page, h: base.Handle) -> []Dev_Listener {
 
 	for l in listeners {
 		if l.removed do continue
-		collections.array_append(&out, Dev_Listener {type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
+		_ = collections.array_append(&out, Dev_Listener {type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
 	}
 
 	return collections.array_to_slice(&out)
@@ -184,8 +184,13 @@ Dev_Storage_Item :: struct { key, value: string }
 // The items of localStorage or sessionStorage (memory of the temporary allocator); ok false when the page may not use it.
 dev_storage_items :: proc(p: ^Page, session: bool) -> (items: []Dev_Storage_Item, ok: bool) {
 	if p == nil || p.closed do return nil, false
-	a, err := storage_area_of(p, session ? .Session: .Local)
-	if a == nil || err != 0 do return nil, false
+	manager, origin, id := storage_area_identity(p, session ? .Session: .Local)
+	if manager == nil do return nil, false
+	a := collections.map_get(&manager.areas, id) or_else nil
+	if a == nil {
+		if !session { storage_prefetch(manager, origin) }
+		return nil, true
+	}
 	out := (memory.make_slice(Dev_Storage_Item, a.items.count, context.temp_allocator) or_else nil)
 
 	for it, i in collections.array_to_slice(&a.items) { out[i] = { it.key, it.value } }
@@ -282,13 +287,13 @@ dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
 
 		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil do break; i += 1; s = sn.prev }
 
-		collections.insert(&path, 0, i)
+		_ = collections.insert(&path, 0, i)
 		cur = n.parent
 	}
 
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for v, i in collections.array_to_slice(&path) { fmt.write(&b, "{}{}", i > 0 ?",": "", v) }
+	for v, i in collections.array_to_slice(&path) { _, _ = fmt.write(&b, "{}{}", i > 0 ?",": "", v) }
 
 	dev_console_call(p, fmt.temp("s.storeNode([{}])", strings.to_string(&b)))
 	return true
@@ -309,7 +314,7 @@ dev_frames_walk :: proc(p: ^Page, depth: int, out: ^collections.Array(Dev_Frame)
 
 	for n in collections.array_to_slice(&p.frames.children) {
 		if n == nil || n.page == nil || n.page.closed do continue
-		collections.array_append(out, Dev_Frame {href = n.page.env.location.href, page = n.page, .depth})
+		_ = collections.array_append(out, Dev_Frame {href = n.page.env.location.href, page = n.page, .depth})
 		dev_frames_walk(n.page, depth + 1, out)
 	}
 }

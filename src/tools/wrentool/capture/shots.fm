@@ -162,15 +162,15 @@ run_shots :: proc(args: []string) -> int {
 		w: bench.Wren
 		// (a picture of the browser as a person sees it: not the label of the remote channel that takes it)
 		prefs := collections.array_make(string, 0, context.temp_allocator)
-		collections.append(&prefs, SHOT_PREFS)
-		collections.append_slice(&prefs, s.prefs)
+		_ = collections.append(&prefs, SHOT_PREFS)
+		_ = collections.append_slice(&prefs, s.prefs)
 		// (about:demos names where its pages come from: the server's name too, not the path of a checkout)
-		if site_base != "" { collections.append(&prefs, fmt.temp("browser.demos.path={}", site_base)) }
+		if site_base != "" { _ = collections.append(&prefs, fmt.temp("browser.demos.path={}", site_base)) }
 		env := collections.array_make(string, 0, context.temp_allocator)
 		if s.demo != "" {
 			// (the Vault shows nothing while a remote channel drives Wren, and this one takes the picture)
-			collections.append(&prefs, "vault.test.remote=true")
-			collections.append(&env, fmt.temp("TRAME_DEVTOOLS={}", SHOT_DEVTOOLS_PORT))
+			_ = collections.append(&prefs, "vault.test.remote=true")
+			_ = collections.append(&env, fmt.temp("TRAME_DEVTOOLS={}", SHOT_DEVTOOLS_PORT))
 		}
 		if !bench.start(&w, { .exe, .size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url) }) { return 1 }
 		good := at_rest(&w.session) && enter_demo(s) && run_actions(&w.session, s.actions) && take(&w.session, png)
@@ -204,8 +204,8 @@ enter_demo :: proc(s: Shot) -> bool {
 
 magick :: proc(args: []string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&cmd, "magick")
-	collections.append_slice(&cmd, args)
+	_ = collections.append(&cmd, "magick")
+	_ = collections.append_slice(&cmd, args)
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 

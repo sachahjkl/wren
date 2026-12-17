@@ -146,7 +146,7 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 	spinners := collections.array_make(^thread.Thread, 0, context.temp_allocator)
 
 	for _ in 0..<(base.perf_enabled() ?SEEK_TEST_SPINNERS_PER_CORE * os.processor_count(): 0) {
-		collections.append(&spinners, thread.create_and_start_with_data(rawptr(&stop), proc(stop: rawptr) { for !(^Atomic(bool))(stop).load(.Acquire) {} }))
+		_ = collections.append(&spinners, thread.create_and_start_with_data(rawptr(&stop), proc(stop: rawptr) { for !(^Atomic(bool))(stop).load(.Acquire) {} }))
 	}
 
 	defer {

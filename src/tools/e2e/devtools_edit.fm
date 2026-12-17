@@ -45,7 +45,7 @@ boxes_named :: proc(s: ^e2e.Session, name: string, under: ^ui.Box = nil) -> []^u
 	out := collections.array_make(^ui.Box, 0, context.temp_allocator)
 	walk :: proc(b: ^ui.Box, name: string, out: ^collections.Array(^ui.Box)) {
 		for c := b.first; c != nil; c = c.next {
-			if c.name == name && c.rect.max.x > c.rect.min.x { collections.append(out, c) }
+			if c.name == name && c.rect.max.x > c.rect.min.x { _ = collections.append(out, c) }
 			walk(c, name, out)
 		}
 	}

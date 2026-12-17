@@ -105,7 +105,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 			ent.size     = i64(target.st_size)
 			ent.modified = filetime_of(target.st_mtim)
 		}
-		collections.append(&l.entries, ent)
+		_ = collections.append(&l.entries, ent)
 	}
 
 	return l, .Ok

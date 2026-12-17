@@ -92,16 +92,16 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 		case .back_reference, .back_reference_i, .backward_back_reference, .backward_back_reference_i:
 			size += int(bc[pc + 1])
 		case .goto, .split_goto_first, .split_next_first, .lookahead, .negative_lookahead:
-			collections.append(&jumps, Jump {pc, pc + 5 + int(i32(rd_u32(bc, pc + 1)))})
+			_ = collections.append(&jumps, Jump {pc, pc + 5 + int(i32(rd_u32(bc, pc + 1)))})
 		case .loop:
 			if int(bc[pc + 1]) >= nreg do return false
-			collections.append(&jumps, Jump {pc, pc + 6 + int(i32(rd_u32(bc, pc + 2)))})
+			_ = collections.append(&jumps, Jump {pc, pc + 6 + int(i32(rd_u32(bc, pc + 2)))})
 		case .loop_split_goto_first, .loop_split_next_first:
 			if int(bc[pc + 1]) >= nreg do return false
-			collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
+			_ = collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .loop_check_adv_split_goto_first, .loop_check_adv_split_next_first:
 			if int(bc[pc + 1]) + 1 >= nreg do return false
-			collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
+			_ = collections.append(&jumps, Jump {pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .set_i32, .set_char_pos, .check_advance:
 			if int(bc[pc + 1]) >= nreg do return false
 		case .save_start, .save_end:
@@ -423,7 +423,7 @@ exec_search :: proc(e: ^Exec, s: ^Subject, bc: []u8, from: int) -> Lre_Status {
 			if cptr >= n do return .no_match
 		}
 		collections.clear(&e.stack)
-		exec_backtrack(e, s, bc, start, cptr) or_return
+		if status := exec_backtrack(e, s, bc, start, cptr); status != .no_match do return status
 
 		// what was saved outside any state (no state below it to undo it, as the prefix's was): the captures and registers as they were
 		for sp := e.stack.count; sp > 0; sp -= 2 { e.capture[e.stack.data[sp - 2]] = e.stack.data[sp - 1] }
@@ -449,7 +449,7 @@ poll :: #force_inline proc(e: ^Exec) -> bool {
 // The backtrack stack as a raw int buffer: pushes and truncations without the generic append / resize calls.
 @(private = "file")
 st_reserve :: #force_no_inline proc(stack: ^collections.Array(int), extra: int) {
-	collections.reserve(stack, max(2 * stack.capacity, stack.count + extra))
+	_ = collections.reserve(stack, max(2 * stack.capacity, stack.count + extra))
 }
 
 @(private = "file")

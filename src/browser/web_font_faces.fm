@@ -68,8 +68,8 @@ shared_face_acquire :: proc(pf: ^Page_Fonts, data: []byte, family: string, weigh
 	sf.id     = id
 	sf.refs   = 1
 	if (sh.by_key.entries == nil) { sh.by_key = collections.map_make(string, ^Shared_Face, 0, context.allocator); sh.by_id = collections.map_make(font.Font_Id, ^Shared_Face, 0, context.allocator) }
-	collections.set(&sh.by_key, sf.key, sf)
-	collections.set(&sh.by_id, id, sf)
+	_ = collections.set(&sh.by_key, sf.key, sf)
+	_ = collections.set(&sh.by_id, id, sf)
 	return id, true
 }
 
@@ -112,8 +112,8 @@ attach_derived :: proc(sh: ^Shared_Faces, sf: ^Shared_Face, id: font.Font_Id) {
 
 	for d in collections.to_slice(&sf.derived) { if d == id do return }
 
-	collections.append(&sf.derived, id)
-	if !collections.has(&sh.by_id, id) { collections.set(&sh.by_id, id, sf) }
+	_ = collections.append(&sf.derived, id)
+	if !collections.has(&sh.by_id, id) { _ = collections.set(&sh.by_id, id, sf) }
 }
 
 // Keeps at most `kept` faces no page uses.
@@ -156,7 +156,7 @@ shared_faces_destroy :: proc(pf: ^Page_Fonts) {
 	sh  := &pf.shared
 	all := collections.array_make(^Shared_Face, 0, context.temp_allocator)
 
-	for _me0 in sh.by_key.entries { if _me0.state != .Occupied do continue; sf := _me0.value; collections.append(&all, sf) }
+	for _me0 in sh.by_key.entries { if _me0.state != .Occupied do continue; sf := _me0.value; _ = collections.append(&all, sf) }
 
 	for sf in collections.to_slice(&all) { shared_face_unload(pf, sf) }
 
@@ -201,7 +201,7 @@ blocking_text_update :: proc(pf: ^Page_Fonts, t: ^Tab) {
 	if t.page == nil do return
 	fams, next_ms := page.fonts_blocking_families(t.page)
 
-	for f in fams { collections.append(&b.families, (strings.clone(f, context.allocator) or_else "")) }
+	for f in fams { _ = collections.append(&b.families, (strings.clone(f, context.allocator) or_else "")) }
 
 	if next_ms >= 0 && the_app != nil {
 		if b.timer != base.NIL_HANDLE { host.clear_timer(&the_app.loop, b.timer) }
@@ -239,6 +239,6 @@ web_text_invisible :: proc(l: ^Layout, cs: ^style.Computed) -> bool {
 		if font.has_system_family(pf.state, name) do break walk
 	}
 
-	collections.set(&b.memo, key, invisible)
+	_ = collections.set(&b.memo, key, invisible)
 	return invisible
 }

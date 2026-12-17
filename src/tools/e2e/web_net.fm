@@ -97,7 +97,7 @@ on_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 		r.headers = (strings.clone(ev.headers, context.allocator) or_else "")
 		r.remote  = (strings.clone(string(ev.remote[:ev.remote_len]), context.allocator) or_else "")
 	case .Data:
-		collections.append_slice(&r.body, ev.data)
+		_ = collections.append_slice(&r.body, ev.data)
 		r.chunks += 1
 		r.biggest = max(r.biggest, len(ev.data))
 	case .Done:
@@ -446,16 +446,16 @@ websocket_echo :: proc(t: ^testing.T, c: ^net.Client, u, what: string, loc := #c
 				r := (^Ws_Run)(user)
 				#partial switch ev.kind {
 				case .Handshake:
-					fmt.write(&r.log, "{};", ev.status)
+					_, _ = fmt.write(&r.log, "{};", ev.status)
 					if ev.status == 101 && net.websocket_accept(r.c, sock) { net.websocket_send(r.c, sock, transmute([]u8) string("hello"), false) }
 				case .Message:
-					fmt.write(&r.log, "msg:{};", string(ev.data))
+					_, _ = fmt.write(&r.log, "msg:{};", string(ev.data))
 					net.websocket_close(r.c, sock, 1000, "done")
 				case .Closed:
-					fmt.write(&r.log, "closed:{}:{}", ev.code, ev.clean ?"clean": "unclean")
+					_, _ = fmt.write(&r.log, "closed:{}:{}", ev.code, ev.clean ?"clean": "unclean")
 					r.done = true
 				case .Failed:
-					fmt.write(&r.log, "failed:{}", ev.error)
+					_, _ = fmt.write(&r.log, "failed:{}", ev.error)
 					r.done = true
 				}
 			}})
@@ -487,11 +487,11 @@ net_proxy_from_the_environment :: proc(t: ^testing.T) {
 	serve(t)
 	trust_the_test_authority(t)
 	proxy := origin("http", PROXY)
-	os.set_env("HTTP_PROXY", proxy); os.set_env("HTTPS_PROXY", proxy); os.set_env("NO_PROXY", "")
+	_ = os.set_env("HTTP_PROXY", proxy); _ = os.set_env("HTTPS_PROXY", proxy); _ = os.set_env("NO_PROXY", "")
 	px: net.Client
 	testing.expect(t, trusting_client(&px), "a client that trusts the test authority")
 	defer net.client_destroy(&px)
-	os.unset_env("HTTP_PROXY"); os.unset_env("HTTPS_PROXY"); os.unset_env("NO_PROXY")
+	_ = os.unset_env("HTTP_PROXY"); _ = os.unset_env("HTTPS_PROXY"); _ = os.unset_env("NO_PROXY")
 	r := get(t, &px, at("http", HTTP, "/"))
 	testing.expect(t, r.status == 200 && header_of(r.headers, "x-test-proxy") == "1", "plain http goes through the proxy (absolute form)")
 	r2 := get(t, &px, at("https", HTTPS_H2_H3, "/"))

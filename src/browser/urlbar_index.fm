@@ -144,20 +144,20 @@ add_visit :: proc(x: ^Url_Index, v: Visit) {
 	} else {
 		e := Url_Entry {url = (strings.clone(v.url, context.allocator) or_else ""), title = (strings.clone(v.title, context.allocator) or_else ""), icon = (strings.clone(v.icon, context.allocator) or_else ""), low_title = (strings.to_lower(v.title, context.allocator) or_else ""), visits = 1, last_ms = v.at_ms, frecency = w}
 		e.scheme, e.www, e.bare, e.host_len, e.bare_at = url_split(e.url)
-		collections.append(&x.entries, e)
+		_ = collections.append(&x.entries, e)
 		i = x.entries.count - 1
-		collections.set(&x.by_url, e.url, i)
+		_ = collections.set(&x.by_url, e.url, i)
 	}
-	collections.append(&x.vis, Indexed_Visit {id = v.id, entry = i32(i), weight = w})
+	_ = collections.append(&x.vis, Indexed_Visit {id = v.id, entry = i32(i), weight = w})
 }
 
 // Builds the index from scratch.
 url_index_build :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64) {
 	url_index_clear(x)
 	x.now_ms = now_ms
-	collections.reserve(&x.entries, len(visits) / 2 + 16)
-	collections.reserve(&x.by_url, len(visits) / 2 + 16)
-	collections.reserve(&x.vis, len(visits))
+	_ = collections.reserve(&x.entries, len(visits) / 2 + 16)
+	_ = collections.reserve(&x.by_url, len(visits) / 2 + 16)
+	_ = collections.reserve(&x.vis, len(visits))
 
 	for v in visits { add_visit(x, v) }
 
@@ -272,21 +272,21 @@ url_index_query :: proc(x: ^Url_Index, query: string, max_n: int, allocator: All
 
 		for at > 0 && better(x, m, best.data[at - 1]) { at -= 1 }
 
-		collections.insert(best, at, m)
+		_ = collections.insert(best, at, m)
 		if best.count > max_n { (collections.pop(best) or_else {}) }
 	}
 	if narrowing {
 		for i in collections.to_slice(&x.prev) {
 			ok, prefix := entry_matches(&x.entries.data[i], q, qbare, qscheme, terms)
 			if !ok do continue
-			collections.append(&found, i)
+			_ = collections.append(&found, i)
 			consider(x, &best, max_n, {i, prefix})
 		}
 	} else {
 		for &e, i in collections.to_slice(&x.entries) {
 			ok, prefix := entry_matches(&e, q, qbare, qscheme, terms)
 			if !ok do continue
-			collections.append(&found, i)
+			_ = collections.append(&found, i)
 			consider(x, &best, max_n, {i, prefix})
 		}
 	}

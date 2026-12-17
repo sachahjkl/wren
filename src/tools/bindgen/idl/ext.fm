@@ -105,15 +105,15 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 	for {
 		part, _, ok := expect_ident(p, "a namespace name")
 		if !ok do return
-		strings.builder_write_string(&b, part)
+		_, _ = strings.builder_write_string(&b, part)
 		if !is_punct(p, ".") do break
-		strings.builder_write_byte(&b, '.')
+		_ = strings.builder_write_byte(&b, '.')
 		advance(p)
 	}
 
 	ns := (memory.new(Ext_Namespace, context.allocator) or_else nil)
 	ns^ = Ext_Namespace {name = strings.to_string(&b), .doc, .pos, .attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
-	collections.append(&p.api.namespaces, ns)
+	_ = collections.append(&p.api.namespaces, ns)
 	if !expect_punct(p, "{") do return
 
 	for !is_punct(p, "}") && p.tok.kind != .EOF && !p.failed { parse_ext_item(p, ns) }
@@ -153,7 +153,7 @@ parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
 
 	for !is_punct(p, ")") && !p.failed {
 		par := parse_ext_param(p) or_break
-		collections.append(&out, par)
+		_ = collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
@@ -180,8 +180,8 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 
 		for !is_punct(p, "}") && !p.failed {
 			switch p.tok.kind {
-			case .Ident: collections.append(&values, p.tok.text)
-			case .String: collections.append(&values, p.tok.text[1:len(p.tok.text) - 1])
+			case .Ident: _ = collections.append(&values, p.tok.text)
+			case .String: _ = collections.append(&values, p.tok.text[1:len(p.tok.text) - 1])
 			case .EOF, .Int, .Float, .Punct:
 				p_error(p, "expected an enum value (a name or a string), found '{}'", p.tok.text)
 				return
@@ -204,7 +204,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 			f, fok := parse_ext_param(p)
 			if !fok do break
 			if !expect_punct(p, ";") do break
-			collections.append(&fields, f)
+			_ = collections.append(&fields, f)
 		}
 
 		expect_punct(p, "}")
@@ -218,7 +218,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		for !p.failed {
 			t, tok := parse_ext_type(p)
 			if !tok do return
-			collections.append(&members, t)
+			_ = collections.append(&members, t)
 			if !is_word(p, "or") do break
 			advance(p)
 		}
@@ -262,7 +262,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.params = parse_ext_params(p)
 		expect_punct(p, ";")
 	}
-	if !p.failed { collections.append(&ns.items, it) }
+	if !p.failed { _ = collections.append(&ns.items, it) }
 }
 
 // "getBytesInUse" -> "get_bytes_in_use", "getURL" -> "get_url", "storage.local" -> "storage_local".
@@ -271,16 +271,16 @@ ext_snake :: proc(s: string, allocator: Allocator = context.allocator) -> string
 
 	for i in 0..<len(s) {
 		c := s[i]
-		if c == '.' || c == '-' { strings.builder_write_byte(&b, '_'); continue }
+		if c == '.' || c == '-' { _ = strings.builder_write_byte(&b, '_'); continue }
 		upper := c >= 'A' && c <= 'Z'
 		if upper && i > 0 {
 			prev       := s[i - 1]
 			prev_lower := (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9')
 			prev_upper := prev >= 'A' && prev <= 'Z'
 			next_lower := i + 1 < len(s) && s[i + 1] >= 'a' && s[i + 1] <= 'z'
-			if prev_lower || (prev_upper && next_lower) { strings.builder_write_byte(&b, '_') }
+			if prev_lower || (prev_upper && next_lower) { _ = strings.builder_write_byte(&b, '_') }
 		}
-		strings.builder_write_byte(&b, upper ?c + 32: c)
+		_ = strings.builder_write_byte(&b, upper ?c + 32: c)
 	}
 
 	return strings.to_string(&b)
@@ -294,8 +294,8 @@ ext_ada :: proc(s: string, allocator: Allocator = context.allocator) -> string {
 
 	for i in 0..<len(snake) {
 		c := snake[i]
-		if c == '_' { strings.builder_write_byte(&b, '_'); up = true; continue }
-		strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ?c - 32: c)
+		if c == '_' { _ = strings.builder_write_byte(&b, '_'); up = true; continue }
+		_ = strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ?c - 32: c)
 		up = false
 	}
 

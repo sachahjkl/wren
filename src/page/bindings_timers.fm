@@ -83,7 +83,7 @@ timer_fire :: proc(data: rawptr) {
 	t       := (^Timer)(data)
 	p       := t.page
 	t.handle = base.NIL_HANDLE // the loop's one-shot is spent
-	if p.web.frozen { collections.array_append(&p.web.frozen_timers, t.self); return } // in the back/forward cache: runs when thawed
+	if p.web.frozen { _ = collections.array_append(&p.web.frozen_timers, t.self); return } // in the back/forward cache: runs when thawed
 	s := &p.settings.web
 	if !p.web.visible && s.throttle_background && !t.throttled {
 		if wait := background_wait_ms(f64(host.now_ns(p.loop)) / 1e6, s.background_align_ms); wait >= 1 {
@@ -172,7 +172,7 @@ api_host_request_animation_frame :: proc(c: ^Call, callback: u32, user: i32) -> 
 	w := p.web
 	if w.frames.count >= p.settings.web.max_frame_callbacks do return 0
 	w.next_frame_id += 1
-	collections.array_append(&w.frames, Frame_Callback {id = w.next_frame_id, instance = c.owner, .callback, user = u32(user), work = page_work(p, .Input)})
+	_ = collections.array_append(&w.frames, Frame_Callback {id = w.next_frame_id, instance = c.owner, .callback, user = u32(user), work = page_work(p, .Input)})
 	return w.next_frame_id
 }
 
@@ -266,7 +266,7 @@ api_host_request_idle_callback :: proc(c: ^Call, callback: u32, user: i32, timeo
 	if !math.is_nan(timeout_ms) && timeout_ms > 0 {
 		ic.timeout_ns = host.now_ns(p.loop) + i64(min(timeout_ms, f64(max(i32))) * 1e6)
 	}
-	collections.array_append(&w.idle, ic)
+	_ = collections.array_append(&w.idle, ic)
 	idle_schedule(p)
 	return w.next_idle_id
 }

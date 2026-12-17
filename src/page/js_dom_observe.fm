@@ -137,9 +137,9 @@ reg_add :: proc(obs: ^Observers, node: base.Handle, r: Mo_Registration) {
 
 	for x in collections.array_to_slice(&regs) { if x.mo == r.mo { had = true; break } }
 
-	collections.array_append(&regs, r)
-	collections.map_set(&obs.on_node, node, regs)
-	if !had { collections.array_append(&r.mo.nodes, node) }
+	_ = collections.array_append(&regs, r)
+	_ = collections.map_set(&obs.on_node, node, regs)
+	if !had { _ = collections.array_append(&r.mo.nodes, node) }
 	if r.transient { r.mo.transients += 1 }
 }
 
@@ -233,7 +233,7 @@ api_host_mutation_observer_create :: proc(c: ^Call, notify: u32, user: i32) -> u
 	mo.page, mo.instance, mo.notify, mo.user = c.page, c.owner, notify, u32(user)
 	h      := object_create(c.page, &mo_vt, mo, c.owner)
 	mo.self = h
-	collections.array_append(&js_dom_state(c.page).observers.list, mo)
+	_ = collections.array_append(&js_dom_state(c.page).observers.list, mo)
 	return h
 }
 
@@ -294,16 +294,16 @@ api_host_mutation_observer_live :: proc(c: ^Call, observer: u64) -> bool {
 }
 
 @(private)
-put_u8 :: proc(b: ^collections.Array(u8), v: u8) { collections.array_append(b, v) }
+put_u8 :: proc(b: ^collections.Array(u8), v: u8) { _ = collections.array_append(b, v) }
 
 @(private)
-put_u32 :: proc(b: ^collections.Array(u8), v: u32) { for k in 0..<4 { collections.array_append(b, u8(v >> (8 * uint(k)))) } }
+put_u32 :: proc(b: ^collections.Array(u8), v: u32) { for k in 0..<4 { _ = collections.array_append(b, u8(v >> (8 * uint(k)))) } }
 
 @(private)
-put_u64 :: proc(b: ^collections.Array(u8), v: u64) { for k in 0..<8 { collections.array_append(b, u8(v >> (8 * uint(k)))) } }
+put_u64 :: proc(b: ^collections.Array(u8), v: u64) { for k in 0..<8 { _ = collections.array_append(b, u8(v >> (8 * uint(k)))) } }
 
 @(private)
-put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s))); collections.append_slice(b, transmute([]u8) s) }
+put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s))); _ = collections.append_slice(b, transmute([]u8) s) }
 
 // records_pack: per record, kind u8, target u64, previousSibling u64, nextSibling u64, added count u32, removed count
 // u32, the added then the removed handles (u64 each), attributeName (u32 length + UTF-8), attributeNamespace (u32 length +
@@ -378,7 +378,7 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 
 				for &x in collections.array_to_slice(&interested) { if x.mo == r.mo { x.old = x.old || want_old; found = true; break } }
 
-				if !found { collections.array_append(&interested, Interest { r.mo, want_old }) }
+				if !found { _ = collections.array_append(&interested, Interest { r.mo, want_old }) }
 			}
 		}
 		cur = n.parent
@@ -454,7 +454,7 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 	if n := mo.queue.count; n > 0 && n > mo.taken {
 		last := &mo.queue.data[n - 1]
 		if kind == 2 && e.batch != 0 && last.kind == 2 && last.batch == e.batch && last.target == target {
-			if e.kind == .Insert { collections.array_append(&last.added, e.node) } else { collections.array_append(&last.removed, e.node) }
+			if e.kind == .Insert { _ = collections.array_append(&last.added, e.node) } else { _ = collections.array_append(&last.removed, e.node) }
 			dom.pin(d, e.node)
 			if last.next != base.NIL_HANDLE { dom.unpin(d, last.next) }
 			last.next = e.next
@@ -485,13 +485,13 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 		rec.prev, rec.next = e.prev, e.next
 		if rec.prev != base.NIL_HANDLE { dom.pin(d, rec.prev) }
 		if rec.next != base.NIL_HANDLE { dom.pin(d, rec.next) }
-		if e.kind == .Insert { collections.array_append(&rec.added, e.node) } else { collections.array_append(&rec.removed, e.node) }
+		if e.kind == .Insert { _ = collections.array_append(&rec.added, e.node) } else { _ = collections.array_append(&rec.removed, e.node) }
 		dom.pin(d, e.node)
 	} else {
 		if kind == 0 { rec.name = (strings.clone(e.name, context.allocator) or_else ""); rec.ns = e.ns }
 		if want_old && e.had_old { rec.old = (strings.clone(e.old, context.allocator) or_else ""); rec.has_old = true }
 	}
-	collections.array_append(&mo.queue, rec)
+	_ = collections.array_append(&mo.queue, rec)
 	if !mo.pending {
 		mo.pending = true
 		mo_notify_later(p, mo)
@@ -548,7 +548,7 @@ api_host_range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: A
 		return z > a ?t[a:z]: ""
 	}
 	if start.data.kind == .Text {
-		strings.builder_write_string(&b, start.data.text[utf8_index(start.data.text, int(start_offset)):])
+		_, _ = strings.builder_write_string(&b, start.data.text[utf8_index(start.data.text, int(start_offset)):])
 	}
 	// the Text nodes contained in the range, in tree order
 	root  := dom.tree_root(d, sc)
@@ -561,11 +561,11 @@ api_host_range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: A
 		if cur == ec do break
 		// past the end boundary
 		if boundary_compare(d, cur, 0, ec, int(end_offset)) >= 0 do break
-		if n := dom.get(d, cur); n.kind == .Text { strings.builder_write_string(&b, n.text) }
+		if n := dom.get(d, cur); n.kind == .Text { _, _ = strings.builder_write_string(&b, n.text) }
 	}
 
 	if end.data.kind == .Text && ec != sc {
-		strings.builder_write_string(&b, end.data.text[:utf8_index(end.data.text, int(end_offset))])
+		_, _ = strings.builder_write_string(&b, end.data.text[:utf8_index(end.data.text, int(end_offset))])
 	}
 	return strings.to_string(&b)
 }
@@ -577,7 +577,7 @@ api_host_range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, en
 	frag := range_contents(c, H(start.handle), int(start_offset), H(end.handle), int(end_offset), mode, 0) or_return
 	if mode == 2 {
 		dom.destroy_unpinned(c.page.doc, frag)
-		return 0, .None
+		return 0
 	}
 	// the clones of a range of the page's document are created in its realm (DOM "clone a node": "create an element"
 	// enqueues their upgrade); a template's contents or another document stay inert. Extracted nodes that were not
@@ -585,7 +585,7 @@ api_host_range_contents :: proc(c: ^Call, start: Api_Node, start_offset: u32, en
 	if rn := dom.get(c.page.doc, dom.shadow_including_root(c.page.doc, H(start.handle))); rn != nil && !(.As_Document in rn.flags) && !(rn.kind == .Fragment && (.Held in rn.flags)) {
 		custom_elements_cloned(c.page, frag)
 	}
-	return u64(frag), .None
+	return u64(frag)
 }
 
 @(private)
@@ -596,7 +596,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 	d    := c.page.doc
 	frag := dom.create_fragment(d)
 	if depth > MAX_RANGE_DEPTH { return frag, fail(c, .Not_Supported, "the range is too deep") }
-	if boundary_compare(d, sc, so, ec, eo) >= 0 do return frag, .None
+	if boundary_compare(d, sc, so, ec, eo) >= 0 do return frag
 	sn := dom.get(d, sc)
 	is_cd :: proc(n: ^dom.Node) -> bool { return n != nil && (n.kind == .Text || n.kind == .Comment) }
 	if sc == ec && is_cd(sn) {
@@ -607,7 +607,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 			dom.append_child(d, frag, cl)
 		}
 		if mode != 0 { dom.set_data(d, sc, (strings.concatenate([]string { sn.text[:a], sn.text[z:] }, context.temp_allocator) or_else "")) }
-		return frag, .None
+		return frag
 	}
 	// the common ancestor, and the children of it that hold each end
 	ca := sc
@@ -630,7 +630,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 		// DOM "contained": (node, 0) after the start and (node, length) before the end
 		if boundary_compare(d, ch, 0, sc, so) > 0 && boundary_compare(d, ch, node_length(d, ch), ec, eo) < 0 {
 			if dom.get(d, ch).kind == .Doctype { return frag, fail(c, .Hierarchy, "The range contains a doctype.") }
-			collections.array_append(&contained, ch)
+			_ = collections.array_append(&contained, ch)
 		}
 	}
 
@@ -686,7 +686,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 			dom.destroy_unpinned(d, sub)
 		}
 	}
-	return frag, .None
+	return frag
 }
 
 ////////////////////////////////

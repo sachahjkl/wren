@@ -106,7 +106,7 @@ speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool 
 	e.key    = (strings.clone(key, context.allocator) or_else "")
 	e.listed = true
 	e.await_link = link
-	collections.set(&s.entries, e.key, e)
+	_ = collections.set(&s.entries, e.key, e)
 	s.made += 1
 	req    := r
 	req.initiator   = s.env
@@ -234,7 +234,7 @@ spec_event :: proc(user: rawptr, _: base.Handle, ev: ^Event) {
 		e.response.headers     = http.headers_clone(r.headers)
 		e.response.mime        = http.mime_clone(r.mime)
 		e.has_response         = true
-	case .Data: collections.append_slice(&e.body, ev.data)
+	case .Data: _ = collections.append_slice(&e.body, ev.data)
 	case .Done:
 		e.ended = true
 		e.task  = base.NIL_HANDLE
@@ -271,7 +271,7 @@ speculation_end :: proc(s: ^Speculation) {
 	s.ended = true
 	list   := collections.array_make(^Spec_Entry, s.entries.count, context.temp_allocator)
 
-	for _me0 in s.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; collections.append(&list, e) }
+	for _me0 in s.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; _ = collections.append(&list, e) }
 
 	for e in collections.to_slice(&list) {
 		spec_unlist(e)

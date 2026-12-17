@@ -271,13 +271,13 @@ expand_font_variant :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bo
 	if len(items) == 1 {
 		switch ident_lower(items[0]) {
 		case "normal":
-			for p in PARTS { collections.array_append(&res, Longhand { p, idents(a, "normal") }) }
+			for p in PARTS { _ = collections.array_append(&res, Longhand { p, idents(a, "normal") }) }
 
 			return collections.array_to_slice(&res), true
 		case "none":
-			collections.array_append(&res, Longhand {.Font_Variant_Ligatures, idents(a, "none")})
+			_ = collections.array_append(&res, Longhand {.Font_Variant_Ligatures, idents(a, "none")})
 
-			for p in PARTS[1:] { collections.array_append(&res, Longhand { p, idents(a, "normal") }) }
+			for p in PARTS[1:] { _ = collections.array_append(&res, Longhand { p, idents(a, "normal") }) }
 
 			return collections.array_to_slice(&res), true
 		}
@@ -298,11 +298,11 @@ expand_font_variant :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bo
 		for p, i in PARTS { if p == part { k = i } }
 
 		if k < 0 do return nil, false
-		collections.array_append(&groups[k], it)
+		_ = collections.array_append(&groups[k], it)
 	}
 
 	for p, i in PARTS {
-		collections.array_append(&res, Longhand {p, groups[i].count > 0 ?collections.array_to_slice(&groups[i]): idents(a, "normal")})
+		_ = collections.array_append(&res, Longhand {p, groups[i].count > 0 ?collections.array_to_slice(&groups[i]): idents(a, "normal")})
 	}
 
 	return collections.array_to_slice(&res), true

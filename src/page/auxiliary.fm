@@ -336,7 +336,7 @@ navigable_commit_policy :: proc(n: ^Navigable, p: ^Page, policy: Opener_Policy) 
 navigable_new_group :: proc(n: ^Navigable) {
 	collections.map_remove(&navigables, n.id)
 	n.id = intrinsics.atomic_add(&next_navigable_id, 1) + 1
-	collections.map_set(&navigables, n.id, n)
+	_ = collections.map_set(&navigables, n.id, n)
 	n.opener = 0
 	n.group  = n.id
 	memory.free_string(n.name, context.allocator)
@@ -347,12 +347,12 @@ navigable_new_group :: proc(n: ^Navigable) {
 group_tops :: proc(p: ^Page) -> []^Page {
 	top := page_top(p)
 	out := collections.array_make(^Page, 1, context.temp_allocator)
-	collections.array_append(&out, top)
+	_ = collections.array_append(&out, top)
 	tn := top.frames != nil ?top.frames.nav: nil
 	if tn == nil do return collections.array_to_slice(&out)
 
 	for _me0 in navigables.entries { if _me0.state != .Occupied do continue; n := _me0.value;
-		if n.parent == nil && n != tn && n.group == tn.group && n.page != nil && !n.page.closed { collections.array_append(&out, n.page) }
+		if n.parent == nil && n != tn && n.group == tn.group && n.page != nil && !n.page.closed { _ = collections.array_append(&out, n.page) }
 	}
 
 	return collections.array_to_slice(&out)

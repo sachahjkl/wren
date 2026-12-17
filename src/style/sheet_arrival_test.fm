@@ -32,19 +32,19 @@ ELEMENT_ROWS :: 40
 @(private = "file")
 document_markup :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<!doctype html><head>`)
-	strings.builder_write_string(&sb, BASE_SHEET)
+	_, _ = strings.builder_write_string(&sb, `<!doctype html><head>`)
+	_, _ = strings.builder_write_string(&sb, BASE_SHEET)
 
-	for _, i in SHEETS { fmt.write(&sb, `<link id=l{} rel=stylesheet href=s{}.css>`, i, i) }
+	for _, i in SHEETS { _, _ = fmt.write(&sb, `<link id=l{} rel=stylesheet href=s{}.css>`, i, i) }
 
-	strings.builder_write_string(&sb, `</head><body>`)
+	_, _ = strings.builder_write_string(&sb, `</head><body>`)
 
 	for i in 0..<ELEMENT_ROWS {
-		fmt.write(&sb, `<section class="{}"><div><p class="a {}" id="{}">t <em>e</em></p><p class=b>u</p><p data-k=v>w</p></div>`, i % 4 == 0 ?"outer": "", i % 3 == 0 ?"b": "", i == 7 ?"x": "")
-		fmt.write(&sb, `<ul class={}><li>1<li class="c a">2<li class="c"><span class="b deep z">3</span></ul></section>`, i % 5 == 0 ?"c": "d")
+		_, _ = fmt.write(&sb, `<section class="{}"><div><p class="a {}" id="{}">t <em>e</em></p><p class=b>u</p><p data-k=v>w</p></div>`, i % 4 == 0 ?"outer": "", i % 3 == 0 ?"b": "", i == 7 ?"x": "")
+		_, _ = fmt.write(&sb, `<ul class={}><li>1<li class="c a">2<li class="c"><span class="b deep z">3</span></ul></section>`, i % 5 == 0 ?"c": "d")
 	}
 
-	strings.builder_write_string(&sb, `<p class=only-here>the one</p></body>`)
+	_, _ = strings.builder_write_string(&sb, `<p class=only-here>the one</p></body>`)
 	return strings.to_string(&sb)
 }
 
@@ -126,7 +126,7 @@ sheets_that_arrive_in_any_order_give_a_full_pass_s_styles :: proc(t: ^testing.T)
 
 		for i in order {
 			add_link_sheet(f.e, f.doc, i, SHEETS[i])
-			collections.array_append(&arrived, i)
+			_ = collections.array_append(&arrived, i)
 			testing.expectf(t, engine_extend(f.e, f.doc, f.s), "order {}, sheet {}: joined the rules", o, i)
 			testing.expect(t, !f.e.dirty, "no rebuild is due")
 			_, ok := restyle_arrivals(f.e, f.doc, f.s)

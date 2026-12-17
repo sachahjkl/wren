@@ -47,7 +47,7 @@ params_parse :: proc(sp: ^Search_Params, input: string) {
 		if seq == "" do continue
 		name, value := seq, ""
 		if eq := strings.index_byte(seq, '='); eq >= 0 { name, value = seq[:eq], seq[eq + 1:] }
-		collections.append(&sp.list, Search_Param {form_decode(name, sp.allocator), form_decode(value, sp.allocator)})
+		_ = collections.append(&sp.list, Search_Param {form_decode(name, sp.allocator), form_decode(value, sp.allocator)})
 	}
 }
 
@@ -64,7 +64,7 @@ utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> stri
 
 	for i < len(b) {
 		c := b[i]
-		if c < 0x80 { strings.builder_write_byte(&out, c); i += 1; continue }
+		if c < 0x80 { _ = strings.builder_write_byte(&out, c); i += 1; continue }
 		need         := 0
 		lower, upper := u8(0x80), u8(0xBF)
 		cp: rune
@@ -79,7 +79,7 @@ utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> stri
 			if c == 0xF0 { lower = 0x90 }
 			if c == 0xF4 { upper = 0x8F }
 		case:
-			strings.builder_write_rune(&out, rune(0xFFFD)); i += 1; continue
+			_, _ = strings.builder_write_rune(&out, rune(0xFFFD)); i += 1; continue
 		}
 		j  := i + 1
 		ok := true
@@ -91,8 +91,8 @@ utf8_decode :: proc(b: []byte, allocator: Allocator = context.allocator) -> stri
 			lower, upper = 0x80, 0xBF
 		}
 
-		if !ok { strings.builder_write_rune(&out, rune(0xFFFD)); i = j; continue }
-		strings.builder_write_rune(&out, cp)
+		if !ok { _, _ = strings.builder_write_rune(&out, rune(0xFFFD)); i = j; continue }
+		_, _ = strings.builder_write_rune(&out, cp)
 		i = j
 	}
 
@@ -104,9 +104,9 @@ params_serialize :: proc(sp: Search_Params, allocator: Allocator = context.alloc
 	b := strings.builder_make(allocator = allocator)
 
 	for p, i in collections.to_slice(&sp.list) {
-		if i > 0 { strings.builder_write_byte(&b, '&') }
+		if i > 0 { _ = strings.builder_write_byte(&b, '&') }
 		percent_encode(&b, p.name, FORM_KEEP, space_plus = true)
-		strings.builder_write_byte(&b, '=')
+		_ = strings.builder_write_byte(&b, '=')
 		percent_encode(&b, p.value, FORM_KEEP, space_plus = true)
 	}
 
@@ -115,7 +115,7 @@ params_serialize :: proc(sp: Search_Params, allocator: Allocator = context.alloc
 
 params_append :: proc(sp: ^Search_Params, name, value: string) {
 	if sp.allocator.procedure == nil { sp.allocator = context.allocator }
-	collections.append(&sp.list, Search_Param {(strings.clone(name, sp.allocator) or_else ""), (strings.clone(value, sp.allocator) or_else "")})
+	_ = collections.append(&sp.list, Search_Param {(strings.clone(name, sp.allocator) or_else ""), (strings.clone(value, sp.allocator) or_else "")})
 }
 
 // delete(name) or delete(name, value): every matching pair. Returns how many were removed.

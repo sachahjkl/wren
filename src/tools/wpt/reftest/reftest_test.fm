@@ -205,7 +205,7 @@ patterns_of_characters :: proc(t: ^testing.T) {
 		p      := pattern_of(r, false, false)
 		_, dup := collections.get(&seen, p)
 		testing.expectf(t, !dup, "the pattern of U+{:04X} is another's", r)
-		collections.set(&seen, p, r)
+		_ = collections.set(&seen, p, r)
 		testing.expect(t, p & 1 != 0, "the top-left square is set")
 		testing.expect(t, p >> 31 == 0, "the bottom-right is not")
 	}

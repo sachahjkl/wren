@@ -54,7 +54,7 @@ bar_items :: proc(app: ^App) -> []int {
 	out := collections.array_make(int, 0, context.temp_allocator)
 	if app.bms.toolbar == 0 do return collections.to_slice(&out)
 
-	for b, i in collections.to_slice(&app.bms.items) { if b.parent == app.bms.toolbar { collections.append(&out, i) } }
+	for b, i in collections.to_slice(&app.bms.items) { if b.parent == app.bms.toolbar { _ = collections.append(&out, i) } }
 
 	return collections.to_slice(&out)
 }
@@ -263,12 +263,7 @@ folder_menu_items :: proc(app: ^App, t: ^Tab, folder: u64, skip: int = 0) -> (do
 	if links > 1 && skip == 0 {
 		ui.menu_separator()
 		if ui.menu_item(fmt.temp("{}###bmf_all_{}", i18n.tr("Open all in new tabs"), folder), icon = lucide.FOLDER).clicked {
-			urls := collections.array_make(string, 0, context.temp_allocator)
-
-			for b in collections.to_slice(&app.bms.items) { if b.parent == folder && !b.folder { collections.append(&urls, (strings.clone(b.url, context.temp_allocator) or_else "")) } }
-
-			for u in collections.to_slice(&urls) { tab_open(app, u, origin = .User) }
-
+			bookmark_open_folder(app, folder, links)
 			ui.menu_close()
 			return true
 		}
@@ -303,7 +298,10 @@ bookmarks_bar_menus :: proc(app: ^App) {
 				ui.menu_close()
 			}
 			if ui.menu_item(i18n.tr("New folder in the bar…"), icon = lucide.PLUS).clicked {
-				bookmark_folder_new(app, bookmarks_toolbar(app))
+				ui.frame_effect(&app.bms, app, proc(data: rawptr) {
+						app := (^App)(data)
+						bookmark_folder_new(app, bookmarks_toolbar(app))
+					})
 				ui.menu_close()
 			}
 			if ui.menu_item(i18n.tr("Bookmarks"), "Ctrl+Shift+O", icon = lucide.BOOKMARK).clicked {

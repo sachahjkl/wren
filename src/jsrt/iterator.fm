@@ -314,7 +314,7 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 	}
 
 	if last_enum < 0 do return true
-	collections.reserve(&st.keys, n_enum)
+	_ = collections.reserve(&st.keys, n_enum)
 	seen := collections.array_make(Atom, 16, tmp(rt))
 	i    := 0
 
@@ -328,8 +328,8 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 			}
 
 			if shadowed do continue
-			if i < last_enum { collections.append(&seen, pr.atom) } // hidden keys shadow too
-			if .enumerable in pr.flags { collections.append(&st.keys, pr.atom) }
+			if i < last_enum { _ = collections.append(&seen, pr.atom) } // hidden keys shadow too
+			if .enumerable in pr.flags { _ = collections.append(&st.keys, pr.atom) }
 		}
 
 		i += 1
@@ -363,11 +363,11 @@ build_for_in_iterator :: #force_no_inline proc(ctx: ^_Pkg_Context, v: Value) -> 
 
 		for k in collections.to_slice(&keys) {
 			if (collections.get(&seen, k) or_else {}) do continue
-			collections.set(&seen, k, true)
+			_ = collections.set(&seen, k, true)
 			d: Prop_Desc
 			r := get_own_property(ctx, o, k, &d)
 			if r < 0 do return EXCEPTION
-			if r == 1 && .enumerable in d.flags { collections.append(&st.keys, k) }
+			if r == 1 && .enumerable in d.flags { _ = collections.append(&st.keys, k) }
 		}
 
 		pv := get_prototype_of(ctx, o)

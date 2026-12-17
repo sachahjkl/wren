@@ -151,11 +151,10 @@ run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 	vm.stack      = collections.array_make(Backtrack, 0, vm.allocator)
 	vm.guards     = collections.array_make(int, 0, vm.allocator)
 
-	st: Exec_Status
-	if behind {
-		st = vm_run_behind(vm, sub_start, pos)
+	st: Exec_Status = if behind {
+		vm_run_behind(vm, sub_start, pos)
 	} else {
-		st = vm_run(vm, sub_start, pos)
+		vm_run(vm, sub_start, pos)
 	}
 
 	// Clean up the sub's backtrack stack.

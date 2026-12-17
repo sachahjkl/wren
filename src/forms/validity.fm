@@ -99,7 +99,7 @@ compiled_pattern :: proc(f: ^Forms, src: string) -> ^Regex {
 	if re, ok := collections.get(&f.patterns, src); ok { return re }
 	if f.patterns.count >= PATTERN_CACHE_MAX { clear_patterns(f) }
 	re := regex_compile(src, f.settings.pattern_max_program)
-	collections.set(&f.patterns, (strings.clone(src, context.allocator) or_else ""), re)
+	_ = collections.set(&f.patterns, (strings.clone(src, context.allocator) or_else ""), re)
 	return re
 }
 
@@ -365,7 +365,7 @@ validation_scope :: proc(f: ^Forms, h: base.Handle) -> []base.Handle {
 	case .Fieldset:
 		out := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-		for e in fieldset_elements(f, h) { if is_submittable(kind(f, e)) { collections.append(&out, e) } }
+		for e in fieldset_elements(f, h) { if is_submittable(kind(f, e)) { _ = collections.append(&out, e) } }
 
 		return collections.to_slice(&out)
 	}

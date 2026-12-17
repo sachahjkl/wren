@@ -65,7 +65,7 @@ journal_add :: proc(s: ^Styled, h: base.Handle, level: Change_Level) {
 		j.from = JOURNAL_PENDING
 		return
 	}
-	collections.array_append(&j.entries, Journal_Entry {node = h, .level})
+	_ = collections.array_append(&j.entries, Journal_Entry {node = h, .level})
 }
 
 // The styles got serial `s.serial`: the changes recorded meanwhile belong to it.
@@ -138,7 +138,7 @@ diff_chunk :: proc(data: rawptr, index: int) {
 		level := p.level
 		if level >= .Layout {
 			if (out.data == nil) { out^ = collections.array_make(Journal_Entry, 16, context.allocator) } // heap: the workers' temp memory is freed per round
-			collections.array_append(out, Journal_Entry {node = h, .level})
+			_ = collections.array_append(out, Journal_Entry {node = h, .level})
 		}
 	}
 }
@@ -162,7 +162,7 @@ journal_diff :: proc(old, new: ^Styled, pool: ^host.Thread_Pool = nil) {
 		collections.array_clear(&j.entries)
 		j.from = JOURNAL_PENDING
 	} else {
-		for &o in job.out { collections.append_slice(&j.entries, collections.array_to_slice(&o)) }
+		for &o in job.out { _ = collections.append_slice(&j.entries, collections.array_to_slice(&o)) }
 
 		// changes of the old pass a reader may not have seen are not carried: such a reader is older than `from`
 		j.from = old.serial

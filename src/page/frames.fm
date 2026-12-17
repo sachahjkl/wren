@@ -189,7 +189,7 @@ navigable_new :: proc() -> ^Navigable {
 	n         := (memory.new(Navigable, context.allocator) or_else nil)
 	n.id       = intrinsics.atomic_add(&next_navigable_id, 1) + 1
 	n.distance = max(f32)
-	collections.map_set(&navigables, n.id, n)
+	_ = collections.map_set(&navigables, n.id, n)
 	navigable_count += 1
 	return n
 }
@@ -314,7 +314,7 @@ frames_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 
 	for cur := node; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, node) {
-		if _, ok := is_frame_container(dom.get(d, cur)); ok { collections.array_append(&found, cur) }
+		if _, ok := is_frame_container(dom.get(d, cur)); ok { _ = collections.array_append(&found, cur) }
 	}
 
 	for el in collections.array_to_slice(&found) {
@@ -378,7 +378,7 @@ frames_children :: proc(p: ^Page) -> []^Navigable {
 		i   := 0
 
 		for cur := p.doc.root; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(p.doc, cur, p.doc.root) {
-			if _, ok := is_frame_container(dom.get(p.doc, cur)); ok { collections.map_set(&pos, cur, i) }
+			if _, ok := is_frame_container(dom.get(p.doc, cur)); ok { _ = collections.map_set(&pos, cur, i) }
 			i += 1
 		}
 
@@ -399,7 +399,7 @@ frames_document_tree_children :: proc(p: ^Page) -> []^Navigable {
 	if p.doc.shadow_roots.count == 0 do return kids
 	out := collections.array_make(^Navigable, len(kids), context.temp_allocator)
 
-	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { collections.array_append(&out, k) } }
+	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { _ = collections.array_append(&out, k) } }
 
 	return collections.array_to_slice(&out)
 }
@@ -423,7 +423,7 @@ frame_create :: proc(p: ^Page, el: base.Handle) {
 	n.kind    = kind
 	if v, ok := dom.get_attribute(p.doc, el, "name"); ok { n.name = (strings.clone(v, context.allocator) or_else "") }
 	n.path = (strings.clone(element_path(p.doc, el), context.allocator) or_else "")
-	collections.array_append(&f.children, n)
+	_ = collections.array_append(&f.children, n)
 	f.order_version = 0
 	frame_snapshot_container(n)
 	// the initial about:blank document, made at once: contentWindow exists as soon as the element is connected
@@ -654,8 +654,8 @@ frame_navigate :: proc(n: ^Navigable, href: string, replace: bool = false, metho
 	rp := fetch.Referrer_Policy.Default
 	if v, has := dom.get_attribute(p.doc, n.element, "referrerpolicy"); has { rp = fetch.parse_referrer_policy(v) }
 	headers := collections.array_make(fetch.Header_Pair, 2, context.temp_allocator)
-	if content_type != "" { collections.array_append(&headers, fetch.Header_Pair { "Content-Type", content_type }) }
-	if n.required_csp != "" && (target.scheme == "http" || target.scheme == "https") { collections.array_append(&headers, fetch.Header_Pair { REQUIRED_CSP_HEADER, n.required_csp }) }
+	if content_type != "" { _ = collections.array_append(&headers, fetch.Header_Pair { "Content-Type", content_type }) }
+	if n.required_csp != "" && (target.scheme == "http" || target.scheme == "https") { _ = collections.array_append(&headers, fetch.Header_Pair { REQUIRED_CSP_HEADER, n.required_csp }) }
 	l.task = fetch.start(p.loader, {
 			request = {url = target.href, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = n.kind == .Frame ? .Frame: .Iframe,
 				initiator = &p.env, referrer_policy = rp, .method, .body, headers = collections.array_to_slice(&headers)},
@@ -789,7 +789,7 @@ frame_embedding_allowed :: proc(n: ^Navigable, final: url.URL, headers: http.Hea
 	ancestors := collections.array_make(url.Origin, 0, context.temp_allocator)
 
 	for cur := p; cur != nil; {
-		collections.array_append(&ancestors, cur.env.origin)
+		_ = collections.array_append(&ancestors, cur.env.origin)
 		cur = cur.frames != nil && cur.frames.nav != nil ?cur.frames.nav.parent: nil
 	}
 

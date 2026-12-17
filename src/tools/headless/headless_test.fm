@@ -25,7 +25,7 @@ Seen :: struct { lines: collections.Array(string) }
 @(private = "file")
 seen_console :: proc(d: ^Doc, _: page.Log_Level, text: string) {
 	s := (^Seen)(d.user)
-	collections.append(&s.lines, (strings.clone(text, context.allocator) or_else ""))
+	_ = collections.append(&s.lines, (strings.clone(text, context.allocator) or_else ""))
 }
 
 // /frames/doc of the test server: an HTML document of `body`.
@@ -34,7 +34,7 @@ doc_url :: proc(body: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for c in transmute([]u8) body {
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { strings.builder_write_byte(&b, c) } else { fmt.write(&b, "%{:02X}", c) }
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { _ = strings.builder_write_byte(&b, c) } else { _, _ = fmt.write(&b, "%{:02X}", c) }
 	}
 
 	return testenv.url(fmt.temp("http://127.0.0.1:8765/frames/doc?body={}", strings.to_string(&b)))

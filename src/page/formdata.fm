@@ -91,13 +91,13 @@ api_host_form_data_create :: proc(c: ^Call, form: Api_Element, submitter: Api_El
 	}
 	h, fd     := formdata_create(p, c.owner)
 	fd.entries = list
-	return h, .None
+	return h
 }
 
 api_host_form_data_append :: proc(c: ^Call, data: Api_FormData, name, value: string) -> Api_Error {
 	fd := data.data
 	if too_many(c.page, fd) { return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
-	collections.array_append(&fd.entries, forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
+	_ = collections.array_append(&fd.entries, forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	return .None
 }
 
@@ -107,7 +107,7 @@ api_host_form_data_append_blob :: proc(c: ^Call, data: Api_FormData, name: strin
 	if too_many(c.page, fd) { return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
 	e, ok := fd_blob_entry(c.page, fd, name, collections.array_to_slice(&blob.data.bytes), filename, mime)
 	if !ok { return fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	collections.array_append(&fd.entries, e)
+	_ = collections.array_append(&fd.entries, e)
 	return .None
 }
 
@@ -136,9 +136,9 @@ api_host_form_data_set :: proc(c: ^Call, data: Api_FormData, name, value: string
 	e  := forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")}
 	if at < 0 {
 		if too_many(c.page, fd) { forms.entry_destroy(&e); return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
-		collections.array_append(&fd.entries, e)
+		_ = collections.array_append(&fd.entries, e)
 	} else {
-		collections.insert(&fd.entries, at, e)
+		_ = collections.insert(&fd.entries, at, e)
 	}
 	return .None
 }
@@ -169,7 +169,7 @@ api_host_form_data_get_at :: proc(_: ^Call, data: Api_FormData, name: string, in
 
 	for e in collections.array_to_slice(&data.data.entries) {
 		if e.name != name do continue
-		if k == index do return entry_text(e), .None
+		if k == index do return entry_text(e)
 		k += 1
 	}
 
@@ -190,19 +190,19 @@ entry_at :: proc(data: Api_FormData, i: i32) -> ^forms.Entry {
 api_host_form_data_name_at :: proc(_: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error) {
 	e := entry_at(data, index)
 	if e == nil do return "", .Not_Found
-	return e.name, .None
+	return e.name
 }
 
 api_host_form_data_value_at :: proc(_: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error) {
 	e := entry_at(data, index)
 	if e == nil do return "", .Not_Found
-	return entry_text(e^), .None
+	return entry_text(e^)
 }
 
 api_host_form_data_is_file_at :: proc(_: ^Call, data: Api_FormData, index: i32) -> (bool, Api_Error) {
 	e := entry_at(data, index)
 	if e == nil do return false, .Not_Found
-	return e.is_file, .None
+	return e.is_file
 }
 
 api_host_form_data_file_size_at :: proc(_: ^Call, data: Api_FormData, index: i32) -> i64 {
@@ -214,7 +214,7 @@ api_host_form_data_file_size_at :: proc(_: ^Call, data: Api_FormData, index: i32
 api_host_form_data_file_type_at :: proc(_: ^Call, data: Api_FormData, index: i32) -> (string, Api_Error) {
 	e := entry_at(data, index)
 	if e == nil || !e.is_file do return "", .Not_Found
-	return e.file.mime, .None
+	return e.file.mime
 }
 ////////////////////////////////
 // Sending a FormData with fetch
@@ -244,7 +244,7 @@ start_fetch_with_body :: proc(p: ^Page, f: ^Fetch, target, method, headers: stri
 
 	for hp in collections.array_to_slice(&pairs) { if base.ascii_equal_fold(hp.name, "content-type") { has_ct = true } }
 
-	if !has_ct && content_type != "" { collections.array_append(&pairs, fetch.Header_Pair { "Content-Type", content_type }) }
+	if !has_ct && content_type != "" { _ = collections.array_append(&pairs, fetch.Header_Pair { "Content-Type", content_type }) }
 	o    := options
 	mode := fetch.Mode.Cors
 	switch o & 3 { case 1: mode = .Same_Origin; case 2: mode = .No_Cors }
@@ -295,7 +295,7 @@ api_host_fetch_start_form_data :: proc(c: ^Call, target: string, data: Api_FormD
 	case .Text_Plain: job.sub.enctype = .Text_Plain
 	}
 
-	for e in collections.array_to_slice(&fd.entries) { collections.array_append(&job.sub.entries, forms.entry_clone(e)) }
+	for e in collections.array_to_slice(&fd.entries) { _ = collections.array_append(&job.sub.entries, forms.entry_clone(e)) }
 
 	job.target, job.method, job.headers, job.options = (strings.clone(abs, context.allocator) or_else ""), (strings.clone(method, context.allocator) or_else ""), (strings.clone(headers, context.allocator) or_else ""), fetch_options_pack(options)
 

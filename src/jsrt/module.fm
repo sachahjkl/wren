@@ -130,7 +130,7 @@ module_trace :: proc(rt: ^Runtime, m: ^Module) {
 module_register :: proc(rt: ^Runtime, m: ^Module) {
 	for x in collections.to_slice(&rt.modules) { if x == m do return }
 
-	collections.append(&rt.modules, m)
+	_ = collections.append(&rt.modules, m)
 }
 
 find_module_by_name :: proc(rt: ^Runtime, name: Atom) -> ^Module {
@@ -206,7 +206,7 @@ Resolve_Set :: collections.Array(struct {
 resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Result, ^Module, ^Export_Entry) {
 	for e in collections.to_slice(s) { if e.m == m && e.name == name do return .circular, nil, nil }
 
-	collections.append(s, struct { m: ^Module, name: Atom } { m, name })
+	_ = collections.append(s, struct { m: ^Module, name: Atom } { m, name })
 	if me := find_export(m, name); me != nil {
 		if me.kind == 0 do return .found, m, me
 		if me.local_name == pa(.A__star_) do return .found, m, me
@@ -412,7 +412,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 	collect :: proc(m: ^Module, from_star: bool, names: ^collections.Array(Atom), visited: ^collections.Array(^Module)) {
 		for v in collections.to_slice(visited) { if v == m do return }
 
-		collections.append(visited, m)
+		_ = collections.append(visited, m)
 
 		for &e in collections.to_slice(&m.exports) {
 			if from_star && e.export_name == pa(.A_default) do continue
@@ -420,7 +420,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 
 			for n in collections.to_slice(names) { if n == e.export_name { found = true; break } }
 
-			if !found { collections.append(names, e.export_name) }
+			if !found { _ = collections.append(names, e.export_name) }
 		}
 
 		for k in collections.to_slice(&m.star_exports) { collect(m.req.data[k].module, true, names, visited) }
@@ -447,7 +447,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 			return EXCEPTION
 		}
 		if re.local_name == pa(.A__star_) {
-			collections.append(&entries, Entry {name = n, ns = rm.req.data[re.req_idx].module})
+			_ = collections.append(&entries, Entry {name = n, ns = rm.req.data[re.req_idx].module})
 		} else {
 			vr := local_export_ref(ctx, rm, re)
 			if vr == nil {
@@ -455,7 +455,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 				m.namespace = nil
 				return EXCEPTION
 			}
-			collections.append(&entries, Entry {name = n, ref = vr})
+			_ = collections.append(&entries, Entry {name = n, ref = vr})
 		}
 	}
 
@@ -541,7 +541,7 @@ module_ns_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Arr
 
 	for p in collections.to_slice(&o.shape.props) {
 		sym := atom_is_symbol(rt, p.atom)
-		if (sym && .symbols in filter) || (!sym && .strings in filter) { collections.append(out, p.atom) }
+		if (sym && .symbols in filter) || (!sym && .strings in filter) { _ = collections.append(out, p.atom) }
 	}
 
 	return true
@@ -641,7 +641,7 @@ gather_ancestors :: proc(m: ^Module, list: ^collections.Array(^Module)) {
 		if in_list || p.cycle_root.has_eval_exception do continue
 		p.pending_async -= 1
 		if p.pending_async == 0 {
-			collections.append(list, p)
+			_ = collections.append(list, p)
 			if !p.has_tla { gather_ancestors(p, list) }
 		}
 	}
@@ -690,7 +690,7 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 		}
 		if m1.async_evaluation {
 			m.pending_async += 1
-			collections.append(&m1.async_parents, m)
+			_ = collections.append(&m1.async_parents, m)
 		}
 	}
 

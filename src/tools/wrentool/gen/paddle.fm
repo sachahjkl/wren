@@ -83,12 +83,12 @@ run_paddle :: proc(args: []string) -> int {
 paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Value, ok: bool) {
 	headers := fmt.temp("{}/paddle_headers_{}.txt", os.get_env("TMPDIR", context.temp_allocator) != "" ?os.get_env("TMPDIR", context.temp_allocator): "/tmp", os.pid())
 	if os.write_entire_file(headers, transmute([]u8)(fmt.temp("Authorization: Bearer {}\nContent-Type: application/json\n", key))) != .None { return nil, false }
-	defer os.remove(headers)
+	defer _ = os.remove(headers)
 	_    = os.chmod(headers, {.Read_User, .Write_User})
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string {"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
-	if body != "" { collections.append_slice(&cmd, []string { "--data", body }) }
-	collections.append(&cmd, fmt.temp("{}{}", base, path))
+	_ = collections.append_slice(&cmd, []string {"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
+	if body != "" { _ = collections.append_slice(&cmd, []string { "--data", body }) }
+	_ = collections.append(&cmd, fmt.temp("{}{}", base, path))
 	text, code := tooling.capture(collections.to_slice(&cmd), allocator = context.temp_allocator)
 	if code != 0 { _ = os.write_standard_error(fmt.to_string("paddle: {} {}: curl failed\n", method, path)); return nil, false }
 	v, err := json.parse(text, allocator = context.temp_allocator)
@@ -111,20 +111,20 @@ json_str :: proc(v: json.Value, key: string) -> string { o := json_obj(v); s, _ 
 @(private = "file")
 quote :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '"')
+	_ = strings.builder_write_byte(&b, '"')
 
 	for i in 0..<len(s) {
 		c := s[i]
 		switch c {
-		case '"': strings.builder_write_string(&b, `\"`)
-		case '\\': strings.builder_write_string(&b, `\\`)
-		case '\n': strings.builder_write_string(&b, `\n`)
-		case '\r': strings.builder_write_string(&b, `\r`)
-		case '\t': strings.builder_write_string(&b, `\t`)
-		case: strings.builder_write_byte(&b, c)
+		case '"': _, _ = strings.builder_write_string(&b, `\"`)
+		case '\\': _, _ = strings.builder_write_string(&b, `\\`)
+		case '\n': _, _ = strings.builder_write_string(&b, `\n`)
+		case '\r': _, _ = strings.builder_write_string(&b, `\r`)
+		case '\t': _, _ = strings.builder_write_string(&b, `\t`)
+		case: _ = strings.builder_write_byte(&b, c)
 		}
 	}
 
-	strings.builder_write_byte(&b, '"')
+	_ = strings.builder_write_byte(&b, '"')
 	return strings.to_string(&b)
 }

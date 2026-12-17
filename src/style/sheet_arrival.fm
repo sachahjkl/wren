@@ -53,7 +53,7 @@ rule_arrived :: proc(e: ^Engine, s: ^Sheet, r: ^css.Rule, at_end: bool) -> bool 
 	if !at_end || !s.indexed || s.origin != .Author || s.in_layer do return false
 	s.version += 1
 	e.dirty    = true
-	collections.array_append(&e.arrived_rules, Arrived_Rule {s, r})
+	_ = collections.array_append(&e.arrived_rules, Arrived_Rule {s, r})
 	return true
 }
 
@@ -106,7 +106,7 @@ animation_names :: proc(s: ^Styled, out: ^collections.Map(string, bool)) {
 	for c in collections.array_to_slice(&s.by_node) {
 		if c == nil do continue
 
-		for n in c.animation_name { if n != "" { collections.map_set(out, n, true) } }
+		for n in c.animation_name { if n != "" { _ = collections.map_set(out, n, true) } }
 	}
 }
 
@@ -236,7 +236,7 @@ import_arrives :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot) -> bool {
 
 	if !top.indexed || !slot.placed || top.order_first == top.order_last { return false } // (a media that does not match: its numbers are of an earlier rebuild)
 	e.dirty = true
-	collections.array_append(&e.arrived_imports, slot)
+	_ = collections.array_append(&e.arrived_imports, slot)
 	return true
 }
 
@@ -294,7 +294,7 @@ in_ranges :: proc(order: u32, ranges: [][2]u32) -> bool {
 sheet_departs :: proc(e: ^Engine, s: ^Sheet) {
 	plain := s.indexed && s.origin == .Author && s.scope == base.NIL_HANDLE && !s.constructed && !s.in_layer && s.imports.count == 0 && !s.disabled
 	if plain && e.settings.inc_enabled && e.settings.sheet_partial && !e.dirty_other && e.departed.count < SHEETS_DEPARTED_MAX && rules_plain(s.sheet.rules) {
-		collections.array_append(&e.departed, s)
+		_ = collections.array_append(&e.departed, s)
 		e.departures_due = true
 		return
 	}
@@ -312,7 +312,7 @@ entries_split :: proc(list: ^collections.Array(Entry), ranges: [][2]u32, gone: ^
 
 	for ent in collections.array_to_slice(list) {
 		if in_ranges(ent.rule.order, ranges) {
-			if gone != nil { collections.array_append(gone, ent) }
+			if gone != nil { _ = collections.array_append(gone, ent) }
 		} else {
 			list.data[kept] = ent
 			kept += 1
@@ -332,8 +332,8 @@ entries_move :: proc(from, to: ^collections.Map(string, collections.Array(Entry)
 		if gone.count == 0 do continue
 		key := own_key ? (strings.clone(k, context.allocator) or_else ""): k
 		dst := collections.array_make(Entry, gone.count, context.allocator)
-		collections.append_slice(&dst, collections.array_to_slice(&gone))
-		collections.map_set(to, key, dst)
+		_ = collections.append_slice(&dst, collections.array_to_slice(&gone))
+		_ = collections.map_set(to, key, dst)
 	}
 }
 
@@ -347,7 +347,7 @@ index_take :: proc(e: ^Engine, ranges: [][2]u32) {
 	entries_move(&rs.index.by_attr, &to.by_attr, ranges, own_key = true)
 	entries_move(&rs.index.by_attr_name, &to.by_attr_name, ranges)
 
-	for _me0 in to.by_attr.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_set(&to.attr_names, k[:strings.index_byte(k, 0)], true) }
+	for _me0 in to.by_attr.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.map_set(&to.attr_names, k[:strings.index_byte(k, 0)], true) }
 
 	entries_split(&rs.index.root, ranges, &to.root)
 	entries_split(&rs.index.universal, ranges, &to.universal)
@@ -389,7 +389,7 @@ fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hit
 	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	root  := dom.get(doc, doc.root)
 
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame { h = c }) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { _ = collections.array_append(&stack, Frame { h = c }) }
 
 	p.fresh_probe = true
 	defer p.fresh_probe = false
@@ -402,14 +402,14 @@ fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hit
 		collect_entries(p, f.h, n, &f.bloom, ctx, nil)
 
 		for l in p.lists {
-			if l.count > 0 { collections.array_append(&hits, f.h); break }
+			if l.count > 0 { _ = collections.array_append(&hits, f.h); break }
 		}
 
 		if hits.count > limit do return hits, false
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame { h = ch, bloom = child_bloom }) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { _ = collections.array_append(&stack, Frame { h = ch, bloom = child_bloom }) }
 	}
 
 	return hits, true
@@ -422,7 +422,7 @@ restyle_departures :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^ho
 	ranges := collections.array_make([2]u32, e.departed.count, context.temp_allocator)
 
 	for x in collections.array_to_slice(&e.departed) {
-		if x.indexed { collections.array_append(&ranges, [2]u32 { x.order_first, x.order_last }); x.indexed = false }
+		if x.indexed { _ = collections.array_append(&ranges, [2]u32 { x.order_first, x.order_last }); x.indexed = false }
 	}
 
 	if styles_other_trees(&e.rules, collections.array_to_slice(&ranges)) { return arrival_fail(e, "a sheet that styled another tree went") }
@@ -450,7 +450,7 @@ restyle_hidden :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.T
 	defer collections.array_clear(&e.hidden_changed)
 	roots := collections.array_make(base.Handle, e.hidden_changed.count, context.temp_allocator)
 
-	for h in collections.array_to_slice(&e.hidden_changed) { if connected(doc, h) && dom.get(doc, h).kind == .Element { collections.array_append(&roots, h) } }
+	for h in collections.array_to_slice(&e.hidden_changed) { if connected(doc, h) && dom.get(doc, h).kind == .Element { _ = collections.array_append(&roots, h) } }
 
 	if roots.count == 0 do return false, true
 	p := pass_make(e, s, doc, s.state)

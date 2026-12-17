@@ -45,17 +45,17 @@ ext_sample :: proc(p: Ext_Param) -> Ext_Arg {
 	case .Object: return {"{}", .Object}
 	case .Struct:
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&b, '{')
+		_ = strings.builder_write_byte(&b, '{')
 		first := true
 
 		for f in t.item.fields {
 			if f.optional do continue
-			if !first { strings.builder_write_byte(&b, ',') }
+			if !first { _ = strings.builder_write_byte(&b, ',') }
 			first = false
-			fmt.write(&b, "{:q}:{}", f.name, ext_sample(f).text)
+			_, _ = fmt.write(&b, "{:q}:{}", f.name, ext_sample(f).text)
 		}
 
-		strings.builder_write_byte(&b, '}')
+		_ = strings.builder_write_byte(&b, '}')
 		return {strings.to_string(&b), .Object}
 	case .Union: return ext_sample(Ext_Param {type = t.item.members[0]})
 	case .Unresolved, .Void, .Function:
@@ -112,14 +112,14 @@ ext_lands :: proc(args: []Ext_Arg, params: []Ext_Param, which: []int) -> bool {
 @(private)
 ext_args_text :: proc(args: []Ext_Arg) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 
 	for a, i in args {
-		if i > 0 { strings.builder_write_byte(&b, ',') }
-		strings.builder_write_string(&b, a.text)
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+		_, _ = strings.builder_write_string(&b, a.text)
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 
@@ -132,7 +132,7 @@ ext_case :: proc(o: ^Out, name, args, want, what: string) {
 @(private)
 ext_struct_with :: proc(t: Ext_Type, field: string, value: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '{')
+	_ = strings.builder_write_byte(&b, '{')
 	first := true
 
 	for f in t.item.fields {
@@ -143,12 +143,12 @@ ext_struct_with :: proc(t: Ext_Type, field: string, value: string) -> string {
 			text = ext_sample(f).text
 		}
 		if text == "" do continue
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.write(&b, "{:q}:{}", f.name, text)
+		_, _ = fmt.write(&b, "{:q}:{}", f.name, text)
 	}
 
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
 
@@ -170,8 +170,8 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 
 	for p, i in params {
 		if p.optional do continue
-		collections.append(&req, ext_sample(p))
-		collections.append(&req_which, i)
+		_ = collections.append(&req, ext_sample(p))
+		_ = collections.append(&req_which, i)
 	}
 
 	if req.count < len(params) && ext_lands(collections.to_slice(&req), params, collections.to_slice(&req_which)) { ext_case(o, name, ext_args_text(collections.to_slice(&req)), "Decodes", "the required arguments") }
@@ -183,7 +183,7 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 		if !p.optional {
 			fewer := collections.array_make(Ext_Arg, 0, context.temp_allocator)
 
-			for a, j in collections.to_slice(&req) { if req_which.data[j] != i { collections.append(&fewer, a) } }
+			for a, j in collections.to_slice(&req) { if req_which.data[j] != i { _ = collections.append(&fewer, a) } }
 
 			if !ext_simulate(collections.to_slice(&fewer), params, out) { ext_case(o, name, ext_args_text(collections.to_slice(&fewer)), "Refused", fmt.temp("{} missing", p.name)) }
 		}

@@ -44,7 +44,7 @@ custom_flatten_into :: proc(p: ^Custom_Props, out: ^collections.Map(string, stri
 
 	for r in p.removed { collections.map_remove(out, r) }
 
-	for _me0 in p.values.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_set(out, k, v) }
+	for _me0 in p.values.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.map_set(out, k, v) }
 }
 
 // A new layer over `parent` (nil: an empty set) in `a`, filled by custom_set / custom_remove and closed by
@@ -93,12 +93,12 @@ custom_set :: proc(p: ^Custom_Props, name, value: string) {
 		} else {
 			p.total += 1
 		}
-		collections.map_set(&p.values, (strings.clone(name, a) or_else ""), (strings.clone(value, a) or_else ""))
+		_ = collections.map_set(&p.values, (strings.clone(name, a) or_else ""), (strings.clone(value, a) or_else ""))
 		return
 	} else {
 		p.digest -= custom_pair_digest(name, old)
 	}
-	collections.map_set(&p.values, name, (strings.clone(value, a) or_else ""))
+	_ = collections.map_set(&p.values, name, (strings.clone(value, a) or_else ""))
 }
 
 // Drops `name` from the layer being built (and from what it inherits).

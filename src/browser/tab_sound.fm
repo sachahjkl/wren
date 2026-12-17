@@ -10,6 +10,7 @@
 // sounds does not make it blink; a wake shows its end when nothing else draws.
 
 #import "std:math"
+#import "std:memory"
 #import "trame:draw"
 #import "trame:ui"
 config :: #import "trame:config"
@@ -60,7 +61,11 @@ page_mute :: proc(p: ^page.Page, on: bool, depth: int) {
 	if p == nil || depth > 32 do return
 	if p.media != nil {
 		for _me in p.media.elements.entries { if _me.state != .Occupied do continue; el := _me.value
-			if el.player != nil && el.player.host_muted != on { media.player_set_host_muted(el.player, on) } // (only this thread writes it)
+			if el.player == nil || !media.player_request_host_mute(el.player, on) do continue
+			if !ui.chore_submit(media.player_apply_host_mute, el.player) {
+				media.player_host_mute_rejected(el.player)
+				if s := ui.current_state(); s != nil { ui.wake_within(s, 4) }
+			}
 		}
 
 		page.web_audio_set_muted(p, on)
@@ -72,15 +77,25 @@ page_mute :: proc(p: ^page.Page, on: bool, depth: int) {
 
 // Once per frame for the window's tabs: what each one plays, its mute applied to the players it has now.
 tab_sound_frame :: proc(app: ^App) {
+	ui.frame_effect(window_own(app), app, proc(data: rawptr) { tab_sound_update((^App)(data)) })
+}
+
+@(private = "file")
+tab_sound_update :: proc(app: ^App) {
 	now  := f64(host.now_ns(&app.loop)) / 1e6
 	hold := app.cfg.audio_hold_ms
 
 	for t in collections.to_slice(&active_window(app).tabs) {
-		if t.page == nil { t.sound.playing = false; continue }
+		if t.page == nil {
+			if t.sound.playing { request_frames(app, 1) }
+			t.sound.playing = false
+			continue
+		}
 		if t.muted || t.page.media != nil || t.page.frames != nil { page_mute(t.page, t.muted, 0) }
 		was := tab_audible(t, now, hold)
 		t.sound.playing = tab_playing(t)
 		if t.sound.playing { t.sound.heard_ms = now }
+		if was != tab_audible(t, now, hold) { request_frames(app, 1) }
 		if was && !t.sound.playing && hold > 0 {
 			// the speaker goes when the hold is over: a frame then
 			_ = host.set_timer(&app.loop, max(hold - (now - t.sound.heard_ms), 1) + 1, 0, proc(data: rawptr) { request_frames((^App)(data), 1) }, app)
@@ -110,6 +125,16 @@ tab_set_muted :: proc(app: ^App, t: ^Tab, on: bool) {
 	if w, _ := window_of_tab(app, t); w != nil { window_request(app, w, 2) }
 }
 
+tab_mute_after_build :: proc(app: ^App, tab: ^Tab) {
+	Effect :: struct { app: ^App, tab: u64 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, tab.id}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			if tab := tab_find(effect.app, effect.tab); tab != nil { tab_set_muted(effect.app, tab, !tab.muted) }
+		})
+}
+
 // The speaker as a button `size` square (the tab bar's rows): a click mutes or unmutes the tab. Returns true when clicked.
 tab_speaker_button :: proc(app: ^App, t: ^Tab, s: Tab_Speaker, size: f32, id: string) -> bool {
 	ui.next({width = ui.px(size), height = ui.px(size), radius = size * 0.5})
@@ -123,7 +148,7 @@ tab_speaker_button :: proc(app: ^App, t: ^Tab, s: Tab_Speaker, size: f32, id: st
 	ui.a11y_set(b, {name = s == .Muted ?i18n.tr("Unmute tab"): i18n.tr("Mute tab")})
 	sig := ui.signal(b)
 	tip(sig, s == .Muted ?i18n.tr("Unmute tab"): i18n.tr("Mute tab"))
-	if sig.clicked { tab_set_muted(app, t, !t.muted); return true }
+	if sig.clicked { tab_mute_after_build(app, t); return true }
 	return false
 }
 

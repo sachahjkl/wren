@@ -42,6 +42,9 @@ SLUG_LICENSE :: TRAME_ROOT + "/src/font/slug_ref/LICENSE-MIT"
 ROBOTO_LICENSE :: TRAME_ROOT + "/src/font/data/Roboto-LICENSE.txt"
 PAPER_MONO_LICENSE :: TRAME_ROOT + "/src/font/data/PaperMono-OFL.txt"
 NOTO_EMOJI_LICENSE :: TRAME_ROOT + "/src/font/data/NotoColorEmoji-OFL.txt"
+LEXBOR_ROOT :: #config(WREN_LEXBOR, "../../ext/lexbor")
+LEXBOR_LICENSE :: LEXBOR_ROOT + "/LICENSE"
+LEXBOR_NOTICE :: LEXBOR_ROOT + "/NOTICE"
 
 // The texts, in the order of about:licenses.
 LICENSE_TEXTS := [14]License_Text {
@@ -53,8 +56,8 @@ LICENSE_TEXTS := [14]License_Text {
 	{"paper-mono", "Paper Mono", #load(PAPER_MONO_LICENSE, string), "Roboto, Paper Mono", "trame's embedded monospace font."},
 	{"noto-emoji", "Noto Color Emoji", #load(NOTO_EMOJI_LICENSE, string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of trame."},
 	{"wasmtime", "Wasmtime", #load("../../native/wasmtime_capi/LICENSE", string), "Wasmtime", ""},
-	{"lexbor", "Lexbor", #load("../../ext/lexbor/LICENSE", string), "Lexbor", ""},
-	{"lexbor-notice", "Lexbor notice", #load("../../ext/lexbor/NOTICE", string), "Lexbor", ""},
+	{"lexbor", "Lexbor", #load(LEXBOR_LICENSE, string), "Lexbor", ""},
+	{"lexbor-notice", "Lexbor notice", #load(LEXBOR_NOTICE, string), "Lexbor", ""},
 	{"quickjs-ng", "QuickJS-ng", #load("../../native/js/licenses/quickjs-ng-LICENSE.txt", string), "QuickJS-ng", "The reference of the JavaScript engine: its number conversion and Unicode library are ported to Odin, and its bytecode format is followed."},
 	{"emmalloc", "emmalloc", #load("../../native/js/licenses/emmalloc-LICENSE.txt", string), "emmalloc", "The heap of the JavaScript engine module (through Odin's base:runtime)."},
 	{"webref", "webref", #load("../../native/js/licenses/webref-LICENSE.txt", string), "webref", "The Web IDL the JavaScript bindings are generated from."},
@@ -70,9 +73,9 @@ LICENSE_TEXTS := [14]License_Text {
 // All license texts embedded in this build (includes the Direct3D 12 Agility SDK terms in Windows builds that embed D3D12Core.dll.zlib).
 license_texts :: proc(allocator: Allocator = context.temp_allocator) -> []License_Text {
 	out := collections.array_make(License_Text, len(LICENSE_TEXTS) + 1, allocator)
-	collections.append_slice(&out, LICENSE_TEXTS)
+	_ = collections.append_slice(&out, LICENSE_TEXTS)
 	#if len(AGILITY_SDK_LICENSE) > 0 {
-		collections.append(&out, License_Text {"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
+		_ = collections.append(&out, License_Text {"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
 	}
 	return collections.to_slice(&out)
 }
@@ -94,7 +97,7 @@ third_party_list :: proc(md := THIRD_PARTY_MD) -> []Third_Party {
 		tp := Third_Party {license = short_license(strings.trim_space(cells[2])), where_ = plain(strings.trim_space(cells[3]))}
 		tp.name, tp.url = split_link(first)
 		tp.version      = short_version(strings.trim_space(cells[1]))
-		collections.append(&out, tp)
+		_ = collections.append(&out, tp)
 	}
 
 	// versions the program knows better than the table
@@ -136,11 +139,11 @@ plain :: proc(s: string) -> string {
 			close := strings.index_string(s[i:], "](")
 			end   := close >= 0 ?strings.index_byte(s[i + close:], ')'): -1
 			if close > 0 && end > 0 {
-				strings.builder_write_string(&out, s[i + 1:i + close])
+				_, _ = strings.builder_write_string(&out, s[i + 1:i + close])
 				i += close + end + 1
-			} else { strings.builder_write_byte(&out, '['); i += 1 }
+			} else { _ = strings.builder_write_byte(&out, '['); i += 1 }
 		case:
-			strings.builder_write_byte(&out, s[i]); i += 1
+			_ = strings.builder_write_byte(&out, s[i]); i += 1
 		}
 	}
 

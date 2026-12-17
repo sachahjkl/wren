@@ -250,7 +250,7 @@ websocket_close :: proc(w: ^Web_Socket, code: int, reason: string) -> i32 {
 usv_string :: proc(s: string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for r in s { strings.builder_write_rune(&sb, r) } // iteration yields U+FFFD for each invalid sequence
+	for r in s { _, _ = strings.builder_write_rune(&sb, r) } // iteration yields U+FFFD for each invalid sequence
 
 	return strings.to_string(&sb)
 }

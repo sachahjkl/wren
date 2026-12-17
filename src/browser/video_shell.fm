@@ -172,7 +172,7 @@ video_update_target :: proc(app: ^App, key: Video_Key, view: ^page.Media_View) -
 			if tex != 0 {
 				t = (memory.new(Video_Target, context.allocator) or_else nil)
 				t.tex, t.size = tex, want
-				collections.set(&app.vshell.targets, key, t)
+				_ = collections.set(&app.vshell.targets, key, t)
 			}
 		}
 		if t != nil && (view.changed || t.frames == 0) {
@@ -251,7 +251,7 @@ video_paint_subtitles :: proc(dc: ^draw.Context, app: ^App, p: ^page.Page, node:
 		// but the text itself is complete
 		b := strings.builder_make(0, context.temp_allocator)
 
-		for r in ln.runs { strings.builder_write_string(&b, r.text) }
+		for r in ln.runs { _, _ = strings.builder_write_string(&b, r.text) }
 
 		text := strings.to_string(&b)
 		if text == "" { y += line_h; continue }

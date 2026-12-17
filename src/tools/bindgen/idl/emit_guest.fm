@@ -69,8 +69,8 @@ guest_name_clashes :: proc(api: ^Api, cfg: Guest_Config) -> []string {
 	seen    := collections.map_make(string, string, 0, context.temp_allocator) // "<package>.<name>" -> what has it
 	claim :: proc(seen: ^collections.Map(string, string), clashes: ^collections.Array(string), pkg, name, what: string) {
 		key := (strings.concatenate([]string {pkg, ".", name}, context.temp_allocator) or_else "")
-		if had, ok := collections.get(seen, key); ok { collections.append(clashes, fmt.to_string("{} is both {} and {}", key, had, what)); return }
-		collections.set(seen, key, what)
+		if had, ok := collections.get(seen, key); ok { _ = collections.append(clashes, fmt.to_string("{} is both {} and {}", key, had, what)); return }
+		_ = collections.set(seen, key, what)
 	}
 
 	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; d := _me0.value; claim(&seen, &clashes, guest_package_of(cfg, d.module.name), d.name, fmt.temp("type {}", d.name)) }
@@ -105,7 +105,7 @@ has_children :: proc(api: ^Api, d: ^Decl) -> bool {
 guest_decl_name :: proc(g: ^Guest_Emit, d: ^Decl) -> string {
 	pkg := guest_package_of(g.cfg, d.module.name)
 	if pkg == g.pkg do return d.name
-	collections.set(&g.uses, pkg, true)
+	_ = collections.set(&g.uses, pkg, true)
 	return (strings.concatenate([]string {pkg, ".", d.name}, context.temp_allocator) or_else "")
 }
 
@@ -138,8 +138,8 @@ raw_params :: proc(g: ^Guest_Emit, d: ^Decl, decl, call: ^strings.Builder) {
 	api := g.api
 	sep := ""
 	add :: proc(decl, call: ^strings.Builder, sep: ^string, name, type, arg: string) {
-		fmt.write(decl, "{}{}: {}", sep^, name, type)
-		fmt.write(call, "{}{}", sep^, arg)
+		_, _ = fmt.write(decl, "{}{}: {}", sep^, name, type)
+		_, _ = fmt.write(call, "{}{}", sep^, arg)
 		sep^ = ", "
 	}
 
@@ -246,7 +246,7 @@ emit_guest_module :: proc(api: ^Api, cfg: Guest_Config, m: ^Module) -> string {
 	if uses_intrinsics { wl(&o, "import \"base:intrinsics\"") }
 	pkgs := collections.array_make(string, 0, context.temp_allocator)
 
-	for _me0 in g.uses.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.append(&pkgs, p) }
+	for _me0 in g.uses.entries { if _me0.state != .Occupied do continue; p := _me0.key; _ = collections.append(&pkgs, p) }
 
 	slice.sort(collections.to_slice(&pkgs))
 
@@ -264,7 +264,7 @@ emit_guest_body :: proc(g: ^Guest_Emit, m: ^Module) -> string {
 	o         := out_make()
 	all_decls := collections.array_make(^Decl, 0, context.temp_allocator)
 
-	for mm in collections.to_slice(&api.modules) { if mm.name == m.name { collections.append_slice(&all_decls, collections.to_slice(&mm.decls)) } }
+	for mm in collections.to_slice(&api.modules) { if mm.name == m.name { _ = collections.append_slice(&all_decls, collections.to_slice(&mm.decls)) } }
 
 	for d in collections.to_slice(&all_decls) {
 		#partial switch d.kind {
@@ -381,15 +381,15 @@ emit_guest_wrapper :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl) {
 	poly   := false
 
 	for p, i in d.params {
-		if i > 0 { strings.builder_write_string(&params, ", ") }
-		strings.builder_write_string(&params, guest_param(g, p, &poly))
+		if i > 0 { _, _ = strings.builder_write_string(&params, ", ") }
+		_, _ = strings.builder_write_string(&params, guest_param(g, p, &poly))
 	}
 
 	where_clause := strings.builder_make(0, context.temp_allocator)
 
 	for p in d.params {
 		if p.type.kind == .Handle && !p.type.seq && has_children(api, p.type.decl) {
-			fmt.write(&where_clause, "{} intrinsics.type_is_integer(intrinsics.type_core_type(T_{})) && size_of(T_{}) == 8", strings.builder_len(&where_clause) == 0 ?" where": " &&", p.name, p.name)
+			_, _ = fmt.write(&where_clause, "{} intrinsics.type_is_integer(intrinsics.type_core_type(T_{})) && size_of(T_{}) == 8", strings.builder_len(&where_clause) == 0 ?" where": " &&", p.name, p.name)
 		}
 	}
 
@@ -399,11 +399,11 @@ emit_guest_wrapper :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl) {
 		if !p.optional do continue
 		k := p.type.kind
 		if k != .String && k != .Usv_String && k != .Bytes do continue
-		fmt.write(&prelude, "\t_{}_p: [^]u8\n\t_{}_n := max(u32)\n", p.name, p.name)
+		_, _ = fmt.write(&prelude, "\t_{}_p: [^]u8\n\t_{}_n := max(u32)\n", p.name, p.name)
 		if k == .Bytes {
-			fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
+			_, _ = fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
 		} else {
-			fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
+			_, _ = fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
 		}
 	}
 

@@ -44,7 +44,7 @@ main :: proc() {
 	defer collections.destroy(&by_name)
 
 	for entry in collections.to_slice(&all) {
-		collections.set(&by_name, entry.name, entry.run)
+		_ = collections.set(&by_name, entry.name, entry.run)
 	}
 
 	selected := collections.array_make(E2e_Test, 0, heap)
@@ -75,7 +75,7 @@ main :: proc() {
 			rest   = comma >= 0 ?rest[comma + 1:]: ""
 			if len(name) == 0 do continue
 			if fn, ok := collections.get(&by_name, name); ok {
-				collections.append(&selected, E2e_Test {.name, run = fn})
+				_ = collections.append(&selected, E2e_Test {.name, run = fn})
 			} else {
 				_        = os.write_standard_output(fmt.temp("No test found for the name: {}\n", name))
 				missing += 1

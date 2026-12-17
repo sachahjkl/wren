@@ -30,12 +30,12 @@ parse_disjunction :: proc(p: ^Parser) -> ^Node {
 	if p.err != "" do return nil
 	if p_peek_byte(p) != '|' do return first
 	alt := new_node(p, .Alt)
-	collections.append(&alt.children, first)
+	_ = collections.append(&alt.children, first)
 
 	for p_eat(p, '|') {
 		n := parse_alternative(p)
 		if p.err != "" do return nil
-		collections.append(&alt.children, n)
+		_ = collections.append(&alt.children, n)
 	}
 
 	return alt
@@ -50,7 +50,7 @@ parse_alternative :: proc(p: ^Parser) -> ^Node {
 		if b == '|' || b == ')' do break
 		t := parse_term(p)
 		if p.err != "" do return nil
-		if t != nil { collections.append(&seq.children, t) }
+		if t != nil { _ = collections.append(&seq.children, t) }
 	}
 
 	if seq.children.count == 0 do return new_node(p, .Empty)
@@ -115,7 +115,7 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 	q.min    = min
 	q.max    = max
 	q.greedy = !p_eat(p, '?')
-	collections.append(&q.children, atom)
+	_ = collections.append(&q.children, atom)
 	return q
 }
 
@@ -214,7 +214,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			if !p_eat(p, ')') do return p_fail(p, "unterminated group")
 			g := new_node(p, .Group)
 			g.capture_index = 0
-			collections.append(&g.children, child)
+			_ = collections.append(&g.children, child)
 			return g
 		case '=', '!':
 			p.pos += 1
@@ -223,7 +223,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			if !p_eat(p, ')') { return p_fail(p, "unterminated lookahead") }
 			la    := new_node(p, .Lookahead)
 			la.neg = c == '!'
-			collections.append(&la.children, child)
+			_ = collections.append(&la.children, child)
 			return la
 		case '<':
 			p.pos += 1
@@ -235,7 +235,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 				if !p_eat(p, ')') { return p_fail(p, "unterminated lookbehind") }
 				lb    := new_node(p, .Lookbehind)
 				lb.neg = c2 == '!'
-				collections.append(&lb.children, child)
+				_ = collections.append(&lb.children, child)
 				return lb
 			}
 			// Named capturing group (?<name> ... )
@@ -249,7 +249,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			g := new_node(p, .Group)
 			g.capture_index = idx
 			g.group_name    = name
-			collections.append(&g.children, child)
+			_ = collections.append(&g.children, child)
 			return g
 		case:
 			return p_fail(p, "invalid group")
@@ -263,7 +263,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 	if !p_eat(p, ')') do return p_fail(p, "unterminated group")
 	g := new_node(p, .Group)
 	g.capture_index = idx
-	collections.append(&g.children, child)
+	_ = collections.append(&g.children, child)
 	return g
 }
 

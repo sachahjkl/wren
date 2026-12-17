@@ -181,7 +181,7 @@ con_add :: proc(c: ^Dev_Console, t: ^Tab, i: int, next_depth: int) {
 		}
 	}
 	if header && (collections.get(&c.folded, abs) or_else {}) { r.flags += { .Collapsed }; c.skip = depth }
-	collections.append(&c.rows, r)
+	_ = collections.append(&c.rows, r)
 }
 
 // The depth of the line after `i` (to tell a group's header: the next line is deeper).
@@ -266,12 +266,12 @@ con_text :: proc(t: ^Tab, c: ^Dev_Console, only_selected: bool, with_time: bool)
 
 	for &r in collections.to_slice(&c.rows) {
 		if only_selected && !con_selected(c, r.abs) do continue
-		if n > 0 { strings.builder_write_byte(&b, '\n') }
-		if with_time && r.idx < t.conlog.meta.count { strings.builder_write_string(&b, con_time_text(t.conlog.meta.data[r.idx].at_ms)); strings.builder_write_byte(&b, ' ') }
+		if n > 0 { _ = strings.builder_write_byte(&b, '\n') }
+		if with_time && r.idx < t.conlog.meta.count { _, _ = strings.builder_write_string(&b, con_time_text(t.conlog.meta.data[r.idx].at_ms)); _ = strings.builder_write_byte(&b, ' ') }
 		_, text := con_split(t.console.data[r.idx])
 		_, body := con_depth(text)
-		strings.builder_write_string(&b, body)
-		if r.count > 1 { fmt.write(&b, " (x{})", r.count) }
+		_, _ = strings.builder_write_string(&b, body)
+		if r.count > 1 { _, _ = fmt.write(&b, " (x{})", r.count) }
 		n += 1
 	}
 
@@ -512,7 +512,7 @@ console_panel :: proc(app: ^App, t: ^Tab) {
 			d.selected, d.hot, d.focused = con_selected(c, r.abs), sig.hovering, c.list.focused
 			// the source under the pointer
 			if d.src != "" && sig.hovering {
-				sw := dt_w(app.dtm.mono, app.dtm.mono_fs, d.src)
+				sw := ui.text_width(app.dtm.mono, app.dtm.mono_fs, d.src)
 				if sig.mouse.y < app.dtm.row && sig.mouse.x >= (rb.rect.max.x - rb.rect.min.x) - sw - dt_px(10) { d.src_hot = true; rb.cursor = .Hand }
 			}
 			rb.custom, rb.custom_user = con_row_paint, d
@@ -555,17 +555,27 @@ line_total :: proc(body: string) -> int {
 @(private = "file")
 console_toggle :: proc(c: ^Dev_Console, r: ^Con_Row) {
 	if .Header in r.flags {
-		collections.set(&c.folded, r.abs, !(collections.get(&c.folded, r.abs) or_else {}))
+		_ = collections.set(&c.folded, r.abs, !(collections.get(&c.folded, r.abs) or_else {}))
 	} else {
-		collections.set(&c.expanded, r.abs, !(collections.get(&c.expanded, r.abs) or_else {}))
+		_ = collections.set(&c.expanded, r.abs, !(collections.get(&c.expanded, r.abs) or_else {}))
 	}
 	c.exp_ver += 1
 }
 
 @(private = "file")
-console_open_source :: proc(app: ^App, _: ^Tab, src: Con_Source) {
-	if src.url == "" do return
-	open_in_new_tab(app, (strings.concatenate([]string {VIEW_SOURCE, src.url}, context.temp_allocator) or_else ""), inspected_page(app))
+console_open_source :: proc(app: ^App, tab: ^Tab, src: Con_Source) {
+	if src.url == "" || tab == nil || tab.page == nil do return
+	Effect :: struct { app: ^App, tab: u64, document: u32, address: string }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	address := strings.concatenate([]string {VIEW_SOURCE, src.url}, allocator) or { return }
+	effect^ = {app, tab.id, tab.page.tag, address}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
+			open_in_new_tab(effect.app, effect.address, tab.page)
+		})
 }
 
 @(private = "file")
@@ -602,14 +612,11 @@ console_row_menu_items :: proc(app: ^App, t: ^Tab, c: ^Dev_Console) {
 	}
 	if ui.menu_item("Copy stack trace###dt_con_copy_stack", disabled = !(c.menu_src.line > 0 || row_has_stack(t, c)), icon = lucide.COPY).clicked { clip_set(row_stack_text(t, c)) }
 	ref, rpage := row_object(t, c)
-	if ui.menu_item("Copy object###dt_con_copy_obj", disabled = !(ref > 0 && rpage != nil), icon = lucide.COPY).clicked { page.dev_console_copy(rpage, ref); app_invalidate(app, .Chrome) }
+	if ui.menu_item("Copy object###dt_con_copy_obj", disabled = !(ref > 0 && rpage != nil), icon = lucide.COPY).clicked { console_object_effect(app, t, rpage, ref, store = false) }
 	if ui.menu_item("Copy all messages shown###dt_con_copy_all", disabled = !(n > 0), icon = lucide.COPY).clicked { clip_set(con_text(t, c, false, app.con_prefs.timestamps)) }
 	ui.menu_separator()
 	if ui.menu_item("Store as global variable###dt_con_store", disabled = !(ref > 0 && rpage != nil), icon = lucide.TERMINAL).clicked {
-		t.conlog.evaluating = true
-		page.dev_console_store(rpage, ref)
-		t.conlog.evaluating = false
-		app_invalidate(app, .Chrome)
+		console_object_effect(app, t, rpage, ref, store = true)
 	}
 	if ui.menu_item("Select all###dt_con_all", "Ctrl+A", disabled = !(n > 0), icon = lucide.LIST_CHECKS).clicked { c.has_sel, c.sel_a, c.sel_b = true, c.rows.data[0].abs, c.rows.data[n - 1].abs }
 	ui.menu_separator()
@@ -632,6 +639,29 @@ console_row_menu_items :: proc(app: ^App, t: ^Tab, c: ^Dev_Console) {
 
 // The object a row's message was about: the id its description carries (the realm keeps the arguments under it) and the page
 // whose realm that is (the tab's, or the nested document the message came from).
+@(private = "file")
+console_object_effect :: proc(app: ^App, tab: ^Tab, target: ^page.Page, ref: int, store: bool) {
+	if target == nil || tab.page == nil do return
+	Effect :: struct { app: ^App, tab, target: u64, document: u32, ref: int, store: bool }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, tab.id, page.page_id(target), tab.page.tag, ref, store}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
+			target := page.page_by_id(effect.target)
+			if target == nil do return
+			if effect.store {
+				tab.conlog.evaluating = true
+				page.dev_console_store(target, effect.ref)
+				tab.conlog.evaluating = false
+			} else {
+				page.dev_console_copy(target, effect.ref)
+			}
+			app_invalidate(effect.app, .Chrome)
+		})
+}
+
 @(private = "file")
 row_object :: proc(t: ^Tab, c: ^Dev_Console) -> (ref: int, p: ^page.Page) {
 	for &r in collections.to_slice(&c.rows) {
@@ -854,9 +884,9 @@ con_table_paint :: proc(dc: ^draw.Context, d: ^Con_Draw, x, y0, right: f32) {
 
 	widths := (memory.make_slice(f32, ncols, context.temp_allocator) or_else nil)
 
-	for n, i in names { widths[i] = dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, n) }
+	for n, i in names { widths[i] = ui.text_width(the_app.dtm.mono, the_app.dtm.mono_fs, n) }
 
-	for row in t.rows { for cell, i in row { if i < ncols { widths[i] = max(widths[i], dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, cell)) } } }
+	for row in t.rows { for cell, i in row { if i < ncols { widths[i] = max(widths[i], ui.text_width(the_app.dtm.mono, the_app.dtm.mono_fs, cell)) } } }
 
 	for &w in widths { w = min(w, dt_px(240)) + dt_px(18) }
 
@@ -896,11 +926,16 @@ console_complete_reply :: proc(json_text: string) {
 	arr, ok := v.(json.Array)
 	if !ok do return
 
-	for it in json.array_slice(&arr) { if s, sok := it.(json.String); sok { collections.append(&e.dyn, (strings.clone(string(s), context.allocator) or_else "")) } }
+	for it in json.array_slice(&arr) { if s, sok := it.(json.String); sok { _ = collections.append(&e.dyn, (strings.clone(string(s), context.allocator) or_else "")) } }
 }
 
 // Tells every tab's realm whether to describe its console arguments: on while the panel is open.
 console_arm_all :: proc(app: ^App) {
+	ui.frame_effect(&app.pages, app, proc(data: rawptr) { console_arm_pages((^App)(data)) })
+}
+
+@(private = "file")
+console_arm_pages :: proc(app: ^App) {
 	want := devtools_any_visible(app) && app.con_prefs.max_payload > 0 ?app.con_prefs.max_payload: 0
 	if want == app.pages.dev_console_max do return
 	app.pages.dev_console_max = want

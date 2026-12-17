@@ -92,7 +92,7 @@ link_preload_note :: proc(p: ^Page, el: base.Handle) {
 	l     := (memory.new(Link_Preload, context.allocator) or_else nil)
 	l.page, l.owner, l.href = p, el, (strings.clone(href, context.allocator) or_else "")
 	if old, had := collections.map_get(&p.link_preloads, el); had { link_preload_free(p, old) }
-	collections.map_set(&p.link_preloads, el, l)
+	_ = collections.map_set(&p.link_preloads, el, l)
 	if !ok {
 		queue_element_event(p, el, "error")
 		return

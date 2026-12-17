@@ -39,13 +39,13 @@ jd_local_name :: proc(n: ^dom.Node) -> string {
 api_host_element_namespace_uri :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error) {
 	uri := dom.ns_uri(c.page.doc, H(element.handle))
 	if uri == "" do return "", .Not_Found
-	return uri, .None
+	return uri
 }
 
 api_host_element_prefix :: proc(c: ^Call, element: Api_Element) -> (string, Api_Error) {
 	p := dom.ns_prefix(c.page.doc, H(element.handle))
 	if p == "" do return "", .Not_Found
-	return p, .None
+	return p
 }
 
 api_host_element_local_name :: proc(_: ^Call, element: Api_Element) -> string { return jd_local_name(element.data) }
@@ -74,8 +74,8 @@ api_host_element_attribute_names :: proc(_: ^Call, element: Api_Element) -> stri
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for a in element.data.attrs {
-		strings.builder_write_string(&b, jd_attr_name(element.data, a.name))
-		strings.builder_write_byte(&b, 0)
+		_, _ = strings.builder_write_string(&b, jd_attr_name(element.data, a.name))
+		_ = strings.builder_write_byte(&b, 0)
 	}
 
 	return strings.to_string(&b)
@@ -85,7 +85,7 @@ api_host_element_attribute_count :: proc(_: ^Call, element: Api_Element) -> u32 
 
 api_host_element_attribute_name_at :: proc(_: ^Call, element: Api_Element, index: u32) -> (string, Api_Error) {
 	if int(index) >= len(element.data.attrs) do return "", .Not_Found
-	return jd_attr_name(element.data, element.data.attrs[index].name), .None
+	return jd_attr_name(element.data, element.data.attrs[index].name)
 }
 
 // The namespace URI of the attribute at `index` (Not_Found: null; past the end too).
@@ -93,7 +93,7 @@ api_host_element_attribute_namespace_at :: proc(c: ^Call, element: Api_Element, 
 	if int(index) >= len(element.data.attrs) do return "", .Not_Found
 	uri := dom.attr_ns_uri(c.page.doc, element.data.attrs[index].ns)
 	if uri == "" do return "", .Not_Found
-	return uri, .None
+	return uri
 }
 
 // The index of the attribute getAttribute(name) reads, -1 when none.
@@ -122,7 +122,7 @@ find_attr_ns :: proc(d: ^dom.Document, n: ^dom.Node, namespace: Maybe(string), l
 api_host_element_get_attribute_ns :: proc(c: ^Call, element: Api_Element, namespace: Maybe(string), local_name: string) -> (string, Api_Error) {
 	i := find_attr_ns(c.page.doc, element.data, namespace, local_name)
 	if i < 0 do return "", .Not_Found
-	return element.data.attrs[i].value, .None
+	return element.data.attrs[i].value
 }
 
 api_host_element_set_attribute_checked :: proc(c: ^Call, element: Api_Element, name: string, value: string) -> Api_Error {
@@ -167,12 +167,12 @@ api_host_element_toggle_attribute_checked :: proc(c: ^Call, element: Api_Element
 	h      := H(element.handle)
 	_, has := dom.get_attribute_exact(d, h, name)
 	if !has {
-		if force == 0 do return false, .None
+		if force == 0 do return false
 		return true, dom_error(dom.set_attribute(d, h, name, ""))
 	}
-	if force == 1 do return true, .None
+	if force == 1 do return true
 	dom.remove_attribute(d, h, name)
-	return false, .None
+	return false
 }
 
 api_host_element_has_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> bool {

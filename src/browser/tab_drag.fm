@@ -531,7 +531,7 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 	data: platform.Drag_Data
 	data.custom = collections.array_make(platform.Drag_Entry, 1, alloc)
 	defer collections.destroy(&data.custom)
-	collections.append(&data.custom, platform.Drag_Entry {TAB_MIME, payload})
+	_ = collections.append(&data.custom, platform.Drag_Entry {TAB_MIME, payload})
 	id     := t.id
 	src_id := src.id
 	// End the tab strip press before handing the pointer to the compositor so nested frames on src never re-queue Tear_Off.
@@ -570,7 +570,7 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 		if w.win == nil || w.closing do continue
 		target := Target {id = w.id, enabled = platform.drop_target_enabled(w.win)}
 		target.handler, target.user = platform.drop_sync_get(w.win)
-		collections.append(&targets, target)
+		_ = collections.append(&targets, target)
 		if !target.enabled { platform.drop_target_enable(w.win, true) }
 		platform.drop_sync_set(w.win, tab_drop_sync, app)
 	}

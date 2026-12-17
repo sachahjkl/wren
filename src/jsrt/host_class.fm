@@ -52,7 +52,7 @@ Class_Hooks :: struct {
 
 // A fresh class id (the C API's JS_NewClassID).
 host_class_new_id :: proc(rt: ^Runtime) -> u32 {
-	collections.append(&rt.host_classes, Class_Hooks {})
+	_ = collections.append(&rt.host_classes, Class_Hooks {})
 	return u32(FIRST_HOST_CLASS + rt.host_classes.count - 1)
 }
 

@@ -22,8 +22,8 @@ closed_items_destroy :: proc(items: ^collections.Array(Closed_Item)) {
 closed_round_trip :: proc(t: ^testing.T) {
 	list: collections.Array(Closed_Item)
 	defer closed_items_destroy(&list)
-	collections.append_slice(&list, []Closed_Item {make_closed_item(.Tab, "https://a/"), make_closed_item(.Window, "https://b/"), make_closed_item(.Session, "https://c/", 1000, "wren-session 2\ncurrent 0")})
-	collections.array_append(&list, make_closed_item(.Tab, (strings.repeat("x", 50, context.temp_allocator) or_else ""))) // (an address too long is not written)
+	_ = collections.append_slice(&list, []Closed_Item {make_closed_item(.Tab, "https://a/"), make_closed_item(.Window, "https://b/"), make_closed_item(.Session, "https://c/", 1000, "wren-session 2\ncurrent 0")})
+	_ = collections.array_append(&list, make_closed_item(.Tab, (strings.repeat("x", 50, context.temp_allocator) or_else ""))) // (an address too long is not written)
 	back := closed_parse(closed_serialize(collections.array_to_slice(&list), 40))
 	defer closed_items_destroy(&back)
 	testing.expect_value(t, back.count, 3)
@@ -58,7 +58,7 @@ closed_damaged_files :: proc(t: ^testing.T) {
 closed_cap_keeps_the_most_recent :: proc(t: ^testing.T) {
 	list: collections.Array(Closed_Item)
 	defer closed_items_destroy(&list)
-	collections.append_slice(&list, []Closed_Item {make_closed_item(.Session, "s1"), make_closed_item(.Tab, "t1"), make_closed_item(.Session, "s2"), make_closed_item(.Tab, "t2"), make_closed_item(.Session, "s3"), make_closed_item(.Tab, "t3")})
+	_ = collections.append_slice(&list, []Closed_Item {make_closed_item(.Session, "s1"), make_closed_item(.Tab, "t1"), make_closed_item(.Session, "s2"), make_closed_item(.Tab, "t2"), make_closed_item(.Session, "s3"), make_closed_item(.Tab, "t3")})
 	closed_cap(&list, 4, 2) // (s1 goes as the session too many, t1 as the oldest)
 	testing.expect_value(t, list.count, 4)
 	if list.count == 4 {

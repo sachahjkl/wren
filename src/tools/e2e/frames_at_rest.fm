@@ -33,7 +33,7 @@ time :: #import "std:temporal"
 reasons :: proc(s: ^e2e.Session) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for r in e2e.stats(s).loop.reasons { fmt.write(&b, "\n  {:.0f} ms: {}, {}", r.at_ms, r.causes, r.by) }
+	for r in e2e.stats(s).loop.reasons { _, _ = fmt.write(&b, "\n  {:.0f} ms: {}, {}", r.at_ms, r.causes, r.by) }
 
 	return strings.to_string(&b)
 }

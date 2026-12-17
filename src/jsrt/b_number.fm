@@ -409,7 +409,7 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) ->
 		}
 
 		_ = collections.resize(&partials, i)
-		if x != 0 { collections.append(&partials, x) }
+		if x != 0 { _ = collections.append(&partials, x) }
 	}
 
 	if nan || (pos_inf && neg_inf) do return mk_float(NAN)

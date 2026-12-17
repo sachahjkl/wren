@@ -69,7 +69,7 @@ atom_table_init :: proc(t: ^Atom_Table, allocator: Allocator) {
 			if name == "<brand>" do break
 			continue
 		}
-		collections.set(&t.index, name, Atom(i + 1))
+		_ = collections.set(&t.index, name, Atom(i + 1))
 	}
 }
 
@@ -108,8 +108,8 @@ atom_from_string :: proc(t: ^Atom_Table, sv: String_Value) -> Atom {
 		owned := (memory.make_slice(u8, len(sv.latin1), t.allocator) or_else nil)
 		copy(owned, sv.latin1)
 		a := Atom(u32(JS_ATOM_END) + u32(t.runtime.count))
-		collections.append(&t.runtime, String_Value {latin1 = owned})
-		collections.set(&t.index, string(owned), a)
+		_ = collections.append(&t.runtime, String_Value {latin1 = owned})
+		_ = collections.set(&t.index, string(owned), a)
 		return a
 	}
 	key := units_as_bytes(sv.units)
@@ -117,8 +117,8 @@ atom_from_string :: proc(t: ^Atom_Table, sv: String_Value) -> Atom {
 	owned := (memory.make_slice(u16, len(sv.units), t.allocator) or_else nil)
 	copy(owned, sv.units)
 	a := Atom(u32(JS_ATOM_END) + u32(t.runtime.count))
-	collections.append(&t.runtime, String_Value {units = owned, is_wide = true})
-	collections.set(&t.windex, units_as_bytes(owned), a)
+	_ = collections.append(&t.runtime, String_Value {units = owned, is_wide = true})
+	_ = collections.set(&t.windex, units_as_bytes(owned), a)
 	return a
 }
 
@@ -168,9 +168,9 @@ atom_concat :: proc(t: ^Atom_Table, a: Atom, suffix: string) -> Atom {
 	s     := atom_to_string(t, a)
 	units := collections.array_make(u16, string_len(s) + len(suffix), t.allocator)
 
-	for i in 0..<string_len(s) { collections.append(&units, string_at(s, i)) }
+	for i in 0..<string_len(s) { _ = collections.append(&units, string_at(s, i)) }
 
-	for c in transmute([]u8) suffix { collections.append(&units, u16(c)) }
+	for c in transmute([]u8) suffix { _ = collections.append(&units, u16(c)) }
 
 	return atom_from_string(t, string_from_units(collections.to_slice(&units), t.allocator))
 }

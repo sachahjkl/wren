@@ -62,7 +62,7 @@ ext_check :: proc(api: ^Api) {
 			diag(api, ns.pos, "namespace {} is declared twice (first at {}:{})", ns.name, prev.file, prev.pos.line)
 			continue
 		}
-		collections.set(&seen, ns.name, ns)
+		_ = collections.set(&seen, ns.name, ns)
 		ns.contexts = EXT_DEFAULT_CONTEXTS
 
 		for a in ns.attrs { if !slice.contains(EXT_NAMESPACE_ATTRS, a.name) { diag(api, a.pos, "unknown namespace attribute [{}]", a.name) } }
@@ -77,7 +77,7 @@ ext_check :: proc(api: ^Api) {
 					diag(api, it.pos, "duplicate type {} (first declared at {}:{})", it.name, prev.pos.file, prev.pos.line)
 					continue
 				}
-				collections.set(&api.ext_types, it.name, it)
+				_ = collections.set(&api.ext_types, it.name, it)
 				it.odin_name = (strings.concatenate([]string {"Ext_", ext_ada(ns.name), "_", ext_ada(it.name)}, context.allocator) or_else "")
 			}
 		}
@@ -91,7 +91,7 @@ ext_check :: proc(api: ^Api) {
 
 		for it in collections.to_slice(&ns.items) {
 			if (collections.get(&names, it.name) or_else {}) { diag(api, it.pos, "duplicate member {}.{}", ns.name, it.name) }
-			collections.set(&names, it.name, true)
+			_ = collections.set(&names, it.name, true)
 			switch it.kind {
 			case .Enum: ext_check_enum(api, it)
 			case .Struct: ext_check_struct(api, it)
@@ -105,7 +105,7 @@ ext_check :: proc(api: ^Api) {
 				diag(api, it.pos, "{} and {} would both be generated as {}: rename one", ext_qname(it), ext_qname(prev), it.odin_name)
 				continue
 			}
-			collections.set(&odin_names, it.odin_name, it)
+			_ = collections.set(&odin_names, it.odin_name, it)
 		}
 	}
 }
@@ -176,7 +176,7 @@ ext_check_enum :: proc(api: ^Api, it: ^Ext_Item) {
 	for v in it.values {
 		if v == "" { diag(api, it.pos, "enum {}: a value is empty", it.name) }
 		if (collections.get(&seen, v) or_else {}) { diag(api, it.pos, "enum {}: duplicate value {:q}", it.name, v) }
-		collections.set(&seen, v, true)
+		_ = collections.set(&seen, v, true)
 	}
 }
 
@@ -213,7 +213,7 @@ ext_check_struct :: proc(api: ^Api, it: ^Ext_Item) {
 
 	for &f in it.fields {
 		if (collections.get(&names, f.name) or_else {}) { diag(api, f.pos, "duplicate field {}.{}", it.name, f.name) }
-		collections.set(&names, f.name, true)
+		_ = collections.set(&names, f.name, true)
 		ext_check_param(api, it.name, &f, false)
 	}
 }
@@ -290,7 +290,7 @@ ext_check_member :: proc(api: ^Api, it: ^Ext_Item, hosts: ^collections.Map(strin
 
 	for &p in it.params {
 		if (collections.get(&names, p.name) or_else {}) { diag(api, p.pos, "{}: duplicate parameter {}", ext_qname(it), p.name); ok = false }
-		collections.set(&names, p.name, true)
+		_ = collections.set(&names, p.name, true)
 		if !ext_check_param(api, ext_qname(it), &p, it.kind == .Event) { ok = false }
 	}
 
@@ -310,7 +310,7 @@ ext_check_member :: proc(api: ^Api, it: ^Ext_Item, hosts: ^collections.Map(strin
 		it.odin_name = prev.odin_name
 		return
 	}
-	collections.set(hosts, it.host_name, it)
+	_ = collections.set(hosts, it.host_name, it)
 	if len(it.params) > 0 {
 		it.odin_name = (strings.concatenate([]string {"Ext_", ext_ada(strings.trim_prefix(it.host_name, "ext_")), "_Args"}, context.allocator) or_else "")
 	}

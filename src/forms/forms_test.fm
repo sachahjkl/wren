@@ -40,12 +40,12 @@ fx_make :: proc(src: string, doc_url: string = "http://example.test/dir/page.htm
 			dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool {
 				x     := (^Fixture)(user)
 				id, _ := dom.get_attribute(x.doc, target, "id")
-				collections.append(&x.events, (strings.concatenate([]string {ev.type, "@", id}, context.allocator) or_else ""))
+				_ = collections.append(&x.events, (strings.concatenate([]string {ev.type, "@", id}, context.allocator) or_else ""))
 				return !(ev.cancelable && (collections.get(&x.cancel, ev.type) or_else {}))
 			},
 			document_url      = proc(user: rawptr) -> string { return (^Fixture)(user).url },
 			document_encoding = proc(user: rawptr) -> string { return (^Fixture)(user).encoding },
-			navigate      = proc(user: rawptr, s: ^Submission) { collections.append(&(^Fixture)(user).subs, s) },
+			navigate      = proc(user: rawptr, s: ^Submission) { _ = collections.append(&(^Fixture)(user).subs, s) },
 			style_changed = proc(user: rawptr, h: base.Handle) { (^Fixture)(user).style_changes += 1; (^Fixture)(user).style_changed_last = h },
 			now_ms        = proc(user: rawptr) -> f64 { return (^Fixture)(user).clock },
 		})
@@ -351,7 +351,7 @@ entry_list_and_urlencoded :: proc(t: ^testing.T) {
 	defer entries_destroy(&list)
 	names := collections.array_make(string, 0, context.temp_allocator)
 
-	for e in collections.to_slice(&list) { collections.append(&names, e.name) }
+	for e in collections.to_slice(&list) { _ = collections.append(&names, e.name) }
 
 	testing.expect_value(t, (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else ""), "text,ünï,ta,cb,r,s,s,_charset_,go,up,q\"\nx,q.dir")
 	body := urlencode(collections.to_slice(&list), context.temp_allocator)
@@ -364,9 +364,9 @@ entry_list_and_urlencoded :: proc(t: ^testing.T) {
 multipart_bytes :: proc(t: ^testing.T) {
 	list := collections.array_make(Entry, 0, context.allocator)
 	defer entries_destroy(&list)
-	collections.append(&list, Entry {name = (strings.clone("a\"b\nc", context.allocator) or_else ""), value = (strings.clone("x\ny", context.allocator) or_else "")})
-	collections.append(&list, Entry {name = (strings.clone("f", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("n\"a.txt", context.allocator) or_else ""), mime = (strings.clone("text/plain", context.allocator) or_else ""), data = transmute([]byte)(strings.clone("DATA", context.allocator) or_else "")}})
-	collections.append(&list, Entry {name = (strings.clone("empty", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
+	_ = collections.append(&list, Entry {name = (strings.clone("a\"b\nc", context.allocator) or_else ""), value = (strings.clone("x\ny", context.allocator) or_else "")})
+	_ = collections.append(&list, Entry {name = (strings.clone("f", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("n\"a.txt", context.allocator) or_else ""), mime = (strings.clone("text/plain", context.allocator) or_else ""), data = transmute([]byte)(strings.clone("DATA", context.allocator) or_else "")}})
+	_ = collections.append(&list, Entry {name = (strings.clone("empty", context.allocator) or_else ""), is_file = true, file = File {name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
 	s := settings_default()
 	defer settings_destroy(&s)
 	body, ok, _ := multipart(collections.to_slice(&list), "BOUND", s)
@@ -412,7 +412,7 @@ submission_get_post :: proc(t: ^testing.T) {
 	submit(f, id(x, "nv"), base.NIL_HANDLE)
 	testing.expect_value(t, x.subs.count, 3)
 	// the submit event can cancel
-	collections.set(&x.cancel, "submit", true)
+	_ = collections.set(&x.cancel, "submit", true)
 	submit(f, id(x, "g"), base.NIL_HANDLE)
 	testing.expect_value(t, x.subs.count, 3)
 	submit(f, id(x, "g"), base.NIL_HANDLE, from_method = true) // form.submit(): no event, no validation
@@ -479,7 +479,7 @@ implicit_submission_and_reset :: proc(t: ^testing.T) {
 	testing.expect(t, checked(f, id(x, "cb")))
 	testing.expect_value(t, selected_index(f, id(x, "s")), 1)
 	testing.expect_value(t, value(f, id(x, "ta")), "txt")
-	collections.set(&x.cancel, "reset", true)
+	_ = collections.set(&x.cancel, "reset", true)
 	set_value(f, id(x, "t5"), "changed")
 	reset(f, id(x, "four"))
 	testing.expect_value(t, value(f, id(x, "t5")), "changed")
@@ -521,10 +521,10 @@ cd</textarea><input id=ro readonly value=r>`)
 	edit(f, i, .Delete_Word_Backward)
 	testing.expect_value(t, value(f, i), "one two  ")
 	// beforeinput can cancel
-	collections.set(&x.cancel, "beforeinput", true)
+	_ = collections.set(&x.cancel, "beforeinput", true)
 	edit(f, i, .Insert_Text, "zzz")
 	testing.expect_value(t, value(f, i), "one two  ")
-	collections.set(&x.cancel, "beforeinput", false)
+	_ = collections.set(&x.cancel, "beforeinput", false)
 	// change fires on commit (blur) when the value changed
 	clear_events(x)
 	focus(f, id(x, "ta"))
@@ -567,10 +567,10 @@ a_summary_opens_and_closes_its_details :: proc(t: ^testing.T) {
 	testing.expect(t, !open(x, "d1"), "a click on what is inside the summary (its text) closes it")
 	testing.expect_value(t, events_string(x), "click@sp")
 	clear_events(x)
-	collections.set(&x.cancel, "click", true)
+	_ = collections.set(&x.cancel, "click", true)
 	click(f, id(x, "s1"), {trusted = true})
 	testing.expect(t, !open(x, "d1"), "a cancelled click does not toggle")
-	collections.set(&x.cancel, "click", false)
+	_ = collections.set(&x.cancel, "click", false)
 	clear_events(x)
 	// only the first summary child of a details is its summary (other elements before it do not matter)
 	click(f, id(x, "s3"), {trusted = true})
@@ -605,11 +605,11 @@ checkbox_and_label_activation :: proc(t: ^testing.T) {
 	testing.expect(t, checked(f, cb))
 	testing.expect_value(t, events_string(x), "click@cb input@cb change@cb")
 	clear_events(x)
-	collections.set(&x.cancel, "click", true)
+	_ = collections.set(&x.cancel, "click", true)
 	click(f, cb, {trusted = true})
 	testing.expect(t, checked(f, cb), "a cancelled click restores the checkbox")
 	testing.expect_value(t, events_string(x), "click@cb")
-	collections.set(&x.cancel, "click", false)
+	_ = collections.set(&x.cancel, "click", false)
 	clear_events(x)
 	click(f, id(x, "l"), {trusted = true})
 	testing.expect(t, !checked(f, cb), "the label clicks its control")
@@ -755,7 +755,7 @@ focus_order_and_events :: proc(t: ^testing.T) {
 	order := tab_order(f)
 	ids   := collections.array_make(string, 0, context.temp_allocator)
 
-	for h in order { v, _ := dom.get_attribute(x.doc, h, "id"); collections.append(&ids, v) }
+	for h in order { v, _ := dom.get_attribute(x.doc, h, "id"); _ = collections.append(&ids, v) }
 
 	testing.expect_value(t, (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else ""), "e,b,a,g")
 	focus(f, id(x, "a"))
@@ -790,7 +790,7 @@ tab_order_through_slots :: proc(t: ^testing.T) {
 	order := tab_order(x.f)
 	ids   := collections.array_make(string, 0, context.temp_allocator)
 
-	for h in order { id, _ := dom.get_attribute(x.doc, h, "id"); collections.append(&ids, id) }
+	for h in order { id, _ := dom.get_attribute(x.doc, h, "id"); _ = collections.append(&ids, id) }
 
 	testing.expectf(t, ids.count == 4 && ids.data[0] == "first" && ids.data[1] == "inner" && ids.data[2] == "slotted" && ids.data[3] == "last", "order {}", fmt.temp("[len={}]", len(collections.to_slice(&ids))))
 }

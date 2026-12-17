@@ -21,11 +21,11 @@ percent_coding_matches_its_reference :: proc(t: ^testing.T) {
 				strings.clear(&b)
 
 				for i in 0..<n {
-					if i == at { strings.builder_write_string(&b, sp) }
-					strings.builder_write_byte(&b, u8('a' + i % 26))
+					if i == at { _, _ = strings.builder_write_string(&b, sp) }
+					_ = strings.builder_write_byte(&b, u8('a' + i % 26))
 				}
 
-				if at >= n { strings.builder_write_string(&b, sp) }
+				if at >= n { _, _ = strings.builder_write_string(&b, sp) }
 				s := (strings.clone(strings.to_string(&b), context.temp_allocator) or_else "")
 
 				for plus in ([2]bool { false, true }) {
@@ -58,13 +58,13 @@ percent_encode_scalar :: proc(sb: ^strings.Builder, s: string, keep: string, spa
 		c := s[i]
 		switch {
 		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.index_byte(keep, c) >= 0:
-			strings.builder_write_byte(sb, c)
+			_ = strings.builder_write_byte(sb, c)
 		case c == ' ' && space_plus:
-			strings.builder_write_byte(sb, '+')
+			_ = strings.builder_write_byte(sb, '+')
 		case:
-			strings.builder_write_byte(sb, '%')
-			strings.builder_write_byte(sb, HEX[c >> 4])
-			strings.builder_write_byte(sb, HEX[c & 15])
+			_ = strings.builder_write_byte(sb, '%')
+			_ = strings.builder_write_byte(sb, HEX[c >> 4])
+			_ = strings.builder_write_byte(sb, HEX[c & 15])
 		}
 	}
 }
@@ -77,12 +77,12 @@ percent_decode_scalar :: proc(s: string, plus_as_space: bool = false, allocator:
 		c := s[i]
 		switch {
 		case c == '+' && plus_as_space:
-			collections.append(&out, ' ')
+			_ = collections.append(&out, ' ')
 		case c == '%' && i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
-			collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
+			_ = collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
 			i += 2
 		case:
-			collections.append(&out, c)
+			_ = collections.append(&out, c)
 		}
 	}
 

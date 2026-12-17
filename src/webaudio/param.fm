@@ -187,7 +187,7 @@ param_insert :: proc(p: ^Param, event: Param_Event) -> bool {
 
 	for o, i in collections.to_slice(&p.events) { if o.time > e.time { at = i; break } }
 
-	collections.insert(&p.events, at, e)
+	_ = collections.insert(&p.events, at, e)
 	return true
 }
 

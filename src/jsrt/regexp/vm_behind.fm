@@ -123,7 +123,7 @@ vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			for i := int(a); i <= int(b); i += 1 { vm.caps[2 * i] = -1; vm.caps[2 * i + 1] = -1 }
 
 		case .Push_Char_Pos:
-			collections.append(&vm.guards, pos)
+			_ = collections.append(&vm.guards, pos)
 
 		case .Check_Advance:
 			last := (collections.pop(&vm.guards) or_else {})

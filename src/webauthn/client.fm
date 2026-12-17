@@ -81,20 +81,20 @@ resolve_rp_id :: proc(caller: Caller, requested: string, has_requested: bool, al
 //   {"type":...,"challenge":...,"origin":...,"crossOrigin":true|false[,"topOrigin":...]}
 client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller, allocator: Allocator = context.allocator) -> []byte {
 	b := strings.builder_make(128 + len(challenge) * 2, allocator)
-	strings.builder_write_string(&b, `{"type":`)
+	_, _ = strings.builder_write_string(&b, `{"type":`)
 	ccd_string(&b, kind == .Create ?"webauthn.create": "webauthn.get")
-	strings.builder_write_string(&b, `,"challenge":`)
-	strings.builder_write_byte(&b, '"')
+	_, _ = strings.builder_write_string(&b, `,"challenge":`)
+	_ = strings.builder_write_byte(&b, '"')
 	base64url_write(&b, challenge) // the alphabet needs no escaping
-	strings.builder_write_byte(&b, '"')
-	strings.builder_write_string(&b, `,"origin":`)
+	_ = strings.builder_write_byte(&b, '"')
+	_, _ = strings.builder_write_string(&b, `,"origin":`)
 	ccd_string(&b, caller.origin)
-	strings.builder_write_string(&b, caller.cross_origin ?`,"crossOrigin":true`: `,"crossOrigin":false`)
+	_, _ = strings.builder_write_string(&b, caller.cross_origin ?`,"crossOrigin":true`: `,"crossOrigin":false`)
 	if caller.cross_origin && caller.top_origin != "" {
-		strings.builder_write_string(&b, `,"topOrigin":`)
+		_, _ = strings.builder_write_string(&b, `,"topOrigin":`)
 		ccd_string(&b, caller.top_origin)
 	}
-	strings.builder_write_byte(&b, '}')
+	_ = strings.builder_write_byte(&b, '}')
 	return transmute([]byte) strings.to_string(&b)
 }
 
@@ -103,21 +103,21 @@ client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller,
 @(private)
 ccd_string :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
-	strings.builder_write_byte(b, '"')
+	_ = strings.builder_write_byte(b, '"')
 
 	for i in 0..<len(s) {
 		c := s[i]
 		switch {
-		case c == '"': strings.builder_write_string(b, `\"`)
-		case c == '\\': strings.builder_write_string(b, `\\`)
+		case c == '"': _, _ = strings.builder_write_string(b, `\"`)
+		case c == '\\': _, _ = strings.builder_write_string(b, `\\`)
 		case c < 0x20:
-			strings.builder_write_string(b, `\u00`)
-			strings.builder_write_byte(b, HEX[c >> 4]); strings.builder_write_byte(b, HEX[c & 15])
-		case: strings.builder_write_byte(b, c)
+			_, _ = strings.builder_write_string(b, `\u00`)
+			_ = strings.builder_write_byte(b, HEX[c >> 4]); _ = strings.builder_write_byte(b, HEX[c & 15])
+		case: _ = strings.builder_write_byte(b, c)
 		}
 	}
 
-	strings.builder_write_byte(b, '"')
+	_ = strings.builder_write_byte(b, '"')
 }
 
 // The lifetime timer (§5.1.3 step 4, §15.1): the Relying Party's timeout corrected into [min, max], or the default

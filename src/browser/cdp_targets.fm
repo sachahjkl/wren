@@ -23,7 +23,7 @@ cdp_ws_base :: proc() -> string { return fmt.temp("ws://127.0.0.1:{}", the_cdp.p
 @(private)
 cdp_version_json :: proc(_: ^App) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"Browser":"Wren/{}","Protocol-Version":"1.3","User-Agent":{},"V8-Version":"0","WebKit-Version":"0","webSocketDebuggerUrl":"{}/devtools/browser"}}`, APP_VERSION, base.json_quote(fmt.temp("Wren/{}", APP_VERSION)), cdp_ws_base())
+	_, _ = fmt.write(&b, `{{"Browser":"Wren/{}","Protocol-Version":"1.3","User-Agent":{},"V8-Version":"0","WebKit-Version":"0","webSocketDebuggerUrl":"{}/devtools/browser"}}`, APP_VERSION, base.json_quote(fmt.temp("Wren/{}", APP_VERSION)), cdp_ws_base())
 	return strings.to_string(&b)
 }
 
@@ -35,24 +35,24 @@ cdp_version_result :: proc(_: ^App) -> string {
 @(private)
 cdp_list_json :: proc(app: ^App) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 	first := true
 
 	for t in tabs_all(app) {
 		if t.view != nil do continue // only top-level tabs are targets
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
 		cdp_target_entry(&b, app, t)
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 
 @(private = "file")
 cdp_target_entry :: proc(b: ^strings.Builder, _: ^App, t: ^Tab) {
 	id := fmt.temp("{}", t.id)
-	fmt.write(b, `{{"id":"{}","type":"page","title":{},"url":{},"webSocketDebuggerUrl":"{}/devtools/page/{}","devtoolsFrontendUrl":""}}`, id, base.json_quote(t.title), base.json_quote(t.url), cdp_ws_base(), id)
+	_, _ = fmt.write(b, `{{"id":"{}","type":"page","title":{},"url":{},"webSocketDebuggerUrl":"{}/devtools/page/{}","devtoolsFrontendUrl":""}}`, id, base.json_quote(t.title), base.json_quote(t.url), cdp_ws_base(), id)
 }
 
 @(private)
@@ -104,17 +104,17 @@ cdp_target_info_object :: proc(t: ^Tab) -> string {
 @(private)
 cdp_targets_result :: proc(app: ^App, _: json_obj) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, `{"targetInfos":[`)
+	_, _ = strings.builder_write_string(&b, `{"targetInfos":[`)
 	first := true
 
 	for t in tabs_all(app) {
 		if t.view != nil do continue
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		strings.builder_write_string(&b, cdp_target_info_object(t))
+		_, _ = strings.builder_write_string(&b, cdp_target_info_object(t))
 	}
 
-	strings.builder_write_string(&b, "]}")
+	_, _ = strings.builder_write_string(&b, "]}")
 	return strings.to_string(&b)
 }
 
@@ -151,7 +151,7 @@ cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
 @(private)
 cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"method":{},"params":{}}}`, base.json_quote(method), params == "" ?"{}": params)
+	_, _ = fmt.write(&b, `{{"method":{},"params":{}}}`, base.json_quote(method), params == "" ?"{}": params)
 	cdp_frame_text(cl, strings.to_string(&b))
 }
 

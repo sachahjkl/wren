@@ -213,7 +213,7 @@ foreign_owner_of :: proc(t, caller: ^Page, index: u32) -> u32 {
 
 	for o, i in collections.array_to_slice(&t.foreign_owners) { if o.page == id && o.index == index do return FOREIGN_OWNER | u32(i) }
 
-	collections.array_append(&t.foreign_owners, Foreign_Owner {page = id, .index})
+	_ = collections.array_append(&t.foreign_owners, Foreign_Owner {page = id, .index})
 	return FOREIGN_OWNER | u32(t.foreign_owners.count - 1)
 }
 
@@ -262,12 +262,12 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 	put :: proc(b: ^collections.Array(u8), v: u64) {
 		x     := u64le(v)
 		bytes := transmute([8]u8) x
-		collections.append_slice(b, bytes)
+		_ = collections.append_slice(b, bytes)
 	}
 	Copy :: struct { from, parent: base.Handle }
 	stack := collections.array_make(Copy, 0, context.temp_allocator)
 	moved := collections.array_make(Copy, 0, context.temp_allocator)
-	collections.array_append(&stack, Copy {node, base.NIL_HANDLE})
+	_ = collections.array_append(&stack, Copy {node, base.NIL_HANDLE})
 	sd, dd := src.doc, dst.doc
 
 	for stack.count > 0 {
@@ -279,7 +279,7 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 		put(&pairs, u64(cur.from))
 		put(&pairs, u64(h))
 		move_listeners(src, dst, cur.from, h)
-		collections.array_append(&moved, Copy {cur.from, h})
+		_ = collections.array_append(&moved, Copy {cur.from, h})
 		if ss := src.scripts; ss != nil && is_script_element(s) && .Already_Started in (collections.map_get(&ss.flags, cur.from) or_else {}) {
 			ds := scripts_of(dst)
 			_mk_0 := (h); _ = collections.map_set(&ds.flags, _mk_0, (collections.map_get(&ds.flags, _mk_0) or_else {}) + ({.Already_Started}))
@@ -288,9 +288,9 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 		if cur.parent != base.NIL_HANDLE { dom.append_child(dd, cur.parent, h) }
 		kids := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-		for ch := s.first_child; ch != base.NIL_HANDLE; ch = dom.get(sd, ch).next { collections.array_append(&kids, ch) }
+		for ch := s.first_child; ch != base.NIL_HANDLE; ch = dom.get(sd, ch).next { _ = collections.array_append(&kids, ch) }
 
-		#reverse for k in collections.array_to_slice(&kids) { collections.array_append(&stack, Copy { k, h }) }
+		#reverse for k in collections.array_to_slice(&kids) { _ = collections.array_append(&stack, Copy { k, h }) }
 	}
 
 	for m in collections.array_to_slice(&moved) {
@@ -328,9 +328,9 @@ move_custom_element :: proc(src, dst: ^Page, from, to: base.Handle) {
 	collections.map_remove(&sc.state, from)
 	collections.map_remove(&sc.moved_in, from)
 	dc := &js_dom_state(dst).ce
-	collections.map_set(&dc.state, to, CE_STATE_CUSTOM)
-	if owner != page_id(dst) { collections.map_set(&dc.moved_in, to, owner) }
-	collections.map_set(&dst.doc.ce_custom, to, true)
+	_ = collections.map_set(&dc.state, to, CE_STATE_CUSTOM)
+	if owner != page_id(dst) { _ = collections.map_set(&dc.moved_in, to, owner) }
+	_ = collections.map_set(&dst.doc.ce_custom, to, true)
 	mo_hook_update(dst)
 	ce_queue(dst, dc, Ce_Reaction {kind = CE_ADOPTED, element = to, old_doc = src.doc.root, new_doc = dst.doc.root})
 }
@@ -441,7 +441,7 @@ frames_close_later :: proc(p: ^Page) -> bool {
 		set_embedder(p, Embedder {})
 		p.web.session = &p.web.own_session // (the navigable's goes with it)
 	}
-	collections.array_append(&frames_pending_closes, p)
+	_ = collections.array_append(&frames_pending_closes, p)
 	arm_pending(p)
 	return true
 }

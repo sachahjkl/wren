@@ -54,24 +54,24 @@ on_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 		if c.send != "" { net.websocket_send(&world.client, sock, transmute([]u8) c.send, false) }
 		if c.close_code != 0 && c.close_when == .Upgrade { close_now(r, sock) }
 	case .Message:
-		fmt.write(&r.log, "msg;")
+		_, _ = fmt.write(&r.log, "msg;")
 		if c.close_code != 0 && c.close_when == .Message { close_now(r, sock) }
 	case .Sent:
 	case .Closing:
-		fmt.write(&r.log, "closing:{}:{};", ev.code, ev.reason)
+		_, _ = fmt.write(&r.log, "closing:{}:{};", ev.code, ev.reason)
 	case .Closed:
-		fmt.write(&r.log, "closed:{}:{}:{}", ev.code, ev.reason, ev.clean ?"clean": "unclean")
-		if ev.error != 0 { fmt.write(&r.log, ":err={}", ev.error) }
+		_, _ = fmt.write(&r.log, "closed:{}:{}:{}", ev.code, ev.reason, ev.clean ?"clean": "unclean")
+		if ev.error != 0 { _, _ = fmt.write(&r.log, ":err={}", ev.error) }
 		r.done = true
 	case .Failed:
-		fmt.write(&r.log, "failed:{}", ev.error)
+		_, _ = fmt.write(&r.log, "failed:{}", ev.error)
 		r.done = true
 	}
 }
 
 @(private = "file")
 close_now :: proc(r: ^Run, sock: base.Handle) {
-	if !net.websocket_close(&world.client, sock, r.c.close_code, r.c.close_reason) { fmt.write(&r.log, "close-refused;") }
+	if !net.websocket_close(&world.client, sock, r.c.close_code, r.c.close_reason) { _, _ = fmt.write(&r.log, "close-refused;") }
 }
 
 // What the socket went through, in the test's temporary memory.

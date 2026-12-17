@@ -28,7 +28,7 @@ Parser :: struct {
 
 @(private)
 diag :: proc(api: ^Api, pos: Pos, format: string, args: ..any) {
-	collections.append(&api.diags, Diag {.pos, msg = fmt.to_string(format, ..args)})
+	_ = collections.append(&api.diags, Diag {.pos, msg = fmt.to_string(format, ..args)})
 }
 
 @(private)
@@ -51,8 +51,8 @@ advance :: proc(p: ^Parser) {
 			line := end < 0 ?p.src[p.at:]: p.src[p.at:][:end]
 			if strings.has_prefix(line, "///") {
 				text := strings.trim_space(strings.trim_right(line[3:], "\r"))
-				if strings.builder_len(&doc) > 0 { strings.builder_write_byte(&doc, '\n') }
-				strings.builder_write_string(&doc, text)
+				if strings.builder_len(&doc) > 0 { _ = strings.builder_write_byte(&doc, '\n') }
+				_, _ = strings.builder_write_string(&doc, text)
 			}
 			p.at += len(line)
 			continue
@@ -144,7 +144,7 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 		if !ok do return
 		m := (memory.new(Module, context.allocator) or_else nil)
 		m^ = Module {.name, .doc, .pos, .attrs, decls = collections.array_make(^Decl, 0, context.allocator), .partial, .file}
-		collections.append(&api.modules, m)
+		_ = collections.append(&api.modules, m)
 		if !expect_punct(&p, "{") do return
 
 		for !is_punct(&p, "}") && p.tok.kind != .EOF && !p.failed { parse_item(&p, m) }
@@ -170,21 +170,21 @@ parse_attrs :: proc(p: ^Parser) -> []Attr {
 
 				for !p.failed {
 					if p.tok.kind != .Ident && p.tok.kind != .Int { p_error(p, "expected a value, found '{}'", p.tok.text); break }
-					collections.append(&vals, p.tok.text)
+					_ = collections.append(&vals, p.tok.text)
 					advance(p)
 					if is_punct(p, ",") { advance(p); continue }
 					expect_punct(p, ")")
 					break
 				}
 			} else if p.tok.kind == .Ident || p.tok.kind == .Int {
-				collections.append(&vals, p.tok.text)
+				_ = collections.append(&vals, p.tok.text)
 				advance(p)
 			} else {
 				p_error(p, "expected a value, found '{}'", p.tok.text)
 			}
 			a.values = collections.to_slice(&vals)
 		}
-		collections.append(&out, a)
+		_ = collections.append(&out, a)
 		if is_punct(p, ",") { advance(p); continue }
 		expect_punct(p, "]")
 		break
@@ -241,7 +241,7 @@ parse_params :: proc(p: ^Parser) -> []Param {
 			par.default = p.tok.text
 			advance(p)
 		}
-		collections.append(&out, par)
+		_ = collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
@@ -267,7 +267,7 @@ parse_members :: proc(p: ^Parser) -> []Member {
 			m.value, m.has_value = v, true
 			advance(p)
 		}
-		collections.append(&out, m)
+		_ = collections.append(&out, m)
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, "}") { p_error(p, "expected ',' or '}}', found '{}'", p.tok.text); break }
 	}
@@ -303,9 +303,9 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 			for {
 				part, _, pok := expect_ident(p, "a host type")
 				if !pok do return
-				strings.builder_write_string(&b, part)
+				_, _ = strings.builder_write_string(&b, part)
 				if !is_punct(p, ".") do break
-				strings.builder_write_byte(&b, '.')
+				_ = strings.builder_write_byte(&b, '.')
 				advance(p)
 			}
 
@@ -336,7 +336,7 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 			if f.type, ok = parse_type(p); !ok { break }
 			if f.name, _, ok = expect_ident(p, "a field name"); !ok { break }
 			if !expect_punct(p, ";") do break
-			collections.append(&fields, f)
+			_ = collections.append(&fields, f)
 		}
 
 		expect_punct(p, "}")
@@ -359,5 +359,5 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		if is_word(p, "raises") { d.raises = true; advance(p) }
 		expect_punct(p, ";")
 	}
-	if !p.failed { collections.append(&m.decls, d) }
+	if !p.failed { _ = collections.append(&m.decls, d) }
 }

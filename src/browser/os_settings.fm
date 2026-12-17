@@ -60,3 +60,12 @@ os_animations_enabled :: proc(app: ^App) -> bool {
 	}
 	return app.os_anim.value
 }
+
+os_animations_cached :: proc(app: ^App) -> bool {
+	switch app.os_anim.cfg.mode {
+	case .On: return true
+	case .Off: return false
+	case .System: return !app.os_anim.known || app.os_anim.value
+	}
+	return true
+}

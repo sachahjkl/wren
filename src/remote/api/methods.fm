@@ -48,26 +48,26 @@ Params :: struct {
 params :: proc(loc: Source_Place) -> Params {
 	p  := Params {.loc}
 	p.b = strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&p.b, '{')
+	_ = strings.builder_write_byte(&p.b, '{')
 	return p
 }
 
 @(private)
 p_key :: proc(p: ^Params, name: string) {
-	if strings.builder_len(&p.b) > 1 { strings.builder_write_byte(&p.b, ',') }
-	base.write_json_string(&p.b, name)
-	strings.builder_write_byte(&p.b, ':')
+	if strings.builder_len(&p.b) > 1 { _ = strings.builder_write_byte(&p.b, ',') }
+	_ = base.write_json_string(&p.b, name)
+	_ = strings.builder_write_byte(&p.b, ':')
 }
 
-@(private) p_str :: proc(p: ^Params, name, v: string) { p_key(p, name); base.write_json_string(&p.b, v) }
+@(private) p_str :: proc(p: ^Params, name, v: string) { p_key(p, name); _ = base.write_json_string(&p.b, v) }
 
-@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); _, _ = fmt.write(&p.b, "{}", v) }
 
-@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); _, _ = fmt.write(&p.b, "{}", v) }
 
-@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); strings.builder_write_string(&p.b, v ?"true": "false") }
+@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); _, _ = strings.builder_write_string(&p.b, v ?"true": "false") }
 
-@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); strings.builder_write_string(&p.b, v) }
+@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); _, _ = strings.builder_write_string(&p.b, v) }
 
 @(private) p_tab :: proc(p: ^Params, s: ^Session) { if s.tab != 0 { p_int(p, "tabId", s.tab) } }
 
@@ -88,7 +88,7 @@ request :: proc(s: ^Session, method: string, p: ^Params) -> (json.Object, Error)
 	}
 	if s.window != 0 { p_int(p, "windowId", s.window) }
 	if s.idle_ms != 0 { p_int(p, "idleMs", s.idle_ms) }
-	strings.builder_write_byte(&p.b, '}')
+	_ = strings.builder_write_byte(&p.b, '}')
 	o, e := call_raw(s, method, strings.to_string(&p.b), limit)
 	if e != .None { call_failed(s, e, method, p.loc) }
 	return o, e
@@ -120,8 +120,8 @@ call_raw :: proc(s: ^Session, method, params_json: string, limit_ms: int = 0) ->
 	s.result      = r.result
 	v, perr      := json.parse(transmute([]byte) r.result, {}, context.temp_allocator)
 	o, is_object := v.(json.Object)
-	if perr.kind != .None || !is_object do return {}, .None // (an answer that is not an object: `result` has it)
-	return o, .None
+	if perr.kind != .None || !is_object do return {} // (an answer that is not an object: `result` has it)
+	return o
 }
 
 // The fields of an answer.
@@ -186,7 +186,7 @@ memory_report :: proc(s: ^Session, file: string, loc := #caller_location) -> Err
 ping :: proc(s: ^Session, loc := #caller_location) -> (r: Ping, e: Error) {
 	p := params(loc)
 	o := request(s, "Remote.ping", &p) or_return
-	return {i_of(o, "protocol"), s_of(o, "version"), i_of(o, "pid")}, .None
+	return {i_of(o, "protocol"), s_of(o, "version"), i_of(o, "pid")}
 }
 
 Version :: struct { product, revision, toolkit, build: string, protocol: int }
@@ -194,7 +194,7 @@ Version :: struct { product, revision, toolkit, build: string, protocol: int }
 version :: proc(s: ^Session, loc := #caller_location) -> (r: Version, e: Error) {
 	p := params(loc)
 	o := request(s, "Browser.getVersion", &p) or_return
-	return {s_of(o, "product"), s_of(o, "revision"), s_of(o, "toolkit"), s_of(o, "build"), i_of(o, "protocol")}, .None
+	return {s_of(o, "product"), s_of(o, "revision"), s_of(o, "toolkit"), s_of(o, "build"), i_of(o, "protocol")}
 }
 
 // Asks the browser to close (the answer comes before it does).
@@ -218,7 +218,7 @@ quit :: proc(s: ^Session, exit_code: int = 0, limit := time.Duration(QUIT_WAIT_M
 		call_failed(s, .Timeout, "quit", loc)
 		return 0, .Timeout
 	}
-	return c, .None
+	return c
 }
 // How long `quit` waits for a Wren to end (ms).
 QUIT_WAIT_MS :: 20_000
@@ -358,7 +358,7 @@ eval_value :: proc(s: ^Session, expression: string, await: bool = false, deadlin
 		t, _   := json.marshal(val, {}, context.temp_allocator)
 		v.text  = string(t)
 	}
-	return v, .None
+	return v
 }
 
 // The value of a script's expression, as text.
@@ -374,7 +374,7 @@ eval_f64 :: proc(s: ^Session, expression: string, loc := #caller_location) -> (f
 	if !ok { set_failure(fmt.temp("{} gave {:q}, not a number", expression, t))
 		call_failed(s, .Bad_Answer, expression, loc)
 		return 0, .Bad_Answer}
-	return f, .None
+	return f
 }
 
 outer_html :: proc(s: ^Session, selector: string = "", loc := #caller_location) -> (html: string, e: Error) {
@@ -382,7 +382,7 @@ outer_html :: proc(s: ^Session, selector: string = "", loc := #caller_location) 
 	p_tab(&p, s)
 	if selector != "" { p_str(&p, "selector", selector) } else { p_raw(&p, "selector", "null") }
 	o := request(s, "DOM.getOuterHTML", &p) or_return
-	return s_of(o, "outerHTML"), .None
+	return s_of(o, "outerHTML")
 }
 
 // An element that matched: the beginning of its markup, and its box in CSS pixels from the page's corner, when it has one.
@@ -415,7 +415,7 @@ query_all :: proc(s: ^Session, selector: string, limit: int = 0, loc := #caller_
 		r.nodes[i] = {s_of(x, "outerHTML"), box, has}
 	}
 
-	return r, .None
+	return r
 }
 
 // An element's box: in CSS pixels from the page's corner (what getBoundingClientRect says), and in window pixels.
@@ -431,7 +431,7 @@ box_model :: proc(s: ^Session, selector: string, loc := #caller_location) -> (r:
 	p_str(&p, "selector", selector)
 	o    := request(s, "DOM.getBoxModel", &p) or_return
 	w, _ := remote.param_object(o, "window")
-	return {b_of(o, "visible"), {f_of(o, "x"), f_of(o, "y"), f_of(o, "width"), f_of(o, "height")}, {f_of(w, "x"), f_of(w, "y"), f_of(w, "width"), f_of(w, "height")}}, .None
+	return {b_of(o, "visible"), {f_of(o, "x"), f_of(o, "y"), f_of(o, "width"), f_of(o, "height")}, {f_of(w, "x"), f_of(w, "y"), f_of(w, "width"), f_of(w, "height")}}
 }
 
 Style_Property :: struct { name, value: string }
@@ -445,19 +445,19 @@ computed_style :: proc(s: ^Session, selector: string, properties: []string = nil
 		p_raw(&p, "properties", "null")
 	} else {
 		p_key(&p, "properties")
-		strings.builder_write_byte(&p.b, '[')
+		_ = strings.builder_write_byte(&p.b, '[')
 
-		for name, i in properties { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, name) }
+		for name, i in properties { if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }; _ = base.write_json_string(&p.b, name) }
 
-		strings.builder_write_byte(&p.b, ']')
+		_ = strings.builder_write_byte(&p.b, ']')
 	}
 	o        := request(s, "CSS.getComputedStyleForNode", &p) or_return
 	style, _ := remote.param_object(o, "computedStyle")
 	list     := collections.array_make(Style_Property, json.object_len(&style), context.temp_allocator)
 
-	for _me in json.object_entries(&style) { if _me.state != .Occupied do continue; name := _me.key; collections.array_append(&list, Style_Property { name, s_of(style, name) }) }
+	for _me in json.object_entries(&style) { if _me.state != .Occupied do continue; name := _me.key; _ = collections.array_append(&list, Style_Property { name, s_of(style, name) }) }
 
-	return collections.array_to_slice(&list), .None
+	return collections.array_to_slice(&list)
 }
 
 // The value of a property, from what computed_style gave ("": it has none).
@@ -543,14 +543,14 @@ drag :: proc(s: ^Session, from, to: Point, o: Drag_Options = Drag_Options {}, lo
 	p_num(&p, "toX", to.x)
 	p_num(&p, "toY", to.y)
 	p_key(&p, "via")
-	strings.builder_write_byte(&p.b, '[')
+	_ = strings.builder_write_byte(&p.b, '[')
 
 	for v, i in o.via {
-		if i > 0 { strings.builder_write_byte(&p.b, ',') }
-		fmt.write(&p.b, "[{},{}]", v.x, v.y)
+		if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }
+		_, _ = fmt.write(&p.b, "[{},{}]", v.x, v.y)
 	}
 
-	strings.builder_write_byte(&p.b, ']')
+	_ = strings.builder_write_byte(&p.b, ']')
 	p_int(&p, "steps", o.steps > 0 ?o.steps: DRAG_STEPS)
 	p_str(&p, "space", SPACE_NAMES[o.space])
 	p_bool(&p, "hold", o.hold)
@@ -572,11 +572,11 @@ drop :: proc(s: ^Session, at: Point, data: Drop_Data, space: Space = Space.Page,
 	p_num(&p, "y", at.y)
 	p_str(&p, "space", SPACE_NAMES[space])
 	p_key(&p, "files")
-	strings.builder_write_byte(&p.b, '[')
+	_ = strings.builder_write_byte(&p.b, '[')
 
-	for f, i in data.files { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, f) }
+	for f, i in data.files { if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }; _ = base.write_json_string(&p.b, f) }
 
-	strings.builder_write_byte(&p.b, ']')
+	_ = strings.builder_write_byte(&p.b, ']')
 	p_str(&p, "text", data.text)
 	p_str(&p, "url", data.url)
 	p_str(&p, "html", data.html)
@@ -626,7 +626,7 @@ p_shot :: proc(p: ^Params, o: Shot_Options) {
 	case .Rect:
 		p_str(p, "target", "rect")
 		p_key(p, "clip")
-		fmt.write(&p.b, `{{"x":{},"y":{},"width":{},"height":{}}}`, o.rect.x, o.rect.y, o.rect.w, o.rect.h)
+		_, _ = fmt.write(&p.b, `{{"x":{},"y":{},"width":{},"height":{}}}`, o.rect.x, o.rect.y, o.rect.w, o.rect.h)
 	case .Selector:
 		p_str(p, "target", "selector")
 		p_str(p, "selector", o.selector)
@@ -642,7 +642,7 @@ screenshot :: proc(s: ^Session, path: string, o: Shot_Options = Shot_Options {},
 	p_str(&p, "path", path)
 	p_shot(&p, o)
 	a := request(s, "Page.captureScreenshot", &p) or_return
-	return {s_of(a, "path"), i_of(a, "width"), i_of(a, "height")}, .None
+	return {s_of(a, "path"), i_of(a, "width"), i_of(a, "height")}
 }
 
 // A snapshot: `prefix`.png, .html and .json (`path` absolute). `page`: of the page, not the window.
@@ -675,7 +675,7 @@ console :: proc(s: ^Session, since: int = 0, clear: bool = false, loc := #caller
 		lines[i] = {s_of(l, "level"), s_of(l, "text"), i_of(l, "n")}
 	}
 
-	return lines, .None
+	return lines
 }
 
 Net_Request :: struct {
@@ -724,7 +724,7 @@ network :: proc(s: ^Session, clear: bool = false, loc := #caller_location) -> (r
 		}
 	}
 
-	return r, .None
+	return r
 }
 
 ////////////////////////////////
@@ -950,7 +950,7 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 	why, _  := remote.param_object(bf, "reasons")
 	reasons := collections.array_make(Bfcache_Reason, json.object_len(&why), context.temp_allocator)
 
-	for _me in json.object_entries(&why) { if _me.state != .Occupied do continue; k := _me.key; collections.array_append(&reasons, Bfcache_Reason { k, i_of(why, k) }) }
+	for _me in json.object_entries(&why) { if _me.state != .Occupied do continue; k := _me.key; _ = collections.array_append(&reasons, Bfcache_Reason { k, i_of(why, k) }) }
 
 	cur, _ := remote.param_object(o, "cursor")
 	lo, _  := remote.param_object(o, "loop")
@@ -1035,7 +1035,7 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 		threads = i_of(o, "threads"), handles = i_of(o, "handles"), gdi_objects = i_of(o, "gdiObjects"), user_objects = i_of(o, "userObjects"),
 		cookies = i_of(o, "cookies"), storage_sites = i_of(o, "storageSites"), cache_entries = i_of(o, "cacheEntries"), history_visits = i_of(o, "historyVisits"), closed_tabs = i_of(o, "closedTabs"),
 		downloads_active = i_of(o, "downloadsActive"), checkpoints = i_of(o, "checkpoints"),
-	}, .None
+	}
 }
 // The columns of a drag sample on the channel (the array is what the measuring scripts read).
 DRAG_SAMPLE_COLUMNS :: 10
@@ -1049,7 +1049,7 @@ pref_get :: proc(s: ^Session, name: string, loc := #caller_location) -> (text: s
 	p := params(loc)
 	p_str(&p, "name", name)
 	o := request(s, "Wren.getPref", &p) or_return
-	return s_of(o, "text"), .None
+	return s_of(o, "text")
 }
 
 // As the user sets it. `override`: above what the user sets, as the command line's --pref.
@@ -1059,14 +1059,14 @@ pref_set :: proc(s: ^Session, name, value: string, override: bool = false, loc :
 	p_str(&p, "value", value)
 	p_bool(&p, "override", override)
 	o := request(s, "Wren.setPref", &p) or_return
-	return s_of(o, "text"), .None
+	return s_of(o, "text")
 }
 
 pref_reset :: proc(s: ^Session, name: string, loc := #caller_location) -> (text: string, e: Error) {
 	p := params(loc)
 	p_str(&p, "name", name)
 	o := request(s, "Wren.resetPref", &p) or_return
-	return s_of(o, "text"), .None
+	return s_of(o, "text")
 }
 
 // Every preference back; how many were.
@@ -1074,7 +1074,7 @@ pref_reset_all :: proc(s: ^Session, loc := #caller_location) -> (restored: int, 
 	p := params(loc)
 	p_bool(&p, "all", true)
 	o := request(s, "Wren.resetPref", &p) or_return
-	return i_of(o, "restored"), .None
+	return i_of(o, "restored")
 }
 
 // A preference's value in its own type (nil on a client when the channel gave none).
@@ -1106,7 +1106,7 @@ pref_list :: proc(s: ^Session, prefix: string = "", loc := #caller_location) -> 
 		prefs[i] = {name = s_of(x, "name"), text = s_of(x, "text"), default_text = s_of(x, "default"), source = s_of(x, "source"), value = v, locked = b_of(x, "locked"), restart = b_of(x, "restart")}
 	}
 
-	return prefs, .None
+	return prefs
 }
 
 ////////////////////////////////
@@ -1158,7 +1158,7 @@ targets :: proc(s: ^Session, loc := #caller_location) -> (r: Targets, e: Error) 
 		r.groups[i]     = {id = i_of(x, "id"), window = i_of(x, "windowId"), name = s_of(x, "name"), color = s_of(x, "color"), collapsed = b_of(x, "collapsed"), .rect, .has_rect}
 	}
 
-	return r, .None
+	return r
 }
 
 // A new tab; its id. The window's current tab unless `background`.
@@ -1169,7 +1169,7 @@ new_tab :: proc(s: ^Session, url: string = "", wait: Wait = Wait.None, backgroun
 	if background { p_bool(&p, "background", true) }
 	p_limit(&p, deadline)
 	o := request(s, "Target.createTarget", &p) or_return
-	return i_of(o, "targetId"), .None
+	return i_of(o, "targetId")
 }
 
 activate_tab :: proc(s: ^Session, id: int, loc := #caller_location) -> Error {
@@ -1193,7 +1193,7 @@ move_tab :: proc(s: ^Session, id, to: int, index := -1, loc := #caller_location)
 	p_int(&p, "to", to)
 	p_int(&p, "index", index)
 	o := request(s, "Target.moveTarget", &p) or_return
-	return i_of(o, "windowId"), .None
+	return i_of(o, "windowId")
 }
 
 // The tab goes to a new window of its own; that window's id.
@@ -1203,7 +1203,7 @@ move_tab_to_new_window :: proc(s: ^Session, id: int, index := -1, loc := #caller
 	p_str(&p, "to", "new")
 	p_int(&p, "index", index)
 	o := request(s, "Target.moveTarget", &p) or_return
-	return i_of(o, "windowId"), .None
+	return i_of(o, "windowId")
 }
 
 ////////////////////////////////
@@ -1258,7 +1258,7 @@ windows :: proc(s: ^Session, loc := #caller_location) -> (r: []Window, e: Error)
 		}
 	}
 
-	return r, .None
+	return r
 }
 
 // A row of the address bar's list: its address ("" when it is what was typed), where it is, the cross that removes it (a row of the history).
@@ -1307,7 +1307,7 @@ bounds_of :: proc(o: json.Object) -> Bounds {
 window_bounds :: proc(s: ^Session, loc := #caller_location) -> (b: Bounds, e: Error) {
 	p := params(loc)
 	o := request(s, "Browser.getWindowBounds", &p) or_return
-	return bounds_of(o), .None
+	return bounds_of(o)
 }
 
 // What to change of a window (Maybe: what is left out stays).
@@ -1325,7 +1325,7 @@ set_window :: proc(s: ^Session, c: Window_Change, loc := #caller_location) -> (b
 	if c.state != "" { p_str(&p, "windowState", c.state) }
 	if c.dpi != 0 { p_int(&p, "dpi", c.dpi) }
 	o := request(s, "Browser.setWindowBounds", &p) or_return
-	return bounds_of(o), .None
+	return bounds_of(o)
 }
 
 // The window becomes the front one (never the machine's: nothing takes the system's focus).
@@ -1363,7 +1363,7 @@ reset :: proc(s: ^Session, keep: string = "", url: string = "", wait: Wait = Wai
 	if keep != "" { p_str(&p, "keep", keep) }
 	if url != "" { p_str(&p, "url", url) }
 	o := request(s, "Wren.reset", &p) or_return
-	return reset_of(o), .None
+	return reset_of(o)
 }
 
 Checkpoint :: struct { name: string, tabs, cookies, storage_origins: int }
@@ -1373,7 +1373,7 @@ checkpoint_save :: proc(s: ^Session, name: string, loc := #caller_location) -> (
 	p_str(&p, "action", "save")
 	p_str(&p, "name", name)
 	o := request(s, "Wren.checkpoint", &p) or_return
-	return {name, i_of(o, "tabs"), i_of(o, "cookies"), i_of(o, "storageOrigins")}, .None
+	return {name, i_of(o, "tabs"), i_of(o, "cookies"), i_of(o, "storageOrigins")}
 }
 
 checkpoint_restore :: proc(s: ^Session, name: string, wait: Wait = Wait.Load, loc := #caller_location) -> (r: Reset_Report, e: Error) {
@@ -1382,7 +1382,7 @@ checkpoint_restore :: proc(s: ^Session, name: string, wait: Wait = Wait.Load, lo
 	p_str(&p, "name", name)
 	p_str(&p, "wait", WAIT_NAMES[wait])
 	o := request(s, "Wren.checkpoint", &p) or_return
-	return reset_of(o), .None
+	return reset_of(o)
 }
 
 checkpoint_delete :: proc(s: ^Session, name: string, loc := #caller_location) -> Error {
@@ -1405,7 +1405,7 @@ checkpoint_list :: proc(s: ^Session, loc := #caller_location) -> (r: []Checkpoin
 		r[i]  = {s_of(x, "name"), i_of(x, "tabs"), i_of(x, "cookies"), i_of(x, "storageOrigins")}
 	}
 
-	return r, .None
+	return r
 }
 
 ////////////////////////////////
@@ -1424,7 +1424,7 @@ commands :: proc(s: ^Session, loc := #caller_location) -> (r: []Command, e: Erro
 		r[i]  = {s_of(x, "name"), s_of(x, "title"), s_of(x, "category"), s_of(x, "shortcut"), b_of(x, "enabled")}
 	}
 
-	return r, .None
+	return r
 }
 
 // A command of the interface, by name (tab.pin, window.new...).
@@ -1465,14 +1465,14 @@ setup_state :: proc(s: ^Session, loc := #caller_location) -> (r: Setup_State, e:
 	r.primary, _   = rect_of(o, "primary")
 	r.uninstall, _ = rect_of(o, "uninstall")
 	r.secondary, _ = rect_of(o, "secondary")
-	return r, .None
+	return r
 }
 
 // The daily update check: whether a request is out (update_check.odin).
 update_checking :: proc(s: ^Session, loc := #caller_location) -> (checking: bool, e: Error) {
 	p := params(loc)
 	o := request(s, "Wren.updateState", &p) or_return
-	return b_of(o, "checking"), .None
+	return b_of(o, "checking")
 }
 
 ////////////////////////////////
@@ -1490,7 +1490,7 @@ record_stop :: proc(s: ^Session, loc := #caller_location) -> (text: string, coun
 	p := params(loc)
 	p_str(&p, "action", "stop")
 	o := request(s, "Wren.recordInput", &p) or_return
-	return s.result, i_of(o, "count"), .None
+	return s.result, i_of(o, "count")
 }
 
 // `events`: the "events" of a recording, as its JSON text.
@@ -1521,7 +1521,7 @@ timeline_stop :: proc(s: ^Session, folder: string, cols: int, all: bool = false,
 	p_int(&p, "cols", cols)
 	p_bool(&p, "all", all)
 	o := request(s, "Wren.timeline", &p) or_return
-	return {i_of(o, "count"), i_of(o, "chrome"), i_of(o, "aba"), s_of(o, "sheet")}, .None
+	return {i_of(o, "count"), i_of(o, "chrome"), i_of(o, "aba"), s_of(o, "sheet")}
 }
 
 // It ends: its frames as they are to `file` (control_timeline_frames).

@@ -58,7 +58,7 @@ depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 	// columns are balanced in the height; a frame root lays its content out in its own writing mode (frames.odin)
 	if k.fx & { .Multicol, .Frame_Root } != {} do return true
 	stack := collections.array_make(i32, 8, context.temp_allocator)
-	collections.append(&stack, ki)
+	_ = collections.append(&stack, ki)
 
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
@@ -68,7 +68,7 @@ depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 			cs := cb.cs
 			if style.has_percent(cs.height) || style.has_percent(cs.min_height) || style.has_percent(cs.max_height) { return true }
 			if .Frame_Root in cb.fx do return true
-			if cb.kind == .Inline { collections.append(&stack, ch) }
+			if cb.kind == .Inline { _ = collections.append(&stack, ch) }
 		}
 	}
 
@@ -100,7 +100,7 @@ impose_height :: proc(c: ^Ctx, ki: i32, w, cb_h, h: f32) {
 	if valid && bc.cache_in == key do return
 	if valid && .Frame_Root not_in k.fx {
 		k.state += {.Alt_Ok, .Alt_Same}
-		collections.set(&c.l.alt_cache, ki, Alt_Cache {alt_in = bc.cache_in, alt_h = bc.cache_h})
+		_ = collections.set(&c.l.alt_cache, ki, Alt_Cache {alt_in = bc.cache_in, alt_h = bc.cache_h})
 	} else {
 		k.state -= {.Alt_Ok}
 		k.state += {.Alt_Same}
@@ -147,7 +147,7 @@ flex_items :: proc(c: ^Ctx, bi: i32) -> collections.Array(i32) {
 			kc.static_align = row ? {main, cross}: {cross, main}
 			continue
 		}
-		collections.append(&list, ch)
+		_ = collections.append(&list, ch)
 	}
 
 	// `order`, stable
@@ -304,7 +304,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 		for &it, i in items {
 			outer := it.hyp + it.m[0] + it.m[1]
 			if wrap && main_avail >= 0 && ln.count > 0 && used + gap_main + outer > main_avail + 0.01 {
-				collections.append(&lines, ln)
+				_ = collections.append(&lines, ln)
 				ln   = Flex_Line {first = i}
 				used = 0
 			}
@@ -312,7 +312,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 			ln.count += 1
 		}
 
-		if ln.count > 0 || lines.count == 0 { collections.append(&lines, ln) }
+		if ln.count > 0 || lines.count == 0 { _ = collections.append(&lines, ln) }
 	}
 
 	// flexible lengths (§9.7)

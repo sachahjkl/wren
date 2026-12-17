@@ -53,7 +53,7 @@ parse_font_faces :: proc(e: ^Engine) {
 	collections.array_clear(&e.faces)
 
 	for ref in collections.array_to_slice(&e.font_faces) {
-		if f, ok := parse_font_face(e, ref); ok { collections.array_append(&e.faces, f) }
+		if f, ok := parse_font_face(e, ref); ok { _ = collections.array_append(&e.faces, f) }
 	}
 }
 
@@ -127,11 +127,11 @@ parse_font_face :: proc(e: ^Engine, ref: Font_Face_Ref) -> (f: Font_Face, ok: bo
 
 	if !have_family || !have_src do return {}, false
 	sb := strings.builder_make(0, a)
-	fmt.write(&sb, "{}|{}-{}|{}|{:g}-{:g}", f.family, f.weight[0], f.weight[1], (proc "contextless" (_v: Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(f.style), f.stretch[0], f.stretch[1])
+	_, _ = fmt.write(&sb, "{}|{}-{}|{}|{:g}-{:g}", f.family, f.weight[0], f.weight[1], (proc "contextless" (_v: Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(f.style), f.stretch[0], f.stretch[1])
 
-	for s in f.sources { fmt.write(&sb, "|{}{}", s.url, s.name) }
+	for s in f.sources { _, _ = fmt.write(&sb, "|{}{}", s.url, s.name) }
 
-	for r in f.unicode_range { fmt.write(&sb, "|{:x}-{:x}", r[0], r[1]) }
+	for r in f.unicode_range { _, _ = fmt.write(&sb, "|{:x}-{:x}", r[0], r[1]) }
 
 	f.key = strings.to_string(&sb)
 	return f, true
@@ -145,8 +145,8 @@ face_family :: proc(vs: []css.Value, a: Allocator = context.allocator) -> (strin
 	for v in vs {
 		if css.is_ws_value(v) do continue
 		if !tok_is(v, .Ident) do return "", false
-		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ' ') }
-		strings.builder_write_string(&sb, v.tok.text)
+		if strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, ' ') }
+		_, _ = strings.builder_write_string(&sb, v.tok.text)
 	}
 
 	name := strings.to_string(&sb)
@@ -213,7 +213,7 @@ face_sources :: proc(vs: []css.Value, a: Allocator = context.allocator) -> ([]Fo
 		if !valid do continue
 		src.supported = font_format_supported(src.format)
 		if src.kind == .Local { src.supported = true }
-		collections.array_append(&out, src)
+		_ = collections.array_append(&out, src)
 	}
 
 	if out.count == 0 do return nil, false
@@ -273,7 +273,7 @@ parse_unicode_range :: proc(raw: string, a: Allocator = context.allocator) -> ([
 			lo, ok1 := strconv.parse_u64(body[:dash], 16)
 			hi, ok2 := strconv.parse_u64(body[dash + 1:], 16)
 			if !ok1 || !ok2 || len(body[:dash]) > 6 || len(body[dash + 1:]) > 6 || lo > hi || hi > 0x10FFFF { return nil, false }
-			collections.array_append(&out, [2]u32 {u32(lo), u32(hi)})
+			_ = collections.array_append(&out, [2]u32 {u32(lo), u32(hi)})
 			continue
 		}
 		if len(body) == 0 || len(body) > 6 do return nil, false
@@ -287,12 +287,12 @@ parse_unicode_range :: proc(raw: string, a: Allocator = context.allocator) -> ([
 			lo, ok1 := strconv.parse_u64(lo_s, 16)
 			hi, ok2 := strconv.parse_u64(hi_s, 16)
 			if !ok1 || !ok2 do return nil, false
-			collections.array_append(&out, [2]u32 {u32(lo), u32(min(hi, 0x10FFFF))})
+			_ = collections.array_append(&out, [2]u32 {u32(lo), u32(min(hi, 0x10FFFF))})
 			continue
 		}
 		v, ok := strconv.parse_u64(body, 16)
 		if !ok || v > 0x10FFFF do return nil, false
-		collections.array_append(&out, [2]u32 {u32(v), u32(v)})
+		_ = collections.array_append(&out, [2]u32 {u32(v), u32(v)})
 	}
 
 	return collections.array_to_slice(&out), true

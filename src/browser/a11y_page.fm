@@ -187,7 +187,7 @@ page_a11y_frame :: proc(app: ^App) {
 @(private = "file")
 focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 	out := collections.array_make(^page.Page, 4, context.temp_allocator)
-	collections.append(&out, top)
+	_ = collections.append(&out, top)
 	target := keyboard_of(app).frame
 	if target == nil || target == top do return collections.to_slice(&out)
 	find :: proc(p, target: ^page.Page, out: ^collections.Array(^page.Page)) -> bool {
@@ -195,7 +195,7 @@ focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 
 		for n in page.frames_children(p) {
 			if n.page == nil do continue
-			collections.append(out, n.page)
+			_ = collections.append(out, n.page)
 			if n.page == target || find(n.page, target, out) do return true
 			(collections.pop(out) or_else {})
 		}
@@ -317,7 +317,7 @@ frame_doc_tree :: proc(pa: ^Page_A11y, p: ^page.Page, fv: ^Page_View) -> ^Doc_Tr
 
 	d := (memory.new(Doc_Tree, context.allocator) or_else nil)
 	d.page, d.tab, d.tree = p, fv.tab, tree
-	collections.append(&pa.frames, d)
+	_ = collections.append(&pa.frames, d)
 	return d
 }
 

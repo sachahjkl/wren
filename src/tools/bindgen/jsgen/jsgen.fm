@@ -164,16 +164,16 @@ Gen :: struct {
 }
 
 @(private)
-w :: proc(b: ^strings.Builder, format: string, args: ..any) { if len(args) == 0 { strings.builder_write_string(b, format) } else { fmt.write(b, format, ..args) } }
+w :: proc(b: ^strings.Builder, format: string, args: ..any) { if len(args) == 0 { _, _ = strings.builder_write_string(b, format) } else { _, _ = fmt.write(b, format, ..args) } }
 
 @(private)
 wl :: proc(b: ^strings.Builder, format: string, args: ..any) {
 	if len(args) == 0 {
-		strings.builder_write_string(b, format)
+		_, _ = strings.builder_write_string(b, format)
 	} else {
-		fmt.write(b, format, ..args)
+		_, _ = fmt.write(b, format, ..args)
 	}
-	strings.builder_write_byte(b, '\n')
+	_ = strings.builder_write_byte(b, '\n')
 }
 
 @(private)
@@ -203,23 +203,23 @@ generate :: proc(api: ^idl.Api, m: ^webidl.Model, raw_impls: []string, odin_pack
 		set_vals  = collections.array_make(Set_Val_Desc, 0, context.allocator),
 	}
 
-	for r in raw_impls { collections.set(&g.raw, r, true) }
+	for r in raw_impls { _ = collections.set(&g.raw, r, true) }
 
-	for d in collections.to_slice(&api.functions) { for imp in d.imports { collections.set(&g.imports, imp, d) } }
+	for d in collections.to_slice(&api.functions) { for imp in d.imports { _ = collections.set(&g.imports, imp, d) } }
 
 	// the interfaces of the table: those exposed in a window or a worker (pre-order kept)
 	for it in collections.to_slice(&m.ordered) {
 		if it.kind == .Callback_Interface && !has_constants(it) do continue
 		if !exposed_any(it.exposed) do continue
-		collections.set(&g.index_of, it.name, g.included.count)
-		collections.append(&g.included, it)
+		_ = collections.set(&g.index_of, it.name, g.included.count)
+		_ = collections.append(&g.included, it)
 	}
 
 	// pre-order is kept only if every parent is included too: an excluded parent breaks the range checks
 	for it in collections.to_slice(&g.included) {
 		if it.parent_ref != nil {
 			if _, ok := collections.get(&g.index_of, it.parent_ref.name); !ok {
-				collections.append(&g.problems, fmt.to_string("{} is exposed but its parent {} is not", it.name, it.parent_ref.name))
+				_ = collections.append(&g.problems, fmt.to_string("{} is exposed but its parent {} is not", it.name, it.parent_ref.name))
 			}
 		}
 	}
@@ -254,7 +254,7 @@ generate :: proc(api: ^idl.Api, m: ^webidl.Model, raw_impls: []string, odin_pack
 
 @(private)
 mark_supported :: proc(g: ^Gen, it: ^webidl.Interface) {
-	for cur := it; cur != nil; cur = cur.parent_ref { collections.set(&g.supported, cur.name, true) }
+	for cur := it; cur != nil; cur = cur.parent_ref { _ = collections.set(&g.supported, cur.name, true) }
 }
 
 @(private)
@@ -528,10 +528,10 @@ css_name :: proc(attr: string) -> string {
 	if attr == "cssFloat" do return "float"
 	if strings.contains(attr, "-") do return attr
 	b := strings.builder_make(0, context.temp_allocator)
-	if strings.has_prefix(attr, "webkit") { strings.builder_write_byte(&b, '-') }
+	if strings.has_prefix(attr, "webkit") { _ = strings.builder_write_byte(&b, '-') }
 
 	for c in transmute([]u8) attr {
-		if c >= 'A' && c <= 'Z' { strings.builder_write_byte(&b, '-'); strings.builder_write_byte(&b, c + 32) } else { strings.builder_write_byte(&b, c) }
+		if c >= 'A' && c <= 'Z' { _ = strings.builder_write_byte(&b, '-'); _ = strings.builder_write_byte(&b, c + 32) } else { _ = strings.builder_write_byte(&b, c) }
 	}
 
 	return strings.to_string(&b)
@@ -567,7 +567,7 @@ conv_of :: proc(g: ^Gen, t: ^webidl.Type) -> (c: Conv, iface: string) {
 		flat := collections.array_make(^webidl.Type, 0, context.temp_allocator)
 		flatten :: proc(g: ^Gen, t: ^webidl.Type, out: ^collections.Array(^webidl.Type)) {
 			rt := webidl.resolve(g.m, t)
-			if rt.kind == .Union { for a in rt.args { flatten(g, a, out) } } else { collections.append(out, rt) }
+			if rt.kind == .Union { for a in rt.args { flatten(g, a, out) } } else { _ = collections.append(out, rt) }
 		}
 		flatten(g, r, &flat)
 		all := true
@@ -642,18 +642,18 @@ widl_scalar_ok :: proc(c: Conv, t: idl.Type) -> bool {
 @(private)
 map_import :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, setter: bool) -> (ref: Glue_Ref, note: string, ok: bool) {
 	owners := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&owners, it.name)
-	if mb.from_mixin != "" { collections.append(&owners, mb.from_mixin) }
+	_ = collections.append(&owners, it.name)
+	if mb.from_mixin != "" { _ = collections.append(&owners, mb.from_mixin) }
 	names := collections.array_make(string, 0, context.temp_allocator)
 
 	for o in collections.to_slice(&owners) {
 		switch {
 		case setter:
-			collections.append_slice(&names, []string {fmt.temp("{}_set_{}", o, mb.name), fmt.temp("{}_set{}", o, cap1(mb.name)), fmt.temp("{}_{}_set", o, mb.name)})
+			_ = collections.append_slice(&names, []string {fmt.temp("{}_set_{}", o, mb.name), fmt.temp("{}_set{}", o, cap1(mb.name)), fmt.temp("{}_{}_set", o, mb.name)})
 		case mb.kind == .Attribute:
-			collections.append_slice(&names, []string {fmt.temp("{}_{}", o, mb.name), fmt.temp("{}_get_{}", o, mb.name), fmt.temp("{}_get{}", o, cap1(mb.name)), fmt.temp("{}_{}_get", o, mb.name)})
+			_ = collections.append_slice(&names, []string {fmt.temp("{}_{}", o, mb.name), fmt.temp("{}_get_{}", o, mb.name), fmt.temp("{}_get{}", o, cap1(mb.name)), fmt.temp("{}_{}_get", o, mb.name)})
 		case:
-			collections.append(&names, fmt.temp("{}_{}", o, mb.name))
+			_ = collections.append(&names, fmt.temp("{}_{}", o, mb.name))
 		}
 	}
 
@@ -661,7 +661,7 @@ map_import :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, setter: b
 		d      := collections.get(&g.imports, n) or_continue
 		f, why := emit_import_glue(g, it, mb, d, n, setter)
 		if f.fn != "" || f.magic_kind != 0 { return f, fmt.to_string("{}.{}", d.module.name, n), true }
-		collections.append(&g.problems, fmt.to_string("{}.{}{}: {}.{} exists but {}", it.name, mb.name, setter ?" (setter)": "", d.module.name, n, why))
+		_ = collections.append(&g.problems, fmt.to_string("{}.{}{}: {}.{} exists but {}", it.name, mb.name, setter ?" (setter)": "", d.module.name, n, why))
 	}
 
 	return {}, "", false
@@ -677,7 +677,7 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 	switch {
 	case setter:
 		c, i := conv_of(g, mb.type)
-		collections.append(&args, Glue_Arg {c, i, mb.type, nil})
+		_ = collections.append(&args, Glue_Arg {c, i, mb.type, nil})
 	case mb.kind == .Attribute:
 		result, result_iface = conv_of(g, mb.type)
 		result_nullable      = webidl.resolve(g.m, mb.type).nullable
@@ -685,7 +685,7 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 		for a in mb.args {
 			if a.variadic do return {}, "it is variadic"
 			c, i := conv_of(g, a.type)
-			collections.append(&args, Glue_Arg {c, i, a.type, a})
+			_ = collections.append(&args, Glue_Arg {c, i, a.type, a})
 		}
 
 		result, result_iface = conv_of(g, mb.type)
@@ -764,18 +764,18 @@ idl_int_bits :: proc(name: string) -> int {
 @(private)
 member_flags :: proc(_: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, mi: Member_Impl) -> string {
 	f := collections.array_make(string, 0, context.temp_allocator)
-	if webidl.attr_has(mb.attrs, "LegacyUnforgeable") || webidl.attr_has(it.attrs, "LegacyUnforgeable") { collections.append(&f, "WJ_F_UNFORGEABLE") }
-	if webidl.attr_has(mb.attrs, "Replaceable") { collections.append(&f, "WJ_F_REPLACEABLE") }
-	if webidl.attr_has(mb.attrs, "SameObject") && mi.kind != .Generic { collections.append(&f, "WJ_F_SAME_OBJECT") }
-	if webidl.attr_has(mb.attrs, "LegacyLenientThis") { collections.append(&f, "WJ_F_LENIENT_THIS") }
-	if webidl.attr_has(mb.attrs, "SecureContext") || webidl.attr_has(it.attrs, "SecureContext") { collections.append(&f, "WJ_F_SECURE") }
+	if webidl.attr_has(mb.attrs, "LegacyUnforgeable") || webidl.attr_has(it.attrs, "LegacyUnforgeable") { _ = collections.append(&f, "WJ_F_UNFORGEABLE") }
+	if webidl.attr_has(mb.attrs, "Replaceable") { _ = collections.append(&f, "WJ_F_REPLACEABLE") }
+	if webidl.attr_has(mb.attrs, "SameObject") && mi.kind != .Generic { _ = collections.append(&f, "WJ_F_SAME_OBJECT") }
+	if webidl.attr_has(mb.attrs, "LegacyLenientThis") { _ = collections.append(&f, "WJ_F_LENIENT_THIS") }
+	if webidl.attr_has(mb.attrs, "SecureContext") || webidl.attr_has(it.attrs, "SecureContext") { _ = collections.append(&f, "WJ_F_SECURE") }
 	e := webidl.member_exposure(it, mb)
 	// realms that have the interface but not this member
-	if .Window in it.exposed && .Window not_in e { collections.append(&f, "WJ_F_NOT_WINDOW") }
-	if .Dedicated_Worker in it.exposed && .Dedicated_Worker not_in e { collections.append(&f, "WJ_F_NOT_DEDICATED") }
-	if .Shared_Worker in it.exposed && .Shared_Worker not_in e { collections.append(&f, "WJ_F_NOT_SHARED") }
-	if .Service_Worker in it.exposed && .Service_Worker not_in e { collections.append(&f, "WJ_F_NOT_SERVICE") }
-	if mi.kind != .None && !mb.readonly && mb.kind == .Attribute && mi.set_kind == .None { collections.append(&f, "WJ_F_SETTER_UNSUPPORTED") }
+	if .Window in it.exposed && .Window not_in e { _ = collections.append(&f, "WJ_F_NOT_WINDOW") }
+	if .Dedicated_Worker in it.exposed && .Dedicated_Worker not_in e { _ = collections.append(&f, "WJ_F_NOT_DEDICATED") }
+	if .Shared_Worker in it.exposed && .Shared_Worker not_in e { _ = collections.append(&f, "WJ_F_NOT_SHARED") }
+	if .Service_Worker in it.exposed && .Service_Worker not_in e { _ = collections.append(&f, "WJ_F_NOT_SERVICE") }
+	if mi.kind != .None && !mb.readonly && mb.kind == .Attribute && mi.set_kind == .None { _ = collections.append(&f, "WJ_F_SETTER_UNSUPPORTED") }
 	if f.count == 0 do return "0"
 	return (strings.join(collections.to_slice(&f), " | ", context.temp_allocator) or_else "")
 }

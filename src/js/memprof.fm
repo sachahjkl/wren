@@ -47,7 +47,7 @@ print_profile :: proc(inst: ^wasm.Instance, label: string) -> bool {
 	if !wasm.has_export(inst, "wj_heap_profile") || prof_field(inst, 0) < 0 { return false }
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for n, i in PROF_SIZES { fmt.write(&b, " {}={}", n, prof_field(inst, 1000 + i)) }
+	for n, i in PROF_SIZES { _, _ = fmt.write(&b, " {}={}", n, prof_field(inst, 1000 + i)) }
 
 	_ = os.write_standard_error(fmt.temp("PROF [{}] sizeof:{}; linear memory {} KiB\n", label, strings.to_string(&b), wasm.memory_bytes(inst) / 1024))
 	_ = os.write_standard_error(fmt.temp("PROF {:<14} {:9} {:11} {:11} {:11}\n", "row", "count", "cell B", "extra B", "slack B"))

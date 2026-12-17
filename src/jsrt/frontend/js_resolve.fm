@@ -8,7 +8,7 @@
 
 add_closure_var :: proc(s: ^Func_Def, closure_type: Closure_Type, var_idx: int, var_name: Atom, is_const, is_lexical: bool, var_kind: Var_Kind) -> int {
 	if s.closure_var.count >= JS_MAX_LOCAL_VARS do return -1
-	collections.append(&s.closure_var, Closure_Var {
+	_ = collections.append(&s.closure_var, Closure_Var {
 			.closure_type,
 			.is_const,
 			.is_lexical,
@@ -39,7 +39,7 @@ closure_search_range :: proc(fd: ^Func_Def, name: Atom) -> (from, to: int) {
 	for; ix.upto < fd.closure_var.count; ix.upto += 1 {
 		n := fd.closure_var.data[ix.upto].var_name
 		if n == A__var_ || n == A__arg_var_ || n == A__with_ { ix.mixed = true }
-		if !collections.has(&ix.names, n) { collections.set(&ix.names, n, i32(ix.upto)) }
+		if !collections.has(&ix.names, n) { _ = collections.set(&ix.names, n, i32(ix.upto)) }
 	}
 
 	if ix.mixed do return 0, fd.closure_var.count
@@ -78,11 +78,11 @@ can_opt_put_ref_value :: proc(bc_buf: []u8, pos: int) -> bool {
 // Bc_Out is the DynBuf the passes write into.
 Bc_Out :: collections.Array(u8)
 
-out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) { collections.append(bc, u8(v)) }
+out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) { _ = collections.append(bc, u8(v)) }
 
-out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) { collections.append_slice(bc, []u8 { u8(v), u8(v >> 8) }) }
+out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) { _ = collections.append_slice(bc, []u8 { u8(v), u8(v >> 8) }) }
 
-out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) { collections.append_slice(bc, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
+out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) { _ = collections.append_slice(bc, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
 
 optimize_scope_make_ref :: proc(_: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, ls: ^Label_Slot, pos_next0: int, get_op: int, var_idx: int) -> int {
 	pos_next := pos_next0
@@ -453,11 +453,10 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 				break
 			} else if (cv.var_name == A__var_ || cv.var_name == A__arg_var_ || cv.var_name == A__with_) && !is_pseudo_var {
 				is_with := cv.var_name == A__with_
-				i2: int
-				if fd != s {
-					i2 = get_closure_var(s, fd, .ref, idx1, cv.var_name, false, false, .normal)
+				i2: int = if fd != s {
+					get_closure_var(s, fd, .ref, idx1, cv.var_name, false, false, .normal)
 				} else {
-					i2 = idx1
+					idx1
 				}
 				out_u8(bc, opcode_number(.get_var_ref))
 				out_u16(bc, i2)

@@ -125,27 +125,27 @@ launch :: proc(o: Launch_Options, allocator: Allocator = context.temp_allocator)
 	// (a full path: the system does not start "build/wren.exe", a relative path with forward slashes)
 	exe := o.exe
 	if full, path_error := os.absolute_path(exe, context.temp_allocator); path_error == .None { exe = full }
-	collections.append_slice(&args, []string {exe, fmt.temp("--remote={}", name)})
+	_ = collections.append_slice(&args, []string {exe, fmt.temp("--remote={}", name)})
 	if profile != "" {
 		_ = os.make_directory_all(profile)
-		collections.append_slice(&args, []string {"--profile", profile})
+		_ = collections.append_slice(&args, []string {"--profile", profile})
 	}
-	if !o.single_instance { collections.array_append(&args, "--no-single-instance") }
+	if !o.single_instance { _ = collections.array_append(&args, "--no-single-instance") }
 	switch o.window {
-	case .Headless: collections.array_append(&args, "--headless")
-	case .Hidden: collections.array_append(&args, "--hidden")
+	case .Headless: _ = collections.array_append(&args, "--headless")
+	case .Hidden: _ = collections.array_append(&args, "--hidden")
 	case .Visible:
 	}
-	if o.dpi > 0 { collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
+	if o.dpi > 0 { _ = collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
 	// a Wren of a throwaway profile is for automation: it does not download the content blocker's lists (24 MB from the
 	// internet, 15 s after the start, a few seconds of CPU that a measure of an idle Wren takes for its own); a --pref given may turn it on
-	if l.temp { collections.append_slice(&args, []string { "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false" }) }
+	if l.temp { _ = collections.append_slice(&args, []string { "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false" }) }
 
-	for p in o.prefs { collections.append_slice(&args, []string { "--pref", p }) }
+	for p in o.prefs { _ = collections.append_slice(&args, []string { "--pref", p }) }
 
-	for e in o.extra { collections.array_append(&args, e) }
+	for e in o.extra { _ = collections.array_append(&args, e) }
 
-	if !o.no_address { collections.array_append(&args, "about:blank") }
+	if !o.no_address { _ = collections.array_append(&args, "about:blank") }
 	p, pid, started := process_start(collections.array_to_slice(&args), o.start)
 	if started != "" do return l, started
 	l.process, l.pid = p, pid

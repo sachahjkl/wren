@@ -86,7 +86,7 @@ ext_exec_new :: proc(x: ^Ext_Call, kind: Ext_Exec_Kind) -> ^Ext_Exec {
 	ex.image = extensions.image_retain(x.e.image)
 	ex.to    = x.to
 	if (r.execs.entries == nil) { r.execs = collections.map_make(u64, ^Ext_Exec, 0, context.allocator) }
-	collections.map_set(&r.execs, ex.id, ex)
+	_ = collections.map_set(&r.execs, ex.id, ex)
 	x.answered = true // (the record answers)
 	return ex
 }
@@ -99,14 +99,14 @@ ext_exec_end :: proc(ex: ^Ext_Exec, text: string) {
 	answer := text
 	if answer == "" && ex.kind == .Script {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&b, '[')
+		_ = strings.builder_write_byte(&b, '[')
 
 		for d, i in collections.array_to_slice(&ex.docs) {
-			if i > 0 { strings.builder_write_byte(&b, ',') }
-			fmt.write(&b, `{{"documentId":{},"frameId":{},"result":{}}}`, extensions.json_quote(d.document), d.frame, d.result != "" ?d.result: "null")
+			if i > 0 { _ = strings.builder_write_byte(&b, ',') }
+			_, _ = fmt.write(&b, `{{"documentId":{},"frameId":{},"result":{}}}`, extensions.json_quote(d.document), d.frame, d.result != "" ?d.result: "null")
 		}
 
-		strings.builder_write_byte(&b, ']')
+		_ = strings.builder_write_byte(&b, ']')
 		answer = strings.to_string(&b)
 	}
 	ext_answer(ex.to, answer)
@@ -158,7 +158,7 @@ ext_exec_context_gone :: proc(context_id: u64) {
 	if r.execs.count == 0 do return
 	ids := collections.array_make(u64, 4, context.temp_allocator)
 
-	for _me0 in r.execs.entries { if _me0.state != .Occupied do continue; id := _me0.key; ex := _me0.value; for d in collections.array_to_slice(&ex.docs) { if d.ctx == context_id { collections.array_append(&ids, id); break } } }
+	for _me0 in r.execs.entries { if _me0.state != .Occupied do continue; id := _me0.key; ex := _me0.value; for d in collections.array_to_slice(&ex.docs) { if d.ctx == context_id { _ = collections.array_append(&ids, id); break } } }
 
 	for id in collections.array_to_slice(&ids) {
 		ex := collections.map_get(&r.execs, id) or_continue
@@ -199,7 +199,7 @@ ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target)
 
 			if found == nil { return nil, fmt.temp("No frame with id {} in tab with id {}", id, t.tab_id) }
 			if !ext_doc_allowed(x.reg, x.e, found) do return nil, no_access
-			collections.array_append(&list, found)
+			_ = collections.array_append(&list, found)
 		}
 	case has_docs:
 		if all_frames { return nil, "Cannot specify both 'allFrames' and 'documentIds'." }
@@ -211,15 +211,15 @@ ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target)
 
 			if found == nil { return nil, fmt.temp("No document with id {} in tab with id {}", id, t.tab_id) }
 			if !ext_doc_allowed(x.reg, x.e, found) do return nil, no_access
-			collections.array_append(&list, found)
+			_ = collections.array_append(&list, found)
 		}
 	case all_frames:
 		if !ext_doc_allowed(x.reg, x.e, top) do return nil, no_access
 
-		for q in all { if ext_doc_allowed(x.reg, x.e, q) { collections.array_append(&list, q) } }
+		for q in all { if ext_doc_allowed(x.reg, x.e, q) { _ = collections.array_append(&list, q) } }
 	case:
 		if !ext_doc_allowed(x.reg, x.e, top) do return nil, no_access
-		collections.array_append(&list, top)
+		_ = collections.array_append(&list, top)
 	}
 	return collections.array_to_slice(&list), ""
 }
@@ -227,7 +227,7 @@ ext_injection_documents :: proc(x: ^Ext_Call, t: Ext_Scripting_Injection_Target)
 @(private = "file")
 ext_exec_add_docs :: proc(ex: ^Ext_Exec, docs: []^Page) {
 	for q in docs {
-		collections.array_append(&ex.docs, Ext_Exec_Doc {page = page_id(q), document = (strings.clone(ext_document_id(q), context.allocator) or_else ""), frame = ext_frame_id(q)})
+		_ = collections.array_append(&ex.docs, Ext_Exec_Doc {page = page_id(q), document = (strings.clone(ext_document_id(q), context.allocator) or_else ""), frame = ext_frame_id(q)})
 	}
 }
 
@@ -237,7 +237,7 @@ ext_exec_files :: proc(ex: ^Ext_Exec, e: ^extensions.Extension, files: []string)
 	for f in files {
 		n, ok := extensions.package_path_normalize(strings.trim_prefix(f, "/"), context.temp_allocator)
 		if !ok || !extensions.image_has_file(e.image, n) { return fmt.temp("Could not load file: '{}'.", f) }
-		collections.array_append(&ex.files, (strings.clone(n, context.allocator) or_else ""))
+		_ = collections.array_append(&ex.files, (strings.clone(n, context.allocator) or_else ""))
 	}
 
 	return ""
@@ -261,7 +261,7 @@ ext_exec_start :: proc(ex: ^Ext_Exec) {
 	reg     := ext_registry()
 	e       := extensions.registry_find(reg, ex.ext)
 	missing := collections.array_make(string, 4, context.temp_allocator)
-	if e != nil { for f in collections.array_to_slice(&ex.files) { if extensions.extension_source(e, f) == nil { collections.array_append(&missing, f) } } }
+	if e != nil { for f in collections.array_to_slice(&ex.files) { if extensions.extension_source(e, f) == nil { _ = collections.array_append(&missing, f) } } }
 	if missing.count == 0 {
 		loop := ext_loop()
 		if loop == nil { ext_exec_end(ex, "!the browser cannot do this now"); return }
@@ -368,13 +368,13 @@ ext_exec_in :: proc(ex: ^Ext_Exec, i: int, e: ^extensions.Extension, p: ^Page) {
 		texts := collections.array_make(string, 2, context.temp_allocator)
 		keys  := collections.array_make(string, 2, context.temp_allocator)
 		if ex.files.count == 0 {
-			collections.array_append(&texts, ex.css)
-			collections.array_append(&keys, ext_css_key(ex.css, ""))
+			_ = collections.array_append(&texts, ex.css)
+			_ = collections.array_append(&keys, ext_css_key(ex.css, ""))
 		}
 
 		for f in collections.array_to_slice(&ex.files) {
-			collections.array_append(&texts, string(extensions.extension_source(e, f)))
-			collections.array_append(&keys, ext_css_key("", f))
+			_ = collections.array_append(&texts, string(extensions.extension_source(e, f)))
+			_ = collections.array_append(&keys, ext_css_key("", f))
 		}
 
 		for k, n in collections.array_to_slice(&keys) {
@@ -428,11 +428,11 @@ ext_scripting_execute_script :: proc(x: ^Ext_Call, a: Ext_Scripting_Execute_Scri
 	args := "[]"
 	if list, has := inj.args.?; has {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&b, '[')
+		_ = strings.builder_write_byte(&b, '[')
 
-		for v, i in list { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_text(v)) }
+		for v, i in list { if i > 0 { _ = strings.builder_write_byte(&b, ',') }; _, _ = strings.builder_write_string(&b, extensions.json_text(v)) }
 
-		strings.builder_write_byte(&b, ']')
+		_ = strings.builder_write_byte(&b, ']')
 		args = strings.to_string(&b)
 	}
 	world := inj.world.? or_else "ISOLATED"
@@ -482,7 +482,7 @@ ext_registered_specs :: proc(e: ^extensions.Extension) -> collections.Array(exte
 		for p, k in cs.exclude_matches { x[k] = p.source }
 
 		s.matches, s.exclude_matches = m, x
-		collections.array_append(&out, s)
+		_ = collections.array_append(&out, s)
 	}
 
 	return out
@@ -546,9 +546,9 @@ ext_registered_commit :: proc(x: ^Ext_Call, specs: []extensions.Registered_Spec)
 	ex := ext_exec_new(x, .Register)
 
 	for s in specs {
-		for f in s.js { collections.array_append(&ex.files, (strings.clone(f, context.allocator) or_else "")) }
+		for f in s.js { _ = collections.array_append(&ex.files, (strings.clone(f, context.allocator) or_else "")) }
 
-		for f in s.css { collections.array_append(&ex.files, (strings.clone(f, context.allocator) or_else "")) }
+		for f in s.css { _ = collections.array_append(&ex.files, (strings.clone(f, context.allocator) or_else "")) }
 	}
 
 	ext_exec_start(ex)
@@ -562,7 +562,7 @@ ext_scripting_register_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Re
 
 		s: extensions.Registered_Spec
 		if e := ext_registered_apply(x, c, &s, false); e != "" { ext_fail(x, e); return }
-		collections.array_append(&specs, s)
+		_ = collections.array_append(&specs, s)
 	}
 
 	ext_registered_commit(x, collections.array_to_slice(&specs))
@@ -597,29 +597,29 @@ ext_filter_has :: proc(f: Maybe(Ext_Scripting_Content_Script_Filter), id: string
 
 ext_scripting_get_registered_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_Get_Registered_Content_Scripts_Args) {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '[')
+	_ = strings.builder_write_byte(&b, '[')
 	first := true
 	list :: proc(b: ^strings.Builder, key: string, items: []string) {
-		fmt.write(b, `,"{}":[`, key)
+		_, _ = fmt.write(b, `,"{}":[`, key)
 
-		for s, i in items { if i > 0 { strings.builder_write_byte(b, ',') }; strings.builder_write_string(b, extensions.json_quote(s)) }
+		for s, i in items { if i > 0 { _ = strings.builder_write_byte(b, ',') }; _, _ = strings.builder_write_string(b, extensions.json_quote(s)) }
 
-		strings.builder_write_byte(b, ']')
+		_ = strings.builder_write_byte(b, ']')
 	}
 	_ra_0 := ext_registered_specs(x.e); for s in collections.array_to_slice(&_ra_0) {
 		if !ext_filter_has(a.filter, s.id) do continue
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first   = false
 		run_at := s.run_at == .Document_Start ?"document_start": (s.run_at == .Document_End ?"document_end": "document_idle")
-		fmt.write(&b, `{{"id":{},"allFrames":{},"matchOriginAsFallback":{},"runAt":"{}","world":"{}","persistAcrossSessions":{}`, extensions.json_quote(s.id), jbool_text(s.all_frames), jbool_text(s.match_origin_as_fallback), run_at, s.world == .Main ?"MAIN": "ISOLATED", jbool_text(s.persist))
+		_, _ = fmt.write(&b, `{{"id":{},"allFrames":{},"matchOriginAsFallback":{},"runAt":"{}","world":"{}","persistAcrossSessions":{}`, extensions.json_quote(s.id), jbool_text(s.all_frames), jbool_text(s.match_origin_as_fallback), run_at, s.world == .Main ?"MAIN": "ISOLATED", jbool_text(s.persist))
 		list(&b, "matches", s.matches)
 		if len(s.exclude_matches) > 0 { list(&b, "excludeMatches", s.exclude_matches) }
 		if len(s.js) > 0 { list(&b, "js", s.js) }
 		if len(s.css) > 0 { list(&b, "css", s.css) }
-		strings.builder_write_byte(&b, '}')
+		_ = strings.builder_write_byte(&b, '}')
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
 
@@ -639,7 +639,7 @@ ext_scripting_unregister_content_scripts :: proc(x: ^Ext_Call, a: Ext_Scripting_
 	}
 	keep := collections.array_make(extensions.Registered_Spec, specs.count, context.temp_allocator)
 
-	for s in collections.array_to_slice(&specs) { if !ext_filter_has(a.filter, s.id) { collections.array_append(&keep, s) } }
+	for s in collections.array_to_slice(&specs) { if !ext_filter_has(a.filter, s.id) { _ = collections.array_append(&keep, s) } }
 
 	if !extensions.registered_set(&x.e.registered, collections.array_to_slice(&keep)) { ext_fail(x, "out of memory"); return }
 	ext_ok(x, "")

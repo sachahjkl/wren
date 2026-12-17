@@ -276,7 +276,7 @@ tree_culling_and_detail :: proc(t: ^testing.T) {
 		fs := text_size_step(px, 15)
 		testing.expect(t, fs <= px + 0.01 && fs >= prev, fmt.temp("{} {} {}", px, fs, prev))
 		prev = fs
-		collections.set(&sizes, fs, true)
+		_ = collections.set(&sizes, fs, true)
 	}
 
 	testing.expect(t, sizes.count < 40, fmt.temp("{}", sizes.count)) // (54 whole pixels in that range)

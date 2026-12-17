@@ -294,12 +294,12 @@ draw_grid :: proc(c: ^paint.Canvas, v: Logo_Variant, size, detail: int) {
 		for i := 0; f32(i) * minor < f32(size) / 2; i += 1 {
 			major := i % 4 == 0
 			if !major && minor < 7 do continue
-			collections.append(&lines, Line {round_even(f32(i) * minor), major ?70: 30})
+			_ = collections.append(&lines, Line {round_even(f32(i) * minor), major ?70: 30})
 		}
 	} else {
 		// 48: a coarse grid of four cells across
 		step := (hi - lo) / 4
-		collections.append_slice(&lines, []Line {Line {0, 60}, Line {round_even(step), 60}})
+		_ = collections.append_slice(&lines, []Line {Line {0, 60}, Line {round_even(step), 60}})
 	}
 	middle := size / 2
 

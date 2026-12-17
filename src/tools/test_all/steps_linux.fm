@@ -25,7 +25,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", transmute([]u8)("")) } // (package browser #loads the console launcher a Windows build makes)
 
 	for p in ([]string { "browser", "desktop", "e2e", "tools/e2e" }) {
-		collections.append(&t, Step {name = fmt.to_string("check (Windows): src/{}", p), actions = slice_of(Command {
+		_ = collections.append(&t, Step {name = fmt.to_string("check (Windows): src/{}", p), actions = slice_of(Command {
 						argv = check_command(fmt.temp("src/{}", p), "windows"),
 						pkg = fmt.to_string("src/{}", p)})})
 	}
@@ -33,7 +33,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	lint_steps(&t) // steps module: the lints of the sources
 
 	for p in CHECK {
-		collections.append(&t, Step {name = fmt.to_string("check: src/{}", p), actions = slice_of(Command {argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
+		_ = collections.append(&t, Step {name = fmt.to_string("check: src/{}", p), actions = slice_of(Command {argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
 	}
 
 	linux_unit :: proc(t: ^collections.Array(Step), p: string, defines: []string, label: string = "unit tests", suffix: string = "_test") {
@@ -41,10 +41,10 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		pkg      := fmt.to_string("src/{}", p)
 		out      := fmt.to_string("build/linux/{}{}", name, suffix)
 		all_defs := collections.array_make(string, len(defines) + 2, context.allocator)
-		collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
-		collections.append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
+		_ = collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
+		_ = collections.append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
 
-		for d in defines { collections.append(&all_defs, d) }
+		for d in defines { _ = collections.append(&all_defs, d) }
 
 		plan := tooling.formula_build_plan({
 				.pkg,
@@ -55,10 +55,10 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 				defines     = collections.to_slice(&all_defs),
 			}, context.allocator)
 		actions := collections.array_make(Action, 3, context.allocator)
-		collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
-		if len(plan.link_cmd) > 0 { collections.append(&actions, Command { argv = plan.link_cmd }) }
-		collections.append(&actions, Command {argv = strs(out), rule = .Says_Successful})
-		collections.append(t, Step {name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})
+		_ = collections.append(&actions, Command {argv = plan.compile_cmd, .pkg})
+		if len(plan.link_cmd) > 0 { _ = collections.append(&actions, Command { argv = plan.link_cmd }) }
+		_ = collections.append(&actions, Command {argv = strs(out), rule = .Says_Successful})
+		_ = collections.append(t, Step {name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})
 	}
 
 	for p in UNITS {

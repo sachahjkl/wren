@@ -322,9 +322,9 @@ api_host_navigation_entries :: proc(c: ^Call) -> string {
 	p         := c.page
 	list, cur := nav_entries(p)
 	b         := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{}\n", cur)
+	_, _ = fmt.write(&b, "{}\n", cur)
 
-	for e in list { fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ?1: 0, e.url) }
+	for e in list { _, _ = fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ?1: 0, e.url) }
 
 	return strings.to_string(&b)
 }
@@ -342,7 +342,7 @@ api_host_navigation_get_state :: proc(c: ^Call, key, id: i64) -> (string, Api_Er
 	for e in list {
 		if e.id != u64(key) do continue
 		if e.nav_id != u64(id) || !e.has_nav_state do return "", .Not_Found
-		return e.nav_state, .None
+		return e.nav_state
 	}
 
 	return "", .Not_Found
@@ -434,15 +434,15 @@ api_host_navigation_pending :: proc(c: ^Call) -> (string, Api_Error) {
 	if n.can_intercept { flags |= 8 }
 	if n.cancelable { flags |= 16 }
 	if n.has_state { flags |= 32 }
-	if dl, is_dl := n.download.?; is_dl { return fmt.temp("{} {} {} {} {} {}\n{}", int(n.type), flags | 64, 0, 0, -1, n.url, dl), .None }
+	if dl, is_dl := n.download.?; is_dl { return fmt.temp("{} {} {} {} {} {}\n{}", int(n.type), flags | 64, 0, 0, -1, n.url, dl) }
 	key, id, index: i64 = 0, 0, -1
 	if n.dest != nil { key, id, index = i64(n.dest.id), i64(n.dest.nav_id), i64(nav_index_of(p, n.dest)) }
-	return fmt.temp("{} {} {} {} {} {}", int(n.type), flags, key, id, index, n.url), .None
+	return fmt.temp("{} {} {} {} {} {}", int(n.type), flags, key, id, index, n.url)
 }
 
 // destination.getState() of the navigation being fired: Not_Found when it has none.
 api_host_navigation_pending_state :: proc(c: ^Call) -> (string, Api_Error) {
 	n := c.page.web.nav_pending
 	if n == nil || !n.has_state do return "", .Not_Found
-	return n.state, .None
+	return n.state
 }

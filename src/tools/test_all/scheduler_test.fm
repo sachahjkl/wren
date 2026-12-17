@@ -20,7 +20,7 @@ fmt :: #import "std:format"
 @(private = "file")
 fake_task :: proc(t: ^Task_Run) -> bool {
 	sync.mutex_lock(&order_lock); defer sync.mutex_unlock(&order_lock)
-	collections.append(&order, t.arg)
+	_ = collections.append(&order, t.arg)
 	return !strings.has_prefix(t.arg, "fail")
 }
 
@@ -46,7 +46,7 @@ table_scheduler :: proc(table: []Step, jobs: int, light: int) -> ^Scheduler {
 	cfg.jobs, cfg.light_jobs, cfg.step_timeout = jobs, light, STEP_TIMEOUT_SECONDS
 	steps := collections.array_make(^Step, len(table), context.allocator)
 
-	for &s in table { collections.append(&steps, &s) }
+	for &s in table { _ = collections.append(&steps, &s) }
 
 	durations: collections.Map(string, int)
 	s      := scheduler_make(cfg, collections.to_slice(&steps), &durations, (memory.new(Cache, context.allocator) or_else nil))
@@ -306,7 +306,7 @@ two_steps_never_share_a_log :: proc(t: ^testing.T) {
 	for s in build_table(&cfg) {
 		log := log_path_of(s.name)
 		testing.expectf(t, !collections.has(&seen, log), "{} and {} write the same log, {}", s.name, (collections.get(&seen, log) or_else {}), log)
-		collections.set(&seen, log, s.name)
+		_ = collections.set(&seen, log, s.name)
 	}
 }
 
@@ -319,11 +319,11 @@ every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
 	cfg  := Config {perf = true} // (the steps of -Perf too)
 	seen := collections.map_make(string, bool, 0, context.allocator)
-	collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
+	_ = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
 
 	for s in build_table(&cfg) {
 		for a in s.actions {
-			if c, ok := a.(Command); ok && c.tests_of != "" { collections.set(&seen, filepath.base_name(c.tests_of), true) }
+			if c, ok := a.(Command); ok && c.tests_of != "" { _ = collections.set(&seen, filepath.base_name(c.tests_of), true) }
 		}
 	}
 

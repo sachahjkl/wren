@@ -28,7 +28,7 @@ run :: proc(t: ^testing.T, o: Start_Options) -> (out, err: string) {
 a_child_has_its_folder_and_its_outputs_in_pipes :: proc(t: ^testing.T) {
 	dir, derr := os.make_directory_temp("", "wren-process-*", context.temp_allocator)
 	testing.expect(t, derr == .None)
-	defer os.remove(dir)
+	defer _ = os.remove(dir)
 	out, err := run(t, {cwd = dir, stdout = {pipe = true}, stderr = {pipe = true}})
 	testing.expect_value(t, strings.trim_space(out), dir)
 	testing.expect_value(t, strings.trim_space(err), "said-on-stderr")

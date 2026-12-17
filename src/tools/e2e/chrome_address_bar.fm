@@ -25,6 +25,7 @@ session :: #import "trame:testkit/session"
 // The history the bar reads, as a profile's would give it.
 @(private = "file")
 known_history :: proc(t: ^testing.T, w: ^Chrome_World) {
+	browser.app_pools_init(w.app, 1)
 	w.app.hcfg = browser.history_settings_from_prefs(&w.app.prefs)
 	now       := i64(time.instant_to_unix_nanoseconds(time.instant_now())) / i64(time.Millisecond)
 	id: u64
@@ -32,7 +33,7 @@ known_history :: proc(t: ^testing.T, w: ^Chrome_World) {
 	for k in KNOWN {
 		for _ in 0..<k.visits {
 			id += 1
-			collections.append(&w.app.ghist.visits, browser.Visit {.id, at_ms = now - i64(id) * VISIT_APART_MS, url = (strings.clone(k.url, context.allocator) or_else ""), title = (strings.clone(k.title, context.allocator) or_else "")})
+			_ = collections.append(&w.app.ghist.visits, browser.Visit {.id, at_ms = now - i64(id) * VISIT_APART_MS, url = (strings.clone(k.url, context.allocator) or_else ""), title = (strings.clone(k.title, context.allocator) or_else "")})
 		}
 	}
 

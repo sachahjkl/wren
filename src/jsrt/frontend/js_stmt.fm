@@ -206,7 +206,7 @@ move_code_to_end :: proc(s: ^Parse_State, pos_from, pos_to: int, first_label: in
 	offset     := fd.byte_code.count - pos_from
 
 	for i in 0..<chunk_size {
-		collections.append(&fd.byte_code, fd.byte_code.data[pos_from + i])
+		_ = collections.append(&fd.byte_code, fd.byte_code.data[pos_from + i])
 	}
 
 	for i in 0..<chunk_size {

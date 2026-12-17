@@ -597,11 +597,10 @@ mul_pow :: proc(a: ^Mpb, radix1: int, radix_shift: int, f_in: int, is_int: bool,
 			f         = -f
 			l        := (f + d - 1) / d
 			e_offset += l * LIMB_BITS
-			extra_bits: int
-			if !is_int {
-				extra_bits = max_int(e - mpb_floor_log2(a), 0)
+			extra_bits: int = if !is_int {
+				max_int(e - mpb_floor_log2(a), 0)
 			} else {
-				extra_bits = max_int(2 + e - e_offset, 0)
+				max_int(2 + e - e_offset, 0)
 			}
 			e_offset += extra_bits
 			mpb_shr_round(a, -(l * LIMB_BITS + extra_bits), .Zero)
@@ -868,11 +867,10 @@ dtoa :: proc(buf: [^]u8, d: f64, radix: int, n_digits: int, format: Format, exp_
 dtoa_output :: proc(buf: [^]u8, q_in: int, tmp1, _: ^Mpb, radix, radix1, radix_shift, P, E_in, n_digits: int, format: Format, exp_mode: Exp_Mode) -> int {
 	q := q_in
 	E := E_in
-	E_max: int
-	if format == .Fixed {
-		E_max = n_digits
+	E_max: int = if format == .Fixed {
+		n_digits
 	} else {
-		E_max = int(dtoa_max_digits_table[radix - 2]) + 4
+		int(dtoa_max_digits_table[radix - 2]) + 4
 	}
 	if exp_mode == .Enabled || (exp_mode == .Auto && (E <= -6 || E > E_max)) {
 		q += output_digits(buf[q:], tmp1, radix, P, 1)
@@ -1177,11 +1175,10 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 			expn = -expn
 		}
 		if !is_zero && expn_overflow {
-			a: u64
-			if exp_is_neg {
-				a = 0
+			a: u64 = if exp_is_neg {
+				0
 			} else {
-				a = u64(0x7ff) << 52
+				u64(0x7ff) << 52
 			}
 			a |= u64(is_neg) << 63
 			return transmute(f64) a, p, true

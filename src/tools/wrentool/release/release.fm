@@ -201,26 +201,27 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	symbols := fmt.temp("{}/symbols/{}-{}.map", DIST, name, fp)
 	_        = os.copy_file(map_file, symbols)
 	files   := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&files, exe)
+	_ = collections.append(&files, exe)
 	to_sign := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&to_sign, exe)
+	_ = collections.append(&to_sign, exe)
 	extras_dir := fmt.temp("{}/{}-extras", DIST, name)
 	if extras {
-		package_extras(extras_dir, version) or_return
-		collections.append(&to_sign, fmt.temp("{}/testserver.exe", extras_dir))
+		status := package_extras(extras_dir, version)
+		if status != 0 do return status
+		_ = collections.append(&to_sign, fmt.temp("{}/testserver.exe", extras_dir))
 	}
 	if !sign_files(collections.to_slice(&to_sign)) do return 1
 	if extras {
 		zip := fmt.temp("{}/{}-extras.zip", DIST, name)
 		_    = os.remove(zip)
 		if tooling.run({ command = { "tar", "-a", "-c", "-f", fmt.temp("../{}-extras.zip", name), "." }, dir = extras_dir }) != 0 { return fail("the extras cannot be zipped") }
-		collections.append(&files, zip)
+		_ = collections.append(&files, zip)
 	}
 	sums := strings.builder_make(0, context.temp_allocator)
 
 	for z in collections.to_slice(&files) {
 		sha, _ := toolbox.sha256_file(z)
-		fmt.write(&sums, "{}  {}\n", sha, filepath.base_name(z))
+		_, _ = fmt.write(&sums, "{}  {}\n", sha, filepath.base_name(z))
 		fi, _ := os.stat(z, context.temp_allocator)
 		_      = os.write_standard_output(fmt.to_string("packaged {} ({} MB)\n", z, fi.size / BYTES_PER_MB))
 	}
@@ -318,19 +319,19 @@ sign_files :: proc(files: []string) -> bool {
 
 	for file in files {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string {signtool, "sign", "/fd", "SHA256"})
+		_ = collections.append_slice(&cmd, []string {signtool, "sign", "/fd", "SHA256"})
 		if pfx != "" {
 			if !os.exists(pfx) { _ = os.write_standard_error(fmt.to_string("sign: SIGN_PFX points to nothing: {}\n", pfx)); return false }
-			collections.append_slice(&cmd, []string {"/f", pfx, "/p", env("SIGN_PFX_PASSWORD")}) // (the only place that sees it)
+			_ = collections.append_slice(&cmd, []string {"/f", pfx, "/p", env("SIGN_PFX_PASSWORD")}) // (the only place that sees it)
 		} else if service == "azure" {
 			if env("SIGN_AZURE_DLIB") == "" || env("SIGN_AZURE_METADATA") == "" { _ = os.write_standard_error("sign: SIGN_SERVICE=azure needs SIGN_AZURE_DLIB and SIGN_AZURE_METADATA\n"); return false }
-			collections.append_slice(&cmd, []string {"/dlib", env("SIGN_AZURE_DLIB"), "/dmdf", env("SIGN_AZURE_METADATA")})
+			_ = collections.append_slice(&cmd, []string {"/dlib", env("SIGN_AZURE_DLIB"), "/dmdf", env("SIGN_AZURE_METADATA")})
 		} else { _ = os.write_standard_error(fmt.to_string("sign: unknown SIGN_SERVICE '{}' (azure)\n", service)); return false }
-		collections.append_slice(&cmd, []string {"/tr", stamp, "/td", "SHA256", "/d", "Wren", "/du", SIGN_URL, file})
+		_ = collections.append_slice(&cmd, []string {"/tr", stamp, "/td", "SHA256", "/d", "Wren", "/du", SIGN_URL, file})
 		if tooling.run({ command = collections.to_slice(&cmd) }) != 0 { _ = os.write_standard_error(fmt.to_string("sign: signtool failed on {}\n", file)); return false }
 		// /pa checks the chain of trust; a test certificate has none: /pa is then left to what verify says of the content, the exit code of /all
 		verify := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&verify, []string {signtool, "verify", "/pa", "/all", file})
+		_ = collections.append_slice(&verify, []string {signtool, "verify", "/pa", "/all", file})
 		text, code := tooling.capture(collections.to_slice(&verify), allocator = context.temp_allocator)
 		if env("SIGN_TEST") == "1" {
 			if strings.contains(text, "SignTool Error: No signature found") || strings.contains(text, "does not match") { _ = os.write_standard_error(fmt.to_string("sign: {} has no good signature: {}\n", file, text)); return false }
@@ -522,16 +523,16 @@ run_notes :: proc(args: []string) -> int {
 	limit := tooling.flag_int(f, "-Limit", NOTES_LIMIT)
 	text  := strings.builder_make(0, context.temp_allocator)
 	if intro, err := os.read_entire_file(fmt.temp("docs/releases/{}.md", tag), context.temp_allocator); err == .None {
-		fmt.write(&text, "{}\n\n", strings.trim_right_space(string(intro)))
+		_, _ = fmt.write(&text, "{}\n\n", strings.trim_right_space(string(intro)))
 	}
 	cwd, _  := os.working_directory(context.temp_allocator)
 	section := ""
 	if s, has := changelog.section(cwd, strings.trim_prefix(tag, "v"), context.temp_allocator); has { section = strings.trim_space(s) }
 	if section != "" {
 		if strings.builder_len(&text) + len(section) + 2 <= limit {
-			fmt.write(&text, "{}\n\n", section)
+			_, _ = fmt.write(&text, "{}\n\n", section)
 		} else {
-			fmt.write(&text, "The full list of what this version changes is in [CHANGELOG.md](https://github.com/{}/blob/{}/CHANGELOG.md): too long for these notes.\n\n", REPOSITORY, tag)
+			_, _ = fmt.write(&text, "The full list of what this version changes is in [CHANGELOG.md](https://github.com/{}/blob/{}/CHANGELOG.md): too long for these notes.\n\n", REPOSITORY, tag)
 		}
 	}
 	prev_text, code := tooling.capture({"git", "describe", "--tags", "--abbrev=0", "--match", "v*", fmt.temp("{}^", ref)}, allocator = context.temp_allocator)
@@ -540,19 +541,19 @@ run_notes :: proc(args: []string) -> int {
 	subjects, log_code := tooling.capture({"git", "log", "--first-parent", "--reverse", "--format=%s", range_}, allocator = context.temp_allocator)
 	if log_code != 0 do return fail("git log", range_, "failed")
 	history := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
+	_, _ = fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
 
 	for s in (strings.split_lines(subjects, context.temp_allocator) or_else nil) {
 		line := strings.trim_right(s, "\r")
 		if line == "" || merge_of_main(line) do continue
-		fmt.write(&history, "- {}\n", shorten_subject(line, tooling.flag_int(f, "-MaxLine", NOTES_MAX_LINE)))
+		_, _ = fmt.write(&history, "- {}\n", shorten_subject(line, tooling.flag_int(f, "-MaxLine", NOTES_MAX_LINE)))
 	}
 
-	strings.builder_write_string(&history, "\n</details>\n")
+	_, _ = strings.builder_write_string(&history, "\n</details>\n")
 	if strings.builder_len(&text) + strings.builder_len(&history) <= limit {
-		strings.builder_write_string(&text, strings.to_string(&history))
+		_, _ = strings.builder_write_string(&text, strings.to_string(&history))
 	} else {
-		fmt.write(&text, "The changes since {} are in the history of the repository (`git log --first-parent {}`): too long for these notes.\n", prev, range_)
+		_, _ = fmt.write(&text, "The changes since {} are in the history of the repository (`git log --first-parent {}`): too long for these notes.\n", prev, range_)
 	}
 	body := strings.to_string(&text)
 	if len(body) > limit { // (the highlights alone are too long: cut at a line)

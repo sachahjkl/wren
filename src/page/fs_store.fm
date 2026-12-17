@@ -40,7 +40,7 @@ Fs_Root :: struct {
 	ensured:     bool, // Opfs: root directory created on disk
 }
 
-Fs_Error :: enum u8 { None, Not_Found, Type_Mismatch, Invalid_Name, Not_Allowed, Locked, Not_Empty, Quota, Io, Security }
+@(error) Fs_Error :: enum u8 { None, Not_Found, Type_Mismatch, Invalid_Name, Not_Allowed, Locked, Not_Empty, Quota, Io, Security }
 
 @(private)
 Fs_Lock :: struct { shared: int, exclusive: bool }
@@ -121,7 +121,7 @@ fs_encode_name :: proc(name: string, allocator: Allocator = context.allocator) -
 		plain := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || (c == '.' && i > 0 && i < len(name) - 1)
 		// (the first letter of a would-be device name is escaped: "con" -> "%63on")
 		if plain && i == 0 && fs_reserved_stem(name) { plain = false }
-		if plain { strings.builder_write_byte(&b, c) } else { strings.builder_write_byte(&b, '%'); strings.builder_write_byte(&b, HEX[c >> 4]); strings.builder_write_byte(&b, HEX[c & 15]) }
+		if plain { _ = strings.builder_write_byte(&b, c) } else { _ = strings.builder_write_byte(&b, '%'); _ = strings.builder_write_byte(&b, HEX[c >> 4]); _ = strings.builder_write_byte(&b, HEX[c & 15]) }
 	}
 
 	return strings.to_string(&b)
@@ -154,11 +154,11 @@ fs_decode_name :: proc(enc: string, allocator: Allocator = context.allocator) ->
 			if i + 2 >= len(enc) { collections.array_destroy(&b); return "", false }
 			h, l := hexv(enc[i + 1]), hexv(enc[i + 2])
 			if h < 0 || l < 0 { collections.array_destroy(&b); return "", false }
-			collections.array_append(&b, u8(h << 4 | l))
+			_ = collections.array_append(&b, u8(h << 4 | l))
 			i += 2
 			continue
 		}
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || (c == '.' && i > 0) { collections.array_append(&b, c); continue }
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || (c == '.' && i > 0) { _ = collections.array_append(&b, c); continue }
 		collections.array_destroy(&b)
 		return "", false
 	}
@@ -174,8 +174,8 @@ fs_decode_name :: proc(enc: string, allocator: Allocator = context.allocator) ->
 opfs_dir :: proc(profile_dir, key: string, allocator: Allocator = context.allocator) -> string {
 	if profile_dir == "" do return ""
 	b := strings.builder_make(0, allocator)
-	strings.builder_write_string(&b, profile_dir)
-	strings.builder_write_string(&b, "/opfs/")
+	_, _ = strings.builder_write_string(&b, profile_dir)
+	_, _ = strings.builder_write_string(&b, "/opfs/")
 	base.write_file_stem(&b, key)
 	return strings.to_string(&b)
 }
@@ -187,9 +187,9 @@ fs_opfs_root_register :: proc(profile_dir, key: string) -> (u64, Fs_Error) {
 	sync.mutex_lock(&the_pages.fs_store.mu)
 	defer sync.mutex_unlock(&the_pages.fs_store.mu)
 
-	for _me0 in the_pages.fs_store.roots.entries { if _me0.state != .Occupied do continue; id := _me0.key; r := _me0.value; if r.kind == .Opfs && r.dir == dir do return id, .None }
+	for _me0 in the_pages.fs_store.roots.entries { if _me0.state != .Occupied do continue; id := _me0.key; r := _me0.value; if r.kind == .Opfs && r.dir == dir do return id }
 
-	return fs_root_add_locked(.Opfs, key, dir, .Granted, .Granted), .None
+	return fs_root_add_locked(.Opfs, key, dir, .Granted, .Granted)
 }
 
 // Ensures an OPFS root's directory exists on disk (runs outside fs_store.mu, on a worker thread for async calls).
@@ -209,7 +209,7 @@ fs_opfs_root :: proc(profile_dir, key: string) -> (u64, Fs_Error) {
 	r, ok := fs_root(id)
 	if !ok do return 0, .Not_Found
 	if ee := fs_opfs_ensure_dir(r); ee != .None { return 0, ee }
-	return id, .None
+	return id
 }
 
 @(private)
@@ -259,7 +259,7 @@ fs_root_add_locked :: proc(kind: Fs_Root_Kind, key, dir: string, read, write: Fs
 		key = (strings.clone(key, pa) or_else ""), dir = (strings.clone(dir, pa) or_else ""),
 		.read, .write, usage = -1,
 	}
-	collections.map_set(&the_pages.fs_store.roots, r.id, r)
+	_ = collections.map_set(&the_pages.fs_store.roots, r.id, r)
 	return r.id
 }
 
@@ -277,6 +277,19 @@ fs_root :: proc(id: u64) -> (r: Fs_Root, ok: bool) {
 fs_set_permission :: proc(id: u64, write: bool, state: Fs_Permission) {
 	sync.mutex_lock(&the_pages.fs_store.mu)
 	defer sync.mutex_unlock(&the_pages.fs_store.mu)
+	fs_set_permission_locked(id, write, state)
+}
+
+@(private)
+fs_try_set_permission :: proc(id: u64, write: bool, state: Fs_Permission) -> bool {
+	if !sync.mutex_try_lock(&the_pages.fs_store.mu) do return false
+	defer sync.mutex_unlock(&the_pages.fs_store.mu)
+	fs_set_permission_locked(id, write, state)
+	return true
+}
+
+@(private = "file")
+fs_set_permission_locked :: proc(id: u64, write: bool, state: Fs_Permission) {
 	if r, ok := collections.map_get(&the_pages.fs_store.roots, id); ok {
 		if write { r.write = state; if state == .Granted { r.read = .Granted } } else { r.read = state }
 	}
@@ -285,17 +298,17 @@ fs_set_permission :: proc(id: u64, write: bool, state: Fs_Permission) {
 // The disk path of an entry of root `r` (the names checked: Invalid_Name for one that is not valid).
 fs_disk_path :: proc(r: Fs_Root, path: string, allocator: Allocator = context.temp_allocator) -> (string, Fs_Error) {
 	b := strings.builder_make(0, allocator)
-	strings.builder_write_string(&b, r.dir)
+	_, _ = strings.builder_write_string(&b, r.dir)
 	rest := path
 
 	for name in strings.split_iterator(&rest, "/") {
 		if name == "" do continue
 		if !fs_name_valid(name) || (r.kind == .Local && !fs_disk_name_valid(name)) { return "", .Invalid_Name }
-		strings.builder_write_byte(&b, '/')
-		strings.builder_write_string(&b, r.kind == .Opfs ?fs_encode_name(name, context.temp_allocator): name)
+		_ = strings.builder_write_byte(&b, '/')
+		_, _ = strings.builder_write_string(&b, r.kind == .Opfs ?fs_encode_name(name, context.temp_allocator): name)
 	}
 
-	return strings.to_string(&b), .None
+	return strings.to_string(&b)
 }
 
 // Stats an entry: for .Local roots, follows symlinks only on the user-granted root itself (`rel_path` empty) and uses
@@ -310,19 +323,19 @@ fs_stat_entry :: proc(r: Fs_Root, rel_path, disk_path: string) -> (os.File_Info,
 // read, write, list, or delete outside the granted folder.
 fs_disk_path_safe :: proc(r: Fs_Root, path: string, allocator: Allocator = context.temp_allocator) -> (full: string, err: Fs_Error) {
 	full = fs_disk_path(r, path, allocator) or_return
-	if r.kind != .Local do return full, .None
+	if r.kind != .Local do return full
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, r.dir)
+	_, _ = strings.builder_write_string(&b, r.dir)
 	rest := path
 
 	for name in strings.split_iterator(&rest, "/") {
 		if name == "" do continue
-		strings.builder_write_byte(&b, '/')
-		strings.builder_write_string(&b, name)
+		_ = strings.builder_write_byte(&b, '/')
+		_, _ = strings.builder_write_string(&b, name)
 		if fs_is_symlink(strings.to_string(&b)) do return "", .Security
 	}
 
-	return full, .None
+	return full
 }
 
 @(private)
@@ -346,7 +359,7 @@ fs_kind :: proc(root: u64, path: string) -> (is_dir: bool, err: Fs_Error) {
 	info, e := fs_stat_entry(r, path, p)
 	if e != .None do return false, .Not_Found
 	if r.kind == .Local && info.type == .Symlink do return false, .Security
-	return info.type == .Directory, .None
+	return info.type == .Directory
 }
 
 // getFileHandle / getDirectoryHandle(name, {create}): the child's path.
@@ -366,7 +379,7 @@ fs_get_entry :: proc(root: u64, dir_path, name: string, directory, create: bool)
 	if info, e := fs_stat_entry(r, child, p); e == .None {
 		if r.kind == .Local && info.type == .Symlink do return "", .Security
 		if (info.type == .Directory) != directory do return "", .Type_Mismatch
-		return child, .None
+		return child
 	}
 	if !create do return "", .Not_Found
 	if r.write != .Granted do return "", .Not_Allowed
@@ -375,9 +388,9 @@ fs_get_entry :: proc(root: u64, dir_path, name: string, directory, create: bool)
 	} else {
 		f, e := os.open(p, {.Write, .Create, .Excl})
 		if e != .None do return "", .Io
-		os.close(f)
+		_ = os.close(f)
 	}
-	return child, .None
+	return child
 }
 
 // removeEntry(name, {recursive}).
@@ -448,12 +461,12 @@ fs_list :: proc(root: u64, dir_path: string) -> (listing: string, err: Fs_Error)
 			if strings.has_suffix(name, ".crswap") do continue
 			if x.type == .Symlink || fs_is_symlink(x.fullpath) do continue
 		}
-		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, '\n') }
-		strings.builder_write_string(&b, x.type == .Directory ?"d\t": "f\t")
-		strings.builder_write_string(&b, name)
+		if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, '\n') }
+		_, _ = strings.builder_write_string(&b, x.type == .Directory ?"d\t": "f\t")
+		_, _ = strings.builder_write_string(&b, name)
 	}
 
-	return strings.to_string(&b), .None
+	return strings.to_string(&b)
 }
 
 // resolve(): the names from `a` down to `b` ("" for `b` == `a`), ok false when `b` is not under `a`.
@@ -480,8 +493,8 @@ fsh_resolve :: proc(root_a: u64, path_a: string, root_b: u64, path_b: string) ->
 		for part in strings.split_iterator(&rest, "/") {
 			n, good := fs_decode_name(part, context.temp_allocator)
 			if !good do return "", false
-			if strings.builder_len(&out) > 0 { strings.builder_write_byte(&out, '/') }
-			strings.builder_write_string(&out, n)
+			if strings.builder_len(&out) > 0 { _ = strings.builder_write_byte(&out, '/') }
+			_, _ = strings.builder_write_string(&out, n)
 		}
 
 		return strings.to_string(&out), true
@@ -593,7 +606,7 @@ fs_open :: proc(root: u64, path: string, keep: bool, sync_handle: bool) -> (open
 	l := (collections.map_get(&the_pages.fs_store.locks, key) or_else {})
 	if l.exclusive || (sync_handle && l.shared > 0) { sync.mutex_unlock(&the_pages.fs_store.mu); return 0, .Locked }
 	if sync_handle { l.exclusive = true } else { l.shared += 1 }
-	if _, had := collections.map_get(&the_pages.fs_store.locks, key); had { collections.map_set(&the_pages.fs_store.locks, key, l) } else { collections.map_set(&the_pages.fs_store.locks, (strings.clone(key, pa) or_else ""), l) }
+	if _, had := collections.map_get(&the_pages.fs_store.locks, key); had { _ = collections.map_set(&the_pages.fs_store.locks, key, l) } else { _ = collections.map_set(&the_pages.fs_store.locks, (strings.clone(key, pa) or_else ""), l) }
 	the_pages.fs_store.next += 1
 	id := the_pages.fs_store.next
 	sync.mutex_unlock(&the_pages.fs_store.mu)
@@ -624,9 +637,9 @@ fs_open :: proc(root: u64, path: string, keep: bool, sync_handle: bool) -> (open
 	if err != .None { fs_open_free(o, false); fs_unlock(root, path, sync_handle); return 0, err }
 	sync.mutex_lock(&the_pages.fs_store.mu)
 	if (the_pages.fs_store.opens.entries == nil) { the_pages.fs_store.opens = collections.map_make(u64, ^Fs_Open, 0, pa) }
-	collections.map_set(&the_pages.fs_store.opens, id, o)
+	_ = collections.map_set(&the_pages.fs_store.opens, id, o)
 	sync.mutex_unlock(&the_pages.fs_store.mu)
-	return id, .None
+	return id
 }
 
 @(private)
@@ -642,7 +655,7 @@ fs_unlock :: proc(root: u64, path: string, exclusive: bool) {
 		stored, _, _ := collections.remove_kv(&the_pages.fs_store.locks, key)
 		memory.free_string(stored, pa)
 	} else {
-		collections.map_set(&the_pages.fs_store.locks, key, l)
+		_ = collections.map_set(&the_pages.fs_store.locks, key, l)
 	}
 }
 
@@ -650,7 +663,7 @@ fs_unlock :: proc(root: u64, path: string, exclusive: bool) {
 fs_open_close_resources :: proc(o: ^Fs_Open, remove_temp: bool = true) {
 	pa := fs_alloc()
 	if o.file.kind != .Closed {
-		os.close(o.file)
+		_ = os.close(o.file)
 		o.file = {}
 	}
 	if o.temp != "" {
@@ -720,7 +733,7 @@ fs_write :: proc(id: u64, at: i64, data: []byte, max_bytes: i64) -> (int, Fs_Err
 		o.size = o.cursor
 		if o.sync_handle { o.base = o.size }
 	}
-	return n, .None
+	return n
 }
 
 // Reads into `into` from `at` (-1: the cursor), which moves past what was read.
@@ -732,11 +745,11 @@ fs_read :: proc(id: u64, at: i64, into: []byte) -> (int, Fs_Error) {
 	defer sync.mutex_unlock(&o.op_mu)
 	if o.closed || o.file.kind == .Closed do return 0, .Not_Found
 	pos := at >= 0 ?at: o.cursor
-	if pos >= o.size { o.cursor = pos; return 0, .None }
+	if pos >= o.size { o.cursor = pos; return 0 }
 	n, e := os.read_at(o.file, into[:min(i64(len(into)), o.size - pos)], pos)
 	if e != .None && n == 0 do return 0, .Io
 	o.cursor = pos + i64(n)
-	return n, .None
+	return n
 }
 
 fs_seek :: proc(id: u64, pos: i64) -> Fs_Error {
@@ -773,7 +786,7 @@ fs_size :: proc(id: u64) -> (i64, Fs_Error) {
 	sync.mutex_lock(&o.op_mu)
 	defer sync.mutex_unlock(&o.op_mu)
 	if o.closed do return 0, .Not_Found
-	return o.size, .None
+	return o.size
 }
 
 fs_flush :: proc(id: u64) -> Fs_Error {
@@ -809,7 +822,7 @@ fs_close :: proc(id: u64, commit: bool, max_bytes: i64) -> Fs_Error {
 			}
 		}
 		if err == .None {
-			os.close(o.file)
+			_ = os.close(o.file)
 			o.file = {}
 			if os.rename(o.temp, o.target) != .None {
 				err = .Io

@@ -67,8 +67,8 @@ api_host_frame_child_names :: proc(_: ^Call, navigable: u64) -> string {
 
 	for k, i in frames_document_tree_children(n.page) {
 		if k.name == "" do continue
-		if i > 0 && strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, 0) }
-		strings.builder_write_string(&sb, k.name)
+		if i > 0 && strings.builder_len(&sb) > 0 { _ = strings.builder_write_byte(&sb, 0) }
+		_, _ = strings.builder_write_string(&sb, k.name)
 	}
 
 	return strings.to_string(&sb)
@@ -138,7 +138,7 @@ api_host_frame_bridge_reply :: proc(c: ^Call) -> []u8 { return c.caller.bridge_r
 api_host_frame_adopt_node :: proc(c: ^Call, node: u64, into: u64) -> ([]u8, Api_Error) {
 	out, ok := frames_adopt(c, H(node), base.handle_tag(into))
 	if !ok { return nil, fail(c, .Security, "SecurityError: the node cannot be moved between these documents.") }
-	return out, .None
+	return out
 }
 
 api_host_frame_post_message :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string) -> Api_Error {
@@ -186,13 +186,13 @@ api_host_frame_open :: proc(c: ^Call, u: string, target_in: string, features: st
 		if u != "" {
 			if why := frames_navigate_from(p, n, href, false); why != "" {
 				log(p, .Error, (strings.concatenate([]string {"window.open: ", why}, context.temp_allocator) or_else ""))
-				return 0, .None
+				return 0
 			}
 		}
-		return noopener ?0: n.id, .None
+		return noopener ?0: n.id
 	}
 	n := auxiliary_open(p, href, target, feat)
-	return n != nil && n.opener != 0 ?n.id: 0, .None // (no opener: noopener, asked or imposed by the opener policy)
+	return n != nil && n.opener != 0 ?n.id: 0 // (no opener: noopener, asked or imposed by the opener policy)
 }
 
 api_host_frame_opener :: proc(_: ^Call, navigable: u64) -> u64 {

@@ -71,10 +71,6 @@ Profile_Writes :: struct {
 	hsts: host.Write_Health,
 }
 
-// At exit, before the last profile_save (profile_save with `force`): every file of the profile still waiting, of the shell
-// and of the pages, is written, and so is every later text, on this thread.
-profile_files_flush :: proc(app: ^App) { host.file_writer_flush(&app.writer) }
-
 profile_writes_destroy :: proc(w: ^Profile_Writes) {
 	host.profile_file_destroy(&w.prefs)
 	host.profile_file_destroy(&w.session)
@@ -86,7 +82,7 @@ profile_writes_destroy :: proc(w: ^Profile_Writes) {
 // The preferences, when the user's layer changed since the last text (profile_save): the text is made here, on the loop
 // thread that owns the registry, and the blocking pool writes it like any other profile file, so a slow disk never holds
 // the interface. A change made while it is written moves user_version again: the next save has it. A failed write is
-// tried again by the Profile_File, and at exit (profile_files_flush) what waits is written before the end.
+// tried again by the Profile_File. Shutdown drains the worker before closing the writer.
 profile_prefs_save :: proc(app: ^App, path: string) {
 	w := &app.recovery.writes
 	host.profile_file_init(&w.prefs, &app.writer, path, flush = true)
@@ -119,9 +115,7 @@ Stores_Job :: struct {
 	hsts_ok:     bool,
 }
 
-// The cookies and the HSTS hosts, when they changed (profile_save). With `force` (at exit, after profile_files_flush:
-// the writer is closing) written here and now;
-// otherwise copied here and written by the blocking pool, one write at a time.
+// At exit the final snapshot follows the previous write, including when both stores are empty.
 profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bool) {
 	if !app.cfg.persist_profile do return
 	w       := &app.recovery.writes
@@ -132,14 +126,7 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 			host.blocking_settle(&app.blocking)
 		}
 
-		now        := fetch.now_ms()
-		cookies_ok := host.file_put(&app.writer, cookie_path, transmute([]byte) cookies.serialize(jar, now, context.temp_allocator))
-		if cookies_ok { jar.dirty = false }
-		host.file_write_report(&app.writer, &w.cookies, cookie_path, cookies_ok, tell = false)
-		hsts_ok := host.file_put(&app.writer, hsts_path, transmute([]byte) fetch.hsts_serialize(hs, now, context.temp_allocator))
-		if hsts_ok { hs.dirty = false }
-		host.file_write_report(&app.writer, &w.hsts, hsts_path, hsts_ok, tell = false)
-		return
+		jar.dirty, hs.dirty = true, true
 	}
 	if w.stores_busy || (!jar.dirty && !hs.dirty) do return
 	job := (memory.new(Stores_Job, context.allocator) or_else nil)
@@ -152,7 +139,7 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 	if hs.dirty {
 		job.hsts, job.has_hsts = fetch.hsts_make(), true
 
-		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; collections.set(&job.hsts.hosts, (strings.clone(_me.key, job.hsts.allocator) or_else ""), _me.value) }
+		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; _ = collections.set(&job.hsts.hosts, (strings.clone(_me.key, job.hsts.allocator) or_else ""), _me.value) }
 
 		hs.dirty = false
 	}
@@ -172,7 +159,7 @@ stores_work :: proc(data: rawptr) {
 		// a jar of the copied cookies, only for cookies.serialize to read them (it reads nothing else of it)
 		tmp: cookies.Jar
 		tmp.cookies = collections.array_make(cookies.Cookie, len(j.jar), context.allocator)
-		collections.append_slice(&tmp.cookies, j.jar)
+		_ = collections.append_slice(&tmp.cookies, j.jar)
 		j.cookies_ok = host.file_put(&j.app.writer, j.cookie_path, transmute([]byte) cookies.serialize(&tmp, j.now_ms, context.temp_allocator))
 		collections.destroy(&tmp.cookies)
 	}

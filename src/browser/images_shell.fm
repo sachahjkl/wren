@@ -333,7 +333,7 @@ enforce_texture_budget :: proc(app: ^App) {
 	Aged :: struct { id, epoch: u64 }
 	aged := collections.array_make(Aged, app.images_shell.textures.count, context.temp_allocator)
 
-	for _me0 in app.images_shell.textures.entries { if _me0.state != .Occupied do continue; id := _me0.key; st := _me0.value; if st.epoch != app.images_shell.epoch { collections.append(&aged, Aged { id, st.epoch }) } }
+	for _me0 in app.images_shell.textures.entries { if _me0.state != .Occupied do continue; id := _me0.key; st := _me0.value; if st.epoch != app.images_shell.epoch { _ = collections.append(&aged, Aged { id, st.epoch }) } }
 
 	slice.sort_by(collections.to_slice(&aged), proc(a, b: Aged) -> bool { return a.epoch < b.epoch })
 
@@ -358,7 +358,7 @@ texture_for :: proc(id: u64, fp: page.Frame_Pixels) -> (Image_Texture, bool) {
 		st.bytes      = fp.width * fp.height * 4 * 4 / 3 // with mipmaps
 		st.generation = ~u64(0)
 		the_app.images_shell.bytes += st.bytes
-		collections.set(&the_app.images_shell.textures, id, st)
+		_ = collections.set(&the_app.images_shell.textures, id, st)
 	}
 	if st.generation != fp.generation || st.frame != fp.frame {
 		prof_begin(.Tex_Upload)
@@ -578,13 +578,13 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 		st.tex, st.w, st.h, st.premultiplied, st.mips = tex, bmp.w, bmp.h, premultiplied, mips
 		st.bytes = mips ?bmp.w * bmp.h * 4 * 4 / 3: bmp.w * bmp.h * 4
 		the_app.images_shell.bytes += st.bytes
-		collections.set(&the_app.images_shell.textures, v.id, st)
+		_ = collections.set(&the_app.images_shell.textures, v.id, st)
 		fresh = true
 	}
 	if fresh || st.generation != bmp.version {
 		rects := collections.array_make([4]int, 16, context.temp_allocator)
 		if fresh || !canvas2d.bitmap_has_dirty(bmp) {
-			collections.append(&rects, [4]int {0, 0, bmp.w, bmp.h})
+			_ = collections.append(&rects, [4]int {0, 0, bmp.w, bmp.h})
 		} else {
 			canvas2d.bitmap_dirty_rects(bmp, &rects)
 		}

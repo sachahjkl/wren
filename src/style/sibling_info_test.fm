@@ -14,13 +14,13 @@ fmt :: #import "std:format"
 sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 	for size in ([]int { 1, 2, 31, 32, 33, 34, 65, 100 }) {
 		sb := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&sb, "<div id=p>")
+		_, _ = strings.builder_write_string(&sb, "<div id=p>")
 
 		for i in 0..<size {
-			strings.builder_write_string(&sb, i % 3 == 0 ?"<b>x</b> ": "<i></i><!--c-->")
+			_, _ = strings.builder_write_string(&sb, i % 3 == 0 ?"<b>x</b> ": "<i></i><!--c-->")
 		}
 
-		strings.builder_write_string(&sb, "</div>")
+		_, _ = strings.builder_write_string(&sb, "</div>")
 		doc := dom.document_create(nil)
 		defer dom.document_destroy(doc)
 		html.parse_into(doc, doc.root, transmute([]byte) strings.to_string(&sb), 2_000_000)

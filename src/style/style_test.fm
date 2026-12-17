@@ -274,11 +274,11 @@ custom_properties :: proc(t: ^testing.T) {
 var_expansion_is_bounded :: proc(t: ^testing.T) {
 	// each level doubles the size of the previous one: 2^40 without a limit
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
+	_, _ = strings.builder_write_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
 
-	for i in 1..=40 { fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
+	for i in 1..=40 { _, _ = fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
 
-	strings.builder_write_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
+	_, _ = strings.builder_write_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "a").color, GREEN), "the document is still styled")
@@ -289,15 +289,15 @@ var_expansion_is_bounded :: proc(t: ^testing.T) {
 @(test)
 var_substitution_memory_is_per_element :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>:root { --a: ")
+	_, _ = strings.builder_write_string(&sb, "<style>:root { --a: ")
 
-	for _ in 0..<2_000 { strings.builder_write_string(&sb, "a b ") }
+	for _ in 0..<2_000 { _, _ = strings.builder_write_string(&sb, "a b ") }
 
-	strings.builder_write_string(&sb, "; --c: green } * { color: var(--a); margin: var(--a); background-color: var(--c) }</style><body>")
+	_, _ = strings.builder_write_string(&sb, "; --c: green } * { color: var(--a); margin: var(--a); background-color: var(--c) }</style><body>")
 
-	for _ in 0..<200 { strings.builder_write_string(&sb, "<div class=d></div>") }
+	for _ in 0..<200 { _, _ = strings.builder_write_string(&sb, "<div class=d></div>") }
 
-	strings.builder_write_string(&sb, "<p id=p></p></body>")
+	_, _ = strings.builder_write_string(&sb, "<p id=p></p></body>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "p").background_color, GREEN), "the document is styled")
@@ -691,12 +691,12 @@ settings_change_behaviour :: proc(t: ^testing.T) {
 @(test)
 hostile_stylesheets :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>")
+	_, _ = strings.builder_write_string(&sb, "<style>")
 
-	for i in 0..<50_000 { fmt.write(&sb, ".c{} {{ color: red }} ", i) }
+	for i in 0..<50_000 { _, _ = fmt.write(&sb, ".c{} {{ color: red }} ", i) }
 
-	strings.builder_write_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
-	strings.builder_write_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
+	_, _ = strings.builder_write_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
+	_, _ = strings.builder_write_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
 	s := settings_default()
 	s.max_rules_total        = 1000
 	s.max_selector_compounds = 8
@@ -745,13 +745,13 @@ partial_restyle_matches_a_full_pass :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ids    := []string {"c1", "t1", "p1", "b1", "n1", "u1", "l1", "l2", "l3", "d1", "i1", "a1", "x1", "bx1", "p2", "i2", "ti1", "u2", "bt1", "frag"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	collections.array_append(&states, State {})
+	_ = collections.array_append(&states, State {})
 
-	for id in ids { collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
+	for id in ids { _ = collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
 
-	for id in ids { collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
+	for id in ids { _ = collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
 
-	collections.append_slice(&states, []State {State {active = dom.find_by_id(f.doc, "bt1")}, State {target_id = "frag"}, State {hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State {}})
+	_ = collections.append_slice(&states, []State {State {active = dom.find_by_id(f.doc, "bt1")}, State {target_id = "frag"}, State {hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State {}})
 	reference_failures := 0
 
 	for st in collections.array_to_slice(&states) {
@@ -806,13 +806,13 @@ restyle_state_has :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ids    := []string {"c1", "p1", "a1", "c2", "a2", "b2", "l1", "l2", "l3", "r1", "ce1", "lb1", "w1", "i1", "s1", "h1", "hb1", "o1", "ob1"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	collections.array_append(&states, State {})
+	_ = collections.array_append(&states, State {})
 
-	for id in ids { collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
+	for id in ids { _ = collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
 
-	for id in ids { collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
+	for id in ids { _ = collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
 
-	collections.append_slice(&states, []State {State {hover = dom.find_by_id(f.doc, "a1")}, State {hover = dom.find_by_id(f.doc, "p1")}, State {hover = dom.find_by_id(f.doc, "l3")}, State {}})
+	_ = collections.append_slice(&states, []State {State {hover = dom.find_by_id(f.doc, "a1")}, State {hover = dom.find_by_id(f.doc, "p1")}, State {hover = dom.find_by_id(f.doc, "l3")}, State {}})
 
 	for st in collections.array_to_slice(&states) {
 		_, ok := restyle_state(f.eng, f.doc, f.st, st)
@@ -901,11 +901,11 @@ imports_are_bounded :: proc(t: ^testing.T) {
 @(test)
 counters_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
+	_, _ = strings.builder_write_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
 
-	for _ in 0..<300 { strings.builder_write_string(&sb, "<div>") }
+	for _ in 0..<300 { _, _ = strings.builder_write_string(&sb, "<div>") }
 
-	strings.builder_write_string(&sb, "<div id=deep></div>")
+	_, _ = strings.builder_write_string(&sb, "<div id=deep></div>")
 	s := settings_default()
 	s.counters_max_listed = 50
 	s.counters_max_ops    = 3

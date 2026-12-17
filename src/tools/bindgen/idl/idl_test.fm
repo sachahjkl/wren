@@ -24,7 +24,7 @@ module web {
 load_text :: proc(texts: ..string) -> ^Api {
 	files := collections.array_make(File_Source, 0, context.temp_allocator)
 
-	for t, i in texts { collections.append(&files, File_Source { name = i == 0 ?"a.widl": "b.widl", text = t }) }
+	for t, i in texts { _ = collections.append(&files, File_Source { name = i == 0 ?"a.widl": "b.widl", text = t }) }
 
 	return load(collections.to_slice(&files))
 }
@@ -40,7 +40,7 @@ expect_error :: proc(t: ^testing.T, want: string, texts: ..string, loc := #calle
 	if !found {
 		got := strings.builder_make(0, context.temp_allocator)
 
-		for d in collections.to_slice(&api.diags) { strings.builder_write_string(&got, d.msg); strings.builder_write_string(&got, "; ") }
+		for d in collections.to_slice(&api.diags) { _, _ = strings.builder_write_string(&got, d.msg); _, _ = strings.builder_write_string(&got, "; ") }
 
 		testing.expectf(t, false, "expected an error containing {:q}, got: {}", want, strings.to_string(&got), loc = loc)
 	}

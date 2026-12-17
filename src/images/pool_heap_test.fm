@@ -97,7 +97,7 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 
 	on_done :: proc(user: rawptr, j: ^Job) {
 		c := (^Ctx)(user)
-		collections.append(&c.delivered, j.tag)
+		_ = collections.append(&c.delivered, j.tag)
 		tag := j.tag
 		job_free(j)
 		if tag == 1 {
@@ -105,7 +105,7 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 			job_cancel(c.cancel_id)
 
 			for _ in 0..<64 {
-				collections.append(&c.extra_ports, port_open(nil, nil, nil))
+				_ = collections.append(&c.extra_ports, port_open(nil, nil, nil))
 			}
 		} else if tag == 3 {
 			// Close the draining port while one more job remains in the batch
@@ -132,8 +132,8 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 		j.port  = pid
 		j.state = .Finished
 		ids[i]  = j.id
-		collections.set(&d.live, j.id, j)
-		collections.append(&p.done, j)
+		_ = collections.set(&d.live, j.id, j)
+		_ = collections.append(&p.done, j)
 	}
 
 	p.posted = true

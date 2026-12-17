@@ -136,7 +136,7 @@ api_host_html_canvas_element_transfer_control :: proc(c: ^Call, canvas: Api_HTML
 	nb := canvas_backing_new(p, base.NIL_HANDLE, b.width, b.height)
 	nb.owner, o.backing, nb.placeholder = o, nb, ph
 	nb.read_freq = true
-	return h, .None
+	return h
 }
 
 // What travels in a message: the canvas's size and its placeholder. Taken, not adopted yet (any thread: under the lock).
@@ -160,12 +160,12 @@ api_host_offscreen_canvas_take_for_transfer :: proc(c: ^Call, canvas: Api_Offscr
 	b.placeholder  = nil // (its reference goes with the token)
 	sync.mutex_lock(&offscreen_tokens_mu)
 	if offscreen_tokens.allocator.procedure == nil { offscreen_tokens.allocator = base.process_allocator() }
-	collections.array_append(&offscreen_tokens, t)
+	_ = collections.array_append(&offscreen_tokens, t)
 	sync.mutex_unlock(&offscreen_tokens_mu)
 	b.owner   = nil
 	o.backing = nil
 	canvas_backing_free(b)
-	return u64(uintptr(t)), .None
+	return u64(uintptr(t))
 }
 
 api_host_offscreen_canvas_adopt_transfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
@@ -183,7 +183,7 @@ api_host_offscreen_canvas_adopt_transfer :: proc(c: ^Call, token: u64) -> (u64, 
 	b.owner, o.backing, b.placeholder = o, b, t.ph
 	b.read_freq = t.ph != nil
 	memory.free_ptr(t, base.process_allocator())
-	return h, .None
+	return h
 }
 
 // Process end: the tokens of messages never received.

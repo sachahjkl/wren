@@ -327,7 +327,7 @@ api_host_node_parent_element :: proc(c: ^Call, node: Api_Node) -> u64 {
 api_host_node_has_child_nodes :: proc(_: ^Call, node: Api_Node) -> bool { return node.data.first_child != base.NIL_HANDLE }
 
 api_host_node_node_value :: proc(_: ^Call, node: Api_Node) -> (string, Api_Error) {
-	if jd_is_char_data(node.data) do return node.data.text, .None
+	if jd_is_char_data(node.data) do return node.data.text
 	return "", .Not_Found
 }
 
@@ -341,7 +341,7 @@ api_host_node_text_content :: proc(c: ^Call, node: Api_Node) -> (string, Api_Err
 	case .Document, .Doctype: return "", .Not_Found
 	case .Fragment: if .As_Document in node.data.flags do return "", .Not_Found
 	}
-	return dom.text_content(c.page.doc, H(node.handle)), .None
+	return dom.text_content(c.page.doc, H(node.handle))
 }
 
 api_host_node_set_web_text_content :: proc(c: ^Call, node: Api_Node, value: string) -> Api_Error {
@@ -364,7 +364,7 @@ api_host_node_clone_node :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, 
 	if rn := dom.get(c.page.doc, dom.shadow_including_root(c.page.doc, H(node.handle))); rn == nil || !(rn.kind == .Fragment && (.Held in rn.flags)) {
 		custom_elements_cloned(c.page, h)
 	}
-	return u64(h), .None
+	return u64(h)
 }
 
 api_host_document_import_node_copy :: proc(c: ^Call, node: Api_Node, deep: bool) -> (u64, Api_Error) {
@@ -374,7 +374,7 @@ api_host_document_import_node_copy :: proc(c: ^Call, node: Api_Node, deep: bool)
 	scripts_cloned(c.page, H(node.handle), h)
 	content_handlers_cloned(c.page, h)
 	custom_elements_cloned(c.page, h)
-	return u64(h), .None
+	return u64(h)
 }
 
 api_host_node_is_equal_node :: proc(c: ^Call, node: Api_Node, other: Api_Node) -> bool {
@@ -429,10 +429,10 @@ api_host_node_lookup_prefix :: proc(c: ^Call, node: Api_Node, namespace: Maybe(s
 	d := c.page.doc
 
 	for el := lookup_element_of(d, H(node.handle)); el != base.NIL_HANDLE; {
-		if dom.ns_uri(d, el) == ns && dom.ns_prefix(d, el) != "" { return dom.ns_prefix(d, el), .None }
+		if dom.ns_uri(d, el) == ns && dom.ns_prefix(d, el) != "" { return dom.ns_prefix(d, el) }
 
 		for a in dom.get(d, el).attrs {
-			if a.ns == dom.ATTR_NS_XMLNS && dom.attr_prefix(a) == "xmlns" && a.value == ns { return dom.attr_local(a), .None }
+			if a.ns == dom.ATTR_NS_XMLNS && dom.attr_prefix(a) == "xmlns" && a.value == ns { return dom.attr_local(a) }
 		}
 
 		n := dom.get(d, el)
@@ -446,7 +446,7 @@ api_host_node_lookup_namespace_uri :: proc(c: ^Call, node: Api_Node, prefix: May
 	p, _    := prefix.?
 	uri, ok := locate_namespace(c.page.doc, H(node.handle), p)
 	if !ok || uri == "" do return "", .Not_Found
-	return uri, .None
+	return uri
 }
 
 api_host_node_is_default_namespace :: proc(c: ^Call, node: Api_Node, namespace: Maybe(string)) -> bool {
@@ -713,13 +713,13 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 
 			i += 8
 			if dom.get(d, H(h)) == nil do return out, false
-			collections.array_append(&out, H(h))
+			_ = collections.array_append(&out, H(h))
 		case 1:
 			if i + 4 > len(items) do return out, false
 			n := int(u32(items[i]) | u32(items[i + 1]) << 8 | u32(items[i + 2]) << 16 | u32(items[i + 3]) << 24)
 			i += 4
 			if n > len(items) - i || !base.utf8_valid(string(items[i:i + n])) { return out, false }
-			collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
+			_ = collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
 			i += n
 		case:
 			return out, false
@@ -734,8 +734,8 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 @(private)
 convert_nodes :: proc(c: ^Call, nodes: []base.Handle) -> (base.Handle, Api_Error) {
 	d := c.page.doc
-	if len(nodes) == 0 do return base.NIL_HANDLE, .None
-	if len(nodes) == 1 do return nodes[0], .None
+	if len(nodes) == 0 do return base.NIL_HANDLE
+	if len(nodes) == 1 do return nodes[0]
 	frag := dom.create_fragment(d)
 
 	for n in nodes {
@@ -745,7 +745,7 @@ convert_nodes :: proc(c: ^Call, nodes: []base.Handle) -> (base.Handle, Api_Error
 		}
 	}
 
-	return frag, .None
+	return frag
 }
 
 // The nodes made for an operation that failed: those nobody holds go.
@@ -909,11 +909,11 @@ replace_data :: proc(c: ^Call, h: base.Handle, offset, count: u32, data: string)
 }
 
 api_host_character_data_substring_data :: proc(c: ^Call, node: Api_Node, offset: u32, count: u32) -> (string, Api_Error) {
-	if !jd_is_char_data(node.data) do return "", .None
+	if !jd_is_char_data(node.data) do return ""
 	t        := node.data.text
 	a, b, ok := base.utf16_range(t, int(offset), int(count))
 	if !ok { return "", fail(c, .Index_Size, "The offset is greater than the node's length.") }
-	return t[a:b], .None
+	return t[a:b]
 }
 
 api_host_character_data_append_data :: proc(c: ^Call, node: Api_Node, data: string) {
@@ -947,7 +947,7 @@ api_host_text_split_text :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64,
 		dom.insert_before(d, parent, nt, dom.get(d, h).next)
 	}
 	dom.set_data(d, h, head)
-	return u64(nt), .None
+	return u64(nt)
 }
 
 api_host_text_whole_text :: proc(c: ^Call, node: Api_Node) -> string {
@@ -959,7 +959,7 @@ api_host_text_whole_text :: proc(c: ^Call, node: Api_Node) -> string {
 
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { strings.builder_write_string(&b, dom.get(d, s).text) }
+	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { _, _ = strings.builder_write_string(&b, dom.get(d, s).text) }
 
 	return strings.to_string(&b)
 }
@@ -998,7 +998,7 @@ api_host_document_create_element_checked :: proc(c: ^Call, local_name: string) -
 		h = dom.create_element(d, local_name)
 	}
 	custom_elements_created(c.page, h) // a defined name: constructed before createElement returns
-	return u64(h), .None
+	return u64(h)
 }
 
 // A script's new node in `d`: refused (QuotaExceededError) once the document holds javascript.dom.max_nodes nodes or
@@ -1014,7 +1014,7 @@ api_host_document_create_element_inert :: proc(c: ^Call, local_name: string) -> 
 	if d == nil do return 0, no_document(c)
 	if !valid_element_name(local_name) { return 0, fail(c, .Invalid_Character, "The tag name provided is not a valid name.") }
 	if e := create_quota(c, d, len(local_name)); e != .None { return 0, e }
-	return u64(dom.create_element(d, local_name)), .None
+	return u64(dom.create_element(d, local_name))
 }
 
 // DOM "validate and extract": namespace, prefix and local name of a qualified name (the prefix is what comes before
@@ -1043,12 +1043,12 @@ api_host_document_create_element_ns_checked :: proc(c: ^Call, namespace: Maybe(s
 	if d == nil do return 0, no_document(c)
 	ns, prefix, local := validate_and_extract(c, namespace, qualified_name, true) or_return
 	if e := create_quota(c, d, len(qualified_name)); e != .None { return 0, e }
-	if dom.is_xml_document(dom.get(d, d.root)) { return u64(xml_create_element(d, ns, prefix, local)), .None }
+	if dom.is_xml_document(dom.get(d, d.root)) { return u64(xml_create_element(d, ns, prefix, local)) }
 	h := dom.create_element_ns(d, local, dom.namespace_of(ns), ns, prefix)
 	// the local name as given (createElementNS lower-cases nothing); an SVG name in its own case stays the browser's
 	// lower-case form, that the bindings give its case back
 	if n := dom.get(d, h); n.name != local && !(n.ns == .SVG && svg_case(SVG_ELEMENTS, n.name) == local) { dom.set_name(n, local) }
-	return u64(h), .None
+	return u64(h)
 }
 
 api_host_document_validate_attribute_ns :: proc(c: ^Call, namespace: Maybe(string), qualified_name: string) -> Api_Error {
@@ -1060,14 +1060,14 @@ api_host_document_create_document_fragment :: proc(c: ^Call) -> (u64, Api_Error)
 	d := jd_doc(c)
 	if d == nil do return 0, no_document(c)
 	if e := create_quota(c, d, 0); e != .None { return 0, e }
-	return u64(dom.create_fragment(d)), .None
+	return u64(dom.create_fragment(d))
 }
 
 api_host_document_create_comment :: proc(c: ^Call, data: string) -> (u64, Api_Error) {
 	d := jd_doc(c)
 	if d == nil do return 0, no_document(c)
 	if e := create_quota(c, d, len(data)); e != .None { return 0, e }
-	return u64(dom.create_comment(d, data)), .None
+	return u64(dom.create_comment(d, data))
 }
 
 api_host_document_adopt_node :: proc(c: ^Call, document: Api_Node, node: Api_Node) -> (u64, Api_Error) {
@@ -1077,7 +1077,7 @@ api_host_document_adopt_node :: proc(c: ^Call, document: Api_Node, node: Api_Nod
 	if node.data.parent != base.NIL_HANDLE { dom.detach(d, H(node.handle)) }
 	to := (.As_Document in document.data.flags) ?H(document.handle): base.NIL_HANDLE
 	if dom.get(d, H(node.handle)).doc != to { dom.set_node_document(d, H(node.handle), to) }
-	return node.handle, .None
+	return node.handle
 }
 
 api_host_document_document_uri :: proc(c: ^Call, document: Api_Node) -> string {
@@ -1142,8 +1142,8 @@ collapse_ws :: proc(s: string) -> string {
 
 	for i in 0..<len(s) {
 		if is_ascii_ws(s[i]) { pending = strings.builder_len(&b) > 0; continue }
-		if pending { strings.builder_write_byte(&b, ' '); pending = false }
-		strings.builder_write_byte(&b, s[i])
+		if pending { _ = strings.builder_write_byte(&b, ' '); pending = false }
+		_ = strings.builder_write_byte(&b, s[i])
 	}
 
 	return strings.to_string(&b)
@@ -1157,7 +1157,7 @@ api_host_document_title :: proc(c: ^Call) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for ch := dom.get(d, t).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if n := dom.get(d, ch); n.kind == .Text { strings.builder_write_string(&b, n.text) }
+		if n := dom.get(d, ch); n.kind == .Text { _, _ = strings.builder_write_string(&b, n.text) }
 	}
 
 	return collapse_ws(strings.to_string(&b))
@@ -1234,7 +1234,7 @@ api_host_dom_implementation_create_html_document :: proc(c: ^Call, title: Maybe(
 		if t != "" { dom.append_child(d, te, dom.create_text(d, t)) }
 	}
 	dom.append_child(d, html, dom.create_element(d, "body"))
-	return u64(f), .None
+	return u64(f)
 }
 
 api_host_dom_implementation_create_document_type :: proc(c: ^Call, name: string, public_id: string, system_id: string) -> (u64, Api_Error) {
@@ -1246,7 +1246,7 @@ api_host_dom_implementation_create_document_type :: proc(c: ^Call, name: string,
 		if b := name[i]; is_ascii_ws(b) || b == 0 || b == '>' { return 0, fail(c, .Invalid_Character, "The doctype name provided is not a valid name.") }
 	}
 
-	return u64(dom.create_doctype(d, name, public_id, system_id)), .None
+	return u64(dom.create_doctype(d, name, public_id, system_id))
 }
 
 // The document element (0), head (1), body (2) or doctype (3) under a document node (the page's own, or one of

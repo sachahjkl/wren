@@ -293,8 +293,8 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	font_resolve(c, &info)
 	if c.pre != nil { pre_drain(c) } // the layout threads read the fonts: no growth while they run
 	fi := i32(c.l.fonts.count)
-	collections.append(&c.l.fonts, info)
-	if lasting { collections.set(&c.l.font_lookup, ck, fi) }
+	_ = collections.append(&c.l.fonts, info)
+	if lasting { _ = collections.set(&c.l.font_lookup, ck, fi) }
 	font_note(c, fi, key)
 	return fi
 }
@@ -303,10 +303,10 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 // an earlier pass's may name lists freed since.)
 @(private)
 font_note :: proc(c: ^Ctx, fi: i32, key: Font_Key) {
-	for c.font_keys.count <= int(fi) { collections.append(&c.font_keys, FONT_KEY_NONE) }
+	for c.font_keys.count <= int(fi) { _ = collections.append(&c.font_keys, FONT_KEY_NONE) }
 
 	c.font_keys.data[fi] = key
-	collections.append(&c.font_order, fi)
+	_ = collections.append(&c.font_order, fi)
 }
 
 // No font's key (a family count no list has).
@@ -394,7 +394,7 @@ anon_style :: proc(c: ^Ctx, parent: ^style.Computed, display: style.Display) -> 
 	anon_current_color(s)
 	s.border_width  = {}
 	s.outline_width = 0
-	collections.set(&c.anon_cs, key, s)
+	_ = collections.set(&c.anon_cs, key, s)
 	return s
 }
 

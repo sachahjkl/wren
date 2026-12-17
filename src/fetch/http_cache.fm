@@ -152,7 +152,7 @@ vary_block :: proc(resp: http.Headers, req: http.Headers) -> string {
 
 	for n in names {
 		v := httpcache.vary_value(req, n) or_continue
-		fmt.write(&sb, "{}: {}\r\n", n, v)
+		_, _ = fmt.write(&sb, "{}: {}\r\n", n, v)
 	}
 
 	return strings.to_string(&sb)
@@ -346,7 +346,7 @@ cache_serve :: proc(t: ^Task, c: ^httpcache.Cache, e: ^httpcache.Entry, outcome:
 		data = collections.to_slice(&cur.filtered)
 	}
 	if cur.collect {
-		collections.append_slice(&cur.collected, data)
+		_ = collections.append_slice(&cur.collected, data)
 	} else if len(data) > 0 {
 		ev := Event {kind = .Data, .data}
 		deliver(cur, &ev)
@@ -413,7 +413,7 @@ cache_on_response :: proc(t: ^Task) -> bool {
 		t.cache.body = collections.array_make(byte, 0, base.process_allocator())
 		if v, ok := http.get_header(t.raw_headers, "content-length"); ok {
 			if n, nok := strconv.parse_i64(strings.trim_space(v), 10); nok && n > 0 && n <= c.settings.max_entry_bytes {
-				collections.reserve(&t.cache.body, int(n))
+				_ = collections.reserve(&t.cache.body, int(n))
 			}
 		}
 	}
@@ -431,7 +431,7 @@ cache_on_data :: proc(t: ^Task, data: []byte) {
 		t.cache.body = nil
 		return
 	}
-	collections.append_slice(&t.cache.body, data)
+	_ = collections.append_slice(&t.cache.body, data)
 }
 
 // The response is complete: stored.
@@ -549,7 +549,7 @@ revalidate_in_background :: proc(t: ^Task, c: ^httpcache.Cache, resp: http.Heade
 		r.cookie_url = url.clone(t.target)
 		r.cookie_ctx = cookies.Context {site_context = site_context(t), http_api = true, partition = (strings.clone(cookie_partition(t), context.allocator) or_else "")}
 	}
-	collections.append(&l.revalidations, r)
+	_ = collections.append(&l.revalidations, r)
 	r.req = net.fetch(l.net, {
 			url = r.target, method = "GET", headers = join_headers(h^), on_event = revalidation_event, user = r,
 			collect = true, max_body = int(min(c.settings.max_entry_bytes, i64(max(int)))), priority = .Low,

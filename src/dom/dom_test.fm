@@ -252,8 +252,8 @@ invoke :: proc(user: rawptr, l: Listener, eh: base.Handle) -> bool {
 	case 3: label = "stop:"
 	case 4: label = "prevent:"
 	}
-	collections.append(&tr.log, label)
-	collections.append(&tr.log, n.name)
+	_ = collections.append(&tr.log, label)
+	_ = collections.append(&tr.log, n.name)
 	if l.user == 3 { e.stop = true }
 	if l.user == 4 { e.default_prevented = true }
 	return true
@@ -371,12 +371,12 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 		return x.to, x.to_dp
 	}
 	to_dp.invoke = proc(user: rawptr, l: Listener, event: base.Handle) -> bool {
-		collections.append(&(^Moved_Trace)(user).by_to, l.callback)
+		_ = collections.append(&(^Moved_Trace)(user).by_to, l.callback)
 		return true
 	}
 	from_dp.invoke = proc(user: rawptr, l: Listener, event: base.Handle) -> bool {
 		x := (^Moved_Trace)(user)
-		collections.append(&x.by_from, l.callback)
+		_ = collections.append(&x.by_from, l.callback)
 		moved := create_element(x.to, "n")
 		append_child(x.to, x.to.root, moved)
 
@@ -510,7 +510,7 @@ namespaced_attributes_beside_plain_ones :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	heard: collections.Array(string)
 	defer collections.destroy(&heard)
-	hooks_set(d, Hooks { user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { collections.append((^collections.Array(string))(user), name) } })
+	hooks_set(d, Hooks { user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { _ = collections.append((^collections.Array(string))(user), name) } })
 	el := create_element(d, "div")
 	append_child(d, d.root, el)
 	ns := attr_ns_of(d, "https://example.com/attributes")

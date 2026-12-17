@@ -87,7 +87,7 @@ emit :: proc(o: ^Out, text: string, class: Syn_Class) {
 	o.left -= len(t)
 	col    := syn_color(class)
 	if c, ok := o.col.?; ok && class == .Plain { col = c }
-	collections.append(&o.runs, Dt_Run {t, col})
+	_ = collections.append(&o.runs, Dt_Run {t, col})
 }
 
 @(private = "file")
@@ -298,7 +298,7 @@ tree_add :: proc(lines: ^collections.Array(Obj_Line), v: json.Value, depth: int)
 			if first { first = false; if strings.has_prefix(ln, val_str(o, "d")) do continue }
 			out := Out {runs = collections.array_make(Dt_Run, 2, context.temp_allocator), left = 400}
 			emit(&out, strings.trim_right_space(ln), .Comment)
-			collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
+			_ = collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
 			if lines.count >= CON_TREE_MAX do return
 		}
 	case "o":
@@ -322,7 +322,7 @@ tree_add :: proc(lines: ^collections.Array(Obj_Line), v: json.Value, depth: int)
 				emit(&out, ": ", .Punct)
 			}
 			render(&out, ps[1], true)
-			collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
+			_ = collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
 			if lines.count >= CON_TREE_MAX do return
 			tree_add(lines, ps[1], depth + 1)
 		}
@@ -330,7 +330,7 @@ tree_add :: proc(lines: ^collections.Array(Obj_Line), v: json.Value, depth: int)
 		if x := val_int(o, "x"); x > 0 {
 			out := Out {runs = collections.array_make(Dt_Run, 1, context.temp_allocator), left = 60}
 			emit(&out, fmt.temp("\u2026 {} more", x), .Comment)
-			collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
+			_ = collections.append(lines, Obj_Line {depth, collections.to_slice(&out.runs)})
 		}
 	}
 }
@@ -353,7 +353,7 @@ con_payload_table :: proc(root: json.Object) -> (t: Con_Table, ok: bool) {
 		render(&out, v, true)
 		b := strings.builder_make(0, context.temp_allocator)
 
-		for r in collections.to_slice(&out.runs) { strings.builder_write_string(&b, r.text) }
+		for r in collections.to_slice(&out.runs) { _, _ = strings.builder_write_string(&b, r.text) }
 
 		return strings.to_string(&b)
 	}

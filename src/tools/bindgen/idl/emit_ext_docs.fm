@@ -17,18 +17,18 @@ ext_doc_type :: proc(t: Ext_Type) -> string {
 @(private)
 ext_doc_gate :: proc(permission: string, contexts: Ext_Contexts, action: bool) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, permission != "" ?fmt.temp("permission `{}`", permission): "no permission")
-	strings.builder_write_string(&b, "; contexts: ")
+	_, _ = strings.builder_write_string(&b, permission != "" ?fmt.temp("permission `{}`", permission): "no permission")
+	_, _ = strings.builder_write_string(&b, "; contexts: ")
 	first := true
 
 	for k in Ext_Context_Kind {
 		if k not_in contexts do continue
-		if !first { strings.builder_write_string(&b, ", ") }
+		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
+		_, _ = strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
 	}
 
-	if action { strings.builder_write_string(&b, "; the manifest has an `action`") }
+	if action { _, _ = strings.builder_write_string(&b, "; the manifest has an `action`") }
 	return strings.to_string(&b)
 }
 
@@ -37,11 +37,11 @@ ext_doc_params :: proc(params: []Ext_Param) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for p, i in params {
-		if i > 0 { strings.builder_write_string(&b, ", ") }
-		if p.optional { strings.builder_write_string(&b, "optional ") }
-		strings.builder_write_string(&b, p.type.seq ?fmt.temp("{}[]", p.type.name): p.type.name)
-		strings.builder_write_byte(&b, ' ')
-		strings.builder_write_string(&b, p.name)
+		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+		if p.optional { _, _ = strings.builder_write_string(&b, "optional ") }
+		_, _ = strings.builder_write_string(&b, p.type.seq ?fmt.temp("{}[]", p.type.name): p.type.name)
+		_ = strings.builder_write_byte(&b, ' ')
+		_, _ = strings.builder_write_string(&b, p.name)
 	}
 
 	return strings.to_string(&b)
@@ -101,7 +101,7 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 		wl(&idx, "| [{}]({}.md) | {} | {} | {} |", ns.name, ns.name, ext_doc_gate(ns.permission, ns.contexts, ns.action), methods, events)
 	}
 
-	collections.append(&files, Doc_File {name = "README.md", text = out_text(&idx)})
+	_ = collections.append(&files, Doc_File {name = "README.md", text = out_text(&idx)})
 
 	for ns in collections.to_slice(&api.namespaces) {
 		o := out_make()
@@ -190,8 +190,8 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 					b := strings.builder_make(0, context.temp_allocator)
 
 					for v, i in it.values {
-						if i > 0 { strings.builder_write_string(&b, ", ") }
-						fmt.write(&b, "`\"{}\"`", v)
+						if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+						_, _ = fmt.write(&b, "`\"{}\"`", v)
 					}
 
 					wl(&o, "A string: {}. `chrome.{}.{}` names them.", strings.to_string(&b), ns.name, it.name)
@@ -203,8 +203,8 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 					b := strings.builder_make(0, context.temp_allocator)
 
 					for m, i in it.members {
-						if i > 0 { strings.builder_write_string(&b, " or ") }
-						strings.builder_write_string(&b, ext_doc_type(m))
+						if i > 0 { _, _ = strings.builder_write_string(&b, " or ") }
+						_, _ = strings.builder_write_string(&b, ext_doc_type(m))
 					}
 
 					wl(&o, "One of: {}.", strings.to_string(&b))
@@ -224,7 +224,7 @@ emit_ext_docs :: proc(api: ^Api) -> []Doc_File {
 				}
 			}
 		}
-		collections.append(&files, Doc_File {name = fmt.to_string("{}.md", ns.name), text = out_text(&o)})
+		_ = collections.append(&files, Doc_File {name = fmt.to_string("{}.md", ns.name), text = out_text(&o)})
 	}
 
 	return collections.to_slice(&files)

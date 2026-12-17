@@ -35,7 +35,7 @@ container_query_settled_gate_and_cached_containers :: proc(t: ^testing.T) {
 	// Updating container sizes invalidates settled state
 	sizes := collections.map_make(base.Handle, [2]f32, 2, context.temp_allocator)
 
-	for h in c1 { collections.map_set(&sizes, h, { 400, 200 }) }
+	for h in c1 { _ = collections.map_set(&sizes, h, { 400, 200 }) }
 
 	testing.expect(t, engine_set_container_sizes(f.eng, sizes), "new container sizes trigger update")
 	testing.expect(t, !engine_cq_settled(f.eng, fake_layout, 1, f.st.serial, 1), "size change clears settled gate")

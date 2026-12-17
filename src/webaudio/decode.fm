@@ -43,7 +43,7 @@ sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 	c.duration = duration
 
 	for t, i in tracks {
-		collections.append(&c.tracks, media.track_clone(t))
+		_ = collections.append(&c.tracks, media.track_clone(t))
 		if c.track < 0 && t.kind == .Audio { c.track = i }
 	}
 }
@@ -54,7 +54,7 @@ sink_sample :: proc(user: rawptr, track: int, s: media.Sample) {
 	c := (^Collector)(user)
 	s := s
 	if track != c.track { media.sample_destroy(&s); return }
-	collections.append(&c.samples, s)
+	_ = collections.append(&c.samples, s)
 }
 
 // A packet of the formats cut here.
@@ -66,14 +66,14 @@ add_packet :: proc(c: ^Collector, packet: []u8, pts: i64) {
 	s.pts   = media.Time(pts)
 	s.dts   = s.pts
 	s.flags = {.Keyframe}
-	collections.append(&c.samples, s)
+	_ = collections.append(&c.samples, s)
 }
 
 @(private = "file")
 set_track :: proc(c: ^Collector, codec: media.Codec, rate, channels: int, config: []u8 = nil, delay: media.Time = 0) {
 	t: media.Track
 	t.kind, t.codec, t.sample_rate, t.channels, t.timescale, t.config, t.codec_delay = .Audio, codec, rate, channels, 1_000_000, config, delay
-	collections.append(&c.tracks, media.track_clone(t))
+	_ = collections.append(&c.tracks, media.track_clone(t))
 	c.track = 0
 }
 
@@ -193,11 +193,10 @@ mp3_frame :: proc(b: []u8) -> (length, rate, channels: int) {
 	padding := int(b[2] >> 1) & 1
 	rate     = MP3_RATES[sr]
 	if version == 2 { rate /= 2 } else if version == 0 { rate /= 4 }
-	kbps: int
-	if layer == 1 {
-		kbps = version == 3 ?MP3_BITRATES_V1_L3[index]: MP3_BITRATES_V2_L3[index]
+	kbps: int = if layer == 1 {
+		version == 3 ?MP3_BITRATES_V1_L3[index]: MP3_BITRATES_V2_L3[index]
 	} else {
-		kbps = version == 3 ?MP3_BITRATES_V1_L2[index]: MP3_BITRATES_V2_L3[index]
+		version == 3 ?MP3_BITRATES_V1_L2[index]: MP3_BITRATES_V2_L3[index]
 	}
 	factor  := (layer == 1 && version != 3) ?72: 144
 	length   = factor * kbps * 1000 / rate + padding
@@ -414,7 +413,7 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 		for v, i in lacing {
 			run += int(v)
 			if v == 255 && i < len(lacing) - 1 do continue
-			collections.append_slice(&packet, body[off:off + run])
+			_ = collections.append_slice(&packet, body[off:off + run])
 			off      += run
 			complete := v != 255
 			run       = 0
@@ -428,28 +427,28 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 				codec = .Vorbis
 				vchannels, vrate = int(p[11]), le32(p[12:])
 				vorbis_sizes[0]  = len(p)
-				collections.append_slice(&vorbis_headers, p)
+				_ = collections.append_slice(&vorbis_headers, p)
 			case count == 0:
 				return false
 			case codec == .Opus && count == 1: // OpusTags
 			case codec == .Vorbis && count <= 2:
 				vorbis_sizes[count] = len(p)
-				collections.append_slice(&vorbis_headers, p)
+				_ = collections.append_slice(&vorbis_headers, p)
 				if count == 2 {
 					// as WebM stores them: 2, the sizes of the first two (lacing), the headers
 					cfg: collections.Array(u8)
 					defer collections.destroy(&cfg)
-					collections.append(&cfg, 2)
+					_ = collections.append(&cfg, 2)
 
 					for k in 0..<2 {
 						n := vorbis_sizes[k]
 
-						for n >= 255 { collections.append(&cfg, 255); n -= 255 }
+						for n >= 255 { _ = collections.append(&cfg, 255); n -= 255 }
 
-						collections.append(&cfg, u8(n))
+						_ = collections.append(&cfg, u8(n))
 					}
 
-					collections.append_slice(&cfg, collections.to_slice(&vorbis_headers))
+					_ = collections.append_slice(&cfg, collections.to_slice(&vorbis_headers))
 					set_track(c, .Vorbis, vrate, vchannels, collections.to_slice(&cfg))
 				}
 			case:
@@ -460,7 +459,7 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 			collections.clear(&packet)
 		}
 
-		if run > 0 { collections.append_slice(&packet, body[off:off + run]) }
+		if run > 0 { _ = collections.append_slice(&packet, body[off:off + run]) }
 	}
 
 	return codec != .None && c.track >= 0
@@ -491,7 +490,7 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 				if block.frames <= 0 || block.channels <= 0 do continue
 				if channels^ == 0 { channels^, rate^ = block.channels, block.rate }
 				if block.channels == channels^ {
-					collections.append_slice(out, block.samples[:block.frames * block.channels])
+					_ = collections.append_slice(out, block.samples[:block.frames * block.channels])
 				}
 			case .Format_Changed:
 				media.audio_block_destroy(&block)

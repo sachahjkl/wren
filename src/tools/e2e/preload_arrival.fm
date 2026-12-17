@@ -20,7 +20,7 @@ a_document_s_requests_leave_while_its_end_is_held :: proc(t: ^testing.T) {
 	head    := (strings.concatenate([]string {`<!doctype html><title>held</title><script src="`, ARRIVAL_SCRIPT, `"></script>`}, context.temp_allocator) or_else "")
 	address := fmt.temp("/jsload/held?ms={}&until={}&head={}", ARRIVAL_HOLD_MS, url.percent_encoded(ARRIVAL_SCRIPT, url.UNRESERVED), url.percent_encoded(head, url.UNRESERVED))
 	p       := e2e.launch(t)
-	api.navigate(p.s, e2e.url(e2e.test_server(t), address))
+	_ = api.navigate(p.s, e2e.url(e2e.test_server(t), address))
 	asked, _ := api.eval(p.s, `document.body.dataset.asked`)
 	ran, _   := api.eval(p.s, `String(window.ran)`)
 	testing.expectf(t, asked == "yes", "the server saw the request while it held the end of the document: {:q}", asked)

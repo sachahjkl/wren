@@ -26,8 +26,8 @@ session :: #import "trame:testkit/session"
 @(private = "file")
 fold_world :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^Chrome_World {
 	all := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&all, []string {"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
-	collections.append_slice(&all, prefs)
+	_ = collections.append_slice(&all, []string {"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
+	_ = collections.append_slice(&all, prefs)
 	w   := chrome_start(t, {size = FOLD_WINDOW, prefs = collections.to_slice(&all)}, loc)
 	why := browser.control_devtools(w.app, "network", "right")
 	testing.expectf(t, why == "", "docked at the right: {}", why, loc = loc)
@@ -54,7 +54,7 @@ fold_panel_width :: proc(w: ^Chrome_World, width: int, loc := #caller_location) 
 fold_select_request :: proc(w: ^Chrome_World, loc := #caller_location) {
 	tab := browser.current_tab(w.app)
 	tab.net.next_seq += 1
-	collections.append(&tab.net.entries, browser.Net_Entry {id = 1, seq = tab.net.next_seq, method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("https://blank.test/app.js", context.allocator) or_else ""),
+	_ = collections.append(&tab.net.entries, browser.Net_Entry {id = 1, seq = tab.net.next_seq, method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("https://blank.test/app.js", context.allocator) or_else ""),
 			type = .JS, status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), ms = 12})
 	tab.net.version += 1
 	v := &browser.dev().net

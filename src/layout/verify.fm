@@ -26,7 +26,7 @@ Cmp :: struct {
 fail :: proc(m: ^Cmp, format: string, args: ..any) {
 	if m.bad do return
 	m.bad = true
-	fmt.write(&m.sb, format, ..args)
+	_, _ = fmt.write(&m.sb, format, ..args)
 }
 
 @(private = "file")
@@ -255,15 +255,15 @@ compare_layouts :: proc(a, b: ^Layout, allocator: Allocator = context.temp_alloc
 full_pass_from :: proc(ref, l: ^Layout, input: Input) {
 	ref.scroll = collections.map_make(base.Handle, Vec2, 0, context.allocator)
 
-	for _me0 in l.scroll.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.set(&ref.scroll, k, v) }
+	for _me0 in l.scroll.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.set(&ref.scroll, k, v) }
 
-	for _me1 in l.anchor_last.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.set(&ref.anchor_last, k, v) }
+	for _me1 in l.anchor_last.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; _ = collections.set(&ref.anchor_last, k, v) }
 
 	ref.anchor_doc_scroll = l.anchor_doc_scroll
 	ref.doc_scroll_x      = l.doc_scroll_x
 	ref.doc_bars = l.doc_bars
 
-	for _me2 in l.bars.entries { if _me2.state != .Occupied do continue; k := _me2.key; v := _me2.value; collections.set(&ref.bars, k, v) }
+	for _me2 in l.bars.entries { if _me2.state != .Occupied do continue; k := _me2.key; v := _me2.value; _ = collections.set(&ref.bars, k, v) }
 
 	run_full(ref, input)
 }

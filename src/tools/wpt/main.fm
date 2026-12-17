@@ -182,10 +182,10 @@ parse_options :: proc(args: []string) {
 		case "-only-file": opts.only_file = need(args, &i)
 		case "-list": opts.list = true
 		case "-reference": opts.reference = need(args, &i)
-		case "--pref": collections.append_slice(&opts.prefs_args, []string {"--pref", need(args, &i)})
+		case "--pref": _ = collections.append_slice(&opts.prefs_args, []string {"--pref", need(args, &i)})
 		case "-reftests": opts.reftests_only = true
 		case "-no-reftests": opts.no_reftests = true
-		case "-reftest-folder": collections.append(&opts.reftest_folders, strings.trim(need(args, &i), "/"))
+		case "-reftest-folder": _ = collections.append(&opts.reftest_folders, strings.trim(need(args, &i), "/"))
 		case "-dump": opts.dump = need(args, &i)
 		case "-dump-all": opts.dump_all = true
 		case: usage()
@@ -216,11 +216,11 @@ read_suites :: proc(path: string) -> (out: collections.Array(Suite), ok: bool) {
 
 		for f in fields[1:] {
 			if strings.has_prefix(f, "only=") {
-				for part in (strings.split(f[5:], ",", context.allocator) or_else nil) { collections.append(&s.only, strings.trim(part, "/")) }
+				for part in (strings.split(f[5:], ",", context.allocator) or_else nil) { _ = collections.append(&s.only, strings.trim(part, "/")) }
 			}
 		}
 
-		collections.append(&out, s)
+		_ = collections.append(&out, s)
 	}
 
 	return out, true
@@ -258,7 +258,7 @@ variants_html :: proc(text: string, out: ^collections.Array(string)) {
 		tag := rest[tag_start:k + tag_end]
 		if c := strings.index_string(tag, "content=\""); c >= 0 {
 			v := tag[c + 9:]
-			if e := strings.index_byte(v, '"'); e >= 0 { collections.append(out, v[:e]) }
+			if e := strings.index_byte(v, '"'); e >= 0 { _ = collections.append(out, v[:e]) }
 		}
 		rest = rest[k + tag_end:]
 	}
@@ -280,8 +280,8 @@ script_meta :: proc(text: string) -> (m: Script_Meta) {
 		if eq < 0 do continue
 		key, value := strings.trim_space(kv[:eq]), strings.trim_space(kv[eq + 1:])
 		switch key {
-		case "global": for g in (strings.split(value, ",", context.temp_allocator) or_else nil) { collections.append(&m.globals, strings.trim_space(g)) }
-		case "variant": collections.append(&m.variants, value)
+		case "global": for g in (strings.split(value, ",", context.temp_allocator) or_else nil) { _ = collections.append(&m.globals, strings.trim_space(g)) }
+		case "variant": _ = collections.append(&m.variants, value)
 		case "timeout": m.long = value == "long"
 		}
 	}
@@ -290,9 +290,9 @@ script_meta :: proc(text: string) -> (m: Script_Meta) {
 }
 
 add_test :: proc(out: ^collections.Array(Test), folder, path: string, variants: []string, long: bool, is_reftest: bool = false, driver: bool = false) {
-	if len(variants) == 0 { collections.append(out, Test { .folder, path = (strings.clone(path, context.allocator) or_else ""), .long, .is_reftest, .driver }); return }
+	if len(variants) == 0 { _ = collections.append(out, Test { .folder, path = (strings.clone(path, context.allocator) or_else ""), .long, .is_reftest, .driver }); return }
 
-	for v in variants { collections.append(out, Test { .folder, path = (strings.concatenate([]string { path, v }, context.allocator) or_else ""), .long, .is_reftest, .driver }) }
+	for v in variants { _ = collections.append(out, Test { .folder, path = (strings.concatenate([]string { path, v }, context.allocator) or_else ""), .long, .is_reftest, .driver }) }
 }
 
 // A page with links to references is a reference test, unless WPT's names make it a reference, a print or a visual test.
@@ -390,11 +390,11 @@ escape :: proc(s: string) -> string {
 
 	for c in transmute([]byte) s {
 		switch c {
-		case '\\': strings.builder_write_string(&b, "\\\\")
-		case '\n': strings.builder_write_string(&b, "\\n")
-		case '\r': strings.builder_write_string(&b, "\\r")
-		case '\t': strings.builder_write_string(&b, "\\t")
-		case: strings.builder_write_byte(&b, c)
+		case '\\': _, _ = strings.builder_write_string(&b, "\\\\")
+		case '\n': _, _ = strings.builder_write_string(&b, "\\n")
+		case '\r': _, _ = strings.builder_write_string(&b, "\\r")
+		case '\t': _, _ = strings.builder_write_string(&b, "\\t")
+		case: _ = strings.builder_write_byte(&b, c)
 		}
 	}
 
@@ -409,14 +409,14 @@ unescape :: proc(s: string) -> string {
 		if s[i] == '\\' && i + 1 < len(s) {
 			i += 1
 			switch s[i] {
-			case 'n': strings.builder_write_byte(&b, '\n')
-			case 'r': strings.builder_write_byte(&b, '\r')
-			case 't': strings.builder_write_byte(&b, '\t')
-			case: strings.builder_write_byte(&b, s[i])
+			case 'n': _ = strings.builder_write_byte(&b, '\n')
+			case 'r': _ = strings.builder_write_byte(&b, '\r')
+			case 't': _ = strings.builder_write_byte(&b, '\t')
+			case: _ = strings.builder_write_byte(&b, s[i])
 			}
 			continue
 		}
-		strings.builder_write_byte(&b, s[i])
+		_ = strings.builder_write_byte(&b, s[i])
 	}
 
 	return strings.to_string(&b)
@@ -443,10 +443,10 @@ read_expectations :: proc(path: string, into: ^collections.Map(string, Expect)) 
 		if sub {
 			if cur == "" do continue
 			e := collections.get_ptr(into, cur)
-			collections.set(&e.subs, name, status)
+			_ = collections.set(&e.subs, name, status)
 		} else {
 			cur = name
-			collections.set(into, name, Expect {.status})
+			_ = collections.set(into, name, Expect {.status})
 		}
 	}
 
@@ -462,13 +462,13 @@ status_ok :: proc(expected, got: string) -> bool {
 // `messages`: what did not pass is followed by its message (results.txt, for whoever looks into a failure).
 write_results :: proc(b: ^strings.Builder, results: []^Result, messages: bool = false) {
 	for r in results {
-		if messages && r.status != "OK" && r.message != "" { fmt.write(b, "{}: {}  # {}\n", escape(r.path), r.status, escape(r.message)) } else { fmt.write(b, "{}: {}\n", escape(r.path), r.status) }
+		if messages && r.status != "OK" && r.message != "" { _, _ = fmt.write(b, "{}: {}  # {}\n", escape(r.path), r.status, escape(r.message)) } else { _, _ = fmt.write(b, "{}: {}\n", escape(r.path), r.status) }
 		subs := (slice.clone(collections.to_slice(&r.subs), context.temp_allocator) or_else nil)
 		slice.sort_by(subs, proc(a, b: Sub) -> bool { return a.name < b.name })
 
 		for s, i in subs {
 			if i > 0 && subs[i - 1].name == s.name do continue // duplicate names: the first
-			if messages && s.status != "PASS" && s.message != "" { fmt.write(b, "\t{}: {}  # {}\n", escape(s.name), s.status, escape(s.message)) } else { fmt.write(b, "\t{}: {}\n", escape(s.name), s.status) }
+			if messages && s.status != "PASS" && s.message != "" { _, _ = fmt.write(b, "\t{}: {}  # {}\n", escape(s.name), s.status, escape(s.message)) } else { _, _ = fmt.write(b, "\t{}: {}\n", escape(s.name), s.status) }
 		}
 	}
 }
@@ -509,13 +509,13 @@ canonical_ports :: proc(name: string) -> string {
 		for f, k in from {
 			end := i + len(f)
 			if strings.has_prefix(name[i:], f) && (end == len(name) || name[end] < '0' || name[end] > '9') {
-				strings.builder_write_string(&b, to[k])
+				_, _ = strings.builder_write_string(&b, to[k])
 				i = end
 				continue outer
 			}
 		}
 
-		strings.builder_write_byte(&b, name[i])
+		_ = strings.builder_write_byte(&b, name[i])
 		i += 1
 	}
 
@@ -539,9 +539,9 @@ parse_child_text :: proc(text: string, into: ^collections.Array(^Result)) {
 			cur.message = (strings.clone(unescape(parts[4]), context.allocator) or_else "")
 		case "S":
 			if cur == nil || len(parts) < 4 do continue
-			collections.append(&cur.subs, Sub {canonical_ports(unescape(parts[1])), (strings.clone(parts[2], context.allocator) or_else ""), (strings.clone(unescape(parts[3]), context.allocator) or_else "")})
+			_ = collections.append(&cur.subs, Sub {canonical_ports(unescape(parts[1])), (strings.clone(parts[2], context.allocator) or_else ""), (strings.clone(unescape(parts[3]), context.allocator) or_else "")})
 		case "E":
-			if cur != nil { collections.append(into, cur) }
+			if cur != nil { _ = collections.append(into, cur) }
 			cur = nil
 		}
 	}
@@ -559,24 +559,24 @@ parent_main :: proc() -> int {
 
 		for s in collections.to_slice(&suites) { if s.folder == f { known = true } }
 
-		if !known { collections.append(&suites, Suite { folder = f, reftests_only = true }) }
+		if !known { _ = collections.append(&suites, Suite { folder = f, reftests_only = true }) }
 	}
 
 	all_tests := discover(collections.to_slice(&suites))
 	tests     := collections.array_make(Test, all_tests.count, context.allocator)
 	extra     := collections.map_make(string, bool, 0, context.allocator)
 
-	for s in collections.to_slice(&suites) { if s.reftests_only { collections.set(&extra, s.folder, true) } }
+	for s in collections.to_slice(&suites) { if s.reftests_only { _ = collections.set(&extra, s.folder, true) } }
 
 	for t in collections.to_slice(&all_tests) {
 		if t.is_reftest ?opts.no_reftests: (opts.reftests_only || collections.has(&extra, t.folder)) { continue }
-		collections.append(&tests, t)
+		_ = collections.append(&tests, t)
 	}
 
 	if opts.only != "" {
 		kept := collections.array_make(Test, 0, context.allocator)
 
-		for t in collections.to_slice(&tests) { if strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only) { collections.append(&kept, t) } }
+		for t in collections.to_slice(&tests) { if strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only) { _ = collections.append(&kept, t) } }
 
 		tests = kept
 	}
@@ -591,12 +591,12 @@ parent_main :: proc() -> int {
 		data, ferr := os.read_entire_file(opts.only_file, context.allocator)
 		if ferr != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot read {}\n", opts.only_file)); return 2 }
 
-		for line in (strings.split_lines(string(data), context.allocator) or_else nil) { if l := strings.trim_space(line); l != "" { collections.set(&opts.only_paths, l, true) } }
+		for line in (strings.split_lines(string(data), context.allocator) or_else nil) { if l := strings.trim_space(line); l != "" { _ = collections.set(&opts.only_paths, l, true) } }
 	}
 	if opts.only_paths.count > 0 {
 		kept := collections.array_make(Test, 0, context.allocator)
 
-		for t in collections.to_slice(&tests) { if collections.has(&opts.only_paths, t.path) { collections.append(&kept, t) } }
+		for t in collections.to_slice(&tests) { if collections.has(&opts.only_paths, t.path) { _ = collections.append(&kept, t) } }
 
 		tests = kept
 	}
@@ -613,8 +613,8 @@ parent_main :: proc() -> int {
 				key := t.is_reftest ? (strings.concatenate([]string {t.folder, " reftest"}, context.allocator) or_else ""): t.folder
 				if (collections.get(&per, key) or_else {}) >= QUICK_PER_FOLDER || (collections.get(&taken, t.path) or_else {}) { continue }
 				if e, found := collections.get(&expected, t.path); pass == 0 && found && (strings.contains(e.status, "TIMEOUT") || strings.contains(e.status, "CRASH")) { continue }
-				collections.append(&kept, t)
-				collections.set(&taken, t.path, true)
+				_ = collections.append(&kept, t)
+				_ = collections.set(&taken, t.path, true)
 				_mk_0 := (key); _ = collections.set(&per, _mk_0, (collections.get(&per, _mk_0) or_else {}) + (1))
 			}
 		}
@@ -642,8 +642,8 @@ parent_main :: proc() -> int {
 		kept := collections.array_make(Test, tests.count, context.allocator)
 
 		for t in collections.to_slice(&tests) {
-			if e, found := collections.get(&expected, t.path); found && known_timeout(e.status) { collections.append(&skipped, t.path); continue }
-			collections.append(&kept, t)
+			if e, found := collections.get(&expected, t.path); found && known_timeout(e.status) { _ = collections.append(&skipped, t.path); continue }
+			_ = collections.append(&kept, t)
 		}
 
 		tests = kept
@@ -689,9 +689,9 @@ parent_main :: proc() -> int {
 		shortened += 1
 		r, found  := collections.get(&q.results, t.path)
 		if !found || r.ms < t.short_ms do continue
-		collections.set(&cut_short, t.path, true)
+		_ = collections.set(&cut_short, t.path, true)
 		e, has := collections.get(&expected, t.path)
-		if !has || regressions_of(t, r, e) == 0 { collections.set(&keep_time, t.path, true) }
+		if !has || regressions_of(t, r, e) == 0 { _ = collections.set(&keep_time, t.path, true) }
 	}
 
 	if !opts.quiet {
@@ -720,23 +720,23 @@ Reftest_Stats :: struct {
 regressions_of :: proc(t: Test, r: ^Result, e: Expect, lines: ^strings.Builder = nil) -> int {
 	if t.is_reftest {
 		if !status_ok(e.status, STATUS_PASS) || status_ok(e.status, r.status) { return 0 }
-		if lines != nil { fmt.write(lines, "REGRESSION {}: {} (expected {}) {}\n", t.path, r.status, e.status, r.message) }
+		if lines != nil { _, _ = fmt.write(lines, "REGRESSION {}: {} (expected {}) {}\n", t.path, r.status, e.status, r.message) }
 		return 1
 	}
 	n := 0
 	if status_ok(e.status, "OK") && !status_ok(e.status, r.status) {
 		n += 1
-		if lines != nil { fmt.write(lines, "REGRESSION {}: {} (expected {}) {}\n", t.path, r.status, e.status, r.message) }
+		if lines != nil { _, _ = fmt.write(lines, "REGRESSION {}: {} (expected {}) {}\n", t.path, r.status, e.status, r.message) }
 	}
 	seen := collections.map_make(string, string, r.subs.count, context.temp_allocator)
 
-	for s in collections.to_slice(&r.subs) { if !collections.has(&seen, s.name) { collections.set(&seen, s.name, s.status) } } // (duplicate names: the first)
+	for s in collections.to_slice(&r.subs) { if !collections.has(&seen, s.name) { _ = collections.set(&seen, s.name, s.status) } } // (duplicate names: the first)
 
 	for _me0 in e.subs.entries { if _me0.state != .Occupied do continue; name := _me0.key; want := _me0.value;
 		got := collections.get(&seen, name) or_else "MISSING"
 		if status_ok(want, "PASS") && got != "PASS" && !status_ok(want, got) {
 			n += 1
-			if lines != nil { fmt.write(lines, "REGRESSION {} | {}: {} (expected {})\n", t.path, name, got, want) }
+			if lines != nil { _, _ = fmt.write(lines, "REGRESSION {} | {}: {} (expected {})\n", t.path, name, got, want) }
 		}
 	}
 
@@ -744,7 +744,7 @@ regressions_of :: proc(t: Test, r: ^Result, e: Expect, lines: ^strings.Builder =
 }
 
 note_regressed :: proc(path: string) {
-	if !slice.contains(collections.to_slice(&regressed_paths), path) { collections.append(&regressed_paths, path) }
+	if !slice.contains(collections.to_slice(&regressed_paths), path) { _ = collections.append(&regressed_paths, path) }
 }
 
 report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, ^Result), expected: collections.Map(string, Expect), elapsed: f64) -> int {
@@ -775,15 +775,15 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 					note_regressed(t.path)
 				} else if r.status == STATUS_PASS && !status_ok(e.status, STATUS_PASS) {
 					rs.improvements += 1
-					fmt.write(&better, "better {}: PASS (expected {})\n", t.path, e.status)
+					_, _ = fmt.write(&better, "better {}: PASS (expected {})\n", t.path, e.status)
 				}
 			} else {
 				rs.new_tests += 1
 			}
-			collections.set(&ref_stats, t.folder, rs)
+			_ = collections.set(&ref_stats, t.folder, rs)
 			list := (collections.get(&ref_by_folder, t.folder) or_else {})
-			collections.append(&list, r)
-			collections.set(&ref_by_folder, t.folder, list)
+			_ = collections.append(&list, r)
+			_ = collections.set(&ref_by_folder, t.folder, list)
 			continue
 		}
 		st       := (collections.get(&stats, t.folder) or_else {})
@@ -798,7 +798,7 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 
 		for s in collections.to_slice(&r.subs) {
 			if collections.has(&seen, s.name) do continue
-			collections.set(&seen, s.name, s.status)
+			_ = collections.set(&seen, s.name, s.status)
 			st.subs += 1
 			if s.status == "PASS" { st.pass += 1 }
 		}
@@ -819,33 +819,33 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 			}
 			if !status_ok(e.status, r.status) && r.status == "OK" {
 				st.improvements += 1
-				fmt.write(&better, "better {}: {} (expected {})\n", t.path, r.status, e.status)
+				_, _ = fmt.write(&better, "better {}: {} (expected {})\n", t.path, r.status, e.status)
 			}
 
 			for _me1 in seen.entries { if _me1.state != .Occupied do continue; name := _me1.key; got := _me1.value;
 				want, known := collections.get(&e.subs, name)
 				if got == "PASS" && (!known || !status_ok(want, "PASS")) {
 					st.improvements += 1
-					fmt.write(&better, "better {} | {}: PASS (expected {})\n", t.path, name, known ?want: "nothing")
+					_, _ = fmt.write(&better, "better {} | {}: PASS (expected {})\n", t.path, name, known ?want: "nothing")
 				}
 			}
 		} else {
 			st.new_tests += 1
 		}
-		collections.set(&stats, t.folder, st)
+		_ = collections.set(&stats, t.folder, st)
 		list := (collections.get(&by_folder, t.folder) or_else {})
-		collections.append(&list, r)
-		collections.set(&by_folder, t.folder, list)
+		_ = collections.append(&list, r)
+		_ = collections.set(&by_folder, t.folder, list)
 	}
 
 	// the tables: testharness tests, then reference tests, which never count together
 	md := strings.builder_make(0, context.allocator)
 	if have_ref {
-		fmt.write(&md, "{}\n", "| folder | tests | OK | TIMEOUT | ERROR | CRASH | subtests | PASS | pass rate | Edge subtests | Edge PASS | Wren PASS / Edge PASS | regressions |")
-		fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+		_, _ = fmt.write(&md, "{}\n", "| folder | tests | OK | TIMEOUT | ERROR | CRASH | subtests | PASS | pass rate | Edge subtests | Edge PASS | Wren PASS / Edge PASS | regressions |")
+		_, _ = fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 	} else {
-		fmt.write(&md, "{}\n", "| folder | tests | OK | TIMEOUT | ERROR | CRASH | subtests | PASS | pass rate | regressions |")
-		fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+		_, _ = fmt.write(&md, "{}\n", "| folder | tests | OK | TIMEOUT | ERROR | CRASH | subtests | PASS | pass rate | regressions |")
+		_, _ = fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 	}
 	total: Folder_Stats
 
@@ -855,9 +855,9 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 		rate := st.subs > 0 ?100 * f64(st.pass) / f64(st.subs): 0
 		if have_ref {
 			rr := st.ref_pass > 0 ?100 * f64(st.both_pass) / f64(st.ref_pass): 0
-			fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.ref_subs, st.ref_pass, rr, st.regressions)
+			_, _ = fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.ref_subs, st.ref_pass, rr, st.regressions)
 		} else {
-			fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.regressions)
+			_, _ = fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.regressions)
 		}
 		total.files += st.files; total.files_ok += st.files_ok; total.files_timeout += st.files_timeout; total.files_error += st.files_error
 		total.files_crash += st.files_crash; total.subs += st.subs; total.pass += st.pass; total.regressions += st.regressions
@@ -868,31 +868,31 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 	trate := total.subs > 0 ?100 * f64(total.pass) / f64(total.subs): 0
 	if have_ref {
 		trr := total.ref_pass > 0 ?100 * f64(total.both_pass) / f64(total.ref_pass): 0
-		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.ref_subs, total.ref_pass, trr, total.regressions)
+		_, _ = fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.ref_subs, total.ref_pass, trr, total.regressions)
 	} else {
-		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.regressions)
+		_, _ = fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.regressions)
 	}
 	// (no testharness test ran, as with -reftests: its table says nothing)
 	if total.files == 0 { strings.clear(&md) }
-	fmt.write(&md, "\n{} testharness tests in {:.0f} s ({} at a time, -timeout {} ms); {} improvement(s) over the expectations, {} test(s) without expectations; {} skipped as known timeouts (-timeouts runs them).\n", total.files, elapsed, opts.jobs, opts.timeout_ms, total.improvements, total.new_tests, opts.skipped_timeouts)
+	_, _ = fmt.write(&md, "\n{} testharness tests in {:.0f} s ({} at a time, -timeout {} ms); {} improvement(s) over the expectations, {} test(s) without expectations; {} skipped as known timeouts (-timeouts runs them).\n", total.files, elapsed, opts.jobs, opts.timeout_ms, total.improvements, total.new_tests, opts.skipped_timeouts)
 	ref_total: Reftest_Stats
 
 	for s in suites {
 		rs := (collections.get(&ref_stats, s.folder) or_else {})
 		if rs.tests == 0 do continue
 		if ref_total.tests == 0 {
-			fmt.write(&md, "{}\n", "\n| folder (reference tests) | tests | PASS | FAIL | TIMEOUT | ERROR | CRASH | pass rate | regressions |")
-			fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+			_, _ = fmt.write(&md, "{}\n", "\n| folder (reference tests) | tests | PASS | FAIL | TIMEOUT | ERROR | CRASH | pass rate | regressions |")
+			_, _ = fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|")
 		}
-		fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} |\n", s.folder, rs.tests, rs.pass, rs.fail, rs.timeout, rs.error, rs.crash, 100 * f64(rs.pass) / f64(rs.tests), rs.regressions)
+		_, _ = fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} |\n", s.folder, rs.tests, rs.pass, rs.fail, rs.timeout, rs.error, rs.crash, 100 * f64(rs.pass) / f64(rs.tests), rs.regressions)
 		ref_total.tests += rs.tests; ref_total.pass += rs.pass; ref_total.fail += rs.fail; ref_total.timeout += rs.timeout; ref_total.error += rs.error; ref_total.crash += rs.crash
 		ref_total.regressions += rs.regressions; ref_total.improvements += rs.improvements; ref_total.new_tests += rs.new_tests
 	}
 
 	if ref_total.tests > 0 {
-		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", ref_total.tests, ref_total.pass, ref_total.fail, ref_total.timeout, ref_total.error, ref_total.crash, 100 * f64(ref_total.pass) / f64(ref_total.tests), ref_total.regressions)
+		_, _ = fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", ref_total.tests, ref_total.pass, ref_total.fail, ref_total.timeout, ref_total.error, ref_total.crash, 100 * f64(ref_total.pass) / f64(ref_total.tests), ref_total.regressions)
 	}
-	fmt.write(&md, "\n{} reference tests: {} PASS, {} not; {} improvement(s) over the expectations, {} test(s) without expectations.\n", ref_total.tests, ref_total.pass, ref_total.tests - ref_total.pass, ref_total.improvements, ref_total.new_tests)
+	_, _ = fmt.write(&md, "\n{} reference tests: {} PASS, {} not; {} improvement(s) over the expectations, {} test(s) without expectations.\n", ref_total.tests, ref_total.pass, ref_total.tests - ref_total.pass, ref_total.improvements, ref_total.new_tests)
 	if !opts.quiet { _ = os.write_standard_output(strings.to_string(&md)) }
 	if opts.md != "" { _ = os.write_entire_file(opts.md, transmute([]u8)(strings.to_string(&md))) }
 	last_regressions = strings.to_string(&regress)
@@ -932,8 +932,8 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 				list := (collections.get(&ref_by_folder, s.folder) or_else {})
 				slice.sort_by(collections.to_slice(&list), proc(a, b: ^Result) -> bool { return a.path < b.path })
 				b := strings.builder_make(0, context.allocator)
-				fmt.write(&b, "# web-platform-tests reference tests of Wren for {}, written by build/wpt -update\n", s.folder)
-				fmt.write(&b, "{}\n", "# <test>: PASS|FAIL|TIMEOUT|ERROR|CRASH; \"A|B\" accepts either")
+				_, _ = fmt.write(&b, "# web-platform-tests reference tests of Wren for {}, written by build/wpt -update\n", s.folder)
+				_, _ = fmt.write(&b, "{}\n", "# <test>: PASS|FAIL|TIMEOUT|ERROR|CRASH; \"A|B\" accepts either")
 				write_results(&b, collections.to_slice(&list))
 				path := reftest_expect_file(s.folder)
 				_     = os.make_directory_all(filepath.parent(path))
@@ -943,8 +943,8 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 			list := (collections.get(&by_folder, s.folder) or_else {})
 			slice.sort_by(collections.to_slice(&list), proc(a, b: ^Result) -> bool { return a.path < b.path })
 			b := strings.builder_make(0, context.allocator)
-			fmt.write(&b, "# web-platform-tests expectations of Wren for {}, written by build/wpt -update\n", s.folder)
-			fmt.write(&b, "{}\n", "# <test>: OK|ERROR|TIMEOUT|CRASH|PRECONDITION_FAILED, then its subtests (tab): PASS|FAIL|TIMEOUT|NOTRUN|PRECONDITION_FAILED; \"A|B\" accepts either")
+			_, _ = fmt.write(&b, "# web-platform-tests expectations of Wren for {}, written by build/wpt -update\n", s.folder)
+			_, _ = fmt.write(&b, "{}\n", "# <test>: OK|ERROR|TIMEOUT|CRASH|PRECONDITION_FAILED, then its subtests (tab): PASS|FAIL|TIMEOUT|NOTRUN|PRECONDITION_FAILED; \"A|B\" accepts either")
 			write_results(&b, collections.to_slice(&list))
 			path := expect_file(s.folder)
 			_     = os.make_directory_all(filepath.parent(path))
@@ -983,7 +983,7 @@ child_on_console :: proc(d: ^headless.Doc, level: page.Log_Level, text: string) 
 		return
 	}
 	if text == "WPTFORCED" { cs.forced = true; return }
-	if strings.has_prefix(text, DRIVER_PREFIX) { collections.append(&cs.driver.requests, (strings.clone(text[len(DRIVER_PREFIX):], context.allocator) or_else "")); return }
+	if strings.has_prefix(text, DRIVER_PREFIX) { _ = collections.append(&cs.driver.requests, (strings.clone(text[len(DRIVER_PREFIX):], context.allocator) or_else "")); return }
 	// WPT_CONSOLE=1: every console message of the tests on stderr (to see why one times out)
 	if os.get_env("WPT_CONSOLE", context.temp_allocator) != "" { _ = os.write_standard_error(fmt.to_string("console {}: {}\n", int(level), text)) }
 	if level == .Error && cs.first_error == "" { cs.first_error = (strings.clone(text, context.allocator) or_else "") }
@@ -1084,7 +1084,7 @@ read_line :: proc(r: ^Line_Reader) -> (line: string, ok: bool) {
 		chunk: [LINE_READ_BYTES]u8
 		n, err := os.read(r.f, chunk)
 		if n <= 0 || err != .None do return "", false
-		collections.append_slice(&r.buf, chunk[:n])
+		_ = collections.append_slice(&r.buf, chunk[:n])
 	}
 }
 
@@ -1187,38 +1187,38 @@ child_main :: proc(out_path: string) -> int {
 		if cs.got {
 			v, jerr := json.parse(cs.result_json, allocator = context.temp_allocator)
 			if jerr.kind != .None {
-				fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape("the report is not JSON"))
+				_, _ = fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape("the report is not JSON"))
 			} else {
 				obj, _ := v.(json.Object)
 				hs     := json_int((json.object_get(&obj, "status") or_else nil))
 				status := hs >= 0 && hs < len(HARNESS_STATUS) ?HARNESS_STATUS[hs]: "ERROR"
 				if forced && status == "OK" { status = "TIMEOUT" }
-				fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(json_str((json.object_get(&obj, "message") or_else nil))))
+				_, _ = fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(json_str((json.object_get(&obj, "message") or_else nil))))
 				if arr, isarr := (json.object_get(&obj, "tests") or_else nil).(json.Array); isarr {
 					for tv in json.array_slice(&arr) {
 						to, _   := tv.(json.Object)
 						ts      := json_int((json.object_get(&to, "status") or_else nil))
 						tstatus := ts >= 0 && ts < len(TEST_STATUS) ?TEST_STATUS[ts]: "FAIL"
-						fmt.write(&b, "S\t{}\t{}\t{}\n", escape(json_str((json.object_get(&to, "name") or_else nil))), tstatus, escape(json_str((json.object_get(&to, "message") or_else nil))))
+						_, _ = fmt.write(&b, "S\t{}\t{}\t{}\n", escape(json_str((json.object_get(&to, "name") or_else nil))), tstatus, escape(json_str((json.object_get(&to, "message") or_else nil))))
 					}
 				}
 			}
 		} else if d.failed != "" {
-			fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape(fmt.temp("the page did not load: {}", d.failed)))
+			_, _ = fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape(fmt.temp("the page did not load: {}", d.failed)))
 		} else {
 			why := cs.first_error != "" ?cs.first_error: "no result from testharness.js"
-			fmt.write(&b, "T\t{}\tTIMEOUT\t{}\t{}\n", escape(path), ms, escape(why))
+			_, _ = fmt.write(&b, "T\t{}\tTIMEOUT\t{}\t{}\n", escape(path), ms, escape(why))
 		}
-		fmt.write(&b, "{}\n", "E")
-		os.write_string(out, strings.to_string(&b))
-		os.flush(out)
+		_, _ = fmt.write(&b, "{}\n", "E")
+		_, _ = os.write_string(out, strings.to_string(&b))
+		_ = os.flush(out)
 		headless.close(d)
 		memory.free(cs.result_json, context.allocator)
 		memory.free(cs.first_error, context.allocator)
 		memory.free_all(context.temp_allocator)
 	}
 
-	os.close(out)
+	_ = os.close(out)
 	headless.destroy(&env)
 	js.cache_stop()
 	wasm.runtime_destroy() // (waits for the disk cache's writer)

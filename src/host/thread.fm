@@ -39,7 +39,7 @@ threads_running :: proc(allocator: Allocator = context.allocator) -> []string {
 
 	for t in collections.to_slice(&live) {
 		n := thread_name(t)
-		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { collections.append(&out, (strings.clone(n == "" ?"(unnamed)": n, allocator) or_else "")) }
+		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { _ = collections.append(&out, (strings.clone(n == "" ?"(unnamed)": n, allocator) or_else "")) }
 	}
 
 	sync.mutex_unlock(&live_mu)
@@ -64,7 +64,7 @@ thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority
 	// listed before it runs: the system may run it to its end before the creating call returns
 	sync.mutex_lock(&live_mu)
 	if (live.data == nil) { live = collections.array_make(^Thread, 0, base.process_allocator()) }
-	collections.append(&live, t)
+	_ = collections.append(&live, t)
 	sync.mutex_unlock(&live_mu)
 	if !native_thread_start(t, max(stack_bytes, 0)) {
 		forget_thread(t)
@@ -72,6 +72,14 @@ thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority
 		return nil
 	}
 	return t
+}
+
+// Only before or after the event loop. The worker borrows data exclusively until it returns.
+thread_call :: proc(work: Task_Proc, data: rawptr, name: string) -> bool {
+	worker := thread_start(work, data, name = name)
+	if worker == nil do return false
+	thread_join(worker)
+	return true
 }
 
 // The body every native entry point runs, on the new thread, once `context` is the creator's.

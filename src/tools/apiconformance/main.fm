@@ -54,7 +54,7 @@ main :: proc() {
 			if result > 0 { capacity_skipped += 1 }
 		}
 		counts[c.expect] += 1
-		collections.set(&fns, c.function, true)
+		_ = collections.set(&fns, c.function, true)
 		if !pass {
 			failures += 1
 			_         = os.write_standard_output(fmt.temp("FAIL {} ({}): expected {} {}, got {} {} {:q}\n", c.function, c.what, (proc "contextless" (_v: Expect) -> string { #partial switch _v { case .Trap_Bounds: return "Trap_Bounds"; case .Trap_Message: return "Trap_Message"; case .Error_Code: return "Error_Code"; case .Error_Any: return "Error_Any"; case .Capacity: return "Capacity"; }; return "" })(c.expect), c.code, int(res), result, inst.last_error))

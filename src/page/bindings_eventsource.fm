@@ -6,7 +6,7 @@
 api_host_event_source_create :: proc(c: ^Call, target: string, with_credentials: bool) -> (u64, Api_Error) {
 	h := eventsource_create(c.page, c.owner, target, with_credentials)
 	if h == 0 { return 0, fail(c, .Syntax, "SyntaxError: invalid URL") }
-	return h, .None
+	return h
 }
 
 api_host_event_source_ready_state :: proc(_: ^Call, source: Api_EventSource) -> Api_EventSourceState { return Api_EventSourceState(source.data.state) }

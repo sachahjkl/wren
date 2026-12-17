@@ -69,7 +69,7 @@ canvas_shell_init :: proc(app: ^App) {
 					direction = rtl ? .Rtl: .Ltr, .letter_spacing, .word_spacing,
 				}, context.temp_allocator)
 
-			for g in sh.glyphs { collections.append(glyphs, canvas2d.Placed_Glyph { face = u64(g.face), gid = g.id, x = g.x, y = g.y }) }
+			for g in sh.glyphs { _ = collections.append(glyphs, canvas2d.Placed_Glyph { face = u64(g.face), gid = g.id, x = g.x, y = g.y }) }
 
 			return sh.width
 		},
@@ -104,7 +104,7 @@ canvas_shell_init :: proc(app: ^App) {
 				}
 			}
 			if (the_app.outline_cache.entries == nil) { the_app.outline_cache = collections.map_make(u64, ^canvas2d.Path, 0, context.allocator) }
-			collections.set(&the_app.outline_cache, key, var_path) // (nil: a glyph with no outline, a space)
+			_ = collections.set(&the_app.outline_cache, key, var_path) // (nil: a glyph with no outline, a space)
 			return var_path
 		},
 		metrics = proc(user: rawptr, face: u64, size: f32) -> canvas2d.Font_Metrics {
@@ -140,7 +140,7 @@ canvas_shell_init :: proc(app: ^App) {
 				e^ = Color_Glyph_Entry {px = e.px, w = cg.w, h = cg.h, ox = cg.ox, oy = cg.oy, uid = color_glyph_next_uid | CANVAS_COLOR_GLYPH_BIT, ok = true}
 			}
 			if (color_glyph_cache.entries == nil) { color_glyph_cache = collections.map_make(Color_Glyph_Key, ^Color_Glyph_Entry, 0, context.allocator) }
-			collections.set(&color_glyph_cache, key, e)
+			_ = collections.set(&color_glyph_cache, key, e)
 			if !e.ok do return {}, false
 			return canvas2d.Color_Glyph {px = e.px, w = e.w, h = e.h, ox = e.ox, oy = e.oy, uid = e.uid}, true
 		},

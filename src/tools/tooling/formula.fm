@@ -27,8 +27,8 @@ toolkit_defines :: proc(defines: []string, toolkit: string = "") -> []string {
 	path := os.absolute_path(root, context.temp_allocator) or_else root
 	path  = strings.replace_all(path, "\\", "/", context.temp_allocator) or_else path
 	out  := collections.array_make(string, len(defines) + 1, context.temp_allocator)
-	collections.append_slice(&out, defines)
-	collections.append(&out, fmt.temp("WREN_TOOLKIT={}", path))
+	_ = collections.append_slice(&out, defines)
+	_ = collections.append(&out, fmt.temp("WREN_TOOLKIT={}", path))
 	return collections.to_slice(&out)
 }
 
@@ -58,9 +58,9 @@ WREN_WINDOWS_EXTRA_LIBS :: [
 wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.temp_allocator) -> [][2]string {
 	tk  := toolkit_root(toolkit)
 	out := collections.array_make([2]string, 3, allocator)
-	collections.append(&out, [2]string {"wb", "src"})
-	collections.append(&out, [2]string {"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
-	collections.append(&out, [2]string {"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
+	_ = collections.append(&out, [2]string {"wb", "src"})
+	_ = collections.append(&out, [2]string {"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
+	_ = collections.append(&out, [2]string {"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
 	return collections.to_slice(&out)
 }
 
@@ -102,35 +102,35 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 	}
 
 	libs := collections.array_make(string, 4, allocator)
-	if o.link_native { collections.append(&libs, eff_target == "windows" ?"build/native/wren_native.lib": "build/native-linux/libwren_native.a") }
-	if o.link_lexbor { collections.append(&libs, eff_target == "windows" ?"build/lexbor/lexbor.lib": "build/lexbor-linux/liblexbor.a") }
-	if o.link_tracy && eff_target == "windows" { collections.append(&libs, "build/tracy/tracy.lib") }
+	if o.link_native { _ = collections.append(&libs, eff_target == "windows" ?"build/native/wren_native.lib": "build/native-linux/libwren_native.a") }
+	if o.link_lexbor { _ = collections.append(&libs, eff_target == "windows" ?"build/lexbor/lexbor.lib": "build/lexbor-linux/liblexbor.a") }
+	if o.link_tracy && eff_target == "windows" { _ = collections.append(&libs, "build/tracy/tracy.lib") }
 
-	for lib in o.extra_libs { collections.append(&libs, lib) }
+	for lib in o.extra_libs { _ = collections.append(&libs, lib) }
 
 	link_flags := collections.array_make(string, 16, allocator)
 	if eff_target == "windows" {
-		if o.windows_res != "" { collections.append(&libs, o.windows_res) }
+		if o.windows_res != "" { _ = collections.append(&libs, o.windows_res) }
 		// Emit both a PDB (for native C/Rust CodeView info) and the PE COFF symbol table (for Formula procs).
-		collections.append_slice(&link_flags, []string {"/DEBUG", "/DEBUG:SYMTAB"})
+		_ = collections.append_slice(&link_flags, []string {"/DEBUG", "/DEBUG:SYMTAB"})
 		if o.stack_bytes > 0 {
-			collections.append(&link_flags, fmt.to_string("/STACK:{}", o.stack_bytes, allocator = allocator))
+			_ = collections.append(&link_flags, fmt.to_string("/STACK:{}", o.stack_bytes, allocator = allocator))
 		}
 		if o.link_native {
 			extra_win := WREN_WINDOWS_EXTRA_LIBS
 
-			for sl in extra_win { collections.append(&link_flags, sl) }
+			for sl in extra_win { _ = collections.append(&link_flags, sl) }
 		}
 		if o.link_tracy {
-			collections.append(&link_flags, "libcpmt.lib")
+			_ = collections.append(&link_flags, "libcpmt.lib")
 		}
 
-		for flag in o.extra_link_flags { collections.append(&link_flags, flag) }
+		for flag in o.extra_link_flags { _ = collections.append(&link_flags, flag) }
 	} else {
-		for flag in o.extra_link_flags { collections.append(&link_flags, flag) }
+		for flag in o.extra_link_flags { _ = collections.append(&link_flags, flag) }
 
 		if o.link_native {
-			collections.append_slice(&link_flags, []string {"-lopus", "-lasound"})
+			_ = collections.append_slice(&link_flags, []string {"-lopus", "-lasound"})
 		}
 	}
 
@@ -220,15 +220,15 @@ formula_split_extra_flags :: proc(extra: string, allocator: Allocator = context.
 		tok := tokens[i]
 		if (tok == "--define" || tok == "-D") && i + 1 < len(tokens) {
 			i += 1
-			collections.append(&defs, (strings.clone(tokens[i], allocator) or_else ""))
+			_ = collections.append(&defs, (strings.clone(tokens[i], allocator) or_else ""))
 		} else if strings.has_prefix(tok, "--define=") || strings.has_prefix(tok, "-define:") {
-			collections.append(&defs, (strings.clone(toolbox.strip_define_prefix(tok), allocator) or_else ""))
+			_ = collections.append(&defs, (strings.clone(toolbox.strip_define_prefix(tok), allocator) or_else ""))
 		} else if tok == "--release" || tok == "-o:speed" {
 			release = true
 		} else if strings.has_prefix(tok, "-extra-linker-flags:") {
-			collections.append(&lflags, (strings.clone(tok[len("-extra-linker-flags:"):], allocator) or_else ""))
+			_ = collections.append(&lflags, (strings.clone(tok[len("-extra-linker-flags:"):], allocator) or_else ""))
 		} else if strings.has_prefix(tok, "-Wl,") || strings.has_prefix(tok, "-l") || strings.has_prefix(tok, "/") {
-			collections.append(&lflags, (strings.clone(tok, allocator) or_else ""))
+			_ = collections.append(&lflags, (strings.clone(tok, allocator) or_else ""))
 		}
 	}
 

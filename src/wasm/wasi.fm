@@ -24,7 +24,7 @@ Wasi_Output_Proc :: proc(inst: ^Instance, fd: i32, text: []u8)
 wasi_output: Wasi_Output_Proc = wasi_output_stderr
 
 wasi_output_stderr :: proc(_: ^Instance, _: i32, text: []u8) {
-	os.write(os.stderr, text)
+	_, _ = os.write(os.stderr, text)
 }
 
 @(private) WASI_ESUCCESS :: 0
@@ -95,11 +95,10 @@ wasi_clock_time_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint
 		if id < 0 || id > 3 do return wasi_ret(a, WASI_EINVAL)
 		p, ok := wasi_mem(&f, a[2].i32, 8)
 		if !ok do return wasi_ret(a, WASI_EFAULT)
-		ns: i64
-		if id == 0 {
-			ns = base.test_world.on ?i64(base.test_world_now_ms() * MS_TO_NS): i64(time.instant_now())
+		ns: i64 = if id == 0 {
+			base.test_world.on ?i64(base.test_world_now_ms() * MS_TO_NS): i64(time.instant_now())
 		} else {
-			ns = i64(time.monotonic_now())
+			i64(time.monotonic_now())
 		}
 		wasi_put_u64(p, u64(ns))
 		return wasi_ret(a, WASI_ESUCCESS)

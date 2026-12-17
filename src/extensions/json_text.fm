@@ -13,46 +13,46 @@ fmt :: #import "std:format"
 JSON_MAX_DEPTH :: 512
 
 json_write :: proc(b: ^strings.Builder, v: json.Value, depth: int = 0) {
-	if depth > JSON_MAX_DEPTH { strings.builder_write_string(b, "null"); return }
+	if depth > JSON_MAX_DEPTH { _, _ = strings.builder_write_string(b, "null"); return }
 	switch x in v {
-	case json.Null: strings.builder_write_string(b, "null")
-	case json.Boolean: strings.builder_write_string(b, x ?"true": "false")
-	case json.Integer: fmt.write(b, "{}", x)
+	case json.Null: _, _ = strings.builder_write_string(b, "null")
+	case json.Boolean: _, _ = strings.builder_write_string(b, x ?"true": "false")
+	case json.Integer: _, _ = fmt.write(b, "{}", x)
 	case json.Float:
 		switch {
-		case math.is_nan(x) || math.is_inf(x): strings.builder_write_string(b, "null")
-		case x == math.truncate(x) && abs(x) < 9007199254740992: fmt.write(b, "{}", i64(x))
-		case: fmt.write(b, "{:.17g}", x)
+		case math.is_nan(x) || math.is_inf(x): _, _ = strings.builder_write_string(b, "null")
+		case x == math.truncate(x) && abs(x) < 9007199254740992: _, _ = fmt.write(b, "{}", i64(x))
+		case: _, _ = fmt.write(b, "{:.17g}", x)
 		}
 	case json.String:
-		strings.builder_write_byte(b, '"')
+		_ = strings.builder_write_byte(b, '"')
 		json_escape_into(b, x)
-		strings.builder_write_byte(b, '"')
+		_ = strings.builder_write_byte(b, '"')
 	case json.Array:
-		strings.builder_write_byte(b, '[')
+		_ = strings.builder_write_byte(b, '[')
 
 		for e, i in json.array_slice(&x) {
-			if i > 0 { strings.builder_write_byte(b, ',') }
+			if i > 0 { _ = strings.builder_write_byte(b, ',') }
 			json_write(b, e, depth + 1)
 		}
 
-		strings.builder_write_byte(b, ']')
+		_ = strings.builder_write_byte(b, ']')
 	case json.Object:
-		strings.builder_write_byte(b, '{')
+		_ = strings.builder_write_byte(b, '{')
 		i := 0
 
 		for _me0 in json.object_entries(&x) { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value;
-			if i > 0 { strings.builder_write_byte(b, ',') }
+			if i > 0 { _ = strings.builder_write_byte(b, ',') }
 			i += 1
-			strings.builder_write_byte(b, '"')
+			_ = strings.builder_write_byte(b, '"')
 			json_escape_into(b, k)
-			strings.builder_write_string(b, "\":")
+			_, _ = strings.builder_write_string(b, "\":")
 			json_write(b, e, depth + 1)
 		}
 
-		strings.builder_write_byte(b, '}')
+		_ = strings.builder_write_byte(b, '}')
 	case:
-		strings.builder_write_string(b, "null")
+		_, _ = strings.builder_write_string(b, "null")
 	}
 }
 

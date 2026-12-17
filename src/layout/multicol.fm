@@ -170,7 +170,7 @@ is_monolithic :: proc(l: ^Layout, k: ^Box) -> bool {
 @(private)
 unit_add :: proc(g: ^Gather, y0, y1: f32, spanner: i32 = NONE) {
 	u := Unit {y0 = min(y0, g.top_ext), .y1, forced = g.force_next, avoid = g.avoid_next, .spanner, nested = NONE, trunc = g.trunc_next}
-	collections.append(&g.units, u)
+	_ = collections.append(&g.units, u)
 	g.force_next, g.avoid_next = false, false
 	g.top_ext    = math.F32_MAX
 	g.trunc_next = 0
@@ -206,7 +206,7 @@ gather_box :: proc(g: ^Gather, bi: i32, top: f32) {
 		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next {
 			k := &l.boxes.data[ch]
 			if .Abs in k.flags do continue
-			collections.append(&iv, [2]f32 {top + k.pos.y - k.margin[0], top + k.pos.y + k.size.y + k.margin[2]})
+			_ = collections.append(&iv, [2]f32 {top + k.pos.y - k.margin[0], top + k.pos.y + k.size.y + k.margin[2]})
 		}
 
 		slice.sort_by(collections.to_slice(&iv), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
@@ -332,7 +332,7 @@ place_units :: proc(units: []Unit, _, s1, start, h: f32, base_shift: f32, out: ^
 	shortage: f32
 	too_tall: f32
 	prev_end := start
-	note :: proc(out: ^collections.Array(Shift), y, by: f32) { if out != nil { collections.append(out, Shift { y, by }) } }
+	note :: proc(out: ^collections.Array(Shift), y, by: f32) { if out != nil { _ = collections.append(out, Shift { y, by }) } }
 	i := 0
 
 	for i < len(units) {
@@ -468,11 +468,11 @@ mc_add_columns :: proc(c: ^Ctx, rec: ^Mc_Record, cs: ^style.Computed, cols: int,
 		fmin := flow_start + f32(i) * h
 		f    := Mc_Frag {flow_min = fmin, flow_max = fmin + h, dx = x, dy = visual_y - fmin}
 		if rec.frags.count == 0 { f.flow_min = -FLOW_UNBOUNDED }
-		collections.append(&rec.frags, f)
+		_ = collections.append(&rec.frags, f)
 		if i > 0 && cs.column_rule_width > 0 {
 			rx := rtl ?x + colw + gap * 0.5: x - gap * 0.5
 			w  := cs.column_rule_width * c.scale
-			collections.append(&rec.rules, Rect {{cx + rx - w * 0.5, visual_y}, {cx + rx + w * 0.5, visual_y + (rule_h >= 0 ?rule_h: h)}})
+			_ = collections.append(&rec.rules, Rect {{cx + rx - w * 0.5, visual_y}, {cx + rx + w * 0.5, visual_y + (rule_h >= 0 ?rule_h: h)}})
 		}
 	}
 }
@@ -633,7 +633,7 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 	if fc.bfc != nil && fc.bfc.floats.count > 0 { strip_h = max(strip_h, bfc_bottom(fc.bfc)) }
 	c.mc_full_w = saved_full
 	// (after the content: a container inside adds to the table)
-	if l.cold.data[bi].mc == NONE { l.cold.data[bi].mc = i32(l.mc_records.count); collections.append(&l.mc_records, Mc_Record {}) }
+	if l.cold.data[bi].mc == NONE { l.cold.data[bi].mc = i32(l.mc_records.count); _ = collections.append(&l.mc_records, Mc_Record {}) }
 	rec := mc_record(l, bi)
 	collections.clear(&rec.frags)
 	collections.clear(&rec.rules)
@@ -708,7 +708,7 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 				}
 				// this row is full: where the next starts
 				t := collections.array_make(Shift, 16, context.temp_allocator)
-				collections.append(&t, Shift {s, sh})
+				_ = collections.append(&t, Shift {s, sh})
 				place_units(us, s, set_end, fs, room, sh, &t)
 				end := fs + f32(n) * room
 				k   := 0
@@ -728,12 +728,12 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 
 				next_s := k < len(us) ?us[k].y0: end - t.data[t.count - 1].by
 
-				for e in collections.to_slice(&t) { if e.y < next_s { collections.append(&shifts, e) } }
+				for e in collections.to_slice(&t) { if e.y < next_s { _ = collections.append(&shifts, e) } }
 
 				mc_add_columns(c, rec, cs, n, room, fs, visual_y, cw, colw, gap, cx)
 				visual_y += room
 				sh        = end - next_s
-				collections.append(&shifts, Shift {next_s, sh})
+				_ = collections.append(&shifts, Shift {next_s, sh})
 				s, fs      = next_s, end
 				us         = us[k:]
 				row_room   = rows.h
@@ -759,11 +759,11 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 		su    := g.units.data[u1]
 		sb    := &l.boxes.data[su.spanner]
 		sflow := su.y0 + flow_shift
-		collections.append(&shifts, Shift {su.y0, flow_shift})
+		_ = collections.append(&shifts, Shift {su.y0, flow_shift})
 		sx := multicol_strip_x(l, su.spanner, bi) - sb.margin[3]
 		f  := Mc_Frag {flow_min = sflow, flow_max = sflow + (su.y1 - su.y0), dx = cx - sx, dy = visual_y - sflow, spanner = true}
 		if rec.frags.count == 0 { f.flow_min = -FLOW_UNBOUNDED }
-		collections.append(&rec.frags, f)
+		_ = collections.append(&rec.frags, f)
 		visual_y += su.y1 - su.y0
 		if has_rows { row_room -= su.y1 - su.y0 }
 		set_start = su.y1
@@ -773,7 +773,7 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 
 	if rec.frags.count == 0 {
 		h: f32 = max(limit, 0)
-		collections.append(&rec.frags, Mc_Frag {flow_min = -FLOW_UNBOUNDED, flow_max = cy + h, dx = 0, dy = 0})
+		_ = collections.append(&rec.frags, Mc_Frag {flow_min = -FLOW_UNBOUNDED, flow_max = cy + h, dx = 0, dy = 0})
 		visual_y = cy + h
 	}
 	rec.frags.data[rec.frags.count - 1].flow_max = FLOW_UNBOUNDED
@@ -797,11 +797,11 @@ layout_multicol :: proc(c: ^Ctx, bi: i32, cw, ch_def: f32, fc: ^Flow_Ctx) -> f32
 				if nr := mc_record(l, u.nested); nr != nil && nr.first_chain > room {
 					// no room for what must start it: whole, in the next column
 					if (c.mc_whole.entries == nil) { c.mc_whole = collections.map_make(i32, bool, 8, context.temp_allocator) }
-					collections.set(&c.mc_whole, u.nested, true)
+					_ = collections.set(&c.mc_whole, u.nested, true)
 				} else {
 					if (c.mc_rows.entries == nil) { c.mc_rows = collections.map_make(i32, Mc_Rows, 8, context.temp_allocator) }
 					// (the first column's band starts without bound: its height is from the content box)
-					collections.set(&c.mc_rows, u.nested, Mc_Rows {room, f.flow_max - max(f.flow_min, cy)})
+					_ = collections.set(&c.mc_rows, u.nested, Mc_Rows {room, f.flow_max - max(f.flow_min, cy)})
 				}
 				again = true
 				break
@@ -881,7 +881,7 @@ flows_finish :: proc(l: ^Layout, order: []i32) {
 			fr     := Flow_Frag {region = rect_shift(r, b.abs), shift = off, space = NONE, clip = NONE, spanner = f.spanner}
 			start  := logical_to_physical_point({0, max(f.flow_min, 0)}, b.size.x, b.size.y, wm)
 			fr.show = b.abs + start + off
-			collections.append(&l.flow_frags, fr)
+			_ = collections.append(&l.flow_frags, fr)
 		}
 
 		rec.phys = {first, i32(l.flow_frags.count)}
@@ -924,20 +924,20 @@ flow_cut :: #force_inline proc(fr: ^Flow_Frag, r: Rect, shown: bool) -> (cut: Re
 // The part of a rect of the flow shown in each fragment, in layout coordinates, through the containers around it.
 flow_rects :: proc(l: ^Layout, container: i32, r: Rect, out: ^collections.Array(Rect)) {
 	rec := mc_record(l, container)
-	if rec == nil { collections.append(out, r); return }
+	if rec == nil { _ = collections.append(out, r); return }
 	n0 := out.count
 
 	for fi in rec.phys[0]..<rec.phys[1] {
 		fr := &l.flow_frags.data[fi]
-		if cut, shows := flow_cut(fr, r, out.count > n0); shows { collections.append(out, rect_shift(cut, fr.shift)) }
+		if cut, shows := flow_cut(fr, r, out.count > n0); shows { _ = collections.append(out, rect_shift(cut, fr.shift)) }
 	}
 
-	if out.count == n0 { collections.append(out, r) }
+	if out.count == n0 { _ = collections.append(out, r) }
 	// a container inside another: then through that one's
 	if .In_Flow in l.boxes.data[container].fx {
 		if outer := flow_container(l, container); outer != NONE {
 			mine := collections.array_make(Rect, int(out.count - n0), context.temp_allocator)
-			collections.append_slice(&mine, collections.to_slice(out)[n0:])
+			_ = collections.append_slice(&mine, collections.to_slice(out)[n0:])
 			_ = collections.resize(out, n0)
 
 			for q in collections.to_slice(&mine) { flow_rects(l, outer, q, out) }
@@ -1012,7 +1012,7 @@ flow_spaces :: proc(l: ^Layout, x: i32) {
 	xform, plane := ps.xform, ps.plane
 	outer        := bf.content_clip
 	base         := i32(l.spaces.count)
-	collections.append(&l.spaces, Space {kind = .Flow, .parent, box = x, clip = outer, .xform, .plane, data = {flow = rec.phys}})
+	_ = collections.append(&l.spaces, Space {kind = .Flow, .parent, box = x, clip = outer, .xform, .plane, data = {flow = rec.phys}})
 
 	for fi in rec.phys[0]..<rec.phys[1] {
 		fr      := &l.flow_frags.data[fi]
@@ -1031,9 +1031,9 @@ flow_spaces :: proc(l: ^Layout, x: i32) {
 
 			col_parent, clip_parent = at.space, at.clip
 		}
-		collections.append(&l.clips, Clip {parent = clip_parent, space = fr.space, box = NONE, rect = cut})
+		_ = collections.append(&l.clips, Clip {parent = clip_parent, space = fr.space, box = NONE, rect = cut})
 		fr.clip = i32(l.clips.count - 1)
-		collections.append(&l.spaces, Space {kind = .Column, parent = col_parent, box = x, clip = fr.clip, .xform, .plane, data = {column = {shift = fr.shift, flow = {fi - rec.phys[0], 0}}}})
+		_ = collections.append(&l.spaces, Space {kind = .Column, parent = col_parent, box = x, clip = fr.clip, .xform, .plane, data = {column = {shift = fr.shift, flow = {fi - rec.phys[0], 0}}}})
 	}
 
 	l.fin.data[x].content_space = base
@@ -1079,7 +1079,7 @@ push_flow_item :: proc(c: ^Ctx, it: Display_Item) {
 		if it.rect.max.x == fr.region.min.x && it.rect.min.x < it.rect.max.x && it.rect.max.y > it.rect.min.y { continue }
 		it2.space = fr.space
 		it2.clip  = flow_clip(c, it.clip, sp.clip, it.space, fr)
-		collections.append(out, it2)
+		_ = collections.append(out, it2)
 		placed = true
 	}
 
@@ -1087,7 +1087,7 @@ push_flow_item :: proc(c: ^Ctx, it: Display_Item) {
 		fr       := l.flow_frags.data[sp.data.flow[0]]
 		it2.space = fr.space
 		it2.clip  = flow_clip(c, it.clip, sp.clip, it.space, fr)
-		collections.append(out, it2)
+		_ = collections.append(out, it2)
 	}
 }
 
@@ -1110,9 +1110,9 @@ flow_clip :: proc(c: ^Ctx, ci, outer, flow_space: i32, fr: Flow_Frag) -> i32 {
 	if (c.flow_clips.entries == nil) { c.flow_clips = collections.map_make([2]i32, i32, 16, context.temp_allocator) }
 	if v, ok := collections.get(&c.flow_clips, key); ok { return v }
 	parent := flow_clip(c, cl.parent, outer, flow_space, fr)
-	collections.append(&l.clips, Clip {.parent, space = fr.space, box = cl.box, rect = cl.rect, radii = cl.radii})
+	_ = collections.append(&l.clips, Clip {.parent, space = fr.space, box = cl.box, rect = cl.rect, radii = cl.radii})
 	v := i32(l.clips.count - 1)
-	collections.set(&c.flow_clips, key, v)
+	_ = collections.set(&c.flow_clips, key, v)
 	return v
 }
 

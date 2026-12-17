@@ -64,17 +64,17 @@ tiers_init :: proc() {
 			for p in PAINT_PROPS {
 				sl := &prop_slots[p]
 
-				for k in 0..<2 { if sl.size[k] > 0 { collections.map_set(&skip, { sl.group, sl.off[k] }, true) } }
+				for k in 0..<2 { if sl.size[k] > 0 { _ = collections.map_set(&skip, { sl.group, sl.off[k] }, true) } }
 			}
 
-			collections.map_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
-			collections.map_set(&skip, {.Main, offset_of(Computed, custom)}, true)
+			_ = collections.map_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
+			_ = collections.map_set(&skip, {.Main, offset_of(Computed, custom)}, true)
 			// (painted only: their colors, the placeholder's font)
-			collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
-			collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
+			_ = collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
+			_ = collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
 			layout_fields = collections.array_make(Computed_Field, computed_fields.count, base.permanent_allocator())
 
-			for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, { f.group, f.offset }) or_else {}) { collections.array_append(&layout_fields, f) } }
+			for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, { f.group, f.offset }) or_else {}) { _ = collections.array_append(&layout_fields, f) } }
 		})
 }
 

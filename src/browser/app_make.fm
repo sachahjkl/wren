@@ -19,6 +19,7 @@
 #import "std:strings"
 #import "trame:draw"
 #import "trame:font"
+#import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 #import "trame:render"
 #import "trame:ui"
@@ -76,6 +77,9 @@ app_prefs_init :: proc(app: ^App, values: []string = nil) -> (refused: string) {
 
 @(private = "file")
 app_prefs_end :: proc(app: ^App) {
+	demos_release(app)
+	memory.free(app.system_downloads, context.allocator)
+	app.system_downloads = ""
 	settings_destroy(&app.cfg)
 	touch_settings_destroy(&app.tsh.cfg)
 	demos_settings_destroy(&app.demos_cfg)
@@ -101,6 +105,11 @@ app_loop_end :: proc(app: ^App) {
 	app.made -= {.Loop}
 }
 
+app_paths_prepare :: proc(app: ^App) {
+	app.system_downloads = platform.known_folder_path(.Downloads, context.allocator)
+	demos_prepare(app)
+}
+
 // The blocking pool: file and system calls off the loop's thread, their answers posted to the loop.
 app_pools_init :: proc(app: ^App, workers: int) {
 	host.blocking_init(&app.blocking, &app.loop, workers)
@@ -113,6 +122,10 @@ app_pools_end :: proc(app: ^App) {
 	// left out when the pool ends, and a file written later goes on this thread)
 	host.file_writer_flush(&app.writer)
 	host.blocking_destroy(&app.blocking)
+	downloads_exists_end(app)
+	downloads_handlers_end(app)
+	recovery_discard_posted(app)
+	vault_passkey_discard_posted(app)
 	journal_discard_posted(app)
 	user_stylesheet_destroy(app)
 	host.file_writer_destroy(&app.writer)
@@ -155,6 +168,7 @@ app_windows_end :: proc(app: ^App) {
 app_ui_init :: proc(app: ^App) {
 	w := active_window(app)
 	ui.init(w.ui, &app.fonts, &app.theme)
+	palette_open_memory(app, w)
 	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string {app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else ""): ""
 	prefs_page.themes_file_init(&app.themes_file, themes, ui.THEMES)
 	w.ui.icon_font      = app.lucide
@@ -207,11 +221,12 @@ app_interface_end :: proc(app: ^App) {
 // The App and what its stages made, the newest stage first. The tabs still in App.tab_ids (a harness's: app_stop frees the
 // browser's) go first, out of the strips first, as app_stop does them.
 app_free :: proc(app: ^App) {
+	shell_actions_destroy(app)
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
 		left := collections.array_make(^Tab, app.tab_ids.count, context.temp_allocator)
 
-		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; collections.append(&left, t) } // (freeing one changes the map)
+		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; _ = collections.append(&left, t) } // (freeing one changes the map)
 
 		for t in collections.to_slice(&left) {
 			if t.scope != nil { tab_free(app, t) } else { tab_bare_free(app, t) } // (tab_new's, or tab_new_bare's)

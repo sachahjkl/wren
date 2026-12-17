@@ -346,16 +346,16 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 		return out, ok ? .None: .Out_Of_Memory
 	case .Free:
 		low_free_ptr(h, old_memory)
-		return nil, .None
+		return nil
 	case .Free_All:
 		low_heap_init(h, ([^]u8)(h.base)[:int(h.end - h.base)])
-		return nil, .None
+		return nil
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory == nil {
 			out, ok := low_alloc_bytes(h, size, alignment, mode == .Resize)
 			return out, ok ? .None: .Out_Of_Memory
 		}
-		if size == 0 { low_free_ptr(h, old_memory); return nil, .None }
+		if size == 0 { low_free_ptr(h, old_memory); return nil }
 		b        := (^^Low_Block)(uintptr(old_memory) - uintptr(size_of(uintptr)))^
 		avail    := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
 		copy_len := old_size > 0 ?min(min(old_size, avail), size): min(avail, size)
@@ -364,7 +364,7 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 		if copy_len > 0 { _ = mem.bytes_copy(out[:copy_len], ([^]u8)(old_memory)[:copy_len]) }
 		if mode == .Resize && size > copy_len { mem.bytes_zero(out[copy_len:]) }
 		low_free_ptr(h, old_memory)
-		return out, .None
+		return out
 	case .Query_Features, .Query_Info:
 		return nil, .Mode_Not_Implemented
 	}

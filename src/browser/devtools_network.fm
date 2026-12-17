@@ -130,11 +130,11 @@ net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
 
 			for x in collections.to_slice(&v.cols) { if x.col == c { dup = true } }
 
-			if !dup { collections.append(&v.cols, Net_Col_Cfg { c, w }) }
+			if !dup { _ = collections.append(&v.cols, Net_Col_Cfg { c, w }) }
 		}
 	}
 
-	if v.cols.count == 0 { collections.append_slice(&v.cols, []Net_Col_Cfg { Net_Col_Cfg { .Name, 260 }, Net_Col_Cfg { .Status, 74 }, Net_Col_Cfg { .Size, 76 }, Net_Col_Cfg { .Time, 70 } }) }
+	if v.cols.count == 0 { _ = collections.append_slice(&v.cols, []Net_Col_Cfg { Net_Col_Cfg { .Name, 260 }, Net_Col_Cfg { .Status, 74 }, Net_Col_Cfg { .Size, 76 }, Net_Col_Cfg { .Time, 70 } }) }
 	v.cols_ok = true
 	// the sort
 	sort     := app.net_prefs.sort
@@ -149,7 +149,7 @@ net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
 net_cols_save :: proc(app: ^App, v: ^Dev_Network) {
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for c, i in collections.to_slice(&v.cols) { fmt.write(&b, "{}{}:{}", i > 0 ?",": "", NET_COL_NAMES[c.col], int(c.w)) }
+	for c, i in collections.to_slice(&v.cols) { _, _ = fmt.write(&b, "{}{}:{}", i > 0 ?",": "", NET_COL_NAMES[c.col], int(c.w)) }
 
 	dev_set_pref(app, "browser.devtools.network.columns", strings.to_string(&b))
 }
@@ -194,7 +194,7 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 			w += max(extra, 0)
 		}
 		if x + w > avail + 1 && v.layout.count > 1 && c.col != .Name do continue
-		collections.append(&v.layout, Net_Col_Pos {c.col, x, w})
+		_ = collections.append(&v.layout, Net_Col_Pos {c.col, x, w})
 		x += w
 	}
 
@@ -229,7 +229,7 @@ net_refresh :: proc(t: ^Tab, v: ^Dev_Network) {
 		if v.types != 0 && v.types & type_bit(e.type) == 0 do continue
 		if v.hide_data && strings.has_prefix(e.url, "data:") do continue
 		if active && !dt_filter_match(&v.filter, e.url) do continue
-		collections.append(&v.rows, i)
+		_ = collections.append(&v.rows, i)
 	}
 
 	if v.sort_on { net_sort(collections.to_slice(&v.rows), collections.to_slice(&t.net.entries), v.sort_col, v.sort_desc) }
@@ -646,7 +646,7 @@ columns_menu :: proc(app: ^App, v: ^Dev_Network) {
 			if on {
 				for x, i in collections.to_slice(&v.cols) { if x.col == c { collections.ordered_remove(&v.cols, i); break } }
 			} else {
-				collections.append(&v.cols, Net_Col_Cfg {c, net_col_default_w(c)})
+				_ = collections.append(&v.cols, Net_Col_Cfg {c, net_col_default_w(c)})
 			}
 			net_cols_save(app, v)
 		}
@@ -830,7 +830,7 @@ net_row_tip :: proc(sig: ui.Signal, e: ^Net_Entry) {
 	if ui.hovered_for(sig) {
 		if ui.tooltip_beside() {
 			text := e.failed ?fmt.temp("{} {}\n{}", e.method, e.url, e.error): fmt.temp("{} {}", e.method, e.url)
-			w    := min(dt_w(the_app.dtm.ui_font, the_app.dtm.fs, e.url) + dt_px(60), dt_px(620))
+			w    := min(ui.text_width(the_app.dtm.ui_font, the_app.dtm.fs, e.url) + dt_px(60), dt_px(620))
 			ui.next({width = ui.px(w), height = ui.px(dt_px(22) * (e.failed ?2: 1)), axis = .Y})
 			if ui.column(.Center, {}, "###dt_nt") {
 				ui.next({width = ui.text_size(dt_px(7)), height = ui.px(dt_px(20))})
@@ -909,8 +909,8 @@ net_summary :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 	for &e in collections.to_slice(&t.net.entries) { res_bytes += i64(e.bytes) }
 
 	b := strings.builder_make(0, context.temp_allocator)
-	if shown != total { fmt.write(&b, "{} / {} requests", shown, total) } else { fmt.write(&b, "{} requests", total) }
-	fmt.write(&b, "   |   {} transferred   |   {} resources", dt_size_text(t.net.bytes), dt_size_text(res_bytes))
+	if shown != total { _, _ = fmt.write(&b, "{} / {} requests", shown, total) } else { _, _ = fmt.write(&b, "{} requests", total) }
+	_, _ = fmt.write(&b, "   |   {} transferred   |   {} resources", dt_size_text(t.net.bytes), dt_size_text(res_bytes))
 	d     := ui.frame_new(Sum_Draw)
 	d.text = dt_frame_str(strings.to_string(&b))
 	if t.page != nil && t.page.scripts != nil && t.net.t0_ms > 0 {
@@ -970,7 +970,7 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		if ui.menu_item("Copy all as cURL###dt_nm_c_all", disabled = !(v.rows.count > 0), icon = lucide.COPY).clicked {
 			b := strings.builder_make(0, context.temp_allocator)
 
-			for ri in collections.to_slice(&v.rows) { strings.builder_write_string(&b, net_curl(&t.net.entries.data[ri])); strings.builder_write_string(&b, "\n\n") }
+			for ri in collections.to_slice(&v.rows) { _, _ = strings.builder_write_string(&b, net_curl(&t.net.entries.data[ri])); _, _ = strings.builder_write_string(&b, "\n\n") }
 
 			clip_set(strings.to_string(&b))
 		}
@@ -986,7 +986,21 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 	ui.menu_separator()
 	replayable := e.type == .XHR && !e.is_ws && !e.is_sse && t.page != nil
 	if ui.menu_item("Replay XHR###dt_nm_replay", disabled = !replayable, icon = lucide.REFRESH_CW).clicked {
-		if page.dev_run_script(t.page, net_fetch_code(e)) { announce(app, .Info, fmt.temp("Replaying {} {}", e.method, net_name_of(e.url))) } else { announce(app, .Warn, "The page cannot run the request (JavaScript is off for it)") }
+		Effect :: struct { app: ^App, tab, entry: u64, document: u32 }
+		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect^ = {app, t.id, e.id, t.page.tag}
+		ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				tab := tab_find(effect.app, effect.tab)
+				if tab == nil || tab.page == nil || tab.page.tag != effect.document do return
+				entry := net_entry_of(&tab.net, effect.entry)
+				if entry == nil do return
+				if page.dev_run_script(tab.page, net_fetch_code(entry)) {
+					announce(effect.app, .Info, fmt.temp("Replaying {} {}", entry.method, net_name_of(entry.url)))
+				} else {
+					announce(effect.app, .Warn, "The page cannot run the request (JavaScript is off for it)")
+				}
+			})
 	}
 	if ui.menu_item("Save response as\u2026###dt_nm_savebody", disabled = !(e.body.count > 0), icon = lucide.SAVE).clicked { save_data_as(app, suggested_name(e.url, "response"), collections.to_slice(&e.body)) }
 	if ui.menu_item("Save all as HAR\u2026###dt_nm_savehar", disabled = !(t.net.entries.count > 0), icon = lucide.SAVE).clicked { net_export_har(app, t) }
@@ -998,7 +1012,7 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 net_block :: proc(app: ^App, v: ^Dev_Network, pattern: string) {
 	for b in collections.to_slice(&v.blocked) { if b == pattern do return }
 
-	collections.append(&v.blocked, (strings.clone(pattern, context.allocator) or_else ""))
+	_ = collections.append(&v.blocked, (strings.clone(pattern, context.allocator) or_else ""))
 	announce(app, .Info, fmt.temp("Blocking {}", pattern))
 }
 

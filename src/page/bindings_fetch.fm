@@ -208,10 +208,10 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 			}
 			p.held += len(data)
 			if s := stream_get(p, e.stream); s != nil {
-				collections.append_slice(&s.pending, data)
+				_ = collections.append_slice(&s.pending, data)
 				stream_pump(p, s)
 			} else {
-				collections.append_slice(&f.body, data)
+				_ = collections.append_slice(&f.body, data)
 			}
 		}
 		if ev.kind == .Data {
@@ -353,14 +353,14 @@ api_host_fetch_promise :: proc(c: ^Call, url: string, method: string, headers: s
 	e  := (memory.new(Fetch_Ext, context.allocator) or_else nil)
 	e^  = Fetch_Ext {promise_mode = true, response = pr, signal = signal.handle, integrity = (strings.clone(integrity, context.allocator) or_else "")}
 	fetch_begin(p, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), 0, 0, e)
-	return pr, .None
+	return pr
 }
 
 // The callback API with an abort signal and an optional buffer body.
 api_host_fetch_start_with_signal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error) {
 	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
 	e^ = Fetch_Ext {signal = signal.handle}
-	return fetch_begin(c.page, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), callback, u32(user), e), .None
+	return fetch_begin(c.page, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), callback, u32(user), e)
 }
 
 // Starts consuming the body. Plain callback fetches can be consumed once they are done.
@@ -412,13 +412,13 @@ api_host_response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error
 	s.ended   = f.state == 2
 	if f.state == 3 { s.failed, s.code, s.error = true, f.error_kind == .Aborted ?WEB_ERR_ABORT: WEB_ERR_NETWORK, (strings.clone(f.error, context.allocator) or_else "") }
 	e.stream = object_create(p, &body_stream_vt, s, s.owner)
-	return e.stream, .None
+	return e.stream
 }
 
 api_host_stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
-	collections.array_append(&stream.data.reads, pr)
+	_ = collections.array_append(&stream.data.reads, pr)
 	stream_pump(p, stream.data)
 	return pr
 }

@@ -89,7 +89,7 @@ api_host_url_parse :: proc(c: ^Call, input: string, base: Maybe(string)) -> (u64
 	if len(u.href) > max_len { url.destroy(&u); return 0, fail(c, .Type, "TypeError: the URL is too long (url.max_length)") }
 	o  := (memory.new(Url_Object, context.allocator) or_else nil)
 	o.u = u
-	return object_create(p, &url_vt, o, c.owner), .None
+	return object_create(p, &url_vt, o, c.owner)
 }
 
 // URL.canParse(input, base)
@@ -147,7 +147,7 @@ api_host_url_search_params_create :: proc(c: ^Call, init: string) -> (u64, Api_E
 	po   := (memory.new(Params_Object, context.allocator) or_else nil)
 	po.sp = url.params_make()
 	url.params_parse(&po.sp, s)
-	return object_create(p, &params_vt, po, c.owner), .None
+	return object_create(p, &params_vt, po, c.owner)
 }
 
 api_host_url_search_params_size :: proc(_: ^Call, params: Api_URLSearchParams) -> i32 { return i32(params.data.sp.list.count) }
@@ -166,7 +166,7 @@ api_host_url_search_params_delete :: proc(c: ^Call, params: Api_URLSearchParams,
 api_host_url_search_params_get :: proc(_: ^Call, params: Api_URLSearchParams, name: string) -> (string, Api_Error) {
 	v, ok := url.params_get(params.data.sp, name)
 	if !ok do return "", .Not_Found
-	return v, .None
+	return v
 }
 
 api_host_url_search_params_count :: proc(_: ^Call, params: Api_URLSearchParams, name: string) -> i32 { return i32(url.params_count(params.data.sp, name)) }
@@ -174,7 +174,7 @@ api_host_url_search_params_count :: proc(_: ^Call, params: Api_URLSearchParams, 
 api_host_url_search_params_get_nth :: proc(_: ^Call, params: Api_URLSearchParams, name: string, index: i32) -> (string, Api_Error) {
 	v, ok := url.params_get_nth(params.data.sp, name, int(index))
 	if !ok do return "", .Not_Found
-	return v, .None
+	return v
 }
 
 api_host_url_search_params_has :: proc(_: ^Call, params: Api_URLSearchParams, name: string, value: Maybe(string)) -> bool {
@@ -200,11 +200,11 @@ api_host_url_search_params_to_string :: proc(_: ^Call, params: Api_URLSearchPara
 api_host_url_search_params_name_at :: proc(_: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error) {
 	l := collections.array_to_slice(&params.data.sp.list)
 	if index < 0 || int(index) >= len(l) do return "", .Not_Found
-	return l[index].name, .None
+	return l[index].name
 }
 
 api_host_url_search_params_value_at :: proc(_: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error) {
 	l := collections.array_to_slice(&params.data.sp.list)
 	if index < 0 || int(index) >= len(l) do return "", .Not_Found
-	return l[index].value, .None
+	return l[index].value
 }

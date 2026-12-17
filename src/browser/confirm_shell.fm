@@ -37,7 +37,10 @@ confirm_clear :: proc(c: ^Pending_Confirm) {
 	c^ = {view = c.view, serial = c.serial}
 }
 
-confirm_destroy :: proc(app: ^App) { confirm_clear(&app.confirm) }
+confirm_destroy :: proc(app: ^App) {
+	ui.frame_effects_cancel(&app.confirm)
+	confirm_clear(&app.confirm)
+}
 
 @(private = "file")
 confirm_ask :: proc(app: ^App, kind: Confirm_Kind, title, note, act: string) -> ^Pending_Confirm {
@@ -70,7 +73,7 @@ bookmark_remove_asked :: proc(app: ^App, id: u64) {
 	c.id = id
 
 	for x in collections.to_slice(&app.bms.items) {
-		if x.parent == id { collections.append(&c.lines, (strings.clone(x.title != "" ?x.title: x.url, context.allocator) or_else "")) }
+		if x.parent == id { _ = collections.append(&c.lines, (strings.clone(x.title != "" ?x.title: x.url, context.allocator) or_else "")) }
 	}
 }
 
@@ -80,7 +83,7 @@ download_delete_asked :: proc(app: ^App, d: ^Download) {
 	c := confirm_ask(app, .Download_File, fmt.temp(i18n.tr("Delete {}?"), filepath.base_name(d.path)),
 		i18n.tr("The file is deleted from the disk, not put in the trash."), i18n.tr("Delete"))
 	c.id = d.id
-	collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
+	_ = collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
 }
 
 // The visits between two times deleted (`what`: the range's words, "the last hour").
@@ -99,7 +102,19 @@ history_delete_asked :: proc(app: ^App, from_ms, to_ms: i64, what: string) {
 confirm_build :: proc(app: ^App) {
 	c      := &app.confirm
 	answer := window_confirm_answer(app, &c.view, CONFIRM_VIEW)
-	if answer != .None && c.open { confirm_act(app, c, answer) }
+	if answer != .None && c.open {
+		Effect :: struct { app: ^App, serial: u64, answer: ui.Confirm_Answer }
+		effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+		effect^ = {app, c.serial, answer}
+		ui.frame_effect(c, effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				confirm := &effect.app.confirm
+				if confirm.open && confirm.serial == effect.serial {
+					confirm_act(effect.app, confirm, effect.answer)
+				}
+			})
+		return
+	}
 	window_confirm_follow(app, &c.view, CONFIRM_VIEW, {title = c.title, note = c.note, lines = collections.to_slice(&c.lines), act = c.act}, c.open ?c.serial: 0)
 }
 

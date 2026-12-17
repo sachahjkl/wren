@@ -289,7 +289,7 @@ push_undo :: proc(f: ^Forms, c: ^Control, text: string, a, b: int, kind: u8) {
 		last := &c.undo.data[c.undo.count - 1]
 		if last.kind == UNDO_TYPING && t - last.ms <= f.settings.undo_merge_ms { last.ms = t; undo_clear(&c.redo); return }
 	}
-	collections.append(&c.undo, Undo_Step {text = (strings.clone(text, context.allocator) or_else ""), sel_start = a, sel_end = b, .kind, ms = t})
+	_ = collections.append(&c.undo, Undo_Step {text = (strings.clone(text, context.allocator) or_else ""), sel_start = a, sel_end = b, .kind, ms = t})
 
 	for c.undo.count > f.settings.undo_depth {
 		memory.free(c.undo.data[0].text, context.allocator)
@@ -377,7 +377,7 @@ history :: proc(f: ^Forms, h: base.Handle, undo: bool) -> bool {
 	if c == nil || from.count == 0 do return false
 	step    := (collections.pop(from) or_else {})
 	a, b, _ := selection(f, h)
-	collections.append(to, Undo_Step {text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
+	_ = collections.append(to, Undo_Step {text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
 	set_edit_text(f, h, step.text)
 	set_selection(f, h, step.sel_start, step.sel_end)
 	memory.free(step.text, context.allocator)

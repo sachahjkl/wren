@@ -20,7 +20,7 @@ api_host_canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64
 		o := canvas_obj_of(p, canvas)
 		if o == nil || o.kind != .Offscreen { return 0, fail(c, .Invalid_Handle, "not an OffscreenCanvas") }
 		b := o.backing
-		if b == nil { return buffer_create(p, nil, c.owner), .None }
+		if b == nil do return buffer_create(p, nil, c.owner)
 		w, h = b.width, b.height
 		var_bmp, tainted = canvas_backing_bitmap(b), b.tainted
 		if b.ctx_obj == nil && w > 0 && h > 0 {
@@ -48,7 +48,7 @@ api_host_canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64
 		}
 	}
 	if tainted { return 0, fail(c, .Security, "Tainted canvases may not be exported.") }
-	if w == 0 || h == 0 || var_bmp == nil || var_bmp.w != w || var_bmp.h != h { return buffer_create(p, nil, c.owner), .None }
+	if w == 0 || h == 0 || var_bmp == nil || var_bmp.w != w || var_bmp.h != h { return buffer_create(p, nil, c.owner) }
 	format := images.Encode_Format.Png
 	if type == "image/jpeg" { format = .Jpeg }
 	q := quality
@@ -58,5 +58,5 @@ api_host_canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64
 	defer memory.free_slice(bytes, context.allocator)
 	h2 := buffer_create(p, bytes, c.owner)
 	if h2 == 0 { return 0, fail(c, .Quota, "Not enough memory for the encoded image.") }
-	return h2, .None
+	return h2
 }

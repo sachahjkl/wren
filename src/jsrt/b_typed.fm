@@ -875,7 +875,7 @@ typed_array_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i3
 		if src.class == .array && (((src.bits >> 2) & 1) != 0) && is_fast_array_iteration(ctx, src) {
 			ad := array_data(src)
 
-			for i in 0..<int(ad.count) { collections.append(&values, ad.values[i]) }
+			for i in 0..<int(ad.count) { _ = collections.append(&values, ad.values[i]) }
 		} else {
 			it := call(ctx, using_it, a0, {})
 			if is_exception(it) do return EXCEPTION
@@ -887,7 +887,7 @@ typed_array_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i3
 				v, done, ok2 := iterator_step_value(ctx, it, next)
 				if !ok2 do return EXCEPTION
 				if done do break
-				collections.append(&values, v)
+				_ = collections.append(&values, v)
 			}
 		}
 		o := typed_array_new_len(ctx, proto, e, i64(values.count))
@@ -954,7 +954,7 @@ ta_from :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 			v, done, ok := iterator_step_value(ctx, it, next)
 			if !ok do return EXCEPTION
 			if done do break
-			collections.append(&values, v)
+			_ = collections.append(&values, v)
 		}
 
 		n = i64(values.count)
@@ -1053,7 +1053,7 @@ ta_iterate :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		case 0: if !to_boolean(r) do return FALSE
 		case 1: if to_boolean(r) do return TRUE
 		case 3: if set_index(ctx, mk_obj(mapped), i64(k), r) < 0 do return EXCEPTION
-		case 4: if to_boolean(r) { collections.append(&kept, v) }
+		case 4: if to_boolean(r) { _ = collections.append(&kept, v) }
 		case 5, 7: if to_boolean(r) do return v
 		case 6, 8: if to_boolean(r) do return mk_int(i32(k))
 		}
@@ -2156,8 +2156,8 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 				// loose: decode partial
 				if out.count + cl - 1 > max_len do return read, out.count, true
 				x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ?chunk[2] << 6: 0)
-				collections.append(out, u8(x >> 16))
-				if cl > 2 { collections.append(out, u8(x >> 8)) }
+				_ = collections.append(out, u8(x >> 16))
+				if cl > 2 { _ = collections.append(out, u8(x >> 8)) }
 			}
 			return n, out.count, true
 		}
@@ -2186,8 +2186,8 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 			}
 			if out.count + cl - 1 > max_len do return read, out.count, true
 			x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ?chunk[2] << 6: 0)
-			collections.append(out, u8(x >> 16))
-			if cl > 2 { collections.append(out, u8(x >> 8)) }
+			_ = collections.append(out, u8(x >> 16))
+			if cl > 2 { _ = collections.append(out, u8(x >> 8)) }
 			return n, out.count, true
 		}
 		v := value(c, url)
@@ -2200,7 +2200,7 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 		if cl == 4 {
 			if out.count + 3 > max_len do return read, out.count, true
 			x := chunk[0] << 18 | chunk[1] << 12 | chunk[2] << 6 | chunk[3]
-			collections.append_slice(out, []u8 {u8(x >> 16), u8(x >> 8), u8(x)})
+			_ = collections.append_slice(out, []u8 {u8(x >> 16), u8(x >> 8), u8(x)})
 			cl   = 0
 			read = i
 			if out.count == max_len do return read, out.count, true
@@ -2294,7 +2294,7 @@ u8_from_hex :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 		for i := 0; i + 1 < n && out.count < max_len; i += 2 {
 			a, b := hx(str_at(s, i)), hx(str_at(s, i + 1))
 			if a < 0 || b < 0 { good = false; break }
-			collections.append(&out, u8(a << 4 | b))
+			_ = collections.append(&out, u8(a << 4 | b))
 			read = i + 2
 		}
 	}

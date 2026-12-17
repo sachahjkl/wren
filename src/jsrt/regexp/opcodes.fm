@@ -40,29 +40,29 @@ Op :: enum u8 {
 
 @(private)
 emit_op :: proc(c: ^Compiler, op: Op) {
-	collections.append(&c.code, u8(op))
+	_ = collections.append(&c.code, u8(op))
 }
 
 @(private)
 emit_u8 :: proc(c: ^Compiler, v: u8) {
-	collections.append(&c.code, v)
+	_ = collections.append(&c.code, v)
 }
 
 @(private)
 emit_u16 :: proc(c: ^Compiler, v: u16) {
-	collections.append_slice(&c.code, []u8 {u8(v), u8(v >> 8)})
+	_ = collections.append_slice(&c.code, []u8 {u8(v), u8(v >> 8)})
 }
 
 @(private)
 emit_u32 :: proc(c: ^Compiler, v: u32) {
-	collections.append_slice(&c.code, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	_ = collections.append_slice(&c.code, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 }
 
 // Reserve 4 bytes for a jump target, return the offset to patch later.
 @(private)
 emit_jump_placeholder :: proc(c: ^Compiler) -> int {
 	pos := c.code.count
-	collections.append_slice(&c.code, []u8 {0, 0, 0, 0})
+	_ = collections.append_slice(&c.code, []u8 {0, 0, 0, 0})
 	return pos
 }
 

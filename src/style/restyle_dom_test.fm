@@ -240,11 +240,11 @@ restyle_dom_has_child_combinator_reaches_one_level :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_has_siblings_concern_those_that_read_them :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>:has(.k:hover) { margin: 1px } :has(+ .m) { padding: 1px } i:has(~ .n) { outline: 1px solid red }</style><div id=r>`)
+	_, _ = strings.builder_write_string(&sb, `<style>:has(.k:hover) { margin: 1px } :has(+ .m) { padding: 1px } i:has(~ .n) { outline: 1px solid red }</style><div id=r>`)
 
-	for _ in 0..<30 { strings.builder_write_string(&sb, "<p><i>t</i></p>") }
+	for _ in 0..<30 { _, _ = strings.builder_write_string(&sb, "<p><i>t</i></p>") }
 
-	strings.builder_write_string(&sb, `<section id=s></section></div>`)
+	_, _ = strings.builder_write_string(&sb, `<section id=s></section></div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	s := by_id(f, "s")
@@ -321,11 +321,11 @@ restyle_dom_keyed_marks_walk_a_subtree_once :: proc(t: ^testing.T) {
 	ELEMENTS :: 200
 	DEPTH :: 6
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>:has(.k:hover) .y { margin: 1px } :has(.k:hover) .z { padding: 1px }</style>`)
+	_, _ = strings.builder_write_string(&sb, `<style>:has(.k:hover) .y { margin: 1px } :has(.k:hover) .z { padding: 1px }</style>`)
 
-	for i in 0..<DEPTH { fmt.write(&sb, "<div id=d{}>", i) }
+	for i in 0..<DEPTH { _, _ = fmt.write(&sb, "<div id=d{}>", i) }
 
-	for _ in 0..<ELEMENTS { strings.builder_write_string(&sb, "<p>t</p>") }
+	for _ in 0..<ELEMENTS { _, _ = strings.builder_write_string(&sb, "<p>t</p>") }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -342,11 +342,11 @@ restyle_dom_keyed_marks_walk_a_subtree_once :: proc(t: ^testing.T) {
 restyle_dom_edges_are_read_at_the_edges :: proc(t: ^testing.T) {
 	ITEMS :: 40
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>section:last-child .y { margin: 1px } section:first-child .y { padding: 1px } section:nth-child(1) .z { color: red } section:only-child .w { color: blue }</style><div id=l>`)
+	_, _ = strings.builder_write_string(&sb, `<style>section:last-child .y { margin: 1px } section:first-child .y { padding: 1px } section:nth-child(1) .z { color: red } section:only-child .w { color: blue }</style><div id=l>`)
 
-	for i in 0..<ITEMS { fmt.write(&sb, "<section id=s{}><i class=y>a</i></section>", i) }
+	for i in 0..<ITEMS { _, _ = fmt.write(&sb, "<section id=s{}><i class=y>a</i></section>", i) }
 
-	strings.builder_write_string(&sb, `</div>`)
+	_, _ = strings.builder_write_string(&sb, `</div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	l := by_id(f, "l")
@@ -388,11 +388,11 @@ restyle_dom_edges_are_read_at_the_edges :: proc(t: ^testing.T) {
 restyle_dom_has_anchor_in_a_not_is_the_compound_around_it :: proc(t: ^testing.T) {
 	ITEMS :: 30
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.card:not(:has(~ .stack)) .y { margin: 1px } .box:is(:has(.flag)) .y { padding: 1px }</style><div id=r><div id=c class=card><i class=y>a</i></div><div id=b class=box><i class=y>b</i></div><div id=o>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.card:not(:has(~ .stack)) .y { margin: 1px } .box:is(:has(.flag)) .y { padding: 1px }</style><div id=r><div id=c class=card><i class=y>a</i></div><div id=b class=box><i class=y>b</i></div><div id=o>`)
 
-	for _ in 0..<ITEMS { strings.builder_write_string(&sb, "<p class=y>t</p>") }
+	for _ in 0..<ITEMS { _, _ = strings.builder_write_string(&sb, "<p class=y>t</p>") }
 
-	strings.builder_write_string(&sb, `</div></div>`)
+	_, _ = strings.builder_write_string(&sb, `</div></div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	y_of :: proc(f: ^Rx, id: string) -> ^Computed { return style_of(f.st, dom.get(f.doc, by_id(f, id)).first_child) }
@@ -433,11 +433,11 @@ restyle_dom_has_anchor_in_a_not_is_the_compound_around_it :: proc(t: ^testing.T)
 restyle_dom_has_siblings_looks_where_the_argument_can_be :: proc(t: ^testing.T) {
 	ITEMS :: 50
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.n:has(+ .q) { margin: 1px } .s:has(~ .q) { margin: 2px } .d:has(+ .i .q) { margin: 3px } .t:has(+ .i ~ .q) { margin: 4px }</style><div id=r><i id=n class=n></i><i id=s class=s></i><i id=d class=d></i><i class=i><b id=u>x</b></i><i id=t class=t></i><i class=i></i>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.n:has(+ .q) { margin: 1px } .s:has(~ .q) { margin: 2px } .d:has(+ .i .q) { margin: 3px } .t:has(+ .i ~ .q) { margin: 4px }</style><div id=r><i id=n class=n></i><i id=s class=s></i><i id=d class=d></i><i class=i><b id=u>x</b></i><i id=t class=t></i><i class=i></i>`)
 
-	for _ in 0..<ITEMS { strings.builder_write_string(&sb, "<div><p><i>t</i><i>u</i></p></div>") }
+	for _ in 0..<ITEMS { _, _ = strings.builder_write_string(&sb, "<div><p><i>t</i><i>u</i></p></div>") }
 
-	strings.builder_write_string(&sb, `</div>`)
+	_, _ = strings.builder_write_string(&sb, `</div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	margin :: proc(f: ^Rx, id: string) -> f32 { return style_of(f.st, by_id(f, id)).margin[.Top].v }
@@ -492,11 +492,11 @@ restyle_dom_has_alternatives_are_keys :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_subject_keys :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.a .b { color: red } .a > .c { padding: 2px } #only { margin: 1px } .a em { outline: 1px solid red } .k * { margin: 3px }</style><div id=x>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.a .b { color: red } .a > .c { padding: 2px } #only { margin: 1px } .a em { outline: 1px solid red } .k * { margin: 3px }</style><div id=x>`)
 
-	for i in 0..<40 { fmt.write(&sb, "<p><i>t{}</i><span class=b>u</span></p>", i) }
+	for i in 0..<40 { _, _ = fmt.write(&sb, "<p><i>t{}</i><span class=b>u</span></p>", i) }
 
-	strings.builder_write_string(&sb, `<em id=e>z</em><u id=only>w</u><div class=c id=c>q</div></div>`)
+	_, _ = strings.builder_write_string(&sb, `<em id=e>z</em><u id=only>w</u><div class=c id=c>q</div></div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	dom.set_attribute(f.doc, by_id(f, "x"), "class", "a")
@@ -612,9 +612,9 @@ restyle_dom_stops_marking_when_a_full_pass_is_shorter :: proc(t: ^testing.T) {
 	GROUPS :: 500
 	PER_ELEMENT :: 6 // anchors above an inserted element
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.a:has(.b) { color: red } .c:has(.b) { color: blue }</style>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.a:has(.b) { color: red } .c:has(.b) { color: blue }</style>`)
 
-	for i in 0..<GROUPS { fmt.write(&sb, `<div class="a c"><div class="a c"><div class="a c" id=g{}></div></div></div>`, i) }
+	for i in 0..<GROUPS { _, _ = fmt.write(&sb, `<div class="a c"><div class="a c"><div class="a c" id=g{}></div></div></div>`, i) }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -698,10 +698,10 @@ restyle_dom_control_state_stays_with_the_control :: proc(t: ^testing.T) {
 		user  = &invalid,
 	}
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>input:invalid { color: red } input:invalid + span { margin: 2px } form:invalid { padding: 3px } p { margin: 1px } div:has(input:invalid) { outline: 1px solid red }</style>`)
-	strings.builder_write_string(&sb, `<div id=d><form id=f><input id=i><span id=s>x</span><input id=r type=radio></form></div>`)
+	_, _ = strings.builder_write_string(&sb, `<style>input:invalid { color: red } input:invalid + span { margin: 2px } form:invalid { padding: 3px } p { margin: 1px } div:has(input:invalid) { outline: 1px solid red }</style>`)
+	_, _ = strings.builder_write_string(&sb, `<div id=d><form id=f><input id=i><span id=s>x</span><input id=r type=radio></form></div>`)
 
-	for _ in 0..<OTHERS { strings.builder_write_string(&sb, "<p>t</p>") }
+	for _ in 0..<OTHERS { _, _ = strings.builder_write_string(&sb, "<p>t</p>") }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -876,9 +876,9 @@ restyle_dom_journal_and_records :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_parallel :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.wide section p { margin-left: 3px } .wide :not(.nz) { padding-top: 1px } .wide b::before { content: "x" counter(sec) } section { counter-increment: sec } .wide { font-size: 18px } p + p { color: red }</style><body>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.wide section p { margin-left: 3px } .wide :not(.nz) { padding-top: 1px } .wide b::before { content: "x" counter(sec) } section { counter-increment: sec } .wide { font-size: 18px } p + p { color: red }</style><body>`)
 
-	for i in 0..<400 { fmt.write(&sb, "<section class=k{}><p><b>t</b></p><p>u</p><ol><li>a</li><li>b</li></ol></section>", i % 5) }
+	for i in 0..<400 { _, _ = fmt.write(&sb, "<section class=k{}><p><b>t</b></p><p>u</p><ol><li>a</li><li>b</li></ol></section>", i % 5) }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -912,11 +912,11 @@ restyle_dom_parallel :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_parallel_what_an_inherited_change_forces :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.on { color: red }</style><body><div id=big><main>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.on { color: red }</style><body><div id=big><main>`)
 
-	for _ in 0..<300 { strings.builder_write_string(&sb, "<section><p><b>t</b></p></section>") }
+	for _ in 0..<300 { _, _ = strings.builder_write_string(&sb, "<section><p><b>t</b></p></section>") }
 
-	strings.builder_write_string(&sb, `</main></div><div id=small><i>u</i></div>`)
+	_, _ = strings.builder_write_string(&sb, `</main></div><div id=small><i>u</i></div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	pool := host.thread_pool_make(3)
@@ -957,15 +957,15 @@ restyle_dom_parallel_shares_out_by_weight :: proc(t: ^testing.T) {
 	IN_MAIN :: 600
 	THREADS :: 3
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.on { color: red }</style><body><div id=top>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.on { color: red }</style><body><div id=top>`)
 
-	for _ in 0..<SMALL { strings.builder_write_string(&sb, "<i>u</i>") }
+	for _ in 0..<SMALL { _, _ = strings.builder_write_string(&sb, "<i>u</i>") }
 
-	strings.builder_write_string(&sb, `<main><div><div>`)
+	_, _ = strings.builder_write_string(&sb, `<main><div><div>`)
 
-	for _ in 0..<IN_MAIN { strings.builder_write_string(&sb, "<p>t</p>") }
+	for _ in 0..<IN_MAIN { _, _ = strings.builder_write_string(&sb, "<p>t</p>") }
 
-	strings.builder_write_string(&sb, `</div></div></main></div>`)
+	_, _ = strings.builder_write_string(&sb, `</div></div></main></div>`)
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	pool := host.thread_pool_make(THREADS)
@@ -983,13 +983,13 @@ restyle_dom_parallel_shares_out_by_weight :: proc(t: ^testing.T) {
 restyle_dom_many_subjects_stay_a_set :: proc(t: ^testing.T) {
 	SUBJECTS :: 300
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>")
+	_, _ = strings.builder_write_string(&sb, "<style>")
 
-	for i in 0..<SUBJECTS { fmt.write(&sb, ".a .k{} ", i); strings.builder_write_string(&sb, "{ margin: 1px } ") }
+	for i in 0..<SUBJECTS { _, _ = fmt.write(&sb, ".a .k{} ", i); _, _ = strings.builder_write_string(&sb, "{ margin: 1px } ") }
 
-	strings.builder_write_string(&sb, "</style><div id=x><i class=k7>k</i>")
-	strings.builder_write_string(&sb, boxes(BOXES, BOX_SPANS, "box"))
-	strings.builder_write_string(&sb, "</div>")
+	_, _ = strings.builder_write_string(&sb, "</style><div id=x><i class=k7>k</i>")
+	_, _ = strings.builder_write_string(&sb, boxes(BOXES, BOX_SPANS, "box"))
+	_, _ = strings.builder_write_string(&sb, "</div>")
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 	dom.set_attribute(f.doc, by_id(f, "x"), "class", "a")
@@ -1050,9 +1050,9 @@ restyle_dom_unions_of_subjects_are_kept :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_parallel_settles_the_controls :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.wide :not(.nz) { padding-top: 1px }</style><body>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.wide :not(.nz) { padding-top: 1px }</style><body>`)
 
-	for _ in 0..<400 { strings.builder_write_string(&sb, "<section><p>t</p><ol><li>a</li></ol></section>") }
+	for _ in 0..<400 { _, _ = strings.builder_write_string(&sb, "<section><p>t</p><ol><li>a</li></ol></section>") }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -1078,9 +1078,9 @@ restyle_dom_parallel_settles_the_controls :: proc(t: ^testing.T) {
 @(test)
 restyle_dom_root_font_with_threads :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>html.big { font-size: 32px } html.tall { line-height: 40px } html.big p, html.tall p { color: red } p { width: 1rem; height: 1rlh }</style><body>`)
+	_, _ = strings.builder_write_string(&sb, `<style>html.big { font-size: 32px } html.tall { line-height: 40px } html.big p, html.tall p { color: red } p { width: 1rem; height: 1rlh }</style><body>`)
 
-	for _ in 0..<400 { strings.builder_write_string(&sb, "<section><p>t</p><p>u</p></section>") }
+	for _ in 0..<400 { _, _ = strings.builder_write_string(&sb, "<section><p>t</p><p>u</p></section>") }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -1110,11 +1110,11 @@ boxes :: proc(n, each: int, cls: string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 
 	for _ in 0..<n {
-		fmt.write(&sb, "<div class={:q}>", cls)
+		_, _ = fmt.write(&sb, "<div class={:q}>", cls)
 
-		for _ in 0..<each { strings.builder_write_string(&sb, "<span>x</span>") }
+		for _ in 0..<each { _, _ = strings.builder_write_string(&sb, "<span>x</span>") }
 
-		strings.builder_write_string(&sb, "</div>")
+		_, _ = strings.builder_write_string(&sb, "</div>")
 	}
 
 	return strings.to_string(&sb)
@@ -1243,17 +1243,17 @@ restyle_dom_has_chain_reads_the_classes_that_changed :: proc(t: ^testing.T) {
 restyle_dom_has_flips_walk_the_members_once :: proc(t: ^testing.T) {
 	DEPTH :: 12
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>div:has(.m) > .y { color: red }</style>`)
+	_, _ = strings.builder_write_string(&sb, `<style>div:has(.m) > .y { color: red }</style>`)
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&sb, `<div class=y>`) }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, `<div class=y>`) }
 
-	strings.builder_write_string(&sb, `<div id=in>`)
+	_, _ = strings.builder_write_string(&sb, `<div id=in>`)
 
-	for _ in 0..<BOXES { strings.builder_write_string(&sb, `<i class=m>m</i>`) }
+	for _ in 0..<BOXES { _, _ = strings.builder_write_string(&sb, `<i class=m>m</i>`) }
 
-	strings.builder_write_string(&sb, `</div>`)
+	_, _ = strings.builder_write_string(&sb, `</div>`)
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&sb, `</div>`) }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, `</div>`) }
 
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
@@ -1334,14 +1334,14 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 	rng := rand.random_from_seed(seed)
 	_odin2fm_rng := (&rng)
 	sb := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&sb, "<style>{}</style><div id=root>", RANDOM_CSS)
+	_, _ = fmt.write(&sb, "<style>{}</style><div id=root>", RANDOM_CSS)
 
 	for i in 0..<60 {
 		tag := TAGS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(TAGS))))]
-		fmt.write(&sb, "<{} class={:q}>t{}<{}>u</{}></{}>", tag, CLASSES[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(CLASSES))))], i, tag == "ul" || tag == "ol" ?"li": "span", tag == "ul" || tag == "ol" ?"li": "span", tag)
+		_, _ = fmt.write(&sb, "<{} class={:q}>t{}<{}>u</{}></{}>", tag, CLASSES[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(CLASSES))))], i, tag == "ul" || tag == "ol" ?"li": "span", tag == "ul" || tag == "ol" ?"li": "span", tag)
 	}
 
-	strings.builder_write_string(&sb, "</div>")
+	_, _ = strings.builder_write_string(&sb, "</div>")
 	f := rx_load(strings.to_string(&sb))
 	defer rx_unload(f)
 
@@ -1349,15 +1349,15 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 		root  := by_id(f, "root")
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-		collections.array_append(&stack, root)
+		_ = collections.array_append(&stack, root)
 
 		for stack.count > 0 {
 			h := (collections.array_pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
 			if n.kind != .Element do continue
-			if h != root { collections.array_append(&out, h) }
+			if h != root { _ = collections.array_append(&out, h) }
 
-			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.array_append(&stack, ch) }
+			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { _ = collections.array_append(&stack, ch) }
 		}
 
 		return out
@@ -1409,7 +1409,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 			what = "inherited"
 			dom.set_attribute(f.doc, by_id(f, "root"), "style", fmt.temp("--w: {}px", step))
 		}
-		; { xn := dom.get(f.doc, x); cl := ""; if xn != nil { cl, _ = attr(xn, "class") }; collections.array_append(&batch, fmt.temp("{} on <{} class={:q}> {}", what, xn != nil ?xn.name: "?", cl, u64(x))) }
+		; { xn := dom.get(f.doc, x); cl := ""; if xn != nil { cl, _ = attr(xn, "class") }; _ = collections.array_append(&batch, fmt.temp("{} on <{} class={:q}> {}", what, xn != nil ?xn.name: "?", cl, u64(x))) }
 		// sometimes several mutations before a restyle
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 do continue
 		rx_step(t, f, fmt.temp("step {} ({})", step, fmt.temp("[len={}]", len(collections.array_to_slice(&batch)))))
@@ -1466,15 +1466,15 @@ restyle_dom_has_members_found_by_their_keys :: proc(t: ^testing.T) {
 	ANCHORS :: 100
 	ELEMENTS :: 300
 	src := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&src, `<style>:has(#solo) .y { margin: 1px } :has([data-x]) .y { margin: 2px } :has(ghost-el) .y { margin: 3px } :has(.two.k1) .y { margin: 4px }`)
+	_, _ = strings.builder_write_string(&src, `<style>:has(#solo) .y { margin: 1px } :has([data-x]) .y { margin: 2px } :has(ghost-el) .y { margin: 3px } :has(.two.k1) .y { margin: 4px }`)
 
-	for i in 0..<ANCHORS { fmt.write(&src, ` :has(.k{}) .y {{ padding: {}px }}`, i, i) }
+	for i in 0..<ANCHORS { _, _ = fmt.write(&src, ` :has(.k{}) .y {{ padding: {}px }}`, i, i) }
 
-	strings.builder_write_string(&src, `</style><div id=box><p class=y>u</p><i id=solo></i><i data-x=1></i><ghost-el></ghost-el><i class="k1 two"></i>`)
+	_, _ = strings.builder_write_string(&src, `</style><div id=box><p class=y>u</p><i id=solo></i><i data-x=1></i><ghost-el></ghost-el><i class="k1 two"></i>`)
 
-	for i in 0..<ELEMENTS { fmt.write(&src, `<i class="k{}"></i>`, i % ANCHORS) }
+	for i in 0..<ELEMENTS { _, _ = fmt.write(&src, `<i class="k{}"></i>`, i % ANCHORS) }
 
-	strings.builder_write_string(&src, `</div>`)
+	_, _ = strings.builder_write_string(&src, `</div>`)
 	f := rx_load(strings.to_string(&src))
 	defer rx_unload(f)
 	dom.set_attribute(f.doc, by_id(f, "box"), "title", "x")

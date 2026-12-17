@@ -49,7 +49,7 @@ api_host_audio_decoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32
 	d.error_cb, d.error_user   = error_cb, u32(error_user)
 	d.state = .Unconfigured
 	d.self  = object_create(p, &audio_decoder_vt, d, c.owner)
-	return d.self, .None
+	return d.self
 }
 
 // AudioDecoder.isConfigSupported(config): honest. AAC, MP3, Opus and FLAC are decoded by src/media; Vorbis and PCM are

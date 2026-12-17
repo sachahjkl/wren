@@ -30,7 +30,7 @@ hooks_cost :: proc() -> bool {
 	_ = os.remove_all(PROFILE)
 	_ = os.make_directory_all(PROFILE + "/blocker")
 	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte) string(CONF + RULES))
-	defer os.remove_all(PROFILE)
+	defer _ = os.remove_all(PROFILE)
 	prefs := config.prefs_make()
 	defer config.prefs_destroy(&prefs)
 	blocker.register_prefs(&prefs)

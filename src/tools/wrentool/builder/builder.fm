@@ -249,51 +249,51 @@ common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []strin
 	defs   := collections.array_make(string, 16, context.temp_allocator)
 	lflags := collections.array_make(string, 12, context.temp_allocator)
 
-	collections.append(&defs, fmt.temp("WREN_CHANNEL={}", channel_of(o)))
-	collections.append(&defs, fmt.temp("DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE={}", TEMP_ALLOCATOR_BACKING_BYTES))
+	_ = collections.append(&defs, fmt.temp("WREN_CHANNEL={}", channel_of(o)))
+	_ = collections.append(&defs, fmt.temp("DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE={}", TEMP_ALLOCATOR_BACKING_BYTES))
 	commit, date := source_commit()
-	collections.append(&defs, fmt.temp("WREN_COMMIT={}", commit))
-	if date != "" { collections.append(&defs, fmt.temp("WREN_COMMIT_DATE={}", date)) }
-	if o.label != "" { collections.append(&defs, fmt.temp("WREN_VERSION_LABEL={}", o.label)) }
-	if o.accept_dev_key { collections.append(&defs, "WREN_ACCEPT_DEV_LICENSE_KEY=true") }
-	if o.embedded_license != "" { collections.append(&defs, fmt.temp("WREN_EMBEDDED_LICENSE={}", o.embedded_license)) }
-	collections.append(&defs, "WREN_SHIPPED_CODE=true") // (the engine's machine code in the program: src/js/image/code)
-	if o.tracy { collections.append(&defs, "WREN_TRACY=true") }
-	if spec.debug { collections.append(&defs, "DEBUG=true") }
+	_ = collections.append(&defs, fmt.temp("WREN_COMMIT={}", commit))
+	if date != "" { _ = collections.append(&defs, fmt.temp("WREN_COMMIT_DATE={}", date)) }
+	if o.label != "" { _ = collections.append(&defs, fmt.temp("WREN_VERSION_LABEL={}", o.label)) }
+	if o.accept_dev_key { _ = collections.append(&defs, "WREN_ACCEPT_DEV_LICENSE_KEY=true") }
+	if o.embedded_license != "" { _ = collections.append(&defs, fmt.temp("WREN_EMBEDDED_LICENSE={}", o.embedded_license)) }
+	_ = collections.append(&defs, "WREN_SHIPPED_CODE=true") // (the engine's machine code in the program: src/js/image/code)
+	if o.tracy { _ = collections.append(&defs, "WREN_TRACY=true") }
+	if spec.debug { _ = collections.append(&defs, "DEBUG=true") }
 
-	for d in spec.defines { collections.append(&defs, d) }
+	for d in spec.defines { _ = collections.append(&defs, d) }
 
-	if spec.js_dir != "" { collections.append(&defs, fmt.temp("WREN_JS_DIR={}", spec.js_dir)) }
+	if spec.js_dir != "" { _ = collections.append(&defs, fmt.temp("WREN_JS_DIR={}", spec.js_dir)) }
 
 	extra_defs, extra_lflags, rel := tooling.formula_split_extra_flags(o.formula_extra)
 	extra_release = rel
 
-	for d in extra_defs { collections.append(&defs, d) }
+	for d in extra_defs { _ = collections.append(&defs, d) }
 
 	// text: the toolkit's native text backend (Fontations, HarfRust and ICU4X, built into Wren's Rust library by deps: a program links one Rust static library at most) shapes, breaks and reads the
 	// fonts (the system's fonts and their fallback come from DirectWrite in both)
-	if !o.dwrite { collections.append_slice(&defs, []string { "FONT_BACKEND=native", "FONT_NATIVE_LINK=false" }) }
+	if !o.dwrite { _ = collections.append_slice(&defs, []string { "FONT_BACKEND=native", "FONT_NATIVE_LINK=false" }) }
 	// accessibility: the toolkit's AccessKit adapter (Windows UI Automation: a11y accesskit module), built into the same library (feature `a11y` of native/wren_native)
-	#if target.OS == .Windows { collections.append_slice(&defs, []string { "A11Y_ACCESSKIT=true", "A11Y_NATIVE_LINK=false" }) }
+	#if target.OS == .Windows { _ = collections.append_slice(&defs, []string { "A11Y_ACCESSKIT=true", "A11Y_NATIVE_LINK=false" }) }
 
 	#if target.OS == .Windows {
 		// /MAP: the linker's map (every function's address) next to the exe, the symbols of a release, which has no PDB (it changes nothing in the exe)
-		collections.append(&lflags, toolbox.CRASH_LINKER_FLAGS)
+		_ = collections.append(&lflags, toolbox.CRASH_LINKER_FLAGS)
 		if !spec.debug {
-			collections.append_slice(&lflags, []string {"/OPT:REF", "/OPT:ICF"})
+			_ = collections.append_slice(&lflags, []string {"/OPT:REF", "/OPT:ICF"})
 		}
 	} else {
 		// --build-id: a crash report names the build (wrentool crash-symbolize); -z noexecstack: the stack not executable;
 		// --gc-sections, --icf=safe, -z pack-relative-relocs (DT_RELR), and -O2 (string tail merging) under ld.lld.
 		// (--no-as-needed is scoped to -lpthread so --as-needed applies to the remaining shared libraries.)
-		collections.append(&lflags, toolbox.CRASH_LINKER_FLAGS)
+		_ = collections.append(&lflags, toolbox.CRASH_LINKER_FLAGS)
 		if has_lld() {
-			collections.append_slice(&lflags, []string {"-fuse-ld=lld", "-Wl,--icf=safe", "-Wl,-z,pack-relative-relocs", "-Wl,-O2"})
+			_ = collections.append_slice(&lflags, []string {"-fuse-ld=lld", "-Wl,--icf=safe", "-Wl,-z,pack-relative-relocs", "-Wl,-O2"})
 		}
-		collections.append_slice(&lflags, []string {"-Wl,-z,noexecstack", "-Wl,--no-as-needed", "-lpthread", "-Wl,--as-needed"})
+		_ = collections.append_slice(&lflags, []string {"-Wl,-z,noexecstack", "-Wl,--no-as-needed", "-lpthread", "-Wl,--as-needed"})
 	}
 
-	for lf in extra_lflags { collections.append(&lflags, lf) }
+	for lf in extra_lflags { _ = collections.append(&lflags, lf) }
 
 	return collections.to_slice(&defs), collections.to_slice(&lflags), extra_release
 }
@@ -349,11 +349,11 @@ source_version :: proc() -> string {
 version_label :: proc(label: string) -> string {
 	if label == "" do return ""
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&b, '-')
+	_ = strings.builder_write_byte(&b, '-')
 
 	for c in transmute([]u8) label {
 		good := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
-		strings.builder_write_byte(&b, good ?c: '-')
+		_ = strings.builder_write_byte(&b, good ?c: '-')
 	}
 
 	return strings.to_string(&b)

@@ -66,7 +66,7 @@ inc_update :: proc(f: ^Inc) -> bool {
 
 	for n in collections.to_slice(&u.nodes) {
 		assert(!collections.has(&in_update, n.id), "a node twice in one update")
-		collections.set(&in_update, n.id, true)
+		_ = collections.set(&in_update, n.id, true)
 	}
 
 	reached := collections.map_make(u64, bool, 64, context.temp_allocator)
@@ -74,7 +74,7 @@ inc_update :: proc(f: ^Inc) -> bool {
 	for i in 0..<u.nodes.count {
 		for c in platform.a11y_node_children(u, i) {
 			assert(collections.has(&f.held, c) || collections.has(&in_update, c), "a child that is nowhere")
-			collections.set(&reached, c, true)
+			_ = collections.set(&reached, c, true)
 		}
 	}
 
@@ -91,24 +91,24 @@ inc_update :: proc(f: ^Inc) -> bool {
 		kids := platform.a11y_node_children(u, i)
 		c    := (memory.make_slice(u64, len(kids), context.allocator) or_else nil)
 		copy(c, kids)
-		collections.set(&f.held, id, c)
+		_ = collections.set(&f.held, id, c)
 	}
 
 	// what the root no longer reaches goes
 	keep  := collections.map_make(u64, bool, f.held.count, context.temp_allocator)
 	stack := collections.array_make(u64, 0, context.temp_allocator)
-	collections.append(&stack, u.root)
+	_ = collections.append(&stack, u.root)
 
 	for stack.count > 0 {
 		id := (collections.pop(&stack) or_else {})
 		if (collections.get(&keep, id) or_else {}) do continue
-		collections.set(&keep, id, true)
-		if k, ok := collections.get(&f.held, id); ok { collections.append_slice(&stack, k) }
+		_ = collections.set(&keep, id, true)
+		if k, ok := collections.get(&f.held, id); ok { _ = collections.append_slice(&stack, k) }
 	}
 
 	gone := collections.array_make(u64, 0, context.temp_allocator)
 
-	for _me1 in f.held.entries { if _me1.state != .Occupied do continue; id := _me1.key; if !(collections.get(&keep, id) or_else {}) { collections.append(&gone, id) } }
+	for _me1 in f.held.entries { if _me1.state != .Occupied do continue; id := _me1.key; if !(collections.get(&keep, id) or_else {}) { _ = collections.append(&gone, id) } }
 
 	for id in collections.to_slice(&gone) { memory.free((collections.get(&f.held, id) or_else {}), context.allocator); collections.remove(&f.held, id) }
 
@@ -252,7 +252,7 @@ patches_survive_many_random_changes :: proc(t: ^testing.T) {
 	els := collections.array_make(base.Handle, 0, context.temp_allocator)
 
 	for cur := dom.next_in_tree(f.doc, f.doc.root, f.doc.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(f.doc, cur, f.doc.root) {
-		if n := dom.get(f.doc, cur); n.kind == .Element && n.name != "html" && n.name != "head" && n.name != "body" { collections.append(&els, cur) }
+		if n := dom.get(f.doc, cur); n.kind == .Element && n.name != "html" && n.name != "head" && n.name != "body" { _ = collections.append(&els, cur) }
 	}
 
 	seed: u32 = 12345

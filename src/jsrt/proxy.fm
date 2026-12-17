@@ -361,7 +361,7 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 			}
 		}
 
-		collections.append(&keys, k)
+		_ = collections.append(&keys, k)
 	}
 
 	e := is_extensible(ctx, target_obj(pd))
@@ -376,7 +376,7 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 		td: Prop_Desc
 		tr := get_own_property(ctx, target_obj(pd), k, &td)
 		if tr < 0 do return false
-		if tr == 1 && .configurable not_in td.flags { collections.append(&nonconfig, k) } else { collections.append(&config, k) }
+		if tr == 1 && .configurable not_in td.flags { _ = collections.append(&nonconfig, k) } else { _ = collections.append(&config, k) }
 	}
 
 	find :: proc(keys: []Atom, k: Atom) -> int {
@@ -414,7 +414,7 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 
 	for k in collections.to_slice(&keys) {
 		sym := atom_is_symbol(rt, k)
-		if (sym && .symbols in filter) || (!sym && .strings in filter) { collections.append(out, k) }
+		if (sym && .symbols in filter) || (!sym && .strings in filter) { _ = collections.append(out, k) }
 	}
 
 	return true

@@ -62,7 +62,7 @@ fetch_d3d12_when_missing :: proc() -> bool {
 		trame_exe := tooling.build_trame_tool(log) or { return false }
 		if tooling.run({ command = { trame_exe, "fetch_d3d12", "-dest:build", "-debug" }, .log }) != 0 { return false }
 	}
-	os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
+	_ = os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
 	return true
 }
 

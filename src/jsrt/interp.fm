@@ -578,11 +578,10 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					f.pc       = pc
 					base      := sp - argc
 					fn        := stack[base - 1]
-					r: Value
-					if fn.tag == .object && as_obj(fn) == ctx.eval_obj {
-						r = eval_direct(ctx, f, var_refs, argc >= 1 ?stack[base]: UNDEFINED, scope_idx)
+					r: Value = if fn.tag == .object && as_obj(fn) == ctx.eval_obj {
+						eval_direct(ctx, f, var_refs, argc >= 1 ?stack[base]: UNDEFINED, scope_idx)
 					} else {
-						r = call_internal(ctx, fn, UNDEFINED, UNDEFINED, stack[base:sp], false)
+						call_internal(ctx, fn, UNDEFINED, UNDEFINED, stack[base:sp], false)
 					}
 					if is_exception(r) { exc = true; break }
 					sp        = base - 1
@@ -595,11 +594,10 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					list, ok  := build_arg_list(ctx, stack[sp - 1])
 					if !ok { exc = true; break }
 					fn := stack[sp - 2]
-					r: Value
-					if fn.tag == .object && as_obj(fn) == ctx.eval_obj {
-						r = eval_direct(ctx, f, var_refs, len(list) >= 1 ?list[0]: UNDEFINED, scope_idx)
+					r: Value = if fn.tag == .object && as_obj(fn) == ctx.eval_obj {
+						eval_direct(ctx, f, var_refs, len(list) >= 1 ?list[0]: UNDEFINED, scope_idx)
 					} else {
-						r = call_internal(ctx, fn, UNDEFINED, UNDEFINED, list, false)
+						call_internal(ctx, fn, UNDEFINED, UNDEFINED, list, false)
 					}
 					if is_exception(r) { exc = true; break }
 					sp       -= 2
@@ -1057,11 +1055,10 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					idx := rd_u16(code, pc + 4)
 					pc  += 6
 					o   := object_new_proto(ctx, nil)
-					vr: ^Var_Ref
-					if op == .make_var_ref_ref {
-						vr = var_refs[idx]
+					vr: ^Var_Ref = if op == .make_var_ref_ref {
+						var_refs[idx]
 					} else {
-						vr = get_var_ref(rt, f, idx, op == .make_arg_ref)
+						get_var_ref(rt, f, idx, op == .make_arg_ref)
 					}
 					s        := add_property(rt, o, a, {.writable}, .var_ref)
 					s.var_ref = vr
@@ -1367,11 +1364,10 @@ interp_run :: proc(ctx_in: ^_Pkg_Context, f_in: ^Frame, var_refs_in: [^]^Var_Ref
 					if is_nullish(m) {
 						ret_flag = true
 					} else {
-						r: Value
-						if flags & 2 != 0 {
-							r = call_internal(ctx, m, stack[sp - 4], UNDEFINED, {}, false)
+						r: Value = if flags & 2 != 0 {
+							call_internal(ctx, m, stack[sp - 4], UNDEFINED, {}, false)
 						} else {
-							r = call_internal(ctx, m, stack[sp - 4], UNDEFINED, stack[sp - 1:sp], false)
+							call_internal(ctx, m, stack[sp - 4], UNDEFINED, stack[sp - 1:sp], false)
 						}
 						if is_exception(r) { exc = true; break }
 						stack[sp - 1] = r

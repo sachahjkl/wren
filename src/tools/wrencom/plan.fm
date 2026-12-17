@@ -53,7 +53,7 @@ decide :: proc(args: []string, allocator: Allocator = context.temp_allocator) ->
 	forced := false
 
 	for a in args {
-		if a == CLI_FLAG { forced = true } else { collections.append(&kept, a) }
+		if a == CLI_FLAG { forced = true } else { _ = collections.append(&kept, a) }
 	}
 
 	return Plan {mode = forced || console_command(collections.to_slice(&kept)) ? .Wait: .Detach, args = collections.to_slice(&kept)}
@@ -73,7 +73,7 @@ target_of :: proc(self: string, allocator: Allocator = context.temp_allocator) -
 quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> string {
 	if a != "" && !strings.contains_any(a, " \t\n\v\"") do return a
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_byte(&sb, '"')
+	_ = strings.builder_write_byte(&sb, '"')
 	backslashes := 0
 
 	for c in transmute([]byte) a {
@@ -81,32 +81,32 @@ quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> s
 		case '\\':
 			backslashes += 1
 		case '"':
-			for _ in 0..<backslashes * 2 + 1 { strings.builder_write_byte(&sb, '\\') }
+			for _ in 0..<backslashes * 2 + 1 { _ = strings.builder_write_byte(&sb, '\\') }
 
-			strings.builder_write_byte(&sb, '"')
+			_ = strings.builder_write_byte(&sb, '"')
 			backslashes = 0
 		case:
-			for _ in 0..<backslashes { strings.builder_write_byte(&sb, '\\') }
+			for _ in 0..<backslashes { _ = strings.builder_write_byte(&sb, '\\') }
 
 			backslashes = 0
-			strings.builder_write_byte(&sb, c)
+			_ = strings.builder_write_byte(&sb, c)
 		}
 	}
 
-	for _ in 0..<backslashes * 2 { strings.builder_write_byte(&sb, '\\') } // (before the closing quote)
+	for _ in 0..<backslashes * 2 { _ = strings.builder_write_byte(&sb, '\\') } // (before the closing quote)
 
-	strings.builder_write_byte(&sb, '"')
+	_ = strings.builder_write_byte(&sb, '"')
 	return strings.to_string(&sb)
 }
 
 // The command line that starts `exe` with `args`.
 command_line :: proc(exe: string, args: []string, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, quote_arg(exe, allocator))
+	_, _ = strings.builder_write_string(&sb, quote_arg(exe, allocator))
 
 	for a in args {
-		strings.builder_write_byte(&sb, ' ')
-		strings.builder_write_string(&sb, quote_arg(a, allocator))
+		_ = strings.builder_write_byte(&sb, ' ')
+		_, _ = strings.builder_write_string(&sb, quote_arg(a, allocator))
 	}
 
 	return strings.to_string(&sb)

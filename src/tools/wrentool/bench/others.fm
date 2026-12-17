@@ -133,8 +133,8 @@ bench_webgl :: proc(o: ^Options) -> int {
 	exe, has := program(o, WREN_EXE)
 	if !has do return 1
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, o.prefs)
-	if tooling.flag_has(o.flags, "-Software") { collections.append(&prefs, "webgl.force_software=true") }
+	_ = collections.append_slice(&prefs, o.prefs)
+	if tooling.flag_has(o.flags, "-Software") { _ = collections.append(&prefs, "webgl.force_software=true") }
 	r    := report_begin("webgl", "run", "cold_context_ms", "demo_fps", "fps", "script_ms_frame", "first_context_ms", "get_error_us", "read_pixel_ms", "read_canvas_ms", "upload_ms", "buffer_ms", "link_ms", "browser_mb", "gpu_mb")
 	runs := o.runs > 0 ?o.runs: WEBGL_RUNS
 
@@ -251,13 +251,13 @@ bench_sidebar :: proc(o: ^Options) -> int {
 			page := file_url(fmt.temp("{}/p.html", dir))
 			_     = os.write_entire_file(fmt.temp("{}/p.html", dir), transmute([]u8)("<!doctype html><title>p</title>p"))
 			b    := strings.builder_make(0, context.temp_allocator)
-			strings.builder_write_string(&b, "wren-session 2\ncurrent 0\n")
+			_, _ = strings.builder_write_string(&b, "wren-session 2\ncurrent 0\n")
 
-			for g in 1..=(n + SIDEBAR_GROUP_EVERY - 1) / SIDEBAR_GROUP_EVERY { fmt.write(&b, "tgroup\t{}\tblue\t0\tGroup {}\n", g, g) }
+			for g in 1..=(n + SIDEBAR_GROUP_EVERY - 1) / SIDEBAR_GROUP_EVERY { _, _ = fmt.write(&b, "tgroup\t{}\tblue\t0\tGroup {}\n", g, g) }
 
 			for i in 0..<n {
-				fmt.write(&b, "tab {}?n={}\n", page, i)
-				if (i / SIDEBAR_GROUPED_RUN) % 2 == 0 { fmt.write(&b, "group {}\n", i / SIDEBAR_GROUP_EVERY + 1) }
+				_, _ = fmt.write(&b, "tab {}?n={}\n", page, i)
+				if (i / SIDEBAR_GROUPED_RUN) % 2 == 0 { _, _ = fmt.write(&b, "group {}\n", i / SIDEBAR_GROUP_EVERY + 1) }
 			}
 
 			_ = os.write_entire_file(fmt.temp("{}/session.txt", dir), transmute([]u8)(strings.to_string(&b)))
@@ -316,13 +316,13 @@ bench_startup :: proc(o: ^Options) -> int {
 			p, _, why := api.process_start({exe, "--hidden", "--profile", profile, "about:home"}, {.env, stderr = {file = err_file}})
 			if why != "" { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 			ms, found := wait_first_present(&p, err_file)
-			if found { collections.append(&times[mode], ms) }
+			if found { _ = collections.append(&times[mode], ms) }
 			if on && i < STARTUP_SECOND_STARTS {
 				begun      := time.monotonic_now()
 				q, _, why2 := api.process_start({exe, "--hidden", "--profile", profile, "about:wren"}, {.env})
 				if why2 == "" {
 					_ = api.process_wait(&q, int(time.duration_milliseconds(STARTUP_LIMIT)))
-					collections.append(&second, time.duration_milliseconds(time.monotonic_since(begun)))
+					_ = collections.append(&second, time.duration_milliseconds(time.monotonic_since(begun)))
 					api.process_release(&q)
 				}
 			}
@@ -403,9 +403,9 @@ bench_cadence :: proc(o: ^Options) -> int {
 	for s in CADENCE_SCENARIOS {
 		if !chosen(o, s.name) do continue
 		prefs := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&prefs, s.prefs)
-		collections.append(&prefs, "browser.frame.variable_refresh=on")
-		collections.append_slice(&prefs, o.prefs)
+		_ = collections.append_slice(&prefs, s.prefs)
+		_ = collections.append(&prefs, "browser.frame.variable_refresh=on")
+		_ = collections.append_slice(&prefs, o.prefs)
 		w: Wren
 		if !start(&w, { .exe, window = .Hidden, size = CADENCE_SIZE, dpi = CADENCE_DPI, prefs = collections.to_slice(&prefs), url = file_url(page) }) { return 1 }
 		defer stop(&w)
@@ -463,7 +463,7 @@ parse_states :: proc(s: string) -> collections.Map(string, int) {
 
 	for kv in (strings.fields(s, context.temp_allocator) or_else nil) {
 		i := strings.index_byte(kv, '=')
-		if i > 0 { v, _ := strconv.parse_int(kv[i + 1:]); collections.set(&out, kv[:i], v) }
+		if i > 0 { v, _ := strconv.parse_int(kv[i + 1:]); _ = collections.set(&out, kv[:i], v) }
 	}
 
 	return out

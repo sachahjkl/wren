@@ -404,14 +404,14 @@ drag_session_payload :: proc(p: ^Page) -> (out: Drag_Payload, allowed: Drag_Ops)
 
 	for it in collections.array_to_slice(&st.items) {
 		if it.is_file {
-			if it.file.path != "" { collections.array_append(&files, it.file.path) }
+			if it.file.path != "" { _ = collections.array_append(&files, it.file.path) }
 			continue
 		}
 		switch it.type {
 		case "text/plain": out.text = it.data
 		case "text/uri-list": out.url = uri_list_first(it.data)
 		case "text/html": out.html = it.data
-		case: collections.array_append(&custom, Drag_Payload_Entry {it.type, it.data})
+		case: _ = collections.array_append(&custom, Drag_Payload_Entry {it.type, it.data})
 		}
 	}
 

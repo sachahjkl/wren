@@ -43,7 +43,7 @@ run_dialog :: proc(d: ^Dialogs, work, done: Task_Proc, data: rawptr, discard: Ta
 	r := (memory.new(Dialog_Run, base.process_allocator()) or_else nil)
 	r.d, r.work, r.done, r.discard, r.data = d, work, done, discard, data
 	// (listed before it starts: dialog_answered runs on this thread, so not before this call returns, whatever the thread does)
-	collections.append(&d.running, r)
+	_ = collections.append(&d.running, r)
 	r.thread = thread_start(dialog_thread, r, name = name)
 	if r.thread == nil {
 		(collections.pop(&d.running) or_else {})
@@ -97,7 +97,7 @@ dialogs_destroy :: proc(d: ^Dialogs) {
 
 	for r in collections.to_slice(&d.running) {
 		if _, ok := r.state.compare_exchange(DIALOG_OPEN, DIALOG_ORPHAN, .Acq_Rel, .Acquire); ok {
-			collections.append(&open, r)
+			_ = collections.append(&open, r)
 		} else {
 			thread_join(r.thread) // answered: it posted dialog_answered, and ends
 			r.thread = nil

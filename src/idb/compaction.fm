@@ -209,10 +209,10 @@ cmp_visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Inde
 		h.ikeys[i] = Index_Key {k.index, b}
 	}
 
-	collections.append(&w.held, h)
+	_ = collections.append(&w.held, h)
 	if vlen > 0 {
-		collections.append(w.pairs, Pair {old = voff})
-		collections.append(&w.pend, Cmp_Pend {pair = w.pairs.count - 1, .rel})
+		_ = collections.append(w.pairs, Pair {old = voff})
+		_ = collections.append(&w.pend, Cmp_Pend {pair = w.pairs.count - 1, .rel})
 	}
 	if w.batch.data.count >= CMP_BATCH_BYTES { cmp_flush(w) }
 	return w.good
@@ -275,7 +275,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 		cmp_flush(&w)
 		bytes := sec_finish(&w.sw)
 		if i64(len(bytes)) != part.len { w.good = false } // (fixed-width records: the new section is as long as the old)
-		collections.append(&sections, bytes)
+		_ = collections.append(&sections, bytes)
 	}
 
 	if w.good { w.good = file_sync(fnew) }
@@ -288,7 +288,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 	endian.put_u64(p2.head[8:], u64(w.off), .Little)
 	p2.parts = collections.array_make(Ck_Part, 0, context.allocator)
 
-	for s in collections.to_slice(&sections) { collections.append(&p2.parts, Ck_Part { data = s, len = i64(len(s)) }) }
+	for s in collections.to_slice(&sections) { _ = collections.append(&p2.parts, Ck_Part { data = s, len = i64(len(s)) }) }
 
 	ok := ck_write(&p2, "", j.new_ckpath, true, false)
 	memory.free(p2.head, context.allocator)

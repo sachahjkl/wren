@@ -92,7 +92,7 @@ api_host_image_decoder_create :: proc(c: ^Call, data: []u8, mime: string, _: boo
 	s      := &p.settings.images
 	d.opts  = images.Decode_Options {limits = s.limits, mime = d.mime, downscale_below = 0, first_frame_only = false, allow_truncated = false}
 	d.self  = object_create(p, &image_decoder_vt, d, c.owner)
-	return d.self, .None
+	return d.self
 }
 
 @(private)
@@ -166,7 +166,7 @@ api_host_image_decoder_decode :: proc(c: ^Call, d: Api_ImageDecoder, frame_index
 	for i in 0..<int(frame_index) { ts += i64(dec.img.frames[i].delay_ms) * 1000 }
 
 	dur := i64(fr.delay_ms) * 1000
-	return video_frame_new(c.page, c.owner, fp, ts, dur, dec.info.animated), .None
+	return video_frame_new(c.page, c.owner, fp, ts, dur, dec.info.animated)
 }
 
 // The number of frames decode() can return (0 until a successful decode; the engine reports a pending ImageTrack
@@ -224,7 +224,7 @@ api_host_image_track_list_item :: proc(c: ^Call, list: Api_ImageTrackList, index
 	if list.data == nil || index != 0 do return 0, .Not_Found
 	dec := image_decoder_from(c.page, list.data.decoder)
 	if dec == nil do return 0, .Not_Found
-	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj { page = c.page, decoder = list.data.decoder, index = 0 }), c.owner), .None
+	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj { page = c.page, decoder = list.data.decoder, index = 0 }), c.owner)
 }
 
 // The selected track index (-1 when none / not decoded yet).

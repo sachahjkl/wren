@@ -49,7 +49,7 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 			lo = {min(lo.x, fb.x), min(lo.y, fb.y)}
 			hi = {max(hi.x, fb.x), max(hi.y, fb.y)}
 			if fa.y == fb.y do continue
-			collections.append(&edges, Shape_Edge {a = fa, b = fb, xmax = max(fa.x, fb.x)})
+			_ = collections.append(&edges, Shape_Edge {a = fa, b = fb, xmax = max(fa.x, fb.x)})
 		}
 	}
 
@@ -80,7 +80,7 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 
 	base  = heap.count
 	need := base + nb + n + entries
-	if heap.capacity < need { collections.reserve(heap, max(need, heap.capacity * 2, 1024)) }
+	if heap.capacity < need { _ = collections.reserve(heap, max(need, heap.capacity * 2, 1024)) }
 	_  = collections.resize(heap, need)
 	h := collections.to_slice(heap)[base:]
 

@@ -52,7 +52,7 @@ num_key :: proc(v: f64) -> []byte { return enc_number(v) }
 dump :: proc(d: ^Data) -> string {
 	w: Writer
 	w.data = collections.array_make(byte, 0, context.temp_allocator)
-	snapshot_ops(d, 1 << 30, proc(user: rawptr, payload: []byte) { collections.append_slice(&(^Writer)(user).data, payload) }, &w)
+	snapshot_ops(d, 1 << 30, proc(user: rawptr, payload: []byte) { _ = collections.append_slice(&(^Writer)(user).data, payload) }, &w)
 	return string(collections.to_slice(&w.data))
 }
 
@@ -274,7 +274,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 	for i in 0..<200 {
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0 do continue
 		ik := int(rand.next_bounded_u64(_odin2fm_rng, u64(13)))
-		collections.append(&recs, Rec {i, ik})
+		_ = collections.append(&recs, Rec {i, ik})
 		exec_put(&f.x, sid, num_key(f64(i)), nil, []Index_Key {{iid, num_key(f64(ik))}}, false)
 	}
 
@@ -334,7 +334,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 	; {
 		firsts := collections.array_make(Rec, 0, context.temp_allocator)
 
-		for r, i in collections.to_slice(&sorted) { if i == 0 || sorted.data[i - 1].ik != r.ik { collections.append(&firsts, r) } }
+		for r, i in collections.to_slice(&sorted) { if i == 0 || sorted.data[i - 1].ik != r.ik { _ = collections.append(&firsts, r) } }
 
 		for dir in ([]Direction { .Next_Unique, .Prev_Unique }) {
 			cur: Cursor_Hit
@@ -377,7 +377,7 @@ cursor_matches_a_naive_walk :: proc(t: ^testing.T) {
 		hit3, found3 := cursor_step(src_index, Cursor_Request {range = r, direction = .Next, has_cur = true, cur_key = hit.key, cur_pk = hit.pk, count = 5})
 		inrange      := collections.array_make(Rec, 0, context.temp_allocator)
 
-		for x in collections.to_slice(&sorted) { if x.ik > 3 && x.ik <= 8 { collections.append(&inrange, x) } }
+		for x in collections.to_slice(&sorted) { if x.ik > 3 && x.ik <= 8 { _ = collections.append(&inrange, x) } }
 
 		testing.expect(t, found3 && inrange.count > 5, "advance finds an entry")
 		if found3 && inrange.count > 5 {

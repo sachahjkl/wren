@@ -25,7 +25,7 @@ read_full_file :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 		total += n
 	}
 
-	return total, .None
+	return total
 }
 
 @(private)
@@ -65,7 +65,7 @@ process_send :: proc(t: ^Transport, frame: []u8) {
 		frame_free(frame)
 		return
 	}
-	collections.append(&p.queue, frame)
+	_ = collections.append(&p.queue, frame)
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
 }

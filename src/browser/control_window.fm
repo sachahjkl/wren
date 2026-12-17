@@ -164,7 +164,7 @@ a11y_update_entries :: proc(u: ^platform.A11y_Update, depth: int, out: ^collecti
 			}
 		}
 
-		collections.append(out, e)
+		_ = collections.append(out, e)
 	}
 }
 

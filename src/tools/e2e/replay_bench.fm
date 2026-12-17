@@ -29,7 +29,7 @@ replay_prefs :: proc(t: ^testing.T, folder: string) -> []string {
 	ca := fmt.temp("{}/ca.pem", folder)
 	testing.expect(t, os.write_entire_file(ca, transmute([]u8) testserver.ca_pem(context.temp_allocator)) == .None)
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, []string {fmt.temp("network.hosts=*=127.0.0.1:{}", port), fmt.temp("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false"})
+	_ = collections.append_slice(&prefs, []string {fmt.temp("network.hosts=*=127.0.0.1:{}", port), fmt.temp("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false"})
 	return collections.to_slice(&prefs)
 }
 

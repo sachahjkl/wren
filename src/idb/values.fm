@@ -87,7 +87,7 @@ w_value :: proc(d: ^Data, w: ^Writer, r: ^Record) -> Error {
 	n := int(r.vlen)
 	if r.value != nil || n == 0 || d.vsrc == nil {
 		w_uv(w, u64(n))
-		if n > 0 { collections.append_slice(&w.data, r.value[:n]) }
+		if n > 0 { _ = collections.append_slice(&w.data, r.value[:n]) }
 		if r.cached { cache_touch(d, r) }
 		return .None
 	}

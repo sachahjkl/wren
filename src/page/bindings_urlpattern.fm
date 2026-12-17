@@ -66,7 +66,7 @@ api_host_url_pattern_create_string :: proc(c: ^Call, input: string, base: string
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
 	o    := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
-	return object_create(p, &pattern_vt, o, c.owner), .None
+	return object_create(p, &pattern_vt, o, c.owner)
 }
 
 // new URLPattern(init, {ignoreCase}).
@@ -89,7 +89,7 @@ api_host_url_pattern_create_init :: proc(c: ^Call,
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
 	o    := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
-	return object_create(p, &pattern_vt, o, c.owner), .None
+	return object_create(p, &pattern_vt, o, c.owner)
 }
 
 api_host_url_pattern_component :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
@@ -149,7 +149,7 @@ api_host_url_pattern_result_input_count :: proc(_: ^Call, pattern: Api_URLPatter
 api_host_url_pattern_result_input :: proc(_: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error) {
 	o := pattern.data
 	if o == nil || !o.has_result || index < 0 || int(index) >= o.result.inputs.count { return "", .Not_Found }
-	return o.result.inputs.data[index], .None
+	return o.result.inputs.data[index]
 }
 
 api_host_url_pattern_component_input :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent) -> string {
@@ -169,7 +169,7 @@ api_host_url_pattern_group_name :: proc(_: ^Call, pattern: Api_URLPattern, compo
 	if o == nil || !o.has_result do return "", .Not_Found
 	caps := o.result.groups[pattern_component(component)]
 	if index < 0 || int(index) >= len(caps) do return "", .Not_Found
-	return caps[index].name, .None
+	return caps[index].name
 }
 
 api_host_url_pattern_group_value :: proc(_: ^Call, pattern: Api_URLPattern, component: Api_URLPatternComponent, index: i32) -> (string, Api_Error) {
@@ -178,5 +178,5 @@ api_host_url_pattern_group_value :: proc(_: ^Call, pattern: Api_URLPattern, comp
 	caps := o.result.groups[pattern_component(component)]
 	if index < 0 || int(index) >= len(caps) do return "", .Not_Found
 	if !caps[index].present do return "", .Not_Found // undefined for a group that did not participate
-	return caps[index].value, .None
+	return caps[index].value
 }

@@ -72,7 +72,7 @@ content_handlers_register :: proc(p: ^Page, el: base.Handle) {
 	names := collections.array_make(string, 0, context.temp_allocator)
 
 	for a in n.attrs {
-		if len(a.name) > 2 && a.name[0] == 'o' && a.name[1] == 'n' && a.ns == dom.ATTR_NS_NONE { collections.array_append(&names, (strings.clone(a.name, context.temp_allocator) or_else "")) }
+		if len(a.name) > 2 && a.name[0] == 'o' && a.name[1] == 'n' && a.ns == dom.ATTR_NS_NONE { _ = collections.array_append(&names, (strings.clone(a.name, context.temp_allocator) or_else "")) }
 	}
 
 	for name in collections.array_to_slice(&names) { content_handler_changed(p, el, name) }
@@ -136,9 +136,9 @@ follow_javascript_url :: proc(p: ^Page, target: url.URL) -> bool {
 		if c == '%' && i + 2 < len(encoded) {
 			hi, ok1 := hex(encoded[i + 1])
 			lo, ok2 := hex(encoded[i + 2])
-			if ok1 && ok2 { collections.array_append(&bytes, hi << 4 | lo); i += 2; continue }
+			if ok1 && ok2 { _ = collections.array_append(&bytes, hi << 4 | lo); i += 2; continue }
 		}
-		collections.array_append(&bytes, c)
+		_ = collections.array_append(&bytes, c)
 	}
 
 	decoded := url.utf8_decode(collections.array_to_slice(&bytes), context.temp_allocator)

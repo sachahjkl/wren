@@ -123,7 +123,7 @@ ext_write :: proc(user: rawptr, path, text: string, remove: bool) {
 	if f == nil {
 		f = (memory.new(host.Profile_File, context.allocator) or_else nil)
 		host.profile_file_init(f, &app.writer, path)
-		collections.set(&app.ext.files, (strings.clone(path, context.allocator) or_else ""), f)
+		_ = collections.set(&app.ext.files, (strings.clone(path, context.allocator) or_else ""), f)
 	}
 	if remove { host.profile_file_remove(f) } else { host.profile_file_write(f, text) }
 }
@@ -214,7 +214,7 @@ ext_load_done :: proc(data: rawptr) {
 		p := (memory.new(extensions.Load_Result, context.allocator) or_else nil)
 		p^ = r^
 		r^ = {}
-		collections.append(&app.ext.pending, p)
+		_ = collections.append(&app.ext.pending, p)
 		ext_notice(app, "")
 	case .Reload:
 		if r.image == nil { ext_notice(app, (strings.concatenate([]string { "The extension could not be reloaded: ", r.error }, context.temp_allocator) or_else "")); return }
@@ -255,7 +255,7 @@ ext_close_pages :: proc(app: ^App, id: string) {
 	prefix := ext_origin_of(id)
 	ids    := collections.array_make(u64, 4, context.temp_allocator)
 
-	for t in tabs_all(app) { if strings.has_prefix(t.url, prefix) { collections.append(&ids, t.id) } }
+	for t in tabs_all(app) { if strings.has_prefix(t.url, prefix) { _ = collections.append(&ids, t.id) } }
 
 	for tid in collections.to_slice(&ids) {
 		t := tab_find(app, tid)
@@ -389,7 +389,7 @@ ext_tabs :: proc(user: rawptr, out: ^collections.Array(page.Ext_Tab_Info)) {
 
 	for w in collections.to_slice(&app.windows) {
 		for t, i in collections.to_slice(&w.tabs) {
-			collections.append(out, page.Ext_Tab_Info {
+			_ = collections.append(out, page.Ext_Tab_Info {
 					id = i64(t.id), window = i64(w.id), index = i64(i), url = t.url, title = t.title,
 					active = i == w.current, pinned = t.pinned, loading = ext_tab_loading(t), page = t.page != nil ?page.page_id(t.page): 0,
 				})
@@ -401,7 +401,7 @@ ext_tabs :: proc(user: rawptr, out: ^collections.Array(page.Ext_Tab_Info)) {
 ext_windows :: proc(user: rawptr, out: ^collections.Array(page.Ext_Window_Info)) {
 	app := (^App)(user)
 
-	for w in collections.to_slice(&app.windows) { collections.append(out, ext_window_info(app, w)) } // ext_window_api.odin
+	for w in collections.to_slice(&app.windows) { _ = collections.append(out, ext_window_info(app, w)) } // ext_window_api.odin
 }
 
 @(private = "file")

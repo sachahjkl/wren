@@ -296,7 +296,7 @@ persistence_roundtrip :: proc(t: ^testing.T) {
 	store(&j, "session=1", st)
 	store(&j, "tab\tname=va%lue\nx; Max-Age=3600; Path=/p; Secure; HttpOnly; SameSite=Lax", ctx_for("https://example.com/p/"))
 	path := "build/cookies_test.tsv"
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	testing.expect(t, save_for_test(&j, path, NOW))
 	j2 := jar_make()
 	defer jar_destroy(&j2)
@@ -335,7 +335,7 @@ partitions_keep_third_party_cookies_apart :: proc(t: ^testing.T) {
 
 	// persisted with their partition; a file of the first format loads unpartitioned
 	path := "build/cookies_partition_test.tsv"
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	testing.expect(t, save_for_test(&j, path, NOW))
 	j2 := jar_make()
 	defer jar_destroy(&j2)

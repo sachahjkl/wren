@@ -147,9 +147,9 @@ parse_margin :: proc(text: string) -> (sides: [4]Io_Length, canonical: string, o
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for s, i in got {
-		if i > 0 { strings.builder_write_byte(&b, ' ') }
+		if i > 0 { _ = strings.builder_write_byte(&b, ' ') }
 		v := s.v == 0 ?0: s.v // -0 serializes as 0
-		fmt.write(&b, "{}{}", v, s.pct ?"%": "px")
+		_, _ = fmt.write(&b, "{}{}", v, s.pct ?"%": "px")
 	}
 
 	return got, (strings.clone(strings.to_string(&b), context.allocator) or_else ""), true
@@ -186,8 +186,8 @@ api_host_intersection_observer_create :: proc(c: ^Call, notify: u32, user: i32, 
 	}
 	h      := object_create(c.page, &io_vt, io, c.owner)
 	io.self = h
-	collections.array_append(&c.page.web.observers.intersection, io)
-	return h, .None
+	_ = collections.array_append(&c.page.web.observers.intersection, io)
+	return h
 }
 
 api_host_intersection_observer_root_margin :: proc(c: ^Call, observer: u64) -> string {
@@ -208,7 +208,7 @@ api_host_intersection_observer_observe :: proc(c: ^Call, observer: u64, target: 
 	for t in collections.array_to_slice(&io.targets) { if t.node == h do return .None }
 
 	if !dom.pin(c.page.doc, h) { return fail(c, .Invalid_Handle, "not a live Element") }
-	collections.array_append(&io.targets, Io_Target {node = h, index = -1})
+	_ = collections.array_append(&io.targets, Io_Target {node = h, index = -1})
 	c.page.web.observers.io_target_serial      += 1
 	c.page.web.io_active, c.page.web.io_pending = true, true
 	return .None
@@ -366,7 +366,7 @@ io_update :: proc(p: ^Page, f: ^Obs_Frame, io: ^Intersection_Observer, time: f64
 		if intersecting { rec.flags |= 1; rec.intersect = io_rect_values(inter) }
 		if rendered || io.root == base.NIL_HANDLE { rec.flags |= 4; rec.root = io_rect_values(root) }
 		dom.pin(d, t.node)
-		collections.array_append(&io.queue, rec)
+		_ = collections.array_append(&io.queue, rec)
 		queued = true
 	}
 
@@ -418,7 +418,7 @@ io_deliver :: proc(p: ^Page, _: rawptr) {
 	w.observers.io_task = false
 	handles := collections.array_make(u64, w.observers.intersection.count, context.temp_allocator)
 
-	for io in collections.array_to_slice(&w.observers.intersection) { if io.queue.count > 0 && io.targets.count > 0 { collections.array_append(&handles, io.self) } }
+	for io in collections.array_to_slice(&w.observers.intersection) { if io.queue.count > 0 && io.targets.count > 0 { _ = collections.array_append(&handles, io.self) } }
 
 	for h in collections.array_to_slice(&handles) {
 		io := (^Intersection_Observer)(object_data(p, h, &io_vt))

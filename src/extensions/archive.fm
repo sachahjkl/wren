@@ -21,7 +21,7 @@ endian :: #import "std:bytes"
 #import "std:collections"
 #import "std:memory"
 
-Archive_Error :: enum u8 { None, Unreadable, Not_Archive, Bad_Crx, Unsupported, Bad_Entry, Too_Many_Files, Too_Large, Corrupt, Write_Failed }
+@(error) Archive_Error :: enum u8 { None, Unreadable, Not_Archive, Bad_Crx, Unsupported, Bad_Entry, Too_Many_Files, Too_Large, Corrupt, Write_Failed }
 
 archive_error_text :: proc(e: Archive_Error) -> string {
 	switch e {
@@ -137,7 +137,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 				f, d, fok := pb_next(data, &j)
 				if !fok do break
 				if f != 1 || len(d) == 0 do continue
-				if field == 2 { collections.append(&keys, d) } else { collections.append(&ecdsa, d) }
+				if field == 2 { _ = collections.append(&keys, d) } else { _ = collections.append(&ecdsa, d) }
 			}
 		case 10000: // signed_header_data: SignedData {1: crx_id}
 			j := 0
@@ -150,7 +150,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 		}
 	}
 
-	collections.append_slice(&keys, collections.to_slice(&ecdsa))
+	_ = collections.append_slice(&keys, collections.to_slice(&ecdsa))
 	if len(crx_id) == 16 {
 		for k in collections.to_slice(&keys) {
 			c: sha2.State
@@ -232,13 +232,13 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 		if method != 0 && method != 8 do return nil, .Unsupported
 		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
 		if (collections.get(&seen, lower) or_else {}) do return nil, .Bad_Entry // the same file twice (case-insensitive for Windows): which one wins is ambiguous
-		collections.set(&seen, lower, true)
+		_ = collections.set(&seen, lower, true)
 		total += i64(size)
 		if total > s.package_max_bytes do return nil, .Too_Large
-		collections.append(&out, Zip_Entry {.name, .method, .crc, packed = int(packed), size = int(size), local = int(local)})
+		_ = collections.append(&out, Zip_Entry {.name, .method, .crc, packed = int(packed), size = int(size), local = int(local)})
 	}
 
-	return collections.to_slice(&out), .None
+	return collections.to_slice(&out)
 }
 
 // The bytes of one entry (inflated, checked against its CRC-32). The caller frees them (allocator).
@@ -274,7 +274,7 @@ archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.a
 		memory.free(out, allocator)
 		return nil, .Corrupt
 	}
-	return out, .None
+	return out
 }
 
 // The entry named `name` (false: none).

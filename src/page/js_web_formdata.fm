@@ -18,13 +18,13 @@ api_host_form_data_file_at :: proc(c: ^Call, data: Api_FormData, index: i32) -> 
 		h := buffer_create(p, e.file.data, c.owner)
 		if h == 0 && len(e.file.data) > 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
 		if h == 0 { h = buffer_create(p, nil, c.owner) }
-		return h, .None
+		return h
 	}
 	bytes, ok, msg := forms.read_file_default(e.file.path, p.settings.forms.upload_max_file, nil)
 	if !ok { defer memory.free_string(msg, context.allocator); return 0, fail(c, .Not_Found, (strings.clone(msg, context.temp_allocator) or_else "")) }
 	h := buffer_adopt_slice(p, bytes, c.owner)
 	if h == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	return h, .None
+	return h
 }
 
 api_host_form_data_set_blob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -> Api_Error {
@@ -34,9 +34,9 @@ api_host_form_data_set_blob :: proc(c: ^Call, data: Api_FormData, name: string, 
 	if !ok { return fail(c, .Quota, "QuotaExceededError: page memory limit") }
 	if at < 0 {
 		if too_many(c.page, fd) { fd_entry_destroy(c.page, fd, &e); return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
-		collections.array_append(&fd.entries, e)
+		_ = collections.array_append(&fd.entries, e)
 	} else {
-		collections.insert(&fd.entries, at, e)
+		_ = collections.insert(&fd.entries, at, e)
 	}
 	return .None
 }
@@ -47,7 +47,7 @@ api_host_form_data_encode :: proc(c: ^Call, data: Api_FormData, boundary: string
 	if !ok { defer memory.free_string(msg, context.allocator); return 0, fail(c, .Not_Found, (strings.clone(msg, context.temp_allocator) or_else "")) }
 	h := buffer_adopt_slice(p, body, c.owner)
 	if h == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	return h, .None
+	return h
 }
 
 // A buffer taking a slice allocated with context.allocator (no copy).

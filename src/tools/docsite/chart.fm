@@ -37,9 +37,9 @@ Folder_Stat :: struct {
 
 git :: proc(repo: string, args: ..string) -> (out: string, ok: bool) {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string {"git", "-C", repo})
+	_ = collections.append_slice(&cmd, []string {"git", "-C", repo})
 
-	for a in args { collections.append(&cmd, a) }
+	for a in args { _ = collections.append(&cmd, a) }
 
 	res, err := os.process_run(os.Process_Desc {command = collections.to_slice(&cmd)}, context.allocator)
 	if err != .None do return "", false
@@ -66,7 +66,7 @@ wpt_history :: proc(repo: string) -> []Commit {
 				if len(f) < 6 do continue
 				c := Commit {hash = (strings.clone(f[0], context.allocator) or_else ""), date = (strings.clone(f[1], context.allocator) or_else ""), pass = atoi(f[2]), total = atoi(f[3]), stable_pass = atoi(f[4]), stable_total = atoi(f[5])}
 				if len(f) == 7 { c.subject = (strings.clone(f[6], context.allocator) or_else "") }
-				collections.append(&commits, c)
+				_ = collections.append(&commits, c)
 			}
 
 			if commits.count > 0 do return collections.to_slice(&commits)
@@ -75,9 +75,9 @@ wpt_history :: proc(repo: string) -> []Commit {
 	commits := wpt_history_from_git(repo)
 	if len(commits) > 0 {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&b, "# one line per commit that touched wpt/expectations: hash, date, passing, total, passing (first folders), total (first folders), subject\n# rebuilt by `docsite -chart-update`\n")
+		_, _ = strings.builder_write_string(&b, "# one line per commit that touched wpt/expectations: hash, date, passing, total, passing (first folders), total (first folders), subject\n# rebuilt by `docsite -chart-update`\n")
 
-		for c in commits { fmt.write(&b, "{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.hash, c.date, c.pass, c.total, c.stable_pass, c.stable_total, c.subject) }
+		for c in commits { _, _ = fmt.write(&b, "{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.hash, c.date, c.pass, c.total, c.stable_pass, c.stable_total, c.subject) }
 
 		_ = os.write_entire_file(CHART_CACHE, transmute([]u8) strings.to_string(&b))
 	}
@@ -96,7 +96,7 @@ wpt_history_from_git :: proc(repo: string) -> []Commit {
 		if len(parts) < 2 do continue
 		c := Commit {hash = (strings.clone(parts[0], context.allocator) or_else ""), date = (strings.clone(parts[1], context.allocator) or_else "")}
 		if len(parts) == 3 { c.subject = (strings.clone(parts[2], context.allocator) or_else "") }
-		collections.append(&commits, c)
+		_ = collections.append(&commits, c)
 	}
 
 	if commits.count == 0 do return nil
@@ -122,7 +122,7 @@ wpt_history_from_git :: proc(repo: string) -> []Commit {
 		for s in passes { sum += s.pass }
 
 		if sum > 0 {
-			for s in all_totals[i] { collections.set(&first_folders, s.name, true) }
+			for s in all_totals[i] { _ = collections.set(&first_folders, s.name, true) }
 
 			break
 		}
@@ -155,7 +155,7 @@ wpt_history_from_git :: proc(repo: string) -> []Commit {
 counts_list :: proc(m: collections.Map(string, int)) -> []Folder_Stat {
 	out := collections.array_make(Folder_Stat, 0, context.temp_allocator)
 
-	for _me0 in m.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value; collections.append(&out, Folder_Stat { name = key, pass = n, total = n }) }
+	for _me0 in m.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value; _ = collections.append(&out, Folder_Stat { name = key, pass = n, total = n }) }
 
 	return collections.to_slice(&out)
 }
@@ -199,7 +199,7 @@ build_wpt_chart :: proc(repo: string) -> string {
 	// keep only commits with any pass, as the reference does
 	rows := collections.array_make(Commit, 0, context.temp_allocator)
 
-	for c in commits { if c.pass > 0 { collections.append(&rows, c) } }
+	for c in commits { if c.pass > 0 { _ = collections.append(&rows, c) } }
 
 	if rows.count < 2 {
 		return "<p class=\"doc-note\">The conformance chart needs the git history of <code>wpt/expectations</code>; it was not available at generation time.</p>"
@@ -232,21 +232,21 @@ build_wpt_chart :: proc(repo: string) -> string {
 	last := rows.data[rows.count - 1]
 	b    := strings.builder_make(0, context.allocator)
 	ws   := strings.builder_write_string
-	ws(&b, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
-	fmt.write(&b, "{:.0f}", W)
-	ws(&b, "\" height=\"")
-	fmt.write(&b, "{:.0f}", H)
-	fmt.write(&b, "\" viewBox=\"0 0 {:.0f} {:.0f}\" role=\"img\" aria-label=\"Passing WPT subtests of Wren over time\" font-family=\"Segoe UI, Inter, Arial, sans-serif\">\n", W, H)
-	fmt.write(&b, "<rect width=\"{:.0f}\" height=\"{:.0f}\" fill=\"#0b0b10\"/>\n", W, H)
-	fmt.write(&b, "<rect x=\"14\" y=\"14\" width=\"{:.0f}\" height=\"{:.0f}\" rx=\"22\" fill=\"#101018\" stroke=\"#25252f\"/>\n", W - 28, H - 28)
-	fmt.write(&b, "<text x=\"{:.0f}\" y=\"66\" font-size=\"34\" font-weight=\"800\" fill=\"#e7e6ee\"><tspan fill=\"#4cc2ff\">Wren</tspan> passes {} WPT subtests</text>\n", L, group_num(last.pass))
-	fmt.write(&b, "<text x=\"{:.0f}\" y=\"96\" font-size=\"16\" fill=\"#9a99a8\">Passing subtests in the folders Wren measures, one point per commit that touches the expectations</text>\n", L)
+	_, _ = ws(&b, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+	_, _ = fmt.write(&b, "{:.0f}", W)
+	_, _ = ws(&b, "\" height=\"")
+	_, _ = fmt.write(&b, "{:.0f}", H)
+	_, _ = fmt.write(&b, "\" viewBox=\"0 0 {:.0f} {:.0f}\" role=\"img\" aria-label=\"Passing WPT subtests of Wren over time\" font-family=\"Segoe UI, Inter, Arial, sans-serif\">\n", W, H)
+	_, _ = fmt.write(&b, "<rect width=\"{:.0f}\" height=\"{:.0f}\" fill=\"#0b0b10\"/>\n", W, H)
+	_, _ = fmt.write(&b, "<rect x=\"14\" y=\"14\" width=\"{:.0f}\" height=\"{:.0f}\" rx=\"22\" fill=\"#101018\" stroke=\"#25252f\"/>\n", W - 28, H - 28)
+	_, _ = fmt.write(&b, "<text x=\"{:.0f}\" y=\"66\" font-size=\"34\" font-weight=\"800\" fill=\"#e7e6ee\"><tspan fill=\"#4cc2ff\">Wren</tspan> passes {} WPT subtests</text>\n", L, group_num(last.pass))
+	_, _ = fmt.write(&b, "<text x=\"{:.0f}\" y=\"96\" font-size=\"16\" fill=\"#9a99a8\">Passing subtests in the folders Wren measures, one point per commit that touches the expectations</text>\n", L)
 
 	// y grid
 	for v := int(y_min); v <= int(y_max); v += 10000 {
 		yy := y(v, y_min, y_max, T, ph)
-		fmt.write(&b, "<line x1=\"{:.0f}\" x2=\"{:.1f}\" y1=\"{:.1f}\" y2=\"{:.1f}\" stroke=\"#23232d\"/>", L, L + pw, yy, yy)
-		fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#7d7c8c\" text-anchor=\"end\">{}k</text>\n", L - 12, yy + 5, v / 1000)
+		_, _ = fmt.write(&b, "<line x1=\"{:.0f}\" x2=\"{:.1f}\" y1=\"{:.1f}\" y2=\"{:.1f}\" stroke=\"#23232d\"/>", L, L + pw, yy, yy)
+		_, _ = fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#7d7c8c\" text-anchor=\"end\">{}k</text>\n", L - 12, yy + 5, v / 1000)
 	}
 
 	// x ticks: each day in range
@@ -256,28 +256,28 @@ build_wpt_chart :: proc(repo: string) -> string {
 	for td := start_day; td <= i64(t1); td += day {
 		xx := L + (f64(td) - t0) / (t1 - t0) * pw
 		if xx < L - 1 || xx > L + pw + 1 do continue
-		fmt.write(&b, "<line x1=\"{:.1f}\" x2=\"{:.1f}\" y1=\"{:.0f}\" y2=\"{:.1f}\" stroke=\"#171720\"/>", xx, xx, T, T + ph)
-		fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"13\" fill=\"#7d7c8c\" text-anchor=\"middle\">{}</text>\n", xx, T + ph + 26, short_date(td))
+		_, _ = fmt.write(&b, "<line x1=\"{:.1f}\" x2=\"{:.1f}\" y1=\"{:.0f}\" y2=\"{:.1f}\" stroke=\"#171720\"/>", xx, xx, T, T + ph)
+		_, _ = fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"13\" fill=\"#7d7c8c\" text-anchor=\"middle\">{}</text>\n", xx, T + ph + 26, short_date(td))
 	}
 
 	// the two step paths
-	ws(&b, "<path d=\"")
+	_, _ = ws(&b, "<path d=\"")
 	write_step_path(&b, collections.to_slice(&rows), true, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
-	ws(&b, "\" fill=\"none\" stroke=\"#4f8cff\" stroke-width=\"3\" stroke-linejoin=\"round\"/>\n")
-	ws(&b, "<path d=\"")
+	_, _ = ws(&b, "\" fill=\"none\" stroke=\"#4f8cff\" stroke-width=\"3\" stroke-linejoin=\"round\"/>\n")
+	_, _ = ws(&b, "<path d=\"")
 	write_step_path(&b, collections.to_slice(&rows), false, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
-	ws(&b, "\" fill=\"none\" stroke=\"#b784ff\" stroke-width=\"4\" stroke-linejoin=\"round\"/>\n")
+	_, _ = ws(&b, "\" fill=\"none\" stroke=\"#b784ff\" stroke-width=\"4\" stroke-linejoin=\"round\"/>\n")
 
 	// end labels
 	lx := L + pw + 16
-	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"18\" font-weight=\"700\" fill=\"#b784ff\">Wren</text>", lx, y(last.pass, y_min, y_max, T, ph) - 6)
-	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{} all folders</text>\n", lx, y(last.pass, y_min, y_max, T, ph) + 14, group_num(last.pass))
-	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"16\" font-weight=\"700\" fill=\"#4f8cff\">Same folders</text>", lx, y(last.stable_pass, y_min, y_max, T, ph) + 4)
-	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{}</text>\n", lx, y(last.stable_pass, y_min, y_max, T, ph) + 22, group_num(last.stable_pass))
+	_, _ = fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"18\" font-weight=\"700\" fill=\"#b784ff\">Wren</text>", lx, y(last.pass, y_min, y_max, T, ph) - 6)
+	_, _ = fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{} all folders</text>\n", lx, y(last.pass, y_min, y_max, T, ph) + 14, group_num(last.pass))
+	_, _ = fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"16\" font-weight=\"700\" fill=\"#4f8cff\">Same folders</text>", lx, y(last.stable_pass, y_min, y_max, T, ph) + 4)
+	_, _ = fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{}</text>\n", lx, y(last.stable_pass, y_min, y_max, T, ph) + 22, group_num(last.stable_pass))
 
-	fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">Purple: every folder measured at the time. Blue: only the folders measured at the first point.</text>\n", L, H - 48)
-	fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">A sample of WPT ({} subtests): not comparable with the wpt.fyi totals of other browsers.</text>\n", L, H - 28, group_num(last.total))
-	ws(&b, "</svg>")
+	_, _ = fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">Purple: every folder measured at the time. Blue: only the folders measured at the first point.</text>\n", L, H - 48)
+	_, _ = fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">A sample of WPT ({} subtests): not comparable with the wpt.fyi totals of other browsers.</text>\n", L, H - 28, group_num(last.total))
+	_, _ = ws(&b, "</svg>")
 	return strings.to_string(&b)
 }
 
@@ -288,11 +288,11 @@ write_step_path :: proc(b: ^strings.Builder, rows: []Commit, stable: bool, t0, t
 		xx := xf(c.date, t0, t1, L, pw)
 		yy := yf(v, y_min, y_max, T, ph)
 		if i == 0 {
-			fmt.write(b, "M{:.1f},{:.1f}", xx, yy)
+			_, _ = fmt.write(b, "M{:.1f},{:.1f}", xx, yy)
 		} else {
 			prev := stable ?rows[i - 1].stable_pass: rows[i - 1].pass
 			py   := yf(prev, y_min, y_max, T, ph)
-			fmt.write(b, " L{:.1f},{:.1f} L{:.1f},{:.1f}", xx, py, xx, yy)
+			_, _ = fmt.write(b, " L{:.1f},{:.1f} L{:.1f},{:.1f}", xx, py, xx, yy)
 		}
 	}
 }
@@ -313,7 +313,7 @@ build_wpt_table :: proc(repo: string, _: string) -> string {
 		// keep only the part after "wpt/expectations/" whatever the absolute prefix
 		if idx := strings.index_string(fwd, "wpt/expectations/"); idx >= 0 { fwd = fwd[idx:] }
 		name := folder_key(fwd)
-		collections.append(&stats, Folder_Stat {.name, .pass, .total})
+		_ = collections.append(&stats, Folder_Stat {.name, .pass, .total})
 		grand_pass  += pass
 		grand_total += total
 	}
@@ -331,16 +331,16 @@ build_wpt_table :: proc(repo: string, _: string) -> string {
 
 	b  := strings.builder_make(0, context.allocator)
 	ws := strings.builder_write_string
-	ws(&b, "<div class=\"table-box\"><table>\n<thead><tr><th>Folder</th><th style=\"text-align:right\">Passing</th><th style=\"text-align:right\">Subtests</th><th style=\"text-align:right\">Pass rate</th></tr></thead>\n<tbody>\n")
+	_, _ = ws(&b, "<div class=\"table-box\"><table>\n<thead><tr><th>Folder</th><th style=\"text-align:right\">Passing</th><th style=\"text-align:right\">Subtests</th><th style=\"text-align:right\">Pass rate</th></tr></thead>\n<tbody>\n")
 
 	for s in collections.to_slice(&stats) {
 		pct := s.total > 0 ?f64(s.pass) * 100.0 / f64(s.total): 0
-		fmt.write(&b, "<tr><td><code>{}</code></td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{:.0f}%</td></tr>\n", base.escaped(s.name), group_num(s.pass), group_num(s.total), pct)
+		_, _ = fmt.write(&b, "<tr><td><code>{}</code></td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{:.0f}%</td></tr>\n", base.escaped(s.name), group_num(s.pass), group_num(s.total), pct)
 	}
 
 	gp := grand_total > 0 ?f64(grand_pass) * 100.0 / f64(grand_total): 0
-	fmt.write(&b, "<tr><td><strong>All measured folders</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{:.0f}%</strong></td></tr>\n", group_num(grand_pass), group_num(grand_total), gp)
-	ws(&b, "</tbody>\n</table></div>\n")
+	_, _ = fmt.write(&b, "<tr><td><strong>All measured folders</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{:.0f}%</strong></td></tr>\n", group_num(grand_pass), group_num(grand_total), gp)
+	_, _ = ws(&b, "</tbody>\n</table></div>\n")
 	return strings.to_string(&b)
 }
 
@@ -353,7 +353,7 @@ list_txt_worktree :: proc(repo: string) -> []string {
 
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out); continue }
-			if strings.has_suffix(fi.name, ".txt") { collections.append(out, (strings.clone(fi.fullpath, context.allocator) or_else "")) }
+			if strings.has_suffix(fi.name, ".txt") { _ = collections.append(out, (strings.clone(fi.fullpath, context.allocator) or_else "")) }
 		}
 	}
 	walk((strings.concatenate([]string {repo, "/wpt/expectations"}, context.temp_allocator) or_else ""), &out)
@@ -445,8 +445,8 @@ group_num :: proc(n: int) -> string {
 	rem := len(s) % 3
 
 	for i in 0..<len(s) {
-		if i > 0 && (i - rem) % 3 == 0 { strings.builder_write_byte(&b, ',') }
-		strings.builder_write_byte(&b, s[i])
+		if i > 0 && (i - rem) % 3 == 0 { _ = strings.builder_write_byte(&b, ',') }
+		_ = strings.builder_write_byte(&b, s[i])
 	}
 
 	res := strings.to_string(&b)

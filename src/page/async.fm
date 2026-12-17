@@ -186,7 +186,7 @@ api_host_promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, use
 	pr.handled = true
 	r         := Reaction {c.owner, callback, u32(user)}
 	if pr.state == .Pending {
-		collections.append(&pr.reactions, r)
+		_ = collections.append(&pr.reactions, r)
 	} else {
 		queue_microtask(c.page, Microtask {instance = r.instance, callback = r.callback, user = r.user, promise = promise.handle, state = i32(pr.state)})
 	}
@@ -240,7 +240,7 @@ api_host_promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
 			return target
 		}
 		pr.handled = true
-		collections.append(&p.host_reactions, Host_Reaction {h, sh})
+		_ = collections.append(&p.host_reactions, Host_Reaction {h, sh})
 	}
 
 	host_reactions_run(p)
@@ -282,7 +282,7 @@ api_host_object_kind :: proc(_: ^Call, object: Api_Object) -> string { return ob
 api_host_buffer_create :: proc(c: ^Call, data: []u8) -> (u64, Api_Error) {
 	b := buffer_create(c.page, data, c.owner)
 	if b == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	return b, .None
+	return b
 }
 
 api_host_buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
@@ -292,7 +292,7 @@ api_host_buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
 	b      := (memory.new(Buffer, context.allocator) or_else nil)
 	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_make(byte, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(context.allocator, int(length))
 	p.held += int(length)
-	return object_create(p, &buffer_vt, b, c.owner), .None
+	return object_create(p, &buffer_vt, b, c.owner)
 }
 
 api_host_buffer_length :: proc(_: ^Call, buffer: Api_Buffer) -> i64 { return i64(buffer.data.bytes.count) }
@@ -316,5 +316,5 @@ api_host_buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start, end: i64) -> 
 	e := clamp(end < 0 ?n + end: end, s, n)
 	h := buffer_create(c.page, collections.to_slice(&b.bytes)[s:e], c.owner)
 	if h == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	return h, .None
+	return h
 }

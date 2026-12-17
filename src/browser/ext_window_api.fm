@@ -175,7 +175,7 @@ ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec)
 	tab_move(app, t, nw, devtools_follow = false)
 	src.current = clamp(was, 0, max(src.tabs.count - 1, 0))
 	if spec.popup {
-		collections.set(&app.ext.popouts, nw.id, (strings.clone(ext, context.allocator) or_else ""))
+		_ = collections.set(&app.ext.popouts, nw.id, (strings.clone(ext, context.allocator) or_else ""))
 	} else if len(spec.urls) > 1 {
 		window_activate(app, nw)
 
@@ -187,7 +187,7 @@ ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec)
 	if spec.focused { window_focus(app, nw, true) }
 	window_invalidate(nw, .Chrome)
 	// reported now (ext_watch would see it at the window's first frame)
-	collections.append(&app.ext.seen.windows, nw.id)
+	_ = collections.append(&app.ext.seen.windows, nw.id)
 	page.ext_window_event_created(ext_window_info(app, nw))
 	return i64(nw.id)
 }
@@ -220,7 +220,7 @@ ext_offscreen_open :: proc(user: rawptr, ext, u: string) -> bool {
 	list := window_tabs(app, active_window(app))
 	if list.count > 0 && list.data[list.count - 1] == t { (collections.pop(list) or_else {}) }
 	window_activate(app, prev)
-	collections.set(&app.ext.offscreen, (strings.clone(ext, context.allocator) or_else ""), t)
+	_ = collections.set(&app.ext.offscreen, (strings.clone(ext, context.allocator) or_else ""), t)
 	if !navigate(app, t, u, origin = .User) {
 		ext_offscreen_close(user, ext)
 		return false
@@ -299,14 +299,19 @@ ext_watch :: proc(app: ^App) {
 			app.ext.last_input_ns = host.now_ns(&app.loop)
 		}
 	}
+	ui.frame_effect(&app.ext, app, proc(data: rawptr) { ext_watch_windows((^App)(data)) })
+}
 
+@(private = "file")
+ext_watch_windows :: proc(app: ^App) {
+	if !app.ext.started do return
 	sn       := &app.ext.seen
 	report   := sn.primed
 	sn.primed = true
 
 	for w in collections.to_slice(&app.windows) {
 		if slice.contains(collections.to_slice(&sn.windows), w.id) do continue
-		collections.append(&sn.windows, w.id)
+		_ = collections.append(&sn.windows, w.id)
 		if report { page.ext_window_event_created(ext_window_info(app, w)) }
 	}
 
@@ -337,7 +342,7 @@ ext_watch :: proc(app: ^App) {
 		for c, i in collections.to_slice(&sn.current) { if c[0] == u64(w.id) { at = i; break } }
 
 		if at >= 0 && sn.current.data[at][1] == tid do continue
-		if at >= 0 { sn.current.data[at][1] = tid } else { collections.append(&sn.current, [2]u64 { u64(w.id), tid }) }
+		if at >= 0 { sn.current.data[at][1] = tid } else { _ = collections.append(&sn.current, [2]u64 { u64(w.id), tid }) }
 		if report && tid != 0 { page.ext_tab_event_activated(i64(tid), i64(w.id)) }
 	}
 }

@@ -211,11 +211,11 @@ Tab_Face :: struct {
 
 @(private = "file")
 tab_width :: proc(label: string, icon_w: f32, badges: [2]string) -> (w: f32, bw: [2]f32) {
-	w = dt_px(8) + icon_w + dt_px(5) + dt_w(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(8)
+	w = dt_px(8) + icon_w + dt_px(5) + ui.text_width(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(8)
 
 	for b, i in badges {
 		if b == "" do continue
-		bw[i] = max(dt_w(the_app.dtm.ui_font, the_app.dtm.fs * 0.82, b) + dt_px(8), the_app.dtm.fs * 1.12)
+		bw[i] = max(ui.text_width(the_app.dtm.ui_font, the_app.dtm.fs * 0.82, b) + dt_px(8), the_app.dtm.fs * 1.12)
 		w    += bw[i] + dt_px(4)
 	}
 

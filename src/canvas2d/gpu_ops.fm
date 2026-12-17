@@ -83,7 +83,7 @@ gpu_clear_rect :: proc(c: ^Context, x, y, w, h: f64) {
 	// the whole canvas, nothing clipping it: a clear
 	if d.clip_id == 0 && d.bx0 == 0 && d.by0 == 0 && d.bx1 == g.w && d.by1 == g.h && gm.box[0] <= 0 && gm.box[1] <= 0 && gm.box[2] >= f64(g.w) && gm.box[3] >= f64(g.h) && abs(gm.inv[1]) < 1e-9 && abs(gm.inv[2]) < 1e-9 {
 		gpu_discard_pending(g)
-		collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
+		_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Clear, color = {0, 0, 0, g.opaque ?1: 0}})
 		g.stats.cmds += 1
 		return
 	}
@@ -103,7 +103,7 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 
 	for sp in collections.to_slice(&c.flat.subs) {
 		pts := collections.to_slice(&c.flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.append(&polys, pts) }
+		if len(pts) >= 2 { _ = collections.append(&polys, pts) }
 	}
 
 	if polys.count == 0 do return
@@ -197,7 +197,7 @@ gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 	start := 0
 
 	for e in collections.to_slice(&polys.ends) {
-		if e - start >= 2 { collections.append(&list, collections.to_slice(&polys.pts)[start:e]) }
+		if e - start >= 2 { _ = collections.append(&list, collections.to_slice(&polys.pts)[start:e]) }
 		start = e
 	}
 
@@ -248,7 +248,7 @@ gpu_mask_release :: proc(m: ^Gpu_Mask) {
 	m.refs -= 1
 	if m.refs > 0 do return
 	if m.gpu != nil && m.epoch == m.gpu.clip_epoch {
-		collections.append(&m.gpu.cmds, Gpu_Cmd {kind = .Clip_Free, id = m.id})
+		_ = collections.append(&m.gpu.cmds, Gpu_Cmd {kind = .Clip_Free, id = m.id})
 	}
 	memory.free(m, context.allocator)
 }
@@ -269,7 +269,7 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 
 	for sp in collections.to_slice(&c.flat.subs) {
 		pts := collections.to_slice(&c.flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.append(&polys, pts) }
+		if len(pts) >= 2 { _ = collections.append(&polys, pts) }
 	}
 
 	nx0, ny0, nx1, ny1 := 0, 0, 0, 0 // an empty path clips everything away
@@ -309,9 +309,9 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 			inst        := gpu_make_inst(g, &gm, gpu_paint_add(g, Gpu_Paint {kind = GP_SOLID}), 0, 1, false, old_mask != nil, box)
 			inst.ids[0] |= GF_MASK_OUT
 			first       := g.insts.count
-			collections.append(&g.insts, inst)
+			_ = collections.append(&g.insts, inst)
 			g.stats.insts += 1
-			collections.append(&g.cmds, Gpu_Cmd {kind = .Clip_Make, .id, clip = old_mask != nil ?old_mask.id: 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, .first, count = 1})
+			_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Clip_Make, .id, clip = old_mask != nil ?old_mask.id: 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, .first, count = 1})
 		} else {
 			cl.x0, cl.y0, cl.x1, cl.y1 = 0, 0, 0, 0
 		}
@@ -341,7 +341,7 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 		gpu_flush_readers(g)
 		x0, y0 := int(math.floor(sx)) - 1, int(math.floor(sy)) - 1
 		x1, y1 := int(math.ceiling(sx + sw)) + 1, int(math.ceiling(sy + sh)) + 1
-		collections.append(&g.cmds, Gpu_Cmd {kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
+		_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
 		si   = GPU_SRC_SNAPSHOT
 		size = {g.w, g.h}
 	} else {
@@ -383,8 +383,8 @@ gpu_put_pixels :: proc(c: ^Context, pix: []u8, x, y, w, h: int) {
 	// a block that is the whole canvas replaces everything: earlier work is moot
 	if x == 0 && y == 0 && w == g.w && h == g.h { gpu_discard_pending(g) }
 	off := g.pixels.count
-	collections.append_slice(&g.pixels, pix[:w * h * 4])
-	collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
+	_ = collections.append_slice(&g.pixels, pix[:w * h * 4])
+	_ = collections.append(&g.cmds, Gpu_Cmd {kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
 	if g.pixels.count > GPU_PENDING_PIXELS_MAX_BYTES { gpu_flush(g) }
 }
 
@@ -486,7 +486,7 @@ gpu_to_software :: proc(c: ^Context) {
 
 		for s in collections.to_slice(seen) { if s == cl do return }
 
-		collections.append(seen, cl)
+		_ = collections.append(seen, cl)
 		convert(c, cl)
 	}
 	visit(c, c.state.clip, &seen)
@@ -548,7 +548,7 @@ glyph_blob :: proc(c: ^Context, face: u64, gid: u16, outline: ^Path, px: f64) ->
 
 	for sp in collections.to_slice(&flat.subs) {
 		pts := collections.to_slice(&flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.append(&polys, pts) }
+		if len(pts) >= 2 { _ = collections.append(&polys, pts) }
 	}
 
 	tmp := collections.array_make([4]u32, 64, context.temp_allocator)
@@ -559,7 +559,7 @@ glyph_blob :: proc(c: ^Context, face: u64, gid: u16, outline: ^Path, px: f64) ->
 		copy(blob.heap, collections.to_slice(&tmp))
 		blob.bands, blob.bounds = nb, bounds
 	}
-	collections.set(&glyph_shapes, key, blob)
+	_ = collections.set(&glyph_shapes, key, blob)
 	g.stats.glyph_builds += 1
 	return blob
 }
@@ -588,7 +588,7 @@ gpu_fill_text :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, paint: ^Paint)
 			kind = GG_SHAPE, geom = bb, inv = {f32(inv.a), f32(inv.b), f32(inv.c), f32(inv.d)}, inv_t = {f32(inv.e), f32(inv.f)},
 			scale = 1, box = box_of_points(cs), .blob,
 		}
-		collections.append(&geoms, geom)
+		_ = collections.append(&geoms, geom)
 	}
 
 	if geoms.count == 0 do return

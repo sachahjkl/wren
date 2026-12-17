@@ -112,12 +112,12 @@ fold :: proc(s: string, exact: bool) -> (out: string, back: []i32) {
 
 	for r, i in s {
 		buf, n := utf8.encode_rune(unicode.to_lower(r))
-		strings.builder_write_bytes(&sb, buf[:n])
+		_, _ = strings.builder_write_bytes(&sb, buf[:n])
 
-		for _ in 0..<n { collections.append(&m, i32(i)) }
+		for _ in 0..<n { _ = collections.append(&m, i32(i)) }
 	}
 
-	collections.append(&m, i32(len(s)))
+	_ = collections.append(&m, i32(len(s)))
 	return strings.to_string(&sb), collections.to_slice(&m)
 }
 
@@ -162,7 +162,7 @@ find_update :: proc(app: ^App, t: ^Tab) {
 		e, eok := lay.flat_to_pos(ft, b, end = true)
 		if !sok || !eok do continue
 		idx := fs.matches.count
-		collections.append(&fs.matches, Find_Match {s, e})
+		_ = collections.append(&fs.matches, Find_Match {s, e})
 
 		// its parts per text node, for the painter
 		for r in ft.runs {
@@ -174,8 +174,8 @@ find_update :: proc(app: ^App, t: ^Tab) {
 				hi = r.src + min(b - r.out, r.out_len)
 			}
 			list := collections.get_ptr(&fs.spans, r.node)
-			if list == nil { collections.set(&fs.spans, r.node, collections.array_make(Find_Span, 0, context.allocator)); list = collections.get_ptr(&fs.spans, r.node) }
-			collections.append(list, Find_Span {lo, hi, idx})
+			if list == nil { _ = collections.set(&fs.spans, r.node, collections.array_make(Find_Span, 0, context.allocator)); list = collections.get_ptr(&fs.spans, r.node) }
+			_ = collections.append(list, Find_Span {lo, hi, idx})
 		}
 	}
 

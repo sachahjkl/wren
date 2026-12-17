@@ -8,6 +8,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:e2e"
+toolkit :: #import "trame:base"
 
 @(private = "file") URLBAR_SIZE :: [1280, 800]
 @(private = "file") HISTORY_FILE :: "history.txt"
@@ -33,13 +34,13 @@ write_history :: proc(profile, origin: string) {
 	}
 	now := i64(time.instant_to_unix_nanoseconds(time.instant_now())) / i64(time.Millisecond)
 	b   := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "wren-history 2\n")
+	_, _ = strings.builder_write_string(&b, "wren-history 2\n")
 	id := 0
 
 	for k in known {
 		for _ in 0..<k.visits {
 			id += 1
-			fmt.write(&b, "v\t{}\t{}\t{}\t{}\t\n", id, now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS), k.url, k.title)
+			_, _ = fmt.write(&b, "v\t{}\t{}\t{}\t{}\t\n", id, now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS), k.url, k.title)
 		}
 	}
 
@@ -67,6 +68,7 @@ type_until_completed :: proc(s: ^e2e.Session, text, part: string, loc := #caller
 
 @(test)
 urlbar_suggestions :: proc(t: ^testing.T) {
+	before := toolkit.blocking_count_here()
 	server  := e2e.test_server(t)
 	profile := e2e.temp_profile(t)
 	write_history(profile, server.origin)
@@ -86,10 +88,17 @@ urlbar_suggestions :: proc(t: ^testing.T) {
 	type_until_completed(s, "gitl", GITLAB)
 	e2e.shot(s, "02 gitlab completed.png")
 	e2e.key(s, "Shift+Delete")
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
+		for row in e2e.urlbar(s).rows {
+			if strings.contains(row.url, GITLAB) do return false
+		}
+		return true
+	}, "the address to disappear from suggestions")
 	e2e.shot(s, "03 gitlab removed.png")
 
 	// (the browser ends here: what it keeps is written)
 	e2e.stop(s)
+	testing.expect_value(t, toolkit.blocking_count_here(), before)
 	history := e2e.read_text(fmt.temp("{}/{}", profile, HISTORY_FILE))
 	visits  := 0
 	site    := fmt.temp("\t{}{}\t", server.origin, SITE_INDEX)

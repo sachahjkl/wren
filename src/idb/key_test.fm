@@ -183,9 +183,9 @@ key_validation_rejects_garbage :: proc(t: ^testing.T) {
 	testing.expect(t, !key_valid(trailing), "trailing byte")
 	deep := collections.array_make(byte, 0, context.temp_allocator)
 
-	for _ in 0..<MAX_KEY_DEPTH + 5 { collections.append(&deep, KEY_ARRAY) }
+	for _ in 0..<MAX_KEY_DEPTH + 5 { _ = collections.append(&deep, KEY_ARRAY) }
 
-	for _ in 0..<MAX_KEY_DEPTH + 5 { collections.append(&deep, 0) }
+	for _ in 0..<MAX_KEY_DEPTH + 5 { _ = collections.append(&deep, 0) }
 
 	testing.expect(t, !key_valid(collections.to_slice(&deep)), "nested too deep")
 	nan := [9]byte {KEY_NUMBER, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF} // a NaN pattern after the transform

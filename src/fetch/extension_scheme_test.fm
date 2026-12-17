@@ -31,8 +31,8 @@ test_registry :: proc(reg: ^extensions.Registry) {
 	im.id   = (strings.clone(EXT_ID, a) or_else "")
 	im.base_url = (strings.clone("chrome-extension://" + EXT_ID + "/", a) or_else "")
 	im.files    = collections.map_make(string, extensions.File_Entry, 4, a)
-	collections.set(&im.files, "popup.html", extensions.File_Entry {size = 1})
-	collections.set(&im.files, "img/logo.png", extensions.File_Entry {size = 1})
+	_ = collections.set(&im.files, "popup.html", extensions.File_Entry {size = 1})
+	_ = collections.set(&im.files, "img/logo.png", extensions.File_Entry {size = 1})
 	war       := (memory.make_slice(extensions.Web_Resource, 1, a) or_else nil)
 	res       := (memory.make_slice(string, 1, a) or_else nil)
 	res[0]     = "img/*"
@@ -44,7 +44,7 @@ test_registry :: proc(reg: ^extensions.Registry) {
 	e.id      = (strings.clone(EXT_ID, context.allocator) or_else "")
 	e.enabled = true
 	e.image   = im
-	collections.append(&reg.list, e)
+	_ = collections.append(&reg.list, e)
 }
 
 @(test)

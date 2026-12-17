@@ -139,7 +139,7 @@ run_full :: proc(l: ^Layout, input: Input) {
 	t2 := time.monotonic_now()
 	finish(&c)
 	t3 := time.monotonic_now()
-	collections.reserve(&l.items, l.boxes.count + l.frags.count + 64)
+	_ = collections.reserve(&l.items, l.boxes.count + l.frags.count + 64)
 	build_display_list(&c)
 	note_refresh_inputs(l)
 	t4 := time.monotonic_now()
@@ -171,12 +171,12 @@ ms :: proc(a, b: time.Monotonic_Instant) -> f32 { return f32(time.duration_milli
 @(private)
 reserve_tree :: proc(l: ^Layout, d: ^dom.Document) {
 	n := d.nodes.count
-	collections.reserve(&l.boxes, n * 3 / 4 + 64)
-	collections.reserve(&l.cold, n * 3 / 4 + 64)
-	collections.reserve(&l.fin, n * 3 / 4 + 64)
-	collections.reserve(&l.cache, n * 3 / 4 + 64)
-	collections.reserve(&l.inc.info, n * 3 / 4 + 64)
-	collections.reserve(&l.inline_items, n + 64)
+	_ = collections.reserve(&l.boxes, n * 3 / 4 + 64)
+	_ = collections.reserve(&l.cold, n * 3 / 4 + 64)
+	_ = collections.reserve(&l.fin, n * 3 / 4 + 64)
+	_ = collections.reserve(&l.cache, n * 3 / 4 + 64)
+	_ = collections.reserve(&l.inc.info, n * 3 / 4 + 64)
+	_ = collections.reserve(&l.inline_items, n + 64)
 	// handle index -> box: every slot the document handed out, none yet
 	used := int(d.nodes.used)
 	if l.node_box.count < used {
@@ -191,8 +191,8 @@ reserve_tree :: proc(l: ^Layout, d: ^dom.Document) {
 @(private)
 reserve_lines :: proc(l: ^Layout) {
 	n := l.inline_items.count
-	collections.reserve(&l.frags, n + n / 4 + 64)
-	collections.reserve(&l.lines, n / 2 + 64)
+	_ = collections.reserve(&l.frags, n + n / 4 + 64)
+	_ = collections.reserve(&l.lines, n / 2 + 64)
 }
 
 // An array past this keeps no capacity for the next document: the first pass sizes them from the document anyway

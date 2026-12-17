@@ -41,7 +41,7 @@ nodes_of :: proc(d: ^Document, expr: string) -> (out: collections.Array(base.Han
 	items := xpath_select(d, base.NIL_HANDLE, expr) or_return
 	out    = collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for it in items { collections.append(&out, it.node) }
+	for it in items { _ = collections.append(&out, it.node) }
 
 	return out, true
 }

@@ -59,7 +59,7 @@ encoded_chunk_new :: proc(c: ^Call, is_video: bool, key: bool, timestamp, durati
 	copy(o.data, data)
 	p.held += len(data)
 	o.self  = object_create(p, &encoded_chunk_vt, o, c.owner)
-	return o.self, .None
+	return o.self
 }
 
 api_host_encoded_video_chunk_create :: proc(c: ^Call, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
@@ -95,7 +95,7 @@ encoded_copy :: proc(c: ^Call, o: ^Encoded_Chunk_Obj, dst: []u8) -> (i32, Api_Er
 	if o == nil { return 0, fail(c, .Invalid_State, "InvalidStateError: the chunk is gone.") }
 	if len(dst) < len(o.data) { return 0, fail(c, .Type, "TypeError: the destination is too small.") }
 	copy(dst, o.data)
-	return i32(len(o.data)), .None
+	return i32(len(o.data))
 }
 
 ////////////////////////////////
@@ -187,7 +187,7 @@ api_host_audio_data_create :: proc(c: ^Call, format_enum: Api_AudioSampleFormat,
 	if len(data) < need { return 0, fail(c, .Type, "TypeError: the data buffer is too small for the geometry.") }
 	h, ok := audio_data_new(p, c.owner, format, f32(sample_rate), int(frames), int(channels), timestamp, data[:need])
 	if !ok { return 0, fail(c, .Quota, "QuotaExceededError: AudioData too large.") }
-	return h, .None
+	return h
 }
 
 api_host_audio_data_format :: proc(_: ^Call, a: Api_AudioData) -> i32 { return a.data == nil || a.data.closed ? - 1: i32(a.data.format) }
@@ -217,11 +217,11 @@ api_host_audio_data_allocation_size :: proc(c: ^Call, a: Api_AudioData, plane_in
 	bytes := audio_format_bytes(dst_fmt)
 	if audio_format_planar(dst_fmt) {
 		if int(plane_index) >= ad.channels { return 0, fail(c, .Range, "RangeError: planeIndex out of range.") }
-		return i32(count * bytes), .None
+		return i32(count * bytes)
 	}
 	// interleaved: plane 0 only, all channels
 	if plane_index != 0 { return 0, fail(c, .Range, "RangeError: an interleaved format has one plane.") }
-	return i32(count * ad.channels * bytes), .None
+	return i32(count * ad.channels * bytes)
 }
 
 // copyTo(destination, {planeIndex, format, frameOffset, frameCount}): converts and copies samples into `dst`. Returns
@@ -251,7 +251,7 @@ api_host_audio_data_copy_to :: proc(c: ^Call, a: Api_AudioData, dst: []u8, plane
 		}
 	}
 
-	return i32(need), .None
+	return i32(need)
 }
 
 api_host_audio_data_clone :: proc(c: ^Call, a: Api_AudioData) -> (u64, Api_Error) {
@@ -259,7 +259,7 @@ api_host_audio_data_clone :: proc(c: ^Call, a: Api_AudioData) -> (u64, Api_Error
 	if ad == nil || ad.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the AudioData is closed.") }
 	h, ok := audio_data_new(c.page, c.owner, ad.format, ad.sample_rate, ad.frames, ad.channels, ad.timestamp, ad.data)
 	if !ok { return 0, fail(c, .Quota, "QuotaExceededError: AudioData too large.") }
-	return h, .None
+	return h
 }
 
 api_host_audio_data_close :: proc(c: ^Call, a: Api_AudioData) {
@@ -275,8 +275,7 @@ audio_read_sample :: proc(ad: ^Audio_Data_Obj, f, ch: int) -> f32 {
 	bytes  := audio_format_bytes(ad.format)
 	planar := audio_format_planar(ad.format)
 	// index of the sample in `data`
-	idx: int
-	if planar { idx = (ch * ad.frames + f) * bytes } else { idx = (f * ad.channels + ch) * bytes }
+	idx: int = if planar { (ch * ad.frames + f) * bytes } else { (f * ad.channels + ch) * bytes }
 	if idx + bytes > len(ad.data) do return 0
 	p := ad.data[idx:]
 	#partial switch ad.format {

@@ -138,19 +138,19 @@ eventsource_alive :: proc(p: ^Page, self: u64, es: ^Event_Source) -> bool { retu
 eventsource_connect :: proc(es: ^Event_Source) {
 	p       := es.page
 	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
-	collections.array_append(&headers, fetch.Header_Pair {"Accept", "text/event-stream"})
+	_ = collections.array_append(&headers, fetch.Header_Pair {"Accept", "text/event-stream"})
 	// The cache mode is no-store. Our stack has no HTTP cache, so the header only matters to intermediaries; it is not
 	// CORS-safelisted, and the specification adds it below the CORS check: sent same-origin only, so that a
 	// cross-origin stream does not need a preflight the server never expected.
 	if t, ok := url.parse_absolute(es.href, context.temp_allocator); ok && url.same_origin(url.origin_of(t, context.temp_allocator), p.env.origin) {
-		collections.array_append(&headers, fetch.Header_Pair {"Cache-Control", "no-store"})
+		_ = collections.array_append(&headers, fetch.Header_Pair {"Cache-Control", "no-store"})
 	}
-	if es.parser.last_event_id != "" { collections.array_append(&headers, fetch.Header_Pair { "Last-Event-ID", es.parser.last_event_id }) }
+	if es.parser.last_event_id != "" { _ = collections.array_append(&headers, fetch.Header_Pair { "Last-Event-ID", es.parser.last_event_id }) }
 	if p.worker != nil {
 		// (the request goes through the interface thread, where the loader lives: worker_fetch_event comes back here)
 		lines := strings.builder_make(0, context.temp_allocator)
 
-		for h in collections.array_to_slice(&headers) { fmt.write(&lines, "{}: {}\n", h.name, h.value) }
+		for h in collections.array_to_slice(&headers) { _, _ = fmt.write(&lines, "{}: {}\n", h.name, h.value) }
 
 		h, f      := base.pool_insert(&p.fetches, Fetch {page = p, instance = es.owner, event_source = es})
 		f.self     = h
@@ -301,7 +301,7 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 @(private)
 status_text :: proc(n: int) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_i64(&sb, i64(i64(n)))
+	_, _ = strings.builder_write_i64(&sb, i64(i64(n)))
 	return strings.to_string(&sb)
 }
 

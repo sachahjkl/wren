@@ -15,7 +15,7 @@ js_new_function_def :: proc(s: ^Parse_State, parent: ^Func_Def, is_eval, is_func
 	fd.parent     = parent
 	fd.parent_cpool_idx = -1
 	if parent != nil {
-		collections.append(&parent.child_list, fd)
+		_ = collections.append(&parent.child_list, fd)
 		fd.is_strict_mode     = parent.is_strict_mode
 		fd.parent_scope_level = parent.scope_level
 	}
@@ -38,7 +38,7 @@ js_new_function_def :: proc(s: ^Parse_State, parent: ^Func_Def, is_eval, is_func
 	fd.vars   = collections.array_make(Var_Def, 0, a) // (the tables start empty: append_small gives the first two entries room)
 	fd.args   = collections.array_make(Var_Def, 0, a)
 	fd.scopes = collections.array_make(Var_Scope, 4, a)
-	collections.append(&fd.scopes, Var_Scope {parent = -1, first = -1, using_label_catch = -1, using_label_end = -1})
+	_ = collections.append(&fd.scopes, Var_Scope {parent = -1, first = -1, using_label_catch = -1, using_label_end = -1})
 	fd.scope_level = 0
 	fd.scope_first = -1
 	fd.body_scope  = -1

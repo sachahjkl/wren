@@ -148,17 +148,17 @@ tab_slant :: proc(d: Tab_Dims) -> platform.Slant {
 fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]f32)) {
 	n := len(pts)
 	if n == 0 do return
-	collections.append(out, pts[0])
+	_ = collections.append(out, pts[0])
 
 	for i in 1..<max(n - 1, 1) {
 		p      := pts[i]
 		a, b   := pts[i - 1] - p, pts[i + 1] - p
 		la, lb := (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(a), (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(b)
 		r      := radii[i]
-		if r <= 0 || la < 1e-4 || lb < 1e-4 { collections.append(out, p); continue }
+		if r <= 0 || la < 1e-4 || lb < 1e-4 { _ = collections.append(out, p); continue }
 		ua, ub := a / la, b / lb
 		phi    := math.acos(clamp(ua[0] * ub[0] + ua[1] * ub[1], -1, 1)) // the angle inside the corner
-		if phi < 1e-3 || phi > 3.14159265358979323846 - 1e-3 { collections.append(out, p); continue }
+		if phi < 1e-3 || phi > 3.14159265358979323846 - 1e-3 { _ = collections.append(out, p); continue }
 		half   := math.tan(phi * 0.5)
 		t      := r / half
 		t       = min(t, (i - 1 == 0 || radii[i - 1] <= 0) ?la: la * 0.5, (i + 1 == n - 1 || radii[i + 1] <= 0) ?lb: lb * 0.5)
@@ -177,11 +177,11 @@ fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]
 
 		for k in 0..=steps {
 			ang := a1 + delta * f32(k) / f32(steps)
-			collections.append(out, [2]f32 {c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
+			_ = collections.append(out, [2]f32 {c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
 		}
 	}
 
-	if n > 1 { collections.append(out, pts[n - 1]) }
+	if n > 1 { _ = collections.append(out, pts[n - 1]) }
 }
 
 // The polygon of the region under `line` (an outline that runs left to right), the line moved by `delta` along its
@@ -194,11 +194,11 @@ closed_offset :: proc(out: ^collections.Array([2]f32), line: [][2]f32, delta, bo
 		dir := line[min(i + 1, n - 1)] - line[max(i - 1, 0)]
 		l   := (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(dir)
 		nrm := l > 1e-6 ? [2]f32 {dir.y, -dir.x} / l: [2]f32 {0, -1}
-		collections.append(out, line[i] + nrm * delta)
+		_ = collections.append(out, line[i] + nrm * delta)
 	}
 
-	collections.append(out, [2]f32 {line[n - 1].x, bottom})
-	collections.append(out, [2]f32 {line[0].x, bottom})
+	_ = collections.append(out, [2]f32 {line[n - 1].x, bottom})
+	_ = collections.append(out, [2]f32 {line[0].x, bottom})
 }
 
 // The shape of a tab in its box's coordinates (the box's top-left is the origin; the bar's bottom is y = h).
@@ -268,10 +268,10 @@ tab_shapes_destroy :: proc(cache: ^Shape_Cache) {
 // The order tabs are built in (the last is on top, and gets the clicks): the others left to right, then the current
 // one, then the one being dragged. `order` is filled with tab indices.
 tab_stack_order :: proc(n, current, dragged: int, order: ^collections.Array(int)) {
-	for i in 0..<n { if i != current && i != dragged { collections.append(order, i) } }
+	for i in 0..<n { if i != current && i != dragged { _ = collections.append(order, i) } }
 
-	if current >= 0 && current < n && current != dragged { collections.append(order, current) }
-	if dragged >= 0 && dragged < n { collections.append(order, dragged) }
+	if current >= 0 && current < n && current != dragged { _ = collections.append(order, current) }
+	if dragged >= 0 && dragged < n { _ = collections.append(order, dragged) }
 }
 
 ////////////////////////////////

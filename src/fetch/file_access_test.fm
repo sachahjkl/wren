@@ -80,7 +80,7 @@ link_out_of_the_document_tree :: proc(t: ^testing.T) {
 				on_event = proc(user: rawptr, task: base.Handle, ev: ^Event) {
 					g := (^Got)(user)
 					#partial switch ev.kind {
-					case .Done: g.done = true; collections.append_slice(&g.body, ev.data)
+					case .Done: g.done = true; _ = collections.append_slice(&g.body, ev.data)
 					case .Failed: g.done, g.failed, g.kind = true, true, ev.error
 					}
 				},

@@ -37,7 +37,7 @@ Probe :: struct {
 @(private = "file")
 probe_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 	pr := (^Probe)(user)
-	collections.append(&pr.events, ev.kind)
+	_ = collections.append(&pr.events, ev.kind)
 	if ev.kind == .Response && pr.cancel {
 		cancel(pr.l, task)
 		if pr.other != nil { pr.other.started = start(pr.l, { request = { url = "data:text/plain,second", mode = .No_Cors }, on_event = probe_event, user = pr.other }) }

@@ -887,7 +887,7 @@ vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fi
 request_fields :: proc(r: ^Request, fields: Fill_Fields) {
 	names := collections.array_make(string, len(Fill_Field), context.temp_allocator)
 
-	for f in Fill_Field { if f in fields { collections.append(&names, FILL_FIELD_NAMES[f]) } }
+	for f in Fill_Field { if f in fields { _ = collections.append(&names, FILL_FIELD_NAMES[f]) } }
 
 	request_list(r, "fields", collections.to_slice(&names))
 }
@@ -1105,7 +1105,7 @@ offer_compare :: proc(v: ^Vault, rows: []Row) -> bool {
 		if r.kind != .Login do continue
 		if o.username == "" || base.ascii_equal_fold(strings.trim_space(r.username), o.username) {
 			if o.candidates.allocator.procedure == nil { o.candidates = collections.array_make(string, 0, base.process_allocator()) }
-			collections.append(&o.candidates, (strings.clone(r.id, base.process_allocator()) or_else ""))
+			_ = collections.append(&o.candidates, (strings.clone(r.id, base.process_allocator()) or_else ""))
 			if o.username != "" do break
 		}
 	}
@@ -1168,7 +1168,7 @@ vault_offer_accept :: proc(v: ^Vault) -> bool {
 vault_offer_dismiss :: proc(v: ^Vault, never: bool = false) {
 	if v.offer.state == .None do return
 	if never && v.offer.host != "" && !vault_never_has(v, v.offer.host) {
-		collections.append(&v.never, (strings.clone(base.ascii_lower(v.offer.host, context.temp_allocator), base.process_allocator()) or_else ""))
+		_ = collections.append(&v.never, (strings.clone(base.ascii_lower(v.offer.host, context.temp_allocator), base.process_allocator()) or_else ""))
 		write_never(v)
 	}
 	offer_reset(v)
@@ -1261,7 +1261,7 @@ close_helper :: proc(v: ^Vault) {
 	v.unlocking_remembered = false
 	if v.t == nil do return
 	v.t.close(v.t)
-	collections.append(&v.closed, v.t)
+	_ = collections.append(&v.closed, v.t)
 	v.t = nil
 }
 
@@ -1304,7 +1304,7 @@ send :: proc(v: ^Vault, r: ^Request, op: Op) -> ^Pending {
 	to, _ := memory.new(Timeout, context.allocator)
 	to^    = {.v, .id}
 	timer := host.set_timer(v.loop, f64(v.settings.timeout_ms), 0, request_timed_out, to)
-	collections.append(&v.pending, Pending {.id, .op, .timer, timeout = to})
+	_ = collections.append(&v.pending, Pending {.id, .op, .timer, timeout = to})
 	return &v.pending.data[v.pending.count - 1]
 }
 
@@ -1324,7 +1324,7 @@ drop_pending :: proc(v: ^Vault, notify: bool = true) {
 
 	for &p in collections.to_slice(&v.pending) {
 		if p.op == .Fill && !p.copy && p.offer == 0 { v.fill_state = .Dropped }
-		if notify && p.passkey_done != nil { collections.append(&waiting, p) }
+		if notify && p.passkey_done != nil { _ = collections.append(&waiting, p) }
 		pending_free(v, &p, true)
 	}
 
@@ -1831,7 +1831,7 @@ search_page_came :: proc(v: ^Vault, set: ^Row_Set, offset: int, a: ^Answer) {
 	}
 	n := a.rows.count
 
-	for r in collections.to_slice(&a.rows) { collections.append(&set.rows, r) }
+	for r in collections.to_slice(&a.rows) { _ = collections.append(&set.rows, r) }
 
 	collections.clear(&a.rows) // (the set owns the rows now)
 	if a.total >= 0 { set.total = a.total }
@@ -1965,7 +1965,7 @@ check_work :: proc(data: rawptr) {
 	kept     := collections.array_make(Row, j.rows.count, base.process_allocator())
 
 	for &r in collections.to_slice(&j.rows) {
-		if ok && row_matches(site, r.uri, r.match, collections.to_slice(&j.equivalent)) { collections.append(&kept, r) } else { row_free(&r) }
+		if ok && row_matches(site, r.uri, r.match, collections.to_slice(&j.equivalent)) { _ = collections.append(&kept, r) } else { row_free(&r) }
 	}
 
 	collections.destroy(&j.rows)
@@ -2057,7 +2057,7 @@ never_parse :: proc(text: string) -> (hosts: collections.Array(string)) {
 
 		for x in collections.to_slice(&hosts) { if x == h { seen = true; break } }
 
-		if !seen { collections.append(&hosts, (strings.clone(h, base.process_allocator()) or_else "")) }
+		if !seen { _ = collections.append(&hosts, (strings.clone(h, base.process_allocator()) or_else "")) }
 	}
 
 	return
@@ -2067,8 +2067,8 @@ never_text :: proc(hosts: []string, allocator: Allocator = context.temp_allocato
 	b := strings.builder_make(allocator = allocator)
 
 	for h in hosts {
-		strings.builder_write_string(&b, h)
-		strings.builder_write_byte(&b, '\n')
+		_, _ = strings.builder_write_string(&b, h)
+		_ = strings.builder_write_byte(&b, '\n')
 	}
 
 	return strings.to_string(&b)

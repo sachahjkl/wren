@@ -90,13 +90,13 @@ main :: proc() {
 		case "-until": until_text = need(args, &i)
 		case "-stats": stats = true
 		case "-pages": pages = max(1, tooling.parse_digits(need(args, &i)))
-		case "--pref": collections.append_slice(&pref_args, []string {"--pref", need(args, &i)})
+		case "--pref": _ = collections.append_slice(&pref_args, []string {"--pref", need(args, &i)})
 		case "-image":
 			data, err := os.read_entire_file(need(args, &i), context.allocator)
 			if err != .None { _ = os.write_standard_error("jspage: cannot read the image\n"); os.exit(2) }
 			page.js_image_override = data
 		case "-profile": profile_path = need(args, &i)
-		case "-cookie": collections.append(&cookie_args, need(args, &i))
+		case "-cookie": _ = collections.append(&cookie_args, need(args, &i))
 		case "-wasm-cache": wasm_cache_dir = need(args, &i)
 		case "-allocs": allocs = true
 		case "-eval": eval_code = need(args, &i)
@@ -227,7 +227,7 @@ main :: proc() {
 			m      := headless.open(&env, url, on_console)
 			headless.pump(m, f64(wait_ms), done)
 			if i == 0 { _ = os.write_standard_output(fmt.to_string("STAT\tnext_page_first_script_ms\t{:.2f}\n", first_message_ms)) }
-			collections.append(&more, m)
+			_ = collections.append(&more, m)
 		}
 
 		after := int(base.process_memory().private)

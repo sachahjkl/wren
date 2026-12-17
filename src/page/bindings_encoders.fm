@@ -53,7 +53,7 @@ encoder_new :: proc(c: ^Call, kind: Encoder_Kind, output_cb: u32, output_user: i
 	e.error_cb, e.error_user   = error_cb, u32(error_user)
 	e.state = .Unconfigured
 	e.self  = object_create(p, &encoder_vt, e, c.owner)
-	return e.self, .None
+	return e.self
 }
 
 api_host_video_encoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {

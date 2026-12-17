@@ -76,7 +76,7 @@ Parser :: struct {
 
 @(private)
 new_node :: proc(p: ^Parser, n: Node) -> i32 {
-	collections.append(&p.nodes, n)
+	_ = collections.append(&p.nodes, n)
 	return i32(p.nodes.count - 1)
 }
 
@@ -90,7 +90,7 @@ regex_compile :: proc(pattern: string, icase: bool) -> (re: Regex, ok: bool) {
 
 	prog := collections.array_make(Inst, 32, context.allocator)
 	if !emit(&p, &prog, root) { collections.destroy(&prog); return {}, false }
-	collections.append(&prog, Inst {op = .Match})
+	_ = collections.append(&prog, Inst {op = .Match})
 	if prog.count > REGEX_MAX_PROGRAM { collections.destroy(&prog); return {}, false }
 	re.prog    = collections.to_slice(&prog)
 	re.classes = (slice.clone(collections.to_slice(&p.classes), context.allocator) or_else nil)
@@ -134,8 +134,8 @@ Lit_Collector :: struct {
 
 @(private)
 col_flush :: proc(c: ^Lit_Collector) {
-	if c.lit.count > c.best.count { collections.clear(&c.best); collections.append_slice(&c.best, collections.to_slice(&c.lit)) }
-	if c.lit.count >= 2 && c.runs.count < 6 { collections.append(&c.runs, (strings.clone(string(collections.to_slice(&c.lit)), context.temp_allocator) or_else "")) }
+	if c.lit.count > c.best.count { collections.clear(&c.best); _ = collections.append_slice(&c.best, collections.to_slice(&c.lit)) }
+	if c.lit.count >= 2 && c.runs.count < 6 { _ = collections.append(&c.runs, (strings.clone(string(collections.to_slice(&c.lit)), context.temp_allocator) or_else "")) }
 	collections.clear(&c.lit)
 }
 
@@ -144,7 +144,7 @@ collect_literals :: proc(p: ^Parser, n: i32, c: ^Lit_Collector) {
 	if n < 0 do return
 	nd := p.nodes.data[n]
 	#partial switch nd.kind {
-	case .Char: collections.append(&c.lit, nd.c)
+	case .Char: _ = collections.append(&c.lit, nd.c)
 	case .Cat:
 		k := nd.a
 
@@ -387,7 +387,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 
 		if p.icase { fold_case(&bm) }
 		if negate { for i in 0..<32 { bm[i] = ~bm[i] } }
-		collections.append(&p.classes, bm)
+		_ = collections.append(&p.classes, bm)
 		return new_node(p, Node {kind = .Class, class = i32(p.classes.count - 1), next = -1})
 	case '\\':
 		e, has := peek(p)
@@ -399,7 +399,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 			p.pos += 1
 			bm: [32]u8
 			class_add_escape(&bm, e)
-			collections.append(&p.classes, bm)
+			_ = collections.append(&p.classes, bm)
 			return new_node(p, Node {kind = .Class, class = i32(p.classes.count - 1), next = -1})
 		}
 		b, okc := parse_escape_char(p)
@@ -434,16 +434,16 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Empty:
 	case .Char:
 		if p.icase && is_alnum(nd.c) && !(nd.c >= '0' && nd.c <= '9') {
-			collections.append(prog, Inst {op = .Char2, c1 = base.ascii_lower_byte(nd.c), c2 = base.ascii_lower_byte(nd.c) - 32})
+			_ = collections.append(prog, Inst {op = .Char2, c1 = base.ascii_lower_byte(nd.c), c2 = base.ascii_lower_byte(nd.c) - 32})
 		} else {
-			collections.append(prog, Inst {op = .Char, c1 = nd.c})
+			_ = collections.append(prog, Inst {op = .Char, c1 = nd.c})
 		}
-	case .Any: collections.append(prog, Inst {op = .Any})
-	case .Class: collections.append(prog, Inst {op = .Class, x = nd.class})
-	case .Bol: collections.append(prog, Inst {op = .Bol})
-	case .Eol: collections.append(prog, Inst {op = .Eol})
-	case .Word_B: collections.append(prog, Inst {op = .Word_B})
-	case .Not_Word_B: collections.append(prog, Inst {op = .Not_Word_B})
+	case .Any: _ = collections.append(prog, Inst {op = .Any})
+	case .Class: _ = collections.append(prog, Inst {op = .Class, x = nd.class})
+	case .Bol: _ = collections.append(prog, Inst {op = .Bol})
+	case .Eol: _ = collections.append(prog, Inst {op = .Eol})
+	case .Word_B: _ = collections.append(prog, Inst {op = .Word_B})
+	case .Not_Word_B: _ = collections.append(prog, Inst {op = .Not_Word_B})
 	case .Cat:
 		c := nd.a
 
@@ -454,11 +454,11 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Alt:
 		// split L1, L2; L1: a; jmp end; L2: b; end:
 		split := prog.count
-		collections.append(prog, Inst {op = .Split})
+		_ = collections.append(prog, Inst {op = .Split})
 		prog.data[split].x = i32(prog.count)
 		if !emit(p, prog, nd.a) do return false
 		jmp := prog.count
-		collections.append(prog, Inst {op = .Jmp})
+		_ = collections.append(prog, Inst {op = .Jmp})
 		prog.data[split].y = i32(prog.count)
 		if !emit(p, prog, nd.b) do return false
 		prog.data[jmp].x = i32(prog.count)
@@ -474,10 +474,10 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		if nd.max < 0 {
 			// L: split body, end; body; jmp L
 			l := prog.count
-			collections.append(prog, Inst {op = .Split})
+			_ = collections.append(prog, Inst {op = .Split})
 			prog.data[l].x = i32(prog.count)
 			if !emit(p, prog, child) do return false
-			collections.append(prog, Inst {op = .Jmp, x = i32(l)})
+			_ = collections.append(prog, Inst {op = .Jmp, x = i32(l)})
 			prog.data[l].y = i32(prog.count)
 		} else {
 			// (max-min) optional copies, each a split to the common end
@@ -485,9 +485,9 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 
 			for _ in nd.min..<nd.max {
 				s := prog.count
-				collections.append(prog, Inst {op = .Split})
+				_ = collections.append(prog, Inst {op = .Split})
 				prog.data[s].x = i32(prog.count)
-				collections.append(&splits, s)
+				_ = collections.append(&splits, s)
 				if !emit(p, prog, child) do return false
 			}
 
@@ -496,7 +496,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Look:
 		// Look: x = sub-program start (right after), y = next pc after the sub-program
 		l := prog.count
-		collections.append(prog, Inst {op = .Look, neg = nd.neg})
+		_ = collections.append(prog, Inst {op = .Look, neg = nd.neg})
 		prog.data[l].x = i32(prog.count)
 		child         := nd.a
 		saved         := p.nodes.data[child].next
@@ -504,7 +504,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		ok := emit(p, prog, child)
 		p.nodes.data[child].next = saved
 		if !ok do return false
-		collections.append(prog, Inst {op = .Match})
+		_ = collections.append(prog, Inst {op = .Match})
 		prog.data[l].y = i32(prog.count)
 	}
 	return true

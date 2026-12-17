@@ -127,10 +127,10 @@ links_in_args :: proc(args: []string, prefixes: []string, allocator: Allocator =
 
 		for p in prefixes { if len(p) > len(prefix) && is_link(a, p) { prefix = p } }
 
-		if prefix == "" && !(flags == 1 && i == len(args) - 1) { collections.append(&out, a); continue }
+		if prefix == "" && !(flags == 1 && i == len(args) - 1) { _ = collections.append(&out, a); continue }
 		address, e := link_address(a, prefix, allocator)
 		if e != .None do return out, e
-		collections.append(&out, address)
+		_ = collections.append(&out, address)
 	}
 
 	return out, .None

@@ -18,6 +18,7 @@ prefs_page :: #import "trame:prefs_page"
 config :: #import "trame:config"
 #import "wb:cookies"
 #import "wb:fetch"
+#import "wb:images"
 lay :: #import "wb:layout"
 #import "wb:page"
 #import "wb:url"
@@ -289,7 +290,7 @@ cookie_count :: proc(app: ^App, c: ^Cookie_Count, host: string) -> int {
 	if host == c.host && jar_len == c.jar_len && now - c.at_ms < max(app.hud.cfg.refresh_ms, 1) { return c.n }
 	if host != c.host { memory.free(c.host, context.allocator); c.host = (strings.clone(host, context.allocator) or_else "") }
 	c.jar_len, c.at_ms = jar_len, now
-	c.n = cookies.count_for_host(&app.profile.jar, host)
+	c.n = cookies.count_for_host(&app.profile.jar, host, app.frame_wall_ms)
 	return c.n
 }
 
@@ -314,7 +315,7 @@ status_cache_store :: proc(c: ^Status_Cache, items: []Status_Left_Item) {
 	for it in items {
 		x := it // (id and tone are the program's own strings)
 		x.text, x.short, x.tip = keep(c.text, &at, it.text), keep(c.text, &at, it.short), keep(c.text, &at, it.tip)
-		collections.append(&c.items, x)
+		_ = collections.append(&c.items, x)
 	}
 }
 
@@ -324,7 +325,7 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 	p       := t.page
 	items    = collections.array_make(Status_Left_Item, 8, context.temp_allocator)
 	state_at = -1
-	add :: proc(items: ^collections.Array(Status_Left_Item), it: Status_Left_Item) { collections.append(items, it) }
+	add :: proc(items: ^collections.Array(Status_Left_Item), it: Status_Left_Item) { _ = collections.append(items, it) }
 
 	for item in collections.to_slice(&app.hud.cfg.items) {
 		switch item {
@@ -395,10 +396,10 @@ status_left :: proc(app: ^App, t: ^Tab, avail: f32) {
 		c.key, c.valid, c.state_at = key, true, state_at
 	}
 	items := collections.array_make(Status_Left_Item, c.items.count + 1, context.temp_allocator)
-	collections.append_slice(&items, collections.to_slice(&c.items))
+	_ = collections.append_slice(&items, collections.to_slice(&c.items))
 	if c.state_at >= 0 {
 		if st := page_state(t); st.text != "" {
-			collections.insert(&items, c.state_at, Status_Left_Item {kind = .State, text = st.text, id = "###sb_state", tone = st.tone, tip = st.detail != st.text ?st.detail: "", priority = 100})
+			_ = collections.insert(&items, c.state_at, Status_Left_Item {kind = .State, text = st.text, id = "###sb_state", tone = st.tone, tip = st.detail != st.text ?st.detail: "", priority = 100})
 		}
 	}
 	em := ui.font_size()
@@ -597,7 +598,9 @@ frame_stats_source :: proc(app: ^App, t: ^Tab) -> (s: Panel_Source) {
 	s.wasm_compiler = app.cfg.wasm_compiler
 	s.tex = render.texture_memory(&app.r)
 	s.pic_used, s.pic_capacity = draw.retained_bytes(&app.dc)
-	s.images = page.images_stats(t != nil ?t.page: nil)
+	s.images = page.images_page_stats(t != nil ?t.page: nil)
+	images.decoder_stats_refresh(&app.hud.decoder_stats)
+	s.images.decoder = app.hud.decoder_stats
 	return
 }
 
@@ -678,10 +681,10 @@ frame_stats_columns :: proc(src: ^Panel_Source, layout: [][]Panel_Section, col, 
 // The lines of a section (temp): always the same ids in the same order for a section, whatever `src` holds.
 panel_lines :: proc(src: ^Panel_Source, section: Panel_Section) -> []Stat_Line {
 	out := collections.array_make(Stat_Line, 0, context.temp_allocator)
-	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { collections.append(out, Stat_Line { .id, label = text, heading = true }) }
+	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { _ = collections.append(out, Stat_Line { .id, label = text, heading = true }) }
 
 	row :: proc(out: ^collections.Array(Stat_Line), id, label, value: string, mono: bool = true, tone: string = "", swatch: draw.Color = draw.Color {}) {
-		collections.append(out, Stat_Line {.id, .label, .value, .mono, .tone, .swatch})
+		_ = collections.append(out, Stat_Line {.id, .label, .value, .mono, .tone, .swatch})
 	}
 	n     := &src.n
 	c     := src.comma

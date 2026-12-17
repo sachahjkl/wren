@@ -112,7 +112,7 @@ store_set_config :: proc(s: ^Track_Store, id: u32, t: Track) {
 		if e.id == id { track_destroy(&e.track); e.track = track_clone(t); return }
 	}
 
-	collections.append(&s.configs, Config_Entry {id, track_clone(t)})
+	_ = collections.append(&s.configs, Config_Entry {id, track_clone(t)})
 	s.version += 1
 }
 
@@ -151,7 +151,7 @@ store_append :: proc(s: ^Track_Store, smp: Sample) {
 	if c.dur <= 0 { c.dur = s.last_dur }
 	if c.dur > 0 { s.last_dur = c.dur }
 	if n == 0 || c.dts > s.frames.data[n - 1].dts {
-		collections.append(&s.frames, c)
+		_ = collections.append(&s.frames, c)
 	} else {
 		lo, hi := 0, s.frames.count
 
@@ -167,7 +167,7 @@ store_append :: proc(s: ^Track_Store, smp: Sample) {
 			coded_release(&s.frames.data[i])
 			s.frames.data[i] = c
 		} else {
-			collections.insert(&s.frames, i, c)
+			_ = collections.insert(&s.frames, i, c)
 		}
 	}
 	s.bytes  += len(c.blob.data)
@@ -248,14 +248,14 @@ store_ranges :: proc(s: ^Track_Store, tolerance: Time, allocator: Allocator = co
 		if r.start <= cur.end + tolerance {
 			cur.end = max(cur.end, r.end)
 		} else {
-			collections.append(&out, cur)
+			_ = collections.append(&out, cur)
 			cur = r
 		}
 	}
 
-	collections.append(&out, cur)
+	_ = collections.append(&out, cur)
 	collections.clear(&s.ranges)
-	collections.append_slice(&s.ranges, collections.to_slice(&out))
+	_ = collections.append_slice(&s.ranges, collections.to_slice(&out))
 	s.ranges_ver, s.ranges_tol, s.ranges_ok = s.version, tolerance, true
 	return collections.to_slice(&out)
 }

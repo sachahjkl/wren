@@ -17,7 +17,7 @@ add_req_module_entry :: proc(_: ^Parse_State, m: ^Module_Def, module_name: Atom,
 		}
 	}
 
-	collections.append(&m.req_module_entries, Req_Module_Entry {.module_name, .attributes})
+	_ = collections.append(&m.req_module_entries, Req_Module_Entry {.module_name, .attributes})
 	return m.req_module_entries.count - 1
 }
 
@@ -67,12 +67,12 @@ add_export_entry :: proc(s: ^Parse_State, m: ^Module_Def, local_name, export_nam
 	if find_export_entry(m, export_name) != nil {
 		return js_parse_error(s, "duplicate exported name '", atom_text(s, export_name), "'")
 	}
-	collections.append(&m.export_entries, Export_Entry {.local_name, .export_name, .export_type})
+	_ = collections.append(&m.export_entries, Export_Entry {.local_name, .export_name, .export_type})
 	return false
 }
 
 add_star_export_entry :: proc(m: ^Module_Def, req_module_idx: int) {
-	collections.append(&m.star_export_entries, req_module_idx)
+	_ = collections.append(&m.star_export_entries, req_module_idx)
 }
 
 js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) -> bool {
@@ -108,8 +108,8 @@ js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) 
 			}
 		}
 
-		collections.append(&pattributes^.keys, key)
-		collections.append(&pattributes^.values, s.token.str)
+		_ = collections.append(&pattributes^.keys, key)
+		_ = collections.append(&pattributes^.values, s.token.str)
 		if next_token(s) do return true
 		if s.token.val != '}' {
 			if js_parse_expect(s, ',') do return true
@@ -271,7 +271,7 @@ add_import :: proc(s: ^Parse_State, m: ^Module_Def, local_name, import_name: Ato
 	if var_idx < 0 {
 		return js_parse_error(s, "too many closure variables")
 	}
-	collections.append(&m.import_entries, Import_Entry {.import_name, .var_idx})
+	_ = collections.append(&m.import_entries, Import_Entry {.import_name, .var_idx})
 	return false
 }
 

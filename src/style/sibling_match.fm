@@ -108,7 +108,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 				if again ?!matches_complex(&p.mc, h, hit.ent.complex): !hit.matched do continue
 				x    := hit.ent^
 				x.ctx = p.own_depth
-				collections.array_append(&p.lists[hit.slot], x)
+				_ = collections.array_append(&p.lists[hit.slot], x)
 			}
 
 			lv.class = k.class
@@ -121,7 +121,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 	start := m.hits.count
 	collect_entries(p, h, n, ancestors, ctx, &m.hits)
 	m.classes += 1
-	collections.array_append(&m.kinds, Sib_Kind {node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
+	_ = collections.array_append(&m.kinds, Sib_Kind {node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
 	lv.kinds[1] += 1
 	lv.class     = m.classes
 }
@@ -159,7 +159,7 @@ sib_family_new :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
 	}
 	_ = collections.array_resize(&m.kinds, kinds)
 	_ = collections.array_resize(&m.hits, hits)
-	collections.array_append(&m.levels, Sib_Level {parent = n.parent, .parent_class, kinds = {kinds, kinds}, .hits})
+	_ = collections.array_append(&m.levels, Sib_Level {parent = n.parent, .parent_class, kinds = {kinds, kinds}, .hits})
 	return &m.levels.data[depth]
 }
 

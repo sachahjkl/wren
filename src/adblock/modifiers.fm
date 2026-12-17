@@ -49,7 +49,7 @@ request_args :: proc(e: ^Engine, req: ^Request, class, allow: Class, unique: boo
 		}
 
 		if cancelled || (unique && slice.contains(collections.to_slice(&out), arg)) { continue }
-		collections.append(&out, arg)
+		_ = collections.append(&out, arg)
 	}
 
 	return collections.to_slice(&out)
@@ -72,7 +72,7 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 
 	query := url[q + 1:frag]
 	sb    := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, url[:q])
+	_, _ = strings.builder_write_string(&sb, url[:q])
 	kept := 0
 	rest := query
 
@@ -96,13 +96,13 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 		}
 
 		if remove { changed = true; continue }
-		strings.builder_write_byte(&sb, kept == 0 ?'?': '&')
-		strings.builder_write_string(&sb, param)
+		_ = strings.builder_write_byte(&sb, kept == 0 ?'?': '&')
+		_, _ = strings.builder_write_string(&sb, param)
 		kept += 1
 	}
 
 	if !changed do return url, false
-	strings.builder_write_string(&sb, url[frag:])
+	_, _ = strings.builder_write_string(&sb, url[frag:])
 	return (strings.clone(strings.to_string(&sb), allocator) or_else ""), true
 }
 
@@ -119,7 +119,7 @@ removal_applies :: proc(e: ^Engine, fid: u32, arg, name, param: string) -> bool 
 			if !ok {
 				r, good := regex_compile(arg[1:last], icase)
 				if good { re = (memory.new_clone(r, e.allocator) or_else nil) }
-				collections.set(&e.regex, key, re)
+				_ = collections.set(&e.regex, key, re)
 			}
 			return re != nil && regex_match(re, &e.scratch, param)
 		}
@@ -169,7 +169,7 @@ match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup,
 				if !cached {
 					r, good := regex_compile(want[1:len(want) - 1], true)
 					if good { re = (memory.new_clone(r, e.allocator) or_else nil) }
-					collections.set(&e.regex, key, re)
+					_ = collections.set(&e.regex, key, re)
 				}
 				hit = re != nil && regex_match(re, &e.scratch, val)
 			} else {

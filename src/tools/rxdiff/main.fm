@@ -82,19 +82,19 @@ main :: proc() {
 
 		for s in collections.to_slice(&ref_crash_samples) { _ = os.write_standard_output(fmt.to_string("    ref-crash: {}\n", s)) }
 	}
-	os.flush(os.stdout)
+	_ = os.flush(os.stdout)
 
 	_ = os.write_standard_output("\n")
 	_ = os.write_standard_output("== Speed (ns/exec, 5 typical patterns) ==\n")
 	bench_speed()
-	os.flush(os.stdout)
+	_ = os.flush(os.stdout)
 
 	if r.mismatches > 0 { os.exit(1) }
 }
 
 note_fail :: proc(r: ^Report, msg: string) {
 	r.mismatches += 1
-	if r.first_fails.count < 40 { collections.append(&r.first_fails, (strings.clone(msg, context.allocator) or_else "")) }
+	if r.first_fails.count < 40 { _ = collections.append(&r.first_fails, (strings.clone(msg, context.allocator) or_else "")) }
 }
 
 parse_u64 :: proc(s: string) -> (u64, bool) {
@@ -357,20 +357,20 @@ random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
 	for _ in 0..<n {
 		if !skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// A (possibly-anchored) group with no quantifier, safe for the reference.
-			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
+			_, _ = strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
 			continue
 		}
 		if skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// Odin-only mode: exercise the crash-triggering group+quantifier too.
-			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
+			_, _ = strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
 			q := []string {"*", "+", "?", "*?", "+?"}
-			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
+			_, _ = strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 			continue
 		}
-		strings.builder_write_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
+		_, _ = strings.builder_write_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
 		if rand.next_u32(&_odin2fm_default_rng) % 4 == 0 {
 			q := []string {"*", "+", "?", "*?", "+?"}
-			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
+			_, _ = strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 		}
 	}
 
@@ -387,7 +387,7 @@ random_subject :: proc(allocator: Allocator = context.allocator) -> string {
 	alpha := "abcxyz0123 \n"
 
 	for _ in 0..<n {
-		strings.builder_write_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
+		_ = strings.builder_write_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
 	}
 
 	return strings.to_string(&b)
@@ -443,7 +443,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 			// The reference faulted on this input (a QuickJS 0.17 bug). Record and move on without comparing.
 			ref_crashes += 1
 			if ref_crash_samples.count < 20 {
-				collections.append(&ref_crash_samples, (strings.clone(fmt.temp("/{}/{} @{} on {:q}", pattern, flags_str, start, subject), context.allocator) or_else ""))
+				_ = collections.append(&ref_crash_samples, (strings.clone(fmt.temp("/{}/{} @{} on {:q}", pattern, flags_str, start, subject), context.allocator) or_else ""))
 			}
 			break
 		}
@@ -494,11 +494,11 @@ utf16_of :: proc(s: string, allocator: Allocator = context.allocator) -> []u16 {
 	for r in s {
 		c := u32(r)
 		if c <= 0xFFFF {
-			collections.append(&out, u16(c))
+			_ = collections.append(&out, u16(c))
 		} else {
 			c -= 0x10000
-			collections.append(&out, u16(0xD800 + (c >> 10)))
-			collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
+			_ = collections.append(&out, u16(0xD800 + (c >> 10)))
+			_ = collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
 		}
 	}
 
@@ -555,7 +555,7 @@ bench_speed :: proc() {
 		cshim_free_bc(cbc)
 
 		_ = os.write_standard_output(fmt.to_string("  /{}/ : odin={:.0f} ns  c={:.0f} ns  ({:.1f}x)\n", p.pattern, odin_ns, c_ns, odin_ns / c_ns))
-		os.flush(os.stdout)
+		_ = os.flush(os.stdout)
 
 		rx.destroy(&ore)
 		memory.free(units, context.allocator)

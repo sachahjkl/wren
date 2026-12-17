@@ -94,16 +94,16 @@ collapsible_ws_only :: proc(text: string, ws: style.White_Space) -> bool {
 @(private)
 new_box :: proc(c: ^Ctx, kind: Box_Kind, cs: ^style.Computed, node: base.Handle, parent: i32, depth: i32) -> i32 {
 	idx := i32(c.l.boxes.count)
-	collections.append(&c.l.boxes, Box {
+	_ = collections.append(&c.l.boxes, Box {
 			.node, .cs, .kind, .parent, first = NONE, last = NONE, next = NONE, pos_ref = parent,
 			abs_first = NONE, ifc_root = NONE, fi = -1, baseline = -1, last_baseline = -1, space = 0, clip = NONE,
 			group = NONE,
 		})
 	// (the side records grow with `boxes`: every box has one of each)
-	collections.append(&c.l.cold, Box_Cold {cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, .depth})
-	collections.append(&c.l.fin, Box_Finish {clip_owner = NONE, content_space = 0, content_clip = NONE, scroll_space = NONE, layer = NONE})
-	collections.append(&c.l.cache, Box_Cache {})
-	collections.append(&c.l.inc.info, Box_Info {cb = NONE, fcb = NONE, deco_box = NONE})
+	_ = collections.append(&c.l.cold, Box_Cold {cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, .depth})
+	_ = collections.append(&c.l.fin, Box_Finish {clip_owner = NONE, content_space = 0, content_clip = NONE, scroll_space = NONE, layer = NONE})
+	_ = collections.append(&c.l.cache, Box_Cache {})
+	_ = collections.append(&c.l.inc.info, Box_Info {cb = NONE, fcb = NONE, deco_box = NONE})
 	// tree order holds while each new box's parent is the previous box or one of its ancestors (each box is passed at
 	// most once on the way up)
 	if c.l.tree_order && idx > 0 {
@@ -123,7 +123,7 @@ new_box :: proc(c: ^Ctx, kind: Box_Kind, cs: ^style.Computed, node: base.Handle,
 }
 
 @(private)
-add_item :: proc(c: ^Ctx, it: Inline_Item) { collections.append(&c.l.inline_items, it) }
+add_item :: proc(c: ^Ctx, it: Inline_Item) { _ = collections.append(&c.l.inline_items, it) }
 
 // Boxes are made from the flat tree (CSS Scoping §2.2): a host's children are its shadow root's, a slot's its assigned
 // nodes. Without shadow trees (c.flat false) that is the node tree, read directly.
@@ -226,7 +226,7 @@ has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32
 			if has && display != .None {
 				if display == .Contents {
 					if (stack.data == nil) { stack = collections.array_make(base.Handle, 8, context.temp_allocator) }
-					if next != base.NIL_HANDLE { collections.append(&stack, next) }
+					if next != base.NIL_HANDLE { _ = collections.append(&stack, next) }
 					next = kid_first(c, ch, xn)
 				} else if position != .Absolute && position != .Fixed && float == .None {
 					lv := level_of(display)
@@ -250,20 +250,20 @@ push_children :: proc(c: ^Ctx, stack: ^collections.Array(Frame), h: base.Handle,
 	if pseudos && cs != nil && cs.after != nil {
 		g := f
 		g.kind, g.node, g.pcs = .Pseudo, h, cs.after
-		collections.append(stack, g)
+		_ = collections.append(stack, g)
 	}
 
 	for ch := kid_last(c, h, n); ch != base.NIL_HANDLE; ch = kid_prev(c, ch, dom.get(c.d, ch)) {
 		g := f
 		g.kind, g.node = .Visit, ch
-		collections.append(stack, g)
+		_ = collections.append(stack, g)
 		if c.sums == nil { prefetch_fields(style_addr(c.st, ch), BUILD_FIELDS) } else { prefetch_fields(style_addr(c.st, ch), FONT_FIELDS) }
 	}
 
 	if pseudos && cs != nil && cs.before != nil {
 		g := f
 		g.kind, g.node, g.pcs = .Pseudo, h, cs.before
-		collections.append(stack, g)
+		_ = collections.append(stack, g)
 	}
 }
 
@@ -333,7 +333,7 @@ build_tree :: proc(c: ^Ctx) {
 		g  := top
 		rn := dom.get(d, d.root)
 
-		for ch := rn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { g.node = ch; collections.append(&stack, g) }
+		for ch := rn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { g.node = ch; _ = collections.append(&stack, g) }
 	}
 	build_loop(c, &stack)
 	propagate_overflow(c)
@@ -470,7 +470,7 @@ items_grouped :: proc(items: []Inline_Item) -> bool {
 	for &it, i in items {
 		if i > 0 && it.ifc == items[i - 1].ifc do continue
 		if collections.has(&seen, it.ifc) do return false
-		collections.set(&seen, it.ifc, {})
+		_ = collections.set(&seen, it.ifc, {})
 	}
 
 	return true
@@ -769,7 +769,7 @@ place_element :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame, h: ba
 	note_frame(c, bi, g)
 	cf := child_frame(c, bi, g, has_block, sum)
 	if .List_Item in c.l.boxes.data[bi].flags { make_marker(c, bi, h, cf) }
-	if kind == .Inline { collections.append(stack, Frame { kind = .Close, parent = bi, ifc = g.ifc }) }
+	if kind == .Inline { _ = collections.append(stack, Frame { kind = .Close, parent = bi, ifc = g.ifc }) }
 	if pseudo {
 		if c.l.boxes.data[bi].pseudo != .Backdrop { emit_generated(c, h, cs, cf, box_src(&c.l.boxes.data[bi])) }
 		return
@@ -787,7 +787,7 @@ box_src :: proc(b: ^Box) -> Item_Src {
 register_node :: proc(c: ^Ctx, h: base.Handle, bi: i32) {
 	i := int(base.handle_index(h))
 
-	for c.l.node_box.count <= i { collections.append(&c.l.node_box, NONE) }
+	for c.l.node_box.count <= i { _ = collections.append(&c.l.node_box, NONE) }
 
 	if c.l.node_box.data[i] == NONE || c.l.boxes.data[c.l.node_box.data[i]].node != h { c.l.node_box.data[i] = bi }
 }
@@ -820,7 +820,7 @@ text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_lett
 		}
 		prev_letter^ = unicode.is_letter(r) || unicode.is_digit(r) || r == '\''
 		buf, n      := utf8.encode_rune(out)
-		strings.builder_write_bytes(&sb, buf[:n])
+		_, _ = strings.builder_write_bytes(&sb, buf[:n])
 	}
 
 	return strings.to_string(&sb)
@@ -867,17 +867,17 @@ emit_generated :: proc(c: ^Ctx, owner: base.Handle, cs: ^style.Computed, f: Fram
 
 	for it in cs.content.items {
 		switch it.kind {
-		case .Text: strings.builder_write_string(&sb, it.text)
+		case .Text: _, _ = strings.builder_write_string(&sb, it.text)
 		case .Attr:
-			if v, ok := dom.get_attribute(c.d, owner, it.text); ok { strings.builder_write_string(&sb, v) }
+			if v, ok := dom.get_attribute(c.d, owner, it.text); ok { _, _ = strings.builder_write_string(&sb, v) }
 		case .Open_Quote:
-			strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ?"\u201c": "\u2018")
+			_, _ = strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ?"\u201c": "\u2018")
 			c.quote_depth += 1
 			c.l.inc.quotes = true // depends on everything before it in the document: no partial rebuilds
 		case .Close_Quote:
 			c.l.inc.quotes = true
 			c.quote_depth  = max(c.quote_depth - 1, 0)
-			strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ?"\u201d": "\u2019")
+			_, _ = strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ?"\u201d": "\u2019")
 		case .Url:
 		}
 	}
@@ -951,7 +951,7 @@ list_ordinal :: proc(c: ^Ctx, h: base.Handle) -> i32 {
 	if v, has := dom.get_attribute(c.d, h, "value"); has { ctr.next = i32(parse_int(v, int(ctr.next))) }
 	ord      := ctr.next
 	ctr.next += ctr.step
-	collections.set(&c.counters, parent, ctr)
+	_ = collections.set(&c.counters, parent, ctr)
 	return ord
 }
 
@@ -981,9 +981,9 @@ marker_string :: proc(c: ^Ctx, t: style.List_Style_Type, n: i32) -> string {
 
 		sb := strings.builder_make(0, c.sa)
 
-		for i := k - 1; i >= 0; i -= 1 { strings.builder_write_rune(&sb, rune(digits[i])) }
+		for i := k - 1; i >= 0; i -= 1 { _, _ = strings.builder_write_rune(&sb, rune(digits[i])) }
 
-		strings.builder_write_byte(&sb, '.')
+		_ = strings.builder_write_byte(&sb, '.')
 		return strings.to_string(&sb)
 	}
 	return ""
@@ -1031,7 +1031,7 @@ roman :: proc(c: ^Ctx, n: int, upper: bool) -> string {
 		case 12: sym = upper ?"I": "i"
 		}
 
-		for v >= vals[i] { strings.builder_write_string(&sb, sym); v -= vals[i] }
+		for v >= vals[i] { _, _ = strings.builder_write_string(&sb, sym); v -= vals[i] }
 	}
 
 	return strings.to_string(&sb)

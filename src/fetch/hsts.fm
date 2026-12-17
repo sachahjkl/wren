@@ -57,7 +57,7 @@ hsts_put :: proc(h: ^Hsts, host: string, entry: Hsts_Entry, now: i64) {
 			memory.free(key, h.allocator)
 		}
 	}
-	collections.set(&h.hosts, (strings.clone(host, h.allocator) or_else ""), entry)
+	_ = collections.set(&h.hosts, (strings.clone(host, h.allocator) or_else ""), entry)
 }
 
 hsts_destroy :: proc(h: ^Hsts) {
@@ -151,7 +151,7 @@ hsts_should_upgrade :: proc(h: ^Hsts, host: string, now: i64) -> bool {
 hsts_purge :: proc(h: ^Hsts, now: i64) {
 	expired := collections.array_make(string, 0, context.temp_allocator)
 
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.expires_ms <= now { collections.append(&expired, k) } }
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.expires_ms <= now { _ = collections.append(&expired, k) } }
 
 	for k in collections.to_slice(&expired) {
 		key, _, _ := collections.remove_kv(&h.hosts, k)
@@ -167,10 +167,10 @@ HSTS_MAGIC :: "wbhsts 1"
 hsts_serialize :: proc(h: ^Hsts, now: i64, allocator: Allocator = context.allocator) -> string {
 	hsts_purge(h, now)
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, HSTS_MAGIC)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, HSTS_MAGIC)
+	_ = strings.builder_write_byte(&sb, '\n')
 
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; fmt.write(&sb, "{}\t{}\t{}\n", k, e.expires_ms, e.include_subdomains ?1: 0) }
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; _, _ = fmt.write(&sb, "{}\t{}\t{}\n", k, e.expires_ms, e.include_subdomains ?1: 0) }
 
 	return strings.to_string(&sb)
 }
@@ -200,16 +200,16 @@ hsts_load :: proc(h: ^Hsts, path: string, now: i64) -> (loaded: int, ok: bool) {
 upgrade_to_https :: proc(u: url.URL, allocator: Allocator = context.allocator) -> (url.URL, bool) {
 	port := u.port
 	s    := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&s, "https://")
+	_, _ = strings.builder_write_string(&s, "https://")
 	if u.username != "" {
-		strings.builder_write_string(&s, u.username)
-		if u.password != "" { strings.builder_write_byte(&s, ':'); strings.builder_write_string(&s, u.password) }
-		strings.builder_write_byte(&s, '@')
+		_, _ = strings.builder_write_string(&s, u.username)
+		if u.password != "" { _ = strings.builder_write_byte(&s, ':'); _, _ = strings.builder_write_string(&s, u.password) }
+		_ = strings.builder_write_byte(&s, '@')
 	}
-	strings.builder_write_string(&s, u.host)
-	if port >= 0 && port != 80 { strings.builder_write_byte(&s, ':'); strings.builder_write_i64(&s, i64(i64(port))) }
-	strings.builder_write_string(&s, u.path)
-	if u.has_query { strings.builder_write_byte(&s, '?'); strings.builder_write_string(&s, u.query) }
-	if u.has_fragment { strings.builder_write_byte(&s, '#'); strings.builder_write_string(&s, u.fragment) }
+	_, _ = strings.builder_write_string(&s, u.host)
+	if port >= 0 && port != 80 { _ = strings.builder_write_byte(&s, ':'); _, _ = strings.builder_write_i64(&s, i64(i64(port))) }
+	_, _ = strings.builder_write_string(&s, u.path)
+	if u.has_query { _ = strings.builder_write_byte(&s, '?'); _, _ = strings.builder_write_string(&s, u.query) }
+	if u.has_fragment { _ = strings.builder_write_byte(&s, '#'); _, _ = strings.builder_write_string(&s, u.fragment) }
 	return url.parse_absolute(strings.to_string(&s), allocator)
 }

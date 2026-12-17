@@ -201,10 +201,10 @@ ext_dec_enum :: proc(v: json.Value, values: []string, out: ^string, err: ^string
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for x, i in values {
-		if i > 0 { strings.builder_write_string(&b, ", ") }
-		strings.builder_write_byte(&b, '"')
-		strings.builder_write_string(&b, x)
-		strings.builder_write_byte(&b, '"')
+		if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+		_ = strings.builder_write_byte(&b, '"')
+		_, _ = strings.builder_write_string(&b, x)
+		_ = strings.builder_write_byte(&b, '"')
 	}
 
 	err^ = fmt.temp("Value must be one of {}.", strings.to_string(&b))

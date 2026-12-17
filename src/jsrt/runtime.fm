@@ -593,7 +593,7 @@ runtime_free :: proc(rt: ^Runtime) {
 context_new :: proc(rt: ^Runtime) -> ^_Pkg_Context {
 	ctx   := (mem.new(_Pkg_Context, rt.allocator) or_else nil)
 	ctx.rt = rt
-	collections.append(&rt.contexts, ctx)
+	_ = collections.append(&rt.contexts, ctx)
 	rt.gc_disabled += 1
 	realm_init(ctx)
 	rt.gc_disabled -= 1

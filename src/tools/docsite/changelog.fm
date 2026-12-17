@@ -36,7 +36,7 @@ read_releases :: proc() -> []Release {
 		data    := os.read_entire_file(fi.fullpath, context.allocator) or_continue
 		r       := Release {.version, date = collections.get(&dates, version) or_else ""}
 		release_bullets(string(data), &r)
-		collections.append(&releases, r)
+		_ = collections.append(&releases, r)
 	}
 
 	slice.sort_by(collections.to_slice(&releases), proc(a, b: Release) -> bool { return version_less(b.version, a.version) })
@@ -52,14 +52,14 @@ build_changelog_page :: proc(releases: []Release) {
 	if b0 < 0 || b1 < b0 do return
 
 	out := strings.builder_make(0, context.allocator)
-	strings.builder_write_string(&out, page[:b0 + len(MARK_BEGIN)])
-	strings.builder_write_string(&out, "\n")
+	_, _ = strings.builder_write_string(&out, page[:b0 + len(MARK_BEGIN)])
+	_, _ = strings.builder_write_string(&out, "\n")
 
 	for r, i in releases { write_release(&out, r, i == 0) }
 
 	if len(releases) > 0 { stamp_latest_version("site/index.html", releases[0].version) }
-	strings.builder_write_string(&out, "    ")
-	strings.builder_write_string(&out, page[b1:])
+	_, _ = strings.builder_write_string(&out, "    ")
+	_, _ = strings.builder_write_string(&out, page[b1:])
 	emit(CHANGELOG_PAGE, strings.to_string(&out))
 }
 
@@ -76,7 +76,7 @@ changelog_dates :: proc() -> collections.Map(string, string) {
 		bracket := strings.index_string(rest, "] - ")
 		if bracket < 0 || len(rest) < bracket + 14 do continue
 		date := rest[bracket + 4:bracket + 14]
-		if date[4] == '-' && date[7] == '-' { collections.set(&m, rest[:bracket], date) }
+		if date[4] == '-' && date[7] == '-' { _ = collections.set(&m, rest[:bracket], date) }
 	}
 
 	return m
@@ -113,14 +113,14 @@ release_bullets :: proc(md: string, r: ^Release) {
 		}
 		if !lead_done {
 			if t != "" {
-				if strings.builder_len(&lead) > 0 { strings.builder_write_byte(&lead, ' ') }
-				strings.builder_write_string(&lead, t)
+				if strings.builder_len(&lead) > 0 { _ = strings.builder_write_byte(&lead, ' ') }
+				_, _ = strings.builder_write_string(&lead, t)
 			} else if strings.builder_len(&lead) > 0 { lead_done = true }
 		}
 		if in_highlights {
 			// a bullet is whole: its first line and the indented lines that go on with it, joined
 			if strings.has_prefix(t, "- ") {
-				if r.bullets.count < RELEASE_BULLETS_MAX { collections.append(&r.bullets, (strings.clone(t[2:], context.allocator) or_else "")) } else { in_highlights = false }
+				if r.bullets.count < RELEASE_BULLETS_MAX { _ = collections.append(&r.bullets, (strings.clone(t[2:], context.allocator) or_else "")) } else { in_highlights = false }
 			} else if t != "" && line[0] == ' ' && r.bullets.count > 0 {
 				last := &r.bullets.data[r.bullets.count - 1]
 				last^ = (strings.concatenate([]string {last^, " ", t}, context.allocator) or_else "")
@@ -130,7 +130,7 @@ release_bullets :: proc(md: string, r: ^Release) {
 		}
 	}
 
-	if r.bullets.count == 0 && first_para != "" { collections.append(&r.bullets, short_sentence(first_para)) }
+	if r.bullets.count == 0 && first_para != "" { _ = collections.append(&r.bullets, short_sentence(first_para)) }
 	whole := strings.to_string(&lead)
 	if strings.has_prefix(whole, "**") && strings.has_suffix(whole, "**") && strings.count(whole, "**") == 2 { whole = whole[2:len(whole) - 2] }
 	r.lead = (strings.clone(whole, context.allocator) or_else "")
@@ -160,39 +160,39 @@ short_sentence :: proc(s: string) -> string {
 
 write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 	id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
-	strings.builder_write_string(b, latest ?"      <article class=\"release latest\" id=\"v": "      <article class=\"release\" id=\"v")
-	strings.builder_write_string(b, id)
-	strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
+	_, _ = strings.builder_write_string(b, latest ?"      <article class=\"release latest\" id=\"v": "      <article class=\"release\" id=\"v")
+	_, _ = strings.builder_write_string(b, id)
+	_, _ = strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
 	if r.date != "" {
-		strings.builder_write_string(b, "          <p class=\"release-date\"><time datetime=\"")
-		strings.builder_write_string(b, r.date)
-		strings.builder_write_string(b, "\">")
-		strings.builder_write_string(b, long_date(r.date))
-		strings.builder_write_string(b, "</time></p>\n")
+		_, _ = strings.builder_write_string(b, "          <p class=\"release-date\"><time datetime=\"")
+		_, _ = strings.builder_write_string(b, r.date)
+		_, _ = strings.builder_write_string(b, "\">")
+		_, _ = strings.builder_write_string(b, long_date(r.date))
+		_, _ = strings.builder_write_string(b, "</time></p>\n")
 	}
-	strings.builder_write_string(b, "          <div class=\"release-title\"><h3>")
-	strings.builder_write_string(b, r.version)
-	strings.builder_write_string(b, "</h3>")
-	if latest { strings.builder_write_string(b, "<span class=\"badge\">Latest</span>") }
-	strings.builder_write_string(b, "</div>\n          <ul class=\"release-list\">\n")
+	_, _ = strings.builder_write_string(b, "          <div class=\"release-title\"><h3>")
+	_, _ = strings.builder_write_string(b, r.version)
+	_, _ = strings.builder_write_string(b, "</h3>")
+	if latest { _, _ = strings.builder_write_string(b, "<span class=\"badge\">Latest</span>") }
+	_, _ = strings.builder_write_string(b, "</div>\n          <ul class=\"release-list\">\n")
 
 	for bl in collections.to_slice(&r.bullets) {
-		strings.builder_write_string(b, "            <li>")
+		_, _ = strings.builder_write_string(b, "            <li>")
 		write_inline(b, bl)
-		strings.builder_write_string(b, "</li>\n")
+		_, _ = strings.builder_write_string(b, "</li>\n")
 	}
 
-	strings.builder_write_string(b, "          </ul>\n          <p class=\"release-links\"><a href=\"")
-	strings.builder_write_string(b, REPO_URL)
-	strings.builder_write_string(b, "/blob/")
-	strings.builder_write_string(b, REPO_BRANCH)
-	strings.builder_write_string(b, "/docs/releases/v")
-	strings.builder_write_string(b, r.version)
-	strings.builder_write_string(b, ".md\">Release notes</a> ·\n            <a href=\"")
-	strings.builder_write_string(b, REPO_URL)
-	strings.builder_write_string(b, "/releases/tag/v")
-	strings.builder_write_string(b, r.version)
-	strings.builder_write_string(b, "\">Download</a></p>\n        </div>\n      </article>\n")
+	_, _ = strings.builder_write_string(b, "          </ul>\n          <p class=\"release-links\"><a href=\"")
+	_, _ = strings.builder_write_string(b, REPO_URL)
+	_, _ = strings.builder_write_string(b, "/blob/")
+	_, _ = strings.builder_write_string(b, REPO_BRANCH)
+	_, _ = strings.builder_write_string(b, "/docs/releases/v")
+	_, _ = strings.builder_write_string(b, r.version)
+	_, _ = strings.builder_write_string(b, ".md\">Release notes</a> ·\n            <a href=\"")
+	_, _ = strings.builder_write_string(b, REPO_URL)
+	_, _ = strings.builder_write_string(b, "/releases/tag/v")
+	_, _ = strings.builder_write_string(b, r.version)
+	_, _ = strings.builder_write_string(b, "\">Download</a></p>\n        </div>\n      </article>\n")
 }
 
 long_date :: proc(d: string) -> string {
@@ -213,12 +213,12 @@ write_inline :: proc(b: ^strings.Builder, s: string) {
 		c := s[i]
 		switch {
 		case !code && c == '*' && i + 1 < len(s) && s[i + 1] == '*':
-			strings.builder_write_string(b, bold ?"</strong>": "<strong>")
+			_, _ = strings.builder_write_string(b, bold ?"</strong>": "<strong>")
 			bold = !bold
 			i   += 2
 			continue
 		case c == '`':
-			strings.builder_write_string(b, code ?"</code>": "<code>")
+			_, _ = strings.builder_write_string(b, code ?"</code>": "<code>")
 			code = !code
 		case !code && c == '[':
 			if close := strings.index_byte(s[i:], ']'); close > 0 && i + close + 1 < len(s) && s[i + close + 1] == '(' {
@@ -228,17 +228,17 @@ write_inline :: proc(b: ^strings.Builder, s: string) {
 					continue
 				}
 			}
-			strings.builder_write_byte(b, c)
-		case c == '&': strings.builder_write_string(b, "&amp;")
-		case c == '<': strings.builder_write_string(b, "&lt;")
-		case c == '>': strings.builder_write_string(b, "&gt;")
-		case: strings.builder_write_byte(b, c)
+			_ = strings.builder_write_byte(b, c)
+		case c == '&': _, _ = strings.builder_write_string(b, "&amp;")
+		case c == '<': _, _ = strings.builder_write_string(b, "&lt;")
+		case c == '>': _, _ = strings.builder_write_string(b, "&gt;")
+		case: _ = strings.builder_write_byte(b, c)
 		}
 		i += 1
 	}
 
-	if code { strings.builder_write_string(b, "</code>") }
-	if bold { strings.builder_write_string(b, "</strong>") }
+	if code { _, _ = strings.builder_write_string(b, "</code>") }
+	if bold { _, _ = strings.builder_write_string(b, "</strong>") }
 }
 
 // A home page names the latest version between <!-- latest --> and <!-- /latest -->, and its download links are that version's files.
@@ -262,21 +262,21 @@ stamp_download_links :: proc(page, version: string) -> string {
 		at := strings.index_string(rest, DOWNLOAD_PREFIX)
 		if at < 0 do break
 		at += len(DOWNLOAD_PREFIX)
-		strings.builder_write_string(&b, rest[:at])
+		_, _ = strings.builder_write_string(&b, rest[:at])
 		rest   = rest[at:]
 		slash := strings.index_byte(rest, '/')
 		if slash < 0 do break
 		old  := rest[:slash]
 		file := (strings.concatenate([]string {DOWNLOAD_FILE_PREFIX, old, "-"}, context.temp_allocator) or_else "")
 		if !strings.has_prefix(rest[slash:], file) do continue // not a file of ours: left as it is
-		strings.builder_write_string(&b, version)
-		strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
-		strings.builder_write_string(&b, version)
-		strings.builder_write_byte(&b, '-')
+		_, _ = strings.builder_write_string(&b, version)
+		_, _ = strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
+		_, _ = strings.builder_write_string(&b, version)
+		_ = strings.builder_write_byte(&b, '-')
 		rest = rest[slash + len(file):]
 	}
 
-	strings.builder_write_string(&b, rest)
+	_, _ = strings.builder_write_string(&b, rest)
 	return strings.to_string(&b)
 }
 

@@ -138,7 +138,7 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 			e.enabled  = i == atrack
 			e.index    = i
 			e.self     = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_append(&mt.audio, e)
+			_ = collections.array_append(&mt.audio, e)
 			if mt.audio_list != 0 { track_fire(p, mt.audio_list, "addtrack") }
 		case .Video:
 			e         := (memory.new(Track_Entry, context.allocator) or_else nil)
@@ -149,7 +149,7 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 			e.enabled  = i == vtrack
 			e.index    = i
 			e.self     = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_append(&mt.video, e)
+			_ = collections.array_append(&mt.video, e)
 			if mt.video_list != 0 { track_fire(p, mt.video_list, "addtrack") }
 		}
 	}
@@ -205,12 +205,12 @@ api_host_video_track_list_length :: proc(_: ^Call, list: Api_VideoTrackList) -> 
 
 api_host_audio_track_list_item :: proc(_: ^Call, list: Api_AudioTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.audio.count { return 0, .Not_Found }
-	return list.data.tracks.audio.data[index].self, .None
+	return list.data.tracks.audio.data[index].self
 }
 
 api_host_video_track_list_item :: proc(_: ^Call, list: Api_VideoTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.video.count { return 0, .Not_Found }
-	return list.data.tracks.video.data[index].self, .None
+	return list.data.tracks.video.data[index].self
 }
 
 api_host_audio_track_list_get_track_by_id :: proc(_: ^Call, list: Api_AudioTrackList, id: string) -> u64 {

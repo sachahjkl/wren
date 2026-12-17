@@ -12,7 +12,7 @@ Fifo :: struct ($T: typeid) {
 
 fifo_len :: proc(q: ^Fifo($T)) -> int { return q.items.count - q.head }
 
-fifo_push :: proc(q: ^Fifo($T), v: T) { collections.append(&q.items, v) }
+fifo_push :: proc(q: ^Fifo($T), v: T) { _ = collections.append(&q.items, v) }
 
 // The first item (the queue must not be empty).
 fifo_front :: proc(q: ^Fifo($T)) -> ^T { return &q.items.data[q.head] }

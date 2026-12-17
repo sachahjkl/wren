@@ -277,7 +277,7 @@ control_drag :: proc(app: ^App, c: ^Call, d: Drag_Request) -> Reply {
 	op := op_new(app, c, .Drag, d.timeout_ms, "drag")
 	op.pos, op.to, op.count, op.button = d.from, d.to, clamp(d.steps, 1, DRAG_STEPS_MOST), d.button
 
-	for v in d.via { collections.append(&op.via, v) }
+	for v in d.via { _ = collections.append(&op.via, v) }
 
 	op.hold = d.hold
 	if d.resume {
@@ -352,7 +352,7 @@ control_tabs :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -
 			if r, ok := chrome_box_rect(w, t.pinned && app.favs.cfg.position != .Top ?w.own.sidebar.pins_key: w.own.strip.area_key, id); ok {
 				x.rect, x.has_rect = api_rect(r), true
 			}
-			collections.append(&tabs, x)
+			_ = collections.append(&tabs, x)
 		}
 
 		for g in collections.to_slice(&w.groups) {
@@ -360,7 +360,7 @@ control_tabs :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -
 			if r, ok := chrome_box_rect(w, w.own.strip.area_key, fmt.temp("###grp_{}", g.id)); ok {
 				x.rect, x.has_rect = api_rect(r), true
 			}
-			collections.append(&groups, x)
+			_ = collections.append(&groups, x)
 		}
 	}
 
@@ -547,7 +547,7 @@ control_urlbar :: proc(app: ^App, allocator: Allocator = context.temp_allocator)
 
 	for r, i in collections.to_slice(&uv.rows) {
 		#partial switch r.kind {
-		case .History: rows[i].url = (strings.clone(app.ub.idx.entries.data[r.entry].url, allocator) or_else "")
+		case .History, .Bookmark: rows[i].url = strings.clone(r.url, allocator) or_else ""
 		case .Tab: if x := tab_by_id(app, r.tab_id); x != nil { rows[i].url = (strings.clone(x.url, allocator) or_else "") }
 		}
 		outer := ui.key_from_string(list, fmt.temp("###ubo_{}", i))
@@ -645,7 +645,7 @@ control_prefs :: proc(app: ^App, prefix: string = "", allocator: Allocator = con
 	for name in config.sorted_names(&app.prefs) {
 		if !strings.has_prefix(name, prefix) do continue
 		p, _ := control_pref(app, name, allocator)
-		collections.append(&list, p)
+		_ = collections.append(&list, p)
 	}
 
 	return collections.to_slice(&list)
@@ -712,11 +712,11 @@ control_computed_style :: proc(t: ^Tab, selector: string, properties: []string =
 	names := "null"
 	if properties != nil {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_byte(&b, '[')
+		_ = strings.builder_write_byte(&b, '[')
 
-		for name, i in properties { if i > 0 { strings.builder_write_byte(&b, ',') }; base.write_json_string(&b, name) }
+		for name, i in properties { if i > 0 { _ = strings.builder_write_byte(&b, ',') }; _ = base.write_json_string(&b, name) }
 
-		strings.builder_write_byte(&b, ']')
+		_ = strings.builder_write_byte(&b, ']')
 		names = strings.to_string(&b)
 	}
 	expr         := fmt.temp(`(function(S,P){{var e=document.querySelector(S);if(!e)return null;var c=getComputedStyle(e),o=[];if(!P){{P=[];for(var i=0;i<c.length;i++)P.push(c[i])}}for(var i=0;i<P.length;i++)o.push([P[i],c.getPropertyValue(P[i])]);return o}})({},{})`, base.json_quote(selector), names)
@@ -750,7 +750,7 @@ control_console :: proc(t: ^Tab, since: int = 0, clear_after: bool = false, allo
 		case strings.has_prefix(l, "error: "): level, text = "error", l[7:]
 		case strings.has_prefix(l, "warn: "): level, text = "warn", l[6:]
 		}
-		collections.append(&lines, api.Console_Line {level, (strings.clone(text, allocator) or_else ""), first + i})
+		_ = collections.append(&lines, api.Console_Line {level, (strings.clone(text, allocator) or_else ""), first + i})
 	}
 
 	if clear_after {
@@ -792,7 +792,7 @@ control_network :: proc(t: ^Tab, clear_after: bool = false, allocator: Allocator
 control_bfcache :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Bfcache_Stats {
 	reasons := collections.array_make(api.Bfcache_Reason, app.bf.reasons.count, allocator)
 
-	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&reasons, api.Bfcache_Reason { (strings.clone(k, allocator) or_else ""), v }) }
+	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.append(&reasons, api.Bfcache_Reason { (strings.clone(k, allocator) or_else ""), v }) }
 
 	return {
 		cached = app.bf.entries.count, stores = app.bf.stores, restores = app.bf.restores, evictions = app.bf.evictions,
@@ -833,15 +833,15 @@ control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 	st.variable_refresh, st.frame_cap_strict = pacer.variable, pacer.cadence.slots.strict || pacer.cadence.slots.escalated
 	states := strings.builder_make(0, context.temp_allocator)
 
-	for count, state in pacer.cadence.counts { if count > 0 { fmt.write(&states, "{}={} ", int(state), count) } }
+	for count, state in pacer.cadence.counts { if count > 0 { _, _ = fmt.write(&states, "{}={} ", int(state), count) } }
 
 	st.frame_states, st.frame_state = (strings.clone(strings.trim_space(strings.to_string(&states)), allocator) or_else ""), fmt.to_string("{}", (proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(pacer.cadence.state), allocator = allocator)
 	st.resize_echoes_skipped        = int(pacer.echoes_skipped)
 	causes := strings.builder_make(0, context.temp_allocator)
 
-	for count, cause in pacer.resize_causes { if count > 0 { fmt.write(&causes, "{}={} ", enum_name(cause), count) } }
+	for count, cause in pacer.resize_causes { if count > 0 { _, _ = fmt.write(&causes, "{}={} ", enum_name(cause), count) } }
 
-	for count, kind in pacer.resize_event_kinds { if count > 0 { fmt.write(&causes, "ev.{}={} ", int(kind), count) } }
+	for count, kind in pacer.resize_event_kinds { if count > 0 { _, _ = fmt.write(&causes, "ev.{}={} ", int(kind), count) } }
 
 	st.resize_frame_causes = (strings.clone(strings.trim_space(strings.to_string(&causes)), allocator) or_else "")
 	st.prefs_cache_applied, st.prefs_downloads_applied = int(app.prefs_apply_counts[.Http_Cache]), int(app.prefs_apply_counts[.Downloads])
@@ -956,7 +956,7 @@ control_history :: proc(app: ^App, t: ^Tab, delta: int) { go_history(app, t, del
 control_drop_data :: proc(d: api.Drop_Data) -> platform.Drag_Data {
 	x: platform.Drag_Data
 
-	for f in d.files { collections.append(&x.files, f) }
+	for f in d.files { _ = collections.append(&x.files, f) }
 
 	x.text, x.url, x.html = d.text, d.url, d.html
 	return x
@@ -1000,9 +1000,9 @@ control_subscribe :: proc(app: ^App, conn: u64, on: bool) {
 	for i := r.subs.count - 1; i >= 0; i -= 1 { if r.subs.data[i] == conn { collections.unordered_remove(&r.subs, i) } }
 
 	if on {
-		collections.append(&r.subs, conn)
+		_ = collections.append(&r.subs, conn)
 
-		for t in tabs_all(app) { collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
+		for t in tabs_all(app) { _ = collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
 	}
 }
 
@@ -1046,7 +1046,7 @@ control_replay :: proc(app: ^App, c: ^Call, events: []Rec_Event, speed: f64 = 1.
 	op.t0    = host.now_ns(&app.loop)
 	last    := 0.0
 
-	for e in events { collections.append(&op.events, e); last = max(last, e.t_ms) }
+	for e in events { _ = collections.append(&op.events, e); last = max(last, e.t_ms) }
 
 	// (the whole replay must fit in its time: the deadline is the last event's time, plus what the command allows)
 	op.deadline += i64(last / op.speed * NS_PER_MS)

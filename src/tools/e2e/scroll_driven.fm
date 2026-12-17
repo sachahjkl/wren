@@ -188,11 +188,11 @@ follows_the_wheel :: proc(t: ^testing.T, prefs: []string) {
 	corner  := e2e.box_model(s, "#sticky").window // (the pictures are of the window; the box is held at its inset from the page's corner)
 	ox, oy  := int(corner.x) - STICKY_LEFT, int(corner.y) - STICKY_TOP
 	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
-	collections.append(&notches, e2e.busy_capture())
+	_ = collections.append(&notches, e2e.busy_capture())
 
-	for _ in 0..<NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	for _ in 0..<NOTCHES { _ = collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
 
-	collections.append(&notches, e2e.busy_capture())
+	_ = collections.append(&notches, e2e.busy_capture())
 	shots := while_held(s, &short, collections.to_slice(&notches))
 	near(t, number(s, "scrolled_in_task"), 0, "the task saw no scroll")
 	testing.expect_value(t, e2e.eval(s, "width_in_task"), "0px")
@@ -263,11 +263,11 @@ layout_values_of_a_timeline_follow_the_wheel_under_a_task :: proc(t: ^testing.T)
 	corner  := e2e.box_model(s, "#sticky").window
 	ox, oy  := int(corner.x) - STICKY_LEFT, int(corner.y) - STICKY_TOP
 	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
-	collections.append(&notches, e2e.busy_capture())
+	_ = collections.append(&notches, e2e.busy_capture())
 
-	for _ in 0..<NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	for _ in 0..<NOTCHES { _ = collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
 
-	collections.append(&notches, e2e.busy_capture())
+	_ = collections.append(&notches, e2e.busy_capture())
 	shots := while_held(s, &short, collections.to_slice(&notches))
 	testing.expect_value(t, e2e.eval(s, "width_in_task"), "0px")
 	e2e.wait_frames(s)
@@ -342,9 +342,9 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 	e2e.eval(s, "window.mutate = true; 1")
 	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
 
-	for _ in 0..<NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	for _ in 0..<NOTCHES { _ = collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
 
-	collections.append(&notches, e2e.busy_capture())
+	_ = collections.append(&notches, e2e.busy_capture())
 	shots := while_held(s, &short, collections.to_slice(&notches))
 	testing.expectf(t, run_right(shots[0], oy + ROW_BAR, ox, BAR_COLOR) == 0, "the bar stays as it was painted")
 	testing.expect_value(t, e2e.eval(s, "document.querySelector('#head').textContent"), "changed")
@@ -381,7 +381,7 @@ measure_tasks :: proc(_: ^testing.T, s: ^e2e.Session, task_ms: int) {
 	width    := number(s, "innerWidth")
 	steps    := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
 
-	for _ in 0..<PERF_STEPS { collections.append(&steps, e2e.busy_wheel(s, PERF_NOTCH, WHEEL_AT)) }
+	for _ in 0..<PERF_STEPS { _ = collections.append(&steps, e2e.busy_wheel(s, PERF_NOTCH, WHEEL_AT)) }
 
 	context = s.ctx
 	browser.control_timeline_start(s.app, 1, PERF_FRAMES, every = true)
@@ -391,7 +391,7 @@ measure_tasks :: proc(_: ^testing.T, s: ^e2e.Session, task_ms: int) {
 	defer browser.timeline_free(&s.app.remote.tl)
 	frames := collections.to_slice(&s.app.remote.tl.frames)
 	b      := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{}\n", "frame\tms\tgap_ms\tchrome\tscroll\tbar_px\tbar_wanted\theader_px")
+	_, _ = fmt.write(&b, "{}\n", "frame\tms\tgap_ms\tchrome\tscroll\tbar_px\tbar_wanted\theader_px")
 	worst_gap, worst_lag, lag_sum, chrome, moved, last_ms := 0.0, 0.0, 0.0, 0, 0, 0.0
 	last_bar := -1
 
@@ -416,7 +416,7 @@ measure_tasks :: proc(_: ^testing.T, s: ^e2e.Session, task_ms: int) {
 		wanted := width * f64(f.scroll) / range_px
 		gap    := i > 0 ?f.ms - last_ms: 0
 		last_ms = f.ms
-		fmt.write(&b, "{}\t{:.1f}\t{:.1f}\t{}\t{:.0f}\t{}\t{:.0f}\t{}\n", f.n, f.ms, gap, f.nested, f.scroll, bar, wanted, header)
+		_, _ = fmt.write(&b, "{}\t{:.1f}\t{:.1f}\t{}\t{:.0f}\t{}\t{:.0f}\t{}\n", f.n, f.ms, gap, f.nested, f.scroll, bar, wanted, header)
 		worst_gap = max(worst_gap, gap)
 		worst_lag = max(worst_lag, abs(f64(bar) - wanted))
 		lag_sum  += abs(f64(bar) - wanted)
@@ -436,8 +436,8 @@ measure_tasks :: proc(_: ^testing.T, s: ^e2e.Session, task_ms: int) {
 while_held :: proc(s: ^e2e.Session, short: ^bool, steps: []e2e.Busy_Step, hold: string = "hold()", loc := #caller_location) -> []e2e.Image {
 	short^ = !short^
 	all   := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
-	collections.append_slice(&all, steps)
-	collections.append(&all, e2e.busy_resize(short^?SHORTER: SIZE))
+	_ = collections.append_slice(&all, steps)
+	_ = collections.append(&all, e2e.busy_resize(short^?SHORTER: SIZE))
 	e2e.wait_frames(s, loc = loc)
 	e2e.eval(s, hold, loc = loc)
 	e2e.while_busy(s, collections.to_slice(&all), loc)

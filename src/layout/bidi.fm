@@ -131,15 +131,15 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 		it := &c.l.inline_items.data[i]
 		#partial switch it.kind {
 		case .Open:
-			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.builder_write_string(&sb, open_controls(ib.cs)) }
+			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { _, _ = strings.builder_write_string(&sb, open_controls(ib.cs)) }
 		case .Close:
-			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.builder_write_string(&sb, close_controls(ib.cs)) }
+			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { _, _ = strings.builder_write_string(&sb, close_controls(ib.cs)) }
 		}
 		p.item_off[i - p.item0] = i32(strings.builder_len(&sb))
 		#partial switch it.kind {
-		case .Text: strings.builder_write_string(&sb, it.text)
-		case .Atomic: strings.builder_write_string(&sb, "\uFFFC")
-		case .Break: strings.builder_write_string(&sb, "\u2028")
+		case .Text: _, _ = strings.builder_write_string(&sb, it.text)
+		case .Atomic: _, _ = strings.builder_write_string(&sb, "\uFFFC")
+		case .Break: _, _ = strings.builder_write_string(&sb, "\u2028")
 		}
 	}
 
@@ -174,7 +174,7 @@ bidi_reorder_line :: proc(lb: ^Line_Builder) {
 	idx := collections.array_make(int, lb.frags.count, context.temp_allocator)
 
 	for f, i in collections.to_slice(&lb.frags) {
-		if f.kind == .Text || f.kind == .Atomic { collections.append(&idx, i) }
+		if f.kind == .Text || f.kind == .Atomic { _ = collections.append(&idx, i) }
 	}
 
 	n := idx.count

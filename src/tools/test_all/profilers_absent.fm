@@ -64,7 +64,7 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 			if n < HINT_BYTES do continue
 			end := strings.index_byte(transmute(string)(image[n:]), 0)
 			if end < 0 do break
-			collections.append(&names, string(image[n:n + end]))
+			_ = collections.append(&names, string(image[n:n + end]))
 		}
 	}
 

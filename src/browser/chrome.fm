@@ -18,6 +18,7 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
+#import "std:memory"
 
 Tone :: enum u8 { Weak, Good, Warn, Bad }
 
@@ -199,7 +200,9 @@ nav_forward_button :: proc(app: ^App, t: ^Tab) {
 }
 
 nav_reload_button :: proc(app: ^App, t: ^Tab) {
-	if nav_button("###nav_reload", lucide.ROTATE_CW, i18n.tr("Reload (F5)"), t != nil && t.url != "") { reload(app, t) }
+	if nav_button("###nav_reload", lucide.ROTATE_CW, i18n.tr("Reload (F5)"), t != nil && t.url != "") {
+		shell_after_build(app, {kind = .Reload, tab = t.id})
+	}
 }
 
 // The address bar, `width` wide (ui.fill: what its row leaves it). The suggestions under it take its width and place
@@ -255,17 +258,37 @@ address_bar :: proc(app: ^App, t: ^Tab, width: ui.Size) {
 	}
 	urlbar_popup(app, t, res.box)
 	if res.committed && t != nil {
-		address := (strings.clone(strings.trim_space(ui.line_edit_string(&wnd.address)), context.temp_allocator) or_else "")
-		if address != "" {
-			navigate(app, t, address_or_search(app, address), origin = .User)
-			forms_focus_from_chrome(app, t, 1) // the page has the keyboard after a navigation from the address bar
-		}
+		navigate_address_after_build(app, t, ui.line_edit_string(&wnd.address), focus_page = true)
 	}
 	if res.cancelled { address_sync(app, wnd, drop_edit = true) } // Escape restores the address of the page
 	if res.right_clicked { address_context_menu(app, ui.mouse_pos()) }
 	if res.focused && (ui.key_press(.Menu) || ui.key_press(.F10, { .Shift })) {
 		address_context_menu(app, {res.box.rect.min.x + em, res.box.rect.max.y}, keyboard = true)
 	}
+}
+
+navigate_address_after_build :: proc(app: ^App, tab: ^Tab, text: string, focus_page: bool = false) {
+	target := strings.trim_space(text)
+	if target == "" do return
+	navigate_target_after_build(app, tab, address_or_search(app, target), focus_page)
+}
+
+navigate_target_after_build :: proc(app: ^App, tab: ^Tab, target: string, focus_page: bool = false, origin: Nav_Origin = .User) {
+	Effect :: struct { app: ^App, tab: u64, target: string, focus_page: bool, origin: Nav_Origin }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned := strings.clone(target, allocator) or { return }
+	effect^ = {app, 0, owned, focus_page, origin}
+	if tab != nil { effect.tab = tab.id }
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			if effect.tab == 0 {
+				tab_open(effect.app, effect.target, origin = effect.origin)
+			} else if tab := tab_find(effect.app, effect.tab); tab != nil {
+				navigate(effect.app, tab, effect.target, origin = effect.origin)
+				if effect.focus_page { forms_focus_from_chrome(effect.app, tab, 1) }
+			}
+		})
 }
 
 // What follows the address bar only while it applies: a passkey dialog.
@@ -489,10 +512,8 @@ security_chip :: proc(app: ^App, t: ^Tab, inset: f32 = -1, height: f32 = 0, radi
 		if ui.tags(tone_tag(sec.tone)) {
 			chip_icon.glyph = sec.glyph
 			chip_icon.color = sec.tone != .Weak ?var_tone: ui.color("text")
-			// the icon box is exactly the glyph's ink, centred on the label's capitals (chip_icon_draw); the label has
-			// no side padding: the gap between them is the spacer alone
-			ink := chip_icon_ink(app, ui.font_size(), sec.glyph)
-			ui.next({width = ui.px(ink), height = ui.pct(1)})
+			width := chip_icon_width(app, ui.font_size(), sec.glyph)
+			ui.next({width = ui.px(width), height = ui.pct(1)})
 			ui.custom("###sec_icon", chip_icon_draw, app)
 			ui.space(ui.ICON_GAP)
 			ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0})
@@ -517,12 +538,9 @@ icon_rune :: proc(glyph: string) -> rune {
 	return r
 }
 
-// Width of the ink of the chip's icon glyph at this text size (physical pixels).
 @(private = "file")
-chip_icon_ink :: proc(app: ^App, size: f32, glyph: string) -> f32 {
-	if glyph == "" do return 0
-	g := font.glyph(&app.fonts, app.lucide, size, icon_rune(glyph))
-	return g.size.x > 0 ?g.size.x: g.advance
+chip_icon_width :: proc(app: ^App, size: f32, glyph: string) -> f32 {
+	return ui.text_width(app.lucide, size, glyph)
 }
 
 // The chip's width worked out from its glyph and label while building (the same parts as security_chip), not read back
@@ -533,7 +551,7 @@ security_chip_measure :: proc(app: ^App, t: ^Tab) -> f32 {
 	sec := security_of(t)
 	if sec.label == "" do return 0
 	em := ui.font_size()
-	return em * (0.5 + 0.65) + math.round(em * ui.ICON_GAP) + chip_icon_ink(app, em, sec.glyph) + ui.text_width(ui.top_style().font, em, sec.label)
+	return em * (0.5 + 0.65) + math.round(em * ui.ICON_GAP) + chip_icon_width(app, em, sec.glyph) + ui.text_width(ui.top_style().font, em, sec.label)
 }
 
 // The icon font's metrics are not the text font's: centring both boxes by their own metrics leaves the glyph off the
@@ -551,7 +569,8 @@ chip_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	cap      := font.glyph(&app.fonts, app.ui_font, size, 'H')
 	mid      := baseline + cap.offset.y + cap.size.y * 0.5
 	g        := font.glyph(&app.fonts, app.lucide, size, icon_rune(chip_icon.glyph))
-	pen      := draw.Vec2 {b.rect.min.x - g.offset.x, math.round(mid - (g.offset.y + g.size.y * 0.5))}
+	icon_mid := (b.rect.min.x + b.rect.max.x) * 0.5
+	pen      := draw.Vec2 {icon_mid - g.offset.x - g.size.x * 0.5, math.round(mid - (g.offset.y + g.size.y * 0.5))}
 	draw.text(dc, app.lucide, size, pen, chip_icon.color, chip_icon.glyph)
 }
 
@@ -562,14 +581,14 @@ wrap_text :: proc(text: string, max_chars: int) -> []string {
 
 	for word in (strings.split(text, " ", context.temp_allocator) or_else nil) {
 		if strings.builder_len(&cur) > 0 && strings.builder_len(&cur) + 1 + len(word) > max_chars {
-			collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else ""))
+			_ = collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else ""))
 			strings.clear(&cur)
 		}
-		if strings.builder_len(&cur) > 0 { strings.builder_write_byte(&cur, ' ') }
-		strings.builder_write_string(&cur, word)
+		if strings.builder_len(&cur) > 0 { _ = strings.builder_write_byte(&cur, ' ') }
+		_, _ = strings.builder_write_string(&cur, word)
 	}
 
-	if strings.builder_len(&cur) > 0 { collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else "")) }
+	if strings.builder_len(&cur) > 0 { _ = collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else "")) }
 	return collections.to_slice(&lines)
 }
 
@@ -654,7 +673,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 				info_row("Secure context", e.secure_context ?"yes": "no", "ctx", w)
 				host := e.location.host
 				if host != "" {
-					n     := cookies.count_for_host(&app.profile.jar, host)
+					n     := cookies.count_for_host(&app.profile.jar, host, app.frame_wall_ms)
 					third := app.profile.settings.third_party_cookies == .Block ?"third-party blocked": "third-party allowed"
 					info_row("Cookies", fmt.temp("{} ({})", n, third), "cookies", w)
 				}
@@ -677,7 +696,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 			if ui.disabled(host == "") {
 				if ui.button("###pi_clear", "Clear site data", lucide.TRASH_2, { intent = .Danger, width = ui.px(em * 10) }).clicked {
 					// cookies, localStorage, sessionStorage, IndexedDB and the HTTP cache of the site (about:sites lists them)
-					tab_log(t, .Log, clear_site(app, host, CLEAR_ALL))
+					clear_site_request(app, t, host)
 					ui.menu_close()
 				}
 			}
@@ -796,7 +815,7 @@ chrome_shortcuts :: proc(app: ^App) {
 	case commands_dispatch(app): // the registry's shortcuts (commands.odin)
 	case t != nil && t.load != nil && t.load.task != base.NIL_HANDLE && ui.focus_key() == 0 && ui.key_press(.Escape):
 		// stops a load in progress (the document's request, and the modules still downloading)
-		stop_loading(app, t)
+		shell_after_build(app, {kind = .Stop, tab = t.id})
 	case app.hud.panel_open && ui.focus_key() == 0 && ui.key_press(.Escape): app.hud.panel_open = false
 	case ui.key_press(.Menu), ui.key_press(.F10, {.Shift}):
 		// the menu of what has the keyboard: a tab of the strip, else the page (the address bar handles its own)
@@ -806,7 +825,7 @@ chrome_shortcuts :: proc(app: ^App) {
 				tab_context_menu(app, index, {b.rect.min.x, b.rect.max.y}, keyboard = true)
 			}
 		} else if t != nil && t.kind == .Web && page_has_keyboard(app) {
-			page_context_menu_keyboard(app, t)
+			context_menu_keyboard_after_build(app, t)
 		}
 	}
 

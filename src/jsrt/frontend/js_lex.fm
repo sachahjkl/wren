@@ -39,7 +39,7 @@ atom_text :: proc(s: ^Parse_State, a: Atom) -> string {
 	if !sv.is_wide do return string(sv.latin1)
 	b := strings.builder_make(0, s.allocator)
 
-	for u in sv.units { strings.builder_write_rune(&b, rune(u)) }
+	for u in sv.units { _, _ = strings.builder_write_rune(&b, rune(u)) }
 
 	return strings.to_string(&b)
 }
@@ -615,7 +615,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 	clean := collections.array_make(u8, p - p_start, s.allocator)
 
 	for i in p_start..<p {
-		if buf[i] != '_' { collections.append(&clean, buf[i]) }
+		if buf[i] != '_' { _ = collections.append(&clean, buf[i]) }
 	}
 
 	if buf[p] == 'n' {
@@ -632,7 +632,7 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 // bigint_from_digits builds a normalized two's-complement limb array (js_bigint_from_string + normalize).
 bigint_from_digits :: proc(s: ^Parse_State, digits: []u8, radix: int) -> JS_Value {
 	limbs := collections.array_make(u32, 4, s.allocator)
-	collections.append(&limbs, 0)
+	_ = collections.append(&limbs, 0)
 
 	for ch in digits {
 		d     := u64(to_digit(ch))
@@ -644,7 +644,7 @@ bigint_from_digits :: proc(s: ^Parse_State, digits: []u8, radix: int) -> JS_Valu
 			carry         = x >> 32
 		}
 
-		if carry != 0 { collections.append(&limbs, u32(carry)) }
+		if carry != 0 { _ = collections.append(&limbs, u32(carry)) }
 	}
 
 	// positive value: keep a zero limb if the top bit is set, drop redundant zero limbs otherwise
@@ -652,7 +652,7 @@ bigint_from_digits :: proc(s: ^Parse_State, digits: []u8, radix: int) -> JS_Valu
 		(collections.pop(&limbs) or_else {})
 	}
 
-	if (limbs.data[limbs.count - 1] & 0x8000_0000) != 0 { collections.append(&limbs, 0) }
+	if (limbs.data[limbs.count - 1] & 0x8000_0000) != 0 { _ = collections.append(&limbs, 0) }
 	return Big_Int {limbs = collections.to_slice(&limbs)}
 }
 

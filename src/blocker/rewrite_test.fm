@@ -106,7 +106,7 @@ test_html_literals :: proc(t: ^testing.T) {
 	for size in 1..<40 {
 		chunks := collections.array_make(string, 0, context.temp_allocator)
 
-		for i := 0; i < len(page); i += size { collections.append(&chunks, page[i:min(i + size, len(page))]) }
+		for i := 0; i < len(page); i += size { _ = collections.append(&chunks, page[i:min(i + size, len(page))]) }
 
 		got := run_filter(html_filter_make(rules), collections.to_slice(&chunks))
 		// (the keys of an object come out in no fixed order: the same text, the same length, the same pieces)

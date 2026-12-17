@@ -129,6 +129,7 @@ window_own :: proc(app: ^App) -> ^Window_Own { return &active_window(app).own }
 // window is the active one (its developer tools are read as dev()).
 window_own_destroy :: proc(app: ^App, own: ^Window_Own) {
 	assert(own == window_own(app))
+	ui.frame_effects_cancel(own)
 	palette_window_destroy(&own.palette) // palette.odin (before its toolkit state goes)
 	gesture_destroy(app, own)
 	devtools_view_destroy(app) // devtools.odin (their view, and its window, go with this window's State)
@@ -190,6 +191,7 @@ window_focus :: proc(app: ^App, w: ^Browser_Window, raise: bool = false) {
 // window: forms_shell.odin).
 window_set_front :: proc(app: ^App, w: ^Browser_Window) {
 	if app.front == w do return
+	urlbar_tabs_changed(app)
 	if app.front != nil && slice.contains(collections.to_slice(&app.windows), app.front) { window_invalidate(app.front, .Chrome) }
 	app.front = w
 	if w != nil { window_invalidate(w, .Chrome) }
@@ -450,11 +452,11 @@ window_of_tab :: proc(app: ^App, t: ^Tab) -> (^Browser_Window, int) {
 // Every tab of every window (the front window's first), valid until the list changes.
 tabs_all :: proc(app: ^App) -> []^Tab {
 	out := collections.array_make(^Tab, active_window(app).tabs.count + 8, context.temp_allocator)
-	if app.windows.count == 0 { collections.append_slice(&out, collections.to_slice(&app.bare.tabs)); return collections.to_slice(&out) } // (a bare App, as the tests make)
+	if app.windows.count == 0 { _ = collections.append_slice(&out, collections.to_slice(&app.bare.tabs)); return collections.to_slice(&out) } // (a bare App, as the tests make)
 	front := window_front(app)
-	if front != nil { collections.append_slice(&out, collections.to_slice(window_tabs(app, front))) }
+	if front != nil { _ = collections.append_slice(&out, collections.to_slice(window_tabs(app, front))) }
 
-	for w in collections.to_slice(&app.windows) { if w != front { collections.append_slice(&out, collections.to_slice(window_tabs(app, w))) } }
+	for w in collections.to_slice(&app.windows) { if w != front { _ = collections.append_slice(&out, collections.to_slice(window_tabs(app, w))) } }
 
 	return collections.to_slice(&out)
 }
@@ -594,7 +596,7 @@ window_adopt_primary :: proc(app: ^App, w: ^platform.Window) -> ^Browser_Window 
 	bw := (memory.new(Browser_Window, context.allocator) or_else nil)
 	bw.id, bw.win, bw.primary, bw.ui = window_ids.add(1) + 1, w, true, (memory.new(ui.State, context.allocator) or_else nil)
 	bw.opened = time.monotonic_now()
-	collections.append(&app.windows, bw)
+	_ = collections.append(&app.windows, bw)
 	app.made += {.Window} // app_make.odin: app_free ends the windows
 	w.user    = bw
 	app.front = bw
@@ -695,6 +697,7 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 	bw.opened = time.monotonic_now()
 	nw.user   = bw
 	ui.init(bw.ui, &app.fonts, &app.theme)
+	palette_open_memory(app, bw)
 	chrome_a11y_init(bw.ui) // (the caption buttons' names are each interface state's)
 	bw.ui.icon_font      = app.lucide
 	bw.ui.menu_icon_font = app.lucide
@@ -704,7 +707,7 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 	ui.use(active_window(app).ui)
 	window_invalidate(bw, .Chrome)
 	devtools_view_init(app, &bw.own.devtools, false) // devtools.odin: closed until asked for in this window (or a tab brings its own)
-	collections.append(&app.windows, bw)
+	_ = collections.append(&app.windows, bw)
 	if show && windows_shown(app) { window_show(bw) }
 	return bw
 }
@@ -786,11 +789,11 @@ windows_pass :: proc(app: ^App) -> bool {
 	front := window_front(app)
 	// (not the temporary allocator: a frame frees it at its end, and the next window's frame is made after)
 	collections.clear(&app.pass_order); collections.clear(&app.pass_causes)
-	if front != nil { collections.append(&app.pass_order, front) }
+	if front != nil { _ = collections.append(&app.pass_order, front) }
 
-	for w in collections.to_slice(&app.windows) { if w != front { collections.append(&app.pass_order, w) } }
+	for w in collections.to_slice(&app.windows) { if w != front { _ = collections.append(&app.pass_order, w) } }
 
-	for _ in collections.to_slice(&app.pass_order) { collections.append(&app.pass_causes, Loop_Causes {}) }
+	for _ in collections.to_slice(&app.pass_order) { _ = collections.append(&app.pass_causes, Loop_Causes {}) }
 
 	order, causes := collections.to_slice(&app.pass_order), collections.to_slice(&app.pass_causes)
 	any_cause     := view_windows_busy(app) // views_external.odin: a view in a window of its own has input, a wake or an animation
@@ -809,6 +812,7 @@ windows_pass :: proc(app: ^App) -> bool {
 	if !any_cause {
 		timeout := view_windows_timeout(app, wake)
 		if t := host.next_timeout_ms(&app.loop); t >= 0 && (timeout <= 0 || t < timeout) { timeout = max(t, 1) }
+		if app.ub.cfg.enabled && app.ub.capture != nil { timeout = 1 }
 		prof_begin(.Idle)
 		platform.wait_event(order[0].win, memcheck_wake(memory_trim_wake(app, timeout)))
 		prof_end(.Idle)
@@ -893,7 +897,7 @@ tab_list_take :: proc(tabs: ^collections.Array(^Tab), current, index: int) -> in
 // one when `select`, else the one that was current stays so.
 tab_list_put :: proc(tabs: ^collections.Array(^Tab), current, at: int, t: ^Tab, select: bool) -> (new_current, place: int) {
 	place = at < 0 ?tabs.count: min(at, tabs.count)
-	collections.insert(tabs, place, t)
+	_ = collections.insert(tabs, place, t)
 	if select || tabs.count == 1 do return place, place
 	return place <= current ?current + 1: current, place
 }

@@ -17,5 +17,5 @@ api_host_dom_parser_parse_html_node :: proc(c: ^Call, markup: string) -> (u64, A
 		dom.destroy_unpinned(d, f)
 		return 0, fail(c, .Syntax, "the markup could not be parsed")
 	}
-	return u64(f), .None
+	return u64(f)
 }

@@ -143,25 +143,25 @@ need_string :: proc(c: ^Call, key: string) -> (string, Reply) {
 }
 
 // Builds a JSON object: j_begin, then j_str / j_int / j_num / j_bool / j_raw (key "" inside an array), then j_end.
-j_begin :: proc(b: ^strings.Builder, open: byte = '{') { strings.builder_write_byte(b, open) }
+j_begin :: proc(b: ^strings.Builder, open: byte = '{') { _ = strings.builder_write_byte(b, open) }
 
-j_end :: proc(b: ^strings.Builder, close: byte = '}') { strings.builder_write_byte(b, close) }
+j_end :: proc(b: ^strings.Builder, close: byte = '}') { _ = strings.builder_write_byte(b, close) }
 
 j_key :: proc(b: ^strings.Builder, key: string) {
 	s := strings.to_string(b)
-	if len(s) > 0 && s[len(s) - 1] != '{' && s[len(s) - 1] != '[' { strings.builder_write_byte(b, ',') }
-	if key != "" { base.write_json_string(b, key); strings.builder_write_byte(b, ':') }
+	if len(s) > 0 && s[len(s) - 1] != '{' && s[len(s) - 1] != '[' { _ = strings.builder_write_byte(b, ',') }
+	if key != "" { _ = base.write_json_string(b, key); _ = strings.builder_write_byte(b, ':') }
 }
 
-j_str :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); base.write_json_string(b, v) }
+j_str :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); _ = base.write_json_string(b, v) }
 
-j_int :: proc(b: ^strings.Builder, key: string, v: i64) { j_key(b, key); fmt.write(b, "{}", v) }
+j_int :: proc(b: ^strings.Builder, key: string, v: i64) { j_key(b, key); _, _ = fmt.write(b, "{}", v) }
 
-j_num :: proc(b: ^strings.Builder, key: string, v: f64) { j_key(b, key); fmt.write(b, "{:.3f}", v) }
+j_num :: proc(b: ^strings.Builder, key: string, v: f64) { j_key(b, key); _, _ = fmt.write(b, "{:.3f}", v) }
 
-j_bool :: proc(b: ^strings.Builder, key: string, v: bool) { j_key(b, key); strings.builder_write_string(b, v ?"true": "false") }
+j_bool :: proc(b: ^strings.Builder, key: string, v: bool) { j_key(b, key); _, _ = strings.builder_write_string(b, v ?"true": "false") }
 
-j_raw :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); strings.builder_write_string(b, v) }
+j_raw :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); _, _ = strings.builder_write_string(b, v) }
 
 j_rect :: proc(b: ^strings.Builder, key: string, r: api.Rect) { j_raw(b, key, fmt.temp("[{},{},{},{}]", int(r.x), int(r.y), int(r.w), int(r.h))) }
 
@@ -642,7 +642,7 @@ m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 	if arr, ok := remote.param_array(c.params, "properties"); ok {
 		list := collections.array_make(string, json.array_len(&arr), context.temp_allocator)
 
-		for v in json.array_slice(&arr) { if s, is_s := v.(json.String); is_s { collections.append(&list, string(s)) } }
+		for v in json.array_slice(&arr) { if s, is_s := v.(json.String); is_s { _ = collections.append(&list, string(s)) } }
 
 		names = collections.to_slice(&list)
 	}
@@ -1042,7 +1042,7 @@ m_drop :: proc(app: ^App, c: ^Call) -> Reply {
 	d: platform.Drag_Data
 	defer collections.destroy(&d.files)
 	if arr, has := remote.param_array(c.params, "files"); has {
-		for v in json.array_slice(&arr) { if s, is_ := v.(json.String); is_ { collections.append(&d.files, string(s)) } }
+		for v in json.array_slice(&arr) { if s, is_ := v.(json.String); is_ { _ = collections.append(&d.files, string(s)) } }
 	}
 	d.text, _ = remote.param_string(c.params, "text")
 	d.url, _  = remote.param_string(c.params, "url")
@@ -1080,7 +1080,7 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 			x, xok    := num(pts_slice[0])
 			y, yok    := num(pts_slice[1])
 			if !xok || !yok do continue
-			collections.append(&via, control_point(app, {x, y}, space_of(c)))
+			_ = collections.append(&via, control_point(app, {x, y}, space_of(c)))
 		}
 	}
 	r.via = collections.to_slice(&via)
@@ -1095,9 +1095,9 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 drag_path :: proc(op: ^Remote_Op) -> [][2]f32 {
 	pts := collections.array_make([2]f32, 0, context.temp_allocator)
-	collections.append(&pts, op.pos)
-	collections.append_slice(&pts, collections.to_slice(&op.via))
-	collections.append(&pts, op.to)
+	_ = collections.append(&pts, op.pos)
+	_ = collections.append_slice(&pts, collections.to_slice(&op.via))
+	_ = collections.append(&pts, op.to)
 	return collections.to_slice(&pts)
 }
 
@@ -1119,9 +1119,9 @@ remote_drag_steps :: proc(app: ^App) -> ([]platform.Drag_Step, bool) {
 		total := op.count * (len(pts) - 1)
 		steps := collections.array_make(platform.Drag_Step, 0, context.temp_allocator)
 
-		for k in op.idx + 1..=total { collections.append(&steps, platform.Drag_Step { pos = drag_point(op, pts, k) }) }
+		for k in op.idx + 1..=total { _ = collections.append(&steps, platform.Drag_Step { pos = drag_point(op, pts, k) }) }
 
-		if steps.count == 0 { collections.append(&steps, platform.Drag_Step { pos = op.to }) }
+		if steps.count == 0 { _ = collections.append(&steps, platform.Drag_Step { pos = op.to }) }
 		app.inject_held -= {op.button} // (released in the system's drag: no release event follows)
 		op.stage         = 3
 		op.until         = app.remote.frame_no + u64(max(app.remote.cfg.settle_frames, 1))

@@ -421,7 +421,7 @@ list_push :: #force_inline proc(list: ^collections.Array($T), v: T) {
 		([^]T)(r.data)[r.count] = v
 		r.count += 1
 	} else {
-		collections.append(list, v)
+		_ = collections.append(list, v)
 	}
 }
 
@@ -888,7 +888,7 @@ gc_process_weak :: proc(rt: ^Runtime) {
 			for i := 0; i < d.cells.count; {
 				cell := d.cells.data[i]
 				if is_heap(cell.target) && !cell_marked(rt, as_cell(cell.target)) {
-					collections.append_slice(&rt.finrec_cleanup, []Value {mk_obj(o), cell.held})
+					_ = collections.append_slice(&rt.finrec_cleanup, []Value {mk_obj(o), cell.held})
 					mark_value(rt, cell.held)
 					collections.unordered_remove(&d.cells, i)
 					continue

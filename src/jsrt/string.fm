@@ -180,13 +180,13 @@ str_flatten :: proc(rt: ^Runtime, s: ^JS_String) {
 	stack := collections.array_make(^JS_String, 32, rt.allocator)
 	defer collections.destroy(&stack)
 	pos := 0
-	collections.append(&stack, s)
+	_ = collections.append(&stack, s)
 
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
 		if cur.is_rope {
-			collections.append(&stack, str_tail(cur).rope.right)
-			collections.append(&stack, str_tail(cur).rope.left)
+			_ = collections.append(&stack, str_tail(cur).rope.right)
+			_ = collections.append(&stack, str_tail(cur).rope.left)
 			continue
 		}
 		m := int(cur.len)
@@ -433,16 +433,16 @@ str_to_utf8 :: proc(rt: ^Runtime, s: ^JS_String, allocator: Allocator, wtf8: boo
 		}
 		if c >= 0xd800 && c < 0xe000 {
 			if wtf8 {
-				collections.append_slice(&out, []u8 {u8(0xe0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3f)), u8(0x80 | (c & 0x3f))})
+				_ = collections.append_slice(&out, []u8 {u8(0xe0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3f)), u8(0x80 | (c & 0x3f))})
 				continue
 			}
 			c = 0xfffd
 		}
 		if c < 0x80 {
-			collections.append(&out, u8(c))
+			_ = collections.append(&out, u8(c))
 		} else {
 			b, w := utf8.encode_rune(rune(c))
-			collections.append_slice(&out, b[:w])
+			_ = collections.append_slice(&out, b[:w])
 		}
 	}
 
@@ -504,8 +504,7 @@ sb_grow :: proc(sb: ^String_Builder, need: int) -> bool {
 			return false
 		}
 	}
-	err: memory.Allocator_Error
-	if sb.wide { err = collections.reserve(&sb.b16, new_cap) } else { err = collections.reserve(&sb.b8, new_cap) }
+	err: memory.Allocator_Error = if sb.wide { collections.reserve(&sb.b16, new_cap) } else { collections.reserve(&sb.b8, new_cap) }
 	if err != .None {
 		sb_refuse(sb)
 		return false
@@ -572,7 +571,7 @@ sb_ascii :: proc(sb: ^String_Builder, s: string) {
 	if sb.wide {
 		for i in 0..<len(s) { list_push(&sb.b16, u16(s[i])) }
 	} else {
-		collections.append_slice(&sb.b8, transmute([]u8)(s))
+		_ = collections.append_slice(&sb.b8, transmute([]u8)(s))
 	}
 }
 
@@ -615,7 +614,7 @@ sb_str_range :: proc(sb: ^String_Builder, s: ^JS_String, start, end: int) {
 			widen_latin1(sb.b16.data[at:], str_u8(f)[start:end])
 		}
 	} else {
-		collections.append_slice(&sb.b8, str_u8(f)[start:end])
+		_ = collections.append_slice(&sb.b8, str_u8(f)[start:end])
 	}
 }
 
@@ -661,7 +660,7 @@ sb_finish :: proc(sb: ^String_Builder) -> ^JS_String {
 // A buffer much larger than what it holds gives the rest back first (a builder doubles: up to half of it is room).
 @(private = "file")
 sb_shrink_slack :: proc(buf: ^collections.Array($T)) {
-	if buf.capacity - buf.count > buf.count / 4 + 64 { collections.shrink(buf) }
+	if buf.capacity - buf.count > buf.count / 4 + 64 { _ = collections.shrink(buf) }
 }
 
 // A string over a buffer of `cap` units from rt_allocator, larger than a block of the pool (str_finalize gives it back

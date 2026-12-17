@@ -48,7 +48,7 @@ sib_walk :: proc(e: ^Engine, doc: ^dom.Document, state: State) -> (elements, dif
 	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	root  := dom.get(doc, doc.root)
 
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame { h = c }) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { _ = collections.array_append(&stack, Frame { h = c }) }
 
 	for stack.count > 0 {
 		f := (collections.array_pop(&stack) or_else {})
@@ -58,7 +58,7 @@ sib_walk :: proc(e: ^Engine, doc: ^dom.Document, state: State) -> (elements, dif
 		match_element(p, f.h, n, &f.bloom, {}, f.depth)
 		shared: [Entry_List]collections.Array(Entry)
 
-		for i in Entry_List { shared[i] = collections.array_make(Entry, 0, context.temp_allocator); collections.append_slice(&shared[i], collections.array_to_slice(&p.lists[i])) }
+		for i in Entry_List { shared[i] = collections.array_make(Entry, 0, context.temp_allocator); _ = collections.append_slice(&shared[i], collections.array_to_slice(&p.lists[i])) }
 
 		collect_entries(p, f.h, n, &f.bloom, {}, nil)
 		same := true
@@ -73,7 +73,7 @@ sib_walk :: proc(e: ^Engine, doc: ^dom.Document, state: State) -> (elements, dif
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame { h = ch, bloom = child_bloom, depth = f.depth + 1 }) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { _ = collections.array_append(&stack, Frame { h = ch, bloom = child_bloom, depth = f.depth + 1 }) }
 	}
 
 	return elements, differ, p.sib.classes
@@ -102,7 +102,7 @@ sibling_match_gives_the_full_match :: proc(t: ^testing.T) {
 	spans := collections.array_make(base.Handle, 0, context.temp_allocator)
 	it: u32
 
-	for h, n in base.pool_next(&doc.nodes, &it) { if n.kind == .Element && n.name == "span" { collections.array_append(&spans, h) } }
+	for h, n in base.pool_next(&doc.nodes, &it) { if n.kind == .Element && n.name == "span" { _ = collections.array_append(&spans, h) } }
 
 	for target in collections.array_to_slice(&spans) {
 		lis      := dom.get(doc, target).parent
@@ -118,7 +118,7 @@ sibling_match_gives_the_full_match :: proc(t: ^testing.T) {
 
 	for h in collections.array_to_slice(&spans)[:6] {
 		c := style_of(st, h)
-		collections.array_append(&color_of, c.color.b == 1 ?'b': c.color.r == 1 ?'r': '-')
+		_ = collections.array_append(&color_of, c.color.b == 1 ?'b': c.color.r == 1 ?'r': '-')
 	}
 
 	testing.expect_value(t, string(collections.array_to_slice(&color_of)), "br----")

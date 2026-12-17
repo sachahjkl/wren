@@ -168,11 +168,11 @@ table{border-spacing:2px}
 @(private = "file")
 page :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, PAGE)
+	_, _ = strings.builder_write_string(&sb, PAGE)
 
-	for i in 0..<60 { fmt.write(&sb, "<div class=sec><p>filler {} with <b>some</b> words to wrap in lines</p></div>\n", i) }
+	for i in 0..<60 { _, _ = fmt.write(&sb, "<div class=sec><p>filler {} with <b>some</b> words to wrap in lines</p></div>\n", i) }
 
-	strings.builder_write_string(&sb, "</body>")
+	_, _ = strings.builder_write_string(&sb, "</body>")
 	return strings.to_string(&sb)
 }
 
@@ -259,11 +259,11 @@ inc_insert_remove :: proc(t: ^testing.T) {
 inc_removed_boxes_decide_first :: proc(t: ^testing.T) {
 	LIST_ITEMS :: 40
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body><p>list</p><ul id=list>`)
+	_, _ = strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body><p>list</p><ul id=list>`)
 
-	for i in 0..<LIST_ITEMS { fmt.write(&sb, "<li><span>item {}</span><b>b</b></li>", i) }
+	for i in 0..<LIST_ITEMS { _, _ = fmt.write(&sb, "<li><span>item {}</span><b>b</b></li>", i) }
 
-	strings.builder_write_string(&sb, "</ul></body>")
+	_, _ = strings.builder_write_string(&sb, "</ul></body>")
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ul    := id(f, "list")
@@ -272,7 +272,7 @@ inc_removed_boxes_decide_first :: proc(t: ^testing.T) {
 
 	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		if dom.get(f.doc, ch).kind != .Element do continue
-		collections.append(&items, ch)
+		_ = collections.append(&items, ch)
 		want += subtree_size(&f.l, live_box(&f.l, ch))
 	}
 
@@ -392,11 +392,11 @@ inc_viewport :: proc(t: ^testing.T) {
 @(test)
 inc_refresh_journaled :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body>`)
+	_, _ = strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body>`)
 
-	for i in 0..<40 { fmt.write(&sb, `<div id=d{}>text {} <span id=s{}>span</span><p>block {}</p>tail</div>`, i, i, i, i) }
+	for i in 0..<40 { _, _ = fmt.write(&sb, `<div id=d{}>text {} <span id=s{}>span</span><p>block {}</p>tail</div>`, i, i, i, i) }
 
-	strings.builder_write_string(&sb, `</body>`)
+	_, _ = strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ix_frame(f)
@@ -505,11 +505,11 @@ inc_animation :: proc(t: ^testing.T) {
 inc_images_fonts :: proc(t: ^testing.T) {
 	f := ix_load(`<style>body{margin:0} .w{font-family:web, sans-serif}</style><body><p>before <img id=im> after</p><img id=im2 style="width:50%"><p class=w id=w>web font text that is long enough to wrap at some point in the viewport width</p><p>plain</p></body>`, 300, 200)
 	defer ix_unload(f)
-	collections.set(&f.sizes, id(f, "im"), {40, 30})
+	_ = collections.set(&f.sizes, id(f, "im"), {40, 30})
 	f.images_gen += 1
 	ix_frame(f)
 	ix_check(t, f)
-	collections.set(&f.sizes, id(f, "im2"), {200, 100})
+	_ = collections.set(&f.sizes, id(f, "im2"), {200, 100})
 	f.images_gen += 1
 	ix_frame(f)
 	ix_check(t, f)
@@ -651,23 +651,23 @@ inc_random_run :: proc(t: ^testing.T, threads: bool, seed: u64, strict: bool) ->
 	gen := (&r)
 	_odin2fm_rng := gen
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px} .f{display:flex;flex-wrap:wrap;gap:3px} .f>*{flex:1 1 40px}
+	_, _ = strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px} .f{display:flex;flex-wrap:wrap;gap:3px} .f>*{flex:1 1 40px}
 .fl{float:left;width:30px;height:20px} .ab{position:absolute;right:5px;width:40px} .rl{position:relative} li{margin-left:20px}
 td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</style><body>`)
 	words := ["lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do"]
 
 	for i in 0..<12 {
 		switch i % 6 {
-		case 0: fmt.write(&sb, `<div class=rl><p>{} {} <b>{}</b> {}</p><div class=ab>abs</div></div>`, words[i % 10], words[(i + 3) % 10], words[(i + 5) % 10], words[(i + 7) % 10])
-		case 1: fmt.write(&sb, `<div class=f><div>{}</div><div>{} {}</div><span>{}</span></div>`, words[i % 10], words[(i + 1) % 10], words[(i + 2) % 10], words[(i + 4) % 10])
-		case 2: fmt.write(&sb, `<div><div class=fl></div><p>{} {} {} {} {} {}</p></div>`, words[0], words[1], words[2], words[3], words[4], words[5])
-		case 3: fmt.write(&sb, `<table><tr><td>{}</td><td>{}</td></tr><tr><td colspan=2>{}</td></tr></table>`, words[i % 10], words[(i + 2) % 10], words[(i + 6) % 10])
-		case 4: fmt.write(&sb, `<ul><li>{}<li>{} <span class=ib>{}</span></ul>`, words[i % 10], words[(i + 8) % 10], words[(i + 9) % 10])
-		case 5: fmt.write(&sb, `<section><h4>{}</h4>text <em>{}</em> more<div>block in {}</div>tail</section>`, words[i % 10], words[(i + 2) % 10], words[(i + 3) % 10])
+		case 0: _, _ = fmt.write(&sb, `<div class=rl><p>{} {} <b>{}</b> {}</p><div class=ab>abs</div></div>`, words[i % 10], words[(i + 3) % 10], words[(i + 5) % 10], words[(i + 7) % 10])
+		case 1: _, _ = fmt.write(&sb, `<div class=f><div>{}</div><div>{} {}</div><span>{}</span></div>`, words[i % 10], words[(i + 1) % 10], words[(i + 2) % 10], words[(i + 4) % 10])
+		case 2: _, _ = fmt.write(&sb, `<div><div class=fl></div><p>{} {} {} {} {} {}</p></div>`, words[0], words[1], words[2], words[3], words[4], words[5])
+		case 3: _, _ = fmt.write(&sb, `<table><tr><td>{}</td><td>{}</td></tr><tr><td colspan=2>{}</td></tr></table>`, words[i % 10], words[(i + 2) % 10], words[(i + 6) % 10])
+		case 4: _, _ = fmt.write(&sb, `<ul><li>{}<li>{} <span class=ib>{}</span></ul>`, words[i % 10], words[(i + 8) % 10], words[(i + 9) % 10])
+		case 5: _, _ = fmt.write(&sb, `<section><h4>{}</h4>text <em>{}</em> more<div>block in {}</div>tail</section>`, words[i % 10], words[(i + 2) % 10], words[(i + 3) % 10])
 		}
 	}
 
-	strings.builder_write_string(&sb, `</body>`)
+	_, _ = strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb), 500, 400)
 	defer ix_unload(f)
 	ahead := 0
@@ -681,14 +681,14 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 		body  := dom.find_first_by_tag(f.doc, "body")
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-		collections.append(&stack, body)
+		_ = collections.append(&stack, body)
 
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
-			if n.kind == .Element && h != body { collections.append(&out, h) }
+			if n.kind == .Element && h != body { _ = collections.append(&out, h) }
 
-			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.append(&stack, ch) }
+			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { _ = collections.append(&stack, ch) }
 		}
 
 		return out
@@ -697,14 +697,14 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 	text_nodes :: proc(f: ^Ix) -> collections.Array(base.Handle) {
 		out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-		collections.append(&stack, f.doc.root)
+		_ = collections.append(&stack, f.doc.root)
 
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
-			if n.kind == .Text && dom.get(f.doc, n.parent).name != "style" { collections.append(&out, h) }
+			if n.kind == .Text && dom.get(f.doc, n.parent).name != "style" { _ = collections.append(&out, h) }
 
-			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.append(&stack, ch) }
+			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { _ = collections.append(&stack, ch) }
 		}
 
 		return out
@@ -728,7 +728,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			n     := int(rand.next_bounded_u64(_odin2fm_rng, u64(8)))
 			parts := collections.array_make(string, 0, context.temp_allocator)
 
-			for _ in 0..<n { collections.append(&parts, words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]) }
+			for _ in 0..<n { _ = collections.append(&parts, words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]) }
 
 			dom.set_text_content(f.doc, h, (strings.join(collections.to_slice(&parts), " ", context.temp_allocator) or_else ""))
 			what = "text"
@@ -737,7 +737,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			p := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			if dom.get(f.doc, p).name == "img" do continue
 			e := add_el(f, p, tags[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(tags))))], styles[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(styles))))], words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))])
-			if dom.get(f.doc, e).name == "img" { collections.set(&f.sizes, e, { f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(40)))), f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(30)))) }) }
+			if dom.get(f.doc, e).name == "img" { _ = collections.set(&f.sizes, e, { f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(40)))), f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(30)))) }) }
 			what = "insert"
 		case 4:
 			if els.count < 10 do continue
@@ -763,7 +763,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			for _me0 in f.sizes.entries { if _me0.state != .Occupied do continue; h := _me0.key; if first == base.NIL_HANDLE || h < first { first = h } }
 
 			if first == base.NIL_HANDLE do continue
-			collections.set(&f.sizes, first, {f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(60))))})
+			_ = collections.set(&f.sizes, first, {f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(60))))})
 			f.images_gen += 1
 			what = "image"
 		case 9:
@@ -798,15 +798,15 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 	context = base.ensure_temp_allocator()
 	defer memory.free_all(context.temp_allocator)
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px} .sec{margin:4px;padding:2px}
+	_, _ = strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px} .sec{margin:4px;padding:2px}
 .hl{background:#ff0} .hl p{color:red} .wide p{padding-left:20px} .big{font-size:16px} .gone .x{display:none}
 .on + .sec{border-top:3px solid} .row{display:flex} .row > .on{flex:2} li:first-child{font-weight:bold}</style><body>`)
 
 	for i in 0..<80 {
-		fmt.write(&sb, `<div class=sec id=s{}><p>para {} with words</p><p class=x>hidden {}</p><div class=row><span>a</span><span id=r{}>b</span></div><ul><li>one<li>two</ul></div>`, i, i, i, i)
+		_, _ = fmt.write(&sb, `<div class=sec id=s{}><p>para {} with words</p><p class=x>hidden {}</p><div class=row><span>a</span><span id=r{}>b</span></div><ul><li>one<li>two</ul></div>`, i, i, i, i)
 	}
 
-	strings.builder_write_string(&sb, `</body>`)
+	_, _ = strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ix_frame(f)
@@ -917,11 +917,11 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 @(test)
 inc_fonts_reused_across_partial_restyles :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<style>.on { color: red } .c { font-family: "web", serif; padding: 2px }</style><div id=root>`)
+	_, _ = strings.builder_write_string(&sb, `<style>.on { color: red } .c { font-family: "web", serif; padding: 2px }</style><div id=root>`)
 
-	for i in 0..<200 { fmt.write(&sb, `<p class=c id=p{}>card <em>item {}</em></p>`, i, i) }
+	for i in 0..<200 { _, _ = fmt.write(&sb, `<p class=c id=p{}>card <em>item {}</em></p>`, i, i) }
 
-	strings.builder_write_string(&sb, `</div>`)
+	_, _ = strings.builder_write_string(&sb, `</div>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	fonts := f.l.fonts.count
@@ -950,18 +950,18 @@ inc_fonts_reused_across_partial_restyles :: proc(t: ^testing.T) {
 inc_nested_flex_lays_out_each_level_a_few_times :: proc(t: ^testing.T) {
 	DEPTH :: 10
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:12px">`)
+	_, _ = strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:12px">`)
 
 	for i in 0..<DEPTH {
 		dir := i % 3 == 2 ?"row": "column"
-		fmt.write(&sb, `<div style="display:flex;flex-direction:{};padding:1px"><div style="height:3px"></div>`, dir)
+		_, _ = fmt.write(&sb, `<div style="display:flex;flex-direction:{};padding:1px"><div style="height:3px"></div>`, dir)
 	}
 
-	strings.builder_write_string(&sb, `<p id=deep style="margin:0">some words in the deepest box</p><div>beside</div>`)
+	_, _ = strings.builder_write_string(&sb, `<p id=deep style="margin:0">some words in the deepest box</p><div>beside</div>`)
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&sb, `</div>`) }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, `</div>`) }
 
-	strings.builder_write_string(&sb, `</body>`)
+	_, _ = strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ix_frame(f)

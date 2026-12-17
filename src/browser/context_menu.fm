@@ -155,6 +155,20 @@ page_context_press :: proc(app: ^App, t: ^Tab, pos: [2]f32) {
 
 // The Menu key / Shift+F10 while the page has the keyboard: at the focused element, else at the selection, else at
 // the top left corner of the page.
+context_menu_keyboard_after_build :: proc(app: ^App, tab: ^Tab) {
+	if tab.page == nil do return
+	Effect :: struct { app: ^App, tab: u64, tag: u32 }
+	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+	effect^ = {app, tab.id, tab.page.tag}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab != nil && tab.page != nil && tab.page.tag == effect.tag {
+				page_context_menu_keyboard(effect.app, tab)
+			}
+		})
+}
+
 page_context_menu_keyboard :: proc(app: ^App, t: ^Tab) {
 	wnd := active_window(app)
 	p   := t.page
@@ -255,10 +269,10 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if ui.menu_item("Redo", "Ctrl+Y", icon = lucide.REDO_2, disabled = !(mutable && forms.can_redo(f, h))).clicked { forms.edit(f, h, .History_Redo) }
 		ui.menu_separator()
 		if ui.menu_item("Cut", "Ctrl+X", icon = lucide.SCISSORS, disabled = !(mutable && has_sel && !pw)).clicked {
-			if page.dispatch_event(p, h, dom.Event { type = "cut", bubbles = true, cancelable = true }) { if s := forms.cut(f, h); s != "" { clip_set(s) } }
+			context_edit_after_build(app, t, h, .Cut)
 		}
 		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY, disabled = !(has_sel && !pw)).clicked {
-			if page.dispatch_event(p, h, dom.Event { type = "copy", bubbles = true, cancelable = true }) { if s := forms.copy_text(f, h); s != "" { clip_set(s) } }
+			context_edit_after_build(app, t, h, .Copy)
 		}
 		if ui.menu_item("Paste", "Ctrl+V", icon = lucide.CLIPBOARD_PASTE, disabled = !mutable).clicked {
 			cm := &window_own(app).ctx_menu
@@ -271,18 +285,26 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 	}
 	if r.link != "" {
 		sep(&groups)
-		if ui.menu_item("Open link", icon = lucide.LINK).clicked { navigate(app, t, (strings.clone(r.link, context.temp_allocator) or_else ""), p, user_activation = true); return }
-		if ui.menu_item("Open link in new tab", icon = lucide.EXTERNAL_LINK).clicked { open_in_new_tab(app, r.link, p) }
+		if ui.menu_item("Open link", icon = lucide.LINK).clicked { context_open_after_build(app, t, r.link, .Link); return }
+		if ui.menu_item("Open link in new tab", icon = lucide.EXTERNAL_LINK).clicked { context_open_after_build(app, t, r.link, .New_Tab) }
 		ui.menu_separator()
 		if ui.menu_item("Copy link address", icon = lucide.COPY).clicked { clip_set(r.link) }
 		if ui.menu_item("Copy link text", icon = lucide.TEXT_QUOTE, disabled = r.link_text == "").clicked { clip_set(r.link_text) }
 	}
 	if r.image != "" {
 		sep(&groups)
-		if ui.menu_item("Open image in new tab", icon = lucide.EXTERNAL_LINK).clicked { open_in_new_tab(app, r.image, p) }
-		if ui.menu_item("Save image as…", icon = lucide.SAVE).clicked { save_as(app, r.image, suggested_name(r.image, "image")) }
+		if ui.menu_item("Open image in new tab", icon = lucide.EXTERNAL_LINK).clicked { context_open_after_build(app, t, r.image, .New_Tab) }
+		if ui.menu_item("Save image as…", icon = lucide.SAVE).clicked { context_open_after_build(app, t, r.image, .Save_Image) }
 		view := page.image_view(p, r.image_node)
-		if ui.menu_item("Copy image", icon = lucide.FILE_IMAGE, disabled = !(view.state == .Ready && view.id != 0)).clicked { copy_image(app, view) }
+		if ui.menu_item("Copy image", icon = lucide.FILE_IMAGE, disabled = !(view.state == .Ready && view.id != 0)).clicked {
+			Effect :: struct { app: ^App, view: page.Image_View }
+			effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
+			effect^ = {app, {id = view.id, pixel_size = view.pixel_size}}
+			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+					effect := (^Effect)(data)
+					copy_image(effect.app, effect.view)
+				})
+		}
 		if ui.menu_item("Copy image address", icon = lucide.COPY).clicked { clip_set(r.image) }
 		if r.image_node == p.image_document.img && page.image_document_active(p) { // an image opened by itself (image_document_shell.odin)
 			ui.menu_separator()
@@ -292,10 +314,10 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 	}
 	if r.selection != "" && r.editable == base.NIL_HANDLE {
 		sep(&groups)
-		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY).clicked { copy_selection(app, t) }
+		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY).clicked { context_edit_after_build(app, t, base.NIL_HANDLE, .Selection) }
 		words := strings.trim_space(r.selection)
 		if ui.menu_item(fmt.temp("Search {} for “{}”###ctx_search", search_engine_name(app), short(words, 28)), icon = lucide.SEARCH).clicked {
-			open_in_new_tab(app, search_url(app, words), origin = .User)
+			context_open_after_build(app, t, search_url(app, words), .Search)
 		}
 		if app.sengines.list.count > 1 {
 			if ui.menu_submenu(fmt.temp("{}###ctx_search_with", i18n.tr("Search with")), icon = lucide.SEARCH) {
@@ -303,7 +325,9 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 
 				for e, i in collections.to_slice(&app.sengines.list) {
 					if i == def do continue
-					if ui.menu_item(fmt.temp("{}###ctx_sw_{}", e.name, i), icon = lucide.GLOBE).clicked { open_in_new_tab(app, search_url(app, words, i), origin = .User) }
+					if ui.menu_item(fmt.temp("{}###ctx_sw_{}", e.name, i), icon = lucide.GLOBE).clicked {
+						context_open_after_build(app, t, search_url(app, words, i), .Search)
+					}
 				}
 			}
 		}
@@ -335,6 +359,68 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		ui.menu_separator()
 		if ui.menu_item("Inspect", "Ctrl+Shift+I", icon = command_icon("view.devtools_elements")).clicked { devtools_inspect(app, t, r.target != base.NIL_HANDLE ?r.target: p.body); return }
 	}
+}
+
+@(private = "file")
+Context_Open :: enum { Link, New_Tab, Search, Save_Image }
+
+@(private = "file")
+Context_Edit :: enum { Cut, Copy, Paste, Selection }
+
+@(private = "file")
+context_edit_after_build :: proc(app: ^App, tab: ^Tab, field: base.Handle, kind: Context_Edit, text: string = "") {
+	Effect :: struct { app: ^App, tab: u64, tag: u32, field: base.Handle, kind: Context_Edit, text: string }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	owned := strings.clone(text, allocator) or { return }
+	effect^ = {app, tab.id, tab.page.tag, field, kind, owned}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.tag do return
+			if effect.kind == .Selection { copy_selection(effect.app, tab); return }
+			document := tab.page
+			field := effect.field
+			if document.formctl == nil || dom.get(document.doc, field) == nil do return
+			form := page.page_forms(document)
+			if effect.kind != .Copy && !forms.is_mutable(form, field) do return
+			if effect.kind != .Paste && forms.kind(form, field) == .Input && forms.input_type(form, field) == .Password do return
+			switch effect.kind {
+			case .Cut:
+				if page.dispatch_event(document, field, {type = "cut", bubbles = true, cancelable = true}) {
+					if copied := forms.cut(form, field); copied != "" { clip_set(copied) }
+				}
+			case .Copy:
+				if page.dispatch_event(document, field, {type = "copy", bubbles = true, cancelable = true}) {
+					if copied := forms.copy_text(form, field); copied != "" { clip_set(copied) }
+				}
+			case .Paste:
+				if page.dispatch_event(document, field, {type = "paste", bubbles = true, cancelable = true, data = effect.text}) {
+					forms.paste(form, field, effect.text)
+				}
+			case .Selection:
+			}
+		})
+}
+
+@(private = "file")
+context_open_after_build :: proc(app: ^App, tab: ^Tab, address: string, kind: Context_Open) {
+	Effect :: struct { app: ^App, tab: u64, tag: u32, address: string, kind: Context_Open }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	copied := strings.clone(address, allocator) or { return }
+	effect^ = {app, tab.id, tab.page.tag, copied, kind}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			tab := tab_find(effect.app, effect.tab)
+			if tab == nil || tab.page == nil || tab.page.tag != effect.tag do return
+			switch effect.kind {
+			case .Link: navigate(effect.app, tab, effect.address, tab.page, user_activation = true)
+			case .New_Tab: open_in_new_tab(effect.app, effect.address, tab.page)
+			case .Search: open_in_new_tab(effect.app, effect.address, origin = .User)
+			case .Save_Image: save_as(effect.app, effect.address, suggested_name(effect.address, "image"))
+			}
+		})
 }
 
 @(private = "file")
@@ -399,16 +485,14 @@ address_menu_items :: proc(app: ^App) {
 @(private = "file")
 context_menu_pastes :: proc(app: ^App, cm: ^Context_Menu_State) {
 	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_GO_ID)); ok {
-		target := (strings.clone(strings.trim_space(a.text), context.temp_allocator) or_else "")
-		if t := current_tab(app); t != nil && target != "" { navigate(app, t, address_or_search(app, target), origin = .User) }
+		if tab := current_tab(app); tab != nil { navigate_address_after_build(app, tab, a.text) }
 	}
 	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_PAGE_ID)); ok {
 		p, h := cm.paste_page, cm.paste_field
 		cm.paste_page, cm.paste_field = nil, base.NIL_HANDLE
 		t := current_tab(app)
 		if t == nil || p == nil || t.page != p || p.formctl == nil || dom.get(p.doc, h) == nil || !forms.is_mutable(page.page_forms(p), h) { return }
-		data := (strings.clone(a.text, context.temp_allocator) or_else "")
-		if page.dispatch_event(p, h, dom.Event { type = "paste", bubbles = true, cancelable = true, .data }) { forms.paste(page.page_forms(p), h, data) }
+		context_edit_after_build(app, t, h, .Paste, a.text)
 	}
 }
 
@@ -458,8 +542,23 @@ follow_link :: proc(app: ^App, t: ^Tab, href: string, link: base.Handle) {
 
 // `origin` and `from` as in navigate: the default is a document's choice, which gets no privilege (nav_trust.odin).
 open_in_new_tab :: proc(app: ^App, address: string, from: ^page.Page = nil, origin: Nav_Origin = Nav_Origin.Page) {
-	keep := (strings.clone(address, context.temp_allocator) or_else "")
-	tab_open(app, keep, from, origin)
+	Effect :: struct { app: ^App, address: string, from: u64, origin: Nav_Origin }
+	local := Effect {app, address, page.page_id(from) if from != nil else 0, origin}
+	effect := &local
+	if ui.frame_effects_deferred() {
+		allocator := ui.frame_effect_allocator()
+		effect = memory.new(Effect, allocator) or { return }
+		owned := strings.clone(address, allocator) or { return }
+		effect^ = local
+		effect.address = owned
+	}
+	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			from := page.page_by_id(effect.from)
+			if effect.from != 0 && from == nil do return
+			keep := strings.clone(effect.address, context.temp_allocator) or { return }
+			tab_open(effect.app, keep, from, effect.origin)
+		})
 }
 
 close_other_tabs :: proc(app: ^App, keep: int) {
@@ -525,8 +624,8 @@ clean_file_name :: proc(s: string) -> string {
 
 	for r in s {
 		switch r {
-		case '\\', '/', ':', '*', '?', '"', '<', '>', '|': strings.builder_write_rune(&sb, rune(u32('_')))
-		case: if r >= 32 { strings.builder_write_rune(&sb, rune(u32(r))) }
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|': _, _ = strings.builder_write_rune(&sb, rune(u32('_')))
+		case: if r >= 32 { _, _ = strings.builder_write_rune(&sb, rune(u32(r))) }
 		}
 	}
 
@@ -558,10 +657,15 @@ save_data_as :: proc(app: ^App, suggested: string, data: []byte) {
 @(private = "file")
 save_dialog_start :: proc(app: ^App, job: ^Save_Job) {
 	job.owner = active_window(app).win
-	if !host.run_dialog(&app.dialogs, save_dialog_work, save_dialog_done, job, proc(data: rawptr) { save_job_free((^Save_Job)(data)) }) {
-		announce(app, .Bad, "The Save dialog could not open")
-		save_job_free(job)
-	}
+	ui.frame_effect(nil, job, proc(data: rawptr) {
+			job := (^Save_Job)(data)
+			app := job.app
+			if active_window(app).win != job.owner { save_job_free(job); return }
+			if !host.run_dialog(&app.dialogs, save_dialog_work, save_dialog_done, job, proc(data: rawptr) { save_job_free((^Save_Job)(data)) }) {
+				announce(app, .Bad, "The Save dialog could not open")
+				save_job_free(job)
+			}
+		})
 }
 
 @(private = "file")

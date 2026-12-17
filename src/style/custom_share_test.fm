@@ -14,12 +14,12 @@ TW_VARS :: #config(TW_VARS, 100)
 @(private = "file")
 tailwind_like_css :: proc() -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, ":root { --brand: #123456 }\n*, ::before, ::after {")
+	_, _ = strings.builder_write_string(&b, ":root { --brand: #123456 }\n*, ::before, ::after {")
 
-	for i in 0..<TW_VARS { fmt.write(&b, " --tw-v{}: initial;", i) }
+	for i in 0..<TW_VARS { _, _ = fmt.write(&b, " --tw-v{}: initial;", i) }
 
-	strings.builder_write_string(&b, " }\n.ring { --tw-v7: 3px; outline-width: var(--tw-v7, 1px) }\n")
-	strings.builder_write_string(&b, "p { color: var(--brand); margin-top: var(--tw-v3, 2px) }\n")
+	_, _ = strings.builder_write_string(&b, " }\n.ring { --tw-v7: 3px; outline-width: var(--tw-v7, 1px) }\n")
+	_, _ = strings.builder_write_string(&b, "p { color: var(--brand); margin-top: var(--tw-v3, 2px) }\n")
 	return strings.to_string(&b)
 }
 

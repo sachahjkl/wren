@@ -28,9 +28,9 @@ fmt :: #import "std:format"
 @(private = "file")
 sidebar_page :: proc() -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, `<!doctype html><meta charset=utf-8><title>mq</title><style>body{margin:0}p{font:16px sans-serif}@media (max-width:700px){p{font-size:20px;color:#a00}}@media (max-width:600px){p{font-size:24px}}</style><body>`)
+	_, _ = strings.builder_write_string(&b, `<!doctype html><meta charset=utf-8><title>mq</title><style>body{margin:0}p{font:16px sans-serif}@media (max-width:700px){p{font-size:20px;color:#a00}}@media (max-width:600px){p{font-size:24px}}</style><body>`)
 
-	for _ in 0..<PARAGRAPHS { strings.builder_write_string(&b, "<p>Some text that wraps differently at every width of the page, again and again.</p>") }
+	for _ in 0..<PARAGRAPHS { _, _ = strings.builder_write_string(&b, "<p>Some text that wraps differently at every width of the page, again and again.</p>") }
 
 	return strings.to_string(&b)
 }

@@ -131,7 +131,7 @@ read_full_pipe :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 		total += n
 	}
 
-	return total, .None
+	return total
 }
 
 // One request and its answer (the helper answers in order).

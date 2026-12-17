@@ -83,7 +83,7 @@ check :: proc(api: ^Api) {
 			diag(api, m.pos, "module {} is declared twice (first at {}:{}); use 'partial module' to extend it", m.name, prev.file, prev.pos.line)
 			continue
 		}
-		collections.set(&by_name, m.name, m)
+		_ = collections.set(&by_name, m.name, m)
 		m.exposed = {.Window}
 		if a, ok := attr_find(m.attrs, "Exposed"); ok { m.exposed = realms_of(api, a) }
 
@@ -110,8 +110,8 @@ check :: proc(api: ^Api) {
 				diag(api, d.pos, "duplicate type {} (first declared at {}:{})", d.name, prev.pos.file, prev.pos.line)
 				continue
 			}
-			collections.set(&api.types, d.name, d)
-			if d.kind == .Callback { collections.append(&api.callbacks, d) }
+			_ = collections.set(&api.types, d.name, d)
+			if d.kind == .Callback { _ = collections.append(&api.callbacks, d) }
 		}
 	}
 
@@ -124,8 +124,8 @@ check :: proc(api: ^Api) {
 			case .Enum, .Flags: check_enum(api, d)
 			case .Struct: check_struct(api, d)
 			case .Callback: check_signature(api, d)
-			case .Export: check_signature(api, d); collections.append(&api.exports, d)
-			case .Function: check_signature(api, d); collections.append(&api.functions, d)
+			case .Export: check_signature(api, d); _ = collections.append(&api.exports, d)
+			case .Function: check_signature(api, d); _ = collections.append(&api.functions, d)
 			}
 		}
 	}
@@ -142,19 +142,19 @@ check :: proc(api: ^Api) {
 				diag(api, d.pos, "duplicate import {} (first declared at {}:{})", key, prev.pos.file, prev.pos.line)
 				continue
 			}
-			collections.set(&seen_import, key, d)
+			_ = collections.set(&seen_import, key, d)
 		}
 
 		if prev, dup := collections.get(&seen_host, d.host_name); dup {
 			diag(api, d.pos, "two functions are implemented by {} (the other at {}:{}): rename one or set [Host=...]", d.host_name, prev.pos.file, prev.pos.line)
 		} else {
-			collections.set(&seen_host, d.host_name, d)
+			_ = collections.set(&seen_host, d.host_name, d)
 		}
 	}
 
 	for d in collections.to_slice(&api.exports) {
 		if prev, dup := collections.get(&seen_export, d.name); dup { diag(api, d.pos, "duplicate export {} (first at {}:{})", d.name, prev.pos.file, prev.pos.line) }
-		collections.set(&seen_export, d.name, d)
+		_ = collections.set(&seen_export, d.name, d)
 	}
 }
 
@@ -234,7 +234,7 @@ check_enum :: proc(api: ^Api, d: ^Decl) {
 
 	for &m, i in d.members {
 		if (collections.get(&names, m.name) or_else {}) { diag(api, m.pos, "duplicate member {}.{}", d.name, m.name) }
-		collections.set(&names, m.name, true)
+		_ = collections.set(&names, m.name, true)
 		if d.kind == .Flags {
 			if m.has_value { diag(api, m.pos, "flags members are bits in order: {}.{} cannot have a value", d.name, m.name) }
 			m.value = i64(i)
@@ -244,7 +244,7 @@ check_enum :: proc(api: ^Api, d: ^Decl) {
 		if !m.has_value { m.value = next }
 		if m.value < lo || m.value > hi { diag(api, m.pos, "{}.{} = {} does not fit in {}", d.name, m.name, m.value, d.base.name) }
 		if other, dup := collections.get(&values, m.value); dup { diag(api, m.pos, "{}.{} has the value of {}.{} ({})", d.name, m.name, d.name, other, m.value) }
-		collections.set(&values, m.value, m.name)
+		_ = collections.set(&values, m.value, m.name)
 		next = m.value + 1
 	}
 }
@@ -256,7 +256,7 @@ check_struct :: proc(api: ^Api, d: ^Decl) {
 
 	for &f in d.fields {
 		if (collections.get(&names, f.name) or_else {}) { diag(api, f.pos, "duplicate field {}.{}", d.name, f.name) }
-		collections.set(&names, f.name, true)
+		_ = collections.set(&names, f.name, true)
 		if !resolve(api, &f.type) do continue
 		if f.type.seq || !is_scalar(f.type.kind) {
 			diag(api, f.pos, "field {}.{}: a struct holds numbers, bools, enums, flags and handles only", d.name, f.name)
@@ -308,7 +308,7 @@ check_signature :: proc(api: ^Api, d: ^Decl) {
 
 	for &p in d.params {
 		if (collections.get(&names, p.name) or_else {}) { diag(api, p.pos, "{}: duplicate parameter {}", d.name, p.name); ok = false }
-		collections.set(&names, p.name, true)
+		_ = collections.set(&names, p.name, true)
 		if p.name == "c" || p.name == "a" || p.name == "f" || strings.has_prefix(p.name, "_") {
 			diag(api, p.pos, "{}: parameter name {} is reserved", d.name, p.name)
 			ok = false
@@ -364,7 +364,7 @@ check_signature :: proc(api: ^Api, d: ^Decl) {
 		if len(a.values) == 0 { diag(api, a.pos, "[On] lists the interfaces of {}", d.name) }
 		list := collections.array_make(string, 0, context.allocator)
 
-		for iface in a.values { collections.append(&list, (strings.concatenate([]string { iface, "_", d.name }, context.allocator) or_else "")) }
+		for iface in a.values { _ = collections.append(&list, (strings.concatenate([]string { iface, "_", d.name }, context.allocator) or_else "")) }
 
 		d.imports   = collections.to_slice(&list)
 		d.host_name = (strings.concatenate([]string {d.module.name, "_", d.name}, context.allocator) or_else "")
@@ -397,28 +397,28 @@ compute_abi :: proc(d: ^Decl) {
 		t := p.type
 		switch {
 		case t.seq, t.kind == .String, t.kind == .Usv_String, t.kind == .Bytes:
-			collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
+			_ = collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
 		case t.kind == .Struct:
-			for f in t.decl.fields { collections.append(&a.params, abi_of_scalar(f.type)) }
+			for f in t.decl.fields { _ = collections.append(&a.params, abi_of_scalar(f.type)) }
 		case:
-			collections.append(&a.params, abi_of_scalar(t))
+			_ = collections.append(&a.params, abi_of_scalar(t))
 		}
 	}
 
 	r := d.result
 	switch {
 	case r.kind == .Void:
-		if d.raises { a.status = true; collections.append(&a.results, Abi_Kind.I32) }
+		if d.raises { a.status = true; _ = collections.append(&a.results, Abi_Kind.I32) }
 	case r.kind == .String || r.kind == .Usv_String || r.kind == .Bytes:
 		a.out_string = true
-		collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
-		collections.append(&a.results, Abi_Kind.P)
+		_ = collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
+		_ = collections.append(&a.results, Abi_Kind.P)
 	case r.kind == .Struct || d.raises:
 		a.ret_ptr = true
-		collections.append(&a.params, Abi_Kind.P)
-		if d.raises { a.status = true; collections.append(&a.results, Abi_Kind.I32) }
+		_ = collections.append(&a.params, Abi_Kind.P)
+		if d.raises { a.status = true; _ = collections.append(&a.results, Abi_Kind.I32) }
 	case:
-		collections.append(&a.results, abi_of_scalar(r))
+		_ = collections.append(&a.results, abi_of_scalar(r))
 	}
 }
 
@@ -467,7 +467,7 @@ struct_layout :: proc(d: ^Decl, offsets: ^collections.Array(int)) -> (size: int,
 	for f in d.fields {
 		s   := mem_size(f.type)
 		size = (size + s - 1) / s * s
-		if offsets != nil { collections.append(offsets, size) }
+		if offsets != nil { _ = collections.append(offsets, size) }
 		size += s
 		align = max(align, s)
 	}

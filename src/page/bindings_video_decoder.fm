@@ -58,7 +58,7 @@ api_host_video_decoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32
 	d.error_cb, d.error_user   = error_cb, u32(error_user)
 	d.state = .Unconfigured
 	d.self  = object_create(p, &video_decoder_vt, d, c.owner)
-	return d.self, .None
+	return d.self
 }
 
 // VideoDecoder.isConfigSupported(config): honest. Parses the codec string; checks src/media's support for that codec

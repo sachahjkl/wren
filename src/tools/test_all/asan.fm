@@ -85,8 +85,8 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 		if strings.has_suffix(tok, ".lib") && !strings.contains(tok, "clang_rt") {
 			lib := dynamic_crt(tok)
 			if !collections.has(&seen, lib) {
-				collections.set(&seen, lib, true)
-				collections.append(&libs, (strings.clone(lib, context.allocator) or_else ""))
+				_ = collections.set(&seen, lib, true)
+				_ = collections.append(&libs, (strings.clone(lib, context.allocator) or_else ""))
 			}
 		}
 	}
@@ -122,14 +122,14 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 	entries, err := os.read_directory(objects, context.temp_allocator)
 	if err != .None do return ""
 	link := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&link, []string {tools.link, "/nologo"})
+	_ = collections.append_slice(&link, []string {tools.link, "/nologo"})
 
-	for e in entries { if strings.has_suffix(e.name, ".obj") { collections.append(&link, e.fullpath) } }
+	for e in entries { if strings.has_suffix(e.name, ".obj") { _ = collections.append(&link, e.fullpath) } }
 
-	collections.append_slice(&link, []string {fmt.temp("/OUT:{}", program), "/DEBUG", fmt.temp("/SUBSYSTEM:{}", subsystem), "/MACHINE:X64", "/INCREMENTAL:NO", "/FORCE:MULTIPLE", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/NODEFAULTLIB:libvcruntime", "/DEFAULTLIB:msvcrt"})
-	collections.append_slice(&link, tools.libpaths)
-	collections.append_slice(&link, []string {tools.runtime_lib, tools.thunk_lib})
-	collections.append_slice(&link, tools.libs)
+	_ = collections.append_slice(&link, []string {fmt.temp("/OUT:{}", program), "/DEBUG", fmt.temp("/SUBSYSTEM:{}", subsystem), "/MACHINE:X64", "/INCREMENTAL:NO", "/FORCE:MULTIPLE", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/NODEFAULTLIB:libvcruntime", "/DEFAULTLIB:msvcrt"})
+	_ = collections.append_slice(&link, tools.libpaths)
+	_ = collections.append_slice(&link, []string {tools.runtime_lib, tools.thunk_lib})
+	_ = collections.append_slice(&link, tools.libs)
 	if run(collections.to_slice(&link)) != 0 do return ""
 	return program
 }
@@ -165,7 +165,7 @@ task_asan_package :: proc(t: ^Task_Run) -> bool {
 
 asan_steps :: proc(t: ^collections.Array(Step), cfg: ^Config) {
 	for pkg in ASAN_PACKAGES {
-		collections.append(t, Step {name = fmt.to_string("unit tests under AddressSanitizer: {} (overflows, use after free, double frees)", pkg), actions = slice_of(Task {"asan", task_asan_package, pkg}), marks = {.Asan}, needs = COMMON_NEEDS, inputs = .Tree, limit = suite_limit(cfg)})
+		_ = collections.append(t, Step {name = fmt.to_string("unit tests under AddressSanitizer: {} (overflows, use after free, double frees)", pkg), actions = slice_of(Task {"asan", task_asan_package, pkg}), marks = {.Asan}, needs = COMMON_NEEDS, inputs = .Tree, limit = suite_limit(cfg)})
 	}
 }
 
@@ -190,8 +190,8 @@ asan_by_hand :: proc(cfg: ^Config) -> bool {
 	if h.packages != "" {
 		for pkg in (strings.split(h.packages, ",", context.allocator) or_else nil) {
 			flags := collections.array_make(string, 0, context.allocator)
-			collections.append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
-			if h.names != "" { collections.append_slice(&flags, []string { "--define", fmt.to_string("ODIN_TEST_NAMES={}", h.names) }) }
+			_ = collections.append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
+			if h.names != "" { _ = collections.append_slice(&flags, []string { "--define", fmt.to_string("ODIN_TEST_NAMES={}", h.names) }) }
 			built := asan_build(run_it, "test", fmt.temp("src/{}", pkg), fmt.temp("{}_asan_test", pkg), collections.to_slice(&flags), "CONSOLE", tools)
 			if built == "" || tooling.run({ command = { built }, env = { ASAN_OPTIONS } }) != 0 { failed += 1; _ = os.write_standard_output(fmt.to_string("FAIL unit tests of {} under AddressSanitizer\n", pkg)) } else { _ = os.write_standard_output(fmt.to_string("PASS unit tests of {} under AddressSanitizer\n", pkg)) }
 		}

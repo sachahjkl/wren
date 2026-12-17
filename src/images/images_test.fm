@@ -256,8 +256,8 @@ decoding_threads :: proc(t: ^testing.T) {
 	defer { for j in collections.to_slice(&st.done) { job_free(j) }; collections.destroy(&st.done); collections.destroy(&st.order) }
 	port := port_open(&loop, proc(user: rawptr, j: ^Job) {
 			s := (^Pool_Test)(user)
-			collections.append(&s.done, j)
-			collections.append(&s.order, j.tag)
+			_ = collections.append(&s.done, j)
+			_ = collections.append(&s.order, j.tag)
 		}, rawptr(&st))
 	testing.expect(t, port != 0, "port")
 	blob := blob_make(read(t, "anim.gif"))
@@ -301,7 +301,7 @@ decoding_threads :: proc(t: ^testing.T) {
 	nothing: Nothing
 	testing.expect(t, base.await(&nothing, proc(_: ^Nothing) -> bool { return decoder_threads() == 0 }), "the idle thread ended")
 	testing.expect_value(t, decoder_threads(), 0)
-	port2  := port_open(&loop, proc(user: rawptr, j: ^Job) { collections.append(&(^Pool_Test)(user).done, j) }, rawptr(&st))
+	port2  := port_open(&loop, proc(user: rawptr, j: ^Job) { _ = collections.append(&(^Pool_Test)(user).done, j) }, rawptr(&st))
 	before := st.done.count
 	testing.expect(t, submit(port2, job_make(.Decode, blob, opts(), tag = 50)) != 0)
 
@@ -509,7 +509,7 @@ jobs_cancelled_at_random_moments :: proc(t: ^testing.T) {
 			kind := next(&rng) % 3 == 0 ?Job_Kind.Probe: Job_Kind.Decode
 			id   := submit(port, job_make(kind, blob, opts(), priority = i32(next(&rng) % 5)))
 			testing.expect(t, id != 0)
-			collections.append(&held, id)
+			_ = collections.append(&held, id)
 		}
 
 		switch next(&rng) % 4 {

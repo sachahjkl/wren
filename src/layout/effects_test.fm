@@ -112,7 +112,7 @@ transformed_rows_in_scrolled_container :: proc(t: ^testing.T) {
 <div id=wrap style="position:absolute;top:0;left:0;width:100%;transform:translateY(1000px)"><div id=row style="height:20px">row</div></div>
 <div style="height:100000px;width:1px"></div></div></body>`)
 	defer fixture_unload(f)
-	collections.set(&f.l.scroll, el(f, "vp"), {0, 1000})
+	_ = collections.set(&f.l.scroll, el(f, "vp"), {0, 1000})
 
 	for pass in 0..<2 {
 		v     := view_make(&f.l, f.vp, 0)

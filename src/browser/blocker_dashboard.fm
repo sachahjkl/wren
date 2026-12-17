@@ -193,6 +193,7 @@ blocker_page :: proc(app: ^App, t: ^Tab) {
 				if ui.tabs("###bd_tabs", labels, nil, &app.dash.tab) {
 					a := fmt.temp("about:blocker#{}", DASH_NAMES[Dash_Tab(app.dash.tab)])
 					memory.free(t.url, context.allocator); t.url = (strings.clone(a, context.allocator) or_else "")
+					urlbar_tabs_changed(app)
 				}
 			}
 			ui.next({width = ui.fill(), height = ui.fill()})
@@ -252,7 +253,7 @@ tab_settings :: proc(app: ^App, _: ^Tab) {
 			ui.next({width = ui.px(em * 9), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 			if ui.dropdown("###bs_interval", opts, &sel) { config.set_from_string(&app.prefs, "blocker.update.interval_hours", fmt.temp("{}", hours[sel]), .User) }
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("bs_update_now", i18n.tr("Update now"), lucide.REFRESH_CW, { intent = .Primary, tip = i18n.tr("Ask every enabled list for a newer version now"), width = ui.px(em * 8) }).clicked { blocker.updater_round(b, true) }
+			if ui.button("bs_update_now", i18n.tr("Update now"), lucide.REFRESH_CW, { intent = .Primary, tip = i18n.tr("Ask every enabled list for a newer version now"), width = ui.px(em * 8) }).clicked { dash_lists_update(b, true) }
 			ui.space(ui.CONTROL_GAP)
 			if ui.tags("weak") { ui.next({ width = ui.fill(), height = ui.pct(1) }); ui.label(tid(b.upd.status != "" ?b.upd.status: (b.upd.last_round > 0 ?fmt.temp(i18n.tr("last check {}"), fmt_date(b.upd.last_round)): i18n.tr("no check yet")), "bs_upd_st")) }
 		}
@@ -268,7 +269,7 @@ tab_settings :: proc(app: ^App, _: ^Tab) {
 			ui.space(ui.CONTROL_GAP)
 			if ui.button("bs_import", i18n.tr("Import…"), lucide.FOLDER_INPUT, { tip = i18n.tr("Load a configuration file (replaces the lists chosen, rules, sites and filters)"), width = ui.px(em * 8) }).clicked { dash_import(app) }
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("bs_reset_stats", i18n.tr("Reset statistics"), lucide.ROTATE_CCW, { intent = .Danger, width = ui.px(em * 10) }).clicked { b.totals = { since = blocker.unix_ms() / 1000 }; blocker.conf_save(b) }
+			if ui.button("bs_reset_stats", i18n.tr("Reset statistics"), lucide.ROTATE_CCW, { intent = .Danger, width = ui.px(em * 10) }).clicked { b.totals = { since = blocker.unix_ms() / 1000 }; dash_config_save(b) }
 			ui.space(ui.CONTROL_GAP)
 			if ui.tags("weak") { ui.next({ width = ui.fill(), height = ui.pct(1) }); ui.label(tid(app.dash.status, "bs_conf_st")) }
 		}
@@ -295,6 +296,24 @@ group_title :: proc(group: string) -> string {
 	return group
 }
 
+dash_config_save :: proc(b: ^blocker.Blocker) {
+	ui.frame_effect(b, b, proc(data: rawptr) { blocker.conf_save((^blocker.Blocker)(data)) })
+}
+
+@(private = "file")
+dash_lists_rebuild :: proc(b: ^blocker.Blocker) {
+	ui.frame_effect(b, b, proc(data: rawptr) { blocker.rebuild((^blocker.Blocker)(data)) })
+}
+
+@(private = "file")
+dash_lists_update :: proc(b: ^blocker.Blocker, force: bool) {
+	if force {
+		ui.frame_effect(b, b, proc(data: rawptr) { blocker.updater_round((^blocker.Blocker)(data), true) })
+	} else {
+		ui.frame_effect(b, b, proc(data: rawptr) { blocker.updater_round((^blocker.Blocker)(data), false) })
+	}
+}
+
 @(private = "file")
 tab_lists :: proc(app: ^App, _: ^Tab) {
 	em := ui.font_size()
@@ -303,9 +322,9 @@ tab_lists :: proc(app: ^App, _: ^Tab) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * BLOCKER_ROW_H_EM))})
 	if ui.row(.Center) {
 		ui.space(ui.PAGE_MARGIN)
-		if ui.button("bl_update", i18n.tr("Update now"), lucide.REFRESH_CW, { intent = .Primary, width = ui.px(em * 8) }).clicked { blocker.updater_round(b, true) }
+		if ui.button("bl_update", i18n.tr("Update now"), lucide.REFRESH_CW, { intent = .Primary, width = ui.px(em * 8) }).clicked { dash_lists_update(b, true) }
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("bl_apply", i18n.tr("Apply"), lucide.CHECK, { intent = .Success, tip = i18n.tr("Rebuild the filter index from the lists switched on"), width = ui.px(em * 6) }).clicked { blocker.rebuild(b) }
+		if ui.button("bl_apply", i18n.tr("Apply"), lucide.CHECK, { intent = .Success, tip = i18n.tr("Rebuild the filter index from the lists switched on"), width = ui.px(em * 6) }).clicked { dash_lists_rebuild(b) }
 		ui.space(ui.CONTROL_GAP)
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.pct(1)})
@@ -326,8 +345,9 @@ tab_lists :: proc(app: ^App, _: ^Tab) {
 					ui.next({width = ui.px(em * 25), height = ui.pct(1)})
 					if ui.checkbox(fmt.temp("###lc_{}", l.id), l.title, &v) {
 						l.enabled = v
-						blocker.conf_save(b)
-						if v { blocker.updater_round(b, false); blocker.rebuild(b) } else { blocker.rebuild(b) }
+						dash_config_save(b)
+						if v { dash_lists_update(b, false) }
+						dash_lists_rebuild(b)
 					}
 					cell(l.rules > 0 ?fmt.temp("{}", l.rules): "–", fmt.temp("lr_{}", l.id), em * 5.5, true, .Right)
 					cell(l.size > 0 ?fmt_bytes(l.size): "–", fmt.temp("ls_{}", l.id), em * 5.5, true, .Right)
@@ -346,10 +366,17 @@ tab_lists :: proc(app: ^App, _: ^Tab) {
 					l_err := l.error != ""
 					if l_err { ui.label(fmt.to_string("{}###le_{}", status, l.id, allocator = ui.frame_allocator())) } else if ui.tags("weak") { ui.label(fmt.to_string("{}###le_{}", status, l.id, allocator = ui.frame_allocator())) }
 					if l.custom && ui.button((strings.concatenate([]string { "###", fmt.temp("lx_{}", l.id) }, ui.frame_allocator()) or_else ""), i18n.tr("Remove"), lucide.TRASH_2, { intent = .Danger, width = ui.px(em * 6) }).clicked {
-						id := (strings.clone(l.id, context.temp_allocator) or_else "")
-						blocker.list_remove(b, id)
-						blocker.conf_save(b)
-						blocker.rebuild(b)
+						Effect :: struct { blocker: ^blocker.Blocker, id: string }
+						allocator := ui.frame_effect_allocator()
+						effect := memory.new(Effect, allocator) or { return }
+						id := strings.clone(l.id, allocator) or { return }
+						effect^ = {b, id}
+						ui.frame_effect(b, effect, proc(data: rawptr) {
+								effect := (^Effect)(data)
+								blocker.list_remove(effect.blocker, effect.id)
+								blocker.conf_save(effect.blocker)
+								blocker.rebuild(effect.blocker)
+							})
 						break
 					}
 					ui.space(ui.PAGE_MARGIN)
@@ -373,8 +400,8 @@ tab_lists :: proc(app: ^App, _: ^Tab) {
 				if ui.button("bl_cadd", i18n.tr("Add list"), lucide.PLUS, { intent = .Success, width = ui.px(em * 7) }).clicked || (res.committed && valid) {
 					blocker.list_add_custom(b, strings.trim_space(ui.line_edit_string(&app.dash.custom_name)), url)
 					ui.line_edit_clear(&app.dash.custom_url); ui.line_edit_clear(&app.dash.custom_name)
-					blocker.conf_save(b)
-					blocker.updater_round(b, false)
+					dash_config_save(b)
+					dash_lists_update(b, false)
 				}
 			}
 		}
@@ -415,8 +442,8 @@ diagnose :: proc(text: string) {
 		if p.kind == .None {
 			ignored += 1
 			msg     := fmt.to_string(i18n.tr("line number, the line", "line {}: not understood or not supported: {}"), line_no, t[:min(len(t), 70)], allocator = context.allocator)
-			if diags.count < 8 { collections.append(&diags, msg) }
-			collections.set(&the_app.dash.my_errors, para, (strings.clone(i18n.tr("not understood or not supported (uBlock Origin ignores it too)"), context.allocator) or_else ""))
+			if diags.count < 8 { _ = collections.append(&diags, msg) }
+			_ = collections.set(&the_app.dash.my_errors, para, (strings.clone(i18n.tr("not understood or not supported (uBlock Origin ignores it too)"), context.allocator) or_else ""))
 		} else { valid += 1 }
 	}
 
@@ -482,8 +509,8 @@ dash_apply_filters :: proc(app: ^App) {
 	memory.free(b.conf.my_filters, context.allocator)
 	b.conf.my_filters = (strings.clone(ui.text_edit_string(&app.dash.my), context.allocator) or_else "")
 	app.dash.my_dirty = false
-	blocker.conf_save(b)
-	blocker.rebuild(b)
+	dash_config_save(b)
+	dash_lists_rebuild(b)
 	announce(app, .Good, i18n.tr("Filters applied"))
 }
 
@@ -564,7 +591,7 @@ tab_my_rules :: proc(app: ^App, _: ^Tab) {
 blocker_rules_saved :: proc() {
 	the_app.bl.b.dyn.version += 1
 	the_app.bl.b.conf_ver    += 1
-	blocker.conf_save(&the_app.bl.b)
+	dash_config_save(&the_app.bl.b)
 	blocker.touch(&the_app.bl.b)
 }
 
@@ -586,7 +613,15 @@ tab_whitelist :: proc(app: ^App, _: ^Tab) {
 		if i := strings.index_any(host, "/?#"); i >= 0 { host = host[:i] }
 		if ui.disabled(host == "") {
 			if ui.button("wl_btn", i18n.tr("Add"), lucide.PLUS, { intent = .Success, width = ui.px(em * 5) }).clicked || (res.committed && host != "") {
-				blocker.site_toggle(b, (strings.clone(host, context.temp_allocator) or_else ""), .Off, true)
+				Effect :: struct { blocker: ^blocker.Blocker, host: string }
+				allocator := ui.frame_effect_allocator()
+				effect := memory.new(Effect, allocator) or { return }
+				copied := strings.clone(host, allocator) or { return }
+				effect^ = {b, copied}
+				ui.frame_effect(b, effect, proc(data: rawptr) {
+						effect := (^Effect)(data)
+						blocker.site_toggle(effect.blocker, effect.host, .Off, true)
+					})
 				ui.line_edit_clear(&app.dash.wl_add)
 			}
 		}
@@ -597,7 +632,7 @@ tab_whitelist :: proc(app: ^App, _: ^Tab) {
 	if ui.scroll_y("###wl_scroll") {
 		hosts := collections.array_make(string, 0, context.temp_allocator)
 
-		for _me in b.conf.sites.entries { if _me.state != .Occupied do continue; collections.append(&hosts, _me.key) }
+		for _me in b.conf.sites.entries { if _me.state != .Occupied do continue; _ = collections.append(&hosts, _me.key) }
 
 		slice_sort_strings(collections.to_slice(&hosts))
 		any := false
@@ -612,14 +647,14 @@ tab_whitelist :: proc(app: ^App, _: ^Tab) {
 				cell(h, fmt.temp("wlh_{}", i), em * 24)
 				flags := collections.array_make(string, 0, context.temp_allocator)
 
-				for fl in blocker.Site_Flag { if fl in f { collections.append(&flags, blocker.SITE_FLAG_NAMES[fl]) } }
+				for fl in blocker.Site_Flag { if fl in f { _ = collections.append(&flags, blocker.SITE_FLAG_NAMES[fl]) } }
 
 				cell(.Off in f ?i18n.tr("filtering off"): (strings.join(collections.to_slice(&flags), ", ", context.temp_allocator) or_else ""), fmt.temp("wlf_{}", i), em * 40, true)
 				ui.next({width = ui.fill(), height = ui.pct(1)})
 				ui.spacer(ui.fill())
 				if remove_cross(fmt.temp("###wlx_{}", i), true, em, i18n.tr("Remove this site")).clicked {
 					blocker.site_set_flags(b, h, {})
-					blocker.conf_save(b)
+					dash_config_save(b)
 					break
 				}
 			}
@@ -772,21 +807,31 @@ journal_menu_items :: proc(app: ^App, _: ^Tab) {
 		announce(app, .Good, fmt.temp(i18n.tr("Rule added: * {} * allow"), host))
 	}
 	ui.menu_separator()
-	if ui.menu_item(i18n.tr("Open the document"), disabled = e.doc == "", icon = lucide.EXTERNAL_LINK).clicked { tab_open(app, (strings.clone(e.doc, context.temp_allocator) or_else ""), origin = .Replay) }
+	if ui.menu_item(i18n.tr("Open the document"), disabled = e.doc == "", icon = lucide.EXTERNAL_LINK).clicked {
+		Effect :: struct { app: ^App, address: string }
+		allocator := ui.frame_effect_allocator()
+		effect := memory.new(Effect, allocator) or { return }
+		address := strings.clone(e.doc, allocator) or { return }
+		effect^ = {app, address}
+		ui.frame_effect(b, effect, proc(data: rawptr) {
+				effect := (^Effect)(data)
+				tab_open(effect.app, effect.address, origin = .Replay)
+			})
+	}
 }
 
 dash_add_filter :: proc(app: ^App, line: string) {
 	b  := &app.bl.b
 	sb := strings.builder_make(0, context.allocator)
-	strings.builder_write_string(&sb, b.conf.my_filters)
-	if b.conf.my_filters != "" && !strings.has_suffix(b.conf.my_filters, "\n") { strings.builder_write_byte(&sb, '\n') }
-	strings.builder_write_string(&sb, line)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, b.conf.my_filters)
+	if b.conf.my_filters != "" && !strings.has_suffix(b.conf.my_filters, "\n") { _ = strings.builder_write_byte(&sb, '\n') }
+	_, _ = strings.builder_write_string(&sb, line)
+	_ = strings.builder_write_byte(&sb, '\n')
 	memory.free(b.conf.my_filters, context.allocator)
 	b.conf.my_filters  = strings.to_string(&sb)
 	app.dash.my_loaded = false
-	blocker.conf_save(b)
-	blocker.rebuild(b)
+	dash_config_save(b)
+	dash_lists_rebuild(b)
 	announce(app, .Good, fmt.temp(i18n.tr("Filter added to My filters: {}"), line))
 }
 

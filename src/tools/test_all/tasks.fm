@@ -72,7 +72,7 @@ task_octane :: proc(t: ^Task_Run) -> bool {
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		text := line
 		if k := strings.index_byte(text, '#'); k >= 0 { text = text[:k] }
-		if fields := (strings.fields(text, context.temp_allocator) or_else nil); len(fields) > 0 { collections.append(&names, fields[0]) }
+		if fields := (strings.fields(text, context.temp_allocator) or_else nil); len(fields) > 0 { _ = collections.append(&names, fields[0]) }
 	}
 
 	return tooling.octane_fetch(tooling.OCTANE_DIR, collections.to_slice(&names), t.log)
@@ -185,7 +185,7 @@ task_license_tool :: proc(t: ^Task_Run) -> bool {
 	body := strings.builder_make(0, context.temp_allocator)
 	rest := string(data)
 
-	for line in strings.lines_iterator(&rest) { if !strings.has_prefix(line, "#") { strings.builder_write_string(&body, strings.trim_right(line, "\r")) } }
+	for line in strings.lines_iterator(&rest) { if !strings.has_prefix(line, "#") { _, _ = strings.builder_write_string(&body, strings.trim_right(line, "\r")) } }
 
 	line := transmute([]u8) strings.to_string(&body)
 	dot  := strings.index_byte(string(line), '.')

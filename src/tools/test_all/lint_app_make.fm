@@ -62,7 +62,7 @@ scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use
 
 			for r in rules { if r.type == name && r.owner == path { owned = true } }
 
-			if !owned { collections.append(found, App_Make_Use { (strings.clone(path, allocator) or_else ""), n, name }) }
+			if !owned { _ = collections.append(found, App_Make_Use { (strings.clone(path, allocator) or_else ""), n, name }) }
 		}
 	}
 }
@@ -115,7 +115,7 @@ lint_app_make :: proc(log: string = "") -> bool {
 
 		for r in rules { if r.type == u.name { use = r.use } }
 
-		fmt.write(&out, "{}:{}: new({}): use {} (src/browser/app_make.fm): one built by hand misses the invariants of the browser's\n", u.path, u.line, u.name, use)
+		_, _ = fmt.write(&out, "{}:{}: new({}): use {} (src/browser/app_make.fm): one built by hand misses the invariants of the browser's\n", u.path, u.line, u.name, use)
 	}
 
 	tooling.say(log, strings.to_string(&out))

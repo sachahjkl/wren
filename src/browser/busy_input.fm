@@ -45,7 +45,7 @@ Busy_Input :: struct {
 // Steps for the next chrome frames (after those still waiting).
 control_busy_input :: proc(app: ^App, steps: []Busy_Step) {
 	if control_busy_left(app) == 0 { app.remote.busy.clock_on = false } // (a series of steps starts on the machine's clock)
-	collections.append_slice(&app.remote.busy.steps, steps)
+	_ = collections.append_slice(&app.remote.busy.steps, steps)
 	request_frames(app, 2)
 }
 
@@ -68,7 +68,7 @@ busy_input_step :: proc(app: ^App) {
 	if b.asked {
 		pixels, size, st := render.capture_poll(&app.r)
 		if st == .Pending do return
-		collections.append(&b.shots, Busy_Shot {rgba = pixels, .size})
+		_ = collections.append(&b.shots, Busy_Shot {rgba = pixels, .size})
 		b.asked = false
 		b.next += 1
 	}
@@ -117,7 +117,7 @@ busy_input_arm :: proc(app: ^App) {
 		b.asked = true
 		return
 	}
-	collections.append(&b.shots, Busy_Shot {}) // (another copy is under way: this step saw nothing)
+	_ = collections.append(&b.shots, Busy_Shot {}) // (another copy is under way: this step saw nothing)
 	b.next += 1
 }
 

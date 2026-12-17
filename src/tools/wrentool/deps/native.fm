@@ -28,15 +28,15 @@ LINUX_DEFAULT_FEATURES :: "text"
 @(private)
 native_inputs :: proc(toolkit: string) -> []string {
 	inputs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&inputs, []string {"native/Cargo.toml", "native/Cargo.lock"})
+	_ = collections.append_slice(&inputs, []string {"native/Cargo.toml", "native/Cargo.lock"})
 	crates := []string {"crypto", "media", "net", "wasmtime_capi", "webgl", "wren_native", "text", "a11y"}
 
 	for name in crates {
 		dir := fmt.temp("native/{}", name)
 		if name == "text" || name == "a11y" { dir = fmt.temp("{}/{}", toolkit, dir) }
-		collections.append(&inputs, fmt.temp("{}/Cargo.toml", dir))
+		_ = collections.append(&inputs, fmt.temp("{}/Cargo.toml", dir))
 		script := fmt.temp("{}/build.rs", dir)
-		if os.exists(script) { collections.append(&inputs, script) }
+		if os.exists(script) { _ = collections.append(&inputs, script) }
 		files_under(fmt.temp("{}/src", dir), &inputs)
 	}
 
@@ -46,8 +46,8 @@ native_inputs :: proc(toolkit: string) -> []string {
 @(private)
 native_stamp :: proc(profile, features: string, inputs: []string) -> string {
 	files := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&files, inputs)
-	collections.append_slice(&files, []string {CARGO_CONFIG, NATIVE_THIS})
+	_ = collections.append_slice(&files, inputs)
+	_ = collections.append_slice(&files, []string {CARGO_CONFIG, NATIVE_THIS})
 	return stamp_of(fmt.temp("profile={} features={}\n", profile, features), collections.to_slice(&files))
 }
 
@@ -105,11 +105,11 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		}
 		path, _ := os.lookup_env("PATH", context.temp_allocator)
 		env     := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&env, msvc_environment())
+		_ = collections.append_slice(&env, msvc_environment())
 
 		for e, i in collections.to_slice(&env) { if strings.has_prefix((strings.to_upper(e, context.temp_allocator) or_else ""), "PATH=") { path = e[len("PATH="):]; collections.unordered_remove(&env, i); break } }
 
-		collections.append_slice(&env, []string {fmt.temp("PATH={};{}", full_path(nasm_dir), path), fmt.temp("NASM={}", full_path(nasm))})
+		_ = collections.append_slice(&env, []string {fmt.temp("PATH={};{}", full_path(nasm_dir), path), fmt.temp("NASM={}", full_path(nasm))})
 
 		target    := fmt.temp("{}/target", out)
 		workspace := fmt.temp("{}/workspace", out)
@@ -136,7 +136,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		// (through a file: cmd reads quotes its own way)
 		_    = os.make_directory_all(TEMP_DIR)
 		bat := fmt.temp("{}/vcvars_{}.bat", TEMP_DIR, os.pid())
-		defer os.remove(bat)
+		defer _ = os.remove(bat)
 		_         = os.write_entire_file(bat, transmute([]u8)(fmt.temp("@call \"{}\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul\r\n@set\r\n", strings.trim_space(vs))))
 		text, ok := tooling.capture({"cmd", "/c", full_path(bat)}, allocator = context.temp_allocator)
 		if ok != 0 do return nil
@@ -144,7 +144,7 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 			l := strings.trim_right(line, "\r")
-			if strings.index_byte(l, '=') > 0 { collections.append(&env, l) }
+			if strings.index_byte(l, '=') > 0 { _ = collections.append(&env, l) }
 		}
 
 		return collections.to_slice(&env)
@@ -195,8 +195,8 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 		cmd := collections.array_make(string, 0, context.temp_allocator)
 		workspace := fmt.temp("{}/workspace", out)
 		if !prepare_workspace(o, workspace, toolkit, inputs) do return false
-		collections.append_slice(&cmd, []string {"cargo", "build", "--profile", profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native"})
-		if features != "" { collections.append_slice(&cmd, []string { "--features", features }) }
+		_ = collections.append_slice(&cmd, []string {"cargo", "build", "--profile", profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native"})
+		if features != "" { _ = collections.append_slice(&cmd, []string { "--features", features }) }
 		if tooling.run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { return fail(o, "cargo build failed") }
 		_ = os.remove(stamp_file) // (a library half replaced is never taken for a built one)
 		if os.copy_file(fmt.temp("{}/{}/libwren_native.a", target, profile), lib) != .None { return fail(o, "the library cannot be copied") }

@@ -102,7 +102,7 @@ storage_drop_session :: proc(m: ^Storage_Manager, tab_key: string) {
 	prefix := (strings.concatenate([]string {tab_key, "\x00"}, context.temp_allocator) or_else "")
 	doomed := collections.array_make(string, 0, context.temp_allocator)
 
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; k := _me0.key; a := _me0.value; if a.kind == .Session && strings.has_prefix(k, prefix) { collections.array_append(&doomed, k) } }
+	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; k := _me0.key; a := _me0.value; if a.kind == .Session && strings.has_prefix(k, prefix) { _ = collections.array_append(&doomed, k) } }
 
 	for k in collections.array_to_slice(&doomed) {
 		a := (collections.map_get(&m.areas, k) or_else {})
@@ -131,10 +131,10 @@ storage_dir :: proc(m: ^Storage_Manager) -> string {
 @(private)
 area_path :: proc(m: ^Storage_Manager, origin: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, storage_dir(m))
-	strings.builder_write_byte(&b, '/')
+	_, _ = strings.builder_write_string(&b, storage_dir(m))
+	_ = strings.builder_write_byte(&b, '/')
 	base.write_file_stem(&b, origin)
-	strings.builder_write_string(&b, ".wls")
+	_, _ = strings.builder_write_string(&b, ".wls")
 	return strings.to_string(&b)
 }
 
@@ -200,8 +200,8 @@ area_put :: proc(a: ^Storage_Area, key, value: string) {
 		return
 	}
 	k := (strings.clone(key, context.allocator) or_else "")
-	collections.array_append(&a.items, Storage_Item {k, (strings.clone(value, context.allocator) or_else "")})
-	collections.map_set(&a.index, k, a.items.count - 1)
+	_ = collections.array_append(&a.items, Storage_Item {k, (strings.clone(value, context.allocator) or_else "")})
+	_ = collections.map_set(&a.index, k, a.items.count - 1)
 	a.used += utf16_length(key) + utf16_length(value)
 }
 
@@ -217,7 +217,7 @@ area_remove :: proc(a: ^Storage_Area, key: string) -> bool {
 	last := a.items.count - 1
 	if i != last {
 		a.items.data[i] = a.items.data[last]
-		collections.map_set(&a.index, a.items.data[i].key, i)
+		_ = collections.map_set(&a.index, a.items.data[i].key, i)
 	}
 	(collections.array_pop(&a.items) or_else {})
 	memory.free_string(it.key, context.allocator); memory.free_string(it.value, context.allocator)
@@ -299,7 +299,7 @@ area_new :: proc(m: ^Storage_Manager, id, origin: string, kind: Storage_Kind) ->
 	a := (memory.new(Storage_Area, context.allocator) or_else nil)
 	a.id, a.origin, a.kind = (strings.clone(id, context.allocator) or_else ""), (strings.clone(origin, context.allocator) or_else ""), kind
 	a.index = collections.map_make(string, int, 0, context.allocator)
-	collections.map_set(&m.areas, a.id, a)
+	_ = collections.map_set(&m.areas, a.id, a)
 	return a
 }
 
@@ -318,18 +318,25 @@ area_load_now :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
 
 // The area a page's script reaches as localStorage / sessionStorage, or a SecurityError.
 storage_area_of :: proc(p: ^Page, kind: Storage_Kind) -> (^Storage_Area, i32) {
-	m := p.web.embedder.storage
-	s := &p.settings.web
-	if m == nil || !m.ready do return nil, WEB_ERR_SECURITY
-	if kind == .Local && !s.storage_local do return nil, WEB_ERR_SECURITY
-	if kind == .Session && !s.storage_session do return nil, WEB_ERR_SECURITY
-	if p.env.origin.opaque do return nil, WEB_ERR_SECURITY
-	origin := storage_origin_key(p) // the origin, partitioned by the top-level site for a third-party frame (frames.odin)
-	id     := origin if kind == .Local else (strings.concatenate([]string { p.web.embedder.tab_key, "\x00", origin }, context.temp_allocator) or_else "")
-	a, ok  := collections.map_get(&m.areas, id)
+	m, origin, id := storage_area_identity(p, kind)
+	if m == nil do return nil, WEB_ERR_SECURITY
+	a, ok := collections.map_get(&m.areas, id)
 	if !ok { a = area_new(m, id, origin, kind) }
 	area_load_now(m, a)
 	return a, 0
+}
+
+@(private)
+storage_area_identity :: proc(p: ^Page, kind: Storage_Kind) -> (^Storage_Manager, string, string) {
+	m := p.web.embedder.storage
+	s := &p.settings.web
+	if m == nil || !m.ready do return nil, "", ""
+	if kind == .Local && !s.storage_local do return nil, "", ""
+	if kind == .Session && !s.storage_session do return nil, "", ""
+	if p.env.origin.opaque do return nil, "", ""
+	origin := storage_origin_key(p) // the origin, partitioned by the top-level site for a third-party frame (frames.odin)
+	id     := origin if kind == .Local else (strings.concatenate([]string { p.web.embedder.tab_key, "\x00", origin }, context.temp_allocator) or_else "")
+	return m, origin, id
 }
 
 storage_length :: proc(p: ^Page, kind: Storage_Kind) -> (int, i32) {

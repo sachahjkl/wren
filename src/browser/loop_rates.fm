@@ -85,11 +85,11 @@ loop_causes_text :: proc(causes: Loop_Causes, allocator: Allocator = context.tem
 	b := strings.builder_make(0, allocator)
 
 	for c in causes {
-		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
-		fmt.write(&b, "{}", int(c))
+		if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ' ') }
+		_, _ = fmt.write(&b, "{}", int(c))
 	}
 
-	if causes == {} { strings.builder_write_string(&b, "wake, no frame") }
+	if causes == {} { _, _ = strings.builder_write_string(&b, "wake, no frame") }
 	return strings.to_string(&b)
 }
 
@@ -105,7 +105,7 @@ loop_rates_json :: proc(b: ^strings.Builder, st: api.Loop_Stats) {
 	j_key(b, "reasons"); j_begin(b, '[')
 
 	for r, i in st.reasons {
-		if i > 0 { strings.builder_write_byte(b, ',') }
+		if i > 0 { _ = strings.builder_write_byte(b, ',') }
 		j_begin(b)
 		j_num(b, "atMs", r.at_ms); j_str(b, "causes", r.causes); j_str(b, "by", r.by)
 		j_end(b)

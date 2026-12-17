@@ -402,7 +402,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 	if !bitmap_has_dirty(b) do return
 	x0, y0, x1, y1 := b.dirty_min.x, b.dirty_min.y, b.dirty_max.x, b.dirty_max.y
 	if len(b.tile_dirty) == 0 {
-		collections.append(out, [4]int {x0, y0, x1, y1})
+		_ = collections.append(out, [4]int {x0, y0, x1, y1})
 		return
 	}
 	tx0        := clamp(x0 >> TILE_SHIFT, 0, b.tiles_w - 1)
@@ -411,7 +411,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 	ty1        := clamp((y1 - 1) >> TILE_SHIFT, 0, b.tiles_h - 1)
 	bbox_tiles := (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
 	if bbox_tiles <= 4 {
-		collections.append(out, [4]int {x0, y0, x1, y1})
+		_ = collections.append(out, [4]int {x0, y0, x1, y1})
 		return
 	}
 	dirty_tiles := 0
@@ -426,7 +426,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 
 	if dirty_tiles == 0 do return
 	if dirty_tiles * 100 >= bbox_tiles * 65 {
-		collections.append(out, [4]int {x0, y0, x1, y1})
+		_ = collections.append(out, [4]int {x0, y0, x1, y1})
 		return
 	}
 
@@ -454,7 +454,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 				}
 			}
 
-			if !merged { collections.append(out, [4]int { rx0, ry0, rx1, ry1 }) }
+			if !merged { _ = collections.append(out, [4]int { rx0, ry0, rx1, ry1 }) }
 		}
 	}
 }

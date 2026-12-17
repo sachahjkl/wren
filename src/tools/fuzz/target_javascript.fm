@@ -133,7 +133,7 @@ js_bytecode_seeds :: proc(out: ^collections.Array([]u8)) {
 				})
 			if fe.is_err(res.err) do continue
 			bc := fe.write_object_of(res, context.temp_allocator)
-			if len(bc) > 0 { collections.append(out, (slice.clone(bc, context.allocator) or_else nil)) }
+			if len(bc) > 0 { _ = collections.append(out, (slice.clone(bc, context.allocator) or_else nil)) }
 		}
 	}
 

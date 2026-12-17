@@ -131,7 +131,7 @@ open_gl_page :: proc(t: ^testing.T, loc := #caller_location) -> (s: ^e2e.Session
 		context = s.ctx
 		said   := strings.builder_make(0, context.temp_allocator)
 
-		for l in browser.control_console(browser.current_tab(s.app)) { fmt.write(&said, "{}; ", l.text) }
+		for l in browser.control_console(browser.current_tab(s.app)) { _, _ = fmt.write(&said, "{}; ", l.text) }
 
 		machine_has_no_adapter(t, strings.to_string(&said), loc)
 		return s, page, false
@@ -281,12 +281,12 @@ gpu_process_hung_is_killed_and_the_page_goes_on :: proc(t: ^testing.T) {
 a_killed_browser_takes_its_gpu_process_along :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
 	p   := e2e.launch(t, {prefs = {fmt.temp(HANG_PREF, HANG_MS), fmt.temp(RESTARTS_PREF, RESTARTS)}})
-	api.navigate(p.s, e2e.file_page(dir, "gl.html", GL_PAGE))
+	_ = api.navigate(p.s, e2e.file_page(dir, "gl.html", GL_PAGE))
 	if has, _ := api.eval(p.s, "String(window.has)"); has != "true" {
 		machine_has_no_adapter(t)
 		return
 	}
-	api.eval(p.s, "green(a.gl)")
+	_, _ = api.eval(p.s, "green(a.gl)")
 	st, _   := api.stats(p.s)
 	gpu     := process_handle(st.gpu_process_id)
 	browser := process_handle(st.pid)

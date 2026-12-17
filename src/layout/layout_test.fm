@@ -603,11 +603,11 @@ hostile_lengths_stay_finite :: proc(t: ^testing.T) {
 @(test)
 table_columns_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<table><tr>")
+	_, _ = strings.builder_write_string(&sb, "<table><tr>")
 
-	for _ in 0..<2000 { strings.builder_write_string(&sb, "<td colspan=1000>x</td>") }
+	for _ in 0..<2000 { _, _ = strings.builder_write_string(&sb, "<td colspan=1000>x</td>") }
 
-	strings.builder_write_string(&sb, "</tr><tr><td>a</td></tr></table>")
+	_, _ = strings.builder_write_string(&sb, "</tr><tr><td>a</td></tr></table>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	widest := i32(0)
@@ -622,9 +622,9 @@ table_columns_are_bounded :: proc(t: ^testing.T) {
 @(test)
 spatial_index_is_linear :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<style>div{position:absolute;top:0;height:1e7px;width:1px;background:red}</style>")
+	_, _ = strings.builder_write_string(&sb, "<style>div{position:absolute;top:0;height:1e7px;width:1px;background:red}</style>")
 
-	for _ in 0..<5000 { strings.builder_write_string(&sb, "<div></div>") }
+	for _ in 0..<5000 { _, _ = strings.builder_write_string(&sb, "<div></div>") }
 
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)

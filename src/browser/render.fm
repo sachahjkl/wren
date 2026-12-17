@@ -905,7 +905,7 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 			toks := css.tokenize(v, context.temp_allocator)
 			vals := collections.array_make(css.Value, 0, context.temp_allocator)
 
-			for tk in toks { collections.append(&vals, css.Value { kind = .Token, tok = tk }) }
+			for tk in toks { _ = collections.append(&vals, css.Value { kind = .Token, tok = tk }) }
 
 			if cv, ok := css.parse_color(collections.to_slice(&vals), nil); ok && cv.kind == .Rgba { c = cv.rgba }
 			draw.rect(dc, draw.rect_pad(r, -2), to_draw(c))
@@ -937,13 +937,13 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 		first := ""
 		stack := collections.array_make(base.Handle, 8, context.temp_allocator)
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.append(&stack, ch) }
 
 		for stack.count > 0 {
 			x  := (collections.pop(&stack) or_else {})
 			xn := dom.get(d, x)
 			if xn == nil || xn.kind != .Element do continue
-			if xn.name == "optgroup" { for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }; continue }
+			if xn.name == "optgroup" { for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { _ = collections.append(&stack, ch) }; continue }
 			if xn.name != "option" do continue
 			s := strings.trim_space(dom.text_content(d, x))
 			if first == "" { first = s }

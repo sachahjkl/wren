@@ -35,7 +35,7 @@ split_header_list :: proc(value: string, allocator: Allocator = context.temp_all
 
 	for part in (strings.split(value, ",", allocator) or_else nil) {
 		t := http.trim_http_whitespace(part)
-		if t != "" { collections.append(&out, t) }
+		if t != "" { _ = collections.append(&out, t) }
 	}
 
 	return collections.to_slice(&out)
@@ -59,7 +59,7 @@ check_preflight_response :: proc(origin: url.Origin, credentials_include: bool, 
 	if raw, found := http.get_header(h, "access-control-allow-methods"); found { methods = split_header_list(raw) }
 	hdrs := collections.array_make(string, 0, context.temp_allocator)
 	if raw, found := http.get_header(h, "access-control-allow-headers"); found {
-		for t in split_header_list(raw) { collections.append(&hdrs, base.ascii_lower(t)) }
+		for t in split_header_list(raw) { _ = collections.append(&hdrs, base.ascii_lower(t)) }
 	}
 	v.methods, v.headers = methods, collections.to_slice(&hdrs)
 
@@ -97,7 +97,7 @@ filter_cors_response_headers :: proc(h: http.Headers, credentials_include: bool,
 	out     := http.headers_make(allocator)
 	exposed := collections.array_make(string, 0, context.temp_allocator)
 	if raw, found := http.get_header(h, "access-control-expose-headers"); found {
-		for t in split_header_list(raw) { collections.append(&exposed, base.ascii_lower(t)) }
+		for t in split_header_list(raw) { _ = collections.append(&exposed, base.ascii_lower(t)) }
 	}
 	star := false
 

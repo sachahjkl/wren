@@ -44,21 +44,21 @@ cr_len :: proc(cr: ^Char_Range) -> int {
 
 // Append a raw boundary. Used by the table decoders that already emit sorted, well-formed runs.
 cr_add_point :: proc(cr: ^Char_Range, v: u32) {
-	collections.append(&cr.points, v)
+	_ = collections.append(&cr.points, v)
 }
 
 // Append a half-open interval [c1, c2) without checking order. Follow with `cr_normalize` before use unless the
 // caller is appending strictly increasing, non-touching intervals (the common case for table decoders).
 cr_add_interval :: proc(cr: ^Char_Range, c1, c2: u32) {
 	if c1 >= c2 do return
-	collections.append_slice(&cr.points, []u32 {c1, c2})
+	_ = collections.append_slice(&cr.points, []u32 {c1, c2})
 }
 
 cr_copy :: proc(dst: ^Char_Range, src: ^Char_Range) {
 	collections.clear(&dst.points)
-	collections.reserve(&dst.points, src.points.count)
+	_ = collections.reserve(&dst.points, src.points.count)
 
-	for v in collections.to_slice(&src.points) { collections.append(&dst.points, v) }
+	for v in collections.to_slice(&src.points) { _ = collections.append(&dst.points, v) }
 }
 
 cr_contains :: proc(cr: ^Char_Range, c: u32) -> bool {
@@ -169,7 +169,7 @@ cr_op :: proc(dst, a, b: ^Char_Range, op: Set_Op) {
 		case .Sub: is_in = in_a && !in_b
 		}
 		if is_in != in_out {
-			collections.append(&dst.points, v)
+			_ = collections.append(&dst.points, v)
 			in_out = is_in
 		}
 	}
@@ -195,14 +195,14 @@ cr_invert :: proc(cr: ^Char_Range) {
 		lo := cr.points.data[i]
 		hi := cr.points.data[i + 1]
 		if lo > start {
-			collections.append_slice(&out, []u32 {start, lo})
+			_ = collections.append_slice(&out, []u32 {start, lo})
 		}
 		start = hi
 		i    += 2
 	}
 
 	if start < CODE_POINT_MAX {
-		collections.append_slice(&out, []u32 {start, CODE_POINT_MAX})
+		_ = collections.append_slice(&out, []u32 {start, CODE_POINT_MAX})
 	}
 	collections.destroy(&cr.points)
 	cr.points = out

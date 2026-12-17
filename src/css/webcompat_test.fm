@@ -127,7 +127,7 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	kinds := collections.array_make(Rule_Kind, 0, context.temp_allocator)
 
-	for r in s.rules { collections.append(&kinds, r.kind) }
+	for r in s.rules { _ = collections.append(&kinds, r.kind) }
 
 	testing.expectf(t, len(s.rules) == 6, "rules kept: {}", fmt.temp("[len={}]", len(collections.to_slice(&kinds))))
 	if len(s.rules) < 6 do return

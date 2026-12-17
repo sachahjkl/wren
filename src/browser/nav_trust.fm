@@ -89,7 +89,7 @@ nav_neutral_address :: proc(target: string) -> string {
 		name := part
 		if i := strings.index_byte(part, '='); i >= 0 { name = part[:i] }
 
-		for n in names { if name == n { collections.append(&kept, part); break } }
+		for n in names { if name == n { _ = collections.append(&kept, part); break } }
 	}
 
 	if kept.count == 0 { return (strings.concatenate([]string { rest, fragment }, context.temp_allocator) or_else "") }

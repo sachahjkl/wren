@@ -658,13 +658,13 @@ CALC_MAX_TREE_DEPTH :: 512
 calc_depth_ok :: proc(root: ^Calc) -> bool {
 	Item :: struct { n: ^Calc, d: int }
 	stack := collections.array_make(Item, 32, context.temp_allocator)
-	collections.append(&stack, Item {root, 1})
+	_ = collections.append(&stack, Item {root, 1})
 
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
 		if it.d > CALC_MAX_TREE_DEPTH do return false
 
-		for k in ([3]^Calc { it.n.a, it.n.b, it.n.c }) { if k != nil { collections.append(&stack, Item { k, it.d + 1 }) } }
+		for k in ([3]^Calc { it.n.a, it.n.b, it.n.c }) { if k != nil { _ = collections.append(&stack, Item { k, it.d + 1 }) } }
 	}
 
 	return true
@@ -682,8 +682,8 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 		t := calc_product(trim_values(collections.to_slice(cur)), alloc, depth)
 		collections.clear(cur)
 		if t == nil do return false
-		collections.append(terms, t)
-		collections.append(signs, neg)
+		_ = collections.append(terms, t)
+		_ = collections.append(signs, neg)
 		return true
 	}
 
@@ -693,7 +693,7 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 			next_neg = v.tok.text == "-"
 			continue
 		}
-		collections.append(&cur, v)
+		_ = collections.append(&cur, v)
 	}
 
 	if !flush(&cur, &terms, &signs, next_neg, alloc, depth) do return nil
@@ -968,19 +968,19 @@ write_values :: proc(sb: ^strings.Builder, vs: []Value) {
 		switch v.kind {
 		case .Token: write_token(sb, v.tok)
 		case .Function:
-			strings.builder_write_string(sb, v.tok.text)
-			strings.builder_write_byte(sb, '(')
+			_, _ = strings.builder_write_string(sb, v.tok.text)
+			_ = strings.builder_write_byte(sb, '(')
 			write_values(sb, v.children)
-			strings.builder_write_byte(sb, ')')
+			_ = strings.builder_write_byte(sb, ')')
 		case .Block:
 			open, close := byte('('), byte(')')
 			#partial switch v.tok.kind {
 			case .Open_Square: open, close = '[', ']'
 			case .Open_Curly: open, close = '{', '}'
 			}
-			strings.builder_write_byte(sb, open)
+			_ = strings.builder_write_byte(sb, open)
 			write_values(sb, v.children)
-			strings.builder_write_byte(sb, close)
+			_ = strings.builder_write_byte(sb, close)
 		}
 	}
 }
@@ -988,27 +988,27 @@ write_values :: proc(sb: ^strings.Builder, vs: []Value) {
 @(private)
 write_token :: proc(sb: ^strings.Builder, t: Token) {
 	fmt_num :: proc(sb: ^strings.Builder, t: Token) {
-		if t.is_int { fmt.write(sb, "{}", int(t.num)) } else if !write_short_decimal(sb, t.num) { fmt.write(sb, "{}", t.num) }
+		if t.is_int { _, _ = fmt.write(sb, "{}", int(t.num)) } else if !write_short_decimal(sb, t.num) { _, _ = fmt.write(sb, "{}", t.num) }
 	}
 	#partial switch t.kind {
-	case .Ident: strings.builder_write_string(sb, t.text)
-	case .At_Keyword: strings.builder_write_byte(sb, '@'); strings.builder_write_string(sb, t.text)
-	case .Hash: strings.builder_write_byte(sb, '#'); strings.builder_write_string(sb, t.text)
+	case .Ident: _, _ = strings.builder_write_string(sb, t.text)
+	case .At_Keyword: _ = strings.builder_write_byte(sb, '@'); _, _ = strings.builder_write_string(sb, t.text)
+	case .Hash: _ = strings.builder_write_byte(sb, '#'); _, _ = strings.builder_write_string(sb, t.text)
 	case .String:
-		strings.builder_write_byte(sb, '"')
+		_ = strings.builder_write_byte(sb, '"')
 
-		for c in transmute([]u8) t.text { if c == '"' || c == '\\' { strings.builder_write_byte(sb, '\\') }; strings.builder_write_byte(sb, c) }
+		for c in transmute([]u8) t.text { if c == '"' || c == '\\' { _ = strings.builder_write_byte(sb, '\\') }; _ = strings.builder_write_byte(sb, c) }
 
-		strings.builder_write_byte(sb, '"')
-	case .Url: strings.builder_write_string(sb, "url("); strings.builder_write_string(sb, t.text); strings.builder_write_byte(sb, ')')
-	case .Delim: strings.builder_write_string(sb, t.text)
+		_ = strings.builder_write_byte(sb, '"')
+	case .Url: _, _ = strings.builder_write_string(sb, "url("); _, _ = strings.builder_write_string(sb, t.text); _ = strings.builder_write_byte(sb, ')')
+	case .Delim: _, _ = strings.builder_write_string(sb, t.text)
 	case .Number: fmt_num(sb, t)
-	case .Percentage: fmt_num(sb, t); strings.builder_write_byte(sb, '%')
-	case .Dimension: fmt_num(sb, t); strings.builder_write_string(sb, t.text)
-	case .Whitespace: strings.builder_write_byte(sb, ' ')
-	case .Colon: strings.builder_write_byte(sb, ':')
-	case .Semicolon: strings.builder_write_byte(sb, ';')
-	case .Comma: strings.builder_write_byte(sb, ',')
+	case .Percentage: fmt_num(sb, t); _ = strings.builder_write_byte(sb, '%')
+	case .Dimension: fmt_num(sb, t); _, _ = strings.builder_write_string(sb, t.text)
+	case .Whitespace: _ = strings.builder_write_byte(sb, ' ')
+	case .Colon: _ = strings.builder_write_byte(sb, ':')
+	case .Semicolon: _ = strings.builder_write_byte(sb, ';')
+	case .Comma: _ = strings.builder_write_byte(sb, ',')
 	}
 }
 
@@ -1026,7 +1026,7 @@ write_short_decimal :: proc(sb: ^strings.Builder, v: f64) -> bool {
 		scaled := a * pow[k]
 		m      := u64(scaled + 0.5)
 		if f64(m) / pow[k] != a do continue
-		if v < 0 { strings.builder_write_byte(sb, '-') }
+		if v < 0 { _ = strings.builder_write_byte(sb, '-') }
 		buf: [24]u8
 		n := len(buf)
 
@@ -1037,7 +1037,7 @@ write_short_decimal :: proc(sb: ^strings.Builder, v: f64) -> bool {
 			m     /= 10
 		}
 
-		strings.builder_write_string(sb, string(buf[n:]))
+		_, _ = strings.builder_write_string(sb, string(buf[n:]))
 		return true
 	}
 

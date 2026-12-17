@@ -25,14 +25,14 @@ api_host_document_create_element :: proc(c: ^Call, tag: string) -> (u64, Api_Err
 	if d == nil { return 0, fail(c, .Invalid_Handle, "no document in a worker") }
 	if tag == "" { return 0, fail(c, .Invalid_Argument, "createElement: empty tag name") }
 	if e := create_quota(c, d, len(tag)); e != .None { return 0, e }
-	return u64(dom.create_element(d, tag)), .None
+	return u64(dom.create_element(d, tag))
 }
 
 api_host_document_create_text_node :: proc(c: ^Call, text: string) -> (u64, Api_Error) {
 	d := call_doc(c)
 	if d == nil { return 0, fail(c, .Invalid_Handle, "no document in a worker") }
 	if e := create_quota(c, d, len(text)); e != .None { return 0, e }
-	return u64(dom.create_text(d, text)), .None
+	return u64(dom.create_text(d, text))
 }
 
 api_host_document_get_element_by_id :: proc(c: ^Call, id: string) -> u64 {
@@ -94,7 +94,7 @@ api_host_element_set_attribute :: proc(c: ^Call, element: Api_Element, name, val
 api_host_element_get_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error) {
 	v, ok := dom.get_attribute_exact(c.page.doc, H(element.handle), name)
 	if !ok do return "", .Not_Found
-	return v, .None
+	return v
 }
 
 api_host_element_remove_attribute :: proc(c: ^Call, element: Api_Element, name: string) -> Api_Error {
@@ -108,14 +108,14 @@ api_host_event_target_add_event_listener :: proc(c: ^Call, target: u64, type: st
 	if is_object(target) {
 		id, err := object_add_listener(c.page, target, type, callback, u32(user), .Once in options, c.owner, capture = .Capture in options)
 		if err != .None do return 0, dom_error(err)
-		return i32(id), .None
+		return i32(id)
 	}
 	d := call_doc(c)
 	if d == nil { return 0, fail(c, .Invalid_Handle, "no document in a worker") }
 	id, err := dom.add_listener(d, H(target), type, callback, u32(user),
 		capture = .Capture in options, once = .Once in options, passive = .Passive in options, owner = c.owner, work = page_work(c.page, .Background))
 	if err != .None do return 0, dom_error(err)
-	return i32(id), .None
+	return i32(id)
 }
 
 api_host_event_target_remove_event_listener :: proc(c: ^Call, target: u64, id: i32) -> Api_Error {
@@ -129,10 +129,10 @@ api_host_event_target_dispatch_event :: proc(c: ^Call, target: u64, type: string
 	p := c.page
 	if is_object(target) {
 		if object_get(p, target) == nil do return false, .Invalid_Handle
-		return object_dispatch(p, target, dom.Event {.type, cancelable = .Cancelable in init}), .None
+		return object_dispatch(p, target, dom.Event {.type, cancelable = .Cancelable in init})
 	}
 	if p.worker != nil || dom.get(p.doc, H(target)) == nil { return false, .Invalid_Handle }
-	return dispatch_event(p, H(target), dom.Event {.type, bubbles = .Bubbles in init, cancelable = .Cancelable in init}), .None
+	return dispatch_event(p, H(target), dom.Event {.type, bubbles = .Bubbles in init, cancelable = .Cancelable in init})
 }
 
 api_host_event_prevent_default :: proc(_: ^Call, event: Api_Event) { if event.data.cancelable { event.data.default_prevented = true } }

@@ -186,7 +186,7 @@ control_index_scalar :: proc "contextless" (s: string) -> int {
 newline_offsets_scalar :: proc(s: string, a: Allocator) -> []u32 {
 	out := collections.array_make(u32, 64, a)
 
-	for i in 0..<len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
+	for i in 0..<len(s) { if s[i] == '\n' { _ = collections.append(&out, u32(i)) } }
 
 	return collections.to_slice(&out)
 }

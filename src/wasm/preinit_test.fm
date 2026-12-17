@@ -107,7 +107,7 @@ wasi_subset :: proc(t: ^testing.T) {
 	saved := wasi_output
 	defer wasi_output = saved
 	collections.clear(&wasi_captured)
-	wasi_output = proc(inst: ^Instance, fd: i32, text: []u8) { if fd == 1 { collections.append_slice(&wasi_captured, text) } }
+	wasi_output = proc(inst: ^Instance, fd: i32, text: []u8) { if fd == 1 { _ = collections.append_slice(&wasi_captured, text) } }
 	inst, err  := instance_create(image, nil, nil, options_default(), "wasi")
 	if inst == nil { testing.fail_now(t, err) }
 	defer destroy(inst)

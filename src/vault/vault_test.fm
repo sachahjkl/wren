@@ -80,54 +80,54 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 	o  := v.(json.Object)
 	id := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	op := (strings.clone((json.object_get(&o, "op") or_else nil).(json.String), context.allocator) or_else "") // (kept in ops until the end: also the key of `used`)
-	collections.append(&f.script.ops, op)
+	_ = collections.append(&f.script.ops, op)
 
 	for key in ([]string { "password", "code", "pin", "client_secret" }) {
-		if _, has := json.object_get(&o, key); has { collections.append(&f.script.secrets, (strings.concatenate([]string { op, ":", key }, context.allocator) or_else "")) }
+		if _, has := json.object_get(&o, key); has { _ = collections.append(&f.script.secrets, (strings.concatenate([]string { op, ":", key }, context.allocator) or_else "")) }
 	}
 
-	if p, has := (json.object_get(&o, "provider") or_else nil).(json.String); has { collections.append(&f.script.notes, (strings.concatenate([]string { "provider=", p }, context.allocator) or_else "")) }
-	if r, has := (json.object_get(&o, "resend") or_else nil).(json.Boolean); has && r { collections.append(&f.script.notes, (strings.clone("resend", context.allocator) or_else "")) }
-	if k, has := (json.object_get(&o, "keep_pin") or_else nil).(json.Boolean); has && k { collections.append(&f.script.notes, (strings.clone("keep_pin", context.allocator) or_else "")) }
-	if k, has := (json.object_get(&o, "remembered") or_else nil).(json.Boolean); has && k { collections.append(&f.script.notes, (strings.clone("remembered", context.allocator) or_else "")) }
-	if m, has := (json.object_get(&o, "mode") or_else nil).(json.String); has { collections.append(&f.script.notes, (strings.concatenate([]string { "mode=", m }, context.allocator) or_else "")) }
+	if p, has := (json.object_get(&o, "provider") or_else nil).(json.String); has { _ = collections.append(&f.script.notes, (strings.concatenate([]string { "provider=", p }, context.allocator) or_else "")) }
+	if r, has := (json.object_get(&o, "resend") or_else nil).(json.Boolean); has && r { _ = collections.append(&f.script.notes, (strings.clone("resend", context.allocator) or_else "")) }
+	if k, has := (json.object_get(&o, "keep_pin") or_else nil).(json.Boolean); has && k { _ = collections.append(&f.script.notes, (strings.clone("keep_pin", context.allocator) or_else "")) }
+	if k, has := (json.object_get(&o, "remembered") or_else nil).(json.Boolean); has && k { _ = collections.append(&f.script.notes, (strings.clone("remembered", context.allocator) or_else "")) }
+	if m, has := (json.object_get(&o, "mode") or_else nil).(json.String); has { _ = collections.append(&f.script.notes, (strings.concatenate([]string { "mode=", m }, context.allocator) or_else "")) }
 	if idle, has := (json.object_get(&o, "idle_seconds") or_else nil).(json.Integer); has { f.script.hello_idle = idle }
 	if op == "search" {
 		off, _ := (json.object_get(&o, "offset") or_else nil).(json.Integer)
 		lim, _ := (json.object_get(&o, "limit") or_else nil).(json.Integer)
 		kinds  := collections.array_make(string, 3, context.temp_allocator)
-		if list, has := (json.object_get(&o, "kinds") or_else nil).(json.Array); has { for k in json.array_slice(&list) { collections.append(&kinds, string(k.(json.String))) } }
-		collections.append(&f.script.notes, fmt.to_string("search={}+{}:{}", off, lim, (strings.join(collections.to_slice(&kinds), ",", context.temp_allocator) or_else ""), allocator = context.allocator))
+		if list, has := (json.object_get(&o, "kinds") or_else nil).(json.Array); has { for k in json.array_slice(&list) { _ = collections.append(&kinds, string(k.(json.String))) } }
+		_ = collections.append(&f.script.notes, fmt.to_string("search={}+{}:{}", off, lim, (strings.join(collections.to_slice(&kinds), ",", context.temp_allocator) or_else ""), allocator = context.allocator))
 	}
 	if list, has := (json.object_get(&o, "allow") or_else nil).(json.Array); has {
 		ids := collections.array_make(string, json.array_len(&list), context.temp_allocator)
 
-		for n in json.array_slice(&list) { collections.append(&ids, string(n.(json.String))) }
+		for n in json.array_slice(&list) { _ = collections.append(&ids, string(n.(json.String))) }
 
 		rp, _ := (json.object_get(&o, "rp_id") or_else nil).(json.String)
-		collections.append(&f.script.notes, (strings.concatenate([]string {"passkeys=", string(rp), ":", (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
+		_ = collections.append(&f.script.notes, (strings.concatenate([]string {"passkeys=", string(rp), ":", (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	if op == "passkey_assert" {
 		parts := collections.array_make(string, 4, context.temp_allocator)
 
 		for key in ([]string { "item", "credential_id", "rp_id", "client_data_hash" }) {
 			s, _ := (json.object_get(&o, key) or_else nil).(json.String)
-			collections.append(&parts, string(s))
+			_ = collections.append(&parts, string(s))
 		}
 
-		collections.append(&f.script.notes, (strings.concatenate([]string {"assert=", (strings.join(collections.to_slice(&parts), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
+		_ = collections.append(&f.script.notes, (strings.concatenate([]string {"assert=", (strings.join(collections.to_slice(&parts), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	if list, has := (json.object_get(&o, "fields") or_else nil).(json.Array); has {
 		names := collections.array_make(string, json.array_len(&list), context.temp_allocator)
 
-		for n in json.array_slice(&list) { collections.append(&names, string(n.(json.String))) }
+		for n in json.array_slice(&list) { _ = collections.append(&names, string(n.(json.String))) }
 
-		collections.append(&f.script.notes, (strings.concatenate([]string {"fields=", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
+		_ = collections.append(&f.script.notes, (strings.concatenate([]string {"fields=", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	list, found := collections.get(&f.script.answers, op)
 	if !found || list.count == 0 do return
 	n, _ := collections.get(&f.script.used, op)
-	collections.set(&f.script.used, op, n + 1)
+	_ = collections.set(&f.script.used, op, n + 1)
 	fields := list.data[min(n, list.count - 1)]
 	switch fields {
 	case "": return
@@ -190,11 +190,11 @@ fx_make :: proc(enabled: bool = true, virtual_clock: bool = false, profile: bool
 			if x.refuse do return false
 			switch {
 			case values.has & CARD_FIELDS != {}:
-				collections.append(&x.filled, (strings.concatenate([]string {"card:", values.values[.Number], ":", values.values[.Exp_Month], "/", values.values[.Exp_Year]}, context.allocator) or_else ""))
+				_ = collections.append(&x.filled, (strings.concatenate([]string {"card:", values.values[.Number], ":", values.values[.Exp_Month], "/", values.values[.Exp_Year]}, context.allocator) or_else ""))
 			case .Totp in values.has:
-				collections.append(&x.filled, (strings.concatenate([]string {values.values[.Username], ":", values.values[.Password], ":", values.values[.Totp]}, context.allocator) or_else ""))
+				_ = collections.append(&x.filled, (strings.concatenate([]string {values.values[.Username], ":", values.values[.Password], ":", values.values[.Totp]}, context.allocator) or_else ""))
 			case:
-				collections.append(&x.filled, (strings.concatenate([]string {values.values[.Username], ":", values.values[.Password]}, context.allocator) or_else ""))
+				_ = collections.append(&x.filled, (strings.concatenate([]string {values.values[.Username], ":", values.values[.Password]}, context.allocator) or_else ""))
 			}
 			return true
 		},
@@ -202,9 +202,9 @@ fx_make :: proc(enabled: bool = true, virtual_clock: bool = false, profile: bool
 			x     := (^Fx)(user)
 			names := [Copy_What]string {.Username = "username", .Password = "password", .Totp = "totp", .Number = "number", .Code = "code", .Email = "email"}
 			if what == .Totp {
-				collections.append(&x.copied, (strings.concatenate([]string {names[what], ":", value, ":", fmt.temp("{}", seconds_left)}, context.allocator) or_else ""))
+				_ = collections.append(&x.copied, (strings.concatenate([]string {names[what], ":", value, ":", fmt.temp("{}", seconds_left)}, context.allocator) or_else ""))
 			} else {
-				collections.append(&x.copied, (strings.concatenate([]string {names[what], ":", value}, context.allocator) or_else ""))
+				_ = collections.append(&x.copied, (strings.concatenate([]string {names[what], ":", value}, context.allocator) or_else ""))
 			}
 		},
 	}
@@ -260,9 +260,9 @@ fx_destroy :: proc(x: ^Fx) {
 answer :: proc(x: ^Fx, op: string, fields: ..string) {
 	list, _ := collections.get(&x.script.answers, op)
 
-	for f in fields { collections.append(&list, (strings.clone(f, context.allocator) or_else "")) }
+	for f in fields { _ = collections.append(&list, (strings.clone(f, context.allocator) or_else "")) }
 
-	collections.set(&x.script.answers, op, list)
+	_ = collections.set(&x.script.answers, op, list)
 }
 
 // Runs the loop and the pool until neither has work (bounded: blocking_settle's rounds).
@@ -1415,17 +1415,17 @@ the_items_set_is_apart_from_the_search :: proc(t: ^testing.T) {
 @(private = "file")
 page_rows :: proc(first, n, total: int) -> string {
 	b := strings.builder_make(allocator = context.temp_allocator)
-	strings.builder_write_string(&b, `"ok":true,"total":`)
-	strings.builder_write_string(&b, fmt.temp("{}", total))
-	strings.builder_write_string(&b, `,"rows":[`)
+	_, _ = strings.builder_write_string(&b, `"ok":true,"total":`)
+	_, _ = strings.builder_write_string(&b, fmt.temp("{}", total))
+	_, _ = strings.builder_write_string(&b, `,"rows":[`)
 
 	for i in 0..<n {
-		if i > 0 { strings.builder_write_byte(&b, ',') }
+		if i > 0 { _ = strings.builder_write_byte(&b, ',') }
 		id := fmt.temp("{}", first + i)
-		strings.builder_write_string(&b, (strings.concatenate([]string {`{"id":"`, id, `","kind":"login","name":"Item `, id, `","username":"u","uri":""}`}, context.temp_allocator) or_else ""))
+		_, _ = strings.builder_write_string(&b, (strings.concatenate([]string {`{"id":"`, id, `","kind":"login","name":"Item `, id, `","username":"u","uri":""}`}, context.temp_allocator) or_else ""))
 	}
 
-	strings.builder_write_byte(&b, ']')
+	_ = strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
 
@@ -1565,7 +1565,7 @@ heard_passkey :: proc(user: rawptr, ticket: u64, a: ^Passkey_Answer) {
 	h.error = (strings.clone(a.error, context.allocator) or_else "")
 
 	for r in a.rows {
-		collections.append(&h.rows, (strings.concatenate([]string {r.item, ":", r.name, ":", r.username, ":", r.credential_id, ":", r.user_handle}, context.allocator) or_else ""))
+		_ = collections.append(&h.rows, (strings.concatenate([]string {r.item, ":", r.name, ":", r.username, ":", r.credential_id, ":", r.user_handle}, context.allocator) or_else ""))
 	}
 
 	s := a.signed

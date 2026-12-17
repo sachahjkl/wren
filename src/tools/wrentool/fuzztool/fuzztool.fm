@@ -53,7 +53,7 @@ run :: proc(args: []string) -> int {
 		// (Windows: -sanitize:address needs the link of src/tools/test_all/asan.odin, which the worker does not have)
 		if asan { _ = os.write_standard_error("wrentool fuzz: -Asan is for Linux; on Windows the worker poisons freed memory\n"); return EXIT_USAGE }
 	}
-	if asan { os.set_env("ASAN_OPTIONS", ASAN_OPTIONS) }
+	if asan { _ = os.set_env("ASAN_OPTIONS", ASAN_OPTIONS) }
 	worker, built := build_worker(asan, tooling.flag_has(f, "-Speed"))
 	if !built do return 1
 	// (Linux: the soft limit of the stack is what a child's main thread gets; Windows: the worker carries /STACK)
@@ -77,7 +77,7 @@ run :: proc(args: []string) -> int {
 			"-Iterations", tooling.flag(f, "-Iterations", "0")}
 		outcome := run_worker(command, time.Duration(seconds + hang) * time.Second + GRACE)
 		if outcome == .Pass do continue
-		collections.append(&failed, name)
+		_ = collections.append(&failed, name)
 		report(name, outcome)
 	}
 
@@ -93,8 +93,8 @@ run :: proc(args: []string) -> int {
 build_worker :: proc(asan, speed: bool) -> (worker: string, ok: bool) {
 	worker = (strings.concatenate([]string {asan ?WORKER_ASAN: WORKER, tooling.EXE_SUFFIX}, context.allocator) or_else "")
 	defs  := collections.array_make(string, 4, context.temp_allocator)
-	collections.append_slice(&defs, []string {"DEBUG=true", "WREN_TRACK_MEMORY=true"})
-	if !asan { collections.append(&defs, "WREN_POISON_MEMORY=true") }
+	_ = collections.append_slice(&defs, []string {"DEBUG=true", "WREN_TRACK_MEMORY=true"})
+	if !asan { _ = collections.append(&defs, "WREN_POISON_MEMORY=true") }
 	lflags    := asan ? []string {"-fsanitize=address"}: nil
 	stamp_key := fmt.temp("fuzz|asan={}|speed={}", asan, speed)
 	if !tooling.formula_build_if_stale({
@@ -118,7 +118,7 @@ target_names :: proc(worker, target: string) -> []string {
 	names := collections.array_make(string, 0, context.allocator)
 
 	for line in (strings.split(text, "\n", context.allocator) or_else nil) {
-		if tab := strings.index_byte(line, '\t'); tab > 0 { collections.append(&names, line[:tab]) }
+		if tab := strings.index_byte(line, '\t'); tab > 0 { _ = collections.append(&names, line[:tab]) }
 	}
 
 	return collections.to_slice(&names)
@@ -189,8 +189,8 @@ minimize :: proc(worker, target, file: string, hang: int) -> int {
 
 		for at := 0; at < len(data) && runs < MINIMIZE_RUNS; {
 			candidate := collections.array_make(u8, len(data), context.allocator)
-			collections.append_slice(&candidate, data[:at])
-			collections.append_slice(&candidate, data[min(at + chunk, len(data)):])
+			_ = collections.append_slice(&candidate, data[:at])
+			_ = collections.append_slice(&candidate, data[min(at + chunk, len(data)):])
 			if os.write_entire_file(try_file, collections.to_slice(&candidate)) != .None { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: cannot write {}\n", try_file)); return 1 }
 			runs += 1
 			if replay(worker, target, try_file, hang) == want {

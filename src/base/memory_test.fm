@@ -39,7 +39,7 @@ process_allocators :: proc(t: ^testing.T) {
 	// a resize follows the block
 	buf := collections.array_make(u8, 16, a)
 
-	for _ in 0..<1000 { collections.append(&buf, 1) }
+	for _ in 0..<1000 { _ = collections.append(&buf, 1) }
 
 	s2 := mem_stats()
 	testing.expect_value(t, s2.live_blocks - s0.live_blocks, 2)
@@ -88,7 +88,7 @@ threads_share_the_tracker :: proc(t: ^testing.T) {
 
 				for k in 0..<500 {
 					v, _ := memory.new(int, context.allocator)
-					collections.append(list, rawptr(v))
+					_ = collections.append(list, rawptr(v))
 					if k % 2 == 1 {
 						if popped, ok := collections.pop(list); ok {
 							memory.free((^int)(popped), context.allocator)

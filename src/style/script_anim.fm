@@ -105,15 +105,13 @@ effect_state :: proc(t: Effect_Timing, local: f64, has_local: bool, backwards: b
 		st.active_time = max(min(local - t.delay, active), 0)
 	}
 	st.has_active = true
-	overall: f64
-	if t.duration == 0 {
-		overall = st.phase == .Before ?0: t.iterations
+	overall: f64 = if t.duration == 0 {
+		st.phase == .Before ?0: t.iterations
 	} else {
-		overall = st.active_time / t.duration
+		st.active_time / t.duration
 	}
 	overall += t.iteration_start
-	simple: f64
-	if math.is_inf(overall) { simple = math.mod(t.iteration_start, 1) } else { simple = overall - math.floor(overall) }
+	simple: f64 = if math.is_inf(overall) { math.mod(t.iteration_start, 1) } else { overall - math.floor(overall) }
 	if simple == 0 && (st.phase == .Active || st.phase == .After) && st.active_time == active && t.iterations != 0 { simple = 1 }
 	switch {
 	case st.phase == .After && math.is_inf(t.iterations): st.iteration = math.inf_f64(1)
@@ -195,7 +193,7 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 			text   := (strings.concatenate([]string {name, ":", value}, context.temp_allocator) or_else "")
 			parsed := css.parse_declarations(text, opt, a)
 			if len(parsed) != 1 || parsed[0].important || !base.ascii_equal_fold(parsed[0].name, name) { continue }
-			collections.array_append(&decls, parsed[0])
+			_ = collections.array_append(&decls, parsed[0])
 		}
 
 		compiled, customs := compile_declarations(e, collections.array_to_slice(&decls), a)
@@ -204,7 +202,7 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 
 		for d in compiled { ps_add(&b.props, d.prop); ps_add(&set.props, d.prop) }
 
-		collections.array_append(&blocks, b)
+		_ = collections.array_append(&blocks, b)
 	}
 
 	// stable: keyframes at the same offset keep their order
@@ -231,7 +229,7 @@ script_element :: proc(tl: ^Timeline, h: base.Handle) -> ^Element_Anim {
 		ea.node = h
 		ea.transitions = collections.array_make(^Transition, 0, context.allocator)
 		ea.runs        = collections.array_make(^Anim_Run, 0, context.allocator)
-		collections.map_set(&tl.elements, h, ea)
+		_ = collections.map_set(&tl.elements, h, ea)
 		tl.order_dirty = true
 	}
 	return ea
@@ -264,7 +262,7 @@ script_attach :: proc(tl: ^Timeline, sr: ^Script_Run, h: base.Handle) {
 
 	for x, i in collections.array_to_slice(&ea.scripts) { if x.id > sr.id { at = i; break } }
 
-	collections.insert(&ea.scripts, at, sr)
+	_ = collections.insert(&ea.scripts, at, sr)
 	sr.frames_ready = false
 }
 
@@ -292,7 +290,7 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 		sr.skey = {-1, -1, -1}
 		sr.clock.rate = 1
 		_ = base.arena_init_growing(&sr.frames_arena, 16 * 1024)
-		collections.map_set(&tl.scripts, id, sr)
+		_ = collections.map_set(&tl.scripts, id, sr)
 	} else {
 		base.arena_destroy(&sr.set_arena)
 	}
@@ -420,7 +418,7 @@ timeline_progress_put :: proc(tl: ^Timeline, id: u64, view: bool, none: bool, so
 	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil {
 		st = (memory.new(Script_Timeline, context.allocator) or_else nil)
-		collections.map_set(&tl.progress_timelines, id, st)
+		_ = collections.map_set(&tl.progress_timelines, id, st)
 	}
 	st^ = {src = {.view, .source, .subject, .axis, .inset}, .none}
 }

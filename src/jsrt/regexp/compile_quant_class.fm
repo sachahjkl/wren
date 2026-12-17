@@ -79,7 +79,7 @@ compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bo
 		emit_op(c, .Push_Char_Pos)
 		compile_node(c, body)
 		emit_op(c, .Check_Advance)
-		collections.append(&ends, split_at)
+		_ = collections.append(&ends, split_at)
 	}
 
 	for at in collections.to_slice(&ends) {
@@ -102,7 +102,7 @@ compile_class :: proc(c: ^Compiler, spec: ^Class_Spec) {
 	}
 
 	idx := c.ranges.count
-	collections.append(&c.ranges, cr)
+	_ = collections.append(&c.ranges, cr)
 	emit_op(c, .Range) // negation already folded into the range contents
 	emit_u32(c, u32(idx))
 }

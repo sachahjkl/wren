@@ -78,7 +78,7 @@ top_level :: proc(found: ^collections.Array(Global), a: ^parser.Ast, head: u32, 
 			name := ast_tok_text(a, n.token)
 			if name == "" do continue
 			local := (n.flags & parser.NODE_FLAG_THREAD_LOCAL) != 0
-			collections.append(found, Global {(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
+			_ = collections.append(found, Global {(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
 		case .Decl_Proc:
 			if n.c == parser.NO_NODE do continue
 			owner := ast_tok_text(a, n.token)
@@ -119,7 +119,7 @@ walk_statics :: proc(a: ^parser.Ast, id: u32, found: ^collections.Array(Global),
 			for f := n.a; f != parser.NO_NODE; f = a.nodes[f].next {
 				name := ast_tok_text(a, a.nodes[f].token)
 				if name != "" {
-					collections.append(found, Global {
+					_ = collections.append(found, Global {
 							(strings.clone(file, allocator) or_else ""),
 							strings.concatenate([]string {owner, ".", name}, allocator) or_else "",
 							is_test_file(file),
@@ -213,8 +213,8 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 		for g in find_globals(fmt.temp("src/{}", dir)) {
 			k := global_key(dir, g.file, g.name)
 			if collections.has(&once, k) do continue
-			collections.set(&once, k, true)
-			collections.append(&found, Found {dir, g})
+			_ = collections.set(&once, k, true)
+			_ = collections.append(&found, Found {dir, g})
 		}
 	}
 
@@ -227,7 +227,7 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 
 		for raw in strings.lines_iterator(&text) {
 			line := strings.trim_right(raw, "\r")
-			if strings.has_prefix(line, "#") && in_header { collections.append(&header, line) }
+			if strings.has_prefix(line, "#") && in_header { _ = collections.append(&header, line) }
 			trimmed := strings.trim_space(line)
 			if trimmed == "" || trimmed[0] == '#' do continue
 			in_header = false
@@ -236,20 +236,20 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 			why := ""
 			if at := strings.index_string(trimmed, "#"); at >= 0 { why = strings.trim_space(trimmed[at + 1:]) }
 			file_path := normalize_source_ext(fields[0], context.allocator)
-			collections.set(&known, (strings.concatenate([]string {file_path, " ", fields[1]}, context.allocator) or_else ""), {fields[2], why})
+			_ = collections.set(&known, (strings.concatenate([]string {file_path, " ", fields[1]}, context.allocator) or_else ""), {fields[2], why})
 		}
 	}
 	if write {
 		b := strings.builder_make(0, context.allocator)
 
-		for h in collections.to_slice(&header) { fmt.write(&b, "{}\n", h) }
+		for h in collections.to_slice(&header) { _, _ = fmt.write(&b, "{}\n", h) }
 
 		for f in collections.to_slice(&found) {
 			c, has := collections.get(&known, global_key(f.dir, f.g.file, f.g.name))
 			if !has { c = { f.g.thread_local ?"thread": (f.g.test ?"test": "?"), "" } }
-			fmt.write(&b, "{}/{} {} {}", f.dir, f.g.file, f.g.name, c.class)
-			if c.why != "" { fmt.write(&b, "  # {}", c.why) }
-			fmt.write(&b, "\n")
+			_, _ = fmt.write(&b, "{}/{} {} {}", f.dir, f.g.file, f.g.name, c.class)
+			if c.why != "" { _, _ = fmt.write(&b, "  # {}", c.why) }
+			_, _ = fmt.write(&b, "\n")
 		}
 
 		if os.write_entire_file(GLOBALS_LIST, transmute([]u8)(strings.to_string(&b))) != .None { return false }
@@ -265,54 +265,54 @@ lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") 
 	for f in collections.to_slice(&found) {
 		g := f.g
 		k := global_key(f.dir, g.file, g.name)
-		collections.set(&seen, k, true)
+		_ = collections.set(&seen, k, true)
 		c, has := collections.get(&known, k)
 		class  := has ?c.class: "NEW"
-		if !collections.has(&counts, f.dir) { collections.set(&counts, f.dir, collections.map_make(string, int, 0, context.allocator)) }
+		if !collections.has(&counts, f.dir) { _ = collections.set(&counts, f.dir, collections.map_make(string, int, 0, context.allocator)) }
 		per := collections.get_ptr(&counts, f.dir)
 		_    = collections.set(per, class, (collections.get(per, class) or_else {}) + 1)
-		if list { fmt.write(&out, "{:<44} {:<34} {}\n", fmt.temp("{}/{}", f.dir, g.file), g.name, class) }
+		if list { _, _ = fmt.write(&out, "{:<44} {:<34} {}\n", fmt.temp("{}/{}", f.dir, g.file), g.name, class) }
 		switch {
 		case !has:
-			fmt.write(&out, "error: src\\{}\\{}: a new global '{}'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", f.dir, g.file, g.name)
+			_, _ = fmt.write(&out, "error: src\\{}\\{}: a new global '{}'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", f.dir, g.file, g.name)
 			fail += 1
 		case !class_known(c.class):
-			fmt.write(&out, "error: tools\\globals_allowed.txt gives '{}' the class '{}': it is one of const, process, thread, test\n", k, c.class)
+			_, _ = fmt.write(&out, "error: tools\\globals_allowed.txt gives '{}' the class '{}': it is one of const, process, thread, test\n", k, c.class)
 			fail += 1
 		case g.thread_local && c.class != "thread":
-			fmt.write(&out, "error: src\\{}\\{}: '{}' is @(thread_local): its class is thread, not {}\n", f.dir, g.file, g.name, c.class)
+			_, _ = fmt.write(&out, "error: src\\{}\\{}: '{}' is @(thread_local): its class is thread, not {}\n", f.dir, g.file, g.name, c.class)
 			fail += 1
 		case !g.thread_local && c.class == "thread":
-			fmt.write(&out, "error: src\\{}\\{}: '{}' is of the class thread and is not @(thread_local): every thread would share it\n", f.dir, g.file, g.name)
+			_, _ = fmt.write(&out, "error: src\\{}\\{}: '{}' is of the class thread and is not @(thread_local): every thread would share it\n", f.dir, g.file, g.name)
 			fail += 1
 		}
 	}
 
 	for _me0 in known.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		if !collections.has(&seen, k) {
-			fmt.write(&out, "error: tools\\globals_allowed.txt names '{}', which is no longer a global: take it out of the list\n", k)
+			_, _ = fmt.write(&out, "error: tools\\globals_allowed.txt names '{}', which is no longer a global: take it out of the list\n", k)
 			fail += 1
 		}
 	}
 
-	fmt.write(&out, "globals: {}", found.count)
+	_, _ = fmt.write(&out, "globals: {}", found.count)
 
 	for dir in GLOBALS_DIRS {
 		per   := collections.get(&counts, dir) or_continue
 		names := collections.array_make(string, 0, context.temp_allocator)
 		total := 0
 
-		for _me1 in per.entries { if _me1.state != .Occupied do continue; c := _me1.key; n := _me1.value; collections.append(&names, c); total += n }
+		for _me1 in per.entries { if _me1.state != .Occupied do continue; c := _me1.key; n := _me1.value; _ = collections.append(&names, c); total += n }
 
 		slice.sort(collections.to_slice(&names))
-		fmt.write(&out, "; src\\{} {} (", dir, total)
+		_, _ = fmt.write(&out, "; src\\{} {} (", dir, total)
 
-		for c, i in collections.to_slice(&names) { fmt.write(&out, "{}{} {}", i > 0 ?", ": "", c, (collections.get(&per, c) or_else {})) }
+		for c, i in collections.to_slice(&names) { _, _ = fmt.write(&out, "{}{} {}", i > 0 ?", ": "", c, (collections.get(&per, c) or_else {})) }
 
-		fmt.write(&out, "{}", ")")
+		_, _ = fmt.write(&out, "{}", ")")
 	}
 
-	fmt.write(&out, "\n")
+	_, _ = fmt.write(&out, "\n")
 	tooling.say(log, strings.to_string(&out))
 	return fail == 0
 }

@@ -50,13 +50,13 @@ rule_blocks_nesting_bounded :: proc(t: ^testing.T) {
 	opt.max_nesting_depth = 64
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&sb, "@media all { ") }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, "@media all { ") }
 
-	strings.builder_write_string(&sb, ".x { color: red }")
+	_, _ = strings.builder_write_string(&sb, ".x { color: red }")
 
-	for _ in 0..<DEPTH { strings.builder_write_string(&sb, " }") }
+	for _ in 0..<DEPTH { _, _ = strings.builder_write_string(&sb, " }") }
 
-	strings.builder_write_string(&sb, " .after { }")
+	_, _ = strings.builder_write_string(&sb, " .after { }")
 	s := parse_stylesheet(strings.to_string(&sb), opt)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, s.errors.count > 0, "the depth limit was reported")

@@ -1,6 +1,7 @@
 #module browser
 
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:strings"
 #import "wb:base"
 config :: #import "trame:config"
@@ -290,23 +291,61 @@ DEMOS := [100]Demo {
 
 Demos_Source :: enum u8 { Preference, Package, Repository, Server }
 
+Demo_Files :: struct {
+	local_base: string,
+	local_source: Demos_Source,
+	performance_base: string,
+	performance_pages: collections.Map(string, bool),
+}
+
+demos_prepare :: proc(app: ^App) {
+	demos_release(app)
+	executable_folder := exe_directory()
+	if executable_folder == "" do return
+
+	allocator := base.process_allocator()
+	files := &app.demo_files
+	package_folder := jpath(executable_folder, "demos")
+	repository := repository_of(executable_folder)
+	if is_file(jpath(package_folder, "index.html")) {
+		files.local_base = file_url_of_dir(package_folder, allocator)
+		files.local_source = .Package
+	} else if repository != "" {
+		files.local_base = file_url_of_dir(jpath(repository, "examples", "site"), allocator)
+		files.local_source = .Repository
+	}
+
+	if repository == "" do return
+	performance_folder := jpath(repository, "build", "perf")
+	files.performance_base = file_url_of_dir(performance_folder, allocator)
+	files.performance_pages.allocator = allocator
+	for demo in DEMOS {
+		if !demo.perf || demo.path == "" do continue
+		if is_file(jpath(performance_folder, demo.path)) {
+			_ = collections.set(&files.performance_pages, demo.path, true)
+		}
+	}
+}
+
+demos_release :: proc(app: ^App) {
+	files := &app.demo_files
+	allocator := base.process_allocator()
+	memory.free(files.local_base, allocator)
+	memory.free(files.performance_base, allocator)
+	collections.destroy(&files.performance_pages)
+	files^ = {}
+}
+
 // Where the pages are: a base URL ending in '/', and where it came from.
 demos_base :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> (base_url: string, source: Demos_Source) {
-	server := demos_server(app)
 	if p := app.demos_cfg.path; p != "" {
 		if strings.contains(p, "://") { return with_slash(p, allocator), .Preference }
 		return file_url_of_dir(p, allocator), .Preference
 	}
-	exe := exe_directory()
-	if exe != "" {
-		if d := jpath(exe, "demos"); is_file(jpath(d, "index.html")) {
-			return file_url_of_dir(d, allocator), .Package
-		}
-		if repo := repository_of(exe); repo != "" {
-			return file_url_of_dir(jpath(repo, "examples", "site"), allocator), .Repository
-		}
+	if app.demo_files.local_base != "" {
+		return (strings.clone(app.demo_files.local_base, allocator) or_else ""), app.demo_files.local_source
 	}
-	return (strings.concatenate([]string {server, "site/"}, allocator) or_else ""), .Server
+	return (strings.concatenate([]string {demos_server(app), "site/"}, allocator) or_else ""), .Server
 }
 
 @(private = "file")
@@ -321,8 +360,7 @@ with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else ""): (strings.concatenate([]string {s, "/"}, allocator) or_else "")
 }
 
-// The folder of the running executable (no trailing separator), from process.executable_path (neutral:
-// os.get_executable_path on every system).
+@(private = "file")
 exe_directory :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
 	if exe == "" do return ""
@@ -365,20 +403,16 @@ file_url_of_dir :: proc(dir: string, allocator: Allocator = context.temp_allocat
 
 // The link of a demo ("" for a test without a page, or a generated page that is not there).
 demo_href :: proc(app: ^App, d: Demo, base_url: string, allocator: Allocator = context.temp_allocator) -> string {
-	server := demos_server(app)
 	switch {
 	case d.path == "": return ""
 	case d.perf:
-		exe := exe_directory()
-		if exe == "" do return ""
-		repo := repository_of(exe)
-		if repo == "" do return ""
-		perf_dir := jpath(repo, "build", "perf")
-		file     := jpath(perf_dir, d.path)
-		if !is_file(file) do return ""
-		return (strings.concatenate([]string {file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string {strings.trim_right(server, "/"), d.path}, allocator) or_else "")
-	case d.server: return (strings.concatenate([]string {server, "site/", d.path}, allocator) or_else "")
+		files := &app.demo_files
+		if !(collections.get(&files.performance_pages, d.path) or_else false) do return ""
+		return (strings.concatenate([]string {files.performance_base, d.path}, allocator) or_else "")
+	case strings.has_prefix(d.path, "/"):
+		return (strings.concatenate([]string {strings.trim_right(demos_server(app), "/"), d.path}, allocator) or_else "")
+	case d.server:
+		return (strings.concatenate([]string {demos_server(app), "site/", d.path}, allocator) or_else "")
 	}
 	return (strings.concatenate([]string {base_url, d.path}, allocator) or_else "")
 }
@@ -436,68 +470,68 @@ demos_html :: proc(app: ^App) -> string {
 	base_url, source := demos_base(app)
 	server := demos_server(app)
 	sb     := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
-	strings.builder_write_string(&sb, DEMOS_STYLE)
-	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
-	strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
+	_, _ = strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
+	_, _ = strings.builder_write_string(&sb, DEMOS_STYLE)
+	_, _ = strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
+	_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, server, {.Quote})
-	strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
+	_, _ = strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
 	base.write_escaped(&sb, base_url, {.Quote})
 	switch source {
-	case .Preference: strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
-	case .Package: strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
-	case .Repository: strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
-	case .Server: strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
+	case .Preference: _, _ = strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
+	case .Package: _, _ = strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
+	case .Repository: _, _ = strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
+	case .Server: _, _ = strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
 	}
-	strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
+	_, _ = strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
 
 	for theme in Demo_Theme {
-		strings.builder_write_string(&sb, "<h2>")
-		strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
-		strings.builder_write_string(&sb, "</h2>\n")
+		_, _ = strings.builder_write_string(&sb, "<h2>")
+		_, _ = strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
+		_, _ = strings.builder_write_string(&sb, "</h2>\n")
 		if theme == .E2e {
-			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
+			_, _ = strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
 
 		for d in DEMOS {
 			if d.theme != theme do continue
 			href := demo_href(app, d, base_url)
-			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
+			_, _ = strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
-				strings.builder_write_string(&sb, "<a href=\"")
+				_, _ = strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "\">")
+				_, _ = strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.builder_write_string(&sb, "</a>")
+				_, _ = strings.builder_write_string(&sb, "</a>")
 			} else {
-				strings.builder_write_string(&sb, "<span class=\"off\">")
+				_, _ = strings.builder_write_string(&sb, "<span class=\"off\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.builder_write_string(&sb, "</span>")
+				_, _ = strings.builder_write_string(&sb, "</span>")
 			}
-			if d.server { strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
-			if d.tool != "" { fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
-			strings.builder_write_string(&sb, "</h3><p>")
-			strings.builder_write_string(&sb, d.about) // (our own HTML)
-			strings.builder_write_string(&sb, "</p>")
+			if d.server { _, _ = strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
+			if d.tool != "" { _, _ = fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
+			_, _ = strings.builder_write_string(&sb, "</h3><p>")
+			_, _ = strings.builder_write_string(&sb, d.about) // (our own HTML)
+			_, _ = strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
-				strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "\">")
+				_, _ = strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.path, {.Quote})
-				strings.builder_write_string(&sb, "</a></p>")
+				_, _ = strings.builder_write_string(&sb, "</a></p>")
 			case d.perf && href == "":
-				strings.builder_write_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
 			case href != "":
-				strings.builder_write_string(&sb, "<p class=\"where\">")
+				_, _ = strings.builder_write_string(&sb, "<p class=\"where\">")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.builder_write_string(&sb, "</p>")
+				_, _ = strings.builder_write_string(&sb, "</p>")
 			}
-			strings.builder_write_string(&sb, "</div>\n")
+			_, _ = strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
 
-	fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
+	_, _ = fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
 	return strings.to_string(&sb)
 }
 

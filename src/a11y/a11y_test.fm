@@ -27,7 +27,7 @@ open :: proc(f: ^Fx, src: string, focus_id: string = "") {
 	f.by_id = collections.map_make(string, int, 0, context.allocator)
 
 	for _, i in collections.to_slice(&f.u.nodes) {
-		if id := platform.a11y_node_string(&f.u, i, .Html_Id); id != "" { collections.set(&f.by_id, id, i) }
+		if id := platform.a11y_node_string(&f.u, i, .Html_Id); id != "" { _ = collections.set(&f.by_id, id, i) }
 	}
 }
 
@@ -209,7 +209,7 @@ roles_names_states :: proc(t: ^testing.T) {
 	testing.expect_value(t, Role(f.u.nodes.data[f.u.nodes.count - 1].role), Role.Document)
 	ids := collections.map_make(u64, bool, f.u.nodes.count, context.temp_allocator)
 
-	for n in collections.to_slice(&f.u.nodes) { testing.expect(t, !(collections.get(&ids, n.id) or_else {}), "ids are unique"); collections.set(&ids, n.id, true) }
+	for n in collections.to_slice(&f.u.nodes) { testing.expect(t, !(collections.get(&ids, n.id) or_else {}), "ids are unique"); _ = collections.set(&ids, n.id, true) }
 
 	for _, i in collections.to_slice(&f.u.nodes) { for c in platform.a11y_node_children(&f.u, i) { testing.expect(t, (collections.get(&ids, c) or_else {}), "a child that is a node") } }
 }

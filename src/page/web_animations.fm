@@ -235,7 +235,7 @@ anim_relevant :: proc(a: ^Web_Animation) -> bool {
 // Promises, the engine, the style timeline
 
 @(private)
-anim_op :: proc(a: ^Web_Animation, op: u8) { collections.array_append(&a.ops, op) }
+anim_op :: proc(a: ^Web_Animation, op: u8) { _ = collections.array_append(&a.ops, op) }
 
 @(private)
 anim_new_ready :: proc(a: ^Web_Animation) {
@@ -273,7 +273,7 @@ anim_changed :: proc(a: ^Web_Animation) {
 @(private)
 anim_queue_event :: proc(a: ^Web_Animation, type: string, current: f64) {
 	w := anims_of(a.page)
-	collections.array_append(&w.events, Anim_Queued_Event {anim = a.self, .type, .current, timeline = a.timeline ?anims_now(a.page) + anims_zero(a.page): math.nan_f64()})
+	_ = collections.array_append(&w.events, Anim_Queued_Event {anim = a.self, .type, .current, timeline = a.timeline ?anims_now(a.page) + anims_zero(a.page): math.nan_f64()})
 	a.queued_events += 1
 }
 
@@ -470,7 +470,7 @@ web_animations_update :: proc(p: ^Page) {
 	}
 	now      := anims_now(p)
 	snapshot := collections.array_make(^Web_Animation, w.list.count, context.temp_allocator)
-	collections.append_slice(&snapshot, collections.array_to_slice(&w.list))
+	_ = collections.append_slice(&snapshot, collections.array_to_slice(&w.list))
 
 	for a in collections.array_to_slice(&snapshot) {
 		ready, active := anim_now(a)
@@ -491,7 +491,7 @@ web_animations_update :: proc(p: ^Page) {
 			anim_queue_event(a, "remove", has ?cur: math.nan_f64())
 			continue
 		}
-		collections.array_append(&later, a.id)
+		_ = collections.array_append(&later, a.id)
 	}
 
 	for a in collections.array_to_slice(&snapshot) { anim_changed(a) }
@@ -570,7 +570,7 @@ api_host_animation_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	a.ready, a.finished = .Resolved, .Pending
 	a.kept = true // the engine keeps a new wrapper until told otherwise (`u`)
 	a.self = object_create(p, &web_animation_vt, a, c.owner)
-	collections.array_append(&w.list, a)
+	_ = collections.array_append(&w.list, a)
 	anim_changed(a)
 	return a.self
 }
@@ -603,7 +603,7 @@ api_host_animation_set_effect :: proc(c: ^Call, animation: Api_Animation, target
 
 			for s in collections.array_to_slice(&a.props) { if s == fields[i] { known = true; break } }
 
-			if !known { collections.array_append(&a.props, (strings.clone(fields[i], context.allocator) or_else "")) }
+			if !known { _ = collections.array_append(&a.props, (strings.clone(fields[i], context.allocator) or_else "")) }
 		}
 	}
 
@@ -901,7 +901,7 @@ api_host_animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -> 
 		if !in_scope(d, a.target, r, subtree) do continue
 		v := a.self
 
-		for k in 0..<8 { collections.array_append(&out, u8(v >> (8 * uint(k)))) }
+		for k in 0..<8 { _ = collections.array_append(&out, u8(v >> (8 * uint(k)))) }
 	}
 
 	return collections.array_to_slice(&out)

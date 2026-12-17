@@ -82,9 +82,9 @@ checkout_patterns :: proc(allocator: Allocator = context.temp_allocator) -> (pat
 	suites, good := read_suites(SUITES_FILE)
 	if !good do return nil, false
 	out := collections.array_make(string, 0, allocator)
-	collections.append_slice(&out, SHARED_PATTERNS)
+	_ = collections.append_slice(&out, SHARED_PATTERNS)
 
-	for s in collections.to_slice(&suites) { collections.append(&out, fmt.to_string("/{}/", s.folder, allocator = allocator)) }
+	for s in collections.to_slice(&suites) { _ = collections.append(&out, fmt.to_string("/{}/", s.folder, allocator = allocator)) }
 
 	return collections.to_slice(&out), true
 }
@@ -100,7 +100,7 @@ tree_hashes :: proc(dir: string, out: ^collections.Array(string), prefix: int) {
 		if e.type == .Directory { tree_hashes(e.fullpath, out, prefix); continue }
 		digest := toolbox.sha256_file(e.fullpath) or_else "unreadable"
 		rel, _ := strings.replace_all(e.fullpath[prefix:], "\\", "/", context.temp_allocator)
-		collections.append(out, fmt.to_string("{}  {}", digest, rel))
+		_ = collections.append(out, fmt.to_string("{}  {}", digest, rel))
 		memory.free_all(context.temp_allocator)
 	}
 }
@@ -117,9 +117,9 @@ checkout_hashes :: proc() -> []string {
 @(private = "file")
 write_manifest :: proc(lines: []string) -> bool {
 	b := strings.builder_make(0, context.allocator)
-	fmt.write(&b, "# web-platform-tests {}: SHA-256 of every file fetched by build/wpt -fetch\n", WPT_COMMIT)
+	_, _ = fmt.write(&b, "# web-platform-tests {}: SHA-256 of every file fetched by build/wpt -fetch\n", WPT_COMMIT)
 
-	for l in lines { fmt.write(&b, "{}\n", l) }
+	for l in lines { _, _ = fmt.write(&b, "{}\n", l) }
 
 	if os.write_entire_file(MANIFEST_FILE, transmute([]u8)(strings.to_string(&b))) != .None { return false }
 	_ = os.write_standard_output(fmt.to_string("{} rewritten ({} files)\n", MANIFEST_FILE, len(lines)))
@@ -138,8 +138,8 @@ ensure_checkout :: proc() -> bool {
 	}
 	git :: proc(args: ..string) -> bool {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string {"git", "-C", CHECKOUT_DIR})
-		collections.append_slice(&cmd, args)
+		_ = collections.append_slice(&cmd, []string {"git", "-C", CHECKOUT_DIR})
+		_ = collections.append_slice(&cmd, args)
 		return tooling.run({command = collections.to_slice(&cmd), env = {fmt.temp("GIT_CEILING_DIRECTORIES={}", abs_path(OUT_DIR))}}) == 0
 	}
 	if !os.exists(fmt.temp("{}/.git", CHECKOUT_DIR)) {
@@ -173,7 +173,7 @@ ensure_checkout :: proc() -> bool {
 			l := strings.trim_right(raw, "\r")
 			if first && !strings.contains(l, WPT_COMMIT) { _ = os.write_standard_error(fmt.to_string("wpt: {} is for another commit: run wpt -update-manifest\n", MANIFEST_FILE)); return false }
 			first = false
-			if l != "" && l[0] != '#' { collections.set(&pinned, l, true) }
+			if l != "" && l[0] != '#' { _ = collections.set(&pinned, l, true) }
 		}
 
 		differences := 0
@@ -210,20 +210,20 @@ run_main :: proc() -> int {
 	}
 	if !flags.no_server {
 		if !tooling.ensure_testserver() { _ = os.write_standard_error("wpt: building the test server failed\n"); return 1 }
-		if flags.other_root != "" { os.set_env("WREN_WPT_ROOT", abs_path(flags.other_root)) }
+		if flags.other_root != "" { _ = os.set_env("WREN_WPT_ROOT", abs_path(flags.other_root)) }
 		base, why := testserver.start()
 		if base == 0 { _ = os.write_standard_error(fmt.to_string("wpt: {}\n", why)); return 1 }
 		opts.server = fmt.to_string("http://{}:{}", WPT_HOST, base + WPT_PORT_OFFSET)
 		// the authority of its https origin, trusted by the children only (as wptrunner hands its browsers WPT's own)
 		if os.write_entire_file(TEST_CA_FILE, transmute([]u8) testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot write {}\n", TEST_CA_FILE)); return 1 }
-		collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("network.tls.extra_ca_file={}", abs_path(TEST_CA_FILE))})
+		_ = collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("network.tls.extra_ca_file={}", abs_path(TEST_CA_FILE))})
 	}
 	// wptserve's names, resolved by the browser itself to the server on this machine, and nothing else reached (tools/testserver/wpt.go)
-	collections.append_slice(&opts.prefs_args, []string {"--pref", "network.hosts=" + WPT_HOSTS, "--pref", "network.loopback_only=true"})
+	_ = collections.append_slice(&opts.prefs_args, []string {"--pref", "network.hosts=" + WPT_HOSTS, "--pref", "network.loopback_only=true"})
 	if opts.md == "" { opts.md = REPORT_MD }
 	if opts.results == "" { opts.results = RESULTS_TXT }
 	// media tests call play() without a gesture (the harness of other browsers runs with autoplay allowed too)
-	collections.append_slice(&opts.prefs_args, []string {"--pref", "media.autoplay.policy=allow-all"})
+	_ = collections.append_slice(&opts.prefs_args, []string {"--pref", "media.autoplay.policy=allow-all"})
 	if os.exists(EDGE_RESULTS) && !flags.edge && opts.reference == "" { opts.reference = EDGE_RESULTS }
 	if flags.edge do return edge_main()
 
@@ -245,7 +245,7 @@ run_main :: proc() -> int {
 	not_cut := 0
 
 	for p in paths {
-		if collections.has(&cut_short, p) { collections.set(&retimed, p, true) } else { not_cut += 1 }
+		if collections.has(&cut_short, p) { _ = collections.set(&retimed, p, true) } else { not_cut += 1 }
 	}
 
 	if len(paths) == 0 || not_cut > most do return status
@@ -257,11 +257,11 @@ run_main :: proc() -> int {
 	opts.jobs = SECOND_CHANCE_JOBS
 	opts.results, opts.md = AGAIN_TXT, AGAIN_MD
 	opts.quiet = true
-	collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("javascript.slow_script_ms={}", SECOND_CHANCE_SCRIPT_MS)})
+	_ = collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("javascript.slow_script_ms={}", SECOND_CHANCE_SCRIPT_MS)})
 	again := proc(list: []string) -> int {
 		collections.clear(&opts.only_paths)
 
-		for p in list { collections.set(&opts.only_paths, p, true) }
+		for p in list { _ = collections.set(&opts.only_paths, p, true) }
 
 		collections.clear(&regressed_paths)
 		return parent_main()
@@ -299,7 +299,7 @@ edge_main :: proc() -> int {
 	suites, ok := read_suites(opts.suites)
 	if !ok do return 2
 	tests := collections.array_make(Test, 0, context.allocator)
-	_ra_0 := discover(collections.to_slice(&suites)); for t in collections.to_slice(&_ra_0) { if !t.is_reftest && (opts.only == "" || strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only)) { collections.append(&tests, t) } }
+	_ra_0 := discover(collections.to_slice(&suites)); for t in collections.to_slice(&_ra_0) { if !t.is_reftest && (opts.only == "" || strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only)) { _ = collections.append(&tests, t) } }
 
 	slots   := opts.jobs
 	folder  := fmt.to_string("{}/wren_wpt_edge_{}", tooling_temp(), os.pid())
@@ -330,9 +330,9 @@ edge_main :: proc() -> int {
 				done = true
 			}
 			if !done do continue
-			collections.set(&results, r.test.path, edge_result(r.test.path, r.dom))
+			_ = collections.set(&results, r.test.path, edge_result(r.test.path, r.dom))
 			tooling.release(&r.process)
-			collections.append_slice(&pending, []string {r.profile, r.dom})
+			_ = collections.append_slice(&pending, []string {r.profile, r.dom})
 			r.alive = false
 		}
 
@@ -367,13 +367,13 @@ edge_main :: proc() -> int {
 	_      = os.remove_all(folder)
 	names := collections.array_make(string, 0, context.allocator)
 
-	for _me0 in results.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&names, k) }
+	for _me0 in results.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&names, k) }
 
 	slice.sort(collections.to_slice(&names))
 	b := strings.builder_make(0, context.allocator)
-	fmt.write(&b, "{}\n", "# web-platform-tests in Edge (build/wpt -edge): the reference of the table")
+	_, _ = fmt.write(&b, "{}\n", "# web-platform-tests in Edge (build/wpt -edge): the reference of the table")
 
-	for k in collections.to_slice(&names) { fmt.write(&b, "{}\n", (collections.get(&results, k) or_else {})) }
+	for k in collections.to_slice(&names) { _, _ = fmt.write(&b, "{}\n", (collections.get(&results, k) or_else {})) }
 
 	if os.write_entire_file(EDGE_RESULTS, transmute([]u8)(strings.to_string(&b))) != .None { return 1 }
 	_ = os.write_standard_output(fmt.to_string("Edge results: {} ({} tests)\n", EDGE_RESULTS, tests.count))
@@ -406,7 +406,7 @@ edge_result :: proc(path, dom: string) -> string {
 					else if fv, is_float := st_val.(json.Float); is_float { rstatus = int(fv) }
 				}
 				if rstatus >= 0 && rstatus < len(HARNESS_STATUSES) {
-					fmt.write(&b, "{}: {}", path, HARNESS_STATUSES[rstatus])
+					_, _ = fmt.write(&b, "{}: {}", path, HARNESS_STATUSES[rstatus])
 					subs := collections.array_make(Sub, 0, context.temp_allocator)
 					if tv, has_t := json.object_get(&obj, "tests"); has_t {
 						if arr, is_arr := tv.(json.Array); is_arr {
@@ -419,7 +419,7 @@ edge_result :: proc(path, dom: string) -> string {
 										if iv, is_i := sv.(json.Integer); is_i { ss = int(iv) }
 										else if fv, is_f := sv.(json.Float); is_f { ss = int(fv) }
 									}
-									collections.append(&subs, Sub {sn, ss})
+									_ = collections.append(&subs, Sub {sn, ss})
 								}
 							}
 						}
@@ -430,7 +430,7 @@ edge_result :: proc(path, dom: string) -> string {
 					for t, i in tests_slice {
 						if i > 0 && tests_slice[i - 1].name == t.name do continue
 						status := t.status >= 0 && t.status < len(SUBTEST_STATUSES) ?SUBTEST_STATUSES[t.status]: "FAIL"
-						fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
+						_, _ = fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
 					}
 
 					return strings.to_string(&b)

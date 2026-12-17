@@ -45,12 +45,12 @@ api_host_html_canvas_element_set_width :: proc(c: ^Call, canvas: Api_HTMLCanvasE
 api_host_html_canvas_element_set_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32) { canvas_set_dim(c, canvas, "height", value, CANVAS_DEFAULT_HEIGHT) }
 
 api_host_html_canvas_element_context2d :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error) {
-	if !c.page.settings.canvas.enabled || c.page.worker != nil do return 0, .None
+	if !c.page.settings.canvas.enabled || c.page.worker != nil do return 0
 	b := canvas_element_backing(c.page, base.Handle(canvas.handle), true)
-	if b == nil do return 0, .None
+	if b == nil do return 0
 	if b.placeholder != nil { return 0, fail(c, .Invalid_State, "The canvas has transferred its control to an OffscreenCanvas.") }
 	canvas_sync(b)
-	return canvas_make_context(c, b, alpha, will_read_frequently), .None
+	return canvas_make_context(c, b, alpha, will_read_frequently)
 }
 
 api_host_canvas_rendering_context2_d_canvas :: proc(_: ^Call, ctx: Api_CanvasRenderingContext2D) -> u64 {
@@ -310,7 +310,7 @@ api_host_canvas_fill_stroke_styles_create_radial_gradient :: proc(c: ^Call, _: A
 	if r0 < 0 || r1 < 0 { return 0, fail(c, .Index_Size, "The radius provided is negative.") }
 	o, h  := canvas_new_object(c.page, c.owner, .Gradient)
 	o.grad = canvas2d.gradient_radial(x0, y0, r0, x1, y1, r1)
-	return h, .None
+	return h
 }
 
 api_host_canvas_fill_stroke_styles_create_conic_gradient :: proc(c: ^Call, _: Api_CanvasRenderingContext2D, start_angle: f64, x: f64, y: f64) -> u64 {

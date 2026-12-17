@@ -367,13 +367,13 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 			b := &l.boxes.data[gr.box]
 			r := lay.rect_shift(lay.Rect {b.abs, b.abs + b.size}, e.v.offsets[b.space] + e.origin)
 			if !lay.space_plain(l, b.space) { r = lay.mat_bounds(lay.mat_shifted(e.v.mats[b.space], e.origin), lay.rect_shift(lay.Rect { b.abs, b.abs + b.size }, e.v.offsets[b.space])) }
-			collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true})
+			_ = collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true})
 		}
 		if .Blend in gr.effects && the_app.effects_settings.blend_modes && e.groups[g].seen {
 			gp := &e.groups[g]
 			o  := group_outset(e, i32(g))
 			r  := lay.Rect {gp.bounds.min - {o[0], o[1]}, gp.bounds.max + {o[2], o[3]}}
-			collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
+			_ = collections.append(&x.bds, Fx_Backdrop_Acc {g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
 		}
 	}
 
@@ -451,7 +451,7 @@ fx_seg_enter :: proc(x: ^Fx_Cache, l: ^Layout, g: i32) {
 		if prev != lay.NONE && x.detached[prev] {
 			if x.cur_child[q] != prev {
 				if (x.segs[q].data == nil) { x.segs[q] = collections.array_make(Fx_Seg, 2, context.temp_allocator) }
-				collections.append(&x.segs[q], Fx_Seg {key = x.key[q], items = x.items[q]})
+				_ = collections.append(&x.segs[q], Fx_Seg {key = x.key[q], items = x.items[q]})
 				x.key[q], x.items[q] = x.salt, 0
 				x.cur_child[q]       = prev
 			}

@@ -49,7 +49,7 @@ TTC_MAX_FACES :: 65536 // a collection that says it has more faces is refused
 
 Format :: enum u8 { Unknown, Truetype, Opentype, Collection, Woff, Woff2, Eot }
 
-Error :: enum u8 {
+@(error) Error :: enum u8 {
 	None,
 	Too_Small,
 	Unknown_Format,
@@ -102,7 +102,7 @@ decode :: proc(data: []byte, max_bytes: int, allocator: Allocator = context.allo
 		if e := validate_sfnt(data); e != .None { return nil, format, e }
 		out, _ := memory.make_slice(byte, len(data), allocator)
 		copy(out, data)
-		return out, format, .None
+		return out, format
 	case .Woff:
 		sfnt, err = unwoff(data, max_bytes, allocator)
 		return
@@ -141,7 +141,7 @@ read_tables :: proc(data: []byte, allocator: Allocator = context.temp_allocator)
 		out[i] = t
 	}
 
-	return out, .None
+	return out
 }
 
 // The structure a font engine relies on: a table directory whose tables lie inside the file, and the tables every
@@ -232,7 +232,7 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 		memory.free(out, allocator)
 		return nil, e
 	}
-	return out, .None
+	return out
 }
 
 ////////////////////////////////
@@ -277,7 +277,7 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 		memory.free(out, allocator)
 		return nil, e
 	}
-	return out, .None
+	return out
 }
 
 ////////////////////////////////
@@ -324,7 +324,7 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 		memory.free(out, allocator)
 		return nil, e
 	}
-	return out, .None
+	return out
 }
 
 // Inflates a zlib stream that must expand to exactly len(dst) bytes. The decompressor's output is bounded by that size: a

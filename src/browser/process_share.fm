@@ -1,6 +1,7 @@
 #module browser
 
 #import "std:sync"
+#import "std:log"
 #import "wb:host"
 js_code :: #import "wb:js/image/code"
 #import "wb:page"
@@ -72,7 +73,10 @@ process_share_users :: proc() -> int {
 
 @(private = "file")
 process_setup :: proc(app: ^App) -> bool {
-	crash_report_begin(app) // crash_report.odin (a session that ended without a report: crashes/unclean-<date>.txt at this start)
+	if !crash_report_begin(app) {
+		log.error("could not start the crash report worker")
+		return false
+	}
 	host.shutdown_on_force = shutdown_forced // (shutdown.log says what a watchdog ended, and the profile was saved first: no crash)
 	rs := wasm.runtime_settings_from_prefs(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "") // nothing on disk without a kept profile
 	wasm.configure(rs)

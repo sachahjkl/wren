@@ -35,10 +35,10 @@ ids_destroy :: proc(d: ^Document) {
 ids_add :: proc(d: ^Document, h: base.Handle, id: string) {
 	if id == "" do return
 	if b := collections.get_ptr(&d.ids.by_id, id); b != nil {
-		if b.one == base.NIL_HANDLE { b.one = h } else { collections.append(&b.more, h) }
+		if b.one == base.NIL_HANDLE { b.one = h } else { _ = collections.append(&b.more, h) }
 		return
 	}
-	collections.set(&d.ids.by_id, (strings.clone(id, context.allocator) or_else ""), Id_Bucket {one = h})
+	_ = collections.set(&d.ids.by_id, (strings.clone(id, context.allocator) or_else ""), Id_Bucket {one = h})
 }
 
 @(private)
@@ -113,9 +113,9 @@ ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
 	b, ok := collections.get(&d.ids.by_id, id)
 	if !ok do return nil
 	out := collections.array_make(base.Handle, 1 + b.more.count, context.temp_allocator)
-	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { collections.append(&out, b.one) }
+	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { _ = collections.append(&out, b.one) }
 
-	for h in collections.to_slice(&b.more) { if tree_root(d, h) == d.root { collections.append(&out, h) } }
+	for h in collections.to_slice(&b.more) { if tree_root(d, h) == d.root { _ = collections.append(&out, h) } }
 
 	if out.count > 1 {
 		// insertion sort in tree order: ids are nearly always unique

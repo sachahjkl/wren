@@ -126,14 +126,14 @@ Start :: struct {
 // A Wren that answers. What it could not do is said on standard error.
 start :: proc(w: ^Wren, o: Start) -> bool {
 	env := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&env, QUIET_ENV)
-	collections.append_slice(&env, o.env)
+	_ = collections.append_slice(&env, QUIET_ENV)
+	_ = collections.append_slice(&env, o.env)
 	extra := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&extra, o.extra)
-	if o.url != "" { collections.append(&extra, o.url) }
+	_ = collections.append_slice(&extra, o.extra)
+	if o.url != "" { _ = collections.append(&extra, o.url) }
 	// (the engine's compiled code shared on the disk, as a test's: a throwaway profile would compile it at each start, for half a minute under load)
 	cwd, _ := os.working_directory(context.temp_allocator)
-	collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ?"": fmt.temp("{}/{}", cwd, WASM_CACHE)))
+	_ = collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ?"": fmt.temp("{}/{}", cwd, WASM_CACHE)))
 	opt := api.Launch_Options {exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.to_slice(&extra), no_address = o.url != "" || o.no_url,
 		start = {env = collections.to_slice(&env), stderr = {file = o.stderr}}}
 	why: string
@@ -222,7 +222,7 @@ report_row_strings :: proc(r: ^Report, values: []string) {
 
 	for v, i in values { row[i] = (strings.clone(v, context.allocator) or_else "") }
 
-	collections.append(&r.rows, row)
+	_ = collections.append(&r.rows, row)
 	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
 
@@ -244,7 +244,7 @@ report_row :: proc(r: ^Report, values: ..any) {
 		}
 	}
 
-	collections.append(&r.rows, row)
+	_ = collections.append(&r.rows, row)
 	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
 
@@ -260,12 +260,12 @@ report_end :: proc(r: ^Report, o: ^Options) {
 	line :: proc(values: []string, widths: []int, tsv: ^strings.Builder) {
 		for v, i in values {
 			_ = os.write_standard_output(fmt.temp(fmt.temp("{{:<{}}}  ", widths[i]), v))
-			if i > 0 { strings.builder_write_byte(tsv, '\t') }
-			strings.builder_write_string(tsv, v)
+			if i > 0 { _ = strings.builder_write_byte(tsv, '\t') }
+			_, _ = strings.builder_write_string(tsv, v)
 		}
 
 		_ = os.write_standard_output("\n")
-		strings.builder_write_byte(tsv, '\n')
+		_ = strings.builder_write_byte(tsv, '\n')
 	}
 	_ = os.write_standard_output("\n")
 	line(r.columns, widths, &tsv)

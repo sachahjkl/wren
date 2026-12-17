@@ -189,12 +189,12 @@ v_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, all
 	// authenticator data: rpIdHash, flags (UP UV AT), counter 0, attested credential data with the COSE key
 	ad := strings.builder_make(160, allocator)
 	h  := sha256(transmute([]byte) rq.rp_id)
-	strings.builder_write_bytes(&ad, h)
-	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
-	strings.builder_write_bytes(&ad, []byte {0, 0, 0, 0})
-	strings.builder_write_bytes(&ad, VIRTUAL_AAGUID)
-	strings.builder_write_bytes(&ad, []byte {0, 16})
-	strings.builder_write_bytes(&ad, cred.id)
+	_, _ = strings.builder_write_bytes(&ad, h)
+	_ = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
+	_, _ = strings.builder_write_bytes(&ad, []byte {0, 0, 0, 0})
+	_, _ = strings.builder_write_bytes(&ad, VIRTUAL_AAGUID)
+	_, _ = strings.builder_write_bytes(&ad, []byte {0, 16})
+	_, _ = strings.builder_write_bytes(&ad, cred.id)
 	cbor_write_head(&ad, .Map, 5)
 	cbor_write_int(&ad, 1); cbor_write_int(&ad, 2) // kty: EC2
 	cbor_write_int(&ad, 3); cbor_write_int(&ad, COSE_ES256) // alg
@@ -232,7 +232,7 @@ v_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, all
 	if o.ext.cred_props { out.ext.has_cred_props, out.ext.has_cred_props_rk, out.ext.cred_props_rk = true, true, cred.resident }
 
 	sync.mutex_lock(&vstate.mu)
-	collections.append(&vstate.creds, cred)
+	_ = collections.append(&vstate.creds, cred)
 	sync.mutex_unlock(&vstate.mu)
 	return OK
 }
@@ -267,10 +267,10 @@ v_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, alloca
 
 	ad := strings.builder_make(37, allocator)
 	h  := sha256(transmute([]byte) rq.rp_id)
-	strings.builder_write_bytes(&ad, h)
-	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
+	_, _ = strings.builder_write_bytes(&ad, h)
+	_ = strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
 	n := chosen.counter
-	strings.builder_write_bytes(&ad, []byte {u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
+	_, _ = strings.builder_write_bytes(&ad, []byte {u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
 	auth_data := transmute([]byte) strings.to_string(&ad)
 	cdh       := sha256(rq.client_data_json)
 	msg, _    := memory.make_slice(byte, len(auth_data) + 32, context.temp_allocator)

@@ -227,10 +227,10 @@ webm_vp8_and_opus_only :: proc(t: ^testing.T) {
 @(private = "file")
 put_id :: proc(b: ^collections.Array(u8), id: u32) {
 	switch {
-	case id > 0xFFFFFF: collections.append_slice(b, []u8 {u8(id >> 24), u8(id >> 16), u8(id >> 8), u8(id)})
-	case id > 0xFFFF: collections.append_slice(b, []u8 {u8(id >> 16), u8(id >> 8), u8(id)})
-	case id > 0xFF: collections.append_slice(b, []u8 {u8(id >> 8), u8(id)})
-	case: collections.append(b, u8(id))
+	case id > 0xFFFFFF: _ = collections.append_slice(b, []u8 {u8(id >> 24), u8(id >> 16), u8(id >> 8), u8(id)})
+	case id > 0xFFFF: _ = collections.append_slice(b, []u8 {u8(id >> 16), u8(id >> 8), u8(id)})
+	case id > 0xFF: _ = collections.append_slice(b, []u8 {u8(id >> 8), u8(id)})
+	case: _ = collections.append(b, u8(id))
 	}
 }
 
@@ -240,10 +240,10 @@ element :: proc(id: u32, payload: []u8, unknown: bool = false) -> collections.Ar
 	out: collections.Array(u8)
 	put_id(&out, id)
 	n := u64(len(payload))
-	if unknown { collections.append_slice(&out, []u8 { 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }) } else {
-		collections.append_slice(&out, []u8 {0x01, u8(n >> 48), u8(n >> 40), u8(n >> 32), u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
+	if unknown { _ = collections.append_slice(&out, []u8 { 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }) } else {
+		_ = collections.append_slice(&out, []u8 {0x01, u8(n >> 48), u8(n >> 40), u8(n >> 32), u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
 	}
-	collections.append_slice(&out, payload)
+	_ = collections.append_slice(&out, payload)
 	return out
 }
 
@@ -257,7 +257,7 @@ uint_element :: proc(id: u32, v: u64) -> collections.Array(u8) {
 cat :: proc(parts: ..collections.Array(u8)) -> collections.Array(u8) {
 	out: collections.Array(u8)
 
-	for &p in parts { collections.append_slice(&out, collections.to_slice(&p)); collections.destroy(&p) }
+	for &p in parts { _ = collections.append_slice(&out, collections.to_slice(&p)); collections.destroy(&p) }
 
 	return out
 }
@@ -269,7 +269,7 @@ synthetic_header :: proc() -> collections.Array(u8) {
 	v    := cat(uint_element(0xB0, 64), uint_element(0xBA, 48))
 	a    := cat(element(0xB5, []u8 {0x40, 0xE7, 0x70, 0, 0, 0, 0, 0}), uint_element(0x9F, 2))
 	head: collections.Array(u8)
-	collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
+	_ = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
 	t1     := cat(uint_element(0xD7, 1), uint_element(0x83, 1), element(0x86, transmute([]u8) string("V_VP9")), element(0xE0, collections.to_slice(&v)))
 	t2     := cat(uint_element(0xD7, 2), uint_element(0x83, 2), element(0x86, transmute([]u8) string("A_OPUS")), element(0x63A2, collections.to_slice(&head)), element(0xE1, collections.to_slice(&a)))
 	tracks := cat(element(0xAE, collections.to_slice(&t1)), element(0xAE, collections.to_slice(&t2)))
@@ -289,21 +289,21 @@ webm_lacing_blockgroups_and_unknown_sizes :: proc(t: ^testing.T) {
 	body: collections.Array(u8)
 	defer collections.destroy(&body)
 	// track 2, timecode +0, flags: Xiph lacing (bit 1)
-	collections.append_slice(&body, []u8 {0x82, 0, 0, 0x02, 2, 3, 4}) // 3 frames: sizes 3, 4, then the rest
-	collections.append_slice(&body, pkt(3)); collections.append_slice(&body, pkt(4)); collections.append_slice(&body, pkt(5))
+	_ = collections.append_slice(&body, []u8 {0x82, 0, 0, 0x02, 2, 3, 4}) // 3 frames: sizes 3, 4, then the rest
+	_ = collections.append_slice(&body, pkt(3)); _ = collections.append_slice(&body, pkt(4)); _ = collections.append_slice(&body, pkt(5))
 	xiph := cat(element(0xA3, collections.to_slice(&body)))
 
 	eb: collections.Array(u8)
 	defer collections.destroy(&eb)
 	// timecode +60, EBML lacing: 3 frames, first size 3 (0x83), then a signed delta of +1 (0xC0 | 63 + 1 = 0xC0)
-	collections.append_slice(&eb, []u8 {0x82, 0, 60, 0x06, 2, 0x83, 0xC0})
-	collections.append_slice(&eb, pkt(3)); collections.append_slice(&eb, pkt(4)); collections.append_slice(&eb, pkt(5))
+	_ = collections.append_slice(&eb, []u8 {0x82, 0, 60, 0x06, 2, 0x83, 0xC0})
+	_ = collections.append_slice(&eb, pkt(3)); _ = collections.append_slice(&eb, pkt(4)); _ = collections.append_slice(&eb, pkt(5))
 	ebml := cat(element(0xA3, collections.to_slice(&eb)))
 
 	fx: collections.Array(u8)
 	defer collections.destroy(&fx)
-	collections.append_slice(&fx, []u8 {0x82, 0, 120, 0x04, 1}) // fixed-size lacing, 2 frames
-	collections.append_slice(&fx, pkt(4)); collections.append_slice(&fx, pkt(4))
+	_ = collections.append_slice(&fx, []u8 {0x82, 0, 120, 0x04, 1}) // fixed-size lacing, 2 frames
+	_ = collections.append_slice(&fx, pkt(4)); _ = collections.append_slice(&fx, pkt(4))
 	fixed := cat(element(0xA3, collections.to_slice(&fx)))
 
 	// a video SimpleBlock (key), a BlockGroup (a P frame: with a reference, duration after BlockAdditions), a key frame group

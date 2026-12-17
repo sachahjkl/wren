@@ -47,11 +47,10 @@ g_parse_int :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Valu
 
 	if end == 0 do return mk_float(NAN)
 	digits := text[:end]
-	v: f64
-	if r == 10 {
-		v = numconv.parse_float(digits)
+	v: f64 = if r == 10 {
+		numconv.parse_float(digits)
 	} else {
-		v = numconv.parse_int(digits, r)
+		numconv.parse_int(digits, r)
 	}
 	return mk_number(sign * v)
 }

@@ -87,7 +87,7 @@ run_sweep :: proc(args: []string) -> int {
 	if !ok do return EXIT_USAGE
 	urls := collections.array_make(string, 0, context.allocator)
 
-	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { _ = collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
 
 	for list in tooling.flag_list(f, "-List") {
 		data, err := os.read_entire_file(list, context.allocator)
@@ -95,7 +95,7 @@ run_sweep :: proc(args: []string) -> int {
 
 		for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 			line := strings.trim_space(raw)
-			if line != "" && !strings.has_prefix(line, "#") { collections.append(&urls, sweep_address(line)) }
+			if line != "" && !strings.has_prefix(line, "#") { _ = collections.append(&urls, sweep_address(line)) }
 		}
 	}
 
@@ -106,16 +106,16 @@ run_sweep :: proc(args: []string) -> int {
 	_        = os.make_directory_all(out) // (before abs: on Linux it asks the system, for what exists)
 	r.out, _ = os.absolute_path(out, context.allocator)
 	prefs   := collections.array_make(string, 0, context.allocator)
-	collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	_ = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
 
-	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { _ = collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
 
 	r.prefs        = collections.to_slice(&prefs)
 	shard, shards := tooling.flag_int(f, "-Shard", 0), max(tooling.flag_int(f, "-Shards", 1), 1)
 
 	summary, err := os.open(fmt.temp("{}/summary_{}.tsv", r.out, shard), {.Write, .Create, .Trunc})
 	if err != .None { _ = os.write_standard_error(fmt.to_string("cannot write in {}\n", r.out)); return 1 }
-	defer os.close(summary)
+	defer _ = os.close(summary)
 	_, _ = os.write_string(summary, "verdict\turl\tstep")
 
 	for name in SWEEP_STEP_NAMES { _, _ = os.write_string(summary, fmt.to_string("\t{}_ms", name, allocator = os.heap_allocator())) }
@@ -123,7 +123,7 @@ run_sweep :: proc(args: []string) -> int {
 	_, _ = os.write_string(summary, "\tslow\tjs_errors\tnodes\tmemory_mb\texit\tlink\tnote\n")
 	memory, merr := os.open(fmt.temp("{}/memory_{}.tsv", r.out, shard), {.Write, .Create, .Trunc})
 	if merr != .None { _ = os.write_standard_error(fmt.to_string("cannot write in {}\n", r.out)); return 1 }
-	defer os.close(memory)
+	defer _ = os.close(memory)
 	_, _     = os.write_string(memory, "url\tprivate\tworking_set\theap_used\theap_committed\tvm_rw\tvm_exec\twasm_modules\twasm_code\tinstances\tjs_cache\timages\timage_mb\tfonts\thttp_resident\tgpu_images\tgpu_glyphs\tgpu_targets\tgpu_outlines\tpictures\tpages\tkept_pages\tkept\tthreads\n")
 	r.memory = memory
 
@@ -373,7 +373,7 @@ sweep_measure :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 		for l in lines {
 			if l.level != "error" do continue
 			v.js_errors += 1
-			fmt.write(&said, "{}\n", l.text)
+			_, _ = fmt.write(&said, "{}\n", l.text)
 		}
 
 		if v.js_errors > 0 { _ = os.write_entire_file(fmt.temp("{}/{}.errors.txt", r.out, v.slug), transmute([]byte) strings.to_string(&said)) }
@@ -449,8 +449,8 @@ sweep_alarms :: proc(path: string) -> string {
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		for word in SWEEP_ALARMS {
 			if !strings.contains(line, word) do continue
-			strings.builder_write_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
-			strings.builder_write_string(&b, " | ")
+			_, _ = strings.builder_write_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
+			_, _ = strings.builder_write_string(&b, " | ")
 			count += 1
 			break
 		}

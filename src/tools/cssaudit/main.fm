@@ -16,7 +16,7 @@ main :: proc() {
 	all   := false
 
 	for a in os.args[1:] {
-		if a == "-all" { all = true } else { collections.append(&files, a) }
+		if a == "-all" { all = true } else { _ = collections.append(&files, a) }
 	}
 
 	if files.count == 0 {
@@ -50,7 +50,7 @@ main :: proc() {
 		rows  := collections.array_make(Row, 0, context.allocator)
 		total := 0
 
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row { k, v }); total += v }
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; _ = collections.append(&rows, Row { k, v }); total += v }
 
 		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.n != b.n ?a.n > b.n: a.text < b.text })
 		_ = os.write_standard_output(fmt.to_string("\n== {}: {} distinct, {} total\n", int(kind), rows.count, total))

@@ -408,7 +408,7 @@ js_new_class :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def
 		if e.exotic.set_property != nil { x.set_property = ex_set_property }
 		h.exotic = x
 	}
-	collections.append(&st.classes, e)
+	_ = collections.append(&st.classes, e)
 	if !js.host_class_define(rt, class_id, h) do return -1
 	return 0
 }
@@ -576,7 +576,7 @@ ex_own_keys :: proc(ctx: ^js._Pkg_Context, o: ^js.Object, out: ^collections.Arra
 		sym := js.atom_is_symbol(ctx.rt, a)
 		if sym && .symbols not_in filter do continue
 		if !sym && .strings not_in filter do continue
-		collections.append(out, a)
+		_ = collections.append(out, a)
 		js.root_atom(ctx.rt, a) // (the host's reference goes with the table: the list keeps the atom until the caller is done)
 	}
 

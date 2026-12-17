@@ -52,11 +52,11 @@ path_append :: proc(p: ^Path, src: ^Path, m: Matrix) {
 	if !matrix_finite(m) || src.verbs.count == 0 do return
 	if p.limit > 0 && p.pts.count + src.pts.count > p.limit do return
 	// the first segment of a path that did not start with a move would join the current subpath: say so
-	if p.closed && src.verbs.count > 0 && src.verbs.data[0] != .Move { collections.append(&p.verbs, Verb.Move); collections.append(&p.pts, p.start) }
+	if p.closed && src.verbs.count > 0 && src.verbs.data[0] != .Move { _ = collections.append(&p.verbs, Verb.Move); _ = collections.append(&p.pts, p.start) }
 
-	for v in collections.to_slice(&src.verbs) { collections.append(&p.verbs, v) }
+	for v in collections.to_slice(&src.verbs) { _ = collections.append(&p.verbs, v) }
 
-	for pt in collections.to_slice(&src.pts) { collections.append(&p.pts, clamp_pt(matrix_apply(m, pt))) }
+	for pt in collections.to_slice(&src.pts) { _ = collections.append(&p.pts, clamp_pt(matrix_apply(m, pt))) }
 
 	if src.verbs.count > 0 {
 		p.has    = p.has || src.has
@@ -78,8 +78,8 @@ all_finite :: proc "contextless" (vs: ..f64) -> bool {
 
 @(private)
 add_move :: proc(p: ^Path, d: [2]f64) {
-	collections.append(&p.verbs, Verb.Move)
-	collections.append(&p.pts, d)
+	_ = collections.append(&p.verbs, Verb.Move)
+	_ = collections.append(&p.pts, d)
 	p.start, p.cur  = d, d
 	p.has, p.closed = true, false
 }
@@ -90,8 +90,8 @@ add_move :: proc(p: ^Path, d: [2]f64) {
 continue_subpath :: proc(p: ^Path) -> bool {
 	if !p.has do return false
 	if p.closed {
-		collections.append(&p.verbs, Verb.Move)
-		collections.append(&p.pts, p.start)
+		_ = collections.append(&p.verbs, Verb.Move)
+		_ = collections.append(&p.pts, p.start)
 		p.cur, p.closed = p.start, false
 	}
 	return true
@@ -109,8 +109,8 @@ path_line_to :: proc(p: ^Path, m: Matrix, x, y: f64) {
 	if !all_finite(x, y) || full(p) do return
 	d := clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, d); return }
-	collections.append(&p.verbs, Verb.Line)
-	collections.append(&p.pts, d)
+	_ = collections.append(&p.verbs, Verb.Line)
+	_ = collections.append(&p.pts, d)
 	p.cur = d
 }
 
@@ -118,8 +118,8 @@ path_quad_to :: proc(p: ^Path, m: Matrix, cx, cy, x, y: f64) {
 	if !all_finite(cx, cy, x, y) || full(p) do return
 	c, d := clamp_pt(matrix_apply(m, {cx, cy})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c) }
-	collections.append(&p.verbs, Verb.Quad)
-	collections.append_slice(&p.pts, [][2]f64 {c, d})
+	_ = collections.append(&p.verbs, Verb.Quad)
+	_ = collections.append_slice(&p.pts, [][2]f64 {c, d})
 	p.cur = d
 }
 
@@ -127,14 +127,14 @@ path_cubic_to :: proc(p: ^Path, m: Matrix, c1x, c1y, c2x, c2y, x, y: f64) {
 	if !all_finite(c1x, c1y, c2x, c2y, x, y) || full(p) do return
 	c1, c2, d := clamp_pt(matrix_apply(m, {c1x, c1y})), clamp_pt(matrix_apply(m, {c2x, c2y})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c1) }
-	collections.append(&p.verbs, Verb.Cubic)
-	collections.append_slice(&p.pts, [][2]f64 {c1, c2, d})
+	_ = collections.append(&p.verbs, Verb.Cubic)
+	_ = collections.append_slice(&p.pts, [][2]f64 {c1, c2, d})
 	p.cur = d
 }
 
 path_close :: proc(p: ^Path) {
 	if !p.has || p.closed do return
-	collections.append(&p.verbs, Verb.Close)
+	_ = collections.append(&p.verbs, Verb.Close)
 	p.cur, p.closed = p.start, true
 }
 
@@ -165,8 +165,8 @@ arc_segments :: proc(p: ^Path, to_dev: Matrix, a0, sweep: f64) {
 		c1     := clamp_pt(matrix_apply(to_dev, {ca - k * sa, sa + k * ca}))
 		c2     := clamp_pt(matrix_apply(to_dev, {cb + k * sb, sb - k * cb}))
 		e      := clamp_pt(matrix_apply(to_dev, {cb, sb}))
-		collections.append(&p.verbs, Verb.Cubic)
-		collections.append_slice(&p.pts, [][2]f64 {c1, c2, e})
+		_ = collections.append(&p.verbs, Verb.Cubic)
+		_ = collections.append_slice(&p.pts, [][2]f64 {c1, c2, e})
 		p.cur = e
 	}
 }
@@ -193,8 +193,8 @@ path_ellipse :: proc(p: ^Path, m: Matrix, x, y, rx, ry, rotation, start, end: f6
 	if !matrix_finite(to_dev) do return .None
 	s := clamp_pt(matrix_apply(to_dev, {math.cos(start), math.sin(start)}))
 	if !continue_subpath(p) { add_move(p, s) } else if p.cur != s {
-		collections.append(&p.verbs, Verb.Line)
-		collections.append(&p.pts, s)
+		_ = collections.append(&p.verbs, Verb.Line)
+		_ = collections.append(&p.pts, s)
 		p.cur = s
 	}
 	arc_segments(p, to_dev, start, sweep)
@@ -311,7 +311,7 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 	tol := max(tolerance, 1e-4)
 	pi  := 0
 	cur: [2]f64
-	begin :: proc(out: ^Flat) { collections.append(&out.subs, Subpath { start = out.pts.count }) }
+	begin :: proc(out: ^Flat) { _ = collections.append(&out.subs, Subpath { start = out.pts.count }) }
 
 	finish :: proc(out: ^Flat, closed: bool) {
 		if out.subs.count == 0 do return
@@ -328,11 +328,11 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 			if open { finish(out, false) }
 			begin(out)
 			cur = tp(m, p.pts.data[pi]); pi += 1
-			collections.append(&out.pts, cur)
+			_ = collections.append(&out.pts, cur)
 			open = true
 		case .Line:
 			cur = tp(m, p.pts.data[pi]); pi += 1
-			collections.append(&out.pts, cur)
+			_ = collections.append(&out.pts, cur)
 		case .Quad:
 			c, e := tp(m, p.pts.data[pi]), tp(m, p.pts.data[pi + 1])
 			pi   += 2
@@ -342,10 +342,10 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 			for i in 1..<n {
 				t := f64(i) / f64(n)
 				u := 1 - t
-				collections.append(&out.pts, u * u * cur + 2 * u * t * c + t * t * e)
+				_ = collections.append(&out.pts, u * u * cur + 2 * u * t * c + t * t * e)
 			}
 
-			collections.append(&out.pts, e)
+			_ = collections.append(&out.pts, e)
 			cur = e
 		case .Cubic:
 			c1, c2, e := tp(m, p.pts.data[pi]), tp(m, p.pts.data[pi + 1]), tp(m, p.pts.data[pi + 2])
@@ -357,10 +357,10 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 			for i in 1..<n {
 				t := f64(i) / f64(n)
 				u := 1 - t
-				collections.append(&out.pts, u * u * u * cur + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * e)
+				_ = collections.append(&out.pts, u * u * u * cur + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * e)
 			}
 
-			collections.append(&out.pts, e)
+			_ = collections.append(&out.pts, e)
 			cur = e
 		case .Close:
 			if open {

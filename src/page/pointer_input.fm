@@ -102,7 +102,7 @@ capture_of :: proc(pp: ^Pointer_Page, id: i32, create: bool) -> ^Capture {
 	for &c in collections.array_to_slice(&pp.captures) { if c.id == id do return &c }
 
 	if !create do return nil
-	collections.array_append(&pp.captures, Capture {.id})
+	_ = collections.array_append(&pp.captures, Capture {.id})
 	return &pp.captures.data[pp.captures.count - 1]
 }
 
@@ -118,7 +118,7 @@ pointer_set_down :: proc(p: ^Page, id: i32, down: bool) {
 		}
 	}
 
-	if down { collections.array_append(&pp.down, id) }
+	if down { _ = collections.array_append(&pp.down, id) }
 }
 
 api_host_pointer_capture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
@@ -250,7 +250,7 @@ api_host_pointer_event_coalesced_at :: proc(c: ^Call, event: Api_Event, index: i
 		pressure = d.pressure, tangential_pressure = d.tangential_pressure,
 		width = d.width, height = d.height,
 		tilt_x = d.tilt_x, tilt_y = d.tilt_y, twist = d.twist,
-	}, .None
+	}
 }
 
 ////////////////////////////////
@@ -270,7 +270,7 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 	changed := t
 	switch phase {
 	case .Start:
-		if idx >= 0 { pp.touches.data[idx] = t } else { collections.array_append(&pp.touches, t) }
+		if idx >= 0 { pp.touches.data[idx] = t } else { _ = collections.array_append(&pp.touches, t) }
 	case .Move, .End, .Cancel:
 		if idx < 0 do return true
 		changed.target       = pp.touches.data[idx].target
@@ -286,8 +286,8 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 
 	for tp in collections.array_to_slice(&pp.touches) {
 		if (phase == .End || phase == .Cancel) && tp.id == t.id do continue // a finger that left is in changedTouches only
-		collections.array_append(&all, tp)
-		if tp.target == target { collections.array_append(&on_target, tp) }
+		_ = collections.array_append(&all, tp)
+		if tp.target == target { _ = collections.array_append(&on_target, tp) }
 	}
 
 	ch    := []Touch_Point {changed}
@@ -339,5 +339,5 @@ api_host_touch_event_touch :: proc(c: ^Call, event: Api_Event, list: Api_TouchLi
 		screen_x = t.screen.x != 0 ?t.screen.x: t.x, screen_y = t.screen.y != 0 ?t.screen.y: t.y,
 		page_x = t.x + scroll.x, page_y = t.y + scroll.y,
 		radius_x = t.radius.x, radius_y = t.radius.y, rotation_angle = t.angle, force = t.force,
-	}, .None
+	}
 }

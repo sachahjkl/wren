@@ -92,7 +92,7 @@ read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, 
 	buf: [64 << 10]byte
 
 	for {
-		if l, ok := take_line(&c.pending); ok { return l, .None }
+		if l, ok := take_line(&c.pending); ok { return l }
 		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
 		if left <= 0 do return "", .Timeout
 		win.ResetEvent(c.read_ev)
@@ -103,12 +103,12 @@ read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, 
 			n: win.DWORD
 			GetOverlappedResult(c.pipe, &ov, &n, true)
 			if n == 0 do return "", .Timeout
-			collections.append_slice(&c.pending, buf[:n])
+			_ = collections.append_slice(&c.pending, buf[:n])
 			continue
 		}
 		n: win.DWORD
 		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 do return "", .Closed
-		collections.append_slice(&c.pending, buf[:n])
+		_ = collections.append_slice(&c.pending, buf[:n])
 	}
 }
 

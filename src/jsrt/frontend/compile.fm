@@ -66,7 +66,7 @@ Eval_Parent :: struct {
 add_closure_variables :: proc(at: ^Atom_Table, fd: ^Func_Def, p: ^Eval_Parent) {
 	var_count := len(p.vardefs) - p.arg_count
 	local_cv :: proc(at: ^Atom_Table, fd: ^Func_Def, vd: ^Eval_Parent_Var, i: int) {
-		collections.append(&fd.closure_var, Closure_Var {closure_type = .local, is_const = vd.is_const, is_lexical = vd.is_lexical, var_kind = vd.var_kind, var_idx = i, var_name = intern(at, vd.name)})
+		_ = collections.append(&fd.closure_var, Closure_Var {closure_type = .local, is_const = vd.is_const, is_lexical = vd.is_lexical, var_kind = vd.var_kind, var_idx = i, var_name = intern(at, vd.name)})
 	}
 	i := p.scope_idx
 
@@ -78,7 +78,7 @@ add_closure_variables :: proc(at: ^Atom_Table, fd: ^Func_Def, p: ^Eval_Parent) {
 
 	if i != ARG_SCOPE_END {
 		for k in 0..<p.arg_count {
-			collections.append(&fd.closure_var, Closure_Var {closure_type = .arg, var_kind = .normal, var_idx = k, var_name = intern(at, p.vardefs[k].name)})
+			_ = collections.append(&fd.closure_var, Closure_Var {closure_type = .arg, var_kind = .normal, var_idx = k, var_name = intern(at, p.vardefs[k].name)})
 		}
 
 		for k in 0..<var_count {
@@ -95,7 +95,7 @@ add_closure_variables :: proc(at: ^Atom_Table, fd: ^Func_Def, p: ^Eval_Parent) {
 	}
 
 	for cv0, k in p.closure_vars {
-		collections.append(&fd.closure_var, Closure_Var {closure_type = .ref, is_const = cv0.is_const, is_lexical = cv0.is_lexical, var_kind = cv0.var_kind, var_idx = k, var_name = intern(at, cv0.name)})
+		_ = collections.append(&fd.closure_var, Closure_Var {closure_type = .ref, is_const = cv0.is_const, is_lexical = cv0.is_lexical, var_kind = cv0.var_kind, var_idx = k, var_name = intern(at, cv0.name)})
 	}
 }
 
@@ -313,7 +313,7 @@ bigint_to_decimal :: proc(v: Big_Int, allocator: Allocator) -> string {
 
 		for k in 0..<9 {
 			if n == 0 && rem == 0 && k > 0 do break
-			collections.append(&digits, u8('0' + rem % 10))
+			_ = collections.append(&digits, u8('0' + rem % 10))
 			rem /= 10
 		}
 	}
@@ -383,13 +383,13 @@ string_to_utf8 :: proc(sv: String_Value, allocator: Allocator, cesu8: bool = fal
 		}
 		switch {
 		case c < 0x80:
-			collections.append(&out, u8(c))
+			_ = collections.append(&out, u8(c))
 		case c < 0x800:
-			collections.append_slice(&out, []u8 {u8(0xC0 | (c >> 6)), u8(0x80 | (c & 0x3F))})
+			_ = collections.append_slice(&out, []u8 {u8(0xC0 | (c >> 6)), u8(0x80 | (c & 0x3F))})
 		case c < 0x10000:
-			collections.append_slice(&out, []u8 {u8(0xE0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
+			_ = collections.append_slice(&out, []u8 {u8(0xE0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
 		case:
-			collections.append_slice(&out, []u8 {u8(0xF0 | (c >> 18)), u8(0x80 | ((c >> 12) & 0x3F)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
+			_ = collections.append_slice(&out, []u8 {u8(0xF0 | (c >> 18)), u8(0x80 | ((c >> 12) & 0x3F)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
 		}
 	}
 

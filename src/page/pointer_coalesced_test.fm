@@ -29,7 +29,7 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 
 	logs: collections.Array(string)
 	defer { for s in collections.array_to_slice(&logs) { memory.free_string(s, context.allocator) }; collections.array_destroy(&logs) }
-	on_log :: proc(user: rawptr, _: Log_Level, msg: string) { collections.array_append((^collections.Array(string))(user), (strings.clone(msg, context.allocator) or_else "")) }
+	on_log :: proc(user: rawptr, _: Log_Level, msg: string) { _ = collections.array_append((^collections.Array(string))(user), (strings.clone(msg, context.allocator) or_else "")) }
 
 	p := page_create(&loop, &loader, &settings, scope, "https://example.test/pointer.html", on_log, rawptr(&logs))
 	defer page_close(p)

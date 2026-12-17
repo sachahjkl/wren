@@ -53,7 +53,7 @@ scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections
 		for line in strings.lines_iterator(&text) {
 			n += 1
 			if calls_unicode_case(line) {
-				collections.append(found, Unicode_Case_Use {(strings.clone(path, allocator) or_else ""), n, (strings.clone(strings.trim_space(line), allocator) or_else "")})
+				_ = collections.append(found, Unicode_Case_Use {(strings.clone(path, allocator) or_else ""), n, (strings.clone(strings.trim_space(line), allocator) or_else "")})
 			}
 		}
 	}
@@ -99,10 +99,10 @@ parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.all
 		sp  := strings.index_byte(line, ' ')
 		why := strings.last_index_string(line, UNICODE_CASE_WHY)
 		if sp < 0 || why <= sp || strings.trim_space(line[why + len(UNICODE_CASE_WHY):]) == "" || !calls_unicode_case(line[sp:why]) {
-			collections.append(&wrong, line)
+			_ = collections.append(&wrong, line)
 			continue
 		}
-		collections.append(&out, Unicode_Case_Entry {path = normalize_source_ext(line[:sp], allocator), code = strings.trim_space(line[sp:why])})
+		_ = collections.append(&out, Unicode_Case_Entry {path = normalize_source_ext(line[:sp], allocator), code = strings.trim_space(line[sp:why])})
 	}
 
 	return collections.to_slice(&out), collections.to_slice(&wrong)
@@ -148,7 +148,7 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 	entries, bad := parse_unicode_case_list(string(list))
 	out := strings.builder_make(0, context.allocator)
 
-	for b in bad { fmt.write(&out, "error: {}: '{}' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", UNICODE_CASE_LIST, b) }
+	for b in bad { _, _ = fmt.write(&out, "error: {}: '{}' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", UNICODE_CASE_LIST, b) }
 
 	uses := find_unicode_case(eff_root, dirs, skip)
 	unlisted, stale := 0, 0
@@ -162,16 +162,16 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 
 		if allowed do continue
 		unlisted += 1
-		fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
+		_, _ = fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
 	}
 
 	for e in entries {
 		if e.used do continue
 		stale += 1
-		fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
+		_, _ = fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
 	}
 
-	fmt.write(&out, "Unicode case calls: {} ({} not in the list); entries of the list that match nothing: {}\n", len(uses), unlisted, stale)
+	_, _ = fmt.write(&out, "Unicode case calls: {} ({} not in the list); entries of the list that match nothing: {}\n", len(uses), unlisted, stale)
 	tooling.say(log, strings.to_string(&out))
 	return unlisted == 0 && stale == 0 && len(bad) == 0
 }

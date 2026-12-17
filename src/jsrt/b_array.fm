@@ -152,11 +152,10 @@ array_is_array :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> V
 @(private = "file")
 array_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Value {
 	n := len(args)
-	a: Value
-	if is_constructor(this) {
-		a = construct(ctx, this, {mk_int(i32(n))}, this)
+	a: Value = if is_constructor(this) {
+		construct(ctx, this, {mk_int(i32(n))}, this)
 	} else {
-		a = array_create(ctx, i64(n))
+		array_create(ctx, i64(n))
 	}
 	if is_exception(a) do return EXCEPTION
 
@@ -531,8 +530,7 @@ ap_index_of :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 	d, ok2 := to_integer(ctx, arg(args, 1))
 	if !ok2 do return EXCEPTION
 	if d == INF do return not_found
-	k: i64
-	if d >= 0 { k = i64(d) } else { k = max(0, i64(max(f64(n) + d, 0))) }
+	k: i64 = if d >= 0 { i64(d) } else { max(0, i64(max(f64(n) + d, 0))) }
 
 	for; k < n; k += 1 {
 		if k & NATIVE_LOOP_POLL_MASK == 0 && poll_native_loop(ctx) do return EXCEPTION
@@ -569,7 +567,7 @@ ap_join :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 		if sep == nil do return EXCEPTION
 	}
 	if array_join_cycle_check(rt, as_obj(o)) do return mk_str(rt.empty_string)
-	collections.append(&rt.join_stack, as_obj(o))
+	_ = collections.append(&rt.join_stack, as_obj(o))
 	defer (collections.pop(&rt.join_stack) or_else {})
 	sb := sb_init(rt)
 
@@ -959,7 +957,7 @@ sort_collect :: proc(ctx: ^_Pkg_Context, o: Value, n: i64, cmp: Value, skip_hole
 		}
 		v := get_index(ctx, o, k)
 		if is_exception(v) do return nil, false
-		collections.append(&vals, v)
+		_ = collections.append(&vals, v)
 	}
 
 	sc := Sort_Ctx {.ctx, .cmp}

@@ -355,7 +355,7 @@ bigint_cmp_f64 :: proc(a: ^JS_BigInt, d: f64) -> int {
 	fl := math.floor(d)
 	bf := bigint.from_f64(fl)
 	defer bigint.destroy(&bf)
-	bigint.cmp(a.val, bf) or_return
+	if order := bigint.cmp(a.val, bf); order != 0 do return order
 	return fl == d ?0: -1
 }
 

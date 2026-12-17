@@ -54,7 +54,7 @@ ext_doc_of :: proc(p: ^Page) -> ^Ext_Doc {
 	wasm.random_bytes(bytes)
 	b := strings.builder_make(0, context.allocator)
 
-	for x in bytes { fmt.write(&b, "{:02X}", x) }
+	for x in bytes { _, _ = fmt.write(&b, "{:02X}", x) }
 
 	d.document_id = strings.to_string(&b)
 	p.ext_doc     = d
@@ -173,7 +173,7 @@ ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 	list := collections.array_make(^extensions.Extension, reg.list.count, context.temp_allocator)
 
 	for e in collections.array_to_slice(&reg.list) {
-		if e.enabled && e.image != nil && e.image.ok && extensions.extension_host_allowed(reg, e, target.href) { collections.array_append(&list, e) }
+		if e.enabled && e.image != nil && e.image.ok && extensions.extension_host_allowed(reg, e, target.href) { _ = collections.array_append(&list, e) }
 	}
 
 	for e in collections.array_to_slice(&list) {
@@ -251,7 +251,7 @@ ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
 	s := style.engine_add_injected_sheet(p.engine, text, author)
 	if s == nil do return false
 	d := ext_doc_of(p)
-	collections.array_append(&d.sheets, Ext_Sheet {ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
+	_ = collections.array_append(&d.sheets, Ext_Sheet {ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
 	p.style_stale = true
 	return true
 }

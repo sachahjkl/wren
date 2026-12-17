@@ -68,11 +68,11 @@ classic_nav := [11][2]string {
 build_classic_site :: proc(releases: []Release, keep: ^collections.Map(string, bool)) {
 	for cp in classic_pages {
 		page := (strings.concatenate([]string {cp.folder, "index.html"}, context.allocator) or_else "")
-		if build_classic_page(cp, page) { collections.set(keep, page, true) }
+		if build_classic_page(cp, page) { _ = collections.set(keep, page, true) }
 	}
 
 	build_classic_home(releases)
-	collections.set(keep, "index.html", true)
+	_ = collections.set(keep, "index.html", true)
 }
 
 build_classic_page :: proc(cp: Classic_Page, page: string) -> bool {
@@ -90,11 +90,11 @@ build_classic_page :: proc(cp: Classic_Page, page: string) -> bool {
 
 	if cp.sections != "" {
 		sb := strings.builder_make(0, context.allocator)
-		strings.builder_write_string(&sb, "\n<h1>")
-		strings.builder_write_string(&sb, cp.title)
-		strings.builder_write_string(&sb, "</h1>\n")
+		_, _ = strings.builder_write_string(&sb, "\n<h1>")
+		_, _ = strings.builder_write_string(&sb, cp.title)
+		_, _ = strings.builder_write_string(&sb, "</h1>\n")
 
-		for id in (strings.fields(cp.sections, context.temp_allocator) or_else nil) { strings.builder_write_string(&sb, section_by_id(src, id)); strings.builder_write_string(&sb, "\n") }
+		for id in (strings.fields(cp.sections, context.temp_allocator) or_else nil) { _, _ = strings.builder_write_string(&sb, section_by_id(src, id)); _, _ = strings.builder_write_string(&sb, "\n") }
 
 		content   = strings.to_string(&sb)
 		main_open = "<main id=\"main\">"
@@ -106,13 +106,13 @@ build_classic_page :: proc(cp: Classic_Page, page: string) -> bool {
 	ws  := strings.builder_write_string
 	write_classic_head(&b, title, between(src, "<meta name=\"description\" content=\"", "\""), between(src, "<meta name=\"robots\" content=\"", "\""), between(src, "<meta name=\"referrer\" content=\"", "\""))
 	write_classic_top(&b, cp.nav)
-	ws(&b, main_open)
-	ws(&b, classic_paths(tk_site.rooted(content, dir)))
-	ws(&b, "</main>\n")
+	_, _ = ws(&b, main_open)
+	_, _ = ws(&b, classic_paths(tk_site.rooted(content, dir)))
+	_, _ = ws(&b, "</main>\n")
 	write_classic_foot(&b, (strings.concatenate([]string {SITE_ROOT, cp.modern != "" ?cp.modern: cp.folder}, context.temp_allocator) or_else ""))
-	ws(&b, classic_paths(tk_site.rooted(scripts_of(src[:m0]), dir)))
-	ws(&b, classic_paths(tk_site.rooted(scripts_of(src[m1:]), dir)))
-	ws(&b, "</body>\n</html>\n")
+	_, _ = ws(&b, classic_paths(tk_site.rooted(scripts_of(src[:m0]), dir)))
+	_, _ = ws(&b, classic_paths(tk_site.rooted(scripts_of(src[m1:]), dir)))
+	_, _ = ws(&b, "</body>\n</html>\n")
 	emit(strings.join([]string {CLASSIC_DIR, page}, "/", context.allocator) or_else "", tk_site.site_relative(strings.to_string(&b), page))
 	return true
 }
@@ -126,9 +126,9 @@ classic_doc_page :: proc(p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) -> strin
 	tk_site.write_docs_toc(&toc, collections.to_slice(&body.headings))
 	h1_end := strings.index_string(body.html, "</h1>")
 	h1_end  = h1_end < 0 ?0: h1_end + len("</h1>")
-	ws(&content, body.html[:h1_end])
-	ws(&content, strings.to_string(&toc))
-	ws(&content, body.html[h1_end:])
+	_, _ = ws(&content, body.html[:h1_end])
+	_, _ = ws(&content, strings.to_string(&toc))
+	_, _ = ws(&content, body.html[h1_end:])
 	tk_site.write_docs_prev_next(&content, &docs, p)
 	tk_site.write_docs_edit_link(&content, &docs, p)
 	side := strings.builder_make(0, context.allocator)
@@ -136,20 +136,20 @@ classic_doc_page :: proc(p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) -> strin
 
 	title := strings.builder_make(0, context.temp_allocator)
 	base.write_escaped(&title, p.title)
-	ws(&title, " · Wren docs")
+	_, _ = ws(&title, " · Wren docs")
 	desc := strings.builder_make(0, context.temp_allocator)
 	base.write_escaped(&desc, tk_site.docs_description(&docs, body.plain, p.title), {.Quote})
 
 	b := strings.builder_make(0, context.allocator)
 	write_classic_head(&b, strings.to_string(&title), strings.to_string(&desc))
 	write_classic_top(&b, "docs")
-	ws(&b, "<div class=\"doc-columns\">\n<main id=\"main\" class=\"doc-main\">\n")
-	ws(&b, classic_paths(strings.to_string(&content)))
-	ws(&b, "</main>\n<aside class=\"doc-side\" aria-label=\"Documentation sections\">\n<nav class=\"doc-tree\" aria-label=\"Documentation\">\n")
-	ws(&b, classic_paths(strings.to_string(&side)))
-	ws(&b, "</nav>\n</aside>\n</div>\n")
+	_, _ = ws(&b, "<div class=\"doc-columns\">\n<main id=\"main\" class=\"doc-main\">\n")
+	_, _ = ws(&b, classic_paths(strings.to_string(&content)))
+	_, _ = ws(&b, "</main>\n<aside class=\"doc-side\" aria-label=\"Documentation sections\">\n<nav class=\"doc-tree\" aria-label=\"Documentation\">\n")
+	_, _ = ws(&b, classic_paths(strings.to_string(&side)))
+	_, _ = ws(&b, "</nav>\n</aside>\n</div>\n")
 	write_classic_foot(&b, (strings.concatenate([]string {SITE_ROOT[:len(SITE_ROOT) - 1], tk_site.docs_page_url(p.out_rel)}, context.temp_allocator) or_else ""))
-	ws(&b, "<script src=\"/docs/search.js\" defer></script>\n</body>\n</html>\n")
+	_, _ = ws(&b, "<script src=\"/docs/search.js\" defer></script>\n</body>\n</html>\n")
 	return strings.to_string(&b)
 }
 
@@ -173,84 +173,84 @@ build_classic_home :: proc(releases: []Release) {
 
 write_news :: proc(b: ^strings.Builder, releases: []Release) {
 	ws := strings.builder_write_string
-	ws(b, "\n")
+	_, _ = ws(b, "\n")
 
 	for r in releases[:min(len(releases), NEWS_COUNT)] {
 		id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
-		ws(b, "      <div class=\"item\">\n        ")
+		_, _ = ws(b, "      <div class=\"item\">\n        ")
 		if r.date != "" {
-			ws(b, "<time class=\"date\" datetime=\"")
-			ws(b, r.date)
-			ws(b, "\">")
-			ws(b, r.date)
-			ws(b, "</time>: ")
+			_, _ = ws(b, "<time class=\"date\" datetime=\"")
+			_, _ = ws(b, r.date)
+			_, _ = ws(b, "\">")
+			_, _ = ws(b, r.date)
+			_, _ = ws(b, "</time>: ")
 		}
-		ws(b, "<a href=\"/changelog/#v")
-		ws(b, id)
-		ws(b, "\">Wren ")
-		ws(b, r.version)
-		ws(b, "</a> released.<br>\n        ")
+		_, _ = ws(b, "<a href=\"/changelog/#v")
+		_, _ = ws(b, id)
+		_, _ = ws(b, "\">Wren ")
+		_, _ = ws(b, r.version)
+		_, _ = ws(b, "</a> released.<br>\n        ")
 		write_inline(b, r.lead)
-		ws(b, "\n      </div>\n")
+		_, _ = ws(b, "\n      </div>\n")
 	}
 
-	ws(b, "      <p><a class=\"all\" href=\"/changelog/\">- all news -</a></p>\n    ")
+	_, _ = ws(b, "      <p><a class=\"all\" href=\"/changelog/\">- all news -</a></p>\n    ")
 }
 
 // `title` and `description` are HTML already. `robots`, `referrer`: what the modern page says of itself ("": nothing), kept here: a
 // page whose address gives a licence stays out of the indexes and of the Referer.
 write_classic_head :: proc(b: ^strings.Builder, title, description: string, robots: string = "", referrer: string = "") {
 	ws := strings.builder_write_string
-	ws(b, CLASSIC_NOTE)
-	ws(b, "\n<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
-	ws(b, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>")
-	ws(b, title)
-	ws(b, "</title>\n<meta name=\"description\" content=\"")
-	ws(b, description)
-	ws(b, "\">\n")
-	if robots != "" { ws(b, "<meta name=\"robots\" content=\""); ws(b, robots); ws(b, "\">\n") }
-	if referrer != "" { ws(b, "<meta name=\"referrer\" content=\""); ws(b, referrer); ws(b, "\">\n") }
-	ws(b, "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/../img/logo-32.png\">\n")
-	ws(b, "<link rel=\"stylesheet\" href=\"/classic.css\">\n</head>\n<body>\n")
+	_, _ = ws(b, CLASSIC_NOTE)
+	_, _ = ws(b, "\n<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
+	_, _ = ws(b, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>")
+	_, _ = ws(b, title)
+	_, _ = ws(b, "</title>\n<meta name=\"description\" content=\"")
+	_, _ = ws(b, description)
+	_, _ = ws(b, "\">\n")
+	if robots != "" { _, _ = ws(b, "<meta name=\"robots\" content=\""); _, _ = ws(b, robots); _, _ = ws(b, "\">\n") }
+	if referrer != "" { _, _ = ws(b, "<meta name=\"referrer\" content=\""); _, _ = ws(b, referrer); _, _ = ws(b, "\">\n") }
+	_, _ = ws(b, "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/../img/logo-32.png\">\n")
+	_, _ = ws(b, "<link rel=\"stylesheet\" href=\"/classic.css\">\n</head>\n<body>\n")
 }
 
 // The skip link, the page's box, the masthead and the nav line, `current` marked.
 write_classic_top :: proc(b: ^strings.Builder, current: string) {
 	ws := strings.builder_write_string
-	ws(b, "<a class=\"skip\" href=\"#main\">Skip to content</a>\n<div class=\"page\">\n<header class=\"masthead\">\n")
-	ws(b, "<img src=\"/../img/logo-64.png\" alt=\"\" width=\"48\" height=\"48\">\n<a class=\"name\" href=\"/\">Wren</a>\n<span class=\"tagline\">")
-	ws(b, TAGLINE)
-	ws(b, "</span>\n</header>\n<nav class=\"site\" aria-label=\"Site\">\n")
+	_, _ = ws(b, "<a class=\"skip\" href=\"#main\">Skip to content</a>\n<div class=\"page\">\n<header class=\"masthead\">\n")
+	_, _ = ws(b, "<img src=\"/../img/logo-64.png\" alt=\"\" width=\"48\" height=\"48\">\n<a class=\"name\" href=\"/\">Wren</a>\n<span class=\"tagline\">")
+	_, _ = ws(b, TAGLINE)
+	_, _ = ws(b, "</span>\n</header>\n<nav class=\"site\" aria-label=\"Site\">\n")
 
 	for it, i in classic_nav {
-		if i > 0 { ws(b, "<span class=\"sep\" aria-hidden=\"true\">-</span>") }
-		ws(b, "<a href=\"")
-		ws(b, it[0])
-		ws(b, "\"")
-		if it[1] == current { ws(b, " aria-current=\"page\"") }
-		ws(b, ">")
-		ws(b, it[1])
-		ws(b, "</a>\n")
+		if i > 0 { _, _ = ws(b, "<span class=\"sep\" aria-hidden=\"true\">-</span>") }
+		_, _ = ws(b, "<a href=\"")
+		_, _ = ws(b, it[0])
+		_, _ = ws(b, "\"")
+		if it[1] == current { _, _ = ws(b, " aria-current=\"page\"") }
+		_, _ = ws(b, ">")
+		_, _ = ws(b, it[1])
+		_, _ = ws(b, "</a>\n")
 	}
 
-	ws(b, "</nav>\n")
+	_, _ = ws(b, "</nav>\n")
 }
 
 // The footer, with `modern` the same page in the modern site, and the end of the page's box.
 write_classic_foot :: proc(b: ^strings.Builder, modern: string) {
 	ws := strings.builder_write_string
-	ws(b, "<footer class=\"foot\">\nWren is made by <a href=\"https://froment.software\">Froment Software</a>. ")
-	ws(b, "Wren User License: one payment of 29&nbsp;&euro;, personal and perpetual, two years of updates from 1.0.\n")
+	_, _ = ws(b, "<footer class=\"foot\">\nWren is made by <a href=\"https://froment.software\">Froment Software</a>. ")
+	_, _ = ws(b, "Wren User License: one payment of 29&nbsp;&euro;, personal and perpetual, two years of updates from 1.0.\n")
 
 	for it in ([6][2]string { { "/archive/", "archive" }, { "/privacy/", "privacy" }, { "/terms/", "terms" }, { "/refunds/", "refunds" }, { "/imprint/", "imprint" }, { modern, "Modern version" } }) {
-		ws(b, "- <a href=\"")
-		ws(b, it[0])
-		ws(b, "\">")
-		ws(b, it[1])
-		ws(b, "</a>\n")
+		_, _ = ws(b, "- <a href=\"")
+		_, _ = ws(b, it[0])
+		_, _ = ws(b, "\">")
+		_, _ = ws(b, it[1])
+		_, _ = ws(b, "</a>\n")
 	}
 
-	ws(b, "</footer>\n</div>\n")
+	_, _ = ws(b, "</footer>\n</div>\n")
 }
 
 // The text between the first `open` and the `close` after it.
@@ -282,8 +282,8 @@ scripts_of :: proc(part: string) -> string {
 		if a < 0 do break
 		e := strings.index_string(rest[a:], "</script>")
 		if e < 0 do break
-		strings.builder_write_string(&b, rest[a:a + e + len("</script>")])
-		strings.builder_write_string(&b, "\n")
+		_, _ = strings.builder_write_string(&b, rest[a:a + e + len("</script>")])
+		_, _ = strings.builder_write_string(&b, "\n")
 		rest = rest[a + e:]
 	}
 
@@ -303,13 +303,13 @@ classic_paths :: proc(html: string) -> string {
 			if strings.has_prefix(rest, "/") || strings.has_prefix(rest, "../") do continue
 			path := rest[:max(strings.index_byte(rest, '"'), 0)]
 			if cut := strings.index_any(path, "#?"); cut >= 0 { path = path[:cut] }
-			strings.builder_write_string(&b, attr)
-			if attr[0] == 's' || (path != "" && !strings.has_suffix(path, "/")) { strings.builder_write_string(&b, SITE_ROOT[1:]) }
+			_, _ = strings.builder_write_string(&b, attr)
+			if attr[0] == 's' || (path != "" && !strings.has_suffix(path, "/")) { _, _ = strings.builder_write_string(&b, SITE_ROOT[1:]) }
 			i += len(attr)
 			continue scan
 		}
 
-		strings.builder_write_byte(&b, html[i])
+		_ = strings.builder_write_byte(&b, html[i])
 		i += 1
 	}
 

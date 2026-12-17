@@ -137,7 +137,7 @@ api_host_text_track_list_length :: proc(_: ^Call, list: Api_TextTrackList) -> u3
 
 api_host_text_track_list_item :: proc(_: ^Call, list: Api_TextTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || int(index) >= list.data.tracks.text.count { return 0, .Not_Found }
-	return list.data.tracks.text.data[index].self, .None
+	return list.data.tracks.text.data[index].self
 }
 
 api_host_text_track_list_get_track_by_id :: proc(_: ^Call, list: Api_TextTrackList, id: string) -> u64 {
@@ -162,7 +162,7 @@ api_host_html_media_element_add_text_track :: proc(c: ^Call, e: Api_HTMLMediaEle
 	tt.mode  = .Hidden // addTextTrack starts hidden (HTML)
 	tt.ready = .Loaded
 	text_track_added(el, tt)
-	return tt.self, .None
+	return tt.self
 }
 
 // Makes a TextTrack object (not yet in the element's list).
@@ -203,7 +203,7 @@ is_text_track_kind :: proc(k: string) -> bool {
 @(private)
 text_track_added :: proc(el: ^Media_Element, tt: ^Text_Track_Object) {
 	mt := media_tracks(el)
-	collections.array_append(&mt.text, tt)
+	_ = collections.array_append(&mt.text, tt)
 	if mt.text_list != 0 { track_fire(el.page, mt.text_list, "addtrack") }
 }
 
@@ -260,7 +260,7 @@ text_track_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event
 			text_track_set_ready(p, tt, .Error)
 		}
 	case .Data:
-		collections.append_slice(&tt.buf, ev.data)
+		_ = collections.append_slice(&tt.buf, ev.data)
 	case .Done:
 		tt.fetch_task = base.NIL_HANDLE
 		text_track_parse(p, tt, string(collections.array_to_slice(&tt.buf)))
@@ -289,7 +289,7 @@ text_track_parse :: proc(p: ^Page, tt: ^Text_Track_Object, text: string) {
 		cue.vtt     = media_vtt_cue_clone(vc) // owns its own copy; f is destroyed here
 		cue.has_vtt = true
 		cue.self    = object_create(p, &text_cue_vt, cue, media_tracks_owner(p))
-		collections.array_append(&tt.cues, cue)
+		_ = collections.array_append(&tt.cues, cue)
 	}
 }
 
@@ -389,7 +389,7 @@ api_host_text_track_add_cue :: proc(c: ^Call, t: Api_TextTrack, cue: Api_TextTra
 		text_cue_remove(c.page, cu.track, cu)
 	}
 	cu.track = tt
-	collections.array_append(&tt.cues, cu)
+	_ = collections.array_append(&tt.cues, cu)
 	if el := text_track_element(c.page, tt); el != nil { media_update(el) }
 	return .None
 }
@@ -467,7 +467,7 @@ api_host_vtt_cue_create :: proc(c: ^Call, start, end: f64, text: string) -> (u64
 	cue.vtt     = media.vtt_cue_from_text(text)
 	cue.has_vtt = true
 	cue.self    = object_create(c.page, &text_cue_vt, cue, c.owner)
-	return cue.self, .None
+	return cue.self
 }
 
 @(private)
@@ -495,13 +495,13 @@ api_host_text_track_cue_list_item :: proc(_: ^Call, list: Api_TextTrackCueList, 
 	if l == nil || l.track == nil do return 0, .Not_Found
 	if !l.active {
 		if int(index) >= l.track.cues.count do return 0, .Not_Found
-		return l.track.cues.data[index].self, .None
+		return l.track.cues.data[index].self
 	}
 	i := 0
 
 	for cue in collections.array_to_slice(&l.track.cues) {
 		if !cue.active do continue
-		if i == int(index) do return cue.self, .None
+		if i == int(index) do return cue.self
 		i += 1
 	}
 
@@ -594,7 +594,7 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 			}
 			flush := proc(out: ^collections.Array(Subtitle_Line), line: ^collections.Array(Subtitle_Run), align: u8, limit: int) {
 				if line.count == 0 || out.count >= limit do return
-				collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), .align})
+				_ = collections.array_append(out, Subtitle_Line {runs = collections.array_to_slice(line), .align})
 			}
 
 			for r in cue.vtt.runs {
@@ -604,7 +604,7 @@ media_subtitle_lines :: proc(p: ^Page, node: base.Handle) -> []Subtitle_Line {
 					continue
 				}
 				if r.rt do continue // ruby annotations are not drawn as a separate line
-				collections.array_append(&line, Subtitle_Run {text = r.text, bold = r.bold, italic = r.italic, underline = r.underline})
+				_ = collections.array_append(&line, Subtitle_Run {text = r.text, bold = r.bold, italic = r.italic, underline = r.underline})
 			}
 
 			flush(&out, &line, align, limit)

@@ -214,7 +214,7 @@ clip_release :: proc(c: ^Clip) {
 // save(): false when the stack is full (the call is ignored).
 context_save :: proc(c: ^Context) -> bool {
 	if c.stack.count >= max(c.opts.max_states, 1) do return false
-	collections.append(&c.stack, state_clone(&c.state))
+	_ = collections.append(&c.stack, state_clone(&c.state))
 	return true
 }
 
@@ -378,11 +378,10 @@ job_row :: proc(user: rawptr, y, x0: int, cov: []f32) {
 		src := p.kind == .Solid ?p.premul: paint_at(p, x, y)
 		src *= a
 		d   := load_px(j.target, x - j.ox, ty)
-		out: [4]f32
-		if j.op == .Source_Over {
-			out = src + d * (1 - src.a)
+		out: [4]f32 = if j.op == .Source_Over {
+			src + d * (1 - src.a)
 		} else {
-			out = blend(j.op, src, d)
+			blend(j.op, src, d)
 		}
 		store_px(j.target, x - j.ox, ty, out)
 	}

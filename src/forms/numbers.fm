@@ -103,27 +103,27 @@ format_float :: proc(v: f64, allocator: Allocator = context.temp_allocator) -> s
 	digits := string(dbuf[:k])
 	n      := exp + 1
 	sb     := strings.builder_make(0, allocator)
-	if v < 0 { strings.builder_write_byte(&sb, '-') }
+	if v < 0 { _ = strings.builder_write_byte(&sb, '-') }
 	switch {
 	case k <= n && n <= 21:
-		strings.builder_write_string(&sb, digits)
+		_, _ = strings.builder_write_string(&sb, digits)
 
-		for _ in 0..<n - k { strings.builder_write_byte(&sb, '0') }
+		for _ in 0..<n - k { _ = strings.builder_write_byte(&sb, '0') }
 	case 0 < n && n <= 21:
-		strings.builder_write_string(&sb, digits[:n]); strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, digits[n:])
+		_, _ = strings.builder_write_string(&sb, digits[:n]); _ = strings.builder_write_byte(&sb, '.'); _, _ = strings.builder_write_string(&sb, digits[n:])
 	case -6 < n && n <= 0:
-		strings.builder_write_string(&sb, "0.")
+		_, _ = strings.builder_write_string(&sb, "0.")
 
-		for _ in 0..<-n { strings.builder_write_byte(&sb, '0') }
+		for _ in 0..<-n { _ = strings.builder_write_byte(&sb, '0') }
 
-		strings.builder_write_string(&sb, digits)
+		_, _ = strings.builder_write_string(&sb, digits)
 	case:
-		strings.builder_write_byte(&sb, digits[0])
-		if k > 1 { strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, digits[1:]) }
-		strings.builder_write_byte(&sb, 'e')
-		strings.builder_write_byte(&sb, n - 1 < 0 ?'-': '+')
+		_ = strings.builder_write_byte(&sb, digits[0])
+		if k > 1 { _ = strings.builder_write_byte(&sb, '.'); _, _ = strings.builder_write_string(&sb, digits[1:]) }
+		_ = strings.builder_write_byte(&sb, 'e')
+		_ = strings.builder_write_byte(&sb, n - 1 < 0 ?'-': '+')
 		ebuf: [8]u8
-		strings.builder_write_string(&sb, (strconv.format_i64(ebuf, i64(abs(n - 1)), 10) or_else ""))
+		_, _ = strings.builder_write_string(&sb, (strconv.format_i64(ebuf, i64(abs(n - 1)), 10) or_else ""))
 	}
 	return strings.to_string(&sb)
 }
@@ -316,15 +316,15 @@ write_padded :: proc(sb: ^strings.Builder, v: i64, width: int) {
 	buf: [24]u8
 	s := (strconv.format_i64(buf, v, 10) or_else "")
 
-	for _ in len(s)..<width { strings.builder_write_byte(sb, '0') }
+	for _ in len(s)..<width { _ = strings.builder_write_byte(sb, '0') }
 
-	strings.builder_write_string(sb, s)
+	_, _ = strings.builder_write_string(sb, s)
 }
 
 format_date :: proc(days: i64, allocator: Allocator = context.temp_allocator) -> string {
 	y, m, d := civil_from_days(days)
 	sb      := strings.builder_make(0, allocator)
-	write_padded(&sb, y, 4); strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2); strings.builder_write_byte(&sb, '-'); write_padded(&sb, d, 2)
+	write_padded(&sb, y, 4); _ = strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2); _ = strings.builder_write_byte(&sb, '-'); write_padded(&sb, d, 2)
 	return strings.to_string(&sb)
 }
 
@@ -332,7 +332,7 @@ format_month :: proc(months: i64, allocator: Allocator = context.temp_allocator)
 	y  := 1970 + floor_div(months, 12)
 	m  := months - floor_div(months, 12) * 12 + 1
 	sb := strings.builder_make(0, allocator)
-	write_padded(&sb, y, 4); strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2)
+	write_padded(&sb, y, 4); _ = strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2)
 	return strings.to_string(&sb)
 }
 
@@ -342,7 +342,7 @@ format_week :: proc(ms: i64, allocator: Allocator = context.temp_allocator) -> s
 	y, _, _  := civil_from_days(thursday)
 	w        := (thursday - week1_monday(y)) / 7 + 1
 	sb       := strings.builder_make(0, allocator)
-	write_padded(&sb, y, 4); strings.builder_write_string(&sb, "-W"); write_padded(&sb, w, 2)
+	write_padded(&sb, y, 4); _, _ = strings.builder_write_string(&sb, "-W"); write_padded(&sb, w, 2)
 	return strings.to_string(&sb)
 }
 
@@ -354,18 +354,18 @@ format_time :: proc(ms0: i64, allocator: Allocator = context.temp_allocator) -> 
 	s    := (ms / 1000) % 60
 	frac := ms % 1000
 	sb   := strings.builder_make(0, allocator)
-	write_padded(&sb, h, 2); strings.builder_write_byte(&sb, ':'); write_padded(&sb, mi, 2)
+	write_padded(&sb, h, 2); _ = strings.builder_write_byte(&sb, ':'); write_padded(&sb, mi, 2)
 	if s != 0 || frac != 0 {
-		strings.builder_write_byte(&sb, ':'); write_padded(&sb, s, 2)
+		_ = strings.builder_write_byte(&sb, ':'); write_padded(&sb, s, 2)
 		if frac != 0 {
-			strings.builder_write_byte(&sb, '.')
+			_ = strings.builder_write_byte(&sb, '.')
 			digits_buf: [3]u8
 			digits_buf[0] = u8('0' + frac / 100); digits_buf[1] = u8('0' + (frac / 10) % 10); digits_buf[2] = u8('0' + frac % 10)
 			n := 3
 
 			for n > 1 && digits_buf[n - 1] == '0' { n -= 1 }
 
-			strings.builder_write_string(&sb, string(digits_buf[:n]))
+			_, _ = strings.builder_write_string(&sb, string(digits_buf[:n]))
 		}
 	}
 	return strings.to_string(&sb)

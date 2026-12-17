@@ -86,14 +86,14 @@ bench_passes :: proc(t: ^testing.T) {
 	spans := collections.array_make(base.Handle, 0, context.temp_allocator)
 	; {
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-		collections.append(&stack, doc.root)
+		_ = collections.append(&stack, doc.root)
 
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(doc, h)
-			if n.kind == .Element && n.name == "span" { collections.append(&spans, h) }
+			if n.kind == .Element && n.name == "span" { _ = collections.append(&spans, h) }
 
-			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.append(&stack, ch) }
+			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.append(&stack, ch) }
 		}
 	}
 	target := spans.data[spans.count / 2]

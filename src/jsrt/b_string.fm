@@ -372,7 +372,7 @@ str_normalize :: proc(rt: ^Runtime, s: ^JS_String, form: ucd.Normal_Form) -> ^JS
 
 	for i := 0; i < n; {
 		cp, w := str_code_point_at(f, i)
-		collections.append(&cps, cp)
+		_ = collections.append(&cps, cp)
 		i += w
 	}
 
@@ -695,11 +695,10 @@ sp_regexp_dispatch :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 	switch magic {
 	case 0, 1, 2:
 		// create a RegExp and invoke its symbol method
-		rx: Value
-		if magic == 1 {
-			rx = regexp_create(ctx, re, mk_str(rt.char_strings['g']))
+		rx: Value = if magic == 1 {
+			regexp_create(ctx, re, mk_str(rt.char_strings['g']))
 		} else {
-			rx = regexp_create(ctx, re, UNDEFINED)
+			regexp_create(ctx, re, UNDEFINED)
 		}
 		if is_exception(rx) do return EXCEPTION
 		return invoke(ctx, rx, well_known_atom(syms[magic]), {mk_str(s)})
@@ -833,7 +832,7 @@ string_replace_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, search: Value,
 	adv       := max(int(ss.len), 1)
 
 	for p >= 0 {
-		collections.append(&positions, p)
+		_ = collections.append(&positions, p)
 		if !all do break
 		p = str_index_of(rt, s, ss, p + adv)
 	}

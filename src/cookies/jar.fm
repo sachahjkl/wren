@@ -42,11 +42,11 @@ jar_destroy :: proc(j: ^Jar) {
 add :: proc(j: ^Jar, c: Cookie) {
 	n     := c
 	n.site = site_of(n.domain)
-	collections.append(&j.cookies, n)
+	_ = collections.append(&j.cookies, n)
 	if v := collections.get_ptr(&j.per_site, n.site); v != nil {
 		v^ += 1
 	} else {
-		collections.set(&j.per_site, (strings.clone(n.site, j.allocator) or_else ""), 1)
+		_ = collections.set(&j.per_site, (strings.clone(n.site, j.allocator) or_else ""), 1)
 	}
 }
 
@@ -283,7 +283,7 @@ header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocat
 		case .Lax: if ctx.site_context == .Cross_Site do continue
 		case .None, .Unspecified:
 		}
-		collections.append(&matches, Match {i, len(c.path), c.created_ms})
+		_ = collections.append(&matches, Match {i, len(c.path), c.created_ms})
 	}
 
 	if matches.count == 0 do return ""
@@ -296,9 +296,9 @@ header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocat
 	for m, k in collections.to_slice(&matches) {
 		c := &j.cookies.data[m.i]
 		c.accessed_ms = ctx.now_ms
-		if k > 0 { strings.builder_write_string(&sb, "; ") }
-		if c.name != "" { strings.builder_write_string(&sb, c.name); strings.builder_write_byte(&sb, '=') }
-		strings.builder_write_string(&sb, c.value)
+		if k > 0 { _, _ = strings.builder_write_string(&sb, "; ") }
+		if c.name != "" { _, _ = strings.builder_write_string(&sb, c.name); _ = strings.builder_write_byte(&sb, '=') }
+		_, _ = strings.builder_write_string(&sb, c.value)
 	}
 
 	return strings.to_string(&sb)
@@ -318,9 +318,8 @@ delete_matching :: proc(j: ^Jar, domain: string) -> int {
 }
 
 // Live cookies that apply to `host` (path, Secure and SameSite aside): what "this site has N cookies" means to a user.
-count_for_host :: proc(j: ^Jar, host: string) -> int {
+count_for_host :: proc(j: ^Jar, host: string, now: i64 = now_ms()) -> int {
 	n   := 0
-	now := now_ms()
 
 	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms != 0 && c.expires_ms <= now do continue
@@ -425,8 +424,8 @@ escape :: proc(s: string, allocator: Allocator = context.temp_allocator) -> stri
 
 	for c in transmute([]u8) s {
 		switch c {
-		case '%', '\t', '\n', '\r': fmt.write(&sb, "%{:02X}", c)
-		case: strings.builder_write_byte(&sb, c)
+		case '%', '\t', '\n', '\r': _, _ = fmt.write(&sb, "%{:02X}", c)
+		case: _ = strings.builder_write_byte(&sb, c)
 		}
 	}
 
@@ -438,8 +437,8 @@ escape :: proc(s: string, allocator: Allocator = context.temp_allocator) -> stri
 serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocator) -> string {
 	nowv := now == 0 ?now_ms(): now
 	sb   := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, MAGIC)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, MAGIC)
+	_ = strings.builder_write_byte(&sb, '\n')
 
 	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms == 0 || c.expires_ms <= nowv do continue // session and expired cookies are not persisted
@@ -447,7 +446,7 @@ serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocato
 		if c.host_only { flags |= 1 }
 		if c.secure { flags |= 2 }
 		if c.http_only { flags |= 4 }
-		fmt.write(&sb, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", escape(c.name), escape(c.value), escape(c.domain), escape(c.path), c.expires_ms, c.created_ms, c.accessed_ms, flags, int(c.same_site), escape(c.partition))
+		_, _ = fmt.write(&sb, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", escape(c.name), escape(c.value), escape(c.domain), escape(c.path), c.expires_ms, c.created_ms, c.accessed_ms, flags, int(c.same_site), escape(c.partition))
 	}
 
 	return strings.to_string(&sb)

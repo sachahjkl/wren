@@ -125,8 +125,8 @@ lock_pump :: proc(key: string, granted: ^collections.Array(Pending_Lock)) {
 		pl := the_pages.lock_registry.pending.data[idx]
 		if !lock_grantable(key, pl.mode) do return
 		collections.ordered_remove(&the_pages.lock_registry.pending, idx)
-		collections.array_append(&the_pages.lock_registry.held, Held_Lock {id = pl.id, name = (strings.clone(pl.name, base.process_allocator()) or_else ""), mode = pl.mode, client = pl.client, client_tag = (strings.clone(pl.client_tag, base.process_allocator()) or_else ""), broken_cb = pl.broken_cb, user = pl.user, instance = pl.instance, page = pl.page})
-		collections.array_append(granted, pl)
+		_ = collections.array_append(&the_pages.lock_registry.held, Held_Lock {id = pl.id, name = (strings.clone(pl.name, base.process_allocator()) or_else ""), mode = pl.mode, client = pl.client, client_tag = (strings.clone(pl.client_tag, base.process_allocator()) or_else ""), broken_cb = pl.broken_cb, user = pl.user, instance = pl.instance, page = pl.page})
+		_ = collections.array_append(granted, pl)
 		if pl.mode == .Exclusive do return // an exclusive grant blocks the rest until it is released
 	}
 }
@@ -168,7 +168,7 @@ api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode
 
 		for h in collections.array_to_slice(&the_pages.lock_registry.held) {
 			if h.name == key {
-				collections.array_append(&broken, Broken_Lock {broken_cb = h.broken_cb, user = h.user, instance = h.instance, page = h.page})
+				_ = collections.array_append(&broken, Broken_Lock {broken_cb = h.broken_cb, user = h.user, instance = h.instance, page = h.page})
 				lock_client_forget_by_id(h.client, h.id)
 				memory.free_string(h.name, base.process_allocator()); memory.free_string(h.client_tag, base.process_allocator()); continue
 			}
@@ -176,7 +176,7 @@ api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode
 		}
 
 		_ = collections.array_resize(&the_pages.lock_registry.held, w)
-		collections.array_append(&the_pages.lock_registry.held, this_held)
+		_ = collections.array_append(&the_pages.lock_registry.held, this_held)
 		lock_note_held(p, id)
 		memory.free_string(key, base.process_allocator())
 
@@ -186,7 +186,7 @@ api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode
 		return pack(id, true, true)
 	}
 	if lock_grantable(key, m) {
-		collections.array_append(&the_pages.lock_registry.held, this_held)
+		_ = collections.array_append(&the_pages.lock_registry.held, this_held)
 		lock_note_held(p, id)
 		memory.free_string(key, base.process_allocator())
 		if has_signal {
@@ -200,7 +200,7 @@ api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode
 		memory.free_string(key, base.process_allocator())
 		return pack(0, false, false) // busy: the engine runs the callback with null
 	}
-	collections.array_append(&the_pages.lock_registry.pending, Pending_Lock {.id, name = (strings.clone(key, base.process_allocator()) or_else ""), mode = m,
+	_ = collections.array_append(&the_pages.lock_registry.pending, Pending_Lock {.id, name = (strings.clone(key, base.process_allocator()) or_else ""), mode = m,
 			client = page_id(p), client_tag = (strings.clone(tag, base.process_allocator()) or_else ""), .callback, .broken_cb, user = u32(user), instance = c.owner, page = page_id(p), .steal})
 	lock_note_pending(p, id)
 	memory.free_string(key, base.process_allocator())
@@ -210,13 +210,13 @@ api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode
 @(private)
 lock_note_held :: proc(p: ^Page, id: u64) {
 	cl := lock_client_of(p)
-	if cl != nil { collections.array_append(&cl.held_ids, id) }
+	if cl != nil { _ = collections.array_append(&cl.held_ids, id) }
 }
 
 @(private)
 lock_note_pending :: proc(p: ^Page, id: u64) {
 	cl := lock_client_of(p)
-	if cl != nil { collections.array_append(&cl.pending_ids, id) }
+	if cl != nil { _ = collections.array_append(&cl.pending_ids, id) }
 }
 
 // The engine says the callback's promise settled (or the callback was null / threw): release the held lock and grant
@@ -276,7 +276,7 @@ lock_deliver_grant :: proc(pl: Pending_Lock) {
 	if cl != nil {
 		for i, idx in collections.array_to_slice(&cl.pending_ids) { if i == pl.id { collections.ordered_remove(&cl.pending_ids, idx); break } }
 
-		collections.array_append(&cl.held_ids, pl.id)
+		_ = collections.array_append(&cl.held_ids, pl.id)
 	}
 	gr := (proc(_alloc: Allocator, _val: Grant_Delivery) -> ^Grant_Delivery { _p := (memory.new(Grant_Delivery, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Grant_Delivery { callback = pl.callback, user = pl.user, instance = pl.instance, id = pl.id })
 	post_page_task(pg, proc(p: ^Page, data: rawptr) {
@@ -404,13 +404,13 @@ lock_query_field :: proc(p: ^Page, held: bool, index: i32, field: Lock_Field) ->
 	if held {
 		for h in collections.array_to_slice(&the_pages.lock_registry.held) {
 			if !strings.has_prefix(h.name, prefix) do continue
-			if k == int(index) { return collect(h.name, h.mode, h.client_tag, prefix, field), .None }
+			if k == int(index) { return collect(h.name, h.mode, h.client_tag, prefix, field) }
 			k += 1
 		}
 	} else {
 		for pl in collections.array_to_slice(&the_pages.lock_registry.pending) {
 			if !strings.has_prefix(pl.name, prefix) do continue
-			if k == int(index) { return collect(pl.name, pl.mode, pl.client_tag, prefix, field), .None }
+			if k == int(index) { return collect(pl.name, pl.mode, pl.client_tag, prefix, field) }
 			k += 1
 		}
 	}
@@ -431,7 +431,7 @@ locks_page_closed :: proc(p: ^Page) {
 		for id in collections.array_to_slice(&cl.held_ids) {
 			for h, i in collections.array_to_slice(&the_pages.lock_registry.held) {
 				if h.id == id {
-					collections.array_append(&keys, (strings.clone(h.name, context.temp_allocator) or_else ""))
+					_ = collections.array_append(&keys, (strings.clone(h.name, context.temp_allocator) or_else ""))
 					memory.free_string(h.name, base.process_allocator()); memory.free_string(h.client_tag, base.process_allocator())
 					collections.ordered_remove(&the_pages.lock_registry.held, i)
 					break

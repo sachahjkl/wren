@@ -116,7 +116,7 @@ to_string :: proc(a: Int, radix: int) -> string {
 		// emit chunk_digits digits of rem_val (least significant first), but only pad with leading
 		// zeros when there are more chunks to come.
 		for _ in 0..<chunk_digits {
-			collections.append(&out, digit_chars[rem_val % u64(radix)])
+			_ = collections.append(&out, digit_chars[rem_val % u64(radix)])
 			rem_val /= u64(radix)
 			if is_zero(tmp) && rem_val == 0 do break
 		}
@@ -159,11 +159,10 @@ from_f64 :: proc(d: f64) -> Int {
 	e    := exp - 1075 // value = mant * 2^e
 	base := from_u64(mant)
 	defer destroy(&base)
-	r: Int
-	if e >= 0 {
-		r = shl(base, uint(e))
+	r: Int = if e >= 0 {
+		shl(base, uint(e))
 	} else {
-		r = shr(base, uint(-e)) // mant is an integer; for integral d, -e <= 52 and low bits are zero
+		shr(base, uint(-e)) // mant is an integer; for integral d, -e <= 52 and low bits are zero
 	}
 	r.neg = neg && !is_zero(r)
 	return r

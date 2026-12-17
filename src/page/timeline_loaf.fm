@@ -163,7 +163,7 @@ loaf_script_end :: proc(p: ^Page, begin: i64) {
 	// soon as it is invoked, so there is no compile-then-run gap to report).
 	s.exec_ns     = begin
 	s.duration_ms = dur
-	collections.array_append(&t.loaf.scripts, s)
+	_ = collections.array_append(&t.loaf.scripts, s)
 }
 
 // The shell is about to present a frame it has laid out: mark when the rendering update and its style/layout began, so the

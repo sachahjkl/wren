@@ -67,13 +67,13 @@ regexp_pattern_bytes :: proc(rt: ^Runtime, s: ^JS_String, cesu8: bool) -> []u8 {
 		}
 		switch {
 		case cp < 0x80:
-			collections.append(&out, u8(cp))
+			_ = collections.append(&out, u8(cp))
 		case cp < 0x800:
-			collections.append_slice(&out, []u8 {u8(0xc0 | cp >> 6), u8(0x80 | cp & 0x3f)})
+			_ = collections.append_slice(&out, []u8 {u8(0xc0 | cp >> 6), u8(0x80 | cp & 0x3f)})
 		case cp < 0x10000:
-			collections.append_slice(&out, []u8 {u8(0xe0 | cp >> 12), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
+			_ = collections.append_slice(&out, []u8 {u8(0xe0 | cp >> 12), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
 		case:
-			collections.append_slice(&out, []u8 {u8(0xf0 | cp >> 18), u8(0x80 | (cp >> 12) & 0x3f), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
+			_ = collections.append_slice(&out, []u8 {u8(0xf0 | cp >> 18), u8(0x80 | (cp >> 12) & 0x3f), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
 		}
 	}
 
@@ -684,7 +684,7 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Va
 		r := regexp_exec(ctx, this, s)
 		if is_exception(r) do return EXCEPTION
 		if is_null(r) do break
-		collections.append(&results, r)
+		_ = collections.append(&results, r)
 		if !global do break
 		ms: ^JS_String
 		if mad, _, fast := match_view(ctx, r); fast {
@@ -717,11 +717,11 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Va
 			repl: ^JS_String
 			if functional {
 				fargs := collections.array_make(Value, len(caps) + 4, tmp(rt))
-				collections.append(&fargs, mk_str(matched))
-				collections.append_slice(&fargs, caps)
-				collections.append(&fargs, mk_int(i32(position)))
-				collections.append(&fargs, mk_str(s))
-				if !is_undefined(named) { collections.append(&fargs, named) }
+				_ = collections.append(&fargs, mk_str(matched))
+				_ = collections.append_slice(&fargs, caps)
+				_ = collections.append(&fargs, mk_int(i32(position)))
+				_ = collections.append(&fargs, mk_str(s))
+				if !is_undefined(named) { _ = collections.append(&fargs, named) }
 				rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 				if is_exception(rv) { sb_destroy(&sb); return EXCEPTION }
 				repl = to_str(ctx, rv)
@@ -768,11 +768,11 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) -> Va
 		repl: ^JS_String
 		if functional {
 			fargs := collections.array_make(Value, int(ncap + 4), tmp(rt))
-			collections.append(&fargs, mk_str(matched))
-			collections.append_slice(&fargs, caps)
-			collections.append(&fargs, mk_int(i32(position)))
-			collections.append(&fargs, mk_str(s))
-			if !is_undefined(named) { collections.append(&fargs, named) }
+			_ = collections.append(&fargs, mk_str(matched))
+			_ = collections.append_slice(&fargs, caps)
+			_ = collections.append(&fargs, mk_int(i32(position)))
+			_ = collections.append(&fargs, mk_str(s))
+			if !is_undefined(named) { _ = collections.append(&fargs, named) }
 			rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 			if is_exception(rv) { sb_destroy(&sb); return EXCEPTION }
 			repl = to_str(ctx, rv)

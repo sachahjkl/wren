@@ -8,7 +8,9 @@
 // answers, and the jobs queued behind it wait as long. run_dialog (dialog.odin) gives each one a thread of its own.
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:sync"
+time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
@@ -20,55 +22,64 @@ Blocking_Job :: struct {
 	data:    rawptr,
 }
 
+@(private = "file")
+Blocking_Submission :: struct { next: ^Blocking_Submission, job: Blocking_Job }
+
+@(private = "file")
+BLOCKING_CLOSED :: uintptr(1)
+
+@(private = "file")
+BLOCKING_POLL :: 4 * time.Millisecond
+
 Blocking_Pool :: struct {
 	loop:     ^Loop,
 	mu:       sync.Mutex,
 	cond:     sync.Cond,
-	queue:    collections.Array(Blocking_Job),
-	head:     int, // the next job to take: queue[head:] waits (taking one moves nothing)
+	incoming: ^Blocking_Submission,
+	waiting:  ^Blocking_Submission, // next job to take, under mu
+	watching: bool, // one idle worker checks incoming while the others sleep
 	threads:  collections.Array(^Thread),
 	stopping: bool,
 	running:  int, // jobs taken by a worker whose `done` is not posted yet
 	idle:     sync.Cond, // signalled when the queue is empty and no job runs (blocking_flush)
 }
 
-// Above this many taken jobs at the head of the queue (and half of it), they are cut off: the queue does not grow for ever
-// under a steady flow of jobs that never lets it empty.
-@(private = "file")
-BLOCKING_COMPACT_AT :: 64
-
 blocking_init :: proc(p: ^Blocking_Pool, loop: ^Loop, workers: int = 4) {
 	p.loop    = loop
-	p.queue   = collections.array_make(Blocking_Job, 0, base.process_allocator())
-	p.threads = collections.array_make(^Thread, 0, context.allocator)
+	p.threads = collections.array_make(^Thread, workers, context.allocator)
+	if p.threads.capacity < workers {
+		intrinsics.atomic_store(&p.incoming, blocking_closed())
+		return
+	}
 
 	// (thread_start: the caller's context, and a temporary allocator of the worker's own, destroyed when it ends)
 	for i in 0..<workers {
-		if t := thread_start(blocking_worker, p, name = fmt.temp("wren-blocking-{}", i)); t != nil { collections.append(&p.threads, t) }
+		if t := thread_start(blocking_worker, p, name = fmt.temp("wren-blocking-{}", i)); t != nil { _ = collections.append(&p.threads, t) }
 	}
+	if workers > 0 && p.threads.count == 0 { intrinsics.atomic_store(&p.incoming, blocking_closed()) }
 }
 
 // Waits for running jobs to finish; queued jobs that never started are dropped: their `done` is not called, their
 // `discard` is (on this thread), so that what they hold is freed.
 blocking_destroy :: proc(p: ^Blocking_Pool) {
 	sync.mutex_lock(&p.mu)
+	incoming := intrinsics.atomic_exchange(&p.incoming, blocking_closed())
+	waiting := p.waiting
+	p.waiting = nil
 	p.stopping = true
 	sync.cond_broadcast(&p.cond)
+	sync.cond_broadcast(&p.idle)
 	sync.mutex_unlock(&p.mu)
 
 	for t in collections.to_slice(&p.threads) { thread_join(t) }
 
-	// (no worker is left: the queue is this thread's)
-	for job in collections.to_slice(&p.queue)[p.head:] { if job.discard != nil { job.discard(job.data) } }
-
+	blocking_discard(waiting)
+	if incoming != blocking_closed() { blocking_discard(blocking_reverse(incoming)) }
 	collections.destroy(&p.threads)
-	collections.destroy(&p.queue)
-	p.head = 0
 }
 
-// Jobs waiting for a worker. Under p.mu.
 @(private = "file")
-blocking_waiting :: #force_inline proc(p: ^Blocking_Pool) -> int { return p.queue.count - p.head }
+blocking_closed :: #force_inline proc() -> ^Blocking_Submission { return (^Blocking_Submission)(rawptr(BLOCKING_CLOSED)) }
 
 // Any thread but a worker's. Waits until every queued job has run its `work` and posted its `done` to the loop (run them
 // with host.loop_drain). Before tearing a program down, while the owners of the jobs still live: blocking_destroy drops
@@ -76,7 +87,7 @@ blocking_waiting :: #force_inline proc(p: ^Blocking_Pool) -> int { return p.queu
 blocking_flush :: proc(p: ^Blocking_Pool) {
 	sync.mutex_lock(&p.mu)
 
-	for (blocking_waiting(p) > 0 || p.running > 0) && !p.stopping && p.threads.count > 0 { sync.cond_wait(&p.idle, &p.mu) }
+	for !blocking_is_idle(p) && !p.stopping && p.threads.count > 0 { sync.cond_wait(&p.idle, &p.mu) }
 
 	sync.mutex_unlock(&p.mu)
 }
@@ -88,18 +99,61 @@ blocking_settle :: proc(p: ^Blocking_Pool, max_rounds: int = 100) {
 		blocking_flush(p)
 		if loop_drain(p.loop) > 0 do continue
 		sync.mutex_lock(&p.mu)
-		idle := blocking_waiting(p) == 0 && p.running == 0
+		idle := blocking_is_idle(p)
 		sync.mutex_unlock(&p.mu)
 		if idle do break
 	}
 }
 
-// Loop thread (or any thread). `discard`: what frees `data` when the pool ends before the job starts.
+@(private = "file")
+blocking_is_idle :: proc(p: ^Blocking_Pool) -> bool {
+	incoming := intrinsics.atomic_load(&p.incoming)
+	return p.waiting == nil && p.running == 0 && (incoming == nil || incoming == blocking_closed())
+}
+
+// Any thread. A job that cannot start is passed to `discard`, including immediate refusal on this thread.
 run_blocking :: proc(p: ^Blocking_Pool, work, done: Task_Proc, data: rawptr, discard: Task_Proc = nil) {
-	sync.mutex_lock(&p.mu)
-	collections.append(&p.queue, Blocking_Job {work, done, discard, data})
-	sync.cond_signal(&p.cond)
-	sync.mutex_unlock(&p.mu)
+	if p == nil || p.loop == nil || intrinsics.atomic_load(&p.incoming) == blocking_closed() {
+		if discard != nil { discard(data) }
+		return
+	}
+	allocator := base.process_allocator()
+	submission := memory.new(Blocking_Submission, allocator) or {
+		if discard != nil { discard(data) }
+		return
+	}
+	submission.job = {work, done, discard, data}
+	head := intrinsics.atomic_load(&p.incoming)
+	for head != blocking_closed() {
+		submission.next = head
+		previous, published := intrinsics.atomic_compare_exchange_strong(&p.incoming, head, submission)
+		if published do return
+		head = previous
+	}
+	memory.free(submission, allocator)
+	if discard != nil { discard(data) }
+}
+
+// Restore publication order without copying the jobs or allocating a second queue.
+@(private = "file")
+blocking_reverse :: proc(head: ^Blocking_Submission) -> ^Blocking_Submission {
+	ordered: ^Blocking_Submission
+	for node := head; node != nil; {
+		next := node.next
+		node.next = ordered
+		ordered, node = node, next
+	}
+	return ordered
+}
+
+@(private = "file")
+blocking_discard :: proc(head: ^Blocking_Submission) {
+	for node := head; node != nil; {
+		next := node.next
+		if node.job.discard != nil { node.job.discard(node.job.data) }
+		memory.free(node, base.process_allocator())
+		node = next
+	}
 }
 
 @(private)
@@ -109,27 +163,34 @@ blocking_worker :: proc(data: rawptr) {
 	for {
 		sync.mutex_lock(&p.mu)
 
-		for blocking_waiting(p) == 0 && !p.stopping { sync.cond_wait(&p.cond, &p.mu) }
+		for !p.stopping {
+			if p.waiting == nil { p.waiting = blocking_reverse(intrinsics.atomic_exchange(&p.incoming, nil)) }
+			if p.waiting != nil do break
+			if p.watching {
+				sync.cond_wait(&p.cond, &p.mu)
+			} else {
+				// A submitter does not take this mutex or make a system call to wake a worker.
+				p.watching = true
+				_ = sync.cond_wait_with_timeout(&p.cond, &p.mu, BLOCKING_POLL)
+				p.watching = false
+			}
+		}
 
 		if p.stopping { sync.mutex_unlock(&p.mu); return }
-		job    := p.queue.data[p.head]
-		p.head += 1
-		if p.head == p.queue.count {
-			collections.clear(&p.queue)
-			p.head = 0
-		} else if p.head >= BLOCKING_COMPACT_AT && p.head * 2 >= p.queue.count {
-			collections.remove_range(&p.queue, 0, p.head)
-			p.head = 0
-		}
+		node := p.waiting
+		p.waiting = node.next
 		p.running += 1
+		if !p.watching || p.waiting != nil { sync.cond_signal(&p.cond) }
 		sync.mutex_unlock(&p.mu)
+		job := node.job
+		memory.free(node, base.process_allocator())
 		job.work(job.data)
 		memory.free_all(context.temp_allocator) // this thread's own (thread_start): nothing outlives a job
 		// (no done: the work freed its own data, so a job that ends as the loop ends leaves nothing behind)
 		if job.done != nil { post(p.loop, job.done, job.data) }
 		sync.mutex_lock(&p.mu)
 		p.running -= 1
-		if p.running == 0 && blocking_waiting(p) == 0 { sync.cond_broadcast(&p.idle) }
+		if blocking_is_idle(p) { sync.cond_broadcast(&p.idle) }
 		sync.mutex_unlock(&p.mu)
 	}
 }

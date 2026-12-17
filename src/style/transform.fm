@@ -475,7 +475,7 @@ parse_rotate :: proc(vs: []css.Value) -> (Rotate_Value, bool) {
 		}
 		n, ok := number_of(it)
 		if !ok || have_axis && nums.count == 0 do return {}, false
-		collections.array_append(&nums, f32(n))
+		_ = collections.array_append(&nums, f32(n))
 	}
 
 	if nums.count != 0 && nums.count != 3 do return {}, false

@@ -159,7 +159,7 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 		case .Collect:
 			want := int(d.box_end - d.box_start) - d.buf.count
 			n    := min(len(rest), want)
-			collections.append_slice(&d.buf, rest[:n])
+			_ = collections.append_slice(&d.buf, rest[:n])
 			rest   = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.box_end - d.box_start) {
@@ -206,7 +206,7 @@ mp4_box_header :: proc(d: ^Mp4_Demuxer, hdr_len: int) {
 	case "moov", "moof":
 		if d.box_end == max(u64) || d.box_end - d.box_start > u64(d.limits.max_box_bytes) { d.error = .Too_Large; return }
 		collections.clear(&d.buf)
-		collections.append_slice(&d.buf, d.hdr[:hdr_len])
+		_ = collections.append_slice(&d.buf, d.hdr[:hdr_len])
 		if d.box_end - d.box_start == u64(hdr_len) { mp4_box_complete(d); collections.clear(&d.buf); d.hdr_len = 0; return }
 		d.state = .Collect
 		if typ == "moof" { d.moof_start = d.box_start }
@@ -309,7 +309,7 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 			}
 		case "trak":
 			t: Mp4_Track
-			if mp4_trak(d, buf, b, &t) { collections.append(&d.tracks, t) } else { mp4_track_free(&t) }
+			if mp4_trak(d, buf, b, &t) { _ = collections.append(&d.tracks, t) } else { mp4_track_free(&t) }
 		}
 		pos = b.end
 	}
@@ -603,12 +603,12 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 				pre  := be16(data, 2)
 				rate := be32(data, 4)
 				head := collections.array_make(u8, 19 + len(data), heap)
-				collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
+				_ = collections.append_slice(&head, []u8 {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
 				put_le16(&head, pre)
 				put_le32(&head, rate)
 				put_le16(&head, be16(data, 8)) // output gain (big-endian in dOps, little-endian in OpusHead)
-				collections.append(&head, data[10])
-				if len(data) > 11 { collections.append_slice(&head, data[11:]) }
+				_ = collections.append(&head, data[10])
+				if len(data) > 11 { _ = collections.append_slice(&head, data[11:]) }
 				info.config       = collections.to_slice(&head)
 				info.codec_delay  = time_from_ticks(i64(pre), 48000)
 				info.channels     = ch
@@ -811,7 +811,7 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 			p.pts = time_from_ticks(dts + cts_off - t.edit_shift, ts) + t.edit_delay
 			p.dur = time_from_ticks(dur, ts)
 			if p.pts + p.dur <= 0 { p.flags += { .Pre_Roll } }
-			collections.append(&d.pending, p)
+			_ = collections.append(&d.pending, p)
 			off    += u64(size)
 			dts    += dur
 			sample += 1
@@ -914,7 +914,7 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 				s.pts = time_from_ticks(dts + cts - t.edit_shift, ts) + t.edit_delay
 				s.dur = time_from_ticks(i64(dur), ts)
 				if s.pts + s.dur <= 0 { s.flags += { .Pre_Roll } }
-				collections.append(&d.pending, s)
+				_ = collections.append(&d.pending, s)
 			}
 			cursor += u64(size)
 			dts    += i64(dur)
@@ -935,11 +935,11 @@ mp4_mdat_bytes :: proc(d: ^Mp4_Demuxer, chunk: []u8) {
 	abs := d.pos
 	if d.retain {
 		if d.carry.count + len(chunk) > d.limits.max_retain_bytes { d.error = .Too_Large; return }
-		collections.append_slice(&d.carry, chunk)
+		_ = collections.append_slice(&d.carry, chunk)
 		return
 	}
 	if d.carry.count > 0 {
-		collections.append_slice(&d.carry, chunk)
+		_ = collections.append_slice(&d.carry, chunk)
 		mp4_deliver(d, collections.to_slice(&d.carry), d.carry_off)
 	} else {
 		mp4_deliver(d, chunk, abs)
@@ -957,7 +957,7 @@ mp4_mdat_bytes :: proc(d: ^Mp4_Demuxer, chunk: []u8) {
 	} else {
 		end := abs + u64(len(chunk))
 		if next < end && next >= abs {
-			collections.append_slice(&d.carry, chunk[next - abs:])
+			_ = collections.append_slice(&d.carry, chunk[next - abs:])
 			d.carry_off = next
 		}
 	}

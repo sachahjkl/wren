@@ -126,7 +126,7 @@ walk_pref_node :: proc(a: ^parser.Ast, id: u32, proc_name: string, hits: ^collec
 		walk_pref_node(a, n.c, proc_name, hits)
 	case .Expr_Call:
 		if call_name, line, is_read := is_pref_read_call(a, id); is_read {
-			collections.append(hits, Pref_Hit {proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), .line})
+			_ = collections.append(hits, Pref_Hit {proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), .line})
 		}
 		walk_pref_node(a, n.a, proc_name, hits)
 		walk_pref_list(a, n.b, proc_name, hits)
@@ -162,7 +162,7 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 			if name == "" do continue
 
 			for f in PREFS_FORBIDDEN_PROCS {
-				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
+				if name == f { _ = collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
 			}
 
 			if !is_settings_reader(name) && n.c != parser.NO_NODE {
@@ -176,7 +176,7 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 			if name == "" do continue
 
 			for f in PREFS_FORBIDDEN_PROCS {
-				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
+				if name == f { _ = collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
 			}
 
 			if !is_settings_reader(name) && val.c != parser.NO_NODE {
@@ -213,7 +213,7 @@ lint_prefs :: proc(log: string = "") -> bool {
 
 	entries, err := os.read_directory(PREFS_LINT_DIR, context.temp_allocator)
 	if err != .None {
-		fmt.write(&out, "{} cannot be read\n", PREFS_LINT_DIR)
+		_, _ = fmt.write(&out, "{} cannot be read\n", PREFS_LINT_DIR)
 		tooling.say(log, strings.to_string(&out))
 		return false
 	}
@@ -224,13 +224,13 @@ lint_prefs :: proc(log: string = "") -> bool {
 		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
 		found, forbidden, ok := prefs_file_scan(e.fullpath, string(data), &parse_buf)
 		if !ok {
-			fmt.write(&out, "{}: failed to parse\n", e.fullpath)
+			_, _ = fmt.write(&out, "{}: failed to parse\n", e.fullpath)
 			hits += 1
 			continue
 		}
 
 		for name in forbidden {
-			fmt.write(&out, "{}: obsolete dispatcher {} must not reappear (use per-prefix config.bind)\n", e.fullpath, name)
+			_, _ = fmt.write(&out, "{}: obsolete dispatcher {} must not reappear (use per-prefix config.bind)\n", e.fullpath, name)
 			hits += 1
 		}
 
@@ -239,14 +239,14 @@ lint_prefs :: proc(log: string = "") -> bool {
 				used[idx] += 1
 				continue
 			}
-			fmt.write(&out, "{}:{}: {} calls config.{} outside a *_settings_from_prefs reader (bind a typed Settings struct via config.bind)\n", e.fullpath, h.line, h.proc_name, h.call)
+			_, _ = fmt.write(&out, "{}:{}: {} calls config.{} outside a *_settings_from_prefs reader (bind a typed Settings struct via config.bind)\n", e.fullpath, h.line, h.proc_name, h.call)
 			hits += 1
 		}
 	}
 
 	for a, i in PREFS_READ_ALLOWED {
 		if used[i] == 0 {
-			fmt.write(&out, "lint_prefs: stale allowlist entry {}:{} ({})\n", a.file, a.proc_, a.reason)
+			_, _ = fmt.write(&out, "lint_prefs: stale allowlist entry {}:{} ({})\n", a.file, a.proc_, a.reason)
 			hits += 1
 		}
 	}

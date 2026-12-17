@@ -326,7 +326,7 @@ collect :: proc(f: ^Forms) {
 	clear_radio_cache(f)
 	dead := collections.array_make(base.Handle, 0, context.temp_allocator)
 
-	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; h := _me0.key; if dom.get(f.doc, h) == nil { collections.append(&dead, h) } }
+	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; h := _me0.key; if dom.get(f.doc, h) == nil { _ = collections.append(&dead, h) } }
 
 	for h in collections.to_slice(&dead) {
 		control_free((collections.get(&f.controls, h) or_else {}))
@@ -350,7 +350,7 @@ control_of :: proc(f: ^Forms, h: base.Handle) -> ^Control {
 	c     := (memory.new(Control, context.allocator) or_else nil)
 	c.node = h
 	c.kind = kind_of(n)
-	collections.set(&f.controls, h, c)
+	_ = collections.set(&f.controls, h, c)
 	return c
 }
 

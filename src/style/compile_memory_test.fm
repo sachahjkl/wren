@@ -14,13 +14,13 @@ fmt :: #import "std:format"
 compiled_rules_memory :: proc(t: ^testing.T) {
 	RULES :: 2000
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, "<style>")
+	_, _ = strings.builder_write_string(&b, "<style>")
 
-	for i in 0..<RULES { fmt.write(&b, ".r{} {{ color: #{:06x}; margin: {}px 2px; display: block }}\n", i, i * 97, i % 7) }
+	for i in 0..<RULES { _, _ = fmt.write(&b, ".r{} {{ color: #{:06x}; margin: {}px 2px; display: block }}\n", i, i * 97, i % 7) }
 
-	strings.builder_write_string(&b, "</style>")
+	_, _ = strings.builder_write_string(&b, "</style>")
 
-	for i in 0..<200 { fmt.write(&b, "<p class=r{} style='padding: {}px; border: 1px solid red'>x</p>", i, i) }
+	for i in 0..<200 { _, _ = fmt.write(&b, "<p class=r{} style='padding: {}px; border: 1px solid red'>x</p>", i, i) }
 
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)

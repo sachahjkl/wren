@@ -21,6 +21,7 @@
 // The pure parts (the marker, the decision, the plan that moves files) are tested in crash_recovery_test.odin.
 
 fmt :: #import "std:format"
+#import "std:log"
 #import "std:os"
 #import "std:slice"
 #import "std:text/strconv"
@@ -190,7 +191,7 @@ backups_prune :: proc(dir: string, keep: int) {
 	if err != .None do return
 	names := collections.array_make(string, 0, context.temp_allocator)
 
-	for e in entries { if e.type != .Directory && is_backup_name(e.name) { collections.append(&names, e.fullpath) } }
+	for e in entries { if e.type != .Directory && is_backup_name(e.name) { _ = collections.append(&names, e.fullpath) } }
 
 	slice.sort(collections.to_slice(&names))
 
@@ -250,6 +251,7 @@ Recovery :: struct {
 	dir:        string, // the profile folder (owned)
 	text:       string, // the snapshot waiting for the tabs to open (owned)
 	backup:     string, // the file the tabs of a twice-crashed session are in (owned)
+	backup_read: ^Backup_Read,
 	last:       string, // what recovery.txt holds (owned)
 	report:     string, // the crash report the session before this one left, "" none (crash_report_begin; owned)
 	dirty:      bool,
@@ -271,12 +273,11 @@ recovery_limits :: proc(app: ^App) -> Recovery_Limits {
 	}
 }
 
-// Very early (once the single instance is settled, before the window): reads how the last run ended and writes this run's marker,
-// so that a start that ends before it has a window is counted too.
-recovery_start :: proc(app: ^App) {
+// The startup worker writes the marker before the first window can open.
+recovery_start :: proc(app: ^App, owns_profile: bool) {
 	app.recovery = {}
 	if !app.cfg.persist_profile || !app.session_cfg.crash_recovery do return
-	plan := recovery_plan(app.profile_dir, instance_owns_profile(), marker_process_alive, recovery_limits(app))
+	plan := recovery_plan(app.profile_dir, owns_profile, marker_process_alive, recovery_limits(app))
 	defer { plan.text = ""; plan.backup = ""; recovery_plan_destroy(&plan) } // (the strings below are taken)
 	app.recovery.kind, app.recovery.prev = plan.kind, plan.prev
 	if plan.kind == .Live do return
@@ -456,6 +457,7 @@ snapshot_done :: proc(data: rawptr) {
 // A normal end (and the exit of a driven Wren): the timers go, a write in flight finishes, then the marker and the snapshot are
 // removed, the marker first: a snapshot left without a marker is only stale, a marker left without a snapshot would be a crash.
 recovery_end :: proc(app: ^App) {
+	app.recovery.backup_read = nil
 	if !app.recovery.active do return
 	app.recovery.closing = true
 	if app.recovery.snap_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.recovery.snap_timer); app.recovery.snap_timer = base.NIL_HANDLE }
@@ -463,9 +465,13 @@ recovery_end :: proc(app: ^App) {
 
 	for _ in 0..<50 { if !app.recovery.inflight && !app.recovery.marking do break; host.blocking_settle(&app.blocking) }
 
-	// (after profile_files_flush: the writer is closing, these are the exit's own writes on this thread)
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""))
+	if !host.thread_call(proc(data: rawptr) {
+		dir := (^string)(data)^
+		_ = host.file_drop(nil, profile_file(dir, MARKER_FILE))
+		_ = host.file_drop(nil, profile_file(dir, SNAPSHOT_FILE))
+	}, &app.recovery.dir, "wren-recovery-end") {
+		log.error("cannot start the recovery cleanup worker")
+	}
 	app.recovery.active = false
 }
 
@@ -502,23 +508,59 @@ recovery_show_details :: proc(app: ^App) {
 
 // "Restore tabs": the tabs a twice-crashed session left in its backup file are opened (the blank page this start opened makes way).
 recovery_restore_backup :: proc(app: ^App) {
-	if app.recovery.backup == "" do return
-	// (the file is read by the blocking pool: a slow disk never holds the interface)
-	Backup_Read :: struct { app: ^App, path, text: string, ok: bool }
-	j := (memory.new(Backup_Read, context.allocator) or_else nil)
-	j^ = {.app, path = (strings.clone(app.recovery.backup, context.allocator) or_else "")}
-	drop :: proc(data: rawptr) { j := (^Backup_Read)(data); memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator) }
-	host.run_blocking(&app.blocking, proc(data: rawptr) {
-			j        := (^Backup_Read)(data)
-			text, ok := read_bounded(j.path, SNAPSHOT_MAX_BYTES)
-			if ok { j.text, j.ok = (strings.clone(text, context.allocator) or_else ""), true }
-			memory.free_all(context.temp_allocator)
-		}, proc(data: rawptr) {
-			j := (^Backup_Read)(data)
-			defer drop(j)
-			if j.ok && j.path == j.app.recovery.backup { recovery_restore_text(j.app, j.text) }
-			request_frames(j.app, 2)
-		}, j, drop)
+	if app.recovery.backup == "" || app.recovery.backup_read != nil || app.recovery.closing do return
+	allocator := base.process_allocator()
+	job := memory.new(Backup_Read, allocator) or { return }
+	job.app, job.window = app, active_window(app).id
+	job.path = strings.clone(app.recovery.backup, allocator) or {
+		memory.free(job, allocator)
+		return
+	}
+	app.recovery.backup_read = job
+	host.run_blocking(&app.blocking, backup_read_work, backup_read_done, job, backup_read_discard)
+}
+
+@(private)
+Backup_Read :: struct {
+	app: ^App,
+	window: int,
+	path, text: string,
+}
+
+@(private = "file")
+backup_read_work :: proc(data: rawptr) {
+	job := (^Backup_Read)(data)
+	data_read, ok := base.file_read_all(job.path, base.process_allocator(), SNAPSHOT_MAX_BYTES)
+	if ok { job.text = string(data_read) }
+}
+
+@(private = "file")
+backup_read_discard :: proc(data: rawptr) {
+	job := (^Backup_Read)(data)
+	if job.app.recovery.backup_read == job { job.app.recovery.backup_read = nil }
+	allocator := base.process_allocator()
+	memory.free(job.path, allocator)
+	memory.free(job.text, allocator)
+	memory.free(job, allocator)
+}
+
+@(private = "file")
+backup_read_done :: proc(data: rawptr) {
+	job := (^Backup_Read)(data)
+	defer backup_read_discard(job)
+	app := job.app
+	if app.recovery.backup_read != job || app.recovery.closing || app.recovery.backup != job.path do return
+	window := window_by_id(app, job.window)
+	if window == nil || window.closing || window.closing_force do return
+	previous := app.active
+	window_activate(app, window)
+	defer window_activate(app, previous)
+	if job.text != "" { recovery_restore_text(app, job.text) }
+	request_frames(app, 2)
+}
+
+recovery_discard_posted :: proc(app: ^App) {
+	host.discard_posted(&app.loop, backup_read_done, backup_read_discard)
 }
 
 @(private = "file")

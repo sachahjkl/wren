@@ -70,7 +70,7 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil do return
 	if cur.collect {
-		collections.append_slice(&cur.collected, body)
+		_ = collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
 		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)

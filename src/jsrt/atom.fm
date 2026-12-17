@@ -89,7 +89,7 @@ atoms_init :: proc(rt: ^Runtime) {
 	rt.atoms     = collections.array_make(Atom_Entry, 1024, rt.allocator)
 	rt.atom_hash = (memory.make_slice(u32, 2048, rt.allocator) or_else nil)
 	rt.atom_free = collections.array_make(Atom, 0, rt.allocator)
-	collections.append(&rt.atoms, Atom_Entry {}) // ATOM_NULL
+	_ = collections.append(&rt.atoms, Atom_Entry {}) // ATOM_NULL
 
 	// one-character strings and "" first, so seeding below reuses them
 	for i in 0..<256 {
@@ -109,20 +109,20 @@ atoms_init :: proc(rt: ^Runtime) {
 			sym     := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), true)
 			sym.gc  |= u8(1 << 4)
 			sym.atom = Atom(i)
-			collections.append(&rt.atoms, Atom_Entry {.sym, kind = .private})
+			_ = collections.append(&rt.atoms, Atom_Entry {.sym, kind = .private})
 		} else if i >= int(Predef_Atom.A_Symbol_toPrimitive) {
 			sym     := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), false)
 			sym.gc  |= u8(1 << 4)
 			sym.atom = Atom(i)
 			rt.well_known[Well_Known(wk_index)] = sym
 			wk_index += 1
-			collections.append(&rt.atoms, Atom_Entry {.sym, kind = .symbol})
+			_ = collections.append(&rt.atoms, Atom_Entry {.sym, kind = .symbol})
 		} else {
 			s: ^JS_String
 			if text == "" { s = rt.empty_string } else if len(text) == 1 { s = rt.char_strings[text[0]] } else { s = str_from_utf8(rt, text) }
 			s.gc  |= u8(1 << 4)
 			s.atom = Atom(i)
-			collections.append(&rt.atoms, Atom_Entry {str = s, kind = .string})
+			_ = collections.append(&rt.atoms, Atom_Entry {str = s, kind = .string})
 			atom_hash_insert(rt, Atom(i))
 		}
 	}
@@ -146,7 +146,7 @@ atom_slot :: proc(rt: ^Runtime, e: Atom_Entry) -> Atom {
 		return a
 	}
 	a := Atom(rt.atoms.count)
-	collections.append(&rt.atoms, e)
+	_ = collections.append(&rt.atoms, e)
 	return a
 }
 
@@ -173,7 +173,7 @@ atoms_sweep :: proc(rt: ^Runtime) {
 		if e.kind != .string || e.str == nil do continue
 		if cell_marked(rt, e.str) || (((e.str.gc >> 4) & 1) != 0) do continue
 		e.str = nil
-		collections.append(&rt.atom_free, Atom(i))
+		_ = collections.append(&rt.atom_free, Atom(i))
 		freed += 1
 	}
 

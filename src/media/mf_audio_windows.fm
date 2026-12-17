@@ -110,8 +110,8 @@ mf_audio_input_type :: proc(a: ^MF_Audio, sub: GUID) -> bool {
 		t.SetUINT32(t, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
 		// HEAACWAVEINFO after its WAVEFORMATEX, then the AudioSpecificConfig
 		ud := collections.array_make(u8, 12 + len(a.track.config), context.temp_allocator)
-		collections.append_slice(&ud, []u8 {0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
-		collections.append_slice(&ud, a.track.config)
+		_ = collections.append_slice(&ud, []u8 {0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+		_ = collections.append_slice(&ud, a.track.config)
 		t.SetBlob(t, &MF_MT_USER_DATA, ud.data, u32(ud.count))
 	case .Opus, .FLAC:
 		if len(a.track.config) > 0 { t.SetBlob(t, &MF_MT_USER_DATA, raw_data(a.track.config), u32(len(a.track.config))) }

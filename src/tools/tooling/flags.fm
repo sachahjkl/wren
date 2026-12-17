@@ -19,14 +19,14 @@ parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context
 
 	for s in (strings.fields(spec, context.temp_allocator) or_else nil) {
 		name := (strings.to_lower(strings.trim_suffix(s, "="), context.temp_allocator) or_else "")
-		collections.set(&known, name, strings.has_suffix(s, "="))
+		_ = collections.set(&known, name, strings.has_suffix(s, "="))
 	}
 
 	rest := collections.array_make(string, 0, context.allocator)
 
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
-		if !strings.has_prefix(a, "-") || len(a) == 1 { collections.append(&rest, a); continue }
+		if !strings.has_prefix(a, "-") || len(a) == 1 { _ = collections.append(&rest, a); continue }
 		name := (strings.to_lower(a, context.allocator) or_else "")
 		takes, is_known := collections.get(&known, name)
 		if !is_known { _ = os.write_standard_error(fmt.to_string("unknown flag {} ({})\n", a, spec)); return f, false }
@@ -37,7 +37,7 @@ parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context
 			value = args[i]
 		}
 		if was, again := collections.get(&f.values, name); again { value = fmt.to_string("{},{}", was, value) }
-		collections.set(&f.values, name, value)
+		_ = collections.set(&f.values, name, value)
 	}
 
 	f.rest = collections.to_slice(&rest)

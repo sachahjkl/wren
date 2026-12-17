@@ -36,9 +36,9 @@ names_with_an_escape_or_beyond_ascii_keep_their_start :: proc(t: ^testing.T) {
 @(test)
 what_a_rule_keeps_outlives_the_memory_it_was_read_in :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, ".first > a.b { margin: calc(1px + 2px) 3px; background: url(x.png) } @media screen { .in { color: red } }\n")
+	_, _ = strings.builder_write_string(&sb, ".first > a.b { margin: calc(1px + 2px) 3px; background: url(x.png) } @media screen { .in { color: red } }\n")
 
-	for _ in 0..<500 { strings.builder_write_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
+	for _ in 0..<500 { _, _ = strings.builder_write_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
 
 	s := parsed(strings.to_string(&sb))
 	defer dropped(s)
@@ -73,7 +73,7 @@ selector_lists_grow_past_their_reserve_and_a_plain_rule_stays_small :: proc(t: ^
 	PLAIN_RULE_BYTES_MAX :: 2048
 	sb := strings.builder_make(0, context.temp_allocator)
 
-	for _ in 0..<RULES { strings.builder_write_string(&sb, ".sec .x p { padding: 1px }\n") }
+	for _ in 0..<RULES { _, _ = strings.builder_write_string(&sb, ".sec .x p { padding: 1px }\n") }
 
 	many := parsed(strings.to_string(&sb))
 	defer dropped(many)

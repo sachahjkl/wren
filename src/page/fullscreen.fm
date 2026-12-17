@@ -112,7 +112,7 @@ fullscreen_page_closing :: proc(data: rawptr) {
 @(private)
 fs_collect :: proc(p: ^Page, out: ^collections.Array(^Page)) {
 	if p.closed || p.scope.closing do return
-	if fullscreen_active(p) { collections.array_append(out, p) }
+	if fullscreen_active(p) { _ = collections.array_append(out, p) }
 	if p.frames == nil do return
 
 	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { fs_collect(n.page, out) } }
@@ -169,7 +169,7 @@ fs_queue :: proc(p: ^Page, node: base.Handle, kind: Fs_Kind, promise: u64 = 0, m
 	t := (memory.new(Fs_Task, base.process_allocator()) or_else nil)
 	t^ = {.node, .kind, .promise, message = (strings.clone(message, base.process_allocator()) or_else "")}
 	if kind == .Change && the_pages.fullscreen_embedder.deferred && !p.scope.closing {
-		collections.array_append(&fs_ensure(p).waiting, t)
+		_ = collections.array_append(&fs_ensure(p).waiting, t)
 		return
 	}
 	fs_post(p, t)

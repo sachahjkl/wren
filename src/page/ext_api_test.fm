@@ -91,7 +91,7 @@ ext_api_info_lists_what_a_context_may_use :: proc(t: ^testing.T) {
 		for key in keys {
 			list, _ := (json.object_get(&o, key) or_else nil).(json.Array)
 
-			for v in json.array_slice(&list) { if s, ok := v.(json.String); ok { collections.map_set(&out, s, true) } }
+			for v in json.array_slice(&list) { if s, ok := v.(json.String); ok { _ = collections.map_set(&out, s, true) } }
 		}
 
 		return out

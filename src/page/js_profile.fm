@@ -100,7 +100,7 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 		if len(f) >= 3 && f[0] != "samples" {
 			s, _ := strconv.parse_int(f[0])
 			i, _ := strconv.parse_int(f[1])
-			collections.array_append(&rows, Row {s, i, (strings.join(f[2:], "\t", context.temp_allocator) or_else "")})
+			_ = collections.array_append(&rows, Row {s, i, (strings.join(f[2:], "\t", context.temp_allocator) or_else "")})
 		} else if len(f) >= 3 { header = line }
 	}
 
@@ -109,7 +109,7 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 	kept  := 0
 
 	for row in collections.array_to_slice(&rows) {
-		if strings.has_prefix(row.frame, JS_PROFILE_JIT_MARK) { collections.array_append(&notes, row) } else { rows.data[kept] = row; kept += 1 }
+		if strings.has_prefix(row.frame, JS_PROFILE_JIT_MARK) { _ = collections.array_append(&notes, row) } else { rows.data[kept] = row; kept += 1 }
 	}
 
 	_      = collections.array_resize(&rows, kept)
@@ -118,25 +118,25 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 	for row in collections.array_to_slice(&rows) { total += row.self }
 
 	sb := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&sb, "the page's functions (samples every few interrupt checks of the interpreter: calls and loop iterations; {} samples)\n{}\n", total, header)
+	_, _ = fmt.write(&sb, "the page's functions (samples every few interrupt checks of the interpreter: calls and loop iterations; {} samples)\n{}\n", total, header)
 	slice.sort_by(collections.array_to_slice(&rows), proc(a, b: Row) -> bool { return a.self > b.self })
-	fmt.write(&sb, "\n-- most samples of their own (%, frame)\n")
+	_, _ = fmt.write(&sb, "\n-- most samples of their own (%, frame)\n")
 
-	for row, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS || row.self == 0 do break; fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(row.self) * 100 / f64(max(total, 1)), row.self, row.frame) }
+	for row, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS || row.self == 0 do break; _, _ = fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(row.self) * 100 / f64(max(total, 1)), row.self, row.frame) }
 
 	slice.sort_by(collections.array_to_slice(&rows), proc(a, b: Row) -> bool { return a.incl > b.incl })
-	fmt.write(&sb, "\n-- most samples with them on the stack (%, frame)\n")
+	_, _ = fmt.write(&sb, "\n-- most samples with them on the stack (%, frame)\n")
 
-	for row, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS do break; fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(row.incl) * 100 / f64(max(total, 1)), row.incl, row.frame) }
+	for row, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS do break; _, _ = fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(row.incl) * 100 / f64(max(total, 1)), row.incl, row.frame) }
 
 	slice.sort_by(collections.array_to_slice(&notes), proc(a, b: Row) -> bool { return a.self > b.self })
-	fmt.write(&sb, "\n-- what the JIT refused and left (count, what)\n")
+	_, _ = fmt.write(&sb, "\n-- what the JIT refused and left (count, what)\n")
 	if st, ok := js.jit_stats(inst); ok {
 		a := wasm.attach_stats()
-		fmt.write(&sb, "{:.0f} translated, {:.0f} refused, {:.0f} KiB of modules for {:.0f} KiB of bytecode, {:.0f} entries, {:.0f} deopts; the process: Cranelift {:.0f} ms, link {:.0f} ms\n", st.compiled, st.refused, st.module_bytes / BYTES_PER_KIB, st.bytecode_bytes / BYTES_PER_KIB, st.entries, st.exits_deopt, f64(a.compile_ns) / NS_PER_MS, f64(a.link_ns) / NS_PER_MS)
+		_, _ = fmt.write(&sb, "{:.0f} translated, {:.0f} refused, {:.0f} KiB of modules for {:.0f} KiB of bytecode, {:.0f} entries, {:.0f} deopts; the process: Cranelift {:.0f} ms, link {:.0f} ms\n", st.compiled, st.refused, st.module_bytes / BYTES_PER_KIB, st.bytecode_bytes / BYTES_PER_KIB, st.entries, st.exits_deopt, f64(a.compile_ns) / NS_PER_MS, f64(a.link_ns) / NS_PER_MS)
 	}
 
-	for row in collections.array_to_slice(&notes) { fmt.write(&sb, "{:6d}  {}\n", row.self, row.frame) }
+	for row in collections.array_to_slice(&notes) { _, _ = fmt.write(&sb, "{:6d}  {}\n", row.self, row.frame) }
 
 	_ = os.write_entire_file(path, transmute([]byte) strings.to_string(&sb))
 }

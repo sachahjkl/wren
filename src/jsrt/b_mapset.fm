@@ -52,7 +52,7 @@ map_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID) -> ^Object 
 	ms.entries = collections.array_make(Map_Entry, 0, rt_allocator(ctx.rt))
 	ms.is_weak = class == .weakmap || class == .weakset
 	o.data     = ms
-	if ms.is_weak { collections.append(&ctx.rt.weak_list, o) }
+	if ms.is_weak { _ = collections.append(&ctx.rt.weak_list, o) }
 	return o
 }
 
@@ -135,7 +135,7 @@ map_set :: proc(rt: ^Runtime, ms: ^Map_State, key: Value, val: Value) {
 		ms.entries.data[i].value = val
 		return
 	}
-	collections.append(&ms.entries, Map_Entry {key = k, value = val})
+	_ = collections.append(&ms.entries, Map_Entry {key = k, value = val})
 	ms.live += 1
 	if ms.entries.count > MAP_LINEAR_MAX_ENTRIES {
 		if ms.index == nil || ms.entries.count * 2 > len(ms.index) {
@@ -403,11 +403,10 @@ collection_for_each :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 		if e.deleted do continue
 		root(rt, e.key)
 		root(rt, e.value)
-		r: Value
-		if Class_ID(magic) == .set {
-			r = call(ctx, cb, this_arg, {e.key, e.key, this})
+		r: Value = if Class_ID(magic) == .set {
+			call(ctx, cb, this_arg, {e.key, e.key, this})
 		} else {
-			r = call(ctx, cb, this_arg, {e.value, e.key, this})
+			call(ctx, cb, this_arg, {e.value, e.key, this})
 		}
 		if is_exception(r) do return EXCEPTION
 	}
@@ -431,7 +430,7 @@ collection_iter :: proc(ctx: ^_Pkg_Context, this: Value, _: []Value, magic: i32)
 	pcls: Class_ID = class == .jsmap ? .map_iterator: .set_iterator
 	it := iter_state_new(ctx, ctx.class_proto[pcls], pcls, kind, this)
 	ms.iterators += 1
-	collections.append(&ctx.rt.map_iters, it)
+	_ = collections.append(&ctx.rt.map_iters, it)
 	return mk_obj(it)
 }
 
@@ -766,7 +765,7 @@ weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Va
 	d       := (memory.new(Weak_Ref_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.target = held_weakly(t)
 	o.data   = d
-	collections.append(&ctx.rt.weak_list, o)
+	_ = collections.append(&ctx.rt.weak_list, o)
 	return mk_obj(o)
 }
 
@@ -789,7 +788,7 @@ finrec_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, _: i32) -> Val
 	d.realm    = ctx
 	d.cells    = collections.array_make(Fin_Rec_Cell, 0, rt_allocator(ctx.rt))
 	o.data     = d
-	collections.append(&ctx.rt.weak_list, o)
+	_ = collections.append(&ctx.rt.weak_list, o)
 	return mk_obj(o)
 }
 
@@ -805,7 +804,7 @@ finrec_register :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, _: i32) 
 	if !can_be_held_weakly(rt, t) { return throw_type_error(ctx, "register: invalid target") }
 	if same_value(ctx, t, held) { return throw_type_error(ctx, "register: target and held value must differ") }
 	if !is_undefined(token) && !can_be_held_weakly(rt, token) { return throw_type_error(ctx, "register: invalid unregister token") }
-	collections.append(&d.cells, Fin_Rec_Cell {target = held_weakly(t), .held, token = held_weakly(token)})
+	_ = collections.append(&d.cells, Fin_Rec_Cell {target = held_weakly(t), .held, token = held_weakly(token)})
 	return UNDEFINED
 }
 

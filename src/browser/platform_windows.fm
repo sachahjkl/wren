@@ -209,9 +209,9 @@ look_watch_run :: proc(data: rawptr) {
 
 	handles := collections.array_make(windows.HANDLE, len(events), context.temp_allocator)
 	slot    := collections.array_make(int, len(events), context.temp_allocator)
-	collections.append(&handles, events[0]); collections.append(&slot, -1)
+	_ = collections.append(&handles, events[0]); _ = collections.append(&slot, -1)
 
-	for i in 0..<len(keys) { if keys[i] != nil && events[i + 1] != nil { collections.append(&handles, events[i + 1]); collections.append(&slot, i) } }
+	for i in 0..<len(keys) { if keys[i] != nil && events[i + 1] != nil { _ = collections.append(&handles, events[i + 1]); _ = collections.append(&slot, i) } }
 
 	for {
 		r   := windows.WaitForMultipleObjects(windows.DWORD(handles.count), handles.data, false, windows.INFINITE)
@@ -594,7 +594,7 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
 		buf := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 		got := win.DragQueryFileW(hdrop, i, win.LPWSTR(raw_data(buf)), n + 1)
-		if s, err := tkbase.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.append(&d.paths, s) }
+		if s, err := tkbase.utf16_to_utf8(buf[:got], context.allocator); err == nil { _ = collections.append(&d.paths, s) }
 		memory.free(buf, context.allocator)
 	}
 
@@ -704,7 +704,7 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 			v    := (collections.get(&sizes, e.size) or_else {})
 			v[0] += 1
 			v[1] += i64(e.size)
-			collections.set(&sizes, e.size, v)
+			_ = collections.set(&sizes, e.size, v)
 		}
 
 		mem_HeapUnlock(heaps[i])
@@ -713,7 +713,7 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	Group :: struct { size: u32, count, bytes: i64 }
 	list := collections.array_make(Group, sizes.count, context.temp_allocator)
 
-	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; s := _me0.key; v := _me0.value; collections.append(&list, Group { s, v[0], v[1] }) }
+	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; s := _me0.key; v := _me0.value; _ = collections.append(&list, Group { s, v[0], v[1] }) }
 
 	slice.sort_by(collections.to_slice(&list), proc(a, b: Group) -> bool { return a.bytes > b.bytes })
 	b := strings.builder_make(0, context.temp_allocator)
@@ -721,11 +721,11 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 
 	for g in collections.to_slice(&list) { total += g.bytes }
 
-	fmt.write(&b, "total {:.2f} MB in {} sizes\n", f64(total) / 1048576, list.count)
+	_, _ = fmt.write(&b, "total {:.2f} MB in {} sizes\n", f64(total) / 1048576, list.count)
 
 	for g, i in collections.to_slice(&list) {
 		if i >= top do break
-		fmt.write(&b, "{} bytes\tx {}\t{:.2f} MB\n", g.size, g.count, f64(g.bytes) / 1048576)
+		_, _ = fmt.write(&b, "{} bytes\tx {}\t{:.2f} MB\n", g.size, g.count, f64(g.bytes) / 1048576)
 	}
 
 	_ = os.write_entire_file(file, transmute([]byte) strings.to_string(&b))
@@ -755,7 +755,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 				r.committed += i64(mbi.region_size)
 				if mbi.protect & 0xF0 != 0 { r.kind = .Exec }
 			}
-			collections.set(&regions, mbi.alloc_base, r)
+			_ = collections.set(&regions, mbi.alloc_base, r)
 		}
 		next := mbi.base + uintptr(mbi.region_size)
 		if next <= addr do break
@@ -804,27 +804,27 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		if x.kind == .Other && x.reserved >= WASM_RESERVE_FROM { x.kind = .Linear }
 		totals[x.kind] += x.committed
 		counts[x.kind] += 1
-		collections.append(&list, x)
+		_ = collections.append(&list, x)
 	}
 
 	slice.sort_by(collections.to_slice(&list), proc(a, b: Region) -> bool { return a.committed > b.committed })
 	b := strings.builder_make(0, context.temp_allocator)
 
-	for total, k in totals { fmt.write(&b, "{}\t{:.2f} MB\t{}\n", int(k), f64(total) / 1048576, counts[k]) }
+	for total, k in totals { _, _ = fmt.write(&b, "{}\t{:.2f} MB\t{}\n", int(k), f64(total) / 1048576, counts[k]) }
 
-	fmt.write(&b, "Mapped\t{:.2f} MB\n", f64(mapped) / 1048576)
+	_, _ = fmt.write(&b, "Mapped\t{:.2f} MB\n", f64(mapped) / 1048576)
 
 	for _me1 in images.entries { if _me1.state != .Occupied do continue; base := _me1.key; bytes := _me1.value;
 		if bytes < MEM_IMAGE_SHOWN_FROM do continue
 		name: [win.MAX_PATH]u16
 		length  := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
 		text, _ := tkbase.utf16_to_utf8(name[:length], context.temp_allocator)
-		fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
+		_, _ = fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}
 
 	for r, i in collections.to_slice(&list) {
 		if i >= top do break
-		fmt.write(&b, "{:x}\t{:.2f} MB committed\t{:.2f} MB reserved\t{} {}\n", r.base, f64(r.committed) / 1048576, f64(r.reserved) / 1048576, int(r.kind), r.heap)
+		_, _ = fmt.write(&b, "{:x}\t{:.2f} MB committed\t{:.2f} MB reserved\t{} {}\n", r.base, f64(r.committed) / 1048576, f64(r.reserved) / 1048576, int(r.kind), r.heap)
 	}
 
 	_ = os.write_entire_file(file, transmute([]byte) strings.to_string(&b))
@@ -1722,10 +1722,10 @@ windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 	out := collections.array_make(^Browser_Window, app.windows.count, context.temp_allocator)
 
 	for h := GetTopWindow(nil); h != nil && out.count < app.windows.count; h = win.GetWindow(h, win.GW_HWNDNEXT) {
-		for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.hwnd == h { collections.append(&out, w) } }
+		for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.hwnd == h { _ = collections.append(&out, w) } }
 	}
 
-	for w in collections.to_slice(&app.windows) { if !slice_has_window(collections.to_slice(&out), w) { collections.append(&out, w) } }
+	for w in collections.to_slice(&app.windows) { if !slice_has_window(collections.to_slice(&out), w) { _ = collections.append(&out, w) } }
 
 	return collections.to_slice(&out)
 }

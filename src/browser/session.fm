@@ -138,13 +138,13 @@ session_serialize_tabs :: proc(tabs: []Session_Tab, current: int, max_url_bytes,
 session_serialize_windows :: proc(windows: []Session_Window, max_url_bytes, max_state_bytes: int, allocator: Allocator = context.temp_allocator, rects: bool = false) -> string {
 	sb    := strings.builder_make(0, allocator)
 	multi := len(windows) > 1 || rects
-	strings.builder_write_string(&sb, multi ?SESSION_HEADER_V3: SESSION_HEADER)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, multi ?SESSION_HEADER_V3: SESSION_HEADER)
+	_ = strings.builder_write_byte(&sb, '\n')
 
 	for w in windows {
 		if multi {
 			r := w.has_rect ?w.rect: {}
-			fmt.write(&sb, "window {} {} {} {} {}\n", r[0], r[1], r[2], r[3], w.maximized ?1: 0)
+			_, _ = fmt.write(&sb, "window {} {} {} {} {}\n", r[0], r[1], r[2], r[3], w.maximized ?1: 0)
 		}
 		session_write_tabs(&sb, w.tabs, w.current, max_url_bytes, max_state_bytes, w.groups)
 	}
@@ -160,29 +160,29 @@ session_write_tabs :: proc(sb: ^strings.Builder, tabs: []Session_Tab, current: i
 	for t, i in tabs {
 		if !writable(t.url, max_url_bytes) do continue
 		if i == current { cur = kept.count }
-		collections.append(&kept, i)
+		_ = collections.append(&kept, i)
 	}
 
-	fmt.write(sb, "current {}\n", cur)
+	_, _ = fmt.write(sb, "current {}\n", cur)
 
 	for g in groups {
-		fmt.write(sb, "tgroup\t{}\t{}\t{}\t", g.id, GROUP_COLOR_NAMES[g.color], g.collapsed ?1: 0)
+		_, _ = fmt.write(sb, "tgroup\t{}\t{}\t{}\t", g.id, GROUP_COLOR_NAMES[g.color], g.collapsed ?1: 0)
 		base.field_escape(sb, g.name)
-		strings.builder_write_byte(sb, '\n')
+		_ = strings.builder_write_byte(sb, '\n')
 	}
 
 	for i in collections.to_slice(&kept) {
 		t := tabs[i]
-		strings.builder_write_string(sb, "tab ")
-		strings.builder_write_string(sb, t.url)
-		strings.builder_write_byte(sb, '\n')
-		if t.pinned { strings.builder_write_string(sb, "pin\n") }
-		if t.group != 0 { fmt.write(sb, "group {}\n", t.group) }
+		_, _ = strings.builder_write_string(sb, "tab ")
+		_, _ = strings.builder_write_string(sb, t.url)
+		_ = strings.builder_write_byte(sb, '\n')
+		if t.pinned { _, _ = strings.builder_write_string(sb, "pin\n") }
+		if t.group != 0 { _, _ = fmt.write(sb, "group {}\n", t.group) }
 		if t.parent > 0 {
 			// (tab_tree.odin: the parent's place among the tabs written; one not written makes it a root)
-			for k, n in collections.to_slice(&kept) { if k == t.parent - 1 { fmt.write(sb, "parent {}\n", n); break } }
+			for k, n in collections.to_slice(&kept) { if k == t.parent - 1 { _, _ = fmt.write(sb, "parent {}\n", n); break } }
 		}
-		if t.fold { strings.builder_write_string(sb, "fold\n") }
+		if t.fold { _, _ = strings.builder_write_string(sb, "fold\n") }
 		dropped := collections.map_make(u64, u64, 8, context.temp_allocator) // id -> its parent, for entries not written
 
 		for e in t.entries {
@@ -190,21 +190,21 @@ session_write_tabs :: proc(sb: ^strings.Builder, tabs: []Session_Tab, current: i
 
 			for parent != 0 { if p, gone := collections.get(&dropped, parent); gone { parent = p } else { break } }
 
-			if len(e.url) > max_url_bytes || e.url == "" { collections.set(&dropped, e.id, parent); continue }
+			if len(e.url) > max_url_bytes || e.url == "" { _ = collections.set(&dropped, e.id, parent); continue }
 			flags := 0
 			if e.scroll_manual { flags |= 1 }
 			if e.id == t.current { flags |= 2 }
 			state := e.has_state && len(e.state) <= max_state_bytes
 			if state { flags |= 4 }
-			fmt.write(sb, "e\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.3f}\t", e.id, parent, e.seq, e.created_ms, e.visited_ms, flags, e.scroll.x, e.scroll.y, e.zoom)
+			_, _ = fmt.write(sb, "e\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.3f}\t", e.id, parent, e.seq, e.created_ms, e.visited_ms, flags, e.scroll.x, e.scroll.y, e.zoom)
 			base.field_escape(sb, e.url)
-			strings.builder_write_byte(sb, '\t')
+			_ = strings.builder_write_byte(sb, '\t')
 			base.field_escape(sb, e.title)
-			strings.builder_write_byte(sb, '\t')
+			_ = strings.builder_write_byte(sb, '\t')
 			base.field_escape(sb, e.icon)
-			strings.builder_write_byte(sb, '\t')
+			_ = strings.builder_write_byte(sb, '\t')
 			if state { base.field_escape(sb, e.state) }
-			strings.builder_write_byte(sb, '\n')
+			_ = strings.builder_write_byte(sb, '\n')
 		}
 	}
 }
@@ -218,7 +218,7 @@ session_parse_tabs :: proc(text: string, max_tabs, max_url_bytes: int, allocator
 
 	for w, i in windows {
 		if i == 0 { current = w.current }
-		collections.append_slice(&all, w.tabs)
+		_ = collections.append_slice(&all, w.tabs)
 	}
 
 	return collections.to_slice(&all), current, true
@@ -253,7 +253,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 		grps^     = collections.array_make(Session_Group, 0, allocator)
 	}
 
-	need_window :: proc(wins: ^collections.Array(Session_Window)) { if wins.count == 0 { collections.append(wins, Session_Window {}) } }
+	need_window :: proc(wins: ^collections.Array(Session_Window)) { if wins.count == 0 { _ = collections.append(wins, Session_Window {}) } }
 
 	for line_raw in strings.lines_iterator(&rest) {
 		line := strings.trim_right(line_raw, "\r")
@@ -282,7 +282,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 
 				if good && v[2] > 0 && v[3] > 0 { w.has_rect, w.rect, w.maximized = true, { v[0], v[1], v[2], v[3] }, v[4] == 1 }
 			}
-			collections.append(&wins, w)
+			_ = collections.append(&wins, w)
 			skipping = false
 		case strings.has_prefix(line, "current "):
 			if drop_window do continue
@@ -296,7 +296,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 			if u == "" || len(u) > max_url_bytes || total >= max_tabs do continue
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok { continue }
 			flush(&out, &entries, allocator)
-			collections.append(&out, Session_Tab {url = (strings.clone(u, allocator) or_else "")})
+			_ = collections.append(&out, Session_Tab {url = (strings.clone(u, allocator) or_else "")})
 			total   += 1
 			skipping = false
 		case strings.has_prefix(line, "tgroup\t"):
@@ -308,7 +308,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 			col, cok := group_color_of(f[1])
 			if !iok || id == 0 || grps.count >= max_tabs do continue
 			if !cok { col = .Grey }
-			collections.append(&grps, Session_Group {.id, color = col, collapsed = f[2] == "1", name = base.field_unescape(f[3], allocator)})
+			_ = collections.append(&grps, Session_Group {.id, color = col, collapsed = f[2] == "1", name = base.field_unescape(f[3], allocator)})
 		case line == "pin":
 			if skipping || out.count == 0 do continue
 			out.data[out.count - 1].pinned = true
@@ -343,7 +343,7 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 				scroll = {max(sx, 0), max(sy, 0)}, zoom = clamp(zoom, 0, 100), url = (strings.clone(u, allocator) or_else ""),
 				title = base.field_unescape(f[10], allocator), icon = base.field_unescape(f[11], allocator)}
 			if flags & 4 != 0 { e.state, e.has_state = base.field_unescape(f[12], allocator), true }
-			collections.append(&entries, e)
+			_ = collections.append(&entries, e)
 			if flags & 2 != 0 { out.data[out.count - 1].current = id }
 		}
 	}
@@ -447,12 +447,12 @@ session_kept :: proc(windows: []Session_Window, drop_pinned: bool = false) -> []
 
 		for st, i in w.tabs {
 			if i == w.current { kept.current = tabs.count }
-			if !(drop_pinned && st.pinned) { collections.append(&tabs, st) }
+			if !(drop_pinned && st.pinned) { _ = collections.append(&tabs, st) }
 		}
 
 		kept.tabs    = collections.to_slice(&tabs)
 		kept.current = clamp(kept.current, 0, max(tabs.count - 1, 0))
-		if tabs.count > 0 { collections.append(&out, kept) }
+		if tabs.count > 0 { _ = collections.append(&out, kept) }
 	}
 
 	return collections.to_slice(&out)
@@ -593,11 +593,11 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 		if collections.has(&ids, g.id) do continue
 		if join_groups {
 			for x in collections.to_slice(&wnd.groups) {
-				if x.name == g.name && x.color == g.color { collections.set(&ids, g.id, x.id); continue outer }
+				if x.name == g.name && x.color == g.color { _ = collections.set(&ids, g.id, x.id); continue outer }
 			}
 		}
-		collections.set(&ids, g.id, next)
-		collections.append(&wnd.groups, Tab_Group {id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
+		_ = collections.set(&ids, g.id, next)
+		_ = collections.append(&wnd.groups, Tab_Group {id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
 		next += 1
 	}
 
@@ -605,7 +605,7 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 
 	for st in tabs {
 		t := tab_new(app)
-		collections.append(&made, t)
+		_ = collections.append(&made, t)
 		if st.parent > 0 && st.parent < made.count { t.parent = made.data[st.parent - 1].id } // (tab_tree.odin; repaired by tabs_fix)
 		t.fold   = st.fold
 		t.pinned = st.pinned
@@ -626,7 +626,7 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 
 	wnd.current = first + clamp(current, 0, max(len(tabs) - 1, 0))
 	if at >= 0 && at < first && len(tabs) == 1 {
-		collections.insert(&wnd.tabs, at, (collections.pop(&wnd.tabs) or_else {}))
+		_ = collections.insert(&wnd.tabs, at, (collections.pop(&wnd.tabs) or_else {}))
 		wnd.current = at
 	}
 	if app.active != nil { tabs_fix(app, app.active) } else {
@@ -660,7 +660,7 @@ pinned_save :: proc(app: ^App) {
 			for t in collections.to_slice(window_tabs(app, window)) {
 				if !t.pinned do continue
 				entry_capture_current(app, t)
-				collections.append(&pins, session_tab_of(t))
+				_ = collections.append(&pins, session_tab_of(t))
 			}
 		}
 	}

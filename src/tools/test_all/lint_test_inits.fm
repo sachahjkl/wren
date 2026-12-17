@@ -53,7 +53,7 @@ scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse
 @(private = "file")
 check_test_decls :: proc(path: string, a: ^parser.Ast, head: u32, found: ^collections.Array(Test_Init), allocator: Allocator = context.allocator) {
 	add :: proc(found: ^collections.Array(Test_Init), path: string, line: int, name, what: string, allocator: Allocator = context.allocator) {
-		collections.append(found, Test_Init {(strings.clone(path, allocator) or_else ""), line, (strings.clone(name, allocator) or_else ""), what})
+		_ = collections.append(found, Test_Init {(strings.clone(path, allocator) or_else ""), line, (strings.clone(name, allocator) or_else ""), what})
 	}
 
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
@@ -122,10 +122,10 @@ lint_test_inits :: proc(log: string = "") -> bool {
 	out   := strings.builder_make(0, context.allocator)
 
 	for f in found {
-		fmt.write(&out, "error: {}({}): '{}' is {} in a test file, which runs in every program that imports its package: make it inside the tests (a sync.Once if several share it)\n", f.file, f.line, f.name, f.what)
+		_, _ = fmt.write(&out, "error: {}({}): '{}' is {} in a test file, which runs in every program that imports its package: make it inside the tests (a sync.Once if several share it)\n", f.file, f.line, f.name, f.what)
 	}
 
-	fmt.write(&out, "code of a test file run at the start of every program: {}\n", len(found))
+	_, _ = fmt.write(&out, "code of a test file run at the start of every program: {}\n", len(found))
 	tooling.say(log, strings.to_string(&out))
 	return len(found) == 0
 }

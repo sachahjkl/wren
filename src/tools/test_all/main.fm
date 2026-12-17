@@ -169,11 +169,11 @@ configure :: proc(cfg: ^Config) {
 	cache_off, _ := os.lookup_env("WREN_TEST_CACHE", context.temp_allocator)
 	if cfg.no_cache || cache_off == "0" {
 		cfg.no_cache = true
-		os.set_env("WREN_NO_TEST_CACHE", "1")
+		_ = os.set_env("WREN_NO_TEST_CACHE", "1")
 	}
 	if cfg.ci {
 		cfg.quick = true
-		if !env_set("CI") { os.set_env("CI", "true") } // (the tools that skip a check on the CI read the variable)
+		if !env_set("CI") { _ = os.set_env("CI", "true") } // (the tools that skip a check on the CI read the variable)
 	}
 	cfg.on_ci = cfg.ci || env_set("CI")
 	// -Ui (or WREN_UI_TESTS=1): the steps marked .Ui_Only (real windows and processes, heavy images under a limit: a desktop and a machine of known speed). Never on a CI machine.
@@ -183,10 +183,10 @@ configure :: proc(cfg: ^Config) {
 	cfg.perf = cfg.perf || env_true("WREN_PERF")
 	if cfg.perf && cfg.on_ci { _ = os.write_standard_output("perf: -Perf / WREN_PERF ignored on the CI (the performance tests never run there)\n"); cfg.perf = false }
 	if cfg.perf {
-		os.set_env("WREN_PERF", "1")
+		_ = os.set_env("WREN_PERF", "1")
 		if cfg.jobs <= 0 { cfg.jobs = 1 }
 	} else {
-		os.unset_env("WREN_PERF")
+		_ = os.unset_env("WREN_PERF")
 	}
 	// -Fuzz (or WREN_FUZZ=1): the step that fuzzes the parsers (steps.odin, fuzz_step). Its inputs are fixed by its seed, so the CI may run it;
 	// it is opt-in for its cost: a third program that links every parser, and minutes of inputs.

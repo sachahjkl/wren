@@ -21,7 +21,7 @@ api_host_event_target_dispatch_engine_event :: proc(c: ^Call, target: u64, type:
 	p.dp.last_related = ev.related
 	if is_object(target) {
 		if object_get(p, target) == nil { return false, fail(c, .Invalid_Handle, "dispatchEvent: the target is gone") }
-		return object_dispatch(p, target, ev), .None
+		return object_dispatch(p, target, ev)
 	}
 	// (the realm that dispatched asks for the results next, with no node to name this document)
 	defer if c.routed {
@@ -42,12 +42,12 @@ api_host_event_target_dispatch_engine_event :: proc(c: ^Call, target: u64, type:
 					return ok
 				}})
 		js_dom_state(p).shadow.last_target = u64(d.final)
-		return ok, .None
+		return ok
 	}
 	ok, final := dom.dispatch_ex(p.doc, &p.dp, H(target), ev)
 	// the target as the event shows it once dispatched (EventTarget_lastTarget): null when it was in a shadow tree
 	js_dom_state(p).shadow.last_target = u64(final)
-	return ok, .None
+	return ok
 }
 
 // (0 for the listeners of another realm than the one that made it: to them it is an event of the browser's. A realm is

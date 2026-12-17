@@ -178,7 +178,7 @@ api_host_web_audio_create :: proc(c: ^Call, rate: f64, channels, offline_frames:
 	a.self    = object_create(p, &graph_vt, a, c.owner)
 	a.token   = Web_Audio_Token {p.loop, page_id(p), a.self}
 	a.g.notify, a.g.notify_user = graph_notify, &a.token
-	if !a.offline { collections.array_append(&pm.audio_graphs, a) }
+	if !a.offline { _ = collections.array_append(&pm.audio_graphs, a) }
 	return a.self
 }
 

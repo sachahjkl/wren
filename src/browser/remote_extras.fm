@@ -40,7 +40,7 @@ remote_record_events :: proc(app: ^App, events: []platform.Event) {
 	for e in events {
 		#partial switch e.kind {
 		case .Mouse_Move, .Mouse_Press, .Mouse_Release, .Scroll, .Key_Press, .Key_Release, .Text:
-			collections.append(&r.events, Rec_Event {t_ms = f64(now - r.t0) / 1e6, ev = e})
+			_ = collections.append(&r.events, Rec_Event {t_ms = f64(now - r.t0) / 1e6, ev = e})
 		}
 	}
 }
@@ -62,21 +62,21 @@ kind_name :: proc(k: platform.Event_Kind) -> string {
 @(private = "file")
 event_json :: proc(b: ^strings.Builder, re: Rec_Event) {
 	e := re.ev
-	fmt.write(b, `{{"t":{:.2f},"kind":"{}"`, re.t_ms, kind_name(e.kind))
+	_, _ = fmt.write(b, `{{"t":{:.2f},"kind":"{}"`, re.t_ms, kind_name(e.kind))
 	switch e.kind {
-	case .Mouse_Move: fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
-	case .Mouse_Press, .Mouse_Release: fmt.write(b, `,"x":{:.1f},"y":{:.1f},"button":"{}"`, e.pos.x, e.pos.y, (proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(e.button))
-	case .Scroll: fmt.write(b, `,"x":{:.1f},"y":{:.1f},"dx":{:.3f},"dy":{:.3f}`, e.pos.x, e.pos.y, e.delta.x, e.delta.y)
-	case .Key_Press, .Key_Release: fmt.write(b, `,"key":"{}"`, (proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(e.key))
-	case .Text: strings.builder_write_string(b, `,"text":`); base.write_json_string(b, fmt.temp("{:c}", e.text))
-	case .Pointer_Down, .Pointer_Move, .Pointer_Up, .Pointer_Cancel, .Drop_Enter, .Drop_Over, .Drop: fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
+	case .Mouse_Move: _, _ = fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
+	case .Mouse_Press, .Mouse_Release: _, _ = fmt.write(b, `,"x":{:.1f},"y":{:.1f},"button":"{}"`, e.pos.x, e.pos.y, (proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(e.button))
+	case .Scroll: _, _ = fmt.write(b, `,"x":{:.1f},"y":{:.1f},"dx":{:.3f},"dy":{:.3f}`, e.pos.x, e.pos.y, e.delta.x, e.delta.y)
+	case .Key_Press, .Key_Release: _, _ = fmt.write(b, `,"key":"{}"`, (proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(e.key))
+	case .Text: _, _ = strings.builder_write_string(b, `,"text":`); _ = base.write_json_string(b, fmt.temp("{:c}", e.text))
+	case .Pointer_Down, .Pointer_Move, .Pointer_Up, .Pointer_Cancel, .Drop_Enter, .Drop_Over, .Drop: _, _ = fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
 	case .None, .Mouse_Leave, .Close, .Activate, .Drop_Leave, .Accessibility, .Frame_Press, .Hotkey, .Notification_Click, .Notification_Action, .Notification_Closed, .Clipboard_Data:
 	}
 	if e.mods != {} {
 		mods := (.Ctrl in e.mods ?1: 0) | (.Shift in e.mods ?2: 0) | (.Alt in e.mods ?4: 0)
-		fmt.write(b, `,"mods":{}`, mods)
+		_, _ = fmt.write(b, `,"mods":{}`, mods)
 	}
-	strings.builder_write_byte(b, '}')
+	_ = strings.builder_write_byte(b, '}')
 }
 
 @(private = "file")
@@ -133,14 +133,14 @@ m_record :: proc(app: ^App, c: ^Call) -> Reply {
 	case "stop":
 		events := control_record_stop()
 		b      := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&b, `{{"recording":false,"count":{},"events":[`, len(events))
+		_, _ = fmt.write(&b, `{{"recording":false,"count":{},"events":[`, len(events))
 
 		for ev, i in events {
-			if i > 0 { strings.builder_write_byte(&b, ',') }
+			if i > 0 { _ = strings.builder_write_byte(&b, ',') }
 			event_json(&b, ev)
 		}
 
-		strings.builder_write_string(&b, "]}")
+		_, _ = strings.builder_write_string(&b, "]}")
 		return done(strings.to_string(&b))
 	}
 	return fail(remote.ERR_PARAMS, "action: start, stop or status")
@@ -157,7 +157,7 @@ m_replay :: proc(app: ^App, c: ^Call) -> Reply {
 	for v in json.array_slice(&arr) {
 		o, is_o := v.(json.Object)
 		if !is_o do continue
-		if re, good := event_from_json(o); good { collections.append(&events, re) }
+		if re, good := event_from_json(o); good { _ = collections.append(&events, re) }
 	}
 
 	return control_replay(app, c, collections.to_slice(&events), speed, timeout_of(c))
@@ -192,7 +192,7 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 	if err := os.write_entire_file((strings.concatenate([]string { prefix, ".html" }, context.temp_allocator) or_else ""), transmute([]byte) html); err != .None { return "cannot write the .html" }
 	s := f64(page_scale(app))
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"url":{},"title":{},"width":{},"height":{},"scale":{:.3f},"scroll":{:.1f},"elements":[`, base.json_quote(t.url), base.json_quote(t.title), int(wnd.page_rect.max.x - wnd.page_rect.min.x), int(wnd.page_rect.max.y - wnd.page_rect.min.y), s, f64(t.scroll) / s)
+	_, _ = fmt.write(&b, `{{"url":{},"title":{},"width":{},"height":{},"scale":{:.3f},"scroll":{:.1f},"elements":[`, base.json_quote(t.url), base.json_quote(t.title), int(wnd.page_rect.max.x - wnd.page_rect.min.x), int(wnd.page_rect.max.y - wnd.page_rect.min.y), s, f64(t.scroll) / s)
 	hs, _ := page.query_all(t.page, "*", 5000)
 	first := true
 
@@ -201,12 +201,12 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 		n := dom.get(t.page.doc, h)
 		if n == nil do continue
 		id, _ := dom.get_attribute(t.page.doc, h, "id")
-		if !first { strings.builder_write_byte(&b, ',') }
+		if !first { _ = strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.write(&b, `{{"tag":{},"id":{},"x":{:.1f},"y":{:.1f},"w":{:.1f},"h":{:.1f}}}`, base.json_quote(n.name), base.json_quote(id), f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s, f64(r[1] - wnd.page_rect.min.y + t.scroll) / s, f64(r[2]) / s, f64(r[3]) / s)
+		_, _ = fmt.write(&b, `{{"tag":{},"id":{},"x":{:.1f},"y":{:.1f},"w":{:.1f},"h":{:.1f}}}`, base.json_quote(n.name), base.json_quote(id), f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s, f64(r[1] - wnd.page_rect.min.y + t.scroll) / s, f64(r[2]) / s, f64(r[3]) / s)
 	}
 
-	strings.builder_write_string(&b, "]}\n")
+	_, _ = strings.builder_write_string(&b, "]}\n")
 	if err := os.write_entire_file((strings.concatenate([]string { prefix, ".json" }, context.temp_allocator) or_else ""), transmute([]byte) strings.to_string(&b)); err != .None { return "cannot write the .json" }
 	return ""
 }

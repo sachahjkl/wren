@@ -128,7 +128,7 @@ restore_begin :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 	r.fragment      = !e.scroll_manual
 	collections.clear(&r.done)
 
-	for _ in collections.to_slice(&e.persisted.containers) { collections.append(&r.done, e.scroll_manual) }
+	for _ in collections.to_slice(&e.persisted.containers) { _ = collections.append(&r.done, e.scroll_manual) }
 
 	restore_arm(app, t, app.hcfg.restore_max_ms)
 	request_frames(app, 2)

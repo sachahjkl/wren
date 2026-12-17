@@ -123,9 +123,9 @@ ensure_guest :: proc(name: string) -> bool {
 	wasm := fmt.temp("examples/site/{}.wasm", name)
 	if os.exists(wasm) do return true
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string {tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
-	collections.append_slice(&cmd, GUEST_FLAGS)
-	collections.append(&cmd, fmt.temp("-out:{}", wasm))
+	_ = collections.append_slice(&cmd, []string {tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
+	_ = collections.append_slice(&cmd, GUEST_FLAGS)
+	_ = collections.append(&cmd, fmt.temp("-out:{}", wasm))
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
@@ -162,7 +162,7 @@ bench_perf :: proc(o: ^Options) -> int {
 			if runs > 1 { o.tag = fmt.temp("{}_{}", tag, i) }
 			row, ok := perf_scenario(o, &r, exe, s, measure)
 			if !ok do return 1
-			collections.append(&rows, row)
+			_ = collections.append(&rows, row)
 		}
 
 		o.tag = tag
@@ -224,8 +224,8 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	cwd, _ := os.working_directory(context.temp_allocator)
 	env    := []string {fmt.temp("WREN_PROF={}/{}", cwd, prefix), fmt.temp("WREN_SAMPLE={}", tooling.flag_has(o.flags, "-Sample") ?1: 0), fmt.temp("WREN_GPU_STEPS={}", tooling.flag(o.flags, "-GpuSteps", "0"))}
 	prefs  := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, s.prefs)
-	collections.append_slice(&prefs, o.prefs)
+	_ = collections.append_slice(&prefs, s.prefs)
+	_ = collections.append_slice(&prefs, o.prefs)
 	w: Wren
 	began := time.monotonic_now()
 	if !start(&w, { .exe, window = o.window, prefs = collections.to_slice(&prefs), .env, url = s.action == .Navigate ?"about:blank": url }) { return }
@@ -365,37 +365,37 @@ generated_page :: proc(name: string) -> string {
 @(private)
 lorem :: proc(b: ^strings.Builder, n: int) {
 	for i in 0..<n {
-		fmt.write(b, "<p>Paragraph {} {} {} {} lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.</p>\n", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)])
+		_, _ = fmt.write(b, "<p>Paragraph {} {} {} {} lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.</p>\n", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)])
 	}
 }
 
 @(private)
 page_busy :: proc(name: string, paragraphs: int, script: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{font:15px sans-serif;margin:16px}} p{{margin:4px 0}}</style><p id=s>0</p>\n", name)
+	_, _ = fmt.write(&b, "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{font:15px sans-serif;margin:16px}} p{{margin:4px 0}}</style><p id=s>0</p>\n", name)
 	lorem(&b, paragraphs)
-	fmt.write(&b, "<script>{}</script>", script)
+	_, _ = fmt.write(&b, "<script>{}</script>", script)
 	return strings.to_string(&b)
 }
 
 @(private)
 page_of_typing :: proc(name: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font:15px sans-serif}} input,textarea{{display:block;margin:12px;width:600px;font-size:16px}} p{{margin:4px 12px}}</style></head><body>\n", name)
-	strings.builder_write_string(&b, "<input autofocus value='start '><textarea rows=4>notes</textarea>\n")
+	_, _ = fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font:15px sans-serif}} input,textarea{{display:block;margin:12px;width:600px;font-size:16px}} p{{margin:4px 12px}}</style></head><body>\n", name)
+	_, _ = strings.builder_write_string(&b, "<input autofocus value='start '><textarea rows=4>notes</textarea>\n")
 	lorem(&b, 2000)
-	strings.builder_write_string(&b, "</body></html>\n")
+	_, _ = strings.builder_write_string(&b, "</body></html>\n")
 	return strings.to_string(&b)
 }
 
 @(private)
 page_of_items :: proc(name, container, item: string, count: int) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:14px;background:#f4f6fb}} .c{{{};padding:8px}} .it{{{};background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px}} .it b{{display:block}}</style></head><body><div class=c>\n", name, container, item)
+	_, _ = fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:14px;background:#f4f6fb}} .c{{{};padding:8px}} .it{{{};background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px}} .it b{{display:block}}</style></head><body><div class=c>\n", name, container, item)
 
-	for i in 0..<count { fmt.write(&b, "<div class=it><b>Item {}</b>{} {} {}</div>", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)]) }
+	for i in 0..<count { _, _ = fmt.write(&b, "<div class=it><b>Item {}</b>{} {} {}</div>", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)]) }
 
-	strings.builder_write_string(&b, "</div></body></html>\n")
+	_, _ = strings.builder_write_string(&b, "</div></body></html>\n")
 	return strings.to_string(&b)
 }
 
@@ -406,48 +406,48 @@ page_of_sections :: proc(name: string, elements, rules: int) -> string {
 	gen   := (&state)
 	_odin2fm_rng := gen
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:15px;color:#223;background:#fafbff}} .sec{{margin:8px 16px;padding:8px;border:1px solid #ccd}} article{{padding:6px;margin:4px 0;background:#fff}} h3{{margin:0 0 4px;font-size:16px}} p{{margin:2px 0}}\n", name)
+	_, _ = fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:15px;color:#223;background:#fafbff}} .sec{{margin:8px 16px;padding:8px;border:1px solid #ccd}} article{{padding:6px;margin:4px 0;background:#fff}} h3{{margin:0 0 4px;font-size:16px}} p{{margin:2px 0}}\n", name)
 
 	for i in 0..<rules {
 		c := 0x222222 + int(rand.next_bounded_u64(_odin2fm_rng, u64(0xdddddd - 0x222222)))
 		switch i % 7 {
-		case 0: fmt.write(&b, ".c{} {{ color: #{:06x} }}\n", i, c)
-		case 1: fmt.write(&b, ".sec .c{} p {{ padding: {}px }}\n", i, i % 5)
-		case 2: fmt.write(&b, "article > p.c{} {{ margin-left: {}px }}\n", i, i % 9)
-		case 3: fmt.write(&b, "[data-k='{}'] {{ border-left: 2px solid #{:06x} }}\n", i, c)
-		case 4: fmt.write(&b, "article:nth-child(3n+{}) span.c{} {{ font-weight: bold }}\n", i % 3, i)
-		case 5: fmt.write(&b, "section article span.c{}, h3.c{} {{ text-decoration: underline }}\n", i, i)
-		case 6: fmt.write(&b, ".c{}:hover {{ background: #{:06x} }}\n", i, c)
+		case 0: _, _ = fmt.write(&b, ".c{} {{ color: #{:06x} }}\n", i, c)
+		case 1: _, _ = fmt.write(&b, ".sec .c{} p {{ padding: {}px }}\n", i, i % 5)
+		case 2: _, _ = fmt.write(&b, "article > p.c{} {{ margin-left: {}px }}\n", i, i % 9)
+		case 3: _, _ = fmt.write(&b, "[data-k='{}'] {{ border-left: 2px solid #{:06x} }}\n", i, c)
+		case 4: _, _ = fmt.write(&b, "article:nth-child(3n+{}) span.c{} {{ font-weight: bold }}\n", i % 3, i)
+		case 5: _, _ = fmt.write(&b, "section article span.c{}, h3.c{} {{ text-decoration: underline }}\n", i, i)
+		case 6: _, _ = fmt.write(&b, ".c{}:hover {{ background: #{:06x} }}\n", i, c)
 		}
 	}
 
-	strings.builder_write_string(&b, "</style></head><body><main>\n")
+	_, _ = strings.builder_write_string(&b, "</style></head><body><main>\n")
 	made, k := 0, 0
 
 	for made < elements {
-		fmt.write(&b, "<section class='sec c{}'>", k % rules)
+		_, _ = fmt.write(&b, "<section class='sec c{}'>", k % rules)
 		made += 1
 
 		for _ in 0..<5 {
-			fmt.write(&b, "<article data-k='{}'><h3 class='c{}'>Title {}</h3><p class='c{}'>", k % rules, (k * 3) % rules, k, (k * 7) % rules)
+			_, _ = fmt.write(&b, "<article data-k='{}'><h3 class='c{}'>Title {}</h3><p class='c{}'>", k % rules, (k * 3) % rules, k, (k * 7) % rules)
 			made += 3
 
 			for s in 0..<3 {
-				fmt.write(&b, "<span class='c{}'>", (k * 11 + s) % rules)
+				_, _ = fmt.write(&b, "<span class='c{}'>", (k * 11 + s) % rules)
 
-				for _ in 0..<8 { fmt.write(&b, "{} ", WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))]) }
+				for _ in 0..<8 { _, _ = fmt.write(&b, "{} ", WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))]) }
 
-				strings.builder_write_string(&b, "</span>")
+				_, _ = strings.builder_write_string(&b, "</span>")
 				made += 1
 			}
 
-			strings.builder_write_string(&b, "</p></article>")
+			_, _ = strings.builder_write_string(&b, "</p></article>")
 			k += 1
 		}
 
-		strings.builder_write_string(&b, "</section>\n")
+		_, _ = strings.builder_write_string(&b, "</section>\n")
 	}
 
-	strings.builder_write_string(&b, "</main></body></html>\n")
+	_, _ = strings.builder_write_string(&b, "</main></body></html>\n")
 	return strings.to_string(&b)
 }

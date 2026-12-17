@@ -49,7 +49,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 		case "style":
 			if _, off := attr(n, "disabled"); !off && is_css_type(n) {
 				media, _ := attr(n, "media")
-				collections.array_append(&styles, Style_El {h, dom.text_content(doc, h), media, shadows ?dom.containing_shadow_root(doc, h): base.NIL_HANDLE})
+				_ = collections.array_append(&styles, Style_El {h, dom.text_content(doc, h), media, shadows ?dom.containing_shadow_root(doc, h): base.NIL_HANDLE})
 			}
 		case "link":
 			rel, _         := attr(n, "rel")
@@ -57,7 +57,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 			if has_href && href != "" && has_token(rel, "stylesheet") && !has_token(rel, "alternate") && is_css_type(n) {
 				if _, off := attr(n, "disabled"); !off {
 					media, _ := attr(n, "media")
-					collections.array_append(&links, Linked_Sheet {h, href, media, shadows ?dom.containing_shadow_root(doc, h): base.NIL_HANDLE})
+					_ = collections.array_append(&links, Linked_Sheet {h, href, media, shadows ?dom.containing_shadow_root(doc, h): base.NIL_HANDLE})
 				}
 			}
 		}

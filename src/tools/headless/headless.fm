@@ -106,7 +106,7 @@ destroy :: proc(e: ^Env) {
 @(private)
 console_sink :: proc(user: rawptr, level: page.Log_Level, message: string) {
 	d := (^Doc)(user)
-	collections.append(&d.console, Message {level, (strings.clone(message, context.allocator) or_else "")})
+	_ = collections.append(&d.console, Message {level, (strings.clone(message, context.allocator) or_else "")})
 	if d.on_console != nil { d.on_console(d, level, message) }
 }
 
@@ -114,7 +114,7 @@ console_sink :: proc(user: rawptr, level: page.Log_Level, message: string) {
 @(private)
 navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 	d := (^Doc)(user)
-	collections.append(&d.navigations, fmt.to_string("{} {}", int(req.kind), req.url))
+	_ = collections.append(&d.navigations, fmt.to_string("{} {}", int(req.kind), req.url))
 	if d.root == nil || d.page != p do return
 	sh := &d.session
 	#partial switch req.kind {
@@ -163,7 +163,7 @@ open_hook :: proc(user: rawptr, _: ^page.Page, req: page.Open_Request) -> ^page.
 	page.session_push(&d.session, req.url, 0, max_entries = e.settings.web.history_max_entries)
 	connect(d)
 	d.parsed = true
-	collections.append(&root.popups, d)
+	_ = collections.append(&root.popups, d)
 	if !page.open_is_blank(req.url) { navigation_start(d, req.url, &req.source.env, req.noreferrer) }
 	return d.top
 }
@@ -293,7 +293,7 @@ leave :: proc(d: ^Doc) {
 		}
 	}
 
-	collections.append(&d.cached, Cached_Page {.entry, scope = d.shown, page = p})
+	_ = collections.append(&d.cached, Cached_Page {.entry, scope = d.shown, page = p})
 
 	for d.cached.count > BFCACHE_MAX_PAGES { s := d.cached.data[0].scope; collections.ordered_remove(&d.cached, 0); base.scope_close(s) }
 }

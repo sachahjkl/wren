@@ -59,14 +59,14 @@ ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> 
 elements_of :: proc(doc: ^dom.Document) -> []base.Handle {
 	out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
-	collections.array_append(&stack, doc.root)
+	_ = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
-		if n.kind == .Element { collections.array_append(&out, h) }
+		if n.kind == .Element { _ = collections.array_append(&out, h) }
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 	}
 
 	return collections.array_to_slice(&out)
@@ -82,13 +82,13 @@ mixed_doc :: proc() -> string {
 
 	for _ in 0..<400 {
 		r := next(&seed) % 4
-		if r == 0 && depth > 0 { strings.builder_write_string(&sb, "</div>"); depth -= 1; continue }
+		if r == 0 && depth > 0 { _, _ = strings.builder_write_string(&sb, "</div>"); depth -= 1; continue }
 		classes := _odin2fm_lc_0_CLASSES
 		cls     := classes[next(&seed) % len(classes)]
-		if r == 1 { fmt.write(&sb, `<p class="{}"></p>`, cls) } else { fmt.write(&sb, `<div class="{}">`, cls); depth += 1 }
+		if r == 1 { _, _ = fmt.write(&sb, `<p class="{}"></p>`, cls) } else { _, _ = fmt.write(&sb, `<div class="{}">`, cls); depth += 1 }
 	}
 
-	for; depth > 0; depth -= 1 { strings.builder_write_string(&sb, "</div>") }
+	for; depth > 0; depth -= 1 { _, _ = strings.builder_write_string(&sb, "</div>") }
 
 	return strings.to_string(&sb)
 }
@@ -126,11 +126,11 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 @(test)
 chain_steps_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<div class=top>`)
+	_, _ = strings.builder_write_string(&sb, `<div class=top>`)
 
-	for _ in 0..<DEEP { strings.builder_write_string(&sb, `<div class=x>`) }
+	for _ in 0..<DEEP { _, _ = strings.builder_write_string(&sb, `<div class=x>`) }
 
-	strings.builder_write_string(&sb, `<i id=t class=d></i>`)
+	_, _ = strings.builder_write_string(&sb, `<i id=t class=d></i>`)
 	doc := doc_of(strings.to_string(&sb))
 	defer dom.document_destroy(doc)
 	m: Match_Ctx

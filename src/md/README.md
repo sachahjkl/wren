@@ -61,14 +61,61 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Trame only adds the absolute Agility path to a compile command when the file exists.
   Formula resolves imports through collections, but resolves `#load` against the source file. Pass an
   absolute root for the toolkit's licence texts when using a different checkout or the Nix store.
+  A build that uses a separate Lexbor checkout also passes its absolute root for the embedded licence texts.
 - **Windows strings.** Use Trame's UTF-16 conversions at Win32 boundaries. A wide string needs a terminator;
   a counted buffer excludes it. Keep each buffer alive until the last native call that uses it.
 - **Wait for concurrent cache users.** Destroying a thread handle does not wait for the worker. Join all
   workers before inspecting cache counters or releasing the shared module. The cache test runs a small
   addition on standard worker stacks. Give it a Wasm stack budget that fits those stacks. If a worker
   misses the start deadline, release the others before joining them and reporting the failure.
+- **Keep security-key prompts off the frame's lock path.** The ceremony sends an owned snapshot when a prompt changes.
+  The Vault checks PRF support on a worker before asking its helper for passkey options.
+  Closing the dialog drops an outstanding capability result.
+  The frame submits the answer to a worker. That worker checks the prompt number before using the answer.
+  The Vault and the ceremony task each own a reference to the operation. Shutdown can drop the Vault's reference
+  after a bounded wait. The task releases its reference even if the window closes before it receives the result.
+- **Keep file permission replies in order.** If the file store is busy, the first answer waits for the next frame.
+  The page receives the result after the store records the permission.
+- **Resolve Downloads with the profile.** The preferences worker reads the system folder before the first window.
+  Keep the path with the profile, since the download list can end first. A test pool needs no system folder.
+- **Keep fixture files off the window thread.** The test runner reuses a thread after it has built a window.
+  At test boundaries a file worker borrows its inputs until it returns. Only the test driver waits for it.
+  During the test, use the browser's regular pool for profile writes and drain it before checking the saved file.
+- **Save the session before closing the writer.** Queue the final session and preferences while the pool still accepts work.
+  At shutdown, finish the previous cookie and HSTS write before handing over the final snapshot.
+  Remove recovery files only after the final writes finish. A worker can borrow state exclusively outside the event loop.
+- **Load palette history during window setup.** The first frame can register palette sources without opening the history file.
+- **Use the frame clock in history views.** Date headings, delete ranges and tree tooltips use the wall time sampled before the build.
+- **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
+  Keep the live history, bookmarks and tabs on the loop. Give the worker a complete snapshot before it builds or searches.
+  The worker ranks top sites in one pass. The interface receives only the rows it can show.
+  A request belongs to one field and tab. A newer request, a closed window or a replaced source invalidates its result.
+  Track the request before the popup opens so the first top sites can open it.
+  Prepare an address deletion on the worker. Replace the history only if its revision still matches.
+  At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
+- **Publish the current tab mute.** A worker holds the player while it applies the requested mute.
+  If the user changes it again while the worker runs, the worker applies the latest value before it releases the player.
+- **Admit blocking work on the worker.** The submitter publishes an owned job without taking the pool lock.
+  Workers reverse each published batch so they take jobs in publication order. The batch needs no second allocation.
+  Close admission before discarding jobs that have not started. A rejected job takes the same disposal path.
+  One idle worker checks for new submissions. Before it runs a job, it gives another idle worker the chance to check.
+- **Restore a crash backup once per request.** The worker owns its path and result. The loop applies the result
+  only if the request still belongs to the window that asked for it. Dismissing the bar cancels the result.
+  The actions that change tabs run after the interface builds its page and overlays.
+- **Retain detached font cascades until the readers stop.** Dropping an owner removes its resolution entries.
+  Cascades tracked by a shared web face stay subject to the web face cache limit.
+- **Read decoder statistics without waiting.** A frame keeps the last complete decoder sample if a worker
+  holds the decoder lock. Page image counts do not need that lock.
+- **Resolve download handlers on a worker.** The menu uses the answer for its current file only.
+  Read the system's download folder before the first window uses it.
+- **Keep site data requests in order.** A worker reads the disk and clears the disk-backed stores.
+  The loop owns the live storage areas, service workers and cookies. Hold their manager until the last job finishes.
+  Apply a page result only to the same tab and document that requested it.
+  Clear all Cache API caches for one key under the store lock. Queue their body deletions in the same order as writes.
 - **URLPattern capture names.** A generated numeric name borrows its formatting buffer until the parser
   copies it into the part. Keep that buffer in scope through the copy.
+- **Publish the public suffix table at process startup.** The immutable table is ready before the first
+  request or frame. Lookups never wait for initialization on another thread.
 - **Keep the quick engine separate.** Formula needs a literal path for `#load`. Select the image and its
   precompiled code from the same directory so a quick build cannot embed a release engine.
 
@@ -84,6 +131,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## File Index
 
+- [startup-profile.md](startup-profile.md): profile selection, worker ownership and startup order.
+- [crash-start.md](crash-start.md): crash session ownership across concurrent browser instances.
+- [http-cache-start.md](http-cache-start.md): disk readiness, cancellation and memory-only operation.
+- [demo-files.md](demo-files.md): local demo links and generated pages available at startup.
+- [remote-tooltip.md](remote-tooltip.md): channel path ownership for the status bar.
 - [features/network-timing.md](features/network-timing.md): inspect phases without inventing time or flattening overlaps.
 
 - [features/blocker-journal.md](features/blocker-journal.md): request ownership, pause and stable menu targets.

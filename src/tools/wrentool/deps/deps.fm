@@ -65,11 +65,11 @@ all :: proc(options: Options) -> bool {
 	Named :: struct { name: string, step: Step }
 	steps := collections.array_make(Named, 0, context.temp_allocator)
 	#if target.OS == .Windows {
-		collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"d3d12", fetch_d3d12}, Named {"lexbor", build_lexbor}, Named {"native", build_native}, Named {"emoji", fetch_emoji}})
+		_ = collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"d3d12", fetch_d3d12}, Named {"lexbor", build_lexbor}, Named {"native", build_native}, Named {"emoji", fetch_emoji}})
 	} else {
-		collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"lexbor", build_lexbor}, Named {"native", build_native}})
+		_ = collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"lexbor", build_lexbor}, Named {"native", build_native}})
 	}
-	if o.tracy { collections.append(&steps, Named { "tracy", build_tracy }) }
+	if o.tracy { _ = collections.append(&steps, Named { "tracy", build_tracy }) }
 
 	for s in collections.to_slice(&steps) {
 		o.log = fmt.temp("{}/deps_{}.log", LOG_DIR, s.name)
@@ -138,7 +138,7 @@ files_under :: proc(dir: string, into: ^collections.Array(string)) {
 	if err != .None do return
 
 	for e in entries {
-		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.append(into, e.fullpath) }
+		if e.type == .Directory { files_under(e.fullpath, into) } else { _ = collections.append(into, e.fullpath) }
 	}
 
 	slice.sort(collections.to_slice(into))
@@ -147,11 +147,11 @@ files_under :: proc(dir: string, into: ^collections.Array(string)) {
 // The digest of a text and the contents of some files, in this order.
 stamp_of :: proc(tag: string, files: []string) -> string {
 	all := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&all, tag)
+	_, _ = strings.builder_write_string(&all, tag)
 
 	for f in files {
 		data, err := os.read_entire_file(f, context.temp_allocator)
-		if err == .None { strings.builder_write_bytes(&all, data) }
+		if err == .None { _, _ = strings.builder_write_bytes(&all, data) }
 	}
 
 	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))

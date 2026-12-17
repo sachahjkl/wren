@@ -141,8 +141,8 @@ favicon_disk_prune :: proc(files: []Favicon_Disk_File, max_bytes, now_ms: i64, d
 
 	for f in files {
 		if !strings.has_suffix(f.name, FAVICON_FILE_EXT) do continue // (a temporary file of a write: its own)
-		if !favicon_disk_fresh(f.modified_ms, now_ms, days) { collections.append(&out, f.name); continue }
-		collections.append(&kept, f)
+		if !favicon_disk_fresh(f.modified_ms, now_ms, days) { _ = collections.append(&out, f.name); continue }
+		_ = collections.append(&kept, f)
 		total += f.size
 	}
 
@@ -153,7 +153,7 @@ favicon_disk_prune :: proc(files: []Favicon_Disk_File, max_bytes, now_ms: i64, d
 
 	for f in collections.to_slice(&kept) {
 		if total <= max_bytes do break
-		collections.append(&out, f.name)
+		_ = collections.append(&out, f.name)
 		total -= f.size
 	}
 
@@ -176,18 +176,34 @@ favicon_candidate :: proc(origin, hint: string, i: int, fallback_ico: bool, allo
 // The one way to an icon
 
 // The icon of the page at `address`: the one its last visit declared when it is in memory, else its site's.
-favicon_of_url :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: bool) {
+favicon_of_url :: proc(app: ^App, address: string, hint: string = "") -> (tex: render.Texture, ok: bool) {
 	if !app.favs.cfg.favicons || address == "" do return
-	hint := ""
-	if k, found := collections.get(&app.ub.idx.by_url, address); found && k < app.ub.idx.entries.count {
-		hint = app.ub.idx.entries.data[k].icon
-		if hint != "" {
-			if tex, ok = favicon_texture(app, hint); ok { return }
-		}
+	hint := hint
+	if hint == "" && app.ub.catalog != nil {
+		index := &app.ub.catalog.index
+		if at, found := collections.get(&index.by_url, address); found { hint = index.entries.data[at].icon }
+	}
+	if hint != "" {
+		if tex, ok = favicon_texture(app, hint); ok { return }
 	}
 	origin := favicon_origin(address, context.temp_allocator)
 	if origin == "" do return
-	return favicon_of_origin(app, origin, hint)
+	if site := collections.get(&app.favs.sites, origin) or_else nil; site != nil {
+		if tex, ok = favicon_texture(app, site.icon); ok do return
+		if site.state == .Reading || (site.state == .Failed && icon_loop_ms(app) - site.failed_ms < FAVICON_RETRY_MS) do return
+	}
+	if !ui.frame_effects_deferred() do return
+	Effect :: struct { app: ^App, origin, hint: string }
+	allocator := ui.frame_effect_allocator()
+	effect := memory.new(Effect, allocator) or { return }
+	origin_copy := strings.clone(origin, allocator) or { return }
+	hint_copy := strings.clone(hint, allocator) or { return }
+	effect^ = {app, origin_copy, hint_copy}
+	ui.frame_effect(&app.favs, effect, proc(data: rawptr) {
+			effect := (^Effect)(data)
+			favicon_of_origin(effect.app, effect.origin, effect.hint)
+		})
+	return
 }
 
 // The icon of the site `origin` ("https://example.com"). `hint`: an icon one of its pages declared ("": none known).
@@ -198,7 +214,7 @@ favicon_of_origin :: proc(app: ^App, origin: string, hint: string = "") -> (tex:
 		s        = (memory.new(Favicon_Site, context.allocator) or_else nil)
 		s.origin = (strings.clone(origin, context.allocator) or_else "")
 		if hint != "" { s.hint = (strings.clone(hint, context.allocator) or_else "") }
-		collections.set(&app.favs.sites, s.origin, s)
+		_ = collections.set(&app.favs.sites, s.origin, s)
 		site_read(app, s)
 		return
 	}
@@ -243,7 +259,7 @@ favicon_site_seen :: proc(app: ^App, origin: string, e: ^Favicon) {
 	if s == nil {
 		s        = (memory.new(Favicon_Site, context.allocator) or_else nil)
 		s.origin = (strings.clone(origin, context.allocator) or_else "")
-		collections.set(&app.favs.sites, s.origin, s)
+		_ = collections.set(&app.favs.sites, s.origin, s)
 	}
 	if s.icon != e.url {
 		memory.free(s.icon, context.allocator)
@@ -448,7 +464,7 @@ favicon_disk_store :: proc(app: ^App, origin, icon: string, bytes: []byte) {
 		data = favicon_disk_encode(origin, icon, now, bytes, pa), max_bytes = i64(app.favs.cfg.icon_disk_max),
 		days = app.favs.cfg.icon_disk_days, now_ms = now}
 	if (app.favs.disk.waiting.data == nil) { app.favs.disk.waiting = collections.array_make(^Favicon_Write, 0, pa) }
-	collections.append(&app.favs.disk.waiting, w)
+	_ = collections.append(&app.favs.disk.waiting, w)
 	icon_disk_kick(app)
 }
 

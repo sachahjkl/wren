@@ -126,7 +126,7 @@ find_test_files :: proc(path: string) {
 			find_test_files(full)
 			memory.free(full, context.allocator)
 		} else if strings.has_suffix(full, ".js") && !strings.has_suffix(full, "_FIXTURE.js") {
-			collections.append(&cfg.tests, full)
+			_ = collections.append(&cfg.tests, full)
 		} else {
 			memory.free(full, context.allocator)
 		}
@@ -178,9 +178,9 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 			switch key {
 			case "testdir": dir := compose_path(base, value); enumerate_tests(dir); memory.free(dir, context.allocator)
 			case "harnessdir": cfg.harness_dir = compose_path(base, value)
-			case "harnessexclude": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.append(&cfg.harness_exclude, (strings.clone(w, context.allocator) or_else "")) }
-			case "features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), true) }
-			case "skip-features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), false) }
+			case "harnessexclude": for w in (strings.fields(value, context.temp_allocator) or_else nil) { _ = collections.append(&cfg.harness_exclude, (strings.clone(w, context.allocator) or_else "")) }
+			case "features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { _ = collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), true) }
+			case "skip-features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { _ = collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), false) }
 			case "mode":
 				switch value {
 				case "default", "default-nostrict": cfg.mode = .Default_Nostrict
@@ -202,19 +202,19 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 					for l in (strings.split_lines(string(ex), context.temp_allocator) or_else nil) {
 						t := str_strip(l)
 						if t == "" || t[0] == '#' || t[0] == ';' do continue
-						collections.append(&cfg.excludes, compose_path(eb, t))
+						_ = collections.append(&cfg.excludes, compose_path(eb, t))
 					}
 				}
 			}
 			// (local, verbose, errorfile: run-test262's own business; this tool has its options)
 		case .Exclude:
 			// (a "name=value" line keeps only its name, as run-test262's in-place split does)
-			collections.append(&cfg.excludes, compose_path(base, key))
+			_ = collections.append(&cfg.excludes, compose_path(base, key))
 		case .Features:
 			// "name", "name=yes", "name=!tcc" (enabled: this is not tcc), anything else skipped
-			collections.set(&cfg.features, (strings.clone(key, context.allocator) or_else ""), !has_value || value == "yes" || value == "!tcc")
+			_ = collections.set(&cfg.features, (strings.clone(key, context.allocator) or_else ""), !has_value || value == "yes" || value == "!tcc")
 		case .Tests:
-			collections.append(&cfg.tests, compose_path(base, key))
+			_ = collections.append(&cfg.tests, compose_path(base, key))
 		case .None:
 		}
 	}
@@ -228,7 +228,7 @@ apply_excludes :: proc() {
 	files := collections.array_make(string, 0, context.temp_allocator)
 
 	for e in collections.to_slice(&cfg.excludes) {
-		if strings.has_suffix(e, "/") { collections.append(&dirs, e) } else { collections.append(&files, e) }
+		if strings.has_suffix(e, "/") { _ = collections.append(&dirs, e) } else { _ = collections.append(&files, e) }
 	}
 
 	namelist_sort(&dirs)
@@ -245,7 +245,7 @@ apply_excludes :: proc() {
 		}
 
 		if exclude > include || namelist_find(collections.to_slice(&files), name) { cfg.excluded += 1; continue }
-		collections.append(&kept, name)
+		_ = collections.append(&kept, name)
 	}
 
 	collections.destroy(&cfg.tests)
@@ -293,7 +293,7 @@ get_options :: proc(desc, tag: string, out: ^collections.Array(string)) -> bool 
 
 			for q < len(desc) && strings.index_byte(" \t\r\n,]", desc[q]) < 0 { q += 1 }
 
-			collections.append(out, desc[p:q])
+			_ = collections.append(out, desc[p:q])
 			p = q
 		}
 	}
@@ -313,7 +313,7 @@ parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 	t.name      = name
 	t.can_block = true
 	t.includes  = collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&t.includes, []string {"sta.js", "assert.js"})
+	_ = collections.append_slice(&t.includes, []string {"sta.js", "assert.js"})
 	opts := collections.array_make(string, 0, context.temp_allocator)
 	if desc, ok := extract_desc(buf); ok {
 		collections.clear(&opts)
@@ -323,7 +323,7 @@ parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 
 				for x in collections.to_slice(&cfg.harness_exclude) { if x == f { skip_it = true } }
 
-				if skip_it { t.skip = true } else { collections.append(&t.includes, f) }
+				if skip_it { t.skip = true } else { _ = collections.append(&t.includes, f) }
 			}
 		}
 		collections.clear(&opts)
@@ -358,7 +358,7 @@ parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 			}
 		}
 	}
-	if t.is_async { collections.append(&t.includes, "doneprintHandle.js") }
+	if t.is_async { _ = collections.append(&t.includes, "doneprintHandle.js") }
 	t.uses_agent = strings.contains(buf, "$262.agent")
 	return
 }
@@ -644,7 +644,7 @@ worker_main :: proc(data: rawptr) {
 		name     := shared.list[i]
 		buf, err := os.read_entire_file(name, context.allocator)
 		if err != .None {
-			collections.append(&res.failures, Failure {.name, message = (strings.clone("cannot read the test", context.allocator) or_else "")})
+			_ = collections.append(&res.failures, Failure {.name, message = (strings.clone("cannot read the test", context.allocator) or_else "")})
 			_ = shared.done.add(1, .Acq_Rel)
 			continue
 		}
@@ -669,7 +669,7 @@ worker_main :: proc(data: rawptr) {
 				msg, trapped := run_one(&t, buf, strict)
 				res.began_ns.store(0, .Release)
 				if msg != "" || trapped {
-					collections.append(&res.failures, Failure {.name, .strict, message = (strings.clone(msg, context.allocator) or_else ""), agent = t.uses_agent, trap = trapped})
+					_ = collections.append(&res.failures, Failure {.name, .strict, message = (strings.clone(msg, context.allocator) or_else ""), agent = t.uses_agent, trap = trapped})
 				}
 			}
 		}
@@ -717,7 +717,7 @@ read_error_file :: proc(path: string) -> (m: collections.Map(Key, string), ok: b
 		rest    = strings.trim_left(rest, " ")
 		strict := strings.has_prefix(rest, "strict mode: ")
 		if strict { rest = rest[len("strict mode: "):] }
-		collections.set(&m, Key {name, strict}, rest)
+		_ = collections.set(&m, Key {name, strict}, rest)
 	}
 
 	return m, true
@@ -745,7 +745,7 @@ main :: proc() {
 		a := args[i]
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
 		switch a {
-		case "-c": collections.append(&confs, need(args, &i))
+		case "-c": _ = collections.append(&confs, need(args, &i))
 		case "-a": force_all = true
 		case "-image": image_path = need(args, &i)
 		case "-threads": threads = max(1, tooling.parse_digits(need(args, &i)))
@@ -767,7 +767,7 @@ main :: proc() {
 		case "--pref": i += 1
 		case:
 			if strings.has_prefix(a, "-") { usage() }
-			collections.append(&files, a)
+			_ = collections.append(&files, a)
 		}
 	}
 
@@ -782,7 +782,7 @@ main :: proc() {
 		errors_out = abs_of(jit.enabled ?OUT_DIR + "/" + JIT_ERRORS_FILE: OUT_DIR + "/" + ERRORS_FILE)
 		if !update { known_path = abs_of(KNOWN_FAILURES) }
 		if update { stride = 1 } else if quick && stride == 1 { stride = QUICK_STRIDE }
-		collections.append(&confs, "test262.conf")
+		_ = collections.append(&confs, "test262.conf")
 		force_all = true
 		if os.change_directory(RUN_DIR) != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot work in {}\n", RUN_DIR)); os.exit(2) }
 	}
@@ -790,7 +790,7 @@ main :: proc() {
 
 	for c in collections.to_slice(&confs) { if !load_config(c, ignore) { os.exit(2) } }
 
-	for f in collections.to_slice(&files) { collections.append(&cfg.tests, (strings.clone(f, context.allocator) or_else "")) }
+	for f in collections.to_slice(&files) { _ = collections.append(&cfg.tests, (strings.clone(f, context.allocator) or_else "")) }
 
 	if force_all { cfg.mode = .All }
 	apply_excludes()
@@ -799,13 +799,13 @@ main :: proc() {
 	// the sample: every stride-th test
 	list := collections.array_make(string, 0, context.allocator)
 
-	for t, i in collections.to_slice(&cfg.tests) { if i % stride == 0 { collections.append(&list, t) } }
+	for t, i in collections.to_slice(&cfg.tests) { if i % stride == 0 { _ = collections.append(&list, t) } }
 
 	// harness files, read once
 	if entries, err := os.read_directory(cfg.harness_dir, context.allocator); err == .None {
 		for e in entries {
 			if e.type == .Directory do continue
-			if data, rerr := os.read_entire_file(e.fullpath, context.allocator); rerr == .None { collections.set(&harness_files, (strings.clone(e.name, context.allocator) or_else ""), data) }
+			if data, rerr := os.read_entire_file(e.fullpath, context.allocator); rerr == .None { _ = collections.set(&harness_files, (strings.clone(e.name, context.allocator) or_else ""), data) }
 		}
 	} else {
 		_ = os.write_standard_error(fmt.to_string("test262: cannot read the harness directory {}\n", cfg.harness_dir)); os.exit(2)
@@ -818,7 +818,7 @@ main :: proc() {
 	origin_tick     = time.monotonic_now()
 	wasm.configure_from_args(os.args[1:])
 	if !wasm.runtime_init() || !wasm.register_wasi() || !wasm.register(IMPORTS) { _ = os.write_standard_error("test262: the Wasm engine could not start\n"); os.exit(1) }
-	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if verbose { os.write(os.stderr, text) } }
+	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if verbose { _, _ = os.write(os.stderr, text) } }
 
 	t0         := time.monotonic_now()
 	shared.list = collections.to_slice(&list)
@@ -829,7 +829,7 @@ main :: proc() {
 		// Wasm calls run on the thread's own stack: room for wasm.wasmtime.max_stack_bytes
 		th := host.thread_start(worker_main, &shared.results[i], tooling.JS_THREAD_STACK_BYTES)
 		if th == nil { _ = os.write_standard_error("test262: cannot start a thread\n"); os.exit(1) }
-		collections.append(&ths, th)
+		_ = collections.append(&ths, th)
 	}
 
 	last := -1
@@ -865,7 +865,7 @@ main :: proc() {
 	for r in shared.results {
 		runs    += r.runs
 		skipped += r.skipped
-		collections.append_slice(&all, collections.to_slice(&r.failures))
+		_ = collections.append_slice(&all, collections.to_slice(&r.failures))
 	}
 
 	slice.sort_by(collections.to_slice(&all), proc(a, b: Failure) -> bool {
@@ -879,7 +879,7 @@ main :: proc() {
 
 		for f in collections.to_slice(&all) {
 			msg, _ := strings.replace_all(f.message, "\n", " ", context.temp_allocator)
-			fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ?"strict mode: ": "", msg)
+			_, _ = fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ?"strict mode: ": "", msg)
 		}
 
 		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.to_string(&b))); err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", errors_out)) }
@@ -888,7 +888,7 @@ main :: proc() {
 	status  := 0
 	in_list := collections.map_make(string, bool, 0, context.allocator)
 
-	for t in collections.to_slice(&list) { collections.set(&in_list, t, true) }
+	for t in collections.to_slice(&list) { _ = collections.set(&in_list, t, true) }
 
 	if known_path != "" {
 		known, ok := read_error_file(known_path)
@@ -897,7 +897,7 @@ main :: proc() {
 		failed := collections.map_make_with_hash(Key, bool, key_hash, key_equal, 0, context.allocator)
 
 		for f in collections.to_slice(&all) {
-			collections.set(&failed, Key {f.name, f.strict}, true)
+			_ = collections.set(&failed, Key {f.name, f.strict}, true)
 			if !collections.has(&known, (Key { f.name, f.strict })) {
 				regressions += 1
 				_ = os.write_standard_output(fmt.to_string("REGRESSION {}{}: {}\n", f.name, f.strict ?" (strict)": "", f.message))
@@ -926,7 +926,7 @@ write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, 
 	b := strings.builder_make(0, context.allocator)
 	wasm_failed := collections.map_make_with_hash(Key, ^Failure, key_hash, key_equal, 0, context.allocator)
 
-	for &f in all { collections.set(&wasm_failed, Key { f.name, f.strict }, &f) }
+	for &f in all { _ = collections.set(&wasm_failed, Key { f.name, f.strict }, &f) }
 
 	native      := collections.map_make_with_hash(Key, string, key_hash, key_equal, 0, context.allocator)
 	have_native := false
@@ -935,25 +935,25 @@ write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, 
 		if ok {
 			have_native = true
 
-			for _me0 in n.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if (collections.get(&in_list, k.name) or_else {}) { collections.set(&native, k, v) } }
+			for _me0 in n.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if (collections.get(&in_list, k.name) or_else {}) { _ = collections.set(&native, k, v) } }
 		}
 	}
 	pct :: proc(pass, total: int) -> f64 { return total == 0 ?0: 100 * f64(pass) / f64(total) }
-	fmt.write(&b, "{}\n", "| engine | runs (test x mode) | pass | fail | pass rate |")
-	fmt.write(&b, "{}\n", "|---|---:|---:|---:|---:|")
-	fmt.write(&b, "| QuickJS-ng 0.17.0, Wasm (Wren, Wasmtime) | {} | {} | {} | {:.2f} % |\n", runs, runs - len(all), len(all), pct(runs - len(all), runs))
+	_, _ = fmt.write(&b, "{}\n", "| engine | runs (test x mode) | pass | fail | pass rate |")
+	_, _ = fmt.write(&b, "{}\n", "|---|---:|---:|---:|---:|")
+	_, _ = fmt.write(&b, "| QuickJS-ng 0.17.0, Wasm (Wren, Wasmtime) | {} | {} | {} | {:.2f} % |\n", runs, runs - len(all), len(all), pct(runs - len(all), runs))
 	if have_native {
-		fmt.write(&b, "| QuickJS-ng 0.17.0, native (run-test262, x86-64) | {} | {} | {} | {:.2f} % |\n", runs, runs - native.count, native.count, pct(runs - native.count, runs))
+		_, _ = fmt.write(&b, "| QuickJS-ng 0.17.0, native (run-test262, x86-64) | {} | {} | {} | {:.2f} % |\n", runs, runs - native.count, native.count, pct(runs - native.count, runs))
 	}
-	fmt.write(&b, "\n{} test files, {} skipped (features off in test262.conf), {} s on {} threads.\n", tests, skipped, int(elapsed), threads)
+	_, _ = fmt.write(&b, "\n{} test files, {} skipped (features off in test262.conf), {} s on {} threads.\n", tests, skipped, int(elapsed), threads)
 	if have_native {
 		only_wasm := collections.array_make(^Failure, 0, context.temp_allocator)
 
-		for &f in all { if !collections.has(&native, (Key { f.name, f.strict })) { collections.append(&only_wasm, &f) } }
+		for &f in all { if !collections.has(&native, (Key { f.name, f.strict })) { _ = collections.append(&only_wasm, &f) } }
 
 		only_native := collections.array_make(Key, 0, context.temp_allocator)
 
-		for _me1 in native.entries { if _me1.state != .Occupied do continue; k := _me1.key; if !collections.has(&wasm_failed, k) { collections.append(&only_native, k) } }
+		for _me1 in native.entries { if _me1.state != .Occupied do continue; k := _me1.key; if !collections.has(&wasm_failed, k) { _ = collections.append(&only_native, k) } }
 
 		slice.sort_by(collections.to_slice(&only_native), proc(a, b: Key) -> bool { return namelist_cmp(a.name, b.name) < 0 })
 		agent, trap, timeout, other := 0, 0, 0, 0
@@ -967,24 +967,24 @@ write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, 
 			}
 		}
 
-		fmt.write(&b, "\nFailing in Wasm only: {} (uses $262.agent, no threads in the Wasm engine: {}; trap: {}; past the time limit: {}; other: {}). Failing natively only: {}.\n\n", only_wasm.count, agent, trap, timeout, other, only_native.count)
+		_, _ = fmt.write(&b, "\nFailing in Wasm only: {} (uses $262.agent, no threads in the Wasm engine: {}; trap: {}; past the time limit: {}; other: {}). Failing natively only: {}.\n\n", only_wasm.count, agent, trap, timeout, other, only_native.count)
 		if only_wasm.count > 0 {
-			fmt.write(&b, "{}\n", "| failing in Wasm only | mode | why |")
-			fmt.write(&b, "{}\n", "|---|---|---|")
+			_, _ = fmt.write(&b, "{}\n", "| failing in Wasm only | mode | why |")
+			_, _ = fmt.write(&b, "{}\n", "|---|---|---|")
 
 			for f in collections.to_slice(&only_wasm) {
 				why    := f.agent ?"$262.agent (threads)": f.trap ?"trap": ""
 				msg, _ := strings.replace_all(f.message, "|", "\\|", context.temp_allocator)
 				msg, _  = strings.replace_all(msg, "\n", " ", context.temp_allocator)
 				if len(msg) > 160 { msg = msg[:160] }
-				fmt.write(&b, "| `{}` | {} | {} {} |\n", f.name, f.strict ?"strict": "sloppy", why, msg)
+				_, _ = fmt.write(&b, "| `{}` | {} | {} {} |\n", f.name, f.strict ?"strict": "sloppy", why, msg)
 			}
 		}
 		if only_native.count > 0 {
-			fmt.write(&b, "{}\n", "\n| failing natively only | mode |")
-			fmt.write(&b, "{}\n", "|---|---|")
+			_, _ = fmt.write(&b, "{}\n", "\n| failing natively only | mode |")
+			_, _ = fmt.write(&b, "{}\n", "|---|---|")
 
-			for k in collections.to_slice(&only_native) { fmt.write(&b, "| `{}` | {} |\n", k.name, k.strict ?"strict": "sloppy") }
+			for k in collections.to_slice(&only_native) { _, _ = fmt.write(&b, "| `{}` | {} |\n", k.name, k.strict ?"strict": "sloppy") }
 		}
 	}
 	if err := os.write_entire_file(path, transmute([]u8)(strings.to_string(&b))); err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", path)) }

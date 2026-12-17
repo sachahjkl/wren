@@ -141,7 +141,7 @@ page_unload :: proc(p: ^Page) {
 	if p.frames != nil {
 		ids := collections.array_make(u64, p.frames.children.count, context.temp_allocator)
 
-		for n in collections.array_to_slice(&p.frames.children) { collections.array_append(&ids, n.id) }
+		for n in collections.array_to_slice(&p.frames.children) { _ = collections.array_append(&ids, n.id) }
 
 		for id in collections.array_to_slice(&ids) {
 			if n := navigable_by_id(id); n != nil { page_unload(n.page) }

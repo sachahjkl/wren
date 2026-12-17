@@ -374,7 +374,7 @@ api_host_history_length :: proc(c: ^Call) -> i32 { return i32(joint_length(c.pag
 api_host_history_state :: proc(c: ^Call) -> (string, Api_Error) {
 	w := c.page.web
 	if !w.has_state do return "", .Not_Found
-	return w.history_state, .None
+	return w.history_state
 }
 
 @(private)

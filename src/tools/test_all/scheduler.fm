@@ -137,9 +137,9 @@ log_path_of :: proc(name: string) -> string {
 	for c in transmute([]u8) name {
 		good := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		if good {
-			if gap { strings.builder_write_byte(&b, '_') }
+			if gap { _ = strings.builder_write_byte(&b, '_') }
 			gap = false
-			strings.builder_write_byte(&b, c)
+			_ = strings.builder_write_byte(&b, c)
 		} else {
 			gap = strings.builder_len(&b) > 0
 		}
@@ -260,7 +260,7 @@ pat_add_class_escape :: proc(bits: ^[4]u64, c: u8) -> bool {
 @(private = "file")
 pat_emit :: proc(p: ^Pat_Parser, st: Pattern_State) -> int {
 	id := p.states.count
-	collections.append(&p.states, st)
+	_ = collections.append(&p.states, st)
 	return id
 }
 
@@ -276,7 +276,7 @@ pat_patch :: proc(p: ^Pat_Parser, outs: []int, target: int) {
 pat_single :: proc(p: ^Pat_Parser, st: Pattern_State) -> Pat_Frag {
 	id   := pat_emit(p, st)
 	outs := collections.array_make(int, 1, context.temp_allocator)
-	collections.append(&outs, id << 1)
+	_ = collections.append(&outs, id << 1)
 	return Pat_Frag {start = id, .outs}
 }
 
@@ -379,19 +379,19 @@ pat_parse_rep :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		switch q {
 		case '?':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
-			collections.append(&f.outs, (sp << 1) | 1)
+			_ = collections.append(&f.outs, (sp << 1) | 1)
 			f.start = sp
 		case '*':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
 			pat_patch(p, collections.to_slice(&f.outs), sp)
 			outs := collections.array_make(int, 1, context.temp_allocator)
-			collections.append(&outs, (sp << 1) | 1)
+			_ = collections.append(&outs, (sp << 1) | 1)
 			f = Pat_Frag {start = sp, .outs}
 		case '+':
 			sp := pat_emit(p, Pattern_State {op = .Split, out1 = f.start, out2 = -1})
 			pat_patch(p, collections.to_slice(&f.outs), sp)
 			outs := collections.array_make(int, 1, context.temp_allocator)
-			collections.append(&outs, (sp << 1) | 1)
+			_ = collections.append(&outs, (sp << 1) | 1)
 			f.outs = outs
 		}
 	}
@@ -421,7 +421,7 @@ pat_parse_seq :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		// Empty sequence matches zero characters via a pass-through split to the same next state.
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = -1, out2 = -1})
 		outs := collections.array_make(int, 1, context.temp_allocator)
-		collections.append(&outs, sp << 1)
+		_ = collections.append(&outs, sp << 1)
 		return Pat_Frag {start = sp, .outs}, true
 	}
 	return acc, true
@@ -438,8 +438,8 @@ pat_parse_alt :: proc(p: ^Pat_Parser) -> (Pat_Frag, bool) {
 		if !rok do return {}, false
 		sp   := pat_emit(p, Pattern_State {op = .Split, out1 = left.start, out2 = right.start})
 		outs := collections.array_make(int, left.outs.count + right.outs.count, context.temp_allocator)
-		collections.append_slice(&outs, collections.to_slice(&left.outs))
-		collections.append_slice(&outs, collections.to_slice(&right.outs))
+		_ = collections.append_slice(&outs, collections.to_slice(&left.outs))
+		_ = collections.append_slice(&outs, collections.to_slice(&right.outs))
 		left = Pat_Frag {start = sp, .outs}
 	}
 
@@ -482,7 +482,7 @@ pattern_match :: proc(pat: ^Pattern, s: string) -> bool {
 			if pos == slen { return add_state(pat, list, seen, gen, st.out1, pos, slen) }
 			return false
 		}
-		collections.append(list, id)
+		_ = collections.append(list, id)
 		return false
 	}
 
@@ -543,7 +543,7 @@ read_selection :: proc(cfg: ^Config) -> (sel: Selection) {
 	if cfg.failed {
 		data, _ := read_file_bytes(context.allocator, FAILED_FILE)
 
-		for line in (strings.split_lines(string(data), context.allocator) or_else nil) { if line != "" { collections.set(&sel.failed, line, true) } }
+		for line in (strings.split_lines(string(data), context.allocator) or_else nil) { if line != "" { _ = collections.set(&sel.failed, line, true) } }
 
 		_ = os.write_standard_output(fmt.to_string("-Failed: {} step(s) of the last run\n", sel.failed.count))
 	}
@@ -570,7 +570,7 @@ changed_files :: proc(cfg: ^Config) -> []string {
 	out: collections.Array(string)
 	add :: proc(seen: ^collections.Map(string, bool), out: ^collections.Array(string), path: string) {
 		p, _ := strings.replace_all(path, "\\", "/", context.allocator)
-		if p != "" && !collections.has(seen, p) { collections.set(seen, p, true); collections.append(out, p) }
+		if p != "" && !collections.has(seen, p) { _ = collections.set(seen, p, true); _ = collections.append(out, p) }
 	}
 	diff, _ := tooling.capture({"git", "diff", "--name-only", base, "--"})
 
@@ -598,7 +598,7 @@ is_chosen :: proc(s: ^Step, sel: ^Selection, cfg: ^Config, c: ^Cache) -> bool {
 		inputs := step_inputs(c, s)
 		set    := collections.map_make(string, bool, len(inputs), context.temp_allocator)
 
-		for f in inputs { collections.set(&set, (strings.to_lower(f, context.temp_allocator) or_else ""), true) }
+		for f in inputs { _ = collections.set(&set, (strings.to_lower(f, context.temp_allocator) or_else ""), true) }
 
 		for changed in sel.changed {
 			if collections.has(&set, (strings.to_lower(changed, context.temp_allocator) or_else "")) { return true }
@@ -617,7 +617,7 @@ is_chosen :: proc(s: ^Step, sel: ^Selection, cfg: ^Config, c: ^Cache) -> bool {
 choose_steps :: proc(cfg: ^Config, table: []Step, c: ^Cache, skipped_ci, skipped_ui, left_out: ^int) -> []^Step {
 	allowed: collections.Array(^Step)
 
-	for &s in table { if marks_allow(&s, cfg, skipped_ci, skipped_ui) { collections.append(&allowed, &s) } }
+	for &s in table { if marks_allow(&s, cfg, skipped_ci, skipped_ui) { _ = collections.append(&allowed, &s) } }
 
 	selecting := cfg.only != "" || cfg.except != "" || cfg.failed || cfg.changed || cfg.by_group
 	if !selecting do return collections.to_slice(&allowed)
@@ -626,7 +626,7 @@ choose_steps :: proc(cfg: ^Config, table: []Step, c: ^Cache, skipped_ci, skipped
 	queue: collections.Array(^Step)
 
 	for s in collections.to_slice(&allowed) {
-		if is_chosen(s, &sel, cfg, c) { collections.set(&chosen, s, true); collections.append(&queue, s) }
+		if is_chosen(s, &sel, cfg, c) { _ = collections.set(&chosen, s, true); _ = collections.append(&queue, s) }
 		memory.free_all(context.temp_allocator)
 	}
 
@@ -634,13 +634,13 @@ choose_steps :: proc(cfg: ^Config, table: []Step, c: ^Cache, skipped_ci, skipped
 		s := (collections.pop(&queue) or_else {})
 
 		for other in collections.to_slice(&allowed) {
-			if !collections.has(&chosen, other) && other.makes & s.needs != {} { collections.set(&chosen, other, true); collections.append(&queue, other) }
+			if !collections.has(&chosen, other) && other.makes & s.needs != {} { _ = collections.set(&chosen, other, true); _ = collections.append(&queue, other) }
 		}
 	}
 
 	out: collections.Array(^Step)
 
-	for s in collections.to_slice(&allowed) { if collections.has(&chosen, s) { collections.append(&out, s) } }
+	for s in collections.to_slice(&allowed) { if collections.has(&chosen, s) { _ = collections.append(&out, s) } }
 
 	left_out^ = allowed.count - out.count
 	return collections.to_slice(&out)
@@ -717,17 +717,17 @@ schedule :: proc(s: ^Scheduler) {
 progress_text :: proc(s: ^Scheduler) -> string {
 	running := collections.array_make(^Step_Run, 0, context.temp_allocator)
 
-	for &r in s.runs { if r.state == .Running || r.state == .Dumping { collections.append(&running, &r) } }
+	for &r in s.runs { if r.state == .Running || r.state == .Dumping { _ = collections.append(&running, &r) } }
 
 	slice.sort_by(collections.to_slice(&running), proc(a, b: ^Step_Run) -> bool { return time.monotonic_diff(a.began, b.began) > 0 })
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "running at {:.0f} s, {} of {} steps done:", time.duration_seconds(time.monotonic_since(s.began)), len(s.runs) - s.left, len(s.runs))
+	_, _ = fmt.write(&b, "running at {:.0f} s, {} of {} steps done:", time.duration_seconds(time.monotonic_since(s.began)), len(s.runs) - s.left, len(s.runs))
 
 	for r, i in collections.to_slice(&running) {
-		fmt.write(&b, "{} {} ({:.0f} s)", i > 0 ?",": "", short_name(r.step.name), time.duration_seconds(time.monotonic_since(r.began)))
+		_, _ = fmt.write(&b, "{} {} ({:.0f} s)", i > 0 ?",": "", short_name(r.step.name), time.duration_seconds(time.monotonic_since(r.began)))
 	}
 
-	strings.builder_write_byte(&b, '\n')
+	_ = strings.builder_write_byte(&b, '\n')
 	return strings.to_string(&b)
 }
 
@@ -831,14 +831,14 @@ start_action :: proc(s: ^Scheduler, r: ^Step_Run) {
 				}
 
 				collections.clear(&names)
-				collections.append_slice(&names, a.only)
+				_ = collections.append_slice(&names, a.only)
 			}
 			if why != "" {
 				tooling.append_text(r.log, fmt.temp("{}\n", why))
 				action_ended(s, r, false)
 				return
 			}
-			if a.also != "" { collections.append(&names, a.also) }
+			if a.also != "" { _ = collections.append(&names, a.also) }
 			argv = join(a.argv, {fmt.to_string("-tests:{}", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else ""))})
 		}
 		r.offset    = tooling.file_size(r.log)

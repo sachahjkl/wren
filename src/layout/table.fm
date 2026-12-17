@@ -47,30 +47,30 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 		k := &c.l.boxes.data[ch]
 		if .Abs in k.flags { c.l.cold.data[ch].static_ref = bi; c.l.cold.data[ch].static_pos = { content_x(b), content_y(b) }; continue }
 		#partial switch k.kind {
-		case .Caption: collections.append(&g.captions, ch)
+		case .Caption: _ = collections.append(&g.captions, ch)
 		case .Row_Group:
 			#partial switch k.cs.display {
-			case .Table_Header_Group: if heads.count == 0 { collections.append(&heads, ch) } else { collections.append(&bodies, ch) }
-			case .Table_Footer_Group: if foots.count == 0 { collections.append(&foots, ch) } else { collections.append(&bodies, ch) }
-			case: collections.append(&bodies, ch)
+			case .Table_Header_Group: if heads.count == 0 { _ = collections.append(&heads, ch) } else { _ = collections.append(&bodies, ch) }
+			case .Table_Footer_Group: if foots.count == 0 { _ = collections.append(&foots, ch) } else { _ = collections.append(&bodies, ch) }
+			case: _ = collections.append(&bodies, ch)
 			}
 		}
 	}
 
-	collections.append_slice(&g.groups, collections.to_slice(&heads))
-	collections.append_slice(&g.groups, collections.to_slice(&bodies))
-	collections.append_slice(&g.groups, collections.to_slice(&foots))
+	_ = collections.append_slice(&g.groups, collections.to_slice(&heads))
+	_ = collections.append_slice(&g.groups, collections.to_slice(&bodies))
+	_ = collections.append_slice(&g.groups, collections.to_slice(&foots))
 	busy := collections.array_make(i32, 0, context.temp_allocator) // per column: first row index that is free again
 
 	for grp in collections.to_slice(&g.groups) {
 		first_row := i32(g.rows.count)
 
 		for r := c.l.boxes.data[grp].first; r != NONE; r = c.l.boxes.data[r].next {
-			if c.l.boxes.data[r].kind == .Row { collections.append(&g.rows, r) }
+			if c.l.boxes.data[r].kind == .Row { _ = collections.append(&g.rows, r) }
 		}
 
 		end := i32(g.rows.count)
-		collections.append(&g.group_end, end)
+		_ = collections.append(&g.group_end, end)
 
 		for ri in first_row..<end {
 			col: i32
@@ -88,10 +88,10 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 				maxc := i32(max(c.set.table_max_columns, 1))
 				if col >= maxc { col, cs = maxc - 1, 1 } else { cs = min(cs, maxc - col) }
 				k.row, k.col = ri, col
-				collections.append(&g.cells, Grid_Cell {cell, ri, col, max(rs, 1), cs})
+				_ = collections.append(&g.cells, Grid_Cell {cell, ri, col, max(rs, 1), cs})
 
 				for j in col..<col + cs {
-					for int(j) >= busy.count { collections.append(&busy, 0) }
+					for int(j) >= busy.count { _ = collections.append(&busy, 0) }
 
 					busy.data[j] = ri + max(rs, 1)
 				}
@@ -515,13 +515,13 @@ shift_contents :: proc(c: ^Ctx, cell: i32, dy: f32) {
 	k     := &c.l.boxes.data[cell]
 	stack := collections.array_make(i32, 8, context.temp_allocator)
 
-	for ch := k.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
+	for ch := k.first; ch != NONE; ch = c.l.boxes.data[ch].next { _ = collections.append(&stack, ch) }
 
 	for stack.count > 0 {
 		x  := (collections.pop(&stack) or_else {})
 		xb := &c.l.boxes.data[x]
 		if xb.pos_ref == cell { xb.pos.y += dy }
-		if xb.kind == .Inline { for ch := xb.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) } }
+		if xb.kind == .Inline { for ch := xb.first; ch != NONE; ch = c.l.boxes.data[ch].next { _ = collections.append(&stack, ch) } }
 	}
 
 	for a := k.abs_first; a != NONE; a = c.l.cold.data[a].abs_next {

@@ -249,7 +249,7 @@ client_destroy :: proc(c: ^Client) {
 	handles: collections.Array(base.Handle)
 	defer collections.destroy(&handles)
 
-	for h, _ in base.pool_next(&c.requests, &it) { collections.append(&handles, h) }
+	for h, _ in base.pool_next(&c.requests, &it) { _ = collections.append(&handles, h) }
 
 	for h in collections.to_slice(&handles) { release(c, h) }
 
@@ -410,7 +410,7 @@ host_has_slot :: proc(c: ^Client, key: string) -> bool {
 // The entry of a host (the map owns its key: requests come and go).
 @(private)
 host_slots :: proc(c: ^Client, key: string) -> ^Host_Slots {
-	if !collections.has(&c.hosts, key) { collections.set(&c.hosts, (strings.clone(key, heap()) or_else ""), {}) }
+	if !collections.has(&c.hosts, key) { _ = collections.set(&c.hosts, (strings.clone(key, heap()) or_else ""), {}) }
 	return collections.get_ptr(&c.hosts, key)
 }
 
@@ -660,7 +660,7 @@ push_event :: proc(c: ^Client, ev: Event) {
 		free_event(&discarded)
 		return
 	}
-	collections.append(&c.events, ev)
+	_ = collections.append(&c.events, ev)
 	post := !c.drain_pending
 	c.drain_pending = true
 	sync.mutex_unlock(&c.mu)
@@ -755,9 +755,9 @@ process_event :: proc(c: ^Client, ev: ^Event) {
 				release(c, ev.req)
 				return
 			}
-			collections.append_slice(&r.zstd_raw, ev.data)
+			_ = collections.append_slice(&r.zstd_raw, ev.data)
 		} else if r.collect {
-			collections.append_slice(&r.body, ev.data)
+			_ = collections.append_slice(&r.body, ev.data)
 		} else {
 			deliver(r, ev)
 		}

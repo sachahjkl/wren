@@ -120,7 +120,8 @@ debug_state :: proc(app: ^App) -> (st: Debug_State) {
 		st.tab = {url = t.url, title = t.title, loading = t.load != nil, zoom = t.zoom, layout_ms = t.layout_ms}
 	}
 	ic       := &app.pages.image_cache
-	ds       := images.decoder_stats() // (a copy under the decoder's mutex, which its threads hold only to move a job)
+	images.decoder_stats_refresh(&app.hud.decoder_stats)
+	ds       := app.hud.decoder_stats
 	st.images = {entries = ic.by_id.count, bytes = ic.bytes, limit = ic.limit, decoded = ds.decoded, failed = ds.failed, decode_ms = ds.busy_ms, longest_ms = ds.longest_ms}
 	n        := &app.hud.nums
 	st.frames = {

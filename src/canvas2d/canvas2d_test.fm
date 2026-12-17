@@ -633,7 +633,7 @@ fake_engine :: proc() -> Text_Engine {
 			x := f32(0)
 
 			for r in text {
-				collections.append(glyphs, Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
+				_ = collections.append(glyphs, Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.6
 			}
 

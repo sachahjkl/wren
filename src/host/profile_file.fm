@@ -6,8 +6,7 @@
 //   * A failed write is logged with the file's path and made again later, each time twice as late (FILE_RETRY_FIRST_MS up
 //     to FILE_RETRY_LAST_MS). The writer's `tell` tells the user once, until a write of that file works again
 //     (file_write_report, which the owners of their own jobs use too).
-//   * At exit (file_writer_flush) the writes that run finish, the texts that wait are written on the loop thread, and so is
-//     every later text: the blocking pool stops soon after.
+//   * At exit the writer drains the pool. A late write borrows its file and text until the shutdown worker returns.
 //   * Without a blocking pool (unit tests, tools, a writer not set up or nil) every text is written on the calling thread.
 //   * The text of a file is made by its owner, on the owner's thread, only when what the file holds changed.
 //   * file_put, file_drop, file_move and file_append are the direct writes of the product
@@ -59,7 +58,7 @@ File_Writer :: struct {
 	blocking:  ^Blocking_Pool,
 	tell:      File_Tell, // nil: failures are logged only
 	tell_user: rawptr,
-	closing:   bool, // file_writer_flush ran: every text is written on the loop thread
+	closing:   bool, // file_writer_flush ran: no new job can outlive its owner
 	files:     collections.Array(^Profile_File), // every file set up, for the flush at exit
 	by_path:   collections.Map(string, ^Profile_File), // the files profile_write made (keys: the file's own path)
 }
@@ -152,7 +151,7 @@ file_append :: proc(w: ^File_Writer, path: string, data: []byte, by := #caller_l
 	assert_off_interface(w, by)
 	f, err := os.open(path, {.Write, .Append})
 	if err != .None do return false
-	defer os.close(f)
+	defer _ = os.close(f)
 	rest := data
 
 	for len(rest) > 0 {
@@ -190,7 +189,7 @@ Profile_File :: struct {
 	remove:  bool, // ... or rather the file removed
 	health:  Write_Health,
 	retry:   base.Handle, // the timer of the next try after a failure
-	closing: bool, // profile_file_flush ran: texts are written on the loop thread
+	closing: bool, // profile_file_flush ran: no new job can outlive this file
 }
 
 // Sets the file up (once: a second call keeps the first path). `w` nil or not set up: every text is written at once.
@@ -198,7 +197,7 @@ profile_file_init :: proc(f: ^Profile_File, w: ^File_Writer, path: string, flush
 	if f.path != "" do return
 	f.writer, f.flush, f.private = w, flush, private
 	f.path = (strings.clone(path, context.allocator) or_else "")
-	if w != nil && w.ready { collections.append(&w.files, f) }
+	if w != nil && w.ready { _ = collections.append(&w.files, f) }
 }
 
 // The file is to hold `text` (copied).
@@ -213,7 +212,7 @@ writer_file :: proc(w: ^File_Writer, path: string, flush: bool = false, private:
 	if f, ok := collections.get(&w.by_path, path); ok { return f }
 	f := (memory.new(Profile_File, context.allocator) or_else nil)
 	profile_file_init(f, w, path, flush, private)
-	collections.set(&w.by_path, f.path, f)
+	_ = collections.set(&w.by_path, f.path, f)
 	return f
 }
 
@@ -319,9 +318,14 @@ profile_file_kick :: proc(f: ^Profile_File) {
 	w       := f.writer
 	at_exit := f.closing || (w != nil && w.closing)
 	if at_exit || !writer_pool_ready(w) {
-		// (the exit, or no pool: this thread is the only one left to write. A file flushed alone, by an owner that stops,
-		// is written here too: what it holds must be on the disk before the owner frees it.)
-		ok := remove ?drop_now(f.path): put_now(f.path, transmute([]byte) text, f.flush, f.private)
+		// A late owner can stop after the loop has drained its last completion.
+		job := File_Write_Job {writer = w, path = f.path, .text, .remove, flush = f.flush, private = f.private}
+		if at_exit {
+			_ = thread_call(file_write_work, &job, "wren-file-end")
+		} else {
+			file_write_work(&job)
+		}
+		ok := job.ok
 		file_write_report(w, &f.health, f.path, ok, tell = !at_exit)
 		memory.free(text, context.allocator)
 		return

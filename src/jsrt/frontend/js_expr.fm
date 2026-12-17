@@ -57,12 +57,12 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 		p := s.token.ptr + 1
 		cooked: JS_Token
 		if call {
-			collections.append(&raw_list, s.token.str)
+			_ = collections.append(&raw_list, s.token.str)
 			_, failed := js_parse_string(s, '`', false, p, &cooked)
 			if failed {
-				collections.append(&cooked_list, nil)
+				_ = collections.append(&cooked_list, nil)
 			} else {
-				collections.append(&cooked_list, cooked.str)
+				_ = collections.append(&cooked_list, cooked.str)
 			}
 		} else {
 			_, failed := js_parse_string(s, '`', true, p, &cooked)
@@ -282,11 +282,10 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 					emit_op(s, opcode_number(.define_method))
 					emit_atom(s, name)
 				}
-				op_flags: int
-				if is_getset {
-					op_flags = OP_DEFINE_METHOD_GETTER + prop_type - PROP_TYPE_GET
+				op_flags: int = if is_getset {
+					OP_DEFINE_METHOD_GETTER + prop_type - PROP_TYPE_GET
 				} else {
-					op_flags = OP_DEFINE_METHOD_METHOD
+					OP_DEFINE_METHOD_METHOD
 				}
 				emit_u8(s, u8(op_flags | OP_DEFINE_METHOD_ENUMERABLE))
 			} else {

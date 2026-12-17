@@ -150,20 +150,20 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 				n := odin_ident(p.name)
 				switch {
 				case t.seq:
-					collections.append_slice(&list, []string {fmt.temp("{}: [^]{}", n, odin_imp_scalar(Type {kind = t.kind, decl = t.decl})), fmt.temp("{}_len: u32", n)})
+					_ = collections.append_slice(&list, []string {fmt.temp("{}: [^]{}", n, odin_imp_scalar(Type {kind = t.kind, decl = t.decl})), fmt.temp("{}_len: u32", n)})
 				case p.out:
-					collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_cap: u32", n)})
+					_ = collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_cap: u32", n)})
 				case t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes:
-					collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_len: u32", n)})
+					_ = collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_len: u32", n)})
 				case t.kind == .Struct:
-					for f in t.decl.fields { collections.append(&list, fmt.temp("{}_{}: {}", n, odin_ident(f.name), odin_imp_scalar(f.type))) }
+					for f in t.decl.fields { _ = collections.append(&list, fmt.temp("{}_{}: {}", n, odin_ident(f.name), odin_imp_scalar(f.type))) }
 				case:
-					collections.append(&list, fmt.temp("{}: {}", n, odin_imp_scalar(t)))
+					_ = collections.append(&list, fmt.temp("{}: {}", n, odin_imp_scalar(t)))
 				}
 			}
 
-			if d.abi.out_string { collections.append_slice(&list, []string { "_buf: [^]u8", "_cap: u32" }) }
-			if d.abi.ret_ptr { collections.append(&list, fmt.temp("_ret: ^{}", odin_imp_field(d.result))) }
+			if d.abi.out_string { _ = collections.append_slice(&list, []string { "_buf: [^]u8", "_cap: u32" }) }
+			if d.abi.ret_ptr { _ = collections.append(&list, fmt.temp("_ret: ^{}", odin_imp_field(d.result))) }
 			ps := (strings.join(collections.to_slice(&list), ", ", context.temp_allocator) or_else "")
 
 			// one foreign proc per import (an [On=(...)] function has one per interface)

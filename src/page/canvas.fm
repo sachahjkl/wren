@@ -292,8 +292,8 @@ canvas_backing_new :: proc(p: ^Page, node: base.Handle, w, h: int) -> ^Canvas_Ba
 	b.page, b.node, b.id = p, node, (intrinsics.atomic_add(&canvas_next_id, 1) + 1) | CANVAS_TEXTURE_BIT
 	b.width, b.height    = w, h
 	if p.doc != nil { b.seen = p.doc.mutations }
-	collections.array_append(&cp.all, b)
-	if node != base.NIL_HANDLE { collections.map_set(&cp.backings, node, b) }
+	_ = collections.array_append(&cp.all, b)
+	if node != base.NIL_HANDLE { _ = collections.map_set(&cp.backings, node, b) }
 	return b
 }
 
@@ -344,7 +344,7 @@ canvas_backing_free :: proc(b: ^Canvas_Backing) {
 	canvas_bitmap_free(p, &b.bmp)
 	if p.worker == nil {
 		if the_pages.canvas_released.allocator.procedure == nil { the_pages.canvas_released.allocator = base.permanent_allocator() }
-		collections.array_append(&the_pages.canvas_released, b.id)
+		_ = collections.array_append(&the_pages.canvas_released, b.id)
 	}
 	memory.free_ptr(b, context.allocator)
 }
@@ -492,7 +492,7 @@ canvas_frame :: proc(p: ^Page) {
 	gone: collections.Array(^Canvas_Backing)
 	gone.allocator = context.temp_allocator
 
-	for _me0 in cp.backings.entries { if _me0.state != .Occupied do continue; node := _me0.key; b := _me0.value; if dom.get(p.doc, node) == nil { collections.array_append(&gone, b) } }
+	for _me0 in cp.backings.entries { if _me0.state != .Occupied do continue; node := _me0.key; b := _me0.value; if dom.get(p.doc, node) == nil { _ = collections.array_append(&gone, b) } }
 
 	for b in collections.array_to_slice(&gone) { canvas_backing_free(b) }
 
@@ -523,7 +523,7 @@ canvas_backing_bitmap :: proc(b: ^Canvas_Backing) -> ^canvas2d.Bitmap {
 
 // Ids of the textures to free.
 canvas_drain_released :: proc(out: ^collections.Array(u64)) {
-	collections.append_slice(out, collections.array_to_slice(&the_pages.canvas_released))
+	_ = collections.append_slice(out, collections.array_to_slice(&the_pages.canvas_released))
 	collections.array_clear(&the_pages.canvas_released)
 }
 

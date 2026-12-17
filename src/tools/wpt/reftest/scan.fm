@@ -132,16 +132,16 @@ resolve_path :: proc(base, href: string, allocator: Allocator = context.allocato
 		switch part {
 		case "", ".":
 		case "..": if parts.count > 0 { (collections.pop(&parts) or_else {}) }
-		case: collections.append(&parts, part)
+		case: _ = collections.append(&parts, part)
 		}
 	}
 
 	out := strings.builder_make(0, allocator)
 
-	for part in collections.to_slice(&parts) { strings.builder_write_byte(&out, '/'); strings.builder_write_string(&out, part) }
+	for part in collections.to_slice(&parts) { _ = strings.builder_write_byte(&out, '/'); _, _ = strings.builder_write_string(&out, part) }
 
-	if parts.count == 0 || strings.has_suffix(full, "/") { strings.builder_write_byte(&out, '/') }
-	strings.builder_write_string(&out, query)
+	if parts.count == 0 || strings.has_suffix(full, "/") { _ = strings.builder_write_byte(&out, '/') }
+	_, _ = strings.builder_write_string(&out, query)
 	return strings.to_string(&out)
 }
 
@@ -178,7 +178,7 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		r, rok := parse_range(text)
 		if !rok do return f, false
 		switch name {
-		case "": collections.append(&positional, r)
+		case "": _ = collections.append(&positional, r)
 		case FUZZY_NAME_DIFFERENCE:
 			if have_difference do return f, false
 			f.max_difference, have_difference = r, true
@@ -242,11 +242,11 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		switch lower {
 		case "link":
 			r := (strings.to_lower(strings.trim_space(rel), context.temp_allocator) or_else "")
-			if r == "match" { collections.append(&refs, Ref_Link { .Match, resolve_path(path, href, allocator) }) }
-			if r == "mismatch" { collections.append(&refs, Ref_Link { .Mismatch, resolve_path(path, href, allocator) }) }
+			if r == "match" { _ = collections.append(&refs, Ref_Link { .Match, resolve_path(path, href, allocator) }) }
+			if r == "mismatch" { _ = collections.append(&refs, Ref_Link { .Mismatch, resolve_path(path, href, allocator) }) }
 		case "meta":
 			switch (strings.to_lower(meta_name, context.temp_allocator) or_else "") {
-			case "fuzzy": if f, ok := parse_fuzzy(content, path, allocator); ok { collections.append(&fuzzy, f) }
+			case "fuzzy": if f, ok := parse_fuzzy(content, path, allocator); ok { _ = collections.append(&fuzzy, f) }
 			case "reftest-pages": info.paged = true
 			case "viewport-size": info.viewport = parse_viewport(content)
 			}

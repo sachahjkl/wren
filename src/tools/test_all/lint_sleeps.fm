@@ -64,7 +64,7 @@ scan_test_sleeps :: proc(dir: string, found: ^collections.Map(string, int)) {
 		}
 		if !is_test_source(path) do continue
 		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
-		if n := count_test_sleeps(string(data)); n > 0 { collections.set(found, path, n) }
+		if n := count_test_sleeps(string(data)); n > 0 { _ = collections.set(found, path, n) }
 	}
 }
 
@@ -80,8 +80,8 @@ parse_test_sleeps_allowed :: proc(text: string) -> (allowed: collections.Map(str
 		fields := (strings.fields(hash >= 0 ?l[:hash]: l, context.temp_allocator) or_else nil)
 		n, ok  := 0, false
 		if len(fields) == 2 { n, ok = strconv.parse_int(fields[1]) }
-		if !ok || hash < 0 || strings.trim_space(l[hash + 1:]) == "" { collections.append(&errors, (strings.clone(l, context.allocator) or_else "")); continue }
-		collections.set(&allowed, normalize_source_ext(fields[0], context.allocator), n)
+		if !ok || hash < 0 || strings.trim_space(l[hash + 1:]) == "" { _ = collections.append(&errors, (strings.clone(l, context.allocator) or_else "")); continue }
+		_ = collections.set(&allowed, normalize_source_ext(fields[0], context.allocator), n)
 	}
 
 	return allowed, collections.to_slice(&errors)
@@ -94,15 +94,15 @@ lint_test_sleeps :: proc(log: string = "") -> bool {
 	if err != .None { tooling.say(log, fmt.temp("error: {} cannot be read\n", TEST_SLEEPS_ALLOWED)); return false }
 	allowed, bad := parse_test_sleeps_allowed(string(data))
 
-	for l in bad { fmt.write(&out, "error: {}: not `<path> <count>  # why`: {}\n", TEST_SLEEPS_ALLOWED, l); errors += 1 }
+	for l in bad { _, _ = fmt.write(&out, "error: {}: not `<path> <count>  # why`: {}\n", TEST_SLEEPS_ALLOWED, l); errors += 1 }
 
 	found: collections.Map(string, int)
 	scan_test_sleeps("src", &found)
 	names := collections.array_make(string, 0, context.allocator)
 
-	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; collections.append(&names, path) }
+	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; _ = collections.append(&names, path) }
 
-	for _me1 in allowed.entries { if _me1.state != .Occupied do continue; path := _me1.key; if !collections.has(&found, path) { collections.append(&names, path) } }
+	for _me1 in allowed.entries { if _me1.state != .Occupied do continue; path := _me1.key; if !collections.has(&found, path) { _ = collections.append(&names, path) } }
 
 	slice.sort(collections.to_slice(&names))
 	total := 0
@@ -110,11 +110,11 @@ lint_test_sleeps :: proc(log: string = "") -> bool {
 	for path in collections.to_slice(&names) {
 		n, listed := collections.get(&found, path) or_else 0, collections.get(&allowed, path) or_else 0
 		total     += n
-		if n > listed { fmt.write(&out, "error: {}: {} sleep(s), {} allowed: a test simulates what it waits for (docs/testing.md), or says in {} why not\n", path, n, listed, TEST_SLEEPS_ALLOWED); errors += 1 }
-		if n < listed { fmt.write(&out, "error: {}: {} sleep(s), {} says {}: lower it\n", path, n, TEST_SLEEPS_ALLOWED, listed); errors += 1 }
+		if n > listed { _, _ = fmt.write(&out, "error: {}: {} sleep(s), {} allowed: a test simulates what it waits for (docs/testing.md), or says in {} why not\n", path, n, listed, TEST_SLEEPS_ALLOWED); errors += 1 }
+		if n < listed { _, _ = fmt.write(&out, "error: {}: {} sleep(s), {} says {}: lower it\n", path, n, TEST_SLEEPS_ALLOWED, listed); errors += 1 }
 	}
 
-	fmt.write(&out, "sleeps in test sources: {} in {} files, {} error(s)\n", total, found.count, errors)
+	_, _ = fmt.write(&out, "sleeps in test sources: {} in {} files, {} error(s)\n", total, found.count, errors)
 	tooling.say(log, strings.to_string(&out))
 	return errors == 0
 }

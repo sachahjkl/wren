@@ -67,11 +67,14 @@ Op :: struct {
 }
 
 Disk :: struct {
-	cache: ^Cache,
-	loop:  ^host.Loop,
-	dir:   string,
-	mu:    sync.Mutex,
-	cond:  sync.Cond,
+	cache:         ^Cache,
+	loop:          ^host.Loop,
+	id:            u64,
+	dir:           string,
+	failed:        bool, // loop thread: startup fell back to memory
+	discard_index: bool, // loop thread: a clear supersedes the pending index
+	mu:            sync.Mutex,
+	cond:          sync.Cond,
 	// the writer's and the readers' queues, taken from wq[wq_head] and rq[rq_head] on (op_queue_pop)
 	wq, rq: collections.Array(^Op),
 	wq_head, rq_head: int,
@@ -84,9 +87,9 @@ Disk :: struct {
 	next_serial:   u64, // loop thread
 }
 
-// Disks alive: a drain posted to the loop just before its disk closed finds it gone and does nothing.
+// A posted drain uses the ID because a reopened disk can reuse the same address.
 @(private) live_mu: sync.Mutex
-@(private) live: collections.Map(rawptr, bool)
+@(private) live: collections.Map(u64, ^Disk)
 
 @(private)
 heap :: proc() -> Allocator { return base.process_allocator() }
@@ -96,27 +99,27 @@ disk_open :: proc(c: ^Cache, dir: string) -> ^Disk {
 	a := heap()
 	d := (memory.new(Disk, a) or_else nil)
 	d.cache, d.loop = c, c.loop
+	d.id      = base.unique_id()
 	d.dir     = (strings.clone(strings.trim_right(dir, "\\/"), a) or_else "")
 	d.wq      = collections.array_make(^Op, 0, a)
 	d.rq      = collections.array_make(^Op, 0, a)
 	d.done    = collections.array_make(^Op, 0, a)
 	d.readers = collections.array_make(^host.Thread, 0, a)
 	d.next_serial = 1
-	make_dirs(d.dir)
+	for _ in 0..<max(c.settings.read_threads, 1) {
+		if t := host.thread_start(reader_main, d, priority = .Below_Normal, name = "wren-httpcache-reader"); t != nil { _ = collections.append(&d.readers, t) }
+	}
+
+	if d.readers.count == 0 { disk_close_raw(d); return nil }
 	sync.mutex_lock(&live_mu)
-	if (live.entries == nil) { live = collections.map_make(rawptr, bool, 0, a) }
-	collections.set(&live, d, true)
+	if live.entries == nil { live = collections.map_make(u64, ^Disk, 0, a) }
+	_ = collections.set(&live, d.id, d)
 	sync.mutex_unlock(&live_mu)
-	op     := (memory.new(Op, a) or_else nil)
+	op := (memory.new(Op, a) or_else nil)
 	op.kind = .Load_Index
 	push_write(d, op)
 	d.writer = host.thread_start(writer_main, d, priority = .Below_Normal, name = "wren-httpcache-writer")
-
-	for _ in 0..<max(c.settings.read_threads, 1) {
-		if t := host.thread_start(reader_main, d, priority = .Below_Normal, name = "wren-httpcache-reader"); t != nil { collections.append(&d.readers, t) }
-	}
-
-	if d.writer == nil || d.readers.count == 0 { disk_close_raw(d); return nil }
+	if d.writer == nil { disk_close_raw(d); return nil }
 	return d
 }
 
@@ -128,13 +131,10 @@ disk_close :: proc(c: ^Cache) { disk_close_raw(c.disk) }
 disk_close_raw :: proc(d: ^Disk) {
 	if d == nil do return
 	sync.mutex_lock(&live_mu)
-	collections.remove(&live, d)
+	collections.remove(&live, d.id)
 	if live.count == 0 { collections.destroy(&live); live = nil }
 	sync.mutex_unlock(&live_mu)
-	sync.mutex_lock(&d.mu)
-	d.stopping = true
-	sync.cond_broadcast(&d.cond)
-	sync.mutex_unlock(&d.mu)
+	stop_workers(d)
 	if d.writer != nil { host.thread_join(d.writer) }
 
 	for t in collections.to_slice(&d.readers) { host.thread_join(t) }
@@ -149,6 +149,14 @@ disk_close_raw :: proc(d: ^Disk) {
 	collections.destroy(&d.wq); collections.destroy(&d.rq); collections.destroy(&d.done); collections.destroy(&d.readers)
 	memory.free(d.dir, a)
 	memory.free(d, a)
+}
+
+@(private)
+stop_workers :: proc(d: ^Disk) {
+	sync.mutex_lock(&d.mu)
+	d.stopping = true
+	sync.cond_broadcast(&d.cond)
+	sync.mutex_unlock(&d.mu)
 }
 
 @(private)
@@ -186,7 +194,7 @@ op_queue_pop :: proc(q: ^collections.Array(^Op), head: ^int) -> ^Op {
 @(private)
 push_write :: proc(d: ^Disk, op: ^Op) {
 	sync.mutex_lock(&d.mu)
-	collections.append(&d.wq, op)
+	_ = collections.append(&d.wq, op)
 	sync.cond_broadcast(&d.cond)
 	sync.mutex_unlock(&d.mu)
 }
@@ -229,6 +237,7 @@ disk_delete :: proc(c: ^Cache, serial: u64) {
 
 @(private)
 disk_clear :: proc(c: ^Cache) {
+	if !c.ready { c.disk.discard_index = true }
 	op     := (memory.new(Op, heap()) or_else nil)
 	op.kind = .Clear
 	push_write(c.disk, op)
@@ -244,7 +253,7 @@ disk_read :: proc(c: ^Cache, key: string, serial: u64) {
 	op.key    = (strings.clone(key, heap()) or_else "")
 	op.serial = serial
 	sync.mutex_lock(&d.mu)
-	collections.append(&d.rq, op) // (op_queue_pop takes from rq_head)
+	_ = collections.append(&d.rq, op) // (op_queue_pop takes from rq_head)
 	sync.cond_broadcast(&d.cond)
 	sync.mutex_unlock(&d.mu)
 }
@@ -276,7 +285,7 @@ disk_save_index :: proc(c: ^Cache) {
 		at += len(k)
 		u  := string(op.head[at:][:copy(op.head[at:], e.url)])
 		at += len(u)
-		collections.append(&op.records, Index_Record {
+		_ = collections.append(&op.records, Index_Record {
 				serial = e.serial, file_size = e.file_size, body_size = e.body_size, last_used = e.last_used_ms,
 				fresh_until = e.fresh_until, status = e.status, key = k, url = u,
 			})
@@ -320,20 +329,19 @@ encode_index :: proc(op: ^Op, allocator: Allocator = context.temp_allocator) -> 
 @(private)
 push_done :: proc(d: ^Disk, op: ^Op) {
 	sync.mutex_lock(&d.cmu)
-	collections.append(&d.done, op)
+	_ = collections.append(&d.done, op)
 	post := !d.drain_pending
 	d.drain_pending = true
 	sync.mutex_unlock(&d.cmu)
-	if post { host.post(d.loop, disk_drain, d) }
+	if post { host.post(d.loop, disk_drain, rawptr(uintptr(d.id))) }
 }
 
 @(private)
 disk_drain :: proc(data: rawptr) {
 	sync.mutex_lock(&live_mu)
-	alive := collections.get(&live, data) or_else false
+	d := collections.get(&live, u64(uintptr(data))) or_else nil
 	sync.mutex_unlock(&live_mu)
-	if !alive do return
-	d := (^Disk)(data)
+	if d == nil do return
 	sync.mutex_lock(&d.cmu)
 	ops := (slice.clone(collections.to_slice(&d.done), context.temp_allocator) or_else nil)
 	collections.clear(&d.done)
@@ -397,10 +405,15 @@ read_done :: proc(c: ^Cache, op: ^Op) {
 @(private)
 index_loaded :: proc(c: ^Cache, op: ^Op) {
 	d := c.disk
+	d.failed = !op.ok
 	d.next_serial = max(d.next_serial, op.next_serial)
+	if d.failed || d.discard_index {
+		c.ready = true
+		run_waiters(c, "", true)
+		return
+	}
 	// most recently used first: appended in that order at the cold end of what was stored meanwhile
 	slice.sort_by(collections.to_slice(&op.records), proc(a, b: Index_Record) -> bool { return a.last_used > b.last_used })
-	a := heap()
 
 	for &r in collections.to_slice(&op.records) {
 		if collections.has(&c.entries, r.key) {
@@ -418,13 +431,12 @@ index_loaded :: proc(c: ^Cache, op: ^Op) {
 		e.disk         = .Stored
 		e.last_used_ms = r.last_used
 		e.fresh_until  = r.fresh_until
-		collections.set(&c.entries, e.key, e)
+		_ = collections.set(&c.entries, e.key, e)
 		url_link(c, e)
 		list_push_back(c, e)
 		c.disk_bytes += e.file_size
 	}
 
-	_       = a
 	c.ready = true
 	if op.changed { mark_index_dirty(c) }
 	trim(c)
@@ -448,7 +460,13 @@ writer_main :: proc(data: rawptr) {
 		op := op_queue_pop(&d.wq, &d.wq_head)
 		sync.mutex_unlock(&d.mu)
 		switch op.kind {
-		case .Load_Index: load_index(d, op)
+		case .Load_Index:
+			load_index(d, op)
+			if !op.ok {
+				stop_workers(d)
+				push_done(d, op)
+				return
+			}
 		case .Write:
 			// the checksums, here rather than on the loop thread: a body is up to network.cache.max_entry_bytes
 			seal_entry_head(op.head, op.body.data)
@@ -514,13 +532,14 @@ read_entry :: proc(d: ^Disk, op: ^Op) {
 
 @(private)
 load_index :: proc(d: ^Disk, op: ^Op) {
+	if !base.make_dirs(d.dir) do return
 	op.records     = collections.array_make(Index_Record, 0, heap())
 	op.next_serial = 1
 	files         := list_dir(d.dir)
 	present       := collections.map_make(u64, i64, 0, context.temp_allocator) // serial -> size of <serial>.wce
 
 	for f in files {
-		if serial, ok := serial_of(f.name, ".wce"); ok { collections.set(&present, serial, f.size); continue }
+		if serial, ok := serial_of(f.name, ".wce"); ok { _ = collections.set(&present, serial, f.size); continue }
 		// temporary files of an interrupted write, and anything of an older format, go
 		if strings.has_suffix(f.name, ".tmp") || (is_ours(f.name) && f.name != INDEX_NAME) {
 			delete_file((strings.concatenate([]string {d.dir, SEP, f.name}, context.temp_allocator) or_else ""))
@@ -552,7 +571,7 @@ load_index :: proc(d: ^Disk, op: ^Op) {
 			op.changed = true
 			continue
 		}
-		collections.set(&known, r.serial, true)
+		_ = collections.set(&known, r.serial, true)
 		op.next_serial = max(op.next_serial, r.serial + 1)
 		i += 1
 	}
@@ -560,7 +579,7 @@ load_index :: proc(d: ^Disk, op: ^Op) {
 	// files the index does not know: taken back from their own metadata
 	seen_keys := collections.map_make(string, int, 0, context.temp_allocator)
 
-	for r, i in collections.to_slice(&op.records) { collections.set(&seen_keys, (strings.clone(r.key, context.temp_allocator) or_else ""), i) }
+	for r, i in collections.to_slice(&op.records) { _ = collections.set(&seen_keys, (strings.clone(r.key, context.temp_allocator) or_else ""), i) }
 
 	for _me0 in present.entries { if _me0.state != .Occupied do continue; serial := _me0.key; size := _me0.value;
 		if collections.has(&known, serial) do continue
@@ -585,8 +604,8 @@ load_index :: proc(d: ^Disk, op: ^Op) {
 			old^ = r
 			continue
 		}
-		collections.set(&seen_keys, (strings.clone(r.key, context.temp_allocator) or_else ""), op.records.count)
-		collections.append(&op.records, r)
+		_ = collections.set(&seen_keys, (strings.clone(r.key, context.temp_allocator) or_else ""), op.records.count)
+		_ = collections.append(&op.records, r)
 	}
 
 	op.ok = true
@@ -621,11 +640,11 @@ is_ours :: proc(name: string) -> bool {
 ////////////////////////////////
 // Formats
 
-@(private) put_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := transmute([4]byte) u32le(v); collections.append_slice(b, x) }
+@(private) put_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := transmute([4]byte) u32le(v); _ = collections.append_slice(b, x) }
 
-@(private) put_u64 :: proc(b: ^collections.Array(byte), v: u64) { x := transmute([8]byte) u64le(v); collections.append_slice(b, x) }
+@(private) put_u64 :: proc(b: ^collections.Array(byte), v: u64) { x := transmute([8]byte) u64le(v); _ = collections.append_slice(b, x) }
 
-@(private) put_str :: proc(b: ^collections.Array(byte), s: string) { put_u32(b, u32(len(s))); collections.append_slice(b, transmute([]u8)(s)) }
+@(private) put_str :: proc(b: ^collections.Array(byte), s: string) { put_u32(b, u32(len(s))); _ = collections.append_slice(b, transmute([]u8)(s)) }
 
 @(private)
 Reader :: struct { b: []byte, at: int, bad: bool }
@@ -682,7 +701,7 @@ encode_entry_head :: proc(m: Meta, fresh_until: i64, body_len: int) -> []byte {
 	put_u64(&out, u64(body_len))
 	put_u32(&out, 0) // ENTRY_BODY_CRC_AT
 	put_u32(&out, 0)
-	collections.append_slice(&out, collections.to_slice(&meta))
+	_ = collections.append_slice(&out, collections.to_slice(&meta))
 	return collections.to_slice(&out)
 }
 
@@ -750,7 +769,7 @@ decode_index :: proc(bytes: []byte, op: ^Op) -> bool {
 		if r.bad do return false
 		rec.key = (strings.clone(k, heap()) or_else "")
 		rec.url = (strings.clone(u, heap()) or_else "")
-		collections.append(&op.records, rec)
+		_ = collections.append(&op.records, rec)
 	}
 
 	return r.at == len(body)
@@ -758,9 +777,6 @@ decode_index :: proc(bytes: []byte, op: ^Op) -> bool {
 
 ////////////////////////////////
 // Files (base's: atomic replacement, readers never block a rename or a deletion)
-
-@(private)
-make_dirs :: proc(dir: string) { base.make_dirs(dir) }
 
 @(private)
 write_file :: proc(path: string, parts: [][]byte, flush: bool) -> bool { return base.file_write_parts(path, parts, flush) }

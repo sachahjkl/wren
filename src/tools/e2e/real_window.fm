@@ -33,11 +33,11 @@ user32 :: #foreign "system:User32.lib"
 @(private = "file")
 dpi_page :: proc(threshold: f64) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "<!doctype html><title>dpi</title><style>body{{margin:0}}</style>")
+	_, _ = fmt.write(&b, "<!doctype html><title>dpi</title><style>body{{margin:0}}</style>")
 
-	for i in 1..=PARAGRAPHS { fmt.write(&b, "<p style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i) }
+	for i in 1..=PARAGRAPHS { _, _ = fmt.write(&b, "<p style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i) }
 
-	fmt.write(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: {:.3f}dppx)');mq.addEventListener('change',()=>window.changes++)</script>", threshold)
+	_, _ = fmt.write(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: {:.3f}dppx)');mq.addEventListener('change',()=>window.changes++)</script>", threshold)
 	return strings.to_string(&b)
 }
 

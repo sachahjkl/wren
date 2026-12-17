@@ -82,9 +82,9 @@ conn_new :: proc(m: ^Manager, c: ^Client, o: ^Origin, ds: ^Db_State, version: u6
 	conn.id    = m.next_id
 	conn.client, conn.o, conn.ds, conn.version = c, o, ds, version
 	conn.refs = 1
-	collections.append(&ds.conns, conn)
-	collections.append(&c.conns, conn)
-	collections.set(&m.conns, conn.id, conn)
+	_ = collections.append(&ds.conns, conn)
+	_ = collections.append(&c.conns, conn)
+	_ = collections.set(&m.conns, conn.id, conn)
 	return conn
 }
 
@@ -187,7 +187,7 @@ send_versionchange :: proc(_: ^Manager, ds: ^Db_State, req: ^Request, old, new: 
 		if conn.closed || conn.close_pending do continue
 		push_event(conn.client, Event {kind = .Version_Change, conn = conn.id, v1 = old, v2 = new})
 		conn.refs += 1
-		collections.append(&req.waiting_ack, conn)
+		_ = collections.append(&req.waiting_ack, conn)
 	}
 }
 
@@ -309,7 +309,7 @@ tx_new :: proc(m: ^Manager, conn: ^Connection, mode: Tx_Mode, scope: []u32, stri
 	tx.mode    = mode
 	tx.strict  = strict
 	tx.scope   = collections.array_make(u32, 0, context.allocator)
-	collections.append_slice(&tx.scope, scope)
+	_ = collections.append_slice(&tx.scope, scope)
 	undo_log_init(&tx.undo)
 	if conn != nil {
 		tx.ds     = conn.ds
@@ -318,9 +318,9 @@ tx_new :: proc(m: ^Manager, conn: ^Connection, mode: Tx_Mode, scope: []u32, stri
 		o   := conn.o
 		tx.x = Exec {d = &o.data, db = find_db(&o.data, conn.ds.name), undo = &tx.undo, redo = &tx.redo, settings = &m.settings, quota = m.settings.quota_bytes}
 		if m.dir != "" && !o.alien { tx.x.values = &tx.values }
-		collections.append(&conn.ds.txs, tx)
+		_ = collections.append(&conn.ds.txs, tx)
 	}
-	collections.set(&m.txs, tx.id, tx)
+	_ = collections.set(&m.txs, tx.id, tx)
 	return tx
 }
 
@@ -466,7 +466,7 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 	data := collections.array_make(byte, int(tx.redo.data.count + FRAME_HEADER + 1), context.allocator)
 	frame_payload(&data, collections.to_slice(&tx.redo.data))
 	tx.state = .Committing
-	collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
+	_ = collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
 	request_flush(m, o)
 }
 

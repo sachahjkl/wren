@@ -78,7 +78,7 @@ decode_all :: proc(label: string, chunks: [][]byte, fatal: bool = false, ignore_
 	for c, i in chunks {
 		text, dok := decoder_decode(d, c, i + 1 < len(chunks), context.temp_allocator)
 		if !dok do return "<fatal>", false
-		strings.builder_write_string(&b, text)
+		_, _ = strings.builder_write_string(&b, text)
 	}
 
 	return strings.to_string(&b), true
@@ -199,8 +199,8 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	dir := (strings.concatenate([]string {"build/test_storage_profile_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "") // (its run under AddressSanitizer may be going on beside it)
-	testenv.remove_tree(dir)
-	defer testenv.remove_tree(dir)
+	_ = testenv.remove_tree(dir)
+	defer _ = testenv.remove_tree(dir)
 
 	m := (memory.new(Storage_Manager, context.allocator) or_else nil)
 	defer memory.free_ptr(m, context.allocator)

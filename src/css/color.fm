@@ -461,7 +461,7 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 		for v in head[1:] {
 			if is_ws_value(v) do continue
 			if v.kind != .Token || v.tok.kind != .Ident do return {}, false, false
-			collections.append(&words, base.ascii_lower(v.tok.text))
+			_ = collections.append(&words, base.ascii_lower(v.tok.text))
 		}
 
 		if words.count == 0 do return {}, false, false
@@ -496,10 +496,10 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 				sides[i].p, sides[i].has_p = v.tok.num / 100, true
 			} else if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "calc") {
 				n, good := eval_simple_calc(v)
-				if !good { collections.append(&rest, v); continue } // a color function named calc does not exist: keep for the color parser
+				if !good { _ = collections.append(&rest, v); continue } // a color function named calc does not exist: keep for the color parser
 				sides[i].p, sides[i].has_p = n / 100, true
 			} else {
-				collections.append(&rest, v)
+				_ = collections.append(&rest, v)
 			}
 		}
 

@@ -125,7 +125,7 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 			v     := jp_value(p, depth + 1, sub)
 			if is_exception(v) do return EXCEPTION
 			a := atom_from_string(rt, as_str(k))
-			if rec != nil { collections.set(&rec.keys, a, sub) }
+			if rec != nil { _ = collections.set(&rec.keys, a, sub) }
 			if a == pa(.A___proto__) {
 				define_own_property(ctx, o, a, data_desc(v, CWE), false)
 			} else {
@@ -150,7 +150,7 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 			sub := jp_record(p)
 			v   := jp_value(p, depth + 1, sub)
 			if is_exception(v) do return EXCEPTION
-			if rec != nil { collections.append(&rec.elements, sub) }
+			if rec != nil { _ = collections.append(&rec.elements, sub) }
 			array_push_fast(rt, a, v)
 			jp_ws(p)
 			c2 := jp_peek(p)
@@ -369,7 +369,7 @@ json_parse :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value
 	root_obj := new_plain_object(ctx)
 	create_data_property(ctx, root_obj, pa(.A_empty_string), v, false)
 	holder_rec := Parse_Record {value = mk_obj(root_obj), keys = collections.map_make(Atom, ^Parse_Record, 1, tmp(rt))}
-	collections.set(&holder_rec.keys, pa(.A_empty_string), top)
+	_ = collections.set(&holder_rec.keys, pa(.A_empty_string), top)
 	return internalize(ctx, mk_obj(root_obj), pa(.A_empty_string), reviver, 0, f, &holder_rec)
 }
 
@@ -513,7 +513,7 @@ json_enter :: proc(w: ^JSON_Writer, o: ^Object) -> bool {
 		throw_range_error(w.ctx, "JSON.stringify: too deeply nested")
 		return false
 	}
-	collections.append(&w.stack, o)
+	_ = collections.append(&w.stack, o)
 	return true
 }
 
@@ -535,7 +535,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 	old_indent := w.indent.count
 	gf         := str_flat(rt, w.gap)
 
-	for i in 0..<int(gf.len) { collections.append(&w.indent, str_at(gf, i)) }
+	for i in 0..<int(gf.len) { _ = collections.append(&w.indent, str_at(gf, i)) }
 
 	defer _ = collections.resize(&w.indent, old_indent)
 	keys: collections.Array(Atom)
@@ -550,7 +550,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 		for k in collections.to_slice(&all) {
 			e := own_enumerable(ctx, o, k)
 			if e < 0 do return -1
-			if e == 1 { collections.append(&keys, k) }
+			if e == 1 { _ = collections.append(&keys, k) }
 		}
 	}
 	sb_unit(&w.sb, '{')
@@ -595,7 +595,7 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 	old_indent := w.indent.count
 	gf         := str_flat(rt, w.gap)
 
-	for i in 0..<int(gf.len) { collections.append(&w.indent, str_at(gf, i)) }
+	for i in 0..<int(gf.len) { _ = collections.append(&w.indent, str_at(gf, i)) }
 
 	sb_unit(&w.sb, '[')
 
@@ -651,7 +651,7 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 
 				for x in collections.to_slice(&w.prop_list) { if x == a { dup = true; break } }
 
-				if !dup { collections.append(&w.prop_list, a) }
+				if !dup { _ = collections.append(&w.prop_list, a) }
 			}
 		}
 	}

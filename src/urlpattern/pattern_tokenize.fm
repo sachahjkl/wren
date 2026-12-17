@@ -65,12 +65,12 @@ decode_points :: proc(input: string, allocator: Allocator = context.temp_allocat
 	for i < len(input) {
 		r, w := utf8.decode_rune_in_string(input[i:])
 		if w == 0 { w = 1 }
-		collections.append(&rs, r)
-		collections.append(&off, i)
+		_ = collections.append(&rs, r)
+		_ = collections.append(&off, i)
 		i += w
 	}
 
-	collections.append(&off, len(input))
+	_ = collections.append(&off, len(input))
 	return collections.to_slice(&rs), collections.to_slice(&off)
 }
 
@@ -96,7 +96,7 @@ seek :: proc(t: ^Tokenizer, index: int) {
 
 @(private = "file")
 add_token :: proc(t: ^Tokenizer, kind: Token_Kind, next_pos, value_pos, value_len: int) {
-	collections.append(&t.tokens, Token {.kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
+	_ = collections.append(&t.tokens, Token {.kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
 	t.index = next_pos
 }
 
@@ -297,9 +297,9 @@ FULL_WILDCARD_REGEXP :: ".*"
 @(private)
 segment_wildcard_regexp :: proc(delimiter: string, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(allocator = allocator)
-	strings.builder_write_string(&b, "[^")
+	_, _ = strings.builder_write_string(&b, "[^")
 	escape_regexp_string(&b, delimiter)
-	strings.builder_write_string(&b, "]+?")
+	_, _ = strings.builder_write_string(&b, "]+?")
 	return strings.to_string(&b)
 }
 
@@ -340,7 +340,7 @@ pp_consume_text :: proc(p: ^Pattern_Parser, allocator: Allocator = context.temp_
 		tok, ok := pp_try_consume(p, .Char)
 		if !ok { tok, ok = pp_try_consume(p, .Escaped_Char) }
 		if !ok do break
-		strings.builder_write_string(&b, tok.value)
+		_, _ = strings.builder_write_string(&b, tok.value)
 	}
 
 	return strings.to_string(&b)
@@ -361,7 +361,7 @@ pp_maybe_add_fixed :: proc(p: ^Pattern_Parser) {
 	encoded, ok := encode_part(p.encoding, s)
 	strings.clear(&p.pending)
 	if !ok { p.ok = false; return }
-	collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, modifier = .None})
+	_ = collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, modifier = .None})
 }
 
 // §2.1.5 "add a part".
@@ -378,7 +378,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	_, has_name := name_tok.?
 	_, has_rx   := rx_tok.?
 	if !has_name && !has_rx && modifier == .None {
-		strings.builder_write_string(&p.pending, prefix)
+		_, _ = strings.builder_write_string(&p.pending, prefix)
 		return
 	}
 	pp_maybe_add_fixed(p)
@@ -388,7 +388,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 		if prefix == "" do return
 		encoded, ok := encode_part(p.encoding, prefix)
 		if !ok { p.ok = false; return }
-		collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, .modifier})
+		_ = collections.append(&p.parts, Part {kind = .Fixed_Text, value = encoded, .modifier})
 		return
 	}
 	// convert the regexp-or-wildcard token to a regexp value and a part kind
@@ -422,7 +422,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	if !ok1 { p.ok = false; return }
 	enc_suffix, ok2 := encode_part(p.encoding, suffix)
 	if !ok2 { memory.free(enc_prefix, context.allocator); p.ok = false; return }
-	collections.append(&p.parts, Part {
+	_ = collections.append(&p.parts, Part {
 			.kind, value = (strings.clone(rx_value, context.allocator) or_else ""), .modifier,
 			name = (strings.clone(name, context.allocator) or_else ""), prefix = enc_prefix, suffix = enc_suffix,
 		})
@@ -449,7 +449,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		if has_name || has_rx {
 			prefix := has_char ?char_tok.value: ""
 			if prefix != "" && prefix != p.prefix_cp {
-				strings.builder_write_string(&p.pending, prefix)
+				_, _ = strings.builder_write_string(&p.pending, prefix)
 				prefix = ""
 			}
 			pp_maybe_add_fixed(&p)
@@ -463,7 +463,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		has_fixed := has_char
 		if !has_fixed { fixed_tok, has_fixed = pp_try_consume(&p, .Escaped_Char) }
 		if has_fixed {
-			strings.builder_write_string(&p.pending, fixed_tok.value)
+			_, _ = strings.builder_write_string(&p.pending, fixed_tok.value)
 			continue
 		}
 		open_tok, has_open := pp_try_consume(&p, .Open)
@@ -497,8 +497,8 @@ escape_regexp_string :: proc(b: ^strings.Builder, input: string) {
 		c := input[i]
 		switch c {
 		case '.', '+', '*', '?', '^', '$', '{', '}', '(', ')', '[', ']', '|', '/', '\\':
-			strings.builder_write_byte(b, '\\')
+			_ = strings.builder_write_byte(b, '\\')
 		}
-		strings.builder_write_byte(b, c)
+		_ = strings.builder_write_byte(b, c)
 	}
 }

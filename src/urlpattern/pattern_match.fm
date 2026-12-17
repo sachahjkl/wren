@@ -44,7 +44,7 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 	for p in parts {
 		if p.kind == .Fixed_Text do continue
 		if p.kind == .Regexp { has_rx_groups = true }
-		collections.append(&names, (strings.clone(p.name, allocator) or_else ""))
+		_ = collections.append(&names, (strings.clone(p.name, allocator) or_else ""))
 	}
 
 	return Compiled_Component {
@@ -58,16 +58,16 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 @(private = "file")
 generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 	b := strings.builder_make(allocator = context.temp_allocator)
-	strings.builder_write_byte(&b, '^')
+	_ = strings.builder_write_byte(&b, '^')
 
 	for part in parts {
 		if part.kind == .Fixed_Text {
 			if part.modifier == .None {
 				escape_regexp_string(&b, part.value)
 			} else {
-				strings.builder_write_string(&b, "(?:")
+				_, _ = strings.builder_write_string(&b, "(?:")
 				escape_regexp_string(&b, part.value)
-				strings.builder_write_byte(&b, ')')
+				_ = strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 			}
 			continue
@@ -81,44 +81,44 @@ generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 		repeated := part.modifier == .Zero_Or_More || part.modifier == .One_Or_More
 		if part.prefix == "" && part.suffix == "" {
 			if repeated {
-				strings.builder_write_string(&b, "((?:")
-				strings.builder_write_string(&b, value)
-				strings.builder_write_byte(&b, ')')
+				_, _ = strings.builder_write_string(&b, "((?:")
+				_, _ = strings.builder_write_string(&b, value)
+				_ = strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
-				strings.builder_write_byte(&b, ')')
+				_ = strings.builder_write_byte(&b, ')')
 			} else {
-				strings.builder_write_byte(&b, '(')
-				strings.builder_write_string(&b, value)
-				strings.builder_write_byte(&b, ')')
+				_ = strings.builder_write_byte(&b, '(')
+				_, _ = strings.builder_write_string(&b, value)
+				_ = strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 			}
 			continue
 		}
-		strings.builder_write_string(&b, "(?:")
+		_, _ = strings.builder_write_string(&b, "(?:")
 		escape_regexp_string(&b, part.prefix)
 		if !repeated {
-			strings.builder_write_byte(&b, '(')
-			strings.builder_write_string(&b, value)
-			strings.builder_write_byte(&b, ')')
+			_ = strings.builder_write_byte(&b, '(')
+			_, _ = strings.builder_write_string(&b, value)
+			_ = strings.builder_write_byte(&b, ')')
 			escape_regexp_string(&b, part.suffix)
-			strings.builder_write_byte(&b, ')')
+			_ = strings.builder_write_byte(&b, ')')
 			write_modifier(&b, part.modifier)
 			continue
 		}
-		strings.builder_write_string(&b, "((?:")
-		strings.builder_write_string(&b, value)
-		strings.builder_write_string(&b, ")(?:")
+		_, _ = strings.builder_write_string(&b, "((?:")
+		_, _ = strings.builder_write_string(&b, value)
+		_, _ = strings.builder_write_string(&b, ")(?:")
 		escape_regexp_string(&b, part.suffix)
 		escape_regexp_string(&b, part.prefix)
-		strings.builder_write_string(&b, "(?:")
-		strings.builder_write_string(&b, value)
-		strings.builder_write_string(&b, "))*)")
+		_, _ = strings.builder_write_string(&b, "(?:")
+		_, _ = strings.builder_write_string(&b, value)
+		_, _ = strings.builder_write_string(&b, "))*)")
 		escape_regexp_string(&b, part.suffix)
-		strings.builder_write_byte(&b, ')')
-		if part.modifier == .Zero_Or_More { strings.builder_write_byte(&b, '?') }
+		_ = strings.builder_write_byte(&b, ')')
+		if part.modifier == .Zero_Or_More { _ = strings.builder_write_byte(&b, '?') }
 	}
 
-	strings.builder_write_byte(&b, '$')
+	_ = strings.builder_write_byte(&b, '$')
 	return strings.to_string(&b)
 }
 

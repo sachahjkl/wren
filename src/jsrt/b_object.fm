@@ -227,7 +227,7 @@ define_properties :: proc(ctx: ^_Pkg_Context, o: ^Object, props: Value) -> bool 
 		if is_exception(dv) do return false
 		d: Prop_Desc
 		if !to_property_descriptor(ctx, dv, &d) do return false
-		collections.append(&descs, Pair {k, d})
+		_ = collections.append(&descs, Pair {k, d})
 	}
 
 	for p in collections.to_slice(&descs) {
@@ -485,8 +485,7 @@ obj_freeze :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> V
 obj_is_frozen :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Value {
 	o := arg(args, 0)
 	if o.tag != .object do return mk_bool(magic != 2)
-	r: int
-	if magic == 2 { r = is_extensible(ctx, as_obj(o)) } else { r = test_integrity_level(ctx, as_obj(o), magic == 1) }
+	r: int = if magic == 2 { is_extensible(ctx, as_obj(o)) } else { test_integrity_level(ctx, as_obj(o), magic == 1) }
 	if r < 0 do return EXCEPTION
 	return mk_bool(r == 1)
 }
@@ -545,8 +544,7 @@ group_by :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, magic: i32) -> Val
 	cb    := arg(args, 1)
 	if is_nullish(items) { return throw_type_error(ctx, "not iterable") }
 	if !is_callable(cb) do return throw_not_a_function(ctx)
-	res: ^Object
-	if magic == 0 { res = object_new_proto(ctx, nil) } else { res = map_new(ctx, ctx.class_proto[.jsmap], .jsmap) }
+	res: ^Object = if magic == 0 { object_new_proto(ctx, nil) } else { map_new(ctx, ctx.class_proto[.jsmap], .jsmap) }
 	it := get_iterator(ctx, items, false)
 	if is_exception(it) do return EXCEPTION
 	next := get(ctx, it, pa(.A_next))
@@ -842,7 +840,7 @@ symbol_for :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value
 	sym := symbol_new_raw(rt, mk_str(key), false)
 	sym.is_registered = true
 	sym.gc |= u8(1 << 4)
-	collections.set(&rt.symbol_registry, a, sym)
+	_ = collections.set(&rt.symbol_registry, a, sym)
 	return mk_sym(sym)
 }
 
@@ -966,7 +964,7 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 			v, done, ok2 := iterator_step_value(ctx, it, next)
 			if !ok2 do return EXCEPTION
 			if done do break
-			collections.append(&list, v)
+			_ = collections.append(&list, v)
 		}
 
 		define_value(ctx, o, pa(.A_errors), mk_obj(array_from_values(ctx, collections.to_slice(&list))), CW)

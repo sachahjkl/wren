@@ -217,7 +217,7 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 	el.vtrack, el.atrack = -1, -1
 	el.created_ms        = page_now_ms(p)
 	el.muted = media_has_attr(p.doc, node, "muted")
-	collections.map_set(&pm.elements, node, el)
+	_ = collections.map_set(&pm.elements, node, el)
 
 	// the <track> children the parser made (media_note_inserted only hears of the ones a script inserts)
 	for c := n.first_child; c != base.NIL_HANDLE; {
@@ -285,7 +285,7 @@ media_document_adopted :: proc(p: ^Page) {
 	pm.doc = p.doc
 	if !p.settings.media.enabled do return
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
-	collections.array_append(&stack, p.doc.root)
+	_ = collections.array_append(&stack, p.doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -293,7 +293,7 @@ media_document_adopted :: proc(p: ^Page) {
 		if n == nil do continue
 		if _, ok := is_media_node(n); ok { media_element(p, h) }
 
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { _ = collections.array_append(&stack, c) }
 	}
 }
 
@@ -319,7 +319,7 @@ media_note_inserted :: proc(p: ^Page, node: base.Handle) {
 		return
 	}
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
-	collections.array_append(&stack, node)
+	_ = collections.array_append(&stack, node)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -327,7 +327,7 @@ media_note_inserted :: proc(p: ^Page, node: base.Handle) {
 		if x == nil do continue
 		if _, ok := is_media_node(x); ok { media_element(p, h) }
 
-		for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
+		for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { _ = collections.array_append(&stack, c) }
 	}
 }
 
@@ -651,8 +651,7 @@ media_feed :: proc(el: ^Media_Element, data: []byte) {
 		}
 	}
 	el.downloaded += len(data)
-	err: media.Parse_Error
-	if el.is_webm { err = media.webm_feed(el.webm, data) } else { err = media.mp4_feed(el.mp4, data) }
+	err: media.Parse_Error = if el.is_webm { media.webm_feed(el.webm, data) } else { media.mp4_feed(el.mp4, data) }
 	if err != .None {
 		if el.task != base.NIL_HANDLE { fetch.cancel(p.loader, el.task); el.task = base.NIL_HANDLE }
 		if el.got_tracks { media_error(el, MEDIA_ERR_DECODE, "the media file is damaged") } else { media_failed(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "the file is not a supported media file") }
@@ -927,7 +926,7 @@ media_note_played :: proc(el: ^Media_Element, from, to: f64) {
 		el.played.data[n - 1][1] = max(el.played.data[n - 1][1], to)
 		el.played.data[n - 1][0] = min(el.played.data[n - 1][0], from)
 	} else {
-		collections.array_append(&el.played, [2]f64 {from, to})
+		_ = collections.array_append(&el.played, [2]f64 {from, to})
 	}
 }
 
@@ -1182,13 +1181,13 @@ api_host_html_media_element_play :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u
 		if el.ready_state <= HAVE_CURRENT_DATA {
 			el.waiting_fired = true
 			media_fire(el, "waiting")
-			collections.array_append(&el.pending_play, pr)
+			_ = collections.array_append(&el.pending_play, pr)
 		} else {
 			media_fire(el, "playing")
 			promise_resolve(p, pr, 0)
 		}
 	} else if el.ready_state <= HAVE_CURRENT_DATA {
-		collections.array_append(&el.pending_play, pr)
+		_ = collections.array_append(&el.pending_play, pr)
 	} else {
 		promise_resolve(p, pr, 0)
 	}
@@ -1217,11 +1216,11 @@ media_buffered_ranges :: proc(el: ^Media_Element) -> [][2]f64 {
 		for a in var_a {
 			for b in var_b {
 				s, e := max(a.start, b.start), min(a.end, b.end)
-				if e > s { collections.array_append(&out, [2]f64 { media.time_seconds(s), media.time_seconds(e) }) }
+				if e > s { _ = collections.array_append(&out, [2]f64 { media.time_seconds(s), media.time_seconds(e) }) }
 			}
 		}
-	case el.vstore != nil: for a in var_a { collections.array_append(&out, [2]f64 { media.time_seconds(a.start), media.time_seconds(a.end) }) }
-	case el.astore != nil: for b in var_b { collections.array_append(&out, [2]f64 { media.time_seconds(b.start), media.time_seconds(b.end) }) }
+	case el.vstore != nil: for a in var_a { _ = collections.array_append(&out, [2]f64 { media.time_seconds(a.start), media.time_seconds(a.end) }) }
+	case el.astore != nil: for b in var_b { _ = collections.array_append(&out, [2]f64 { media.time_seconds(b.start), media.time_seconds(b.end) }) }
 	}
 	slice.sort_by(collections.array_to_slice(&out), proc(a, b: [2]f64) -> bool { return a[0] < b[0] })
 	return collections.array_to_slice(&out)

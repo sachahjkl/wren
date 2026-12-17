@@ -32,6 +32,7 @@ filepath :: #import "std:path"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
+#import "wb:testenv/fixture"
 @(require) #import "wb:media" // (used only when every allocation is tracked)
 #import "trame:platform"
 #import "trame:ui"
@@ -152,15 +153,15 @@ Session :: struct {
 set_environment :: proc "contextless" () {
 	context = base.process_context()
 	stacks_command()
-	os.set_env("WREN_DESKTOP_INTEGRATION", "off")
-	os.set_env("WREN_AUDIO_OUTPUT", "null")
-	os.set_env("WREN_SINGLE_INSTANCE", "off")
+	_ = os.set_env("WREN_DESKTOP_INTEGRATION", "off")
+	_ = os.set_env("WREN_AUDIO_OUTPUT", "null")
+	_ = os.set_env("WREN_SINGLE_INSTANCE", "off")
 	root := repo_root()
 	// (a test's relative paths, and the test server's files, are the repository's)
 	_ = os.change_directory(root)
 	if v, _ := os.lookup_env("WREN_NO_TEST_CACHE", context.temp_allocator); v != "1" {
 		if c, _ := os.lookup_env("WREN_TEST_WASM_CACHE", context.temp_allocator); c == "" {
-			os.set_env("WREN_TEST_WASM_CACHE", fmt.temp("{}/build/wasm_cache", root))
+			_ = os.set_env("WREN_TEST_WASM_CACHE", fmt.temp("{}/build/wasm_cache", root))
 		}
 	}
 	ensure_stack()
@@ -208,8 +209,7 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	s.allocator  = context.allocator
 	s.began      = time.monotonic_now()
 	_, s.trace   = os.lookup_env("WREN_E2E_TRACE", context.temp_allocator)
-	base.remove_tree(s.out)
-	_      = os.make_directory_all(s.out)
+	fixture.folder(s.out, clear = true)
 	s.temp = memory.growing_arena_make(os.page_allocator())
 	s.ctx  = base.process_context()
 	s.ctx.temp_allocator = memory.allocator(&s.temp)
@@ -218,16 +218,16 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	if !o.own_thread { testing.cleanup(t, proc(p: rawptr) { end_of_test((^Session)(p)) }, s) }
 
 	args := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
-	if o.dpi > 0 { collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
+	_ = collections.append_slice(&args, []string {o.hidden ?"--hidden": "--headless", "--no-single-instance", "--profile", profile})
+	if o.dpi > 0 { _ = collections.append_slice(&args, []string { "--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE) }) }
 	// (nothing of the machine's or the internet's in a test: the content blocker's lists stay where they are; no GPU process a test
 	// does not ask for, which every page's first paint would start ahead)
 	// (the dark version of the theme whatever the system says: the pictures and colours the scenarios check are its)
-	collections.append_slice(&args, []string {"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
+	_ = collections.append_slice(&args, []string {"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
 
-	for p in o.prefs { collections.append_slice(&args, []string { "--pref", p }) }
+	for p in o.prefs { _ = collections.append_slice(&args, []string { "--pref", p }) }
 
-	if !o.no_address { collections.append(&args, "about:blank") }
+	if !o.no_address { _ = collections.append(&args, "about:blank") }
 	; {
 		context = s.ctx
 		browser.headless_software  = o.software
@@ -287,7 +287,7 @@ end_of_test :: proc(s: ^Session) {
 	// (the test program is built with every allocation tracked: here nothing of the session may be left; the media players
 	// of its pages end on their own threads, a moment after the pages)
 	#if base.TRACK_MEMORY { if !testing.failed(s.t) && !s.own_thread { testing.expectf(s.t, media.players_settle(DEFAULT_DEADLINE), "{}: a media player's thread is still running", s.name); testing.expectf(s.t, base.mem_report(s.name) == 0, "{} leaves nothing allocated: the report above", s.name) } }
-	if !testing.failed(s.t) { base.remove_tree(s.out) }
+	if !testing.failed(s.t) { fixture.remove_tree(s.out) }
 	memory.free(s.name, s.allocator)
 	memory.free(s.out, s.allocator)
 	memory.free(s, s.allocator)
@@ -315,7 +315,7 @@ keep_failure :: proc(s: ^Session) {
 		lines := browser.control_console(t)
 		b     := strings.builder_make(0, context.temp_allocator)
 
-		for l in lines { fmt.write(&b, "{}: {}\n", l.level, l.text) }
+		for l in lines { _, _ = fmt.write(&b, "{}: {}\n", l.level, l.text) }
 
 		_ = os.write_entire_file(fmt.temp("{}/{}", s.out, FAILURE_CONSOLE), transmute([]byte) strings.to_string(&b))
 	}
@@ -349,10 +349,10 @@ failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 // A folder for this test, gone at its end.
 temp_folder :: proc(t: ^testing.T, what: string = "dir") -> string {
 	dir := (strings.clone(fmt.temp("{}/{}/wren-e2e-{}-{}", base.temp_dir(context.temp_allocator), OUT_DIR, what, base.unique_name(context.temp_allocator)), context.allocator) or_else "")
-	_    = os.make_directory_all(dir)
+	fixture.folder(dir)
 	testing.cleanup(t, proc(p: rawptr) {
 			d := (^string)(p)
-			base.remove_tree(d^)
+			fixture.remove_tree(d^)
 			memory.free(d^, context.allocator)
 			memory.free(d, context.allocator)
 		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := (memory.new(string, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, dir))
@@ -368,7 +368,7 @@ files_with_prefix :: proc(dir, prefix: string, suffix: string = "") -> []string 
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None do return collections.to_slice(&found)
 
-	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { collections.append(&found, e.fullpath) } }
+	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { _ = collections.append(&found, e.fullpath) } }
 
 	return collections.to_slice(&found)
 }
@@ -393,10 +393,7 @@ file_url :: proc(path: string) -> string {
 }
 
 // A file's text ("" when there is none). Shared for deletion: a killed Wren may still hold the file it was renaming (crash_recovery.odin read_bounded).
-read_text :: proc(path: string) -> string {
-	data, _ := base.file_read_all(path, context.temp_allocator)
-	return string(data)
-}
+read_text :: proc(path: string) -> string { return fixture.read_text(path) }
 
 write_text :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte) text) }
 
@@ -617,7 +614,7 @@ timers_due :: proc(s: ^Session, moving_ok: bool) -> []Due_Timer {
 
 	for h, tm in base.pool_next(&l.timers, &it) {
 		if tm.deadline > horizon || (moving_ok && is_caret_site(tm.by)) do continue
-		collections.append(&due, Due_Timer {h, tm.deadline})
+		_ = collections.append(&due, Due_Timer {h, tm.deadline})
 	}
 
 	return collections.to_slice(&due)

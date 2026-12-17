@@ -111,7 +111,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 					name, _ := tkbase.utf16_to_utf8(w, allocator)
 					wide    := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 					copy(wide, w)
-					collections.append(&l.entries, Dir_Entry {
+					_ = collections.append(&l.entries, Dir_Entry {
 							.name, .wide,
 							folder   = attrs & win.FILE_ATTRIBUTE_DIRECTORY != 0,
 							link     = attrs & win.FILE_ATTRIBUTE_REPARSE_POINT != 0,

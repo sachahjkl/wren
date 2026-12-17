@@ -233,7 +233,7 @@ media_source_make :: proc(c: ^Call, managed: bool) -> (u64, Api_Error) {
 	ms.self = h
 	ms.list_all    = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms }), c.owner)
 	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object { .ms, active = true }), c.owner)
-	return h, .None
+	return h
 }
 
 api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSource, url: string) -> Api_Error {
@@ -244,7 +244,7 @@ api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSou
 	pm := media_pm(c.page)
 	if ms.url != "" { collections.map_remove(&pm.urls, ms.url); mem.free_string(ms.url, context.allocator) }
 	ms.url = (strings.clone(url, context.allocator) or_else "")
-	collections.map_set(&pm.urls, ms.url, ms.self)
+	_ = collections.map_set(&pm.urls, ms.url, ms.self)
 	ms_keep_sync(ms)
 	return .None
 }
@@ -415,18 +415,18 @@ api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSourc
 	sb.want_video, sb.want_audio = media.type_tracks(pt)
 	h      := object_create(p, &source_buffer_vt, sb, c.owner)
 	sb.self = h
-	collections.array_append(&ms.buffers, sb)
+	_ = collections.array_append(&ms.buffers, sb)
 	if mse_proxy(ms) {
 		// a worker's: the page's side makes the real one (its addsourcebuffer comes back from there)
 		ms.next_rid += 1
 		sb.rid       = ms.next_rid
 		mse_command(ms, .Add, sb.rid, text = type)
-		return h, .None
+		return h
 	}
 	sb_new_parser(sb)
 	if ms.remote_ui { sb.rid = ms.next_rid } // (the page's side of a worker's: the id the worker gave it, before its event)
 	mse_fire(p, ms.list_all, "addsourcebuffer")
-	return h, .None
+	return h
 }
 
 @(private)
@@ -479,7 +479,7 @@ ms_remove_buffer :: proc(ms: ^Media_Source_Object, idx: int, events: bool) {
 	sb_free_resources(sb)
 	was_active      := sb.init_received
 	sb.init_received = false
-	collections.array_append(&ms.dead, sb)
+	_ = collections.array_append(&ms.dead, sb)
 	if fire {
 		mse_fire(p, ms.list_all, "removesourcebuffer")
 		if was_active { mse_fire(p, ms.list_active, "removesourcebuffer") }
@@ -572,7 +572,7 @@ api_host_source_buffer_list_length :: proc(_: ^Call, list: Api_SourceBufferList)
 api_host_source_buffer_list_item :: proc(_: ^Call, list: Api_SourceBufferList, index: u32) -> (u64, Api_Error) {
 	sb, _ := sbl_nth(list.data, int(index))
 	if sb == nil do return 0, .Not_Found
-	return sb.self, .None
+	return sb.self
 }
 
 ////////////////////////////////
@@ -663,7 +663,7 @@ media_source_seekable :: proc(el: ^Media_Element) -> [][2]f64 {
 	ms  := el.ms.ms
 	out := collections.array_make([2]f64, 0, context.temp_allocator)
 	if ms.has_live {
-		collections.array_append(&out, ms.live)
+		_ = collections.array_append(&out, ms.live)
 	} else if !math.is_nan(ms.duration) {
 		end := ms.duration
 		if math.is_inf(end) {
@@ -671,7 +671,7 @@ media_source_seekable :: proc(el: ^Media_Element) -> [][2]f64 {
 
 			for r in media_buffered_ranges(el) { end = max(end, r[1]) }
 		}
-		collections.array_append(&out, [2]f64 {0, end})
+		_ = collections.array_append(&out, [2]f64 {0, end})
 	}
 	return collections.array_to_slice(&out)
 }
@@ -787,10 +787,10 @@ sb_ranges :: proc(sb: ^Source_Buffer_Object) -> [][2]f64 {
 	case sb.vstore != nil && sb.astore != nil:
 		for x in v { for y in a {
 				s, e := max(x.start, y.start), min(x.end, y.end)
-				if e > s { collections.array_append(&out, [2]f64 { media.time_seconds(s), media.time_seconds(e) }) }
+				if e > s { _ = collections.array_append(&out, [2]f64 { media.time_seconds(s), media.time_seconds(e) }) }
 			}}
-	case sb.vstore != nil: for x in v { collections.array_append(&out, [2]f64 { media.time_seconds(x.start), media.time_seconds(x.end) }) }
-	case sb.astore != nil: for x in a { collections.array_append(&out, [2]f64 { media.time_seconds(x.start), media.time_seconds(x.end) }) }
+	case sb.vstore != nil: for x in v { _ = collections.array_append(&out, [2]f64 { media.time_seconds(x.start), media.time_seconds(x.end) }) }
+	case sb.astore != nil: for x in a { _ = collections.array_append(&out, [2]f64 { media.time_seconds(x.start), media.time_seconds(x.end) }) }
 	}
 	// once the stream has ended its last range reaches the end of the longest track
 	if sb.ms != nil && sb.ms.state == .Ended && out.count > 0 {
@@ -802,8 +802,8 @@ sb_ranges :: proc(sb: ^Source_Buffer_Object) -> [][2]f64 {
 api_host_source_buffer_ranges :: proc(c: ^Call, b: Api_SourceBuffer) -> ([]u8, Api_Error) {
 	sb := b.data
 	if e := sb_check(c, sb); e != .None { return nil, e }
-	if mse_proxy(sb.ms) { return ranges_bytes(collections.array_to_slice(&sb.ranges)), .None } // the mirror of the page's buffer
-	return ranges_bytes(sb_ranges(sb)), .None
+	if mse_proxy(sb.ms) { return ranges_bytes(collections.array_to_slice(&sb.ranges)) } // the mirror of the page's buffer
+	return ranges_bytes(sb_ranges(sb))
 }
 
 api_host_source_buffer_timestamp_offset :: proc(_: ^Call, b: Api_SourceBuffer) -> f64 { return b.data.ts_offset }
@@ -992,8 +992,7 @@ sb_run :: proc(sb: ^Source_Buffer_Object) {
 	ok := true
 	switch sb.op {
 	case .Append:
-		err: media.Parse_Error
-		if sb.is_webm { err = media.webm_feed(sb.webm, sb.op_data) } else { err = media.mp4_feed(sb.mp4, sb.op_data) }
+		err: media.Parse_Error = if sb.is_webm { media.webm_feed(sb.webm, sb.op_data) } else { media.mp4_feed(sb.mp4, sb.op_data) }
 		if err != .None || sb.parse_error {
 			ok = false
 			sb.parse_error = false

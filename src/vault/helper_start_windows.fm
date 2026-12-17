@@ -49,5 +49,5 @@ helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, er
 		return {}, .IO_Error
 	}
 	_ = win.file_close(pi.thread_handle)
-	return {pid = i32(pi.process_id), handle = rawptr(pi.process_handle), running = true}, .None
+	return {pid = i32(pi.process_id), handle = rawptr(pi.process_handle), running = true}
 }

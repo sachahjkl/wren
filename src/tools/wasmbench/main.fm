@@ -91,37 +91,37 @@ main :: proc() {
 	for a in os.args[1:] {
 		data, err := os.read_entire_file(a, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "cannot read", a)); os.exit(2) }
-		collections.append(&images, data)
-		collections.append(&names, filepath.base_name(a))
+		_ = collections.append(&images, data)
+		_ = collections.append(&names, filepath.base_name(a))
 	}
 	// a large synthetic module: compile time dominates its first load
 	; {
 		b := strings.builder_make(0, context.allocator)
-		strings.builder_write_string(&b, "(module (memory (export \"memory\") 1)\n")
+		_, _ = strings.builder_write_string(&b, "(module (memory (export \"memory\") 1)\n")
 
 		for i in 0..<3000 {
-			fmt.write(&b, "(func $f{} (export \"f{}\") (param i32 i32) (result i32) (local i32)\n", i, i)
+			_, _ = fmt.write(&b, "(func $f{} (export \"f{}\") (param i32 i32) (result i32) (local i32)\n", i, i)
 
-			for k in 0..<12 { fmt.write(&b, " local.get 0 local.get 1 i32.mul i32.const {} i32.add local.get 2 i32.xor local.set 2\n", k * 7 + i) }
+			for k in 0..<12 { _, _ = fmt.write(&b, " local.get 0 local.get 1 i32.mul i32.const {} i32.add local.get 2 i32.xor local.set 2\n", k * 7 + i) }
 
-			strings.builder_write_string(&b, " local.get 2 i32.const 4 i32.and if (result i32) local.get 2 else local.get 0 i32.load end)\n")
+			_, _ = strings.builder_write_string(&b, " local.get 2 i32.const 4 i32.and if (result i32) local.get 2 else local.get 0 i32.load end)\n")
 		}
 
-		strings.builder_write_string(&b, ")")
+		_, _ = strings.builder_write_string(&b, ")")
 		bin, err := wasm.wat_to_wasm(strings.to_string(&b))
 		if err != "" { _ = os.write_standard_error(fmt.to_string("{}\n", err)); os.exit(1) }
-		collections.append(&images, bin)
-		collections.append(&names, "synthetic (3000 functions)")
+		_ = collections.append(&images, bin)
+		_ = collections.append(&names, "synthetic (3000 functions)")
 	}
 	tmp         := os.get_env("TEMP", context.allocator)
 	cache_dir, _ = strings.join([]string {tmp, fmt.temp("wren-wasmbench-{}", i64(time.instant_to_unix_nanoseconds(time.instant_now())))}, "/", context.allocator)
-	defer os.remove_all(cache_dir)
+	defer _ = os.remove_all(cache_dir)
 
 	rows := collections.array_make(Row, 0, context.allocator)
 	row :: proc(rows: ^collections.Array(Row), label: string) -> int {
 		for r, i in collections.to_slice(rows) { if r.label == label do return i }
 
-		collections.append(rows, Row {label = (strings.clone(label, context.allocator) or_else "")})
+		_ = collections.append(rows, Row {label = (strings.clone(label, context.allocator) or_else "")})
 		return rows.count - 1
 	}
 

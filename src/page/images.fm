@@ -204,9 +204,9 @@ entry_release :: proc(e: ^Cache_Entry, r: ^Img_Request) {
 entry_destroy :: proc(e: ^Cache_Entry) {
 	the_pages.image_cache.bytes -= e.accounted
 	collections.map_remove(&the_pages.image_cache.by_id, e.id)
-	collections.array_append(&the_pages.image_cache.evicted, e.id)
+	_ = collections.array_append(&the_pages.image_cache.evicted, e.id)
 
-	for r in collections.array_to_slice(&e.rasters) { collections.array_append(&the_pages.image_cache.evicted, r.id) }
+	for r in collections.array_to_slice(&e.rasters) { _ = collections.array_append(&the_pages.image_cache.evicted, r.id) }
 
 	entry_free(e)
 }
@@ -217,7 +217,7 @@ cache_enforce :: proc() {
 	if !the_pages.image_cache.ready || the_pages.image_cache.bytes <= the_pages.image_cache.limit { return }
 	list := collections.array_make(^Cache_Entry, the_pages.image_cache.by_id.count, context.temp_allocator)
 
-	for _me0 in the_pages.image_cache.by_id.entries { if _me0.state != .Occupied do continue; e := _me0.value; collections.array_append(&list, e) }
+	for _me0 in the_pages.image_cache.by_id.entries { if _me0.state != .Occupied do continue; e := _me0.value; _ = collections.array_append(&list, e) }
 
 	slice.sort_by(collections.array_to_slice(&list), proc(a, b: ^Cache_Entry) -> bool { return a.last_shown < b.last_shown })
 
@@ -228,7 +228,7 @@ cache_enforce :: proc() {
 		images.image_destroy(e.image)
 		e.image       = nil
 		e.generation += 1
-		collections.array_append(&the_pages.image_cache.evicted, e.id)
+		_ = collections.array_append(&the_pages.image_cache.evicted, e.id)
 		entry_account(e)
 	}
 
@@ -528,7 +528,7 @@ img_queue_push :: proc(pi: ^Page_Images, r: ^Img_Request) {
 	pi.queue_seq += 1
 	r.queue_seq   = pi.queue_seq
 	r.queue_idx   = i32(pi.queue.count)
-	collections.array_append(&pi.queue, r)
+	_ = collections.array_append(&pi.queue, r)
 	img_queue_sift_up(pi, pi.queue.count - 1)
 	pi.watched_serial = next_serial()
 }
@@ -636,7 +636,7 @@ page_request :: proc(p: ^Page, abs: string, mode: fetch.Mode, cred: fetch.Creden
 	r.refs      = 1
 	r.distance  = max(f32)
 	r.queue_idx = -1
-	collections.map_set(&p.images.requests, r.key, r)
+	_ = collections.map_set(&p.images.requests, r.key, r)
 	if !p.settings.images.enabled {
 		r.state, r.error = .Broken, (strings.clone("images are disabled (images.enabled)", context.allocator) or_else "")
 		return r
@@ -651,7 +651,7 @@ page_request :: proc(p: ^Page, abs: string, mode: fetch.Mode, cred: fetch.Creden
 	}
 	if e, ok := collections.map_get(&the_pages.image_cache.entries, key); ok && can_share(p, e) {
 		r.entry = e
-		collections.array_append(&e.requests, r)
+		_ = collections.array_append(&e.requests, r)
 		r.shared         = true
 		p.images.shared += 1
 		r.state = e.state == .Ready ? .Ready: (e.state == .Broken ? .Broken: .Probing)
@@ -753,10 +753,10 @@ entry_start :: proc(p: ^Page, r: ^Img_Request, data: []byte) {
 	the_pages.image_cache.settings = p.settings.images
 	the_pages.image_cache.limit    = p.settings.images.cache_max_bytes
 	if old, ok := collections.map_get(&the_pages.image_cache.entries, e.key); ok { entry_unmap(old); if old.requests.count == 0 { entry_destroy(old) } }
-	collections.map_set(&the_pages.image_cache.entries, e.key, e)
-	collections.map_set(&the_pages.image_cache.by_id, e.id, e)
+	_ = collections.map_set(&the_pages.image_cache.entries, e.key, e)
+	_ = collections.map_set(&the_pages.image_cache.by_id, e.id, e)
 	e.in_map = true
-	collections.array_append(&e.requests, r)
+	_ = collections.array_append(&e.requests, r)
 	r.entry = e
 	r.state = .Probing
 	entry_account(e)
@@ -837,7 +837,7 @@ image_element :: proc(p: ^Page, h: base.Handle) -> ^Img_Element {
 		el      = (memory.new(Img_Element, context.allocator) or_else nil)
 		el.node = h
 		el.distance = max(f32)
-		collections.map_set(&p.images.elements, h, el)
+		_ = collections.map_set(&p.images.elements, h, el)
 	}
 	el.held = true
 	element_update(p, el)
@@ -916,7 +916,7 @@ images_sync :: proc(p: ^Page) {
 					el      = (memory.new(Img_Element, context.allocator) or_else nil)
 					el.node = h
 					el.distance = max(f32)
-					collections.map_set(&pi.elements, h, el)
+					_ = collections.map_set(&pi.elements, h, el)
 				}
 				el.seen = pi.pass
 			}
@@ -924,7 +924,7 @@ images_sync :: proc(p: ^Page) {
 		gone := collections.array_make(base.Handle, 8, context.temp_allocator)
 
 		for _me0 in pi.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; el := _me0.value;
-			if !is_image_element(p.doc, h) || (look && el.seen != pi.pass && !el.held) { collections.array_append(&gone, h); continue }
+			if !is_image_element(p.doc, h) || (look && el.seen != pi.pass && !el.held) { _ = collections.array_append(&gone, h); continue }
 			element_update(p, el)
 		}
 
@@ -983,7 +983,7 @@ parse_srcset :: proc(srcset: string, allocator: Allocator = context.temp_allocat
 			}
 		}
 
-		if ok && u != "" { collections.array_append(&out, c) }
+		if ok && u != "" { _ = collections.array_append(&out, c) }
 	}
 
 	return collections.array_to_slice(&out)
@@ -1054,13 +1054,13 @@ choose_candidate :: proc(cands: []Candidate, size: f32, dppx: f32) -> (Candidate
 srcset_choose :: proc(p: ^Page, srcset, sizes, src: string, has_src: bool, env: css.Media_Env) -> (Candidate, bool) {
 	cands := collections.array_make(Candidate, 0, context.temp_allocator)
 
-	for c in parse_srcset(srcset) { collections.array_append(&cands, c) }
+	for c in parse_srcset(srcset) { _ = collections.array_append(&cands, c) }
 
 	has_1x, has_w := false, false
 
 	for c in collections.array_to_slice(&cands) { if c.has_w { has_w = true }; if !c.has_w && c.density == 1 { has_1x = true } }
 
-	if has_src && strings.trim_space(src) != "" && !has_1x && !has_w { collections.array_append(&cands, Candidate { url = src, density = 1 }) }
+	if has_src && strings.trim_space(src) != "" && !has_1x && !has_w { _ = collections.array_append(&cands, Candidate { url = src, density = 1 }) }
 	return choose_candidate(collections.array_to_slice(&cands), source_size(p, sizes, env), f32(env.dppx > 0 ?env.dppx: 1))
 }
 
@@ -1151,9 +1151,9 @@ selection_signature :: proc(p: ^Page, el: ^Img_Element, env: css.Media_Env) -> s
 
 		for name in names {
 			v, ok := dom.get_attribute(d, h, name)
-			strings.builder_write_string(b, ok ?"1": "0")
-			strings.builder_write_string(b, v)
-			strings.builder_write_byte(b, 0)
+			_, _ = strings.builder_write_string(b, ok ?"1": "0")
+			_, _ = strings.builder_write_string(b, v)
+			_ = strings.builder_write_byte(b, 0)
 			found ||= ok && name != "src" && name != "crossorigin" && name != "loading" && name != "type"
 		}
 
@@ -1164,13 +1164,13 @@ selection_signature :: proc(p: ^Page, el: ^Img_Element, env: css.Media_Env) -> s
 	if parent := dom.get(d, n.parent); parent != nil && parent.kind == .Element && parent.name == "picture" {
 		for c := parent.first_child; c != base.NIL_HANDLE && c != el.node; c = dom.get(d, c).next {
 			if cn := dom.get(d, c); cn.kind == .Element && cn.name == "source" {
-				strings.builder_write_string(&b, "|s")
+				_, _ = strings.builder_write_string(&b, "|s")
 				responsive ||= add(&b, d, c, []string {"srcset", "sizes", "media", "type"})
 			}
 		}
 	}
-	strings.builder_write_string(&b, p.env.location.href)
-	if responsive { fmt.write(&b, "|{}|{}|{}", env.width, env.height, env.dppx) }
+	_, _ = strings.builder_write_string(&b, p.env.location.href)
+	if responsive { _, _ = fmt.write(&b, "|{}|{}|{}", env.width, env.height, env.dppx) }
 	return strings.to_string(&b)
 }
 
@@ -1315,7 +1315,7 @@ element_settle :: proc(p: ^Page, el: ^Img_Element) {
 queue_element_event :: proc(p: ^Page, node: base.Handle, type: string, media_error: bool = false) {
 	images_init(p)
 	images_adopt_document(p) // (the queue is of this document: an adoption later would drop it)
-	collections.array_append(&p.images.events, Pending_Image_Event {node, (strings.clone(type, context.allocator) or_else ""), media_error})
+	_ = collections.array_append(&p.images.events, Pending_Image_Event {node, (strings.clone(type, context.allocator) or_else ""), media_error})
 	if p.images.event_timer != base.NIL_HANDLE do return
 	p.images.event_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 			p := (^Page)(data)
@@ -1370,7 +1370,7 @@ images_watched :: proc(p: ^Page, allocator: Allocator = context.temp_allocator) 
 	if !p.images.ready do return collections.array_to_slice(&out)
 
 	for _me0 in p.images.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; el := _me0.value;
-		if el.lazy_wait || (el.current != nil && el.current.state == .Queued) || (el.pending != nil && el.pending.state == .Queued) { collections.array_append(&out, h) }
+		if el.lazy_wait || (el.current != nil && el.current.state == .Queued) || (el.pending != nil && el.pending.state == .Queued) { _ = collections.array_append(&out, h) }
 	}
 
 	return collections.array_to_slice(&out)
@@ -1452,7 +1452,7 @@ css_url_absolute :: proc(p: ^Page, written: string) -> (string, bool) {
 @(private)
 css_base_note :: proc(pi: ^Page_Images, written, base_url: string) {
 	if collections.map_has(&pi.css_bases, written) do return
-	collections.map_set(&pi.css_bases, (strings.clone(written, context.allocator) or_else ""), (strings.clone(base_url, context.allocator) or_else ""))
+	_ = collections.map_set(&pi.css_bases, (strings.clone(written, context.allocator) or_else ""), (strings.clone(base_url, context.allocator) or_else ""))
 }
 
 // After a style pass: the URLs of background images in use (on elements that are rendered) get requests; those no
@@ -1505,7 +1505,7 @@ css_images_sync :: proc(p: ^Page) {
 
 	stale := collections.array_make(string, 4, context.temp_allocator)
 
-	for _me0 in pi.css_urls.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.map_has(&used, k) { collections.array_append(&stale, k) } }
+	for _me0 in pi.css_urls.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.map_has(&used, k) { _ = collections.array_append(&stale, k) } }
 
 	for k in collections.array_to_slice(&stale) {
 		r   := (collections.map_get(&pi.css_urls, k) or_else {})
@@ -1530,19 +1530,19 @@ css_note_element :: proc(c: ^style.Computed, used: ^collections.Map(string, bool
 			for im in list { if im.kind == .Url && im.url != "" { some = true; break } }
 
 			if len(list) == 0 || collections.map_has(seen, raw_data(list)) do continue
-			collections.map_set(seen, raw_data(list), true)
+			_ = collections.map_set(seen, raw_data(list), true)
 
-			for im in list { if im.kind == .Url && im.url != "" { collections.map_set(used, im.url, true) } }
+			for im in list { if im.kind == .Url && im.url != "" { _ = collections.map_set(used, im.url, true) } }
 		}
 
 		// cursor images: the candidate for the screen's density (browser/page_cursor.odin shows them)
 		if len(c.cursor_images) > 0 {
 			some = true
 			if collections.map_has(seen, raw_data(c.cursor_images)) do return
-			collections.map_set(seen, raw_data(c.cursor_images), true)
+			_ = collections.map_set(seen, raw_data(c.cursor_images), true)
 
 			for img in c.cursor_images {
-				if src, ok := style.cursor_image_pick(img, dppx); ok && src.url != "" { collections.map_set(used, src.url, true) }
+				if src, ok := style.cursor_image_pick(img, dppx); ok && src.url != "" { _ = collections.map_set(used, src.url, true) }
 			}
 		}
 		return
@@ -1566,7 +1566,7 @@ css_user_set :: proc(pi: ^Page_Images, h: base.Handle, uses: bool) -> (had: bool
 	}
 	if had == uses do return
 
-	for pi.css_users.count <= word { collections.array_append(&pi.css_users, 0) }
+	for pi.css_users.count <= word { _ = collections.array_append(&pi.css_users, 0) }
 
 	if uses {
 		pi.css_users.data[word] |= mask
@@ -1588,7 +1588,7 @@ css_images_request :: proc(p: ^Page, used: collections.Map(string, bool)) {
 		abs      := resolve_against(written, base_url) or_continue
 		r        := page_request(p, abs, .No_Cors, .Include, true)
 		memory.free_string(abs, context.allocator)
-		collections.map_set(&pi.css_urls, (strings.clone(written, context.allocator) or_else ""), r)
+		_ = collections.map_set(&pi.css_urls, (strings.clone(written, context.allocator) or_else ""), r)
 	}
 }
 
@@ -1609,7 +1609,7 @@ guest_decode_start :: proc(p: ^Page, bytes: []byte, owner: u32) -> u64 {
 	j    := images.job_make(.Decode, blob, o, 0)
 	images.blob_release(blob)
 	if id := images.submit(p.images.port, j); id != 0 {
-		collections.array_append(&p.images.guest, Guest_Decode {job = id, promise = pr, .owner}) // (the result comes on this loop: after this)
+		_ = collections.array_append(&p.images.guest, Guest_Decode {job = id, promise = pr, .owner}) // (the result comes on this loop: after this)
 	} else {
 		promise_reject(p, pr, WEB_ERR_NOT_SUPPORTED, "the image decoder is unavailable")
 	}
@@ -1686,7 +1686,7 @@ svg_raster_done :: proc(e: ^Cache_Entry, j: ^images.Job) {
 		return
 	}
 	the_pages.image_cache.next_id += 1
-	collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = j.image.width, h = j.image.height, image = j.image, last_shown = the_pages.image_cache.epoch})
+	_ = collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = j.image.width, h = j.image.height, image = j.image, last_shown = the_pages.image_cache.epoch})
 	j.image = nil
 	keep   := max(the_pages.image_cache.settings.svg_max_rasters, 1)
 
@@ -1695,7 +1695,7 @@ svg_raster_done :: proc(e: ^Cache_Entry, j: ^images.Job) {
 
 		for r, i in collections.array_to_slice(&e.rasters) { if r.last_shown < e.rasters.data[oldest].last_shown { oldest = i } }
 
-		collections.array_append(&the_pages.image_cache.evicted, e.rasters.data[oldest].id)
+		_ = collections.array_append(&the_pages.image_cache.evicted, e.rasters.data[oldest].id)
 		images.image_destroy(e.rasters.data[oldest].image)
 		collections.ordered_remove(&e.rasters, oldest)
 	}
@@ -1712,7 +1712,7 @@ svg_drop_rasters :: proc(e: ^Cache_Entry, unshown_only: bool) {
 	for i := 0; i < e.rasters.count; {
 		r := e.rasters.data[i]
 		if unshown_only && r.last_shown == the_pages.image_cache.epoch { i += 1; continue }
-		collections.array_append(&the_pages.image_cache.evicted, r.id)
+		_ = collections.array_append(&the_pages.image_cache.evicted, r.id)
 		images.image_destroy(r.image)
 		collections.ordered_remove(&e.rasters, i)
 	}
@@ -1883,7 +1883,7 @@ frame_pixels :: proc(id: u64, now_ms: f64, want_w, want_h: int, priority: i32 = 
 // Ids whose pixels went away (evicted, or the entry died) since the last call: the painter releases their textures.
 images_drain_evicted :: proc(out: ^collections.Array(u64)) {
 	if !the_pages.image_cache.ready do return
-	collections.append_slice(out, collections.array_to_slice(&the_pages.image_cache.evicted))
+	_ = collections.append_slice(out, collections.array_to_slice(&the_pages.image_cache.evicted))
 	collections.array_clear(&the_pages.image_cache.evicted)
 }
 
@@ -1891,7 +1891,13 @@ images_drain_evicted :: proc(out: ^collections.Array(u64)) {
 Image_Stats :: struct { entries, bytes, limit: int, decoder: images.Decoder_Stats, started, shared, elements, requests: int }
 
 images_stats :: proc(p: ^Page) -> Image_Stats {
-	s := Image_Stats {entries = the_pages.image_cache.by_id.count, bytes = the_pages.image_cache.bytes, limit = the_pages.image_cache.limit, decoder = images.decoder_stats()}
+	s := images_page_stats(p)
+	s.decoder = images.decoder_stats()
+	return s
+}
+
+images_page_stats :: proc(p: ^Page) -> Image_Stats {
+	s := Image_Stats {entries = the_pages.image_cache.by_id.count, bytes = the_pages.image_cache.bytes, limit = the_pages.image_cache.limit}
 	if p != nil && p.images.ready {
 		s.started, s.shared    = p.images.started, p.images.shared
 		s.elements, s.requests = p.images.elements.count, p.images.requests.count
@@ -1915,7 +1921,7 @@ element_decode :: proc(p: ^Page, el: ^Img_Element, owner: u32) -> u64 {
 		promise_reject(p, pr, WEB_ERR_ENCODING, "the image has no source")
 		return pr
 	}
-	collections.array_append(&el.decodes, pr)
+	_ = collections.array_append(&el.decodes, pr)
 	element_settle(p, el)
 	return pr
 }
@@ -1968,14 +1974,14 @@ canvas_image_pixels :: proc(p: ^Page, node: base.Handle) -> Canvas_Pixels {
 		img, _, err := images.decode_now(e.blob.bytes, o)
 		if err != .None || img == nil || len(img.frames) == 0 { images.image_destroy(img); return Canvas_Pixels { status = .Broken } }
 		the_pages.image_cache.next_id += 1
-		collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = img.width, h = img.height, image = img, last_shown = the_pages.image_cache.epoch})
+		_ = collections.array_append(&e.rasters, Svg_Raster {id = the_pages.image_cache.next_id, w = img.width, h = img.height, image = img, last_shown = the_pages.image_cache.epoch})
 
 		for e.rasters.count > max(s.svg_max_rasters, 1) {
 			oldest := 0
 
 			for ras, i in collections.array_to_slice(&e.rasters) { if ras.last_shown < e.rasters.data[oldest].last_shown { oldest = i } }
 
-			collections.array_append(&the_pages.image_cache.evicted, e.rasters.data[oldest].id)
+			_ = collections.array_append(&the_pages.image_cache.evicted, e.rasters.data[oldest].id)
 			images.image_destroy(e.rasters.data[oldest].image)
 			collections.ordered_remove(&e.rasters, oldest)
 		}

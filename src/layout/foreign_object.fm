@@ -69,23 +69,23 @@ foreign_frames :: proc(c: ^Ctx, stack: ^collections.Array(Frame), svg: i32, g: F
 	walk  := collections.array_make(base.Handle, 16, context.temp_allocator)
 	n     := dom.get(c.d, root)
 
-	for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&walk, ch) }
+	for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { _ = collections.append(&walk, ch) }
 
 	for walk.count > 0 {
 		h := (collections.pop(&walk) or_else {})
 		x := dom.get(c.d, h)
 		if x == nil || x.kind != .Element do continue
-		if x.name == "foreignobject" { collections.append(&found, h); continue }
+		if x.name == "foreignobject" { _ = collections.append(&found, h); continue }
 		if !svg_drawn_container(x.name) do continue
 
-		for ch := x.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&walk, ch) }
+		for ch := x.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { _ = collections.append(&walk, ch) }
 	}
 
 	sb    := &c.l.boxes.data[svg]
 	depth := c.l.cold.data[svg].depth
 
 	for i := found.count - 1; i >= 0; i -= 1 {
-		collections.append(stack, Frame {kind = .Foreign, node = found.data[i], parent = svg, mode = .Block, cb = svg, fcb = g.fcb, .depth,
+		_ = collections.append(stack, Frame {kind = .Foreign, node = found.data[i], parent = svg, mode = .Block, cb = svg, fcb = g.fcb, .depth,
 				ifc = i32(i), deco_box = NONE, font_el = root, fi = sb.fi})
 	}
 }
@@ -147,7 +147,7 @@ visit_foreign :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame) {
 	if bi >= i32(c.l.boxes.count) || c.l.boxes.data[bi].node != f.node do return
 	c.l.boxes.data[bi].flags += {.Foreign}
 	fo.box = bi
-	collections.append(&c.l.foreign_objects, fo)
+	_ = collections.append(&c.l.foreign_objects, fo)
 }
 
 // What SVG makes of foreign object `h` of the <svg> box `svg`. false: it draws nothing (no size, hidden by an
@@ -392,12 +392,12 @@ foreign_filters :: proc(d: ^dom.Document, cur: base.Handle, cs: ^style.Computed,
 	for op in cs.filter {
 		switch op.kind {
 		case .Url: if id := ref_id(d, cur, "filter", op.url); id != "" { filter_chain(d, dom.find_by_id(d, id), k, out) }
-		case .Blur: collections.append(out, style.Filter_Op {kind = .Blur, v = op.v / k})
+		case .Blur: _ = collections.append(out, style.Filter_Op {kind = .Blur, v = op.v / k})
 		case .Drop_Shadow:
 			s := op
 			s.shadow.x, s.shadow.y, s.shadow.blur, s.shadow.spread = op.shadow.x / k, op.shadow.y / k, op.shadow.blur / k, op.shadow.spread / k
-			collections.append(out, s)
-		case .Brightness, .Contrast, .Grayscale, .Hue_Rotate, .Invert, .Opacity, .Saturate, .Sepia: collections.append(out, op)
+			_ = collections.append(out, s)
+		case .Brightness, .Contrast, .Grayscale, .Hue_Rotate, .Invert, .Opacity, .Saturate, .Sepia: _ = collections.append(out, op)
 		}
 	}
 }
@@ -434,26 +434,26 @@ filter_chain :: proc(d: ^dom.Document, h: base.Handle, k: f32, out: ^collections
 		case "fegaussianblur":
 			v, count := numbers(d, ch, "stddeviation")
 			if count == 0 do return
-			collections.append(&ops, style.Filter_Op {kind = .Blur, v = f32(max(v[0], count > 1 ?v[1]: v[0], 0)) / k})
+			_ = collections.append(&ops, style.Filter_Op {kind = .Blur, v = f32(max(v[0], count > 1 ?v[1]: v[0], 0)) / k})
 		case "fecolormatrix":
 			t, _     := dom.get_attribute(d, ch, "type")
 			v, count := numbers(d, ch, "values")
 			switch strings.trim_space(t) {
-			case "saturate": collections.append(&ops, style.Filter_Op {kind = .Saturate, v = count > 0 ?f32(v[0]): 1})
-			case "hueRotate": collections.append(&ops, style.Filter_Op {kind = .Hue_Rotate, v = count > 0 ?f32(v[0]) * 3.14159265358979323846 / 180: 0})
+			case "saturate": _ = collections.append(&ops, style.Filter_Op {kind = .Saturate, v = count > 0 ?f32(v[0]): 1})
+			case "hueRotate": _ = collections.append(&ops, style.Filter_Op {kind = .Hue_Rotate, v = count > 0 ?f32(v[0]) * 3.14159265358979323846 / 180: 0})
 			case: return
 			}
 		case "fecomponenttransfer":
 			slope, ok := linear_transfer(d, ch)
 			if !ok do return
-			collections.append(&ops, style.Filter_Op {kind = .Brightness, v = slope})
+			_ = collections.append(&ops, style.Filter_Op {kind = .Brightness, v = slope})
 		case: return
 		}
 		r, has_result := dom.get_attribute(d, ch, "result")
 		prev = has_result ?r: ""
 	}
 
-	collections.append_slice(out, collections.to_slice(&ops))
+	_ = collections.append_slice(out, collections.to_slice(&ops))
 }
 
 // The slope of an feComponentTransfer whose red, green and blue are one linear function without intercept and whose
@@ -654,16 +654,16 @@ clip_polygon :: proc(c: ^Ctx, h: base.Handle, to_local: Matrix, bbox: [4]f32) ->
 	for s in collections.to_slice(&flat.subs) {
 		if s.end - s.start < 3 do continue
 
-		for i in s.start..<s.end { collections.append(&pts, pt(flat.pts.data[i])) }
+		for i in s.start..<s.end { _ = collections.append(&pts, pt(flat.pts.data[i])) }
 
-		collections.append(&pts, pt(flat.pts.data[s.start]))
-		if pts.count > s.end - s.start + 1 { collections.append(&pts, pts.data[0]) } // back to the first subpath's start
+		_ = collections.append(&pts, pt(flat.pts.data[s.start]))
+		if pts.count > s.end - s.start + 1 { _ = collections.append(&pts, pts.data[0]) } // back to the first subpath's start
 		if pts.count > FOREIGN_CLIP_MAX_POINTS do break
 	}
 
 	if pts.count == 0 {
 		// nothing to draw in: an empty polygon
-		collections.append_slice(&pts, [][2]style.Length {pt({0, 0}), pt({0, 0}), pt({0, 0})})
+		_ = collections.append_slice(&pts, [][2]style.Length {pt({0, 0}), pt({0, 0}), pt({0, 0})})
 	}
 	cp.points = collections.to_slice(&pts)
 	return cp
@@ -696,8 +696,8 @@ clip_intersect :: proc(c: ^Ctx, inner, outer: ^style.Clip_Path) -> ^style.Clip_P
 		for j in 0..<pts.count {
 			p, q   := pts.data[j], pts.data[(j + 1) % pts.count]
 			dp, dq := sign * cross(a, b, p), sign * cross(a, b, q)
-			if dp >= 0 { collections.append(&next, p) }
-			if (dp >= 0) != (dq >= 0) { collections.append(&next, p + (q - p) * (dp / (dp - dq))) }
+			if dp >= 0 { _ = collections.append(&next, p) }
+			if (dp >= 0) != (dq >= 0) { _ = collections.append(&next, p + (q - p) * (dp / (dp - dq))) }
 		}
 
 		pts, next = next, pts
@@ -721,7 +721,7 @@ clip_vertices :: proc(cp: ^style.Clip_Path) -> collections.Array(Vec2) {
 
 	for p in cp.points {
 		q := Vec2 {p.x.v, p.y.v}
-		if out.count == 0 || out.data[out.count - 1] != q { collections.append(&out, q) }
+		if out.count == 0 || out.data[out.count - 1] != q { _ = collections.append(&out, q) }
 	}
 
 	for out.count > 1 && out.data[0] == out.data[out.count - 1] { (collections.pop(&out) or_else {}) }

@@ -128,7 +128,7 @@ props_init :: proc() {
 				for field in group_type(g).fields {
 					if g == .Main && len(field.name) >= 6 && field.name[len(field.name) - 6:] == "_group" { continue } // (Main: the group pointers)
 					field_type := type_info(field.type)
-					collections.array_append(&computed_fields, Computed_Field {group = g, offset = uintptr(field.offset), size = field_type.size, ti = field_type, plain = is_plain(field_type), name = field.name})
+					_ = collections.array_append(&computed_fields, Computed_Field {group = g, offset = uintptr(field.offset), size = field_type.size, ti = field_type, plain = is_plain(field_type), name = field.name})
 				}
 			}
 

@@ -369,13 +369,13 @@ inv_free :: proc(ix: ^Inv_Index) {
 
 @(private = "file")
 merge :: proc(ix: ^Inv_Index, m: ^collections.Map(string, Reach), key: string, r: Reach) {
-	if old, ok := collections.map_get(m, key); ok { collections.map_set(m, key, reach_union(ix.keys, old, r)); return }
-	collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), r)
+	if old, ok := collections.map_get(m, key); ok { _ = collections.map_set(m, key, reach_union(ix.keys, old, r)); return }
+	_ = collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), r)
 }
 
 @(private = "file")
 flag :: proc(m: ^collections.Map(string, bool), key: string) {
-	if !collections.map_has(m, key) { collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), true) }
+	if !collections.map_has(m, key) { _ = collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), true) }
 }
 
 @(private = "file")
@@ -568,7 +568,7 @@ nth_of_add :: proc(ix: ^Inv_Index, list: ^css.Selector_List, back: bool, depth: 
 		}
 	}
 	keyed_add(ix, &of.reach, comp, total)
-	collections.array_append(&ix.nth_of, of)
+	_ = collections.array_append(&ix.nth_of, of)
 	return true
 }
 
@@ -616,9 +616,9 @@ local_reads :: proc(list: css.Selector_List, reads: ^collections.Map(string, boo
 		for &s in c.compounds[0].simples {
 			#partial switch s.kind {
 			case .Type, .Universal:
-			case .Class: collections.map_set(reads, "class", true)
-			case .Id: collections.map_set(reads, "id", true)
-			case .Attribute: collections.map_set(reads, s.name, true)
+			case .Class: _ = collections.map_set(reads, "class", true)
+			case .Id: _ = collections.map_set(reads, "id", true)
+			case .Attribute: _ = collections.map_set(reads, s.name, true)
 			case .Pseudo_Class:
 				if (s.pseudo != .Not && s.pseudo != .Is && s.pseudo != .Where) || s.list == nil || !local_reads(s.list^, reads, depth + 1) { return false }
 			case: return false
@@ -655,8 +655,8 @@ analyze_simple :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 			attr_dep(ix, s.name, total, true)
 		} else {
 			merge(ix, &ix.by_attr, s.name, total)
-			if !collections.map_has(&ix.attr_tests, s.name) { collections.map_set(&ix.attr_tests, (strings.clone(s.name, context.allocator) or_else ""), collections.array_make(Attr_Test, 2, context.allocator)) }
-			collections.array_append(collections.get_ptr(&ix.attr_tests, s.name), Attr_Test {s, total})
+			if !collections.map_has(&ix.attr_tests, s.name) { _ = collections.map_set(&ix.attr_tests, (strings.clone(s.name, context.allocator) or_else ""), collections.array_make(Attr_Test, 2, context.allocator)) }
+			_ = collections.array_append(collections.get_ptr(&ix.attr_tests, s.name), Attr_Test {s, total})
 		}
 		return true
 	case .Nesting:
@@ -708,7 +708,7 @@ analyze_simple :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 						if ok { ha.exact, ha.child_only, ha.chain, ha.cx, ha.arg = true, c.leading == .Child && len(c.compounds) == 1, len(c.compounds) > 1, c, last }
 					}
 				}
-				collections.array_append(&ix.has_anchors, ha)
+				_ = collections.array_append(&ix.has_anchors, ha)
 			} else {
 				analyze_list(ix, s.list, total, true, depth)
 			}
@@ -872,9 +872,9 @@ key_sets_union :: proc(ks: ^Key_Sets, x, y: u32) -> u32 {
 	defer sync.mutex_unlock(&ks.mu)
 	pair := u64(min(x, y)) << 32 | u64(max(x, y))
 	if n, ok := collections.map_get(&ks.unions, pair); ok { return n }
-	collections.array_append(&ks.sets, Key_Set {left = x, right = y})
+	_ = collections.array_append(&ks.sets, Key_Set {left = x, right = y})
 	n := u32(ks.sets.count)
-	collections.map_set(&ks.unions, pair, n)
+	_ = collections.map_set(&ks.unions, pair, n)
 	return n
 }
 
@@ -886,7 +886,7 @@ key_set_each :: proc(ks: ^Key_Sets, n: u32, user: rawptr, each: proc(user: rawpt
 	if n == 0 || int(n) > ks.sets.count do return
 	seen  := (memory.make_slice(bool, ks.sets.count + 1, context.temp_allocator) or_else nil) // (the unions share their parts)
 	stack := collections.array_make(u32, 64, context.temp_allocator)
-	collections.array_append(&stack, n)
+	_ = collections.array_append(&stack, n)
 
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
@@ -894,7 +894,7 @@ key_set_each :: proc(ks: ^Key_Sets, n: u32, user: rawptr, each: proc(user: rawpt
 		seen[x] = true
 		s      := ks.sets.data[x - 1]
 		if s.left == 0 { each(user, s.key); continue }
-		collections.append_slice(&stack, []u32 {s.left, s.right})
+		_ = collections.append_slice(&stack, []u32 {s.left, s.right})
 	}
 }
 
@@ -951,9 +951,9 @@ subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
 	key_sets_init(ks)
 	if n, ok := collections.map_get(&ks.single[best.kind], best.name); ok { return n }
 	name := (strings.clone(best.name, base.arena_allocator(&ks.arena)) or_else "")
-	collections.array_append(&ks.sets, Key_Set {key = {best.kind, name}})
+	_ = collections.array_append(&ks.sets, Key_Set {key = {best.kind, name}})
 	n := u32(ks.sets.count)
-	collections.map_set(&ks.single[best.kind], name, n)
+	_ = collections.map_set(&ks.single[best.kind], name, n)
 	return n
 }
 
@@ -1027,8 +1027,8 @@ Members_Index :: struct {
 @(private = "file")
 members_index_add :: proc(x: ^Members_Index, ha: ^Has_Anchor) {
 	put :: proc(m: ^collections.Map(string, collections.Array(^Has_Anchor)), key: string, ha: ^Has_Anchor) {
-		if !collections.map_has(m, key) { collections.map_set(m, key, collections.array_make(^Has_Anchor, 0, context.temp_allocator)) }
-		collections.array_append(collections.get_ptr(m, key), ha)
+		if !collections.map_has(m, key) { _ = collections.map_set(m, key, collections.array_make(^Has_Anchor, 0, context.temp_allocator)) }
+		_ = collections.array_append(collections.get_ptr(m, key), ha)
 	}
 	// (the rarest kind of key the compound has)
 	best: ^css.Simple
@@ -1042,7 +1042,7 @@ members_index_add :: proc(x: ^Members_Index, ha: ^Has_Anchor) {
 		}
 	}
 
-	if best == nil { collections.array_append(&x.any, ha); return }
+	if best == nil { _ = collections.array_append(&x.any, ha); return }
 	#partial switch best.kind {
 	case .Id: put(&x.by_id, best.name, ha)
 	case .Class: put(&x.by_class, best.name, ha)
@@ -1108,10 +1108,10 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 		s := (^Scan)(user)
 		s.ix.members_tested += len(list)
 
-		for ha in list { if matches_compound(s.mc, h, ha.arg) { collections.map_set(&ha.members.set, h, {}) } }
+		for ha in list { if matches_compound(s.mc, h, ha.arg) { _ = collections.map_set(&ha.members.set, h, {}) } }
 	}
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
-	collections.array_append(&stack, doc.root)
+	_ = collections.array_append(&stack, doc.root)
 
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
@@ -1119,13 +1119,13 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 		if n == nil do continue
 		if n.kind == .Element { members_candidates(&keys, h, n, &scan, test) }
 
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { _ = collections.array_append(&stack, ch) }
 	}
 
 	for &ha in collections.array_to_slice(&ix.has_anchors) {
 		if !ha.exact || ha.first_mask == 0 do continue
 
-		for _me0 in ha.members.set.entries { if _me0.state != .Occupied do continue; x := _me0.key; if chain_head_above(&mc, doc, &ha, dom.get(doc, x).parent) { collections.map_set(&ha.members.held, x, {}) } }
+		for _me0 in ha.members.set.entries { if _me0.state != .Occupied do continue; x := _me0.key; if chain_head_above(&mc, doc, &ha, dom.get(doc, x).parent) { _ = collections.map_set(&ha.members.held, x, {}) } }
 	}
 }
 

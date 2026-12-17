@@ -435,18 +435,18 @@ win_make_credential :: proc(_: ^Platform, rq: ^Make_Request, out: ^Credential, a
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
 	t^    = 1
-	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("hmac-secret"), size_of(BOOL), t }) }
+	if o.ext.hmac_create_secret { _ = collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("hmac-secret"), size_of(BOOL), t }) }
 	if o.ext.cred_protect != .None && v >= 2 {
 		cp, _ := memory.new(WEBAUTHN_CRED_PROTECT_EXTENSION_IN, a)
 		cp^    = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ?1: 0}
-		collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
+		_ = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
 	}
 	if o.ext.has_cred_blob && v >= 3 {
 		cb, _ := memory.new(WEBAUTHN_CRED_BLOB_EXTENSION, a)
 		cb^    = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
-		collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
+		_ = collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
 	}
-	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t }) }
+	if o.ext.min_pin_length && v >= 3 { _ = collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t }) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 && o.resident_key != .Discouraged {
 		opt.dwLargeBlobSupport = o.ext.large_blob_support == .Required ?1: 2
@@ -535,7 +535,7 @@ win_get_assertion :: proc(_: ^Platform, rq: ^Get_Request, out: ^Credential, allo
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
 	t^    = 1
-	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("credBlob"), size_of(BOOL), t }) }
+	if o.ext.get_cred_blob && v >= 3 { _ = collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("credBlob"), size_of(BOOL), t }) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 {
 		if o.ext.large_blob_read { opt.dwCredLargeBlobOperation = LARGE_BLOB_OPERATION_GET }

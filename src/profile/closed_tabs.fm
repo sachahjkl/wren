@@ -66,18 +66,18 @@ closed_item_destroy :: proc(item: Closed_Item) {
 // (pure: closed_tabs_test.odin)
 closed_serialize :: proc(items: []Closed_Item, max_url_bytes: int, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, CLOSED_HEADER)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, CLOSED_HEADER)
+	_ = strings.builder_write_byte(&sb, '\n')
 
 	for it in items {
 		if len(it.address) > max_url_bytes do continue
-		fmt.write(&sb, "{}{}\t{}\t{}\t{}\t", CLOSED_ITEM_TAG, int(it.kind), it.at_ms, it.index, it.tabs)
+		_, _ = fmt.write(&sb, "{}{}\t{}\t{}\t{}\t", CLOSED_ITEM_TAG, int(it.kind), it.at_ms, it.index, it.tabs)
 		base.field_escape(&sb, it.address)
-		strings.builder_write_byte(&sb, '\t')
+		_ = strings.builder_write_byte(&sb, '\t')
 		base.field_escape(&sb, it.title)
-		strings.builder_write_byte(&sb, '\n')
-		strings.builder_write_string(&sb, it.text)
-		if !strings.has_suffix(it.text, "\n") { strings.builder_write_byte(&sb, '\n') }
+		_ = strings.builder_write_byte(&sb, '\n')
+		_, _ = strings.builder_write_string(&sb, it.text)
+		if !strings.has_suffix(it.text, "\n") { _ = strings.builder_write_byte(&sb, '\n') }
 	}
 
 	return strings.to_string(&sb)
@@ -103,7 +103,7 @@ closed_parse :: proc(text: string) -> collections.Array(Closed_Item) {
 		index, i_ok := strconv.parse_int(f[3])
 		tabs, t_ok  := strconv.parse_int(f[4])
 		if !k_ok || !a_ok || !i_ok || !t_ok || kind < 0 || kind > int(max(Closed_Kind)) { continue }
-		collections.array_append(&items, Closed_Item {kind = Closed_Kind(kind), .at_ms, .index, .tabs, address = base.field_unescape(f[5]),
+		_ = collections.array_append(&items, Closed_Item {kind = Closed_Kind(kind), .at_ms, .index, .tabs, address = base.field_unescape(f[5]),
 				title = base.field_unescape(f[6]), text = (strings.clone(chunk[end + 1:], context.allocator) or_else "")})
 	}
 
@@ -137,7 +137,7 @@ closed_cap :: proc(items: ^collections.Array(Closed_Item), max_items, max_sessio
 }
 
 closed_append :: proc(c: ^Closed_Tabs, item: Closed_Item, max_items, max_sessions: int) {
-	collections.array_append(&c.items, item)
+	_ = collections.array_append(&c.items, item)
 	closed_cap(&c.items, max_items, max_sessions)
 	c.dirty = true
 }

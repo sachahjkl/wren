@@ -39,8 +39,8 @@ css_text_of :: proc(vs: []css.Value) -> string {
 	for i in 0..<len(s) {
 		ch := s[i]
 		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { space = strings.builder_len(&b) > 0; continue }
-		if space { strings.builder_write_byte(&b, ' '); space = false }
-		strings.builder_write_byte(&b, ch)
+		if space { _ = strings.builder_write_byte(&b, ' '); space = false }
+		_ = strings.builder_write_byte(&b, ch)
 	}
 
 	return strings.to_string(&b)
@@ -51,7 +51,7 @@ css_text_of :: proc(vs: []css.Value) -> string {
 block_set :: proc(block: ^collections.Array(Style_Decl), d: Style_Decl) {
 	for &x in collections.array_to_slice(block) { if x.name == d.name { x.value, x.important = d.value, d.important; return } }
 
-	collections.array_append(block, d)
+	_ = collections.array_append(block, d)
 }
 
 // The declarations of CSS text, expanded and validated.
@@ -164,8 +164,8 @@ decl_cache_put :: proc(dc: ^Decl_Cache, cap: int, text: string, block: []Style_D
 	for d, i in block { e.decls[i] = Style_Decl { name = (strings.clone(d.name, context.allocator) or_else ""), value = (strings.clone(d.value, context.allocator) or_else ""), important = d.important } }
 
 	if dc.entries.count < cap {
-		collections.array_append(&dc.entries, e)
-		collections.map_set(&dc.index, e.text, dc.entries.count - 1)
+		_ = collections.array_append(&dc.entries, e)
+		_ = collections.map_set(&dc.index, e.text, dc.entries.count - 1)
 		return
 	}
 
@@ -180,7 +180,7 @@ decl_cache_put :: proc(dc: ^Decl_Cache, cap: int, text: string, block: []Style_D
 	collections.map_remove(&dc.index, dc.entries.data[victim].text)
 	decl_entry_free(&dc.entries.data[victim])
 	dc.entries.data[victim] = e
-	collections.map_set(&dc.index, e.text, victim)
+	_ = collections.map_set(&dc.index, e.text, victim)
 }
 
 // The declarations kept for `text`, as a temporary copy the caller may change.
@@ -244,7 +244,7 @@ block_value :: proc(block: []Style_Decl, name: string) -> (value: string, import
 		if v == "" do return "", false
 		if i > 0 && im != imp do return "", false
 		imp = im
-		collections.array_append(&vals, v)
+		_ = collections.array_append(&vals, v)
 	}
 
 	// four sides: the shortest form (margin: 1px 2px)
@@ -296,18 +296,18 @@ block_text :: proc(block: []Style_Decl) -> string {
 			if v, im := block_value(block, sn); v != "" {
 				name, value, imp = sn, v, im
 
-				for lp in longs { collections.map_set(&done, style.prop_name(lp), true) }
+				for lp in longs { _ = collections.map_set(&done, style.prop_name(lp), true) }
 			}
 			break
 		}
 
-		collections.map_set(&done, d.name, true)
-		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
-		strings.builder_write_string(&b, name)
-		strings.builder_write_string(&b, ": ")
-		strings.builder_write_string(&b, value)
-		if imp { strings.builder_write_string(&b, " !important") }
-		strings.builder_write_byte(&b, ';')
+		_ = collections.map_set(&done, d.name, true)
+		if strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, ' ') }
+		_, _ = strings.builder_write_string(&b, name)
+		_, _ = strings.builder_write_string(&b, ": ")
+		_, _ = strings.builder_write_string(&b, value)
+		if imp { _, _ = strings.builder_write_string(&b, " !important") }
+		_ = strings.builder_write_byte(&b, ';')
 	}
 
 	return strings.to_string(&b)
@@ -425,7 +425,7 @@ api_host_inline_style_remove_property :: proc(c: ^Call, element: Api_Element, na
 			for lp in style.short_longhands(sh) { if remove_named(&block, style.prop_name(lp)) { removed = true } }
 		}
 	}
-	if !removed do return old, .None
+	if !removed do return old
 	return old, write_block(c, element, collections.array_to_slice(&block))
 }
 
@@ -581,7 +581,7 @@ css_shadows :: proc(list: []style.Shadow) -> string {
 		t := fmt.temp("{} {} {} {}", css_color(s.color), css_px(s.x), css_px(s.y), css_px(s.blur))
 		if s.spread != 0 { t = fmt.temp("{} {}", t, css_px(s.spread)) }
 		if s.inset { t = (strings.concatenate([]string { t, " inset" }, context.temp_allocator) or_else "") }
-		collections.array_append(&parts, t)
+		_ = collections.array_append(&parts, t)
 	}
 
 	return (strings.join(collections.array_to_slice(&parts), ", ", context.temp_allocator) or_else "")
@@ -612,7 +612,7 @@ css_font_family :: proc(list: []string) -> string {
 
 		for g in GENERIC_FAMILIES { if g == f { generic = true; break } }
 
-		if !generic && strings.contains(f, " ") { collections.array_append(&parts, fmt.temp("\"{}\"", f)) } else { collections.array_append(&parts, f) }
+		if !generic && strings.contains(f, " ") { _ = collections.array_append(&parts, fmt.temp("\"{}\"", f)) } else { _ = collections.array_append(&parts, f) }
 	}
 
 	return (strings.join(collections.array_to_slice(&parts), ", ", context.temp_allocator) or_else "")
@@ -797,12 +797,12 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "text-decoration-line":
 		if cs.text_decoration == {} do return "none"
 		parts := collections.array_make(string, 4, context.temp_allocator)
-		if .Underline in cs.text_decoration { collections.array_append(&parts, "underline") }
-		if .Overline in cs.text_decoration { collections.array_append(&parts, "overline") }
-		if .Line_Through in cs.text_decoration { collections.array_append(&parts, "line-through") }
-		if .Blink in cs.text_decoration { collections.array_append(&parts, "blink") }
-		if .Spelling_Error in cs.text_decoration { collections.array_append(&parts, "spelling-error") }
-		if .Grammar_Error in cs.text_decoration { collections.array_append(&parts, "grammar-error") }
+		if .Underline in cs.text_decoration { _ = collections.array_append(&parts, "underline") }
+		if .Overline in cs.text_decoration { _ = collections.array_append(&parts, "overline") }
+		if .Line_Through in cs.text_decoration { _ = collections.array_append(&parts, "line-through") }
+		if .Blink in cs.text_decoration { _ = collections.array_append(&parts, "blink") }
+		if .Spelling_Error in cs.text_decoration { _ = collections.array_append(&parts, "spelling-error") }
+		if .Grammar_Error in cs.text_decoration { _ = collections.array_append(&parts, "grammar-error") }
 		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "text-decoration-color": return css_color(cs.text_decoration_color)
 	case "text-decoration-style": return kw(cs.text_decoration_style)
@@ -816,8 +816,8 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "text-underline-position":
 		pos   := cs.text_underline_position
 		parts := collections.array_make(string, 2, context.temp_allocator)
-		if pos.place != .Auto { collections.array_append(&parts, kw(pos.place)) }
-		if pos.side != .Auto { collections.array_append(&parts, kw(pos.side)) }
+		if pos.place != .Auto { _ = collections.array_append(&parts, kw(pos.place)) }
+		if pos.side != .Auto { _ = collections.array_append(&parts, kw(pos.side)) }
 		return parts.count == 0 ?"auto": (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "text-decoration-skip-ink": return kw(cs.text_decoration_skip_ink)
 	case "text-decoration-skip-spaces":
@@ -849,7 +849,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "text-emphasis-skip":
 		parts := collections.array_make(string, 4, context.temp_allocator)
 
-		for k in style.Emphasis_Skip { if k in cs.text_emphasis_skip { collections.array_append(&parts, kw(k)) } }
+		for k in style.Emphasis_Skip { if k in cs.text_emphasis_skip { _ = collections.array_append(&parts, kw(k)) } }
 
 		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "-webkit-text-stroke-color": return css_color(style.stroke_color(cs))
@@ -899,7 +899,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		case .Items:
 			b := strings.builder_make(0, context.temp_allocator)
 
-			for it in cs.content.items { if it.kind == .Text { fmt.write(&b, "\"{}\"", it.text) } }
+			for it in cs.content.items { if it.kind == .Text { _, _ = fmt.write(&b, "\"{}\"", it.text) } }
 
 			return strings.to_string(&b)
 		}
@@ -920,14 +920,14 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		m4 := style.ops_matrix4(cs.transform, bw, bh)
 		if !style.m4_is_2d(m4, 0) {
 			b := strings.builder_make(0, context.temp_allocator)
-			strings.builder_write_string(&b, "matrix3d(")
+			_, _ = strings.builder_write_string(&b, "matrix3d(")
 
 			for v, i in m4 {
-				if i > 0 { strings.builder_write_string(&b, ", ") }
-				strings.builder_write_string(&b, css_num(v))
+				if i > 0 { _, _ = strings.builder_write_string(&b, ", ") }
+				_, _ = strings.builder_write_string(&b, css_num(v))
 			}
 
-			strings.builder_write_string(&b, ")")
+			_, _ = strings.builder_write_string(&b, ")")
 			return strings.to_string(&b)
 		}
 		m := style.ops_matrix(cs.transform, bw, bh)
@@ -1014,10 +1014,10 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 	case "text-decoration":
 		// (the shortest that says it: what has its initial value goes)
 		parts := collections.array_make(string, 4, context.temp_allocator)
-		if cs.text_decoration != {} { collections.array_append(&parts, get(cs, used, "text-decoration-line")) }
-		if cs.text_decoration_thickness.kind != .Auto { collections.array_append(&parts, get(cs, used, "text-decoration-thickness")) }
-		if cs.text_decoration_style != .Solid { collections.array_append(&parts, get(cs, used, "text-decoration-style")) }
-		if cs.text_decoration_color != cs.color { collections.array_append(&parts, get(cs, used, "text-decoration-color")) }
+		if cs.text_decoration != {} { _ = collections.array_append(&parts, get(cs, used, "text-decoration-line")) }
+		if cs.text_decoration_thickness.kind != .Auto { _ = collections.array_append(&parts, get(cs, used, "text-decoration-thickness")) }
+		if cs.text_decoration_style != .Solid { _ = collections.array_append(&parts, get(cs, used, "text-decoration-style")) }
+		if cs.text_decoration_color != cs.color { _ = collections.array_append(&parts, get(cs, used, "text-decoration-color")) }
 		return parts.count == 0 ?"none": (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "text-emphasis": return (strings.join([]string {get(cs, used, "text-emphasis-style"), get(cs, used, "text-emphasis-color")}, " ", context.temp_allocator) or_else "")
 	case "-webkit-text-stroke": return (strings.join([]string {get(cs, used, "-webkit-text-stroke-width"), get(cs, used, "-webkit-text-stroke-color")}, " ", context.temp_allocator) or_else "")
@@ -1026,12 +1026,12 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 		return fmt.temp("{} {} {} {} {} / {} {} {}", get(cs, used, "background-color"), get(cs, used, "background-image"), get(cs, used, "background-repeat"), get(cs, used, "background-attachment"), get(cs, used, "background-position"), get(cs, used, "background-size"), get(cs, used, "background-origin"), get(cs, used, "background-clip"))
 	case "font":
 		parts := collections.array_make(string, 4, context.temp_allocator)
-		if st := get(cs, used, "font-style"); st != "normal" { collections.array_append(&parts, st) }
-		if w := get(cs, used, "font-weight"); w != "400" { collections.array_append(&parts, w) }
+		if st := get(cs, used, "font-style"); st != "normal" { _ = collections.array_append(&parts, st) }
+		if w := get(cs, used, "font-weight"); w != "400" { _ = collections.array_append(&parts, w) }
 		size := get(cs, used, "font-size")
 		lh   := get(cs, used, "line-height")
-		collections.array_append(&parts, lh == "normal" ?size: (strings.concatenate([]string {size, " / ", lh}, context.temp_allocator) or_else ""))
-		collections.array_append(&parts, get(cs, used, "font-family"))
+		_ = collections.array_append(&parts, lh == "normal" ?size: (strings.concatenate([]string {size, " / ", lh}, context.temp_allocator) or_else ""))
+		_ = collections.array_append(&parts, get(cs, used, "font-family"))
 		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "mask-image": // (no shorthand, but no case above: the first layer, as the background's)
 		if len(cs.mask_images) > 0 {
@@ -1107,16 +1107,16 @@ absolute_css_urls :: proc(p: ^Page, value: string) -> string {
 	for {
 		at := strings.index_string(rest, OPEN)
 		if at < 0 do break
-		strings.builder_write_string(&b, rest[:at + len(OPEN)])
+		_, _ = strings.builder_write_string(&b, rest[:at + len(OPEN)])
 		rest = rest[at + len(OPEN):]
 		end := strings.index_byte(rest, '"')
 		if end < 0 do break
 		abs, ok := css_url_absolute(p, rest[:end])
-		strings.builder_write_string(&b, ok ?abs: rest[:end])
+		_, _ = strings.builder_write_string(&b, ok ?abs: rest[:end])
 		rest = rest[end:]
 	}
 
-	strings.builder_write_string(&b, rest)
+	_, _ = strings.builder_write_string(&b, rest)
 	return strings.to_string(&b)
 }
 

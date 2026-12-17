@@ -23,7 +23,7 @@ main :: proc() {
 		case "-n": i += 1; runs, _ = strconv.parse_int(os.args[i])
 		case "-w": i += 1; w, _ = strconv.parse_int(os.args[i])
 		case "-h": i += 1; h, _ = strconv.parse_int(os.args[i])
-		case: collections.append(&files, a)
+		case: _ = collections.append(&files, a)
 		}
 	}
 

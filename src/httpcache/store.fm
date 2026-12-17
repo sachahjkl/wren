@@ -137,10 +137,10 @@ Cache :: struct {
 	resident_bytes: i64,
 	disk_bytes:     i64,
 	stats:       Stats,
-	ready:       bool, // the index is loaded (always, without a disk)
+	ready:       bool, // disk startup finished or no disk was requested
 	waiters:     collections.Array(Waiter),
 	next_ticket: Ticket,
-	disk:        ^Disk, // nil: memory only
+	disk:        ^Disk, // owns the disk workers until shutdown
 	index_dirty: bool,
 	flush_timer: base.Handle, // the index is written when it fires
 	destroyed:   bool,
@@ -168,7 +168,7 @@ destroy :: proc(c: ^Cache) {
 	c.destroyed = true
 	if c.flush_timer != base.NIL_HANDLE { host.clear_timer(c.loop, c.flush_timer); c.flush_timer = base.NIL_HANDLE }
 	if c.disk != nil {
-		if c.ready { disk_save_index(c) }
+		if c.ready && !c.disk.failed { disk_save_index(c) }
 		disk_close(c)
 		c.disk = nil
 	}
@@ -203,10 +203,10 @@ apply_settings :: proc(c: ^Cache, s: Settings) {
 
 is_ready :: proc(c: ^Cache) -> bool { return c.ready }
 
-// Calls `fn(user, true)` from the loop once the index is loaded. Cancel with `cancel`.
+// Calls `fn(user, true)` from the loop when disk startup finishes, including a fallback to memory. Cancel with `cancel`.
 when_ready :: proc(c: ^Cache, fn: Wait_Proc, user: rawptr) -> Ticket {
 	c.next_ticket += 1
-	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, .fn, .user})
+	_ = collections.append(&c.waiters, Waiter {ticket = c.next_ticket, .fn, .user})
 	return c.next_ticket
 }
 
@@ -235,7 +235,7 @@ now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 load :: proc(c: ^Cache, e: ^Entry, fn: Wait_Proc, user: rawptr) -> (ticket: Ticket, pending: bool) {
 	if e.resident do return 0, false
 	c.next_ticket += 1
-	collections.append(&c.waiters, Waiter {ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), .fn, .user})
+	_ = collections.append(&c.waiters, Waiter {ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), .fn, .user})
 	if !e.loading && c.disk != nil && e.disk == .Stored {
 		e.loading = true
 		c.stats.disk_reads += 1
@@ -305,13 +305,13 @@ store :: proc(c: ^Cache, d: Store_Desc) -> ^Entry {
 	}
 	e.body     = body_make(data)
 	e.resident = true
-	collections.set(&c.entries, e.key, e)
+	_ = collections.set(&c.entries, e.key, e)
 	url_link(c, e)
 	list_push_front(c, e)
 	rlist_push_front(c, e)
 	c.resident_bytes += e.body_size
 	c.stats.stored   += 1
-	if c.disk != nil && c.ready { disk_write(c, e) }
+	if c.disk != nil && c.ready && !c.disk.failed { disk_write(c, e) }
 	trim(c)
 	return find(c, d.key) // (trimming may have taken it at once when the cache is tiny)
 }
@@ -342,21 +342,21 @@ stored_header_block :: proc(h: http.Headers, body_len: int, response_time: i64) 
 	for e in collections.to_slice(&hl) {
 		if is_hop_by_hop(e.name) || is_never_stored(e.name) do continue
 		if encoded && (base.ascii_equal_fold(e.name, "content-encoding") || base.ascii_equal_fold(e.name, "content-length")) { continue }
-		strings.builder_write_string(&sb, e.name)
-		strings.builder_write_string(&sb, ": ")
-		strings.builder_write_string(&sb, e.value)
-		strings.builder_write_string(&sb, "\r\n")
+		_, _ = strings.builder_write_string(&sb, e.name)
+		_, _ = strings.builder_write_string(&sb, ": ")
+		_, _ = strings.builder_write_string(&sb, e.value)
+		_, _ = strings.builder_write_string(&sb, "\r\n")
 	}
 
 	if encoded {
-		strings.builder_write_string(&sb, "Content-Length: ")
-		strings.builder_write_i64(&sb, i64(i64(body_len)))
-		strings.builder_write_string(&sb, "\r\n")
+		_, _ = strings.builder_write_string(&sb, "Content-Length: ")
+		_, _ = strings.builder_write_i64(&sb, i64(i64(body_len)))
+		_, _ = strings.builder_write_string(&sb, "\r\n")
 	}
 	if !http.has_header(h, "date") {
-		strings.builder_write_string(&sb, "Date: ")
-		strings.builder_write_string(&sb, format_http_date(response_time, context.temp_allocator))
-		strings.builder_write_string(&sb, "\r\n")
+		_, _ = strings.builder_write_string(&sb, "Date: ")
+		_, _ = strings.builder_write_string(&sb, format_http_date(response_time, context.temp_allocator))
+		_, _ = strings.builder_write_string(&sb, "\r\n")
 	}
 	return strings.to_string(&sb)
 }
@@ -403,7 +403,7 @@ url_link :: proc(c: ^Cache, e: ^Entry) {
 		first.uprev = e
 		collections.remove(&c.by_url, e.url) // (the key is the old first's url: it is `e`'s from now on)
 	}
-	collections.set(&c.by_url, e.url, e)
+	_ = collections.set(&c.by_url, e.url, e)
 }
 
 @(private)
@@ -414,7 +414,7 @@ url_unlink :: proc(c: ^Cache, e: ^Entry) {
 	} else if (collections.get(&c.by_url, e.url) or_else {}) == e {
 		// the first goes: the map's key is its url, which goes with it
 		collections.remove(&c.by_url, e.url)
-		if e.unext != nil { collections.set(&c.by_url, e.unext.url, e.unext) }
+		if e.unext != nil { _ = collections.set(&c.by_url, e.unext.url, e.unext) }
 	}
 	e.uprev, e.unext = nil, nil
 }
@@ -423,11 +423,11 @@ url_unlink :: proc(c: ^Cache, e: ^Entry) {
 clear_all :: proc(c: ^Cache) {
 	keys := collections.array_make(string, 0, context.temp_allocator)
 
-	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
+	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
 
 	for k in collections.to_slice(&keys) { remove_key(c, k) }
 
-	if c.disk != nil { disk_clear(c) }
+	if c.disk != nil && !c.disk.failed { disk_clear(c) }
 	c.stats = {}
 	fail_waiters_for_missing(c)
 }
@@ -451,7 +451,7 @@ summary :: proc(c: ^Cache) -> Summary {
 
 	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; if e.disk == .Stored { s.disk_entries += 1 } }
 
-	if c.disk != nil { s.directory = c.disk.dir }
+	if c.disk != nil && !c.disk.failed { s.directory = c.disk.dir }
 	return s
 }
 
@@ -520,7 +520,7 @@ mark_index_dirty :: proc(c: ^Cache) {
 	c.flush_timer = host.set_timer(c.loop, f64(c.settings.index_flush_ms), 0, proc(data: rawptr) {
 			c := (^Cache)(data)
 			c.flush_timer = base.NIL_HANDLE
-			if c.index_dirty && c.ready && c.disk != nil { disk_save_index(c) }
+			if c.index_dirty && c.ready && c.disk != nil && !c.disk.failed { disk_save_index(c) }
 		}, c)
 }
 
@@ -534,7 +534,7 @@ run_waiters :: proc(c: ^Cache, key: string, ok: bool) {
 
 	for i := 0; i < c.waiters.count; {
 		w := c.waiters.data[i]
-		if w.key == key { collections.append(&ready, w); collections.ordered_remove(&c.waiters, i) } else { i += 1 }
+		if w.key == key { _ = collections.append(&ready, w); collections.ordered_remove(&c.waiters, i) } else { i += 1 }
 	}
 
 	for w in collections.to_slice(&ready) {
@@ -548,7 +548,7 @@ run_waiters :: proc(c: ^Cache, key: string, ok: bool) {
 fail_waiters_for_missing :: proc(c: ^Cache) {
 	keys := collections.array_make(string, 0, context.temp_allocator)
 
-	for w in collections.to_slice(&c.waiters) { if w.key != "" && find(c, w.key) == nil { collections.append(&keys, (strings.clone(w.key, context.temp_allocator) or_else "")) } }
+	for w in collections.to_slice(&c.waiters) { if w.key != "" && find(c, w.key) == nil { _ = collections.append(&keys, (strings.clone(w.key, context.temp_allocator) or_else "")) } }
 
 	for k in collections.to_slice(&keys) { run_waiters(c, k, false) }
 }
@@ -631,21 +631,21 @@ format_http_date :: proc(t: i64, allocator: Allocator = context.temp_allocator) 
 	m   := mp < 10 ?mp + 3: mp - 9
 	if m <= 2 { y += 1 }
 	sb := strings.builder_make(0, allocator)
-	two :: proc(sb: ^strings.Builder, v: i64) { if v < 10 { strings.builder_write_byte(sb, '0') }; strings.builder_write_i64(sb, v) }
-	strings.builder_write_string(&sb, DAY_NAMES[wd])
-	strings.builder_write_string(&sb, ", ")
+	two :: proc(sb: ^strings.Builder, v: i64) { if v < 10 { _ = strings.builder_write_byte(sb, '0') }; _, _ = strings.builder_write_i64(sb, v) }
+	_, _ = strings.builder_write_string(&sb, DAY_NAMES[wd])
+	_, _ = strings.builder_write_string(&sb, ", ")
 	two(&sb, d)
-	strings.builder_write_byte(&sb, ' ')
-	strings.builder_write_string(&sb, MONTH_NAMES[m - 1])
-	strings.builder_write_byte(&sb, ' ')
-	strings.builder_write_i64(&sb, y)
-	strings.builder_write_byte(&sb, ' ')
+	_ = strings.builder_write_byte(&sb, ' ')
+	_, _ = strings.builder_write_string(&sb, MONTH_NAMES[m - 1])
+	_ = strings.builder_write_byte(&sb, ' ')
+	_, _ = strings.builder_write_i64(&sb, y)
+	_ = strings.builder_write_byte(&sb, ' ')
 	two(&sb, rem / 3600)
-	strings.builder_write_byte(&sb, ':')
+	_ = strings.builder_write_byte(&sb, ':')
 	two(&sb, (rem % 3600) / 60)
-	strings.builder_write_byte(&sb, ':')
+	_ = strings.builder_write_byte(&sb, ':')
 	two(&sb, rem % 60)
-	strings.builder_write_string(&sb, " GMT")
+	_, _ = strings.builder_write_string(&sb, " GMT")
 	return strings.to_string(&sb)
 }
 
@@ -700,7 +700,7 @@ delete_for_host :: proc(c: ^Cache, host: string) -> int {
 	keys := collections.array_make(string, 0, context.temp_allocator)
 
 	for e := c.head; e != nil; e = e.next {
-		if entry_of_host(e, host) { collections.append(&keys, (strings.clone(e.key, context.temp_allocator) or_else "")) }
+		if entry_of_host(e, host) { _ = collections.append(&keys, (strings.clone(e.key, context.temp_allocator) or_else "")) }
 	}
 
 	for k in collections.to_slice(&keys) { remove_key(c, k) }

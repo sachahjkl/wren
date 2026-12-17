@@ -146,6 +146,6 @@ capture :: proc(command: []string, dir: string = "", allocator: Allocator = cont
 append_text :: proc(path, text: string) {
 	f, err := os.open(path, os.File_Flags {.Write} + os.File_Flags {.Create} + os.File_Flags {.Append})
 	if err != .None do return
-	defer os.close(f)
+	defer _ = os.close(f)
 	_, _ = os.write_string(f, text)
 }

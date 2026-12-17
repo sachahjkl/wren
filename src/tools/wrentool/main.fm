@@ -79,7 +79,7 @@ main :: proc() {
 
 	for c in COMMANDS {
 		if c.name != os.args[1] do continue
-		if c.test { os.set_env(tooling.LOOPBACK_ONLY_ENV, "1") }
+		if c.test { _ = os.set_env(tooling.LOOPBACK_ONLY_ENV, "1") }
 		os.exit(c.run(os.args[2:]))
 	}
 

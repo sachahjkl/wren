@@ -55,8 +55,8 @@ Result :: struct { code: int, out: string }
 
 tool :: proc(root: string, args: ..string) -> Result {
 	all := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&all, args)
-	collections.append_slice(&all, []string {"-Root", root})
+	_ = collections.append_slice(&all, args)
+	_ = collections.append_slice(&all, []string {"-Root", root})
 	out  := strings.builder_make(0, context.temp_allocator)
 	code := execute(collections.to_slice(&all), &out)
 	return {code, strings.to_string(&out)}

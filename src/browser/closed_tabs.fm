@@ -49,7 +49,7 @@ closed_take_session :: proc(app: ^App) {
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
-// closed.txt, and the session of the run before: at the first use of the list. (A profile's files are read before they are replaced.)
+// Load closed.txt and the previous session before a menu reads the list.
 closed_load :: proc(app: ^App) {
 	if profile.closed_load_file(&app.closed, profile_store_host(app), app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max) {
 		closed_take_session(app)
@@ -58,7 +58,6 @@ closed_load :: proc(app: ^App) {
 
 // The list as it is (the most recent last).
 closed_items :: proc(app: ^App) -> []Closed_Item {
-	closed_load(app)
 	return collections.to_slice(&app.closed.items)
 }
 

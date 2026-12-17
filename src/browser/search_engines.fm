@@ -3,6 +3,7 @@
 // Browser bridge for the search engines store (src/profile/search_engines.odin).
 
 #import "wb:profile"
+#import "trame:ui"
 
 Search_Engine :: profile.Search_Engine
 Search_Engines :: profile.Search_Engines
@@ -41,11 +42,17 @@ search_engines_init :: proc(app: ^App) {
 	profile.engines_init(&app.sengines, profile_store_host(app), &app.prefs, app.ix.search_engine)
 }
 
-search_engines_destroy :: proc(app: ^App) { profile.engines_destroy(&app.sengines) }
+search_engines_destroy :: proc(app: ^App) {
+	ui.frame_effects_cancel(&app.sengines)
+	profile.engines_destroy(&app.sengines)
+}
 
 // After a change of the list: written to the profile; a default that is gone gives way to the first engine.
 search_engines_changed :: proc(app: ^App) {
-	profile.engines_changed(&app.sengines, profile_store_host(app), &app.prefs, app.ix.search_engine)
+	ui.frame_effect(&app.sengines, app, proc(data: rawptr) {
+			app := (^App)(data)
+			profile.engines_changed(&app.sengines, profile_store_host(app), &app.prefs, app.ix.search_engine)
+		})
 }
 
 search_engines_save :: proc(app: ^App) {

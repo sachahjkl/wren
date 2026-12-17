@@ -24,7 +24,7 @@ bump :: proc(data: rawptr) { c := (^Counter)(data); c.n += 1 }
 Tagged :: struct { c: ^Counter, tag: int }
 
 @(private = "file")
-record :: proc(data: rawptr) { t := (^Tagged)(data); collections.append(&t.c.order, t.tag) }
+record :: proc(data: rawptr) { t := (^Tagged)(data); _ = collections.append(&t.c.order, t.tag) }
 
 // The loop's clock is the test's: time moves only when the test says so (clock_move: nothing runs by itself).
 @(private = "file")
@@ -188,8 +188,8 @@ timer_set_by_a_posted_task_runs_after_what_it_posted :: proc(t: ^testing.T) {
 	s := State {l = &l, order = collections.array_make(string, 0, context.temp_allocator)}
 	post(&l, proc(data: rawptr) {
 			s := (^State)(data)
-			set_timer(s.l, 0, 0, proc(data: rawptr) { collections.append(&(^State)(data).order, "timer") }, s)
-			post(s.l, proc(data: rawptr) { collections.append(&(^State)(data).order, "posted") }, s)
+			set_timer(s.l, 0, 0, proc(data: rawptr) { _ = collections.append(&(^State)(data).order, "timer") }, s)
+			post(s.l, proc(data: rawptr) { _ = collections.append(&(^State)(data).order, "posted") }, s)
 		}, &s)
 
 	for _ in 0..<3 { run_ready(&l) }
@@ -238,6 +238,70 @@ blocking_jobs_run_off_thread_and_complete_on_loop :: proc(t: ^testing.T) {
 	}
 }
 
+@(private = "file")
+wait_for_posts :: proc(loop: ^Loop, counter: ^Counter, expected: int) -> bool {
+	start := time.monotonic_now()
+	for counter.n < expected {
+		remaining := 10 * time.Second - time.monotonic_since(start)
+		if remaining <= 0 do return false
+		loop_wait(loop, int((remaining + time.Millisecond - 1) / time.Millisecond))
+	}
+	return true
+}
+
+@(test)
+blocking_jobs_submit_while_admission_is_busy :: proc(t: ^testing.T) {
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 1)
+	defer blocking_destroy(&pool)
+
+	Probe :: struct {
+		pool: ^Blocking_Pool,
+		submitted: Counter,
+		completed: int,
+	}
+	probe := Probe {pool = &pool}
+	sync.mutex_lock(&pool.mu)
+	producer := thread_start(proc(data: rawptr) {
+			probe := (^Probe)(data)
+			run_blocking(probe.pool, proc(_: rawptr) {}, proc(data: rawptr) { (^Probe)(data).completed += 1 }, probe)
+			post(probe.pool.loop, bump, &probe.submitted)
+		}, &probe)
+	submitted := producer != nil && wait_for_posts(&loop, &probe.submitted, 1)
+	sync.mutex_unlock(&pool.mu)
+	thread_join(producer)
+	testing.expect(t, submitted, "submission does not wait for the worker lock")
+	blocking_settle(&pool)
+	testing.expect_value(t, probe.completed, 1)
+}
+
+@(test)
+blocking_jobs_hand_over_admission_before_work :: proc(t: ^testing.T) {
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 2)
+	defer blocking_destroy(&pool)
+
+	Probe :: struct { loop: ^Loop, started: Counter, release: sync.Sema }
+	probe := Probe {loop = &loop}
+	work :: proc(data: rawptr) {
+		probe := (^Probe)(data)
+		post(probe.loop, bump, &probe.started)
+		sync.sema_wait(&probe.release)
+	}
+	run_blocking(&pool, work, nil, &probe)
+	first := wait_for_posts(&loop, &probe.started, 1)
+	run_blocking(&pool, work, nil, &probe)
+	second := wait_for_posts(&loop, &probe.started, 2)
+	sync.sema_post(&probe.release, 2)
+	testing.expect(t, first && second, "a second worker admits work before the first one finishes")
+}
+
 // The loop says whom the callbacks that drew something worked for: the browser's (counted), each page once; quiet ones not.
 @(test)
 ran_take_names_whom_the_callbacks_worked_for :: proc(t: ^testing.T) {
@@ -283,6 +347,9 @@ blocking_jobs_never_started_are_discarded :: proc(t: ^testing.T) {
 	blocking_destroy(&pool)
 	loop_drain(&l)
 	testing.expect_value(t, j.discarded, 3)
+	testing.expect_value(t, j.done, 0)
+	run_blocking(&pool, proc(data: rawptr) { (^Job)(data).done += 1 }, nil, &j, proc(data: rawptr) { (^Job)(data).discarded += 1 })
+	testing.expect_value(t, j.discarded, 4)
 	testing.expect_value(t, j.done, 0)
 }
 
@@ -524,7 +591,7 @@ clock_advance_fires_what_falls_due_without_waiting :: proc(t: ^testing.T) {
 	Seen :: struct { l: ^Loop, at: collections.Array(i64) }
 	seen := Seen {l = &l}
 	defer collections.destroy(&seen.at)
-	note :: proc(data: rawptr) { s := (^Seen)(data); collections.append(&s.at, now_ns(s.l)) }
+	note :: proc(data: rawptr) { s := (^Seen)(data); _ = collections.append(&s.at, now_ns(s.l)) }
 	set_timer(&l, CLOCK_TEST_DELAY_MS, 0, note, &seen)
 	h := set_timer(&l, CLOCK_TEST_PERIOD_MS, CLOCK_TEST_PERIOD_MS, note, &seen)
 	testing.expect_value(t, clock_advance(&l, CLOCK_TEST_TICKS * CLOCK_TEST_PERIOD_MS * time.Millisecond), CLOCK_TEST_TICKS)

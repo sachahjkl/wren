@@ -67,8 +67,8 @@ fetch_emoji :: proc(o: Options) -> bool {
 		dest      := o.dest != "" ?o.dest: EMOJI_DEST
 		trame_exe := tooling.build_trame_tool(o.log) or { return false }
 		cmd       := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string {trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
-		if o.unicode { collections.append(&cmd, "-unicode") }
+		_ = collections.append_slice(&cmd, []string {trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
+		if o.unicode { _ = collections.append(&cmd, "-unicode") }
 		return tooling.run({command = collections.to_slice(&cmd), log = o.log}) == 0
 	} else {
 		return fail(o, "the emoji font is fetched on Windows")

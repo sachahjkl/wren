@@ -120,11 +120,11 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 		c := s[i]
 		switch {
 		case c == '\r':
-			strings.builder_write_byte(&b, attribute ?' ': '\n')
+			_ = strings.builder_write_byte(&b, attribute ?' ': '\n')
 			i += 1
 			if i < len(s) && s[i] == '\n' { i += 1 }
 		case attribute && (c == '\t' || c == '\n'):
-			strings.builder_write_byte(&b, ' ')
+			_ = strings.builder_write_byte(&b, ' ')
 			i += 1
 		case c == '&':
 			end := strings.index_byte(s[i:], ';')
@@ -139,31 +139,31 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 				if !ok || v > 0x10FFFF || (v < 0x20 && v != 0x9 && v != 0xA && v != 0xD) || (v >= 0xD800 && v <= 0xDFFF) || v == 0xFFFE || v == 0xFFFF {
 					return "", fail(p, "a character reference to a character that XML does not allow")
 				}
-				strings.builder_write_rune(&b, r)
+				_, _ = strings.builder_write_rune(&b, r)
 			} else {
 				switch ref {
-				case "lt": strings.builder_write_byte(&b, '<')
-				case "gt": strings.builder_write_byte(&b, '>')
-				case "amp": strings.builder_write_byte(&b, '&')
-				case "quot": strings.builder_write_byte(&b, '"')
-				case "apos": strings.builder_write_byte(&b, '\'')
+				case "lt": _ = strings.builder_write_byte(&b, '<')
+				case "gt": _ = strings.builder_write_byte(&b, '>')
+				case "amp": _ = strings.builder_write_byte(&b, '&')
+				case "quot": _ = strings.builder_write_byte(&b, '"')
+				case "apos": _ = strings.builder_write_byte(&b, '\'')
 				case:
 					v, ok := collections.get(&p.entities, ref)
 					if !ok && p.xhtml_dtd {
 						if r, known := xhtml_entity(ref); known {
-							strings.builder_write_rune(&b, r)
+							_, _ = strings.builder_write_rune(&b, r)
 							i += end + 1
 							continue
 						}
 					}
 					if !ok { return "", fail(p, (strings.concatenate([]string { "the entity '", ref, "' is not defined" }, context.temp_allocator) or_else "")) }
 					if attribute && strings.index_byte(v, '<') >= 0 { return "", fail(p, "an entity holding '<' in an attribute value") }
-					strings.builder_write_string(&b, v)
+					_, _ = strings.builder_write_string(&b, v)
 				}
 			}
 			i += end + 1
 		case:
-			strings.builder_write_byte(&b, c)
+			_ = strings.builder_write_byte(&b, c)
 			i += 1
 		}
 	}
@@ -224,21 +224,21 @@ start_tag :: proc(p: ^Parser) -> bool {
 
 		for a in collections.to_slice(&raw) { if a.name == an { return fail(p, (strings.concatenate([]string { "the attribute '", an, "' appears twice" }, context.temp_allocator) or_else "")) } }
 
-		collections.append(&raw, Raw_Attr {an, v})
+		_ = collections.append(&raw, Raw_Attr {an, v})
 	}
 
 	// the namespace declarations of this element come into scope first
-	collections.append(&p.marks, p.scopes.count)
+	_ = collections.append(&p.marks, p.scopes.count)
 
 	for a in collections.to_slice(&raw) {
 		if a.name == "xmlns" {
 			if a.value == NS_XML || a.value == NS_XMLNS { return fail(p, "a reserved namespace cannot be the default one") }
-			collections.append(&p.scopes, [2]string {"", a.value})
+			_ = collections.append(&p.scopes, [2]string {"", a.value})
 		} else if strings.has_prefix(a.name, "xmlns:") {
 			pre := a.name[6:]
 			if a.value == "" { return fail(p, "a prefix cannot be bound to no namespace") }
 			if pre == "xmlns" || (pre == "xml") != (a.value == NS_XML) || a.value == NS_XMLNS { return fail(p, "a reserved prefix or namespace was redeclared") }
-			collections.append(&p.scopes, [2]string {pre, a.value})
+			_ = collections.append(&p.scopes, [2]string {pre, a.value})
 		}
 	}
 
@@ -271,7 +271,7 @@ start_tag :: proc(p: ^Parser) -> bool {
 		mark, _ := collections.pop(&p.marks)
 		_        = collections.resize(&p.scopes, mark)
 	} else {
-		collections.append(&p.open, qname)
+		_ = collections.append(&p.open, qname)
 	}
 	return true
 }
@@ -337,7 +337,7 @@ doctype :: proc(p: ^Parser) -> bool {
 				skip_space(p)
 				if p.pos < len(p.src) && (p.src[p.pos] == '"' || p.src[p.pos] == '\'') {
 					v := literal(p) or_return
-					if !param && !(collections.has(&p.entities, en)) { collections.set(&p.entities, en, v) }
+					if !param && !(collections.has(&p.entities, en)) { _ = collections.set(&p.entities, en, v) }
 				}
 			}
 
@@ -463,10 +463,10 @@ decode_cdata :: proc(p: ^Parser, s: string, base: int) -> (string, bool) {
 
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
-			strings.builder_write_byte(&b, '\n')
+			_ = strings.builder_write_byte(&b, '\n')
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 		} else {
-			strings.builder_write_byte(&b, s[i])
+			_ = strings.builder_write_byte(&b, s[i])
 		}
 	}
 

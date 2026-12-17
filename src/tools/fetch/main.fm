@@ -85,7 +85,7 @@ main :: proc() {
 		case "--method": i += 1; opts.method = args[i]
 		case "--body": i += 1; opts.body = args[i]
 		case "--header": i += 1; opts.header = args[i]
-		case: collections.append(&urls, args[i])
+		case: _ = collections.append(&urls, args[i])
 		}
 	}
 
@@ -99,7 +99,7 @@ main :: proc() {
 	pairs: collections.Array(fetch.Header_Pair)
 	if opts.header != "" {
 		if colon := strings.index_byte(opts.header, ':'); colon > 0 {
-			collections.append(&pairs, fetch.Header_Pair {strings.trim_space(opts.header[:colon]), strings.trim_space(opts.header[colon + 1:])})
+			_ = collections.append(&pairs, fetch.Header_Pair {strings.trim_space(opts.header[:colon]), strings.trim_space(opts.header[colon + 1:])})
 		}
 	}
 
@@ -118,7 +118,7 @@ main :: proc() {
 					},
 					.on_event, user = s, collect = opts.collect, .scope,
 				})
-			collections.append(&handles, h)
+			_ = collections.append(&handles, h)
 			pending += 1
 		}
 	}

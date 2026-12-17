@@ -361,7 +361,7 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, _: []byte, opts: Decode_Options
 		copy(out, comp.canvas)
 		d     := frame_delay_ms(raw.delay_cs, l)
 		total += d
-		collections.append(&frames, Frame {pixels = out, delay_ms = d})
+		_ = collections.append(&frames, Frame {pixels = out, delay_ms = d})
 	}
 
 	img = (memory.new(Image, context.allocator) or_else nil)

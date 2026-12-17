@@ -21,6 +21,12 @@ host_mute_silences_the_player_and_keeps_its_volume :: proc(t: ^testing.T) {
 	testing.expect_value(t, gain, 0)
 	player_set_host_muted(p, false)
 	testing.expect(t, abs(gain - 0.64) < 1e-5)
+	if testing.expect(t, player_request_host_mute(p, true)) {
+		testing.expect(t, !player_request_host_mute(p, false))
+		player_apply_host_mute(p)
+		testing.expect(t, !player_host_muted(p))
+		testing.expect(t, abs(gain - 0.64) < 1e-5)
+	}
 	player_set_volume(p, 0.8, true) // the page's own mute still works
 	testing.expect_value(t, gain, 0)
 	testing.expect_value(t, p.gain, 0.8)

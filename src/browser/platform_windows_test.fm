@@ -16,6 +16,7 @@ tkbase :: #import "trame:base"
 #import "wb:base"
 #import "wb:canvas2d"
 #import "wb:host"
+#import "wb:testenv/fixture"
 #import "wb:images"
 fmt :: #import "std:format"
 thread :: #import "std:threads"
@@ -144,7 +145,7 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int =
 	pass := frac <= bad_frac && d.mean <= mean
 	if !pass {
 		dir := "build/tmp"
-		os.make_directory(dir)
+		_ = os.make_directory(dir)
 		write_png(fmt.temp("{}/canvas_gpu_{}_sw.png", dir, name), sw, w, h)
 		write_png(fmt.temp("{}/canvas_gpu_{}_gpu.png", dir, name), gpu, w, h)
 		df := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
@@ -543,7 +544,7 @@ test_text_engine :: proc() -> canvas2d.Text_Engine {
 			x: f32
 
 			for r in text {
-				collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
+				_ = collections.append(glyphs, canvas2d.Placed_Glyph {face = 1, gid = u16(r), .x, y = 0})
 				x += size * 0.65
 			}
 
@@ -603,7 +604,12 @@ HELD_LIMITS :: Recovery_Limits {max_tabs = 100, max_url_bytes = 1024, max_entrie
 // until it has finished ending the process (seconds with a graphics device). The start after it still reads the snapshot and moves it aside.
 @(test)
 snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_held_snapshot, t)
+}
+
+@(private = "file")
+check_held_snapshot :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := (strings.concatenate([]string {os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_held"}, context.temp_allocator) or_else "")
 	base.remove_tree(dir)
 	_ = os.make_directory_all(dir)
@@ -635,26 +641,33 @@ snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
 @(test)
 a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
 	app := test_app(t)
+	app_pools_init(app, 1)
 	clock: host.Virtual_Clock
 	host.clock_virtual(&app.loop, &clock)
 	dir := (strings.concatenate([]string {os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_reader"}, context.temp_allocator) or_else "")
-	base.remove_tree(dir)
-	_ = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
-	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
+	fixture.folder(dir, clear = true)
+	defer fixture.remove_tree(dir)
 	app.recovery = {active = true, .dir, self = {pid = 101, created = 2, restoring = true}}
 	marker      := (strings.concatenate([]string {dir, "/", MARKER_FILE}, context.temp_allocator) or_else "")
 
-	reader := win.CreateFileW(tkbase.utf8_to_wstring(marker, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
-	testing.expect(t, reader != win.INVALID_HANDLE_VALUE)
+	Reader :: struct { app: ^App, path: string, file: win.HANDLE }
+	reader := Reader {.app, path = marker, file = win.INVALID_HANDLE_VALUE}
+	fixture.run(proc(data: rawptr) {
+		reader := (^Reader)(data)
+		if !recovery_mark(reader.app.recovery.dir, reader.app.recovery.self) do return
+		reader.file = win.CreateFileW(tkbase.utf8_to_wstring(reader.path, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	}, &reader)
+	if !testing.expect(t, reader.file != win.INVALID_HANDLE_VALUE, "open the recovery marker") do return
 	recovery_stable(app)
+	host.blocking_settle(&app.blocking)
 	testing.expect(t, app.recovery.self.restoring, "the write was refused: this run still counts as restoring")
 	testing.expect(t, app.recovery.stable_timer != base.NIL_HANDLE, "and it will try again")
-	win.CloseHandle(reader)
+	fixture.run(proc(data: rawptr) { win.CloseHandle((^Reader)(data).file) }, &reader)
 
 	host.clock_advance(&app.loop, RECOVERY_WRITE_RETRY_MS * time.Millisecond)
+	host.blocking_settle(&app.blocking)
 	testing.expect(t, !app.recovery.self.restoring, "the reader gone, the run is stable")
-	text, _ := read_bounded(marker, MARKER_MAX_BYTES)
+	text := fixture.read_text(marker)
 	testing.expectf(t, strings.contains(text, "restoring 0"), "and the marker says so: {:q}", text)
 }
 
@@ -901,7 +914,7 @@ wheel_step_follows_windows :: proc(t: ^testing.T) {
 fake_list :: proc(app: ^App, urls: ..string) -> collections.Array(^Tab) {
 	l := collections.array_make(^Tab, 0, context.allocator)
 
-	for u in urls { collections.append(&l, tab_new_bare(app, nil, u)) }
+	for u in urls { _ = collections.append(&l, tab_new_bare(app, nil, u)) }
 
 	return l
 }
@@ -967,7 +980,7 @@ two_windows :: proc(t: ^testing.T) -> (app: ^App, a, b: ^Browser_Window) {
 	app        = test_app(t)
 	a, b       = (memory.new(Browser_Window, context.allocator) or_else nil), (memory.new(Browser_Window, context.allocator) or_else nil)
 	a.id, b.id = 1, 2
-	collections.append_slice(&app.windows, []^Browser_Window {a, b})
+	_ = collections.append_slice(&app.windows, []^Browser_Window {a, b})
 	return
 }
 

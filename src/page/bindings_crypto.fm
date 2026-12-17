@@ -80,7 +80,7 @@ api_host_crypto_get_random_values :: proc(c: ^Call, destination: []u8) -> Api_Er
 api_host_crypto_random_uuid :: proc(_: ^Call) -> (string, Api_Error) {
 	u := (memory.new([36]u8, context.temp_allocator) or_else nil)
 	if !random_uuid(u) do return "", .Not_Supported
-	return string(u[:]), .None
+	return string(u[:])
 }
 
 @(private)

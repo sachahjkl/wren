@@ -19,17 +19,17 @@ base64url_write :: proc(b: ^strings.Builder, data: []byte) {
 
 	for; i + 3 <= len(data); i += 3 {
 		v := u32(data[i]) << 16 | u32(data[i + 1]) << 8 | u32(data[i + 2])
-		strings.builder_write_byte(b, B64URL[v >> 18 & 63]); strings.builder_write_byte(b, B64URL[v >> 12 & 63])
-		strings.builder_write_byte(b, B64URL[v >> 6 & 63]); strings.builder_write_byte(b, B64URL[v & 63])
+		_ = strings.builder_write_byte(b, B64URL[v >> 18 & 63]); _ = strings.builder_write_byte(b, B64URL[v >> 12 & 63])
+		_ = strings.builder_write_byte(b, B64URL[v >> 6 & 63]); _ = strings.builder_write_byte(b, B64URL[v & 63])
 	}
 
 	switch len(data) - i {
 	case 1:
 		v := u32(data[i]) << 16
-		strings.builder_write_byte(b, B64URL[v >> 18 & 63]); strings.builder_write_byte(b, B64URL[v >> 12 & 63])
+		_ = strings.builder_write_byte(b, B64URL[v >> 18 & 63]); _ = strings.builder_write_byte(b, B64URL[v >> 12 & 63])
 	case 2:
 		v := u32(data[i]) << 16 | u32(data[i + 1]) << 8
-		strings.builder_write_byte(b, B64URL[v >> 18 & 63]); strings.builder_write_byte(b, B64URL[v >> 12 & 63]); strings.builder_write_byte(b, B64URL[v >> 6 & 63])
+		_ = strings.builder_write_byte(b, B64URL[v >> 18 & 63]); _ = strings.builder_write_byte(b, B64URL[v >> 12 & 63]); _ = strings.builder_write_byte(b, B64URL[v >> 6 & 63])
 	}
 }
 

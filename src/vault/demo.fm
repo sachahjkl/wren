@@ -45,7 +45,7 @@ demo_logins :: proc(v: ^Vault, set: ^Row_Set, site: Site) {
 	set.rows = collections.array_make(Row, 0, base.process_allocator())
 
 	for it, i in v.demo_items {
-		if it.kind == .Login && row_matches(site, it.uri, .Domain) { collections.append(&set.rows, demo_row(it, i)) }
+		if it.kind == .Login && row_matches(site, it.uri, .Domain) { _ = collections.append(&set.rows, demo_row(it, i)) }
 	}
 
 	set.total = set.rows.count
@@ -67,7 +67,7 @@ demo_search :: proc(v: ^Vault, set: ^Row_Set) {
 			if !demo_holds(it.name, w) && !demo_holds(it.username, w) && !demo_holds(it.uri, w) { continue items }
 		}
 
-		collections.append(&set.rows, demo_row(it, i))
+		_ = collections.append(&set.rows, demo_row(it, i))
 	}
 
 	set.total = set.rows.count

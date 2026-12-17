@@ -53,7 +53,7 @@ scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), 
 			if imported == "" do continue
 			tool  := strings.has_prefix(imported, "wb:tools/")
 			win32 := !windows_file && (imported == "std:sys/windows" || strings.has_prefix(imported, "std:sys/windows/") || imported == "core:sys/windows" || strings.has_prefix(imported, "core:sys/windows/"))
-			if tool || win32 { collections.append(found, Layer_Breach { (strings.clone(path, allocator) or_else ""), n, (strings.clone(imported, allocator) or_else "") }) }
+			if tool || win32 { _ = collections.append(found, Layer_Breach { (strings.clone(path, allocator) or_else ""), n, (strings.clone(imported, allocator) or_else "") }) }
 		}
 	}
 }
@@ -87,9 +87,9 @@ lint_layers :: proc(log: string = "") -> bool {
 
 	for b in breaches {
 		if strings.has_prefix(b.import_path, "wb:tools/") {
-			fmt.write(&out, "{}:{}: imports {}: the product does not import a tool (move what both need into src)\n", b.path, b.line, b.import_path)
+			_, _ = fmt.write(&out, "{}:{}: imports {}: the product does not import a tool (move what both need into src)\n", b.path, b.line, b.import_path)
 		} else {
-			fmt.write(&out, "{}:{}: imports {} in a file that is not *_windows.fm (move the use there, with an *_other.fm counterpart)\n", b.path, b.line, b.import_path)
+			_, _ = fmt.write(&out, "{}:{}: imports {} in a file that is not *_windows.fm (move the use there, with an *_other.fm counterpart)\n", b.path, b.line, b.import_path)
 		}
 	}
 

@@ -25,16 +25,16 @@ api_host_range_create_contextual_fragment :: proc(c: ^Call, start: Api_Node, mar
 	if n := dom.get(d, ctx); n != nil && n.ns == .HTML && n.name == "html" { ctx = base.NIL_HANDLE }
 	frag     := parse_fragment_for(c, ctx, markup) or_return
 	unclosed := unclosed_script(d, frag, markup)
-	if p.worker != nil do return u64(frag), .None
+	if p.worker != nil do return u64(frag)
 	s := scripts_of(p)
 
 	for cur := frag; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, frag) {
 		if !is_script_element(dom.get(d, cur)) do continue
 		if cur == unclosed { _mk_0 := (cur); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({ .Already_Started })); continue }
-		if f, ok := collections.map_get(&s.flags, cur); ok { collections.map_set(&s.flags, cur, f - { .Already_Started }) }
+		if f, ok := collections.map_get(&s.flags, cur); ok { _ = collections.map_set(&s.flags, cur, f - { .Already_Started }) }
 	}
 
-	return u64(frag), .None
+	return u64(frag)
 }
 
 // The script element the fragment parser was still in at the end of `markup` (HTML: "An end-of-file token" in the

@@ -28,18 +28,18 @@ percent_encode :: proc(sb: ^strings.Builder, s: string, keep: string, space_plus
 	for i in 0..<len(s) {
 		c := s[i]
 		if kept[c] do continue
-		strings.builder_write_string(sb, s[start:i])
+		_, _ = strings.builder_write_string(sb, s[start:i])
 		start = i + 1
 		if c == ' ' && space_plus {
-			strings.builder_write_byte(sb, '+')
+			_ = strings.builder_write_byte(sb, '+')
 		} else {
-			strings.builder_write_byte(sb, '%')
-			strings.builder_write_byte(sb, HEX[c >> 4])
-			strings.builder_write_byte(sb, HEX[c & 15])
+			_ = strings.builder_write_byte(sb, '%')
+			_ = strings.builder_write_byte(sb, HEX[c >> 4])
+			_ = strings.builder_write_byte(sb, HEX[c & 15])
 		}
 	}
 
-	strings.builder_write_string(sb, s[start:])
+	_, _ = strings.builder_write_string(sb, s[start:])
 }
 
 @(private = "file")
@@ -66,22 +66,22 @@ percent_decode :: proc(s: string, plus_as_space: bool = false, allocator: Alloca
 			i  = j < 0 ?len(s): i + j
 		}
 		if i == len(s) do break
-		collections.append_slice(&out, transmute([]u8)(s[start:i]))
+		_ = collections.append_slice(&out, transmute([]u8)(s[start:i]))
 		switch {
 		case s[i] == '+':
-			collections.append(&out, ' ')
+			_ = collections.append(&out, ' ')
 			i += 1
 		case i + 2 < len(s) && base.hex_value(s[i + 1]) >= 0 && base.hex_value(s[i + 2]) >= 0:
-			collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
+			_ = collections.append(&out, u8(base.hex_value(s[i + 1]) << 4 | base.hex_value(s[i + 2])))
 			i += 3
 		case:
-			collections.append(&out, '%')
+			_ = collections.append(&out, '%')
 			i += 1
 		}
 		start = i
 	}
 
-	collections.append_slice(&out, transmute([]u8)(s[start:]))
+	_ = collections.append_slice(&out, transmute([]u8)(s[start:]))
 	return string(collections.to_slice(&out))
 }
 

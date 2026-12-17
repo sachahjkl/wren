@@ -183,7 +183,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		}
 		if ctx.err != .None do return ctx.err
 		w_uv(reply, u64(ctx.n))
-		collections.append_slice(&reply.data, collections.to_slice(&body.data))
+		_ = collections.append_slice(&reply.data, collections.to_slice(&body.data))
 		if ctx.stopped && (limit <= 0 || ctx.n < limit) {
 			w_u8(reply, 1); w_bytes(reply, ctx.last_key); w_bytes(reply, ctx.last_pk)
 		} else {

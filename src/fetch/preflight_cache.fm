@@ -107,9 +107,9 @@ preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, 
 		expires_ms = now + i64(min(max_age_s, age_cap_s)) * 1000, used_ms = now,
 	}
 
-	for m in methods { collections.append(&e.methods, (strings.clone(m, context.allocator) or_else "")) }
+	for m in methods { _ = collections.append(&e.methods, (strings.clone(m, context.allocator) or_else "")) }
 
-	for h in headers { collections.append(&e.headers, base.ascii_lower_clone(h)) }
+	for h in headers { _ = collections.append(&e.headers, base.ascii_lower_clone(h)) }
 
-	collections.append(&c.entries, e)
+	_ = collections.append(&c.entries, e)
 }

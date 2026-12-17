@@ -25,11 +25,11 @@ dump_tree :: proc(d: ^dom.Document) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	walk :: proc(sb: ^strings.Builder, d: ^dom.Document, h: base.Handle, depth: int) {
 		n := dom.get(d, h)
-		fmt.write(sb, "{} {} {} {:q} [", depth, int(n.kind), n.name, n.text)
+		_, _ = fmt.write(sb, "{} {} {} {:q} [", depth, int(n.kind), n.name, n.text)
 
-		for a in n.attrs { fmt.write(sb, "{}={:q} ", a.name, a.value) }
+		for a in n.attrs { _, _ = fmt.write(sb, "{}={:q} ", a.name, a.value) }
 
-		strings.builder_write_string(sb, "]\n")
+		_, _ = strings.builder_write_string(sb, "]\n")
 
 		for c := n.first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next { walk(sb, d, c, depth + 1) }
 	}
@@ -42,19 +42,19 @@ dump_tree :: proc(d: ^dom.Document) -> string {
 dump_rules :: proc(sb: ^strings.Builder, rules: []^css.Rule) {
 	values :: proc(sb: ^strings.Builder, vs: []css.Value) {
 		for v in vs {
-			fmt.write(sb, "<{} {} {:q} {}>", int(v.kind), int(v.tok.kind), v.tok.text, v.tok.num)
-			if len(v.children) > 0 { strings.builder_write_byte(sb, '('); values(sb, v.children); strings.builder_write_byte(sb, ')') }
+			_, _ = fmt.write(sb, "<{} {} {:q} {}>", int(v.kind), int(v.tok.kind), v.tok.text, v.tok.num)
+			if len(v.children) > 0 { _ = strings.builder_write_byte(sb, '('); values(sb, v.children); _ = strings.builder_write_byte(sb, ')') }
 		}
 	}
 
 	for r in rules {
-		fmt.write(sb, "{{{} sel={} url={:q} layer={:q} name={:q} ", int(r.kind), len(r.selectors), r.url, r.layer, r.name)
+		_, _ = fmt.write(sb, "{{{} sel={} url={:q} layer={:q} name={:q} ", int(r.kind), len(r.selectors), r.url, r.layer, r.name)
 
-		for d in r.declarations { fmt.write(sb, "{}{}:", d.name, d.important ?"!": ""); values(sb, d.value); strings.builder_write_byte(sb, ';') }
+		for d in r.declarations { _, _ = fmt.write(sb, "{}{}:", d.name, d.important ?"!": ""); values(sb, d.value); _ = strings.builder_write_byte(sb, ';') }
 
 		dump_rules(sb, r.nested)
 		dump_rules(sb, r.rules)
-		strings.builder_write_string(sb, "}\n")
+		_, _ = strings.builder_write_string(sb, "}\n")
 	}
 }
 
@@ -74,15 +74,15 @@ body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: rgb(20 30 40 / 90
 @(private = "file")
 big_html :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, "<!doctype html><html><head><meta charset=utf-8><title>t</title><style>")
+	_, _ = strings.builder_write_string(&sb, "<!doctype html><html><head><meta charset=utf-8><title>t</title><style>")
 
-	for i in 0..<400 { fmt.write(&sb, ".c{} {{ color: #{:06x}; padding: {}px }}\n", i, i * 2654435761 & 0xFFFFFF, i % 9) }
+	for i in 0..<400 { _, _ = fmt.write(&sb, ".c{} {{ color: #{:06x}; padding: {}px }}\n", i, i * 2654435761 & 0xFFFFFF, i % 9) }
 
-	strings.builder_write_string(&sb, "</style><style media=print>p{color:black}</style></head><body>")
+	_, _ = strings.builder_write_string(&sb, "</style><style media=print>p{color:black}</style></head><body>")
 
-	for i in 0..<2000 { fmt.write(&sb, "<section class='c{}'><p id=p{} data-x=\"{}\">text &amp; more <b>{}</b><!-- c --></p></section>", i % 400, i, i, i) }
+	for i in 0..<2000 { _, _ = fmt.write(&sb, "<section class='c{}'><p id=p{} data-x=\"{}\">text &amp; more <b>{}</b><!-- c --></p></section>", i % 400, i, i, i) }
 
-	strings.builder_write_string(&sb, "<table><tr><td>unclosed<p>implied</table></body></html>")
+	_, _ = strings.builder_write_string(&sb, "<table><tr><td>unclosed<p>implied</table></body></html>")
 	return strings.to_string(&sb)
 }
 

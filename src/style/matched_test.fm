@@ -104,7 +104,7 @@ matched_every_kind_of_pass_keeps_the_list :: proc(t: ^testing.T) {
 
 	box   := dom.find_by_id(doc, "box")
 	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
-	collections.map_set(&sizes, box, {400, 40})
+	_ = collections.map_set(&sizes, box, {400, 40})
 	testing.expect(t, engine_set_container_sizes(e, sizes), "a size")
 	_, ok = restyle_containers(e, doc, f.st)
 	testing.expect(t, ok, "container")
@@ -156,19 +156,19 @@ matched_go_with_the_rules :: proc(t: ^testing.T) {
 @(test)
 matched_lists_are_shared :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, `<!doctype html><html id=r><style>li { color: var(--c) } .x { margin: 1px } ul li { padding: 1px } li::before { content: "a" }</style><ul>`)
+	_, _ = strings.builder_write_string(&sb, `<!doctype html><html id=r><style>li { color: var(--c) } .x { margin: 1px } ul li { padding: 1px } li::before { content: "a" }</style><ul>`)
 	ITEMS :: 1000
 
-	for i in 0..<ITEMS { strings.builder_write_string(&sb, i % 2 == 0 ?"<li>a</li>": `<li class=x>b</li>`) }
+	for i in 0..<ITEMS { _, _ = strings.builder_write_string(&sb, i % 2 == 0 ?"<li>a</li>": `<li class=x>b</li>`) }
 
-	strings.builder_write_string(&sb, "</ul></html>")
+	_, _ = strings.builder_write_string(&sb, "</ul></html>")
 	f := load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	ul    := dom.find_first_by_tag(f.doc, "ul")
 	first := dom.find_first_by_tag(f.doc, "li")
 	distinct_lists := collections.map_make(^Matched_List, bool, 0, context.temp_allocator)
 
-	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.map_set(&distinct_lists, matched_of(f.st, ch), true) }
+	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { _ = collections.map_set(&distinct_lists, matched_of(f.st, ch), true) }
 
 	testing.expect_value(t, distinct_lists.count, 2)
 	l := matched_of(f.st, first)

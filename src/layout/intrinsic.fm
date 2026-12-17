@@ -285,14 +285,14 @@ natural_size_of :: proc(c: ^Ctx, bi: i32) -> (w, h: f32, has_w, has_h, placehold
 		widest: f32
 		stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { _ = collections.append(&stack, ch) }
 
 		for stack.count > 0 {
 			x  := (collections.pop(&stack) or_else {})
 			xn := dom.get(c.d, x)
 			if xn == nil || xn.kind != .Element do continue
 			if xn.name == "optgroup" {
-				for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&stack, ch) }
+				for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { _ = collections.append(&stack, ch) }
 
 				continue
 			}

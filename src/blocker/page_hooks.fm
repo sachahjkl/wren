@@ -125,8 +125,8 @@ write_hide_rule :: proc(sb: ^strings.Builder, e: ^adblock.Engine, id: u32) -> (p
 	if v.flags & { .Scriptlet, .Html, .Js_Raw } != {} do return false
 	switch {
 	case .Style_Inject in v.flags:
-		strings.builder_write_string(sb, v.selector)
-		strings.builder_write_byte(sb, '\n')
+		_, _ = strings.builder_write_string(sb, v.selector)
+		_ = strings.builder_write_byte(sb, '\n')
 	case .Procedural in v.flags || .Remove in v.flags:
 		return true
 	case .Style in v.flags:
@@ -135,21 +135,21 @@ write_hide_rule :: proc(sb: ^strings.Builder, e: ^adblock.Engine, id: u32) -> (p
 		base_sel := v.selector[:i]
 		decls    := v.selector[i + len(":style("):]
 		decls     = strings.trim_suffix(decls, ")")
-		strings.builder_write_string(sb, base_sel)
-		strings.builder_write_byte(sb, '{')
+		_, _ = strings.builder_write_string(sb, base_sel)
+		_ = strings.builder_write_byte(sb, '{')
 
 		for d in (strings.split(decls, ";", context.temp_allocator) or_else nil) {
 			t := strings.trim_space(d)
 			if t == "" do continue
-			strings.builder_write_string(sb, t)
-			if !strings.contains(t, "!important") { strings.builder_write_string(sb, " !important") }
-			strings.builder_write_byte(sb, ';')
+			_, _ = strings.builder_write_string(sb, t)
+			if !strings.contains(t, "!important") { _, _ = strings.builder_write_string(sb, " !important") }
+			_ = strings.builder_write_byte(sb, ';')
 		}
 
-		strings.builder_write_string(sb, "}\n")
+		_, _ = strings.builder_write_string(sb, "}\n")
 	case:
-		strings.builder_write_string(sb, v.selector)
-		strings.builder_write_string(sb, "{display:none!important}\n")
+		_, _ = strings.builder_write_string(sb, v.selector)
+		_, _ = strings.builder_write_string(sb, "{display:none!important}\n")
 	}
 	return false
 }
@@ -185,7 +185,7 @@ hook_adopted :: proc(user: rawptr, p: ^page.Page) {
 			v   := adblock.cosmetic_filter(e, id)
 			sel := v.selector
 			if .Remove in v.flags && !strings.contains(sel, ":remove()") { sel = (strings.concatenate([]string { sel, ":remove()" }, context.temp_allocator) or_else "") }
-			if ps, ok := proc_parse(sel); ok { collections.append(&hs.procs, ps) }
+			if ps, ok := proc_parse(sel); ok { _ = collections.append(&hs.procs, ps) }
 		}
 		hs.rules += 1
 		if hs.rules >= b.cfg.max_selectors do break
@@ -216,7 +216,7 @@ scan_element :: proc(s: ^Scan, doc: ^dom.Document, h: base.Handle) {
 		if name == "" do return
 		key := adblock.class_key(prefix, name)
 		if collections.has(&s.hs.seen, key) do return
-		collections.set(&s.hs.seen, key, {})
+		_ = collections.set(&s.hs.seen, key, {})
 		adblock.cosmetic_keyed(e, &s.d.cosmetic, key, &s.found)
 	}
 
@@ -302,11 +302,11 @@ run_procedurals :: proc(_: ^Blocker, _: ^Doc, hs: ^Doc_Hooks, p: ^page.Page) {
 
 		for h in found {
 			switch {
-			case ps.remove: collections.set(&now, h, {}) // removed below
+			case ps.remove: _ = collections.set(&now, h, {}) // removed below
 			case ps.style != "":
 				// an element-specific style cannot be a selector: it is applied as an inline style would be (not supported by
 				// the forced-hide path), so the rule hides nothing here
-			case: collections.set(&now, h, {})
+			case: _ = collections.set(&now, h, {})
 			}
 		}
 
@@ -315,7 +315,7 @@ run_procedurals :: proc(_: ^Blocker, _: ^Doc, hs: ^Doc_Hooks, p: ^page.Page) {
 
 	_ = styles
 
-	for _me0 in now.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !collections.has(&hs.hidden, h) { style.engine_set_hidden(p.engine, h, true); collections.set(&hs.hidden, h, {}) } }
+	for _me0 in now.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !collections.has(&hs.hidden, h) { style.engine_set_hidden(p.engine, h, true); _ = collections.set(&hs.hidden, h, {}) } }
 
 	for _me1 in hs.hidden.entries { if _me1.state != .Occupied do continue; h := _me1.key; if !collections.has(&now, h) { style.engine_set_hidden(p.engine, h, false); collections.remove(&hs.hidden, h) } }
 }
@@ -380,22 +380,22 @@ split_args :: proc(text: string) -> []string {
 		c := text[i]
 		switch {
 		case c == '\\' && i + 1 < len(text) && (text[i + 1] == ',' || text[i + 1] == '"' || text[i + 1] == '\\'):
-			strings.builder_write_byte(&cur, text[i + 1]); i += 2; continue
+			_ = strings.builder_write_byte(&cur, text[i + 1]); i += 2; continue
 		case quote != 0:
-			if c == quote { quote = 0 } else { strings.builder_write_byte(&cur, c) }
+			if c == quote { quote = 0 } else { _ = strings.builder_write_byte(&cur, c) }
 		case (c == '"' || c == '\'') && len(strings.trim_space(strings.to_string(&cur))) == 0:
 			strings.clear(&cur)
 			quote = c
 		case c == ',':
-			collections.append(&out, (strings.clone(strings.trim_space(strings.to_string(&cur)), context.temp_allocator) or_else ""))
+			_ = collections.append(&out, (strings.clone(strings.trim_space(strings.to_string(&cur)), context.temp_allocator) or_else ""))
 			strings.clear(&cur)
 		case:
-			strings.builder_write_byte(&cur, c)
+			_ = strings.builder_write_byte(&cur, c)
 		}
 		i += 1
 	}
 
-	collections.append(&out, (strings.clone(strings.trim_space(strings.to_string(&cur)), context.temp_allocator) or_else ""))
+	_ = collections.append(&out, (strings.clone(strings.trim_space(strings.to_string(&cur)), context.temp_allocator) or_else ""))
 	return collections.to_slice(&out)
 }
 
@@ -436,16 +436,16 @@ prepare_scriptlets :: proc(b: ^Blocker, d: ^Doc, hs: ^Doc_Hooks, p: ^page.Page) 
 			if len(args) == 0 || args[0] == "" do continue
 			canon := scriptlet_canonical(args[0])
 			if scriptlet_route(canon) == .Dom {
-				if op, ok := ops_make(canon, args); ok { collections.append(&hs.ops.ops, op) }
+				if op, ok := ops_make(canon, args); ok { _ = collections.append(&hs.ops.ops, op) }
 				continue
 			}
 			keep := (memory.make_slice(string, len(args), context.allocator) or_else nil)
 
 			for a, i in args { keep[i] = (strings.clone(a, context.allocator) or_else "") }
 
-			collections.append(&hs.rest, keep)
+			_ = collections.append(&hs.rest, keep)
 		case .Js_Raw in v.flags:
-			collections.append(&hs.raw, (strings.clone(v.selector, context.allocator) or_else ""))
+			_ = collections.append(&hs.raw, (strings.clone(v.selector, context.allocator) or_else ""))
 		}
 	}
 
@@ -470,35 +470,35 @@ hook_realm_started :: proc(user: rawptr, p: ^page.Page) {
 	for r in collections.to_slice(&hs.rest) {
 		canon := scriptlet_canonical(r[0])
 		if b.cfg.native_hooks && scriptlet_route(canon) == .Hook {
-			if hooks > 0 { strings.builder_write_byte(&spec, 0x1e) }
-			strings.builder_write_string(&spec, canon)
+			if hooks > 0 { _ = strings.builder_write_byte(&spec, 0x1e) }
+			_, _ = strings.builder_write_string(&spec, canon)
 
-			for a in r[1:] { strings.builder_write_byte(&spec, 0x1f); strings.builder_write_string(&spec, a) }
+			for a in r[1:] { _ = strings.builder_write_byte(&spec, 0x1f); _, _ = strings.builder_write_string(&spec, a) }
 
 			hooks += 1
 		} else {
 			js := (memory.make_slice(string, len(r), context.temp_allocator) or_else nil)
 			copy(js, r)
 			js[0] = canon
-			collections.append(&js_rules, js)
+			_ = collections.append(&js_rules, js)
 		}
 	}
 
 	if hooks > 0 { page.js_hooks(p, transmute([]byte) strings.to_string(&spec)) }
 	sb := strings.builder_make(0, context.temp_allocator)
 	if js_rules.count > 0 {
-		strings.builder_write_string(&sb, "(function(rules){\n")
-		strings.builder_write_string(&sb, SCRIPTLETS_JS)
-		strings.builder_write_string(&sb, "\n})(")
+		_, _ = strings.builder_write_string(&sb, "(function(rules){\n")
+		_, _ = strings.builder_write_string(&sb, SCRIPTLETS_JS)
+		_, _ = strings.builder_write_string(&sb, "\n})(")
 		json_rules(&sb, collections.to_slice(&js_rules))
-		strings.builder_write_string(&sb, ");\n")
+		_, _ = strings.builder_write_string(&sb, ");\n")
 	}
 	if strings.builder_len(&sb) == 0 do return
 
 	for r in collections.to_slice(&hs.raw) {
-		strings.builder_write_string(&sb, "try{")
-		strings.builder_write_string(&sb, r)
-		strings.builder_write_string(&sb, "\n}catch(e){}\n")
+		_, _ = strings.builder_write_string(&sb, "try{")
+		_, _ = strings.builder_write_string(&sb, r)
+		_, _ = strings.builder_write_string(&sb, "\n}catch(e){}\n")
 	}
 
 	source := strings.to_string(&sb)
@@ -507,21 +507,21 @@ hook_realm_started :: proc(user: rawptr, p: ^page.Page) {
 
 @(private)
 json_rules :: proc(sb: ^strings.Builder, rules: [][]string) {
-	strings.builder_write_byte(sb, '[')
+	_ = strings.builder_write_byte(sb, '[')
 
 	for r, i in rules {
-		if i > 0 { strings.builder_write_byte(sb, ',') }
-		strings.builder_write_byte(sb, '[')
+		if i > 0 { _ = strings.builder_write_byte(sb, ',') }
+		_ = strings.builder_write_byte(sb, '[')
 
 		for a, j in r {
-			if j > 0 { strings.builder_write_byte(sb, ',') }
-			json.quote_into(sb, a)
+			if j > 0 { _ = strings.builder_write_byte(sb, ',') }
+			_ = json.quote_into(sb, a)
 		}
 
-		strings.builder_write_byte(sb, ']')
+		_ = strings.builder_write_byte(sb, ']')
 	}
 
-	strings.builder_write_byte(sb, ']')
+	_ = strings.builder_write_byte(sb, ']')
 }
 
 _ :: fmt
@@ -532,8 +532,8 @@ trace :: proc(format: string, args: ..any) {
 	path := os.get_env("WREN_BLOCKER_TRACE", context.temp_allocator)
 	if path == "" do return
 	if f, err := os.open(path, { .Write, .Create, .Append }, os.Permissions_Default_File); err == .None {
-		os.write_string(f, fmt.temp(format, ..args))
-		os.write_string(f, "\n")
-		os.close(f)
+		_, _ = os.write_string(f, fmt.temp(format, ..args))
+		_, _ = os.write_string(f, "\n")
+		_ = os.close(f)
 	}
 }

@@ -111,7 +111,7 @@ profile_thread :: proc(p: ^Profile) {
 		if GetQueuedCompletionStatus(p.port, &bytes, &key, &overlapped, SAMPLE_MS) && bytes == MSG_NEW_PROCESS {
 			pid := u32(uintptr(overlapped))
 			h   := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-			if h != nil { collections.append(&p.seen, Seen_Process { pid, h, name_of(h), command_line_of(h) }) }
+			if h != nil { _ = collections.append(&p.seen, Seen_Process { pid, h, name_of(h), command_line_of(h) }) }
 		}
 		memory.free_all(context.temp_allocator)
 		now := file_time_now()
@@ -130,7 +130,7 @@ profile_thread :: proc(p: ^Profile) {
 		dt      := f64(now - last_time) / TICKS_PER_SECOND
 		tree    := f64(cpu - last_cpu) / TICKS_PER_SECOND / dt
 		machine := f64((kernel - last_kernel) + (user - last_user) - (idle - last_idle)) / TICKS_PER_SECOND / dt
-		fmt.write(&p.timeline, "{:.3f}\t{:.3f}\t{:.3f}\t{}\n", f64(now - p.began) / TICKS_PER_SECOND, tree, machine, running)
+		_, _ = fmt.write(&p.timeline, "{:.3f}\t{:.3f}\t{:.3f}\t{}\n", f64(now - p.began) / TICKS_PER_SECOND, tree, machine, running)
 		last_cpu, last_time, last_idle, last_kernel, last_user = cpu, now, idle, kernel, user
 	}
 }
@@ -144,7 +144,7 @@ profile_begin :: proc() -> ^Profile {
 	h, mi, s := time.clock(t)
 	p.base    = fmt.to_string("{}/{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}", PROFILE_DIR, y, int(mo), d, h, mi, s)
 	_         = os.make_directory_all(PROFILE_DIR)
-	strings.builder_write_string(&p.timeline, "t\ttree_cores\tmachine_cores\tprocesses\n")
+	_, _ = strings.builder_write_string(&p.timeline, "t\ttree_cores\tmachine_cores\tprocesses\n")
 	p.thread = thread.create_and_start_with_poly_data(p, profile_thread, context)
 	return p
 }
@@ -160,14 +160,14 @@ profile_end :: proc(p: ^Profile) {
 	p.stop.store(true, .Release)
 	thread.join(p.thread)
 	b := strings.builder_make(0, context.allocator)
-	strings.builder_write_string(&b, "pid\tname\tstart\twall\tcpu\tcmd\n")
+	_, _ = strings.builder_write_string(&b, "pid\tname\tstart\twall\tcpu\tcmd\n")
 	now := file_time_now()
 
 	for s in collections.to_slice(&p.seen) {
 		create, exit, cpu := times_of(s.handle)
 		end        := exit == 0 ?now: exit
 		command, _ := strings.replace_all(s.command, "\t", " ", context.allocator)
-		fmt.write(&b, "{}\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\n", s.pid, s.name, f64(create - p.began) / TICKS_PER_SECOND, f64(end - create) / TICKS_PER_SECOND, f64(cpu) / TICKS_PER_SECOND, command)
+		_, _ = fmt.write(&b, "{}\t{}\t{:.3f}\t{:.3f}\t{:.3f}\t{}\n", s.pid, s.name, f64(create - p.began) / TICKS_PER_SECOND, f64(end - create) / TICKS_PER_SECOND, f64(cpu) / TICKS_PER_SECOND, command)
 		win.CloseHandle(s.handle)
 	}
 
@@ -193,7 +193,7 @@ read_rows :: proc(base: string) -> (rows: collections.Array(Row), seconds: colle
 	for line in strings.lines_iterator(&text) {
 		if first { first = false; continue }
 		f := (strings.split(line, "\t", context.allocator) or_else nil)
-		if len(f) >= 5 { collections.append(&rows, Row { f[1], number(f[2]), number(f[3]), number(f[4]) }) }
+		if len(f) >= 5 { _ = collections.append(&rows, Row { f[1], number(f[2]), number(f[3]), number(f[4]) }) }
 	}
 
 	data2, _ := os.read_entire_file(fmt.temp("{}.timeline.tsv", base), context.allocator)
@@ -203,7 +203,7 @@ read_rows :: proc(base: string) -> (rows: collections.Array(Row), seconds: colle
 	for line in strings.lines_iterator(&text2) {
 		if first { first = false; continue }
 		f := (strings.split(line, "\t", context.allocator) or_else nil)
-		if len(f) >= 3 { collections.append(&seconds, Second { number(f[0]), number(f[1]), number(f[2]) }) }
+		if len(f) >= 3 { _ = collections.append(&seconds, Second { number(f[0]), number(f[1]), number(f[2]) }) }
 	}
 
 	return
@@ -233,8 +233,8 @@ programs_of :: proc(rows: []Row) -> []Program {
 
 	for r in rows {
 		list := (collections.get(&by, r.name) or_else {})
-		collections.append(&list, r)
-		collections.set(&by, r.name, list)
+		_ = collections.append(&list, r)
+		_ = collections.set(&by, r.name, list)
 	}
 
 	out := collections.array_make(Program, 0, context.temp_allocator)
@@ -244,7 +244,7 @@ programs_of :: proc(rows: []Row) -> []Program {
 
 		for r in collections.to_slice(&list) { p.wall += r.wall; p.cpu += r.cpu }
 
-		collections.append(&out, p)
+		_ = collections.append(&out, p)
 	}
 
 	slice.sort_by(collections.to_slice(&out), proc(a, b: Program) -> bool { return a.cpu > b.cpu })
@@ -308,13 +308,13 @@ profile_compare :: proc(a, b: string) {
 	Diff :: struct { name: string, x, y: f64 }
 	by := collections.map_make(string, Diff, 64, context.temp_allocator)
 
-	for p in programs_of(collections.to_slice(&rows_a)) { d := (collections.get(&by, p.name) or_else {}); d.name = p.name; d.x = p.cpu; collections.set(&by, p.name, d) }
+	for p in programs_of(collections.to_slice(&rows_a)) { d := (collections.get(&by, p.name) or_else {}); d.name = p.name; d.x = p.cpu; _ = collections.set(&by, p.name, d) }
 
-	for p in programs_of(collections.to_slice(&rows_b)) { d := (collections.get(&by, p.name) or_else {}); d.name = p.name; d.y = p.cpu; collections.set(&by, p.name, d) }
+	for p in programs_of(collections.to_slice(&rows_b)) { d := (collections.get(&by, p.name) or_else {}); d.name = p.name; d.y = p.cpu; _ = collections.set(&by, p.name, d) }
 
 	list := collections.array_make(Diff, 0, context.temp_allocator)
 
-	for _me0 in by.entries { if _me0.state != .Occupied do continue; d := _me0.value; collections.append(&list, d) }
+	for _me0 in by.entries { if _me0.state != .Occupied do continue; d := _me0.value; _ = collections.append(&list, d) }
 
 	slice.sort_by(collections.to_slice(&list), proc(p, q: Diff) -> bool { return abs(p.y - p.x) > abs(q.y - q.x) })
 	_ = os.write_standard_output(fmt.to_string("{:>9} {:>9} {:>9}   {}\n", "CPU s", "CPU s", "diff", "program"))

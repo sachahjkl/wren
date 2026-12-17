@@ -82,6 +82,7 @@ browser/compositor.fm raster_props_once process  # the sync.Once that makes rast
 browser/console_eval.fm GLOBALS const  # a table
 browser/console_eval.fm MEMBERS const  # a table
 browser/crash_recovery.fm CRASH_PREFS const  # a table
+browser/crash_report.fm crash_handler_once process  # all Apps share the process crash handler; install it once
 browser/crash_report.fm crash_settings process  # the preferences file as last written, for the crash handler of the process (one per process: trame:crash); n atomic, read without a lock or an allocation
 browser/demo_states.fm DEMO_VAULT_ITEMS const  # a table (the made-up items the Vault's demo keeps a slice of)
 browser/demos.fm DEMOS_PREFS const  # a table
@@ -738,8 +739,7 @@ trace/etw_windows.fm provider process  # process ETW trace provider registration
 trace/etw_windows.fm etw_present process  # process ETW present event descriptor
 trace/etw_windows.fm etw_mark_event process  # process ETW mark event descriptor
 trace/trace.fm zones thread
-url/psl.fm psl_rules const  # public suffix list table, built once under psl_once
-url/psl.fm psl_once process  # sync.Once that builds psl_rules
+url/psl.fm psl_rules const  # psl_init builds the public suffix table before any reader starts
 url/url.fm empty_byte const  # zero byte address passed to C shims for empty slices
 url/url.fm opaque_counter process  # atomic opaque origin nonce generator per process
 vault/protocol.fm OP_NAMES const  # a table

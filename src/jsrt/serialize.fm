@@ -809,7 +809,7 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 		}
 		level[pos]     = i32(stack_len)
 		catch_tab[pos] = i32(catch_pos)
-		collections.append(work, pos)
+		_ = collections.append(work, pos)
 		return 0
 	}
 
@@ -905,7 +905,7 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 
 				for c in collections.to_slice(&catches) { if int(c.pos) == branch { found = true } }
 
-				if !found { collections.append(&catches, Catch_Level { i32(branch), i32(branch_len) }) }
+				if !found { _ = collections.append(&catches, Catch_Level { i32(branch), i32(branch_len) }) }
 			}
 			bc := op == .op_catch ?int(catch_tab[pos]): catch_pos
 			if check(level, catch_tab, &work, branch, branch_len, bc) != 0 { return bad(r, "invalid bytecode branch") }
@@ -947,7 +947,7 @@ read_module :: proc(r: ^Reader) -> Value {
 	n  := count(r, 1)
 
 	for _ in 0..<n {
-		collections.append(&m.req, request_entry(r.ctx, atom_(r)))
+		_ = collections.append(&m.req, request_entry(r.ctx, atom_(r)))
 	}
 
 	n = count(r, 2)
@@ -964,7 +964,7 @@ read_module :: proc(r: ^Reader) -> Value {
 		e.export_name = atom_(r)
 		if r.err do return EXCEPTION
 		if e.kind != 0 && e.req_idx >= m.req.count { fail(r, "invalid module request index"); return EXCEPTION }
-		collections.append(&m.exports, e)
+		_ = collections.append(&m.exports, e)
 	}
 
 	n = count(r, 1)
@@ -972,7 +972,7 @@ read_module :: proc(r: ^Reader) -> Value {
 	for _ in 0..<n {
 		k := int(leb(r))
 		if k >= m.req.count { fail(r, "invalid module request index"); return EXCEPTION }
-		collections.append(&m.star_exports, k)
+		_ = collections.append(&m.star_exports, k)
 	}
 
 	n = count(r, 3)
@@ -984,7 +984,7 @@ read_module :: proc(r: ^Reader) -> Value {
 		e.req_idx     = int(leb(r))
 		if r.err do return EXCEPTION
 		if e.req_idx >= m.req.count { fail(r, "invalid module request index"); return EXCEPTION }
-		collections.append(&m.imports, e)
+		_ = collections.append(&m.imports, e)
 	}
 
 	m.has_tla = u8_(r) != 0

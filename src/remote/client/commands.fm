@@ -289,7 +289,7 @@ cmd_drag :: proc(ctx: ^Context, args: []string) -> int {
 	for mid in args[1:len(args) - 1] {
 		v, ok := parse_numbers(mid, 2)
 		if !ok { return usage("drag", "every point is x,y") }
-		collections.array_append(&via, api.Point {v[0], v[1]})
+		_ = collections.array_append(&via, api.Point {v[0], v[1]})
 	}
 
 	return simple(ctx, api.drag(&ctx.s, {a[0], a[1]}, {z[0], z[1]}, {via = collections.array_to_slice(&via), steps = opt_int(&ctx.o, "steps", DEFAULT_DRAG_STEPS), space = space_option(ctx), hold = flag(&ctx.o, "hold"), resume = flag(&ctx.o, "resume")}))

@@ -261,7 +261,7 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 		})
 	ctx.sock = sock
 	if (l.ws_ctx.entries == nil) { l.ws_ctx = collections.map_make(base.Handle, ^Ws_Ctx, 0, context.allocator) }
-	collections.set(&l.ws_ctx, sock, ctx)
+	_ = collections.set(&l.ws_ctx, sock, ctx)
 	return sock, .None, ""
 }
 
@@ -330,7 +330,7 @@ ws_hold :: proc(ctx: ^Ws_Ctx, d: Ws_Delayed) {
 
 	for i in 0..<ctx.queue.count { if ctx.queue.data[i].due > d.due { at = i; break } }
 
-	collections.insert(&ctx.queue, at, d)
+	_ = collections.insert(&ctx.queue, at, d)
 	ws_arm(ctx)
 }
 

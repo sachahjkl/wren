@@ -60,7 +60,7 @@ change_init :: proc() {
 						continue
 					}
 				}
-				collections.array_append(&layout_runs, Field_Run {group = f.group, offset = f.offset, size = f.size, first = i, count = 1})
+				_ = collections.array_append(&layout_runs, Field_Run {group = f.group, offset = f.offset, size = f.size, first = i, count = 1})
 			}
 
 			covered := collections.map_make(Field_Key, bool, 256, context.temp_allocator)
@@ -68,13 +68,13 @@ change_init :: proc() {
 			for p in Prop {
 				sl := &prop_slots[p]
 
-				for k in 0..<2 { if sl.size[k] > 0 { collections.map_set(&covered, { sl.group, sl.off[k] }, true) } }
+				for k in 0..<2 { if sl.size[k] > 0 { _ = collections.map_set(&covered, { sl.group, sl.off[k] }, true) } }
 			}
 
 			extra_fields = collections.array_make(Computed_Field, 8, base.permanent_allocator())
 
 			for f in collections.array_to_slice(&layout_fields) {
-				if !(collections.map_get(&covered, { f.group, f.offset }) or_else {}) && !is_pseudo_field(f) { collections.array_append(&extra_fields, f) }
+				if !(collections.map_get(&covered, { f.group, f.offset }) or_else {}) && !is_pseudo_field(f) { _ = collections.array_append(&extra_fields, f) }
 			}
 		})
 }

@@ -79,7 +79,7 @@ note_refresh_inputs :: proc(l: ^Layout, same_boxes: bool = false) {
 			if it.node != l.canvas_els[1] do continue
 			if b := &l.boxes.data[it.box]; b.node == l.canvas_els[1] && b.node != base.NIL_HANDLE && .Pseudo not_in b.flags { l.canvas_items[1] = i32(i) }
 		case .Text:
-			if it.deco != {} && it.deco_box > 0 { collections.append(&l.deco_items, i32(i)) }
+			if it.deco != {} && it.deco_box > 0 { _ = collections.append(&l.deco_items, i32(i)) }
 		}
 	}
 
@@ -133,7 +133,7 @@ refresh_anon :: proc(l: ^Layout, x: i32, anon: []style.Prop, parent_moved: bool,
 		s   := (memory.new(style.Computed, base.arena_allocator(&l.arena)) or_else nil)
 		s^   = b.cs^ // (layout values equal under the new parent's record: a refresh needs style.layout_equal)
 		b.cs = s
-		collections.set(fresh, key, s)
+		_ = collections.set(fresh, key, s)
 	}
 	// its inherited group is the parent's (anon_style): the one of a restyled parent, the old one being in an arena that may be gone
 	b.cs.inherited_group = pc.inherited_group
@@ -223,7 +223,7 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 	// `x` points at another record than before, and so does each of them then (refresh_anon), whose items get re-pointed
 	anon_below :: proc(l: ^Layout, x: i32, moved: bool, anon: []style.Prop, fresh: ^Fresh_Anon, stack, ifcs, touched: ^collections.Array(i32)) {
 		collections.clear(stack)
-		collections.append(stack, x)
+		_ = collections.append(stack, x)
 
 		for stack.count > 0 {
 			p := (collections.pop(stack) or_else {})
@@ -231,9 +231,9 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 			for ch := l.boxes.data[p].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
 				if .Dead in k.flags || .Anonymous not_in k.flags do continue
-				if refresh_anon(l, ch, anon, moved, fresh) { collections.append(touched, ch) }
-				if .Ifc in k.flags { collections.append(ifcs, ch) }
-				collections.append(stack, ch)
+				if refresh_anon(l, ch, anon, moved, fresh) { _ = collections.append(touched, ch) }
+				if .Ifc in k.flags { _ = collections.append(ifcs, ch) }
+				_ = collections.append(stack, ch)
 			}
 		}
 	}
@@ -241,7 +241,7 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 	for &e in changes {
 		h := e.node
 		if collections.has(&done, h) do continue
-		collections.set(&done, h, true)
+		_ = collections.set(&done, h, true)
 		bi := live_box(l, h)
 		// no box: nothing points at its record (every text belongs to an element with a box: loose_styles)
 		if bi == NONE do continue
@@ -250,13 +250,13 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 		collections.clear(&ifcs)
 		b     := &l.boxes.data[bi]
 		moved := b.cs != el
-		if moved { b.cs = el; replaced = true; collections.append(touched, bi) }
-		if b.ifc_root != NONE { collections.append(&ifcs, b.ifc_root) }
-		if .Ifc in b.flags { collections.append(&ifcs, bi) }
+		if moved { b.cs = el; replaced = true; _ = collections.append(touched, bi) }
+		if b.ifc_root != NONE { _ = collections.append(&ifcs, b.ifc_root) }
+		if .Ifc in b.flags { _ = collections.append(&ifcs, bi) }
 		anon_below(l, bi, moved, anon, &fresh, &stack, &ifcs, touched)
 		// its generated boxes: children of its box, or of the anonymous blocks wrapping its inline content
 		pseudos := collections.array_make(i32, 8, context.temp_allocator)
-		collections.append(&pseudos, bi)
+		_ = collections.append(&pseudos, bi)
 
 		for pseudos.count > 0 {
 			x := (collections.pop(&pseudos) or_else {})
@@ -264,13 +264,13 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
 				if .Dead in k.flags do continue
-				if .Anonymous in k.flags { collections.append(&pseudos, ch); continue }
+				if .Anonymous in k.flags { _ = collections.append(&pseudos, ch); continue }
 				if .Pseudo not_in k.flags || k.node != h do continue
 				nc := pseudo_style(el, k.pseudo)
 				if nc == nil do return false, replaced
 				pmoved := k.cs != nc
-				if pmoved { k.cs = nc; replaced = true; collections.append(touched, ch) }
-				if .Ifc in k.flags { collections.append(&ifcs, ch) }
+				if pmoved { k.cs = nc; replaced = true; _ = collections.append(touched, ch) }
+				if .Ifc in k.flags { _ = collections.append(&ifcs, ch) }
 				anon_below(l, ch, pmoved, anon, &fresh, &stack, &ifcs, touched)
 			}
 		}
@@ -291,7 +291,7 @@ refresh_journaled :: proc(l: ^Layout, st: ^style.Styled, touched: ^collections.A
 					it.cs    = nc
 					replaced = true
 					// (its text's items have the box of its enclosing inline box, else of its context: emit_lines)
-					collections.append(touched, it.box != NONE ?it.box: it.ifc)
+					_ = collections.append(touched, it.box != NONE ?it.box: it.ifc)
 				}
 			}
 		}
@@ -371,7 +371,7 @@ refresh_overflow :: proc(l: ^Layout, vp: Vec2) -> bool {
 		if !scrolls do continue
 		l.spaces.data[bf.scroll_space].data.scroll.max_scroll = ms
 		l.spaces.data[bf.scroll_space].data.scroll.min_scroll = mn
-		if off, ok := collections.get(&l.scroll, b.node); ok { collections.set(&l.scroll, b.node, { clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y) }) }
+		if off, ok := collections.get(&l.scroll, b.node); ok { _ = collections.set(&l.scroll, b.node, { clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y) }) }
 	}
 
 	note_doc_extent_y(l, doc, vp)

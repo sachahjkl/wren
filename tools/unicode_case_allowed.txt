@@ -26,8 +26,9 @@ src/browser/http_cache_ui.fm !strings.contains((strings.to_lower(e.key, context.
 src/browser/http_cache_ui.fm needle := (strings.to_lower(filter, context.temp_allocator)  # user text: the cache page's filter
 src/browser/site_data_ui.fm needle := (strings.to_lower(filter, context.temp_allocator)  # user text: the site data page's filter
 src/browser/urlbar.fm low := (strings.to_lower(text, context.temp_allocator)  # user text: the address bar's highlights
-src/browser/urlbar.fm lt, lu := (strings.to_lower(b.title, context.temp_allocator)  # user text: the address bar's bookmarks
-src/browser/urlbar.fm lt, lu := (strings.to_lower(x.title, context.temp_allocator)  # user text: the address bar's search
+src/browser/urlbar_worker.fm source.lower_url = strings.to_lower(source.url, allocator)  # user text: match displayed tab and bookmark addresses
+src/browser/urlbar_worker.fm source.lower_title = strings.to_lower(source.title, allocator)  # user text: match tab and bookmark titles
+src/browser/urlbar_worker.fm terms := strings.fields(strings.to_lower(query, context.temp_allocator)  # user text: match the query against those addresses and titles
 src/browser/urlbar.fm terms := (strings.fields((strings.to_lower(q, context.temp_allocator)  # user text: the address bar's search
 src/browser/urlbar_index.fm e.low_title = (strings.to_lower(v.title, context.allocator)  # user text: the address bar's index
 src/browser/urlbar_index.fm low := (strings.to_lower(rest, allocator)  # user text: the address bar's index

@@ -77,6 +77,8 @@ Global_History :: struct {
 	health:     host.Write_Health,
 	host:       Store_Host, // copied by value so timers and write jobs stay decoupled from App
 	save_delay_ms: f64,
+	prepared_compact: string,
+	prepared_lines: int,
 }
 
 visit_free :: proc(v: ^Visit) {
@@ -116,35 +118,35 @@ history_address :: proc(address: string, record_files: bool, max_bytes: int, all
 
 // The line of a visit.
 history_write_visit :: proc(sb: ^strings.Builder, v: Visit) {
-	strings.builder_write_string(sb, "v\t")
-	strings.builder_write_u64(sb, u64(u64(v.id)))
-	strings.builder_write_byte(sb, '\t')
-	strings.builder_write_i64(sb, i64(i64(v.at_ms)))
-	strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_string(sb, "v\t")
+	_, _ = strings.builder_write_u64(sb, u64(u64(v.id)))
+	_ = strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_i64(sb, i64(i64(v.at_ms)))
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.url)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.title)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, v.icon)
-	strings.builder_write_byte(sb, '\n')
+	_ = strings.builder_write_byte(sb, '\n')
 }
 
 // The line of a visit's new title and icon.
 history_write_title :: proc(sb: ^strings.Builder, id: u64, title, icon: string) {
-	strings.builder_write_string(sb, "t\t")
-	strings.builder_write_u64(sb, id)
-	strings.builder_write_byte(sb, '\t')
+	_, _ = strings.builder_write_string(sb, "t\t")
+	_, _ = strings.builder_write_u64(sb, id)
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, title)
-	strings.builder_write_byte(sb, '\t')
+	_ = strings.builder_write_byte(sb, '\t')
 	base.field_escape(sb, icon)
-	strings.builder_write_byte(sb, '\n')
+	_ = strings.builder_write_byte(sb, '\n')
 }
 
 // The whole file of `visits` (a compaction).
 history_serialize :: proc(visits: []Visit, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	strings.builder_write_string(&sb, HISTORY_HEADER)
-	strings.builder_write_byte(&sb, '\n')
+	_, _ = strings.builder_write_string(&sb, HISTORY_HEADER)
+	_ = strings.builder_write_byte(&sb, '\n')
 
 	for v in visits { history_write_visit(&sb, v) }
 
@@ -182,8 +184,8 @@ history_parse :: proc(text: string, max_visits: int, oldest_ms: i64, max_url_byt
 			if oldest_ms > 0 && ms < oldest_ms do continue
 			u := base.field_unescape(f[2], allocator)
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok || len(u) > max_url_bytes { memory.free_string(u, allocator); continue }
-			collections.map_set(&at, id, visits.count)
-			collections.array_append(&visits, Visit {.id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
+			_ = collections.map_set(&at, id, visits.count)
+			_ = collections.array_append(&visits, Visit {.id, at_ms = ms, url = u, title = base.field_unescape(len(f) > 3 ?f[3]: "", allocator), icon = base.field_unescape(len(f) > 4 ?f[4]: "", allocator)})
 		case strings.has_prefix(line, "t\t"):
 			f := (strings.split_n(line[2:], "\t", 3, context.temp_allocator) or_else nil)
 			if len(f) < 2 do continue
@@ -246,7 +248,7 @@ history_search :: proc(visits: []Visit, query: string, allocator: Allocator = co
 
 	for i := len(visits) - 1; i >= 0; i -= 1 {
 		if q != "" && !strings.contains(visit_low(&visits[i]), q) do continue
-		collections.array_append(&out, i)
+		_ = collections.array_append(&out, i)
 	}
 
 	return collections.array_to_slice(&out)
@@ -258,7 +260,7 @@ history_delete :: proc(visits: ^collections.Array(Visit), ids: []u64, from_ms: i
 	if ids != nil {
 		gone_ids = collections.map_make(u64, bool, len(ids), context.temp_allocator)
 
-		for id in ids { collections.map_set(&gone_ids, id, true) }
+		for id in ids { _ = collections.map_set(&gone_ids, id, true) }
 	}
 	k    := 0
 	gone := 0
@@ -317,6 +319,7 @@ history_init :: proc(h: ^Global_History, host_: Store_Host, limits: History_Limi
 history_apply_limits :: proc(h: ^Global_History, limits: History_Limits) {
 	h.save_delay_ms = limits.save_delay_ms
 	if history_trim(&h.visits, limits.max_visits, history_oldest_kept(limits.retention_days)) {
+		history_prepared_clear(h)
 		h.compact = true
 		history_changed(h)
 	}
@@ -328,7 +331,6 @@ history_changed :: proc(h: ^Global_History) {
 }
 
 // A write in `max(save_delay_ms, 1)`, unless one is planned or out (its end plans the next).
-@(private = "file")
 history_schedule :: proc(h: ^Global_History) {
 	if h.path == "" || h.unreadable || h.saving || h.timer != base.NIL_HANDLE { return }
 	if !h.compact && h.log_lines == 0 do return
@@ -354,6 +356,7 @@ Save_Job :: struct {
 	loop:     ^host.Loop,
 	path:     string, // owned
 	text:     string, // owned: lines to append (compact false)
+	tail:     strings.Builder, // log entries after a prepared compaction
 	snapshot: []Visit, // compact: the visits, their strings in `block`
 	block:    []u8, // owned
 	compact:  bool,
@@ -387,7 +390,12 @@ history_snapshot :: proc(visits: []Visit) -> (snap: []Visit, block: []u8) {
 history_write_work :: proc(data: rawptr) {
 	j := (^Save_Job)(data)
 	if j.compact {
-		j.ok = host.file_put(j.writer, j.path, transmute([]byte) history_serialize(j.snapshot), flush = true)
+		text := j.text if j.text != "" else history_serialize(j.snapshot)
+		if strings.builder_len(&j.tail) > 0 {
+			joined := strings.concatenate([]string {text, strings.to_string(&j.tail)}, context.temp_allocator) or { return }
+			text = joined
+		}
+		j.ok = host.file_put(j.writer, j.path, transmute([]byte) text, flush = true)
 		return
 	}
 	// (to a file that exists, with its header: a file gone meanwhile fails, and the retry writes it whole)
@@ -396,6 +404,7 @@ history_write_work :: proc(data: rawptr) {
 
 @(private = "file")
 history_job_free :: proc(j: ^Save_Job) {
+	strings.destroy(&j.tail)
 	memory.free_string(j.path, context.allocator); memory.free_string(j.text, context.allocator); memory.free_slice(j.snapshot, context.allocator); memory.free_slice(j.block, context.allocator)
 	memory.free_ptr(j, context.allocator)
 }
@@ -409,8 +418,14 @@ history_save :: proc(h: ^Global_History) {
 	job.h, job.writer, job.loop = h, h.host.writer, h.host.loop
 	job.path, job.compact       = (strings.clone(h.path, context.allocator) or_else ""), h.compact
 	if h.compact {
-		job.snapshot, job.block = history_snapshot(collections.array_to_slice(&h.visits))
 		job.lines = h.visits.count
+		if h.prepared_compact != "" {
+			job.text, h.prepared_compact = h.prepared_compact, ""
+			job.tail, h.log = h.log, {}
+			job.lines = h.prepared_lines + h.log_lines
+		} else {
+			job.snapshot, job.block = history_snapshot(collections.array_to_slice(&h.visits))
+		}
 	} else {
 		job.text  = (strings.clone(strings.to_string(&h.log), context.allocator) or_else "")
 		job.lines = h.log_lines
@@ -445,7 +460,7 @@ history_write_done :: proc(data: rawptr) {
 	history_schedule(h)
 }
 
-// At exit, after profile_files_flush: what is not written yet is written now, on this thread.
+// Once the timer and earlier writes have ended, the worker can borrow the final history.
 history_shutdown :: proc(h: ^Global_History) {
 	if h.host.blocking != nil {
 		for _ in 0..<50 {
@@ -456,19 +471,24 @@ history_shutdown :: proc(h: ^Global_History) {
 	if h.timer != base.NIL_HANDLE && h.host.loop != nil { host.clear_timer(h.host.loop, h.timer) }
 	h.timer = base.NIL_HANDLE
 	if h.path != "" && !h.unreadable && !h.saving && (h.compact || h.log_lines > 0) {
-		ok: bool
-		w := h.host.writer
-		if h.compact || history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
-			ok = host.file_put(w, h.path, transmute([]byte) history_serialize(collections.array_to_slice(&h.visits)), flush = true)
-		} else {
-			ok = host.file_append(w, h.path, transmute([]byte) strings.to_string(&h.log))
-			if !ok { ok = host.file_put(w, h.path, transmute([]byte) history_serialize(collections.array_to_slice(&h.visits)), flush = true) }
-		}
-		host.file_write_report(w, &h.health, h.path, ok, tell = false)
+		Save :: struct { history: ^Global_History, ok: bool }
+		save := Save {history = h}
+		started := host.thread_call(proc(data: rawptr) {
+			save := (^Save)(data)
+			h := save.history
+			if !h.compact && !history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
+				save.ok = host.file_append(h.host.writer, h.path, transmute([]byte) strings.to_string(&h.log))
+				if save.ok do return
+			}
+			text := history_serialize(collections.to_slice(&h.visits))
+			save.ok = host.file_put(h.host.writer, h.path, transmute([]byte) text, flush = true)
+		}, &save, "wren-history-end")
+		host.file_write_report(h.host.writer, &h.health, h.path, started && save.ok, tell = false)
 	}
 	visits_destroy(&h.visits)
 	strings.destroy(&h.log)
 	memory.free_string(h.path, context.allocator)
+	memory.free(h.prepared_compact, context.allocator)
 	h^ = {}
 }
 
@@ -484,7 +504,7 @@ history_record_visit :: proc(h: ^Global_History, last_visit: ^string, address, t
 	h.save_delay_ms = limits.save_delay_ms
 	h.next_id      += 1
 	v := Visit {id = h.next_id, at_ms = now_ms(), url = (strings.clone(a, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")}
-	collections.array_append(&h.visits, v)
+	_ = collections.array_append(&h.visits, v)
 	if h.path != "" { history_write_visit(&h.log, v); h.log_lines += 1 }
 	// (what the limits remove is not logged: the reader applies them too)
 	oldest := history_oldest_kept(limits.retention_days)
@@ -512,9 +532,38 @@ history_update_title :: proc(h: ^Global_History, last_visit, title: string, icon
 
 // Deleted visits leave the disk too: the next write is the whole history.
 history_remove :: proc(h: ^Global_History, ids: []u64) {
-	if history_delete(&h.visits, ids) > 0 { h.compact = true; history_changed(h) }
+	if history_remove_in_memory(h, ids) { history_schedule(h) }
+}
+
+history_remove_in_memory :: proc(h: ^Global_History, ids: []u64) -> bool {
+	if history_delete(&h.visits, ids) == 0 do return false
+	history_prepared_clear(h)
+	h.compact = true
+	h.serial += 1
+	return true
 }
 
 history_remove_range :: proc(h: ^Global_History, from_ms, to_ms: i64) {
-	if history_delete(&h.visits, nil, from_ms, to_ms) > 0 { h.compact = true; history_changed(h) }
+	if history_delete(&h.visits, nil, from_ms, to_ms) > 0 {
+		history_prepared_clear(h)
+		h.compact = true
+		history_changed(h)
+	}
+}
+
+// Takes the worker's compact text for the replacement that the loop just installed.
+history_address_removed :: proc(h: ^Global_History, text: string) {
+	history_prepared_clear(h)
+	h.serial += 1
+	h.compact = true
+	h.prepared_compact, h.prepared_lines = text, h.visits.count
+	strings.clear(&h.log)
+	h.log_lines = 0
+	history_save(h)
+}
+
+@(private = "file")
+history_prepared_clear :: proc(h: ^Global_History) {
+	memory.free(h.prepared_compact, context.allocator)
+	h.prepared_compact = ""
 }

@@ -46,12 +46,12 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 	b, bi, be := decode_now(data, own)
 	defer image_destroy(b)
 	diffs := strings.builder_make(0, context.temp_allocator)
-	if ae != be { fmt.write(&diffs, " error {} / {}", (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(ae), (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(be)) }
+	if ae != be { _, _ = fmt.write(&diffs, " error {} / {}", (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(ae), (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(be)) }
 	if ae == .None && be == .None {
-		if ai.width != bi.width || ai.height != bi.height { fmt.write(&diffs, " size {}x{} / {}x{}", ai.width, ai.height, bi.width, bi.height) }
-		if ai.orientation != bi.orientation { fmt.write(&diffs, " orientation {} / {}", ai.orientation, bi.orientation) }
-		if len(a.frames) != len(b.frames) { fmt.write(&diffs, " frames {} / {}", len(a.frames), len(b.frames)) }
-		if ai.animated && ai.plays != bi.plays { fmt.write(&diffs, " plays {} / {}", ai.plays, bi.plays) }
+		if ai.width != bi.width || ai.height != bi.height { _, _ = fmt.write(&diffs, " size {}x{} / {}x{}", ai.width, ai.height, bi.width, bi.height) }
+		if ai.orientation != bi.orientation { _, _ = fmt.write(&diffs, " orientation {} / {}", ai.orientation, bi.orientation) }
+		if len(a.frames) != len(b.frames) { _, _ = fmt.write(&diffs, " frames {} / {}", len(a.frames), len(b.frames)) }
+		if ai.animated && ai.plays != bi.plays { _, _ = fmt.write(&diffs, " plays {} / {}", ai.plays, bi.plays) }
 		if a.width == b.width && a.height == b.height && len(a.frames) == len(b.frames) {
 			worst := 0
 
@@ -64,10 +64,10 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 					worst = max(worst, abs(int(pa[k]) - int(pb[k])))
 				}
 
-				if fr.delay_ms != b.frames[i].delay_ms { fmt.write(&diffs, " delay[{}] {} / {}", i, fr.delay_ms, b.frames[i].delay_ms) }
+				if fr.delay_ms != b.frames[i].delay_ms { _, _ = fmt.write(&diffs, " delay[{}] {} / {}", i, fr.delay_ms, b.frames[i].delay_ms) }
 			}
 
-			if worst > PARITY_TOLERANCE { fmt.write(&diffs, " pixels differ by up to {}", worst) }
+			if worst > PARITY_TOLERANCE { _, _ = fmt.write(&diffs, " pixels differ by up to {}", worst) }
 		}
 	}
 	d := strings.to_string(&diffs)

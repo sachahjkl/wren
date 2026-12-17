@@ -49,7 +49,7 @@ ext_scripting_arguments_and_gate :: proc(t: ^testing.T) {
 		for key in keys {
 			list, _ := (json.object_get(&o, key) or_else nil).(json.Array)
 
-			for x in json.array_slice(&list) { if s, ok := x.(json.String); ok { collections.map_set(&out, s, true) } }
+			for x in json.array_slice(&list) { if s, ok := x.(json.String); ok { _ = collections.map_set(&out, s, true) } }
 		}
 
 		return out

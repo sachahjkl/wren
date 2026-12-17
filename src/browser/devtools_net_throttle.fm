@@ -52,7 +52,7 @@ net_profiles_load :: proc(text: string) {
 		f := (strings.split(item, "|", context.temp_allocator) or_else nil)
 		if len(f) < 6 || strings.trim_space(f[0]) == "" do continue
 		num :: proc(s: string) -> f64 { v, _ := strconv.parse_f64(strings.trim_space(s)); return max(v, 0) }
-		collections.append(&the_app.net_custom, Net_Profile {id = (strings.clone(strings.trim_space(f[0]), context.allocator) or_else ""), name = (strings.clone(strings.trim_space(f[1]), context.allocator) or_else ""), down_kbps = num(f[2]), up_kbps = num(f[3]),
+		_ = collections.append(&the_app.net_custom, Net_Profile {id = (strings.clone(strings.trim_space(f[0]), context.allocator) or_else ""), name = (strings.clone(strings.trim_space(f[1]), context.allocator) or_else ""), down_kbps = num(f[2]), up_kbps = num(f[3]),
 				latency_ms = f32(num(f[4])), loss_pct = f32(min(num(f[5]), 100))})
 	}
 }
@@ -63,7 +63,7 @@ net_profiles_text :: proc() -> string {
 	for p, i in collections.to_slice(&the_app.net_custom) {
 		name, _ := strings.replace_all(p.name, "|", " ", context.temp_allocator)
 		name, _  = strings.replace_all(name, ";", " ", context.temp_allocator)
-		fmt.write(&b, "{}{}|{}|{:g}|{:g}|{:g}|{:g}", i > 0 ?";": "", p.id, name, p.down_kbps, p.up_kbps, p.latency_ms, p.loss_pct)
+		_, _ = fmt.write(&b, "{}{}|{}|{:g}|{:g}|{:g}|{:g}", i > 0 ?";": "", p.id, name, p.down_kbps, p.up_kbps, p.latency_ms, p.loss_pct)
 	}
 
 	return strings.to_string(&b)
@@ -189,9 +189,9 @@ net_prof_edit_save :: proc(app: ^App, t: ^Tab, e: ^Net_Prof_Edit) -> bool {
 		if id == "" {
 			// a new id from the name that no profile has
 			sb := strings.builder_make(0, context.temp_allocator)
-			strings.builder_write_string(&sb, "c_")
+			_, _ = strings.builder_write_string(&sb, "c_")
 
-			for r in base.ascii_lower(name) { strings.builder_write_rune(&sb, rune(u32((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ?r: '_'))) }
+			for r in base.ascii_lower(name) { _, _ = strings.builder_write_rune(&sb, rune(u32((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ?r: '_'))) }
 
 			base_id := strings.to_string(&sb)
 			id       = base_id
@@ -206,7 +206,7 @@ net_prof_edit_save :: proc(app: ^App, t: ^Tab, e: ^Net_Prof_Edit) -> bool {
 
 		for &p in collections.to_slice(&app.net_custom) { if p.id == id { memory.free(p.id, context.allocator); memory.free(p.name, context.allocator); p, replaced = np, true; break } }
 
-		if !replaced { collections.append(&app.net_custom, np) }
+		if !replaced { _ = collections.append(&app.net_custom, np) }
 		dev_set_pref(app, "browser.devtools.network.profiles", net_profiles_text())
 		net_profile_set(app, t, id)
 		if t != nil { memory.free(t.net.link_id, context.allocator); t.net.link_id = "" } // the link is made again from the edited numbers
@@ -253,7 +253,7 @@ net_speed_menu :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 @(private = "file")
 field_row :: proc(label: string, id: string, f: ^ui.Line_Edit, w: f32, hint: string) -> ui.Edit_Result {
-	lw := dt_w(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(8)
+	lw := ui.text_width(the_app.dtm.ui_font, the_app.dtm.fs, label) + dt_px(8)
 	ui.next({width = ui.px(lw), height = ui.pct(1)})
 	ui.custom(fmt.temp("###{}_l", id), proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			s := (^string)(user)^

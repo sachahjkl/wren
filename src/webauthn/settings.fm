@@ -96,7 +96,7 @@ settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.all
 
 	for part in (strings.split(config.string_of(p, "security.webauthn.enterprise_rp_ids"), ",", context.temp_allocator) or_else nil) {
 		t := base.ascii_lower(strings.trim_space(part))
-		if t != "" { collections.append(&ids, strings.clone(t, allocator) or_else "") }
+		if t != "" { _ = collections.append(&ids, strings.clone(t, allocator) or_else "") }
 	}
 
 	s.enterprise_rp_ids = collections.to_slice(&ids)
