@@ -74,6 +74,14 @@ thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority
 	return t
 }
 
+// Only before or after the event loop. The worker borrows data exclusively until it returns.
+thread_call :: proc(work: Task_Proc, data: rawptr, name: string) -> bool {
+	worker := thread_start(work, data, name = name)
+	if worker == nil do return false
+	thread_join(worker)
+	return true
+}
+
 // The body every native entry point runs, on the new thread, once `context` is the creator's.
 @(private)
 thread_run :: proc(t: ^Thread) {

@@ -460,7 +460,7 @@ history_write_done :: proc(data: rawptr) {
 	history_schedule(h)
 }
 
-// At exit, after profile_files_flush: what is not written yet is written now, on this thread.
+// Once the timer and earlier writes have ended, the worker can borrow the final history.
 history_shutdown :: proc(h: ^Global_History) {
 	if h.host.blocking != nil {
 		for _ in 0..<50 {
@@ -471,15 +471,19 @@ history_shutdown :: proc(h: ^Global_History) {
 	if h.timer != base.NIL_HANDLE && h.host.loop != nil { host.clear_timer(h.host.loop, h.timer) }
 	h.timer = base.NIL_HANDLE
 	if h.path != "" && !h.unreadable && !h.saving && (h.compact || h.log_lines > 0) {
-		ok: bool
-		w := h.host.writer
-		if h.compact || history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
-			ok = host.file_put(w, h.path, transmute([]byte) history_serialize(collections.array_to_slice(&h.visits)), flush = true)
-		} else {
-			ok = host.file_append(w, h.path, transmute([]byte) strings.to_string(&h.log))
-			if !ok { ok = host.file_put(w, h.path, transmute([]byte) history_serialize(collections.array_to_slice(&h.visits)), flush = true) }
-		}
-		host.file_write_report(w, &h.health, h.path, ok, tell = false)
+		Save :: struct { history: ^Global_History, ok: bool }
+		save := Save {history = h}
+		started := host.thread_call(proc(data: rawptr) {
+			save := (^Save)(data)
+			h := save.history
+			if !h.compact && !history_needs_compaction(h.file_lines + h.log_lines, h.visits.count) {
+				save.ok = host.file_append(h.host.writer, h.path, transmute([]byte) strings.to_string(&h.log))
+				if save.ok do return
+			}
+			text := history_serialize(collections.to_slice(&h.visits))
+			save.ok = host.file_put(h.host.writer, h.path, transmute([]byte) text, flush = true)
+		}, &save, "wren-history-end")
+		host.file_write_report(h.host.writer, &h.health, h.path, started && save.ok, tell = false)
 	}
 	visits_destroy(&h.visits)
 	strings.destroy(&h.log)

@@ -21,6 +21,7 @@
 // The pure parts (the marker, the decision, the plan that moves files) are tested in crash_recovery_test.odin.
 
 fmt :: #import "std:format"
+#import "std:log"
 #import "std:os"
 #import "std:slice"
 #import "std:text/strconv"
@@ -272,12 +273,11 @@ recovery_limits :: proc(app: ^App) -> Recovery_Limits {
 	}
 }
 
-// Very early (once the single instance is settled, before the window): reads how the last run ended and writes this run's marker,
-// so that a start that ends before it has a window is counted too.
-recovery_start :: proc(app: ^App) {
+// The startup worker writes the marker before the first window can open.
+recovery_start :: proc(app: ^App, owns_profile: bool) {
 	app.recovery = {}
 	if !app.cfg.persist_profile || !app.session_cfg.crash_recovery do return
-	plan := recovery_plan(app.profile_dir, instance_owns_profile(), marker_process_alive, recovery_limits(app))
+	plan := recovery_plan(app.profile_dir, owns_profile, marker_process_alive, recovery_limits(app))
 	defer { plan.text = ""; plan.backup = ""; recovery_plan_destroy(&plan) } // (the strings below are taken)
 	app.recovery.kind, app.recovery.prev = plan.kind, plan.prev
 	if plan.kind == .Live do return
@@ -465,9 +465,13 @@ recovery_end :: proc(app: ^App) {
 
 	for _ in 0..<50 { if !app.recovery.inflight && !app.recovery.marking do break; host.blocking_settle(&app.blocking) }
 
-	// (after profile_files_flush: the writer is closing, these are the exit's own writes on this thread)
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""))
+	if !host.thread_call(proc(data: rawptr) {
+		dir := (^string)(data)^
+		_ = host.file_drop(nil, profile_file(dir, MARKER_FILE))
+		_ = host.file_drop(nil, profile_file(dir, SNAPSHOT_FILE))
+	}, &app.recovery.dir, "wren-recovery-end") {
+		log.error("cannot start the recovery cleanup worker")
+	}
 	app.recovery.active = false
 }
 

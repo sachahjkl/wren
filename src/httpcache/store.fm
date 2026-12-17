@@ -137,10 +137,10 @@ Cache :: struct {
 	resident_bytes: i64,
 	disk_bytes:     i64,
 	stats:       Stats,
-	ready:       bool, // the index is loaded (always, without a disk)
+	ready:       bool, // disk startup finished or no disk was requested
 	waiters:     collections.Array(Waiter),
 	next_ticket: Ticket,
-	disk:        ^Disk, // nil: memory only
+	disk:        ^Disk, // owns the disk workers until shutdown
 	index_dirty: bool,
 	flush_timer: base.Handle, // the index is written when it fires
 	destroyed:   bool,
@@ -168,7 +168,7 @@ destroy :: proc(c: ^Cache) {
 	c.destroyed = true
 	if c.flush_timer != base.NIL_HANDLE { host.clear_timer(c.loop, c.flush_timer); c.flush_timer = base.NIL_HANDLE }
 	if c.disk != nil {
-		if c.ready { disk_save_index(c) }
+		if c.ready && !c.disk.failed { disk_save_index(c) }
 		disk_close(c)
 		c.disk = nil
 	}
@@ -203,7 +203,7 @@ apply_settings :: proc(c: ^Cache, s: Settings) {
 
 is_ready :: proc(c: ^Cache) -> bool { return c.ready }
 
-// Calls `fn(user, true)` from the loop once the index is loaded. Cancel with `cancel`.
+// Calls `fn(user, true)` from the loop when disk startup finishes, including a fallback to memory. Cancel with `cancel`.
 when_ready :: proc(c: ^Cache, fn: Wait_Proc, user: rawptr) -> Ticket {
 	c.next_ticket += 1
 	_ = collections.append(&c.waiters, Waiter {ticket = c.next_ticket, .fn, .user})
@@ -311,7 +311,7 @@ store :: proc(c: ^Cache, d: Store_Desc) -> ^Entry {
 	rlist_push_front(c, e)
 	c.resident_bytes += e.body_size
 	c.stats.stored   += 1
-	if c.disk != nil && c.ready { disk_write(c, e) }
+	if c.disk != nil && c.ready && !c.disk.failed { disk_write(c, e) }
 	trim(c)
 	return find(c, d.key) // (trimming may have taken it at once when the cache is tiny)
 }
@@ -427,7 +427,7 @@ clear_all :: proc(c: ^Cache) {
 
 	for k in collections.to_slice(&keys) { remove_key(c, k) }
 
-	if c.disk != nil { disk_clear(c) }
+	if c.disk != nil && !c.disk.failed { disk_clear(c) }
 	c.stats = {}
 	fail_waiters_for_missing(c)
 }
@@ -451,7 +451,7 @@ summary :: proc(c: ^Cache) -> Summary {
 
 	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; if e.disk == .Stored { s.disk_entries += 1 } }
 
-	if c.disk != nil { s.directory = c.disk.dir }
+	if c.disk != nil && !c.disk.failed { s.directory = c.disk.dir }
 	return s
 }
 
@@ -520,7 +520,7 @@ mark_index_dirty :: proc(c: ^Cache) {
 	c.flush_timer = host.set_timer(c.loop, f64(c.settings.index_flush_ms), 0, proc(data: rawptr) {
 			c := (^Cache)(data)
 			c.flush_timer = base.NIL_HANDLE
-			if c.index_dirty && c.ready && c.disk != nil { disk_save_index(c) }
+			if c.index_dirty && c.ready && c.disk != nil && !c.disk.failed { disk_save_index(c) }
 		}, c)
 }
 

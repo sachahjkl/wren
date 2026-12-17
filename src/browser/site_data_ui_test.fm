@@ -7,28 +7,35 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "wb:host"
 #import "wb:page"
+#import "wb:testenv/fixture"
 
 @(test)
 site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app_pools_init(app, 2)
 	folder := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
-	defer base.remove_tree(folder)
+	defer fixture.remove_tree(folder)
 	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
 	defer page.storage_manager_destroy(&app.storage)
 	defer page.cache_store_shutdown()
 	defer site_requests_stop(app)
 
 	keys := []string {"https://first.example", "https://third.example^https://first.example", "https://second.example", "https://kept.example"}
-	for key in keys {
-		text := "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x01\x00\x00\x00v"
-		testing.expect(t, host.file_put(nil, site_fixture_path(folder, "storage", key, ".wls"), transmute([]byte) text))
-	}
 	partition := "https://disk.example^https://first.example"
 	journal := site_fixture_path(folder, "idb", partition, "~2.widb")
 	file := site_fixture_path(folder, "opfs", partition, "/kept.txt")
-	testing.expect(t, host.file_put(nil, journal, transmute([]byte) string("journal bytes")))
-	testing.expect(t, host.file_put(nil, file, transmute([]byte) string("file bytes")))
+	Files :: struct { folder, journal, file: string, keys: []string, written: bool }
+	files := Files {.folder, .journal, .file, keys = keys[:]}
+	fixture.run(proc(data: rawptr) {
+		files := (^Files)(data)
+		for key in files.keys {
+			text := "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x01\x00\x00\x00v"
+			if !host.file_put(nil, site_fixture_path(files.folder, "storage", key, ".wls"), transmute([]byte) text) do return
+		}
+		files.written = host.file_put(nil, files.journal, transmute([]byte) string("journal bytes")) &&
+			host.file_put(nil, files.file, transmute([]byte) string("file bytes"))
+	}, &files)
+	if !testing.expect(t, files.written) do return
 	cache_partition := "https://cache.example^https://first.example"
 	cache_name := "cache\nwith a newline"
 	page.cache_open(folder, cache_partition, cache_name)

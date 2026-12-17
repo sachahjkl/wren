@@ -91,7 +91,7 @@ Remote_Op :: struct {
 Remote :: struct {
 	active:      bool,
 	started:     bool, // the server was started (stop must undo it)
-	name:        string, // owned
+	path:        string, // owned; the tooltip cannot resolve a socket path during the build
 	error:       string, // why it did not start (owned)
 	cfg:         remote.Settings,
 	ops:         collections.Array(^Remote_Op),
@@ -189,7 +189,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 		return
 	}
 	r.active, r.started = true, true
-	r.name  = (strings.clone(name, context.allocator) or_else "")
+	r.path  = remote.pipe_path(name, context.allocator)
 	r.timer = base.NIL_HANDLE
 	// (a failed write is told by the writer, and tried again)
 	host.profile_write(&app.writer, remote.info_path(app.profile_dir), remote.info_text(app.profile_dir, name, APP_VERSION))
@@ -222,7 +222,7 @@ remote_stop :: proc(app: ^App) {
 	collections.destroy(&r.ops)
 	collections.destroy(&r.subs)
 	collections.destroy(&r.loaded)
-	memory.free(r.name, context.allocator); memory.free(r.error, context.allocator); memory.free(r.sync_text, context.allocator)
+	memory.free(r.path, context.allocator); memory.free(r.error, context.allocator); memory.free(r.sync_text, context.allocator)
 	memory.free(r.stash_text, context.allocator)
 	remote_recording_destroy(&r.rec)
 	busy_input_destroy(&r.busy)
@@ -236,7 +236,7 @@ remote_indicator :: proc() -> bool { return the_app.remote.started && the_app.re
 remote_indicator_text :: proc() -> string { return i18n.tr("remote") }
 
 remote_indicator_tip :: proc() -> string {
-	return fmt.temp(i18n.tr("Remote control is listening ({}): `wren ctl` can drive this window"), remote.pipe_path(the_app.remote.name))
+	return fmt.temp(i18n.tr("Remote control is listening ({}): `wren ctl` can drive this window"), the_app.remote.path)
 }
 
 @(private = "file")

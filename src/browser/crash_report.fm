@@ -6,6 +6,8 @@
 // opens it (crash_recovery.odin). Nothing is sent anywhere. wrentool crash-symbolize names a release's frames from its map.
 
 #import "std:strings"
+#import "std:sync"
+#import "wb:host"
 crash :: #import "trame:crash"
 tk_log :: #import "trame:log"
 
@@ -20,9 +22,15 @@ crash_settings: struct {
 	n:   Atomic(int), // (atomic)
 }
 
+@(private = "file")
+crash_handler_once: sync.Once
+
 // The handler, once for the process, with the profile's folder: before anything that can crash. A report ends with the last lines
 // of the log (program_log.odin; `log_data` its runtime.Logger's data, nil: none), the ones its thread had not written yet included.
 crash_report_install :: proc(app: ^App, log_data: rawptr) {
+	// A second App can reach session startup before the installer reaches process setup.
+	if !sync.once_begin(&crash_handler_once) do return
+	defer sync.once_complete(&crash_handler_once)
 	tail: crash.Source
 	if log_data != nil { tail = { tk_log.tail, log_data } }
 	_ = crash.install({
@@ -34,11 +42,18 @@ crash_report_install :: proc(app: ^App, log_data: rawptr) {
 		})
 }
 
-// The session of the process starts; the report the last one left, if any, goes to the recovery bar of the App that starts it
-// (app.recovery.report). On that App's thread, before its loop (both read and write the report folder).
-crash_report_begin :: proc(app: ^App) {
+// Finish before runtime setup so the marker covers startup and the first frame can open the report.
+crash_report_begin :: proc(app: ^App) -> bool {
+	report: string
+	if !host.thread_call(crash_report_scan, &report, "wren-crash-start") do return false
+	app.recovery.report = report
+	return true
+}
+
+@(private = "file")
+crash_report_scan :: proc(data: rawptr) {
 	crash.begin_session()
-	if path, ok := crash.last_report(); ok { app.recovery.report = path }
+	if path, ok := crash.last_report(); ok { (^string)(data)^ = path }
 }
 
 // The clean end of the session: the next start reports nothing for it.

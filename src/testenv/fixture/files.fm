@@ -1,0 +1,40 @@
+#module fixture
+
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+
+// Only the test driver can lend its data to a worker while no frame is running.
+run :: proc(work: host.Task_Proc, data: rawptr) {
+	if !host.thread_call(work, data, "wren-fixture") { panic("cannot start the fixture worker") }
+}
+
+@(private)
+Folder :: struct { path: string, create, clear: bool }
+
+folder :: proc(path: string, create: bool = true, clear: bool = false) {
+	job := Folder {.path, .create, .clear}
+	run(proc(data: rawptr) {
+		job := (^Folder)(data)
+		if job.clear { _ = base.remove_tree(job.path) }
+		if job.create && os.make_directory_all(job.path) != .None { panic("cannot create the fixture folder") }
+	}, &job)
+}
+
+remove_tree :: proc(path: string) { folder(path, create = false, clear = true) }
+
+@(private)
+File_Read :: struct { path: string, text: string }
+
+read_text :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
+	job := File_Read {.path}
+	run(proc(data: rawptr) {
+		job := (^File_Read)(data)
+		bytes, _ := base.file_read_all(job.path, os.heap_allocator())
+		job.text = string(bytes)
+	}, &job)
+	defer memory.free(job.text, os.heap_allocator())
+	return strings.clone(job.text, allocator) or_else ""
+}

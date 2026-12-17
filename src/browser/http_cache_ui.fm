@@ -173,7 +173,7 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 		return strings.to_string(&sb)
 	}
 	s      := httpcache.summary(c)
-	where_ := s.directory != "" ?fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)): "in memory only (the profile is not kept, or <code>network.cache.disk.enabled</code> is off)"
+	where_ := s.directory != "" ?fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)): "in memory only"
 	_, _ = fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ?"": "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ?"<b>The cache was cleared.</b>": "")
 	_, _ = strings.builder_write_string(&sb, "<div class=\"stats\">")
 	stat_box(&sb, fmt.temp("{}", s.entries), "entries")

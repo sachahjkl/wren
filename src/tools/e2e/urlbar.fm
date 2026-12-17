@@ -8,6 +8,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:e2e"
+toolkit :: #import "trame:base"
 
 @(private = "file") URLBAR_SIZE :: [1280, 800]
 @(private = "file") HISTORY_FILE :: "history.txt"
@@ -67,6 +68,7 @@ type_until_completed :: proc(s: ^e2e.Session, text, part: string, loc := #caller
 
 @(test)
 urlbar_suggestions :: proc(t: ^testing.T) {
+	before := toolkit.blocking_count_here()
 	server  := e2e.test_server(t)
 	profile := e2e.temp_profile(t)
 	write_history(profile, server.origin)
@@ -96,6 +98,7 @@ urlbar_suggestions :: proc(t: ^testing.T) {
 
 	// (the browser ends here: what it keeps is written)
 	e2e.stop(s)
+	testing.expect_value(t, toolkit.blocking_count_here(), before)
 	history := e2e.read_text(fmt.temp("{}/{}", profile, HISTORY_FILE))
 	visits  := 0
 	site    := fmt.temp("\t{}{}\t", server.origin, SITE_INDEX)

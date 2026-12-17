@@ -17,6 +17,8 @@
 #import "trame:render"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:host"
+#import "wb:testenv/fixture"
 #import "wb:dom"
 #import "wb:fetch"
 #import "wb:html"
@@ -1417,16 +1419,17 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 
 	// 6. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
-	_    = os.make_directory_all("build/tmp")
 	dir := (strings.concatenate([]string {"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 	prefs_path := (strings.concatenate([]string {dir, "/prefs.txt"}, context.temp_allocator) or_else "")
+	app_pools_init(app, 1)
 	profile_prefs_save(app, prefs_path)
+	host.blocking_settle(&app.blocking)
 
 	reloaded := config.prefs_make()
 	defer config.prefs_destroy(&reloaded)
-	config.load_file(&reloaded, prefs_path, .User)
+	config.load_text(&reloaded, fixture.read_text(prefs_path), .User, prefs_path)
 	register_all_prefs(&reloaded)
 	testing.expect_value(t, config.string_of(&reloaded, "network.user_agent"), "Mozilla/5.0 PersistedWren/9.9")
 	testing.expect_value(t, config.string_of(&reloaded, items), "size,legacy,zoom,state")
@@ -1627,7 +1630,12 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 // The three starts of the loop that must not happen: a crash, a start that restores it and crashes before it is stable, and the start after.
 @(test)
 two_crashes_in_a_row :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_two_crashes, t)
+}
+
+@(private = "file")
+check_two_crashes :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("twice")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1689,7 +1697,12 @@ saved_path :: proc(dir: string) -> string {
 // A marker of a Wren that runs is not a crash, and what it is writing is left alone; the single instance mutex outranks the process check.
 @(test)
 live_instance_is_not_a_crash :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_live_instance, t)
+}
+
+@(private = "file")
+check_live_instance :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("live")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
@@ -1723,7 +1736,12 @@ live_instance_is_not_a_crash :: proc(t: ^testing.T) {
 
 @(test)
 backups_keep_the_newest :: proc(t: ^testing.T) {
-	test_app(t)
+	fixture.run(check_backups, t)
+}
+
+@(private = "file")
+check_backups :: proc(data: rawptr) {
+	t := (^testing.T)(data)
 	dir := scratch("backups")
 	defer base.remove_tree(dir)
 

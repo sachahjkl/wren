@@ -216,6 +216,7 @@ App :: struct {
 	favs:      Favicons, // favicon.odin: the tabs' icons
 	bf:        Bfcache, // bfcache.odin: the back/forward cache of the tabs
 	dls:       Downloads, // download.odin: the profile's downloads
+	system_downloads: string,
 	sengines:  Search_Engines, // search_engines.odin: the profile's search engines
 	hcfg:      History_Settings, // history_settings.odin
 	updates:   prefs_page.Updates, // updates.odin: the toolkit's updater (nil where Wren does not update itself)
@@ -246,6 +247,7 @@ App :: struct {
 	smooth_cfg:     Smooth_Settings, // smooth_scroll.odin
 	session_cfg:    Session_Settings, // session.odin
 	demos_cfg:      Demos_Settings, // demos.odin
+	demo_files:     Demo_Files,
 	license_cfg:    License_Settings, // license_shell.odin
 	desktop_cfg:    Desktop_Settings, // desktop_shell.odin
 	font_cfg:       Font_Generics_Settings, // font_settings.odin
@@ -1470,10 +1472,13 @@ profile_load :: proc(app: ^App) {
 // (at exit) everything is written before it returns.
 profile_save :: proc(app: ^App, force: bool = false) {
 	c, h, pf := profile_paths(app)
-	if force { profile_files_flush(app) } // (first: what follows is written on this thread, after what waited)
 	profile_prefs_save(app, pf) // profile_writes.odin (when the user's layer changed)
 	session_save(app, force) // session.odin (when it changed)
 	profile_stores_save(app, c, h, force) // the cookies and the HSTS hosts
+	if force {
+		if profile_pool_ready(app) { host.blocking_settle(&app.blocking) }
+		host.file_writer_flush(&app.writer)
+	}
 }
 
 autosave :: proc(data: rawptr) {
@@ -1839,7 +1844,7 @@ headless_software: bool // (read once, by the app_start of this thread)
 
 @(private = "file")
 Start_Cleanup :: enum u8 {
-	Recovery,
+	Profile_State,
 	Appearance,
 	Net_Client,
 	Dialogs_And_Loader,
@@ -1852,7 +1857,10 @@ Start_Cleanups :: bit_set[Start_Cleanup; u8]
 
 @(private = "file")
 profile_dir_remove_if_private :: proc(app: ^App) {
-	if app.private { base.remove_tree(app.profile_dir) }
+	if !app.private do return
+	if !host.thread_call(proc(data: rawptr) {
+		_ = base.remove_tree((^string)(data)^)
+	}, &app.profile_dir, "wren-private-end") { log.error("cannot start the private profile cleanup worker") }
 }
 
 // Tears down partially initialized subsystems when app_start fails early, so neither app, the_app, nor background
@@ -1915,7 +1923,10 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 		config_view_destroy(&app.config_view)
 		session_destroy(app)
 	}
-	if .Recovery in done { recovery_destroy() }
+	if .Profile_State in done {
+		views_end(app)
+		recovery_destroy()
+	}
 	if .Renderer_Only in done { render.destroy(&app.r) }
 	if .Dialogs_And_Loader in done { page.settings_destroy(&app.page_settings) }
 	profile_dir_remove_if_private(app)
@@ -1957,36 +1968,25 @@ app_start :: proc(args: []string) -> ^App {
 	cdp_port, cdp_have_port, cdp_address, a9 := cdp_extract_args(collections.to_slice(&a8)) // --remote-debugging-port[=N] / --remote-debugging-address (cdp.odin)
 	app_prefs_begin(app)
 	rest, arg_errors := config.apply_args(&app.prefs, collections.to_slice(&a9), context.temp_allocator) // (read before the first frame)
-	portable_dir     := profile_override == "" ?portable_profile_dir(): "" // a copy with wren.portable beside it keeps its profile beside it (setup.odin)
-	app.portable      = portable_dir != ""
-	move_failed      := ""
-	switch {
-	case profile_override != "": app.profile_dir = (strings.clone(profile_override, context.allocator) or_else "")
-	case app.portable: app.profile_dir = (strings.clone(portable_dir, context.allocator) or_else "")
-	case: app.profile_dir, move_failed = profile_folder_move(context.allocator) // profile_folder.odin
+	folder := Profile_Folder {.app, override = profile_override, .private_mode}
+	started := host.thread_call(startup_folder, &folder, "wren-profile-folder")
+	if folder.has_log { ctx := context; ctx.logger = folder.logger; context = ctx }
+	if folder.move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", folder.move_failed)) }
+	memory.free(folder.move_failed, context.allocator)
+	if !started || app.profile_dir == "" {
+		start_error_report("cannot prepare the browser profile", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
 	}
-	// program_log.odin: <profile>/logs/wren.log, the user's profile even for a private Wren (its own goes at its end)
-	logger, has_log := program_log_install(app.profile_dir)
-	if has_log { _ctx_0 := context; _ctx_0.logger = logger; context = _ctx_0 }
-	if move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", move_failed)) }
-	memory.free(move_failed, context.allocator)
-	if private_mode {
-		// a profile of its own in the temporary folder, with the user's settings copied in (private_browsing.odin)
-		if dir := private_profile_make(app.profile_dir); dir != "" {
-			memory.free(app.profile_dir, context.allocator)
-			app.profile_dir = dir
-			app.private     = true
-			no_single       = true
-		}
-	}
-	_ = os.make_directory_all(app.profile_dir)
+	if app.private { no_single = true }
 	net.user_agent_product = "Wren/" + APP_VERSION
-	crash_report_install(app, logger.data) // crash_report.odin: a crash leaves its report and a minidump in <profile>/crashes, with the log's last lines
+	crash_report_install(app, folder.logger.data)
 	end_signal_install(app) // (after the crash handler: these signals end the browser cleanly, its session saved)
-	_, _, prefs_file := profile_paths(app)
-	config.load_file(&app.prefs, prefs_file, .User)
-	if policy_file == "" { policy_file = default_policy_file(process.executable_path(context.temp_allocator)) } // beside the program, not in the working directory (policy_file.odin)
-	if policy_file != "" { config.load_file(&app.prefs, policy_file, .Policy) }
+	if !startup_preferences(app, policy_file) {
+		start_error_report("cannot start the preferences worker", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
+	}
 	app_prefs_register(app) // (and a private Wren's own values)
 	app_settings_read(app)
 	prof_mark(.Prefs)
@@ -2001,8 +2001,12 @@ app_start :: proc(args: []string) -> ^App {
 	host.phase("instance_early")
 	instance_early(app, collections.to_slice(&rest), setup_requested, new_window || no_single, remote_asked || headless_mode || hidden_mode || cdp_have_port) // (a driven window is its own: it never hands its addresses to the user's Wren)   // instance_shell.odin: a second start hands over to the first and ends here
 	desktop_early_init() // the windows' AppUserModelID, before the first one exists
-	recovery_start(app) // crash_recovery.odin: how the last run ended, and this run's marker
-	done += {.Recovery}
+	if !startup_profile_state(app, instance_owns_profile()) {
+		start_error_report("cannot start the profile worker", headless_mode)
+		app_start_rollback(app, done, nil)
+		return nil
+	}
+	done += {.Profile_State}
 
 	// Start-up order: the renderer's start-up is by far the longest step, and most of it is the graphics device (the
 	// driver's first load in the process). The device is made on a thread of its own from here (render.preload_device:

@@ -77,6 +77,9 @@ app_prefs_init :: proc(app: ^App, values: []string = nil) -> (refused: string) {
 
 @(private = "file")
 app_prefs_end :: proc(app: ^App) {
+	demos_release(app)
+	memory.free(app.system_downloads, context.allocator)
+	app.system_downloads = ""
 	settings_destroy(&app.cfg)
 	touch_settings_destroy(&app.tsh.cfg)
 	demos_settings_destroy(&app.demos_cfg)
@@ -102,9 +105,13 @@ app_loop_end :: proc(app: ^App) {
 	app.made -= {.Loop}
 }
 
+app_paths_prepare :: proc(app: ^App) {
+	app.system_downloads = platform.known_folder_path(.Downloads, context.allocator)
+	demos_prepare(app)
+}
+
 // The blocking pool: file and system calls off the loop's thread, their answers posted to the loop.
 app_pools_init :: proc(app: ^App, workers: int) {
-	app.dls.system_dir = platform.known_folder_path(.Downloads, context.allocator)
 	host.blocking_init(&app.blocking, &app.loop, workers)
 	profile_writer_init(app) // profile_writes.odin: the profile's files go to this pool
 	app.made += {.Pools}
@@ -122,8 +129,6 @@ app_pools_end :: proc(app: ^App) {
 	journal_discard_posted(app)
 	user_stylesheet_destroy(app)
 	host.file_writer_destroy(&app.writer)
-	memory.free(app.dls.system_dir, context.allocator)
-	app.dls.system_dir = ""
 	app.made -= {.Pools}
 }
 

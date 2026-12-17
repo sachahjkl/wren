@@ -1,6 +1,7 @@
 #module httpcache
 
 fmt :: #import "std:format"
+tkbase :: #import "trame:base"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
@@ -187,24 +188,77 @@ load_sync :: proc(t: ^testing.T, l: ^host.Loop, c: ^Cache, key: string) -> bool 
 }
 
 @(test)
+test_disk_start_falls_back_to_memory :: proc(t: ^testing.T) {
+	l: host.Loop
+	host.loop_init(&l)
+	defer host.loop_destroy(&l)
+	parent := temp_dir("blocked")
+	defer wipe(parent)
+	path := fmt.temp("{}{}cache", parent, SEP)
+	testing.expect(t, write_file(path, {transmute([]byte) string("not a directory")}, false))
+	s := test_settings()
+	defer settings_destroy(&s)
+	c := create(&l, s, path)
+	defer destroy(c)
+	testing.expect(t, !is_ready(c) && summary(c).directory == path)
+	st: Load_State
+	when_ready(c, proc(user: rawptr, ok: bool) { state := (^Load_State)(user); state.done, state.ok = true, ok }, &st)
+	put(c, "before", "", "body")
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	testing.expect(t, st.done && st.ok)
+	testing.expect_value(t, summary(c).directory, "")
+	testing.expect(t, find(c, "before") != nil)
+	e := put(c, "after", "", "body")
+	testing.expect(t, e != nil && e.resident && e.disk == .None)
+}
+
+@(test)
 test_disk_round_trip :: proc(t: ^testing.T) {
 	l: host.Loop
 	host.loop_init(&l)
 	defer host.loop_destroy(&l)
-	dir := temp_dir("roundtrip")
+	parent := temp_dir("roundtrip")
+	defer wipe(parent)
+	dir := fmt.temp("{}{}cache", parent, SEP)
 	defer wipe(dir)
 	s := test_settings()
 	defer settings_destroy(&s)
-	c := create(&l, s, dir)
+	Start :: struct {
+		loop: ^host.Loop,
+		settings: Settings,
+		dir: string,
+		cache: ^Cache,
+		blocking_calls: int,
+	}
+	start := Start {loop = &l, settings = s, .dir}
+	interface_thread := host.thread_start(proc(data: rawptr) {
+		start := (^Start)(data)
+		tkbase.interface_thread_mark()
+		start.cache = create(start.loop, start.settings, start.dir)
+		start.blocking_calls = tkbase.blocking_count_here()
+	}, &start)
+	testing.expect(t, interface_thread != nil)
+	if interface_thread == nil do return
+	host.thread_join(interface_thread)
+	testing.expect_value(t, start.blocking_calls, 0)
+	c := start.cache
+	testing.expect(t, !is_ready(c) && summary(c).directory == dir)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	testing.expect(t, os.exists(dir))
 	put(c, "one", "Cache-Control: max-age=60\r\nContent-Type: text/css\r\n", "body one")
 	put(c, "two", "Cache-Control: max-age=60\r\n", (strings.repeat("x", 100_000, context.temp_allocator) or_else ""))
 	testing.expect(t, pump_until(&l, writes_done, c))
 	// a new start: the index has both, not resident; reading gives the response back
 	destroy(c)
 	testing.expect(t, os.exists((strings.concatenate([]string {dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")))
+	// Closing before the loop receives the index must drop waiters and keep the previous snapshot.
+	c = create(&l, s, dir)
+	called := false
+	when_ready(c, proc(user: rawptr, _: bool) { (^bool)(user)^ = true }, &called)
+	destroy(c)
 	c = create(&l, s, dir)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	testing.expect(t, !called)
 	testing.expect_value(t, c.entries.count, 2)
 	e := find(c, "one")
 	testing.expect(t, e != nil && !e.resident && e.disk == .Stored)
@@ -221,6 +275,30 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.entries.count, 2)
 	testing.expect(t, load_sync(t, &l, c, "one"))
 	destroy(c)
+}
+
+@(test)
+test_disk_clear_during_start :: proc(t: ^testing.T) {
+	l: host.Loop
+	host.loop_init(&l)
+	defer host.loop_destroy(&l)
+	dir := temp_dir("clear_start")
+	defer wipe(dir)
+	s := test_settings()
+	defer settings_destroy(&s)
+	c := create(&l, s, dir)
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	put(c, "old", "", "body")
+	testing.expect(t, pump_until(&l, writes_done, c))
+	destroy(c)
+
+	c = create(&l, s, dir)
+	clear_all(c)
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	testing.expect(t, find(c, "old") == nil)
+	c = reopen(&l, c, s, dir)
+	defer destroy(c)
+	testing.expect(t, is_ready(c) && find(c, "old") == nil)
 }
 
 @(test)

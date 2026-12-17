@@ -14,6 +14,7 @@
 #import "trame:render"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:testenv/fixture"
 #import "wb:dom"
 #import "wb:fetch"
 #import "wb:forms"
@@ -33,8 +34,10 @@ lay :: #import "wb:layout"
 downloads_survive_a_restart :: proc(t: ^testing.T) {
 	app := app_make() // (its downloads start empty)
 	defer app_free(app)
+	app_loop_init(app)
+	app_pools_init(app, 1)
 	dir := (strings.concatenate([]string {os.get_env("TEMP", context.temp_allocator), "/wren_downloads_test"}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
+	fixture.folder(dir)
 	app.profile_dir = dir
 	path := (strings.concatenate([]string {dir, "/", DOWNLOADS_FILE}, context.temp_allocator) or_else "")
 	defer _ = os.remove(path)
@@ -49,6 +52,7 @@ downloads_survive_a_restart :: proc(t: ^testing.T) {
 	add(app, .Failed, "broken.bin", "https://example.org/broken.bin")
 	add(app, .Receiving, "running.iso", "https://example.org/running.iso") // (not written: it has not ended)
 	downloads_save(app)
+	host.blocking_settle(&app.blocking)
 	downloads_shutdown(app) // (everything freed, the list empty: as a new run)
 
 	downloads_load(app)
@@ -134,8 +138,8 @@ download_unique_names :: proc(t: ^testing.T) {
 	defer downloads_shutdown(app)
 
 	dir := (strings.concatenate([]string {"build/tmp/dl_unique_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 
 	// Pre-populate collisions so atomic creation must pick the next free numbered name.
 	_ = os.write_entire_file((strings.concatenate([]string {dir, "/a.txt"}, context.temp_allocator) or_else ""), transmute([]byte) string("orig-a"))
@@ -360,8 +364,8 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	defer downloads_shutdown(app)
 
 	dir := (strings.concatenate([]string {"build/tmp/dl_async_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 
 	// 1. Network finishes and transitions to .Flushing while .Open is still in flight on the blocking pool.
 	d := (memory.new(Download, context.allocator) or_else nil)
@@ -909,6 +913,7 @@ favicon_cache_bound :: proc(t: ^testing.T) {
 @(private = "file")
 cache_app :: proc(t: ^testing.T) -> ^App {
 	app   := test_app(t)
+	app_pools_init(app, 1)
 	prefs := config.prefs_make()
 	defer config.prefs_destroy(&prefs)
 	register_all_prefs(&prefs)
@@ -916,7 +921,7 @@ cache_app :: proc(t: ^testing.T) -> ^App {
 	app.favs.disk.offline, app.favs.disk.hold_decode = true, true
 	app.cfg.persist_profile = true
 	app.profile_dir         = fmt.to_string("{}/wren-favicon-test-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator), allocator = context.allocator)
-	_ = os.make_directory_all((strings.concatenate([]string {app.profile_dir, "/", FAVICON_DIR}, context.temp_allocator) or_else ""))
+	fixture.folder(strings.concatenate([]string {app.profile_dir, "/", FAVICON_DIR}, context.temp_allocator) or_else "")
 	// (before app_free: the cleanups run newest first)
 	testing.cleanup(t, proc(p: rawptr) {
 			app := (^App)(p)
@@ -926,7 +931,7 @@ cache_app :: proc(t: ^testing.T) -> ^App {
 
 			collections.destroy(&app.favs.entries)
 			app.favs = {}
-			base.remove_tree(app.profile_dir)
+			fixture.remove_tree(app.profile_dir)
 			memory.free(app.profile_dir, context.allocator)
 			app.profile_dir = ""
 		}, app)
@@ -954,6 +959,7 @@ favicon_cache_read_once :: proc(t: ^testing.T) {
 		testing.expect(t, !ok) // (decoding: not drawn yet)
 	}
 
+	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, app.favs.disk.reads, 1)
 	testing.expect_value(t, app.favs.disk.fetches, 0)
 	e := (collections.get(&app.favs.entries, icon) or_else {})
@@ -968,6 +974,7 @@ favicon_cache_read_once :: proc(t: ^testing.T) {
 	old_path := icon_file(app, old)
 	_         = os.write_entire_file(old_path, favicon_disk_encode(old, "https://old.example/favicon.ico", now_ms() - 31 * 86_400_000, []byte {1}, context.temp_allocator))
 	_, _      = favicon_of_origin(app, old)
+	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, app.favs.disk.reads, 2)
 	testing.expect_value(t, app.favs.disk.fetches, 1)
 	testing.expect(t, !os.exists(old_path))
@@ -976,12 +983,14 @@ favicon_cache_read_once :: proc(t: ^testing.T) {
 	other := "https://other.example"
 	_      = os.write_entire_file(icon_file(app, other), favicon_disk_encode("https://not-it.example", "https://not-it.example/i.png", now_ms(), []byte {1}, context.temp_allocator))
 	_, _   = favicon_of_origin(app, other)
+	host.blocking_settle(&app.blocking)
 	testing.expect(t, (collections.get(&app.favs.entries, "https://not-it.example/i.png") or_else {}) == nil)
 	testing.expect_value(t, app.favs.disk.fetches, 2)
 
 	// an icon that decoded is stored, and read back by a new ask after it left the memory
 	stored := "https://stored.example"
 	favicon_disk_store(app, stored, "https://stored.example/s.png", []byte {9, 9})
+	host.blocking_settle(&app.blocking)
 	data, err := os.read_entire_file(icon_file(app, stored), context.temp_allocator)
 	testing.expect(t, err == .None)
 	_, got_icon, _, got_bytes, ok := favicon_disk_decode(data)
@@ -1000,6 +1009,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 
 	for _ in 0..<10 { _, _ = favicon_of_origin(app, origin) }
 
+	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, app.favs.disk.reads, 1)
 	testing.expect_value(t, app.favs.disk.fetches, 1)
 	e := (collections.get(&app.favs.entries, ico) or_else {})
@@ -1022,6 +1032,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 
 	for _ in 0..<10 { _, _ = favicon_of_origin(app, origin) }
 
+	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, app.favs.disk.reads, 2)
 	testing.expect_value(t, app.favs.disk.fetches, 2)
 
@@ -1029,6 +1040,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	site2    := "https://two.example"
 	declared := "https://cdn.two.example/icon.png"
 	_, _      = favicon_of_origin(app, site2, declared)
+	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, app.favs.disk.fetches, 3)
 	d := (collections.get(&app.favs.entries, declared) or_else {})
 	testing.expect(t, d != nil)

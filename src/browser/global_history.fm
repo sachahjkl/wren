@@ -68,7 +68,7 @@ global_history_save :: proc(app: ^App) {
 	profile.history_save(&app.ghist)
 }
 
-// At exit, after profile_files_flush: what is not written yet is written now, on this thread.
+// The history outlives its last write, even when the window has closed.
 global_history_shutdown :: proc(app: ^App) {
 	ui.frame_effects_cancel(&app.ghist)
 	if app.ghist.path != "" { history_ensure_host(app) }

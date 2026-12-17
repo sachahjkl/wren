@@ -11,6 +11,7 @@
 #import "trame:platform"
 #import "trame:ui"
 #import "wb:base"
+#import "wb:testenv/fixture"
 #import "wb:host"
 #import "wb:page"
 #import "wb:url"
@@ -33,8 +34,8 @@ user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
 	defer page.settings_destroy(&app.page_settings)
 
 	dir := (strings.concatenate([]string {"build/tmp/user_css_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_    = os.make_directory_all(dir)
-	defer base.remove_tree(dir)
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
 	css_path := (strings.concatenate([]string {dir, "/user.css"}, context.temp_allocator) or_else "")
 	css_text := "p { color: rgb(11, 22, 33); }"
 	testing.expect(t, os.write_entire_file(css_path, transmute([]byte) css_text) == .None)
@@ -331,9 +332,9 @@ vault_pin_unlock_closes_dialog_without_password_prompt :: proc(t: ^testing.T) {
 
 	profile := (strings.concatenate([]string {base.temp_dir(context.temp_allocator), "/wren-vault-shell-pin-", base.unique_name(context.temp_allocator)}, context.allocator) or_else "")
 	defer memory.free(profile, context.allocator)
-	defer base.remove_tree(profile)
+	defer fixture.remove_tree(profile)
 	vdir := (strings.concatenate([]string {profile, "/vault"}, context.temp_allocator) or_else "")
-	_     = os.make_directory_all(vdir)
+	fixture.folder(vdir)
 	_     = os.write_entire_file((strings.concatenate([]string {vdir, "/", vault.ACCOUNT_FILE}, context.temp_allocator) or_else ""), transmute([]byte) vault.account_text({email = "me@example.com", identity = vault.US_IDENTITY_URL, pin = true}))
 
 	exe, _ := os.executable_path(context.temp_allocator)

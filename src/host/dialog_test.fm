@@ -3,7 +3,6 @@
 #import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
-#import "std:os"
 #import "std:threads"
 
 @(private = "file")

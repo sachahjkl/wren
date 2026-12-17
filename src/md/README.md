@@ -76,6 +76,14 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   after a bounded wait. The task releases its reference even if the window closes before it receives the result.
 - **Keep file permission replies in order.** If the file store is busy, the first answer waits for the next frame.
   The page receives the result after the store records the permission.
+- **Resolve Downloads with the profile.** The preferences worker reads the system folder before the first window.
+  Keep the path with the profile, since the download list can end first. A test pool needs no system folder.
+- **Keep fixture files off the window thread.** The test runner reuses a thread after it has built a window.
+  At test boundaries a file worker borrows its inputs until it returns. Only the test driver waits for it.
+  During the test, use the browser's regular pool for profile writes and drain it before checking the saved file.
+- **Save the session before closing the writer.** Queue the final session and preferences while the pool still accepts work.
+  At shutdown, finish the previous cookie and HSTS write before handing over the final snapshot.
+  Remove recovery files only after the final writes finish. A worker can borrow state exclusively outside the event loop.
 - **Load palette history during window setup.** The first frame can register palette sources without opening the history file.
 - **Use the frame clock in history views.** Date headings, delete ranges and tree tooltips use the wall time sampled before the build.
 - **Publish address suggestions from owned snapshots.** Copy a bounded batch of changed source data per loop turn.
@@ -123,6 +131,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## File Index
 
+- [startup-profile.md](startup-profile.md): profile selection, worker ownership and startup order.
+- [crash-start.md](crash-start.md): crash session ownership across concurrent browser instances.
+- [http-cache-start.md](http-cache-start.md): disk readiness, cancellation and memory-only operation.
+- [demo-files.md](demo-files.md): local demo links and generated pages available at startup.
+- [remote-tooltip.md](remote-tooltip.md): channel path ownership for the status bar.
 - [features/network-timing.md](features/network-timing.md): inspect phases without inventing time or flattening overlaps.
 
 - [features/blocker-journal.md](features/blocker-journal.md): request ownership, pause and stable menu targets.

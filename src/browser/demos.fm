@@ -1,6 +1,7 @@
 #module browser
 
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:strings"
 #import "wb:base"
 config :: #import "trame:config"
@@ -290,23 +291,61 @@ DEMOS := [100]Demo {
 
 Demos_Source :: enum u8 { Preference, Package, Repository, Server }
 
+Demo_Files :: struct {
+	local_base: string,
+	local_source: Demos_Source,
+	performance_base: string,
+	performance_pages: collections.Map(string, bool),
+}
+
+demos_prepare :: proc(app: ^App) {
+	demos_release(app)
+	executable_folder := exe_directory()
+	if executable_folder == "" do return
+
+	allocator := base.process_allocator()
+	files := &app.demo_files
+	package_folder := jpath(executable_folder, "demos")
+	repository := repository_of(executable_folder)
+	if is_file(jpath(package_folder, "index.html")) {
+		files.local_base = file_url_of_dir(package_folder, allocator)
+		files.local_source = .Package
+	} else if repository != "" {
+		files.local_base = file_url_of_dir(jpath(repository, "examples", "site"), allocator)
+		files.local_source = .Repository
+	}
+
+	if repository == "" do return
+	performance_folder := jpath(repository, "build", "perf")
+	files.performance_base = file_url_of_dir(performance_folder, allocator)
+	files.performance_pages.allocator = allocator
+	for demo in DEMOS {
+		if !demo.perf || demo.path == "" do continue
+		if is_file(jpath(performance_folder, demo.path)) {
+			_ = collections.set(&files.performance_pages, demo.path, true)
+		}
+	}
+}
+
+demos_release :: proc(app: ^App) {
+	files := &app.demo_files
+	allocator := base.process_allocator()
+	memory.free(files.local_base, allocator)
+	memory.free(files.performance_base, allocator)
+	collections.destroy(&files.performance_pages)
+	files^ = {}
+}
+
 // Where the pages are: a base URL ending in '/', and where it came from.
 demos_base :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> (base_url: string, source: Demos_Source) {
-	server := demos_server(app)
 	if p := app.demos_cfg.path; p != "" {
 		if strings.contains(p, "://") { return with_slash(p, allocator), .Preference }
 		return file_url_of_dir(p, allocator), .Preference
 	}
-	exe := exe_directory()
-	if exe != "" {
-		if d := jpath(exe, "demos"); is_file(jpath(d, "index.html")) {
-			return file_url_of_dir(d, allocator), .Package
-		}
-		if repo := repository_of(exe); repo != "" {
-			return file_url_of_dir(jpath(repo, "examples", "site"), allocator), .Repository
-		}
+	if app.demo_files.local_base != "" {
+		return (strings.clone(app.demo_files.local_base, allocator) or_else ""), app.demo_files.local_source
 	}
-	return (strings.concatenate([]string {server, "site/"}, allocator) or_else ""), .Server
+	return (strings.concatenate([]string {demos_server(app), "site/"}, allocator) or_else ""), .Server
 }
 
 @(private = "file")
@@ -321,8 +360,7 @@ with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else ""): (strings.concatenate([]string {s, "/"}, allocator) or_else "")
 }
 
-// The folder of the running executable (no trailing separator), from process.executable_path (neutral:
-// os.get_executable_path on every system).
+@(private = "file")
 exe_directory :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
 	if exe == "" do return ""
@@ -365,20 +403,16 @@ file_url_of_dir :: proc(dir: string, allocator: Allocator = context.temp_allocat
 
 // The link of a demo ("" for a test without a page, or a generated page that is not there).
 demo_href :: proc(app: ^App, d: Demo, base_url: string, allocator: Allocator = context.temp_allocator) -> string {
-	server := demos_server(app)
 	switch {
 	case d.path == "": return ""
 	case d.perf:
-		exe := exe_directory()
-		if exe == "" do return ""
-		repo := repository_of(exe)
-		if repo == "" do return ""
-		perf_dir := jpath(repo, "build", "perf")
-		file     := jpath(perf_dir, d.path)
-		if !is_file(file) do return ""
-		return (strings.concatenate([]string {file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string {strings.trim_right(server, "/"), d.path}, allocator) or_else "")
-	case d.server: return (strings.concatenate([]string {server, "site/", d.path}, allocator) or_else "")
+		files := &app.demo_files
+		if !(collections.get(&files.performance_pages, d.path) or_else false) do return ""
+		return (strings.concatenate([]string {files.performance_base, d.path}, allocator) or_else "")
+	case strings.has_prefix(d.path, "/"):
+		return (strings.concatenate([]string {strings.trim_right(demos_server(app), "/"), d.path}, allocator) or_else "")
+	case d.server:
+		return (strings.concatenate([]string {demos_server(app), "site/", d.path}, allocator) or_else "")
 	}
 	return (strings.concatenate([]string {base_url, d.path}, allocator) or_else "")
 }

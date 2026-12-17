@@ -44,14 +44,16 @@ DEVTOOLS_VIEW :: "devtools"
 // The answer of a page's permission prompt (files, notifications, storage access).
 Permission_Answer :: enum u8 { Block, Allow }
 
-// The program's Views: its memory in the profile (none for a profile that is not kept: a private Wren's), every view
-// registered. Before the first window's State uses it (app_ui_init).
-views_start :: proc(app: ^App) {
-	path := ""
-	if app.cfg.persist_profile && !app.private && app.profile_dir != "" {
-		path = (strings.concatenate([]string {app.profile_dir, "/", VIEWS_FILE}, context.temp_allocator) or_else "")
-	}
+// The queued store keeps a pointer to itself. Open it at its final address on the startup worker.
+@(private)
+views_prepare :: proc(app: ^App) {
+	if !app.cfg.persist_profile || app.private || app.profile_dir == "" do return
+	path := strings.concatenate([]string {app.profile_dir, "/", VIEWS_FILE}, context.temp_allocator) or { return }
 	ui.views_init(&app.views, {.path})
+}
+
+// Register the views before the first window uses them. A chrome test uses the zero Views.
+views_start :: proc(app: ^App) {
 	ui.views_set_windows(&app.views, view_windows_backend(app)) // views_external.odin
 	views_register(app)
 }

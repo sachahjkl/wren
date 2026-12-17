@@ -378,7 +378,6 @@ Downloads :: struct {
 	list: collections.Array(^Download),
 	ids:  u64,
 	cfg:  Download_Settings,
-	system_dir: string, // owned: loaded before the interface starts
 	// The applications for the file whose menu is open. A worker queries them once per file.
 	handlers_for: u64,
 	handlers:     []desktop.Handler,
@@ -455,7 +454,7 @@ download_cfg :: proc(app: ^App) {
 // The folder downloads go to: the preference, else the system's Downloads folder, else the profile.
 download_dir :: proc(app: ^App) -> string {
 	if app.dls.cfg.dir != "" do return app.dls.cfg.dir
-	if app.dls.system_dir != "" do return app.dls.system_dir
+	if app.system_downloads != "" do return app.system_downloads
 	return app.profile_dir
 }
 

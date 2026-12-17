@@ -6,7 +6,6 @@
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:base"
-#import "std:collections"
 
 @(private = "file") WATCHDOG_WARN_MS :: 1
 @(private = "file") WATCHDOG_TICK :: time.Millisecond

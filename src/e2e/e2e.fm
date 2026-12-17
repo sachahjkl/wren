@@ -32,6 +32,7 @@ filepath :: #import "std:path"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
+#import "wb:testenv/fixture"
 @(require) #import "wb:media" // (used only when every allocation is tracked)
 #import "trame:platform"
 #import "trame:ui"
@@ -208,8 +209,7 @@ start :: proc(t: ^testing.T, o: Options = Options {}, loc := #caller_location) -
 	s.allocator  = context.allocator
 	s.began      = time.monotonic_now()
 	_, s.trace   = os.lookup_env("WREN_E2E_TRACE", context.temp_allocator)
-	base.remove_tree(s.out)
-	_      = os.make_directory_all(s.out)
+	fixture.folder(s.out, clear = true)
 	s.temp = memory.growing_arena_make(os.page_allocator())
 	s.ctx  = base.process_context()
 	s.ctx.temp_allocator = memory.allocator(&s.temp)
@@ -287,7 +287,7 @@ end_of_test :: proc(s: ^Session) {
 	// (the test program is built with every allocation tracked: here nothing of the session may be left; the media players
 	// of its pages end on their own threads, a moment after the pages)
 	#if base.TRACK_MEMORY { if !testing.failed(s.t) && !s.own_thread { testing.expectf(s.t, media.players_settle(DEFAULT_DEADLINE), "{}: a media player's thread is still running", s.name); testing.expectf(s.t, base.mem_report(s.name) == 0, "{} leaves nothing allocated: the report above", s.name) } }
-	if !testing.failed(s.t) { base.remove_tree(s.out) }
+	if !testing.failed(s.t) { fixture.remove_tree(s.out) }
 	memory.free(s.name, s.allocator)
 	memory.free(s.out, s.allocator)
 	memory.free(s, s.allocator)
@@ -349,10 +349,10 @@ failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 // A folder for this test, gone at its end.
 temp_folder :: proc(t: ^testing.T, what: string = "dir") -> string {
 	dir := (strings.clone(fmt.temp("{}/{}/wren-e2e-{}-{}", base.temp_dir(context.temp_allocator), OUT_DIR, what, base.unique_name(context.temp_allocator)), context.allocator) or_else "")
-	_    = os.make_directory_all(dir)
+	fixture.folder(dir)
 	testing.cleanup(t, proc(p: rawptr) {
 			d := (^string)(p)
-			base.remove_tree(d^)
+			fixture.remove_tree(d^)
 			memory.free(d^, context.allocator)
 			memory.free(d, context.allocator)
 		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := (memory.new(string, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, dir))
@@ -393,10 +393,7 @@ file_url :: proc(path: string) -> string {
 }
 
 // A file's text ("" when there is none). Shared for deletion: a killed Wren may still hold the file it was renaming (crash_recovery.odin read_bounded).
-read_text :: proc(path: string) -> string {
-	data, _ := base.file_read_all(path, context.temp_allocator)
-	return string(data)
-}
+read_text :: proc(path: string) -> string { return fixture.read_text(path) }
 
 write_text :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte) text) }
 
