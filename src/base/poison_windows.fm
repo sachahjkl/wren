@@ -85,6 +85,12 @@
 		info: windows.MEMORY_BASIC_INFORMATION
 		windows.VirtualQuery(block, &info, size_of(info))
 		if info.State != windows.MEM_COMMIT { poison_fail("double free", p, 0) }
+		guard_decommit(p)
+	}
+
+	@(private)
+	guard_decommit :: proc "contextless" (p: rawptr) {
+		block := rawptr(uintptr(p) - uintptr(GUARD_HEADER))
 		windows.VirtualFree(block, guard_pages((^uint)(block)^) * GUARD_PAGE, windows.MEM_DECOMMIT)
 	}
 
@@ -129,6 +135,8 @@
 	// Every import of the heap in the executable, whatever the DLL named (kernel32, an api set).
 	@(private, init)
 	poison_install :: proc "contextless" () {
+		// Read the diagnostic flag before any allocation can run in a frame.
+		#if QUEUE_MEMORY { _ = want_stacks() }
 		image   := uintptr(windows.GetModuleHandleW(nil))
 		nt      := (^windows.IMAGE_NT_HEADERS64)(image + uintptr((^windows.IMAGE_DOS_HEADER)(image).e_lfanew))
 		imports := ([^]Import_Descriptor)(image + uintptr(nt.OptionalHeader.ImportTable.VirtualAddress))
@@ -260,6 +268,52 @@
 	}
 
 	@(private)
-	poison_heap_allocator :: proc "contextless" () -> Allocator { return Allocator { transmute(rawptr)(poison_heap_proc), nil } }
+	poison_heap_allocator :: proc "contextless" () -> Allocator {
+		#if QUEUE_MEMORY { return Allocator { transmute(rawptr)(tracked_heap_proc), nil } }
+		return Allocator {transmute(rawptr)(poison_heap_proc), nil}
+	}
+
+	#if QUEUE_MEMORY {
+		ntdll :: #foreign "system:ntdll.lib"
+		@(private, default_calling_convention = "system")
+		#foreign _ {
+			RtlAllocateHeap :: proc(heap: rawptr, flags: u32, size: uint) -> rawptr ---
+			RtlFreeHeap :: proc(heap: rawptr, flags: u32, address: rawptr) -> u8 ---
+		}
+
+		// Keep records off the hooked heap so they can be released without entering the quarantine.
+		@(private)
+		queue_record_allocate :: proc "contextless" (size: uint) -> rawptr {
+			return RtlAllocateHeap(GetProcessHeap(), 0, size)
+		}
+
+		@(private)
+		queue_record_free :: proc "contextless" (address: rawptr) {
+			_ = RtlFreeHeap(GetProcessHeap(), 0, address)
+		}
+
+		@(private)
+		queue_block_allocate :: proc "contextless" (size: uint) -> rawptr {
+			return HeapAlloc(GetProcessHeap(), 0, size)
+		}
+
+		@(private)
+		queue_block_poison :: proc "contextless" (address: rawptr) -> int {
+			if guard_owns(address) {
+				// A stale read must fault before the worker consumes the release.
+				guard_decommit(address)
+				return -1
+			}
+			size := HeapSize(GetProcessHeap(), 0, address)
+			if size == HEAP_SIZE_INVALID { intrinsics.trap() }
+			poison_fill(address, int(size))
+			return int(size)
+		}
+
+		@(private)
+		queue_block_admit :: proc "contextless" (address: rawptr, size: int) {
+			quarantine_admit(GetProcessHeap(), address, size)
+		}
+	}
 
 } // when POISON_MEMORY

@@ -1,4 +1,3 @@
-#+build linux
 #module base
 
 @(require) #import "base:intrinsics"
@@ -9,15 +8,18 @@
 @(require) #import "std:threads"
 @(require) #import "std:temporal"
 @(require) #import "std:text/strconv"
+@(require) #import "base:target"
 
 #if QUEUE_MEMORY {
 	@(private) Memory_Event :: struct {
 		next:         ^Memory_Event,
 		old, current: rawptr,
-		released, size:     int,
+		released:     int, // bytes to quarantine, or -1 if the guarded block was decommitted
+		size:         int,
 		tracked, permanent: bool,
 		invalid_resize:     bool,
 		location: Source_Place,
+		stack:    ^Stack,
 	}
 
 	// Links never change after publication. A claim stays visible after eviction from quarantine.
@@ -48,12 +50,12 @@
 				if state.address == address do return state
 			}
 
-			state := (^Address_State)(__libc_malloc(size_of(Address_State)))
+			state := (^Address_State)(queue_record_allocate(size_of(Address_State)))
 			if state == nil { panic("cannot record a memory address") }
 			state^        = Address_State {next = head, .address}
 			_, published := intrinsics.atomic_compare_exchange_strong(bucket, head, state)
 			if published do return state
-			__libc_free(state)
+			queue_record_free(state)
 		}
 	}
 
@@ -87,7 +89,7 @@
 
 	@(private)
 	memory_consume :: proc(_: rawptr) {
-		// Only the consumer waits. A producer must not make a futex wake syscall during a frame.
+		// Only the consumer waits. A producer does not wake it with a system call during a frame.
 		DIAGNOSTIC_POLL :: 4 * temporal.Millisecond
 
 		for {
@@ -123,7 +125,7 @@
 		current: rawptr
 		switch mode {
 		case .Allocate, .Allocate_Non_Zeroed, .Resize, .Resize_Non_Zeroed:
-			current = __libc_malloc(uint(max(1, size)))
+			current = queue_block_allocate(uint(max(1, size)))
 			if current == nil {
 				if old != nil { old.released.store(false, .Release) }
 				return nil, .Out_Of_Memory
@@ -143,10 +145,15 @@
 		}
 
 		event := Memory_Event {.current, .size, tracked = data != nil, permanent = data == &permanent_marker, .location}
+		#if target.OS == .Windows {
+			if event.tracked && current != nil && tracker.stacks.load() == 2 {
+				event.stack = (^Stack)(queue_record_allocate(size_of(Stack)))
+				if event.stack != nil { event.stack^ = memory_capture_stack(2) }
+			}
+		}
 		if old != nil {
 			event.old      = old_memory
-			event.released = int(malloc_usable_size(old_memory))
-			poison_fill(old_memory, event.released)
+			event.released = queue_block_poison(old_memory)
 		}
 		memory_publish(event)
 		if current == nil do return nil
@@ -155,7 +162,7 @@
 
 	@(private)
 	memory_publish :: proc(record: Memory_Event) {
-		event := (^Memory_Event)(__libc_malloc(size_of(Memory_Event)))
+		event := (^Memory_Event)(queue_record_allocate(size_of(Memory_Event)))
 		if event == nil { panic("cannot record a memory event") }
 		event^ = record
 		head  := intrinsics.atomic_load(&memory_queue.incoming)
@@ -188,7 +195,7 @@
 			if event.invalid_resize {
 				_ = collections.append(&tracker.bad, Bad_Free {event.old, event.location, {}})
 				tracker.stats.bad_frees += 1
-				__libc_free(event)
+				queue_record_free(event)
 				continue
 			}
 			if event.tracked {
@@ -200,10 +207,17 @@
 						tracker.stats.foreign_frees += 1
 					}
 				}
-				if event.current != nil { add(&tracker, event.current, event.size, event.location, event.permanent, {}) }
+				if event.current != nil {
+					stack: Stack
+					if event.stack != nil {
+						stack = event.stack^
+						queue_record_free(event.stack)
+					}
+					add(&tracker, event.current, event.size, event.location, event.permanent, stack)
+				}
 			}
-			if event.old != nil { quarantine_admit(nil, event.old, event.released) }
-			__libc_free(event)
+			if event.old != nil && event.released >= 0 { queue_block_admit(event.old, event.released) }
+			queue_record_free(event)
 		}
 	}
 }

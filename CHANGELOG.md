@@ -13,6 +13,7 @@ Semantic Versioning, since a patch version can add or remove features.
 ## [0.17.4] - 2026-12-17
 
 ### Fixed
+- **Windows memory diagnostics:** The browser can render with memory tracking and freed-memory checks enabled.
 - **Crash recovery and passkeys.** Dismissing the recovery bar cancels a pending restore. The Vault checks passkey support in the background.
 - **Linux memory checks.** The browser now tracks allocations and poisons freed memory without waiting for diagnostic locks during rendering. It detects repeated frees and invalid resizes even after quarantine eviction.
 - **Address bar navigation.** A load wait after Enter now waits for the selected address instead of returning the previous page while suggestions load.

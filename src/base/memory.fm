@@ -35,7 +35,7 @@ fmt :: #import "std:format"
 }
 
 TRACK_MEMORY :: #config(WREN_TRACK_MEMORY, false)
-QUEUE_MEMORY :: TRACK_MEMORY && POISON_MEMORY && target.OS == .Linux
+QUEUE_MEMORY :: TRACK_MEMORY && POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows)
 
 @(private) heap_alloc :: #force_inline proc "contextless" () -> Allocator { return os.heap_allocator() }
 
@@ -308,10 +308,7 @@ tracker_direct :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignmen
 	stack: Stack
 	if want_stacks() {
 		#if target.OS == .Windows {
-			raw_frames: [STACK_DEPTH]rawptr
-			n := int(RtlCaptureStackBackTrace(2, STACK_DEPTH, &raw_frames[0], nil))
-
-			for i in 0..<min(n, STACK_DEPTH) { stack[i] = uintptr(raw_frames[i]) }
+			stack = memory_capture_stack(2)
 		}
 	}
 
@@ -359,6 +356,18 @@ tracker_direct :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignmen
 	case .Free_All, .Query_Features, .Query_Info:
 	}
 	return nil, .Mode_Not_Implemented
+}
+
+#if target.OS == .Windows {
+	@(private)
+	memory_capture_stack :: #force_inline proc "contextless" (skip: u32) -> (stack: Stack) {
+		raw_frames: [STACK_DEPTH]rawptr
+		count := int(RtlCaptureStackBackTrace(skip, STACK_DEPTH, &raw_frames[0], nil))
+
+		for index in 0..<min(count, STACK_DEPTH) { stack[index] = uintptr(raw_frames[index]) }
+
+		return
+	}
 }
 
 @(private)

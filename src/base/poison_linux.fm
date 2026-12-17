@@ -75,4 +75,22 @@
 		return Allocator {transmute(rawptr)(poison_heap_proc), nil}
 	}
 
+	#if QUEUE_MEMORY {
+		@(private) queue_record_allocate :: __libc_malloc
+		@(private) queue_record_free :: __libc_free
+		@(private) queue_block_allocate :: __libc_malloc
+
+		@(private)
+		queue_block_poison :: proc "contextless" (address: rawptr) -> int {
+			size := int(malloc_usable_size(address))
+			poison_fill(address, size)
+			return size
+		}
+
+		@(private)
+		queue_block_admit :: proc "contextless" (address: rawptr, size: int) {
+			quarantine_admit(nil, address, size)
+		}
+	}
+
 } // when POISON_MEMORY
