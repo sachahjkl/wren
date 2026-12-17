@@ -97,5 +97,8 @@ the_check_build_exits_a_scripted_session_with_nothing_allocated :: proc(t: ^test
 	report  := e2e.read_text(fmt.temp("{}/memtrack.txt", profile))
 	crashes := e2e.files_with_prefix(fmt.temp("{}/crashes", profile), "crash ", ".txt")
 	if len(crashes) > 0 { report = e2e.read_text(crashes[0]) } // (the report of a crash says more than an empty one)
-	testing.expectf(t, code == 0 && strings.contains(report, CLEAN_REPORT), "the check build exits clean: code {} (3: allocations left at exit)\n{}", code, report)
+	if code != 0 || !strings.contains(report, CLEAN_REPORT) {
+		_, stderr := e2e.program_output(p)
+		testing.expectf(t, false, "the check build exits clean: code {} (3: allocations left at exit)\n{}\n{}", code, report, stderr)
+	}
 }

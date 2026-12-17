@@ -25,6 +25,7 @@ time :: #import "std:temporal"
 #import "std:memory"
 #import "base:target"
 #import "std:threads"
+@(require) #import "wb:base"
 
 // How often what another process does is looked at (nothing here can run its loop).
 OTHER_PROCESS_POLL :: 5 * time.Millisecond
@@ -44,11 +45,12 @@ Process_Options :: struct {
 }
 
 Wren_Process :: struct {
-	t:     ^testing.T,
-	s:     ^api.Session,
-	wren:  api.Launched,
-	ended: bool,
-	code:  int,
+	t:    ^testing.T,
+	s:    ^api.Session,
+	wren: api.Launched,
+	diagnostics: string,
+	ended:       bool,
+	code:        int,
 }
 
 // The program a launch starts.
@@ -60,7 +62,7 @@ build_path :: proc(name: string, extension: string = "") -> string { return fmt.
 // A Wren in a process of its own, its channel open.
 launch :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc := #caller_location) -> ^Wren_Process {
 	p := launch_begin(t, o, loc)
-	if api.connect_launched(p.s, &p.wren, PROCESS_WAIT_MS) != .None { stop_test(t, api.last_failure().message, loc) }
+	if api.connect_launched(p.s, &p.wren, PROCESS_WAIT_MS) != .None { stop_wren_test(p, api.last_failure().message, loc) }
 	return p
 }
 
@@ -75,11 +77,22 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 	s.on_failure = proc(s: ^api.Session, e: api.Error, what: string, loc: Source_Place) {
 		p := (^Wren_Process)(s.user)
 		f := api.last_failure()
-		stop_test(p.t, fmt.temp("{}: {}: {}", what, int(e), f.message), loc)
+		stop_wren_test(p, fmt.temp("{}: {}: {}", what, int(e), f.message), loc)
 	}
 	testing.cleanup(t, proc(ptr: rawptr) {
 			p := (^Wren_Process)(ptr)
-			if !p.ended { p.s.on_failure = nil; api.finish(p.s, &p.wren, true, wait_ms = CLEANUP_WAIT_MS) }
+			if !p.ended {
+				p.s.on_failure = nil
+				p.code, _      = api.finish(p.s, &p.wren, true, wait_ms = CLEANUP_WAIT_MS)
+			}
+			if p.diagnostics != "" {
+				if testing.failed(p.t) {
+					_ = os.write_standard_output(fmt.temp("Wren child {} exited with code {}; stderr: {}\n", p.wren.pid, p.code, p.diagnostics))
+				} else {
+					_ = os.remove(p.diagnostics)
+				}
+				memory.free(p.diagnostics, context.allocator)
+			}
 			memory.free(p.wren.name, context.allocator)
 			memory.free(p.wren.profile, context.allocator)
 			memory.free(p.s, context.allocator)
@@ -92,13 +105,32 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 		}
 	}
 	// (nothing of the internet's in a test: the content blocker's lists stay where they are; no GPU process a test does not ask for)
-	prefs  := collections.array_make(string, 0, context.temp_allocator)
-	_       = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
-	_       = collections.append_slice(&prefs, o.prefs)
-	l, err := api.launch({.exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, start = o.start}, context.allocator)
+	prefs := collections.array_make(string, 0, context.temp_allocator)
+	_      = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false", "webgl.gpu_start_ahead=false", "appearance.mode=dark"})
+	_      = collections.append_slice(&prefs, o.prefs)
+	start := o.start
+	#if target.OS == .Windows {
+		if start.stderr == {} && !start.merged {
+			dir := fmt.temp("{}/build/{}/children", repo_root(), OUT_DIR)
+			_    = os.make_directory_all(dir)
+			p.diagnostics     = fmt.to_string("{}/failure-{}-{}.log", dir, loc.procedure, base.unique_name(context.temp_allocator), allocator = context.allocator)
+			start.stderr.file = p.diagnostics
+		}
+	}
+	l, err := api.launch({.exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, .start}, context.allocator)
 	p.wren  = l
-	if err != "" { stop_test(t, (strings.concatenate([]string { "the program could not start: ", err }, context.temp_allocator) or_else ""), loc) }
+	if err != "" { stop_wren_test(p, fmt.temp("the program could not start: {}", err), loc) }
 	return p
+}
+
+// A failed remote call exits the runner before its test cleanups can run.
+@(private = "file")
+stop_wren_test :: proc(p: ^Wren_Process, message: string, loc: Source_Place) -> ! {
+	if p.diagnostics != "" {
+		code := p.code if p.ended else api.process_exit_code(&p.wren.process) if api.process_ended(&p.wren.process) else -1
+		_     = os.write_standard_error(fmt.temp("Wren child {}; exit code (-1 if unavailable): {}; stderr: {}\n", p.wren.pid, code, p.diagnostics))
+	}
+	stop_test(p.t, message, loc)
 }
 
 // The Wren is told to close, with this exit code, and has ended: the process's exit code. (A test that ends without this: the same, at its end.)
@@ -107,7 +139,7 @@ quit :: proc(p: ^Wren_Process, exit_code: int = 0, loc := #caller_location) -> i
 	p.s.on_failure  = nil
 	code, forced   := api.finish(p.s, &p.wren, true, exit_code, PROCESS_WAIT_MS)
 	p.ended, p.code = true, code
-	if forced { stop_test(p.t, "the Wren did not close in time: it was ended", loc) }
+	if forced { stop_wren_test(p, "the Wren did not close in time: it was ended", loc) }
 	return code
 }
 

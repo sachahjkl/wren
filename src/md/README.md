@@ -57,6 +57,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A refresh can construct equal values in different storage. Reuse their pictures and effects.
 - **Diagnose Linux timeouts before stopping the process.** Capture each thread's state and kernel
   wait channel while the process still exists. A timeout alone cannot distinguish a lock from disk I/O.
+- **Keep the browser child's crash output.** A lost remote connection does not identify a fault.
+  Write standard error to a file so the child can report a crash even when the test stopped reading.
+  Keep the file when the scenario fails, after the child has exited.
 - **Preserve the guest's libm contract.** The Wasm engine calls C pow for JavaScript exponentiation.
   Formula's math.pow loses the sign of negative zero and rejects fractional powers of negative infinity.
   Use the host C runtime for this import.
@@ -132,10 +135,14 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   guarded block before publishing its release so the next access faults, even if the worker has not run.
   In the normal poison mode, the worker adds releases from the Formula allocator to the quarantine.
   The Windows native heap hooks still cover allocations that never pass through the Formula allocator.
+  Scan quarantined blocks while holding the quarantine lock. Copy the evidence before unlocking
+  because a native free can evict and release the block before the report is written.
 
 - **Keep arena ownership explicit.** A growing arena has one user at a time. A worker can hand it to the
   interface after finishing its work. A poisoned arena must detect overlapping use instead of waiting for
-  another thread. Waiting hides an ownership error in the normal build and makes frame callbacks blocking.
+  another thread. Hold the ownership check through a shrink or through release of the chunk list.
+  If the chunk list cannot grow, release the new chunk before returning the allocation error.
+  Waiting hides an ownership error in the normal build and makes frame callbacks blocking.
 
 - **Admit blocking work on the worker.** The submitter publishes an owned job without taking the pool lock.
   Workers reverse each published batch so they take jobs in publication order. The batch needs no second allocation.
