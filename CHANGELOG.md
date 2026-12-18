@@ -10,6 +10,11 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-18
+
+### Changed
+- **New tabs put search first.** The address field shows longer URLs. Preview the tab bar and choose which tabs to reopen at startup.
+
 ## [0.17.4] - 2026-12-17
 
 ### Fixed
@@ -1864,7 +1869,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.4...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/sachahjkl/wren/compare/v0.17.4...v0.18.0
 [0.17.4]: https://github.com/sachahjkl/wren/compare/v0.17.3...v0.17.4
 [0.17.3]: https://github.com/sachahjkl/wren/compare/v0.17.2...v0.17.3
 [0.17.2]: https://github.com/sachahjkl/wren/compare/v0.17.1...v0.17.2
