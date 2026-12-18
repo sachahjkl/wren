@@ -214,17 +214,17 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797542060,
-        "narHash": "sha256-i0oez6aBn/p+gKVuoUG3+BCFQdb4G3PEJ4D9aF+Gyw4=",
+        "lastModified": 1797595811,
+        "narHash": "sha256-Dg4Q5TK5VTztReEsObHgUKYupE6VU0odMHvnj3ocDHU=",
         "owner": "sachahjkl",
         "repo": "trame",
-        "rev": "962aff95ad6618c7928ebc949f68aa6320bf4006",
+        "rev": "a22c6dc8f1d72cd239de65bc5dfc80156e712621",
         "type": "github"
       },
       "original": {
         "owner": "sachahjkl",
         "repo": "trame",
-        "rev": "962aff95ad6618c7928ebc949f68aa6320bf4006",
+        "rev": "a22c6dc8f1d72cd239de65bc5dfc80156e712621",
         "type": "github"
       }
     }
