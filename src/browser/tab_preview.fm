@@ -1,6 +1,5 @@
 #module browser
 
-#import "trame:config"
 #import "trame:draw"
 #import "trame:lucide"
 #import "trame:ui"
@@ -26,14 +25,13 @@ Tab_Preview :: struct {
 tab_settings_lead :: proc(user: rawptr, category: string, em: f32) {
 	if category != "tabs" do return
 	app      := (^App)(user)
-	prefs    := &app.prefs
-	position := config.string_of(prefs, "browser.tabs.position")
+	position := app.favs.cfg.position
 	preview  := ui.frame_new(Tab_Preview)
 	preview^ = {
-		.app, .em, side = position != "top", right = position == "right",
-		collapsed = config.bool_of(prefs, "browser.tabs.sidebar_collapsed"),
-		tree      = config.bool_of(prefs, "browser.tabs.tree"),
-		sound     = config.bool_of(prefs, "browser.tabs.audio_indicator"),
+		.app, .em, side = position != .Top, right = position == .Right,
+		collapsed = app.favs.cfg.side_collapsed,
+		tree      = app.cfg.tabs_tree,
+		sound     = app.cfg.audio_indicator,
 		paper = ui.color("card background"), ink = ui.color("text"),
 		rail = ui.srgb_step(ui.color("background"), ui.color("accent"), 0.13),
 		active = ui.color("accent"), selected = ui.color("accent_text"),

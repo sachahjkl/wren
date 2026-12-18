@@ -14,7 +14,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Browser chrome.** Carry the compact geometry of the tab strip into navigation and settings.
   Keep the address distinct from commands. The page owns its own fonts and colours.
   Group tab settings by placement, closing and recovery. Preview a fixed sample of related tabs
-  so the layout follows the preferences without reading real titles or walking the tab list.
+  with the same typed settings as the tab bar. This keeps the preview in sync without reading real titles or walking the tab list.
 
 - **Measure emphasis placement with a known glyph.** Roboto lacks U+25E6. A system font can render the open dot
   too lightly for the pixel test. Use Trame's embedded Paper Mono for the left column only.
