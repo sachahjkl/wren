@@ -110,57 +110,56 @@ HOME_TEMPLATE :: `<!doctype html>
 <style>
   html { background-color: #0d1017; }
   body { margin: 0; padding: 0 20px; color: #c9d1e3; font-family: system-ui; font-size: 16px; }
-  .hero { text-align: center; padding: 56px 20px 12px; }
-  .mark { display: block; width: 112px; height: 112px; margin: 0 auto 4px; }
-  .logo { font-size: 84px; font-weight: bold; color: #f1f4fb; margin: 0; }
+  .hero { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14vh 0 32px; }
+  .mark { width: 78px; height: 78px; }
+  .logo { font-size: 55px; font-weight: bold; color: #f1f4fb; margin: 0; }
   .logo .w { color: $ACCENT$; }
-  .tag { font-size: 20px; color: #8993ad; margin: 6px 0 0; }
-  .dev { display: inline-block; margin: 18px 0 0; padding: 5px 16px 5px 6px; border: 1px solid #2f5ea8; border-radius: 16px; background-color: #10213f; color: #9cc0f2; font-size: 14px; }
-  .dev b { display: inline-block; margin-right: 10px; padding: 1px 9px; border-radius: 11px; background-color: #2363b8; color: #ffffff; font-size: 12px; letter-spacing: 1px; }
-  .search { position: relative; max-width: 580px; margin: 40px auto 0; }
-  .search input { display: block; width: 100%; box-sizing: border-box; height: 50px; padding: 0 56px 0 58px; border-radius: 25px; border: 1px solid #262e43;
+  .dev { text-align: center; margin: 0; color: #b6c4df; font-size: 13px; }
+  .dev b { margin-right: 10px; color: $ACCENT$; }
+  .search { position: relative; max-width: 680px; margin: 0 auto; }
+  .search input { display: block; width: 100%; box-sizing: border-box; height: 50px; padding: 0 56px 0 58px; border-radius: 12px; border: 1px solid #262e43;
                   background-color: #131824; color: #f1f4fb; font-family: system-ui; font-size: 16px; outline: none; }
-  .search input::placeholder { color: #5f6a86; }
+  .search input::placeholder { color: #afbed9; }
   .search input:hover { border-color: #38425d; }
   .search input:focus { border-color: $ACCENT$; background-color: #161c2a; }
   .search .lens { position: absolute; left: 18px; top: 13px; width: 24px; height: 24px; stroke: #7b86a3; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .search button { position: absolute; right: 6px; top: 6px; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 19px; background-color: transparent; color: #8993ad; cursor: pointer; }
+  .search button { position: absolute; right: 6px; top: 6px; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background-color: $ACCENT$; color: #101725; cursor: pointer; }
   .search button:hover { background-color: rgba(255,255,255,0.07); color: #f1f4fb; }
   .search button svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .links { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 30px; max-width: 680px; margin: 30px auto 0; }
-  .links a { display: inline-flex; align-items: center; gap: 9px; padding: 7px 2px; color: #8993ad; text-decoration: none; font-size: 15px; border-bottom: 1px solid transparent; }
+  .links { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; max-width: 680px; margin: 30px auto 0; }
+  .links a { display: inline-flex; align-items: center; gap: 9px; padding: 13px 18px; border-radius: 9px; background-color: #1c2537; color: #dce5fa; text-decoration: none; font-size: 15px; }
   .links a svg, .paint a .ic { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .links a:hover { color: #f1f4fb; border-bottom-color: $ACCENT$; }
-  .paint { text-align: center; margin: 60px 0 0; }
-  .paint a { display: inline-flex; align-items: center; gap: 11px; padding: 8px 18px 8px 10px; border-radius: 22px; color: #8993ad; text-decoration: none; font-size: 14px; }
+  .links a:hover { color: #f1f4fb; background-color: #30425f; }
+  .paint { text-align: center; margin: 28px 0 0; }
+  .paint a { display: inline-flex; align-items: center; gap: 11px; padding: 8px 18px 8px 10px; border-radius: 22px; color: #b5c3de; text-decoration: none; font-size: 14px; }
   .paint a:hover { color: #f1f4fb; background-color: rgba(255,255,255,0.06); }
-  .paint a small { color: #59647f; font-size: 12px; margin-left: 2px; }
-  .foot { text-align: center; color: #4f5a78; font-size: 13px; padding: 30px 20px 48px; }
-  .foot b { color: #8993ad; }
+  .paint a small { color: #a1b4d2; font-size: 12px; margin-left: 2px; }
+  .foot { text-align: center; color: #a1b4d2; font-size: 13px; padding: 24px 12px 0; }
+  .foot b { color: #b5c3de; }
   .foot img { width: 16px; height: 16px; vertical-align: -3px; margin: 0 5px; }
-  .foot a { color: #8993ad; font-weight: 600; text-decoration: none; }
+  .foot a { color: #b5c3de; font-weight: 600; text-decoration: none; }
   .foot a:hover { color: #f1f4fb; }
   @media (prefers-color-scheme: light) {
     html { background-color: #f5f6fa; }
     body { color: #2b3245; }
     .logo { color: #1d2333; }
     .logo .w { color: $ACCENT_LIGHT$; }
-    .tag { color: #5d6680; }
-    .dev { background-color: #e8f0fc; border-color: #9dbbe8; color: #1d4f91; }
+    .tag { color: #354465; }
+    .dev { color: #1d4f91; }
     .search input { background-color: #ffffff; border-color: #d3d8e4; color: #1d2333; }
-    .search input::placeholder { color: #8a93aa; }
+    .search input::placeholder { color: #485875; }
     .search input:hover { border-color: #b5bdd0; }
     .search input:focus { border-color: $ACCENT_LIGHT$; background-color: #ffffff; }
-    .search .lens { stroke: #8a93aa; }
-    .search button { color: #5d6680; }
+    .search .lens { stroke: #485875; }
+    .search button { background-color: $ACCENT_LIGHT$; color: #fff; }
     .search button:hover { background-color: rgba(0,0,0,0.06); color: #1d2333; }
-    .links a { color: #5d6680; }
-    .links a:hover { color: #1d2333; border-bottom-color: $ACCENT_LIGHT$; }
-    .paint a { color: #5d6680; }
+    .links a { color: #21365d; background-color: #e1e9f6; }
+    .links a:hover { color: #1d2333; background-color: #ceddf3; }
+    .paint a { color: #354465; }
     .paint a:hover { color: #1d2333; background-color: rgba(0,0,0,0.05); }
-    .paint a small { color: #8a93aa; }
-    .foot { color: #8a93aa; }
-    .foot b, .foot a { color: #5d6680; }
+    .paint a small { color: #485875; }
+    .foot { color: #485875; }
+    .foot b, .foot a { color: #354465; }
     .foot a:hover { color: #1d2333; }
   }
 </style>
@@ -169,7 +168,6 @@ HOME_TEMPLATE :: `<!doctype html>
   <div class="hero">
     <img class="mark" src="$LOGO$" width="112" height="112" alt="">
     <h1 class="logo"><span class="w">W</span>ren</h1>
-    $DEV$
   </div>
   <form class="search" action="about:home" method="get" role="search">
     <svg class="lens" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16.2 16.2L21.5 21.5"/></svg>
@@ -177,13 +175,14 @@ HOME_TEMPLATE :: `<!doctype html>
     <button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h17M13.5 5l7 7-7 7"/></svg></button>
   </form>
   <nav class="links">
-    <a href="about:config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Configuration</a>
+    <a href="about:settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
     <a href="about:history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>History</a>
     <a href="about:blocker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 2.6v5.4c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6.1z"/></svg>Content blocker</a>
     <a href="about:demos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"/></svg>Demos &amp; tests</a>
   </nav>
   <p class="paint"><a href="about:home?art=on"><svg viewBox="0 0 28 22" width="28" height="22" aria-hidden="true"><rect x="1" y="1" width="26" height="20" rx="2.5" fill="#c8923c"/><rect x="3.2" y="3.2" width="21.6" height="15.6" rx="1" fill="#7fb8e8"/><circle cx="19.5" cy="8" r="2.6" fill="#ffd36a"/><path d="M3.2 18.8V13.5Q8 9.5 12.5 13T24.8 12V18.8Z" fill="#4f9d69"/><path d="M3.2 18.8V16Q9 13.8 14 16.2T24.8 15.5V18.8Z" fill="#2f7a6a"/></svg>A painting on every new tab <small>off</small></a></p>
   <p class="foot"><b>$NAME$</b> $VERSION$ &middot; by<img src="$FROMENT_LOGO$" width="16" height="16" alt=""><a href="$FROMENT_URL$">Froment Software</a></p>
+  $DEV$
 </body>
 </html>
 `
@@ -192,7 +191,7 @@ home_html :: proc(app: ^App) -> string {
 	s, _ := strings.replace_all(HOME_TEMPLATE, "$NAME$", APP_NAME, context.temp_allocator)
 	s, _  = strings.replace_all(s, "$VERSION$", APP_VERSION, context.temp_allocator)
 	s, _  = strings.replace_all(s, "$ACCENT$", IS_DEV_BUILD ?"#7fb2ff": "#ffb84d", context.temp_allocator)
-	s, _  = strings.replace_all(s, "$ACCENT_LIGHT$", IS_DEV_BUILD ?"#1d5aa8": "#d98200", context.temp_allocator)
+	s, _  = strings.replace_all(s, "$ACCENT_LIGHT$", IS_DEV_BUILD ?"#1d5aa8": "#944b00", context.temp_allocator)
 	s, _  = strings.replace_all(s, "$DEV$", dev_badge_html(), context.temp_allocator)
 	s, _  = strings.replace_all(s, "$SEARCH$", escape_html(fmt.temp("Search with {} or type an address", search_engine_name(app))), context.temp_allocator)
 	s, _  = strings.replace_all(s, "$FROMENT_URL$", FROMENT_URL, context.temp_allocator)

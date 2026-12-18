@@ -47,7 +47,7 @@ SESSION_HEADER_V1 :: "wren-session 1"
 SESSION_HEADER_V3 :: "wren-session 3" // several windows: a `window` line before the tabs of each
 
 SESSION_PREFS := [5]config.Def {
-	{name = "browser.session.restore", kind = .Bool, default = {b = false},
+	{name = "browser.session.restore", title = "Reopen the previous session at startup", kind = .Bool, default = {b = false},
 		description = "At start-up, reopen the tabs that were open when the browser last closed (when no address is given on the command line), each with its history (back, forward, its history tree) and where it was left. Needs browser.profile.persist."},
 	{name = "browser.session.max_tabs", kind = .Int, default = {i = 100}, bounded = true, min = 1, max = 10_000,
 		description = "Most tabs a restored session reopens."},

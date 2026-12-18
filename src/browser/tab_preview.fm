@@ -1,0 +1,94 @@
+#module browser
+
+#import "trame:config"
+#import "trame:draw"
+#import "trame:lucide"
+#import "trame:ui"
+
+browser_settings_task :: proc(category, name: string) -> string {
+	if category != "tabs" do return ""
+	switch name {
+	case "browser.tabs.position", "browser.tabs.tree", "browser.tabs.sidebar_collapsed", "browser.tabs.audio_indicator":
+		return "Arrange tabs"
+	case "browser.tabs.middle_click_close", "browser.tabs.close_window_with_last_tab", "browser.tabs.closed_max":
+		return "Close and reopen tabs"
+	case: return "When Wren starts"
+	}
+}
+
+Tab_Preview :: struct {
+	app: ^App,
+	em: f32,
+	side, right, collapsed, tree, sound: bool,
+	paper, ink, rail, active, selected: draw.Color,
+}
+
+tab_settings_lead :: proc(user: rawptr, category: string, em: f32) {
+	if category != "tabs" do return
+	app := (^App)(user)
+	prefs := &app.prefs
+	position := config.string_of(prefs, "browser.tabs.position")
+	preview := ui.frame_new(Tab_Preview)
+	preview^ = {
+		.app, .em, side = position != "top", right = position == "right",
+		collapsed = config.bool_of(prefs, "browser.tabs.sidebar_collapsed"),
+		tree = config.bool_of(prefs, "browser.tabs.tree"),
+		sound = config.bool_of(prefs, "browser.tabs.audio_indicator"),
+		paper = ui.color("card background"), ink = ui.color("text"),
+		rail = ui.srgb_step(ui.color("background"), ui.color("accent"), 0.13),
+		active = ui.color("accent"), selected = ui.color("accent_text"),
+	}
+	ui.next({width = ui.fill(), height = ui.px(em * 6.8)})
+	ui.custom("###tab_preview", draw_tab_preview, preview)
+	ui.space(ui.ITEM_GAP)
+}
+
+draw_tab_preview :: proc(box: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+	d := (^Tab_Preview)(user)
+	em := d.em
+	r := box.rect
+	width := r.max.x - r.min.x
+	if width < 9 * em do return
+	draw.rect(dc, r, d.rail, em * 0.5)
+	cell := min((width - em) / 3, 12 * em)
+	icons_only := cell < 7 * em
+	page := draw.rect_pad(r, -0.35 * em)
+	x := page.min.x
+	if d.side {
+		icons_only = d.collapsed || width < 19 * em
+		cell = icons_only ?2.3 * em: min(12 * em, width * 0.5)
+		if d.right {
+			x = page.max.x - cell
+			page.max.x = x - 0.35 * em
+		} else {
+			page.min.x += cell + 0.35 * em
+		}
+	} else {
+		page.min.y += 2.15 * em
+	}
+	draw.rect(dc, page, d.paper, 0.3 * em)
+	labels :: ["Field guide", "Bird calls", "History"]
+	icons :: [lucide.BOOK_OPEN, lucide.MUSIC, lucide.HISTORY]
+	for label, index in labels {
+		left := x + (d.side ?0: cell * f32(index))
+		top := r.min.y + (d.side ?2.1 * f32(index): 0) * em + 0.35 * em
+		right := left + cell - 0.15 * em
+		if d.side && d.tree && !icons_only && index == 1 { left += em }
+		ink := d.ink
+		if index == 1 {
+			draw.rect(dc, {{left, top}, {right, top + 1.9 * em}}, d.active, 0.35 * em)
+			ink = d.selected
+		}
+		baseline := top + 1.25 * em
+		draw.text(dc, d.app.lucide, em, {left + 0.55 * em, baseline}, ink, icons[index])
+		if !icons_only {
+			draw.text(dc, d.app.ui_font, em * 0.87, {left + 1.95 * em, baseline}, ink, label)
+			if index == 1 && d.sound && right - left > em * 8 {
+				draw.text(dc, d.app.lucide, em, {right - 1.55 * em, baseline}, ink, lucide.AUDIO_LINES)
+			}
+		}
+	}
+	middle := (page.min + page.max) * 0.5
+	draw.text(dc, d.app.lucide, 1.45 * em, {middle.x - 0.72 * em, middle.y - 0.1 * em}, d.active, lucide.AUDIO_WAVEFORM)
+	draw.text(dc, d.app.ui_font, em, {middle.x - 0.5 * ui.text_width(d.app.ui_font, em, "Common wren"), middle.y + 1.3 * em}, d.ink, "Common wren")
+}

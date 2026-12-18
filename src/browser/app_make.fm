@@ -167,6 +167,14 @@ app_windows_end :: proc(app: ^App) {
 // themes it shows: the toolkit's, then the user's own from themes.txt of a kept profile (read by a task at the first builds).
 app_ui_init :: proc(app: ^App) {
 	w := active_window(app)
+	ui.set_app_look(&app.theme, ui.App_Look {
+		form = {shape = ui.Theme_Shape {.Control = 0.38, .Row = 0.28, .Card = 0.52, .Dialog = 0.7,
+			.Menu = 0.45, .Tooltip = 0.32, .Scroll_Thumb = 4, .Scroll_Arrow = 2}},
+		type = {.Heading = {1.18, .Bold}, .Note = {0.94, .Regular}},
+		spacing = {.Page = 1.4, .Card = 0.85, .Row = 0.42, .Group = 1.15, .Item = 0.52},
+		control_height = 2, button_inset = 0.72, icon_size = 1.08,
+		selection = {.Nav = 0.22}, hover_strength = 1.18, state_ms = 90,
+	})
 	ui.init(w.ui, &app.fonts, &app.theme)
 	palette_open_memory(app, w)
 	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string {app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else ""): ""

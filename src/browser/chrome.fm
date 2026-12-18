@@ -143,7 +143,7 @@ nav_button :: proc(id, glyph, tooltip: string, enabled: bool) -> bool {
 
 // By default the address bar is at most this wide, in the middle of the window (browser.address_bar.sizing_mode full_width: all
 // the width its row leaves it).
-ADDRESS_BAR_MAX_EM :: 48
+ADDRESS_BAR_MAX_EM :: 62
 
 // Where the address bar goes in a row `row_w` wide whose parts take `lead` on its left and `trail` on its right: at
 // most `max_w` wide, in the middle of the row when they leave room for that, else as near it as they let it, and
@@ -219,8 +219,8 @@ address_bar :: proc(app: ^App, t: ^Tab, width: ui.Size) {
 	res: ui.Edit_Result
 	ui.next({.width, height = ui.px(h)})
 	if ui.row(.Center, {}, "###address_bar") {
-		// rounded like the popovers and menus of the chrome (popups: em * 0.5)
-		field := ui.Style_Mod {width = ui.pct(1), height = ui.pct(1), radius = em * 0.5}
+		// The longer curve distinguishes the address from the adjacent commands.
+		field := ui.Style_Mod {width = ui.pct(1), height = ui.pct(1), radius = em * 0.78}
 		if classic_on(app) {
 			// the bar draws the field's frame (white, hollow, outlined: toolbar_draw's neighbour) and the field only its text
 			cf  := ui.frame_new(Classic_Field)

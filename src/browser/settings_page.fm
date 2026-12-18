@@ -37,6 +37,16 @@ Settings_Page_Def :: struct {
 }
 
 SETTINGS_PAGES := [12]Settings_Page_Def {
+	{"tabs", "Tabs", lucide.LAYERS_2, {
+			"browser.tabs.position", "browser.tabs.tree", "browser.tabs.sidebar_collapsed", "browser.tabs.audio_indicator",
+			"browser.tabs.middle_click_close", "browser.tabs.close_window_with_last_tab", "browser.tabs.closed_max",
+			"browser.session.restore", "browser.tabs.restore_pinned"}},
+	{"startpage", "Start page", lucide.HOME, {
+			"browser.homepage", "browser.newtab.focus_address", "browser.newtab.art.enabled", "browser.newtab.art.sources", "browser.newtab.art.show_caption"}},
+	{"search", "Search", lucide.SEARCH, {"browser.search.engine"}},
+	{"privacy", "Privacy", lucide.SHIELD, {
+			"blocker.enabled", "browser.notifications.enabled", "cookies.enabled", "privacy.third_party_cookies", "privacy.do_not_track", "history.global.enabled",
+			"history.global.retention_days", "browser.profile.persist"}},
 	{"appearance", "Appearance", lucide.PALETTE, {
 			"appearance.theme", "appearance.mode", "browser.ui.chrome_style", "appearance.finish", "appearance.glow", "appearance.font_size",
 			"appearance.zoom", "appearance.density", "appearance.rounding", "browser.ui.scale", "appearance.animations", "window.system_title",
@@ -44,15 +54,6 @@ SETTINGS_PAGES := [12]Settings_Page_Def {
 	{"scrolling", "Scrolling", lucide.MOUSE, {
 			"scrolling.smooth", "scrolling.duration", "scrolling.scrollbar_size", "scrolling.scrollbar_autohide", "scrolling.scrollbar_overlay",
 			"scrolling.autoscroll.enabled", "scrolling.autoscroll.toggle"}},
-	{"tabs", "Tabs", lucide.LAYERS_2, {
-			"browser.tabs.position", "browser.tabs.tree", "browser.tabs.sidebar_collapsed", "browser.tabs.close_window_with_last_tab", "browser.tabs.middle_click_close",
-			"browser.tabs.audio_indicator", "browser.tabs.restore_pinned", "browser.session.restore", "browser.tabs.closed_max"}},
-	{"startpage", "Start page", lucide.HOME, {
-			"browser.homepage", "browser.newtab.focus_address", "browser.newtab.art.enabled", "browser.newtab.art.sources", "browser.newtab.art.show_caption"}},
-	{"search", "Search", lucide.SEARCH, {"browser.search.engine"}},
-	{"privacy", "Privacy", lucide.SHIELD, {
-			"blocker.enabled", "browser.notifications.enabled", "cookies.enabled", "privacy.third_party_cookies", "privacy.do_not_track", "history.global.enabled",
-			"history.global.retention_days", "browser.profile.persist"}},
 	{"vault", "Vault", lucide.LOCK, {
 			"vault.enabled", "vault.server.region", "vault.server.url", "vault.unlock.remember", "vault.lock.idle_minutes", "vault.sync.interval_minutes",
 			"vault.fill.insecure", "vault.fill.dropdown", "vault.fill.shortcut", "vault.save.offer", "vault.passkeys.offer",
@@ -102,6 +103,7 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 	_, _, prefs_file := profile_paths(app)
 	return {
 		user = app,
+		task = browser_settings_task, page_lead = tab_settings_lead, row_pad = 0.34,
 		.pages,
 		icon_font = app.lucide, search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
 		file    = app.cfg.persist_profile ?prefs_file: "", // (a profile that is not kept has no file)

@@ -40,11 +40,11 @@ SIDEBAR_MIN_CSS :: 120 // (browser.tabs.sidebar_width's bounds)
 SIDEBAR_MAX_CSS :: 640
 
 SIDEBAR_PREFS := [8]config.Def {
-	{name = "browser.tabs.position", kind = .String, default = {s = "top"}, choices = {"top", "left", "right"},
+	{name = "browser.tabs.position", title = "Tab bar position", kind = .String, default = {s = "top"}, choices = {"top", "left", "right"},
 		description = i18n.later("Where the tabs are. top: the row of tabs along the top of the window (in the title bar when it is integrated). left or right: a sidebar with one tab per row, next to the page (with the classic style, browser.ui.chrome_style, the current tab is a panel that flows into the page's side). Applies at once.")},
 	{name = "browser.tabs.sidebar_width", kind = .Int, default = {i = 240}, bounded = true, min = SIDEBAR_MIN_CSS, max = SIDEBAR_MAX_CSS, value_kind = .Length,
 		description = i18n.later("Width of the tab sidebar (interface pixels, times the display scale). Drag its inner edge to change it. The sidebar never takes more than half of the window.")},
-	{name = "browser.tabs.sidebar_collapsed", kind = .Bool, default = {b = false},
+	{name = "browser.tabs.sidebar_collapsed", title = "Show only icons in the sidebar", kind = .Bool, default = {b = false},
 		description = i18n.later("The tab sidebar shows only the icons of the tabs (the button at the top of the sidebar, or Ctrl+Shift+Comma, toggles it).")},
 	{name = "browser.tabs.sidebar_collapsed_width", kind = .Int, default = {i = 48}, bounded = true, min = 32, max = 96, value_kind = .Length,
 		description = i18n.later("Width of the tab sidebar when it shows only icons (interface pixels, times the display scale).")},
