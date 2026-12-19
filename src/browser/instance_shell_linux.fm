@@ -1,0 +1,38 @@
+#+build linux
+#module browser
+
+#import "std:sys/linux"
+#import "trame:instance"
+#import "wb:base"
+
+@(private)
+Instance_Transport :: struct {
+	server:  ^instance.Server,
+	scratch: base.Arena,
+}
+
+@(private)
+instance_transport_start :: proc(transport: ^Instance_Transport, owner: ^instance.Owner, handler: instance.Handler, user: rawptr) -> bool {
+	// The flock survives the server's close because the main thread keeps its descriptor.
+	descriptor, error := linux.fcntl(owner.lock, linux.F_DUPFD_CLOEXEC, 0)
+	if error != .NONE do return false
+	serving_owner := owner^
+	serving_owner.lock = descriptor
+	owner.name, owner.identity = "", ""
+
+	// Trame inherits the context and resets its scratch allocator after pumping the socket.
+	_ = base.arena_init_growing(&transport.scratch)
+	push_context (allocator = base.process_allocator(), temp_allocator = base.arena_allocator(&transport.scratch)) {
+		transport.server = instance.serve_start(serving_owner, handler, user)
+	}
+	if transport.server == nil { base.arena_destroy(&transport.scratch) }
+	return transport.server != nil
+}
+
+@(private)
+instance_transport_close :: proc(transport: ^Instance_Transport, _: ^instance.Owner) {
+	if transport.server == nil do return
+	instance.serve_stop(transport.server, base.process_allocator())
+	transport.server = nil
+	base.arena_destroy(&transport.scratch)
+}

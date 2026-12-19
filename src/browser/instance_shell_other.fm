@@ -1,0 +1,22 @@
+#+build !linux
+#module browser
+
+#import "trame:instance"
+#import "wb:base"
+
+@(private)
+Instance_Transport :: struct {}
+
+@(private)
+instance_transport_start :: proc(_: ^Instance_Transport, owner: ^instance.Owner, handler: instance.Handler, user: rawptr) -> bool {
+	push_context (allocator = base.process_allocator()) {
+		return instance.owner_start(owner, handler, user)
+	}
+}
+
+@(private)
+instance_transport_close :: proc(_: ^Instance_Transport, owner: ^instance.Owner) {
+	push_context (allocator = base.process_allocator()) {
+		instance.owner_closing(owner)
+	}
+}

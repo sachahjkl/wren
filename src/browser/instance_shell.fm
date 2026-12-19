@@ -94,10 +94,11 @@ decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocat
 @(private = "file")
 Instance_State :: struct {
 	owner:        instance.Owner,
+	transport:    Instance_Transport,
 	mine:         bool, // this process owns the profile
 	warning:      string, // the owner did not answer (a static text): said once the interface exists
 	warn_pending: bool,
-	accepted:     collections.Array(^Instance_Open), // the second starts told that it is done, not opened yet: instance_end opens what the loop did not
+	accepted:     Atomic(^Instance_Open), // published by the handler, detached by the loop or by instance_end
 	asked:        string, // the profile's instance name that --status and --quit ask (instance_running, instance_quit); permanent memory
 }
 
@@ -118,7 +119,7 @@ instance_ask :: proc(message: string) -> bool {
 	return instance.send(o, transmute([]u8) message) == .Forwarded
 }
 
-@(private = "file") inst: Instance_State
+@(private) inst: Instance_State
 
 // Does this start take part? `env` is WREN_SINGLE_INSTANCE ("" when unset). `driven`: a window with a channel or none shown is its own, unless the
 // environment says otherwise.
@@ -151,7 +152,12 @@ instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: boo
 
 	// (the launcher's activation token: the first Wren comes forward with it, which a compositor honours)
 	message        := encode_message({.setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
-	outcome, owner := instance.acquire({name = instance_name(app), identity = exe, wait_ms = INSTANCE_ACQUIRE_WAIT_MS}, message)
+	outcome: instance.Outcome
+	owner: instance.Owner
+	options := instance.Instance_Options {name = instance_name(app), identity = exe, wait_ms = INSTANCE_ACQUIRE_WAIT_MS}
+	push_context (allocator = base.process_allocator()) {
+		outcome, owner = instance.acquire(options, message)
+	}
 	switch outcome {
 	case .Forwarded: program_log_flush(); os.exit(0) // (program_log.odin: what this start logged is in the file)
 	case .First: inst.owner, inst.mine = owner, true
@@ -166,26 +172,24 @@ instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: boo
 // what the last run left in it (crash_recovery.odin's marker) is not a running Wren's.
 instance_owns_profile :: proc() -> bool { return inst.mine }
 
-// Once the event loop exists: the window that takes the second starts' messages.
+// Once the browser can apply the second starts' messages.
 instance_begin :: proc(app: ^App) {
-	if inst.mine && !instance.owner_start(&inst.owner, instance_handler, app) {
-		inst.mine = false // (no window: later starts will think this one stuck and open their own)
-		instance.owner_stop(&inst.owner)
-	}
+	if inst.mine && !instance_transport_start(&inst.transport, &inst.owner, instance_handler, app) { instance_release() }
 }
 
 // When the loop ends: later starts are told to wait (the window goes, the profile is still this one's until the end of main,
 // when the profile has been written: instance_release).
 instance_end :: proc(app: ^App) {
-	if inst.mine { instance.owner_closing(&inst.owner) }
+	if inst.mine { instance_transport_close(&inst.transport, &inst.owner) }
 	instance_open_accepted(app, true) // (no message comes any more: what was accepted goes into the session, its sender has ended)
 }
 
 // The very end: the profile is free.
 instance_release :: proc() {
-	if inst.mine { instance.owner_stop(&inst.owner); inst.mine = false }
-	collections.destroy(&inst.accepted)
-	inst.accepted = nil
+	if inst.mine {
+		push_context (allocator = base.process_allocator()) { instance.owner_stop(&inst.owner) }
+		inst.mine = false
+	}
 }
 
 // The notice of an owner that did not answer, once the interface exists (build_ui).
@@ -198,13 +202,14 @@ instance_frame :: proc(app: ^App) {
 
 @(private = "file")
 Instance_Open :: struct {
+	next:      ^Instance_Open,
 	app:       ^App,
 	addresses: collections.Array(string),
 	setup:     bool,
 	token:     string, // owned
 }
 
-// Inside the window's message (the sender waits): decode Wren's message, take a copy and leave the work to the loop.
+// On the transport's thread: decode Wren's message, take a copy and leave the work to the loop.
 @(private = "file")
 instance_handler :: proc(user: rawptr, message: []byte) {
 	app := (^App)(user) // (instance_begin: the App whose window takes the addresses)
@@ -226,33 +231,52 @@ instance_handler :: proc(user: rawptr, message: []byte) {
 
 // A copy of the message, for the loop's next turn (or instance_end's, when that turn never comes).
 instance_accept :: proc(app: ^App, m: Instance_Message) {
-	d := (memory.new(Instance_Open, context.allocator) or_else nil)
-	d.app, d.setup, d.token = app, m.setup, (strings.clone(m.token, context.allocator) or_else "")
+	allocator := base.process_allocator()
+	d := (memory.new(Instance_Open, allocator) or_else nil)
+	d.app, d.setup, d.token = app, m.setup, (strings.clone(m.token, allocator) or_else "")
+	d.addresses = collections.array_make(string, 0, allocator)
 
 	for a, i in m.addresses {
 		if i >= 64 do break // (a message from a program that means harm is not a way to open a thousand tabs)
-		_ = collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
+		_ = collections.append(&d.addresses, (strings.clone(a, allocator) or_else ""))
 	}
 
-	_ = collections.append(&inst.accepted, d)
+	d.next = inst.accepted.load(.Acquire)
+	for {
+		previous, published := inst.accepted.compare_exchange(d.next, d, .Acq_Rel, .Acquire)
+		if published do break
+		d.next = previous
+	}
 	host.post(&app.loop, proc(data: rawptr) { instance_open_accepted((^App)(data), false) }, app)
 }
 
 @(private = "file")
 instance_open_accepted :: proc(_: ^App, closing: bool) {
-	for d in collections.to_slice(&inst.accepted) { instance_open(d, closing) }
-
-	collections.clear(&inst.accepted)
+	// Detach the batch before opening tabs, and reverse it to keep launch order.
+	pending := inst.accepted.exchange(nil, .Acq_Rel)
+	first: ^Instance_Open
+	for pending != nil {
+		next := pending.next
+		pending.next = first
+		first = pending
+		pending = next
+	}
+	for first != nil {
+		next := first.next
+		instance_open(first, closing)
+		first = next
+	}
 }
 
 @(private = "file")
 instance_open :: proc(d: ^Instance_Open, closing: bool) {
+	allocator := base.process_allocator()
 	defer {
-		for a in collections.to_slice(&d.addresses) { memory.free(a, context.allocator) }
+		for a in collections.to_slice(&d.addresses) { memory.free(a, allocator) }
 
 		collections.destroy(&d.addresses)
-		memory.free(d.token, context.allocator)
-		memory.free(d, context.allocator)
+		memory.free(d.token, allocator)
+		memory.free(d, allocator)
 	}
 	app   := d.app
 	wnd   := active_window(app)

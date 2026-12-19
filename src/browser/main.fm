@@ -7,6 +7,7 @@
 
 cli :: #import "trame:cli"
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:log"
 #import "std:os"
 #import "std:strings"
@@ -2046,7 +2047,7 @@ app_start :: proc(args: []string) -> ^App {
 
 	host.phase("loop, network, cache, blocker")
 	app_loop_init(app, wake_window, app) // (any thread wakes it: the App is its user)
-	instance_begin(app) // instance_shell.odin: the window that takes the second starts' addresses
+	#if target.OS != .Linux { instance_begin(app) }
 	app.loop.timer_slice_ns = i64(app.cfg.timer_slice_ms * 1e6)
 	appearance_init(app) // before any settings are derived: `system` colors, auto color scheme
 	done += {.Appearance}
@@ -2190,6 +2191,7 @@ app_start :: proc(args: []string) -> ^App {
 	active_window(app).win.on_frame = window_on_frame // (shell_frames.odin: a chrome frame when the page holds the thread)
 	if windows_shown(app) { window_show(app.active) }
 	session_open_other_windows(app) // session.odin: the other windows of a restored session
+	#if target.OS == .Linux { instance_begin(app) }
 	prof_mark(.Loop)
 	host.phase("loop")
 	return app

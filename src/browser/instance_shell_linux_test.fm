@@ -1,0 +1,60 @@
+#+build linux
+#module browser
+
+#import "std:testing"
+#import "trame:instance"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+
+@(test)
+linux_instance_answers_while_the_browser_loop_is_idle :: proc(t: ^testing.T) {
+	app: App
+	app.bare.win = platform.open_window_offscreen("Instance test", {1, 1})
+	if !testing.expect(t, app.bare.win != nil) do return
+	defer platform.destroy_window(app.bare.win)
+	host.loop_init(&app.loop)
+	defer host.loop_destroy(&app.loop)
+
+	options := instance.Instance_Options {
+		name = instance.key("Wren.test", base.unique_name(context.temp_allocator)),
+		wait_ms = 1000,
+	}
+	push_context (allocator = base.process_allocator()) {
+		outcome, owner := instance.acquire(options, nil)
+		if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+		inst.owner, inst.mine = owner, true
+	}
+	instance_begin(&app)
+	defer {
+		instance_end(&app)
+		instance_release()
+	}
+
+	if !testing.expect(t, instance.running(options), "status answers without running the loop") do return
+	testing.expect(t, instance.quit(options), "quit answers without running the loop")
+	testing.expect(t, !app.quitting, "quit is deferred to the loop")
+	_ = host.run_ready(&app.loop)
+	testing.expect(t, app.quitting, "the loop applies quit")
+	events := platform.poll_events(app.bare.win, false)
+	if testing.expect_value(t, len(events), 1) {
+		testing.expect_value(t, events[0].kind, platform.Event_Kind.Close)
+	}
+
+	message := transmute([]byte) string("v1\ntoken=test-token\n")
+	testing.expect_value(t, instance.send(options, message), instance.Outcome.Forwarded)
+	accepted := inst.accepted.load(.Acquire)
+	testing.expect(t, accepted != nil && accepted.token == "test-token", "the launch is queued with owned data")
+	instance_end(&app)
+	testing.expect(t, inst.accepted.load(.Acquire) == nil, "shutdown drains the accepted launch")
+	testing.expect(t, !instance.running(options), "shutdown closes the socket")
+
+	options.wait_ms = 30
+	outcome, owner := instance.acquire(options, nil)
+	testing.expect_value(t, outcome, instance.Outcome.Unresponsive)
+	instance.owner_stop(&owner)
+	instance_release()
+	outcome, owner = instance.acquire(options, nil)
+	testing.expect_value(t, outcome, instance.Outcome.First)
+	instance.owner_stop(&owner)
+}
