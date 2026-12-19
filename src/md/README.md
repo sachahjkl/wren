@@ -65,6 +65,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep the browser child's crash output.** A lost remote connection does not identify a fault.
   Write standard error to a file so the child can report a crash even when the test stopped reading.
   Keep the file when the scenario fails, after the child has exited.
+- **Start Linux children through `std:os`.** Its working-directory support does not need glibc's spawn extension.
+  Translate `NAME=` to a child-only removal. Keep the PID for the existing wait and detach paths.
 - **Preserve the guest's libm contract.** The Wasm engine calls C pow for JavaScript exponentiation.
   Formula's math.pow loses the sign of negative zero and rejects fractional powers of negative infinity.
   Use the host C runtime for this import.

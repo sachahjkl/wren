@@ -4,6 +4,7 @@
 // process_start on Linux: what Start_Options asks of the child (its folder, its outputs in pipes or merged) is what it gets.
 
 #import "std:os"
+#import "std:path"
 #import "std:strings"
 #import "std:testing"
 
@@ -35,4 +36,81 @@ a_child_has_its_folder_and_its_outputs_in_pipes :: proc(t: ^testing.T) {
 	merged, none := run(t, {stdout = {pipe = true}, merged = true})
 	testing.expectf(t, strings.contains(merged, "said-on-stderr"), "merged: stderr goes where stdout goes: {:q}", merged)
 	testing.expect_value(t, none, "")
+}
+
+@(test)
+a_child_can_redirect_to_a_file :: proc(t: ^testing.T) {
+	temp := context.temp_allocator
+	dir, dir_error := os.make_directory_temp("", "wren-process-file-*", temp)
+	if !testing.expect_value(t, dir_error, os.Error.None) do return
+	defer _ = os.remove_all(dir)
+	output_path := path.join(dir, "stderr.txt", allocator = temp)
+	out, err    := run(t, {cwd = dir, stdout = {pipe = true}, stderr = {file = output_path}})
+	testing.expect_value(t, strings.trim_space(out), dir)
+	testing.expect_value(t, err, "")
+	data, read_error := os.read_entire_file(output_path, temp)
+	testing.expect_value(t, read_error, os.Error.None)
+	testing.expect_value(t, string(data), "said-on-stderr\n")
+
+	_, pid, start_error := process_start({SHELL, "-c", SCRIPT}, {stdout = {pipe = true}, stderr = {file = dir}})
+	testing.expect(t, start_error != "" && pid == 0, "an invalid output file prevents launch")
+	_, pid, start_error = process_start({SHELL, "-c", SCRIPT}, {cwd = output_path})
+	testing.expect(t, start_error != "" && pid == 0, "an invalid working directory prevents launch")
+}
+
+@(test)
+a_child_has_its_folder_environment_and_separate_outputs :: proc(t: ^testing.T) {
+	temp := context.temp_allocator
+	args, args_error := os.command_line_arguments(temp)
+	if !testing.expect_value(t, args_error, os.Error.None) do return
+	if len(args) == 2 && args[1] == "probe-wren-child" {
+		_, removed_found := os.lookup_env("WREN_TEST_PROCESS_REMOVE", temp)
+		testing.expect(t, !removed_found, "the inherited name is absent")
+		testing.expect_value(t, os.get_env("WREN_TEST_PROCESS_ADD", temp), "child=value=")
+		testing.expect_value(t, os.get_env("WREN_TEST_PROCESS_REMOVE_LONGER", temp), "parent")
+		cwd, cwd_error := os.working_directory(temp)
+		testing.expect_value(t, cwd_error, os.Error.None)
+		_ = os.write_standard_output(cwd)
+		_ = os.write_standard_output("\n")
+		_ = os.write_standard_error("child stderr\n")
+		return
+	}
+
+	if !testing.expect_value(t, os.set_env("WREN_TEST_PROCESS_REMOVE", "parent"), os.Error.None) do return
+	defer _ = os.unset_env("WREN_TEST_PROCESS_REMOVE")
+	if !testing.expect_value(t, os.set_env("WREN_TEST_PROCESS_REMOVE_LONGER", "parent"), os.Error.None) do return
+	defer _ = os.unset_env("WREN_TEST_PROCESS_REMOVE_LONGER")
+	dir, dir_error := os.make_directory_temp("", "wren-process-env-*", temp)
+	if !testing.expect_value(t, dir_error, os.Error.None) do return
+	defer _ = os.remove(dir)
+	executable, executable_error := os.executable_path(temp)
+	if !testing.expect_value(t, executable_error, os.Error.None) do return
+	parent_cwd, parent_cwd_error := os.working_directory(temp)
+	if !testing.expect_value(t, parent_cwd_error, os.Error.None) do return
+
+	child, pid, start_error := process_start({executable, "probe-wren-child"}, {
+			cwd = dir,
+			env = {"FORMULA_TEST_FILTER=a_child_has_its_folder_environment_and_separate_outputs",
+				"WREN_TEST_PROCESS_REMOVE=", "WREN_TEST_PROCESS_ADD=child=value="},
+			stdout = {pipe = true},
+			stderr = {pipe = true},
+		})
+	if !testing.expect_value(t, start_error, "") do return
+	defer process_release(&child)
+	testing.expect(t, pid > 0 && pid == int(child.pid))
+	if !testing.expect(t, process_wait(&child, WAIT_MS), "the child exits") {
+		process_kill(&child)
+		_ = process_wait(&child, WAIT_MS)
+		return
+	}
+	out, err := process_output(&child)
+	testing.expectf(t, process_exit_code(&child) == 0, "child output: {}", out)
+	testing.expectf(t, strings.contains(out, dir), "the child reports its folder: {}", out)
+	testing.expect_value(t, err, "child stderr\n")
+	testing.expect_value(t, os.get_env("WREN_TEST_PROCESS_REMOVE", temp), "parent")
+	cwd_after, cwd_after_error := os.working_directory(temp)
+	testing.expect_value(t, cwd_after_error, os.Error.None)
+	testing.expect_value(t, cwd_after, parent_cwd)
+	_, added_in_parent := os.lookup_env("WREN_TEST_PROCESS_ADD", temp)
+	testing.expect(t, !added_in_parent, "the parent does not receive the child's addition")
 }

@@ -48,7 +48,7 @@ a_child_does_not_keep_the_callers_outputs :: proc(t: ^testing.T) {
 	defer process_release(&p)
 	defer process_kill(&p)
 
-	// (posix_spawn returns once the child runs /bin/sh: its descriptors are set; exec sleep keeps them)
+	// The child's descriptors are set before it runs; exec sleep keeps them.
 	for fd in 0..<3 {
 		target, rerr := os.read_link(fmt.temp("/proc/{}/fd/{}", pid, fd), context.temp_allocator)
 		testing.expect(t, rerr == .None, "the child's descriptor can be read")
