@@ -1,5 +1,5 @@
 # wren-vault, the Vault's helper, that this Wren runs and ships (src/md/features/vault-helper-delivery.md).
 # Written by `wrentool vault pin <version>` from the signed manifests of the release: do not edit by hand.
-version 0.5.1
-windows-x64 10071552 6eecfdfaaf2889fe77c1e677f3c5fb3af732c11bc9c97cf1fe5f8e0d785482aa
-linux-x64 13206432 4b4d054ef7c1a09e2cd9d9d60f6977cc1859dc36d89ed60b6b20bcdd36215c23
+version 0.5.3
+windows-x64 10071552 aa1248fd570c4bf9c748428ef528b618f56263aa8a698f4cc8f9f44d376b5c7b
+linux-x64 13081800 d7c15a63a25935c7935402559525d3a2e5e465ce455946512d436af0ee86656b
