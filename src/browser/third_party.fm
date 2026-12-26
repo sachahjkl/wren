@@ -40,7 +40,7 @@ TRAME_LICENSE :: TRAME_ROOT + "/LICENSE"
 TRAME_NOTICE :: TRAME_ROOT + "/NOTICE.md"
 SLUG_LICENSE :: TRAME_ROOT + "/src/font/slug_ref/LICENSE-MIT"
 ROBOTO_LICENSE :: TRAME_ROOT + "/src/font/data/Roboto-LICENSE.txt"
-PAPER_MONO_LICENSE :: TRAME_ROOT + "/src/font/data/PaperMono-OFL.txt"
+RYSANA_MONO_LICENSE :: TRAME_ROOT + "/src/font/data/RysanaMono-LICENSE.txt"
 NOTO_EMOJI_LICENSE :: TRAME_ROOT + "/src/font/data/NotoColorEmoji-OFL.txt"
 LEXBOR_ROOT :: #config(WREN_LEXBOR, "../../ext/lexbor")
 LEXBOR_LICENSE :: LEXBOR_ROOT + "/LICENSE"
@@ -52,8 +52,8 @@ LICENSE_TEXTS := [14]License_Text {
 	{"trame", "trame", #load(TRAME_LICENSE, string), "trame", "Window, interface, renderer and text of the browser."},
 	{"trame-notice", "trame notices", #load(TRAME_NOTICE, string), "trame", "What trame itself includes."},
 	{"slug", "Slug", #load(SLUG_LICENSE, string), "Slug", "Text rendering uses the Slug algorithm and shaders by Eric Lengyel (credit required by its license)."},
-	{"roboto", "Roboto", #load(ROBOTO_LICENSE, string), "Roboto, Paper Mono", "Fallback interface font, used only when Segoe UI is missing."},
-	{"paper-mono", "Paper Mono", #load(PAPER_MONO_LICENSE, string), "Roboto, Paper Mono", "trame's embedded monospace font."},
+	{"roboto", "Roboto", #load(ROBOTO_LICENSE, string), "Roboto", "Fallback interface font, used only when Segoe UI is missing."},
+	{"rysana-mono", "Rysana Mono", #load(RYSANA_MONO_LICENSE, string), "Rysana Mono", "The default monospace font for the interface."},
 	{"noto-emoji", "Noto Color Emoji", #load(NOTO_EMOJI_LICENSE, string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of trame."},
 	{"wasmtime", "Wasmtime", #load("../../native/wasmtime_capi/LICENSE", string), "Wasmtime", ""},
 	{"lexbor", "Lexbor", #load(LEXBOR_LICENSE, string), "Lexbor", ""},

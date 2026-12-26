@@ -13,6 +13,9 @@ preference, and a palette on top of either (`appearance.theme`: Graphite, Daylig
 Change it in about:config, with `wren ctl pref set browser.ui.chrome_style modern`, from the command palette
 (`Appearance: classic tabs`, `Appearance: modern tabs`, `Finish: machined`...) or from the menu, View.
 
+The interface uses the embedded Rysana Mono font for monospace text, including status bar numbers and developer tools.
+Set `appearance.text.mono_font` to choose another font for the interface. Web pages resolve their fonts separately.
+
 ## Classic
 
 - **Tabs** are trapezoids: sloped sides, rounded shoulders, and at each foot a *concave* curve that flares out and joins the

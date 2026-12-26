@@ -151,7 +151,6 @@ page_state :: proc(t: ^Tab) -> Page_State {
 
 status_bar_build :: proc(app: ^App, t: ^Tab) {
 	if !app.hud.cfg.bar_visible { app.hud.panel_open = false; return }
-	hud_mono(app)
 	graph_box: ^ui.Box
 	if ui.status_bar("###statusbar") {
 		// the room of the left part: its width as laid out in the frame before (a change draws one more frame)

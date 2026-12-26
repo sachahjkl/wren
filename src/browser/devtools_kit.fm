@@ -55,7 +55,6 @@ dt_px :: proc(v: f32) -> f32 { return math.round(v * the_app.dtm.sc) }
 
 // Makes the metrics and colors of this frame; the panel calls it before building anything.
 dt_begin :: proc(app: ^App) {
-	hud_mono(app)
 	sc    := ui.scale()
 	pt    := math.clamp(dev().font_pt, 8, 24)
 	comfy := dev().density == .Comfortable

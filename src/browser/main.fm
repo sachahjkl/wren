@@ -158,6 +158,7 @@ App :: struct {
 	chrome_pal:   ui.Palette, // the palette of the theme shown (chrome_palette), kept from theme_show to theme_show
 	look_changed: bool, // the theme shown changed side (light, dark): the pages follow at the next full frame (pages_follow_look)
 	ui_font:      font.Font_Id,
+	mono_font:    font.Font_Id,
 	lucide:       font.Font_Id, // the Lucide icons (toolkit:lucide): Wren's one icon set, every window's ui icon_font
 
 	loop:     host.Loop,

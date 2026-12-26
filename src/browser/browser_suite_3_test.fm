@@ -1222,6 +1222,30 @@ single_instance_preference_defaults_on :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.bool_of(&p, "browser.single_instance"), true)
 }
 
+@(test)
+embedded_monospace_is_the_window_default :: proc(t: ^testing.T) {
+	app      := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	register_all_prefs(&app.prefs)
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	preload := Font_Preload {fonts = &app.fonts}
+	if !testing.expect(t, fonts_preload_finish(app, &preload), "load the interface fonts") do return
+
+	s := memory.new(ui.State, context.allocator) or_else nil
+	defer memory.free(s, context.allocator)
+	ui.init(s, &app.fonts, &app.theme)
+	defer ui.destroy(s)
+	w: prefs_page.Standard_Watch
+	standard_settings_watch(app, &w, s)
+	defer prefs_page.standard_unwatch(&w)
+
+	mono := ui.program_text_face(s, .Mono)
+	testing.expect_value(t, mono, app.mono_font)
+	testing.expect_value(t, font.family_of(&app.fonts, mono), "Rysana Mono Variable")
+}
+
 // keymap test
 // The person's keys reach Wren's own key reading: New tab set to Ctrl+W in keys.custom runs New tab, not Close tab,
 // which keeps Ctrl+F4 and shows it in its menu line; a key set through the keymap is written back to the setting.

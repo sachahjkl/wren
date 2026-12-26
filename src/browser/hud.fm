@@ -16,7 +16,6 @@ fmt :: #import "std:format"
 #import "std:math"
 #import "std:strings"
 #import "trame:draw"
-#import "trame:font"
 #import "trame:platform"
 #import "trame:render"
 #import "trame:ui"
@@ -288,7 +287,6 @@ Hud :: struct {
 	settle_skip:   bool, // the frames of that wake are not samples
 	panel_open:    bool,
 	shown:         collections.Array(Shown_Sample), // frames that reached the screen, oldest first (hud_displayed)
-	mono: font.Font_Id,
 }
 
 HUD_HISTORY_MIN :: 512 // samples kept at least: frames per second are counted on them
@@ -819,12 +817,4 @@ hud_title :: proc(app: ^App, now: f64) {
 	fm_memory.free(w.title, context.allocator)
 	w.title = (strings.clone(text, context.allocator) or_else "")
 	if w.win != nil { platform.set_title(w.win, text) }
-}
-
-////////////////////////////////
-// Monospace digits
-
-// The font preload worker already loaded the monospace face used by the status bar's numbers.
-hud_mono :: proc(app: ^App) {
-	if state := ui.current_state(); state != nil && app.hud.mono != 0 { state.mono_font = app.hud.mono }
 }

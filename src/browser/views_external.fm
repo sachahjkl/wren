@@ -95,7 +95,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	chrome_a11y_init(&vw.state) // (the caption buttons' names are each State's)
 	vw.state.icon_font      = app.lucide
 	vw.state.menu_icon_font = app.lucide
-	vw.state.mono_font      = owner.ui.mono_font
+	vw.state.mono_font      = app.mono_font
 	// (ui.init selected it: the State in use stays the owner's)
 	ui.use(owner.ui)
 	_ = collections.append(&app.view_windows, vw)

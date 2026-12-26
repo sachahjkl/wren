@@ -59,7 +59,7 @@ third_party_list_of_the_repository :: proc(t: ^testing.T) {
 		_ = collections.set(&seen, tp.name, tp)
 	}
 
-	for name in ([]string { "trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc" }) {
+	for name in ([]string { "trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc", "Rysana Mono" }) {
 		testing.expectf(t, collections.has(&seen, name), "{} is in THIRD_PARTY.md", name)
 	}
 
@@ -235,6 +235,10 @@ licenses_page_has_every_text :: proc(t: ^testing.T) {
 
 	testing.expect(t, strings.contains(html, "Eric Lengyel") || strings.contains(html, "Slug"), "Slug is credited")
 	testing.expect(t, strings.contains(html, "Permission is hereby granted"), "the MIT text is there")
+	start := strings.index_string(html, `id="rysana-mono"`)
+	if testing.expect(t, start >= 0, "Rysana Mono has its own license section") {
+		testing.expect(t, strings.contains(html[start:], "Copyright 2026 Rysana, Inc."), "the Rysana Mono license text is shown")
+	}
 	testing.expect(t, strings.contains(html, "about:wren"), "a way back")
 }
 

@@ -191,7 +191,8 @@ STANDARD_DEFAULTS :: prefs_page.Standard_Defaults {
 // first window's also gives the text settings to the font state and the renderer, which every window shares.
 standard_settings_watch :: proc(app: ^App, w: ^prefs_page.Standard_Watch, s: ^ui.State) {
 	targets: prefs_page.Standard_Targets
-	targets.keymap = command_keymap(app) // (keys.custom and keys.aliases, read into it and written back)
+	targets.faces[.Mono] = app.mono_font
+	targets.keymap       = command_keymap(app) // (keys.custom and keys.aliases, read into it and written back)
 	ui.keymap_use(s, targets.keymap)
 	if app.windows.count > 0 && s == app.windows.data[0].ui {
 		targets.fonts = &app.fonts
