@@ -95,12 +95,13 @@ PACKAGES :: []Package {
 			{"test_http_cache_shutdown_", 2},
 			{"test_memory_store", 1},
 		}},
-	{source = "src/page", executable = "page", link_native = true, link_lexbor = true, selections = {
+	{source = "src/page", executable = "page", link_native = true, link_lexbor = true, defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, selections = {
 			{"online_routes_report_only_confirmed_disconnection", 1},
 			{"fs_truncate_preserves_cursor_quota_and_origin", 1},
 			{"packed_drop_", 3},
 			{"drag_listener_", 6},
 			{"clipboard_", 3},
+			{"pointer_event_get_coalesced_events", 1},
 			{"storage_", 17},
 			{"selection_capture_", 5},
 			// The storage_ group already checks both roles of a storage access grant.
@@ -197,7 +198,7 @@ PACKAGES :: []Package {
 			{"darwin_installed_demos_", 1},
 			{"appearance_serial_", 1},
 			{"finder_batch_", 5},
-			{"installed_window_", 4},
+			{"installed_window_", 5},
 			{"browser_shutdown_", 8},
 			{"setup_intermediate_close_", 1},
 			{"setup_instance_queries_follow_their_profile", 1},

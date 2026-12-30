@@ -1,5 +1,6 @@
 #module media
 
+#import "std:bytes"
 #import "std:collections"
 #import "std:slice"
 #import "std:testing"
@@ -87,6 +88,14 @@ media_movie_presentation_order :: proc(t: ^testing.T) {
 		presentation: [MOVIE_CLIP.frames]Time
 		samples := collections.to_slice(&captured.samples.data[index])
 		testing.expect(t, .Keyframe in samples[0].flags, "start at a random access point")
+		if video.name == MOVIE_QUAD.name {
+			// The avcC box has a 48-byte payload. ffprobe locates the first 756-byte keyframe.
+			QUAD_CONFIG_START, QUAD_CONFIG_BYTES :: 551, 48
+			QUAD_KEYFRAME_START, QUAD_KEYFRAME_BYTES :: 1176, 756
+			raw := transmute([]u8) video.data
+			testing.expect(t, bytes.equal(track.config, raw[QUAD_CONFIG_START:QUAD_CONFIG_START + QUAD_CONFIG_BYTES]), "quad avcC matches the file")
+			testing.expect(t, bytes.equal(samples[0].data, raw[QUAD_KEYFRAME_START:QUAD_KEYFRAME_START + QUAD_KEYFRAME_BYTES]), "quad keyframe matches the file")
+		}
 		dts_lead :: 2 // The edit list places the first DTS two frame periods before PTS zero in these files.
 		inverted := false
 

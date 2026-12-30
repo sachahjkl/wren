@@ -16,6 +16,12 @@ If Wasmtime leaves an active compile to process exit, keep its borrowed bytes al
 Clear the override and its once guard on a clean shutdown so a restart reads the file again.
 Embedded code stays owned by the executable. Both sources use the same Wasmtime checks.
 
+Page tests that exchange objects with Wasm callbacks must use the process allocator before
+creating the page fixture. A callback can create a DOM attribute or a queued task that the
+test later frees. The test runner restores its own context before cleanup. Restore the process
+allocator for shutdown, release the pages before the runtime, then check the allocation counters.
+An earlier test can leave the shared runtime alive. Shutting it down can decrease the live count.
+
 ## Native C API verification
 
 `src/tools/jscapi_check` runs the QuickJS C API in `src/jscapi` against Wren's Formula runtime in

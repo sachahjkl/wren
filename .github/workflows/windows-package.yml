@@ -1,0 +1,47 @@
+name: Windows package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      WREN_VERSION_LABEL: preview-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          native-profile: release
+          need-rust: 'true'
+          need-testserver: 'false'
+      - name: Build the release executable
+        run: build/wrentool.exe build release
+      - name: Package the current revision
+        run: build/wrentool.exe package -AllowUnreleased
+      - name: Open the home page with the packaged executable
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: '1'
+        run: build/wrentool.exe capture -Exe (Get-Item build/dist/wren-*-windows-x64.exe).FullName -Url about:home -Out build/windows-home.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-windows-x64
+          path: |
+            build/dist/wren-*-windows-x64.exe
+            build/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-windows-home
+          path: build/windows-home.png
+          if-no-files-found: error
+          retention-days: 7

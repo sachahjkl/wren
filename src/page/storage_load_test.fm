@@ -51,6 +51,7 @@ storage_test_seed :: proc(m: ^Storage_Manager, key, image: string) -> bool {
 
 @(test)
 web_storage_first_inline_waits_for_persisted_value :: proc(t: ^testing.T) {
+	context = test_script_context(t)
 	test_pages(t)
 	if !testing.expect(t, register_imports()) do return
 	loop: host.Loop
@@ -141,6 +142,7 @@ storage_test_pump :: proc(loop: ^host.Loop, until: proc(data: rawptr) -> bool, d
 
 @(test)
 web_storage_first_inline_uses_frame_partition :: proc(t: ^testing.T) {
+	context = test_script_context(t)
 	test_pages(t)
 	if !testing.expect(t, register_imports()) do return
 	f: Storage_Load_Fixture

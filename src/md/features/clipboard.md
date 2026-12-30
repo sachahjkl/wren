@@ -61,6 +61,8 @@ Take the browser's reply from the current input batch before any nested poll can
 Keep the native menu's event boundaries. Deliver the reply after routing page input.
 Use document and field identity for delivery. Drop a form reply if the tab, document, focus, or edit state changed.
 A web promise belongs to its original document, even if another tab is now visible.
+The JavaScript test uses the process allocator for its page, loop and cleanup. Wasm callbacks create
+promises and queue page tasks on that heap. The loop completes those tasks after the callback returns.
 Reject a surviving document's promise if its reply arrives in its former window. Closing the original window or missing
 the reply deadline also rejects the promise.
 An admitted write retains its place in the publication order until its window acknowledges it or closes.

@@ -8,6 +8,7 @@ fmt :: #import "std:format"
 @(private = "file") MOVIE_CHROMA_STEP :: 2 // Each 4:2:0 UV pair covers two luma columns and rows.
 @(private = "file") MOVIE_P010_SHIFT :: 6 // Ten significant bits occupy the high bits of each 16-bit word.
 @(private = "file") MOVIE_BT709_PRIMARIES :: u8(1) // ITU-T H.273 assigns code point 1 to BT.709.
+@(private = "file") MOVIE_PLANAR_VIDEO :: u32(0x79343230) // CVPixelBuffer.h: 'y420', three video-range planes.
 
 @(private = "file")
 movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int, diagnose := false) {
@@ -106,7 +107,7 @@ movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Fr
 	}
 }
 
-// Decode the first picture again and report its native Cr value before Wren's plane copy.
+// Compare the native layouts before Wren copies a plane.
 @(private = "file")
 movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
 	captured: Collected
@@ -117,41 +118,97 @@ movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
 	record: Nal_Record
 	if !testing.expect(t, nal_record(track^, &record), "read the fixture parameter sets for the native probe") do return
 	sample := &captured.samples.data[index].data[0] // The initial keyframe is also the first displayed picture.
-	chroma_plane :: uint(1) // NV12 stores interleaved CbCr in its second plane.
-	cr_offset :: 1 // Cr follows Cb in each NV12 pair.
 
 	for prefer_gpu in ([2]bool { true, false }) {
 		session: Picture_Session
 		defer picture_session_close(&session)
+		label := prefer_gpu ?"420v, hardware allowed": "420v, hardware disabled"
 		if !picture_session_open(&session, track, record.parameters[:record.count], record.sizes[:record.count],
 			record.length_size, record.bit_depth, prefer_gpu) {
-			fmt.println("quad.mp4 native probe: prefer_gpu {}, session open failed", prefer_gpu)
+			fmt.println("quad.mp4 native probe: {}, session open failed", label)
 			continue
 		}
-		buffer, ok := picture_session_decode(&session, sample)
-		defer picture_buffer_release(buffer)
-		if !ok || buffer == nil {
-			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, no decoded image", prefer_gpu, session.hardware)
-			continue
+		movie_probe_native_picture(&session, sample, label, uint(x), uint(y))
+		if prefer_gpu do continue
+
+		Output_Request :: struct { label: string, format: Maybe(u32) }
+		requests := [2]Output_Request {{"default", nil}, {"y420", MOVIE_PLANAR_VIDEO}}
+
+		for request in requests {
+			// VideoToolbox accepts null attributes when there are no destination requirements.
+			attributes: rawptr
+			defer if attributes != nil { CFRelease(attributes) }
+			if format, specified := request.format.(u32); specified {
+				attributes = picture_session_output_attributes(format)
+				if attributes == nil {
+					fmt.println("quad.mp4 native probe: {}, cannot create output attributes", request.label)
+					continue
+				}
+			}
+			// Reuse the exact format description but give each request fresh decode state.
+			probe := Picture_Session {format = CFRetain(session.format)}
+			defer picture_session_close(&probe)
+			if !picture_session_create_decoder(&probe, attributes, false) {
+				fmt.println("quad.mp4 native probe: {}, session open failed", request.label)
+				continue
+			}
+			movie_probe_native_picture(&probe, sample, request.label, uint(x), uint(y))
 		}
-		format := CVPixelBufferGetPixelFormatType(buffer)
-		if format != PIXEL_BUFFER_420_VIDEO || x >= int(CVPixelBufferGetWidth(buffer)) || y >= int(CVPixelBufferGetHeight(buffer)) ||
-		CVPixelBufferLockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) != PIXEL_BUFFER_SUCCESS {
-			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, format {}, no readable NV12 probe", prefer_gpu, session.hardware, format)
-			continue
-		}
-		defer { _ = CVPixelBufferUnlockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) }
-		stride := CVPixelBufferGetBytesPerRowOfPlane(buffer, chroma_plane)
-		bytes  := ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, chroma_plane))
-		column := x / MOVIE_CHROMA_STEP * MOVIE_CHROMA_STEP
-		if bytes == nil || uint(column + cr_offset) >= stride {
-			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, no readable chroma plane", prefer_gpu, session.hardware)
-			continue
-		}
-		offset := (y / MOVIE_CHROMA_STEP) * int(stride) + column
-		fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, ({}, {}), UV stride {}, Cb {}, Cr {}",
-			prefer_gpu, session.hardware, x, y, stride, bytes[offset], bytes[offset + cr_offset])
 	}
+}
+
+@(private = "file")
+movie_probe_native_picture :: proc(session: ^Picture_Session, sample: ^Sample, label: string, x, y: uint) {
+	buffer, ok := picture_session_decode(session, sample)
+	defer picture_buffer_release(buffer)
+	if !ok || buffer == nil {
+		fmt.println("quad.mp4 native probe: {}, hardware {}, no decoded image", label, session.hardware)
+		return
+	}
+	format      := CVPixelBufferGetPixelFormatType(buffer)
+	plane_count := CVPixelBufferGetPlaneCount(buffer)
+	fmt.println("quad.mp4 native probe: {}, hardware {}, output FourCC {:x}, planes {}", label, session.hardware, format, plane_count)
+	luma\    _plane :: uint(0)
+	cb\      _plane :: uint(1) // Cb starts the UV pair in NV12 and occupies its own plane in y420.
+	cr_planar_plane :: uint(2)
+	biplanar_count :: uint(2) // NV12 stores both chroma components in one plane.
+	planes      := [3]uint {luma_plane, cb_plane, cr_planar_plane}
+	chroma_step := uint(MOVIE_CHROMA_STEP)
+	chroma_x, chroma_y := x / chroma_step, y / chroma_step
+	columns := [x, chroma_x, chroma_x]
+	rows    := [y, chroma_y, chroma_y]
+	if format == PIXEL_BUFFER_420_VIDEO && plane_count == biplanar_count {
+		cr_offset :: 1 // Cr follows Cb in each interleaved pair.
+		planes[2]  = cb_plane
+		columns[1] = chroma_x * chroma_step
+		columns[2] = columns[1] + cr_offset
+	} else if format != MOVIE_PLANAR_VIDEO || plane_count != len(planes) {
+		return // Another format does not give a comparable video-range 4:2:0 probe.
+	}
+	if CVPixelBufferLockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) != PIXEL_BUFFER_SUCCESS {
+		fmt.println("quad.mp4 native probe: {}, lock failed", label)
+		return
+	}
+	defer { _ = CVPixelBufferUnlockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) }
+	values: [3]u8
+	strides: [3]uint
+
+	for plane, component in planes {
+		row, column  := rows[component], columns[component]
+		native_width := CVPixelBufferGetWidthOfPlane(buffer, plane)
+		if plane == cb_plane && format == PIXEL_BUFFER_420_VIDEO { native_width *= chroma_step }
+		stride := CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+		bytes  := ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+		if bytes == nil || column >= min(native_width, stride) || row >= CVPixelBufferGetHeightOfPlane(buffer, plane) {
+			fmt.println("quad.mp4 native probe: {}, no readable sample on plane {}", label, plane)
+			return
+		}
+		values[component]  = bytes[row * stride + column]
+		strides[component] = stride
+	}
+
+	fmt.println("quad.mp4 native probe: {}, ({}, {}), strides {}, Y {}, Cb {}, Cr {}",
+		label, x, y, strides, values[0], values[1], values[2])
 }
 
 // Feed without pulling until the decoder refuses a sample. The returned index still needs to be fed.

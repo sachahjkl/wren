@@ -8,19 +8,19 @@
 #import "wb:host"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fmt :: #import "std:format"
 
 // PointerEvent.prototype.getCoalescedEvents() and PointerEventInit.coalescedEvents (W3C Pointer Events Level 3).
 @(test)
 pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
+	context = test_script_context(t)
 	test_pages(t)
-	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
-	register_imports()
+	if !testing.expect(t, register_imports()) do return
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	loader   := fetch.Loader {loop = &loop}
+	loader := fetch.Loader {loop = &loop}
+	defer fetch.loader_destroy(&loader)
 	settings := settings_default()
 	defer settings_destroy(&settings)
 	settings.threads.parse_html = false

@@ -45,7 +45,9 @@ Require every JavaScript assertion and both runner summaries before packaging.
 
 Use the registered tests in fresh ARM64 debug objects to count each filter. Source counts can include tests
 excluded by the target or its build flags. Check remote ownership, profile recovery, native menus and drag
-delivery. Also check media capture, frame callbacks, Opus, container parsing, Media Source and the Web Audio
+delivery. Run the page tests with allocation tracking and poisoning. Include coalesced pointer events:
+their Wasm callbacks create DOM attributes that the test must release on the same heap.
+Also check media capture, frame callbacks, Opus, container parsing, Media Source and the Web Audio
 graph. Use the clocked null audio output so playback tests do not depend on the runner's audio device.
 Keep the four offscreen tab drag cases separate from the AppKit focus and stacking check.
 Only `test darwin -Ui` can open native test windows. The packaging job opts in on its private desktop.
@@ -120,7 +122,9 @@ The second test starts a new process with a fresh private home and profile. Laun
 HTML path as a startup argument. The separate Finder test sends open-document events to the private debug bundle.
 
 The fixture starts with a plain background. Inline JavaScript gives four viewport regions distinct colours.
-Require the four colours in their respective parts of the visible window and check the same browser controls.
+A visible caption follows the blocking script in document order. The backgrounds alone do not count as contentful
+paint. The caption satisfies that gate and stays clear of the pixel probes. Require the four colours in their
+respective parts of the visible window and check the same browser controls.
 Keep the fixture outside the application bundle. Use neither a server nor an interface endpoint.
 
 ## Stage local demos for the test app

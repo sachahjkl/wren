@@ -116,8 +116,20 @@ releasing it does not call CoreVideo.
 
 Compare decoder output with FFmpeg at fixed interior probes. Keep the same pixel bounds for hardware
 and software. If the High-profile fixture differs, sample the same point on the first native image
-before copying, with and without hardware decode. This separates a native output difference from a plane
-copy error without logging stream bytes.
+before copying, with hardware permitted and explicitly disabled. Both sessions in the Apple Silicon
+failure reported software decoding. CoreVideo already returned Cb 42 and Cr 255 at (48, 8).
+FFmpeg returns Y 173, Cb 42 and Cr 26 on all 25 pictures, in both planar and biplanar output.
+The fixture generator reproduces the same AVC stream after removal of encoder SEI and MP4 packaging.
+
+Check the demuxed configuration and first access unit against their byte ranges in the fixture.
+On a pixel failure, compare the same format description and first access unit in two more software
+sessions. First set no destination requirements. Then request video-range planar 4:2:0 (`y420`).
+Report the actual format and native samples before Wren copies a plane. Correct planar output
+links the fault to the biplanar output request. It does not show whether VideoToolbox selected a
+different decoder path or converted its output. The same error in planar output rules out a fault
+specific to writing biplanar output, but does not identify the shared native step at fault.
+An unsupported request or a default that also emits `420v` provides no independent layout comparison.
+The test never substitutes the probe output for the original pixel assertions.
 
 ## HEVC fixtures
 

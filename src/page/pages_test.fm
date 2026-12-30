@@ -17,6 +17,33 @@ Test_Pages :: struct {
 	trace_name: string,
 }
 
+// Register before test_pages so its cleanup closes the pages before the shared runtime.
+@(private)
+test_script_context :: proc(t: ^testing.T) -> Context {
+	Check :: struct { test: ^testing.T, before: base.Mem_Stats }
+	check := memory.new(Check, context.allocator) or_else nil
+	check^ = {t, base.mem_stats()}
+	testing.cleanup(t, proc(data: rawptr) {
+			check        := (^Check)(data)
+			test, before := check.test, check.before
+			memory.free_ptr(check, context.allocator)
+			cleanup_context := context
+			cleanup_context.allocator = base.process_allocator()
+			context = cleanup_context
+			process_shutdown()
+			after := base.mem_stats()
+			// A prior test can leave the process-wide Wasm registry for us to release.
+			if !testing.expect(test, after.live_blocks <= before.live_blocks, "page script teardown retained allocations") {
+				_ = base.mem_report(test.name)
+			}
+			testing.expect_value(test, after.bad_frees, before.bad_frees)
+			testing.expect_value(test, after.foreign_frees, before.foreign_frees)
+		}, check)
+	script_context := context
+	script_context.allocator = base.process_allocator()
+	return script_context
+}
+
 // What a test's pages share (Pages), bound to the test's thread, let go of with the test.
 test_pages :: proc(t: ^testing.T) -> ^Pages {
 	trace_name := ""

@@ -149,16 +149,30 @@ picture_session_open :: proc(session: ^Picture_Session, track: ^Track, parameter
 	full_range   := CMFormatDescriptionGetExtension(pending.format, kCMFormatDescriptionExtension_FullRangeVideo) == kCFBooleanTrue
 	pixel_format := full_range ?PIXEL_BUFFER_420_FULL: PIXEL_BUFFER_420_VIDEO
 	if depth == PIXEL_BUFFER_P010_DEPTH { pixel_format = full_range ?PIXEL_BUFFER_P010_FULL: PIXEL_BUFFER_P010_VIDEO }
-	pixel_number := CFNumberCreate(nil, PICTURE_CF_NUMBER_SINT32, &pixel_format)
-	if pixel_number == nil do return false
-	defer CFRelease(pixel_number)
-
-	// Each dictionary sets one Apple option. CFType callbacks retain keys and values.
-	attribute_key := kCVPixelBufferPixelFormatTypeKey
-	attributes    := CFDictionaryCreate(nil, &attribute_key, &pixel_number, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+	attributes := picture_session_output_attributes(pixel_format)
 	if attributes == nil do return false
 	defer CFRelease(attributes)
+	if !picture_session_create_decoder(&pending, attributes, prefer_gpu) do return false
 
+	session^ = pending
+	pending  = {}
+	return true
+}
+
+@(private)
+picture_session_output_attributes :: proc(format: u32) -> rawptr {
+	pixel_format := format
+	pixel_number := CFNumberCreate(nil, PICTURE_CF_NUMBER_SINT32, &pixel_format)
+	if pixel_number == nil do return nil
+	defer CFRelease(pixel_number)
+	// CFType callbacks retain the key and value.
+	attribute_key := kCVPixelBufferPixelFormatTypeKey
+	return CFDictionaryCreate(nil, &attribute_key, &pixel_number, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+}
+
+@(private)
+picture_session_create_decoder :: proc(session: ^Picture_Session, attributes: rawptr, prefer_gpu: bool) -> bool {
+	if session.format == nil || session.decoder != nil do return false
 	specification_key := kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder
 	// Enable permits a software fallback. False disables hardware decode.
 	enable_hardware := prefer_gpu ?kCFBooleanTrue: kCFBooleanFalse
@@ -168,17 +182,14 @@ picture_session_open :: proc(session: ^Picture_Session, track: ^Track, parameter
 
 	// VideoToolbox keeps the callback and its refcon from the record. The session refcon is null.
 	record := Picture_Callback_Record {callback = picture_output}
-	status  = VTDecompressionSessionCreate(nil, pending.format, specification, attributes, &record, &pending.decoder)
-	if status != 0 || pending.decoder == nil do return false
+	status := VTDecompressionSessionCreate(nil, session.format, specification, attributes, &record, &session.decoder)
+	if status != 0 || session.decoder == nil do return false
 
 	actual: rawptr
-	status = VTSessionCopyProperty(pending.decoder, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, nil, &actual)
+	status = VTSessionCopyProperty(session.decoder, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, nil, &actual)
 	// VTDecompressionProperties.h defines this property as false by default.
-	pending.hardware = status == 0 && actual == kCFBooleanTrue
+	session.hardware = status == 0 && actual == kCFBooleanTrue
 	if actual != nil { CFRelease(actual) }
-
-	session^ = pending
-	pending  = {}
 	return true
 }
 

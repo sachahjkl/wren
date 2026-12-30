@@ -25,6 +25,9 @@ pixel_buffer_core_foundation :: #foreign "/System/Library/Frameworks/CoreFoundat
 	CVPixelBufferGetPixelFormatType :: proc(buffer: rawptr) -> u32 ---
 	CVPixelBufferGetWidth :: proc(buffer: rawptr) -> uint ---
 	CVPixelBufferGetHeight :: proc(buffer: rawptr) -> uint ---
+	CVPixelBufferGetPlaneCount :: proc(buffer: rawptr) -> uint ---
+	CVPixelBufferGetWidthOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
+	CVPixelBufferGetHeightOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
 	kCVImageBufferYCbCrMatrixKey: rawptr
 	kCVImageBufferTransferFunctionKey: rawptr
 	kCVImageBufferColorPrimariesKey: rawptr
@@ -32,9 +35,6 @@ pixel_buffer_core_foundation :: #foreign "/System/Library/Frameworks/CoreFoundat
 
 @(default_calling_convention = "c", private = "file")
 #foreign pixel_buffer_core_video {
-	CVPixelBufferGetPlaneCount :: proc(buffer: rawptr) -> uint ---
-	CVPixelBufferGetWidthOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
-	CVPixelBufferGetHeightOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
 	CVImageBufferGetCleanRect :: proc(buffer: rawptr) -> Pixel_Buffer_Aperture ---
 	// The worker owns a reference to the buffer and never mutates attachments. It can borrow them.
 	CVBufferGetAttachment :: proc(buffer, key: rawptr, mode: ^u32) -> rawptr ---

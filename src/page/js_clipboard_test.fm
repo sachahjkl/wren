@@ -34,7 +34,8 @@ clipboard_page_contract_defers_results_and_distinguishes_empty_text :: proc(t: ^
 	defer settings_destroy(&settings)
 	scope := base.scope_make("clipboard promise test")
 	defer base.scope_close(scope)
-	loader   := fetch.Loader {loop = &loop}
+	loader := fetch.Loader {loop = &loop}
+	defer fetch.loader_destroy(&loader)
 	document := page_create(&loop, &loader, &settings, scope, "https://clipboard.invalid/")
 	defer page_close(document)
 	call := Call {page = document}
@@ -78,9 +79,9 @@ clipboard_page_contract_defers_results_and_distinguishes_empty_text :: proc(t: ^
 
 @(test)
 clipboard_javascript_observes_empty_text_and_rejection :: proc(t: ^testing.T) {
-	pages := test_pages(t)
+	context = test_script_context(t)
+	pages  := test_pages(t)
 	if !testing.expect(t, register_imports()) do return
-	defer process_shutdown()
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
@@ -89,7 +90,8 @@ clipboard_javascript_observes_empty_text_and_rejection :: proc(t: ^testing.T) {
 	settings.threads.parse_html = false
 	scope := base.scope_make("JavaScript clipboard test")
 	defer base.scope_close(scope)
-	loader   := fetch.Loader {loop = &loop}
+	loader := fetch.Loader {loop = &loop}
+	defer fetch.loader_destroy(&loader)
 	document := page_create(&loop, &loader, &settings, scope, "https://clipboard.invalid/")
 	defer page_close(document)
 	load_html(document, transmute([]u8) string("<body></body>"))

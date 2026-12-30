@@ -2,8 +2,34 @@
 
 #import "std:testing"
 #import "wb:base"
+#import "wb:dom"
 #import "wb:fetch"
+#import "wb:html"
 #import "wb:page"
+#import "wb:style"
+
+@(test)
+installed_window_document_fixture_has_contentful_layout :: proc(test: ^testing.T) {
+	// Use the packaged fixture and the same layout predicate as the first frame.
+	FIXTURE_NODE_LIMIT :: 64 // The small document has room for parser-inserted elements and whitespace.
+	VIEWPORT :: [2]f32 {1280, 720} // A desktop page area below the browser controls.
+	test_app(test)
+	document := dom.document_create(nil)
+	defer dom.document_destroy(document)
+	markup := #load("../tools/wrentool/darwintests/installed_document.html")
+	html.parse_into(document, document.root, markup, FIXTURE_NODE_LIMIT)
+	settings := style.settings_default()
+	defer style.settings_destroy(&settings)
+	engine := style.engine_make(settings)
+	defer style.engine_destroy(engine)
+	style.sync_document_sheets(engine, document, "file:///Installed%20window%20proof.html")
+	styled := style.compute_styles(engine, document, {})
+	defer style.styled_destroy(styled)
+	layout: Layout
+	defer layout_destroy(&layout)
+	test_layout_run(&layout, document, styled, VIEWPORT)
+	testing.expect(test, layout_contentful(&layout), "the installed HTML fixture can satisfy the contentful paint gate")
+}
 
 @(test)
 installed_window_waits_for_current_content :: proc(test: ^testing.T) {

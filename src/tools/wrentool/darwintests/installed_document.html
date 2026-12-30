@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Installed window script proof</title>
+<style>
+html, body { margin: 0; background: #222; }
+/* Half the viewport in each direction puts one tile in each quadrant. */
+div { position: absolute; width: 50%; height: 50%; }
+/* Keep the contentful paint witness in a corner, outside the quadrant probes. */
+p {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 4px 8px;
+    background: white;
+    color: black;
+}
+</style>
+<body>
+<script>
+// Only script execution replaces the neutral background with these opaque colours.
+const colours = ['rgb(235,27,128)', 'rgb(12,207,165)', 'rgb(112,46,234)', 'rgb(238,165,22)'];
+const columns = 2;
+colours.forEach((colour, index) => {
+    const tile = document.createElement('div');
+    tile.style.left = index % columns === 0 ? '0' : '50%';
+    tile.style.top = index < columns ? '0' : '50%';
+    tile.style.backgroundColor = colour;
+    document.body.appendChild(tile);
+});
+</script>
+<p>Installed HTML</p>
