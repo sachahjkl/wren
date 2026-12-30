@@ -39,7 +39,7 @@ COMMANDS := []Command {
 	{name = "crash-symbolize", about = "<report> [-Symbols folder or .map] [-Exe exe]: names the frames of a crash report", run = deps.run_crash_symbolize},
 	{name = "symbolize", about = "-Exe exe <offset>...: the function and line at an offset of a module", run = deps.run_symbolize},
 	{name = "bench", about = "perf | shell | js | idle | webgl | blocker | sidebar | startup | cadence (bench help)", run = bench.run},
-	{name = "capture", about = "-Url u -Out f.png [-Width n] [-Height n] [-Actions a] [-Exe path] [-Pref a=b] [-Page]: a page, headless", run = capture.run_capture},
+	{name = "capture", about = "-Url u -Out f.png [-Width n] [-Height n] [-Actions a] [-Exe path] [-Pref a=b] [-Page] [-Stderr path] [-RequireElement selector]: a page, headless", run = capture.run_capture},
 	{name = "shots", about = "[-Only a,b] [-Width n] [-Height n] [-NoConvert] [-Exe path]: the README's and the site's pictures, headless", run = capture.run_shots},
 	{name = "compare", about = "-Urls a,b | -List f [-OutDir d] [-Width n] [-Height n] [-Dark] [-Js] [-Exe path]: Wren against headless Edge", run = capture.run_compare},
 	{name = "waterfall", about = "-Urls a,b | -List f [-OutDir d] [-Exe path] [-Runs n] [-Pref a=b]: where a first load's time goes, request by request, in a fresh Wren each", run = capture.run_waterfall},

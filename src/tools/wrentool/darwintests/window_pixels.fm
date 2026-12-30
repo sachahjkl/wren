@@ -1,6 +1,7 @@
 #module darwintests
 
 cdp :: #import "trame:cdp"
+fmt :: #import "std:format"
 
 Window_Page :: enum { Home, Document }
 
@@ -130,11 +131,13 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 	return false
 }
 
+// Match the active AppKit traffic lights in left-to-right order, with room for colour conversion.
 @(private = "file")
-window_controls :: proc(picture: cdp.Picture, scale: int) -> bool {
-	// Match the active AppKit traffic lights in left-to-right order, with room for colour conversion.
+CAPTION_COLOURS :: [3]Pixel {{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}}
+
+@(private = "file")
+caption_buttons :: proc(picture: cdp.Picture, scale: int) -> int {
 	COLOUR_TOLERANCE :: 36
-	CAPTION_COLOURS :: [3]Pixel {{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}}
 	// The default tab strip contains the native caption. AppKit can vary the button inset and gap.
 	CAPTION_WIDTH :: 90
 	CAPTION_HEIGHT :: 36
@@ -144,7 +147,7 @@ window_controls :: proc(picture: cdp.Picture, scale: int) -> bool {
 	MIN_SPACING :: 14
 	MAX_SPACING :: 26
 	BUTTON_INTERIOR_RADIUS :: 2 // A filled patch excludes the thin antialiased edge.
-	caption := false
+	best := 0
 
 	for y := CAPTION_TOP * scale; y < CAPTION_HEIGHT * scale; y += scale {
 		previous := -MAX_SPACING * scale
@@ -161,17 +164,17 @@ window_controls :: proc(picture: cdp.Picture, scale: int) -> bool {
 			}
 
 			if !found do break
-			if index == len(CAPTION_COLOURS) - 1 { caption = true }
+			best = max(best, index + 1)
 		}
 
-		if caption do break
+		if best == len(CAPTION_COLOURS) do break
 	}
 
-	return caption && address_text(picture, scale)
+	return best
 }
 
 @(private = "file")
-address_text :: proc(picture: cdp.Picture, scale: int) -> bool {
+address_text_bands :: proc(picture: cdp.Picture, scale: int) -> int {
 	// With the default 15-point font, the tab strip is 39 points and the toolbar is 42.
 	// Read around the address baseline without crossing into the tab strip or the page.
 	TEXT_TOP :: 46
@@ -185,7 +188,14 @@ address_text :: proc(picture: cdp.Picture, scale: int) -> bool {
 	TRAILING_CONTROLS :: 120 // Leave room for the bookmark, shield and menu at the right edge.
 	left  := max(AFTER_NAVIGATION * scale, (picture.width - MAX_FIELD_WIDTH * scale) / 2 + AFTER_CHIP * scale)
 	right := min(left + TEXT_WIDTH * scale, picture.width - TRAILING_CONTROLS * scale)
-	return cdp.text_bands(picture, {left, TEXT_TOP * scale}, {right, TEXT_BOTTOM * scale}) > 0
+	return cdp.text_bands(picture, {left, TEXT_TOP * scale}, {right, TEXT_BOTTOM * scale})
+}
+
+@(private = "file")
+Scale_Check :: struct {
+	page_seen:       bool,
+	caption_matches: int,
+	address_bands:   int,
 }
 
 @(private)
@@ -194,18 +204,31 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 	MIN_HEIGHT :: 320 // Leave page space below the toolbar for both document probes.
 	if picture.width < MIN_WIDTH || picture.height < MIN_HEIGHT ||
 	len(picture.pixels) % PIXEL_BYTES != 0 || len(picture.pixels) / PIXEL_BYTES % picture.width != 0 ||
-	len(picture.pixels) / PIXEL_BYTES / picture.width != picture.height do return "invalid WindowServer capture dimensions"
-
-	if page == .Document && !document_pixels(picture) do return "scripted page colours are missing from the WindowServer capture"
-	page_seen := page == .Document
-	CAPTURE_SCALES :: [1, 2] // WindowServer can return one or two pixels per logical point.
-
-	for scale in CAPTURE_SCALES {
-		if page == .Home && !home_pixels(picture, scale) do continue
-		page_seen = true
-		if window_controls(picture, scale) do return ""
+	len(picture.pixels) / PIXEL_BYTES / picture.width != picture.height {
+		return fmt.temp("invalid WindowServer capture dimensions: {}x{} pixels", picture.width, picture.height)
 	}
 
-	if !page_seen do return "about:home search and wordmark are missing from the WindowServer capture"
-	return "active caption buttons or address text are missing from the WindowServer capture"
+	CAPTURE_SCALES :: [1, 2] // WindowServer can return one or two pixels per logical point.
+	document_seen := page == .Document && document_pixels(picture)
+	checks: [len(CAPTURE_SCALES)]Scale_Check
+
+	for scale, index in CAPTURE_SCALES {
+		check := &checks[index]
+		check.page_seen       = home_pixels(picture, scale) if page == .Home else document_seen
+		check.caption_matches = caption_buttons(picture, scale)
+		check.address_bands   = address_text_bands(picture, scale)
+		if check.page_seen && check.caption_matches == len(CAPTION_COLOURS) && check.address_bands > 0 do return ""
+	}
+
+	reason   := "no candidate scale shows the page, all active caption buttons and address text together"
+	one, two := checks[0], checks[1]
+	if !one.page_seen && !two.page_seen {
+		reason = "about:home search and wordmark are missing" if page == .Home else "scripted page colours are missing"
+	}
+	return fmt.temp("{} in the WindowServer capture ({}x{} pixels; " +
+		"1x: page={}, ordered caption buttons={}/{}, address text bands={}; " +
+		"2x: page={}, ordered caption buttons={}/{}, address text bands={})",
+		reason, picture.width, picture.height,
+		one.page_seen, one.caption_matches, len(CAPTION_COLOURS), one.address_bands,
+		two.page_seen, two.caption_matches, len(CAPTION_COLOURS), two.address_bands)
 }

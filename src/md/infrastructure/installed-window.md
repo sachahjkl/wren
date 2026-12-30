@@ -23,4 +23,9 @@ The pixel verifier uses the default horizontal chrome in the installed copy. Che
 address field, below the tab strip and away from the toolbar buttons. Check the home search button,
 input background and wordmark together. For the scripted local page, check the colour inside each
 viewport quadrant in order. A page witness and the chrome must match in the same capture at 1x or 2x.
+If the pixel check fails, report the PNG dimensions and page result at each candidate scale.
+Also report the longest ordered caption match on one row and the number of address text bands.
+Each band requires enough adjacent-pixel contrast on consecutive rows. The check does not read the address.
+Keep the synthetic document capture in `build/macos/document.png` on the isolated macOS runner.
+The installation directory is temporary, so a failed pixel check must leave the capture outside it.
 The [package checks](macos-checks.md#open-a-scripted-page-in-the-installed-copy) keep these launches separate from Finder delivery.

@@ -1,6 +1,7 @@
 #+build darwin
 #module media
 
+#import "std:bytes"
 #import "std:collections"
 fmt :: #import "std:format"
 #import "std:testing"
@@ -9,6 +10,25 @@ fmt :: #import "std:format"
 @(private = "file") MOVIE_P010_SHIFT :: 6 // Ten significant bits occupy the high bits of each 16-bit word.
 @(private = "file") MOVIE_BT709_PRIMARIES :: u8(1) // ITU-T H.273 assigns code point 1 to BT.709.
 @(private = "file") MOVIE_PLANAR_VIDEO :: u32(0x79343230) // CVPixelBuffer.h: 'y420', three video-range planes.
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
+	CFStringGetSystemEncoding :: proc() -> u32 ---
+	CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData :: proc(allocator: rawptr, description: ^u8, length: uint, encoding: u32, flavor: rawptr, format: ^rawptr) -> i32 ---
+	kCMImageDescriptionFlavor_ISOFamily: rawptr
+	CMFormatDescriptionEqual :: proc(left, right: rawptr) -> u8 ---
+	CMBlockBufferGetDataLength :: proc(block: rawptr) -> uint ---
+	CMSampleBufferGetFormatDescription :: proc(sample: rawptr) -> rawptr ---
+	CMSampleBufferGetNumSamples :: proc(sample: rawptr) -> int ---
+	CMSampleBufferGetTotalSampleSize :: proc(sample: rawptr) -> uint ---
+}
+
+// The video stsd contains one 178-byte avc1 entry, including its size and type.
+@(private = "file") QUAD_ENTRY_START :: 457
+@(private = "file") QUAD_ENTRY_BYTES :: 178
+// The first video stco and stsz entries locate the complete 756-byte IDR.
+@(private = "file") QUAD_IDR_START :: 1176
+@(private = "file") QUAD_IDR_BYTES :: 756
 
 @(private = "file")
 movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int, diagnose := false) {
@@ -118,6 +138,8 @@ movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
 	record: Nal_Record
 	if !testing.expect(t, nal_record(track^, &record), "read the fixture parameter sets for the native probe") do return
 	sample := &captured.samples.data[index].data[0] // The initial keyframe is also the first displayed picture.
+	reference_format: rawptr
+	defer if reference_format != nil { CFRelease(reference_format) }
 
 	for prefer_gpu in ([2]bool { true, false }) {
 		session: Picture_Session
@@ -127,6 +149,10 @@ movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
 			record.length_size, record.bit_depth, prefer_gpu) {
 			fmt.println("quad.mp4 native probe: {}, session open failed", label)
 			continue
+		}
+		if !prefer_gpu {
+			reference_format = CFRetain(session.format)
+			movie_probe_coded_bytes(session.format, sample, "parameter sets")
 		}
 		movie_probe_native_picture(&session, sample, label, uint(x), uint(y))
 		if prefer_gpu do continue
@@ -155,19 +181,89 @@ movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
 			movie_probe_native_picture(&probe, sample, request.label, uint(x), uint(y))
 		}
 	}
+
+	movie_probe_iso_entry(reference_format, sample, uint(x), uint(y))
+}
+
+@(private = "file")
+movie_probe_coded_bytes :: proc(format: rawptr, sample: ^Sample, label: string) {
+	coded := picture_coded_sample(format, sample)
+	if coded == nil {
+		fmt.println("quad.mp4 coded probe: {}, sample creation failed", label)
+		return
+	}
+	defer CFRelease(coded)
+	block := CMSampleBufferGetDataBuffer(coded)
+	if block == nil {
+		fmt.println("quad.mp4 coded probe: {}, missing block buffer", label)
+		return
+	}
+	length := CMBlockBufferGetDataLength(block)
+	size   := CMSampleBufferGetTotalSampleSize(coded)
+	count  := CMSampleBufferGetNumSamples(coded)
+	buffer: [QUAD_IDR_BYTES]u8
+	fmt.println("quad.mp4 coded probe: {}, same format {}, sample count {}, declared bytes {}, block bytes {}, input bytes {}",
+		label, CMSampleBufferGetFormatDescription(coded) == format, count, size, length, len(sample.data))
+	if length != uint(len(sample.data)) || length > len(buffer) do return
+	status := CMBlockBufferCopyDataBytes(block, 0, length, &buffer)
+	fmt.println("quad.mp4 coded probe: {}, copy status {}, bytes match {}",
+		label, status, status == 0 && bytes.equal(buffer[:int(length)], sample.data))
+}
+
+@(private = "file")
+movie_probe_iso_entry :: proc(reference_format: rawptr, sample: ^Sample, x, y: uint) {
+	label :: "ISO avc1, y420, hardware disabled"
+	// Take the entry and IDR from the file. Keep Wren's timing for the format comparison.
+	file_bytes  := transmute([]u8) MOVIE_QUAD.data
+	entry       := file_bytes[QUAD_ENTRY_START:QUAD_ENTRY_START + QUAD_ENTRY_BYTES]
+	control     := sample^
+	control.data = file_bytes[QUAD_IDR_START:QUAD_IDR_START + QUAD_IDR_BYTES]
+	if !bytes.equal(control.data, sample.data) {
+		fmt.println("quad.mp4 native probe: {}, original IDR differs from demuxed IDR", label)
+		return
+	}
+
+	session: Picture_Session
+	defer picture_session_close(&session)
+	status := CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(nil, raw_data(entry), uint(len(entry)),
+		CFStringGetSystemEncoding(), kCMImageDescriptionFlavor_ISOFamily, &session.format)
+	if status != 0 || session.format == nil {
+		fmt.println("quad.mp4 native probe: {}, format creation status {}", label, status)
+		return
+	}
+	if reference_format != nil {
+		fmt.println("quad.mp4 native probe: {}, format equals parameter-set format {}", label,
+			CMFormatDescriptionEqual(session.format, reference_format) != 0)
+	}
+	movie_probe_coded_bytes(session.format, &control, label)
+	attributes := picture_session_output_attributes(MOVIE_PLANAR_VIDEO)
+	if attributes == nil {
+		fmt.println("quad.mp4 native probe: {}, cannot create output attributes", label)
+		return
+	}
+	defer CFRelease(attributes)
+	if !picture_session_create_decoder(&session, attributes, false) {
+		fmt.println("quad.mp4 native probe: {}, session open failed", label)
+		return
+	}
+	movie_probe_native_picture(&session, &control, label, x, y)
 }
 
 @(private = "file")
 movie_probe_native_picture :: proc(session: ^Picture_Session, sample: ^Sample, label: string, x, y: uint) {
 	buffer, ok := picture_session_decode(session, sample)
 	defer picture_buffer_release(buffer)
+	actual_hardware: rawptr
+	status := VTSessionCopyProperty(session.decoder, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, nil, &actual_hardware)
+	defer if actual_hardware != nil { CFRelease(actual_hardware) }
+	fmt.println("quad.mp4 native probe: {}, decoder property status {}, hardware {}", label, status, actual_hardware == kCFBooleanTrue)
 	if !ok || buffer == nil {
-		fmt.println("quad.mp4 native probe: {}, hardware {}, no decoded image", label, session.hardware)
+		fmt.println("quad.mp4 native probe: {}, no decoded image", label)
 		return
 	}
 	format      := CVPixelBufferGetPixelFormatType(buffer)
 	plane_count := CVPixelBufferGetPlaneCount(buffer)
-	fmt.println("quad.mp4 native probe: {}, hardware {}, output FourCC {:x}, planes {}", label, session.hardware, format, plane_count)
+	fmt.println("quad.mp4 native probe: {}, output FourCC {:x}, planes {}", label, format, plane_count)
 	luma\    _plane :: uint(0)
 	cb\      _plane :: uint(1) // Cb starts the UV pair in NV12 and occupies its own plane in y420.
 	cr_planar_plane :: uint(2)
@@ -191,24 +287,54 @@ movie_probe_native_picture :: proc(session: ^Picture_Session, sample: ^Sample, l
 	}
 	defer { _ = CVPixelBufferUnlockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) }
 	values: [3]u8
-	strides: [3]uint
+	native_planes: [3]Pixel_Buffer_Plane
 
 	for plane, component in planes {
 		row, column  := rows[component], columns[component]
 		native_width := CVPixelBufferGetWidthOfPlane(buffer, plane)
-		if plane == cb_plane && format == PIXEL_BUFFER_420_VIDEO { native_width *= chroma_step }
+		row_bytes    := native_width
+		if plane == cb_plane && format == PIXEL_BUFFER_420_VIDEO { row_bytes *= chroma_step }
+		height := CVPixelBufferGetHeightOfPlane(buffer, plane)
 		stride := CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
 		bytes  := ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
-		if bytes == nil || column >= min(native_width, stride) || row >= CVPixelBufferGetHeightOfPlane(buffer, plane) {
+		if bytes == nil || column >= min(row_bytes, stride) || row >= height {
 			fmt.println("quad.mp4 native probe: {}, no readable sample on plane {}", label, plane)
 			return
 		}
-		values[component]  = bytes[row * stride + column]
-		strides[component] = stride
+		values[component] = bytes[row * stride + column]
+		native_planes[component] = {
+			data = bytes, width = int(native_width), height = int(height), stride = int(stride),
+		}
 	}
 
 	fmt.println("quad.mp4 native probe: {}, ({}, {}), strides {}, Y {}, Cb {}, Cr {}",
-		label, x, y, strides, values[0], values[1], values[2])
+		label, x, y, [3]int {native_planes[0].stride, native_planes[1].stride, native_planes[2].stride}, values[0], values[1], values[2])
+	movie_probe_cr_map(native_planes[2], format == PIXEL_BUFFER_420_VIDEO, label)
+}
+
+@(private = "file")
+movie_probe_cr_map :: proc(plane: Pixel_Buffer_Plane, interleaved: bool, label: string) {
+	// Luma coordinates flank the boundaries at x=32 and y=16 and include the failing point.
+	x_coordinates := [30, 32, 40, 48, 56]
+	y_coordinates := [8, 14, 16, 24]
+	step, offset  := interleaved ?MOVIE_CHROMA_STEP: 1, interleaved ?1: 0 // NV12 stores Cr after Cb.
+	last_column   := x_coordinates[len(x_coordinates) - 1] / MOVIE_CHROMA_STEP
+	last_row      := y_coordinates[len(y_coordinates) - 1] / MOVIE_CHROMA_STEP
+	if last_column >= plane.width || last_column * step + offset >= plane.stride || last_row >= plane.height {
+		fmt.println("quad.mp4 native probe: {}, Cr map does not fit the plane", label)
+		return
+	}
+	values: [len(y_coordinates)][len(x_coordinates)]u8
+
+	for y, y_index in y_coordinates {
+		row := y / MOVIE_CHROMA_STEP * plane.stride
+
+		for x, x_index in x_coordinates {
+			values[y_index][x_index] = plane.data[row + x / MOVIE_CHROMA_STEP * step + offset]
+		}
+	}
+
+	fmt.println("quad.mp4 native probe: {}, Cr map at luma x {}, y {} (rows): {}", label, x_coordinates, y_coordinates, values)
 }
 
 // Feed without pulling until the decoder refuses a sample. The returned index still needs to be fed.

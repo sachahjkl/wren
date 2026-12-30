@@ -18,31 +18,82 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-linux
 
+      - name: Install Ubuntu build and smoke dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc binutils libc6-dev libasound2-dev libfontconfig-dev libopus-dev \
+            libdbus-1-3 libvulkan1 libxcb-cursor0 libxkbcommon0 mesa-vulkan-drivers xauth xvfb
+
       - name: Release build
-        run: nix develop --command ./build/wrentool build release
+        run: |
+          formula=$(nix build --no-link --print-out-paths .#formula)
+          # Formula emits the object files. Ubuntu's cc sets the executable's glibc floor.
+          export PATH="/usr/bin:/bin:$formula/bin"
+          unset LD_LIBRARY_PATH LIBRARY_PATH
+          cc --version
+          ./build/wrentool build release
 
       # (it puts the pinned wren-vault beside wren, fetched from its release and checked against vault.version: src/md/features/vault-helper-delivery.md)
       - name: Package
-        run: nix develop --command ./build/wrentool package ${{ inputs.version && format('-Version {0}', inputs.version) || '' }}
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          export PATH=/usr/bin:/bin
+          unset LD_LIBRARY_PATH LIBRARY_PATH
+          args=()
+          if [[ -n "$PACKAGE_VERSION" ]]; then
+            args=(-Version "$PACKAGE_VERSION")
+          fi
+          ./build/wrentool package "${args[@]}"
 
       - name: The packaged executable end to end (wrentool smoke)
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: '1'
         run: |
-          nix develop --command sh -c '
-            set -e
-            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
-            mkdir -p "$RUNNER_TEMP/unpacked"
-            tar -xzf build/dist/wren-*-linux-x64.tar.gz -C "$RUNNER_TEMP/unpacked"
-            ldd "$RUNNER_TEMP"/unpacked/*/wren | grep -v "linux-vdso\|ld-linux"
-            ldd "$RUNNER_TEMP"/unpacked/*/wren-vault | grep -v "linux-vdso\|ld-linux"
-            test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-LICENSE.txt && test -s "$RUNNER_TEMP"/unpacked/*/wren-vault-SOURCE.txt
-            xvfb-run -a ./build/wrentool smoke "$RUNNER_TEMP"/unpacked/*/wren
-          '
+          export PATH=/usr/bin:/bin LC_ALL=C
+          unset LD_LIBRARY_PATH LD_PRELOAD WAYLAND_DISPLAY
+          unset XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_DATA_DIRS XDG_STATE_HOME
+          getconf GNU_LIBC_VERSION
+          work=$(mktemp -d "$RUNNER_TEMP/wren-package.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          export HOME="$work/home" XDG_RUNTIME_DIR="$work/runtime"
+          install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+          mkdir "$work/unpacked"
+          tar -xzf build/dist/wren-*-linux-x64.tar.gz -C "$work/unpacked"
+          packages=("$work"/unpacked/wren-*-linux-x64)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          for executable in "$package/wren" "$package/wren-vault"; do
+            readelf --program-headers --wide "$executable" \
+              | grep -F '[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]'
+            dynamic=$(readelf --dynamic --wide "$executable")
+            if grep -E '\((RPATH|RUNPATH)\)|/nix/store/' <<< "$dynamic"; then
+              echo "Unexpected library path in $executable" >&2
+              exit 1
+            fi
+            dependencies=$(ldd "$executable")
+            printf '%s\n' "$dependencies"
+            if grep -E 'not found|/nix/store/' <<< "$dependencies"; then
+              exit 1
+            fi
+            "$executable" --version
+          done
+          test -s "$package/wren-vault-LICENSE.txt"
+          test -s "$package/wren-vault-SOURCE.txt"
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${drivers[0]}"
+          export VK_DRIVER_FILES="${drivers[0]}"
+          xvfb-run -a ./build/wrentool smoke "$package/wren"
 
       - uses: actions/upload-artifact@v4
         with:

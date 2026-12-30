@@ -4,10 +4,14 @@
 #import "std:memory"
 #import "std:testing"
 
-@(private = "file", default_calling_convention = "c")
+@(private, default_calling_convention = "c")
 #foreign _ {
 	CMBlockBufferCopyDataBytes :: proc(block: rawptr, offset, length: uint, destination: rawptr) -> i32 ---
 	CMSampleBufferGetDataBuffer :: proc(sample: rawptr) -> rawptr ---
+}
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
 	CMSampleBufferGetSampleTimingInfo :: proc(sample: rawptr, index: int, timing: ^Picture_Timing) -> i32 ---
 }
 

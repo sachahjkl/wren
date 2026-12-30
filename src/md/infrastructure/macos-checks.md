@@ -127,6 +127,10 @@ paint. The caption satisfies that gate and stays clear of the pixel probes. Requ
 respective parts of the visible window and check the same browser controls.
 Keep the fixture outside the application bundle. Use neither a server nor an interface endpoint.
 
+Check the home capture even if a later document check fails. Keep the synthetic Finder, home and document
+captures together on success. If installation fails on master, keep only the available captures for one day
+to locate a pixel mismatch. The image still needs both installed launches and both pixel checks.
+
 ## Stage local demos for the test app
 
 The package action takes `build/darwin-resources/demos` from `wrentool build demos`.

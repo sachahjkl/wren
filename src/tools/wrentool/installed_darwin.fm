@@ -35,7 +35,8 @@ check_installed_document :: proc(args: []string) -> cli.Exit {
 	environment, why := toolbox.macos_test_environment(fixture)
 	if why != "" do return installed_result(why)
 	document := fmt.temp("{}/Installed window proof.html", fixture)
-	png      := fmt.temp("{}/window.png", fixture)
+	// Match the package action's output directory so fixture cleanup leaves the synthetic capture available.
+	png := "build/macos/document.png"
 	if os.write_entire_file(document, transmute([]u8) darwintests.document_fixture()) != .None {
 		return installed_result("cannot write the installed document fixture")
 	}

@@ -377,14 +377,19 @@ jobs:
           installed-document: build/wrentool
       - name: Verify the installed page and controls before upload
         id: installed
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.package.outcome == 'success' || steps.package.outcome == 'failure') }}
+        env:
+          PACKAGE_RESULT: ${{ steps.package.outcome }}
         run: |
           set -euo pipefail
-          if ! test -s build/macos/finder.png || ! build/wrentool installed-window build/macos/window.png; then
+          # A later document failure must not hide an independent home-page mismatch.
+          if ! build/wrentool installed-window build/macos/window.png ||
+             [[ "$PACKAGE_RESULT" != success ]] ||
+             ! test -s build/macos/finder.png || ! test -s build/macos/document.png || ! test -s build/macos/Wren.dmg; then
             rm -f -- build/macos/Wren.dmg
             exit 1
           fi
-      - name: Keep the Finder page and the installed window
+      - name: Keep the Finder page and both installed windows
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -392,7 +397,21 @@ jobs:
           path: |
             build/macos/finder.png
             build/macos/window.png
+            build/macos/document.png
           if-no-files-found: error
+      - name: Keep synthetic windows for diagnosis after an installation failure
+        if: >-
+          ${{ failure() && !cancelled() && github.ref == 'refs/heads/master'
+              && github.event_name != 'pull_request' && steps.installed.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-window-failed-checks
+          path: |
+            build/macos/finder.png
+            build/macos/window.png
+            build/macos/document.png
+          if-no-files-found: warn
+          retention-days: 1
       - name: Keep the verified test image
         if: >-
           ${{ success() && github.event_name != 'pull_request' && steps.installed.outcome == 'success'

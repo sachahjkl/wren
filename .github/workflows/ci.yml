@@ -324,16 +324,30 @@ jobs:
 
       - name: formula check and unit tests (src/tools/test_all)
         timeout-minutes: 25
+        shell: nix develop --command bash -eo pipefail {0}
         run: |
-          nix develop --command sh -c '
-            set -e
-            mkdir -p build
-            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
-            formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
-            cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all
-            rm -f build/test_all.o
-            ./build/test_all -CI -RunTimeoutSec 1320
-          '
+          mkdir -p build
+          export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
+          report_resources() {
+            printf '\nLinux test resources (%s)\n' "$(date -u +%T)"
+            df -Pk build /nix/store "${TMPDIR:-/tmp}" || :
+            df -Pi build /nix/store "${TMPDIR:-/tmp}" || :
+            grep -E '^(MemAvailable|SwapFree):' /proc/meminfo || :
+            grep -E '^Max (processes|open files|stack size) ' /proc/self/limits || :
+            cgroup="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
+            for metric in memory.current memory.peak memory.max memory.events pids.current pids.max pids.events; do
+              if [[ -r "$cgroup/$metric" ]]; then
+                printf '%s:\n' "$metric"
+                cat "$cgroup/$metric" || :
+              fi
+            done
+          }
+          report_resources
+          trap report_resources EXIT
+          formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
+          cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all
+          rm -f build/test_all.o
+          ./build/test_all -CI -Jobs 2 -LightJobs 1 -RunTimeoutSec 1320
 
       - name: Durations of this run
         if: always()
@@ -383,12 +397,10 @@ jobs:
 
       - name: Local pages with freed memory poisoned (wrentool sweep shard ${{ matrix.shard }}/4)
         timeout-minutes: 20
+        shell: nix develop --command bash -eo pipefail {0}
         run: |
-          nix develop --command sh -c '
-            set -e
-            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
-            xvfb-run -a ./build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -Shard ${{ matrix.shard }} -Shards 4 -CloseMs 60000 -PingMs 60000
-          '
+          export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
+          xvfb-run -a ./build/wrentool sweep -List tools/sweep_local.txt -Exe build/wren_check -OutDir build/sweep_local -Shard ${{ matrix.shard }} -Shards 4 -CloseMs 60000 -PingMs 60000
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -82,6 +82,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A refresh can construct equal values in different storage. Reuse their pictures and effects.
 - **Diagnose Linux timeouts before stopping the process.** Capture each thread's state and kernel
   wait channel while the process still exists. A timeout alone cannot distinguish a lock from disk I/O.
+- **Bound overlap in the hosted Linux checks.** Keep two compile or test slots and one lint slot.
+  Keep the same test selection and deadlines. Log free disk blocks and inodes, process limits and
+  cgroup counters at the start and on shell exit. An abrupt runner shutdown can prevent the final sample.
 - **Keep CDP evaluations tied to their first document and deadline.** Both evaluation methods use the same
   deferred control operation. A WebSocket close cancels its operations. Replacing a document cancels its evaluations.
   Time spent waiting for storage and the inline script counts against the original deadline, including for promises.

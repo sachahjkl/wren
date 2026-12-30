@@ -129,7 +129,36 @@ links the fault to the biplanar output request. It does not show whether VideoTo
 different decoder path or converted its output. The same error in planar output rules out a fault
 specific to writing biplanar output, but does not identify the shared native step at fault.
 An unsupported request or a default that also emits `420v` provides no independent layout comparison.
-The test never substitutes the probe output for the original pixel assertions.
+
+On the same failure, build a probe sample with the production constructor and copy its complete coded
+payload back from CoreMedia. Report whether its format, sample count, size and bytes match the inputs.
+A match rules out a changed payload during that construction. Format, timing, attachments and later
+decode stages still need comparison.
+Map Cr near both quadrant edges as well as inside the failing region. A single value of 255 does not
+identify clipping, a chroma reconstruction error or an address error.
+
+Use the full ISO `avc1` sample entry and IDR directly from the fixture as a second native input.
+CoreMedia's ISO image description bridge builds the format without Wren's demuxer or parameter-set
+parser. Reuse the sample constructor and synchronous software decoder with a `y420` output request.
+This keeps the coded bytes, timing and requested layout fixed while changing the format source.
+If the output changes, compare the two format descriptions. If it does not, the test still shares
+sample construction and Apple decoding. The test never substitutes probe output for the pixel assertions.
+
+A separate macOS control needs AVFoundation, which the media test does not link. Use a standalone
+headless program linked with AVFoundation, Foundation, CoreMedia, CoreVideo and VideoToolbox.
+Open the original local `quad.mp4` with `AVURLAsset`. Read the video track with
+`AVAssetReaderTrackOutput` and nil output settings. Copy the first coded sample and verify PTS zero
+and all 756 bytes against file offset 1176, including the NAL length fields. Use
+`CMSampleBufferGetDataBuffer` and `CMBlockBufferCopyDataBytes` for the comparison.
+Pass the unchanged sample and its format description to a fresh VideoToolbox session.
+Set `kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder` to false.
+Request `y420` and pass zero decode flags. Check status, the hardware property and the actual layout.
+This bypasses Wren's format and sample construction while keeping the decoder request comparable.
+For a second comparison, start a separate reader requesting `420v` with
+`kCVPixelBufferPixelFormatTypeKey`. Inspect the image with matching PTS.
+Compare the native Y, Cb and Cr at luma coordinate (48, 8).
+Use a finite sample count and an outer deadline for the standalone program. AVAssetReader does
+not identify its decoder, so its result alone cannot distinguish software from hardware.
 
 ## HEVC fixtures
 

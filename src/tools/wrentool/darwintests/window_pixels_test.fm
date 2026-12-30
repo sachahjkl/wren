@@ -1,7 +1,9 @@
 #module darwintests
 
 #import "std:memory"
+#import "std:strings"
 #import "std:testing"
+fmt :: #import "std:format"
 cdp :: #import "trame:cdp"
 
 // The logical size of the reference offscreen capture; Retina doubles both axes.
@@ -14,7 +16,6 @@ cdp :: #import "trame:cdp"
 @(private = "file") Fixture_Colour :: [4]u8 // Opaque RGBA, as decoded from a WindowServer PNG.
 @(private = "file") FIXTURE_CHROME :: Fixture_Colour {214, 218, 227, 255} // Pale grey gives the text contrast.
 @(private = "file") FIXTURE_ADDRESS :: Fixture_Rect {240, 54, 280, 65} // Inside the field of the 1000-point window.
-@(private = "file") CONTROLS_MISSING :: "active caption buttons or address text are missing from the WindowServer capture"
 
 @(private = "file")
 synthetic_window :: proc(scale: int) -> cdp.Picture {
@@ -78,15 +79,20 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 		paint_text(picture, FIXTURE_ADDRESS, scale)
 		paint_rectangle(picture, INPUT, INPUT_BACKGROUND, scale)
 		paint_rectangle(picture, BUTTON, ACCENT, scale)
-		testing.expect_value(test, window_pixel_error(picture, .Home), "about:home search and wordmark are missing from the WindowServer capture")
+		why := window_pixel_error(picture, .Home)
+		testing.expect(test, strings.contains(why, "about:home search and wordmark are missing"))
+		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=false, ordered caption buttons=3/3, address text bands=1", scale)))
 
 		paint_rectangle(picture, WORDMARK_STROKE, ACCENT, scale)
 		testing.expect_value(test, window_pixel_error(picture, .Home), "")
 		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)
-		testing.expect_value(test, window_pixel_error(picture, .Home), CONTROLS_MISSING)
+		why = window_pixel_error(picture, .Home)
+		testing.expect(test, strings.contains(why, fmt.temp("{}x{} pixels", picture.width, picture.height)))
+		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=3/3, address text bands=0", scale)))
 		paint_text(picture, FIXTURE_ADDRESS, scale)
 		paint_rectangle(picture, ZOOM_BUTTON, FIXTURE_CHROME, scale)
-		testing.expect_value(test, window_pixel_error(picture, .Home), CONTROLS_MISSING)
+		why = window_pixel_error(picture, .Home)
+		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=2/3, address text bands=1", scale)))
 	}
 }
 
@@ -108,7 +114,7 @@ paint_document :: proc(picture: cdp.Picture, scale: int, swap_top: bool = false)
 
 @(test)
 darwin_window_pixels_document_requires_script_colours_in_order :: proc(test: ^testing.T) {
-	SCRIPT_MISSING :: "scripted page colours are missing from the WindowServer capture"
+	SCRIPT_MISSING :: "scripted page colours are missing in the WindowServer capture"
 	// The fixture starts with a plain #222 background. Only the script adds the quadrants.
 	UNSCRIPTED :: Fixture_Colour {34, 34, 34, 255}
 
@@ -117,13 +123,13 @@ darwin_window_pixels_document_requires_script_colours_in_order :: proc(test: ^te
 		paint_caption(picture, scale)
 		paint_text(picture, FIXTURE_ADDRESS, scale)
 		paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, UNSCRIPTED, scale)
-		testing.expect_value(test, window_pixel_error(picture, .Document), SCRIPT_MISSING)
+		testing.expect(test, strings.contains(window_pixel_error(picture, .Document), SCRIPT_MISSING))
 
 		paint_document(picture, scale)
 		testing.expect_value(test, window_pixel_error(picture, .Document), "")
 		testing.expect(test, window_pixel_error(picture, .Home) != "")
 		paint_document(picture, scale, swap_top = true)
-		testing.expect_value(test, window_pixel_error(picture, .Document), SCRIPT_MISSING)
+		testing.expect(test, strings.contains(window_pixel_error(picture, .Document), SCRIPT_MISSING))
 	}
 }
 
@@ -133,6 +139,9 @@ darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testi
 	// Put a labelled control in the leading chip area, on the address baseline.
 	TAB_TITLE :: Fixture_Rect {240, 29, 280, 42}
 	CHIP_LABEL :: Fixture_Rect {144, 54, 184, 65}
+	// A long file URL can fill this part of the crop with far more than ten edges per row.
+	DENSE_ADDRESS :: Fixture_Rect {200, 54, 392, 65}
+	ZOOM_BUTTON :: Fixture_Rect {52, 12, 63, 23}
 
 	for scale in FIXTURE_SCALES {
 		picture := synthetic_window(scale)
@@ -150,12 +159,19 @@ darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testi
 				return
 			}
 			defer cdp.picture_destroy(&decoded)
-			testing.expect_value(test, window_pixel_error(decoded, .Document), CONTROLS_MISSING)
+			why := window_pixel_error(decoded, .Document)
+			testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=3/3, address text bands=0", scale)))
 			paint_rectangle(picture, unrelated_text, FIXTURE_CHROME, scale)
 		}
 
 		paint_text(picture, FIXTURE_ADDRESS, scale)
 		testing.expect_value(test, window_pixel_error(picture, .Document), "")
+		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)
+		paint_text(picture, DENSE_ADDRESS, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Document), "")
+		paint_rectangle(picture, ZOOM_BUTTON, FIXTURE_CHROME, scale)
+		why := window_pixel_error(picture, .Document)
+		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=2/3, address text bands=1", scale)))
 	}
 }
 
@@ -173,6 +189,7 @@ darwin_window_pixels_rejects_impossible_dimensions :: proc(test: ^testing.T) {
 			{picture.width, picture.height + 1, picture.pixels}, // A whole row is missing.
 			{picture.width, picture.height, picture.pixels[:len(picture.pixels) - 1]}, // A partial pixel.
 		}) {
-		testing.expect_value(test, window_pixel_error(invalid, .Document), INVALID_DIMENSIONS)
+		testing.expect_value(test, window_pixel_error(invalid, .Document),
+			fmt.temp("{}: {}x{} pixels", INVALID_DIMENSIONS, invalid.width, invalid.height))
 	}
 }

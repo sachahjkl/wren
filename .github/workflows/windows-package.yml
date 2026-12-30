@@ -28,9 +28,49 @@ jobs:
       - name: Package the current revision
         run: build/wrentool.exe package -AllowUnreleased
       - name: Open the home page with the packaged executable
+        id: capture
         env:
           WREN_NETWORK_LOOPBACK_ONLY: '1'
-        run: build/wrentool.exe capture -Exe (Get-Item build/dist/wren-*-windows-x64.exe).FullName -Url about:home -Out build/windows-home.png
+          WREN_PHASES: '1'
+        run: |
+          $stderrPath = Join-Path $env:RUNNER_TEMP 'wren-package-stderr.log'
+          $package = Get-Item build/dist/wren-*-windows-x64.exe
+          build/wrentool.exe capture -Exe $package.FullName -Url about:home -Out build/windows-home.png `
+            -Stderr $stderrPath -RequireElement 'form.search[action=about\:home] input[name=q]'
+      - name: Keep safe startup diagnostics
+        if: always() && (steps.capture.outcome == 'failure' || steps.capture.outcome == 'success')
+        run: |
+          $stderrPath = Join-Path $env:RUNNER_TEMP 'wren-package-stderr.log'
+          try {
+            if ('${{ steps.capture.outcome }}' -eq 'failure') {
+              & {
+                $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+                $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+                "Administrator token: $($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+                'Completed browser startup phases:'
+                if (Test-Path -LiteralPath $stderrPath) {
+                  $phases = 'arguments and preferences|instance_early|device and fonts started|window|loop, network, cache, blocker|storage|script runtime|profile_load|first tab|remote, desktop watch, setup, update|renderer|fonts finish|draw, ui, page render, shells|pacer and shells|setup, updates, what''s new|first windows|loop'
+                  $pattern = "^phase +[0-9]+\.[0-9] ms +($phases) +\(at [0-9]+\.[0-9] ms\)$"
+                  Get-Content -LiteralPath $stderrPath | ForEach-Object {
+                    if ($_ -cmatch $pattern) { $_ }
+                    elseif ($_ -clike 'Wren: *') { 'The browser reported a startup error.' }
+                  }
+                }
+              } | Set-Content -LiteralPath build/windows-capture-phases.txt
+            }
+          } finally {
+            Remove-Item -LiteralPath $stderrPath -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure() && steps.capture.outcome == 'failure'
+        with:
+          name: wren-windows-x64-failed-capture
+          path: |
+            build/dist/wren-*-windows-x64.exe
+            build/dist/SHA256SUMS.txt
+            build/windows-capture-phases.txt
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wren-windows-x64

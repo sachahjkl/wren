@@ -3,7 +3,9 @@
 Linux uses the same Nix outputs for the tests, the portable package and the installed browser.
 One CI job populates cache.froment.software before the Linux jobs fan out. The Rust library
 does not depend on the Odin sources. A JavaScript change must not repeat a fat-LTO build.
-The portable package still links its own executable. The installed browser uses Nix runtime paths.
+The portable package uses Formula from Nix for object files and the Ubuntu 24.04 system compiler for the final link.
+This keeps the cache and sets the glibc floor to 2.39. The installed browser uses Nix runtime paths.
+Check both packaged executables with the Ubuntu loader, then run the browser smoke test under Xvfb without Nix runtime libraries.
 
 Windows needs MSVC archives. GitHub lets a tag read the default branch's cache but not another tag's cache.
 The normal tests need the quick profile. Build the release profile on master
@@ -16,7 +18,11 @@ the release still builds the exact library it needs.
 The manual Windows package check uses the same release profile as a tag. It runs only on master.
 Label the executable with the preview run number. The label also prevents the packager from
 writing a release update manifest. Capture `about:home` from the packaged executable.
-Keep the executable, checksum and capture as artifacts.
+Check for the laid-out home search field in the same browser session as the capture.
+Keep the executable, checksum and capture as artifacts on success.
+If the capture check fails, keep the executable, checksum and startup phase timings for one day.
+The pipe can accept connections before the browser loop runs. Keep only known phase lines
+and a fixed marker for a startup error. The artifact includes no profile paths or page data.
 The job has read access, no signing key and no publication step. Only a release tag can publish
 an automatic update. The Linux package workflow already supports a manual run.
 
