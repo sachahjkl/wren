@@ -144,21 +144,20 @@ This keeps the coded bytes, timing and requested layout fixed while changing the
 If the output changes, compare the two format descriptions. If it does not, the test still shares
 sample construction and Apple decoding. The test never substitutes probe output for the pixel assertions.
 
-A separate macOS control needs AVFoundation, which the media test does not link. Use a standalone
-headless program linked with AVFoundation, Foundation, CoreMedia, CoreVideo and VideoToolbox.
-Open the original local `quad.mp4` with `AVURLAsset`. Read the video track with
-`AVAssetReaderTrackOutput` and nil output settings. Copy the first coded sample and verify PTS zero
-and all 756 bytes against file offset 1176, including the NAL length fields. Use
-`CMSampleBufferGetDataBuffer` and `CMBlockBufferCopyDataBytes` for the comparison.
+The Apple Silicon failure also reproduced Y 173, Cb 42 and Cr 255 with the ISO `avc1` description.
+Run the AVFoundation control once from the same existing High-profile chroma failure diagnostic.
+Only the Darwin media test links AVFoundation. The test runner's 60-second selection deadline also bounds
+the synchronous asset reader and decoder calls. The control reports observations without changing the assertions.
+
+Open the local `quad.mp4` with `AVURLAsset`. Read the first coded sample with nil output settings.
+Check its zero PTS and compare all 756 bytes at file offset 1176, including the NAL length fields.
 Pass the unchanged sample and its format description to a fresh VideoToolbox session.
-Set `kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder` to false.
-Request `y420` and pass zero decode flags. Check status, the hardware property and the actual layout.
-This bypasses Wren's format and sample construction while keeping the decoder request comparable.
-For a second comparison, start a separate reader requesting `420v` with
-`kCVPixelBufferPixelFormatTypeKey`. Inspect the image with matching PTS.
-Compare the native Y, Cb and Cr at luma coordinate (48, 8).
-Use a finite sample count and an outer deadline for the standalone program. AVAssetReader does
-not identify its decoder, so its result alone cannot distinguish software from hardware.
+Disable hardware decoding, request `y420` and pass zero decode flags.
+This keeps the decoder request comparable and bypasses Wren's demuxer and format and sample constructors.
+
+Start a separate reader requesting `420v`. Inspect the image at PTS zero within the fixture's 25 samples.
+Report the actual layout and the native Y, Cb and Cr at the original luma probe in both paths.
+AVAssetReader does not identify its decoder. Its output alone cannot distinguish software from hardware.
 
 ## HEVC fixtures
 

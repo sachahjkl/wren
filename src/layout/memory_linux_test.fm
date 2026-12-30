@@ -1,0 +1,6 @@
+#+build linux
+#module layout
+
+#import "wb:testenv/poison"
+
+_ :: poison.TEST_POISON_QUEUE

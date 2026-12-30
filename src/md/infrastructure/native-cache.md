@@ -17,12 +17,15 @@ the release still builds the exact library it needs.
 
 The manual Windows package check uses the same release profile as a tag. It runs only on master.
 Label the executable with the preview run number. The label also prevents the packager from
-writing a release update manifest. Capture `about:home` from the packaged executable.
+writing a release update manifest. Capture `about:home` from a temporary copy of the packaged executable.
+On a runner without a GPU, system WARP can lack Shader Model 6.9. Put the pinned WARP and its licence beside
+the copy after Trame verifies the runtime from setup. The capture checks the copy against the package checksum.
+The executable carries its own Agility SDK. Keep test files out of the package and remove them after capture.
 Check for the laid-out home search field in the same browser session as the capture.
 Keep the executable, checksum and capture as artifacts on success.
 If the capture check fails, keep the executable, checksum and startup phase timings for one day.
-The pipe can accept connections before the browser loop runs. Keep only known phase lines
-and a fixed marker for a startup error. The artifact includes no profile paths or page data.
+The pipe can accept connections before the browser loop runs. Keep only known phase lines and fixed startup
+error markers. Map known renderer messages to fixed classes. Keep the driver's text out of the artifact.
 The job has read access, no signing key and no publication step. Only a release tag can publish
 an automatic update. The Linux package workflow already supports a manual run.
 

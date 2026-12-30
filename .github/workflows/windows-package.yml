@@ -34,9 +34,45 @@ jobs:
           WREN_PHASES: '1'
         run: |
           $stderrPath = Join-Path $env:RUNNER_TEMP 'wren-package-stderr.log'
-          $package = Get-Item build/dist/wren-*-windows-x64.exe
-          build/wrentool.exe capture -Exe $package.FullName -Url about:home -Out build/windows-home.png `
-            -Stderr $stderrPath -RequireElement 'form.search[action=about\:home] input[name=q]'
+          $captureDirectory = $null
+          try {
+            $failure = 'Expected one Windows package and one checksum for it.'
+            $packages = @(Get-ChildItem -Path 'build/dist/wren-*-windows-x64.exe' -File)
+            if ($packages.Count -ne 1) { throw $failure }
+            $package = $packages[0]
+            $checksumPattern = '^[0-9a-f]{64}  ' + [regex]::Escape($package.Name) + '$'
+            $checksums = @(Get-Content -LiteralPath 'build/dist/SHA256SUMS.txt' | Where-Object { $_ -match $checksumPattern })
+            if ($checksums.Count -ne 1) { throw $failure }
+
+            $failure = 'The Direct3D test runtime from setup does not match the Trame pins.'
+            build/trame.exe fetch_d3d12 -dest:build -check *> $null
+            if ($LASTEXITCODE -ne 0) { throw $failure }
+
+            # WARP serves the capture only. Keep its licence and DLL away from the package.
+            $failure = 'Cannot stage the Windows package for capture.'
+            $captureDirectory = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "wren-package-$([guid]::NewGuid())")
+            Copy-Item -LiteralPath $package.FullName, 'build/d3d10warp.dll', 'build/LICENSE-WARP.txt' -Destination $captureDirectory.FullName
+            $captureExe = Join-Path $captureDirectory.FullName $package.Name
+            $failure = 'The capture executable does not match the package checksum.'
+            $captureHash = (Get-FileHash -LiteralPath $captureExe -Algorithm SHA256).Hash
+            if ($captureHash -ne $checksums[0].Substring(0, 64)) { throw $failure }
+            "Capture executable SHA-256: $($captureHash.ToLowerInvariant())"
+
+            $failure = 'The packaged executable failed the home capture check.'
+            build/wrentool.exe capture -Exe $captureExe -Url about:home -Out build/windows-home.png `
+              -Stderr $stderrPath -RequireElement 'form.search[action=about\:home] input[name=q]' *> $null
+            if ($LASTEXITCODE -ne 0) { throw $failure }
+          } catch {
+            throw $failure
+          } finally {
+            if ($null -ne $captureDirectory) {
+              try {
+                Remove-Item -LiteralPath $captureDirectory.FullName -Recurse -Force
+              } catch {
+                throw 'Cannot remove the Windows capture directory.'
+              }
+            }
+          }
       - name: Keep safe startup diagnostics
         if: always() && (steps.capture.outcome == 'failure' || steps.capture.outcome == 'success')
         run: |
@@ -52,12 +88,20 @@ jobs:
                   $phases = 'arguments and preferences|instance_early|device and fonts started|window|loop, network, cache, blocker|storage|script runtime|profile_load|first tab|remote, desktop watch, setup, update|renderer|fonts finish|draw, ui, page render, shells|pacer and shells|setup, updates, what''s new|first windows|loop'
                   $pattern = "^phase +[0-9]+\.[0-9] ms +($phases) +\(at [0-9]+\.[0-9] ms\)$"
                   Get-Content -LiteralPath $stderrPath | ForEach-Object {
-                    if ($_ -cmatch $pattern) { $_ }
-                    elseif ($_ -clike 'Wren: *') { 'The browser reported a startup error.' }
+                    switch -CaseSensitive -Regex ($_) {
+                      $pattern { $_; break }
+                      '^Wren: the graphics driver \([^)]+\) is too old for this program''s shaders' { 'Renderer startup error: shader_model'; break }
+                      '^Wren: no graphics device this program can draw with \(' { 'Renderer startup error: no_driver'; break }
+                      '^Wren: the graphics device \([^)]+\) cannot draw into this window' { 'Renderer startup error: no_window'; break }
+                      '^Wren: the graphics device \([^)]+\) failed to start|^Wren: (offscreen )?renderer init failed$' { 'Renderer startup error: init_failed'; break }
+                      '^Wren: ' { 'The browser reported a startup error.' }
+                    }
                   }
                 }
               } | Set-Content -LiteralPath build/windows-capture-phases.txt
             }
+          } catch {
+            throw 'Cannot write the Windows capture diagnostics.'
           } finally {
             Remove-Item -LiteralPath $stderrPath -ErrorAction SilentlyContinue
           }

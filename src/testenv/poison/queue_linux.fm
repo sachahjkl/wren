@@ -1,0 +1,27 @@
+#+build linux
+#module poison
+
+#import "wb:base"
+
+TEST_POISON_QUEUE :: base.QUEUE_MEMORY && #config(WREN_TEST_POISON_QUEUE, false)
+
+#if TEST_POISON_QUEUE {
+	libc :: #foreign "system:c"
+	@(private, default_calling_convention = "c")
+	#foreign _ {
+		atexit :: proc(callback: proc "c" ()) -> i32 ---
+	}
+
+	// The generated test driver has no hook for joining the worker after the last test.
+	@(init)
+	start_memory_queue :: proc() {
+		base.memory_queue_start()
+		if atexit(stop_memory_queue) != 0 { panic("cannot register poison test cleanup") }
+	}
+
+	stop_memory_queue :: proc "c" () {
+		push_context () {
+			base.memory_queue_stop()
+		}
+	}
+}

@@ -505,7 +505,7 @@ shell_chrome_build :: proc(app: ^App, wnd: ^Browser_Window, params: ui.Build_Par
 	browser_menu_publish(app, wnd)
 }
 
-// The input of a chrome frame: what is the chrome's goes to its build; what is the page's waits (`deferred`). The
+// The input of a chrome frame: what is the chrome's goes to its build; what needs a full frame waits (`deferred`). The
 // full frame's own input is older: in the Loop phase it is taken whole (its page part waits too); in the Anim phase
 // what is left of it after the page's routing is the chrome's, as the full frame's build would have had it. In the
 // Input phase it is being routed: while it still holds presses or keys, newer presses and keys wait as well (they must
@@ -535,7 +535,15 @@ shell_split_input :: proc(app: ^App, polled: []platform.Event) -> []platform.Eve
 @(private = "file")
 shell_route :: proc(app: ^App, ev: platform.Event, chrome: ^collections.Array(platform.Event), hold_buttons_and_keys: bool) {
 	wnd := active_window(app)
-	t   := current_tab(app)
+	if popup := app.ext.popup; popup != nil && popup.window == wnd.id {
+		// An outside press must reach the popup before it can act on the chrome or the page.
+		#partial switch ev.kind {
+		case .Mouse_Move, .Mouse_Press, .Mouse_Release, .Scroll, .Key_Press, .Key_Release, .Text:
+			shell_hold(app, ev, nil)
+			return
+		}
+	}
+	t := current_tab(app)
 	page_shown := t != nil && t.kind == .Web
 	over_page  := page_shown && draw.rect_contains(wnd.page_rect, ev.pos) && !ui.menu_any_open() && !hud_captures(app, ev.pos)
 	g         := gesture_of(app)

@@ -67,9 +67,18 @@ exit 124 and the recovery marker. Require all scenarios, the unit tests and the 
 LaunchServices opens the installed copy in an empty profile with a process serial number as its only argument.
 Require the [initial document and browser controls](installed-window.md) in the same Metal frame.
 WindowServer must show that frame before the test asks Wren to quit.
+Use Trame's Metal renderer for the browser controls and page. The window check reads the submitted texture
+after the GPU finishes. A driver can omit presentation timestamps. In that case the visible pixels still
+have to match the submitted frame.
 Verify the saved WindowServer pixels with wrentool before uploading the image.
 Require the start page's search button, field and wordmark in the page region.
-Check the native caption buttons and a separate address text band above the page.
+Require all three active AppKit caption buttons in order and a separate address text band above the page.
+Match one complete sRGB palette per candidate scale. Use the measured macOS 26 interiors and retain the
+previous palette for older appearances down to the macOS 13 deployment target. Select by pixels instead
+of OS version because the verifier can read captures from another host.
+Keep the five interior samples per button and the maximum difference of 36 on each channel for each sample.
+A wider tolerance or a match assembled from different palettes can hide a wrong button colour.
+Require the page, buttons and address band at the same scale. Check both 1× and 2×.
 The verifier does not read browser state or accept the Finder debug screenshot as evidence.
 If the verifier rejects the capture, discard the disk image.
 

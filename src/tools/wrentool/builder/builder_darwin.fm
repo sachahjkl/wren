@@ -95,6 +95,14 @@ build_prepared_darwin :: proc(build: Build_Kind) -> bool {
 			program.defines = collections.to_slice(&extra)
 		}
 		program.extra_link_flags = link_flags
+		if build == .Tests && program.pkg == "src/media" {
+			// Only the failure diagnostic in the media test uses AVAssetReader.
+			framework   := []string {"-framework", "AVFoundation"}
+			media_flags := collections.array_make(string, len(link_flags) + len(framework), context.temp_allocator)
+			_ = collections.append_slice(&media_flags, link_flags)
+			_ = collections.append_slice(&media_flags, framework)
+			program.extra_link_flags = collections.to_slice(&media_flags)
+		}
 		program.release = release
 		program.test    = build == .Tests
 		// The process main thread needs the same Wasmtime budget as browser workers.

@@ -88,7 +88,11 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 
 	// freed memory poisoned (free and realloc of the whole program)
 	for p in POISONED {
-		linux_unit(&t, p, {"WREN_POISON_MEMORY=true"}, "unit tests on poisoned memory", "_poison_test")
+		defines: []string = {"WREN_POISON_MEMORY=true"}
+		if p == "layout" || p == "style" {
+			defines = {"WREN_POISON_MEMORY=true", "WREN_TEST_POISON_QUEUE=true"}
+		}
+		linux_unit(&t, p, defines, "unit tests on poisoned memory", "_poison_test")
 	}
 
 	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)

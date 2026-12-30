@@ -1,0 +1,241 @@
+#+build darwin
+#module media
+
+#import "std:bytes"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+objc :: #import "std:sys/darwin/metal"
+
+@(private = "file") Asset_Reader_Time :: #type type_of(Picture_Timing {} .presentation)
+@(private = "file") QUAD_ASSET_PATH :: "examples/site/media/video/quad.mp4" // The Darwin runner stages this fixture directory.
+@(private = "file") QUAD_IDR_SAMPLE_COUNT :: 1 // The first coded buffer carries one access unit.
+@(private = "file") ASSET_READER_READING :: uint(1) // AVAssetReaderStatusReading.
+
+// The playback callback record is file-private. Use the same CMTime type in the probe's record.
+@(private = "file")
+Asset_Callback_Record :: struct {
+	callback: proc "c" (session_context, frame_context: rawptr, status: i32, flags: u32,
+		image: rawptr, presentation, duration: Asset_Reader_Time),
+	context_pointer: rawptr,
+}
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
+	@(link_name = "objc_msgSend")
+	asset_reader_object_pair :: proc(receiver, selector, first, second: rawptr) -> rawptr ---
+	@(link_name = "objc_msgSend")
+	asset_reader_bool :: proc(receiver, selector: rawptr) -> bool ---
+	@(link_name = "objc_msgSend")
+	asset_reader_bool_object :: proc(receiver, selector, argument: rawptr) -> bool ---
+	@(link_name = "objc_msgSend")
+	asset_reader_utf8 :: proc(receiver, selector: rawptr) -> cstring ---
+
+	AVMediaTypeVideo: rawptr
+	kCMTimeZero: Asset_Reader_Time
+	CMTimeCompare :: proc(left, right: Asset_Reader_Time) -> i32 ---
+	CMSampleBufferGetPresentationTimeStamp :: proc(sample: rawptr) -> Asset_Reader_Time ---
+	CMSampleBufferGetImageBuffer :: proc(sample: rawptr) -> rawptr ---
+	@(link_name = "VTDecompressionSessionCreate")
+	asset_reader_create_session :: proc(allocator, format, specification, attributes: rawptr,
+		record: ^Asset_Callback_Record, session: ^rawptr) -> i32 ---
+}
+
+@(private)
+movie_probe_asset_reader :: proc(x, y: uint) {
+	// Factory and getter results are borrowed until the local pool drains.
+	pool := objc.objc_autoreleasePoolPush()
+	defer objc.objc_autoreleasePoolPop(pool)
+	path, path_error := os.absolute_path(QUAD_ASSET_PATH, context.temp_allocator)
+	if path_error != .None {
+		fmt.println("quad.mp4 AVAssetReader: cannot resolve fixture path: {}", path_error)
+		return
+	}
+	path_c, conversion_error := strings.clone_to_cstring(path, context.temp_allocator)
+	if conversion_error != .None {
+		fmt.println("quad.mp4 AVAssetReader: cannot convert fixture path: {}", conversion_error)
+		return
+	}
+	path_string := objc.string_utf8(objc.objc_getClass("NSString"), objc.sel_registerName("stringWithUTF8String:"), path_c)
+	if path_string == nil {
+		fmt.println("quad.mp4 AVAssetReader: fixture path is not a UTF-8 string")
+		return
+	}
+	url := objc.with_object(objc.objc_getClass("NSURL"), objc.sel_registerName("fileURLWithPath:"), path_string)
+	if url == nil {
+		fmt.println("quad.mp4 AVAssetReader: cannot create fixture URL")
+		return
+	}
+	asset := asset_reader_object_pair(objc.objc_getClass("AVURLAsset"), objc.sel_registerName("URLAssetWithURL:options:"), url, nil)
+	if asset == nil {
+		fmt.println("quad.mp4 AVAssetReader: cannot open {}", QUAD_ASSET_PATH)
+		return
+	}
+	// The selection deadline covers this synchronous macOS 13 selector.
+	tracks := objc.with_object(asset, objc.sel_registerName("tracksWithMediaType:"), AVMediaTypeVideo)
+	track  := objc.object(tracks, objc.sel_registerName("firstObject"))
+	if track == nil {
+		fmt.println("quad.mp4 AVAssetReader: no video track")
+		return
+	}
+
+	movie_probe_asset_samples(asset, track, nil, "AVAssetReader IDR to VideoToolbox y420", x, y)
+	settings := picture_session_output_attributes(PIXEL_BUFFER_420_VIDEO)
+	if settings == nil {
+		fmt.println("quad.mp4 AVAssetReader: cannot create 420v settings")
+		return
+	}
+	defer CFRelease(settings)
+	movie_probe_asset_samples(asset, track, settings, "AVAssetReader 420v", x, y)
+}
+
+@(private = "file")
+movie_probe_asset_samples :: proc(asset, track, settings: rawptr, label: string, x, y: uint) {
+	error: rawptr
+	reader := objc.create(objc.objc_getClass("AVAssetReader"), objc.sel_registerName("assetReaderWithAsset:error:"), asset, &error)
+	if reader == nil {
+		movie_probe_asset_error(label, "create reader", reader, error)
+		return
+	}
+	output := asset_reader_object_pair(objc.objc_getClass("AVAssetReaderTrackOutput"),
+		objc.sel_registerName("assetReaderTrackOutputWithTrack:outputSettings:"), track, settings)
+	if output == nil || !asset_reader_bool_object(reader, objc.sel_registerName("canAddOutput:"), output) {
+		fmt.println("quad.mp4 native probe: {}, cannot add track output", label)
+		return
+	}
+	objc.set_object(reader, objc.sel_registerName("addOutput:"), output)
+	objc.set_bool(output, objc.sel_registerName("setAlwaysCopiesSampleData:"), false)
+	if !asset_reader_bool(reader, objc.sel_registerName("startReading")) {
+		movie_probe_asset_error(label, "start reading", reader, objc.object(reader, objc.sel_registerName("error")))
+		return
+	}
+	defer if objc.status(reader, objc.sel_registerName("status")) == ASSET_READER_READING {
+		objc.send(reader, objc.sel_registerName("cancelReading"))
+	}
+
+	// The coded read needs only the first IDR. The decoded read searches one fixture, in case the reader reorders.
+	limit := settings == nil ?QUAD_IDR_SAMPLE_COUNT: MOVIE_QUAD.frames
+
+	for _ in 0..<limit {
+		sample := objc.object(output, objc.sel_registerName("copyNextSampleBuffer"))
+		if sample == nil {
+			movie_probe_asset_error(label, "copy next sample before PTS zero", reader, objc.object(reader, objc.sel_registerName("error")))
+			return
+		}
+		// AVAssetReaderOutput declares the copy result retained even when sample data is not copied.
+		defer CFRelease(sample)
+		pts := CMSampleBufferGetPresentationTimeStamp(sample)
+		// CMTimeCompare orders invalid and indefinite times separately from numeric times.
+		zero_pts := pts.timescale > 0 && CMTimeCompare(pts, kCMTimeZero) == 0
+		if settings == nil {
+			movie_probe_asset_idr(sample, pts, zero_pts, label, x, y)
+			return
+		}
+		if !zero_pts do continue
+		image := CMSampleBufferGetImageBuffer(sample)
+		if image == nil {
+			fmt.println("quad.mp4 native probe: {}, no image at PTS zero", label)
+			return
+		}
+		movie_probe_pixel_buffer(image, label, x, y)
+		return
+	}
+
+	fmt.println("quad.mp4 native probe: {}, no PTS zero in {} samples", label, limit)
+}
+
+@(private = "file")
+movie_probe_asset_error :: proc(label, operation: string, reader, error: rawptr) {
+	description := objc.object(error, objc.sel_registerName("localizedDescription"))
+	message     := asset_reader_utf8(description, objc.sel_registerName("UTF8String"))
+	detail      := message == nil ?"no NSError": string(message)
+	fmt.println("quad.mp4 native probe: {}, {} failed, reader status {}: {}",
+		label, operation, objc.status(reader, objc.sel_registerName("status")), detail)
+}
+
+@(private = "file")
+movie_probe_asset_idr :: proc(sample: rawptr, pts: Asset_Reader_Time, zero_pts: bool, label: string, x, y: uint) {
+	format := CMSampleBufferGetFormatDescription(sample)
+	block  := CMSampleBufferGetDataBuffer(sample)
+	size   := CMSampleBufferGetTotalSampleSize(sample)
+	if !zero_pts || format == nil || block == nil || size != QUAD_IDR_BYTES ||
+	CMSampleBufferGetNumSamples(sample) != QUAD_IDR_SAMPLE_COUNT || CMBlockBufferGetDataLength(block) != QUAD_IDR_BYTES {
+		fmt.println("quad.mp4 native probe: {}, unexpected coded sample, PTS {}/{} (flags {:x}, epoch {}), {} bytes",
+			label, pts.value, pts.timescale, pts.flags, pts.epoch, size)
+		return
+	}
+
+	// Compare the on-disk reader's coded payload with the exact fixture embedded by this test binary.
+	file_bytes := transmute([]u8) MOVIE_QUAD.data
+	expected   := file_bytes[QUAD_IDR_START:QUAD_IDR_START + QUAD_IDR_BYTES]
+	actual: [QUAD_IDR_BYTES]u8
+	status  := CMBlockBufferCopyDataBytes(block, 0, QUAD_IDR_BYTES, &actual)
+	matches := status == 0 && bytes.equal(actual, expected)
+	fmt.println("quad.mp4 native probe: {}, PTS {}/{}, {} bytes at offset {}, copy status {}, match {}",
+		label, pts.value, pts.timescale, QUAD_IDR_BYTES, QUAD_IDR_START, status, matches)
+	if matches { movie_probe_asset_decode(sample, format, label, x, y) }
+}
+
+@(private = "file")
+Asset_Decode_Result :: struct {
+	callback_count: int,
+	status:         i32,
+	flags: u32,
+	image: rawptr,
+}
+
+@(private = "file")
+movie_probe_asset_image :: proc "c" (_: rawptr, frame_context: rawptr, status: i32, flags: u32,
+	image: rawptr, _, _: Asset_Reader_Time) {
+	result := (^Asset_Decode_Result)(frame_context)
+	result.callback_count += 1
+	if result.callback_count != QUAD_IDR_SAMPLE_COUNT do return
+	result.status, result.flags = status, flags
+	if image != nil { result.image = CFRetain(image) }
+}
+
+@(private = "file")
+movie_probe_asset_decode :: proc(sample, format: rawptr, label: string, x, y: uint) {
+	key, disable  := kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder, kCFBooleanFalse
+	specification := CFDictionaryCreate(nil, &key, &disable, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+	attributes    := picture_session_output_attributes(MOVIE_PLANAR_VIDEO)
+	defer if specification != nil { CFRelease(specification) }
+	defer if attributes != nil { CFRelease(attributes) }
+	if specification == nil || attributes == nil {
+		fmt.println("quad.mp4 native probe: {}, cannot create decoder settings", label)
+		return
+	}
+
+	record := Asset_Callback_Record {callback = movie_probe_asset_image}
+	session: rawptr
+	status := asset_reader_create_session(nil, format, specification, attributes, &record, &session)
+	defer if session != nil {
+		VTDecompressionSessionInvalidate(session)
+		CFRelease(session)
+	}
+	if status != 0 || session == nil {
+		fmt.println("quad.mp4 native probe: {}, session creation status {}", label, status)
+		return
+	}
+
+	synchronous :: u32(0) // Both asynchronous decoding and temporal processing are disabled.
+	result: Asset_Decode_Result
+	flags: u32
+	// Zero flags keep the callback inside this call and its stack reference valid.
+	status = VTDecompressionSessionDecodeFrame(session, sample, synchronous, &result, &flags)
+	defer if result.image != nil { CFRelease(result.image) }
+	hardware: rawptr
+	property_status := VTSessionCopyProperty(session, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, nil, &hardware)
+	defer if hardware != nil { CFRelease(hardware) }
+	known := property_status == 0 && (hardware == kCFBooleanFalse || hardware == kCFBooleanTrue)
+	fmt.println("quad.mp4 native probe: {}, hardware property status {}, known {}, using hardware {}",
+		label, property_status, known, known && hardware == kCFBooleanTrue)
+	frame_dropped :: u32(1 << 1) // VTErrors.h: kVTDecodeInfo_FrameDropped.
+	if status != 0 || result.callback_count != QUAD_IDR_SAMPLE_COUNT || result.status != 0 ||
+	result.image == nil || ((flags | result.flags) & frame_dropped) != 0 {
+		fmt.println("quad.mp4 native probe: {}, no usable image, status {}, callbacks {} status {}, flags {:x}/{:x}",
+			label, status, result.callback_count, result.status, flags, result.flags)
+		return
+	}
+	movie_probe_pixel_buffer(result.image, label, x, y)
+}

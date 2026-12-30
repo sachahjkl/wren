@@ -5,6 +5,7 @@
 #import "std:testing"
 fmt :: #import "std:format"
 cdp :: #import "trame:cdp"
+#import "wb:base"
 
 // The logical size of the reference offscreen capture; Retina doubles both axes.
 @(private = "file") FIXTURE_WIDTH :: 1000
@@ -16,13 +17,18 @@ cdp :: #import "trame:cdp"
 @(private = "file") Fixture_Colour :: [4]u8 // Opaque RGBA, as decoded from a WindowServer PNG.
 @(private = "file") FIXTURE_CHROME :: Fixture_Colour {214, 218, 227, 255} // Pale grey gives the text contrast.
 @(private = "file") FIXTURE_ADDRESS :: Fixture_Rect {240, 54, 280, 65} // Inside the field of the 1000-point window.
+@(private = "file") FIXTURE_CLOSE :: Fixture_Rect {12, 12, 23, 23}
+@(private = "file") FIXTURE_MINIMISE :: Fixture_Rect {32, 12, 43, 23}
+@(private = "file") FIXTURE_ZOOM :: Fixture_Rect {52, 12, 63, 23}
+@(private = "file") EARLIER_CAPTION :: [3]Fixture_Colour {{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}}
+@(private = "file") MACOS_26_CAPTION :: [3]Fixture_Colour {{255, 92, 95, 255}, {250, 200, 0, 255}, {52, 199, 89, 255}}
 
 @(private = "file")
-synthetic_window :: proc(scale: int) -> cdp.Picture {
+synthetic_window :: proc(scale: int, allocator: Allocator = context.temp_allocator) -> cdp.Picture {
 	width, height := FIXTURE_WIDTH * scale, FIXTURE_HEIGHT * scale
 	picture := cdp.Picture {
 		.width, .height,
-		pixels = memory.make_slice(u8, width * height * size_of(Fixture_Colour), context.temp_allocator) or_else nil,
+		pixels = memory.make_slice(u8, width * height * size_of(Fixture_Colour), allocator) or_else nil,
 	}
 	paint_rectangle(picture, {0, 0, FIXTURE_WIDTH, FIXTURE_PAGE_TOP}, FIXTURE_CHROME, scale)
 	return picture
@@ -42,10 +48,10 @@ paint_rectangle :: proc(picture: cdp.Picture, rectangle: Fixture_Rect, colour: F
 
 // Use opaque AppKit button interiors with 20 points between their centres.
 @(private = "file")
-paint_caption :: proc(picture: cdp.Picture, scale: int) {
-	paint_rectangle(picture, {12, 12, 23, 23}, {255, 95, 87, 255}, scale) // Close.
-	paint_rectangle(picture, {32, 12, 43, 23}, {255, 189, 46, 255}, scale) // Minimise.
-	paint_rectangle(picture, {52, 12, 63, 23}, {40, 200, 64, 255}, scale) // Zoom.
+paint_caption :: proc(picture: cdp.Picture, scale: int, colours: [3]Fixture_Colour = EARLIER_CAPTION) {
+	paint_rectangle(picture, FIXTURE_CLOSE, colours[0], scale)
+	paint_rectangle(picture, FIXTURE_MINIMISE, colours[1], scale)
+	paint_rectangle(picture, FIXTURE_ZOOM, colours[2], scale)
 }
 
 @(private = "file")
@@ -70,7 +76,6 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 	PAGE :: Fixture_Colour {245, 246, 250, 255}
 	INPUT_BACKGROUND :: Fixture_Colour {255, 255, 255, 255}
 	ACCENT :: Fixture_Colour {29, 90, 168, 255}
-	ZOOM_BUTTON :: Fixture_Rect {52, 12, 63, 23}
 
 	for scale in FIXTURE_SCALES {
 		picture := synthetic_window(scale)
@@ -90,7 +95,7 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 		testing.expect(test, strings.contains(why, fmt.temp("{}x{} pixels", picture.width, picture.height)))
 		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=3/3, address text bands=0", scale)))
 		paint_text(picture, FIXTURE_ADDRESS, scale)
-		paint_rectangle(picture, ZOOM_BUTTON, FIXTURE_CHROME, scale)
+		paint_rectangle(picture, FIXTURE_ZOOM, FIXTURE_CHROME, scale)
 		why = window_pixel_error(picture, .Home)
 		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=2/3, address text bands=1", scale)))
 	}
@@ -134,6 +139,39 @@ darwin_window_pixels_document_requires_script_colours_in_order :: proc(test: ^te
 }
 
 @(test)
+darwin_window_pixels_requires_active_minimise_button_in_order :: proc(test: ^testing.T) {
+	// Blue is one step beyond the earlier yellow's tolerance and farther from the measured yellow.
+	WRONG_YELLOW :: Fixture_Colour {255, 189, 83, 255}
+	AFTER_ZOOM :: Fixture_Rect {72, 12, 83, 23}
+
+	context = base.process_context()
+	defer memory.free_all(context.temp_allocator)
+
+	for scale in FIXTURE_SCALES {
+		picture := synthetic_window(scale, context.allocator)
+		defer cdp.picture_destroy(&picture)
+		paint_text(picture, FIXTURE_ADDRESS, scale)
+		paint_document(picture, scale)
+		missing := fmt.temp("{}x: page=true, ordered caption buttons=1/3, address text bands=1", scale)
+
+		for colours in ([2][3]Fixture_Colour { EARLIER_CAPTION, MACOS_26_CAPTION }) {
+			paint_caption(picture, scale, colours)
+			testing.expect_value(test, window_pixel_error(picture, .Document), "")
+
+			paint_rectangle(picture, FIXTURE_MINIMISE, WRONG_YELLOW, scale)
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Document), missing))
+
+			paint_rectangle(picture, FIXTURE_MINIMISE, FIXTURE_CHROME, scale)
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Document), missing))
+
+			paint_rectangle(picture, AFTER_ZOOM, colours[1], scale)
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Document), missing))
+			paint_rectangle(picture, AFTER_ZOOM, FIXTURE_CHROME, scale)
+		}
+	}
+}
+
+@(test)
 darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testing.T) {
 	// Put the tab title over the address text's x range, at the edge of a taller title row.
 	// Put a labelled control in the leading chip area, on the address baseline.
@@ -141,7 +179,6 @@ darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testi
 	CHIP_LABEL :: Fixture_Rect {144, 54, 184, 65}
 	// A long file URL can fill this part of the crop with far more than ten edges per row.
 	DENSE_ADDRESS :: Fixture_Rect {200, 54, 392, 65}
-	ZOOM_BUTTON :: Fixture_Rect {52, 12, 63, 23}
 
 	for scale in FIXTURE_SCALES {
 		picture := synthetic_window(scale)
@@ -169,7 +206,7 @@ darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testi
 		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)
 		paint_text(picture, DENSE_ADDRESS, scale)
 		testing.expect_value(test, window_pixel_error(picture, .Document), "")
-		paint_rectangle(picture, ZOOM_BUTTON, FIXTURE_CHROME, scale)
+		paint_rectangle(picture, FIXTURE_ZOOM, FIXTURE_CHROME, scale)
 		why := window_pixel_error(picture, .Document)
 		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=2/3, address text bands=1", scale)))
 	}

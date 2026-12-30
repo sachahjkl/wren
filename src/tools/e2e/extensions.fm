@@ -9,7 +9,7 @@
 // no extension and no background.
 //
 // The popup panel (extensions_popup_panel): the popup shows under its button, sized by its content; a click and a key
-// reach its document; Escape, window.close() and a press outside close it.
+// reach its document; Escape, window.close() and a press outside close it, even if a chrome frame polls the press.
 //
 // Phase 2 (extensions_vault_packed_offscreen_tabs, extensions_vault_restart): the fixture examples/extensions/vault,
 // packed here into a .zip and a .crx and installed from them; an offscreen document that writes the clipboard for the
@@ -28,6 +28,7 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
+#import "trame:draw"
 #import "wb:browser"
 #import "wb:e2e"
 #import "wb:extensions"
@@ -191,17 +192,49 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { context = s.ctx; return s.app.ext.popup == nil }, "window.close() to close the popup")
 
 	// a press outside it closes it
+	panel_shown :: proc(s: ^e2e.Session) -> bool {
+		context = s.ctx
+		popup  := s.app.ext.popup
+		return popup != nil && popup.fit.shown && popup.view.rect.max.x > popup.view.rect.min.x
+	}
+	// The lower left corner is inside the status bar and clear of the resize border.
+	status_inset :: 10
+	outside := e2e.Point {status_inset, f64(EXT_SIZE.y - status_inset)}
 	popup_open(s, id, "popup.html")
-	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-			context = s.ctx
-			ep     := s.app.ext.popup
-			return ep != nil && ep.fit.shown && ep.view.rect.max.x > ep.view.rect.min.x
-		}, "the popup's panel to show again")
-	e2e.click_at(s, {10, f64(EXT_SIZE.y - 10)}, .Window)
+	e2e.wait_until(s, panel_shown, "the popup's panel to show again")
+	e2e.click_at(s, outside, .Window)
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { context = s.ctx; return s.app.ext.popup == nil }, "a press outside to close the popup")
 	; {
 		context = s.ctx
 		testing.expect_value(t, (collections.to_slice(&s.app.windows)[0].tabs).count, tabs_before)
+	}
+
+	popup_open(s, id, "popup.html")
+	e2e.wait_until(s, panel_shown, "the popup's panel to show before the busy page")
+	; {
+		context = s.ctx
+		popup  := s.app.ext.popup
+		window := collections.to_slice(&s.app.windows)[0]
+		point  := draw.Vec2 {f32(outside.x), f32(outside.y)}
+		testing.expect(t, !draw.rect_contains(window.page_rect, point) && !draw.rect_contains(popup.view.rect, point) &&
+			!draw.rect_contains(popup.anchor, point), "the outside press lands on the chrome")
+	}
+	// The resize releases the task only after the chrome frames poll the click.
+	e2e.eval(s, `setTimeout(() => {
+		const height = innerHeight;
+		while (innerHeight === height) {}
+		window.popupPressReleased = true;
+	}, 0); 1`)
+	// A visible height change releases the script after the press and release have been polled.
+	height_change :: 10
+	e2e.while_busy(s, {e2e.busy_move(s, outside, .Window), e2e.busy_press(s, outside, .Window),
+			e2e.busy_release(s, outside, .Window), e2e.busy_resize({EXT_SIZE.x, EXT_SIZE.y + height_change})})
+	e2e.wait_js(s, "window.popupPressReleased === true")
+	testing.expect_value(t, e2e.busy_left(s), 0)
+	e2e.wait_frames(s)
+	; {
+		context = s.ctx
+		testing.expect(t, s.app.ext.popup == nil, "a press polled by a chrome frame closes the popup")
 	}
 }
 

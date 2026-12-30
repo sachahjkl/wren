@@ -154,6 +154,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep preference effects outside the build.** The registry changes immediately. The browser applies
   blocker changes after the overlays because they can release requests or start timers. Headless tools
   apply them immediately. Schedule the profile write after the overlays, or immediately outside a build.
+- **Route extension popup input before the browser chrome.** A chrome frame can poll while a document runs.
+  Keep the popup window's pointer and keyboard events in order for the next full frame. An outside press must
+  reach popup dismissal before it acts on the chrome or the page. A press on the action button can still toggle
+  the popup. Only the full frame can deliver input to the popup document or close its page scope.
 - **Size developer tools for the current split.** Trame reports the previous layout. Use a fixed stack width
   or a fixed zone width for vertically arranged stacks. A horizontal stack cannot count its later siblings
   during the build. Leave its flexible width to layout.
@@ -184,6 +188,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Diagnostic records use the underlying heap to avoid tracking the tracker itself. The browser and the
   scenario runner own the worker for their run. Join it after the producers stop. Other callers drain
   their events when they read a snapshot or report.
+  The Linux poisoned layout and style test executables also own the worker for their run.
+  Released arena blocks wait in an unbounded queue before they reach the bounded quarantine.
+  Start the worker before the tests. On normal process exit, join it, drain the queue, and check the quarantine.
+  Only these test builds enable the process hooks.
   Windows uses the same queue for the tracker and poisoned arenas. In page-guard mode, decommit a
   guarded block before publishing its release so the next access faults, even if the worker has not run.
   In the normal poison mode, the worker adds releases from the Formula allocator to the quarantine.

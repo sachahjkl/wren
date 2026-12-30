@@ -131,12 +131,16 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 	return false
 }
 
-// Match the active AppKit traffic lights in left-to-right order, with room for colour conversion.
-@(private = "file")
-CAPTION_COLOURS :: [3]Pixel {{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}}
+@(private = "file") Caption_Colours :: [3]Pixel
+
+// Keep separate palettes because macOS 26 renders the minimise interior with no blue.
+@(private = "file") CAPTION_PALETTES :: [2]Caption_Colours {
+	{{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}},
+	{{255, 92, 95, 255}, {250, 200, 0, 255}, {52, 199, 89, 255}},
+}
 
 @(private = "file")
-caption_buttons :: proc(picture: cdp.Picture, scale: int) -> int {
+caption_buttons :: proc(picture: cdp.Picture, scale: int, colours: Caption_Colours) -> int {
 	COLOUR_TOLERANCE :: 36
 	// The default tab strip contains the native caption. AppKit can vary the button inset and gap.
 	CAPTION_WIDTH :: 90
@@ -152,7 +156,7 @@ caption_buttons :: proc(picture: cdp.Picture, scale: int) -> int {
 	for y := CAPTION_TOP * scale; y < CAPTION_HEIGHT * scale; y += scale {
 		previous := -MAX_SPACING * scale
 
-		for colour, index in CAPTION_COLOURS {
+		for colour, index in colours {
 			first := CLOSE_MIN_X * scale if index == 0 else previous + MIN_SPACING * scale
 			last  := CLOSE_MAX_X * scale if index == 0 else min(previous + MAX_SPACING * scale, CAPTION_WIDTH * scale)
 			found := false
@@ -167,7 +171,7 @@ caption_buttons :: proc(picture: cdp.Picture, scale: int) -> int {
 			best = max(best, index + 1)
 		}
 
-		if best == len(CAPTION_COLOURS) do break
+		if best == len(colours) do break
 	}
 
 	return best
@@ -209,15 +213,21 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 	}
 
 	CAPTURE_SCALES :: [1, 2] // WindowServer can return one or two pixels per logical point.
+	CAPTION_BUTTON_COUNT :: len(Caption_Colours)
 	document_seen := page == .Document && document_pixels(picture)
 	checks: [len(CAPTURE_SCALES)]Scale_Check
 
 	for scale, index in CAPTURE_SCALES {
 		check := &checks[index]
-		check.page_seen       = home_pixels(picture, scale) if page == .Home else document_seen
-		check.caption_matches = caption_buttons(picture, scale)
-		check.address_bands   = address_text_bands(picture, scale)
-		if check.page_seen && check.caption_matches == len(CAPTION_COLOURS) && check.address_bands > 0 do return ""
+		check.page_seen = home_pixels(picture, scale) if page == .Home else document_seen
+
+		for colours in CAPTION_PALETTES {
+			check.caption_matches = max(check.caption_matches, caption_buttons(picture, scale, colours))
+			if check.caption_matches == CAPTION_BUTTON_COUNT do break
+		}
+
+		check.address_bands = address_text_bands(picture, scale)
+		if check.page_seen && check.caption_matches == CAPTION_BUTTON_COUNT && check.address_bands > 0 do return ""
 	}
 
 	reason   := "no candidate scale shows the page, all active caption buttons and address text together"
@@ -229,6 +239,6 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 		"1x: page={}, ordered caption buttons={}/{}, address text bands={}; " +
 		"2x: page={}, ordered caption buttons={}/{}, address text bands={})",
 		reason, picture.width, picture.height,
-		one.page_seen, one.caption_matches, len(CAPTION_COLOURS), one.address_bands,
-		two.page_seen, two.caption_matches, len(CAPTION_COLOURS), two.address_bands)
+		one.page_seen, one.caption_matches, CAPTION_BUTTON_COUNT, one.address_bands,
+		two.page_seen, two.caption_matches, CAPTION_BUTTON_COUNT, two.address_bands)
 }
