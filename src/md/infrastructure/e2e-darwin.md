@@ -53,6 +53,9 @@ pictures so a stale texture cannot pass. Keep the references in the test so the 
 Select these scenarios explicitly by test name. A missing decoder, missing picture or incorrect capture fails
 the selected scenario. Register the H.264 check only on Darwin, where it exercises the native decoder.
 
+Run the portable MediaSource playback scenario in a separate process from the video captures. Select it
+explicitly and run the web harness leak check last in that process.
+
 ## Build variants on macOS
 
 The private Finder check runs the debug browser. Build the browser again before packaging the development DMG.

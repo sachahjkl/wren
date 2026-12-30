@@ -1,4 +1,3 @@
-#+build linux, darwin
 #module e2e_scenarios
 
 base64 :: #import "std:encoding/base"

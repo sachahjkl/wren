@@ -617,6 +617,7 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 			{"jsweb_sections_cut_short_at_once", "jsweb_sections_cut_short_after_1_turn"}, {"jsweb_sections_cut_short_after_10_turns"}, {"jsweb_sections_cut_short_after_100_turns"}})
 	web_step(&t, "style run-time test (web fonts, transitions, animations)", "style")
 	web_step(&t, "image formats end-to-end test (AVIF, WebP, SVG images and backgrounds, inline <svg>, Accept, <picture>)", "media", {.Ui_Only})
+	web_step(&t, "MediaSource playback resumes after reopening", "media_source")
 	web_step(&t, "images end-to-end test (events, srcset, picture, lazy, CSS images, cache, cancellation, 200 x 1 Mpx)", "images", {.Light})
 	web_step(&t, "whose work a timer is end-to-end test (src\\tools\\e2e\\web_work.odin: a script of another site, through its timers, responses and listeners)", "work", {.Light})
 	wpt_args := join({exe("build/wpt"), "-timeout", fmt.to_string("{}", WPT_TIMEOUT_MS * cfg.slow)}, cfg.quick ?strs("-quick"): nil)

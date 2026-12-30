@@ -250,4 +250,5 @@ e2e_register_portable :: proc(out: ^collections.Array(E2e_Test)) {
 	_ = collections.append(out, E2e_Test {name = "module_and_blob_workers", run = module_and_blob_workers})
 	_ = collections.append(out, E2e_Test {name = "nested_workers", run = nested_workers})
 	_ = collections.append(out, E2e_Test {name = "media_source_in_a_worker", run = media_source_in_a_worker})
+	_ = collections.append(out, E2e_Test {name = "js_media_source_reopens_after_playback_ends", run = js_media_source_reopens_after_playback_ends})
 }

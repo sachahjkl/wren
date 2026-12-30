@@ -8,7 +8,6 @@
 
 e2e_register_platform :: proc(out: ^collections.Array(E2e_Test)) {
 	#if target.OS == .Darwin || target.OS == .Linux {
-		_ = collections.append(out, E2e_Test {name = "js_media_source_reopens_after_playback_ends", run = js_media_source_reopens_after_playback_ends})
 		_ = collections.append(out, E2e_Test {name = "jsweb_idb_pages", run = jsweb_idb_pages})
 		_ = collections.append(out, E2e_Test {name = "zz_the_process_ends_with_nothing_left", run = zz_the_process_ends_with_nothing_left})
 	}

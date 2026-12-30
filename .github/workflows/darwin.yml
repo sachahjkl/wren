@@ -261,7 +261,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/local-page.log"
           grep -Fx '[RUN] css_effects_use_composed_page_pixels' "$RUNNER_TEMP/local-page.log"
           grep -Fx 'PASS 3 FAIL 0 TOTAL 3' "$RUNNER_TEMP/local-page.log"
-      - name: Check video pixels on Metal and resume playback after MediaSource ends
+      - name: Check video pixels on Metal
         id: video
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
         timeout-minutes: 10
@@ -274,13 +274,24 @@ jobs:
             -tests:vp9_video_reaches_page_pixels \
             -tests:av1_video_reaches_page_pixels \
             -tests:h264_video_reaches_page_pixels \
-            -tests:js_media_source_reopens_after_playback_ends \
             2>&1 | tee "$log"
           grep -Fx '[RUN] vp9_video_reaches_page_pixels' "$log"
           grep -Fx '[RUN] av1_video_reaches_page_pixels' "$log"
           grep -Fx '[RUN] h264_video_reaches_page_pixels' "$log"
+          grep -Fx 'PASS 3 FAIL 0 TOTAL 3' "$log"
+      - name: Resume playback after MediaSource ends
+        id: media_source
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/media-source.log"
+          build/e2e_test -tests:js_media_source_reopens_after_playback_ends,zz_the_process_ends_with_nothing_left 2>&1 | tee "$log"
           grep -Fx '[RUN] js_media_source_reopens_after_playback_ends' "$log"
-          grep -Fx 'PASS 4 FAIL 0 TOTAL 4' "$log"
+          grep -Fx '[RUN] zz_the_process_ends_with_nothing_left' "$log"
+          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$log"
       - name: Retain the recovery marker when the shutdown deadline expires
         id: shutdown
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
@@ -335,6 +346,7 @@ jobs:
             ${{ runner.temp }}/indexeddb.log
             ${{ runner.temp }}/local-page.log
             ${{ runner.temp }}/video-page.log
+            ${{ runner.temp }}/media-source.log
             ${{ runner.temp }}/shutdown.log
             ${{ runner.temp }}/worker.log
             ${{ runner.temp }}/instance.log
@@ -419,6 +431,7 @@ jobs:
           ${{ success() && github.event_name != 'pull_request' && steps.installed.outcome == 'success'
               && steps.engine.outcome == 'success' && steps.storage.outcome == 'success'
               && steps.page.outcome == 'success' && steps.video.outcome == 'success'
+              && steps.media_source.outcome == 'success'
               && steps.shutdown.outcome == 'success' && steps.worker.outcome == 'success'
               && steps.instance.outcome == 'success' && steps.tests.outcome == 'success'
               && steps.demos.outcome == 'success' }}

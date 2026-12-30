@@ -11,6 +11,13 @@ by name.
 Check file coverage and the generated pixel scenario filters against the Windows table without starting a browser.
 Run these checks on Linux too so a plan regression does not need a Windows desktop to reproduce.
 
+## Reopen MediaSource after playback ends
+
+Register the scenario once in the portable runner. Use the same WebM Opus packets on Linux, macOS and Windows.
+Windows decodes Opus through Media Foundation. The scenario needs no video decoder or test server.
+Schedule it as a web subject in the Windows `other` group. Run the web harness leak check after the scenario
+in the same process. Check the Windows filter on Linux, including the final leak check.
+
 ## Web scenario failure reporting
 
 Failure lines from the web test harness use temporary storage. The harness writes each line synchronously.

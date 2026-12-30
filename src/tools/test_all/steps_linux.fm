@@ -97,6 +97,12 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 
 	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)
 	linux_unit(&t, "browser", {"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"})
+	_ = collections.append(&t, Step {
+			name = "Windows plan: MediaSource scenario selection",
+			actions = formula_test_actions("src/tools/test_all", "build/linux/test_all_test",
+				link_native = false, link_lexbor = false, stack = false, target_os = "linux",
+				env = strs("FORMULA_TEST_FILTER=windows_media_source_step_runs_once_with_the_web_leak_check")),
+		})
 	// (the native libraries are made by hand on Linux, as the header says: no step to wait for)
 	fuzz_step(&t, cfg, {})
 	return collections.to_slice(&t)

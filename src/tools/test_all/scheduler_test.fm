@@ -380,6 +380,31 @@ windows_page_pixel_steps_select_each_supported_scenario_once :: proc(t: ^testing
 	testing.expect_value(t, why, VIDEO_SOURCE + " declares no test h264_video_reaches_page_pixels")
 }
 
+@(test)
+windows_media_source_step_runs_once_with_the_web_leak_check :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	SOURCE :: "src/tools/e2e/web_media_source.fm"
+	EXPECTED_FILTER :: "-tests:js_media_source_reopens_after_playback_ends,zz_the_process_ends_with_nothing_left"
+	cfg   := Config {ci = true, quick = true, no_asan = true}
+	count := 0
+
+	for step in windows_table(&cfg) {
+		for action in step.actions {
+			command, ok := action.(Command)
+			if !ok || command.tests_of != SOURCE do continue
+			count += 1
+			testing.expect_value(t, command.rule, .Says_Successful)
+			testing.expectf(t, step.group == .Other && .No_CI not_in step.marks && .Ui_Only not_in step.marks,
+				"{} must run in Windows other CI", step.name)
+			filter, why := command_test_filter(command)
+			testing.expect_value(t, why, "")
+			testing.expect_value(t, filter, EXPECTED_FILTER)
+		}
+	}
+
+	testing.expect_value(t, count, 1)
+}
+
 // jsengine and test262 link build/native/wren_native.lib (Wasmtime C API): both must wait for .Native so -Jobs 2 does not race them against the Rust build.
 @(test)
 js_engine_and_test262_need_native :: proc(t: ^testing.T) {
