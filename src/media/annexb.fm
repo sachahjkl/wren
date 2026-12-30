@@ -24,9 +24,12 @@ avcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 			l   := int(be16(config, pos))
 			pos += 2
 			if pos + l > len(config) do return collections.to_slice(&out)
-			sc  := START_CODE
-			_    = collections.append_slice(&out, sc)
-			_    = collections.append_slice(&out, config[pos:pos + l])
+			sc := START_CODE
+			if collections.append_slice(&out, sc) != .None ||
+			collections.append_slice(&out, config[pos:pos + l]) != .None {
+				collections.destroy(&out)
+				return nil
+			}
 			pos += l
 		}
 	}
@@ -51,9 +54,12 @@ hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 			l   := int(be16(config, pos))
 			pos += 2
 			if pos + l > len(config) do return collections.to_slice(&out)
-			sc  := START_CODE
-			_    = collections.append_slice(&out, sc)
-			_    = collections.append_slice(&out, config[pos:pos + l])
+			sc := START_CODE
+			if collections.append_slice(&out, sc) != .None ||
+			collections.append_slice(&out, config[pos:pos + l]) != .None {
+				collections.destroy(&out)
+				return nil
+			}
 			pos += l
 		}
 	}
@@ -61,42 +67,50 @@ hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 	return collections.to_slice(&out)
 }
 
-// Appends `sample` (NAL units behind `nal_len`-byte lengths) to out with start codes; `prefix` (parameter sets) goes first
-// when given (keyframes). false: a length runs past the sample (corrupt).
+// The caller bounds prefix to 1..4. An empty result marks an invalid or truncated unit.
+@(private)
+length_prefixed_nal :: proc(sample: []u8, prefix: int, position: ^int) -> []u8 {
+	if prefix > len(sample) - position^ do return nil
+	size := 0
+
+	for byte in sample[position^:position^ + prefix] { size = (size << 8) | int(byte) }
+
+	position^ += prefix
+	if size <= 0 || size > len(sample) - position^ do return nil
+	unit      := sample[position^:position^ + size]
+	position^ += size
+	return unit
+}
+
+// Append a length-prefixed sample after optional parameter sets. Return false on invalid input or allocation failure.
 length_to_annexb :: proc(sample: []u8, nal_len: int, prefix: []u8, out: ^collections.Array(u8)) -> bool {
 	if nal_len < 1 || nal_len > 4 do return false
-	if len(prefix) > 0 { _ = collections.append_slice(out, prefix) }
+	original_count := out.count
+	complete       := false
+	defer if !complete { out.count = original_count }
+	if len(prefix) > 0 && collections.append_slice(out, prefix) != .None do return false
 	pos := 0
 
-	for pos + nal_len <= len(sample) {
-		l := 0
-
-		for i in 0..<nal_len { l = l << 8 | int(sample[pos + i]) }
-
-		pos += nal_len
-		if l < 0 || pos + l > len(sample) do return false
-		sc  := START_CODE
-		_    = collections.append_slice(out, sc)
-		_    = collections.append_slice(out, sample[pos:pos + l])
-		pos += l
+	for pos < len(sample) {
+		unit := length_prefixed_nal(sample, nal_len, &pos)
+		if len(unit) == 0 do return false
+		sc := START_CODE
+		if collections.append_slice(out, sc) != .None || collections.append_slice(out, unit) != .None do return false
 	}
 
+	complete = true
 	return true
 }
 
-// Whether an Annex B / length-prefixed sample holds an IDR (H.264) slice: a decoder can start there.
+// Whether a length-prefixed sample holds an IDR (H.264) slice: a decoder can start there.
 h264_has_idr :: proc(sample: []u8, nal_len: int) -> bool {
+	if nal_len < 1 || nal_len > 4 do return false
 	pos := 0
 
-	for pos + nal_len <= len(sample) {
-		l := 0
-
-		for i in 0..<nal_len { l = l << 8 | int(sample[pos + i]) }
-
-		pos += nal_len
-		if l <= 0 || pos + l > len(sample) do return false
-		if sample[pos] & 31 == 5 do return true
-		pos += l
+	for pos < len(sample) {
+		unit := length_prefixed_nal(sample, nal_len, &pos)
+		if len(unit) == 0 do return false
+		if unit[0] & 31 == 5 do return true
 	}
 
 	return false

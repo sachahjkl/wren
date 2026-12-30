@@ -1,0 +1,42 @@
+#+build darwin
+#module media
+
+#import "std:os"
+#import "std:sys/dynlib"
+#import "std:sys/posix"
+#import "trame:config"
+#import "wb:media/openh264"
+
+@(private) H264_SYSTEM_NAME :: "videotoolbox"
+@(private)
+H264_PREFS :: []config.Def {
+	{name = "media.h264.backend", title = "H.264 decoder", kind = .String, default = {s = "auto"},
+		choices = {"auto", H264_SYSTEM_NAME, "openh264", "off"}, choice_labels = {"Automatic", "VideoToolbox", "OpenH264", "Off"},
+		description = "Automatic uses hardware decoding when available. It can use OpenH264 for High profile video. Changes apply to the next video."},
+}
+
+@(private)
+h264_supported :: proc(backend: H264_Backend) -> Decoder_Support {
+	switch backend {
+	case .Off: return {}
+	case .Openh264: return {supported = openh264.available()}
+	case .Auto, .System: return {supported = true}
+	}
+	return {}
+}
+
+// Only the playback worker loads Cisco's binary. No media or preference can supply a path.
+@(private, contract = "blocking")
+openh264_create :: proc(track: Track) -> ^Video_Decoder {
+	home := os.get_env("HOME", context.temp_allocator)
+	if openh264.check_installation(home).status != .Present do return nil
+	path := openh264.installed_path(home, context.temp_allocator)
+	handle, loaded := dynlib.load_library(path)
+	if !loaded do return nil
+	library, bound := openh264_bind(posix.Symbol_Table(rawptr(handle)))
+	if !bound {
+		_ = dynlib.unload_library(handle)
+		return nil
+	}
+	return openh264_decoder(track, library, owns_library = true)
+}

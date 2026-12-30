@@ -15,10 +15,12 @@ engine. The engines are a list the user edits; one of them is the default.
 
 ## Managing them: about:config, category Search
 
-The first row of the category lists the engines: badge, name, keyword, address. Per engine: *Make default* (the default
-shows a *Default* pill), *Edit*, move up or down (the order of every list that shows them), remove (not the last one).
-Under them: *Add a search engine* and *Restore the built-in engines (n)* (puts back the built-in engines the list lacks).
-Enter on the row opens the form of a new engine.
+The **Search engines** row lists each engine's badge, name, keyword and address. The default engine has a **Default** badge.
+Use **Make default**, **Edit**, **Move up**, **Move down** or **Remove** on an engine. The order applies to every engine list.
+**Remove** is unavailable when only one engine remains.
+
+Select **Add search engine** to open the form. **Restore the built-in engines** adds any missing built-in engines.
+The button shows the number of missing engines and is disabled when none are missing.
 
 The form: name, keyword (optional, one word: `@x` or `x`), address with `%s` where the words go
 (`https://example.com/search?q=%s`; the words are percent-encoded, spaces as `+`). Enter or *Add* / *Save* applies it,

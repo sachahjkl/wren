@@ -16,9 +16,13 @@ Picture_Decoder :: struct {
 
 // Only the playback worker can open or drive this decoder.
 @(private, contract = "blocking")
-picture_decoder_create :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
+picture_decoder_create :: proc(t: Track, prefer_gpu: bool, h264: H264_Backend = .Auto) -> ^Video_Decoder {
 	if t.kind != .Video || (t.codec != .H264 && t.codec != .HEVC) do return nil
 	if !pixel_buffer_surface_valid({ t.width, t.height }) do return nil
+	if t.codec == .H264 {
+		if h264 == .Off do return nil
+		if h264 == .Openh264 do return openh264_create(t)
+	}
 
 	state := memory.new(Picture_Decoder, base.process_allocator()) or_else nil
 	if state == nil do return nil
@@ -37,8 +41,16 @@ picture_decoder_create :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	if t.bit_depth != 0 && t.bit_depth != state.record.bit_depth do return nil
 	state.queue.reorder        = state.record.reorder
 	state.queue.needs_keyframe = true
-	opened = picture_decoder_open(state)
-	if !opened do return nil
+	system_open := picture_decoder_open(state)
+	// VideoToolbox reports hardware use only after opening the track. Preserve a working session
+	// until the optional decoder accepts the stream and takes ownership of its own track.
+	if t.codec == .H264 && h264 == .Auto && !state.interface.hardware && state.record.avc_profile == NAL_AVC_HIGH {
+		if _, supported := avc_software_picture(&state.record, &state.track); supported {
+			if decoder := openh264_create(t); decoder != nil do return decoder
+		}
+	}
+	if !system_open do return nil
+	opened = true
 	return &state.interface
 }
 

@@ -41,11 +41,11 @@ a menu (**⋯**, or a right click on the row):
 - **Open**, **Show in folder**;
 - **Copy download link**;
 - **Download again**: the address is opened again in a new tab;
-- **Delete the file**: the file is deleted (it does not go to the recycle bin); the row stays and says so;
+- **Delete the file…**: after confirmation, Wren deletes the file without moving it to the trash. The row stays.
 - **Remove from the list**: the row goes, the file stays.
 
-A failed or cancelled download offers **Try again**. **Clear the list** takes every finished download off the list; the
-files stay where they are.
+A failed or cancelled download offers **Try again**. **Clear finished** removes finished downloads from the list.
+The files stay on disk. **Open folder** opens the download folder.
 
 The list survives a restart: the finished downloads are written to `downloads.txt` in the profile (state, times, size,
 address, path and name, one line each), up to `browser.download.list_max` of them. A file moved or deleted since shows
@@ -55,8 +55,8 @@ address, path and name, one line each), up to `browser.download.list_max` of the
 
 | Preference | Default | |
 |---|---|---|
-| `browser.download.ask` | `false` | Ask where to save each download (the Save dialog of Windows). Off: it goes at once to the folder below, under a free name. |
-| `browser.download.directory` | empty | The folder downloads go to; empty is the Downloads folder of Windows. |
+| `browser.download.ask` | `false` | Ask where to save each file. If off, Wren saves it in the download folder under an unused name. |
+| `browser.download.directory` | empty | Download folder. If empty, Wren uses the system Downloads folder. |
 | `browser.download.button` | `auto` | When the toolbar's button shows. |
 | `browser.download.list_max` | 200 | Finished downloads the list keeps, across restarts. |
 | `browser.download.max_bytes` | 0 | Largest download accepted; 0 is no limit. |

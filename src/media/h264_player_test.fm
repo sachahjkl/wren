@@ -1,0 +1,35 @@
+#+build linux, darwin
+#module media
+
+#import "base:target"
+#import "std:testing"
+#import "trame:config"
+
+@(test)
+media_h264_player_preserves_its_choice :: proc(t: ^testing.T) {
+	prefs := config.prefs_make()
+	defer config.prefs_destroy(&prefs)
+	register_prefs(&prefs)
+	key :: "media.h264.backend"
+	// A player without stores owns the real settings snapshot and starts no decoding threads.
+	first := player_create(nil, nil, settings_from_prefs(&prefs).player, nil, nil)
+	defer player_destroy(first)
+	testing.expect_value(t, first.settings.h264, H264_Backend.Auto)
+	#if target.OS == .Darwin {
+		testing.expect_value(t, config.set_from_string(&prefs, key, "videotoolbox", .User), config.Set_Error.None)
+		testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.System)
+		testing.expect(t, config.set_from_string(&prefs, key, "vaapi", .User) != .None)
+		testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.System)
+	} else {
+		testing.expect(t, config.set_from_string(&prefs, key, "videotoolbox", .User) != .None)
+	}
+	testing.expect_value(t, config.set_from_string(&prefs, key, "openh264", .User), config.Set_Error.None)
+	second := player_create(nil, nil, settings_from_prefs(&prefs).player, nil, nil)
+	defer player_destroy(second)
+	testing.expect_value(t, config.set_from_string(&prefs, key, "off", .User), config.Set_Error.None)
+	disabled := settings_from_prefs(&prefs)
+	testing.expect_value(t, disabled.player.h264, H264_Backend.Off)
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1.64001f", disabled), Support.No)
+	testing.expect_value(t, first.settings.h264, H264_Backend.Auto)
+	testing.expect_value(t, second.settings.h264, H264_Backend.Openh264)
+}

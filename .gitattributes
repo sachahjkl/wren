@@ -3,3 +3,5 @@
 * -text
 # cmd.exe wants CRLF batch files
 *.bat text eol=crlf
+# Preserve trailing spaces in Cisco's original license text.
+/native/media/OpenH264-BINARY_LICENSE.txt whitespace=-blank-at-eol

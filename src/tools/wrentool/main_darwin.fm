@@ -34,7 +34,8 @@ main :: proc() {
 	}
 	commands := []toolbox.Command {
 		{name = "build", usage = "<tool | lexbor | native | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:"}, run_with = build_tool, user = &project},
-		{name = "test", usage = "darwin [-Ui]: run the Apple Silicon tests and include native windows with -Ui", checked = true, positionals = 1, flags = {"Ui"}, run = test_tool},
+		{name = "fetch", usage = "openh264: install the Cisco OpenH264 codec for the current user", checked = true, positionals = 1, run = fetch_tool},
+		{name = "test", usage = "darwin [-Ui] [-CiscoOpenH264]: run Apple Silicon tests; opt in to native windows or a Cisco OpenH264 download", checked = true, positionals = 1, flags = {"Ui", "CiscoOpenH264"}, run = test_tool},
 		{name = "check-darwin", usage = "check the wrentool package for Apple Silicon", checked = true, run_with = check_tool, user = &project},
 		toolbox.finder_command("Wren", prepare_finder, validate_finder, cold_args = {"--profile", "{profile}"}),
 		{name = "installed-window", usage = "<png>: verify the startup page and controls in a WindowServer capture", checked = true, positionals = 1, run = check_installed_window},
@@ -42,6 +43,15 @@ main :: proc() {
 		{name = "--version", usage = "print the Wren source version", checked = true, run_with = print_version, user = &project},
 	}
 	toolbox.tool_main(project.name, commands, project.version_file)
+}
+
+@(private)
+fetch_tool :: proc(args: []string) -> cli.Exit {
+	if len(args) != 1 || args[0] != "openh264" {
+		_ = os.write_standard_error("wrentool fetch: use 'openh264' without flags on macOS\n")
+		return .Usage
+	}
+	return cli.Exit(deps.run_fetch(args))
 }
 
 @(private)
@@ -90,7 +100,7 @@ test_tool :: proc(args: []string) -> cli.Exit {
 		_ = os.write_standard_error("wrentool test: use 'darwin'\n")
 		return .Usage
 	}
-	return toolbox.ended(darwintests.run(toolbox.has_flag(args, "Ui")))
+	return toolbox.ended(darwintests.run(toolbox.has_flag(args, "Ui"), toolbox.has_flag(args, "CiscoOpenH264")))
 }
 
 @(private)

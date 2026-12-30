@@ -3,8 +3,10 @@
 #import "base:target"
 #import "std:memory"
 
-// Formula omits the media test files when another module imports media.
-@(private) PICTURE_DECODING :: target.OS == .Darwin || #defined(PICTURE_DECODING_TESTS)
+// Unix AVC uses surface and NAL validation. VideoToolbox alone uses the native pixel-buffer copy and queue.
+// Formula omits test files when another module imports media.
+@(private) PICTURE_DECODING :: target.OS == .Darwin || target.OS == .Linux || #defined(PICTURE_DECODING_TESTS)
+@(private) NATIVE_PICTURE_DECODING :: target.OS == .Darwin || #defined(PICTURE_DECODING_TESTS)
 
 // The decoder interfaces. A backend (Media Foundation on Windows) makes decoders for the tracks it supports; the player
 // only talks to these procedures. Decoders are not thread-safe: one thread drives each (the player's decode threads).
@@ -54,6 +56,9 @@ Pull_Result :: enum u8 {
 
 // A synchronous WebCodecs call cannot acquire a playback worker's native session.
 Video_Use :: enum { Playback, WebCodecs }
+
+// Each player keeps its own choice. System selects VideoToolbox on macOS.
+H264_Backend :: enum u8 { Auto, System, Openh264, Off }
 
 Video_Decoder :: struct {
 	impl:     rawptr,

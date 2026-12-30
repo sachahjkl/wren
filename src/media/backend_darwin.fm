@@ -16,6 +16,3 @@ com_thread_init_any :: proc() {}
 picture_codec :: proc(codec: Codec, usage: Video_Use) -> bool {
 	return usage == .Playback && (codec == .H264 || codec == .HEVC)
 }
-
-// VideoToolbox does not use a Linux library or its preferences.
-apply_h264_prefs :: proc(_: string, _: string) {}

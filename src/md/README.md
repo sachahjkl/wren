@@ -357,6 +357,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/e2e-windows-plan.md](infrastructure/e2e-windows-plan.md): Windows step coverage and page pixel scenario filters.
 - [infrastructure/formula-runtime.md](infrastructure/formula-runtime.md): typed style values, shared defaults and completed work.
 - [infrastructure/media-darwin.md](infrastructure/media-darwin.md): VideoToolbox, picture order, Metal input planes and CoreAudio output.
+- [infrastructure/media-linux.md](infrastructure/media-linux.md): startup publication and selection of the Linux H.264 decoder.
 - [infrastructure/media-windows.md](infrastructure/media-windows.md): Media Foundation interface receivers.
 - [infrastructure/opus-channels.md](infrastructure/opus-channels.md): Opus channel mapping, output order and seek state.
 - [infrastructure/page-darwin.md](infrastructure/page-darwin.md): route availability and local file truncation.

@@ -5,6 +5,7 @@ src/base/process_times_test.odin 1  # the system's count of a process's threads 
 src/browser/newtab_art_cache_test.fm 1  # The worker waits for the cache clear to release a queued write. A timeout fails the test.
 src/browser/platform_windows_test.odin 1  # poll of a flag set by the thread under test, bounded by one slot: what is checked is that thread's real wait
 src/browser/remote_eval_test.fm 2  # The storage worker and WebSocket client each require an explicit permit. A timeout fails the test.
+src/browser/settings_openh264_test_darwin.fm 1  # The installer signals its start and waits for the window to close. A missing signal fails the test.
 src/e2e/e2e.odin 3  # rest_until_frames and wait_at_rest turn the loop with nothing asking (rest_turns): wait_at_rest ends when the timers due within 500 ms have run with no frame, rest_until_frames on a count of frames
 src/e2e/process.odin 1  # wait_for: what another process does to the disk or the registry, looked at until it holds: nothing can run its loop
 src/host/dialog_test.odin 1  # poll of the state the dialog's own thread sets, bounded: what is checked is that thread's real answer

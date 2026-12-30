@@ -21,6 +21,13 @@ darwin_commands_refuse_unknown_selections :: proc(test: ^testing.T) {
 }
 
 @(test)
+darwin_openh264_fetch_refuses_other_selections_and_flags :: proc(test: ^testing.T) {
+	testing.expect_value(test, fetch_tool({"wasmtime"}), cli.Exit.Usage)
+	testing.expect_value(test, fetch_tool({"openh264", "-Force"}), cli.Exit.Usage)
+	testing.expect_value(test, fetch_tool({"openh264", "-Dest:elsewhere"}), cli.Exit.Usage)
+}
+
+@(test)
 darwin_build_checks_the_js_output_option :: proc(test: ^testing.T) {
 	testing.expect_value(test, build_tool({"js", "-out:"}, nil), cli.Exit.Usage)
 	testing.expect_value(test, build_tool({"native", "-out:custom/js"}, nil), cli.Exit.Usage)

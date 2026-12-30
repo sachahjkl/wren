@@ -1,5 +1,6 @@
 #module media
 
+#import "std:bytes"
 #import "std:memory"
 
 #if PICTURE_DECODING {
@@ -27,6 +28,10 @@
 		reorder:     int,
 		codec:       Codec,
 		extension_count: int,
+		avc_picture:     Avc_Picture,
+		avc_profile:     int,
+		avc_prefix_size, avc_prefix_count: int,
+		avc_format_changes: bool,
 	}
 
 	@(private)
@@ -88,10 +93,10 @@
 	}
 
 	@(private)
-	nal_parameter :: proc(codec: Codec, kind: Nal_Kind, unit: []u8) -> (Nal_Parameter, bool) {
+	nal_parameter :: proc(codec: Codec, kind: Nal_Kind, unit: []u8, avc_picture: ^Avc_Picture = nil) -> (Nal_Parameter, bool) {
 		parameter := Nal_Parameter {.kind}
 		if kind == .SPS {
-			if codec == .H264 do return nal_avc_sps(unit[1:])
+			if codec == .H264 do return nal_avc_sps(unit[1:], avc_picture)
 			return nal_hevc_sps(unit[2:])
 		}
 		if codec == .H264 {
@@ -150,7 +155,7 @@
 
 	@(private)
 	nal_config_units :: proc(config: []u8, position: ^int, count: int, codec: Codec, kind: Nal_Kind,
-		expected_type: int, parameters: ^Nal_Parameters) -> bool {
+		expected_type: int, parameters: ^Nal_Parameters, avc_record: ^Nal_Record = nil) -> bool {
 		// Every entry consumes at least a 16-bit length and a NAL header.
 		if count > (len(config) - position^) / 3 do return false
 
@@ -165,8 +170,21 @@
 			if actual != kind || (expected_type >= 0 && type_number != expected_type) do return false
 			if len(unit) <= (codec == .H264 ?1: 2) do return false
 			if kind == .SEI do continue
-			parameter, ok := nal_parameter(codec, kind, unit)
+			picture: Avc_Picture
+			parameter, ok := nal_parameter(codec, kind, unit, &picture)
 			if !ok || !nal_add(parameters, unit, parameter) do return false
+			if avc_record != nil {
+				// avcc_annexb_header includes every SPS and PPS entry, including repeats.
+				avc_record.avc_prefix_size  += len(START_CODE) + size
+				avc_record.avc_prefix_count += 1
+				if kind == .SPS {
+					if avc_record.avc_picture.profile == 0 {
+						avc_record.avc_picture = picture
+					} else if avc_record.avc_picture != picture {
+						avc_record.avc_format_changes = true
+					}
+				}
+			}
 		}
 
 		return true
@@ -180,13 +198,14 @@
 		if config[4] & 0xfc != 0xfc || config[5] & 0xe0 != 0xe0 do return false
 		record.length_size = int(config[4] & 3) + 1
 		profile := int(config[1])
+		record.avc_profile = profile
 		if !nal_avc_profile_supported(profile) do return false
 		position := NAL_AVCC_HEADER_SIZE
-		if !nal_config_units(config, &position, int(config[5] & 31), .H264, .SPS, -1, parameters) do return false
+		if !nal_config_units(config, &position, int(config[5] & 31), .H264, .SPS, -1, parameters, record) do return false
 		if position == len(config) do return false
 		count    := int(config[position])
 		position += 1
-		if !nal_config_units(config, &position, count, .H264, .PPS, -1, parameters) do return false
+		if !nal_config_units(config, &position, count, .H264, .PPS, -1, parameters, record) do return false
 		if position == len(config) do return true
 		// High-profile avcC may end after PPS in older files. Otherwise it has four fixed extension bytes.
 		extension_size :: 4
@@ -288,22 +307,28 @@
 	}
 
 	@(private)
-	nal_sample_valid :: proc(record: ^Nal_Record, data: []u8) -> bool {
+	nal_sample_valid :: proc(record: ^Nal_Record, data: []u8, avc_annexb: bool = false, annexb_size: ^int = nil) -> bool {
 		prefix := record.length_size
 		if (prefix != 1 && prefix != 2 && prefix != 4) || len(data) == 0 do return false
+		remaining_bytes := AVC_SOFTWARE_ACCESS_UNIT_BYTES - record.avc_prefix_size
+		remaining_units := AVC_SOFTWARE_ACCESS_UNIT_NALS - record.avc_prefix_count
+		if avc_annexb && len(data) > remaining_bytes do return false
 		position := 0
 
 		for position < len(data) {
-			if prefix > len(data) - position do return false
-			size := 0
-
-			for byte in data[position:position + prefix] { size = (size << 8) | int(byte) }
-
-			position += prefix
-			if size <= 0 || size > len(data) - position do return false
-			unit     := data[position:position + size]
-			position += size
-			kind, _  := nal_header(record.codec, unit)
+			unit := length_prefixed_nal(data, prefix, &position)
+			size := len(unit)
+			if size == 0 do return false
+			kind, type_number := nal_header(record.codec, unit)
+			if avc_annexb {
+				remaining_bytes -= len(START_CODE) + size
+				remaining_units -= 1
+				if remaining_bytes < 0 || remaining_units < 0 do return false
+				// Cisco accepts ordinary AVC slices, not data partitions or SPS extensions.
+				switch type_number {
+				case 2, 3, 4, 13: return false
+				}
+			}
 			switch kind {
 			case .Invalid: return false
 			case .VPS, .SPS, .PPS, .SPS_Extension:
@@ -317,9 +342,16 @@
 
 				if !found do return false
 			case .Other, .SEI:
+				// Parameter sets already passed the EBSP checks in nal_record.
+				// Annex B also recognizes the three-byte form of the start code.
+				if avc_annexb && bytes.index(unit, START_CODE[1:]) >= 0 do return false
 			}
 		}
 
+		// Exclude the reserved parameter prefix, which the caller only emits at a random access point.
+		if avc_annexb && annexb_size != nil {
+			annexb_size^ = AVC_SOFTWARE_ACCESS_UNIT_BYTES - record.avc_prefix_size - remaining_bytes
+		}
 		return true
 	}
 }

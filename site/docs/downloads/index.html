@@ -366,11 +366,11 @@ a menu (<strong>⋯</strong>, or a right click on the row):</p>
 <li><strong>Open</strong>, <strong>Show in folder</strong>;</li>
 <li><strong>Copy download link</strong>;</li>
 <li><strong>Download again</strong>: the address is opened again in a new tab;</li>
-<li><strong>Delete the file</strong>: the file is deleted (it does not go to the recycle bin); the row stays and says so;</li>
+<li><strong>Delete the file…</strong>: after confirmation, Wren deletes the file without moving it to the trash. The row stays.</li>
 <li><strong>Remove from the list</strong>: the row goes, the file stays.</li>
 </ul>
-<p>A failed or cancelled download offers <strong>Try again</strong>. <strong>Clear the list</strong> takes every finished download off the list; the
-files stay where they are.</p>
+<p>A failed or cancelled download offers <strong>Try again</strong>. <strong>Clear finished</strong> removes finished downloads from the list.
+The files stay on disk. <strong>Open folder</strong> opens the download folder.</p>
 <p>The list survives a restart: the finished downloads are written to <code>downloads.txt</code> in the profile (state, times, size,
 address, path and name, one line each), up to <code>browser.download.list_max</code> of them. A file moved or deleted since shows
 "Deleted or moved". Nothing running is written.</p>
@@ -378,8 +378,8 @@ address, path and name, one line each), up to <code>browser.download.list_max</c
 <div class="table-box"><table>
 <thead><tr><th>Preference</th><th>Default</th><th></th></tr></thead>
 <tbody>
-<tr><td><code>browser.download.ask</code></td><td><code>false</code></td><td>Ask where to save each download (the Save dialog of Windows). Off: it goes at once to the folder below, under a free name.</td></tr>
-<tr><td><code>browser.download.directory</code></td><td>empty</td><td>The folder downloads go to; empty is the Downloads folder of Windows.</td></tr>
+<tr><td><code>browser.download.ask</code></td><td><code>false</code></td><td>Ask where to save each file. If off, Wren saves it in the download folder under an unused name.</td></tr>
+<tr><td><code>browser.download.directory</code></td><td>empty</td><td>Download folder. If empty, Wren uses the system Downloads folder.</td></tr>
 <tr><td><code>browser.download.button</code></td><td><code>auto</code></td><td>When the toolbar's button shows.</td></tr>
 <tr><td><code>browser.download.list_max</code></td><td>200</td><td>Finished downloads the list keeps, across restarts.</td></tr>
 <tr><td><code>browser.download.max_bytes</code></td><td>0</td><td>Largest download accepted; 0 is no limit.</td></tr>

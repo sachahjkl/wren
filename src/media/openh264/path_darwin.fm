@@ -1,0 +1,10 @@
+#module openh264
+
+filepath :: #import "std:path"
+#import "std:strings"
+
+// HOME is supplied by the caller. Never resolve a relative path against the working directory.
+installed_path :: proc(home: string, allocator: Allocator = context.allocator) -> string {
+	if !filepath.is_absolute(home, syntax = .Native) || strings.index_byte(home, 0) >= 0 do return ""
+	return filepath.join(home, DIRECTORY, FILE_NAME, allocator = allocator, syntax = .Native)
+}

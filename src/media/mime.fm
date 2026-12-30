@@ -111,7 +111,7 @@ codec_of_string :: proc(c: string) -> Codec {
 codec_supported :: proc(c: Codec, s: Settings) -> bool {
 	switch c {
 	case .None, .VP8, .Vorbis, .AC3, .EAC3, .PCM: return false
-	case .H264: return backend_video_support(.H264).supported
+	case .H264: return backend_video_support(.H264, h264 = s.player.h264).supported
 	case .HEVC: return s.hevc && backend_video_support(.HEVC).supported
 	case .VP9: return s.vp9 && backend_video_support(.VP9).supported
 	case .AV1: return s.av1 && backend_video_support(.AV1).supported
@@ -150,7 +150,10 @@ type_support :: proc(type: string, s: Settings) -> Support {
 	for c, index in collections.to_slice(&t.codecs) {
 		if !codec_supported(c, s) do return .No
 		#if target.OS == .Darwin {
-			if picture_codec(c, .Playback) && !nal_codec_string_supported(t.codec_strings.data[index]) do return .No
+			if picture_codec(c, .Playback) && !nal_codec_string_supported(t.codec_strings.data[index], s.player.h264) do return .No
+		}
+		#if target.OS == .Linux {
+			if c == .H264 && !h264_codec_string_supported(t.codec_strings.data[index]) do return .No
 		}
 		#if target.OS != .Windows {
 			// Symphonia decodes AAC-LC, not every AAC object type that the demuxer identifies.

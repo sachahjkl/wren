@@ -3,6 +3,7 @@
 // Preferences of media playback (about:config, media.*). The page layer keeps a Settings in its page Settings; the
 // player reads its part when it is made.
 
+#import "base:target"
 config :: #import "trame:config"
 
 Autoplay_Policy :: enum u8 { Allow_Muted, Allow_All, Block }
@@ -36,7 +37,7 @@ Settings :: struct {
 	subtitle_lines: int, // most cue lines drawn at once (a runaway cue file cannot flood the layer)
 }
 
-MEDIA_PREFS := [36]config.Def {
+MEDIA_PREFS := [34]config.Def {
 	{name = "media.enabled", kind = .Bool, default = {b = true},
 		description = "Play <video> and <audio>. Off: media elements behave as ones with no supported source."},
 	{name = "media.hardware_decoding", kind = .Bool, default = {b = true},
@@ -83,10 +84,6 @@ MEDIA_PREFS := [36]config.Def {
 		description = "Threads of one video decoded in software (the built-in AV1 decoder). 0: half the processors, at least one."},
 	{name = "media.audio.backend", kind = .String, default = {s = "auto"}, choices = {"auto", "null"},
 		description = "Auto uses the default audio device through WASAPI on Windows, ALSA on Linux, or CoreAudio on macOS. If the device is unavailable, audio advances in silence. Null always uses silence."},
-	{name = "media.h264.backend", kind = .String, default = {s = "auto"}, choices = {"auto", "vaapi", "openh264", "off"},
-		description = "Select the Linux H.264 decoder: auto prefers VA-API and falls back to Cisco's OpenH264 binary; vaapi uses VA-API only; openh264 uses OpenH264 only; off disables H.264. Windows uses Media Foundation. macOS has no H.264 decoder."},
-	{name = "media.h264.openh264_path", kind = .String, default = {s = ""},
-		description = "Full path to Cisco's openh264 shared library (libopenh264.so) when it is not where the loader finds it by its soname. Empty: search the usual library paths. The binary must be Cisco's own (wrentool fetch openh264): the patent license covers only their builds, never a library compiled from source."},
 	{name = "media.software.vp9_fallback", kind = .Bool, default = {b = true},
 		description = "Decode VP9 in software (the built-in decoder) when the system has no VP9 decoder of its own (no Store extension). Off: VP9 then counts as unsupported and a page falls to another codec."},
 	{name = "media.software.av1_fallback", kind = .Bool, default = {b = true},
@@ -111,7 +108,10 @@ MEDIA_PREFS := [36]config.Def {
 		description = "Most subtitle cue lines drawn over a video at once, so that a cue file with thousands of overlapping cues cannot flood the subtitle layer."},
 }
 
-register_prefs :: proc(p: ^config.Prefs) { config.register(p, MEDIA_PREFS) }
+register_prefs :: proc(p: ^config.Prefs) {
+	config.register(p, MEDIA_PREFS)
+	#if target.OS != .Windows { config.register(p, H264_PREFS) }
+}
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	policy := Autoplay_Policy.Allow_Muted
@@ -121,7 +121,15 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	}
 	ms :: proc(f: f64) -> Time { return Time(f * 1e6) }
 	set_software_threads(int(config.int_of(p, "media.software.threads")))
-	apply_h264_prefs(config.string_of(p, "media.h264.backend"), config.string_of(p, "media.h264.openh264_path"))
+	h264 := H264_Backend.Auto
+	#if target.OS != .Windows {
+		backend := config.string_of(p, "media.h264.backend")
+		#if target.OS == .Darwin { if backend == H264_SYSTEM_NAME { h264 = .System } }
+		switch backend {
+		case "openh264": h264 = .Openh264
+		case "off": h264 = .Off
+		}
+	}
 	set_software_fallbacks(config.bool_of(p, "media.software.vp9_fallback"), config.bool_of(p, "media.software.av1_fallback"))
 	set_software_preferred(config.bool_of(p, "media.software.prefer_builtin"))
 	return Settings {
@@ -132,6 +140,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 			start_audio = ms(config.float_of(p, "media.audio.start_ms")),
 			audio_null  = config.string_of(p, "media.audio.backend") == "null",
 			prefer_gpu  = config.bool_of(p, "media.hardware_decoding"),
+			.h264,
 		},
 		autoplay        = policy,
 		progressive_max = int(config.int_of(p, "media.progressive.max_mb")) << 20,

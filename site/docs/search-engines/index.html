@@ -344,10 +344,11 @@ engine. The engines are a list the user edits; one of them is the default.</p>
 </tbody>
 </table></div>
 <h2 id="managing-them-aboutconfig-category-search"><a class="anchor" href="#managing-them-aboutconfig-category-search" aria-hidden="true">#</a>Managing them: about:config, category Search</h2>
-<p>The first row of the category lists the engines: badge, name, keyword, address. Per engine: <em>Make default</em> (the default
-shows a <em>Default</em> pill), <em>Edit</em>, move up or down (the order of every list that shows them), remove (not the last one).
-Under them: <em>Add a search engine</em> and <em>Restore the built-in engines (n)</em> (puts back the built-in engines the list lacks).
-Enter on the row opens the form of a new engine.</p>
+<p>The <strong>Search engines</strong> row lists each engine's badge, name, keyword and address. The default engine has a <strong>Default</strong> badge.
+Use <strong>Make default</strong>, <strong>Edit</strong>, <strong>Move up</strong>, <strong>Move down</strong> or <strong>Remove</strong> on an engine. The order applies to every engine list.
+<strong>Remove</strong> is unavailable when only one engine remains.</p>
+<p>Select <strong>Add search engine</strong> to open the form. <strong>Restore the built-in engines</strong> adds any missing built-in engines.
+The button shows the number of missing engines and is disabled when none are missing.</p>
 <p>The form: name, keyword (optional, one word: <code>@x</code> or <code>x</code>), address with <code>%s</code> where the words go
 (<code>https://example.com/search?q=%s</code>; the words are percent-encoded, spaces as <code>+</code>). Enter or <em>Add</em> / <em>Save</em> applies it,
 Escape or <em>Cancel</em> leaves it. Refused, with the reason under the form: no name, an address that is not <code>http(s)://</code>,

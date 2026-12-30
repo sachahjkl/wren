@@ -9,6 +9,7 @@ process :: #import "trame:process"
 #import "wb:host"
 #import "wb:installedlaunch"
 #import "wb:js"
+#import "wb:media"
 #import "wb:page"
 
 @(private)
@@ -96,6 +97,8 @@ startup_profile_state :: proc(app: ^App, owns_profile: bool, storage: ^page.Stor
 	return host.thread_call(proc(data: rawptr) {
 			load := (^Load)(data)
 			recovery_start(load.app, load.owns_profile)
+			#if target.OS == .Linux { media.prepare_openh264(&load.app.prefs) }
+			#if target.OS == .Darwin { _ = openh264_settings_check() }
 			views_prepare(load.app)
 			browser_toolkit_prepare(load.app)
 			dir := load.app.profile_dir if load.app.cfg.persist_profile else ""

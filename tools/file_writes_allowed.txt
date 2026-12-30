@@ -29,6 +29,7 @@ src/extensions/archive.odin 3  # the extensions' folders (the extensions' own ch
 src/host/shutdown.odin 1  # the log of the exit's steps, when one is asked for: the exit is the only work left
 src/httpcache/disk.odin 3  # the HTTP cache's own store: entries and index written by its own jobs, with its own recovery
 src/idb/file_unix.fm 2  # the IndexedDB storage worker exclusively creates new journals and temporary journal or checkpoint files, and atomically replaces checked store files
+src/media/openh264/install.fm 2  # The worker writes a verified codec in a private staging directory and removes that directory.
 src/net/record.odin 1  # diagnostic: a recording of the network a developer asks for
 src/page/cache_store.odin 3  # Cache API store: asynchronous write-behind worker writes/removes bodies and atomically replaces index.wcs off the UI thread
 src/page/fs_api.odin 1  # a site's own files (the File System API): the operation the site asked for, with the site's errors

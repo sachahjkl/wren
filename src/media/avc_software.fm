@@ -1,0 +1,87 @@
+#module media
+
+#if PICTURE_DECODING {
+	// OpenH264 2.6.0 CheckBsBuffer caps the complete Annex B input at MAX_ACCESS_UNIT_CAPACITY.
+	@(private)
+	AVC_SOFTWARE_ACCESS_UNIT_BYTES :: 0x6c0000
+	// Level 5.2 is the last entry in Cisco's ELevelIdc. Its MaxFS is Cisco's MAX_MB_SIZE.
+	@(private)
+	AVC_SOFTWARE_FRAME_MACROBLOCKS :: 36_864
+	// Use the NAL count ceiling of Cisco's ExpandBsLenBuffer, including the two parameter set slots.
+	@(private)
+	AVC_SOFTWARE_ACCESS_UNIT_NALS :: AVC_SOFTWARE_FRAME_MACROBLOCKS + 2
+
+	// H.264 Annex A, Table A-1: MaxFS. Keep the software limit separate from VideoToolbox.
+	@(private)
+	avc_software_frame_macroblocks :: proc(picture: Avc_Picture) -> int {
+		// Baseline and Main signal level 1b with level_idc 11 and constraint_set3_flag.
+		if picture.level == 11 && !nal_avc_high(picture.profile) && picture.constraints & NAL_AVC_CONSTRAINT_SET3 != 0 do return 99
+		switch picture.level {
+		case 9, 10: return 99
+		case 11, 12, 13, 20: return 396
+		case 21: return 792
+		case 22, 30: return 1620
+		case 31: return 3600
+		case 32: return 5120
+		case 40, 41: return 8192
+		case 42: return 8704
+		case 50: return 22080
+		case 51, 52: return AVC_SOFTWARE_FRAME_MACROBLOCKS
+		}
+		return 0
+	}
+
+	@(private)
+	avc_software_profile :: proc(profile: int) -> bool {
+		return profile == NAL_AVC_BASELINE || profile == NAL_AVC_MAIN || profile == NAL_AVC_HIGH
+	}
+
+	// The record borrows this track's avcC. This is eligibility for the single-thread Cisco decoder.
+	@(private)
+	avc_software_picture :: proc(record: ^Nal_Record, track: ^Track) -> (Avc_Picture, bool) {
+		if record.codec != .H264 || track.codec != .H264 || record.extension_count != 0 ||
+		record.bit_depth != PIXEL_BUFFER_NV12_DEPTH || record.avc_format_changes do return {}, false
+		if track.bit_depth != 0 && track.bit_depth != record.bit_depth do return {}, false
+		picture := record.avc_picture
+		if picture.profile != record.avc_profile || !avc_software_profile(picture.profile) do return {}, false
+		if !pixel_buffer_surface_valid(picture.coded) || !pixel_buffer_surface_valid(picture.visible) do return {}, false
+		container := [2]int {track.width, track.height}
+		// WebCodecs can omit both dimensions. Containers can already account for the SPS crop.
+		if container != ([2]int {}) && container != picture.coded && container != picture.visible do return {}, false
+
+		width  := picture.coded[0] / NAL_AVC_MACROBLOCK_SIDE
+		height := picture.coded[1] / NAL_AVC_MACROBLOCK_SIDE
+		frame_macroblocks := width * height
+		frame_limit       := avc_software_frame_macroblocks(picture)
+		// Annex A also limits each axis to sqrt(8 * MaxFS) macroblocks.
+		axis_factor :: 8
+		if frame_macroblocks > frame_limit || width * width > axis_factor * frame_limit ||
+		height * height > axis_factor * frame_limit do return {}, false
+
+		// Cisco's GetTargetRefListSize adds two work pictures to max_num_ref_frames in single-thread mode.
+		// Bound the logical I420 surface budget, in macroblocks. Native padding and auxiliary buffers are separate.
+		work_pictures :: 2
+		dpb_limit        := nal_avc_dpb_macroblocks(picture.profile, picture.constraints, picture.level)
+		pool_macroblocks := frame_macroblocks * (picture.references + work_pictures)
+		if pool_macroblocks > dpb_limit + work_pictures * frame_limit do return {}, false
+		if record.avc_prefix_size >= AVC_SOFTWARE_ACCESS_UNIT_BYTES ||
+		record.avc_prefix_count >= AVC_SOFTWARE_ACCESS_UNIT_NALS do return {}, false
+
+		// As on the native pixel-buffer path, explicit container fields override the stream's
+		// matrix, transfer and primaries. The decoded sample range follows the SPS.
+		if track.color.known {
+			picture.color.known = true
+			if track.color.coeffs != .Unspecified do picture.color.coeffs = track.color.coeffs
+			if track.color.transfer != .Unspecified do picture.color.transfer = track.color.transfer
+			if track.color.primaries != 0 && track.color.primaries != NAL_AVC_CICP_UNSPECIFIED {
+				picture.color.primaries = track.color.primaries
+			}
+		}
+		return picture, true
+	}
+
+	@(private)
+	avc_software_sample_valid :: proc(record: ^Nal_Record, data: []u8, annexb_size: ^int = nil) -> bool {
+		return record.codec == .H264 && nal_sample_valid(record, data, avc_annexb = true, annexb_size = annexb_size)
+	}
+}

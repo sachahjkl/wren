@@ -45,6 +45,7 @@ Player_Settings :: struct {
 	start_audio: Time, // audio queued before playback starts
 	audio_null:  bool, // play through the clocked null output
 	prefer_gpu:  bool,
+	h264:        H264_Backend,
 	late_drop:   Time, // pictures older than the clock by this much are dropped unseen
 }
 
@@ -843,7 +844,11 @@ video_thread :: proc(p: ^Player) {
 
 			if dec == nil {
 				track, next_track = next_track, {}
-				dec = p.maker.make != nil ?p.maker.make(p.maker.user, track, p.settings.prefer_gpu): backend_video_decoder(track, p.settings.prefer_gpu)
+				if p.maker.make != nil {
+					dec = p.maker.make(p.maker.user, track, p.settings.prefer_gpu)
+				} else {
+					dec = backend_video_decoder(track, p.settings.prefer_gpu, h264 = p.settings.h264)
+				}
 				if dec == nil { failure = .No_Video_Decoder; continue }
 				sync.mutex_lock(&p.mu)
 				if !p.quit && gen == p.seek_gen { p.stats.hardware, p.stats.decoder = dec.hardware, dec.name }

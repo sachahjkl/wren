@@ -1,0 +1,47 @@
+#+build linux
+#module media
+
+#import "std:strings"
+#import "std:testing"
+#import "trame:config"
+
+@(test)
+media_linux_h264_preferences :: proc(t: ^testing.T) {
+	prefs := config.prefs_make()
+	defer config.prefs_destroy(&prefs)
+	register_prefs(&prefs)
+	testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.Auto)
+	testing.expect(t, config.set_from_string(&prefs, "media.h264.backend", "vaapi", .User) != .None)
+	testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.Auto)
+	testing.expect_value(t, config.set_from_string(&prefs, "media.h264.backend", "openh264", .User), config.Set_Error.None)
+	testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.Openh264)
+	testing.expect_value(t, config.set_from_string(&prefs, "media.h264.backend", "off", .User), config.Set_Error.None)
+	testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.Off)
+	testing.expect_value(t, config.set_from_string(&prefs, "media.h264.backend", "auto", .User), config.Set_Error.None)
+	testing.expect_value(t, settings_from_prefs(&prefs).player.h264, H264_Backend.Auto)
+	testing.expect(t, strings.contains(H264_PREFS[1].description, "Restart Wren"))
+}
+
+@(test)
+media_linux_h264_capability :: proc(t: ^testing.T) {
+	for usage in ([2]Video_Use { .Playback, .WebCodecs }) {
+		for backend in ([2]H264_Backend { .System, .Off }) {
+			testing.expect_value(t, backend_video_support(.H264, usage, backend), Decoder_Support {})
+			testing.expect(t, backend_video_decoder({kind = .Video, codec = .H264}, true, usage, backend) == nil)
+		}
+	}
+
+	testing.expect(t, h264_codec_string_supported("avc1.640034"))
+	testing.expect(t, h264_codec_string_supported("avc1.640033"))
+	testing.expect(t, !h264_codec_string_supported("avc1.6e001f"), "High 10 uses a different decoder profile")
+	testing.expect(t, !h264_codec_string_supported("avc1.64003e"), "the software decoder limits the level")
+	testing.expect(t, !h264_codec_string_supported("avc1.6400"), "the codec string needs all three bytes")
+	settings := Settings {enabled = true, player = {h264 = .Off}}
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1.64001f", settings), Support.No)
+}
+
+@(test)
+media_linux_h264_unavailable_library :: proc(t: ^testing.T) {
+	testing.expect(t, openh264_load_linux("/dev/null/wren-openh264.so", nil).handle == nil)
+	testing.expect(t, openh264_load_linux("", {nil, "libc.so.6"}).handle == nil, "opening a library is not enough")
+}

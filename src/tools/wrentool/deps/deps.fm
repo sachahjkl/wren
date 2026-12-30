@@ -92,7 +92,13 @@ run_fetch :: proc(args: []string) -> int {
 	case "wasmtime": done = fetch_wasmtime(o)
 	case "d3d12": done = fetch_d3d12(o)
 	case "openh264":
-		#if target.OS == .Darwin { done = fail(o, "OpenH264 is not fetched on macOS") }
+		#if target.OS == .Darwin {
+			if len(args) != 1 {
+				_ = os.write_standard_error("wrentool fetch: use 'openh264' without flags on macOS\n")
+				return 2
+			}
+			done = fetch_installed_openh264(os.get_env("HOME", context.temp_allocator))
+		}
 		else { done = fetch_openh264(o) }
 	case "emoji": done = fetch_emoji(o)
 	case "tracy": done = fetch_tracy(o)

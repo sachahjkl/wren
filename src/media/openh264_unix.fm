@@ -1,0 +1,414 @@
+#+build linux, darwin
+#module media
+
+#import "base:target"
+#import "std:collections"
+#import "std:memory"
+#import "std:sys/posix"
+#import "wb:base"
+
+// The C export WelsCreateDecoder returns a C++ object. Keep the vtable slots in codec_api.h order.
+
+@(private)
+Openh264_Vtable :: struct {
+	Initialize:         proc "c" (self: rawptr, param: ^SDecodingParam) -> i32,
+	Uninitialize:       proc "c" (self: rawptr) -> i32,
+	DecodeFrame:        rawptr, // (deprecated, unused: its slot comes before DecodeFrameNoDelay all the same)
+	DecodeFrameNoDelay: proc "c" (self: rawptr, src: [^]u8, src_len: i32, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
+	DecodeFrame2:       rawptr,
+	FlushFrame:         proc "c" (self: rawptr, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
+	DecodeParser:       rawptr,
+	DecodeFrameEx:      rawptr,
+	SetOption: proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
+	GetOption: proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
+}
+
+@(private)
+SDecodingParam :: struct {
+	pFileNameRestructed: cstring,
+	uiCpuLoad:       u32,
+	uiTargetDqLayer: u8,
+	eEcActiveIdc:    i32,
+	bParseOnly:      bool, // a C++ bool: one byte
+	sVideoProperty:  SVideoProperty,
+}
+
+@(private)
+SVideoProperty :: struct { size: u32, eVideoBsType: i32 }
+
+// The OpenH264 2.x 64-bit ABI includes unused vtable slots and padding before the timestamps and plane pointers.
+@(private = "file") OPENH264_SLOT_BYTES :: size_of(rawptr)
+@(private = "file") OPENH264_NO_DELAY_SLOT :: 3 // Initialize, Uninitialize, DecodeFrame, then DecodeFrameNoDelay
+@(private = "file") OPENH264_FLUSH_SLOT :: 5 // DecodeFrame2 precedes FlushFrame.
+@(private = "file") OPENH264_SET_OPTION_SLOT :: 8 // DecodeParser and DecodeFrameEx precede SetOption.
+@(private = "file") OPENH264_BUFFER_INFO_BYTES :: 72
+@(private = "file") OPENH264_DECODING_PARAM_BYTES :: 32
+#assert(offset_of(Openh264_Vtable, DecodeFrameNoDelay) == OPENH264_NO_DELAY_SLOT * OPENH264_SLOT_BYTES)
+#assert(offset_of(Openh264_Vtable, FlushFrame) == OPENH264_FLUSH_SLOT * OPENH264_SLOT_BYTES)
+#assert(offset_of(Openh264_Vtable, SetOption) == OPENH264_SET_OPTION_SLOT * OPENH264_SLOT_BYTES)
+#assert(size_of(SBufferInfo) == OPENH264_BUFFER_INFO_BYTES)
+#assert(size_of(SDecodingParam) == OPENH264_DECODING_PARAM_BYTES)
+
+@(private)
+SSysMEMBuffer :: struct {
+	iWidth:  i32,
+	iHeight: i32,
+	iFormat: i32,
+	iStride: [2]i32,
+}
+
+@(private)
+SBufferInfo :: struct {
+	iBufferStatus:     i32, // 1: a frame is ready in the output pointers
+	uiInBsTimeStamp:   u64,
+	uiOutYuvTimeStamp: u64,
+	UsrData: SSysMEMBuffer, // The software decoder writes the system-memory description.
+	pDst:    [3][^]u8, // The decoder reports its plane pointers here and in the output argument.
+}
+
+@(private = "file") DECODING_STATE_ERROR_FREE :: 0 // Any decoding error flag invalidates the access unit.
+@(private = "file") VIDEO_BITSTREAM_AVC :: 0 // codec_app_def.h: decode an AVC stream without SVC extensions.
+@(private = "file") ERROR_CON_DISABLE :: 0 // A concealed picture cannot account for the original access unit.
+
+@(private)
+Openh264_Lib :: struct {
+	handle:  posix.Symbol_Table,
+	create:  proc "c" (out: ^rawptr) -> i32,
+	destroy: proc "c" (dec: rawptr),
+}
+
+@(private = "file") OPENH264_LABEL_LIMIT :: NAL_REORDER_LIMIT + 1 // The DPB plus the current access unit.
+@(private = "file") OPENH264_END_OF_STREAM :: 1 // DECODER_OPTION_END_OF_STREAM takes a C int.
+@(private = "file") OPENH264_END_OF_STREAM_ENABLED :: i32(1)
+@(private = "file") OPENH264_FRAME_READY :: 1 // SBufferInfo.iBufferStatus marks valid output.
+@(private = "file") OPENH264_I420 :: 23 // codec_def.h: videoFormatI420.
+@(private = "file") OPENH264_CHROMA_STEP :: 2 // One chroma sample per two luma samples on each axis.
+@(private = "file") OPENH264_UV_COMPONENTS :: 2 // NV12 stores one Cb and one Cr byte per pair.
+@(private = "file") OPENH264_ALL_LAYERS :: 0xff // SDecodingParam: accept the highest available layer.
+@(private = "file") OPENH264_OUTPUT_FORMAT :: Pixel_Format.NV12 #if target.OS == .Darwin else Pixel_Format.I420
+#assert(AVC_SOFTWARE_ACCESS_UNIT_BYTES <= max(i32)) // DecodeFrameNoDelay takes a C int byte count.
+
+@(private = "file")
+Openh264_Phase :: enum { Keyframe, Decoding, Draining, Drained, Failed }
+
+@(private = "file")
+Openh264_Label :: struct { number: u64, pts, duration: Time }
+
+@(private)
+Openh264_Decoder :: struct {
+	interface:    Video_Decoder,
+	library:      Openh264_Lib,
+	owns_library: bool,
+	dec:    rawptr,
+	vt:     ^Openh264_Vtable,
+	track:  Track,
+	record: Nal_Record, // The parameter views borrow the cloned configuration.
+	avc_picture: Avc_Picture,
+	prefix:      collections.Array(u8),
+	scratch:     collections.Array(u8),
+	phase:       Openh264_Phase,
+	labels:      [OPENH264_LABEL_LIMIT]Openh264_Label,
+	last_number: u64,
+	picture:     Video_Frame,
+}
+
+@(private)
+openh264_bind :: proc(handle: posix.Symbol_Table) -> (Openh264_Lib, bool) {
+	if handle == nil do return {}, false
+	create  := posix.dlsym(handle, "WelsCreateDecoder")
+	destroy := posix.dlsym(handle, "WelsDestroyDecoder")
+	if create == nil || destroy == nil do return {}, false
+	return {
+		.handle,
+		create  = transmute(proc "c" (out: ^rawptr) -> i32)(create),
+		destroy = transmute(proc "c" (dec: rawptr))(destroy),
+	}, true
+}
+
+@(private)
+openh264_decoder :: proc(track: Track, library: Openh264_Lib, owns_library: bool) -> ^Video_Decoder {
+	opened := false
+	defer if !opened && owns_library && library.handle != nil { posix.dlclose(library.handle) }
+	if library.create == nil || library.destroy == nil || track.kind != .Video || track.codec != .H264 ||
+	len(track.config) > MP4_LIMITS_DEFAULT.max_box_bytes do return nil
+
+	allocator := base.process_allocator()
+	state     := memory.new(Openh264_Decoder, allocator) or_else nil
+	if state == nil do return nil
+	state.library = library
+	state.track   = track_clone(track)
+	state.prefix  = collections.array_make(u8, allocator = allocator)
+	state.scratch = collections.array_make(u8, allocator = allocator)
+	state.interface = {
+		impl = state, name = "H.264 (openh264)",
+		push = openh264_push, pull = openh264_pull,
+		flush = openh264_flush, drain = openh264_drain, destroy = openh264_destroy,
+	}
+	defer if !opened { openh264_destroy(&state.interface) }
+
+	record := &state.record
+	if len(state.track.config) != len(track.config) || len(state.track.codec_string) != len(track.codec_string) ||
+	len(state.track.language) != len(track.language) || !nal_record(state.track, record) do return nil
+	picture, supported := avc_software_picture(record, &state.track)
+	if !supported do return nil
+	state.avc_picture = picture
+
+	// Use the checked SPS and PPS views. OpenH264 does not consume SPS extensions for I420.
+	if collections.array_reserve(&state.prefix, record.avc_prefix_size) != .None do return nil
+	start_code := START_CODE
+
+	for index in 0..<record.count {
+		unit := ([^]u8)(record.parameters[index])
+		if collections.append_slice(&state.prefix, start_code) != .None ||
+		collections.append_slice(&state.prefix, unit[:record.sizes[index]]) != .None do return nil
+	}
+
+	opened = openh264_open(state)
+	if !opened do return nil
+	state.owns_library = owns_library
+	return &state.interface
+}
+
+@(private = "file")
+openh264_open :: proc(state: ^Openh264_Decoder) -> bool {
+	decoder: rawptr
+	status := state.library.create(&decoder)
+	if decoder == nil do return false
+	ready := false
+	defer if !ready { state.library.destroy(decoder) }
+	if status != DECODING_STATE_ERROR_FREE do return false
+
+	// ISVCDecoder points at its vtable pointer on both Unix targets.
+	table := (^^Openh264_Vtable)(decoder)^
+	if table == nil || table.Initialize == nil || table.Uninitialize == nil || table.DecodeFrameNoDelay == nil ||
+	table.FlushFrame == nil || table.SetOption == nil do return false
+	parameters := SDecodingParam {
+		uiTargetDqLayer = OPENH264_ALL_LAYERS,
+		eEcActiveIdc    = ERROR_CON_DISABLE,
+		sVideoProperty  = {size = size_of(SVideoProperty), eVideoBsType = VIDEO_BITSTREAM_AVC},
+	}
+	if table.Initialize(decoder, &parameters) != DECODING_STATE_ERROR_FREE do return false
+	state.dec, state.vt = decoder, table
+	ready = true
+	return true
+}
+
+@(private = "file")
+openh264_close :: proc(state: ^Openh264_Decoder) -> bool {
+	if state.dec == nil do return true
+	status := state.vt.Uninitialize(state.dec)
+	state.library.destroy(state.dec)
+	state.dec, state.vt = nil, nil
+	return status == DECODING_STATE_ERROR_FREE
+}
+
+@(private = "file")
+openh264_label :: proc(state: ^Openh264_Decoder, number: u64) -> ^Openh264_Label {
+	for &label in state.labels {
+		if label.number == number do return &label
+	}
+
+	return nil
+}
+
+@(private = "file")
+openh264_submit :: proc(state: ^Openh264_Decoder, sample: ^Sample, idr: bool, annexb_size: int) -> bool {
+	slot := openh264_label(state, 0)
+	if slot == nil || state.last_number == max(u64) do return false
+	collections.clear(&state.scratch)
+	prefix: []u8
+	if idr { prefix = collections.to_slice(&state.prefix) }
+	// Validation measured the converted sample and reserved space for the parameter sets.
+	if annexb_size <= 0 || annexb_size > AVC_SOFTWARE_ACCESS_UNIT_BYTES - len(prefix) do return false
+	size := len(prefix) + annexb_size
+	if collections.array_reserve(&state.scratch, size) != .None ||
+	!length_to_annexb(sample.data, state.record.length_size, prefix, &state.scratch) ||
+	state.scratch.count != size do return false
+
+	state.last_number += 1
+	slot^        = {state.last_number, sample.pts, sample.duration}
+	access_unit := collections.to_slice(&state.scratch)
+	planes: [3][^]u8
+	info   := SBufferInfo {uiInBsTimeStamp = slot.number}
+	status := state.vt.DecodeFrameNoDelay(state.dec, raw_data(access_unit), i32(len(access_unit)), &planes, &info)
+	if status != DECODING_STATE_ERROR_FREE do return false
+	return info.iBufferStatus == 0 || openh264_take(state, planes, info)
+}
+
+@(private)
+openh264_push :: proc(decoder: ^Video_Decoder, sample: ^Sample) -> bool {
+	state := (^Openh264_Decoder)(decoder.impl)
+	if state.picture.release != nil || state.phase == .Draining do return false
+	if state.phase == .Failed do return true
+	annexb_size: int
+	if sample == nil || !avc_software_sample_valid(&state.record, sample.data, &annexb_size) {
+		state.phase = .Failed
+		return true
+	}
+	idr := h264_has_idr(sample.data, state.record.length_size)
+	if !idr && (state.phase != .Decoding || .Keyframe in sample.flags) {
+		state.phase = .Failed
+		return true
+	}
+	if state.phase == .Drained && (!openh264_close(state) || !openh264_open(state)) {
+		state.phase = .Failed
+		return true
+	}
+	state.phase = .Decoding
+	if !openh264_submit(state, sample, idr, annexb_size) { state.phase = .Failed }
+	return true
+}
+
+@(private = "file")
+openh264_take :: proc(state: ^Openh264_Decoder, planes: [3][^]u8, info: SBufferInfo) -> bool {
+	if info.iBufferStatus != OPENH264_FRAME_READY || info.uiOutYuvTimeStamp == 0 do return false
+	label := openh264_label(state, info.uiOutYuvTimeStamp)
+	if label == nil do return false
+	buffer := info.UsrData
+	if buffer.iFormat != OPENH264_I420 || planes != info.pDst do return false
+	surface := [2]int {int(buffer.iWidth), int(buffer.iHeight)}
+	// Cisco has already moved the plane origins and reduced the dimensions to the visible SPS rectangle.
+	if surface != state.avc_picture.visible do return false
+	picture := Video_Frame {
+		pts = label.pts, duration = label.duration, format = OPENH264_OUTPUT_FORMAT, .surface,
+		width = surface[0], height = surface[1], color = state.avc_picture.color, rotation = state.track.rotation,
+	}
+	strides := [3]int {int(buffer.iStride[0]), int(buffer.iStride[1]), int(buffer.iStride[1])}
+	if !openh264_copy_planes(picture, planes, strides, &state.picture) do return false
+	label^ = {}
+	return true
+}
+
+@(private)
+openh264_copy_planes :: proc(picture: Video_Frame, source: [3][^]u8, strides: [3]int, frame: ^Video_Frame) -> bool {
+	if !pixel_buffer_surface_valid(picture.surface) || (picture.format != .I420 && picture.format != .NV12) do return false
+	width, height   := picture.surface[0], picture.surface[1]
+	chroma_width    := (width + OPENH264_CHROMA_STEP - 1) / OPENH264_CHROMA_STEP
+	chroma_height   := (height + OPENH264_CHROMA_STEP - 1) / OPENH264_CHROMA_STEP
+	widths, heights := [3]int {width, chroma_width, chroma_width}, [3]int {height, chroma_height, chroma_height}
+
+	for plane, index in source {
+		if plane == nil || strides[index] < widths[index] do return false
+		last_row := heights[index] - 1
+		if last_row > 0 && strides[index] > (max(int) - widths[index]) / last_row do return false
+	}
+
+	luma_size, chroma_size := width * height, chroma_width * chroma_height
+	data, err := memory.allocate_bytes_non_zeroed(luma_size + OPENH264_UV_COMPONENTS * chroma_size, allocator = base.process_allocator())
+	if err != .None do return false
+	copied        := picture
+	copied.planes  = {data[:luma_size], data[luma_size:luma_size + chroma_size], data[luma_size + chroma_size:]}
+	copied.strides = widths
+	copied.release = openh264_frame_release
+	if picture.format == .NV12 {
+		copied.planes  = {data[:luma_size], data[luma_size:]}
+		copied.strides = {width, OPENH264_UV_COMPONENTS * chroma_width}
+	}
+
+	for plane, index in source {
+		if index > 0 && picture.format == .NV12 do break
+		bytes := widths[index]
+
+		for row in 0..<heights[index] {
+			from, to := row * strides[index], row * bytes
+			copy(copied.planes[index][to:to + bytes], plane[from:from + bytes])
+		}
+	}
+
+	if picture.format == .NV12 {
+		for row in 0..<chroma_height {
+			cb := source[1][row * strides[1]:]
+			cr := source[2][row * strides[2]:]
+			uv := copied.planes[1][row * copied.strides[1]:]
+
+			for column in 0..<chroma_width {
+				offset        := column * OPENH264_UV_COMPONENTS
+				uv[offset]     = cb[column]
+				uv[offset + 1] = cr[column]
+			}
+		}
+	}
+
+	frame^ = copied
+	return true
+}
+
+@(private = "file")
+openh264_frame_release :: proc(frame: ^Video_Frame) {
+	total := len(frame.planes[0]) + len(frame.planes[1]) + len(frame.planes[2])
+	memory.free(raw_data(frame.planes[0])[:total], base.process_allocator())
+}
+
+@(private)
+openh264_pull :: proc(decoder: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
+	state := (^Openh264_Decoder)(decoder.impl)
+	if state.picture.release != nil {
+		out^, state.picture = state.picture, {}
+		return .Frame
+	}
+	if state.phase == .Failed do return .Error
+	if state.phase != .Draining do return .Need_Input
+
+	// One native call per pull. Each returned picture must remove one unique label.
+	planes: [3][^]u8
+	info: SBufferInfo
+	status := state.vt.FlushFrame(state.dec, &planes, &info)
+	if status == DECODING_STATE_ERROR_FREE {
+		if info.iBufferStatus != 0 {
+			if openh264_take(state, planes, info) {
+				out^, state.picture = state.picture, {}
+				return .Frame
+			}
+		} else {
+			empty := true
+
+			for label in state.labels {
+				if label.number != 0 { empty = false; break }
+			}
+
+			if empty {
+				state.phase = .Drained
+				return .Need_Input
+			}
+		}
+	}
+	state.phase = .Failed
+	return .Error
+}
+
+@(private)
+openh264_drain :: proc(decoder: ^Video_Decoder) {
+	state := (^Openh264_Decoder)(decoder.impl)
+	switch state.phase {
+	case .Keyframe: state.phase = .Drained
+	case .Decoding:
+		end_of_stream := OPENH264_END_OF_STREAM_ENABLED
+		if state.vt.SetOption(state.dec, OPENH264_END_OF_STREAM, &end_of_stream) == DECODING_STATE_ERROR_FREE {
+			state.phase = .Draining
+		} else {
+			state.phase = .Failed
+		}
+	case .Draining, .Drained, .Failed:
+	}
+}
+
+@(private = "file")
+openh264_flush :: proc(decoder: ^Video_Decoder) {
+	state := (^Openh264_Decoder)(decoder.impl)
+	frame_release(&state.picture)
+	state.labels = {}
+	state.phase  = .Keyframe
+	if !openh264_close(state) || !openh264_open(state) { state.phase = .Failed }
+}
+
+@(private = "file")
+openh264_destroy :: proc(decoder: ^Video_Decoder) {
+	state := (^Openh264_Decoder)(decoder.impl)
+	frame_release(&state.picture)
+	_ = openh264_close(state)
+	if state.owns_library && state.library.handle != nil { posix.dlclose(state.library.handle) }
+	track_destroy(&state.track)
+	collections.destroy(&state.prefix)
+	collections.destroy(&state.scratch)
+	memory.free_ptr(state, base.process_allocator())
+}

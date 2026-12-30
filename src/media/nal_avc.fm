@@ -13,6 +13,25 @@
 	@(private)
 	NAL_AVC_HIGH_10 :: 110
 
+	// A progressive 4:2:0 macroblock spans 16 luma pixels. Crop offsets count chroma samples.
+	@(private)
+	NAL_AVC_MACROBLOCK_SIDE :: 16
+	@(private = "file")
+	NAL_AVC_CROP_UNIT :: 2
+	@(private)
+	NAL_AVC_CICP_UNSPECIFIED :: u8(2)
+	@(private)
+	NAL_AVC_CONSTRAINT_SET3 :: 0x10 // Bit 4 in the constraint byte.
+
+	@(private)
+	Avc_Picture :: struct {
+		profile, level, constraints: int,
+		coded, visible, crop:        [2]int,
+		color:       Color_Info,
+		color_codes: [3]u8, // Compare the CICP values before Color_Info maps them to renderer enums.
+		references, buffering, reorder: int,
+	}
+
 	@(private)
 	nal_avc_high :: proc(profile: int) -> bool {
 		return profile == NAL_AVC_HIGH || profile == NAL_AVC_HIGH_10
@@ -27,8 +46,7 @@
 	nal_avc_dpb_macroblocks :: proc(profile, constraints, level: int) -> int {
 		// H.264 Annex A, Table A-1: MaxDpbMbs. Level 1b is signalled as 1.1 + constraint_set3
 		// for Baseline, Main and Extended, or as level_idc 9 in the High family.
-		constraint_set3 :: 0x10
-		if level == 11 && !nal_avc_high(profile) && constraints & constraint_set3 != 0 do return 396
+		if level == 11 && !nal_avc_high(profile) && constraints & NAL_AVC_CONSTRAINT_SET3 != 0 do return 396
 		switch level {
 		case 9, 10: return 396
 		case 11: return 900
@@ -62,14 +80,24 @@
 	}
 
 	@(private)
-	nal_avc_vui :: proc(reader: ^Nal_Bits, dpb, references, inferred: int) -> int {
+	nal_avc_vui :: proc(reader: ^Nal_Bits, dpb: int, picture: ^Avc_Picture) {
 		if nal_flag(reader) { // aspect_ratio_info_present_flag
 			if nal_bits(reader, 8) == 255 { nal_skip(reader, 2 * 16) } // Extended_SAR carries u(16) width and height.
 		}
 		if nal_flag(reader) { nal_skip(reader, 1) } // overscan
 		if nal_flag(reader) {
-			nal_skip(reader, 4) // video_format and video_full_range_flag
-			if nal_flag(reader) { nal_skip(reader, 3 * 8) } // primaries, transfer and matrix codes
+			nal_skip(reader, 3) // video_format
+			picture.color.full_range = nal_flag(reader)
+			picture.color.known      = true
+			if nal_flag(reader) {
+				primaries := u8(nal_bits(reader, 8))
+				transfer  := u8(nal_bits(reader, 8))
+				matrix    := u8(nal_bits(reader, 8))
+				picture.color_codes    = {primaries, transfer, matrix}
+				picture.color.coeffs   = h273_matrix(matrix)
+				picture.color.transfer = h273_transfer(transfer)
+				if primaries != NAL_AVC_CICP_UNSPECIFIED { picture.color.primaries = primaries }
+			}
 		}
 		if nal_flag(reader) {
 			_ = nal_ue(reader, 5) // Chroma sample location type is in 0..5.
@@ -82,20 +110,19 @@
 		if vcl_hrd { nal_avc_hrd(reader) }
 		if nal_hrd || vcl_hrd { nal_skip(reader, 1) } // low_delay_hrd_flag
 		nal_skip(reader, 1) // pic_struct_present_flag
-		if !nal_flag(reader) do return inferred // bitstream_restriction_flag
+		if !nal_flag(reader) do return // bitstream_restriction_flag
 		nal_skip(reader, 1) // motion_vectors_over_pic_boundaries_flag
 
 		// The four motion/size restriction elements are bounded by 16 in VUI semantics.
 		for _ in 0..<4 { _ = nal_ue(reader, 16) }
 
-		reorder   := nal_ue(reader, dpb)
-		buffering := nal_ue(reader, dpb)
-		if buffering < references || reorder > buffering { reader.failed = true }
-		return reorder
+		picture.reorder   = nal_ue(reader, dpb)
+		picture.buffering = nal_ue(reader, dpb)
+		if picture.buffering < picture.references || picture.reorder > picture.buffering { reader.failed = true }
 	}
 
 	@(private)
-	nal_avc_sps :: proc(data: []u8) -> (Nal_Parameter, bool) {
+	nal_avc_sps :: proc(data: []u8, picture: ^Avc_Picture = nil) -> (Nal_Parameter, bool) {
 		reader      := Nal_Bits {.data}
 		profile     := int(nal_bits(&reader, 8))
 		constraints := int(nal_bits(&reader, 8))
@@ -148,20 +175,28 @@
 		if width > max_macroblocks / height do return {}, false
 		dpb := min(NAL_REORDER_LIMIT, max_macroblocks / (width * height))
 		if references > dpb do return {}, false
+		info := Avc_Picture {
+			.profile, .level, .constraints, .references, buffering = dpb, reorder = dpb,
+			coded       = {width * NAL_AVC_MACROBLOCK_SIDE, height * NAL_AVC_MACROBLOCK_SIDE},
+			color_codes = {NAL_AVC_CICP_UNSPECIFIED, NAL_AVC_CICP_UNSPECIFIED, NAL_AVC_CICP_UNSPECIFIED},
+		}
+		info.visible = info.coded
 		nal_skip(&reader, 1) // direct_8x8_inference_flag
 		if nal_flag(&reader) {
-			// One progressive 4:2:0 crop unit is two pixels. Each macroblock spans eight crop units.
-			crop_units_per_macroblock :: 8
-			horizontal := nal_ue(&reader) + nal_ue(&reader)
-			vertical   := nal_ue(&reader) + nal_ue(&reader)
-			if horizontal >= width * crop_units_per_macroblock || vertical >= height * crop_units_per_macroblock do return {}, false
+			left        := nal_ue(&reader, info.coded[0] / NAL_AVC_CROP_UNIT) * NAL_AVC_CROP_UNIT
+			right       := nal_ue(&reader, info.coded[0] / NAL_AVC_CROP_UNIT) * NAL_AVC_CROP_UNIT
+			top         := nal_ue(&reader, info.coded[1] / NAL_AVC_CROP_UNIT) * NAL_AVC_CROP_UNIT
+			bottom      := nal_ue(&reader, info.coded[1] / NAL_AVC_CROP_UNIT) * NAL_AVC_CROP_UNIT
+			info.crop    = {left, top}
+			info.visible = {info.coded[0] - left - right, info.coded[1] - top - bottom}
+			if info.visible[0] <= 0 || info.visible[1] <= 0 do return {}, false
 		}
 		// E.2.1: without a restriction, infer MaxDpbFrames, or zero for constrained High profiles.
-		result.reorder = dpb
-		constraint_set3 :: 0x10
-		if nal_avc_high(profile) && constraints & constraint_set3 != 0 { result.reorder = 0 }
-		if nal_flag(&reader) { result.reorder = nal_avc_vui(&reader, dpb, references, result.reorder) }
+		if nal_avc_high(profile) && constraints & NAL_AVC_CONSTRAINT_SET3 != 0 { info.reorder = 0 }
+		if nal_flag(&reader) { nal_avc_vui(&reader, dpb, &info) }
 		nal_finish(&reader)
+		result.reorder = info.reorder
+		if picture != nil && !reader.failed { picture^ = info }
 		return result, !reader.failed
 	}
 }

@@ -326,13 +326,8 @@ media/av1_soft.fm software_av1 process  # ... the software AV1 decoder is on
 media/av1_soft.fm software_preferred process  # ... before the system's
 media/backend_test.fm test_open_attempts test
 media/backend_test.fm test_device_output test
-media/h264_linux.fm h264_backend process  # the H.264 decoder of the process
-media/h264_linux.fm h264_openh264_path process  # ... the library a preference names
-media/h264_linux.fm h264_openh264_path_len process  # ... its length
-media/h264_linux.fm h264_path_mu process  # ... its lock
-media/h264_linux.fm openh264_lib process  # a library of the system, loaded once
-media/h264_linux.fm openh264_once process  # ... once
-media/h264_linux.fm openh264_ok process  # ... it loaded
+media/h264_linux.fm openh264_lib process  # The worker binds the library once for all Linux decoders.
+media/h264_linux.fm openh264_state process  # Readers test publication without waiting for the worker.
 media/mf_com_windows.fm MF_MT_MAJOR_TYPE const  # a table
 media/mf_com_windows.fm MF_MT_SUBTYPE const  # a table
 media/mf_com_windows.fm MF_MT_FRAME_SIZE const  # a table
@@ -378,10 +373,8 @@ media/mf_video_windows.fm IID_IMF2DBuffer const  # a table
 media/player.fm live_mu process  # the players not freed yet in the process (players_settle): its lock
 media/player.fm live_cv process  # ... what players_settle waits on
 media/player.fm live_count process  # ... their count: a player outlives its owner until its threads end
+media/openh264/install_darwin.fm verified_installation process  # The worker publishes the result of checking the user's shared codec.
 media/settings.fm MEDIA_PREFS const  # a table
-media/vaapi_linux.fm vaapi_lib process  # a library of the system, loaded once
-media/vaapi_linux.fm vaapi_once process  # ... once
-media/vaapi_linux.fm vaapi_h264 process  # ... the GPU decodes H.264
 media/wasapi_windows.fm mono_ns.freq process  # the performance counter's frequency, read once (the same for every thread)
 media/wasapi_windows.fm CLSID_MMDeviceEnumerator const  # a table
 media/wasapi_windows.fm IID_IMMDeviceEnumerator const  # a table

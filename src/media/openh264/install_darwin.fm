@@ -1,0 +1,92 @@
+#module openh264
+
+#import "base:intrinsics"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:sys/darwin"
+time :: #import "std:temporal"
+
+// The versioned installation belongs to this user. All windows and playback workers see the same file.
+@(private)
+verified_installation: bool
+
+// A synchronous capability query must not load a library or read the file.
+available :: proc() -> bool { return intrinsics.atomic_load(&verified_installation) }
+
+// Call from a worker or CLI. Opening Settings uses check_installation instead.
+install :: proc(home: string) -> Install_Result {
+	result := install_codec(home, installed_path(home, context.temp_allocator), download_archive)
+	intrinsics.atomic_store(&verified_installation, result.status == .Present || result.status == .Installed)
+	return result
+}
+
+check_installation :: proc(home: string) -> Install_Result {
+	result := install_codec(home, installed_path(home, context.temp_allocator), nil)
+	intrinsics.atomic_store(&verified_installation, result.status == .Present)
+	return result
+}
+
+@(private)
+download_archive :: proc() -> (data: []u8, status: Maybe(Install_Status)) {
+	// Leave time after connecting to transfer the pinned archive, and a margin for the external watchdog.
+	CONNECT\  _SECONDS :: 3
+	TRANSFER\ _SECONDS :: 6
+	PROCESS\  _SECONDS :: TRANSFER_SECONDS + 1
+	// curl before 8.4 does not enforce --max-filesize on a response with no Content-Length.
+	// Read one extra byte to detect overflow without trusting the server's headers.
+	buffer := memory.allocate_bytes_non_zeroed(ARCHIVE_SIZE + 1, allocator = context.temp_allocator) or { return nil, Install_Status.Out_Of_Memory }
+	reader, writer, pipe_error := os.pipe()
+	if pipe_error != .None do return nil, Install_Status.Download_Error
+	defer _ = os.close(reader)
+
+	command := []string {
+		"/usr/bin/curl", "-q", "--fail", "--silent", "--proto", "=https", "--noproxy", "*",
+		"--connect-timeout", fmt.temp("{}", CONNECT_SECONDS), "--max-time", fmt.temp("{}", TRANSFER_SECONDS),
+		"--max-filesize", fmt.temp("{}", ARCHIVE_SIZE), "--", ARCHIVE_URL,
+	}
+	started := time.monotonic_now()
+	child, launch_error := os.process_start({
+			.command, stdin = os.null_file, stdout = writer, stderr = os.null_file,
+			unset_env = {"CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE"},
+		})
+	_ = os.close(writer)
+	if launch_error != .None do return nil, Install_Status.Download_Error
+	defer {
+		if !child.exited { _ = os.process_kill(&child) }
+		_ = os.process_close(&child)
+	}
+
+	descriptor := darwin.Poll_Descriptor {descriptor = reader.descriptor, events = darwin.POLLIN}
+	count      := 0
+
+	for count < len(buffer) {
+		remaining := PROCESS_SECONDS * time.Second - time.monotonic_since(started)
+		if remaining <= 0 do return nil, Install_Status.Download_Timeout
+		ready := darwin.poll(&descriptor, 1, i32(max(1, remaining / time.Millisecond)))
+		if ready == 0 do return nil, Install_Status.Download_Timeout
+		if ready < 0 {
+			if darwin.__error()^ == darwin.EINTR do continue
+			return nil, Install_Status.Download_Error
+		}
+		bytes, error := os.read(reader, buffer[count:])
+		count        += bytes
+		if error == .EOF do break
+		if error != .None do return nil, Install_Status.Download_Error
+	}
+
+	if count > ARCHIVE_SIZE do return nil, Install_Status.Invalid_Archive
+	remaining := PROCESS_SECONDS * time.Second - time.monotonic_since(started)
+	if remaining <= 0 do return nil, Install_Status.Download_Timeout
+	exit, wait_error := os.process_wait(&child, remaining)
+	// These are curl's documented exit codes for timeout and max-filesize.
+	CURL_TIMEOUT :: 28
+	CURL_TOO_LARGE :: 63
+	if wait_error == .Timeout || exit.exit_code == CURL_TIMEOUT do return nil, Install_Status.Download_Timeout
+	if exit.exit_code == CURL_TOO_LARGE do return nil, Install_Status.Invalid_Archive
+	if wait_error != .None || !exit.success do return nil, Install_Status.Download_Error
+	if count != ARCHIVE_SIZE do return nil, Install_Status.Invalid_Archive
+	data = memory.allocate_bytes_non_zeroed(count) or { return nil, Install_Status.Out_Of_Memory }
+	copy(data, buffer[:count])
+	return data, nil
+}

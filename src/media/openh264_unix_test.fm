@@ -1,0 +1,361 @@
+#+build linux, darwin
+#module media
+
+#import "base:target"
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+#import "wb:base"
+
+@(private = "file") TEST_AVC_PREFIX :: 1 // The first byte is the length of the following NAL unit.
+@(private = "file") TEST_AVC_IDR :: u8(0x65) // nal_ref_idc 3 and nal_unit_type 5.
+@(private = "file") TEST_AVC_DEPENDENT :: u8(0x41) // nal_ref_idc 2 and nal_unit_type 1.
+@(private = "file") TEST_OPENH264_FAILURE :: i32(0x04) // codec_app_def.h: dsBitstreamError.
+@(private = "file") TEST_OPENH264_I420 :: 23 // codec_def.h: videoFormatI420.
+@(private = "file") TEST_OPENH264_END_OF_STREAM :: 1 // codec_app_def.h: DECODER_OPTION_END_OF_STREAM.
+@(private = "file") TEST_OPENH264_FRAME_READY :: 1 // codec_def.h: SBufferInfo.iBufferStatus.
+@(private = "file") TEST_VISIBLE :: [2, 2] // Four visible luma samples share one UV pair.
+
+@(private = "file")
+Openh264_Test_Output :: enum { Delayed, Silent, Unknown, Unlabelled, Bad_Stride, Bad_Format, Bad_Size, Bad_Status, Decode_Error }
+
+@(private = "file")
+Openh264_Test_Native :: struct {
+	output: Openh264_Test_Output,
+	labels: [2]u64, // The fake emits one input on decode and one on drain.
+	submissions, drains, ends: int,
+	ended:  bool,
+	pixels: [8]u8, // 2×2 luma with one padding byte per row, then one byte for each chroma plane.
+}
+
+@(private = "file")
+openh264_test_native_picture :: proc "c" (native: ^Openh264_Test_Native, label: u64, planes: ^[3][^]u8, info: ^SBufferInfo) {
+	LUMA\ _STRIDE :: TEST_VISIBLE[0] + 1 // One padding byte per row.
+	CHROMA_STRIDE :: 1 // One chroma sample per row in each plane.
+	LUMA_BYTES :: LUMA_STRIDE * TEST_VISIBLE[1]
+	planes^ = {&native.pixels[0], &native.pixels[LUMA_BYTES], &native.pixels[LUMA_BYTES + 1]}
+	info^ = {
+		iBufferStatus = TEST_OPENH264_FRAME_READY, uiOutYuvTimeStamp = label, pDst = planes^,
+		UsrData = {iWidth = i32(TEST_VISIBLE[0]), iHeight = i32(TEST_VISIBLE[1]), iFormat = TEST_OPENH264_I420,
+			iStride = {i32(LUMA_STRIDE), CHROMA_STRIDE}},
+	}
+}
+
+@(private = "file")
+openh264_test_decode :: proc "c" (self: rawptr, _: [^]u8, _: i32, planes: ^[3][^]u8, info: ^SBufferInfo) -> i32 {
+	native := (^Openh264_Test_Native)(self)
+	native.submissions += 1
+	label := info.uiInBsTimeStamp
+	switch native.output {
+	case .Delayed:
+		native.labels[native.submissions - 1] = label
+		if native.submissions == len(native.labels) {
+			openh264_test_native_picture(native, native.labels[0], planes, info)
+		}
+	case .Silent:
+	case .Unknown:
+		openh264_test_native_picture(native, label + 1, planes, info)
+	case .Unlabelled:
+		openh264_test_native_picture(native, 0, planes, info)
+	case .Bad_Stride:
+		openh264_test_native_picture(native, label, planes, info)
+		info.UsrData.iStride[0] = 0
+	case .Bad_Format:
+		openh264_test_native_picture(native, label, planes, info)
+		info.UsrData.iFormat = 0
+	case .Bad_Size:
+		openh264_test_native_picture(native, label, planes, info)
+		info.UsrData.iHeight += 1 // The stride still fits. Reject the size before reading a third row.
+	case .Bad_Status:
+		info.iBufferStatus = -1
+	case .Decode_Error:
+		return TEST_OPENH264_FAILURE
+	}
+	return 0
+}
+
+@(private = "file")
+openh264_test_end :: proc "c" (self: rawptr, option: i32, value: rawptr) -> i32 {
+	native := (^Openh264_Test_Native)(self)
+	if option != TEST_OPENH264_END_OF_STREAM || (^i32)(value)^ != 1 do return -1
+	native.ended = true
+	native.ends += 1
+	return 0
+}
+
+@(private = "file")
+openh264_test_flush_frame :: proc "c" (self: rawptr, planes: ^[3][^]u8, info: ^SBufferInfo) -> i32 {
+	native := (^Openh264_Test_Native)(self)
+	if !native.ended || info.iBufferStatus != 0 || info.uiInBsTimeStamp != 0 || info.uiOutYuvTimeStamp != 0 do return -1
+	native.drains += 1
+	if native.output == .Delayed && native.drains == 1 {
+		openh264_test_native_picture(native, native.labels[1], planes, info)
+	}
+	return 0
+}
+
+@(private = "file")
+openh264_test_state :: proc(state: ^Openh264_Decoder, native: ^Openh264_Test_Native, table: ^Openh264_Vtable) {
+	table^ = {DecodeFrameNoDelay = openh264_test_decode, SetOption = openh264_test_end, FlushFrame = openh264_test_flush_frame}
+	state.dec, state.vt = native, table
+	state.record        = {codec = .H264, length_size = TEST_AVC_PREFIX}
+	state.avc_picture.visible = TEST_VISIBLE
+	state.scratch   = collections.array_make(u8)
+	state.interface = {impl = state, push = openh264_push, pull = openh264_pull, drain = openh264_drain}
+}
+
+@(test)
+media_openh264_creation_failure :: proc(t: ^testing.T) {
+	unbound, ok := openh264_bind(nil)
+	testing.expect(t, !ok && unbound.create == nil && unbound.destroy == nil, "binding requires an open library")
+	captured: Collected
+	defer collected_free(&captured)
+	index, found := movie_collect(t, MOVIE_QUAD, &captured)
+	if !found do return
+	track := captured.tracks.data[index]
+	library := Openh264_Lib {
+		create  = proc "c" (_: ^rawptr) -> i32 { return TEST_OPENH264_FAILURE },
+		destroy = proc "c" (_: rawptr) {},
+	}
+	decoder := openh264_decoder(track, library, owns_library = false)
+	defer if decoder != nil { decoder.destroy(decoder) }
+	testing.expect(t, decoder == nil, "a native library that refuses creation cannot yield a decoder")
+}
+
+@(test)
+media_openh264_delayed_output :: proc(t: ^testing.T) {
+	// Distinct values expose reads of row padding or a swap of the chroma planes.
+	native := Openh264_Test_Native {pixels = {10, 11, 99, 12, 13, 99, 20, 30}}
+	table: Openh264_Vtable
+	state: Openh264_Decoder
+	openh264_test_state(&state, &native, &table)
+	state.track.color       = {coeffs = .BT601, known = true}
+	state.avc_picture.color = state.track.color
+	state.track.rotation    = 90 // Use a quarter-turn to detect lost track rotation.
+	defer collections.destroy(&state.scratch)
+	defer frame_release(&state.picture)
+	decoder   := &state.interface
+	idr       := [2]u8 {1, TEST_AVC_IDR}
+	dependent := [2]u8 {1, TEST_AVC_DEPENDENT}
+	// The labels distinguish equal presentation times with different durations.
+	first  := Sample {data = idr[:], pts = 100, duration = 20}
+	second := Sample {data = dependent[:], pts = first.pts, duration = 25}
+	held, tail: Video_Frame
+	defer frame_release(&held)
+	defer frame_release(&tail)
+	if !testing.expect(t, decoder.push(decoder, &first), "accept IDR") ||
+	!testing.expect_value(t, decoder.pull(decoder, &held), Pull_Result.Need_Input) ||
+	!testing.expect(t, decoder.push(decoder, &second), "accept dependent access unit") ||
+	!testing.expect(t, !decoder.push(decoder, &second), "refuse input while a picture waits") ||
+	!testing.expect_value(t, decoder.pull(decoder, &held), Pull_Result.Frame) do return
+	testing.expect_value(t, native.submissions, len(native.labels))
+	testing.expect_value(t, held.pts, first.pts)
+	testing.expect_value(t, held.duration, first.duration)
+	testing.expect_value(t, held.color, state.track.color)
+	testing.expect_value(t, held.rotation, state.track.rotation)
+	testing.expect_value(t, native.drains, 0)
+	testing.expect(t, native.labels[0] != 0 && native.labels[1] > native.labels[0], "unique nonzero labels")
+
+	native.pixels[0] = 40 // The decoder reuses the native luma buffer for its next picture.
+	decoder.drain(decoder)
+	decoder.drain(decoder)
+	testing.expect(t, !decoder.push(decoder, &second), "refuse input during drain")
+	if !testing.expect_value(t, decoder.pull(decoder, &tail), Pull_Result.Frame) do return
+	testing.expect_value(t, tail.pts, second.pts)
+	testing.expect_value(t, tail.duration, second.duration)
+	testing.expect(t, memory.bytes_equal(held.planes[0], []u8 {10, 11, 12, 13}), "retained luma excludes native padding")
+	#if target.OS == .Darwin {
+		testing.expect_value(t, held.format, Pixel_Format.NV12)
+		testing.expect_value(t, held.strides, [3]int {TEST_VISIBLE[0], TEST_VISIBLE[0], 0})
+		testing.expect(t, memory.bytes_equal(held.planes[1], []u8 {20, 30}) &&
+			len(held.planes[2]) == 0, "retain both chroma components in the UV plane")
+	} else {
+		testing.expect_value(t, held.format, Pixel_Format.I420)
+		testing.expect_value(t, held.strides, [3]int {TEST_VISIBLE[0], 1, 1})
+		testing.expect(t, memory.bytes_equal(held.planes[1], []u8 {20}) &&
+			memory.bytes_equal(held.planes[2], []u8 {30}), "retain both chroma planes")
+	}
+	testing.expect_value(t, tail.planes[0][0], native.pixels[0])
+	testing.expect_value(t, decoder.pull(decoder, &tail), Pull_Result.Need_Input)
+	decoder.drain(decoder)
+	testing.expect_value(t, decoder.pull(decoder, &tail), Pull_Result.Need_Input)
+	testing.expect_value(t, native.ends, 1)
+	testing.expect_value(t, native.drains, 2) // One call returns the tail; the next confirms it is empty.
+}
+
+@(test)
+media_openh264_rejects_bad_output :: proc(t: ^testing.T) {
+	for output in ([]Openh264_Test_Output { .Unknown, .Unlabelled, .Bad_Stride, .Bad_Format, .Bad_Size, .Bad_Status, .Decode_Error }) {
+		native := Openh264_Test_Native {.output}
+		table: Openh264_Vtable
+		state: Openh264_Decoder
+		openh264_test_state(&state, &native, &table)
+		defer collections.destroy(&state.scratch)
+		defer frame_release(&state.picture)
+		decoder := &state.interface
+		idr     := [2]u8 {1, TEST_AVC_IDR}
+		sample  := Sample {data = idr[:]}
+		picture: Video_Frame
+		defer frame_release(&picture)
+		testing.expect(t, decoder.push(decoder, &sample), "report failure on pull")
+		testing.expect_value(t, decoder.pull(decoder, &picture), Pull_Result.Error)
+		decoder.drain(decoder)
+		testing.expect(t, decoder.push(decoder, &sample), "persistent failure does not block the caller")
+		testing.expect_value(t, decoder.pull(decoder, &picture), Pull_Result.Error)
+		testing.expect_value(t, native.submissions, 1)
+		testing.expect_value(t, native.drains, 0)
+	}
+}
+
+@(test)
+media_openh264_bounds_outstanding_labels :: proc(t: ^testing.T) {
+	for overflow in ([2]bool { false, true }) {
+		native := Openh264_Test_Native {output = .Silent}
+		table: Openh264_Vtable
+		state: Openh264_Decoder
+		openh264_test_state(&state, &native, &table)
+		defer collections.destroy(&state.scratch)
+		decoder := &state.interface
+		idr     := [2]u8 {1, TEST_AVC_IDR}
+		sample  := Sample {data = idr[:]}
+		picture: Video_Frame
+		defer frame_release(&picture)
+		limit :: NAL_REORDER_LIMIT + 1
+
+		for _ in 0..<limit {
+			testing.expect(t, decoder.push(decoder, &sample), "the bounded label table has room")
+			testing.expect_value(t, decoder.pull(decoder, &picture), Pull_Result.Need_Input)
+		}
+
+		if overflow {
+			testing.expect(t, decoder.push(decoder, &sample), "table overflow is a decode failure")
+		} else {
+			decoder.drain(decoder) // The fake loses its pictures and returns empty with labels still outstanding.
+		}
+		testing.expect_value(t, decoder.pull(decoder, &picture), Pull_Result.Error)
+		testing.expect_value(t, native.submissions, limit)
+	}
+}
+
+@(test)
+media_openh264_nv12_plane_copy :: proc(t: ^testing.T) {
+	// Odd sides need a second chroma sample on each axis. A byte of padding separates active rows.
+	VISIBLE :: [3, 3]
+	LUMA_STRIDE, CHROMA_STRIDE :: 4, 3
+	UV_STRIDE :: 4 // Two Cb/Cr pairs per row.
+	PADDING :: 99
+	luma := []u8 {10, 11, 12, PADDING, 13, 14, 15, PADDING, 16, 17, 18}
+	cb   := []u8 {20, 21, PADDING, 22, 23}
+	cr   := []u8 {30, 31, PADDING, 32, 33}
+	frame: Video_Frame
+	defer frame_release(&frame)
+	picture := Video_Frame {format = .NV12, surface = VISIBLE, width = VISIBLE[0], height = VISIBLE[1]}
+	if !testing.expect(t, openh264_copy_planes(picture, { raw_data(luma), raw_data(cb), raw_data(cr) },
+			{LUMA_STRIDE, CHROMA_STRIDE, CHROMA_STRIDE}, &frame)) do return
+	// Zero the borrowed data after the copy to verify that both output planes own their bytes.
+	luma[0], cb[0], cr[0] = 0, 0, 0
+	testing.expect_value(t, frame.strides, [3]int {VISIBLE[0], UV_STRIDE, 0})
+	testing.expect(t, memory.bytes_equal(frame.planes[0], []u8 {10, 11, 12, 13, 14, 15, 16, 17, 18}))
+	testing.expect(t, memory.bytes_equal(frame.planes[1], []u8 {20, 30, 21, 31, 22, 32, 23, 33}))
+	testing.expect(t, len(frame.planes[2]) == 0)
+}
+
+@(private = "file")
+Openh264_Crop_Test_Native :: struct {
+	vtable:  ^Openh264_Vtable, // The native API reads this first field as ISVCDecoder.
+	methods: Openh264_Vtable,
+	buffer:  SSysMEMBuffer,
+	planes:  [3][^]u8,
+	label:   u64,
+}
+
+@(test)
+media_openh264_cropped_output :: proc(t: ^testing.T) {
+	// Clip has 12 padded bottom rows. Simulate a decoder that already removed them.
+	video := MOVIE_CLIP
+	CODED_HEIGHT :: 192 // 180 visible rows rounded up to 16-pixel macroblocks.
+	ROTATION :: 90 // One clockwise quarter-turn.
+	captured: Collected
+	defer collected_free(&captured)
+	index, found := movie_collect(t, video, &captured)
+	if !found do return
+	track         := captured.tracks.data[index]
+	track.height   = CODED_HEIGHT
+	track.rotation = ROTATION
+	track.color    = {known = true, coeffs = .BT601}
+	library := Openh264_Lib {
+		create = proc "c" (out: ^rawptr) -> i32 {
+			context = base.process_context()
+			native := memory.new(Openh264_Crop_Test_Native, base.process_allocator()) or_else nil
+			if native == nil do return TEST_OPENH264_FAILURE
+			native.methods = {
+				Initialize   = proc "c" (_: rawptr, _: ^SDecodingParam) -> i32 { return 0 },
+				Uninitialize = proc "c" (_: rawptr) -> i32 { return 0 },
+				SetOption    = proc "c" (_: rawptr, _: i32, _: rawptr) -> i32 { return 0 },
+				FlushFrame   = proc "c" (_: rawptr, _: ^[3][^]u8, _: ^SBufferInfo) -> i32 { return 0 },
+				DecodeFrameNoDelay = proc "c" (self: rawptr, _: [^]u8, _: i32, planes: ^[3][^]u8, info: ^SBufferInfo) -> i32 {
+					native := (^Openh264_Crop_Test_Native)(self)
+					// Repeat the first tag on a second call to simulate a duplicate native output.
+					if native.label == 0 { native.label = info.uiInBsTimeStamp }
+					planes^ = native.planes
+					info^ = {iBufferStatus = TEST_OPENH264_FRAME_READY, uiOutYuvTimeStamp = native.label,
+						UsrData = native.buffer, pDst = native.planes}
+					return 0
+				},
+			}
+			native.vtable = &native.methods
+			out^ = native
+			return 0
+		},
+		destroy = proc "c" (decoder: rawptr) {
+			context = base.process_context()
+			memory.free_ptr((^Openh264_Crop_Test_Native)(decoder), base.process_allocator())
+		},
+	}
+	decoder := openh264_decoder(track, library, owns_library = false)
+	if !testing.expect(t, decoder != nil) do return
+	defer decoder.destroy(decoder)
+	state  := (^Openh264_Decoder)(decoder.impl)
+	native := (^Openh264_Crop_Test_Native)(state.dec)
+	CHROMA_STEP :: 2 // H.264 4:2:0 halves each axis.
+	luma_size     := video.width * video.height
+	chroma_stride := video.width / CHROMA_STEP
+	chroma_size   := chroma_stride * (video.height / CHROMA_STEP)
+	// A single backing allocation holds distinct samples at the last visible row of each plane.
+	source, err := memory.make_slice(u8, luma_size + chroma_size + chroma_size)
+	if !testing.expect_value(t, err, memory.Allocator_Error.None) do return
+	defer memory.free(source, context.allocator)
+	LAST_LUMA, LAST_CB, LAST_CR :: u8(81), u8(153), u8(49) // Distinct values reveal a swapped or skipped component.
+	source[luma_size - 1] = LAST_LUMA
+	source[luma_size + chroma_size - 1] = LAST_CB
+	source[len(source) - 1] = LAST_CR
+	native.planes = {raw_data(source), &source[luma_size], &source[luma_size + chroma_size]}
+	native.buffer = {iWidth = i32(video.width), iHeight = i32(video.height), iFormat = TEST_OPENH264_I420,
+		iStride = {i32(video.width), i32(chroma_stride)}}
+	first := &captured.samples.data[index].data[0]
+	held, next: Video_Frame
+	defer frame_release(&held)
+	defer frame_release(&next)
+	if !testing.expect(t, decoder.push(decoder, first)) ||
+	!testing.expect_value(t, decoder.pull(decoder, &held), Pull_Result.Frame) do return
+	testing.expect(t, held.surface == [2]int {video.width, video.height} &&
+		held.width == video.width && held.height == video.height && held.crop == {})
+	testing.expect_value(t, held.color, track.color)
+	testing.expect_value(t, held.rotation, track.rotation)
+	testing.expect_value(t, held.pts, first.pts)
+	testing.expect_value(t, held.duration, first.duration)
+	testing.expect_value(t, held.planes[0][len(held.planes[0]) - 1], LAST_LUMA)
+	if held.format == .NV12 {
+		testing.expect(t, memory.bytes_equal(held.planes[1][len(held.planes[1]) - 2:], []u8 {LAST_CB, LAST_CR}))
+	} else {
+		testing.expect_value(t, held.planes[1][chroma_size - 1], LAST_CB)
+		testing.expect_value(t, held.planes[2][chroma_size - 1], LAST_CR)
+	}
+	testing.expect(t, decoder.push(decoder, first), "report a duplicate native label on pull")
+	testing.expect_value(t, decoder.pull(decoder, &next), Pull_Result.Error)
+	decoder.flush(decoder)
+	dependent       := captured.samples.data[index].data[1]
+	dependent.flags += {.Keyframe}
+	testing.expect(t, decoder.push(decoder, &dependent), "report a falsely marked IDR on pull")
+	testing.expect_value(t, decoder.pull(decoder, &next), Pull_Result.Error)
+}

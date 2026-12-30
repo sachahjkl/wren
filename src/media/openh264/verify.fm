@@ -1,0 +1,73 @@
+#module openh264
+
+encoding :: #import "std:encoding/base"
+#import "std:crypto/sha256"
+#import "std:memory"
+#import "std:io"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+
+FILE\  _NAME :: "libopenh264-2.6.0-mac-arm64.dylib"
+ARCHIVE_NAME :: FILE_NAME + ".bz2"
+ARCHIVE_URL :: "https://ciscobinary.openh264.org/" + ARCHIVE_NAME
+
+// Pin the Cisco archive and its decoded library independently.
+FILE_SIZE :: 1_207_136
+FILE_SHA256 :: "052e98bfcf7a9167d22f3bbb3f5988ef79065591f36af8b52924b22b13624551"
+ARCHIVE_SIZE :: 482_124
+ARCHIVE_SHA256 :: "6db362ee5abdab572311aeadb96d3f44b0617d9a4a4b9f4db4cb5ac4d968da71"
+
+// Call only on a worker or from a command-line tool.
+validated_file :: proc(path: string) -> bool {
+	allocator := context.allocator
+	data      := read_pinned_file(path, FILE_SIZE, FILE_SHA256, allocator)
+	defer memory.free_slice(data, allocator)
+	return data != nil
+}
+
+// Return the verified archive bytes to the caller. Call only off the interface thread.
+read_archive :: proc(path: string, allocator: Allocator = context.allocator) -> []u8 {
+	return read_pinned_file(path, ARCHIVE_SIZE, ARCHIVE_SHA256, allocator)
+}
+
+validated_bytes :: proc(data: []u8) -> bool {
+	return len(data) == FILE_SIZE && digest_matches(data, FILE_SHA256)
+}
+
+@(private)
+digest_matches :: proc(data: []u8, expected: string) -> bool {
+	digest: sha256.Digest
+	decoded, error := encoding.hex_decode_into(digest[:], expected)
+	return error == .None && len(decoded) == len(digest) && sha256.hash(data) == digest
+}
+
+@(private)
+read_pinned_file :: proc(path: string, size: int, digest: string, allocator: Allocator) -> []u8 {
+	if !filepath.is_absolute(path, syntax = .Native) || strings.index_byte(path, 0) >= 0 do return nil
+	entry, entry_error := os.lstat(path, allocator)
+	if entry_error != .None do return nil
+	defer os.file_info_destroy(entry, allocator)
+	if entry.type != .Regular || entry.size != i64(size) do return nil
+
+	// A replacement FIFO between lstat and open must not block the worker.
+	file, open_error := os.open(path, {.Read, .Non_Blocking})
+	if open_error != .None do return nil
+	defer _ = os.close(file)
+	info, stat_error := os.fstat(file, allocator)
+	if stat_error != .None do return nil
+	defer os.file_info_destroy(info, allocator)
+	if info.type != .Regular || info.size != i64(size) do return nil
+
+	data  := memory.allocate_bytes_non_zeroed(size, allocator = allocator) or { return nil }
+	valid := false
+	defer if !valid { memory.free_slice(data, allocator) }
+	count, read_error := io.read_exact(os.file_to_reader(&file), data)
+	if read_error != .None || count != size do return nil
+
+	// Check EOF on the same handle in case the file grew after fstat.
+	extra: [1]u8
+	extra_count, extra_error := os.read(file, extra)
+	valid = extra_count == 0 && extra_error == .EOF && digest_matches(data, digest)
+	return data if valid else nil
+}

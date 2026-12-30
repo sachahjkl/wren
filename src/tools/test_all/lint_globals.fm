@@ -27,7 +27,7 @@ GLOBALS_LIST :: "tools/globals_allowed.txt"
 GLOBALS_DIRS :: [
 	"a11y", "adblock", "base", "blocker", "browser", "canvas2d", "cookies", "csp", "css",
 	"desktop", "dom", "e2e", "embed", "extensions", "fetch", "forms", "host", "html", "http",
-	"httpcache", "idb", "images", "js", "js/image", "jscapi", "layout", "license", "media",
+	"httpcache", "idb", "images", "js", "js/image", "jscapi", "layout", "license", "media", "media/openh264",
 	"net", "page", "profile", "remote", "remote/api", "remote/client", "stacks", "style", "testenv",
 	"testserver", "trace", "update", "url", "urlpattern", "vault", "vault/pin", "wasm",
 	"webaudio", "webauthn", "webfont", "webgl", "xml",

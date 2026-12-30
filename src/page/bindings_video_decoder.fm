@@ -9,6 +9,7 @@
 // software decoder and, if the only available decoder yields GPU textures, a decoded picture that has no CPU planes is
 // reported through the error callback. isConfigSupported reflects what src/media reports for the codec.
 
+#import "base:target"
 #import "wb:base"
 #import "wb:media"
 #import "std:memory"
@@ -62,15 +63,18 @@ api_host_video_decoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32
 }
 
 // The synchronous binding cannot use a decoder that requires the player's worker.
-api_host_video_decoder_is_config_supported :: proc(_: ^Call, codec: string) -> bool {
-	return video_decoder_supported(media.codec_of_string(codec))
+api_host_video_decoder_is_config_supported :: proc(c: ^Call, codec: string) -> bool {
+	return video_decoder_supported(codec, media.codec_of_string(codec), c.page.settings.media.player.h264)
 }
 
 @(private = "file")
-video_decoder_supported :: proc(cc: media.Codec) -> bool {
+video_decoder_supported :: proc(codec: string, cc: media.Codec, h264: media.H264_Backend) -> bool {
+	#if target.OS == .Linux {
+		if cc == .H264 && !media.h264_codec_string_supported(codec) do return false
+	}
 	#partial switch cc {
 	case .H264, .HEVC, .VP8, .VP9, .AV1:
-		return media.backend_video_support(cc, .WebCodecs).supported
+		return media.backend_video_support(cc, .WebCodecs, h264).supported
 	}
 	return false
 }
@@ -80,8 +84,9 @@ video_decoder_supported :: proc(cc: media.Codec) -> bool {
 api_host_video_decoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -> Api_Error {
 	d := dec.data
 	if d == nil || d.state == .Closed { return fail(c, .Invalid_State, "InvalidStateError: the VideoDecoder is closed.") }
-	cc := media.codec_of_string(codec)
-	if !video_decoder_supported(cc) do return fail(c, .Not_Supported, "NotSupportedError: unsupported video codec.")
+	cc   := media.codec_of_string(codec)
+	h264 := c.page.settings.media.player.h264
+	if !video_decoder_supported(codec, cc, h264) do return fail(c, .Not_Supported, "NotSupportedError: unsupported video codec.")
 
 	// rebuild the track / decoder (reconfigure replaces the old one)
 	video_decoder_teardown(d)
@@ -95,7 +100,7 @@ api_host_video_decoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec:
 	d.track = t
 	d.codec = cc
 	// prefer a software decoder so the output has CPU planes we can wrap; the backend falls to it where it can
-	d.dec = media.backend_video_decoder(t, false, .WebCodecs)
+	d.dec = media.backend_video_decoder(t, false, .WebCodecs, h264)
 	if d.dec == nil {
 		media.track_destroy(&d.track)
 		return fail(c, .Not_Supported, "NotSupportedError: no decoder could be made for this configuration.")

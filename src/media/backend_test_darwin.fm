@@ -1,7 +1,37 @@
 #+build darwin
 #module media
 
+#import "std:os"
 #import "std:testing"
+#import "wb:media/openh264"
+
+@(test)
+media_darwin_h264_without_installation :: proc(t: ^testing.T) {
+	// The launcher supplies an empty private home for this selection.
+	home := os.get_env("HOME", context.temp_allocator)
+	if !testing.expect_value(t, openh264.check_installation(home).status, openh264.Install_Status.Missing) do return
+	testing.expect(t, !openh264.available())
+	captured: Collected
+	defer collected_free(&captured)
+	index, ok := movie_collect(t, MOVIE_QUAD, &captured)
+	if !ok do return
+	track    := captured.tracks.data[index]
+	settings := Settings {enabled = true, hevc = true}
+
+	for backend in ([4]H264_Backend { .Auto, .System, .Openh264, .Off }) {
+		settings.player.h264 = backend
+		allowed := backend == .Auto || backend == .System
+		testing.expect_value(t, backend_video_support(.H264, h264 = backend).supported, allowed)
+		testing.expect_value(t, type_support("video/mp4; codecs=avc1.64001f", settings), allowed ?Support.Probably: Support.No)
+		testing.expect_value(t, type_support("video/mp4; codecs=hvc1", settings), Support.Probably)
+		testing.expect(t, !backend_video_support(.H264, .WebCodecs, backend).supported)
+		testing.expect(t, backend_video_decoder(track, true, .WebCodecs, backend) == nil)
+		decoder := backend_video_decoder(track, true, h264 = backend)
+		defer if decoder != nil { decoder.destroy(decoder) }
+		if !testing.expect_value(t, decoder != nil, allowed) || !allowed do continue
+		testing.expect_value(t, decoder.name, "VideoToolbox")
+	}
+}
 
 @(test)
 media_darwin_codec_support_matches_available_decoders :: proc(t: ^testing.T) {

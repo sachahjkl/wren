@@ -19,6 +19,28 @@ before packaging. Check two presentation times in each capture sequence, includi
 Use the four MP4 fixtures to check the native decoder separately. Verify 8-bit and 10-bit planes, reordered
 timestamps and the last frames after the input ends. A single missing frame fails the decoder check.
 
+Run the movie selection with Cisco OpenH264 installed in a fresh private home. CI requests
+`wrentool test darwin -CiscoOpenH264` explicitly. The launcher uses the same installer as
+`wrentool fetch openh264` and checks the published file before running a test. An installation or
+verification failure fails the command before any codec-dependent selection runs.
+
+Mark selections that require the installed codec with `requires_openh264 = true` in
+`src/tools/wrentool/darwintests/plan.fm`. Give each filter its exact registered count.
+These selections share the verified home for one run and use the production decoder and path.
+Each selection must leave the installation intact for the next one.
+Keep an explicit decoder selection separate from automatic playback. A runner that can use hardware for
+the High profile must still decode the reference files with Cisco's library. Check that the published
+availability changes after a missing or altered file in another private home. Keep the verified home intact.
+Selections keep separate working directories and the same empty-environment and loopback-only policy as
+the other selections. The launcher removes the home after the run. The job never caches, packages
+or uploads the codec. The disk image has no test mode.
+
+Without the flag, the launcher skips the selections that require OpenH264 and never downloads it.
+Keep separate selections for Main AVC, HEVC, presentation order, support and installation with no
+codec in their homes. Run the synthetic OpenH264 and AVC tests, Settings > Media tests and the
+license test without the codec. The manual archive tests under `WREN_TEST_CISCO_OPENH264` still
+require both original files. The Apple job uses the production installer, which leaves no archive.
+
 Wren's host watchdog uses exit status 124, the same status as the Trame shutdown deadline.
 The deadline can expire while profile writes are still pending. Reserve status zero for a normal exit.
 Test the real watchdog in a headless copy of the host test executable. The parent waits with a bound
@@ -150,3 +172,13 @@ The fetch page needs a guest even though it uses the optional server. Keep the w
 Compile objects with the pinned Odin and link them with `wasm-ld` so an Odin distribution without a bundled linker works.
 Verify the index and the Wasm files before replacing the demos directory.
 The staging step owns only that directory. It leaves the checkout and the other package resources available to their owners.
+
+## Check the OpenH264 control in Settings
+
+Build the real Media settings page in an offscreen browser window. Inject a press and release
+at the control's layout position. The test substitutes only the worker's codec operation.
+Opening the page must request a check. Only the click can request an installation.
+Keep the fake response blocked until the browser closes the originating window.
+The surviving window must show the pending task, then its result, without submitting again.
+Keep the provider notice visible throughout. This check needs neither a codec nor network access.
+The separate installer check covers the real HTTPS download.

@@ -6,7 +6,7 @@ never waits for the player's threads.
 ## The problem
 
 A player decodes on its own threads: a video thread and an audio thread. Each thread calls a decoder of the system
-(Media Foundation on Windows, VA-API on Linux) or a built-in one. A system decoder can hang. On a Windows CI runner,
+(Media Foundation on Windows) or a software decoder. A system decoder can hang. On a Windows CI runner,
 Microsoft's H.264 decoder (`msmpeg2vdec.dll`) did not return from `ProcessOutput`.
 
 `player_destroy` joined the threads with no bound. The owner calls it on the interface thread: a tab that closes

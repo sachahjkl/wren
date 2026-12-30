@@ -1,0 +1,147 @@
+#module browser
+
+#import "base:intrinsics"
+fmt :: #import "std:format"
+#import "std:os"
+#import "trame:i18n"
+#import "trame:tasks"
+#import "trame:ui"
+#import "wb:media/openh264"
+
+@(private)
+OpenH264_Settings_Phase :: enum i32 { Unchecked, Checking, Installing, Refused, Finished }
+
+// This state belongs to App, whose shutdown drains the chores before freeing App.
+// The worker borrows no window, panel, or preference and needs no UI reply to finish.
+@(private)
+OpenH264_Settings :: struct {
+	phase:   OpenH264_Settings_Phase,
+	result:  openh264.Install_Result, // published by the store of Finished
+	fixture: OpenH264_Settings_Fixture,
+}
+
+#if #config(TEST, false) {
+	// Substitute only the codec operation. Keep the real chore and result publication.
+	@(private)
+	OpenH264_Settings_Fixture :: struct {
+		run:  proc(data: rawptr, install: bool) -> openh264.Install_Result,
+		data: rawptr,
+	}
+} else {
+	@(private)
+	OpenH264_Settings_Fixture :: struct {}
+}
+
+@(private)
+OpenH264_Submit :: #type proc(work: tasks.Work, data: rawptr, options: tasks.Add_Options) -> bool
+
+@(private)
+openh264_settings_start :: proc(state: ^OpenH264_Settings, install: bool, submit: OpenH264_Submit = ui.chore_submit) -> bool {
+	phase := intrinsics.atomic_load(&state.phase)
+	if phase == .Checking || phase == .Installing do return false
+	intrinsics.atomic_store(&state.phase, .Installing if install else .Checking)
+	if submit(openh264_settings_work, state, { on_drop = openh264_settings_refused }) do return true
+	openh264_settings_refused(state)
+	return false
+}
+
+@(private)
+openh264_settings_refused :: proc(data: rawptr) {
+	state := (^OpenH264_Settings)(data)
+	intrinsics.atomic_store(&state.phase, .Refused)
+}
+
+@(private)
+openh264_settings_check :: proc() -> openh264.Install_Result {
+	return openh264.check_installation(os.get_env("HOME", context.temp_allocator))
+}
+
+@(private)
+openh264_settings_work :: proc(data: rawptr) {
+	state := (^OpenH264_Settings)(data)
+	check := intrinsics.atomic_load(&state.phase) == .Checking
+	#if #config(TEST, false) {
+		if state.fixture.run != nil {
+			openh264_settings_finish(state, state.fixture.run(state.fixture.data, !check))
+			return
+		}
+	}
+	result := openh264_settings_check() if check else openh264.install(os.get_env("HOME", context.temp_allocator))
+	openh264_settings_finish(state, result)
+}
+
+@(private)
+openh264_settings_finish :: proc(state: ^OpenH264_Settings, result: openh264.Install_Result) {
+	state.result = result
+	intrinsics.atomic_store(&state.phase, .Finished)
+}
+
+@(private)
+openh264_settings_lead :: proc(state: ^OpenH264_Settings) {
+	phase := intrinsics.atomic_load(&state.phase)
+	if phase == .Unchecked {
+		_     = openh264_settings_start(state, false)
+		phase = intrinsics.atomic_load(&state.phase)
+	}
+
+	// A second window can show the same task after its first window has closed.
+	// Refresh visible panels only while work is pending.
+	STATUS_REFRESH_MS :: 150
+	if phase == .Checking || phase == .Installing {
+		ui.wake_within(ui.current_state(), STATUS_REFRESH_MS)
+	}
+	ui.next({width = ui.fill(), text_pad = 0})
+	ui.paragraph(openh264.PROVIDER + "###openh264_provider")
+
+	result: openh264.Install_Result
+	if phase == .Finished { result = state.result }
+	words := openh264_settings_words(phase, result.status)
+	if words != "" {
+		ui.next({width = ui.fill(), text_pad = 0})
+		ui.paragraph(fmt.temp("{}###openh264_status", words))
+	}
+	if result.cleanup_error != .None {
+		ui.next({width = ui.fill(), text_pad = 0})
+		ui.paragraph(fmt.temp("{}###openh264_cleanup", i18n.tr("Wren could not remove the temporary installation files.")))
+	}
+	if phase == .Finished && (result.status == .Present || result.status == .Installed) {
+		if ui.button("###openh264_check", i18n.tr("Check again")).clicked {
+			_ = openh264_settings_start(state, false)
+			ui.wake_within(ui.current_state(), STATUS_REFRESH_MS)
+		}
+	} else {
+		if ui.button("###openh264_download", i18n.tr("Download OpenH264"), o = { busy = phase == .Installing, disabled = phase == .Checking }).clicked {
+			_ = openh264_settings_start(state, true)
+			ui.wake_within(ui.current_state(), STATUS_REFRESH_MS)
+		}
+	}
+	ui.space(ui.ITEM_GAP)
+}
+
+@(private)
+openh264_settings_words :: proc(phase: OpenH264_Settings_Phase, status: openh264.Install_Status) -> string {
+	switch phase {
+	case .Unchecked: return ""
+	case .Checking: return i18n.tr("Checking for OpenH264…")
+	case .Installing: return ""
+	case .Refused: return i18n.tr("Wren could not start the OpenH264 task. Try again.")
+	case .Finished:
+		switch status {
+		case .Missing: return ""
+		case .Present: return i18n.tr("OpenH264 is already installed.")
+		case .Installed: return i18n.tr("OpenH264 is installed.")
+		case .Invalid_Home: return i18n.tr("Wren could not find your home directory.")
+		case .Directory_Error: return i18n.tr("Wren could not use the codec folder in Application Support.")
+		case .Inspect_Error: return i18n.tr("Wren could not check the existing OpenH264 file.")
+		case .Invalid_File: return i18n.tr("The existing OpenH264 file does not match the Cisco version.")
+		case .Download_Error: return i18n.tr("Wren could not download OpenH264 from Cisco. Try again.")
+		case .Download_Timeout: return i18n.tr("The OpenH264 download timed out. Try again.")
+		case .Invalid_Archive: return i18n.tr("The OpenH264 download did not match the Cisco archive. Try again.")
+		case .Out_Of_Memory: return i18n.tr("Wren ran out of memory while preparing OpenH264. Try again.")
+		case .Decompression_Error: return i18n.tr("Wren could not unpack the OpenH264 archive.")
+		case .Invalid_Library: return i18n.tr("The unpacked OpenH264 file did not match the Cisco version.")
+		case .Staging_Error, .Write_Error, .Publish_Error: return i18n.tr("Wren could not save OpenH264 in Application Support. Try again.")
+		}
+	}
+	return ""
+}

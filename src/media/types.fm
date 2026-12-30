@@ -11,7 +11,7 @@
 //
 // Nothing here knows the DOM or the page: the page layer (src/page/media_*.odin) owns elements and events, the shell
 // (src/browser/video_shell.odin) paints the frames. A platform backend lives in its own files and is chosen in
-// backend_*.odin, so that VA-API (Linux) and VideoToolbox (macOS) can be added beside the Windows one.
+// backend_*.fm.
 #module media
 
 #import "std:slice"

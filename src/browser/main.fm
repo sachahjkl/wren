@@ -177,6 +177,7 @@ App :: struct {
 	page_settings:     page.Settings,
 	config\ _view:     Config_View,
 	settings_view:     prefs_page.Page, // about:settings (settings_page.odin)
+	openh264_settings: OpenH264_Settings,
 	autosave_timer:    base.Handle,
 	autosave_armed_ms: int,
 	prefs_deferred:    Pref_Deferred_Set,

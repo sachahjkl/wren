@@ -4,21 +4,55 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:path"
 #import "std:temporal"
+#import "wb:media/openh264"
+#import "wb:tools/wrentool/deps"
 
 // Bound hangs without asserting how fast a healthy test or worker runs.
 @(private = "file") SELECTION_TIMEOUT :: 60 * temporal.Second
 // Remote fixtures need an existing parent and use relative paths to fit sockaddr_un.
 @(private = "file") REMOTE_FIXTURES :: "build/apple-11-2"
 
-run :: proc(include_desktop: bool) -> bool {
+run :: proc(include_desktop, install_openh264: bool) -> (ok: bool) {
+	codec_home: string
+	defer if codec_home != "" {
+		if error := os.remove_all(codec_home); error != .None {
+			_  = os.write_standard_error(fmt.temp("Darwin unit tests: cannot remove the OpenH264 test home: {}\n", error))
+			ok = false
+		}
+	}
+	if install_openh264 {
+		home, error := os.make_directory_temp("", "wren-darwin-openh264-*", context.temp_allocator)
+		if error != .None {
+			_ = os.write_standard_error(fmt.temp("Darwin unit tests: cannot create the OpenH264 test home: {}\n", error))
+			return false
+		}
+		codec_home = home
+		if !deps.fetch_installed_openh264(codec_home) {
+			_ = os.write_standard_error("Darwin unit tests: the requested Cisco OpenH264 installation failed\n")
+			return false
+		}
+		result := openh264.check_installation(codec_home)
+		if result.status != .Present {
+			_ = os.write_standard_error(fmt.temp("Darwin unit tests: cannot verify Cisco OpenH264: {} ({})\n",
+					result.status, result.file_error))
+			return false
+		}
+	}
+
 	passed, failed, tests_passed, tests_expected: int
+	codec_skipped: int
 
 	for package in PACKAGES {
 		for selection in package.selections {
 			if selection.desktop && !include_desktop do continue
+			if selection.requires_openh264 && codec_home == "" {
+				codec_skipped += selection.count
+				continue
+			}
 			tests_expected += selection.count
-			_ = os.write_standard_output(fmt.temp("{}  {}  ({} expected)\n", package.source, selection.filter, selection.count))
-			if run_selection(package, selection) {
+			_     = os.write_standard_output(fmt.temp("{}  {}  ({} expected)\n", package.source, selection.filter, selection.count))
+			home := codec_home if selection.requires_openh264 else ""
+			if run_selection(package, selection, home) {
 				passed       += 1
 				tests_passed += selection.count
 				_ = os.write_standard_output(fmt.temp("  PASS {}/{}\n", selection.count, selection.count))
@@ -30,11 +64,14 @@ run :: proc(include_desktop: bool) -> bool {
 
 	_ = os.write_standard_output(fmt.temp("Darwin unit tests: {}/{} tests passed in verified selections; {} filters passed, {} failed\n",
 			tests_passed, tests_expected, passed, failed))
+	if codec_skipped > 0 {
+		_ = os.write_standard_output(fmt.temp("Darwin unit tests: skipped {} test runs in selections that require -CiscoOpenH264\n", codec_skipped))
+	}
 	return passed > 0 && failed == 0
 }
 
 @(private = "file")
-run_selection :: proc(package: Package, selection: Selection) -> bool {
+run_selection :: proc(package: Package, selection: Selection, codec_home: string) -> bool {
 	binary, binary_error := os.absolute_path(executable_path(package), context.temp_allocator)
 	if binary_error != .None {
 		_ = os.write_standard_error(fmt.temp("  FAIL: cannot resolve {}: {}\n", executable_path(package), binary_error))
@@ -85,10 +122,11 @@ run_selection :: proc(package: Package, selection: Selection) -> bool {
 	}
 
 	// Start with an empty environment so trap mode, display, profile and loader variables never reach the test.
+	home := directory if codec_home == "" else codec_home
 	desc := os.Process_Desc {
 		command = {
 			"/usr/bin/env", "-i", "PATH=/usr/bin:/bin",
-			fmt.temp("HOME={}", directory), fmt.temp("CFFIXED_USER_HOME={}", directory),
+			fmt.temp("HOME={}", home), fmt.temp("CFFIXED_USER_HOME={}", home),
 			fmt.temp("TMPDIR={}", directory),
 			"WREN_NETWORK_LOOPBACK_ONLY=1",
 			"WREN_AUDIO_OUTPUT=null",

@@ -352,14 +352,16 @@ jobs:
             ${{ runner.temp }}/instance.log
           if-no-files-found: warn
           retention-days: 3
-      - name: Check the platform, storage and browser unit tests
+      - name: Check the unit tests and install Cisco OpenH264 for the movie selection
         id: tests
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         timeout-minutes: 25
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
           build/wrentool build tests
-          build/wrentool test darwin -Ui
+          build/wrentool test darwin -Ui -CiscoOpenH264
       - name: Stage local pages, fonts, notices and WebAssembly modules
         id: demos
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}

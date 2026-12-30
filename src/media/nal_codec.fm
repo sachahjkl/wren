@@ -8,7 +8,7 @@
 #if PICTURE_DECODING {
 	// Keep a query independent of the decoder. Only the coded stream gives us a complete SPS.
 	@(private)
-	nal_codec_string_supported :: proc(text: string) -> bool {
+	nal_codec_string_supported :: proc(text: string, h264: H264_Backend = .Auto) -> bool {
 		kind, fields, present := strings.cut_byte(base.ascii_lower(text), '.')
 		switch kind {
 		case "avc1", "avc3":
@@ -27,6 +27,10 @@
 			}
 
 			profile, constraints, level := values[0], values[1], values[2]
+			if h264 == .Openh264 {
+				if !avc_software_profile(profile) do return false
+				if avc_software_frame_macroblocks({ .profile, .constraints, .level }) == 0 do return false
+			}
 			RESERVED_ZERO :: 3 // The two low bits of AVC's constraint byte are reserved.
 			return nal_avc_profile_supported(profile) && constraints & RESERVED_ZERO == 0 &&
 			nal_avc_dpb_macroblocks(profile, constraints, level) != 0

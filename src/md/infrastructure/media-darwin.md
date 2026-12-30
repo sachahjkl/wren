@@ -1,8 +1,8 @@
 # Media playback on Apple Silicon
 
-Use the built-in AV1, VP9 and audio decoders on Linux and macOS. On Apple Silicon the H.264 and HEVC
-player uses VideoToolbox. The Linux H.264 preferences only select Linux implementations. HEVC still
-requires its playback setting. Codec queries run on the interface thread. They report the supported
+Use the built-in AV1, VP9 and audio decoders on Linux and macOS. On Apple Silicon VideoToolbox handles
+HEVC and H.264. A separately installed Cisco OpenH264 decoder can handle software AVC playback.
+HEVC still requires its playback setting. Codec queries run on the interface thread. They report the supported
 formats without opening a session or claiming hardware acceleration. Only the worker can report the
 actual decoder selected for a track.
 
@@ -45,9 +45,8 @@ Do not fetch a codec or reuse the Linux archive for Darwin.
 
 ## Parameter sets and presentation order
 
-Only the VideoToolbox adapter and the media tests use the record parser, picture queue and plane copy.
-Build these private operations together when either consumer is present. The media test module supplies
-the test marker on every host. Importing media on Linux or Windows must not introduce another decoder.
+VideoToolbox and OpenH264 share record validation. Keep the native session and pixel buffer bindings on macOS.
+The portable tests exercise the common parser and plane copy without loading a decoder.
 
 The playback worker validates the track's avcC or hvcC record before it opens a session.
 The parameter views borrow the decoder's cloned track and preserve the full NAL units, including emulation prevention.
@@ -64,6 +63,58 @@ Use the largest depth across the record's SPS units. A missing track prefix size
 Validate each length and NAL header before sending a sample to the decoder. Accept an in-band parameter set
 only if it matches one in the record byte for byte. A change to the format needs a new track and session.
 The decoder still validates picture syntax and the parts of the parameter sets that do not describe this contract.
+
+## Software AVC
+
+The Apple software decoder returns the wrong Cr value for a High-profile stream. The same decoded
+samples fail in AVAssetReader with no Wren packet or pixel conversion. A different output format
+does not repair the samples. Keep the stream, reference pixels and tolerances independent of the decoder.
+
+On macOS, automatic selection keeps a confirmed hardware VideoToolbox session. If High-profile AVC
+needs software, prefer Cisco's separately installed decoder when it accepts the track. Without that
+installation, use VideoToolbox. A user can select either decoder alone or disable H.264. Explicit
+selection must never substitute another decoder. Leave HEVC and the WebCodecs boundary unchanged.
+Only a playback worker can load the optional library. A web page cannot choose the path.
+Keep the decoder choice in each player's settings. Changing it affects the next playback and cannot
+replace a decoder under an existing stream. The playback worker checks the file again before loading it.
+The profile worker checks for an installed codec without loading it. Capability queries use the last
+verified result when the user requests OpenH264 alone. A missing file never disables automatic playback.
+Test the two explicit choices even if the automatic choice succeeds. With a verified installation, check both
+AVC profiles against the same FFmpeg probes and replay checks. Without it, verify that the explicit Cisco
+choice fails and that VideoToolbox can still open the track. Turning off AVC must leave HEVC available.
+
+Keep the Cisco binary outside the source tree, application, disk image, caches for distribution and
+release files. Fetch it directly from Cisco on explicit request. Check the compressed download and
+the installed bytes independently. Use a versioned file in the user's Application Support directory.
+Keep the provider notice at the controls and the complete terms in `about:licenses` even when offline.
+The installed app must work without the development tool. Give Settings > Media an explicit download
+button. The command-line tool and the settings worker use the same installer. Opening the page never
+fetches a file or loads code. Check local files on a worker. Reject links in the path below the user's
+home. Reuse an existing file only if it matches the pin. An atomic rename cannot replace another file.
+The app owns the install task. Windows read the result on the next settings frame. The worker borrows
+no window and needs no reply to release its resources. Closing one window cannot start a second download.
+
+Validate the AVC configuration before decoding. The SPS supplies coded dimensions, crop, bit depth,
+colour and the reference budget. A cropped picture can be smaller than its coded surface. Check both.
+Never infer the matrix from the file name. Preserve the track's explicit colour fields and rotation.
+On macOS, copy the returned I420 picture to owned, tightly packed NV12 before another decoder call.
+Cisco reports visible dimensions and moves its plane pointers to the visible origin. Check the returned
+dimensions against the SPS. A second crop can sample outside the native plane. Keep Cisco's single-thread
+reference pool within the AVC level's decoded-picture budget plus two work surfaces. Exclude padding and
+auxiliary storage from this count. These restrictions do not reduce the formats handled by VideoToolbox.
+Reserve space for the SPS and PPS on every access unit. Insert them only before an IDR.
+Count bytes after conversion to Annex B. A short length field can expand to a four-byte start code.
+
+OpenH264 returns pictures in display order even with `DecodeFrameNoDelay`. Tag complete access units
+with unique numbers. Keep only a bounded set of outstanding numbers, PTS and durations. Match each
+output to its own number. A repeated timestamp must not alias an earlier sample. A pending picture
+blocks the next push until the player takes it. Pull from the decoder at the end until the tail is empty.
+Forcing a flush after each sample exhausts the reference pool in both the Main and High fixtures.
+The number of delayed pictures depends on the Cisco version and the stream.
+An empty tail with outstanding numbers means pictures were lost. Report the failure until the next seek.
+Once a stream drain starts, reopening MediaSource starts a new seek generation at the common clock.
+Seek must discard the decoder and rebuild reference pictures from a keyframe. Never reuse the drained
+reference pool for dependent pictures. Retained output must survive seek, failure and destruction.
 
 ## VideoToolbox session
 

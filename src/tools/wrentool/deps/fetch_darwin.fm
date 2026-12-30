@@ -1,0 +1,38 @@
+#module deps
+
+fmt :: #import "std:format"
+#import "wb:media/openh264"
+#import "wb:tools/tooling"
+
+fetch_installed_openh264 :: proc(home: string) -> bool {
+	tooling.say("", openh264.PROVIDER + "\nSee about:licenses#openh264 for the license.\n")
+	result      := openh264.install(home)
+	destination := openh264.installed_path(home, context.temp_allocator)
+	message: string
+	switch result.status {
+	case .Missing: message = "OpenH264 is missing"
+	case .Present: tooling.say("", fmt.temp("OpenH264 is already installed at {}\n", destination))
+	case .Installed: tooling.say("", fmt.temp("OpenH264 is installed at {}\n", destination))
+	case .Invalid_Home: message = "OpenH264 requires an absolute HOME that names an existing directory"
+	case .Directory_Error: message = "OpenH264 cannot use the installation directory"
+	case .Inspect_Error: message = "OpenH264 cannot inspect the installation path"
+	case .Invalid_File: message = "The existing OpenH264 file does not match the pinned Cisco library"
+	case .Download_Error: message = "OpenH264 could not download the archive from Cisco"
+	case .Download_Timeout: message = "The OpenH264 download timed out"
+	case .Invalid_Archive: message = "The OpenH264 archive does not match the pinned Cisco download"
+	case .Out_Of_Memory: message = "OpenH264 could not allocate installation memory"
+	case .Decompression_Error: message = "OpenH264 could not decompress the archive"
+	case .Invalid_Library: message = "The unpacked OpenH264 library does not match the pinned Cisco library"
+	case .Staging_Error: message = "OpenH264 could not create a private staging directory"
+	case .Write_Error: message = "OpenH264 could not write the staged library"
+	case .Publish_Error: message = "OpenH264 could not publish the staged library"
+	}
+	if message != "" {
+		if result.file_error != .None { message = fmt.temp("{}: {}", message, result.file_error) }
+		_ = fail({}, message)
+	}
+	if result.cleanup_error != .None {
+		return fail({}, fmt.temp("OpenH264 could not remove its staging directory: {}", result.cleanup_error))
+	}
+	return message == ""
+}

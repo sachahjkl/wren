@@ -6,7 +6,8 @@
 
 backend_name :: proc() -> string { return "Media Foundation" }
 
-backend_video_decoder :: proc(t: Track, prefer_gpu: bool, _: Video_Use = .Playback) -> ^Video_Decoder {
+backend_video_decoder :: proc(t: Track, prefer_gpu: bool, _: Video_Use = .Playback, h264: H264_Backend = .Auto) -> ^Video_Decoder {
+	if t.codec == .H264 && (h264 == .Off || h264 == .Openh264) do return nil
 	// The system's decoder first (DXVA on the GPU where it can); when the machine has none for the codec (no Store
 	// extension for VP9 / AV1), fall to the built-in software decoder so the high resolutions still play.
 	builtin := (t.codec == .VP9 && software_vp9_enabled()) || (t.codec == .AV1 && software_av1_enabled())
@@ -28,7 +29,8 @@ backend_audio_output :: proc(rate: int, silent: bool) -> ^Audio_Output {
 	return select_audio_output(rate, silent, audio_open)
 }
 
-backend_video_support :: proc(c: Codec, _: Video_Use = .Playback) -> Decoder_Support {
+backend_video_support :: proc(c: Codec, _: Video_Use = .Playback, h264: H264_Backend = .Auto) -> Decoder_Support {
+	if c == .H264 && (h264 == .Off || h264 == .Openh264) do return {}
 	if s := mf_video_supported(c); s.supported { return s }
 	// The built-in software decoders stand in for a codec the system cannot decode (canPlayType / isTypeSupported then
 	// say the codec plays, in software).
@@ -45,7 +47,3 @@ backend_audio_support :: proc(c: Codec) -> Decoder_Support {
 
 // Threads that drive decoders start with the platform's component runtime initialized.
 com_thread_init_any :: proc() { com_thread_init() }
-
-// media.h264.* select the H.264 decoder on systems without a native one (Linux: VA-API / openh264); on Windows Media
-// Foundation (DXVA) is always used, so the preferences do nothing here.
-apply_h264_prefs :: proc(_: string, _: string) {}

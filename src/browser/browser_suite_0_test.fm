@@ -60,7 +60,7 @@ third_party_list_of_the_repository :: proc(t: ^testing.T) {
 		_ = collections.set(&seen, tp.name, tp)
 	}
 
-	for name in ([]string { "trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc", "Rysana Mono" }) {
+	for name in ([]string { "trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc", "Rysana Mono", "OpenH264" }) {
 		testing.expectf(t, collections.has(&seen, name), "{} is in THIRD_PARTY.md", name)
 	}
 
@@ -239,6 +239,15 @@ licenses_page_has_every_text :: proc(t: ^testing.T) {
 	start := strings.index_string(html, `id="rysana-mono"`)
 	if testing.expect(t, start >= 0, "Rysana Mono has its own license section") {
 		testing.expect(t, strings.contains(html[start:], "Copyright 2026 Rysana, Inc."), "the Rysana Mono license text is shown")
+	}
+	testing.expect(t, strings.contains(html, `href="about:licenses#openh264"`), "the OpenH264 component links to its license")
+	start = strings.index_string(html, `id="openh264"`)
+	if testing.expect(t, start >= 0, "OpenH264 has its own license section") {
+		data, err := os.read_entire_file("native/media/OpenH264-BINARY_LICENSE.txt", context.temp_allocator)
+		testing.expect_value(t, err, .None)
+		text  := escape_html(strings.trim_space(string(data)))
+		block := strings.concatenate([]string {"<pre>", text, "</pre>"}, context.temp_allocator) or_else ""
+		testing.expect(t, block != "" && strings.contains(html[start:], block), "the full Cisco binary license is shown")
 	}
 	testing.expect(t, strings.contains(html, "about:wren"), "a way back")
 }

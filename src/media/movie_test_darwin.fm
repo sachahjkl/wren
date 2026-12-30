@@ -4,7 +4,9 @@
 #import "std:bytes"
 #import "std:collections"
 fmt :: #import "std:format"
+#import "std:os"
 #import "std:testing"
+#import "wb:media/openh264"
 
 @(private = "file") MOVIE_CHROMA_STEP :: 2 // Each 4:2:0 UV pair covers two luma columns and rows.
 @(private = "file") MOVIE_P010_SHIFT :: 6 // Ten significant bits occupy the high bits of each 16-bit word.
@@ -391,7 +393,7 @@ movie_pull :: proc(t: ^testing.T, decoder: ^Video_Decoder, video: Movie_Fixture,
 }
 
 @(private = "file")
-movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0) {
+movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0, h264: H264_Backend = .Auto) {
 	captured: Collected
 	defer collected_free(&captured)
 	index, ok := movie_collect(t, video, &captured)
@@ -400,13 +402,21 @@ movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0) {
 	track := &captured.tracks.data[index]
 	// The fixtures are upright on disk. A rotated track must keep the original plane geometry.
 	track.rotation = rotation
-	decoder       := backend_video_decoder(track^, true)
+	decoder       := backend_video_decoder(track^, true, h264 = h264)
 	if !testing.expect(t, decoder != nil, video.name) do return
 	defer if decoder != nil { decoder.destroy(decoder) }
+	if video.codec == .H264 && h264 == .Openh264 {
+		testing.expect_value(t, decoder.name, "H.264 (openh264)")
+		testing.expect(t, !decoder.hardware)
+	} else if video.codec == .H264 && h264 == .Auto && video.name == MOVIE_QUAD.name && !decoder.hardware && openh264.available() {
+		testing.expect_value(t, decoder.name, "H.264 (openh264)")
+	} else {
+		testing.expect_value(t, decoder.name, "VideoToolbox")
+	}
 
 	invalid       := track^
 	invalid.config = []u8 {1} // A version byte alone cannot carry the codec's parameter sets.
-	rejected      := backend_video_decoder(invalid, true)
+	rejected      := backend_video_decoder(invalid, true, h264 = h264)
 	if !testing.expect(t, rejected == nil, "truncated codec configuration must not open") { rejected.destroy(rejected) }
 
 	// The collector owns this copy. Invalidate its bytes before release to expose borrowed parameter views.
@@ -456,6 +466,23 @@ movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0) {
 	decoder = nil
 	testing.expect_value(t, retained.pts, Time(0))
 	movie_check_pixels(t, video, &retained, 0, diagnose = video.name == MOVIE_QUAD.name)
+}
+
+@(test)
+media_darwin_cisco_playback :: proc(t: ^testing.T) {
+	home := os.get_env("HOME", context.temp_allocator)
+	if !testing.expect_value(t, openh264.check_installation(home).status, openh264.Install_Status.Present) do return
+	testing.expect(t, openh264.available())
+	settings := Settings {enabled = true, hevc = true, player = {h264 = .Openh264}}
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1.64001f", settings), Support.Probably)
+	testing.expect(t, type_support("video/mp4; codecs=avc1.6e001f", settings) == .No, "High 10 needs a different decoder")
+	testing.expect(t, type_support("video/mp4; codecs=avc1.64003e", settings) == .No, "level 6.2 exceeds the software limit")
+	testing.expect(t, !backend_video_support(.H264, .WebCodecs, .Openh264).supported)
+	quarter_turn :: 90 // Keep the same rotation as the automatic High profile test.
+	movie_decode(t, MOVIE_QUAD, quarter_turn, .Openh264)
+	movie_decode(t, MOVIE_CLIP, h264 = .Openh264)
+	movie_decode(t, MOVIE_CLIP, h264 = .System)
+	movie_decode(t, MOVIE_HEVC, h264 = .Off)
 }
 
 @(test)

@@ -9,6 +9,15 @@
 	@(private) PIXEL_BUFFER_MAX_SIDE :: 8192
 	@(private) PIXEL_BUFFER_NV12_DEPTH :: 8 // One byte per NV12 component.
 	@(private) PIXEL_BUFFER_P010_DEPTH :: 10 // Ten significant bits per P010 word.
+
+	@(private)
+	pixel_buffer_surface_valid :: proc "contextless" (surface: [2]int) -> bool {
+		return surface[0] > 0 && surface[0] <= PIXEL_BUFFER_MAX_SIDE &&
+		surface[1] > 0 && surface[1] <= PIXEL_BUFFER_MAX_SIDE
+	}
+}
+
+#if NATIVE_PICTURE_DECODING {
 	@(private = "file") PIXEL_BUFFER_CHROMA_STEP :: 2 // 4:2:0 covers two luma samples on each axis.
 	@(private = "file") PIXEL_BUFFER_UV_COMPONENTS :: 2 // One Cb and one Cr per chroma sample.
 
@@ -23,12 +32,6 @@
 	@(private)
 	Pixel_Buffer_Aperture :: struct {
 		x, y, width, height: f64,
-	}
-
-	@(private)
-	pixel_buffer_surface_valid :: proc "contextless" (surface: [2]int) -> bool {
-		return surface[0] > 0 && surface[0] <= PIXEL_BUFFER_MAX_SIDE &&
-		surface[1] > 0 && surface[1] <= PIXEL_BUFFER_MAX_SIDE
 	}
 
 	@(private)

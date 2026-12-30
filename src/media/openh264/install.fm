@@ -1,0 +1,113 @@
+#module openh264
+
+#import "base:target"
+#import "std:compress/bzip2"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+
+DIRECTORY :: "Library/Application Support/Wren/Codecs"
+PROVIDER :: "OpenH264 Video Codec provided by Cisco Systems, Inc."
+
+Install_Status :: enum {
+	Missing,
+	Present,
+	Installed,
+	Invalid_Home,
+	Directory_Error,
+	Inspect_Error,
+	Invalid_File,
+	Download_Error,
+	Download_Timeout,
+	Invalid_Archive,
+	Out_Of_Memory,
+	Decompression_Error,
+	Invalid_Library,
+	Staging_Error,
+	Write_Error,
+	Publish_Error,
+}
+
+Install_Result :: struct {
+	status:        Install_Status,
+	file\  _error: os.Error,
+	cleanup_error: os.Error,
+}
+
+// Linux uses the provider notice. The macOS installer also runs offline in the portable tests.
+#if target.OS == .Darwin || #defined(OPENH264_INSTALL_TESTS) {
+	@(private)
+	inspect_installation :: proc(home, destination: string, create: bool) -> Install_Result {
+		if destination == "" || !os.is_dir(home) do return { .Invalid_Home }
+		directory  := home
+		components := strings.split(DIRECTORY, "/", context.temp_allocator) or { return { .Out_Of_Memory } }
+
+		for component in components {
+			directory = filepath.join(directory, component, allocator = context.temp_allocator, syntax = .Native)
+			if directory == "" do return { .Out_Of_Memory }
+			info, status := os.lstat(directory, context.temp_allocator)
+			if status == .Not_Found {
+				if !create do return { .Missing }
+				status = os.make_directory(directory, {.Read_User, .Write_User, .Execute_User})
+				if status == .None || status == .Already_Exists {
+					info, status = os.lstat(directory, context.temp_allocator)
+				}
+			}
+			if status != .None do return { .Directory_Error, file_error = status }
+			defer os.file_info_destroy(info, context.temp_allocator)
+			if info.type != .Directory do return { .Directory_Error }
+		}
+
+		info, status := os.lstat(destination, context.temp_allocator)
+		if status == .Not_Found do return { .Missing }
+		if status != .None do return { .Inspect_Error, file_error = status }
+		defer os.file_info_destroy(info, context.temp_allocator)
+		if info.type != .Regular || !validated_file(destination) do return { .Invalid_File }
+		return {.Present}
+	}
+
+	// A check has no download procedure. Only an explicit install request supplies one.
+	@(private)
+	install_codec :: proc(home, destination: string, download: proc() -> ([]u8, Maybe(Install_Status))) -> (result: Install_Result) {
+		result = inspect_installation(home, destination, false)
+		if result.status != .Missing || download == nil do return
+
+		compressed, problem := download()
+		defer memory.free_slice(compressed, context.allocator)
+		if status, failed := problem.?; failed do return { status }
+		if len(compressed) != ARCHIVE_SIZE || !digest_matches(compressed, ARCHIVE_SHA256) do return { .Invalid_Archive }
+
+		// Recheck after the download. Another invocation can publish while this one waits.
+		result = inspect_installation(home, destination, true)
+		if result.status != .Missing do return
+		staging, error := os.make_directory_temp(filepath.parent(destination, syntax = .Native), ".openh264-*", context.temp_allocator)
+		if error != .None do return { .Staging_Error, file_error = error }
+		defer result.cleanup_error = os.remove_all(staging)
+		return publish_codec_archive(compressed, staging, destination)
+	}
+
+	@(private)
+	publish_codec_archive :: proc(compressed: []u8, staging, destination: string) -> Install_Result {
+		// Leave room for the 900 kB bzip2 block, its inverse-transform table, and growth of the output buffer.
+		DECOMPRESSION_MEMORY :: 16 * 1024 * 1024
+		allocator := context.allocator
+		scratch   := memory.allocate_bytes_non_zeroed(DECOMPRESSION_MEMORY, allocator = allocator) or { return { .Out_Of_Memory } }
+		defer memory.free_slice(scratch, allocator)
+		arena       := memory.arena_make(scratch)
+		data, error := bzip2.decompress(compressed, FILE_SIZE, memory.fixed_arena_allocator(&arena))
+		if error != .None do return { .Decompression_Error }
+		if !validated_bytes(data) do return { .Invalid_Library }
+
+		pending := filepath.join(staging, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		if pending == "" do return { .Out_Of_Memory }
+		if status := os.write_entire_file(pending, data); status != .None do return { .Write_Error, file_error = status }
+		status := os.rename_new(pending, destination)
+		if status == .None do return { .Installed }
+		if status == .Already_Exists {
+			if validated_file(destination) do return { .Present }
+			return {.Invalid_File}
+		}
+		return {.Publish_Error, file_error = status}
+	}
+}

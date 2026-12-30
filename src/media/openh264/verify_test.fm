@@ -1,0 +1,92 @@
+#module openh264
+
+#import "base:target"
+#import "std:compress/bzip2"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:slice"
+#import "std:testing"
+
+@(test)
+openh264_verification_requires_exact_size_and_digest :: proc(test: ^testing.T) {
+	// Use a standard SHA-256 example so the test needs no Cisco files or computed reference digest.
+	SAMPLE :: "abc"
+	SAMPLE_SHA256 :: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	SAME_LENGTH_CHANGE :: "abd"
+	LONGER_SAMPLE :: SAMPLE + SAME_LENGTH_CHANGE
+	directory, error := os.make_directory_temp("", "wren-openh264-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(directory)
+	path      := filepath.join(directory, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+	allocator := context.allocator
+
+	testing.expect(test, read_pinned_file(path, len(SAMPLE), SAMPLE_SHA256, allocator) == nil)
+	testing.expect(test, read_pinned_file(directory, len(SAMPLE), SAMPLE_SHA256, allocator) == nil)
+	testing.expect(test, read_pinned_file(FILE_NAME, len(SAMPLE), SAMPLE_SHA256, allocator) == nil)
+
+	error = os.write_entire_file(path, transmute([]u8) SAMPLE)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	bytes := read_pinned_file(path, len(SAMPLE), SAMPLE_SHA256, allocator)
+	defer memory.free_slice(bytes, allocator)
+	testing.expect_value(test, string(bytes), SAMPLE)
+
+	#if target.OS != .Windows {
+		link := filepath.join(directory, "link", allocator = context.temp_allocator, syntax = .Native)
+		if !testing.expect_value(test, os.symlink(path, link), os.Error.None) do return
+		testing.expect(test, read_pinned_file(link, len(SAMPLE), SAMPLE_SHA256, allocator) == nil)
+	}
+
+	for changed in [SAME_LENGTH_CHANGE, LONGER_SAMPLE, ""] {
+		error = os.write_entire_file(path, transmute([]u8) changed)
+		if !testing.expect_value(test, error, os.Error.None) do return
+		testing.expect(test, read_pinned_file(path, len(SAMPLE), SAMPLE_SHA256, allocator) == nil)
+		testing.expect(test, !validated_file(path))
+	}
+}
+
+#if #config(WREN_TEST_CISCO_OPENH264, false) {
+	@(test)
+	openh264_cisco_files_match_offline :: proc(test: ^testing.T) {
+		// Opt in with an absolute path to the folder containing both original files.
+		source := os.get_env("WREN_TEST_CISCO_OPENH264_DIRECTORY", context.temp_allocator)
+		if !testing.expect(test, filepath.is_absolute(source, syntax = .Native), "set WREN_TEST_CISCO_OPENH264_DIRECTORY to the original files' directory") do return
+		allocator  := context.allocator
+		archive    := filepath.join(source, ARCHIVE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		library    := filepath.join(source, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		compressed := read_archive(archive, allocator)
+		defer memory.free_slice(compressed, allocator)
+		if !testing.expect_value(test, len(compressed), ARCHIVE_SIZE) do return
+		if !testing.expect(test, validated_file(library), "the original Cisco library must match its pin") do return
+
+		unpacked, error := bzip2.decompress(compressed, FILE_SIZE, allocator)
+		defer memory.free_slice(unpacked, allocator)
+		if !testing.expectf(test, error == .None, "bzip2 decompression failed: {}", error) do return
+		testing.expect(test, validated_bytes(unpacked))
+		original := read_pinned_file(library, FILE_SIZE, FILE_SHA256, allocator)
+		defer memory.free_slice(original, allocator)
+		testing.expect(test, slice.equal(unpacked, original))
+		if testing.failed(test) do return
+
+		directory, directory_error := os.make_directory_temp("", "wren-openh264-cisco-*", context.temp_allocator)
+		if !testing.expect_value(test, directory_error, os.Error.None) do return
+		defer _ = os.remove_all(directory)
+		// Reproduce the macOS layout without calling the macOS path resolver on other targets.
+		codecs := filepath.join(directory, "Library/Application Support/Wren/Codecs", allocator = context.temp_allocator, syntax = .Native)
+		if !testing.expect_value(test, os.make_directory_all(codecs), os.Error.None) do return
+		installed := filepath.join(codecs, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		testing.expect_value(test, os.write_entire_file(installed, unpacked), os.Error.None)
+		testing.expect(test, validated_file(installed))
+
+		// Flip one bit without changing the length of either file.
+		unpacked[0] ~= 1
+		testing.expect_value(test, os.write_entire_file(installed, unpacked), os.Error.None)
+		testing.expect(test, !validated_file(installed))
+		compressed[0]   ~= 1
+		altered_archive := filepath.join(directory, ARCHIVE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		testing.expect_value(test, os.write_entire_file(altered_archive, compressed), os.Error.None)
+		rejected := read_archive(altered_archive, allocator)
+		defer memory.free_slice(rejected, allocator)
+		testing.expect(test, rejected == nil)
+	}
+}

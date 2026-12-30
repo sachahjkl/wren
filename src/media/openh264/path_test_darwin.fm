@@ -1,0 +1,43 @@
+#module openh264
+
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:testing"
+
+@(test)
+darwin_cisco_installed_capability_tracks_verified_bytes :: proc(test: ^testing.T) {
+	verified := os.get_env("HOME", context.temp_allocator)
+	if !testing.expect_value(test, check_installation(verified).status, Install_Status.Present) do return
+	testing.expect(test, available())
+
+	// Keep the verified installation for the other selections. Change only a separate temporary home.
+	scratch, error := os.make_directory_temp("", "wren-capability-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(scratch)
+	testing.expect_value(test, check_installation(scratch).status, Install_Status.Missing)
+	testing.expect(test, !available())
+	testing.expect_value(test, check_installation(verified).status, Install_Status.Present)
+	testing.expect(test, available())
+
+	folder := filepath.join(scratch, DIRECTORY, allocator = context.temp_allocator, syntax = .Native)
+	if !testing.expect_value(test, os.make_directory_all(folder), os.Error.None) do return
+	destination := installed_path(scratch, context.temp_allocator)
+	ALTERED :: "incomplete"
+	if !testing.expect_value(test, os.write_entire_file(destination, transmute([]u8) ALTERED), os.Error.None) do return
+	testing.expect_value(test, check_installation(scratch).status, Install_Status.Invalid_File)
+	testing.expect(test, !available())
+	testing.expect_value(test, check_installation(verified).status, Install_Status.Present)
+	testing.expect(test, available())
+}
+
+@(test)
+openh264_installed_path_requires_absolute_home :: proc(test: ^testing.T) {
+	// Include a space and a trailing slash as a caller's private HOME can contain both.
+	home :: "/private/tmp/Wren Test/"
+	expected :: "/private/tmp/Wren Test/Library/Application Support/Wren/Codecs/libopenh264-2.6.0-mac-arm64.dylib"
+	testing.expect_value(test, installed_path(home, context.temp_allocator), expected)
+
+	for invalid in ["", "relative/home", "~/other", "~other", "C:/other", "/tmp/bad\0home"] {
+		testing.expect_value(test, installed_path(invalid, context.temp_allocator), "")
+	}
+}

@@ -1,0 +1,105 @@
+#module openh264
+
+#import "base:target"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:testing"
+
+OPENH264_INSTALL_TESTS :: true
+
+@(test)
+darwin_openh264_refuses_altered_installed_file :: proc(test: ^testing.T) {
+	home, error := os.make_directory_temp("", "wren-home-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(home)
+	directory   := filepath.join(home, DIRECTORY, allocator = context.temp_allocator, syntax = .Native)
+	destination := filepath.join(directory, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+	no_download :: proc() -> ([]u8, Maybe(Install_Status)) { panic("the installer must not call the downloader") }
+
+	testing.expect_value(test, install_codec(home, destination, nil).status, Install_Status.Missing)
+	testing.expect(test, !os.exists(directory), "checking must not create directories")
+	testing.expect_value(test, install_codec(home, "", no_download).status, Install_Status.Invalid_Home)
+	if !testing.expect_value(test, os.make_directory_all(directory), os.Error.None) do return
+	// An unrelated sibling must survive a failed attempt.
+	neighbor := filepath.join(directory, "other.dylib", allocator = context.temp_allocator, syntax = .Native)
+	ALTERED :: "incomplete"
+	if !testing.expect_value(test, os.write_entire_file(destination, transmute([]u8) ALTERED), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(neighbor, transmute([]u8) ALTERED), os.Error.None) do return
+	testing.expect_value(test, install_codec(home, destination, no_download).status, Install_Status.Invalid_File)
+
+	for file in [destination, neighbor] {
+		contents, read_error := os.read_entire_file(file, context.temp_allocator)
+		testing.expect_value(test, read_error, os.Error.None)
+		testing.expect_value(test, string(contents), ALTERED)
+	}
+}
+
+@(test)
+openh264_failed_download_leaves_no_installation_state :: proc(test: ^testing.T) {
+	home, error := os.make_directory_temp("", "wren-home-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(home)
+	directory   := filepath.join(home, DIRECTORY, allocator = context.temp_allocator, syntax = .Native)
+	destination := filepath.join(directory, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+
+	timeout :: proc() -> ([]u8, Maybe(Install_Status)) { return nil, Install_Status.Download_Timeout }
+
+	unverified :: proc() -> ([]u8, Maybe(Install_Status)) {
+		// Exact length but wrong bytes: the archive digest must be checked before creating anything.
+		return memory.make_slice(u8, ARCHIVE_SIZE) or_else nil, nil
+	}
+	testing.expect_value(test, install_codec(home, destination, timeout).status, Install_Status.Download_Timeout)
+	testing.expect_value(test, install_codec(home, destination, unverified).status, Install_Status.Invalid_Archive)
+	testing.expect(test, !os.exists(directory))
+}
+
+#if target.OS != .Windows {
+	@(test)
+	openh264_refuses_links_in_installation_path :: proc(test: ^testing.T) {
+		home, error := os.make_directory_temp("", "wren-home-*", context.temp_allocator)
+		if !testing.expect_value(test, error, os.Error.None) do return
+		defer _ = os.remove_all(home)
+		directory   := filepath.join(home, DIRECTORY, allocator = context.temp_allocator, syntax = .Native)
+		destination := filepath.join(directory, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		link        := filepath.join(home, "Library", allocator = context.temp_allocator, syntax = .Native)
+		// A dangling parent link has to fail before the installer tries to create directories or fetch.
+		if !testing.expect_value(test, os.symlink(destination, link), os.Error.None) do return
+		no_download :: proc() -> ([]u8, Maybe(Install_Status)) { panic("the installer must not follow a link") }
+		testing.expect_value(test, install_codec(home, destination, no_download).status, Install_Status.Directory_Error)
+	}
+}
+
+#if #config(WREN_TEST_CISCO_OPENH264, false) {
+	@(test)
+	darwin_openh264_installs_cisco_archive_offline :: proc(test: ^testing.T) {
+		source := os.get_env("WREN_TEST_CISCO_OPENH264_DIRECTORY", context.temp_allocator)
+		if !testing.expect(test, filepath.is_absolute(source, syntax = .Native), "set WREN_TEST_CISCO_OPENH264_DIRECTORY to the original archive's directory") do return
+		home, error := os.make_directory_temp("", "wren-home-*", context.temp_allocator)
+		if !testing.expect_value(test, error, os.Error.None) do return
+		defer _ = os.remove_all(home)
+		directory   := filepath.join(home, DIRECTORY, allocator = context.temp_allocator, syntax = .Native)
+		destination := filepath.join(directory, FILE_NAME, allocator = context.temp_allocator, syntax = .Native)
+		local_archive :: proc() -> ([]u8, Maybe(Install_Status)) {
+			source := os.get_env("WREN_TEST_CISCO_OPENH264_DIRECTORY", context.temp_allocator)
+			return read_archive(filepath.join(source, ARCHIVE_NAME, allocator = context.temp_allocator, syntax = .Native)), nil
+		}
+
+		result := install_codec(home, destination, local_archive)
+		if !testing.expect_value(test, result.status, Install_Status.Installed) do return
+		testing.expect_value(test, result.cleanup_error, os.Error.None)
+		testing.expect(test, validated_file(destination))
+		contents, list_error := os.read_directory(directory, context.temp_allocator)
+		testing.expect_value(test, list_error, os.Error.None)
+		testing.expect(test, len(contents) == 1, "only the installed library must remain")
+
+		staging, staging_error := os.make_directory_temp(directory, ".openh264-test-*", context.temp_allocator)
+		if !testing.expect_value(test, staging_error, os.Error.None) do return
+		defer _ = os.remove_all(staging)
+		compressed, _ := local_archive()
+		defer memory.free_slice(compressed, context.allocator)
+		testing.expect(test, publish_codec_archive(compressed, staging, destination).status == .Present, "another publisher must preserve the exact installed file")
+		no_download :: proc() -> ([]u8, Maybe(Install_Status)) { panic("a valid installed file must satisfy a later command") }
+		testing.expect_value(test, install_codec(home, destination, no_download).status, Install_Status.Present)
+	}
+}

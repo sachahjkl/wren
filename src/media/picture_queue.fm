@@ -2,7 +2,7 @@
 
 #import "std:collections"
 
-#if PICTURE_DECODING {
+#if NATIVE_PICTURE_DECODING {
 	@(private)
 	Picture_Queue :: struct {
 		// The SPS bounds the preceding pictures. One extra slot holds the current picture.

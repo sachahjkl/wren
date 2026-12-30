@@ -22,6 +22,10 @@ prefs_page :: #import "trame:prefs_page"
 desktop :: #import "trame:desktop"
 #import "std:collections"
 #import "std:memory"
+#import "base:target"
+#if target.OS != .Darwin {
+	OpenH264_Settings :: struct {}
+}
 
 // The settings opened on the toolkit's pages (show_settings): about:wren's links, the message after an update.
 SETTINGS_WHATS_NEW_URL :: SETTINGS_URL + "#" + prefs_page.CHANGELOG_PAGE
@@ -35,6 +39,10 @@ Settings_Page_Def :: struct {
 	category, title, icon: string,
 	names: []string, // in the order they show
 }
+
+@(private)
+MEDIA_SETTINGS :: []string { "media.autoplay.policy", "media.h264.backend", "media.h264.openh264_path" } #if target.OS == .Linux else
+[]string { "media.autoplay.policy", "media.h264.backend" } #if target.OS == .Darwin else []string { "media.autoplay.policy" }
 
 SETTINGS_PAGES := [12]Settings_Page_Def {
 	{"tabs", "Tabs", lucide.LAYERS_2, {
@@ -59,7 +67,7 @@ SETTINGS_PAGES := [12]Settings_Page_Def {
 			"vault.fill.insecure", "vault.fill.dropdown", "vault.fill.shortcut", "vault.save.offer", "vault.passkeys.offer",
 			"vault.totp.autofill", "vault.totp.copy_on_fill", "vault.clipboard.clear_seconds"}},
 	{"downloads", "Downloads", lucide.DOWNLOAD, {"browser.download.ask", "browser.download.directory"}},
-	{"media", "Media", lucide.PLAY, {"media.autoplay.policy"}},
+	{"media", "Media", lucide.PLAY, MEDIA_SETTINGS},
 	// (the toolkit's standard Text set; the renderer and DirectWrite's mode are registered on Windows alone, and a page skips
 	// what is not registered)
 	{"text", "Text and fonts", lucide.TYPE, {
@@ -133,6 +141,9 @@ browser_settings_lead :: proc(user: rawptr, category: string, em: f32) {
 		}
 	}
 	tab_settings_lead(user, category, em)
+	#if target.OS == .Darwin {
+		if category == "media" { openh264_settings_lead(&app.openh264_settings) }
+	}
 }
 
 // What the Diagnostics page reads: Wren's renderer, the window being built and its frame ring (main.odin frame).

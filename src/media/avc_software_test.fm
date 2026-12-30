@@ -1,0 +1,269 @@
+#module media
+
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+
+// Enough for the header, two of the test SPS units and the single PPS.
+@(private = "file")
+AVC_SOFTWARE_TEST_CONFIG_CAPACITY :: 64
+
+@(test)
+media_avc_software_movies :: proc(t: ^testing.T) {
+	for video in ([2]Movie_Fixture { MOVIE_CLIP, MOVIE_QUAD }) {
+		captured: Collected
+		defer collected_free(&captured)
+		index := movie_collect(t, video, &captured) or_continue
+		track := captured.tracks.data[index]
+		record: Nal_Record
+		if !testing.expect(t, nal_record(track, &record), video.name) do continue
+		picture, ok := avc_software_picture(&record, &track)
+		if !testing.expect(t, ok, video.name) do continue
+		// Clip pads the bottom of its 180 visible rows to the next macroblock. Quad has no padding.
+		clip_coded_height :: 192
+		visible := [2]int {video.width, video.height}
+		coded   := [2]int {video.width, video.name == MOVIE_CLIP.name ?clip_coded_height: video.height}
+		testing.expect(t, picture.coded == coded && picture.visible == visible && picture.crop == ([2]int {}), video.name)
+		testing.expect_value(t, picture.profile, int(video.profile))
+		testing.expect_value(t, picture.color.primaries, u8(0))
+		testing.expect_value(t, picture.color.transfer, Transfer.Unspecified)
+		testing.expect(t, !picture.color.full_range)
+		if video.name == MOVIE_QUAD.name {
+			testing.expect(t, picture.color.known && picture.color.coeffs == .BT709)
+		} else {
+			testing.expect(t, !picture.color.known && picture.color.coeffs == .Unspecified)
+		}
+
+		for sample in collections.to_slice(&captured.samples.data[index]) {
+			testing.expect(t, avc_software_sample_valid(&record, sample.data), video.name)
+		}
+
+		track.width, track.height = coded[0], coded[1]
+		_, ok = avc_software_picture(&record, &track)
+		testing.expect(t, ok, "the container can report the coded surface")
+		track.width, track.height = 0, 0
+		_, ok = avc_software_picture(&record, &track)
+		testing.expect(t, ok, "WebCodecs can omit both dimensions")
+		track.width = visible[0]
+		_, ok       = avc_software_picture(&record, &track)
+		testing.expect(t, !ok, "one missing dimension is inconsistent")
+		track.height = visible[1] + 1
+		_, ok        = avc_software_picture(&record, &track)
+		testing.expect(t, !ok, "container and SPS dimensions disagree")
+		track.height    = visible[1]
+		track.bit_depth = PIXEL_BUFFER_P010_DEPTH
+		_, ok = avc_software_picture(&record, &track)
+		testing.expect(t, !ok, "container and SPS depths disagree")
+	}
+}
+
+@(private = "file")
+avc_software_test_config :: proc(output, first, second: []u8) -> []u8 {
+	// All test units fit in the low byte of the 16-bit sizes. PPS 0 only refers to SPS 0.
+	copy(output, []u8 {1, first[0], first[1], first[2], 0xff, 0xe1})
+	position := NAL_AVCC_HEADER_SIZE
+	if len(second) != 0 { output[NAL_AVCC_HEADER_SIZE - 1] += 1 }
+
+	for sps in ([2][]u8 { first, second }) {
+		if len(sps) == 0 do break
+		copy(output[position:], []u8 {0, u8(len(sps) + 1), 0x67})
+		position += 3
+		position += copy(output[position:], sps)
+	}
+
+	pps      := []u8 {1, 0, 5, 0x68, 0xeb, 0xe2, 0x4b, 0x20}
+	position += copy(output[position:], pps)
+	return output[:position]
+}
+
+@(test)
+media_avc_software_sps_formats :: proc(t: ^testing.T) {
+	// 22 × 18 macroblocks, a single reference and no VUI. Only the SPS ID changes in the second unit.
+	first  := []u8 {NAL_AVC_MAIN, 0, 0x0b, 0xf4, 0x0b, 0x04, 0xb2}
+	second := []u8 {NAL_AVC_MAIN, 0, 0x0b, 0x5d, 0x02, 0xc1, 0x2c, 0x80}
+	// Crop SPS 1 by 1, 2, 3 and 4 chroma samples on the left, right, top and bottom respectively.
+	cropped := []u8 {NAL_AVC_MAIN, 0, 0x0b, 0x5d, 0x02, 0xc1, 0x2e, 0x99, 0x0a, 0x80}
+	buffer: [AVC_SOFTWARE_TEST_CONFIG_CAPACITY]u8
+	track := Track {codec = .H264, config = avc_software_test_config(buffer, first, second)}
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track, &record)) do return
+	_, ok := avc_software_picture(&record, &track)
+	testing.expect(t, ok, "different SPS IDs can describe the same format")
+	track.config = avc_software_test_config(buffer, first, cropped)
+	if !testing.expect(t, nal_record(track, &record), "VideoToolbox record accepts multiple SPS") do return
+	_, ok = avc_software_picture(&record, &track)
+	testing.expect(t, !ok, "the software format must be stable across SPS IDs")
+
+	picture: Avc_Picture
+	_, ok = nal_avc_sps(cropped, &picture)
+	if !testing.expect(t, ok) do return
+	// 352 × 288 minus 6 horizontal and 14 vertical pixels, with a top-left origin of (2, 6).
+	coded, visible, origin := [2]int {352, 288}, [2]int {346, 274}, [2]int {2, 6}
+	testing.expect(t, picture.coded == coded && picture.visible == visible && picture.crop == origin)
+}
+
+@(test)
+media_avc_software_color_priority :: proc(t: ^testing.T) {
+	// Main SPS with a full-range video signal and H.273 primaries 1, transfer 16 and matrix 9.
+	full_range := []u8 {NAL_AVC_MAIN, 0, 0x0b, 0xf4, 0x0b, 0x04, 0xb4, 0xdc, 0x04, 0x40, 0x24, 0x08}
+	bt709, p3 :: u8(1), u8(12) // H.273 color_primaries codes for BT.709 and Display P3.
+	buffer: [AVC_SOFTWARE_TEST_CONFIG_CAPACITY]u8
+	track := Track {codec = .H264, config = avc_software_test_config(buffer, full_range, nil)}
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track, &record)) do return
+	picture, ok := avc_software_picture(&record, &track)
+	if !testing.expect(t, ok) do return
+	testing.expect(t, picture.color == (Color_Info {
+				known = true, full_range = true, coeffs = .BT2020, transfer = .PQ, primaries = bt709,
+			}))
+	track.color = {known = true, coeffs = .BT709, transfer = .Unspecified, primaries = NAL_AVC_CICP_UNSPECIFIED}
+	picture, ok = avc_software_picture(&record, &track)
+	if !testing.expect(t, ok) do return
+	testing.expect(t, picture.color.coeffs == .BT709 && picture.color.transfer == .PQ && picture.color.primaries == bt709)
+	track.color = {known = true, transfer = .HLG, primaries = p3}
+	picture, ok = avc_software_picture(&record, &track)
+	if !testing.expect(t, ok) do return
+	testing.expect(t, picture.color == (Color_Info {
+				known = true, full_range = true, coeffs = .BT2020, transfer = .HLG, primaries = p3,
+			}))
+}
+
+@(test)
+media_avc_software_geometry_limits :: proc(t: ^testing.T) {
+	// Each row changes the SPS syntax. The generic parser keeps its existing backend limits.
+	cases := []struct { sps: []u8, record_ok, software_ok: bool } {
+		// Baseline and Extended have the same valid 352 × 288 syntax. Cisco only accepts Baseline here.
+		{{NAL_AVC_BASELINE, 0, 0x0b, 0xf4, 0x0b, 0x04, 0xb2}, true, true},
+		{{NAL_AVC_EXTENDED, 0, 0x0b, 0xf4, 0x0b, 0x04, 0xb2}, true, false},
+		// 128 × 96 High 10, with matching 10-bit luma and chroma: valid for VideoToolbox.
+		{{NAL_AVC_HIGH_10, 0, 0x0a, 0xa6, 0xcd, 0x94, 0x20, 0xdb, 0x01, 0x10, 0, 0, 3, 0, 0x10, 0, 0, 3,
+				0x01, 0x80, 0xf1, 0x22, 0x59, 0x60}, true, false},
+		// A 176-unit left crop removes the entire 352-pixel picture.
+		{{NAL_AVC_MAIN, 0, 0x0b, 0xf4, 0x0b, 0x04, 0xb8, 0x0b, 0x1e, 0x80}, false, false},
+		// Three references on a 396-macroblock level 1.1 picture exceed floor(900 / 396).
+		{{NAL_AVC_MAIN, 0, 0x0b, 0xf2, 0x02, 0xc1, 0x2c, 0x80}, false, false},
+		// 271 × 136 macroblocks with five references fit level 5.2; 272 × 136 exceeds MaxFS.
+		{{NAL_AVC_MAIN, 0, 0x34, 0xf3, 0x00, 0x21, 0xe0, 0x22, 0x32}, true, true},
+		{{NAL_AVC_MAIN, 0, 0x34, 0xf2, 0x80, 0x22, 0x00, 0x22, 0x32}, true, false},
+		// Level 6.0 syntax allows this 8208-pixel coded side; it exceeds Wren's side limit.
+		{{NAL_AVC_MAIN, 0, 0x3c, 0xf4, 0x00, 0x40, 0x3c, 0x80}, true, false},
+	}
+
+	for entry in cases {
+		buffer: [AVC_SOFTWARE_TEST_CONFIG_CAPACITY]u8
+		track := Track {codec = .H264, config = avc_software_test_config(buffer, entry.sps, nil)}
+		record: Nal_Record
+		if !testing.expect_value(t, nal_record(track, &record), entry.record_ok) || !entry.record_ok do continue
+		_, ok := avc_software_picture(&record, &track)
+		testing.expect_value(t, ok, entry.software_ok)
+	}
+}
+
+@(test)
+media_avc_software_sample_boundaries :: proc(t: ^testing.T) {
+	// Use a real record and one-byte sample lengths to exercise Annex B expansion.
+	captured: Collected
+	defer collected_free(&captured)
+	index, ok := movie_collect(t, MOVIE_CLIP, &captured)
+	if !ok do return
+	track := captured.tracks.data[index]
+	track.nal_length_size = 1
+	length_byte :: 4 // avcC stores lengthSizeMinusOne in the low two bits of byte 4.
+	track.config[length_byte] &= 0xfc
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track, &record)) do return
+
+	aud :: u8(0x09) // AVC access unit delimiter, nal_ref_idc zero.
+	filler :: u8(0x0c) // AVC filler data, nal_ref_idc zero.
+	slice_reference :: u8(0x41) // nal_ref_idc two and a non-IDR slice.
+	testing.expect(t, avc_software_sample_valid(&record, []u8 {6, slice_reference, 0, 0, 3, 1, 0x80}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {5, slice_reference, 0, 0, 1, 0x80}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {6, slice_reference, 0, 0, 0, 1, 0x80}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {3, aud, 0x10}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {2, aud, 0x10, 0}))
+	partition :: u8(0x42) // Coded slice data partition A.
+	svc_prefix :: u8(0x6e) // SVC prefix NAL.
+	testing.expect(t, nal_sample_valid(&record, []u8 {2, partition, 0x80}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {2, partition, 0x80}))
+	testing.expect(t, !avc_software_sample_valid(&record, []u8 {2, svc_prefix, 0x80}))
+
+	pps_index :: 1 // The clip has one SPS before its single PPS.
+	pps_size := record.sizes[pps_index]
+	sample   := [256]u8 {} // One byte of length plus its maximum payload.
+	if !testing.expect(t, pps_size > 0 && pps_size < len(sample)) do return
+	pps      := ([^]u8)(record.parameters[pps_index])
+	sample[0] = u8(pps_size)
+	copy(sample[1:], pps[:pps_size])
+	testing.expect(t, avc_software_sample_valid(&record, sample[:pps_size + 1]))
+	sample[pps_size] ~= 1
+	testing.expect(t, !avc_software_sample_valid(&record, sample[:pps_size + 1]))
+
+	unit_bytes :: 3 // One length byte and a two-byte filler NAL.
+	unit_limit := AVC_SOFTWARE_ACCESS_UNIT_NALS - record.avc_prefix_count
+	units, allocation_error := memory.make_slice(u8, (unit_limit + 1) * unit_bytes)
+	if !testing.expect_value(t, allocation_error, memory.Allocator_Error.None) do return
+	defer memory.free(units, context.allocator)
+
+	for number in 0..=unit_limit { copy(units[number * unit_bytes:], []u8 { 2, filler, 0x80 }) }
+
+	testing.expect(t, avc_software_sample_valid(&record, units[:unit_limit * unit_bytes]))
+	testing.expect(t, !avc_software_sample_valid(&record, units))
+
+	conversion := collections.array_make(u8)
+	defer collections.destroy(&conversion)
+	testing.expect(t, length_to_annexb([]u8 {2, aud, 0x10}, 1, nil, &conversion))
+	expected := conversion.count
+	testing.expect(t, !length_to_annexb([]u8 {2, aud, 0x10, 0}, 1, nil, &conversion))
+	testing.expect_value(t, conversion.count, expected)
+}
+
+@(test)
+media_avc_software_annexb_byte_limit :: proc(t: ^testing.T) {
+	captured: Collected
+	defer collected_free(&captured)
+	index, ok := movie_collect(t, MOVIE_CLIP, &captured)
+	if !ok do return
+	track := captured.tracks.data[index]
+	length_byte :: 4 // avcC stores lengthSizeMinusOne in the low two bits of byte 4.
+	prefix :: 2 // Replacing a two-byte length with a start code adds two bytes per NAL.
+	track.config[length_byte] = (track.config[length_byte] & 0xfc) | (prefix - 1)
+	track.nal_length_size     = prefix
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track, &record)) do return
+
+	// Leave room for the keyframe's parameter sets. Fill the access unit with large filler NALs.
+	limit       := AVC_SOFTWARE_ACCESS_UNIT_BYTES - record.avc_prefix_size
+	sample, err := memory.make_slice(u8, limit + 1)
+	if !testing.expect_value(t, err, memory.Allocator_Error.None) do return
+	defer memory.free(sample, context.allocator)
+	filler :: u8(0x0c) // AVC filler data.
+	maximum_filler :: int(max(u16)) - 1 // Leave one byte of growth for the negative check.
+	annexb_bytes := 0
+	position     := 0
+	last_unit    := 0
+	length       := 0
+
+	for annexb_bytes < limit {
+		length = min(maximum_filler, limit - annexb_bytes - len(START_CODE))
+		if !testing.expect(t, length >= 2, "filler NAL needs its header and stop byte") do return
+		last_unit        = position
+		sample[position] = u8(length >> 8)
+		sample[position + 1]      = u8(length)
+		sample[position + prefix] = filler
+		position     += prefix + length
+		annexb_bytes += len(START_CODE) + length
+
+		for offset in last_unit + prefix + 1..<position - 1 { sample[offset] = 0xff }
+
+		sample[position - 1] = 0x80 // rbsp_trailing_bits for filler data.
+	}
+
+	testing.expect(t, avc_software_sample_valid(&record, sample[:position]))
+	length += 1
+	sample[last_unit]     = u8(length >> 8)
+	sample[last_unit + 1] = u8(length)
+	sample[position - 1]  = 0xff
+	sample[position]      = 0x80
+	testing.expect(t, position + 1 < limit, "only the converted sample exceeds the byte limit")
+	testing.expect(t, !avc_software_sample_valid(&record, sample[:position + 1]))
+}

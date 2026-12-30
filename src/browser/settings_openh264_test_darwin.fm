@@ -1,0 +1,185 @@
+#module browser
+
+#import "base:intrinsics"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:tasks"
+#import "trame:ui"
+#import "wb:media/openh264"
+
+@(test)
+darwin_openh264_settings_serializes_checks_and_explicit_installs :: proc(test: ^testing.T) {
+	state: OpenH264_Settings
+	accept :: proc(work: tasks.Work, data: rawptr, options: tasks.Add_Options) -> bool {
+		return work != nil && data != nil && options.on_drop != nil
+	}
+
+	no_second_task :: proc(_: tasks.Work, _: rawptr, _: tasks.Add_Options) -> bool {
+		panic("an active OpenH264 task must not submit another worker")
+	}
+	testing.expect(test, openh264_settings_start(&state, false, accept))
+	testing.expect_value(test, intrinsics.atomic_load(&state.phase), OpenH264_Settings_Phase.Checking)
+	testing.expect(test, !openh264_settings_start(&state, true, no_second_task))
+	openh264_settings_finish(&state, {.Missing})
+	testing.expect_value(test, state.result.status, openh264.Install_Status.Missing)
+
+	testing.expect(test, openh264_settings_start(&state, true, accept))
+	testing.expect_value(test, intrinsics.atomic_load(&state.phase), OpenH264_Settings_Phase.Installing)
+	testing.expect(test, !openh264_settings_start(&state, true, no_second_task))
+	// No window or panel is needed to publish a worker's result.
+	openh264_settings_finish(&state, {.Download_Timeout})
+	testing.expect_value(test, intrinsics.atomic_load(&state.phase), OpenH264_Settings_Phase.Finished)
+	testing.expect_value(test, state.result.status, openh264.Install_Status.Download_Timeout)
+
+	testing.expect(test, openh264_settings_start(&state, true, accept))
+	openh264_settings_finish(&state, {.Installed})
+	testing.expect_value(test, state.result.status, openh264.Install_Status.Installed)
+}
+
+@(test)
+darwin_openh264_settings_can_retry_after_refusal_or_drop :: proc(test: ^testing.T) {
+	state: OpenH264_Settings
+	refuse :: proc(_: tasks.Work, _: rawptr, _: tasks.Add_Options) -> bool { return false }
+
+	accept :: proc(_: tasks.Work, _: rawptr, _: tasks.Add_Options) -> bool { return true }
+	testing.expect(test, !openh264_settings_start(&state, false, refuse))
+	testing.expect_value(test, intrinsics.atomic_load(&state.phase), OpenH264_Settings_Phase.Refused)
+	testing.expect(test, openh264_settings_start(&state, true, accept))
+	openh264_settings_refused(&state)
+	testing.expect_value(test, intrinsics.atomic_load(&state.phase), OpenH264_Settings_Phase.Refused)
+	testing.expect(test, openh264_settings_start(&state, true, accept))
+}
+
+#if #config(TEST, false) {
+	@(test)
+	darwin_openh264_settings_click_survives_window_close :: proc(test: ^testing.T) {
+		// Fit the Settings sidebar and Media controls without scrolling or a renderer.
+		VIEWPORT :: [2]int {960, 640}
+		// Bound worker admission, the blocked response and the drain on the Apple runner.
+		WAIT :: 5 * time.Second
+		DOWNLOAD :: "openh264_download"
+		PROVIDER :: "openh264_provider"
+
+		Gate :: struct { installs, release: sync.Futex }
+		wait :: proc(flag: ^sync.Futex) -> bool {
+			start := time.monotonic_now()
+
+			for flag.load(.Acquire) == 0 {
+				left := WAIT - time.monotonic_since(start)
+				if left <= 0 do return false
+				_ = sync.futex_wait_with_timeout(flag, 0, left)
+			}
+
+			return true
+		}
+
+		release :: proc(gate: ^Gate) {
+			gate.release.store(1, .Release)
+			sync.futex_signal(&gate.release)
+		}
+
+		run :: proc(data: rawptr, install: bool) -> openh264.Install_Result {
+			if !install do return { .Missing }
+			gate := (^Gate)(data)
+			_     = gate.installs.add(1, .Acq_Rel)
+			sync.futex_signal(&gate.installs)
+			if !wait(&gate.release) do return { .Download_Error }
+			return {.Installed}
+		}
+
+		frame :: proc(app: ^App, window: ^Browser_Window) {
+			window_activate(app, window)
+			ui.build_frame(window.ui, {
+					window_size = {f32(window.win.size.x), f32(window.win.size.y)},
+					events = platform.poll_events(window.win, false), window = window.win,
+					base = {font = app.ui_font, font_size = app.cfg.look.font_size},
+				}, app, settings_page)
+		}
+
+		box :: proc(state: ^ui.State, name: string) -> ^ui.Box {
+			for entry in state.boxes.entries {
+				if entry.state == .Occupied && entry.value.last_build == state.build_index && entry.value.name == name {
+					return entry.value
+				}
+			}
+
+			return nil
+		}
+
+		gate: Gate
+		app := app_make()
+		defer app_free(app)
+		defer prefs_page.destroy(&app.settings_view)
+		defer release(&gate)
+		app.headless = true
+		_ = app_prefs_init(app)
+		app.cfg.persist_profile = false
+		app_loop_init(app)
+		app_fonts_init(app)
+		ok: bool
+		app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+		if !testing.expect(test, ok, "Load the embedded interface font") do return
+
+		native := platform.open_window_offscreen("OpenH264 settings", VIEWPORT)
+		if !testing.expect(test, native != nil && platform.is_offscreen(native)) do return
+		origin := window_adopt_primary(app, native)
+		ui.init(origin.ui, &app.fonts, &app.theme)
+		app.made += {.Ui}
+		survivor := window_open(app, VIEWPORT, show = false)
+		if !testing.expect(test, survivor != nil && platform.is_offscreen(survivor.win)) do return
+		chores := ui.chores()
+		if !testing.expect(test, chores != nil) do return
+		app.openh264_settings.fixture = {run, &gate}
+
+		prefs_page.show(&app.settings_view, &app.prefs, settings_options(app), "media")
+		frame(app, origin)
+		if !testing.expect(test, tasks.wait_rest(chores, WAIT), "Opening Media must start only a check") do return
+		if !testing.expect(test, intrinsics.atomic_load(&app.openh264_settings.phase) == .Finished &&
+			app.openh264_settings.result.status == .Missing && gate.installs.load(.Acquire) == 0) do return
+
+		frame(app, origin)
+		button := box(origin.ui, DOWNLOAD)
+		if !testing.expect(test, button != nil && .Clickable in button.flags && .Disabled not_in button.flags &&
+			button.rect.max.x > button.rect.min.x && button.rect.max.y > button.rect.min.y, "An enabled Download control has a hit area") do return
+		notice := box(origin.ui, PROVIDER)
+		testing.expect(test, notice != nil && notice.text == openh264.PROVIDER, "Media shows the Cisco attribution")
+
+		center := (button.rect.min + button.rect.max) / 2
+		platform.inject_event(native, {kind = .Mouse_Move, pos = center})
+		platform.inject_event(native, {kind = .Mouse_Press, button = .Left, buttons = {.Left}, pos = center})
+		frame(app, origin)
+		platform.inject_event(native, {kind = .Mouse_Release, button = .Left, pos = center})
+		frame(app, origin)
+		if !testing.expect(test, wait(&gate.installs), "The click must start the installer on a chore worker") do return
+		if !testing.expect(test, intrinsics.atomic_load(&app.openh264_settings.phase) == .Installing) do return
+
+		window_close(app, origin)
+		if !testing.expect(test, app.windows.count == 1 && app.windows.data[0] == survivor,
+			"The browser closes the window that submitted the job") do return
+		frame(app, survivor)
+		pending := box(survivor.ui, DOWNLOAD)
+		if testing.expect(test, pending != nil, "The surviving window shows Download while the worker is pending") {
+			busy := false
+
+			for child := pending.first; child != nil; child = child.next {
+				if child.name == "busy" { busy = true; break }
+			}
+
+			testing.expect(test, busy, "Download shows its busy indicator")
+		}
+
+		release(&gate)
+		if !testing.expect(test, tasks.wait_rest(chores, WAIT), "The worker must finish after its window closes") do return
+		frame(app, survivor)
+		status := box(survivor.ui, "openh264_status")
+		testing.expect(test, status != nil && status.text == "OpenH264 is installed.", "The surviving page shows the worker result")
+		testing.expect(test, box(survivor.ui, DOWNLOAD) == nil && box(survivor.ui, "openh264_check") != nil)
+		notice = box(survivor.ui, PROVIDER)
+		testing.expect(test, notice != nil && notice.text == openh264.PROVIDER, "Media keeps the Cisco attribution")
+		testing.expect_value(test, gate.installs.load(.Acquire), u32(1))
+	}
+}

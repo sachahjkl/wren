@@ -8,9 +8,7 @@
 
 ////////////////////////////////
 // The third-party software Wren is built from, for about:wren and about:licenses. The list is THIRD_PARTY.md itself
-// (embedded: one table to keep up to date, and the release package carries the same file); the license texts are the
-// files the release puts in licenses\ (wrentool package), embedded as well, so they are readable offline and cannot
-// drift from what ships. third_party_test.odin checks that every file of native\js\licenses is listed here.
+// The release package carries the same table. Embed the license texts so they are readable offline.
 
 THIRD_PARTY_MD :: #load("../../THIRD_PARTY.md", string)
 
@@ -47,7 +45,7 @@ LEXBOR_LICENSE :: LEXBOR_ROOT + "/LICENSE"
 LEXBOR_NOTICE :: LEXBOR_ROOT + "/NOTICE"
 
 // The texts, in the order of about:licenses.
-LICENSE_TEXTS := [14]License_Text {
+LICENSE_TEXTS := [15]License_Text {
 	{"wren", "Wren", #load("../../LICENSE", string), "Wren", "Wren's own code."},
 	{"trame", "trame", #load(TRAME_LICENSE, string), "trame", "Window, interface, renderer and text of the browser."},
 	{"trame-notice", "trame notices", #load(TRAME_NOTICE, string), "trame", "What trame itself includes."},
@@ -61,6 +59,7 @@ LICENSE_TEXTS := [14]License_Text {
 	{"quickjs-ng", "QuickJS-ng", #load("../../native/js/licenses/quickjs-ng-LICENSE.txt", string), "QuickJS-ng", "The reference of the JavaScript engine: its number conversion and Unicode library are ported to Odin, and its bytecode format is followed."},
 	{"emmalloc", "emmalloc", #load("../../native/js/licenses/emmalloc-LICENSE.txt", string), "emmalloc", "The heap of the JavaScript engine module (through Odin's base:runtime)."},
 	{"webref", "webref", #load("../../native/js/licenses/webref-LICENSE.txt", string), "webref", "The Web IDL the JavaScript bindings are generated from."},
+	{"openh264", "OpenH264", #load("../../native/media/OpenH264-BINARY_LICENSE.txt", string), "OpenH264", "OpenH264 Video Codec provided by Cisco Systems, Inc."},
 	{"rust-crates", "Rust libraries of the image decoders", #load("../../native/rust-crates.txt", string), "image decoders", "Every Rust crate linked into the image decoders (resvg, image-webp, rav1d, qcms and what they use), with its license and source."},
 }
 

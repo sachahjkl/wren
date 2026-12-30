@@ -4,14 +4,34 @@
 
 Use the [macOS build guide](../CONTRIBUTING.md#build-on-apple-silicon) for the current toolchain and tests.
 The browser uses Trame's AppKit windows and Metal renderer. A separate GPU process draws WebGL content.
-For HTML video, Wren decodes H.264 and HEVC with VideoToolbox on a playback worker. The `media.codec.hevc` setting defaults to `true`.
-Metal converts the decoded planes for display. AV1 and VP9 use the built-in software decoders.
-WebCodecs does not use VideoToolbox. The system selects hardware or software decoding when the player opens each session.
+For HTML video, a playback worker decodes H.264 and HEVC. Metal converts the decoded planes for display.
+AV1 and VP9 use the built-in software decoders. HEVC still uses VideoToolbox and `media.codec.hevc` defaults to `true`.
+WebCodecs does not use VideoToolbox or OpenH264.
 The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
 If you embed Wren, enable pages on the thread that drives the event loop.
 Wren reads that thread's stack bounds before it starts JavaScript. The browser reserves 64 MiB for this thread.
 A network-only world can run without the JavaScript stack.
 The development image targets macOS 13. The automated tests run on macOS 26.
+
+### H.264 playback
+
+Open **Settings > Media** and select **Download OpenH264** to install Cisco OpenH264 2.6.0.
+From a terminal, run `wrentool fetch openh264` instead.
+Wren downloads the decoder directly from Cisco only on request. Opening Settings or a video does not start a download.
+The installer stores the decoder in `~/Library/Application Support/Wren/Codecs`.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc. Read the full binary license offline in `about:licenses#openh264`.
+
+In **Settings > Media**, use `media.h264.backend` to choose how Wren decodes H.264:
+
+| Value | Playback |
+|---|---|
+| `auto` (Automatic) | Keeps VideoToolbox hardware decoding when available. For eligible High-profile AVC that needs software decoding, prefers OpenH264 if installed. Otherwise uses VideoToolbox. |
+| `videotoolbox` | Uses VideoToolbox only. |
+| `openh264` | Uses OpenH264 only. |
+| `off` | Disables H.264 playback. |
+
+An explicit decoder selection never uses the other decoder.
 
 ## Original Linux port
 
@@ -98,11 +118,15 @@ behaviour behind packages that already passed `odin check` for Linux:
   and `wm_aout_*`. The Odin side (`audio_decode_rust.odin`, `audio_out_cpal.odin`) wires them to `Audio_Decoder` /
   `Audio_Output`; `backend_linux.odin` picks cpal or the null output by `media.audio.backend`. The new crates are
   target-gated to non-Windows (Opus' C and cpal's ALSA stay out of the Windows build).
-- **H.264** (`media`): `h264_linux.odin` decodes through Cisco's **openh264**, `dlopen`ed at run time (never built from
-  source: the patent license covers only Cisco's binaries, `wrentool fetch openh264`), behind `Video_Decoder`.
-  `vaapi_linux.odin` probes the GPU's VA-API H.264 support (libva / libva-drm by `dlopen`, a DRM render node) and is
-  preferred when `media.h264.backend` allows; the VA-API decode path itself (slice-level) is not written, so it falls
-  back to openh264 — the first thing to try under WSL is openh264.
+- **H.264** (`media`): Linux uses OpenH264 for software decoding. To download Cisco's optional 2.4.1 binary,
+  run `wrentool fetch openh264`. Open **Settings > Media** and set **OpenH264 library path** to the full path of
+  `build/openh264-linux/libopenh264.so.7` in your checkout. If the path is empty or the library cannot open,
+  Wren tries `openh264-linux/libopenh264.so.7` beside the executable, then `libopenh264.so.8` and
+  `libopenh264.so.7` from the system. A library that opens without the
+  decoder exports is rejected. Restart Wren after changing the path or installing the library.
+  **Automatic** and **OpenH264** use the same decoder. **Off** disables H.264 for new playback and WebCodecs
+  sessions. Wren checks the library before the first page opens.
+  OpenH264 Video Codec provided by Cisco Systems, Inc. Read its license in `about:licenses#openh264`.
 - **Desktop** (`desktop`, since moved to the toolkit: `ext/trame/src/desktop`): `watch_linux.odin` watches the integration directories (applications, icons, `~/.local/bin`)
   with **inotify** (an eventfd to stop, retries when a place is missing). `xdg_linux.odin` centralises the XDG base
   directories. The Linux backend gains a **PATH** part: a symlink in `~/.local/bin` (the "Add to PATH" of Linux).
@@ -250,15 +274,12 @@ system file dialogs through zenity, a real GPU in WSL (lavapipe was used), keybo
   C built by cc: no pure-Rust decoder is mature), `cpal` (ALSA, which PipeWire and PulseAudio serve) for the output, in
   `native/media`, behind `Audio_Decoder` / `Audio_Output`. New crates: pinned, `THIRD_PARTY.md`, `native/rust-crates.txt`.
   WMF / WASAPI stay the Windows default, the Rust path selectable by a preference until parity is measured.
-- **H.264**: not in this slice. The choice to make: `openh264` (Cisco's decoder, BSD, built from source by the crate:
-  but the patent license Cisco pays covers only its own binaries, downloaded at run time) or the system's decoders
-  (VA-API directly, or GStreamer / FFmpeg, out of scope by the brief). Proposal: VA-API for H.264 / HEVC / VP9 where the
-  GPU has it (the Linux counterpart of DXVA), and openh264's downloaded binary as the software fallback, behind a
-  preference, the way Firefox does.
+- **H.264**: OpenH264 is the software decoder. Wren leaves Cisco's binary as a separate download under Cisco's
+  binary license. Wren has no hardware H.264 decoder on Linux.
 - **VP9**: vp9dec (a from-scratch pure-Rust decoder, MIT, no C/FFI), in software, on every system (`vp9_soft.odin`),
   the same way as AV1; Windows falls back to it when Media Foundation has no VP9 decoder (`media.software.vp9_fallback`).
   YouTube serves VP9 for its high resolutions, so this is what plays them on a machine without the VP9 Store extension.
-- **VP8**: no pure-Rust decoder is ready; VA-API where the GPU has it, or libvpx (C), is the remaining option.
+- **VP8**: no Linux decoder is available in Wren.
 
 ## Inventory of slice 1 (2026-10-27)
 
@@ -364,7 +385,7 @@ linked it: a browser that ran no script (the CI's Linux sweep too). `./build.sh 
 - A second start of a profile took the Wren running on it for a crash (reopened its tabs, took over its files): the start time of a
   process was read from the time now less `/proc/uptime`, different at each reading. It is `/proc/stat`'s `btime` now.
 - H.264 never played: the vtable of openh264's decoder lacked a slot (each call went to the method beside it) and `SBufferInfo` a field
-  (the decoder wrote past it); the layout is asserted at compile time. `wrentool fetch openh264` is pinned and `deps` fetches it.
+  (the decoder wrote past it); the layout is asserted at compile time. On Linux, `wrentool fetch openh264` installs the pinned binary on request.
 - A proxy of the environment took the names that `network.hosts` routes to a local server out to the network: the replay bench could not run
   behind one. What the settings route goes direct.
 - `remote/api` started a process with neither a folder nor outputs of its own: the check build's scenarios could not run. They pass: a

@@ -1,0 +1,238 @@
+#+build linux
+#module media
+
+#import "std:collections"
+#import "std:hash/fnv"
+#import "std:os"
+#import "std:strings"
+#import "std:sys/posix"
+#import "std:testing"
+#import "trame:config"
+
+#if #config(WREN_OPENH264_MOVIE_TEST, false) {
+	@(private = "file") OPENH264_TEST_CHROMA_STEP :: 2 // The chroma grid covers two luma samples per axis.
+
+	// codec_ver.h: WelsGetCodecVersionEx fills these four unsigned version fields.
+	@(private = "file")
+	Openh264_Movie_Version :: struct { major, minor, revision, reserved: u32 }
+
+	@(private = "file")
+	openh264_movie_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int) {
+		// The coordinates, FFmpeg values and tolerance match the existing Apple test.
+		QUARTERS :: 4 // A quadrant centre is one quarter of an axis from its nearest edge.
+		ROUNDING_TOLERANCE :: 2 // Allow two 8-bit codes for decoder rounding.
+		expected := [4][3]int {{63, 102, 240}, {173, 42, 26}, {32, 240, 118}, {235, 128, 128}}
+		if video.name == MOVIE_CLIP.name {
+			switch number {
+			case 0: expected = {{144, 53, 35}, {106, 202, 222}, {128, 127, 124}, {131, 165, 107}}
+			case MOVIE_CLIP.frames - 2: expected = {{144, 54, 34}, {108, 195, 214}, {126, 128, 128}, {129, 163, 153}}
+			case MOVIE_CLIP.frames - 1: expected = {{144, 54, 34}, {109, 195, 214}, {126, 128, 128}, {129, 171, 140}}
+			case: return
+			}
+		}
+
+		left, top     := video.width / QUARTERS, video.height / QUARTERS
+		right, bottom := video.width - left, video.height - top
+		top    -= top % OPENH264_TEST_CHROMA_STEP
+		bottom -= bottom % OPENH264_TEST_CHROMA_STEP
+		points := [4][2]int {{left, top}, {right, top}, {left, bottom}, {right, bottom}}
+
+		for point, index in points {
+			for plane, channel in frame.planes {
+				step   := channel == 0 ?1: OPENH264_TEST_CHROMA_STEP
+				offset := point[1] / step * frame.strides[channel] + point[0] / step
+				value, reference := int(plane[offset]), expected[index][channel]
+				testing.expectf(t, abs(value - reference) <= ROUNDING_TOLERANCE,
+					"{} frame {} at ({}, {}), component {}: got {}, expected {}",
+					video.name, number, point[0], point[1], channel, value, reference)
+			}
+		}
+	}
+
+	@(private = "file")
+	openh264_movie_hash :: proc(frame: ^Video_Frame) -> u64 {
+		hash := fnv.FNV1A_64_OFFSET
+
+		for plane in frame.planes { hash = fnv.fnv1a_64_bytes(plane, hash) }
+
+		return hash
+	}
+
+	@(private = "file")
+	openh264_movie_frame :: proc(t: ^testing.T, decoder: ^Video_Decoder, frame: ^Video_Frame, video: Movie_Fixture, number: int) -> bool {
+		result := decoder.pull(decoder, frame)
+		if result == .Need_Input do return false
+		if !testing.expect_value(t, result, Pull_Result.Frame) ||
+		!testing.expect(t, number < video.frames, "the native decoder did not emit an extra picture") ||
+		!testing.expect_value(t, frame.format, Pixel_Format.I420) ||
+		!testing.expect(t, frame.width == video.width && frame.height == video.height && frame.crop == {},
+			"the decoder exposes the visible rectangle") do return false
+
+		chroma_width, chroma_height := video.width / OPENH264_TEST_CHROMA_STEP, video.height / OPENH264_TEST_CHROMA_STEP
+		if !testing.expect(t, frame.strides == [3]int { video.width, chroma_width, chroma_width } &&
+			len(frame.planes[0]) == video.width * video.height &&
+			len(frame.planes[1]) == chroma_width * chroma_height && len(frame.planes[2]) == len(frame.planes[1]),
+			"the caller owns tight I420 planes") do return false
+
+		testing.expect_value(t, frame.pts, time_from_ticks(i64(number), video.rate))
+		testing.expect_value(t, frame.duration, time_from_ticks(1, video.rate))
+		openh264_movie_pixels(t, video, frame, number)
+		return true
+	}
+
+	@(private = "file")
+	openh264_movie_run :: proc(t: ^testing.T, decoder: ^Video_Decoder, video: Movie_Fixture, samples: []Sample,
+		tail: int, held: ^Video_Frame, expected: ^[MOVIE_CLIP.frames]u64, replay: bool) -> bool {
+		number := 0
+
+		for &sample in samples {
+			if !testing.expect(t, decoder.push(decoder, &sample), "accept the next access unit") do return false
+			frame: Video_Frame
+			defer frame_release(&frame)
+			if !openh264_movie_frame(t, decoder, &frame, video, number) {
+				if frame.release != nil do return false
+				continue
+			}
+			hash := openh264_movie_hash(&frame)
+			if replay {
+				testing.expect_value(t, hash, expected[number])
+			} else {
+				expected[number] = hash
+				if number == 0 { held^, frame = frame, {} }
+			}
+			number += 1
+		}
+
+		testing.expect_value(t, number, video.frames - tail)
+		decoder.drain(decoder)
+
+		for _ in 0..<tail {
+			frame: Video_Frame
+			defer frame_release(&frame)
+			if !openh264_movie_frame(t, decoder, &frame, video, number) {
+				testing.expect(t, false, "drain must return every delayed picture")
+				return false
+			}
+			hash := openh264_movie_hash(&frame)
+			if replay { testing.expect_value(t, hash, expected[number]) } else { expected[number] = hash }
+			number += 1
+		}
+
+		end: Video_Frame
+		defer frame_release(&end)
+		testing.expect_value(t, number, video.frames)
+		testing.expect_value(t, decoder.pull(decoder, &end), Pull_Result.Need_Input)
+		decoder.drain(decoder)
+		testing.expect_value(t, decoder.pull(decoder, &end), Pull_Result.Need_Input)
+		return true
+	}
+
+	@(test)
+	media_openh264_official_movies :: proc(t: ^testing.T) {
+		path := os.get_env("WREN_CISCO_PROBE_LIBRARY", context.temp_allocator)
+		if !testing.expect(t, len(path) > 0 && path[0] == '/', "set WREN_CISCO_PROBE_LIBRARY to an absolute path") do return
+		name := strings.clone_to_cstring(path, context.temp_allocator) or_else nil
+		if !testing.expect(t, name != nil, "copy the library path") do return
+
+		otherwise := []cstring {name}
+		fallback  := openh264_load_linux("/dev/null/wren-openh264.so", otherwise)
+		if !testing.expect(t, fallback.handle != nil, "a missing explicit path falls back to the search list") do return
+		posix.dlclose(fallback.handle)
+		testing.expect(t, openh264_load_linux("", {nil, "libc.so.6", name}).handle == nil,
+			"an opened library without decoder exports is rejected")
+
+		// Redundant path components cross the old fixed buffer limit without adding a file fixture.
+		former_path_capacity :: 512
+		component :: "/."
+		padding   := strings.repeat(component, former_path_capacity / len(component), context.temp_allocator) or_else ""
+		long_path := strings.concatenate({padding, path}, context.temp_allocator) or_else ""
+		if !testing.expect(t, len(long_path) > former_path_capacity, "test the full explicit path") do return
+		testing.expect_value(t, backend_video_support(.H264, .WebCodecs), Decoder_Support {})
+		testing.expect_value(t, openh264_state.load(.Acquire), Openh264_Linux_State.Not_Started)
+		prefs := config.prefs_make()
+		defer config.prefs_destroy(&prefs)
+		register_prefs(&prefs)
+		path_key :: "media.h264.openh264_path"
+		if !testing.expect_value(t, config.set_from_string(&prefs, path_key, long_path, .User), config.Set_Error.None) do return
+		prepare_openh264(&prefs)
+		if !testing.expect_value(t, openh264_state.load(.Acquire), Openh264_Linux_State.Available) do return
+		handle         := h264_library(.Auto).handle
+		version_symbol := posix.dlsym(handle, "WelsGetCodecVersionEx")
+		if !testing.expect(t, version_symbol != nil, "query the selected codec version") do return
+		version: Openh264_Movie_Version
+		(transmute(proc "c" (out: ^Openh264_Movie_Version))(version_symbol))(&version)
+		version.reserved = 0 // The last field is not part of the release version.
+		CISCO_2_4_1 :: Openh264_Movie_Version {major = 2, minor = 4, revision = 1}
+		CISCO_2_6_0 :: Openh264_Movie_Version {major = 2, minor = 6}
+		if strings.contains(path, "2.4.1") { testing.expect_value(t, version, CISCO_2_4_1) }
+		if strings.contains(path, "2.6.0") { testing.expect_value(t, version, CISCO_2_6_0) }
+		testing.expect_value(t, config.set_from_string(&prefs, path_key, "/dev/null/wren-openh264.so", .User), config.Set_Error.None)
+		prepare_openh264(&prefs)
+		testing.expect(t, h264_library(.Openh264).handle == handle, "the startup choice remains in effect")
+		testing.expect_value(t, backend_video_support(.H264, .Playback, .Auto), Decoder_Support {supported = true})
+		testing.expect_value(t, backend_video_support(.H264, .WebCodecs, .Openh264), Decoder_Support {supported = true})
+		settings := Settings {enabled = true}
+		testing.expect_value(t, type_support("video/mp4; codecs=avc1.64001f", settings), Support.Probably)
+		testing.expect_value(t, type_support("video/mp4; codecs=avc1.6e001f", settings), Support.No)
+
+		for video in ([2]Movie_Fixture { MOVIE_QUAD, MOVIE_CLIP }) {
+			captured: Collected
+			defer collected_free(&captured)
+			index   := movie_collect(t, video, &captured) or_continue
+			track   := captured.tracks.data[index]
+			samples := collections.to_slice(&captured.samples.data[index])
+			// The official 2.4.1 binaries hold one fewer picture per fixture than 2.6.0.
+			QUAD_TAIL_2_4_1, CLIP_TAIL_2_4_1 :: 2, 1
+			QUAD_TAIL_2_6_0, CLIP_TAIL_2_6_0 :: 3, 2
+			tail: int
+			switch version {
+			case CISCO_2_4_1: tail = video.name == MOVIE_QUAD.name ?QUAD_TAIL_2_4_1: CLIP_TAIL_2_4_1
+			case CISCO_2_6_0: tail = video.name == MOVIE_QUAD.name ?QUAD_TAIL_2_6_0: CLIP_TAIL_2_6_0
+			case:
+				testing.expectf(t, false, "the native tail is unspecified for Cisco {}.{}.{}", version.major, version.minor, version.revision)
+				return
+			}
+			playback := video.name == MOVIE_QUAD.name
+			usage    := playback ?Video_Use.Playback: .WebCodecs
+			backend  := playback ?H264_Backend.Auto: .Openh264
+			decoder  := backend_video_decoder(track, prefer_gpu = playback, usage = usage, h264 = backend)
+			if !testing.expect(t, decoder != nil, "open a decoder for the fixture") do continue
+			testing.expect(t, !decoder.hardware, "OpenH264 is a software decoder")
+
+			held: Video_Frame
+			defer frame_release(&held)
+			reference: [MOVIE_CLIP.frames]u64
+			completed := openh264_movie_run(t, decoder, video, samples, tail, &held, &reference, replay = false) &&
+			openh264_movie_run(t, decoder, video, samples, tail, &held, &reference, replay = true)
+			if completed {
+				frame: Video_Frame
+				defer frame_release(&frame)
+				testing.expect(t, .Keyframe not_in samples[1].flags, "use a dependent sample after drain")
+				testing.expect(t, decoder.push(decoder, &samples[1]), "report missing keyframe on pull")
+				testing.expect_value(t, decoder.pull(decoder, &frame), Pull_Result.Error)
+				testing.expect(t, decoder.push(decoder, &samples[0]), "report persistent failure on pull")
+				testing.expect_value(t, decoder.pull(decoder, &frame), Pull_Result.Error)
+
+				decoder.flush(decoder)
+				testing.expect_value(t, decoder.pull(decoder, &frame), Pull_Result.Need_Input)
+				corrupt := Sample {} // No length-prefixed NAL unit.
+				testing.expect(t, decoder.push(decoder, &corrupt), "report a corrupt access unit on pull")
+				testing.expect_value(t, decoder.pull(decoder, &frame), Pull_Result.Error)
+				decoder.flush(decoder)
+				testing.expect(t, decoder.push(decoder, &samples[0]), "start a fresh sequence after failure")
+				decoder.flush(decoder) // Seek before taking any output from this keyframe.
+				testing.expect_value(t, decoder.pull(decoder, &frame), Pull_Result.Need_Input)
+				_ = openh264_movie_run(t, decoder, video, samples, tail, &held, &reference, replay = true)
+			}
+			decoder.destroy(decoder)
+			if held.release != nil {
+				testing.expect_value(t, openh264_movie_hash(&held), reference[0])
+				testing.expect_value(t, held.rotation, track.rotation)
+				// Quad signals BT.709 in its SPS. Neither fixture specifies primaries or transfer.
+				color: Color_Info
+				if video.name == MOVIE_QUAD.name { color = { known = true, coeffs = .BT709 } }
+				testing.expect_value(t, held.color, color)
+			}
+		}
+	}
+}

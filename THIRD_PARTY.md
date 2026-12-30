@@ -1,7 +1,7 @@
 # Third-party components
 
-Wren's own code is under the PolyForm Strict License 1.0.0 ([LICENSE](LICENSE)). Its `trame` is a separate project and stays MIT. `wren.exe` (`build\wren.exe`) statically links the
-components below; their license texts are in the executable (bout:licenses) and in the repository.
+Wren's own code is under the PolyForm Strict License 1.0.0 ([LICENSE](LICENSE)). Trame is a separate project under the MIT license.
+The table lists the components Wren uses, including optional components. Open `about:licenses` to read the embedded license texts offline.
 
 | Component | Version | License | Where |
 |---|---|---|---|
@@ -32,9 +32,8 @@ components below; their license texts are in the executable (bout:licenses) and
 | [Symphonia](https://github.com/pdeljanov/Symphonia) (AAC-LC, MP3, FLAC, Vorbis, PCM audio decoding) | 0.5.4 | MPL-2.0 | `native/media` (Linux / macOS audio) |
 | [opus](https://github.com/SpaceManiac/opus-rs) (bindings to Xiph's [libopus](https://opus-codec.org), built from source by `cc`) | 0.3.0 (libopus 1.x) | MIT (libopus: BSD-3-Clause) | `native/media` (Opus audio) |
 | [cpal](https://github.com/RustAudio/cpal) (ALSA on Linux, Core Audio on macOS) | 0.18.2 | Apache-2.0 | `native/media` (audio output) |
-| [openh264](https://github.com/cisco/openh264) (Cisco's H.264 decoder, downloaded at run time, `dlopen`ed; never built from source — the patent licence covers only Cisco's own binaries) | binary release pinned by `wrentool fetch openh264` | BSD-2-Clause | optional, loaded at run time on Linux (`media.h264.backend`) |
+| [OpenH264](https://github.com/cisco/openh264) | 2.4.1 (Linux), 2.6.0 (macOS on Apple Silicon) | BSD-2-Clause and Cisco's AVC/H.264 Patent Portfolio License terms | Optional H.264 decoder. OpenH264 Video Codec provided by Cisco Systems, Inc. Downloaded separately from Cisco on request. The [full binary license](native/media/OpenH264-BINARY_LICENSE.txt) is also available offline in `about:licenses#openh264`. |
 | [libfido2](https://github.com/Yubico/libfido2) (Yubico's CTAP2 library, the system's own; `dlopen`ed, never bundled) | the distribution's | BSD-2-Clause | optional, loaded at run time on Linux (Web Authentication security keys) |
-| [libva / libva-drm](https://github.com/intel/libva) (VA-API, the GPU's video decoder; `dlopen`ed, never bundled) | the distribution's | MIT | optional, loaded at run time on Linux (`media.h264.backend` = `vaapi`) |
 | [tokio](https://github.com/tokio-rs/tokio), [hyper](https://github.com/hyperium/hyper), [hyper-util](https://github.com/hyperium/hyper-util), [h2](https://github.com/hyperium/h2), [h3 / h3-quinn](https://github.com/hyperium/h3) | 1.54.1, 1.12.0, 0.1.21, 0.4.20, 0.0.8 / 0.0.10 | MIT | `native/net` (the built-in network stack) |
 | [quinn](https://github.com/quinn-rs/quinn) (QUIC), [tungstenite / tokio-tungstenite](https://github.com/snapview/tungstenite-rs) (WebSocket) | 0.11.12, 0.30.0 | MIT OR Apache-2.0 (tokio-tungstenite: MIT) | `native/net` |
 | [rustls](https://github.com/rustls/rustls), [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier), [tokio-rustls](https://github.com/rustls/tokio-rustls) | 0.23.46, 0.6.2, 0.26.6 | Apache-2.0 OR ISC OR MIT (the verifier and tokio-rustls: MIT OR Apache-2.0) | `native/net` (TLS) |
