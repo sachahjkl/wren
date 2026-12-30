@@ -73,6 +73,9 @@ Video_Probe :: struct {
 @(private = "file") BORDER_RGB :: [3]u8 {81, 52, 154} // The CSS border.
 @(private = "file") PAGE_RGB :: [3]u8 {232, 223, 184} // The CSS background.
 
+// Decode, demux and audio device errors can share one MediaError code.
+@(private = "file") VIDEO_ERROR :: `clip.error ? (clip.error.code + ": " + clip.error.message) : "none"`
+
 @(private = "file")
 expect_video_pixel :: proc(
 	t: ^testing.T, image: e2e.Image, point: [2]int, expected: [3]u8, tolerance: int, region: string, seconds: f64,
@@ -137,14 +140,14 @@ video_page_pixels :: proc(t: ^testing.T, name: string, loc := #caller_location) 
 	e2e.navigate(s, e2e.file_url(job.page))
 	e2e.eval(s, fmt.temp(`clip.muted = true; observeFrame({}, {}); clip.src = "{}"; 1`, FIRST_PICTURE, PRESENTATION_WINDOW, name))
 	e2e.wait_js(s, `clip.error !== null || (clip.paused && observedFrame)`)
-	if !e2e.expect_eval(s, `clip.error ? String(clip.error.code) : "none"`, "none", fmt.temp("the browser decodes {}", name)) do return
+	if !e2e.expect_eval(s, VIDEO_ERROR, "none", fmt.temp("the browser decodes {}", name)) do return
 	expect_video_picture(t, s, FIRST_PICTURE)
 
 	e2e.eval(s, "clip.play()", await = true)
 	e2e.wait_js(s, fmt.temp(`!clip.seeking && clip.currentTime >= {}`, PLAYED_SECONDS))
 	e2e.eval(s, fmt.temp(`clip.pause(); observeFrame({}, {}); clip.currentTime = {}; 1`, LATER_PICTURE, PRESENTATION_WINDOW, LATER_PICTURE))
 	e2e.wait_js(s, `clip.error !== null || (clip.paused && !clip.seeking && observedFrame)`)
-	if !e2e.expect_eval(s, `clip.error ? String(clip.error.code) : "none"`, "none", fmt.temp("the browser decodes the sought picture in {}", name)) do return
+	if !e2e.expect_eval(s, VIDEO_ERROR, "none", fmt.temp("the browser decodes the sought picture in {}", name)) do return
 	expect_video_picture(t, s, LATER_PICTURE)
 }
 

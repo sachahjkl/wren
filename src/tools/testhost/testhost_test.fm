@@ -2,12 +2,44 @@
 
 #import "std:strings"
 #import "std:testing"
+#import "std:memory"
 #import "wb:page"
 #import "std:collections"
 fmt :: #import "std:format"
 
 @(private = "file") DECLARED_TESTS :: 3
 @(private = "file") DECLARED_CHECKS :: 2
+
+@(test)
+reported_failures_release_their_output :: proc(t: ^testing.T) {
+	scratch := context.temp_allocator
+	tracker := memory.tracking_allocator_make(scratch, scratch)
+	defer memory.tracking_allocator_destroy(&tracker)
+	test_context := context
+	test_context.allocator = memory.tracking_allocator(&tracker)
+	context = test_context
+
+	before := totals
+	defer totals = before
+	section := Section {name = "htmlmedia"}
+	flush_result, expect_result: testing.T
+	MESSAGE :: "currentTime at the end 4.145694875"
+	p: page.Page
+	attach(&section, &p)
+	section.host.check(section.host.user, false, MESSAGE)
+	flush(&section, &flush_result)
+	flush(&section, &flush_result)
+	forget(&section)
+	testing.expect_value(t, flush_result.failed, 1)
+	testing.expect_value(t, flush_result.last_message, "[htmlmedia] " + MESSAGE)
+	testing.expectf(t, tracker.live_count == 0, "flush left {} blocks ({} bytes)", tracker.live_count, tracker.live_bytes)
+
+	finish(&section, &expect_result)
+	testing.expect_value(t, expect_result.failed, 1)
+	testing.expect_value(t, totals.failures - before.failures, 2)
+	testing.expect_value(t, tracker.live_count, 0)
+	testing.expect_value(t, tracker.bad_free_count, 0)
+}
 
 @(private = "file")
 has :: proc(problems: collections.Array(string), what: string) -> bool {

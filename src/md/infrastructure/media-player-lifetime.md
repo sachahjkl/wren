@@ -31,6 +31,47 @@ silence. The worker keeps the unwritten part of a block and fills the abandoned 
 This keeps the media clock continuous even on an audio-only stream. A seek drops that interval with the old queue.
 Output open, stop, flush and close stay on the worker, outside the player lock.
 
+### Finish at a media position
+
+The video worker keeps the greatest presentation end of the samples it feeds in the current seek.
+Publish that end before draining the decoder. The clock uses it only after the decoder finishes.
+An empty ready queue only means that the last picture is on screen.
+Keep the clock running through that picture's interval. If audio drains first, start the wall clock at the
+end of the written audio, even if the device no longer reports a position.
+Do not end an open source, or end while audio still has queued frames or replacement silence.
+If the video worker drains after a stall without producing another picture, resume from the frozen position.
+Keep the last picture on screen through its remaining interval. Wait for play if the user paused during the stall.
+An empty closed audio store finishes the current seek even if it never created a decoder or opened an output.
+A pending coded packet still needs a decoder. The demuxer publishes a track description before its samples.
+If the store cannot supply one, fail the current generation and release the packet. Do not wait for a later
+description or feed the packet to the previous decoder. Preserve the store's default description for producers
+that use one description for all configuration IDs.
+After both tracks finish, freeze at the media end. A late tick adds no playback time.
+
+A media element publishes its finite duration as its final position. A source without a finite duration
+keeps the player's final position. The script and the media view read the same position.
+A seek replaces the published position and leaves the ended state.
+
+### Reopen a media source at the current position
+
+Reopening clears end of stream without a public seek or a play request. If neither worker committed to a
+stream drain, keep decoding in order. A worker commits a drain under the player lock after checking that its
+empty read belongs to the current source closure. A reopen invalidates an empty read even if the source
+closes again before the worker returns from the store.
+
+If either worker committed to a drain, use one internal seek at the current position. Restart both workers at
+that position so queued audio, video and the clock agree. Keep the shown picture until its replacement. The
+workers rebuild decoder history and trim the lead-in as for a seek. The owner does not read the stores for
+this transition. A still-playing element keeps its play request; a paused element stays paused. If the element
+already published its end, keep its published position and clear its ended flag so a later play starts there.
+
+After a successful append, extend the media duration to the end of the accepted new frames if needed.
+Otherwise the element can still report the old end while the player consumes new packets on the open source.
+Accumulate the new end during coded frame processing so duration growth does not scan the stores.
+
+When a video-only clock reaches an exhausted store, stop at the greatest coded presentation end. Do not
+count time spent waiting for new data as playback. An open source cannot publish playback end.
+
 ### The player is reference counted
 
 - The owner holds one reference. Each thread that `player_create` starts holds one reference.
@@ -90,6 +131,11 @@ The owner releases its store right after `player_destroy`, while the player's th
 - The arrays of a store take `base.process_allocator()` at `store_create`, because the last release can run on a
   player thread.
 
+Appending a sample transfers its payload to the store. A reader can keep a reference after removal, so the last
+blob reference frees the payload through `base.process_allocator()`. Demuxers and synthetic store fixtures must
+allocate transferred payloads through that allocator. The poison build reads the backing heap's metadata on
+release, so a payload from the raw Formula heap is not interchangeable.
+
 ### The callbacks are cut under a lock
 
 The player calls two procedures of its owner from its threads:
@@ -135,6 +181,10 @@ A process-wide count of live players goes up in `player_create` and down when th
   `player_destroy`. Without a reference they read freed memory.
 
 ## The test
+
+The audio clock tests advance the clock explicitly. They wait for the real worker's notification before
+checking its end state or decoder error. Each wait needs a bound because a missing notification is a regression.
+The deadline can only fail a test. It never advances the player.
 
 `src/media/player_lifetime_test.fm` gives a player a decoder whose `pull` blocks until the test releases it. The test
 checks that `player_destroy` returns at once while the decoder is still blocked, that `notify` is not called after it,

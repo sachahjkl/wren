@@ -100,10 +100,39 @@ process_share_lifecycle :: proc(t: ^testing.T) {
 
 @(test)
 world_lifecycle_and_js :: proc(t: ^testing.T) {
-	// Wasm host calls and page internals allocate via base.process_allocator(); bind this test to it
-	// so testenv.mem_check verifies zero process-wide leaks at the end.
-	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+	run_world_test(t, check_world_lifecycle_and_js)
+	testing.expect_value(t, testenv.mem_check("embed"), 0)
+}
 
+@(private)
+world_test_stack_bytes :: proc() -> int {
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	return settings.workers.thread_stack_bytes
+}
+
+@(private = "file")
+run_world_test :: proc(t: ^testing.T, run: proc(t: ^testing.T)) {
+	Test_Run :: struct {
+		test: ^testing.T,
+		run:  proc(t: ^testing.T),
+	}
+	scenario := Test_Run {test = t, .run}
+	// The driver can join here. The worker owns the world and its loop for the full test.
+	worker := host.thread_start(proc(data: rawptr) {
+			scenario := (^Test_Run)(data)
+			// Wasm callbacks and page internals allocate on the process heap.
+			push_context (allocator = base.process_allocator()) {
+				scenario.run(scenario.test)
+			}
+		}, &scenario, world_test_stack_bytes(), name = "wren-embed-test")
+	if testing.expect(t, worker != nil, "start the world test on a JavaScript stack") {
+		host.thread_join(worker)
+	}
+}
+
+@(private = "file")
+check_world_lifecycle_and_js :: proc(t: ^testing.T) {
 	// 1. Network-only world via world_make / world_free with prefs and in-memory HTTP cache.
 	; {
 		prefs := config.prefs_make()
@@ -191,26 +220,21 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		testing.expect_value(t, process_share_users(&share), 0)
 		testing.expect_value(t, counts.ends, 1)
 	}
-
-	memory.free_all(context.temp_allocator)
-	testing.expect_value(t, testenv.mem_check("embed"), 0)
 }
 
 @(test)
 world_local_storage_survives_restart :: proc(t: ^testing.T) {
-	test_context := context
-	test_context.allocator = base.process_allocator()
-	context = test_context
-	defer {
-		memory.free_all(context.temp_allocator)
-		testing.expect_value(t, testenv.mem_check("embed storage"), 0)
-	}
+	run_world_test(t, check_world_local_storage_survives_restart)
+	testing.expect_value(t, testenv.mem_check("embed storage"), 0)
+}
 
+@(private = "file")
+check_world_local_storage_survives_restart :: proc(t: ^testing.T) {
 	profile := fmt.temp("{}/wren-embed-storage-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
 	defer fixture.remove_tree(profile)
 
 	ADDRESS :: "http://127.0.0.1/storage.html"
-	READY_TIMEOUT :: 5 * time.Second
+	READY_TIMEOUT :: 5 * time.Second // Allows slow CI scheduling while the storage worker publishes the document.
 	visits := []struct { script, expected: string } {
 		{
 			script = `

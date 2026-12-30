@@ -182,7 +182,7 @@ video_test_sample :: proc(store: ^Track_Store, config: u32, index: int, keyframe
 }
 
 @(private = "file")
-Video_Test_Event :: enum { Ready, End, Error, Release_Inside, Releases }
+Video_Test_Event :: enum { Ready, Starved, End, Error, Release_Inside, Releases }
 
 @(private = "file")
 video_test_wait :: proc(fixture: ^Video_Test_Fixture, event: Video_Test_Event, expected: int = 0) -> bool {
@@ -197,6 +197,11 @@ video_test_wait :: proc(fixture: ^Video_Test_Fixture, event: Video_Test_Event, e
 		player_seen(player)
 		switch event {
 		case .Ready: if player_stats(player).queued >= expected do return true
+		case .Starved:
+			sync.mutex_lock(&player.mu)
+			starved := player.v_starved
+			sync.mutex_unlock(&player.mu)
+			if starved do return true
 		case .End:
 			sync.mutex_lock(&player.mu)
 			ended := player.v_eos
@@ -233,6 +238,56 @@ video_test_lock_is_free :: proc(t: ^testing.T, player: ^Player) {
 	free := sync.mutex_try_lock(&player.mu)
 	if free { sync.mutex_unlock(&player.mu) }
 	testing.expect(t, free, "the worker released the presentation lock before releasing the picture")
+}
+
+@(test)
+media_video_player_holds_the_last_picture_until_the_sample_end :: proc(t: ^testing.T) {
+	LATE_TICK :: i64(2 * VIDEO_TEST_PERIOD) // Wake one whole picture interval after the coded end.
+	CONFIGURATION :: u32(1) // Give the single coded sample a track description.
+
+	fixture: Video_Test_Fixture
+	store := store_create()
+	defer store_release(store)
+	store_set_config(store, CONFIGURATION, video_test_track())
+	video_test_sample(store, CONFIGURATION, 0)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+	player := fixture.player
+	player_set_source_ended(player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .End), "the decoder drained the source") do return
+	video_test_present(t, player, 0)
+	player_play(player)
+
+	sync.mutex_lock(&player.mu)
+	player_tick_locked(player, 0)
+	running := player.started && !player.ended
+	player_tick_locked(player, LATE_TICK)
+	ended := player.ended
+	sync.mutex_unlock(&player.mu)
+
+	testing.expect(t, running, "the current picture still has its whole interval to display")
+	testing.expect(t, ended, "playback ends after the current picture's interval")
+	testing.expect_value(t, player_time(player), VIDEO_TEST_PERIOD)
+}
+
+@(test)
+media_video_player_starts_at_late_negative_dts_keyframe :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {immediate = true}
+	store   := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+	if !testing.expect(t, video_test_wait(&fixture, .Starved), "the worker looked for input before the first append") do return
+
+	config :: 1 // The two samples share the first track description.
+	decode_lead :: 2 * VIDEO_TEST_PERIOD // Like the MP4 Main fixture, the keyframe precedes PTS zero in decode time.
+	store_set_config(store, config, video_test_track())
+	store_append(store, {.config, dts = -decode_lead, pts = 0, duration = VIDEO_TEST_PERIOD, flags = {.Keyframe}})
+	video_test_sample(store, config, 1, false) // The old zero cursor reads this dependent picture first.
+	player_wake(fixture.player)
+
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the first picture was decoded") do return
+	video_test_present(t, fixture.player, 0)
 }
 
 @(test)
@@ -513,4 +568,141 @@ media_video_player_empty_ended_source_needs_no_decoder :: proc(t: ^testing.T) {
 	testing.expect(t, player_seek_done(fixture.player), "no picture blocks seek completion")
 	_, _, _, error := player_state(fixture.player)
 	testing.expect_value(t, error, Player_Error.None)
+}
+
+@(test)
+media_video_player_reopens_before_and_after_playback_ends :: proc(t: ^testing.T) {
+	CONFIGURATION :: 1 // Both fragments use the same video description.
+	FIRST_PICTURE :: 0 // The first fragment starts at zero.
+	NEW\ _PICTURE :: FIRST_PICTURE + 1 // The second fragment follows without a gap.
+	TICK_AT :: i64(time.Second) // Use an injected clock to reach the end without waiting for playback.
+	LATE_TICK :: i64((NEW_PICTURE + 2) * VIDEO_TEST_PERIOD) // Tick after the last interval of the reopened source.
+
+	for finish_playback in bool.[false, true] {
+		fixture := Video_Test_Fixture {immediate = true}
+		store   := store_create()
+		defer store_release(store)
+		store_set_config(store, CONFIGURATION, video_test_track())
+		video_test_sample(store, CONFIGURATION, FIRST_PICTURE)
+		video_test_start(&fixture, store)
+		defer video_test_stop(t, &fixture)
+		player := fixture.player
+		player_set_source_ended(player, true)
+		if !testing.expect(t, video_test_wait(&fixture, .End), "the first fragment drains") do return
+		video_test_present(t, player, FIRST_PICTURE)
+		player_play(player)
+		sync.mutex_lock(&player.mu)
+		player_tick_locked(player, TICK_AT)
+		if finish_playback {
+			player_tick_locked(player, TICK_AT + i64(VIDEO_TEST_PERIOD))
+			testing.expect(t, player.ended, "playback reaches its first end")
+		} else {
+			// Pause inside the first picture to exercise a nonzero position before playback ends.
+			player.want_play = false
+			player_tick_locked(player, TICK_AT + i64(VIDEO_TEST_PERIOD / 2))
+		}
+		sync.mutex_unlock(&player.mu)
+		position := player_time(player)
+		player_set_source_ended(player, false)
+		testing.expect_value(t, player_time(player), position)
+		playing, _, ended, _ := player_state(player)
+		testing.expect(t, !playing && !ended, "reopening clears end without overriding pause")
+		video_test_sample(store, CONFIGURATION, NEW_PICTURE)
+		player_wake(player)
+		if !testing.expect(t, video_test_wait(&fixture, .Ready, 1), "the worker decodes the next fragment while open") do return
+		// Wait for the worker to exhaust input so the ready queue includes the appended picture.
+		if !testing.expect(t, video_test_wait(&fixture, .Starved), "the extended open source runs out of input") do return
+		player_play(player)
+		sync.mutex_lock(&player.mu)
+		player_tick_locked(player, TICK_AT)
+		// Present both sides of the seek target, using the same clock reading despite scheduling.
+		player.clock_at = mono_ns() - i64(NEW_PICTURE * VIDEO_TEST_PERIOD - position)
+		sync.mutex_unlock(&player.mu)
+		_, _      = player_present(player)
+		frame, _ := player_present(player)
+		if !testing.expect(t, frame != nil && frame.pts == NEW_PICTURE * VIDEO_TEST_PERIOD, "the appended picture is visible") do return
+		sync.mutex_lock(&player.mu)
+		player_tick_locked(player, player.clock_at + LATE_TICK)
+		testing.expect(t, !player.ended && player.stalled, "an open source stalls instead of ending")
+		testing.expect_value(t, player.clock_pos, (NEW_PICTURE + 1) * VIDEO_TEST_PERIOD)
+		sync.mutex_unlock(&player.mu)
+
+		player_seek(player, 0)
+		player_pause(player)
+		player_set_source_ended(player, true)
+		if !testing.expect(t, video_test_wait(&fixture, .End), "an explicit seek still drains") do return
+		video_test_present(t, player, FIRST_PICTURE)
+	}
+}
+
+@(test)
+media_video_player_reopens_while_stream_drain_waits_for_room :: proc(t: ^testing.T) {
+	CONFIGURATION :: 1 // The same decoder handles the initial and appended packets.
+	FIRST\  _PICTURE :: 0 // Start at the first keyframe in the initial fragment.
+	SECOND\ _PICTURE :: FIRST_PICTURE + 1 // The first drain must produce two pictures into a one-picture queue.
+	NEW\    _PICTURE :: SECOND_PICTURE + 1 // Distinguish the appended packet from the two interrupted pictures.
+
+	fixture := Video_Test_Fixture {}
+	store   := store_create()
+	defer store_release(store)
+	store_set_config(store, CONFIGURATION, video_test_track())
+	video_test_sample(store, CONFIGURATION, FIRST_PICTURE)
+	video_test_sample(store, CONFIGURATION, SECOND_PICTURE)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+	player := fixture.player
+	player_set_source_ended(player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the closed source blocks mid-drain on its first picture") do return
+	sync.mutex_lock(&player.mu)
+	worker_ended := player.v_eos
+	sync.mutex_unlock(&player.mu)
+	testing.expect(t, !worker_ended, "the worker still has a picture to pull")
+	player_play(player)
+	player_set_source_ended(player, false)
+	sync.mutex_lock(&player.mu)
+	testing.expect(t, player.want_play, "the play request survives reopening")
+	sync.mutex_unlock(&player.mu)
+	video_test_sample(store, CONFIGURATION, NEW_PICTURE)
+	player_set_source_ended(player, true)
+
+	for picture in FIRST_PICTURE..=NEW_PICTURE {
+		if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the new drain can publish its next picture") do return
+		video_test_present(t, player, picture)
+	}
+
+	testing.expect(t, video_test_wait(&fixture, .End), "the next closure drains the appended picture")
+}
+
+@(test)
+media_video_player_reopens_without_flushing_a_worker_that_has_not_drained :: proc(t: ^testing.T) {
+	CONFIGURATION :: 1 // Both packets use the same video description.
+	FIRST_PICTURE :: 0 // Fill the queue before the worker can reach the source boundary.
+	NEW\ _PICTURE :: FIRST_PICTURE + 1 // Append the next picture while the queue is still full.
+
+	fixture := Video_Test_Fixture {immediate = true}
+	store   := store_create()
+	defer store_release(store)
+	store_set_config(store, CONFIGURATION, video_test_track())
+	video_test_sample(store, CONFIGURATION, FIRST_PICTURE)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+	player := fixture.player
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT)) do return
+	sync.mutex_lock(&player.mu)
+	generation := player.seek_gen
+	sync.mutex_unlock(&player.mu)
+
+	player_set_source_ended(player, true)
+	player_set_source_ended(player, false)
+	sync.mutex_lock(&player.mu)
+	testing.expect_value(t, player.seek_gen, generation)
+	sync.mutex_unlock(&player.mu)
+	video_test_sample(store, CONFIGURATION, NEW_PICTURE)
+	video_test_present(t, player, FIRST_PICTURE)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT)) do return
+	video_test_present(t, player, NEW_PICTURE)
 }

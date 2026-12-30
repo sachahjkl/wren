@@ -148,6 +148,7 @@ player_audio_partial_write_recovers_and_drains_an_audio_only_stream :: proc(t: ^
 	testing.expect_value(t, player_time(p), before)
 
 	// A second loss at end of stream must keep the audio clock until all accepted frames drain.
+	player_set_source_ended(p, true)
 	next.failed = true
 	p.a_eos     = true
 	if !testing.expect(t, audio_service_output(p, p.seek_gen)) do return

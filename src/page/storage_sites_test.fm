@@ -240,13 +240,16 @@ site_clear_persists_only_the_selected_service_worker_records :: proc(t: ^testing
 	Engine_Preparation :: struct { options: wasm.Options, error: string }
 	engine := Engine_Preparation {options = settings.workers.wasm}
 	// A cold compile is fixture setup. The deadline below covers the stored worker's own realm and script.
-	fixture.run(proc(data: rawptr) {
+	// Instantiation can enter Wasmtime, so reserve the same native stack as the stored worker.
+	engine_worker := host.thread_start(proc(data: rawptr) {
 			preparation := (^Engine_Preparation)(data)
 			preparation.options.polled = js_polled()
 			instance, error  := wasm.instance_create(js_engine_image(), nil, nil, preparation.options, "site-clear fixture", nil, js_image_digest())
 			preparation.error = error
 			wasm.destroy(instance)
-		}, &engine)
+		}, &engine, settings.workers.thread_stack_bytes, name = "wren-site-clear-engine")
+	if !testing.expect(t, engine_worker != nil, "start the JavaScript engine fixture worker") do return
+	host.thread_join(engine_worker)
 	defer memory.free_string(engine.error, context.allocator)
 	if !testing.expect(t, engine.error == "", fmt.temp("prepare the JavaScript engine: {}", engine.error)) do return
 	writer: host.File_Writer

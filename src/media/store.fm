@@ -121,10 +121,16 @@ store_track :: proc(s: ^Track_Store, config: u32) -> (Track, bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
 
-	for e in collections.to_slice(&s.configs) { if e.id == config do return track_clone(e.track), true }
-
-	if s.configs.count > 0 { return track_clone(s.configs.data[s.configs.count - 1].track), true }
+	if track := store_track_locked(s, config); track != nil do return track_clone(track^), true
 	return {}, false
+}
+
+@(private = "file")
+store_track_locked :: proc(s: ^Track_Store, config: u32) -> ^Track {
+	for &entry in collections.to_slice(&s.configs) { if entry.id == config do return &entry.track }
+
+	if s.configs.count == 0 do return nil
+	return &s.configs.data[s.configs.count - 1].track
 }
 
 // The newest track description, if any.
@@ -209,6 +215,14 @@ store_get_from :: proc(s: ^Track_Store, dts: Time) -> (c: Coded, ok: bool) {
 store_keyframe_for :: proc(s: ^Track_Store, t: Time) -> (dts: Time, ok: bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
+
+	index := store_keyframe_index_locked(s, t)
+	if index < 0 do return 0, false
+	return s.frames.data[index].dts, true
+}
+
+@(private = "file")
+store_keyframe_index_locked :: proc(s: ^Track_Store, t: Time) -> int {
 	best := -1
 
 	for i in 0..<s.frames.count {
@@ -217,8 +231,47 @@ store_keyframe_for :: proc(s: ^Track_Store, t: Time) -> (dts: Time, ok: bool) {
 		if f.pts <= t { best = i } else if best >= 0 { break } else { best = i; break }
 	}
 
-	if best < 0 do return 0, false
-	return s.frames.data[best].dts, true
+	return best
+}
+
+// Pick the audio cursor from one store state. An append must not confirm an earlier search result.
+@(private)
+store_audio_start_dts :: proc(s: ^Track_Store, target: Time, source_ended: bool) -> (Time, bool) {
+	sync.mutex_lock(&s.mu)
+	defer sync.mutex_unlock(&s.mu)
+
+	// Non-Opus decoders retain their overlap lead-in.
+	DECODER_OVERLAP :: Time(100_000_000)
+	// Opus encapsulation specs require at least 80 ms to rebuild the decoder history.
+	OPUS_PREROLL :: Time(80_000_000)
+	boundary := target - DECODER_OVERLAP
+	index    := store_keyframe_index_locked(s, target)
+	if index < 0 do return 0, false
+
+	track := store_track_locked(s, s.frames.data[index].config)
+	if track != nil && track.codec == .Opus {
+		offset       := max(track.packet_time_offset, 0)
+		coded_target := min(target, max(Time) - offset) + offset
+		boundary      = coded_target - max(OPUS_PREROLL, track.seek_preroll)
+		// If the prefix ends before the boundary, another append can move the start forward.
+		if !source_ended && s.frames.data[s.frames.count - 1].pts < boundary do return 0, false
+	}
+
+	start := store_keyframe_index_locked(s, boundary)
+	return s.frames.data[start].dts, true
+}
+
+// Select and retain the first input in one store snapshot. If there is no keyframe,
+// let the decoder validate the first sample, as it does for other malformed input.
+@(private)
+store_video_start :: proc(s: ^Track_Store, t: Time) -> (c: Coded, ok: bool) {
+	sync.mutex_lock(&s.mu)
+	defer sync.mutex_unlock(&s.mu)
+	if s.frames.count == 0 do return {}, false
+	index := max(0, store_keyframe_index_locked(s, t))
+	c      = s.frames.data[index]
+	blob_ref(c.blob)
+	return c, true
 }
 
 // Whether the frames are all keyframes (audio: every frame can start a decode).

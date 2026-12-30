@@ -10,3 +10,8 @@ by name.
 
 Check file coverage and the generated pixel scenario filters against the Windows table without starting a browser.
 Run these checks on Linux too so a plan regression does not need a Windows desktop to reproduce.
+
+## Web scenario failure reporting
+
+Failure lines from the web test harness use temporary storage. The harness writes each line synchronously.
+The section owns only the recorded message until it reports or discards it.

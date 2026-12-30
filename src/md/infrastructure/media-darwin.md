@@ -86,6 +86,10 @@ frame-drop flag. Release an image on every other path.
 
 Keep the session, track, parameter views and picture queue on the player's video worker. Clone the track
 before parsing its configuration. The queue holds at most the SPS reorder depth plus one picture.
+Choose and retain the first coded sample for each seek generation under the store lock. Repeat the
+lookup if the store is empty. A keyframe can have PTS zero and negative DTS, so a zero decode cursor
+can skip the keyframe when the worker starts before the first MP4 samples arrive.
+Keep the media error message in the page test to distinguish a decode failure from a damaged file.
 Insert by presentation time, after existing pictures at the same time. If output is ready, refuse a push
 without consuming the input. The player pulls the ready frame and retries the same sample.
 A decode or conversion failure must reach `pull` as an error. It cannot look like backpressure.
@@ -109,6 +113,11 @@ its lower-left origin to the renderer's top-left origin and keep only whole pixe
 use the track's coded size if it fits. The display size is not a second crop. Store the crop separately so
 the renderer applies it once. Failure leaves an empty frame. The published frame owns only process allocations;
 releasing it does not call CoreVideo.
+
+Compare decoder output with FFmpeg at fixed interior probes. Keep the same pixel bounds for hardware
+and software. If the High-profile fixture differs, sample the same point on the first native image
+before copying, with and without hardware decode. This separates a native output difference from a plane
+copy error without logging stream bytes.
 
 ## HEVC fixtures
 

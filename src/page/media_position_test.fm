@@ -1,0 +1,41 @@
+#module page
+
+#import "std:math"
+#import "std:testing"
+#import "wb:media"
+
+@(test)
+media_position_uses_the_published_end_and_seek_target :: proc(t: ^testing.T) {
+	CLIP_DURATION :: 4.0 // The reported duration of the MP4 fixture.
+	LATE_TICK :: 4.145694875 // The position that escaped the getter on the Windows runner.
+	SEEK_TARGET :: 1.0 // A point before the old end, to make stale end state visible.
+
+	player := media.Player {clock_pos = media.seconds_time(LATE_TICK)}
+	el := Media_Element {
+		player      = &player,
+		ready_state = HAVE_METADATA,
+		paused      = true,
+		ended_flag  = true,
+		position    = CLIP_DURATION,
+		duration    = CLIP_DURATION,
+	}
+	element := Api_HTMLMediaElement {data = &el}
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), CLIP_DURATION)
+
+	el.ended_flag = false
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), CLIP_DURATION)
+
+	el.duration = math.inf_f64(1)
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), LATE_TICK)
+
+	el.duration = math.nan_f64()
+	el.ended_flag, el.position = true, LATE_TICK
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), LATE_TICK)
+
+	el.ended_flag, el.seeking, el.position = false, true, SEEK_TARGET
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), SEEK_TARGET)
+
+	el.seeking       = false
+	player.clock_pos = media.seconds_time(SEEK_TARGET)
+	testing.expect_value(t, api_host_html_media_element_current_time(nil, element), SEEK_TARGET)
+}

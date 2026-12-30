@@ -86,7 +86,9 @@ media_capture_obeys_playback_controls :: proc(t: ^testing.T) {
 	epoch := capture.epoch.load(.Acquire)
 	audio_capture_write(capture, epoch, second, 1, SAMPLE_RATE, 0, len(second), 1)
 	testing.expect(t, audio_sync_output(p, p.seek_gen))
-	clock  += i64(time.Second)
+	clock += i64(time.Second)
+	// A drained worker ends playback only when the producer has also closed the source.
+	player_set_source_ended(p, true)
 	p.a_eos = true
 	player_tick(p)
 	testing.expect(t, p.ended)

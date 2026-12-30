@@ -23,15 +23,20 @@ darwin_contract_requires_an_exact_successful_summary :: proc(test: ^testing.T) {
 }
 
 @(test)
-darwin_contract_links_the_child_environment :: proc(test: ^testing.T) {
-	for package in PACKAGES {
-		if package.source != "src/e2e" do continue
-		testing.expect(test, package.link_lexbor, "the environment parses the startup URL")
-		testing.expect(test, package.link_native, "the environment selects the GPU process role")
-		return
-	}
+darwin_contract_links_the_test_environments :: proc(test: ^testing.T) {
+	for source in (["src/e2e", "src/tools/testhost"]) {
+		found := false
 
-	testing.expect(test, false, "the child diagnostics executable must be built")
+		for package in PACKAGES {
+			if package.source != source do continue
+			testing.expect(test, package.link_lexbor, "the environment parses the startup URL")
+			testing.expect(test, package.link_native, "the environment selects the GPU process role")
+			found = true
+			break
+		}
+
+		testing.expectf(test, found, "{} must be built", source)
+	}
 }
 
 @(test)

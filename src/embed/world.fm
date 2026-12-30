@@ -5,6 +5,7 @@
 // page settings, shared page state, and root process scope in one canonical init order
 // and exact reverse teardown order.
 
+#import "base:target"
 mem :: #import "std:memory"
 config :: #import "trame:config"
 #import "wb:base"
@@ -62,6 +63,7 @@ Options :: struct {
 
 // Headless browser runtime stack. Must stay pinned at one address while initialized because
 // client, blocking pool, loader, storage, and `page.bind` keep pointers into its fields.
+// The caller initializes and drives the world on its loop thread and reserves its Wasmtime stack.
 World :: struct {
 	loop:     host.Loop,
 	client:   net.Client,
@@ -162,8 +164,12 @@ world_init :: proc(w: ^World, opts: Options = {}) -> bool {
 	return true
 }
 
-// Upgrades a `network_only` World in place to run pages and scripts (idempotent per stage).
+// Upgrades a `network_only` World to run pages and scripts. Call on the loop thread before driving it.
 world_enable_pages :: proc(w: ^World, opts: Options = {}) -> bool {
+	#if target.OS == .Darwin {
+		// Bounds belong to this thread, even if another world already started the runtime.
+		host.main_stack_ensure()
+	}
 	if .Pages_Bound not_in w.made {
 		page.bind(&w.pages)
 		w.made += {.Pages_Bound}

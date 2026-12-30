@@ -1,63 +1,72 @@
 #module media
 
-#import "std:testing"
 #import "std:memory"
-#import "std:os"
+#import "std:temporal"
+#import "std:testing"
+#import "wb:base"
 
-// A frame through the same overlap pass a SourceBuffer uses before it appends.
-@(private = "file")
-frame :: proc(s: ^Track_Store, pts_ms, dur_ms: i64, key: bool) {
-	data := (memory.make_slice(u8, 10, os.heap_allocator()) or_else nil)
-	flags: Sample_Flags
-	if key { flags += { .Keyframe } }
-	t := Time(pts_ms) * 1_000_000
-	d := Time(dur_ms) * 1_000_000
-	store_replace_overlap(s, t, t, t + max(d, 1), key)
-	store_append(s, Sample {dts = t, pts = t, duration = d, .flags, .data})
-}
+// The store needs non-empty payloads to count removals. It does not decode them.
+@(private = "file") FRAME_PAYLOAD_BYTES :: 10
+
+// Two half-second groups cover one second without a gap.
+@(private = "file") FRAME_DURATION :: Time(100 * temporal.Millisecond)
+@(private = "file") FRAMES_PER_GROUP :: 5
+@(private = "file") GROUP_DURATION :: FRAME_DURATION * FRAMES_PER_GROUP
 
 @(private = "file")
-gop :: proc(s: ^Track_Store, start_ms: i64, frames: int) {
-	for i in 0..<frames { frame(s, start_ms + i64(i) * 100, 100, i == 0) }
+append_store_test_group :: proc(test: ^testing.T, store: ^Track_Store, start: Time) {
+	for index in 0..<FRAMES_PER_GROUP {
+		// The store takes ownership and releases the payload through the process allocator.
+		payload := (memory.make_slice(u8, FRAME_PAYLOAD_BYTES, base.process_allocator()) or_else nil)
+		if !testing.expect_value(test, len(payload), FRAME_PAYLOAD_BYTES) do return
+		keyframe := index == 0
+		flags: Sample_Flags
+		if keyframe { flags += { .Keyframe } }
+		timestamp := start + Time(index) * FRAME_DURATION
+		// Use the same overlap pass as a SourceBuffer before it appends.
+		_ = store_replace_overlap(store, timestamp, timestamp, timestamp + FRAME_DURATION, keyframe)
+		store_append(store, Sample {dts = timestamp, pts = timestamp, duration = FRAME_DURATION, .flags, data = payload})
+	}
 }
 
 @(test)
-store_sequential_appends_do_not_replace :: proc(t: ^testing.T) {
-	s := store_create()
-	defer store_release(s)
-	gop(s, 0, 5)
-	gop(s, 500, 5)
-	testing.expect_value(t, s.frames.count, 10)
-	r := store_ranges(s, 0, context.temp_allocator)
-	testing.expect_value(t, len(r), 1)
-	testing.expect_value(t, r[0].end, Time(1_000_000_000))
+store_sequential_appends_do_not_replace :: proc(test: ^testing.T) {
+	store := store_create()
+	defer store_release(store)
+	append_store_test_group(test, store, 0)
+	append_store_test_group(test, store, GROUP_DURATION)
+	testing.expect_value(test, store.frames.count, 2 * FRAMES_PER_GROUP)
+	ranges := store_ranges(store, 0, context.temp_allocator)
+	if !testing.expect_value(test, len(ranges), 1) do return
+	testing.expect_value(test, ranges[0].end, 2 * GROUP_DURATION)
 }
 
 @(test)
-store_overlapping_group_replaces_what_it_covers :: proc(t: ^testing.T) {
-	s := store_create()
-	defer store_release(s)
-	gop(s, 0, 5)
-	gop(s, 500, 5)
-	gop(s, 1000, 5)
-	// a group appended again at 500 ms: the old one at [500, 1000) goes, the one after it stays
-	gop(s, 500, 5)
-	testing.expect_value(t, s.frames.count, 15)
-	r := store_ranges(s, 0, context.temp_allocator)
-	testing.expect_value(t, len(r), 1)
-	testing.expect_value(t, r[0].start, Time(0))
-	testing.expect_value(t, r[0].end, Time(1_500_000_000))
+store_overlapping_group_replaces_what_it_covers :: proc(test: ^testing.T) {
+	store := store_create()
+	defer store_release(store)
+	append_store_test_group(test, store, 0)
+	append_store_test_group(test, store, GROUP_DURATION)
+	append_store_test_group(test, store, 2 * GROUP_DURATION)
+	// Appending the middle group again replaces it and leaves the next group in place.
+	append_store_test_group(test, store, GROUP_DURATION)
+	testing.expect_value(test, store.frames.count, 3 * FRAMES_PER_GROUP)
+	ranges := store_ranges(store, 0, context.temp_allocator)
+	if !testing.expect_value(test, len(ranges), 1) do return
+	testing.expect_value(test, ranges[0].start, Time(0))
+	testing.expect_value(test, ranges[0].end, 3 * GROUP_DURATION)
 }
 
 @(test)
-store_max_end_follows_removals :: proc(t: ^testing.T) {
-	s := store_create()
-	defer store_release(s)
-	gop(s, 0, 5)
-	gop(s, 500, 5)
-	testing.expect_value(t, s.max_end, Time(1_000_000_000))
-	store_remove(s, 500_000_000, 1_000_000_000)
-	testing.expect_value(t, s.max_end, Time(500_000_000))
-	store_clear(s)
-	testing.expect_value(t, s.max_end, Time(0))
+store_max_end_follows_removals :: proc(test: ^testing.T) {
+	store := store_create()
+	defer store_release(store)
+	append_store_test_group(test, store, 0)
+	append_store_test_group(test, store, GROUP_DURATION)
+	testing.expect_value(test, store.max_end, 2 * GROUP_DURATION)
+	removed_bytes := store_remove(store, GROUP_DURATION, 2 * GROUP_DURATION)
+	testing.expect_value(test, removed_bytes, FRAMES_PER_GROUP * FRAME_PAYLOAD_BYTES)
+	testing.expect_value(test, store.max_end, GROUP_DURATION)
+	store_clear(store)
+	testing.expect_value(test, store.max_end, Time(0))
 }

@@ -100,7 +100,9 @@ wren_detached_view_menu_revalidates_activations :: proc(t: ^testing.T) {
 		app, owner, view, tab := detached_menu_fixture(t, &trace)
 		if view == nil do return
 		ui.line_edit_set(&trace.field, "console input")
+		testing.expect(t, !app.cmds.built, "The first menu model initializes the command registry")
 		detached_menu_publish_fixture(app, owner, view, tab)
+		testing.expect_value(t, view.menu.target.keys, command_keymap(app).version)
 		platform.inject_event(view.win, {kind = .Key_Press, key = .Return})
 		platform.inject_event(view.win, {kind = .Key_Release, key = .Return})
 		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, enter_first ?ENTER_EVENT_COUNT: 0) do return
@@ -118,6 +120,7 @@ wren_detached_view_menu_revalidates_activations :: proc(t: ^testing.T) {
 			testing.expect(t, trace.builds <= before + 2)
 		}
 		testing.expect_value(t, tab.kind, .Settings)
+		testing.expect_value(t, tab.url, SETTINGS_URL)
 		testing.expect(t, !view_window_has_batch(view))
 		testing.expect(t, platform.next_menu_index(view.win) < 0)
 

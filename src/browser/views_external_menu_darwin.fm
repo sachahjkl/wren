@@ -45,6 +45,11 @@ view_window_console_menu :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Windo
 @(private)
 view_window_menu_model :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, tab: ^Tab) -> (target: Browser_Menu_Target, items: [len(CONSOLE_MENU)]platform.Menu_Command) {
 	ui.use(bw.ui)
+	// The first lookup registers command IDs and can change the keymap revision.
+	menu_commands: [len(CONSOLE_MENU)]^Command
+
+	for entry, index in CONSOLE_MENU { menu_commands[index] = command(app, entry.id) }
+
 	target = browser_menu_target(app, bw, tab)
 	if !target.blocked {
 		ui.use(&vw.state)
@@ -52,11 +57,10 @@ view_window_menu_model :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window,
 		ui.use(bw.ui)
 	}
 
-	for entry, index in CONSOLE_MENU {
-		c := command(app, entry.id)
+	for c, index in menu_commands {
 		if c == nil || c.run == nil do continue
 		item := &items[index]
-		item.menu, item.title = entry.group, i18n.tr(c.label)
+		item.menu, item.title = CONSOLE_MENU[index].group, i18n.tr(c.label)
 		item.disabled         = target.blocked || !command_enabled(app, tab, c)
 		if !target.palette_keys { item.key, item.mods = ui.command_menu_key(c.spec, command_keymap(app)) }
 	}

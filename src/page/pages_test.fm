@@ -1,26 +1,49 @@
 #module page
 
 #import "base:target"
+fmt :: #import "std:format"
+#import "std:os"
 #import "std:testing"
 time :: #import "std:temporal"
+#import "wb:base"
 #import "wb:host"
 #import "wb:images"
 #import "std:memory"
 
+@(private = "file")
+Test_Pages :: struct {
+	pages:      Pages,
+	allocator:  Allocator,
+	trace_name: string,
+}
+
 // What a test's pages share (Pages), bound to the test's thread, let go of with the test.
 test_pages :: proc(t: ^testing.T) -> ^Pages {
+	trace_name := ""
+	if base.POISON_MEMORY && os.get_env("WREN_POISON_PAGES", context.temp_allocator) != "" {
+		trace_name = t.name
+		fmt.eprintln("[RUN] {}", trace_name)
+	}
 	#if target.OS == .Darwin { host.main_stack_ensure() }
 	js_code_from_env()
-	s := (memory.new(Pages, context.allocator) or_else nil)
-	bind(s)
+	state := (memory.new(Test_Pages, context.allocator) or_else nil)
+	state.allocator  = context.allocator
+	state.trace_name = trace_name
+	bind(&state.pages)
 	testing.cleanup(t, proc(p: rawptr) {
-			s := (^Pages)(p)
-			bind(s)
+			state := (^Test_Pages)(p)
+			// The runner has restored its own allocator by the time it calls cleanup.
+			cleanup_context := context
+			cleanup_context.allocator = state.allocator
+			context = cleanup_context
+			bind(&state.pages)
 			pages_shutdown()
 			bind(nil)
-			memory.free_ptr(s, context.allocator)
-		}, s)
-	return s
+			trace_name := state.trace_name
+			memory.free_ptr(state, context.allocator)
+			if trace_name != "" { fmt.eprintln("[END] {}", trace_name) }
+		}, state)
+	return &state.pages
 }
 
 // The end of the loop of a test that shows images. The decoding threads post to it through the cache's port, and test_pages

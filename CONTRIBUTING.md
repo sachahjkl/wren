@@ -43,12 +43,15 @@ Run the unit tests and the local browser scenarios on a Mac with Metal:
 ./build/wrentool build e2e
 export WREN_NETWORK_LOOPBACK_ONLY=1 WREN_AUDIO_OUTPUT=null
 ./build/e2e_test -tests:each_style_of_a_line_is_drawn_as_it_says
+./build/e2e_test -tests:vp9_video_reaches_page_pixels,av1_video_reaches_page_pixels,h264_video_reaches_page_pixels
 WREN_WEBGL_TEST_GPU=1 ./build/e2e_test -tests:webgl_dedicated_worker_readback
 WREN_WEBGL_TEST_GPU=1 ./build/e2e_test -tests:webgl_idle_exit_over_json
 ./build/e2e_test -tests:darwin_profile_handoff
 ```
 
 The audio tests use a clock without a physical output device. Test CoreAudio playback separately.
+The video scenarios check pixels in page captures before and after a seek.
+The H.264 scenario also needs VideoToolbox. The unit tests check H.264 and HEVC output before Metal converts it.
 The WebGL scenarios read a pixel in a JavaScript worker and check the GPU child exit in memory and through JSON.
 The profile scenario verifies document order across a second launch and a restart.
 On a private desktop, use `./build/wrentool test darwin -Ui` to include the AppKit focus and window order test.
@@ -58,6 +61,9 @@ The workflow stages local demos with `wrentool build demos`. It checks cold and 
 The package action then runs `wrentool build release` to replace the executable.
 The ad hoc signed disk image uses the development channel without a debugging server or an embedded licence.
 `finder.png` shows the second test document. `window.png` shows the installed application.
+If the suite passes, download `wren-darwin-arm64`. If a test fails on `master`, check the failed step first.
+The workflow keeps `wren-darwin-arm64-failed-checks` for one day if the installed app passes all installation checks.
+Use that image only to reproduce the failure. Both artifacts contain `Wren.dmg`.
 
 ## Before a pull request
 

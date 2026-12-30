@@ -830,7 +830,6 @@ media_update :: proc(el: ^Media_Element) {
 		if _, changed := media.player_present(el.player); changed { el.unseen = true }
 	}
 	playing, stalled, ended, perr := media.player_state(el.player)
-	t := media.time_seconds(media.player_time(el.player))
 	if perr != .None && el.err_code == 0 {
 		switch perr {
 		case .No_Video_Decoder, .No_Audio_Decoder: media_error(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "no decoder for this media")
@@ -843,10 +842,11 @@ media_update :: proc(el: ^Media_Element) {
 	// a seek finished
 	if el.seeking && media.player_seek_done(el.player) {
 		el.seeking  = false
-		el.position = media.time_seconds(media.player_time(el.player))
+		el.position = media_position(el)
 		media_fire(el, "timeupdate")
 		media_fire(el, "seeked")
 	}
+	t := media_position(el)
 	// readyState
 	old := el.ready_state
 	if el.got_tracks {
@@ -884,8 +884,8 @@ media_update :: proc(el: ^Media_Element) {
 	}
 	// the end
 	if ended && !el.ended_flag && !el.paused {
-		el.position = math.is_nan(el.duration) ?t: max(t, el.duration)
-		if el.duration > 0 && !math.is_nan(el.duration) && !math.is_inf(el.duration) { el.position = el.duration }
+		el.position = t
+		if !math.is_nan(el.duration) && !math.is_inf(el.duration) { el.position = el.duration }
 		media_note_played(el, el.last_position, el.position)
 		if media_has_attr(p.doc, el.node, "loop") {
 			media_seek(el, 0)
@@ -1032,7 +1032,7 @@ media_pause :: proc(el: ^Media_Element) {
 		collections.array_clear(&el.pending_play)
 		if el.player != nil {
 			media.player_pause(el.player)
-			el.position = media.time_seconds(media.player_time(el.player))
+			el.position = media_position(el)
 			// what played since the last timeupdate counts as played
 			media_note_played(el, el.last_position, el.position)
 			el.last_position = el.position
@@ -1096,13 +1096,16 @@ api_host_html_media_element_volume :: proc(_: ^Call, e: Api_HTMLMediaElement) ->
 
 api_host_html_media_element_muted :: proc(_: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.muted }
 
+@(private)
+media_position :: proc(el: ^Media_Element) -> f64 {
+	if el.player == nil || el.ready_state == HAVE_NOTHING || el.seeking || el.ended_flag do return el.position
+	position := media.time_seconds(media.player_time(el.player))
+	if !math.is_nan(el.duration) && !math.is_inf(el.duration) { position = min(position, el.duration) }
+	return position
+}
+
 api_host_html_media_element_current_time :: proc(_: ^Call, e: Api_HTMLMediaElement) -> f64 {
-	el := e.data
-	if el.player != nil && el.ready_state > HAVE_NOTHING {
-		if el.seeking do return el.position
-		return media.time_seconds(media.player_time(el.player))
-	}
-	return el.position
+	return media_position(e.data)
 }
 
 api_host_html_media_element_set_current_time :: proc(_: ^Call, e: Api_HTMLMediaElement, value: f64) {
@@ -1307,7 +1310,10 @@ media_view :: proc(p: ^Page, node: base.Handle, present: bool = true, ahead_ns: 
 	v.volume, v.muted = el.volume, el.muted
 	v.has_audio       = el.astore != nil
 	v.next_due_ns     = -1
-	if el.player == nil do return v, true
+	if el.player == nil {
+		v.position = el.position
+		return v, true
+	}
 	media.player_tick(el.player)
 	if present {
 		v.frame, v.changed = media.player_present(el.player, ahead_ns)
@@ -1315,8 +1321,7 @@ media_view :: proc(p: ^Page, node: base.Handle, present: bool = true, ahead_ns: 
 		el.unseen    = false
 		el.viewed_ms = page_now_ms(p)
 	}
-	v.position = media.time_seconds(media.player_time(el.player))
-	if el.seeking { v.position = el.position }
+	v.position         = media_position(el)
 	_, v.stalled, _, _ = media.player_state(el.player)
 	if due, has := media.player_next_due(el.player, ahead_ns); has { v.next_due_ns = due }
 	s := media.player_stats(el.player)

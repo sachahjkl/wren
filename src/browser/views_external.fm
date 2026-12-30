@@ -274,7 +274,8 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 		if !view_window_owner_live(app, bw) || vw.closing || !ready do return
 	}
 	defer if outer { view_window_menu_refresh(app, bw, vw) }
-	draws := vw.shown && w.size.x > 0 && w.size.y > 0 && !platform.is_minimized(w)
+	// Prefix builds deliver input without showing an intermediate menu state.
+	draws := !view_window_has_batch(vw) && vw.shown && w.size.x > 0 && w.size.y > 0 && !platform.is_minimized(w)
 	if !outer && !draws do return
 	frame_start := qpc()
 	if draws && vw.has_surf { render.surface_use(&app.r, &vw.surf) }

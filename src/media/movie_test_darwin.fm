@@ -2,6 +2,7 @@
 #module media
 
 #import "std:collections"
+fmt :: #import "std:format"
 #import "std:testing"
 
 @(private = "file") MOVIE_CHROMA_STEP :: 2 // Each 4:2:0 UV pair covers two luma columns and rows.
@@ -9,7 +10,7 @@
 @(private = "file") MOVIE_BT709_PRIMARIES :: u8(1) // ITU-T H.273 assigns code point 1 to BT.709.
 
 @(private = "file")
-movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int) {
+movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int, diagnose := false) {
 	// FFmpeg decodes AVC clip's 12 macroblock rows to 180 visible lines.
 	// The HEVC conformance window crops four lines from its 184-line coded picture.
 	coded_height := video.height
@@ -74,6 +75,9 @@ movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Fr
 		}
 	}
 
+	cr_component :: 2 // The YUV probe lists Y, Cb, then Cr.
+	probe_needed := diagnose
+
 	for point, index in points {
 		x, y   := frame.crop[0] + point[0], frame.crop[1] + point[1]
 		luma   := y * frame.strides[0] + x * component_bytes
@@ -92,9 +96,61 @@ movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Fr
 
 		for value, channel in values {
 			reference := expected[index][channel]
-			testing.expectf(t, abs(value - reference) <= tolerance,
+			matches := testing.expectf(t, abs(value - reference) <= tolerance,
 				"{} frame {} at ({}, {}), YUV component {}: got {}, expected {}", video.name, number, x, y, channel, value, reference)
+			if probe_needed && !matches && channel == cr_component {
+				movie_diagnose_chroma(t, video, x, y)
+				probe_needed = false
+			}
 		}
+	}
+}
+
+// Decode the first picture again and report its native Cr value before Wren's plane copy.
+@(private = "file")
+movie_diagnose_chroma :: proc(t: ^testing.T, video: Movie_Fixture, x, y: int) {
+	captured: Collected
+	defer collected_free(&captured)
+	index, found := movie_collect(t, video, &captured)
+	if !found do return
+	track := &captured.tracks.data[index]
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track^, &record), "read the fixture parameter sets for the native probe") do return
+	sample := &captured.samples.data[index].data[0] // The initial keyframe is also the first displayed picture.
+	chroma_plane :: uint(1) // NV12 stores interleaved CbCr in its second plane.
+	cr_offset :: 1 // Cr follows Cb in each NV12 pair.
+
+	for prefer_gpu in ([2]bool { true, false }) {
+		session: Picture_Session
+		defer picture_session_close(&session)
+		if !picture_session_open(&session, track, record.parameters[:record.count], record.sizes[:record.count],
+			record.length_size, record.bit_depth, prefer_gpu) {
+			fmt.println("quad.mp4 native probe: prefer_gpu {}, session open failed", prefer_gpu)
+			continue
+		}
+		buffer, ok := picture_session_decode(&session, sample)
+		defer picture_buffer_release(buffer)
+		if !ok || buffer == nil {
+			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, no decoded image", prefer_gpu, session.hardware)
+			continue
+		}
+		format := CVPixelBufferGetPixelFormatType(buffer)
+		if format != PIXEL_BUFFER_420_VIDEO || x >= int(CVPixelBufferGetWidth(buffer)) || y >= int(CVPixelBufferGetHeight(buffer)) ||
+		CVPixelBufferLockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) != PIXEL_BUFFER_SUCCESS {
+			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, format {}, no readable NV12 probe", prefer_gpu, session.hardware, format)
+			continue
+		}
+		defer { _ = CVPixelBufferUnlockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) }
+		stride := CVPixelBufferGetBytesPerRowOfPlane(buffer, chroma_plane)
+		bytes  := ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, chroma_plane))
+		column := x / MOVIE_CHROMA_STEP * MOVIE_CHROMA_STEP
+		if bytes == nil || uint(column + cr_offset) >= stride {
+			fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, no readable chroma plane", prefer_gpu, session.hardware)
+			continue
+		}
+		offset := (y / MOVIE_CHROMA_STEP) * int(stride) + column
+		fmt.println("quad.mp4 native probe: prefer_gpu {}, hardware {}, ({}, {}), UV stride {}, Cb {}, Cr {}",
+			prefer_gpu, session.hardware, x, y, stride, bytes[offset], bytes[offset + cr_offset])
 	}
 }
 
@@ -203,7 +259,7 @@ movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0) {
 	decoder.destroy(decoder)
 	decoder = nil
 	testing.expect_value(t, retained.pts, Time(0))
-	movie_check_pixels(t, video, &retained, 0)
+	movie_check_pixels(t, video, &retained, 0, diagnose = video.name == MOVIE_QUAD.name)
 }
 
 @(test)

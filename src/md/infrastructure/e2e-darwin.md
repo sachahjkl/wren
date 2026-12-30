@@ -9,8 +9,14 @@ Keep Trame's separate Rust text linkage off: Wren's native archive supplies the 
 Keep the Direct3D and AccessKit defines on Windows. Trame's AccessKit adapter is Windows-only, and Wren's
 Darwin archive has no AccessKit feature.
 
-The child diagnostics tests link the same environment setup as the scenario runner. Even a test that
-only checks logs needs Lexbor for URL parsing and the native archive for the GPU process role.
+The child diagnostics and web test host use the same environment setup as the scenario runner.
+Both need Lexbor for URL parsing and the native archive for the GPU process role.
+Run the failure-reporting fixture separately. A passing page never allocates a failure message.
+
+Run the embedder stack test on a thread outside Wren's thread entry point. The browser's own
+startup can otherwise hide a missing stack sample in an external event loop.
+Check the media clock, the first packet of each track and the store's ownership rules in isolation.
+The browser scenarios then check the pixels produced by the whole playback path.
 
 Create each fixture directory and profile atomically under the temporary root. The test driver lends its inputs
 to the fixture worker between loop turns. The browser closes before its profile is removed. An empty temporary
@@ -57,3 +63,9 @@ the debug controls, channel, native text or stack reservation. Reject requests f
 Reject embedded licences and development-key overrides. The development channel keeps its usual behaviour
 when reading licences supplied by the user.
 Keep both memory diagnostics in the scenario runner. Keep the existing package test profile separate.
+
+An installed development image can help reproduce a failed scenario on a second Mac. On master, let packaging
+run after the browser and its resources build, even if a test fails. Never ignore a failing test or change its result.
+Require the same bundle, Finder, installed window, pixel and exit checks for every image.
+Only a successful suite can publish `wren-darwin-arm64`. Keep an image from a failed suite under a distinct name
+for one day. A cancellation or a failed installation leaves no downloadable image.

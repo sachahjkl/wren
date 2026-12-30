@@ -72,7 +72,9 @@ rvfc_test_present :: proc(el: ^Media_Element, width: int) {
 
 @(test)
 media_rvfc_element_handles :: proc(t: ^testing.T) {
-	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	test_context := context
+	test_context.allocator = base.process_allocator()
+	context = test_context
 	fixture: Rvfc_Test
 	defer rvfc_test_close(&fixture)
 	if !rvfc_test_open(t, &fixture) do return
@@ -103,7 +105,9 @@ media_rvfc_element_handles :: proc(t: ^testing.T) {
 
 @(test)
 media_rvfc_cancel_in_frame :: proc(t: ^testing.T) {
-	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	test_context := context
+	test_context.allocator = base.process_allocator()
+	context = test_context
 	fixture: Rvfc_Test
 	defer rvfc_test_close(&fixture)
 	if !rvfc_test_open(t, &fixture) do return
@@ -146,7 +150,10 @@ media_rvfc_cancel_in_frame :: proc(t: ^testing.T) {
 
 @(test)
 media_rvfc_foreign_document_lifetime :: proc(t: ^testing.T) {
-	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	// Removing the iframe from Wasm closes its page with the process allocator.
+	test_context := context
+	test_context.allocator = base.process_allocator()
+	context = test_context
 	fixture: Rvfc_Test
 	defer rvfc_test_close(&fixture)
 	if !rvfc_test_open(t, &fixture) do return

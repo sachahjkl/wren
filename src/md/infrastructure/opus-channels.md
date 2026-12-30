@@ -32,6 +32,12 @@ pre-skip separate from the seek: the player decodes from the declared WebM SeekP
 discard the decoded lead-in. MP4 recognizes stream start before it applies the edit list; a fragment
 starting beyond decode time zero does not establish a stream start.
 
+An earlier packet can initialize different decoder history and change the PCM at the seek target.
+While the source is open, wait until the stored packets reach the pre-roll boundary. Read the
+track description, check the boundary and select the start from the same store state. At end of
+source, use the packets that are available. If eviction leaves only packets after the boundary,
+start at the first one.
+
 ## MP4 append window at zero
 
 An MP4 edit can put the first Opus packet before zero. Keep its original PTS, DTS and stream-start flag.

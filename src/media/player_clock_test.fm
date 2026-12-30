@@ -1,0 +1,245 @@
+#module media
+
+#import "std:sync"
+#import "std:testing"
+time :: #import "std:temporal"
+
+@(test)
+player_clock_waits_for_the_last_picture_and_freezes_at_its_end :: proc(t: ^testing.T) {
+	LAST_PICTURE :: Time(3 * time.Second) // The final picture is already on screen when the clock is sampled.
+	PICTURE_END :: Time(4 * time.Second) // The picture stays on screen for one more second.
+	LATE_TICK :: Time(5 * time.Second) // A late tick must not add another second to the playback position.
+
+	player := Player {
+		want_play    = true,
+		started      = true,
+		source_ended = true,
+		v_active     = true,
+		v_eos        = true,
+		has_cur      = true,
+		cur   = {pts = LAST_PICTURE},
+		v_end = PICTURE_END,
+		rate  = 1,
+	}
+
+	player_tick_locked(&player, i64(LAST_PICTURE))
+	testing.expect(t, player.started && !player.ended, "an empty ready queue does not end the last picture's interval")
+
+	player_tick_locked(&player, i64(LATE_TICK))
+	testing.expect(t, player.ended && !player.started, "playback ends after the final interval")
+	testing.expect_value(t, player_time(&player), PICTURE_END)
+}
+
+@(test)
+player_clock_uses_written_audio_when_the_final_device_position_is_unavailable :: proc(t: ^testing.T) {
+	OUTPUT\ _RATE :: 48_000 // One second of stereo frames at the standard device rate.
+	PLAYBACK_RATE :: 2.0 // Those frames cover two seconds of media time.
+	AUDIO_END :: Time(2 * time.Second)
+	VIDEO_END :: Time(3 * time.Second) // Video continues for one media second after audio.
+	HANDOFF_AT :: i64(10 * time.Second) // The clock values are independent of real time.
+	AFTER_HANDOFF :: HANDOFF_AT + i64(time.Second) // Enough wall time for the video tail at double speed.
+	QUEUED_FRAME :: 1 // The final queued frame is enough to prevent audio drain.
+
+	remaining := QUEUED_FRAME
+	output := Audio_Output {
+		impl     = &remaining,
+		queued   = proc(out: ^Audio_Output) -> int { return (^int)(out.impl)^ },
+		position = proc(_: ^Audio_Output) -> (i64, i64) { return AUDIO_POSITION_UNAVAILABLE, 0 },
+	}
+	player := Player {
+		want_play    = true,
+		started      = true,
+		source_ended = true,
+		a_active     = true,
+		a_eos        = true,
+		a_clock      = true,
+		a_written    = OUTPUT_RATE,
+		a_rate       = OUTPUT_RATE,
+		rate         = PLAYBACK_RATE,
+		out = &output,
+	}
+	player_tick_locked(&player, HANDOFF_AT)
+	testing.expect(t, player.started && player.a_clock && !player.ended, "queued audio must finish")
+
+	remaining = 0
+	player.a_replacing = true
+	player_tick_locked(&player, HANDOFF_AT)
+	testing.expect(t, !player.ended, "a device change is not the end of playback")
+
+	player.a_replacing, player.a_silence = false, QUEUED_FRAME
+	player_tick_locked(&player, HANDOFF_AT)
+	testing.expect(t, !player.ended, "replacement silence must reach the output")
+	player.a_silence = 0
+
+	audio_only := player
+	player_tick_locked(&audio_only, HANDOFF_AT)
+	testing.expect(t, audio_only.ended, "audio-only playback ends when its output drains")
+	testing.expect_value(t, player_time(&audio_only), AUDIO_END)
+
+	player.v_active, player.v_eos, player.has_cur = true, true, true
+	player.v_end = VIDEO_END
+	player_tick_locked(&player, HANDOFF_AT)
+	testing.expect(t, player.started && !player.a_clock && !player.ended, "the wall clock must run through the video tail")
+	testing.expect_value(t, clock_locked(&player, HANDOFF_AT), AUDIO_END)
+	player_tick_locked(&player, AFTER_HANDOFF)
+	testing.expect(t, player.ended)
+	testing.expect_value(t, player_time(&player), VIDEO_END)
+}
+
+@(test)
+player_clock_stalls_on_an_open_source_and_resets_after_a_seek :: proc(t: ^testing.T) {
+	STARVED_AT :: i64(2 * time.Second) // Two seconds after the initial wall clock anchor.
+	SEEK_TARGET :: Time(time.Second) // Seek backwards from the stall position.
+	RESTART_AT :: STARVED_AT + i64(time.Second) // Time spent stalled must not advance the playback clock.
+
+	player := Player {
+		want_play = true,
+		started   = true,
+		v_active  = true,
+		v_starved = true,
+		rate      = 1,
+	}
+	player_tick_locked(&player, STARVED_AT)
+	testing.expect(t, player.stalled && !player.ended && !player.started)
+	testing.expect_value(t, player_time(&player), Time(STARVED_AT))
+
+	player_seek(&player, SEEK_TARGET)
+	testing.expect_value(t, player_time(&player), SEEK_TARGET)
+	// A seek invalidates the old end. Leave the source open even when the previous decoder reached EOF.
+	player.v_eos, player.v_end = true, SEEK_TARGET
+	player.v_starved = false
+	player_tick_locked(&player, RESTART_AT)
+	testing.expect(t, player.started && !player.ended)
+	testing.expect_value(t, clock_locked(&player, RESTART_AT), SEEK_TARGET)
+}
+
+@(test)
+player_clock_finishes_a_starved_last_picture_when_the_source_closes :: proc(t: ^testing.T) {
+	NORMAL_RATE :: 1 // Wall time and media time advance together while playing.
+	PICTURE_START :: Time(time.Second) // The final picture is on screen when the store runs out of packets.
+	PICTURE_DURATION :: Time(2 * time.Second) // Half of the picture remains at the stall.
+	STARVED\ _AT :: i64(PICTURE_START + PICTURE_DURATION / 2)
+	CLOSED\  _AT :: STARVED_AT + i64(PICTURE_DURATION) // The stall lasts longer than the remaining picture.
+	PAUSE_DURATION :: i64(time.Second) // The explicit pause adds a separate interval with no media progress.
+	POSITION_SAMPLE :: PICTURE_DURATION / 4 // Sample inside the resumed picture interval.
+	PICTURE_END :: PICTURE_START + PICTURE_DURATION
+
+	for paused in ([]bool { false, true }) {
+		player := Player {
+			want_play = true,
+			started   = true,
+			v_active  = true,
+			v_starved = true,
+			has_cur   = true,
+			cur       = {pts = PICTURE_START, duration = PICTURE_DURATION},
+			rate      = NORMAL_RATE,
+		}
+		player_tick_locked(&player, STARVED_AT)
+		testing.expect(t, player.stalled && !player.started, "the open source stalls with its last picture on screen")
+		if paused { player_pause(&player) }
+
+		// The worker ends the current generation without publishing another picture.
+		player_set_source_ended(&player, true)
+		player.v_starved, player.v_eos, player.v_end = false, true, PICTURE_END
+		resumed_at := CLOSED_AT
+		if paused {
+			player_tick_locked(&player, CLOSED_AT)
+			testing.expect(t, !player.started && !player.ended, "source closure must not override pause")
+			testing.expect_value(t, player_time(&player), Time(STARVED_AT))
+			resumed_at += PAUSE_DURATION
+			player_play(&player)
+		}
+		player_tick_locked(&player, resumed_at)
+		testing.expect(t, player.started && !player.stalled && !player.ended, "source closure can resume without a packet")
+		testing.expect_value(t, clock_locked(&player, resumed_at), Time(STARVED_AT))
+
+		sample_at := resumed_at + i64(POSITION_SAMPLE)
+		player_tick_locked(&player, sample_at)
+		testing.expect(t, player.started && !player.ended && player.has_cur, "the last picture stays on screen")
+		testing.expect_value(t, player.cur.pts, PICTURE_START)
+		testing.expect_value(t, clock_locked(&player, sample_at), Time(STARVED_AT) + POSITION_SAMPLE)
+
+		player_tick_locked(&player, resumed_at + i64(PICTURE_END) - STARVED_AT)
+		testing.expect(t, player.ended && !player.started, "the last picture finishes without another packet")
+		testing.expect_value(t, player_time(&player), PICTURE_END)
+	}
+}
+
+@(test)
+player_clock_empty_audio_worker_finishes_initial_play_and_seek_with_video :: proc(t: ^testing.T) {
+	WORKER_BOUND :: 2 * time.Second // Allow worker publication and shutdown without pacing playback.
+	CONFIGURATION :: 1 // Identify the declared audio track without appending coded data.
+	SEEK_TARGET :: Time(time.Second) // Distinguish the new seek from the initial position.
+	PICTURE_DURATION :: Time(time.Second) // The video clock must advance past the seek target by this interval.
+	TICK_AT :: i64(4 * time.Second) // Use one injected wall clock anchor for both playback attempts.
+
+	audio := store_create()
+	defer store_release(audio)
+	store_set_config(audio, CONFIGURATION, {kind = .Audio, codec = .Opus})
+	ready: sync.Sema
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.audio_null = true
+	player := player_create(nil, audio, settings, proc(user: rawptr) { sync.sema_post((^sync.Sema)(user)) }, &ready)
+	defer {
+		player_destroy(player)
+		testing.expect(t, players_settle(WORKER_BOUND), "the audio worker shuts down")
+	}
+
+	player_play(player)
+	player_set_source_ended(player, true)
+	if !testing.expect(t, sync.sema_wait_with_timeout(&ready, WORKER_BOUND), "the empty audio worker publishes the initial end") do return
+	sync.mutex_lock(&player.mu)
+	testing.expect(t, player.a_eos && player.a_done_gen == player.seek_gen, "the initial generation finishes")
+	player_tick_locked(player, TICK_AT)
+	testing.expect(t, player.ended && player.clock_pos == 0, "an empty audio-only stream ends at its initial position")
+	sync.mutex_unlock(&player.mu)
+
+	player_seen(player)
+	player_seek(player, SEEK_TARGET)
+	player_play(player)
+	if !testing.expect(t, sync.sema_wait_with_timeout(&ready, WORKER_BOUND), "the empty audio worker publishes end again after seek") do return
+	sync.mutex_lock(&player.mu)
+	defer sync.mutex_unlock(&player.mu)
+	testing.expect(t, player.a_eos && player.a_done_gen == player.seek_gen, "the new generation finishes")
+	testing.expect(t, player.out == nil && player.error == .None, "an empty track needs no decoder or output")
+
+	// Install the video worker's final picture for the new generation.
+	player.v_active, player.v_eos, player.has_cur, player.need_cur = true, true, true, false
+	player.cur   = {pts = SEEK_TARGET, duration = PICTURE_DURATION}
+	player.v_end = SEEK_TARGET + PICTURE_DURATION
+	player_tick_locked(player, TICK_AT)
+	testing.expect(t, player.started && !player.a_clock && !player.ended, "empty audio cannot block the video clock")
+	testing.expect_value(t, clock_locked(player, TICK_AT), SEEK_TARGET)
+	player_tick_locked(player, TICK_AT + i64(PICTURE_DURATION))
+	testing.expect(t, player.ended, "video plays to its end with an empty audio track")
+	testing.expect_value(t, player.clock_pos, SEEK_TARGET + PICTURE_DURATION)
+}
+
+@(test)
+player_audio_missing_description_is_terminal :: proc(t: ^testing.T) {
+	WORKER_BOUND :: 2 * time.Second // Allow worker publication and shutdown without pacing playback.
+	MISSING_CONFIGURATION :: 1 // The coded packet refers to a description that the producer did not publish.
+	OWNED_REFERENCES :: 2 // The store and this test each retain the packet after the worker leaves.
+
+	audio := store_create()
+	defer store_release(audio)
+	store_append(audio, {config = MISSING_CONFIGURATION, flags = {.Keyframe}})
+	packet, found := store_get_from(audio, 0)
+	if !testing.expect(t, found) do return
+	defer coded_release(&packet)
+	ready: sync.Sema
+	player := player_create(nil, audio, PLAYER_SETTINGS_DEFAULT, proc(user: rawptr) { sync.sema_post((^sync.Sema)(user)) }, &ready)
+	defer {
+		player_destroy(player)
+		if testing.expect(t, players_settle(WORKER_BOUND), "the audio worker shuts down") {
+			testing.expect_value(t, packet.blob.rc.load(.Acquire), i32(OWNED_REFERENCES))
+		}
+	}
+
+	player_play(player)
+	player_set_source_ended(player, true)
+	if !testing.expect(t, sync.sema_wait_with_timeout(&ready, WORKER_BOUND), "the worker reports the invalid packet") do return
+	_, _, ended, error := player_state(player)
+	testing.expect_value(t, error, Player_Error.No_Audio_Decoder)
+	testing.expect(t, !ended, "an invalid packet is not a successful end of stream")
+}

@@ -67,6 +67,9 @@ For HTML video, Wren decodes H.264 and HEVC with VideoToolbox on a playback work
 Metal converts the decoded planes for display. AV1 and VP9 use the built-in software decoders.
 WebCodecs does not use VideoToolbox. The system selects hardware or software decoding when the player opens each session.
 The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
+If you embed Wren, enable pages on the thread that drives the event loop.
+Wren reads that thread's stack bounds before it starts JavaScript. The browser reserves 64 MiB for this thread.
+A network-only world can run without the JavaScript stack.
 The development image targets macOS 13. The automated tests run on macOS 26.</p>
 <h2 id="original-linux-port"><a class="anchor" href="#original-linux-port" aria-hidden="true">#</a>Original Linux port</h2>
 <p>Where Wren depends on Windows, what is portable already, and the order of the work left. Measured with

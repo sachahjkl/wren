@@ -123,7 +123,7 @@ noted :: proc(s: ^Section, text: string) -> bool {
 flush :: proc(s: ^Section, t: ^testing.T, loc := #caller_location) {
 	for f in collections.to_slice(&s.failures) {
 		testing.expectf(t, false, "[{}] {}", s.name, f, loc = loc)
-		_ = os.write_standard_output(fmt.to_string("FAIL [{}] {}\n", s.name, f))
+		_ = os.write_standard_output(fmt.temp("FAIL [{}] {}\n", s.name, f))
 		totals.failures += 1
 		memory.free(f, context.allocator)
 	}
@@ -135,7 +135,7 @@ flush :: proc(s: ^Section, t: ^testing.T, loc := #caller_location) {
 expect :: proc(s: ^Section, t: ^testing.T, ok: bool, what: string, loc := #caller_location) {
 	if ok { s.checks += 1; return }
 	testing.expectf(t, false, "[{}] {}", s.name, what, loc = loc)
-	_ = os.write_standard_output(fmt.to_string("FAIL [{}] {}\n", s.name, what))
+	_ = os.write_standard_output(fmt.temp("FAIL [{}] {}\n", s.name, what))
 	totals.failures += 1
 }
 
@@ -213,7 +213,7 @@ finish :: proc(s: ^Section, t: ^testing.T, tests := -1, min_checks: int = 0, ver
 	problems, true_skips := judge(s, tests, min_checks, verify_skip)
 
 	for line in collections.to_slice(&true_skips) {
-		_ = os.write_standard_output(fmt.to_string("{}\n", line))
+		_ = os.write_standard_output(fmt.temp("{}\n", line))
 		log.info(line)
 		totals.skips += 1
 	}

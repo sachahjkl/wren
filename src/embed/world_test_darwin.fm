@@ -1,0 +1,33 @@
+#+build darwin
+#module embed
+
+#import "std:memory"
+#import "std:testing"
+#import "std:threads"
+#import "wb:base"
+#import "wb:host"
+
+@(test)
+world_enable_pages_samples_embedder_stack :: proc(t: ^testing.T) {
+	// Bypass Wren's thread entry to exercise a loop thread owned by an external embedder.
+	worker, started := threads.thread_spawn(proc "contextless" (data: rawptr) {
+			push_context base.process_context() {
+				t := (^testing.T)(data)
+				defer memory.free_all(context.temp_allocator)
+				world: World
+				if !testing.expect(t, world_init(&world, { network_only = true }), "initialize a network-only world") do return
+				defer world_destroy(&world)
+
+				low, high := host.thread_stack_bounds()
+				testing.expect(t, low == 0 && high == 0, "a network-only world leaves the stack unsampled")
+				if !testing.expect(t, world_enable_pages(&world), "enable pages on the embedder's thread") do return
+
+				low, high = host.thread_stack_bounds()
+				marker: byte
+				here := uintptr(&marker)
+				testing.expect(t, low != 0 && low < here && here < high, "the cached bounds cover the embedder's stack")
+			}
+		}, t, world_test_stack_bytes())
+	if !testing.expect(t, started, "start the embedder's thread") do return
+	if !threads.thread_join(&worker) do panic("could not join the embedder's thread")
+}
