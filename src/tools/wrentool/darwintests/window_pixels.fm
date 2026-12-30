@@ -85,6 +85,34 @@ Home_Palette :: struct { page, field, accent: Pixel }
 	{{245, 246, 250, 255}, {255, 255, 255, 255}, {29, 90, 168, 255}},
 }
 
+// The development icon has a white bird and perch on a blue grid in both themes.
+@(private = "file")
+home_logo_pixels :: proc(picture: cdp.Picture, scale, button_y: int) -> bool {
+	BLUE :: Pixel {32, 86, 164, 255}
+	WHITE :: Pixel {255, 255, 255, 255}
+	BLUE\  _TOLERANCE :: 36 // Include the grid lines and the darker lower half.
+	WHITE\ _TOLERANCE :: 8 // Keep the white interior distinct from the light page background.
+	// Half the wordmark width and half the flex gap separate the icon and window centres.
+	MIN_LEFT :: 60
+	MAX_LEFT :: 88
+	RISE :: 96 // Half the 78px icon, the 32px gap and half the 50px input.
+	ROW_SLACK :: 12 // The button probe can match above or below the centre.
+	SIDE :: 22 // Inside the blue tile on both sides of the bird.
+	PERCH :: 22 // The white baseline is near row 200 of the 256px asset.
+	centre_y := button_y - RISE * scale
+
+	for y := centre_y - ROW_SLACK * scale; y <= centre_y + ROW_SLACK * scale; y += scale {
+		for x := picture.width / 2 - MAX_LEFT * scale; x <= picture.width / 2 - MIN_LEFT * scale; x += scale {
+			if solid_colour(picture, x - SIDE * scale, y, scale, BLUE, BLUE_TOLERANCE) &&
+			solid_colour(picture, x + SIDE * scale, y, scale, BLUE, BLUE_TOLERANCE) &&
+			solid_colour(picture, x, y, scale, WHITE, WHITE_TOLERANCE) &&
+			solid_colour(picture, x, y + PERCH * scale, scale, WHITE, WHITE_TOLERANCE) do return true
+		}
+	}
+
+	return false
+}
+
 @(private = "file")
 home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 	FIELD_HALF_WIDTH :: 340 // The form is up to 680 CSS pixels wide.
@@ -116,6 +144,7 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 			// The middle of the body gutter stays outside the input and the rounded window edge.
 			if !solid_colour(picture, BODY_PADDING * scale / 2, y, scale, palette.page, NEUTRAL_TOLERANCE) do continue
 
+			if !home_logo_pixels(picture, scale, y) do continue
 			// The coloured W is near the centre, above the search form. Reject a lone button in a blank page.
 			wordmark_left  := centre - WORDMARK_HALF_SPAN * scale
 			wordmark_right := centre + WORDMARK_HALF_SPAN * scale
@@ -233,7 +262,7 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 	reason   := "no candidate scale shows the page, all active caption buttons and address text together"
 	one, two := checks[0], checks[1]
 	if !one.page_seen && !two.page_seen {
-		reason = "about:home search and wordmark are missing" if page == .Home else "scripted page colours are missing"
+		reason = "about:home search, wordmark or logo is missing" if page == .Home else "scripted page colours are missing"
 	}
 	return fmt.temp("{} in the WindowServer capture ({}x{} pixels; " +
 		"1x: page={}, ordered caption buttons={}/{}, address text bands={}; " +

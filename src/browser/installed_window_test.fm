@@ -73,6 +73,39 @@ installed_window_waits_for_current_content :: proc(test: ^testing.T) {
 }
 
 @(test)
+installed_window_home_requires_both_image_draws :: proc(test: ^testing.T) {
+	document, child: dom.Document
+	home := page.Page {doc = &document}
+	tab  := Tab {page = &home, url = HOME_URL}
+	images: Installed_Home_Images
+	// Separate DOM handles model the hero and footer, even when a child reuses one.
+	HERO :: base.Handle(1)
+	FOOTER :: base.Handle(2)
+	installed_home_begin(&images, &tab)
+	testing.expect(test, !installed_home_end(&images), "two placeholders")
+	installed_home_begin(&images, &tab)
+	installed_home_draw(&images, &document, HERO)
+	installed_home_draw(&images, &document, HERO)
+	installed_home_draw(&images, &child, FOOTER)
+	testing.expect(test, !installed_home_end(&images), "one logo drawn twice")
+	installed_home_begin(&images, &tab)
+	installed_home_draw(&images, &document, FOOTER)
+	testing.expect(test, !installed_home_end(&images), "the previous frame cannot supply the hero")
+	installed_home_begin(&images, &tab)
+	installed_home_draw(&images, &document, FOOTER)
+	installed_home_draw(&images, &document, HERO)
+	testing.expect(test, installed_home_end(&images))
+	testing.expect(test, images.document == nil)
+	home.env.file_root = "/paintings/"
+	installed_home_begin(&images, &tab)
+	testing.expect(test, installed_home_end(&images), "a painting uses the same address")
+	home.env.file_root = ""
+	tab.url = "file:///Installed%20window%20proof.html"
+	installed_home_begin(&images, &tab)
+	testing.expect(test, installed_home_end(&images), "the local document needs no images")
+}
+
+@(test)
 installed_window_rejects_stale_or_missing_draw :: proc(test: ^testing.T) {
 	document, replacement := u64(1), u64(2)
 	proof := Installed_Window_Proof {enabled = true, presented_page = document}

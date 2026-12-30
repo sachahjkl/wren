@@ -21,6 +21,7 @@
 // Pixels handed to `update` are RGBA8, straight alpha, sRGB, `stride` bytes per row (package images).
 
 #import "std:math"
+#import "base:target"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
@@ -87,6 +88,7 @@ Images_After_Key :: struct {
 }
 
 Images_Shell :: struct {
+	installed_home: Installed_Home_Images,
 	api:       Texture_Api,
 	textures:  collections.Map(u64, ^Shell_Texture),
 	bytes:     int,
@@ -515,6 +517,10 @@ images_paint_content :: proc(dc: ^draw.Context, d: ^dom.Document, node: base.Han
 		if clip { draw.push_clip_rounded(dc, content, radii) }
 		prev_filter := draw.set_image_filter(dc, image_filter_of(cs))
 		the_app.images_shell.api.draw(the_app.images_shell.api.user, dc, tex, dst, {}, WHITE_TINT, {})
+		#if target.OS == .Darwin {
+			home := &the_app.images_shell.installed_home
+			if home.document != nil && n.name == "img" { installed_home_draw(home, d, node) }
+		}
 		draw.set_image_filter(dc, prev_filter)
 		if clip { draw.pop_clip(dc) }
 	}

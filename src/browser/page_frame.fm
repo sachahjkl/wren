@@ -170,6 +170,9 @@ page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	images_paint_begin_frame(app)
 	selection_paint_begin(app, t)
 	frames_paint_begin(t.page) // frames paint their documents in their boxes (frames_shell.odin)
+	#if target.OS == .Darwin {
+		if active_window(app).installed_proof.enabled { installed_home_begin(&app.images_shell.installed_home, t) }
+	}
 	paint(&t.layout, dc, t.page.doc, rect.min, paint_size, t.scroll, rect, doc_scrollbar = false, view_cache = &t.view_cache)
 	forms_paint_overlays(app, dc, rect)
 	images_after_paint(app)
@@ -182,7 +185,7 @@ page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	load_measure_painted(t) // blocker_measure.odin
 	#if target.OS == .Darwin {
 		proof := &active_window(app).installed_proof
-		if proof.enabled && size.x > 0 && size.y > 0 && paint_size == size {
+		if proof.enabled && installed_home_end(&app.images_shell.installed_home) && size.x > 0 && size.y > 0 && paint_size == size {
 			proof.painted_page = installed_window_painted_page(t)
 		}
 	}

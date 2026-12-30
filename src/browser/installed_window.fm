@@ -2,6 +2,7 @@
 
 #import "base:target"
 #import "wb:base"
+#import "wb:dom"
 
 @(private)
 Installed_Window_Proof :: struct {
@@ -37,6 +38,40 @@ installed_window_frame_page :: proc(proof: ^Installed_Window_Proof, chrome_page,
 @(private)
 installed_window_ready :: proc(proof: ^Installed_Window_Proof, frame_page: u64) -> bool {
 	return frame_page != 0 && frame_page == proof.presented_page
+}
+
+@(private)
+Installed_Home_Images :: struct {
+	document: ^dom.Document,
+	first:    base.Handle,
+	both:     bool,
+}
+
+@(private)
+installed_home_begin :: proc(images: ^Installed_Home_Images, tab: ^Tab) {
+	images^ = {}
+	// The art view shares HOME_URL. Only a painting grants access to a local folder.
+	if tab.url == HOME_URL && !tab.art_empty && tab.page.env.file_root == "" {
+		images.document = tab.page.doc
+	}
+}
+
+@(private)
+installed_home_draw :: proc(images: ^Installed_Home_Images, document: ^dom.Document, node: base.Handle) {
+	if images.document != document do return
+	// A repeated draw of one element cannot stand in for the other logo.
+	if images.first == base.NIL_HANDLE {
+		images.first = node
+	} else if images.first != node {
+		images.both = true
+	}
+}
+
+@(private)
+installed_home_end :: proc(images: ^Installed_Home_Images) -> bool {
+	complete := images.document == nil || images.both
+	images^   = {}
+	return complete
 }
 
 // A skipped submission leaves no prior frame for the next draw to rely on.

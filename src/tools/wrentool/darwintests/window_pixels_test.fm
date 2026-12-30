@@ -68,30 +68,56 @@ paint_text :: proc(picture: cdp.Picture, rectangle: Fixture_Rect, scale: int) {
 
 @(test)
 darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing.T) {
-	// The light development page has a white 680-point input and a 38-point blue button.
-	// Use a patch in the coloured W rather than a font-dependent silhouette.
+	// Match the form and the 78px hero in the reference viewport. The wordmark
+	// uses a single coloured stroke so the test needs no system font.
 	INPUT :: Fixture_Rect {160, 283, 840, 333}
 	BUTTON :: Fixture_Rect {796, 289, 834, 327}
 	WORDMARK_STROKE :: Fixture_Rect {488, 198, 493, 233}
-	PAGE :: Fixture_Colour {245, 246, 250, 255}
-	INPUT_BACKGROUND :: Fixture_Colour {255, 255, 255, 255}
-	ACCENT :: Fixture_Colour {29, 90, 168, 255}
+	LOGO :: Fixture_Rect {388, 173, 466, 251}
+	LOADING :: Fixture_Colour {237, 237, 237, 255} // draw_placeholder uses 0.93 sRGB.
+	BLUE :: Fixture_Colour {32, 86, 164, 255} // A plain tile lacks the bird.
+	// Keep the fixture independent of the verifier's palettes.
+	THEMES :: [2]struct { page, field, accent: Fixture_Colour } {
+		{{245, 246, 250, 255}, {255, 255, 255, 255}, {29, 90, 168, 255}},
+		{{13, 16, 23, 255}, {19, 24, 36, 255}, {127, 178, 255, 255}},
+	}
+	icon, decoded := cdp.png_decode(#load("../../../../assets/dev/icons/256.png"), context.temp_allocator)
+	testing.expect(test, decoded)
+	if !decoded do return
 
 	for scale in FIXTURE_SCALES {
 		picture := synthetic_window(scale)
-		paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, PAGE, scale)
+		logo    := cdp.shrink(icon, (LOGO[2] - LOGO[0]) * scale, context.temp_allocator)
 		paint_caption(picture, scale)
 		paint_text(picture, FIXTURE_ADDRESS, scale)
-		paint_rectangle(picture, INPUT, INPUT_BACKGROUND, scale)
-		paint_rectangle(picture, BUTTON, ACCENT, scale)
-		why := window_pixel_error(picture, .Home)
-		testing.expect(test, strings.contains(why, "about:home search and wordmark are missing"))
-		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=false, ordered caption buttons=3/3, address text bands=1", scale)))
 
-		paint_rectangle(picture, WORDMARK_STROKE, ACCENT, scale)
-		testing.expect_value(test, window_pixel_error(picture, .Home), "")
+		for theme in THEMES {
+			paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, theme.page, scale)
+			paint_rectangle(picture, INPUT, theme.field, scale)
+			paint_rectangle(picture, BUTTON, theme.accent, scale)
+			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+			paint_rectangle(picture, LOGO, LOADING, scale)
+			missing := window_pixel_error(picture, .Home)
+			testing.expect(test, strings.contains(missing, "about:home search, wordmark or logo is missing"))
+			testing.expect(test, strings.contains(missing, fmt.temp("{}x: page=false, ordered caption buttons=3/3, address text bands=1", scale)))
+			paint_rectangle(picture, LOGO, BLUE, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "")
+
+			row_bytes := logo.width * size_of(Fixture_Colour)
+
+			for y in 0..<logo.height {
+				start := ((LOGO[1] * scale + y) * picture.width + LOGO[0] * scale) * size_of(Fixture_Colour)
+				copy(picture.pixels[start:start + row_bytes], logo.pixels[y * row_bytes:(y + 1) * row_bytes])
+			}
+
+			testing.expect_value(test, window_pixel_error(picture, .Home), "")
+			paint_rectangle(picture, WORDMARK_STROKE, theme.page, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "")
+			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+		}
+
 		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)
-		why = window_pixel_error(picture, .Home)
+		why := window_pixel_error(picture, .Home)
 		testing.expect(test, strings.contains(why, fmt.temp("{}x{} pixels", picture.width, picture.height)))
 		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=3/3, address text bands=0", scale)))
 		paint_text(picture, FIXTURE_ADDRESS, scale)

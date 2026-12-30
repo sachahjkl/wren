@@ -21,7 +21,14 @@ also run in offscreen tests on other systems.
 
 The pixel verifier uses the default horizontal chrome in the installed copy. Check text inside the
 address field, below the tab strip and away from the toolbar buttons. Check the home search button,
-input background and wordmark together. For the scripted local page, check the colour inside each
+input background, wordmark and blue development icon with its white bird together.
+The ordinary home template contains exactly two images. A successful header probe can still leave
+both placeholders on screen while the decoder works. Require texture draws for two distinct image
+nodes of that document during the same full paint. Replaced items draw immediately even when the
+compositor reuses other pictures. Ignore repeated draws and child documents. Keep the art view and
+local documents independent of these images. The installed capture checks the larger icon against
+the search row at the same scale. The small footer icon needs a draw but has no pixel probe.
+For the scripted local page, check the colour inside each
 viewport quadrant in order. A page witness and the chrome must match in the same capture at 1x or 2x.
 If the pixel check fails, report the PNG dimensions and page result at each candidate scale.
 Also report the longest ordered caption match on one row and the number of address text bands.

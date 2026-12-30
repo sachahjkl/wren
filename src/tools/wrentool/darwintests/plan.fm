@@ -219,7 +219,7 @@ PACKAGES :: []Package {
 			{"appearance_serial_", 1},
 			{"finder_batch_", 5},
 			{"installed_launch_distinguishes_startup_and_repeated_opens", 1},
-			{"installed_window_", 5},
+			{"installed_window_", 6},
 			{"browser_shutdown_", 8},
 			{"setup_intermediate_close_", 1},
 			{"setup_instance_queries_follow_their_profile", 1},
