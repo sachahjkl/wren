@@ -64,10 +64,13 @@ check_installed_document :: proc(args: []string) -> cli.Exit {
 				report.tabs_at_ready, report.finder_opens_at_ready, report.finder_pending_at_ready))
 	}
 	why = darwintests.window_capture_error(png, .Document)
+	launch_matches := observed && darwintests.installed_document_launch_matches(report)
 	if !observed {
 		_ = os.write_standard_error("wrentool: missing or invalid installed launch observation\n")
-		if why == "" do return .Failed
+	} else if !launch_matches {
+		_ = os.write_standard_error("wrentool: expected one protected startup tab and no Finder requests in the installed document test\n")
 	}
+	if !launch_matches && why == "" do return .Failed
 	return installed_result(why)
 }
 

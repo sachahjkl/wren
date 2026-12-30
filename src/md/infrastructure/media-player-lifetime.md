@@ -69,6 +69,12 @@ After a successful append, extend the media duration to the end of the accepted 
 Otherwise the element can still report the old end while the player consumes new packets on the open source.
 Accumulate the new end during coded frame processing so duration growth does not scan the stores.
 
+Drive reopening through the page's MediaSource bindings with decodable audio. Wait for the first playback end
+before appending to the same SourceBuffer. Check that the second sourceopen leaves the position at the first
+end and clears the element's ended flag. Check that duration grows before closing the source again. Play from
+the retained position and wait for playback to reach the new end. Source state alone cannot show that the
+player resumed decoding.
+
 When a video-only clock reaches an exhausted store, stop at the greatest coded presentation end. Do not
 count time spent waiting for new data as playback. An open source cannot publish playback end.
 

@@ -1,0 +1,34 @@
+#module darwintests
+
+#import "std:testing"
+#import "wb:installedlaunch"
+
+@(test)
+darwin_installed_launch_requires_one_startup_tab :: proc(test: ^testing.T) {
+	// Start with an independent report for one protected document in a fresh profile.
+	clean := installedlaunch.Report {
+		protected_paths   = 1,
+		startup_addresses = 1,
+		startup_opens     = 1,
+		ready_submitted   = 1,
+		tabs_at_ready     = 1,
+	}
+	testing.expect(test, installed_document_launch_matches(clean), "accept one protected startup open")
+
+	// Apple CI run 52809145633 recorded one extra Finder open of the startup document.
+	DUPLICATE_REQUEST_COUNT :: 1
+	DUPLICATE_TAB_TOTAL :: 2 // The startup tab and the tab opened by the extra request.
+	duplicate := clean
+	duplicate.finder_batches = DUPLICATE_REQUEST_COUNT
+	duplicate.finder_paths   = DUPLICATE_REQUEST_COUNT
+	duplicate.finder_opens   = DUPLICATE_REQUEST_COUNT
+	duplicate.tabs_at_ready  = DUPLICATE_TAB_TOTAL
+	duplicate.finder_opens_at_ready = DUPLICATE_REQUEST_COUNT
+	testing.expect(test, !installed_document_launch_matches(duplicate), "reject the duplicate tab from Apple CI")
+
+	// A request after readiness changes only the final Finder totals.
+	late := duplicate
+	late.tabs_at_ready         = clean.tabs_at_ready
+	late.finder_opens_at_ready = clean.finder_opens_at_ready
+	testing.expect(test, !installed_document_launch_matches(late), "reject a Finder request after readiness")
+}

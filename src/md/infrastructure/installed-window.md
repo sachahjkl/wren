@@ -52,6 +52,13 @@ AppKit shutdown deadline as the other steps so native completions can run during
 Each count saturates at 255. Wrentool reads the report after the process exits and prints only counts and
 flags, before checking the captured pixels. A missing or invalid report fails the document check.
 
-Run the report test in the normal and poisoned Linux suites. Run it in the Apple plan with the headless
-browser counter test. The existing Apple Finder FIFO test also checks the count of each claimed notification
+The installed document fixture passes one protected path on the command line in a fresh profile.
+Require one startup open and one tab at readiness. Require zero Finder batches, paths and opens through
+shutdown, even if the pixels match. The readiness snapshot alone cannot detect an extra request after
+the first submission. This expectation belongs to the test driver because the fixture sends no Finder
+request. Real Finder requests still use FIFO delivery, including repeated paths during startup.
+
+Run the installed report expectation in the Linux unit tests and the Apple plan without a window.
+Run the report format test in the normal and poisoned Linux suites and in the Apple plan.
+The Apple plan also checks the browser counters. The Finder FIFO test checks each claimed notification
 and repeated path.

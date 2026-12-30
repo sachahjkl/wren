@@ -1,0 +1,23 @@
+#module darwintests
+
+#import "wb:installedlaunch"
+
+installed_document_launch_matches :: proc "contextless" (report: installedlaunch.Report) -> bool {
+	// The fresh profile has no tabs to restore, and the fixture passes one protected path.
+	DOCUMENT_COUNT :: 1
+	READY_SUBMITTED :: 1 // The report stores the successful readiness submission as a byte flag.
+	return report == installedlaunch.Report {
+		ordinary_arguments  = 0,
+		protected_paths     = DOCUMENT_COUNT,
+		startup_addresses   = DOCUMENT_COUNT,
+		tabs_before_startup = 0,
+		startup_opens       = DOCUMENT_COUNT,
+		finder_batches      = 0,
+		finder_paths        = 0,
+		finder_opens        = 0,
+		ready_submitted     = READY_SUBMITTED,
+		tabs_at_ready       = DOCUMENT_COUNT,
+		finder_opens_at_ready   = 0,
+		finder_pending_at_ready = 0,
+	}
+}

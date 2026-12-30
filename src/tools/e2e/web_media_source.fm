@@ -1,0 +1,103 @@
+#+build linux, darwin
+#module e2e_scenarios
+
+base64 :: #import "std:encoding/base"
+fmt :: #import "std:format"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+js_media_source_reopens_after_playback_ends :: proc(t: ^testing.T) {
+	_ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx
+	begin(t)
+	defer end()
+	world.settings.media.autoplay = .Allow_All
+
+	// Split the existing Opus fixture at SimpleBlock boundaries. Each append contains complete packets.
+	// The first also carries the initialization data. The second keeps the original packet timestamps.
+	TONE :: #load("../../../examples/site/media/video/tone_opus.webm")
+	SECOND_APPEND_START :: 3984 // The block at 401 ms in the cluster follows the first 20 packets.
+	SECOND_APPEND_END :: 9113 // The block at 1001 ms follows 30 more packets.
+	first, first_error   := base64.base64_encode(TONE[:SECOND_APPEND_START], allocator = context.temp_allocator)
+	second, second_error := base64.base64_encode(TONE[SECOND_APPEND_START:SECOND_APPEND_END], allocator = context.temp_allocator)
+	if !testing.expect(t, first_error == .None && second_error == .None, "encode both parts of the Opus fixture") do return
+
+	pr := open_page(t, "MediaSource playback after reopening", `<!doctype html><audio id="clip"></audio>`, "about:blank")
+	run(pr, fmt.temp(`const parts = ["{}", "{}"].map(part => Uint8Array.from(atob(part), byte => byte.charCodeAt(0)));`, first, second))
+	run(pr, `
+const clip = document.getElementById("clip");
+const source = new MediaSource();
+const once = (target, name) => new Promise(resolve => target.addEventListener(name, resolve, {once: true}));
+const samePosition = (a, b) => {
+    // The player stores whole nanoseconds. Allow one nanosecond for the round trip through JS seconds.
+    const nanosecond = 1e-9;
+    return Math.abs(a - b) <= nanosecond;
+};
+
+async function exercisePlayback() {
+    const opened = once(source, "sourceopen");
+    const url = URL.createObjectURL(source);
+    clip.src = url;
+    await opened;
+    URL.revokeObjectURL(url);
+
+    const buffer = source.addSourceBuffer('audio/webm; codecs="opus"');
+    let updated = once(buffer, "updateend");
+    buffer.appendBuffer(parts[0]);
+    await updated;
+
+    let ended = once(clip, "ended");
+    source.endOfStream();
+    await clip.play();
+    await ended;
+    const firstEnd = clip.currentTime;
+    wrenTest.check(clip.ended && clip.paused && firstEnd > 0 && firstEnd === clip.duration,
+        "first playback ends at the original duration: " + firstEnd);
+
+    const reopened = once(source, "sourceopen").then(() => {
+        wrenTest.check(source.readyState === "open" && source.sourceBuffers[0] === buffer,
+            "sourceopen reopens the same SourceBuffer");
+        wrenTest.check(!clip.ended && clip.paused, "reopening clears ended and leaves playback paused");
+        wrenTest.check(samePosition(clip.currentTime, firstEnd),
+            "sourceopen keeps the original end position: " + clip.currentTime + " vs " + firstEnd);
+    });
+    updated = once(buffer, "updateend");
+    buffer.appendBuffer(parts[1]);
+    await reopened;
+    await updated;
+    const newEnd = source.duration;
+    const buffered = buffer.buffered;
+    wrenTest.check(newEnd > firstEnd && newEnd === clip.duration &&
+        buffered.length > 0 && newEnd === buffered.end(buffered.length - 1),
+        "the append grows both durations to the new buffered end: " + newEnd);
+    wrenTest.check(samePosition(clip.currentTime, firstEnd), "appending does not move the paused position");
+
+    ended = once(clip, "ended");
+    source.endOfStream();
+    let advanced = false;
+    clip.addEventListener("timeupdate", () => {
+        if (clip.currentTime > firstEnd && clip.currentTime < newEnd) advanced = true;
+    });
+    const resumed = clip.play();
+    wrenTest.check(!clip.seeking && (clip.currentTime >= firstEnd || samePosition(clip.currentTime, firstEnd)),
+        "play resumes without seeking back: " + clip.currentTime + " vs " + firstEnd);
+    await resumed;
+    await ended;
+    wrenTest.check(advanced, "playback advances through the newly appended packets before ending");
+    wrenTest.check(clip.ended && clip.currentTime === newEnd && clip.duration === newEnd,
+        "resumed playback ends at the new duration: " + clip.currentTime);
+}
+
+clip.addEventListener("error", () => {
+    wrenTest.check(false, "media error: " + clip.error.code + " " + clip.error.message);
+    wrenTest.done();
+});
+exercisePlayback().then(() => wrenTest.done(), error => {
+    wrenTest.check(false, "MediaSource playback: " + error.name + ": " + error.message);
+    wrenTest.done();
+});
+`)
+	wait_done(pr)
+	EXPECTED_CHECKS :: 9
+	close_page(pr, min_checks = EXPECTED_CHECKS, script_ends = true)
+}

@@ -152,7 +152,11 @@ PACKAGES :: []Package {
 	{source = "src/tools/wrentool", executable = "wrentool", selections = {{"darwin_", 5}}},
 	{source = "src/tools/wrentool/builder", executable = "builder", selections = {{"darwin_package_", 4}}},
 	{source = "src/tools/wrentool/demos", executable = "demos", selections = {{"demos_stage_", 3}}},
-	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 3}, {"darwin_window_pixels_", 5}}},
+	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {
+			{"darwin_contract_", 3},
+			{"darwin_window_pixels_", 5},
+			{"darwin_installed_launch_requires_one_startup_tab", 1},
+		}},
 	{source = "src/tools/wrentool/deps", executable = "wrentool_deps", selections = {
 			{"darwin_cargo_uses_the_apple_silicon_target_directory", 1},
 			{"lexbor_uses_the_macos_sdk_floor_only_for_darwin", 1},
