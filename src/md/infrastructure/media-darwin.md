@@ -1,9 +1,21 @@
 # Media playback on Apple Silicon
 
-Use the built-in AV1 and VP9 decoders and the existing audio decoders on both Linux and macOS. Report the same
-software selection that decoder creation uses. Keep H.264 and VA-API on Linux: the Darwin build has no H.264
-or HEVC decoder and does not probe for an external library when a page asks about a codec. The H.264 preferences
-have no effect on macOS until the build includes a decoder.
+Use the built-in AV1, VP9 and audio decoders on Linux and macOS. On Apple Silicon the H.264 and HEVC
+player uses VideoToolbox. The Linux H.264 preferences only select Linux implementations. HEVC still
+requires its playback setting. Codec queries run on the interface thread. They report the supported
+formats without opening a session or claiming hardware acceleration. Only the worker can report the
+actual decoder selected for a track.
+
+The synchronous WebCodecs bindings have no playback worker. Keep their support check and decoder
+creation restricted to the decoders they can drive. A WebCodecs call must never open a VideoToolbox
+session on the interface thread. The player supplies the same plane layout to Metal as to other renderers.
+A retained native texture needs a separate lifetime contract and cannot use this path.
+
+For an MP4 query, accept the bare sample entries or a complete codec string. An explicit AVC profile,
+constraint byte and level must agree with the SPS parser. HEVC compatibility flags in the string have
+the opposite bit order from the configuration record. Accept Main, Main 10 and Main Still Picture,
+including compatible streams in the same profile space. The track still needs valid parameter sets.
+The bitstream and session decide the actual output depth and dimensions.
 
 For an explicit AAC codec string, only advertise AAC-LC on the built-in backend. Keep the stream's audio
 object type distinct from the AAC family name that the demuxer uses.
@@ -30,3 +42,87 @@ in the archive through the existing `opus` dependency. Set `LIBOPUS_NO_PKG=1` to
 The Opus build script defaults to static linkage on macOS. A cross-build from a Linux host also needs
 `LIBOPUS_STATIC=1` because the script uses its host to select that default.
 Do not fetch a codec or reuse the Linux archive for Darwin.
+
+## Parameter sets and presentation order
+
+Only the VideoToolbox adapter and the media tests use the record parser, picture queue and plane copy.
+Build these private operations together when either consumer is present. The media test module supplies
+the test marker on every host. Importing media on Linux or Windows must not introduce another decoder.
+
+The playback worker validates the track's avcC or hvcC record before it opens a session.
+The parameter views borrow the decoder's cloned track and preserve the full NAL units, including emulation prevention.
+CoreMedia receives SPS and PPS for AVC, or VPS, SPS and PPS for HEVC, in that order.
+An AVC SPS extension is checked separately. HEVC SEI arrays do not form part of the session parameters.
+A record can carry several parameter sets. Each PPS must name an SPS in the record.
+For HEVC, each SPS must name a VPS in the record. A parameter ID cannot name two different byte sequences.
+
+The SPS determines the output format and the presentation queue depth. Accept progressive 4:2:0 at 8 or 10 bits.
+Read the AVC VUI reorder limit when present. Otherwise infer it from the level and coded picture size, unless
+the profile constraints specify no reordering. Read the HEVC limit for each temporal sub-layer and take the maximum.
+Use the largest depth across the record's SPS units. A missing track prefix size inherits the record's size.
+
+Validate each length and NAL header before sending a sample to the decoder. Accept an in-band parameter set
+only if it matches one in the record byte for byte. A change to the format needs a new track and session.
+The decoder still validates picture syntax and the parts of the parameter sets that do not describe this contract.
+
+## VideoToolbox session
+
+The H.264 and HEVC playback worker opens, decodes and closes its own session. This session does not
+change codec advertisement or WebCodecs. To seek, the worker invalidates the session and opens it again.
+If the track's format changes, the player drains the old track before it sends samples to the new session.
+
+Give CoreMedia the validated parameter sets to build its format description. Check both the container
+and encoded dimensions before opening the decoder. Request an 8-bit or 10-bit biplanar surface.
+Use the compressed format's range and CoreMedia's video-range default. Leave colour attachments to the
+pixel buffer reader. Set the hardware preference when opening, then read the actual decoder property.
+
+Copy each access unit into CoreMedia-owned memory. Use the sample's PTS, DTS and duration in nanoseconds.
+Keep both asynchronous decompression and temporal processing disabled. Apple guarantees completion
+before the call returns with these flags clear. The C callback only records the result and retains the
+image. The worker takes that reference on success. A successful call without an image needs an explicit
+frame-drop flag. Release an image on every other path.
+
+## Decoded picture order
+
+Keep the session, track, parameter views and picture queue on the player's video worker. Clone the track
+before parsing its configuration. The queue holds at most the SPS reorder depth plus one picture.
+Insert by presentation time, after existing pictures at the same time. If output is ready, refuse a push
+without consuming the input. The player pulls the ready frame and retries the same sample.
+A decode or conversion failure must reach `pull` as an error. It cannot look like backpressure.
+
+Drain exposes the entire tail in presentation order. At a track change, finish the previous tail before
+submitting the first sample of the new track. A seek discards queued pictures and opens a fresh session
+on the same track. Destruction releases only the pictures that have not left the decoder. A frame
+already received by the renderer remains valid until its owner releases it.
+
+## Pixel buffers
+
+The worker borrows the retained buffer while it copies the two planes. CoreVideo's 420v and 420f formats map to
+NV12; x420 and xf20 map to P010. Reject a format that disagrees with the SPS depth. The pixel format defines the
+sample range. Track colour metadata takes precedence where specified; CoreVideo matrix, transfer and primaries
+fill gaps. Rotation comes from the track.
+
+Copy the logical surface, without native row padding or extended pixels. Bound each axis to 8192 pixels
+to stay within the AV1 and VP9 playback decoders' pixel budget. Keep byte strides and align each P010 chroma
+row to a four-byte UV pair. The native clean aperture locates the visible rectangle in this surface. Convert
+its lower-left origin to the renderer's top-left origin and keep only whole pixels. With no native aperture,
+use the track's coded size if it fits. The display size is not a second crop. Store the crop separately so
+the renderer applies it once. Failure leaves an empty frame. The published frame owns only process allocations;
+releasing it does not call CoreVideo.
+
+## HEVC fixtures
+
+Use the four quadrants of the H.264 reference in two silent HEVC MP4 files.
+The `hvc1` sample entry puts the parameter sets in `hvcC`, as the Apple decoder path expects.
+Main exercises an 8-bit NV12 output request. Main 10 exercises a 10-bit P010 output request.
+Both streams use 4:2:0 and B-frames so tests can check output in presentation order.
+
+Use 320 × 180 so each quadrant is large enough for an interior sample on Apple Silicon.
+Encode one second at 25 frames per second to cover reordering with a small file.
+Convert the RGB quadrants to BT.709 video-range YUV before encoding.
+Signal the same matrix, primaries, transfer and range in the bitstream and container.
+
+Use `wrentool gen video-fixtures -HevcOnly` on a host with FFmpeg and libx265.
+Set `WREN_REPO` to an existing private directory to stage the two files under `examples/site/media/video`.
+Use one encoder thread and omit encoder identification and wall-clock metadata for repeatable bytes with the same tools.
+The tests read the committed files. They need no encoder at runtime.

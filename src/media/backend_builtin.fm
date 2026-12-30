@@ -5,7 +5,10 @@
 
 backend_name :: proc() -> string { return "built-in" }
 
-backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
+backend_video_decoder :: proc(t: Track, prefer_gpu: bool, usage: Video_Use = .Playback) -> ^Video_Decoder {
+	#if target.OS == .Darwin {
+		if picture_codec(t.codec, usage) do return picture_decoder_create(t, prefer_gpu)
+	}
 	#partial switch t.codec {
 	case .AV1: if software_av1_enabled() do return av1_soft_create(t)
 	case .VP9: if software_vp9_enabled() do return vp9_soft_create(t)
@@ -21,7 +24,11 @@ backend_audio_output :: proc(rate: int, silent: bool) -> ^Audio_Output {
 	return select_audio_output(rate, silent, cpal_audio_open)
 }
 
-backend_video_support :: proc(c: Codec) -> Decoder_Support {
+backend_video_support :: proc(c: Codec, usage: Video_Use = .Playback) -> Decoder_Support {
+	#if target.OS == .Darwin {
+		// Only a live session can report the actual hardware selected for a track.
+		if picture_codec(c, usage) do return { supported = true }
+	}
 	#partial switch c {
 	case .AV1: if software_av1_enabled() do return av1_soft_supported()
 	case .VP9: if software_vp9_enabled() do return vp9_soft_supported()

@@ -379,6 +379,7 @@ it answers an "not supported by this adapter" error (<code>-32601</code>), so a 
 <code>frameNavigated</code>, <code>loadEventFired</code>, <code>lifecycleEvent</code>.</li>
 <li><strong>Runtime</strong>: <code>enable</code>, <code>evaluate</code>, <code>callFunctionOn</code> (a thin shim: the function is called on the global object);
 events <code>consoleAPICalled</code>.</li>
+<li><strong>Wren</strong>: <code>Wren.eval</code> takes the same parameters and returns the same result as <code>Runtime.evaluate</code>.</li>
 <li><strong>DOM</strong>: <code>getDocument</code>, <code>getOuterHTML</code>, <code>querySelectorAll</code>, <code>getBoxModel</code> (the document's own selector engine, no
 script engine needed).</li>
 <li><strong>CSS</strong>: <code>getComputedStyleForNode</code> (needs the page's JavaScript).</li>

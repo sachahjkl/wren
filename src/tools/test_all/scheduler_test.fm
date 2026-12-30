@@ -315,31 +315,69 @@ checks_are_counted_from_what_a_step_says :: proc(t: ^testing.T) {
 @(private = "file") E2E_HARNESS :: "web_harness.fm"
 
 // A file of end-to-end tests belongs to a step: without one its tests compile, and nothing ever runs them (page scrollbars module was one).
-#if target.OS != .Darwin {
-	@(test)
-	every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
-		if target.OS != .Windows do return // (Linux's table runs a part of them)
-		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
-		cfg  := Config {perf = true} // (the steps of -Perf too)
-		seen := collections.map_make(string, bool, 0, context.allocator)
-		_     = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
+@(test)
+every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
+	cfg  := Config {perf = true} // (the steps of -Perf too)
+	seen := collections.map_make(string, bool, 0, context.allocator)
+	_     = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
 
-		for s in build_table(&cfg) {
-			for a in s.actions {
-				if c, ok := a.(Command); ok && c.tests_of != "" { _ = collections.set(&seen, filepath.base_name(c.tests_of), true) }
-			}
-		}
-
-		folder     := fmt.temp("{}/src/tools/e2e", repo_root_dir())
-		files, err := os.read_directory(folder, context.allocator)
-		testing.expect_value(t, err, .None)
-
-		for f in files {
-			if !strings.has_suffix(f.name, ".fm") do continue
-			names, _ := declared_tests(f.fullpath) // (none in the helpers of a test: it says so as `why`)
-			testing.expectf(t, names.count == 0 || collections.has(&seen, f.name), "{} has tests and no step", f.name)
+	for s in windows_table(&cfg) {
+		for a in s.actions {
+			if c, ok := a.(Command); ok && c.tests_of != "" { _ = collections.set(&seen, filepath.base_name(c.tests_of), true) }
 		}
 	}
+
+	folder     := fmt.temp("{}/src/tools/e2e", repo_root_dir())
+	files, err := os.read_directory(folder, context.allocator)
+	testing.expect_value(t, err, .None)
+
+	for f in files {
+		if !strings.has_suffix(f.name, ".fm") do continue
+		names, _ := declared_tests(f.fullpath) // (none in the helpers of a test: it says so as `why`)
+		testing.expectf(t, names.count == 0 || collections.has(&seen, f.name), "{} has tests and no step", f.name)
+	}
+}
+
+@(test)
+windows_page_pixel_steps_select_each_supported_scenario_once :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	CSS\ _SOURCE :: "src/tools/e2e/css_effects.fm"
+	VIDEO_SOURCE :: "src/tools/e2e/video_page_pixels.fm"
+	expected := []struct { filter: string, count: int } {
+		{filter = "-tests:css_effects_use_composed_page_pixels"},
+		{filter = "-tests:vp9_video_reaches_page_pixels"},
+		{filter = "-tests:av1_video_reaches_page_pixels"},
+	}
+	cfg := Config {ci = true, quick = true, no_asan = true}
+
+	for step in windows_table(&cfg) {
+		for action in step.actions {
+			command, ok := action.(Command)
+			if !ok || (command.tests_of != CSS_SOURCE && command.tests_of != VIDEO_SOURCE) do continue
+			testing.expectf(t, step.group == .Shell && .No_CI not_in step.marks && .Ui_Only not_in step.marks,
+				"{} must run in Windows shell CI", step.name)
+			filter, why := command_test_filter(command)
+			if !testing.expectf(t, why == "", "{}: {}", step.name, why) do continue
+			matched := false
+
+			for &entry in expected {
+				if filter != entry.filter do continue
+				entry.count += 1
+				matched      = true
+			}
+
+			testing.expectf(t, matched, "{} has unexpected filter {}", step.name, filter)
+		}
+	}
+
+	for entry in expected {
+		testing.expectf(t, entry.count == 1, "{} must occur once, got {}", entry.filter, entry.count)
+	}
+
+	// The Darwin entry must not be selectable through the source scan.
+	_, why := command_test_filter(Command {tests_of = VIDEO_SOURCE, only = strs("h264_video_reaches_page_pixels")})
+	testing.expect_value(t, why, VIDEO_SOURCE + " declares no test h264_video_reaches_page_pixels")
 }
 
 // jsengine and test262 link build/native/wren_native.lib (Wasmtime C API): both must wait for .Native so -Jobs 2 does not race them against the Rust build.

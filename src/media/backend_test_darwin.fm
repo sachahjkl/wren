@@ -10,19 +10,33 @@ media_darwin_codec_support_matches_available_decoders :: proc(t: ^testing.T) {
 	for codec in software {
 		support := backend_video_support(codec)
 		testing.expect(t, support.supported && !support.hardware)
+		testing.expect(t, backend_video_support(codec, .WebCodecs).supported)
 	}
 
-	unavailable := []Codec {.H264, .HEVC, .VP8}
-
-	for codec in unavailable {
+	for codec in ([]Codec { .H264, .HEVC }) {
 		support := backend_video_support(codec)
-		testing.expect(t, !support.supported && !support.hardware)
-		testing.expect(t, backend_video_decoder(Track {.codec}, true) == nil)
+		testing.expect(t, support.supported && !support.hardware, "a query cannot know the session's hardware")
+		testing.expect(t, !backend_video_support(codec, .WebCodecs).supported)
+		testing.expect(t, !picture_codec(codec, .WebCodecs))
+		testing.expect(t, backend_video_decoder(Track {.codec}, false, .WebCodecs) == nil)
+		testing.expect(t, backend_video_decoder(Track {.codec}, true) == nil, "the track has no configuration")
 	}
+
+	testing.expect(t, !backend_video_support(.VP8).supported)
+	testing.expect(t, backend_video_decoder(Track {codec = .VP8}, true) == nil)
 
 	settings := Settings {enabled = true, vp9 = true, av1 = true, hevc = true}
-	testing.expect_value(t, type_support("video/mp4; codecs=avc1", settings), Support.No)
-	testing.expect_value(t, type_support("video/mp4; codecs=hvc1", settings), Support.No)
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1", settings), Support.Probably)
+	testing.expect_value(t, type_support("video/mp4; codecs=hvc1", settings), Support.Probably)
+	testing.expect_value(t, type_support(`video/mp4; codecs="avc1.4D401E,mp4a.40.2"`, settings), Support.Probably)
+	testing.expect_value(t, type_support("video/mp4; codecs=hev1.2.4.L153.B0", settings), Support.Probably)
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1.7a001f", settings), Support.No)
+	testing.expect_value(t, type_support("video/mp4; codecs=hvc1.4.0.L120", settings), Support.No)
+	testing.expect_value(t, type_support("video/webm; codecs=hvc1", settings), Support.No)
+	testing.expect_value(t, type_support("audio/mp4; codecs=avc1", settings), Support.No)
+	settings.hevc = false
+	testing.expect_value(t, type_support("video/mp4; codecs=hev1", settings), Support.No)
+	testing.expect_value(t, type_support("video/mp4; codecs=avc3", settings), Support.Probably)
 	testing.expect_value(t, type_support("video/webm; codecs=vp9", settings), Support.Probably)
 	audio := []Codec {.AAC, .MP3, .FLAC, .Vorbis, .PCM, .Opus}
 

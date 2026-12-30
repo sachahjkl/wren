@@ -1,7 +1,7 @@
 #module e2e_scenarios
 
 // A teardown that hangs ends the process, and says where first: on its standard error, what a test's log keeps, since the profile that holds the same text goes with the test.
-// This program again, as a process that hangs: `wren ctl stacks` is what reads a process from outside, and this one answers that command too (src/e2e/e2e.odin).
+// The runner also answers `ctl stacks`, which reads the blocked process from outside.
 
 fmt :: #import "std:format"
 #import "base:target"
@@ -56,8 +56,15 @@ a_teardown_that_hangs_says_where_on_its_standard_error :: proc(t: ^testing.T) {
 	// Match the public shutdown timeout status, which scripts use to identify a failed teardown.
 	EXPECTED_TIMEOUT_STATUS :: 124
 	testing.expect_value(t, r.code, EXPECTED_TIMEOUT_STATUS)
-	testing.expect_value(t, len(e2e.files_with_prefix(folder, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)), 1)
+	sessions := e2e.files_with_prefix(folder, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)
+	if testing.expect(t, len(sessions) == 1, "forced exit leaves exactly one session marker") {
+		data, error := os.read_entire_file(sessions[0], context.temp_allocator)
+		testing.expect(t, error == .None && strings.contains(string(data), "\nprogram: e2e\n"), "the marker belongs to the blocked child")
+	}
+	testing.expect(t, len(e2e.files_with_prefix(folder, crash.EXIT_PREFIX, crash.REPORT_EXTENSION)) == 0, "the crash exit hook did not run")
 	#if target.OS == .Windows {
-		testing.expect(t, os.exists(fmt.temp("{}/shutdown.log{}", folder, host.SHUTDOWN_STACKS_SUFFIX)), "the external reader wrote the stacks")
+		path := fmt.temp("{}/shutdown.log{}", folder, host.SHUTDOWN_STACKS_SUFFIX)
+		stacks, error := os.read_entire_file(path, context.temp_allocator)
+		testing.expect(t, error == .None && strings.contains(string(stacks), "\nthread "), "the external reader wrote the stacks")
 	}
 }

@@ -149,6 +149,9 @@ type_support :: proc(type: string, s: Settings) -> Support {
 
 	for c, index in collections.to_slice(&t.codecs) {
 		if !codec_supported(c, s) do return .No
+		#if target.OS == .Darwin {
+			if picture_codec(c, .Playback) && !nal_codec_string_supported(t.codec_strings.data[index]) do return .No
+		}
 		#if target.OS != .Windows {
 			// Symphonia decodes AAC-LC, not every AAC object type that the demuxer identifies.
 			if c == .AAC {

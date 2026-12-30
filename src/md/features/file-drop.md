@@ -54,6 +54,11 @@ cancel; different selections fire input and change. Synthetic data transfers and
 
 ## Offscreen file-drop tests
 
+An offscreen window needs Trame's local drop target even in an elevated
+process. Trame registers no native drop target for that window.
+Keep the elevation guard for native windows, where Windows uses its elevated file-drop path.
+On Linux, a private user namespace can run the end-to-end scenario with effective UID zero.
+
 Enable the offscreen target through the browser's drop setup before injecting events. Trame refuses injection
 into a disabled offscreen target. Match enter and release by their offer in the same poll.
 To test a target that goes inactive, queue the release first. Then disable the target or mark its browser window

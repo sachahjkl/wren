@@ -258,8 +258,13 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 			return
 		}
 		if !view_window_owner_live(app, bw) do return
-		// Native callbacks must not build while a command changes the target.
-		platform.frame_gate_stage(gate, .Building)
+	} else if platform.is_closed(w) {
+		return
+	}
+
+	// Keep native callbacks out of both menu dispatch and the build that follows it.
+	platform.frame_gate_stage(gate, .Building)
+	if outer {
 		ready: bool
 		events, ready = view_window_menu_input(app, bw, vw, events)
 		if platform.is_closed(w) {
@@ -267,8 +272,6 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 			return
 		}
 		if !view_window_owner_live(app, bw) || vw.closing || !ready do return
-	} else if platform.is_closed(w) {
-		return
 	}
 	defer if outer { view_window_menu_refresh(app, bw, vw) }
 	draws := vw.shown && w.size.x > 0 && w.size.y > 0 && !platform.is_minimized(w)
@@ -279,7 +282,6 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 	if draws { render.resize(&app.r, w.size) }
 	// Keep input delivery independent of the surface, even when its dimensions are unavailable.
 	size := draw.Vec2 {f32(max(w.size.x, 1)), f32(max(w.size.y, 1))}
-	platform.frame_gate_stage(gate, .Building)
 	ui.use(&vw.state) // (the pointer devtools_events reads is this window's)
 	evs := devtools_events(app, events, &vw.state)
 	ui.build_frame(&vw.state, {

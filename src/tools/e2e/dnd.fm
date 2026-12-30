@@ -79,11 +79,20 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 
 	e2e.drop(s, ZONE, {files = {file}})
 	e2e.wait_js(s, "log.some(l => l.includes('read='))")
-	l := log_of(s)
-	testing.expectf(t, strings.contains(l, "dragenter@zone") && strings.contains(l, "dragover@zone") && strings.contains(l, "drop@zone files=1"), "a dropped file reaches the drop zone with its File: {}", l)
-	testing.expectf(t, strings.contains(l, "read=dropped bytes"), "... and the page reads it: {}", l)
+	l     := log_of(s)
+	enter := strings.index_string(l, "dragenter@zone")
+	over  := strings.index_string(l, "dragover@zone")
+	drop  := strings.index_string(l, "drop@zone files=1")
+	testing.expectf(t, enter >= 0 && over > enter && drop > over, "the zone receives enter, over and drop with the File in order: {}", l)
+	testing.expectf(t, strings.contains(l, "read=" + DROP_BYTES), "... and the page reads it: {}", l)
 	path := e2e.eval(s, "location.pathname")
 	testing.expectf(t, strings.has_suffix(path, "dnd.html"), "the zone took the drop: the browser did not open the file: {}", path)
+
+	e2e.eval(s, "log.length = 0; zone.addEventListener('dragleave', () => log.push('dragleave@zone')); 'ok'")
+	e2e.drop(s, ZONE, {files = {file}}, leave = true)
+	e2e.wait_js(s, "log.includes('dragleave@zone')")
+	l = log_of(s)
+	testing.expectf(t, !strings.contains(l, "drop@") && !strings.contains(l, "read="), "leaving the zone does not deliver the File: {}", l)
 
 	log_clear(s)
 	e2e.drag(s, DRAGGABLE, ZONE, {steps = 6})

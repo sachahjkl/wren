@@ -1,0 +1,90 @@
+#module media
+
+#if PICTURE_DECODING {
+	// Read the RBSP directly from the borrowed EBSP. Removing prevention bytes here keeps the original
+	// NAL intact for the decoder. A sticky error makes a short read distinct from a field of zero bits.
+	@(private)
+	Nal_Bits :: struct {
+		data:      []u8,
+		position:  int,
+		zeroes:    int,
+		current:   u8,
+		remaining: int,
+		failed:    bool,
+	}
+
+	@(private)
+	nal_bits :: proc(reader: ^Nal_Bits, count: int) -> u32 {
+		value: u32
+		if reader.failed do return 0
+
+		for _ in 0..<count {
+			if reader.remaining == 0 {
+				if reader.position == len(reader.data) { reader.failed = true; return 0 }
+				byte := reader.data[reader.position]
+				reader.position += 1
+				// A 03 after two zero bytes escapes only the next byte in the range 00..03.
+				if reader.zeroes == 2 && byte <= 3 {
+					if byte != 3 || reader.position == len(reader.data) || reader.data[reader.position] > 3 {
+						reader.failed = true
+						return 0
+					}
+					byte = reader.data[reader.position]
+					reader.position += 1
+					reader.zeroes    = 0
+				}
+				reader.zeroes    = byte == 0 ?reader.zeroes + 1: 0
+				reader.current   = byte
+				reader.remaining = 8
+			}
+			reader.remaining -= 1
+			value = (value << 1) | u32((reader.current >> uint(reader.remaining)) & 1)
+		}
+
+		return value
+	}
+
+	@(private)
+	nal_skip :: proc(reader: ^Nal_Bits, count: int) { _ = nal_bits(reader, count) }
+
+	@(private)
+	nal_flag :: proc(reader: ^Nal_Bits) -> bool { return nal_bits(reader, 1) != 0 }
+
+	// The longest unsigned Exp-Golomb field we accept has a 32-bit codeNum. Limit the prefix
+	// independently of the input length, then check the syntax element's own maximum.
+	@(private)
+	NAL_UE_PREFIX_LIMIT :: 31
+
+	@(private)
+	NAL_UE_MAX :: int(max(u32)) - 1
+
+	@(private)
+	nal_ue :: proc(reader: ^Nal_Bits, limit: int = NAL_UE_MAX) -> int {
+		zeroes := 0
+
+		for !reader.failed && nal_bits(reader, 1) == 0 {
+			zeroes += 1
+			if zeroes > NAL_UE_PREFIX_LIMIT { reader.failed = true; return 0 }
+		}
+
+		suffix := int(nal_bits(reader, zeroes))
+		value  := (int(1) << uint(zeroes)) - 1 + suffix
+		if value > limit || reader.failed { reader.failed = true; return 0 }
+		return value
+	}
+
+	@(private)
+	nal_se :: proc(reader: ^Nal_Bits) -> int {
+		value := nal_ue(reader)
+		if value & 1 != 0 do return (value + 1) / 2
+		return -(value / 2)
+	}
+
+	@(private)
+	nal_finish :: proc(reader: ^Nal_Bits) {
+		// rbsp_trailing_bits is a one bit, then zero bits up to the end of the last byte.
+		if !nal_flag(reader) || nal_bits(reader, reader.remaining) != 0 || reader.position != len(reader.data) {
+			reader.failed = true
+		}
+	}
+}

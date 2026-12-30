@@ -232,8 +232,15 @@ page_make :: proc(t: ^testing.T, name, address: string) -> ^Probe {
 	return pr
 }
 
-// Loads this markup, runs its scripts.
+// Loads this markup and starts its scripts when the document can use storage.
 page_load :: proc(pr: ^Probe, html: string, mime: string = "") {
+	if page.storage_loading(pr.p) {
+		page.parse_document(pr.p, transmute([]byte) html, "", proc(p: ^page.Page, _: rawptr, document: ^page.Parsed_Document) {
+				page.adopt_document(p, document)
+				page.scripts_start(p)
+			}, nil, mime, decoded_utf8 = true)
+		return
+	}
 	page.load_html(pr.p, transmute([]byte) html, mime)
 	page.scripts_start(pr.p)
 }

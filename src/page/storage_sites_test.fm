@@ -10,6 +10,7 @@ time :: #import "std:temporal"
 #import "wb:fetch"
 #import "wb:host"
 #import "wb:testenv/fixture"
+#import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
 
@@ -194,7 +195,11 @@ site_clear_keeps_the_registration_of_existing_clients :: proc(t: ^testing.T) {
 @(test)
 site_clear_persists_only_the_selected_service_worker_records :: proc(t: ^testing.T) {
 	test_pages(t)
-	register_imports()
+	// Wasm callbacks and the test exchange messages. Both sides must free them on the same heap.
+	worker_context := context
+	worker_context.allocator = base.process_allocator()
+	context = worker_context
+	if !testing.expect(t, register_imports(), "register the JavaScript engine imports") do return
 	allocations_before := base.mem_stats()
 	defer {
 		allocations_after := base.mem_stats()
@@ -232,6 +237,18 @@ site_clear_persists_only_the_selected_service_worker_records :: proc(t: ^testing
 	defer fetch.loader_destroy(&loader)
 	settings := settings_default()
 	defer settings_destroy(&settings)
+	Engine_Preparation :: struct { options: wasm.Options, error: string }
+	engine := Engine_Preparation {options = settings.workers.wasm}
+	// A cold compile is fixture setup. The deadline below covers the stored worker's own realm and script.
+	fixture.run(proc(data: rawptr) {
+			preparation := (^Engine_Preparation)(data)
+			preparation.options.polled = js_polled()
+			instance, error  := wasm.instance_create(js_engine_image(), nil, nil, preparation.options, "site-clear fixture", nil, js_image_digest())
+			preparation.error = error
+			wasm.destroy(instance)
+		}, &engine)
+	defer memory.free_string(engine.error, context.allocator)
+	if !testing.expect(t, engine.error == "", fmt.temp("prepare the JavaScript engine: {}", engine.error)) do return
 	writer: host.File_Writer
 	host.file_writer_init(&writer, &loop, &pool)
 	defer {
@@ -239,14 +256,17 @@ site_clear_persists_only_the_selected_service_worker_records :: proc(t: ^testing
 		host.file_writer_destroy(&writer)
 	}
 	m: Storage_Manager
-	storage_manager_init(&m, &loop, &pool, dir, &writer)
-	defer storage_manager_destroy(&m)
+	prepared := storage_manager_prepare(dir)
+	storage_manager_install(&m, &loop, &pool, &prepared, &writer, &loader, &settings)
+	defer {
+		storage_manager_destroy(&m)
+		// A joined worker can still have an exit message queued on the loop.
+		host.blocking_settle(&pool)
+	}
 	testing.expect_value(t, the_pages.sw_registry.active, 2)
-	the_pages.sw_registry.loop, the_pages.sw_registry.loader      = &loop, &loader
-	the_pages.sw_registry.settings, the_pages.sw_registry.storage = &settings, &m
 	registration := sw_first_registration(origin)
 	if !testing.expect(t, registration != nil && sw_version_start(registration.active)) do return
-	STARTUP_BOUND :: 5 * time.Second
+	STARTUP_BOUND :: 5 * time.Second // Allows slow CI scheduling while the prepared engine creates the realm and runs the script.
 	startup := time.monotonic_advance(time.monotonic_now(), STARTUP_BOUND)
 
 	for registration.active.worker != nil && !registration.active.running {

@@ -1,0 +1,12 @@
+# Plan Windows page pixel scenarios
+
+The Windows table gives the scenario runner an explicit name filter. Schedule the CSS effects check and each
+portable video check in separate steps so a failed capture identifies the scenario.
+
+The source scan collects `@(test)` declarations from both branches of a compile-time condition. Keep the
+Darwin H.264 procedure in the Darwin runner registration only. The Windows table can then use the same
+source scan for the video file as for other scenario files. All video runner entries still require selection
+by name.
+
+Check file coverage and the generated pixel scenario filters against the Windows table without starting a browser.
+Run these checks on Linux too so a plan regression does not need a Windows desktop to reproduce.

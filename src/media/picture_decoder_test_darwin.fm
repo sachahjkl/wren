@@ -1,0 +1,29 @@
+#+build darwin
+#module media
+
+#import "std:testing"
+
+@(test)
+media_picture_decoder_rejects_bad_tracks :: proc(test: ^testing.T) {
+	captured: Collected
+	defer collected_free(&captured)
+	index, found := movie_collect(test, MOVIE_CLIP, &captured)
+	if !found do return
+
+	// The H.264 fixture is 8-bit. An explicit 10-bit depth must not override its SPS.
+	track := captured.tracks.data[index]
+	track.bit_depth = PIXEL_BUFFER_P010_DEPTH
+	candidates := [5]Track {
+		track,
+		{kind = .Video, codec = .H264, width = track.width, height = track.height}, // Missing avcC.
+		{kind = .Video, codec = .H264, width = PIXEL_BUFFER_MAX_SIDE + 1, height = track.height, config = track.config},
+		{kind = .Audio, codec = track.codec, width = track.width, height = track.height, config = track.config},
+		{kind = .Video, codec = .VP9, width = track.width, height = track.height, config = track.config},
+	}
+
+	for candidate in candidates {
+		decoder := picture_decoder_create(candidate, true)
+		testing.expect(test, decoder == nil)
+		if decoder != nil { decoder.destroy(decoder) }
+	}
+}

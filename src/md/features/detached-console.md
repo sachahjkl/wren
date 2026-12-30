@@ -21,3 +21,7 @@ Run commands outside a UI build and under the frame gate. Check the publication,
 running each command. A changed target invalidates the remaining activations in that publication. Publish again
 after the batch ends. If a command closes the target window, drop the batch without reading the next index.
 Leave window creation and navigation to the browser commands.
+
+Enter the gate's Building stage once, after polling and close admission. The stage also covers menu dispatch,
+so a native callback cannot start a frame while a command changes the target. Build the ordered input in the
+same stage if the view and owner are still live. The build remains due for input even without a drawable surface.

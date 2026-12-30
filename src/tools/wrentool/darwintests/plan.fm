@@ -49,7 +49,7 @@ PACKAGES :: []Package {
 			{"poison_heap_preserves_alignment_and_failed_resize", 1},
 			{"process_allocators", 1},
 		}},
-	{source = "src/e2e", executable = "e2e", selections = {{"darwin_child_diagnostics_", 1}}},
+	{source = "src/e2e", executable = "e2e", link_native = true, link_lexbor = true, selections = {{"darwin_child_diagnostics_", 1}}},
 	{source = "src/host", executable = "host", selections = {
 			{"darwin_", 7},
 			{"next_turn_", 2},
@@ -66,8 +66,8 @@ PACKAGES :: []Package {
 			{"darwin_", 8},
 			{"gpu_idle_exit_", 1},
 		}},
-	{source = "src/js", executable = "js", selections = {
-			{"timezone_darwin_link_name", 1},
+	{source = "src/js", executable = "js", defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, selections = {
+			{"timezone_darwin_", 2},
 			{"timezone_rules_", 3},
 		}},
 	{source = "src/wasm", executable = "wasm", link_native = true, selections = {
@@ -88,6 +88,7 @@ PACKAGES :: []Package {
 			{"test_clear_site_inventory", 1},
 			{"test_host_clear_", 2},
 			{"test_disk_", 5},
+			{"test_http_cache_shutdown_", 2},
 			{"test_memory_store", 1},
 		}},
 	{source = "src/page", executable = "page", link_native = true, link_lexbor = true, selections = {
@@ -104,6 +105,8 @@ PACKAGES :: []Package {
 			{"site_clear_keeps_", 1},
 			{"site_clear_persists_", 1},
 			{"service_worker_profile_", 1},
+			{"service_worker_documents_", 1},
+			{"service_worker_empty_manager_", 1},
 			{"site_data_", 1},
 			{"web_audio_output_follows_", 1},
 			{"media_rvfc_", 3},
@@ -118,6 +121,12 @@ PACKAGES :: []Package {
 			{"opus_webcodecs", 1},
 			{"webm", 9},
 			{"mp4", 7},
+			{"media_nal_", 9},
+			{"media_picture_session_", 3},
+			{"media_pixel_buffer_", 7},
+			{"media_picture_decoder_", 6},
+			{"media_video_player_", 10},
+			{"media_movie_", 5},
 			{"media_output_selects_device_or_null", 1},
 			{"media_builtin_advertises_only_aac_low_complexity", 1},
 			{"media_player_leaves_stream_control_to_the_audio_worker", 1},
@@ -134,7 +143,7 @@ PACKAGES :: []Package {
 	{source = "src/tools/wrentool", executable = "wrentool", selections = {{"darwin_", 5}}},
 	{source = "src/tools/wrentool/builder", executable = "builder", selections = {{"darwin_package_", 4}}},
 	{source = "src/tools/wrentool/demos", executable = "demos", selections = {{"demos_stage_", 3}}},
-	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 2}, {"darwin_window_pixels_", 4}}},
+	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 3}, {"darwin_window_pixels_", 4}}},
 	{source = "src/tools/wrentool/deps", executable = "wrentool_deps", selections = {
 			{"darwin_cargo_uses_the_apple_silicon_target_directory", 1},
 			{"lexbor_uses_the_macos_sdk_floor_only_for_darwin", 1},
@@ -199,6 +208,7 @@ PACKAGES :: []Package {
 			{"darwin_vault_clipboard_", 5},
 			{"clipboard_order_", 4},
 			{"clipboard_address_", 6},
+			{"clipboard_offscreen_", 1},
 			{"clipboard_rich_private_", 4},
 			{"clearing_the_painting_cache_", 2},
 			{"painting_download_rejects_bad_bodies_without_the_shared_decoder", 1},

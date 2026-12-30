@@ -1,0 +1,112 @@
+#module media
+
+#import "std:math"
+#import "std:memory"
+#import "wb:base"
+
+#if PICTURE_DECODING {
+	// Bound each axis so a surface stays within AV1 and VP9's 8192-by-8192 pixel budget.
+	@(private) PIXEL_BUFFER_MAX_SIDE :: 8192
+	@(private) PIXEL_BUFFER_NV12_DEPTH :: 8 // One byte per NV12 component.
+	@(private) PIXEL_BUFFER_P010_DEPTH :: 10 // Ten significant bits per P010 word.
+	@(private = "file") PIXEL_BUFFER_CHROMA_STEP :: 2 // 4:2:0 covers two luma samples on each axis.
+	@(private = "file") PIXEL_BUFFER_UV_COMPONENTS :: 2 // One Cb and one Cr per chroma sample.
+
+	@(private)
+	Pixel_Buffer_Plane :: struct {
+		data: [^]u8,
+		width, height: int, // In plane samples, so a UV pair counts as one.
+		stride:        int, // Bytes between rows.
+	}
+
+	// The four doubles also match CGRect's layout on Apple Silicon.
+	@(private)
+	Pixel_Buffer_Aperture :: struct {
+		x, y, width, height: f64,
+	}
+
+	@(private)
+	pixel_buffer_surface_valid :: proc "contextless" (surface: [2]int) -> bool {
+		return surface[0] > 0 && surface[0] <= PIXEL_BUFFER_MAX_SIDE &&
+		surface[1] > 0 && surface[1] <= PIXEL_BUFFER_MAX_SIDE
+	}
+
+	@(private)
+	pixel_buffer_visible :: proc(surface, coded: [2]int, aperture: Maybe(Pixel_Buffer_Aperture)) -> (crop, visible: [2]int, ok: bool) {
+		if !pixel_buffer_surface_valid(surface) do return {}, {}, false
+		rect, has_aperture := aperture.?
+		if !has_aperture {
+			if coded[0] > 0 && coded[0] <= surface[0] && coded[1] > 0 && coded[1] <= surface[1] {
+				return {}, coded, true
+			}
+			return {}, surface, true
+		}
+
+		// Positive comparisons reject NaN as well as coordinates outside the surface.
+		right, upper  := rect.x + rect.width, rect.y + rect.height
+		width, height := f64(surface[0]), f64(surface[1])
+		if !(rect.x >= 0 && rect.y >= 0 && rect.width > 0 && rect.height > 0 && right <= width && upper <= height) {
+			return {}, {}, false
+		}
+
+		// The renderer addresses rows from the top. Round inward so it only samples whole clean pixels.
+		left, top := int(math.ceiling(rect.x)), int(math.ceiling(height - upper))
+		right_edge, bottom := int(math.floor(right)), int(math.floor(height - rect.y))
+		if left >= right_edge || top >= bottom do return {}, {}, false
+		return {left, top}, {right_edge - left, bottom - top}, true
+	}
+
+	@(private)
+	pixel_buffer_copy_planes :: proc(picture: Video_Frame, source: [2]Pixel_Buffer_Plane, frame: ^Video_Frame) -> bool {
+		if !pixel_buffer_surface_valid(picture.surface) do return false
+		if picture.format != .NV12 && picture.format != .P010 do return false
+
+		width, height   := picture.surface[0], picture.surface[1]
+		chroma_width    := (width + PIXEL_BUFFER_CHROMA_STEP - 1) / PIXEL_BUFFER_CHROMA_STEP
+		chroma_height   := (height + PIXEL_BUFFER_CHROMA_STEP - 1) / PIXEL_BUFFER_CHROMA_STEP
+		widths, heights := [2]int {width, chroma_width}, [2]int {height, chroma_height}
+		component_bytes := picture.format == .P010 ?size_of(u16): size_of(u8)
+		pair\    _bytes := PIXEL_BUFFER_UV_COMPONENTS * component_bytes
+		row\     _bytes := [2]int {width * component_bytes, chroma_width * pair_bytes}
+
+		for plane, index in source {
+			if plane.data == nil || plane.width < widths[index] || plane.height < heights[index] ||
+			plane.stride < row_bytes[index] do return false
+			last_row := heights[index] - 1
+			if last_row > 0 && plane.stride > (max(int) - row_bytes[index]) / last_row do return false
+		}
+
+		allocator := base.process_allocator()
+		copied    := picture
+		// Pair alignment gives P010 UV a four-byte base. Its tight stride keeps each row aligned.
+		luma, luma_error := memory.allocate_bytes_non_zeroed(row_bytes[0] * heights[0], component_bytes, allocator)
+		if luma_error != .None do return false
+		chroma, chroma_error := memory.allocate_bytes_non_zeroed(row_bytes[1] * heights[1], pair_bytes, allocator)
+		if chroma_error != .None {
+			memory.free(luma, allocator)
+			return false
+		}
+		copied.planes  = {luma, chroma}
+		copied.strides = {row_bytes[0], row_bytes[1]}
+		copied.release = pixel_buffer_release
+
+		for plane, index in source {
+			bytes := row_bytes[index]
+
+			for row in 0..<heights[index] {
+				from, to := row * plane.stride, row * bytes
+				copy(copied.planes[index][to:to + bytes], plane.data[from:from + bytes])
+			}
+		}
+
+		frame^ = copied
+		return true
+	}
+
+	@(private = "file")
+	pixel_buffer_release :: proc(frame: ^Video_Frame) {
+		allocator := base.process_allocator()
+		memory.free(frame.planes[0], allocator)
+		memory.free(frame.planes[1], allocator)
+	}
+}

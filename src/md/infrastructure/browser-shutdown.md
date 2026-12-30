@@ -40,3 +40,15 @@ the borrowed state. Wren's watchdog still covers the full production shutdown.
 Palettes, file pickers, and views detach their final writes from the interface state. Finish those writes on a
 worker before releasing the profile. On Darwin, wait for the profile pool with the native pump available, then run
 its completions on the browser thread. Startup rollback and harness teardown use the ordering for the stages they made.
+
+## HTTP cache
+
+Stop fetch producers and drain any accepted cache clear before detaching the cache. On the loop owner,
+remove the profile's cache reference, close delivery, and cancel the index timer while the loop is live.
+The shutdown worker owns the detached cache. Queue retired-file deletes and the final index after earlier
+writes. If the owner has not adopted the startup index, leave it intact.
+
+Disk completions can already be posted or still in flight at detach. A posted drain uses a disk ID.
+After detach it cannot reach the cache. Keep the loop alive until all disk threads join, since a
+publication that started before detach can still reach it. Reclaim undelivered results and waiters
+without calling them. The browser's shutdown deadline still covers the worker.

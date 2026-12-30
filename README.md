@@ -169,9 +169,10 @@ Everything below exists in the code today and is covered by the tests of [`src/t
 - Images decoded off the UI thread by a built-in Rust library, the same on every system: PNG, JPEG, GIF, BMP, ICO, TIFF,
   **WebP**, **AVIF** and **SVG** (image, image-webp, rav1d, resvg); HEIF through WIC where its codec is installed; ICC profiles and CICP color management (qcms);
   `srcset`, `<picture>`, lazy loading, inline `<svg>`.
-- **`<video>` and `<audio>`**: MP4 and WebM (progressive files and fragmented ones): H.264, HEVC and AAC through
-  Media Foundation, AV1 and VP9 in software when the system has no decoder, Opus, Vorbis, FLAC, MP3 and PCM; on the GPU where it can: the picture stays in video memory and is drawn like an image (`border-radius`, `object-fit`,
-  filters and transforms apply), the sound goes to WASAPI, the clock follows the audio. Built-in controls, the
+- **`<video>` and `<audio>`**: progressive and fragmented MP4 and WebM. Windows uses Media Foundation for H.264, HEVC and AAC.
+  On Apple Silicon, VideoToolbox decodes H.264 and HEVC for playback. Metal draws the pictures and CoreAudio plays the sound.
+  Wren also supports software AV1 and VP9, Opus, Vorbis, FLAC, MP3 and PCM. Video respects `border-radius`, `object-fit`,
+  filters and transforms. The clock follows the audio. Built-in controls, the
   `HTMLMediaElement` state machine (events, `buffered`, `seekable`, `play()` and the autoplay policy) and **Media
   Source Extensions** (`MediaSource`, `SourceBuffer`, `URL.createObjectURL`) for adaptive streaming. Preferences:
   `media.*`.

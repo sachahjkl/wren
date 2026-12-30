@@ -1,0 +1,123 @@
+#module media
+
+#import "std:testing"
+
+@(test)
+media_picture_decoder_orders_and_drains :: proc(test: ^testing.T) {
+	// A two-picture reorder depth holds the first two submissions. The third exposes the earliest.
+	reorder :: 2
+	queue := Picture_Queue {.reorder}
+	// Submit a later PTS first, then two equal PTS values. Durations distinguish the equal pictures.
+	first_pts :: Time(10)
+	later_pts :: Time(20)
+	pts := [reorder + 1]Time {later_pts, first_pts, first_pts}
+
+	for time, index in pts {
+		frame := Video_Frame {pts = time, duration = Time(index + 1)}
+		if !testing.expect(test, picture_queue_store(&queue, &frame)) do return
+	}
+
+	frame: Video_Frame
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Frame)
+	testing.expect_value(test, frame.pts, first_pts)
+	testing.expect_value(test, frame.duration, Time(2)) // The first tied picture was submitted second.
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Need_Input)
+
+	queue.draining = true
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Frame)
+	testing.expect_value(test, frame.pts, first_pts)
+	testing.expect_value(test, frame.duration, Time(3)) // The second tied picture was submitted third.
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Frame)
+	testing.expect_value(test, frame.pts, later_pts)
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Need_Input)
+}
+
+@(test)
+media_picture_decoder_refuses_push_at_capacity :: proc(test: ^testing.T) {
+	// Check immediate output at zero reorder and the highest SPS queue capacity.
+	for reorder in ([2]int { 0, NAL_REORDER_LIMIT }) {
+		queue := Picture_Queue {.reorder}
+		sample: Sample
+
+		for index in 0..=reorder {
+			testing.expect_value(test, picture_queue_input(&queue, &sample), Picture_Input.Decode)
+			frame := Video_Frame {pts = Time(index)}
+			if !testing.expect(test, picture_queue_store(&queue, &frame)) do return
+		}
+
+		testing.expect_value(test, picture_queue_input(&queue, &sample), Picture_Input.Blocked)
+		frame := Video_Frame {pts = Time(reorder + 1)}
+		testing.expect(test, !picture_queue_store(&queue, &frame))
+		testing.expect(test, frame.pts == Time(reorder + 1), "refusal leaves the picture with its caller")
+		testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Frame)
+		testing.expect(test, frame.pts == 0, "refusal leaves the oldest picture queued")
+		testing.expect(test, picture_queue_input(&queue, &sample) == .Decode, "retry the same sample")
+	}
+}
+
+@(test)
+media_picture_decoder_resumes_after_drain :: proc(test: ^testing.T) {
+	// One reorder slot keeps a single picture below the normal output threshold.
+	reorder :: 1
+	queue := Picture_Queue {.reorder}
+	frame: Video_Frame
+	if !testing.expect(test, picture_queue_store(&queue, &frame)) do return
+	queue.draining = true
+	delta: Sample
+	testing.expect_value(test, picture_queue_input(&queue, &delta), Picture_Input.Blocked)
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Frame)
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Need_Input)
+	testing.expect(test, picture_queue_input(&queue, &delta) == .Decode, "drain keeps decoder references")
+	if !testing.expect(test, picture_queue_store(&queue, &frame)) do return
+	testing.expect(test, picture_queue_pull(&queue, &frame) == .Need_Input, "resume restores the reorder threshold")
+}
+
+@(test)
+media_picture_decoder_flush_requires_keyframe :: proc(test: ^testing.T) {
+	queue: Picture_Queue
+	picture_queue_reset(&queue)
+	delta: Sample
+	keyframe := Sample {flags = {.Keyframe}}
+	frame: Video_Frame
+	testing.expect_value(test, picture_queue_input(&queue, &delta), Picture_Input.Failed)
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Error)
+	testing.expect(test, picture_queue_input(&queue, &keyframe) == .Failed, "an error is sticky until reset")
+	picture_queue_reset(&queue)
+	testing.expect_value(test, picture_queue_pull(&queue, &frame), Pull_Result.Need_Input)
+	testing.expect_value(test, picture_queue_input(&queue, &keyframe), Picture_Input.Decode)
+	testing.expect_value(test, picture_queue_input(&queue, &delta), Picture_Input.Decode)
+}
+
+@(private = "file")
+picture_test_release :: proc(frame: ^Video_Frame) {
+	count  := (^int)(frame.backend)
+	count^ += 1
+}
+
+@(test)
+media_picture_decoder_releases_only_owned_pictures :: proc(test: ^testing.T) {
+	// Leave one picture queued after pull. Count releases separately to detect leaks and double releases.
+	reorder :: 1
+	queue := Picture_Queue {.reorder}
+	returned_releases, queued_releases, reset_releases: int
+	defer picture_queue_reset(&queue)
+	returned := Video_Frame {backend = &returned_releases, release = picture_test_release}
+	queued   := Video_Frame {pts = 1, backend = &queued_releases, release = picture_test_release}
+	if !testing.expect(test, picture_queue_store(&queue, &returned) && picture_queue_store(&queue, &queued)) do return
+	testing.expect(test, returned.backend == nil && queued.backend == nil, "insertion transfers ownership")
+	testing.expect_value(test, picture_queue_pull(&queue, &returned), Pull_Result.Frame)
+	defer frame_release(&returned)
+	picture_queue_fail(&queue)
+	testing.expect_value(test, picture_queue_pull(&queue, &queued), Pull_Result.Error)
+	testing.expect_value(test, queued_releases, 1)
+	testing.expect_value(test, returned_releases, 0)
+	picture_queue_reset(&queue)
+	testing.expect(test, queued_releases == 1, "reset after error cannot release a picture twice")
+	queued = {backend = &reset_releases, release = picture_test_release}
+	if !testing.expect(test, picture_queue_store(&queue, &queued)) do return
+	picture_queue_reset(&queue)
+	testing.expect_value(test, reset_releases, 1)
+	testing.expect_value(test, returned_releases, 0)
+	frame_release(&returned)
+	testing.expect(test, returned_releases == 1, "the receiver releases its own picture")
+}

@@ -1,7 +1,9 @@
 #+build darwin
 #module js
 
+#import "std:memory"
 #import "std:testing"
+#import "wb:base"
 
 @(test)
 timezone_darwin_link_name :: proc(test: ^testing.T) {
@@ -10,4 +12,44 @@ timezone_darwin_link_name :: proc(test: ^testing.T) {
 	testing.expect_value(test, timezone_zone_link_name("/usr/share/zoneinfo/Etc/GMT+5"), "Etc/GMT+5")
 	testing.expect_value(test, timezone_zone_link_name("/usr/share/zoneinfo/../Europe/Paris"), "")
 	testing.expect_value(test, timezone_zone_link_name("/zoneinfo/Europe/Paris"), "")
+}
+
+@(test)
+timezone_darwin_snapshot_lifetime :: proc(test: ^testing.T) {
+	// Test independent snapshots without replacing the process snapshot or changing the environment.
+	release :: proc(zone: Timezone_Snapshot) {
+		allocator := base.permanent_allocator()
+		memory.free(zone.name, allocator)
+		memory.free_slice(zone.rules.transition_seconds, allocator)
+		memory.free_slice(zone.rules.transition_offsets, allocator)
+	}
+
+	before   := base.mem_stats()
+	utc      := timezone_capture("UTC")
+	paris    := timezone_capture(":/usr/share/zoneinfo/Europe/Paris")
+	nepal    := timezone_capture("NPT-5:45")
+	captured := base.mem_stats()
+	UNIX_EPOCH :: 0.0
+	PARIS_WEST :: -60 // Standard time at the Unix epoch is UTC+1.
+	NEPAL_WEST :: -(5 * 60 + 45) // Minutes west of UTC in the explicit POSIX rule.
+	testing.expect_value(test, utc.name, "UTC")
+	testing.expect_value(test, timezone_rule_offset(&utc.rules, UNIX_EPOCH), 0)
+	testing.expect_value(test, paris.name, "Europe/Paris")
+	testing.expect(test, len(paris.rules.transition_seconds) > 0, "Paris has recorded transitions")
+	testing.expect_value(test, len(paris.rules.transition_offsets), len(paris.rules.transition_seconds))
+	testing.expect_value(test, timezone_rule_offset(&paris.rules, UNIX_EPOCH), PARIS_WEST)
+	testing.expect_value(test, nepal.name, "")
+	testing.expect_value(test, timezone_rule_offset(&nepal.rules, UNIX_EPOCH), NEPAL_WEST)
+	if before.tracked {
+		MINIMUM_BLOCKS :: 4 // Two owned names and the two Paris transition arrays.
+		testing.expect_value(test, captured.live_blocks, before.live_blocks)
+		testing.expect(test, captured.permanent_blocks - before.permanent_blocks >= MINIMUM_BLOCKS)
+	}
+	release(nepal)
+	release(paris)
+	release(utc)
+	after := base.mem_stats()
+	testing.expect_value(test, after.permanent_blocks, before.permanent_blocks)
+	testing.expect_value(test, after.bad_frees, before.bad_frees)
+	testing.expect_value(test, after.foreign_frees, before.foreign_frees)
 }

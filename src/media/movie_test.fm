@@ -1,0 +1,108 @@
+#module media
+
+#import "std:collections"
+#import "std:slice"
+#import "std:testing"
+
+// Exercise the record parser, plane copy and presentation queue without a native session.
+@(private) PICTURE_DECODING_TESTS :: true
+
+@(private)
+Movie_Fixture :: struct {
+	name:  string,
+	data:  string,
+	codec: Codec,
+	width, height: int,
+	frames:        int,
+	rate:    u32,
+	depth:   int,
+	profile: u8,
+}
+
+// ffprobe reports Main 320×180 at 24 fps for four seconds, with a second track for AAC.
+@(private)
+MOVIE_CLIP :: Movie_Fixture {
+	name = "clip.mp4", data = #load("../../examples/site/media/video/clip.mp4", string),
+	codec = .H264, width = 320, height = 180, frames = 96, rate = 24, depth = 8, profile = NAL_AVC_MAIN,
+}
+
+// The High-profile AVC reference has four 32×16 quadrants and 25 frames at 24 fps.
+@(private)
+MOVIE_QUAD :: Movie_Fixture {
+	name = "quad.mp4", data = #load("../../examples/site/media/video/quad.mp4", string),
+	codec = .H264, width = 64, height = 32, frames = 25, rate = 24, depth = 8, profile = NAL_AVC_HIGH,
+}
+
+// Both HEVC files have four 160×90 quadrants and one second of video at 25 fps.
+// HEVC general_profile_idc is 1 for Main and 2 for Main 10.
+@(private)
+MOVIE_HEVC :: Movie_Fixture {
+	name = "quad_hevc.mp4", data = #load("../../examples/site/media/video/quad_hevc.mp4", string),
+	codec = .HEVC, width = 320, height = 180, frames = 25, rate = 25, depth = 8, profile = 1,
+}
+@(private)
+MOVIE_HEVC10 :: Movie_Fixture {
+	name = "quad_hevc10.mp4", data = #load("../../examples/site/media/video/quad_hevc10.mp4", string),
+	codec = .HEVC, width = 320, height = 180, frames = 25, rate = 25, depth = 10, profile = 2,
+}
+
+@(private)
+movie_collect :: proc(t: ^testing.T, video: Movie_Fixture, captured: ^Collected) -> (int, bool) {
+	demuxer: Mp4_Demuxer
+	mp4_init(&demuxer, collector(captured))
+	defer mp4_destroy(&demuxer)
+	if !testing.expect_value(t, mp4_feed(&demuxer, transmute([]u8) video.data), Parse_Error.None) do return 0, false
+	if !testing.expect_value(t, captured.inits, 1) do return 0, false // These files have one movie header.
+
+	for track, index in collections.to_slice(&captured.tracks) {
+		if track.kind != .Video do continue
+		ok := testing.expect_value(t, track.codec, video.codec) &&
+		testing.expect(t, track.width == video.width && track.height == video.height, video.name) &&
+		testing.expect_value(t, captured.samples.data[index].count, video.frames)
+		return index, ok
+	}
+
+	testing.expect(t, false, "movie has no video track")
+	return 0, false
+}
+
+@(test)
+media_movie_presentation_order :: proc(t: ^testing.T) {
+	for video in ([4]Movie_Fixture { MOVIE_CLIP, MOVIE_QUAD, MOVIE_HEVC, MOVIE_HEVC10 }) {
+		captured: Collected
+		defer collected_free(&captured)
+		index := movie_collect(t, video, &captured) or_continue
+		track := captured.tracks.data[index]
+		testing.expect_value(t, track.rotation, 0) // The fixtures have upright track matrices.
+		record: Nal_Record
+		if !testing.expect(t, nal_record(track, &record), video.name) do continue
+		// In both records the second byte carries the profile. For hvcC it occupies the low five bits.
+		profile := track.config[1]
+		if video.codec == .HEVC { profile &= 0x1f }
+		testing.expect_value(t, profile, video.profile)
+		testing.expect_value(t, record.bit_depth, video.depth)
+		testing.expect(t, record.reorder > 0, video.name)
+
+		// Clip is the longest fixture. The sample count is checked before indexing.
+		presentation: [MOVIE_CLIP.frames]Time
+		samples := collections.to_slice(&captured.samples.data[index])
+		testing.expect(t, .Keyframe in samples[0].flags, "start at a random access point")
+		dts_lead :: 2 // The edit list places the first DTS two frame periods before PTS zero in these files.
+		inverted := false
+
+		for sample, number in samples {
+			testing.expect(t, nal_sample_valid(&record, sample.data), video.name)
+			testing.expect_value(t, sample.dts, time_from_ticks(i64(number - dts_lead), video.rate))
+			testing.expect_value(t, sample.duration, time_from_ticks(1, video.rate))
+			presentation[number] = sample.pts
+			if number > 0 && sample.pts < presentation[number - 1] { inverted = true }
+		}
+
+		testing.expect(t, inverted, "decode order must contain a presentation-time inversion")
+		slice.sort(presentation[:len(samples)])
+
+		for pts, number in presentation[:len(samples)] {
+			testing.expect_value(t, pts, time_from_ticks(i64(number), video.rate))
+		}
+	}
+}

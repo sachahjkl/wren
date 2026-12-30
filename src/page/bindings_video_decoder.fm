@@ -61,14 +61,16 @@ api_host_video_decoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32
 	return d.self
 }
 
-// VideoDecoder.isConfigSupported(config): honest. Parses the codec string; checks src/media's support for that codec
-// (which already respects the media.* preferences and the software fallbacks). Returns true only when a decoder can be
-// made for it. The engine resolves a promise with { supported, config }.
+// The synchronous binding cannot use a decoder that requires the player's worker.
 api_host_video_decoder_is_config_supported :: proc(_: ^Call, codec: string) -> bool {
-	cc := media.codec_of_string(codec)
+	return video_decoder_supported(media.codec_of_string(codec))
+}
+
+@(private = "file")
+video_decoder_supported :: proc(cc: media.Codec) -> bool {
 	#partial switch cc {
 	case .H264, .HEVC, .VP8, .VP9, .AV1:
-		return media.backend_video_support(cc).supported
+		return media.backend_video_support(cc, .WebCodecs).supported
 	}
 	return false
 }
@@ -78,12 +80,8 @@ api_host_video_decoder_is_config_supported :: proc(_: ^Call, codec: string) -> b
 api_host_video_decoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -> Api_Error {
 	d := dec.data
 	if d == nil || d.state == .Closed { return fail(c, .Invalid_State, "InvalidStateError: the VideoDecoder is closed.") }
-	cc        := media.codec_of_string(codec)
-	supported := false
-	#partial switch cc {
-	case .H264, .HEVC, .VP8, .VP9, .AV1: supported = media.backend_video_support(cc).supported
-	}
-	if !supported { return fail(c, .Not_Supported, "NotSupportedError: unsupported video codec.") }
+	cc := media.codec_of_string(codec)
+	if !video_decoder_supported(cc) do return fail(c, .Not_Supported, "NotSupportedError: unsupported video codec.")
 
 	// rebuild the track / decoder (reconfigure replaces the old one)
 	video_decoder_teardown(d)
@@ -97,7 +95,7 @@ api_host_video_decoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec:
 	d.track = t
 	d.codec = cc
 	// prefer a software decoder so the output has CPU planes we can wrap; the backend falls to it where it can
-	d.dec = media.backend_video_decoder(t, false)
+	d.dec = media.backend_video_decoder(t, false, .WebCodecs)
 	if d.dec == nil {
 		media.track_destroy(&d.track)
 		return fail(c, .Not_Supported, "NotSupportedError: no decoder could be made for this configuration.")

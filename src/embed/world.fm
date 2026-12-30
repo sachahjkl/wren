@@ -247,6 +247,8 @@ world_destroy :: proc(w: ^World) {
 		page.storage_manager_destroy(&w.storage)
 		if .Blocking in w.made { host.blocking_settle(&w.blocking) }
 		w.made -= {.Storage}
+	} else if .Pages_Bound in w.made {
+		page.sw_registry_shutdown()
 	}
 	if .Loop in w.made {
 		host.loop_drain(&w.loop)

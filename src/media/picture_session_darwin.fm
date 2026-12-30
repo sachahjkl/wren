@@ -1,0 +1,253 @@
+#+build darwin
+#module media
+
+// CoreFoundation and CoreMedia use the macOS ARM64 LP64 ABI: CFIndex, CMItemCount
+// and size_t are 64-bit. OSStatus, OSType, CMTimeScale and the flag types are 32-bit.
+@(private = "file")
+Picture_CF_Dictionary_Key_Callbacks :: struct {
+	version: int,
+	retain, release, copy_description, equal, hash: rawptr,
+}
+
+@(private = "file")
+Picture_CF_Dictionary_Value_Callbacks :: struct {
+	version: int,
+	retain, release, copy_description, equal: rawptr,
+}
+
+@(private = "file")
+Picture_Time :: struct {
+	value:     i64,
+	timescale: i32,
+	flags:     u32,
+	epoch:     i64,
+}
+
+@(private)
+Picture_Timing :: struct {
+	duration, presentation, decode: Picture_Time,
+}
+
+@(private = "file")
+Picture_Dimensions :: struct {
+	width, height: i32,
+}
+
+@(private = "file")
+Picture_Output_Callback :: proc "c" (
+	session_context, frame_context: rawptr, status: i32, flags: u32, image: rawptr,
+	presentation, duration: Picture_Time,
+)
+
+@(private = "file")
+Picture_Callback_Record :: struct {
+	callback:        Picture_Output_Callback,
+	context_pointer: rawptr,
+}
+
+@(private, default_calling_convention = "c")
+#foreign _ {
+	CFRetain :: proc(value: rawptr) -> rawptr ---
+	CFRelease :: proc(value: rawptr) ---
+	CFDictionaryCreate :: proc(allocator: rawptr, keys, values: ^rawptr, count: int, key_callbacks: ^Picture_CF_Dictionary_Key_Callbacks, value_callbacks: ^Picture_CF_Dictionary_Value_Callbacks) -> rawptr ---
+	CFNumberCreate :: proc(allocator: rawptr, number_type: int, value: rawptr) -> rawptr ---
+	kCFBooleanTrue: rawptr
+	kCFBooleanFalse: rawptr
+	kCFTypeDictionaryKeyCallBacks: Picture_CF_Dictionary_Key_Callbacks
+	kCFTypeDictionaryValueCallBacks: Picture_CF_Dictionary_Value_Callbacks
+
+	CMVideoFormatDescriptionCreateFromH264ParameterSets :: proc(allocator: rawptr, count: uint, parameters: ^rawptr, sizes: ^uint, length_size: i32, format: ^rawptr) -> i32 ---
+	CMVideoFormatDescriptionCreateFromHEVCParameterSets :: proc(allocator: rawptr, count: uint, parameters: ^rawptr, sizes: ^uint, length_size: i32, extensions: rawptr, format: ^rawptr) -> i32 ---
+	CMVideoFormatDescriptionGetDimensions :: proc(format: rawptr) -> Picture_Dimensions ---
+	CMFormatDescriptionGetExtension :: proc(format, key: rawptr) -> rawptr ---
+	kCMFormatDescriptionExtension_FullRangeVideo: rawptr
+
+	CMBlockBufferCreateWithMemoryBlock :: proc(allocator, memory_block: rawptr, block_length: uint, block_allocator, custom_source: rawptr, data_offset, data_length: uint, flags: u32, block: ^rawptr) -> i32 ---
+	CMBlockBufferReplaceDataBytes :: proc(bytes, block: rawptr, offset, length: uint) -> i32 ---
+	CMSampleBufferCreateReady :: proc(allocator, block, format: rawptr, sample_count, timing_count: int, timing: ^Picture_Timing, size_count: int, sizes: ^uint, sample: ^rawptr) -> i32 ---
+
+	kCVPixelBufferPixelFormatTypeKey: rawptr
+
+	VTDecompressionSessionCreate :: proc(allocator, format, specification, attributes: rawptr, record: ^Picture_Callback_Record, session: ^rawptr) -> i32 ---
+	VTDecompressionSessionDecodeFrame :: proc(session, sample: rawptr, flags: u32, frame_context: rawptr, result_flags: ^u32) -> i32 ---
+	VTDecompressionSessionInvalidate :: proc(session: rawptr) ---
+	VTSessionCopyProperty :: proc(session, key, allocator: rawptr, value: ^rawptr) -> i32 ---
+	kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: rawptr
+	kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder: rawptr
+}
+
+@(private = "file")
+// CFNumber.h: kCFNumberSInt32Type stores a signed 32-bit value. These FourCCs fit.
+PICTURE_CF_NUMBER_SINT32 :: 3
+@(private = "file")
+// VTDecompressionSession.h guarantees the callback completes before return with both decode flags clear.
+PICTURE_DECODE_SYNCHRONOUS :: u32(0)
+@(private = "file")
+// VTBase.h: kVTDecodeInfo_FrameDropped is bit 1 in the output flags.
+PICTURE_FRAME_DROPPED :: u32(1 << 1)
+@(private = "file")
+// CMTime.h: only this bit is set for a numeric, unrounded time at epoch zero.
+PICTURE_TIME_VALID :: u32(1 << 0)
+
+@(private)
+Picture_Session :: struct {
+	hardware:        bool,
+	decoder, format: rawptr,
+}
+
+@(private = "file")
+Picture_Decode_Result :: struct {
+	called: bool,
+	status: i32,
+	flags:  u32,
+	buffer: rawptr,
+}
+
+@(private = "file")
+picture_output :: proc "c" (_: rawptr, frame_context: rawptr, status: i32, flags: u32, image: rawptr, _, _: Picture_Time) {
+	result       := (^Picture_Decode_Result)(frame_context)
+	result.called = true
+	result.status = status
+	result.flags  = flags
+	if image != nil { result.buffer = CFRetain(image) }
+}
+
+@(private)
+// Call from the playback worker. Parameter sets are complete NALs without length fields.
+picture_session_open :: proc(session: ^Picture_Session, track: ^Track, parameters: []rawptr, sizes: []int, length_size, depth: int, prefer_gpu: bool) -> bool {
+	if session == nil || session.decoder != nil || session.format != nil || track == nil || track.kind != .Video do return false
+	if !pixel_buffer_surface_valid({ track.width, track.height }) do return false
+	// CoreMedia accepts length fields of one, two or four bytes. Wren copies only 8- and 10-bit biplanar output.
+	if length_size != 1 && length_size != 2 && length_size != 4 do return false
+	if depth != PIXEL_BUFFER_NV12_DEPTH && depth != PIXEL_BUFFER_P010_DEPTH do return false
+	// CoreMedia requires SPS and PPS for H.264, and VPS, SPS and PPS for HEVC.
+	switch track.codec {
+	case .H264: if len(parameters) < 2 do return false
+	case .HEVC: if len(parameters) < 3 do return false
+	case: return false
+	}
+	if len(parameters) != len(sizes) do return false
+
+	for parameter, index in parameters {
+		if parameter == nil || sizes[index] <= 0 do return false
+	}
+
+	pending: Picture_Session
+	defer picture_session_close(&pending)
+	// Positive Formula int sizes have the same representation as macOS ARM64 size_t.
+	parameter_sizes := (^uint)(raw_data(sizes))
+	length := i32(length_size)
+	parameter_pointers := (^rawptr)(raw_data(parameters))
+	status := track.codec == .H264 ?
+	CMVideoFormatDescriptionCreateFromH264ParameterSets(nil, uint(len(parameters)), parameter_pointers, parameter_sizes, length, &pending.format):
+	CMVideoFormatDescriptionCreateFromHEVCParameterSets(nil, uint(len(parameters)), parameter_pointers, parameter_sizes, length, nil, &pending.format)
+	if status != 0 || pending.format == nil do return false
+	encoded := CMVideoFormatDescriptionGetDimensions(pending.format)
+	if !pixel_buffer_surface_valid({ int(encoded.width), int(encoded.height) }) do return false
+
+	// CMFormatDescription.h specifies video range when compressed YCbCr has no range extension.
+	full_range   := CMFormatDescriptionGetExtension(pending.format, kCMFormatDescriptionExtension_FullRangeVideo) == kCFBooleanTrue
+	pixel_format := full_range ?PIXEL_BUFFER_420_FULL: PIXEL_BUFFER_420_VIDEO
+	if depth == PIXEL_BUFFER_P010_DEPTH { pixel_format = full_range ?PIXEL_BUFFER_P010_FULL: PIXEL_BUFFER_P010_VIDEO }
+	pixel_number := CFNumberCreate(nil, PICTURE_CF_NUMBER_SINT32, &pixel_format)
+	if pixel_number == nil do return false
+	defer CFRelease(pixel_number)
+
+	// Each dictionary sets one Apple option. CFType callbacks retain keys and values.
+	attribute_key := kCVPixelBufferPixelFormatTypeKey
+	attributes    := CFDictionaryCreate(nil, &attribute_key, &pixel_number, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+	if attributes == nil do return false
+	defer CFRelease(attributes)
+
+	specification_key := kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder
+	// Enable permits a software fallback. False disables hardware decode.
+	enable_hardware := prefer_gpu ?kCFBooleanTrue: kCFBooleanFalse
+	specification   := CFDictionaryCreate(nil, &specification_key, &enable_hardware, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+	if specification == nil do return false
+	defer CFRelease(specification)
+
+	// VideoToolbox keeps the callback and its refcon from the record. The session refcon is null.
+	record := Picture_Callback_Record {callback = picture_output}
+	status  = VTDecompressionSessionCreate(nil, pending.format, specification, attributes, &record, &pending.decoder)
+	if status != 0 || pending.decoder == nil do return false
+
+	actual: rawptr
+	status = VTSessionCopyProperty(pending.decoder, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, nil, &actual)
+	// VTDecompressionProperties.h defines this property as false by default.
+	pending.hardware = status == 0 && actual == kCFBooleanTrue
+	if actual != nil { CFRelease(actual) }
+
+	session^ = pending
+	pending  = {}
+	return true
+}
+
+@(private = "file")
+picture_time :: proc(value: Time) -> Picture_Time {
+	// CMTime.h: an all-zero CMTime is invalid. Sample times use no epoch and one tick per nanosecond.
+	if value == TIME_NONE do return {}
+	return {value = i64(value), timescale = i32(NS_PER_S), flags = PICTURE_TIME_VALID}
+}
+
+@(private)
+picture_coded_sample :: proc(format: rawptr, sample: ^Sample) -> rawptr {
+	// Bound the owned copy to the MP4 parser's default box budget.
+	if sample == nil || len(sample.data) == 0 || len(sample.data) > MP4_LIMITS_DEFAULT.max_box_bytes do return nil
+	length := uint(len(sample.data))
+	block: rawptr
+	// A null memory block asks CoreMedia to allocate and own the bytes.
+	// ReplaceDataBytes assures the backing storage and copies the access unit into it.
+	status := CMBlockBufferCreateWithMemoryBlock(nil, nil, length, nil, nil, 0, length, 0, &block)
+	if status != 0 || block == nil {
+		if block != nil { CFRelease(block) }
+		return nil
+	}
+	defer CFRelease(block)
+	if CMBlockBufferReplaceDataBytes(raw_data(sample.data), block, 0, length) != 0 do return nil
+
+	timing := Picture_Timing {picture_time(sample.duration), picture_time(sample.pts), picture_time(sample.dts)}
+	coded: rawptr
+	// A single access unit supplies one sample, timing entry and size entry.
+	status = CMSampleBufferCreateReady(nil, block, format, 1, 1, &timing, 1, &length, &coded)
+	if status == 0 do return coded
+	if coded != nil { CFRelease(coded) }
+	return nil
+}
+
+@(private)
+picture_session_decode :: proc(session: ^Picture_Session, sample: ^Sample) -> (buffer: rawptr, ok: bool) {
+	if session == nil || session.decoder == nil do return nil, false
+	coded := picture_coded_sample(session.format, sample)
+	if coded == nil do return nil, false
+	defer CFRelease(coded)
+
+	result: Picture_Decode_Result
+	flags: u32
+	// The callback borrows the result only until DecodeFrame returns.
+	status := VTDecompressionSessionDecodeFrame(session.decoder, coded, PICTURE_DECODE_SYNCHRONOUS, &result, &flags)
+	if status == 0 && result.status == 0 {
+		if ((flags | result.flags) & PICTURE_FRAME_DROPPED) != 0 {
+			picture_buffer_release(result.buffer)
+			return nil, true
+		}
+		if result.called && result.buffer != nil do return result.buffer, true
+	}
+	picture_buffer_release(result.buffer)
+	return nil, false
+}
+
+@(private)
+picture_session_close :: proc(session: ^Picture_Session) {
+	if session == nil do return
+	if session.decoder != nil {
+		VTDecompressionSessionInvalidate(session.decoder)
+		CFRelease(session.decoder)
+	}
+	if session.format != nil { CFRelease(session.format) }
+	session^ = {}
+}
+
+@(private)
+picture_buffer_release :: proc(buffer: rawptr) {
+	if buffer != nil { CFRelease(buffer) }
+}

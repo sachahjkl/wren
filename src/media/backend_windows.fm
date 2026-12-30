@@ -6,7 +6,7 @@
 
 backend_name :: proc() -> string { return "Media Foundation" }
 
-backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
+backend_video_decoder :: proc(t: Track, prefer_gpu: bool, _: Video_Use = .Playback) -> ^Video_Decoder {
 	// The system's decoder first (DXVA on the GPU where it can); when the machine has none for the codec (no Store
 	// extension for VP9 / AV1), fall to the built-in software decoder so the high resolutions still play.
 	builtin := (t.codec == .VP9 && software_vp9_enabled()) || (t.codec == .AV1 && software_av1_enabled())
@@ -28,7 +28,7 @@ backend_audio_output :: proc(rate: int, silent: bool) -> ^Audio_Output {
 	return select_audio_output(rate, silent, audio_open)
 }
 
-backend_video_support :: proc(c: Codec) -> Decoder_Support {
+backend_video_support :: proc(c: Codec, _: Video_Use = .Playback) -> Decoder_Support {
 	if s := mf_video_supported(c); s.supported { return s }
 	// The built-in software decoders stand in for a codec the system cannot decode (canPlayType / isTypeSupported then
 	// say the codec plays, in software).

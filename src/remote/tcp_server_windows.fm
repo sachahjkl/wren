@@ -28,15 +28,22 @@ FD_READ :: 0x01
 FD_ACCEPT :: 0x08
 FD_CLOSE :: 0x20
 
+@(private) FD_MAX_EVENTS :: 10 // Winsock reserves one error slot per network event bit.
 @(private = "file") WSAEVENT :: win.HANDLE
 @(private) AF_INET :: i32(2)
 @(private) SOCK_STREAM :: i32(1)
 @(private) IPPROTO_TCP :: i32(6)
 @(private = "file") SOMAXCONN :: i32(0x7fffffff)
-@(private = "file") INVALID_SOCKET :: win.SOCKET(~uintptr(0))
-@(private = "file") SOCKET_ERROR :: i32(-1)
+@(private) INVALID_SOCKET :: win.SOCKET(~uintptr(0))
+@(private) SOCKET_ERROR :: i32(-1)
 @(private = "file") MSG_PEEK :: i32(0x2)
-@(private = "file") WSAEWOULDBLOCK :: i32(10035)
+@(private) WSAEWOULDBLOCK :: i32(10035)
+
+@(private)
+WSANETWORKEVENTS :: struct {
+	lNetworkEvents: i32,
+	iErrorCode:     [FD_MAX_EVENTS]i32,
+}
 
 @(private = "file")
 WSADATA :: struct {
@@ -71,6 +78,7 @@ ws2_32_tcp :: #foreign "system:Ws2_32.lib"
 	WSACreateEvent :: proc() -> WSAEVENT ---
 	WSACloseEvent :: proc(ev: WSAEVENT) -> win.BOOL ---
 	WSAEventSelect :: proc(s: win.SOCKET, ev: WSAEVENT, events: i32) -> i32 ---
+	WSAEnumNetworkEvents :: proc(s: win.SOCKET, ev: WSAEVENT, events: ^WSANETWORKEVENTS) -> i32 ---
 	socket :: proc(af, kind, proto: i32) -> win.SOCKET ---
 	bind :: proc(s: win.SOCKET, addr: rawptr, namelen: i32) -> i32 ---
 	connect :: proc(s: win.SOCKET, addr: rawptr, namelen: i32) -> i32 ---
@@ -112,7 +120,7 @@ Tcp_Server :: struct {
 	next_id:   u64,
 	active:    int, // clients with a thread (atomic)
 	max_clients: int,
-	client_hold: proc(), // what a client's thread does first (nil: nothing; a test holds it)
+	client_hold: proc(user: rawptr), // Test gate before the worker touches its socket.
 	accept:      ^thread.Thread,
 }
 
@@ -125,7 +133,7 @@ tcp_port :: proc() -> int { return t_srv.port }
 tcp_client_count :: proc() -> int {
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
-	return t_srv.conns.count
+	return t_srv.conns.count // Includes clients whose close callback is pending.
 }
 
 // Binds 127.0.0.1 on `port` (0: an ephemeral port the system picks, read with tcp_port) and starts listening. On
@@ -254,9 +262,12 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 	for {
 		w := win.WaitForMultipleObjects(2, &handles[0], false, win.INFINITE)
 		if w != win.WAIT_OBJECT_0 do return // the stop event, or a wait failure
-		win.ResetEvent(win.HANDLE(t_srv.accept_ev))
+		// Clear the Winsock record and reset its event in the same call.
+		events: WSANETWORKEVENTS
+		if WSAEnumNetworkEvents(t_srv.listener, t_srv.accept_ev, &events) == SOCKET_ERROR do return
+		if events.lNetworkEvents & FD_ACCEPT == 0 do continue
 
-		for { // drain every pending accept (the event is level-triggered once per FD_ACCEPT)
+		for { // Every accept reenables FD_ACCEPT. Drain the queue before waiting again.
 			client := accept(t_srv.listener, nil, nil)
 			if client == INVALID_SOCKET do break
 			if win.WaitForSingleObject(t_srv.stop_ev, 0) == win.WAIT_OBJECT_0 { closesocket(client); return }
@@ -279,12 +290,16 @@ tcp_room_for_client :: proc() -> bool {
 	there := 0
 
 	for c in collections.array_to_slice(&t_srv.conns) {
+		if c.done do continue
 		b: u8
 		n := recv(c.sock, &b, 1, MSG_PEEK)
-		if !c.done && (n > 0 || (n < 0 && WSAGetLastError() == WSAEWOULDBLOCK)) { there += 1 }
+		if n > 0 || (n == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) {
+			there += 1
+			if there == t_srv.max_clients do return false
+		}
 	}
 
-	return there < t_srv.max_clients
+	return true
 }
 
 @(private)
@@ -317,7 +332,10 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 		intrinsics.atomic_sub(&t_srv.active, 1)
 		tcp_notify()
 	}
-	if t_srv.client_hold != nil { t_srv.client_hold() }
+	sync.mutex_lock(&t_srv.mu)
+	hold := t_srv.client_hold
+	sync.mutex_unlock(&t_srv.mu)
+	if hold != nil do hold(t_srv.user)
 	buf: [16 << 10]byte
 	handles := [3]win.HANDLE {win.HANDLE(c.net_ev), c.wake, t_srv.stop_ev}
 
@@ -330,7 +348,9 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 		w := win.WaitForMultipleObjects(3, &handles[0], false, win.INFINITE)
 		switch w {
 		case win.WAIT_OBJECT_0: // readable, or closed
-			win.ResetEvent(win.HANDLE(c.net_ev))
+			events: WSANETWORKEVENTS
+			if WSAEnumNetworkEvents(c.sock, c.net_ev, &events) == SOCKET_ERROR do return
+			if events.lNetworkEvents & (FD_READ | FD_CLOSE) == 0 do continue
 
 			for {
 				n := recv(c.sock, &buf[0], i32(len(buf)), 0)

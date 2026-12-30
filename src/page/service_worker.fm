@@ -117,7 +117,7 @@ Sw_Registration :: struct {
 	dir:       string, // the profile directory it is kept in
 	extension: bool, // an extension's background (ext_background.odin): not in `regs`, no install, no fetch event; its replies go to ext_bg_reply
 	inventory_slot: u64,
-	origin_bucket:  ^Sw_Origin,
+	origin_bucket:  ^Sw_Registration_Origin,
 	previous_origin, next_origin: ^Sw_Registration,
 	registry_slot: int,
 }
@@ -156,6 +156,7 @@ Sw_Open :: struct {
 Sw_Registry :: struct {
 	regs:        collections.Array(^Sw_Registration),
 	origins:     Sw_Origins,
+	documents:   collections.Map(string, ^Sw_Origin),
 	retired:     ^Sw_Retired,
 	retire_pool: ^host.Blocking_Pool,
 	next:        u64, // registration and version ids
@@ -252,11 +253,21 @@ sw_registry_prepare :: proc(prepared: ^Sw_Prepared, dir: string) {
 @(private)
 sw_registry_install :: proc(prepared: ^Sw_Prepared, storage: ^Storage_Manager, loader: ^fetch.Loader, settings: ^Settings) {
 	registry := &the_pages.sw_registry
-	registry.regs, registry.next, registry.active = prepared.regs, prepared.next, prepared.active
-	registry.origins   = prepared.origins
-	registry.inventory = prepared.inventory
-	prepared^ = {}
-	registry.loop, registry.loader, registry.settings = storage.loop, loader, settings
+	if prepared.regs.count != 0 {
+		assert(registry.regs.count == 0, "Install saved service worker registrations before registering new workers.")
+		collections.array_destroy(&registry.regs)
+		collections.map_destroy(&registry.origins)
+		inventory.destroy(&registry.inventory)
+		registry.regs, registry.active = prepared.regs, prepared.active
+		registry.next = max(registry.next, prepared.next)
+		registry.origins, registry.inventory = prepared.origins, prepared.inventory
+		prepared^ = {}
+	} else {
+		sw_prepared_destroy(prepared)
+	}
+	registry.loop = storage.loop
+	if loader != nil { registry.loader = loader }
+	if settings != nil { registry.settings = settings }
 	registry.storage, registry.writer = storage, storage_writer(storage)
 	fetch.sw_hook = {intercept = sw_intercept, active = &registry.active}
 }
@@ -332,9 +343,22 @@ sw_reg_dispose :: proc(r: ^Sw_Registration) {
 	memory.free_ptr(r, context.allocator)
 }
 
-// Stops every worker and forgets the registrations of the profile (storage_manager_destroy; pages are closed).
+// Stops every worker before the loader and loop go away. Pages using the manager must already be closed.
 sw_registry_shutdown :: proc() {
 	sw_retire_shutdown()
+	registry := &the_pages.sw_registry
+	if registry.documents.count == 0 {
+		collections.map_destroy(&registry.documents)
+	} else if registry.regs.count != 0 {
+		// Documents opened without the manager can outlive it. Only their controllers belong to it.
+		for slot in registry.documents.entries {
+			if slot.state != .Occupied do continue
+
+			for page := slot.value.pages; page != nil; page = page.web.sw_next {
+				page.web.sw_registration = nil
+			}
+		}
+	}
 	// (out of the registry first: the worker's page that closes asks it whether it is a host, sw_page_gone)
 	regs := the_pages.sw_registry.regs
 	the_pages.sw_registry.regs = nil
@@ -359,8 +383,8 @@ sw_registry_shutdown :: proc() {
 	collections.array_destroy(&the_pages.sw_registry.opens)
 	if the_pages.sw_registry.open_timer != base.NIL_HANDLE && the_pages.sw_registry.loop != nil { host.clear_timer(the_pages.sw_registry.loop, the_pages.sw_registry.open_timer) }
 	if the_pages.sw_registry.scope != nil { base.scope_close(the_pages.sw_registry.scope) }
-	the_pages.sw_registry = {}
-	fetch.sw_hook         = {}
+	if fetch.sw_hook.active == &registry.active { fetch.sw_hook = {} }
+	registry^ = {documents = registry.documents, next = registry.next}
 }
 
 @(private)
@@ -652,7 +676,7 @@ sw_remove :: proc(r: ^Sw_Registration, notify_pages: bool = true) {
 		r.settle_timer = base.NIL_HANDLE
 	}
 	if r.clients != 0 {
-		for page := r.origin_bucket.pages; page != nil; page = page.web.sw_next {
+		for page := sw_first_document(r.origin); page != nil; page = page.web.sw_next {
 			if page.web.sw_registration == r { page.web.sw_registration = nil }
 		}
 	}
@@ -924,7 +948,7 @@ sw_fetch_done :: proc(f: ^Sw_Fetch) {
 sw_claim :: proc(r: ^Sw_Registration) {
 	if r.uninstalling do return
 
-	for pg := r.origin_bucket.pages; pg != nil; pg = pg.web.sw_next {
+	for pg := sw_first_document(r.origin); pg != nil; pg = pg.web.sw_next {
 		if pg.closed || pg.web.sw_registration == r || sw_match(pg.env.location.href, r.origin, true) != r { continue }
 		sw_client_set(pg, r)
 		sw_notify_page(pg, 0, nil)
@@ -950,7 +974,7 @@ sw_try_activate :: proc(r: ^Sw_Registration) {
 	sw_set_state(w, .Activating)
 
 	if old != nil {
-		for pg := r.origin_bucket.pages; pg != nil; pg = pg.web.sw_next {
+		for pg := sw_first_document(r.origin); pg != nil; pg = pg.web.sw_next {
 			if pg.web.sw_registration == r { sw_notify_page(pg, 0, nil) }
 		}
 	}

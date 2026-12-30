@@ -1,0 +1,138 @@
+#+build darwin
+#module media
+
+@(private = "file")
+pixel_buffer_core_video :: #foreign "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo"
+@(private = "file")
+pixel_buffer_core_foundation :: #foreign "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+// OSType values from CVPixelBuffer.h. The 10-bit formats store the samples in the high bits.
+@(private) PIXEL_BUFFER_420_VIDEO :: u32(0x34323076) // '420v'
+@(private) PIXEL_BUFFER_420_FULL :: u32(0x34323066) // '420f'
+@(private) PIXEL_BUFFER_P010_VIDEO :: u32(0x78343230) // 'x420'
+@(private) PIXEL_BUFFER_P010_FULL :: u32(0x78663230) // 'xf20'
+@(private) PIXEL_BUFFER_LOCK_READ_ONLY :: u64(1) // kCVPixelBufferLock_ReadOnly
+@(private) PIXEL_BUFFER_SUCCESS :: i32(0) // kCVReturnSuccess
+@(private = "file") PIXEL_BUFFER_PLANE_COUNT :: 2 // Luma and interleaved chroma.
+@(private = "file") PIXEL_BUFFER_CICP_UNSPECIFIED :: u8(2) // H.273 unspecified code point.
+
+@(default_calling_convention = "c", private)
+#foreign pixel_buffer_core_video {
+	CVPixelBufferLockBaseAddress :: proc(buffer: rawptr, flags: u64) -> i32 ---
+	CVPixelBufferUnlockBaseAddress :: proc(buffer: rawptr, flags: u64) -> i32 ---
+	CVPixelBufferGetBytesPerRowOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
+	CVPixelBufferGetBaseAddressOfPlane :: proc(buffer: rawptr, plane: uint) -> rawptr ---
+	CVPixelBufferGetPixelFormatType :: proc(buffer: rawptr) -> u32 ---
+	CVPixelBufferGetWidth :: proc(buffer: rawptr) -> uint ---
+	CVPixelBufferGetHeight :: proc(buffer: rawptr) -> uint ---
+	kCVImageBufferYCbCrMatrixKey: rawptr
+	kCVImageBufferTransferFunctionKey: rawptr
+	kCVImageBufferColorPrimariesKey: rawptr
+}
+
+@(default_calling_convention = "c", private = "file")
+#foreign pixel_buffer_core_video {
+	CVPixelBufferGetPlaneCount :: proc(buffer: rawptr) -> uint ---
+	CVPixelBufferGetWidthOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
+	CVPixelBufferGetHeightOfPlane :: proc(buffer: rawptr, plane: uint) -> uint ---
+	CVImageBufferGetCleanRect :: proc(buffer: rawptr) -> Pixel_Buffer_Aperture ---
+	// The worker owns a reference to the buffer and never mutates attachments. It can borrow them.
+	CVBufferGetAttachment :: proc(buffer, key: rawptr, mode: ^u32) -> rawptr ---
+	CVYCbCrMatrixGetIntegerCodePointForString :: proc(value: rawptr) -> i32 ---
+	CVTransferFunctionGetIntegerCodePointForString :: proc(value: rawptr) -> i32 ---
+	CVColorPrimariesGetIntegerCodePointForString :: proc(value: rawptr) -> i32 ---
+	kCVImageBufferCleanApertureKey: rawptr
+}
+
+@(default_calling_convention = "c", private = "file")
+#foreign pixel_buffer_core_foundation {
+	@(link_name = "CFGetTypeID")
+	pixel_buffer_type_id :: proc(value: rawptr) -> uint ---
+	@(link_name = "CFStringGetTypeID")
+	pixel_buffer_string_type_id :: proc() -> uint ---
+}
+
+// The worker borrows the caller's retained CVPixelBuffer. No native reference leaves this call.
+@(private, contract = "blocking")
+picture_from_buffer :: proc(buffer: rawptr, track: ^Track, depth: int, pts, duration: Time, frame: ^Video_Frame) -> bool {
+	if buffer == nil || track == nil || frame == nil do return false
+
+	native_format := CVPixelBufferGetPixelFormatType(buffer)
+	format: Pixel_Format
+	switch native_format {
+	case PIXEL_BUFFER_420_VIDEO, PIXEL_BUFFER_420_FULL:
+		if depth != PIXEL_BUFFER_NV12_DEPTH do return false
+		format = .NV12
+	case PIXEL_BUFFER_P010_VIDEO, PIXEL_BUFFER_P010_FULL:
+		if depth != PIXEL_BUFFER_P010_DEPTH do return false
+		format = .P010
+	case: return false
+	}
+	full_range := native_format == PIXEL_BUFFER_420_FULL || native_format == PIXEL_BUFFER_P010_FULL
+
+	surface := [2]int {int(CVPixelBufferGetWidth(buffer)), int(CVPixelBufferGetHeight(buffer))}
+	if !pixel_buffer_surface_valid(surface) || CVPixelBufferGetPlaneCount(buffer) != PIXEL_BUFFER_PLANE_COUNT do return false
+	aperture: Maybe(Pixel_Buffer_Aperture)
+	if CVBufferGetAttachment(buffer, kCVImageBufferCleanApertureKey, nil) != nil {
+		aperture = CVImageBufferGetCleanRect(buffer)
+	}
+	crop, visible := pixel_buffer_visible(surface, {track.width, track.height}, aperture) or_return
+	color         := pixel_buffer_color(buffer, track.color, full_range)
+
+	if CVPixelBufferLockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) != PIXEL_BUFFER_SUCCESS do return false
+	source: [2]Pixel_Buffer_Plane
+
+	for index in 0..<len(source) {
+		plane := uint(index)
+		source[index] = {
+			data   = ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, plane)),
+			width  = int(CVPixelBufferGetWidthOfPlane(buffer, plane)),
+			height = int(CVPixelBufferGetHeightOfPlane(buffer, plane)),
+			stride = int(CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)),
+		}
+	}
+
+	picture := Video_Frame {
+		.pts, .duration, .format,
+		width = visible[0], height = visible[1], .crop, .surface,
+		.color, rotation = track.rotation,
+	}
+	owned: Video_Frame
+	copied := pixel_buffer_copy_planes(picture, source, &owned)
+	if CVPixelBufferUnlockBaseAddress(buffer, PIXEL_BUFFER_LOCK_READ_ONLY) != PIXEL_BUFFER_SUCCESS {
+		frame_release(&owned)
+		return false
+	}
+	if !copied do return false
+	frame^ = owned
+	return true
+}
+
+@(private = "file")
+pixel_buffer_color :: proc(buffer: rawptr, track: Color_Info, full_range: bool) -> Color_Info {
+	primaries := pixel_buffer_color_code(buffer, kCVImageBufferColorPrimariesKey, CVColorPrimariesGetIntegerCodePointForString)
+	transfer  := pixel_buffer_color_code(buffer, kCVImageBufferTransferFunctionKey, CVTransferFunctionGetIntegerCodePointForString)
+	matrix    := pixel_buffer_color_code(buffer, kCVImageBufferYCbCrMatrixKey, CVYCbCrMatrixGetIntegerCodePointForString)
+	color := Color_Info {
+		coeffs = h273_matrix(matrix), transfer = h273_transfer(transfer),
+		primaries = primaries == PIXEL_BUFFER_CICP_UNSPECIFIED ?0: primaries,
+		known     = matrix != PIXEL_BUFFER_CICP_UNSPECIFIED || transfer != PIXEL_BUFFER_CICP_UNSPECIFIED || primaries != PIXEL_BUFFER_CICP_UNSPECIFIED,
+		.full_range,
+	}
+	if track.known {
+		color.known = true
+		if track.coeffs != .Unspecified do color.coeffs = track.coeffs
+		if track.transfer != .Unspecified do color.transfer = track.transfer
+		if track.primaries != 0 && track.primaries != PIXEL_BUFFER_CICP_UNSPECIFIED do color.primaries = track.primaries
+	}
+	return color
+}
+
+@(private = "file")
+pixel_buffer_color_code :: proc(buffer, key: rawptr, code_for_string: proc "c" (rawptr) -> i32) -> u8 {
+	value := CVBufferGetAttachment(buffer, key, nil)
+	if value == nil || pixel_buffer_type_id(value) != pixel_buffer_string_type_id() {
+		return PIXEL_BUFFER_CICP_UNSPECIFIED
+	}
+	return u8(code_for_string(value))
+}

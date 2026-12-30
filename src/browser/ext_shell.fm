@@ -378,7 +378,7 @@ ext_grant :: proc(app: ^App, id, pattern: string, on: bool) {
 @(private = "file")
 ext_page_kind :: proc(user: rawptr, p: ^page.Page) -> page.Ext_Kind {
 	app := (^App)(user)
-	if ext_offscreen_page(app, p) do return .Offscreen // ext_window_api.odin
+	if ext_offscreen_tab(app, p) != nil do return .Offscreen
 	if pv := ext_popup_view(app); pv != nil && pv.tab.page == p { return .Popup } // ext_popup.odin
 	return .Tab
 }

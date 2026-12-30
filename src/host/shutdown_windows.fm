@@ -9,10 +9,16 @@ win :: #import "std:sys/windows"
 ABOVE_NORMAL_PRIORITY_CLASS :: 0x00008000
 
 kernel32_sd :: #foreign "system:Kernel32.lib"
+ntdll\  _sd :: #foreign "system:ntdll.lib"
 
 @(default_calling_convention = "system", private = "file")
 #foreign kernel32_sd {
 	SetPriorityClass :: proc(process: win.HANDLE, priority_class: win.DWORD) -> win.BOOL ---
+}
+
+@(default_calling_convention = "system", private = "file")
+#foreign ntdll_sd {
+	NtTerminateProcess :: proc(process: win.HANDLE, status: i32) -> !---
 }
 
 @(private)
@@ -29,6 +35,13 @@ shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
 	win.CloseHandle(pi.hThread)
 	win.WaitForSingleObject(pi.hProcess, win.DWORD(wait_ms))
 	win.CloseHandle(pi.hProcess)
+}
+
+// The deadline cannot run Trame's TerminateProcess hook. It can block and it removes the session marker.
+// With the current-process handle, native termination ends the process without DLL detach callbacks.
+@(private)
+shutdown_force_exit :: proc(code: int) -> ! {
+	NtTerminateProcess(win.GetCurrentProcess(), i32(code))
 }
 
 // Use TerminateProcess because a DLL detach handler can wait for a lock held by a terminated thread.

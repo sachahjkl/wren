@@ -1,0 +1,71 @@
+#module media
+
+#import "std:collections"
+
+#if PICTURE_DECODING {
+	@(private)
+	Picture_Queue :: struct {
+		// The SPS bounds the preceding pictures. One extra slot holds the current picture.
+		pictures: collections.Fixed_Array(Video_Frame, NAL_REORDER_LIMIT + 1),
+		reorder:  int,
+		draining, failed, needs_keyframe: bool,
+	}
+
+	@(private)
+	Picture_Input :: enum { Decode, Blocked, Failed }
+
+	@(private = "file")
+	picture_queue_ready :: proc(queue: ^Picture_Queue) -> bool {
+		return queue.pictures.length > queue.reorder ||
+		(queue.draining && queue.pictures.length > 0)
+	}
+
+	@(private)
+	picture_queue_input :: proc(queue: ^Picture_Queue, sample: ^Sample) -> Picture_Input {
+		if queue.failed do return .Failed
+		if picture_queue_ready(queue) do return .Blocked
+		if sample == nil || (queue.needs_keyframe && .Keyframe not_in sample.flags) {
+			picture_queue_fail(queue)
+			return .Failed
+		}
+		// A temporary drain does not reset the synchronous decoder's reference pictures.
+		queue.draining, queue.needs_keyframe = false, false
+		return .Decode
+	}
+
+	@(private)
+	picture_queue_store :: proc(queue: ^Picture_Queue, frame: ^Video_Frame) -> bool {
+		if queue.failed || picture_queue_ready(queue) do return false
+		// Strict comparison keeps the decode order of pictures with equal PTS.
+		index := queue.pictures.length
+
+		for index > 0 && frame.pts < queue.pictures.data[index - 1].pts { index -= 1 }
+
+		if !collections.fixed_array_insert(&queue.pictures, index, frame^) do return false
+		frame^ = {}
+		return true
+	}
+
+	@(private)
+	picture_queue_pull :: proc(queue: ^Picture_Queue, frame: ^Video_Frame) -> Pull_Result {
+		if queue.failed do return .Error
+		if !picture_queue_ready(queue) do return .Need_Input
+		frame^ = queue.pictures.data[0]
+		_      = collections.fixed_array_ordered_remove(&queue.pictures, 0)
+		return .Frame
+	}
+
+	@(private)
+	picture_queue_reset :: proc(queue: ^Picture_Queue) {
+		for &frame in collections.fixed_array_to_slice(&queue.pictures) { frame_release(&frame) }
+
+		collections.fixed_array_clear(&queue.pictures)
+		queue.draining, queue.failed, queue.needs_keyframe = false, false, true
+	}
+
+	@(private)
+	picture_queue_fail :: proc(queue: ^Picture_Queue) {
+		picture_queue_reset(queue)
+		queue.failed = true
+	}
+}

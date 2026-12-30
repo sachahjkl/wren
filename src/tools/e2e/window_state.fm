@@ -140,5 +140,6 @@ window_state_end_to_end :: proc(t: ^testing.T) {
 
 	for f in files { testing.expectf(t, !strings.has_prefix(f.name, "crash "), "no crash report: {}", f.name) }
 
-	testing.expect_value(t, e2e.stats(s).frame_gate.violations, 0) // no violation of the frame gate
+	gate := e2e.stats(s).frame_gate
+	testing.expectf(t, gate.violations == 0, "frame gate reported {} violations; last: {}", gate.violations, gate.last_violation)
 }

@@ -17,6 +17,11 @@ The tables describe Unix time and do not accept leap-second TZif files. Use the 
 for JavaScript Date, history and the console. Floor milliseconds to the containing second before lookup.
 At the transition instant, use the new offset. Reject dates outside the JavaScript TimeClip range.
 
-Keep the snapshot for the process lifetime. The readers use a binary search or calculate a fixed number
+The startup worker publishes one immutable snapshot before any reader starts. Its IANA name and both
+transition arrays belong to the process lifetime allocator. A browser session can close while another
+reader still uses the snapshot. Never replace it or free it at session shutdown. The temporary file
+contents and the environment string can disappear as soon as the worker returns.
+
+The readers use a binary search or calculate a fixed number
 of calendar rules. They perform no file access, system call, allocation or wait. Do not query
 `localtime_r` from these readers: the runtime can take locks and check for zone changes.

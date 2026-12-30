@@ -20,5 +20,8 @@ A new teardown can start while the previous report worker finishes. Each worker 
 The deadline thread does not inspect teardown or thread state, write reports, or join workers.
 It gives the report worker a bounded chance to write diagnostics and, on Windows, collect stacks.
 Then it ends the process with status 124, even if a diagnostic blocks.
+On Windows, the deadline uses the native termination entry point. Trame's ordinary exit hook writes
+an exit report and removes the session marker. That hook can wait for the same locks as the stuck
+teardown. Keep it out of the deadline path so the next start can recover the session.
 If Wren cannot allocate the watchdog or start its deadline thread, it exits with status 1.
 If only the report worker cannot start, the deadline still applies.

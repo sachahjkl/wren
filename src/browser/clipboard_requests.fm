@@ -34,6 +34,7 @@ clipboard_is_read :: proc(operation: Clipboard_Operation) -> bool {
 Clipboard_Target :: struct {
 	operation: Clipboard_Operation,
 	tab, document, promise: u64,
+	offscreen:    bool,
 	field, focus: base.Handle,
 	edit_serial, cut_mutations: u64,
 	focus_revision:     u64,
@@ -346,6 +347,8 @@ clipboard_document :: proc(app: ^App, w: ^Browser_Window, target: Clipboard_Targ
 		if target.field != base.NIL_HANDLE || target.operation == .Copy_Selection {
 			if tab != window_current_tab(app, w) || nav_pending(tab) do return nil
 			if (target.operation == .Cut || target.operation == .Copy_Selection) && tab.nav_state.started != target.navigation_started do return nil
+		} else if target.offscreen {
+			if ext_offscreen_tab(app, document) != tab do return nil
 		} else {
 			owner, _ := window_of_tab(app, tab)
 			if owner != w do return nil

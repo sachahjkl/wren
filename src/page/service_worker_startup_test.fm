@@ -1,12 +1,73 @@
 #module page
 
 fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
 #import "std:os"
+#import "std:strings"
 #import "std:testing"
 #import "wb:base"
 #import "wb:fetch"
 #import "wb:host"
 #import "wb:testenv/fixture"
+
+@(test)
+service_worker_documents_release_index_without_storage :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	ORIGIN :: "http://127.0.0.1"
+	DOCUMENTS :: 2 // Reopen the same origin after the previous document emptied the index.
+
+	testing.expect(t, the_pages.sw_registry.documents.entries == nil)
+	sw_registry_shutdown()
+
+	for _ in 0..<DOCUMENTS {
+		document := page_create(&loop, nil, &settings, nil, ORIGIN + "/document")
+		testing.expect(t, sw_first_document(ORIGIN) == document)
+		page_close(document)
+		testing.expect(t, sw_first_document(ORIGIN) == nil)
+		testing.expect(t, the_pages.sw_registry.documents.entries == nil, "the last document releases the empty index")
+	}
+
+	sw_registry_shutdown()
+	testing.expect(t, the_pages.sw_registry.documents.entries == nil)
+}
+
+@(test)
+service_worker_empty_manager_keeps_live_registration :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	defer sw_registry_shutdown()
+	ORIGIN :: "http://127.0.0.1"
+	REGISTRATION :: u64(1) // The first ID in a world without saved registrations.
+	registry     := &the_pages.sw_registry
+	registration := memory.new(Sw_Registration, context.allocator) or { panic("Cannot allocate the test registration.") }
+	registration.origin = strings.clone(ORIGIN, context.allocator) or { panic("Cannot copy the test origin.") }
+	registration.id, registry.next = REGISTRATION, REGISTRATION
+	assert(collections.array_append(&registry.regs, registration) == .None)
+	sw_register_link(&registry.origins, registration, 0) // The test has one registration, at the head of the array.
+
+	manager: Storage_Manager
+	defer storage_manager_destroy(&manager)
+	empty := storage_manager_prepare("")
+	storage_manager_install(&manager, nil, nil, &empty)
+	testing.expect(t, sw_first_registration(ORIGIN) == registration, "an empty manager keeps the live registration")
+	testing.expect_value(t, registry.next, REGISTRATION)
+	testing.expect(t, registry.documents.entries == nil, "installation without documents needs no document index")
+	storage_manager_destroy(&manager)
+	testing.expect(t, registry.origins.entries == nil, "shutdown frees the registration index")
+
+	replacement := storage_manager_prepare("")
+	storage_manager_install(&manager, nil, nil, &replacement)
+	testing.expect(t, sw_first_registration(ORIGIN) == nil, "an empty replacement does not recover the old registration")
+	testing.expect_value(t, registry.next, REGISTRATION)
+	testing.expect(t, registry.documents.entries == nil, "replacement without documents needs no document index")
+}
 
 @(test)
 service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
@@ -18,11 +79,11 @@ service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
 	SCOPE :: ORIGIN + "/app/"
 	SCRIPT :: ORIGIN + "/sw.js"
 	IMAGE :: "self.onfetch = () => {};"
-	REGISTRATION :: u64(4)
-	VERSION :: u64(17)
+	REGISTRATION :: u64(4) // Use distinct registration IDs to check that each origin keeps its own record.
+	VERSION :: u64(17) // The newest saved ID must drive the next ID.
 	NEIGHBOR :: "https://neighbor.example"
 	NEIGHBOR_REGISTRATION :: u64(5)
-	NEIGHBOR_VERSION :: u64(16)
+	NEIGHBOR_VERSION :: u64(16) // The later row must not replace the maximum ID.
 	Fixture :: struct {
 		dir: string,
 		prepared, rejected: Storage_Prepared,
@@ -60,7 +121,14 @@ service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
 	host.blocking_init(&pool, &loop, 1)
 	defer host.blocking_destroy(&pool)
 	loader: fetch.Loader
-	settings: Settings
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	early := page_create(&loop, nil, &settings, nil, SCOPE + "early")
+	defer page_close(early)
+	early_neighbor := page_create(&loop, nil, &settings, nil, NEIGHBOR + "/early")
+	defer { if early_neighbor != nil { page_close(early_neighbor) } }
+	testing.expect(t, sw_first_document(ORIGIN) == early)
+	testing.expect(t, sw_controller(early) == nil)
 	manager: Storage_Manager
 	storage_manager_install(&manager, &loop, &pool, &job.prepared, loader = &loader, settings = &settings)
 	defer storage_manager_destroy(&manager)
@@ -69,6 +137,11 @@ service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
 	testing.expect_value(t, registration.id, REGISTRATION)
 	testing.expect_value(t, registration.active.id, VERSION)
 	testing.expect_value(t, string(registration.active.image), IMAGE)
+	testing.expect(t, sw_first_document(ORIGIN) == early, "install preserves the live document index")
+	testing.expect(t, sw_controller(early) == nil, "install does not change control of an existing document")
+	first := page_create(&loop, nil, &settings, nil, SCOPE + "first")
+	testing.expect(t, sw_controller(first) == registration, "the first new document sees the saved registration")
+	page_close(first)
 	testing.expect_value(t, the_pages.sw_registry.next, VERSION)
 	testing.expect(t, fetch.sw_hook.intercept != nil && fetch.sw_hook.active == &the_pages.sw_registry.active)
 	testing.expect_value(t, the_pages.sw_registry.active, 2)
@@ -88,14 +161,20 @@ service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
 	testing.expect(t, !job.created, "installation does not recreate the deleted profile")
 	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == registration, "discard does not affect the installed registry")
 	storage_site_clear_begin(&manager, ORIGIN, {.Indexed_Db})
-	REGISTRATION_BUDGET :: 1 // The prepared origin has exactly one registration.
+	REGISTRATION_BUDGET :: 1 // The prepared origin has one registration and a separate document notice.
 	budget := REGISTRATION_BUDGET
+	testing.expect(t, !storage_site_clear_step(&manager, &budget), "the document notice needs another turn")
+	budget = REGISTRATION_BUDGET
 	testing.expect(t, storage_site_clear_step(&manager, &budget))
 	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == nil)
 	testing.expect(t, sw_first_registration(ORIGIN) == nil)
 	testing.expect_value(t, the_pages.sw_registry.active, 1)
 	neighbor := sw_match(NEIGHBOR + "/", NEIGHBOR, true)
-	if testing.expect(t, neighbor != nil) { testing.expect_value(t, neighbor.id, NEIGHBOR_REGISTRATION) }
+	if testing.expect(t, neighbor != nil) {
+		testing.expect_value(t, neighbor.id, NEIGHBOR_REGISTRATION)
+		sw_claim(neighbor)
+		testing.expect(t, sw_controller(early_neighbor) == neighbor, "a worker can claim a document opened before storage")
+	}
 	after := storage_sites_capture(&manager)
 	defer storage_sites_release(&after)
 	current   := storage_sites_live(after, context.temp_allocator)
@@ -107,7 +186,14 @@ service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
 
 	storage_manager_destroy(&manager)
 	testing.expect(t, fetch.sw_hook.active == nil, "shutdown clears the loader hook")
+	testing.expect(t, sw_controller(early_neighbor) == nil, "shutdown drops the controller with the old registry")
+	testing.expect(t, sw_first_document(ORIGIN) == early, "shutdown keeps the early document indexed")
 	empty := storage_manager_prepare("")
 	storage_manager_install(&manager, nil, nil, &empty)
 	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == nil, "an ephemeral profile does not inherit registrations")
+	testing.expect(t, sw_first_document(ORIGIN) == early, "an empty replacement keeps the early document indexed")
+	storage_manager_destroy(&manager)
+	page_close(early_neighbor)
+	early_neighbor = nil
+	testing.expect(t, sw_first_document(NEIGHBOR) == nil)
 }

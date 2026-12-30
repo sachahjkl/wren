@@ -1,0 +1,167 @@
+#module media
+
+#if PICTURE_DECODING {
+	// Single-layer AVC profiles with a 4:2:0 representation usable by the playback backend.
+	@(private)
+	NAL_AVC_BASELINE :: 66
+	@(private)
+	NAL_AVC_MAIN :: 77
+	@(private)
+	NAL_AVC_EXTENDED :: 88
+	@(private)
+	NAL_AVC_HIGH :: 100
+	@(private)
+	NAL_AVC_HIGH_10 :: 110
+
+	@(private)
+	nal_avc_high :: proc(profile: int) -> bool {
+		return profile == NAL_AVC_HIGH || profile == NAL_AVC_HIGH_10
+	}
+
+	@(private)
+	nal_avc_profile_supported :: proc(profile: int) -> bool {
+		return profile == NAL_AVC_BASELINE || profile == NAL_AVC_MAIN || profile == NAL_AVC_EXTENDED || nal_avc_high(profile)
+	}
+
+	@(private)
+	nal_avc_dpb_macroblocks :: proc(profile, constraints, level: int) -> int {
+		// H.264 Annex A, Table A-1: MaxDpbMbs. Level 1b is signalled as 1.1 + constraint_set3
+		// for Baseline, Main and Extended, or as level_idc 9 in the High family.
+		constraint_set3 :: 0x10
+		if level == 11 && !nal_avc_high(profile) && constraints & constraint_set3 != 0 do return 396
+		switch level {
+		case 9, 10: return 396
+		case 11: return 900
+		case 12, 13, 20: return 2376
+		case 21: return 4752
+		case 22, 30: return 8100
+		case 31: return 18000
+		case 32: return 20480
+		case 40, 41: return 32768
+		case 42: return 34816
+		case 50: return 110400
+		case 51, 52: return 184320
+		case 60, 61, 62: return 696320
+		}
+		return 0
+	}
+
+	@(private)
+	nal_avc_hrd :: proc(reader: ^Nal_Bits) {
+		// cpb_cnt_minus1 is in 0..31; the scales are two u(4) fields.
+		count := nal_ue(reader, 31) + 1
+		nal_skip(reader, 8)
+
+		for _ in 0..<count {
+			_ = nal_ue(reader) // bit_rate_value_minus1
+			_ = nal_ue(reader) // cpb_size_value_minus1
+			nal_skip(reader, 1) // cbr_flag
+		}
+
+		nal_skip(reader, 4 * 5) // four u(5) delay lengths.
+	}
+
+	@(private)
+	nal_avc_vui :: proc(reader: ^Nal_Bits, dpb, references, inferred: int) -> int {
+		if nal_flag(reader) { // aspect_ratio_info_present_flag
+			if nal_bits(reader, 8) == 255 { nal_skip(reader, 2 * 16) } // Extended_SAR carries u(16) width and height.
+		}
+		if nal_flag(reader) { nal_skip(reader, 1) } // overscan
+		if nal_flag(reader) {
+			nal_skip(reader, 4) // video_format and video_full_range_flag
+			if nal_flag(reader) { nal_skip(reader, 3 * 8) } // primaries, transfer and matrix codes
+		}
+		if nal_flag(reader) {
+			_ = nal_ue(reader, 5) // Chroma sample location type is in 0..5.
+			_ = nal_ue(reader, 5)
+		}
+		if nal_flag(reader) { nal_skip(reader, 2 * 32 + 1) } // timing fields and fixed_frame_rate_flag.
+		nal_hrd := nal_flag(reader)
+		if nal_hrd { nal_avc_hrd(reader) }
+		vcl_hrd := nal_flag(reader)
+		if vcl_hrd { nal_avc_hrd(reader) }
+		if nal_hrd || vcl_hrd { nal_skip(reader, 1) } // low_delay_hrd_flag
+		nal_skip(reader, 1) // pic_struct_present_flag
+		if !nal_flag(reader) do return inferred // bitstream_restriction_flag
+		nal_skip(reader, 1) // motion_vectors_over_pic_boundaries_flag
+
+		// The four motion/size restriction elements are bounded by 16 in VUI semantics.
+		for _ in 0..<4 { _ = nal_ue(reader, 16) }
+
+		reorder   := nal_ue(reader, dpb)
+		buffering := nal_ue(reader, dpb)
+		if buffering < references || reorder > buffering { reader.failed = true }
+		return reorder
+	}
+
+	@(private)
+	nal_avc_sps :: proc(data: []u8) -> (Nal_Parameter, bool) {
+		reader      := Nal_Bits {.data}
+		profile     := int(nal_bits(&reader, 8))
+		constraints := int(nal_bits(&reader, 8))
+		level       := int(nal_bits(&reader, 8))
+		if !nal_avc_profile_supported(profile) || constraints & 3 != 0 do return {}, false // reserved_zero_2bits
+		max_macroblocks := nal_avc_dpb_macroblocks(profile, constraints, level)
+		if max_macroblocks == 0 do return {}, false
+		result := Nal_Parameter {kind = .SPS, identifier = nal_ue(&reader, 31), bit_depth = 8}
+		if nal_avc_high(profile) {
+			if nal_ue(&reader, 3) != 1 do return {}, false // chroma_format_idc 1 is 4:2:0.
+			// The output supports a matching luma and chroma depth, with at most two extra bits.
+			luma := nal_ue(&reader, 2)
+			if luma == 1 || nal_ue(&reader, 2) != luma || (profile == NAL_AVC_HIGH && luma != 0) do return {}, false
+			result.bit_depth += luma
+			nal_skip(&reader, 1) // qpprime_y_zero_transform_bypass_flag
+			if nal_flag(&reader) {
+				// 4:2:0 has six 4x4 scaling lists and two 8x8 lists.
+				for list in 0..<8 {
+					if !nal_flag(&reader) do continue
+					count := list < 6 ?16: 64
+					next  := 8 // Default initial scale in scaling_list().
+
+					for _ in 0..<count {
+						if next == 0 do break
+						delta := nal_se(&reader)
+						// AVC scaling_list uses signed deltas in -128..127 and wraps at 256.
+						if delta < -128 || delta > 127 do return {}, false
+						next = (next + delta) & 255
+					}
+				}
+			}
+		}
+		_ = nal_ue(&reader, 12) // log2_max_frame_num_minus4: frame numbers are at most 16 bits.
+		switch nal_ue(&reader, 2) { // pic_order_cnt_type has three modes.
+		case 0:
+			_ = nal_ue(&reader, 12) // log2_max_pic_order_cnt_lsb_minus4: also at most 16 bits.
+		case 1:
+			nal_skip(&reader, 1) // delta_pic_order_always_zero_flag
+			_      = nal_se(&reader) // offset_for_non_ref_pic
+			_      = nal_se(&reader) // offset_for_top_to_bottom_field
+			count := nal_ue(&reader, 255) // Annex A permits at most 255 entries in a POC cycle.
+
+			for _ in 0..<count { _ = nal_se(&reader) }
+		}
+		references := nal_ue(&reader, NAL_REORDER_LIMIT)
+		nal_skip(&reader, 1) // gaps_in_frame_num_value_allowed_flag
+		width  := nal_ue(&reader, max_macroblocks - 1) + 1
+		height := nal_ue(&reader, max_macroblocks - 1) + 1
+		if !nal_flag(&reader) do return {}, false // frame_mbs_only_flag: no field-coded pictures.
+		if width > max_macroblocks / height do return {}, false
+		dpb := min(NAL_REORDER_LIMIT, max_macroblocks / (width * height))
+		if references > dpb do return {}, false
+		nal_skip(&reader, 1) // direct_8x8_inference_flag
+		if nal_flag(&reader) {
+			// One progressive 4:2:0 crop unit is two pixels. Each macroblock spans eight crop units.
+			crop_units_per_macroblock :: 8
+			horizontal := nal_ue(&reader) + nal_ue(&reader)
+			vertical   := nal_ue(&reader) + nal_ue(&reader)
+			if horizontal >= width * crop_units_per_macroblock || vertical >= height * crop_units_per_macroblock do return {}, false
+		}
+		// E.2.1: without a restriction, infer MaxDpbFrames, or zero for constrained High profiles.
+		result.reorder = dpb
+		constraint_set3 :: 0x10
+		if nal_avc_high(profile) && constraints & constraint_set3 != 0 { result.reorder = 0 }
+		if nal_flag(&reader) { result.reorder = nal_avc_vui(&reader, dpb, references, result.reorder) }
+		nal_finish(&reader)
+		return result, !reader.failed
+	}
+}

@@ -249,7 +249,11 @@ shutdown_deadline :: proc(data: rawptr) {
 		}
 	}
 	_ = sync.sema_wait_with_timeout(&state.report_done, grace)
-	process_end(SHUTDOWN_TIMEOUT_STATUS)
+	#if target.OS == .Windows {
+		shutdown_force_exit(SHUTDOWN_TIMEOUT_STATUS)
+	} else {
+		process_end(SHUTDOWN_TIMEOUT_STATUS)
+	}
 }
 
 @(private = "file")

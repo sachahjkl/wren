@@ -12,5 +12,10 @@ name_current_thread :: proc(name: string) { threads.set_current_thread_name(name
 // The built-in decoders need no thread-local component runtime.
 com_thread_init_any :: proc() {}
 
-// No H.264 decoder is built for Darwin. A Linux preference cannot enable one.
+@(private)
+picture_codec :: proc(codec: Codec, usage: Video_Use) -> bool {
+	return usage == .Playback && (codec == .H264 || codec == .HEVC)
+}
+
+// VideoToolbox does not use a Linux library or its preferences.
 apply_h264_prefs :: proc(_: string, _: string) {}

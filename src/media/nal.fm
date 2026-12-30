@@ -1,0 +1,325 @@
+#module media
+
+#import "std:memory"
+
+#if PICTURE_DECODING {
+	// Both codecs allow at most 16 decoded pictures in the DPB. A queue can need one extra slot for the current picture.
+	@(private)
+	NAL_REORDER_LIMIT :: 16
+
+	// AVC allows 32 SPS IDs and 256 PPS IDs, plus one SPS extension per SPS. HEVC needs fewer slots.
+	@(private)
+	NAL_PARAMETER_LIMIT :: 32 + 256 + 32
+
+	// ISO/IEC 14496-15 places the first SPS after six avcC bytes and the first array after 23 hvcC bytes.
+	@(private)
+	NAL_AVCC_HEADER_SIZE :: 6
+	@(private)
+	NAL_HVCC_HEADER_SIZE :: 23
+
+	@(private)
+	Nal_Record :: struct {
+		parameters:  [NAL_PARAMETER_LIMIT]rawptr,
+		sizes:       [NAL_PARAMETER_LIMIT]int,
+		count:       int,
+		length_size: int,
+		bit_depth:   int,
+		reorder:     int,
+		codec:       Codec,
+		extension_count: int,
+	}
+
+	@(private)
+	Nal_Kind :: enum { Invalid, Other, VPS, SPS, PPS, SPS_Extension, SEI }
+
+	@(private)
+	Nal_Parameter :: struct {
+		kind: Nal_Kind,
+		identifier, reference: int,
+		bit_depth, reorder:    int,
+	}
+
+	@(private)
+	nal_header :: proc(codec: Codec, unit: []u8) -> (Nal_Kind, int) {
+		// Both codecs reserve the most significant header bit as forbidden_zero_bit.
+		if len(unit) == 0 || unit[0] & 0x80 != 0 do return .Invalid, -1
+		if codec == .H264 {
+			kind      := int(unit[0] & 31) // nal_unit_type occupies the low five bits.
+			reference := unit[0] & 0x60 != 0 // nal_ref_idc: IDR and parameter sets must be references.
+			switch kind {
+			case 5, 7, 8, 13:
+				if !reference do return .Invalid, kind
+			case 6, 9, 10, 11, 12:
+				if reference do return .Invalid, kind
+			}
+			switch kind {
+			case 7: return .SPS, kind
+			case 8: return .PPS, kind
+			case 13: return .SPS_Extension, kind
+			case 6: return .SEI, kind
+			case 1, 2, 3, 4, 5, 9, 10, 11, 12: return .Other, kind
+			}
+			return .Invalid, kind
+		}
+		// The two HEVC header bytes contain a six-bit type, six-bit layer ID (base layer only) and three-bit temporal ID + 1.
+		if len(unit) < 2 || unit[0] & 1 != 0 || unit[1] >> 3 != 0 || unit[1] & 7 == 0 do return .Invalid, -1
+		kind     := int((unit[0] >> 1) & 63)
+		temporal := unit[1] & 7
+		if ((kind >= 16 && kind <= 21) || kind == 32 || kind == 33 || kind == 36 || kind == 37) && temporal != 1 {
+			return .Invalid, kind
+		}
+		// HEVC temporal sub-layer access pictures (TSA/STSA) cannot belong to temporal layer zero.
+		if kind >= 2 && kind <= 5 && temporal == 1 do return .Invalid, kind
+		switch kind {
+		case 32: return .VPS, kind
+		case 33: return .SPS, kind
+		case 34: return .PPS, kind
+		case 39, 40: return .SEI, kind
+		case 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21, 35, 36, 37, 38: return .Other, kind
+		}
+		return .Invalid, kind
+	}
+
+	@(private)
+	Nal_Parameters :: struct {
+		units: [NAL_PARAMETER_LIMIT][]u8,
+		info:  [NAL_PARAMETER_LIMIT]Nal_Parameter,
+		count: int,
+	}
+
+	@(private)
+	nal_parameter :: proc(codec: Codec, kind: Nal_Kind, unit: []u8) -> (Nal_Parameter, bool) {
+		parameter := Nal_Parameter {.kind}
+		if kind == .SPS {
+			if codec == .H264 do return nal_avc_sps(unit[1:])
+			return nal_hevc_sps(unit[2:])
+		}
+		if codec == .H264 {
+			bits := Nal_Bits {data = unit[1:]}
+			// AVC IDs: 0..31 for SPS and 0..255 for PPS (7.4.2).
+			if kind == .PPS {
+				parameter.identifier = nal_ue(&bits, 255)
+				parameter.reference  = nal_ue(&bits, 31)
+			} else {
+				parameter.identifier = nal_ue(&bits, 31)
+				parameter.reference  = parameter.identifier
+				// A nonzero aux_format_idc adds an auxiliary picture that this output cannot represent.
+				_ = nal_ue(&bits, 0)
+				nal_skip(&bits, 1) // additional_extension_flag
+				nal_finish(&bits)
+			}
+			return parameter, nal_parameter_tail_valid(&bits)
+		}
+		bits := Nal_Bits {data = unit[2:]}
+		if kind == .VPS {
+			parameter.identifier = int(nal_bits(&bits, 4)) // vps_video_parameter_set_id is u(4).
+		} else {
+			parameter.identifier = nal_ue(&bits, 63) // HEVC PPS ID 0..63.
+			parameter.reference  = nal_ue(&bits, 15) // HEVC SPS ID 0..15.
+		}
+		return parameter, nal_parameter_tail_valid(&bits)
+	}
+
+	@(private)
+	nal_parameter_tail_valid :: proc(bits: ^Nal_Bits) -> bool {
+		// Read any unchecked bytes for emulation prevention. The decoder validates the remainder
+		// of VPS/PPS syntax; its RBSP must still end with a stop bit, never an all-zero byte.
+		if bits.failed || len(bits.data) == 0 || bits.data[len(bits.data) - 1] == 0 do return false
+		nal_skip(bits, bits.remaining)
+
+		for !bits.failed && bits.position < len(bits.data) { nal_skip(bits, 8) }
+
+		return !bits.failed
+	}
+
+	@(private)
+	nal_add :: proc(parameters: ^Nal_Parameters, unit: []u8, parameter: Nal_Parameter) -> bool {
+		for index in 0..<parameters.count {
+			known := parameters.info[index]
+			if known.kind == parameter.kind && known.identifier == parameter.identifier {
+				return memory.bytes_equal(unit, parameters.units[index])
+			}
+		}
+
+		if parameters.count == len(parameters.units) do return false
+		parameters.units[parameters.count] = unit
+		parameters.info[parameters.count]  = parameter
+		parameters.count += 1
+		return true
+	}
+
+	@(private)
+	nal_config_units :: proc(config: []u8, position: ^int, count: int, codec: Codec, kind: Nal_Kind,
+		expected_type: int, parameters: ^Nal_Parameters) -> bool {
+		// Every entry consumes at least a 16-bit length and a NAL header.
+		if count > (len(config) - position^) / 3 do return false
+
+		for _ in 0..<count {
+			if len(config) - position^ < 2 do return false
+			size      := int(be16(config, position^))
+			position^ += 2
+			if size <= 0 || size > len(config) - position^ do return false
+			unit      := config[position^:position^ + size]
+			position^ += size
+			actual, type_number := nal_header(codec, unit)
+			if actual != kind || (expected_type >= 0 && type_number != expected_type) do return false
+			if len(unit) <= (codec == .H264 ?1: 2) do return false
+			if kind == .SEI do continue
+			parameter, ok := nal_parameter(codec, kind, unit)
+			if !ok || !nal_add(parameters, unit, parameter) do return false
+		}
+
+		return true
+	}
+
+	@(private)
+	nal_avcc :: proc(config: []u8, record: ^Nal_Record, parameters: ^Nal_Parameters) -> bool {
+		// Six fixed bytes, then SPS entries and the one-byte PPS count.
+		if len(config) <= NAL_AVCC_HEADER_SIZE || config[0] != 1 do return false
+		// Six reserved ones precede lengthSizeMinusOne. Three precede numOfSequenceParameterSets.
+		if config[4] & 0xfc != 0xfc || config[5] & 0xe0 != 0xe0 do return false
+		record.length_size = int(config[4] & 3) + 1
+		profile := int(config[1])
+		if !nal_avc_profile_supported(profile) do return false
+		position := NAL_AVCC_HEADER_SIZE
+		if !nal_config_units(config, &position, int(config[5] & 31), .H264, .SPS, -1, parameters) do return false
+		if position == len(config) do return false
+		count    := int(config[position])
+		position += 1
+		if !nal_config_units(config, &position, count, .H264, .PPS, -1, parameters) do return false
+		if position == len(config) do return true
+		// High-profile avcC may end after PPS in older files. Otherwise it has four fixed extension bytes.
+		extension_size :: 4
+		if !nal_avc_high(profile) || len(config) - position < extension_size do return false
+		chroma, luma, chroma_depth := config[position], config[position + 1], config[position + 2]
+		// 0xfd combines six reserved ones and chroma_format_idc 1. Bit depths use three data bits.
+		if chroma != 0xfd || luma & 0xf8 != 0xf8 || luma != chroma_depth do return false
+		record.bit_depth = 8 + int(luma & 7)
+		count     = int(config[position + 3])
+		position += extension_size
+		return nal_config_units(config, &position, count, .H264, .SPS_Extension, -1, parameters) && position == len(config)
+	}
+
+	@(private)
+	nal_hvcc :: proc(config: []u8, record: ^Nal_Record, parameters: ^Nal_Parameters) -> bool {
+		// ISO/IEC 14496-15 HEVCDecoderConfigurationRecord: 23 fixed bytes, then typed arrays.
+		if len(config) < NAL_HVCC_HEADER_SIZE || config[0] != 1 do return false
+		// Check the reserved high bits of segmentation, parallelism, chroma format and bit depths.
+		if config[13] & 0xf0 != 0xf0 || config[15] & 0xfc != 0xfc || config[16] != 0xfd do return false
+		if config[17] & 0xf8 != 0xf8 || config[17] != config[18] do return false
+		record.length_size = int(config[21] & 3) + 1
+		record.bit_depth   = 8 + int(config[17] & 7)
+		if !nal_hevc_profile_supported(u32(config[1] & 31), be32(config, 2), record.bit_depth) do return false
+		position := NAL_HVCC_HEADER_SIZE
+
+		for _ in 0..<int(config[22]) {
+			// An array starts with completeness, a zero reserved bit, a six-bit NAL type and a u(16) count.
+			if len(config) - position < 3 || config[position] & 0x40 != 0 do return false
+			type_number := int(config[position] & 63)
+			kind: Nal_Kind
+			switch type_number {
+			case 32: kind = .VPS
+			case 33: kind = .SPS
+			case 34: kind = .PPS
+			case 39, 40: kind = .SEI
+			case: return false
+			}
+			count    := int(be16(config, position + 1))
+			position += 3
+			if !nal_config_units(config, &position, count, .HEVC, kind, type_number, parameters) do return false
+		}
+
+		return position == len(config)
+	}
+
+	@(private)
+	nal_record :: proc(t: Track, record: ^Nal_Record) -> bool {
+		record^ = {}
+		result := Nal_Record {codec = t.codec}
+		parameters: Nal_Parameters
+		switch t.codec {
+		case .H264:
+			if !nal_avcc(t.config, &result, &parameters) do return false
+		case .HEVC:
+			if !nal_hvcc(t.config, &result, &parameters) do return false
+		case: return false
+		}
+		if result.length_size == 3 || (t.nal_length_size != 0 && t.nal_length_size != result.length_size) do return false
+
+		// Walk the fixed groups in CoreMedia order, even when hvcC stores the arrays out of order.
+		for kind in ([4]Nal_Kind { .VPS, .SPS, .PPS, .SPS_Extension }) {
+			if kind == .VPS && t.codec == .H264 do continue
+			first := result.count
+
+			for index in 0..<parameters.count {
+				parameter := parameters.info[index]
+				if parameter.kind != kind do continue
+				if kind == .SPS {
+					if result.bit_depth != 0 && result.bit_depth != parameter.bit_depth do return false
+					result.bit_depth = parameter.bit_depth
+					result.reorder   = max(result.reorder, parameter.reorder)
+				}
+				reference := Nal_Kind.Invalid
+				if kind == .SPS && t.codec == .HEVC { reference = .VPS }
+				if kind == .PPS || kind == .SPS_Extension { reference = .SPS }
+				if reference != .Invalid {
+					found := false
+
+					for entry in parameters.info[:parameters.count] {
+						if entry.kind == reference && entry.identifier == parameter.reference { found = true; break }
+					}
+
+					if !found do return false
+				}
+				unit := parameters.units[index]
+				result.parameters[result.count] = rawptr(&unit[0])
+				result.sizes[result.count]      = len(unit)
+				result.count += 1
+			}
+
+			if kind == .SPS_Extension {
+				result.extension_count = result.count - first
+				result.count = first
+			} else if result.count == first { return false }
+		}
+
+		record^ = result
+		return true
+	}
+
+	@(private)
+	nal_sample_valid :: proc(record: ^Nal_Record, data: []u8) -> bool {
+		prefix := record.length_size
+		if (prefix != 1 && prefix != 2 && prefix != 4) || len(data) == 0 do return false
+		position := 0
+
+		for position < len(data) {
+			if prefix > len(data) - position do return false
+			size := 0
+
+			for byte in data[position:position + prefix] { size = (size << 8) | int(byte) }
+
+			position += prefix
+			if size <= 0 || size > len(data) - position do return false
+			unit     := data[position:position + size]
+			position += size
+			kind, _  := nal_header(record.codec, unit)
+			switch kind {
+			case .Invalid: return false
+			case .VPS, .SPS, .PPS, .SPS_Extension:
+				found := false
+
+				for index in 0..<record.count + record.extension_count {
+					if record.sizes[index] != size do continue
+					known := ([^]u8)(record.parameters[index])
+					if memory.bytes_equal(unit, known[:size]) { found = true; break }
+				}
+
+				if !found do return false
+			case .Other, .SEI:
+			}
+		}
+
+		return true
+	}
+}

@@ -36,7 +36,7 @@ FORMAT_VERSION :: u32(1)
 @(private) INDEX_NAME :: "index.wci"
 
 @(private)
-Op_Kind :: enum u8 { Load_Index, Write, Delete, Save_Index, Clear, Read }
+Op_Kind :: enum u8 { Load_Index, Write, Delete, Save_Index, Clear, Read, Read_Missing }
 
 @(private)
 Index_Record :: struct {
@@ -83,8 +83,9 @@ Disk :: struct {
 	readers: collections.Array(^host.Thread),
 	cmu:     sync.Mutex,
 	done:    collections.Array(^Op),
-	drain_pending: bool,
-	next_serial:   u64, // loop thread
+	drain_pending:   bool,
+	delivery_closed: Atomic(bool),
+	next_serial:     u64, // loop thread
 }
 
 // A posted drain uses the ID because a reopened disk can reuse the same address.
@@ -325,14 +326,16 @@ push_done :: proc(d: ^Disk, op: ^Op) {
 	post := !d.drain_pending
 	d.drain_pending = true
 	sync.mutex_unlock(&d.cmu)
-	if post { host.post(d.loop, disk_drain, rawptr(uintptr(d.id))) }
+	if post && !d.delivery_closed.load(.Acquire) { host.post(d.loop, disk_drain, rawptr(uintptr(d.id))) }
 }
 
 @(private)
 disk_drain :: proc(data: rawptr) {
 	sync.mutex_lock(&live_mu)
 	d := collections.get(&live, u64(uintptr(data))) or_else nil
+	if d != nil && d.delivery_closed.load(.Acquire) { d = nil }
 	sync.mutex_unlock(&live_mu)
+	// Only the loop can detach this disk. Once detached, no new drain can take it.
 	if d == nil do return
 	sync.mutex_lock(&d.cmu)
 	ops := (slice.clone(collections.to_slice(&d.done), context.temp_allocator) or_else nil)
@@ -359,6 +362,7 @@ disk_drain :: proc(data: rawptr) {
 				trim(c)
 			}
 		case .Read: read_done(c, op)
+		case .Read_Missing: run_waiters(c, op.serial, false)
 		case .Clear: clear_done(op.clear_job)
 		case .Delete, .Save_Index:
 		}
@@ -483,7 +487,7 @@ writer_main :: proc(data: rawptr) {
 			if !op.ok { delete_file(tmp) }
 		case .Clear:
 			disk_clear_batch(d, op.clear_job)
-		case .Read:
+		case .Read, .Read_Missing:
 		}
 		memory.free_all(context.temp_allocator)
 		push_done(d, op)

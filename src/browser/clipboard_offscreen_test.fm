@@ -1,0 +1,70 @@
+#+build linux, windows, darwin
+#module browser
+
+#import "std:collections"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+#import "wb:page"
+
+@(test)
+clipboard_offscreen_read_keeps_window_and_checks_registration :: proc(t: ^testing.T) {
+	app := test_app(t)
+	owner, other: Browser_Window
+	OWNER_ID :: 1 // The original window has its own reply stream.
+	OTHER_ID :: 2 // Switching windows must not change the stored owner ID.
+	WINDOW_SIZE :: [1, 1] // Clipboard requests need no visible surface.
+	owner.id, other.id = OWNER_ID, OTHER_ID
+	owner.win = platform.open_window_offscreen("clipboard origin", WINDOW_SIZE)
+	other.win = platform.open_window_offscreen("clipboard other window", WINDOW_SIZE)
+	defer { platform.destroy_window(other.win); platform.destroy_window(owner.win) }
+	if !testing.expect(t, owner.win != nil && other.win != nil &&
+		platform.is_offscreen(owner.win) && platform.is_offscreen(other.win)) do return
+	_ = collections.append(&app.windows, &owner)
+	_ = collections.append(&app.windows, &other)
+	app.active = &owner
+	defer { app.active = nil; collections.destroy(&app.windows) }
+	WORKER_COUNT :: 1 // The clipboard queue requires a pool even while a read waits behind a ticket.
+	host.blocking_init(&app.blocking, &app.loop, WORKER_COUNT)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	scope := base.scope_make("offscreen clipboard")
+	defer base.scope_close(scope)
+	EXTENSION_ID :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // A valid extension origin with no installed extension.
+	ADDRESS :: "chrome-extension://" + EXTENSION_ID + "/offscreen.html"
+	app.loader.loop = &app.loop
+	tab := tab_new_bare(app, nil, ADDRESS)
+	defer tab_bare_free(app, tab)
+	document := page.page_create(&app.loop, &app.loader, &settings, scope, ADDRESS)
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	_ = collections.set(&app.ext.offscreen, EXTENSION_ID, tab)
+	defer collections.destroy(&app.ext.offscreen)
+
+	// An older ticket lets the test switch windows before the read is eligible for native submission.
+	older := clipboard_order_reserve(app, owner.win, editor = true)
+	if !testing.expect(t, older != 0) do return
+	promise := page.promise_create(document, 0)
+	if !testing.expect(t, clipboard_js_request(document, promise, false, ""), "Reserve a read for the windowless tab") do return
+	job: ^Clipboard_Work
+
+	for &request in app.clipboard_workers.jobs {
+		if request.phase == .Ready && request.target.promise == promise { job = &request; break }
+	}
+
+	if !testing.expect(t, job != nil) do return
+	app.active = &other
+	testing.expect_value(t, job.window, owner.id)
+	testing.expect(t, clipboard_document(app, &owner, job.target) == document)
+
+	// Keep the document alive so its promise can receive the rejection after the registration is gone.
+	collections.remove(&app.ext.offscreen, EXTENSION_ID)
+	clipboard_order_release(app, older)
+	clipboard_advance(app)
+	testing.expect_value(t, page.promise_get(document, promise).state, page.Promise_State.Rejected)
+	testing.expect_value(t, owner.clipboard.awaiting, 0)
+	testing.expect_value(t, other.clipboard.awaiting, 0)
+}

@@ -7,6 +7,7 @@ fmt :: #import "std:format"
 #import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
+crash :: #import "trame:crash"
 
 // The slow-report tests need only one watchdog tick before a warning is due.
 @(private = "file") WATCHDOG_WARN_MS :: 1
@@ -130,10 +131,18 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 	// Leave time for the reporter to enter the fixture's logger before the force deadline.
 	FORCE_MS :: 500
 	LOGGER_ENTERED :: "logger-entered"
+	SESSION_MODE :: "open-session"
 	if mode, child := os.lookup_env(CHILD_MODE_KEY, context.temp_allocator); child {
 		if mode == "overlap" {
 			shutdown_overlap_probe(t, CHILD_TIMEOUT)
 			return
+		}
+		if mode == SESSION_MODE {
+			// Keep the marker in the parent's private working directory.
+			_ = crash.install({program = "watchdog test", report_dir = "."})
+			crash.begin_session()
+			marker := crash.session_file(u64(os.pid()), context.temp_allocator)
+			if !testing.expect(t, os.exists(marker), "the session marker exists before the watchdog starts") do return
 		}
 		logger_entered: Host_Test_Event
 		push_context (logger = mode == "logger" ?log.logger_make(proc(data: rawptr, call: log.Logger_Mode, _: log.Level, _: string, _: []log.Field, _: Source_Place) -> bool {
@@ -160,11 +169,10 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, path_error, os.Error.None) do return
 	directory, directory_error := os.make_directory_temp("", "wren-shutdown-child-*", context.temp_allocator)
 	if !testing.expect_value(t, directory_error, os.Error.None) do return
-	defer _ = os.remove(directory)
+	defer _ = os.remove_all(directory)
 	logger_marker := fmt.temp("{}/{}", directory, LOGGER_ENTERED)
-	defer _ = os.remove(logger_marker)
 
-	for mode in ([]string { "early", "threads", "logger", "overlap" }) {
+	for mode in ([]string { "early", "threads", "logger", "overlap", SESSION_MODE }) {
 		child, spawn_error := os.process_start({
 				command     = {executable},
 				working_dir = directory,
@@ -185,6 +193,11 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 		EXPECTED_TIMEOUT_STATUS :: 124
 		expected := mode == "overlap" ?0: EXPECTED_TIMEOUT_STATUS
 		testing.expectf(t, status.exited && status.exit_code == expected, "watchdog child {} exited with {}", mode, status.exit_code)
+		if mode == SESSION_MODE {
+			marker      := fmt.temp("{}/{}", directory, crash.session_file(u64(status.pid), context.temp_allocator))
+			data, error := os.read_entire_file(marker, context.temp_allocator)
+			testing.expect(t, error == .None && strings.contains(string(data), fmt.temp("pid: {}\n", status.pid)), "forced exit leaves the child's session marker")
+		}
 	}
 
 	testing.expect(t, os.exists(logger_marker), "the logger stalled during shutdown")

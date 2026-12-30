@@ -41,6 +41,7 @@ darwin_link_uses_arm64_archives_and_frameworks :: proc(test: ^testing.T) {
 	for required in ([]string {
 			"build/native/darwin-arm64/libwren_native.a", "build/lexbor/darwin-arm64/liblexbor.a",
 			"-mmacosx-version-min=13.0", "-Wl,-stack_size,0x4000000", "-Wl,-export_dynamic", "-framework AppKit", "-framework Metal",
+			"-framework CoreMedia", "-framework CoreVideo", "-framework VideoToolbox",
 			"-framework AudioToolbox", "-framework AudioUnit", "-framework CoreAudio", "-framework Security",
 			"-framework SystemConfiguration",
 		}) {

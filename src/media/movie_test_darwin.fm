@@ -1,0 +1,222 @@
+#+build darwin
+#module media
+
+#import "std:collections"
+#import "std:testing"
+
+@(private = "file") MOVIE_CHROMA_STEP :: 2 // Each 4:2:0 UV pair covers two luma columns and rows.
+@(private = "file") MOVIE_P010_SHIFT :: 6 // Ten significant bits occupy the high bits of each 16-bit word.
+@(private = "file") MOVIE_BT709_PRIMARIES :: u8(1) // ITU-T H.273 assigns code point 1 to BT.709.
+
+@(private = "file")
+movie_check_pixels :: proc(t: ^testing.T, video: Movie_Fixture, frame: ^Video_Frame, number: int) {
+	// FFmpeg decodes AVC clip's 12 macroblock rows to 180 visible lines.
+	// The HEVC conformance window crops four lines from its 184-line coded picture.
+	coded_height := video.height
+	AVC_BLOCK_LINES :: 16 // AVC macroblock height in luma samples.
+	HEVC_BOTTOM_CROP :: 4 // Lines hidden by the conformance window of both HEVC samples.
+	if video.name == MOVIE_CLIP.name { coded_height = (video.height + AVC_BLOCK_LINES - 1) / AVC_BLOCK_LINES * AVC_BLOCK_LINES }
+	if video.codec == .HEVC { coded_height += HEVC_BOTTOM_CROP }
+	if !testing.expect(t, frame.surface[0] == video.width &&
+		(frame.surface[1] == video.height || frame.surface[1] == coded_height),
+		"native surface is either coded or already cropped") do return
+	if !testing.expect(t, frame.width == video.width && frame.height == video.height && frame.crop == {},
+		"these fixtures crop only at the bottom, when needed") do return
+	testing.expect(t, frame.gpu_texture == nil && frame.release != nil, "the caller owns CPU planes")
+	testing.expect(t, !frame.color.full_range, "video-range samples")
+	if video.name != MOVIE_CLIP.name {
+		testing.expect(t, frame.color.known && frame.color.coeffs == .BT709, "quadrant fixtures signal a BT.709 matrix")
+	}
+	if video.codec == .HEVC {
+		testing.expect_value(t, frame.color.primaries, MOVIE_BT709_PRIMARIES)
+		testing.expect_value(t, frame.color.transfer, Transfer.SDR)
+	}
+
+	format, component_bytes := Pixel_Format.NV12, size_of(u8)
+	// Allow two 8-bit codes for decoder rounding, or the same interval on the 10-bit scale.
+	ROUNDING_TOLERANCE :: 2
+	tolerance := ROUNDING_TOLERANCE
+	if video.depth == PIXEL_BUFFER_P010_DEPTH {
+		format, component_bytes = .P010, size_of(u16)
+		tolerance <<= PIXEL_BUFFER_P010_DEPTH - PIXEL_BUFFER_NV12_DEPTH
+	}
+	if !testing.expect_value(t, frame.format, format) do return
+	row_bytes := frame.surface[0] * component_bytes // Even widths give the same tight byte stride in Y and UV.
+	uv_rows   := frame.surface[1] / MOVIE_CHROMA_STEP
+	if !testing.expect(t, frame.strides == [3]int { row_bytes, row_bytes, 0 } &&
+		len(frame.planes[0]) == row_bytes * frame.surface[1] &&
+		len(frame.planes[1]) == row_bytes * uv_rows && len(frame.planes[2]) == 0,
+		"tight luma and interleaved chroma planes") do return
+	pair_bytes := MOVIE_CHROMA_STEP * component_bytes
+	if format == .P010 {
+		testing.expect(t, uintptr(raw_data(frame.planes[1])) % uintptr(pair_bytes) == 0, "UV pairs are word-pair aligned")
+	}
+
+	// Probe the centres of the four quadrants, on even luma coordinates for the UV grid.
+	QUARTERS :: 4 // Each quadrant centre is one quarter of an axis from its nearest edge.
+	left, top     := video.width / QUARTERS, video.height / QUARTERS
+	right, bottom := video.width - left, video.height - top
+	top    -= top % MOVIE_CHROMA_STEP
+	bottom -= bottom % MOVIE_CHROMA_STEP
+	points := [4][2]int {{left, top}, {right, top}, {left, bottom}, {right, bottom}}
+	// FFmpeg raw NV12/P010, in Y, Cb, Cr order. The flat quadrants are constant at these probes.
+	expected := [4][3]int {{63, 102, 240}, {173, 42, 26}, {32, 240, 118}, {235, 128, 128}}
+	if format == .P010 {
+		expected = {{250, 409, 960}, {691, 168, 105}, {127, 960, 471}, {940, 512, 512}}
+	}
+	if video.name == MOVIE_CLIP.name {
+		// Clip is moving test video. Sample its first picture and its final two pictures after drain.
+		switch number {
+		case 0: expected = {{144, 53, 35}, {106, 202, 222}, {128, 127, 124}, {131, 165, 107}}
+		case MOVIE_CLIP.frames - 2: expected = {{144, 54, 34}, {108, 195, 214}, {126, 128, 128}, {129, 163, 153}}
+		case MOVIE_CLIP.frames - 1: expected = {{144, 54, 34}, {109, 195, 214}, {126, 128, 128}, {129, 171, 140}}
+		case: return
+		}
+	}
+
+	for point, index in points {
+		x, y   := frame.crop[0] + point[0], frame.crop[1] + point[1]
+		luma   := y * frame.strides[0] + x * component_bytes
+		chroma := (y / MOVIE_CHROMA_STEP) * frame.strides[1] + (x / MOVIE_CHROMA_STEP) * pair_bytes
+		values: [3]int
+		if format == .NV12 {
+			values = {int(frame.planes[0][luma]), int(frame.planes[1][chroma]), int(frame.planes[1][chroma + component_bytes])}
+		} else {
+			words := [3]u32 {le16(frame.planes[0], luma), le16(frame.planes[1], chroma), le16(frame.planes[1], chroma + component_bytes)}
+
+			for word, channel in words {
+				testing.expect(t, word & ((1 << MOVIE_P010_SHIFT) - 1) == 0, "P010 has zero padding bits")
+				values[channel] = int(word >> MOVIE_P010_SHIFT)
+			}
+		}
+
+		for value, channel in values {
+			reference := expected[index][channel]
+			testing.expectf(t, abs(value - reference) <= tolerance,
+				"{} frame {} at ({}, {}), YUV component {}: got {}, expected {}", video.name, number, x, y, channel, value, reference)
+		}
+	}
+}
+
+// Feed without pulling until the decoder refuses a sample. The returned index still needs to be fed.
+@(private = "file")
+movie_fill_queue :: proc(t: ^testing.T, decoder: ^Video_Decoder, samples: []Sample, shift: Time) -> int {
+	for sample, index in samples {
+		coded     := sample
+		coded.pts += shift
+		coded.dts += shift
+		if !decoder.push(decoder, &coded) {
+			if testing.expect(t, index > 0, "backpressure follows accepted input") do return index
+			return -1
+		}
+	}
+
+	testing.expect(t, false, "a full presentation queue must refuse another sample")
+	return -1
+}
+
+@(private = "file")
+movie_pull :: proc(t: ^testing.T, decoder: ^Video_Decoder, video: Movie_Fixture, rotation: int,
+	received: ^int, retained: ^Video_Frame) -> bool {
+	for {
+		frame: Video_Frame
+		defer frame_release(&frame)
+		result := decoder.pull(decoder, &frame)
+		if result == .Need_Input do return true
+		if !testing.expect_value(t, result, Pull_Result.Frame) do return false
+		number := received^
+		if !testing.expect(t, number < video.frames, "decoder emitted too many pictures") do return false
+		testing.expect_value(t, frame.pts, time_from_ticks(i64(number), video.rate))
+		testing.expect_value(t, frame.duration, time_from_ticks(1, video.rate))
+		testing.expect_value(t, frame.rotation, rotation)
+		movie_check_pixels(t, video, &frame, number)
+		if number == 0 {
+			retained^ = frame
+			frame     = {}
+		}
+		received^ += 1
+	}
+}
+
+@(private = "file")
+movie_decode :: proc(t: ^testing.T, video: Movie_Fixture, rotation := 0) {
+	captured: Collected
+	defer collected_free(&captured)
+	index, ok := movie_collect(t, video, &captured)
+	if !ok do return
+
+	track := &captured.tracks.data[index]
+	// The fixtures are upright on disk. A rotated track must keep the original plane geometry.
+	track.rotation = rotation
+	decoder       := backend_video_decoder(track^, true)
+	if !testing.expect(t, decoder != nil, video.name) do return
+	defer if decoder != nil { decoder.destroy(decoder) }
+
+	invalid       := track^
+	invalid.config = []u8 {1} // A version byte alone cannot carry the codec's parameter sets.
+	rejected      := backend_video_decoder(invalid, true)
+	if !testing.expect(t, rejected == nil, "truncated codec configuration must not open") { rejected.destroy(rejected) }
+
+	// The collector owns this copy. Invalidate its bytes before release to expose borrowed parameter views.
+	for &byte in track.config { byte = 0 }
+
+	track_destroy(track)
+
+	samples := collections.to_slice(&captured.samples.data[index])
+	// Put queued seek debris beyond the real clip so it cannot match any legitimate output PTS.
+	shift := time_from_ticks(i64(video.frames), video.rate)
+	if movie_fill_queue(t, decoder, samples, shift) < 0 do return
+	decoder.flush(decoder)
+	empty: Video_Frame
+	defer frame_release(&empty)
+	if !testing.expect_value(t, decoder.pull(decoder, &empty), Pull_Result.Need_Input) do return
+
+	retry := movie_fill_queue(t, decoder, samples, 0) // The first sample is the keyframe again.
+	if retry < 0 do return
+	received: int
+	retained: Video_Frame
+	defer frame_release(&retained)
+	if !movie_pull(t, decoder, video, rotation, &received, &retained) do return
+	if !testing.expect(t, received > 0, "a refused push implies ready output") do return
+
+	for sample in samples[retry:] {
+		coded := sample
+		// Once ready output is taken, the decoder must accept the same refused sample without losing it.
+		if !testing.expect(t, decoder.push(decoder, &coded), "push after pulling to Need_Input") do return
+		if !movie_pull(t, decoder, video, rotation, &received, &retained) do return
+	}
+
+	// The bounded reorder queue must still hold the delayed tail when the last push completes.
+	if !testing.expect(t, received < video.frames, "reordered tail must wait for drain") do return
+	decoder.drain(decoder)
+	if !movie_pull(t, decoder, video, rotation, &received, &retained) do return
+	testing.expect_value(t, received, video.frames)
+
+	decoder.flush(decoder)
+	bad     := samples[0]
+	bad.data = bad.data[:1] // One byte truncates the four-byte NAL length in these samples.
+	_        = decoder.push(decoder, &bad)
+	failed: Video_Frame
+	defer frame_release(&failed)
+	testing.expect_value(t, decoder.pull(decoder, &failed), Pull_Result.Error)
+
+	decoder.destroy(decoder)
+	decoder = nil
+	testing.expect_value(t, retained.pts, Time(0))
+	movie_check_pixels(t, video, &retained, 0)
+}
+
+@(test)
+media_movie_h264_main :: proc(t: ^testing.T) { movie_decode(t, MOVIE_CLIP) }
+
+@(test)
+media_movie_h264_high :: proc(t: ^testing.T) {
+	quarter_turn :: 90 // Use a nonzero clockwise rotation to exercise propagation from the captured track.
+	movie_decode(t, MOVIE_QUAD, quarter_turn)
+}
+
+@(test)
+media_movie_hevc_main :: proc(t: ^testing.T) { movie_decode(t, MOVIE_HEVC) }
+
+@(test)
+media_movie_hevc_main10 :: proc(t: ^testing.T) { movie_decode(t, MOVIE_HEVC10) }

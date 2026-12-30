@@ -1,0 +1,153 @@
+#+build darwin
+#module media
+
+#import "std:memory"
+#import "std:testing"
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
+	CMBlockBufferCopyDataBytes :: proc(block: rawptr, offset, length: uint, destination: rawptr) -> i32 ---
+	CMSampleBufferGetDataBuffer :: proc(sample: rawptr) -> rawptr ---
+	CMSampleBufferGetSampleTimingInfo :: proc(sample: rawptr, index: int, timing: ^Picture_Timing) -> i32 ---
+}
+
+// Offsets and lengths in clip.mp4's avcC: the sole SPS starts at byte 559.
+// Its 25 bytes precede the PPS count, the PPS length and the five PPS bytes.
+@(private = "file")
+CLIP_SPS_START :: 559
+@(private = "file")
+CLIP_SPS_SIZE :: 25
+@(private = "file")
+CLIP_PPS_START :: 587
+@(private = "file")
+CLIP_PPS_SIZE :: 5
+@(private = "file")
+// The avcC lengthSizeMinusOne is 3, so access units use a four-byte length.
+CLIP_LENGTH_SIZE :: 4
+@(private = "file")
+// The first video stco and stsz entries locate the complete IDR access unit.
+CLIP_IDR_START :: 4330
+@(private = "file")
+CLIP_IDR_SIZE :: 3494
+@(private = "file")
+// The avc1 sample entry records a 320 by 180 H.264 track. This fixture uses 8-bit 4:2:0.
+CLIP_TRACK :: Track {kind = .Video, codec = .H264, width = 320, height = 180, bit_depth = 8}
+@(private = "file")
+// The SPS codes twelve 16-line H.264 macroblocks vertically, then crops to 180.
+CLIP_CODED_HEIGHT :: 12 * 16
+@(private = "file")
+// CVPixelBuffer.h calls the fixture's video-range, 8-bit biplanar FourCC '420v'.
+CLIP_PIXEL_FORMAT :: u32(0x34323076)
+@(private = "file")
+// The video mdhd uses 12,288 ticks per second. The first stts delta is 512 ticks.
+// The edit list places the first picture at PTS zero and its DTS two deltas earlier.
+CLIP_TIMESCALE :: 12_288
+@(private = "file")
+CLIP_FRAME_TICKS :: 512
+@(private = "file")
+CLIP_FIRST_DECODE_TICKS :: -2 * CLIP_FRAME_TICKS
+
+@(private = "file")
+picture_clip_open :: proc(t: ^testing.T, data: []u8, session: ^Picture_Session, sample: ^Sample) -> bool {
+	if !testing.expect(t, len(data) >= CLIP_IDR_START + CLIP_IDR_SIZE, "clip.mp4 lacks the initial access unit") do return false
+	sps        := data[CLIP_SPS_START:CLIP_SPS_START + CLIP_SPS_SIZE]
+	pps        := data[CLIP_PPS_START:CLIP_PPS_START + CLIP_PPS_SIZE]
+	parameters := []rawptr {raw_data(sps), raw_data(pps)}
+	sizes      := []int {len(sps), len(pps)}
+	track      := CLIP_TRACK
+	sample^ = {
+		data     = data[CLIP_IDR_START:CLIP_IDR_START + CLIP_IDR_SIZE],
+		pts      = 0, // The first presented picture marks the start of the clip.
+		dts      = time_from_ticks(CLIP_FIRST_DECODE_TICKS, CLIP_TIMESCALE),
+		duration = time_from_ticks(CLIP_FRAME_TICKS, CLIP_TIMESCALE),
+		flags    = {.Keyframe},
+	}
+	return testing.expect(t, picture_session_open(session, &track, parameters, sizes, CLIP_LENGTH_SIZE, track.bit_depth, true), "open H.264 session")
+}
+
+@(test)
+media_picture_session_decodes_clip :: proc(t: ^testing.T) {
+	data := fixture("clip.mp4")
+	defer memory.free(data, context.allocator)
+	session: Picture_Session
+	defer picture_session_close(&session)
+	sample: Sample
+	if !picture_clip_open(t, data, &session, &sample) do return
+
+	empty: Sample
+	empty_buffer, empty_ok := picture_session_decode(&session, &empty)
+	defer picture_buffer_release(empty_buffer)
+	testing.expect(t, !empty_ok && empty_buffer == nil, "empty input is an error, not a dropped picture")
+
+	buffer, ok := picture_session_decode(&session, &sample)
+	defer picture_buffer_release(buffer)
+	if !testing.expect(t, ok && buffer != nil, "the first keyframe produces a pixel buffer") do return
+
+	picture_session_close(&session)
+	testing.expect(t, session.decoder == nil && session.format == nil && !session.hardware, "close clears the session")
+	// The output reference belongs to the caller even after session invalidation.
+	testing.expect_value(t, CVPixelBufferGetWidth(buffer), uint(CLIP_TRACK.width))
+	height := CVPixelBufferGetHeight(buffer)
+	testing.expect(t, height == uint(CLIP_TRACK.height) || height == CLIP_CODED_HEIGHT, "height matches the clip with or without SPS cropping")
+	// The parameter sets do not declare full range, so the requested format is '420v'.
+	testing.expect_value(t, CVPixelBufferGetPixelFormatType(buffer), CLIP_PIXEL_FORMAT)
+	cold_buffer, cold_ok := picture_session_decode(&session, &sample)
+	defer picture_buffer_release(cold_buffer)
+	testing.expect(t, !cold_ok && cold_buffer == nil, "a closed session refuses input")
+}
+
+@(test)
+media_picture_session_owns_timed_sample :: proc(t: ^testing.T) {
+	data := fixture("clip.mp4")
+	defer memory.free(data, context.allocator)
+	session: Picture_Session
+	defer picture_session_close(&session)
+	sample: Sample
+	if !picture_clip_open(t, data, &session, &sample) do return
+
+	coded := picture_coded_sample(session.format, &sample)
+	if !testing.expect(t, coded != nil, "create a timed CoreMedia sample") do return
+	defer CFRelease(coded)
+	timing: Picture_Timing
+	// The access unit is the only sample, at index zero. OSStatus zero means success.
+	if !testing.expect_value(t, CMSampleBufferGetSampleTimingInfo(coded, 0, &timing), i32(0)) do return
+	testing.expect_value(t, timing.presentation.value, i64(sample.pts))
+	testing.expect_value(t, timing.decode.value, i64(sample.dts))
+	testing.expect_value(t, timing.duration.value, i64(sample.duration))
+	testing.expect_value(t, timing.presentation.timescale, i32(NS_PER_S))
+	testing.expect_value(t, timing.decode.timescale, i32(NS_PER_S))
+	testing.expect_value(t, timing.duration.timescale, i32(NS_PER_S))
+
+	block := CMSampleBufferGetDataBuffer(coded)
+	if !testing.expect(t, block != nil, "the native sample owns a block buffer") do return
+	// Change the first byte of the input's NAL length to distinguish original and borrowed storage.
+	original      := sample.data[0]
+	sample.data[0] = ~original
+	copied: u8
+	status := CMBlockBufferCopyDataBytes(block, 0, size_of(u8), &copied)
+	testing.expect_value(t, status, i32(0))
+	testing.expect_value(t, copied, original)
+}
+
+@(test)
+media_picture_session_rejects_invalid_configuration :: proc(t: ^testing.T) {
+	data := fixture("clip.mp4")
+	defer memory.free(data, context.allocator)
+	if !testing.expect(t, len(data) >= CLIP_PPS_START + CLIP_PPS_SIZE, "clip.mp4 lacks parameter sets") do return
+	parameters := []rawptr {raw_data(data[CLIP_SPS_START:]), raw_data(data[CLIP_PPS_START:])}
+	sizes      := []int {CLIP_SPS_SIZE, CLIP_PPS_SIZE}
+	track      := CLIP_TRACK
+	session: Picture_Session
+	defer picture_session_close(&session)
+
+	// CoreMedia accepts 1, 2 and 4, so a three-byte NAL length cannot open.
+	UNSUPPORTED_LENGTH_SIZE :: 3
+	testing.expect(t, !picture_session_open(&session, &track, parameters, sizes, UNSUPPORTED_LENGTH_SIZE, track.bit_depth, false))
+	// The session does not convert 12-bit input to either supported biplanar depth.
+	UNSUPPORTED_DEPTH :: 12
+	testing.expect(t, !picture_session_open(&session, &track, parameters, sizes, CLIP_LENGTH_SIZE, UNSUPPORTED_DEPTH, false))
+	testing.expect(t, !picture_session_open(&session, &track, parameters, sizes[:1], CLIP_LENGTH_SIZE, track.bit_depth, false))
+	track.width = PIXEL_BUFFER_MAX_SIDE + 1
+	testing.expect(t, !picture_session_open(&session, &track, parameters, sizes, CLIP_LENGTH_SIZE, track.bit_depth, false))
+	testing.expect(t, session.decoder == nil && session.format == nil && !session.hardware, "a rejected configuration leaves no session")
+}

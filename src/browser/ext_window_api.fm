@@ -62,10 +62,10 @@ ext_is_offscreen_tab :: proc(app: ^App, t: ^Tab) -> bool {
 	return false
 }
 
-ext_offscreen_page :: proc(app: ^App, p: ^page.Page) -> bool {
-	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.page == p do return true }
-
-	return false
+ext_offscreen_tab :: proc(app: ^App, p: ^page.Page) -> ^Tab {
+	tab, found := collections.get(&app.ext.offscreen, p.env.origin.host)
+	if found && tab.page == p do return tab
+	return nil
 }
 
 ext_window_info :: proc(app: ^App, w: ^Browser_Window) -> page.Ext_Window_Info {

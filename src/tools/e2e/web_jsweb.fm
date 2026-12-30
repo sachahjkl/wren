@@ -513,6 +513,24 @@ jsweb_storage_event :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	section_begin(t)
 	defer section_end()
+	// Guest startup must not pump the loop and publish storage by chance.
+	world.settings.js_load.pump_slice_ms = 0
+	storage := storage_world()
+	// A separate loopback origin has no area left in memory by earlier scenarios.
+	FIRST_ADDRESS :: "http://127.0.0.2/first-storage"
+	first := page_make(t, "first-storage", FIRST_ADDRESS)
+	page.set_embedder(first.p, {.storage})
+	page_load(first, `<!doctype html><script>
+		try {
+			localStorage.setItem("first", "ready");
+			wrenTest.check(localStorage.getItem("first") === "ready", "first inline script can write and read localStorage");
+		} finally {
+			wrenTest.done();
+		}
+	</script>`)
+	wait_done(first)
+	close_page(first, min_checks = 1, script_ends = true)
+
 	listener := open(t, "storage_listener")
 	wait_note(listener, "LISTENING")
 	writer := open(t, "storage")

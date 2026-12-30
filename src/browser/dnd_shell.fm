@@ -141,10 +141,11 @@ dnd_target_enable :: proc(w: ^platform.Window) -> bool {
 	return true
 }
 
-// Start-up (local_paths.odin's drop_files_init): the window becomes a drop target, unless elevated.
+// The elevation guard applies to native targets only. Trame needs a local target to queue offscreen offers.
 dnd_init :: proc(app: ^App) {
-	if instance.is_elevated() || active_window(app).win == nil do return
-	app.dnd.ole = dnd_target_enable(active_window(app).win)
+	w := active_window(app).win
+	if w == nil || (!platform.is_offscreen(w) && instance.is_elevated()) do return
+	app.dnd.ole = dnd_target_enable(w)
 }
 
 // Another window of the browser (windows.odin) is a drop target too, as the first one is.

@@ -334,6 +334,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [demo-files.md](demo-files.md): local demo links and generated pages available at startup.
 - [remote-tooltip.md](remote-tooltip.md): channel path ownership for the status bar.
 - [infrastructure/remote-darwin.md](infrastructure/remote-darwin.md): local channel ownership and shutdown on macOS.
+- [infrastructure/remote-windows.md](infrastructure/remote-windows.md): Windows TCP admission and Winsock event ownership.
 - [infrastructure/native-darwin.md](infrastructure/native-darwin.md): Apple Silicon archives and the JavaScript engine image.
 - [infrastructure/macos-checks.md](infrastructure/macos-checks.md): separate checks for the GPU process, local page and installed window.
 - [infrastructure/installed-window.md](infrastructure/installed-window.md): the current document and chrome establish readiness for the installed window.
@@ -342,8 +343,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/idb-darwin.md](infrastructure/idb-darwin.md): positional I/O for IndexedDB files.
 - [infrastructure/helper-pipe-darwin.md](infrastructure/helper-pipe-darwin.md): broken pipe handling for a helper process.
 - [infrastructure/e2e-darwin.md](infrastructure/e2e-darwin.md): local page, script, font and Metal pixel checks.
+- [infrastructure/e2e-windows-plan.md](infrastructure/e2e-windows-plan.md): Windows step coverage and page pixel scenario filters.
 - [infrastructure/formula-runtime.md](infrastructure/formula-runtime.md): typed style values, shared defaults and completed work.
-- [infrastructure/media-darwin.md](infrastructure/media-darwin.md): software video decoders and CoreAudio output.
+- [infrastructure/media-darwin.md](infrastructure/media-darwin.md): VideoToolbox, picture order, Metal input planes and CoreAudio output.
 - [infrastructure/media-windows.md](infrastructure/media-windows.md): Media Foundation interface receivers.
 - [infrastructure/opus-channels.md](infrastructure/opus-channels.md): Opus channel mapping, output order and seek state.
 - [infrastructure/page-darwin.md](infrastructure/page-darwin.md): route availability and local file truncation.

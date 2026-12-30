@@ -819,28 +819,39 @@ admit :: proc(s: ^Scheduler) {
 	}
 }
 
+command_test_filter :: proc(command: Command) -> (filter, why: string) {
+	names, why := declared_tests(command.tests_of)
+	if why != "" do return "", why
+
+	if len(command.only) > 0 {
+		for name in command.only {
+			if !slice.contains(collections.to_slice(&names), name) {
+				why = fmt.temp("{} declares no test {}", command.tests_of, name)
+			}
+		}
+
+		if why != "" do return "", why
+
+		collections.clear(&names)
+		_ = collections.append_slice(&names, command.only)
+	}
+	if command.also != "" { _ = collections.append(&names, command.also) }
+	return fmt.to_string("-tests:{}", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else "")), ""
+}
+
 // Starts the action the step is at; an action that cannot start has failed.
 start_action :: proc(s: ^Scheduler, r: ^Step_Run) {
 	switch a in r.step.actions[r.action] {
 	case Command:
 		argv := a.argv
 		if a.tests_of != "" {
-			names, why := declared_tests(a.tests_of)
-			if why == "" && len(a.only) > 0 {
-				for name in a.only {
-					if !slice.contains(collections.to_slice(&names), name) { why = fmt.temp("{} declares no test {}", a.tests_of, name) }
-				}
-
-				collections.clear(&names)
-				_ = collections.append_slice(&names, a.only)
-			}
+			filter, why := command_test_filter(a)
 			if why != "" {
 				tooling.append_text(r.log, fmt.temp("{}\n", why))
 				action_ended(s, r, false)
 				return
 			}
-			if a.also != "" { _ = collections.append(&names, a.also) }
-			argv = join(a.argv, {fmt.to_string("-tests:{}", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else ""))})
+			argv = join(a.argv, {filter})
 		}
 		r.offset    = tooling.file_size(r.log)
 		spawn_argv := (slice.clone(argv, context.temp_allocator) or_else nil)

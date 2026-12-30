@@ -58,6 +58,10 @@ open :: proc(t: ^testing.T, address, tab_key: string, storage: ^page.Storage_Man
 	page.set_embedder(pr.p, {navigate = e != nil ?navigate_hook: nil, user = e, session = e != nil ? & e.session: nil, .tab_key, .storage})
 	image, err := os.read_entire_file(GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the guest")
+	if storage != nil {
+		// Direct Wasm guests do not go through document publication.
+		wait_until(t, "the origin's storage read", pr.p, proc(p: ^page.Page) -> bool { return !page.storage_loading(p) })
+	}
 	loaded: bool
 	message: string
 	inst, loaded, message = page.load_module(pr.p, image, "webapitest")

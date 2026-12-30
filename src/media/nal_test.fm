@@ -1,0 +1,318 @@
+#module media
+
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+
+@(private = "file")
+nal_test_config :: proc(t: ^testing.T, name: string, captured: ^Collected) -> bool {
+	data := fixture(name)
+	defer memory.free(data, context.allocator)
+	if !testing.expect(t, len(data) > 0, "missing video fixture") do return false
+	demuxer: Mp4_Demuxer
+	mp4_init(&demuxer, collector(captured))
+	defer mp4_destroy(&demuxer)
+	return testing.expect_value(t, mp4_feed(&demuxer, data), Parse_Error.None) &&
+	testing.expect(t, captured.tracks.count > 0 && captured.tracks.data[0].codec == .H264)
+}
+
+@(test)
+media_nal_playback_profiles :: proc(t: ^testing.T) {
+	// Baseline, Main, High and HEVC Main/Main 10. The last HEVC example declares Main compatibility.
+	for name in ([]string { "avc1", "avc3", "avc1.42E01E", "avc3.4d401e", "avc1.64001f",
+			"hvc1", "hev1", "hvc1.1.6.L93.B0", "hev1.2.4.H153.B0", "hvc1.4.2.L120.90.00"}) {
+		testing.expectf(t, nal_codec_string_supported(name), "playback accepts {}", name)
+	}
+
+	// Unknown profiles and levels, reserved AVC bits, invalid fields, interlaced HEVC and excess constraints.
+	for name in ([]string { "avc1.", "avc3.42", "avc1.42031E", "avc1.7a001f", "avc1.6400zz", "avc1.6400ff",
+			"hvc1x", "hev1.", "hev1.A1.6.L93", "hvc1.4.0.L120", "hvc1.1.100000000.L93",
+			"hvc1.1.6.L99", "hvc1.1.6.H93", "hev1.2.4.L153.40", "hev1.2.4.L153.",
+			"hev1.2.4.L153.100", "hvc1.1.6.L93.90.0.0.0.0.0.0"}) {
+		testing.expectf(t, !nal_codec_string_supported(name), "playback rejects {}", name)
+	}
+}
+
+@(test)
+media_nal_avc_parameter_sets :: proc(t: ^testing.T) {
+	names    := ["clip.mp4", "quad.mp4"]
+	profiles := [2]u8 {NAL_AVC_MAIN, NAL_AVC_HIGH}
+	// Both checked-in clips have 8-bit 4:2:0 and up to two reordered pictures in VUI.
+	expected_depth :: 8
+	expected_reorder :: 2
+
+	for name, index in names {
+		captured: Collected
+		defer collected_free(&captured)
+		if !nal_test_config(t, name, &captured) do continue
+		track := captured.tracks.data[0]
+		record: Nal_Record
+		if !testing.expect(t, nal_record(track, &record), name) do continue
+		testing.expect_value(t, track.config[1], profiles[index])
+		testing.expect_value(t, record.bit_depth, expected_depth)
+		testing.expect_value(t, record.reorder, expected_reorder)
+		testing.expect_value(t, record.count, 2) // One SPS and one PPS.
+		sps_offset :: NAL_AVCC_HEADER_SIZE + 2 // The SPS follows a two-byte size.
+		testing.expect(t, record.parameters[0] == rawptr(&track.config[sps_offset]), "borrow the complete SPS after its length")
+		samples := collections.to_slice(&captured.samples.data[0])
+		testing.expect(t, len(samples) > 0)
+
+		for sample in samples { testing.expect(t, nal_sample_valid(&record, sample.data), name) }
+	}
+}
+
+@(test)
+media_nal_avc_inferred_order_and_multiple_sets :: proc(t: ^testing.T) {
+	// Two progressive 352x288 Main SPS units without VUI: 22 * 18 macroblocks.
+	// Level 1.1 permits 900 DPB macroblocks, so floor(900 / 396) is two pictures.
+	// SPS IDs 0 and 1 have a PPS each. The PPS units come from libx264 configurations for those IDs.
+	config := []u8 {
+		0x01, NAL_AVC_MAIN, 0x00, 0x0b, 0xff, 0xe2,
+		0, 8, 0x67, NAL_AVC_MAIN, 0x00, 0x0b, 0xf4, 0x0b, 0x04, 0xb2,
+		0, 9, 0x67, NAL_AVC_MAIN, 0x00, 0x0b, 0x5d, 0x02, 0xc1, 0x2c, 0x80,
+		2, 0, 5, 0x68, 0xeb, 0xe2, 0x4b, 0x20, 0, 5, 0x68, 0x4a, 0xbe, 0x3c, 0xb2,
+	}
+	track := Track {codec = .H264, .config}
+	record: Nal_Record
+	if !testing.expect(t, nal_record(track, &record)) do return
+	testing.expect_value(t, record.reorder, 2)
+	testing.expect_value(t, record.count, 4)
+	// At level 1b, constraint_set3_flag (bit 4) reduces MaxDpbMbs to 396.
+	sps_zero_constraint\ _byte :: 10
+	sps_one_constraint\  _byte :: 20
+	config[sps_zero_constraint_byte] = 0x10
+	config[sps_one_constraint_byte]  = 0x10
+	if !testing.expect(t, nal_record(track, &record)) do return
+	testing.expect_value(t, record.reorder, 1)
+	// Replace SPS 1 with a second valid SPS 0 at level 1.1 instead of level 1b.
+	first_sps :: 8
+	first_sps_size :: 8
+	second_sps :: first_sps + first_sps_size + 2
+	config[second_sps - 1] = first_sps_size
+	copy(config[second_sps:], config[first_sps:first_sps + first_sps_size])
+	config[sps_one_constraint_byte] = 0
+	copy(config[second_sps + first_sps_size:], config[second_sps + first_sps_size + 1:])
+	track.config = config[:len(config) - 1]
+	testing.expect(t, !nal_record(track, &record), "conflicting SPS ID")
+	testing.expect_value(t, record.count, 0)
+}
+
+@(test)
+media_nal_avc_config_rejections :: proc(t: ^testing.T) {
+	captured: Collected
+	defer collected_free(&captured)
+	if !nal_test_config(t, "quad.mp4", &captured) do return
+	track  := captured.tracks.data[0]
+	config := track.config
+	record: Nal_Record
+	// High-profile avcC has a four-byte extension here. The old form can end exactly before it.
+	extension_bytes :: 4
+
+	for size in 0..<len(config) {
+		short       := track
+		short.config = config[:size]
+		testing.expect_value(t, nal_record(short, &record), size == len(config) - extension_bytes)
+	}
+
+	version_byte :: 0
+	config[version_byte] = 2
+	testing.expect(t, !nal_record(track, &record), "unknown record version")
+	config[version_byte] = 1
+	// A zero size leaves the four-byte record value in effect. An explicit two conflicts.
+	track.nal_length_size = 0
+	testing.expect(t, nal_record(track, &record))
+	track.nal_length_size = 2
+	testing.expect(t, !nal_record(track, &record), "conflicting prefix length")
+	track.nal_length_size = 0
+	length_byte :: 4
+	config[length_byte] = 0xfe // Reserved 3-byte prefix (lengthSizeMinusOne = 2).
+	testing.expect(t, !nal_record(track, &record), "reserved prefix length")
+	config[length_byte] = 0xff
+	config[len(config) - extension_bytes] = 0xfe // 4:2:2 chroma_format_idc.
+	testing.expect(t, !nal_record(track, &record), "unsupported chroma")
+}
+
+@(test)
+media_nal_avc_in_band_parameters :: proc(t: ^testing.T) {
+	captured: Collected
+	defer collected_free(&captured)
+	if !nal_test_config(t, "clip.mp4", &captured) do return
+	track := captured.tracks.data[0]
+	track.nal_length_size = 0
+	record: Nal_Record
+	// avcC's lengthSizeMinusOne is at byte 4. The test SPS fits in a one-byte size.
+	length_byte :: 4
+
+	for prefix in ([3]int { 1, 2, 4 }) {
+		track.config[length_byte] = 0xfc | u8(prefix - 1)
+		if !testing.expect(t, nal_record(track, &record)) do continue
+		testing.expect_value(t, record.length_size, prefix)
+		size := record.sizes[0]
+		sps  := ([^]u8)(record.parameters[0])
+		buffer: [4 + 255 + 1]u8 // Largest prefix, largest one-byte unit and a surplus byte.
+		buffer[prefix - 1] = u8(size)
+		copy(buffer[prefix:prefix + size], sps[:size])
+		sample := buffer[:prefix + size]
+		testing.expect(t, nal_sample_valid(&record, sample), "repeat the configured SPS")
+		testing.expect(t, !nal_sample_valid(&record, sample[:len(sample) - 1]), "unit truncated")
+		testing.expect(t, !nal_sample_valid(&record, buffer[:len(sample) + 1]), "surplus byte or zero-length unit")
+		sample[len(sample) - 1] ~= 1
+		testing.expect(t, !nal_sample_valid(&record, sample), "changed SPS")
+		sample[prefix] |= 0x80 // forbidden_zero_bit
+		testing.expect(t, !nal_sample_valid(&record, sample), "invalid AVC header")
+		testing.expect(t, !nal_sample_valid(&record, buffer[:0]), "empty sample")
+	}
+}
+
+@(test)
+media_nal_hevc_record_and_samples :: proc(t: ^testing.T) {
+	// libx265 hvcC records for 128x96 4:2:0, bframes=2. Only parameter data, no coded pictures.
+	// The first record has a 23-byte header and three arrays with five prefix bytes each.
+	array_prefix :: 3 + 2 // Array header and unit length, when the array holds one unit.
+	vps\  _size :: 0x18
+	sps\  _size :: 0x29
+	pps\  _size :: 7
+	main\ _size :: NAL_HVCC_HEADER_SIZE + 3 * array_prefix + vps_size + sps_size + pps_size
+	main: [main_size]u8 = {
+		0x01, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 0x0f, 3,
+		0xa0, 0, 1, 0, 0x18, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e, 0x95, 0x90, 0x09,
+		0xa1, 0, 1, 0, 0x29, 0x42, 0x01, 0x01, 0x01, 0x60, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e,
+		0xa0, 0x10, 0x20, 0x61, 0x65, 0x95, 0x92, 0x49, 0x32, 0xbc, 0x05, 0xa0, 0x20, 0, 0, 3, 0, 0x20, 0, 0, 3, 0x01, 0x81,
+		0xa2, 0, 1, 0, 0x07, 0x44, 0x01, 0xc1, 0x72, 0xb4, 0x22, 0x40,
+	}
+	main10 := []u8 {
+		0x01, 0x02, 0x20, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0xf0, 0, 0xfc, 0xfd, 0xfa, 0xfa, 0, 0, 0x0f, 3,
+		0xa0, 0, 1, 0, 0x18, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x02, 0x20, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e, 0x95, 0x90, 0x09,
+		0xa1, 0, 1, 0, 0x2a, 0x42, 0x01, 0x01, 0x02, 0x20, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e,
+		0xa0, 0x10, 0x20, 0x61, 0x36, 0x59, 0x59, 0x24, 0x93, 0x2b, 0xc0, 0x5a, 0x02, 0, 0, 3, 0, 0x02, 0, 0, 3, 0, 0x18, 0x10,
+		0xa2, 0, 1, 0, 0x07, 0x44, 0x01, 0xc1, 0x72, 0xb4, 0x22, 0x40,
+	}
+	depths := [8, 10] // Main and Main 10 encode these depths in both hvcC and SPS.
+
+	for config, index in ([2][]u8 { main[:], main10 }) {
+		track := Track {codec = .HEVC, .config}
+		record: Nal_Record
+		if !testing.expect(t, nal_record(track, &record), "HEVC configuration") do continue
+		testing.expect_value(t, record.bit_depth, depths[index])
+		testing.expect_value(t, record.reorder, 2) // bframes=2
+		testing.expect_value(t, record.count, 3) // VPS, SPS and PPS
+
+		for size in 0..<len(config) {
+			short       := track
+			short.config = config[:size]
+			testing.expect(t, !nal_record(short, &record), "truncated hvcC")
+		}
+
+		if !testing.expect(t, nal_record(track, &record)) do continue
+		// The final seven bytes are the PPS. Prefix them with the record's four-byte length.
+		pps_sample: [4 + pps_size]u8
+		pps_sample[3] = pps_size
+		copy(pps_sample[4:], config[len(config) - pps_size:])
+		testing.expect(t, nal_sample_valid(&record, pps_sample))
+		pps_sample[len(pps_sample) - 1] ~= 1
+		testing.expect(t, !nal_sample_valid(&record, pps_sample), "changed PPS")
+		pps_sample[len(pps_sample) - 1] ~= 1
+		pps_sample[5] = 0 // nuh_temporal_id_plus1 must be nonzero.
+		testing.expect(t, !nal_sample_valid(&record, pps_sample))
+		pps_sample[5] = 9 // nuh_layer_id is now 1.
+		testing.expect(t, !nal_sample_valid(&record, pps_sample))
+	}
+
+	// Put the VPS last and include a prefix filler-payload SEI. Array boundaries follow the sizes above.
+	header_end :: NAL_HVCC_HEADER_SIZE
+	vps\  _end :: header_end + array_prefix + vps_size
+	array_count_byte :: header_end - 1
+	sei_array := [11]u8 {0x27, 0, 1, 0, 6, 0x4e, 1, 3, 1, 0xff, 0x80}
+	reordered: [len(main) + len(sei_array)]u8
+	copy(reordered[:header_end], main[:header_end])
+	reordered[array_count_byte] += 1
+	position := header_end + copy(reordered[header_end:], main[vps_end:])
+	position += copy(reordered[position:], sei_array[:])
+	copy(reordered[position:], main[header_end:vps_end])
+	record: Nal_Record
+	if !testing.expect(t, nal_record(Track { codec = .HEVC, config = reordered[:] }, &record)) do return
+	testing.expect_value(t, record.count, 3)
+	testing.expect(t, record.parameters[0] == rawptr(&reordered[position + array_prefix]), "VPS still comes first")
+}
+
+@(test)
+media_nal_avc_high10 :: proc(t: ^testing.T) {
+	// libx264 High 10 configuration for a progressive 128x96 4:2:0 clip with two B-frames.
+	config := []u8 {
+		0x01, NAL_AVC_HIGH_10, 0, 0x0a, 0xff, 0xe1, 0, 0x19,
+		0x67, NAL_AVC_HIGH_10, 0, 0x0a, 0xa6, 0xcd, 0x94, 0x20, 0xdb, 0x01, 0x10, 0, 0, 3, 0, 0x10, 0, 0, 3,
+		0x01, 0x80, 0xf1, 0x22, 0x59, 0x60, 1, 0, 6, 0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0, 0xfd, 0xfa, 0xfa, 0,
+	}
+	record: Nal_Record
+	if !testing.expect(t, nal_record(Track { codec = .H264, .config }, &record)) do return
+	testing.expect_value(t, record.bit_depth, 10)
+	testing.expect_value(t, record.reorder, 2)
+
+	// An AVC High extension unit for SPS ID 0, with no auxiliary picture and no further extension.
+	// Its payload is ue(0), ue(0), the zero extension flag and the stop bit, then zero alignment.
+	extension := [4]u8 {0, 2, 0x6d, 0xd0}
+	extended: [46 + len(extension)]u8 // The avcC above has 46 bytes before the optional SPS extension.
+	copy(extended[:], config)
+	extended[len(config) - 1] = 1 // numOfSequenceParameterSetExt
+	copy(extended[len(config):], extension[:])
+	if !testing.expect(t, nal_record(Track { codec = .H264, config = extended[:] }, &record)) do return
+	testing.expect_value(t, record.count, 2) // CoreMedia still receives only SPS and PPS.
+	sample := [6]u8 {0, 0, 0, 2, 0x6d, 0xd0} // Same extension NAL with a four-byte length.
+	testing.expect(t, nal_sample_valid(&record, sample))
+	sample[5] = 0x94 // ue(0), ue(1): claims an unsupported auxiliary picture.
+	extended[len(extended) - 1] = sample[5]
+	testing.expect(t, !nal_record(Track {codec = .H264, config = extended[:]}, &record))
+}
+
+@(test)
+media_nal_hevc_temporal_order :: proc(t: ^testing.T) {
+	// A progressive Main SPS with three temporal sub-layers. Sub-layer zero has a level_idc
+	// in profile_tier_level. The following tails vary only sps_sub_layer_ordering_info().
+	prefix := []u8 {
+		0x05, 0x01, 0x40, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e, 0x40, 0, 0x1e,
+		0xa0, 0x10, 0x20, 0x61,
+	}
+	tails := [3][]u8 {
+		{0x7f, 0x4a, 0x57, 0x92, 0x4d, 0xac, 0x80}, // Explicit reorder depths of 0, 1, 2.
+		{0x71, 0x5e, 0x49, 0x36, 0xb2}, // All layers inherit the highest sub-layer's two.
+		{0x7f, 0x4a, 0x5e, 0x49, 0x36, 0xb2}, // Invalid decreasing order: 0, 1, 0.
+	}
+	sps: [30]u8 // The longest SPS above is 23 prefix bytes plus seven tail bytes.
+	copy(sps[:], prefix)
+
+	for tail, index in tails {
+		length     := len(prefix) + copy(sps[len(prefix):], tail)
+		result, ok := nal_hevc_sps(sps[:length])
+		if index == 2 {
+			testing.expect(t, !ok, "reorder must not decrease across sub-layers")
+		} else if testing.expect(t, ok, "temporal sub-layer order") {
+			testing.expect_value(t, result.reorder, 2)
+		}
+	}
+}
+
+@(test)
+media_nal_avc_sps_rejections :: proc(t: ^testing.T) {
+	// A progressive 352x288 High 10 SPS with equal 8-bit depths and no VUI. These slices
+	// start after the NAL header and retain any emulation prevention bytes.
+	valid := [8]u8 {NAL_AVC_HIGH_10, 0, 0x0b, 0xac, 0xe8, 0x16, 0x09, 0x64}
+	_, ok := nal_avc_sps(valid)
+	if !testing.expect(t, ok) do return
+	invalid := [5][]u8 {
+		{NAL_AVC_HIGH_10, 0, 0x0b, 0xac, 0xe8, 0x16, 0x09, 0x12}, // frame_mbs_only_flag is zero.
+		{NAL_AVC_HIGH_10, 0, 0x0b, 0xbc, 0xe8, 0x16, 0x09, 0x64}, // chroma_format_idc 2 (4:2:2).
+		{NAL_AVC_HIGH_10, 0, 0x0b, 0xa7, 0x3a, 0x05, 0x82, 0x59}, // Luma depth 10, chroma depth 8.
+		{NAL_AVC_HIGH_10, 0, 0x0b, 0, 0, 3, 0, 0, 0xac, 0xe8, 0x16, 0x09, 0x64}, // 32 zero bits before the SPS ID.
+		{NAL_AVC_HIGH_10, 0, 0x0b, 0, 0, 3, 4}, // A prevention byte cannot escape 04.
+	}
+
+	for sps in invalid {
+		_, accepted := nal_avc_sps(sps)
+		testing.expect(t, !accepted)
+	}
+
+	for length in 0..<len(valid) {
+		_, accepted := nal_avc_sps(valid[:length])
+		testing.expect(t, !accepted, "truncated SPS")
+	}
+}

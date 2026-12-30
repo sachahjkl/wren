@@ -261,6 +261,24 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/local-page.log"
           grep -Fx '[RUN] css_effects_use_composed_page_pixels' "$RUNNER_TEMP/local-page.log"
           grep -Fx 'PASS 3 FAIL 0 TOTAL 3' "$RUNNER_TEMP/local-page.log"
+      - name: Check HTML video pixels before and after a seek on Metal
+        id: video
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/video-page.log"
+          build/e2e_test \
+            -tests:vp9_video_reaches_page_pixels \
+            -tests:av1_video_reaches_page_pixels \
+            -tests:h264_video_reaches_page_pixels \
+            2>&1 | tee "$log"
+          grep -Fx '[RUN] vp9_video_reaches_page_pixels' "$log"
+          grep -Fx '[RUN] av1_video_reaches_page_pixels' "$log"
+          grep -Fx '[RUN] h264_video_reaches_page_pixels' "$log"
+          grep -Fx 'PASS 3 FAIL 0 TOTAL 3' "$log"
       - name: Retain the recovery marker when the shutdown deadline expires
         id: shutdown
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
@@ -314,6 +332,7 @@ jobs:
             ${{ runner.temp }}/service-worker-*.log
             ${{ runner.temp }}/indexeddb.log
             ${{ runner.temp }}/local-page.log
+            ${{ runner.temp }}/video-page.log
             ${{ runner.temp }}/shutdown.log
             ${{ runner.temp }}/worker.log
             ${{ runner.temp }}/instance.log
@@ -339,7 +358,7 @@ jobs:
         id: package
         if: >-
           ${{ success() && steps.engine.outcome == 'success' && steps.storage.outcome == 'success'
-              && steps.page.outcome == 'success'
+              && steps.page.outcome == 'success' && steps.video.outcome == 'success'
               && steps.shutdown.outcome == 'success' && steps.worker.outcome == 'success'
               && steps.instance.outcome == 'success' && steps.tests.outcome == 'success'
               && steps.demos.outcome == 'success' }}

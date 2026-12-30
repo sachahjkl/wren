@@ -14,6 +14,11 @@ the results through the same child protocol. A missing test or adapter fails thi
 Each pixel test owns its GPU process. After the last context closes, that process must exit with status zero.
 An independent test stalls a reader to verify that forced termination fails this check.
 
+The WebGL child does not present HTML video. Require a separate page capture for VP9, AV1 and H.264
+before packaging. Check two presentation times in each capture sequence, including the surrounding page.
+Use the four MP4 fixtures to check the native decoder separately. Verify 8-bit and 10-bit planes, reordered
+timestamps and the last frames after the input ends. A single missing frame fails the decoder check.
+
 Wren's host watchdog uses exit status 124, the same status as the Trame shutdown deadline.
 The deadline can expire while profile writes are still pending. Reserve status zero for a normal exit.
 Test the real watchdog in a headless copy of the host test executable. The parent waits with a bound

@@ -1,0 +1,159 @@
+#+build darwin
+#module media
+
+#import "std:testing"
+
+@(private = "file")
+pixel_buffer_test_core_video :: #foreign "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo"
+
+@(default_calling_convention = "c", private = "file")
+#foreign pixel_buffer_test_core_video {
+	CVPixelBufferCreate :: proc(allocator: rawptr, width, height: uint, format: u32, attributes: rawptr, result: ^rawptr) -> i32 ---
+	CVPixelBufferRelease :: proc(buffer: rawptr) ---
+	CVBufferSetAttachment :: proc(buffer, key, value: rawptr, mode: u32) ---
+	CVYCbCrMatrixGetStringForIntegerCodePoint :: proc(value: i32) -> rawptr ---
+	CVTransferFunctionGetStringForIntegerCodePoint :: proc(value: i32) -> rawptr ---
+	CVColorPrimariesGetStringForIntegerCodePoint :: proc(value: i32) -> rawptr ---
+}
+
+// An even 18-by-6 surface needs more than one chroma row and does not assume a native padding rule.
+@(private = "file") PIXEL_BUFFER_TEST_WIDTH :: 18
+@(private = "file") PIXEL_BUFFER_TEST_HEIGHT :: 6
+
+@(test)
+media_pixel_buffer_native_planes :: proc(test: ^testing.T) {
+	formats  := [PIXEL_BUFFER_420_VIDEO, PIXEL_BUFFER_420_FULL, PIXEL_BUFFER_P010_VIDEO, PIXEL_BUFFER_P010_FULL]
+	depths   := [4]int {PIXEL_BUFFER_NV12_DEPTH, PIXEL_BUFFER_NV12_DEPTH, PIXEL_BUFFER_P010_DEPTH, PIXEL_BUFFER_P010_DEPTH}
+	expected := [4]Pixel_Format {.NV12, .NV12, .P010, .P010}
+	ranges   := [false, true, false, true]
+
+	for format, index in formats {
+		buffer: rawptr
+		status := CVPixelBufferCreate(nil, PIXEL_BUFFER_TEST_WIDTH, PIXEL_BUFFER_TEST_HEIGHT, format, nil, &buffer)
+		if !testing.expectf(test, status == PIXEL_BUFFER_SUCCESS && buffer != nil, "CoreVideo format {}: {}", format, status) do continue
+		defer if buffer != nil { CVPixelBufferRelease(buffer) }
+
+		// 4:2:0 halves the number of UV rows, with one Cb and one Cr per pair.
+		rows  := [2]int {PIXEL_BUFFER_TEST_HEIGHT, PIXEL_BUFFER_TEST_HEIGHT / 2}
+		bytes := PIXEL_BUFFER_TEST_WIDTH * (expected[index] == .P010 ?size_of(u16): size_of(u8))
+		if !pixel_buffer_test_fill(test, buffer, rows, bytes) do continue
+
+		// One pixel on each axis distinguishes coded crop from the larger native surface.
+		track := Track {width = PIXEL_BUFFER_TEST_WIDTH - 1, height = PIXEL_BUFFER_TEST_HEIGHT - 1}
+		track.display_width, track.display_height = track.width * 2, track.height // Anamorphic display size is not a crop.
+		track.rotation = 90 // One clockwise quarter turn travels as metadata.
+		pts      := Time(-37) // A negative nanosecond PTS survives unchanged.
+		duration := Time(41) // A distinct, nonzero nanosecond duration.
+		frame: Video_Frame
+		if !testing.expect(test, picture_from_buffer(buffer, &track, depths[index], pts, duration, &frame)) do continue
+		defer frame_release(&frame)
+
+		testing.expect(test, frame.format == expected[index] && frame.color.full_range == ranges[index])
+		testing.expect(test, frame.pts == pts && frame.duration == duration && frame.rotation == track.rotation)
+		testing.expect(test, frame.surface == [2]int {PIXEL_BUFFER_TEST_WIDTH, PIXEL_BUFFER_TEST_HEIGHT})
+		testing.expect(test, frame.width == track.width && frame.height == track.height && frame.crop == {})
+		testing.expect(test, frame.backend == nil && frame.gpu_texture == nil && frame.release != nil)
+		if expected[index] == .P010 {
+			alignment := uintptr(size_of([2]u16)) // Each UV pair occupies two words.
+			testing.expect(test, uintptr(raw_data(frame.planes[1])) % alignment == 0)
+		}
+		// Overwrite and release the native rows before checking that the frame kept its own copy.
+		if !pixel_buffer_test_fill(test, buffer, rows, bytes, erase = true) do continue
+		CVPixelBufferRelease(buffer)
+		buffer = nil
+
+		for row_count, plane in rows {
+			if !testing.expect(test, frame.strides[plane] == bytes && len(frame.planes[plane]) == bytes * row_count) do continue
+
+			for row in 0..<row_count {
+				for value, column in frame.planes[plane][row * bytes:(row + 1) * bytes] {
+					testing.expect_value(test, value, pixel_buffer_test_byte(plane, row, column))
+				}
+			}
+		}
+	}
+}
+
+@(private = "file")
+pixel_buffer_test_fill :: proc(test: ^testing.T, buffer: rawptr, rows: [2]int, bytes: int, erase := false) -> bool {
+	if !testing.expect_value(test, CVPixelBufferLockBaseAddress(buffer, 0), PIXEL_BUFFER_SUCCESS) do return false
+	defer testing.expect_value(test, CVPixelBufferUnlockBaseAddress(buffer, 0), PIXEL_BUFFER_SUCCESS)
+
+	for count, plane in rows {
+		address := ([^]u8)(CVPixelBufferGetBaseAddressOfPlane(buffer, uint(plane)))
+		stride  := int(CVPixelBufferGetBytesPerRowOfPlane(buffer, uint(plane)))
+		if !testing.expect(test, address != nil && stride >= bytes) do return false
+
+		for row in 0..<count {
+			for &value, column in address[row * stride:row * stride + bytes] {
+				value = erase ?0: pixel_buffer_test_byte(plane, row, column)
+			}
+		}
+	}
+
+	return true
+}
+
+@(private = "file")
+pixel_buffer_test_byte :: proc "contextless" (plane, row, column: int) -> u8 {
+	// Low word bytes keep the P010 padding bits clear; high bytes distinguish rows, planes and samples.
+	if column % size_of(u16) == 0 do return 0x40 // Sets bit six, the least significant P010 sample bit.
+	return u8(1 + plane * PIXEL_BUFFER_TEST_HEIGHT * PIXEL_BUFFER_TEST_WIDTH + row * PIXEL_BUFFER_TEST_WIDTH + column)
+}
+
+@(test)
+media_pixel_buffer_native_color :: proc(test: ^testing.T) {
+	// H.273 code points for a BT.2020 PQ stream, and an SDR override from the container.
+	bt2020 :: i32(9)
+	pq :: i32(16)
+	bt709 :: u8(1)
+	do_not_propagate :: u32(0) // kCVAttachmentMode_ShouldNotPropagate keeps metadata on this buffer.
+	buffer: rawptr
+	status := CVPixelBufferCreate(nil, PIXEL_BUFFER_TEST_WIDTH, PIXEL_BUFFER_TEST_HEIGHT, PIXEL_BUFFER_P010_VIDEO, nil, &buffer)
+	if !testing.expect(test, status == PIXEL_BUFFER_SUCCESS && buffer != nil) do return
+	defer CVPixelBufferRelease(buffer)
+	matrix    := CVYCbCrMatrixGetStringForIntegerCodePoint(bt2020)
+	transfer  := CVTransferFunctionGetStringForIntegerCodePoint(pq)
+	primaries := CVColorPrimariesGetStringForIntegerCodePoint(bt2020)
+	if !testing.expect(test, matrix != nil && transfer != nil && primaries != nil) do return
+	CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, matrix, do_not_propagate)
+	CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, transfer, do_not_propagate)
+	CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, primaries, do_not_propagate)
+	// 4:2:0 has half as many UV rows; two 16-bit components in each UV pair keep the byte widths equal.
+	rows := [2]int {PIXEL_BUFFER_TEST_HEIGHT, PIXEL_BUFFER_TEST_HEIGHT / 2}
+	if !pixel_buffer_test_fill(test, buffer, rows, PIXEL_BUFFER_TEST_WIDTH * size_of(u16)) do return
+
+	track: Track
+	frame: Video_Frame
+	if !testing.expect(test, picture_from_buffer(buffer, &track, PIXEL_BUFFER_P010_DEPTH, 0, 0, &frame)) do return
+	testing.expect(test, frame.color.known && frame.color.coeffs == .BT2020 && frame.color.transfer == .PQ)
+	testing.expect(test, frame.color.primaries == u8(bt2020) && !frame.color.full_range)
+	frame_release(&frame)
+
+	// A missing track matrix comes from the attachment. Range follows the FourCC even when track metadata disagrees.
+	track.color = {known = true, transfer = .SDR, primaries = bt709, full_range = true}
+	if !testing.expect(test, picture_from_buffer(buffer, &track, PIXEL_BUFFER_P010_DEPTH, 0, 0, &frame)) do return
+	defer frame_release(&frame)
+	testing.expect(test, frame.color.known && frame.color.coeffs == .BT2020 && frame.color.transfer == .SDR)
+	testing.expect(test, frame.color.primaries == bt709 && !frame.color.full_range)
+}
+
+@(test)
+media_pixel_buffer_native_rejects_other_formats :: proc(test: ^testing.T) {
+	bgra :: u32(0x42475241) // kCVPixelFormatType_32BGRA, not a 4:2:0 surface.
+	formats      := [3]u32 {bgra, PIXEL_BUFFER_P010_FULL, PIXEL_BUFFER_420_VIDEO}
+	wrong_depths := [3]int {PIXEL_BUFFER_NV12_DEPTH, PIXEL_BUFFER_NV12_DEPTH, PIXEL_BUFFER_P010_DEPTH}
+	track: Track
+	frame: Video_Frame
+	defer frame_release(&frame)
+	testing.expect(test, !picture_from_buffer(nil, &track, PIXEL_BUFFER_NV12_DEPTH, 0, 0, &frame))
+
+	for format, index in formats {
+		buffer: rawptr
+		status := CVPixelBufferCreate(nil, PIXEL_BUFFER_TEST_WIDTH, PIXEL_BUFFER_TEST_HEIGHT, format, nil, &buffer)
+		if !testing.expect(test, status == PIXEL_BUFFER_SUCCESS && buffer != nil) do continue
+		defer CVPixelBufferRelease(buffer)
+		testing.expect(test, !picture_from_buffer(buffer, &track, wrong_depths[index], 0, 0, &frame))
+		testing.expect(test, frame.format == .None && frame.planes[0] == nil && frame.planes[1] == nil && frame.release == nil)
+	}
+}

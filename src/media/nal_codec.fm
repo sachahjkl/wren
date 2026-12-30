@@ -1,0 +1,79 @@
+#module media
+
+#import "std:math"
+#import "std:strings"
+#import "std:text/strconv"
+#import "wb:base"
+
+#if PICTURE_DECODING {
+	// Keep a query independent of the decoder. Only the coded stream gives us a complete SPS.
+	@(private)
+	nal_codec_string_supported :: proc(text: string) -> bool {
+		kind, fields, present := strings.cut_byte(base.ascii_lower(text), '.')
+		switch kind {
+		case "avc1", "avc3":
+			if !present do return true
+			// RFC 6381 carries profile_idc, constraint flags and level_idc as three hex bytes.
+			HEX_BYTE :: 2
+			AVC_FIELDS :: 3
+			if len(fields) != AVC_FIELDS * HEX_BYTE do return false
+			values: [AVC_FIELDS]int
+
+			for index in 0..<AVC_FIELDS {
+				start     := index * HEX_BYTE
+				value, ok := strconv.parse_u64(fields[start:start + HEX_BYTE], 16)
+				if !ok do return false
+				values[index] = int(value)
+			}
+
+			profile, constraints, level := values[0], values[1], values[2]
+			RESERVED_ZERO :: 3 // The two low bits of AVC's constraint byte are reserved.
+			return nal_avc_profile_supported(profile) && constraints & RESERVED_ZERO == 0 &&
+			nal_avc_dpb_macroblocks(profile, constraints, level) != 0
+		case "hvc1", "hev1":
+			return !present || nal_hevc_fields_supported(fields)
+		}
+		return false
+	}
+
+	@(private = "file")
+	nal_hevc_fields_supported :: proc(fields: string) -> bool {
+		// ISO/IEC 14496-15 Annex E. Main and Main 10 belong to the unprefixed profile space.
+		PROFILE_MAX :: 31 // general_profile_idc is five bits.
+		COMPATIBILITY_DIGITS :: 8 // Eight hex digits for the 32 profile compatibility flags.
+		profile_text, rest := strings.cut_byte(fields, '.') or_return
+		profile, valid     := strconv.parse_u64(profile_text, 10)
+		if !valid || profile > PROFILE_MAX do return false
+		compatibility_text, level_and_constraints, has_level := strings.cut_byte(rest, '.')
+		if !has_level || len(compatibility_text) > COMPATIBILITY_DIGITS do return false
+		compatibility, parsed := strconv.parse_u64(compatibility_text, 16)
+		// The codec string puts flag zero in the low bit. The SPS puts it in the high bit.
+		if !parsed || !nal_hevc_profile_supported(u32(profile), math.bit_reverse_u32(u32(compatibility))) do return false
+		tier_level, constraints, has_constraints := strings.cut_byte(level_and_constraints, '.')
+		if len(tier_level) < 2 || (tier_level[0] != 'l' && tier_level[0] != 'h') do return false
+		level := strconv.parse_u64(tier_level[1:], 10) or_return
+		// H.265 Annex A: general_level_idc is 30 times the level. High tier starts at level 4.
+		HIGH_TIER_MINIMUM :: 120
+		if tier_level[0] == 'h' && level < HIGH_TIER_MINIMUM do return false
+		switch level {
+		case 30, 60, 63, 90, 93, 120, 123, 150, 153, 156, 180, 183, 186:
+		case: return false
+		}
+
+		CONSTRAINT_BYTES :: 6 // Six hex bytes, with trailing zero bytes omitted.
+		HEX_BYTE :: 2
+		PROGRESSIVE :: 0x80 // The first two flags are progressive_source and interlaced_source.
+		INTERLACED :: 0x40
+
+		for index := 0; has_constraints; index += 1 {
+			if index == CONSTRAINT_BYTES do return false
+			field, tail, more := strings.cut_byte(constraints, '.')
+			if len(field) > HEX_BYTE do return false
+			flags := strconv.parse_u64(field, 16) or_return
+			if index == 0 && flags & (PROGRESSIVE | INTERLACED) == INTERLACED do return false
+			constraints, has_constraints = tail, more
+		}
+
+		return true
+	}
+}

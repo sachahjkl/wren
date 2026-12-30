@@ -63,6 +63,9 @@
 <h2 id="apple-silicon"><a class="anchor" href="#apple-silicon" aria-hidden="true">#</a>Apple Silicon</h2>
 <p>Use the <a href="https://github.com/sachahjkl/wren/blob/master/CONTRIBUTING.md#build-on-apple-silicon">macOS build guide</a> for the current toolchain and tests.
 The browser uses Trame's AppKit windows and Metal renderer. A separate GPU process draws WebGL content.
+For HTML video, Wren decodes H.264 and HEVC with VideoToolbox on a playback worker. The <code>media.codec.hevc</code> setting defaults to <code>true</code>.
+Metal converts the decoded planes for display. AV1 and VP9 use the built-in software decoders.
+WebCodecs does not use VideoToolbox. The system selects hardware or software decoding when the player opens each session.
 The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
 The development image targets macOS 13. The automated tests run on macOS 26.</p>
 <h2 id="original-linux-port"><a class="anchor" href="#original-linux-port" aria-hidden="true">#</a>Original Linux port</h2>
@@ -100,8 +103,8 @@ of the same name in the <code>*_other.odin</code> file (<code>browser.Native_Hoo
 <tr><td>Path separator in built paths</td><td><code>filepath.SEPARATOR_STRING</code></td></tr>
 <tr><td>Native libraries</td><td><code>build/&lt;lib&gt;-&lt;os&gt;/...</code>: <code>./build.sh deps</code> (<code>wrentool fetch wasmtime</code>, <code>wrentool build lexbor</code>, <code>wrentool build native</code>)</td></tr>
 <tr><td>A file: path from a URL, its separator, the tree check</td><td><code>fetch.file_path_from_url</code>, <code>fetch.FILE_SEP_STR</code>, <code>fetch.path_within</code> (POSIX paths off Windows)</td></tr>
-<tr><td>A Unix socket of this user's only</td><td><code>remote.socket_dir</code>, <code>remote.unix_connect</code></td></tr>
-<tr><td>Starting, telling again and ending a child process</td><td><code>remote/client</code>: <code>process_start</code>, <code>identity_of</code>, <code>same_process</code>, <code>process_wait</code>, <code>process_kill</code></td></tr>
+<tr><td>Local control socket for the current user</td><td>Linux: <code>remote.socket_dir</code>, <code>remote.connect_local_socket</code>. macOS: <code>remote.runtime_directory</code>, <code>remote.socket_path_for_name</code>, <code>remote.socket_is_owner</code>.</td></tr>
+<tr><td>Start, identify and stop a child process</td><td><code>remote/api</code>: <code>process_start</code>, <code>identity_of</code>, <code>same_process</code>, <code>process_wait</code>, <code>process_kill</code></td></tr>
 <tr><td>Crash reports</td><td><code>src/crashtrace</code> (<code>crashtrace_linux.odin</code>: signals, backtrace, build id; <code>wrentool crash-symbolize</code>)</td></tr>
 </tbody>
 </table></div>

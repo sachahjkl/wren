@@ -1,0 +1,112 @@
+#+build darwin
+#module media
+
+#import "std:memory"
+#import "wb:base"
+
+@(private = "file")
+Picture_Decoder :: struct {
+	interface:  Video_Decoder,
+	track:      Track,
+	record:     Nal_Record, // Its NAL views borrow only the owned track configuration.
+	session:    Picture_Session,
+	queue:      Picture_Queue,
+	prefer_gpu: bool,
+}
+
+// Only the playback worker can open or drive this decoder.
+@(private, contract = "blocking")
+picture_decoder_create :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
+	if t.kind != .Video || (t.codec != .H264 && t.codec != .HEVC) do return nil
+	if !pixel_buffer_surface_valid({ t.width, t.height }) do return nil
+
+	state := memory.new(Picture_Decoder, base.process_allocator()) or_else nil
+	if state == nil do return nil
+	state.track      = track_clone(t)
+	state.prefer_gpu = prefer_gpu
+	state.interface = {
+		impl = state, name = "VideoToolbox",
+		push = picture_decoder_push, pull = picture_decoder_pull,
+		flush = picture_decoder_flush, drain = picture_decoder_drain, destroy = picture_decoder_destroy,
+	}
+	opened := false
+	defer { if !opened { picture_decoder_destroy(&state.interface) } }
+
+	if !nal_record(state.track, &state.record) do return nil
+	// MP4 leaves depth unset for H.264 and HEVC. An explicit depth must agree with the SPS.
+	if t.bit_depth != 0 && t.bit_depth != state.record.bit_depth do return nil
+	state.queue.reorder        = state.record.reorder
+	state.queue.needs_keyframe = true
+	opened = picture_decoder_open(state)
+	if !opened do return nil
+	return &state.interface
+}
+
+@(private = "file")
+picture_decoder_open :: proc(state: ^Picture_Decoder) -> bool {
+	record := &state.record
+	opened := picture_session_open(&state.session, &state.track, record.parameters[:record.count],
+		record.sizes[:record.count], record.length_size, record.bit_depth, state.prefer_gpu)
+	state.interface.hardware = state.session.hardware
+	return opened
+}
+
+@(private = "file")
+picture_decoder_push :: proc(decoder: ^Video_Decoder, sample: ^Sample) -> bool {
+	state := (^Picture_Decoder)(decoder.impl)
+	switch picture_queue_input(&state.queue, sample) {
+	case .Blocked: return false
+	case .Failed: return true // The player must see the error on pull, without retrying this sample.
+	case .Decode:
+	}
+	// Apply the CoreMedia copy budget before walking the length-prefixed access unit.
+	if len(sample.data) > MP4_LIMITS_DEFAULT.max_box_bytes || !nal_sample_valid(&state.record, sample.data) {
+		picture_queue_fail(&state.queue)
+		return true
+	}
+	buffer, ok := picture_session_decode(&state.session, sample)
+	defer picture_buffer_release(buffer)
+	if !ok {
+		picture_queue_fail(&state.queue)
+		return true
+	}
+	if buffer == nil do return true // VideoToolbox confirmed a dropped picture.
+
+	frame: Video_Frame
+	defer frame_release(&frame)
+	if !picture_from_buffer(buffer, &state.track, state.record.bit_depth, sample.pts, sample.duration, &frame) ||
+	!picture_queue_store(&state.queue, &frame) {
+		picture_queue_fail(&state.queue)
+	}
+	return true
+}
+
+@(private = "file")
+picture_decoder_pull :: proc(decoder: ^Video_Decoder, frame: ^Video_Frame) -> Pull_Result {
+	state := (^Picture_Decoder)(decoder.impl)
+	return picture_queue_pull(&state.queue, frame)
+}
+
+@(private = "file")
+picture_decoder_flush :: proc(decoder: ^Video_Decoder) {
+	state := (^Picture_Decoder)(decoder.impl)
+	picture_queue_reset(&state.queue)
+	picture_session_close(&state.session)
+	if !picture_decoder_open(state) { picture_queue_fail(&state.queue) }
+}
+
+@(private = "file")
+picture_decoder_drain :: proc(decoder: ^Video_Decoder) {
+	state := (^Picture_Decoder)(decoder.impl)
+	// All native callbacks have returned. Only the presentation tail can remain.
+	state.queue.draining = true
+}
+
+@(private = "file")
+picture_decoder_destroy :: proc(decoder: ^Video_Decoder) {
+	state := (^Picture_Decoder)(decoder.impl)
+	picture_queue_reset(&state.queue)
+	picture_session_close(&state.session)
+	track_destroy(&state.track)
+	memory.free_ptr(state, base.process_allocator())
+}

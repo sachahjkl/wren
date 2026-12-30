@@ -1,0 +1,516 @@
+#module media
+
+#import "std:sync"
+#import "std:testing"
+time :: #import "std:temporal"
+
+@(private = "file") VIDEO_TEST_BOUND :: 3 * time.Second // A deadline for a worker event or a blocked release, not a playback delay.
+@(private = "file") VIDEO_TEST_PERIOD :: Time(40 * time.Millisecond) // Give test pictures distinct due times on a stopped clock.
+@(private = "file") VIDEO_TEST_ONE_SLOT :: 1 // Make every picture fill the ready queue.
+@(private = "file") VIDEO_TEST_CODED_SIZE :: 16 // The fake emits tiny pictures and allocates no pixel data.
+@(private = "file") VIDEO_TEST_BATCH_CAPACITY :: 4 // Cover the largest scripted batch without allocating pixel data.
+@(private = "file") VIDEO_TEST_DECODER_CAPACITY :: 7 // Cover every configuration in the parameter test, even if none are reused.
+
+@(private = "file")
+Video_Test_Decoder :: struct {
+	decoder:       Video_Decoder,
+	fixture:       ^Video_Test_Fixture,
+	pictures:      [VIDEO_TEST_BATCH_CAPACITY]Time,
+	written, read: int,
+	rotation:      int,
+	pushes, drains, flushes, destroys: int,
+	draining, finished_drain: bool,
+}
+
+@(private = "file")
+Video_Test_Fixture :: struct {
+	player:   ^Player,
+	mu:       sync.Mutex,
+	cv:       sync.Cond,
+	revision: u32,
+	decoder_thread:   int,
+	decoders:         [VIDEO_TEST_DECODER_CAPACITY]Video_Test_Decoder,
+	made, make_calls: int,
+	releases:         Atomic(int),
+	wrong_thread:     Atomic(bool),
+	opened_too_soon, duplicate_drain: bool,
+	immediate, split_picture, refuse_first_push, fail_drain, fail_make: bool,
+	gate_release: bool,
+	release_inside, release_go, release_timed_out: bool,
+}
+
+@(private = "file")
+video_test_signal :: proc(user: rawptr) {
+	fixture := (^Video_Test_Fixture)(user)
+	sync.mutex_lock(&fixture.mu)
+	fixture.revision += 1
+	sync.cond_broadcast(&fixture.cv)
+	sync.mutex_unlock(&fixture.mu)
+}
+
+@(private = "file")
+video_test_release :: proc(frame: ^Video_Frame) {
+	fixture := (^Video_Test_Fixture)(frame.backend)
+	if sync.current_thread_id() != fixture.decoder_thread { fixture.wrong_thread.store(true, .Release) }
+	if fixture.gate_release && frame.pts == 0 {
+		sync.mutex_lock(&fixture.mu)
+		fixture.release_inside = true
+		fixture.revision      += 1
+		sync.cond_broadcast(&fixture.cv)
+		start := time.monotonic_now()
+
+		for !fixture.release_go {
+			left := VIDEO_TEST_BOUND - time.monotonic_since(start)
+			if left <= 0 { fixture.release_timed_out = true; break }
+			sync.cond_wait_with_timeout(&fixture.cv, &fixture.mu, left)
+		}
+
+		sync.mutex_unlock(&fixture.mu)
+	}
+	_ = fixture.releases.add(1, .Acq_Rel)
+	video_test_signal(fixture)
+}
+
+@(private = "file")
+video_test_make :: proc(user: rawptr, track: Track, _: bool) -> ^Video_Decoder {
+	fixture := (^Video_Test_Fixture)(user)
+	if fixture.make_calls == 0 { fixture.decoder_thread = sync.current_thread_id() }
+	fixture.make_calls += 1
+	if fixture.fail_make || fixture.made == len(fixture.decoders) do return nil
+	if fixture.made > 0 {
+		previous := &fixture.decoders[fixture.made - 1]
+		if previous.destroys == 0 || !previous.finished_drain && previous.flushes == 0 {
+			fixture.opened_too_soon = true
+		}
+	}
+	fake         := &fixture.decoders[fixture.made]
+	fixture.made += 1
+	fake.fixture  = fixture
+	fake.rotation = track.rotation
+	fake.decoder = {
+		impl = fake, name = "test video",
+		push = proc(decoder: ^Video_Decoder, sample: ^Sample) -> bool {
+			fake        := (^Video_Test_Decoder)(decoder.impl)
+			fake.pushes += 1
+			if fake.fixture.refuse_first_push && fake.pushes == 1 do return false
+			needed := fake.fixture.split_picture ?2: 1
+			if needed > len(fake.pictures) - fake.written do return false
+			fake.pictures[fake.written] = sample.pts
+			fake.written += 1
+			if fake.fixture.split_picture {
+				// Give a single coded sample two outputs without another push.
+				fake.pictures[fake.written] = sample.pts + VIDEO_TEST_PERIOD
+				fake.written += 1
+			}
+			return true
+		},
+		pull = proc(decoder: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
+			fake := (^Video_Test_Decoder)(decoder.impl)
+			if !fake.fixture.immediate && !fake.draining do return .Need_Input
+			if fake.read == fake.written {
+				if fake.draining && fake.fixture.fail_drain do return .Error
+				fake.finished_drain = fake.draining
+				if fake.fixture.immediate { fake.read, fake.written = 0, 0 }
+				return .Need_Input
+			}
+			out^ = {pts = fake.pictures[fake.read], width = VIDEO_TEST_CODED_SIZE, height = VIDEO_TEST_CODED_SIZE,
+				format = .I420, backend = fake.fixture, release = video_test_release}
+			fake.read += 1
+			return .Frame
+		},
+		drain = proc(decoder: ^Video_Decoder) {
+			fake        := (^Video_Test_Decoder)(decoder.impl)
+			fake.drains += 1
+			if fake.draining { fake.fixture.duplicate_drain = true }
+			fake.draining = true
+		},
+		flush = proc(decoder: ^Video_Decoder) {
+			fake         := (^Video_Test_Decoder)(decoder.impl)
+			fake.flushes += 1
+			fake.read, fake.written = 0, 0
+			fake.draining = false
+		},
+		destroy = proc(decoder: ^Video_Decoder) { (^Video_Test_Decoder)(decoder.impl).destroys += 1 },
+	}
+	return &fake.decoder
+}
+
+@(private = "file")
+video_test_start :: proc(fixture: ^Video_Test_Fixture, store: ^Track_Store, settings := PLAYER_SETTINGS_DEFAULT) {
+	fixture.player = player_create_with(store, nil, settings, video_test_signal, fixture,
+		{make = video_test_make, user = fixture})
+}
+
+@(private = "file")
+video_test_stop :: proc(t: ^testing.T, fixture: ^Video_Test_Fixture) {
+	if fixture.player == nil do return
+	video_test_unblock(fixture)
+	player_destroy(fixture.player)
+	fixture.player = nil
+	video_test_check_worker(t, fixture)
+}
+
+@(private = "file")
+video_test_check_worker :: proc(t: ^testing.T, fixture: ^Video_Test_Fixture) {
+	// Let the worker finish before the test reuses the fixture or examines decoder-local counters.
+	testing.expect(t, players_settle(VIDEO_TEST_BOUND), "the video worker finished")
+	testing.expect(t, !fixture.wrong_thread.load(.Acquire), "the decoder thread released every picture")
+	testing.expect(t, !fixture.duplicate_drain, "the drain command ran only once per boundary")
+	testing.expect(t, !fixture.release_timed_out, "the interface returned before the blocked release")
+}
+
+@(private = "file")
+video_test_unblock :: proc(fixture: ^Video_Test_Fixture) {
+	sync.mutex_lock(&fixture.mu)
+	fixture.release_go = true
+	sync.cond_broadcast(&fixture.cv)
+	sync.mutex_unlock(&fixture.mu)
+}
+
+@(private = "file")
+video_test_track :: proc() -> Track {
+	// All configurations use the same opaque codec bytes. The fake does not parse them.
+	return {kind = .Video, codec = .H264, width = VIDEO_TEST_CODED_SIZE, height = VIDEO_TEST_CODED_SIZE,
+		config = transmute([]u8) "avcC", bit_depth = 8, nal_length_size = 4}
+}
+
+@(private = "file")
+video_test_sample :: proc(store: ^Track_Store, config: u32, index: int, keyframe: bool = true) {
+	sample := Sample {.config, pts = Time(index) * VIDEO_TEST_PERIOD, dts = Time(index) * VIDEO_TEST_PERIOD, duration = VIDEO_TEST_PERIOD}
+	if keyframe { sample.flags = { .Keyframe } }
+	store_append(store, sample)
+}
+
+@(private = "file")
+Video_Test_Event :: enum { Ready, End, Error, Release_Inside, Releases }
+
+@(private = "file")
+video_test_wait :: proc(fixture: ^Video_Test_Fixture, event: Video_Test_Event, expected: int = 0) -> bool {
+	start  := time.monotonic_now()
+	player := fixture.player
+
+	for {
+		sync.mutex_lock(&fixture.mu)
+		revision       := fixture.revision
+		release_inside := fixture.release_inside
+		sync.mutex_unlock(&fixture.mu)
+		player_seen(player)
+		switch event {
+		case .Ready: if player_stats(player).queued >= expected do return true
+		case .End:
+			sync.mutex_lock(&player.mu)
+			ended := player.v_eos
+			sync.mutex_unlock(&player.mu)
+			if ended do return true
+		case .Error:
+			_, _, _, error := player_state(player)
+			if error != .None do return true
+		case .Release_Inside: if release_inside do return true
+		case .Releases: if fixture.releases.load(.Acquire) >= expected do return true
+		}
+		sync.mutex_lock(&fixture.mu)
+		left := VIDEO_TEST_BOUND - time.monotonic_since(start)
+		if left <= 0 { sync.mutex_unlock(&fixture.mu); return false }
+		if revision == fixture.revision { sync.cond_wait_with_timeout(&fixture.cv, &fixture.mu, left) }
+		sync.mutex_unlock(&fixture.mu)
+	}
+}
+
+@(private = "file")
+video_test_present :: proc(t: ^testing.T, player: ^Player, index: int) {
+	// Run real presentation at an exact media time without starting a wall clock.
+	sync.mutex_lock(&player.mu)
+	player.clock_pos = Time(index) * VIDEO_TEST_PERIOD
+	sync.mutex_unlock(&player.mu)
+	frame, changed := player_present(player)
+	if testing.expect(t, changed && frame != nil, "the due picture was presented") {
+		testing.expect_value(t, frame.pts, Time(index) * VIDEO_TEST_PERIOD)
+	}
+}
+
+@(private = "file")
+video_test_lock_is_free :: proc(t: ^testing.T, player: ^Player) {
+	free := sync.mutex_try_lock(&player.mu)
+	if free { sync.mutex_unlock(&player.mu) }
+	testing.expect(t, free, "the worker released the presentation lock before releasing the picture")
+}
+
+@(test)
+media_video_player_drains_old_description_across_full_queue :: proc(t: ^testing.T) {
+	fixture: Video_Test_Fixture
+	store := store_create()
+	defer store_release(store)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+
+	track := video_test_track()
+	store_set_config(store, 1, track)
+	track.rotation = 90 // Force the old player to switch decoders, even though the codec bytes match.
+	store_set_config(store, 2, track)
+	// Two delayed pictures from the old description must arrive while the source is still open.
+	video_test_sample(store, 1, 0)
+	video_test_sample(store, 1, 1, false)
+	video_test_sample(store, 2, 2)
+	player_wake(fixture.player)
+
+	OLD_PICTURES :: 2
+
+	for index in 0..<OLD_PICTURES {
+		if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the next old drain picture arrived") do return
+		video_test_present(t, fixture.player, index)
+	}
+
+	sync.mutex_lock(&fixture.player.mu)
+	ended := fixture.player.v_eos
+	sync.mutex_unlock(&fixture.player.mu)
+	testing.expect(t, !ended, "the description boundary is not the end of the stream")
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the final drain produced the new picture") do return
+	video_test_present(t, fixture.player, OLD_PICTURES)
+	testing.expect(t, video_test_wait(&fixture, .End), "only the final drain ends the video")
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.made, 2)
+	testing.expect(t, !fixture.opened_too_soon, "the new decoder opened after the old decoder was drained and destroyed")
+	testing.expect_value(t, fixture.decoders[0].pushes, 2)
+	testing.expect_value(t, fixture.decoders[1].pushes, 1)
+}
+
+@(test)
+media_video_player_compares_description_parameters :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {immediate = true}
+	store   := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	track := video_test_track()
+	store_set_config(store, 1, track)
+	store_set_config(store, 2, track) // A new identifier alone reuses the decoder.
+	track.color = {known = true, coeffs = .BT709}
+	store_set_config(store, 3, track)
+	track.bit_depth = 10 // Keep the codec bytes and size while changing the pixel depth.
+	store_set_config(store, 4, track)
+	track.nal_length_size = 2 // Change the byte width of the NAL prefix.
+	store_set_config(store, 5, track)
+	track.id = 2 // Select a different container track with the same format.
+	store_set_config(store, 6, track)
+	track.display_width = 2 * VIDEO_TEST_CODED_SIZE // An anamorphic description with the same coded dimensions.
+	store_set_config(store, 7, track)
+
+	// Feed every description once and make room after each picture.
+	for index in 0..<VIDEO_TEST_DECODER_CAPACITY { video_test_sample(store, u32(index + 1), index) }
+
+	player_set_source_ended(fixture.player, true)
+
+	for index in 0..<VIDEO_TEST_DECODER_CAPACITY {
+		if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT)) do return
+		video_test_present(t, fixture.player, index)
+	}
+
+	testing.expect(t, video_test_wait(&fixture, .End))
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.made, VIDEO_TEST_DECODER_CAPACITY - 1) // Only the equivalent pair shares a decoder.
+	testing.expect_value(t, fixture.decoders[0].pushes, 2)
+	testing.expect(t, !fixture.opened_too_soon)
+}
+
+@(test)
+media_video_player_pulls_remaining_output_without_more_input :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {immediate = true, split_picture = true, refuse_first_push = true}
+	store   := store_create()
+	defer store_release(store)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+
+	store_set_config(store, 1, video_test_track())
+	video_test_sample(store, 1, 0)
+	player_wake(fixture.player)
+
+	for index in 0..<2 {
+		if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the decoder still had output") do return
+		video_test_present(t, fixture.player, index)
+	}
+
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.decoders[0].pushes, 2) // One refusal without output and one accepted retry.
+}
+
+@(test)
+media_video_player_seek_abandons_drain_and_pending_sample :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {gate_release = true}
+	store   := store_create()
+	defer store_release(store)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+
+	track := video_test_track()
+	store_set_config(store, 1, track)
+	track.rotation = 90 // Force an incompatible middle description.
+	store_set_config(store, 2, track)
+	SEEK_ROTATION :: 180 // Give the seek target a description distinct from the pending one.
+	track.rotation = SEEK_ROTATION
+	store_set_config(store, 3, track)
+	video_test_sample(store, 1, 0)
+	video_test_sample(store, 1, 1, false)
+	video_test_sample(store, 2, 2)
+	video_test_sample(store, 3, 3)
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the old drain filled the queue") do return
+
+	player_seek(fixture.player, 3 * VIDEO_TEST_PERIOD)
+	if !testing.expect(t, video_test_wait(&fixture, .Release_Inside), "the worker released the old queued picture") do return
+	video_test_lock_is_free(t, fixture.player)
+	video_test_unblock(&fixture)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT)) do return
+	video_test_present(t, fixture.player, 3)
+	testing.expect(t, video_test_wait(&fixture, .End))
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.made, 2)
+	testing.expect_value(t, fixture.decoders[0].drains, 1)
+	testing.expect_value(t, fixture.decoders[0].flushes, 1)
+	testing.expect_value(t, fixture.decoders[1].rotation, SEEK_ROTATION)
+	testing.expect_value(t, fixture.decoders[1].pushes, 1)
+	testing.expect_value(t, fixture.releases.load(.Acquire), 2)
+}
+
+@(test)
+media_video_player_close_abandons_drain_and_pending_sample :: proc(t: ^testing.T) {
+	fixture: Video_Test_Fixture
+	store := store_create()
+	defer store_release(store)
+	settings := PLAYER_SETTINGS_DEFAULT
+	settings.video_queue = VIDEO_TEST_ONE_SLOT
+	video_test_start(&fixture, store, settings)
+	defer video_test_stop(t, &fixture)
+
+	track := video_test_track()
+	store_set_config(store, 1, track)
+	track.rotation = 90 // Force a new decoder after the old decoder drains.
+	store_set_config(store, 2, track)
+	video_test_sample(store, 1, 0)
+	video_test_sample(store, 1, 1, false)
+	video_test_sample(store, 2, 2)
+	player_wake(fixture.player)
+	if !testing.expect(t, video_test_wait(&fixture, .Ready, VIDEO_TEST_ONE_SLOT), "the old drain filled the queue") do return
+
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.made, 1)
+	testing.expect_value(t, fixture.decoders[0].drains, 1)
+	testing.expect(t, !fixture.decoders[0].finished_drain, "close discarded the rest of the drain")
+	testing.expect_value(t, fixture.decoders[0].destroys, 1)
+	testing.expect_value(t, fixture.releases.load(.Acquire), VIDEO_TEST_ONE_SLOT)
+}
+
+@(test)
+media_video_player_returns_old_pictures_after_stream_end :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {gate_release = true}
+	store   := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	store_set_config(store, 1, video_test_track())
+
+	for index in 0..<3 { video_test_sample(store, 1, index) }
+
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .End), "the worker is idle at end of stream") do return
+
+	video_test_present(t, fixture.player, 0)
+	video_test_present(t, fixture.player, 2) // Replace the current picture and skip the late one.
+	if !testing.expect(t, video_test_wait(&fixture, .Release_Inside), "the idle worker serviced the return batch") do return
+	video_test_lock_is_free(t, fixture.player)
+	testing.expect_value(t, player_stats(fixture.player).dropped, 1)
+	// Drop the owner's reference while the worker is in a picture release.
+	player_destroy(fixture.player)
+	fixture.player = nil
+	video_test_unblock(&fixture)
+	video_test_check_worker(t, &fixture)
+	testing.expect_value(t, fixture.releases.load(.Acquire), 3) // Late, replaced and still current.
+}
+
+@(test)
+media_video_player_reports_drain_error_without_opening_next_decoder :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {fail_drain = true}
+	store   := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	track := video_test_track()
+	store_set_config(store, 1, track)
+	track.rotation = 90 // Force a boundary at the second sample.
+	store_set_config(store, 2, track)
+	video_test_sample(store, 1, 0)
+	video_test_sample(store, 1, 1, false)
+	video_test_sample(store, 2, 2)
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .Error)) do return
+
+	_, _, _, error := player_state(fixture.player)
+	sync.mutex_lock(&fixture.player.mu)
+	video_ended := fixture.player.v_eos
+	sync.mutex_unlock(&fixture.player.mu)
+	testing.expect(t, !video_ended, "a decoder error is not end of stream")
+	testing.expect_value(t, error, Player_Error.Decode_Failed)
+	video_test_present(t, fixture.player, 0)
+	video_test_present(t, fixture.player, 1)
+	testing.expect(t, video_test_wait(&fixture, .Releases, 1), "the failed worker serviced the return batch")
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.made, 1)
+	testing.expect_value(t, fixture.releases.load(.Acquire), 2)
+}
+
+@(test)
+media_video_player_missing_description_is_terminal :: proc(t: ^testing.T) {
+	fixture: Video_Test_Fixture
+	store := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	video_test_sample(store, 1, 0)
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .Error), "an unconfigured sample must not retry forever") do return
+	_, _, _, error := player_state(fixture.player)
+	testing.expect_value(t, error, Player_Error.No_Video_Decoder)
+}
+
+@(test)
+media_video_player_decoder_creation_failure_is_terminal :: proc(t: ^testing.T) {
+	fixture := Video_Test_Fixture {fail_make = true}
+	store   := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	store_set_config(store, 1, video_test_track())
+	video_test_sample(store, 1, 0)
+	player_wake(fixture.player)
+	if !testing.expect(t, video_test_wait(&fixture, .Error), "a refused decoder must report an error") do return
+	_, _, _, error := player_state(fixture.player)
+	testing.expect_value(t, error, Player_Error.No_Video_Decoder)
+	video_test_stop(t, &fixture)
+	testing.expect_value(t, fixture.make_calls, 1)
+}
+
+@(test)
+media_video_player_empty_ended_source_needs_no_decoder :: proc(t: ^testing.T) {
+	fixture: Video_Test_Fixture
+	store := store_create()
+	defer store_release(store)
+	video_test_start(&fixture, store)
+	defer video_test_stop(t, &fixture)
+
+	player_set_source_ended(fixture.player, true)
+	if !testing.expect(t, video_test_wait(&fixture, .End), "an empty source reaches video end") do return
+	testing.expect(t, player_seek_done(fixture.player), "no picture blocks seek completion")
+	_, _, _, error := player_state(fixture.player)
+	testing.expect_value(t, error, Player_Error.None)
+}

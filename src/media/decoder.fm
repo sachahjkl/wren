@@ -1,6 +1,10 @@
 #module media
 
+#import "base:target"
 #import "std:memory"
+
+// Formula omits the media test files when another module imports media.
+@(private) PICTURE_DECODING :: target.OS == .Darwin || #defined(PICTURE_DECODING_TESTS)
 
 // The decoder interfaces. A backend (Media Foundation on Windows) makes decoders for the tracks it supports; the player
 // only talks to these procedures. Decoders are not thread-safe: one thread drives each (the player's decode threads).
@@ -47,6 +51,9 @@ Pull_Result :: enum u8 {
 	Format_Changed, // a new output format (size): call again
 	Error,
 }
+
+// A synchronous WebCodecs call cannot acquire a playback worker's native session.
+Video_Use :: enum { Playback, WebCodecs }
 
 Video_Decoder :: struct {
 	impl:     rawptr,

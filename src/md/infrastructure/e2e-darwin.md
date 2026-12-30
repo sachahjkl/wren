@@ -9,6 +9,9 @@ Keep Trame's separate Rust text linkage off: Wren's native archive supplies the 
 Keep the Direct3D and AccessKit defines on Windows. Trame's AccessKit adapter is Windows-only, and Wren's
 Darwin archive has no AccessKit feature.
 
+The child diagnostics tests link the same environment setup as the scenario runner. Even a test that
+only checks logs needs Lexbor for URL parsing and the native archive for the GPU process role.
+
 Create each fixture directory and profile atomically under the temporary root. The test driver lends its inputs
 to the fixture worker between loop turns. The browser closes before its profile is removed. An empty temporary
 root must never turn a fixture path into a root-level path.
@@ -31,6 +34,18 @@ Keep the rotation so that the test distinguishes perspective from an orthographi
 After a scenario fails, keep only the private child diagnostics and the scenario logs from the isolated Mac runner.
 The page and WebGL scenarios run in the test process. A trap there leaves no child to report the failure.
 Never archive the profile, the machine's crash reports or the whole temporary directory.
+
+## Check the video plane in a page capture
+
+Stage a shipped clip and a local page in a private fixture directory. Use a muted video at its coded size with an
+opaque border. Do not select the software rasterizer: exercise the platform's normal offscreen compositor.
+Read two paused pictures, at the start and after a seek, with real playback progress between them.
+A video frame callback identifies the picture available for presentation. Only the page capture proves that
+the compositor drew it. The capture must include the border and the background as well as the video pixels.
+Use RGB references from FFmpeg for the same clip, positions and times. Include samples that change between the
+pictures so a stale texture cannot pass. Keep the references in the test so the runner needs no external decoder.
+Select these scenarios explicitly by test name. A missing decoder, missing picture or incorrect capture fails
+the selected scenario. Register the H.264 check only on Darwin, where it exercises the native decoder.
 
 ## Build variants on macOS
 

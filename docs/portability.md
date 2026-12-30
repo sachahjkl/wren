@@ -4,6 +4,9 @@
 
 Use the [macOS build guide](../CONTRIBUTING.md#build-on-apple-silicon) for the current toolchain and tests.
 The browser uses Trame's AppKit windows and Metal renderer. A separate GPU process draws WebGL content.
+For HTML video, Wren decodes H.264 and HEVC with VideoToolbox on a playback worker. The `media.codec.hevc` setting defaults to `true`.
+Metal converts the decoded planes for display. AV1 and VP9 use the built-in software decoders.
+WebCodecs does not use VideoToolbox. The system selects hardware or software decoding when the player opens each session.
 The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
 The development image targets macOS 13. The automated tests run on macOS 26.
 

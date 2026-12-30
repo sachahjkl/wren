@@ -13,17 +13,27 @@
 @(private = "file") LOCALTIME_LINK_CAPACITY :: 1024 // Darwin's MAXPATHLEN, including space for a terminator.
 @(private = "file") UTC_ZONE_NAME :: "UTC"
 
-@(private = "file") local_timezone: Timezone_Rules
-@(private = "file") local_timezone_name: string = UTC_ZONE_NAME
+@(private)
+Timezone_Snapshot :: struct {
+	rules: Timezone_Rules,
+	name:  string,
+}
+
+@(private = "file") local_timezone: Timezone_Snapshot
 @(private = "file") local_timezone_prepared: bool
 
 // Capture the zone once, before starting the event loop or any thread that can read it.
 timezone_prepare :: proc() {
 	if local_timezone_prepared do return
+	local_timezone = timezone_capture(os.get_env("TZ", context.temp_allocator))
 	local_timezone_prepared = true
-	allocator := base.process_allocator()
+}
 
-	override := strings.trim_prefix(os.get_env("TZ", context.temp_allocator), ":")
+@(private)
+timezone_capture :: proc(setting: string) -> (zone: Timezone_Snapshot) {
+	// All browser sessions and guest runtimes share the same immutable startup data.
+	allocator := base.permanent_allocator()
+	override  := strings.trim_prefix(setting, ":")
 	if override != "" {
 		name := override
 		if override[0] == '/' do name = timezone_zone_link_name(override)
@@ -34,15 +44,13 @@ timezone_prepare :: proc() {
 				file_name := path.join(directory, name, allocator = context.temp_allocator)
 				data      := os.read_entire_file(file_name, context.temp_allocator) or_continue
 				rules     := timezone_tzif(data, allocator) or_continue
-				local_timezone      = rules
-				local_timezone_name = strings.clone(name, allocator) or_else UTC_ZONE_NAME
-				return
+				return {.rules, name = strings.clone(name, allocator) or_else ""}
 			}
 		}
 
 		continuation, parsed := timezone_posix(override)
 		if parsed {
-			local_timezone.continuation = continuation
+			zone.rules.continuation = continuation
 			return
 		}
 	}
@@ -62,9 +70,9 @@ timezone_prepare :: proc() {
 	if read_error != .None do return
 	rules, parsed := timezone_tzif(data, allocator)
 	if !parsed do return
-	local_timezone = rules
-
-	if name != "" do local_timezone_name = strings.clone(name, allocator) or_else UTC_ZONE_NAME
+	zone.rules = rules
+	if name != "" do zone.name = strings.clone(name, allocator) or_else ""
+	return
 }
 
 @(private)
@@ -96,10 +104,10 @@ timezone_valid_zone_name :: proc "contextless" (name: string) -> bool {
 
 // Return the IANA identifier captured at startup.
 timezone_name :: proc() -> string {
-	return local_timezone_name
+	return local_timezone.name != "" ?local_timezone.name: UTC_ZONE_NAME
 }
 
 // Return the minutes to add to local time to get UTC at a Unix-millisecond instant.
 timezone_offset :: proc "contextless" (time_ms: f64) -> i32 {
-	return timezone_rule_offset(&local_timezone, time_ms)
+	return timezone_rule_offset(&local_timezone.rules, time_ms)
 }

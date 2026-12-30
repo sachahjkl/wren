@@ -2,6 +2,7 @@
 
 fmt :: #import "std:format"
 tkbase :: #import "trame:base"
+#import "std:collections"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
@@ -602,4 +603,113 @@ test_index_flush_falls_due_on_the_loops_clock :: proc(t: ^testing.T) {
 	host.clock_advance(&l, time.Millisecond)
 	testing.expect(t, !c.index_dirty, "written when it falls due")
 	testing.expect(t, c.flush_timer == base.NIL_HANDLE)
+}
+
+@(private = "file")
+finish_shutdown_on_worker :: proc(t: ^testing.T, cache: ^Cache) -> bool {
+	started := host.thread_call(proc(data: rawptr) { shutdown_finish((^Cache)(data)) }, cache, "cache test shutdown")
+	if !started { shutdown_finish(cache) }
+	return testing.expect(t, started, "start the cache shutdown worker")
+}
+
+@(test)
+test_http_cache_shutdown_flushes_pending_write :: proc(t: ^testing.T) {
+	// Any positive delay arms the timer. The virtual clock holds it until detach.
+	FLUSH_MS :: 1
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	clock: host.Virtual_Clock
+	host.clock_virtual(&loop, &clock)
+	dir := temp_dir("shutdown_write")
+	defer wipe(dir)
+	settings := test_settings()
+	defer settings_destroy(&settings)
+	settings.index_flush_ms = FLUSH_MS
+	cache := create(&loop, settings, dir)
+	defer if cache != nil { destroy(cache) }
+	if !testing.expect(t, pump_until(&loop, is_ready_proc, cache)) do return
+	put(cache, "old", "", "old body")
+	if !testing.expect(t, pump_until(&loop, writes_done, cache)) do return
+	remove_key(cache, "old")
+	entry := put(cache, "shutdown", "", "body")
+	if !testing.expect(t, entry != nil && entry.disk == .Writing) do return
+	if !testing.expect(t, cache.flush_timer != base.NIL_HANDLE, "the loop owns an armed timer") do return
+	shutdown_begin(cache)
+	testing.expect_value(t, cache.flush_timer, base.NIL_HANDLE)
+	started := finish_shutdown_on_worker(t, cache)
+	cache    = nil
+	if !started do return
+	host.clock_advance(&loop, FLUSH_MS * time.Millisecond)
+	NO_TIMER :: -1 // The loop has no pending wake or timer.
+	testing.expect_value(t, host.next_timeout_ms(&loop), NO_TIMER)
+	index, ok := read_file(fmt.temp("{}{}{}", dir, SEP, INDEX_NAME))
+	if !testing.expect(t, ok, "shutdown wrote the index") do return
+	defer memory.free(index, base.process_allocator())
+	snapshot     := memory.new(Op, base.process_allocator()) or { panic("Cannot allocate the test index.") }
+	snapshot.kind = .Load_Index
+	defer op_free(snapshot)
+	snapshot.records = collections.array_make(Index_Record, 0, base.process_allocator())
+	if !testing.expect(t, decode_index(index, snapshot)) do return
+	if !testing.expect_value(t, snapshot.records.count, 1) do return
+	testing.expect_value(t, snapshot.records.data[0].key, "shutdown")
+	cache = create(&loop, settings, dir)
+	if !testing.expect(t, pump_until(&loop, is_ready_proc, cache)) do return
+	testing.expect(t, load_sync(t, &loop, cache, "shutdown"), "the queued response survived the final index")
+}
+
+@(test)
+test_http_cache_shutdown_drops_published_results :: proc(t: ^testing.T) {
+	observer: host.Loop
+	host.loop_init(&observer)
+	defer host.loop_destroy(&observer)
+	loop: host.Loop
+	host.loop_init(&loop, proc(data: rawptr) { host.signal((^host.Loop)(data)) }, &observer)
+	defer host.loop_destroy(&loop)
+	dir := temp_dir("shutdown_results")
+	defer wipe(dir)
+	settings := test_settings()
+	defer settings_destroy(&settings)
+	cache := create(&loop, settings, dir)
+	defer if cache != nil { destroy(cache) }
+	if !testing.expect(t, pump_until(&loop, is_ready_proc, cache)) do return
+	put(cache, "kept", "", "body")
+	destroy(cache)
+	cache = nil
+	host.run_ready(&loop)
+	index_path := fmt.temp("{}{}{}", dir, SEP, INDEX_NAME)
+	original, has_original := read_file(index_path)
+	defer memory.free(original, base.process_allocator())
+	if !testing.expect(t, has_original, "the initial cache wrote its index") do return
+
+	// Observe a real disk post without running it. Drain it after detach, while the disk ID is still live.
+	post_pending :: proc(data: rawptr) -> bool { return (^host.Loop)(data).pending.load(.Acquire) }
+
+	record_result :: proc(user: rawptr, _: bool) { (^bool)(user)^ = true }
+	called := false
+	cache   = create(&loop, settings, dir)
+	when_ready(cache, record_result, &called)
+	if !testing.expect(t, pump_until(&observer, post_pending, &loop), "the startup result is queued") do return
+	shutdown_begin(cache)
+	host.run_ready(&loop)
+	testing.expect(t, !called && !cache.ready, "a detached cache cannot adopt its startup index")
+	started := finish_shutdown_on_worker(t, cache)
+	cache    = nil
+	if !started do return
+	after_shutdown, index_remains := read_file(index_path)
+	defer memory.free(after_shutdown, base.process_allocator())
+	testing.expect(t, index_remains && string(after_shutdown) == string(original), "detaching before adoption leaves the index intact")
+
+	cache = create(&loop, settings, dir)
+	if !testing.expect(t, pump_until(&loop, is_ready_proc, cache)) do return
+	entry := find(cache, "kept")
+	if !testing.expect(t, entry != nil && !entry.resident, "shutdown kept the disk index") do return
+	called      = false
+	_, pending := load(cache, entry, record_result, &called)
+	if !testing.expect(t, pending && pump_until(&observer, post_pending, &loop), "the read result is queued") do return
+	shutdown_begin(cache)
+	host.run_ready(&loop)
+	testing.expect(t, !called && !entry.resident, "a detached cache cannot deliver a read")
+	finish_shutdown_on_worker(t, cache)
+	cache = nil
 }

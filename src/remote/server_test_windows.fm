@@ -9,7 +9,7 @@ tkbase :: #import "trame:base"
 time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 #import "wb:host"
-#import "std:memory"
+tcp_socket :: #import "std:net/socket"
 #import "std:threads"
 
 // The client side of server_test.odin: the pipe opened as `wren ctl` opens it.
@@ -50,50 +50,162 @@ read_text :: proc(h: Test_Client) -> string {
 @(private)
 client_close :: proc(h: Test_Client) { win.CloseHandle(h) }
 
-// How long the socket's test turns the loop for what it expects, and the loop's wait each time (ms).
-@(private = "file") TCP_PUMP_DEADLINE :: 2 * time.Second
-@(private = "file") TCP_PUMP_WAIT_MS :: 20
-@(private = "file") TCP_HELD_CLIENTS :: 2
-@(private = "file") tcp_held_started: int // (atomic)
-@(private = "file") tcp_held_release: sync.Sema
+@(private = "file") TCP_TEST_LIMIT :: 2 * time.Second // Keep the existing limit for each observed condition.
+@(private = "file") TCP_HELD_CLIENTS :: 2 // Exercise multiple departures at one admission limit.
+@(private = "file") TCP_TEST_BYTE :: byte('x') // One byte distinguishes delivery from a bare TCP handshake.
+@(private = "file") FD_CONNECT_BIT :: 4 // Winsock places the connect error at bit index 4.
+@(private = "file") FD_CONNECT :: 1 << FD_CONNECT_BIT
 
 @(private = "file")
-tcp_open_client :: proc() -> win.SOCKET {
-	s    := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-	addr := sockaddr_in {sin_family = u16(AF_INET), sin_port = swap16(u16(tcp_port())), sin_addr = {s_addr = tcp_loopback_be()}}
-	connect(s, &addr, size_of(addr))
-	return s
+Tcp_Test_State :: struct {
+	loop:    ^host.Loop,
+	started: int, // Atomic: assigns the initial workers to the gate.
+	release: sync.Sema,
+	held:    int, // Updated by the loop after each initial worker reaches the gate.
+	served:  int,
+	value:   byte,
 }
 
-// The CDP's socket as the pipe (a_client_is_not_turned_away_by_clients_that_have_gone): the threads of the clients that went, held up, leave room for the next one.
+@(private = "file")
+Tcp_Test_Client :: struct {
+	stream: tcp_socket.Tcp_Stream,
+	event:  win.HANDLE,
+	closed: bool,
+}
+
+@(private = "file")
+tcp_test_close :: proc(client: ^Tcp_Test_Client) {
+	// The probe borrows the listener's Winsock initialization.
+	if !client.stream.handle.open do return
+	closesocket(win.SOCKET(client.stream.handle.raw))
+	WSACloseEvent(client.event)
+	client^ = {}
+}
+
+@(private = "file")
+tcp_test_wait_milliseconds :: proc(deadline: time.Monotonic_Instant) -> int {
+	remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+	// Round up to avoid an early timeout at the millisecond boundary.
+	return int((max(remaining, 0) + time.Millisecond - 1) / time.Millisecond)
+}
+
+@(private = "file")
+tcp_test_pump :: proc(loop: ^host.Loop, count: ^int, wanted: int) {
+	deadline := time.monotonic_advance(time.monotonic_now(), TCP_TEST_LIMIT)
+
+	for count^ < wanted {
+		wait := tcp_test_wait_milliseconds(deadline)
+		if wait == 0 do break
+		host.loop_wait(loop, wait)
+	}
+}
+
+@(private = "file")
+tcp_open_client :: proc(t: ^testing.T) -> Tcp_Test_Client {
+	client := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+	if client == INVALID_SOCKET { testing.failf(t, "create a loopback probe: Winsock error {}", WSAGetLastError()); return {} }
+	connected := false
+	defer if !connected { closesocket(client) }
+	event := WSACreateEvent()
+	if !testing.expect(t, event != nil, "create the probe connect event") do return {}
+	defer if !connected { WSACloseEvent(event) }
+	// Watch for refusal from the start. Close can arrive in the same record as connect.
+	if !testing.expect_value(t, WSAEventSelect(client, event, FD_CONNECT | FD_CLOSE), 0) do return {}
+
+	address := sockaddr_in {sin_family = u16(AF_INET), sin_port = swap16(u16(tcp_port())), sin_addr = {s_addr = tcp_loopback_be()}}
+	events: WSANETWORKEVENTS
+	if connect(client, &address, size_of(address)) == SOCKET_ERROR {
+		if !testing.expect_value(t, WSAGetLastError(), WSAEWOULDBLOCK) do return {}
+		deadline := time.monotonic_advance(time.monotonic_now(), TCP_TEST_LIMIT)
+		result   := win.WaitForSingleObject(event, u32(tcp_test_wait_milliseconds(deadline)))
+		if !testing.expect_value(t, result, win.WAIT_OBJECT_0) do return {}
+		if !testing.expect_value(t, WSAEnumNetworkEvents(client, event, &events), 0) do return {}
+		if !testing.expect(t, events.lNetworkEvents & FD_CONNECT != 0, "the loopback probe finished connecting") do return {}
+		if !testing.expect_value(t, events.iErrorCode[FD_CONNECT_BIT], 0) do return {}
+	}
+
+	connected = true
+	return {stream = {{raw = uintptr(client), open = true}}, .event, closed = events.lNetworkEvents & FD_CLOSE != 0}
+}
+
 @(test)
 a_socket_client_is_not_turned_away_by_clients_that_have_gone :: proc(t: ^testing.T) {
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	served := (memory.new(int, context.allocator) or_else nil)
-	defer memory.free_ptr(served, context.allocator)
-	testing.expect_value(t, tcp_start((^host.Loop)(rawptr(&loop)), 0, TCP_HELD_CLIENTS, proc(user: rawptr, conn: u64, data: []byte) { (^int)(user)^ += 1 }, nil, served), "")
-	t_srv.client_hold = proc() { if intrinsics.atomic_add(&tcp_held_started, 1) < TCP_HELD_CLIENTS { sync.sema_wait(&tcp_held_release) } }
-	gone: [TCP_HELD_CLIENTS]win.SOCKET
+	state := Tcp_Test_State {loop = &loop}
+	handler :: proc(user: rawptr, _: u64, data: []byte) {
+		seen        := (^Tcp_Test_State)(user)
+		seen.served += len(data)
+		if len(data) > 0 do seen.value = data[0]
+	}
+	if !testing.expect_value(t, tcp_start(&loop, 0, TCP_HELD_CLIENTS, handler, nil, &state), "") do return
+	defer { tcp_stop(); host.loop_drain(&loop) }
+	defer sync.sema_post(&state.release, TCP_HELD_CLIENTS)
+	if !testing.expect(t, tcp_port() > 0, "the listener has an ephemeral port") do return
+	sync.mutex_lock(&t_srv.mu)
+	t_srv.client_hold = proc(user: rawptr) {
+		seen := (^Tcp_Test_State)(user)
+		if intrinsics.atomic_add(&seen.started, 1) >= TCP_HELD_CLIENTS do return
+		host.post(seen.loop, proc(data: rawptr) { (^Tcp_Test_State)(data).held += 1 }, user)
+		sync.sema_wait(&seen.release)
+	}
+	sync.mutex_unlock(&t_srv.mu)
 
-	for &s in gone { s = tcp_open_client() }
+	initial: [TCP_HELD_CLIENTS]Tcp_Test_Client
+	defer { for &client in initial { tcp_test_close(&client) } }
 
-	deadline := time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for &client in initial {
+		client = tcp_open_client(t)
+		if !client.stream.handle.open do return
+	}
 
-	for tcp_client_count() < TCP_HELD_CLIENTS && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	tcp_test_pump(&loop, &state.held, TCP_HELD_CLIENTS)
+	if !testing.expect_value(t, state.held, TCP_HELD_CLIENTS) do return
+	if !testing.expect_value(t, tcp_client_count(), TCP_HELD_CLIENTS) do return
 
-	for s in gone { closesocket(s) }
+	refused := tcp_open_client(t)
+	if !refused.stream.handle.open do return
+	defer tcp_test_close(&refused)
+	deadline := time.monotonic_advance(time.monotonic_now(), TCP_TEST_LIMIT)
 
-	c := tcp_open_client()
-	ws_send(c, raw_data(string("x")), 1, 0)
-	deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for !refused.closed {
+		result := win.WaitForSingleObject(refused.event, u32(tcp_test_wait_milliseconds(deadline)))
+		if !testing.expect(t, result == win.WAIT_OBJECT_0, "the listener refuses a peer at capacity") do return
+		events: WSANETWORKEVENTS
+		if !testing.expect_value(t, WSAEnumNetworkEvents(win.SOCKET(refused.stream.handle.raw), refused.event, &events), 0) do return
+		refused.closed = events.lNetworkEvents & FD_CLOSE != 0
+	}
 
-	for served^ == 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	probe: [1]byte // One byte is enough to tell data from EOF.
+	_, read_error := tcp_socket.tcp_read_nonblocking(refused.stream, probe)
+	if !testing.expect_value(t, read_error, tcp_socket.Socket_Error.Closed) do return
+	if !testing.expect_value(t, tcp_client_count(), TCP_HELD_CLIENTS) do return
 
-	testing.expect_value(t, served^, 1)
-	sync.sema_post(&tcp_held_release, TCP_HELD_CLIENTS)
-	closesocket(c)
-	tcp_stop()
-	host.loop_drain(&loop)
+	// These peers have sent no data. Their worker events can only signal a close.
+	events: [TCP_HELD_CLIENTS]win.HANDLE
+	sync.mutex_lock(&t_srv.mu)
+
+	for &event, index in events { event = t_srv.conns.data[index].net_ev }
+
+	sync.mutex_unlock(&t_srv.mu)
+
+	for &client in initial { tcp_test_close(&client) }
+
+	deadline = time.monotonic_advance(time.monotonic_now(), TCP_TEST_LIMIT)
+	result  := win.WaitForMultipleObjects(len(events), &events[0], true, u32(tcp_test_wait_milliseconds(deadline)))
+	if !testing.expect_value(t, result, win.WAIT_OBJECT_0) do return
+	if !testing.expect_value(t, tcp_client_count(), TCP_HELD_CLIENTS) do return
+
+	replacement := tcp_open_client(t)
+	if !replacement.stream.handle.open do return
+	defer tcp_test_close(&replacement)
+	payload := [TCP_TEST_BYTE]
+	written, write_error := tcp_socket.tcp_write_nonblocking(replacement.stream, payload)
+	if !testing.expect_value(t, write_error, tcp_socket.Socket_Error.None) do return
+	if !testing.expect_value(t, written, len(payload)) do return
+	tcp_test_pump(&loop, &state.served, len(payload))
+	if !testing.expect_value(t, state.served, len(payload)) do return
+	testing.expect_value(t, state.value, TCP_TEST_BYTE)
+	testing.expect_value(t, tcp_client_count(), TCP_HELD_CLIENTS + 1) // Both closed workers are still gated.
 }

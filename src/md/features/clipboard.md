@@ -66,6 +66,10 @@ the reply deadline also rejects the promise.
 An admitted write retains its place in the publication order until its window acknowledges it or closes.
 Check clipboard permission before submission. An offscreen browser confirms publication to Trame's private clipboard
 through the same event path.
+An extension's offscreen document has a tab ID but does not belong to a window's tab strip.
+Bind the request to the active browser window when the browser reserves its ticket.
+At native submission and reply delivery, require the same live document in the extension's offscreen registry.
+Keep the original window checks and the read's navigation checks. Do not select a new window when focus changes.
 A page without a browser uses the page package's in-memory clipboard.
 
 Dispatch the cancelable paste event after a successful read. Dispatch the cancelable cut event before requesting the write.

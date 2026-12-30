@@ -1,0 +1,169 @@
+#module e2e_scenarios
+
+#import "base:target"
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:e2e"
+#import "wb:testenv/fixture"
+
+@(private = "file") VIDEO_PAGE :: `<!doctype html>
+<meta charset=utf-8>
+<title>Video page pixels</title>
+<style>
+  html, body { margin: 0; background: #e8dfb8; }
+  video {
+    display: block; position: absolute; left: 20px; top: 20px;
+    width: 320px; height: 180px; border: 4px solid #51349a;
+  }
+</style>
+<video id="clip" muted preload="auto"></video>
+<script>
+  const clip = document.getElementById("clip");
+  let observedFrame = false;
+  function observeFrame(seconds, tolerance) {
+    observedFrame = false;
+    function presented(now, picture) {
+      if (Math.abs(picture.mediaTime - seconds) <= tolerance) {
+        observedFrame = true;
+      } else {
+        clip.requestVideoFrameCallback(presented);
+      }
+    }
+    clip.requestVideoFrameCallback(presented);
+  }
+</script>`
+
+// Match the CSS box at unit scale. The video is drawn at the files' coded size.
+@(private = "file") BORDER_START :: 20
+@(private = "file") BORDER_WIDTH :: 4
+@(private = "file") VIDEO_START :: BORDER_START + BORDER_WIDTH
+@(private = "file") CODED_WIDTH :: 320
+@(private = "file") CODED_HEIGHT :: 180
+// Leave space for the browser chrome and for page background beyond the border.
+@(private = "file") VIDEO_VIEWPORT :: [640, 360]
+@(private = "file") FIRST_PICTURE :: 0.0
+@(private = "file") LATER_PICTURE :: 2.5 // The moving bands cover different probes here.
+@(private = "file") PLAYED_SECONDS :: 0.25 // Six frame intervals beyond the start, clear of the first picture.
+@(private = "file") PRESENTATION_WINDOW :: 2.0 / 24 // Two intervals at the clips' 24 fps allow for seek rounding.
+
+@(private = "file")
+Video_Fixture :: struct {
+	source, destination, page: string,
+	error: os.Error,
+}
+
+@(private = "file")
+Video_Probe :: struct {
+	position:     [2]int,
+	start, later: [3]u8,
+}
+
+// FFmpeg RGB24 at 0 and 2.5 seconds, rounded across the three encodes.
+// The first two probes change colour. The last sits well inside the steady cyan band.
+@(private = "file") VIDEO_PROBES :: [3]Video_Probe {
+	{{147, 52}, {0, 250, 184}, {253, 253, 0}},
+	{{272, 87}, {255, 0, 231}, {2, 253, 255}},
+	{{300, 130}, {0, 255, 255}, {0, 255, 255}},
+}
+// With these untagged clips, FFmpeg's BT.601 and BT.709 RGB results differ by up to 38 levels at the probes.
+// Leave room for rounding and local variation without admitting black or the other picture.
+@(private = "file") VIDEO_RGB_TOLERANCE :: 45
+@(private = "file") BORDER_RGB :: [3]u8 {81, 52, 154} // The CSS border.
+@(private = "file") PAGE_RGB :: [3]u8 {232, 223, 184} // The CSS background.
+
+@(private = "file")
+expect_video_pixel :: proc(
+	t: ^testing.T, image: e2e.Image, point: [2]int, expected: [3]u8, tolerance: int, region: string, seconds: f64,
+) {
+	actual  := e2e.pixel(image, point.x, point.y)
+	matches := actual.a == max(u8)
+
+	for channel, index in expected {
+		matches &&= abs(int(actual[index]) - int(channel)) <= tolerance
+	}
+
+	testing.expectf(t, matches, "{} at {} s, page pixel ({}, {}): got RGBA ({}, {}, {}, {}), expected opaque RGB ({}, {}, {}) ± {}",
+		region, seconds, point.x, point.y, actual.r, actual.g, actual.b, actual.a,
+		expected[0], expected[1], expected[2], tolerance)
+}
+
+@(private = "file")
+expect_video_picture :: proc(t: ^testing.T, s: ^e2e.Session, seconds: f64) {
+	image := e2e.capture(s, {target = .Page})
+
+	for probe in VIDEO_PROBES {
+		point    := probe.position + [VIDEO_START, VIDEO_START]
+		expected := seconds == FIRST_PICTURE ?probe.start: probe.later
+		expect_video_pixel(t, image, point, expected, VIDEO_RGB_TOLERANCE, "video", seconds)
+	}
+
+	// At each side's midpoint, check the last border pixel and its first background neighbour.
+	right      := VIDEO_START + CODED_WIDTH + BORDER_WIDTH
+	bottom     := VIDEO_START + CODED_HEIGHT + BORDER_WIDTH
+	middle_x   := VIDEO_START + CODED_WIDTH / 2
+	middle_y   := VIDEO_START + CODED_HEIGHT / 2
+	border     := [4][2]int {{BORDER_START, middle_y}, {right - 1, middle_y}, {middle_x, BORDER_START}, {middle_x, bottom - 1}}
+	background := [4][2]int {{BORDER_START - 1, middle_y}, {right, middle_y}, {middle_x, BORDER_START - 1}, {middle_x, bottom}}
+
+	for point in border {
+		expect_video_pixel(t, image, point, BORDER_RGB, 0, "border", seconds)
+	}
+
+	for point in background {
+		expect_video_pixel(t, image, point, PAGE_RGB, 0, "background", seconds)
+	}
+}
+
+@(private = "file")
+video_page_pixels :: proc(t: ^testing.T, name: string, loc := #caller_location) {
+	folder := e2e.temp_folder(t, "video", loc)
+	job := Video_Fixture {
+		source      = fmt.temp("{}/examples/site/media/video/{}", e2e.repo_root(), name),
+		destination = fmt.temp("{}/{}", folder, name),
+		page        = fmt.temp("{}/video.html", folder),
+	}
+	fixture.run(proc(data: rawptr) {
+			job      := (^Video_Fixture)(data)
+			job.error = os.copy_file(job.source, job.destination)
+			if job.error == .None {
+				job.error = os.write_entire_file(job.page, transmute([]byte) VIDEO_PAGE)
+			}
+		}, &job)
+	if !testing.expectf(t, job.error == .None, "stage {} and its page: {}", name, job.error, loc = loc) do return
+
+	s := e2e.start(t, {pixels = true, dpi = e2e.DPI_ONE, size = VIDEO_VIEWPORT}, loc)
+	e2e.navigate(s, e2e.file_url(job.page))
+	e2e.eval(s, fmt.temp(`clip.muted = true; observeFrame({}, {}); clip.src = "{}"; 1`, FIRST_PICTURE, PRESENTATION_WINDOW, name))
+	e2e.wait_js(s, `clip.error !== null || (clip.paused && observedFrame)`)
+	if !e2e.expect_eval(s, `clip.error ? String(clip.error.code) : "none"`, "none", fmt.temp("the browser decodes {}", name)) do return
+	expect_video_picture(t, s, FIRST_PICTURE)
+
+	e2e.eval(s, "clip.play()", await = true)
+	e2e.wait_js(s, fmt.temp(`!clip.seeking && clip.currentTime >= {}`, PLAYED_SECONDS))
+	e2e.eval(s, fmt.temp(`clip.pause(); observeFrame({}, {}); clip.currentTime = {}; 1`, LATER_PICTURE, PRESENTATION_WINDOW, LATER_PICTURE))
+	e2e.wait_js(s, `clip.error !== null || (clip.paused && !clip.seeking && observedFrame)`)
+	if !e2e.expect_eval(s, `clip.error ? String(clip.error.code) : "none"`, "none", fmt.temp("the browser decodes the sought picture in {}", name)) do return
+	expect_video_picture(t, s, LATER_PICTURE)
+}
+
+@(test)
+vp9_video_reaches_page_pixels :: proc(t: ^testing.T) { video_page_pixels(t, "clip_vp9.webm") }
+
+@(test)
+av1_video_reaches_page_pixels :: proc(t: ^testing.T) { video_page_pixels(t, "clip_av1_video.webm") }
+
+#if target.OS == .Darwin {
+	// The Windows plan scans both branches for @(test). Only the Darwin runner registers this case.
+	@(private = "file")
+	h264_video_reaches_page_pixels :: proc(t: ^testing.T) { video_page_pixels(t, "clip.mp4") }
+}
+
+e2e_register_video_page_pixels :: proc(out: ^collections.Array(E2e_Test)) {
+	_ = collections.append(out, E2e_Test {name = "vp9_video_reaches_page_pixels", run = vp9_video_reaches_page_pixels, opt_in = true})
+	_ = collections.append(out, E2e_Test {name = "av1_video_reaches_page_pixels", run = av1_video_reaches_page_pixels, opt_in = true})
+	#if target.OS == .Darwin {
+		_ = collections.append(out, E2e_Test {name = "h264_video_reaches_page_pixels", run = h264_video_reaches_page_pixels, opt_in = true})
+	}
+}

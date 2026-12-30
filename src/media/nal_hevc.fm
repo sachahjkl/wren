@@ -1,0 +1,290 @@
+#module media
+
+#if PICTURE_DECODING {
+	// HEVC permits seven temporal sub-layers. SPS, VPS and the highest sub-layer share this limit.
+	@(private)
+	NAL_HEVC_SUB_LAYERS :: 7
+
+	// H.265 7.4.3.2.1: num_short_term_ref_pic_sets is at most 64.
+	@(private)
+	NAL_HEVC_REFERENCE_SETS :: 64
+
+	@(private)
+	nal_hevc_profile_supported :: proc(profile, compatibility: u32, bit_depth: int = 8) -> bool {
+		// Main, Main 10 and Main Still Picture use single-layer 4:2:0. Compatibility bit zero is the MSB.
+		main :: u32(1)
+		main_10 :: u32(2)
+		main_still_picture :: u32(3)
+		if bit_depth == 10 {
+			return profile == main_10 || (profile != main && profile != main_still_picture &&
+				compatibility & (u32(1) << (31 - main_10)) != 0)
+		}
+
+		for supported in ([3]u32 { main, main_10, main_still_picture }) {
+			if profile == supported || (compatibility & (u32(1) << (31 - supported))) != 0 do return true
+		}
+
+		return false
+	}
+
+	@(private)
+	nal_hevc_profile_tier_level :: proc(reader: ^Nal_Bits, sub_layers: int) -> (u32, u32, bool) {
+		nal_skip(reader, 3) // profile_space and tier_flag
+		profile       := nal_bits(reader, 5)
+		compatibility := nal_bits(reader, 32)
+		progressive   := nal_flag(reader)
+		interlaced    := nal_flag(reader)
+		// Source flags can both be unspecified. VUI field_seq_flag also checks the actual coded pictures.
+		if !nal_hevc_profile_supported(profile, compatibility) || (!progressive && interlaced) do return 0, 0, false
+		nal_skip(reader, 46 + 8) // Rest of the 88-bit profile block, then u(8) general_level_idc.
+		profiles, levels: [NAL_HEVC_SUB_LAYERS]bool
+
+		for layer in 0..<sub_layers - 1 {
+			profiles[layer] = nal_flag(reader)
+			levels[layer]   = nal_flag(reader)
+		}
+
+		if sub_layers > 1 {
+			// In the flags table the eight slots, except the highest sub-layer, have two reserved bits each.
+			for _ in sub_layers - 1..<8 {
+				if nal_bits(reader, 2) != 0 do return 0, 0, false
+			}
+		}
+
+		for layer in 0..<sub_layers - 1 {
+			if profiles[layer] { nal_skip(reader, 88) } // The sub-layer profile block has the same width.
+			if levels[layer] { nal_skip(reader, 8) } // sub_layer_level_idc
+		}
+
+		return profile, compatibility, !reader.failed
+	}
+
+	@(private)
+	nal_hevc_scaling_lists :: proc(reader: ^Nal_Bits) {
+		// scaling_list_data() has sizes 4, 8, 16, 32 and six matrices; the largest size uses two matrices.
+		for size in 0..<4 {
+			stride := size == 3 ?3: 1
+
+			for matrix := 0; matrix < 6; matrix += stride {
+				if !nal_flag(reader) {
+					_ = nal_ue(reader, matrix / stride) // scaling_list_pred_matrix_id_delta
+					continue
+				}
+				if size > 1 {
+					dc := nal_se(reader) // scaling_list_dc_coef_minus8 is in -7..247.
+					if dc < -7 || dc > 247 { reader.failed = true; return }
+				}
+				count := size == 0 ?16: 64 // large matrices signal at most 64 coefficients.
+
+				for _ in 0..<count {
+					delta := nal_se(reader)
+					if delta < -128 || delta > 127 { reader.failed = true; return }
+				}
+			}
+		}
+	}
+
+	@(private)
+	Nal_Hevc_Reference_Set :: struct {
+		deltas: [NAL_REORDER_LIMIT]int,
+		negative, count: int,
+	}
+
+	@(private)
+	nal_hevc_reference_sets :: proc(reader: ^Nal_Bits, limit: int) {
+		// In SPS syntax a predicted set always refers to the previous set.
+		previous: Nal_Hevc_Reference_Set
+		count := nal_ue(reader, NAL_HEVC_REFERENCE_SETS)
+		// Delta POC magnitudes are signalled as minus one, in 0..32767.
+		max_delta_minus_one :: 32767
+
+		for index in 0..<count {
+			current: Nal_Hevc_Reference_Set
+			if index > 0 && nal_flag(reader) {
+				negative := nal_flag(reader)
+				delta    := nal_ue(reader, max_delta_minus_one) + 1
+				if negative { delta = -delta }
+
+				for reference in 0..=previous.count {
+					if !nal_flag(reader) && !nal_flag(reader) do continue // used_by_curr_pic_flag || use_delta_flag
+					picture := delta
+					if reference < previous.count { picture += previous.deltas[reference] }
+					// A predicted delta of zero refers to the current picture, not a reference.
+					if picture == 0 do continue
+					if current.count == limit { reader.failed = true; return }
+					// Derived order is negative nearest first, then positive nearest first.
+					// The next set's flags index this order, not the order of the prediction loop.
+					position := current.count
+
+					for position > 0 {
+						prior  := current.deltas[position - 1]
+						before := picture < 0 ? (prior > 0 || picture > prior): (prior > 0 && picture < prior)
+						if !before do break
+						current.deltas[position] = prior
+						position -= 1
+					}
+
+					current.deltas[position] = picture
+					current.count += 1
+					if picture < 0 { current.negative += 1 }
+				}
+			} else {
+				current.negative = nal_ue(reader, limit)
+				current.count    = current.negative + nal_ue(reader, limit - current.negative)
+				picture         := 0
+
+				for position in 0..<current.count {
+					if position == current.negative { picture = 0 }
+					step    := nal_ue(reader, max_delta_minus_one) + 1
+					picture += position < current.negative ? - step: step
+					current.deltas[position] = picture
+					nal_skip(reader, 1) // used_by_curr_pic_s0_flag or used_by_curr_pic_s1_flag
+				}
+			}
+			if reader.failed do return
+			previous = current
+		}
+	}
+
+	@(private)
+	nal_hevc_sub_layer_hrd :: proc(reader: ^Nal_Bits, count: int, sub_picture: bool) {
+		for _ in 0..<count {
+			_ = nal_ue(reader) // bit_rate_value_minus1
+			_ = nal_ue(reader) // cpb_size_value_minus1
+			if sub_picture {
+				_ = nal_ue(reader) // cpb_size_du_value_minus1
+				_ = nal_ue(reader) // bit_rate_du_value_minus1
+			}
+			nal_skip(reader, 1) // cbr_flag
+		}
+	}
+
+	@(private)
+	nal_hevc_hrd :: proc(reader: ^Nal_Bits, sub_layers: int) {
+		nal_present := nal_flag(reader)
+		vcl_present := nal_flag(reader)
+		sub_picture := false
+		if nal_present || vcl_present {
+			sub_picture = nal_flag(reader)
+			if sub_picture { nal_skip(reader, 8 + 5 + 1 + 5) } // Tick divisor, DU lengths and DU timing SEI flag.
+			nal_skip(reader, 2 * 4) // bit rate and CPB size scales
+			if sub_picture { nal_skip(reader, 4) } // cpb_size_du_scale
+			nal_skip(reader, 3 * 5) // initial removal, AU removal and DPB output delay lengths
+		}
+
+		for _ in 0..<sub_layers {
+			fixed     := nal_flag(reader) || nal_flag(reader) // The within-CVS flag is absent when general is set.
+			low_delay := false
+			if fixed { _ = nal_ue(reader) } else { low_delay = nal_flag(reader) }
+			count := 1
+			if !low_delay { count += nal_ue(reader, 31) } // cpb_cnt_minus1 is in 0..31.
+			if nal_present { nal_hevc_sub_layer_hrd(reader, count, sub_picture) }
+			if vcl_present { nal_hevc_sub_layer_hrd(reader, count, sub_picture) }
+		}
+	}
+
+	@(private)
+	nal_hevc_vui :: proc(reader: ^Nal_Bits, sub_layers: int) {
+		if nal_flag(reader) {
+			if nal_bits(reader, 8) == 255 { nal_skip(reader, 2 * 16) } // Extended_SAR carries u(16) width and height.
+		}
+		if nal_flag(reader) { nal_skip(reader, 1) } // overscan
+		if nal_flag(reader) {
+			nal_skip(reader, 4) // video_format and video_full_range_flag
+			if nal_flag(reader) { nal_skip(reader, 3 * 8) } // primaries, transfer and matrix codes
+		}
+		if nal_flag(reader) {
+			_ = nal_ue(reader, 5) // Chroma sample location type is in 0..5.
+			_ = nal_ue(reader, 5)
+		}
+		nal_skip(reader, 1) // neutral_chroma_indication_flag
+		if nal_flag(reader) { reader.failed = true; return } // field_seq_flag
+		nal_skip(reader, 1) // frame_field_info_present_flag
+		if nal_flag(reader) {
+			for _ in 0..<4 { _ = nal_ue(reader) } // default display window offsets
+		}
+		if nal_flag(reader) {
+			nal_skip(reader, 2 * 32) // vui_num_units_in_tick and vui_time_scale
+			if nal_flag(reader) { _ = nal_ue(reader) } // vui_num_ticks_poc_diff_one_minus1
+			if nal_flag(reader) { nal_hevc_hrd(reader, sub_layers) }
+		}
+		if nal_flag(reader) {
+			nal_skip(reader, 3) // tiles_fixed_structure, motion_vectors_over_pic_boundaries, restricted_ref_pic_lists
+
+			for _ in 0..<5 { _ = nal_ue(reader) } // min spatial segmentation and four size/motion restrictions
+		}
+	}
+
+	@(private)
+	nal_hevc_sps :: proc(data: []u8) -> (Nal_Parameter, bool) {
+		reader     := Nal_Bits {.data}
+		result     := Nal_Parameter {kind = .SPS, reference = int(nal_bits(&reader, 4))} // VPS ID is u(4).
+		sub_layers := int(nal_bits(&reader, 3)) + 1
+		if sub_layers > NAL_HEVC_SUB_LAYERS do return {}, false
+		nesting := nal_flag(&reader)
+		if sub_layers == 1 && !nesting do return {}, false // Single-layer streams require temporal_id_nesting_flag.
+		profile, compatibility, profile_ok := nal_hevc_profile_tier_level(&reader, sub_layers)
+		if !profile_ok do return {}, false
+		result.identifier = nal_ue(&reader, 15) // HEVC SPS ID 0..15.
+		if nal_ue(&reader, 3) != 1 do return {}, false // chroma_format_idc 1 is 4:2:0.
+		width  := nal_ue(&reader)
+		height := nal_ue(&reader)
+		if width == 0 || height == 0 do return {}, false
+		if nal_flag(&reader) {
+			// A conformance-window unit spans two luma samples in each direction for 4:2:0.
+			horizontal := nal_ue(&reader) + nal_ue(&reader)
+			vertical   := nal_ue(&reader) + nal_ue(&reader)
+			if horizontal * 2 >= width || vertical * 2 >= height do return {}, false
+		}
+		luma := nal_ue(&reader, 2) // At most two bits above the 8-bit base.
+		if luma == 1 || nal_ue(&reader, 2) != luma do return {}, false
+		result.bit_depth = 8 + luma
+		if !nal_hevc_profile_supported(profile, compatibility, result.bit_depth) do return {}, false
+		poc_bits := nal_ue(&reader, 12) + 4 // POC LSB width is 4..16 bits.
+		first    := sub_layers - 1
+		if nal_flag(&reader) { first = 0 } // Other layers otherwise inherit the highest sub-layer's limits.
+		buffering := 0
+		reorder   := 0
+
+		for _ in first..<sub_layers {
+			next_buffering := nal_ue(&reader, NAL_REORDER_LIMIT - 1)
+			next_reorder   := nal_ue(&reader, next_buffering)
+			_ = nal_ue(&reader) // sps_max_latency_increase_plus1
+			if next_buffering < buffering || next_reorder < reorder do return {}, false
+			buffering, reorder = next_buffering, next_reorder
+		}
+
+		result.reorder = reorder
+		// Minimum coding blocks start at 8x8, CTBs are at most 64x64. Transform blocks start at 4x4.
+		min_cb := nal_ue(&reader, 3) + 3
+		ctb    := min_cb + nal_ue(&reader, 6 - min_cb)
+		min_transform := nal_ue(&reader, min_cb - 2) + 2
+		_ = nal_ue(&reader, min(ctb, 5) - min_transform) // Maximum transform block is 32x32 or smaller.
+		_ = nal_ue(&reader, ctb - min_transform) // max_transform_hierarchy_depth_inter
+		_ = nal_ue(&reader, ctb - min_transform) // max_transform_hierarchy_depth_intra
+		if nal_flag(&reader) && nal_flag(&reader) { nal_hevc_scaling_lists(&reader) }
+		nal_skip(&reader, 2) // amp_enabled_flag and sample_adaptive_offset_enabled_flag
+		if nal_flag(&reader) {
+			nal_skip(&reader, 2 * 4) // PCM bit depths
+			_ = nal_ue(&reader) // log2_min_pcm_luma_coding_block_size_minus3
+			_ = nal_ue(&reader) // log2_diff_max_min_pcm_luma_coding_block_size
+			nal_skip(&reader, 1) // pcm_loop_filter_disabled_flag
+		}
+		nal_hevc_reference_sets(&reader, buffering)
+		if nal_flag(&reader) {
+			count := nal_ue(&reader, 32) // num_long_term_ref_pics_sps is in 0..32.
+
+			for _ in 0..<count { nal_skip(&reader, poc_bits + 1) } // lt_ref_pic_poc_lsb_sps and used_by_curr_pic_lt_sps_flag
+		}
+		nal_skip(&reader, 2) // sps_temporal_mvp_enabled_flag and strong_intra_smoothing_enabled_flag
+		if nal_flag(&reader) { nal_hevc_vui(&reader, sub_layers) }
+		if nal_flag(&reader) {
+			range_extension := nal_flag(&reader)
+			// The remaining seven bits select multi-layer, 3D, SCC and reserved extensions.
+			if nal_bits(&reader, 7) != 0 do return {}, false
+			if range_extension { nal_skip(&reader, 9) } // sps_range_extension() contains nine flags.
+		}
+		nal_finish(&reader)
+		return result, !reader.failed
+	}
+}

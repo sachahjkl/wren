@@ -156,7 +156,7 @@ Cache :: struct {
 	disk:        ^Disk, // owns the disk workers until shutdown
 	index_dirty: bool,
 	flush_timer: base.Handle, // the index is written when it fires
-	destroyed:   bool,
+	closing:     bool,
 	sequence:    u64,
 	by_host:     collections.Map(string, ^Clear_List),
 	clearing:    ^Clear_Job,
@@ -183,15 +183,22 @@ create :: proc(loop: ^host.Loop, settings: Settings, dir: string) -> ^Cache {
 	return c
 }
 
-// Writes what is pending and the index, stops the threads, frees everything. Waiters are dropped without a call.
-destroy :: proc(c: ^Cache) {
+// Call on the live loop's owner after stopping cache users and draining any accepted clear.
+shutdown_begin :: proc(c: ^Cache) {
 	if c == nil do return
+	host.loop_owned(c.loop, "httpcache.shutdown_begin off the loop's thread")
+	assert(!c.closing, "The cache is already closing.")
 	assert(c.clearing == nil, "The cache owner must drain a clear before destroying the cache.")
-	c.destroyed = true
+	c.closing = true
+	if c.disk != nil { c.disk.delivery_closed.store(true, .Release) }
 	if c.flush_timer != base.NIL_HANDLE { host.clear_timer(c.loop, c.flush_timer); c.flush_timer = base.NIL_HANDLE }
-	if c.disk != nil {
-		if c.ready && !c.disk.failed { disk_save_index(c) }
+}
 
+// Give the detached cache to a worker. Keep the loop alive until this returns.
+shutdown_finish :: proc(c: ^Cache) {
+	if c == nil do return
+	assert(c.closing, "The loop owner must detach the cache before destruction.")
+	if c.disk != nil {
 		for old := c.retired_storage; old != nil; old = old.next {
 			for entry := old.head; entry != nil; entry = entry.next {
 				if entry.serial != 0 { disk_delete(c, entry.serial) }
@@ -202,6 +209,8 @@ destroy :: proc(c: ^Cache) {
 			if entry.serial != 0 { disk_delete(c, entry.serial) }
 		}
 
+		// If startup has not reached the loop, its index is newer than this cache's empty disk view.
+		if c.ready && !c.disk.failed { disk_save_index(c) }
 		disk_close(c)
 		c.disk = nil
 	}
@@ -237,6 +246,12 @@ destroy :: proc(c: ^Cache) {
 	collections.destroy(&c.reads)
 	settings_destroy(&c.settings)
 	memory.free(c, context.allocator)
+}
+
+// Synchronous teardown for callers outside the interface. Use the split shutdown on the browser thread.
+destroy :: proc(c: ^Cache) {
+	shutdown_begin(c)
+	shutdown_finish(c)
 }
 
 // New preferences: sizes take effect at once (trimming), the directory and the disk switch at the next start.
@@ -304,7 +319,10 @@ load :: proc(c: ^Cache, e: ^Entry, fn: Wait_Proc, user: rawptr) -> (ticket: Tick
 		// nothing to read it from (cannot happen: a non-resident entry is on disk); answer "gone" from the loop
 		serial := e.serial
 		remove(c, e)
-		post_load_failed(c, serial)
+		assert(c.disk != nil, "A non-resident entry requires a disk cache.")
+		op := memory.new(Op, heap()) or { panic("Cannot allocate the cache load result.") }
+		op.kind, op.serial = .Read_Missing, serial
+		push_done(c.disk, op)
 	}
 	return ticket, true
 }
@@ -575,7 +593,7 @@ entry_free :: proc(e: ^Entry) {
 @(private)
 mark_index_dirty :: proc(c: ^Cache) {
 	c.index_dirty = true
-	if c.disk == nil || c.flush_timer != base.NIL_HANDLE || c.destroyed || c.settings.index_flush_ms <= 0 { return }
+	if c.disk == nil || c.flush_timer != base.NIL_HANDLE || c.closing || c.settings.index_flush_ms <= 0 { return }
 	c.flush_timer = host.set_timer(c.loop, f64(c.settings.index_flush_ms), 0, proc(data: rawptr) {
 			c := (^Cache)(data)
 			c.flush_timer = base.NIL_HANDLE
@@ -620,18 +638,6 @@ run_waiters :: proc(c: ^Cache, serial: u64, ok: bool) {
 	}
 
 	if c.clearing == clear_at_delivery { clear_read_finished(c, serial) }
-}
-
-@(private)
-Failed_Load :: struct { c: ^Cache, serial: u64 }
-
-@(private)
-post_load_failed :: proc(c: ^Cache, serial: u64) {
-	host.post(c.loop, proc(data: rawptr) {
-			f := (^Failed_Load)(data)
-			if !f.c.destroyed { run_waiters(f.c, f.serial, false) }
-			memory.free(f, context.allocator)
-		}, (proc(_alloc: Allocator, _val: Failed_Load) -> ^Failed_Load { _p := (memory.new(Failed_Load, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Failed_Load { c, serial }))
 }
 
 ////////////////////////////////

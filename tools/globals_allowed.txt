@@ -298,8 +298,7 @@ js/jit.fm JIT_PREFS const  # a table
 js/memprof.fm PROF_ROWS const  # a table
 js/memprof.fm PROF_SIZES const  # a table
 js/settings.fm PREFS const  # a table
-js/timezone_darwin.fm local_timezone const  # system time zone rules captured before readers start
-js/timezone_darwin.fm local_timezone_name const  # system time zone ID captured with the rules
+js/timezone_darwin.fm local_timezone const  # the time zone ID and rules captured before readers start
 js/timezone_darwin.fm local_timezone_prepared const  # guards the startup-only time zone capture
 js/timezone_linux.fm tz_name_cache process  # the machine's time zone, read once
 js/timezone_linux.fm tz_name_len process  # ... its length
@@ -539,8 +538,6 @@ remote/server_test.fm held_started test
 remote/server_test.fm held_release test
 remote/server_test_linux.fm tcp_held_started test
 remote/server_test_linux.fm tcp_held_release test
-remote/server_test_windows.fm tcp_held_started test
-remote/server_test_windows.fm tcp_held_release test
 remote/settings.fm PREFS const  # a table
 remote/tcp_server_linux.fm t_srv process  # process-wide CDP TCP listener (one per process)
 remote/tcp_server_windows.fm t_srv process  # process-wide CDP TCP listener (one per process)

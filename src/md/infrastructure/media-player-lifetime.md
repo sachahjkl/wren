@@ -1,6 +1,6 @@
 # Media player lifetime
 
-How a `media.Player` (`src/media/player.odin`) and its `Track_Store`s (`src/media/store.odin`) end, and why the owner
+How a `media.Player` (`src/media/player.fm`) and its `Track_Store`s (`src/media/store.fm`) end, and why the owner
 never waits for the player's threads.
 
 ## The problem
@@ -37,16 +37,44 @@ Output open, stop, flush and close stay on the worker, outside the player lock.
 - `player_destroy` sets `quit`, wakes the threads, cuts the callbacks (see below), drops the owner's reference and
   returns at once.
 - Each thread drops its reference when its procedure ends, after it destroyed its decoder.
-- The last reference to go frees what the player owns: the audio output (stop, destroy), the queue of pictures, the
-  current picture, the player, then its references to the stores.
-- The threads start with `self_cleanup`: `core:thread` frees its `Thread` when the procedure ends. The player keeps no
-  `^thread.Thread`, because that pointer can be freed at any time.
-- The threads run with `base.process_context()`, not with the context of the caller. A thread can outlive the caller
-  (a test, a page), so it must not allocate from the caller's allocator. The queue of pictures takes
-  `base.process_allocator()` explicitly for the same reason.
+- The audio worker closes its output. The video worker releases its pictures. The last reference frees the player
+  and releases its references to the stores.
+- The threads start with `self_cleanup`. The thread library frees the `Thread` when the procedure ends. The player
+  keeps no `^thread.Thread`, because that pointer can be freed at any time.
+- The threads run with `base.process_context()`. A thread can outlive the caller, so it must not allocate from the
+  caller's allocator. The player owns the storage for both picture queues.
 
 If a decoder never returns, its thread and the player stay allocated until the process ends. That is the accepted
 cost: a leak of one player is better than a frozen browser.
+
+### The video worker owns pictures until release
+
+Presentation borrows the current picture. When it drops a late picture or replaces the current one, it transfers the
+picture to a bounded return batch. It does not allocate or call the picture's release procedure. The batch has room
+for the ready queue and the current picture together, including the extra ready slot for the pair around a seek
+target. The worker takes the batch under the presentation lock before it produces another picture. It releases the
+batch outside the lock. The worker also takes and releases the pictures discarded by a seek or left at close.
+
+End of stream and video errors stop decoding. The video worker still services the return batch until close, even if
+the owner or the audio worker drops the last other reference. The worker drops its own reference after releasing the
+pictures and decoder. Final player disposal does not release pictures. Before publishing, the worker checks the seek
+generation and close flag under the lock. Presentation cannot take a ready picture from an old seek generation.
+The old current picture stays visible until it has a replacement.
+
+### A sample description change drains the old decoder
+
+Keep the first coded sample of the new description and its description on the worker. Compare the video parameters
+and the codec configuration to the active description. A new configuration identifier alone does not require a
+new decoder. Stop feeding the old decoder, send its drain command once and pull until it asks for input. A full ready
+queue only suspends pulling. Destroy the old decoder before creating its replacement or submitting the saved sample.
+A drain at this boundary does not end the stream.
+
+After a push, pull to completion before feeding again. A refusal keeps the sample for retry even if the decoder
+asks for input without a picture, as the AV1 backend can do. At the end of the source, drain to completion and then
+publish video end, including when the source has no samples. A missing track description for a sample, a failed
+decoder creation or a pull error is terminal for video. On seek, discard the pending sample and description and flush
+the decoder without completing its drain. On close, discard both states. Decoder calls and picture releases run
+outside the presentation lock.
 
 ### The stores are reference counted
 
@@ -108,9 +136,14 @@ A process-wide count of live players goes up in `player_create` and down when th
 
 ## The test
 
-`src/media/player_lifetime_test.odin` gives a player a decoder whose `pull` blocks until the test releases it. The test
+`src/media/player_lifetime_test.fm` gives a player a decoder whose `pull` blocks until the test releases it. The test
 checks that `player_destroy` returns at once while the decoder is still blocked, that `notify` is not called after it,
 and that the player and its store are freed when the decoder returns. The decoder's wait has its own bound, so the
 test fails instead of hanging if `player_destroy` joins again. The player gets the decoder through
 `player_create_with`, a package-private form of `player_create` that takes the procedure that makes the video decoder:
 a per-player seam, so the other tests of the package that run at the same time keep the real decoders.
+
+The same seam drives the real player in `src/media/player_video_test.fm`. A fake decoder keeps pictures until drain.
+With a one-picture queue, presentation must make room before the worker can complete a description change.
+Seek and close interrupt this drain before it reaches the next sample. The tests also gate a picture release at
+end of stream and on seek. The owner can still take the presentation lock, and the worker releases every picture.

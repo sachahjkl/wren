@@ -131,13 +131,18 @@ clipboard_js_request :: proc(document: ^page.Page, promise: u64, write: bool, te
 	if id == 0 do return false
 	target := Clipboard_Target {operation = write ? .Web_Write: .Web_Read, document = id, .promise}
 	w: ^Browser_Window
-	if tab := tab_of_page(app, page.page_top(document)); tab != nil {
-		target.tab = tab.id
-		target.navigation_started = tab.nav_state.started
+	tab := ext_offscreen_tab(app, document)
+	if tab != nil {
+		target.offscreen = true
+		w = active_window(app)
+	} else if tab = tab_of_page(app, page.page_top(document)); tab != nil {
 		w, _ = window_of_tab(app, tab)
 	} else if document.ext != nil {
-		// An offscreen extension document with the manifest permission has no tab of its own.
 		w = active_window(app)
+	}
+	if tab != nil {
+		target.tab = tab.id
+		target.navigation_started = tab.nav_state.started
 	}
 	if write { return clipboard_write_start(app, w, target, text = text) }
 	return clipboard_read_start(app, w, target)

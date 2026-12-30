@@ -34,6 +34,12 @@ PLAYER_AUDIO\    _WAIT :: 10 * time.Millisecond
 PLAYER_AUDIO_ROOM_WAIT :: 5 * time.Millisecond
 PLAYER_NO_DECODER_WAIT :: 5 * time.Millisecond
 
+// Match the maximum of media.video.queue_frames. The extra slot keeps the two pictures around a seek target together.
+@(private = "file") VIDEO_QUEUE_LIMIT :: 16
+@(private = "file") VIDEO_READY_CAPACITY :: VIDEO_QUEUE_LIMIT + 1
+// The interface can return the whole ready queue and the current picture before the worker takes the batch.
+@(private = "file") VIDEO_RETURN_CAPACITY :: VIDEO_READY_CAPACITY + 1
+
 Player_Settings :: struct {
 	video_queue: int, // decoded pictures kept ready
 	audio_ahead: Time, // audio decoded ahead of the play position
@@ -96,7 +102,10 @@ Player :: struct {
 	clock_pos: Time, // media time at clock_at (while not running: where it stands)
 	clock_at:  i64,
 	// video
-	queue:      collections.Array(Video_Frame),
+	queue:        collections.Ring_Buffer(Video_Frame),
+	ready_frames: [VIDEO_READY_CAPACITY]Video_Frame,
+	retired:      collections.Fixed_Array(Video_Frame, VIDEO_RETURN_CAPACITY),
+	v_queue_gen:  u32, // the generation of the ready queue; the current picture can predate it
 	cur:        Video_Frame,
 	has\  _cur: bool,
 	need\ _cur: bool, // the next picture replaces the one shown, whatever its time (a seek)
@@ -150,8 +159,9 @@ player_create_with :: proc(video, audio: ^Track_Store, settings: Player_Settings
 	store_retain(video)
 	store_retain(audio)
 	p.maker = maker
-	p.queue.allocator = base.process_allocator() // (freed by whoever drops the last reference, maybe a player thread)
-	p.notify, p.user  = notify, user
+	p.settings.video_queue = clamp(settings.video_queue, 1, VIDEO_QUEUE_LIMIT)
+	p.queue = collections.ring_buffer_make(p.ready_frames)
+	p.notify, p.user = notify, user
 	p.rate     = 1
 	p.gain     = 1
 	p.seek_gen = 1
@@ -198,10 +208,6 @@ player_destroy :: proc(p: ^Player) {
 player_release :: proc(p: ^Player) {
 	if p.refs.sub(1, .Acq_Rel) != 1 do return
 
-	for &f in collections.to_slice(&p.queue) { frame_release(&f) }
-
-	collections.destroy(&p.queue)
-	if p.has_cur { frame_release(&p.cur) }
 	video, audio := p.video, p.audio
 	memory.free(p, base.process_allocator())
 	store_release(video)
@@ -496,25 +502,33 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 	if p.started && ahead > 0 { t += Time(f64(ahead) * p.rate) }
 	took := false
 
-	// pictures that are late by more than the next one is early: skipped
-	for p.queue.count >= 2 && p.queue.data[1].pts <= t - p.settings.late_drop {
-		if p.has_cur || took { p.stats.dropped += 1 }
-		frame_release(&p.queue.data[0])
-		collections.ordered_remove(&p.queue, 0)
-		// the one dropped was never shown
-		took = true
-	}
+	// Skip late pictures within the fixed ready queue. The worker takes the return batch before it adds more.
+	if !p.quit && p.v_queue_gen == p.seek_gen {
+		for _ in 0..<VIDEO_READY_CAPACITY {
+			if p.queue.count < 2 do break
+			next := (p.queue.head + 1) % VIDEO_READY_CAPACITY
+			if p.queue.buffer[next].pts > t - p.settings.late_drop do break
+			if p.has_cur || took { p.stats.dropped += 1 }
+			late, _  := collections.ring_pop(&p.queue)
+			returned := collections.fixed_array_append(&p.retired, late)
+			assert(returned)
+			took = true
+		}
 
-	if p.queue.count > 0 && (p.need_cur || !p.has_cur || p.queue.data[0].pts <= t) {
-		if p.has_cur { frame_release(&p.cur) }
-		p.cur = p.queue.data[0]
-		collections.ordered_remove(&p.queue, 0)
-		p.has_cur, p.need_cur, changed = true, false, true
-		p.stats.presented += 1
-		if p.started && t > p.cur.pts { p.stats.delay_ns += i64(f64(t - p.cur.pts) / max(p.rate, PLAYER_DELAY_RATE_FLOOR)) }
-		sync.cond_broadcast(&p.cv) // room in the queue
-		p.vsize = {p.cur.width, p.cur.height}
+		next, ready := collections.ring_peek_front(&p.queue)
+		if ready && (p.need_cur || !p.has_cur || next.pts <= t) {
+			if p.has_cur {
+				returned := collections.fixed_array_append(&p.retired, p.cur)
+				assert(returned)
+			}
+			p.cur, _ = collections.ring_pop(&p.queue)
+			p.has_cur, p.need_cur, changed = true, false, true
+			p.stats.presented += 1
+			if p.started && t > p.cur.pts { p.stats.delay_ns += i64(f64(t - p.cur.pts) / max(p.rate, PLAYER_DELAY_RATE_FLOOR)) }
+			p.vsize = {p.cur.width, p.cur.height}
+		}
 	}
+	if took || changed { sync.cond_broadcast(&p.cv) }
 	if p.has_cur { frame = &p.cur }
 	return
 }
@@ -523,10 +537,11 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 player_next_due :: proc(p: ^Player, ahead: i64 = 0) -> (in_ns: i64, ok: bool) {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
-	if !p.started || p.queue.count == 0 do return 0, false
+	if !p.started || p.v_queue_gen != p.seek_gen || p.queue.count == 0 do return 0, false
 	t := clock_locked(p)
 	if ahead > 0 { t += Time(f64(ahead) * p.rate) }
-	d := p.queue.data[0].pts - t
+	next, _ := collections.ring_peek_front(&p.queue)
+	d       := next.pts - t
 	return max(i64(f64(d) / p.rate), 0), true
 }
 
@@ -534,7 +549,7 @@ player_stats :: proc(p: ^Player) -> Player_Stats {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
 	s       := p.stats
-	s.queued = p.queue.count
+	s.queued = p.v_queue_gen == p.seek_gen ?p.queue.count: 0
 	s.width, s.height = p.vsize[0], p.vsize[1]
 	return s
 }
@@ -558,7 +573,7 @@ player_state :: proc(p: ^Player) -> (playing, stalled, ended: bool, err: Player_
 player_has_picture :: proc(p: ^Player) -> bool {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
-	return p.has_cur || p.queue.count > 0
+	return p.has_cur || p.v_queue_gen == p.seek_gen && p.queue.count > 0
 }
 
 // A script enabled / selected a different audio or video track (HTMLMediaElement.audioTracks / videoTracks). This
@@ -591,183 +606,263 @@ set_error :: proc(p: ^Player, e: Player_Error) {
 ////////////////////////////////
 // The video thread
 
-@(private)
-tracks_equal :: proc(a, b: Track) -> bool {
-	return a.codec == b.codec && a.width == b.width && a.height == b.height && string(a.config) == string(b.config) && a.rotation == b.rotation
+@(private = "file")
+video_tracks_equal :: proc(a, b: Track) -> bool {
+	return a.id == b.id && a.kind == b.kind && a.codec == b.codec && a.codec_string == b.codec_string &&
+	a.timescale == b.timescale && a.width == b.width && a.height == b.height &&
+	a.display_width == b.display_width && a.display_height == b.display_height &&
+	a.rotation == b.rotation && a.color == b.color && a.bit_depth == b.bit_depth &&
+	a.nal_length_size == b.nal_length_size && string(a.config) == string(b.config)
+}
+
+@(private = "file")
+Video_Phase :: enum {
+	Input, // Fetch a sample or retry the one a push refused.
+	Output, // Resume pulling after a push, even if the ready queue was full.
+	Track_Drain, // Keep the new sample and description until the old decoder asks for input.
+	Stream_Drain, // No more input. Pull all remaining pictures before publishing end.
+	Ended, // Service returned pictures and wait for a seek or close.
+	Failed, // Service returned pictures until close.
+}
+
+@(private = "file")
+video_release_ready :: proc(ready: collections.Ring_Buffer(Video_Frame)) {
+	queue := ready
+
+	for queue.count > 0 {
+		frame, _ := collections.ring_pop(&queue)
+		frame_release(&frame)
+	}
+}
+
+@(private = "file")
+video_close_pictures :: proc(p: ^Player) {
+	sync.mutex_lock(&p.mu)
+	ready, retired, current        := p.queue, p.retired, p.cur
+	p.queue.count, p.retired.length = 0, 0
+	p.cur, p.has_cur = {}, false
+	sync.mutex_unlock(&p.mu)
+
+	video_release_ready(ready)
+
+	for &frame in collections.fixed_array_to_slice(&retired) { frame_release(&frame) }
+
+	frame_release(&current)
 }
 
 @(private)
 video_thread :: proc(p: ^Player) {
-	context = base.process_context() // (the thread can outlive its creator, a test or a page)
-	defer player_release(p) // (first deferred: it runs last, after the decoder is gone)
+	context = base.process_context() // The worker can outlive its creator.
+	defer player_release(p)
 	name_current_thread("wren-video-decode")
 	com_thread_init_any()
 	dec: ^Video_Decoder
-	cur_track: Track
-	have_track := false
-	defer {
-		if dec != nil { dec.destroy(dec) }
-		if have_track { track_destroy(&cur_track) }
-	}
-	gen: u32     = max(u32) // the seek generation being served
-	cursor: Time = 0 // decode time of the next sample to take
-	held: Video_Frame // while seeking: the latest picture before the target
-	has_held := false
-	dropping := false // decoding up to the seek target
-	target: Time
+	track, next_track: Track
 	input: Coded
-	has_input := false // a frame taken from the store the decoder refused for now
-	drained   := false
+	held: Video_Frame // While seeking, the last non-negative picture before the target.
+	has_held := false
 	defer {
-		if has_held { frame_release(&held) }
-		if has_input { coded_release(&input) }
+		video_close_pictures(p)
+		frame_release(&held)
+		coded_release(&input)
+		if dec != nil { dec.destroy(dec) }
+		track_destroy(&track)
+		track_destroy(&next_track)
 	}
+
+	gen: u32 // The first worker pass performs the initial seek (the player starts at generation one).
+	cursor, target: Time
+	dropping, fed: bool
+	phase   := Video_Phase.Input
+	failure := Player_Error.None
 
 	for {
 		sync.mutex_lock(&p.mu)
 
-		for !p.quit && gen == p.seek_gen && p.queue.count >= p.settings.video_queue {
+		for !p.quit && p.retired.length == 0 &&
+		(phase == .Failed || gen == p.seek_gen && failure == .None &&
+			(phase == .Ended || p.queue.count >= p.settings.video_queue)) {
 			sync.cond_wait(&p.cv, &p.mu)
 		}
 
 		if p.quit { sync.mutex_unlock(&p.mu); return }
-		new_seek := gen != p.seek_gen
-		seek_gen, seek_to := p.seek_gen, p.seek_to
+
+		if p.retired.length > 0 {
+			retired         := p.retired
+			p.retired.length = 0
+			sync.mutex_unlock(&p.mu)
+
+			for &frame in collections.fixed_array_to_slice(&retired) { frame_release(&frame) }
+
+			continue
+		}
+
+		if gen != p.seek_gen {
+			gen, target = p.seek_gen, p.seek_to
+			ready      := p.queue
+			p.queue.count, p.queue.head = 0, 0
+			p.v_queue_gen        = gen
+			p.v_eos, p.v_starved = false, false
+			sync.mutex_unlock(&p.mu)
+
+			// The worker is the sole writer to the ready queue. The interface sees it as empty until it refills.
+			video_release_ready(ready)
+			frame_release(&held)
+			coded_release(&input)
+			track_destroy(&next_track)
+			if dec != nil { dec.flush(dec) }
+			keyframe, ok  := store_keyframe_for(p.video, target)
+			cursor         = ok ?keyframe: 0
+			failure, phase = .None, .Input
+			dropping, has_held, fed = true, false, false
+			continue
+		}
+
+		if failure != .None {
+			if p.error == .None {
+				p.error = failure
+				audio_capture_reset(p.capture)
+			}
+			p.v_starved = false
+			sync.mutex_unlock(&p.mu)
+			poke(p)
+
+			frame_release(&held)
+			coded_release(&input)
+			track_destroy(&next_track)
+			if dec != nil { dec.destroy(dec); dec = nil }
+			track_destroy(&track)
+			// No decoder is needed to return pictures that are still queued or shown.
+			phase = .Failed
+			continue
+		}
 		ended := p.source_ended
 		sync.mutex_unlock(&p.mu)
 
-		if new_seek {
-			gen, target = seek_gen, seek_to
-			if dec != nil { dec.flush(dec) }
-			if has_held { frame_release(&held); has_held = false }
-			if has_input { coded_release(&input); has_input = false }
-			sync.mutex_lock(&p.mu)
-
-			for &f in collections.to_slice(&p.queue) { frame_release(&f) }
-
-			collections.clear(&p.queue)
-			p.v_eos, p.v_starved = false, false
-			sync.mutex_unlock(&p.mu)
-			k, ok   := store_keyframe_for(p.video, target)
-			cursor   = ok ?k: 0
-			dropping = true
-			drained  = false
-		}
-
-		// the next coded frame
-		if !has_input && !drained {
-			c, ok := store_get_from(p.video, cursor)
-			if ok {
-				input, has_input = c, true
-				cursor = c.dts + 1
-			} else if ended {
-				if dec != nil { dec.drain(dec) }
-				drained = true
-			} else {
-				sync.mutex_lock(&p.mu)
-				if !p.v_starved { p.v_starved = true }
-				// wait for the store to change (a new frame), the end of the source or a seek
-				if !p.quit && gen == p.seek_gen && !p.source_ended { sync.cond_wait_with_timeout(&p.cv, &p.mu, PLAYER_VIDEO_WAIT) }
-				sync.mutex_unlock(&p.mu)
-				poke(p)
-				continue
-			}
-		}
-		sync.mutex_lock(&p.mu)
-		p.v_starved = false
-		sync.mutex_unlock(&p.mu)
-
-		// a new description of the track: another decoder
-		if has_input {
-			t, tok := store_track(p.video, input.config)
-			if tok {
-				if !have_track || !tracks_equal(cur_track, t) || dec == nil {
-					if dec != nil { dec.destroy(dec); dec = nil }
-					if have_track { track_destroy(&cur_track) }
-					cur_track, have_track = t, true
-					dec = p.maker.make != nil ?p.maker.make(p.maker.user, cur_track, p.settings.prefer_gpu): backend_video_decoder(cur_track, p.settings.prefer_gpu)
-					if dec == nil { set_error(p, .No_Video_Decoder); return }
+		if phase == .Input {
+			if input.blob == nil {
+				found: bool
+				input, found = store_get_from(p.video, cursor)
+				if !found && !ended {
 					sync.mutex_lock(&p.mu)
-					p.stats.hardware, p.stats.decoder = dec.hardware, dec.name
+					if !p.quit && gen == p.seek_gen && !p.source_ended && p.retired.length == 0 {
+						p.v_starved = true
+						// Store writes usually wake the player. Keep a bound for writers that do not.
+						sync.cond_wait_with_timeout(&p.cv, &p.mu, PLAYER_VIDEO_WAIT)
+					}
 					sync.mutex_unlock(&p.mu)
-					// a decoder starts at a keyframe: this frame is one, or the stream is broken
+					poke(p)
+					continue
+				}
+				sync.mutex_lock(&p.mu)
+				if gen == p.seek_gen { p.v_starved = false }
+				sync.mutex_unlock(&p.mu)
+
+				if !found {
+					phase = .Stream_Drain
+					if fed { dec.drain(dec) }
+					continue
+				}
+
+				cursor = input.dts + 1
+				description: Track
+				description, found = store_track(p.video, input.config)
+				if !found { failure = .No_Video_Decoder; continue }
+
+				if dec != nil && video_tracks_equal(track, description) {
+					track_destroy(&description)
 				} else {
-					track_destroy(&t)
+					next_track = description
+					if dec != nil && fed {
+						phase = .Track_Drain
+						dec.drain(dec)
+						continue
+					}
+					if dec != nil { dec.destroy(dec); dec = nil }
+					track_destroy(&track)
 				}
 			}
-		}
-		if dec == nil { thread.sleep(PLAYER_NO_DECODER_WAIT); continue }
 
-		if has_input {
-			s := coded_sample(input)
-			if dec.push(dec, &s) {
-				coded_release(&input)
-				has_input = false
-			}
-		}
-		// pictures out
-		decoder_empty := false
-
-		for {
-			f: Video_Frame
-			res := dec.pull(dec, &f)
-			if res == .Format_Changed do continue
-			if res == .Error { set_error(p, .Decode_Failed); return }
-			if res == .Need_Input { decoder_empty = true; break }
-			sync.mutex_lock(&p.mu)
-			p.stats.decoded += 1
-			if gen != p.seek_gen { sync.mutex_unlock(&p.mu); frame_release(&f); break }
-			if dropping && f.pts < target {
-				// before the target: only the latest of them may be shown (the picture at the target)
+			if dec == nil {
+				track, next_track = next_track, {}
+				dec = p.maker.make != nil ?p.maker.make(p.maker.user, track, p.settings.prefer_gpu): backend_video_decoder(track, p.settings.prefer_gpu)
+				if dec == nil { failure = .No_Video_Decoder; continue }
+				sync.mutex_lock(&p.mu)
+				if !p.quit && gen == p.seek_gen { p.stats.hardware, p.stats.decoder = dec.hardware, dec.name }
 				sync.mutex_unlock(&p.mu)
-				if has_held { frame_release(&held) }
-				held, has_held = f, true
+				// Recheck seek and close before feeding a decoder whose creation can block.
 				continue
 			}
-			if dropping {
-				dropping = false
-				if has_held {
-					_        = collections.append(&p.queue, held)
-					has_held = false
+
+			sample := coded_sample(input)
+			if dec.push(dec, &sample) { coded_release(&input); fed = true }
+			phase = .Output
+			continue
+		}
+
+		frame: Video_Frame
+		result := Pull_Result.Need_Input
+		if phase != .Stream_Drain || fed { result = dec.pull(dec, &frame) }
+		switch result {
+		case .Format_Changed:
+			continue
+		case .Error:
+			failure = .Decode_Failed
+			continue
+		case .Need_Input:
+			if phase == .Track_Drain {
+				dec.destroy(dec)
+				dec = nil
+				fed = false
+				track_destroy(&track)
+				phase = .Input
+			} else if phase == .Stream_Drain {
+				sync.mutex_lock(&p.mu)
+				if !p.quit && gen == p.seek_gen {
+					if has_held {
+						queued := collections.ring_push(&p.queue, held)
+						assert(queued)
+						held, has_held = {}, false
+					}
+					p.v_done_gen = gen
+					p.v_eos      = true
 				}
-				p.v_done_gen = gen
-			}
-			if f.pts < 0 {
 				sync.mutex_unlock(&p.mu)
-				frame_release(&f)
-				continue
+				phase = .Ended
+				poke(p)
+			} else {
+				phase = .Input // After a refusal, retry the same sample even if no picture came out.
 			}
-			_ = collections.append(&p.queue, f)
-			p.v_done_gen = gen
-			sync.mutex_unlock(&p.mu)
-			poke(p)
-			// room? (a full queue waits at the top)
-			sync.mutex_lock(&p.mu)
-			full := p.queue.count >= p.settings.video_queue
-			sync.mutex_unlock(&p.mu)
-			if full do break
+			continue
+		case .Frame:
 		}
 
-		if drained && !has_input && decoder_empty {
-			// the decoder gave all it had (a full queue ended the pulling early: not yet): the end of the video (a held picture is the last one)
-			sync.mutex_lock(&p.mu)
-			if has_held { _ = collections.append(&p.queue, held); has_held = false }
-			if dropping { dropping = false }
-			p.v_done_gen = gen
-			p.v_eos      = true
-			sync.cond_broadcast(&p.cv)
+		sync.mutex_lock(&p.mu)
+		p.stats.decoded += 1
+		if p.quit || gen != p.seek_gen || frame.pts < 0 {
 			sync.mutex_unlock(&p.mu)
-			poke(p)
-			// wait for a seek or the end of the player
-			sync.mutex_lock(&p.mu)
-
-			for !p.quit && gen == p.seek_gen { sync.cond_wait(&p.cv, &p.mu) }
-
-			sync.mutex_unlock(&p.mu)
+			frame_release(&frame)
+			continue
 		}
+		if dropping && frame.pts < target {
+			sync.mutex_unlock(&p.mu)
+			frame_release(&held)
+			held, has_held = frame, true
+			continue
+		}
+		if has_held {
+			queued := collections.ring_push(&p.queue, held)
+			assert(queued)
+			held, has_held = {}, false
+		}
+		dropping = false
+		queued  := collections.ring_push(&p.queue, frame)
+		assert(queued)
+		p.v_done_gen = gen
+		sync.mutex_unlock(&p.mu)
+		poke(p)
 	}
 }
-
 ////////////////////////////////
 // The audio thread
 
